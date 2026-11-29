@@ -23,10 +23,10 @@
 %define OFFSET_STACK		0x0000
 
 %define SEGMENT_GDT		0x0000
-%define OFFSET_GDT		0x0C00
+%define OFFSET_GDT		0x0500	; free: BIOS data area ends at 0x4FF, kernel starts at 0x600
 
 %define SEGMENT_IDT		0x0000
-%define OFFSET_IDT		0x0D00
+%define OFFSET_IDT		0x8000	; free memory above the boot sector, room for 256 gates (2KB)
 
 
 ;---------------------------------
