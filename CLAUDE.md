@@ -29,7 +29,7 @@ There are no tests and no linter.
   - `-mpreferred-stack-boundary=2`: nothing keeps the QOS stack 16-byte aligned.
   - `-fvisibility=hidden`: symbols are internal unless marked `QOS_EXPORT`, which marks the interface NASM code may use (like a PE export table).
   - `--param=min-pagesize=0`: otherwise GCC warns about pointers to low addresses (BIOS data area, IVT).
-- Stage 2 has a fixed size (2048 bytes); watch what `compile.sh` prints. When it was measured, `-Os` gave 1693 bytes, `-O3` 1901 and `-O2` 2425 (too big).
+- Stage 2 may use at most 11 sectors (5632 bytes); `compile.sh` prints its size and fails above that. When it was measured, `-Os` gave 1693 bytes, `-O3` 1901 and `-O2` 2425.
 - Nothing comes from a C or C++ runtime. GCC's header-only freestanding standard headers (`<cstdint>`, `<array>`, `<string_view>`, `<cpuid.h>`, ...) can be used. `memcpy`/`memset` don't exist; g++ may emit calls to them for struct copies or loops, which would fail at link time.
 - Headers live in `Src/cpp/include/qos/` (include as `"qos/qos.h"`).
 - Calling convention: functions NASM calls are `QOS_C_CALL` (`extern "C"`, `QOS_EXPORT` and GCC's `regparm(3)`; `QOS_CALL` is the same without `extern "C"` and export). Arguments arrive in `EAX`, `EDX`, `ECX`, the result is returned in `EAX`, and `EAX`/`ECX`/`EDX` may be overwritten. A `std::string_view` argument arrives as length in `EAX` and pointer in `EDX`. Without `extern "C"`, names are mangled (e.g. `square(int)` becomes `_Z6squarei`).
@@ -68,11 +68,16 @@ Reading the generated code:
 | 4 | `Src/bindir.asm` | `bin` directory file table (empty) |
 | 5 | `Src/moddir.asm` | `mods` directory file table (empty) |
 | 6–7 | `Src/Root/corefile.asm` | File `QCore`: stage 1 (`ORG 0x0600`, padded to 1024 bytes) |
-| 8–11 | `Src/Root/corestg2.asm` + `Src/cpp/*.cpp` | File `QCore2`: stage 2, linked at `0x0A00` (`.text`, `.rodata`, `.data`; padded to 2048 bytes by `compile.sh`) |
+| 8– | `Src/Root/corestg2.asm` + `Src/cpp/*.cpp` | File `QCore2`: stage 2, linked at `0x0A00` (`.text`, `.rodata`, `.data`; padded to whole sectors by `compile.sh`, at most 11) |
 
-The NASM parts pad themselves with `times N-($-$$) db 0`; if code grows past its padding, NASM fails with a negative `times` count. Stage 2 is checked and padded by `compile.sh` (`STAGE2_SIZE`). When a part changes size, update the sector numbers and spans that depend on it. These are hand-written in `root.asm` (file entries: 12-byte name, attribute byte, start-sector word, span byte, begin word, length word) and in `vdir.asm`. The root table has one entry per stage: `QCore` (`SEC1`/`SSP1`/`LEN1`: sector 6, 2 sectors, 1024 bytes) and `QCore2` (`SEC3`/`SSP3`/`LEN3`: sector 8, 4 sectors, 2048 bytes, matching `STAGE2_SIZE` in `compile.sh`). The `LNK_BootSct_` entry is left over from 2004 and unused.
+The NASM parts pad themselves with `times N-($-$$) db 0`; if code grows past its padding, NASM fails with a negative `times` count. When a part changes size, update the sector numbers and spans that depend on it in `root.asm` (file entries: 12-byte name, attribute byte, start-sector word, span byte, offset word, size word) and in `vdir.asm`.
 
-Both stages are read with a single BIOS call on cylinder 0, head 0 (CHS sector = the entry's start sector), so each file must lie within sectors 1–18 of the disk. Stage 1 has about 100 bytes free.
+The root table has one entry per stage:
+- `QCore` (`SEC1`/`SSP1`/`LEN1`, hand-written): sector 6, 2 sectors, 1024 bytes.
+- `QCore2` (`SEC3`/`SSP3`/`LEN3`) is generated. `compile.sh` builds stage 2 first, pads it to whole sectors, and assembles `root.asm` with `-DQCORE2_SECTOR=8 -DQCORE2_SECTORS=<n> -DQCORE2_SIZE=<bytes>`. Without those defines `root.asm` fails with an `%error`.
+- The `LNK_BootSct_` entry is left over from 2004 and unused.
+
+Both stages are read with a single BIOS call on cylinder 0, head 0 (CHS sector = the entry's start sector), so each file must lie within sectors 1–18. For `QCore2` (sector 8 on) that means at most 11 sectors. It is loaded at `0x0A00`, and its `.rodata`/`.data` are copied to `0x2000`, so 11 sectors is also the most that fits in memory; `compile.sh` enforces it. `.rodata` + `.data` must also stay below 4KB, so they end before `.bss` at `0x3000`; `ld` reports an overlap if not. Stage 1 has about 100 bytes free.
 
 The filesystem format is described in `Docs/FileSys.txt`. Limits: 28 directories, 25 files per directory, 255 sectors per file.
 
@@ -91,7 +96,7 @@ GDT selectors (deliberately not a flat model):
 Stage 2 sections (`Src/Root/corestg2.ld`):
 - `.text` (with `.entry` first) runs at `0x0A00`, where it is loaded.
 - `.rodata` runs at `0x2000` and `.data` right after it. Both are stored right after `.text` in the image. Their load addresses are explicit (`AT(...)`): without that, `ld` aligns the load address of `.data` itself, which left a gap the loader didn't expect.
-- `.bss` runs at `0x3000` and takes no bytes in the image. `.rodata` + `.data` come from the 2048-byte image, so they always end before it.
+- `.bss` runs at `0x3000` and takes no bytes in the image. `.rodata` + `.data` must stay below 4KB to end before it; `ld` fails with "section .bss VMA ... overlaps section .rodata" otherwise.
 - The script defines `__rodata_start`/`_load`/`_size`, `__data_start`/`_load`/`_size` and `__bss_start`/`__bss_end` for the loader in `corestg2.asm`, and discards `.note.*`, `.comment` and `.eh_frame`. Any section it doesn't place (e.g. `.init_array` from a global constructor) ends up as an orphan section; check `Output/corestg2.map`.
 
 Memory used at runtime:

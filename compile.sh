@@ -24,7 +24,6 @@ mkdir -p Output/obj
 echo Standard prefixed parts
 $NASM $INC Src/boot.asm -o Output/boot.prt
 $NASM $INC Src/vdir.asm -o Output/vdir.prt
-$NASM $INC Src/root.asm -o Output/root.prt
 
 echo Directories
 $NASM $INC Src/bindir.asm -o Output/bindir.prt
@@ -48,15 +47,26 @@ $LD -m elf_i386 -T Src/Root/corestg2.ld -Map Output/corestg2.map \
 $OBJCOPY -O binary Output/corestg2.elf Output/corestg2.prt
 $OBJDUMP -d -M intel -C Output/corestg2.elf > Output/corestg2.lst
 
-# stage 2 has a fixed size on disk (SSP3/LEN3 in root.asm): check and pad
-STAGE2_SIZE=2048
+# Stage 2 is the file QCore2. It starts at sector QCORE2_SECTOR, right
+# after QCore (stage 1, sectors 6-7), and is padded to whole sectors.
+# Stage 1 reads it with one BIOS call on cylinder 0, head 0, so it has to
+# end by sector 18; and it is loaded at 0x0A00 and must end before its
+# .rodata/.data are copied to 0x2000 (Src/Root/corestg2.ld). Both allow
+# 11 sectors.
+QCORE2_SECTOR=8
+QCORE2_MAX_SECTORS=11
 size=$(wc -c < Output/corestg2.prt)
-echo "  stage 2: $size of $STAGE2_SIZE bytes"
-if [ "$size" -gt "$STAGE2_SIZE" ]; then
-	echo "error: stage 2 is $size bytes, more than $STAGE2_SIZE" >&2
+sectors=$(( (size + 511) / 512 ))
+echo "  stage 2: $size bytes, $sectors of $QCORE2_MAX_SECTORS sectors"
+if [ "$sectors" -gt "$QCORE2_MAX_SECTORS" ]; then
+	echo "error: stage 2 is $sectors sectors, more than $QCORE2_MAX_SECTORS" >&2
 	exit 1
 fi
-truncate -s $STAGE2_SIZE Output/corestg2.prt
+truncate -s $((sectors * 512)) Output/corestg2.prt
+
+echo Root directory
+$NASM $INC -DQCORE2_SECTOR=$QCORE2_SECTOR -DQCORE2_SECTORS=$sectors -DQCORE2_SIZE=$size \
+	Src/root.asm -o Output/root.prt
 
 
 echo Combine parts
