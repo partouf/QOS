@@ -22,14 +22,14 @@ QOS_C_CALL void kmain()
 {
 	vga_init();
 	IDT_INITIALISE();
-	CPUID_DETECT();
+	const auto cpu = qos::cpuid::detect();
 
 	vga_println("Test, test"sv);
 
 	vga_print("PAE: "sv);
-	print_yesno(CPUID_FEAT_EDX & qos::cpuid::EDX_PAE);
+	print_yesno(cpu.has(qos::cpuid::EDX_PAE));
 	vga_print("  NX: "sv);
-	print_yesno(CPUID_EXT_FEAT_EDX & qos::cpuid::EXT_EDX_NX);
+	print_yesno(cpu.has_ext(qos::cpuid::EXT_EDX_NX));
 	vga_putchar('\n');
 
 	vga_print("square(7) = 0x"sv);
