@@ -1,0 +1,91 @@
+#!/bin/sh
+# Boot Output/floppy.img in QEMU with KVM (the real CPU, so segment limits
+# and descriptor checks are enforced, unlike QEMU's default emulator).
+#
+# usage: ./run.sh [--build] [--headless FILE] [--gdb] [-- QEMU ARGS...]
+#   --build          run compile.sh first
+#   --headless FILE  no window: boot, wait $WAIT seconds (default 3), save
+#                    a screenshot to FILE (.png if ImageMagick's convert is
+#                    installed, otherwise .ppm), print the CPU registers, quit
+#   --gdb            start paused and wait for gdb on tcp::1234
+#                      gdb: set architecture i386
+#                           target remote :1234
+#                           symbol-file Output/corestg2.elf
+#                           hbreak *0xa00
+#                           continue
+#   other arguments are passed to QEMU, e.g. ./run.sh -cpu host
+#
+# -no-reboot is always set: a triple fault stops QEMU instead of rebooting.
+# Boot another image with IMG=path ./run.sh ...
+set -e
+
+QEMU=${QEMU:-qemu-system-i386}
+WAIT=${WAIT:-3}
+
+build=0
+headless=""
+gdb=0
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--build)    build=1; shift ;;
+	--headless) headless=$2; shift 2 ;;
+	--gdb)      gdb=1; shift ;;
+	--)         shift; break ;;
+	*)          break ;;
+	esac
+done
+
+# paths given by the caller are relative to where they ran us
+[ -n "$IMG" ] && IMG=$(realpath -m "$IMG")
+[ -n "$headless" ] && headless=$(realpath -m "$headless")
+
+cd "$(dirname "$0")"
+IMG=${IMG:-Output/floppy.img}
+
+if [ $build -eq 1 ]; then
+	./compile.sh
+fi
+
+if [ ! -f "$IMG" ]; then
+	echo "error: $IMG not found, run ./compile.sh (or ./run.sh --build)" >&2
+	exit 1
+fi
+
+if [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; then
+	echo "error: no access to /dev/kvm (is KVM enabled, and are you in the kvm group?)" >&2
+	exit 1
+fi
+
+set -- -enable-kvm -no-reboot \
+	-drive "file=$IMG,format=raw,if=floppy" -boot a "$@"
+
+if [ $gdb -eq 1 ]; then
+	set -- "$@" -S -gdb tcp::1234
+	echo "waiting for gdb on tcp::1234"
+fi
+
+if [ -z "$headless" ]; then
+	exec "$QEMU" "$@"
+fi
+
+# headless: drive the QEMU monitor over stdin
+ppm="${headless%.*}.ppm"
+{
+	sleep "$WAIT"
+	echo "screendump $ppm"
+	echo "info registers"
+	sleep 1
+	echo quit
+} | "$QEMU" "$@" -display none -monitor stdio 2>&1 |
+	grep -E "^(EAX|ESI|EIP|ES |CS |SS |DS |GDT|IDT|CR0)" || true
+
+if [ ! -f "$ppm" ]; then
+	echo "no screenshot: QEMU stopped early (triple fault?)" >&2
+	exit 1
+fi
+if [ "$ppm" != "$headless" ] && command -v convert >/dev/null 2>&1; then
+	convert "$ppm" "$headless"
+	echo "screenshot: $headless"
+else
+	echo "screenshot: $ppm"
+fi

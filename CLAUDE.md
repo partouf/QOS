@@ -42,15 +42,21 @@ Reading the generated code:
 
 ## Running
 
+- `./run.sh` boots `Output/floppy.img` in QEMU with KVM (`-enable-kvm -no-reboot`). Options:
+  - `--build`: run `compile.sh` first.
+  - `--headless FILE`: no window. It boots, waits `WAIT` seconds (default 3), saves a screenshot to FILE, prints the CPU registers and quits. It exits with status 1 if QEMU stopped early, which is usually a triple fault.
+  - `--gdb`: start paused, waiting for gdb on `tcp::1234`.
+  - Other arguments go to QEMU (e.g. `./run.sh -cpu host`), and `IMG=path` boots another image.
+  It refuses to run without access to `/dev/kvm` rather than falling back to the emulator (see below).
 - Bochs: `qos.bxrc` boots `Output/qos.img` as floppy A. Its `display_library: win32` setting is Windows-only.
-- QEMU: boot the padded `Output/floppy.img`. To check without a window, take a screendump through the monitor:
+- QEMU by hand: boot the padded `Output/floppy.img`. To check without a window, take a screendump through the monitor:
   ```sh
   qemu-system-i386 -drive file=Output/floppy.img,format=raw,if=floppy -boot a
   # headless: add `-display none -monitor stdio`, then type `screendump out.ppm` at the monitor
   ```
   Expected output: "Loading QOS v0.1", "Loading QCore...", "QCore v0.1", the 386/CPUID vendor lines, "Setting A20 line..." (all printed through the BIOS in real mode by stage 1), then from `kmain` in protected mode: "Test, test", "PAE: yes  NX: no", "square(7) = 0x00000031" and "square_ptr(9, &local) = 0x00000051". The last two call the test functions in `Src/cpp/square.cpp`; the second writes through a pointer to a local variable of `kmain`. NX shows "yes" with `-cpu host`; QEMU's default `qemu32` model has no NX, and `-cpu 486` / `-cpu pentium` have no PAE either. After that the CPU halts in the `END` loop of `corestg2.asm`. A CPU exception instead prints a white-on-red `EXCEPTION <vector> <name>  ERR <code>  AT <cs>:<eip>` line and halts; look up the address in `Output/corestg2.lst`.
 - QEMU's default TCG emulator does **not** enforce segment limits or most descriptor checks, so a broken GDT entry can appear to work. Test GDT and segment changes with `-enable-kvm`, which runs on the real CPU, or in Bochs. `-d int` logging only works under TCG; under KVM, use gdb.
-- Debugging: `-no-reboot -d int -D qemu.log` logs exceptions (look for `check_exception`), and in the QEMU monitor `info registers` shows the CPU state. To stop at stage 2's entry, start QEMU with `-S -gdb tcp::1234` and in gdb run `set architecture i386`, `target remote :1234`, `hbreak *0xa00`, `c`. `symbol-file Output/corestg2.elf` gives gdb the stage 2 symbols.
+- Debugging: `-no-reboot -d int -D qemu.log` logs exceptions (look for `check_exception`), and in the QEMU monitor `info registers` shows the CPU state. To stop at stage 2's entry, start `./run.sh --gdb` and in gdb run `set architecture i386`, `target remote :1234`, `symbol-file Output/corestg2.elf`, `hbreak *0xa00` (or `hbreak kmain`), `c`.
 
 ## Disk image layout (1 sector = 512 bytes)
 
