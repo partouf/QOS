@@ -1,18 +1,25 @@
 #!/bin/sh
 # Build Output/qos.img (and Output/floppy.img, padded to 1.44MB for QEMU).
 #
-# Override the assembler with NASM=..., the C++ compiler with CXX=...
+# Stage 2 (C++ in Src/cpp/ plus the entry code in Src/Root/corestg2.asm)
+# is compiled to ELF objects, linked with Src/Root/corestg2.ld and turned
+# into a flat binary. Also written: Output/corestg2.elf, Output/corestg2.map
+# (link map) and Output/corestg2.lst (disassembly).
+#
+# Override tools with NASM=..., CXX=..., LD=..., OBJCOPY=..., OBJDUMP=...
 set -e
 
 cd "$(dirname "$0")"
+ROOT=$(pwd)
 
 NASM=${NASM:-/opt/compiler-explorer/nasm-2.16.01/bin/nasm}
+LD=${LD:-ld}
+OBJCOPY=${OBJCOPY:-objcopy}
+OBJDUMP=${OBJDUMP:-objdump}
 INC="-iSrc/include/"
+. tools/cxxflags.sh
 
-mkdir -p Output
-
-echo C++
-tools/cpp2asm.sh
+mkdir -p Output/obj
 
 echo Standard prefixed parts
 $NASM $INC Src/boot.asm -o Output/boot.prt
@@ -25,7 +32,21 @@ $NASM $INC Src/moddir.asm -o Output/moddir.prt
 
 echo Core
 $NASM $INC Src/Root/corefile.asm -o Output/corefile.prt
-$NASM $INC -iOutput/asm/ Src/Root/corestg2.asm -o Output/corestg2.prt
+
+echo Stage 2
+objs=Output/corestg2.o
+$NASM -f elf32 $INC Src/Root/corestg2.asm -o Output/corestg2.o
+for src in Src/cpp/*.cpp; do
+	obj="Output/obj/$(basename "${src%.cpp}").o"
+	# shellcheck disable=SC2086
+	$CXX -c $QOS_FLAGS $CXXFLAGS "$src" -o "$obj"
+	objs="$objs $obj"	# only what was built now, not stale objects
+done
+# shellcheck disable=SC2086
+$LD -m elf_i386 -T Src/Root/corestg2.ld -Map Output/corestg2.map \
+	-o Output/corestg2.elf $objs
+$OBJCOPY -O binary Output/corestg2.elf Output/corestg2.prt
+$OBJDUMP -d -M intel -C Output/corestg2.elf > Output/corestg2.lst
 
 # stage 2 has a fixed size on disk (SSP1/LEN1 in root.asm): check and pad
 STAGE2_SIZE=2048
