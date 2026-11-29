@@ -7,6 +7,8 @@
 
 ORG 0x7C00				; MemAddr for BootSectors
 
+%include	"fs.inc"			; symbols only, no bytes
+
 JMP StartBoot				; Skip the data
 
 ;------------------------
@@ -14,7 +16,7 @@ JMP StartBoot				; Skip the data
 ;------------------------
 MSG_LOAD:	DB 'Loading '
 OSID:		DB 'QOS v0.1',0
-CHECKSYS:	DB 'QCore',0,0,0, 0,0,0,0 ,255		; QCoreFile signature 12b + 1b
+CHECKSYS:	DB 'QCore',0,0,0, 0,0,0,0 ,FS_ATTR_CORE	; QCoreFile signature 12b + 1b
 BOOTDRV:	DB 0
 ;------------------------
 
@@ -96,7 +98,7 @@ CHECKIT:
 	JZ Error			; AL=0? Error (no files)
 
 
-	ADD SI, 11			; AL+=11
+	ADD SI, FS_FILE_TABLE.files - 1	; skip the rest of the header (LODSB read the count)
 
 
 	MOV DI, CHECKSYS		; DI=CHECKSYS MEM Adr
@@ -105,7 +107,7 @@ CHECKIT:
 		CALL CMPSTR
 		JNZ CHECKIT_FOUND
 
-		ADD SI, 20
+		ADD SI, FS_FILE_ENTRY_size
 
 		DEC AL
 		JNZ CHECKIT_FOREACHFILE
@@ -129,7 +131,7 @@ LOADCORE:
 	POP SI
 
 	; assume SI points to File-ID
-	ADD SI, 13		; goto sector number
+	ADD SI, FS_FILE_ENTRY.sector	; goto sector number
 
 	LODSW			; Load Sector number at SI (word) to AX
 	MOV CX, AX		; CX=AX

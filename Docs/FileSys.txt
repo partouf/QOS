@@ -2,12 +2,17 @@
 QOS FileSystem description
 --------------------------
 
-Version 1.0
-24-04-2004
+Version 1.1
+29-11-2026
 
 
 Changes since last version:
- - None
+ - Matched to what the disk actually contains (Src/vdir.asm): the
+   VDIR table has a 12 byte header without a volume name, and its
+   directory records are 20 bytes with a 14 byte name, so it holds
+   25 directories.
+ - Structures are defined in Src/include/fs.inc (NASM) and
+   Src/cpp/include/qos/fs.h (C++).
 
 
 
@@ -16,7 +21,7 @@ Overview
 
 The filesystem is pretty basic, with a number of limitations. The most
 important limitation is the number of directories and files, which is
-28 directories, including root directory, without subdirectories, and
+26 directories, including root directory, without subdirectories, and
 25 files in every directory. This also means there should be no more
 space filled with file index tables than 26 sectors.
 
@@ -24,7 +29,7 @@ However concerning the files, there are more flexible properties.
 Every file has a 12 byte filename, can be placed anywhere within 65535
 sectors and span a maximum of 255 sectors.
 
-The directory tables are basicly the same with a 12 byte name, and
+The directory tables are basicly the same with a 14 byte name, and
 with the reference to the file table somewhere within 65535 sectors.
 
 
@@ -38,11 +43,10 @@ directory there's a record the name and address of the matching file
 table.
 
    Total of Directories:    1 B
-   Undefined:               3 B
-   Volume Name:             11B
+   Undefined:               11B
 
-   Repeat up to 27 times (18 Bytes)
-      Directory Name:       12B
+   Repeat up to 25 times (20 Bytes)
+      Directory Name:       14B
       Filetable Sector:     2 B
       Extra Options:        4 B
 

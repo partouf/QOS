@@ -1,6 +1,8 @@
 
 ORG 0x0600
 
+%include	"fs.inc"		; symbols only, no bytes
+
 BEGIN:
 JMP StartCore
 
@@ -14,7 +16,7 @@ A20MSG:		DB 'Setting A20 line...',0
 
 STG2MSG:	DB 'Loading QCore2...',0
 STG2ERR:	DB 'QCore2 not found or unreadable',0
-STG2FILE:	DB 'QCore2',0,0, 0,0,0,0, 255	; 12 byte name + attribute
+STG2FILE:	DB 'QCore2',0,0, 0,0,0,0, FS_ATTR_CORE	; 12 byte name + attribute
 
 BOOTDRV:	DB 0			; boot drive, passed in DL by the boot sector
 

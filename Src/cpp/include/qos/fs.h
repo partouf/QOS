@@ -1,0 +1,80 @@
+#pragma once
+
+// QOS filesystem: on-disk structures (see Docs/FileSys.txt).
+// The NASM equivalents are in Src/include/fs.inc; keep both in sync.
+//
+// Disk layout: sector 1 boot sector, sector 2 VDIR table (the
+// directories), sector 3 root directory file table. Other directories
+// have their file table in the sector their VDIR entry points to.
+// Sectors are numbered from 1, like the BIOS CHS sector numbers.
+//
+// All structures are packed: 16-bit fields sit at odd offsets.
+
+#include <cstddef>
+#include <cstdint>
+
+namespace qos::fs {
+
+constexpr std::uint32_t SECTOR_SIZE = 512;
+constexpr std::uint16_t SECTOR_BOOT = 1;
+constexpr std::uint16_t SECTOR_VDIR = 2;
+constexpr std::uint16_t SECTOR_ROOT = 3;
+
+constexpr std::size_t NAME_LENGTH = 12;	// file names: zero padded, not zero terminated when 12 long
+constexpr std::size_t DIR_NAME_LENGTH = 14;	// directory names, likewise
+constexpr std::size_t MAX_DIRECTORIES = 25;	// in the VDIR table, plus the root directory
+constexpr std::size_t MAX_FILES = 25;		// per file table
+
+// Attribute of QCore and QCore2; the boot sector and stage 1 only load
+// files with this attribute. Other values have no meaning yet.
+constexpr std::uint8_t ATTR_CORE = 0xFF;
+
+// One directory in the VDIR table
+struct [[gnu::packed]] DirEntry {
+	char name[DIR_NAME_LENGTH];
+	std::uint16_t file_table_sector;
+	std::uint8_t options[4];		// "extra options", unused
+};
+
+// Sector 2
+struct [[gnu::packed]] VdirTable {
+	std::uint8_t directory_count;
+	std::uint8_t reserved[11];
+	DirEntry directories[MAX_DIRECTORIES];
+};
+
+// One file in a file table
+struct [[gnu::packed]] FileEntry {
+	char name[NAME_LENGTH];
+	std::uint8_t attributes;
+	std::uint16_t sector;			// first sector of the file
+	std::uint8_t span;			// number of sectors
+	std::uint16_t offset;			// "offset" (BEG in root.asm), always 0 so far
+	std::uint16_t size;			// size in bytes
+};
+
+// A directory's file table (sector 3 for the root directory)
+struct [[gnu::packed]] FileTable {
+	std::uint8_t file_count;
+	std::uint8_t reserved[11];
+	FileEntry files[MAX_FILES];
+};
+
+static_assert(sizeof(DirEntry) == 20);
+static_assert(offsetof(DirEntry, file_table_sector) == 14);
+static_assert(offsetof(DirEntry, options) == 16);
+
+static_assert(sizeof(VdirTable) == SECTOR_SIZE);
+static_assert(offsetof(VdirTable, directories) == 12);
+
+static_assert(sizeof(FileEntry) == 20);
+static_assert(offsetof(FileEntry, attributes) == 12);
+static_assert(offsetof(FileEntry, sector) == 13);
+static_assert(offsetof(FileEntry, span) == 15);
+static_assert(offsetof(FileEntry, offset) == 16);
+static_assert(offsetof(FileEntry, size) == 18);
+
+static_assert(sizeof(FileTable) == SECTOR_SIZE);
+static_assert(offsetof(FileTable, files) == 12);
+
+} // namespace qos::fs

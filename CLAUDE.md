@@ -79,7 +79,9 @@ The root table has one entry per stage:
 
 Both stages are read with a single BIOS call on cylinder 0, head 0 (CHS sector = the entry's start sector), so each file must lie within sectors 1–18. For `QCore2` (sector 8 on) that means at most 11 sectors. It is loaded at `0x0A00`, and its `.rodata`/`.data` are copied to `0x2000`, so 11 sectors is also the most that fits in memory; `compile.sh` enforces it. `.rodata` + `.data` must also stay below 4KB, so they end before `.bss` at `0x3000`; `ld` reports an overlap if not. Stage 1 has about 100 bytes free.
 
-The filesystem format is described in `Docs/FileSys.txt`. Limits: 28 directories, 25 files per directory, 255 sectors per file.
+The filesystem format is described in `Docs/FileSys.txt`. Limits: 26 directories (25 in the VDIR table plus root), 25 files per directory, 255 sectors per file.
+
+The on-disk structures are defined twice, kept in sync by hand: `Src/include/fs.inc` (NASM `struc`s `FS_VDIR`, `FS_DIR_ENTRY`, `FS_FILE_TABLE`, `FS_FILE_ENTRY`, plus the `FS_FILE`/`FS_DIR` macros that `root.asm` and `vdir.asm` use to write entries) and `Src/cpp/include/qos/fs.h` (packed structs in `qos::fs`, with `static_assert`s on sizes and offsets). `fs.inc` only defines symbols, so it can be included anywhere, including the boot sector. `boot.asm` and `file.inc` use its offsets (`FS_FILE_ENTRY.sector`, `FS_FILE_ENTRY_size`, ...). File entries (20 bytes): 12-byte name, attribute, start sector, span, offset, size in bytes. Directory entries in the VDIR table (20 bytes): 14-byte name, file table sector, 4 option bytes. Both tables have a 12-byte header (count, 11 unused bytes). When the code and `Docs/FileSys.txt` disagree, the code is right and the doc gets updated. attribute `FS_ATTR_CORE` (`0xFF`) marks the files the loaders accept.
 
 ## Boot flow
 

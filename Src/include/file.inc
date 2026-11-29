@@ -7,10 +7,7 @@
 ; Requires: drive.inc, string.inc, globals.inc
 ;------------------------
 
-%define FILE_ENTRY_SIZE		20	; name 12, attribute 1, sector 2, span 1, begin 2, length 2
-%define FILE_ENTRY_SECTOR	13
-%define FILE_ENTRY_SPAN		15
-%define FILE_TABLE_HEADER	12	; file count 1, other 11
+%include	"fs.inc"
 
 
 ;------------------------
@@ -52,22 +49,22 @@ LOAD_FILE_BEGIN:
 
 	; search the file table
 	MOV SI, OFFSET_ROOTBUF
-	MOV AL, [SI]			; number of files
+	MOV AL, [SI + FS_FILE_TABLE.file_count]
 	OR AL, AL
 	JZ LOAD_FILE_ERROR
-	ADD SI, FILE_TABLE_HEADER
+	ADD SI, FS_FILE_TABLE.files
 
 LOAD_FILE_FOR:
 	CALL CMPSTR			; ZF = 0 when name and attribute match
 	JNZ LOAD_FILE_FOUND
-	ADD SI, FILE_ENTRY_SIZE
+	ADD SI, FS_FILE_ENTRY_size
 	DEC AL
 	JNZ LOAD_FILE_FOR
 	JMP LOAD_FILE_ERROR
 
 LOAD_FILE_FOUND:
-	MOV CX, [SI + FILE_ENTRY_SECTOR]	; CL = sector, CH = cylinder 0
-	MOV AL, [SI + FILE_ENTRY_SPAN]
+	MOV CX, [SI + FS_FILE_ENTRY.sector]	; CL = sector, CH = cylinder 0
+	MOV AL, [SI + FS_FILE_ENTRY.span]
 	MOV DI, BX
 	XOR DH, DH			; head 0
 	CALL LOAD_SECTOR
