@@ -36,16 +36,28 @@
 #                           clash between files; and NASM would make '.L'
 #                           labels local to the previous label, while g++
 #                           uses them across functions.
-#   .text .data .bss .section .local   dropped: one flat image, data stays in place
+#   sections                SECTION .text / .rodata / .data / .bss
+#                           .text, .text.*            -> .text
+#                           .rodata, .rodata.*        -> .rodata
+#                           .data, .data.*            -> .data
+#                           .bss, .bss.*              -> .bss (no bytes in the image)
+#                           anything else is an error. The output starts and
+#                           ends in SECTION .text, so the NASM code that
+#                           %includes it stays in .text. corestg2.asm decides
+#                           where each section lives.
+#   .local <sym>            dropped
 #   .globl <sym>            dropped (no linker; everything is %included)
+#   .hidden <sym>           dropped. Hidden (-fvisibility=hidden) symbols stay
+#                           global: other C++ files use them by the same name,
+#                           because a declaration in a header doesn't carry
+#                           the hidden attribute. Exported (QOS_EXPORT) only
+#                           documents what NASM code may use.
 #   .string "x" / .ascii "x"           DB `x`, 0 / DB `x`
 #   .byte .value .short .word .long .int .quad   DB DW DW DW DD DD DQ
-#   .zero N                 TIMES N DB 0
-#   .comm sym,N,A           ALIGN A, DB 0 / sym: / TIMES N DB 0
-#                           (zero-initialised data takes real bytes: nothing
-#                           clears memory when QOS is loaded)
-#   .align N                ALIGN N, DB 0
-#   .p2align N              ALIGN 2^N  (only the plain one-argument form)
+#   .zero N                 TIMES N DB 0    (RESB N in .bss)
+#   .comm sym,N,A           in .bss: ALIGNB A / sym: / RESB N
+#   .align N                ALIGN N, DB 0   (ALIGNB N in .bss)
+#   .p2align N              ALIGN 2^N       (ALIGNB in .bss; plain one-argument form only)
 set -e
 
 if [ $# -gt 0 ]; then
@@ -82,6 +94,24 @@ awk -v prefix="$PREFIX" '
 		data[".long"]  = "DD"; data[".int"]   = "DD"
 		data[".quad"]  = "DQ"
 		n = 0
+		cur = ".text"
+		emit("SECTION .text")
+	}
+
+	# NASM section for a GAS section name, "" if unsupported
+	function section_of(name) {
+		if (name ~ /^\.text($|\.)/)   return ".text"
+		if (name ~ /^\.rodata($|\.)/) return ".rodata"
+		if (name ~ /^\.data($|\.)/)   return ".data"
+		if (name ~ /^\.bss($|\.)/)    return ".bss"
+		return ""
+	}
+
+	function switch_to(sec) {
+		if (sec != cur) {
+			emit("SECTION " sec)
+			cur = sec
+		}
 	}
 
 	function lead() {
@@ -115,7 +145,22 @@ awk -v prefix="$PREFIX" '
 	}
 
 	/^[[:space:]]*\.globl[[:space:]]/ { global[$2] = 1; next }
-	/^[[:space:]]*\.(text|data|bss|section|local)([[:space:]]|$)/ { next }
+	/^[[:space:]]*\.(local|hidden)([[:space:]]|$)/ { next }
+
+	/^[[:space:]]*\.(text|data|bss)([[:space:]]|$)/ { switch_to($1); next }
+
+	/^[[:space:]]*\.section[[:space:]]/ {
+		name = $2
+		sub(/,.*/, "", name)
+		sec = section_of(name)
+		if (sec == "") {
+			printf "asmfilter: unsupported section %s\n", name > "/dev/stderr"
+			failed = 1
+			next
+		}
+		switch_to(sec)
+		next
+	}
 
 	/^[A-Za-z_.$][A-Za-z0-9_.$]*:/ { defined[substr($0, 1, index($0, ":") - 1)] = 1 }
 
@@ -125,17 +170,27 @@ awk -v prefix="$PREFIX" '
 	/^[[:space:]]*\.comm[[:space:]]/ {
 		split($2, a, ",")
 		defined[a[1]] = 1
-		emit(sprintf("%sALIGN %s, DB 0", lead(), a[3]))
+		prev = cur
+		switch_to(".bss")
+		emit(sprintf("%sALIGNB %s", lead(), a[3]))
 		emit(a[1] ":")
-		emit(sprintf("%sTIMES %s DB 0", lead(), a[2]))
+		emit(sprintf("%sRESB %s", lead(), a[2]))
+		switch_to(prev)
 		next
 	}
 
-	/^[[:space:]]*\.zero[[:space:]]/  { emit(sprintf("%sTIMES %s DB 0", lead(), $2)); next }
-	/^[[:space:]]*\.align[[:space:]]/ { emit(sprintf("%sALIGN %s, DB 0", lead(), $2)); next }
+	/^[[:space:]]*\.zero[[:space:]]/ {
+		emit(sprintf(cur == ".bss" ? "%sRESB %s" : "%sTIMES %s DB 0", lead(), $2))
+		next
+	}
+
+	/^[[:space:]]*\.align[[:space:]]/ {
+		emit(sprintf(cur == ".bss" ? "%sALIGNB %s" : "%sALIGN %s, DB 0", lead(), $2))
+		next
+	}
 
 	/^[[:space:]]*\.p2align[[:space:]]+[0-9]+[[:space:]]*$/ {
-		emit(sprintf("%sALIGN %d", lead(), 2 ^ $2))
+		emit(sprintf(cur == ".bss" ? "%sALIGNB %d" : "%sALIGN %d", lead(), 2 ^ $2))
 		next
 	}
 
@@ -148,6 +203,9 @@ awk -v prefix="$PREFIX" '
 	{ emit($0) }
 
 	END {
+		if (failed)
+			exit 1
+		switch_to(".text")
 		for (i = 1; i <= n; i++)
 			print (str[i] ? out[i] : relabel(out[i]))
 	}

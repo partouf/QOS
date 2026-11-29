@@ -1,5 +1,11 @@
 #pragma once
 
+// Visibility: C++ is compiled with -fvisibility=hidden (tools/cpp2asm.sh), so
+// every symbol is internal to the C++ code unless exported. Exported symbols
+// are the interface NASM code may use, like a PE export table. QOS_C_CALL
+// (callable from NASM) exports; use QOS_EXPORT for anything else NASM needs.
+#define QOS_EXPORT __attribute__((visibility("default")))
+
 // QOS calling convention for C++ code (GCC regparm(3)):
 //   arguments 1..3 in EAX, EDX, ECX, further arguments on the stack
 //   caller removes stack arguments
@@ -9,7 +15,7 @@
 // From NASM:
 //   MOV EAX, 7
 //   CALL square		; EAX = 49
-#define QOS_C_CALL extern "C" __attribute__((regparm(3)))
+#define QOS_C_CALL extern "C" QOS_EXPORT __attribute__((regparm(3)))
 
 #define QOS_CALL __attribute__((regparm(3)))
 

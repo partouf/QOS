@@ -1,5 +1,5 @@
 // Test input for tools/cpp2asm.sh
-#include "qos/qos.h"
+#include "qos/square.h"
 
 QOS_C_CALL int square(int x)
 {

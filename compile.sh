@@ -27,6 +27,16 @@ echo Core
 $NASM $INC Src/Root/corefile.asm -o Output/corefile.prt
 $NASM $INC -iOutput/asm/ Src/Root/corestg2.asm -o Output/corestg2.prt
 
+# stage 2 has a fixed size on disk (SSP1/LEN1 in root.asm): check and pad
+STAGE2_SIZE=2048
+size=$(wc -c < Output/corestg2.prt)
+echo "  stage 2: $size of $STAGE2_SIZE bytes"
+if [ "$size" -gt "$STAGE2_SIZE" ]; then
+	echo "error: stage 2 is $size bytes, more than $STAGE2_SIZE" >&2
+	exit 1
+fi
+truncate -s $STAGE2_SIZE Output/corestg2.prt
+
 
 echo Combine parts
 cd Output
