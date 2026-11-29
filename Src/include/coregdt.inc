@@ -4,7 +4,7 @@
 %define _COREGDT_INC_
 
 ;-------------------------------
-_GDT_ENTRIES:		equ 5
+_GDT_ENTRIES:		equ 7
 _GDT_STAT_SEGM_SIZE:	equ 0xFFFF
 
 ;-------------------------------
@@ -76,6 +76,26 @@ GDT_STATIC_TABLE:
 	DB 0		; base -> bit 16..23
 	DB 10010010b	; P(1), DPL(2), S(1), Type(4)
 	DB 11001111b	; G(1), D/B(1), 0(1), AVL(1), limit bit 16..19
+	DB 0		; base -> bit 24..31
+
+; GDT 5 (selector 0x28)
+; 16bit code segment, base 0, limit 64KB: used by bios_interrupt
+; (Src/include/bios.inc) on its way back to real mode
+	DW 0xFFFF	; limit -> bit 0..15
+	DW 0x0000	; base -> bit 0..15
+	DB 0		; base -> bit 16..23
+	DB 10011010b	; P(1), DPL(2), S(1), Type(4)
+	DB 00000000b	; G(1), D/B(1), 0(1), AVL(1), limit bit 16..19
+	DB 0		; base -> bit 24..31
+
+; GDT 6 (selector 0x30)
+; 16bit data segment, base 0, limit 64KB: real mode segment limits
+; for bios_interrupt
+	DW 0xFFFF	; limit -> bit 0..15
+	DW 0x0000	; base -> bit 0..15
+	DB 0		; base -> bit 16..23
+	DB 10010010b	; P(1), DPL(2), S(1), Type(4)
+	DB 00000000b	; G(1), D/B(1), 0(1), AVL(1), limit bit 16..19
 	DB 0		; base -> bit 24..31
 
 

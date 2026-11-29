@@ -1,10 +1,11 @@
 #!/bin/sh
 # Build Output/qos.img (and Output/floppy.img, padded to 1.44MB for QEMU).
 #
-# Stage 2 (C++ in Src/cpp/ plus the entry code in Src/Root/corestg2.asm)
-# is compiled to ELF objects, linked with Src/Root/corestg2.ld and turned
-# into a flat binary. Also written: Output/corestg2.elf, Output/corestg2.map
-# (link map) and Output/corestg2.lst (disassembly).
+# Stage 2 (Src/Root/corestg2.asm + Src/cpp/common + Src/cpp/stage2) and
+# QKernel (Src/Root/qkernel.asm + Src/cpp/common + Src/cpp/kernel) are
+# compiled to ELF objects, linked with their .ld scripts and turned into
+# flat binaries. Also written per program: Output/<name>.elf, .map (link
+# map) and .lst (disassembly).
 #
 # Override tools with NASM=..., CXX=..., LD=..., OBJCOPY=..., OBJDUMP=...
 set -e
@@ -32,20 +33,39 @@ $NASM $INC Src/moddir.asm -o Output/moddir.prt
 echo Core
 $NASM $INC Src/Root/corefile.asm -o Output/corefile.prt
 
-echo Stage 2
-objs=Output/corestg2.o
-$NASM -f elf32 $INC Src/Root/corestg2.asm -o Output/corestg2.o
-for src in Src/cpp/*.cpp; do
-	obj="Output/obj/$(basename "${src%.cpp}").o"
+# link_program NAME ENTRY.asm SCRIPT.ld SOURCE_DIR...
+# Compiles every .cpp in the source dirs to Output/obj/NAME/, assembles
+# the entry code, links with the script and writes Output/NAME.elf,
+# .map (link map), .lst (disassembly) and .prt (flat binary). Only the
+# objects built now are linked, so stale objects are harmless.
+link_program() {
+	name=$1; entry=$2; script=$3; shift 3
+	mkdir -p "Output/obj/$name"
+	objs="Output/obj/$name/entry.o"
+	$NASM -f elf32 $INC "$entry" -o "Output/obj/$name/entry.o"
+	for dir in "$@"; do
+		for src in "$dir"/*.cpp; do
+			obj="Output/obj/$name/$(basename "${src%.cpp}").o"
+			# shellcheck disable=SC2086
+			$CXX -c $QOS_FLAGS $CXXFLAGS "$src" -o "$obj"
+			objs="$objs $obj"
+		done
+	done
 	# shellcheck disable=SC2086
-	$CXX -c $QOS_FLAGS $CXXFLAGS "$src" -o "$obj"
-	objs="$objs $obj"	# only what was built now, not stale objects
-done
-# shellcheck disable=SC2086
-$LD -m elf_i386 -T Src/Root/corestg2.ld -Map Output/corestg2.map \
-	-o Output/corestg2.elf $objs
-$OBJCOPY -O binary Output/corestg2.elf Output/corestg2.prt
-$OBJDUMP -d -M intel -C Output/corestg2.elf > Output/corestg2.lst
+	$LD -m elf_i386 -T "$script" -Map "Output/$name.map" -o "Output/$name.elf" $objs
+	$OBJCOPY -O binary "Output/$name.elf" "Output/$name.prt"
+	$OBJDUMP -d -M intel -C "Output/$name.elf" > "Output/$name.lst"
+}
+
+# sectors NAME: size of Output/NAME.prt in whole sectors, padding it to that
+sectors() {
+	size=$(wc -c < "Output/$1.prt")
+	count=$(( (size + 511) / 512 ))
+	truncate -s $((count * 512)) "Output/$1.prt"
+}
+
+echo Stage 2
+link_program corestg2 Src/Root/corestg2.asm Src/Root/corestg2.ld Src/cpp/common Src/cpp/stage2
 
 # Stage 2 is the file QCore2. It starts at sector QCORE2_SECTOR, right
 # after QCore (stage 1, sectors 6-7), and is padded to whole sectors.
@@ -55,23 +75,39 @@ $OBJDUMP -d -M intel -C Output/corestg2.elf > Output/corestg2.lst
 # 11 sectors.
 QCORE2_SECTOR=8
 QCORE2_MAX_SECTORS=11
-size=$(wc -c < Output/corestg2.prt)
-sectors=$(( (size + 511) / 512 ))
-echo "  stage 2: $size bytes, $sectors of $QCORE2_MAX_SECTORS sectors"
-if [ "$sectors" -gt "$QCORE2_MAX_SECTORS" ]; then
-	echo "error: stage 2 is $sectors sectors, more than $QCORE2_MAX_SECTORS" >&2
+sectors corestg2
+QCORE2_SIZE=$size; QCORE2_SECTORS=$count
+echo "  stage 2: $QCORE2_SIZE bytes, $QCORE2_SECTORS of $QCORE2_MAX_SECTORS sectors"
+if [ "$QCORE2_SECTORS" -gt "$QCORE2_MAX_SECTORS" ]; then
+	echo "error: stage 2 is $QCORE2_SECTORS sectors, more than $QCORE2_MAX_SECTORS" >&2
 	exit 1
 fi
-truncate -s $((sectors * 512)) Output/corestg2.prt
+
+echo QKernel
+link_program qkernel Src/Root/qkernel.asm Src/Root/qkernel.ld Src/cpp/common Src/cpp/kernel
+
+# QKernel follows QCore2 on the disk. Stage 2 reads it through BiosDisk,
+# across tracks and heads; the QOS format's 16-bit size field limits it
+# to 65535 bytes.
+QKERNEL_SECTOR=$((QCORE2_SECTOR + QCORE2_SECTORS))
+sectors qkernel
+QKERNEL_SIZE=$size; QKERNEL_SECTORS=$count
+echo "  QKernel: $QKERNEL_SIZE bytes, $QKERNEL_SECTORS sectors from sector $QKERNEL_SECTOR"
+if [ "$QKERNEL_SIZE" -gt 65535 ]; then
+	echo "error: QKernel is $QKERNEL_SIZE bytes, the QOS format allows 65535" >&2
+	exit 1
+fi
 
 echo Root directory
-$NASM $INC -DQCORE2_SECTOR=$QCORE2_SECTOR -DQCORE2_SECTORS=$sectors -DQCORE2_SIZE=$size \
+$NASM $INC \
+	-DQCORE2_SECTOR=$QCORE2_SECTOR -DQCORE2_SECTORS=$QCORE2_SECTORS -DQCORE2_SIZE=$QCORE2_SIZE \
+	-DQKERNEL_SECTOR=$QKERNEL_SECTOR -DQKERNEL_SECTORS=$QKERNEL_SECTORS -DQKERNEL_SIZE=$QKERNEL_SIZE \
 	Src/root.asm -o Output/root.prt
 
 
 echo Combine parts
 cd Output
-cat boot.prt vdir.prt root.prt bindir.prt moddir.prt corefile.prt corestg2.prt > qos.img
+cat boot.prt vdir.prt root.prt bindir.prt moddir.prt corefile.prt corestg2.prt qkernel.prt > qos.img
 cp qos.img floppy.img
 truncate -s 1474560 floppy.img
 cd ..

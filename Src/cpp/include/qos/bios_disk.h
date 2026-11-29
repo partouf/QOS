@@ -1,0 +1,44 @@
+#pragma once
+
+// BlockDevice through BIOS INT 13h (CHS functions), for the boot floppy
+// and anything else the BIOS can read in the classic CHS way.
+//
+//   qos::BiosDisk disk{boot_drive};
+//   if (disk.probe()) disk.read(lba, count, buffer);
+//
+// Reads go through a buffer below 64KB, at most one track at a time (some
+// BIOSes can't read across a track), and are retried 3 times with a
+// controller reset in between.
+
+#include "qos/block_device.h"
+
+#include <cstdint>
+
+namespace qos {
+
+class BiosDisk final : public BlockDevice {
+public:
+	constexpr explicit BiosDisk(const std::uint8_t drive) : drive_{drive} {}
+
+	// Ask the BIOS for the geometry (INT 13h AH=08h); false if it fails
+	bool probe();
+
+	std::uint32_t block_size() const override { return 512; }
+	std::uint32_t block_count() const override { return cylinders_ * heads_ * sectors_; }
+	bool read(std::uint32_t lba, std::uint32_t count, void *buffer) override;
+
+	std::uint8_t drive() const { return drive_; }
+	std::uint32_t cylinders() const { return cylinders_; }
+	std::uint32_t heads() const { return heads_; }
+	std::uint32_t sectors() const { return sectors_; }	// per track
+
+private:
+	bool read_chs(std::uint32_t lba, std::uint8_t count, void *buffer);
+
+	std::uint8_t drive_;
+	std::uint32_t cylinders_ = 0;
+	std::uint32_t heads_ = 0;
+	std::uint32_t sectors_ = 0;
+};
+
+} // namespace qos

@@ -1,5 +1,8 @@
 #pragma once
 
+#include "qos/qos.h"
+
+#include <cstddef>
 #include <cstdint>
 
 // Direct access to physical memory (DS is flat, so addresses are linear).
@@ -29,3 +32,15 @@ inline void poke(const std::uintptr_t addr, const T value)
 }
 
 } // namespace qos
+
+// The C memory functions (Src/cpp/memory.cpp). g++ and the freestanding
+// headers call these themselves (struct copies, zeroing; std::string_view::
+// find uses memchr), so they must exist with the standard C calling
+// convention (arguments on the stack): extern "C", no QOS_CALL.
+extern "C" {
+QOS_EXPORT void *memcpy(void *dst, const void *src, std::size_t n);
+QOS_EXPORT void *memmove(void *dst, const void *src, std::size_t n);
+QOS_EXPORT void *memset(void *dst, int value, std::size_t n);
+QOS_EXPORT int memcmp(const void *a, const void *b, std::size_t n);
+QOS_EXPORT void *memchr(const void *s, int value, std::size_t n);
+}

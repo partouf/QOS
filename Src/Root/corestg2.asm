@@ -14,7 +14,7 @@
 BITS 32
 
 GLOBAL _start
-EXTERN kmain				; Src/cpp/kmain.cpp
+EXTERN stage2_main			; Src/cpp/stage2/stage2_main.cpp
 
 ; from corestg2.ld
 EXTERN __rodata_start, __rodata_load, __rodata_size
@@ -54,7 +54,8 @@ _start:
 	XOR EAX, EAX
 	REP STOSB
 
-	CALL kmain
+	MOVZX EAX, DL		; boot drive from stage 1 (nothing above touches EDX)
+	CALL stage2_main	; stage2_main(std::uint8_t boot_drive)
 
 END:
 	HLT
@@ -64,6 +65,8 @@ END:
 SECTION .text
 
 %include	"idt.inc"
+
+%include	"bios.inc"
 
 
 ; NASM objects don't get this note by default; without it ld assumes

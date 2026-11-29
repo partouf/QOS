@@ -1,0 +1,36 @@
+#pragma once
+
+// FileSystem for the QOS format (Docs/FileSys.txt, structures in qos/fs.h).
+//
+// Paths: "name" is looked up in the root directory's file table (sector 3),
+// "directory/name" through the VDIR table (sector 2). Names are compared
+// with the zero-padded name fields; attributes are ignored. Files are
+// contiguous: File::location is the first block (sector - 1), File::length
+// the number of blocks.
+
+#include "qos/block_device.h"
+#include "qos/file_system.h"
+#include "qos/fs.h"
+
+#include <cstdint>
+#include <string_view>
+
+namespace qos {
+
+class QosFs final : public FileSystem {
+public:
+	explicit QosFs(BlockDevice &device) : device_{device} {}
+
+	bool open(std::string_view path, File &file) override;
+	bool read(const File &file, void *buffer) override;
+
+private:
+	bool read_sector(std::uint16_t sector);
+	bool find_directory(std::string_view name, std::uint16_t &table_sector);
+	bool find_file(std::uint16_t table_sector, std::string_view name, File &file);
+
+	BlockDevice &device_;
+	alignas(4) std::uint8_t block_[fs::SECTOR_SIZE];	// one sector of tables / file tail
+};
+
+} // namespace qos

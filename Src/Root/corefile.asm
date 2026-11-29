@@ -114,6 +114,8 @@ STG2_LOADED:
 
 	CALL GDT_INITIALISE
 
+	MOV DL, [BOOTDRV]	; stage 2 gets the boot drive in DL
+
 
 	; Uiteraard werkt deze shit nog niet!
 	; (bedoeling is GDT aanmaken en naar Protected Mode gaan)

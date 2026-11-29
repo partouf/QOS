@@ -4,7 +4,7 @@
 # source (flags from tools/cxxflags.sh).
 #
 # usage: tools/cpp2asm.sh [file.cpp ...]
-#   default: every Src/cpp/*.cpp
+#   default: every Src/cpp/*/*.cpp
 #   output:  Output/asm/<name>.raw.s  g++ output as-is
 #            Output/asm/<name>.s      after tools/asmfilter.sh
 #   (the filtered file is NASM syntax, as once %included by corestg2.asm)
@@ -18,7 +18,7 @@ OUT="$ROOT/Output/asm"
 . "$ROOT/tools/cxxflags.sh"
 
 if [ $# -eq 0 ]; then
-	set -- "$ROOT"/Src/cpp/*.cpp
+	set -- "$ROOT"/Src/cpp/*/*.cpp
 fi
 
 mkdir -p "$OUT"

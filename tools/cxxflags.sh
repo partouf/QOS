@@ -10,11 +10,13 @@ CXX=${CXX:-/opt/compiler-explorer/gcc-14.2.0/bin/g++}
 QOS_WARNINGS="-Wall -Wextra -Wno-unused-parameter -Wno-unused-variable"
 
 # -masm=intel                 inline asm in the headers is Intel syntax
-# -O3                         stage 2 has a fixed size, watch compile.sh's report
+# -Os                         stage 2 is a boot loader with a fixed size (11 sectors);
+#                             at -O3 g++ unrolls loops and it no longer fits.
+#                             Watch compile.sh's report.
 # -mpreferred-stack-boundary=2  nothing keeps the stack 16-byte aligned
 # -fvisibility=hidden         QOS_EXPORT marks what NASM code may use
 # --param=min-pagesize=0      low addresses (BIOS data, IVT) are valid, not null+offset
-QOS_FLAGS="-m32 -march=i386 -O3 -mpreferred-stack-boundary=2 -masm=intel
+QOS_FLAGS="-m32 -march=i386 -Os -mpreferred-stack-boundary=2 -masm=intel
        -ffreestanding -nostdlib -fno-builtin
        -fno-exceptions -fno-rtti -fno-asynchronous-unwind-tables
        -fno-pic -fno-stack-protector -fno-threadsafe-statics
