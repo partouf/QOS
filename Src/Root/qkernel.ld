@@ -2,29 +2,54 @@
  * QKernel layout (linked by compile.sh)
  *
  * Loaded by stage 2 as a flat binary (objcopy -O binary) to 0x100000 and
- * run there: .text, .rodata and .data run where they are loaded. .bss
- * follows and takes no bytes in the file; the entry code in qkernel.asm
- * clears it.
+ * run there: everything runs where it is loaded.
+ *
+ * Three segments, each starting on a new 4KB page, so that paging can
+ * give every page the permissions of the one segment it belongs to:
+ *   code      .text           read + execute
+ *   rodata    .rodata         read only
+ *   data      .data + .bss    read + write
+ * The gaps up to the next page boundary are padding in the file. .bss
+ * takes no bytes in the file; the entry code in qkernel.asm clears it.
+ *
+ * Symbols for the kernel (qos/kernel_layout.h): __text_start/__text_end,
+ * __rodata_start/__rodata_end, __data_start, __bss_start/__bss_end.
  */
 OUTPUT_FORMAT(elf32-i386)
 OUTPUT_ARCH(i386)
 ENTRY(_start)
 
+PHDRS
+{
+	code   PT_LOAD FLAGS(5);	/* R X */
+	rodata PT_LOAD FLAGS(4);	/* R   */
+	data   PT_LOAD FLAGS(6);	/* R W */
+}
+
 SECTIONS
 {
 	. = 0x100000;
+	__text_start = .;
 	.text : {
 		*(.entry)		/* must be first: stage 2 jumps to 0x100000 */
 		*(.text .text.*)
-	}
-	.rodata : { *(.rodata .rodata.*) }
-	.data : { *(.data .data.*) }
+	} :code
+	__text_end = .;
+
+	. = ALIGN(4096);
+	__rodata_start = .;
+	.rodata : { *(.rodata .rodata.*) } :rodata
+	__rodata_end = .;
+
+	. = ALIGN(4096);
+	__data_start = .;
+	.data : { *(.data .data.*) } :data
 
 	.bss (NOLOAD) : {
 		__bss_start = .;
 		*(.bss .bss.* COMMON)
 		__bss_end = .;
-	}
+	} :data
 
 	/DISCARD/ : { *(.note.*) *(.comment) *(.eh_frame) }
 }

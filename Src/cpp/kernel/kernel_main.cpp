@@ -2,6 +2,8 @@
 #include "qos/qos.h"
 #include "qos/boot_info.h"
 #include "qos/idt.h"
+#include "qos/kernel_layout.h"
+#include "qos/paging.h"
 #include "qos/vga.h"
 
 #include <cstdint>
@@ -32,4 +34,16 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	vga_print(", boot drive 0x"sv);
 	vga_printhex(boot_info.boot_drive, 2);
 	vga_putchar('\n');
+
+	qos::paging::init();
+	vga_print("Paging on: CR0=0x"sv);
+	vga_printhex(qos::paging::read_cr0(), 8);
+	vga_print(" CR3=0x"sv);
+	vga_printhex(qos::paging::read_cr3(), 8);
+	vga_println(", first 4MB mapped 1:1"sv);
+	vga_print("Read-only: 0x"sv);
+	vga_printhex(reinterpret_cast<std::uintptr_t>(__text_start), 8);
+	vga_print("..0x"sv);
+	vga_printhex(reinterpret_cast<std::uintptr_t>(__rodata_end), 8);
+	vga_println(" (.text, .rodata)"sv);
 }

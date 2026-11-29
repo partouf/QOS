@@ -19,6 +19,7 @@ constexpr std::uint16_t CODE_SELECTOR = 0x08;	// GDT 1
 constexpr std::uint8_t GATE_INT32 = 0x8E;	// P(1), DPL(00), 0, Type(1110) 32bit interrupt gate
 constexpr std::uint8_t ATTR_EXCEPTION = 0x4F;	// white on red
 constexpr std::uint32_t VGA_COLS = 80;
+constexpr std::uint32_t VECTOR_PAGE_FAULT = 14;
 
 struct Gate {
 	std::uint16_t offset_low;
@@ -87,6 +88,14 @@ QOS_C_CALL void isr_handler(const qos::idt::Frame *frame)
 	vga_printhex(frame->cs, 4);
 	vga_putchar(':');
 	vga_printhex(frame->eip, 8);
+
+	if (frame->vector == VECTOR_PAGE_FAULT) {
+		// the linear address that couldn't be translated
+		std::uint32_t cr2;
+		asm volatile("mov %0, cr2" : "=r"(cr2));
+		vga_print("  CR2 "sv);
+		vga_printhex(cr2, 8);
+	}
 
 	for (;;) {
 		asm volatile("cli\n\thlt");
