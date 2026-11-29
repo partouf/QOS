@@ -21,7 +21,7 @@ void print_yesno(const bool value)
 QOS_C_CALL void kmain()
 {
 	vga_init();
-	IDT_INITIALISE();
+	qos::idt::init();
 	const auto cpu = qos::cpuid::detect();
 
 	vga_println("Test, test"sv);

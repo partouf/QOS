@@ -27,19 +27,22 @@ volatile std::uint16_t &vga_cell(const std::uint32_t index)
 
 std::uint16_t vga_entry(const char c)
 {
-	return static_cast<std::uint16_t>(VGA_ATTR << 8 | static_cast<std::uint8_t>(c));
+	return static_cast<std::uint16_t>(vga_attr << 8 | static_cast<std::uint8_t>(c));
 }
 
 } // namespace
 
+std::uint32_t vga_cursor = 0;
+std::uint8_t vga_attr = 0x07;	// light grey on black
+
 QOS_C_CALL void vga_init()
 {
-	VGA_CURSOR = qos::peek(BDA_CURSOR_ROW) * VGA_COLS + qos::peek(BDA_CURSOR_COL);
+	vga_cursor = qos::peek(BDA_CURSOR_ROW) * VGA_COLS + qos::peek(BDA_CURSOR_COL);
 }
 
 QOS_C_CALL void vga_putchar(const char c)
 {
-	auto cursor = VGA_CURSOR;
+	auto cursor = vga_cursor;
 
 	switch (c) {
 	case '\n':
@@ -59,7 +62,7 @@ QOS_C_CALL void vga_putchar(const char c)
 		cursor -= VGA_COLS;
 	}
 
-	VGA_CURSOR = cursor;
+	vga_cursor = cursor;
 	vga_set_hwcursor();
 }
 
@@ -109,7 +112,7 @@ QOS_C_CALL void vga_scroll()
 
 QOS_C_CALL void vga_set_hwcursor()
 {
-	const auto cursor = VGA_CURSOR;
+	const auto cursor = vga_cursor;
 	qos::outb(VGA_CRTC_INDEX, CRTC_CURSOR_LOW);
 	qos::outb(VGA_CRTC_DATA, static_cast<std::uint8_t>(cursor));
 	qos::outb(VGA_CRTC_INDEX, CRTC_CURSOR_HIGH);
