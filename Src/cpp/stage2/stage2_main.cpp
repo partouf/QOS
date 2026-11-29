@@ -1,6 +1,7 @@
 // Stage 2 main, called by corestg2.asm once segments, stack and sections are set up.
 // Runs a few tests, then loads QKernel and jumps to it.
 #include "qos/qos.h"
+#include "qos/bios.h"
 #include "qos/bios_disk.h"
 #include "qos/boot_info.h"
 #include "qos/cpuid.h"
@@ -34,6 +35,38 @@ alignas(512) std::uint8_t test_buffer[TEST_BLOCKS * 512];
 
 qos::BootInfo boot_info;	// in .bss, not on the stack: QKernel resets ESP
 
+// Ask the BIOS for the physical memory map (INT 15h, EAX = E820h): one
+// range per call, EBX carries the position from call to call and is 0
+// after the last one. The BIOS writes straight into boot_info, which is
+// in .bss below 64KB, so ES = 0 and DI = its address.
+void read_memory_map(qos::BootInfo &info)
+{
+	constexpr std::uint32_t SMAP = 0x534D4150;	// 'SMAP'
+	std::uint32_t next = 0;
+	info.memory_map_count = 0;
+	do {
+		auto &range = info.memory_map[info.memory_map_count];
+		qos::bios::Regs regs{};
+		regs.eax = 0xE820;
+		regs.edx = SMAP;
+		regs.ebx = next;
+		regs.ecx = sizeof(qos::MemoryRange);
+		regs.edi = reinterpret_cast<std::uintptr_t>(&range);
+		bios_interrupt(0x15, &regs);
+		if (regs.carry() || regs.eax != SMAP) {
+			break;	// unsupported, or past the end on some BIOSes
+		}
+		if (range.length != 0) {
+			++info.memory_map_count;
+		}
+		next = regs.ebx;
+	} while (next != 0 && info.memory_map_count < qos::BootInfo::MEMORY_MAP_MAX);
+
+	vga_print("Memory map: "sv);
+	vga_printhex(info.memory_map_count, 2);
+	vga_println(" ranges"sv);
+}
+
 // The largest file the QOS format can describe (16-bit size field)
 constexpr std::uint32_t QKERNEL_MAX_SIZE = 0xFFFF;
 
@@ -53,6 +86,9 @@ void start_kernel(qos::FileSystem &fs, const std::uint8_t boot_drive)
 	vga_printhex(file.size, 4);
 	vga_println(" bytes"sv);
 
+	read_memory_map(boot_info);
+	boot_info.magic = qos::BootInfo::MAGIC;
+	boot_info.size = sizeof(qos::BootInfo);
 	boot_info.boot_drive = boot_drive;
 	boot_info.vga_cursor = vga_cursor;
 	boot_info.vga_attr = vga_attr;

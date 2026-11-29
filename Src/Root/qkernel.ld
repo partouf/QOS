@@ -51,5 +51,19 @@ SECTIONS
 		__bss_end = .;
 	} :data
 
+	/*
+	 * Global constructors would end up here, but nothing runs them: a
+	 * global object that isn't constant-initialised stays zero. Make such
+	 * objects constexpr-constructible (e.g. give every member an
+	 * initialiser) instead.
+	 */
+	.init_array : {
+		__init_array_start = .;
+		*(.init_array .init_array.* .ctors .ctors.*)
+		__init_array_end = .;
+	}
+	ASSERT(__init_array_end == __init_array_start,
+		"global constructors are not supported: make the object constant-initialised")
+
 	/DISCARD/ : { *(.note.*) *(.comment) *(.eh_frame) }
 }

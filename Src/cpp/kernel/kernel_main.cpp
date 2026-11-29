@@ -15,6 +15,47 @@ namespace {
 
 qos::BootInfo boot_info;	// own copy: stage 2's memory may be reused
 
+std::string_view memory_type_name(const std::uint32_t type)
+{
+	switch (type) {
+	case qos::MemoryRange::USABLE: return "usable"sv;
+	case qos::MemoryRange::RESERVED: return "reserved"sv;
+	case qos::MemoryRange::ACPI_RECLAIMABLE: return "ACPI reclaimable"sv;
+	case qos::MemoryRange::ACPI_NVS: return "ACPI NVS"sv;
+	case qos::MemoryRange::BAD: return "bad"sv;
+	default: return "unknown"sv;
+	}
+}
+
+void print_hex64(const std::uint64_t value)
+{
+	vga_printhex(static_cast<std::uint32_t>(value >> 32), 8);
+	vga_printhex(static_cast<std::uint32_t>(value), 8);
+}
+
+void print_memory_map()
+{
+	vga_println("Physical memory (BIOS E820):"sv);
+	std::uint64_t usable = 0;
+	for (std::uint32_t i = 0; i < boot_info.memory_map_count; ++i) {
+		const auto &range = boot_info.memory_map[i];
+		vga_print("  "sv);
+		print_hex64(range.base);
+		vga_print(" - "sv);
+		print_hex64(range.base + range.length - 1);
+		vga_putchar(' ');
+		vga_println(memory_type_name(range.type));
+		if (range.type == qos::MemoryRange::USABLE) {
+			usable += range.length;
+		}
+	}
+	vga_print("  usable: 0x"sv);
+	print_hex64(usable);
+	vga_print(" bytes ("sv);
+	vga_printhex(static_cast<std::uint32_t>(usable >> 20), 4);
+	vga_println(" hex MB)"sv);
+}
+
 } // namespace
 
 QOS_C_CALL void kernel_main(const qos::BootInfo *info)
@@ -46,4 +87,6 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	vga_print("..0x"sv);
 	vga_printhex(reinterpret_cast<std::uintptr_t>(__rodata_end), 8);
 	vga_println(" (.text, .rodata)"sv);
+
+	print_memory_map();
 }
