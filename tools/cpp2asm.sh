@@ -15,11 +15,12 @@ CXX=${CXX:-/opt/compiler-explorer/gcc-14.2.0/bin/g++}
 OUT="$ROOT/Output/asm"
 
 WARNINGS="-Wall -Wextra -Wno-unused-parameter -Wno-unused-variable"
-FLAGS="-S -m32 -march=i386 -O2 -masm=intel
-       -ffreestanding -nostdlib -nostdinc -fno-builtin
+FLAGS="-S -m32 -march=i386 -Os -mpreferred-stack-boundary=2 -masm=intel
+       -ffreestanding -nostdlib -fno-builtin
        -fno-exceptions -fno-rtti -fno-asynchronous-unwind-tables
        -fno-pic -fno-stack-protector -fno-threadsafe-statics
-       -fcf-protection=none -fno-ident -std=c++26 $WARNINGS"
+       -fcf-protection=none -fno-ident -std=c++26 $WARNINGS
+       --param=min-pagesize=0"	# low addresses (BIOS data, IVT) are valid, not null+offset
 
 if [ $# -eq 0 ]; then
 	set -- "$ROOT"/Src/cpp/*.cpp

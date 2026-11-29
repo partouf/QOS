@@ -8,34 +8,30 @@ QOS is a hobby x86 operating system (c. 2004) written entirely in NASM assembly.
 
 ## Build
 
-Requires `nasm`. It is not on `PATH` on this machine; use one of the Compiler Explorer installs, e.g. `/opt/compiler-explorer/nasm-2.16.01/bin/nasm` (other versions are in `/opt/compiler-explorer/nasm-*`). No `Output/` directory is checked in; create it first.
+Requires `nasm`. It is not on `PATH` on this machine; use one of the Compiler Explorer installs, e.g. `/opt/compiler-explorer/nasm-2.16.01/bin/nasm` (other versions are in `/opt/compiler-explorer/nasm-*`). `Output/` is generated and not checked in.
 
 Each source file is assembled separately as a flat binary (`.prt`), and the parts are concatenated **in a fixed order** into `Output/qos.img`. That order is the on-disk sector layout, so it matters.
 
-`compile.bat` (Windows) is the reference build. `compile.sh` is out of date: it leaves out `-iSrc/include/`, points at `Src/corefile.asm` instead of `Src/Root/corefile.asm`, and does not build or append `corestg2`. A working Linux equivalent:
+Build with `./compile.sh`. It runs `tools/cpp2asm.sh`, assembles every part (`-iSrc/include/`, plus `-iOutput/asm/` for stage 2), writes `Output/qos.img`, and writes `Output/floppy.img` (the same image padded to 1.44MB for QEMU). It stops at the first error. Override tools with `NASM=...` / `CXX=...`.
 
-```sh
-NASM=/opt/compiler-explorer/nasm-2.16.01/bin/nasm
-mkdir -p Output
-tools/cpp2asm.sh            # stage 2 includes the generated Output/asm/*.s
-for f in boot vdir root bindir moddir; do $NASM -iSrc/include/ Src/$f.asm -o Output/$f.prt; done
-$NASM -iSrc/include/ Src/Root/corefile.asm -o Output/corefile.prt
-$NASM -iSrc/include/ -iOutput/asm/ Src/Root/corestg2.asm -o Output/corestg2.prt
-cat Output/{boot,vdir,root,bindir,moddir,corefile,corestg2}.prt > Output/qos.img
-```
+`compile.bat` (Windows) is still the 2004 version. It does not build the C++ code or pass `-iOutput/asm/`, so it can no longer build stage 2.
 
-`tools/cpp2asm.sh [file.cpp ...]` compiles C++ (default: `Src/cpp/*.cpp`) with `g++ -S -m32` as freestanding code with no standard library, and writes the raw compiler output to `Output/asm/<name>.raw.s` and the filtered version (see `asmfilter.sh` below) to `Output/asm/<name>.s`. The output is GAS syntax with Intel mnemonics, not NASM, and is not yet linked into the image. Use `extern "C"` for unmangled names (without it, g++ mangles names, e.g. `square(int)` becomes `_Z6squarei`). `QOS_ASM_COMMENT("text")` from `qos.h` emits `; text` into the generated `.s`, both at file scope and inside functions. Mark functions `QOS_CALL` (from `Src/cpp/qos.h`, which is GCC's `regparm(3)`): arguments arrive in `EAX`, `EDX`, `ECX`, the result is returned in `EAX`, and `EAX`/`ECX`/`EDX` may be overwritten. C++ code assumes DS and SS have the same base. That holds now (both 0); keep it that way.
+`tools/cpp2asm.sh [file.cpp ...]` compiles C++ (default: `Src/cpp/*.cpp`) with `g++ -S -m32 -Os -ffreestanding` (gcc 14, C++26). `-Os` because stage 2 has a fixed size: at `-O2` g++ inlines aggressively and the VGA code doubled in size. `-mpreferred-stack-boundary=2` because nothing keeps the QOS stack 16-byte aligned. Nothing is linked, but GCC's header-only freestanding standard headers (`<cstdint>`, `<array>`, `<string_view>`, ...) can be used. It writes the raw compiler output to `Output/asm/<name>.raw.s` and the filtered version (see `asmfilter.sh` below) to `Output/asm/<name>.s`. `corestg2.asm` `%include`s the filtered files. Headers live in `Src/cpp/include/qos/` (include as `"qos/qos.h"`). Mark functions that NASM calls `QOS_C_CALL` (`extern "C"` plus GCC's `regparm(3)`; `QOS_CALL` is the same without `extern "C"`): arguments arrive in `EAX`, `EDX`, `ECX`, the result is returned in `EAX`, and `EAX`/`ECX`/`EDX` may be overwritten. Without `extern "C"`, g++ mangles names (e.g. `square(int)` becomes `_Z6squarei`). `QOS_ASM_COMMENT("text")` emits `; text` into the generated `.s`, both at file scope and inside functions. C++ code assumes DS and SS have the same base. That holds now (both 0); keep it that way.
 
-`tools/asmfilter.sh [file.s ...]` (or input on stdin; `cpp2asm.sh` calls it automatically) writes a cleaned-up copy of g++ output to stdout. It removes directives with no meaning for QOS (`.file`, `.ident`, `.intel_syntax`, `.type`, `.size`, `.cfi_*`, `.loc`, `.addrsig*`, the `.note.GNU-stack` section). It then translates to NASM: `.text` and `.globl` are dropped (the plan is to `%include` the result into a flat image), `.p2align N` becomes `ALIGN 2^N`, and `DWORD PTR [..]` becomes `DWORD [..]`. That is enough for `square.s` to assemble under `BITS 32`. Other sections, data directives, `PTR` on bare symbols (`DWORD PTR counter`, which needs brackets added) and `.L` labels are not translated yet. Add new rules to the same file.
+`tools/asmfilter.sh [file.s]` (or input on stdin; `cpp2asm.sh` calls it automatically) turns g++ output into NASM source that can be `%include`d into a flat image. The header comment of the script lists every rule. In short:
+- It drops ELF and debug bookkeeping (`.file`, `.type`, `.size`, `.cfi_*`, `#APP` markers, ...) and all section switches. Code and data stay in file order, in place.
+- Memory operands: `SIZE PTR x` → `SIZE [x]`, `sym[idx]` → `[sym+idx]`, `OFFSET FLAT:x` → `x`, `[ds:x]` → `[x]`.
+- Data: `.string`/`.ascii` → ``DB `...` `` (GAS escapes work unchanged in NASM backquote strings), `.byte`/`.value`/`.long`/`.quad` → `DB`/`DW`/`DD`/`DQ`, `.zero` and `.comm` → `TIMES n DB 0`, `.align` → `ALIGN n, DB 0`, `.p2align N` → `ALIGN 2^N`. Zero-initialised variables take real bytes in the image, because nothing clears memory at load time.
+- Every label defined in the file but not `.globl` gets the file name as prefix (`.L8` → `vga_L8`, `CSWTCH.2` → `vga_CSWTCH.2`, `_ZL3buf` → `vga__ZL3buf`). All generated files share one NASM namespace, so file-local names (branch targets, string literals, `static` and anonymous-namespace symbols, switch lookup tables) would otherwise clash. NASM would also make `.L` labels local to the previous label, while g++ refers to them across functions.
+- So C++ can use string literals, initialised and zero-initialised globals, `static`/`const` tables and `switch` (both jump tables and lookup tables), all tested at `-Os` and `-O2`.
 
 There are no tests and no linter.
 
 ## Running
 
 - Bochs: `qos.bxrc` boots `Output/qos.img` as floppy A. Its `display_library: win32` setting is Windows-only.
-- QEMU: pad the image to floppy size first, then boot it. To check without a window, take a screendump through the monitor:
+- QEMU: boot the padded `Output/floppy.img`. To check without a window, take a screendump through the monitor:
   ```sh
-  cp Output/qos.img Output/floppy.img && truncate -s 1474560 Output/floppy.img
   qemu-system-i386 -drive file=Output/floppy.img,format=raw,if=floppy -boot a
   # headless: add `-display none -monitor stdio`, then type `screendump out.ppm` at the monitor
   ```
@@ -87,7 +83,9 @@ Fixed memory addresses live in `Src/include/globals.inc`; see also `Docs/Memory.
 
 - Everything in `Src/include/*.inc` is pulled in with `%include` and assembled inline into each part. There is no linking, so every part carries its own copy of the routines it uses. Boot-sector size (510 bytes) is the tightest limit.
 - Headers have `%ifndef _X_INC_` include guards. `display.inc` only emits routines when the caller defines `_USE_PRINT_` and/or `_USE_SHOWHEX_` before including it.
-- `display.inc` prints through BIOS `INT 10h` and only works in real mode. In protected mode, use `vga.inc` (`VGA_INIT`, `VGA_PRINT`/`VGA_PRINTLN` with the string in `ESI`, `VGA_PUTCHAR` with the char in `AL`, `VGA_PRINTHEX` with the value in `EAX` and the digit count in `ECX`). It writes straight to `0xB8000` and needs DS and ES to be flat.
+- `display.inc` prints through BIOS `INT 10h` and only works in real mode. In protected mode, use `vga.inc` (`VGA_INIT`, `VGA_PRINT`/`VGA_PRINTLN` with the string in `ESI`, `VGA_PUTCHAR` with the char in `AL`, `VGA_PRINTHEX` with the value in `EAX` and the digit count in `ECX`, `VGA_SCROLL`, `VGA_SET_HWCURSOR`). It writes straight to `0xB8000` and needs a flat DS.
+- All VGA routines are implemented in C++ (`Src/cpp/vga.cpp`, API in `Src/cpp/include/qos/vga.h`). `vga.inc` keeps the shared data (`VGA_CURSOR`, `VGA_ATTR`, declared `extern "C"` in `vga.h`), `VGA_COLS` for `idt.inc`, and one NASM wrapper per routine. A wrapper moves the NASM register arguments into the `regparm(3)` registers (`EAX`, `EDX`, `ECX`), saves `EAX`/`ECX`/`EDX`, and calls the C++ function, so NASM callers keep the old conventions. `corestg2.asm` `%include`s each generated `.s`. For C++ callers, `vga_print`/`vga_println` also have `std::string_view` overloads. They are plain `QOS_CALL` (mangled names, not callable from NASM), and `regparm(3)` passes the view as length in `EAX` and pointer in `EDX`.
+- C++ style: hardware memory is accessed the way lefticus/6502-cpp does it. `qos::memory_loc<T>(addr)` returns a `volatile T&`, with `qos::peek<T>(addr)` and `qos::poke<T>(addr, v)` on top (`qos/memory.h`, default `T` is `std::uint8_t`). Port I/O goes through `qos::outb`/`qos::inb` (`qos/io.h`), which use inline asm in Intel syntax that passes through to NASM unchanged. Constants are `constexpr` in an anonymous namespace. The helpers rely on g++ inlining them away (it does at `-Os`): a template that is not inlined comes out as a COMDAT section, which `asmfilter.sh` does not handle.
 - `idt.inc`: one interrupt gate per exception 0–31. Each stub is `ISR_STUB_SIZE` (9) bytes, padded, so gate N points to `ISR_STUBS + N*9`. `ISR_COMMON` reports the exception through `vga.inc` and halts. A fault on the stack itself still triple-faults, because the handler needs a working stack.
 - `cpuid.inc`: `CPUID_DETECT` fills `CPUID_FEAT_EDX`/`ECX` (leaf 1) and `CPUID_EXT_FEAT_EDX`/`ECX` (leaf `0x80000001`). Test them with the `CPUID_EDX_*`/`CPUID_EXT_EDX_*` bit defines (e.g. `CPUID_EDX_PAE`, `CPUID_EXT_EDX_NX`). They stay 0 when CPUID or a leaf is missing. `MSR_EFER`/`EFER_NXE` are defined for turning on NX.
 - `globals.inc` emits data (`ADDR_*` dwords). Where it is included decides where those bytes land.
