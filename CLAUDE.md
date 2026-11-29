@@ -8,7 +8,7 @@ QOS is a hobby x86 operating system (c. 2004), originally written entirely in NA
 
 ## Build
 
-Build with `./compile.sh`. It writes `Output/qos.img` and `Output/floppy.img` (the same image padded to 1.44MB for QEMU), stops at the first error, and prints the stage 2 size. `Output/` is generated and not checked in.
+Build with `./compile.sh`. It writes `Output/qos.img` and `Output/floppy.img` (the same image padded to 1.44MB for QEMU), stops at the first error, and prints the stage 2 size. `Output/` is generated and not checked in. `./clean.sh` removes `Output/` (and nothing else).
 
 Tools (override with `NASM=...`, `CXX=...`, `LD=...`, `OBJCOPY=...`, `OBJDUMP=...`):
 - `nasm` is not on `PATH` on this machine. The default is `/opt/compiler-explorer/nasm-2.16.01/bin/nasm`; other versions are in `/opt/compiler-explorer/nasm-*`.

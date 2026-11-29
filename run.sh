@@ -56,6 +56,19 @@ if [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; then
 	exit 1
 fi
 
+# A terminal started from a snap app (e.g. the VS Code snap) exports paths
+# into the snap. QEMU's GTK window then loads the snap's libraries and dies
+# with "symbol lookup error ... /snap/core20/.../libpthread.so.0". Drop those
+# variables when they point into /snap.
+for var in GTK_PATH GTK_EXE_PREFIX GTK_IM_MODULE_FILE GIO_MODULE_DIR \
+	GDK_PIXBUF_MODULE_FILE GDK_PIXBUF_MODULEDIR GSETTINGS_SCHEMA_DIR \
+	LOCPATH LD_LIBRARY_PATH LD_PRELOAD; do
+	eval "val=\${$var:-}"
+	case "$val" in
+	*/snap/*) unset "$var" ;;
+	esac
+done
+
 set -- -enable-kvm -no-reboot \
 	-drive "file=$IMG,format=raw,if=floppy" -boot a "$@"
 
