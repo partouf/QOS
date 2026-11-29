@@ -12,9 +12,16 @@ CPU_ERROR:	DB 'Ey! Dit is geen 386!',0
 
 A20MSG:		DB 'Setting A20 line...',0
 
+STG2MSG:	DB 'Loading QCore2...',0
+STG2ERR:	DB 'QCore2 not found or unreadable',0
+STG2FILE:	DB 'QCore2',0,0, 0,0,0,0, 255	; 12 byte name + attribute
+
+BOOTDRV:	DB 0			; boot drive, passed in DL by the boot sector
+
 
 %define _USE_PRINT_
-%define _USE_SHOWHEX_
+; _USE_SHOWHEX_ left out to save space: define it again to use the
+; commented-out SHOWHEX calls below
 %include	"display.inc"
 
 %include	"globals.inc"
@@ -27,17 +34,44 @@ A20MSG:		DB 'Setting A20 line...',0
 
 %include	"mem.inc"
 
+%include	"string.inc"
+
+%include	"drive.inc"
+
+%include	"file.inc"
+
 ;---------------------------------
 
 
 StartCore:
-
+	MOV [BOOTDRV], DL	; boot sector jumps here with DL = boot drive
 
 	;-------------------------------
 ;	CALL CLS
 
 	MOV SI,KERNID
 	CALL PRINTLN
+	;-------------------------------
+
+
+	;-------------------------------
+	; load stage 2 (QCore2) to OFFSET_STAGE2
+	MOV SI, STG2MSG
+	CALL PRINTLN
+
+	MOV SI, STG2FILE
+	MOV DI, OFFSET_STAGE2
+	MOV DL, [BOOTDRV]
+	CALL LOAD_FILE
+	JNC STG2_LOADED
+
+	MOV SI, STG2ERR
+	CALL PRINTLN
+STG2_HANG:
+	HLT
+	JMP STG2_HANG
+
+STG2_LOADED:
 	;-------------------------------
 
 
@@ -71,7 +105,7 @@ StartCore:
 
 
 
-	MOV [GDT_INSTALL_END+1], WORD 0x0A00
+	MOV [GDT_INSTALL_END+1], WORD OFFSET_STAGE2
 	MOV [GDT_INSTALL_END+3], WORD 0x0008
 
 

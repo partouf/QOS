@@ -54,7 +54,7 @@ Reading the generated code:
   qemu-system-i386 -drive file=Output/floppy.img,format=raw,if=floppy -boot a
   # headless: add `-display none -monitor stdio`, then type `screendump out.ppm` at the monitor
   ```
-  Expected output: "Loading QOS v0.1", "Loading QCore...", "QCore v0.1", the 386/CPUID vendor lines, "Setting A20 line..." (all printed through the BIOS in real mode by stage 1), then from `kmain` in protected mode: "Test, test", "PAE: yes  NX: no", "square(7) = 0x00000031" and "square_ptr(9, &local) = 0x00000051". The last two call the test functions in `Src/cpp/square.cpp`; the second writes through a pointer to a local variable of `kmain`. NX shows "yes" with `-cpu host`; QEMU's default `qemu32` model has no NX, and `-cpu 486` / `-cpu pentium` have no PAE either. After that the CPU halts in the `END` loop of `corestg2.asm`. A CPU exception instead prints a white-on-red `EXCEPTION <vector> <name>  ERR <code>  AT <cs>:<eip>` line and halts; look up the address in `Output/corestg2.lst`.
+  Expected output: "Loading QOS v0.1", "Loading QCore...", "QCore v0.1", "Loading QCore2...", the 386/CPUID vendor lines, "Setting A20 line..." (all printed through the BIOS in real mode by stage 1), then from `kmain` in protected mode: "Test, test", "PAE: yes  NX: no", "square(7) = 0x00000031" and "square_ptr(9, &local) = 0x00000051". The last two call the test functions in `Src/cpp/square.cpp`; the second writes through a pointer to a local variable of `kmain`. NX shows "yes" with `-cpu host`; QEMU's default `qemu32` model has no NX, and `-cpu 486` / `-cpu pentium` have no PAE either. After that the CPU halts in the `END` loop of `corestg2.asm`. A CPU exception instead prints a white-on-red `EXCEPTION <vector> <name>  ERR <code>  AT <cs>:<eip>` line and halts; look up the address in `Output/corestg2.lst`.
 - QEMU's default TCG emulator does **not** enforce segment limits or most descriptor checks, so a broken GDT entry can appear to work. Test GDT and segment changes with `-enable-kvm`, which runs on the real CPU, or in Bochs. `-d int` logging only works under TCG; under KVM, use gdb.
 - Debugging: `-no-reboot -d int -D qemu.log` logs exceptions (look for `check_exception`), and in the QEMU monitor `info registers` shows the CPU state. To stop at stage 2's entry, start `./run.sh --gdb` and in gdb run `set architecture i386`, `target remote :1234`, `symbol-file Output/corestg2.elf`, `hbreak *0xa00` (or `hbreak kmain`), `c`.
 
@@ -67,17 +67,19 @@ Reading the generated code:
 | 3 | `Src/root.asm` | Root directory file table |
 | 4 | `Src/bindir.asm` | `bin` directory file table (empty) |
 | 5 | `Src/moddir.asm` | `mods` directory file table (empty) |
-| 6–7 | `Src/Root/corefile.asm` | QCore stage 1 (`ORG 0x0600`, padded to 1024 bytes) |
-| 8–11 | `Src/Root/corestg2.asm` + `Src/cpp/*.cpp` | QCore stage 2, linked at `0x0A00` (`.text`, `.rodata`, `.data`; padded to 2048 bytes by `compile.sh`) |
+| 6–7 | `Src/Root/corefile.asm` | File `QCore`: stage 1 (`ORG 0x0600`, padded to 1024 bytes) |
+| 8–11 | `Src/Root/corestg2.asm` + `Src/cpp/*.cpp` | File `QCore2`: stage 2, linked at `0x0A00` (`.text`, `.rodata`, `.data`; padded to 2048 bytes by `compile.sh`) |
 
-The NASM parts pad themselves with `times N-($-$$) db 0`; if code grows past its padding, NASM fails with a negative `times` count. Stage 2 is checked and padded by `compile.sh` (`STAGE2_SIZE`). When a part changes size, update the sector numbers and spans that depend on it. These are hand-written in `root.asm` (file entries: 12-byte name, attribute byte, start-sector word, span byte, begin word, length word) and in `vdir.asm`. The QCore entry's span (`SSP1`) and length (`LEN1`) must cover stage 1 + stage 2; currently 6 sectors, 3072 bytes.
+The NASM parts pad themselves with `times N-($-$$) db 0`; if code grows past its padding, NASM fails with a negative `times` count. Stage 2 is checked and padded by `compile.sh` (`STAGE2_SIZE`). When a part changes size, update the sector numbers and spans that depend on it. These are hand-written in `root.asm` (file entries: 12-byte name, attribute byte, start-sector word, span byte, begin word, length word) and in `vdir.asm`. The root table has one entry per stage: `QCore` (`SEC1`/`SSP1`/`LEN1`: sector 6, 2 sectors, 1024 bytes) and `QCore2` (`SEC3`/`SSP3`/`LEN3`: sector 8, 4 sectors, 2048 bytes, matching `STAGE2_SIZE` in `compile.sh`). The `LNK_BootSct_` entry is left over from 2004 and unused.
+
+Both stages are read with a single BIOS call on cylinder 0, head 0 (CHS sector = the entry's start sector), so each file must lie within sectors 1–18 of the disk. Stage 1 has about 100 bytes free.
 
 The filesystem format is described in `Docs/FileSys.txt`. Limits: 28 directories, 25 files per directory, 255 sectors per file.
 
 ## Boot flow
 
-1. `boot.asm` puts the stack at `0x9000:0000` and reads sector 3 (the root table) to `0000:0600`. It searches the table for a 12-byte name `QCore` with attribute `0xFF`, loads that entry's sectors to `0000:0600` and jumps there.
-2. `corefile.asm` prints the kernel ID, reads CMOS, detects a 386 and prints the CPUID vendor string, and enables A20. It copies the GDT from `coregdt.inc` to `OFFSET_GDT` (`0x0500`). It then patches the operand of the far `JMP` at `GDT_INSTALL_END` at runtime to `0x0008:0x0A00`, sets CR0.PE and jumps. Paging is never enabled.
+1. `boot.asm` puts the stack at `0x9000:0000` and reads sector 3 (the root table) to `0000:0600`. It searches the table for a 12-byte name `QCore` with attribute `0xFF`, loads that entry's sectors (stage 1 only) to `0000:0600` and jumps there, with the boot drive in `DL`.
+2. `corefile.asm` saves the boot drive, prints the kernel ID, and loads the file `QCore2` (stage 2) to `OFFSET_STAGE2` (`0x0A00`) with `LOAD_FILE` (`Src/include/file.inc`). That re-reads the root table to `OFFSET_ROOTBUF` (`0x7E00`), searches it by name and attribute, and reads the file's sectors; if it fails, stage 1 prints "QCore2 not found or unreadable" and halts. Then it reads CMOS, detects a 386 and prints the CPUID vendor string, and enables A20. It copies the GDT from `coregdt.inc` to `OFFSET_GDT` (`0x0500`). It then patches the operand of the far `JMP` at `GDT_INSTALL_END` at runtime to `0x0008:OFFSET_STAGE2`, sets CR0.PE and jumps. Paging is never enabled.
 3. Stage 2 starts at `_start` in `corestg2.asm` (the linker script puts its `.entry` section first, at `0x0A00`). It loads DS, ES, FS and GS with the flat data selector `0x20`, SS with the stack selector `0x10`, and sets ESP to `0x9FC00` (just below the BIOS's extended data area at the top of conventional memory). It then acts as a small loader: it copies `.rodata` and `.data` from where the boot sector loaded them (right after `.text`) to their run addresses, and clears `.bss`. Then it calls `kmain` (`Src/cpp/kmain.cpp`) and halts. `kmain` initialises VGA, calls `qos::idt::init()` and `qos::cpuid::detect()`, and prints the test lines. Interrupts stay disabled: the PIC has not been remapped, so IRQ 0–7 would arrive on vectors 8–15 and look like exceptions.
 
 GDT selectors (deliberately not a flat model):
@@ -94,9 +96,10 @@ Stage 2 sections (`Src/Root/corestg2.ld`):
 
 Memory used at runtime:
 - `0x0500`: GDT (`OFFSET_GDT`).
-- `0x0600`–`0x11FF`: QCore as loaded (the boot loader reads all 6 sectors as one block); stage 2 is at `0x0A00`–`0x11FF`. Don't put tables in that range: the GDT used to live at `0x0C00` and overwrote stage 2.
+- `0x0600`–`0x09FF`: stage 1 (`QCore`); `0x0A00`–`0x11FF`: stage 2 (`QCore2`) as loaded. Don't put tables in that range: the GDT used to live at `0x0C00` and overwrote stage 2.
 - `0x2000`: stage 2 `.rodata`, then `.data`.
 - `0x3000`: stage 2 `.bss`, including the IDT (a C++ array of 32 gates). `OFFSET_IDT` (`0x8000`) in `globals.inc` is no longer used.
+- `0x7E00`: root directory buffer used by `LOAD_FILE` in stage 1 (`OFFSET_ROOTBUF`).
 - `0x9FC00` and down: stack.
 
 `ADDR_CLIPBOARD` (`0x90000`) is at the bottom of the stack's range; a deep stack would overwrite it. The unused `ADDR_VSCREENS` (`0xE00`), `ADDR_MOUNTS` (`0xF00`) and `ADDR_PROCESSES` (`0x1000`) in `globals.inc`, and `TASKLIST_ADDRESS` (`0x800`) in `taskmng.inc`, point inside QCore. Move them before using them.

@@ -48,7 +48,7 @@ $LD -m elf_i386 -T Src/Root/corestg2.ld -Map Output/corestg2.map \
 $OBJCOPY -O binary Output/corestg2.elf Output/corestg2.prt
 $OBJDUMP -d -M intel -C Output/corestg2.elf > Output/corestg2.lst
 
-# stage 2 has a fixed size on disk (SSP1/LEN1 in root.asm): check and pad
+# stage 2 has a fixed size on disk (SSP3/LEN3 in root.asm): check and pad
 STAGE2_SIZE=2048
 size=$(wc -c < Output/corestg2.prt)
 echo "  stage 2: $size of $STAGE2_SIZE bytes"

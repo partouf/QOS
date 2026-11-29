@@ -18,6 +18,8 @@
 ;---------------------------------
 %define SEGMENT_KERNEL		0x0000
 %define OFFSET_KERNEL		0x0600
+%define OFFSET_STAGE2		0x0A00	; QCore2 is loaded and runs here (Src/Root/corestg2.ld)
+%define OFFSET_ROOTBUF		0x7E00	; root directory buffer, right after the boot sector
 
 %define SEGMENT_STACK		0x9000
 %define OFFSET_STACK		0x0000
