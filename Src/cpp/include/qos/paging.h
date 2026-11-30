@@ -83,6 +83,10 @@ QOS_CALL bool translate(std::uintptr_t address, std::uintptr_t &physical);
 // pointers that programs hand to the kernel.
 QOS_CALL bool user_readable(std::uintptr_t address, std::uint32_t length);
 
+// The same, and every page is writable as well (for buffers the kernel or
+// a module fills: with CR0.WP, writing a read-only page faults in ring 0 too)
+QOS_CALL bool user_writable(std::uintptr_t address, std::uint32_t length);
+
 // An address space: the physical address of its page directory (CR3).
 // map/unmap/translate work on the active one.
 using Space = std::uintptr_t;

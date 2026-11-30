@@ -7,17 +7,58 @@
 // The module includes this header and defines the functions declared
 // here; programs call them like any function (imports bound by QKernel,
 // see qos/modules/testmod.h). Paths are std::string_view: the kernel
-// checks that the text lies in the calling program's memory.
+// checks that the text lies in the calling program's memory. Results the
+// module writes go into a std::span<char> that the kernel has checked the
+// program may write.
 //
 // For now the files are the ones stage 2 loaded at boot (the kernel hands
 // them to the module); a real disk driver comes later. Paths are plain
 // names: "Hello".
 
+#include <cstdint>
+#include <span>
 #include <string_view>
 
 namespace fs {
 
+// What a path names
+enum class Type : std::uint32_t {
+	NOT_FOUND = 0,
+	REGULAR = 1,	// a file
+	DIRECTORY = 2,
+};
+
+constexpr std::uint32_t NO_SIZE = 0xFFFFFFFF;
+
 // fs::exists(path) -> whether there is a file with this name
 bool exists(std::string_view path);
+
+// fs::type(path) -> what the path names (NOT_FOUND if nothing)
+Type type(std::string_view path);
+
+// fs::size(path) -> the file's size in bytes, NO_SIZE if there's no such file
+std::uint32_t size(std::string_view path);
+
+// One entry of a directory, as fs::entry fills it
+struct Entry {
+	Type type;
+	std::uint32_t size;		// in bytes; NO_SIZE for a directory
+	std::uint32_t name_length;	// the whole name's length; name holds at
+	char name[52];			// most 52 characters of it (64 bytes in all)
+};
+static_assert(sizeof(Entry) == 64);
+
+// fs::entry(directory, index, entry) -> whether directory ("" is the root)
+// has an entry index; if so, it is written into entry, which must be
+// exactly sizeof(Entry) bytes. Entries are numbered from 0 and keep their
+// order. False past the last entry or if there's no such directory.
+// (Exported with a byte span, which the kernel checks the program may
+// write; call it through the overload below.)
+bool entry(std::string_view directory, std::uint32_t index, std::span<char> entry);
+
+inline bool entry(const std::string_view directory, const std::uint32_t index, Entry &entry)
+{
+	return fs::entry(directory, index, std::span<char>{reinterpret_cast<char *>(&entry), sizeof(entry)});
+}
 
 } // namespace fs

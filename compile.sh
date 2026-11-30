@@ -36,8 +36,9 @@ $NASM $INC Src/moddir.asm -o Output/moddir.prt
 echo Core
 $NASM $INC Src/Root/corefile.asm -o Output/corefile.prt
 
-# link_program NAME ENTRY.asm|- SCRIPT.ld SOURCE_DIR...
-# Compiles every .cpp in the source dirs to Output/obj/NAME/, assembles
+# link_program NAME ENTRY.asm|- SCRIPT.ld SOURCE...
+# Compiles every .cpp in the source dirs (or a SOURCE that is a .cpp file)
+# to Output/obj/NAME/, assembles
 # the entry code (none with -), links with the script and writes Output/NAME.elf,
 # .map (link map), .lst (disassembly), .gc (sections --gc-sections
 # removed because nothing uses them) and .prt (flat binary). Only the
@@ -52,8 +53,9 @@ link_program() {
 		objs="Output/obj/$name/entry.o"
 		$NASM -f elf32 $INC "$entry" -o "Output/obj/$name/entry.o"
 	fi
-	for dir in "$@"; do
-		for src in "$dir"/*.cpp; do
+	for source in "$@"; do
+		if [ -d "$source" ]; then sources="$source/*.cpp"; else sources="$source"; fi
+		for src in $sources; do
 			obj="Output/obj/$name/$(basename "${src%.cpp}").o"
 			# shellcheck disable=SC2086
 			$CXX -c $QOS_FLAGS $COMPILE_EXTRA $CXXFLAGS "$src" -o "$obj"
@@ -175,13 +177,15 @@ echo Modules
 link_module testmod Src/modules/testmod
 link_module fs Src/modules/fs
 
-# Programs see Src/user/include ahead of the system headers (QOS's own
+# Programs get the runtime (crt0) and their own copy of memcpy/memcmp/...
+# (g++ and the standard headers call them), see Src/user/include ahead of
+# the system headers (QOS's own
 # <filesystem>, ...) and link against the import libraries of the modules: dynamic
 # executables (PT_DYNAMIC), no interpreter, every import bound at load
 # (-z now), DT_NEEDED only for the modules a program uses (--as-needed)
 echo Programs
 COMPILE_EXTRA="-I$ROOT/Src/user/include" LINK_EXTRA="--no-dynamic-linker -z now --hash-style=sysv --as-needed Output/libtestmod.so Output/libfs.so" \
-	link_program hello - Src/user/user.ld Src/user Src/user/runtime
+	link_program hello - Src/user/user.ld Src/user Src/user/runtime Src/cpp/common/memory.cpp
 
 # Programs are stored as (stripped) ELF files, not flat binaries: QKernel's
 # loader maps their segments. Hello follows QKernel on the disk.

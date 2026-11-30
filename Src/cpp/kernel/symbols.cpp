@@ -48,7 +48,8 @@ TrampolinePage trampoline_page;
 
 // Check the copied argument words against the signature: every
 // USER_BUFFER + LENGTH and TEXT_SIZE + TEXT (a std::string_view) must lie
-// in the caller's user pages
+// in the caller's user pages, OUT_BUFFER + OUT_SIZE (a std::span<char>) in
+// pages the caller may write
 bool check_arguments(const module_api::Signature &signature, const std::uint32_t *words)
 {
 	for (std::uint32_t i = 0; i < signature.count; ++i) {
@@ -58,6 +59,10 @@ bool check_arguments(const module_api::Signature &signature, const std::uint32_t
 		}
 		if (signature.words[i] == module_api::Arg::TEXT_SIZE
 			&& !qos::paging::user_readable(words[i + 1], words[i])) {
+			return false;
+		}
+		if (signature.words[i] == module_api::Arg::OUT_BUFFER
+			&& !qos::paging::user_writable(words[i], words[i + 1])) {
 			return false;
 		}
 	}

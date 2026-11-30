@@ -59,6 +59,24 @@ bool kernel_entry(const std::uint32_t index)
 		|| index == RECURSIVE_ENTRY;
 }
 
+// Whether [address, address + length) is in the user range with flags set
+// in every page's directory and table entry
+bool user_range(const std::uintptr_t address, const std::uint32_t length, const std::uint32_t flags)
+{
+	const std::uint64_t end = std::uint64_t{address} + length;
+	if (address < USER_START || end > USER_END) {
+		return false;
+	}
+	for (std::uint64_t page = address & ADDRESS_MASK; page < end; page += PAGE_SIZE) {
+		const auto d = directory_index(static_cast<std::uintptr_t>(page));
+		if ((directory()[d] & flags) != flags
+			|| (table(d)[table_index(static_cast<std::uintptr_t>(page))] & flags) != flags) {
+			return false;
+		}
+	}
+	return true;
+}
+
 } // namespace qos::paging::detail
 
 using namespace qos::paging::detail;
@@ -116,19 +134,12 @@ QOS_CALL bool translate(const std::uintptr_t address, std::uintptr_t &physical)
 
 QOS_CALL bool user_readable(const std::uintptr_t address, const std::uint32_t length)
 {
-	const std::uint64_t end = std::uint64_t{address} + length;
-	if (address < USER_START || end > USER_END) {
-		return false;
-	}
-	constexpr std::uint32_t USER_PAGE = PRESENT | USER;
-	for (std::uint64_t page = address & ADDRESS_MASK; page < end; page += PAGE_SIZE) {
-		const auto d = directory_index(static_cast<std::uintptr_t>(page));
-		if ((directory()[d] & USER_PAGE) != USER_PAGE
-			|| (table(d)[table_index(static_cast<std::uintptr_t>(page))] & USER_PAGE) != USER_PAGE) {
-			return false;
-		}
-	}
-	return true;
+	return user_range(address, length, PRESENT | USER);
+}
+
+QOS_CALL bool user_writable(const std::uintptr_t address, const std::uint32_t length)
+{
+	return user_range(address, length, PRESENT | USER | WRITABLE);
 }
 
 Space kernel_space()

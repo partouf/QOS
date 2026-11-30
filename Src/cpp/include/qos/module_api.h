@@ -73,6 +73,7 @@
 #include "qos/boot_info.h"
 
 #include <cstdint>
+#include <span>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -118,6 +119,9 @@ enum class Arg : std::uint8_t {
 	LENGTH,		// length of the USER_BUFFER before it
 	TEXT_SIZE,	// a std::string_view: its size in bytes, then...
 	TEXT,		// ...its pointer into the caller's user memory
+	OUT_BUFFER,	// a std::span<char>: its pointer into user memory the
+			// caller may write (the export fills it), then...
+	OUT_SIZE,	// ...its size in bytes
 };
 
 struct Signature {
@@ -235,17 +239,22 @@ consteval std::string_view builtin_code()
 //   std::string_view: St17basic_string_viewIcSt11char_traitsIcEE adds
 //     basic_string_view, char_traits, char_traits<char>,
 //     basic_string_view<char, char_traits<char>> (the last one)
+//   std::span<char>: St4spanIcLj4294967295EE adds span, span<char, ...>
 constexpr std::string_view USER_BUFFER_CODE = "N3qos10module_api10UserBufferE";
 constexpr std::uint32_t USER_BUFFER_CANDIDATES = 3;
 constexpr std::string_view STRING_VIEW_CODE = "St17basic_string_viewIcSt11char_traitsIcEE";
 constexpr std::uint32_t STRING_VIEW_CANDIDATES = 4;
+// std::span<char> (dynamic extent, size_t = unsigned int): adds span and
+// span<char, 4294967295>
+constexpr std::string_view SPAN_CODE = "St4spanIcLj4294967295EE";
+constexpr std::uint32_t SPAN_CANDIDATES = 2;
 
 // How one parameter type maps to argument words
 template <typename T>
 struct Parameter {
 	static_assert(!builtin_code<T>().empty(),
 		"export parameters: bool, char or an integer type of at most 32 bits (no enums), "
-		"std::string_view or qos::module_api::UserBuffer");
+		"std::string_view, std::span<char> or qos::module_api::UserBuffer");
 	static constexpr std::uint32_t WORDS = 1;
 	static constexpr Arg KINDS[] = {Arg::VALUE};
 	static T read(const std::uint32_t *words) { return static_cast<T>(words[0]); }
@@ -270,6 +279,19 @@ struct Parameter<std::string_view> {
 	static std::string_view read(const std::uint32_t *words)
 	{
 		return {reinterpret_cast<const char *>(words[1]), words[0]};
+	}
+};
+
+// A buffer the export writes into: two stack words, pointer then size
+// (libstdc++'s member order). The kernel checks that the caller may write
+// all of it.
+template <>
+struct Parameter<std::span<char>> {
+	static constexpr std::uint32_t WORDS = 2;
+	static constexpr Arg KINDS[] = {Arg::OUT_BUFFER, Arg::OUT_SIZE};
+	static std::span<char> read(const std::uint32_t *words)
+	{
+		return {reinterpret_cast<char *>(words[0]), words[1]};
 	}
 };
 
@@ -306,7 +328,7 @@ struct Function<F, Result (*)(Parameters...)> {
 		Mangled result{};
 		std::uint32_t candidates = 1;	// S_: the module's namespace
 		constexpr std::uint32_t UNSEEN = 0;
-		std::uint32_t user_buffer_at = UNSEEN, string_view_at = UNSEEN;
+		std::uint32_t user_buffer_at = UNSEEN, string_view_at = UNSEEN, span_at = UNSEEN;
 		const auto append = [&](const std::string_view code) {
 			for (const char c : code) {
 				result.text[result.length++] = c;
@@ -345,6 +367,8 @@ struct Function<F, Result (*)(Parameters...)> {
 					class_type(user_buffer_at, USER_BUFFER_CODE, USER_BUFFER_CANDIDATES);
 				} else if constexpr (std::is_same_v<T, std::string_view>) {
 					class_type(string_view_at, STRING_VIEW_CODE, STRING_VIEW_CANDIDATES);
+				} else if constexpr (std::is_same_v<T, std::span<char>>) {
+					class_type(span_at, SPAN_CODE, SPAN_CANDIDATES);
 				} else {
 					append(builtin_code<T>());
 				}
