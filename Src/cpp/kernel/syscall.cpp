@@ -1,6 +1,7 @@
 // System calls (see qos/syscall.h)
 #include "qos/syscall.h"
 #include "qos/idt.h"
+#include "qos/usermode.h"
 #include "qos/vga.h"
 
 #include <cstdint>
@@ -15,10 +16,10 @@ constexpr std::uint8_t DPL_USER = 3;
 
 std::uint32_t exit(const std::uint32_t code)
 {
-	// Returning to the kernel needs a running program, whose start point
-	// the kernel saved (part 3c). There is none yet.
-	(void)code;
-	return qos::syscall::ERROR;
+	if (!qos::usermode::running()) {
+		return qos::syscall::ERROR;	// called by the kernel itself
+	}
+	qos::usermode::exit(code);		// back into usermode::run(), doesn't return
 }
 
 std::uint32_t debug_print(const std::uint32_t pointer, const std::uint32_t length)

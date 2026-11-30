@@ -7,7 +7,9 @@
 #include "qos/idt.h"
 #include "qos/kernel_layout.h"
 #include "qos/paging.h"
+#include "qos/memory.h"
 #include "qos/syscall.h"
+#include "qos/usermode.h"
 #include "qos/vga.h"
 
 #include <cstdint>
@@ -54,6 +56,33 @@ void print_memory()
 	vga_println(" frames free"sv);
 }
 
+// TEMPORARY (part 3c): copy the test program from user_test.inc to a user
+// page and run it in ring 3 with a user stack page of its own
+extern "C" char USER_TEST_START[], USER_TEST_END[];
+constexpr std::uintptr_t USER_TEST_ADDRESS = 0x00400000;	// must match user_test.inc
+constexpr std::uintptr_t USER_STACK_TOP = 0x00800000;
+
+void run_user_test()
+{
+	using namespace qos::paging;
+	const auto code_frame = qos::frames::allocate();
+	const auto stack_frame = qos::frames::allocate();
+	if (code_frame == 0 || stack_frame == 0
+		|| !map(USER_TEST_ADDRESS, code_frame, USER | WRITABLE)
+		|| !map(USER_STACK_TOP - PAGE_SIZE, stack_frame, USER | WRITABLE)) {
+		vga_println("user test: map FAILED"sv);
+		return;
+	}
+	memcpy(reinterpret_cast<void *>(USER_TEST_ADDRESS), USER_TEST_START, USER_TEST_END - USER_TEST_START);
+	map(USER_TEST_ADDRESS, code_frame, USER);	// now read-only for everyone
+
+	vga_println("Running the test program in ring 3:"sv);
+	const auto code = qos::usermode::run(USER_TEST_ADDRESS, USER_STACK_TOP);
+	vga_print("Back in the kernel, exit code 0x"sv);
+	vga_printhex(code, 8);
+	vga_putchar('\n');
+}
+
 } // namespace qos::kernel::detail
 
 using namespace qos::kernel::detail;
@@ -89,17 +118,6 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	vga_putchar('\n');
 	print_memory();
 
-	// TEMPORARY system call test (from ring 0 for now)
-	constexpr auto message = "printed through INT 0x80\n"sv;
-	std::uint32_t result;
-	asm volatile("int 0x80" : "=a"(result) : "a"(qos::syscall::DEBUG_PRINT), "b"(message.data()), "c"(message.size()) : "memory");
-	vga_print("  DEBUG_PRINT returned 0x"sv);
-	vga_printhex(result, 8);
-	asm volatile("int 0x80" : "=a"(result) : "a"(qos::syscall::EXIT), "b"(0) : "memory");
-	vga_print(", EXIT (no program) 0x"sv);
-	vga_printhex(result, 8);
-	asm volatile("int 0x80" : "=a"(result) : "a"(99) : "memory");
-	vga_print(", unknown 99: 0x"sv);
-	vga_printhex(result, 8);
-	vga_putchar('\n');
+	// TEMPORARY: run the test program from user_test.inc in ring 3
+	run_user_test();
 }

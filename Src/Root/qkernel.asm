@@ -44,5 +44,9 @@ SECTION .text
 
 %include	"syscall.inc"
 
+%include	"usermode.inc"
+
+%include	"user_test.inc"		; TEMPORARY test program for ring 3
+
 
 SECTION .note.GNU-stack noalloc noexec nowrite progbits

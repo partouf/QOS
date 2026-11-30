@@ -5,9 +5,9 @@
 // Convention (as in Linux): EAX = number, EBX, ECX, EDX = arguments,
 // EAX = result. Unknown numbers return ERROR.
 //
-//   EXIT         EBX = exit code: end the calling program and return to
-//                the kernel where it started it. With no program running
-//                (called from the kernel itself) it returns ERROR.
+//   EXIT         EBX = exit code: end the calling program; the kernel's
+//                qos::usermode::run() returns the code. With no program
+//                running (called from the kernel itself) it returns ERROR.
 //
 // Debug calls live in their own range and are not part of the interface
 // programs are meant to use:
