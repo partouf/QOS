@@ -7,6 +7,7 @@
 #include "qos/idt.h"
 #include "qos/kernel_layout.h"
 #include "qos/paging.h"
+#include "qos/syscall.h"
 #include "qos/vga.h"
 
 #include <cstdint>
@@ -69,6 +70,7 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	vga_attr = boot_info.vga_attr;
 	qos::gdt::init();
 	qos::idt::init();
+	qos::syscall::init();
 	qos::paging::init();
 	qos::frames::init(boot_info);
 
@@ -86,4 +88,18 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	vga_printhex(reinterpret_cast<std::uintptr_t>(__rodata_end), 8);
 	vga_putchar('\n');
 	print_memory();
+
+	// TEMPORARY system call test (from ring 0 for now)
+	constexpr auto message = "printed through INT 0x80\n"sv;
+	std::uint32_t result;
+	asm volatile("int 0x80" : "=a"(result) : "a"(qos::syscall::DEBUG_PRINT), "b"(message.data()), "c"(message.size()) : "memory");
+	vga_print("  DEBUG_PRINT returned 0x"sv);
+	vga_printhex(result, 8);
+	asm volatile("int 0x80" : "=a"(result) : "a"(qos::syscall::EXIT), "b"(0) : "memory");
+	vga_print(", EXIT (no program) 0x"sv);
+	vga_printhex(result, 8);
+	asm volatile("int 0x80" : "=a"(result) : "a"(99) : "memory");
+	vga_print(", unknown 99: 0x"sv);
+	vga_printhex(result, 8);
+	vga_putchar('\n');
 }

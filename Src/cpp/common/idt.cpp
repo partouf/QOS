@@ -8,16 +8,18 @@
 
 using namespace std::literals;
 
-// idt.inc: IDT_ENTRIES stubs of ISR_STUB_SIZE bytes each
+// idt.inc: EXCEPTIONS stubs of ISR_STUB_SIZE bytes each
 extern "C" char ISR_STUBS[];
 
 // Internal to this file
 namespace qos::idt::detail {
 
-constexpr std::uint32_t IDT_ENTRIES = 32;
+constexpr std::uint32_t IDT_ENTRIES = 256;	// every vector; unused gates are empty (#GP)
+constexpr std::uint32_t EXCEPTIONS = 32;	// vectors 0..31, one stub each
 constexpr std::uint32_t ISR_STUB_SIZE = 9;	// must match idt.inc
 constexpr std::uint16_t CODE_SELECTOR = 0x08;	// GDT 1
 constexpr std::uint8_t GATE_INT32 = 0x8E;	// P(1), DPL(00), 0, Type(1110) 32bit interrupt gate
+constexpr std::uint8_t GATE_DPL_SHIFT = 5;
 constexpr std::uint8_t ATTR_EXCEPTION = 0x4F;	// white on red
 constexpr std::uint32_t VGA_COLS = 80;
 constexpr std::uint32_t VECTOR_PAGE_FAULT = 14;
@@ -39,7 +41,7 @@ struct [[gnu::packed]] Descriptor {
 
 alignas(8) std::array<Gate, IDT_ENTRIES> gates;
 
-constexpr char NAMES[IDT_ENTRIES][4] = {
+constexpr char NAMES[EXCEPTIONS][4] = {
 	"#DE", "#DB", "NMI", "#BP", "#OF", "#BR", "#UD", "#NM",
 	"#DF", "CSO", "#TS", "#NP", "#SS", "#GP", "#PF", "---",
 	"#MF", "#AC", "#MC", "#XM", "#VE", "#CP", "---", "---",
@@ -52,18 +54,24 @@ using namespace qos::idt::detail;
 
 namespace qos::idt {
 
+QOS_CALL void set_gate(const std::uint8_t vector, const void *handler, const std::uint8_t dpl)
+{
+	const auto address = reinterpret_cast<std::uintptr_t>(handler);
+	gates[vector] = Gate{
+		static_cast<std::uint16_t>(address),
+		CODE_SELECTOR,
+		0,
+		static_cast<std::uint8_t>(GATE_INT32 | (dpl & 3) << GATE_DPL_SHIFT),
+		static_cast<std::uint16_t>(address >> 16),
+	};
+}
+
 QOS_CALL void init()
 {
-	for (std::uint32_t i = 0; i < IDT_ENTRIES; ++i) {
-		const auto handler = reinterpret_cast<std::uintptr_t>(ISR_STUBS + i * ISR_STUB_SIZE);
-		gates[i] = Gate{
-			static_cast<std::uint16_t>(handler),
-			CODE_SELECTOR,
-			0,
-			GATE_INT32,
-			static_cast<std::uint16_t>(handler >> 16),
-		};
+	for (std::uint32_t i = 0; i < EXCEPTIONS; ++i) {
+		set_gate(static_cast<std::uint8_t>(i), ISR_STUBS + i * ISR_STUB_SIZE, 0);
 	}
+	// gates EXCEPTIONS.. stay zero (an INT to them: #GP) until set_gate()
 
 	const Descriptor descriptor{
 		sizeof(gates) - 1,
@@ -84,7 +92,7 @@ QOS_C_CALL void isr_handler(const qos::idt::Frame *frame)
 	vga_print("EXCEPTION "sv);
 	vga_printhex(frame->vector, 2);
 	vga_putchar(' ');
-	vga_print(std::string_view{NAMES[frame->vector % IDT_ENTRIES], 3});
+	vga_print(frame->vector < EXCEPTIONS ? std::string_view{NAMES[frame->vector], 3} : "---"sv);
 	vga_print("  ERR "sv);
 	vga_printhex(frame->error, 8);
 	vga_print("  AT "sv);

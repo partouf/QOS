@@ -1,15 +1,16 @@
 #pragma once
 
-// Protected mode IDT: one 32bit interrupt gate per CPU exception (0..31).
-// Every exception prints its vector, name, error code and CS:EIP and halts.
+// Protected mode IDT with all 256 vectors. init() installs one 32bit
+// interrupt gate per CPU exception (0..31); every exception prints its
+// vector, name, error code and CS:EIP and halts. Other gates are empty
+// until set_gate() installs them: an INT to an empty (all zero, invalid
+// type) gate raises #GP with error code vector * 8 + 2.
 //
 // The gates point at the stubs in Src/include/idt.inc, which push the
 // vector (and a dummy error code where the CPU pushes none), reload DS/ES
 // and call isr_handler with a pointer to the stack frame.
 //
 // Notes:
-// - Only 32 gates are installed; an INT above 31 hits the IDT limit and
-//   shows up as #GP.
 // - The PIC still maps IRQ 0..7 to vectors 8..15 (BIOS default), which
 //   collide with the exceptions. Remap the PIC before STI.
 // - A fault on the stack itself (bad SS/ESP) cannot be reported: the CPU
@@ -31,8 +32,13 @@ struct Frame {
 	std::uint32_t eflags;
 };
 
-// Build the gates and load the IDT register
+// Build the exception gates and load the IDT register
 QOS_CALL void init();
+
+// Install a 32-bit interrupt gate (interrupts disabled on entry) for
+// vector. dpl is the lowest privilege allowed to raise it with INT:
+// 0 for exceptions and IRQs, 3 for system calls from ring 3.
+QOS_CALL void set_gate(std::uint8_t vector, const void *handler, std::uint8_t dpl);
 
 } // namespace qos::idt
 

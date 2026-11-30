@@ -1,0 +1,52 @@
+#pragma once
+
+// System calls (QKernel): INT 0x80, entry code in Src/include/syscall.inc.
+//
+// Convention (as in Linux): EAX = number, EBX, ECX, EDX = arguments,
+// EAX = result. Unknown numbers return ERROR.
+//
+//   EXIT         EBX = exit code: end the calling program and return to
+//                the kernel where it started it. With no program running
+//                (called from the kernel itself) it returns ERROR.
+//
+// Debug calls live in their own range and are not part of the interface
+// programs are meant to use:
+//
+//   DEBUG_PRINT  EBX = pointer, ECX = length -> EAX = length printed.
+//                Output for testing only; how programs really print is
+//                still to be designed.
+//
+// Pointers are not checked yet: once programs have their own address
+// space they must be checked to lie in the caller's memory.
+
+#include "qos/qos.h"
+
+#include <cstdint>
+
+namespace qos::syscall {
+
+constexpr std::uint8_t VECTOR = 0x80;
+
+enum Number : std::uint32_t {
+	EXIT = 0,
+
+	DEBUG_FIRST = 0xDEB00000,	// debug calls from here on
+	DEBUG_PRINT = DEBUG_FIRST,
+};
+
+constexpr std::uint32_t ERROR = 0xFFFFFFFF;	// -1
+
+// Stack frame built by SYSCALL_ENTRY and the CPU, lowest address first
+struct Frame {
+	std::uint32_t es, ds;
+	std::uint32_t edi, esi, ebp, esp_unused, ebx, edx, ecx, eax;	// PUSHAD order
+	std::uint32_t eip, cs, eflags;
+	std::uint32_t user_esp, user_ss;	// only when called from ring 3
+};
+
+// Install the INT 0x80 gate (DPL 3)
+QOS_CALL void init();
+
+} // namespace qos::syscall
+
+QOS_C_CALL void syscall_handler(qos::syscall::Frame *frame);

@@ -42,5 +42,7 @@ SECTION .text
 
 %include	"idt.inc"
 
+%include	"syscall.inc"
+
 
 SECTION .note.GNU-stack noalloc noexec nowrite progbits
