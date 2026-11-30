@@ -76,6 +76,29 @@ bool QosFs::entry(const std::string_view directory, const std::uint32_t index, f
 	return true;
 }
 
+std::uint32_t QosFs::file_count(const std::string_view directory)
+{
+	std::uint16_t table_sector = fs::SECTOR_ROOT;
+	if ((!directory.empty() && !find_directory(directory, table_sector)) || !read_sector(table_sector)) {
+		return 0;
+	}
+	const auto count = reinterpret_cast<const fs::FileTable *>(block_)->file_count;
+	return count < fs::MAX_FILES ? count : fs::MAX_FILES;
+}
+
+bool QosFs::directory(const std::uint32_t index, fs::DirEntry &entry)
+{
+	if (!read_sector(fs::SECTOR_VDIR)) {
+		return false;
+	}
+	const auto &vdir = *reinterpret_cast<const fs::VdirTable *>(block_);
+	if (index >= vdir.directory_count || index >= fs::MAX_DIRECTORIES) {
+		return false;
+	}
+	entry = vdir.directories[index];
+	return true;
+}
+
 bool QosFs::is_directory(const std::string_view name)
 {
 	std::uint16_t table_sector = 0;

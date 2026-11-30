@@ -109,7 +109,8 @@ std::uint32_t fs::size(const std::string_view path)
 	return file != nullptr ? file->size : NO_SIZE;
 }
 
-// Files only (a QOS directory's entries are all files)
+// A directory's files; the root also lists the VDIR table's directories,
+// after its files (QOS directories hang off the root only)
 bool fs::entry(const std::string_view directory, const std::uint32_t index, const std::span<char> out)
 {
 	if (out.size() != sizeof(Entry)) {
@@ -117,13 +118,24 @@ bool fs::entry(const std::string_view directory, const std::uint32_t index, cons
 	}
 	std::string_view name;
 	std::uint32_t size = 0;
+	Type type = Type::REGULAR;
 	qos::fs::FileEntry file_entry;
+	qos::fs::DirEntry dir_entry;
 	if (detail::disk != nullptr) {
-		if (!detail::disk->entry(directory, index, file_entry)) {
+		const auto files = detail::disk->file_count(directory);
+		if (index < files) {
+			if (!detail::disk->entry(directory, index, file_entry)) {
+				return false;
+			}
+			name = file_entry.name_view();
+			size = file_entry.size;
+		} else if (directory.empty() && detail::disk->directory(index - files, dir_entry)) {
+			name = dir_entry.name_view();
+			size = NO_SIZE;
+			type = Type::DIRECTORY;
+		} else {
 			return false;
 		}
-		name = file_entry.name_view();
-		size = file_entry.size;
 	} else {
 		if (!directory.empty() || index >= detail::file_count) {
 			return false;
@@ -132,7 +144,7 @@ bool fs::entry(const std::string_view directory, const std::uint32_t index, cons
 		size = detail::files[index].size;
 	}
 	Entry result{};
-	result.type = Type::REGULAR;
+	result.type = type;
 	result.size = size;
 	result.name_length = name.size();
 	memcpy(result.name, name.data(), name.size() < sizeof(result.name) ? name.size() : sizeof(result.name));

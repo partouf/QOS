@@ -195,13 +195,23 @@ LINK_EXTRA="-z now --hash-style=sysv --as-needed Output/libata.so" link_module f
 # <filesystem>, ...) and link against the import libraries of the modules: dynamic
 # executables (PT_DYNAMIC), no interpreter, every import bound at load
 # (-z now), DT_NEEDED only for the modules a program uses (--as-needed)
-echo Programs
-COMPILE_FLAGS="$QOS_PROGRAM_FLAGS" COMPILE_EXTRA="-I$ROOT/Src/user/include" LINK_EXTRA="--no-dynamic-linker -z now --hash-style=sysv --as-needed Output/libtestmod.so Output/libata.so Output/libfs.so" \
-	link_program hello - Src/user/user.ld Src/user Src/user/runtime Src/cpp/common/memory.cpp Src/cpp/common/string.cpp
+# build_program NAME DIR: the program in DIR (every .cpp in it), stored as
+# a stripped ELF file Output/NAME.prt (QKernel's loader maps its segments)
+# libgcc (static, freestanding: 64-bit division and the like, e.g. for
+# std::to_chars of a 64-bit number), which -nostdlib leaves out
+LIBGCC=$($CXX -m32 -print-libgcc-file-name)
+build_program() {
+	COMPILE_FLAGS="$QOS_PROGRAM_FLAGS" COMPILE_EXTRA="-I$ROOT/Src/user/include" \
+	LINK_EXTRA="--no-dynamic-linker -z now --hash-style=sysv --as-needed Output/libtestmod.so Output/libata.so Output/libfs.so $LIBGCC" \
+		link_program "$1" - Src/user/user.ld "$2" Src/user/runtime Src/cpp/common/memory.cpp Src/cpp/common/string.cpp
+	$STRIP --strip-all "Output/$1.elf" -o "Output/$1.prt"
+}
 
-# Programs are stored as (stripped) ELF files, not flat binaries: QKernel's
-# loader maps their segments. Hello follows QKernel on the disk.
-$STRIP --strip-all "Output/hello.elf" -o "Output/hello.prt"
+echo Programs
+build_program hello Src/user/hello
+build_program ls Src/user/ls
+
+# Hello follows QKernel on the disk.
 HELLO_SECTOR=$((QKERNEL_SECTOR + QKERNEL_SECTORS))
 sectors hello
 HELLO_SIZE=$size; HELLO_SECTORS=$count
@@ -241,6 +251,16 @@ if [ "$ATAMOD_SIZE" -gt 65535 ]; then
 	exit 1
 fi
 
+# ls (built above) follows ata
+LS_SECTOR=$((ATAMOD_SECTOR + ATAMOD_SECTORS))
+sectors ls
+LS_SIZE=$size; LS_SECTORS=$count
+echo "  ls: $LS_SIZE bytes, $LS_SECTORS sectors from sector $LS_SECTOR"
+if [ "$LS_SIZE" -gt 65535 ]; then
+	echo "error: ls is $LS_SIZE bytes, the QOS format allows 65535" >&2
+	exit 1
+fi
+
 echo Root directory
 $NASM $INC \
 	-DQCORE2_SECTOR=$QCORE2_SECTOR -DQCORE2_SECTORS=$QCORE2_SECTORS -DQCORE2_SIZE=$QCORE2_SIZE \
@@ -249,12 +269,13 @@ $NASM $INC \
 	-DTESTMOD_SECTOR=$TESTMOD_SECTOR -DTESTMOD_SECTORS=$TESTMOD_SECTORS -DTESTMOD_SIZE=$TESTMOD_SIZE \
 	-DFSMOD_SECTOR=$FSMOD_SECTOR -DFSMOD_SECTORS=$FSMOD_SECTORS -DFSMOD_SIZE=$FSMOD_SIZE \
 	-DATAMOD_SECTOR=$ATAMOD_SECTOR -DATAMOD_SECTORS=$ATAMOD_SECTORS -DATAMOD_SIZE=$ATAMOD_SIZE \
+	-DLS_SECTOR=$LS_SECTOR -DLS_SECTORS=$LS_SECTORS -DLS_SIZE=$LS_SIZE \
 	Src/root.asm -o Output/root.prt
 
 
 echo Combine parts
 cd Output
-cat boot.prt vdir.prt root.prt bindir.prt moddir.prt corefile.prt corestg2.prt qkernel.prt hello.prt testmod.prt fs.prt ata.prt > qos.img
+cat boot.prt vdir.prt root.prt bindir.prt moddir.prt corefile.prt corestg2.prt qkernel.prt hello.prt testmod.prt fs.prt ata.prt ls.prt > qos.img
 cp qos.img floppy.img
 truncate -s 1474560 floppy.img
 cd ..

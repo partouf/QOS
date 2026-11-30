@@ -74,6 +74,6 @@ constexpr std::uintptr_t FILES_END = 0x400000;
 
 // Which files stage 2 loads for QKernel, if they exist
 // (constexpr: the lengths are computed at compile time, no strlen needed)
-constexpr std::string_view BOOT_FILES[] = {std::string_view{"Hello"}, std::string_view{"testmod"}, std::string_view{"fs"}, std::string_view{"ata"}};
+constexpr std::string_view BOOT_FILES[] = {std::string_view{"Hello"}, std::string_view{"testmod"}, std::string_view{"fs"}, std::string_view{"ata"}, std::string_view{"ls"}};
 
 } // namespace qos

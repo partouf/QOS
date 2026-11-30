@@ -31,6 +31,12 @@ public:
 	// Whether name is a directory of the VDIR table
 	bool is_directory(std::string_view name);
 
+	// Number of entries in directory's file table ("" is the root)
+	std::uint32_t file_count(std::string_view directory);
+
+	// Directory index of the VDIR table; false past the last one
+	bool directory(std::uint32_t index, fs::DirEntry &entry);
+
 private:
 	bool read_sector(std::uint16_t sector);
 	bool find_directory(std::string_view name, std::uint16_t &table_sector);

@@ -71,31 +71,37 @@ const qos::BootFile *boot_file(const std::string_view name)
 	return nullptr;
 }
 
-// Load the program Hello and run it in ring 3
-void run_program()
+// Load the program name (a boot file) and run it in ring 3
+void run_program(const std::string_view name)
 {
-	const auto *file = boot_file("Hello"sv);
+	const auto *file = boot_file(name);
 	if (file == nullptr) {
-		vga_println("No Hello"sv);
+		vga_print("No "sv);
+		vga_println(name);
 		return;
 	}
 	qos::program::Program program;
 	qos::program::Failure failure;
 	if (!qos::program::load(reinterpret_cast<const void *>(file->address), file->size, program, failure)) {
 		if (!failure.unresolved_import().empty()) {
-			vga_print("Hello: unresolved import "sv);
+			vga_print(name);
+			vga_print(": unresolved import "sv);
 			vga_println(failure.unresolved_import());
 		} else {
-			vga_println("Hello: not a valid program"sv);
+			vga_print(name);
+			vga_println(": not a valid program"sv);
 		}
 		return;
 	}
-	vga_print("Running Hello, entry 0x"sv);
+	vga_print("Running "sv);
+	vga_print(name);
+	vga_print(", entry 0x"sv);
 	vga_printhex(program.entry, 8);
 	vga_putchar('\n');
 	const auto code = qos::program::run(program);
 	qos::program::unload(program);
-	vga_print("Hello exited with 0x"sv);
+	vga_print(name);
+	vga_print(" exited with 0x"sv);
 	vga_printhex(code, 8);
 	vga_putchar('\n');
 }
@@ -214,5 +220,5 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 
 	install_modules();
 	print_disks();
-	run_program();
+	run_program("ls"sv);
 }
