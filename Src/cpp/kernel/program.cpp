@@ -131,8 +131,9 @@ bool bind_table(const elf::ProgramHeader *headers, const std::uint32_t count, co
 }
 
 // Resolve the program's imports through its PT_DYNAMIC, if it has one.
-// Only what binding imports needs is accepted: no initialisers, no text
-// relocations, no RELA.
+// Only what binding imports needs is accepted: no .init code (DT_INIT),
+// no text relocations, no RELA. DT_INIT_ARRAY / DT_PREINIT_ARRAY are
+// fine: the program's _start runs those itself.
 bool bind_imports(const elf::ProgramHeader *headers, const std::uint32_t count, Failure &failure)
 {
 	const elf::ProgramHeader *table = nullptr;
@@ -168,12 +169,11 @@ bool bind_imports(const elf::ProgramHeader *headers, const std::uint32_t count, 
 		case elf::DT_PLTREL: dynamic.plt_type = value; break;
 		case elf::DT_RELA:
 		case elf::DT_TEXTREL:
-		case elf::DT_INIT:
-		case elf::DT_INIT_ARRAY:
-		case elf::DT_PREINIT_ARRAY:
+		case elf::DT_INIT:	// .init code: nothing would run it
 			return false;
 		default:
-			break;	// DT_NEEDED, DT_HASH, DT_FLAGS, ...: nothing to do
+			break;	// DT_NEEDED, DT_HASH, DT_FLAGS, DT_INIT_ARRAY (the
+				// program's _start runs it), ...: nothing to do
 		}
 	}
 	if (dynamic.symbol_size != sizeof(elf::Symbol) || dynamic.relocation_size != sizeof(elf::Relocation)

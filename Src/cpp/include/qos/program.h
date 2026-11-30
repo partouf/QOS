@@ -21,9 +21,11 @@
 // its mangled name (symbols::lookup) and its slot set to the symbol's
 // trampoline; the GOT is in the read-only segment (user.ld), so the
 // program can't change it afterwards. An unknown symbol, another
-// relocation type, DT_TEXTREL, DT_RELA or initialisers refuse the
-// program. Every
-// program also gets the trampoline page at symbols::TRAMPOLINES
+// relocation type, DT_TEXTREL, DT_RELA or DT_INIT (.init code) refuse the
+// program; DT_INIT_ARRAY / DT_PREINIT_ARRAY are run by the program's own
+// _start (Src/user/runtime/crt0.cpp).
+//
+// Every program also gets the trampoline page at symbols::TRAMPOLINES
 // (read-only, shared); a segment that covers it is refused.
 
 #include "qos/qos.h"

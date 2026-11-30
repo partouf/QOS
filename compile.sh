@@ -167,7 +167,7 @@ link_module testmod Src/modules
 # (-z now), DT_NEEDED only for the modules a program uses (--as-needed)
 echo Programs
 LINK_EXTRA="--no-dynamic-linker -z now --hash-style=sysv --as-needed Output/libtestmod.so" \
-	link_program hello - Src/user/user.ld Src/user
+	link_program hello - Src/user/user.ld Src/user Src/user/runtime
 
 # Programs are stored as (stripped) ELF files, not flat binaries: QKernel's
 # loader maps their segments. Hello follows QKernel on the disk.

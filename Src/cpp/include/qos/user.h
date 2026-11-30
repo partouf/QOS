@@ -3,8 +3,9 @@
 // For user programs (Src/user/): the system calls as inline functions.
 // See qos/syscall.h for the numbers and what they do.
 //
-// A program's entry point is extern "C" void _start(), entered in ring 3
-// with ESP at the top of its stack; it must end with exit().
+// A program is int main() (no parameters). The runtime's _start
+// (Src/user/runtime/crt0.cpp) runs the global constructors, calls main()
+// and exits with its result; a program may also call exit() itself.
 //
 // Functions that ring 0 modules export (qos/symbols.h) are normally just
 // called: include the module's header (qos/modules/testmod.h) and call

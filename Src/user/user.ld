@@ -45,18 +45,32 @@ SECTIONS
 	.dynamic : { *(.dynamic) } :rodata :dynamic
 	.got : { *(.got) *(.got.plt) } :rodata
 
+	/* Global constructors, run by _start (Src/user/runtime/crt0.cpp) in
+	   this order; read-only, nothing writes them. Sorted by priority
+	   (__attribute__((init_priority(N))), .init_array.N), then the rest. */
+	.preinit_array : {
+		__preinit_array_start = .;
+		KEEP(*(.preinit_array))
+		__preinit_array_end = .;
+	} :rodata
+	.init_array : {
+		__init_array_start = .;
+		KEEP(*(SORT_BY_INIT_PRIORITY(.init_array.*)))
+		KEEP(*(.init_array))
+		__init_array_end = .;
+	} :rodata
+
 	. = ALIGN(4096);
 	.data : { *(.data .data.*) } :data
 	.bss : { *(.bss .bss.* COMMON) } :data
 
-	/* nothing runs global constructors (see Src/Root/qkernel.ld) */
-	.init_array : {
-		__init_array_start = .;
-		KEEP(*(.init_array .init_array.* .ctors .ctors.*))
-		__init_array_end = .;
+	/* .ctors is the old form (run back to front); g++ doesn't use it */
+	.ctors : {
+		__ctors_start = .;
+		KEEP(*(.ctors .ctors.*))
+		__ctors_end = .;
 	}
-	ASSERT(__init_array_end == __init_array_start,
-		"global constructors are not supported: make the object constant-initialised")
+	ASSERT(__ctors_end == __ctors_start, ".ctors isn't supported, only .init_array")
 
 	/DISCARD/ : { *(.note.*) *(.comment) *(.eh_frame) }
 }
