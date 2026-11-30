@@ -22,6 +22,7 @@
 
 #include "qos/syscall.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <string_view>
 
@@ -49,6 +50,18 @@ inline void *grow_heap(const std::uint32_t pages)
 	const auto address = system_call(syscall::GROW_HEAP, pages);
 	return address == syscall::ERROR ? nullptr : reinterpret_cast<void *>(address);
 }
+
+} // namespace qos::user
+
+// The heap (Src/user/runtime/heap.cpp, linked into every program):
+// requests up to 4080 bytes, rounded up to a size class; bigger ones get
+// nullptr. operator new / delete use it too (a failed new ends the program).
+extern "C" void *malloc(std::size_t size);
+extern "C" void free(void *block);
+extern "C" void *calloc(std::size_t count, std::size_t size);
+extern "C" void *realloc(void *block, std::size_t size);
+
+namespace qos::user {
 
 // Id of the module export with this mangled name, or syscall::ERROR
 inline std::uint32_t lookup(const std::string_view name)
