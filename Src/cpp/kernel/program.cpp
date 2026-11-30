@@ -3,6 +3,8 @@
 #include "qos/elf.h"
 #include "qos/frames.h"
 #include "qos/memory.h"
+#include "qos/string.h"
+#include "qos/symbols.h"
 #include "qos/usermode.h"
 
 #include <cstdint>
@@ -53,8 +55,137 @@ void make_read_only(const std::uintptr_t start, const std::uint64_t end)
 	}
 }
 
+// Whether [address, address + length) lies inside one PT_LOAD segment
+// (in memory: the program's space is active and its segments are loaded)
+bool loaded(const elf::ProgramHeader *headers, const std::uint32_t count, const std::uint64_t address,
+	const std::uint64_t length)
+{
+	for (std::uint32_t i = 0; i < count; ++i) {
+		const auto &segment = headers[i];
+		if (segment.type == elf::PT_LOAD && address >= segment.vaddr
+			&& address + length <= std::uint64_t{segment.vaddr} + segment.memsz) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// What .dynamic says about the imports
+struct Dynamic {
+	std::uint32_t symbols, symbol_size, names, names_size;
+	std::uint32_t relocations, relocations_size, relocation_size;
+	std::uint32_t plt_relocations, plt_relocations_size, plt_type;
+};
+
+// Bind every relocation of one table: R_386_JUMP_SLOT (a call) and
+// R_386_GLOB_DAT (an address taken) of an undefined symbol get the
+// address of the symbol's trampoline. Anything else refuses the program.
+bool bind_table(const elf::ProgramHeader *headers, const std::uint32_t count, const Dynamic &dynamic,
+	const std::uint32_t table, const std::uint32_t size, Failure &failure)
+{
+	if (size == 0) {
+		return true;
+	}
+	if (size % sizeof(elf::Relocation) != 0 || !loaded(headers, count, table, size)) {
+		return false;
+	}
+	const auto *relocations = reinterpret_cast<const elf::Relocation *>(table);
+	for (std::uint32_t i = 0; i < size / sizeof(elf::Relocation); ++i) {
+		const auto &relocation = relocations[i];
+		const std::uint32_t type = relocation.info & 0xFF;
+		const std::uint32_t index = relocation.info >> 8;
+		if (type == elf::R_386_NONE) {
+			continue;
+		}
+		if (type != elf::R_386_JUMP_SLOT && type != elf::R_386_GLOB_DAT) {
+			return false;
+		}
+		const std::uint64_t entry = std::uint64_t{dynamic.symbols} + std::uint64_t{index} * sizeof(elf::Symbol);
+		if (index == 0 || !loaded(headers, count, entry, sizeof(elf::Symbol))) {
+			return false;
+		}
+		const auto &symbol = *reinterpret_cast<const elf::Symbol *>(static_cast<std::uintptr_t>(entry));
+		if (symbol.section != elf::SHN_UNDEF || symbol.name >= dynamic.names_size) {
+			return false;
+		}
+		const auto *name = reinterpret_cast<const char *>(dynamic.names + symbol.name);
+		const auto room = dynamic.names_size - symbol.name;
+		const auto length = qos::strnlen(name, room);
+		if (length == room) {
+			return false;	// not terminated inside the table
+		}
+		const auto id = symbols::lookup(std::string_view{name, length});
+		if (id == symbols::NONE) {
+			// copied now: the program's memory goes away with its space
+			failure.import_length = length < sizeof(failure.import) ? length : sizeof(failure.import);
+			memcpy(failure.import, name, failure.import_length);
+			return false;
+		}
+		if (relocation.offset % 4 != 0
+			|| !loaded(headers, count, relocation.offset, 4)) {
+			return false;
+		}
+		*reinterpret_cast<std::uint32_t *>(relocation.offset) = symbols::trampoline_address(id);
+	}
+	return true;
+}
+
+// Resolve the program's imports through its PT_DYNAMIC, if it has one.
+// Only what binding imports needs is accepted: no initialisers, no text
+// relocations, no RELA.
+bool bind_imports(const elf::ProgramHeader *headers, const std::uint32_t count, Failure &failure)
+{
+	const elf::ProgramHeader *table = nullptr;
+	for (std::uint32_t i = 0; i < count; ++i) {
+		if (headers[i].type == elf::PT_DYNAMIC) {
+			table = &headers[i];
+		}
+	}
+	if (table == nullptr) {
+		return true;	// no imports
+	}
+	if (table->memsz % sizeof(elf::Dynamic) != 0 || !loaded(headers, count, table->vaddr, table->memsz)) {
+		return false;
+	}
+
+	Dynamic dynamic{};
+	dynamic.symbol_size = sizeof(elf::Symbol);
+	dynamic.relocation_size = sizeof(elf::Relocation);
+	dynamic.plt_type = elf::DT_REL;
+	const auto *entries = reinterpret_cast<const elf::Dynamic *>(table->vaddr);
+	for (std::uint32_t i = 0; i < table->memsz / sizeof(elf::Dynamic) && entries[i].tag != elf::DT_NULL; ++i) {
+		const auto value = entries[i].value;
+		switch (entries[i].tag) {
+		case elf::DT_SYMTAB: dynamic.symbols = value; break;
+		case elf::DT_SYMENT: dynamic.symbol_size = value; break;
+		case elf::DT_STRTAB: dynamic.names = value; break;
+		case elf::DT_STRSZ: dynamic.names_size = value; break;
+		case elf::DT_REL: dynamic.relocations = value; break;
+		case elf::DT_RELSZ: dynamic.relocations_size = value; break;
+		case elf::DT_RELENT: dynamic.relocation_size = value; break;
+		case elf::DT_JMPREL: dynamic.plt_relocations = value; break;
+		case elf::DT_PLTRELSZ: dynamic.plt_relocations_size = value; break;
+		case elf::DT_PLTREL: dynamic.plt_type = value; break;
+		case elf::DT_RELA:
+		case elf::DT_TEXTREL:
+		case elf::DT_INIT:
+		case elf::DT_INIT_ARRAY:
+		case elf::DT_PREINIT_ARRAY:
+			return false;
+		default:
+			break;	// DT_NEEDED, DT_HASH, DT_FLAGS, ...: nothing to do
+		}
+	}
+	if (dynamic.symbol_size != sizeof(elf::Symbol) || dynamic.relocation_size != sizeof(elf::Relocation)
+		|| dynamic.plt_type != elf::DT_REL || !loaded(headers, count, dynamic.names, dynamic.names_size)) {
+		return false;
+	}
+	return bind_table(headers, count, dynamic, dynamic.relocations, dynamic.relocations_size, failure)
+		&& bind_table(headers, count, dynamic, dynamic.plt_relocations, dynamic.plt_relocations_size, failure);
+}
+
 // Everything except creating the space; runs with the program's space active
-bool load_into(const std::uint8_t *image, const std::uint32_t size, const elf::Header &header)
+bool load_into(const std::uint8_t *image, const std::uint32_t size, const elf::Header &header, Failure &failure)
 {
 	const auto *headers = reinterpret_cast<const elf::ProgramHeader *>(image + header.phoff);
 
@@ -73,7 +204,12 @@ bool load_into(const std::uint8_t *image, const std::uint32_t size, const elf::H
 		memcpy(reinterpret_cast<void *>(segment.vaddr), image + segment.offset, segment.filesz);
 	}
 
-	// only now drop write access: the copies above needed it
+	// imports are written into the GOT, which is in a read-only segment
+	if (!bind_imports(headers, header.phnum, failure)) {
+		return false;
+	}
+
+	// only now drop write access: the copies and imports above needed it
 	for (std::uint32_t i = 0; i < header.phnum; ++i) {
 		const auto &segment = headers[i];
 		if (segment.type == elf::PT_LOAD && (segment.flags & elf::PF_W) == 0) {
@@ -81,7 +217,8 @@ bool load_into(const std::uint8_t *image, const std::uint32_t size, const elf::H
 		}
 	}
 
-	return map_zeroed(STACK_TOP - STACK_PAGES * PAGE_SIZE, STACK_TOP);
+	// after the segments: one that covers TRAMPOLINES makes this fail
+	return map_zeroed(STACK_TOP - STACK_PAGES * PAGE_SIZE, STACK_TOP) && symbols::map_trampolines();
 }
 
 } // namespace qos::program::detail
@@ -90,8 +227,9 @@ using namespace qos::program::detail;
 
 namespace qos::program {
 
-QOS_CALL bool load(const void *image, const std::uint32_t size, Program &program)
+QOS_CALL bool load(const void *image, const std::uint32_t size, Program &program, Failure &failure)
 {
+	failure.import_length = 0;
 	if (size < sizeof(elf::Header)) {
 		return false;
 	}
@@ -106,7 +244,7 @@ QOS_CALL bool load(const void *image, const std::uint32_t size, Program &program
 	}
 	const auto previous = paging::active_space();
 	paging::activate(space);
-	const bool loaded = load_into(static_cast<const std::uint8_t *>(image), size, header);
+	const bool loaded = load_into(static_cast<const std::uint8_t *>(image), size, header, failure);
 	paging::activate(previous);
 	if (!loaded) {
 		paging::destroy_space(space);

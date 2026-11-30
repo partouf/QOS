@@ -6,15 +6,18 @@
 // A program's entry point is extern "C" void _start(), entered in ring 3
 // with ESP at the top of its stack; it must end with exit().
 //
-// Functions that ring 0 modules export (qos/symbols.h) are called by Id:
+// Functions that ring 0 modules export (qos/symbols.h) are normally just
+// called: include the module's header (qos/modules/testmod.h) and call
+// testmod::add(2, 3); the program is linked against the module's import
+// library and QKernel binds the import when it loads the program. To look
+// one up at run time instead (e.g. to see whether it exists):
 //
-//   const auto add = qos::user::lookup("_ZN7testmod3addEjj"sv);	// once; ERROR if missing
+//   const auto add = qos::user::lookup("_ZN7testmod3addEjj"sv);	// ERROR if missing
 //   const auto five = qos::user::call<decltype(testmod::add)>(add, 2u, 3u);
 //
 // call() pushes the arguments the System V way and calls a stub that
-// leaves the stack exactly as a trampoline will (return address, then the
-// arguments) and does INT 0x81 with EAX = Id. Once imports are resolved
-// at load time, programs call testmod::add(2, 3) directly instead.
+// leaves the stack exactly as a trampoline does (return address, then the
+// arguments) and does INT 0x81 with EAX = Id.
 
 #include "qos/syscall.h"
 

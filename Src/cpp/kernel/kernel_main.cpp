@@ -77,8 +77,14 @@ void run_program()
 		return;
 	}
 	qos::program::Program program;
-	if (!qos::program::load(reinterpret_cast<const void *>(file->address), file->size, program)) {
-		vga_println("Hello: not a valid program"sv);
+	qos::program::Failure failure;
+	if (!qos::program::load(reinterpret_cast<const void *>(file->address), file->size, program, failure)) {
+		if (!failure.unresolved_import().empty()) {
+			vga_print("Hello: unresolved import "sv);
+			vga_println(failure.unresolved_import());
+		} else {
+			vga_println("Hello: not a valid program"sv);
+		}
 		return;
 	}
 	vga_print("Running Hello, entry 0x"sv);

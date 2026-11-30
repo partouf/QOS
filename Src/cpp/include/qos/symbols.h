@@ -2,13 +2,14 @@
 
 // The kernel's registry of exported symbols, how user programs call them,
 // and the trampolines they call through. The module side is in
-// qos/module_api.h. Implemented so far (Src/cpp/kernel/symbols.cpp): the
-// registry (register_module, lookup, find), the LOOKUP system call
-// (syscall.cpp), calls through INT 0x81 with argument checks, and the
-// trampoline template and writer (constexpr, checked with static_assert).
-// Still design: writing and mapping the trampoline page, imports resolved
-// at load time. Until then programs use qos::user::call(id, args...),
-// whose stub leaves the stack exactly as a trampoline would.
+// qos/module_api.h. Implemented (Src/cpp/kernel/symbols.cpp): the
+// registry (register_module, lookup, find), the trampoline page, calls
+// through INT 0x81 with argument checks, and the LOOKUP system call
+// (syscall.cpp). Programs import exports like functions of a shared
+// library: compile.sh links them against each module's import library
+// (Output/lib<module>.so), and qos::program::load binds every import to
+// its symbol's trampoline. qos::user::lookup / call are for looking a
+// symbol up at run time.
 //
 // Principles
 //   - A symbol is identified by the Itanium-mangled name of the C++
@@ -92,15 +93,14 @@
 //   address space. A program's import of a symbol resolves to
 //   trampoline_address(Id).
 //
-// Example, user side (qos/user.h, planned):
+// Example, user side:
 //
-//   // at run time, before imports resolved at load time exist:
+//   #include "qos/modules/testmod.h"
+//   const auto five = testmod::add(2, 3);	// import, bound at load time
+//
+//   // or looked up at run time (qos/user.h):
 //   const auto add = qos::user::lookup("_ZN7testmod3addEjj"sv);	// Id, or ERROR
 //   const auto five = qos::user::call<decltype(testmod::add)>(add, 2u, 3u);
-//
-//   // later, with imports resolved when the program is loaded (the
-//   // program's undefined symbol _ZN7testmod3addEjj -> its trampoline):
-//   const auto five = testmod::add(2, 3);
 
 #include "qos/qos.h"
 #include "qos/module_api.h"
@@ -173,8 +173,14 @@ QOS_CALL const module_api::Export *find(Id id);
 // Number of registered symbols (Ids 0 .. count() - 1)
 QOS_CALL std::uint32_t count();
 
-// Install the INT 0x81 gate (DPL 3). Later also the trampoline page.
+// Install the INT 0x81 gate (DPL 3) and fill the trampoline page with int3
+// (0xCC): a call to an Id that doesn't exist yet traps
 QOS_CALL void init();
+
+// Map the trampoline page at TRAMPOLINES in the active space: read-only,
+// USER, SHARED (destroy_space leaves it alone). False if something is
+// mapped there already or no frame is left for the page table.
+QOS_CALL bool map_trampolines();
 
 } // namespace qos::symbols
 

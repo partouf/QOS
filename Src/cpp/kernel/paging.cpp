@@ -180,7 +180,7 @@ QOS_CALL void destroy_space(const Space space)
 			continue;
 		}
 		for (std::uint32_t t = 0; t < ENTRIES; ++t) {
-			if (table(d)[t] & PRESENT) {
+			if ((table(d)[t] & (PRESENT | SHARED)) == PRESENT) {
 				frames::free(table(d)[t] & ADDRESS_MASK);
 			}
 		}

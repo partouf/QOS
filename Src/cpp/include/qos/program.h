@@ -14,11 +14,24 @@
 // without PF_W read-only, and maps a stack below STACK_TOP. Every value
 // from the file is checked: segments must lie in the user range and in
 // the file. Segments must not share pages (user.ld aligns them).
+//
+// Imports: a program linked against a module's import library has a
+// PT_DYNAMIC. Before the read-only segments become read-only, every
+// R_386_JUMP_SLOT / R_386_GLOB_DAT of an undefined symbol is looked up by
+// its mangled name (symbols::lookup) and its slot set to the symbol's
+// trampoline; the GOT is in the read-only segment (user.ld), so the
+// program can't change it afterwards. An unknown symbol, another
+// relocation type, DT_TEXTREL, DT_RELA or initialisers refuse the
+// program. Every
+// program also gets the trampoline page at symbols::TRAMPOLINES
+// (read-only, shared); a segment that covers it is refused.
 
 #include "qos/qos.h"
 #include "qos/paging.h"
+#include "qos/symbols.h"
 
 #include <cstdint>
+#include <string_view>
 
 namespace qos::program {
 
@@ -31,9 +44,19 @@ struct Program {
 	std::uintptr_t stack_top;
 };
 
-// False if the image isn't a valid program or memory runs out; then
-// nothing is left allocated
-QOS_CALL bool load(const void *image, std::uint32_t size, Program &program);
+// Why load() failed, as far as it says more than "not valid"
+struct Failure {
+	// The first import that no module exports (its mangled name, cut off
+	// at MAX_MANGLED_NAME); empty if that wasn't the problem
+	char import[symbols::MAX_MANGLED_NAME];
+	std::uint32_t import_length;
+
+	constexpr std::string_view unresolved_import() const { return {import, import_length}; }
+};
+
+// False if the image isn't a valid program, an import can't be resolved
+// (failure names it) or memory runs out; then nothing is left allocated
+QOS_CALL bool load(const void *image, std::uint32_t size, Program &program, Failure &failure);
 
 // Run it in ring 3 until it exits; returns its exit code
 QOS_CALL std::uint32_t run(const Program &program);

@@ -60,18 +60,41 @@ struct Dynamic {
 };
 constexpr std::int32_t DT_NULL = 0;
 constexpr std::int32_t DT_NEEDED = 1;		// needs another library
+constexpr std::int32_t DT_PLTRELSZ = 2;	// size of the DT_JMPREL table
+constexpr std::int32_t DT_STRTAB = 5;		// names of the dynamic symbols
+constexpr std::int32_t DT_SYMTAB = 6;		// dynamic symbols
+constexpr std::int32_t DT_RELA = 7;		// relocations with addend (not on i386)
+constexpr std::int32_t DT_STRSZ = 10;
+constexpr std::int32_t DT_SYMENT = 11;
 constexpr std::int32_t DT_INIT = 12;
 constexpr std::int32_t DT_REL = 17;		// relocations (no addend)
 constexpr std::int32_t DT_RELSZ = 18;
 constexpr std::int32_t DT_RELENT = 19;
+constexpr std::int32_t DT_PLTREL = 20;		// DT_REL or DT_RELA: type of DT_JMPREL
 constexpr std::int32_t DT_TEXTREL = 22;	// relocations in read-only segments
 constexpr std::int32_t DT_JMPREL = 23;		// PLT relocations
 constexpr std::int32_t DT_INIT_ARRAY = 25;
+constexpr std::int32_t DT_PREINIT_ARRAY = 32;
+
+// Entries of DT_SYMTAB
+struct Symbol {
+	std::uint32_t name;		// offset in DT_STRTAB
+	std::uint32_t value;
+	std::uint32_t size;
+	std::uint8_t info;
+	std::uint8_t other;
+	std::uint16_t section;		// SHN_UNDEF: defined elsewhere (an import)
+};
+static_assert(sizeof(Symbol) == 16);
+constexpr std::uint16_t SHN_UNDEF = 0;
 
 struct Relocation {
 	std::uint32_t offset;
 	std::uint32_t info;		// symbol << 8 | type
 };
+constexpr std::uint32_t R_386_NONE = 0;
+constexpr std::uint32_t R_386_GLOB_DAT = 6;	// word = address of the symbol
+constexpr std::uint32_t R_386_JUMP_SLOT = 7;	// GOT slot of a PLT entry = address of the symbol
 constexpr std::uint32_t R_386_RELATIVE = 8;	// word += load base
 
 // The checks every loader needs: magic, 32-bit little-endian i386 of the

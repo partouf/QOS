@@ -38,6 +38,13 @@ const module_api::ModuleInfo *find_module(const std::string_view name)
 	return nullptr;
 }
 
+// The trampolines, symbol Id at Id * TRAMPOLINE_SIZE. In QKernel's .bss,
+// so its physical address is its address (the first 4MB is mapped 1:1).
+struct alignas(qos::paging::PAGE_SIZE) TrampolinePage {
+	std::uint8_t bytes[qos::paging::PAGE_SIZE];
+};
+TrampolinePage trampoline_page;
+
 // Check the copied argument words against the signature: every
 // USER_BUFFER + LENGTH must lie in the caller's user pages
 bool check_arguments(const module_api::Signature &signature, const std::uint32_t *words)
@@ -127,7 +134,10 @@ QOS_CALL bool register_module(const module_api::ModuleInfo &info)
 	}
 	modules[module_count++] = &info;
 	for (std::uint32_t i = 0; i < info.export_count; ++i) {
-		table[symbol_count++] = Symbol{&info, &info.exports[i]};
+		const Id id = symbol_count++;
+		table[id] = Symbol{&info, &info.exports[i]};
+		const auto code = make_trampoline(id);
+		memcpy(&trampoline_page.bytes[id * TRAMPOLINE_SIZE], code.data(), code.size());
 	}
 	return true;
 }
@@ -162,6 +172,18 @@ QOS_CALL void init()
 {
 	constexpr std::uint8_t DPL_USER = 3;
 	idt::set_gate(CALL_VECTOR, MODULE_CALL_ENTRY, DPL_USER);
+	constexpr std::uint8_t INT3 = 0xCC;
+	memset(trampoline_page.bytes, INT3, sizeof(trampoline_page.bytes));
+}
+
+QOS_CALL bool map_trampolines()
+{
+	std::uintptr_t existing;
+	if (paging::translate(TRAMPOLINES, existing)) {
+		return false;
+	}
+	return paging::map(TRAMPOLINES, reinterpret_cast<std::uintptr_t>(&trampoline_page),
+		paging::USER | paging::SHARED);
 }
 
 } // namespace qos::symbols

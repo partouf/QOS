@@ -30,6 +30,10 @@ constexpr std::uint32_t TABLE_COVERS = PAGE_SIZE * ENTRIES;	// 4MB per page tabl
 constexpr std::uint32_t PRESENT = 1u << 0;
 constexpr std::uint32_t WRITABLE = 1u << 1;
 constexpr std::uint32_t USER = 1u << 2;		// accessible from ring 3
+// One of the bits the CPU leaves to the OS: the frame isn't owned by the
+// address space (e.g. the trampoline page), so destroy_space() doesn't
+// free it
+constexpr std::uint32_t SHARED = 1u << 9;
 
 // Address spaces. Every page directory shares the kernel's part: the first
 // 4MB (kernel, low memory, video), the kernel area and the recursive entry.
@@ -94,8 +98,8 @@ QOS_CALL Space create_space();
 // Load CR3 with space
 QOS_CALL void activate(Space space);
 
-// Free every user page, the user page tables and the directory itself.
-// Must not be the active space.
+// Free every user page (except SHARED ones), the user page tables and the
+// directory itself. Must not be the active space.
 QOS_CALL void destroy_space(Space space);
 
 std::uint32_t read_cr0();

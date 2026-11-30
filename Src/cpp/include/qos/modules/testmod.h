@@ -11,12 +11,10 @@
 // name is its export's name; a symbol is the function's mangled name:
 // testmod::add(std::uint32_t, std::uint32_t) is _ZN7testmod3addEjj.
 //
-// User programs: the declarations are what a program calls. They become
-// imports (undefined _ZN7testmod3addEjj), resolved by the kernel when the
-// program is loaded and pointed at the symbol's trampoline (design in
-// qos/symbols.h).
-// Until that exists, calling them from a program fails to link
-// (undefined reference).
+// User programs: the declarations are what a program calls. Linked
+// against the import library Output/libtestmod.so (compile.sh), they
+// become imports (undefined _ZN7testmod3addEjj with a PLT entry), which
+// QKernel binds to the symbol's trampoline when it loads the program.
 //
 // Every function: System V calling convention, runs in ring 0, arguments
 // checked by the kernel.

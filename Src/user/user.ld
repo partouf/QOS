@@ -9,6 +9,15 @@
  *   rodata    .rodata         read only
  *   data      .data + .bss    read + write (.bss zeroed by the loader)
  * Programs start at 0x400000, the start of the user range (qos/paging.h).
+ *
+ * Calls to module exports (linked against a module's import library,
+ * compile.sh) go through the PLT (in .text) and a GOT slot with an
+ * R_386_JUMP_SLOT relocation. The loader writes the symbol's trampoline
+ * address into each slot before it makes the read-only segments
+ * read-only, so the GOT and everything the loader reads (.dynamic,
+ * .dynsym, .dynstr, .rel.*) live in the rodata segment: once the program
+ * runs, it can't redirect its own calls. PT_DYNAMIC points the loader at
+ * .dynamic.
  */
 OUTPUT_FORMAT(elf32-i386)
 OUTPUT_ARCH(i386)
@@ -19,6 +28,7 @@ PHDRS
 	code   PT_LOAD FLAGS(5);	/* R X */
 	rodata PT_LOAD FLAGS(4);	/* R   */
 	data   PT_LOAD FLAGS(6);	/* R W */
+	dynamic PT_DYNAMIC;
 }
 
 SECTIONS
@@ -28,6 +38,12 @@ SECTIONS
 
 	. = ALIGN(4096);
 	.rodata : { *(.rodata .rodata.*) } :rodata
+	.dynsym : { *(.dynsym) } :rodata
+	.dynstr : { *(.dynstr) } :rodata
+	.hash : { *(.hash) } :rodata
+	.rel.dyn : { *(.rel.dyn .rel.plt) } :rodata
+	.dynamic : { *(.dynamic) } :rodata :dynamic
+	.got : { *(.got) *(.got.plt) } :rodata
 
 	. = ALIGN(4096);
 	.data : { *(.data .data.*) } :data

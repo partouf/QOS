@@ -7,7 +7,7 @@
 # flat binaries. Also written per program: Output/<name>.elf, .map (link
 # map) and .lst (disassembly).
 #
-# Override tools with NASM=..., CXX=..., LD=..., OBJCOPY=..., OBJDUMP=..., STRIP=...
+# Override tools with NASM=..., CXX=..., LD=..., OBJCOPY=..., OBJDUMP=..., STRIP=..., NM=...
 set -e
 
 cd "$(dirname "$0")"
@@ -18,6 +18,7 @@ LD=${LD:-ld}
 OBJCOPY=${OBJCOPY:-objcopy}
 OBJDUMP=${OBJDUMP:-objdump}
 STRIP=${STRIP:-strip}
+NM=${NM:-nm}
 INC="-iSrc/include/"
 . tools/cxxflags.sh
 
@@ -39,7 +40,8 @@ $NASM $INC Src/Root/corefile.asm -o Output/corefile.prt
 # the entry code (none with -), links with the script and writes Output/NAME.elf,
 # .map (link map), .lst (disassembly), .gc (sections --gc-sections
 # removed because nothing uses them) and .prt (flat binary). Only the
-# objects built now are linked, so stale objects are harmless.
+# objects built now are linked, so stale objects are harmless. Extra ld
+# arguments (libraries, options) can be passed in LINK_EXTRA.
 link_program() {
 	name=$1; entry=$2; script=$3; shift 3
 	mkdir -p "Output/obj/$name"
@@ -58,7 +60,7 @@ link_program() {
 	done
 	# shellcheck disable=SC2086
 	$LD -m elf_i386 -T "$script" -Map "Output/$name.map" \
-		--gc-sections --print-gc-sections -o "Output/$name.elf" $objs 2> "Output/$name.gc" ||
+		--gc-sections --print-gc-sections -o "Output/$name.elf" $objs $LINK_EXTRA 2> "Output/$name.gc" ||
 		{ cat "Output/$name.gc" >&2; exit 1; }
 	$OBJCOPY -O binary "Output/$name.elf" "Output/$name.prt"
 	$OBJDUMP -d -M intel -C "Output/$name.elf" > "Output/$name.lst"
@@ -69,6 +71,16 @@ link_program() {
 # (-fPIE) and linked as a self-contained PIE (no libraries, entry
 # qos_module), stripped to Output/NAME.prt. QKernel's loader
 # (qos::module) relocates it and refuses anything not self-contained.
+#
+# Also writes the module's import library Output/libNAME.so (soname NAME),
+# which programs link against: a stub shared library that only defines
+# the exported symbols (each one a ud2), so ld turns a program's calls to
+# them into PLT calls with R_386_JUMP_SLOT relocations that QKernel
+# resolves when it loads the program. The exports are found in the
+# module's objects: export_function<f> instantiates
+# qos::module_api::detail::Function<&f, ...>::invoke, whose mangled name
+# contains f's (..._FunctionIXadL<f>EEPF...); each must also be defined
+# in the module.
 link_module() {
 	name=$1; dir=$2
 	mkdir -p "Output/obj/$name"
@@ -86,6 +98,23 @@ link_module() {
 		{ cat "Output/$name.gc" >&2; exit 1; }
 	$OBJDUMP -d -M intel -C "Output/$name.elf" > "Output/$name.lst"
 	$STRIP --strip-all "Output/$name.elf" -o "Output/$name.prt"
+
+	# shellcheck disable=SC2086
+	exports=$($NM --defined-only $objs | awk '{print $3}' |
+		sed -n 's/^_ZN3qos10module_api6detail8FunctionIXadL\(_Z.*\)EEPF.*$/\1/p' | sort -u)
+	# shellcheck disable=SC2086
+	defined=$($NM --defined-only $objs | awk '$2 == "T" {print $3}')
+	: > "Output/obj/$name/imports.asm"
+	for symbol in $exports; do
+		if ! echo "$defined" | grep -qx "$symbol"; then
+			echo "error: $name exports $symbol, which it doesn't define" >&2
+			exit 1
+		fi
+		printf 'global %s:function\n%s:\n\tud2\n' "$symbol" "$symbol" >> "Output/obj/$name/imports.asm"
+	done
+	$NASM -f elf32 "Output/obj/$name/imports.asm" -o "Output/obj/$name/imports.o"
+	$LD -m elf_i386 -shared -soname "$name" -o "Output/lib$name.so" "Output/obj/$name/imports.o"
+	echo "  $name exports: $exports"
 }
 
 # sectors NAME: size of Output/NAME.prt in whole sectors, padding it to that
@@ -129,8 +158,16 @@ if [ "$QKERNEL_SIZE" -gt 65535 ]; then
 	exit 1
 fi
 
+# Modules are built first: programs link against their import libraries
+echo Modules
+link_module testmod Src/modules
+
+# Programs link against the import libraries of the modules: dynamic
+# executables (PT_DYNAMIC), no interpreter, every import bound at load
+# (-z now), DT_NEEDED only for the modules a program uses (--as-needed)
 echo Programs
-link_program hello - Src/user/user.ld Src/user
+LINK_EXTRA="--no-dynamic-linker -z now --hash-style=sysv --as-needed Output/libtestmod.so" \
+	link_program hello - Src/user/user.ld Src/user
 
 # Programs are stored as (stripped) ELF files, not flat binaries: QKernel's
 # loader maps their segments. Hello follows QKernel on the disk.
@@ -144,8 +181,7 @@ if [ "$HELLO_SIZE" -gt 65535 ]; then
 	exit 1
 fi
 
-echo Modules
-link_module testmod Src/modules
+# testmod (built above) follows Hello on the disk
 TESTMOD_SECTOR=$((HELLO_SECTOR + HELLO_SECTORS))
 sectors testmod
 TESTMOD_SIZE=$size; TESTMOD_SECTORS=$count
