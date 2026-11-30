@@ -73,6 +73,12 @@ QOS_CALL void unmap(std::uintptr_t page);
 // Physical address that virtual address maps to; false if not mapped
 QOS_CALL bool translate(std::uintptr_t address, std::uintptr_t &physical);
 
+// Whether [address, address + length) lies entirely in the user range and
+// every page of it is present and accessible from ring 3 (USER in both the
+// directory and the table entry) in the active space. For checking
+// pointers that programs hand to the kernel.
+QOS_CALL bool user_readable(std::uintptr_t address, std::uint32_t length);
+
 // An address space: the physical address of its page directory (CR3).
 // map/unmap/translate work on the active one.
 using Space = std::uintptr_t;

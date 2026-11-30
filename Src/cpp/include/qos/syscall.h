@@ -8,6 +8,9 @@
 //   EXIT         EBX = exit code: end the calling program; the kernel's
 //                qos::usermode::run() returns the code. With no program
 //                running (called from the kernel itself) it returns ERROR.
+//   LOOKUP       EBX = name, ECX = length -> EAX = Id of the module
+//                export "module.export" (qos/symbols.h), or ERROR. Call
+//                it through INT 0x81 (qos::user::call).
 //
 // Debug calls live in their own range and are not part of the interface
 // programs are meant to use:
@@ -16,8 +19,8 @@
 //                Output for testing only; how programs really print is
 //                still to be designed.
 //
-// Pointers are not checked yet: once programs have their own address
-// space they must be checked to lie in the caller's memory.
+// Pointers from programs are checked with paging::user_readable (the
+// range lies in the caller's user pages) before the kernel reads them.
 
 #include "qos/qos.h"
 
@@ -29,6 +32,7 @@ constexpr std::uint8_t VECTOR = 0x80;
 
 enum Number : std::uint32_t {
 	EXIT = 0,
+	LOOKUP = 1,
 
 	DEBUG_FIRST = 0xDEB00000,	// debug calls from here on
 	DEBUG_PRINT = DEBUG_FIRST,

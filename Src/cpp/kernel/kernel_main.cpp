@@ -118,26 +118,12 @@ bool install_module(const std::string_view name)
 	return true;
 }
 
-// Install testmod and call testmod.add(2, 3) through the registry
-// (directly in ring 0: INT 0x81 doesn't exist yet)
+// Install testmod; programs call its exports
 void run_module()
 {
 	if (!install_module("testmod"sv)) {
 		vga_println("testmod: not installed"sv);
-		return;
 	}
-	const auto id = qos::symbols::lookup("testmod.add"sv);
-	const auto *item = qos::symbols::find(id);
-	if (item == nullptr) {
-		vga_println("testmod.add: not found"sv);
-		return;
-	}
-	const std::uint32_t words[] = {2, 3};
-	vga_print("testmod.add = Id 0x"sv);
-	vga_printhex(id, 2);
-	vga_print(", (2, 3) = 0x"sv);
-	vga_printhex(item->invoke(words), 8);
-	vga_putchar('\n');
 }
 
 } // namespace qos::kernel::detail
@@ -157,6 +143,7 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	qos::gdt::init();
 	qos::idt::init();
 	qos::syscall::init();
+	qos::symbols::init();
 	qos::paging::init();
 	qos::frames::init(boot_info);
 

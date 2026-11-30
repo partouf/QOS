@@ -6,8 +6,15 @@
 // A program's entry point is extern "C" void _start(), entered in ring 3
 // with ESP at the top of its stack; it must end with exit().
 //
-// Planned (design in qos/symbols.h): lookup("testmod.add") and
-// call(id, args...) to call functions that ring 0 modules export.
+// Functions that ring 0 modules export (qos/symbols.h) are called by Id:
+//
+//   const auto add = qos::user::lookup("testmod.add"sv);	// once; ERROR if missing
+//   const auto five = qos::user::call<decltype(testmod::add)>(add, 2u, 3u);
+//
+// call() pushes the arguments the System V way and calls a stub that
+// leaves the stack exactly as a trampoline will (return address, then the
+// arguments) and does INT 0x81 with EAX = Id. Once imports are resolved
+// at load time, programs call testmod::add(2, 3) directly instead.
 
 #include "qos/syscall.h"
 
@@ -28,6 +35,51 @@ inline std::uint32_t system_call(const std::uint32_t number, const std::uint32_t
 {
 	system_call(syscall::EXIT, code);
 	__builtin_unreachable();
+}
+
+// Id of a module export "module.export", or syscall::ERROR
+inline std::uint32_t lookup(const std::string_view name)
+{
+	return system_call(syscall::LOOKUP, reinterpret_cast<std::uintptr_t>(name.data()), name.size());
+}
+
+namespace detail {
+
+// Called as stub(id, args...): takes the Id off the stack so the
+// arguments sit right above the return address, as with a trampoline,
+// does INT 0x81, and puts a word back where the Id was, because the
+// caller removes as many words as it pushed.
+[[gnu::naked]] inline void module_call_stub()
+{
+	asm volatile(
+		"pop ecx\n\t"			// return address
+		"pop eax\n\t"			// Id
+		"push ecx\n\t"		// [return address][arguments...]
+		"int 0x81\n\t"
+		"push dword ptr [esp]\n\t"	// [return][return][arguments...]
+		"ret");
+}
+
+template <typename Function>
+struct Caller;
+
+template <typename Result, typename... Parameters>
+struct Caller<Result(Parameters...)> {
+	static Result call(const std::uint32_t id, const Parameters... arguments)
+	{
+		using Stub = Result(std::uint32_t, Parameters...);
+		return reinterpret_cast<Stub *>(&module_call_stub)(id, arguments...);
+	}
+};
+
+} // namespace detail
+
+// Call the export with this Id; Function is its type, e.g.
+// decltype(testmod::add). syscall::ERROR if the kernel refuses the call.
+template <typename Function, typename... Arguments>
+auto call(const std::uint32_t id, const Arguments... arguments)
+{
+	return detail::Caller<Function>::call(id, arguments...);
 }
 
 // For testing only, see DEBUG_PRINT in qos/syscall.h

@@ -114,6 +114,23 @@ QOS_CALL bool translate(const std::uintptr_t address, std::uintptr_t &physical)
 	return true;
 }
 
+QOS_CALL bool user_readable(const std::uintptr_t address, const std::uint32_t length)
+{
+	const std::uint64_t end = std::uint64_t{address} + length;
+	if (address < USER_START || end > USER_END) {
+		return false;
+	}
+	constexpr std::uint32_t USER_PAGE = PRESENT | USER;
+	for (std::uint64_t page = address & ADDRESS_MASK; page < end; page += PAGE_SIZE) {
+		const auto d = directory_index(static_cast<std::uintptr_t>(page));
+		if ((directory()[d] & USER_PAGE) != USER_PAGE
+			|| (table(d)[table_index(static_cast<std::uintptr_t>(page))] & USER_PAGE) != USER_PAGE) {
+			return false;
+		}
+	}
+	return true;
+}
+
 Space kernel_space()
 {
 	return reinterpret_cast<std::uintptr_t>(&page_directory);

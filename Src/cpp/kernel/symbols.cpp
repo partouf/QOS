@@ -1,8 +1,13 @@
 // The registry of symbols that modules export (see qos/symbols.h)
 #include "qos/symbols.h"
+#include "qos/idt.h"
+#include "qos/paging.h"
+#include "qos/syscall.h"
 
 #include <cstdint>
 #include <string_view>
+
+extern "C" char MODULE_CALL_ENTRY[];	// syscall.inc
 
 // Internal to this file
 namespace qos::symbols::detail {
@@ -30,6 +35,46 @@ const module_api::ModuleInfo *find_module(const std::string_view name)
 		}
 	}
 	return nullptr;
+}
+
+// Check the copied argument words against the signature: every
+// USER_BUFFER + LENGTH must lie in the caller's user pages
+bool check_arguments(const module_api::Signature &signature, const std::uint32_t *words)
+{
+	for (std::uint32_t i = 0; i < signature.count; ++i) {
+		if (signature.words[i] == module_api::Arg::USER_BUFFER
+			&& !qos::paging::user_readable(words[i], words[i + 1])) {
+			return false;
+		}
+	}
+	return true;
+}
+
+std::uint32_t module_call(const qos::syscall::Frame &frame)
+{
+	constexpr std::uint32_t RING_MASK = 3;
+	if ((frame.cs & RING_MASK) == 0) {
+		return qos::syscall::ERROR;	// from ring 0: no user stack to read
+	}
+	const auto *item = qos::symbols::find(frame.eax);
+	if (item == nullptr) {
+		return qos::syscall::ERROR;
+	}
+	// The arguments start just above the trampoline's return address. They
+	// are copied first: from here on only the copy is checked and used.
+	const auto &signature = item->signature;
+	const std::uintptr_t arguments = frame.user_esp + 4;
+	std::uint32_t words[module_api::MAX_WORDS];
+	if (!qos::paging::user_readable(arguments, signature.count * 4)) {
+		return qos::syscall::ERROR;
+	}
+	for (std::uint32_t i = 0; i < signature.count; ++i) {
+		words[i] = reinterpret_cast<const std::uint32_t *>(arguments)[i];
+	}
+	if (!check_arguments(signature, words)) {
+		return qos::syscall::ERROR;
+	}
+	return item->invoke(words);
 }
 
 } // namespace qos::symbols::detail
@@ -80,4 +125,15 @@ QOS_CALL std::uint32_t count()
 	return symbol_count;
 }
 
+QOS_CALL void init()
+{
+	constexpr std::uint8_t DPL_USER = 3;
+	idt::set_gate(CALL_VECTOR, MODULE_CALL_ENTRY, DPL_USER);
+}
+
 } // namespace qos::symbols
+
+QOS_C_CALL void module_call_handler(qos::syscall::Frame *frame)
+{
+	frame->eax = module_call(*frame);
+}

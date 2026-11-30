@@ -2,10 +2,13 @@
 
 // The kernel's registry of exported symbols, how user programs call them,
 // and the trampolines they call through. The module side is in
-// qos/module_api.h. Implemented so far: the registry (register_module,
-// lookup, find; Src/cpp/kernel/symbols.cpp) and the trampoline template
-// and writer (constexpr, checked with static_assert). The rest is design:
-// INT 0x81, LOOKUP, writing and mapping the trampoline page, init().
+// qos/module_api.h. Implemented so far (Src/cpp/kernel/symbols.cpp): the
+// registry (register_module, lookup, find), the LOOKUP system call
+// (syscall.cpp), calls through INT 0x81 with argument checks, and the
+// trampoline template and writer (constexpr, checked with static_assert).
+// Still design: writing and mapping the trampoline page, imports resolved
+// at load time. Until then programs use qos::user::call(id, args...),
+// whose stub leaves the stack exactly as a trampoline would.
 //
 // Principles
 //   - A symbol is "module.export" ("testmod.add"). The registry keeps the
@@ -100,6 +103,7 @@
 
 #include "qos/qos.h"
 #include "qos/module_api.h"
+#include "qos/syscall.h"
 
 #include <array>
 #include <cstdint>
@@ -111,6 +115,8 @@ using Id = std::uint32_t;
 constexpr Id NONE = 0xFFFFFFFF;
 
 constexpr std::uint32_t MAX_SYMBOLS = 256;
+// "module.export"
+constexpr std::uint32_t MAX_FULL_NAME = module_api::MAX_MODULE_NAME + 1 + module_api::MAX_EXPORT_NAME;
 constexpr std::uint8_t CALL_VECTOR = 0x81;
 
 // The trampoline page, mapped read-only for ring 3 in every program's address
@@ -164,8 +170,12 @@ QOS_CALL const module_api::Export *find(Id id);
 // Number of registered symbols (Ids 0 .. count() - 1)
 QOS_CALL std::uint32_t count();
 
-// Install the INT 0x81 gate (DPL 3) and map nothing yet; programs get the
-// trampoline page when their address space is created
+// Install the INT 0x81 gate (DPL 3). Later also the trampoline page.
 QOS_CALL void init();
 
 } // namespace qos::symbols
+
+// INT 0x81 (entry in Src/include/syscall.inc): EAX = Id, the arguments on
+// the user stack above the return address; result in EAX, ERROR (-1) for
+// an unknown Id, a call from ring 0, or arguments that fail the checks
+QOS_C_CALL void module_call_handler(qos::syscall::Frame *frame);
