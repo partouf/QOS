@@ -15,7 +15,9 @@
 // channel share its registers, so one command at a time per channel.
 //
 // Addressing is LBA28: a 28-bit sector number (up to 128GB), sectors of
-// 512 bytes, at most 256 per command. Read-only for now. probe() sends
+// 512 bytes, at most 256 per command. write() ends with FLUSH CACHE, so
+// the data is on the medium when it returns true; write_sectors() leaves
+// that to a later flush(), so several writes share one. probe() sends
 // IDENTIFY: a disk answers with its size and model; a CD-ROM (ATAPI) or a
 // SATA device in native mode refuses with a signature in the LBA
 // registers, and an empty channel reads 0xFF ("floating bus"). Every wait
@@ -56,6 +58,13 @@ public:
 	std::uint32_t block_size() const override { return 512; }
 	std::uint32_t block_count() const override { return sectors_; }
 	bool read(std::uint32_t lba, std::uint32_t count, void *buffer) override;
+	bool write(std::uint32_t lba, std::uint32_t count, const void *buffer) override;
+
+	// Like write(), without the FLUSH CACHE: the data may still be in the
+	// disk's own cache until flush()
+	bool write_sectors(std::uint32_t lba, std::uint32_t count, const void *buffer);
+	// FLUSH CACHE: everything written so far is on the medium
+	bool flush();
 
 	// The model name from IDENTIFY, without trailing spaces
 	std::string_view model() const { return {model_, model_length_}; }

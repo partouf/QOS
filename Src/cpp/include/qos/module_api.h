@@ -194,7 +194,7 @@ struct ModuleInfo {
 // file on disk has the same name as the module ("testmod").
 constexpr std::uint32_t MAX_MODULE_NAME = 15;	// "testmod"
 constexpr std::uint32_t MAX_EXPORT_NAME = 15;	// "checksum"
-constexpr std::uint32_t MAX_PARAMETERS = 96;	// mangled: "jj"; at most 79 (8 words of UserBuffer / string_view)
+constexpr std::uint32_t MAX_PARAMETERS = 128;	// mangled: "jj"; at most 115 (UserBuffer, string_view, span<char> and span<const char>)
 
 constexpr bool valid_name(const Name name, const std::uint32_t max)
 {
@@ -245,30 +245,42 @@ consteval std::string_view builtin_code()
 
 // Class types in a mangled name: the first time written out, after that a
 // substitution (S_, S0_, S1_, ...) of the candidate the type became. Every
-// name written out adds candidates; in _ZN<module><export>E... candidate 0
-// (S_) is the module's namespace (a module is always exactly one
-// namespace), and the parameters' candidates follow in order.
-//   UserBuffer: N3qos10module_api10UserBufferE adds qos, qos::module_api,
-//     UserBuffer (the type is the last one)
-//   std::string_view: St17basic_string_viewIcSt11char_traitsIcEE adds
-//     basic_string_view, char_traits, char_traits<char>,
-//     basic_string_view<char, char_traits<char>> (the last one)
-//   std::span<char>: St4spanIcLj4294967295EE adds span, span<char, ...>
-constexpr std::string_view USER_BUFFER_CODE = "N3qos10module_api10UserBufferE";
-constexpr std::uint32_t USER_BUFFER_CANDIDATES = 3;
-constexpr std::string_view STRING_VIEW_CODE = "St17basic_string_viewIcSt11char_traitsIcEE";
-constexpr std::uint32_t STRING_VIEW_CANDIDATES = 4;
-// std::span<char> (dynamic extent, size_t = unsigned int): adds span and
-// span<char, 4294967295>
-constexpr std::string_view SPAN_CODE = "St4spanIcLj4294967295EE";
-constexpr std::uint32_t SPAN_CANDIDATES = 2;
+// name (and qualified type) written out becomes a candidate, in order; in
+// _ZN<module><export>E... candidate 0 (S_) is the module's namespace (a
+// module is always exactly one namespace). Parts are shared: span<char>
+// and span<const char> both use the candidate "std::span" (the template),
+// so whichever comes second writes S<n>_I...E for it. The candidates:
+//   UserBuffer        N 3qos 10module_api 10UserBuffer E
+//                     -> qos, qos::module_api, UserBuffer
+//   std::string_view  St17basic_string_view I c St11char_traits I c E E
+//                     -> basic_string_view, char_traits, char_traits<char>,
+//                        basic_string_view<char, char_traits<char>>
+//   std::span<char>   St4span I c Lj4294967295E E (dynamic extent, size_t =
+//                     unsigned int) -> span, span<char, ...>
+//   std::span<const char>  St4span I Kc Lj4294967295E E
+//                     -> span, const char, span<const char, ...>
+enum class Candidate : std::uint8_t {
+	MODULE,			// candidate 0 (S_)
+	QOS,
+	MODULE_API,
+	USER_BUFFER,
+	BASIC_STRING_VIEW,
+	CHAR_TRAITS,
+	CHAR_TRAITS_CHAR,
+	STRING_VIEW,
+	SPAN,
+	CONST_CHAR,
+	SPAN_CHAR,
+	SPAN_CONST_CHAR,
+};
+constexpr std::string_view DYNAMIC_EXTENT = "Lj4294967295E";
 
 // How one parameter type maps to argument words
 template <typename T>
 struct Parameter {
 	static_assert(!builtin_code<T>().empty(),
 		"export parameters: bool, char or an integer type of at most 32 bits (no enums), "
-		"std::string_view, std::span<char> or qos::module_api::UserBuffer");
+		"std::string_view, std::span<char>, std::span<const char> or qos::module_api::UserBuffer");
 	static constexpr std::uint32_t WORDS = 1;
 	static constexpr Arg KINDS[] = {Arg::VALUE};
 	static T read(const std::uint32_t *words) { return static_cast<T>(words[0]); }
@@ -309,6 +321,19 @@ struct Parameter<std::span<char>> {
 	}
 };
 
+// A buffer the export only reads (e.g. data to write to disk): two stack
+// words, pointer then size, the same as UserBuffer; the kernel checks that
+// the caller may read all of it.
+template <>
+struct Parameter<std::span<const char>> {
+	static constexpr std::uint32_t WORDS = 2;
+	static constexpr Arg KINDS[] = {Arg::USER_BUFFER, Arg::LENGTH};
+	static std::span<const char> read(const std::uint32_t *words)
+	{
+		return {reinterpret_cast<const char *>(words[0]), words[1]};
+	}
+};
+
 template <typename Result>
 consteval bool valid_result()
 {
@@ -340,20 +365,28 @@ struct Function<F, Result (*)(Parameters...)> {
 	static consteval Mangled mangle()
 	{
 		Mangled result{};
-		std::uint32_t candidates = 1;	// S_: the module's namespace
-		constexpr std::uint32_t UNSEEN = 0;
-		std::uint32_t user_buffer_at = UNSEEN, string_view_at = UNSEEN, span_at = UNSEEN;
+		Candidate candidates[16] = {Candidate::MODULE};
+		std::uint32_t candidate_count = 1;
 		const auto append = [&](const std::string_view code) {
 			for (const char c : code) {
 				result.text[result.length++] = c;
 			}
 		};
+		// Where a candidate is; candidate_count if it isn't one (yet)
+		const auto find = [&](const Candidate candidate) {
+			std::uint32_t i = 0;
+			while (i < candidate_count && candidates[i] != candidate) {
+				++i;
+			}
+			return i;
+		};
+		const auto add = [&](const Candidate candidate) { candidates[candidate_count++] = candidate; };
 		// S_ for candidate 0, then S0_, S1_, ... (base 36)
-		const auto substitution = [&](const std::uint32_t candidate) {
+		const auto substitution = [&](const std::uint32_t at) {
 			append("S");
-			if (candidate > 0) {
+			if (at > 0) {
 				constexpr std::string_view DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-				std::uint32_t value = candidate - 1, power = 1;
+				std::uint32_t value = at - 1, power = 1;
 				while (value / power >= 36) {
 					power *= 36;
 				}
@@ -363,14 +396,52 @@ struct Function<F, Result (*)(Parameters...)> {
 			}
 			append("_");
 		};
-		const auto class_type = [&](std::uint32_t &at, const std::string_view code, const std::uint32_t added) {
-			if (at != UNSEEN) {
+		// A substitution if candidate exists; otherwise write it out and
+		// make it a candidate
+		const auto name = [&](const Candidate candidate, const auto write) {
+			if (const auto at = find(candidate); at < candidate_count) {
 				substitution(at);
 			} else {
-				append(code);
-				candidates += added;
-				at = candidates - 1;
+				write();
+				add(candidate);
 			}
+		};
+		const auto user_buffer = [&] {
+			name(Candidate::USER_BUFFER, [&] {
+				append("N");
+				if (const auto at = find(Candidate::MODULE_API); at < candidate_count) {
+					substitution(at);
+				} else {
+					name(Candidate::QOS, [&] { append("3qos"); });
+					append("10module_api");
+					add(Candidate::MODULE_API);
+				}
+				append("10UserBufferE");
+			});
+		};
+		const auto string_view = [&] {
+			name(Candidate::STRING_VIEW, [&] {
+				name(Candidate::BASIC_STRING_VIEW, [&] { append("St17basic_string_view"); });
+				append("Ic");
+				name(Candidate::CHAR_TRAITS_CHAR, [&] {
+					name(Candidate::CHAR_TRAITS, [&] { append("St11char_traits"); });
+					append("IcE");
+				});
+				append("E");
+			});
+		};
+		const auto span = [&](const bool constant) {
+			name(constant ? Candidate::SPAN_CONST_CHAR : Candidate::SPAN_CHAR, [&] {
+				name(Candidate::SPAN, [&] { append("St4span"); });
+				append("I");
+				if (constant) {
+					name(Candidate::CONST_CHAR, [&] { append("Kc"); });
+				} else {
+					append("c");
+				}
+				append(DYNAMIC_EXTENT);
+				append("E");
+			});
 		};
 		if constexpr (sizeof...(Parameters) == 0) {
 			append("v");
@@ -378,11 +449,13 @@ struct Function<F, Result (*)(Parameters...)> {
 			(([&] {
 				using T = std::remove_cvref_t<Parameters>;
 				if constexpr (std::is_same_v<T, UserBuffer>) {
-					class_type(user_buffer_at, USER_BUFFER_CODE, USER_BUFFER_CANDIDATES);
+					user_buffer();
 				} else if constexpr (std::is_same_v<T, std::string_view>) {
-					class_type(string_view_at, STRING_VIEW_CODE, STRING_VIEW_CANDIDATES);
+					string_view();
 				} else if constexpr (std::is_same_v<T, std::span<char>>) {
-					class_type(span_at, SPAN_CODE, SPAN_CANDIDATES);
+					span(false);
+				} else if constexpr (std::is_same_v<T, std::span<const char>>) {
+					span(true);
 				} else {
 					append(builtin_code<T>());
 				}

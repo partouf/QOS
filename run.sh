@@ -2,11 +2,14 @@
 # Boot Output/floppy.img in QEMU with KVM (the real CPU, so segment limits
 # and descriptor checks are enforced, unlike QEMU's default emulator).
 #
-# usage: ./run.sh [--build] [--ide] [--headless FILE] [--gdb] [-- QEMU ARGS...]
+# usage: ./run.sh [--build] [--ide] [--scratch] [--headless FILE] [--gdb] [-- QEMU ARGS...]
 #   --build          run compile.sh first
 #   --ide            boot the image as an IDE hard disk (primary master,
 #                    boot drive 0x80) instead of a floppy; QKernel's ATA
 #                    driver then finds it
+#   --scratch        attach Output/scratch.img (1MB, made empty if missing)
+#                    as IDE primary slave: a disk to test writing on
+#                    (ata disk 1), so the boot disk is never written
 #   --headless FILE  no window: boot, wait $WAIT seconds (default 3), save
 #                    a screenshot to FILE (.png if ImageMagick's convert is
 #                    installed, otherwise .ppm), print the CPU registers, quit
@@ -27,12 +30,14 @@ WAIT=${WAIT:-3}
 
 build=0
 ide=0
+scratch=0
 headless=""
 gdb=0
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--build)    build=1; shift ;;
 	--ide)      ide=1; shift ;;
+	--scratch)  scratch=1; shift ;;
 	--headless) headless=$2; shift 2 ;;
 	--gdb)      gdb=1; shift ;;
 	--)         shift; break ;;
@@ -78,6 +83,12 @@ if [ $ide -eq 1 ]; then
 	set -- -drive "file=$IMG,format=raw,if=ide" -boot c "$@"
 else
 	set -- -drive "file=$IMG,format=raw,if=floppy" -boot a "$@"
+fi
+if [ $scratch -eq 1 ]; then
+	if [ ! -f Output/scratch.img ]; then
+		truncate -s 1M Output/scratch.img
+	fi
+	set -- -drive "file=Output/scratch.img,format=raw,if=ide,index=1" "$@"
 fi
 set -- -enable-kvm -no-reboot "$@"
 

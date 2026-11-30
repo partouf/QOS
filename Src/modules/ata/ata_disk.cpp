@@ -29,6 +29,8 @@ constexpr std::uint8_t NIEN = 1u << 1;	// no interrupts from the device
 
 // Commands
 constexpr std::uint8_t READ_SECTORS = 0x20;
+constexpr std::uint8_t WRITE_SECTORS = 0x30;
+constexpr std::uint8_t FLUSH_CACHE = 0xE7;
 constexpr std::uint8_t IDENTIFY = 0xEC;
 
 constexpr std::uint8_t DRIVE_BASE = 0xA0;	// bits 5 and 7: always set (obsolete)
@@ -89,6 +91,33 @@ void read_words(const AtaDisk::Channel &channel, std::uint8_t *buffer)
 		buffer[2 * i] = static_cast<std::uint8_t>(word);
 		buffer[2 * i + 1] = static_cast<std::uint8_t>(word >> 8);
 	}
+}
+
+// One sector's 256 words to the data register; buffer need not be aligned
+void write_words(const AtaDisk::Channel &channel, const std::uint8_t *buffer)
+{
+	for (std::uint32_t i = 0; i < WORDS_PER_SECTOR; ++i) {
+		qos::outw(channel.base + DATA, static_cast<std::uint16_t>(buffer[2 * i] | (buffer[2 * i + 1] << 8)));
+	}
+}
+
+// Select the drive and send command for count (1..256) sectors from lba
+// (LBA28); false if the device stays busy
+bool start(const AtaDisk::Channel &channel, const bool slave, const std::uint32_t lba, const std::uint32_t count,
+	const std::uint8_t command)
+{
+	if ((wait_not_busy(channel) & BSY) != 0) {
+		return false;
+	}
+	qos::outb(channel.base + DRIVE, DRIVE_BASE | DRIVE_LBA | (slave ? DRIVE_SLAVE : 0) | ((lba >> 24) & 0x0F));
+	settle(channel);
+	qos::outb(channel.base + SECTOR_COUNT, static_cast<std::uint8_t>(count));	// 256 -> 0
+	qos::outb(channel.base + LBA_LOW, static_cast<std::uint8_t>(lba));
+	qos::outb(channel.base + LBA_MID, static_cast<std::uint8_t>(lba >> 8));
+	qos::outb(channel.base + LBA_HIGH, static_cast<std::uint8_t>(lba >> 16));
+	qos::outb(channel.base + COMMAND, command);
+	settle(channel);
+	return true;
 }
 
 } // namespace qos::ata::detail
@@ -165,18 +194,9 @@ bool AtaDisk::read(std::uint32_t lba, std::uint32_t count, void *buffer)
 	auto *bytes = static_cast<std::uint8_t *>(buffer);
 	while (count > 0) {
 		const auto chunk = count < MAX_PER_COMMAND ? count : MAX_PER_COMMAND;
-		if ((wait_not_busy(channel_) & BSY) != 0) {
+		if (!start(channel_, slave_, lba, chunk, READ_SECTORS)) {
 			return false;
 		}
-		qos::outb(channel_.base + DRIVE,
-			DRIVE_BASE | DRIVE_LBA | (slave_ ? DRIVE_SLAVE : 0) | ((lba >> 24) & 0x0F));
-		settle(channel_);
-		qos::outb(channel_.base + SECTOR_COUNT, static_cast<std::uint8_t>(chunk));	// 256 -> 0
-		qos::outb(channel_.base + LBA_LOW, static_cast<std::uint8_t>(lba));
-		qos::outb(channel_.base + LBA_MID, static_cast<std::uint8_t>(lba >> 8));
-		qos::outb(channel_.base + LBA_HIGH, static_cast<std::uint8_t>(lba >> 16));
-		qos::outb(channel_.base + COMMAND, READ_SECTORS);
-		settle(channel_);
 		for (std::uint32_t i = 0; i < chunk; ++i) {
 			if (!wait_data(channel_)) {
 				return false;
@@ -188,6 +208,51 @@ bool AtaDisk::read(std::uint32_t lba, std::uint32_t count, void *buffer)
 		count -= chunk;
 	}
 	return true;
+}
+
+bool AtaDisk::write(const std::uint32_t lba, const std::uint32_t count, const void *buffer)
+{
+	return write_sectors(lba, count, buffer) && flush();
+}
+
+bool AtaDisk::write_sectors(std::uint32_t lba, std::uint32_t count, const void *buffer)
+{
+	if (std::uint64_t{lba} + count > sectors_ || std::uint64_t{lba} + count > LBA28_LIMIT) {
+		return false;
+	}
+	const auto *bytes = static_cast<const std::uint8_t *>(buffer);
+	while (count > 0) {
+		const auto chunk = count < MAX_PER_COMMAND ? count : MAX_PER_COMMAND;
+		if (!start(channel_, slave_, lba, chunk, WRITE_SECTORS)) {
+			return false;
+		}
+		// per sector: the device asks for the data (DRQ), then reports
+		// errors with ERR / DF
+		for (std::uint32_t i = 0; i < chunk; ++i) {
+			if (!wait_data(channel_)) {
+				return false;
+			}
+			write_words(channel_, bytes);
+			bytes += WORDS_PER_SECTOR * 2;
+		}
+		lba += chunk;
+		count -= chunk;
+	}
+	return (wait_not_busy(channel_) & (BSY | ERR | DF)) == 0;
+}
+
+bool AtaDisk::flush()
+{
+	// Until the cache is flushed, "written" may mean "in the disk's cache"
+	if ((wait_not_busy(channel_) & BSY) != 0) {
+		return false;
+	}
+	qos::outb(channel_.base + DRIVE, DRIVE_BASE | DRIVE_LBA | (slave_ ? DRIVE_SLAVE : 0));
+	settle(channel_);
+	qos::outb(channel_.base + COMMAND, FLUSH_CACHE);
+	settle(channel_);
+	const auto status = wait_not_busy(channel_);
+	return (status & (BSY | ERR | DF)) == 0;
 }
 
 } // namespace qos

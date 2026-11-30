@@ -19,6 +19,11 @@ public:
 	// Read count blocks starting at block lba into buffer
 	virtual bool read(std::uint32_t lba, std::uint32_t count, void *buffer) = 0;
 
+	// Write count blocks from buffer starting at block lba; done (on the
+	// medium, not in a cache) when it returns true. A read-only device
+	// returns false.
+	virtual bool write(std::uint32_t lba, std::uint32_t count, const void *buffer) = 0;
+
 protected:
 	~BlockDevice() = default;
 };

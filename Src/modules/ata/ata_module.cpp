@@ -1,6 +1,8 @@
 // The ring 0 module ata: ATA disks for other modules (interface:
 // qos/modules/ata.h). QKernel loads it from the file ata, before the
-// modules that use it. Its init() probes the four positions.
+// modules that use it. Its init() probes the four positions. Reads and
+// writes go through one cache of sectors (block_cache.h).
+#include "block_cache.h"
 #include "qos/ata_disk.h"
 #include "qos/modules/ata.h"
 #include "qos/module_api.h"
@@ -20,6 +22,7 @@ qos::AtaDisk disks[DISKS] = {
 	{qos::AtaDisk::SECONDARY, true},
 };
 bool present[DISKS];	// an ATA disk this driver can read
+qos::BlockCache cache;	// zero: .bss
 
 std::uint32_t init(const qos::module_api::Environment &)
 {
@@ -53,7 +56,25 @@ bool ata::read(const std::uint32_t disk, const std::uint32_t lba, const std::uin
 	if (disk >= detail::DISKS || !detail::present[disk] || buffer.size() / 512 < count) {
 		return false;
 	}
-	return detail::disks[disk].read(lba, count, buffer.data());
+	return detail::cache.read(detail::disks[disk], lba, count, buffer.data());
+}
+
+// A cheap guard against the worst mistake: never the boot sector
+bool ata::write(const std::uint32_t disk, const std::uint32_t lba, const std::uint32_t count,
+	const std::span<const char> data)
+{
+	if (disk >= detail::DISKS || !detail::present[disk] || lba == 0 || data.size() / 512 < count) {
+		return false;
+	}
+	return detail::cache.write(detail::disks[disk], lba, count, data.data());
+}
+
+bool ata::flush(const std::uint32_t disk)
+{
+	if (disk >= detail::DISKS || !detail::present[disk]) {
+		return false;
+	}
+	return detail::cache.flush(detail::disks[disk]);
 }
 
 namespace ata::detail {
@@ -62,6 +83,8 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<ata::sectors>("sectors"),
 	qos::module_api::export_function<ata::model>("model"),
 	qos::module_api::export_function<ata::read>("read", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<ata::write>("write", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<ata::flush>("flush", qos::module_api::MODULES_ONLY),
 };
 
 } // namespace ata::detail

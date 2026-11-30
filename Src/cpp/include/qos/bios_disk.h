@@ -26,6 +26,8 @@ public:
 	std::uint32_t block_size() const override { return 512; }
 	std::uint32_t block_count() const override { return cylinders_ * heads_ * sectors_; }
 	bool read(std::uint32_t lba, std::uint32_t count, void *buffer) override;
+	// Read-only: stage 2 only loads files
+	bool write(std::uint32_t, std::uint32_t, const void *) override { return false; }
 
 	std::uint8_t drive() const { return drive_; }
 	std::uint32_t cylinders() const { return cylinders_; }

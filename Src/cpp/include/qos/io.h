@@ -21,6 +21,11 @@ inline std::uint8_t inb(const std::uint16_t port)
 	return value;
 }
 
+inline void outw(const std::uint16_t port, const std::uint16_t value)
+{
+	asm volatile("out dx, ax" : : "d"(port), "a"(value));
+}
+
 inline std::uint16_t inw(const std::uint16_t port)
 {
 	std::uint16_t value;

@@ -39,6 +39,13 @@ public:
 	{
 		return ata::read(disk_, lba, count, std::span<char>{static_cast<char *>(buffer), count * qos::fs::SECTOR_SIZE});
 	}
+	bool write(const std::uint32_t lba, const std::uint32_t count, const void *buffer) override
+	{
+		// BlockDevice::write is done when it is on the medium
+		return ata::write(disk_, lba, count,
+			std::span<const char>{static_cast<const char *>(buffer), count * qos::fs::SECTOR_SIZE})
+			&& ata::flush(disk_);
+	}
 
 private:
 	std::uint32_t disk_ = 0;
