@@ -2,8 +2,12 @@
 // style of ls -lR (one level: QOS directories hang off the root only), one
 // entry per line: type ('-' file, 'd' directory), the owner's permissions
 // (r, w, x, as ls -l shows them), size in bytes ('-' for a directory) and
-// name. It takes no arguments yet (programs get no
-// command line). Exits with the number of entries.
+// name.
+//
+// With arguments (qos::user::arguments()), it lists only those: a
+// directory as "name:" and its entries, a file as its own line, and a name
+// that doesn't exist as "ls: no such file or directory: name". Exits with
+// the number of entries printed.
 #include "qos/user.h"
 
 #include <charconv>
@@ -70,11 +74,39 @@ int list(const std::filesystem::path &directory)
 	return count;
 }
 
+// What one argument names; the number of entries printed
+int list_argument(const std::string_view name)
+{
+	using namespace std::literals;
+	const std::filesystem::path path{name};
+	if (!std::filesystem::exists(path)) {
+		qos::user::debug_print("ls: no such file or directory: "sv);
+		qos::user::debug_print(name);
+		qos::user::debug_print("\n"sv);
+		return 0;
+	}
+	if (!std::filesystem::is_directory(path)) {
+		print_entry(std::filesystem::directory_entry{path});
+		return 1;
+	}
+	qos::user::debug_print(name);
+	qos::user::debug_print(":\n"sv);
+	return list(path);
+}
+
 } // namespace ls::detail
 
 int main()
 {
 	using namespace std::literals;
+	if (!qos::user::arguments().empty()) {
+		int count = 0;
+		for (const std::string_view argument : qos::user::arguments()) {
+			count += ls::detail::list_argument(argument);
+		}
+		return count;
+	}
+
 	int count = ls::detail::list(""sv);
 	for (const auto &entry : std::filesystem::directory_iterator{""}) {
 		if (!entry.is_directory()) {

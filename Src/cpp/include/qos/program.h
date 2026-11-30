@@ -3,7 +3,8 @@
 // Loading and running user programs (QKernel).
 //
 //   qos::program::Program program;
-//   if (qos::program::load(image, size, program)) {
+//   qos::program::Failure failure;
+//   if (qos::program::load(image, size, "bin/ls"sv, arguments, program, failure)) {
 //       const auto code = qos::program::run(program);
 //       qos::program::unload(program);
 //   }
@@ -25,6 +26,11 @@
 // program; DT_INIT_ARRAY / DT_PREINIT_ARRAY are run by the program's own
 // _start (Src/user/runtime/crt0.cpp).
 //
+// Name and arguments: load() writes them at the top of the stack in the
+// layout of qos/arguments.h, and stack_top points below them (at the dummy
+// return address), so the program's _start receives the block as its
+// parameter. Too many or too long refuse the program.
+//
 // Every program also gets the trampoline page at symbols::TRAMPOLINES
 // (read-only, shared); a segment that covers it is refused.
 
@@ -33,6 +39,7 @@
 #include "qos/symbols.h"
 
 #include <cstdint>
+#include <span>
 #include <string_view>
 
 namespace qos::program {
@@ -59,13 +66,19 @@ struct Failure {
 	// at MAX_MANGLED_NAME); empty if that wasn't the problem
 	char import[symbols::MAX_MANGLED_NAME];
 	std::uint32_t import_length;
+	// The name and arguments don't fit (qos::arguments::MAX_BYTES,
+	// MAX_COUNT)
+	bool arguments_too_big;
 
 	constexpr std::string_view unresolved_import() const { return {import, import_length}; }
 };
 
 // False if the image isn't a valid program, an import can't be resolved
-// (failure names it) or memory runs out; then nothing is left allocated
-QOS_CALL bool load(const void *image, std::uint32_t size, Program &program, Failure &failure);
+// (failure names it), the arguments are too big (failure says so) or
+// memory runs out; then nothing is left allocated. name and arguments are
+// copied onto the program's stack.
+QOS_CALL bool load(const void *image, std::uint32_t size, std::string_view name,
+	std::span<const std::string_view> arguments, Program &program, Failure &failure);
 
 // Run it in ring 3 until it exits; returns its exit code
 QOS_CALL std::uint32_t run(Program &program);

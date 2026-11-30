@@ -17,6 +17,7 @@
 #include "qos/vga.h"
 
 #include <cstdint>
+#include <initializer_list>
 #include <span>
 #include <string_view>
 
@@ -73,8 +74,9 @@ const qos::BootFile *boot_file(const std::string_view name)
 	return nullptr;
 }
 
-// Load the program name (a boot file) and run it in ring 3
-void run_program(const std::string_view name)
+// Load the program name (a boot file) and run it in ring 3, with these
+// arguments (copied onto its stack; the program also gets name)
+void run_program(const std::string_view name, const std::initializer_list<std::string_view> arguments = {})
 {
 	const auto *file = boot_file(name);
 	if (file == nullptr) {
@@ -89,8 +91,12 @@ void run_program(const std::string_view name)
 	}
 	qos::program::Program program;
 	qos::program::Failure failure;
-	if (!qos::program::load(reinterpret_cast<const void *>(file->address), file->size, program, failure)) {
-		if (!failure.unresolved_import().empty()) {
+	if (!qos::program::load(reinterpret_cast<const void *>(file->address), file->size, name,
+		std::span<const std::string_view>{arguments.begin(), arguments.size()}, program, failure)) {
+		if (failure.arguments_too_big) {
+			vga_print(name);
+			vga_println(": arguments too big"sv);
+		} else if (!failure.unresolved_import().empty()) {
 			vga_print(name);
 			vga_print(": unresolved import "sv);
 			vga_println(failure.unresolved_import());

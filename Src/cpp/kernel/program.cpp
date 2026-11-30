@@ -1,5 +1,6 @@
 // Loading and running user programs (see qos/program.h)
 #include "qos/program.h"
+#include "qos/arguments.h"
 #include "qos/elf.h"
 #include "qos/events.h"
 #include "qos/frames.h"
@@ -199,6 +200,51 @@ void unmap_and_free(const std::uintptr_t start, const std::uintptr_t end)
 	}
 }
 
+// Bytes the name, arguments and their description take on the stack
+std::uint64_t arguments_size(const std::string_view name, const std::span<const std::string_view> arguments)
+{
+	std::uint64_t texts = name.size() + 1;
+	for (const auto argument : arguments) {
+		texts += argument.size() + 1;
+	}
+	texts = (texts + 15) & ~std::uint64_t{15};
+	return texts + arguments.size() * sizeof(qos::arguments::Argument) + sizeof(qos::arguments::Block) + 8;
+}
+
+// Write name and arguments below STACK_TOP (layout: qos/arguments.h);
+// stack_top becomes the program's initial ESP. The stack is mapped and the
+// program's space active; arguments_size() was checked.
+void write_arguments(const std::string_view name, const std::span<const std::string_view> arguments,
+	std::uintptr_t &stack_top)
+{
+	std::uintptr_t at = STACK_TOP;
+	const auto put = [&at](const std::string_view text) {
+		at -= text.size() + 1;
+		memcpy(reinterpret_cast<void *>(at), text.data(), text.size());
+		poke<char>(at + text.size(), '\0');
+		return qos::arguments::Argument{static_cast<std::uint32_t>(text.size()), static_cast<std::uint32_t>(at)};
+	};
+	qos::arguments::Block block{};
+	block.name = put(name);
+	qos::arguments::Argument list[qos::arguments::MAX_COUNT];
+	for (std::uint32_t i = 0; i < arguments.size(); ++i) {
+		list[i] = put(arguments[i]);
+	}
+	at &= ~std::uintptr_t{15};
+	at -= arguments.size() * sizeof(qos::arguments::Argument);
+	memcpy(reinterpret_cast<void *>(at), list, arguments.size() * sizeof(qos::arguments::Argument));
+	block.count = arguments.size();
+	block.list = at;
+	at -= sizeof(block);
+	memcpy(reinterpret_cast<void *>(at), &block, sizeof(block));
+	const auto block_address = at;
+	at -= 4;
+	poke<std::uint32_t>(at, block_address);	// _start's parameter
+	at -= 4;
+	poke<std::uint32_t>(at, 0);			// its "return address"
+	stack_top = at;
+}
+
 // Everything except creating the space; runs with the program's space active
 bool load_into(const std::uint8_t *image, const std::uint32_t size, const elf::Header &header, Failure &failure)
 {
@@ -243,10 +289,13 @@ using namespace qos::program::detail;
 
 namespace qos::program {
 
-QOS_CALL bool load(const void *image, const std::uint32_t size, Program &program, Failure &failure)
+QOS_CALL bool load(const void *image, const std::uint32_t size, const std::string_view name,
+	const std::span<const std::string_view> arguments, Program &program, Failure &failure)
 {
 	failure.import_length = 0;
-	if (size < sizeof(elf::Header)) {
+	failure.arguments_too_big = arguments.size() > qos::arguments::MAX_COUNT
+		|| arguments_size(name, arguments) > qos::arguments::MAX_BYTES;
+	if (failure.arguments_too_big || size < sizeof(elf::Header)) {
 		return false;
 	}
 	const auto &header = *static_cast<const elf::Header *>(image);
@@ -260,14 +309,18 @@ QOS_CALL bool load(const void *image, const std::uint32_t size, Program &program
 	}
 	const auto previous = paging::active_space();
 	paging::activate(space);
+	std::uintptr_t stack_top = STACK_TOP;
 	const bool loaded = load_into(static_cast<const std::uint8_t *>(image), size, header, failure);
+	if (loaded) {
+		write_arguments(name, arguments, stack_top);
+	}
 	paging::activate(previous);
 	if (!loaded) {
 		paging::destroy_space(space);
 		return false;
 	}
 
-	program = Program{space, header.entry, STACK_TOP, HEAP_START};
+	program = Program{space, header.entry, stack_top, HEAP_START};
 	return true;
 }
 
