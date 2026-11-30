@@ -29,20 +29,22 @@ bool QosFs::find_directory(const std::string_view name, std::uint16_t &table_sec
 	return false;
 }
 
-bool QosFs::find_file(const std::uint16_t table_sector, const std::string_view name, File &file)
+bool QosFs::locate(const std::string_view path, std::uint16_t &table_sector, std::uint32_t &index)
 {
-	if (!read_sector(table_sector)) {
+	const auto slash = path.find('/');
+	table_sector = fs::SECTOR_ROOT;
+	if (slash != std::string_view::npos && !find_directory(path.substr(0, slash), table_sector)) {
+		return false;
+	}
+	const auto name = slash == std::string_view::npos ? path : path.substr(slash + 1);
+	if (name.empty() || !read_sector(table_sector)) {
 		return false;
 	}
 	const auto &table = *reinterpret_cast<const fs::FileTable *>(block_);
-	for (std::size_t i = 0; i < table.file_count && i < fs::MAX_FILES; ++i) {
-		const auto &entry = table.files[i];
-		if (!name.empty() && entry.name_view() == name) {
-			file.size = entry.size;
-			file.location = entry.sector - 1u;
-			file.length = entry.span;
-			file.executable = (entry.attributes & fs::ATTR_EXECUTABLE) != 0;
-			return entry.sector != 0 && entry.size <= entry.span * fs::SECTOR_SIZE;
+	for (std::uint32_t i = 0; i < table.file_count && i < fs::MAX_FILES; ++i) {
+		if (table.files[i].name_view() == name) {
+			index = i;
+			return true;
 		}
 	}
 	return false;
@@ -50,14 +52,17 @@ bool QosFs::find_file(const std::uint16_t table_sector, const std::string_view n
 
 bool QosFs::open(const std::string_view path, File &file)
 {
-	const auto slash = path.find('/');
-	if (slash == std::string_view::npos) {
-		return find_file(fs::SECTOR_ROOT, path, file);
-	}
-
 	std::uint16_t table_sector = 0;
-	return find_directory(path.substr(0, slash), table_sector)
-		&& find_file(table_sector, path.substr(slash + 1), file);
+	std::uint32_t index = 0;
+	if (!locate(path, table_sector, index)) {
+		return false;
+	}
+	const auto &entry = reinterpret_cast<const fs::FileTable *>(block_)->files[index];
+	file.size = entry.size;
+	file.location = entry.sector - 1u;
+	file.length = entry.span;
+	file.executable = (entry.attributes & fs::ATTR_EXECUTABLE) != 0;
+	return entry.sector != 0 && entry.size <= entry.span * fs::SECTOR_SIZE;
 }
 
 bool QosFs::read(const File &file, std::uint32_t offset, void *buffer, std::uint32_t count, std::uint32_t &done)
@@ -89,6 +94,68 @@ bool QosFs::read(const File &file, std::uint32_t offset, void *buffer, std::uint
 			memcpy(out + done, block_ + within, part);
 			done += part;
 			offset += part;
+		}
+	}
+	return true;
+}
+
+bool QosFs::write(const std::string_view path, const std::uint32_t offset, const void *buffer, std::uint32_t count,
+	std::uint32_t &done)
+{
+	done = 0;
+	std::uint16_t table_sector = 0;
+	std::uint32_t index = 0;
+	if (!locate(path, table_sector, index)) {
+		return false;
+	}
+	const auto entry = reinterpret_cast<const fs::FileTable *>(block_)->files[index];	// a copy: block_ is reused
+	const std::uint32_t capacity = entry.span * fs::SECTOR_SIZE < 0xFFFF ? entry.span * fs::SECTOR_SIZE : 0xFFFF;
+	if (entry.attributes == fs::ATTR_CORE || entry.sector == 0 || entry.size > capacity || offset > entry.size) {
+		return false;
+	}
+	if (count > capacity - offset) {
+		count = capacity - offset;
+	}
+
+	// The data: whole sectors straight from buffer, partial ones read,
+	// changed and written back through block_
+	const std::uint32_t location = entry.sector - 1u;
+	const auto *in = static_cast<const std::uint8_t *>(buffer);
+	std::uint32_t at = offset;
+	while (done < count) {
+		const std::uint32_t block = location + at / fs::SECTOR_SIZE;
+		const std::uint32_t within = at % fs::SECTOR_SIZE;
+		const std::uint32_t left = count - done;
+		if (within == 0 && left >= fs::SECTOR_SIZE) {
+			const std::uint32_t blocks = left / fs::SECTOR_SIZE;
+			if (!device_.write(block, blocks, in + done)) {
+				return false;
+			}
+			done += blocks * fs::SECTOR_SIZE;
+			at += blocks * fs::SECTOR_SIZE;
+		} else {
+			const std::uint32_t part = fs::SECTOR_SIZE - within < left ? fs::SECTOR_SIZE - within : left;
+			if (!device_.read(block, 1, block_)) {
+				return false;
+			}
+			memcpy(block_ + within, in + done, part);
+			if (!device_.write(block, 1, block_)) {
+				return false;
+			}
+			done += part;
+			at += part;
+		}
+	}
+
+	// Then the size, if it grew: after the data, so the entry never covers
+	// bytes that aren't written yet
+	if (offset + count > entry.size) {
+		if (!read_sector(table_sector)) {
+			return false;
+		}
+		reinterpret_cast<fs::FileTable *>(block_)->files[index].size = static_cast<std::uint16_t>(offset + count);
+		if (!device_.write(table_sector - 1u, 1, block_)) {
+			return false;
 		}
 	}
 	return true;

@@ -8,7 +8,13 @@
 //   - otherwise (no disk, e.g. booted from a floppy) the boot files the
 //     kernel hands it (module_api::Environment), already in memory; their
 //     paths ("bin/ls") give the directories
+//
+// With a disk it subscribes to the module ata's events for that disk
+// (ata::TOPIC); for testing, fs::write prints how many arrived and the
+// last one (QKernel's module debug).
 #include "qos/modules/ata.h"
+#include "qos/modules/debug.h"
+#include "qos/modules/events.h"
 #include "qos/modules/fs.h"
 #include "qos/block_device.h"
 #include "qos/fs.h"
@@ -62,6 +68,43 @@ qos::QosFs *disk;	// nullptr: no disk, use the boot files
 const qos::BootFile *files;
 std::uint32_t file_count;
 
+// fs's mailbox, subscribed to ata::TOPIC for the disk (events::NONE: none)
+std::uint32_t mailbox = events::NONE;
+
+// "0x" and value as 8 hex digits into out
+void hex(const std::uint32_t value, char *out)
+{
+	constexpr char DIGITS[] = "0123456789ABCDEF";
+	out[0] = '0';
+	out[1] = 'x';
+	for (std::uint32_t i = 0; i < 8; ++i) {
+		out[2 + i] = DIGITS[(value >> (28 - 4 * i)) & 0xF];
+	}
+}
+
+// Take every waiting event out of the mailbox; print how many and the
+// last one: "fs: 0x00000002 ata events, last: disk 0x00000000 sectors
+// 0x000000F1+0x00000001" (first sector + count; 78 characters, one line)
+void report_events()
+{
+	if (mailbox == events::NONE) {
+		return;
+	}
+	std::uint32_t count = 0;
+	events::Event event{};
+	events::Event last{};
+	while (events::receive(mailbox, event)) {
+		last = event;
+		++count;
+	}
+	char line[] = "fs: 0x________ ata events, last: disk 0x________ sectors 0x________+0x________\n";
+	hex(count, line + 4);
+	hex(last.key, line + 38);
+	hex(last.first, line + 57);
+	hex(last.count, line + 68);
+	debug::print(count == 0 ? std::string_view{"fs: no ata events\n"} : std::string_view{line, sizeof(line) - 1});
+}
+
 std::uint32_t init(const qos::module_api::Environment &environment)
 {
 	files = environment.files;
@@ -71,6 +114,11 @@ std::uint32_t init(const qos::module_api::Environment &environment)
 		if (sectors != 0) {
 			blocks.attach(i, sectors);
 			disk = new (disk_storage) qos::QosFs{blocks};
+			mailbox = events::open_mailbox();
+			if (mailbox == events::NONE
+				|| events::subscribe(mailbox, events::find_topic(ata::TOPIC), i) == events::NONE) {
+				return 1;
+			}
 			break;
 		}
 	}
@@ -225,6 +273,14 @@ std::uint32_t fs::read(const std::string_view path, const std::uint32_t offset, 
 	return count;
 }
 
+std::uint32_t fs::write(const std::string_view path, const std::uint32_t offset, const std::span<const char> data)
+{
+	std::uint32_t done = 0;
+	const bool written = detail::disk != nullptr && detail::disk->write(path, offset, data.data(), data.size(), done);
+	detail::report_events();
+	return written ? done : NO_SIZE;
+}
+
 // A directory's files; the root also lists the VDIR table's directories,
 // after its files (QOS directories hang off the root only)
 bool fs::entry(const std::string_view directory, const std::uint32_t index, const std::span<char> out)
@@ -274,6 +330,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<static_cast<bool (*)(std::string_view, std::span<char>)>(fs::type)>("type"),
 	qos::module_api::export_function<fs::size>("size"),
 	qos::module_api::export_function<fs::read>("read"),
+	qos::module_api::export_function<fs::write>("write"),
 	qos::module_api::export_function<static_cast<bool (*)(std::string_view, std::uint32_t, std::span<char>)>(fs::entry)>("entry"),
 };
 

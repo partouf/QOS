@@ -30,6 +30,17 @@ public:
 	// through block_, so nothing outside [buffer, buffer + done) is written.
 	bool read(const File &file, std::uint32_t offset, void *buffer, std::uint32_t count, std::uint32_t &done);
 
+	// Write count bytes from buffer into the file at path from offset;
+	// done says how many. Within the sectors the file has (files are
+	// contiguous; and at most 65535 bytes, the size field): fewer at the
+	// end of its last sector. offset may be at most the file's size (no
+	// holes); writing past the size makes it grow, the table entry being
+	// written after the data. False if there is no such file, offset is
+	// past its size, it is a core file (ATTR_CORE: the boot code finds
+	// those by their sectors) or the device fails (then done says how many
+	// bytes were written before that).
+	bool write(std::string_view path, std::uint32_t offset, const void *buffer, std::uint32_t count, std::uint32_t &done);
+
 	// Entry index of directory's file table ("" is the root); false past
 	// the last one or if there is no such directory
 	bool entry(std::string_view directory, std::uint32_t index, fs::FileEntry &entry);
@@ -46,7 +57,9 @@ public:
 private:
 	bool read_sector(std::uint16_t sector);
 	bool find_directory(std::string_view name, std::uint16_t &table_sector);
-	bool find_file(std::uint16_t table_sector, std::string_view name, File &file);
+	// The file table sector and index of path's entry; the table is left
+	// in block_
+	bool locate(std::string_view path, std::uint16_t &table_sector, std::uint32_t &index);
 
 	BlockDevice &device_;
 	alignas(4) std::uint8_t block_[fs::SECTOR_SIZE];	// one sector of tables / file tail

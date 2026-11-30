@@ -79,7 +79,9 @@ link_program() {
 # unsigned int)"); the module's defined function that demangles to
 # exactly that gives the mangled name. (The mangled invoke symbol does
 # contain f's mangled name, but with substitutions that belong to the
-# surrounding name, so it can't simply be cut out.)
+# surrounding name, so it can't simply be cut out.) Only functions in the
+# namespace NAME count, so one set of objects (QKernel's) can hold several
+# modules.
 import_library() {
 	name=$1; shift
 	objs="$*"
@@ -87,7 +89,7 @@ import_library() {
 	# shellcheck disable=SC2086
 	wanted=$($NM --defined-only $objs | awk '{print $3}' | grep '^_ZN3qos10module_api6detail8FunctionI' |
 		$CXXFILT | sed -n 's/^qos::module_api::detail::Function<&\([^,]*\), [^(]*(\*)(\(.*\))>::invoke(.*$/\1(\2)/p' |
-		sort -u)
+		grep "^$name::" | sort -u)
 	exports=""
 	: > "Output/obj/$name/imports.asm"
 	# shellcheck disable=SC2086
@@ -174,9 +176,12 @@ fi
 
 echo QKernel
 link_program qkernel Src/Root/qkernel.asm Src/Root/qkernel.ld Src/cpp/common Src/cpp/kernel
-# QKernel's own exports (the module events): from the objects just linked
+# QKernel's own exports (the modules events and debug): from the objects just linked
+kernel_objs=$objs
 # shellcheck disable=SC2086
-import_library events $objs
+import_library events $kernel_objs
+# shellcheck disable=SC2086
+import_library debug $kernel_objs
 
 # QKernel follows QCore2 on the disk. Stage 2 reads it through BiosDisk,
 # across tracks and heads; the QOS format's 16-bit size field limits it
@@ -194,7 +199,7 @@ fi
 echo Modules
 link_module testmod Src/modules/testmod
 LINK_EXTRA="-z now --hash-style=sysv --as-needed Output/libevents.so" link_module ata Src/modules/ata
-LINK_EXTRA="-z now --hash-style=sysv --as-needed Output/libata.so" link_module fs Src/modules/fs Src/cpp/common/qos_fs.cpp
+LINK_EXTRA="-z now --hash-style=sysv --as-needed Output/libata.so Output/libevents.so Output/libdebug.so" link_module fs Src/modules/fs Src/cpp/common/qos_fs.cpp
 
 # Programs are compiled hosted (QOS_PROGRAM_FLAGS, see tools/cxxflags.sh),
 # get the runtime (crt0, heap, the std::__throw_* functions) and their own
@@ -221,9 +226,11 @@ build_program hello Src/user/hello
 build_program ls Src/user/ls
 build_program motd Src/user/motd
 build_program evtest Src/user/evtest
+build_program fstest Src/user/fstest
 
 # Data files are stored as they are
 cp Src/motd.txt Output/motd.txt.prt
+cp Src/fstest.dat Output/fstest.dat.prt	# bin/fstest writes into it
 
 # The files after QKernel, in this order: place DIRECTORY NAME PART ATTRIBUTE
 # ("" = the root). Each file gets the next free sectors; its FS_FILE line
@@ -258,10 +265,12 @@ place bin	Hello		hello		FS_ATTR_EXECUTABLE
 place bin	ls		ls		FS_ATTR_EXECUTABLE
 place bin	motd		motd		FS_ATTR_EXECUTABLE
 place bin	evtest		evtest		FS_ATTR_EXECUTABLE
+place bin	fstest		fstest		FS_ATTR_EXECUTABLE
 place mods	testmod		testmod		0
 place mods	fs		fs		0
 place mods	ata		ata		0
 place etc	motd.txt	motd.txt	0
+place etc	fstest.dat	fstest.dat	0
 
 # entries DIRECTORY: how many FS_FILE lines it got (at most 25 per table)
 entries() {
