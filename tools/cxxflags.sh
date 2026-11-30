@@ -20,8 +20,8 @@ QOS_WARNINGS="-Wall -Wextra -Wno-unused-parameter -Wno-unused-variable"
 # --param=min-pagesize=0      low addresses (BIOS data, IVT) are valid, not null+offset
 # -ffunction-sections -fdata-sections  one section per function / variable, so that
 #                             ld --gc-sections (compile.sh) can drop unused ones
-QOS_FLAGS="-m32 -march=i686 -Os -mpreferred-stack-boundary=2 -masm=intel
-       -ffreestanding -nostdlib -fno-builtin
+QOS_COMMON_FLAGS="-m32 -march=i686 -Os -mpreferred-stack-boundary=2 -masm=intel
+       -nostdlib -fno-builtin
        -fno-exceptions -fno-rtti -fno-asynchronous-unwind-tables
        -fno-pic -fno-stack-protector -fno-threadsafe-statics
        -fcf-protection=none -fno-ident -std=c++26 $QOS_WARNINGS
@@ -29,3 +29,14 @@ QOS_FLAGS="-m32 -march=i686 -Os -mpreferred-stack-boundary=2 -masm=intel
        --param=min-pagesize=0
        -ffunction-sections -fdata-sections
        -I$ROOT/Src/cpp/include"
+
+# Stage 2, QKernel and modules: freestanding (no C library behind them)
+QOS_FLAGS="-ffreestanding $QOS_COMMON_FLAGS"
+
+# User programs: hosted, so the hosted standard headers (<string>,
+# <vector>, ...) are allowed. The C/C++ runtime they need is QOS's own
+# (Src/user/runtime: crt0, heap, the std::__throw_* functions; memory.cpp,
+# string.cpp); nothing comes from the C library whose headers the build
+# machine provides (declarations only). -fhosted would be the C way back
+# from -ffreestanding; for C++ g++ ignores it, so -ffreestanding is left out.
+QOS_PROGRAM_FLAGS="$QOS_COMMON_FLAGS"

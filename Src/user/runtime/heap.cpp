@@ -93,7 +93,7 @@ bool refill(const std::size_t c)
 
 using namespace qos::user::heap::detail;
 
-extern "C" void *malloc(const std::size_t size)
+extern "C" void *malloc(const std::size_t size) noexcept
 {
 	const auto c = class_of(size == 0 ? 1 : size);
 	if (c == CLASSES || (free_lists[c] == nullptr && !refill(c))) {
@@ -104,7 +104,7 @@ extern "C" void *malloc(const std::size_t size)
 	return block;
 }
 
-extern "C" void free(void *block)
+extern "C" void free(void *block) noexcept
 {
 	if (block == nullptr) {
 		return;
@@ -120,7 +120,7 @@ extern "C" void free(void *block)
 	free_lists[c] = free_block;
 }
 
-extern "C" void *calloc(const std::size_t count, const std::size_t size)
+extern "C" void *calloc(const std::size_t count, const std::size_t size) noexcept
 {
 	if (size != 0 && count > PAGE_BLOCK / size) {
 		return nullptr;
@@ -132,7 +132,7 @@ extern "C" void *calloc(const std::size_t count, const std::size_t size)
 	return block;
 }
 
-extern "C" void *realloc(void *block, const std::size_t size)
+extern "C" void *realloc(void *block, const std::size_t size) noexcept
 {
 	if (block == nullptr) {
 		return malloc(size);

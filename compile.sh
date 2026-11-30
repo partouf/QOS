@@ -44,7 +44,8 @@ $NASM $INC Src/Root/corefile.asm -o Output/corefile.prt
 # removed because nothing uses them) and .prt (flat binary). Only the
 # objects built now are linked, so stale objects are harmless. Extra ld
 # arguments (libraries, options) can be passed in LINK_EXTRA, extra
-# compiler arguments in COMPILE_EXTRA.
+# compiler arguments in COMPILE_EXTRA, other compiler flags than
+# $QOS_FLAGS in COMPILE_FLAGS.
 link_program() {
 	name=$1; entry=$2; script=$3; shift 3
 	mkdir -p "Output/obj/$name"
@@ -58,7 +59,7 @@ link_program() {
 		for src in $sources; do
 			obj="Output/obj/$name/$(basename "${src%.cpp}").o"
 			# shellcheck disable=SC2086
-			$CXX -c $QOS_FLAGS $COMPILE_EXTRA $CXXFLAGS "$src" -o "$obj"
+			$CXX -c ${COMPILE_FLAGS:-$QOS_FLAGS} $COMPILE_EXTRA $CXXFLAGS "$src" -o "$obj"
 			objs="$objs $obj"
 		done
 	done
@@ -177,15 +178,17 @@ echo Modules
 link_module testmod Src/modules/testmod
 link_module fs Src/modules/fs
 
-# Programs get the runtime (crt0) and their own copy of memcpy/memcmp/...
-# (g++ and the standard headers call them), see Src/user/include ahead of
+# Programs are compiled hosted (QOS_PROGRAM_FLAGS, see tools/cxxflags.sh),
+# get the runtime (crt0, heap, the std::__throw_* functions) and their own
+# copy of memcpy/memcmp/... and strlen (g++ and the standard headers call
+# them), see Src/user/include ahead of
 # the system headers (QOS's own
 # <filesystem>, ...) and link against the import libraries of the modules: dynamic
 # executables (PT_DYNAMIC), no interpreter, every import bound at load
 # (-z now), DT_NEEDED only for the modules a program uses (--as-needed)
 echo Programs
-COMPILE_EXTRA="-I$ROOT/Src/user/include" LINK_EXTRA="--no-dynamic-linker -z now --hash-style=sysv --as-needed Output/libtestmod.so Output/libfs.so" \
-	link_program hello - Src/user/user.ld Src/user Src/user/runtime Src/cpp/common/memory.cpp
+COMPILE_FLAGS="$QOS_PROGRAM_FLAGS" COMPILE_EXTRA="-I$ROOT/Src/user/include" LINK_EXTRA="--no-dynamic-linker -z now --hash-style=sysv --as-needed Output/libtestmod.so Output/libfs.so" \
+	link_program hello - Src/user/user.ld Src/user Src/user/runtime Src/cpp/common/memory.cpp Src/cpp/common/string.cpp
 
 # Programs are stored as (stripped) ELF files, not flat binaries: QKernel's
 # loader maps their segments. Hello follows QKernel on the disk.

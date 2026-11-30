@@ -56,10 +56,12 @@ inline void *grow_heap(const std::uint32_t pages)
 // The heap (Src/user/runtime/heap.cpp, linked into every program):
 // requests up to 4080 bytes, rounded up to a size class; bigger ones get
 // nullptr. operator new / delete use it too (a failed new ends the program).
-extern "C" void *malloc(std::size_t size);
-extern "C" void free(void *block);
-extern "C" void *calloc(std::size_t count, std::size_t size);
-extern "C" void *realloc(void *block, std::size_t size);
+// noexcept, as the C library's <cstdlib> declares them (programs are
+// compiled hosted, so both declarations may meet).
+extern "C" void *malloc(std::size_t size) noexcept;
+extern "C" void free(void *block) noexcept;
+extern "C" void *calloc(std::size_t count, std::size_t size) noexcept;
+extern "C" void *realloc(void *block, std::size_t size) noexcept;
 
 namespace qos::user {
 
