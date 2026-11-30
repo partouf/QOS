@@ -5,6 +5,7 @@
 #include "qos/idt.h"
 #include "qos/kernel_layout.h"
 #include "qos/paging.h"
+#include "qos/stacks.h"
 #include "qos/vga.h"
 
 #include <cstdint>
@@ -85,6 +86,56 @@ void mapping_test()
 	vga_println("  after unmap(0x00400000):"sv);
 	print_translation(FIRST);
 	print_translation(SECOND);
+}
+
+std::uint32_t read_esp()
+{
+	std::uint32_t esp;
+	asm volatile("mov %0, esp" : "=r"(esp));
+	return esp;
+}
+
+// Runs on the new stack (via call_on_stack)
+void on_new_stack()
+{
+	vga_print("  running on the new stack, ESP = 0x"sv);
+	vga_printhex(read_esp(), 8);
+	vga_putchar('\n');
+}
+
+void stack_test()
+{
+	vga_println("Stack test:"sv);
+	const auto free_before = qos::frames::free_count();
+
+	qos::stacks::Stack stack;
+	if (!qos::stacks::allocate(4, stack)) {
+		vga_println("  allocate FAILED"sv);
+		return;
+	}
+	vga_print("  4 pages: bottom 0x"sv);
+	vga_printhex(stack.bottom, 8);
+	vga_print(" top 0x"sv);
+	vga_printhex(stack.top, 8);
+	vga_print(", frames used: "sv);
+	vga_printhex(free_before - qos::frames::free_count(), 2);
+	vga_putchar('\n');
+	print_translation(stack.bottom - qos::paging::PAGE_SIZE);	// guard page
+	print_translation(stack.bottom);
+	print_translation(stack.top - 4);
+
+	vga_print("  kernel_main ESP = 0x"sv);
+	vga_printhex(read_esp(), 8);
+	vga_putchar('\n');
+	qos::stacks::call_on_stack(stack.top, on_new_stack);
+	vga_print("  back, ESP = 0x"sv);
+	vga_printhex(read_esp(), 8);
+	vga_putchar('\n');
+
+	qos::stacks::free(stack);
+	vga_print("  after free: frames used: "sv);
+	vga_printhex(free_before - qos::frames::free_count(), 2);
+	vga_putchar('\n');
 }
 
 void print_memory_map()
@@ -173,4 +224,5 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	vga_putchar('\n');
 
 	mapping_test();
+	stack_test();
 }
