@@ -23,7 +23,7 @@ FS_FILE	'QCore',	FS_ATTR_CORE,	6,		2,		0,	1024	; stage 1 (corefile)
 FS_FILE	'QCore2',	FS_ATTR_CORE,	QCORE2_SECTOR,	QCORE2_SECTORS,	0,	QCORE2_SIZE	; stage 2 (corestg2), loaded by stage 1
 FS_FILE	'QKernel',	FS_ATTR_CORE,	QKERNEL_SECTOR,	QKERNEL_SECTORS, 0,	QKERNEL_SIZE	; loaded by stage 2
 FS_FILE	'Hello',	0,		HELLO_SECTOR,	HELLO_SECTORS,	0,	HELLO_SIZE	; user program (ELF), loaded by stage 2
-FS_FILE	'TestMod',	0,		TESTMOD_SECTOR,	TESTMOD_SECTORS, 0,	TESTMOD_SIZE	; ring 0 module (PIE), loaded by stage 2
+FS_FILE	'testmod',	0,		TESTMOD_SECTOR,	TESTMOD_SECTORS, 0,	TESTMOD_SIZE	; ring 0 module (PIE), loaded by stage 2
 
 
 times 512-($-$$)	DB 0

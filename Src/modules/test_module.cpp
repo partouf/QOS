@@ -1,21 +1,26 @@
 // A first ring 0 module: self-contained, uses nothing from the kernel.
-// QKernel loads it from the file TestMod into the module area and calls
-// module_main(). The pointer table makes the linker emit R_386_RELATIVE
-// relocations, so loading it also tests relocation.
+// QKernel loads it from the file testmod into the module area and calls
+// its entry point qos_module(), which returns the module's ModuleInfo
+// (qos/module_api.h). Its interface, shared with user programs, is
+// qos/modules/testmod.h. The pointers in ModuleInfo and the export table
+// make the linker emit R_386_RELATIVE relocations, so loading it also
+// tests relocation.
+#include "qos/modules/testmod.h"
+#include "qos/module_api.h"
+
 #include <cstdint>
 
-namespace {
-const char *const WORDS[] = {"ring", "zero", "module"};
-} // namespace
-
-// Total length of WORDS: 4 + 4 + 6 = 14
-extern "C" std::uint32_t module_main()
+std::uint32_t testmod::add(const std::uint32_t a, const std::uint32_t b)
 {
-	std::uint32_t total = 0;
-	for (const char *word : WORDS) {
-		while (*word++ != '\0') {
-			++total;
-		}
-	}
-	return total;
+	return a + b;
 }
+
+namespace testmod::detail {
+
+constexpr qos::module_api::Export EXPORTS[] = {
+	qos::module_api::export_function<testmod::add>("add"),
+};
+
+} // namespace testmod::detail
+
+QOS_MODULE("testmod", testmod::detail::EXPORTS, nullptr, 0);

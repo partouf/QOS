@@ -9,6 +9,7 @@
 #include "qos/module.h"
 #include "qos/paging.h"
 #include "qos/program.h"
+#include "qos/symbols.h"
 #include "qos/syscall.h"
 #include "qos/vga.h"
 
@@ -90,25 +91,53 @@ void run_program()
 	vga_putchar('\n');
 }
 
-// Load the module TestMod and run it in ring 0
-void run_module()
+// Load a module, check it and register its exports. A module that is
+// registered stays loaded (its symbols are permanent); one that is refused
+// is unloaded again. False if it wasn't registered.
+bool install_module(const std::string_view name)
 {
-	const auto *file = boot_file("TestMod"sv);
+	const auto *file = boot_file(name);
 	if (file == nullptr) {
-		vga_println("No TestMod"sv);
-		return;
+		return false;
 	}
 	qos::module::Module module;
 	if (!qos::module::load(reinterpret_cast<const void *>(file->address), file->size, module)) {
-		vga_println("TestMod: not a valid module"sv);
+		return false;
+	}
+	const auto *info = qos::module::describe(module);
+	if (info == nullptr || !qos::symbols::register_module(*info)) {
+		qos::module::unload(module);
+		return false;
+	}
+	vga_print(info->name.view());
+	vga_print(" at 0x"sv);
+	vga_printhex(module.base, 8);
+	vga_print(", "sv);
+	vga_printhex(info->export_count, 2);
+	vga_println(" exports registered"sv);
+	return true;
+}
+
+// Install testmod and call testmod.add(2, 3) through the registry
+// (directly in ring 0: INT 0x81 doesn't exist yet)
+void run_module()
+{
+	if (!install_module("testmod"sv)) {
+		vga_println("testmod: not installed"sv);
 		return;
 	}
-	vga_print("TestMod at 0x"sv);
-	vga_printhex(module.base, 8);
-	vga_print(", module_main returned 0x"sv);
-	vga_printhex(qos::module::run(module), 8);
+	const auto id = qos::symbols::lookup("testmod.add"sv);
+	const auto *item = qos::symbols::find(id);
+	if (item == nullptr) {
+		vga_println("testmod.add: not found"sv);
+		return;
+	}
+	const std::uint32_t words[] = {2, 3};
+	vga_print("testmod.add = Id 0x"sv);
+	vga_printhex(id, 2);
+	vga_print(", (2, 3) = 0x"sv);
+	vga_printhex(item->invoke(words), 8);
 	vga_putchar('\n');
-	qos::module::unload(module);
 }
 
 } // namespace qos::kernel::detail
@@ -146,6 +175,6 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	vga_putchar('\n');
 	print_memory();
 
-	run_program();
 	run_module();
+	run_program();
 }

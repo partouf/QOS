@@ -1,0 +1,291 @@
+#pragma once
+
+// DESIGN, NOT IMPLEMENTED YET: what a ring 0 module looks like once it can
+// export functions that user programs call. The kernel side (registry,
+// load flow, calls, trampolines) is described in qos/symbols.h. The
+// compile-time parts here are real and checked (static_assert, a test
+// module), but nothing uses them yet.
+//
+// A module describes itself with one ModuleInfo: its name, flags and a
+// table of exports. Its ELF entry point, qos_module(), returns a pointer to
+// it; the loader calls that once, right after relocating the module.
+//
+// Exports are plain C++ functions with the normal System V calling
+// convention: no special types, no QOS_CALL. export_function<f>("name")
+// derives everything the kernel needs from f's type at compile time:
+//   - the signature: what each argument is, so the kernel can check it
+//     before f runs (std::uint32_t, int, ... = VALUE; UserBuffer = a
+//     pointer + length that must lie in the caller's user memory; any other
+//     type doesn't compile)
+//   - invoke(): a small function generated in the module that takes the
+//     kernel's checked copy of the arguments as 32-bit words, turns them
+//     back into f's parameter types and calls f the normal C++ way. The
+//     kernel only ever calls invoke(), never f directly.
+//
+// Example module (Src/modules/test_module.cpp):
+//
+//   #include "qos/module_api.h"
+//
+//   namespace testmod::detail {
+//
+//   // testmod.add(a, b) -> a + b
+//   std::uint32_t add(std::uint32_t a, std::uint32_t b)
+//   {
+//       return a + b;
+//   }
+//
+//   // testmod.checksum(data) -> sum of the bytes. The kernel has already
+//   // checked that data lies in the caller's user memory.
+//   std::uint32_t checksum(qos::module_api::UserBuffer data)
+//   {
+//       std::uint32_t sum = 0;
+//       for (std::uint32_t i = 0; i < data.size; ++i) {
+//           sum += data.data[i];
+//       }
+//       return sum;
+//   }
+//
+//   constexpr qos::module_api::Export EXPORTS[] = {
+//       qos::module_api::export_function<add>("add"),
+//       qos::module_api::export_function<checksum>("checksum"),
+//   };
+//
+//   } // namespace testmod::detail
+//
+//   QOS_MODULE("testmod", testmod::detail::EXPORTS, nullptr, 0);
+//
+// User programs then reach them as "testmod.add" and "testmod.checksum":
+// the kernel puts the module's name in front, so a module can only ever
+// export under its own name.
+//
+// Everything here is constexpr: ModuleInfo and the export table end up in
+// the module's read-only data (RELRO after relocation), so not even the
+// module itself can change its exports once loaded. Names are Names (text
+// plus length, both fixed at compile time), so matching them never needs
+// strlen.
+
+#include "qos/qos.h"
+
+#include <cstdint>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+
+namespace qos::module_api {
+
+// A name with its length, both fixed at compile time: a Name can only be
+// made from a string literal (consteval), so its length is always right
+// and nothing ever has to count characters at run time. Our own type
+// rather than std::string_view, because ModuleInfo / Export are the
+// contract between separately built modules and the kernel, so their
+// layout must not depend on the library.
+struct Name {
+	const char *data;
+	std::uint32_t length;
+
+	template <std::uint32_t N>
+	consteval Name(const char (&text)[N]) : data{text}, length{N - 1}
+	{
+	}
+
+	constexpr std::string_view view() const { return {data, length}; }
+};
+
+// Layout version of ModuleInfo / Export, checked by the loader
+constexpr std::uint32_t VERSION = 1;
+constexpr std::uint32_t MAGIC = 0x444F4D51;	// "QMOD" in memory
+
+// The most argument words an export can take (a UserBuffer takes two)
+constexpr std::uint32_t MAX_WORDS = 8;
+
+// What each argument word is, so the kernel can check it before the export runs
+enum class Arg : std::uint8_t {
+	NONE = 0,	// unused: the signature ends here
+	VALUE,		// any 32-bit value, passed as is
+	USER_BUFFER,	// pointer into the caller's user memory; its length in
+			// bytes is the LENGTH word that follows it
+	LENGTH,		// length of the USER_BUFFER before it
+};
+
+struct Signature {
+	Arg words[MAX_WORDS];
+	std::uint8_t count;	// argument words used
+};
+
+// Bytes in the calling program's memory, checked by the kernel: the whole
+// range lies in user pages the caller may read. As a by-value struct in
+// the System V convention it is exactly two stack words, data then size.
+struct UserBuffer {
+	const std::uint8_t *data;
+	std::uint32_t size;
+};
+
+// What the kernel calls: the checked copy of the arguments, one 32-bit word
+// each (Signature::count of them), returns the export's result (0 for void)
+using Invoker = std::uint32_t (*)(const std::uint32_t *words);
+
+struct Export {
+	Name name;		// without the module name: "add"
+	Signature signature;
+	Invoker invoke;
+};
+
+// ModuleInfo::flags
+constexpr std::uint32_t REENTRANT = 1u << 0;	// see "Concurrency" in qos/symbols.h
+
+struct ModuleInfo {
+	std::uint32_t magic;		// MAGIC
+	std::uint32_t version;		// VERSION
+	Name name;			// unique module name: "testmod"
+	std::uint32_t flags;		// REENTRANT, ...
+	const Export *exports;
+	std::uint32_t export_count;
+	// Optional, runs once after the exports are registered; 0 = success.
+	// Runs before any program can call an export.
+	std::uint32_t (*init)();
+};
+
+// Name rules, checked at compile time (QOS_MODULE, export_function) and
+// again by the kernel: always lowercase, i.e. lowercase letters, digits
+// and '_', starting with a letter, 1 .. MAX_*_NAME characters. A module's
+// file on disk has the same name as the module ("testmod").
+constexpr std::uint32_t MAX_MODULE_NAME = 15;	// "testmod"
+constexpr std::uint32_t MAX_EXPORT_NAME = 15;	// "checksum"
+
+constexpr bool valid_name(const Name name, const std::uint32_t max)
+{
+	if (name.length == 0 || name.length > max || name.data[0] < 'a' || name.data[0] > 'z') {
+		return false;
+	}
+	for (std::uint32_t i = 0; i < name.length; ++i) {
+		const char c = name.data[i];
+		if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_')) {
+			return false;
+		}
+	}
+	return true;
+}
+
+// Not constexpr on purpose: calling one at compile time is an error whose
+// message names the broken rule
+void module_name_must_be_lowercase();	// [a-z][a-z0-9_]*, at most MAX_MODULE_NAME
+void export_name_must_be_lowercase();	// [a-z][a-z0-9_]*, at most MAX_EXPORT_NAME
+
+consteval Name module_name(const Name name)
+{
+	if (!valid_name(name, MAX_MODULE_NAME)) {
+		module_name_must_be_lowercase();
+	}
+	return name;
+}
+
+namespace detail {
+
+// How one parameter type maps to argument words
+template <typename T>
+struct Parameter {
+	static_assert((std::is_integral_v<T> || std::is_enum_v<T>) && sizeof(T) <= 4,
+		"export parameters: integers or enums of at most 32 bits, or qos::module_api::UserBuffer");
+	static constexpr std::uint32_t WORDS = 1;
+	static constexpr Arg KINDS[] = {Arg::VALUE};
+	static T read(const std::uint32_t *words) { return static_cast<T>(words[0]); }
+};
+
+template <>
+struct Parameter<UserBuffer> {
+	static constexpr std::uint32_t WORDS = 2;
+	static constexpr Arg KINDS[] = {Arg::USER_BUFFER, Arg::LENGTH};
+	static UserBuffer read(const std::uint32_t *words)
+	{
+		return {reinterpret_cast<const std::uint8_t *>(words[0]), words[1]};
+	}
+};
+
+template <typename Result>
+consteval bool valid_result()
+{
+	if constexpr (std::is_void_v<Result>) {
+		return true;
+	} else {
+		return (std::is_integral_v<Result> || std::is_enum_v<Result>) && sizeof(Result) <= 4;
+	}
+}
+
+template <auto F, typename Pointer = decltype(F)>
+struct Function;
+
+template <auto F, typename Result, typename... Parameters>
+struct Function<F, Result (*)(Parameters...)> {
+	static_assert(valid_result<Result>(), "export results: void, or an integer or enum of at most 32 bits");
+
+	static constexpr std::uint32_t WORDS = (0 + ... + Parameter<std::remove_cvref_t<Parameters>>::WORDS);
+	static_assert(WORDS <= MAX_WORDS, "export takes too many argument words");
+
+	static consteval Signature signature()
+	{
+		Signature result{};
+		std::uint32_t at = 0;
+		((([&] {
+			for (const Arg kind : Parameter<std::remove_cvref_t<Parameters>>::KINDS) {
+				result.words[at++] = kind;
+			}
+		})()), ...);
+		result.count = static_cast<std::uint8_t>(at);
+		return result;
+	}
+
+	// Word offset of each parameter
+	static consteval auto offsets()
+	{
+		struct {
+			std::uint32_t at[sizeof...(Parameters) + 1];
+		} result{};
+		std::uint32_t at = 0, i = 0;
+		((result.at[i++] = at, at += Parameter<std::remove_cvref_t<Parameters>>::WORDS), ...);
+		return result;
+	}
+
+	template <std::size_t... I>
+	static std::uint32_t call(const std::uint32_t *words, std::index_sequence<I...>)
+	{
+		constexpr auto at = offsets();
+		if constexpr (std::is_void_v<Result>) {
+			F(Parameter<std::remove_cvref_t<Parameters>>::read(words + at.at[I])...);
+			return 0;
+		} else {
+			return static_cast<std::uint32_t>(F(Parameter<std::remove_cvref_t<Parameters>>::read(words + at.at[I])...));
+		}
+	}
+
+	static std::uint32_t invoke(const std::uint32_t *words)
+	{
+		return call(words, std::index_sequence_for<Parameters...>{});
+	}
+};
+
+} // namespace detail
+
+// An Export for function F under name: signature and invoker derived from
+// F's type at compile time
+template <auto F>
+consteval Export export_function(const Name name)
+{
+	if (!valid_name(name, MAX_EXPORT_NAME)) {
+		export_name_must_be_lowercase();
+	}
+	return Export{name, detail::Function<F>::signature(), &detail::Function<F>::invoke};
+}
+
+} // namespace qos::module_api
+
+// Defines the module's entry point, qos_module(), returning its ModuleInfo.
+// Use once per module, at file scope.
+#define QOS_MODULE(NAME, EXPORTS, INIT, FLAGS)                                                     \
+	extern "C" const qos::module_api::ModuleInfo *qos_module()                               \
+	{                                                                                         \
+		static constexpr qos::module_api::ModuleInfo info{                                \
+			qos::module_api::MAGIC, qos::module_api::VERSION,                       \
+			qos::module_api::module_name(NAME), FLAGS,                              \
+			EXPORTS, sizeof(EXPORTS) / sizeof(EXPORTS[0]), INIT};                   \
+		return &info;                                                                    \
+	}

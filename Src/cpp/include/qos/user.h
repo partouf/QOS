@@ -5,6 +5,9 @@
 //
 // A program's entry point is extern "C" void _start(), entered in ring 3
 // with ESP at the top of its stack; it must end with exit().
+//
+// Planned (design in qos/symbols.h): lookup("testmod.add") and
+// call(id, args...) to call functions that ring 0 modules export.
 
 #include "qos/syscall.h"
 

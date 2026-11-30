@@ -5,7 +5,8 @@
 //
 //   qos::module::Module module;
 //   if (qos::module::load(image, size, module)) {
-//       const auto result = qos::module::run(module);	// calls module_main()
+//       const auto *info = qos::module::describe(module);	// calls qos_module()
+//       if (info != nullptr) { ... info->exports[i].invoke(words) ... }
 //       qos::module::unload(module);
 //   }
 //
@@ -15,11 +16,21 @@
 // range read-only. "Self-contained" is enforced: the module may not need
 // other libraries, constructors or symbols from anywhere; the only
 // relocations allowed are R_386_RELATIVE (word += base). Segments must not
-// share pages. The entry, extern "C" std::uint32_t module_main(), runs in
-// ring 0 on the caller's stack. The address range isn't reused after
-// unload() yet (only the frames are).
+// share pages. The entry point, extern "C" qos_module() (written by
+// QOS_MODULE, qos/module_api.h), runs in ring 0 on the caller's stack and
+// returns the module's ModuleInfo: name, flags and exports. describe()
+// calls it and checks everything in it, because a module file can't be
+// trusted: magic and version, names (always lowercase, module_api::
+// valid_name), and that every pointer (names, export table, invokers)
+// lies inside the module. The address range isn't reused after unload()
+// yet (only the frames are).
+//
+// Planned (design in qos/symbols.h): the loader registers the exports as
+// "module.export" symbols that user programs call through INT 0x81.
+// Modules that export stay loaded.
 
 #include "qos/qos.h"
+#include "qos/module_api.h"
 
 #include <cstdint>
 
@@ -32,7 +43,9 @@ struct Module {
 };
 
 QOS_CALL bool load(const void *image, std::uint32_t size, Module &module);
-QOS_CALL std::uint32_t run(const Module &module);
+// Call the module's qos_module() and check the ModuleInfo it returns;
+// nullptr if anything in it is wrong
+QOS_CALL const module_api::ModuleInfo *describe(const Module &module);
 QOS_CALL void unload(const Module &module);
 
 } // namespace qos::module

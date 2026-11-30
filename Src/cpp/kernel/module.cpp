@@ -161,6 +161,46 @@ bool load_at(const std::uint8_t *image, const std::uint32_t size, const elf::Hea
 	return true;
 }
 
+// Whether [address, address + length) lies inside the module
+bool inside(const Module &module, const void *address, const std::uint64_t length)
+{
+	const auto start = reinterpret_cast<std::uintptr_t>(address);
+	return start >= module.base && std::uint64_t{start} + length <= std::uint64_t{module.base} + module.size;
+}
+
+bool valid_name(const Module &module, const module_api::Name &name, const std::uint32_t max)
+{
+	return name.length <= max && inside(module, name.data, name.length) && module_api::valid_name(name, max);
+}
+
+// Whether a signature is well formed: count <= MAX_WORDS, a LENGTH right
+// after every USER_BUFFER and nowhere else, NONE only after count
+bool valid_signature(const module_api::Signature &signature)
+{
+	if (signature.count > module_api::MAX_WORDS) {
+		return false;
+	}
+	for (std::uint32_t i = 0; i < module_api::MAX_WORDS; ++i) {
+		const auto arg = signature.words[i];
+		if (i >= signature.count) {
+			if (arg != module_api::Arg::NONE) {
+				return false;
+			}
+		} else if (arg == module_api::Arg::USER_BUFFER) {
+			if (i + 1 >= signature.count || signature.words[i + 1] != module_api::Arg::LENGTH) {
+				return false;
+			}
+		} else if (arg == module_api::Arg::LENGTH) {
+			if (i == 0 || signature.words[i - 1] != module_api::Arg::USER_BUFFER) {
+				return false;
+			}
+		} else if (arg != module_api::Arg::VALUE) {
+			return false;
+		}
+	}
+	return true;
+}
+
 } // namespace qos::module::detail
 
 using namespace qos::module::detail;
@@ -190,9 +230,29 @@ QOS_CALL bool load(const void *image, const std::uint32_t size, Module &module)
 	return true;
 }
 
-QOS_CALL std::uint32_t run(const Module &module)
+QOS_CALL const module_api::ModuleInfo *describe(const Module &module)
 {
-	return reinterpret_cast<std::uint32_t (*)()>(module.entry)();
+	const auto *info = reinterpret_cast<const module_api::ModuleInfo *(*)()>(module.entry)();
+	if (!inside(module, info, sizeof(module_api::ModuleInfo)) || info->magic != module_api::MAGIC
+		|| info->version != module_api::VERSION
+		|| !valid_name(module, info->name, module_api::MAX_MODULE_NAME)
+		|| !inside(module, info->exports, std::uint64_t{info->export_count} * sizeof(module_api::Export))
+		|| (info->init != nullptr && !inside(module, reinterpret_cast<const void *>(info->init), 1))) {
+		return nullptr;
+	}
+	for (std::uint32_t i = 0; i < info->export_count; ++i) {
+		const auto &item = info->exports[i];
+		if (!valid_name(module, item.name, module_api::MAX_EXPORT_NAME) || !valid_signature(item.signature)
+			|| !inside(module, reinterpret_cast<const void *>(item.invoke), 1)) {
+			return nullptr;
+		}
+		for (std::uint32_t j = 0; j < i; ++j) {
+			if (info->exports[j].name.view() == item.name.view()) {
+				return nullptr;	// export names must be unique within the module
+			}
+		}
+	}
+	return info;
 }
 
 QOS_CALL void unload(const Module &module)

@@ -67,7 +67,7 @@ link_program() {
 # link_module NAME SOURCE_DIR
 # A ring 0 module: every .cpp in SOURCE_DIR compiled position-independent
 # (-fPIE) and linked as a self-contained PIE (no libraries, entry
-# module_main), stripped to Output/NAME.prt. QKernel's loader
+# qos_module), stripped to Output/NAME.prt. QKernel's loader
 # (qos::module) relocates it and refuses anything not self-contained.
 link_module() {
 	name=$1; dir=$2
@@ -81,7 +81,7 @@ link_module() {
 	done
 	# shellcheck disable=SC2086
 	$LD -m elf_i386 -pie --no-dynamic-linker -z separate-code -z noexecstack \
-		-e module_main -Map "Output/$name.map" \
+		-e qos_module -Map "Output/$name.map" \
 		--gc-sections --print-gc-sections -o "Output/$name.elf" $objs 2> "Output/$name.gc" ||
 		{ cat "Output/$name.gc" >&2; exit 1; }
 	$OBJDUMP -d -M intel -C "Output/$name.elf" > "Output/$name.lst"
@@ -149,9 +149,9 @@ link_module testmod Src/modules
 TESTMOD_SECTOR=$((HELLO_SECTOR + HELLO_SECTORS))
 sectors testmod
 TESTMOD_SIZE=$size; TESTMOD_SECTORS=$count
-echo "  TestMod: $TESTMOD_SIZE bytes, $TESTMOD_SECTORS sectors from sector $TESTMOD_SECTOR"
+echo "  testmod: $TESTMOD_SIZE bytes, $TESTMOD_SECTORS sectors from sector $TESTMOD_SECTOR"
 if [ "$TESTMOD_SIZE" -gt 65535 ]; then
-	echo "error: TestMod is $TESTMOD_SIZE bytes, the QOS format allows 65535" >&2
+	echo "error: testmod is $TESTMOD_SIZE bytes, the QOS format allows 65535" >&2
 	exit 1
 fi
 
