@@ -16,7 +16,8 @@
 
 using namespace std::literals;
 
-namespace {
+// Internal to this file
+namespace qos::stage2::detail {
 
 void print_yesno(const bool value)
 {
@@ -154,7 +155,9 @@ void disk_test(const std::uint8_t boot_drive)
 	start_kernel(fs, boot_drive);
 }
 
-} // namespace
+} // namespace qos::stage2::detail
+
+using namespace qos::stage2::detail;
 
 QOS_C_CALL void stage2_main(const std::uint8_t boot_drive)
 {

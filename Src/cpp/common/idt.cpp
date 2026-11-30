@@ -11,7 +11,8 @@ using namespace std::literals;
 // idt.inc: IDT_ENTRIES stubs of ISR_STUB_SIZE bytes each
 extern "C" char ISR_STUBS[];
 
-namespace {
+// Internal to this file
+namespace qos::idt::detail {
 
 constexpr std::uint32_t IDT_ENTRIES = 32;
 constexpr std::uint32_t ISR_STUB_SIZE = 9;	// must match idt.inc
@@ -45,7 +46,9 @@ constexpr char NAMES[IDT_ENTRIES][4] = {
 	"---", "---", "---", "---", "#HV", "#VC", "#SX", "---",
 };
 
-} // namespace
+} // namespace qos::idt::detail
+
+using namespace qos::idt::detail;
 
 namespace qos::idt {
 

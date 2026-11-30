@@ -5,7 +5,8 @@
 
 #include <cstdint>
 
-namespace {
+// Internal to this file
+namespace qos::bios_disk::detail {
 
 constexpr std::uint8_t INT_DISK = 0x13;
 constexpr std::uint32_t AH_RESET = 0x00;
@@ -19,7 +20,9 @@ constexpr int ATTEMPTS = 3;
 // doesn't cross a 64KB boundary (which floppy DMA can't).
 alignas(BLOCK_SIZE) std::uint8_t bounce[BOUNCE_BLOCKS * BLOCK_SIZE];
 
-} // namespace
+} // namespace qos::bios_disk::detail
+
+using namespace qos::bios_disk::detail;
 
 namespace qos {
 

@@ -1,6 +1,7 @@
 // QKernel main, called by qkernel.asm with the BootInfo from stage 2
 #include "qos/qos.h"
 #include "qos/boot_info.h"
+#include "qos/frames.h"
 #include "qos/idt.h"
 #include "qos/kernel_layout.h"
 #include "qos/paging.h"
@@ -11,7 +12,8 @@
 
 using namespace std::literals;
 
-namespace {
+// Internal to this file
+namespace qos::kernel::detail {
 
 qos::BootInfo boot_info;	// own copy: stage 2's memory may be reused
 
@@ -56,7 +58,9 @@ void print_memory_map()
 	vga_println(" hex MB)"sv);
 }
 
-} // namespace
+} // namespace qos::kernel::detail
+
+using namespace qos::kernel::detail;
 
 QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 {
@@ -89,4 +93,30 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	vga_println(" (.text, .rodata)"sv);
 
 	print_memory_map();
+
+	qos::frames::init(boot_info);
+	vga_print("Frames: 0x"sv);
+	vga_printhex(qos::frames::free_count(), 8);
+	vga_print(" free of 0x"sv);
+	vga_printhex(qos::frames::total_count(), 8);
+	vga_println(" (4KB each)"sv);
+
+	const auto a = qos::frames::allocate();
+	const auto b = qos::frames::allocate();
+	const auto c = qos::frames::allocate();
+	vga_print("  allocate x3: 0x"sv);
+	vga_printhex(a, 8);
+	vga_print(" 0x"sv);
+	vga_printhex(b, 8);
+	vga_print(" 0x"sv);
+	vga_printhex(c, 8);
+	vga_putchar('\n');
+	qos::frames::free(b);
+	const auto d = qos::frames::allocate();
+	vga_print("  free the second, allocate: 0x"sv);
+	vga_printhex(d, 8);
+	vga_println(d == b ? " (same frame)"sv : " (DIFFERENT)"sv);
+	vga_print("  free now: 0x"sv);
+	vga_printhex(qos::frames::free_count(), 8);
+	vga_putchar('\n');
 }

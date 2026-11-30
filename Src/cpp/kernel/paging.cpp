@@ -4,7 +4,8 @@
 
 #include <cstdint>
 
-namespace {
+// Internal to this file
+namespace qos::paging::detail {
 
 using qos::paging::ENTRIES;
 using qos::paging::PAGE_SIZE;
@@ -19,7 +20,9 @@ static_assert(sizeof(Table) == PAGE_SIZE);
 Table page_directory;
 Table first_table;	// linear 0 .. 4MB
 
-} // namespace
+} // namespace qos::paging::detail
+
+using namespace qos::paging::detail;
 
 namespace qos::paging {
 

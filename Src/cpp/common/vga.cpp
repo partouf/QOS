@@ -5,7 +5,8 @@
 
 #include <cstdint>
 
-namespace {
+// Internal to this file
+namespace qos::vga::detail {
 
 constexpr std::uintptr_t VGA_TEXT_BASE = 0xB8000;
 constexpr std::uint32_t VGA_COLS = 80;
@@ -30,7 +31,9 @@ std::uint16_t vga_entry(const char c)
 	return static_cast<std::uint16_t>(vga_attr << 8 | static_cast<std::uint8_t>(c));
 }
 
-} // namespace
+} // namespace qos::vga::detail
+
+using namespace qos::vga::detail;
 
 std::uint32_t vga_cursor = 0;
 std::uint8_t vga_attr = 0x07;	// light grey on black

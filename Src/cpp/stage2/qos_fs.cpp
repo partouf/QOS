@@ -6,7 +6,8 @@
 #include <cstdint>
 #include <string_view>
 
-namespace {
+// Internal to this file
+namespace qos::qos_fs::detail {
 
 // Does a zero-padded fixed-size name field hold exactly name?
 bool name_equals(const char *field, const std::size_t field_length, const std::string_view name)
@@ -23,7 +24,9 @@ bool name_equals(const char *field, const std::size_t field_length, const std::s
 	return true;
 }
 
-} // namespace
+} // namespace qos::qos_fs::detail
+
+using namespace qos::qos_fs::detail;
 
 namespace qos {
 
