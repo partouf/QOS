@@ -35,6 +35,58 @@ void print_hex64(const std::uint64_t value)
 	vga_printhex(static_cast<std::uint32_t>(value), 8);
 }
 
+// Where virtual address maps to, or "not mapped"
+void print_translation(const std::uintptr_t address)
+{
+	vga_print("    0x"sv);
+	vga_printhex(address, 8);
+	std::uintptr_t physical = 0;
+	if (qos::paging::translate(address, physical)) {
+		vga_print(" -> physical 0x"sv);
+		vga_printhex(physical, 8);
+		vga_putchar('\n');
+	} else {
+		vga_println(" -> not mapped"sv);
+	}
+}
+
+// Map a fresh frame at 0x400000 (above the first 4MB, so it needs a new
+// page table), map the same frame a second time at 0x80000000, then unmap
+// the first one again.
+void mapping_test()
+{
+	constexpr std::uintptr_t FIRST = 0x00400000;
+	constexpr std::uintptr_t SECOND = 0x80000000;
+
+	vga_println("Mapping test:"sv);
+	const auto free_before = qos::frames::free_count();
+	const auto frame = qos::frames::allocate();
+	if (frame == 0 || !qos::paging::map(FIRST, frame, qos::paging::WRITABLE)
+		|| !qos::paging::map(SECOND, frame, qos::paging::WRITABLE)) {
+		vga_println("  map FAILED"sv);
+		return;
+	}
+	vga_print("  frame 0x"sv);
+	vga_printhex(frame, 8);
+	vga_print(" mapped twice, frames used: "sv);
+	vga_printhex(free_before - qos::frames::free_count(), 2);
+	vga_println(" (frame + 2 new page tables)"sv);
+	print_translation(FIRST);
+	print_translation(SECOND);
+
+	auto *first = reinterpret_cast<volatile std::uint32_t *>(FIRST);
+	auto *second = reinterpret_cast<volatile std::uint32_t *>(SECOND);
+	*first = 0xC0FFEE42;
+	vga_print("  write 0xC0FFEE42 at 0x00400000, read at 0x80000000: 0x"sv);
+	vga_printhex(*second, 8);
+	vga_putchar('\n');
+
+	qos::paging::unmap(FIRST);
+	vga_println("  after unmap(0x00400000):"sv);
+	print_translation(FIRST);
+	print_translation(SECOND);
+}
+
 void print_memory_map()
 {
 	vga_println("Physical memory (BIOS E820):"sv);
@@ -119,4 +171,6 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	vga_print("  free now: 0x"sv);
 	vga_printhex(qos::frames::free_count(), 8);
 	vga_putchar('\n');
+
+	mapping_test();
 }

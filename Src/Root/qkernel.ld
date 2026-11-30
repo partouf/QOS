@@ -31,7 +31,7 @@ SECTIONS
 	. = 0x100000;
 	__text_start = .;
 	.text : {
-		*(.entry)		/* must be first: stage 2 jumps to 0x100000 */
+		KEEP(*(.entry))		/* must be first: stage 2 jumps to 0x100000 */
 		*(.text .text.*)
 	} :code
 	__text_end = .;
@@ -59,7 +59,7 @@ SECTIONS
 	 */
 	.init_array : {
 		__init_array_start = .;
-		*(.init_array .init_array.* .ctors .ctors.*)
+		KEEP(*(.init_array .init_array.* .ctors .ctors.*))	/* or --gc-sections drops them silently */
 		__init_array_end = .;
 	}
 	ASSERT(__init_array_end == __init_array_start,

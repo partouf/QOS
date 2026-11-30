@@ -18,7 +18,7 @@ SECTIONS
 {
 	. = 0x0A00;
 	.text : {
-		*(.entry)		/* must be first: stage 1 jumps to 0x0A00 */
+		KEEP(*(.entry))		/* must be first: stage 1 jumps to 0x0A00 */
 		*(.text .text.*)
 	}
 
@@ -54,7 +54,7 @@ SECTIONS
 	 */
 	.init_array : {
 		__init_array_start = .;
-		*(.init_array .init_array.* .ctors .ctors.*)
+		KEEP(*(.init_array .init_array.* .ctors .ctors.*))	/* or --gc-sections drops them silently */
 		__init_array_end = .;
 	}
 	ASSERT(__init_array_end == __init_array_start,

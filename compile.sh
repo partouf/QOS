@@ -36,7 +36,8 @@ $NASM $INC Src/Root/corefile.asm -o Output/corefile.prt
 # link_program NAME ENTRY.asm SCRIPT.ld SOURCE_DIR...
 # Compiles every .cpp in the source dirs to Output/obj/NAME/, assembles
 # the entry code, links with the script and writes Output/NAME.elf,
-# .map (link map), .lst (disassembly) and .prt (flat binary). Only the
+# .map (link map), .lst (disassembly), .gc (sections --gc-sections
+# removed because nothing uses them) and .prt (flat binary). Only the
 # objects built now are linked, so stale objects are harmless.
 link_program() {
 	name=$1; entry=$2; script=$3; shift 3
@@ -52,7 +53,9 @@ link_program() {
 		done
 	done
 	# shellcheck disable=SC2086
-	$LD -m elf_i386 -T "$script" -Map "Output/$name.map" -o "Output/$name.elf" $objs
+	$LD -m elf_i386 -T "$script" -Map "Output/$name.map" \
+		--gc-sections --print-gc-sections -o "Output/$name.elf" $objs 2> "Output/$name.gc" ||
+		{ cat "Output/$name.gc" >&2; exit 1; }
 	$OBJCOPY -O binary "Output/$name.elf" "Output/$name.prt"
 	$OBJDUMP -d -M intel -C "Output/$name.elf" > "Output/$name.lst"
 }

@@ -1,6 +1,7 @@
 // Paging (see qos/paging.h)
 #include "qos/paging.h"
 #include "qos/kernel_layout.h"
+#include "qos/frames.h"
 
 #include <cstdint>
 
@@ -20,11 +21,78 @@ static_assert(sizeof(Table) == PAGE_SIZE);
 Table page_directory;
 Table first_table;	// linear 0 .. 4MB
 
+constexpr std::uint32_t ADDRESS_MASK = ~(PAGE_SIZE - 1);	// top 20 bits of an entry
+
+std::uint32_t directory_index(const std::uintptr_t address) { return address >> 22; }
+std::uint32_t table_index(const std::uintptr_t address) { return (address >> 12) & (ENTRIES - 1); }
+
+// Through the recursive mapping (only valid once paging is on)
+std::uint32_t *directory() { return reinterpret_cast<std::uint32_t *>(qos::paging::PAGE_DIRECTORY); }
+std::uint32_t *table(const std::uint32_t index)
+{
+	return reinterpret_cast<std::uint32_t *>(qos::paging::PAGE_TABLES + index * PAGE_SIZE);
+}
+
+// Forget the cached translation (TLB entry) of one page (invlpg: 486+)
+void invalidate(const std::uintptr_t address)
+{
+	asm volatile("invlpg [%0]" : : "r"(address) : "memory");
+}
+
 } // namespace qos::paging::detail
 
 using namespace qos::paging::detail;
 
 namespace qos::paging {
+
+QOS_CALL bool map(const std::uintptr_t page, const std::uintptr_t frame, const std::uint32_t flags)
+{
+	const auto d = directory_index(page);
+	if (d == RECURSIVE_ENTRY) {
+		return false;
+	}
+
+	if ((directory()[d] & PRESENT) == 0) {
+		// no page table for this 4MB yet: take a frame and clear it
+		const auto new_table = frames::allocate();
+		if (new_table == 0) {
+			return false;
+		}
+		directory()[d] = new_table | PRESENT | WRITABLE | (flags & USER);
+		invalidate(reinterpret_cast<std::uintptr_t>(table(d)));	// its recursive address is new
+		for (std::uint32_t i = 0; i < ENTRIES; ++i) {
+			table(d)[i] = 0;
+		}
+	}
+
+	table(d)[table_index(page)] = (frame & ADDRESS_MASK) | (flags & ~ADDRESS_MASK) | PRESENT;
+	invalidate(page);
+	return true;
+}
+
+QOS_CALL void unmap(const std::uintptr_t page)
+{
+	const auto d = directory_index(page);
+	if (d == RECURSIVE_ENTRY || (directory()[d] & PRESENT) == 0) {
+		return;
+	}
+	table(d)[table_index(page)] = 0;
+	invalidate(page);
+}
+
+QOS_CALL bool translate(const std::uintptr_t address, std::uintptr_t &physical)
+{
+	const auto d = directory_index(address);
+	if ((directory()[d] & PRESENT) == 0) {
+		return false;
+	}
+	const auto entry = table(d)[table_index(address)];
+	if ((entry & PRESENT) == 0) {
+		return false;
+	}
+	physical = (entry & ADDRESS_MASK) | (address & ~ADDRESS_MASK);
+	return true;
+}
 
 std::uint32_t read_cr0()
 {
@@ -54,7 +122,9 @@ QOS_CALL void init()
 		first_table.entries[i] = page | PRESENT | (read_only ? 0 : WRITABLE);
 	}
 	page_directory.entries[0] = reinterpret_cast<std::uintptr_t>(&first_table) | PRESENT | WRITABLE;
-	// entries 1..1023 stay 0: everything from 4MB up is not present
+	// the last entry points to the directory itself (recursive mapping)
+	page_directory.entries[RECURSIVE_ENTRY] = reinterpret_cast<std::uintptr_t>(&page_directory) | PRESENT | WRITABLE;
+	// entries 1..1022 stay 0: everything from 4MB up is not present
 
 	asm volatile(
 		"mov cr3, %0\n\t"

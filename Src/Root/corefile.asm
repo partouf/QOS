@@ -11,6 +11,7 @@ KERNID:		DB 'QCore v0.1',0
 
 CPU_HURAY:	DB 'Huray! 386 gevonden',0
 CPU_ERROR:	DB 'Ey! Dit is geen 386!',0
+CPU_NO686:	DB 'Needs an i686 CPU',0	; stage 2 and QKernel use cmov
 
 A20MSG:		DB 'Setting A20 line...',0
 
@@ -182,7 +183,36 @@ DETECT_CPU_BEGIN:
 	MOV SI, CPU_HURAY
 	CALL PRINTLN
 
+	; The C++ code (stage 2, QKernel) is built for i686: it needs CPUID
+	; (EFLAGS.ID, bit 21, can be toggled) reporting cmov (leaf 1, EDX
+	; bit 15). This also guards the CPUID below.
+	PUSHFD
+	POP EAX
+	MOV ECX, EAX
+	XOR EAX, 1 << 21
+	PUSH EAX
+	POPFD
+	PUSHFD
+	POP EAX
+	PUSH ECX
+	POPFD
+	XOR EAX, ECX
+	BT EAX, 21
+	JNC DETECT_CPU_NO686
 
+	MOV EAX, 1
+	CPUID
+	BT EDX, 15
+	JC DETECT_CPU_686
+
+DETECT_CPU_NO686:
+	MOV SI, CPU_NO686
+	CALL PRINTLN
+DETECT_CPU_HANG:
+	HLT
+	JMP DETECT_CPU_HANG
+
+DETECT_CPU_686:
 
 	; 32Bit code !!!!
 
