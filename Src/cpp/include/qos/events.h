@@ -1,0 +1,78 @@
+#pragma once
+
+// The event system, kernel side (QKernel, Src/cpp/kernel/events.cpp). What
+// events are and how they behave: qos/modules/events.h.
+//
+//   const auto topic = qos::events::create_topic("ata.sectors"sv, nullptr, qos::events::MODULES_ONLY);
+//   const auto mailbox = qos::events::open_mailbox(nullptr);
+//   qos::events::subscribe(mailbox, topic, events::ANY);
+//   qos::events::publish(nullptr, events::Event{topic, 0, WRITTEN, 5, 1});
+//   events::Event event;
+//   while (qos::events::receive(mailbox, event)) { ... }
+//
+// Owners: nullptr is ring 0 (the kernel and modules, trusted: they may
+// publish on any topic and use any mailbox); otherwise the program, which
+// may only publish on its own topics, has one mailbox and may only remove
+// its own subscriptions. release(program) removes everything a program
+// owns when it ends: its topics (their subscribers get CLOSED), its
+// subscriptions and its mailbox.
+//
+// Fixed tables (the kernel has no heap): TOPICS topics, MAILBOXES mailboxes
+// of MAILBOX_SIZE events, SUBSCRIPTIONS subscriptions. Ids carry a
+// generation, so an Id of something that is gone stays invalid when its
+// slot is used again. Not thread-safe.
+
+#include "qos/qos.h"
+#include "qos/modules/events.h"
+#include "qos/program.h"
+
+#include <cstdint>
+#include <string_view>
+
+namespace qos::events {
+
+using Event = ::events::Event;
+using Id = std::uint32_t;
+constexpr Id NONE = 0xFFFFFFFF;
+
+constexpr std::uint32_t TOPICS = 32;
+constexpr std::uint32_t MAILBOXES = 16;
+constexpr std::uint32_t MAILBOX_SIZE = 32;	// events
+constexpr std::uint32_t SUBSCRIPTIONS = 64;
+constexpr std::uint32_t MAX_TOPIC_NAME = 24;
+
+// Topic flags
+constexpr std::uint32_t MODULES_ONLY = 1u << 0;	// programs can't subscribe
+
+// A new topic owned by owner; NONE if the name is empty, too long or
+// taken, or the table is full
+Id create_topic(std::string_view name, const program::Program *owner, std::uint32_t flags);
+// The topic with this name, NONE if there is none
+Id find_topic(std::string_view name);
+// Whether a program may subscribe to it (it exists and isn't MODULES_ONLY)
+bool for_programs(Id topic);
+
+// A new mailbox for ring 0 (owner nullptr; as many as wanted) or the
+// program's mailbox (created the first time); NONE if the table is full
+Id open_mailbox(const program::Program *owner);
+
+// Subscribe mailbox to topic's events with this key (::events::ANY: all);
+// NONE if either is unknown, a program's mailbox for a MODULES_ONLY topic
+// or the table is full. Subscribing twice gives two subscriptions.
+Id subscribe(Id mailbox, Id topic, std::uint32_t key);
+// False if unknown, or caller is a program that doesn't own its mailbox
+bool unsubscribe(Id subscription, const program::Program *caller);
+
+// Put event in every subscribed mailbox (event.topic says which topic);
+// false if the topic is unknown, the kind is reserved, or caller is a
+// program that doesn't own the topic
+bool publish(const program::Program *caller, const Event &event);
+
+// The oldest event of mailbox; false if there is none (or no such mailbox)
+bool receive(Id mailbox, Event &event);
+
+// Everything program owns: its topics (CLOSED to their subscribers),
+// subscriptions and mailbox
+void release(const program::Program &program);
+
+} // namespace qos::events

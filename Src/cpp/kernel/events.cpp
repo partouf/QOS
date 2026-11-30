@@ -1,0 +1,267 @@
+// The event system, kernel side (see qos/events.h)
+#include "qos/events.h"
+#include "qos/memory.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <string_view>
+
+// Internal to this file
+namespace qos::events::detail {
+
+// An Id is a slot index (low 8 bits) plus the slot's generation, which
+// changes every time the slot is freed
+constexpr std::uint32_t INDEX_BITS = 8;
+static_assert(TOPICS <= (1u << INDEX_BITS) && MAILBOXES <= (1u << INDEX_BITS)
+	&& SUBSCRIPTIONS <= (1u << INDEX_BITS));
+
+struct Topic {
+	bool used;
+	std::uint32_t generation;
+	const program::Program *owner;
+	std::uint32_t flags;
+	char name[MAX_TOPIC_NAME];
+	std::uint32_t name_length;
+};
+
+struct Mailbox {
+	bool used;
+	std::uint32_t generation;
+	const program::Program *owner;
+	Event events[MAILBOX_SIZE];	// a ring: count events from head on
+	std::uint32_t head;
+	std::uint32_t count;
+	bool lost;	// events were dropped: LOST comes first
+};
+
+struct Subscription {
+	bool used;
+	std::uint32_t generation;
+	Id mailbox;
+	Id topic;
+	std::uint32_t key;
+};
+
+// No member initialisers: zero, in .bss
+Topic topics[TOPICS];
+Mailbox mailboxes[MAILBOXES];
+Subscription subscriptions[SUBSCRIPTIONS];
+
+template <typename Slot, std::size_t N>
+Id id_of(const Slot (&table)[N], const Slot &slot)
+{
+	return static_cast<Id>(&slot - table) | (slot.generation << INDEX_BITS);
+}
+
+// The slot an Id names, nullptr if it is out of range, free or of an
+// earlier generation
+template <typename Slot, std::size_t N>
+Slot *slot_of(Slot (&table)[N], const Id id)
+{
+	const std::uint32_t index = id & ((1u << INDEX_BITS) - 1);
+	if (id == NONE || index >= N || !table[index].used
+		|| (table[index].generation & (NONE >> INDEX_BITS)) != id >> INDEX_BITS) {
+		return nullptr;
+	}
+	return &table[index];
+}
+
+// A free slot, marked used (generation kept); nullptr if the table is full
+template <typename Slot, std::size_t N>
+Slot *take(Slot (&table)[N])
+{
+	for (auto &slot : table) {
+		if (!slot.used) {
+			const auto generation = slot.generation;
+			slot = Slot{};
+			slot.used = true;
+			slot.generation = generation;
+			return &slot;
+		}
+	}
+	return nullptr;
+}
+
+template <typename Slot>
+void release_slot(Slot &slot)
+{
+	slot.used = false;
+	++slot.generation;
+}
+
+// Into the mailbox: merged with an identical event still waiting; dropped
+// (LOST) if the mailbox is full
+void deliver(Mailbox &mailbox, const Event &event)
+{
+	for (std::uint32_t i = 0; i < mailbox.count; ++i) {
+		if (mailbox.events[(mailbox.head + i) % MAILBOX_SIZE] == event) {
+			return;
+		}
+	}
+	if (mailbox.count == MAILBOX_SIZE) {
+		mailbox.lost = true;
+		return;
+	}
+	mailbox.events[(mailbox.head + mailbox.count) % MAILBOX_SIZE] = event;
+	++mailbox.count;
+}
+
+// A topic and everything subscribed to it: CLOSED to each subscriber
+void close_topic(Topic &topic)
+{
+	const auto id = id_of(topics, topic);
+	for (auto &subscription : subscriptions) {
+		if (subscription.used && subscription.topic == id) {
+			if (auto *mailbox = slot_of(mailboxes, subscription.mailbox)) {
+				deliver(*mailbox, Event{id, ::events::ANY, ::events::CLOSED, 0, 0});
+			}
+			release_slot(subscription);
+		}
+	}
+	release_slot(topic);
+}
+
+} // namespace qos::events::detail
+
+using namespace qos::events::detail;
+
+namespace qos::events {
+
+Id create_topic(const std::string_view name, const program::Program *owner, const std::uint32_t flags)
+{
+	if (name.empty() || name.size() > MAX_TOPIC_NAME || find_topic(name) != NONE) {
+		return NONE;
+	}
+	auto *topic = take(topics);
+	if (topic == nullptr) {
+		return NONE;
+	}
+	topic->owner = owner;
+	topic->flags = flags;
+	memcpy(topic->name, name.data(), name.size());
+	topic->name_length = name.size();
+	return id_of(topics, *topic);
+}
+
+Id find_topic(const std::string_view name)
+{
+	for (const auto &topic : topics) {
+		if (topic.used && std::string_view{topic.name, topic.name_length} == name) {
+			return id_of(topics, topic);
+		}
+	}
+	return NONE;
+}
+
+bool for_programs(const Id topic)
+{
+	const auto *slot = slot_of(topics, topic);
+	return slot != nullptr && (slot->flags & MODULES_ONLY) == 0;
+}
+
+Id open_mailbox(const program::Program *owner)
+{
+	if (owner != nullptr) {
+		for (const auto &mailbox : mailboxes) {
+			if (mailbox.used && mailbox.owner == owner) {
+				return id_of(mailboxes, mailbox);
+			}
+		}
+	}
+	auto *mailbox = take(mailboxes);
+	if (mailbox == nullptr) {
+		return NONE;
+	}
+	mailbox->owner = owner;
+	return id_of(mailboxes, *mailbox);
+}
+
+Id subscribe(const Id mailbox, const Id topic, const std::uint32_t key)
+{
+	const auto *box = slot_of(mailboxes, mailbox);
+	const auto *subject = slot_of(topics, topic);
+	if (box == nullptr || subject == nullptr || (box->owner != nullptr && !for_programs(topic))) {
+		return NONE;
+	}
+	auto *subscription = take(subscriptions);
+	if (subscription == nullptr) {
+		return NONE;
+	}
+	subscription->mailbox = mailbox;
+	subscription->topic = topic;
+	subscription->key = key;
+	return id_of(subscriptions, *subscription);
+}
+
+bool unsubscribe(const Id subscription, const program::Program *caller)
+{
+	auto *slot = slot_of(subscriptions, subscription);
+	if (slot == nullptr) {
+		return false;
+	}
+	const auto *box = slot_of(mailboxes, slot->mailbox);
+	if (caller != nullptr && (box == nullptr || box->owner != caller)) {
+		return false;
+	}
+	release_slot(*slot);
+	return true;
+}
+
+bool publish(const program::Program *caller, const Event &event)
+{
+	const auto *topic = slot_of(topics, event.topic);
+	if (topic == nullptr || event.kind >= ::events::KIND_RESERVED || (caller != nullptr && topic->owner != caller)) {
+		return false;
+	}
+	for (const auto &subscription : subscriptions) {
+		if (subscription.used && subscription.topic == event.topic
+			&& (subscription.key == ::events::ANY || subscription.key == event.key)) {
+			if (auto *mailbox = slot_of(mailboxes, subscription.mailbox)) {
+				deliver(*mailbox, event);
+			}
+		}
+	}
+	return true;
+}
+
+bool receive(const Id mailbox, Event &event)
+{
+	auto *box = slot_of(mailboxes, mailbox);
+	if (box == nullptr) {
+		return false;
+	}
+	if (box->lost) {
+		box->lost = false;
+		event = Event{NONE, ::events::ANY, ::events::LOST, 0, 0};
+		return true;
+	}
+	if (box->count == 0) {
+		return false;
+	}
+	event = box->events[box->head];
+	box->head = (box->head + 1) % MAILBOX_SIZE;
+	--box->count;
+	return true;
+}
+
+void release(const program::Program &program)
+{
+	for (auto &topic : topics) {
+		if (topic.used && topic.owner == &program) {
+			close_topic(topic);
+		}
+	}
+	for (auto &mailbox : mailboxes) {
+		if (mailbox.used && mailbox.owner == &program) {
+			const auto id = id_of(mailboxes, mailbox);
+			for (auto &subscription : subscriptions) {
+				if (subscription.used && subscription.mailbox == id) {
+					release_slot(subscription);
+				}
+			}
+			release_slot(mailbox);
+		}
+	}
+}
+
+} // namespace qos::events
