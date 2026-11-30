@@ -67,6 +67,7 @@ void load_boot_files(qos::FileSystem &fs)
 		memcpy(entry.name, path.data(), path.size() < sizeof(entry.name) ? path.size() : sizeof(entry.name));
 		entry.address = address;
 		entry.size = file.size;
+		entry.executable = file.executable;
 		address += (file.size + PAGE - 1) / PAGE * PAGE;
 
 		vga_print("Loading "sv);

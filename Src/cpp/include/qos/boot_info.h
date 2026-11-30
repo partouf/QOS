@@ -36,6 +36,7 @@ struct BootFile {
 	char name[12];			// as in the file table: zero padded
 	std::uint32_t address;		// physical, page aligned
 	std::uint32_t size;		// bytes
+	bool executable;		// the file system marks it as a program (QOS: ATTR_EXECUTABLE)
 
 	constexpr std::string_view name_view() const { return {name, qos::strnlen(name, sizeof(name))}; }
 };

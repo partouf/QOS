@@ -41,6 +41,7 @@ bool QosFs::find_file(const std::uint16_t table_sector, const std::string_view n
 			file.size = entry.size;
 			file.location = entry.sector - 1u;
 			file.length = entry.span;
+			file.executable = (entry.attributes & fs::ATTR_EXECUTABLE) != 0;
 			return entry.sector != 0 && entry.size <= entry.span * fs::SECTOR_SIZE;
 		}
 	}

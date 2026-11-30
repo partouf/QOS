@@ -28,8 +28,11 @@ constexpr std::size_t DIR_NAME_LENGTH = 14;	// directory names, likewise
 constexpr std::size_t MAX_DIRECTORIES = 25;	// in the VDIR table, plus the root directory
 constexpr std::size_t MAX_FILES = 25;		// per file table
 
-// Attribute of QCore and QCore2; the boot sector and stage 1 only load
-// files with this attribute. Other values have no meaning yet.
+// The attribute byte of a file entry: flags, except for the special value
+// ATTR_CORE. Bits without a name are reserved (0).
+constexpr std::uint8_t ATTR_EXECUTABLE = 1u << 0;	// a program QKernel may run
+// QCore, QCore2 and QKernel; the boot sector and stage 1 only load files
+// with exactly this value. All bits set, so a core file counts as executable.
 constexpr std::uint8_t ATTR_CORE = 0xFF;
 
 // One directory in the VDIR table

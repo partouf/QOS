@@ -80,6 +80,11 @@ void run_program(const std::string_view name)
 		vga_println(name);
 		return;
 	}
+	if (!file->executable) {
+		vga_print(name);
+		vga_println(": not executable"sv);
+		return;
+	}
 	qos::program::Program program;
 	qos::program::Failure failure;
 	if (!qos::program::load(reinterpret_cast<const void *>(file->address), file->size, program, failure)) {

@@ -19,6 +19,7 @@ class FileSystem {
 public:
 	struct File {
 		std::uint32_t size = 0;		// bytes
+		bool executable = false;	// a program that may be run
 		// Owned by the file system (QosFs: first block, number of blocks)
 		std::uint32_t location = 0;
 		std::uint32_t length = 0;
