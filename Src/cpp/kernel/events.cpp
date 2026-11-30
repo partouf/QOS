@@ -18,7 +18,7 @@ static_assert(TOPICS <= (1u << INDEX_BITS) && MAILBOXES <= (1u << INDEX_BITS)
 struct Topic {
 	bool used;
 	std::uint32_t generation;
-	const program::Program *owner;
+	Owner owner;
 	std::uint32_t flags;
 	char name[MAX_TOPIC_NAME];
 	std::uint32_t name_length;
@@ -27,7 +27,7 @@ struct Topic {
 struct Mailbox {
 	bool used;
 	std::uint32_t generation;
-	const program::Program *owner;
+	Owner owner;
 	Event events[MAILBOX_SIZE];	// a ring: count events from head on
 	std::uint32_t head;
 	std::uint32_t count;
@@ -127,7 +127,7 @@ using namespace qos::events::detail;
 
 namespace qos::events {
 
-Id create_topic(const std::string_view name, const program::Program *owner, const std::uint32_t flags)
+Id create_topic(const std::string_view name, const Owner owner, const std::uint32_t flags)
 {
 	if (name.empty() || name.size() > MAX_TOPIC_NAME || find_topic(name) != NONE) {
 		return NONE;
@@ -159,9 +159,9 @@ bool for_programs(const Id topic)
 	return slot != nullptr && (slot->flags & MODULES_ONLY) == 0;
 }
 
-Id open_mailbox(const program::Program *owner)
+Id open_mailbox(const Owner owner)
 {
-	if (owner != nullptr) {
+	if (owner != RING0) {
 		for (const auto &mailbox : mailboxes) {
 			if (mailbox.used && mailbox.owner == owner) {
 				return id_of(mailboxes, mailbox);
@@ -180,7 +180,7 @@ Id subscribe(const Id mailbox, const Id topic, const std::uint32_t key)
 {
 	const auto *box = slot_of(mailboxes, mailbox);
 	const auto *subject = slot_of(topics, topic);
-	if (box == nullptr || subject == nullptr || (box->owner != nullptr && !for_programs(topic))) {
+	if (box == nullptr || subject == nullptr || (box->owner != RING0 && !for_programs(topic))) {
 		return NONE;
 	}
 	auto *subscription = take(subscriptions);
@@ -193,24 +193,24 @@ Id subscribe(const Id mailbox, const Id topic, const std::uint32_t key)
 	return id_of(subscriptions, *subscription);
 }
 
-bool unsubscribe(const Id mailbox, const Id subscription, const program::Program *caller)
+bool unsubscribe(const Id mailbox, const Id subscription, const Owner caller)
 {
 	auto *slot = slot_of(subscriptions, subscription);
 	if (slot == nullptr || slot->mailbox != mailbox) {
 		return false;
 	}
 	const auto *box = slot_of(mailboxes, mailbox);
-	if (box == nullptr || (caller != nullptr && box->owner != caller)) {
+	if (box == nullptr || (caller != RING0 && box->owner != caller)) {
 		return false;
 	}
 	release_slot(*slot);
 	return true;
 }
 
-bool publish(const program::Program *caller, const Event &event)
+bool publish(const Owner caller, const Event &event)
 {
 	const auto *topic = slot_of(topics, event.topic);
-	if (topic == nullptr || event.kind >= ::events::KIND_RESERVED || (caller != nullptr && topic->owner != caller)) {
+	if (topic == nullptr || event.kind >= ::events::KIND_RESERVED || (caller != RING0 && topic->owner != caller)) {
 		return false;
 	}
 	for (const auto &subscription : subscriptions) {
@@ -244,15 +244,15 @@ bool receive(const Id mailbox, Event &event)
 	return true;
 }
 
-void release(const program::Program &program)
+void release(const Owner program)
 {
 	for (auto &topic : topics) {
-		if (topic.used && topic.owner == &program) {
+		if (topic.used && topic.owner == program) {
 			close_topic(topic);
 		}
 	}
 	for (auto &mailbox : mailboxes) {
-		if (mailbox.used && mailbox.owner == &program) {
+		if (mailbox.used && mailbox.owner == program) {
 			const auto id = id_of(mailboxes, mailbox);
 			for (auto &subscription : subscriptions) {
 				if (subscription.used && subscription.mailbox == id) {

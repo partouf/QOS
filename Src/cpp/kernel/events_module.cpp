@@ -4,7 +4,7 @@
 // from QKernel's objects, as link_module does for a module.
 //
 // Every export is MODULES_ONLY and called straight from ring 0, so the
-// owner is always nullptr (ring 0, trusted); caller_mailbox() is how a
+// owner is always RING0 (trusted); caller_mailbox() is how a
 // module reaches the program it is working for.
 #include "qos/events.h"
 #include "qos/module_api.h"
@@ -19,7 +19,7 @@
 
 std::uint32_t events::create_topic(const std::string_view name, const std::uint32_t flags)
 {
-	return qos::events::create_topic(name, nullptr, flags);
+	return qos::events::create_topic(name, qos::events::RING0, flags);
 }
 
 std::uint32_t events::find_topic(const std::string_view name)
@@ -29,13 +29,13 @@ std::uint32_t events::find_topic(const std::string_view name)
 
 std::uint32_t events::open_mailbox()
 {
-	return qos::events::open_mailbox(nullptr);
+	return qos::events::open_mailbox(qos::events::RING0);
 }
 
 std::uint32_t events::caller_mailbox()
 {
 	const auto *program = qos::program::current();
-	return program != nullptr ? qos::events::open_mailbox(program) : NONE;
+	return program != nullptr ? qos::events::open_mailbox(program->id) : NONE;
 }
 
 std::uint32_t events::subscribe(const std::uint32_t mailbox, const std::uint32_t topic, const std::uint32_t key)
@@ -45,13 +45,13 @@ std::uint32_t events::subscribe(const std::uint32_t mailbox, const std::uint32_t
 
 bool events::unsubscribe(const std::uint32_t mailbox, const std::uint32_t subscription)
 {
-	return qos::events::unsubscribe(mailbox, subscription, nullptr);
+	return qos::events::unsubscribe(mailbox, subscription, qos::events::RING0);
 }
 
 bool events::publish(const std::uint32_t topic, const std::uint32_t key, const std::uint32_t kind,
 	const std::uint32_t first, const std::uint32_t count)
 {
-	return qos::events::publish(nullptr, Event{topic, key, kind, first, count});
+	return qos::events::publish(qos::events::RING0, Event{topic, key, kind, first, count});
 }
 
 bool events::receive(const std::uint32_t mailbox, const std::span<char> out)

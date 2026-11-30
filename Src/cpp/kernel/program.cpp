@@ -3,6 +3,7 @@
 #include "qos/arguments.h"
 #include "qos/elf.h"
 #include "qos/events.h"
+#include "qos/programs.h"
 #include "qos/frames.h"
 #include "qos/memory.h"
 #include "qos/string.h"
@@ -187,6 +188,7 @@ bool bind_imports(const elf::ProgramHeader *headers, const std::uint32_t count, 
 }
 
 Program *running;	// the program run() is running, nullptr if none
+std::uint32_t last_id;	// the number of the program loaded last
 
 // Unmap the pages of [start, end) and free their frames
 void unmap_and_free(const std::uintptr_t start, const std::uintptr_t end)
@@ -320,7 +322,7 @@ QOS_CALL bool load(const void *image, const std::uint32_t size, const std::strin
 		return false;
 	}
 
-	program = Program{space, header.entry, stack_top, HEAP_START};
+	program = Program{space, header.entry, stack_top, HEAP_START, ++last_id};
 	return true;
 }
 
@@ -365,8 +367,9 @@ QOS_CALL std::uintptr_t grow_heap(const std::uint32_t pages)
 
 QOS_CALL void unload(const Program &program)
 {
-	events::release(program);	// its topics, subscriptions and mailbox
+	events::release(program.id);	// its topics, subscriptions and mailbox
 	paging::destroy_space(program.space);
+	programs::announce_end(program.id);
 }
 
 } // namespace qos::program

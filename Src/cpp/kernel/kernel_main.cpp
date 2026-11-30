@@ -3,6 +3,8 @@
 #include "qos/boot_info.h"
 #include "qos/cpuid.h"
 #include "qos/debug.h"
+#include "qos/modules_list.h"
+#include "qos/programs.h"
 #include "qos/events.h"
 #include "qos/frames.h"
 #include "qos/gdt.h"
@@ -140,7 +142,7 @@ bool install_module(const std::string_view name)
 	}
 	const auto *info = qos::module::describe(module);
 	if (info == nullptr || (info->init != nullptr && info->init(module_environment) != 0)
-		|| !qos::symbols::register_module(*info)) {
+		|| !qos::symbols::register_module(*info, module.base, module.size)) {
 		qos::module::unload(module);
 		return false;
 	}
@@ -157,7 +159,7 @@ bool install_module(const std::string_view name)
 // programs call their exports
 void install_modules()
 {
-	for (const auto name : {"mods/testmod"sv, "mods/ata"sv, "mods/fs"sv}) {
+	for (const auto name : {"mods/testmod"sv, "mods/ata"sv, "mods/fs"sv, "mods/channels"sv}) {
 		if (!install_module(name)) {
 			vga_print(name);
 			vga_println(": not installed"sv);
@@ -236,6 +238,12 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	}
 	if (!qos::debug::register_exports()) {
 		vga_println("debug: exports not registered"sv);
+	}
+	if (!qos::programs::register_exports()) {
+		vga_println("programs: exports not registered"sv);
+	}
+	if (!qos::modules_list::register_exports()) {
+		vga_println("modules: exports not registered"sv);
 	}
 	install_modules();
 	print_disks();

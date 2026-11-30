@@ -33,6 +33,11 @@
 
 namespace qos::user {
 
+namespace detail {
+// Flush the standard streams (Src/user/runtime/stream.cpp, qos/stream.h)
+void flush_streams();
+} // namespace detail
+
 inline std::uint32_t system_call(const std::uint32_t number, const std::uint32_t a = 0,
 	const std::uint32_t b = 0, const std::uint32_t c = 0)
 {
@@ -41,8 +46,10 @@ inline std::uint32_t system_call(const std::uint32_t number, const std::uint32_t
 	return result;
 }
 
+// End the program; what the standard streams have buffered is written first
 [[noreturn]] inline void exit(const std::uint32_t code)
 {
+	detail::flush_streams();
 	system_call(syscall::EXIT, code);
 	__builtin_unreachable();
 }

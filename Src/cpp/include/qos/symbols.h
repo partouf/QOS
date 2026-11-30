@@ -169,8 +169,9 @@ struct Unresolved {
 // (module::describe): all or nothing, each export gets the next Id. False
 // if a module with that name is registered, or the registry is full.
 // Mangled names are unique within a module, so a unique module name makes
-// every full mangled name unique.
-QOS_CALL bool register_module(const module_api::ModuleInfo &info);
+// every full mangled name unique. base and size say where a loaded module
+// is (0 for QKernel's own modules), for listing (module()).
+QOS_CALL bool register_module(const module_api::ModuleInfo &info, std::uintptr_t base = 0, std::uint32_t size = 0);
 
 // Id of the export with this mangled name (_ZN7testmod3addEjj), NONE if
 // there is none
@@ -189,6 +190,23 @@ QOS_CALL bool modules_only(Id id);
 
 // Number of registered symbols (Ids 0 .. count() - 1)
 QOS_CALL std::uint32_t count();
+
+// A registered module, for listing (QKernel's module modules)
+struct ModuleView {
+	const module_api::ModuleInfo *info;
+	std::uintptr_t base;	// 0 for QKernel's own modules
+	std::uint32_t size;
+	Id first;		// its exports: Ids first .. first + info->export_count - 1
+};
+
+// Module index (0, 1, ... in registration order); false past the last
+QOS_CALL bool module(std::uint32_t index, ModuleView &view);
+
+// The index of the module that exports Id, NONE if no such Id
+QOS_CALL std::uint32_t module_of(Id id);
+
+// The full mangled name of Id written into out; its length, 0 if no such Id
+QOS_CALL std::uint32_t mangled_name(Id id, char (&out)[MAX_MANGLED_NAME]);
 
 // For debugging: print every registered module and its exports, one line
 // each, "  0x00 _ZN7testmod3addEjj" (Id, mangled name)

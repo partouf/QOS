@@ -43,7 +43,7 @@ struct BootFile {
 
 struct BootInfo {
 	static constexpr std::uint32_t MEMORY_MAP_MAX = 32;
-	static constexpr std::uint32_t FILES_MAX = 12;
+	static constexpr std::uint32_t FILES_MAX = 16;
 
 	static constexpr std::uint32_t MAGIC = 0x424F4F51;	// "QBOO" in memory
 
@@ -77,8 +77,9 @@ constexpr std::uintptr_t FILES_END = 0x400000;
 // (constexpr: the lengths are computed at compile time, no strlen needed)
 constexpr std::string_view BOOT_FILES[] = {
 	std::string_view{"bin/Hello"}, std::string_view{"bin/ls"}, std::string_view{"bin/motd"}, std::string_view{"bin/evtest"},
-	std::string_view{"bin/fstest"}, std::string_view{"bin/echo"},
+	std::string_view{"bin/fstest"}, std::string_view{"bin/echo"}, std::string_view{"bin/lsmod"},
 	std::string_view{"mods/testmod"}, std::string_view{"mods/fs"}, std::string_view{"mods/ata"},
+	std::string_view{"mods/channels"},
 	std::string_view{"etc/motd.txt"},
 };
 

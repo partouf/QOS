@@ -1,0 +1,161 @@
+// Streams for user programs (see qos/stream.h)
+#include "qos/stream.h"
+#include "qos/modules/channels.h"
+#include "qos/modules/fs.h"
+#include "qos/user.h"
+
+#include <cstdint>
+#include <cstring>
+#include <new>
+#include <span>
+#include <string_view>
+
+namespace qos::stream {
+
+std::uint32_t Stream::write(std::span<const char> data)
+{
+	if (buffering_ == Buffering::NONE) {
+		const auto written = write_out(data);
+		failed_ = failed_ || written != data.size();
+		return written;
+	}
+	const auto total = static_cast<std::uint32_t>(data.size());
+	bool newline = false;
+	while (!data.empty()) {
+		if (used_ == BUFFER_SIZE && !flush()) {
+			return total - static_cast<std::uint32_t>(data.size());
+		}
+		const auto part = data.size() < BUFFER_SIZE - used_ ? data.size() : BUFFER_SIZE - used_;
+		for (std::uint32_t i = 0; i < part; ++i) {
+			buffer_[used_++] = data[i];
+			newline = newline || data[i] == '\n';
+		}
+		data = data.subspan(part);
+	}
+	if (buffering_ == Buffering::LINE && newline) {
+		flush();
+	}
+	return total;
+}
+
+std::uint32_t Stream::read(const std::span<char> data)
+{
+	flush();
+	return read_in(data);
+}
+
+bool Stream::flush()
+{
+	if (used_ == 0) {
+		return true;
+	}
+	const auto written = write_out(std::span<const char>{buffer_, used_});
+	const bool all = written == used_;
+	failed_ = failed_ || !all;
+	used_ = 0;	// what didn't fit is dropped
+	return all;
+}
+
+File::File(const std::string_view path, const Mode mode) : Stream{Buffering::FULL}, mode_{mode}
+{
+	if (path.size() > MAX_PATH) {
+		return;
+	}
+	memcpy(path_, path.data(), path.size());
+	path_length_ = static_cast<std::uint32_t>(path.size());
+	const auto size = fs::size(std::string_view{path_, path_length_});
+	open_ = size != fs::NO_SIZE;
+	offset_ = open_ && mode == Mode::APPEND ? size : 0;
+}
+
+std::uint32_t File::write_out(const std::span<const char> data)
+{
+	if (!open_ || mode_ == Mode::READ) {
+		return 0;
+	}
+	const auto written = fs::write(std::string_view{path_, path_length_}, offset_, data);
+	if (written == fs::NO_SIZE) {
+		return 0;
+	}
+	offset_ += written;
+	return written;
+}
+
+std::uint32_t File::read_in(const std::span<char> data)
+{
+	if (!open_) {
+		return 0;
+	}
+	const auto count = fs::read(std::string_view{path_, path_length_}, offset_, data);
+	if (count == fs::NO_SIZE) {
+		return 0;
+	}
+	offset_ += count;
+	return count;
+}
+
+// Through the module channels: whoever started the program decided where
+// they lead (the screen unless redirected)
+std::uint32_t Standard::write_out(const std::span<const char> data)
+{
+	const auto written = channels::write(channel_, data);
+	return written == qos::syscall::ERROR ? 0 : written;
+}
+
+std::uint32_t Standard::read_in(const std::span<char> data)
+{
+	const auto count = channels::read(channel_, data);
+	return count == qos::syscall::ERROR ? 0 : count;
+}
+
+} // namespace qos::stream
+
+namespace qos::stream::detail {
+
+// The standard streams are made on first use, in zeroed memory (.bss): as
+// globals they would have to be in .data (their vtable pointer isn't
+// zero), and that costs every program a page in its file. A program that
+// never uses them has nothing to flush at exit either.
+alignas(Standard) unsigned char storage[3][sizeof(Standard)];
+Standard *streams[3];
+
+Standard &standard(const std::uint32_t channel)
+{
+	if (streams[channel] == nullptr) {
+		const auto buffering = channel == 1 ? Stream::Buffering::LINE : Stream::Buffering::NONE;
+		streams[channel] = new (storage[channel]) Standard{channel, buffering};
+	}
+	return *streams[channel];
+}
+
+} // namespace qos::stream::detail
+
+namespace qos::stream {
+
+Standard &in()
+{
+	return detail::standard(0);
+}
+
+Standard &out()
+{
+	return detail::standard(1);
+}
+
+Standard &err()
+{
+	return detail::standard(2);
+}
+
+} // namespace qos::stream
+
+// Called by qos::user::exit (qos/user.h), so nothing buffered is lost; only
+// the streams that were used
+void qos::user::detail::flush_streams()
+{
+	for (auto *stream : qos::stream::detail::streams) {
+		if (stream != nullptr) {
+			stream->flush();
+		}
+	}
+}

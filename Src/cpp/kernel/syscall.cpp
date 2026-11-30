@@ -51,7 +51,7 @@ std::uint32_t event_topic(const std::uint32_t pointer, const std::uint32_t lengt
 	memcpy(name, reinterpret_cast<const void *>(pointer), length);
 	const std::string_view text{name, length};
 	if (create) {
-		return qos::events::create_topic(text, program, 0);
+		return qos::events::create_topic(text, program->id, 0);
 	}
 	const auto topic = qos::events::find_topic(text);
 	return qos::events::for_programs(topic) ? topic : qos::syscall::ERROR;
@@ -63,14 +63,14 @@ std::uint32_t event_subscribe(const std::uint32_t topic, const std::uint32_t key
 	if (program == nullptr) {
 		return qos::syscall::ERROR;
 	}
-	return qos::events::subscribe(qos::events::open_mailbox(program), topic, key);
+	return qos::events::subscribe(qos::events::open_mailbox(program->id), topic, key);
 }
 
 std::uint32_t event_unsubscribe(const std::uint32_t subscription)
 {
 	const auto *program = qos::program::current();
 	return program != nullptr
-			&& qos::events::unsubscribe(qos::events::open_mailbox(program), subscription, program)
+			&& qos::events::unsubscribe(qos::events::open_mailbox(program->id), subscription, program->id)
 		? 0
 		: qos::syscall::ERROR;
 }
@@ -83,7 +83,7 @@ std::uint32_t event_publish(const std::uint32_t pointer)
 		return qos::syscall::ERROR;
 	}
 	memcpy(&event, reinterpret_cast<const void *>(pointer), sizeof(event));
-	return qos::events::publish(program, event) ? 0 : qos::syscall::ERROR;
+	return qos::events::publish(program->id, event) ? 0 : qos::syscall::ERROR;
 }
 
 std::uint32_t event_receive(const std::uint32_t pointer)
@@ -91,7 +91,7 @@ std::uint32_t event_receive(const std::uint32_t pointer)
 	const auto *program = qos::program::current();
 	qos::events::Event event;
 	if (program == nullptr || !qos::paging::user_writable(pointer, sizeof(event))
-		|| !qos::events::receive(qos::events::open_mailbox(program), event)) {
+		|| !qos::events::receive(qos::events::open_mailbox(program->id), event)) {
 		return qos::syscall::ERROR;
 	}
 	memcpy(reinterpret_cast<void *>(pointer), &event, sizeof(event));

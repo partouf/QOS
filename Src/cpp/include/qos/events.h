@@ -3,15 +3,16 @@
 // The event system, kernel side (QKernel, Src/cpp/kernel/events.cpp). What
 // events are and how they behave: qos/modules/events.h.
 //
-//   const auto topic = qos::events::create_topic("ata.sectors"sv, nullptr, qos::events::MODULES_ONLY);
-//   const auto mailbox = qos::events::open_mailbox(nullptr);
+//   const auto topic = qos::events::create_topic("ata.sectors"sv, qos::events::RING0, qos::events::MODULES_ONLY);
+//   const auto mailbox = qos::events::open_mailbox(qos::events::RING0);
 //   qos::events::subscribe(mailbox, topic, events::ANY);
-//   qos::events::publish(nullptr, events::Event{topic, 0, WRITTEN, 5, 1});
+//   qos::events::publish(qos::events::RING0, events::Event{topic, 0, WRITTEN, 5, 1});
 //   events::Event event;
 //   while (qos::events::receive(mailbox, event)) { ... }
 //
-// Owners: nullptr is ring 0 (the kernel and modules, trusted: they may
-// publish on any topic and use any mailbox); otherwise the program, which
+// Owners: a program's number (program::Program::id, never reused), or
+// RING0 for the kernel and modules (trusted: they may publish on any topic
+// and use any mailbox); a program
 // may only publish on its own topics and has one mailbox. A subscription
 // is only removed through the mailbox that made it (for a program: its
 // own); the kernel can't tell modules apart in a direct call, so for ring
@@ -26,7 +27,6 @@
 
 #include "qos/qos.h"
 #include "qos/modules/events.h"
-#include "qos/program.h"
 
 #include <cstdint>
 #include <string_view>
@@ -35,6 +35,8 @@ namespace qos::events {
 
 using Event = ::events::Event;
 using Id = std::uint32_t;
+using Owner = std::uint32_t;	// a program's number, or RING0
+constexpr Owner RING0 = 0;
 constexpr Id NONE = ::events::NONE;
 
 constexpr std::uint32_t TOPICS = 32;
@@ -47,15 +49,15 @@ constexpr std::uint32_t MODULES_ONLY = ::events::MODULES_ONLY;	// topic flag: pr
 
 // A new topic owned by owner; NONE if the name is empty, too long or
 // taken, or the table is full
-Id create_topic(std::string_view name, const program::Program *owner, std::uint32_t flags);
+Id create_topic(std::string_view name, Owner owner, std::uint32_t flags);
 // The topic with this name, NONE if there is none
 Id find_topic(std::string_view name);
 // Whether a program may subscribe to it (it exists and isn't MODULES_ONLY)
 bool for_programs(Id topic);
 
-// A new mailbox for ring 0 (owner nullptr; as many as wanted) or the
+// A new mailbox for ring 0 (owner RING0; as many as wanted) or the
 // program's mailbox (created the first time); NONE if the table is full
-Id open_mailbox(const program::Program *owner);
+Id open_mailbox(Owner owner);
 
 // Subscribe mailbox to topic's events with this key (::events::ANY: all);
 // NONE if either is unknown, a program's mailbox for a MODULES_ONLY topic
@@ -63,19 +65,19 @@ Id open_mailbox(const program::Program *owner);
 Id subscribe(Id mailbox, Id topic, std::uint32_t key);
 // Only from the mailbox that subscribed: false if subscription is unknown,
 // isn't mailbox's, or caller is a program and mailbox isn't its own
-bool unsubscribe(Id mailbox, Id subscription, const program::Program *caller);
+bool unsubscribe(Id mailbox, Id subscription, Owner caller);
 
 // Put event in every subscribed mailbox (event.topic says which topic);
 // false if the topic is unknown, the kind is reserved, or caller is a
 // program that doesn't own the topic
-bool publish(const program::Program *caller, const Event &event);
+bool publish(Owner caller, const Event &event);
 
 // The oldest event of mailbox; false if there is none (or no such mailbox)
 bool receive(Id mailbox, Event &event);
 
 // Everything program owns: its topics (CLOSED to their subscribers),
 // subscriptions and mailbox
-void release(const program::Program &program);
+void release(Owner program);
 
 // Register QKernel's exports as the module "events" (events_module.cpp,
 // interface qos/modules/events.h); before any module is loaded

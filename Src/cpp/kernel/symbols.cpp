@@ -17,7 +17,13 @@ namespace qos::symbols::detail {
 constexpr std::uint32_t MAX_MODULES = 32;
 
 // Registered modules, in order; never removed
-const module_api::ModuleInfo *modules[MAX_MODULES];
+struct Registered {
+	const module_api::ModuleInfo *info;
+	std::uintptr_t base;	// where it was loaded, 0 for QKernel's own
+	std::uint32_t size;
+	Id first;		// its exports are Ids first .. first + export_count - 1
+};
+Registered modules[MAX_MODULES];
 std::uint32_t module_count;
 
 // Id -> export; an Id is the index, so Ids are handed out in order and
@@ -33,8 +39,8 @@ std::uint32_t symbol_count;
 const module_api::ModuleInfo *find_module(const std::string_view name)
 {
 	for (std::uint32_t i = 0; i < module_count; ++i) {
-		if (modules[i]->name.view() == name) {
-			return modules[i];
+		if (modules[i].info->name.view() == name) {
+			return modules[i].info;
 		}
 	}
 	return nullptr;
@@ -96,6 +102,16 @@ std::uint32_t module_call(const qos::syscall::Frame &frame)
 }
 
 // A name's length as Itanium writes it: decimal, no leading zeros
+// Decimal digits of length appended at out[at] (at most 3: names and
+// parameter parts are shorter than 1000)
+void put_length(char *out, std::uint32_t &at, const std::uint32_t length)
+{
+	if (length >= 10) {
+		put_length(out, at, length / 10);
+	}
+	out[at++] = static_cast<char>('0' + length % 10);
+}
+
 void print_length(const std::uint32_t length)
 {
 	if (length >= 10) {
@@ -147,13 +163,13 @@ namespace qos::symbols {
 // Mangled names are unique within a module (module::describe checks
 // export name + parameters), so with a unique module name every full
 // mangled name is unique too: only the module name has to be compared.
-QOS_CALL bool register_module(const module_api::ModuleInfo &info)
+QOS_CALL bool register_module(const module_api::ModuleInfo &info, const std::uintptr_t base, const std::uint32_t size)
 {
 	if (find_module(info.name.view()) != nullptr || module_count == MAX_MODULES
 		|| symbol_count + info.export_count > MAX_SYMBOLS) {
 		return false;
 	}
-	modules[module_count++] = &info;
+	modules[module_count++] = Registered{&info, base, size, symbol_count};
 	for (std::uint32_t i = 0; i < info.export_count; ++i) {
 		const Id id = symbol_count++;
 		table[id] = Symbol{&info, &info.exports[i], info.exports[i].address()};
@@ -199,10 +215,52 @@ QOS_CALL std::uint32_t count()
 	return symbol_count;
 }
 
+QOS_CALL bool module(const std::uint32_t index, ModuleView &view)
+{
+	if (index >= module_count) {
+		return false;
+	}
+	const auto &module = modules[index];
+	view = ModuleView{module.info, module.base, module.size, module.first};
+	return true;
+}
+
+QOS_CALL std::uint32_t module_of(const Id id)
+{
+	for (std::uint32_t m = 0; m < module_count; ++m) {
+		if (id >= modules[m].first && id - modules[m].first < modules[m].info->export_count) {
+			return m;
+		}
+	}
+	return NONE;
+}
+
+QOS_CALL std::uint32_t mangled_name(const Id id, char (&out)[MAX_MANGLED_NAME])
+{
+	if (id >= symbol_count) {
+		return 0;
+	}
+	const auto &module = *table[id].module;
+	const auto &item = *table[id].item;
+	std::uint32_t at = 0;
+	const auto put = [&out, &at](const std::string_view text) {
+		memcpy(out + at, text.data(), text.size());
+		at += text.size();
+	};
+	put("_ZN");
+	put_length(out, at, module.name.length);
+	put(module.name.view());
+	put_length(out, at, item.name.length);
+	put(item.name.view());
+	put("E");
+	put(item.parameters.view());
+	return at;
+}
+
 QOS_CALL void print()
 {
 	for (std::uint32_t m = 0; m < module_count; ++m) {
-		const auto &module = *modules[m];
+		const auto &module = *modules[m].info;
 		vga_print(module.name.view());
 		vga_println(":");
 		for (Id id = 0; id < symbol_count; ++id) {

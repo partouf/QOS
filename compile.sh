@@ -176,12 +176,16 @@ fi
 
 echo QKernel
 link_program qkernel Src/Root/qkernel.asm Src/Root/qkernel.ld Src/cpp/common Src/cpp/kernel
-# QKernel's own exports (the modules events and debug): from the objects just linked
+# QKernel's own exports (the modules events, debug, programs and modules): from the objects just linked
 kernel_objs=$objs
 # shellcheck disable=SC2086
 import_library events $kernel_objs
 # shellcheck disable=SC2086
 import_library debug $kernel_objs
+# shellcheck disable=SC2086
+import_library programs $kernel_objs
+# shellcheck disable=SC2086
+import_library modules $kernel_objs
 
 # QKernel follows QCore2 on the disk. Stage 2 reads it through BiosDisk,
 # across tracks and heads; the QOS format's 16-bit size field limits it
@@ -200,6 +204,7 @@ echo Modules
 link_module testmod Src/modules/testmod
 LINK_EXTRA="-z now --hash-style=sysv --as-needed Output/libevents.so" link_module ata Src/modules/ata
 LINK_EXTRA="-z now --hash-style=sysv --as-needed Output/libata.so Output/libevents.so Output/libdebug.so" link_module fs Src/modules/fs Src/cpp/common/qos_fs.cpp
+LINK_EXTRA="-z now --hash-style=sysv --as-needed Output/libfs.so Output/libevents.so Output/libdebug.so Output/libprograms.so" link_module channels Src/modules/channels
 
 # Programs are compiled hosted (QOS_PROGRAM_FLAGS, see tools/cxxflags.sh),
 # get the runtime (crt0, heap, the std::__throw_* functions) and their own
@@ -215,8 +220,8 @@ LINK_EXTRA="-z now --hash-style=sysv --as-needed Output/libata.so Output/libeven
 # std::to_chars of a 64-bit number), which -nostdlib leaves out
 LIBGCC=$($CXX -m32 -print-libgcc-file-name)
 build_program() {
-	COMPILE_FLAGS="$QOS_PROGRAM_FLAGS" COMPILE_EXTRA="-I$ROOT/Src/user/include" \
-	LINK_EXTRA="--no-dynamic-linker -z now --hash-style=sysv --as-needed Output/libtestmod.so Output/libata.so Output/libfs.so $LIBGCC" \
+	COMPILE_FLAGS="$QOS_PROGRAM_FLAGS" COMPILE_EXTRA="-I$ROOT/Src/user/include -I$ROOT/third_party/fmt/include" \
+	LINK_EXTRA="--no-dynamic-linker -z now --hash-style=sysv --as-needed Output/libtestmod.so Output/libata.so Output/libfs.so Output/libchannels.so Output/libmodules.so $LIBGCC" \
 		link_program "$1" - Src/user/user.ld "$2" Src/user/runtime Src/cpp/common/memory.cpp Src/cpp/common/string.cpp
 	$STRIP --strip-all "Output/$1.elf" -o "Output/$1.prt"
 }
@@ -228,6 +233,7 @@ build_program motd Src/user/motd
 build_program evtest Src/user/evtest
 build_program fstest Src/user/fstest
 build_program echo Src/user/echo
+build_program lsmod Src/user/lsmod
 
 # Data files are stored as they are
 cp Src/motd.txt Output/motd.txt.prt
@@ -268,9 +274,11 @@ place bin	motd		motd		FS_ATTR_EXECUTABLE
 place bin	evtest		evtest		FS_ATTR_EXECUTABLE
 place bin	fstest		fstest		FS_ATTR_EXECUTABLE
 place bin	echo		echo		FS_ATTR_EXECUTABLE
+place bin	lsmod		lsmod		FS_ATTR_EXECUTABLE
 place mods	testmod		testmod		0
 place mods	fs		fs		0
 place mods	ata		ata		0
+place mods	channels	channels	0
 place etc	motd.txt	motd.txt	0
 place etc	fstest.dat	fstest.dat	0
 

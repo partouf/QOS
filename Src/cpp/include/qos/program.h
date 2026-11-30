@@ -58,6 +58,7 @@ struct Program {
 	std::uintptr_t entry;
 	std::uintptr_t stack_top;
 	std::uintptr_t heap_end;	// the heap is [HEAP_START, heap_end)
+	std::uint32_t id;		// its number: 1, 2, ... in load order, never reused
 };
 
 // Why load() failed, as far as it says more than "not valid"
@@ -94,7 +95,8 @@ QOS_CALL const Program *current();
 // this call stays mapped). The pages go when the program's space does.
 QOS_CALL std::uintptr_t grow_heap(std::uint32_t pages);
 
-// Free its address space
+// Free its address space and everything it owned (events), and announce
+// that it ended (programs::ENDED on programs::TOPIC, qos/modules/programs.h)
 QOS_CALL void unload(const Program &program);
 
 } // namespace qos::program
