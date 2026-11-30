@@ -38,8 +38,10 @@ constexpr std::uint32_t USER = 1u << 2;		// accessible from ring 3
 // use [USER_START, USER_END).
 constexpr std::uintptr_t KERNEL_LOW_END = 0x00400000;		// first page table
 constexpr std::uintptr_t KERNEL_AREA_START = 0xE0000000;	// 4 static page tables:
-constexpr std::uintptr_t KERNEL_AREA_END = 0xE1000000;		// stacks and the scratch page
+constexpr std::uintptr_t KERNEL_AREA_END = 0xE1000000;		// stacks, modules, scratch page
+constexpr std::uintptr_t MODULE_AREA_START = 0xE0800000;	// ring 0 modules (qos/module.h)
 constexpr std::uintptr_t SCRATCH_PAGE = KERNEL_AREA_END - 0x1000;	// temporary kernel window
+constexpr std::uintptr_t MODULE_AREA_END = SCRATCH_PAGE;
 constexpr std::uintptr_t USER_START = KERNEL_LOW_END;
 constexpr std::uintptr_t USER_END = KERNEL_AREA_START;
 

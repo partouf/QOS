@@ -8,7 +8,10 @@
 // zero (in .bss, no bytes in the image, no constructor). Stage 2 fills in
 // every field, including magic and size, before the handover.
 
+#include "qos/string.h"
+
 #include <cstdint>
+#include <string_view>
 
 namespace qos {
 
@@ -28,8 +31,18 @@ struct [[gnu::packed]] MemoryRange {
 };
 static_assert(sizeof(MemoryRange) == 20);
 
+// A file stage 2 loaded for QKernel (a program or a module)
+struct BootFile {
+	char name[12];			// as in the file table: zero padded
+	std::uint32_t address;		// physical, page aligned
+	std::uint32_t size;		// bytes
+
+	constexpr std::string_view name_view() const { return {name, qos::strnlen(name, sizeof(name))}; }
+};
+
 struct BootInfo {
 	static constexpr std::uint32_t MEMORY_MAP_MAX = 32;
+	static constexpr std::uint32_t FILES_MAX = 8;
 
 	static constexpr std::uint32_t MAGIC = 0x424F4F51;	// "QBOO" in memory
 
@@ -44,17 +57,23 @@ struct BootInfo {
 	std::uint32_t memory_map_count;
 	MemoryRange memory_map[MEMORY_MAP_MAX];
 
-	// The program file stage 2 loaded (the file Hello), size 0 if none.
-	// QKernel keeps the frames in use until it has loaded the program.
-	std::uint32_t program_address;
-	std::uint32_t program_size;
+	// The files stage 2 loaded from BOOT_FILES (in that order, the ones
+	// that exist), one after another from FILES_ADDRESS, each starting on
+	// a new page. QKernel keeps their frames in use.
+	std::uint32_t file_count;
+	BootFile files[FILES_MAX];
 };
 
 // QKernel's load and run address (Src/Root/qkernel.ld)
 constexpr std::uintptr_t QKERNEL_ADDRESS = 0x100000;
 
-// Where stage 2 loads the program file: physical memory that QKernel's
-// first 4MB maps 1:1, above QKernel itself
-constexpr std::uintptr_t PROGRAM_ADDRESS = 0x200000;
+// Where stage 2 loads the boot files: physical memory that QKernel's first
+// 4MB maps 1:1, above QKernel itself, up to the end of that 4MB
+constexpr std::uintptr_t FILES_ADDRESS = 0x200000;
+constexpr std::uintptr_t FILES_END = 0x400000;
+
+// Which files stage 2 loads for QKernel, if they exist
+// (constexpr: the lengths are computed at compile time, no strlen needed)
+constexpr std::string_view BOOT_FILES[] = {std::string_view{"Hello"}, std::string_view{"TestMod"}};
 
 } // namespace qos

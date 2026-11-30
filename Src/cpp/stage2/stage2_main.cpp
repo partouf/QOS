@@ -5,6 +5,7 @@
 #include "qos/bios_disk.h"
 #include "qos/boot_info.h"
 #include "qos/idt.h"
+#include "qos/memory.h"
 #include "qos/qos_fs.h"
 #include "qos/vga.h"
 
@@ -49,6 +50,33 @@ void read_memory_map(qos::BootInfo &info)
 	} while (next != 0 && info.memory_map_count < qos::BootInfo::MEMORY_MAP_MAX);
 }
 
+// Load the files of qos::BOOT_FILES that exist, one after another from
+// FILES_ADDRESS, each on a new page, and list them in boot_info
+void load_boot_files(qos::FileSystem &fs)
+{
+	constexpr std::uint32_t PAGE = 4096;
+	std::uintptr_t address = qos::FILES_ADDRESS;
+	boot_info.file_count = 0;
+	for (const auto path : qos::BOOT_FILES) {
+		qos::FileSystem::File file;
+		if (!fs.open(path, file) || address + file.size > qos::FILES_END
+			|| !fs.read(file, reinterpret_cast<void *>(address))) {
+			continue;
+		}
+		auto &entry = boot_info.files[boot_info.file_count++];
+		memcpy(entry.name, path.data(), path.size() < sizeof(entry.name) ? path.size() : sizeof(entry.name));
+		entry.address = address;
+		entry.size = file.size;
+		address += (file.size + PAGE - 1) / PAGE * PAGE;
+
+		vga_print("Loading "sv);
+		vga_print(path);
+		vga_print(": "sv);
+		vga_printhex(file.size, 4);
+		vga_println(" bytes"sv);
+	}
+}
+
 // Load QKernel to QKERNEL_ADDRESS and jump to it; returns only on failure
 void start_kernel(const std::uint8_t boot_drive)
 {
@@ -72,16 +100,7 @@ void start_kernel(const std::uint8_t boot_drive)
 	vga_printhex(file.size, 4);
 	vga_println(" bytes"sv);
 
-	// the program file, if there is one: QKernel runs it
-	boot_info.program_address = qos::PROGRAM_ADDRESS;
-	boot_info.program_size = 0;
-	if (fs.open("Hello"sv, file) && file.size <= QKERNEL_MAX_SIZE
-		&& fs.read(file, reinterpret_cast<void *>(qos::PROGRAM_ADDRESS))) {
-		boot_info.program_size = file.size;
-		vga_print("Loading Hello: "sv);
-		vga_printhex(file.size, 4);
-		vga_println(" bytes"sv);
-	}
+	load_boot_files(fs);
 
 	read_memory_map(boot_info);
 	boot_info.magic = qos::BootInfo::MAGIC;

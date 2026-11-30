@@ -23,7 +23,7 @@ namespace qos::stacks {
 
 // In the kernel area, which every address space shares (qos/paging.h)
 constexpr std::uintptr_t AREA_START = paging::KERNEL_AREA_START;
-constexpr std::uintptr_t AREA_END = paging::SCRATCH_PAGE;
+constexpr std::uintptr_t AREA_END = paging::MODULE_AREA_START;
 
 struct Stack {
 	std::uintptr_t bottom;	// lowest address of the stack (the guard page is just below)

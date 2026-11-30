@@ -19,12 +19,7 @@ bool in_user_range(const std::uint64_t start, const std::uint64_t end)
 
 bool valid_header(const elf::Header &header, const std::uint32_t size)
 {
-	return memcmp(header.ident, elf::MAGIC, sizeof(elf::MAGIC)) == 0
-		&& header.ident[4] == elf::CLASS_32 && header.ident[5] == elf::DATA_LSB
-		&& header.type == elf::TYPE_EXEC && header.machine == elf::MACHINE_386
-		&& header.phentsize == sizeof(elf::ProgramHeader)
-		&& std::uint64_t{header.phoff} + std::uint64_t{header.phnum} * sizeof(elf::ProgramHeader) <= size
-		&& in_user_range(header.entry, header.entry + 1ull);
+	return elf::check_header(header, size, elf::TYPE_EXEC) && in_user_range(header.entry, header.entry + 1ull);
 }
 
 // Map zeroed, writable user pages for [start, end) where none are mapped yet

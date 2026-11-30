@@ -6,6 +6,7 @@
 #include "qos/gdt.h"
 #include "qos/idt.h"
 #include "qos/kernel_layout.h"
+#include "qos/module.h"
 #include "qos/paging.h"
 #include "qos/program.h"
 #include "qos/syscall.h"
@@ -55,15 +56,27 @@ void print_memory()
 	vga_println(" frames free"sv);
 }
 
-// Load the program file stage 2 brought along and run it in ring 3
+// A file stage 2 brought along, by name; nullptr if it didn't
+const qos::BootFile *boot_file(const std::string_view name)
+{
+	for (std::uint32_t i = 0; i < boot_info.file_count && i < qos::BootInfo::FILES_MAX; ++i) {
+		if (boot_info.files[i].name_view() == name) {
+			return &boot_info.files[i];
+		}
+	}
+	return nullptr;
+}
+
+// Load the program Hello and run it in ring 3
 void run_program()
 {
-	if (boot_info.program_size == 0) {
-		vga_println("No program"sv);
+	const auto *file = boot_file("Hello"sv);
+	if (file == nullptr) {
+		vga_println("No Hello"sv);
 		return;
 	}
 	qos::program::Program program;
-	if (!qos::program::load(reinterpret_cast<const void *>(boot_info.program_address), boot_info.program_size, program)) {
+	if (!qos::program::load(reinterpret_cast<const void *>(file->address), file->size, program)) {
 		vga_println("Hello: not a valid program"sv);
 		return;
 	}
@@ -75,6 +88,27 @@ void run_program()
 	vga_print("Hello exited with 0x"sv);
 	vga_printhex(code, 8);
 	vga_putchar('\n');
+}
+
+// Load the module TestMod and run it in ring 0
+void run_module()
+{
+	const auto *file = boot_file("TestMod"sv);
+	if (file == nullptr) {
+		vga_println("No TestMod"sv);
+		return;
+	}
+	qos::module::Module module;
+	if (!qos::module::load(reinterpret_cast<const void *>(file->address), file->size, module)) {
+		vga_println("TestMod: not a valid module"sv);
+		return;
+	}
+	vga_print("TestMod at 0x"sv);
+	vga_printhex(module.base, 8);
+	vga_print(", module_main returned 0x"sv);
+	vga_printhex(qos::module::run(module), 8);
+	vga_putchar('\n');
+	qos::module::unload(module);
 }
 
 } // namespace qos::kernel::detail
@@ -113,4 +147,5 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	print_memory();
 
 	run_program();
+	run_module();
 }

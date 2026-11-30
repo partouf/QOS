@@ -6,28 +6,6 @@
 #include <cstdint>
 #include <string_view>
 
-// Internal to this file
-namespace qos::qos_fs::detail {
-
-// Does a zero-padded fixed-size name field hold exactly name?
-bool name_equals(const char *field, const std::size_t field_length, const std::string_view name)
-{
-	if (name.empty() || name.size() > field_length) {
-		return false;
-	}
-	for (std::size_t i = 0; i < field_length; ++i) {
-		const char expected = i < name.size() ? name[i] : '\0';
-		if (field[i] != expected) {
-			return false;
-		}
-	}
-	return true;
-}
-
-} // namespace qos::qos_fs::detail
-
-using namespace qos::qos_fs::detail;
-
 namespace qos {
 
 bool QosFs::read_sector(const std::uint16_t sector)
@@ -43,7 +21,7 @@ bool QosFs::find_directory(const std::string_view name, std::uint16_t &table_sec
 	const auto &vdir = *reinterpret_cast<const fs::VdirTable *>(block_);
 	for (std::size_t i = 0; i < vdir.directory_count && i < fs::MAX_DIRECTORIES; ++i) {
 		const auto &dir = vdir.directories[i];
-		if (name_equals(dir.name, fs::DIR_NAME_LENGTH, name)) {
+		if (!name.empty() && dir.name_view() == name) {
 			table_sector = dir.file_table_sector;
 			return true;
 		}
@@ -59,7 +37,7 @@ bool QosFs::find_file(const std::uint16_t table_sector, const std::string_view n
 	const auto &table = *reinterpret_cast<const fs::FileTable *>(block_);
 	for (std::size_t i = 0; i < table.file_count && i < fs::MAX_FILES; ++i) {
 		const auto &entry = table.files[i];
-		if (name_equals(entry.name, fs::NAME_LENGTH, name)) {
+		if (!name.empty() && entry.name_view() == name) {
 			file.size = entry.size;
 			file.location = entry.sector - 1u;
 			file.length = entry.span;

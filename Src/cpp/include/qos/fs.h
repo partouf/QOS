@@ -10,8 +10,11 @@
 //
 // All structures are packed: 16-bit fields sit at odd offsets.
 
+#include "qos/string.h"
+
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 
 namespace qos::fs {
 
@@ -34,6 +37,9 @@ struct [[gnu::packed]] DirEntry {
 	char name[DIR_NAME_LENGTH];
 	std::uint16_t file_table_sector;
 	std::uint8_t options[4];		// "extra options", unused
+
+	// the name without its zero padding
+	constexpr std::string_view name_view() const { return {name, qos::strnlen(name, sizeof(name))}; }
 };
 
 // Sector 2
@@ -51,6 +57,9 @@ struct [[gnu::packed]] FileEntry {
 	std::uint8_t span;			// number of sectors
 	std::uint16_t offset;			// "offset" (BEG in root.asm), always 0 so far
 	std::uint16_t size;			// size in bytes
+
+	// the name without its zero padding
+	constexpr std::string_view name_view() const { return {name, qos::strnlen(name, sizeof(name))}; }
 };
 
 // A directory's file table (sector 3 for the root directory)
