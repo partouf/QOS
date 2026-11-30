@@ -1,8 +1,7 @@
 // C memory functions (declared in qos/memory.h)
 //
-// memcpy/memmove/memset use rep movsb / rep stosb instead of loops: g++
-// may turn such a loop into a call to memcpy/memset, which would then
-// call itself.
+// Plain loops: with -ffreestanding / -fno-builtin g++ doesn't turn them
+// into calls to memcpy/memset (which here would call themselves).
 #include "qos/memory.h"
 
 #include <cstddef>
@@ -12,8 +11,11 @@ extern "C" {
 
 void *memcpy(void *dst, const void *src, std::size_t n)
 {
-	void *d = dst;
-	asm volatile("cld\n\trep movsb" : "+D"(d), "+S"(src), "+c"(n) : : "memory");
+	auto *d = static_cast<std::uint8_t *>(dst);
+	auto *s = static_cast<const std::uint8_t *>(src);
+	for (; n > 0; --n) {
+		*d++ = *s++;
+	}
 	return dst;
 }
 
@@ -25,16 +27,18 @@ void *memmove(void *dst, const void *src, std::size_t n)
 		return memcpy(dst, src, n);
 	}
 	// overlapping with dst after src: copy backwards
-	d += n - 1;
-	s += n - 1;
-	asm volatile("std\n\trep movsb\n\tcld" : "+D"(d), "+S"(s), "+c"(n) : : "memory");
+	for (; n > 0; --n) {
+		d[n - 1] = s[n - 1];
+	}
 	return dst;
 }
 
 void *memset(void *dst, const int value, std::size_t n)
 {
-	void *d = dst;
-	asm volatile("cld\n\trep stosb" : "+D"(d), "+c"(n) : "a"(value) : "memory");
+	auto *d = static_cast<std::uint8_t *>(dst);
+	for (; n > 0; --n) {
+		*d++ = static_cast<std::uint8_t>(value);
+	}
 	return dst;
 }
 
