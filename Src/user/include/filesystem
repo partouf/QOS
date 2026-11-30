@@ -17,6 +17,11 @@
 //     from (a std::string_view), because owning them needs a heap. Keep
 //     what it was made from alive as long as the path.
 //   - No exceptions and no std::error_code overloads (yet).
+//   - Permissions: QOS knows "executable" (and nothing about writing
+//     yet). A file is r--r--r--, an executable one r-xr-xr-x, a directory
+//     r-xr-xr-x. They are known for entries from a directory_iterator
+//     (fs::entry reports them); status(path) of a single path gives
+//     perms::unknown.
 //
 // So far: path (construct, native(), string_view(), empty()), file_type,
 // file_status, status(), exists(), is_regular_file(), is_directory(),
@@ -70,22 +75,67 @@ enum class file_type : signed char {
 	unknown = 8,
 };
 
-// What status() reports; permissions aren't part of QOS (yet)
+// The standard's values (POSIX mode bits, as in libstdc++)
+enum class perms : unsigned {
+	none = 0,
+	owner_read = 0400,
+	owner_write = 0200,
+	owner_exec = 0100,
+	owner_all = 0700,
+	group_read = 040,
+	group_write = 020,
+	group_exec = 010,
+	group_all = 070,
+	others_read = 04,
+	others_write = 02,
+	others_exec = 01,
+	others_all = 07,
+	all = 0777,
+	set_uid = 04000,
+	set_gid = 02000,
+	sticky_bit = 01000,
+	mask = 07777,
+	unknown = 0xFFFF,
+};
+
+constexpr perms operator&(const perms a, const perms b) noexcept
+{
+	return static_cast<perms>(static_cast<unsigned>(a) & static_cast<unsigned>(b));
+}
+constexpr perms operator|(const perms a, const perms b) noexcept
+{
+	return static_cast<perms>(static_cast<unsigned>(a) | static_cast<unsigned>(b));
+}
+constexpr perms operator^(const perms a, const perms b) noexcept
+{
+	return static_cast<perms>(static_cast<unsigned>(a) ^ static_cast<unsigned>(b));
+}
+constexpr perms operator~(const perms a) noexcept { return static_cast<perms>(~static_cast<unsigned>(a)); }
+constexpr perms &operator&=(perms &a, const perms b) noexcept { return a = a & b; }
+constexpr perms &operator|=(perms &a, const perms b) noexcept { return a = a | b; }
+
+// What status() reports
 class file_status {
 public:
 	constexpr file_status() noexcept = default;
-	constexpr explicit file_status(const file_type type) noexcept : type_{type} {}
+	constexpr explicit file_status(const file_type type, const perms permissions = perms::unknown) noexcept
+		: type_{type}, permissions_{permissions}
+	{
+	}
 
 	constexpr file_type type() const noexcept { return type_; }
 	constexpr void type(const file_type type) noexcept { type_ = type; }
+	constexpr perms permissions() const noexcept { return permissions_; }
+	constexpr void permissions(const perms permissions) noexcept { permissions_ = permissions; }
 
 	friend constexpr bool operator==(const file_status &a, const file_status &b) noexcept
 	{
-		return a.type_ == b.type_;
+		return a.type_ == b.type_ && a.permissions_ == b.permissions_;
 	}
 
 private:
 	file_type type_ = file_type::none;
+	perms permissions_ = perms::unknown;
 };
 
 constexpr bool status_known(const file_status s) noexcept { return s.type() != file_type::none; }
@@ -146,7 +196,10 @@ public:
 	const filesystem::path &path() const noexcept { return path_; }
 	operator const filesystem::path &() const noexcept { return path_; }
 
-	file_status status() const { return cached_ != file_type::none ? file_status{cached_} : filesystem::status(path_); }
+	file_status status() const
+	{
+		return cached_ != file_type::none ? file_status{cached_, cached_perms_} : filesystem::status(path_);
+	}
 	bool exists() const { return filesystem::exists(status()); }
 	bool is_regular_file() const { return filesystem::is_regular_file(status()); }
 	bool is_directory() const { return filesystem::is_directory(status()); }
@@ -167,16 +220,22 @@ public:
 private:
 	friend class directory_iterator;
 
-	// What fs::entry reported along with the name
+	// What fs::entry reported along with the name. Readable by everyone;
+	// directories and executable files also executable (searchable).
 	void cache(const ::fs::Entry &entry) noexcept
 	{
-		cached_ = entry.type == ::fs::Type::DIRECTORY ? file_type::directory : file_type::regular;
+		const bool directory = entry.type == ::fs::Type::DIRECTORY;
+		cached_ = directory ? file_type::directory : file_type::regular;
 		cached_size_ = entry.size == ::fs::NO_SIZE ? static_cast<std::uintmax_t>(-1) : entry.size;
+		constexpr perms READ = perms::owner_read | perms::group_read | perms::others_read;
+		constexpr perms EXEC = perms::owner_exec | perms::group_exec | perms::others_exec;
+		cached_perms_ = directory || (entry.flags & ::fs::EXECUTABLE) != 0 ? READ | EXEC : READ;
 	}
 
 	filesystem::path path_;
 	file_type cached_ = file_type::none;	// none: not cached
 	std::uintmax_t cached_size_ = 0;
+	perms cached_perms_ = perms::unknown;
 };
 
 // The entries of a directory, one directory_entry at a time (not

@@ -46,12 +46,16 @@ std::uint32_t size(std::string_view path);
 // the file by its path.
 std::uint32_t read(std::string_view path, std::uint32_t offset, std::span<char> buffer);
 
+// Entry::flags
+constexpr std::uint32_t EXECUTABLE = 1u << 0;	// a program that may be run
+
 // One entry of a directory, as fs::entry fills it
 struct Entry {
 	Type type;
 	std::uint32_t size;		// in bytes; NO_SIZE for a directory
+	std::uint32_t flags;		// EXECUTABLE
 	std::uint32_t name_length;	// the whole name's length; name holds at
-	char name[52];			// most 52 characters of it (64 bytes in all)
+	char name[48];			// most 48 characters of it (64 bytes in all)
 };
 static_assert(sizeof(Entry) == 64);
 

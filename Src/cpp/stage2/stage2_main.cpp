@@ -64,7 +64,7 @@ void load_boot_files(qos::FileSystem &fs)
 			continue;
 		}
 		auto &entry = boot_info.files[boot_info.file_count++];
-		memcpy(entry.name, path.data(), path.size() < sizeof(entry.name) ? path.size() : sizeof(entry.name));
+		memcpy(entry.path, path.data(), path.size() < sizeof(entry.path) ? path.size() : sizeof(entry.path));
 		entry.address = address;
 		entry.size = file.size;
 		entry.executable = file.executable;

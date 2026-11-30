@@ -27,11 +27,6 @@ mkdir -p Output/obj
 
 echo Standard prefixed parts
 $NASM $INC Src/boot.asm -o Output/boot.prt
-$NASM $INC Src/vdir.asm -o Output/vdir.prt
-
-echo Directories
-$NASM $INC Src/bindir.asm -o Output/bindir.prt
-$NASM $INC Src/moddir.asm -o Output/moddir.prt
 
 echo Core
 $NASM $INC Src/Root/corefile.asm -o Output/corefile.prt
@@ -215,87 +210,83 @@ build_program motd Src/user/motd
 # Data files are stored as they are
 cp Src/motd.txt Output/motd.txt.prt
 
-# Hello follows QKernel on the disk.
-HELLO_SECTOR=$((QKERNEL_SECTOR + QKERNEL_SECTORS))
-sectors hello
-HELLO_SIZE=$size; HELLO_SECTORS=$count
-echo "  Hello: $HELLO_SIZE bytes, $HELLO_SECTORS sectors from sector $HELLO_SECTOR"
-if [ "$HELLO_SIZE" -gt 65535 ]; then
-	echo "error: Hello is $HELLO_SIZE bytes, the QOS format allows 65535" >&2
-	exit 1
-fi
+# The files after QKernel, in this order: place DIRECTORY NAME PART ATTRIBUTE
+# ("" = the root). Each file gets the next free sectors; its FS_FILE line
+# goes into Output/dir_<directory>.inc, from which the directory's file
+# table is assembled below. Names: at most 12 characters (the QOS format);
+# directories: one level, under the root (the VDIR table).
+DIRECTORIES="bin mods etc"
+NEXT_SECTOR=$((QKERNEL_SECTOR + QKERNEL_SECTORS))
+PLACED=""
+: > Output/dir_root.inc
+for directory in $DIRECTORIES; do : > "Output/dir_$directory.inc"; done
+place() {
+	directory=${1:-root}; name=$2; part=$3; attribute=$4
+	if [ ${#name} -gt 12 ]; then
+		echo "error: file name '$name' is longer than 12 characters" >&2
+		exit 1
+	fi
+	sectors "$part"
+	if [ "$size" -gt 65535 ]; then
+		echo "error: $name is $size bytes, the QOS format allows 65535" >&2
+		exit 1
+	fi
+	printf "FS_FILE\t'%s',\t%s,\t%s,\t%s,\t0,\t%s\n" "$name" "$attribute" "$NEXT_SECTOR" "$count" "$size" \
+		>> "Output/dir_$directory.inc"
+	echo "  ${1:+$1/}$name: $size bytes, $count sectors from sector $NEXT_SECTOR"
+	PLACED="$PLACED $part.prt"
+	NEXT_SECTOR=$((NEXT_SECTOR + count))
+}
 
-# testmod (built above) follows Hello on the disk
-TESTMOD_SECTOR=$((HELLO_SECTOR + HELLO_SECTORS))
-sectors testmod
-TESTMOD_SIZE=$size; TESTMOD_SECTORS=$count
-echo "  testmod: $TESTMOD_SIZE bytes, $TESTMOD_SECTORS sectors from sector $TESTMOD_SECTOR"
-if [ "$TESTMOD_SIZE" -gt 65535 ]; then
-	echo "error: testmod is $TESTMOD_SIZE bytes, the QOS format allows 65535" >&2
-	exit 1
-fi
+echo Files
+place bin	Hello		hello		FS_ATTR_EXECUTABLE
+place bin	ls		ls		FS_ATTR_EXECUTABLE
+place bin	motd		motd		FS_ATTR_EXECUTABLE
+place mods	testmod		testmod		0
+place mods	fs		fs		0
+place mods	ata		ata		0
+place etc	motd.txt	motd.txt	0
 
-# fs (built above) follows testmod (FSMOD_*: FS_* belongs to fs.inc)
-FSMOD_SECTOR=$((TESTMOD_SECTOR + TESTMOD_SECTORS))
-sectors fs
-FSMOD_SIZE=$size; FSMOD_SECTORS=$count
-echo "  fs: $FSMOD_SIZE bytes, $FSMOD_SECTORS sectors from sector $FSMOD_SECTOR"
-if [ "$FSMOD_SIZE" -gt 65535 ]; then
-	echo "error: fs is $FSMOD_SIZE bytes, the QOS format allows 65535" >&2
-	exit 1
-fi
+# entries DIRECTORY: how many FS_FILE lines it got (at most 25 per table)
+entries() {
+	n=$(grep -c '^FS_FILE' "Output/dir_$1.inc" || true)
+	if [ "$n" -gt 25 ]; then
+		echo "error: $1 has $n files, a QOS file table holds 25" >&2
+		exit 1
+	fi
+	echo "$n"
+}
 
-# ata (built above) follows fs
-ATAMOD_SECTOR=$((FSMOD_SECTOR + FSMOD_SECTORS))
-sectors ata
-ATAMOD_SIZE=$size; ATAMOD_SECTORS=$count
-echo "  ata: $ATAMOD_SIZE bytes, $ATAMOD_SECTORS sectors from sector $ATAMOD_SECTOR"
-if [ "$ATAMOD_SIZE" -gt 65535 ]; then
-	echo "error: ata is $ATAMOD_SIZE bytes, the QOS format allows 65535" >&2
-	exit 1
-fi
-
-# ls (built above) follows ata
-LS_SECTOR=$((ATAMOD_SECTOR + ATAMOD_SECTORS))
-sectors ls
-LS_SIZE=$size; LS_SECTORS=$count
-echo "  ls: $LS_SIZE bytes, $LS_SECTORS sectors from sector $LS_SECTOR"
-if [ "$LS_SIZE" -gt 65535 ]; then
-	echo "error: ls is $LS_SIZE bytes, the QOS format allows 65535" >&2
-	exit 1
-fi
-
-# motd (built above) and the text file motd.txt follow ls
-MOTD_SECTOR=$((LS_SECTOR + LS_SECTORS))
-sectors motd
-MOTD_SIZE=$size; MOTD_SECTORS=$count
-echo "  motd: $MOTD_SIZE bytes, $MOTD_SECTORS sectors from sector $MOTD_SECTOR"
-MOTDTXT_SECTOR=$((MOTD_SECTOR + MOTD_SECTORS))
-sectors motd.txt
-MOTDTXT_SIZE=$size; MOTDTXT_SECTORS=$count
-echo "  motd.txt: $MOTDTXT_SIZE bytes, $MOTDTXT_SECTORS sectors from sector $MOTDTXT_SECTOR"
-if [ "$MOTD_SIZE" -gt 65535 ] || [ "$MOTDTXT_SIZE" -gt 65535 ]; then
-	echo "error: motd or motd.txt is larger than the QOS format allows (65535)" >&2
-	exit 1
-fi
+echo Directory tables
+# bin and mods have their tables in sectors 4 and 5 (part of the fixed
+# start of the disk); the other directories' tables follow the files.
+: > Output/vdir.inc
+TABLES=""
+for directory in $DIRECTORIES; do
+	case $directory in
+	bin)  sector=4 ;;
+	mods) sector=5 ;;
+	*)    sector=$NEXT_SECTOR; NEXT_SECTOR=$((NEXT_SECTOR + 1)); TABLES="$TABLES dir_$directory.prt" ;;
+	esac
+	$NASM $INC -DFILE_COUNT="$(entries "$directory")" -DENTRIES="\"Output/dir_$directory.inc\"" \
+		Src/filetable.asm -o "Output/dir_$directory.prt"
+	printf "FS_DIR\t'%s',\t%s\n" "$directory" "$sector" >> Output/vdir.inc
+	echo "  $directory: file table in sector $sector"
+done
+$NASM $INC -DDIRECTORY_COUNT="$(echo $DIRECTORIES | wc -w)" -DVDIR_ENTRIES='"Output/vdir.inc"' \
+	Src/vdir.asm -o Output/vdir.prt
 
 echo Root directory
 $NASM $INC \
 	-DQCORE2_SECTOR=$QCORE2_SECTOR -DQCORE2_SECTORS=$QCORE2_SECTORS -DQCORE2_SIZE=$QCORE2_SIZE \
 	-DQKERNEL_SECTOR=$QKERNEL_SECTOR -DQKERNEL_SECTORS=$QKERNEL_SECTORS -DQKERNEL_SIZE=$QKERNEL_SIZE \
-	-DHELLO_SECTOR=$HELLO_SECTOR -DHELLO_SECTORS=$HELLO_SECTORS -DHELLO_SIZE=$HELLO_SIZE \
-	-DTESTMOD_SECTOR=$TESTMOD_SECTOR -DTESTMOD_SECTORS=$TESTMOD_SECTORS -DTESTMOD_SIZE=$TESTMOD_SIZE \
-	-DFSMOD_SECTOR=$FSMOD_SECTOR -DFSMOD_SECTORS=$FSMOD_SECTORS -DFSMOD_SIZE=$FSMOD_SIZE \
-	-DATAMOD_SECTOR=$ATAMOD_SECTOR -DATAMOD_SECTORS=$ATAMOD_SECTORS -DATAMOD_SIZE=$ATAMOD_SIZE \
-	-DLS_SECTOR=$LS_SECTOR -DLS_SECTORS=$LS_SECTORS -DLS_SIZE=$LS_SIZE \
-	-DMOTD_SECTOR=$MOTD_SECTOR -DMOTD_SECTORS=$MOTD_SECTORS -DMOTD_SIZE=$MOTD_SIZE \
-	-DMOTDTXT_SECTOR=$MOTDTXT_SECTOR -DMOTDTXT_SECTORS=$MOTDTXT_SECTORS -DMOTDTXT_SIZE=$MOTDTXT_SIZE \
+	-DROOT_COUNT="$(entries root)" -DROOT_ENTRIES='"Output/dir_root.inc"' \
 	Src/root.asm -o Output/root.prt
-
 
 echo Combine parts
 cd Output
-cat boot.prt vdir.prt root.prt bindir.prt moddir.prt corefile.prt corestg2.prt qkernel.prt hello.prt testmod.prt fs.prt ata.prt ls.prt motd.prt motd.txt.prt > qos.img
+# shellcheck disable=SC2086
+cat boot.prt vdir.prt root.prt dir_bin.prt dir_mods.prt corefile.prt corestg2.prt qkernel.prt $PLACED $TABLES > qos.img
 cp qos.img floppy.img
 truncate -s 1474560 floppy.img
 cd ..

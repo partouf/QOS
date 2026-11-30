@@ -6,7 +6,8 @@
 //     ata::read (a call straight into the module ata), so every file of
 //     the disk's QOS file system, read when asked
 //   - otherwise (no disk, e.g. booted from a floppy) the boot files the
-//     kernel hands it (module_api::Environment), already in memory
+//     kernel hands it (module_api::Environment), already in memory; their
+//     paths ("bin/ls") give the directories
 #include "qos/modules/ata.h"
 #include "qos/modules/fs.h"
 #include "qos/block_device.h"
@@ -69,15 +70,73 @@ std::uint32_t init(const qos::module_api::Environment &environment)
 	return 0;
 }
 
-// The boot file with this name, nullptr if there is none
+// The boot file with this path, nullptr if there is none
 const qos::BootFile *find(const std::string_view path)
 {
 	for (std::uint32_t i = 0; i < file_count; ++i) {
-		if (files[i].name_view() == path) {
+		if (files[i].path_view() == path) {
 			return &files[i];
 		}
 	}
 	return nullptr;
+}
+
+// "bin/ls" -> "bin" and "ls"; "ls" -> "" and "ls"
+std::string_view directory_of(const std::string_view path)
+{
+	const auto slash = path.find('/');
+	return slash == std::string_view::npos ? std::string_view{} : path.substr(0, slash);
+}
+std::string_view name_of(const std::string_view path)
+{
+	const auto slash = path.find('/');
+	return slash == std::string_view::npos ? path : path.substr(slash + 1);
+}
+
+// Whether some boot file lies in directory
+bool boot_directory(const std::string_view directory)
+{
+	for (std::uint32_t i = 0; i < file_count; ++i) {
+		if (!directory.empty() && directory_of(files[i].path_view()) == directory) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// Entry index of a directory of the boot files: in a directory, the files
+// under it; in the root, the files without a directory and then each
+// directory once (in the order of its first file)
+bool boot_entry(const std::string_view directory, std::uint32_t index, std::string_view &name, std::uint32_t &size,
+	fs::Type &type, std::uint32_t &flags)
+{
+	for (std::uint32_t i = 0; i < file_count; ++i) {
+		const auto path = files[i].path_view();
+		if (directory_of(path) == directory && index-- == 0) {
+			name = name_of(path);
+			size = files[i].size;
+			type = fs::Type::REGULAR;
+			flags = files[i].executable ? fs::EXECUTABLE : 0;
+			return true;
+		}
+	}
+	if (!directory.empty()) {
+		return false;
+	}
+	for (std::uint32_t i = 0; i < file_count; ++i) {
+		const auto dir = directory_of(files[i].path_view());
+		bool first = !dir.empty();
+		for (std::uint32_t j = 0; j < i && first; ++j) {
+			first = directory_of(files[j].path_view()) != dir;
+		}
+		if (first && index-- == 0) {
+			name = dir;
+			size = fs::NO_SIZE;
+			type = fs::Type::DIRECTORY;
+			return true;
+		}
+	}
+	return false;
 }
 
 } // namespace fs::detail
@@ -96,7 +155,10 @@ fs::Type fs::type(const std::string_view path)
 		}
 		return detail::disk->is_directory(path) ? Type::DIRECTORY : Type::NOT_FOUND;
 	}
-	return detail::find(path) != nullptr ? Type::REGULAR : Type::NOT_FOUND;
+	if (detail::find(path) != nullptr) {
+		return Type::REGULAR;
+	}
+	return detail::boot_directory(path) ? Type::DIRECTORY : Type::NOT_FOUND;
 }
 
 std::uint32_t fs::size(const std::string_view path)
@@ -142,6 +204,7 @@ bool fs::entry(const std::string_view directory, const std::uint32_t index, cons
 	std::string_view name;
 	std::uint32_t size = 0;
 	Type type = Type::REGULAR;
+	std::uint32_t flags = 0;
 	qos::fs::FileEntry file_entry;
 	qos::fs::DirEntry dir_entry;
 	if (detail::disk != nullptr) {
@@ -152,6 +215,7 @@ bool fs::entry(const std::string_view directory, const std::uint32_t index, cons
 			}
 			name = file_entry.name_view();
 			size = file_entry.size;
+			flags = (file_entry.attributes & qos::fs::ATTR_EXECUTABLE) != 0 ? EXECUTABLE : 0;
 		} else if (directory.empty() && detail::disk->directory(index - files, dir_entry)) {
 			name = dir_entry.name_view();
 			size = NO_SIZE;
@@ -159,16 +223,13 @@ bool fs::entry(const std::string_view directory, const std::uint32_t index, cons
 		} else {
 			return false;
 		}
-	} else {
-		if (!directory.empty() || index >= detail::file_count) {
-			return false;
-		}
-		name = detail::files[index].name_view();
-		size = detail::files[index].size;
+	} else if (!detail::boot_entry(directory, index, name, size, type, flags)) {
+		return false;
 	}
 	Entry result{};
 	result.type = type;
 	result.size = size;
+	result.flags = flags;
 	result.name_length = name.size();
 	memcpy(result.name, name.data(), name.size() < sizeof(result.name) ? name.size() : sizeof(result.name));
 	memcpy(out.data(), &result, sizeof(result));	// the program's buffer need not be aligned

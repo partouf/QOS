@@ -60,11 +60,11 @@ void print_memory()
 	vga_println(" frames free"sv);
 }
 
-// A file stage 2 brought along, by name; nullptr if it didn't
+// A file stage 2 brought along, by path; nullptr if it didn't
 const qos::BootFile *boot_file(const std::string_view name)
 {
 	for (std::uint32_t i = 0; i < boot_info.file_count && i < qos::BootInfo::FILES_MAX; ++i) {
-		if (boot_info.files[i].name_view() == name) {
+		if (boot_info.files[i].path_view() == name) {
 			return &boot_info.files[i];
 		}
 	}
@@ -149,7 +149,7 @@ bool install_module(const std::string_view name)
 // programs call their exports
 void install_modules()
 {
-	for (const auto name : {"testmod"sv, "ata"sv, "fs"sv}) {
+	for (const auto name : {"mods/testmod"sv, "mods/ata"sv, "mods/fs"sv}) {
 		if (!install_module(name)) {
 			vga_print(name);
 			vga_println(": not installed"sv);
@@ -225,6 +225,6 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 
 	install_modules();
 	print_disks();
-	run_program("motd"sv);
-	run_program("ls"sv);
+	run_program("bin/motd"sv);
+	run_program("bin/ls"sv);
 }

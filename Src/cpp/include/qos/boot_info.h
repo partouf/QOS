@@ -33,12 +33,12 @@ static_assert(sizeof(MemoryRange) == 20);
 
 // A file stage 2 loaded for QKernel (a program or a module)
 struct BootFile {
-	char name[12];			// as in the file table: zero padded
+	char path[24];			// "bin/ls", "mods/fs": zero padded
 	std::uint32_t address;		// physical, page aligned
 	std::uint32_t size;		// bytes
 	bool executable;		// the file system marks it as a program (QOS: ATTR_EXECUTABLE)
 
-	constexpr std::string_view name_view() const { return {name, qos::strnlen(name, sizeof(name))}; }
+	constexpr std::string_view path_view() const { return {path, qos::strnlen(path, sizeof(path))}; }
 };
 
 struct BootInfo {
@@ -75,6 +75,10 @@ constexpr std::uintptr_t FILES_END = 0x400000;
 
 // Which files stage 2 loads for QKernel, if they exist
 // (constexpr: the lengths are computed at compile time, no strlen needed)
-constexpr std::string_view BOOT_FILES[] = {std::string_view{"Hello"}, std::string_view{"testmod"}, std::string_view{"fs"}, std::string_view{"ata"}, std::string_view{"ls"}, std::string_view{"motd"}, std::string_view{"motd.txt"}};
+constexpr std::string_view BOOT_FILES[] = {
+	std::string_view{"bin/Hello"}, std::string_view{"bin/ls"}, std::string_view{"bin/motd"},
+	std::string_view{"mods/testmod"}, std::string_view{"mods/fs"}, std::string_view{"mods/ata"},
+	std::string_view{"etc/motd.txt"},
+};
 
 } // namespace qos
