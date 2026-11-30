@@ -41,6 +41,15 @@ inline std::uint32_t system_call(const std::uint32_t number, const std::uint32_t
 	__builtin_unreachable();
 }
 
+// Grow the program's heap by pages (4KB each, zeroed, writable); the
+// address of the first new page, nullptr if refused. grow_heap(0) gives
+// the current end. Consecutive calls give consecutive pages.
+inline void *grow_heap(const std::uint32_t pages)
+{
+	const auto address = system_call(syscall::GROW_HEAP, pages);
+	return address == syscall::ERROR ? nullptr : reinterpret_cast<void *>(address);
+}
+
 // Id of the module export with this mangled name, or syscall::ERROR
 inline std::uint32_t lookup(const std::string_view name)
 {

@@ -12,6 +12,10 @@
 //                export with that Itanium-mangled name ("_ZN7testmod3addEjj",
 //                qos/symbols.h), or ERROR. Call it through INT 0x81
 //                (qos::user::call).
+//   GROW_HEAP    EBX = pages -> EAX = address of the first of that many new
+//                zeroed, writable pages at the end of the program's heap
+//                (qos::program::grow_heap; 0 pages: the current end), or
+//                ERROR. The pages are the program's until it exits.
 //
 // Debug calls live in their own range and are not part of the interface
 // programs are meant to use:
@@ -36,6 +40,7 @@ constexpr std::uint8_t VECTOR = 0x80;
 enum Number : std::uint32_t {
 	EXIT = 0,
 	LOOKUP = 1,
+	GROW_HEAP = 2,
 
 	DEBUG_FIRST = 0xDEB00000,	// debug calls from here on
 	DEBUG_PRINT = DEBUG_FIRST,

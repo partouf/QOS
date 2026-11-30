@@ -3,6 +3,7 @@
 #include "qos/idt.h"
 #include "qos/memory.h"
 #include "qos/paging.h"
+#include "qos/program.h"
 #include "qos/symbols.h"
 #include "qos/usermode.h"
 #include "qos/vga.h"
@@ -69,6 +70,11 @@ QOS_C_CALL void syscall_handler(qos::syscall::Frame *frame)
 	case LOOKUP:
 		frame->eax = lookup(frame->ebx, frame->ecx);
 		break;
+	case GROW_HEAP: {
+		const auto address = qos::program::grow_heap(frame->ebx);
+		frame->eax = address != 0 ? address : ERROR;
+		break;
+	}
 	case DEBUG_PRINT:
 		frame->eax = debug_print(frame->ebx, frame->ecx);
 		break;

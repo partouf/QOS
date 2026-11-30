@@ -40,10 +40,17 @@ namespace qos::program {
 constexpr std::uintptr_t STACK_TOP = 0xDFFF0000;	// in the user range, below the kernel area
 constexpr std::uint32_t STACK_PAGES = 4;
 
+// The heap area: grow_heap() maps pages from HEAP_START upwards. Program
+// segments may not lie in it.
+constexpr std::uintptr_t HEAP_START = 0x10000000;
+constexpr std::uintptr_t HEAP_END = 0xD0000000;
+constexpr std::uint32_t HEAP_GROW_MAX = 1024;	// pages per call (4MB)
+
 struct Program {
 	paging::Space space;
 	std::uintptr_t entry;
 	std::uintptr_t stack_top;
+	std::uintptr_t heap_end;	// the heap is [HEAP_START, heap_end)
 };
 
 // Why load() failed, as far as it says more than "not valid"
@@ -61,7 +68,14 @@ struct Failure {
 QOS_CALL bool load(const void *image, std::uint32_t size, Program &program, Failure &failure);
 
 // Run it in ring 3 until it exits; returns its exit code
-QOS_CALL std::uint32_t run(const Program &program);
+QOS_CALL std::uint32_t run(Program &program);
+
+// Grow the running program's heap by pages: zeroed, USER and writable
+// pages right after its current end. Returns the address of the first new
+// page (with 0 pages: the current end), 0 if no program is running, pages
+// exceeds HEAP_GROW_MAX or HEAP_END, or frames run out (then nothing of
+// this call stays mapped). The pages go when the program's space does.
+QOS_CALL std::uintptr_t grow_heap(std::uint32_t pages);
 
 // Free its address space
 QOS_CALL void unload(const Program &program);

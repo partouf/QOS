@@ -142,8 +142,8 @@ bool bind_imports(const elf::ProgramHeader *headers, const std::uint32_t count, 
 			table = &headers[i];
 		}
 	}
-	if (table == nullptr) {
-		return true;	// no imports
+	if (table == nullptr || table->memsz == 0) {
+		return true;	// no imports (user.ld always makes a PT_DYNAMIC, empty without any)
 	}
 	if (table->memsz % sizeof(elf::Dynamic) != 0 || !loaded(headers, count, table->vaddr, table->memsz)) {
 		return false;
@@ -184,6 +184,20 @@ bool bind_imports(const elf::ProgramHeader *headers, const std::uint32_t count, 
 		&& bind_table(headers, count, dynamic, dynamic.plt_relocations, dynamic.plt_relocations_size, failure);
 }
 
+Program *running;	// the program run() is running, nullptr if none
+
+// Unmap the pages of [start, end) and free their frames
+void unmap_and_free(const std::uintptr_t start, const std::uintptr_t end)
+{
+	for (std::uintptr_t page = start; page < end; page += PAGE_SIZE) {
+		std::uintptr_t frame;
+		if (paging::translate(page, frame)) {
+			paging::unmap(page);
+			frames::free(frame & ~(PAGE_SIZE - 1));
+		}
+	}
+}
+
 // Everything except creating the space; runs with the program's space active
 bool load_into(const std::uint8_t *image, const std::uint32_t size, const elf::Header &header, Failure &failure)
 {
@@ -198,6 +212,7 @@ bool load_into(const std::uint8_t *image, const std::uint32_t size, const elf::H
 		if (segment.filesz > segment.memsz
 			|| std::uint64_t{segment.offset} + segment.filesz > size
 			|| !in_user_range(segment.vaddr, end)
+			|| (segment.vaddr < HEAP_END && end > HEAP_START)	// in the heap area
 			|| !map_zeroed(segment.vaddr, end)) {
 			return false;
 		}
@@ -251,13 +266,42 @@ QOS_CALL bool load(const void *image, const std::uint32_t size, Program &program
 		return false;
 	}
 
-	program = Program{space, header.entry, STACK_TOP};
+	program = Program{space, header.entry, STACK_TOP, HEAP_START};
 	return true;
 }
 
-QOS_CALL std::uint32_t run(const Program &program)
+QOS_CALL std::uint32_t run(Program &program)
 {
-	return usermode::run(program.space, program.entry, program.stack_top);
+	running = &program;
+	const auto code = usermode::run(program.space, program.entry, program.stack_top);
+	running = nullptr;
+	return code;
+}
+
+// Runs in a system call, so the running program's space is the active one
+QOS_CALL std::uintptr_t grow_heap(const std::uint32_t pages)
+{
+	if (running == nullptr || pages > HEAP_GROW_MAX) {
+		return 0;
+	}
+	const auto start = running->heap_end;
+	const std::uint64_t end = std::uint64_t{start} + std::uint64_t{pages} * PAGE_SIZE;
+	if (end > HEAP_END) {
+		return 0;
+	}
+	for (std::uintptr_t page = start; page < end; page += PAGE_SIZE) {
+		const auto frame = frames::allocate();
+		if (frame == 0 || !paging::map(page, frame, paging::USER | paging::WRITABLE)) {
+			if (frame != 0) {
+				frames::free(frame);
+			}
+			unmap_and_free(start, page);
+			return 0;
+		}
+		memset(reinterpret_cast<void *>(page), 0, PAGE_SIZE);
+	}
+	running->heap_end = static_cast<std::uintptr_t>(end);
+	return start;
 }
 
 QOS_CALL void unload(const Program &program)
