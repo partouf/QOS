@@ -47,12 +47,17 @@ struct alignas(qos::paging::PAGE_SIZE) TrampolinePage {
 TrampolinePage trampoline_page;
 
 // Check the copied argument words against the signature: every
-// USER_BUFFER + LENGTH must lie in the caller's user pages
+// USER_BUFFER + LENGTH and TEXT_SIZE + TEXT (a std::string_view) must lie
+// in the caller's user pages
 bool check_arguments(const module_api::Signature &signature, const std::uint32_t *words)
 {
 	for (std::uint32_t i = 0; i < signature.count; ++i) {
 		if (signature.words[i] == module_api::Arg::USER_BUFFER
 			&& !qos::paging::user_readable(words[i], words[i + 1])) {
+			return false;
+		}
+		if (signature.words[i] == module_api::Arg::TEXT_SIZE
+			&& !qos::paging::user_readable(words[i + 1], words[i])) {
 			return false;
 		}
 	}

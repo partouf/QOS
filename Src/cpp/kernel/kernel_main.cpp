@@ -22,6 +22,7 @@ using namespace std::literals;
 namespace qos::kernel::detail {
 
 qos::BootInfo boot_info;	// own copy: stage 2's memory may be reused
+qos::module_api::Environment module_environment;	// what modules' init() gets
 
 void print_yesno(const bool value)
 {
@@ -97,9 +98,9 @@ void run_program()
 	vga_putchar('\n');
 }
 
-// Load a module, check it and register its exports. A module that is
-// registered stays loaded (its symbols are permanent); one that is refused
-// is unloaded again. False if it wasn't registered.
+// Load a module, check it, run its init() and register its exports. A
+// module that is registered stays loaded (its symbols are permanent); one
+// that is refused is unloaded again. False if it wasn't registered.
 bool install_module(const std::string_view name)
 {
 	const auto *file = boot_file(name);
@@ -111,7 +112,8 @@ bool install_module(const std::string_view name)
 		return false;
 	}
 	const auto *info = qos::module::describe(module);
-	if (info == nullptr || !qos::symbols::register_module(*info)) {
+	if (info == nullptr || (info->init != nullptr && info->init(module_environment) != 0)
+		|| !qos::symbols::register_module(*info)) {
 		qos::module::unload(module);
 		return false;
 	}
@@ -124,11 +126,14 @@ bool install_module(const std::string_view name)
 	return true;
 }
 
-// Install testmod; programs call its exports
-void run_module()
+// Install the modules; programs call their exports
+void install_modules()
 {
-	if (!install_module("testmod"sv)) {
-		vga_println("testmod: not installed"sv);
+	for (const auto name : {"testmod"sv, "fs"sv}) {
+		if (!install_module(name)) {
+			vga_print(name);
+			vga_println(": not installed"sv);
+		}
 	}
 }
 
@@ -152,6 +157,7 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	qos::symbols::init();
 	qos::paging::init();
 	qos::frames::init(boot_info);
+	module_environment = qos::module_api::Environment{boot_info.files, boot_info.file_count};
 
 	vga_print("QKernel at 0x"sv);
 	vga_printhex(reinterpret_cast<std::uintptr_t>(__text_start), 8);
@@ -168,6 +174,6 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	vga_putchar('\n');
 	print_memory();
 
-	run_module();
+	install_modules();
 	run_program();
 }

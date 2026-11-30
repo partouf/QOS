@@ -190,7 +190,8 @@ bool valid_parameters(const Module &module, const module_api::Name &parameters)
 }
 
 // Whether a signature is well formed: count <= MAX_WORDS, a LENGTH right
-// after every USER_BUFFER and nowhere else, NONE only after count
+// after every USER_BUFFER and a TEXT right after every TEXT_SIZE (and
+// nowhere else), NONE only after count
 bool valid_signature(const module_api::Signature &signature)
 {
 	if (signature.count > module_api::MAX_WORDS) {
@@ -208,6 +209,14 @@ bool valid_signature(const module_api::Signature &signature)
 			}
 		} else if (arg == module_api::Arg::LENGTH) {
 			if (i == 0 || signature.words[i - 1] != module_api::Arg::USER_BUFFER) {
+				return false;
+			}
+		} else if (arg == module_api::Arg::TEXT_SIZE) {
+			if (i + 1 >= signature.count || signature.words[i + 1] != module_api::Arg::TEXT) {
+				return false;
+			}
+		} else if (arg == module_api::Arg::TEXT) {
+			if (i == 0 || signature.words[i - 1] != module_api::Arg::TEXT_SIZE) {
 				return false;
 			}
 		} else if (arg != module_api::Arg::VALUE) {

@@ -38,16 +38,16 @@
 //      the ModuleInfo it returns: inside the module, MAGIC and VERSION,
 //      names valid (always lowercase, module_api::valid_name; checked
 //      at compile time too, but a module file can't be trusted), export
-//      names unique within the module, signatures well formed (count <= MAX_WORDS, a LENGTH right
-//      after every USER_BUFFER and nowhere else), invokers inside the
-//      module's code.
-//   3. register_module(): all names checked against the registry first;
+//      names unique within the module, signatures well formed (count <=
+//      MAX_WORDS, a LENGTH right after every USER_BUFFER, a TEXT right
+//      after every TEXT_SIZE), invokers inside the module's code.
+//   3. init(environment), if the module has one (ring 0): the kernel hands
+//      it what it offers modules (module_api::Environment, e.g. the boot
+//      files). If it fails, the module is unloaded again.
+//   4. register_module(): all names checked against the registry first;
 //      only if none exists are they all added, each with the next Id, and
 //      each Id's trampoline written. Otherwise nothing is registered and
 //      the module is unloaded again.
-//   4. init(), if the module has one. If it fails, the module stays (its
-//      symbols are already registered and immutable) but is marked
-//      failed: calls to its exports return ERROR.
 //
 // How a user program calls an export
 //   The program calls the export like any System V function: the compiler

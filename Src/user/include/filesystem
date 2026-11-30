@@ -1,0 +1,52 @@
+// -*- C++ -*-
+#pragma once
+
+// QOS's <filesystem> for user programs: the familiar std::filesystem
+// interface on top of the ring 0 module fs (qos/modules/fs.h), built up
+// function by function. Programs are compiled with Src/user/include ahead
+// of the system headers (compile.sh), so #include <filesystem> finds this
+// file; libstdc++'s own <filesystem> would need POSIX underneath (and
+// refuses to compile freestanding anyway).
+//
+// Every function is an inline wrapper around an fs:: export: the module's
+// symbols stay in its own namespace (_ZN2fs...), this header only adapts
+// the names and types.
+//
+// Differences from the standard, for now:
+//   - path doesn't own its text: it refers to the characters it was made
+//     from (a std::string_view), because owning them needs a heap. Keep
+//     what it was made from alive as long as the path.
+//   - No exceptions and no std::error_code overloads (yet).
+//
+// So far: path (construct, native(), string_view(), empty()), exists().
+
+#include "qos/modules/fs.h"
+
+#include <string_view>
+
+namespace std::filesystem {
+
+class path {
+public:
+	using value_type = char;
+	using string_type = std::string_view;	// standard: std::string
+
+	constexpr path() = default;
+	constexpr path(const char *text) : text_{text} {}
+	constexpr path(const std::string_view text) : text_{text} {}
+
+	constexpr std::string_view native() const noexcept { return text_; }
+	constexpr operator std::string_view() const noexcept { return text_; }
+	constexpr bool empty() const noexcept { return text_.empty(); }
+
+private:
+	std::string_view text_;
+};
+
+// Whether the file exists
+inline bool exists(const path &p)
+{
+	return ::fs::exists(p.native());
+}
+
+} // namespace std::filesystem

@@ -70,6 +70,7 @@
 // strlen.
 
 #include "qos/qos.h"
+#include "qos/boot_info.h"
 
 #include <cstdint>
 #include <string_view>
@@ -102,7 +103,7 @@ struct Name {
 };
 
 // Layout version of ModuleInfo / Export, checked by the loader
-constexpr std::uint32_t VERSION = 2;
+constexpr std::uint32_t VERSION = 3;
 constexpr std::uint32_t MAGIC = 0x444F4D51;	// "QMOD" in memory
 
 // The most argument words an export can take (a UserBuffer takes two)
@@ -115,6 +116,8 @@ enum class Arg : std::uint8_t {
 	USER_BUFFER,	// pointer into the caller's user memory; its length in
 			// bytes is the LENGTH word that follows it
 	LENGTH,		// length of the USER_BUFFER before it
+	TEXT_SIZE,	// a std::string_view: its size in bytes, then...
+	TEXT,		// ...its pointer into the caller's user memory
 };
 
 struct Signature {
@@ -144,6 +147,16 @@ struct Export {
 // ModuleInfo::flags
 constexpr std::uint32_t REENTRANT = 1u << 0;	// see "Concurrency" in qos/symbols.h
 
+// What the kernel hands a module's init(), read-only. The pointers stay
+// valid while the module is loaded, so a module may keep them.
+struct Environment {
+	// The files stage 2 loaded at boot (BootInfo::files): name, address,
+	// size. Their memory is the kernel's (below 4MB, in every address
+	// space), readable in ring 0.
+	const BootFile *files;
+	std::uint32_t file_count;
+};
+
 struct ModuleInfo {
 	std::uint32_t magic;		// MAGIC
 	std::uint32_t version;		// VERSION
@@ -151,9 +164,10 @@ struct ModuleInfo {
 	std::uint32_t flags;		// REENTRANT, ...
 	const Export *exports;
 	std::uint32_t export_count;
-	// Optional, runs once after the exports are registered; 0 = success.
-	// Runs before any program can call an export.
-	std::uint32_t (*init)();
+	// Optional, runs once in ring 0 before the exports are registered
+	// (so before any program can call one); 0 = success, anything else
+	// refuses the module
+	std::uint32_t (*init)(const Environment &environment);
 };
 
 // Name rules, checked at compile time (QOS_MODULE, export_function) and
@@ -162,7 +176,7 @@ struct ModuleInfo {
 // file on disk has the same name as the module ("testmod").
 constexpr std::uint32_t MAX_MODULE_NAME = 15;	// "testmod"
 constexpr std::uint32_t MAX_EXPORT_NAME = 15;	// "checksum"
-constexpr std::uint32_t MAX_PARAMETERS = 64;	// mangled: "jj"
+constexpr std::uint32_t MAX_PARAMETERS = 96;	// mangled: "jj"; at most 79 (8 words of UserBuffer / string_view)
 
 constexpr bool valid_name(const Name name, const std::uint32_t max)
 {
@@ -211,18 +225,27 @@ consteval std::string_view builtin_code()
 	else { return {}; }
 }
 
-// UserBuffer the first time in a mangled name, and every later time: a
-// substitution. In _ZN<module><export>E... the candidates are S_ = the
-// module's namespace, S0_ = qos, S1_ = qos::module_api, S2_ = UserBuffer,
-// whatever the names are (a module is always exactly one namespace).
+// Class types in a mangled name: the first time written out, after that a
+// substitution (S_, S0_, S1_, ...) of the candidate the type became. Every
+// name written out adds candidates; in _ZN<module><export>E... candidate 0
+// (S_) is the module's namespace (a module is always exactly one
+// namespace), and the parameters' candidates follow in order.
+//   UserBuffer: N3qos10module_api10UserBufferE adds qos, qos::module_api,
+//     UserBuffer (the type is the last one)
+//   std::string_view: St17basic_string_viewIcSt11char_traitsIcEE adds
+//     basic_string_view, char_traits, char_traits<char>,
+//     basic_string_view<char, char_traits<char>> (the last one)
 constexpr std::string_view USER_BUFFER_CODE = "N3qos10module_api10UserBufferE";
-constexpr std::string_view USER_BUFFER_AGAIN = "S2_";
+constexpr std::uint32_t USER_BUFFER_CANDIDATES = 3;
+constexpr std::string_view STRING_VIEW_CODE = "St17basic_string_viewIcSt11char_traitsIcEE";
+constexpr std::uint32_t STRING_VIEW_CANDIDATES = 4;
 
 // How one parameter type maps to argument words
 template <typename T>
 struct Parameter {
 	static_assert(!builtin_code<T>().empty(),
-		"export parameters: bool, char or an integer type of at most 32 bits (no enums), or qos::module_api::UserBuffer");
+		"export parameters: bool, char or an integer type of at most 32 bits (no enums), "
+		"std::string_view or qos::module_api::UserBuffer");
 	static constexpr std::uint32_t WORDS = 1;
 	static constexpr Arg KINDS[] = {Arg::VALUE};
 	static T read(const std::uint32_t *words) { return static_cast<T>(words[0]); }
@@ -235,6 +258,18 @@ struct Parameter<UserBuffer> {
 	static UserBuffer read(const std::uint32_t *words)
 	{
 		return {reinterpret_cast<const std::uint8_t *>(words[0]), words[1]};
+	}
+};
+
+// In the System V convention a std::string_view by value is two stack
+// words: its size, then its pointer (libstdc++'s member order)
+template <>
+struct Parameter<std::string_view> {
+	static constexpr std::uint32_t WORDS = 2;
+	static constexpr Arg KINDS[] = {Arg::TEXT_SIZE, Arg::TEXT};
+	static std::string_view read(const std::uint32_t *words)
+	{
+		return {reinterpret_cast<const char *>(words[1]), words[0]};
 	}
 };
 
@@ -269,10 +304,36 @@ struct Function<F, Result (*)(Parameters...)> {
 	static consteval Mangled mangle()
 	{
 		Mangled result{};
-		bool user_buffer_seen = false;
+		std::uint32_t candidates = 1;	// S_: the module's namespace
+		constexpr std::uint32_t UNSEEN = 0;
+		std::uint32_t user_buffer_at = UNSEEN, string_view_at = UNSEEN;
 		const auto append = [&](const std::string_view code) {
 			for (const char c : code) {
 				result.text[result.length++] = c;
+			}
+		};
+		// S_ for candidate 0, then S0_, S1_, ... (base 36)
+		const auto substitution = [&](const std::uint32_t candidate) {
+			append("S");
+			if (candidate > 0) {
+				constexpr std::string_view DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+				std::uint32_t value = candidate - 1, power = 1;
+				while (value / power >= 36) {
+					power *= 36;
+				}
+				for (; power > 0; power /= 36) {
+					append(DIGITS.substr(value / power % 36, 1));
+				}
+			}
+			append("_");
+		};
+		const auto class_type = [&](std::uint32_t &at, const std::string_view code, const std::uint32_t added) {
+			if (at != UNSEEN) {
+				substitution(at);
+			} else {
+				append(code);
+				candidates += added;
+				at = candidates - 1;
 			}
 		};
 		if constexpr (sizeof...(Parameters) == 0) {
@@ -281,8 +342,9 @@ struct Function<F, Result (*)(Parameters...)> {
 			(([&] {
 				using T = std::remove_cvref_t<Parameters>;
 				if constexpr (std::is_same_v<T, UserBuffer>) {
-					append(user_buffer_seen ? USER_BUFFER_AGAIN : USER_BUFFER_CODE);
-					user_buffer_seen = true;
+					class_type(user_buffer_at, USER_BUFFER_CODE, USER_BUFFER_CANDIDATES);
+				} else if constexpr (std::is_same_v<T, std::string_view>) {
+					class_type(string_view_at, STRING_VIEW_CODE, STRING_VIEW_CANDIDATES);
 				} else {
 					append(builtin_code<T>());
 				}

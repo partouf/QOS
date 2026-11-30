@@ -7,7 +7,7 @@
 # flat binaries. Also written per program: Output/<name>.elf, .map (link
 # map) and .lst (disassembly).
 #
-# Override tools with NASM=..., CXX=..., LD=..., OBJCOPY=..., OBJDUMP=..., STRIP=..., NM=...
+# Override tools with NASM=..., CXX=..., LD=..., OBJCOPY=..., OBJDUMP=..., STRIP=..., NM=..., CXXFILT=...
 set -e
 
 cd "$(dirname "$0")"
@@ -19,6 +19,7 @@ OBJCOPY=${OBJCOPY:-objcopy}
 OBJDUMP=${OBJDUMP:-objdump}
 STRIP=${STRIP:-strip}
 NM=${NM:-nm}
+CXXFILT=${CXXFILT:-c++filt}
 INC="-iSrc/include/"
 . tools/cxxflags.sh
 
@@ -41,7 +42,8 @@ $NASM $INC Src/Root/corefile.asm -o Output/corefile.prt
 # .map (link map), .lst (disassembly), .gc (sections --gc-sections
 # removed because nothing uses them) and .prt (flat binary). Only the
 # objects built now are linked, so stale objects are harmless. Extra ld
-# arguments (libraries, options) can be passed in LINK_EXTRA.
+# arguments (libraries, options) can be passed in LINK_EXTRA, extra
+# compiler arguments in COMPILE_EXTRA.
 link_program() {
 	name=$1; entry=$2; script=$3; shift 3
 	mkdir -p "Output/obj/$name"
@@ -54,7 +56,7 @@ link_program() {
 		for src in "$dir"/*.cpp; do
 			obj="Output/obj/$name/$(basename "${src%.cpp}").o"
 			# shellcheck disable=SC2086
-			$CXX -c $QOS_FLAGS $CXXFLAGS "$src" -o "$obj"
+			$CXX -c $QOS_FLAGS $COMPILE_EXTRA $CXXFLAGS "$src" -o "$obj"
 			objs="$objs $obj"
 		done
 	done
@@ -67,8 +69,10 @@ link_program() {
 }
 
 # link_module NAME SOURCE_DIR
-# A ring 0 module: every .cpp in SOURCE_DIR compiled position-independent
-# (-fPIE) and linked as a self-contained PIE (no libraries, entry
+# A ring 0 module: every .cpp in SOURCE_DIR, plus its own copy of
+# memcpy/memcmp/... (Src/cpp/common/memory.cpp: g++ and the standard
+# headers call them, e.g. std::string_view's ==), compiled
+# position-independent (-fPIE) and linked as a self-contained PIE (no libraries, entry
 # qos_module), stripped to Output/NAME.prt. QKernel's loader
 # (qos::module) relocates it and refuses anything not self-contained.
 #
@@ -78,14 +82,17 @@ link_program() {
 # them into PLT calls with R_386_JUMP_SLOT relocations that QKernel
 # resolves when it loads the program. The exports are found in the
 # module's objects: export_function<f> instantiates
-# qos::module_api::detail::Function<&f, ...>::invoke, whose mangled name
-# contains f's (..._FunctionIXadL<f>EEPF...); each must also be defined
-# in the module.
+# qos::module_api::detail::Function<&f, R (*)(parameters)>::invoke, which
+# demangles to f's name and parameters ("testmod::add(unsigned int,
+# unsigned int)"); the module's defined function that demangles to
+# exactly that gives the mangled name. (The mangled invoke symbol does
+# contain f's mangled name, but with substitutions that belong to the
+# surrounding name, so it can't simply be cut out.)
 link_module() {
 	name=$1; dir=$2
 	mkdir -p "Output/obj/$name"
 	objs=""
-	for src in "$dir"/*.cpp; do
+	for src in "$dir"/*.cpp Src/cpp/common/memory.cpp; do
 		obj="Output/obj/$name/$(basename "${src%.cpp}").o"
 		# shellcheck disable=SC2086
 		$CXX -c $QOS_FLAGS -fPIE $CXXFLAGS "$src" -o "$obj"
@@ -100,18 +107,23 @@ link_module() {
 	$STRIP --strip-all "Output/$name.elf" -o "Output/$name.prt"
 
 	# shellcheck disable=SC2086
-	exports=$($NM --defined-only $objs | awk '{print $3}' |
-		sed -n 's/^_ZN3qos10module_api6detail8FunctionIXadL\(_Z.*\)EEPF.*$/\1/p' | sort -u)
-	# shellcheck disable=SC2086
-	defined=$($NM --defined-only $objs | awk '$2 == "T" {print $3}')
+	wanted=$($NM --defined-only $objs | awk '{print $3}' | grep '^_ZN3qos10module_api6detail8FunctionI' |
+		$CXXFILT | sed -n 's/^qos::module_api::detail::Function<&\([^,]*\), [^(]*(\*)(\(.*\))>::invoke(.*$/\1(\2)/p' |
+		sort -u)
+	exports=""
 	: > "Output/obj/$name/imports.asm"
-	for symbol in $exports; do
-		if ! echo "$defined" | grep -qx "$symbol"; then
-			echo "error: $name exports $symbol, which it doesn't define" >&2
-			exit 1
+	# shellcheck disable=SC2086
+	for symbol in $($NM --defined-only $objs | awk '$2 == "T" {print $3}' | sort -u); do
+		if echo "$wanted" | grep -qxF -- "$($CXXFILT "$symbol")"; then
+			exports="$exports $symbol"
+			printf 'global %s:function\n%s:\n\tud2\n' "$symbol" "$symbol" >> "Output/obj/$name/imports.asm"
 		fi
-		printf 'global %s:function\n%s:\n\tud2\n' "$symbol" "$symbol" >> "Output/obj/$name/imports.asm"
 	done
+	if [ "$(echo "$wanted" | grep -c .)" != "$(echo $exports | wc -w)" ]; then
+		echo "error: $name exports functions it doesn't define:" >&2
+		echo "$wanted" >&2
+		exit 1
+	fi
 	$NASM -f elf32 "Output/obj/$name/imports.asm" -o "Output/obj/$name/imports.o"
 	$LD -m elf_i386 -shared -soname "$name" -o "Output/lib$name.so" "Output/obj/$name/imports.o"
 	echo "  $name exports: $exports"
@@ -160,13 +172,15 @@ fi
 
 # Modules are built first: programs link against their import libraries
 echo Modules
-link_module testmod Src/modules
+link_module testmod Src/modules/testmod
+link_module fs Src/modules/fs
 
-# Programs link against the import libraries of the modules: dynamic
+# Programs see Src/user/include ahead of the system headers (QOS's own
+# <filesystem>, ...) and link against the import libraries of the modules: dynamic
 # executables (PT_DYNAMIC), no interpreter, every import bound at load
 # (-z now), DT_NEEDED only for the modules a program uses (--as-needed)
 echo Programs
-LINK_EXTRA="--no-dynamic-linker -z now --hash-style=sysv --as-needed Output/libtestmod.so" \
+COMPILE_EXTRA="-I$ROOT/Src/user/include" LINK_EXTRA="--no-dynamic-linker -z now --hash-style=sysv --as-needed Output/libtestmod.so Output/libfs.so" \
 	link_program hello - Src/user/user.ld Src/user Src/user/runtime
 
 # Programs are stored as (stripped) ELF files, not flat binaries: QKernel's
@@ -191,18 +205,29 @@ if [ "$TESTMOD_SIZE" -gt 65535 ]; then
 	exit 1
 fi
 
+# fs (built above) follows testmod (FSMOD_*: FS_* belongs to fs.inc)
+FSMOD_SECTOR=$((TESTMOD_SECTOR + TESTMOD_SECTORS))
+sectors fs
+FSMOD_SIZE=$size; FSMOD_SECTORS=$count
+echo "  fs: $FSMOD_SIZE bytes, $FSMOD_SECTORS sectors from sector $FSMOD_SECTOR"
+if [ "$FSMOD_SIZE" -gt 65535 ]; then
+	echo "error: fs is $FSMOD_SIZE bytes, the QOS format allows 65535" >&2
+	exit 1
+fi
+
 echo Root directory
 $NASM $INC \
 	-DQCORE2_SECTOR=$QCORE2_SECTOR -DQCORE2_SECTORS=$QCORE2_SECTORS -DQCORE2_SIZE=$QCORE2_SIZE \
 	-DQKERNEL_SECTOR=$QKERNEL_SECTOR -DQKERNEL_SECTORS=$QKERNEL_SECTORS -DQKERNEL_SIZE=$QKERNEL_SIZE \
 	-DHELLO_SECTOR=$HELLO_SECTOR -DHELLO_SECTORS=$HELLO_SECTORS -DHELLO_SIZE=$HELLO_SIZE \
 	-DTESTMOD_SECTOR=$TESTMOD_SECTOR -DTESTMOD_SECTORS=$TESTMOD_SECTORS -DTESTMOD_SIZE=$TESTMOD_SIZE \
+	-DFSMOD_SECTOR=$FSMOD_SECTOR -DFSMOD_SECTORS=$FSMOD_SECTORS -DFSMOD_SIZE=$FSMOD_SIZE \
 	Src/root.asm -o Output/root.prt
 
 
 echo Combine parts
 cd Output
-cat boot.prt vdir.prt root.prt bindir.prt moddir.prt corefile.prt corestg2.prt qkernel.prt hello.prt testmod.prt > qos.img
+cat boot.prt vdir.prt root.prt bindir.prt moddir.prt corefile.prt corestg2.prt qkernel.prt hello.prt testmod.prt fs.prt > qos.img
 cp qos.img floppy.img
 truncate -s 1474560 floppy.img
 cd ..
