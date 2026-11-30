@@ -33,9 +33,6 @@ constexpr std::uint32_t NO_SIZE = 0xFFFFFFFF;
 // fs::exists(path) -> whether there is a file with this name
 bool exists(std::string_view path);
 
-// fs::type(path) -> what the path names (NOT_FOUND if nothing)
-Type type(std::string_view path);
-
 // fs::size(path) -> the file's size in bytes, NO_SIZE if there's no such file
 std::uint32_t size(std::string_view path);
 
@@ -70,6 +67,25 @@ bool entry(std::string_view directory, std::uint32_t index, std::span<char> entr
 inline bool entry(const std::string_view directory, const std::uint32_t index, Entry &entry)
 {
 	return fs::entry(directory, index, std::span<char>{reinterpret_cast<char *>(&entry), sizeof(entry)});
+}
+
+// fs::type(path, entry) -> whether path names something ("" is the root
+// directory); if so, entry is filled as by fs::entry: type, size, flags
+// and the last part of the path as name. entry must be exactly
+// sizeof(Entry) bytes. (Exported with a byte span; call it through the
+// overloads below.)
+bool type(std::string_view path, std::span<char> entry);
+
+inline bool type(const std::string_view path, Entry &entry)
+{
+	return fs::type(path, std::span<char>{reinterpret_cast<char *>(&entry), sizeof(entry)});
+}
+
+// Only what the path names: NOT_FOUND if nothing
+inline Type type(const std::string_view path)
+{
+	Entry entry;
+	return fs::type(path, entry) ? entry.type : Type::NOT_FOUND;
 }
 
 } // namespace fs

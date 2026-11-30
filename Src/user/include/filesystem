@@ -19,9 +19,7 @@
 //   - No exceptions and no std::error_code overloads (yet).
 //   - Permissions: QOS knows "executable" (and nothing about writing
 //     yet). A file is r--r--r--, an executable one r-xr-xr-x, a directory
-//     r-xr-xr-x. They are known for entries from a directory_iterator
-//     (fs::entry reports them); status(path) of a single path gives
-//     perms::unknown.
+//     r-xr-xr-x (fs::entry and fs::type report the executable flag).
 //
 // So far: path (construct, native(), string_view(), empty()), file_type,
 // file_status, status(), exists(), is_regular_file(), is_directory(),
@@ -146,11 +144,24 @@ constexpr bool exists(const file_status s) noexcept
 constexpr bool is_regular_file(const file_status s) noexcept { return s.type() == file_type::regular; }
 constexpr bool is_directory(const file_status s) noexcept { return s.type() == file_type::directory; }
 
+// QOS's permissions: readable by everyone; directories and executable
+// files also executable (searchable)
+constexpr perms permissions_of(const ::fs::Entry &entry) noexcept
+{
+	constexpr perms READ = perms::owner_read | perms::group_read | perms::others_read;
+	constexpr perms EXEC = perms::owner_exec | perms::group_exec | perms::others_exec;
+	return entry.type == ::fs::Type::DIRECTORY || (entry.flags & ::fs::EXECUTABLE) != 0 ? READ | EXEC : READ;
+}
+
 inline file_status status(const path &p)
 {
-	switch (::fs::type(p.native())) {
-	case ::fs::Type::REGULAR: return file_status{file_type::regular};
-	case ::fs::Type::DIRECTORY: return file_status{file_type::directory};
+	::fs::Entry entry;
+	if (!::fs::type(p.native(), entry)) {
+		return file_status{file_type::not_found};
+	}
+	switch (entry.type) {
+	case ::fs::Type::REGULAR: return file_status{file_type::regular, permissions_of(entry)};
+	case ::fs::Type::DIRECTORY: return file_status{file_type::directory, permissions_of(entry)};
 	case ::fs::Type::NOT_FOUND: return file_status{file_type::not_found};
 	}
 	return file_status{file_type::unknown};
@@ -220,16 +231,12 @@ public:
 private:
 	friend class directory_iterator;
 
-	// What fs::entry reported along with the name. Readable by everyone;
-	// directories and executable files also executable (searchable).
+	// What fs::entry reported along with the name
 	void cache(const ::fs::Entry &entry) noexcept
 	{
-		const bool directory = entry.type == ::fs::Type::DIRECTORY;
-		cached_ = directory ? file_type::directory : file_type::regular;
+		cached_ = entry.type == ::fs::Type::DIRECTORY ? file_type::directory : file_type::regular;
 		cached_size_ = entry.size == ::fs::NO_SIZE ? static_cast<std::uintmax_t>(-1) : entry.size;
-		constexpr perms READ = perms::owner_read | perms::group_read | perms::others_read;
-		constexpr perms EXEC = perms::owner_exec | perms::group_exec | perms::others_exec;
-		cached_perms_ = directory || (entry.flags & ::fs::EXECUTABLE) != 0 ? READ | EXEC : READ;
+		cached_perms_ = permissions_of(entry);
 	}
 
 	filesystem::path path_;

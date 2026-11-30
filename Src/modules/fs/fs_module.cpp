@@ -143,22 +143,46 @@ bool boot_entry(const std::string_view directory, std::uint32_t index, std::stri
 
 bool fs::exists(const std::string_view path)
 {
-	return type(path) != Type::NOT_FOUND;
+	Entry entry;
+	return fs::type(path, entry);
 }
 
-fs::Type fs::type(const std::string_view path)
+// What path names, as an Entry (false if nothing): the root, a directory or
+// a file, from the disk or the boot files
+bool fs::type(const std::string_view path, const std::span<char> out)
 {
-	if (detail::disk != nullptr) {
+	if (out.size() != sizeof(Entry)) {
+		return false;
+	}
+	Entry result{};
+	result.size = NO_SIZE;
+	if (path.empty()) {
+		result.type = Type::DIRECTORY;	// the root
+	} else if (detail::disk != nullptr) {
 		qos::FileSystem::File file;
 		if (detail::disk->open(path, file)) {
-			return Type::REGULAR;
+			result.type = Type::REGULAR;
+			result.size = file.size;
+			result.flags = file.executable ? EXECUTABLE : 0;
+		} else if (detail::disk->is_directory(path)) {
+			result.type = Type::DIRECTORY;
+		} else {
+			return false;
 		}
-		return detail::disk->is_directory(path) ? Type::DIRECTORY : Type::NOT_FOUND;
+	} else if (const auto *file = detail::find(path)) {
+		result.type = Type::REGULAR;
+		result.size = file->size;
+		result.flags = file->executable ? EXECUTABLE : 0;
+	} else if (detail::boot_directory(path)) {
+		result.type = Type::DIRECTORY;
+	} else {
+		return false;
 	}
-	if (detail::find(path) != nullptr) {
-		return Type::REGULAR;
-	}
-	return detail::boot_directory(path) ? Type::DIRECTORY : Type::NOT_FOUND;
+	const auto name = detail::name_of(path);
+	result.name_length = name.size();
+	memcpy(result.name, name.data(), name.size() < sizeof(result.name) ? name.size() : sizeof(result.name));
+	memcpy(out.data(), &result, sizeof(result));	// the program's buffer need not be aligned
+	return true;
 }
 
 std::uint32_t fs::size(const std::string_view path)
@@ -240,7 +264,7 @@ namespace fs::detail {
 
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<fs::exists>("exists"),
-	qos::module_api::export_function<fs::type>("type"),
+	qos::module_api::export_function<static_cast<bool (*)(std::string_view, std::span<char>)>(fs::type)>("type"),
 	qos::module_api::export_function<fs::size>("size"),
 	qos::module_api::export_function<fs::read>("read"),
 	qos::module_api::export_function<static_cast<bool (*)(std::string_view, std::uint32_t, std::span<char>)>(fs::entry)>("entry"),
