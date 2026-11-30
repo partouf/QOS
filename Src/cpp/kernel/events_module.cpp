@@ -1,0 +1,93 @@
+// QKernel's own exports: the event system for modules, registered as the
+// module "events" (interface qos/modules/events.h, kernel side
+// qos/events.h). compile.sh makes its import library Output/libevents.so
+// from QKernel's objects, as link_module does for a module.
+//
+// Every export is MODULES_ONLY and called straight from ring 0, so the
+// owner is always nullptr (ring 0, trusted); caller_mailbox() is how a
+// module reaches the program it is working for.
+#include "qos/events.h"
+#include "qos/module_api.h"
+#include "qos/modules/events.h"
+#include "qos/program.h"
+#include "qos/memory.h"
+#include "qos/symbols.h"
+
+#include <cstdint>
+#include <span>
+#include <string_view>
+
+std::uint32_t events::create_topic(const std::string_view name, const std::uint32_t flags)
+{
+	return qos::events::create_topic(name, nullptr, flags);
+}
+
+std::uint32_t events::find_topic(const std::string_view name)
+{
+	return qos::events::find_topic(name);
+}
+
+std::uint32_t events::open_mailbox()
+{
+	return qos::events::open_mailbox(nullptr);
+}
+
+std::uint32_t events::caller_mailbox()
+{
+	const auto *program = qos::program::current();
+	return program != nullptr ? qos::events::open_mailbox(program) : NONE;
+}
+
+std::uint32_t events::subscribe(const std::uint32_t mailbox, const std::uint32_t topic, const std::uint32_t key)
+{
+	return qos::events::subscribe(mailbox, topic, key);
+}
+
+bool events::unsubscribe(const std::uint32_t mailbox, const std::uint32_t subscription)
+{
+	return qos::events::unsubscribe(mailbox, subscription, nullptr);
+}
+
+bool events::publish(const std::uint32_t topic, const std::uint32_t key, const std::uint32_t kind,
+	const std::uint32_t first, const std::uint32_t count)
+{
+	return qos::events::publish(nullptr, Event{topic, key, kind, first, count});
+}
+
+bool events::receive(const std::uint32_t mailbox, const std::span<char> out)
+{
+	Event event;
+	if (out.size() != sizeof(event) || !qos::events::receive(mailbox, event)) {
+		return false;
+	}
+	memcpy(out.data(), &event, sizeof(event));	// the caller's buffer need not be aligned
+	return true;
+}
+
+namespace events::detail {
+
+constexpr qos::module_api::Export EXPORTS[] = {
+	qos::module_api::export_function<events::create_topic>("create_topic", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<events::find_topic>("find_topic", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<events::open_mailbox>("open_mailbox", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<events::caller_mailbox>("caller_mailbox", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<events::subscribe>("subscribe", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<events::unsubscribe>("unsubscribe", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<events::publish>("publish", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>)>(events::receive)>("receive", qos::module_api::MODULES_ONLY),
+};
+
+constexpr qos::module_api::ModuleInfo INFO{
+	qos::module_api::MAGIC, qos::module_api::VERSION, qos::module_api::module_name("events"), 0,
+	EXPORTS, sizeof(EXPORTS) / sizeof(EXPORTS[0]), nullptr};
+
+} // namespace events::detail
+
+namespace qos::events {
+
+QOS_CALL bool register_exports()
+{
+	return qos::symbols::register_module(::events::detail::INFO);
+}
+
+} // namespace qos::events

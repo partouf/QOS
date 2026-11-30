@@ -1,10 +1,12 @@
 // The ring 0 module ata: ATA disks for other modules (interface:
 // qos/modules/ata.h). QKernel loads it from the file ata, before the
 // modules that use it. Its init() probes the four positions. Reads and
-// writes go through one cache of sectors (block_cache.h).
+// writes go through one cache of sectors (block_cache.h). Every write is
+// published on the topic ata::TOPIC (QKernel's module events).
 #include "block_cache.h"
 #include "qos/ata_disk.h"
 #include "qos/modules/ata.h"
+#include "qos/modules/events.h"
 #include "qos/module_api.h"
 
 #include <cstdint>
@@ -23,9 +25,14 @@ qos::AtaDisk disks[DISKS] = {
 };
 bool present[DISKS];	// an ATA disk this driver can read
 qos::BlockCache cache;	// zero: .bss
+std::uint32_t topic;	// ata::TOPIC, from init()
 
 std::uint32_t init(const qos::module_api::Environment &)
 {
+	topic = events::create_topic(ata::TOPIC, events::MODULES_ONLY);
+	if (topic == events::NONE) {
+		return 1;
+	}
 	for (std::uint32_t i = 0; i < DISKS; ++i) {
 		present[i] = disks[i].probe() == qos::AtaDisk::Kind::ATA;
 	}
@@ -66,7 +73,11 @@ bool ata::write(const std::uint32_t disk, const std::uint32_t lba, const std::ui
 	if (disk >= detail::DISKS || !detail::present[disk] || lba == 0 || data.size() / 512 < count) {
 		return false;
 	}
-	return detail::cache.write(detail::disks[disk], lba, count, data.data());
+	const bool done = detail::cache.write(detail::disks[disk], lba, count, data.data());
+	// Also after a failed write: cached copies may have changed (an event
+	// only says "look again")
+	events::publish(detail::topic, disk, ata::SECTORS_WRITTEN, lba, count);
+	return done;
 }
 
 bool ata::flush(const std::uint32_t disk)

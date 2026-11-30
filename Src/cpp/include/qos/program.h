@@ -70,6 +70,10 @@ QOS_CALL bool load(const void *image, std::uint32_t size, Program &program, Fail
 // Run it in ring 3 until it exits; returns its exit code
 QOS_CALL std::uint32_t run(Program &program);
 
+// The program run() is running (also during its system calls and module
+// calls), nullptr if none
+QOS_CALL const Program *current();
+
 // Grow the running program's heap by pages: zeroed, USER and writable
 // pages right after its current end. Returns the address of the first new
 // page (with 0 pages: the current end), 0 if no program is running, pages

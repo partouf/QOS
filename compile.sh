@@ -66,6 +66,47 @@ link_program() {
 	$OBJDUMP -d -M intel -C "Output/$name.elf" > "Output/$name.lst"
 }
 
+# import_library NAME OBJECT...
+# Writes the import library Output/libNAME.so (soname NAME) of the exports
+# in the objects (a module's, or QKernel's: the module events), which
+# programs and modules link against: a stub shared library that only defines
+# the exported symbols (each one a ud2), so ld turns a program's calls to
+# them into PLT calls with R_386_JUMP_SLOT relocations that QKernel
+# resolves when it loads the program. The exports are found in the
+# module's objects: export_function<f> instantiates
+# qos::module_api::detail::Function<&f, R (*)(parameters)>::invoke, which
+# demangles to f's name and parameters ("testmod::add(unsigned int,
+# unsigned int)"); the module's defined function that demangles to
+# exactly that gives the mangled name. (The mangled invoke symbol does
+# contain f's mangled name, but with substitutions that belong to the
+# surrounding name, so it can't simply be cut out.)
+import_library() {
+	name=$1; shift
+	objs="$*"
+	mkdir -p "Output/obj/$name"
+	# shellcheck disable=SC2086
+	wanted=$($NM --defined-only $objs | awk '{print $3}' | grep '^_ZN3qos10module_api6detail8FunctionI' |
+		$CXXFILT | sed -n 's/^qos::module_api::detail::Function<&\([^,]*\), [^(]*(\*)(\(.*\))>::invoke(.*$/\1(\2)/p' |
+		sort -u)
+	exports=""
+	: > "Output/obj/$name/imports.asm"
+	# shellcheck disable=SC2086
+	for symbol in $($NM --defined-only $objs | awk '$2 == "T" {print $3}' | sort -u); do
+		if echo "$wanted" | grep -qxF -- "$($CXXFILT "$symbol")"; then
+			exports="$exports $symbol"
+			printf 'global %s:function\n%s:\n\tud2\n' "$symbol" "$symbol" >> "Output/obj/$name/imports.asm"
+		fi
+	done
+	if [ "$(echo "$wanted" | grep -c .)" != "$(echo $exports | wc -w)" ]; then
+		echo "error: $name exports functions it doesn't define:" >&2
+		echo "$wanted" >&2
+		exit 1
+	fi
+	$NASM -f elf32 "Output/obj/$name/imports.asm" -o "Output/obj/$name/imports.o"
+	$LD -m elf_i386 -shared -soname "$name" -o "Output/lib$name.so" "Output/obj/$name/imports.o"
+	echo "  $name exports: $exports"
+}
+
 # link_module NAME SOURCE...
 # A ring 0 module: every .cpp in the source dirs (or a SOURCE that is a
 # .cpp file), plus its own copy of
@@ -78,18 +119,7 @@ link_program() {
 # is linked against that module's import library (LINK_EXTRA, with -z now);
 # the loader binds those imports straight to the exported functions.
 #
-# Also writes the module's import library Output/libNAME.so (soname NAME),
-# which programs link against: a stub shared library that only defines
-# the exported symbols (each one a ud2), so ld turns a program's calls to
-# them into PLT calls with R_386_JUMP_SLOT relocations that QKernel
-# resolves when it loads the program. The exports are found in the
-# module's objects: export_function<f> instantiates
-# qos::module_api::detail::Function<&f, R (*)(parameters)>::invoke, which
-# demangles to f's name and parameters ("testmod::add(unsigned int,
-# unsigned int)"); the module's defined function that demangles to
-# exactly that gives the mangled name. (The mangled invoke symbol does
-# contain f's mangled name, but with substitutions that belong to the
-# surrounding name, so it can't simply be cut out.)
+# Also writes the module's import library (import_library above).
 link_module() {
 	name=$1; shift
 	mkdir -p "Output/obj/$name"
@@ -113,26 +143,7 @@ link_module() {
 	$STRIP --strip-all "Output/$name.elf" -o "Output/$name.prt"
 
 	# shellcheck disable=SC2086
-	wanted=$($NM --defined-only $objs | awk '{print $3}' | grep '^_ZN3qos10module_api6detail8FunctionI' |
-		$CXXFILT | sed -n 's/^qos::module_api::detail::Function<&\([^,]*\), [^(]*(\*)(\(.*\))>::invoke(.*$/\1(\2)/p' |
-		sort -u)
-	exports=""
-	: > "Output/obj/$name/imports.asm"
-	# shellcheck disable=SC2086
-	for symbol in $($NM --defined-only $objs | awk '$2 == "T" {print $3}' | sort -u); do
-		if echo "$wanted" | grep -qxF -- "$($CXXFILT "$symbol")"; then
-			exports="$exports $symbol"
-			printf 'global %s:function\n%s:\n\tud2\n' "$symbol" "$symbol" >> "Output/obj/$name/imports.asm"
-		fi
-	done
-	if [ "$(echo "$wanted" | grep -c .)" != "$(echo $exports | wc -w)" ]; then
-		echo "error: $name exports functions it doesn't define:" >&2
-		echo "$wanted" >&2
-		exit 1
-	fi
-	$NASM -f elf32 "Output/obj/$name/imports.asm" -o "Output/obj/$name/imports.o"
-	$LD -m elf_i386 -shared -soname "$name" -o "Output/lib$name.so" "Output/obj/$name/imports.o"
-	echo "  $name exports: $exports"
+	import_library "$name" $objs
 }
 
 # sectors NAME: size of Output/NAME.prt in whole sectors, padding it to that
@@ -163,6 +174,9 @@ fi
 
 echo QKernel
 link_program qkernel Src/Root/qkernel.asm Src/Root/qkernel.ld Src/cpp/common Src/cpp/kernel
+# QKernel's own exports (the module events): from the objects just linked
+# shellcheck disable=SC2086
+import_library events $objs
 
 # QKernel follows QCore2 on the disk. Stage 2 reads it through BiosDisk,
 # across tracks and heads; the QOS format's 16-bit size field limits it
@@ -179,7 +193,7 @@ fi
 # Modules are built first: programs link against their import libraries
 echo Modules
 link_module testmod Src/modules/testmod
-link_module ata Src/modules/ata
+LINK_EXTRA="-z now --hash-style=sysv --as-needed Output/libevents.so" link_module ata Src/modules/ata
 LINK_EXTRA="-z now --hash-style=sysv --as-needed Output/libata.so" link_module fs Src/modules/fs Src/cpp/common/qos_fs.cpp
 
 # Programs are compiled hosted (QOS_PROGRAM_FLAGS, see tools/cxxflags.sh),
@@ -206,6 +220,7 @@ echo Programs
 build_program hello Src/user/hello
 build_program ls Src/user/ls
 build_program motd Src/user/motd
+build_program evtest Src/user/evtest
 
 # Data files are stored as they are
 cp Src/motd.txt Output/motd.txt.prt
@@ -242,6 +257,7 @@ echo Files
 place bin	Hello		hello		FS_ATTR_EXECUTABLE
 place bin	ls		ls		FS_ATTR_EXECUTABLE
 place bin	motd		motd		FS_ATTR_EXECUTABLE
+place bin	evtest		evtest		FS_ATTR_EXECUTABLE
 place mods	testmod		testmod		0
 place mods	fs		fs		0
 place mods	ata		ata		0

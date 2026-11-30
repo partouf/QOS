@@ -17,6 +17,25 @@
 //                (qos::program::grow_heap; 0 pages: the current end), or
 //                ERROR. The pages are the program's until it exits.
 //
+// Events (qos/modules/events.h, kernel side qos/events.h), always on the
+// program's own mailbox (made the first time it is needed, removed with
+// its topics and subscriptions when the program ends):
+//
+//   EVENT_CREATE       EBX = name, ECX = length -> EAX = a new topic, owned
+//                      by the program; ERROR if the name is taken, empty or
+//                      longer than 24 characters
+//   EVENT_FIND         EBX = name, ECX = length -> EAX = the topic, ERROR
+//                      if there is none or it is for modules only
+//   EVENT_SUBSCRIBE    EBX = topic, ECX = key (events::ANY: all) -> EAX =
+//                      a subscription of the program's mailbox, or ERROR
+//   EVENT_UNSUBSCRIBE  EBX = subscription -> EAX = 0, ERROR if it isn't
+//                      one of the program's
+//   EVENT_PUBLISH      EBX = pointer to an events::Event (20 bytes) -> EAX
+//                      = 0, ERROR unless the program owns event.topic (or
+//                      the kind is reserved)
+//   EVENT_RECEIVE      EBX = pointer to 20 bytes -> EAX = 0 and the oldest
+//                      event written there, ERROR if there is none
+//
 // Debug calls live in their own range and are not part of the interface
 // programs are meant to use:
 //
@@ -41,6 +60,12 @@ enum Number : std::uint32_t {
 	EXIT = 0,
 	LOOKUP = 1,
 	GROW_HEAP = 2,
+	EVENT_CREATE = 3,
+	EVENT_FIND = 4,
+	EVENT_SUBSCRIBE = 5,
+	EVENT_UNSUBSCRIBE = 6,
+	EVENT_PUBLISH = 7,
+	EVENT_RECEIVE = 8,
 
 	DEBUG_FIRST = 0xDEB00000,	// debug calls from here on
 	DEBUG_PRINT = DEBUG_FIRST,

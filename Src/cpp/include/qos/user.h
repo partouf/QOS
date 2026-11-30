@@ -20,6 +20,7 @@
 // leaves the stack exactly as a trampoline does (return address, then the
 // arguments) and does INT 0x81 with EAX = Id.
 
+#include "qos/modules/events.h"
 #include "qos/syscall.h"
 
 #include <cstddef>
@@ -108,6 +109,52 @@ template <typename Function, typename... Arguments>
 auto call(const std::uint32_t id, const Arguments... arguments)
 {
 	return detail::Caller<Function>::call(id, arguments...);
+}
+
+// Events (qos/modules/events.h), on the program's own mailbox; see
+// EVENT_* in qos/syscall.h. Ids are syscall::ERROR (= events::NONE) when
+// refused.
+//
+//   const auto topic = qos::user::create_topic("mine"sv);
+//   qos::user::subscribe(topic, events::ANY);
+//   qos::user::publish(events::Event{topic, 1, 2, 0, 0});
+//   events::Event event;
+//   while (qos::user::receive(event)) { ... }
+
+// A new topic owned by this program (it goes when the program ends)
+inline std::uint32_t create_topic(const std::string_view name)
+{
+	return system_call(syscall::EVENT_CREATE, reinterpret_cast<std::uintptr_t>(name.data()), name.size());
+}
+
+// An existing topic, unless it is for modules only
+inline std::uint32_t find_topic(const std::string_view name)
+{
+	return system_call(syscall::EVENT_FIND, reinterpret_cast<std::uintptr_t>(name.data()), name.size());
+}
+
+// Subscribe the program's mailbox to topic's events with key (events::ANY: all)
+inline std::uint32_t subscribe(const std::uint32_t topic, const std::uint32_t key)
+{
+	return system_call(syscall::EVENT_SUBSCRIBE, topic, key);
+}
+
+// Only the program's own subscriptions
+inline bool unsubscribe(const std::uint32_t subscription)
+{
+	return system_call(syscall::EVENT_UNSUBSCRIBE, subscription) == 0;
+}
+
+// Only on the program's own topics
+inline bool publish(const events::Event &event)
+{
+	return system_call(syscall::EVENT_PUBLISH, reinterpret_cast<std::uintptr_t>(&event)) == 0;
+}
+
+// The oldest event in the program's mailbox; false if there is none
+inline bool receive(events::Event &event)
+{
+	return system_call(syscall::EVENT_RECEIVE, reinterpret_cast<std::uintptr_t>(&event)) == 0;
 }
 
 // For testing only, see DEBUG_PRINT in qos/syscall.h

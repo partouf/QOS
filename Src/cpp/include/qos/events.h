@@ -12,8 +12,10 @@
 //
 // Owners: nullptr is ring 0 (the kernel and modules, trusted: they may
 // publish on any topic and use any mailbox); otherwise the program, which
-// may only publish on its own topics, has one mailbox and may only remove
-// its own subscriptions. release(program) removes everything a program
+// may only publish on its own topics and has one mailbox. A subscription
+// is only removed through the mailbox that made it (for a program: its
+// own); the kernel can't tell modules apart in a direct call, so for ring
+// 0 the mailbox is the proof. release(program) removes everything a program
 // owns when it ends: its topics (their subscribers get CLOSED), its
 // subscriptions and its mailbox.
 //
@@ -33,7 +35,7 @@ namespace qos::events {
 
 using Event = ::events::Event;
 using Id = std::uint32_t;
-constexpr Id NONE = 0xFFFFFFFF;
+constexpr Id NONE = ::events::NONE;
 
 constexpr std::uint32_t TOPICS = 32;
 constexpr std::uint32_t MAILBOXES = 16;
@@ -41,8 +43,7 @@ constexpr std::uint32_t MAILBOX_SIZE = 32;	// events
 constexpr std::uint32_t SUBSCRIPTIONS = 64;
 constexpr std::uint32_t MAX_TOPIC_NAME = 24;
 
-// Topic flags
-constexpr std::uint32_t MODULES_ONLY = 1u << 0;	// programs can't subscribe
+constexpr std::uint32_t MODULES_ONLY = ::events::MODULES_ONLY;	// topic flag: programs can't subscribe
 
 // A new topic owned by owner; NONE if the name is empty, too long or
 // taken, or the table is full
@@ -60,8 +61,9 @@ Id open_mailbox(const program::Program *owner);
 // NONE if either is unknown, a program's mailbox for a MODULES_ONLY topic
 // or the table is full. Subscribing twice gives two subscriptions.
 Id subscribe(Id mailbox, Id topic, std::uint32_t key);
-// False if unknown, or caller is a program that doesn't own its mailbox
-bool unsubscribe(Id subscription, const program::Program *caller);
+// Only from the mailbox that subscribed: false if subscription is unknown,
+// isn't mailbox's, or caller is a program and mailbox isn't its own
+bool unsubscribe(Id mailbox, Id subscription, const program::Program *caller);
 
 // Put event in every subscribed mailbox (event.topic says which topic);
 // false if the topic is unknown, the kind is reserved, or caller is a
@@ -74,5 +76,9 @@ bool receive(Id mailbox, Event &event);
 // Everything program owns: its topics (CLOSED to their subscribers),
 // subscriptions and mailbox
 void release(const program::Program &program);
+
+// Register QKernel's exports as the module "events" (events_module.cpp,
+// interface qos/modules/events.h); before any module is loaded
+QOS_CALL bool register_exports();
 
 } // namespace qos::events

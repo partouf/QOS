@@ -1,6 +1,7 @@
 // Loading and running user programs (see qos/program.h)
 #include "qos/program.h"
 #include "qos/elf.h"
+#include "qos/events.h"
 #include "qos/frames.h"
 #include "qos/memory.h"
 #include "qos/string.h"
@@ -270,6 +271,11 @@ QOS_CALL bool load(const void *image, const std::uint32_t size, Program &program
 	return true;
 }
 
+QOS_CALL const Program *current()
+{
+	return running;
+}
+
 QOS_CALL std::uint32_t run(Program &program)
 {
 	running = &program;
@@ -306,6 +312,7 @@ QOS_CALL std::uintptr_t grow_heap(const std::uint32_t pages)
 
 QOS_CALL void unload(const Program &program)
 {
+	events::release(program);	// its topics, subscriptions and mailbox
 	paging::destroy_space(program.space);
 }
 

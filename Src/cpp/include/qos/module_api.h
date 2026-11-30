@@ -484,7 +484,7 @@ struct Function<F, Result (*)(Parameters...)> {
 		struct {
 			std::uint32_t at[sizeof...(Parameters) + 1];
 		} result{};
-		std::uint32_t at = 0, i = 0;
+		[[maybe_unused]] std::uint32_t at = 0, i = 0;	// unused without parameters
 		((result.at[i++] = at, at += Parameter<std::remove_cvref_t<Parameters>>::WORDS), ...);
 		return result;
 	}

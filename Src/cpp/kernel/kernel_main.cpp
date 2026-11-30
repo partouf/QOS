@@ -2,6 +2,7 @@
 #include "qos/qos.h"
 #include "qos/boot_info.h"
 #include "qos/cpuid.h"
+#include "qos/events.h"
 #include "qos/frames.h"
 #include "qos/gdt.h"
 #include "qos/idt.h"
@@ -223,6 +224,9 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	vga_putchar('\n');
 	print_memory();
 
+	if (!qos::events::register_exports()) {
+		vga_println("events: exports not registered"sv);
+	}
 	install_modules();
 	print_disks();
 	run_program("bin/motd"sv);

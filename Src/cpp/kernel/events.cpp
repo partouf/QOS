@@ -193,14 +193,14 @@ Id subscribe(const Id mailbox, const Id topic, const std::uint32_t key)
 	return id_of(subscriptions, *subscription);
 }
 
-bool unsubscribe(const Id subscription, const program::Program *caller)
+bool unsubscribe(const Id mailbox, const Id subscription, const program::Program *caller)
 {
 	auto *slot = slot_of(subscriptions, subscription);
-	if (slot == nullptr) {
+	if (slot == nullptr || slot->mailbox != mailbox) {
 		return false;
 	}
-	const auto *box = slot_of(mailboxes, slot->mailbox);
-	if (caller != nullptr && (box == nullptr || box->owner != caller)) {
+	const auto *box = slot_of(mailboxes, mailbox);
+	if (box == nullptr || (caller != nullptr && box->owner != caller)) {
 		return false;
 	}
 	release_slot(*slot);
