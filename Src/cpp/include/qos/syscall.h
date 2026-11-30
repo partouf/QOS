@@ -19,6 +19,8 @@
 //   DEBUG_PRINT  EBX = pointer, ECX = length -> EAX = length printed.
 //                Output for testing only; how programs really print is
 //                still to be designed.
+//   DEBUG_SYMBOLS  -> EAX = number of symbols. Prints every registered
+//                module and its exports (Id and mangled name).
 //
 // Pointers from programs are checked with paging::user_readable (the
 // range lies in the caller's user pages) before the kernel reads them.
@@ -37,6 +39,7 @@ enum Number : std::uint32_t {
 
 	DEBUG_FIRST = 0xDEB00000,	// debug calls from here on
 	DEBUG_PRINT = DEBUG_FIRST,
+	DEBUG_SYMBOLS,
 };
 
 constexpr std::uint32_t ERROR = 0xFFFFFFFF;	// -1

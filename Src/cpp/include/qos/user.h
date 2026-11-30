@@ -91,4 +91,10 @@ inline std::uint32_t debug_print(const std::string_view text)
 	return system_call(syscall::DEBUG_PRINT, reinterpret_cast<std::uintptr_t>(text.data()), text.size());
 }
 
+// For testing only, see DEBUG_SYMBOLS in qos/syscall.h
+inline std::uint32_t debug_symbols()
+{
+	return system_call(syscall::DEBUG_SYMBOLS);
+}
+
 } // namespace qos::user

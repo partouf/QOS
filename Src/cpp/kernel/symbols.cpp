@@ -4,6 +4,7 @@
 #include "qos/memory.h"
 #include "qos/paging.h"
 #include "qos/syscall.h"
+#include "qos/vga.h"
 
 #include <cstdint>
 #include <string_view>
@@ -81,6 +82,15 @@ std::uint32_t module_call(const qos::syscall::Frame &frame)
 		return qos::syscall::ERROR;
 	}
 	return item->invoke(words);
+}
+
+// A name's length as Itanium writes it: decimal, no leading zeros
+void print_length(const std::uint32_t length)
+{
+	if (length >= 10) {
+		print_length(length / 10);
+	}
+	vga_putchar(static_cast<char>('0' + length % 10));
 }
 
 // Take a <length><name> from the front of text (Itanium <source-name>):
@@ -166,6 +176,30 @@ QOS_CALL const module_api::Export *find(const Id id)
 QOS_CALL std::uint32_t count()
 {
 	return symbol_count;
+}
+
+QOS_CALL void print()
+{
+	for (std::uint32_t m = 0; m < module_count; ++m) {
+		const auto &module = *modules[m];
+		vga_print(module.name.view());
+		vga_println(":");
+		for (Id id = 0; id < symbol_count; ++id) {
+			if (table[id].module != &module) {
+				continue;
+			}
+			const auto &item = *table[id].item;
+			vga_print("  0x");
+			vga_printhex(id, 2);
+			vga_print(" _ZN");
+			print_length(module.name.length);
+			vga_print(module.name.view());
+			print_length(item.name.length);
+			vga_print(item.name.view());
+			vga_putchar('E');
+			vga_println(item.parameters.view());
+		}
+	}
 }
 
 QOS_CALL void init()

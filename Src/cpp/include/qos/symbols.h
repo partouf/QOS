@@ -173,6 +173,10 @@ QOS_CALL const module_api::Export *find(Id id);
 // Number of registered symbols (Ids 0 .. count() - 1)
 QOS_CALL std::uint32_t count();
 
+// For debugging: print every registered module and its exports, one line
+// each, "  0x00 _ZN7testmod3addEjj" (Id, mangled name)
+QOS_CALL void print();
+
 // Install the INT 0x81 gate (DPL 3) and fill the trampoline page with int3
 // (0xCC): a call to an Id that doesn't exist yet traps
 QOS_CALL void init();

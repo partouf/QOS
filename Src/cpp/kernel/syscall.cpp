@@ -72,6 +72,10 @@ QOS_C_CALL void syscall_handler(qos::syscall::Frame *frame)
 	case DEBUG_PRINT:
 		frame->eax = debug_print(frame->ebx, frame->ecx);
 		break;
+	case DEBUG_SYMBOLS:
+		qos::symbols::print();
+		frame->eax = qos::symbols::count();
+		break;
 	default:
 		frame->eax = ERROR;
 		break;

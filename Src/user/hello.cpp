@@ -10,5 +10,6 @@ using namespace std::literals;
 extern "C" [[noreturn]] void _start()
 {
 	qos::user::debug_print("hello from a program on disk\n"sv);
+	qos::user::debug_symbols();
 	qos::user::exit(testmod::add(2, 5));
 }
