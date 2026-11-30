@@ -17,13 +17,16 @@ const std::uint32_t five = testmod::add(2, 3);	// runs before main()
 
 int main()
 {
+	int totalsize = 0;
 	qos::user::debug_print("hello from a program on disk\n"sv);
 	qos::user::debug_print("files:"sv);
 	for (const auto &entry : std::filesystem::directory_iterator{""}) {
 		qos::user::debug_print(" "sv);
 		qos::user::debug_print(entry.path().native());
 		// qos::user::debug_print(fmt::format(" ({} bytes)", entry.file_size()));
+		totalsize += static_cast<int>(entry.file_size());
 	}
 	qos::user::debug_print("\n"sv);
-	return static_cast<int>(testmod::add(five, 2));
+	// return static_cast<int>(testmod::add(five, 2));
+	return totalsize;
 }
