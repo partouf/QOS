@@ -24,6 +24,12 @@ public:
 	bool open(std::string_view path, File &file) override;
 	bool read(const File &file, void *buffer) override;
 
+	// Read up to count bytes from offset into buffer; done says how many
+	// (fewer at the end of the file, 0 from its end on). False if the
+	// device fails. Whole sectors go straight into buffer, partial ones
+	// through block_, so nothing outside [buffer, buffer + done) is written.
+	bool read(const File &file, std::uint32_t offset, void *buffer, std::uint32_t count, std::uint32_t &done);
+
 	// Entry index of directory's file table ("" is the root); false past
 	// the last one or if there is no such directory
 	bool entry(std::string_view directory, std::uint32_t index, fs::FileEntry &entry);

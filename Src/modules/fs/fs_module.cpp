@@ -109,6 +109,29 @@ std::uint32_t fs::size(const std::string_view path)
 	return file != nullptr ? file->size : NO_SIZE;
 }
 
+std::uint32_t fs::read(const std::string_view path, const std::uint32_t offset, const std::span<char> buffer)
+{
+	if (detail::disk != nullptr) {
+		qos::FileSystem::File file;
+		std::uint32_t done = 0;
+		if (!detail::disk->open(path, file)
+			|| !detail::disk->read(file, offset, buffer.data(), buffer.size(), done)) {
+			return NO_SIZE;
+		}
+		return done;
+	}
+	const auto *file = detail::find(path);
+	if (file == nullptr) {
+		return NO_SIZE;
+	}
+	if (offset >= file->size) {
+		return 0;
+	}
+	const std::uint32_t count = buffer.size() < file->size - offset ? buffer.size() : file->size - offset;
+	memcpy(buffer.data(), reinterpret_cast<const char *>(file->address) + offset, count);
+	return count;
+}
+
 // A directory's files; the root also lists the VDIR table's directories,
 // after its files (QOS directories hang off the root only)
 bool fs::entry(const std::string_view directory, const std::uint32_t index, const std::span<char> out)
@@ -158,6 +181,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<fs::exists>("exists"),
 	qos::module_api::export_function<fs::type>("type"),
 	qos::module_api::export_function<fs::size>("size"),
+	qos::module_api::export_function<fs::read>("read"),
 	qos::module_api::export_function<static_cast<bool (*)(std::string_view, std::uint32_t, std::span<char>)>(fs::entry)>("entry"),
 };
 

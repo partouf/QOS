@@ -39,6 +39,13 @@ Type type(std::string_view path);
 // fs::size(path) -> the file's size in bytes, NO_SIZE if there's no such file
 std::uint32_t size(std::string_view path);
 
+// fs::read(path, offset, buffer) -> how many bytes of the file from offset
+// were read into buffer: up to buffer.size(), fewer at the end of the
+// file, 0 from its end on; NO_SIZE if there is no such file or reading
+// fails. Stateless (like POSIX pread): no open or close, every call finds
+// the file by its path.
+std::uint32_t read(std::string_view path, std::uint32_t offset, std::span<char> buffer);
+
 // One entry of a directory, as fs::entry fills it
 struct Entry {
 	Type type;

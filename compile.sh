@@ -210,6 +210,10 @@ build_program() {
 echo Programs
 build_program hello Src/user/hello
 build_program ls Src/user/ls
+build_program motd Src/user/motd
+
+# Data files are stored as they are
+cp Src/motd.txt Output/motd.txt.prt
 
 # Hello follows QKernel on the disk.
 HELLO_SECTOR=$((QKERNEL_SECTOR + QKERNEL_SECTORS))
@@ -261,6 +265,20 @@ if [ "$LS_SIZE" -gt 65535 ]; then
 	exit 1
 fi
 
+# motd (built above) and the text file motd.txt follow ls
+MOTD_SECTOR=$((LS_SECTOR + LS_SECTORS))
+sectors motd
+MOTD_SIZE=$size; MOTD_SECTORS=$count
+echo "  motd: $MOTD_SIZE bytes, $MOTD_SECTORS sectors from sector $MOTD_SECTOR"
+MOTDTXT_SECTOR=$((MOTD_SECTOR + MOTD_SECTORS))
+sectors motd.txt
+MOTDTXT_SIZE=$size; MOTDTXT_SECTORS=$count
+echo "  motd.txt: $MOTDTXT_SIZE bytes, $MOTDTXT_SECTORS sectors from sector $MOTDTXT_SECTOR"
+if [ "$MOTD_SIZE" -gt 65535 ] || [ "$MOTDTXT_SIZE" -gt 65535 ]; then
+	echo "error: motd or motd.txt is larger than the QOS format allows (65535)" >&2
+	exit 1
+fi
+
 echo Root directory
 $NASM $INC \
 	-DQCORE2_SECTOR=$QCORE2_SECTOR -DQCORE2_SECTORS=$QCORE2_SECTORS -DQCORE2_SIZE=$QCORE2_SIZE \
@@ -270,12 +288,14 @@ $NASM $INC \
 	-DFSMOD_SECTOR=$FSMOD_SECTOR -DFSMOD_SECTORS=$FSMOD_SECTORS -DFSMOD_SIZE=$FSMOD_SIZE \
 	-DATAMOD_SECTOR=$ATAMOD_SECTOR -DATAMOD_SECTORS=$ATAMOD_SECTORS -DATAMOD_SIZE=$ATAMOD_SIZE \
 	-DLS_SECTOR=$LS_SECTOR -DLS_SECTORS=$LS_SECTORS -DLS_SIZE=$LS_SIZE \
+	-DMOTD_SECTOR=$MOTD_SECTOR -DMOTD_SECTORS=$MOTD_SECTORS -DMOTD_SIZE=$MOTD_SIZE \
+	-DMOTDTXT_SECTOR=$MOTDTXT_SECTOR -DMOTDTXT_SECTORS=$MOTDTXT_SECTORS -DMOTDTXT_SIZE=$MOTDTXT_SIZE \
 	Src/root.asm -o Output/root.prt
 
 
 echo Combine parts
 cd Output
-cat boot.prt vdir.prt root.prt bindir.prt moddir.prt corefile.prt corestg2.prt qkernel.prt hello.prt testmod.prt fs.prt ata.prt ls.prt > qos.img
+cat boot.prt vdir.prt root.prt bindir.prt moddir.prt corefile.prt corestg2.prt qkernel.prt hello.prt testmod.prt fs.prt ata.prt ls.prt motd.prt motd.txt.prt > qos.img
 cp qos.img floppy.img
 truncate -s 1474560 floppy.img
 cd ..

@@ -225,5 +225,6 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 
 	install_modules();
 	print_disks();
+	run_program("motd"sv);
 	run_program("ls"sv);
 }

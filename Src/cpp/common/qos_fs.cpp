@@ -60,6 +60,40 @@ bool QosFs::open(const std::string_view path, File &file)
 		&& find_file(table_sector, path.substr(slash + 1), file);
 }
 
+bool QosFs::read(const File &file, std::uint32_t offset, void *buffer, std::uint32_t count, std::uint32_t &done)
+{
+	done = 0;
+	if (offset >= file.size) {
+		return true;
+	}
+	if (count > file.size - offset) {
+		count = file.size - offset;
+	}
+	auto *out = static_cast<std::uint8_t *>(buffer);
+	while (done < count) {
+		const std::uint32_t block = file.location + offset / fs::SECTOR_SIZE;
+		const std::uint32_t within = offset % fs::SECTOR_SIZE;
+		const std::uint32_t left = count - done;
+		if (within == 0 && left >= fs::SECTOR_SIZE) {
+			const std::uint32_t blocks = left / fs::SECTOR_SIZE;
+			if (!device_.read(block, blocks, out + done)) {
+				return false;
+			}
+			done += blocks * fs::SECTOR_SIZE;
+			offset += blocks * fs::SECTOR_SIZE;
+		} else {
+			if (!device_.read(block, 1, block_)) {
+				return false;
+			}
+			const std::uint32_t part = fs::SECTOR_SIZE - within < left ? fs::SECTOR_SIZE - within : left;
+			memcpy(out + done, block_ + within, part);
+			done += part;
+			offset += part;
+		}
+	}
+	return true;
+}
+
 bool QosFs::entry(const std::string_view directory, const std::uint32_t index, fs::FileEntry &entry)
 {
 	std::uint16_t table_sector = fs::SECTOR_ROOT;
