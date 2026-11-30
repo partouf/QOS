@@ -156,6 +156,15 @@ constexpr std::uintptr_t trampoline_address(const Id id)
 static_assert(make_trampoline(0x12345678) == Trampoline{0xB8, 0x78, 0x56, 0x34, 0x12, 0xCD, 0x81, 0xC3});
 static_assert(trampoline_address(3) == 0xDFF00018);
 
+// An import that no module exports: its mangled name, cut off at
+// MAX_MANGLED_NAME (for messages)
+struct Unresolved {
+	char name[MAX_MANGLED_NAME];
+	std::uint32_t length;
+
+	constexpr std::string_view view() const { return {name, length}; }
+};
+
 // Register every export of a module that passed the checks of step 2
 // (module::describe): all or nothing, each export gets the next Id. False
 // if a module with that name is registered, or the registry is full.
@@ -169,6 +178,14 @@ QOS_CALL Id lookup(std::string_view mangled);
 
 // The export with this Id, nullptr if there is none
 QOS_CALL const module_api::Export *find(Id id);
+
+// The address of the exported function itself (Export::address, asked
+// once at registration), for direct calls from ring 0; nullptr if no such Id
+QOS_CALL const void *function(Id id);
+
+// Whether the export is for modules and the kernel only (MODULES_ONLY):
+// programs may not import it or call it through INT 0x81
+QOS_CALL bool modules_only(Id id);
 
 // Number of registered symbols (Ids 0 .. count() - 1)
 QOS_CALL std::uint32_t count();

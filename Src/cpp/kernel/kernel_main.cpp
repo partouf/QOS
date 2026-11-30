@@ -7,6 +7,7 @@
 #include "qos/idt.h"
 #include "qos/kernel_layout.h"
 #include "qos/module.h"
+#include "qos/modules/ata.h"
 #include "qos/paging.h"
 #include "qos/program.h"
 #include "qos/symbols.h"
@@ -14,6 +15,7 @@
 #include "qos/vga.h"
 
 #include <cstdint>
+#include <span>
 #include <string_view>
 
 using namespace std::literals;
@@ -108,7 +110,13 @@ bool install_module(const std::string_view name)
 		return false;
 	}
 	qos::module::Module module;
-	if (!qos::module::load(reinterpret_cast<const void *>(file->address), file->size, module)) {
+	qos::symbols::Unresolved unresolved;
+	if (!qos::module::load(reinterpret_cast<const void *>(file->address), file->size, module, unresolved)) {
+		if (unresolved.length != 0) {
+			vga_print(name);
+			vga_print(": unresolved import "sv);
+			vga_println(unresolved.view());
+		}
 		return false;
 	}
 	const auto *info = qos::module::describe(module);
@@ -126,14 +134,44 @@ bool install_module(const std::string_view name)
 	return true;
 }
 
-// Install the modules; programs call their exports
+// Install the modules (a module's imports must be installed before it);
+// programs call their exports
 void install_modules()
 {
-	for (const auto name : {"testmod"sv, "fs"sv}) {
+	for (const auto name : {"testmod"sv, "ata"sv, "fs"sv}) {
 		if (!install_module(name)) {
 			vga_print(name);
 			vga_println(": not installed"sv);
 		}
+	}
+}
+
+// The ATA disks the module ata found, by calling its exports directly
+// (ring 0 to ring 0: the registered function itself)
+void print_disks()
+{
+	const auto sectors = reinterpret_cast<decltype(ata::sectors) *>(
+		qos::symbols::function(qos::symbols::lookup("_ZN3ata7sectorsEj"sv)));
+	const auto model = reinterpret_cast<decltype(ata::model) *>(
+		qos::symbols::function(qos::symbols::lookup("_ZN3ata5modelEjSt4spanIcLj4294967295EE"sv)));
+	if (sectors == nullptr || model == nullptr) {
+		return;
+	}
+	constexpr std::string_view NAMES[] = {"primary master", "primary slave", "secondary master", "secondary slave"};
+	for (std::uint32_t disk = 0; disk < 4; ++disk) {
+		const auto count = sectors(disk);
+		if (count == 0) {
+			continue;
+		}
+		char text[40];
+		const std::uint32_t length = model(disk, std::span<char>{text, sizeof(text)});
+		vga_print("ATA "sv);
+		vga_print(NAMES[disk]);
+		vga_print(": "sv);
+		vga_print(std::string_view{text, length < sizeof(text) ? length : sizeof(text)});
+		vga_print(", 0x"sv);
+		vga_printhex(count, 8);
+		vga_println(" sectors"sv);
 	}
 }
 
@@ -175,5 +213,6 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	print_memory();
 
 	install_modules();
+	print_disks();
 	run_program();
 }

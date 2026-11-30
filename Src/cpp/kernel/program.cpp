@@ -115,7 +115,7 @@ bool bind_table(const elf::ProgramHeader *headers, const std::uint32_t count, co
 			return false;	// not terminated inside the table
 		}
 		const auto id = symbols::lookup(std::string_view{name, length});
-		if (id == symbols::NONE) {
+		if (id == symbols::NONE || symbols::modules_only(id)) {	// not for programs
 			// copied now: the program's memory goes away with its space
 			failure.import_length = length < sizeof(failure.import) ? length : sizeof(failure.import);
 			memcpy(failure.import, name, failure.import_length);

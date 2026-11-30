@@ -104,7 +104,7 @@ struct Name {
 };
 
 // Layout version of ModuleInfo / Export, checked by the loader
-constexpr std::uint32_t VERSION = 3;
+constexpr std::uint32_t VERSION = 4;
 constexpr std::uint32_t MAGIC = 0x444F4D51;	// "QMOD" in memory
 
 // The most argument words an export can take (a UserBuffer takes two)
@@ -141,11 +141,25 @@ struct UserBuffer {
 // each (Signature::count of them), returns the export's result (0 for void)
 using Invoker = std::uint32_t (*)(const std::uint32_t *words);
 
+// The address of the exported function itself, for callers in ring 0
+// (other modules, the kernel), which call it directly with the System V
+// convention. A function rather than a value because a function's address
+// can't be turned into a pointer in a constant expression.
+using Address = const void *(*)();
+
+// Export::flags
+// Callable by modules and the kernel only: programs can't import it,
+// LOOKUP doesn't find it for them and INT 0x81 refuses it (e.g. raw disk
+// access, which would bypass the file system's rules)
+constexpr std::uint32_t MODULES_ONLY = 1u << 0;
+
 struct Export {
 	Name name;		// without the module name: "add"
 	Name parameters;	// Itanium-mangled parameter types: "jj"
 	Signature signature;
-	Invoker invoke;
+	std::uint32_t flags;	// MODULES_ONLY
+	Invoker invoke;		// for programs (INT 0x81): checked argument words
+	Address address;	// for modules and the kernel: the function itself
 };
 
 // ModuleInfo::flags
@@ -414,6 +428,8 @@ struct Function<F, Result (*)(Parameters...)> {
 		}
 	}
 
+	static const void *address() { return reinterpret_cast<const void *>(F); }
+
 	static std::uint32_t invoke(const std::uint32_t *words)
 	{
 		return call(words, std::index_sequence_for<Parameters...>{});
@@ -425,13 +441,13 @@ struct Function<F, Result (*)(Parameters...)> {
 // An Export for function F under name: signature and invoker derived from
 // F's type at compile time
 template <auto F>
-consteval Export export_function(const Name name)
+consteval Export export_function(const Name name, const std::uint32_t flags = 0)
 {
 	if (!valid_name(name, MAX_EXPORT_NAME)) {
 		export_name_must_be_lowercase();
 	}
 	return Export{name, Name{detail::Function<F>::MANGLED.text, detail::Function<F>::MANGLED.length},
-		detail::Function<F>::signature(), &detail::Function<F>::invoke};
+		detail::Function<F>::signature(), flags, &detail::Function<F>::invoke, &detail::Function<F>::address};
 }
 
 } // namespace qos::module_api

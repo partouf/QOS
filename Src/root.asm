@@ -3,18 +3,18 @@
 ; ROOT Directory Index Prefix (S3)
 ;
 ; File table of the root directory (FS_FILE_TABLE, see fs.inc).
-; QCORE2_*, QKERNEL_*, HELLO_*, TESTMOD_* and FSMOD_* (sector, sectors, size) come from
+; QCORE2_*, QKERNEL_*, HELLO_*, TESTMOD_*, FSMOD_* and ATAMOD_* (sector, sectors, size) come from
 ; compile.sh, which measures the files after linking them.
 ;------------------------
 
 %include	"fs.inc"
 
-%ifndef FSMOD_SECTORS
-%error "QCORE2_* / QKERNEL_* / HELLO_* / TESTMOD_* / FSMOD_* not defined: build with compile.sh"
+%ifndef ATAMOD_SECTORS
+%error "QCORE2_* / QKERNEL_* / HELLO_* / TESTMOD_* / FSMOD_* / ATAMOD_* not defined: build with compile.sh"
 %endif
 
 istruc FS_FILE_TABLE
-	at FS_FILE_TABLE.file_count,	DB 7
+	at FS_FILE_TABLE.file_count,	DB 8
 iend
 
 ;	name		attributes	sector		span		offset	size
@@ -25,6 +25,7 @@ FS_FILE	'QKernel',	FS_ATTR_CORE,	QKERNEL_SECTOR,	QKERNEL_SECTORS, 0,	QKERNEL_SIZ
 FS_FILE	'Hello',	0,		HELLO_SECTOR,	HELLO_SECTORS,	0,	HELLO_SIZE	; user program (ELF), loaded by stage 2
 FS_FILE	'testmod',	0,		TESTMOD_SECTOR,	TESTMOD_SECTORS, 0,	TESTMOD_SIZE	; ring 0 module (PIE), loaded by stage 2
 FS_FILE	'fs',		0,		FSMOD_SECTOR,	FSMOD_SECTORS,	0,	FSMOD_SIZE	; ring 0 module (PIE), loaded by stage 2
+FS_FILE	'ata',		0,		ATAMOD_SECTOR,	ATAMOD_SECTORS,	0,	ATAMOD_SIZE	; ring 0 module (PIE), loaded by stage 2
 
 
 times 512-($-$$)	DB 0

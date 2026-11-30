@@ -2,8 +2,11 @@
 # Boot Output/floppy.img in QEMU with KVM (the real CPU, so segment limits
 # and descriptor checks are enforced, unlike QEMU's default emulator).
 #
-# usage: ./run.sh [--build] [--headless FILE] [--gdb] [-- QEMU ARGS...]
+# usage: ./run.sh [--build] [--ide] [--headless FILE] [--gdb] [-- QEMU ARGS...]
 #   --build          run compile.sh first
+#   --ide            boot the image as an IDE hard disk (primary master,
+#                    boot drive 0x80) instead of a floppy; QKernel's ATA
+#                    driver then finds it
 #   --headless FILE  no window: boot, wait $WAIT seconds (default 3), save
 #                    a screenshot to FILE (.png if ImageMagick's convert is
 #                    installed, otherwise .ppm), print the CPU registers, quit
@@ -23,11 +26,13 @@ QEMU=${QEMU:-qemu-system-i386}
 WAIT=${WAIT:-3}
 
 build=0
+ide=0
 headless=""
 gdb=0
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--build)    build=1; shift ;;
+	--ide)      ide=1; shift ;;
 	--headless) headless=$2; shift 2 ;;
 	--gdb)      gdb=1; shift ;;
 	--)         shift; break ;;
@@ -69,8 +74,12 @@ for var in GTK_PATH GTK_EXE_PREFIX GTK_IM_MODULE_FILE GIO_MODULE_DIR \
 	esac
 done
 
-set -- -enable-kvm -no-reboot \
-	-drive "file=$IMG,format=raw,if=floppy" -boot a "$@"
+if [ $ide -eq 1 ]; then
+	set -- -drive "file=$IMG,format=raw,if=ide" -boot c "$@"
+else
+	set -- -drive "file=$IMG,format=raw,if=floppy" -boot a "$@"
+fi
+set -- -enable-kvm -no-reboot "$@"
 
 if [ $gdb -eq 1 ]; then
 	set -- "$@" -S -gdb tcp::1234

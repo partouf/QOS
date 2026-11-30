@@ -77,7 +77,9 @@ link_program() {
 # headers call them, e.g. std::string_view's ==), compiled
 # position-independent (-fPIE) and linked as a self-contained PIE (no libraries, entry
 # qos_module), stripped to Output/NAME.prt. QKernel's loader
-# (qos::module) relocates it and refuses anything not self-contained.
+# (qos::module) relocates it. A module that uses another module's exports
+# is linked against that module's import library (LINK_EXTRA, with -z now);
+# the loader binds those imports straight to the exported functions.
 #
 # Also writes the module's import library Output/libNAME.so (soname NAME),
 # which programs link against: a stub shared library that only defines
@@ -104,7 +106,7 @@ link_module() {
 	# shellcheck disable=SC2086
 	$LD -m elf_i386 -pie --no-dynamic-linker -z separate-code -z noexecstack \
 		-e qos_module -Map "Output/$name.map" \
-		--gc-sections --print-gc-sections -o "Output/$name.elf" $objs 2> "Output/$name.gc" ||
+		--gc-sections --print-gc-sections -o "Output/$name.elf" $objs $LINK_EXTRA 2> "Output/$name.gc" ||
 		{ cat "Output/$name.gc" >&2; exit 1; }
 	$OBJDUMP -d -M intel -C "Output/$name.elf" > "Output/$name.lst"
 	$STRIP --strip-all "Output/$name.elf" -o "Output/$name.prt"
@@ -176,7 +178,8 @@ fi
 # Modules are built first: programs link against their import libraries
 echo Modules
 link_module testmod Src/modules/testmod
-link_module fs Src/modules/fs
+link_module ata Src/modules/ata
+LINK_EXTRA="-z now --hash-style=sysv --as-needed Output/libata.so" link_module fs Src/modules/fs
 
 # Programs are compiled hosted (QOS_PROGRAM_FLAGS, see tools/cxxflags.sh),
 # get the runtime (crt0, heap, the std::__throw_* functions) and their own
@@ -187,7 +190,7 @@ link_module fs Src/modules/fs
 # executables (PT_DYNAMIC), no interpreter, every import bound at load
 # (-z now), DT_NEEDED only for the modules a program uses (--as-needed)
 echo Programs
-COMPILE_FLAGS="$QOS_PROGRAM_FLAGS" COMPILE_EXTRA="-I$ROOT/Src/user/include" LINK_EXTRA="--no-dynamic-linker -z now --hash-style=sysv --as-needed Output/libtestmod.so Output/libfs.so" \
+COMPILE_FLAGS="$QOS_PROGRAM_FLAGS" COMPILE_EXTRA="-I$ROOT/Src/user/include" LINK_EXTRA="--no-dynamic-linker -z now --hash-style=sysv --as-needed Output/libtestmod.so Output/libata.so Output/libfs.so" \
 	link_program hello - Src/user/user.ld Src/user Src/user/runtime Src/cpp/common/memory.cpp Src/cpp/common/string.cpp
 
 # Programs are stored as (stripped) ELF files, not flat binaries: QKernel's
@@ -222,6 +225,16 @@ if [ "$FSMOD_SIZE" -gt 65535 ]; then
 	exit 1
 fi
 
+# ata (built above) follows fs
+ATAMOD_SECTOR=$((FSMOD_SECTOR + FSMOD_SECTORS))
+sectors ata
+ATAMOD_SIZE=$size; ATAMOD_SECTORS=$count
+echo "  ata: $ATAMOD_SIZE bytes, $ATAMOD_SECTORS sectors from sector $ATAMOD_SECTOR"
+if [ "$ATAMOD_SIZE" -gt 65535 ]; then
+	echo "error: ata is $ATAMOD_SIZE bytes, the QOS format allows 65535" >&2
+	exit 1
+fi
+
 echo Root directory
 $NASM $INC \
 	-DQCORE2_SECTOR=$QCORE2_SECTOR -DQCORE2_SECTORS=$QCORE2_SECTORS -DQCORE2_SIZE=$QCORE2_SIZE \
@@ -229,12 +242,13 @@ $NASM $INC \
 	-DHELLO_SECTOR=$HELLO_SECTOR -DHELLO_SECTORS=$HELLO_SECTORS -DHELLO_SIZE=$HELLO_SIZE \
 	-DTESTMOD_SECTOR=$TESTMOD_SECTOR -DTESTMOD_SECTORS=$TESTMOD_SECTORS -DTESTMOD_SIZE=$TESTMOD_SIZE \
 	-DFSMOD_SECTOR=$FSMOD_SECTOR -DFSMOD_SECTORS=$FSMOD_SECTORS -DFSMOD_SIZE=$FSMOD_SIZE \
+	-DATAMOD_SECTOR=$ATAMOD_SECTOR -DATAMOD_SECTORS=$ATAMOD_SECTORS -DATAMOD_SIZE=$ATAMOD_SIZE \
 	Src/root.asm -o Output/root.prt
 
 
 echo Combine parts
 cd Output
-cat boot.prt vdir.prt root.prt bindir.prt moddir.prt corefile.prt corestg2.prt qkernel.prt hello.prt testmod.prt fs.prt > qos.img
+cat boot.prt vdir.prt root.prt bindir.prt moddir.prt corefile.prt corestg2.prt qkernel.prt hello.prt testmod.prt fs.prt ata.prt > qos.img
 cp qos.img floppy.img
 truncate -s 1474560 floppy.img
 cd ..

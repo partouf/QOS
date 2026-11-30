@@ -31,6 +31,7 @@
 
 #include "qos/qos.h"
 #include "qos/module_api.h"
+#include "qos/symbols.h"
 
 #include <cstdint>
 
@@ -42,7 +43,9 @@ struct Module {
 	std::uintptr_t entry;
 };
 
-QOS_CALL bool load(const void *image, std::uint32_t size, Module &module);
+// False if the image isn't an acceptable module, an import isn't
+// registered (unresolved names it) or memory runs out
+QOS_CALL bool load(const void *image, std::uint32_t size, Module &module, symbols::Unresolved &unresolved);
 // Call the module's qos_module() and check the ModuleInfo it returns;
 // nullptr if anything in it is wrong
 QOS_CALL const module_api::ModuleInfo *describe(const Module &module);

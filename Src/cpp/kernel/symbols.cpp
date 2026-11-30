@@ -25,6 +25,7 @@ std::uint32_t module_count;
 struct Symbol {
 	const module_api::ModuleInfo *module;
 	const module_api::Export *item;
+	const void *function;	// item->address(), asked once
 };
 Symbol table[MAX_SYMBOLS];
 std::uint32_t symbol_count;
@@ -76,7 +77,7 @@ std::uint32_t module_call(const qos::syscall::Frame &frame)
 		return qos::syscall::ERROR;	// from ring 0: no user stack to read
 	}
 	const auto *item = qos::symbols::find(frame.eax);
-	if (item == nullptr) {
+	if (item == nullptr || qos::symbols::modules_only(frame.eax)) {
 		return qos::syscall::ERROR;
 	}
 	// The arguments start just above the trampoline's return address. They
@@ -155,7 +156,7 @@ QOS_CALL bool register_module(const module_api::ModuleInfo &info)
 	modules[module_count++] = &info;
 	for (std::uint32_t i = 0; i < info.export_count; ++i) {
 		const Id id = symbol_count++;
-		table[id] = Symbol{&info, &info.exports[i]};
+		table[id] = Symbol{&info, &info.exports[i], info.exports[i].address()};
 		const auto code = make_trampoline(id);
 		memcpy(&trampoline_page.bytes[id * TRAMPOLINE_SIZE], code.data(), code.size());
 	}
@@ -181,6 +182,16 @@ QOS_CALL Id lookup(const std::string_view mangled)
 QOS_CALL const module_api::Export *find(const Id id)
 {
 	return id < symbol_count ? table[id].item : nullptr;
+}
+
+QOS_CALL const void *function(const Id id)
+{
+	return id < symbol_count ? table[id].function : nullptr;
+}
+
+QOS_CALL bool modules_only(const Id id)
+{
+	return id < symbol_count && (table[id].item->flags & module_api::MODULES_ONLY) != 0;
 }
 
 QOS_CALL std::uint32_t count()

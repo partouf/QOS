@@ -35,7 +35,7 @@ std::uint32_t lookup(const std::uint32_t pointer, const std::uint32_t length)
 	}
 	memcpy(name, reinterpret_cast<const void *>(pointer), length);
 	const auto id = qos::symbols::lookup(std::string_view{name, length});
-	return id == qos::symbols::NONE ? qos::syscall::ERROR : id;
+	return id == qos::symbols::NONE || qos::symbols::modules_only(id) ? qos::syscall::ERROR : id;
 }
 
 std::uint32_t debug_print(const std::uint32_t pointer, const std::uint32_t length)

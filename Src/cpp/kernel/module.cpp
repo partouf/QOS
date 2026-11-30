@@ -4,6 +4,8 @@
 #include "qos/frames.h"
 #include "qos/memory.h"
 #include "qos/paging.h"
+#include "qos/string.h"
+#include "qos/symbols.h"
 
 #include <cstdint>
 
@@ -82,8 +84,61 @@ void make_read_only(const std::uintptr_t start, const std::uintptr_t end)
 	}
 }
 
-// Apply the module's relocations; false if it isn't self-contained
-bool relocate(const std::uintptr_t base, const std::uint32_t size, const elf::ProgramHeader &dynamic)
+// Apply one relocation table. R_386_RELATIVE: word += base. R_386_JUMP_SLOT
+// / R_386_GLOB_DAT of an undefined symbol (an import from another module):
+// word = the address of that module's exported function, a direct call in
+// ring 0. Anything else refuses the module.
+bool apply(const std::uintptr_t base, const std::uint32_t size, const std::uint32_t table, const std::uint32_t table_size,
+	const std::uint32_t symtab, const std::uint32_t strtab, const std::uint32_t strsz, symbols::Unresolved &unresolved)
+{
+	if (table_size == 0) {
+		return true;
+	}
+	if (table_size % sizeof(elf::Relocation) != 0 || std::uint64_t{table} + table_size > size) {
+		return false;
+	}
+	const auto *relocations = reinterpret_cast<const elf::Relocation *>(base + table);
+	for (std::uint32_t i = 0; i < table_size / sizeof(elf::Relocation); ++i) {
+		const auto &r = relocations[i];
+		if (r.offset % 4 != 0 || std::uint64_t{r.offset} + 4 > size) {
+			return false;
+		}
+		auto &word = *reinterpret_cast<std::uint32_t *>(base + r.offset);
+		const std::uint32_t type = r.info & 0xFF;
+		if (type == elf::R_386_RELATIVE && (r.info >> 8) == 0) {
+			word += base;
+			continue;
+		}
+		if (type != elf::R_386_JUMP_SLOT && type != elf::R_386_GLOB_DAT) {
+			return false;
+		}
+		const std::uint64_t entry = std::uint64_t{symtab} + std::uint64_t{r.info >> 8} * sizeof(elf::Symbol);
+		if ((r.info >> 8) == 0 || entry + sizeof(elf::Symbol) > size) {
+			return false;
+		}
+		const auto &symbol = *reinterpret_cast<const elf::Symbol *>(base + static_cast<std::uintptr_t>(entry));
+		if (symbol.section != elf::SHN_UNDEF || symbol.name >= strsz || std::uint64_t{strtab} + strsz > size) {
+			return false;
+		}
+		const auto *name = reinterpret_cast<const char *>(base + strtab + symbol.name);
+		const auto room = strsz - symbol.name;
+		const auto length = qos::strnlen(name, room);
+		const auto id = length < room ? symbols::lookup(std::string_view{name, length}) : symbols::NONE;
+		if (id == symbols::NONE) {
+			unresolved.length = length < sizeof(unresolved.name) ? length : sizeof(unresolved.name);
+			memcpy(unresolved.name, name, unresolved.length);
+			return false;
+		}
+		word = reinterpret_cast<std::uint32_t>(symbols::function(id));
+	}
+	return true;
+}
+
+// Apply the module's relocations; false if it isn't acceptable. Imports
+// (DT_NEEDED, DT_JMPREL) are bound to registered exports; initialisers and
+// text relocations are refused.
+bool relocate(const std::uintptr_t base, const std::uint32_t size, const elf::ProgramHeader &dynamic,
+	symbols::Unresolved &unresolved)
 {
 	if (std::uint64_t{dynamic.vaddr} + dynamic.memsz > size) {
 		return false;
@@ -91,41 +146,40 @@ bool relocate(const std::uintptr_t base, const std::uint32_t size, const elf::Pr
 	const auto *entry = reinterpret_cast<const elf::Dynamic *>(base + dynamic.vaddr);
 	const auto count = dynamic.memsz / sizeof(elf::Dynamic);
 	std::uint32_t rel = 0, rel_size = 0, rel_entry = sizeof(elf::Relocation);
+	std::uint32_t jmprel = 0, jmprel_size = 0, plt_type = elf::DT_REL;
+	std::uint32_t symtab = 0, syment = sizeof(elf::Symbol), strtab = 0, strsz = 0;
 	for (std::uint32_t i = 0; i < count && entry[i].tag != elf::DT_NULL; ++i) {
+		const auto value = entry[i].value;
 		switch (entry[i].tag) {
-		case elf::DT_REL: rel = entry[i].value; break;
-		case elf::DT_RELSZ: rel_size = entry[i].value; break;
-		case elf::DT_RELENT: rel_entry = entry[i].value; break;
-		case elf::DT_NEEDED:
+		case elf::DT_REL: rel = value; break;
+		case elf::DT_RELSZ: rel_size = value; break;
+		case elf::DT_RELENT: rel_entry = value; break;
+		case elf::DT_JMPREL: jmprel = value; break;
+		case elf::DT_PLTRELSZ: jmprel_size = value; break;
+		case elf::DT_PLTREL: plt_type = value; break;
+		case elf::DT_SYMTAB: symtab = value; break;
+		case elf::DT_SYMENT: syment = value; break;
+		case elf::DT_STRTAB: strtab = value; break;
+		case elf::DT_STRSZ: strsz = value; break;
 		case elf::DT_INIT:
 		case elf::DT_INIT_ARRAY:
-		case elf::DT_JMPREL:
+		case elf::DT_PREINIT_ARRAY:
 		case elf::DT_TEXTREL:
-			return false;	// not self-contained
+		case elf::DT_RELA:
+			return false;
 		default:
-			break;
+			break;	// DT_NEEDED (the mangled names say which module), DT_HASH, ...
 		}
 	}
-	if (rel_size == 0) {
-		return true;
-	}
-	if (rel_entry != sizeof(elf::Relocation) || std::uint64_t{rel} + rel_size > size) {
+	if (rel_entry != sizeof(elf::Relocation) || syment != sizeof(elf::Symbol) || plt_type != elf::DT_REL) {
 		return false;
 	}
-
-	const auto *relocations = reinterpret_cast<const elf::Relocation *>(base + rel);
-	for (std::uint32_t i = 0; i < rel_size / sizeof(elf::Relocation); ++i) {
-		const auto &r = relocations[i];
-		if (r.info != elf::R_386_RELATIVE || std::uint64_t{r.offset} + 4 > size) {
-			return false;	// symbols or other types: not self-contained
-		}
-		*reinterpret_cast<std::uint32_t *>(base + r.offset) += base;
-	}
-	return true;
+	return apply(base, size, rel, rel_size, symtab, strtab, strsz, unresolved)
+		&& apply(base, size, jmprel, jmprel_size, symtab, strtab, strsz, unresolved);
 }
 
 bool load_at(const std::uint8_t *image, const std::uint32_t size, const elf::Header &header,
-	const std::uintptr_t base, const std::uint32_t span)
+	const std::uintptr_t base, const std::uint32_t span, symbols::Unresolved &unresolved)
 {
 	const auto *headers = reinterpret_cast<const elf::ProgramHeader *>(image + header.phoff);
 	const elf::ProgramHeader *dynamic = nullptr;
@@ -146,7 +200,7 @@ bool load_at(const std::uint8_t *image, const std::uint32_t size, const elf::Hea
 		memcpy(reinterpret_cast<void *>(base + segment.vaddr), image + segment.offset, segment.filesz);
 	}
 
-	if (dynamic != nullptr && !relocate(base, span, *dynamic)) {
+	if (dynamic != nullptr && !relocate(base, span, *dynamic, unresolved)) {
 		return false;
 	}
 
@@ -241,8 +295,9 @@ using namespace qos::module::detail;
 
 namespace qos::module {
 
-QOS_CALL bool load(const void *image, const std::uint32_t size, Module &module)
+QOS_CALL bool load(const void *image, const std::uint32_t size, Module &module, symbols::Unresolved &unresolved)
 {
+	unresolved.length = 0;
 	const auto &header = *static_cast<const elf::Header *>(image);
 	if (!elf::check_header(header, size, elf::TYPE_DYN)) {
 		return false;
@@ -255,7 +310,7 @@ QOS_CALL bool load(const void *image, const std::uint32_t size, Module &module)
 	}
 
 	const auto base = next_base;
-	if (!load_at(bytes, size, header, base, static_cast<std::uint32_t>(reserved))) {
+	if (!load_at(bytes, size, header, base, static_cast<std::uint32_t>(reserved), unresolved)) {
 		unmap_and_free(base, base + reserved);
 		return false;
 	}
@@ -278,7 +333,10 @@ QOS_CALL const module_api::ModuleInfo *describe(const Module &module)
 		const auto &item = info->exports[i];
 		if (!valid_name(module, item.name, module_api::MAX_EXPORT_NAME)
 			|| !valid_parameters(module, item.parameters) || !valid_signature(item.signature)
-			|| !inside(module, reinterpret_cast<const void *>(item.invoke), 1)) {
+			|| (item.flags & ~module_api::MODULES_ONLY) != 0
+			|| !inside(module, reinterpret_cast<const void *>(item.invoke), 1)
+			|| !inside(module, reinterpret_cast<const void *>(item.address), 1)
+			|| !inside(module, item.address(), 1)) {
 			return nullptr;
 		}
 		for (std::uint32_t j = 0; j < i; ++j) {
