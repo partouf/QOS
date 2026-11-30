@@ -9,8 +9,9 @@
 //                qos::usermode::run() returns the code. With no program
 //                running (called from the kernel itself) it returns ERROR.
 //   LOOKUP       EBX = name, ECX = length -> EAX = Id of the module
-//                export "module.export" (qos/symbols.h), or ERROR. Call
-//                it through INT 0x81 (qos::user::call).
+//                export with that Itanium-mangled name ("_ZN7testmod3addEjj",
+//                qos/symbols.h), or ERROR. Call it through INT 0x81
+//                (qos::user::call).
 //
 // Debug calls live in their own range and are not part of the interface
 // programs are meant to use:

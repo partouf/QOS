@@ -25,9 +25,9 @@
 // lies inside the module. The address range isn't reused after unload()
 // yet (only the frames are).
 //
-// Planned (design in qos/symbols.h): the loader registers the exports as
-// "module.export" symbols that user programs call through INT 0x81.
-// Modules that export stay loaded.
+// QKernel then registers the exports with qos::symbols (their mangled
+// names), which user programs call through INT 0x81. Modules that export
+// stay loaded.
 
 #include "qos/qos.h"
 #include "qos/module_api.h"

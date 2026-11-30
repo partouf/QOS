@@ -1,6 +1,7 @@
 // System calls (see qos/syscall.h)
 #include "qos/syscall.h"
 #include "qos/idt.h"
+#include "qos/memory.h"
 #include "qos/paging.h"
 #include "qos/symbols.h"
 #include "qos/usermode.h"
@@ -27,14 +28,11 @@ std::uint32_t exit(const std::uint32_t code)
 std::uint32_t lookup(const std::uint32_t pointer, const std::uint32_t length)
 {
 	// Copied first, so the program can't change it while it is compared
-	char name[qos::symbols::MAX_FULL_NAME];
+	char name[qos::symbols::MAX_MANGLED_NAME];
 	if (length > sizeof(name) || !qos::paging::user_readable(pointer, length)) {
 		return qos::syscall::ERROR;
 	}
-	const auto *text = reinterpret_cast<const char *>(pointer);
-	for (std::uint32_t i = 0; i < length; ++i) {
-		name[i] = text[i];
-	}
+	memcpy(name, reinterpret_cast<const void *>(pointer), length);
 	const auto id = qos::symbols::lookup(std::string_view{name, length});
 	return id == qos::symbols::NONE ? qos::syscall::ERROR : id;
 }

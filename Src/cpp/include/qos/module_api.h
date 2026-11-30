@@ -17,6 +17,8 @@
 //     before f runs (std::uint32_t, int, ... = VALUE; UserBuffer = a
 //     pointer + length that must lie in the caller's user memory; any other
 //     type doesn't compile)
+//   - the parameter part of f's Itanium-mangled name ("jj"), exactly as
+//     g++ writes it, so the kernel knows the export's full mangled name
 //   - invoke(): a small function generated in the module that takes the
 //     kernel's checked copy of the arguments as 32-bit words, turns them
 //     back into f's parameter types and calls f the normal C++ way. The
@@ -54,9 +56,12 @@
 //
 //   QOS_MODULE("testmod", testmod::detail::EXPORTS, nullptr, 0);
 //
-// User programs then reach them as "testmod.add" and "testmod.checksum":
-// the kernel puts the module's name in front, so a module can only ever
-// export under its own name.
+// A symbol is identified by its full Itanium-mangled name, the name a C++
+// program uses for the function testmod::add: _ZN7testmod3addEjj, built
+// from the module's name ("testmod"), the export's name ("add") and the
+// parameters ("jj"). The module's name always comes from ModuleInfo, so a
+// module can only ever export into its own namespace. Overloads are
+// separate symbols (add(int, int) would be _ZN7testmod3addEii).
 //
 // Everything here is constexpr: ModuleInfo and the export table end up in
 // the module's read-only data (RELRO after relocation), so not even the
@@ -74,7 +79,8 @@
 namespace qos::module_api {
 
 // A name with its length, both fixed at compile time: a Name can only be
-// made from a string literal (consteval), so its length is always right
+// made at compile time (consteval), from a string literal or from text
+// generated there (the mangled parameters), so its length is always right
 // and nothing ever has to count characters at run time. Our own type
 // rather than std::string_view, because ModuleInfo / Export are the
 // contract between separately built modules and the kernel, so their
@@ -88,11 +94,15 @@ struct Name {
 	{
 	}
 
+	consteval Name(const char *text, const std::uint32_t text_length) : data{text}, length{text_length}
+	{
+	}
+
 	constexpr std::string_view view() const { return {data, length}; }
 };
 
 // Layout version of ModuleInfo / Export, checked by the loader
-constexpr std::uint32_t VERSION = 1;
+constexpr std::uint32_t VERSION = 2;
 constexpr std::uint32_t MAGIC = 0x444F4D51;	// "QMOD" in memory
 
 // The most argument words an export can take (a UserBuffer takes two)
@@ -126,6 +136,7 @@ using Invoker = std::uint32_t (*)(const std::uint32_t *words);
 
 struct Export {
 	Name name;		// without the module name: "add"
+	Name parameters;	// Itanium-mangled parameter types: "jj"
 	Signature signature;
 	Invoker invoke;
 };
@@ -151,6 +162,7 @@ struct ModuleInfo {
 // file on disk has the same name as the module ("testmod").
 constexpr std::uint32_t MAX_MODULE_NAME = 15;	// "testmod"
 constexpr std::uint32_t MAX_EXPORT_NAME = 15;	// "checksum"
+constexpr std::uint32_t MAX_PARAMETERS = 64;	// mangled: "jj"
 
 constexpr bool valid_name(const Name name, const std::uint32_t max)
 {
@@ -181,11 +193,36 @@ consteval Name module_name(const Name name)
 
 namespace detail {
 
+// Itanium mangling of the built-in types exports may take; empty for any
+// other type. Enums aren't allowed: they would need their qualified name.
+template <typename T>
+consteval std::string_view builtin_code()
+{
+	if constexpr (std::is_same_v<T, bool>) { return "b"; }
+	else if constexpr (std::is_same_v<T, char>) { return "c"; }
+	else if constexpr (std::is_same_v<T, signed char>) { return "a"; }
+	else if constexpr (std::is_same_v<T, unsigned char>) { return "h"; }
+	else if constexpr (std::is_same_v<T, short>) { return "s"; }
+	else if constexpr (std::is_same_v<T, unsigned short>) { return "t"; }
+	else if constexpr (std::is_same_v<T, int>) { return "i"; }
+	else if constexpr (std::is_same_v<T, unsigned int>) { return "j"; }
+	else if constexpr (std::is_same_v<T, long>) { return "l"; }
+	else if constexpr (std::is_same_v<T, unsigned long>) { return "m"; }
+	else { return {}; }
+}
+
+// UserBuffer the first time in a mangled name, and every later time: a
+// substitution. In _ZN<module><export>E... the candidates are S_ = the
+// module's namespace, S0_ = qos, S1_ = qos::module_api, S2_ = UserBuffer,
+// whatever the names are (a module is always exactly one namespace).
+constexpr std::string_view USER_BUFFER_CODE = "N3qos10module_api10UserBufferE";
+constexpr std::string_view USER_BUFFER_AGAIN = "S2_";
+
 // How one parameter type maps to argument words
 template <typename T>
 struct Parameter {
-	static_assert((std::is_integral_v<T> || std::is_enum_v<T>) && sizeof(T) <= 4,
-		"export parameters: integers or enums of at most 32 bits, or qos::module_api::UserBuffer");
+	static_assert(!builtin_code<T>().empty(),
+		"export parameters: bool, char or an integer type of at most 32 bits (no enums), or qos::module_api::UserBuffer");
 	static constexpr std::uint32_t WORDS = 1;
 	static constexpr Arg KINDS[] = {Arg::VALUE};
 	static T read(const std::uint32_t *words) { return static_cast<T>(words[0]); }
@@ -218,8 +255,42 @@ template <auto F, typename Result, typename... Parameters>
 struct Function<F, Result (*)(Parameters...)> {
 	static_assert(valid_result<Result>(), "export results: void, or an integer or enum of at most 32 bits");
 
+	static_assert((!std::is_reference_v<Parameters> && ...), "export parameters are passed by value");
+
 	static constexpr std::uint32_t WORDS = (0 + ... + Parameter<std::remove_cvref_t<Parameters>>::WORDS);
 	static_assert(WORDS <= MAX_WORDS, "export takes too many argument words");
+
+	// The parameter part of the function's Itanium-mangled name, exactly
+	// as g++ writes it: "jj", "v" for none, "N3qos10module_api10UserBufferEjS2_"
+	struct Mangled {
+		char text[MAX_PARAMETERS];
+		std::uint32_t length;
+	};
+	static consteval Mangled mangle()
+	{
+		Mangled result{};
+		bool user_buffer_seen = false;
+		const auto append = [&](const std::string_view code) {
+			for (const char c : code) {
+				result.text[result.length++] = c;
+			}
+		};
+		if constexpr (sizeof...(Parameters) == 0) {
+			append("v");
+		} else {
+			(([&] {
+				using T = std::remove_cvref_t<Parameters>;
+				if constexpr (std::is_same_v<T, UserBuffer>) {
+					append(user_buffer_seen ? USER_BUFFER_AGAIN : USER_BUFFER_CODE);
+					user_buffer_seen = true;
+				} else {
+					append(builtin_code<T>());
+				}
+			})(), ...);
+		}
+		return result;
+	}
+	static constexpr Mangled MANGLED = mangle();
 
 	static consteval Signature signature()
 	{
@@ -273,7 +344,8 @@ consteval Export export_function(const Name name)
 	if (!valid_name(name, MAX_EXPORT_NAME)) {
 		export_name_must_be_lowercase();
 	}
-	return Export{name, detail::Function<F>::signature(), &detail::Function<F>::invoke};
+	return Export{name, Name{detail::Function<F>::MANGLED.text, detail::Function<F>::MANGLED.length},
+		detail::Function<F>::signature(), &detail::Function<F>::invoke};
 }
 
 } // namespace qos::module_api

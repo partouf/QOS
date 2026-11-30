@@ -1,6 +1,7 @@
 // The registry of symbols that modules export (see qos/symbols.h)
 #include "qos/symbols.h"
 #include "qos/idt.h"
+#include "qos/memory.h"
 #include "qos/paging.h"
 #include "qos/syscall.h"
 
@@ -68,13 +69,45 @@ std::uint32_t module_call(const qos::syscall::Frame &frame)
 	if (!qos::paging::user_readable(arguments, signature.count * 4)) {
 		return qos::syscall::ERROR;
 	}
-	for (std::uint32_t i = 0; i < signature.count; ++i) {
-		words[i] = reinterpret_cast<const std::uint32_t *>(arguments)[i];
-	}
+	memcpy(words, reinterpret_cast<const void *>(arguments), signature.count * sizeof(words[0]));
 	if (!check_arguments(signature, words)) {
 		return qos::syscall::ERROR;
 	}
 	return item->invoke(words);
+}
+
+// Take a <length><name> from the front of text (Itanium <source-name>):
+// decimal length without leading zeros, then that many characters
+bool take_source_name(std::string_view &text, std::string_view &name)
+{
+	std::uint32_t length = 0, digits = 0;
+	while (digits < text.size() && text[digits] >= '0' && text[digits] <= '9' && digits < 3) {
+		length = length * 10 + static_cast<std::uint32_t>(text[digits] - '0');
+		++digits;
+	}
+	if (digits == 0 || text[0] == '0' || length > text.size() - digits) {
+		return false;
+	}
+	name = text.substr(digits, length);
+	text.remove_prefix(digits + length);
+	return true;
+}
+
+// Split _ZN<module><export>E<parameters> into its three parts
+bool split(std::string_view mangled, std::string_view &module_name, std::string_view &export_name,
+	std::string_view &parameters)
+{
+	constexpr std::string_view PREFIX = "_ZN";
+	if (!mangled.starts_with(PREFIX)) {
+		return false;
+	}
+	mangled.remove_prefix(PREFIX.size());
+	if (!take_source_name(mangled, module_name) || !take_source_name(mangled, export_name)
+		|| !mangled.starts_with('E')) {
+		return false;
+	}
+	parameters = mangled.substr(1);
+	return true;
 }
 
 } // namespace qos::symbols::detail
@@ -83,9 +116,9 @@ using namespace qos::symbols::detail;
 
 namespace qos::symbols {
 
-// Export names are unique within a module (module::describe checks that),
-// so with a unique module name every "module.export" is unique too: only
-// the module name has to be compared.
+// Mangled names are unique within a module (module::describe checks
+// export name + parameters), so with a unique module name every full
+// mangled name is unique too: only the module name has to be compared.
 QOS_CALL bool register_module(const module_api::ModuleInfo &info)
 {
 	if (find_module(info.name.view()) != nullptr || module_count == MAX_MODULES
@@ -99,16 +132,16 @@ QOS_CALL bool register_module(const module_api::ModuleInfo &info)
 	return true;
 }
 
-QOS_CALL Id lookup(const std::string_view full_name)
+QOS_CALL Id lookup(const std::string_view mangled)
 {
-	const auto dot = full_name.find('.');
-	if (dot == std::string_view::npos) {
+	std::string_view module_name, export_name, parameters;
+	if (!split(mangled, module_name, export_name, parameters)) {
 		return NONE;
 	}
-	const auto module_name = full_name.substr(0, dot);
-	const auto export_name = full_name.substr(dot + 1);
 	for (Id id = 0; id < symbol_count; ++id) {
-		if (table[id].module->name.view() == module_name && table[id].item->name.view() == export_name) {
+		const auto &symbol = table[id];
+		if (symbol.module->name.view() == module_name && symbol.item->name.view() == export_name
+			&& symbol.item->parameters.view() == parameters) {
 			return id;
 		}
 	}

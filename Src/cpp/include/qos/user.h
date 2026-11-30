@@ -8,7 +8,7 @@
 //
 // Functions that ring 0 modules export (qos/symbols.h) are called by Id:
 //
-//   const auto add = qos::user::lookup("testmod.add"sv);	// once; ERROR if missing
+//   const auto add = qos::user::lookup("_ZN7testmod3addEjj"sv);	// once; ERROR if missing
 //   const auto five = qos::user::call<decltype(testmod::add)>(add, 2u, 3u);
 //
 // call() pushes the arguments the System V way and calls a stub that
@@ -37,7 +37,7 @@ inline std::uint32_t system_call(const std::uint32_t number, const std::uint32_t
 	__builtin_unreachable();
 }
 
-// Id of a module export "module.export", or syscall::ERROR
+// Id of the module export with this mangled name, or syscall::ERROR
 inline std::uint32_t lookup(const std::string_view name)
 {
 	return system_call(syscall::LOOKUP, reinterpret_cast<std::uintptr_t>(name.data()), name.size());

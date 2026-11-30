@@ -8,11 +8,13 @@
 // as testmod::add etc. A definition whose type differs from the
 // declaration doesn't compile, so the module can't drift from what
 // programs see. The namespace is the module's name and each function's
-// name is its export's name: testmod::add is "testmod.add".
+// name is its export's name; a symbol is the function's mangled name:
+// testmod::add(std::uint32_t, std::uint32_t) is _ZN7testmod3addEjj.
 //
 // User programs: the declarations are what a program calls. They become
-// imports ("testmod.add"), resolved by the kernel when the program is
-// loaded and pointed at the symbol's trampoline (design in qos/symbols.h).
+// imports (undefined _ZN7testmod3addEjj), resolved by the kernel when the
+// program is loaded and pointed at the symbol's trampoline (design in
+// qos/symbols.h).
 // Until that exists, calling them from a program fails to link
 // (undefined reference).
 //

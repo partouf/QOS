@@ -173,6 +173,22 @@ bool valid_name(const Module &module, const module_api::Name &name, const std::u
 	return name.length <= max && inside(module, name.data, name.length) && module_api::valid_name(name, max);
 }
 
+// Mangled parameters: 1 .. MAX_PARAMETERS letters, digits and '_'
+bool valid_parameters(const Module &module, const module_api::Name &parameters)
+{
+	if (parameters.length == 0 || parameters.length > module_api::MAX_PARAMETERS
+		|| !inside(module, parameters.data, parameters.length)) {
+		return false;
+	}
+	for (std::uint32_t i = 0; i < parameters.length; ++i) {
+		const char c = parameters.data[i];
+		if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_')) {
+			return false;
+		}
+	}
+	return true;
+}
+
 // Whether a signature is well formed: count <= MAX_WORDS, a LENGTH right
 // after every USER_BUFFER and nowhere else, NONE only after count
 bool valid_signature(const module_api::Signature &signature)
@@ -242,13 +258,15 @@ QOS_CALL const module_api::ModuleInfo *describe(const Module &module)
 	}
 	for (std::uint32_t i = 0; i < info->export_count; ++i) {
 		const auto &item = info->exports[i];
-		if (!valid_name(module, item.name, module_api::MAX_EXPORT_NAME) || !valid_signature(item.signature)
+		if (!valid_name(module, item.name, module_api::MAX_EXPORT_NAME)
+			|| !valid_parameters(module, item.parameters) || !valid_signature(item.signature)
 			|| !inside(module, reinterpret_cast<const void *>(item.invoke), 1)) {
 			return nullptr;
 		}
 		for (std::uint32_t j = 0; j < i; ++j) {
-			if (info->exports[j].name.view() == item.name.view()) {
-				return nullptr;	// export names must be unique within the module
+			if (info->exports[j].name.view() == item.name.view()
+				&& info->exports[j].parameters.view() == item.parameters.view()) {
+				return nullptr;	// each mangled name only once (overloads are fine)
 			}
 		}
 	}
