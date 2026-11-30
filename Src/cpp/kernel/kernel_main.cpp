@@ -12,6 +12,7 @@
 #include "qos/kernel_layout.h"
 #include "qos/module.h"
 #include "qos/modules/ata.h"
+#include "qos/modules/channels.h"
 #include "qos/paging.h"
 #include "qos/program.h"
 #include "qos/symbols.h"
@@ -76,9 +77,49 @@ const qos::BootFile *boot_file(const std::string_view name)
 	return nullptr;
 }
 
+// Where a program's standard streams lead (module channels): a file path
+// per channel, empty for the default (OUT and ERR: the screen, IN: nothing).
+// The files must exist; append writes after what is there, otherwise over
+// it from the start (the size doesn't shrink: fs can't truncate yet).
+struct Redirect {
+	std::string_view in = {};
+	std::string_view out = {};
+	std::string_view err = {};
+	bool append = true;
+};
+
+// Connect the program's channels as redirect says (between load and run);
+// false (and why printed) if one can't be connected
+bool connect_channels(const std::string_view name, const qos::program::Program &program, const Redirect &redirect)
+{
+	if (redirect.in.empty() && redirect.out.empty() && redirect.err.empty()) {
+		return true;
+	}
+	const auto connect_file = reinterpret_cast<decltype(channels::connect_file) *>(qos::symbols::function(
+		qos::symbols::lookup("_ZN8channels12connect_fileEjjSt17basic_string_viewIcSt11char_traitsIcEEb"sv)));
+	const std::string_view paths[channels::COUNT] = {redirect.in, redirect.out, redirect.err};
+	constexpr std::string_view CHANNEL_NAMES[channels::COUNT] = {"in"sv, "out"sv, "err"sv};
+	for (std::uint32_t channel = 0; channel < channels::COUNT; ++channel) {
+		if (paths[channel].empty()) {
+			continue;
+		}
+		if (connect_file == nullptr || !connect_file(program.id, channel, paths[channel], redirect.append)) {
+			vga_print(name);
+			vga_print(": can't lead "sv);
+			vga_print(CHANNEL_NAMES[channel]);
+			vga_print(" to "sv);
+			vga_println(paths[channel]);
+			return false;
+		}
+	}
+	return true;
+}
+
 // Load the program name (a boot file) and run it in ring 3, with these
-// arguments (copied onto its stack; the program also gets name)
-void run_program(const std::string_view name, const std::initializer_list<std::string_view> arguments = {})
+// arguments (copied onto its stack; the program also gets name) and its
+// standard streams led where redirect says
+void run_program(const std::string_view name, const std::initializer_list<std::string_view> arguments = {},
+	const Redirect &redirect = {})
 {
 	const auto *file = boot_file(name);
 	if (file == nullptr) {
@@ -106,6 +147,10 @@ void run_program(const std::string_view name, const std::initializer_list<std::s
 			vga_print(name);
 			vga_println(": not a valid program"sv);
 		}
+		return;
+	}
+	if (!connect_channels(name, program, redirect)) {
+		qos::program::unload(program);
 		return;
 	}
 	vga_print("Running "sv);
