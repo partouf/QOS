@@ -72,6 +72,17 @@ void start_kernel(const std::uint8_t boot_drive)
 	vga_printhex(file.size, 4);
 	vga_println(" bytes"sv);
 
+	// the program file, if there is one: QKernel runs it
+	boot_info.program_address = qos::PROGRAM_ADDRESS;
+	boot_info.program_size = 0;
+	if (fs.open("Hello"sv, file) && file.size <= QKERNEL_MAX_SIZE
+		&& fs.read(file, reinterpret_cast<void *>(qos::PROGRAM_ADDRESS))) {
+		boot_info.program_size = file.size;
+		vga_print("Loading Hello: "sv);
+		vga_printhex(file.size, 4);
+		vga_println(" bytes"sv);
+	}
+
 	read_memory_map(boot_info);
 	boot_info.magic = qos::BootInfo::MAGIC;
 	boot_info.size = sizeof(qos::BootInfo);

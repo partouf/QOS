@@ -21,6 +21,10 @@ static_assert(sizeof(Table) == PAGE_SIZE);
 Table page_directory;
 Table first_table;	// linear 0 .. 4MB
 
+constexpr std::uint32_t KERNEL_AREA_TABLES =
+	(qos::paging::KERNEL_AREA_END - qos::paging::KERNEL_AREA_START) / qos::paging::TABLE_COVERS;
+Table kernel_area_tables[KERNEL_AREA_TABLES];	// static: shared by every address space
+
 constexpr std::uint32_t ADDRESS_MASK = ~(PAGE_SIZE - 1);	// top 20 bits of an entry
 
 std::uint32_t directory_index(const std::uintptr_t address) { return address >> 22; }
@@ -37,6 +41,22 @@ std::uint32_t *table(const std::uint32_t index)
 void invalidate(const std::uintptr_t address)
 {
 	asm volatile("invlpg [%0]" : : "r"(address) : "memory");
+}
+
+std::uint32_t read_cr3_raw()
+{
+	std::uint32_t value;
+	asm volatile("mov %0, cr3" : "=r"(value));
+	return value;
+}
+
+// Directory entries that belong to the kernel's part of every space
+bool kernel_entry(const std::uint32_t index)
+{
+	return index < directory_index(qos::paging::KERNEL_LOW_END)
+		|| (index >= directory_index(qos::paging::KERNEL_AREA_START)
+			&& index < directory_index(qos::paging::KERNEL_AREA_END))
+		|| index == RECURSIVE_ENTRY;
 }
 
 } // namespace qos::paging::detail
@@ -94,6 +114,65 @@ QOS_CALL bool translate(const std::uintptr_t address, std::uintptr_t &physical)
 	return true;
 }
 
+Space kernel_space()
+{
+	return reinterpret_cast<std::uintptr_t>(&page_directory);
+}
+
+Space active_space()
+{
+	return read_cr3_raw() & ADDRESS_MASK;
+}
+
+QOS_CALL void activate(const Space space)
+{
+	asm volatile("mov cr3, %0" : : "r"(space) : "memory");	// flushes the TLB
+}
+
+QOS_CALL Space create_space()
+{
+	const auto frame = frames::allocate();
+	if (frame == 0 || !map(SCRATCH_PAGE, frame, WRITABLE)) {
+		if (frame != 0) {
+			frames::free(frame);
+		}
+		return 0;
+	}
+	// fill the new directory through the scratch page: the kernel's
+	// entries from the active one, its own recursive entry, nothing else
+	auto *entries = reinterpret_cast<std::uint32_t *>(SCRATCH_PAGE);
+	for (std::uint32_t i = 0; i < ENTRIES; ++i) {
+		entries[i] = kernel_entry(i) ? directory()[i] : 0;
+	}
+	entries[RECURSIVE_ENTRY] = frame | PRESENT | WRITABLE;
+	unmap(SCRATCH_PAGE);
+	return frame;
+}
+
+QOS_CALL void destroy_space(const Space space)
+{
+	const Space previous = active_space();
+	if (space == previous || space == kernel_space()) {
+		return;
+	}
+
+	// walk it through its own recursive mapping
+	activate(space);
+	for (std::uint32_t d = 0; d < RECURSIVE_ENTRY; ++d) {
+		if (kernel_entry(d) || (directory()[d] & PRESENT) == 0) {
+			continue;
+		}
+		for (std::uint32_t t = 0; t < ENTRIES; ++t) {
+			if (table(d)[t] & PRESENT) {
+				frames::free(table(d)[t] & ADDRESS_MASK);
+			}
+		}
+		frames::free(directory()[d] & ADDRESS_MASK);
+	}
+	activate(previous);
+	frames::free(space);
+}
+
 std::uint32_t read_cr0()
 {
 	std::uint32_t value;
@@ -122,6 +201,12 @@ QOS_CALL void init()
 		first_table.entries[i] = page | PRESENT | (read_only ? 0 : WRITABLE);
 	}
 	page_directory.entries[0] = reinterpret_cast<std::uintptr_t>(&first_table) | PRESENT | WRITABLE;
+	// the kernel area's page tables exist from the start, so their
+	// directory entries never change and can be copied into every space
+	for (std::uint32_t i = 0; i < KERNEL_AREA_TABLES; ++i) {
+		page_directory.entries[directory_index(KERNEL_AREA_START) + i] =
+			reinterpret_cast<std::uintptr_t>(&kernel_area_tables[i]) | PRESENT | WRITABLE;
+	}
 	// the last entry points to the directory itself (recursive mapping)
 	page_directory.entries[RECURSIVE_ENTRY] = reinterpret_cast<std::uintptr_t>(&page_directory) | PRESENT | WRITABLE;
 	// entries 1..1022 stay 0: everything from 4MB up is not present

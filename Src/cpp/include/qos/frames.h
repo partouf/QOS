@@ -7,8 +7,9 @@
 // space (1 = in use, 128KB), built from the BIOS memory map:
 //   - everything starts as in use
 //   - frames entirely inside a usable range become free
-//   - memory below 1MB and QKernel itself (__text_start .. __bss_end, which
-//     includes the page tables and this table) are marked in use again
+//   - memory below 1MB, QKernel itself (__text_start .. __bss_end, which
+//     includes the page tables and this table) and the program file stage 2
+//     loaded (BootInfo::program_address/size) are marked in use again
 //
 // It hands out physical addresses only: memory above what paging maps can't
 // be touched until it is mapped.

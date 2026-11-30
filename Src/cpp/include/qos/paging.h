@@ -31,6 +31,18 @@ constexpr std::uint32_t PRESENT = 1u << 0;
 constexpr std::uint32_t WRITABLE = 1u << 1;
 constexpr std::uint32_t USER = 1u << 2;		// accessible from ring 3
 
+// Address spaces. Every page directory shares the kernel's part: the first
+// 4MB (kernel, low memory, video), the kernel area and the recursive entry.
+// Their page tables exist from init() on and never change, so copying the
+// directory entries into a new directory is enough to share them. Programs
+// use [USER_START, USER_END).
+constexpr std::uintptr_t KERNEL_LOW_END = 0x00400000;		// first page table
+constexpr std::uintptr_t KERNEL_AREA_START = 0xE0000000;	// 4 static page tables:
+constexpr std::uintptr_t KERNEL_AREA_END = 0xE1000000;		// stacks and the scratch page
+constexpr std::uintptr_t SCRATCH_PAGE = KERNEL_AREA_END - 0x1000;	// temporary kernel window
+constexpr std::uintptr_t USER_START = KERNEL_LOW_END;
+constexpr std::uintptr_t USER_END = KERNEL_AREA_START;
+
 // Where the recursive mapping makes the tables visible
 constexpr std::uintptr_t PAGE_TABLES = 0xFFC00000;	// page table i at + i * PAGE_SIZE
 constexpr std::uintptr_t PAGE_DIRECTORY = 0xFFFFF000;	// = page table 1023
@@ -58,6 +70,25 @@ QOS_CALL void unmap(std::uintptr_t page);
 
 // Physical address that virtual address maps to; false if not mapped
 QOS_CALL bool translate(std::uintptr_t address, std::uintptr_t &physical);
+
+// An address space: the physical address of its page directory (CR3).
+// map/unmap/translate work on the active one.
+using Space = std::uintptr_t;
+
+// The kernel's own space (no user pages), active after init()
+Space kernel_space();
+Space active_space();
+
+// New space: the kernel's part copied in, nothing in the user range;
+// 0 if no frame is left
+QOS_CALL Space create_space();
+
+// Load CR3 with space
+QOS_CALL void activate(Space space);
+
+// Free every user page, the user page tables and the directory itself.
+// Must not be the active space.
+QOS_CALL void destroy_space(Space space);
 
 std::uint32_t read_cr0();
 std::uint32_t read_cr3();

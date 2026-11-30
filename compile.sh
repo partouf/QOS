@@ -7,7 +7,7 @@
 # flat binaries. Also written per program: Output/<name>.elf, .map (link
 # map) and .lst (disassembly).
 #
-# Override tools with NASM=..., CXX=..., LD=..., OBJCOPY=..., OBJDUMP=...
+# Override tools with NASM=..., CXX=..., LD=..., OBJCOPY=..., OBJDUMP=..., STRIP=...
 set -e
 
 cd "$(dirname "$0")"
@@ -17,6 +17,7 @@ NASM=${NASM:-/opt/compiler-explorer/nasm-2.16.01/bin/nasm}
 LD=${LD:-ld}
 OBJCOPY=${OBJCOPY:-objcopy}
 OBJDUMP=${OBJDUMP:-objdump}
+STRIP=${STRIP:-strip}
 INC="-iSrc/include/"
 . tools/cxxflags.sh
 
@@ -33,17 +34,20 @@ $NASM $INC Src/moddir.asm -o Output/moddir.prt
 echo Core
 $NASM $INC Src/Root/corefile.asm -o Output/corefile.prt
 
-# link_program NAME ENTRY.asm SCRIPT.ld SOURCE_DIR...
+# link_program NAME ENTRY.asm|- SCRIPT.ld SOURCE_DIR...
 # Compiles every .cpp in the source dirs to Output/obj/NAME/, assembles
-# the entry code, links with the script and writes Output/NAME.elf,
+# the entry code (none with -), links with the script and writes Output/NAME.elf,
 # .map (link map), .lst (disassembly), .gc (sections --gc-sections
 # removed because nothing uses them) and .prt (flat binary). Only the
 # objects built now are linked, so stale objects are harmless.
 link_program() {
 	name=$1; entry=$2; script=$3; shift 3
 	mkdir -p "Output/obj/$name"
-	objs="Output/obj/$name/entry.o"
-	$NASM -f elf32 $INC "$entry" -o "Output/obj/$name/entry.o"
+	objs=""
+	if [ "$entry" != "-" ]; then
+		objs="Output/obj/$name/entry.o"
+		$NASM -f elf32 $INC "$entry" -o "Output/obj/$name/entry.o"
+	fi
 	for dir in "$@"; do
 		for src in "$dir"/*.cpp; do
 			obj="Output/obj/$name/$(basename "${src%.cpp}").o"
@@ -101,16 +105,32 @@ if [ "$QKERNEL_SIZE" -gt 65535 ]; then
 	exit 1
 fi
 
+echo Programs
+link_program hello - Src/user/user.ld Src/user
+
+# Programs are stored as (stripped) ELF files, not flat binaries: QKernel's
+# loader maps their segments. Hello follows QKernel on the disk.
+$STRIP --strip-all "Output/hello.elf" -o "Output/hello.prt"
+HELLO_SECTOR=$((QKERNEL_SECTOR + QKERNEL_SECTORS))
+sectors hello
+HELLO_SIZE=$size; HELLO_SECTORS=$count
+echo "  Hello: $HELLO_SIZE bytes, $HELLO_SECTORS sectors from sector $HELLO_SECTOR"
+if [ "$HELLO_SIZE" -gt 65535 ]; then
+	echo "error: Hello is $HELLO_SIZE bytes, the QOS format allows 65535" >&2
+	exit 1
+fi
+
 echo Root directory
 $NASM $INC \
 	-DQCORE2_SECTOR=$QCORE2_SECTOR -DQCORE2_SECTORS=$QCORE2_SECTORS -DQCORE2_SIZE=$QCORE2_SIZE \
 	-DQKERNEL_SECTOR=$QKERNEL_SECTOR -DQKERNEL_SECTORS=$QKERNEL_SECTORS -DQKERNEL_SIZE=$QKERNEL_SIZE \
+	-DHELLO_SECTOR=$HELLO_SECTOR -DHELLO_SECTORS=$HELLO_SECTORS -DHELLO_SIZE=$HELLO_SIZE \
 	Src/root.asm -o Output/root.prt
 
 
 echo Combine parts
 cd Output
-cat boot.prt vdir.prt root.prt bindir.prt moddir.prt corefile.prt corestg2.prt qkernel.prt > qos.img
+cat boot.prt vdir.prt root.prt bindir.prt moddir.prt corefile.prt corestg2.prt qkernel.prt hello.prt > qos.img
 cp qos.img floppy.img
 truncate -s 1474560 floppy.img
 cd ..

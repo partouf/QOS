@@ -122,6 +122,8 @@ QOS_CALL void init(const BootInfo &info)
 
 	frame_usage.mark_used(0, LOW_MEMORY);
 	frame_usage.mark_used(reinterpret_cast<std::uintptr_t>(__text_start), reinterpret_cast<std::uintptr_t>(__bss_end));
+	// the program file stage 2 loaded, until QKernel has loaded it
+	frame_usage.mark_used(info.program_address, std::uint64_t{info.program_address} + info.program_size);
 
 	total_frames = frame_usage.free_count();
 }

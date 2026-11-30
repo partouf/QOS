@@ -27,14 +27,16 @@ using namespace qos::usermode::detail;
 
 namespace qos::usermode {
 
-QOS_CALL std::uint32_t run(const std::uintptr_t entry, const std::uintptr_t user_stack_top)
+QOS_CALL std::uint32_t run(const paging::Space space, const std::uintptr_t entry, const std::uintptr_t user_stack_top)
 {
 	if (kernel_stack.top == 0 && !stacks::allocate(KERNEL_STACK_PAGES, kernel_stack)) {
 		return syscall::ERROR;
 	}
 	gdt::set_kernel_stack(kernel_stack.top);
 
+	paging::activate(space);
 	const auto code = enter_user(entry, user_stack_top, &return_esp);
+	paging::activate(paging::kernel_space());
 	return_esp = 0;
 	return code;
 }

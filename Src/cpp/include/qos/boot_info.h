@@ -43,9 +43,18 @@ struct BootInfo {
 	// the BIOS doesn't support E820
 	std::uint32_t memory_map_count;
 	MemoryRange memory_map[MEMORY_MAP_MAX];
+
+	// The program file stage 2 loaded (the file Hello), size 0 if none.
+	// QKernel keeps the frames in use until it has loaded the program.
+	std::uint32_t program_address;
+	std::uint32_t program_size;
 };
 
 // QKernel's load and run address (Src/Root/qkernel.ld)
 constexpr std::uintptr_t QKERNEL_ADDRESS = 0x100000;
+
+// Where stage 2 loads the program file: physical memory that QKernel's
+// first 4MB maps 1:1, above QKernel itself
+constexpr std::uintptr_t PROGRAM_ADDRESS = 0x200000;
 
 } // namespace qos

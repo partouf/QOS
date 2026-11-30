@@ -7,9 +7,8 @@
 #include "qos/idt.h"
 #include "qos/kernel_layout.h"
 #include "qos/paging.h"
-#include "qos/memory.h"
+#include "qos/program.h"
 #include "qos/syscall.h"
-#include "qos/usermode.h"
 #include "qos/vga.h"
 
 #include <cstdint>
@@ -56,29 +55,24 @@ void print_memory()
 	vga_println(" frames free"sv);
 }
 
-// TEMPORARY (part 3c): copy the test program from user_test.inc to a user
-// page and run it in ring 3 with a user stack page of its own
-extern "C" char USER_TEST_START[], USER_TEST_END[];
-constexpr std::uintptr_t USER_TEST_ADDRESS = 0x00400000;	// must match user_test.inc
-constexpr std::uintptr_t USER_STACK_TOP = 0x00800000;
-
-void run_user_test()
+// Load the program file stage 2 brought along and run it in ring 3
+void run_program()
 {
-	using namespace qos::paging;
-	const auto code_frame = qos::frames::allocate();
-	const auto stack_frame = qos::frames::allocate();
-	if (code_frame == 0 || stack_frame == 0
-		|| !map(USER_TEST_ADDRESS, code_frame, USER | WRITABLE)
-		|| !map(USER_STACK_TOP - PAGE_SIZE, stack_frame, USER | WRITABLE)) {
-		vga_println("user test: map FAILED"sv);
+	if (boot_info.program_size == 0) {
+		vga_println("No program"sv);
 		return;
 	}
-	memcpy(reinterpret_cast<void *>(USER_TEST_ADDRESS), USER_TEST_START, USER_TEST_END - USER_TEST_START);
-	map(USER_TEST_ADDRESS, code_frame, USER);	// now read-only for everyone
-
-	vga_println("Running the test program in ring 3:"sv);
-	const auto code = qos::usermode::run(USER_TEST_ADDRESS, USER_STACK_TOP);
-	vga_print("Back in the kernel, exit code 0x"sv);
+	qos::program::Program program;
+	if (!qos::program::load(reinterpret_cast<const void *>(boot_info.program_address), boot_info.program_size, program)) {
+		vga_println("Hello: not a valid program"sv);
+		return;
+	}
+	vga_print("Running Hello, entry 0x"sv);
+	vga_printhex(program.entry, 8);
+	vga_putchar('\n');
+	const auto code = qos::program::run(program);
+	qos::program::unload(program);
+	vga_print("Hello exited with 0x"sv);
 	vga_printhex(code, 8);
 	vga_putchar('\n');
 }
@@ -118,6 +112,5 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	vga_putchar('\n');
 	print_memory();
 
-	// TEMPORARY: run the test program from user_test.inc in ring 3
-	run_user_test();
+	run_program();
 }

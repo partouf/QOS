@@ -15,13 +15,15 @@
 // frames, not the address space.
 
 #include "qos/qos.h"
+#include "qos/paging.h"
 
 #include <cstdint>
 
 namespace qos::stacks {
 
-constexpr std::uintptr_t AREA_START = 0xE0000000;
-constexpr std::uintptr_t AREA_END = 0xF0000000;
+// In the kernel area, which every address space shares (qos/paging.h)
+constexpr std::uintptr_t AREA_START = paging::KERNEL_AREA_START;
+constexpr std::uintptr_t AREA_END = paging::SCRATCH_PAGE;
 
 struct Stack {
 	std::uintptr_t bottom;	// lowest address of the stack (the guard page is just below)
