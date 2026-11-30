@@ -234,6 +234,7 @@ build_program evtest Src/user/evtest
 build_program fstest Src/user/fstest
 build_program echo Src/user/echo
 build_program lsmod Src/user/lsmod
+build_program cat Src/user/cat
 
 # Data files are stored as they are
 cp Src/motd.txt Output/motd.txt.prt
@@ -275,6 +276,7 @@ place bin	evtest		evtest		FS_ATTR_EXECUTABLE
 place bin	fstest		fstest		FS_ATTR_EXECUTABLE
 place bin	echo		echo		FS_ATTR_EXECUTABLE
 place bin	lsmod		lsmod		FS_ATTR_EXECUTABLE
+place bin	cat		cat		FS_ATTR_EXECUTABLE
 place mods	testmod		testmod		0
 place mods	fs		fs		0
 place mods	ata		ata		0

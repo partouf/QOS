@@ -42,9 +42,10 @@ std::uint32_t read(std::uint32_t channel, std::span<char> data);
 bool connect_console(std::uint32_t program, std::uint32_t channel);
 
 // channels::connect_file(program, channel, path, append) -> whether that
-// program's channel now leads to the file at path: from its end (append)
-// or from its start, over what is there (the size doesn't shrink: fs can't
-// truncate yet). False if the file doesn't exist, the path is longer than
+// program's channel now leads to the file at path: OUT and ERR write from
+// its end (append) or from its start, over what is there (the size doesn't
+// shrink: fs can't truncate yet); IN reads from its start (append doesn't
+// apply). False if the file doesn't exist, the path is longer than
 // 64 characters, or the table is full. Modules only.
 bool connect_file(std::uint32_t program, std::uint32_t channel, std::string_view path, bool append);
 

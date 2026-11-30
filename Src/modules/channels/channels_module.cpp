@@ -162,7 +162,7 @@ bool channels::connect_file(const std::uint32_t program, const std::uint32_t cha
 	connection->kind = detail::Kind::FILE;
 	memcpy(connection->path, path.data(), path.size());
 	connection->path_length = path.size();
-	connection->offset = append ? size : 0;
+	connection->offset = append && channel != IN ? size : 0;	// IN is read from the start
 	return true;
 }
 
