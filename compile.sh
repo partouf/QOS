@@ -71,10 +71,12 @@ link_program() {
 	$OBJDUMP -d -M intel -C "Output/$name.elf" > "Output/$name.lst"
 }
 
-# link_module NAME SOURCE_DIR
-# A ring 0 module: every .cpp in SOURCE_DIR, plus its own copy of
+# link_module NAME SOURCE...
+# A ring 0 module: every .cpp in the source dirs (or a SOURCE that is a
+# .cpp file), plus its own copy of
 # memcpy/memcmp/... (Src/cpp/common/memory.cpp: g++ and the standard
-# headers call them, e.g. std::string_view's ==), compiled
+# headers call them, e.g. std::string_view's ==) and of std::terminate /
+# __cxa_pure_virtual (cxxabi.cpp: e.g. string_view::substr's range check), compiled
 # position-independent (-fPIE) and linked as a self-contained PIE (no libraries, entry
 # qos_module), stripped to Output/NAME.prt. QKernel's loader
 # (qos::module) relocates it. A module that uses another module's exports
@@ -94,10 +96,14 @@ link_program() {
 # contain f's mangled name, but with substitutions that belong to the
 # surrounding name, so it can't simply be cut out.)
 link_module() {
-	name=$1; dir=$2
+	name=$1; shift
 	mkdir -p "Output/obj/$name"
 	objs=""
-	for src in "$dir"/*.cpp Src/cpp/common/memory.cpp; do
+	sources=""
+	for source in "$@"; do
+		if [ -d "$source" ]; then sources="$sources $source/*.cpp"; else sources="$sources $source"; fi
+	done
+	for src in $sources Src/cpp/common/memory.cpp Src/cpp/common/cxxabi.cpp; do
 		obj="Output/obj/$name/$(basename "${src%.cpp}").o"
 		# shellcheck disable=SC2086
 		$CXX -c $QOS_FLAGS -fPIE $CXXFLAGS "$src" -o "$obj"
@@ -179,7 +185,7 @@ fi
 echo Modules
 link_module testmod Src/modules/testmod
 link_module ata Src/modules/ata
-LINK_EXTRA="-z now --hash-style=sysv --as-needed Output/libata.so" link_module fs Src/modules/fs
+LINK_EXTRA="-z now --hash-style=sysv --as-needed Output/libata.so" link_module fs Src/modules/fs Src/cpp/common/qos_fs.cpp
 
 # Programs are compiled hosted (QOS_PROGRAM_FLAGS, see tools/cxxflags.sh),
 # get the runtime (crt0, heap, the std::__throw_* functions) and their own

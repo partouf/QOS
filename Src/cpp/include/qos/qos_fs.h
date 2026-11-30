@@ -24,6 +24,13 @@ public:
 	bool open(std::string_view path, File &file) override;
 	bool read(const File &file, void *buffer) override;
 
+	// Entry index of directory's file table ("" is the root); false past
+	// the last one or if there is no such directory
+	bool entry(std::string_view directory, std::uint32_t index, fs::FileEntry &entry);
+
+	// Whether name is a directory of the VDIR table
+	bool is_directory(std::string_view name);
+
 private:
 	bool read_sector(std::uint16_t sector);
 	bool find_directory(std::string_view name, std::uint16_t &table_sector);
