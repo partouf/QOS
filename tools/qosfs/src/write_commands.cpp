@@ -1,0 +1,234 @@
+// The commands that change an image: put, rm, chmod, mkdir, rmdir, and
+// format, which makes a new one.
+
+#include "commands.h"
+
+#include "error.h"
+#include "file_system.h"
+#include "host_file.h"
+#include "path.h"
+
+#include <algorithm>
+#include <format>
+#include <print>
+
+namespace qosfs::write_commands::detail {
+
+// A file entry to change: its table and its index in it. Throws Error if
+// there is no such file, or if it is a core file and --force wasn't given.
+struct FoundFile {
+	FileTable table;
+	std::size_t index = 0;
+
+	FileEntry &entry() { return table.files[index]; }
+};
+
+FoundFile find_changeable(const FileSystem &fs, const Path &path, const Options &options, std::string_view action)
+{
+	FoundFile found;
+	found.table = fs.read_table(fs.table_sector(path.directory));
+	const auto index = found.table.find(path.name);
+	if (!index) {
+		throw Error(std::format("no file {}", path.text()));
+	}
+	found.index = *index;
+	if (found.entry().core() && !options.force) {
+		throw Error(std::format("{} is a core file (--force to {} it; the loaders expect it where it is)",
+			path.text(), action));
+	}
+	return found;
+}
+
+// Sectors and their place for new contents of `size` bytes: an existing
+// entry keeps its place (and its room to grow) if the contents fit there.
+void place(FileSystem &fs, const FileTable &table, std::size_t index, FileEntry &entry, std::uint32_t size,
+	const Options &options)
+{
+	const std::uint32_t span = std::max<std::uint32_t>(1, sectors_for(size));	// room to write into later
+	if (entry.sector != 0 && span <= entry.span && fs.image().contains(entry.sector, entry.span)) {
+		return;
+	}
+	entry.sector = fs.allocate(span, fs.used_sectors(Slot{table.sector, index}), options.grow);
+	entry.span = static_cast<std::uint8_t>(span);
+}
+
+// "1474560", "1440K" or "1M": a size in bytes, returned in sectors.
+std::uint32_t parse_size(std::string_view text)
+{
+	std::uint64_t value = 0;
+	std::size_t digits = 0;
+	for (; digits < text.size() && text[digits] >= '0' && text[digits] <= '9' && value <= 0xFFFFFFFF; ++digits) {
+		value = value * 10 + static_cast<std::uint64_t>(text[digits] - '0');
+	}
+	const std::string_view suffix = text.substr(digits);
+	if (digits == 0 || !(suffix.empty() || suffix == "K" || suffix == "k" || suffix == "M" || suffix == "m")) {
+		throw Error(std::format("size {}: a number of bytes, optionally with K or M", text));
+	}
+	if (suffix == "K" || suffix == "k") {
+		value *= 1024;
+	} else if (suffix == "M" || suffix == "m") {
+		value *= 1024 * 1024;
+	}
+	if (value % SECTOR_SIZE != 0 || value / SECTOR_SIZE < SECTOR_ROOT || value / SECTOR_SIZE > MAX_SECTOR) {
+		throw Error(std::format("size {}: a multiple of 512 bytes, {} to {} sectors", text, SECTOR_ROOT, MAX_SECTOR));
+	}
+	return static_cast<std::uint32_t>(value / SECTOR_SIZE);
+}
+
+} // namespace qosfs::write_commands::detail
+
+using namespace qosfs::write_commands::detail;
+
+namespace qosfs {
+
+int command_put(Image &image, const Arguments &args, const Options &options)
+{
+	bool executable = false;
+	Arguments rest;
+	for (const std::string &argument : args) {
+		if (argument == "-x") {
+			executable = true;
+		} else {
+			rest.push_back(argument);
+		}
+	}
+	if (rest.size() != 2) {
+		usage_error("put [-x] HOSTFILE PATH");
+	}
+	const std::vector<unsigned char> data = read_host_file(rest[0]);
+	if (data.size() > MAX_FILE_SIZE) {
+		throw Error(std::format("{}: {} bytes, a QOS file holds at most {}", rest[0], data.size(), MAX_FILE_SIZE));
+	}
+	const Path path = parse_path(rest[1]);
+	check_name(path.name, NAME_LENGTH, "file");
+
+	FileSystem fs(image);
+	FileTable table = fs.read_table(fs.table_sector(path.directory));
+	std::size_t index = 0;
+	if (const auto existing = table.find(path.name)) {
+		index = *existing;
+		if (table.files[index].core() && !options.force) {
+			throw Error(std::format("{} is a core file (--force to replace it; the loaders expect it where it is)",
+				path.text()));
+		}
+	} else {
+		if (table.files.size() >= MAX_FILES) {
+			throw Error(std::format("{}: the directory is full ({} files)", directory_text(path.directory), MAX_FILES));
+		}
+		FileEntry entry;
+		entry.name = path.name;
+		table.files.push_back(std::move(entry));
+		index = table.files.size() - 1;
+	}
+
+	FileEntry &entry = table.files[index];
+	place(fs, table, index, entry, static_cast<std::uint32_t>(data.size()), options);
+	if (executable && !entry.core()) {
+		entry.attributes |= ATTR_EXECUTABLE;
+	}
+	entry.size = static_cast<std::uint16_t>(data.size());
+	fs.write_data(entry, data);
+	fs.write_table(table);
+	std::println("{}: {} bytes at sector {}, {} sectors", path.text(), entry.size, entry.sector, entry.span);
+	return 0;
+}
+
+int command_rm(Image &image, const Arguments &args, const Options &options)
+{
+	if (args.empty()) {
+		usage_error("rm PATH...");
+	}
+	FileSystem fs(image);
+	for (const std::string &argument : args) {
+		FoundFile found = find_changeable(fs, parse_path(argument), options, "remove");
+		found.table.files.erase(found.table.files.begin() + static_cast<std::ptrdiff_t>(found.index));
+		fs.write_table(found.table);
+	}
+	return 0;
+}
+
+int command_chmod(Image &image, const Arguments &args, const Options &options)
+{
+	if (args.size() < 2 || (args[0] != "+x" && args[0] != "-x")) {
+		usage_error("chmod +x|-x PATH...");
+	}
+	const bool executable = args[0] == "+x";
+	FileSystem fs(image);
+	for (std::size_t i = 1; i < args.size(); ++i) {
+		FoundFile found = find_changeable(fs, parse_path(args[i]), options, "change");
+		FileEntry &entry = found.entry();
+		// A core file (0xFF) becomes a plain file with only the flag asked for.
+		const std::uint8_t others = entry.core() ? 0 : static_cast<std::uint8_t>(entry.attributes & ~ATTR_EXECUTABLE);
+		entry.attributes = static_cast<std::uint8_t>(others | (executable ? ATTR_EXECUTABLE : 0));
+		fs.write_table(found.table);
+	}
+	return 0;
+}
+
+int command_mkdir(Image &image, const Arguments &args, const Options &options)
+{
+	if (args.empty()) {
+		usage_error("mkdir NAME...");
+	}
+	FileSystem fs(image);
+	for (const std::string &argument : args) {
+		const std::string name(trim_slashes(argument));
+		check_name(name, DIR_NAME_LENGTH, "directory");
+		Vdir vdir = fs.read_vdir();
+		if (vdir.find(name)) {
+			throw Error(std::format("directory {} already exists", name));
+		}
+		if (vdir.directories.size() >= MAX_DIRECTORIES) {
+			throw Error(std::format("the VDIR table is full ({} directories)", MAX_DIRECTORIES));
+		}
+		FileTable table;
+		table.sector = fs.allocate(1, fs.used_sectors(), options.grow);
+		fs.write_table(table);
+		DirEntry entry;
+		entry.name = name;
+		entry.table_sector = table.sector;
+		vdir.directories.push_back(std::move(entry));
+		fs.write_vdir(vdir);
+		std::println("{}: file table at sector {}", name, table.sector);
+	}
+	return 0;
+}
+
+int command_rmdir(Image &image, const Arguments &args, const Options &options)
+{
+	if (args.empty()) {
+		usage_error("rmdir NAME...");
+	}
+	FileSystem fs(image);
+	for (const std::string &argument : args) {
+		const std::string_view name = trim_slashes(argument);
+		Vdir vdir = fs.read_vdir();
+		const auto index = vdir.find(name);
+		if (!index) {
+			throw Error(std::format("no directory {}", name));
+		}
+		const std::size_t files = fs.read_table(vdir.directories[*index].table_sector).files.size();
+		if (files != 0 && !options.force) {
+			throw Error(std::format("directory {} has {} files (--force removes them too)", name, files));
+		}
+		vdir.directories.erase(vdir.directories.begin() + static_cast<std::ptrdiff_t>(*index));
+		fs.write_vdir(vdir);
+	}
+	return 0;
+}
+
+int command_format(const std::filesystem::path &path, const Arguments &args, const Options &options)
+{
+	if (args.size() > 1) {
+		usage_error("format [SIZE]");
+	}
+	const std::uint32_t sectors = parse_size(args.empty() ? "1440K" : args[0]);
+	if (std::filesystem::exists(path) && !options.force) {
+		throw Error(std::format("{} exists (--force to overwrite it)", path.string()));
+	}
+	Image::create(path, sectors);
+	std::println("{}: {} sectors, empty", path.string(), sectors);
+	return 0;
+}
+
+} // namespace qosfs
