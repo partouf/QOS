@@ -1,12 +1,12 @@
-// System calls (see qos/syscall.h)
-#include "qos/syscall.h"
-#include "qos/events.h"
+// System calls (see qos/abi/syscall.h)
+#include "qos/abi/syscall.h"
+#include "qos/kernel/events.h"
 #include "qos/idt.h"
 #include "qos/memory.h"
-#include "qos/paging.h"
-#include "qos/program.h"
-#include "qos/symbols.h"
-#include "qos/usermode.h"
+#include "qos/kernel/paging.h"
+#include "qos/kernel/program.h"
+#include "qos/kernel/symbols.h"
+#include "qos/kernel/usermode.h"
 #include "qos/vga.h"
 
 #include <cstdint>

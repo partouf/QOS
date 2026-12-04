@@ -15,7 +15,7 @@
 // be touched until it is mapped.
 
 #include "qos/qos.h"
-#include "qos/boot_info.h"
+#include "qos/abi/boot_info.h"
 
 #include <cstdint>
 

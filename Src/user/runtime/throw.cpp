@@ -4,8 +4,8 @@
 // debugging, and ends the program with exit code syscall::ERROR, as an
 // uncaught exception would. Including the declaring header makes the
 // compiler check that the definitions match it.
-#include "qos/stream.h"
-#include "qos/user.h"
+#include "qos/user/stream.h"
+#include "qos/user/user.h"
 
 #include <bits/functexcept.h>
 #include <string_view>

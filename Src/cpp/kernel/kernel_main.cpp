@@ -1,24 +1,24 @@
 // QKernel main, called by qkernel.asm with the BootInfo from stage 2
 #include "qos/qos.h"
-#include "qos/acpi.h"
-#include "qos/apic.h"
-#include "qos/boot_info.h"
+#include "qos/kernel/acpi.h"
+#include "qos/kernel/apic.h"
+#include "qos/abi/boot_info.h"
 #include "qos/cpuid.h"
-#include "qos/debug.h"
-#include "qos/modules_list.h"
-#include "qos/programs.h"
-#include "qos/events.h"
-#include "qos/frames.h"
-#include "qos/gdt.h"
+#include "qos/kernel/debug.h"
+#include "qos/kernel/modules.h"
+#include "qos/kernel/programs.h"
+#include "qos/kernel/events.h"
+#include "qos/kernel/frames.h"
+#include "qos/kernel/gdt.h"
 #include "qos/idt.h"
-#include "qos/kernel_layout.h"
-#include "qos/module.h"
+#include "qos/kernel/kernel_layout.h"
+#include "qos/kernel/module.h"
 #include "qos/modules/ata.h"
 #include "qos/modules/channels.h"
-#include "qos/paging.h"
-#include "qos/program.h"
-#include "qos/symbols.h"
-#include "qos/syscall.h"
+#include "qos/kernel/paging.h"
+#include "qos/kernel/program.h"
+#include "qos/kernel/symbols.h"
+#include "qos/abi/syscall.h"
 #include "qos/uart.h"
 #include "qos/vga.h"
 
@@ -294,7 +294,7 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	if (!qos::programs::register_exports()) {
 		vga_println("programs: exports not registered"sv);
 	}
-	if (!qos::modules_list::register_exports()) {
+	if (!qos::modules::register_exports()) {
 		vga_println("modules: exports not registered"sv);
 	}
 	if (!qos::acpi::register_exports()) {

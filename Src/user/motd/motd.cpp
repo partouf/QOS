@@ -10,8 +10,8 @@
 // exits with 0). Exits with 0, or 1 if there is no etc/motd.txt or no room
 // for the counter line.
 #include "qos/modules/fs.h"
-#include "qos/stream.h"
-#include "qos/user.h"
+#include "qos/user/stream.h"
+#include "qos/user/user.h"
 
 #include <cstdint>
 #include <span>

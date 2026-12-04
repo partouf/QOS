@@ -5,9 +5,9 @@
 // or "modules" for MODULES_ONLY: not programs) and its mangled name. With
 // arguments only the modules named. Exits with 0, or 1 if a module named
 // doesn't exist.
-#include "qos/records.h"
-#include "qos/print.h"
-#include "qos/user.h"
+#include "qos/user/records.h"
+#include "qos/user/print.h"
+#include "qos/user/user.h"
 
 #include <algorithm>
 #include <cstdint>

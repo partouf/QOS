@@ -1,6 +1,6 @@
 // The ring 0 module serial: COM1 (interface: qos/modules/serial.h)
 #include "qos/io.h"
-#include "qos/module_api.h"
+#include "qos/abi/module_api.h"
 #include "qos/modules/serial.h"
 
 #include <cstdint>

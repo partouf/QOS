@@ -37,7 +37,7 @@ constexpr std::uint32_t EXT_EDX_LM = 1u << 29;	// long mode (64bit)
 constexpr std::uint32_t MSR_EFER = 0xC0000080;
 constexpr std::uint32_t EFER_NXE = 1u << 11;
 
-// The local APIC's base (qos/apic.h): physical address (bits 12 and up),
+// The local APIC's base (qos/kernel/apic.h): physical address (bits 12 and up),
 // and three flags
 constexpr std::uint32_t MSR_APIC_BASE = 0x1B;
 constexpr std::uint32_t APIC_BASE_BSP = 1u << 8;	// this is the boot processor

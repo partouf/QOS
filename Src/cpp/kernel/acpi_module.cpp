@@ -1,13 +1,13 @@
 // QKernel's module acpi: the ACPI tables, read only (interface
-// qos/modules/acpi.h, kernel side qos/acpi.h). Open to programs (through
+// qos/modules/acpi.h, kernel side qos/kernel/acpi.h). Open to programs (through
 // INT 0x81, with the usual checks of their buffers) and modules.
 // compile.sh makes its import library Output/libacpi.so from QKernel's
 // objects.
-#include "qos/acpi.h"
+#include "qos/kernel/acpi.h"
 #include "qos/memory.h"
-#include "qos/module_api.h"
+#include "qos/abi/module_api.h"
 #include "qos/modules/acpi.h"
-#include "qos/symbols.h"
+#include "qos/kernel/symbols.h"
 
 #include <cstdint>
 #include <span>

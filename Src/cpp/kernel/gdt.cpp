@@ -1,5 +1,5 @@
-// QKernel's own GDT and TSS (see qos/gdt.h)
-#include "qos/gdt.h"
+// QKernel's own GDT and TSS (see qos/kernel/gdt.h)
+#include "qos/kernel/gdt.h"
 
 #include <cstdint>
 

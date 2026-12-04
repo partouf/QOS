@@ -1,11 +1,11 @@
-// Ring 0 modules (see qos/module.h)
-#include "qos/module.h"
-#include "qos/elf.h"
-#include "qos/frames.h"
+// Ring 0 modules (see qos/kernel/module.h)
+#include "qos/kernel/module.h"
+#include "qos/kernel/elf.h"
+#include "qos/kernel/frames.h"
 #include "qos/memory.h"
-#include "qos/paging.h"
+#include "qos/kernel/paging.h"
 #include "qos/string.h"
-#include "qos/symbols.h"
+#include "qos/kernel/symbols.h"
 
 #include <cstdint>
 

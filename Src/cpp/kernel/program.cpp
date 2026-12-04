@@ -1,14 +1,14 @@
-// Loading and running user programs (see qos/program.h)
-#include "qos/program.h"
-#include "qos/arguments.h"
-#include "qos/elf.h"
-#include "qos/events.h"
-#include "qos/programs.h"
-#include "qos/frames.h"
+// Loading and running user programs (see qos/kernel/program.h)
+#include "qos/kernel/program.h"
+#include "qos/abi/arguments.h"
+#include "qos/kernel/elf.h"
+#include "qos/kernel/events.h"
+#include "qos/kernel/programs.h"
+#include "qos/kernel/frames.h"
 #include "qos/memory.h"
 #include "qos/string.h"
-#include "qos/symbols.h"
-#include "qos/usermode.h"
+#include "qos/kernel/symbols.h"
+#include "qos/kernel/usermode.h"
 
 #include <cstdint>
 
@@ -213,7 +213,7 @@ std::uint64_t arguments_size(const std::string_view name, const std::span<const 
 	return texts + arguments.size() * sizeof(qos::arguments::Argument) + sizeof(qos::arguments::Block) + 8;
 }
 
-// Write name and arguments below STACK_TOP (layout: qos/arguments.h);
+// Write name and arguments below STACK_TOP (layout: qos/abi/arguments.h);
 // stack_top becomes the program's initial ESP. The stack is mapped and the
 // program's space active; arguments_size() was checked.
 void write_arguments(const std::string_view name, const std::span<const std::string_view> arguments,

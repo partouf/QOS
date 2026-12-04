@@ -5,7 +5,7 @@
 ; Calling BIOS interrupts from protected mode
 ;
 ;   QOS_C_CALL void bios_interrupt(std::uint8_t number, qos::bios::Regs *regs);
-;   (regparm(3): number in EAX, regs in EDX; see qos/bios.h)
+;   (regparm(3): number in EAX, regs in EDX; see qos/boot/bios.h)
 ;
 ; Switches to real mode, loads EAX..EBP, DS and ES from *regs, runs
 ; INT number with interrupts enabled, stores the registers, DS, ES and

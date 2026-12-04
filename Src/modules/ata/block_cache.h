@@ -30,7 +30,7 @@
 // written back first. Not thread-safe (nothing in QOS runs in parallel
 // yet).
 
-#include "qos/ata_disk.h"
+#include "qos/storage/ata_disk.h"
 
 #include <cstdint>
 

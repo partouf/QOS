@@ -4,7 +4,7 @@
 //
 // QKernel enters _start in ring 3 after binding its imports, with the
 // stack as if _start(block) had been called: the program's name and
-// arguments (qos/arguments.h) above it. _start keeps the block for
+// arguments (qos/abi/arguments.h) above it. _start keeps the block for
 // qos::user::arguments() / program_name() (so constructors can use them
 // too), runs the global constructors
 // (.preinit_array, then .init_array, front to back, as user.ld collects
@@ -14,7 +14,7 @@
 // Destructors aren't run (yet): the compiler registers the destructor of
 // every global or function-local static object with __cxa_atexit, which
 // here only accepts it. Nothing runs them on exit.
-#include "qos/user.h"
+#include "qos/user/user.h"
 
 #include <cstdint>
 
@@ -37,7 +37,7 @@ void run_all(const Constructor *start, const Constructor *end)
 extern "C" const qos::user::runtime::detail::Constructor __preinit_array_start[], __preinit_array_end[];
 extern "C" const qos::user::runtime::detail::Constructor __init_array_start[], __init_array_end[];
 
-// The program's name and arguments, for qos/user.h; set first thing
+// The program's name and arguments, for qos/user/user.h; set first thing
 const qos::arguments::Block *qos::user::detail::argument_block = nullptr;
 
 // Identifies "this program" for __cxa_atexit (one per program or library)

@@ -25,7 +25,7 @@
 // The device's interrupt (IRQ 14 / 15) is switched off (nIEN).
 
 #include "qos/qos.h"
-#include "qos/block_device.h"
+#include "qos/storage/block_device.h"
 
 #include <cstdint>
 #include <string_view>

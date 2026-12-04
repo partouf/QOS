@@ -1,8 +1,8 @@
-// Running code in ring 3 (see qos/usermode.h)
-#include "qos/usermode.h"
-#include "qos/gdt.h"
-#include "qos/stacks.h"
-#include "qos/syscall.h"
+// Running code in ring 3 (see qos/kernel/usermode.h)
+#include "qos/kernel/usermode.h"
+#include "qos/kernel/gdt.h"
+#include "qos/kernel/stacks.h"
+#include "qos/abi/syscall.h"
 
 #include <cstdint>
 

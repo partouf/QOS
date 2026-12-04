@@ -16,11 +16,11 @@
 #include "qos/modules/debug.h"
 #include "qos/modules/events.h"
 #include "qos/modules/fs.h"
-#include "qos/block_device.h"
-#include "qos/fs.h"
+#include "qos/storage/block_device.h"
+#include "qos/storage/fs.h"
 #include "qos/memory.h"
-#include "qos/module_api.h"
-#include "qos/qos_fs.h"
+#include "qos/abi/module_api.h"
+#include "qos/storage/qos_fs.h"
 
 #include <cstdint>
 #include <new>

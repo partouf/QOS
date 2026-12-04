@@ -1,5 +1,5 @@
-// FileSystem for the QOS format (see qos/qos_fs.h)
-#include "qos/qos_fs.h"
+// FileSystem for the QOS format (see qos/storage/qos_fs.h)
+#include "qos/storage/qos_fs.h"
 #include "qos/memory.h"
 
 #include <cstddef>

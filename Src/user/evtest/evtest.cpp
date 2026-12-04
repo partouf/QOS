@@ -1,11 +1,11 @@
 // evtest: tests the event system from a program (the EVENT_* system calls,
-// qos/user.h). Prints every check that fails and a summary; exits with the
+// qos/user/user.h). Prints every check that fails and a summary; exits with the
 // number of failures. Run twice in a row, the second run also shows that
 // the first one's topics went when it ended (it creates them again).
 #include "qos/modules/ata.h"
 #include "qos/modules/events.h"
-#include "qos/stream.h"
-#include "qos/user.h"
+#include "qos/user/stream.h"
+#include "qos/user/user.h"
 
 #include <cstdint>
 #include <string_view>

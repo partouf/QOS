@@ -6,7 +6,7 @@
 //   qos::FileSystem::File file;
 //   if (fs.open("bin/name", file)) fs.read(file, buffer);
 //
-// The first implementation is qos::QosFs (the QOS format, qos/qos_fs.h);
+// The first implementation is qos::QosFs (the QOS format, qos/storage/qos_fs.h);
 // other formats can implement the same interface. There is no delete
 // through this interface, so it has no virtual destructor.
 

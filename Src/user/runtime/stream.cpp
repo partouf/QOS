@@ -1,8 +1,8 @@
-// Streams for user programs (see qos/stream.h)
-#include "qos/stream.h"
+// Streams for user programs (see qos/user/stream.h)
+#include "qos/user/stream.h"
 #include "qos/modules/channels.h"
 #include "qos/modules/fs.h"
-#include "qos/user.h"
+#include "qos/user/user.h"
 
 #include <cstdint>
 #include <cstring>
@@ -149,7 +149,7 @@ Standard &err()
 
 } // namespace qos::stream
 
-// Called by qos::user::exit (qos/user.h), so nothing buffered is lost; only
+// Called by qos::user::exit (qos/user/user.h), so nothing buffered is lost; only
 // the streams that were used
 void qos::user::detail::flush_streams()
 {

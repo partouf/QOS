@@ -1,9 +1,9 @@
-// The registry of symbols that modules export (see qos/symbols.h)
-#include "qos/symbols.h"
+// The registry of symbols that modules export (see qos/kernel/symbols.h)
+#include "qos/kernel/symbols.h"
 #include "qos/idt.h"
 #include "qos/memory.h"
-#include "qos/paging.h"
-#include "qos/syscall.h"
+#include "qos/kernel/paging.h"
+#include "qos/abi/syscall.h"
 #include "qos/vga.h"
 
 #include <cstdint>

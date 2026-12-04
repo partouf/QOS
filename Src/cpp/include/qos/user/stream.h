@@ -8,7 +8,7 @@
 //   qos::stream::File log{"etc/log.txt"sv, qos::stream::File::Mode::APPEND};
 //   log.write("run 7\n"sv);
 //
-// Formatted output, qos::print("{} bytes\n", size), is in qos/print.h (with
+// Formatted output, qos::print("{} bytes\n", size), is in qos/user/print.h (with
 // {fmt}); this header doesn't need {fmt}.
 //
 // A Stream buffers in the program's own memory and hands whole pieces to

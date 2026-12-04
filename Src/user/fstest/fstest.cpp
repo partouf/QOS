@@ -8,8 +8,8 @@
 // read-only boot files) and a fresh image (./compile.sh): it changes the
 // file for good, so a second run finds it already written.
 #include "qos/modules/fs.h"
-#include "qos/stream.h"
-#include "qos/user.h"
+#include "qos/user/stream.h"
+#include "qos/user/user.h"
 
 #include <cstdint>
 #include <span>

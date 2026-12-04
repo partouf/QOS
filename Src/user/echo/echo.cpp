@@ -1,7 +1,7 @@
 // echo: print the arguments, separated by spaces, followed by a newline
 // (like POSIX echo without options), on the standard output. Exits with 0.
-#include "qos/stream.h"
-#include "qos/user.h"
+#include "qos/user/stream.h"
+#include "qos/user/user.h"
 
 #include <string_view>
 

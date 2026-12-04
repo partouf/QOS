@@ -6,9 +6,9 @@
 // and method names), "lsacpi -x HPET" a hex dump. Exits with 0, or 1 if a
 // table named doesn't exist.
 #include "qos/modules/acpi.h"
-#include "qos/print.h"
-#include "qos/stream.h"
-#include "qos/user.h"
+#include "qos/user/print.h"
+#include "qos/user/stream.h"
+#include "qos/user/user.h"
 
 #include <cstdint>
 #include <span>

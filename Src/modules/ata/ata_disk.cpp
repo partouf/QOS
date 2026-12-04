@@ -1,5 +1,5 @@
-// ATA (IDE) disks in PIO mode with polling (see qos/ata_disk.h)
-#include "qos/ata_disk.h"
+// ATA (IDE) disks in PIO mode with polling (see qos/storage/ata_disk.h)
+#include "qos/storage/ata_disk.h"
 #include "qos/io.h"
 
 #include <cstdint>

@@ -1,13 +1,13 @@
 #pragma once
 
 // For user programs (Src/user/): the system calls as inline functions.
-// See qos/syscall.h for the numbers and what they do.
+// See qos/abi/syscall.h for the numbers and what they do.
 //
 // A program is int main() (no parameters). The runtime's _start
 // (Src/user/runtime/crt0.cpp) runs the global constructors, calls main()
 // and exits with its result; a program may also call exit() itself.
 //
-// Functions that ring 0 modules export (qos/symbols.h) are normally just
+// Functions that ring 0 modules export (qos/kernel/symbols.h) are normally just
 // called: include the module's header (qos/modules/testmod.h) and call
 // testmod::add(2, 3); the program is linked against the module's import
 // library and QKernel binds the import when it loads the program. To look
@@ -20,9 +20,9 @@
 // leaves the stack exactly as a trampoline does (return address, then the
 // arguments) and does INT 0x81 with EAX = Id.
 
-#include "qos/arguments.h"
+#include "qos/abi/arguments.h"
 #include "qos/modules/events.h"
-#include "qos/syscall.h"
+#include "qos/abi/syscall.h"
 
 #include <compare>
 #include <cstddef>
@@ -34,7 +34,7 @@
 namespace qos::user {
 
 namespace detail {
-// Flush the standard streams (Src/user/runtime/stream.cpp, qos/stream.h)
+// Flush the standard streams (Src/user/runtime/stream.cpp, qos/user/stream.h)
 void flush_streams();
 } // namespace detail
 
@@ -123,7 +123,7 @@ auto call(const std::uint32_t id, const Arguments... arguments)
 }
 
 // Events (qos/modules/events.h), on the program's own mailbox; see
-// EVENT_* in qos/syscall.h. Ids are syscall::ERROR (= events::NONE) when
+// EVENT_* in qos/abi/syscall.h. Ids are syscall::ERROR (= events::NONE) when
 // refused.
 //
 //   const auto topic = qos::user::create_topic("mine"sv);
@@ -169,7 +169,7 @@ inline bool receive(events::Event &event)
 }
 
 // The program's name and arguments, as QKernel put them on its stack
-// (qos/arguments.h). The name is not one of the arguments:
+// (qos/abi/arguments.h). The name is not one of the arguments:
 //
 //   for (const std::string_view argument : qos::user::arguments()) { ... }
 //   if (std::ranges::contains(qos::user::arguments(), "-l"sv)) { ... }
@@ -259,9 +259,9 @@ inline std::string_view program_name()
 }
 
 // Switched off: programs print through qos::stream::out() / err()
-// (qos/stream.h), which go through the module channels (redirectable, and
+// (qos/user/stream.h), which go through the module channels (redirectable, and
 // copied to the serial port). DEBUG_PRINT itself still exists in the
-// kernel (qos/syscall.h); put this back when something really needs to
+// kernel (qos/abi/syscall.h); put this back when something really needs to
 // bypass the streams.
 //
 // inline std::uint32_t debug_print(const std::string_view text)
@@ -269,7 +269,7 @@ inline std::string_view program_name()
 // 	return system_call(syscall::DEBUG_PRINT, reinterpret_cast<std::uintptr_t>(text.data()), text.size());
 // }
 
-// For testing only, see DEBUG_SYMBOLS in qos/syscall.h
+// For testing only, see DEBUG_SYMBOLS in qos/abi/syscall.h
 inline std::uint32_t debug_symbols()
 {
 	return system_call(syscall::DEBUG_SYMBOLS);

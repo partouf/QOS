@@ -1,8 +1,8 @@
 #pragma once
 
 // Formatted output for user programs: qos::print and qos::println format
-// with {fmt} (qos/format.h; the format string is checked at compile time,
-// as with fmt::print) and write the text to a stream (qos/stream.h), out()
+// with {fmt} (qos/user/format.h; the format string is checked at compile time,
+// as with fmt::print) and write the text to a stream (qos/user/stream.h), out()
 // unless another is given.
 //
 //   qos::print("{} bytes\n", size);                  // to out()
@@ -10,12 +10,12 @@
 //   qos::stream::File log{"etc/log.txt"sv, qos::stream::File::Mode::APPEND};
 //   qos::print(log, "run {}\n", runs);               // to the file
 //
-// Kept apart from qos/stream.h so that programs (and runtime files) that
+// Kept apart from qos/user/stream.h so that programs (and runtime files) that
 // only use streams don't compile {fmt}, which also brings the C library's
 // <cstring> along.
 
-#include "qos/format.h"
-#include "qos/stream.h"
+#include "qos/user/format.h"
+#include "qos/user/stream.h"
 
 #include <span>
 #include <string_view>
@@ -26,7 +26,7 @@ namespace qos {
 namespace print_detail {
 
 // A C string (char * or const char *) becomes a std::string_view: with
-// FMT_BUILTIN_TYPES 0 (qos/format.h), {fmt} refuses char pointers ("formatting
+// FMT_BUILTIN_TYPES 0 (qos/user/format.h), {fmt} refuses char pointers ("formatting
 // of non-void pointers is disallowed"); string literals and everything else
 // pass as they are
 template <typename T>

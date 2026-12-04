@@ -2,7 +2,7 @@
 
 // DESIGN, NOT IMPLEMENTED YET: what a ring 0 module looks like once it can
 // export functions that user programs call. The kernel side (registry,
-// load flow, calls, trampolines) is described in qos/symbols.h. The
+// load flow, calls, trampolines) is described in qos/kernel/symbols.h. The
 // compile-time parts here are real and checked (static_assert, a test
 // module), but nothing uses them yet.
 //
@@ -26,7 +26,7 @@
 //
 // Example module (Src/modules/test_module.cpp):
 //
-//   #include "qos/module_api.h"
+//   #include "qos/abi/module_api.h"
 //
 //   namespace testmod::detail {
 //
@@ -70,7 +70,7 @@
 // strlen.
 
 #include "qos/qos.h"
-#include "qos/boot_info.h"
+#include "qos/abi/boot_info.h"
 
 #include <cstdint>
 #include <span>
@@ -163,7 +163,7 @@ struct Export {
 };
 
 // ModuleInfo::flags
-constexpr std::uint32_t REENTRANT = 1u << 0;	// see "Concurrency" in qos/symbols.h
+constexpr std::uint32_t REENTRANT = 1u << 0;	// see "Concurrency" in qos/kernel/symbols.h
 
 // What the kernel hands a module's init(), read-only. The pointers stay
 // valid while the module is loaded, so a module may keep them.

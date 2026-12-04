@@ -25,6 +25,40 @@ INC="-iSrc/include/"
 
 mkdir -p Output/obj
 
+# The headers in Src/cpp/include/qos/ are divided by who may use them:
+#   qos/          the basics (qos.h, memory.h, string.h, io.h, cpuid.h, vga.h, uart.h, idt.h)
+#   qos/abi/      contracts between two sides (boot_info, arguments, syscall, module_api)
+#   qos/storage/  disks and file systems (stage 2 and modules)
+#   qos/boot/     stage 2 only
+#   qos/kernel/   QKernel only
+#   qos/user/     user programs only
+#   qos/modules/  the modules' interfaces, plain C++ (modules and programs)
+# check_includes DIRS -- FORBIDDEN...: fail if a file under DIRS includes a
+# header from one of the FORBIDDEN directories
+check_includes() {
+	dirs=""
+	while [ "$1" != "--" ]; do dirs="$dirs $1"; shift; done
+	shift
+	for forbidden in "$@"; do
+		# shellcheck disable=SC2086
+		found=$(grep -rnE "#include \"qos/$forbidden" $dirs 2>/dev/null || true)
+		if [ -n "$found" ]; then
+			echo "error: layering: these may not include qos/$forbidden:" >&2
+			echo "$found" >&2
+			exit 1
+		fi
+	done
+}
+QOS_INCLUDE=Src/cpp/include/qos
+check_includes Src/user -- kernel/ boot/ storage/
+check_includes Src/cpp/kernel -- user/ boot/
+check_includes Src/cpp/stage2 -- kernel/ user/
+check_includes Src/cpp/common Src/modules -- kernel/ user/ boot/
+check_includes $QOS_INCLUDE/*.h $QOS_INCLUDE/abi $QOS_INCLUDE/storage -- kernel/ user/ boot/
+check_includes $QOS_INCLUDE/kernel -- user/ boot/
+check_includes $QOS_INCLUDE/user -- kernel/ boot/ storage/
+check_includes $QOS_INCLUDE/modules -- ""
+
 echo Standard prefixed parts
 $NASM $INC Src/boot.asm -o Output/boot.prt
 

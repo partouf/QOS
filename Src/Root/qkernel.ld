@@ -12,7 +12,7 @@
  * The gaps up to the next page boundary are padding in the file. .bss
  * takes no bytes in the file; the entry code in qkernel.asm clears it.
  *
- * Symbols for the kernel (qos/kernel_layout.h): __text_start/__text_end,
+ * Symbols for the kernel (qos/kernel/kernel_layout.h): __text_start/__text_end,
  * __rodata_start/__rodata_end, __data_start, __bss_start/__bss_end.
  */
 OUTPUT_FORMAT(elf32-i386)

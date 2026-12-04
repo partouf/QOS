@@ -73,10 +73,10 @@ during system calls and module calls too.
 | Local APIC | from `IA32_APIC_BASE` (`0xFEE00000`) | `SCRATCH_PAGE - 0x1000` | present, writable, PCD + PWT (uncached) |
 | I/O APIC | from the MADT (`0xFEC00000`) | `SCRATCH_PAGE - 0x2000` | the same |
 
-- `MODULE_AREA_END` moves down by those two pages (`qos/paging.h`), so modules
+- `MODULE_AREA_END` moves down by those two pages (`qos/kernel/paging.h`), so modules
   can't be placed there.
 - `paging::map` passes flags through; PCD (bit 4) and PWT (bit 3) get names in
-  `qos/paging.h` (`CACHE_DISABLE`, `WRITE_THROUGH`).
+  `qos/kernel/paging.h` (`CACHE_DISABLE`, `WRITE_THROUGH`).
 - The I/O APIC is reached indirectly: write the register index to `IOREGSEL`
   (+0x00), then read or write `IOWIN` (+0x10). Redirection entry n is registers
   `0x10 + 2n` (low word) and `0x11 + 2n` (high word).
@@ -133,13 +133,13 @@ unless overridden.
 Each milestone in order; each is tested before the next starts.
 
 1. **Find and describe** (milestone 1)
-    - `Src/cpp/kernel/acpi.cpp`, `qos/acpi.h`: find the RSDP (EBDA first 1KB,
+    - `Src/cpp/kernel/acpi.cpp`, `qos/kernel/acpi.h`: find the RSDP (EBDA first 1KB,
       then `0xE0000`-`0xFFFFF`, 16-byte steps, checksum), walk the RSDT, find
       the MADT by signature and check its checksum; fill a fixed `acpi::Madt`
       (LAPIC address, `PCAT_COMPAT`, up to 8 processors, up to 4 I/O APICs, up
       to 16 overrides).
     - `qos/cpuid.h`: `rdmsr` / `wrmsr` helpers, `MSR_APIC_BASE`, the APIC bits.
-    - `Src/cpp/kernel/apic.cpp`, `qos/apic.h`: map both pages, read the LAPIC
+    - `Src/cpp/kernel/apic.cpp`, `qos/kernel/apic.h`: map both pages, read the LAPIC
       version and the I/O APIC's input count; print the boot line.
 2. **8259 out of the way** (milestone 2)
     - `Src/cpp/kernel/pic.cpp`, `qos/pic.h`: remap to 0x20-0x2F and mask all.

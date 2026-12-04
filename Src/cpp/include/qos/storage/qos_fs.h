@@ -1,6 +1,6 @@
 #pragma once
 
-// FileSystem for the QOS format (Docs/FileSys.txt, structures in qos/fs.h).
+// FileSystem for the QOS format (Docs/FileSys.txt, structures in qos/storage/fs.h).
 //
 // Paths: "name" is looked up in the root directory's file table (sector 3),
 // "directory/name" through the VDIR table (sector 2). Names are compared
@@ -8,9 +8,9 @@
 // contiguous: File::location is the first block (sector - 1), File::length
 // the number of blocks.
 
-#include "qos/block_device.h"
-#include "qos/file_system.h"
-#include "qos/fs.h"
+#include "qos/storage/block_device.h"
+#include "qos/storage/file_system.h"
+#include "qos/storage/fs.h"
 
 #include <cstdint>
 #include <string_view>

@@ -11,7 +11,7 @@
 // a program's connections at the start of its next call after the program
 // ended.
 #include "qos/memory.h"
-#include "qos/module_api.h"
+#include "qos/abi/module_api.h"
 #include "qos/modules/channels.h"
 #include "qos/modules/debug.h"
 #include "qos/modules/events.h"

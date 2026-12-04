@@ -1,12 +1,12 @@
 // QKernel's module programs: program numbers and the end of a program, for
 // modules (interface qos/modules/programs.h). compile.sh makes its import
 // library Output/libprograms.so from QKernel's objects.
-#include "qos/programs.h"
-#include "qos/events.h"
-#include "qos/module_api.h"
+#include "qos/kernel/programs.h"
+#include "qos/kernel/events.h"
+#include "qos/abi/module_api.h"
 #include "qos/modules/programs.h"
-#include "qos/program.h"
-#include "qos/symbols.h"
+#include "qos/kernel/program.h"
+#include "qos/kernel/symbols.h"
 
 #include <cstdint>
 

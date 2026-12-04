@@ -2,7 +2,7 @@
 
 // The kernel's registry of exported symbols, how user programs call them,
 // and the trampolines they call through. The module side is in
-// qos/module_api.h. Implemented (Src/cpp/kernel/symbols.cpp): the
+// qos/abi/module_api.h. Implemented (Src/cpp/kernel/symbols.cpp): the
 // registry (register_module, lookup, find), the trampoline page, calls
 // through INT 0x81 with argument checks, and the LOOKUP system call
 // (syscall.cpp). Programs import exports like functions of a shared
@@ -98,13 +98,13 @@
 //   #include "qos/modules/testmod.h"
 //   const auto five = testmod::add(2, 3);	// import, bound at load time
 //
-//   // or looked up at run time (qos/user.h):
+//   // or looked up at run time (qos/user/user.h):
 //   const auto add = qos::user::lookup("_ZN7testmod3addEjj"sv);	// Id, or ERROR
 //   const auto five = qos::user::call<decltype(testmod::add)>(add, 2u, 3u);
 
 #include "qos/qos.h"
-#include "qos/module_api.h"
-#include "qos/syscall.h"
+#include "qos/abi/module_api.h"
+#include "qos/abi/syscall.h"
 
 #include <array>
 #include <cstdint>

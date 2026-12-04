@@ -8,8 +8,8 @@
 // directory as "name:" and its entries, a file as its own line, and a name
 // that doesn't exist as "ls: no such file or directory: name". Exits with
 // 0, or 1 if a name doesn't exist.
-#include "qos/stream.h"
-#include "qos/user.h"
+#include "qos/user/stream.h"
+#include "qos/user/user.h"
 
 #include <charconv>
 #include <cstddef>

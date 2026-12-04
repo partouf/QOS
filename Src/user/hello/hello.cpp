@@ -6,8 +6,8 @@
 // std::filesystem::directory_iterator (QOS's <filesystem> on top of the
 // module fs).
 #include "qos/modules/testmod.h"
-#include "qos/stream.h"
-#include "qos/user.h"
+#include "qos/user/stream.h"
+#include "qos/user/user.h"
 
 #include <cstdint>
 #include <filesystem>

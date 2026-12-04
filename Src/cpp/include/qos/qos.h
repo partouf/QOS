@@ -12,9 +12,9 @@
 //   result in EAX (EDX:EAX for 64bit)
 //   EAX, ECX, EDX may be overwritten; EBX, ESI, EDI, EBP are preserved
 //
-// From NASM:
-//   MOV EAX, 7
-//   CALL square		; EAX = 49
+// From NASM (qkernel.asm):
+//   MOV EAX, <BootInfo pointer>
+//   CALL kernel_main	; kernel_main(const BootInfo *)
 #define QOS_C_CALL extern "C" QOS_EXPORT __attribute__((regparm(3)))
 
 #define QOS_CALL __attribute__((regparm(3)))

@@ -2,7 +2,7 @@
 
 // The interface of the ring 0 module ata (Src/modules/ata/): ATA (IDE)
 // hard disks through the legacy ports, PIO mode with polling (qos::AtaDisk,
-// qos/ata_disk.h). Plain C++: it needs nothing from QOS.
+// qos/storage/ata_disk.h). Plain C++: it needs nothing from QOS.
 //
 // Disks are numbered 0-3: primary master, primary slave, secondary
 // master, secondary slave. The module probes all four when it loads.

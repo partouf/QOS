@@ -1,7 +1,7 @@
-// ACPI: find and read the MADT (see qos/acpi.h)
-#include "qos/acpi.h"
+// ACPI: find and read the MADT (see qos/kernel/acpi.h)
+#include "qos/kernel/acpi.h"
 #include "qos/memory.h"
-#include "qos/paging.h"
+#include "qos/kernel/paging.h"
 
 #include <cstdint>
 

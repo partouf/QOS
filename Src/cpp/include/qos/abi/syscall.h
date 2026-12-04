@@ -10,14 +10,14 @@
 //                running (called from the kernel itself) it returns ERROR.
 //   LOOKUP       EBX = name, ECX = length -> EAX = Id of the module
 //                export with that Itanium-mangled name ("_ZN7testmod3addEjj",
-//                qos/symbols.h), or ERROR. Call it through INT 0x81
+//                qos/kernel/symbols.h), or ERROR. Call it through INT 0x81
 //                (qos::user::call).
 //   GROW_HEAP    EBX = pages -> EAX = address of the first of that many new
 //                zeroed, writable pages at the end of the program's heap
 //                (qos::program::grow_heap; 0 pages: the current end), or
 //                ERROR. The pages are the program's until it exits.
 //
-// Events (qos/modules/events.h, kernel side qos/events.h), always on the
+// Events (qos/modules/events.h, kernel side qos/kernel/events.h), always on the
 // program's own mailbox (made the first time it is needed, removed with
 // its topics and subscriptions when the program ends):
 //

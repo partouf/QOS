@@ -1,12 +1,12 @@
 // Stage 2 main, called by corestg2.asm once segments, stack and sections are set up.
 // Loads QKernel from the boot disk, collects the memory map and jumps to QKernel.
 #include "qos/qos.h"
-#include "qos/bios.h"
-#include "qos/bios_disk.h"
-#include "qos/boot_info.h"
+#include "qos/boot/bios.h"
+#include "qos/boot/bios_disk.h"
+#include "qos/abi/boot_info.h"
 #include "qos/idt.h"
 #include "qos/memory.h"
-#include "qos/qos_fs.h"
+#include "qos/storage/qos_fs.h"
 #include "qos/uart.h"
 #include "qos/vga.h"
 

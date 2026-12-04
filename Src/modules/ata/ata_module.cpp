@@ -4,10 +4,10 @@
 // writes go through one cache of sectors (block_cache.h). Every write is
 // published on the topic ata::TOPIC (QKernel's module events).
 #include "block_cache.h"
-#include "qos/ata_disk.h"
+#include "qos/storage/ata_disk.h"
 #include "qos/modules/ata.h"
 #include "qos/modules/events.h"
-#include "qos/module_api.h"
+#include "qos/abi/module_api.h"
 
 #include <cstdint>
 #include <span>

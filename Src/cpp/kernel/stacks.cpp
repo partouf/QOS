@@ -1,7 +1,7 @@
-// Stacks for QKernel (see qos/stacks.h)
-#include "qos/stacks.h"
-#include "qos/frames.h"
-#include "qos/paging.h"
+// Stacks for QKernel (see qos/kernel/stacks.h)
+#include "qos/kernel/stacks.h"
+#include "qos/kernel/frames.h"
+#include "qos/kernel/paging.h"
 
 #include <cstdint>
 

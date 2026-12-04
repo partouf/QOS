@@ -15,13 +15,13 @@
 // frames, not the address space.
 
 #include "qos/qos.h"
-#include "qos/paging.h"
+#include "qos/kernel/paging.h"
 
 #include <cstdint>
 
 namespace qos::stacks {
 
-// In the kernel area, which every address space shares (qos/paging.h)
+// In the kernel area, which every address space shares (qos/kernel/paging.h)
 constexpr std::uintptr_t AREA_START = paging::KERNEL_AREA_START;
 constexpr std::uintptr_t AREA_END = paging::MODULE_AREA_START;
 

@@ -18,8 +18,8 @@
 // Blocks are 16-byte aligned (alignof(std::max_align_t)). Not thread-safe
 // (there are no threads).
 #include "qos/memory.h"
-#include "qos/stream.h"
-#include "qos/user.h"
+#include "qos/user/stream.h"
+#include "qos/user/user.h"
 
 #include <cstddef>
 #include <cstdint>

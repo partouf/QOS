@@ -1,7 +1,7 @@
 #pragma once
 
 // The interface of QKernel's module acpi (Src/cpp/kernel/acpi_module.cpp,
-// kernel side qos/acpi.h): the firmware's ACPI tables, for listing and for
+// kernel side qos/kernel/acpi.h): the firmware's ACPI tables, for listing and for
 // whoever decodes one (bin/lsacpi; later drivers such as an HPET module).
 // Plain C++: it needs nothing from QOS. Open to programs and modules; read
 // only.

@@ -18,7 +18,7 @@
 %define FS_MAX_DIRECTORIES	25	; in the VDIR table, plus the root directory
 %define FS_MAX_FILES		25	; per file table
 
-; Attribute byte: flags (see qos/fs.h), except the special value FS_ATTR_CORE
+; Attribute byte: flags (see qos/storage/fs.h), except the special value FS_ATTR_CORE
 %define FS_ATTR_EXECUTABLE	0x01	; a program QKernel may run
 %define FS_ATTR_CORE		0xFF	; QCore / QCore2: the only files the loaders accept (all bits)
 

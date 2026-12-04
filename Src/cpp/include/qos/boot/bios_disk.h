@@ -10,7 +10,7 @@
 // BIOSes can't read across a track), and are retried 3 times with a
 // controller reset in between.
 
-#include "qos/block_device.h"
+#include "qos/storage/block_device.h"
 
 #include <cstdint>
 

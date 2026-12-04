@@ -1,5 +1,5 @@
-// The event system, kernel side (see qos/events.h)
-#include "qos/events.h"
+// The event system, kernel side (see qos/kernel/events.h)
+#include "qos/kernel/events.h"
 #include "qos/memory.h"
 
 #include <cstddef>

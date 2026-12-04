@@ -4,8 +4,8 @@
 // that it gives nothing), with arguments those files, one after another
 // ("cat: no such file X" on the standard error for a missing one). Exits
 // with 0, or 1 if a file doesn't exist.
-#include "qos/print.h"
-#include "qos/user.h"
+#include "qos/user/print.h"
+#include "qos/user/user.h"
 
 #include <cstdint>
 #include <span>

@@ -3,11 +3,11 @@
 // QKernel exports that programs call (through INT 0x81, with the usual
 // checks of their buffers). compile.sh makes its import library
 // Output/libmodules.so from QKernel's objects.
-#include "qos/modules_list.h"
+#include "qos/kernel/modules.h"
 #include "qos/memory.h"
-#include "qos/module_api.h"
+#include "qos/abi/module_api.h"
 #include "qos/modules/modules.h"
-#include "qos/symbols.h"
+#include "qos/kernel/symbols.h"
 
 #include <cstdint>
 #include <span>
@@ -66,11 +66,11 @@ constexpr qos::module_api::ModuleInfo INFO{
 
 } // namespace modules::detail
 
-namespace qos::modules_list {
+namespace qos::modules {
 
 QOS_CALL bool register_exports()
 {
 	return qos::symbols::register_module(::modules::detail::INFO);
 }
 
-} // namespace qos::modules_list
+} // namespace qos::modules

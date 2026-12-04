@@ -1,17 +1,17 @@
 // QKernel's own exports: the event system for modules, registered as the
 // module "events" (interface qos/modules/events.h, kernel side
-// qos/events.h). compile.sh makes its import library Output/libevents.so
+// qos/kernel/events.h). compile.sh makes its import library Output/libevents.so
 // from QKernel's objects, as link_module does for a module.
 //
 // Every export is MODULES_ONLY and called straight from ring 0, so the
 // owner is always RING0 (trusted); caller_mailbox() is how a
 // module reaches the program it is working for.
-#include "qos/events.h"
-#include "qos/module_api.h"
+#include "qos/kernel/events.h"
+#include "qos/abi/module_api.h"
 #include "qos/modules/events.h"
-#include "qos/program.h"
+#include "qos/kernel/program.h"
 #include "qos/memory.h"
-#include "qos/symbols.h"
+#include "qos/kernel/symbols.h"
 
 #include <cstdint>
 #include <span>

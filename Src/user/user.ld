@@ -8,7 +8,7 @@
  *   code      .text           read + execute
  *   rodata    .rodata         read only
  *   data      .data + .bss    read + write (.bss zeroed by the loader)
- * Programs start at 0x400000, the start of the user range (qos/paging.h).
+ * Programs start at 0x400000, the start of the user range (qos/kernel/paging.h).
  *
  * Calls to module exports (linked against a module's import library,
  * compile.sh) go through the PLT (in .text) and a GOT slot with an

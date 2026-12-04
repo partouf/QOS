@@ -1,7 +1,7 @@
-// Paging (see qos/paging.h)
-#include "qos/paging.h"
-#include "qos/kernel_layout.h"
-#include "qos/frames.h"
+// Paging (see qos/kernel/paging.h)
+#include "qos/kernel/paging.h"
+#include "qos/kernel/kernel_layout.h"
+#include "qos/kernel/frames.h"
 
 #include <cstdint>
 

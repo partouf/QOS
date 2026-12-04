@@ -27,7 +27,7 @@
 // _start (Src/user/runtime/crt0.cpp).
 //
 // Name and arguments: load() writes them at the top of the stack in the
-// layout of qos/arguments.h, and stack_top points below them (at the dummy
+// layout of qos/abi/arguments.h, and stack_top points below them (at the dummy
 // return address), so the program's _start receives the block as its
 // parameter. Too many or too long refuse the program.
 //
@@ -35,8 +35,8 @@
 // (read-only, shared); a segment that covers it is refused.
 
 #include "qos/qos.h"
-#include "qos/paging.h"
-#include "qos/symbols.h"
+#include "qos/kernel/paging.h"
+#include "qos/kernel/symbols.h"
 
 #include <cstdint>
 #include <span>

@@ -1,9 +1,9 @@
-// The local APIC and the I/O APIC (see qos/apic.h)
-#include "qos/apic.h"
-#include "qos/acpi.h"
+// The local APIC and the I/O APIC (see qos/kernel/apic.h)
+#include "qos/kernel/apic.h"
+#include "qos/kernel/acpi.h"
 #include "qos/cpuid.h"
 #include "qos/memory.h"
-#include "qos/paging.h"
+#include "qos/kernel/paging.h"
 #include "qos/vga.h"
 
 #include <cstdint>

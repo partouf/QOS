@@ -1,7 +1,7 @@
 #pragma once
 
 // The interface of QKernel's module modules (Src/cpp/kernel/modules_module.cpp,
-// kernel side qos/modules_list.h): the registered modules and their
+// kernel side qos/kernel/modules.h): the registered modules and their
 // exports, for listing (bin/lsmod). Plain C++: it needs nothing from QOS.
 // Open to programs (link against Output/libmodules.so) and modules.
 //
@@ -20,7 +20,7 @@
 //   }
 //
 // Programs use qos::user::modules() and qos::user::exports(module)
-// (qos/records.h).
+// (qos/user/records.h).
 
 #include <cstdint>
 #include <span>
@@ -34,7 +34,7 @@ constexpr std::uint32_t QKERNEL = 1u << 0;	// part of QKernel itself (no address
 struct Module {
 	std::uint32_t index;
 	std::uint32_t flags;		// QKERNEL
-	std::uint32_t module_flags;	// ModuleInfo::flags (REENTRANT, ..., qos/module_api.h)
+	std::uint32_t module_flags;	// ModuleInfo::flags (REENTRANT, ..., qos/abi/module_api.h)
 	std::uint32_t base;		// where it was loaded; 0 for QKernel's own
 	std::uint32_t size;		// bytes reserved there (whole pages)
 	std::uint32_t first_export;	// the Id of its first export

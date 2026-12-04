@@ -1,7 +1,7 @@
 #pragma once
 
 // The interface of the event system (QKernel, Src/cpp/kernel/events.cpp,
-// kernel side qos/events.h): messages, not callbacks. Plain C++: it needs
+// kernel side qos/kernel/events.h): messages, not callbacks. Plain C++: it needs
 // nothing from QOS.
 //
 // A publisher creates a topic ("fs.files") and publishes events on it.

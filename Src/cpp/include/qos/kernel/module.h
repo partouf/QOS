@@ -17,7 +17,7 @@
 // other libraries, constructors or symbols from anywhere; the only
 // relocations allowed are R_386_RELATIVE (word += base). Segments must not
 // share pages. The entry point, extern "C" qos_module() (written by
-// QOS_MODULE, qos/module_api.h), runs in ring 0 on the caller's stack and
+// QOS_MODULE, qos/abi/module_api.h), runs in ring 0 on the caller's stack and
 // returns the module's ModuleInfo: name, flags and exports. describe()
 // calls it and checks everything in it, because a module file can't be
 // trusted: magic and version, names (always lowercase, module_api::
@@ -30,8 +30,8 @@
 // stay loaded.
 
 #include "qos/qos.h"
-#include "qos/module_api.h"
-#include "qos/symbols.h"
+#include "qos/abi/module_api.h"
+#include "qos/kernel/symbols.h"
 
 #include <cstdint>
 

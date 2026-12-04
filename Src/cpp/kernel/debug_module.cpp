@@ -1,10 +1,10 @@
 // QKernel's module debug: output for testing modules (interface
 // qos/modules/debug.h). compile.sh makes its import library
 // Output/libdebug.so from QKernel's objects, like libevents.so.
-#include "qos/debug.h"
-#include "qos/module_api.h"
+#include "qos/kernel/debug.h"
+#include "qos/abi/module_api.h"
 #include "qos/modules/debug.h"
-#include "qos/symbols.h"
+#include "qos/kernel/symbols.h"
 #include "qos/vga.h"
 
 #include <string_view>

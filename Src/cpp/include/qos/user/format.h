@@ -25,7 +25,7 @@
 //
 // Formatting into a buffer (fmt::format_to, fmt::format_to_n) works as in
 // {fmt}. fmt::print does not: it writes to a C FILE (stdout); QOS programs
-// print with qos::print (qos/stream.h).
+// print with qos::print (qos/user/stream.h).
 //
 // User programs only (compiled hosted, with third_party/fmt/include on the
 // include path, see compile.sh).

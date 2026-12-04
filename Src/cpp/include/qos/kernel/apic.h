@@ -10,14 +10,14 @@
 //   }
 //
 // Found through CPUID (leaf 1 EDX bit 9), the MSR IA32_APIC_BASE (address,
-// enabled, x2APIC mode) and the ACPI MADT (qos/acpi.h: I/O APICs,
+// enabled, x2APIC mode) and the ACPI MADT (qos/kernel/acpi.h: I/O APICs,
 // processors, overrides). Both register pages are mapped uncached in the
 // kernel area (paging::LAPIC_PAGE, paging::IO_APIC_PAGE), so they are
 // reachable in every address space. Only the xAPIC (memory-mapped) mode is
 // used; only the first I/O APIC.
 
 #include "qos/qos.h"
-#include "qos/acpi.h"
+#include "qos/kernel/acpi.h"
 
 #include <cstdint>
 

@@ -5,7 +5,7 @@
 // qos::strlen and qos::strnlen are the ones to use: constexpr, so they also
 // work at compile time (static_assert(qos::strlen("abc") == 3)). strnlen is
 // for fixed-size fields that are only zero terminated when the text is
-// shorter (file names in qos/fs.h, qos::BootFile). The C function ::strlen
+// shorter (file names in qos/storage/fs.h, qos::BootFile). The C function ::strlen
 // exists only because g++ and the freestanding headers call it by that
 // name (std::string_view from a const char *, for example); it forwards to
 // qos::strlen (Src/cpp/common/string.cpp).

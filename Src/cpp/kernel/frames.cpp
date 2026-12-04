@@ -1,6 +1,6 @@
-// Allocator for physical memory (see qos/frames.h)
-#include "qos/frames.h"
-#include "qos/kernel_layout.h"
+// Allocator for physical memory (see qos/kernel/frames.h)
+#include "qos/kernel/frames.h"
+#include "qos/kernel/kernel_layout.h"
 
 #include <cstdint>
 

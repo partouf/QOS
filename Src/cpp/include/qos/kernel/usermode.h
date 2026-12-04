@@ -14,7 +14,7 @@
 // qos::paging::USER.
 
 #include "qos/qos.h"
-#include "qos/paging.h"
+#include "qos/kernel/paging.h"
 
 #include <cstdint>
 

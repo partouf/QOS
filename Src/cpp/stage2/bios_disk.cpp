@@ -1,6 +1,6 @@
-// BlockDevice through BIOS INT 13h (see qos/bios_disk.h)
-#include "qos/bios_disk.h"
-#include "qos/bios.h"
+// BlockDevice through BIOS INT 13h (see qos/boot/bios_disk.h)
+#include "qos/boot/bios_disk.h"
+#include "qos/boot/bios.h"
 #include "qos/memory.h"
 
 #include <cstdint>
