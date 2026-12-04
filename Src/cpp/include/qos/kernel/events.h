@@ -6,11 +6,11 @@
 //   const auto topic = qos::events::create_topic("ata.sectors"sv, qos::events::RING0, qos::events::MODULES_ONLY);
 //   const auto mailbox = qos::events::new_mailbox();
 //   qos::events::subscribe(mailbox, topic, events::ANY);
-//   qos::events::publish(qos::events::RING0, events::Event{topic, 0, WRITTEN, 5, 1});
+//   qos::events::publish(qos::events::RING0, events::Event{topic, WRITTEN, 0, 0, {5, 1}});
 //   events::Event event;
 //   while (qos::events::receive(mailbox, event)) { ... }
 //
-// Owners: a program's number (program::Program::id, never reused), or
+// Owners: a program's number (program::Program::number, never reused), or
 // RING0 for the kernel and modules (trusted: they may publish on any topic
 // and use any mailbox); a program
 // may only publish on its own topics and has one mailbox. A subscription
@@ -46,6 +46,7 @@ constexpr std::uint32_t SUBSCRIPTIONS = 64;
 constexpr std::uint32_t MAX_TOPIC_NAME = 24;
 
 constexpr std::uint32_t MODULES_ONLY = ::events::MODULES_ONLY;	// topic flag: programs can't subscribe
+constexpr std::uint32_t MERGE = ::events::MERGE;		// topic flag: equal events merge in a mailbox
 
 // A new topic owned by owner; NONE if the name is empty, too long or
 // taken, or the table is full
@@ -72,10 +73,10 @@ Id subscribe(Id mailbox, Id topic, std::uint32_t key);
 // isn't mailbox's, or caller is a program and mailbox isn't its own
 bool unsubscribe(Id mailbox, Id subscription, Owner caller);
 
-// Put event in every subscribed mailbox (event.topic says which topic);
-// false if the topic is unknown, the kind is reserved, or caller is a
-// program that doesn't own the topic
-bool publish(Owner caller, const Event &event);
+// Put event in every subscribed mailbox (event.topic says which topic),
+// with the topic's next sequence number; false if the topic is unknown,
+// the kind is reserved, or caller is a program that doesn't own the topic
+bool publish(Owner caller, Event event);
 
 // The oldest event of mailbox; false if there is none (or no such mailbox)
 bool receive(Id mailbox, Event &event);

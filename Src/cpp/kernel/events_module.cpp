@@ -48,10 +48,14 @@ bool events::unsubscribe(const std::uint32_t mailbox, const std::uint32_t subscr
 	return qos::events::unsubscribe(mailbox, subscription, qos::events::RING0);
 }
 
-bool events::publish(const std::uint32_t topic, const std::uint32_t key, const std::uint32_t kind,
-	const std::uint32_t first, const std::uint32_t count)
+bool events::publish(const std::span<const char> in)
 {
-	return qos::events::publish(qos::events::RING0, Event{topic, key, kind, first, count});
+	Event event;
+	if (in.size() != sizeof(event)) {
+		return false;
+	}
+	memcpy(&event, in.data(), sizeof(event));
+	return qos::events::publish(qos::events::RING0, event);
 }
 
 bool events::receive(const std::uint32_t mailbox, const std::span<char> out)
@@ -73,7 +77,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<events::caller_mailbox>("caller_mailbox", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<events::subscribe>("subscribe", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<events::unsubscribe>("unsubscribe", qos::module_api::MODULES_ONLY),
-	qos::module_api::export_function<events::publish>("publish", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<static_cast<bool (*)(std::span<const char>)>(events::publish)>("publish", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>)>(events::receive)>("receive", qos::module_api::MODULES_ONLY),
 };
 

@@ -23,7 +23,7 @@ description: Test a change to QOS (kernel, module, program, boot code) by buildi
    - `--ide` boots the image as a hard disk: needed for anything that writes files (`fs::write`, `bin/motd`'s counter, `bin/fstest`). Writes change `Output/floppy.img`; boot a copy (`IMG=copy.img`) to keep it fresh. `bin/fstest` needs a fresh image.
    - `KEYS="h i ret"` types keys before the screenshot; `-smp 2`, `-cpu host` (NX, TSC-deadline) or `-cpu qemu64,-apic` go after the options.
    - "no screenshot: QEMU stopped early" is usually a triple fault.
-   - Test programs report their own result: `evtest: 0x1E checks, 0x00 failed`, `fstest: 0x0E checks, 0x00 failed`. Run `evtest` twice in a row to check that a program's topics are removed when it ends.
+   - Test programs report their own result: `evtest: 0x21 checks, 0x00 failed`, `fstest: 0x0E checks, 0x00 failed`. Run `evtest` twice in a row to check that a program's topics are removed when it ends.
 
 4. **Test images without rebuilding:** `Output/qosfs/qosfs copy.img rm mods/fs`, `... put file etc/name`, `... cat etc/motd.txt`, `... check`.
 

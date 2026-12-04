@@ -29,7 +29,7 @@ std::uint32_t topic;	// ata::TOPIC, from init()
 
 std::uint32_t init(const qos::module_api::Environment &)
 {
-	topic = events::create_topic(ata::TOPIC, events::MODULES_ONLY);
+	topic = events::create_topic(ata::TOPIC, events::MODULES_ONLY | events::MERGE);
 	if (topic == events::NONE) {
 		return 1;
 	}
@@ -74,9 +74,9 @@ bool ata::write(const std::uint32_t disk, const std::uint32_t lba, const std::ui
 		return false;
 	}
 	const bool done = detail::cache.write(detail::disks[disk], lba, count, data.data());
-	// Also after a failed write: cached copies may have changed (an event
-	// only says "look again")
-	events::publish(detail::topic, disk, ata::SECTORS_WRITTEN, lba, count);
+	// Also after a failed write: cached copies of these sectors may have
+	// changed, so readers should read them again
+	events::publish(events::Event{detail::topic, ata::SECTORS_WRITTEN, disk, 0, {lba, count}});
 	return done;
 }
 

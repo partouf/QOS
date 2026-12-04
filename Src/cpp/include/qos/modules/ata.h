@@ -24,9 +24,10 @@
 namespace ata {
 
 // The module's event topic (qos/modules/events.h), for modules only: after
-// every write, an event with key = the disk, first/count = the sectors,
-// kind SECTORS_WRITTEN. Published once the data is in the cache (what
-// readers see), not when it is on the medium. Find it with
+// every write, an event with key = the disk, data[0] = the first sector,
+// data[1] = how many, kind SECTORS_WRITTEN. A MERGE topic: the same write
+// twice in a row arrives once. Published once the data is in the cache
+// (what readers see), not when it is on the medium. Find it with
 // events::find_topic(ata::TOPIC).
 constexpr std::string_view TOPIC = "ata.sectors";
 constexpr std::uint32_t SECTORS_WRITTEN = 1;

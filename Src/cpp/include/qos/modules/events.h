@@ -10,13 +10,24 @@
 // when it likes; nothing of the subscriber runs when an event is
 // published.
 //
-// An event is a notification, not data: it says what changed (topic, key,
-// kind, a range first/count whose meaning belongs to the topic) and the
-// reader reads the state itself. An event identical to the newest one
-// waiting in the mailbox is merged with it; events never change order (A,
-// B, A arrives as A, B, A). A full mailbox drops events and then gives one LOST:
-// check everything again. When a topic goes (a program that created it
-// ends), its subscribers get CLOSED, and nothing more comes from it.
+// An event is a small message: what happened (kind), what it is about
+// (key, which subscriptions filter on) and 16 bytes of data whose meaning
+// the topic defines. Larger data stays with the publisher (a file, a
+// table) and the event says where to look. The kernel numbers the events
+// of each topic (sequence), and every subscriber gets them in that order;
+// nothing is merged, unless the topic was created with MERGE: then an
+// event equal to the newest one waiting in a mailbox (apart from its
+// sequence) is merged with it, for notifications like "these sectors
+// changed" where one is as good as many. A full mailbox drops events and
+// then gives one LOST, with how many were dropped. When a topic goes (a
+// program that created it ends), its subscribers get CLOSED, and nothing
+// more comes from it.
+//
+// The layout is the same for 32- and 64-bit code: fixed-width fields
+// only, data 8-aligned. A pointer may travel in an event, at most one, in
+// a data slot widened to 64 bits (data[1] = reinterpret_cast<std::uintptr_t>(p));
+// it only means something to a reader that can see that memory (between
+// modules: the kernel area; a program: its own memory). The topic says.
 //
 // Guideline for publishers: publish after the action, once the change is
 // visible to readers (for a disk write: in the cache, not necessarily on
@@ -36,38 +47,42 @@
 //   // a subscriber, e.g. in its init()
 //   mailbox = events::new_mailbox();
 //   events::subscribe(mailbox, topic, events::ANY);
-//   // publisher, after the action
-//   events::publish(topic, disk, ata::SECTORS_WRITTEN, lba, count);
+//   // publisher, after the action (the kernel sets the sequence)
+//   events::publish(events::Event{topic, ata::SECTORS_WRITTEN, disk, 0, {lba, count}});
 //   // subscriber, whenever it is called
 //   events::Event event;
 //   while (events::receive(mailbox, event)) { ... }
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string_view>
 
 namespace events {
 
-struct Event {
+struct alignas(8) Event {
 	std::uint32_t topic;	// the topic's Id
-	std::uint32_t key;	// what in the topic, e.g. a disk or a file
 	std::uint32_t kind;	// what happened; the topic defines its kinds
-	std::uint32_t first;	// a range, if the topic uses one
-	std::uint32_t count;
-
-	friend constexpr bool operator==(const Event &, const Event &) = default;
+	std::uint32_t key;	// what it is about, e.g. a disk or a file; subscriptions filter on it
+	std::uint32_t sequence;	// set by the kernel: +1 per event on the topic (wraps: compare b - a)
+	std::uint64_t data[2];	// the message; its meaning belongs to the topic
 };
-static_assert(sizeof(Event) == 20);
+// The same layout for 32- and 64-bit code (i386 would align a uint64_t
+// member to 4 without alignas)
+static_assert(sizeof(Event) == 32 && alignof(Event) == 8);
+static_assert(offsetof(Event, topic) == 0 && offsetof(Event, kind) == 4 && offsetof(Event, key) == 8
+	&& offsetof(Event, sequence) == 12 && offsetof(Event, data) == 16);
 
 constexpr std::uint32_t NONE = 0xFFFFFFFF;	// no such topic / mailbox / subscription
 constexpr std::uint32_t ANY = 0xFFFFFFFF;	// subscribe: every key
 
 // Topic flags
 constexpr std::uint32_t MODULES_ONLY = 1u << 0;	// programs can't subscribe
+constexpr std::uint32_t MERGE = 1u << 1;	// an event equal to the newest waiting one is merged with it
 
 // Kinds from KIND_RESERVED on belong to the event system itself
 constexpr std::uint32_t KIND_RESERVED = 0xFFFFFF00;
-constexpr std::uint32_t LOST = 0xFFFFFFFF;	// events were dropped (topic, key: ANY)
+constexpr std::uint32_t LOST = 0xFFFFFFFF;	// events were dropped: data[0] how many (topic NONE, key ANY)
 constexpr std::uint32_t CLOSED = 0xFFFFFFFE;	// the topic is gone (key: ANY)
 
 // events::create_topic(name, flags) -> a new topic's Id; NONE if the name
@@ -97,9 +112,17 @@ std::uint32_t subscribe(std::uint32_t mailbox, std::uint32_t topic, std::uint32_
 // (fs::unwatch passes caller_mailbox(), so a program only removes its own)
 bool unsubscribe(std::uint32_t mailbox, std::uint32_t subscription);
 
-// events::publish(topic, key, kind, first, count) -> false if topic is
-// unknown or kind is reserved (KIND_RESERVED and up)
-bool publish(std::uint32_t topic, std::uint32_t key, std::uint32_t kind, std::uint32_t first, std::uint32_t count);
+// events::publish(event) -> puts event (its topic, kind, key and data;
+// the kernel sets the sequence) into the subscribed mailboxes, through a
+// byte span of exactly sizeof(Event); false if the topic is unknown, the
+// kind is reserved (KIND_RESERVED and up) or the span has another size.
+// Call the overload below.
+bool publish(std::span<const char> event);
+
+inline bool publish(const Event &event)
+{
+	return publish(std::span<const char>{reinterpret_cast<const char *>(&event), sizeof(event)});
+}
 
 // events::receive(mailbox, event) -> the oldest event of mailbox, through
 // a byte span of exactly sizeof(Event); false if there is none (or mailbox

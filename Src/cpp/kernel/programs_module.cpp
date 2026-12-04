@@ -83,7 +83,7 @@ QOS_CALL bool register_exports()
 
 QOS_CALL void announce_end(const std::uint32_t number)
 {
-	qos::events::publish(qos::events::RING0, ::events::Event{::programs::detail::topic, number, ::programs::ENDED, 0, 0});
+	qos::events::publish(qos::events::RING0, ::events::Event{::programs::detail::topic, ::programs::ENDED, number, 0, {0, 0}});
 }
 
 } // namespace qos::programs

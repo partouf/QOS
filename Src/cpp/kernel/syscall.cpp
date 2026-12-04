@@ -54,14 +54,16 @@ std::uint32_t copy_topic_name(const std::uint32_t pointer, const std::uint32_t l
 	return length;
 }
 
-std::uint32_t event_create_topic(const std::uint32_t pointer, const std::uint32_t length)
+// flags: only MERGE (MODULES_ONLY means nothing for a program's topic)
+std::uint32_t event_create_topic(const std::uint32_t pointer, const std::uint32_t length, const std::uint32_t flags)
 {
 	char name[qos::events::MAX_TOPIC_NAME];
 	const auto *program = qos::program::current();
-	if (program == nullptr || copy_topic_name(pointer, length, name) == qos::syscall::ERROR) {
+	if (program == nullptr || (flags & ~qos::events::MERGE) != 0
+		|| copy_topic_name(pointer, length, name) == qos::syscall::ERROR) {
 		return qos::syscall::ERROR;
 	}
-	return qos::events::create_topic(std::string_view{name, length}, program->number, 0);
+	return qos::events::create_topic(std::string_view{name, length}, program->number, flags);
 }
 
 std::uint32_t event_find_topic(const std::uint32_t pointer, const std::uint32_t length)
@@ -153,7 +155,7 @@ QOS_C_CALL void syscall_handler(qos::syscall::Frame *frame)
 		break;
 	}
 	case EVENT_CREATE:
-		frame->eax = event_create_topic(frame->ebx, frame->ecx);
+		frame->eax = event_create_topic(frame->ebx, frame->ecx, frame->edx);
 		break;
 	case EVENT_FIND:
 		frame->eax = event_find_topic(frame->ebx, frame->ecx);

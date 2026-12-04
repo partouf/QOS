@@ -21,7 +21,8 @@
 // program's own mailbox (made the first time it is needed, removed with
 // its topics and subscriptions when the program ends):
 //
-//   EVENT_CREATE       EBX = name, ECX = length -> EAX = a new topic, owned
+//   EVENT_CREATE       EBX = name, ECX = length, EDX = flags (0 or
+//                      events::MERGE) -> EAX = a new topic, owned
 //                      by the program; ERROR if the name is taken, empty or
 //                      longer than 24 characters
 //   EVENT_FIND         EBX = name, ECX = length -> EAX = the topic, ERROR
@@ -30,10 +31,11 @@
 //                      a subscription of the program's mailbox, or ERROR
 //   EVENT_UNSUBSCRIBE  EBX = subscription -> EAX = 0, ERROR if it isn't
 //                      one of the program's
-//   EVENT_PUBLISH      EBX = pointer to an events::Event (20 bytes) -> EAX
+//   EVENT_PUBLISH      EBX = pointer to an events::Event (32 bytes; its
+//                      sequence is ignored, the kernel sets it) -> EAX
 //                      = 0, ERROR unless the program owns event.topic (or
 //                      the kind is reserved)
-//   EVENT_RECEIVE      EBX = pointer to 20 bytes -> EAX = 0 and the oldest
+//   EVENT_RECEIVE      EBX = pointer to 32 bytes -> EAX = 0 and the oldest
 //                      event written there, ERROR if there is none
 //
 // Debug calls live in their own range and are not part of the interface

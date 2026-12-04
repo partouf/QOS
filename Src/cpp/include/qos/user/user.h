@@ -128,14 +128,15 @@ auto call(const std::uint32_t id, const Arguments... arguments)
 //
 //   const auto topic = qos::user::create_topic("mine"sv);
 //   qos::user::subscribe(topic, events::ANY);
-//   qos::user::publish(events::Event{topic, 1, 2, 0, 0});
+//   qos::user::publish(events::Event{topic, KIND, key, 0, {value, 0}});	// the kernel sets the sequence
 //   events::Event event;
 //   while (qos::user::receive(event)) { ... }
 
-// A new topic owned by this program (it goes when the program ends)
-inline std::uint32_t create_topic(const std::string_view name)
+// A new topic owned by this program (it goes when the program ends);
+// flags: 0 or events::MERGE
+inline std::uint32_t create_topic(const std::string_view name, const std::uint32_t flags = 0)
 {
-	return system_call(syscall::EVENT_CREATE, reinterpret_cast<std::uintptr_t>(name.data()), name.size());
+	return system_call(syscall::EVENT_CREATE, reinterpret_cast<std::uintptr_t>(name.data()), name.size(), flags);
 }
 
 // An existing topic, unless it is for modules only

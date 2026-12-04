@@ -22,6 +22,7 @@ struct Topic {
 	std::uint32_t flags;
 	char name[MAX_TOPIC_NAME];
 	std::uint32_t name_length;
+	std::uint32_t next_sequence;
 };
 
 struct Mailbox {
@@ -31,7 +32,7 @@ struct Mailbox {
 	Event events[MAILBOX_SIZE];	// a ring: count events from head on
 	std::uint32_t head;
 	std::uint32_t count;
-	bool lost;	// events were dropped: LOST comes first
+	std::uint32_t lost_count;	// events dropped since the last LOST: LOST comes first
 };
 
 struct Subscription {
@@ -89,16 +90,27 @@ void release_slot(Slot &slot)
 	++slot.generation;
 }
 
-// Into the mailbox: merged only with the newest waiting event if it is
-// identical (a repeat right after itself), so events never change order;
-// dropped (LOST) if the mailbox is full
-void deliver(Mailbox &mailbox, const Event &event)
+// Equal apart from the sequence (what MERGE compares)
+bool same_message(const Event &a, const Event &b)
 {
-	if (mailbox.count != 0 && mailbox.events[(mailbox.head + mailbox.count - 1) % MAILBOX_SIZE] == event) {
-		return;
+	return a.topic == b.topic && a.kind == b.kind && a.key == b.key && a.data[0] == b.data[0] && a.data[1] == b.data[1];
+}
+
+// Into the mailbox, after everything waiting there (the order never
+// changes). merge (a MERGE topic): an event equal to the newest waiting
+// one replaces it (the newer sequence). Dropped and counted (LOST) if the
+// mailbox is full.
+void deliver(Mailbox &mailbox, const Event &event, const bool merge)
+{
+	if (merge && mailbox.count != 0) {
+		auto &newest = mailbox.events[(mailbox.head + mailbox.count - 1) % MAILBOX_SIZE];
+		if (same_message(newest, event)) {
+			newest = event;
+			return;
+		}
 	}
 	if (mailbox.count == MAILBOX_SIZE) {
-		mailbox.lost = true;
+		++mailbox.lost_count;
 		return;
 	}
 	mailbox.events[(mailbox.head + mailbox.count) % MAILBOX_SIZE] = event;
@@ -109,10 +121,11 @@ void deliver(Mailbox &mailbox, const Event &event)
 void close_topic(Topic &topic)
 {
 	const auto id = id_of(topics, topic);
+	const Event closed{id, ::events::CLOSED, ::events::ANY, topic.next_sequence, {0, 0}};
 	for (auto &subscription : subscriptions) {
 		if (subscription.used && subscription.topic == id) {
 			if (auto *mailbox = slot_of(mailboxes, subscription.mailbox)) {
-				deliver(*mailbox, Event{id, ::events::ANY, ::events::CLOSED, 0, 0});
+				deliver(*mailbox, closed, false);
 			}
 			release_slot(subscription);
 		}
@@ -225,17 +238,19 @@ bool unsubscribe(const Id mailbox, const Id subscription, const Owner caller)
 	return true;
 }
 
-bool publish(const Owner caller, const Event &event)
+bool publish(const Owner caller, Event event)
 {
-	const auto *topic = slot_of(topics, event.topic);
+	auto *topic = slot_of(topics, event.topic);
 	if (topic == nullptr || event.kind >= ::events::KIND_RESERVED || (caller != RING0 && topic->owner != caller)) {
 		return false;
 	}
+	event.sequence = topic->next_sequence++;
+	const bool merge = (topic->flags & ::events::MERGE) != 0;
 	for (const auto &subscription : subscriptions) {
 		if (subscription.used && subscription.topic == event.topic
 			&& (subscription.key == ::events::ANY || subscription.key == event.key)) {
 			if (auto *mailbox = slot_of(mailboxes, subscription.mailbox)) {
-				deliver(*mailbox, event);
+				deliver(*mailbox, event, merge);
 			}
 		}
 	}
@@ -248,9 +263,9 @@ bool receive(const Id mailbox, Event &event)
 	if (mailbox_slot == nullptr) {
 		return false;
 	}
-	if (mailbox_slot->lost) {
-		mailbox_slot->lost = false;
-		event = Event{NONE, ::events::ANY, ::events::LOST, 0, 0};
+	if (mailbox_slot->lost_count != 0) {
+		event = Event{NONE, ::events::LOST, ::events::ANY, 0, {mailbox_slot->lost_count, 0}};
+		mailbox_slot->lost_count = 0;
 		return true;
 	}
 	if (mailbox_slot->count == 0) {

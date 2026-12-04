@@ -100,8 +100,8 @@ void report_events()
 	char line[] = "fs: 0x________ ata events, last: disk 0x________ sectors 0x________+0x________\n";
 	hex(count, line + 4);
 	hex(last.key, line + 38);
-	hex(last.first, line + 57);
-	hex(last.count, line + 68);
+	hex(static_cast<std::uint32_t>(last.data[0]), line + 57);
+	hex(static_cast<std::uint32_t>(last.data[1]), line + 68);
 	debug::print(count == 0 ? std::string_view{"fs: no ata events\n"} : std::string_view{line, sizeof(line) - 1});
 }
 

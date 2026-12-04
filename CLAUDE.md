@@ -60,6 +60,6 @@ Tools: `nasm` is not on `PATH` (default `/opt/compiler-explorer/nasm-2.16.01/bin
 - **Limits:** stage 2 at most 11 sectors (checked); QKernel and every file at most 65535 bytes; an export at most 8 argument words; 25 files per directory, names 12 characters.
 - **Modules:** interface in `qos/modules/<name>.h` (namespace = module name, declarations only); exports are Itanium-mangled names, `MODULES_ONLY` for anything programs must not call. Programs use streams (`qos::user::stream::out()`/`err()`, `qos::user::print`), not `DEBUG_PRINT`; exit code 0 is success.
 - **The on-disk format is defined three times** (`Src/include/fs.inc`, `qos/storage/fs.h`, `tools/qosfs/src/format.h`): keep them in sync.
-- **Events:** messages with a 20-byte payload; an event is merged only with an identical newest waiting one, order is always kept; publish after the action.
+- **Events** (`qos/modules/events.h`): 32-byte messages (topic, kind, key, a kernel-set `sequence`, `std::uint64_t data[2]`), the same layout for 32- and 64-bit code, at most one pointer (widened to 64 bits); delivered in order, merged only on `MERGE` topics; publish after the action.
 - **Code style:** names say what a thing is or does (questions as `is_...`/`has_...`); per-file helpers in a named `qos::<module>::detail` namespace (not anonymous); no `using X::Y;` shortcuts; comments only where the name can't say it.
 - **Testing:** temporary test code goes into `mods/startup` (or `kernel_main`) and comes out again when the work is done; the boot output should stay short.

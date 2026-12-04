@@ -37,12 +37,21 @@ void print_hex_byte(const std::uint32_t value)
 	qos::user::stream::out().write(std::string_view{text, sizeof(text)});
 }
 
-// Take the next event out of the mailbox; whether it is this one
-bool receive_matches(const std::uint32_t topic, const std::uint32_t key, const std::uint32_t kind, const std::uint32_t first = 0)
+// Take the next event out of the mailbox; whether it is this one (the
+// sequence isn't compared)
+bool receive_matches(const std::uint32_t topic, const std::uint32_t kind, const std::uint32_t key,
+	const std::uint64_t data0 = 0)
 {
 	events::Event event{};
-	return qos::user::receive(event) && event.topic == topic && event.key == key && event.kind == kind
-		&& event.first == first;
+	return qos::user::receive(event) && event.topic == topic && event.kind == kind && event.key == key
+		&& event.data[0] == data0;
+}
+
+// Take the next event out of the mailbox; its sequence, or ERROR if there was none
+std::uint32_t receive_sequence()
+{
+	events::Event event{};
+	return qos::user::receive(event) ? event.sequence : qos::syscall::ERROR;
 }
 
 // Try to take an event; whether there was none
@@ -74,45 +83,61 @@ int main()
 	check("modules-only topic not found"sv, qos::user::find_topic(ata::TOPIC) == ERROR);
 	check("module's topic name taken"sv, qos::user::create_topic(ata::TOPIC) == ERROR);
 
-	// Publish and receive
+	// Publish and receive: the whole message, 64-bit data included
 	const auto sa = qos::user::subscribe(a, events::ANY);
 	check("subscribe"sv, sa != ERROR);
 	check("empty mailbox"sv, receive_none());
-	check("publish"sv, qos::user::publish(events::Event{a, 1, 2, 3, 4}));
+	const events::Event sent{a, 2, 1, 0x1234, {0x1122334455667788ull, 0xFFFFFFFF00000001ull}};
+	check("publish"sv, qos::user::publish(sent));
 	events::Event event{};
-	check("receive"sv, qos::user::receive(event) && event == events::Event{a, 1, 2, 3, 4});
+	check("receive"sv, qos::user::receive(event) && event.topic == a && event.kind == 2 && event.key == 1
+		&& event.data[0] == sent.data[0] && event.data[1] == sent.data[1]);
 	check("received once"sv, receive_none());
-	check("reserved kind"sv, !qos::user::publish(events::Event{a, 1, events::LOST, 0, 0}));
-	check("unknown topic"sv, !qos::user::publish(events::Event{0x1234, 1, 1, 0, 0}));
+	check("reserved kind"sv, !qos::user::publish(events::Event{a, events::LOST, 1, 0, {0, 0}}));
+	check("unknown topic"sv, !qos::user::publish(events::Event{0x1234, 1, 1, 0, {0, 0}}));
+
+	// Sequence: the kernel numbers each topic's events, whatever was sent
+	qos::user::publish(events::Event{a, 3, 1, 77, {0, 0}});
+	qos::user::publish(events::Event{a, 3, 1, 77, {0, 0}});
+	qos::user::publish(events::Event{a, 3, 1, 77, {0, 0}});
+	const auto first_sequence = receive_sequence();
+	check("sequence +1 per event, nothing merged"sv, first_sequence == event.sequence + 1
+		&& receive_sequence() == first_sequence + 1 && receive_sequence() == first_sequence + 2 && receive_none());
 
 	// Keys
 	const auto b = qos::user::create_topic("evtest.b"sv);
 	check("subscribe key 7"sv, b != ERROR && qos::user::subscribe(b, 7) != ERROR);
-	qos::user::publish(events::Event{b, 8, 1, 0, 0});
+	qos::user::publish(events::Event{b, 1, 8, 0, {0, 0}});
 	check("other key filtered"sv, receive_none());
-	qos::user::publish(events::Event{b, 7, 1, 0, 0});
-	check("key 7 arrives"sv, receive_matches(b, 7, 1) && receive_none());
+	qos::user::publish(events::Event{b, 1, 7, 0, {0, 0}});
+	check("key 7 arrives"sv, receive_matches(b, 1, 7) && receive_none());
 
-	// Merging and overflow
-	qos::user::publish(events::Event{a, 5, 1, 9, 1});
-	qos::user::publish(events::Event{a, 5, 1, 9, 1});
-	check("identical events merged"sv, receive_matches(a, 5, 1, 9) && receive_none());
-	qos::user::publish(events::Event{a, 5, 1, 9, 1});
-	qos::user::publish(events::Event{a, 5, 2, 9, 1});
-	qos::user::publish(events::Event{a, 5, 1, 9, 1});
-	check("A, B, A kept in order"sv, receive_matches(a, 5, 1, 9) && receive_matches(a, 5, 2, 9)
-		&& receive_matches(a, 5, 1, 9) && receive_none());
+	// Merging: only on a MERGE topic, never reordering
+	check("topic flag other than MERGE refused"sv, qos::user::create_topic("evtest.x"sv, events::MODULES_ONLY) == ERROR);
+	const auto m = qos::user::create_topic("evtest.m"sv, events::MERGE);
+	check("MERGE topic"sv, m != ERROR && qos::user::subscribe(m, events::ANY) != ERROR);
+	qos::user::publish(events::Event{m, 1, 5, 0, {9, 1}});
+	qos::user::publish(events::Event{m, 1, 5, 0, {9, 1}});
+	const auto merged = receive_sequence();
+	check("equal events merged, the newer sequence"sv, merged != ERROR && receive_none());
+	qos::user::publish(events::Event{m, 1, 5, 0, {9, 1}});
+	qos::user::publish(events::Event{m, 2, 5, 0, {9, 1}});
+	qos::user::publish(events::Event{m, 1, 5, 0, {9, 1}});
+	check("A, B, A kept in order"sv, receive_matches(m, 1, 5, 9) && receive_matches(m, 2, 5, 9)
+		&& receive_matches(m, 1, 5, 9) && receive_none());
+
+	// Overflow: LOST with how many were dropped, then the first 32 in order
 	for (std::uint32_t i = 0; i < 40; ++i) {
-		qos::user::publish(events::Event{a, 6, 1, i, 1});
+		qos::user::publish(events::Event{a, 6, 1, 0, {i, 0}});
 	}
-	bool order = receive_matches(ERROR, events::ANY, events::LOST);
+	bool order = receive_matches(ERROR, events::LOST, events::ANY, 8);
 	for (std::uint32_t i = 0; i < 32; ++i) {
 		order = order && receive_matches(a, 6, 1, i);
 	}
-	check("overflow: LOST, then the first 32"sv, order && receive_none());
+	check("overflow: LOST (8 dropped), then the first 32"sv, order && receive_none());
 
 	// Bad pointers: refused, and the event stays in the mailbox
-	qos::user::publish(events::Event{a, 7, 1, 0, 0});
+	qos::user::publish(events::Event{a, 7, 1, 0, {0, 0}});
 	check("receive into kernel memory"sv, qos::user::system_call(qos::syscall::EVENT_RECEIVE, 0x100000) == ERROR);
 	check("receive into read-only memory"sv,
 		qos::user::system_call(qos::syscall::EVENT_RECEIVE, reinterpret_cast<std::uintptr_t>(READ_ONLY)) == ERROR);
@@ -124,7 +149,7 @@ int main()
 	check("unsubscribe"sv, qos::user::unsubscribe(sa));
 	check("unsubscribe twice"sv, !qos::user::unsubscribe(sa));
 	check("unsubscribe unknown"sv, !qos::user::unsubscribe(0x1234));
-	qos::user::publish(events::Event{a, 8, 1, 0, 0});
+	qos::user::publish(events::Event{a, 8, 1, 0, {0, 0}});
 	check("nothing after unsubscribe"sv, receive_none());
 
 	qos::user::stream::out().write("evtest: 0x"sv);
