@@ -288,6 +288,9 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	print_memory();
 	qos::apic::init();
 	qos::apic::print_status();
+	if (qos::apic::enable()) {	// Docs/APIC.md, milestone 3
+		vga_println(qos::apic::self_test() ? "APIC: enabled, self-test ok"sv : "APIC: enabled, self-test FAILED"sv);
+	}
 
 	if (!qos::events::register_exports()) {
 		vga_println("events: exports not registered"sv);

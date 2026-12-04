@@ -4,10 +4,12 @@ QOS takes hardware interrupts through the local APIC and the I/O APIC, starting
 with a timer tick and the keyboard. Each milestone below is small, ends in
 something visible at boot, and leaves the system working if we stop there.
 
-Status: milestones 1 and 2 done (2026-12-04). `qos::acpi::read_madt` and
+Status: milestones 1, 2 and 3 done (2026-12-04). `qos::acpi::read_madt` and
 `qos::apic::init` find and map both APICs and print the boot line;
-`qos::pic::init` remaps the 8259 to 0x20-0x2F and masks it, and
-`qos::irq` has returning stubs for those vectors. Interrupts are still off.
+`qos::pic::init` remaps the 8259 to 0x20-0x2F and masks it;
+`qos::irq` has returning stubs for 0x20-0x3F and 0xFF; `qos::apic::enable`
+switches the LAPIC on and `self_test` takes one interrupt ("APIC: enabled,
+self-test ok"). Interrupts are off again after the self-test.
 
 ## Where QOS stands now
 
@@ -28,7 +30,7 @@ Status: milestones 1 and 2 done (2026-12-04). `qos::acpi::read_madt` and
 | --- | --- | --- | --- |
 | 1 (done) | APIC found and described | One boot line: LAPIC address and version, I/O APIC address and inputs, number of CPUs | No: read-only |
 | 2 (done) | 8259 out of the way | Remapped to vectors 0x20-0x2F and fully masked; boot unchanged | No: IF stays 0 |
-| 3 | First interrupt | LAPIC software-enabled with spurious and error vectors; a self-interrupt is taken and counted: "APIC: self-test ok" | Briefly IF = 1 |
+| 3 (done) | First interrupt | LAPIC software-enabled with spurious and error vectors; a self-interrupt is taken and counted: "APIC: self-test ok" | Briefly IF = 1 |
 | 4 | Timer tick | LAPIC timer periodic at about 100 Hz, calibrated against the PIT; "timer: 100 Hz" and a tick count at the end of boot | Yes: IF = 1 in the kernel |
 | 5 | Keyboard | IRQ 1 through the I/O APIC; key presses show on screen | Yes |
 
@@ -148,9 +150,13 @@ Each milestone in order; each is tested before the next starts.
     - IDT stubs for 0x20-0x2F: a spurious IRQ 7 / 15 is ignored, anything else
       prints the exception-style line (it should never come).
 3. **First interrupt** (milestone 3)
-    - IRQ stubs in `Src/include/idt.inc` beyond the exception stubs, with a
-      common entry that saves registers and calls `irq_handler(vector)`, which
-      sends the EOI.
+    - IRQ stubs in `Src/include/irq.inc` (0x20-0x3F and 0xFF), with a
+      common entry that saves registers and calls `irq_handler(vector)`; the
+      APIC's handlers (`apic::handle_*`) send the EOI, except the spurious one.
+    - Tested: the self-test, `int 0xFF` (counted as spurious, no EOI), an
+      unused vector (`int 0x33`: the red line). An APIC error could not be
+      provoked under KVM: a self-interrupt on an illegal vector (5) leaves
+      the ESR at 0 there, so `handle_error` is untested.
     - Enable the LAPIC (SVR), set the error LVT; send a self-interrupt through
       the ICR, `sti`, wait for the count to change, `cli`; print the result.
 4. **Timer tick** (milestone 4)

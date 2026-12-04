@@ -19,6 +19,18 @@ Info found_apic;
 acpi::Madt found_madt;	// the MADT as init() read it
 bool mapped;	// both register pages are mapped (only then are they read)
 
+constexpr std::uint32_t SVR_ENABLE = 1u << 8;
+constexpr std::uint32_t ICR_DELIVERY_FIXED = 0;	// delivery mode: a normal interrupt on the vector (not NMI, INIT, ...)
+constexpr std::uint32_t ICR_SELF = 1u << 18;		// destination shorthand: this processor
+constexpr std::uint32_t ICR_PENDING = 1u << 12;		// delivery status: not sent yet
+constexpr std::uint32_t WAIT_LIMIT = 1000000;		// polls before giving up
+
+// Counted by the handlers (volatile: an interrupt changes them)
+volatile std::uint32_t spurious_interrupts;
+volatile std::uint32_t errors;
+volatile std::uint32_t error_status;
+volatile std::uint32_t self_tests;
+
 } // namespace qos::apic::detail
 
 using namespace qos::apic::detail;
@@ -84,6 +96,91 @@ QOS_CALL std::uint32_t lapic_read(const std::uint32_t reg)
 		return 0;
 	}
 	return peek<std::uint32_t>(paging::LAPIC_PAGE + reg);
+}
+
+QOS_CALL void lapic_write(const std::uint32_t reg, const std::uint32_t value)
+{
+	if (mapped) {
+		poke<std::uint32_t>(paging::LAPIC_PAGE + reg, value);
+	}
+}
+
+QOS_CALL bool enable()
+{
+	if (!mapped) {
+		return false;
+	}
+	lapic_write(LAPIC_TPR, 0);
+	lapic_write(LAPIC_LVT_ERROR, ERROR_VECTOR);	// unmasked
+	lapic_write(LAPIC_SVR, SVR_ENABLE | SPURIOUS_VECTOR);
+	take_error_status();	// clear what may be there from before
+	return true;
+}
+
+QOS_CALL void eoi()
+{
+	lapic_write(LAPIC_EOI, 0);
+}
+
+QOS_CALL void send_self_interrupt(const std::uint8_t vector)
+{
+	lapic_write(LAPIC_ICR_LOW, ICR_SELF | ICR_DELIVERY_FIXED | vector);
+	for (std::uint32_t i = 0; i < WAIT_LIMIT && (lapic_read(LAPIC_ICR_LOW) & ICR_PENDING) != 0; ++i) {
+	}
+}
+
+QOS_CALL std::uint32_t take_error_status()
+{
+	lapic_write(LAPIC_ESR, 0);	// latches the errors into the register
+	return lapic_read(LAPIC_ESR);
+}
+
+QOS_CALL bool self_test()
+{
+	if (!mapped) {
+		return false;
+	}
+	const std::uint32_t before = self_tests;
+	send_self_interrupt(SELF_TEST_VECTOR);
+	asm volatile("sti");
+	for (std::uint32_t i = 0; i < WAIT_LIMIT && self_tests == before; ++i) {
+		asm volatile("pause");
+	}
+	asm volatile("cli");
+	return self_tests != before;
+}
+
+QOS_CALL void handle_spurious()
+{
+	spurious_interrupts = spurious_interrupts + 1;
+}
+
+QOS_CALL void handle_error()
+{
+	error_status = take_error_status();
+	errors = errors + 1;
+	eoi();
+}
+
+QOS_CALL void handle_self_test()
+{
+	self_tests = self_tests + 1;
+	eoi();
+}
+
+QOS_CALL std::uint32_t spurious_count()
+{
+	return spurious_interrupts;
+}
+
+QOS_CALL std::uint32_t error_count()
+{
+	return errors;
+}
+
+QOS_CALL std::uint32_t last_error_status()
+{
+	return error_status;
 }
 
 QOS_CALL std::uint32_t io_apic_read(const std::uint32_t index)

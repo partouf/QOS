@@ -1,9 +1,10 @@
 #pragma once
 
 // The local APIC and the I/O APIC (QKernel, Src/cpp/kernel/apic.cpp); the
-// plan is Docs/APIC.md. So far read-only: init() finds both, maps their
-// registers and reads what they are; nothing is configured, interrupts stay
-// off.
+// plan is Docs/APIC.md. init() finds both, maps their registers and reads
+// what they are; enable() switches the local APIC on with its spurious and
+// error vectors (milestone 3); self_test() takes one interrupt through it.
+// The I/O APIC isn't configured yet.
 //
 //   if (qos::apic::init() == qos::apic::Status::READY) {
 //       qos::apic::print_status();	// "APIC 0xFEE00000 v0x14, I/O APIC ..."
@@ -47,6 +48,13 @@ constexpr std::uint32_t IO_APIC_ID = 0x00;		// bits 24-27
 constexpr std::uint32_t IO_APIC_VERSION = 0x01;		// version bits 0-7, last input bits 16-23
 constexpr std::uint32_t IO_APIC_REDIRECTION = 0x10;	// input n: 0x10 + 2n (low), 0x11 + 2n (high)
 
+// Vectors of the local APIC's own interrupts (Docs/APIC.md); the handlers
+// are in irq.cpp
+constexpr std::uint8_t TIMER_VECTOR = 0x30;
+constexpr std::uint8_t ERROR_VECTOR = 0x31;
+constexpr std::uint8_t SELF_TEST_VECTOR = 0x32;
+constexpr std::uint8_t SPURIOUS_VECTOR = 0xFF;
+
 enum class Status : std::uint8_t {
 	NOT_PROBED,	// init() hasn't run
 	READY,		// both found and mapped
@@ -83,10 +91,38 @@ QOS_CALL const Info &info();
 // The MADT as init() read it (empty before, or without one)
 QOS_CALL const acpi::Madt &madt();
 
-// Register access; 0 unless init() returned READY (the pages are only
-// mapped then)
+// Register access; reads give 0 and writes do nothing unless init()
+// returned READY (the pages are only mapped then)
 QOS_CALL std::uint32_t lapic_read(std::uint32_t reg);
+QOS_CALL void lapic_write(std::uint32_t reg, std::uint32_t value);
 QOS_CALL std::uint32_t io_apic_read(std::uint32_t index);
+
+// Switch the local APIC on (SVR: enabled, SPURIOUS_VECTOR), let every
+// priority through (TPR 0) and send its errors to ERROR_VECTOR. Interrupts
+// stay off (IF); nothing else is unmasked. False unless init() was READY.
+QOS_CALL bool enable();
+
+// End of interrupt: every APIC interrupt but the spurious one needs it
+QOS_CALL void eoi();
+
+// Send this processor an interrupt on vector (ICR, shorthand "self")
+QOS_CALL void send_self_interrupt(std::uint8_t vector);
+
+// The error status (ESR) since the last call: 0 = no error
+QOS_CALL std::uint32_t take_error_status();
+
+// Send a self-interrupt on SELF_TEST_VECTOR, let it in (sti, briefly) and
+// wait until it has been handled; whether it came
+QOS_CALL bool self_test();
+
+// What irq_handler (irq.cpp) calls for the local APIC's vectors
+QOS_CALL void handle_spurious();	// counted; no EOI (nothing is in service)
+QOS_CALL void handle_error();		// ESR read and kept, counted, EOI
+QOS_CALL void handle_self_test();	// counted, EOI
+
+QOS_CALL std::uint32_t spurious_count();
+QOS_CALL std::uint32_t error_count();
+QOS_CALL std::uint32_t last_error_status();	// the ESR at the last error
 
 // One boot line: what was found, or why there is no APIC
 QOS_CALL void print_status();

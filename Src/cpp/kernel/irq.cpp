@@ -1,5 +1,6 @@
 // Hardware interrupts (see qos/kernel/irq.h)
 #include "qos/kernel/irq.h"
+#include "qos/kernel/apic.h"
 #include "qos/idt.h"
 #include "qos/kernel/pic.h"
 #include "qos/vga.h"
@@ -7,12 +8,15 @@
 #include <cstdint>
 #include <string_view>
 
-extern "C" char IRQ_STUBS[];	// irq.inc: one stub per vector from pic::MASTER_VECTOR
+extern "C" char IRQ_STUBS[];		// irq.inc: one stub per vector from FIRST_VECTOR
+extern "C" char IRQ_STUB_SPURIOUS[];	// irq.inc: apic::SPURIOUS_VECTOR
 
 // Internal to this file
 namespace qos::irq::detail {
 
 constexpr std::uint32_t IRQ_STUB_SIZE = 12;	// must match irq.inc
+constexpr std::uint8_t FIRST_VECTOR = 0x20;	// IRQ_STUBS[0]
+constexpr std::uint8_t STUB_COUNT = 32;		// 0x20-0x3F, must match irq.inc
 constexpr std::uint8_t ATTR_ERROR = 0x4F;	// white on red, as an exception
 
 // An interrupt nobody expects: say which, and stop
@@ -38,9 +42,10 @@ namespace qos::irq {
 
 QOS_CALL void init()
 {
-	for (std::uint32_t i = 0; i < pic::VECTORS; ++i) {
-		idt::set_gate(static_cast<std::uint8_t>(pic::MASTER_VECTOR + i), IRQ_STUBS + i * IRQ_STUB_SIZE, 0);
+	for (std::uint32_t i = 0; i < STUB_COUNT; ++i) {
+		idt::set_gate(static_cast<std::uint8_t>(FIRST_VECTOR + i), IRQ_STUBS + i * IRQ_STUB_SIZE, 0);
 	}
+	idt::set_gate(apic::SPURIOUS_VECTOR, IRQ_STUB_SPURIOUS, 0);
 }
 
 } // namespace qos::irq
@@ -54,5 +59,17 @@ QOS_C_CALL void irq_handler(const std::uint32_t vector)
 			return;
 		}
 	}
-	halt_unexpected(vector);
+	switch (vector) {
+	case qos::apic::SPURIOUS_VECTOR:
+		qos::apic::handle_spurious();
+		return;
+	case qos::apic::ERROR_VECTOR:
+		qos::apic::handle_error();
+		return;
+	case qos::apic::SELF_TEST_VECTOR:
+		qos::apic::handle_self_test();
+		return;
+	default:
+		halt_unexpected(vector);
+	}
 }

@@ -10,17 +10,20 @@
 ; (Src/cpp/kernel/irq.cpp), restores everything and returns with IRET,
 ; so the interrupted code (kernel or ring 3) carries on unchanged.
 ;
-; qos::irq::init points vectors 0x20-0x2F (the 8259, remapped by
-; qos::pic::init) at IRQ_STUBS + n * IRQ_STUB_SIZE. Each stub pushes its
-; vector as a dword (vectors 0x80 and up would be sign-extended as a byte).
+; qos::irq::init points vectors 0x20-0x3F (0x20-0x2F: the 8259, remapped by
+; qos::pic::init; 0x30-0x3F: the local APIC's own) at IRQ_STUBS + n *
+; IRQ_STUB_SIZE, and vector 0xFF (the local APIC's spurious vector) at
+; IRQ_STUB_SPURIOUS. Each stub pushes its vector as a dword (vectors 0x80
+; and up would be sign-extended as a byte).
 ;---------------------------------
 
 GLOBAL IRQ_STUBS			; used by qos::irq::init (irq.cpp)
+GLOBAL IRQ_STUB_SPURIOUS
 EXTERN irq_handler			; irq.cpp
 
 %define IRQ_STUB_SIZE		12		; must match IRQ_STUB_SIZE in irq.cpp
 %define IRQ_FIRST_VECTOR	0x20		; IRQ_STUBS[0]
-%define IRQ_STUB_COUNT		16		; 0x20-0x2F
+%define IRQ_STUB_COUNT		32		; 0x20-0x3F
 %define IRQ_DATA_SELECTOR	0x20		; kernel data
 
 %macro IRQ_STUB 1
@@ -36,6 +39,9 @@ IRQ_STUBS:
 	IRQ_STUB _irq_vector
 %assign _irq_vector _irq_vector+1
 %endrep
+
+IRQ_STUB_SPURIOUS:
+	IRQ_STUB 0xFF
 
 ;---------------------------------
 ; IRQ_COMMON
