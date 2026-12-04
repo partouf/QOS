@@ -1,0 +1,37 @@
+---
+name: qos-test
+description: Test a change to QOS (kernel, module, program, boot code) by building the right part, booting it in QEMU and reading the output; also how to find the cause of a CPU exception or triple fault. Use after every change, before reporting it as done.
+---
+
+# Testing a QOS change
+
+1. **Build** what changed (CLAUDE.md, "Which build"): `./build.sh PART...` for modules, programs and QKernel, `./compile.sh` for everything else. A build error stops the script; fix it before booting.
+
+2. **Decide what has to run.** The boot runs `mods/startup` (`bin/motd`, `bin/ls`). To run something else, put temporary `programs::run(...)` lines into `Src/modules/startup/startup_module.cpp` and `./build.sh startup`:
+   ```cpp
+   programs::run("bin/evtest"sv);
+   programs::run("bin/ls"sv, {"etc"sv});
+   programs::run("bin/cat"sv, {}, {.in = "etc/motd.txt"sv});
+   ```
+   Kernel-only checks (no program) go temporarily into `kernel_main`. Keep a copy of the file in the scratchpad and put it back afterwards.
+
+3. **Boot without a window** and read the serial log (it has everything printed from stage 2 on):
+   ```sh
+   WAIT=5 ./run.sh --headless "$SCRATCH/out.ppm" > /dev/null
+   tr -d '\r' < serial.log | grep -E "exited|EXCEPTION|UNEXPECTED|your text"
+   ```
+   - `--ide` boots the image as a hard disk: needed for anything that writes files (`fs::write`, `bin/motd`'s counter, `bin/fstest`). Writes change `Output/floppy.img`; boot a copy (`IMG=copy.img`) to keep it fresh. `bin/fstest` needs a fresh image.
+   - `KEYS="h i ret"` types keys before the screenshot; `-smp 2`, `-cpu host` (NX, TSC-deadline) or `-cpu qemu64,-apic` go after the options.
+   - "no screenshot: QEMU stopped early" is usually a triple fault.
+   - Test programs report their own result: `evtest: 0x1E checks, 0x00 failed`, `fstest: 0x0E checks, 0x00 failed`. Run `evtest` twice in a row to check that a program's topics are removed when it ends.
+
+4. **Test images without rebuilding:** `Output/qosfs/qosfs copy.img rm mods/fs`, `... put file etc/name`, `... cat etc/motd.txt`, `... check`.
+
+5. **Take the temporary code out**, rebuild that part, boot once more, and report what was tested and the result (failures with their output).
+
+## When it crashes
+
+- A white-on-red `EXCEPTION <vector> <name> ERR <code> AT <cs>:<eip>` line: look the address up in `Output/<part>.lst` (`qkernel`, `corestg2`, a program or module name; modules are relocated: subtract the base address the boot printed, "fs at 0xE0812000"). `AT 001B:...` is ring 3. A page fault also prints CR2; error code bits: 0 = protection, 1 = write, 2 = user, 4 = instruction fetch.
+- `UNEXPECTED IRQ, vector 0x..`: an interrupt without a handler (`Src/cpp/kernel/irq.cpp`).
+- A triple fault (QEMU stops): run with `--gdb` and in gdb `set architecture i386`, `target remote :1234`, `symbol-file Output/qkernel.elf`, `hbreak kernel_main`, `c`. Under TCG (no KVM, QEMU by hand) `-d int -D qemu.log` logs every exception (`check_exception`); TCG doesn't check segment limits, so test GDT changes under KVM.
+- More: `Docs/Running.md`.
