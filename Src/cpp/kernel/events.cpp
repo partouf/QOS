@@ -1,5 +1,6 @@
 // The event system, kernel side (see qos/kernel/events.h)
 #include "qos/kernel/events.h"
+#include "qos/kernel/interrupts.h"
 #include "qos/memory.h"
 
 #include <cstddef>
@@ -141,6 +142,7 @@ namespace qos::events {
 
 Id create_topic(const std::string_view name, const Owner owner, const std::uint32_t flags)
 {
+	const interrupts::Off off;
 	if (name.empty() || name.size() > MAX_TOPIC_NAME || find_topic(name) != NONE) {
 		return NONE;
 	}
@@ -157,6 +159,7 @@ Id create_topic(const std::string_view name, const Owner owner, const std::uint3
 
 Id find_topic(const std::string_view name)
 {
+	const interrupts::Off off;
 	for (const auto &topic : topics) {
 		if (topic.used && std::string_view{topic.name, topic.name_length} == name) {
 			return id_of(topics, topic);
@@ -167,12 +170,14 @@ Id find_topic(const std::string_view name)
 
 bool is_open_to_programs(const Id topic)
 {
+	const interrupts::Off off;
 	const auto *slot = slot_of(topics, topic);
 	return slot != nullptr && (slot->flags & MODULES_ONLY) == 0;
 }
 
 Id new_mailbox()
 {
+	const interrupts::Off off;
 	auto *mailbox = take_slot(mailboxes);
 	if (mailbox == nullptr) {
 		return NONE;
@@ -183,6 +188,7 @@ Id new_mailbox()
 
 Id find_mailbox(const Owner program)
 {
+	const interrupts::Off off;
 	for (const auto &mailbox : mailboxes) {
 		if (mailbox.used && mailbox.owner == program && program != RING0) {
 			return id_of(mailboxes, mailbox);
@@ -193,6 +199,7 @@ Id find_mailbox(const Owner program)
 
 Id program_mailbox(const Owner program)
 {
+	const interrupts::Off off;
 	if (program == RING0) {
 		return NONE;
 	}
@@ -209,6 +216,7 @@ Id program_mailbox(const Owner program)
 
 Id subscribe(const Id mailbox, const Id topic, const std::uint32_t key)
 {
+	const interrupts::Off off;
 	const auto *mailbox_slot = slot_of(mailboxes, mailbox);
 	const auto *topic_slot = slot_of(topics, topic);
 	if (mailbox_slot == nullptr || topic_slot == nullptr || (mailbox_slot->owner != RING0 && !is_open_to_programs(topic))) {
@@ -226,6 +234,7 @@ Id subscribe(const Id mailbox, const Id topic, const std::uint32_t key)
 
 bool unsubscribe(const Id mailbox, const Id subscription, const Owner caller)
 {
+	const interrupts::Off off;
 	auto *slot = slot_of(subscriptions, subscription);
 	if (slot == nullptr || slot->mailbox != mailbox) {
 		return false;
@@ -240,6 +249,7 @@ bool unsubscribe(const Id mailbox, const Id subscription, const Owner caller)
 
 bool publish(const Owner caller, Event event)
 {
+	const interrupts::Off off;
 	auto *topic = slot_of(topics, event.topic);
 	if (topic == nullptr || event.kind >= ::events::KIND_RESERVED || (caller != RING0 && topic->owner != caller)) {
 		return false;
@@ -259,6 +269,7 @@ bool publish(const Owner caller, Event event)
 
 bool receive(const Id mailbox, Event &event)
 {
+	const interrupts::Off off;
 	auto *mailbox_slot = slot_of(mailboxes, mailbox);
 	if (mailbox_slot == nullptr) {
 		return false;
@@ -279,6 +290,7 @@ bool receive(const Id mailbox, Event &event)
 
 void release(const Owner program)
 {
+	const interrupts::Off off;
 	for (auto &topic : topics) {
 		if (topic.used && topic.owner == program) {
 			close_topic(topic);
@@ -295,6 +307,13 @@ void release(const Owner program)
 			release_slot(mailbox);
 		}
 	}
+}
+
+std::uint32_t waiting_count(const Id mailbox)
+{
+	const interrupts::Off off;
+	const auto *mailbox_slot = slot_of(mailboxes, mailbox);
+	return mailbox_slot == nullptr ? 0 : mailbox_slot->count + (mailbox_slot->lost_count != 0 ? 1 : 0);
 }
 
 } // namespace qos::events

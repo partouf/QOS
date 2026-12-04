@@ -10,7 +10,9 @@
 ;     Saves the kernel's EFLAGS (its interrupt flag) and callee-saved
 ;     registers on its stack and that ESP in *return_esp, loads the user
 ;     data segments and IRETs to entry in ring 3 with ESP = user_stack and
-;     interrupts disabled.
+;     interrupts enabled (an interrupt switches to the TSS's kernel stack;
+;     system calls and module calls are interrupt gates, so they run with
+;     interrupts off).
 ;     Returns (with the exit code in EAX) only when the program calls
 ;     exit_to_kernel through the EXIT system call.
 ;
@@ -26,7 +28,7 @@ GLOBAL exit_to_kernel
 
 %define USERMODE_USER_CODE	(0x18 | 3)	; RPL 3
 %define USERMODE_USER_DATA	(0x28 | 3)
-%define USERMODE_EFLAGS		0x00000002	; bit 1 is always 1; IF = 0 (no IRQs yet)
+%define USERMODE_EFLAGS		0x00000202	; bit 1 is always 1; IF = 1: interrupts (timer, keyboard) while a program runs
 
 enter_user:
 	PUSHFD

@@ -260,7 +260,7 @@ build_program() {
 
 # The programs (Src/user/NAME, file bin/NAME, executable). To add one:
 # its name here (and to BOOT_FILES in qos/abi/boot_info.h).
-PROGRAMS="hello ls motd evtest fstest echo lsmod cat lsacpi"
+PROGRAMS="hello ls motd evtest fstest echo lsmod cat lsacpi typing"
 # program_file NAME: its name in bin (hello is bin/Hello)
 program_file() {
 	case $1 in

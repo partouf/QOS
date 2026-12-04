@@ -1,6 +1,7 @@
 // System calls (see qos/abi/syscall.h)
 #include "qos/abi/syscall.h"
 #include "qos/kernel/events.h"
+#include "qos/kernel/apic.h"
 #include "qos/idt.h"
 #include "qos/memory.h"
 #include "qos/kernel/paging.h"
@@ -117,6 +118,27 @@ std::uint32_t event_receive(const std::uint32_t pointer)
 	return 0;
 }
 
+// Sleep until the program's mailbox has an event or timeout ticks went by
+// (0: no timeout). A system call runs with interrupts off (an interrupt
+// gate): sti; hlt lets exactly the next interrupt in (sti takes effect
+// after hlt has started), cli shuts them out again to look.
+std::uint32_t event_wait(const std::uint32_t timeout)
+{
+	const auto *program = qos::program::current();
+	const auto mailbox = program != nullptr ? qos::events::find_mailbox(program->number) : qos::events::NONE;
+	if (mailbox == qos::events::NONE) {
+		return qos::syscall::ERROR;
+	}
+	const auto start = qos::apic::ticks();
+	while (qos::events::waiting_count(mailbox) == 0) {
+		if (timeout != 0 && qos::apic::ticks() - start >= timeout) {
+			return qos::syscall::ERROR;
+		}
+		asm volatile("sti; hlt; cli" : : : "memory");
+	}
+	return 0;
+}
+
 std::uint32_t debug_print(const std::uint32_t pointer, const std::uint32_t length)
 {
 	if (!qos::paging::user_readable(pointer, length)) {
@@ -168,6 +190,9 @@ QOS_C_CALL void syscall_handler(qos::syscall::Frame *frame)
 		break;
 	case EVENT_PUBLISH:
 		frame->eax = event_publish(frame->ebx);
+		break;
+	case EVENT_WAIT:
+		frame->eax = event_wait(frame->ebx);
 		break;
 	case EVENT_RECEIVE:
 		frame->eax = event_receive(frame->ebx);

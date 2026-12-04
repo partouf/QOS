@@ -249,7 +249,6 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	print_memory();
 	qos::apic::init();
 	qos::apic::print_status();
-	std::uint8_t keyboard_vector = 0;
 	if (qos::apic::enable()) {	// Docs/APIC.md, milestone 3
 		vga_println(qos::apic::self_test() ? "APIC: enabled, self-test ok"sv : "APIC: enabled, self-test FAILED"sv);
 		// Docs/APIC.md, milestone 4: interrupts on in the kernel from here
@@ -262,7 +261,7 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 		} else {
 			vga_println("timer: not started (no PIT?)"sv);
 		}
-		keyboard_vector = qos::keyboard::init();	// milestone 5
+		const auto keyboard_vector = qos::keyboard::init();	// milestone 5: publishes on keyboard::TOPIC
 		if (keyboard_vector != 0) {
 			vga_print("keyboard: IRQ 1 on vector 0x"sv);
 			vga_printhex(keyboard_vector, 2);
@@ -293,7 +292,4 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	vga_print("timer: 0x"sv);
 	vga_printhex(qos::apic::ticks(), 8);
 	vga_println(" ticks"sv);
-	if (keyboard_vector != 0) {
-		vga_println("Type: the keys show here"sv);
-	}
 }

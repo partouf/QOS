@@ -37,6 +37,12 @@
 //                      the kind is reserved)
 //   EVENT_RECEIVE      EBX = pointer to 32 bytes -> EAX = 0 and the oldest
 //                      event written there, ERROR if there is none
+//   EVENT_WAIT         EBX = timeout in timer ticks (100 per second; 0:
+//                      none) -> EAX = 0 once an event waits in the
+//                      program's mailbox (at once if one does), ERROR on
+//                      the timeout or without a mailbox (subscribe first).
+//                      Sleeps (hlt) meanwhile; without a timer (no APIC)
+//                      the timeout never comes.
 //
 // Debug calls live in their own range and are not part of the interface
 // programs are meant to use:
@@ -68,6 +74,7 @@ enum Number : std::uint32_t {
 	EVENT_UNSUBSCRIBE = 6,
 	EVENT_PUBLISH = 7,
 	EVENT_RECEIVE = 8,
+	EVENT_WAIT = 9,
 
 	DEBUG_FIRST = 0xDEB00000,	// debug calls from here on
 	DEBUG_PRINT = DEBUG_FIRST,

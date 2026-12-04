@@ -56,6 +56,12 @@ QOS_C_CALL void vga_putchar(const char c)
 	case '\r':
 		cursor -= cursor % VGA_COLS;
 		break;
+	case '\b':	// one cell back on the line, cleared
+		if (cursor % VGA_COLS != 0) {
+			--cursor;
+			vga_cell(cursor) = vga_entry(' ');
+		}
+		break;
 	default:
 		vga_cell(cursor) = vga_entry(c);
 		++cursor;

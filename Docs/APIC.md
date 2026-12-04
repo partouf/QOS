@@ -210,10 +210,10 @@ there is no APIC and keep working without interrupts.
 
 ## Risks and open questions
 
-- **Interrupts in programs.** Taking the tick while a program runs needs IF = 1
-  in ring 3 (`USERMODE_EFLAGS`). The CPU then switches to the TSS kernel stack;
-  system calls and module calls stay safe because their gates are interrupt
-  gates. Do we want that in milestone 4, or only between programs at first?
+- **Interrupts in programs** (decided, done with the keyboard events):
+  programs run with IF = 1 (`USERMODE_EFLAGS` `0x202`). The CPU switches to
+  the TSS kernel stack; system calls and module calls stay safe because
+  their gates are interrupt gates.
 - **Code that assumes no interrupts.** `bios_interrupt` (stage 2 only),
   `stacks::call_on_stack`, the frame allocator and paging edits are not
   reentrant. Handlers must not call them; for now they only count, print or

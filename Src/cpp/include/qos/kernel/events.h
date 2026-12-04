@@ -20,6 +20,9 @@
 // owns when it ends: its topics (their subscribers get CLOSED), its
 // subscriptions and its mailbox.
 //
+// Every function runs with interrupts off (qos::interrupts::Off), so an
+// interrupt handler may publish (the keyboard does).
+//
 // Fixed tables (the kernel has no heap): TOPICS topics, MAILBOXES mailboxes
 // of MAILBOX_SIZE events, SUBSCRIPTIONS subscriptions. Ids carry a
 // generation, so an Id of something that is gone stays invalid when its
@@ -77,6 +80,9 @@ bool unsubscribe(Id mailbox, Id subscription, Owner caller);
 // with the topic's next sequence number; false if the topic is unknown,
 // the kind is reserved, or caller is a program that doesn't own the topic
 bool publish(Owner caller, Event event);
+
+// How many events wait in mailbox (LOST counts as one); 0 if there is no such mailbox
+std::uint32_t waiting_count(Id mailbox);
 
 // The oldest event of mailbox; false if there is none (or no such mailbox)
 bool receive(Id mailbox, Event &event);

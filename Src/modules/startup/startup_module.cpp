@@ -14,6 +14,7 @@ std::uint32_t startup::run()
 {
 	programs::run("bin/motd"sv);
 	programs::run("bin/ls"sv);
+	programs::run("bin/typing"sv);	// waits up to 30 s for a key
 	return 0;
 }
 

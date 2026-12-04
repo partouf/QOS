@@ -169,6 +169,14 @@ inline bool receive(events::Event &event)
 	return system_call(syscall::EVENT_RECEIVE, reinterpret_cast<std::uintptr_t>(&event)) == 0;
 }
 
+// Sleep until an event waits in the program's mailbox (true) or timeout
+// timer ticks (100 per second; 0: no timeout) went by (false). Subscribe
+// first: without a mailbox it returns false at once.
+inline bool wait_event(const std::uint32_t timeout = 0)
+{
+	return system_call(syscall::EVENT_WAIT, timeout) == 0;
+}
+
 // The program's name and arguments, as QKernel put them on its stack
 // (qos/abi/arguments.h). The name is not one of the arguments:
 //

@@ -1,8 +1,9 @@
 // The PS/2 keyboard (see qos/kernel/keyboard.h)
 #include "qos/kernel/keyboard.h"
 #include "qos/kernel/apic.h"
+#include "qos/kernel/events.h"
+#include "qos/modules/keyboard.h"
 #include "qos/io.h"
-#include "qos/vga.h"
 
 #include <cstdint>
 
@@ -18,26 +19,53 @@ constexpr std::uint8_t BREAK = 0x80;		// set on the code of a released key
 constexpr std::uint8_t EXTENDED = 0xE0;		// prefix of the extra keys (arrows, ...)
 constexpr std::uint8_t LEFT_SHIFT = 0x2A;
 constexpr std::uint8_t RIGHT_SHIFT = 0x36;
+constexpr std::uint8_t CTRL = 0x1D;	// left; E0 1D is right
+constexpr std::uint8_t ALT = 0x38;	// left; E0 38 is right (AltGr)
 
-// Set 1 make codes 0x00-0x39 (US layout); 0: no character (Backspace and
-// Tab too: vga_putchar doesn't handle them yet)
+// Set 1 make codes 0x00-0x39 (US layout); 0: no character
 constexpr char PLAIN[0x3A] = {
-	0, 0, '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '=', 0, 0,
+	0, ::keyboard::ESCAPE, '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '=', '\b', '\t',
 	'q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p', '[', ']', '\n', 0, 'a', 's',
 	'd', 'f', 'g', 'h', 'j', 'k', 'l', ';', '\'', '`', 0, '\\', 'z', 'x', 'c', 'v',
 	'b', 'n', 'm', ',', '.', '/', 0, '*', 0, ' ',
 };
 constexpr char SHIFTED[0x3A] = {
-	0, 0, '!', '@', '#', '$', '%', '^', '&', '*', '(', ')', '_', '+', 0, 0,
+	0, ::keyboard::ESCAPE, '!', '@', '#', '$', '%', '^', '&', '*', '(', ')', '_', '+', '\b', '\t',
 	'Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P', '{', '}', '\n', 0, 'A', 'S',
 	'D', 'F', 'G', 'H', 'J', 'K', 'L', ':', '"', '~', 0, '|', 'Z', 'X', 'C', 'V',
 	'B', 'N', 'M', '<', '>', '?', 0, '*', 0, ' ',
 };
 
-bool left_shift_down;
-bool right_shift_down;
 bool after_extended;	// the previous code was EXTENDED
+bool down[256];		// which keys are held: scan code + 128 for E0 keys
 std::uint32_t scan_codes;
+qos::events::Id topic = qos::events::NONE;
+
+bool is_down(const std::uint8_t key, const bool extended)
+{
+	return down[key + (extended ? 128 : 0)];
+}
+
+// The modifiers held now, and the timer tick: data[1] of every event
+std::uint64_t modifiers_and_tick()
+{
+	std::uint64_t modifiers = 0;
+	if (is_down(LEFT_SHIFT, false) || is_down(RIGHT_SHIFT, false)) {
+		modifiers |= ::keyboard::SHIFT;
+	}
+	if (is_down(CTRL, false) || is_down(CTRL, true)) {
+		modifiers |= ::keyboard::CTRL;
+	}
+	if (is_down(ALT, false) || is_down(ALT, true)) {
+		modifiers |= ::keyboard::ALT;
+	}
+	return modifiers | (std::uint64_t{apic::ticks()} << 32);
+}
+
+void publish(const std::uint32_t kind, const std::uint64_t data0)
+{
+	qos::events::publish(qos::events::RING0, ::events::Event{topic, kind, 0, 0, {data0, modifiers_and_tick()}});
+}
 
 } // namespace qos::keyboard::detail
 
@@ -49,6 +77,10 @@ QOS_CALL std::uint8_t init()
 {
 	for (std::uint32_t i = 0; i < DRAIN_LIMIT && (inb(STATUS) & STATUS_OUTPUT_FULL) != 0; ++i) {
 		inb(DATA);	// whatever the BIOS left there: with it unread, no IRQ comes
+	}
+	topic = qos::events::create_topic(::keyboard::TOPIC, qos::events::RING0, 0);
+	if (topic == qos::events::NONE) {
+		return 0;
 	}
 	return apic::route_isa_irq(IRQ);
 }
@@ -65,20 +97,21 @@ QOS_CALL void handle_interrupt()
 	after_extended = false;
 	const bool released = (code & BREAK) != 0;
 	const std::uint8_t key = code & ~BREAK;
-	if (key == LEFT_SHIFT && !extended) {
-		left_shift_down = !released;
+	const std::uint64_t flags = extended ? ::keyboard::EXTENDED : 0;
+	if (released) {
+		down[key + (extended ? 128 : 0)] = false;
+		publish(::keyboard::KEY_UP, key | flags);
 		return;
 	}
-	if (key == RIGHT_SHIFT && !extended) {
-		right_shift_down = !released;
-		return;
+	const bool repeat = is_down(key, extended);
+	down[key + (extended ? 128 : 0)] = true;
+	publish(::keyboard::KEY_DOWN, key | flags | (repeat ? ::keyboard::REPEAT : 0));
+	if (extended || key >= sizeof(PLAIN)) {
+		return;	// arrows, keypad Enter, F-keys, ...: no character yet
 	}
-	if (released || extended || key >= sizeof(PLAIN)) {
-		return;	// arrows, keypad Enter, ...: not yet
-	}
-	const char c = left_shift_down || right_shift_down ? SHIFTED[key] : PLAIN[key];
+	const char c = is_down(LEFT_SHIFT, false) || is_down(RIGHT_SHIFT, false) ? SHIFTED[key] : PLAIN[key];
 	if (c != 0) {
-		vga_putchar(c);
+		publish(::keyboard::CHAR, static_cast<std::uint8_t>(c));
 	}
 }
 
