@@ -2,6 +2,7 @@
 #include "qos/qos.h"
 #include "qos/kernel/acpi.h"
 #include "qos/kernel/apic.h"
+#include "qos/kernel/keyboard.h"
 #include "qos/abi/boot_info.h"
 #include "qos/cpuid.h"
 #include "qos/kernel/debug.h"
@@ -291,6 +292,7 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	print_memory();
 	qos::apic::init();
 	qos::apic::print_status();
+	std::uint8_t keyboard_vector = 0;
 	if (qos::apic::enable()) {	// Docs/APIC.md, milestone 3
 		vga_println(qos::apic::self_test() ? "APIC: enabled, self-test ok"sv : "APIC: enabled, self-test FAILED"sv);
 		// Docs/APIC.md, milestone 4: interrupts on in the kernel from here
@@ -302,6 +304,14 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 			vga_println(" per tick"sv);
 		} else {
 			vga_println("timer: not started (no PIT?)"sv);
+		}
+		keyboard_vector = qos::keyboard::init();	// milestone 5
+		if (keyboard_vector != 0) {
+			vga_print("keyboard: IRQ 1 on vector 0x"sv);
+			vga_printhex(keyboard_vector, 2);
+			vga_putchar('\n');
+		} else {
+			vga_println("keyboard: IRQ 1 not routed"sv);
 		}
 	}
 
@@ -327,4 +337,7 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	vga_print("timer: 0x"sv);
 	vga_printhex(qos::apic::ticks(), 8);
 	vga_println(" ticks"sv);
+	if (keyboard_vector != 0) {
+		vga_println("Type: the keys show here"sv);
+	}
 }

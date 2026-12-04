@@ -1,6 +1,7 @@
 // Hardware interrupts (see qos/kernel/irq.h)
 #include "qos/kernel/irq.h"
 #include "qos/kernel/apic.h"
+#include "qos/kernel/keyboard.h"
 #include "qos/idt.h"
 #include "qos/kernel/pic.h"
 #include "qos/vga.h"
@@ -16,7 +17,7 @@ namespace qos::irq::detail {
 
 constexpr std::uint32_t IRQ_STUB_SIZE = 12;	// must match irq.inc
 constexpr std::uint8_t FIRST_VECTOR = 0x20;	// IRQ_STUBS[0]
-constexpr std::uint8_t STUB_COUNT = 32;		// 0x20-0x3F, must match irq.inc
+constexpr std::uint8_t STUB_COUNT = 56;		// 0x20-0x57, must match irq.inc
 constexpr std::uint8_t ATTR_ERROR = 0x4F;	// white on red, as an exception
 
 // An interrupt nobody expects: say which, and stop
@@ -71,6 +72,10 @@ QOS_C_CALL void irq_handler(const std::uint32_t vector)
 		return;
 	case qos::apic::TIMER_VECTOR:
 		qos::apic::handle_timer();
+		return;
+	case qos::apic::IO_APIC_FIRST_VECTOR + qos::keyboard::IRQ:
+		qos::keyboard::handle_interrupt();
+		qos::apic::eoi();
 		return;
 	default:
 		halt_unexpected(vector);

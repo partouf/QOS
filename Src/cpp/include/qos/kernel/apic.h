@@ -54,6 +54,7 @@ constexpr std::uint8_t TIMER_VECTOR = 0x30;
 constexpr std::uint8_t ERROR_VECTOR = 0x31;
 constexpr std::uint8_t SELF_TEST_VECTOR = 0x32;
 constexpr std::uint8_t SPURIOUS_VECTOR = 0xFF;
+constexpr std::uint8_t IO_APIC_FIRST_VECTOR = 0x40;	// GSI n on 0x40 + n (24 inputs: up to 0x57)
 
 enum class Status : std::uint8_t {
 	NOT_PROBED,	// init() hasn't run
@@ -96,9 +97,11 @@ QOS_CALL const acpi::Madt &madt();
 QOS_CALL std::uint32_t lapic_read(std::uint32_t reg);
 QOS_CALL void lapic_write(std::uint32_t reg, std::uint32_t value);
 QOS_CALL std::uint32_t io_apic_read(std::uint32_t index);
+QOS_CALL void io_apic_write(std::uint32_t index, std::uint32_t value);
 
 // Switch the local APIC on (SVR: enabled, SPURIOUS_VECTOR), let every
-// priority through (TPR 0) and send its errors to ERROR_VECTOR. Interrupts
+// priority through (TPR 0), send its errors to ERROR_VECTOR and mask LINT0
+// (the 8259's ExtINT: hardware interrupts come through the I/O APIC). Interrupts
 // stay off (IF); nothing else is unmasked. False unless init() was READY.
 QOS_CALL bool enable();
 
@@ -112,6 +115,13 @@ QOS_CALL std::uint32_t ticks();
 
 // The LAPIC timer's counts (after its divider) per tick, as measured
 QOS_CALL std::uint32_t timer_count_per_tick();
+
+// Route ISA IRQ irq through the I/O APIC to this processor, unmasked: on
+// vector IO_APIC_FIRST_VECTOR + its GSI (the MADT's overrides decide the
+// GSI, polarity and trigger; without one, GSI = irq, edge, active high).
+// The vector, or 0 if the GSI isn't on the (first) I/O APIC or init()
+// wasn't READY. The handler must call eoi().
+QOS_CALL std::uint8_t route_isa_irq(std::uint8_t irq);
 
 // End of interrupt: every APIC interrupt but the spurious one needs it
 QOS_CALL void eoi();

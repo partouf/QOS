@@ -32,8 +32,8 @@ _start:
 	MOV EAX, EBX
 	CALL kernel_main		; kernel_main(const qos::BootInfo *)
 
-END:
-	CLI
+END:					; kernel_main is done: wait for interrupts (the
+	STI				; timer, the keyboard), forever
 	HLT
 	JMP END
 

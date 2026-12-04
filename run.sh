@@ -16,6 +16,8 @@
 #   --headless FILE  no window: boot, wait $WAIT seconds (default 3), save
 #                    a screenshot to FILE (.png if ImageMagick's convert is
 #                    installed, otherwise .ppm), print the CPU registers, quit
+#                    KEYS="h i shift-a ret" types those keys (QEMU sendkey
+#                    names) after the wait, before the screenshot
 #   --gdb            start paused and wait for gdb on tcp::1234
 #                      gdb: set architecture i386
 #                           target remote :1234
@@ -112,6 +114,11 @@ fi
 ppm="${headless%.*}.ppm"
 {
 	sleep "$WAIT"
+	for key in $KEYS; do		# KEYS="h i ret": typed through the monitor
+		echo "sendkey $key"
+		sleep 0.1
+	done
+	[ -n "$KEYS" ] && sleep 0.5
 	echo "screendump $ppm"
 	echo "info registers"
 	sleep 1

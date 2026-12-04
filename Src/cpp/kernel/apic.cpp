@@ -27,6 +27,9 @@ constexpr std::uint32_t ICR_PENDING = 1u << 12;		// delivery status: not sent ye
 constexpr std::uint32_t WAIT_LIMIT = 1000000;		// polls before giving up
 
 constexpr std::uint32_t LVT_MASKED = 1u << 16;
+constexpr std::uint32_t REDIRECTION_ACTIVE_LOW = 1u << 13;
+constexpr std::uint32_t REDIRECTION_LEVEL = 1u << 15;
+constexpr std::uint32_t IO_APIC_LAST_VECTOR = 0x57;	// the last stub in irq.inc
 constexpr std::uint32_t LVT_TIMER_PERIODIC = 1u << 17;
 constexpr std::uint32_t TIMER_DIVIDE_BY_16 = 0x3;
 constexpr std::uint32_t CALIBRATION_HZ = 100;			// measured over 1/100 s
@@ -123,6 +126,7 @@ QOS_CALL bool enable()
 	}
 	lapic_write(LAPIC_TPR, 0);
 	lapic_write(LAPIC_LVT_ERROR, ERROR_VECTOR);	// unmasked
+	lapic_write(LAPIC_LVT_LINT0, LVT_MASKED);
 	lapic_write(LAPIC_SVR, SVR_ENABLE | SPURIOUS_VECTOR);
 	take_error_status();	// clear what may be there from before
 	return true;
@@ -166,6 +170,38 @@ QOS_CALL void handle_timer()
 {
 	timer_ticks = timer_ticks + 1;
 	eoi();
+}
+
+QOS_CALL std::uint8_t route_isa_irq(const std::uint8_t irq)
+{
+	if (!mapped) {
+		return 0;
+	}
+	std::uint32_t gsi = irq;
+	std::uint16_t flags = 0;	// ISA default: edge, active high
+	const auto &madt_found = madt();
+	for (std::uint32_t i = 0; i < madt_found.override_count && i < acpi::MAX_OVERRIDES; ++i) {
+		if (madt_found.overrides[i].irq == irq) {
+			gsi = madt_found.overrides[i].gsi;
+			flags = madt_found.overrides[i].flags;
+		}
+	}
+	if (gsi < found_apic.gsi_base || gsi - found_apic.gsi_base >= found_apic.io_apic_inputs
+		|| IO_APIC_FIRST_VECTOR + gsi > IO_APIC_LAST_VECTOR) {
+		return 0;
+	}
+	const auto vector = static_cast<std::uint8_t>(IO_APIC_FIRST_VECTOR + gsi);
+	std::uint32_t low = vector;	// fixed delivery, physical destination
+	if ((flags & acpi::POLARITY_MASK) == acpi::POLARITY_LOW) {
+		low |= REDIRECTION_ACTIVE_LOW;
+	}
+	if ((flags & acpi::TRIGGER_MASK) == acpi::TRIGGER_LEVEL) {
+		low |= REDIRECTION_LEVEL;
+	}
+	const std::uint32_t input = gsi - found_apic.gsi_base;
+	io_apic_write(IO_APIC_REDIRECTION + 2 * input + 1, std::uint32_t{found_apic.lapic_id} << 24);
+	io_apic_write(IO_APIC_REDIRECTION + 2 * input, low);	// unmasked from here
+	return vector;
 }
 
 QOS_CALL void eoi()
@@ -242,6 +278,16 @@ QOS_CALL std::uint32_t io_apic_read(const std::uint32_t index)
 	const auto registers = paging::IO_APIC_PAGE + (found_apic.io_apic_address & (paging::PAGE_SIZE - 1));
 	poke<std::uint32_t>(registers + IOREGSEL, index);
 	return peek<std::uint32_t>(registers + IOWIN);
+}
+
+QOS_CALL void io_apic_write(const std::uint32_t index, const std::uint32_t value)
+{
+	if (!mapped) {
+		return;
+	}
+	const auto registers = paging::IO_APIC_PAGE + (found_apic.io_apic_address & (paging::PAGE_SIZE - 1));
+	poke<std::uint32_t>(registers + IOREGSEL, index);
+	poke<std::uint32_t>(registers + IOWIN, value);
 }
 
 QOS_CALL void print_status()

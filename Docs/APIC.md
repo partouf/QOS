@@ -4,7 +4,7 @@ QOS takes hardware interrupts through the local APIC and the I/O APIC, starting
 with a timer tick and the keyboard. Each milestone below is small, ends in
 something visible at boot, and leaves the system working if we stop there.
 
-Status: milestones 1 to 4 done (2026-12-04). `qos::acpi::read_madt` and
+Status: all five milestones done (2026-12-04). `qos::acpi::read_madt` and
 `qos::apic::init` find and map both APICs and print the boot line;
 `qos::pic::init` remaps the 8259 to 0x20-0x2F and masks it;
 `qos::irq` has returning stubs for 0x20-0x3F and 0xFF; `qos::apic::enable`
@@ -13,6 +13,9 @@ self-test ok"); `start_timer(100)` measures the LAPIC timer against PIT
 channel 2 (`qos::pit`) and runs it periodic on 0x30, and the kernel runs
 with IF = 1 from there on ("timer: 100 Hz, LAPIC count 0x... per tick",
 "timer: 0x... ticks" at the end of boot). Programs still run with IF = 0.
+`apic::route_isa_irq(1)` sends the keyboard through the I/O APIC to 0x41
+(LINT0 masked), and `qos::keyboard` prints the keys, also after the boot:
+the `END` loop is now `STI; HLT`.
 
 ## Where QOS stands now
 
@@ -35,7 +38,7 @@ with IF = 1 from there on ("timer: 100 Hz, LAPIC count 0x... per tick",
 | 2 (done) | 8259 out of the way | Remapped to vectors 0x20-0x2F and fully masked; boot unchanged | No: IF stays 0 |
 | 3 (done) | First interrupt | LAPIC software-enabled with spurious and error vectors; a self-interrupt is taken and counted: "APIC: self-test ok" | Briefly IF = 1 |
 | 4 (done) | Timer tick | LAPIC timer periodic at about 100 Hz, calibrated against the PIT; "timer: 100 Hz" and a tick count at the end of boot | Yes: IF = 1 in the kernel |
-| 5 | Keyboard | IRQ 1 through the I/O APIC; key presses show on screen | Yes |
+| 5 (done) | Keyboard | IRQ 1 through the I/O APIC; key presses show on screen | Yes |
 
 Not goals for now: disk interrupts instead of polling, a scheduler, a second
 CPU (SMP), x2APIC, HPET, TSC-deadline mode.
@@ -182,6 +185,12 @@ Each milestone in order; each is tested before the next starts.
     - Handler reads port 0x60 and turns make codes into characters (a small
       set-1 table); first just printed, then published as an event on a
       topic `keyboard` so a program can read it through its mailbox.
+    - Done: printed (US layout, shift; no Tab/Backspace yet). Tested with
+      `KEYS="h e l l o spc shift-q o s shift-1 ret" ./run.sh --headless`,
+      also with `-smp 2`, and that `-cpu qemu64,-apic` still boots (no
+      keyboard then). Keys typed before `keyboard::init` are drained and
+      lost; keys typed while the kernel prints land inside its lines (the
+      printing risk below). Still to do: the `keyboard` event topic.
 
 ## Testing
 
