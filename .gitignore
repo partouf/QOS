@@ -1,2 +1,3 @@
 # Everything compile.sh, cpp2asm.sh and run.sh generate
 /Output/
+/serial.log

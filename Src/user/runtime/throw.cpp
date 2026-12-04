@@ -4,6 +4,7 @@
 // debugging, and ends the program with exit code syscall::ERROR, as an
 // uncaught exception would. Including the declaring header makes the
 // compiler check that the definitions match it.
+#include "qos/stream.h"
 #include "qos/user.h"
 
 #include <bits/functexcept.h>
@@ -15,13 +16,13 @@ namespace qos::user::runtime::detail {
 
 [[noreturn]] void fail(const std::string_view kind, const char *what = nullptr)
 {
-	qos::user::debug_print("uncaught std::"sv);
-	qos::user::debug_print(kind);
+	qos::stream::err().write("uncaught std::"sv);
+	qos::stream::err().write(kind);
 	if (what != nullptr) {
-		qos::user::debug_print(": "sv);
-		qos::user::debug_print(what);
+		qos::stream::err().write(": "sv);
+		qos::stream::err().write(what);
 	}
-	qos::user::debug_print("\n"sv);
+	qos::stream::err().write("\n"sv);
 	qos::user::exit(qos::syscall::ERROR);
 }
 

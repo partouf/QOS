@@ -6,6 +6,7 @@
 // time, so this happens with fmt::runtime(...) only. Linked into every
 // program; --gc-sections drops it from programs that don't use {fmt}.
 #include "qos/format.h"
+#include "qos/stream.h"
 #include "qos/user.h"
 
 #include <string_view>
@@ -14,8 +15,8 @@ void fmt::assert_fail(const char *file, const int line, const char *message)
 {
 	using namespace std::literals;
 	qos::user::detail::flush_streams();	// what the program printed before comes first
-	qos::user::debug_print("fmt: "sv);
-	qos::user::debug_print(std::string_view{message});
-	qos::user::debug_print("\n"sv);
+	qos::stream::err().write("fmt: "sv);
+	qos::stream::err().write(std::string_view{message});
+	qos::stream::err().write("\n"sv);
 	qos::user::exit(qos::syscall::ERROR);
 }

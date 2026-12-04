@@ -1,5 +1,6 @@
 // VGA text output, protected mode (see qos/vga.h)
 #include "qos/vga.h"
+#include "qos/uart.h"
 #include "qos/io.h"
 #include "qos/memory.h"
 
@@ -45,6 +46,7 @@ QOS_C_CALL void vga_init()
 
 QOS_C_CALL void vga_putchar(const char c)
 {
+	qos::uart::put(c);	// a copy on the serial port (nothing until uart::init() found one)
 	auto cursor = vga_cursor;
 
 	switch (c) {

@@ -2,7 +2,7 @@
 # Boot Output/floppy.img in QEMU with KVM (the real CPU, so segment limits
 # and descriptor checks are enforced, unlike QEMU's default emulator).
 #
-# usage: ./run.sh [--build] [--ide] [--scratch] [--headless FILE] [--gdb] [-- QEMU ARGS...]
+# usage: ./run.sh [--build] [--ide] [--scratch] [--serial FILE] [--headless FILE] [--gdb] [-- QEMU ARGS...]
 #   --build          run compile.sh first
 #   --ide            boot the image as an IDE hard disk (primary master,
 #                    boot drive 0x80) instead of a floppy; QKernel's ATA
@@ -10,6 +10,9 @@
 #   --scratch        attach Output/scratch.img (1MB, made empty if missing)
 #                    as IDE primary slave: a disk to test writing on
 #                    (ata disk 1), so the boot disk is never written
+#   --serial FILE    write what QOS sends to COM1 (the module serial) to FILE
+#                    instead of serial.log in this directory (the default,
+#                    emptied at every start: follow it with tail -F serial.log)
 #   --headless FILE  no window: boot, wait $WAIT seconds (default 3), save
 #                    a screenshot to FILE (.png if ImageMagick's convert is
 #                    installed, otherwise .ppm), print the CPU registers, quit
@@ -31,6 +34,7 @@ WAIT=${WAIT:-3}
 build=0
 ide=0
 scratch=0
+serial=""
 headless=""
 gdb=0
 while [ $# -gt 0 ]; do
@@ -38,6 +42,7 @@ while [ $# -gt 0 ]; do
 	--build)    build=1; shift ;;
 	--ide)      ide=1; shift ;;
 	--scratch)  scratch=1; shift ;;
+	--serial)   serial=$2; shift 2 ;;
 	--headless) headless=$2; shift 2 ;;
 	--gdb)      gdb=1; shift ;;
 	--)         shift; break ;;
@@ -48,6 +53,7 @@ done
 # paths given by the caller are relative to where they ran us
 [ -n "$IMG" ] && IMG=$(realpath -m "$IMG")
 [ -n "$headless" ] && headless=$(realpath -m "$headless")
+[ -n "$serial" ] && serial=$(realpath -m "$serial")
 
 cd "$(dirname "$0")"
 IMG=${IMG:-Output/floppy.img}
@@ -90,6 +96,7 @@ if [ $scratch -eq 1 ]; then
 	fi
 	set -- -drive "file=Output/scratch.img,format=raw,if=ide,index=1" "$@"
 fi
+set -- -serial "file:${serial:-serial.log}" "$@"
 set -- -enable-kvm -no-reboot "$@"
 
 if [ $gdb -eq 1 ]; then

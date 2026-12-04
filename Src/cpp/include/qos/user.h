@@ -258,11 +258,16 @@ inline std::string_view program_name()
 				: std::string_view{};
 }
 
-// For testing only, see DEBUG_PRINT in qos/syscall.h
-inline std::uint32_t debug_print(const std::string_view text)
-{
-	return system_call(syscall::DEBUG_PRINT, reinterpret_cast<std::uintptr_t>(text.data()), text.size());
-}
+// Switched off: programs print through qos::stream::out() / err()
+// (qos/stream.h), which go through the module channels (redirectable, and
+// copied to the serial port). DEBUG_PRINT itself still exists in the
+// kernel (qos/syscall.h); put this back when something really needs to
+// bypass the streams.
+//
+// inline std::uint32_t debug_print(const std::string_view text)
+// {
+// 	return system_call(syscall::DEBUG_PRINT, reinterpret_cast<std::uintptr_t>(text.data()), text.size());
+// }
 
 // For testing only, see DEBUG_SYMBOLS in qos/syscall.h
 inline std::uint32_t debug_symbols()

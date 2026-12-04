@@ -7,6 +7,7 @@
 #include "qos/idt.h"
 #include "qos/memory.h"
 #include "qos/qos_fs.h"
+#include "qos/uart.h"
 #include "qos/vga.h"
 
 #include <cstdint>
@@ -121,6 +122,7 @@ using namespace qos::stage2::detail;
 QOS_C_CALL void stage2_main(const std::uint8_t boot_drive)
 {
 	vga_init();
+	qos::uart::init();	// from here on, the screen output also goes to COM1
 	qos::idt::init();
 	start_kernel(boot_drive);
 	// only reached when loading QKernel failed: corestg2.asm halts

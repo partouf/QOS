@@ -9,7 +9,10 @@
 // in(), qos/stream.h, which call write() and read()). Where a channel leads
 // is decided by whoever starts the program, before it runs
 // (connect_console, connect_file; modules and QKernel only): by default
-// OUT and ERR go to the screen and IN gives nothing (no keyboard yet). A
+// OUT and ERR go to the screen and IN gives nothing (no keyboard yet).
+// What goes to the screen also goes to the serial port, as all screen
+// output does (in QEMU ./run.sh writes it to serial.log); what goes to a
+// file doesn't. A
 // file must exist; writing goes through the module fs, so it can only grow
 // up to the end of its sectors.
 //

@@ -4,6 +4,7 @@
 // the first one's topics went when it ended (it creates them again).
 #include "qos/modules/ata.h"
 #include "qos/modules/events.h"
+#include "qos/stream.h"
 #include "qos/user.h"
 
 #include <cstdint>
@@ -21,9 +22,9 @@ void check(const std::string_view what, const bool ok)
 	++checks;
 	if (!ok) {
 		++failures;
-		qos::user::debug_print("evtest FAIL: "sv);
-		qos::user::debug_print(what);
-		qos::user::debug_print("\n"sv);
+		qos::stream::err().write("evtest FAIL: "sv);
+		qos::stream::err().write(what);
+		qos::stream::err().write("\n"sv);
 	}
 }
 
@@ -33,7 +34,7 @@ void print_hex(const std::uint32_t value)
 	constexpr char DIGITS[] = "0123456789ABCDEF";
 	text[0] = DIGITS[(value >> 4) & 0xF];
 	text[1] = DIGITS[value & 0xF];
-	qos::user::debug_print({text, sizeof(text)});
+	qos::stream::out().write(std::string_view{text, sizeof(text)});
 }
 
 bool next_is(const std::uint32_t topic, const std::uint32_t key, const std::uint32_t kind, const std::uint32_t first = 0)
@@ -119,10 +120,10 @@ int main()
 	qos::user::publish(events::Event{a, 8, 1, 0, 0});
 	check("nothing after unsubscribe"sv, empty());
 
-	qos::user::debug_print("evtest: 0x"sv);
+	qos::stream::out().write("evtest: 0x"sv);
 	print_hex(checks);
-	qos::user::debug_print(" checks, 0x"sv);
+	qos::stream::out().write(" checks, 0x"sv);
 	print_hex(failures);
-	qos::user::debug_print(" failed\n"sv);
+	qos::stream::out().write(" failed\n"sv);
 	return static_cast<int>(failures);
 }

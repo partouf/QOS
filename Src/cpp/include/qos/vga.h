@@ -16,7 +16,8 @@ extern std::uint8_t vga_attr;		// colour attribute for new characters
 // Continue output where the BIOS left its cursor
 QOS_C_CALL void vga_init();
 
-// Write one character at the cursor and advance it
+// Write one character at the cursor and advance it; it also goes to the
+// serial port (qos/uart.h) once uart::init() has found one
 //   '\n' moves to the start of the next line
 //   '\r' moves to the start of the current line
 QOS_C_CALL void vga_putchar(char c);

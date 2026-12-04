@@ -18,6 +18,7 @@
 // Blocks are 16-byte aligned (alignof(std::max_align_t)). Not thread-safe
 // (there are no threads).
 #include "qos/memory.h"
+#include "qos/stream.h"
 #include "qos/user.h"
 
 #include <cstddef>
@@ -85,7 +86,7 @@ bool refill(const std::size_t c)
 
 [[noreturn]] void out_of_memory()
 {
-	qos::user::debug_print("out of memory (or a request over 4080 bytes)\n"sv);
+	qos::stream::err().write("out of memory (or a request over 4080 bytes)\n"sv);
 	qos::user::exit(qos::syscall::ERROR);
 }
 
@@ -111,7 +112,7 @@ extern "C" void free(void *block) noexcept
 	}
 	const auto &header = header_of(block);
 	if (header.magic != MAGIC) {
-		qos::user::debug_print("free: not a heap block\n"sv);
+		qos::stream::err().write("free: not a heap block\n"sv);
 		qos::user::exit(qos::syscall::ERROR);
 	}
 	auto *free_block = static_cast<FreeBlock *>(block);

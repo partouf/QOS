@@ -1,10 +1,11 @@
 // The ring 0 module channels: where a program's standard streams lead
 // (interface: qos/modules/channels.h). QKernel loads it from the file
-// channels, after fs.
+// channels, after fs (it imports from it).
 //
 // A table of connections (program, channel -> screen or file); a channel
 // without one has the default (OUT and ERR: the screen, IN: nothing). The
-// screen is QKernel's debug::print for now; files go through fs::read and
+// screen is QKernel's debug::print for now (which, like all screen output,
+// also goes to the serial port); files go through fs::read and
 // fs::write, with the offset kept here. The calling program comes from
 // programs::current(); the module subscribes to programs::TOPIC and forgets
 // a program's connections at the start of its next call after the program
@@ -110,7 +111,7 @@ std::uint32_t channels::write(const std::uint32_t channel, const std::span<const
 		if (channel == IN) {
 			return 0;
 		}
-		debug::print(std::string_view{data.data(), data.size()});
+		debug::print(std::string_view{data.data(), data.size()});	// also goes to the serial port
 		return data.size();
 	}
 	const auto written = fs::write(connection->path_view(), connection->offset, data);

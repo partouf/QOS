@@ -3,8 +3,8 @@
 // a file: run_program("bin/cat"sv, {}, {.in = "etc/motd.txt"sv}); without
 // that it gives nothing), with arguments those files, one after another
 // ("cat: no such file X" on the standard error for a missing one). Exits
-// with the number of bytes copied.
-#include "qos/stream.h"
+// with 0, or 1 if a file doesn't exist.
+#include "qos/print.h"
 #include "qos/user.h"
 
 #include <cstdint>
@@ -13,16 +13,13 @@
 
 namespace cat::detail {
 
-// Everything from source to out(); the number of bytes
-std::uint32_t copy(qos::stream::Stream &source)
+// Everything from source to out()
+void copy(qos::stream::Stream &source)
 {
 	char buffer[256];
-	std::uint32_t total = 0;
 	while (const auto count = source.read(std::span<char>{buffer, sizeof(buffer)})) {
 		qos::stream::out().write(std::span<const char>{buffer, count});
-		total += count;
 	}
-	return total;
 }
 
 } // namespace cat::detail
@@ -31,16 +28,18 @@ int main()
 {
 	const auto arguments = qos::user::arguments();
 	if (arguments.empty()) {
-		return static_cast<int>(cat::detail::copy(qos::stream::in()));
+		cat::detail::copy(qos::stream::in());
+		return 0;
 	}
-	std::uint32_t total = 0;
+	bool all_found = true;
 	for (const std::string_view path : arguments) {
 		qos::stream::File file{path, qos::stream::File::Mode::READ};
 		if (!file.is_open()) {
 			qos::print(qos::stream::err(), "cat: no such file {}\n", path);
+			all_found = false;
 			continue;
 		}
-		total += cat::detail::copy(file);
+		cat::detail::copy(file);
 	}
-	return static_cast<int>(total);
+	return all_found ? 0 : 1;
 }

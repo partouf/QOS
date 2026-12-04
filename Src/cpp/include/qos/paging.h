@@ -30,6 +30,8 @@ constexpr std::uint32_t TABLE_COVERS = PAGE_SIZE * ENTRIES;	// 4MB per page tabl
 constexpr std::uint32_t PRESENT = 1u << 0;
 constexpr std::uint32_t WRITABLE = 1u << 1;
 constexpr std::uint32_t USER = 1u << 2;		// accessible from ring 3
+constexpr std::uint32_t WRITE_THROUGH = 1u << 3;	// PWT
+constexpr std::uint32_t CACHE_DISABLE = 1u << 4;	// PCD: for device registers (MMIO)
 // One of the bits the CPU leaves to the OS: the frame isn't owned by the
 // address space (e.g. the trampoline page), so destroy_space() doesn't
 // free it
@@ -45,7 +47,9 @@ constexpr std::uintptr_t KERNEL_AREA_START = 0xE0000000;	// 4 static page tables
 constexpr std::uintptr_t KERNEL_AREA_END = 0xE1000000;		// stacks, modules, scratch page
 constexpr std::uintptr_t MODULE_AREA_START = 0xE0800000;	// ring 0 modules (qos/module.h)
 constexpr std::uintptr_t SCRATCH_PAGE = KERNEL_AREA_END - 0x1000;	// temporary kernel window
-constexpr std::uintptr_t MODULE_AREA_END = SCRATCH_PAGE;
+constexpr std::uintptr_t LAPIC_PAGE = SCRATCH_PAGE - 0x1000;		// the local APIC's registers (qos/apic.h)
+constexpr std::uintptr_t IO_APIC_PAGE = SCRATCH_PAGE - 0x2000;		// the I/O APIC's registers
+constexpr std::uintptr_t MODULE_AREA_END = IO_APIC_PAGE;
 constexpr std::uintptr_t USER_START = KERNEL_LOW_END;
 constexpr std::uintptr_t USER_END = KERNEL_AREA_START;
 

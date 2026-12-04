@@ -7,7 +7,8 @@
 // With arguments (qos::user::arguments()), it lists only those: a
 // directory as "name:" and its entries, a file as its own line, and a name
 // that doesn't exist as "ls: no such file or directory: name". Exits with
-// the number of entries printed.
+// 0, or 1 if a name doesn't exist.
+#include "qos/stream.h"
 #include "qos/user.h"
 
 #include <charconv>
@@ -60,38 +61,36 @@ void print_entry(const std::filesystem::directory_entry &entry)
 		line[at++] = name[i];
 	}
 	line[at++] = '\n';
-	qos::user::debug_print({line, at});
+	qos::stream::out().write(std::string_view{line, at});
 }
 
-// The entries of directory; the number printed
-int list(const std::filesystem::path &directory)
+// The entries of directory
+void list(const std::filesystem::path &directory)
 {
-	int count = 0;
 	for (const auto &entry : std::filesystem::directory_iterator{directory}) {
 		print_entry(entry);
-		++count;
 	}
-	return count;
 }
 
-// What one argument names; the number of entries printed
-int list_argument(const std::string_view name)
+// What one argument names; false if it doesn't exist
+bool list_argument(const std::string_view name)
 {
 	using namespace std::literals;
 	const std::filesystem::path path{name};
 	if (!std::filesystem::exists(path)) {
-		qos::user::debug_print("ls: no such file or directory: "sv);
-		qos::user::debug_print(name);
-		qos::user::debug_print("\n"sv);
-		return 0;
+		qos::stream::err().write("ls: no such file or directory: "sv);
+		qos::stream::err().write(name);
+		qos::stream::err().write("\n"sv);
+		return false;
 	}
 	if (!std::filesystem::is_directory(path)) {
 		print_entry(std::filesystem::directory_entry{path});
-		return 1;
+		return true;
 	}
-	qos::user::debug_print(name);
-	qos::user::debug_print(":\n"sv);
-	return list(path);
+	qos::stream::out().write(name);
+	qos::stream::out().write(":\n"sv);
+	list(path);
+	return true;
 }
 
 } // namespace ls::detail
@@ -100,14 +99,14 @@ int main()
 {
 	using namespace std::literals;
 	if (!qos::user::arguments().empty()) {
-		int count = 0;
+		bool all_found = true;
 		for (const std::string_view argument : qos::user::arguments()) {
-			count += ls::detail::list_argument(argument);
+			all_found = ls::detail::list_argument(argument) && all_found;
 		}
-		return count;
+		return all_found ? 0 : 1;
 	}
 
-	int count = ls::detail::list(""sv);
+	ls::detail::list(""sv);
 	for (const auto &entry : std::filesystem::directory_iterator{""}) {
 		if (!entry.is_directory()) {
 			continue;
@@ -121,9 +120,9 @@ int main()
 			name[i] = text[i];
 		}
 		const std::string_view directory{name, length};
-		qos::user::debug_print(directory);
-		qos::user::debug_print(":\n"sv);
-		count += ls::detail::list(directory);
+		qos::stream::out().write(directory);
+		qos::stream::out().write(":\n"sv);
+		ls::detail::list(directory);
 	}
-	return count;
+	return 0;
 }

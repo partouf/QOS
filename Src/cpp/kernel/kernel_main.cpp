@@ -1,5 +1,7 @@
 // QKernel main, called by qkernel.asm with the BootInfo from stage 2
 #include "qos/qos.h"
+#include "qos/acpi.h"
+#include "qos/apic.h"
 #include "qos/boot_info.h"
 #include "qos/cpuid.h"
 #include "qos/debug.h"
@@ -17,6 +19,7 @@
 #include "qos/program.h"
 #include "qos/symbols.h"
 #include "qos/syscall.h"
+#include "qos/uart.h"
 #include "qos/vga.h"
 
 #include <cstdint>
@@ -204,7 +207,7 @@ bool install_module(const std::string_view name)
 // programs call their exports
 void install_modules()
 {
-	for (const auto name : {"mods/testmod"sv, "mods/ata"sv, "mods/fs"sv, "mods/channels"sv}) {
+	for (const auto name : {"mods/testmod"sv, "mods/ata"sv, "mods/fs"sv, "mods/serial"sv, "mods/channels"sv}) {
 		if (!install_module(name)) {
 			vga_print(name);
 			vga_println(": not installed"sv);
@@ -255,6 +258,8 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	// continue the screen where stage 2 stopped
 	vga_cursor = boot_info.vga_cursor;
 	vga_attr = boot_info.vga_attr;
+	qos::uart::init();	// the screen output also goes to COM1 again
+
 	qos::gdt::init();
 	qos::idt::init();
 	qos::syscall::init();
@@ -277,6 +282,8 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	vga_printhex(reinterpret_cast<std::uintptr_t>(__rodata_end), 8);
 	vga_putchar('\n');
 	print_memory();
+	qos::apic::init();
+	qos::apic::print_status();
 
 	if (!qos::events::register_exports()) {
 		vga_println("events: exports not registered"sv);
@@ -289,6 +296,9 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	}
 	if (!qos::modules_list::register_exports()) {
 		vga_println("modules: exports not registered"sv);
+	}
+	if (!qos::acpi::register_exports()) {
+		vga_println("acpi: exports not registered"sv);
 	}
 	install_modules();
 	print_disks();
