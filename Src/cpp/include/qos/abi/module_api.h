@@ -1,10 +1,8 @@
 #pragma once
 
-// DESIGN, NOT IMPLEMENTED YET: what a ring 0 module looks like once it can
-// export functions that user programs call. The kernel side (registry,
-// load flow, calls, trampolines) is described in qos/kernel/symbols.h. The
-// compile-time parts here are real and checked (static_assert, a test
-// module), but nothing uses them yet.
+// What a ring 0 module looks like: it exports functions that user programs
+// and other modules call. The kernel side (registry, load flow, calls,
+// trampolines) is described in qos/kernel/symbols.h.
 //
 // A module describes itself with one ModuleInfo: its name, flags and a
 // table of exports. Its ELF entry point, qos_module(), returns a pointer to
@@ -24,7 +22,7 @@
 //     back into f's parameter types and calls f the normal C++ way. The
 //     kernel only ever calls invoke(), never f directly.
 //
-// Example module (Src/modules/test_module.cpp):
+// Example module (Src/modules/testmod/test_module.cpp):
 //
 //   #include "qos/abi/module_api.h"
 //
@@ -114,9 +112,9 @@ constexpr std::uint32_t MAX_WORDS = 8;
 enum class Arg : std::uint8_t {
 	NONE = 0,	// unused: the signature ends here
 	VALUE,		// any 32-bit value, passed as is
-	USER_BUFFER,	// pointer into the caller's user memory; its length in
-			// bytes is the LENGTH word that follows it
-	LENGTH,		// length of the USER_BUFFER before it
+	IN_BUFFER,	// a buffer the export reads (UserBuffer, std::span<const
+			// char>): its pointer into the caller's user memory, then...
+	IN_SIZE,	// ...its size in bytes
 	TEXT_SIZE,	// a std::string_view: its size in bytes, then...
 	TEXT,		// ...its pointer into the caller's user memory
 	OUT_BUFFER,	// a std::span<char>: its pointer into user memory the
@@ -125,7 +123,7 @@ enum class Arg : std::uint8_t {
 };
 
 struct Signature {
-	Arg words[MAX_WORDS];
+	Arg kinds[MAX_WORDS];	// what each argument word is
 	std::uint8_t count;	// argument words used
 };
 
@@ -168,7 +166,7 @@ constexpr std::uint32_t REENTRANT = 1u << 0;	// see "Concurrency" in qos/kernel/
 // What the kernel hands a module's init(), read-only. The pointers stay
 // valid while the module is loaded, so a module may keep them.
 struct Environment {
-	// The files stage 2 loaded at boot (BootInfo::files): name, address,
+	// The files stage 2 loaded at boot (BootInfo::files): path, address,
 	// size. Their memory is the kernel's (below 4MB, in every address
 	// space), readable in ring 0.
 	const BootFile *files;
@@ -289,7 +287,7 @@ struct Parameter {
 template <>
 struct Parameter<UserBuffer> {
 	static constexpr std::uint32_t WORDS = 2;
-	static constexpr Arg KINDS[] = {Arg::USER_BUFFER, Arg::LENGTH};
+	static constexpr Arg KINDS[] = {Arg::IN_BUFFER, Arg::IN_SIZE};
 	static UserBuffer read(const std::uint32_t *words)
 	{
 		return {reinterpret_cast<const std::uint8_t *>(words[0]), words[1]};
@@ -327,7 +325,7 @@ struct Parameter<std::span<char>> {
 template <>
 struct Parameter<std::span<const char>> {
 	static constexpr std::uint32_t WORDS = 2;
-	static constexpr Arg KINDS[] = {Arg::USER_BUFFER, Arg::LENGTH};
+	static constexpr Arg KINDS[] = {Arg::IN_BUFFER, Arg::IN_SIZE};
 	static std::span<const char> read(const std::uint32_t *words)
 	{
 		return {reinterpret_cast<const char *>(words[0]), words[1]};
@@ -471,7 +469,7 @@ struct Function<F, Result (*)(Parameters...)> {
 		std::uint32_t at = 0;
 		((([&] {
 			for (const Arg kind : Parameter<std::remove_cvref_t<Parameters>>::KINDS) {
-				result.words[at++] = kind;
+				result.kinds[at++] = kind;
 			}
 		})()), ...);
 		result.count = static_cast<std::uint8_t>(at);

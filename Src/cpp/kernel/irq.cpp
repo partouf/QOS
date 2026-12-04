@@ -16,7 +16,7 @@ constexpr std::uint32_t IRQ_STUB_SIZE = 12;	// must match irq.inc
 constexpr std::uint8_t ATTR_ERROR = 0x4F;	// white on red, as an exception
 
 // An interrupt nobody expects: say which, and stop
-[[noreturn]] void unexpected(const std::uint32_t vector)
+[[noreturn]] void halt_unexpected(const std::uint32_t vector)
 {
 	using namespace std::literals;
 	vga_attr = ATTR_ERROR;
@@ -54,5 +54,5 @@ QOS_C_CALL void irq_handler(const std::uint32_t vector)
 			return;
 		}
 	}
-	unexpected(vector);
+	halt_unexpected(vector);
 }

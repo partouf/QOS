@@ -58,20 +58,19 @@ struct Program {
 	std::uintptr_t entry;
 	std::uintptr_t stack_top;
 	std::uintptr_t heap_end;	// the heap is [HEAP_START, heap_end)
-	std::uint32_t id;		// its number: 1, 2, ... in load order, never reused
+	std::uint32_t number;	// its number: 1, 2, ... in load order, never reused
 };
 
 // Why load() failed, as far as it says more than "not valid"
 struct Failure {
 	// The first import that no module exports (its mangled name, cut off
 	// at MAX_MANGLED_NAME); empty if that wasn't the problem
-	char import[symbols::MAX_MANGLED_NAME];
-	std::uint32_t import_length;
+	symbols::Unresolved import;
 	// The name and arguments don't fit (qos::arguments::MAX_BYTES,
 	// MAX_COUNT)
 	bool arguments_too_big;
 
-	constexpr std::string_view unresolved_import() const { return {import, import_length}; }
+	constexpr std::string_view unresolved_import() const { return import.view(); }
 };
 
 // False if the image isn't a valid program, an import can't be resolved

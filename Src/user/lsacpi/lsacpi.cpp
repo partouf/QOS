@@ -18,35 +18,36 @@ using namespace std::literals;
 
 namespace lsacpi::detail {
 
-constexpr std::uint32_t HEADER = 36;	// skipped by the text: the list shows it
-constexpr std::uint32_t MIN_RUN = 4;
-constexpr std::uint32_t WIDTH = 78;
+constexpr std::uint32_t HEADER_SIZE = 36;	// skipped by the text: the list shows it
+constexpr std::uint32_t FACS_HEADER_SIZE = 8;	// signature and length only
+constexpr std::uint32_t MIN_RUN_LENGTH = 4;
+constexpr std::uint32_t LINE_WIDTH = 78;
 
-void list()
+void list_tables()
 {
 	qos::user::println("  # SIG  ADDRESS     LENGTH REV  OEM    TABLE     CREATOR  CHECKSUM");
 	acpi::Table table;
 	for (std::uint32_t index = 0; acpi::table(index, table); ++index) {
-		const bool header = (table.flags & acpi::HAS_HEADER) != 0;
+		const bool has_header = (table.flags & acpi::HAS_HEADER) != 0;
 		qos::user::print("{:>3} {} 0x{:08X} {:>6} {:>3}  {} {}  {}     {}\n", index, table.signature_view(), table.address,
-			table.length, header ? table.revision : 0, table.oem_view(), table.oem_table_view(),
+			table.length, has_header ? table.revision : 0, table.oem_view(), table.oem_table_view(),
 			table.creator_view(),
-			!header ? "-"sv : (table.flags & acpi::CHECKSUM_OK) != 0 ? "ok"sv : "WRONG"sv);
+			!has_header ? "-"sv : (table.flags & acpi::CHECKSUM_OK) != 0 ? "ok"sv : "WRONG"sv);
 	}
 }
 
-// Every run of MIN_RUN or more printable characters, separated by spaces,
-// lines up to WIDTH
-void text(const acpi::Table &table)
+// Every run of MIN_RUN_LENGTH or more printable characters, separated by
+// spaces, lines up to LINE_WIDTH
+void print_text_runs(const acpi::Table &table)
 {
 	auto &out = qos::user::stream::out();
-	char run[WIDTH];
+	char run[LINE_WIDTH];
 	std::uint32_t run_length = 0;
 	std::uint32_t column = 0;
-	bool long_run = false;	// the run already started on the line (longer than WIDTH)
+	bool continues_long_run = false;	// the run already started on the line (longer than LINE_WIDTH)
 	const auto end_run = [&] {
-		if (run_length >= MIN_RUN || long_run) {
-			if (!long_run && column + run_length + 1 > WIDTH) {
+		if (run_length >= MIN_RUN_LENGTH || continues_long_run) {
+			if (!continues_long_run && column + run_length + 1 > LINE_WIDTH) {
 				out.write("\n"sv);
 				column = 0;
 			}
@@ -55,10 +56,10 @@ void text(const acpi::Table &table)
 			column += run_length + 1;
 		}
 		run_length = 0;
-		long_run = false;
+		continues_long_run = false;
 	};
 	char chunk[256];
-	const std::uint32_t start = (table.flags & acpi::HAS_HEADER) != 0 ? HEADER : 8;
+	const std::uint32_t start = (table.flags & acpi::HAS_HEADER) != 0 ? HEADER_SIZE : FACS_HEADER_SIZE;
 	for (std::uint32_t offset = start;;) {
 		const auto count = acpi::read(table.index, offset, std::span<char>{chunk, sizeof(chunk)});
 		if (count == 0 || count == acpi::NONE) {
@@ -78,7 +79,7 @@ void text(const acpi::Table &table)
 				out.write("\n"sv);
 				column = 0;
 				run_length = 0;
-				long_run = true;
+				continues_long_run = true;
 			}
 			run[run_length++] = static_cast<char>(c);
 		}
@@ -89,25 +90,25 @@ void text(const acpi::Table &table)
 }
 
 // 16 bytes per line: offset, hex, the printable characters
-void hex(const acpi::Table &table)
+void print_hex_dump(const acpi::Table &table)
 {
-	char line[16];
-	for (std::uint32_t offset = 0;; offset += sizeof(line)) {
-		const auto count = acpi::read(table.index, offset, std::span<char>{line, sizeof(line)});
+	char bytes[16];
+	for (std::uint32_t offset = 0;; offset += sizeof(bytes)) {
+		const auto count = acpi::read(table.index, offset, std::span<char>{bytes, sizeof(bytes)});
 		if (count == 0 || count == acpi::NONE) {
 			break;
 		}
 		qos::user::print("{:04X} ", offset);
-		for (std::uint32_t i = 0; i < sizeof(line); ++i) {
+		for (std::uint32_t i = 0; i < sizeof(bytes); ++i) {
 			if (i < count) {
-				qos::user::print(" {:02X}", static_cast<unsigned char>(line[i]));
+				qos::user::print(" {:02X}", static_cast<unsigned char>(bytes[i]));
 			} else {
 				qos::user::print("   ");
 			}
 		}
-		char shown[sizeof(line)];
+		char shown[sizeof(bytes)];
 		for (std::uint32_t i = 0; i < count; ++i) {
-			const auto c = static_cast<unsigned char>(line[i]);
+			const auto c = static_cast<unsigned char>(bytes[i]);
 			shown[i] = c >= 0x20 && c < 0x7F ? static_cast<char>(c) : '.';
 		}
 		qos::user::print("  {}\n", std::string_view{shown, count});
@@ -120,14 +121,14 @@ int main()
 {
 	const auto arguments = qos::user::arguments();
 	if (arguments.empty()) {
-		lsacpi::detail::list();
+		lsacpi::detail::list_tables();
 		return 0;
 	}
-	bool hex = false;
+	bool hex_dump = false;
 	bool all_found = true;
 	for (const std::string_view argument : arguments) {
 		if (argument == "-x"sv) {
-			hex = true;
+			hex_dump = true;
 			continue;
 		}
 		const auto index = acpi::find(argument);
@@ -138,10 +139,10 @@ int main()
 			continue;
 		}
 		qos::user::print("== {} ({} bytes)\n", table.signature_view(), table.length);
-		if (hex) {
-			lsacpi::detail::hex(table);
+		if (hex_dump) {
+			lsacpi::detail::print_hex_dump(table);
 		} else {
-			lsacpi::detail::text(table);
+			lsacpi::detail::print_text_runs(table);
 		}
 	}
 	return all_found ? 0 : 1;

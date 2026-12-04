@@ -8,8 +8,8 @@
 //       for (const modules::Symbol &symbol : qos::user::exports(module)) { ... }
 //   }
 //
-// Records<Record, fetch>{first, last} walks the numbers first, first + 1,
-// ... up to last (not included) and stops early at the first number fetch
+// Records<Record, fetch>{first, end} walks the numbers first, first + 1,
+// ... up to end (not included) and stops early at the first number fetch
 // refuses. An input range: the iterator holds a copy of the current record
 // (fetched when it gets there), so a record stays what it was when it was
 // read.
@@ -33,37 +33,37 @@ public:
 		using difference_type = std::ptrdiff_t;
 
 		iterator() = default;
-		iterator(const std::uint32_t number, const std::uint32_t last) : number_{number}, last_{last} { load(); }
+		iterator(const std::uint32_t number, const std::uint32_t end) : number_{number}, end_{end} { fetch_current(); }
 
 		const Record &operator*() const { return record_; }
 		const Record *operator->() const { return &record_; }
 		iterator &operator++()
 		{
 			++number_;
-			load();
+			fetch_current();
 			return *this;
 		}
 		void operator++(int) { ++*this; }
 		friend bool operator==(const iterator &at, std::default_sentinel_t) { return !at.valid_; }
 
 	private:
-		void load() { valid_ = number_ < last_ && fetch(number_, record_); }
+		void fetch_current() { valid_ = number_ < end_ && fetch(number_, record_); }
 
 		std::uint32_t number_ = 0;
-		std::uint32_t last_ = 0;
+		std::uint32_t end_ = 0;
 		Record record_{};
 		bool valid_ = false;
 	};
 
 	constexpr Records() = default;
-	constexpr Records(const std::uint32_t first, const std::uint32_t last) : first_{first}, last_{last} {}
+	constexpr Records(const std::uint32_t first, const std::uint32_t end) : first_{first}, end_{end} {}
 
-	iterator begin() const { return iterator{first_, last_}; }
+	iterator begin() const { return iterator{first_, end_}; }
 	std::default_sentinel_t end() const { return std::default_sentinel; }
 
 private:
 	std::uint32_t first_ = 0;
-	std::uint32_t last_ = 0;
+	std::uint32_t end_ = 0;
 };
 
 // Every registered module (QKernel's module modules)

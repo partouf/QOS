@@ -28,7 +28,7 @@ void check(const std::string_view what, const bool ok)
 	}
 }
 
-void print_hex(const std::uint32_t value)
+void print_hex_byte(const std::uint32_t value)
 {
 	char text[2];
 	constexpr char DIGITS[] = "0123456789ABCDEF";
@@ -37,14 +37,16 @@ void print_hex(const std::uint32_t value)
 	qos::user::stream::out().write(std::string_view{text, sizeof(text)});
 }
 
-bool next_is(const std::uint32_t topic, const std::uint32_t key, const std::uint32_t kind, const std::uint32_t first = 0)
+// Take the next event out of the mailbox; whether it is this one
+bool receive_matches(const std::uint32_t topic, const std::uint32_t key, const std::uint32_t kind, const std::uint32_t first = 0)
 {
 	events::Event event{};
 	return qos::user::receive(event) && event.topic == topic && event.key == key && event.kind == kind
 		&& event.first == first;
 }
 
-bool empty()
+// Try to take an event; whether there was none
+bool receive_none()
 {
 	events::Event event{};
 	return !qos::user::receive(event);
@@ -75,11 +77,11 @@ int main()
 	// Publish and receive
 	const auto sa = qos::user::subscribe(a, events::ANY);
 	check("subscribe"sv, sa != ERROR);
-	check("empty mailbox"sv, empty());
+	check("empty mailbox"sv, receive_none());
 	check("publish"sv, qos::user::publish(events::Event{a, 1, 2, 3, 4}));
 	events::Event event{};
 	check("receive"sv, qos::user::receive(event) && event == events::Event{a, 1, 2, 3, 4});
-	check("received once"sv, empty());
+	check("received once"sv, receive_none());
 	check("reserved kind"sv, !qos::user::publish(events::Event{a, 1, events::LOST, 0, 0}));
 	check("unknown topic"sv, !qos::user::publish(events::Event{0x1234, 1, 1, 0, 0}));
 
@@ -87,29 +89,29 @@ int main()
 	const auto b = qos::user::create_topic("evtest.b"sv);
 	check("subscribe key 7"sv, b != ERROR && qos::user::subscribe(b, 7) != ERROR);
 	qos::user::publish(events::Event{b, 8, 1, 0, 0});
-	check("other key filtered"sv, empty());
+	check("other key filtered"sv, receive_none());
 	qos::user::publish(events::Event{b, 7, 1, 0, 0});
-	check("key 7 arrives"sv, next_is(b, 7, 1) && empty());
+	check("key 7 arrives"sv, receive_matches(b, 7, 1) && receive_none());
 
 	// Merging and overflow
 	qos::user::publish(events::Event{a, 5, 1, 9, 1});
 	qos::user::publish(events::Event{a, 5, 1, 9, 1});
-	check("identical events merged"sv, next_is(a, 5, 1, 9) && empty());
+	check("identical events merged"sv, receive_matches(a, 5, 1, 9) && receive_none());
 	for (std::uint32_t i = 0; i < 40; ++i) {
 		qos::user::publish(events::Event{a, 6, 1, i, 1});
 	}
-	bool order = next_is(ERROR, events::ANY, events::LOST);
+	bool order = receive_matches(ERROR, events::ANY, events::LOST);
 	for (std::uint32_t i = 0; i < 32; ++i) {
-		order = order && next_is(a, 6, 1, i);
+		order = order && receive_matches(a, 6, 1, i);
 	}
-	check("overflow: LOST, then the first 32"sv, order && empty());
+	check("overflow: LOST, then the first 32"sv, order && receive_none());
 
 	// Bad pointers: refused, and the event stays in the mailbox
 	qos::user::publish(events::Event{a, 7, 1, 0, 0});
 	check("receive into kernel memory"sv, qos::user::system_call(qos::syscall::EVENT_RECEIVE, 0x100000) == ERROR);
 	check("receive into read-only memory"sv,
 		qos::user::system_call(qos::syscall::EVENT_RECEIVE, reinterpret_cast<std::uintptr_t>(READ_ONLY)) == ERROR);
-	check("event still there"sv, next_is(a, 7, 1) && empty());
+	check("event still there"sv, receive_matches(a, 7, 1) && receive_none());
 	check("publish from kernel memory"sv, qos::user::system_call(qos::syscall::EVENT_PUBLISH, 0x100000) == ERROR);
 	check("name in kernel memory"sv, qos::user::system_call(qos::syscall::EVENT_CREATE, 0x100000, 4) == ERROR);
 
@@ -118,12 +120,12 @@ int main()
 	check("unsubscribe twice"sv, !qos::user::unsubscribe(sa));
 	check("unsubscribe unknown"sv, !qos::user::unsubscribe(0x1234));
 	qos::user::publish(events::Event{a, 8, 1, 0, 0});
-	check("nothing after unsubscribe"sv, empty());
+	check("nothing after unsubscribe"sv, receive_none());
 
 	qos::user::stream::out().write("evtest: 0x"sv);
-	print_hex(checks);
+	print_hex_byte(checks);
 	qos::user::stream::out().write(" checks, 0x"sv);
-	print_hex(failures);
+	print_hex_byte(failures);
 	qos::user::stream::out().write(" failed\n"sv);
 	return static_cast<int>(failures);
 }

@@ -7,8 +7,6 @@
 // Internal to this file
 namespace qos::frames::detail {
 
-using qos::frames::FRAME_SIZE;
-
 constexpr std::uint64_t ADDRESS_SPACE = 0x100000000ull;	// 4GB, all a 32-bit address reaches
 constexpr std::uint32_t FRAME_COUNT = ADDRESS_SPACE / FRAME_SIZE;	// 1M frames
 constexpr std::uint32_t LOW_MEMORY = 0x100000;		// below 1MB: always in use
@@ -101,7 +99,7 @@ private:
 };
 
 FrameUsage frame_usage;
-std::uint32_t total_frames;
+std::uint32_t usable_frames;
 
 } // namespace qos::frames::detail
 
@@ -127,7 +125,7 @@ QOS_CALL void init(const BootInfo &info)
 		frame_usage.mark_used(info.files[i].address, std::uint64_t{info.files[i].address} + info.files[i].size);
 	}
 
-	total_frames = frame_usage.free_count();
+	usable_frames = frame_usage.free_count();
 }
 
 QOS_CALL std::uintptr_t allocate()
@@ -148,9 +146,9 @@ std::uint32_t free_count()
 	return frame_usage.free_count();
 }
 
-std::uint32_t total_count()
+std::uint32_t usable_count()
 {
-	return total_frames;
+	return usable_frames;
 }
 
 } // namespace qos::frames

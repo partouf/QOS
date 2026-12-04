@@ -28,7 +28,7 @@ namespace qos::user::runtime::detail {
 
 } // namespace qos::user::runtime::detail
 
-using qos::user::runtime::detail::fail;
+using namespace qos::user::runtime::detail;
 
 namespace std {
 

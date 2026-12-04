@@ -33,6 +33,6 @@ QOS_CALL std::uintptr_t allocate();
 QOS_CALL void free(std::uintptr_t address);
 
 std::uint32_t free_count();
-std::uint32_t total_count();	// frames that were free after init()
+std::uint32_t usable_count();	// frames that were free after init()
 
 } // namespace qos::frames

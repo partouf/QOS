@@ -33,7 +33,7 @@ inline void poke(const std::uintptr_t addr, const T value)
 
 } // namespace qos
 
-// The C memory functions (Src/cpp/memory.cpp). g++ and the freestanding
+// The C memory functions (Src/cpp/common/memory.cpp). g++ and the freestanding
 // headers call these themselves (struct copies, zeroing; std::string_view::
 // find uses memchr), so they must exist with the standard C calling
 // convention (arguments on the stack): extern "C", no QOS_CALL.

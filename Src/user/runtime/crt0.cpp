@@ -24,7 +24,7 @@ namespace qos::user::runtime::detail {
 
 using Constructor = void (*)();
 
-void run_all(const Constructor *start, const Constructor *end)
+void run_constructors(const Constructor *start, const Constructor *end)
 {
 	for (const Constructor *constructor = start; constructor != end; ++constructor) {
 		(*constructor)();
@@ -54,7 +54,7 @@ extern "C" QOS_EXPORT int __cxa_atexit(void (*destructor)(void *), void *object,
 extern "C" [[noreturn]] void _start(const qos::arguments::Block *block)
 {
 	qos::user::detail::argument_block = block;
-	qos::user::runtime::detail::run_all(__preinit_array_start, __preinit_array_end);
-	qos::user::runtime::detail::run_all(__init_array_start, __init_array_end);
+	qos::user::runtime::detail::run_constructors(__preinit_array_start, __preinit_array_end);
+	qos::user::runtime::detail::run_constructors(__init_array_start, __init_array_end);
 	qos::user::exit(static_cast<std::uint32_t>(main()));
 }

@@ -33,10 +33,10 @@
 //   // in init(): before any program runs, so no program can take the name
 //   topic = events::create_topic("ata.sectors", events::MODULES_ONLY);
 //   // a subscriber, e.g. in its init()
-//   mailbox = events::open_mailbox();
+//   mailbox = events::new_mailbox();
 //   events::subscribe(mailbox, topic, events::ANY);
 //   // publisher, after the action
-//   events::publish(topic, disk, WRITTEN, lba, count);
+//   events::publish(topic, disk, ata::SECTORS_WRITTEN, lba, count);
 //   // subscriber, whenever it is called
 //   events::Event event;
 //   while (events::receive(mailbox, event)) { ... }
@@ -76,9 +76,9 @@ std::uint32_t create_topic(std::string_view name, std::uint32_t flags);
 // events::find_topic(name) -> the topic's Id, NONE if there is none
 std::uint32_t find_topic(std::string_view name);
 
-// events::open_mailbox() -> a new mailbox (32 events) for the calling
+// events::new_mailbox() -> a new mailbox (32 events) for the calling
 // module; NONE if the table is full. A module keeps it for good.
-std::uint32_t open_mailbox();
+std::uint32_t new_mailbox();
 
 // events::caller_mailbox() -> the mailbox of the program this module call
 // is for (made the first time; it goes when the program ends), NONE if no

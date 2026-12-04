@@ -9,15 +9,15 @@
 ;---------------------------------
 
 %define	SECTOR_BOOT		1
-%define SECTOR_VDIR_DRIVE	2
+%define SECTOR_VDIR	2
 %define	SECTOR_ROOT		3
 
 
 ;---------------------------------
 ; 16bit Realmode addresses
 ;---------------------------------
-%define SEGMENT_KERNEL		0x0000
-%define OFFSET_KERNEL		0x0600
+%define SEGMENT_STAGE1		0x0000
+%define OFFSET_STAGE1		0x0600
 %define OFFSET_STAGE2		0x0A00	; QCore2 is loaded and runs here (Src/Root/corestg2.ld)
 %define OFFSET_ROOTBUF		0x7E00	; root directory buffer, right after the boot sector
 
@@ -34,7 +34,7 @@
 ;---------------------------------
 ; 32bit addresses
 ;---------------------------------
-ADDR_SCREEN:		DD 0x0000B800
+ADDR_SCREEN_SEGMENT:		DD 0x0000B800
 
 ADDR_CLIPBOARD:		DD 0x00090000
 

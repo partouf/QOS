@@ -20,9 +20,9 @@ public:
 	struct File {
 		std::uint32_t size = 0;		// bytes
 		bool executable = false;	// a program that may be run
-		// Owned by the file system (QosFs: first block, number of blocks)
-		std::uint32_t location = 0;
-		std::uint32_t length = 0;
+		// Owned by the file system (QosFs: its first block, files being
+		// contiguous)
+		std::uint32_t first_block = 0;
 	};
 
 	// Find a file by path: "name" or "directory/name"

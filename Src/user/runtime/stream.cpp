@@ -116,16 +116,17 @@ namespace qos::user::stream::detail {
 // globals they would have to be in .data (their vtable pointer isn't
 // zero), and that costs every program a page in its file. A program that
 // never uses them has nothing to flush at exit either.
-alignas(Standard) unsigned char storage[3][sizeof(Standard)];
-Standard *streams[3];
+alignas(Standard) unsigned char stream_storage[channels::COUNT][sizeof(Standard)];
+Standard *made_streams[channels::COUNT];
 
-Standard &standard(const std::uint32_t channel)
+// The stream of a channel, made the first time; out is line-buffered
+Standard &standard_stream(const std::uint32_t channel)
 {
-	if (streams[channel] == nullptr) {
-		const auto buffering = channel == 1 ? Stream::Buffering::LINE : Stream::Buffering::NONE;
-		streams[channel] = new (storage[channel]) Standard{channel, buffering};
+	if (made_streams[channel] == nullptr) {
+		const auto buffering = channel == channels::OUT ? Stream::Buffering::LINE : Stream::Buffering::NONE;
+		made_streams[channel] = new (stream_storage[channel]) Standard{channel, buffering};
 	}
-	return *streams[channel];
+	return *made_streams[channel];
 }
 
 } // namespace qos::user::stream::detail
@@ -134,17 +135,17 @@ namespace qos::user::stream {
 
 Standard &in()
 {
-	return detail::standard(0);
+	return detail::standard_stream(channels::IN);
 }
 
 Standard &out()
 {
-	return detail::standard(1);
+	return detail::standard_stream(channels::OUT);
 }
 
 Standard &err()
 {
-	return detail::standard(2);
+	return detail::standard_stream(channels::ERR);
 }
 
 } // namespace qos::user::stream
@@ -153,7 +154,7 @@ Standard &err()
 // the streams that were used
 void qos::user::detail::flush_streams()
 {
-	for (auto *stream : qos::user::stream::detail::streams) {
+	for (auto *stream : qos::user::stream::detail::made_streams) {
 		if (stream != nullptr) {
 			stream->flush();
 		}

@@ -15,8 +15,6 @@
 // Internal to this file
 namespace qos::program::detail {
 
-using paging::PAGE_SIZE;
-
 bool in_user_range(const std::uint64_t start, const std::uint64_t end)
 {
 	return start >= paging::USER_START && end <= paging::USER_END && start <= end;
@@ -30,7 +28,7 @@ bool valid_header(const elf::Header &header, const std::uint32_t size)
 // Map zeroed, writable user pages for [start, end) where none are mapped yet
 bool map_zeroed(const std::uintptr_t start, const std::uint64_t end)
 {
-	for (std::uintptr_t page = start & ~(PAGE_SIZE - 1); page < end; page += PAGE_SIZE) {
+	for (std::uintptr_t page = start & ~(paging::PAGE_SIZE - 1); page < end; page += paging::PAGE_SIZE) {
 		std::uintptr_t existing;
 		if (paging::translate(page, existing)) {
 			continue;
@@ -42,7 +40,7 @@ bool map_zeroed(const std::uintptr_t start, const std::uint64_t end)
 			}
 			return false;
 		}
-		memset(reinterpret_cast<void *>(page), 0, PAGE_SIZE);
+		memset(reinterpret_cast<void *>(page), 0, paging::PAGE_SIZE);
 	}
 	return true;
 }
@@ -50,7 +48,7 @@ bool map_zeroed(const std::uintptr_t start, const std::uint64_t end)
 // Make the mapped pages of [start, end) read-only for everyone
 void make_read_only(const std::uintptr_t start, const std::uint64_t end)
 {
-	for (std::uintptr_t page = start & ~(PAGE_SIZE - 1); page < end; page += PAGE_SIZE) {
+	for (std::uintptr_t page = start & ~(paging::PAGE_SIZE - 1); page < end; page += paging::PAGE_SIZE) {
 		std::uintptr_t frame;
 		if (paging::translate(page, frame)) {
 			paging::map(page, frame, paging::USER);
@@ -60,7 +58,7 @@ void make_read_only(const std::uintptr_t start, const std::uint64_t end)
 
 // Whether [address, address + length) lies inside one PT_LOAD segment
 // (in memory: the program's space is active and its segments are loaded)
-bool loaded(const elf::ProgramHeader *headers, const std::uint32_t count, const std::uint64_t address,
+bool in_loaded_segment(const elf::ProgramHeader *headers, const std::uint32_t count, const std::uint64_t address,
 	const std::uint64_t length)
 {
 	for (std::uint32_t i = 0; i < count; ++i) {
@@ -74,8 +72,8 @@ bool loaded(const elf::ProgramHeader *headers, const std::uint32_t count, const 
 }
 
 // What .dynamic says about the imports
-struct Dynamic {
-	std::uint32_t symbols, symbol_size, names, names_size;
+struct ImportTables {
+	std::uint32_t symbol_table, symbol_size, string_table, string_table_size;
 	std::uint32_t relocations, relocations_size, relocation_size;
 	std::uint32_t plt_relocations, plt_relocations_size, plt_type;
 };
@@ -83,13 +81,13 @@ struct Dynamic {
 // Bind every relocation of one table: R_386_JUMP_SLOT (a call) and
 // R_386_GLOB_DAT (an address taken) of an undefined symbol get the
 // address of the symbol's trampoline. Anything else refuses the program.
-bool bind_table(const elf::ProgramHeader *headers, const std::uint32_t count, const Dynamic &dynamic,
+bool bind_table(const elf::ProgramHeader *headers, const std::uint32_t count, const ImportTables &imports,
 	const std::uint32_t table, const std::uint32_t size, Failure &failure)
 {
 	if (size == 0) {
 		return true;
 	}
-	if (size % sizeof(elf::Relocation) != 0 || !loaded(headers, count, table, size)) {
+	if (size % sizeof(elf::Relocation) != 0 || !in_loaded_segment(headers, count, table, size)) {
 		return false;
 	}
 	const auto *relocations = reinterpret_cast<const elf::Relocation *>(table);
@@ -103,29 +101,29 @@ bool bind_table(const elf::ProgramHeader *headers, const std::uint32_t count, co
 		if (type != elf::R_386_JUMP_SLOT && type != elf::R_386_GLOB_DAT) {
 			return false;
 		}
-		const std::uint64_t entry = std::uint64_t{dynamic.symbols} + std::uint64_t{index} * sizeof(elf::Symbol);
-		if (index == 0 || !loaded(headers, count, entry, sizeof(elf::Symbol))) {
+		const std::uint64_t entry = std::uint64_t{imports.symbol_table} + std::uint64_t{index} * sizeof(elf::Symbol);
+		if (index == 0 || !in_loaded_segment(headers, count, entry, sizeof(elf::Symbol))) {
 			return false;
 		}
 		const auto &symbol = *reinterpret_cast<const elf::Symbol *>(static_cast<std::uintptr_t>(entry));
-		if (symbol.section != elf::SHN_UNDEF || symbol.name >= dynamic.names_size) {
+		if (symbol.section != elf::SHN_UNDEF || symbol.name >= imports.string_table_size) {
 			return false;
 		}
-		const auto *name = reinterpret_cast<const char *>(dynamic.names + symbol.name);
-		const auto room = dynamic.names_size - symbol.name;
+		const auto *name = reinterpret_cast<const char *>(imports.string_table + symbol.name);
+		const auto room = imports.string_table_size - symbol.name;
 		const auto length = qos::strnlen(name, room);
 		if (length == room) {
 			return false;	// not terminated inside the table
 		}
 		const auto id = symbols::lookup(std::string_view{name, length});
-		if (id == symbols::NONE || symbols::modules_only(id)) {	// not for programs
+		if (id == symbols::NONE || symbols::is_modules_only(id)) {	// not for programs
 			// copied now: the program's memory goes away with its space
-			failure.import_length = length < sizeof(failure.import) ? length : sizeof(failure.import);
-			memcpy(failure.import, name, failure.import_length);
+			failure.import.length = length < sizeof(failure.import.name) ? length : sizeof(failure.import.name);
+			memcpy(failure.import.name, name, failure.import.length);
 			return false;
 		}
 		if (relocation.offset % 4 != 0
-			|| !loaded(headers, count, relocation.offset, 4)) {
+			|| !in_loaded_segment(headers, count, relocation.offset, 4)) {
 			return false;
 		}
 		*reinterpret_cast<std::uint32_t *>(relocation.offset) = symbols::trampoline_address(id);
@@ -148,28 +146,28 @@ bool bind_imports(const elf::ProgramHeader *headers, const std::uint32_t count, 
 	if (table == nullptr || table->memsz == 0) {
 		return true;	// no imports (user.ld always makes a PT_DYNAMIC, empty without any)
 	}
-	if (table->memsz % sizeof(elf::Dynamic) != 0 || !loaded(headers, count, table->vaddr, table->memsz)) {
+	if (table->memsz % sizeof(elf::Dynamic) != 0 || !in_loaded_segment(headers, count, table->vaddr, table->memsz)) {
 		return false;
 	}
 
-	Dynamic dynamic{};
-	dynamic.symbol_size = sizeof(elf::Symbol);
-	dynamic.relocation_size = sizeof(elf::Relocation);
-	dynamic.plt_type = elf::DT_REL;
+	ImportTables imports{};
+	imports.symbol_size = sizeof(elf::Symbol);
+	imports.relocation_size = sizeof(elf::Relocation);
+	imports.plt_type = elf::DT_REL;
 	const auto *entries = reinterpret_cast<const elf::Dynamic *>(table->vaddr);
 	for (std::uint32_t i = 0; i < table->memsz / sizeof(elf::Dynamic) && entries[i].tag != elf::DT_NULL; ++i) {
 		const auto value = entries[i].value;
 		switch (entries[i].tag) {
-		case elf::DT_SYMTAB: dynamic.symbols = value; break;
-		case elf::DT_SYMENT: dynamic.symbol_size = value; break;
-		case elf::DT_STRTAB: dynamic.names = value; break;
-		case elf::DT_STRSZ: dynamic.names_size = value; break;
-		case elf::DT_REL: dynamic.relocations = value; break;
-		case elf::DT_RELSZ: dynamic.relocations_size = value; break;
-		case elf::DT_RELENT: dynamic.relocation_size = value; break;
-		case elf::DT_JMPREL: dynamic.plt_relocations = value; break;
-		case elf::DT_PLTRELSZ: dynamic.plt_relocations_size = value; break;
-		case elf::DT_PLTREL: dynamic.plt_type = value; break;
+		case elf::DT_SYMTAB: imports.symbol_table = value; break;
+		case elf::DT_SYMENT: imports.symbol_size = value; break;
+		case elf::DT_STRTAB: imports.string_table = value; break;
+		case elf::DT_STRSZ: imports.string_table_size = value; break;
+		case elf::DT_REL: imports.relocations = value; break;
+		case elf::DT_RELSZ: imports.relocations_size = value; break;
+		case elf::DT_RELENT: imports.relocation_size = value; break;
+		case elf::DT_JMPREL: imports.plt_relocations = value; break;
+		case elf::DT_PLTRELSZ: imports.plt_relocations_size = value; break;
+		case elf::DT_PLTREL: imports.plt_type = value; break;
 		case elf::DT_RELA:
 		case elf::DT_TEXTREL:
 		case elf::DT_INIT:	// .init code: nothing would run it
@@ -179,25 +177,25 @@ bool bind_imports(const elf::ProgramHeader *headers, const std::uint32_t count, 
 				// program's _start runs it), ...: nothing to do
 		}
 	}
-	if (dynamic.symbol_size != sizeof(elf::Symbol) || dynamic.relocation_size != sizeof(elf::Relocation)
-		|| dynamic.plt_type != elf::DT_REL || !loaded(headers, count, dynamic.names, dynamic.names_size)) {
+	if (imports.symbol_size != sizeof(elf::Symbol) || imports.relocation_size != sizeof(elf::Relocation)
+		|| imports.plt_type != elf::DT_REL || !in_loaded_segment(headers, count, imports.string_table, imports.string_table_size)) {
 		return false;
 	}
-	return bind_table(headers, count, dynamic, dynamic.relocations, dynamic.relocations_size, failure)
-		&& bind_table(headers, count, dynamic, dynamic.plt_relocations, dynamic.plt_relocations_size, failure);
+	return bind_table(headers, count, imports, imports.relocations, imports.relocations_size, failure)
+		&& bind_table(headers, count, imports, imports.plt_relocations, imports.plt_relocations_size, failure);
 }
 
 Program *running;	// the program run() is running, nullptr if none
-std::uint32_t last_id;	// the number of the program loaded last
+std::uint32_t last_number;	// the number of the program loaded last
 
 // Unmap the pages of [start, end) and free their frames
 void unmap_and_free(const std::uintptr_t start, const std::uintptr_t end)
 {
-	for (std::uintptr_t page = start; page < end; page += PAGE_SIZE) {
+	for (std::uintptr_t page = start; page < end; page += paging::PAGE_SIZE) {
 		std::uintptr_t frame;
 		if (paging::translate(page, frame)) {
 			paging::unmap(page);
-			frames::free(frame & ~(PAGE_SIZE - 1));
+			frames::free(frame & ~(paging::PAGE_SIZE - 1));
 		}
 	}
 }
@@ -282,7 +280,7 @@ bool load_into(const std::uint8_t *image, const std::uint32_t size, const elf::H
 	}
 
 	// after the segments: one that covers TRAMPOLINES makes this fail
-	return map_zeroed(STACK_TOP - STACK_PAGES * PAGE_SIZE, STACK_TOP) && symbols::map_trampolines();
+	return map_zeroed(STACK_TOP - STACK_PAGES * paging::PAGE_SIZE, STACK_TOP) && symbols::map_trampolines();
 }
 
 } // namespace qos::program::detail
@@ -294,7 +292,7 @@ namespace qos::program {
 QOS_CALL bool load(const void *image, const std::uint32_t size, const std::string_view name,
 	const std::span<const std::string_view> arguments, Program &program, Failure &failure)
 {
-	failure.import_length = 0;
+	failure.import.length = 0;
 	failure.arguments_too_big = arguments.size() > qos::arguments::MAX_COUNT
 		|| arguments_size(name, arguments) > qos::arguments::MAX_BYTES;
 	if (failure.arguments_too_big || size < sizeof(elf::Header)) {
@@ -322,7 +320,7 @@ QOS_CALL bool load(const void *image, const std::uint32_t size, const std::strin
 		return false;
 	}
 
-	program = Program{space, header.entry, stack_top, HEAP_START, ++last_id};
+	program = Program{space, header.entry, stack_top, HEAP_START, ++last_number};
 	return true;
 }
 
@@ -346,11 +344,11 @@ QOS_CALL std::uintptr_t grow_heap(const std::uint32_t pages)
 		return 0;
 	}
 	const auto start = running->heap_end;
-	const std::uint64_t end = std::uint64_t{start} + std::uint64_t{pages} * PAGE_SIZE;
+	const std::uint64_t end = std::uint64_t{start} + std::uint64_t{pages} * paging::PAGE_SIZE;
 	if (end > HEAP_END) {
 		return 0;
 	}
-	for (std::uintptr_t page = start; page < end; page += PAGE_SIZE) {
+	for (std::uintptr_t page = start; page < end; page += paging::PAGE_SIZE) {
 		const auto frame = frames::allocate();
 		if (frame == 0 || !paging::map(page, frame, paging::USER | paging::WRITABLE)) {
 			if (frame != 0) {
@@ -359,7 +357,7 @@ QOS_CALL std::uintptr_t grow_heap(const std::uint32_t pages)
 			unmap_and_free(start, page);
 			return 0;
 		}
-		memset(reinterpret_cast<void *>(page), 0, PAGE_SIZE);
+		memset(reinterpret_cast<void *>(page), 0, paging::PAGE_SIZE);
 	}
 	running->heap_end = static_cast<std::uintptr_t>(end);
 	return start;
@@ -367,9 +365,9 @@ QOS_CALL std::uintptr_t grow_heap(const std::uint32_t pages)
 
 QOS_CALL void unload(const Program &program)
 {
-	events::release(program.id);	// its topics, subscriptions and mailbox
+	events::release(program.number);	// its topics, subscriptions and mailbox
 	paging::destroy_space(program.space);
-	programs::announce_end(program.id);
+	programs::announce_end(program.number);
 }
 
 } // namespace qos::program

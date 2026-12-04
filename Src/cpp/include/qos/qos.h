@@ -1,6 +1,6 @@
 #pragma once
 
-// Visibility: C++ is compiled with -fvisibility=hidden (tools/cpp2asm.sh), so
+// Visibility: C++ is compiled with -fvisibility=hidden (tools/cxxflags.sh), so
 // every symbol is internal to the C++ code unless exported. Exported symbols
 // are the interface NASM code may use, like a PE export table. QOS_C_CALL
 // (callable from NASM) exports; use QOS_EXPORT for anything else NASM needs.

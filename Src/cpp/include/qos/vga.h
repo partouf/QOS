@@ -1,7 +1,7 @@
 #pragma once
 
 // VGA text output (80x25, colour) for protected mode, written directly to
-// video memory at 0xB8000. Implemented in Src/cpp/vga.cpp.
+// video memory at 0xB8000. Implemented in Src/cpp/common/vga.cpp.
 //
 // Requires a flat DS (base 0).
 

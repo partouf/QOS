@@ -22,18 +22,22 @@ using namespace std::literals;
 namespace motd::detail {
 
 constexpr std::string_view PATH = "etc/motd.txt";
-constexpr std::string_view COUNTER = "bin/motd has run ";	// then 3 digits, " times\n"
-constexpr std::uint32_t COUNTER_LENGTH = 27;			// the whole line
-constexpr std::uint32_t MAX_SIZE = 4096;
+// The counter line: "bin/motd has run 001 times\n"
+constexpr std::string_view COUNTER_PREFIX = "bin/motd has run ";
+constexpr std::uint32_t COUNTER_DIGITS = 3;
+constexpr std::string_view COUNTER_SUFFIX = " times\n";
+constexpr std::uint32_t COUNTER_LINE_LENGTH = COUNTER_PREFIX.size() + COUNTER_DIGITS + COUNTER_SUFFIX.size();
+constexpr std::uint32_t TEXT_CAPACITY = 4096;
 
-char text[MAX_SIZE];
+char file_text[TEXT_CAPACITY];
 
-// The whole file into text; its size, NO_SIZE if there is none
+// The whole file into file_text; its size, NO_SIZE if there is none
 std::uint32_t read_file()
 {
 	std::uint32_t size = 0;
 	for (;;) {
-		const auto count = fs::read(PATH, size, std::span<char>{text + size, 512 < MAX_SIZE - size ? 512 : MAX_SIZE - size});
+		const auto count = fs::read(PATH, size,
+			std::span<char>{file_text + size, 512 < TEXT_CAPACITY - size ? 512 : TEXT_CAPACITY - size});
 		if (count == fs::NO_SIZE) {
 			return fs::NO_SIZE;
 		}
@@ -55,56 +59,56 @@ int main()
 		qos::user::stream::err().write("motd: no etc/motd.txt\n"sv);
 		return 1;
 	}
-	const std::string_view old_text{text, size};
+	const std::string_view old_text{file_text, size};
 	qos::user::stream::out().write(old_text);
 
 	// The counter line: the last line, if it is ours; otherwise a new one
-	// after the text (which ends with a newline)
-	std::uint32_t at = size;
+	// after the text
+	std::uint32_t line_offset = size;
+	bool needs_newline = false;	// the text doesn't end with one
 	std::uint32_t runs = 0;
-	const auto tail = size >= COUNTER_LENGTH ? old_text.substr(size - COUNTER_LENGTH) : std::string_view{};
-	if (tail.starts_with(COUNTER) && tail.ends_with(" times\n"sv)) {
-		at = size - COUNTER_LENGTH;
-		for (std::uint32_t i = 0; i < 3; ++i) {
-			runs = runs * 10 + static_cast<std::uint32_t>(tail[COUNTER.size() + i] - '0');
+	const auto tail = size >= COUNTER_LINE_LENGTH ? old_text.substr(size - COUNTER_LINE_LENGTH) : std::string_view{};
+	if (tail.starts_with(COUNTER_PREFIX) && tail.ends_with(COUNTER_SUFFIX)) {
+		line_offset = size - COUNTER_LINE_LENGTH;
+		for (std::uint32_t i = 0; i < COUNTER_DIGITS; ++i) {
+			runs = runs * 10 + static_cast<std::uint32_t>(tail[COUNTER_PREFIX.size() + i] - '0');
 		}
-	} else if (size > 0 && text[size - 1] != '\n') {
-		at = size + 1;	// the newline goes in front of the line
+	} else {
+		needs_newline = size > 0 && file_text[size - 1] != '\n';
 	}
 	runs = runs < 999 ? runs + 1 : 999;
 
-	char line[1 + COUNTER_LENGTH];
+	char line[1 + COUNTER_LINE_LENGTH];
 	std::uint32_t length = 0;
-	if (at == size + 1) {
+	if (needs_newline) {
 		line[length++] = '\n';
-		at = size;
 	}
-	for (const char c : COUNTER) {
+	for (const char c : COUNTER_PREFIX) {
 		line[length++] = c;
 	}
 	line[length++] = static_cast<char>('0' + runs / 100);
 	line[length++] = static_cast<char>('0' + runs / 10 % 10);
 	line[length++] = static_cast<char>('0' + runs % 10);
-	for (const char c : " times\n"sv) {
+	for (const char c : COUNTER_SUFFIX) {
 		line[length++] = c;
 	}
 
-	const auto written = fs::write(PATH, at, std::span<const char>{line, length});
+	const auto written = fs::write(PATH, line_offset, std::span<const char>{line, length});
 	if (written == fs::NO_SIZE) {
 		qos::user::stream::err().write("motd: etc/motd.txt is read-only here (no disk)\n"sv);
 		return 0;
 	}
-	int result = 0;
+	int exit_code = 0;
 	if (written != length) {
 		qos::user::stream::err().write("motd: no room for the counter line\n"sv);
-		result = 1;
+		exit_code = 1;
 	}
 
 	// Read back from the disk, not from what was just written
 	const auto new_size = read_file();
 	qos::user::stream::out().write("motd: etc/motd.txt is now:\n"sv);
 	if (new_size != fs::NO_SIZE) {
-		qos::user::stream::out().write(std::string_view{text, new_size});
+		qos::user::stream::out().write(std::string_view{file_text, new_size});
 	}
-	return new_size == fs::NO_SIZE ? 1 : result;
+	return new_size == fs::NO_SIZE ? 1 : exit_code;
 }

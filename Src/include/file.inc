@@ -35,7 +35,7 @@ LOAD_FILE:
 
 LOAD_FILE_BEGIN:
 	MOV BX, DI			; keep the destination
-	MOV DI, SI			; DI = name to look for (CMPSTR compares [SI] with [DI])
+	MOV DI, SI			; DI = name to look for (MATCH_NAME_ATTR compares [SI] with [DI])
 
 	; read the root directory
 	PUSH DI
@@ -55,7 +55,7 @@ LOAD_FILE_BEGIN:
 	ADD SI, FS_FILE_TABLE.files
 
 LOAD_FILE_FOR:
-	CALL CMPSTR			; ZF = 0 when name and attribute match
+	CALL MATCH_NAME_ATTR			; ZF = 0 when name and attribute match
 	JNZ LOAD_FILE_FOUND
 	ADD SI, FS_FILE_ENTRY_size
 	DEC AL

@@ -32,14 +32,15 @@
 //     (testmod::add2), or new parameters (an overload).
 //
 // What happens when a module is loaded (qos::module::load, extended)
-//   1. The module is placed and relocated as today (self-contained PIE,
-//      only R_386_RELATIVE), code / rodata / RELRO made read-only.
+//   1. The module is placed and relocated (a PIE; R_386_RELATIVE, and its
+//      imports bound to registered exports), code / rodata / RELRO made
+//      read-only.
 //   2. The loader calls its entry point qos_module() (ring 0) and checks
 //      the ModuleInfo it returns: inside the module, MAGIC and VERSION,
 //      names valid (always lowercase, module_api::valid_name; checked
 //      at compile time too, but a module file can't be trusted), export
 //      names unique within the module, signatures well formed (count <=
-//      MAX_WORDS, a LENGTH right after every USER_BUFFER, a TEXT right
+//      MAX_WORDS, an IN_SIZE right after every IN_BUFFER, a TEXT right
 //      after every TEXT_SIZE), invokers inside the module's code.
 //   3. init(environment), if the module has one (ring 0): the kernel hands
 //      it what it offers modules (module_api::Environment, e.g. the boot
@@ -60,8 +61,8 @@
 //      user stack, user_esp + 4 onwards (above the trampoline's return
 //      address), after checking that this range lies in user pages the
 //      program may read. From here on only the copy is used.
-//   4. It checks the copy against the signature: every USER_BUFFER +
-//      LENGTH must lie entirely in user pages the program may read.
+//   4. It checks the copy against the signature: every IN_BUFFER +
+//      IN_SIZE must lie entirely in user pages the program may read.
 //   5. It calls the export's invoke(copy) in ring 0, on this kernel stack,
 //      with the program's address space still active (so UserBuffers are
 //      reachable). invoke() turns the words into the function's parameter
@@ -99,7 +100,7 @@
 //   const auto five = testmod::add(2, 3);	// import, bound at load time
 //
 //   // or looked up at run time (qos/user/user.h):
-//   const auto add = qos::user::lookup("_ZN7testmod3addEjj"sv);	// Id, or ERROR
+//   const auto add = qos::user::lookup_export("_ZN7testmod3addEjj"sv);	// Id, or ERROR
 //   const auto five = qos::user::call<decltype(testmod::add)>(add, 2u, 3u);
 
 #include "qos/qos.h"
@@ -186,7 +187,7 @@ QOS_CALL const void *function(Id id);
 
 // Whether the export is for modules and the kernel only (MODULES_ONLY):
 // programs may not import it or call it through INT 0x81
-QOS_CALL bool modules_only(Id id);
+QOS_CALL bool is_modules_only(Id id);
 
 // Number of registered symbols (Ids 0 .. count() - 1)
 QOS_CALL std::uint32_t count();

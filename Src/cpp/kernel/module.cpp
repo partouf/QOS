@@ -12,16 +12,14 @@
 // Internal to this file
 namespace qos::module::detail {
 
-using paging::PAGE_SIZE;
-
 std::uintptr_t next_base = paging::MODULE_AREA_START;	// constant-initialised
 
-std::uint64_t page_down(const std::uint64_t address) { return address & ~std::uint64_t{PAGE_SIZE - 1}; }
-std::uint64_t page_up(const std::uint64_t address) { return page_down(address + PAGE_SIZE - 1); }
+std::uint64_t page_down(const std::uint64_t address) { return address & ~std::uint64_t{paging::PAGE_SIZE - 1}; }
+std::uint64_t page_up(const std::uint64_t address) { return page_down(address + paging::PAGE_SIZE - 1); }
 
 // Highest end of the PT_LOAD segments; 0 if two of them share a page or
 // one doesn't fit the file
-std::uint64_t span(const elf::ProgramHeader *headers, const std::uint32_t count, const std::uint32_t size)
+std::uint64_t reserved_size(const elf::ProgramHeader *headers, const std::uint32_t count, const std::uint32_t size)
 {
 	std::uint64_t end = 0;
 	for (std::uint32_t i = 0; i < count; ++i) {
@@ -50,7 +48,7 @@ std::uint64_t span(const elf::ProgramHeader *headers, const std::uint32_t count,
 // Map zeroed, writable kernel pages over [start, end)
 bool map_zeroed(const std::uintptr_t start, const std::uintptr_t end)
 {
-	for (std::uintptr_t page = start; page < end; page += PAGE_SIZE) {
+	for (std::uintptr_t page = start; page < end; page += paging::PAGE_SIZE) {
 		const auto frame = frames::allocate();
 		if (frame == 0 || !paging::map(page, frame, paging::WRITABLE)) {
 			if (frame != 0) {
@@ -58,14 +56,14 @@ bool map_zeroed(const std::uintptr_t start, const std::uintptr_t end)
 			}
 			return false;
 		}
-		memset(reinterpret_cast<void *>(page), 0, PAGE_SIZE);
+		memset(reinterpret_cast<void *>(page), 0, paging::PAGE_SIZE);
 	}
 	return true;
 }
 
 void unmap_and_free(const std::uintptr_t start, const std::uintptr_t end)
 {
-	for (std::uintptr_t page = start; page < end; page += PAGE_SIZE) {
+	for (std::uintptr_t page = start; page < end; page += paging::PAGE_SIZE) {
 		std::uintptr_t frame;
 		if (paging::translate(page, frame)) {
 			paging::unmap(page);
@@ -76,7 +74,7 @@ void unmap_and_free(const std::uintptr_t start, const std::uintptr_t end)
 
 void make_read_only(const std::uintptr_t start, const std::uintptr_t end)
 {
-	for (std::uintptr_t page = page_down(start); page < end; page += PAGE_SIZE) {
+	for (std::uintptr_t page = page_down(start); page < end; page += paging::PAGE_SIZE) {
 		std::uintptr_t frame;
 		if (paging::translate(page, frame)) {
 			paging::map(page, frame, 0);	// kernel, read-only
@@ -88,7 +86,7 @@ void make_read_only(const std::uintptr_t start, const std::uintptr_t end)
 // / R_386_GLOB_DAT of an undefined symbol (an import from another module):
 // word = the address of that module's exported function, a direct call in
 // ring 0. Anything else refuses the module.
-bool apply(const std::uintptr_t base, const std::uint32_t size, const std::uint32_t table, const std::uint32_t table_size,
+bool apply_relocations(const std::uintptr_t base, const std::uint32_t size, const std::uint32_t table, const std::uint32_t table_size,
 	const std::uint32_t symtab, const std::uint32_t strtab, const std::uint32_t strsz, symbols::Unresolved &unresolved)
 {
 	if (table_size == 0) {
@@ -174,12 +172,12 @@ bool relocate(const std::uintptr_t base, const std::uint32_t size, const elf::Pr
 	if (rel_entry != sizeof(elf::Relocation) || syment != sizeof(elf::Symbol) || plt_type != elf::DT_REL) {
 		return false;
 	}
-	return apply(base, size, rel, rel_size, symtab, strtab, strsz, unresolved)
-		&& apply(base, size, jmprel, jmprel_size, symtab, strtab, strsz, unresolved);
+	return apply_relocations(base, size, rel, rel_size, symtab, strtab, strsz, unresolved)
+		&& apply_relocations(base, size, jmprel, jmprel_size, symtab, strtab, strsz, unresolved);
 }
 
 bool load_at(const std::uint8_t *image, const std::uint32_t size, const elf::Header &header,
-	const std::uintptr_t base, const std::uint32_t span, symbols::Unresolved &unresolved)
+	const std::uintptr_t base, const std::uint32_t reserved, symbols::Unresolved &unresolved)
 {
 	const auto *headers = reinterpret_cast<const elf::ProgramHeader *>(image + header.phoff);
 	const elf::ProgramHeader *dynamic = nullptr;
@@ -200,7 +198,7 @@ bool load_at(const std::uint8_t *image, const std::uint32_t size, const elf::Hea
 		memcpy(reinterpret_cast<void *>(base + segment.vaddr), image + segment.offset, segment.filesz);
 	}
 
-	if (dynamic != nullptr && !relocate(base, span, *dynamic, unresolved)) {
+	if (dynamic != nullptr && !relocate(base, reserved, *dynamic, unresolved)) {
 		return false;
 	}
 
@@ -222,7 +220,7 @@ bool inside(const Module &module, const void *address, const std::uint64_t lengt
 	return start >= module.base && std::uint64_t{start} + length <= std::uint64_t{module.base} + module.size;
 }
 
-bool valid_name(const Module &module, const module_api::Name &name, const std::uint32_t max)
+bool valid_name_in_module(const Module &module, const module_api::Name &name, const std::uint32_t max)
 {
 	return name.length <= max && inside(module, name.data, name.length) && module_api::valid_name(name, max);
 }
@@ -243,8 +241,8 @@ bool valid_parameters(const Module &module, const module_api::Name &parameters)
 	return true;
 }
 
-// Whether a signature is well formed: count <= MAX_WORDS, a LENGTH right
-// after every USER_BUFFER, a TEXT right after every TEXT_SIZE and an
+// Whether a signature is well formed: count <= MAX_WORDS, an IN_SIZE right
+// after every IN_BUFFER, a TEXT right after every TEXT_SIZE and an
 // OUT_SIZE right after every OUT_BUFFER (and nowhere else), NONE only
 // after count
 bool valid_signature(const module_api::Signature &signature)
@@ -253,33 +251,33 @@ bool valid_signature(const module_api::Signature &signature)
 		return false;
 	}
 	for (std::uint32_t i = 0; i < module_api::MAX_WORDS; ++i) {
-		const auto arg = signature.words[i];
+		const auto arg = signature.kinds[i];
 		if (i >= signature.count) {
 			if (arg != module_api::Arg::NONE) {
 				return false;
 			}
-		} else if (arg == module_api::Arg::USER_BUFFER) {
-			if (i + 1 >= signature.count || signature.words[i + 1] != module_api::Arg::LENGTH) {
+		} else if (arg == module_api::Arg::IN_BUFFER) {
+			if (i + 1 >= signature.count || signature.kinds[i + 1] != module_api::Arg::IN_SIZE) {
 				return false;
 			}
-		} else if (arg == module_api::Arg::LENGTH) {
-			if (i == 0 || signature.words[i - 1] != module_api::Arg::USER_BUFFER) {
+		} else if (arg == module_api::Arg::IN_SIZE) {
+			if (i == 0 || signature.kinds[i - 1] != module_api::Arg::IN_BUFFER) {
 				return false;
 			}
 		} else if (arg == module_api::Arg::TEXT_SIZE) {
-			if (i + 1 >= signature.count || signature.words[i + 1] != module_api::Arg::TEXT) {
+			if (i + 1 >= signature.count || signature.kinds[i + 1] != module_api::Arg::TEXT) {
 				return false;
 			}
 		} else if (arg == module_api::Arg::TEXT) {
-			if (i == 0 || signature.words[i - 1] != module_api::Arg::TEXT_SIZE) {
+			if (i == 0 || signature.kinds[i - 1] != module_api::Arg::TEXT_SIZE) {
 				return false;
 			}
 		} else if (arg == module_api::Arg::OUT_BUFFER) {
-			if (i + 1 >= signature.count || signature.words[i + 1] != module_api::Arg::OUT_SIZE) {
+			if (i + 1 >= signature.count || signature.kinds[i + 1] != module_api::Arg::OUT_SIZE) {
 				return false;
 			}
 		} else if (arg == module_api::Arg::OUT_SIZE) {
-			if (i == 0 || signature.words[i - 1] != module_api::Arg::OUT_BUFFER) {
+			if (i == 0 || signature.kinds[i - 1] != module_api::Arg::OUT_BUFFER) {
 				return false;
 			}
 		} else if (arg != module_api::Arg::VALUE) {
@@ -304,7 +302,7 @@ QOS_CALL bool load(const void *image, const std::uint32_t size, Module &module, 
 	}
 	const auto *bytes = static_cast<const std::uint8_t *>(image);
 	const auto *headers = reinterpret_cast<const elf::ProgramHeader *>(bytes + header.phoff);
-	const auto reserved = span(headers, header.phnum, size);
+	const auto reserved = reserved_size(headers, header.phnum, size);
 	if (reserved == 0 || header.entry >= reserved || next_base + reserved > paging::MODULE_AREA_END) {
 		return false;
 	}
@@ -324,14 +322,14 @@ QOS_CALL const module_api::ModuleInfo *describe(const Module &module)
 	const auto *info = reinterpret_cast<const module_api::ModuleInfo *(*)()>(module.entry)();
 	if (!inside(module, info, sizeof(module_api::ModuleInfo)) || info->magic != module_api::MAGIC
 		|| info->version != module_api::VERSION
-		|| !valid_name(module, info->name, module_api::MAX_MODULE_NAME)
+		|| !valid_name_in_module(module, info->name, module_api::MAX_MODULE_NAME)
 		|| !inside(module, info->exports, std::uint64_t{info->export_count} * sizeof(module_api::Export))
 		|| (info->init != nullptr && !inside(module, reinterpret_cast<const void *>(info->init), 1))) {
 		return nullptr;
 	}
 	for (std::uint32_t i = 0; i < info->export_count; ++i) {
 		const auto &item = info->exports[i];
-		if (!valid_name(module, item.name, module_api::MAX_EXPORT_NAME)
+		if (!valid_name_in_module(module, item.name, module_api::MAX_EXPORT_NAME)
 			|| !valid_parameters(module, item.parameters) || !valid_signature(item.signature)
 			|| (item.flags & ~module_api::MODULES_ONLY) != 0
 			|| !inside(module, reinterpret_cast<const void *>(item.invoke), 1)

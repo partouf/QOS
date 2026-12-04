@@ -68,7 +68,7 @@ Slot *slot_of(Slot (&table)[N], const Id id)
 
 // A free slot, marked used (generation kept); nullptr if the table is full
 template <typename Slot, std::size_t N>
-Slot *take(Slot (&table)[N])
+Slot *take_slot(Slot (&table)[N])
 {
 	for (auto &slot : table) {
 		if (!slot.used) {
@@ -132,7 +132,7 @@ Id create_topic(const std::string_view name, const Owner owner, const std::uint3
 	if (name.empty() || name.size() > MAX_TOPIC_NAME || find_topic(name) != NONE) {
 		return NONE;
 	}
-	auto *topic = take(topics);
+	auto *topic = take_slot(topics);
 	if (topic == nullptr) {
 		return NONE;
 	}
@@ -153,37 +153,56 @@ Id find_topic(const std::string_view name)
 	return NONE;
 }
 
-bool for_programs(const Id topic)
+bool is_open_to_programs(const Id topic)
 {
 	const auto *slot = slot_of(topics, topic);
 	return slot != nullptr && (slot->flags & MODULES_ONLY) == 0;
 }
 
-Id open_mailbox(const Owner owner)
+Id new_mailbox()
 {
-	if (owner != RING0) {
-		for (const auto &mailbox : mailboxes) {
-			if (mailbox.used && mailbox.owner == owner) {
-				return id_of(mailboxes, mailbox);
-			}
-		}
-	}
-	auto *mailbox = take(mailboxes);
+	auto *mailbox = take_slot(mailboxes);
 	if (mailbox == nullptr) {
 		return NONE;
 	}
-	mailbox->owner = owner;
+	mailbox->owner = RING0;
+	return id_of(mailboxes, *mailbox);
+}
+
+Id find_mailbox(const Owner program)
+{
+	for (const auto &mailbox : mailboxes) {
+		if (mailbox.used && mailbox.owner == program && program != RING0) {
+			return id_of(mailboxes, mailbox);
+		}
+	}
+	return NONE;
+}
+
+Id program_mailbox(const Owner program)
+{
+	if (program == RING0) {
+		return NONE;
+	}
+	if (const auto found = find_mailbox(program); found != NONE) {
+		return found;
+	}
+	auto *mailbox = take_slot(mailboxes);
+	if (mailbox == nullptr) {
+		return NONE;
+	}
+	mailbox->owner = program;
 	return id_of(mailboxes, *mailbox);
 }
 
 Id subscribe(const Id mailbox, const Id topic, const std::uint32_t key)
 {
-	const auto *box = slot_of(mailboxes, mailbox);
-	const auto *subject = slot_of(topics, topic);
-	if (box == nullptr || subject == nullptr || (box->owner != RING0 && !for_programs(topic))) {
+	const auto *mailbox_slot = slot_of(mailboxes, mailbox);
+	const auto *topic_slot = slot_of(topics, topic);
+	if (mailbox_slot == nullptr || topic_slot == nullptr || (mailbox_slot->owner != RING0 && !is_open_to_programs(topic))) {
 		return NONE;
 	}
-	auto *subscription = take(subscriptions);
+	auto *subscription = take_slot(subscriptions);
 	if (subscription == nullptr) {
 		return NONE;
 	}
@@ -199,8 +218,8 @@ bool unsubscribe(const Id mailbox, const Id subscription, const Owner caller)
 	if (slot == nullptr || slot->mailbox != mailbox) {
 		return false;
 	}
-	const auto *box = slot_of(mailboxes, mailbox);
-	if (box == nullptr || (caller != RING0 && box->owner != caller)) {
+	const auto *mailbox_slot = slot_of(mailboxes, mailbox);
+	if (mailbox_slot == nullptr || (caller != RING0 && mailbox_slot->owner != caller)) {
 		return false;
 	}
 	release_slot(*slot);
@@ -226,21 +245,21 @@ bool publish(const Owner caller, const Event &event)
 
 bool receive(const Id mailbox, Event &event)
 {
-	auto *box = slot_of(mailboxes, mailbox);
-	if (box == nullptr) {
+	auto *mailbox_slot = slot_of(mailboxes, mailbox);
+	if (mailbox_slot == nullptr) {
 		return false;
 	}
-	if (box->lost) {
-		box->lost = false;
+	if (mailbox_slot->lost) {
+		mailbox_slot->lost = false;
 		event = Event{NONE, ::events::ANY, ::events::LOST, 0, 0};
 		return true;
 	}
-	if (box->count == 0) {
+	if (mailbox_slot->count == 0) {
 		return false;
 	}
-	event = box->events[box->head];
-	box->head = (box->head + 1) % MAILBOX_SIZE;
-	--box->count;
+	event = mailbox_slot->events[mailbox_slot->head];
+	mailbox_slot->head = (mailbox_slot->head + 1) % MAILBOX_SIZE;
+	--mailbox_slot->count;
 	return true;
 }
 

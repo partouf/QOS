@@ -13,7 +13,7 @@
 // library and QKernel binds the import when it loads the program. To look
 // one up at run time instead (e.g. to see whether it exists):
 //
-//   const auto add = qos::user::lookup("_ZN7testmod3addEjj"sv);	// ERROR if missing
+//   const auto add = qos::user::lookup_export("_ZN7testmod3addEjj"sv);	// ERROR if missing
 //   const auto five = qos::user::call<decltype(testmod::add)>(add, 2u, 3u);
 //
 // call() pushes the arguments the System V way and calls a stub that
@@ -78,7 +78,7 @@ extern "C" void *realloc(void *block, std::size_t size) noexcept;
 namespace qos::user {
 
 // Id of the module export with this mangled name, or syscall::ERROR
-inline std::uint32_t lookup(const std::string_view name)
+inline std::uint32_t lookup_export(const std::string_view name)
 {
 	return system_call(syscall::LOOKUP, reinterpret_cast<std::uintptr_t>(name.data()), name.size());
 }

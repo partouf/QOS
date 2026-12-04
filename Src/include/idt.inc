@@ -4,11 +4,12 @@
 ;---------------------------------
 ; Exception entry stubs for the protected mode IDT
 ;
-; The IDT itself is built and loaded in C++ (Src/cpp/idt.cpp,
+; The IDT itself is built and loaded in C++ (Src/cpp/common/idt.cpp,
 ; qos::idt::init), which points gate N at ISR_STUBS + N * ISR_STUB_SIZE.
-; Every stub ends in ISR_COMMON, which calls the C++ isr_handler.
+; Every stub ends in ISR_COMMON, which calls the C++ isr_handler and
+; doesn't return (hardware interrupts use irq.inc, which does).
 ;
-; Included by corestg2.asm, which is assembled as an ELF object.
+; Included by corestg2.asm and qkernel.asm, assembled as ELF objects.
 ;---------------------------------
 
 GLOBAL ISR_STUBS			; used by qos::idt::init (idt.cpp)

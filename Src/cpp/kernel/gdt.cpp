@@ -50,7 +50,7 @@ static_assert(sizeof(Tss) == 104);
 // constant-initialised (.data). Neither has a constructor.
 Tss tss;
 
-alignas(8) std::uint64_t table[] = {
+alignas(8) std::uint64_t entries[] = {
 	0,								// 0x00 null
 	descriptor(0, 0xFFFFF, ACCESS_KERNEL_CODE, FLAGS_4K_32),	// 0x08
 	descriptor(0, 0x0008F, ACCESS_KERNEL_STACK, FLAGS_4K_32),	// 0x10 bottom 0x90000
@@ -60,7 +60,7 @@ alignas(8) std::uint64_t table[] = {
 	0,								// 0x30 TSS: base is &tss, filled in by init()
 };
 
-struct [[gnu::packed]] Descriptor {
+struct [[gnu::packed]] Gdtr {
 	std::uint16_t limit;
 	std::uint32_t base;
 };
@@ -75,9 +75,9 @@ QOS_CALL void init()
 {
 	tss.ss0 = KERNEL_STACK;
 	tss.iomap_base = sizeof(Tss);	// no I/O permission bitmap
-	table[TSS / 8] = descriptor(reinterpret_cast<std::uintptr_t>(&tss), sizeof(Tss) - 1, ACCESS_TSS, FLAGS_BYTE);
+	entries[TSS / 8] = descriptor(reinterpret_cast<std::uintptr_t>(&tss), sizeof(Tss) - 1, ACCESS_TSS, FLAGS_BYTE);
 
-	const Descriptor gdtr{sizeof(table) - 1, reinterpret_cast<std::uintptr_t>(table)};
+	const Gdtr gdtr{sizeof(entries) - 1, reinterpret_cast<std::uintptr_t>(entries)};
 	asm volatile(
 		"lgdt %0\n\t"
 		// CS can only be reloaded by a far jump/return: push CS:EIP, retf

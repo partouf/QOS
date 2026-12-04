@@ -17,13 +17,13 @@ namespace qos::symbols::detail {
 constexpr std::uint32_t MAX_MODULES = 32;
 
 // Registered modules, in order; never removed
-struct Registered {
+struct RegisteredModule {
 	const module_api::ModuleInfo *info;
 	std::uintptr_t base;	// where it was loaded, 0 for QKernel's own
 	std::uint32_t size;
 	Id first;		// its exports are Ids first .. first + export_count - 1
 };
-Registered modules[MAX_MODULES];
+RegisteredModule registered_modules[MAX_MODULES];
 std::uint32_t module_count;
 
 // Id -> export; an Id is the index, so Ids are handed out in order and
@@ -33,14 +33,14 @@ struct Symbol {
 	const module_api::Export *item;
 	const void *function;	// item->address(), asked once
 };
-Symbol table[MAX_SYMBOLS];
+Symbol symbols_by_id[MAX_SYMBOLS];
 std::uint32_t symbol_count;
 
 const module_api::ModuleInfo *find_module(const std::string_view name)
 {
 	for (std::uint32_t i = 0; i < module_count; ++i) {
-		if (modules[i].info->name.view() == name) {
-			return modules[i].info;
+		if (registered_modules[i].info->name.view() == name) {
+			return registered_modules[i].info;
 		}
 	}
 	return nullptr;
@@ -54,21 +54,21 @@ struct alignas(qos::paging::PAGE_SIZE) TrampolinePage {
 TrampolinePage trampoline_page;
 
 // Check the copied argument words against the signature: every
-// USER_BUFFER + LENGTH and TEXT_SIZE + TEXT (a std::string_view) must lie
+// IN_BUFFER + IN_SIZE and TEXT_SIZE + TEXT (a std::string_view) must lie
 // in the caller's user pages, OUT_BUFFER + OUT_SIZE (a std::span<char>) in
 // pages the caller may write
 bool check_arguments(const module_api::Signature &signature, const std::uint32_t *words)
 {
 	for (std::uint32_t i = 0; i < signature.count; ++i) {
-		if (signature.words[i] == module_api::Arg::USER_BUFFER
+		if (signature.kinds[i] == module_api::Arg::IN_BUFFER
 			&& !qos::paging::user_readable(words[i], words[i + 1])) {
 			return false;
 		}
-		if (signature.words[i] == module_api::Arg::TEXT_SIZE
+		if (signature.kinds[i] == module_api::Arg::TEXT_SIZE
 			&& !qos::paging::user_readable(words[i + 1], words[i])) {
 			return false;
 		}
-		if (signature.words[i] == module_api::Arg::OUT_BUFFER
+		if (signature.kinds[i] == module_api::Arg::OUT_BUFFER
 			&& !qos::paging::user_writable(words[i], words[i + 1])) {
 			return false;
 		}
@@ -83,7 +83,7 @@ std::uint32_t module_call(const qos::syscall::Frame &frame)
 		return qos::syscall::ERROR;	// from ring 0: no user stack to read
 	}
 	const auto *item = qos::symbols::find(frame.eax);
-	if (item == nullptr || qos::symbols::modules_only(frame.eax)) {
+	if (item == nullptr || qos::symbols::is_modules_only(frame.eax)) {
 		return qos::syscall::ERROR;
 	}
 	// The arguments start just above the trampoline's return address. They
@@ -101,8 +101,8 @@ std::uint32_t module_call(const qos::syscall::Frame &frame)
 	return item->invoke(words);
 }
 
-// A name's length as Itanium writes it: decimal, no leading zeros
-// Decimal digits of length appended at out[at] (at most 3: names and
+// A name's length as Itanium writes it (decimal, no leading zeros),
+// appended at out[at] (at most 3 digits: names and
 // parameter parts are shorter than 1000)
 void put_length(char *out, std::uint32_t &at, const std::uint32_t length)
 {
@@ -138,7 +138,7 @@ bool take_source_name(std::string_view &text, std::string_view &name)
 }
 
 // Split _ZN<module><export>E<parameters> into its three parts
-bool split(std::string_view mangled, std::string_view &module_name, std::string_view &export_name,
+bool split_mangled(std::string_view mangled, std::string_view &module_name, std::string_view &export_name,
 	std::string_view &parameters)
 {
 	constexpr std::string_view PREFIX = "_ZN";
@@ -169,10 +169,10 @@ QOS_CALL bool register_module(const module_api::ModuleInfo &info, const std::uin
 		|| symbol_count + info.export_count > MAX_SYMBOLS) {
 		return false;
 	}
-	modules[module_count++] = Registered{&info, base, size, symbol_count};
+	registered_modules[module_count++] = RegisteredModule{&info, base, size, symbol_count};
 	for (std::uint32_t i = 0; i < info.export_count; ++i) {
 		const Id id = symbol_count++;
-		table[id] = Symbol{&info, &info.exports[i], info.exports[i].address()};
+		symbols_by_id[id] = Symbol{&info, &info.exports[i], info.exports[i].address()};
 		const auto code = make_trampoline(id);
 		memcpy(&trampoline_page.bytes[id * TRAMPOLINE_SIZE], code.data(), code.size());
 	}
@@ -182,11 +182,11 @@ QOS_CALL bool register_module(const module_api::ModuleInfo &info, const std::uin
 QOS_CALL Id lookup(const std::string_view mangled)
 {
 	std::string_view module_name, export_name, parameters;
-	if (!split(mangled, module_name, export_name, parameters)) {
+	if (!split_mangled(mangled, module_name, export_name, parameters)) {
 		return NONE;
 	}
 	for (Id id = 0; id < symbol_count; ++id) {
-		const auto &symbol = table[id];
+		const auto &symbol = symbols_by_id[id];
 		if (symbol.module->name.view() == module_name && symbol.item->name.view() == export_name
 			&& symbol.item->parameters.view() == parameters) {
 			return id;
@@ -197,17 +197,17 @@ QOS_CALL Id lookup(const std::string_view mangled)
 
 QOS_CALL const module_api::Export *find(const Id id)
 {
-	return id < symbol_count ? table[id].item : nullptr;
+	return id < symbol_count ? symbols_by_id[id].item : nullptr;
 }
 
 QOS_CALL const void *function(const Id id)
 {
-	return id < symbol_count ? table[id].function : nullptr;
+	return id < symbol_count ? symbols_by_id[id].function : nullptr;
 }
 
-QOS_CALL bool modules_only(const Id id)
+QOS_CALL bool is_modules_only(const Id id)
 {
-	return id < symbol_count && (table[id].item->flags & module_api::MODULES_ONLY) != 0;
+	return id < symbol_count && (symbols_by_id[id].item->flags & module_api::MODULES_ONLY) != 0;
 }
 
 QOS_CALL std::uint32_t count()
@@ -220,7 +220,7 @@ QOS_CALL bool module(const std::uint32_t index, ModuleView &view)
 	if (index >= module_count) {
 		return false;
 	}
-	const auto &module = modules[index];
+	const auto &module = registered_modules[index];
 	view = ModuleView{module.info, module.base, module.size, module.first};
 	return true;
 }
@@ -228,7 +228,7 @@ QOS_CALL bool module(const std::uint32_t index, ModuleView &view)
 QOS_CALL std::uint32_t module_of(const Id id)
 {
 	for (std::uint32_t m = 0; m < module_count; ++m) {
-		if (id >= modules[m].first && id - modules[m].first < modules[m].info->export_count) {
+		if (id >= registered_modules[m].first && id - registered_modules[m].first < registered_modules[m].info->export_count) {
 			return m;
 		}
 	}
@@ -240,8 +240,8 @@ QOS_CALL std::uint32_t mangled_name(const Id id, char (&out)[MAX_MANGLED_NAME])
 	if (id >= symbol_count) {
 		return 0;
 	}
-	const auto &module = *table[id].module;
-	const auto &item = *table[id].item;
+	const auto &module = *symbols_by_id[id].module;
+	const auto &item = *symbols_by_id[id].item;
 	std::uint32_t at = 0;
 	const auto put = [&out, &at](const std::string_view text) {
 		memcpy(out + at, text.data(), text.size());
@@ -260,14 +260,14 @@ QOS_CALL std::uint32_t mangled_name(const Id id, char (&out)[MAX_MANGLED_NAME])
 QOS_CALL void print()
 {
 	for (std::uint32_t m = 0; m < module_count; ++m) {
-		const auto &module = *modules[m].info;
+		const auto &module = *registered_modules[m].info;
 		vga_print(module.name.view());
 		vga_println(":");
 		for (Id id = 0; id < symbol_count; ++id) {
-			if (table[id].module != &module) {
+			if (symbols_by_id[id].module != &module) {
 				continue;
 			}
-			const auto &item = *table[id].item;
+			const auto &item = *symbols_by_id[id].item;
 			vga_print("  0x");
 			vga_printhex(id, 2);
 			vga_print(" _ZN");

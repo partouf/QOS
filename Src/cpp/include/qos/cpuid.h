@@ -3,7 +3,7 @@
 // CPUID feature detection
 //
 //   const auto cpu = qos::cpuid::detect();
-//   if (cpu.has(qos::cpuid::EDX_PAE)) ...
+//   if (cpu.has_edx(qos::cpuid::EDX_PAE)) ...
 //
 // Every word stays 0 when CPUID or a leaf is not available, so feature
 // tests simply report "not present" on older CPUs.
@@ -45,7 +45,7 @@ constexpr std::uint32_t APIC_BASE_X2APIC = 1u << 10;	// x2APIC mode (registers a
 constexpr std::uint32_t APIC_BASE_ENABLE = 1u << 11;	// the APIC is on (globally)
 constexpr std::uint32_t APIC_BASE_ADDRESS = 0xFFFFF000;
 
-// RDMSR / WRMSR (only when has(EDX_MSR); a missing MSR raises #GP)
+// RDMSR / WRMSR (only when has_edx(EDX_MSR); a missing MSR raises #GP)
 inline std::uint64_t read_msr(const std::uint32_t msr)
 {
 	std::uint32_t low, high;
@@ -68,9 +68,9 @@ struct Features {
 	std::uint32_t ext_edx = 0;		// leaf 0x80000001 EDX
 	std::uint32_t ext_ecx = 0;		// leaf 0x80000001 ECX
 
-	constexpr bool has(const std::uint32_t edx_bit) const { return (edx & edx_bit) != 0; }
+	constexpr bool has_edx(const std::uint32_t edx_bit) const { return (edx & edx_bit) != 0; }
 	constexpr bool has_ecx(const std::uint32_t ecx_bit) const { return (ecx & ecx_bit) != 0; }
-	constexpr bool has_ext(const std::uint32_t ext_edx_bit) const { return (ext_edx & ext_edx_bit) != 0; }
+	constexpr bool has_ext_edx(const std::uint32_t ext_edx_bit) const { return (ext_edx & ext_edx_bit) != 0; }
 };
 
 // Run CPUID and collect the feature words

@@ -50,9 +50,9 @@ LoadRoot:
 	MOV SI, MSG_LOAD	; Set SI to the LoadMessage
 	CALL PRINTLN		; Show the Message
 
-	MOV DX, SEGMENT_KERNEL
+	MOV DX, SEGMENT_STAGE1
 	MOV DS, DX
-	MOV DX, OFFSET_KERNEL
+	MOV DX, OFFSET_STAGE1
 	MOV DI, DX
 
 
@@ -88,9 +88,9 @@ Error2:
 
 ;------------------------
 CHECKIT:
-	MOV AX, SEGMENT_KERNEL
+	MOV AX, SEGMENT_STAGE1
 	MOV ES, AX
-	MOV SI, OFFSET_KERNEL			; MEMAdr 0060:0000 = 0000:0600
+	MOV SI, OFFSET_STAGE1			; MEMAdr 0060:0000 = 0000:0600
 
 	; Check if there are files in the root
 	LODSB				; AL=[SI] INC SI
@@ -104,7 +104,7 @@ CHECKIT:
 	MOV DI, CHECKSYS		; DI=CHECKSYS MEM Adr
 	CHECKIT_FOREACHFILE:
 
-		CALL CMPSTR
+		CALL MATCH_NAME_ATTR
 		JNZ CHECKIT_FOUND
 
 		ADD SI, FS_FILE_ENTRY_size
@@ -143,9 +143,9 @@ LOADCORE:
 	MOV DX, AX
 
 
-	MOV AX, SEGMENT_KERNEL
+	MOV AX, SEGMENT_STAGE1
 	MOV DS, AX
-	MOV AX, OFFSET_KERNEL
+	MOV AX, OFFSET_STAGE1
 	MOV DI, AX
 
 	XOR DX, DX
@@ -159,12 +159,12 @@ LOADCORE:
 	;MOV [LOADCOREJUMP+1], DX	; set jump to 0x0060:begin
 LOADQCore:
 	WAIT			; Wait for something to make sure everything goes ok
-	MOV AX, SEGMENT_KERNEL
+	MOV AX, SEGMENT_STAGE1
 	MOV DS, AX		; Set DestinationSegment to 60h
 	MOV ES, AX		; Set ExtraSegment to 60h
 
 LOADCOREJUMP:
-	JMP SEGMENT_KERNEL:OFFSET_KERNEL	; Jump to the sector that was written to mem segment 60h
+	JMP SEGMENT_STAGE1:OFFSET_STAGE1	; Jump to the sector that was written to mem segment 60h
 ;------------------------
 
 

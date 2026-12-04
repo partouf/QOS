@@ -1,6 +1,6 @@
 #pragma once
 
-// The interface of the ring 0 module testmod (Src/modules/test_module.cpp),
+// The interface of the ring 0 module testmod (Src/modules/testmod/test_module.cpp),
 // for the module itself and for user programs that call it. Plain C++:
 // it needs nothing from QOS.
 //
@@ -23,7 +23,7 @@
 
 namespace testmod {
 
-// testmod.add(a, b) -> a + b
+// testmod::add(a, b) -> a + b
 std::uint32_t add(std::uint32_t a, std::uint32_t b);
 
 } // namespace testmod

@@ -50,7 +50,7 @@ std::uint32_t mailbox;	// programs::TOPIC
 
 std::uint32_t init(const qos::module_api::Environment &)
 {
-	mailbox = events::open_mailbox();
+	mailbox = events::new_mailbox();
 	const auto topic = events::find_topic(programs::TOPIC);
 	return mailbox == events::NONE || events::subscribe(mailbox, topic, events::ANY) == events::NONE ? 1 : 0;
 }
@@ -81,9 +81,8 @@ Connection *find(const std::uint32_t program, const std::uint32_t channel)
 	return nullptr;
 }
 
-// The connection for program's channel, a free one if there is none; nullptr
-// if the table is full
-Connection *take(const std::uint32_t program, const std::uint32_t channel)
+// nullptr if the table is full
+Connection *find_or_claim(const std::uint32_t program, const std::uint32_t channel)
 {
 	if (auto *existing = find(program, channel)) {
 		return existing;
@@ -140,7 +139,7 @@ std::uint32_t channels::read(const std::uint32_t channel, const std::span<char> 
 bool channels::connect_console(const std::uint32_t program, const std::uint32_t channel)
 {
 	detail::forget_ended();
-	auto *connection = channel < COUNT && program != programs::NONE ? detail::take(program, channel) : nullptr;
+	auto *connection = channel < COUNT && program != programs::NONE ? detail::find_or_claim(program, channel) : nullptr;
 	if (connection == nullptr) {
 		return false;
 	}
@@ -156,7 +155,7 @@ bool channels::connect_file(const std::uint32_t program, const std::uint32_t cha
 	if (channel >= COUNT || program == programs::NONE || path.size() > detail::MAX_PATH || size == fs::NO_SIZE) {
 		return false;
 	}
-	auto *connection = detail::take(program, channel);
+	auto *connection = detail::find_or_claim(program, channel);
 	if (connection == nullptr) {
 		return false;
 	}

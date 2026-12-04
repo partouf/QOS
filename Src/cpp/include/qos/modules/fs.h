@@ -11,9 +11,9 @@
 // module writes go into a std::span<char> that the kernel has checked the
 // program may write.
 //
-// For now the files are the ones stage 2 loaded at boot (the kernel hands
-// them to the module); a real disk driver comes later. Paths are plain
-// names: "Hello".
+// The files are those of the first ATA disk (through the module ata), or,
+// without one (booted from a floppy), the boot files stage 2 loaded, which
+// are read-only. Paths are "name" (the root) or "directory/name": "bin/ls".
 
 #include <cstdint>
 #include <span>
@@ -30,7 +30,8 @@ enum class Type : std::uint32_t {
 
 constexpr std::uint32_t NO_SIZE = 0xFFFFFFFF;
 
-// fs::exists(path) -> whether there is a file with this name
+// fs::exists(path) -> whether path names a file or a directory ("" is the
+// root, which always exists)
 bool exists(std::string_view path);
 
 // fs::size(path) -> the file's size in bytes, NO_SIZE if there's no such file
@@ -80,23 +81,23 @@ inline bool entry(const std::string_view directory, const std::uint32_t index, E
 	return fs::entry(directory, index, std::span<char>{reinterpret_cast<char *>(&entry), sizeof(entry)});
 }
 
-// fs::type(path, entry) -> whether path names something ("" is the root
+// fs::status(path, entry) -> whether path names something ("" is the root
 // directory); if so, entry is filled as by fs::entry: type, size, flags
 // and the last part of the path as name. entry must be exactly
 // sizeof(Entry) bytes. (Exported with a byte span; call it through the
-// overloads below.)
-bool type(std::string_view path, std::span<char> entry);
+// overload below.)
+bool status(std::string_view path, std::span<char> entry);
 
-inline bool type(const std::string_view path, Entry &entry)
+inline bool status(const std::string_view path, Entry &entry)
 {
-	return fs::type(path, std::span<char>{reinterpret_cast<char *>(&entry), sizeof(entry)});
+	return fs::status(path, std::span<char>{reinterpret_cast<char *>(&entry), sizeof(entry)});
 }
 
 // Only what the path names: NOT_FOUND if nothing
 inline Type type(const std::string_view path)
 {
 	Entry entry;
-	return fs::type(path, entry) ? entry.type : Type::NOT_FOUND;
+	return fs::status(path, entry) ? entry.type : Type::NOT_FOUND;
 }
 
 } // namespace fs

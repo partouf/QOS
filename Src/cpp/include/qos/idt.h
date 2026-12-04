@@ -11,8 +11,9 @@
 // and call isr_handler with a pointer to the stack frame.
 //
 // Notes:
-// - The PIC still maps IRQ 0..7 to vectors 8..15 (BIOS default), which
-//   collide with the exceptions. Remap the PIC before STI.
+// - In stage 2 the 8259 PIC still maps IRQ 0..7 to vectors 8..15 (the BIOS
+//   default), which collide with the exceptions; QKernel remaps it
+//   (qos/kernel/pic.h) and takes IRQs through qos/kernel/irq.h.
 // - A fault on the stack itself (bad SS/ESP) cannot be reported: the CPU
 //   needs the stack to enter the handler. That ends in a triple fault
 //   unless #DF gets its own task gate and TSS.

@@ -28,14 +28,14 @@ constexpr std::uint8_t LSR_IDLE = 0x40;		// everything sent
 constexpr std::uint16_t DIVISOR = 1;		// 115200 baud
 constexpr std::uint32_t WAIT_LIMIT = 100000;	// polls before giving up on a byte
 
-bool present;
+bool usable;
 
 std::uint32_t init(const qos::module_api::Environment &)
 {
 	// A UART keeps what is written to its scratch register
 	qos::outb(PORT + SCRATCH, 0xA5);
-	present = qos::inb(PORT + SCRATCH) == 0xA5;
-	if (!present) {
+	usable = qos::inb(PORT + SCRATCH) == 0xA5;
+	if (!usable) {
 		return 0;	// loads anyway: write() takes nothing
 	}
 	// QKernel's screen copy (qos/uart.h) uses the port too: let what it
@@ -61,20 +61,20 @@ bool put(const char c)
 			return true;
 		}
 	}
-	present = false;	// it stopped taking bytes: don't wait on it again
+	usable = false;	// it stopped taking bytes: don't wait on it again
 	return false;
 }
 
 } // namespace serial::detail
 
-bool serial::present()
+bool serial::usable()
 {
-	return detail::present;
+	return detail::usable;
 }
 
 std::uint32_t serial::write(const std::span<const char> data)
 {
-	if (!detail::present) {
+	if (!detail::usable) {
 		return 0;
 	}
 	std::uint32_t sent = 0;
@@ -90,7 +90,7 @@ std::uint32_t serial::write(const std::span<const char> data)
 namespace serial::detail {
 
 constexpr qos::module_api::Export EXPORTS[] = {
-	qos::module_api::export_function<serial::present>("present"),
+	qos::module_api::export_function<serial::usable>("usable"),
 	qos::module_api::export_function<serial::write>("write"),
 };
 

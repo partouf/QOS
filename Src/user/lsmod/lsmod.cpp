@@ -19,7 +19,7 @@ namespace lsmod::detail {
 void list(const modules::Module &module)
 {
 	const auto plural = module.export_count == 1 ? "" : "s";
-	if ((module.flags & modules::QKERNEL) != 0) {
+	if ((module.registry_flags & modules::QKERNEL) != 0) {
 		qos::user::print("{} (QKernel), {} export{}\n", module.name_view(), module.export_count, plural);
 	} else {
 		qos::user::print("{} at 0x{:08X}, {} bytes, {} export{}\n", module.name_view(), module.base, module.size,

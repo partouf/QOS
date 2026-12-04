@@ -4,7 +4,7 @@
 // events are and how they behave: qos/modules/events.h.
 //
 //   const auto topic = qos::events::create_topic("ata.sectors"sv, qos::events::RING0, qos::events::MODULES_ONLY);
-//   const auto mailbox = qos::events::open_mailbox(qos::events::RING0);
+//   const auto mailbox = qos::events::new_mailbox();
 //   qos::events::subscribe(mailbox, topic, events::ANY);
 //   qos::events::publish(qos::events::RING0, events::Event{topic, 0, WRITTEN, 5, 1});
 //   events::Event event;
@@ -53,11 +53,16 @@ Id create_topic(std::string_view name, Owner owner, std::uint32_t flags);
 // The topic with this name, NONE if there is none
 Id find_topic(std::string_view name);
 // Whether a program may subscribe to it (it exists and isn't MODULES_ONLY)
-bool for_programs(Id topic);
+bool is_open_to_programs(Id topic);
 
-// A new mailbox for ring 0 (owner RING0; as many as wanted) or the
-// program's mailbox (created the first time); NONE if the table is full
-Id open_mailbox(Owner owner);
+// A new mailbox for ring 0 (as many as wanted); NONE if the table is full
+Id new_mailbox();
+
+// The program's mailbox, made the first time; NONE if the table is full
+Id program_mailbox(Owner program);
+
+// The program's mailbox if it has one, NONE if not (never makes one)
+Id find_mailbox(Owner program);
 
 // Subscribe mailbox to topic's events with this key (::events::ANY: all);
 // NONE if either is unknown, a program's mailbox for a MODULES_ONLY topic

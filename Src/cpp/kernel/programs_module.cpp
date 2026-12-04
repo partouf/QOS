@@ -13,7 +13,7 @@
 std::uint32_t programs::current()
 {
 	const auto *program = qos::program::current();
-	return program != nullptr ? program->id : NONE;
+	return program != nullptr ? program->number : NONE;
 }
 
 namespace programs::detail {

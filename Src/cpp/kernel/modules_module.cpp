@@ -23,8 +23,8 @@ bool modules::module(const std::uint32_t index, const std::span<char> out)
 	}
 	Module result{};
 	result.index = index;
-	result.flags = view.base == 0 ? QKERNEL : 0;
-	result.module_flags = view.info->flags;
+	result.registry_flags = view.base == 0 ? QKERNEL : 0;
+	result.info_flags = view.info->flags;
 	result.base = view.base;
 	result.size = view.size;
 	result.first_export = view.first;
@@ -46,7 +46,7 @@ bool modules::symbol(const std::uint32_t id, const std::span<char> out)
 	Symbol result{};
 	result.id = id;
 	result.module = qos::symbols::module_of(id);
-	result.flags = qos::symbols::modules_only(id) ? MODULES_ONLY : 0;
+	result.flags = qos::symbols::is_modules_only(id) ? MODULES_ONLY : 0;
 	result.name_length = length;
 	memcpy(result.name, name, length);
 	memcpy(out.data(), &result, sizeof(result));

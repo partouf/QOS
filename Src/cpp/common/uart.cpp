@@ -27,7 +27,7 @@ constexpr std::uint8_t LSR_IDLE = 0x40;		// everything sent
 constexpr std::uint16_t DIVISOR = 1;		// 115200 baud
 constexpr std::uint32_t WAIT_LIMIT = 100000;	// polls before giving up
 
-bool present;	// .bss: false until init() finds the UART
+bool usable;	// .bss: false until init() finds the UART
 
 // Wait until the line status has bit set; false if it never comes
 bool wait_for(const std::uint8_t bit)
@@ -43,7 +43,7 @@ bool wait_for(const std::uint8_t bit)
 void send(const char c)
 {
 	if (!wait_for(LSR_THR_EMPTY)) {
-		present = false;	// it stopped taking bytes: don't wait on it again
+		usable = false;	// it stopped taking bytes: don't wait on it again
 		return;
 	}
 	outb(PORT + DATA, static_cast<std::uint8_t>(c));
@@ -58,8 +58,8 @@ namespace qos::uart {
 QOS_CALL bool init()
 {
 	outb(PORT + SCRATCH, 0xA5);
-	present = inb(PORT + SCRATCH) == 0xA5;
-	if (!present) {
+	usable = inb(PORT + SCRATCH) == 0xA5;
+	if (!usable) {
 		return false;
 	}
 	wait_for(LSR_IDLE);	// what an earlier init's owner sent goes out first
@@ -75,7 +75,7 @@ QOS_CALL bool init()
 
 QOS_CALL void put(const char c)
 {
-	if (!present) {
+	if (!usable) {
 		return;
 	}
 	if (c == '\n') {

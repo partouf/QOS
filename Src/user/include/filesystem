@@ -19,7 +19,7 @@
 //   - No exceptions and no std::error_code overloads (yet).
 //   - Permissions: QOS knows "executable" (and nothing about writing
 //     yet). A file is r--r--r--, an executable one r-xr-xr-x, a directory
-//     r-xr-xr-x (fs::entry and fs::type report the executable flag).
+//     r-xr-xr-x (fs::entry and fs::status report the executable flag).
 //
 // So far: path (construct, native(), string_view(), empty()), file_type,
 // file_status, status(), exists(), is_regular_file(), is_directory(),
@@ -144,6 +144,8 @@ constexpr bool exists(const file_status s) noexcept
 constexpr bool is_regular_file(const file_status s) noexcept { return s.type() == file_type::regular; }
 constexpr bool is_directory(const file_status s) noexcept { return s.type() == file_type::directory; }
 
+namespace qos_detail {
+
 // QOS's permissions: readable by everyone; directories and executable
 // files also executable (searchable)
 constexpr perms permissions_of(const ::fs::Entry &entry) noexcept
@@ -153,15 +155,17 @@ constexpr perms permissions_of(const ::fs::Entry &entry) noexcept
 	return entry.type == ::fs::Type::DIRECTORY || (entry.flags & ::fs::EXECUTABLE) != 0 ? READ | EXEC : READ;
 }
 
+} // namespace qos_detail
+
 inline file_status status(const path &p)
 {
 	::fs::Entry entry;
-	if (!::fs::type(p.native(), entry)) {
+	if (!::fs::status(p.native(), entry)) {
 		return file_status{file_type::not_found};
 	}
 	switch (entry.type) {
-	case ::fs::Type::REGULAR: return file_status{file_type::regular, permissions_of(entry)};
-	case ::fs::Type::DIRECTORY: return file_status{file_type::directory, permissions_of(entry)};
+	case ::fs::Type::REGULAR: return file_status{file_type::regular, qos_detail::permissions_of(entry)};
+	case ::fs::Type::DIRECTORY: return file_status{file_type::directory, qos_detail::permissions_of(entry)};
 	case ::fs::Type::NOT_FOUND: return file_status{file_type::not_found};
 	}
 	return file_status{file_type::unknown};
@@ -202,21 +206,21 @@ public:
 		refresh();
 	}
 	void replace_filename(const filesystem::path &p) { assign(p); }	// no directories yet
-	void refresh() noexcept { cached_ = file_type::none; }
+	void refresh() noexcept { cached_type_ = file_type::none; }
 
 	const filesystem::path &path() const noexcept { return path_; }
 	operator const filesystem::path &() const noexcept { return path_; }
 
 	file_status status() const
 	{
-		return cached_ != file_type::none ? file_status{cached_, cached_perms_} : filesystem::status(path_);
+		return cached_type_ != file_type::none ? file_status{cached_type_, cached_perms_} : filesystem::status(path_);
 	}
 	bool exists() const { return filesystem::exists(status()); }
 	bool is_regular_file() const { return filesystem::is_regular_file(status()); }
 	bool is_directory() const { return filesystem::is_directory(status()); }
 	std::uintmax_t file_size() const
 	{
-		return cached_ != file_type::none ? cached_size_ : filesystem::file_size(path_);
+		return cached_type_ != file_type::none ? cached_size_ : filesystem::file_size(path_);
 	}
 
 	friend bool operator==(const directory_entry &a, const directory_entry &b) noexcept
@@ -234,13 +238,13 @@ private:
 	// What fs::entry reported along with the name
 	void cache(const ::fs::Entry &entry) noexcept
 	{
-		cached_ = entry.type == ::fs::Type::DIRECTORY ? file_type::directory : file_type::regular;
+		cached_type_ = entry.type == ::fs::Type::DIRECTORY ? file_type::directory : file_type::regular;
 		cached_size_ = entry.size == ::fs::NO_SIZE ? static_cast<std::uintmax_t>(-1) : entry.size;
-		cached_perms_ = permissions_of(entry);
+		cached_perms_ = qos_detail::permissions_of(entry);
 	}
 
 	filesystem::path path_;
-	file_type cached_ = file_type::none;	// none: not cached
+	file_type cached_type_ = file_type::none;	// none: not cached
 	std::uintmax_t cached_size_ = 0;
 	perms cached_perms_ = perms::unknown;
 };
@@ -267,7 +271,7 @@ public:
 	directory_iterator() noexcept = default;
 	explicit directory_iterator(const path &directory) : directory_{directory.native()}, at_end_{false}
 	{
-		load();
+		fetch_entry();
 	}
 
 	directory_iterator(const directory_iterator &other) { *this = other; }
@@ -276,9 +280,9 @@ public:
 		directory_ = other.directory_;
 		index_ = other.index_;
 		at_end_ = other.at_end_;
-		length_ = other.length_;
-		for (std::size_t i = 0; i < length_; ++i) {
-			text_[i] = other.text_[i];
+		path_length_ = other.path_length_;
+		for (std::size_t i = 0; i < path_length_; ++i) {
+			path_text_[i] = other.path_text_[i];
 		}
 		entry_ = other.entry_;
 		point_entry();
@@ -291,7 +295,7 @@ public:
 	directory_iterator &operator++()
 	{
 		++index_;
-		load();
+		fetch_entry();
 		return *this;
 	}
 
@@ -304,7 +308,7 @@ private:
 	static constexpr std::size_t MAX_PATH = 64;
 
 	// Entry index_: "directory/name", or just "name" in the root
-	void load()
+	void fetch_entry()
 	{
 		if (at_end_) {
 			return;
@@ -312,44 +316,44 @@ private:
 		std::size_t prefix = 0;
 		if (!directory_.empty()) {
 			if (directory_.size() + 1 >= MAX_PATH) {
-				finish();
+				become_end();
 				return;
 			}
 			for (const char c : directory_) {
-				text_[prefix++] = c;
+				path_text_[prefix++] = c;
 			}
-			text_[prefix++] = '/';
+			path_text_[prefix++] = '/';
 		}
 		::fs::Entry entry;
 		if (!::fs::entry(directory_, index_, entry) || entry.name_length > sizeof(entry.name)
 			|| entry.name_length > MAX_PATH - prefix) {
-			finish();	// the end (or a name too long)
+			become_end();	// the end (or a name too long)
 			return;
 		}
 		for (std::size_t i = 0; i < entry.name_length; ++i) {
-			text_[prefix + i] = entry.name[i];
+			path_text_[prefix + i] = entry.name[i];
 		}
-		length_ = prefix + entry.name_length;
+		path_length_ = prefix + entry.name_length;
 		point_entry();
 		entry_.cache(entry);
 	}
 
-	void finish()
+	void become_end()
 	{
 		at_end_ = true;
-		length_ = 0;
+		path_length_ = 0;
 		entry_ = directory_entry{};
 		point_entry();
 	}
 
 	// The entry's path refers to this iterator's own text (keeps the cache)
-	void point_entry() { entry_.path_ = path{std::string_view{text_, length_}}; }
+	void point_entry() { entry_.path_ = path{std::string_view{path_text_, path_length_}}; }
 
 	std::string_view directory_;
 	std::uint32_t index_ = 0;
 	bool at_end_ = true;
-	char text_[MAX_PATH];
-	std::size_t length_ = 0;
+	char path_text_[MAX_PATH];
+	std::size_t path_length_ = 0;
 	directory_entry entry_;
 };
 

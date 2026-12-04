@@ -5,7 +5,7 @@
 ; QOS filesystem: on-disk structures (see Docs/FileSys.txt).
 ; The C++ equivalents are in Src/cpp/include/qos/fs.h; keep both in sync.
 ;
-; Sector numbers (SECTOR_BOOT, SECTOR_VDIR_DRIVE, SECTOR_ROOT) are in
+; Sector numbers (SECTOR_BOOT, SECTOR_VDIR, SECTOR_ROOT) are in
 ; globals.inc. Field offsets: FS_FILE_ENTRY.sector etc., sizes:
 ; FS_FILE_ENTRY_size etc.
 ;

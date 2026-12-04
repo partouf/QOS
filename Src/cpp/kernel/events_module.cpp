@@ -27,15 +27,15 @@ std::uint32_t events::find_topic(const std::string_view name)
 	return qos::events::find_topic(name);
 }
 
-std::uint32_t events::open_mailbox()
+std::uint32_t events::new_mailbox()
 {
-	return qos::events::open_mailbox(qos::events::RING0);
+	return qos::events::new_mailbox();
 }
 
 std::uint32_t events::caller_mailbox()
 {
 	const auto *program = qos::program::current();
-	return program != nullptr ? qos::events::open_mailbox(program->id) : NONE;
+	return program != nullptr ? qos::events::program_mailbox(program->number) : NONE;
 }
 
 std::uint32_t events::subscribe(const std::uint32_t mailbox, const std::uint32_t topic, const std::uint32_t key)
@@ -69,7 +69,7 @@ namespace events::detail {
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<events::create_topic>("create_topic", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<events::find_topic>("find_topic", qos::module_api::MODULES_ONLY),
-	qos::module_api::export_function<events::open_mailbox>("open_mailbox", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<events::new_mailbox>("new_mailbox", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<events::caller_mailbox>("caller_mailbox", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<events::subscribe>("subscribe", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<events::unsubscribe>("unsubscribe", qos::module_api::MODULES_ONLY),

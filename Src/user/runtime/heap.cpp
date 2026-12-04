@@ -4,7 +4,7 @@
 // for now:
 //
 //   - Size classes: a request is rounded up to 16, 32, 64, ... 2048 bytes,
-//     or to a whole page's worth (PAGE_BLOCK, 4080 bytes). Anything
+//     or to a whole page's worth (PAGE_BLOCK_SIZE, 4080 bytes). Anything
 //     bigger is refused (malloc returns nullptr).
 //   - Every page holds blocks of one size. A 16-byte PageHeader at the
 //     start of the page says which, so free(p) finds the size through
@@ -38,24 +38,24 @@ struct alignas(16) PageHeader {
 };
 static_assert(sizeof(PageHeader) == 16);
 
-constexpr std::size_t FIRST_BLOCK = sizeof(PageHeader);
-constexpr std::size_t PAGE_BLOCK = PAGE_SIZE - FIRST_BLOCK;	// the biggest request
+constexpr std::size_t FIRST_BLOCK_OFFSET = sizeof(PageHeader);
+constexpr std::size_t PAGE_BLOCK_SIZE = PAGE_SIZE - FIRST_BLOCK_OFFSET;	// the biggest request
 
 // 16, 32, ..., 2048, then one block per page
-constexpr std::size_t CLASS_SIZES[] = {16, 32, 64, 128, 256, 512, 1024, 2048, PAGE_BLOCK};
-constexpr std::size_t CLASSES = sizeof(CLASS_SIZES) / sizeof(CLASS_SIZES[0]);
+constexpr std::size_t CLASS_SIZES[] = {16, 32, 64, 128, 256, 512, 1024, 2048, PAGE_BLOCK_SIZE};
+constexpr std::size_t CLASS_COUNT = sizeof(CLASS_SIZES) / sizeof(CLASS_SIZES[0]);
 
 struct FreeBlock {
 	FreeBlock *next;
 };
 
-FreeBlock *free_lists[CLASSES];	// .bss: all empty
+FreeBlock *free_lists[CLASS_COUNT];	// .bss: all empty
 
-// The class a request fits in; CLASSES if it is too big
+// The class a request fits in; CLASS_COUNT if it is too big
 std::size_t class_of(const std::size_t size)
 {
 	std::size_t c = 0;
-	while (c < CLASSES && CLASS_SIZES[c] < size) {
+	while (c < CLASS_COUNT && CLASS_SIZES[c] < size) {
 		++c;
 	}
 	return c;
@@ -76,8 +76,8 @@ bool refill(const std::size_t c)
 	const auto size = CLASS_SIZES[c];
 	*reinterpret_cast<PageHeader *>(page) = PageHeader{MAGIC, static_cast<std::uint32_t>(size)};
 	// pushed back to front, so they come out in address order
-	for (std::size_t i = PAGE_BLOCK / size; i > 0; --i) {
-		auto *block = reinterpret_cast<FreeBlock *>(page + FIRST_BLOCK + (i - 1) * size);
+	for (std::size_t i = PAGE_BLOCK_SIZE / size; i > 0; --i) {
+		auto *block = reinterpret_cast<FreeBlock *>(page + FIRST_BLOCK_OFFSET + (i - 1) * size);
 		block->next = free_lists[c];
 		free_lists[c] = block;
 	}
@@ -97,7 +97,7 @@ using namespace qos::user::heap::detail;
 extern "C" void *malloc(const std::size_t size) noexcept
 {
 	const auto c = class_of(size == 0 ? 1 : size);
-	if (c == CLASSES || (free_lists[c] == nullptr && !refill(c))) {
+	if (c == CLASS_COUNT || (free_lists[c] == nullptr && !refill(c))) {
 		return nullptr;
 	}
 	auto *block = free_lists[c];
@@ -123,7 +123,7 @@ extern "C" void free(void *block) noexcept
 
 extern "C" void *calloc(const std::size_t count, const std::size_t size) noexcept
 {
-	if (size != 0 && count > PAGE_BLOCK / size) {
+	if (size != 0 && count > PAGE_BLOCK_SIZE / size) {
 		return nullptr;
 	}
 	void *block = malloc(count * size);
@@ -138,13 +138,13 @@ extern "C" void *realloc(void *block, const std::size_t size) noexcept
 	if (block == nullptr) {
 		return malloc(size);
 	}
-	const std::size_t old_size = header_of(block).block_size;
-	if (size <= old_size) {
+	const std::size_t block_size_now = header_of(block).block_size;
+	if (size <= block_size_now) {
 		return block;	// still fits (blocks don't shrink)
 	}
 	void *bigger = malloc(size);
 	if (bigger != nullptr) {
-		memcpy(bigger, block, old_size);
+		memcpy(bigger, block, block_size_now);
 		free(block);
 	}
 	return bigger;

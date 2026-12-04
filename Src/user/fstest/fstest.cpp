@@ -38,7 +38,7 @@ void check(const std::string_view what, const bool ok)
 	}
 }
 
-void print_hex(const std::uint32_t value)
+void print_hex_byte(const std::uint32_t value)
 {
 	char text[2];
 	constexpr char DIGITS[] = "0123456789ABCDEF";
@@ -63,18 +63,18 @@ bool file_matches()
 	return true;
 }
 
-// Write data at offset; it should write `written` bytes
+// Write data at offset; fs::write should write expected_written bytes
 void write_check(const std::string_view what, const std::uint32_t offset, const std::string_view data,
-	const std::uint32_t written)
+	const std::uint32_t expected_written)
 {
-	const auto result = fs::write(PATH, offset, std::span<const char>{data.data(), data.size()});
-	for (std::uint32_t i = 0; i < written; ++i) {
+	const auto written = fs::write(PATH, offset, std::span<const char>{data.data(), data.size()});
+	for (std::uint32_t i = 0; i < expected_written; ++i) {
 		expected[offset + i] = data[i];
 	}
-	if (offset + written > expected_size) {
-		expected_size = offset + written;
+	if (offset + expected_written > expected_size) {
+		expected_size = offset + expected_written;
 	}
-	check(what, result == written && file_matches());
+	check(what, written == expected_written && file_matches());
 }
 
 } // namespace fstest::detail
@@ -120,9 +120,9 @@ int main()
 	check("other files unchanged"sv, fs::size("etc/motd.txt"sv) == 152);
 
 	qos::user::stream::out().write("fstest: 0x"sv);
-	print_hex(checks);
+	print_hex_byte(checks);
 	qos::user::stream::out().write(" checks, 0x"sv);
-	print_hex(failures);
+	print_hex_byte(failures);
 	qos::user::stream::out().write(" failed\n"sv);
 	return static_cast<int>(failures);
 }

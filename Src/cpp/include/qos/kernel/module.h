@@ -13,10 +13,11 @@
 // load() places the module at the next free address of the module area
 // (shared by every address space), maps its segments as kernel pages,
 // applies its relocations and makes code, read-only data and the RELRO
-// range read-only. "Self-contained" is enforced: the module may not need
-// other libraries, constructors or symbols from anywhere; the only
-// relocations allowed are R_386_RELATIVE (word += base). Segments must not
-// share pages. The entry point, extern "C" qos_module() (written by
+// range read-only. Its relocations are R_386_RELATIVE (word += base) and
+// imports of other modules' exports (DT_NEEDED, R_386_JUMP_SLOT /
+// R_386_GLOB_DAT), bound straight to the registered functions; anything
+// else (constructors, other relocations, unknown symbols) refuses it.
+// Segments must not share pages. The entry point, extern "C" qos_module() (written by
 // QOS_MODULE, qos/abi/module_api.h), runs in ring 0 on the caller's stack and
 // returns the module's ModuleInfo: name, flags and exports. describe()
 // calls it and checks everything in it, because a module file can't be

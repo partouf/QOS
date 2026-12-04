@@ -1,6 +1,6 @@
 #pragma once
 
-// Formatted output for user programs: qos::print and qos::println format
+// Formatted output for user programs: qos::user::print and println format
 // with {fmt} (qos/user/format.h; the format string is checked at compile time,
 // as with fmt::print) and write the text to a stream (qos/user/stream.h), out()
 // unless another is given.

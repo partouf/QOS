@@ -24,7 +24,7 @@ BOOTDRV:	DB 0			; boot drive, passed in DL by the boot sector
 
 %define _USE_PRINT_
 ; _USE_SHOWHEX_ left out to save space: define it again to use the
-; commented-out SHOWHEX calls below
+; commented-out SHOWHEX_BYTE calls below
 %include	"display.inc"
 
 %include	"globals.inc"
@@ -82,12 +82,12 @@ STG2_LOADED:
 	; BaseMem low order byte
 	MOV AL, 0x15
 	CALL CMOS_READBYTE
-;	CALL SHOWHEX
+;	CALL SHOWHEX_BYTE
 
 	; BaseMem high order byte
 	MOV AL, 0x16
 	CALL CMOS_READBYTE
-;	CALL SHOWHEX
+;	CALL SHOWHEX_BYTE
 
 ;	CALL PRINTCRLF
 	;-------------------------------
@@ -113,7 +113,7 @@ STG2_LOADED:
 
 
 
-	CALL GDT_INITIALISE
+	CALL GDT_COPY_TO_LOW
 
 	MOV DL, [BOOTDRV]	; stage 2 gets the boot drive in DL
 
@@ -126,7 +126,7 @@ STG2_LOADED:
 	GDT_INSTALL:
 		CLI
 	GDT_INSTALL_BEGIN:
-		LGDT [GDT_STATIC]	; load general description table
+		LGDT [GDTR]	; load general description table
 
 		MOV AX, 8
 

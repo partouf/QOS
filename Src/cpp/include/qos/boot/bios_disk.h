@@ -24,7 +24,7 @@ public:
 	bool probe();
 
 	std::uint32_t block_size() const override { return 512; }
-	std::uint32_t block_count() const override { return cylinders_ * heads_ * sectors_; }
+	std::uint32_t block_count() const override { return cylinders_ * heads_ * sectors_per_track_; }
 	bool read(std::uint32_t lba, std::uint32_t count, void *buffer) override;
 	// Read-only: stage 2 only loads files
 	bool write(std::uint32_t, std::uint32_t, const void *) override { return false; }
@@ -32,7 +32,7 @@ public:
 	std::uint8_t drive() const { return drive_; }
 	std::uint32_t cylinders() const { return cylinders_; }
 	std::uint32_t heads() const { return heads_; }
-	std::uint32_t sectors() const { return sectors_; }	// per track
+	std::uint32_t sectors_per_track() const { return sectors_per_track_; }
 
 private:
 	bool read_chs(std::uint32_t lba, std::uint8_t count, void *buffer);
@@ -40,7 +40,7 @@ private:
 	std::uint8_t drive_;
 	std::uint32_t cylinders_ = 0;
 	std::uint32_t heads_ = 0;
-	std::uint32_t sectors_ = 0;
+	std::uint32_t sectors_per_track_ = 0;
 };
 
 } // namespace qos::bios

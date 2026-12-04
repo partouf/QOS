@@ -25,10 +25,10 @@ static_assert(sizeof(Header) == 36);
 constexpr std::uint32_t RSDP_SIZE = 20;		// the ACPI 1.0 part, which has the checksum
 constexpr std::uint32_t RSDP_REVISION = 15;
 constexpr std::uint32_t RSDP_RSDT = 16;
-constexpr std::uint32_t MADT_LAPIC = 36;	// after the header: local APIC address
+constexpr std::uint32_t MADT_LAPIC_ADDRESS = 36;	// after the header: local APIC address
 constexpr std::uint32_t MADT_FLAGS = 40;	// bit 0: PCAT_COMPAT
 constexpr std::uint32_t MADT_ENTRIES = 44;
-constexpr std::uint32_t MAX_TABLE = 0x100000;	// a sanity limit on a table's length
+constexpr std::uint32_t MAX_TABLE_LENGTH = 0x100000;	// a sanity limit on a table's length
 constexpr std::uint32_t FADT_FACS = 36;		// the FADT's 32-bit FACS address
 constexpr std::uint32_t FADT_DSDT = 40;		// and DSDT address
 
@@ -91,21 +91,21 @@ std::uintptr_t find_rsdp()
 }
 
 // The tables, in the order of qos/modules/acpi.h (made by scan())
-std::uintptr_t tables[MAX_TABLES];
-std::uint32_t count;
-bool scanned;
+std::uintptr_t table_addresses[MAX_TABLES];
+std::uint32_t listed_count;
+bool tables_listed;
 
-void add(const std::uintptr_t address)
+void list_table(const std::uintptr_t address)
 {
-	if (address == 0 || count == MAX_TABLES) {
+	if (address == 0 || listed_count == MAX_TABLES) {
 		return;
 	}
-	for (std::uint32_t i = 0; i < count; ++i) {
-		if (tables[i] == address) {
+	for (std::uint32_t i = 0; i < listed_count; ++i) {
+		if (table_addresses[i] == address) {
 			return;
 		}
 	}
-	tables[count++] = address;
+	table_addresses[listed_count++] = address;
 }
 
 // The length a table says it has (at offset 4, the FACS included), 0 if
@@ -114,17 +114,17 @@ std::uint32_t length_of(const std::uintptr_t address)
 {
 	std::uint32_t length;
 	read_physical(address + 4, &length, sizeof(length));
-	return length >= 8 && length <= MAX_TABLE ? length : 0;
+	return length >= 8 && length <= MAX_TABLE_LENGTH ? length : 0;
 }
 
 // Make the list once: the RSDT (if its signature, length and checksum are
 // right), its tables, and after the FADT its FACS and DSDT
-void scan()
+void list_tables()
 {
-	if (scanned) {
+	if (tables_listed) {
 		return;
 	}
-	scanned = true;
+	tables_listed = true;
 	const auto rsdp = find_rsdp();
 	if (rsdp == 0) {
 		return;
@@ -132,22 +132,22 @@ void scan()
 	const std::uintptr_t rsdt = peek<std::uint32_t>(rsdp + RSDP_RSDT);
 	Header header;
 	read_physical(rsdt, &header, sizeof(header));
-	if (memcmp(header.signature, "RSDT", 4) != 0 || header.length < sizeof(header) || header.length > MAX_TABLE
+	if (memcmp(header.signature, "RSDT", 4) != 0 || header.length < sizeof(header) || header.length > MAX_TABLE_LENGTH
 		|| !checksum_ok(rsdt, header.length)) {
 		return;
 	}
-	add(rsdt);
+	list_table(rsdt);
 	for (std::uint32_t i = 0; i < (header.length - sizeof(header)) / 4; ++i) {
 		std::uint32_t address;
 		read_physical(rsdt + sizeof(header) + i * 4, &address, sizeof(address));
-		add(address);
+		list_table(address);
 		char signature[4];
 		read_physical(address, signature, sizeof(signature));
 		if (memcmp(signature, "FACP", 4) == 0 && length_of(address) >= FADT_DSDT + 4) {
 			std::uint32_t facs_dsdt[2];
 			read_physical(address + FADT_FACS, facs_dsdt, sizeof(facs_dsdt));
-			add(facs_dsdt[0]);
-			add(facs_dsdt[1]);
+			list_table(facs_dsdt[0]);
+			list_table(facs_dsdt[1]);
 		}
 	}
 }
@@ -209,15 +209,15 @@ namespace qos::acpi {
 QOS_CALL bool read_madt(Madt &madt)
 {
 	madt = Madt{};
-	::acpi::Table info;
-	if (!qos::acpi::table(find("APIC"), info) || (info.flags & ::acpi::CHECKSUM_OK) == 0 || info.length < MADT_ENTRIES) {
+	::acpi::Table madt_table;
+	if (!qos::acpi::table(find("APIC"), madt_table) || (madt_table.flags & ::acpi::CHECKSUM_OK) == 0 || madt_table.length < MADT_ENTRIES) {
 		return false;
 	}
-	const std::uintptr_t address = info.address;
+	const std::uintptr_t address = madt_table.address;
 	Header header;
 	read_physical(address, &header, sizeof(header));
 	std::uint32_t fields[2];
-	read_physical(address + MADT_LAPIC, fields, sizeof(fields));
+	read_physical(address + MADT_LAPIC_ADDRESS, fields, sizeof(fields));
 	madt.lapic_address = fields[0];
 	madt.has_8259 = (fields[1] & 1) != 0;
 
@@ -242,17 +242,17 @@ namespace qos::acpi {
 
 QOS_CALL std::uint32_t table_count()
 {
-	scan();
-	return count;
+	list_tables();
+	return listed_count;
 }
 
 QOS_CALL bool table(const std::uint32_t index, ::acpi::Table &table)
 {
-	scan();
-	if (index >= count) {
+	list_tables();
+	if (index >= listed_count) {
 		return false;
 	}
-	const auto address = tables[index];
+	const auto address = table_addresses[index];
 	table = ::acpi::Table{};
 	table.index = index;
 	table.address = address;
@@ -276,29 +276,29 @@ QOS_CALL bool table(const std::uint32_t index, ::acpi::Table &table)
 	return true;
 }
 
-QOS_CALL std::uint32_t read(const std::uint32_t index, const std::uint32_t offset, void *out, std::uint32_t count_wanted)
+QOS_CALL std::uint32_t read(const std::uint32_t index, const std::uint32_t offset, void *out, std::uint32_t count)
 {
-	scan();
-	if (index >= count) {
+	list_tables();
+	if (index >= listed_count) {
 		return ::acpi::NONE;
 	}
-	const auto length = length_of(tables[index]);
+	const auto length = length_of(table_addresses[index]);
 	if (offset >= length) {
 		return 0;
 	}
-	if (count_wanted > length - offset) {
-		count_wanted = length - offset;
+	if (count > length - offset) {
+		count = length - offset;
 	}
-	read_physical(tables[index] + offset, out, count_wanted);
-	return count_wanted;
+	read_physical(table_addresses[index] + offset, out, count);
+	return count;
 }
 
 QOS_CALL std::uint32_t find(const std::string_view signature)
 {
-	scan();
-	for (std::uint32_t i = 0; i < count; ++i) {
+	list_tables();
+	for (std::uint32_t i = 0; i < listed_count; ++i) {
 		char found[4];
-		read_physical(tables[i], found, sizeof(found));
+		read_physical(table_addresses[i], found, sizeof(found));
 		if (signature.size() == 4 && memcmp(found, signature.data(), 4) == 0) {
 			return i;
 		}

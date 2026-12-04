@@ -9,9 +9,9 @@ _GDT_STAT_SEGM_SIZE:	equ 0xFFFF
 
 ;-------------------------------
 
-GDT_STATIC:
+GDTR:				; the operand of LGDT: limit, then base
 
-GDT_SIZE:	DW (_GDT_ENTRIES * 8 - 1)
+GDT_LIMIT:	DW (_GDT_ENTRIES * 8 - 1)
 GDT_PTR:	DW OFFSET_GDT		; from globals.inc
 		DW 0x0000
 ;-------------------------------
@@ -34,7 +34,7 @@ GDT_STATIC_TABLE:
 
 ; GDT 1
 ; kernel and bios space, etc
-; System - 32bit call gate
+; 32bit code segment, base 0, limit 4GB, execute-only (selector 0x08)
 	DW 0xFFFF	; limit -> bit 0..15
 	DW 0x0000	; base -> bit 0..15
 	DB 0		; base -> bit 16..23
@@ -101,7 +101,7 @@ GDT_STATIC_TABLE:
 
 
 ;-------------------------------
-GDT_INITIALISE:
+GDT_COPY_TO_LOW:
 	PUSH AX
 	PUSH CX
 	PUSH DX
@@ -109,9 +109,9 @@ GDT_INITIALISE:
 	PUSH DI
 	PUSH DS
 
-GDT_INITIALISE_BEGIN:
+GDT_COPY_TO_LOW_BEGIN:
 
-	MOV CX, [GDT_SIZE]		; GDT limit = size - 1
+	MOV CX, [GDT_LIMIT]		; GDT limit = size - 1
 	INC CX
 
 	MOV AX, WORD [GDT_PTR+2]
@@ -129,7 +129,7 @@ GDT_INITIALISE_BEGIN:
 	JNZ GDT_COPY_TABLE
 
 	
-GDT_INITIALISE_END:
+GDT_COPY_TO_LOW_END:
 	POP DS
 	POP DI
 	POP BX
@@ -141,93 +141,6 @@ GDT_INITIALISE_END:
 
 
 
-;-------------------------------
-GDT_INITIALISE2:
-	PUSH AX
-	PUSH CX
-	PUSH DX
-	PUSH BX
-	PUSH DI
-	PUSH DS
-
-GDT_INITIALISE2_BEGIN:
-
-	MOV AX, WORD [GDT_PTR]
-	MOV DS, AX
-	MOV DI, WORD [GDT_PTR+2]
-
-	XOR DX, DX
-	XOR BX, BX
-	MOV CX, _GDT_ENTRIES
-
-	; GDT 0
-	XOR AX, AX
-	STOSW
-	STOSW
-	STOSB
-	STOSB
-	STOSB
-	STOSB
-
-
-	GDT_INITIALISE_FOR:
-		; Segment size
-		MOV AX, _GDT_STAT_SEGM_SIZE
-		STOSW
-
-		; Base address byte 0 and 1
-		MOV AX, DX
-		STOSW
-
-		; Base address byte 2
-		MOV AL, BL
-		STOSB
-
-		; Other stuff
-		MOV AL, 0x92
-		STOSB
-
-		MoV AL, 0xCF
-		STOSB
-
-
-		; Base address byte 3
-		MOV AL, BH
-		STOSB
-
-
-		; end loop on 0
-		DEC CX
-		JZ GDT_INITIALISE_FOR_END
-
-		; dx += size
-		ADD DX, _GDT_STAT_SEGM_SIZE
-		INC DX
-		JO GDT_INITIALIZE_ADDBASE	; if overflow
-
-		; loop
-		JMP GDT_INITIALISE_FOR
-
-
-		GDT_INITIALIZE_ADDBASE:
-		TEST DX, DX		; abs(DX)
-		INC BX			; BX++
-		; loop
-		JMP GDT_INITIALISE_FOR	
-
-	GDT_INITIALISE_FOR_END:
-
-
-	
-GDT_INITIALISE2_END:
-	POP DS
-	POP DI
-	POP BX
-	POP DX
-	POP CX
-	POP AX
-	RET
-;-------------------------------
 
 
 

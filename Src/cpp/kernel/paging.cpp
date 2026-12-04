@@ -8,9 +8,6 @@
 // Internal to this file
 namespace qos::paging::detail {
 
-using qos::paging::ENTRIES;
-using qos::paging::PAGE_SIZE;
-
 // Each table is exactly one page and must start on a page boundary.
 // In .bss: zero (= not present) until init() fills them in.
 struct alignas(PAGE_SIZE) Table {
@@ -43,15 +40,8 @@ void invalidate(const std::uintptr_t address)
 	asm volatile("invlpg [%0]" : : "r"(address) : "memory");
 }
 
-std::uint32_t read_cr3_raw()
-{
-	std::uint32_t value;
-	asm volatile("mov %0, cr3" : "=r"(value));
-	return value;
-}
-
 // Directory entries that belong to the kernel's part of every space
-bool kernel_entry(const std::uint32_t index)
+bool is_kernel_entry(const std::uint32_t index)
 {
 	return index < directory_index(qos::paging::KERNEL_LOW_END)
 		|| (index >= directory_index(qos::paging::KERNEL_AREA_START)
@@ -61,7 +51,7 @@ bool kernel_entry(const std::uint32_t index)
 
 // Whether [address, address + length) is in the user range with flags set
 // in every page's directory and table entry
-bool user_range(const std::uintptr_t address, const std::uint32_t length, const std::uint32_t flags)
+bool user_pages_have(const std::uintptr_t address, const std::uint32_t length, const std::uint32_t flags)
 {
 	const std::uint64_t end = std::uint64_t{address} + length;
 	if (address < USER_START || end > USER_END) {
@@ -134,12 +124,12 @@ QOS_CALL bool translate(const std::uintptr_t address, std::uintptr_t &physical)
 
 QOS_CALL bool user_readable(const std::uintptr_t address, const std::uint32_t length)
 {
-	return user_range(address, length, PRESENT | USER);
+	return user_pages_have(address, length, PRESENT | USER);
 }
 
 QOS_CALL bool user_writable(const std::uintptr_t address, const std::uint32_t length)
 {
-	return user_range(address, length, PRESENT | USER | WRITABLE);
+	return user_pages_have(address, length, PRESENT | USER | WRITABLE);
 }
 
 Space kernel_space()
@@ -149,7 +139,7 @@ Space kernel_space()
 
 Space active_space()
 {
-	return read_cr3_raw() & ADDRESS_MASK;
+	return read_cr3() & ADDRESS_MASK;
 }
 
 QOS_CALL void activate(const Space space)
@@ -170,7 +160,7 @@ QOS_CALL Space create_space()
 	// entries from the active one, its own recursive entry, nothing else
 	auto *entries = reinterpret_cast<std::uint32_t *>(SCRATCH_PAGE);
 	for (std::uint32_t i = 0; i < ENTRIES; ++i) {
-		entries[i] = kernel_entry(i) ? directory()[i] : 0;
+		entries[i] = is_kernel_entry(i) ? directory()[i] : 0;
 	}
 	entries[RECURSIVE_ENTRY] = frame | PRESENT | WRITABLE;
 	unmap(SCRATCH_PAGE);
@@ -187,7 +177,7 @@ QOS_CALL void destroy_space(const Space space)
 	// walk it through its own recursive mapping
 	activate(space);
 	for (std::uint32_t d = 0; d < RECURSIVE_ENTRY; ++d) {
-		if (kernel_entry(d) || (directory()[d] & PRESENT) == 0) {
+		if (is_kernel_entry(d) || (directory()[d] & PRESENT) == 0) {
 			continue;
 		}
 		for (std::uint32_t t = 0; t < ENTRIES; ++t) {

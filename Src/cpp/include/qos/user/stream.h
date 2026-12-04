@@ -1,7 +1,7 @@
 #pragma once
 
-// Streams for user programs: what a C FILE is (a handle plus a buffer in
-// the program), without POSIX. The implementation is in the runtime
+// Streams for user programs: what a C FILE is (a buffer in the program
+// plus where its bytes go), without POSIX. The implementation is in the runtime
 // (Src/user/runtime/stream.cpp).
 //
 //   qos::user::stream::out().write("text"sv);
@@ -19,9 +19,8 @@
 //     stateless, so the File keeps a copy of the path and its own offset;
 //     no handle anywhere else)
 //   - out(), err(), in(): the program's standard streams (channels 1, 2
-//     and 0). For now out() and err() print with DEBUG_PRINT and in()
-//     reads nothing; later they go through the module channels, so whoever
-//     starts the program decides where they lead.
+//     and 0), through the module channels, so whoever starts the program
+//     decides where they lead (the screen unless redirected).
 //
 // Buffering: out() by line (flushed at every '\n'), err() not at all, a
 // File by BUFFER_SIZE bytes; flush() hands over what is buffered. The

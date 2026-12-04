@@ -23,7 +23,7 @@ constexpr std::uint8_t ALL_MASKED = 0xFF;
 std::uint32_t spurious_interrupts;
 
 // A short delay between commands for old PICs (port 0x80: POST codes, unused)
-void wait()
+void io_delay()
 {
 	outb(0x80, 0);
 }
@@ -37,21 +37,21 @@ namespace qos::pic {
 QOS_CALL void init()
 {
 	outb(MASTER_COMMAND, ICW1_INIT);
-	wait();
+	io_delay();
 	outb(SLAVE_COMMAND, ICW1_INIT);
-	wait();
+	io_delay();
 	outb(MASTER_DATA, MASTER_VECTOR);	// ICW2: vector base
-	wait();
+	io_delay();
 	outb(SLAVE_DATA, SLAVE_VECTOR);
-	wait();
+	io_delay();
 	outb(MASTER_DATA, ICW3_MASTER);
-	wait();
+	io_delay();
 	outb(SLAVE_DATA, ICW3_SLAVE);
-	wait();
+	io_delay();
 	outb(MASTER_DATA, ICW4_8086);
-	wait();
+	io_delay();
 	outb(SLAVE_DATA, ICW4_8086);
-	wait();
+	io_delay();
 	outb(MASTER_DATA, ALL_MASKED);		// OCW1: the masks
 	outb(SLAVE_DATA, ALL_MASKED);
 }

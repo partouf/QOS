@@ -61,8 +61,8 @@ private:
 AtaBlocks blocks;	// constant-initialised
 // The QosFs on blocks, made by init() (its constructor isn't constexpr:
 // nothing runs global constructors in a module)
-alignas(qos::storage::QosFs) unsigned char disk_storage[sizeof(qos::storage::QosFs)];
-qos::storage::QosFs *disk;	// nullptr: no disk, use the boot files
+alignas(qos::storage::QosFs) unsigned char disk_fs_storage[sizeof(qos::storage::QosFs)];
+qos::storage::QosFs *disk_fs;	// nullptr: no disk, use the boot files
 
 // The boot files, from init()
 const qos::BootFile *files;
@@ -113,8 +113,8 @@ std::uint32_t init(const qos::module_api::Environment &environment)
 		const auto sectors = ata::sectors(i);
 		if (sectors != 0) {
 			blocks.attach(i, sectors);
-			disk = new (disk_storage) qos::storage::QosFs{blocks};
-			mailbox = events::open_mailbox();
+			disk_fs = new (disk_fs_storage) qos::storage::QosFs{blocks};
+			mailbox = events::new_mailbox();
 			if (mailbox == events::NONE
 				|| events::subscribe(mailbox, events::find_topic(ata::TOPIC), i) == events::NONE) {
 				return 1;
@@ -125,8 +125,8 @@ std::uint32_t init(const qos::module_api::Environment &environment)
 	return 0;
 }
 
-// The boot file with this path, nullptr if there is none
-const qos::BootFile *find(const std::string_view path)
+// nullptr if there is none
+const qos::BootFile *find_boot_file(const std::string_view path)
 {
 	for (std::uint32_t i = 0; i < file_count; ++i) {
 		if (files[i].path_view() == path) {
@@ -149,7 +149,7 @@ std::string_view name_of(const std::string_view path)
 }
 
 // Whether some boot file lies in directory
-bool boot_directory(const std::string_view directory)
+bool is_boot_directory(const std::string_view directory)
 {
 	for (std::uint32_t i = 0; i < file_count; ++i) {
 		if (!directory.empty() && directory_of(files[i].path_view()) == directory) {
@@ -199,12 +199,12 @@ bool boot_entry(const std::string_view directory, std::uint32_t index, std::stri
 bool fs::exists(const std::string_view path)
 {
 	Entry entry;
-	return fs::type(path, entry);
+	return fs::status(path, entry);
 }
 
 // What path names, as an Entry (false if nothing): the root, a directory or
 // a file, from the disk or the boot files
-bool fs::type(const std::string_view path, const std::span<char> out)
+bool fs::status(const std::string_view path, const std::span<char> out)
 {
 	if (out.size() != sizeof(Entry)) {
 		return false;
@@ -213,22 +213,22 @@ bool fs::type(const std::string_view path, const std::span<char> out)
 	result.size = NO_SIZE;
 	if (path.empty()) {
 		result.type = Type::DIRECTORY;	// the root
-	} else if (detail::disk != nullptr) {
+	} else if (detail::disk_fs != nullptr) {
 		qos::storage::FileSystem::File file;
-		if (detail::disk->open(path, file)) {
+		if (detail::disk_fs->open(path, file)) {
 			result.type = Type::REGULAR;
 			result.size = file.size;
 			result.flags = file.executable ? EXECUTABLE : 0;
-		} else if (detail::disk->is_directory(path)) {
+		} else if (detail::disk_fs->is_directory(path)) {
 			result.type = Type::DIRECTORY;
 		} else {
 			return false;
 		}
-	} else if (const auto *file = detail::find(path)) {
+	} else if (const auto *file = detail::find_boot_file(path)) {
 		result.type = Type::REGULAR;
 		result.size = file->size;
 		result.flags = file->executable ? EXECUTABLE : 0;
-	} else if (detail::boot_directory(path)) {
+	} else if (detail::is_boot_directory(path)) {
 		result.type = Type::DIRECTORY;
 	} else {
 		return false;
@@ -242,26 +242,26 @@ bool fs::type(const std::string_view path, const std::span<char> out)
 
 std::uint32_t fs::size(const std::string_view path)
 {
-	if (detail::disk != nullptr) {
+	if (detail::disk_fs != nullptr) {
 		qos::storage::FileSystem::File file;
-		return detail::disk->open(path, file) ? file.size : NO_SIZE;
+		return detail::disk_fs->open(path, file) ? file.size : NO_SIZE;
 	}
-	const auto *file = detail::find(path);
+	const auto *file = detail::find_boot_file(path);
 	return file != nullptr ? file->size : NO_SIZE;
 }
 
 std::uint32_t fs::read(const std::string_view path, const std::uint32_t offset, const std::span<char> buffer)
 {
-	if (detail::disk != nullptr) {
+	if (detail::disk_fs != nullptr) {
 		qos::storage::FileSystem::File file;
 		std::uint32_t done = 0;
-		if (!detail::disk->open(path, file)
-			|| !detail::disk->read(file, offset, buffer.data(), buffer.size(), done)) {
+		if (!detail::disk_fs->open(path, file)
+			|| !detail::disk_fs->read(file, offset, buffer.data(), buffer.size(), done)) {
 			return NO_SIZE;
 		}
 		return done;
 	}
-	const auto *file = detail::find(path);
+	const auto *file = detail::find_boot_file(path);
 	if (file == nullptr) {
 		return NO_SIZE;
 	}
@@ -276,9 +276,9 @@ std::uint32_t fs::read(const std::string_view path, const std::uint32_t offset, 
 std::uint32_t fs::write(const std::string_view path, const std::uint32_t offset, const std::span<const char> data)
 {
 	std::uint32_t done = 0;
-	const bool written = detail::disk != nullptr && detail::disk->write(path, offset, data.data(), data.size(), done);
+	const bool ok = detail::disk_fs != nullptr && detail::disk_fs->write(path, offset, data.data(), data.size(), done);
 	detail::report_events();
-	return written ? done : NO_SIZE;
+	return ok ? done : NO_SIZE;
 }
 
 // A directory's files; the root also lists the VDIR table's directories,
@@ -294,16 +294,16 @@ bool fs::entry(const std::string_view directory, const std::uint32_t index, cons
 	std::uint32_t flags = 0;
 	qos::storage::fs::FileEntry file_entry;
 	qos::storage::fs::DirEntry dir_entry;
-	if (detail::disk != nullptr) {
-		const auto files = detail::disk->file_count(directory);
-		if (index < files) {
-			if (!detail::disk->entry(directory, index, file_entry)) {
+	if (detail::disk_fs != nullptr) {
+		const auto table_files = detail::disk_fs->file_count(directory);
+		if (index < table_files) {
+			if (!detail::disk_fs->file_entry(directory, index, file_entry)) {
 				return false;
 			}
 			name = file_entry.name_view();
 			size = file_entry.size;
 			flags = (file_entry.attributes & qos::storage::fs::ATTR_EXECUTABLE) != 0 ? EXECUTABLE : 0;
-		} else if (directory.empty() && detail::disk->directory(index - files, dir_entry)) {
+		} else if (directory.empty() && detail::disk_fs->vdir_entry(index - table_files, dir_entry)) {
 			name = dir_entry.name_view();
 			size = NO_SIZE;
 			type = Type::DIRECTORY;
@@ -327,7 +327,7 @@ namespace fs::detail {
 
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<fs::exists>("exists"),
-	qos::module_api::export_function<static_cast<bool (*)(std::string_view, std::span<char>)>(fs::type)>("type"),
+	qos::module_api::export_function<static_cast<bool (*)(std::string_view, std::span<char>)>(fs::status)>("status"),
 	qos::module_api::export_function<fs::size>("size"),
 	qos::module_api::export_function<fs::read>("read"),
 	qos::module_api::export_function<fs::write>("write"),

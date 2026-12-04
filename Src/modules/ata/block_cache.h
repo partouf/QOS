@@ -52,15 +52,15 @@ public:
 	bool flush(AtaDisk &disk);
 
 	// Blocks in use / dirty, for testing
-	std::uint32_t cached() const;
-	std::uint32_t dirty() const;
+	std::uint32_t cached_count() const;
+	std::uint32_t dirty_count() const;
 
 private:
 	struct Block {
 		AtaDisk *disk;	// nullptr: free
 		std::uint32_t lba;
-		std::uint32_t used;	// clock_ at the last use (least recently used goes first)
-		std::uint32_t written;	// clock_ at the last write (write-back order)
+		std::uint32_t last_used;// clock_ at the last use (least recently used goes first)
+		std::uint32_t last_written;// clock_ at the last write (write-back order)
 		bool dirty;
 		alignas(4) std::uint8_t data[512];
 	};
@@ -68,7 +68,7 @@ private:
 	Block *find(const AtaDisk &disk, std::uint32_t lba);
 	// A block for sector lba of disk (not yet filled), nullptr if a dirty
 	// victim couldn't be written back
-	Block *take(AtaDisk &disk, std::uint32_t lba);
+	Block *claim_block(AtaDisk &disk, std::uint32_t lba);
 	std::uint32_t tick() { return ++clock_; }
 
 	// No member initialisers: a global BlockCache is zero, in .bss, and

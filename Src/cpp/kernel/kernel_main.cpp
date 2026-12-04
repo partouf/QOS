@@ -46,9 +46,9 @@ void print_cpu()
 {
 	const auto cpu = qos::cpuid::detect();
 	vga_print("CPU: PAE "sv);
-	print_yesno(cpu.has(qos::cpuid::EDX_PAE));
+	print_yesno(cpu.has_edx(qos::cpuid::EDX_PAE));
 	vga_print(", NX "sv);
-	print_yesno(cpu.has_ext(qos::cpuid::EXT_EDX_NX));
+	print_yesno(cpu.has_ext_edx(qos::cpuid::EXT_EDX_NX));
 	vga_putchar('\n');
 }
 
@@ -72,10 +72,10 @@ void print_memory()
 }
 
 // A file stage 2 brought along, by path; nullptr if it didn't
-const qos::BootFile *boot_file(const std::string_view name)
+const qos::BootFile *boot_file(const std::string_view path)
 {
 	for (std::uint32_t i = 0; i < boot_info.file_count && i < qos::BootInfo::FILES_MAX; ++i) {
-		if (boot_info.files[i].path_view() == name) {
+		if (boot_info.files[i].path_view() == path) {
 			return &boot_info.files[i];
 		}
 	}
@@ -108,7 +108,7 @@ bool connect_channels(const std::string_view name, const qos::program::Program &
 		if (paths[channel].empty()) {
 			continue;
 		}
-		if (connect_file == nullptr || !connect_file(program.id, channel, paths[channel], redirect.append)) {
+		if (connect_file == nullptr || !connect_file(program.number, channel, paths[channel], redirect.append)) {
 			vga_print(name);
 			vga_print(": can't lead "sv);
 			vga_print(CHANNEL_NAMES[channel]);
@@ -230,18 +230,18 @@ void print_disks()
 	}
 	constexpr std::string_view NAMES[] = {"primary master", "primary slave", "secondary master", "secondary slave"};
 	for (std::uint32_t disk = 0; disk < 4; ++disk) {
-		const auto count = sectors(disk);
-		if (count == 0) {
+		const auto sector_count = sectors(disk);
+		if (sector_count == 0) {
 			continue;
 		}
-		char text[40];
-		const std::uint32_t length = model(disk, std::span<char>{text, sizeof(text)});
+		char model_name[40];
+		const std::uint32_t length = model(disk, std::span<char>{model_name, sizeof(model_name)});
 		vga_print("ATA "sv);
 		vga_print(NAMES[disk]);
 		vga_print(": "sv);
-		vga_print(std::string_view{text, length < sizeof(text) ? length : sizeof(text)});
+		vga_print(std::string_view{model_name, length < sizeof(model_name) ? length : sizeof(model_name)});
 		vga_print(", 0x"sv);
-		vga_printhex(count, 8);
+		vga_printhex(sector_count, 8);
 		vga_println(" sectors"sv);
 	}
 }

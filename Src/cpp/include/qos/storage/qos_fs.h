@@ -5,8 +5,7 @@
 // Paths: "name" is looked up in the root directory's file table (sector 3),
 // "directory/name" through the VDIR table (sector 2). Names are compared
 // with the zero-padded name fields; attributes are ignored. Files are
-// contiguous: File::location is the first block (sector - 1), File::length
-// the number of blocks.
+// contiguous: File::first_block is the file's first block (sector - 1).
 
 #include "qos/storage/block_device.h"
 #include "qos/storage/file_system.h"
@@ -43,7 +42,7 @@ public:
 
 	// Entry index of directory's file table ("" is the root); false past
 	// the last one or if there is no such directory
-	bool entry(std::string_view directory, std::uint32_t index, fs::FileEntry &entry);
+	bool file_entry(std::string_view directory, std::uint32_t index, fs::FileEntry &entry);
 
 	// Whether name is a directory of the VDIR table
 	bool is_directory(std::string_view name);
@@ -52,10 +51,11 @@ public:
 	std::uint32_t file_count(std::string_view directory);
 
 	// Directory index of the VDIR table; false past the last one
-	bool directory(std::uint32_t index, fs::DirEntry &entry);
+	bool vdir_entry(std::uint32_t index, fs::DirEntry &entry);
 
 private:
-	bool read_sector(std::uint16_t sector);
+	// QOS sector numbers start at 1 (block = sector - 1); into block_
+	bool read_table_sector(std::uint16_t sector);
 	bool find_directory(std::string_view name, std::uint16_t &table_sector);
 	// The file table sector and index of path's entry; the table is left
 	// in block_

@@ -5,7 +5,7 @@
 #include <cstdint>
 
 // Internal to this file
-namespace qos::storage::ata::detail {
+namespace qos::storage::ata_disk::detail {
 
 // Command register offsets from Channel::base
 constexpr std::uint16_t DATA = 0;
@@ -66,7 +66,7 @@ std::uint8_t wait_not_busy(const AtaDisk::Channel &channel)
 }
 
 // Wait until the device has data (DRQ) or reports an error; true for data
-bool wait_data(const AtaDisk::Channel &channel)
+bool wait_for_data(const AtaDisk::Channel &channel)
 {
 	for (std::uint32_t i = 0; i < WAIT_POLLS; ++i) {
 		const auto status = qos::inb(channel.base + STATUS);
@@ -103,7 +103,7 @@ void write_words(const AtaDisk::Channel &channel, const std::uint8_t *buffer)
 
 // Select the drive and send command for count (1..256) sectors from lba
 // (LBA28); false if the device stays busy
-bool start(const AtaDisk::Channel &channel, const bool slave, const std::uint32_t lba, const std::uint32_t count,
+bool send_command(const AtaDisk::Channel &channel, const bool slave, const std::uint32_t lba, const std::uint32_t count,
 	const std::uint8_t command)
 {
 	if ((wait_not_busy(channel) & BSY) != 0) {
@@ -120,9 +120,9 @@ bool start(const AtaDisk::Channel &channel, const bool slave, const std::uint32_
 	return true;
 }
 
-} // namespace qos::storage::ata::detail
+} // namespace qos::storage::ata_disk::detail
 
-using namespace qos::storage::ata::detail;
+using namespace qos::storage::ata_disk::detail;
 
 namespace qos::storage {
 
@@ -158,7 +158,7 @@ AtaDisk::Kind AtaDisk::probe()
 	if (mid == 0x3C && high == 0xC3) {
 		return Kind::SATA;
 	}
-	if (mid != 0 || high != 0 || !wait_data(channel_)) {
+	if (mid != 0 || high != 0 || !wait_for_data(channel_)) {
 		return Kind::NONE;
 	}
 
@@ -194,11 +194,11 @@ bool AtaDisk::read(std::uint32_t lba, std::uint32_t count, void *buffer)
 	auto *bytes = static_cast<std::uint8_t *>(buffer);
 	while (count > 0) {
 		const auto chunk = count < MAX_PER_COMMAND ? count : MAX_PER_COMMAND;
-		if (!start(channel_, slave_, lba, chunk, READ_SECTORS)) {
+		if (!send_command(channel_, slave_, lba, chunk, READ_SECTORS)) {
 			return false;
 		}
 		for (std::uint32_t i = 0; i < chunk; ++i) {
-			if (!wait_data(channel_)) {
+			if (!wait_for_data(channel_)) {
 				return false;
 			}
 			read_words(channel_, bytes);
@@ -223,13 +223,13 @@ bool AtaDisk::write_sectors(std::uint32_t lba, std::uint32_t count, const void *
 	const auto *bytes = static_cast<const std::uint8_t *>(buffer);
 	while (count > 0) {
 		const auto chunk = count < MAX_PER_COMMAND ? count : MAX_PER_COMMAND;
-		if (!start(channel_, slave_, lba, chunk, WRITE_SECTORS)) {
+		if (!send_command(channel_, slave_, lba, chunk, WRITE_SECTORS)) {
 			return false;
 		}
 		// per sector: the device asks for the data (DRQ), then reports
 		// errors with ERR / DF
 		for (std::uint32_t i = 0; i < chunk; ++i) {
-			if (!wait_data(channel_)) {
+			if (!wait_for_data(channel_)) {
 				return false;
 			}
 			write_words(channel_, bytes);
