@@ -15,8 +15,8 @@ void fmt::assert_fail(const char *file, const int line, const char *message)
 {
 	using namespace std::literals;
 	qos::user::detail::flush_streams();	// what the program printed before comes first
-	qos::stream::err().write("fmt: "sv);
-	qos::stream::err().write(std::string_view{message});
-	qos::stream::err().write("\n"sv);
+	qos::user::stream::err().write("fmt: "sv);
+	qos::user::stream::err().write(std::string_view{message});
+	qos::user::stream::err().write("\n"sv);
 	qos::user::exit(qos::syscall::ERROR);
 }

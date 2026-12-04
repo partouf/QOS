@@ -3,7 +3,7 @@
 // BlockDevice through BIOS INT 13h (CHS functions), for the boot floppy
 // and anything else the BIOS can read in the classic CHS way.
 //
-//   qos::BiosDisk disk{boot_drive};
+//   qos::bios::Disk disk{boot_drive};
 //   if (disk.probe()) disk.read(lba, count, buffer);
 //
 // Reads go through a buffer below 64KB, at most one track at a time (some
@@ -14,11 +14,11 @@
 
 #include <cstdint>
 
-namespace qos {
+namespace qos::bios {
 
-class BiosDisk final : public BlockDevice {
+class Disk final : public storage::BlockDevice {
 public:
-	constexpr explicit BiosDisk(const std::uint8_t drive) : drive_{drive} {}
+	constexpr explicit Disk(const std::uint8_t drive) : drive_{drive} {}
 
 	// Ask the BIOS for the geometry (INT 13h AH=08h); false if it fails
 	bool probe();
@@ -43,4 +43,4 @@ private:
 	std::uint32_t sectors_ = 0;
 };
 
-} // namespace qos
+} // namespace qos::bios

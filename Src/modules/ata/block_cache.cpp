@@ -4,7 +4,7 @@
 
 #include <cstdint>
 
-namespace qos {
+namespace qos::storage {
 
 BlockCache::Block *BlockCache::find(const AtaDisk &disk, const std::uint32_t lba)
 {
@@ -151,4 +151,4 @@ std::uint32_t BlockCache::dirty() const
 	return count;
 }
 
-} // namespace qos
+} // namespace qos::storage

@@ -24,9 +24,9 @@ alignas(BLOCK_SIZE) std::uint8_t bounce[BOUNCE_BLOCKS * BLOCK_SIZE];
 
 using namespace qos::bios_disk::detail;
 
-namespace qos {
+namespace qos::bios {
 
-bool BiosDisk::probe()
+bool Disk::probe()
 {
 	bios::Regs regs{};
 	regs.eax = AH_PARAMETERS << 8;
@@ -46,7 +46,7 @@ bool BiosDisk::probe()
 	return sectors_ != 0;
 }
 
-bool BiosDisk::read(std::uint32_t lba, std::uint32_t count, void *buffer)
+bool Disk::read(std::uint32_t lba, std::uint32_t count, void *buffer)
 {
 	if (sectors_ == 0) {
 		return false;	// not probed
@@ -71,7 +71,7 @@ bool BiosDisk::read(std::uint32_t lba, std::uint32_t count, void *buffer)
 	return true;
 }
 
-bool BiosDisk::read_chs(const std::uint32_t lba, const std::uint8_t count, void *buffer)
+bool Disk::read_chs(const std::uint32_t lba, const std::uint8_t count, void *buffer)
 {
 	const auto sector = lba % sectors_ + 1;
 	const auto head = (lba / sectors_) % heads_;
@@ -99,4 +99,4 @@ bool BiosDisk::read_chs(const std::uint32_t lba, const std::uint8_t count, void 
 	return false;
 }
 
-} // namespace qos
+} // namespace qos::bios

@@ -5,8 +5,8 @@
 // ring 0 module ata (Src/modules/ata/), which offers it to other modules
 // (qos/modules/ata.h).
 //
-//   qos::AtaDisk disk{qos::AtaDisk::PRIMARY, false};	// primary master
-//   if (disk.probe() == qos::AtaDisk::Kind::ATA) {
+//   qos::storage::AtaDisk disk{qos::storage::AtaDisk::PRIMARY, false};	// primary master
+//   if (disk.probe() == qos::storage::AtaDisk::Kind::ATA) {
 //       disk.read(lba, count, buffer);
 //   }
 //
@@ -30,7 +30,7 @@
 #include <cstdint>
 #include <string_view>
 
-namespace qos {
+namespace qos::storage {
 
 class AtaDisk final : public BlockDevice {
 public:
@@ -77,4 +77,4 @@ private:
 	std::uint32_t model_length_ = 0;
 };
 
-} // namespace qos
+} // namespace qos::storage

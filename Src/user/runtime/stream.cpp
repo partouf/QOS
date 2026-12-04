@@ -10,7 +10,7 @@
 #include <span>
 #include <string_view>
 
-namespace qos::stream {
+namespace qos::user::stream {
 
 std::uint32_t Stream::write(std::span<const char> data)
 {
@@ -108,9 +108,9 @@ std::uint32_t Standard::read_in(const std::span<char> data)
 	return count == qos::syscall::ERROR ? 0 : count;
 }
 
-} // namespace qos::stream
+} // namespace qos::user::stream
 
-namespace qos::stream::detail {
+namespace qos::user::stream::detail {
 
 // The standard streams are made on first use, in zeroed memory (.bss): as
 // globals they would have to be in .data (their vtable pointer isn't
@@ -128,9 +128,9 @@ Standard &standard(const std::uint32_t channel)
 	return *streams[channel];
 }
 
-} // namespace qos::stream::detail
+} // namespace qos::user::stream::detail
 
-namespace qos::stream {
+namespace qos::user::stream {
 
 Standard &in()
 {
@@ -147,13 +147,13 @@ Standard &err()
 	return detail::standard(2);
 }
 
-} // namespace qos::stream
+} // namespace qos::user::stream
 
 // Called by qos::user::exit (qos/user/user.h), so nothing buffered is lost; only
 // the streams that were used
 void qos::user::detail::flush_streams()
 {
-	for (auto *stream : qos::stream::detail::streams) {
+	for (auto *stream : qos::user::stream::detail::streams) {
 		if (stream != nullptr) {
 			stream->flush();
 		}

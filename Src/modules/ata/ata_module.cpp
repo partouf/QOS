@@ -16,15 +16,15 @@ namespace ata::detail {
 
 constexpr std::uint32_t DISKS = 4;
 
-// Constant-initialised (qos::AtaDisk's constructor is constexpr): .data
-qos::AtaDisk disks[DISKS] = {
-	{qos::AtaDisk::PRIMARY, false},
-	{qos::AtaDisk::PRIMARY, true},
-	{qos::AtaDisk::SECONDARY, false},
-	{qos::AtaDisk::SECONDARY, true},
+// Constant-initialised (qos::storage::AtaDisk's constructor is constexpr): .data
+qos::storage::AtaDisk disks[DISKS] = {
+	{qos::storage::AtaDisk::PRIMARY, false},
+	{qos::storage::AtaDisk::PRIMARY, true},
+	{qos::storage::AtaDisk::SECONDARY, false},
+	{qos::storage::AtaDisk::SECONDARY, true},
 };
 bool present[DISKS];	// an ATA disk this driver can read
-qos::BlockCache cache;	// zero: .bss
+qos::storage::BlockCache cache;	// zero: .bss
 std::uint32_t topic;	// ata::TOPIC, from init()
 
 std::uint32_t init(const qos::module_api::Environment &)
@@ -34,7 +34,7 @@ std::uint32_t init(const qos::module_api::Environment &)
 		return 1;
 	}
 	for (std::uint32_t i = 0; i < DISKS; ++i) {
-		present[i] = disks[i].probe() == qos::AtaDisk::Kind::ATA;
+		present[i] = disks[i].probe() == qos::storage::AtaDisk::Kind::ATA;
 	}
 	return 0;	// no disks is fine too
 }

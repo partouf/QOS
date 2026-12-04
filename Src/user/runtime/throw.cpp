@@ -16,13 +16,13 @@ namespace qos::user::runtime::detail {
 
 [[noreturn]] void fail(const std::string_view kind, const char *what = nullptr)
 {
-	qos::stream::err().write("uncaught std::"sv);
-	qos::stream::err().write(kind);
+	qos::user::stream::err().write("uncaught std::"sv);
+	qos::user::stream::err().write(kind);
 	if (what != nullptr) {
-		qos::stream::err().write(": "sv);
-		qos::stream::err().write(what);
+		qos::user::stream::err().write(": "sv);
+		qos::user::stream::err().write(what);
 	}
-	qos::stream::err().write("\n"sv);
+	qos::user::stream::err().write("\n"sv);
 	qos::user::exit(qos::syscall::ERROR);
 }
 

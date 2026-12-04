@@ -5,10 +5,10 @@
 // as with fmt::print) and write the text to a stream (qos/user/stream.h), out()
 // unless another is given.
 //
-//   qos::print("{} bytes\n", size);                  // to out()
-//   qos::println(qos::stream::err(), "no file {}", path);
-//   qos::stream::File log{"etc/log.txt"sv, qos::stream::File::Mode::APPEND};
-//   qos::print(log, "run {}\n", runs);               // to the file
+//   qos::user::print("{} bytes\n", size);                  // to out()
+//   qos::user::println(qos::user::stream::err(), "no file {}", path);
+//   qos::user::stream::File log{"etc/log.txt"sv, qos::user::stream::File::Mode::APPEND};
+//   qos::user::print(log, "run {}\n", runs);               // to the file
 //
 // Kept apart from qos/user/stream.h so that programs (and runtime files) that
 // only use streams don't compile {fmt}, which also brings the C library's
@@ -21,7 +21,7 @@
 #include <string_view>
 #include <type_traits>
 
-namespace qos {
+namespace qos::user {
 
 namespace print_detail {
 
@@ -87,4 +87,4 @@ void println(const fmt::format_string<print_detail::Argument<T>...> format, T &&
 	println(stream::out(), format, static_cast<T &&>(arguments)...);
 }
 
-} // namespace qos
+} // namespace qos::user

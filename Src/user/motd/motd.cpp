@@ -52,11 +52,11 @@ int main()
 {
 	const auto size = read_file();
 	if (size == fs::NO_SIZE) {
-		qos::stream::err().write("motd: no etc/motd.txt\n"sv);
+		qos::user::stream::err().write("motd: no etc/motd.txt\n"sv);
 		return 1;
 	}
 	const std::string_view old_text{text, size};
-	qos::stream::out().write(old_text);
+	qos::user::stream::out().write(old_text);
 
 	// The counter line: the last line, if it is ours; otherwise a new one
 	// after the text (which ends with a newline)
@@ -91,20 +91,20 @@ int main()
 
 	const auto written = fs::write(PATH, at, std::span<const char>{line, length});
 	if (written == fs::NO_SIZE) {
-		qos::stream::err().write("motd: etc/motd.txt is read-only here (no disk)\n"sv);
+		qos::user::stream::err().write("motd: etc/motd.txt is read-only here (no disk)\n"sv);
 		return 0;
 	}
 	int result = 0;
 	if (written != length) {
-		qos::stream::err().write("motd: no room for the counter line\n"sv);
+		qos::user::stream::err().write("motd: no room for the counter line\n"sv);
 		result = 1;
 	}
 
 	// Read back from the disk, not from what was just written
 	const auto new_size = read_file();
-	qos::stream::out().write("motd: etc/motd.txt is now:\n"sv);
+	qos::user::stream::out().write("motd: etc/motd.txt is now:\n"sv);
 	if (new_size != fs::NO_SIZE) {
-		qos::stream::out().write(std::string_view{text, new_size});
+		qos::user::stream::out().write(std::string_view{text, new_size});
 	}
 	return new_size == fs::NO_SIZE ? 1 : result;
 }

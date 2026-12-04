@@ -5,7 +5,7 @@
 #include <cstdint>
 
 // Internal to this file
-namespace qos::ata::detail {
+namespace qos::storage::ata::detail {
 
 // Command register offsets from Channel::base
 constexpr std::uint16_t DATA = 0;
@@ -120,11 +120,11 @@ bool start(const AtaDisk::Channel &channel, const bool slave, const std::uint32_
 	return true;
 }
 
-} // namespace qos::ata::detail
+} // namespace qos::storage::ata::detail
 
-using namespace qos::ata::detail;
+using namespace qos::storage::ata::detail;
 
-namespace qos {
+namespace qos::storage {
 
 AtaDisk::Kind AtaDisk::probe()
 {
@@ -255,4 +255,4 @@ bool AtaDisk::flush()
 	return (status & (BSY | ERR | DF)) == 0;
 }
 
-} // namespace qos
+} // namespace qos::storage

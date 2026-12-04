@@ -20,13 +20,13 @@ void list(const modules::Module &module)
 {
 	const auto plural = module.export_count == 1 ? "" : "s";
 	if ((module.flags & modules::QKERNEL) != 0) {
-		qos::print("{} (QKernel), {} export{}\n", module.name_view(), module.export_count, plural);
+		qos::user::print("{} (QKernel), {} export{}\n", module.name_view(), module.export_count, plural);
 	} else {
-		qos::print("{} at 0x{:08X}, {} bytes, {} export{}\n", module.name_view(), module.base, module.size,
+		qos::user::print("{} at 0x{:08X}, {} bytes, {} export{}\n", module.name_view(), module.base, module.size,
 			module.export_count, plural);
 	}
 	for (const modules::Symbol &symbol : qos::user::exports(module)) {
-		qos::print("  0x{:02X} {:<8} {}\n", symbol.id,
+		qos::user::print("  0x{:02X} {:<8} {}\n", symbol.id,
 			(symbol.flags & modules::MODULES_ONLY) != 0 ? "modules" : "all", symbol.name_view());
 	}
 }
@@ -46,7 +46,7 @@ int main()
 		const auto found = std::ranges::any_of(qos::user::modules(),
 			[name](const modules::Module &module) { return module.name_view() == name; });
 		if (!found) {
-			qos::print(qos::stream::err(), "lsmod: no module {}\n", name);
+			qos::user::print(qos::user::stream::err(), "lsmod: no module {}\n", name);
 			all_found = false;
 		}
 	}

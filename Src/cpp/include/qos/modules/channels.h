@@ -5,7 +5,7 @@
 // QOS.
 //
 // Every program has three channels: IN (0), OUT (1) and ERR (2). A program
-// writes and reads its own (programs use qos::stream::out(), err() and
+// writes and reads its own (programs use qos::user::stream::out(), err() and
 // in(), qos/user/stream.h, which call write() and read()). Where a channel leads
 // is decided by whoever starts the program, before it runs
 // (connect_console, connect_file; modules and QKernel only): by default

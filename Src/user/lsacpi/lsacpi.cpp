@@ -24,11 +24,11 @@ constexpr std::uint32_t WIDTH = 78;
 
 void list()
 {
-	qos::println("  # SIG  ADDRESS     LENGTH REV  OEM    TABLE     CREATOR  CHECKSUM");
+	qos::user::println("  # SIG  ADDRESS     LENGTH REV  OEM    TABLE     CREATOR  CHECKSUM");
 	acpi::Table table;
 	for (std::uint32_t index = 0; acpi::table(index, table); ++index) {
 		const bool header = (table.flags & acpi::HAS_HEADER) != 0;
-		qos::print("{:>3} {} 0x{:08X} {:>6} {:>3}  {} {}  {}     {}\n", index, table.signature_view(), table.address,
+		qos::user::print("{:>3} {} 0x{:08X} {:>6} {:>3}  {} {}  {}     {}\n", index, table.signature_view(), table.address,
 			table.length, header ? table.revision : 0, table.oem_view(), table.oem_table_view(),
 			table.creator_view(),
 			!header ? "-"sv : (table.flags & acpi::CHECKSUM_OK) != 0 ? "ok"sv : "WRONG"sv);
@@ -39,7 +39,7 @@ void list()
 // lines up to WIDTH
 void text(const acpi::Table &table)
 {
-	auto &out = qos::stream::out();
+	auto &out = qos::user::stream::out();
 	char run[WIDTH];
 	std::uint32_t run_length = 0;
 	std::uint32_t column = 0;
@@ -97,12 +97,12 @@ void hex(const acpi::Table &table)
 		if (count == 0 || count == acpi::NONE) {
 			break;
 		}
-		qos::print("{:04X} ", offset);
+		qos::user::print("{:04X} ", offset);
 		for (std::uint32_t i = 0; i < sizeof(line); ++i) {
 			if (i < count) {
-				qos::print(" {:02X}", static_cast<unsigned char>(line[i]));
+				qos::user::print(" {:02X}", static_cast<unsigned char>(line[i]));
 			} else {
-				qos::print("   ");
+				qos::user::print("   ");
 			}
 		}
 		char shown[sizeof(line)];
@@ -110,7 +110,7 @@ void hex(const acpi::Table &table)
 			const auto c = static_cast<unsigned char>(line[i]);
 			shown[i] = c >= 0x20 && c < 0x7F ? static_cast<char>(c) : '.';
 		}
-		qos::print("  {}\n", std::string_view{shown, count});
+		qos::user::print("  {}\n", std::string_view{shown, count});
 	}
 }
 
@@ -133,11 +133,11 @@ int main()
 		const auto index = acpi::find(argument);
 		acpi::Table table;
 		if (index == acpi::NONE || !acpi::table(index, table)) {
-			qos::print(qos::stream::err(), "lsacpi: no table {}\n", argument);
+			qos::user::print(qos::user::stream::err(), "lsacpi: no table {}\n", argument);
 			all_found = false;
 			continue;
 		}
-		qos::print("== {} ({} bytes)\n", table.signature_view(), table.length);
+		qos::user::print("== {} ({} bytes)\n", table.signature_view(), table.length);
 		if (hex) {
 			lsacpi::detail::hex(table);
 		} else {

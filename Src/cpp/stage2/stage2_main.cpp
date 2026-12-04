@@ -53,13 +53,13 @@ void read_memory_map(qos::BootInfo &info)
 
 // Load the files of qos::BOOT_FILES that exist, one after another from
 // FILES_ADDRESS, each on a new page, and list them in boot_info
-void load_boot_files(qos::FileSystem &fs)
+void load_boot_files(qos::storage::FileSystem &fs)
 {
 	constexpr std::uint32_t PAGE = 4096;
 	std::uintptr_t address = qos::FILES_ADDRESS;
 	boot_info.file_count = 0;
 	for (const auto path : qos::BOOT_FILES) {
-		qos::FileSystem::File file;
+		qos::storage::FileSystem::File file;
 		if (!fs.open(path, file) || address + file.size > qos::FILES_END
 			|| !fs.read(file, reinterpret_cast<void *>(address))) {
 			continue;
@@ -82,15 +82,15 @@ void load_boot_files(qos::FileSystem &fs)
 // Load QKernel to QKERNEL_ADDRESS and jump to it; returns only on failure
 void start_kernel(const std::uint8_t boot_drive)
 {
-	qos::BiosDisk disk{boot_drive};
+	qos::bios::Disk disk{boot_drive};
 	if (!disk.probe()) {
 		vga_println("Boot disk: no geometry from the BIOS"sv);
 		return;
 	}
-	qos::QosFs fs{disk};
+	qos::storage::QosFs fs{disk};
 
 	vga_print("Loading QKernel: "sv);
-	qos::FileSystem::File file;
+	qos::storage::FileSystem::File file;
 	if (!fs.open("QKernel"sv, file)) {
 		vga_println("not found"sv);
 		return;

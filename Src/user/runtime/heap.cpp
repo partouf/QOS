@@ -86,7 +86,7 @@ bool refill(const std::size_t c)
 
 [[noreturn]] void out_of_memory()
 {
-	qos::stream::err().write("out of memory (or a request over 4080 bytes)\n"sv);
+	qos::user::stream::err().write("out of memory (or a request over 4080 bytes)\n"sv);
 	qos::user::exit(qos::syscall::ERROR);
 }
 
@@ -112,7 +112,7 @@ extern "C" void free(void *block) noexcept
 	}
 	const auto &header = header_of(block);
 	if (header.magic != MAGIC) {
-		qos::stream::err().write("free: not a heap block\n"sv);
+		qos::user::stream::err().write("free: not a heap block\n"sv);
 		qos::user::exit(qos::syscall::ERROR);
 	}
 	auto *free_block = static_cast<FreeBlock *>(block);

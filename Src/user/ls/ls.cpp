@@ -61,7 +61,7 @@ void print_entry(const std::filesystem::directory_entry &entry)
 		line[at++] = name[i];
 	}
 	line[at++] = '\n';
-	qos::stream::out().write(std::string_view{line, at});
+	qos::user::stream::out().write(std::string_view{line, at});
 }
 
 // The entries of directory
@@ -78,17 +78,17 @@ bool list_argument(const std::string_view name)
 	using namespace std::literals;
 	const std::filesystem::path path{name};
 	if (!std::filesystem::exists(path)) {
-		qos::stream::err().write("ls: no such file or directory: "sv);
-		qos::stream::err().write(name);
-		qos::stream::err().write("\n"sv);
+		qos::user::stream::err().write("ls: no such file or directory: "sv);
+		qos::user::stream::err().write(name);
+		qos::user::stream::err().write("\n"sv);
 		return false;
 	}
 	if (!std::filesystem::is_directory(path)) {
 		print_entry(std::filesystem::directory_entry{path});
 		return true;
 	}
-	qos::stream::out().write(name);
-	qos::stream::out().write(":\n"sv);
+	qos::user::stream::out().write(name);
+	qos::user::stream::out().write(":\n"sv);
 	list(path);
 	return true;
 }
@@ -120,8 +120,8 @@ int main()
 			name[i] = text[i];
 		}
 		const std::string_view directory{name, length};
-		qos::stream::out().write(directory);
-		qos::stream::out().write(":\n"sv);
+		qos::user::stream::out().write(directory);
+		qos::user::stream::out().write(":\n"sv);
 		ls::detail::list(directory);
 	}
 	return 0;

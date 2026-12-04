@@ -16,7 +16,7 @@
 #include <cstdint>
 #include <string_view>
 
-namespace qos::fs {
+namespace qos::storage::fs {
 
 constexpr std::uint32_t SECTOR_SIZE = 512;
 constexpr std::uint16_t SECTOR_BOOT = 1;
@@ -89,4 +89,4 @@ static_assert(offsetof(FileEntry, size) == 18);
 static_assert(sizeof(FileTable) == SECTOR_SIZE);
 static_assert(offsetof(FileTable, files) == 12);
 
-} // namespace qos::fs
+} // namespace qos::storage::fs

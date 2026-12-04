@@ -22,9 +22,9 @@ void check(const std::string_view what, const bool ok)
 	++checks;
 	if (!ok) {
 		++failures;
-		qos::stream::err().write("evtest FAIL: "sv);
-		qos::stream::err().write(what);
-		qos::stream::err().write("\n"sv);
+		qos::user::stream::err().write("evtest FAIL: "sv);
+		qos::user::stream::err().write(what);
+		qos::user::stream::err().write("\n"sv);
 	}
 }
 
@@ -34,7 +34,7 @@ void print_hex(const std::uint32_t value)
 	constexpr char DIGITS[] = "0123456789ABCDEF";
 	text[0] = DIGITS[(value >> 4) & 0xF];
 	text[1] = DIGITS[value & 0xF];
-	qos::stream::out().write(std::string_view{text, sizeof(text)});
+	qos::user::stream::out().write(std::string_view{text, sizeof(text)});
 }
 
 bool next_is(const std::uint32_t topic, const std::uint32_t key, const std::uint32_t kind, const std::uint32_t first = 0)
@@ -120,10 +120,10 @@ int main()
 	qos::user::publish(events::Event{a, 8, 1, 0, 0});
 	check("nothing after unsubscribe"sv, empty());
 
-	qos::stream::out().write("evtest: 0x"sv);
+	qos::user::stream::out().write("evtest: 0x"sv);
 	print_hex(checks);
-	qos::stream::out().write(" checks, 0x"sv);
+	qos::user::stream::out().write(" checks, 0x"sv);
 	print_hex(failures);
-	qos::stream::out().write(" failed\n"sv);
+	qos::user::stream::out().write(" failed\n"sv);
 	return static_cast<int>(failures);
 }

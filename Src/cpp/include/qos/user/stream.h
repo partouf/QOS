@@ -4,11 +4,11 @@
 // the program), without POSIX. The implementation is in the runtime
 // (Src/user/runtime/stream.cpp).
 //
-//   qos::stream::out().write("text"sv);
-//   qos::stream::File log{"etc/log.txt"sv, qos::stream::File::Mode::APPEND};
+//   qos::user::stream::out().write("text"sv);
+//   qos::user::stream::File log{"etc/log.txt"sv, qos::user::stream::File::Mode::APPEND};
 //   log.write("run 7\n"sv);
 //
-// Formatted output, qos::print("{} bytes\n", size), is in qos/user/print.h (with
+// Formatted output, qos::user::print("{} bytes\n", size), is in qos/user/print.h (with
 // {fmt}); this header doesn't need {fmt}.
 //
 // A Stream buffers in the program's own memory and hands whole pieces to
@@ -35,7 +35,7 @@
 #include <span>
 #include <string_view>
 
-namespace qos::stream {
+namespace qos::user::stream {
 
 class Stream {
 public:
@@ -133,4 +133,4 @@ Standard &in();
 Standard &out();
 Standard &err();
 
-} // namespace qos::stream
+} // namespace qos::user::stream

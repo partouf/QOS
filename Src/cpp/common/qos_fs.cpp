@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <string_view>
 
-namespace qos {
+namespace qos::storage {
 
 bool QosFs::read_sector(const std::uint16_t sector)
 {
@@ -226,4 +226,4 @@ bool QosFs::read(const File &file, void *buffer)
 	return true;
 }
 
-} // namespace qos
+} // namespace qos::storage

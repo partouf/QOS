@@ -8,7 +8,7 @@
 int main()
 {
 	using namespace std::literals;
-	auto &out = qos::stream::out();
+	auto &out = qos::user::stream::out();
 	bool first = true;
 	for (const std::string_view argument : qos::user::arguments()) {
 		if (!first) {

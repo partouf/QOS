@@ -15,7 +15,7 @@
 #include <cstdint>
 #include <string_view>
 
-namespace qos {
+namespace qos::storage {
 
 class QosFs final : public FileSystem {
 public:
@@ -65,4 +65,4 @@ private:
 	alignas(4) std::uint8_t block_[fs::SECTOR_SIZE];	// one sector of tables / file tail
 };
 
-} // namespace qos
+} // namespace qos::storage

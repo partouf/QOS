@@ -32,9 +32,9 @@ void check(const std::string_view what, const bool ok)
 	++checks;
 	if (!ok) {
 		++failures;
-		qos::stream::err().write("fstest FAIL: "sv);
-		qos::stream::err().write(what);
-		qos::stream::err().write("\n"sv);
+		qos::user::stream::err().write("fstest FAIL: "sv);
+		qos::user::stream::err().write(what);
+		qos::user::stream::err().write("\n"sv);
 	}
 }
 
@@ -44,7 +44,7 @@ void print_hex(const std::uint32_t value)
 	constexpr char DIGITS[] = "0123456789ABCDEF";
 	text[0] = DIGITS[(value >> 4) & 0xF];
 	text[1] = DIGITS[value & 0xF];
-	qos::stream::out().write(std::string_view{text, sizeof(text)});
+	qos::user::stream::out().write(std::string_view{text, sizeof(text)});
 }
 
 // The whole file is what expected says
@@ -119,10 +119,10 @@ int main()
 	check("missing directory refused"sv, fs::write("none/x"sv, 0, std::span<const char>{"x", 1}) == fs::NO_SIZE);
 	check("other files unchanged"sv, fs::size("etc/motd.txt"sv) == 152);
 
-	qos::stream::out().write("fstest: 0x"sv);
+	qos::user::stream::out().write("fstest: 0x"sv);
 	print_hex(checks);
-	qos::stream::out().write(" checks, 0x"sv);
+	qos::user::stream::out().write(" checks, 0x"sv);
 	print_hex(failures);
-	qos::stream::out().write(" failed\n"sv);
+	qos::user::stream::out().write(" failed\n"sv);
 	return static_cast<int>(failures);
 }

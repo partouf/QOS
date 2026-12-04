@@ -34,7 +34,7 @@
 
 #include <cstdint>
 
-namespace qos {
+namespace qos::storage {
 
 class BlockCache {
 public:
@@ -77,4 +77,4 @@ private:
 	std::uint32_t clock_;
 };
 
-} // namespace qos
+} // namespace qos::storage

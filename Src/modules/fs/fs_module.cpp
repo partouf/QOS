@@ -30,7 +30,7 @@
 namespace fs::detail {
 
 // An ATA disk of the module ata as a BlockDevice, for QosFs
-class AtaBlocks final : public qos::BlockDevice {
+class AtaBlocks final : public qos::storage::BlockDevice {
 public:
 	constexpr AtaBlocks() = default;
 	constexpr void attach(const std::uint32_t disk, const std::uint32_t sectors)
@@ -39,17 +39,17 @@ public:
 		sectors_ = sectors;
 	}
 
-	std::uint32_t block_size() const override { return qos::fs::SECTOR_SIZE; }
+	std::uint32_t block_size() const override { return qos::storage::fs::SECTOR_SIZE; }
 	std::uint32_t block_count() const override { return sectors_; }
 	bool read(const std::uint32_t lba, const std::uint32_t count, void *buffer) override
 	{
-		return ata::read(disk_, lba, count, std::span<char>{static_cast<char *>(buffer), count * qos::fs::SECTOR_SIZE});
+		return ata::read(disk_, lba, count, std::span<char>{static_cast<char *>(buffer), count * qos::storage::fs::SECTOR_SIZE});
 	}
 	bool write(const std::uint32_t lba, const std::uint32_t count, const void *buffer) override
 	{
 		// BlockDevice::write is done when it is on the medium
 		return ata::write(disk_, lba, count,
-			std::span<const char>{static_cast<const char *>(buffer), count * qos::fs::SECTOR_SIZE})
+			std::span<const char>{static_cast<const char *>(buffer), count * qos::storage::fs::SECTOR_SIZE})
 			&& ata::flush(disk_);
 	}
 
@@ -61,8 +61,8 @@ private:
 AtaBlocks blocks;	// constant-initialised
 // The QosFs on blocks, made by init() (its constructor isn't constexpr:
 // nothing runs global constructors in a module)
-alignas(qos::QosFs) unsigned char disk_storage[sizeof(qos::QosFs)];
-qos::QosFs *disk;	// nullptr: no disk, use the boot files
+alignas(qos::storage::QosFs) unsigned char disk_storage[sizeof(qos::storage::QosFs)];
+qos::storage::QosFs *disk;	// nullptr: no disk, use the boot files
 
 // The boot files, from init()
 const qos::BootFile *files;
@@ -113,7 +113,7 @@ std::uint32_t init(const qos::module_api::Environment &environment)
 		const auto sectors = ata::sectors(i);
 		if (sectors != 0) {
 			blocks.attach(i, sectors);
-			disk = new (disk_storage) qos::QosFs{blocks};
+			disk = new (disk_storage) qos::storage::QosFs{blocks};
 			mailbox = events::open_mailbox();
 			if (mailbox == events::NONE
 				|| events::subscribe(mailbox, events::find_topic(ata::TOPIC), i) == events::NONE) {
@@ -214,7 +214,7 @@ bool fs::type(const std::string_view path, const std::span<char> out)
 	if (path.empty()) {
 		result.type = Type::DIRECTORY;	// the root
 	} else if (detail::disk != nullptr) {
-		qos::FileSystem::File file;
+		qos::storage::FileSystem::File file;
 		if (detail::disk->open(path, file)) {
 			result.type = Type::REGULAR;
 			result.size = file.size;
@@ -243,7 +243,7 @@ bool fs::type(const std::string_view path, const std::span<char> out)
 std::uint32_t fs::size(const std::string_view path)
 {
 	if (detail::disk != nullptr) {
-		qos::FileSystem::File file;
+		qos::storage::FileSystem::File file;
 		return detail::disk->open(path, file) ? file.size : NO_SIZE;
 	}
 	const auto *file = detail::find(path);
@@ -253,7 +253,7 @@ std::uint32_t fs::size(const std::string_view path)
 std::uint32_t fs::read(const std::string_view path, const std::uint32_t offset, const std::span<char> buffer)
 {
 	if (detail::disk != nullptr) {
-		qos::FileSystem::File file;
+		qos::storage::FileSystem::File file;
 		std::uint32_t done = 0;
 		if (!detail::disk->open(path, file)
 			|| !detail::disk->read(file, offset, buffer.data(), buffer.size(), done)) {
@@ -292,8 +292,8 @@ bool fs::entry(const std::string_view directory, const std::uint32_t index, cons
 	std::uint32_t size = 0;
 	Type type = Type::REGULAR;
 	std::uint32_t flags = 0;
-	qos::fs::FileEntry file_entry;
-	qos::fs::DirEntry dir_entry;
+	qos::storage::fs::FileEntry file_entry;
+	qos::storage::fs::DirEntry dir_entry;
 	if (detail::disk != nullptr) {
 		const auto files = detail::disk->file_count(directory);
 		if (index < files) {
@@ -302,7 +302,7 @@ bool fs::entry(const std::string_view directory, const std::uint32_t index, cons
 			}
 			name = file_entry.name_view();
 			size = file_entry.size;
-			flags = (file_entry.attributes & qos::fs::ATTR_EXECUTABLE) != 0 ? EXECUTABLE : 0;
+			flags = (file_entry.attributes & qos::storage::fs::ATTR_EXECUTABLE) != 0 ? EXECUTABLE : 0;
 		} else if (directory.empty() && detail::disk->directory(index - files, dir_entry)) {
 			name = dir_entry.name_view();
 			size = NO_SIZE;

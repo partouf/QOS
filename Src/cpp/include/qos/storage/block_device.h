@@ -2,14 +2,14 @@
 
 // A device that reads fixed-size blocks by linear block number (LBA).
 //
-// The first implementation calls the BIOS (qos::BiosDisk); protected mode
+// The first implementation calls the BIOS (qos::bios::Disk); protected mode
 // drivers (floppy controller, IDE, ...) can implement the same interface
 // later without changing the code that uses it. There is no delete through
 // this interface, so it has no virtual destructor.
 
 #include <cstdint>
 
-namespace qos {
+namespace qos::storage {
 
 class BlockDevice {
 public:
@@ -28,4 +28,4 @@ protected:
 	~BlockDevice() = default;
 };
 
-} // namespace qos
+} // namespace qos::storage

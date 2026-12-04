@@ -258,7 +258,7 @@ inline std::string_view program_name()
 				: std::string_view{};
 }
 
-// Switched off: programs print through qos::stream::out() / err()
+// Switched off: programs print through qos::user::stream::out() / err()
 // (qos/user/stream.h), which go through the module channels (redirectable, and
 // copied to the serial port). DEBUG_PRINT itself still exists in the
 // kernel (qos/abi/syscall.h); put this back when something really needs to
