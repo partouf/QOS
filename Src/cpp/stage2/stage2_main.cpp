@@ -51,31 +51,56 @@ void read_memory_map(qos::BootInfo &info)
 	} while (next != 0 && info.memory_map_count < qos::BootInfo::MEMORY_MAP_MAX);
 }
 
-// Load the files of qos::BOOT_FILES that exist, one after another from
-// FILES_ADDRESS, each on a new page, and list them in boot_info
-void load_boot_files(qos::storage::FileSystem &fs)
+constexpr std::uint32_t PAGE = 4096;
+
+// Load the file at path to address and list it in boot_info; the address
+// after it (on the next page), or address unchanged if it doesn't exist,
+// doesn't fit or the table is full
+std::uintptr_t load_boot_file(qos::storage::QosFs &fs, const std::string_view path, const std::uintptr_t address)
 {
-	constexpr std::uint32_t PAGE = 4096;
+	qos::storage::FileSystem::File file;
+	if (boot_info.file_count == qos::BootInfo::FILES_MAX || !fs.open(path, file) || address + file.size > qos::FILES_END
+		|| !fs.read(file, reinterpret_cast<void *>(address))) {
+		return address;
+	}
+	auto &entry = boot_info.files[boot_info.file_count++];
+	memcpy(entry.path, path.data(), path.size() < sizeof(entry.path) ? path.size() : sizeof(entry.path));
+	entry.address = address;
+	entry.size = file.size;
+	entry.executable = file.executable;
+
+	vga_print("Loading "sv);
+	vga_print(path);
+	vga_print(": "sv);
+	vga_printhex(file.size, 4);
+	vga_println(" bytes"sv);
+	return address + (file.size + PAGE - 1) / PAGE * PAGE;
+}
+
+// Load the files of qos::BOOT_FILES that exist ("directory/": every file
+// in it), one after another from FILES_ADDRESS, each on a new page, and
+// list them in boot_info
+void load_boot_files(qos::storage::QosFs &fs)
+{
 	std::uintptr_t address = qos::FILES_ADDRESS;
 	boot_info.file_count = 0;
 	for (const auto path : qos::BOOT_FILES) {
-		qos::storage::FileSystem::File file;
-		if (!fs.open(path, file) || address + file.size > qos::FILES_END
-			|| !fs.read(file, reinterpret_cast<void *>(address))) {
+		if (!path.ends_with('/')) {
+			address = load_boot_file(fs, path, address);
 			continue;
 		}
-		auto &entry = boot_info.files[boot_info.file_count++];
-		memcpy(entry.path, path.data(), path.size() < sizeof(entry.path) ? path.size() : sizeof(entry.path));
-		entry.address = address;
-		entry.size = file.size;
-		entry.executable = file.executable;
-		address += (file.size + PAGE - 1) / PAGE * PAGE;
-
-		vga_print("Loading "sv);
-		vga_print(path);
-		vga_print(": "sv);
-		vga_printhex(file.size, 4);
-		vga_println(" bytes"sv);
+		const auto directory = path.substr(0, path.size() - 1);
+		qos::storage::fs::FileEntry file_entry;
+		for (std::uint32_t index = 0; fs.file_entry(directory, index, file_entry); ++index) {
+			char file_path[sizeof(qos::BootFile::path)];
+			const auto name = file_entry.name_view();
+			if (path.size() + name.size() > sizeof(file_path)) {
+				continue;
+			}
+			memcpy(file_path, path.data(), path.size());
+			memcpy(file_path + path.size(), name.data(), name.size());
+			address = load_boot_file(fs, std::string_view{file_path, path.size() + name.size()}, address);
+		}
 	}
 }
 

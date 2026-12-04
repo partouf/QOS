@@ -175,30 +175,28 @@ void run_program(const std::string_view name, const std::initializer_list<std::s
 	vga_putchar('\n');
 }
 
+enum class Install : std::uint8_t {
+	INSTALLED,
+	UNRESOLVED,	// imports something no installed module exports (yet)
+	REFUSED,	// anything else: it will never install
+};
+
 // Load a module, check it, run its init() and register its exports. A
 // module that is registered stays loaded (its symbols are permanent); one
-// that is refused is unloaded again. False if it wasn't registered.
-bool install_module(const std::string_view name)
+// that is refused is unloaded again. For UNRESOLVED, unresolved names the
+// import.
+Install install_module(const qos::BootFile &file, qos::symbols::Unresolved &unresolved)
 {
-	const auto *file = boot_file(name);
-	if (file == nullptr) {
-		return false;
-	}
 	qos::module::Module module;
-	qos::symbols::Unresolved unresolved;
-	if (!qos::module::load(reinterpret_cast<const void *>(file->address), file->size, module, unresolved)) {
-		if (unresolved.length != 0) {
-			vga_print(name);
-			vga_print(": unresolved import "sv);
-			vga_println(unresolved.view());
-		}
-		return false;
+	unresolved.length = 0;
+	if (!qos::module::load(reinterpret_cast<const void *>(file.address), file.size, module, unresolved)) {
+		return unresolved.length != 0 ? Install::UNRESOLVED : Install::REFUSED;
 	}
 	const auto *info = qos::module::describe(module);
 	if (info == nullptr || (info->init != nullptr && info->init(module_environment) != 0)
 		|| !qos::symbols::register_module(*info, module.base, module.size)) {
 		qos::module::unload(module);
-		return false;
+		return Install::REFUSED;
 	}
 	vga_print(info->name.view());
 	vga_print(" at 0x"sv);
@@ -206,17 +204,48 @@ bool install_module(const std::string_view name)
 	vga_print(", "sv);
 	vga_printhex(info->export_count, 2);
 	vga_println(" exports registered"sv);
-	return true;
+	return Install::INSTALLED;
 }
 
-// Install the modules (a module's imports must be installed before it);
-// programs call their exports
+// Install every boot file in mods/ (stage 2 loads that whole directory).
+// A module's imports must be installed before it: one that imports from a
+// module not installed yet is tried again after the others, until a round
+// installs nothing more; what is left then is reported with its import.
+// An unresolved import is found before module area is reserved, so the
+// retries cost no address space.
 void install_modules()
 {
-	for (const auto name : {"mods/testmod"sv, "mods/ata"sv, "mods/fs"sv, "mods/serial"sv, "mods/channels"sv}) {
-		if (!install_module(name)) {
-			vga_print(name);
-			vga_println(": not installed"sv);
+	constexpr std::string_view MODULES_DIRECTORY = "mods/";
+	bool pending[qos::BootInfo::FILES_MAX] = {};
+	for (std::uint32_t i = 0; i < boot_info.file_count; ++i) {
+		pending[i] = boot_info.files[i].path_view().starts_with(MODULES_DIRECTORY);
+	}
+	qos::symbols::Unresolved unresolved;
+	bool installed_any = true;
+	while (installed_any) {
+		installed_any = false;
+		for (std::uint32_t i = 0; i < boot_info.file_count; ++i) {
+			if (!pending[i]) {
+				continue;
+			}
+			const auto result = install_module(boot_info.files[i], unresolved);
+			if (result == Install::UNRESOLVED) {
+				continue;	// perhaps after the others
+			}
+			pending[i] = false;
+			installed_any = installed_any || result == Install::INSTALLED;
+			if (result == Install::REFUSED) {
+				vga_print(boot_info.files[i].path_view());
+				vga_println(": not installed"sv);
+			}
+		}
+	}
+	for (std::uint32_t i = 0; i < boot_info.file_count; ++i) {
+		if (pending[i]) {
+			install_module(boot_info.files[i], unresolved);	// once more: the name of its import
+			vga_print(boot_info.files[i].path_view());
+			vga_print(": not installed, unresolved import "sv);
+			vga_println(unresolved.view());
 		}
 	}
 }

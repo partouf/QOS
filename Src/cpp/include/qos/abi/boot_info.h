@@ -43,7 +43,7 @@ struct BootFile {
 
 struct BootInfo {
 	static constexpr std::uint32_t MEMORY_MAP_MAX = 32;
-	static constexpr std::uint32_t FILES_MAX = 16;
+	static constexpr std::uint32_t FILES_MAX = 32;
 
 	static constexpr std::uint32_t MAGIC = 0x424F4F51;	// "QBOO" in memory
 
@@ -59,8 +59,9 @@ struct BootInfo {
 	MemoryRange memory_map[MEMORY_MAP_MAX];
 
 	// The files stage 2 loaded from BOOT_FILES (in that order, the ones
-	// that exist), one after another from FILES_ADDRESS, each starting on
-	// a new page. QKernel keeps their frames in use.
+	// that exist; a directory's files in the order of its file table), one
+	// after another from FILES_ADDRESS, each starting on a new page.
+	// QKernel keeps their frames in use.
 	std::uint32_t file_count;
 	BootFile files[FILES_MAX];
 };
@@ -73,13 +74,14 @@ constexpr std::uintptr_t QKERNEL_ADDRESS = 0x100000;
 constexpr std::uintptr_t FILES_ADDRESS = 0x200000;
 constexpr std::uintptr_t FILES_END = 0x400000;
 
-// Which files stage 2 loads for QKernel, if they exist
+// Which files stage 2 loads for QKernel, if they exist; a path ending in
+// '/' is a whole directory (every file in it: "mods/", so QKernel
+// installs whatever modules the disk has)
 // (constexpr: the lengths are computed at compile time, no strlen needed)
 constexpr std::string_view BOOT_FILES[] = {
 	std::string_view{"bin/Hello"}, std::string_view{"bin/ls"}, std::string_view{"bin/motd"}, std::string_view{"bin/evtest"},
 	std::string_view{"bin/fstest"}, std::string_view{"bin/echo"}, std::string_view{"bin/lsmod"}, std::string_view{"bin/cat"}, std::string_view{"bin/lsacpi"},
-	std::string_view{"mods/testmod"}, std::string_view{"mods/fs"}, std::string_view{"mods/ata"},
-	std::string_view{"mods/channels"}, std::string_view{"mods/serial"},
+	std::string_view{"mods/"},
 	std::string_view{"etc/motd.txt"},
 };
 
