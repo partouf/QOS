@@ -4,12 +4,15 @@ QOS takes hardware interrupts through the local APIC and the I/O APIC, starting
 with a timer tick and the keyboard. Each milestone below is small, ends in
 something visible at boot, and leaves the system working if we stop there.
 
-Status: milestones 1, 2 and 3 done (2026-12-04). `qos::acpi::read_madt` and
+Status: milestones 1 to 4 done (2026-12-04). `qos::acpi::read_madt` and
 `qos::apic::init` find and map both APICs and print the boot line;
 `qos::pic::init` remaps the 8259 to 0x20-0x2F and masks it;
 `qos::irq` has returning stubs for 0x20-0x3F and 0xFF; `qos::apic::enable`
 switches the LAPIC on and `self_test` takes one interrupt ("APIC: enabled,
-self-test ok"). Interrupts are off again after the self-test.
+self-test ok"); `start_timer(100)` measures the LAPIC timer against PIT
+channel 2 (`qos::pit`) and runs it periodic on 0x30, and the kernel runs
+with IF = 1 from there on ("timer: 100 Hz, LAPIC count 0x... per tick",
+"timer: 0x... ticks" at the end of boot). Programs still run with IF = 0.
 
 ## Where QOS stands now
 
@@ -31,7 +34,7 @@ self-test ok"). Interrupts are off again after the self-test.
 | 1 (done) | APIC found and described | One boot line: LAPIC address and version, I/O APIC address and inputs, number of CPUs | No: read-only |
 | 2 (done) | 8259 out of the way | Remapped to vectors 0x20-0x2F and fully masked; boot unchanged | No: IF stays 0 |
 | 3 (done) | First interrupt | LAPIC software-enabled with spurious and error vectors; a self-interrupt is taken and counted: "APIC: self-test ok" | Briefly IF = 1 |
-| 4 | Timer tick | LAPIC timer periodic at about 100 Hz, calibrated against the PIT; "timer: 100 Hz" and a tick count at the end of boot | Yes: IF = 1 in the kernel |
+| 4 (done) | Timer tick | LAPIC timer periodic at about 100 Hz, calibrated against the PIT; "timer: 100 Hz" and a tick count at the end of boot | Yes: IF = 1 in the kernel |
 | 5 | Keyboard | IRQ 1 through the I/O APIC; key presses show on screen | Yes |
 
 Not goals for now: disk interrupts instead of polling, a scheduler, a second
@@ -164,8 +167,15 @@ Each milestone in order; each is tested before the next starts.
       output on port 0x61), count how far the LAPIC timer ran down meanwhile.
     - Periodic LAPIC timer at that count; the handler counts ticks
       (`qos::apic::ticks()`).
-    - Leave IF = 1 in the kernel after `install_modules`; programs keep IF = 0
-      for now (open question below).
+    - IF = 1 in the kernel right after the timer starts (not after
+      `install_modules`: the handler only counts and sends the EOI, so the
+      code it interrupts needn't be reentrant, and the boot's tick count
+      would otherwise be about 0). Programs keep IF = 0 (open question
+      below): `enter_user` saves the kernel's EFLAGS and `exit_to_kernel`
+      restores them, so the kernel gets its IF back after a program.
+    - Done: KVM's LAPIC timer counts 0x98B01 per 10 ms after dividing by 16
+      (a 1 GHz bus clock); 500 ms of PIT time gave exactly 50 ticks, also
+      after programs had run.
 5. **Keyboard** (milestone 5)
     - I/O APIC entry for GSI 1 -> vector 0x41, unmasked; mask LINT0 (no more
       ExtINT).

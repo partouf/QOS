@@ -102,6 +102,17 @@ QOS_CALL std::uint32_t io_apic_read(std::uint32_t index);
 // stay off (IF); nothing else is unmasked. False unless init() was READY.
 QOS_CALL bool enable();
 
+// Measure the LAPIC timer against the PIT (10 ms) and start it periodic at
+// hz on TIMER_VECTOR; false without an enabled LAPIC or if the PIT didn't
+// count down. Interrupts must be enabled (sti) for the ticks to arrive.
+QOS_CALL bool start_timer(std::uint32_t hz);
+
+// Timer ticks since start_timer
+QOS_CALL std::uint32_t ticks();
+
+// The LAPIC timer's counts (after its divider) per tick, as measured
+QOS_CALL std::uint32_t timer_count_per_tick();
+
 // End of interrupt: every APIC interrupt but the spurious one needs it
 QOS_CALL void eoi();
 
@@ -119,6 +130,7 @@ QOS_CALL bool self_test();
 QOS_CALL void handle_spurious();	// counted; no EOI (nothing is in service)
 QOS_CALL void handle_error();		// ESR read and kept, counted, EOI
 QOS_CALL void handle_self_test();	// counted, EOI
+QOS_CALL void handle_timer();		// a tick counted, EOI
 
 QOS_CALL std::uint32_t spurious_count();
 QOS_CALL std::uint32_t error_count();

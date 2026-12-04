@@ -1,5 +1,6 @@
 // The local APIC and the I/O APIC (see qos/kernel/apic.h)
 #include "qos/kernel/apic.h"
+#include "qos/kernel/pit.h"
 #include "qos/kernel/acpi.h"
 #include "qos/cpuid.h"
 #include "qos/memory.h"
@@ -25,11 +26,21 @@ constexpr std::uint32_t ICR_SELF = 1u << 18;		// destination shorthand: this pro
 constexpr std::uint32_t ICR_PENDING = 1u << 12;		// delivery status: not sent yet
 constexpr std::uint32_t WAIT_LIMIT = 1000000;		// polls before giving up
 
+constexpr std::uint32_t LVT_MASKED = 1u << 16;
+constexpr std::uint32_t LVT_TIMER_PERIODIC = 1u << 17;
+constexpr std::uint32_t TIMER_DIVIDE_BY_16 = 0x3;
+constexpr std::uint32_t CALIBRATION_HZ = 100;			// measured over 1/100 s
+constexpr std::uint32_t CALIBRATION_PIT_COUNT = pit::FREQUENCY / CALIBRATION_HZ;
+constexpr std::uint32_t PIT_WAIT_LIMIT = 100000000;		// polls of port 0x61, far over 10 ms
+
+std::uint32_t count_per_tick;
+
 // Counted by the handlers (volatile: an interrupt changes them)
 volatile std::uint32_t spurious_interrupts;
 volatile std::uint32_t errors;
 volatile std::uint32_t error_status;
 volatile std::uint32_t self_tests;
+volatile std::uint32_t timer_ticks;
 
 } // namespace qos::apic::detail
 
@@ -115,6 +126,46 @@ QOS_CALL bool enable()
 	lapic_write(LAPIC_SVR, SVR_ENABLE | SPURIOUS_VECTOR);
 	take_error_status();	// clear what may be there from before
 	return true;
+}
+
+QOS_CALL bool start_timer(const std::uint32_t hz)
+{
+	if (!mapped || hz == 0) {
+		return false;
+	}
+	lapic_write(LAPIC_LVT_TIMER, LVT_MASKED | TIMER_VECTOR);	// one-shot, no interrupt
+	lapic_write(LAPIC_TIMER_DIVIDE, TIMER_DIVIDE_BY_16);
+	pit::start_countdown(CALIBRATION_PIT_COUNT);
+	lapic_write(LAPIC_TIMER_INITIAL, 0xFFFFFFFF);
+	std::uint32_t polls = 0;
+	while (!pit::countdown_done() && ++polls < PIT_WAIT_LIMIT) {
+	}
+	const std::uint32_t counted = 0xFFFFFFFF - lapic_read(LAPIC_TIMER_CURRENT);
+	lapic_write(LAPIC_TIMER_INITIAL, 0);	// stop
+	// 32-bit only: QKernel has no 64-bit division (no libgcc)
+	if (polls == PIT_WAIT_LIMIT || counted == 0 || counted > 0xFFFFFFFF / CALIBRATION_HZ) {
+		return false;
+	}
+	count_per_tick = counted * CALIBRATION_HZ / hz;
+	lapic_write(LAPIC_LVT_TIMER, LVT_TIMER_PERIODIC | TIMER_VECTOR);
+	lapic_write(LAPIC_TIMER_INITIAL, count_per_tick);	// starts it
+	return true;
+}
+
+QOS_CALL std::uint32_t ticks()
+{
+	return timer_ticks;
+}
+
+QOS_CALL std::uint32_t timer_count_per_tick()
+{
+	return count_per_tick;
+}
+
+QOS_CALL void handle_timer()
+{
+	timer_ticks = timer_ticks + 1;
+	eoi();
 }
 
 QOS_CALL void eoi()

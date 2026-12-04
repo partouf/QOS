@@ -7,16 +7,17 @@
 ;   QOS_C_CALL std::uint32_t enter_user(std::uintptr_t entry,       ; EAX
 ;                                       std::uintptr_t user_stack,  ; EDX
 ;                                       std::uint32_t *return_esp); ; ECX
-;     Saves the kernel's callee-saved registers on its stack and that
-;     ESP in *return_esp, loads the user data segments and IRETs to
-;     entry in ring 3 with ESP = user_stack and interrupts disabled.
+;     Saves the kernel's EFLAGS (its interrupt flag) and callee-saved
+;     registers on its stack and that ESP in *return_esp, loads the user
+;     data segments and IRETs to entry in ring 3 with ESP = user_stack and
+;     interrupts disabled.
 ;     Returns (with the exit code in EAX) only when the program calls
 ;     exit_to_kernel through the EXIT system call.
 ;
 ;   QOS_C_CALL void exit_to_kernel(std::uint32_t code,              ; EAX
 ;                                  std::uint32_t return_esp);       ; EDX
 ;     Switches back to the stack enter_user saved and returns from
-;     enter_user with EAX = code. Called on the kernel stack of the
+;     enter_user with EAX = code and the kernel's EFLAGS again. Called on the kernel stack of the
 ;     system call (SS is the kernel stack segment there already).
 ;---------------------------------
 
@@ -28,6 +29,8 @@ GLOBAL exit_to_kernel
 %define USERMODE_EFLAGS		0x00000002	; bit 1 is always 1; IF = 0 (no IRQs yet)
 
 enter_user:
+	PUSHFD
+	CLI				; nothing between here and ring 3
 	PUSH EBP
 	PUSH EBX
 	PUSH ESI
@@ -53,6 +56,7 @@ exit_to_kernel:
 	POP ESI
 	POP EBX
 	POP EBP
+	POPFD				; the kernel's interrupt flag again
 	RET				; out of enter_user, EAX = code
 ;---------------------------------
 

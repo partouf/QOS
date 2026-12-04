@@ -69,6 +69,9 @@ QOS_C_CALL void irq_handler(const std::uint32_t vector)
 	case qos::apic::SELF_TEST_VECTOR:
 		qos::apic::handle_self_test();
 		return;
+	case qos::apic::TIMER_VECTOR:
+		qos::apic::handle_timer();
+		return;
 	default:
 		halt_unexpected(vector);
 	}

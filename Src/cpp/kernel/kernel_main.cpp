@@ -34,6 +34,9 @@ using namespace std::literals;
 // Internal to this file
 namespace qos::kernel::detail {
 
+constexpr std::uint32_t TIMER_HZ = 100;
+static_assert(TIMER_HZ == 100, "the boot line says 100 Hz");
+
 qos::BootInfo boot_info;	// own copy: stage 2's memory may be reused
 qos::module_api::Environment module_environment;	// what modules' init() gets
 
@@ -290,6 +293,16 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	qos::apic::print_status();
 	if (qos::apic::enable()) {	// Docs/APIC.md, milestone 3
 		vga_println(qos::apic::self_test() ? "APIC: enabled, self-test ok"sv : "APIC: enabled, self-test FAILED"sv);
+		// Docs/APIC.md, milestone 4: interrupts on in the kernel from here
+		// (programs still run with them off); the handler only counts
+		if (qos::apic::start_timer(TIMER_HZ)) {
+			asm volatile("sti");
+			vga_print("timer: 100 Hz, LAPIC count 0x"sv);
+			vga_printhex(qos::apic::timer_count_per_tick(), 8);
+			vga_println(" per tick"sv);
+		} else {
+			vga_println("timer: not started (no PIT?)"sv);
+		}
 	}
 
 	if (!qos::events::register_exports()) {
@@ -311,4 +324,7 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	print_disks();
 	run_program("bin/motd"sv);
 	run_program("bin/ls"sv);
+	vga_print("timer: 0x"sv);
+	vga_printhex(qos::apic::ticks(), 8);
+	vga_println(" ticks"sv);
 }
