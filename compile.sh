@@ -281,6 +281,7 @@ link_module serial Src/modules/serial
 LINK_EXTRA="-z now --hash-style=sysv --as-needed Output/libevents.so" link_module ata Src/modules/ata
 LINK_EXTRA="-z now --hash-style=sysv --as-needed Output/libata.so Output/libevents.so Output/libdebug.so" link_module fs Src/modules/fs Src/cpp/common/qos_fs.cpp
 LINK_EXTRA="-z now --hash-style=sysv --as-needed Output/libfs.so Output/libevents.so Output/libdebug.so Output/libprograms.so" link_module channels Src/modules/channels
+LINK_EXTRA="-z now --hash-style=sysv --as-needed Output/libprograms.so" link_module startup Src/modules/startup
 
 # Programs are compiled hosted (QOS_PROGRAM_FLAGS, see tools/cxxflags.sh),
 # get the runtime (crt0, heap, the std::__throw_* functions) and their own
@@ -372,6 +373,7 @@ put mods/fs		fs
 put mods/ata		ata
 put mods/channels	channels
 put mods/serial		serial
+put mods/startup	startup
 put etc/motd.txt	motd.txt
 put etc/fstest.dat	fstest.dat
 qosfs check

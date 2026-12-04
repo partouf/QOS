@@ -1,5 +1,5 @@
-// QKernel's module programs: program numbers and the end of a program, for
-// modules (interface qos/modules/programs.h). compile.sh makes its import
+// QKernel's module programs: program numbers, the end of a program and
+// running one, for modules (interface qos/modules/programs.h). compile.sh makes its import
 // library Output/libprograms.so from QKernel's objects.
 #include "qos/kernel/programs.h"
 #include "qos/kernel/events.h"
@@ -7,6 +7,8 @@
 #include "qos/modules/programs.h"
 #include "qos/kernel/program.h"
 #include "qos/kernel/symbols.h"
+#include "qos/abi/arguments.h"
+#include "qos/abi/syscall.h"
 
 #include <cstdint>
 
@@ -18,8 +20,29 @@ std::uint32_t programs::current()
 
 namespace programs::detail {
 
+// Split texts that each end with a '\0' into views; how many, or -1 if
+// there are more than max or the last one has no '\0'
+std::int32_t unpack(const std::span<const char> packed, std::string_view *views, const std::uint32_t max)
+{
+	std::uint32_t count = 0;
+	std::uint32_t start = 0;
+	for (std::uint32_t i = 0; i < packed.size(); ++i) {
+		if (packed[i] != '\0') {
+			continue;
+		}
+		if (count == max) {
+			return -1;
+		}
+		views[count++] = std::string_view{packed.data() + start, i - start};
+		start = i + 1;
+	}
+	return start == packed.size() ? static_cast<std::int32_t>(count) : -1;
+}
+
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<programs::current>("current", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::string_view, std::span<const char>,
+		std::span<const char>, bool)>(programs::run)>("run", qos::module_api::MODULES_ONLY),
 };
 
 constexpr qos::module_api::ModuleInfo INFO{
@@ -30,6 +53,25 @@ std::uint32_t topic = qos::events::NONE;
 
 } // namespace programs::detail
 
+std::uint32_t programs::run(const std::string_view name, const std::span<const char> arguments,
+	const std::span<const char> redirect, const bool append)
+{
+	std::string_view argument_views[qos::arguments::MAX_COUNT];
+	const auto argument_count = detail::unpack(arguments, argument_views, qos::arguments::MAX_COUNT);
+	std::string_view paths[3];
+	const auto path_count = detail::unpack(redirect, paths, 3);
+	if (argument_count < 0 || (path_count != 0 && path_count != 3)) {
+		return FAILED;
+	}
+	qos::programs::Redirect streams;
+	if (path_count == 3) {
+		streams = qos::programs::Redirect{paths[0], paths[1], paths[2], append};
+	}
+	const auto code = qos::programs::run(name,
+		std::span<const std::string_view>{argument_views, static_cast<std::uint32_t>(argument_count)}, streams);
+	return code == qos::syscall::ERROR ? FAILED : code;
+}
+
 namespace qos::programs {
 
 QOS_CALL bool register_exports()
@@ -39,9 +81,9 @@ QOS_CALL bool register_exports()
 		&& qos::symbols::register_module(::programs::detail::INFO);
 }
 
-QOS_CALL void announce_end(const std::uint32_t id)
+QOS_CALL void announce_end(const std::uint32_t number)
 {
-	qos::events::publish(qos::events::RING0, ::events::Event{::programs::detail::topic, id, ::programs::ENDED, 0, 0});
+	qos::events::publish(qos::events::RING0, ::events::Event{::programs::detail::topic, number, ::programs::ENDED, 0, 0});
 }
 
 } // namespace qos::programs

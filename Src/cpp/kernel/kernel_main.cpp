@@ -8,6 +8,7 @@
 #include "qos/kernel/debug.h"
 #include "qos/kernel/modules.h"
 #include "qos/kernel/programs.h"
+#include "qos/kernel/boot_files.h"
 #include "qos/kernel/events.h"
 #include "qos/kernel/frames.h"
 #include "qos/kernel/gdt.h"
@@ -17,7 +18,7 @@
 #include "qos/kernel/kernel_layout.h"
 #include "qos/kernel/module.h"
 #include "qos/modules/ata.h"
-#include "qos/modules/channels.h"
+#include "qos/modules/startup.h"
 #include "qos/kernel/paging.h"
 #include "qos/kernel/program.h"
 #include "qos/kernel/symbols.h"
@@ -26,7 +27,6 @@
 #include "qos/vga.h"
 
 #include <cstdint>
-#include <initializer_list>
 #include <span>
 #include <string_view>
 
@@ -73,106 +73,6 @@ void print_memory()
 	vga_print(" ranges, 0x"sv);
 	vga_printhex(qos::frames::free_count(), 8);
 	vga_println(" frames free"sv);
-}
-
-// A file stage 2 brought along, by path; nullptr if it didn't
-const qos::BootFile *boot_file(const std::string_view path)
-{
-	for (std::uint32_t i = 0; i < boot_info.file_count && i < qos::BootInfo::FILES_MAX; ++i) {
-		if (boot_info.files[i].path_view() == path) {
-			return &boot_info.files[i];
-		}
-	}
-	return nullptr;
-}
-
-// Where a program's standard streams lead (module channels): a file path
-// per channel, empty for the default (OUT and ERR: the screen, IN: nothing).
-// The files must exist; append writes after what is there, otherwise over
-// it from the start (the size doesn't shrink: fs can't truncate yet).
-struct Redirect {
-	std::string_view in = {};
-	std::string_view out = {};
-	std::string_view err = {};
-	bool append = true;
-};
-
-// Connect the program's channels as redirect says (between load and run);
-// false (and why printed) if one can't be connected
-bool connect_channels(const std::string_view name, const qos::program::Program &program, const Redirect &redirect)
-{
-	if (redirect.in.empty() && redirect.out.empty() && redirect.err.empty()) {
-		return true;
-	}
-	const auto connect_file = reinterpret_cast<decltype(channels::connect_file) *>(qos::symbols::function(
-		qos::symbols::lookup("_ZN8channels12connect_fileEjjSt17basic_string_viewIcSt11char_traitsIcEEb"sv)));
-	const std::string_view paths[channels::COUNT] = {redirect.in, redirect.out, redirect.err};
-	constexpr std::string_view CHANNEL_NAMES[channels::COUNT] = {"in"sv, "out"sv, "err"sv};
-	for (std::uint32_t channel = 0; channel < channels::COUNT; ++channel) {
-		if (paths[channel].empty()) {
-			continue;
-		}
-		if (connect_file == nullptr || !connect_file(program.number, channel, paths[channel], redirect.append)) {
-			vga_print(name);
-			vga_print(": can't lead "sv);
-			vga_print(CHANNEL_NAMES[channel]);
-			vga_print(" to "sv);
-			vga_println(paths[channel]);
-			return false;
-		}
-	}
-	return true;
-}
-
-// Load the program name (a boot file) and run it in ring 3, with these
-// arguments (copied onto its stack; the program also gets name) and its
-// standard streams led where redirect says
-void run_program(const std::string_view name, const std::initializer_list<std::string_view> arguments = {},
-	const Redirect &redirect = {})
-{
-	const auto *file = boot_file(name);
-	if (file == nullptr) {
-		vga_print("No "sv);
-		vga_println(name);
-		return;
-	}
-	if (!file->executable) {
-		vga_print(name);
-		vga_println(": not executable"sv);
-		return;
-	}
-	qos::program::Program program;
-	qos::program::Failure failure;
-	if (!qos::program::load(reinterpret_cast<const void *>(file->address), file->size, name,
-		std::span<const std::string_view>{arguments.begin(), arguments.size()}, program, failure)) {
-		if (failure.arguments_too_big) {
-			vga_print(name);
-			vga_println(": arguments too big"sv);
-		} else if (!failure.unresolved_import().empty()) {
-			vga_print(name);
-			vga_print(": unresolved import "sv);
-			vga_println(failure.unresolved_import());
-		} else {
-			vga_print(name);
-			vga_println(": not a valid program"sv);
-		}
-		return;
-	}
-	if (!connect_channels(name, program, redirect)) {
-		qos::program::unload(program);
-		return;
-	}
-	vga_print("Running "sv);
-	vga_print(name);
-	vga_print(", entry 0x"sv);
-	vga_printhex(program.entry, 8);
-	vga_putchar('\n');
-	const auto code = qos::program::run(program);
-	qos::program::unload(program);
-	vga_print(name);
-	vga_print(" exited with 0x"sv);
-	vga_printhex(code, 8);
-	vga_putchar('\n');
 }
 
 enum class Install : std::uint8_t {
@@ -250,6 +150,19 @@ void install_modules()
 	}
 }
 
+// The boot sequence: the module startup's export startup::run() (a direct
+// ring 0 call), if a module exports it
+void run_startup()
+{
+	const auto run = reinterpret_cast<decltype(startup::run) *>(
+		qos::symbols::function(qos::symbols::lookup("_ZN7startup3runEv"sv)));
+	if (run == nullptr) {
+		vga_println("No startup::run (mods/startup): no programs to run"sv);
+		return;
+	}
+	run();
+}
+
 // The ATA disks the module ata found, by calling its exports directly
 // (ring 0 to ring 0: the registered function itself)
 void print_disks()
@@ -282,6 +195,21 @@ void print_disks()
 } // namespace qos::kernel::detail
 
 using namespace qos::kernel::detail;
+
+namespace qos::boot_files {
+
+QOS_CALL const BootFile *find(const std::string_view path)
+{
+	for (std::uint32_t i = 0; i < boot_info.file_count && i < BootInfo::FILES_MAX; ++i) {
+		if (boot_info.files[i].path_view() == path) {
+			return &boot_info.files[i];
+		}
+	}
+	return nullptr;
+}
+
+} // namespace qos::boot_files
+
 
 QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 {
@@ -361,8 +289,7 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	}
 	install_modules();
 	print_disks();
-	run_program("bin/motd"sv);
-	run_program("bin/ls"sv);
+	run_startup();
 	vga_print("timer: 0x"sv);
 	vga_printhex(qos::apic::ticks(), 8);
 	vga_println(" ticks"sv);
