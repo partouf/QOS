@@ -1,0 +1,65 @@
+%ifndef _IRQ_INC_
+%define _IRQ_INC_
+
+;---------------------------------
+; Hardware interrupt entry stubs, QKernel only
+;
+; Unlike the exception stubs (idt.inc), these return: IRQ_COMMON saves
+; every register and DS/ES, loads the kernel data segments, calls
+;   QOS_C_CALL void irq_handler(std::uint32_t vector)
+; (Src/cpp/kernel/irq.cpp), restores everything and returns with IRET,
+; so the interrupted code (kernel or ring 3) carries on unchanged.
+;
+; qos::irq::init points vectors 0x20-0x2F (the 8259, remapped by
+; qos::pic::init) at IRQ_STUBS + n * IRQ_STUB_SIZE. Each stub pushes its
+; vector as a dword (vectors 0x80 and up would be sign-extended as a byte).
+;---------------------------------
+
+GLOBAL IRQ_STUBS			; used by qos::irq::init (irq.cpp)
+EXTERN irq_handler			; irq.cpp
+
+%define IRQ_STUB_SIZE		12		; must match IRQ_STUB_SIZE in irq.cpp
+%define IRQ_FIRST_VECTOR	0x20		; IRQ_STUBS[0]
+%define IRQ_STUB_COUNT		16		; 0x20-0x2F
+%define IRQ_DATA_SELECTOR	0x20		; kernel data
+
+%macro IRQ_STUB 1
+%%start:
+	PUSH DWORD %1			; vector
+	JMP NEAR IRQ_COMMON
+	times IRQ_STUB_SIZE-($-%%start) NOP
+%endmacro
+
+IRQ_STUBS:
+%assign _irq_vector IRQ_FIRST_VECTOR
+%rep IRQ_STUB_COUNT
+	IRQ_STUB _irq_vector
+%assign _irq_vector _irq_vector+1
+%endrep
+
+;---------------------------------
+; IRQ_COMMON
+;
+; Stack on entry: [ESP] vector, [ESP+4] EIP, CS, EFLAGS (+ ESP, SS from ring 3)
+;---------------------------------
+IRQ_COMMON:
+	PUSHAD				; 32 bytes
+	PUSH DS
+	PUSH ES
+
+	MOV AX, IRQ_DATA_SELECTOR
+	MOV DS, AX
+	MOV ES, AX
+
+	MOV EAX, [ESP + 8 + 32]		; the vector the stub pushed
+	CALL irq_handler
+
+	POP ES
+	POP DS
+	POPAD
+	ADD ESP, 4			; the vector
+	IRETD
+;---------------------------------
+
+
+%endif

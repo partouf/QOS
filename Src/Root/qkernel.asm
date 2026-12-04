@@ -42,6 +42,8 @@ SECTION .text
 
 %include	"idt.inc"
 
+%include	"irq.inc"
+
 %include	"syscall.inc"
 
 %include	"usermode.inc"

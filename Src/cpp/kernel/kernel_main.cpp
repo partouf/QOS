@@ -10,6 +10,8 @@
 #include "qos/kernel/events.h"
 #include "qos/kernel/frames.h"
 #include "qos/kernel/gdt.h"
+#include "qos/kernel/irq.h"
+#include "qos/kernel/pic.h"
 #include "qos/idt.h"
 #include "qos/kernel/kernel_layout.h"
 #include "qos/kernel/module.h"
@@ -262,6 +264,8 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 
 	qos::gdt::init();
 	qos::idt::init();
+	qos::pic::init();	// IRQs to 0x20-0x2F, all masked (Docs/APIC.md, milestone 2)
+	qos::irq::init();
 	qos::syscall::init();
 	qos::symbols::init();
 	qos::paging::init();

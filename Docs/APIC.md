@@ -4,8 +4,10 @@ QOS takes hardware interrupts through the local APIC and the I/O APIC, starting
 with a timer tick and the keyboard. Each milestone below is small, ends in
 something visible at boot, and leaves the system working if we stop there.
 
-Status: milestone 1 done (2026-12-04): `qos::acpi::read_madt` and `qos::apic::init`
-find and map both APICs and print the boot line; interrupts are still off.
+Status: milestones 1 and 2 done (2026-12-04). `qos::acpi::read_madt` and
+`qos::apic::init` find and map both APICs and print the boot line;
+`qos::pic::init` remaps the 8259 to 0x20-0x2F and masks it, and
+`qos::irq` has returning stubs for those vectors. Interrupts are still off.
 
 ## Where QOS stands now
 
@@ -25,7 +27,7 @@ find and map both APICs and print the boot line; interrupts are still off.
 | # | Milestone | Visible result | Changes behaviour? |
 | --- | --- | --- | --- |
 | 1 (done) | APIC found and described | One boot line: LAPIC address and version, I/O APIC address and inputs, number of CPUs | No: read-only |
-| 2 | 8259 out of the way | Remapped to vectors 0x20-0x2F and fully masked; boot unchanged | No: IF stays 0 |
+| 2 (done) | 8259 out of the way | Remapped to vectors 0x20-0x2F and fully masked; boot unchanged | No: IF stays 0 |
 | 3 | First interrupt | LAPIC software-enabled with spurious and error vectors; a self-interrupt is taken and counted: "APIC: self-test ok" | Briefly IF = 1 |
 | 4 | Timer tick | LAPIC timer periodic at about 100 Hz, calibrated against the PIT; "timer: 100 Hz" and a tick count at the end of boot | Yes: IF = 1 in the kernel |
 | 5 | Keyboard | IRQ 1 through the I/O APIC; key presses show on screen | Yes |
