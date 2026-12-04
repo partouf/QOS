@@ -56,13 +56,12 @@ endstruc
 
 
 ;------------------------
-; Writing tables (root.asm, vdir.asm)
+; Writing the root table's core files (root.asm); every other entry is
+; written by tools/qosfs
 ;
 ;   FS_FILE 'name', attributes, sector, span, offset, size
-;   FS_DIR  'name', file table sector
 ;
-; istruc pads the name with zeros and fails if it is too long
-; (12 bytes for files, 14 for directories).
+; istruc pads the name with zeros and fails if it is longer than 12 bytes.
 ;------------------------
 %macro FS_FILE 6
 	istruc FS_FILE_ENTRY
@@ -72,13 +71,6 @@ endstruc
 		at FS_FILE_ENTRY.span,		DB %4
 		at FS_FILE_ENTRY.offset,	DW %5
 		at FS_FILE_ENTRY.size,		DW %6
-	iend
-%endmacro
-
-%macro FS_DIR 2
-	istruc FS_DIR_ENTRY
-		at FS_DIR_ENTRY.name,		DB %1
-		at FS_DIR_ENTRY.file_table_sector, DW %2
 	iend
 %endmacro
 

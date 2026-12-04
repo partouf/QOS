@@ -7,7 +7,13 @@
 # flat binaries. Also written per program: Output/<name>.elf, .map (link
 # map) and .lst (disassembly).
 #
-# Override tools with NASM=..., CXX=..., LD=..., OBJCOPY=..., OBJDUMP=..., STRIP=..., NM=..., CXXFILT=...
+# The image is put together in two steps: the fixed start (boot sector,
+# VDIR and root tables, QCore, QCore2, QKernel) by concatenating parts,
+# then every directory and the other files with tools/qosfs ($QOSFS, not
+# built by this script), which allocates their sectors.
+#
+# Override tools with NASM=..., CXX=..., LD=..., OBJCOPY=..., OBJDUMP=..., STRIP=..., NM=..., CXXFILT=...,
+# QOSFS=... (the qosfs program, default Output/qosfs/qosfs)
 set -e
 
 cd "$(dirname "$0")"
@@ -24,6 +30,17 @@ INC="-iSrc/include/"
 . tools/cxxflags.sh
 
 mkdir -p Output/obj
+
+# tools/qosfs writes the directories and files into the image. It isn't
+# built here: build it with its own CMake files (see tools/qosfs/CMakeLists.txt)
+# or point QOSFS at a built one.
+QOSFS=${QOSFS:-Output/qosfs/qosfs}
+if [ ! -x "$QOSFS" ]; then
+	echo "error: qosfs not found at $QOSFS: build it with" >&2
+	echo "  cmake -S tools/qosfs -B Output/qosfs -G Ninja && cmake --build Output/qosfs" >&2
+	echo "or set QOSFS=path/to/qosfs" >&2
+	exit 1
+fi
 
 # Output/compile_commands.json: every C++ compile of this run, for editors
 # (VS Code's C/C++ extension, clangd). Each .cpp keeps the flags of the
@@ -76,6 +93,7 @@ check_includes $QOS_INCLUDE/modules -- ""
 
 echo Standard prefixed parts
 $NASM $INC Src/boot.asm -o Output/boot.prt
+$NASM $INC Src/vdir.asm -o Output/vdir.prt	# empty: qosfs adds the directories
 
 echo Core
 $NASM $INC Src/Root/corefile.asm -o Output/corefile.prt
@@ -211,13 +229,15 @@ sectors() {
 echo Stage 2
 link_program corestg2 Src/Root/corestg2.asm Src/Root/corestg2.ld Src/cpp/common Src/cpp/stage2
 
-# Stage 2 is the file QCore2. It starts at sector QCORE2_SECTOR, right
-# after QCore (stage 1, sectors 6-7), and is padded to whole sectors.
-# Stage 1 reads it with one BIOS call on cylinder 0, head 0, so it has to
-# end by sector 18; and it is loaded at 0x0A00 and must end before its
-# .rodata/.data are copied to 0x2000 (Src/Root/corestg2.ld). Both allow
-# 11 sectors.
-QCORE2_SECTOR=8
+# Stage 1 is the file QCore, sectors QCORE_SECTOR and the next (1024
+# bytes), right after the root table. Stage 2 is the file QCore2. It
+# starts at sector QCORE2_SECTOR, right after QCore, and is padded to
+# whole sectors. Stage 1 reads it with one BIOS call on cylinder 0, head
+# 0, so it has to end by sector 18 (that would allow 13); and it is
+# loaded at 0x0A00 and must end before its .rodata/.data are copied to
+# 0x2000 (Src/Root/corestg2.ld): 11 sectors, the limit.
+QCORE_SECTOR=4
+QCORE2_SECTOR=$((QCORE_SECTOR + 2))
 QCORE2_MAX_SECTORS=11
 sectors corestg2
 QCORE2_SIZE=$size; QCORE2_SECTORS=$count
@@ -297,95 +317,68 @@ build_program lsacpi Src/user/lsacpi
 cp Src/motd.txt Output/motd.txt.prt
 cp Src/fstest.dat Output/fstest.dat.prt	# bin/fstest writes into it
 
-# The files after QKernel, in this order: place DIRECTORY NAME PART ATTRIBUTE
-# ("" = the root). Each file gets the next free sectors; its FS_FILE line
-# goes into Output/dir_<directory>.inc, from which the directory's file
-# table is assembled below. Names: at most 12 characters (the QOS format);
-# directories: one level, under the root (the VDIR table).
-DIRECTORIES="bin mods etc"
-NEXT_SECTOR=$((QKERNEL_SECTOR + QKERNEL_SECTORS))
-PLACED=""
-: > Output/dir_root.inc
-for directory in $DIRECTORIES; do : > "Output/dir_$directory.inc"; done
-place() {
-	directory=${1:-root}; name=$2; part=$3; attribute=$4
-	if [ ${#name} -gt 12 ]; then
-		echo "error: file name '$name' is longer than 12 characters" >&2
-		exit 1
-	fi
-	sectors "$part"
-	if [ "$size" -gt 65535 ]; then
-		echo "error: $name is $size bytes, the QOS format allows 65535" >&2
-		exit 1
-	fi
-	printf "FS_FILE\t'%s',\t%s,\t%s,\t%s,\t0,\t%s\n" "$name" "$attribute" "$NEXT_SECTOR" "$count" "$size" \
-		>> "Output/dir_$directory.inc"
-	echo "  ${1:+$1/}$name: $size bytes, $count sectors from sector $NEXT_SECTOR"
-	PLACED="$PLACED $part.prt"
-	NEXT_SECTOR=$((NEXT_SECTOR + count))
-}
-
-echo Files
-place bin	Hello		hello		FS_ATTR_EXECUTABLE
-place bin	ls		ls		FS_ATTR_EXECUTABLE
-place bin	motd		motd		FS_ATTR_EXECUTABLE
-place bin	evtest		evtest		FS_ATTR_EXECUTABLE
-place bin	fstest		fstest		FS_ATTR_EXECUTABLE
-place bin	echo		echo		FS_ATTR_EXECUTABLE
-place bin	lsmod		lsmod		FS_ATTR_EXECUTABLE
-place bin	cat		cat		FS_ATTR_EXECUTABLE
-place bin	lsacpi		lsacpi		FS_ATTR_EXECUTABLE
-place mods	testmod		testmod		0
-place mods	fs		fs		0
-place mods	ata		ata		0
-place mods	channels	channels	0
-place mods	serial		serial		0
-place etc	motd.txt	motd.txt	0
-place etc	fstest.dat	fstest.dat	0
-
-# entries DIRECTORY: how many FS_FILE lines it got (at most 25 per table)
-entries() {
-	n=$(grep -c '^FS_FILE' "Output/dir_$1.inc" || true)
-	if [ "$n" -gt 25 ]; then
-		echo "error: $1 has $n files, a QOS file table holds 25" >&2
-		exit 1
-	fi
-	echo "$n"
-}
-
-echo Directory tables
-# bin and mods have their tables in sectors 4 and 5 (part of the fixed
-# start of the disk); the other directories' tables follow the files.
-: > Output/vdir.inc
-TABLES=""
-for directory in $DIRECTORIES; do
-	case $directory in
-	bin)  sector=4 ;;
-	mods) sector=5 ;;
-	*)    sector=$NEXT_SECTOR; NEXT_SECTOR=$((NEXT_SECTOR + 1)); TABLES="$TABLES dir_$directory.prt" ;;
-	esac
-	$NASM $INC -DFILE_COUNT="$(entries "$directory")" -DENTRIES="\"Output/dir_$directory.inc\"" \
-		Src/filetable.asm -o "Output/dir_$directory.prt"
-	printf "FS_DIR\t'%s',\t%s\n" "$directory" "$sector" >> Output/vdir.inc
-	echo "  $directory: file table in sector $sector"
-done
-$NASM $INC -DDIRECTORY_COUNT="$(echo $DIRECTORIES | wc -w)" -DVDIR_ENTRIES='"Output/vdir.inc"' \
-	Src/vdir.asm -o Output/vdir.prt
-
 echo Root directory
 $NASM $INC \
+	-DQCORE_SECTOR=$QCORE_SECTOR \
 	-DQCORE2_SECTOR=$QCORE2_SECTOR -DQCORE2_SECTORS=$QCORE2_SECTORS -DQCORE2_SIZE=$QCORE2_SIZE \
 	-DQKERNEL_SECTOR=$QKERNEL_SECTOR -DQKERNEL_SECTORS=$QKERNEL_SECTORS -DQKERNEL_SIZE=$QKERNEL_SIZE \
-	-DROOT_COUNT="$(entries root)" -DROOT_ENTRIES='"Output/dir_root.inc"' \
 	Src/root.asm -o Output/root.prt
 
 # The compile database (see record_compile): the entries without the last comma
 { echo "["; sed '$ s/,$//' "$COMPILE_DB"; echo "]"; } > Output/compile_commands.json
 
 echo Combine parts
-cd Output
+# The fixed start: everything the boot sector and stage 1 read by sector
+cat Output/boot.prt Output/vdir.prt Output/root.prt Output/corefile.prt Output/corestg2.prt Output/qkernel.prt \
+	> Output/qos.img
+if [ $(( $(wc -c < Output/qos.img) / 512 )) != $((QKERNEL_SECTOR + QKERNEL_SECTORS - 1)) ]; then
+	echo "error: the fixed start of the image doesn't end where QKernel does" >&2
+	exit 1
+fi
+
+# The rest through qosfs, in this order: first the directories (bin and
+# mods get their tables right after QKernel), then the files, each in the
+# next free sectors (--grow: qos.img is exactly as long as it needs to be).
+# qosfs checks names (12 characters, directories 14), 25 entries per
+# table and 65535 bytes per file.
+echo Files
+DIRECTORIES="bin mods etc"
+# (its output indented; sh has no pipefail, so the status is kept by hand)
+qosfs() {
+	qosfs_output=$("$QOSFS" Output/qos.img "$@" 2>&1) || {
+		echo "$qosfs_output" >&2
+		echo "error: qosfs $*" >&2
+		exit 1
+	}
+	echo "$qosfs_output" | sed 's/^/  /'
+}
+# put PATH PART [-x]: Output/PART.prt as file PATH (-x: executable)
+put() {
+	qosfs put $3 "Output/$2.prt" "$1" --grow
+}
 # shellcheck disable=SC2086
-cat boot.prt vdir.prt root.prt dir_bin.prt dir_mods.prt corefile.prt corestg2.prt qkernel.prt $PLACED $TABLES > qos.img
-cp qos.img floppy.img
-truncate -s 1474560 floppy.img
-cd ..
+qosfs mkdir $DIRECTORIES --grow
+put bin/Hello		hello		-x
+put bin/ls		ls		-x
+put bin/motd		motd		-x
+put bin/evtest		evtest		-x
+put bin/fstest		fstest		-x
+put bin/echo		echo		-x
+put bin/lsmod		lsmod		-x
+put bin/cat		cat		-x
+put bin/lsacpi		lsacpi		-x
+put mods/testmod	testmod
+put mods/fs		fs
+put mods/ata		ata
+put mods/channels	channels
+put mods/serial		serial
+put etc/motd.txt	motd.txt
+put etc/fstest.dat	fstest.dat
+qosfs check
+
+if [ "$(wc -c < Output/qos.img)" -gt 1474560 ]; then
+	echo "error: Output/qos.img is larger than a 1.44MB floppy" >&2
+	exit 1
+fi
+cp Output/qos.img Output/floppy.img
+truncate -s 1474560 Output/floppy.img
