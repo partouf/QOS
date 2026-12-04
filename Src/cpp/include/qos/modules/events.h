@@ -12,8 +12,9 @@
 //
 // An event is a notification, not data: it says what changed (topic, key,
 // kind, a range first/count whose meaning belongs to the topic) and the
-// reader reads the state itself. Identical events still waiting in a
-// mailbox are merged. A full mailbox drops events and then gives one LOST:
+// reader reads the state itself. An event identical to the newest one
+// waiting in the mailbox is merged with it; events never change order (A,
+// B, A arrives as A, B, A). A full mailbox drops events and then gives one LOST:
 // check everything again. When a topic goes (a program that created it
 // ends), its subscribers get CLOSED, and nothing more comes from it.
 //

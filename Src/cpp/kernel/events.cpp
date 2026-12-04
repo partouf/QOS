@@ -89,14 +89,13 @@ void release_slot(Slot &slot)
 	++slot.generation;
 }
 
-// Into the mailbox: merged with an identical event still waiting; dropped
-// (LOST) if the mailbox is full
+// Into the mailbox: merged only with the newest waiting event if it is
+// identical (a repeat right after itself), so events never change order;
+// dropped (LOST) if the mailbox is full
 void deliver(Mailbox &mailbox, const Event &event)
 {
-	for (std::uint32_t i = 0; i < mailbox.count; ++i) {
-		if (mailbox.events[(mailbox.head + i) % MAILBOX_SIZE] == event) {
-			return;
-		}
+	if (mailbox.count != 0 && mailbox.events[(mailbox.head + mailbox.count - 1) % MAILBOX_SIZE] == event) {
+		return;
 	}
 	if (mailbox.count == MAILBOX_SIZE) {
 		mailbox.lost = true;

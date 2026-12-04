@@ -97,6 +97,11 @@ int main()
 	qos::user::publish(events::Event{a, 5, 1, 9, 1});
 	qos::user::publish(events::Event{a, 5, 1, 9, 1});
 	check("identical events merged"sv, receive_matches(a, 5, 1, 9) && receive_none());
+	qos::user::publish(events::Event{a, 5, 1, 9, 1});
+	qos::user::publish(events::Event{a, 5, 2, 9, 1});
+	qos::user::publish(events::Event{a, 5, 1, 9, 1});
+	check("A, B, A kept in order"sv, receive_matches(a, 5, 1, 9) && receive_matches(a, 5, 2, 9)
+		&& receive_matches(a, 5, 1, 9) && receive_none());
 	for (std::uint32_t i = 0; i < 40; ++i) {
 		qos::user::publish(events::Event{a, 6, 1, i, 1});
 	}
