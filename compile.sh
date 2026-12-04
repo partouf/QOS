@@ -25,6 +25,21 @@ INC="-iSrc/include/"
 
 mkdir -p Output/obj
 
+# Output/compile_commands.json: every C++ compile of this run, for editors
+# (VS Code's C/C++ extension, clangd). Each .cpp keeps the flags of the
+# part it was first compiled for (common files: stage 2's). Written at the
+# end, from the entries record_compile collects.
+COMPILE_DB=Output/obj/compile_commands.part
+: > "$COMPILE_DB"
+# record_compile SOURCE OBJECT COMPILER-ARGUMENT...
+record_compile() {
+	src=$1; obj=$2; shift 2
+	grep -qF "\"file\": \"$ROOT/$src\"" "$COMPILE_DB" && return 0
+	# shellcheck disable=SC2116,SC2086
+	printf '  {"directory": "%s", "file": "%s", "output": "%s", "command": "%s"},\n' \
+		"$ROOT" "$ROOT/$src" "$ROOT/$obj" "$(echo $CXX "$@" -c "$src" -o "$obj")" >> "$COMPILE_DB"
+}
+
 # The headers in Src/cpp/include/qos/ are divided by who may use them:
 #   qos/          the basics (qos.h, memory.h, string.h, io.h, cpuid.h, vga.h, uart.h, idt.h)
 #   qos/abi/      contracts between two sides (boot_info, arguments, syscall, module_api)
@@ -89,6 +104,8 @@ link_program() {
 			obj="Output/obj/$name/$(basename "${src%.cpp}").o"
 			# shellcheck disable=SC2086
 			$CXX -c ${COMPILE_FLAGS:-$QOS_FLAGS} $COMPILE_EXTRA $CXXFLAGS "$src" -o "$obj"
+			# shellcheck disable=SC2086
+			record_compile "$src" "$obj" ${COMPILE_FLAGS:-$QOS_FLAGS} $COMPILE_EXTRA $CXXFLAGS
 			objs="$objs $obj"
 		done
 	done
@@ -168,6 +185,8 @@ link_module() {
 		obj="Output/obj/$name/$(basename "${src%.cpp}").o"
 		# shellcheck disable=SC2086
 		$CXX -c $QOS_FLAGS -fPIE $CXXFLAGS "$src" -o "$obj"
+		# shellcheck disable=SC2086
+		record_compile "$src" "$obj" $QOS_FLAGS -fPIE $CXXFLAGS
 		objs="$objs $obj"
 	done
 	# shellcheck disable=SC2086
@@ -359,6 +378,9 @@ $NASM $INC \
 	-DQKERNEL_SECTOR=$QKERNEL_SECTOR -DQKERNEL_SECTORS=$QKERNEL_SECTORS -DQKERNEL_SIZE=$QKERNEL_SIZE \
 	-DROOT_COUNT="$(entries root)" -DROOT_ENTRIES='"Output/dir_root.inc"' \
 	Src/root.asm -o Output/root.prt
+
+# The compile database (see record_compile): the entries without the last comma
+{ echo "["; sed '$ s/,$//' "$COMPILE_DB"; echo "]"; } > Output/compile_commands.json
 
 echo Combine parts
 cd Output

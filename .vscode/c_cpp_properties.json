@@ -1,16 +1,25 @@
 {
     "configurations": [
         {
-            "name": "Linux",
+            "name": "QOS",
+            "compileCommands": "${workspaceFolder}/Output/compile_commands.json",
+            "compilerPath": "/opt/compiler-explorer/gcc-14.2.0/bin/g++",
+            "compilerArgs": [
+                "-m32",
+                "-march=i686",
+                "-masm=intel",
+                "-fno-exceptions",
+                "-fno-rtti"
+            ],
             "includePath": [
-                "${workspaceFolder}/**",
-                "${workspaceFolder}/Src/cpp/include"
+                "${workspaceFolder}/Src/cpp/include",
+                "${workspaceFolder}/Src/user/include",
+                "${workspaceFolder}/third_party/fmt/include"
             ],
             "defines": [],
-            "compilerPath": "/usr/bin/gcc",
             "cStandard": "gnu17",
-            "cppStandard": "gnu++17",
-            "intelliSenseMode": "linux-gcc-x64"
+            "cppStandard": "c++26",
+            "intelliSenseMode": "linux-gcc-x86"
         }
     ],
     "version": 4
