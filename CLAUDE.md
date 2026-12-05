@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-QOS is a hobby x86 operating system (c. 2004, originally all NASM), now mostly freestanding C++26. It boots from a 1.44MB floppy image (or as an IDE disk): boot sector and stage 1 in NASM, stage 2 (C++, protected mode, loads the boot files through the BIOS), then QKernel at 1MB: paging, ring 3 programs (ELF, hosted C++ with QOS's own runtime), ring 0 modules (relocatable ELF, exports called by programs and other modules), events, the APIC with a timer and the keyboard. Some comments and strings are in Dutch.
+QOS is a hobby x86 operating system (c. 2004, originally all NASM), now mostly freestanding C++26. It boots as an IDE disk (the 1.44MB image `Output/floppy.img`; booting it as a floppy is no longer supported): boot sector and stage 1 in NASM, stage 2 (C++, protected mode, loads QKernel and the modules `ata` and `fs` through the BIOS), then QKernel at 1MB, which loads the other modules and the programs from the disk through `fs` (so only an IDE boot has programs): paging, ring 3 programs (ELF, hosted C++ with QOS's own runtime), ring 0 modules (relocatable ELF, exports called by programs and other modules), events, the APIC with a timer and the keyboard. Some comments and strings are in Dutch.
 
 Reference documentation, read the part you work on:
 
@@ -45,16 +45,16 @@ Tools: `nasm` is not on `PATH` (default `/opt/compiler-explorer/nasm-2.16.01/bin
    | the interface of a QKernel module (`qos/modules/events.h`, `debug.h`, `programs.h`, `modules.h`, `acpi.h`) | `./build.sh kernel` plus the modules and programs that include it |
    | `Src/user/runtime/`, `Src/user/include/`, `Src/user/user.ld`, `qos/user/`, `third_party/fmt/` | `./build.sh programs` |
    | `Src/motd.txt`, `Src/fstest.dat` | `./build.sh data` (puts them back as in `Src/`: the motd counter starts over) |
-   | anything else: `Src/cpp/common/`, the basic headers `qos/*.h`, `qos/abi/`, `qos/storage/`, `Src/cpp/stage2/`, NASM (`Src/*.asm`, `Src/Root/`, `Src/include/`), linker scripts, `tools/cxxflags.sh`, `tools/build_lib.sh`, `compile.sh`, `BOOT_FILES` | `./compile.sh` |
+   | anything else: `Src/cpp/common/`, the basic headers `qos/*.h`, `qos/abi/`, `qos/storage/`, `Src/cpp/stage2/`, NASM (`Src/*.asm`, `Src/Root/`, `Src/include/`), linker scripts, `tools/cxxflags.sh`, `tools/build_lib.sh`, `compile.sh` | `./compile.sh` |
 
-   A new module: add it to `MODULES` and `build_module` in `tools/build_lib.sh`, then `./build.sh NAME`. A new program: add it to `PROGRAMS` and to `BOOT_FILES` (`qos/abi/boot_info.h`, stage 2), so `./compile.sh`.
+   A new module: add it to `MODULES` and `build_module` in `tools/build_lib.sh`, then `./build.sh NAME`. A new program: add it to `PROGRAMS`, then `./build.sh NAME` (QKernel reads it from the disk).
 2. If `build.sh` ends with "The exports of ... changed", also rebuild what imports them (`./build.sh modules programs`, or `./compile.sh`).
-3. Test: boot with `./run.sh --headless FILE` (floppy) and/or `--ide`, read `serial.log`. For a fresh image, copy `Output/reference/*.img` (kept by every `./compile.sh`; `TEST_BUILD=1 ./compile.sh` when test code is in it) back to `Output/` and `./build.sh` what changed since, instead of a full build. Temporary test runs go into `mods/startup` (`./build.sh startup`), and are taken out again afterwards (`./build.sh startup` once more).
+3. Test: boot with `./run.sh --headless FILE` (an IDE disk), read `serial.log`. For a fresh image, copy `Output/reference/*.img` (kept by every `./compile.sh`; `TEST_BUILD=1 ./compile.sh` when test code is in it) back to `Output/` and `./build.sh` what changed since, instead of a full build. Temporary test runs go into `mods/startup` (`./build.sh startup`), and are taken out again afterwards (`./build.sh startup` once more).
 4. Before a commit, run `./compile.sh` once: fresh images, `Output/compile_commands.json` (which `build.sh` doesn't rewrite) and the final check that everything still builds together.
 
 ## Running
 
-`./run.sh` boots `Output/floppy.img` in QEMU with KVM and 4 processors (`SMP=1` for one: then no program runs, since programs only run on the APs); `--ide` boots it as an IDE disk (the module `ata` then finds it and files can be written), `--headless FILE` boots without a window, waits `WAIT` seconds, saves a screenshot and quits (`KEYS="h i ret"` types keys first), `IMG=path` boots another image, `--gdb` waits for gdb. COM1 goes to `serial.log` (everything on the screen from stage 2 on): read it to check a run. The expected output and the rest: `Docs/Running.md`. Under KVM, `-cpu` only changes CPUID, and QEMU's TCG doesn't check segment limits.
+`./run.sh` boots `Output/floppy.img` as an IDE disk in QEMU with KVM and 4 processors (`SMP=1` for one: then no program runs, since programs only run on the APs); `--floppy` boots it as a floppy (unsupported: no modules but `ata`, no programs), `--headless FILE` boots without a window, waits `WAIT` seconds, saves a screenshot and quits (`KEYS="h i ret"` types keys first), `IMG=path` boots another image, `--gdb` waits for gdb. COM1 goes to `serial.log` (everything on the screen from stage 2 on): read it to check a run. The expected output and the rest: `Docs/Running.md`. Under KVM, `-cpu` only changes CPUID, and QEMU's TCG doesn't check segment limits.
 
 ## Rules
 

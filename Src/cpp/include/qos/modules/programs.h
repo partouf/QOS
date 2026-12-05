@@ -55,7 +55,7 @@ enum class IfNoFreeCore : std::uint32_t {
 };
 
 // programs::run(if_no_free_core, name, arguments, redirect, append) ->
-// starts the program name (a boot file, "bin/ls") in ring 3 on a free AP
+// starts the program name (a file on the disk, "bin/ls") in ring 3 on a free AP
 // and returns its number right away, without waiting for it; FAILED if it
 // couldn't start (QKernel prints why). When it exits, QKernel prints its
 // exit code and ENDED goes out on TOPIC. if_no_free_core: an IfNoFreeCore

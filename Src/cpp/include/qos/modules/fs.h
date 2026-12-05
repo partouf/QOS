@@ -11,9 +11,9 @@
 // module writes go into a std::span<char> that the kernel has checked the
 // program may write.
 //
-// The files are those of the first ATA disk (through the module ata), or,
-// without one (booted from a floppy), the boot files stage 2 loaded, which
-// are read-only. Paths are "name" (the root) or "directory/name": "bin/ls".
+// The files are those of the first ATA disk (through the module ata);
+// without one the module isn't installed. Paths are "name" (the root) or
+// "directory/name": "bin/ls".
 
 #include <cstdint>
 #include <span>
@@ -49,8 +49,8 @@ std::uint32_t read(std::string_view path, std::uint32_t offset, std::span<char> 
 // contiguous), so it can grow up to the end of its last sector (and 65535
 // bytes): fewer bytes are written there, 0 from there on. Writing past the
 // size makes the file grow. NO_SIZE if there is no such file, offset is
-// past its size (no holes), it is a core file (QCore, QCore2, QKernel), the
-// files are the boot files (no disk: read-only) or the disk fails. When it
+// past its size (no holes), it is a core file (QCore, QCore2, QKernel) or
+// the disk fails. When it
 // returns, the data and the new size are on the medium (the data written
 // first). Stateless like read().
 std::uint32_t write(std::string_view path, std::uint32_t offset, std::span<const char> data);

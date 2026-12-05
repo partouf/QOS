@@ -261,8 +261,9 @@ build_program() {
 }
 
 # The programs (Src/user/NAME, file bin/NAME, executable). To add one:
-# its name here (and to BOOT_FILES in qos/abi/boot_info.h).
-PROGRAMS="hello ls motd evtest fstest echo lsmod cat lsacpi typing"
+# its name here, then ./build.sh NAME (QKernel reads programs from the
+# disk through the module fs).
+PROGRAMS="hello ls motd evtest fstest echo lsmod cat lsacpi typing primes"
 # program_file NAME: its name in bin (hello is bin/Hello)
 program_file() {
 	case $1 in

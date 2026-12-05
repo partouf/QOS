@@ -77,33 +77,6 @@ std::uintptr_t load_boot_file(qos::storage::QosFs &fs, const std::string_view pa
 	return address + (file.size + PAGE - 1) / PAGE * PAGE;
 }
 
-// Load the files of qos::BOOT_FILES that exist ("directory/": every file
-// in it), one after another from FILES_ADDRESS, each on a new page, and
-// list them in boot_info
-void load_boot_files(qos::storage::QosFs &fs)
-{
-	std::uintptr_t address = qos::FILES_ADDRESS;
-	boot_info.file_count = 0;
-	for (const auto path : qos::BOOT_FILES) {
-		if (!path.ends_with('/')) {
-			address = load_boot_file(fs, path, address);
-			continue;
-		}
-		const auto directory = path.substr(0, path.size() - 1);
-		qos::storage::fs::FileEntry file_entry;
-		for (std::uint32_t index = 0; fs.file_entry(directory, index, file_entry); ++index) {
-			char file_path[sizeof(qos::BootFile::path)];
-			const auto name = file_entry.name_view();
-			if (path.size() + name.size() > sizeof(file_path)) {
-				continue;
-			}
-			memcpy(file_path, path.data(), path.size());
-			memcpy(file_path + path.size(), name.data(), name.size());
-			address = load_boot_file(fs, std::string_view{file_path, path.size() + name.size()}, address);
-		}
-	}
-}
-
 // Load QKernel to QKERNEL_ADDRESS and jump to it; returns only on failure
 void start_kernel(const std::uint8_t boot_drive)
 {
@@ -127,7 +100,12 @@ void start_kernel(const std::uint8_t boot_drive)
 	vga_printhex(file.size, 4);
 	vga_println(" bytes"sv);
 
-	load_boot_files(fs);
+	// The modules it takes to read the disk; QKernel loads everything else
+	// through them
+	boot_info.file_count = 0;
+	auto address = qos::FILES_ADDRESS;
+	address = load_boot_file(fs, "mods/ata"sv, address);
+	load_boot_file(fs, "mods/fs"sv, address);
 
 	read_memory_map(boot_info);
 	boot_info.magic = qos::BootInfo::MAGIC;

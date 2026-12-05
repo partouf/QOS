@@ -1,8 +1,8 @@
-// Running a boot file as a program, with arguments and redirected
+// Running a program from the disk (through the module fs), with arguments and redirected
 // standard streams (see qos/kernel/programs.h): what kernel_main and the
 // export programs::run (the module startup) use
 #include "qos/kernel/programs.h"
-#include "qos/kernel/boot_files.h"
+#include "qos/kernel/files.h"
 #include "qos/kernel/cpu.h"
 #include "qos/kernel/program.h"
 #include "qos/kernel/screen.h"
@@ -10,6 +10,7 @@
 #include "qos/kernel/usermode.h"
 #include "qos/abi/syscall.h"
 #include "qos/modules/channels.h"
+#include "qos/memory.h"
 #include "qos/vga.h"
 
 #include <atomic>
@@ -60,6 +61,7 @@ bool connect_channels(const std::string_view name, const program::Program &progr
 // the entry is reused for a new program when there is no free one, oldest
 // first)
 constexpr std::uint32_t PROGRAMS = 16;
+constexpr std::uint32_t MAX_NAME = 48;
 
 enum class ProgramState : std::uint8_t {
 	FREE,
@@ -70,7 +72,8 @@ enum class ProgramState : std::uint8_t {
 
 struct ProgramEntry {
 	program::Program program;
-	std::string_view name;	// the boot file's path: lives as long as the kernel
+	char name[MAX_NAME];	// its path, copied: the caller's text may be gone when it ends
+	std::uint32_t name_length;
 	std::uint32_t cpu;	// where it runs or ran
 	std::uint32_t exit_code;
 	std::uint32_t started;	// order of start (oldest finished entry is reused first)
@@ -95,7 +98,7 @@ QOS_CALL void run_on_this_core(void *argument)
 	program::end(entry.program, entry.exit_code);
 	{
 		const screen::Line line;
-		vga_print(entry.name);
+		vga_print(std::string_view{entry.name, entry.name_length});
 		vga_print(" exited with 0x"sv);
 		vga_printhex(entry.exit_code, 8);
 		vga_putchar('\n');
@@ -138,10 +141,9 @@ bool is_on_boot_processor()
 }
 
 // Load the program into an entry and start it on core; its number or ERROR
-std::uint32_t load_and_start(cpu::Cpu &core, const BootFile &file,
+std::uint32_t load_and_start(cpu::Cpu &core, const std::string_view name, const std::span<const char> image,
 	const std::span<const std::string_view> arguments, const Redirect &redirect)
 {
-	const auto name = file.path_view();
 	if (!usermode::prepare(core.number)) {
 		print_line(name, ": no kernel stack for its processor"sv);
 		return syscall::ERROR;
@@ -153,7 +155,7 @@ std::uint32_t load_and_start(cpu::Cpu &core, const BootFile &file,
 	}
 	program::Program program;
 	program::Failure failure;
-	if (!program::load(reinterpret_cast<const void *>(file.address), file.size, name,
+	if (!program::load(image.data(), image.size(), name,
 		arguments, program, failure)) {
 		if (failure.arguments_too_big) {
 			print_line(name, ": arguments too big"sv);
@@ -169,7 +171,8 @@ std::uint32_t load_and_start(cpu::Cpu &core, const BootFile &file,
 		return syscall::ERROR;
 	}
 	entry->program = program;
-	entry->name = name;
+	entry->name_length = name.size() < MAX_NAME ? name.size() : MAX_NAME;
+	memcpy(entry->name, name.data(), entry->name_length);
 	entry->cpu = core.number;
 	entry->exit_code = 0;
 	entry->started = ++starts;
@@ -199,12 +202,12 @@ QOS_CALL std::uint32_t run(const ::programs::IfNoFreeCore if_no_free_core, const
 	if (!run_detail::is_on_boot_processor()) {
 		return syscall::ERROR;
 	}
-	const auto *file = boot_files::find(name);
-	if (file == nullptr) {
+	::fs::Entry file;
+	if (!files::status(name, file) || file.type != ::fs::Type::REGULAR) {
 		run_detail::print_line("No "sv, name);
 		return syscall::ERROR;
 	}
-	if (!file->executable) {
+	if ((file.flags & ::fs::EXECUTABLE) == 0) {
 		run_detail::print_line(name, ": not executable"sv);
 		return syscall::ERROR;
 	}
@@ -216,7 +219,13 @@ QOS_CALL std::uint32_t run(const ::programs::IfNoFreeCore if_no_free_core, const
 			: ": no free processor to run on"sv);
 		return syscall::ERROR;
 	}
-	const auto number = run_detail::load_and_start(*core, *file, arguments, redirect);
+	const auto image = files::read_whole(name);	// QKernel's file buffer: until the next read, program::load copies it
+	if (image.empty()) {
+		run_detail::print_line(name, ": can't be read"sv);
+		cpu::release(*core);
+		return syscall::ERROR;
+	}
+	const auto number = run_detail::load_and_start(*core, name, image, arguments, redirect);
 	if (number == syscall::ERROR) {
 		cpu::release(*core);
 	}

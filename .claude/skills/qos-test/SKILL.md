@@ -20,7 +20,7 @@ description: Test a change to QOS (kernel, module, program, boot code) by buildi
    WAIT=5 ./run.sh --headless "$SCRATCH/out.ppm" > /dev/null
    tr -d '\r' < serial.log | grep -E "exited|EXCEPTION|UNEXPECTED|your text"
    ```
-   - `--ide` boots the image as a hard disk: needed for anything that writes files (`fs::write`, `bin/motd`'s counter, `bin/fstest`). Writes change `Output/floppy.img`; boot a copy (`IMG=copy.img`) to keep it fresh. `bin/fstest` needs a fresh image.
+   - `./run.sh` boots the image as an IDE disk (the only supported way: QKernel loads modules and programs from the disk). Programs that write files (`fs::write`, `bin/motd`'s counter, `bin/fstest`) change `Output/floppy.img`; boot a copy (`IMG=copy.img`) to keep it fresh. `bin/fstest` needs a fresh image, and nothing else writing `etc/motd.txt` at the same time (`bin/motd`).
    - **A fresh image without a full build:** every `./compile.sh` keeps a copy of both images in `Output/reference/`. Start again from it with `cp Output/reference/qos.img Output/reference/floppy.img Output/`, then `./build.sh PART` for what changed since. Never copy `qos.img` over `floppy.img` (`floppy.img` is padded to 1.44MB, `qos.img` isn't: the disk would shrink). A full build with temporary test code in it: `TEST_BUILD=1 ./compile.sh`, so the reference stays clean.
    - The normal boot ends with `bin/typing`, which waits 30 s for a key (then goes on); `KEYS="h i ret"` types keys before the screenshot (`spc`, `backspace`, `esc`, `shift-a`: QEMU `sendkey` names), e.g. to play it; `-smp 2`, `-cpu host` (NX, TSC-deadline) or `-cpu qemu64,-apic` go after the options.
    - "no screenshot: QEMU stopped early" is usually a triple fault.

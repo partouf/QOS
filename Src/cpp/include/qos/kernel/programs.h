@@ -23,7 +23,7 @@ struct Redirect {
 	bool append = true;
 };
 
-// Load the program name (a boot file) and start it in ring 3 on a free AP,
+// Load the program name (a file on the disk) and start it in ring 3 on a free AP,
 // with these arguments (copied onto its stack; the program also gets name)
 // and its standard streams led where redirect says; doesn't wait for it.
 // if_no_free_core: what to do when every AP is busy (DONT_RUN: ERROR;

@@ -4,6 +4,7 @@
 #include "qos/kernel/apic.h"
 #include "qos/kernel/keyboard.h"
 #include "qos/kernel/screen.h"
+#include "qos/kernel/files.h"
 #include "qos/kernel/serial_port.h"
 #include "qos/kernel/smp.h"
 #include "qos/abi/boot_info.h"
@@ -11,7 +12,6 @@
 #include "qos/kernel/debug.h"
 #include "qos/kernel/modules.h"
 #include "qos/kernel/programs.h"
-#include "qos/kernel/boot_files.h"
 #include "qos/kernel/events.h"
 #include "qos/kernel/frames.h"
 #include "qos/kernel/gdt.h"
@@ -27,6 +27,7 @@
 #include "qos/kernel/symbols.h"
 #include "qos/abi/syscall.h"
 #include "qos/uart.h"
+#include "qos/memory.h"
 #include "qos/vga.h"
 
 #include <cstdint>
@@ -88,11 +89,11 @@ enum class Install : std::uint8_t {
 // module that is registered stays loaded (its symbols are permanent); one
 // that is refused is unloaded again. For UNRESOLVED, unresolved names the
 // import.
-Install install_module(const qos::BootFile &file, qos::symbols::Unresolved &unresolved)
+Install install_module(const std::span<const char> image, qos::symbols::Unresolved &unresolved)
 {
 	qos::module::Module module;
 	unresolved.length = 0;
-	if (!qos::module::load(reinterpret_cast<const void *>(file.address), file.size, module, unresolved)) {
+	if (image.empty() || !qos::module::load(image.data(), image.size(), module, unresolved)) {
 		return unresolved.length != 0 ? Install::UNRESOLVED : Install::REFUSED;
 	}
 	const auto *info = qos::module::describe(module);
@@ -110,47 +111,115 @@ Install install_module(const qos::BootFile &file, qos::symbols::Unresolved &unre
 	return Install::INSTALLED;
 }
 
-// Install every boot file in mods/ (stage 2 loads that whole directory).
-// A module's imports must be installed before it: one that imports from a
-// module not installed yet is tried again after the others, until a round
-// installs nothing more; what is left then is reported with its import.
-// An unresolved import is found before module area is reserved, so the
-// retries cost no address space.
-void install_modules()
+// A module file to install: its path; where its image comes from: memory
+// (what stage 2 loaded) or the disk (through the module fs)
+struct ModuleFile {
+	char path[sizeof(qos::BootFile::path)];
+	std::uint32_t path_length;
+	const qos::BootFile *loaded;	// nullptr: read it from the disk
+	bool pending;
+
+	std::string_view path_view() const { return {path, path_length}; }
+};
+
+std::span<const char> image_of(const ModuleFile &file)
 {
-	constexpr std::string_view MODULES_DIRECTORY = "mods/";
-	bool pending[qos::BootInfo::FILES_MAX] = {};
-	for (std::uint32_t i = 0; i < boot_info.file_count; ++i) {
-		pending[i] = boot_info.files[i].path_view().starts_with(MODULES_DIRECTORY);
+	if (file.loaded != nullptr) {
+		return {reinterpret_cast<const char *>(file.loaded->address), file.loaded->size};
 	}
+	return qos::files::read_whole(file.path_view());
+}
+
+// Install these, in rounds: a module's imports must be installed before it,
+// so one that imports from a module not installed yet is tried again after
+// the others, until a round installs nothing more; what is left then is
+// reported with its import. An unresolved import is found before module
+// area is reserved, so the retries cost no address space.
+void install_in_rounds(ModuleFile *modules, const std::uint32_t count)
+{
 	qos::symbols::Unresolved unresolved;
 	bool installed_any = true;
 	while (installed_any) {
 		installed_any = false;
-		for (std::uint32_t i = 0; i < boot_info.file_count; ++i) {
-			if (!pending[i]) {
+		for (std::uint32_t i = 0; i < count; ++i) {
+			if (!modules[i].pending) {
 				continue;
 			}
-			const auto result = install_module(boot_info.files[i], unresolved);
+			const auto result = install_module(image_of(modules[i]), unresolved);
 			if (result == Install::UNRESOLVED) {
 				continue;	// perhaps after the others
 			}
-			pending[i] = false;
+			modules[i].pending = false;
 			installed_any = installed_any || result == Install::INSTALLED;
 			if (result == Install::REFUSED) {
-				vga_print(boot_info.files[i].path_view());
+				vga_print(modules[i].path_view());
 				vga_println(": not installed"sv);
 			}
 		}
 	}
-	for (std::uint32_t i = 0; i < boot_info.file_count; ++i) {
-		if (pending[i]) {
-			install_module(boot_info.files[i], unresolved);	// once more: the name of its import
-			vga_print(boot_info.files[i].path_view());
+	for (std::uint32_t i = 0; i < count; ++i) {
+		if (modules[i].pending) {
+			install_module(image_of(modules[i]), unresolved);	// once more: the name of its import
+			vga_print(modules[i].path_view());
 			vga_print(": not installed, unresolved import "sv);
 			vga_println(unresolved.view());
 		}
 	}
+}
+
+bool set_path(ModuleFile &file, const std::string_view directory, const std::string_view name)
+{
+	if (directory.size() + name.size() > sizeof(file.path)) {
+		return false;
+	}
+	memcpy(file.path, directory.data(), directory.size());
+	memcpy(file.path + directory.size(), name.data(), name.size());
+	file.path_length = directory.size() + name.size();
+	return true;
+}
+
+// First the modules stage 2 loaded (mods/ata and mods/fs: what it takes to
+// read the disk), then every other file of mods/ on the disk, through fs
+void install_modules()
+{
+	constexpr std::string_view MODULES_DIRECTORY = "mods/";
+	constexpr std::uint32_t MAX_MODULES = 32;
+	ModuleFile modules[MAX_MODULES];
+	std::uint32_t count = 0;
+	for (std::uint32_t i = 0; i < boot_info.file_count && count < MAX_MODULES; ++i) {
+		const auto path = boot_info.files[i].path_view();
+		if (path.starts_with(MODULES_DIRECTORY)) {
+			auto &file = modules[count++];
+			set_path(file, path, ""sv);
+			file.loaded = &boot_info.files[i];
+			file.pending = true;
+		}
+	}
+	install_in_rounds(modules, count);
+	if (!qos::files::available()) {
+		vga_println("No fs (mods/fs): no modules or programs from the disk"sv);
+		return;
+	}
+
+	const auto loaded_count = count;
+	::fs::Entry entry;
+	for (std::uint32_t index = 0; count < MAX_MODULES && qos::files::entry("mods"sv, index, entry); ++index) {
+		const auto name = std::string_view{entry.name, entry.name_length < sizeof(entry.name) ? entry.name_length : sizeof(entry.name)};
+		auto &file = modules[count];
+		if (entry.type != ::fs::Type::REGULAR || !set_path(file, MODULES_DIRECTORY, name)) {
+			continue;
+		}
+		bool already = false;
+		for (std::uint32_t i = 0; i < loaded_count; ++i) {
+			already = already || modules[i].path_view() == file.path_view();
+		}
+		if (!already) {
+			file.loaded = nullptr;
+			file.pending = true;
+			++count;
+		}
+	}
+	install_in_rounds(modules + loaded_count, count - loaded_count);
 }
 
 // The boot sequence: the module startup's export startup::run() (a direct
@@ -199,19 +268,6 @@ void print_disks()
 
 using namespace qos::kernel::detail;
 
-namespace qos::boot_files {
-
-QOS_CALL const BootFile *find(const std::string_view path)
-{
-	for (std::uint32_t i = 0; i < boot_info.file_count && i < BootInfo::FILES_MAX; ++i) {
-		if (boot_info.files[i].path_view() == path) {
-			return &boot_info.files[i];
-		}
-	}
-	return nullptr;
-}
-
-} // namespace qos::boot_files
 
 
 QOS_C_CALL void kernel_main(const qos::BootInfo *info)
