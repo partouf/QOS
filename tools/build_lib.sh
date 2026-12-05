@@ -164,7 +164,8 @@ import_library() {
 # .cpp file), plus its own copy of
 # memcpy/memcmp/... (Src/cpp/common/memory.cpp: g++ and the standard
 # headers call them, e.g. std::string_view's ==) and of std::terminate /
-# __cxa_pure_virtual (cxxabi.cpp: e.g. string_view::substr's range check), compiled
+# __cxa_pure_virtual (cxxabi.cpp: e.g. string_view::substr's range check) and
+# of qos::SpinLock (spinlock.cpp; ld drops it where unused), compiled
 # position-independent (-fPIE) and linked as a self-contained PIE (no libraries, entry
 # qos_module), stripped to Output/NAME.prt. QKernel's loader
 # (qos::module) relocates it. A module that uses another module's exports
@@ -180,7 +181,7 @@ link_module() {
 	for source in "$@"; do
 		if [ -d "$source" ]; then sources="$sources $source/*.cpp"; else sources="$sources $source"; fi
 	done
-	for src in $sources Src/cpp/common/memory.cpp Src/cpp/common/cxxabi.cpp; do
+	for src in $sources Src/cpp/common/memory.cpp Src/cpp/common/cxxabi.cpp Src/cpp/common/spinlock.cpp; do
 		obj="Output/obj/$name/$(basename "${src%.cpp}").o"
 		# shellcheck disable=SC2086
 		$CXX -c $QOS_FLAGS -fPIE $CXXFLAGS "$src" -o "$obj"

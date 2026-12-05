@@ -40,10 +40,16 @@ QOS_CALL void init();
 // which shares the table (QKernel, Docs/SMP.md)
 QOS_CALL void load();
 
-// Something the exception line ends with, printed after CS:EIP (and CR2):
-// QKernel prints on which processor it happened. Stage 2 sets none.
-using ExceptionNote = void (QOS_CALL *)();
-QOS_CALL void set_exception_note(ExceptionNote print);
+// What QKernel adds to the exception line (stage 2 sets none; any may be
+// null): take_screen before it (with several processors, the screen is
+// shared), note at its end, after CS:EIP and CR2 (on which processor it
+// happened), release_screen after it with what take_screen returned
+struct ExceptionHooks {
+	bool (QOS_CALL *take_screen)();
+	void (QOS_CALL *note)();
+	void (QOS_CALL *release_screen)(bool taken);
+};
+QOS_CALL void set_exception_hooks(const ExceptionHooks &hooks);
 
 // Install a 32-bit interrupt gate (interrupts disabled on entry) for
 // vector. dpl is the lowest privilege allowed to raise it with INT:

@@ -52,7 +52,7 @@ QOS_CALL Cpu &get(std::uint32_t number);
 QOS_CALL void print_table();
 
 // "  CPU 01" for the core that calls it, or nothing if it isn't known; the
-// exception line ends with it (idt::set_exception_note)
+// exception line ends with it (idt::set_exception_hooks)
 QOS_CALL void print_current();
 
 } // namespace qos::cpu

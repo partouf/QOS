@@ -2,6 +2,7 @@
 #include "qos/io.h"
 #include "qos/abi/module_api.h"
 #include "qos/modules/serial.h"
+#include "qos/spinlock.h"
 
 #include <cstdint>
 #include <span>
@@ -29,9 +30,15 @@ constexpr std::uint16_t DIVISOR = 1;		// 115200 baud
 constexpr std::uint32_t WAIT_LIMIT = 100000;	// polls before giving up on a byte
 
 bool usable;
+qos::SpinLock own_lock;			// for a QKernel that gives none
+qos::SpinLock *port_lock = &own_lock;	// QKernel's (Environment::serial_port_lock): it sends to COM1 too
 
-std::uint32_t init(const qos::module_api::Environment &)
+std::uint32_t init(const qos::module_api::Environment &environment)
 {
+	if (environment.serial_port_lock != nullptr) {
+		port_lock = environment.serial_port_lock;
+	}
+	const qos::SpinLock::Hold held{*port_lock};
 	// A UART keeps what is written to its scratch register
 	qos::outb(PORT + SCRATCH, 0xA5);
 	usable = qos::inb(PORT + SCRATCH) == 0xA5;
@@ -77,6 +84,7 @@ std::uint32_t serial::write(const std::span<const char> data)
 	if (!detail::usable) {
 		return 0;
 	}
+	const qos::SpinLock::Hold held{*detail::port_lock};
 	std::uint32_t sent = 0;
 	for (const char c : data) {
 		if ((c == '\n' && !detail::put('\r')) || !detail::put(c)) {

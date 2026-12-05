@@ -76,6 +76,10 @@
 #include <type_traits>
 #include <utility>
 
+namespace qos {
+class SpinLock;	// qos/spinlock.h
+}
+
 namespace qos::module_api {
 
 // A name with its length, both fixed at compile time: a Name can only be
@@ -171,6 +175,10 @@ struct Environment {
 	// space), readable in ring 0.
 	const BootFile *files;
 	std::uint32_t file_count;
+	// The lock of COM1 (qos/kernel/serial_port.h), shared with QKernel's
+	// copy of the screen output: held while sending to the port. The one
+	// thing here that is written to.
+	SpinLock *serial_port_lock;
 };
 
 struct ModuleInfo {

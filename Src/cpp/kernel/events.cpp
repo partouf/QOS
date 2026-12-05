@@ -1,6 +1,6 @@
 // The event system, kernel side (see qos/kernel/events.h)
 #include "qos/kernel/events.h"
-#include "qos/kernel/interrupts.h"
+#include "qos/interrupts.h"
 #include "qos/memory.h"
 
 #include <cstddef>

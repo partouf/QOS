@@ -3,6 +3,7 @@
 #include "qos/kernel/acpi.h"
 #include "qos/kernel/apic.h"
 #include "qos/kernel/keyboard.h"
+#include "qos/kernel/serial_port.h"
 #include "qos/kernel/smp.h"
 #include "qos/abi/boot_info.h"
 #include "qos/cpuid.h"
@@ -223,6 +224,7 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	vga_cursor = boot_info.vga_cursor;
 	vga_attr = boot_info.vga_attr;
 	qos::uart::init();	// the screen output also goes to COM1 again
+	qos::serial_port::init();	// through a buffer, under the port's own lock
 
 	qos::gdt::init();
 	qos::idt::init();
@@ -232,7 +234,7 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	qos::symbols::init();
 	qos::paging::init();
 	qos::frames::init(boot_info);
-	module_environment = qos::module_api::Environment{boot_info.files, boot_info.file_count};
+	module_environment = qos::module_api::Environment{boot_info.files, boot_info.file_count, &qos::serial_port::lock()};
 
 	vga_print("QKernel at 0x"sv);
 	vga_printhex(reinterpret_cast<std::uintptr_t>(__text_start), 8);

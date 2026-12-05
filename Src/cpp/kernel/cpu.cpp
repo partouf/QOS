@@ -1,6 +1,7 @@
 // Which processor runs this code (see qos/kernel/cpu.h, Docs/SMP.md)
 #include "qos/kernel/cpu.h"
 #include "qos/kernel/apic.h"
+#include "qos/kernel/screen.h"
 #include "qos/vga.h"
 
 #include <cstdint>
@@ -76,6 +77,7 @@ QOS_CALL void print_table()
 	using namespace std::literals;
 	for (std::uint32_t i = 0; i < used; ++i) {
 		const auto &entry = cpus[i];
+		const screen::Line line;
 		vga_print("CPU 0x"sv);
 		vga_printhex(entry.number, 2);
 		vga_print(": APIC 0x"sv);

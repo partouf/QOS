@@ -4,6 +4,7 @@
 #include "qos/kernel/apic.h"
 #include "qos/kernel/cpu.h"
 #include "qos/kernel/paging.h"
+#include "qos/kernel/screen.h"
 #include "qos/kernel/pit.h"
 #include "qos/kernel/stacks.h"
 #include "qos/idt.h"
@@ -135,7 +136,7 @@ QOS_CALL void start_application_processors()
 	asm volatile("sgdt %0" : "=m"(parameters) : : "memory");	// limit and base, as LGDT wants them
 	parameters.cr3 = paging::read_cr3();
 	cpu::add(bsp_apic_id, BSP_STACK_TOP, cpu::State::RUNNING);	// CPU 0
-	idt::set_exception_note(cpu::print_current);
+	idt::set_exception_hooks({screen::take_for_halt_line, cpu::print_current, screen::release_after_halt_line});
 
 	enabled_processors = 0;
 	for (std::uint32_t i = 0; i < madt.processor_count && i < acpi::MAX_PROCESSORS; ++i) {
@@ -148,6 +149,7 @@ QOS_CALL void start_application_processors()
 			continue;
 		}
 		if (!start_processor(processor.apic_id)) {
+			const screen::Line line;
 			vga_print("APIC 0x"sv);
 			vga_printhex(processor.apic_id, 2);
 			vga_print(": didn't start, got to step 0x"sv);
@@ -177,6 +179,7 @@ QOS_CALL std::uint32_t started_count()
 QOS_CALL void print_status()
 {
 	using namespace std::literals;
+	const screen::Line line;
 	vga_print("CPUs: 0x"sv);
 	vga_printhex(started_count(), 2);
 	vga_print(" of 0x"sv);

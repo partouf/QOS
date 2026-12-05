@@ -19,7 +19,17 @@ namespace qos::uart {
 // Whether COM1 is there; false until init()
 QOS_CALL bool init();
 
-// Send one character ('\n' as "\r\n"); nothing without a UART
+// The copy of the screen output (vga_putchar): to the sink if one is set,
+// otherwise send(c)
 QOS_CALL void put(char c);
+
+// Send one character to the port now ('\n' as "\r\n"); nothing without a UART
+QOS_CALL void send(char c);
+
+// QKernel: put() hands each character to sink instead of sending it, so
+// the screen copy is buffered and sent under the serial port's own lock
+// (qos/kernel/serial_port.h); stage 2 sets none
+using Sink = void (QOS_CALL *)(char c);
+QOS_CALL void set_sink(Sink sink);
 
 } // namespace qos::uart

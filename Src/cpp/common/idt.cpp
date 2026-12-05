@@ -40,7 +40,7 @@ struct [[gnu::packed]] Descriptor {
 };
 
 alignas(8) std::array<Gate, IDT_ENTRIES> gates;
-ExceptionNote exception_note;
+ExceptionHooks exception_hooks;
 
 constexpr char NAMES[EXCEPTIONS][4] = {
 	"#DE", "#DB", "NMI", "#BP", "#OF", "#BR", "#UD", "#NM",
@@ -85,15 +85,17 @@ QOS_CALL void load()
 	asm volatile("lidt %0" : : "m"(descriptor));
 }
 
-QOS_CALL void set_exception_note(const ExceptionNote print)
+QOS_CALL void set_exception_hooks(const ExceptionHooks &hooks)
 {
-	exception_note = print;
+	exception_hooks = hooks;
 }
 
 } // namespace qos::idt
 
 QOS_C_CALL void isr_handler(const qos::idt::Frame *frame)
 {
+	const bool screen_taken = exception_hooks.take_screen != nullptr && exception_hooks.take_screen();
+	const auto attr = vga_attr;
 	vga_attr = ATTR_EXCEPTION;
 	if (vga_cursor % VGA_COLS != 0) {
 		vga_putchar('\n');
@@ -117,8 +119,13 @@ QOS_C_CALL void isr_handler(const qos::idt::Frame *frame)
 		vga_print("  CR2 "sv);
 		vga_printhex(cr2, 8);
 	}
-	if (exception_note != nullptr) {
-		exception_note();
+	if (exception_hooks.note != nullptr) {
+		exception_hooks.note();
+	}
+	vga_putchar('\n');
+	vga_attr = attr;	// other processors may go on printing
+	if (exception_hooks.release_screen != nullptr) {
+		exception_hooks.release_screen(screen_taken);
 	}
 
 	for (;;) {

@@ -6,7 +6,7 @@ one it is, then the cores get work to do. Scheduling (tasks, preemption)
 comes after this plan. Each milestone below is small, ends in something
 visible at boot, and leaves the system working if we stop there.
 
-Status: milestones 1 and 2 done (2026-12-05): the APs start and reach
+Status: milestones 1 and 2 done, milestone 3 has its spinlock and screen lock (2026-12-05): the APs start and reach
 `ap_main`, "CPUs: 0x04 of 0x04 started" (`qos::smp`, `Src/cpp/kernel/smp.cpp`,
 the trampoline `Src/Root/ap_start.asm`); every core finds its own entry in
 the table `qos::cpu` (`Src/cpp/kernel/cpu.cpp`), one boot line per core. `./run.sh` starts QEMU with 4
@@ -144,6 +144,40 @@ scheduling per core.
     - A spinlock (`qos::SpinLock`, `xchg` in a loop with `pause`) and a
       screen lock around QKernel's printing, so that a line from one core
       can't be cut by another's.
+    - Done so far: `qos::SpinLock` (`qos/spinlock.h`,
+      `Src/cpp/common/spinlock.cpp`, also linked into every module; `lock`, `try_lock`, `unlock`;
+      `SpinLock::Hold` switches interrupts off, then takes it). Tested with a
+      shared counter on 4 cores (temporary): exact with the lock, about
+      three quarters of the increments lost without. The screen lock
+      `qos::screen::Line` (`qos/kernel/screen.h`, `Src/cpp/kernel/screen.cpp`):
+      held for a whole line, re-entrant on the processor that holds it (owner
+      = its APIC ID, plus a depth), interrupts off while held; used by
+      `print_status`, `cpu::print_table`, the "didn't start" line.
+      `screen::take_for_halt_line`/`release_after_halt_line` for the lines a
+      processor prints before halting (the exception line through
+      `idt::set_exception_hooks`, the "UNEXPECTED IRQ" line): wait a short
+      while for the screen, print anyway if it doesn't come, release it
+      completely afterwards (the Lines the halting processor had open too).
+      The exception line now ends with a newline and restores `vga_attr`.
+      COM1 has a lock of its own, apart from the screen
+      (`qos::serial_port`, `qos/kernel/serial_port.h`): the screen copy
+      (`uart::put`) goes to `serial_port::buffer`; inside a `Line` into a
+      line buffer of the screen holder, moved into the shared buffer as a
+      whole when the Line ends and sent under the port lock after the screen
+      is released (a slow UART doesn't hold the screen); outside a Line out at
+      once. The module `serial` holds the same lock (through
+      `module_api::Environment::serial_port_lock`) around `init` and each
+      `write`. Tested (temporary): the APs print 100 slow lines each while
+      the BSP boots and `mods/startup` writes 10 long lines with
+      `serial::write`: all 300 AP lines and all 10 module lines whole on COM1
+      (a first version with only the shared buffer let the BSP send an AP's
+      half-written line: 3 lines cut). Output without a `Line` (the BSP's
+      boot lines, program output) can still be cut by the APs' lines.
+      Tested (temporary) with 4 cores printing 20 lines each at once, every
+      line in pieces with a pause in between: with `Line` all 80 intact and
+      interleaved between the cores; without, lines mixed and lost. A `ud2`
+      on CPU 2 inside its `Line`: the exception line on its own line, the
+      other cores print all their lines, the boot goes on in normal colours.
     - `cpu::run_on(cpu, function)`: the function goes into the core's entry,
       then an IPI with a vector of its own (in the LAPIC range `0x30`-`0x3F`)
       wakes it from `hlt`. The AP waits with `sti; hlt` (only that vector

@@ -4,6 +4,7 @@
 #include "qos/kernel/keyboard.h"
 #include "qos/idt.h"
 #include "qos/kernel/pic.h"
+#include "qos/kernel/screen.h"
 #include "qos/vga.h"
 
 #include <cstdint>
@@ -24,12 +25,15 @@ constexpr std::uint8_t ATTR_ERROR = 0x4F;	// white on red, as an exception
 [[noreturn]] void halt_unexpected(const std::uint32_t vector)
 {
 	using namespace std::literals;
+	const bool screen_taken = screen::take_for_halt_line();
 	vga_attr = ATTR_ERROR;
 	if (vga_cursor % 80 != 0) {
 		vga_putchar('\n');
 	}
 	vga_print("UNEXPECTED IRQ, vector 0x"sv);
 	vga_printhex(vector, 2);
+	vga_putchar('\n');
+	screen::release_after_halt_line(screen_taken);
 	for (;;) {
 		asm volatile("cli; hlt");
 	}

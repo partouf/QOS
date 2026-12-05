@@ -1,5 +1,5 @@
-// A spinlock (see qos/kernel/spinlock.h)
-#include "qos/kernel/spinlock.h"
+// A spinlock (see qos/spinlock.h)
+#include "qos/spinlock.h"
 
 #include <atomic>
 #include <cstdint>

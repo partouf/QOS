@@ -28,6 +28,7 @@ constexpr std::uint16_t DIVISOR = 1;		// 115200 baud
 constexpr std::uint32_t WAIT_LIMIT = 100000;	// polls before giving up
 
 bool usable;	// .bss: false until init() finds the UART
+Sink sink;
 
 // Wait until the line status has bit set; false if it never comes
 bool wait_for(const std::uint8_t bit)
@@ -40,7 +41,7 @@ bool wait_for(const std::uint8_t bit)
 	return false;
 }
 
-void send(const char c)
+void send_byte(const char c)
 {
 	if (!wait_for(LSR_THR_EMPTY)) {
 		usable = false;	// it stopped taking bytes: don't wait on it again
@@ -75,13 +76,27 @@ QOS_CALL bool init()
 
 QOS_CALL void put(const char c)
 {
+	if (sink != nullptr) {
+		sink(c);
+	} else {
+		send(c);
+	}
+}
+
+QOS_CALL void send(const char c)
+{
 	if (!usable) {
 		return;
 	}
 	if (c == '\n') {
-		send('\r');
+		send_byte('\r');
 	}
-	send(c);
+	send_byte(c);
+}
+
+QOS_CALL void set_sink(const Sink new_sink)
+{
+	sink = new_sink;
 }
 
 } // namespace qos::uart

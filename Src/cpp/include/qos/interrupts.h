@@ -1,7 +1,7 @@
 #pragma once
 
-// Interrupts off for a scope (QKernel): for code an interrupt handler may
-// also run, such as the event system (the keyboard publishes from its
+// Interrupts off for a scope (ring 0: QKernel, modules, stage 2; cli in
+// ring 3 faults): for code an interrupt handler may also run, such as the event system (the keyboard publishes from its
 // handler). Restores the interrupt flag as it was, so it nests and is
 // harmless where interrupts are off already (system calls, handlers).
 //

@@ -1,8 +1,9 @@
 #pragma once
 
-// A spinlock (QKernel, Src/cpp/kernel/spinlock.cpp): one word that several processors can share; a
-// processor that finds it taken waits in a loop ("spins") until the holder
-// releases it (Docs/SMP.md, milestone 3).
+// A spinlock (ring 0: QKernel and modules; Src/cpp/common/spinlock.cpp,
+// which every module is linked with): one word that several processors can
+// share; a processor that finds it taken waits in a loop ("spins") until
+// the holder releases it (Docs/SMP.md, milestone 3).
 //
 //   qos::SpinLock lock;	// a global: constant-initialised, no constructor runs
 //   {
@@ -15,7 +16,7 @@
 // that wants the same lock would spin forever on a lock its own processor
 // holds. Not re-entrant: taking a lock the processor already holds hangs.
 
-#include "qos/kernel/interrupts.h"
+#include "qos/interrupts.h"
 
 #include <cstdint>
 
