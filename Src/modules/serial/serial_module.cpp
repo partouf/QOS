@@ -104,4 +104,4 @@ constexpr qos::module_api::Export EXPORTS[] = {
 
 } // namespace serial::detail
 
-QOS_MODULE("serial", serial::detail::EXPORTS, serial::detail::init, 0);
+QOS_MODULE("serial", serial::detail::EXPORTS, serial::detail::init);

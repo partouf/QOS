@@ -82,7 +82,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 };
 
 constexpr qos::module_api::ModuleInfo INFO{
-	qos::module_api::MAGIC, qos::module_api::VERSION, qos::module_api::module_name("events"), 0,
+	qos::module_api::MAGIC, qos::module_api::VERSION, qos::module_api::module_name("events"),
 	EXPORTS, sizeof(EXPORTS) / sizeof(EXPORTS[0]), nullptr};
 
 } // namespace events::detail

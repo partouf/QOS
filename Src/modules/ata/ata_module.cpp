@@ -100,4 +100,4 @@ constexpr qos::module_api::Export EXPORTS[] = {
 
 } // namespace ata::detail
 
-QOS_MODULE("ata", ata::detail::EXPORTS, ata::detail::init, 0);
+QOS_MODULE("ata", ata::detail::EXPORTS, ata::detail::init);

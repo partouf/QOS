@@ -4,7 +4,7 @@
 // and other modules call. The kernel side (registry, load flow, calls,
 // trampolines) is described in qos/kernel/symbols.h.
 //
-// A module describes itself with one ModuleInfo: its name, flags and a
+// A module describes itself with one ModuleInfo: its name and a
 // table of exports. Its ELF entry point, qos_module(), returns a pointer to
 // it; the loader calls that once, right after relocating the module.
 //
@@ -52,7 +52,7 @@
 //
 //   } // namespace testmod::detail
 //
-//   QOS_MODULE("testmod", testmod::detail::EXPORTS, nullptr, 0);
+//   QOS_MODULE("testmod", testmod::detail::EXPORTS, nullptr);
 //
 // A symbol is identified by its full Itanium-mangled name, the name a C++
 // program uses for the function testmod::add: _ZN7testmod3addEjj, built
@@ -106,7 +106,7 @@ struct Name {
 };
 
 // Layout version of ModuleInfo / Export, checked by the loader
-constexpr std::uint32_t VERSION = 4;
+constexpr std::uint32_t VERSION = 5;
 constexpr std::uint32_t MAGIC = 0x444F4D51;	// "QMOD" in memory
 
 // The most argument words an export can take (a UserBuffer takes two)
@@ -164,9 +164,6 @@ struct Export {
 	Address address;	// for modules and the kernel: the function itself
 };
 
-// ModuleInfo::flags
-constexpr std::uint32_t REENTRANT = 1u << 0;	// see "Concurrency" in qos/kernel/symbols.h
-
 // What the kernel hands a module's init(), read-only. The pointers stay
 // valid while the module is loaded, so a module may keep them.
 struct Environment {
@@ -185,7 +182,6 @@ struct ModuleInfo {
 	std::uint32_t magic;		// MAGIC
 	std::uint32_t version;		// VERSION
 	Name name;			// unique module name: "testmod"
-	std::uint32_t flags;		// REENTRANT, ...
 	const Export *exports;
 	std::uint32_t export_count;
 	// Optional, runs once in ring 0 before the exports are registered
@@ -533,12 +529,12 @@ consteval Export export_function(const Name name, const std::uint32_t flags = 0)
 
 // Defines the module's entry point, qos_module(), returning its ModuleInfo.
 // Use once per module, at file scope.
-#define QOS_MODULE(NAME, EXPORTS, INIT, FLAGS)                                                     \
+#define QOS_MODULE(NAME, EXPORTS, INIT)                                                            \
 	extern "C" const qos::module_api::ModuleInfo *qos_module()                               \
 	{                                                                                         \
 		static constexpr qos::module_api::ModuleInfo info{                                \
 			qos::module_api::MAGIC, qos::module_api::VERSION,                       \
-			qos::module_api::module_name(NAME), FLAGS,                              \
+			qos::module_api::module_name(NAME),                                     \
 			EXPORTS, sizeof(EXPORTS) / sizeof(EXPORTS[0]), INIT};                   \
 		return &info;                                                                    \
 	}

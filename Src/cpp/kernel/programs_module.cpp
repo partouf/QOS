@@ -46,7 +46,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 };
 
 constexpr qos::module_api::ModuleInfo INFO{
-	qos::module_api::MAGIC, qos::module_api::VERSION, qos::module_api::module_name("programs"), 0,
+	qos::module_api::MAGIC, qos::module_api::VERSION, qos::module_api::module_name("programs"),
 	EXPORTS, sizeof(EXPORTS) / sizeof(EXPORTS[0]), nullptr};
 
 std::uint32_t topic = qos::events::NONE;

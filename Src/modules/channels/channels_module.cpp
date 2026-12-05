@@ -177,4 +177,4 @@ constexpr qos::module_api::Export EXPORTS[] = {
 
 } // namespace channels::detail
 
-QOS_MODULE("channels", channels::detail::EXPORTS, channels::detail::init, 0);
+QOS_MODULE("channels", channels::detail::EXPORTS, channels::detail::init);

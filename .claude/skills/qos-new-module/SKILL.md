@@ -22,7 +22,7 @@ Background: `Docs/Modules.md` (the export ABI, loading, every existing module).
    };
    } // namespace NAME::detail
 
-   QOS_MODULE("NAME", NAME::detail::EXPORTS, init, 0);	// std::uint32_t init(const qos::module_api::Environment &): 0 = ok, else refused; or nullptr
+   QOS_MODULE("NAME", NAME::detail::EXPORTS, init);	// std::uint32_t init(const qos::module_api::Environment &): 0 = ok, else refused; or nullptr
    ```
    No global constructors (nothing runs them): construct objects with placement `new` in `init()`. Per-file helpers go into `NAME::detail`. Ring 0 code: a bug crashes the kernel.
 

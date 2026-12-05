@@ -34,7 +34,6 @@ constexpr std::uint32_t QKERNEL = 1u << 0;	// part of QKernel itself (no address
 struct Module {
 	std::uint32_t index;
 	std::uint32_t registry_flags;	// QKERNEL
-	std::uint32_t info_flags;	// ModuleInfo::flags (REENTRANT, ..., qos/abi/module_api.h)
 	std::uint32_t base;		// where it was loaded; 0 for QKernel's own
 	std::uint32_t size;		// bytes reserved there (whole pages)
 	std::uint32_t first_export;	// the Id of its first export
@@ -47,7 +46,7 @@ struct Module {
 		return {name, name_length < sizeof(name) ? name_length : sizeof(name)};
 	}
 };
-static_assert(sizeof(Module) == 64);
+static_assert(sizeof(Module) == 60);
 
 // Symbol::flags
 constexpr std::uint32_t MODULES_ONLY = 1u << 0;	// programs can't call it

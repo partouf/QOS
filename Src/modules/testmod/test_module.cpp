@@ -23,4 +23,4 @@ constexpr qos::module_api::Export EXPORTS[] = {
 
 } // namespace testmod::detail
 
-QOS_MODULE("testmod", testmod::detail::EXPORTS, nullptr, 0);
+QOS_MODULE("testmod", testmod::detail::EXPORTS, nullptr);

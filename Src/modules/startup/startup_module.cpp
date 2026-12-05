@@ -26,4 +26,4 @@ constexpr qos::module_api::Export EXPORTS[] = {
 
 } // namespace startup::detail
 
-QOS_MODULE("startup", startup::detail::EXPORTS, nullptr, 0);
+QOS_MODULE("startup", startup::detail::EXPORTS, nullptr);

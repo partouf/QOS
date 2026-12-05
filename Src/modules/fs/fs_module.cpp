@@ -336,4 +336,4 @@ constexpr qos::module_api::Export EXPORTS[] = {
 
 } // namespace fs::detail
 
-QOS_MODULE("fs", fs::detail::EXPORTS, fs::detail::init, 0);
+QOS_MODULE("fs", fs::detail::EXPORTS, fs::detail::init);

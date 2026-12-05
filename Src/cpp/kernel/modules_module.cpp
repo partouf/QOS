@@ -24,7 +24,6 @@ bool modules::module(const std::uint32_t index, const std::span<char> out)
 	Module result{};
 	result.index = index;
 	result.registry_flags = view.base == 0 ? QKERNEL : 0;
-	result.info_flags = view.info->flags;
 	result.base = view.base;
 	result.size = view.size;
 	result.first_export = view.first;
@@ -61,7 +60,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 };
 
 constexpr qos::module_api::ModuleInfo INFO{
-	qos::module_api::MAGIC, qos::module_api::VERSION, qos::module_api::module_name("modules"), 0,
+	qos::module_api::MAGIC, qos::module_api::VERSION, qos::module_api::module_name("modules"),
 	EXPORTS, sizeof(EXPORTS) / sizeof(EXPORTS[0]), nullptr};
 
 } // namespace modules::detail
