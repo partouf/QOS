@@ -63,8 +63,9 @@ QOS_CALL Cpu &get(std::uint32_t number);
 
 // Work on the APs (the kernel itself runs on the BSP). claim_idle() reserves
 // an AP that runs and has no work (nullptr if there is none), run_on()
-// hands it function(argument) and wakes it (an IPI on apic::WORK_VECTOR);
-// it runs it with interrupts off and is free again when it returns. The
+// hands it function(argument) and wakes it (an IPI on apic::WAKE_VECTOR);
+// it runs it with interrupts off and is free again when it returns (and
+// wakes the BSP with the same IPI, for claim_idle_waiting). The
 // caller doesn't wait: whatever the work must report, it reports itself.
 // release() gives back a claim that wasn't used.
 //
@@ -73,6 +74,13 @@ QOS_CALL Cpu &get(std::uint32_t number);
 //       qos::cpu::run_on(*core, function, &data);	// data must live until function is done with it
 //   }
 QOS_CALL Cpu *claim_idle();
+
+// Like claim_idle(), but waits (interrupts on, sti; hlt) until an AP is
+// free; nullptr only if there is no AP at all. On the BSP: the APs wake it.
+QOS_CALL Cpu *claim_idle_waiting();
+
+// APs that run (and so can take work)
+QOS_CALL std::uint32_t ap_count();
 QOS_CALL void run_on(Cpu &core, WorkFunction function, void *argument);
 QOS_CALL void release(Cpu &core);
 

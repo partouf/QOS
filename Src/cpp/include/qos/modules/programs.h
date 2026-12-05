@@ -48,10 +48,10 @@ std::uint32_t current();
 constexpr std::uint32_t FAILED = 0xFFFFFFFF;	// run(): the program didn't start
 
 // What run() does when no AP is free to run the program on (every one runs
-// a program, or there is none: with one processor no program can run)
+// a program). Without any AP (one processor) no program runs: FAILED either way.
 enum class IfNoFreeCore : std::uint32_t {
 	DONT_RUN = 0,	// return FAILED without running it
-	WAIT = 1,	// wait until an AP is free (not there yet: FAILED)
+	WAIT = 1,	// wait until an AP is free, then start it there
 };
 
 // programs::run(if_no_free_core, name, arguments, redirect, append) ->

@@ -53,7 +53,7 @@ constexpr std::uint32_t IO_APIC_REDIRECTION = 0x10;	// input n: 0x10 + 2n (low),
 constexpr std::uint8_t TIMER_VECTOR = 0x30;
 constexpr std::uint8_t ERROR_VECTOR = 0x31;
 constexpr std::uint8_t SELF_TEST_VECTOR = 0x32;
-constexpr std::uint8_t WORK_VECTOR = 0x33;		// wakes an AP that has work (qos::cpu::run_on)
+constexpr std::uint8_t WAKE_VECTOR = 0x33;		// wakes a processor from hlt: an AP that has work, the BSP when an AP is free (qos::cpu)
 constexpr std::uint8_t SPURIOUS_VECTOR = 0xFF;
 constexpr std::uint8_t IO_APIC_FIRST_VECTOR = 0x40;	// GSI n on 0x40 + n (24 inputs: up to 0x57)
 

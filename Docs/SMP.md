@@ -184,11 +184,11 @@ scheduling per core.
     - Done: `cpu::run_on`, and programs run on the APs. `qos::cpu`:
       `claim_idle()` (an AP that runs and has no work, idle -> claimed,
       atomically), `run_on(core, function, argument)` (assigned, then an
-      IPI on `apic::WORK_VECTOR` `0x33`, `apic::send_ipi`), `is_done`,
+      IPI on `apic::WAKE_VECTOR` `0x33`, `apic::send_ipi`), `is_done`,
       `release`; each AP's `ap_main` ends in `cpu::serve` (`cli`, look for
       work, `sti; hlt`). `programs::run` (only on the boot processor) takes a
       mandatory `programs::IfNoFreeCore`: `DONT_RUN` (done: `FAILED` when no
-      AP is free) or `WAIT` (not yet). The kernel stays on the BSP; with
+      AP is free) or `WAIT` (see below). The kernel stays on the BSP; with
       `SMP=1` no program runs. Per processor now: a TSS in the GDT
       (`0x30 + 8 * n`), `usermode`'s kernel stack and return point,
       `program::current()`. `EVENT_WAIT` polls with `pause` (an AP gets no
@@ -215,8 +215,16 @@ scheduling per core.
       and 2 (`typing` on 3), a 4th program "no free processor to run on",
       `SMP=1`: none runs. Still unlocked with programs at the same time: the
       module `channels` (its table: connect on the BSP, the ENDED cleanup
-      in any call) and `fs` (its `QosFs`). Still to do for milestone 3: the
-      prime test.
+      in any call) and `fs` (its `QosFs`).
+    - `WAIT`: `cpu::claim_idle_waiting()` waits on the BSP (`cli`, claim,
+      `sti; hlt`) until an AP is free; an AP that becomes free wakes the BSP
+      with an IPI on `apic::WAKE_VECTOR` (was `WORK_VECTOR`: it wakes either
+      way now), so it doesn't wait for the next tick. Without any AP it
+      returns at once ("no processor runs programs"). Tested with all three
+      boot programs on `WAIT` (temporary): `SMP=3` runs `motd` and `ls` on
+      CPUs 1 and 2 and `typing` on CPU 1 once `motd` exited, `SMP=2` all
+      three one after another on CPU 1, `SMP=1` none. `mods/startup` keeps
+      `DONT_RUN`. Still to do for milestone 3: the prime test.
       Tested (temporary) with 4 cores printing 20 lines each at once, every
       line in pieces with a pause in between: with `Line` all 80 intact and
       interleaved between the cores; without, lines mixed and lost. A `ud2`

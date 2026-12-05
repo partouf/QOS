@@ -208,11 +208,11 @@ QOS_CALL std::uint32_t run(const ::programs::IfNoFreeCore if_no_free_core, const
 		run_detail::print_line(name, ": not executable"sv);
 		return syscall::ERROR;
 	}
-	auto *core = cpu::claim_idle();
+	auto *core = if_no_free_core == ::programs::IfNoFreeCore::WAIT ? cpu::claim_idle_waiting() : cpu::claim_idle();
 	run_detail::free_ended_programs();	// after the claim: also the one that just left core
 	if (core == nullptr) {
-		run_detail::print_line(name, if_no_free_core == ::programs::IfNoFreeCore::WAIT
-			? ": no free processor, and waiting for one isn't there yet"sv
+		run_detail::print_line(name, cpu::ap_count() == 0
+			? ": no processor runs programs (only the boot processor)"sv
 			: ": no free processor to run on"sv);
 		return syscall::ERROR;
 	}

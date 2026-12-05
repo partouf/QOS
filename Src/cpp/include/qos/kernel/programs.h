@@ -26,8 +26,8 @@ struct Redirect {
 // Load the program name (a boot file) and start it in ring 3 on a free AP,
 // with these arguments (copied onto its stack; the program also gets name)
 // and its standard streams led where redirect says; doesn't wait for it.
-// if_no_free_core: what to do when every AP is busy or there is none
-// (DONT_RUN: ERROR; WAIT isn't there yet: ERROR). Prints "Running ... on
+// if_no_free_core: what to do when every AP is busy (DONT_RUN: ERROR;
+// WAIT: wait, interrupts on, until one is free); without any AP: ERROR. Prints "Running ... on
 // CPU ...", or why it couldn't run; the AP prints "... exited with ..."
 // when it ends, announces programs::ENDED and is free again; the boot
 // processor frees the program's memory at its next run() (frames and page
