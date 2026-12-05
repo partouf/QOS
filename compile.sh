@@ -129,3 +129,13 @@ if [ "$(wc -c < Output/qos.img)" -gt 1474560 ]; then
 fi
 cp Output/qos.img Output/floppy.img
 truncate -s 1474560 Output/floppy.img
+
+# The reference copy of a full build: tests that change the images (disk
+# writes) or break them start again from it (cp Output/reference/*.img
+# Output/, then ./build.sh for what changed since). A build with temporary
+# test code in it doesn't replace it: TEST_BUILD=1 ./compile.sh
+if [ -z "$TEST_BUILD" ]; then
+	mkdir -p Output/reference
+	cp Output/qos.img Output/floppy.img Output/reference/
+	echo "reference: Output/reference/qos.img, floppy.img"
+fi

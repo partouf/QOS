@@ -27,9 +27,24 @@
 //
 // The least recently used block makes room for a new sector: a free one
 // first, then a clean one; if every block is dirty, the victim's disk is
-// written back first. Not thread-safe (nothing in QOS runs in parallel
-// yet).
+// written back first (only a disk on the same channel: see below).
+//
+// Several processors may use it at once. Two locks:
+//   - the cache lock, held briefly (interrupts off) for the block table and
+//     copying a block's data, never during a disk command. A read of 1
+//     cached sector takes only this one, so it doesn't wait for the disk.
+//   - a lock per ATA channel (its drives share the registers: one command
+//     at a time), held for everything that sends disk commands: a miss, a
+//     write, write_back, flush. Interrupts stay on.
+// The channel lock is taken first. A miss marks its block loading while
+// the disk reads into it, without the cache lock; a hit on a loading block
+// takes the miss path, so it waits for the channel and finds it loaded.
+// A block's data only changes, and a dirty block is only written back,
+// under its disk's channel lock, so a disk command may read the block
+// without the cache lock. The other channel may take a free or clean block
+// for itself, never a dirty or loading one of this channel.
 
+#include "qos/spinlock.h"
 #include "qos/storage/ata_disk.h"
 
 #include <cstdint>
@@ -52,8 +67,8 @@ public:
 	bool flush(AtaDisk &disk);
 
 	// Blocks in use / dirty, for testing
-	std::uint32_t cached_count() const;
-	std::uint32_t dirty_count() const;
+	std::uint32_t cached_count();
+	std::uint32_t dirty_count();
 
 private:
 	struct Block {
@@ -62,19 +77,30 @@ private:
 		std::uint32_t last_used;// clock_ at the last use (least recently used goes first)
 		std::uint32_t last_written;// clock_ at the last write (write-back order)
 		bool dirty;
+		bool loading;	// the disk is reading into it: its data isn't there yet
 		alignas(4) std::uint8_t data[512];
 	};
 
+	// The caller holds the cache lock
 	Block *find(const AtaDisk &disk, std::uint32_t lba);
-	// A block for sector lba of disk (not yet filled), nullptr if a dirty
-	// victim couldn't be written back
-	Block *claim_block(AtaDisk &disk, std::uint32_t lba);
 	std::uint32_t tick() { return ++clock_; }
 
-	// No member initialisers: a global BlockCache is zero, in .bss, and
-	// needs no constructor to run
-	Block blocks_[BLOCKS];
-	std::uint32_t clock_;
+	// The caller holds disk's channel lock
+	// A block for sector lba of disk, marked loading (not yet filled);
+	// nullptr if no block can be made free
+	Block *claim_block(AtaDisk &disk, std::uint32_t lba);
+	bool read_missed(AtaDisk &disk, std::uint32_t lba, std::uint8_t *out);
+	bool write_back_on_channel(AtaDisk &disk);
+
+	SpinLock &channel_lock(const AtaDisk &disk);
+	static bool is_same_channel(const AtaDisk &a, const AtaDisk &b);
+
+	// Every member initialised (to zero): a global BlockCache is
+	// constant-initialised, in .bss, with no constructor to run
+	Block blocks_[BLOCKS] = {};
+	std::uint32_t clock_ = 0;
+	SpinLock cache_lock_;
+	SpinLock channel_locks_[2];	// primary, secondary
 };
 
 } // namespace qos::storage

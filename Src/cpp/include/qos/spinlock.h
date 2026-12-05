@@ -49,6 +49,19 @@ public:
 		SpinLock &lock_;
 	};
 
+	// The lock held for a scope, interrupts left as they are: for long
+	// holds (a disk command) of a lock no interrupt handler takes
+	class HoldKeepingInterrupts {
+	public:
+		explicit HoldKeepingInterrupts(SpinLock &lock) : lock_{lock} { lock_.lock(); }
+		~HoldKeepingInterrupts() { lock_.unlock(); }
+		HoldKeepingInterrupts(const HoldKeepingInterrupts &) = delete;
+		HoldKeepingInterrupts &operator=(const HoldKeepingInterrupts &) = delete;
+
+	private:
+		SpinLock &lock_;
+	};
+
 private:
 	alignas(4) std::uint32_t word_ = 0;	// 0 = free, 1 = taken
 };

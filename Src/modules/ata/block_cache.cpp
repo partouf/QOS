@@ -6,6 +6,16 @@
 
 namespace qos::storage {
 
+SpinLock &BlockCache::channel_lock(const AtaDisk &disk)
+{
+	return channel_locks_[disk.channel().base == AtaDisk::PRIMARY.base ? 0 : 1];
+}
+
+bool BlockCache::is_same_channel(const AtaDisk &a, const AtaDisk &b)
+{
+	return a.channel().base == b.channel().base;
+}
+
 BlockCache::Block *BlockCache::find(const AtaDisk &disk, const std::uint32_t lba)
 {
 	for (auto &block : blocks_) {
@@ -18,25 +28,70 @@ BlockCache::Block *BlockCache::find(const AtaDisk &disk, const std::uint32_t lba
 
 BlockCache::Block *BlockCache::claim_block(AtaDisk &disk, const std::uint32_t lba)
 {
-	Block *victim = nullptr;
-	for (auto &block : blocks_) {
-		if (block.disk == nullptr) {
-			victim = &block;
-			break;
+	for (;;) {
+		AtaDisk *to_write_back = nullptr;
+		{
+			const SpinLock::Hold hold{cache_lock_};
+			Block *victim = nullptr;
+			for (auto &block : blocks_) {
+				if (block.disk == nullptr) {
+					victim = &block;
+					break;
+				}
+				// not one being loaded; a dirty one only from this channel
+				if (block.loading || (block.dirty && !is_same_channel(*block.disk, disk))) {
+					continue;
+				}
+				if (victim == nullptr || (victim->dirty && !block.dirty)
+					|| (victim->dirty == block.dirty && block.last_used < victim->last_used)) {
+					victim = &block;
+				}
+			}
+			if (victim == nullptr) {
+				return nullptr;	// all dirty on the other channel, or loading
+			}
+			if (victim->disk == nullptr || !victim->dirty) {
+				victim->disk = &disk;
+				victim->lba = lba;
+				victim->dirty = false;
+				victim->loading = true;
+				victim->last_used = tick();
+				return victim;
+			}
+			to_write_back = victim->disk;
 		}
-		if (victim == nullptr || (victim->dirty && !block.dirty)
-			|| (victim->dirty == block.dirty && block.last_used < victim->last_used)) {
-			victim = &block;
+		if (!write_back_on_channel(*to_write_back)) {
+			return nullptr;
+		}
+		// its blocks are clean now: look again
+	}
+}
+
+bool BlockCache::read_missed(AtaDisk &disk, const std::uint32_t lba, std::uint8_t *out)
+{
+	{
+		const SpinLock::Hold hold{cache_lock_};
+		auto *block = find(disk, lba);
+		if (block != nullptr) {	// loaded while we waited for the channel (none is loading now)
+			block->last_used = tick();
+			memcpy(out, block->data, sizeof(block->data));
+			return true;
 		}
 	}
-	if (victim->disk != nullptr && victim->dirty && !write_back(*victim->disk)) {
-		return nullptr;
+	auto *block = claim_block(disk, lba);
+	if (block == nullptr) {
+		return false;
 	}
-	victim->disk = &disk;
-	victim->lba = lba;
-	victim->dirty = false;
-	victim->last_used = tick();
-	return victim;
+	const bool done = disk.read(lba, 1, block->data);
+	const SpinLock::Hold hold{cache_lock_};
+	block->loading = false;
+	if (!done) {
+		block->disk = nullptr;
+		return false;
+	}
+	block->last_used = tick();
+	memcpy(out, block->data, sizeof(block->data));
+	return true;
 }
 
 bool BlockCache::read(AtaDisk &disk, const std::uint32_t lba, const std::uint32_t count, void *buffer)
@@ -46,25 +101,24 @@ bool BlockCache::read(AtaDisk &disk, const std::uint32_t lba, const std::uint32_
 	}
 	auto *out = static_cast<std::uint8_t *>(buffer);
 	if (count == 1) {
-		auto *block = find(disk, lba);
-		if (block == nullptr) {
-			block = claim_block(disk, lba);
-			if (block == nullptr) {
-				return false;
-			}
-			if (!disk.read(lba, 1, block->data)) {
-				block->disk = nullptr;
-				return false;
+		{
+			const SpinLock::Hold hold{cache_lock_};
+			auto *block = find(disk, lba);
+			if (block != nullptr && !block->loading) {
+				block->last_used = tick();
+				memcpy(out, block->data, sizeof(block->data));
+				return true;
 			}
 		}
-		block->last_used = tick();
-		memcpy(out, block->data, sizeof(block->data));
-		return true;
+		const SpinLock::HoldKeepingInterrupts channel{channel_lock(disk)};
+		return read_missed(disk, lba, out);
 	}
 
+	const SpinLock::HoldKeepingInterrupts channel{channel_lock(disk)};
 	if (!disk.read(lba, count, out)) {
 		return false;
 	}
+	const SpinLock::Hold hold{cache_lock_};
 	for (auto &block : blocks_) {
 		if (block.disk == &disk && block.lba >= lba && block.lba - lba < count) {
 			memcpy(out + (block.lba - lba) * sizeof(block.data), block.data, sizeof(block.data));
@@ -80,25 +134,33 @@ bool BlockCache::write(AtaDisk &disk, const std::uint32_t lba, const std::uint32
 		return false;
 	}
 	const auto *in = static_cast<const std::uint8_t *>(buffer);
+	const SpinLock::HoldKeepingInterrupts channel{channel_lock(disk)};
 	if (count == 1) {
-		auto *block = find(disk, lba);
+		Block *block;
+		{
+			const SpinLock::Hold hold{cache_lock_};
+			block = find(disk, lba);
+		}
 		if (block == nullptr) {
 			block = claim_block(disk, lba);	// no need to read it: all of it is new
 			if (block == nullptr) {
 				return false;
 			}
 		}
+		const SpinLock::Hold hold{cache_lock_};
 		memcpy(block->data, in, sizeof(block->data));
 		block->dirty = true;
+		block->loading = false;
 		block->last_written = block->last_used = tick();
 		return true;
 	}
 
 	// After everything written before it
-	if (!write_back(disk)) {
+	if (!write_back_on_channel(disk)) {
 		return false;
 	}
 	const bool done = disk.write_sectors(lba, count, in);
+	const SpinLock::Hold hold{cache_lock_};
 	for (auto &block : blocks_) {
 		if (block.disk == &disk && block.lba >= lba && block.lba - lba < count) {
 			memcpy(block.data, in + (block.lba - lba) * sizeof(block.data), sizeof(block.data));
@@ -109,32 +171,47 @@ bool BlockCache::write(AtaDisk &disk, const std::uint32_t lba, const std::uint32
 	return done;
 }
 
-bool BlockCache::write_back(AtaDisk &disk)
+bool BlockCache::write_back_on_channel(AtaDisk &disk)
 {
 	for (;;) {
 		Block *oldest = nullptr;
-		for (auto &block : blocks_) {
-			if (block.disk == &disk && block.dirty && (oldest == nullptr || block.last_written < oldest->last_written)) {
-				oldest = &block;
+		{
+			const SpinLock::Hold hold{cache_lock_};
+			for (auto &block : blocks_) {
+				if (block.disk == &disk && block.dirty
+					&& (oldest == nullptr || block.last_written < oldest->last_written)) {
+					oldest = &block;
+				}
 			}
 		}
 		if (oldest == nullptr) {
 			return true;
 		}
+		// without the cache lock: only this channel's lock holder changes or
+		// writes back this disk's blocks, and the other channel leaves dirty ones alone
 		if (!disk.write_sectors(oldest->lba, 1, oldest->data)) {
 			return false;	// stays dirty
 		}
+		const SpinLock::Hold hold{cache_lock_};
 		oldest->dirty = false;
 	}
 }
 
-bool BlockCache::flush(AtaDisk &disk)
+bool BlockCache::write_back(AtaDisk &disk)
 {
-	return write_back(disk) && disk.flush();
+	const SpinLock::HoldKeepingInterrupts channel{channel_lock(disk)};
+	return write_back_on_channel(disk);
 }
 
-std::uint32_t BlockCache::cached_count() const
+bool BlockCache::flush(AtaDisk &disk)
 {
+	const SpinLock::HoldKeepingInterrupts channel{channel_lock(disk)};
+	return write_back_on_channel(disk) && disk.flush();
+}
+
+std::uint32_t BlockCache::cached_count()
+{
+	const SpinLock::Hold hold{cache_lock_};
 	std::uint32_t count = 0;
 	for (const auto &block : blocks_) {
 		count += block.disk != nullptr;
@@ -142,8 +219,9 @@ std::uint32_t BlockCache::cached_count() const
 	return count;
 }
 
-std::uint32_t BlockCache::dirty_count() const
+std::uint32_t BlockCache::dirty_count()
 {
+	const SpinLock::Hold hold{cache_lock_};
 	std::uint32_t count = 0;
 	for (const auto &block : blocks_) {
 		count += block.disk != nullptr && block.dirty;

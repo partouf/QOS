@@ -173,6 +173,12 @@ scheduling per core.
       (a first version with only the shared buffer let the BSP send an AP's
       half-written line: 3 lines cut). Output without a `Line` (the BSP's
       boot lines, program output) can still be cut by the APs' lines.
+      The module `ata` is safe on several processors (inside the module: a
+      cache lock and a lock per ATA channel, see `Modules.md`; no lock
+      around a module, ever). `SpinLock::HoldKeepingInterrupts` for long
+      holds that no interrupt handler takes. Its `events::publish` still
+      relies on the event system, which only shuts out interrupts: the
+      events need their own lock (next plan).
       Tested (temporary) with 4 cores printing 20 lines each at once, every
       line in pieces with a pause in between: with `Line` all 80 intact and
       interleaved between the cores; without, lines mixed and lost. A `ud2`

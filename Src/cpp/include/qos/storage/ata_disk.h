@@ -69,6 +69,8 @@ public:
 	// The model name from IDENTIFY, without trailing spaces
 	std::string_view model() const { return {model_, model_length_}; }
 
+	const Channel &channel() const { return channel_; }
+
 private:
 	Channel channel_;
 	bool slave_;

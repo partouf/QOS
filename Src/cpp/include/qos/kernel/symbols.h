@@ -76,8 +76,10 @@
 //     (timer, keyboard, disks keep working), but tasks only switch when
 //     returning to ring 3 or when the module waits explicitly through a
 //     kernel function.
-//   - One lock per module: at most one call runs in a module at a time,
-//     unless its ModuleInfo has the REENTRANT flag.
+//   - No lock around a module: calls run in a module from several
+//     processors at once, and each module locks its own state, only as
+//     much and as long as it needs (the module ata: its cache, each ATA
+//     channel).
 //   - Buffer contents can still be changed by another thread of the same
 //     program during a call. Small UserBuffers may be copied into the
 //     kernel first; otherwise a module must read each byte only once.

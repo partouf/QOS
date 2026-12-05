@@ -19,6 +19,8 @@ How the image is put together:
 
 ## Editors
 
+Reference images: at the end, `compile.sh` copies `Output/qos.img` and `Output/floppy.img` to `Output/reference/` (not with `TEST_BUILD=1`, for a build with temporary test code in it). A test that changes or breaks the images starts again from those copies plus `./build.sh` for what changed since, instead of a full build.
+
 Editors: `compile.sh` also writes `Output/compile_commands.json` (every C++ compile of the run with its real flags; a file compiled for several parts keeps the first one's, so `Src/cpp/common` gets stage 2's). `.vscode/c_cpp_properties.json` points VS Code's C/C++ extension at it (run `./compile.sh` once after a fresh checkout or `./clean.sh`); headers and files not in it fall back to gcc 16.2, `-m32`, C++26 and the program include paths.
 
 ## The host tool qosfs

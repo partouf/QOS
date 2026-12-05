@@ -5,7 +5,7 @@ description: Test a change to QOS (kernel, module, program, boot code) by buildi
 
 # Testing a QOS change
 
-1. **Build** what changed (CLAUDE.md, "Which build"): `./build.sh PART...` for modules, programs and QKernel, `./compile.sh` for everything else. A build error stops the script; fix it before booting.
+1. **Build** what changed (CLAUDE.md, "Which build"): `./build.sh PART...` for modules (`startup` included), programs, QKernel and data, `./compile.sh` only for everything else. Never `./compile.sh` to put temporary test code in or take it out, or to get a fresh image: `./build.sh PART`, and `Output/reference/` (below). A build error stops the script; fix it before booting.
 
 2. **Decide what has to run.** The boot runs `mods/startup` (`bin/motd`, `bin/ls`). To run something else, put temporary `programs::run(...)` lines into `Src/modules/startup/startup_module.cpp` and `./build.sh startup`:
    ```cpp
@@ -21,6 +21,7 @@ description: Test a change to QOS (kernel, module, program, boot code) by buildi
    tr -d '\r' < serial.log | grep -E "exited|EXCEPTION|UNEXPECTED|your text"
    ```
    - `--ide` boots the image as a hard disk: needed for anything that writes files (`fs::write`, `bin/motd`'s counter, `bin/fstest`). Writes change `Output/floppy.img`; boot a copy (`IMG=copy.img`) to keep it fresh. `bin/fstest` needs a fresh image.
+   - **A fresh image without a full build:** every `./compile.sh` keeps a copy of both images in `Output/reference/`. Start again from it with `cp Output/reference/qos.img Output/reference/floppy.img Output/`, then `./build.sh PART` for what changed since. Never copy `qos.img` over `floppy.img` (`floppy.img` is padded to 1.44MB, `qos.img` isn't: the disk would shrink). A full build with temporary test code in it: `TEST_BUILD=1 ./compile.sh`, so the reference stays clean.
    - The normal boot ends with `bin/typing`, which waits 30 s for a key (then goes on); `KEYS="h i ret"` types keys before the screenshot (`spc`, `backspace`, `esc`, `shift-a`: QEMU `sendkey` names), e.g. to play it; `-smp 2`, `-cpu host` (NX, TSC-deadline) or `-cpu qemu64,-apic` go after the options.
    - "no screenshot: QEMU stopped early" is usually a triple fault.
    - Test programs report their own result: `evtest: 0x21 checks, 0x00 failed`, `fstest: 0x0E checks, 0x00 failed`. Run `evtest` twice in a row to check that a program's topics are removed when it ends.

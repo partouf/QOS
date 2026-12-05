@@ -32,6 +32,8 @@ Tools: `nasm` is not on `PATH` (default `/opt/compiler-explorer/nasm-2.16.01/bin
 
 ### Which build (follow this after every change)
 
+**Never rebuild the whole image (`./compile.sh`) when only modules (`mods/startup` included), programs, QKernel or data files changed:** not for a change, not for a test run, not to get a fresh image or to undo a test. Use `./build.sh PART`, and for a fresh image the reference copy (step 3). `./compile.sh` is only for the "anything else" row and once before a commit (step 4).
+
 1. Pick the command from what changed (several parts in one call: `./build.sh kernel fs ls`):
 
    | Changed | Run |
@@ -47,7 +49,7 @@ Tools: `nasm` is not on `PATH` (default `/opt/compiler-explorer/nasm-2.16.01/bin
 
    A new module: add it to `MODULES` and `build_module` in `tools/build_lib.sh`, then `./build.sh NAME`. A new program: add it to `PROGRAMS` and to `BOOT_FILES` (`qos/abi/boot_info.h`, stage 2), so `./compile.sh`.
 2. If `build.sh` ends with "The exports of ... changed", also rebuild what imports them (`./build.sh modules programs`, or `./compile.sh`).
-3. Test: boot with `./run.sh --headless FILE` (floppy) and/or `--ide`, read `serial.log`. Temporary test runs go into `mods/startup` (`./build.sh startup`), and are taken out again afterwards (`./build.sh startup` once more).
+3. Test: boot with `./run.sh --headless FILE` (floppy) and/or `--ide`, read `serial.log`. For a fresh image, copy `Output/reference/*.img` (kept by every `./compile.sh`; `TEST_BUILD=1 ./compile.sh` when test code is in it) back to `Output/` and `./build.sh` what changed since, instead of a full build. Temporary test runs go into `mods/startup` (`./build.sh startup`), and are taken out again afterwards (`./build.sh startup` once more).
 4. Before a commit, run `./compile.sh` once: fresh images, `Output/compile_commands.json` (which `build.sh` doesn't rewrite) and the final check that everything still builds together.
 
 ## Running

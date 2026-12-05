@@ -24,7 +24,7 @@ qos::storage::AtaDisk disks[DISKS] = {
 	{qos::storage::AtaDisk::SECONDARY, true},
 };
 bool present[DISKS];	// an ATA disk this driver can read
-qos::storage::BlockCache cache;	// zero: .bss
+constinit qos::storage::BlockCache cache;	// zero: .bss
 std::uint32_t topic;	// ata::TOPIC, from init()
 
 std::uint32_t init(const qos::module_api::Environment &)
