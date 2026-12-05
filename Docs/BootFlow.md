@@ -115,6 +115,7 @@ Memory used at runtime:
 - `0x2000`: stage 2 `.rodata`, then `.data`.
 - `0x3000`: stage 2 `.bss`, including the IDT (a C++ array of 32 gates) and BiosDisk's 9KB read buffer. `OFFSET_IDT` (`0x8000`) in `globals.inc` is no longer used.
 - `0x7E00`: root directory buffer used by `LOAD_FILE` in stage 1 (`OFFSET_ROOTBUF`).
+- `0x8000`-`0x8FFF`: once QKernel runs, the AP startup trampoline (`Src/Root/ap_start.asm`, copied there by `qos::smp`) and its parameter block at `0x8F00` (`Docs/SMP.md`).
 - `0xE0000000`..`0xE1000000`: the kernel area, the same in every address space: kernel stacks (`0xE0000000`), ring 0 modules (`0xE0800000`), then the I/O APIC and local APIC register pages and the scratch page (the last three pages).
 - `0x100000`: QKernel: `.text` from `0x100000`, `.rodata` from `0x101000`, `.data` from `0x102000`, then `.bss` with the page directory, the first page table and the 128KB frame usage table (up to about `0x126000`). Physical memory above that is handed out by `qos::frames`. With paging on, only the first 4MB is mapped.
 - `0x200000`..`0x400000`: the boot files stage 2 loaded (`FILES_ADDRESS`, each on a new page), kept in use by the frame allocator.

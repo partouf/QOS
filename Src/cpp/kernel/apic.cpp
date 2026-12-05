@@ -22,6 +22,10 @@ bool mapped;	// both register pages are mapped (only then are they read)
 
 constexpr std::uint32_t SVR_ENABLE = 1u << 8;
 constexpr std::uint32_t ICR_DELIVERY_FIXED = 0;	// delivery mode: a normal interrupt on the vector (not NMI, INIT, ...)
+constexpr std::uint32_t ICR_DELIVERY_INIT = 5u << 8;
+constexpr std::uint32_t ICR_DELIVERY_STARTUP = 6u << 8;
+constexpr std::uint32_t ICR_LEVEL_ASSERT = 1u << 14;
+constexpr std::uint32_t ICR_DESTINATION_SHIFT = 24;	// in ICR_HIGH: the APIC ID
 constexpr std::uint32_t ICR_SELF = 1u << 18;		// destination shorthand: this processor
 constexpr std::uint32_t ICR_PENDING = 1u << 12;		// delivery status: not sent yet
 constexpr std::uint32_t WAIT_LIMIT = 1000000;		// polls before giving up
@@ -214,6 +218,29 @@ QOS_CALL void send_self_interrupt(const std::uint8_t vector)
 	lapic_write(LAPIC_ICR_LOW, ICR_SELF | ICR_DELIVERY_FIXED | vector);
 	for (std::uint32_t i = 0; i < WAIT_LIMIT && (lapic_read(LAPIC_ICR_LOW) & ICR_PENDING) != 0; ++i) {
 	}
+}
+
+namespace detail {
+
+// Send ICR low to the processor with this APIC ID and wait until it went
+void send_to(const std::uint8_t apic_id, const std::uint32_t low)
+{
+	lapic_write(LAPIC_ICR_HIGH, std::uint32_t{apic_id} << ICR_DESTINATION_SHIFT);
+	lapic_write(LAPIC_ICR_LOW, low);
+	for (std::uint32_t i = 0; i < WAIT_LIMIT && (lapic_read(LAPIC_ICR_LOW) & ICR_PENDING) != 0; ++i) {
+	}
+}
+
+} // namespace detail
+
+QOS_CALL void send_init(const std::uint8_t apic_id)
+{
+	detail::send_to(apic_id, ICR_DELIVERY_INIT | ICR_LEVEL_ASSERT);
+}
+
+QOS_CALL void send_startup(const std::uint8_t apic_id, const std::uint8_t vector)
+{
+	detail::send_to(apic_id, ICR_DELIVERY_STARTUP | ICR_LEVEL_ASSERT | vector);
 }
 
 QOS_CALL std::uint32_t take_error_status()

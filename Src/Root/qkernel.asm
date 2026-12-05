@@ -38,6 +38,14 @@ END:					; kernel_main is done: wait for interrupts (the
 	JMP END
 
 
+; The AP startup trampoline (Src/Root/ap_start.asm, assembled first by
+; build_kernel in tools/build_lib.sh): qos::smp copies it to 0x8000
+GLOBAL ap_start_code, ap_start_code_end
+SECTION .rodata
+ap_start_code:
+	INCBIN	"Output/ap_start.bin"
+ap_start_code_end:
+
 SECTION .text
 
 %include	"idt.inc"

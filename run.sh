@@ -27,11 +27,13 @@
 #   other arguments are passed to QEMU, e.g. ./run.sh -cpu host
 #
 # -no-reboot is always set: a triple fault stops QEMU instead of rebooting.
+# QEMU gets SMP processors (default 4, Docs/SMP.md): SMP=1 ./run.sh for one.
 # Boot another image with IMG=path ./run.sh ...
 set -e
 
 QEMU=${QEMU:-qemu-system-i386}
 WAIT=${WAIT:-3}
+SMP=${SMP:-4}
 
 build=0
 ide=0
@@ -99,7 +101,7 @@ if [ $scratch -eq 1 ]; then
 	set -- -drive "file=Output/scratch.img,format=raw,if=ide,index=1" "$@"
 fi
 set -- -serial "file:${serial:-serial.log}" "$@"
-set -- -enable-kvm -no-reboot "$@"
+set -- -enable-kvm -no-reboot -smp "$SMP" "$@"
 
 if [ $gdb -eq 1 ]; then
 	set -- "$@" -S -gdb tcp::1234

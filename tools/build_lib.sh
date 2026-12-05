@@ -210,6 +210,7 @@ sectors() {
 # The QKernel part: link it, then the import libraries of its own modules
 # (events, debug, programs, modules and acpi) from its objects
 build_kernel() {
+	$NASM $INC Src/Root/ap_start.asm -o Output/ap_start.bin	# embedded by qkernel.asm
 	link_program qkernel Src/Root/qkernel.asm Src/Root/qkernel.ld Src/cpp/common Src/cpp/kernel
 	kernel_objs=$objs
 	for kernel_module in $KERNEL_MODULES; do

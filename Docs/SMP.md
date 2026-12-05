@@ -1,0 +1,274 @@
+# Running on every core: plan
+
+The way towards multitasking starts with the hardware, not with task
+switching: first every processor (core) runs QKernel code and knows which
+one it is, then the cores get work to do. Scheduling (tasks, preemption)
+comes after this plan. Each milestone below is small, ends in something
+visible at boot, and leaves the system working if we stop there.
+
+Status: milestone 1 done (2026-12-05): the APs start and reach `ap_main`,
+"CPUs: 0x04 of 0x04 started" (`qos::smp`, `Src/cpp/kernel/smp.cpp`, the
+trampoline `Src/Root/ap_start.asm`). `./run.sh` starts QEMU with 4
+processors by default (`SMP=1 ./run.sh` for one).
+
+## Where QOS stands now
+
+- Only the boot processor (BSP) runs. The other processors (application
+  processors, APs) are waiting since the firmware started: in the
+  "wait for SIPI" state, as the MP specification leaves them.
+- The MADT (`qos::acpi::read_madt`, `qos/kernel/acpi.h`) lists the
+  processors: `Processor { acpi_id, apic_id, enabled }`, up to
+  `MAX_PROCESSORS` (8). `apic::print_status()` prints how many ("0x04 CPUs").
+- The BSP's local APIC is enabled (`apic::enable`), its ICR is used for the
+  self-test interrupt (`send_self_interrupt`, shorthand "self"). Sending to
+  another processor needs the destination in `LAPIC_ICR_HIGH` (APIC ID in
+  bits 24-31) and the delivery modes INIT (`101b`) and STARTUP (`110b`) in
+  bits 8-10 of `LAPIC_ICR_LOW`. Every core sees its own local APIC at the
+  same physical address (`0xFEE00000`), mapped at `paging::LAPIC_PAGE` in
+  every address space.
+- Timing: `qos::pit` (channel 2 as a stopwatch, polled) and `apic::ticks()`
+  (100 Hz, BSP only). The startup sequence needs 10 ms and 200 µs waits.
+- QKernel's state lives in one copy: GDT and TSS (`gdt.cpp`; `ltr` marks the
+  TSS busy, so a second core can't load the same one), IDT (`idt.cpp`,
+  `idt::init` fills and loads it), paging (`paging::init`: CR3, then
+  `CR0.PG | CR0.WP`; no CR4 bits), the BSP's stack at `0x9FC00` and below.
+- The first 4MB are mapped 1:1, so code below 1MB is reachable with paging
+  on. The frame allocator never hands out memory below 1MB.
+- Nothing in QKernel is safe against a second processor: the event system
+  only shuts out interrupts (`qos::interrupts::Off`), not other cores;
+  `frames`, `paging`, `stacks`, the screen (`vga_*`, `uart`) and the module
+  registry have no locks.
+
+## What the machine reports
+
+| | QEMU `-smp 4` (KVM) |
+|---|---|
+| MADT processors | 4, all enabled |
+| APIC IDs | 0..3 (confirmed: CPU 1-3 have APIC IDs 1-3) |
+| BSP | APIC ID 0 (`IA32_APIC_BASE` bit 8) |
+
+`./run.sh` starts QEMU with one processor; every test below needs `-smp N`
+(`./run.sh --headless FILE -smp 4`). With one processor nothing changes.
+
+## Milestones
+
+| # | Goal | Visible result | Changes for the rest |
+|---|---|---|---|
+| 1 (done) | The APs start and reach C++ | "CPUs: 0x04 of 0x04 started" | none: the APs halt afterwards |
+| 2 | Every core knows which one it is | the BSP prints one line per core: number, APIC ID, its stack | a per-CPU table; exceptions on an AP say which CPU |
+| 3 | Code runs on all cores | every core runs a piece of work and prints its own line, without the lines mixing | a screen lock; `cpu::run_on` |
+
+After that (another plan): each core its own LAPIC timer, interprocessor
+interrupts as a service, locks for the shared kernel state, then tasks and
+scheduling per core.
+
+## Steps
+
+1. **The APs start** (milestone 1)
+    - The trampoline `Src/Root/ap_start.asm`: a flat binary assembled for
+      `ORG 0x8000`, built into QKernel (`incbin` in `qkernel.asm`) and
+      copied to `0x8000` before the APs are woken. A SIPI starts an AP in
+      real mode at `vector * 0x1000` with CS = `vector << 8`, IP = 0, so the
+      page at `0x8000` is vector `0x08`. Nothing else uses that page once
+      QKernel runs (`OFFSET_IDT` in `globals.inc` is a leftover).
+    - In the trampoline: `cli`; `lgdt` with a 32-bit base (`o32` prefix: the
+      kernel's GDT lives above 1MB, and a 16-bit `lgdt` only takes 24 bits
+      of base); `CR0.PE`; a far jump to its 32-bit part with selector `0x08`;
+      the data and stack segments as QKernel uses them (`0x20`, `0x10`);
+      `CR3` = the kernel's page directory; `CR0.PG | CR0.WP`; ESP = the stack
+      the BSP prepared; a call to `ap_main(cpu)`.
+    - The BSP writes what the AP needs into a small block at the end of the
+      trampoline page before each wake-up: the GDTR (limit and base), CR3,
+      the stack top, the CPU number and `ap_main`'s address. The APs start
+      one after another, so one block is enough.
+    - The stack: `stacks::allocate` (4 pages with a guard page, in the
+      shared kernel area, above `0x90000` as the stack segment requires).
+    - Waking (BSP, for every enabled MADT processor other than itself):
+      INIT (ICR, level assert), wait 10 ms; STARTUP with vector `0x08`, wait
+      200 µs; STARTUP once more (the specification sends it twice; an AP
+      that started already ignores the second). Then wait up to 100 ms for
+      the AP to set its "started" flag.
+    - `ap_main` sets the flag and halts (`cli; hlt` in a loop).
+    - `kernel_main` calls it after the APIC and timer lines; boot line
+      "CPUs: 0x04 of 0x04 started" (with one processor: "CPUs: 0x01 of 0x01
+      started", no wake-up at all).
+    - Done: `apic::send_init`/`send_startup` (ICR with the destination in
+      `LAPIC_ICR_HIGH`); the block at `0x8F00` (`ApStartBlock`, GDTR taken
+      with `sgdt`, CR3, stack top, CPU number, `ap_main`, progress byte);
+      the second STARTUP only goes out if the AP hasn't moved yet. Tested
+      with `-smp 1`, `2` and `4` under KVM and `-smp 4` under TCG: QEMU's
+      `info registers -a` shows CPUs 1-3 halted in `ap_main`, each on its
+      own stack (`0xE0004FFC`, `0xE0009FFC`, `0xE000EFFC`). An AP that gets
+      no STARTUP (a temporary test) is reported as "CPU 0x02 (APIC 0x02):
+      didn't start, got to step 0x00" and the boot goes on. An AP that
+      faults in the trampoline would triple-fault, and with `-no-reboot`
+      that ends the whole QEMU: the progress byte only helps for one that
+      hangs.
+2. **Knowing which core** (milestone 2)
+    - `qos::cpu` (`Src/cpp/kernel/cpu.cpp`, `qos/kernel/cpu.h`): a table
+      `Cpu cpus[MAX_CPUS]` in `.bss` (number, APIC ID, started, stack,
+      later more), number 0 = the BSP.
+    - `cpu::current()`: the entry of the core that calls it, found through
+      its LAPIC ID (`lapic_read(LAPIC_ID) >> 24`, a memory read on the
+      core's own APIC). Simple and correct on every core; a GS-based pointer
+      per core (a GDT entry per CPU) can replace it once it is used often.
+    - On the AP, in `ap_main`: load the kernel's IDT (`idt::load()`, a new
+      function: `lidt` without filling the table again), enable its local
+      APIC (SVR, the spurious vector, TPR 0), fill in its entry (APIC ID,
+      `started`).
+    - The exception line says on which CPU it happened (QKernel's handler
+      asks `cpu::current()`; stage 2 stays as it is).
+    - The BSP prints the table: "CPU 0x01: APIC 0x01, stack 0xE00..., running".
+3. **Code on all cores** (milestone 3)
+    - A spinlock (`qos::SpinLock`, `xchg` in a loop with `pause`) and a
+      screen lock around QKernel's printing, so that a line from one core
+      can't be cut by another's.
+    - `cpu::run_on(cpu, function)`: the function goes into the core's entry,
+      then an IPI with a vector of its own (in the LAPIC range `0x30`-`0x3F`)
+      wakes it from `hlt`. The AP waits with `sti; hlt` (only that vector
+      reaches it: the I/O APIC sends IRQs to the BSP only), runs the
+      function, marks it done and halts again.
+    - The test: every core counts the primes in its own range of numbers and
+      prints "CPU 0x02: 0x... primes from 0x... to 0x..."; the BSP waits for
+      all and prints the total, which must match a run on one core.
+
+## How milestone 1 works
+
+New to this? `Docs/StartingCores.md` explains it from scratch.
+
+What the boot processor (BSP) and each application processor (AP) do,
+and how they hand over through the parameter block at `0x8F00`:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant KM as kernel_main (BSP)
+    participant SMP as qos::smp (BSP)
+    participant MEM as 0x8000 trampoline<br/>0x8F00 parameter block
+    participant LAPIC as BSP's local APIC
+    participant AP as AP (CPU 1..3)
+
+    KM->>SMP: start_application_processors()
+    SMP->>MEM: copy ap_start.asm (embedded in QKernel) to 0x8000
+    SMP->>MEM: sgdt → GDTR, read CR3 → block
+
+    loop every enabled processor in the MADT except the BSP
+        SMP->>SMP: stacks::allocate(4 pages)
+        SMP->>MEM: stack top, CPU number, &ap_main, progress = 0
+        SMP->>LAPIC: send_init(apic_id)
+        LAPIC-->>AP: INIT
+        SMP->>SMP: wait 10 ms (PIT)
+        SMP->>LAPIC: send_startup(apic_id, 0x08)
+        LAPIC-->>AP: STARTUP: start in real mode at 0x8000
+        SMP->>SMP: wait 200 µs, 2nd STARTUP if the AP hasn't moved
+
+        Note over AP,MEM: ap_start.asm writes its progress into the block
+        AP->>MEM: step 1: real mode, o32 lgdt [GDTR]
+        AP->>AP: CR0.PE, far jmp 0x08 (32-bit)
+        AP->>MEM: step 2: protected mode, segments 0x20 / 0x10
+        AP->>AP: CR3, CR0.PG | WP
+        AP->>MEM: step 3: paging on
+        AP->>AP: ESP = stack top, EAX = CPU number
+        AP->>MEM: step 4: call ap_main(cpu)
+        AP->>SMP: cpu_started[cpu] = true
+        AP->>AP: cli, then hlt (forever, for now)
+
+        SMP->>SMP: poll cpu_started up to 10 × 10 ms
+        alt the AP didn't arrive
+            SMP->>KM: "CPU 0x02 (APIC 0x02): didn't start, got to step 0x.."
+        end
+    end
+
+    KM->>SMP: print_status()
+    SMP->>KM: "CPUs: 0x04 of 0x04 started"
+```
+
+The parts it consists of:
+
+```mermaid
+flowchart LR
+    subgraph build ["Build (tools/build_lib.sh, build_kernel)"]
+        ASM["Src/Root/ap_start.asm<br/>the trampoline, ORG 0x8000"] -->|nasm| BIN["Output/ap_start.bin"]
+        BIN -->|INCBIN| QA["Src/Root/qkernel.asm<br/>ap_start_code … ap_start_code_end"]
+    end
+
+    subgraph kernel ["QKernel"]
+        KMAIN["kernel_main.cpp<br/>start_application_processors()<br/>print_status()"] --> SMPC["smp.cpp / qos/kernel/smp.h<br/>ApStartBlock, ap_main,<br/>start_processor, cpu_started[]"]
+        SMPC --> APIC["apic.cpp<br/>send_init, send_startup<br/>(ICR_HIGH = APIC ID)"]
+        SMPC --> PIT["pit<br/>10 ms / 200 µs waits"]
+        SMPC --> STK["stacks<br/>one stack per AP"]
+        SMPC --> MADT["acpi MADT<br/>processors, APIC IDs"]
+    end
+
+    QA --> SMPC
+    RUN["run.sh<br/>-smp $SMP (default 4)"] -.-> kernel
+```
+
+### start_processor in detail
+
+`start_processor(cpu, apic_id)` (`Src/cpp/kernel/smp.cpp`) wakes one AP.
+The caller (`start_application_processors`) has already copied the
+trampoline to `0x8000` and put the GDTR and CR3 into the block; it prints
+the "didn't start" line when this returns false.
+
+```mermaid
+flowchart TD
+    START(["start_processor(cpu, apic_id)"]) --> STACK{"stacks::allocate(4 pages)<br/>a stack with a guard page"}
+    STACK -- "no frames or slots" --> FAIL(["return false"])
+    STACK -- ok --> FILL["fill the block at 0x8F00:<br/>stack_top, cpu, entry = &ap_main,<br/>progress = 0"]
+    FILL --> INIT["apic::send_init(apic_id)<br/>ICR_HIGH = APIC ID, ICR_LOW = INIT + assert<br/>wait until the APIC has sent it"]
+    INIT --> W10["wait 10 ms<br/>(PIT count 11932, polled)"]
+    W10 --> SIPI1["apic::send_startup(apic_id, 0x08)<br/>the AP starts in real mode at 0x8000"]
+    SIPI1 --> W200["wait 200 µs<br/>(PIT count 239)"]
+    W200 --> MOVED{"cpu_started[cpu] set,<br/>or progress not 0?"}
+    MOVED -- "no: it hasn't moved" --> SIPI2["send_startup once more<br/>(the specification sends two)"]
+    MOVED -- yes --> POLL
+    SIPI2 --> POLL{"cpu_started[cpu]?"}
+    POLL -- "not yet, fewer than 10 waits" --> W10B["wait 10 ms"]
+    W10B --> POLL
+    POLL -- "yes" --> OK(["return true"])
+    POLL -- "no, after 10 waits (100 ms)" --> LATE(["return false<br/>the caller prints how far it got<br/>(progress 0-4)"])
+```
+
+In the meantime, on the AP: the trampoline writes progress 1 (real mode),
+2 (protected mode), 3 (paging), 4 (calling `ap_main`), and `ap_main`
+sets `cpu_started[cpu]`. An AP that doesn't arrive keeps its stack: it
+could still start later and use it.
+
+## Memory used
+
+| Where | What |
+|---|---|
+| `0x8000`-`0x8FFF` | the trampoline and the block the BSP fills in before each wake-up |
+| `qos::stacks` area (`0xE0000000`...) | one kernel stack per AP |
+| QKernel's `.bss` | the `Cpu` table |
+
+## Testing
+
+| Milestone | How |
+|---|---|
+| 1 | `-smp 1`, `-smp 2`, `-smp 4`: the boot line counts them; the boot goes on as before |
+| 2 | the table: APIC IDs as the MADT says, every AP on its own stack; a deliberate fault on an AP (temporary) shows its CPU number |
+| 3 | the prime counts per core add up to the count of a single core; lines don't mix; `-smp 1` still works |
+
+Every milestone also: floppy and `--ide` boot, `evtest`, `fstest`.
+
+## Risks and open questions
+
+- **Real mode `lgdt`** takes a 24-bit base without the `o32` prefix: the GDT
+  above 1MB would be loaded from the wrong address and the AP triple-faults
+  silently. Test it first with `-smp 2` and gdb if the "started" flag
+  doesn't come.
+- **A failing AP is hard to see**: it has no screen of its own until it
+  reaches C++. The trampoline can write a progress byte into its block, so
+  the BSP can say how far it got ("CPU 1: stopped at step 3").
+- **KVM vs. TCG**: KVM runs the real startup sequence on the host's cores; a
+  test under TCG (QEMU by hand, without `-enable-kvm`) too, since its timing
+  differs.
+- **Shared state**: in milestones 1-3 the APs only touch their own entry,
+  their stack and (milestone 3) the screen lock. Anything more (events,
+  frames, modules) needs locks first: that belongs to the next plan.
+- **Ring 3 on an AP** needs a TSS per CPU (the busy bit) and its own
+  `ESP0`. Not part of this plan.
+- **MAX_PROCESSORS = 8** in the MADT parsing; more cores are counted but not
+  kept. Enough for QEMU tests; raise it when needed.

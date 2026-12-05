@@ -129,6 +129,12 @@ QOS_CALL void eoi();
 // Send this processor an interrupt on vector (ICR, shorthand "self")
 QOS_CALL void send_self_interrupt(std::uint8_t vector);
 
+// Starting another processor (Docs/SMP.md): INIT puts the processor with
+// this APIC ID into its wait-for-STARTUP state; STARTUP starts it in real
+// mode at vector * 0x1000. Both wait until the local APIC has sent them.
+QOS_CALL void send_init(std::uint8_t apic_id);
+QOS_CALL void send_startup(std::uint8_t apic_id, std::uint8_t vector);
+
 // The error status (ESR) since the last call: 0 = no error
 QOS_CALL std::uint32_t take_error_status();
 

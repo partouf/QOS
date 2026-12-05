@@ -3,6 +3,7 @@
 #include "qos/kernel/acpi.h"
 #include "qos/kernel/apic.h"
 #include "qos/kernel/keyboard.h"
+#include "qos/kernel/smp.h"
 #include "qos/abi/boot_info.h"
 #include "qos/cpuid.h"
 #include "qos/kernel/debug.h"
@@ -269,6 +270,8 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 		} else {
 			vga_println("keyboard: IRQ 1 not routed"sv);
 		}
+		qos::smp::start_application_processors();	// Docs/SMP.md, milestone 1
+		qos::smp::print_status();
 	}
 
 	if (!qos::events::register_exports()) {

@@ -18,6 +18,8 @@ Reference documentation, read the part you work on:
 | `Docs/Modules.md` | the module system, the export ABI, every module (`serial`, `channels`, `ata`, `fs`, `testmod`, `startup`, and QKernel's own `events`, `debug`, `programs`, `modules`, `acpi`) |
 | `Docs/UserPrograms.md` | every program in `bin`, the runtime, streams, `print` ({fmt}), arguments, `<filesystem>`, the heap |
 | `Docs/SharedCode.md` | NASM conventions; VGA, UART, IDT, BIOS calls, block devices, file systems |
+| `Docs/SMP.md` | the plan for running on every core (starting the APs, per-CPU data, work on all cores) |
+| `Docs/StartingCores.md` | how starting the other cores works, explained from scratch |
 | `Docs/APIC.md`, `Docs/OpenWork.md`, `Docs/FileSys.txt`, `Docs/Memory.txt` | the APIC plan, open work, the file system format, old memory notes |
 
 Skills (`.claude/skills/`): `qos-test` (test a change, debug an exception), `qos-new-module`, `qos-new-program`.
@@ -50,7 +52,7 @@ Tools: `nasm` is not on `PATH` (default `/opt/compiler-explorer/nasm-2.16.01/bin
 
 ## Running
 
-`./run.sh` boots `Output/floppy.img` in QEMU with KVM; `--ide` boots it as an IDE disk (the module `ata` then finds it and files can be written), `--headless FILE` boots without a window, waits `WAIT` seconds, saves a screenshot and quits (`KEYS="h i ret"` types keys first), `IMG=path` boots another image, `--gdb` waits for gdb. COM1 goes to `serial.log` (everything on the screen from stage 2 on): read it to check a run. The expected output and the rest: `Docs/Running.md`. Under KVM, `-cpu` only changes CPUID, and QEMU's TCG doesn't check segment limits.
+`./run.sh` boots `Output/floppy.img` in QEMU with KVM and 4 processors (`SMP=1` for one); `--ide` boots it as an IDE disk (the module `ata` then finds it and files can be written), `--headless FILE` boots without a window, waits `WAIT` seconds, saves a screenshot and quits (`KEYS="h i ret"` types keys first), `IMG=path` boots another image, `--gdb` waits for gdb. COM1 goes to `serial.log` (everything on the screen from stage 2 on): read it to check a run. The expected output and the rest: `Docs/Running.md`. Under KVM, `-cpu` only changes CPUID, and QEMU's TCG doesn't check segment limits.
 
 ## Rules
 
