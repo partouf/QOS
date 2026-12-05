@@ -36,6 +36,15 @@ struct Frame {
 // Build the exception gates and load the IDT register
 QOS_CALL void init();
 
+// Load the IDT register with the table init() built: for another processor,
+// which shares the table (QKernel, Docs/SMP.md)
+QOS_CALL void load();
+
+// Something the exception line ends with, printed after CS:EIP (and CR2):
+// QKernel prints on which processor it happened. Stage 2 sets none.
+using ExceptionNote = void (QOS_CALL *)();
+QOS_CALL void set_exception_note(ExceptionNote print);
+
 // Install a 32-bit interrupt gate (interrupts disabled on entry) for
 // vector. dpl is the lowest privilege allowed to raise it with INT:
 // 0 for exceptions and IRQs, 3 for system calls from ring 3.

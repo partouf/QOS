@@ -128,10 +128,12 @@ QOS_CALL bool enable()
 	if (!mapped) {
 		return false;
 	}
+	// enabled first: while the APIC is software-disabled (as after INIT on an
+	// AP) every LVT entry stays masked, whatever is written to it
+	lapic_write(LAPIC_SVR, SVR_ENABLE | SPURIOUS_VECTOR);
 	lapic_write(LAPIC_TPR, 0);
 	lapic_write(LAPIC_LVT_ERROR, ERROR_VECTOR);	// unmasked
 	lapic_write(LAPIC_LVT_LINT0, LVT_MASKED);
-	lapic_write(LAPIC_SVR, SVR_ENABLE | SPURIOUS_VECTOR);
 	take_error_status();	// clear what may be there from before
 	return true;
 }

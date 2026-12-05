@@ -2,9 +2,11 @@
 #include "qos/kernel/smp.h"
 #include "qos/kernel/acpi.h"
 #include "qos/kernel/apic.h"
+#include "qos/kernel/cpu.h"
 #include "qos/kernel/paging.h"
 #include "qos/kernel/pit.h"
 #include "qos/kernel/stacks.h"
+#include "qos/idt.h"
 #include "qos/memory.h"
 #include "qos/vga.h"
 
@@ -22,6 +24,7 @@ constexpr std::uintptr_t TRAMPOLINE = 0x8000;	// where the APs start: STARTUP ve
 constexpr std::uint8_t STARTUP_VECTOR = TRAMPOLINE >> 12;
 constexpr std::uintptr_t BLOCK = 0x8F00;		// the parameter block (ap_start.asm: BLOCK)
 constexpr std::uint32_t AP_STACK_PAGES = 4;
+constexpr std::uintptr_t BSP_STACK_TOP = 0x9FC00;	// qkernel.asm: KERNEL_STACK_TOP
 
 // What the trampoline reads (ap_start.asm: BLOCK_*), filled in by the BSP
 // before each wake-up
@@ -46,8 +49,6 @@ constexpr std::uint16_t PIT_200_US = 239;
 constexpr std::uint32_t ARRIVAL_WAITS = 10;	// 10 x 10 ms for an AP to reach ap_main
 constexpr std::uint32_t PIT_POLL_LIMIT = 100000000;
 
-// Set by each AP in ap_main (volatile: another processor writes it)
-volatile bool cpu_started[MAX_CPUS];
 std::uint32_t enabled_processors;
 
 void wait_pit(const std::uint16_t count)
@@ -62,26 +63,42 @@ ApStartBlock &block()
 	return *reinterpret_cast<ApStartBlock *>(BLOCK);
 }
 
-// Where an AP arrives in C++, on its own stack, with interrupts off. For
-// now it reports itself and halts (Docs/SMP.md, milestone 1).
-[[noreturn]] QOS_CALL void ap_main(const std::uint32_t cpu)
+// Where an AP arrives in C++, on its own stack, with interrupts off: it
+// takes the kernel's IDT (exceptions are reported, with its CPU number),
+// switches its local APIC on, checks that current() finds its entry, and
+// halts (Docs/SMP.md, milestone 2).
+[[noreturn]] QOS_CALL void ap_main(const std::uint32_t number)
 {
-	cpu_started[cpu] = true;
+	idt::load();
+	apic::enable();
+	auto &entry = cpu::get(number);
+	entry.state = cpu::current() == &entry ? cpu::State::RUNNING : cpu::State::WRONG_ENTRY;
 	for (;;) {
 		asm volatile("cli; hlt");
 	}
 }
 
-// Wake the processor with this APIC ID as CPU number cpu; whether it reached ap_main
-bool start_processor(const std::uint32_t cpu, const std::uint8_t apic_id)
+bool has_arrived(const cpu::Cpu &entry)
+{
+	return entry.state != cpu::State::STARTING;
+}
+
+// Wake the processor with this APIC ID as the next CPU; whether it reached
+// ap_main (its entry says whether it found itself there)
+bool start_processor(const std::uint8_t apic_id)
 {
 	stacks::Stack stack;
 	if (!stacks::allocate(AP_STACK_PAGES, stack)) {
 		return false;
 	}
+	auto *entry = cpu::add(apic_id, stack.top, cpu::State::STARTING);
+	if (entry == nullptr) {
+		stacks::free(stack);
+		return false;
+	}
 	auto &parameters = block();
 	parameters.stack_top = stack.top;
-	parameters.cpu = cpu;
+	parameters.cpu = entry->number;
 	parameters.entry = reinterpret_cast<std::uintptr_t>(&ap_main);
 	parameters.progress = 0;
 
@@ -89,13 +106,17 @@ bool start_processor(const std::uint32_t cpu, const std::uint8_t apic_id)
 	wait_pit(PIT_10_MS);
 	apic::send_startup(apic_id, STARTUP_VECTOR);
 	wait_pit(PIT_200_US);
-	if (!cpu_started[cpu] && parameters.progress == 0) {
+	if (!has_arrived(*entry) && parameters.progress == 0) {
 		apic::send_startup(apic_id, STARTUP_VECTOR);	// the specification sends it twice
 	}
-	for (std::uint32_t i = 0; i < ARRIVAL_WAITS && !cpu_started[cpu]; ++i) {
+	for (std::uint32_t i = 0; i < ARRIVAL_WAITS && !has_arrived(*entry); ++i) {
 		wait_pit(PIT_10_MS);
 	}
-	return cpu_started[cpu];
+	if (!has_arrived(*entry)) {
+		entry->state = cpu::State::NOT_STARTED;	// keeps its stack: it may still arrive and use it
+		return false;
+	}
+	return true;
 }
 
 } // namespace qos::smp::detail
@@ -113,8 +134,9 @@ QOS_CALL void start_application_processors()
 	auto &parameters = block();
 	asm volatile("sgdt %0" : "=m"(parameters) : : "memory");	// limit and base, as LGDT wants them
 	parameters.cr3 = paging::read_cr3();
+	cpu::add(bsp_apic_id, BSP_STACK_TOP, cpu::State::RUNNING);	// CPU 0
+	idt::set_exception_note(cpu::print_current);
 
-	std::uint32_t cpu = 1;	// the BSP is CPU 0
 	enabled_processors = 0;
 	for (std::uint32_t i = 0; i < madt.processor_count && i < acpi::MAX_PROCESSORS; ++i) {
 		const auto &processor = madt.processors[i];
@@ -122,27 +144,19 @@ QOS_CALL void start_application_processors()
 			continue;
 		}
 		++enabled_processors;
-		if (processor.apic_id == bsp_apic_id) {
-			cpu_started[0] = true;
+		if (processor.apic_id == bsp_apic_id || cpu::count() == cpu::MAX_CPUS) {
 			continue;
 		}
-		if (cpu == MAX_CPUS) {
-			continue;
-		}
-		if (!start_processor(cpu, processor.apic_id)) {
-			vga_print("CPU 0x"sv);
-			vga_printhex(cpu, 2);
-			vga_print(" (APIC 0x"sv);
+		if (!start_processor(processor.apic_id)) {
+			vga_print("APIC 0x"sv);
 			vga_printhex(processor.apic_id, 2);
-			vga_print("): didn't start, got to step 0x"sv);
+			vga_print(": didn't start, got to step 0x"sv);
 			vga_printhex(parameters.progress, 2);
 			vga_putchar('\n');
 		}
-		++cpu;
 	}
 	if (enabled_processors == 0) {
 		enabled_processors = 1;	// a MADT without processors: there is still this one
-		cpu_started[0] = true;
 	}
 }
 
@@ -154,8 +168,8 @@ QOS_CALL std::uint32_t processor_count()
 QOS_CALL std::uint32_t started_count()
 {
 	std::uint32_t count = 0;
-	for (const bool started : cpu_started) {
-		count += started ? 1 : 0;
+	for (std::uint32_t i = 0; i < cpu::count(); ++i) {
+		count += cpu::get(i).state == cpu::State::RUNNING ? 1 : 0;
 	}
 	return count;
 }
@@ -168,6 +182,7 @@ QOS_CALL void print_status()
 	vga_print(" of 0x"sv);
 	vga_printhex(processor_count(), 2);
 	vga_println(" started"sv);
+	cpu::print_table();
 }
 
 } // namespace qos::smp

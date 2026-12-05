@@ -40,6 +40,7 @@ struct [[gnu::packed]] Descriptor {
 };
 
 alignas(8) std::array<Gate, IDT_ENTRIES> gates;
+ExceptionNote exception_note;
 
 constexpr char NAMES[EXCEPTIONS][4] = {
 	"#DE", "#DB", "NMI", "#BP", "#OF", "#BR", "#UD", "#NM",
@@ -72,12 +73,21 @@ QOS_CALL void init()
 		set_gate(static_cast<std::uint8_t>(i), ISR_STUBS + i * ISR_STUB_SIZE, 0);
 	}
 	// gates EXCEPTIONS.. stay zero (an INT to them: #GP) until set_gate()
+	load();
+}
 
+QOS_CALL void load()
+{
 	const Descriptor descriptor{
 		sizeof(gates) - 1,
 		reinterpret_cast<std::uintptr_t>(gates.data()),
 	};
 	asm volatile("lidt %0" : : "m"(descriptor));
+}
+
+QOS_CALL void set_exception_note(const ExceptionNote print)
+{
+	exception_note = print;
 }
 
 } // namespace qos::idt
@@ -106,6 +116,9 @@ QOS_C_CALL void isr_handler(const qos::idt::Frame *frame)
 		asm volatile("mov %0, cr2" : "=r"(cr2));
 		vga_print("  CR2 "sv);
 		vga_printhex(cr2, 8);
+	}
+	if (exception_note != nullptr) {
+		exception_note();
 	}
 
 	for (;;) {

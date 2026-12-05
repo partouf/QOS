@@ -6,9 +6,10 @@ one it is, then the cores get work to do. Scheduling (tasks, preemption)
 comes after this plan. Each milestone below is small, ends in something
 visible at boot, and leaves the system working if we stop there.
 
-Status: milestone 1 done (2026-12-05): the APs start and reach `ap_main`,
-"CPUs: 0x04 of 0x04 started" (`qos::smp`, `Src/cpp/kernel/smp.cpp`, the
-trampoline `Src/Root/ap_start.asm`). `./run.sh` starts QEMU with 4
+Status: milestones 1 and 2 done (2026-12-05): the APs start and reach
+`ap_main`, "CPUs: 0x04 of 0x04 started" (`qos::smp`, `Src/cpp/kernel/smp.cpp`,
+the trampoline `Src/Root/ap_start.asm`); every core finds its own entry in
+the table `qos::cpu` (`Src/cpp/kernel/cpu.cpp`), one boot line per core. `./run.sh` starts QEMU with 4
 processors by default (`SMP=1 ./run.sh` for one).
 
 ## Where QOS stands now
@@ -47,15 +48,15 @@ processors by default (`SMP=1 ./run.sh` for one).
 | APIC IDs | 0..3 (confirmed: CPU 1-3 have APIC IDs 1-3) |
 | BSP | APIC ID 0 (`IA32_APIC_BASE` bit 8) |
 
-`./run.sh` starts QEMU with one processor; every test below needs `-smp N`
-(`./run.sh --headless FILE -smp 4`). With one processor nothing changes.
+`./run.sh` starts QEMU with 4 processors (`SMP=N ./run.sh` for another
+count). With one processor nothing is woken.
 
 ## Milestones
 
 | # | Goal | Visible result | Changes for the rest |
 |---|---|---|---|
 | 1 (done) | The APs start and reach C++ | "CPUs: 0x04 of 0x04 started" | none: the APs halt afterwards |
-| 2 | Every core knows which one it is | the BSP prints one line per core: number, APIC ID, its stack | a per-CPU table; exceptions on an AP say which CPU |
+| 2 (done) | Every core knows which one it is | the BSP prints one line per core: number, APIC ID, its stack | a per-CPU table; exceptions on an AP say which CPU |
 | 3 | Code runs on all cores | every core runs a piece of work and prints its own line, without the lines mixing | a screen lock; `cpu::run_on` |
 
 After that (another plan): each core its own LAPIC timer, interprocessor
@@ -119,6 +120,26 @@ scheduling per core.
     - The exception line says on which CPU it happened (QKernel's handler
       asks `cpu::current()`; stage 2 stays as it is).
     - The BSP prints the table: "CPU 0x01: APIC 0x01, stack 0xE00..., running".
+    - Done: `qos::cpu` (`qos/kernel/cpu.h`): `Cpu { number, apic_id,
+      state, stack_top }`, `add`, `current`, `count`, `get`, `print_table`,
+      `print_current`. `qos::smp` adds the BSP as CPU 0 (`RUNNING`, stack
+      top `0x9FC00`) and each AP before waking it (`STARTING`); the AP, in
+      `ap_main`, runs `idt::load()` and `apic::enable()`, then sets its
+      state to `RUNNING` if `current()` returns its own entry, else
+      `WRONG_ENTRY`; the BSP waits until the state is no longer `STARTING`
+      (`NOT_STARTED` after 100 ms). The exception line ends with
+      `CPU 02` through `idt::set_exception_note` (a hook in the shared
+      `idt.cpp`; stage 2 sets none). Found on the way: `apic::enable` wrote
+      the LVT entries before it set SVR's enable bit; while the local APIC
+      is software-disabled every LVT stays masked, which the BSP never
+      showed (its BIOS had enabled it) but an AP after INIT did (QEMU
+      `info lapic`: LVTERR masked). SVR is now written first. Tested with
+      `-smp 1`, `2`, `4` under KVM and `4` under TCG; `info lapic` on CPUs
+      0, 1 and 3 is the same (enabled, spurious vector `0xFF`, LVTERR
+      `0x31` unmasked, LINT0 masked); a temporary `ud2` on CPU 2 printed
+      `EXCEPTION 06 #UD ... CPU 02` (running into the BSP's next line: the
+      screen lock is milestone 3; the exception also leaves `vga_attr` red
+      for the BSP's output).
 3. **Code on all cores** (milestone 3)
     - A spinlock (`qos::SpinLock`, `xchg` in a loop with `pause`) and a
       screen lock around QKernel's printing, so that a line from one core
