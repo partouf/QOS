@@ -6,7 +6,7 @@ The workflow (which script after which change) is in CLAUDE.md. This is the refe
 
 Tools (override with `NASM=...`, `CXX=...`, `LD=...`, `OBJCOPY=...`, `OBJDUMP=...`, `STRIP=...`, `NM=...`):
 - `nasm` is not on `PATH` on this machine. The default is `/opt/compiler-explorer/nasm-2.16.01/bin/nasm`; other versions are in `/opt/compiler-explorer/nasm-*`.
-- `g++` is gcc 14.2 from `/opt/compiler-explorer/gcc-14.2.0`. `ld`, `objcopy` and `objdump` come from the system binutils.
+- `g++` is gcc 16.2 from `/opt/compiler-explorer/gcc-16.2.0`. `ld`, `objcopy` and `objdump` come from the system binutils.
 
 ## The parts
 
@@ -19,7 +19,7 @@ How the image is put together:
 
 ## Editors
 
-Editors: `compile.sh` also writes `Output/compile_commands.json` (every C++ compile of the run with its real flags; a file compiled for several parts keeps the first one's, so `Src/cpp/common` gets stage 2's). `.vscode/c_cpp_properties.json` points VS Code's C/C++ extension at it (run `./compile.sh` once after a fresh checkout or `./clean.sh`); headers and files not in it fall back to gcc 14.2, `-m32`, C++26 and the program include paths.
+Editors: `compile.sh` also writes `Output/compile_commands.json` (every C++ compile of the run with its real flags; a file compiled for several parts keeps the first one's, so `Src/cpp/common` gets stage 2's). `.vscode/c_cpp_properties.json` points VS Code's C/C++ extension at it (run `./compile.sh` once after a fresh checkout or `./clean.sh`); headers and files not in it fall back to gcc 16.2, `-m32`, C++26 and the program include paths.
 
 ## The host tool qosfs
 

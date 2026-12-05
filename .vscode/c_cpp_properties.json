@@ -3,7 +3,7 @@
         {
             "name": "QOS",
             "compileCommands": "${workspaceFolder}/Output/compile_commands.json",
-            "compilerPath": "/opt/compiler-explorer/gcc-14.2.0/bin/g++",
+            "compilerPath": "/opt/compiler-explorer/gcc-16.2.0/bin/g++",
             "compilerArgs": [
                 "-m32",
                 "-march=i686",

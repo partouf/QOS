@@ -28,7 +28,7 @@ Skills (`.claude/skills/`): `qos-test` (test a change, debug an exception), `qos
 
 `./compile.sh` builds everything (about 50 s) into `Output/qos.img` and `Output/floppy.img` (the same, padded to 1.44MB). `./build.sh PART...` rebuilds single parts and puts them into both images with `qosfs`. Both share `tools/build_lib.sh` (build functions; the lists `MODULES`, `PROGRAMS`, `DATA_FILES`, `KERNEL_MODULES`). `./clean.sh` removes `Output/`. There are no tests and no linter; `compile.bat` is the 2004 version and no longer works.
 
-Tools: `nasm` is not on `PATH` (default `/opt/compiler-explorer/nasm-2.16.01/bin/nasm`); `g++` is gcc 14.2 from `/opt/compiler-explorer/gcc-14.2.0`. The host tool `qosfs` (`tools/qosfs/`, written separately: don't change it) is not built by the scripts: `cmake -S tools/qosfs -B Output/qosfs -G Ninja && cmake --build Output/qosfs` (again after `./clean.sh`), or `QOSFS=path`. Override tools with `NASM=`, `CXX=`, `LD=`, ...
+Tools: `nasm` is not on `PATH` (default `/opt/compiler-explorer/nasm-2.16.01/bin/nasm`); `g++` is gcc 16.2 from `/opt/compiler-explorer/gcc-16.2.0`. The host tool `qosfs` (`tools/qosfs/`, written separately: don't change it) is not built by the scripts: `cmake -S tools/qosfs -B Output/qosfs -G Ninja && cmake --build Output/qosfs` (again after `./clean.sh`), or `QOSFS=path`. Override tools with `NASM=`, `CXX=`, `LD=`, ...
 
 ### Which build (follow this after every change)
 

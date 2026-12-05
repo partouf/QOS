@@ -5,7 +5,7 @@
 #
 # Extra flags can be added with CXXFLAGS=... by the callers.
 
-CXX=${CXX:-/opt/compiler-explorer/gcc-14.2.0/bin/g++}
+CXX=${CXX:-/opt/compiler-explorer/gcc-16.2.0/bin/g++}
 
 QOS_WARNINGS="-Wall -Wextra -Wno-unused-parameter -Wno-unused-variable"
 
