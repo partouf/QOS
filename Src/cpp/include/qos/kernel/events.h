@@ -20,13 +20,15 @@
 // owns when it ends: its topics (their subscribers get CLOSED), its
 // subscriptions and its mailbox.
 //
-// Every function runs with interrupts off (qos::interrupts::Off), so an
-// interrupt handler may publish (the keyboard does).
+// Safe on several processors and from interrupt handlers (the keyboard
+// publishes from its handler): every function holds the tables' lock
+// (qos::SpinLock::Hold, interrupts off) while it works on them, which is
+// only memory work.
 //
 // Fixed tables (the kernel has no heap): TOPICS topics, MAILBOXES mailboxes
 // of MAILBOX_SIZE events, SUBSCRIPTIONS subscriptions. Ids carry a
 // generation, so an Id of something that is gone stays invalid when its
-// slot is used again. Not thread-safe.
+// slot is used again.
 
 #include "qos/qos.h"
 #include "qos/modules/events.h"

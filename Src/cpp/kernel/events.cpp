@@ -1,6 +1,6 @@
 // The event system, kernel side (see qos/kernel/events.h)
 #include "qos/kernel/events.h"
-#include "qos/interrupts.h"
+#include "qos/spinlock.h"
 #include "qos/memory.h"
 
 #include <cstddef>
@@ -45,6 +45,10 @@ struct Subscription {
 };
 
 // No member initialisers: zero, in .bss
+// Every public function holds it while it uses the tables (interrupts
+// off: the keyboard publishes from its handler). Only memory work happens
+// under it, never anything slow.
+SpinLock tables_lock;
 Topic topics[TOPICS];
 Mailbox mailboxes[MAILBOXES];
 Subscription subscriptions[SUBSCRIPTIONS];
@@ -119,6 +123,33 @@ void deliver(Mailbox &mailbox, const Event &event, const bool merge)
 }
 
 // A topic and everything subscribed to it: CLOSED to each subscriber
+// The lookups that public functions also use; the caller holds tables_lock
+Id find_topic_held(const std::string_view name)
+{
+	for (const auto &topic : topics) {
+		if (topic.used && std::string_view{topic.name, topic.name_length} == name) {
+			return id_of(topics, topic);
+		}
+	}
+	return NONE;
+}
+
+Id find_mailbox_held(const Owner program)
+{
+	for (const auto &mailbox : mailboxes) {
+		if (mailbox.used && mailbox.owner == program && program != RING0) {
+			return id_of(mailboxes, mailbox);
+		}
+	}
+	return NONE;
+}
+
+bool is_open_to_programs_held(const Id topic)
+{
+	const auto *slot = slot_of(topics, topic);
+	return slot != nullptr && (slot->flags & MODULES_ONLY) == 0;
+}
+
 void close_topic(Topic &topic)
 {
 	const auto id = id_of(topics, topic);
@@ -142,8 +173,8 @@ namespace qos::events {
 
 Id create_topic(const std::string_view name, const Owner owner, const std::uint32_t flags)
 {
-	const interrupts::Off off;
-	if (name.empty() || name.size() > MAX_TOPIC_NAME || find_topic(name) != NONE) {
+	const SpinLock::Hold hold{tables_lock};
+	if (name.empty() || name.size() > MAX_TOPIC_NAME || find_topic_held(name) != NONE) {
 		return NONE;
 	}
 	auto *topic = take_slot(topics);
@@ -159,25 +190,19 @@ Id create_topic(const std::string_view name, const Owner owner, const std::uint3
 
 Id find_topic(const std::string_view name)
 {
-	const interrupts::Off off;
-	for (const auto &topic : topics) {
-		if (topic.used && std::string_view{topic.name, topic.name_length} == name) {
-			return id_of(topics, topic);
-		}
-	}
-	return NONE;
+	const SpinLock::Hold hold{tables_lock};
+	return find_topic_held(name);
 }
 
 bool is_open_to_programs(const Id topic)
 {
-	const interrupts::Off off;
-	const auto *slot = slot_of(topics, topic);
-	return slot != nullptr && (slot->flags & MODULES_ONLY) == 0;
+	const SpinLock::Hold hold{tables_lock};
+	return is_open_to_programs_held(topic);
 }
 
 Id new_mailbox()
 {
-	const interrupts::Off off;
+	const SpinLock::Hold hold{tables_lock};
 	auto *mailbox = take_slot(mailboxes);
 	if (mailbox == nullptr) {
 		return NONE;
@@ -188,22 +213,17 @@ Id new_mailbox()
 
 Id find_mailbox(const Owner program)
 {
-	const interrupts::Off off;
-	for (const auto &mailbox : mailboxes) {
-		if (mailbox.used && mailbox.owner == program && program != RING0) {
-			return id_of(mailboxes, mailbox);
-		}
-	}
-	return NONE;
+	const SpinLock::Hold hold{tables_lock};
+	return find_mailbox_held(program);
 }
 
 Id program_mailbox(const Owner program)
 {
-	const interrupts::Off off;
+	const SpinLock::Hold hold{tables_lock};
 	if (program == RING0) {
 		return NONE;
 	}
-	if (const auto found = find_mailbox(program); found != NONE) {
+	if (const auto found = find_mailbox_held(program); found != NONE) {
 		return found;
 	}
 	auto *mailbox = take_slot(mailboxes);
@@ -216,10 +236,10 @@ Id program_mailbox(const Owner program)
 
 Id subscribe(const Id mailbox, const Id topic, const std::uint32_t key)
 {
-	const interrupts::Off off;
+	const SpinLock::Hold hold{tables_lock};
 	const auto *mailbox_slot = slot_of(mailboxes, mailbox);
 	const auto *topic_slot = slot_of(topics, topic);
-	if (mailbox_slot == nullptr || topic_slot == nullptr || (mailbox_slot->owner != RING0 && !is_open_to_programs(topic))) {
+	if (mailbox_slot == nullptr || topic_slot == nullptr || (mailbox_slot->owner != RING0 && !is_open_to_programs_held(topic))) {
 		return NONE;
 	}
 	auto *subscription = take_slot(subscriptions);
@@ -234,7 +254,7 @@ Id subscribe(const Id mailbox, const Id topic, const std::uint32_t key)
 
 bool unsubscribe(const Id mailbox, const Id subscription, const Owner caller)
 {
-	const interrupts::Off off;
+	const SpinLock::Hold hold{tables_lock};
 	auto *slot = slot_of(subscriptions, subscription);
 	if (slot == nullptr || slot->mailbox != mailbox) {
 		return false;
@@ -249,7 +269,7 @@ bool unsubscribe(const Id mailbox, const Id subscription, const Owner caller)
 
 bool publish(const Owner caller, Event event)
 {
-	const interrupts::Off off;
+	const SpinLock::Hold hold{tables_lock};
 	auto *topic = slot_of(topics, event.topic);
 	if (topic == nullptr || event.kind >= ::events::KIND_RESERVED || (caller != RING0 && topic->owner != caller)) {
 		return false;
@@ -269,7 +289,7 @@ bool publish(const Owner caller, Event event)
 
 bool receive(const Id mailbox, Event &event)
 {
-	const interrupts::Off off;
+	const SpinLock::Hold hold{tables_lock};
 	auto *mailbox_slot = slot_of(mailboxes, mailbox);
 	if (mailbox_slot == nullptr) {
 		return false;
@@ -290,7 +310,7 @@ bool receive(const Id mailbox, Event &event)
 
 void release(const Owner program)
 {
-	const interrupts::Off off;
+	const SpinLock::Hold hold{tables_lock};
 	for (auto &topic : topics) {
 		if (topic.used && topic.owner == program) {
 			close_topic(topic);
@@ -311,7 +331,7 @@ void release(const Owner program)
 
 std::uint32_t waiting_count(const Id mailbox)
 {
-	const interrupts::Off off;
+	const SpinLock::Hold hold{tables_lock};
 	const auto *mailbox_slot = slot_of(mailboxes, mailbox);
 	return mailbox_slot == nullptr ? 0 : mailbox_slot->count + (mailbox_slot->lost_count != 0 ? 1 : 0);
 }

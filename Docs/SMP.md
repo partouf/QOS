@@ -35,10 +35,10 @@ processors by default (`SMP=1 ./run.sh` for one).
   `CR0.PG | CR0.WP`; no CR4 bits), the BSP's stack at `0x9FC00` and below.
 - The first 4MB are mapped 1:1, so code below 1MB is reachable with paging
   on. The frame allocator never hands out memory below 1MB.
-- Nothing in QKernel is safe against a second processor: the event system
-  only shuts out interrupts (`qos::interrupts::Off`), not other cores;
-  `frames`, `paging`, `stacks`, the screen (`vga_*`, `uart`) and the module
-  registry have no locks.
+- Nothing in QKernel was safe against a second processor. Since then
+  (milestone 3): the screen (`screen::Line`), COM1 (`serial_port`), the
+  module `ata` and the event system have locks. Still without: `frames`,
+  `paging`, `stacks`, the module registry (`symbols`), the programs.
 
 ## What the machine reports
 
@@ -177,8 +177,10 @@ scheduling per core.
       cache lock and a lock per ATA channel, see `Modules.md`; no lock
       around a module, ever). `SpinLock::HoldKeepingInterrupts` for long
       holds that no interrupt handler takes. Its `events::publish` still
-      relies on the event system, which only shuts out interrupts: the
-      events need their own lock (next plan).
+      relies on the event system, which has a lock of its own since
+      (`SpinLock::Hold` around the tables, see `Kernel.md`). The module
+      flag `REENTRANT` is gone (`ModuleInfo` version 5): there is no lock
+      around a module that it could switch off.
       Tested (temporary) with 4 cores printing 20 lines each at once, every
       line in pieces with a pause in between: with `Line` all 80 intact and
       interleaved between the cores; without, lines mixed and lost. A `ud2`
