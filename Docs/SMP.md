@@ -213,9 +213,8 @@ scheduling per core.
       programs run (`programs::run`'s messages, the last "timer" line).
       Tested: `fstest` 14/14 and `evtest` 33/33 at the same time on CPUs 1
       and 2 (`typing` on 3), a 4th program "no free processor to run on",
-      `SMP=1`: none runs. Still unlocked with programs at the same time: the
-      module `channels` (its table: connect on the BSP, the ENDED cleanup
-      in any call). `fs` is safe since (`QosFs`: a sector buffer per operation, a write lock; see `Modules.md`).
+      `SMP=1`: none runs. `channels` has a table lock since (connections are
+      only changed before their program runs and after it ended). `fs` is safe since (`QosFs`: a sector buffer per operation, a write lock; see `Modules.md`).
     - `WAIT`: `cpu::claim_idle_waiting()` waits on the BSP (`cli`, claim,
       `sti; hlt`) until an AP is free; an AP that becomes free wakes the BSP
       with an IPI on `apic::WAKE_VECTOR` (was `WORK_VECTOR`: it wakes either

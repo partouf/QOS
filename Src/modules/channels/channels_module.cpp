@@ -10,7 +10,15 @@
 // programs::current(); the module subscribes to programs::TOPIC and forgets
 // a program's connections at the start of its next call after the program
 // ended.
+//
+// Programs on several processors call it at once. The table has a lock,
+// held only for searching, claiming, filling and clearing entries, never
+// during fs or the screen. A connection is made before its program runs
+// (connect_*, by the starter) and cleared after it ended (forget_ended), so
+// while it runs only the program's own calls (on its one processor) use
+// its entry: its offset needs no lock.
 #include "qos/memory.h"
+#include "qos/spinlock.h"
 #include "qos/abi/module_api.h"
 #include "qos/modules/channels.h"
 #include "qos/modules/debug.h"
@@ -46,6 +54,7 @@ struct Connection {
 
 // No member initialisers: zero, in .bss
 Connection connections[CONNECTIONS];
+qos::SpinLock table_lock;	// the entries' kind, program and channel
 std::uint32_t mailbox;	// programs::TOPIC
 
 std::uint32_t init(const qos::module_api::Environment &)
@@ -63,6 +72,7 @@ void forget_ended()
 		if (event.kind != programs::ENDED) {
 			continue;	// LOST: a program's connections stay until the table is full
 		}
+		const qos::SpinLock::Hold hold{table_lock};
 		for (auto &connection : connections) {
 			if (connection.kind != Kind::NONE && connection.program == event.key) {
 				connection.kind = Kind::NONE;
@@ -71,7 +81,8 @@ void forget_ended()
 	}
 }
 
-Connection *find(const std::uint32_t program, const std::uint32_t channel)
+// The caller holds table_lock
+Connection *find_held(const std::uint32_t program, const std::uint32_t channel)
 {
 	for (auto &connection : connections) {
 		if (connection.kind != Kind::NONE && connection.program == program && connection.channel == channel) {
@@ -81,10 +92,19 @@ Connection *find(const std::uint32_t program, const std::uint32_t channel)
 	return nullptr;
 }
 
-// nullptr if the table is full
-Connection *find_or_claim(const std::uint32_t program, const std::uint32_t channel)
+// The calling program's connection for channel, nullptr if none. Its entry
+// stays as it is while the program runs (see the top), so the caller may
+// use it without the lock.
+Connection *find(const std::uint32_t program, const std::uint32_t channel)
 {
-	if (auto *existing = find(program, channel)) {
+	const qos::SpinLock::Hold hold{table_lock};
+	return find_held(program, channel);
+}
+
+// The caller holds table_lock; nullptr if the table is full
+Connection *find_or_claim_held(const std::uint32_t program, const std::uint32_t channel)
+{
+	if (auto *existing = find_held(program, channel)) {
 		return existing;
 	}
 	for (auto &connection : connections) {
@@ -139,7 +159,11 @@ std::uint32_t channels::read(const std::uint32_t channel, const std::span<char> 
 bool channels::connect_console(const std::uint32_t program, const std::uint32_t channel)
 {
 	detail::forget_ended();
-	auto *connection = channel < COUNT && program != programs::NONE ? detail::find_or_claim(program, channel) : nullptr;
+	if (channel >= COUNT || program == programs::NONE) {
+		return false;
+	}
+	const qos::SpinLock::Hold hold{detail::table_lock};
+	auto *connection = detail::find_or_claim_held(program, channel);
 	if (connection == nullptr) {
 		return false;
 	}
@@ -155,7 +179,8 @@ bool channels::connect_file(const std::uint32_t program, const std::uint32_t cha
 	if (channel >= COUNT || program == programs::NONE || path.size() > detail::MAX_PATH || size == fs::NO_SIZE) {
 		return false;
 	}
-	auto *connection = detail::find_or_claim(program, channel);
+	const qos::SpinLock::Hold hold{detail::table_lock};	// after fs::size: never during fs
+	auto *connection = detail::find_or_claim_held(program, channel);
 	if (connection == nullptr) {
 		return false;
 	}
