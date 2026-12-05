@@ -6,7 +6,17 @@
 // "directory/name" through the VDIR table (sector 2). Names are compared
 // with the zero-padded name fields; attributes are ignored. Files are
 // contiguous: File::first_block is the file's first block (sector - 1).
+//
+// Several processors may use one QosFs at once (the module fs serves
+// programs on several APs). Every operation works in a sector buffer of its
+// own on the stack, so reads need no lock (the device delivers each sector
+// whole: old or new). Writes change sectors by reading, changing and
+// writing them back (a partial data sector, the table sector with the new
+// size): one write at a time, under write_lock_, held while the device
+// writes (interrupts stay on). A read during a write sees the old size or
+// the new one, and the data is written before the size.
 
+#include "qos/spinlock.h"
 #include "qos/storage/block_device.h"
 #include "qos/storage/file_system.h"
 #include "qos/storage/fs.h"
@@ -26,7 +36,8 @@ public:
 	// Read up to count bytes from offset into buffer; done says how many
 	// (fewer at the end of the file, 0 from its end on). False if the
 	// device fails. Whole sectors go straight into buffer, partial ones
-	// through block_, so nothing outside [buffer, buffer + done) is written.
+	// through a sector of its own, so nothing outside [buffer, buffer +
+	// done) is written.
 	bool read(const File &file, std::uint32_t offset, void *buffer, std::uint32_t count, std::uint32_t &done);
 
 	// Write count bytes from buffer into the file at path from offset;
@@ -54,15 +65,20 @@ public:
 	bool vdir_entry(std::uint32_t index, fs::DirEntry &entry);
 
 private:
-	// QOS sector numbers start at 1 (block = sector - 1); into block_
-	bool read_table_sector(std::uint16_t sector);
-	bool find_directory(std::string_view name, std::uint16_t &table_sector);
+	// One sector, the working buffer of one operation (on its stack)
+	struct Sector {
+		alignas(4) std::uint8_t bytes[fs::SECTOR_SIZE];
+	};
+
+	// QOS sector numbers start at 1 (block = sector - 1); read into into
+	bool read_table_sector(std::uint16_t sector, Sector &into);
+	bool find_directory(std::string_view name, std::uint16_t &table_sector, Sector &work);
 	// The file table sector and index of path's entry; the table is left
-	// in block_
-	bool locate(std::string_view path, std::uint16_t &table_sector, std::uint32_t &index);
+	// in table
+	bool locate(std::string_view path, std::uint16_t &table_sector, std::uint32_t &index, Sector &table);
 
 	BlockDevice &device_;
-	alignas(4) std::uint8_t block_[fs::SECTOR_SIZE];	// one sector of tables / file tail
+	SpinLock write_lock_;	// one write() at a time
 };
 
 } // namespace qos::storage
