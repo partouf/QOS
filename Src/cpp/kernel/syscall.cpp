@@ -8,6 +8,7 @@
 #include "qos/kernel/program.h"
 #include "qos/kernel/symbols.h"
 #include "qos/kernel/usermode.h"
+#include "qos/kernel/screen.h"
 #include "qos/vga.h"
 
 #include <cstdint>
@@ -118,10 +119,11 @@ std::uint32_t event_receive(const std::uint32_t pointer)
 	return 0;
 }
 
-// Sleep until the program's mailbox has an event or timeout ticks went by
-// (0: no timeout). A system call runs with interrupts off (an interrupt
-// gate): sti; hlt lets exactly the next interrupt in (sti takes effect
-// after hlt has started), cli shuts them out again to look.
+// Wait until the program's mailbox has an event or timeout ticks went by
+// (0: no timeout). Programs run on the APs, which get neither the timer nor
+// the keyboard (both go to the boot processor, which publishes the events
+// and counts the ticks): hlt would sleep there for good, so it polls, with
+// pause.
 std::uint32_t event_wait(const std::uint32_t timeout)
 {
 	const auto *program = qos::program::current();
@@ -134,7 +136,7 @@ std::uint32_t event_wait(const std::uint32_t timeout)
 		if (timeout != 0 && qos::apic::ticks() - start >= timeout) {
 			return qos::syscall::ERROR;
 		}
-		asm volatile("sti; hlt; cli" : : : "memory");
+		asm volatile("pause" : : : "memory");
 	}
 	return 0;
 }
@@ -144,6 +146,7 @@ std::uint32_t debug_print(const std::uint32_t pointer, const std::uint32_t lengt
 	if (!qos::paging::user_readable(pointer, length)) {
 		return qos::syscall::ERROR;
 	}
+	const qos::screen::Line line;	// whole, also with programs printing on other processors
 	vga_print(std::string_view{reinterpret_cast<const char *>(pointer), length});
 	return length;
 }

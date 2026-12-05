@@ -4,6 +4,7 @@
 // interface qos/modules/programs.h)
 
 #include "qos/qos.h"
+#include "qos/modules/programs.h"
 
 #include <cstdint>
 #include <span>
@@ -22,20 +23,27 @@ struct Redirect {
 	bool append = true;
 };
 
-// Load the program name (a boot file) and run it in ring 3, with these
-// arguments (copied onto its stack; the program also gets name) and its
-// standard streams led where redirect says. Prints "Running ..." and
-// "... exited with ...", or why it couldn't run. The exit code, or
-// syscall::ERROR if it didn't run. Not while a program runs (programs
-// don't nest yet): ERROR then.
-QOS_CALL std::uint32_t run(std::string_view name, std::span<const std::string_view> arguments = {},
-	const Redirect &redirect = {});
+// Load the program name (a boot file) and start it in ring 3 on a free AP,
+// with these arguments (copied onto its stack; the program also gets name)
+// and its standard streams led where redirect says; doesn't wait for it.
+// if_no_free_core: what to do when every AP is busy or there is none
+// (DONT_RUN: ERROR; WAIT isn't there yet: ERROR). Prints "Running ... on
+// CPU ...", or why it couldn't run; the AP prints "... exited with ..."
+// when it ends, announces programs::ENDED and is free again; the boot
+// processor frees the program's memory at its next run() (frames and page
+// tables have no lock yet, so only it touches them; a program that grows
+// its heap on its AP would break that: none does yet). The program's
+// number, or syscall::ERROR if it didn't start. Only on the boot processor
+// (ERROR elsewhere, e.g. from a program's module call).
+QOS_CALL std::uint32_t run(::programs::IfNoFreeCore if_no_free_core, std::string_view name,
+	std::span<const std::string_view> arguments = {}, const Redirect &redirect = {});
 
 // Create the topic programs::TOPIC and register the exports as the module
 // "programs"; after events, before any module is loaded
 QOS_CALL bool register_exports();
 
-// Publish programs::ENDED for the program with this number (program::unload)
-QOS_CALL void announce_end(std::uint32_t number);
+// Publish programs::ENDED for the program with this number, with its exit
+// code in data[0] (program::end)
+QOS_CALL void announce_end(std::uint32_t number, std::uint32_t exit_code);
 
 } // namespace qos::programs

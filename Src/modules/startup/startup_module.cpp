@@ -1,6 +1,6 @@
-// The module startup: the programs QKernel runs at boot, in order (interface
-// qos/modules/startup.h). Ring 0 code that only calls programs::run, an
-// export of QKernel's module programs.
+// The module startup: the programs QKernel starts at boot, all at once, each
+// on a free processor (interface qos/modules/startup.h). Ring 0 code that
+// only calls programs::run, an export of QKernel's module programs.
 #include "qos/modules/startup.h"
 #include "qos/modules/programs.h"
 #include "qos/abi/module_api.h"
@@ -12,9 +12,9 @@ using namespace std::literals;
 
 std::uint32_t startup::run()
 {
-	programs::run("bin/motd"sv);
-	programs::run("bin/ls"sv);
-	programs::run("bin/typing"sv);	// waits up to 30 s for a key
+	programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/motd"sv);
+	programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/ls"sv);
+	programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/typing"sv);	// waits up to 30 s for a key
 	return 0;
 }
 

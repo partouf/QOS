@@ -4,9 +4,11 @@
 //
 //   const auto code = qos::usermode::run(space, entry, user_stack_top);
 //
-// run() activates the program's address space, remembers where the kernel
-// is, points the TSS at a kernel stack of
-// its own (system calls and exceptions from ring 3 run on it) and IRETs to
+// prepare(cpu) gives processor number cpu a kernel stack for ring 3 (system
+// calls and exceptions from ring 3 run on it) and points its TSS at it; it
+// allocates, so the boot processor calls it, before the program runs there.
+// run() activates the program's address space on the processor that calls
+// it, remembers where the kernel is and IRETs to
 // entry in ring 3 (CS 0x1B, SS/DS/ES/FS/GS 0x2B, interrupts disabled). The
 // program ends with the EXIT system call, which makes run() return its
 // exit code, after switching back to the kernel's address space. entry
@@ -20,11 +22,15 @@
 
 namespace qos::usermode {
 
-// Run code in ring 3 until it calls EXIT; returns the exit code (or
-// qos::syscall::ERROR if the kernel stack for ring 3 can't be allocated)
+// A kernel stack for ring 3 on processor number cpu (once); false if it
+// can't be allocated
+QOS_CALL bool prepare(std::uint32_t cpu);
+
+// Run code in ring 3 on this processor until it calls EXIT; returns the
+// exit code (or qos::syscall::ERROR if prepare() wasn't called for it)
 QOS_CALL std::uint32_t run(paging::Space space, std::uintptr_t entry, std::uintptr_t user_stack_top);
 
-// Is a ring 3 program running (that EXIT can return from)?
+// Is a ring 3 program running on this processor (that EXIT can return from)?
 bool running();
 
 // End the running program: run() returns code. Only from the EXIT system call.

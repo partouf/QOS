@@ -41,8 +41,8 @@ std::int32_t unpack(const std::span<const char> packed, std::string_view *views,
 
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<programs::current>("current", qos::module_api::MODULES_ONLY),
-	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::string_view, std::span<const char>,
-		std::span<const char>, bool)>(programs::run)>("run", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::uint32_t, std::string_view,
+		std::span<const char>, std::span<const char>, bool)>(programs::run)>("run", qos::module_api::MODULES_ONLY),
 };
 
 constexpr qos::module_api::ModuleInfo INFO{
@@ -53,9 +53,13 @@ std::uint32_t topic = qos::events::NONE;
 
 } // namespace programs::detail
 
-std::uint32_t programs::run(const std::string_view name, const std::span<const char> arguments,
-	const std::span<const char> redirect, const bool append)
+std::uint32_t programs::run(const std::uint32_t if_no_free_core, const std::string_view name,
+	const std::span<const char> arguments, const std::span<const char> redirect, const bool append)
 {
+	if (if_no_free_core != static_cast<std::uint32_t>(IfNoFreeCore::DONT_RUN)
+		&& if_no_free_core != static_cast<std::uint32_t>(IfNoFreeCore::WAIT)) {
+		return FAILED;
+	}
 	std::string_view argument_views[qos::arguments::MAX_COUNT];
 	const auto argument_count = detail::unpack(arguments, argument_views, qos::arguments::MAX_COUNT);
 	std::string_view paths[3];
@@ -67,7 +71,7 @@ std::uint32_t programs::run(const std::string_view name, const std::span<const c
 	if (path_count == 3) {
 		streams = qos::programs::Redirect{paths[0], paths[1], paths[2], append};
 	}
-	const auto code = qos::programs::run(name,
+	const auto code = qos::programs::run(static_cast<IfNoFreeCore>(if_no_free_core), name,
 		std::span<const std::string_view>{argument_views, static_cast<std::uint32_t>(argument_count)}, streams);
 	return code == qos::syscall::ERROR ? FAILED : code;
 }
@@ -81,9 +85,10 @@ QOS_CALL bool register_exports()
 		&& qos::symbols::register_module(::programs::detail::INFO);
 }
 
-QOS_CALL void announce_end(const std::uint32_t number)
+QOS_CALL void announce_end(const std::uint32_t number, const std::uint32_t exit_code)
 {
-	qos::events::publish(qos::events::RING0, ::events::Event{::programs::detail::topic, ::programs::ENDED, number, 0, {0, 0}});
+	qos::events::publish(qos::events::RING0,
+		::events::Event{::programs::detail::topic, ::programs::ENDED, number, 0, {exit_code, 0}});
 }
 
 } // namespace qos::programs

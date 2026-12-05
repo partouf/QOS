@@ -3,12 +3,16 @@
 // export programs::run (the module startup) use
 #include "qos/kernel/programs.h"
 #include "qos/kernel/boot_files.h"
+#include "qos/kernel/cpu.h"
 #include "qos/kernel/program.h"
+#include "qos/kernel/screen.h"
 #include "qos/kernel/symbols.h"
+#include "qos/kernel/usermode.h"
 #include "qos/abi/syscall.h"
 #include "qos/modules/channels.h"
 #include "qos/vga.h"
 
+#include <atomic>
 #include <cstdint>
 #include <span>
 #include <string_view>
@@ -17,6 +21,15 @@ using namespace std::literals;
 
 // Internal to this file
 namespace qos::programs::run_detail {
+
+// One line of pieces, whole: programs on other processors print meanwhile
+template <typename... Pieces>
+void print_line(const Pieces... pieces)
+{
+	const screen::Line line;
+	(vga_print(std::string_view{pieces}), ...);
+	vga_putchar('\n');
+}
 
 // Connect the program's channels as redirect says (between load and run);
 // false (and why printed) if one can't be connected
@@ -34,71 +47,180 @@ bool connect_channels(const std::string_view name, const program::Program &progr
 			continue;
 		}
 		if (connect_file == nullptr || !connect_file(program.number, channel, paths[channel], redirect.append)) {
-			vga_print(name);
-			vga_print(": can't lead "sv);
-			vga_print(CHANNEL_NAMES[channel]);
-			vga_print(" to "sv);
-			vga_println(paths[channel]);
+			print_line(name, ": can't lead "sv, CHANNEL_NAMES[channel], " to "sv, paths[channel]);
 			return false;
 		}
 	}
 	return true;
 }
 
-} // namespace qos::programs::run_detail
+// The programs started with run(), by entry (not by processor): running,
+// ended (the AP is free again, the boot processor hasn't freed the
+// memory yet) or finished (only the number, name and exit code are left;
+// the entry is reused for a new program when there is no free one, oldest
+// first)
+constexpr std::uint32_t PROGRAMS = 16;
 
-namespace qos::programs {
+enum class ProgramState : std::uint8_t {
+	FREE,
+	RUNNING,	// on its AP
+	ENDED,		// it exited there; its address space waits for free_ended_programs()
+	FINISHED,	// memory freed; exit_code is kept
+};
 
-QOS_CALL std::uint32_t run(const std::string_view name, const std::span<const std::string_view> arguments,
-	const Redirect &redirect)
+struct ProgramEntry {
+	program::Program program;
+	std::string_view name;	// the boot file's path: lives as long as the kernel
+	std::uint32_t cpu;	// where it runs or ran
+	std::uint32_t exit_code;
+	std::uint32_t started;	// order of start (oldest finished entry is reused first)
+	ProgramState state;	// only read and written atomically
+};
+
+constinit ProgramEntry entries[PROGRAMS] = {};
+std::uint32_t starts;
+
+std::atomic_ref<ProgramState> state_of(ProgramEntry &entry)
 {
-	if (program::current() != nullptr) {
-		return syscall::ERROR;	// programs don't nest yet
+	return std::atomic_ref<ProgramState>{entry.state};
+}
+
+// What the AP runs: the program until it exits, then everything about its
+// end but its memory (frames and page tables have no lock yet: the boot
+// processor frees that). The AP is free again when this returns.
+QOS_CALL void run_on_this_core(void *argument)
+{
+	auto &entry = *static_cast<ProgramEntry *>(argument);
+	entry.exit_code = program::run(entry.program);
+	program::end(entry.program, entry.exit_code);
+	{
+		const screen::Line line;
+		vga_print(entry.name);
+		vga_print(" exited with 0x"sv);
+		vga_printhex(entry.exit_code, 8);
+		vga_putchar('\n');
 	}
-	const auto *file = boot_files::find(name);
-	if (file == nullptr) {
-		vga_print("No "sv);
-		vga_println(name);
+	state_of(entry).store(ProgramState::ENDED, std::memory_order_release);
+}
+
+// On the boot processor: free the memory of the programs that ended
+void free_ended_programs()
+{
+	for (auto &entry : entries) {
+		if (state_of(entry).load(std::memory_order_acquire) == ProgramState::ENDED) {
+			program::free_memory(entry.program);
+			state_of(entry).store(ProgramState::FINISHED, std::memory_order_relaxed);
+		}
+	}
+}
+
+// An entry for a new program: a free one, else the oldest finished one;
+// nullptr if all run or wait to be freed
+ProgramEntry *take_entry()
+{
+	ProgramEntry *oldest = nullptr;
+	for (auto &entry : entries) {
+		const auto state = state_of(entry).load(std::memory_order_acquire);
+		if (state == ProgramState::FREE) {
+			return &entry;
+		}
+		if (state == ProgramState::FINISHED && (oldest == nullptr || entry.started < oldest->started)) {
+			oldest = &entry;
+		}
+	}
+	return oldest;
+}
+
+bool is_on_boot_processor()
+{
+	const auto *self = cpu::current();
+	return self == nullptr || self->number == 0;	// no table yet: only the BSP runs
+}
+
+// Load the program into an entry and start it on core; its number or ERROR
+std::uint32_t load_and_start(cpu::Cpu &core, const BootFile &file,
+	const std::span<const std::string_view> arguments, const Redirect &redirect)
+{
+	const auto name = file.path_view();
+	if (!usermode::prepare(core.number)) {
+		print_line(name, ": no kernel stack for its processor"sv);
 		return syscall::ERROR;
 	}
-	if (!file->executable) {
-		vga_print(name);
-		vga_println(": not executable"sv);
+	auto *entry = take_entry();
+	if (entry == nullptr) {
+		print_line(name, ": the list of programs is full"sv);
 		return syscall::ERROR;
 	}
 	program::Program program;
 	program::Failure failure;
-	if (!program::load(reinterpret_cast<const void *>(file->address), file->size, name,
+	if (!program::load(reinterpret_cast<const void *>(file.address), file.size, name,
 		arguments, program, failure)) {
 		if (failure.arguments_too_big) {
-			vga_print(name);
-			vga_println(": arguments too big"sv);
+			print_line(name, ": arguments too big"sv);
 		} else if (!failure.unresolved_import().empty()) {
-			vga_print(name);
-			vga_print(": unresolved import "sv);
-			vga_println(failure.unresolved_import());
+			print_line(name, ": unresolved import "sv, failure.unresolved_import());
 		} else {
-			vga_print(name);
-			vga_println(": not a valid program"sv);
+			print_line(name, ": not a valid program"sv);
 		}
 		return syscall::ERROR;
 	}
-	if (!run_detail::connect_channels(name, program, redirect)) {
+	if (!connect_channels(name, program, redirect)) {
 		program::unload(program);
 		return syscall::ERROR;
 	}
-	vga_print("Running "sv);
-	vga_print(name);
-	vga_print(", entry 0x"sv);
-	vga_printhex(program.entry, 8);
-	vga_putchar('\n');
-	const auto code = program::run(program);
-	program::unload(program);
-	vga_print(name);
-	vga_print(" exited with 0x"sv);
-	vga_printhex(code, 8);
-	vga_putchar('\n');
-	return code;
+	entry->program = program;
+	entry->name = name;
+	entry->cpu = core.number;
+	entry->exit_code = 0;
+	entry->started = ++starts;
+	state_of(*entry).store(ProgramState::RUNNING, std::memory_order_relaxed);
+	{
+		const screen::Line line;
+		vga_print("Running "sv);
+		vga_print(name);
+		vga_print(" on CPU 0x"sv);
+		vga_printhex(core.number, 2);
+		vga_print(", entry 0x"sv);
+		vga_printhex(entry->program.entry, 8);
+		vga_putchar('\n');
+	}
+	const auto number = entry->program.number;	// before run_on: the entry belongs to the AP from then on
+	cpu::run_on(core, run_on_this_core, entry);
+	return number;
+}
+
+} // namespace qos::programs::run_detail
+
+namespace qos::programs {
+
+QOS_CALL std::uint32_t run(const ::programs::IfNoFreeCore if_no_free_core, const std::string_view name,
+	const std::span<const std::string_view> arguments, const Redirect &redirect)
+{
+	if (!run_detail::is_on_boot_processor()) {
+		return syscall::ERROR;
+	}
+	const auto *file = boot_files::find(name);
+	if (file == nullptr) {
+		run_detail::print_line("No "sv, name);
+		return syscall::ERROR;
+	}
+	if (!file->executable) {
+		run_detail::print_line(name, ": not executable"sv);
+		return syscall::ERROR;
+	}
+	auto *core = cpu::claim_idle();
+	run_detail::free_ended_programs();	// after the claim: also the one that just left core
+	if (core == nullptr) {
+		run_detail::print_line(name, if_no_free_core == ::programs::IfNoFreeCore::WAIT
+			? ": no free processor, and waiting for one isn't there yet"sv
+			: ": no free processor to run on"sv);
+		return syscall::ERROR;
+	}
+	const auto number = run_detail::load_and_start(*core, *file, arguments, redirect);
+	if (number == syscall::ERROR) {
+		cpu::release(*core);
+	}
+	return number;
 }
 
 } // namespace qos::programs

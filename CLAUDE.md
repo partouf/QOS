@@ -54,7 +54,7 @@ Tools: `nasm` is not on `PATH` (default `/opt/compiler-explorer/nasm-2.16.01/bin
 
 ## Running
 
-`./run.sh` boots `Output/floppy.img` in QEMU with KVM and 4 processors (`SMP=1` for one); `--ide` boots it as an IDE disk (the module `ata` then finds it and files can be written), `--headless FILE` boots without a window, waits `WAIT` seconds, saves a screenshot and quits (`KEYS="h i ret"` types keys first), `IMG=path` boots another image, `--gdb` waits for gdb. COM1 goes to `serial.log` (everything on the screen from stage 2 on): read it to check a run. The expected output and the rest: `Docs/Running.md`. Under KVM, `-cpu` only changes CPUID, and QEMU's TCG doesn't check segment limits.
+`./run.sh` boots `Output/floppy.img` in QEMU with KVM and 4 processors (`SMP=1` for one: then no program runs, since programs only run on the APs); `--ide` boots it as an IDE disk (the module `ata` then finds it and files can be written), `--headless FILE` boots without a window, waits `WAIT` seconds, saves a screenshot and quits (`KEYS="h i ret"` types keys first), `IMG=path` boots another image, `--gdb` waits for gdb. COM1 goes to `serial.log` (everything on the screen from stage 2 on): read it to check a run. The expected output and the rest: `Docs/Running.md`. Under KVM, `-cpu` only changes CPUID, and QEMU's TCG doesn't check segment limits.
 
 ## Rules
 

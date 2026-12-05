@@ -1,5 +1,6 @@
 // Running code in ring 3 (see qos/kernel/usermode.h)
 #include "qos/kernel/usermode.h"
+#include "qos/kernel/cpu.h"
 #include "qos/kernel/gdt.h"
 #include "qos/kernel/stacks.h"
 #include "qos/abi/syscall.h"
@@ -16,10 +17,18 @@ namespace qos::usermode::detail {
 
 constexpr std::uint32_t KERNEL_STACK_PAGES = 4;
 
-// Where EXIT returns to (the kernel's ESP inside enter_user); 0 when no
-// program runs. Constant-initialised, no constructors.
-std::uint32_t return_esp = 0;
-qos::stacks::Stack kernel_stack = {0, 0, 0};	// for system calls from ring 3
+// Per processor (its number): where EXIT returns to (the kernel's ESP
+// inside enter_user), 0 when no program runs there; the kernel stack for
+// system calls from ring 3 there. .bss, no constructors.
+std::uint32_t return_esp[cpu::MAX_CPUS];
+qos::stacks::Stack kernel_stack[cpu::MAX_CPUS];
+
+// The number of the processor that calls it (0 before qos::smp has a table)
+std::uint32_t this_cpu()
+{
+	const auto *self = cpu::current();
+	return self != nullptr ? self->number : 0;
+}
 
 } // namespace qos::usermode::detail
 
@@ -27,28 +36,39 @@ using namespace qos::usermode::detail;
 
 namespace qos::usermode {
 
+QOS_CALL bool prepare(const std::uint32_t cpu)
+{
+	if (kernel_stack[cpu].top != 0) {
+		return true;
+	}
+	if (!stacks::allocate(KERNEL_STACK_PAGES, kernel_stack[cpu])) {
+		return false;
+	}
+	gdt::set_kernel_stack(cpu, kernel_stack[cpu].top);
+	return true;
+}
+
 QOS_CALL std::uint32_t run(const paging::Space space, const std::uintptr_t entry, const std::uintptr_t user_stack_top)
 {
-	if (kernel_stack.top == 0 && !stacks::allocate(KERNEL_STACK_PAGES, kernel_stack)) {
-		return syscall::ERROR;
+	const auto cpu = this_cpu();
+	if (kernel_stack[cpu].top == 0) {
+		return syscall::ERROR;	// prepare() wasn't called for this processor
 	}
-	gdt::set_kernel_stack(kernel_stack.top);
-
 	paging::activate(space);
-	const auto code = enter_user(entry, user_stack_top, &return_esp);
+	const auto code = enter_user(entry, user_stack_top, &return_esp[cpu]);
 	paging::activate(paging::kernel_space());
-	return_esp = 0;
+	return_esp[cpu] = 0;
 	return code;
 }
 
 bool running()
 {
-	return return_esp != 0;
+	return return_esp[this_cpu()] != 0;
 }
 
 QOS_CALL void exit(const std::uint32_t code)
 {
-	exit_to_kernel(code, return_esp);
+	exit_to_kernel(code, return_esp[this_cpu()]);
 }
 
 } // namespace qos::usermode

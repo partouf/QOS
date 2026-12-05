@@ -3,6 +3,7 @@
 #include "qos/kernel/acpi.h"
 #include "qos/kernel/apic.h"
 #include "qos/kernel/cpu.h"
+#include "qos/kernel/gdt.h"
 #include "qos/kernel/paging.h"
 #include "qos/kernel/screen.h"
 #include "qos/kernel/pit.h"
@@ -65,18 +66,24 @@ ApStartBlock &block()
 }
 
 // Where an AP arrives in C++, on its own stack, with interrupts off: it
-// takes the kernel's IDT (exceptions are reported, with its CPU number),
-// switches its local APIC on, checks that current() finds its entry, and
-// halts (Docs/SMP.md, milestone 2).
+// takes the kernel's IDT (exceptions are reported, with its CPU number) and
+// its own TSS, switches its local APIC on and checks that current() finds
+// its entry; then it waits for work (cpu::serve), or halts if it doesn't
+// know who it is.
 [[noreturn]] QOS_CALL void ap_main(const std::uint32_t number)
 {
 	idt::load();
+	gdt::load_task_register(number);
 	apic::enable();
 	auto &entry = cpu::get(number);
-	entry.state = cpu::current() == &entry ? cpu::State::RUNNING : cpu::State::WRONG_ENTRY;
-	for (;;) {
-		asm volatile("cli; hlt");
+	if (cpu::current() != &entry) {
+		entry.state = cpu::State::WRONG_ENTRY;
+		for (;;) {
+			asm volatile("cli; hlt");
+		}
 	}
+	entry.state = cpu::State::RUNNING;
+	cpu::serve(entry);
 }
 
 bool has_arrived(const cpu::Cpu &entry)

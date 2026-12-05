@@ -9,9 +9,9 @@ description: Test a change to QOS (kernel, module, program, boot code) by buildi
 
 2. **Decide what has to run.** The boot runs `mods/startup` (`bin/motd`, `bin/ls`). To run something else, put temporary `programs::run(...)` lines into `Src/modules/startup/startup_module.cpp` and `./build.sh startup`:
    ```cpp
-   programs::run("bin/evtest"sv);
-   programs::run("bin/ls"sv, {"etc"sv});
-   programs::run("bin/cat"sv, {}, {.in = "etc/motd.txt"sv});
+   programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/evtest"sv);
+   programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/ls"sv, {"etc"sv});
+   programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/cat"sv, {}, {.in = "etc/motd.txt"sv});
    ```
    Kernel-only checks (no program) go temporarily into `kernel_main`. Keep a copy of the file in the scratchpad and put it back afterwards.
 

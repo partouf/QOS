@@ -4,6 +4,7 @@
 #include "qos/kernel/screen.h"
 #include "qos/vga.h"
 
+#include <atomic>
 #include <cstdint>
 #include <string_view>
 
@@ -29,6 +30,11 @@ std::string_view state_name(const State state)
 		return "didn't start"sv;
 	}
 	return "?"sv;
+}
+
+std::atomic_ref<WorkState> work_state(Cpu &core)
+{
+	return std::atomic_ref<WorkState>{core.work_state};
 }
 
 } // namespace qos::cpu::detail
@@ -70,6 +76,46 @@ QOS_CALL std::uint32_t count()
 QOS_CALL Cpu &get(const std::uint32_t number)
 {
 	return cpus[number];
+}
+
+QOS_CALL Cpu *claim_idle()
+{
+	for (std::uint32_t i = 1; i < used; ++i) {	// 0 is the BSP: never work
+		auto expected = WorkState::IDLE;
+		if (cpus[i].state == State::RUNNING
+			&& work_state(cpus[i]).compare_exchange_strong(expected, WorkState::CLAIMED, std::memory_order_acquire)) {
+			return &cpus[i];
+		}
+	}
+	return nullptr;
+}
+
+QOS_CALL void run_on(Cpu &core, const WorkFunction function, void *argument)
+{
+	core.work = function;
+	core.work_argument = argument;
+	work_state(core).store(WorkState::ASSIGNED, std::memory_order_release);
+	apic::send_ipi(core.apic_id, apic::WORK_VECTOR);
+}
+
+QOS_CALL void release(Cpu &core)
+{
+	work_state(core).store(WorkState::IDLE, std::memory_order_release);
+}
+
+QOS_CALL void serve(Cpu &self)
+{
+	for (;;) {
+		asm volatile("cli" : : : "memory");
+		if (work_state(self).load(std::memory_order_acquire) == WorkState::ASSIGNED) {
+			self.work(self.work_argument);
+			work_state(self).store(WorkState::IDLE, std::memory_order_release);	// free for the next
+			continue;
+		}
+		// sti takes effect after the next instruction: an IPI that came
+		// after the check above still wakes hlt
+		asm volatile("sti; hlt" : : : "memory");
+	}
 }
 
 QOS_CALL void print_table()

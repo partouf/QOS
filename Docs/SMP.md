@@ -181,6 +181,42 @@ scheduling per core.
       (`SpinLock::Hold` around the tables, see `Kernel.md`). The module
       flag `REENTRANT` is gone (`ModuleInfo` version 5): there is no lock
       around a module that it could switch off.
+    - Done: `cpu::run_on`, and programs run on the APs. `qos::cpu`:
+      `claim_idle()` (an AP that runs and has no work, idle -> claimed,
+      atomically), `run_on(core, function, argument)` (assigned, then an
+      IPI on `apic::WORK_VECTOR` `0x33`, `apic::send_ipi`), `is_done`,
+      `release`; each AP's `ap_main` ends in `cpu::serve` (`cli`, look for
+      work, `sti; hlt`). `programs::run` (only on the boot processor) takes a
+      mandatory `programs::IfNoFreeCore`: `DONT_RUN` (done: `FAILED` when no
+      AP is free) or `WAIT` (not yet). The kernel stays on the BSP; with
+      `SMP=1` no program runs. Per processor now: a TSS in the GDT
+      (`0x30 + 8 * n`), `usermode`'s kernel stack and return point,
+      `program::current()`. `EVENT_WAIT` polls with `pause` (an AP gets no
+      timer or keyboard interrupt). One program at a time (`run` waits for
+      it with `sti; hlt`), so frames and paging need no lock yet. Tested:
+      the boot's programs and `bin/typing` with keys on CPU 1 (KVM, TCG),
+      `fstest` 14/14 and `evtest` 33/33 (twice) on CPU 1, `SMP=1`: "no free
+      processor to run on" for each program.
+    - Then `run` stopped waiting: it returns the program's number at once;
+      several programs run at the same time (the boot's `motd`, `ls` and
+      `typing` on CPUs 1-3). The AP, when its program exits, does
+      `program::end` (events released, `ENDED` with the exit code in
+      `data[0]`), prints "exited with" and is free again (`cpu::serve`: the
+      work state goes back to idle; `is_done`/`DONE` are gone). The memory
+      (`program::free_memory`) is freed by the BSP at its next `run`, so
+      frames and page tables are still only touched by the BSP (no program
+      grows its heap yet: that would allocate frames on its AP). A program
+      list of 16 entries keeps name, CPU, state and exit code; a finished
+      entry keeps its exit code until reused. Program output takes a
+      `screen::Line` (`debug::print`, the `DEBUG_PRINT` system call; `out()`
+      is buffered by line), and so do QKernel's lines that can come while
+      programs run (`programs::run`'s messages, the last "timer" line).
+      Tested: `fstest` 14/14 and `evtest` 33/33 at the same time on CPUs 1
+      and 2 (`typing` on 3), a 4th program "no free processor to run on",
+      `SMP=1`: none runs. Still unlocked with programs at the same time: the
+      module `channels` (its table: connect on the BSP, the ENDED cleanup
+      in any call) and `fs` (its `QosFs`). Still to do for milestone 3: the
+      prime test.
       Tested (temporary) with 4 cores printing 20 lines each at once, every
       line in pieces with a pause in between: with `Line` all 80 intact and
       interleaved between the cores; without, lines mixed and lost. A `ud2`

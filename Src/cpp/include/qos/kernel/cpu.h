@@ -29,11 +29,24 @@ enum class State : std::uint8_t {
 	NOT_STARTED,	// didn't arrive in time
 };
 
+// Work for an AP (run_on): what it runs, with what
+using WorkFunction = void (QOS_CALL *)(void *argument);
+
+// Where an AP is with work; only read and written atomically
+enum class WorkState : std::uint8_t {
+	IDLE,		// free: waiting for work (hlt)
+	CLAIMED,	// claim_idle() reserved it; no work yet
+	ASSIGNED,	// run_on() gave it work: it runs it, then is IDLE again
+};
+
 struct Cpu {
 	std::uint32_t number;		// 0 = the BSP, then in starting order
 	std::uint8_t apic_id;		// as the MADT lists it
 	volatile State state;		// the core writes it itself, the BSP reads it
 	std::uintptr_t stack_top;	// the stack it started on
+	WorkState work_state;		// APs only
+	WorkFunction work;
+	void *work_argument;
 };
 
 // Add the next core, in state (the first one added is the BSP); nullptr if
@@ -47,6 +60,25 @@ QOS_CALL Cpu *current();
 // Entries in use, and one of them (number < count())
 QOS_CALL std::uint32_t count();
 QOS_CALL Cpu &get(std::uint32_t number);
+
+// Work on the APs (the kernel itself runs on the BSP). claim_idle() reserves
+// an AP that runs and has no work (nullptr if there is none), run_on()
+// hands it function(argument) and wakes it (an IPI on apic::WORK_VECTOR);
+// it runs it with interrupts off and is free again when it returns. The
+// caller doesn't wait: whatever the work must report, it reports itself.
+// release() gives back a claim that wasn't used.
+//
+//   auto *core = qos::cpu::claim_idle();
+//   if (core != nullptr) {
+//       qos::cpu::run_on(*core, function, &data);	// data must live until function is done with it
+//   }
+QOS_CALL Cpu *claim_idle();
+QOS_CALL void run_on(Cpu &core, WorkFunction function, void *argument);
+QOS_CALL void release(Cpu &core);
+
+// An AP's life after it started (qos::smp's ap_main): wait for work with
+// sti; hlt, run it, be free again, wait again
+[[noreturn]] QOS_CALL void serve(Cpu &self);
 
 // One line per core: "CPU 0x01: APIC 0x01, stack top 0xE0005000, running"
 QOS_CALL void print_table();

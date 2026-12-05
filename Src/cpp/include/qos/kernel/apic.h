@@ -53,6 +53,7 @@ constexpr std::uint32_t IO_APIC_REDIRECTION = 0x10;	// input n: 0x10 + 2n (low),
 constexpr std::uint8_t TIMER_VECTOR = 0x30;
 constexpr std::uint8_t ERROR_VECTOR = 0x31;
 constexpr std::uint8_t SELF_TEST_VECTOR = 0x32;
+constexpr std::uint8_t WORK_VECTOR = 0x33;		// wakes an AP that has work (qos::cpu::run_on)
 constexpr std::uint8_t SPURIOUS_VECTOR = 0xFF;
 constexpr std::uint8_t IO_APIC_FIRST_VECTOR = 0x40;	// GSI n on 0x40 + n (24 inputs: up to 0x57)
 
@@ -134,6 +135,10 @@ QOS_CALL void send_self_interrupt(std::uint8_t vector);
 // mode at vector * 0x1000. Both wait until the local APIC has sent them.
 QOS_CALL void send_init(std::uint8_t apic_id);
 QOS_CALL void send_startup(std::uint8_t apic_id, std::uint8_t vector);
+
+// An interrupt on vector for the processor with this APIC ID (an IPI);
+// waits until the local APIC has sent it
+QOS_CALL void send_ipi(std::uint8_t apic_id, std::uint8_t vector);
 
 // The error status (ESR) since the last call: 0 = no error
 QOS_CALL std::uint32_t take_error_status();

@@ -245,6 +245,11 @@ QOS_CALL void send_startup(const std::uint8_t apic_id, const std::uint8_t vector
 	detail::send_to(apic_id, ICR_DELIVERY_STARTUP | ICR_LEVEL_ASSERT | vector);
 }
 
+QOS_CALL void send_ipi(const std::uint8_t apic_id, const std::uint8_t vector)
+{
+	detail::send_to(apic_id, ICR_DELIVERY_FIXED | vector);
+}
+
 QOS_CALL std::uint32_t take_error_status()
 {
 	lapic_write(LAPIC_ESR, 0);	// latches the errors into the register

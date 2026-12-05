@@ -94,8 +94,17 @@ QOS_CALL const Program *current();
 // this call stays mapped). The pages go when the program's space does.
 QOS_CALL std::uintptr_t grow_heap(std::uint32_t pages);
 
-// Free its address space and everything it owned (events), and announce
-// that it ended (programs::ENDED on programs::TOPIC, qos/modules/programs.h)
+// It exited with exit_code: free what it owned in the event system and
+// announce that it ended (programs::ENDED on programs::TOPIC, with the exit
+// code, qos/modules/programs.h). Its memory stays: free_memory()
+QOS_CALL void end(const Program &program, std::uint32_t exit_code);
+
+// Free its address space and its frames. Frames and page tables have no
+// lock yet: only on the boot processor.
+QOS_CALL void free_memory(const Program &program);
+
+// end() with programs::FAILED, then free_memory(): a program that was
+// loaded but never ran
 QOS_CALL void unload(const Program &program);
 
 } // namespace qos::program

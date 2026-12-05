@@ -4,6 +4,7 @@
 #include "qos/kernel/debug.h"
 #include "qos/abi/module_api.h"
 #include "qos/modules/debug.h"
+#include "qos/kernel/screen.h"
 #include "qos/kernel/symbols.h"
 #include "qos/vga.h"
 
@@ -11,6 +12,7 @@
 
 void debug::print(const std::string_view text)
 {
+	const qos::screen::Line line;	// whole, also with programs printing on other processors
 	vga_print(text);
 }
 

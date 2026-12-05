@@ -3,6 +3,7 @@
 #include "qos/kernel/acpi.h"
 #include "qos/kernel/apic.h"
 #include "qos/kernel/keyboard.h"
+#include "qos/kernel/screen.h"
 #include "qos/kernel/serial_port.h"
 #include "qos/kernel/smp.h"
 #include "qos/abi/boot_info.h"
@@ -294,6 +295,7 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	install_modules();
 	print_disks();
 	run_startup();
+	const qos::screen::Line line;	// the programs it started print meanwhile
 	vga_print("timer: 0x"sv);
 	vga_printhex(qos::apic::ticks(), 8);
 	vga_println(" ticks"sv);

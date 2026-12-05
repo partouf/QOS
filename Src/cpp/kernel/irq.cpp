@@ -77,6 +77,9 @@ QOS_C_CALL void irq_handler(const std::uint32_t vector)
 	case qos::apic::TIMER_VECTOR:
 		qos::apic::handle_timer();
 		return;
+	case qos::apic::WORK_VECTOR:	// only wakes the AP from hlt: it looks at its work itself
+		qos::apic::eoi();
+		return;
 	case qos::apic::IO_APIC_FIRST_VECTOR + qos::keyboard::IRQ:
 		qos::keyboard::handle_interrupt();
 		qos::apic::eoi();

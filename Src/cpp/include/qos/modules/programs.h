@@ -7,10 +7,12 @@
 // against Output/libprograms.so.
 //
 // programs::run starts a program (the module startup runs the boot
-// sequence with it):
+// sequence with it). Programs run on the other processors (APs), never on
+// the boot processor, where the kernel runs; the first parameter says what
+// to do when none is free:
 //
-//   programs::run("bin/ls"sv, {"etc"sv});
-//   programs::run("bin/cat"sv, {}, {.in = "etc/motd.txt"sv});
+//   programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/ls"sv, {"etc"sv});
+//   programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/cat"sv, {}, {.in = "etc/motd.txt"sv});
 //
 // Every program has a number, 1, 2, ... in the order they are loaded, never
 // reused. A module that keeps something per program (the module channels:
@@ -31,8 +33,9 @@
 
 namespace programs {
 
-// The topic (modules only): kind ENDED, key = the program's number, when
-// its address space is gone
+// The topic (modules only): kind ENDED, key = the program's number, data[0]
+// = its exit code (FAILED for one that was loaded but never ran), when it
+// has exited
 constexpr std::string_view TOPIC = "kernel.programs";
 constexpr std::uint32_t ENDED = 1;
 
@@ -42,17 +45,28 @@ constexpr std::uint32_t NONE = 0;	// no program
 // while one of its module calls runs), NONE if none
 std::uint32_t current();
 
-constexpr std::uint32_t FAILED = 0xFFFFFFFF;	// run(): the program didn't run
+constexpr std::uint32_t FAILED = 0xFFFFFFFF;	// run(): the program didn't start
 
-// programs::run(name, arguments, redirect, append) -> runs the program name
-// (a boot file, "bin/ls") in ring 3 until it exits and returns its exit
-// code, FAILED if it couldn't run (QKernel prints why). arguments: each
-// text followed by a '\0' (empty: none); redirect: empty, or three paths
-// each followed by a '\0' (in, out, err; an empty one: the default) for
-// its standard streams; append: OUT and ERR write at the file's end, else
-// from its start. Not from a program's module call (programs don't nest
-// yet: FAILED). Call the overload below.
-std::uint32_t run(std::string_view name, std::span<const char> arguments, std::span<const char> redirect, bool append);
+// What run() does when no AP is free to run the program on (every one runs
+// a program, or there is none: with one processor no program can run)
+enum class IfNoFreeCore : std::uint32_t {
+	DONT_RUN = 0,	// return FAILED without running it
+	WAIT = 1,	// wait until an AP is free (not there yet: FAILED)
+};
+
+// programs::run(if_no_free_core, name, arguments, redirect, append) ->
+// starts the program name (a boot file, "bin/ls") in ring 3 on a free AP
+// and returns its number right away, without waiting for it; FAILED if it
+// couldn't start (QKernel prints why). When it exits, QKernel prints its
+// exit code and ENDED goes out on TOPIC. if_no_free_core: an IfNoFreeCore
+// as a number (exports take no enums). arguments: each text followed by a
+// '\0' (empty: none); redirect: empty, or three paths each followed by a
+// '\0' (in, out, err; an empty one: the default) for its standard streams;
+// append: OUT and ERR write at the file's end, else from its start. Only on
+// the boot processor (not from a program's module call: FAILED). Call the
+// overload below.
+std::uint32_t run(std::uint32_t if_no_free_core, std::string_view name, std::span<const char> arguments,
+	std::span<const char> redirect, bool append);
 
 // Where the standard streams lead: a file path per channel, empty for the
 // default (the screen; for in: nothing)
@@ -66,8 +80,8 @@ struct Redirect {
 constexpr std::uint32_t RUN_ARGUMENT_BYTES = 1024;	// what the overload below packs
 constexpr std::uint32_t RUN_REDIRECT_BYTES = 256;
 
-inline std::uint32_t run(const std::string_view name, const std::initializer_list<std::string_view> arguments = {},
-	const Redirect &redirect = {})
+inline std::uint32_t run(const IfNoFreeCore if_no_free_core, const std::string_view name,
+	const std::initializer_list<std::string_view> arguments = {}, const Redirect &redirect = {})
 {
 	char packed_arguments[RUN_ARGUMENT_BYTES];
 	std::uint32_t argument_bytes = 0;
@@ -93,7 +107,7 @@ inline std::uint32_t run(const std::string_view name, const std::initializer_lis
 			packed_redirect[redirect_bytes++] = '\0';
 		}
 	}
-	return programs::run(name, std::span<const char>{packed_arguments, argument_bytes},
+	return programs::run(static_cast<std::uint32_t>(if_no_free_core), name, std::span<const char>{packed_arguments, argument_bytes},
 		std::span<const char>{packed_redirect, redirect_bytes}, redirect.append);
 }
 

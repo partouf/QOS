@@ -1,5 +1,6 @@
 // QKernel's own GDT and TSS (see qos/kernel/gdt.h)
 #include "qos/kernel/gdt.h"
+#include "qos/kernel/cpu.h"
 
 #include <cstdint>
 
@@ -43,21 +44,22 @@ struct [[gnu::packed]] Tss {
 	std::uint16_t iomap_base;
 };
 static_assert(sizeof(Tss) == 104);
+static_assert(TSS_COUNT == cpu::MAX_CPUS);
 
 // Writable, not .rodata: the CPU itself writes to both (accessed bits in
 // the descriptors, the busy bit of the TSS descriptor). The TSS is zero
 // (.bss) until init() sets the fields that matter; the table is
 // constant-initialised (.data). Neither has a constructor.
-Tss tss;
+Tss tss[TSS_COUNT];
 
-alignas(8) std::uint64_t entries[] = {
+alignas(8) std::uint64_t entries[TSS / 8 + TSS_COUNT] = {
 	0,								// 0x00 null
 	descriptor(0, 0xFFFFF, ACCESS_KERNEL_CODE, FLAGS_4K_32),	// 0x08
 	descriptor(0, 0x0008F, ACCESS_KERNEL_STACK, FLAGS_4K_32),	// 0x10 bottom 0x90000
 	descriptor(0, 0xFFFFF, ACCESS_USER_CODE, FLAGS_4K_32),		// 0x18
 	descriptor(0, 0xFFFFF, ACCESS_KERNEL_DATA, FLAGS_4K_32),	// 0x20
 	descriptor(0, 0xFFFFF, ACCESS_USER_DATA, FLAGS_4K_32),		// 0x28
-	0,								// 0x30 TSS: base is &tss, filled in by init()
+	// 0x30 ...: one TSS per processor, filled in by init()
 };
 
 struct [[gnu::packed]] Gdtr {
@@ -73,9 +75,11 @@ namespace qos::gdt {
 
 QOS_CALL void init()
 {
-	tss.ss0 = KERNEL_STACK;
-	tss.iomap_base = sizeof(Tss);	// no I/O permission bitmap
-	entries[TSS / 8] = descriptor(reinterpret_cast<std::uintptr_t>(&tss), sizeof(Tss) - 1, ACCESS_TSS, FLAGS_BYTE);
+	for (std::uint32_t cpu = 0; cpu < TSS_COUNT; ++cpu) {
+		tss[cpu].ss0 = KERNEL_STACK;
+		tss[cpu].iomap_base = sizeof(Tss);	// no I/O permission bitmap
+		entries[TSS / 8 + cpu] = descriptor(reinterpret_cast<std::uintptr_t>(&tss[cpu]), sizeof(Tss) - 1, ACCESS_TSS, FLAGS_BYTE);
+	}
 
 	const Gdtr gdtr{sizeof(entries) - 1, reinterpret_cast<std::uintptr_t>(entries)};
 	asm volatile(
@@ -97,9 +101,14 @@ QOS_CALL void init()
 		: "memory");
 }
 
-QOS_CALL void set_kernel_stack(const std::uintptr_t top)
+QOS_CALL void load_task_register(const std::uint32_t cpu)
 {
-	tss.esp0 = top;
+	asm volatile("ltr %0" : : "r"(static_cast<std::uint16_t>(TSS + 8 * cpu)) : "memory");
+}
+
+QOS_CALL void set_kernel_stack(const std::uint32_t cpu, const std::uintptr_t top)
+{
+	tss[cpu].esp0 = top;
 }
 
 } // namespace qos::gdt

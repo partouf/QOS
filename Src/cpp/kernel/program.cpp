@@ -1,6 +1,7 @@
 // Loading and running user programs (see qos/kernel/program.h)
 #include "qos/kernel/program.h"
 #include "qos/abi/arguments.h"
+#include "qos/kernel/cpu.h"
 #include "qos/kernel/elf.h"
 #include "qos/kernel/events.h"
 #include "qos/kernel/programs.h"
@@ -185,7 +186,7 @@ bool bind_imports(const elf::ProgramHeader *headers, const std::uint32_t count, 
 		&& bind_table(headers, count, imports, imports.plt_relocations, imports.plt_relocations_size, failure);
 }
 
-Program *running;	// the program run() is running, nullptr if none
+Program *running[cpu::MAX_CPUS];	// per processor (its number): the program run() is running there, nullptr if none
 std::uint32_t last_number;	// the number of the program loaded last
 
 // Unmap the pages of [start, end) and free their frames
@@ -283,6 +284,13 @@ bool load_into(const std::uint8_t *image, const std::uint32_t size, const elf::H
 	return map_zeroed(STACK_TOP - STACK_PAGES * paging::PAGE_SIZE, STACK_TOP) && symbols::map_trampolines();
 }
 
+// The entry of running for the processor that calls it
+Program *&running_here()
+{
+	const auto *self = cpu::current();
+	return running[self != nullptr ? self->number : 0];
+}
+
 } // namespace qos::program::detail
 
 using namespace qos::program::detail;
@@ -326,24 +334,28 @@ QOS_CALL bool load(const void *image, const std::uint32_t size, const std::strin
 
 QOS_CALL const Program *current()
 {
-	return running;
+	return running_here();
 }
 
 QOS_CALL std::uint32_t run(Program &program)
 {
-	running = &program;
+	running_here() = &program;
 	const auto code = usermode::run(program.space, program.entry, program.stack_top);
-	running = nullptr;
+	running_here() = nullptr;
 	return code;
 }
 
-// Runs in a system call, so the running program's space is the active one
+// Runs in a system call, so the running program's space is the active one.
+// Frames and page tables have no lock yet: this is only safe while one
+// program runs at a time and the boot processor waits meanwhile
+// (programs::run).
 QOS_CALL std::uintptr_t grow_heap(const std::uint32_t pages)
 {
-	if (running == nullptr || pages > HEAP_GROW_MAX) {
+	auto *program = running_here();
+	if (program == nullptr || pages > HEAP_GROW_MAX) {
 		return 0;
 	}
-	const auto start = running->heap_end;
+	const auto start = program->heap_end;
 	const std::uint64_t end = std::uint64_t{start} + std::uint64_t{pages} * paging::PAGE_SIZE;
 	if (end > HEAP_END) {
 		return 0;
@@ -359,15 +371,25 @@ QOS_CALL std::uintptr_t grow_heap(const std::uint32_t pages)
 		}
 		memset(reinterpret_cast<void *>(page), 0, paging::PAGE_SIZE);
 	}
-	running->heap_end = static_cast<std::uintptr_t>(end);
+	program->heap_end = static_cast<std::uintptr_t>(end);
 	return start;
+}
+
+QOS_CALL void end(const Program &program, const std::uint32_t exit_code)
+{
+	events::release(program.number);	// its topics, subscriptions and mailbox
+	programs::announce_end(program.number, exit_code);
+}
+
+QOS_CALL void free_memory(const Program &program)
+{
+	paging::destroy_space(program.space);
 }
 
 QOS_CALL void unload(const Program &program)
 {
-	events::release(program.number);	// its topics, subscriptions and mailbox
-	paging::destroy_space(program.space);
-	programs::announce_end(program.number);
+	end(program, ::programs::FAILED);
+	free_memory(program);
 }
 
 } // namespace qos::program

@@ -24,6 +24,6 @@ Background: `Docs/UserPrograms.md` (the runtime, streams, print, arguments, `<fi
 
 2. **Lists:** add NAME to `PROGRAMS` in `tools/build_lib.sh` (and to `program_file` if its name in `bin` differs), and `"bin/NAME"` to `BOOT_FILES` in `Src/cpp/include/qos/abi/boot_info.h`, so stage 2 loads it (at most `FILES_MAX` = 32 boot files). `BOOT_FILES` is stage 2: `./compile.sh`. Later changes to the program alone: `./build.sh NAME`.
 
-3. **Run it:** temporarily in `Src/modules/startup/startup_module.cpp`, `programs::run("bin/NAME"sv, {"argument"sv});`, `./build.sh startup`, boot (skill `qos-test`). QKernel prints "Running bin/NAME" and "bin/NAME exited with 0x...". If it is to run at boot for good, leave the line in.
+3. **Run it:** temporarily in `Src/modules/startup/startup_module.cpp`, `programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/NAME"sv, {"argument"sv});`, `./build.sh startup`, boot (skill `qos-test`). QKernel prints "Running bin/NAME" and "bin/NAME exited with 0x...". If it is to run at boot for good, leave the line in.
 
 4. **Document** it in `Docs/UserPrograms.md`.
