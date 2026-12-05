@@ -73,12 +73,16 @@ void print(const fmt::format_string<print_detail::Argument<T>...> format, T &&..
 	print(stream::out(), format, static_cast<T &&>(arguments)...);
 }
 
-// The same, followed by '\n'
+// The same, followed by '\n', in one write: on an unbuffered stream (err())
+// the line stays whole even when other programs print at the same time
 template <typename... T>
 void println(stream::Stream &stream, const fmt::format_string<print_detail::Argument<T>...> format, T &&...arguments)
 {
-	print(stream, format, static_cast<T &&>(arguments)...);
-	stream.write(std::string_view{"\n"});
+	fmt::memory_buffer text;
+	fmt::vformat_to(fmt::appender(text), format.str,
+		fmt::make_format_args(print_detail::lvalue(print_detail::argument(static_cast<T &&>(arguments)))...));
+	text.push_back('\n');
+	stream.write(std::span<const char>{text.data(), text.size()});
 }
 
 template <typename... T>

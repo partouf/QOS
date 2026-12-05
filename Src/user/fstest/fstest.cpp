@@ -12,6 +12,7 @@
 #include "qos/user/user.h"
 
 #include <cstdint>
+#include <initializer_list>
 #include <span>
 #include <string_view>
 
@@ -32,9 +33,17 @@ void check(const std::string_view what, const bool ok)
 	++checks;
 	if (!ok) {
 		++failures;
-		qos::user::stream::err().write("fstest FAIL: "sv);
-		qos::user::stream::err().write(what);
-		qos::user::stream::err().write("\n"sv);
+		// one write: err() isn't buffered, and other programs print meanwhile
+		constexpr auto PREFIX = "fstest FAIL: "sv;
+		char line[128];
+		std::uint32_t length = 0;
+		for (const auto text : {PREFIX, what.substr(0, sizeof(line) - PREFIX.size() - 1)}) {
+			for (const char c : text) {
+				line[length++] = c;
+			}
+		}
+		line[length++] = '\n';
+		qos::user::stream::err().write(std::string_view{line, length});
 	}
 }
 
