@@ -272,8 +272,10 @@ program_file() {
 	esac
 }
 
-# The data files: Src/NAME as etc/NAME, stored as they are
-DATA_FILES="motd.txt fstest.dat"
+# The data files: Src/NAME as etc/NAME, stored as they are. primesN.txt:
+# one byte each, so each has a sector that bin/primes can write its result
+# into (QOS can't create files yet)
+DATA_FILES="motd.txt fstest.dat primes1.txt primes2.txt primes3.txt primes4.txt"
 build_data() {
 	for data_file in $DATA_FILES; do
 		cp "Src/$data_file" "Output/$data_file.prt"

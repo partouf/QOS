@@ -57,7 +57,7 @@ count). With one processor nothing is woken.
 |---|---|---|---|
 | 1 (done) | The APs start and reach C++ | "CPUs: 0x04 of 0x04 started" | none: the APs halt afterwards |
 | 2 (done) | Every core knows which one it is | the BSP prints one line per core: number, APIC ID, its stack | a per-CPU table; exceptions on an AP say which CPU |
-| 3 | Code runs on all cores | every core runs a piece of work and prints its own line, without the lines mixing | a screen lock; `cpu::run_on` |
+| 3 (done) | Code runs on all cores | every core runs a piece of work and prints its own line, without the lines mixing | a screen lock; `cpu::run_on` |
 
 After that (another plan): each core its own LAPIC timer, interprocessor
 interrupts as a service, locks for the shared kernel state, then tasks and
@@ -223,7 +223,21 @@ scheduling per core.
       boot programs on `WAIT` (temporary): `SMP=3` runs `motd` and `ls` on
       CPUs 1 and 2 and `typing` on CPU 1 once `motd` exited, `SMP=2` all
       three one after another on CPU 1, `SMP=1` none. `mods/startup` keeps
-      `DONT_RUN`. Still to do for milestone 3: the prime test.
+      `DONT_RUN`.
+    - The prime test (temporary, in `mods/startup`; not kept): `bin/primes
+      FROM TO` counts the primes in a range, writes "primes FROM-TO: N" to
+      `out()` and exits with N. `startup` subscribed to `programs::TOPIC`,
+      started 2-1000000, 1000001-2000000, 2000001-3000000 and, as the
+      check, 2-3000000 with `WAIT`, each with `out()` led to its own file
+      (`etc/primes1.txt` .. `etc/primes4.txt`: data files of one byte, so
+      each has a sector to write into; QOS can't create files yet), took
+      the counts from the `ENDED` events (`data[0]`), printed "primes:
+      78498 + 70435 + 67883 = 216816, whole range 216816: ok" and ran `cat`
+      on the four files. With 4 processors the three parts ran at once on
+      CPUs 1-3 (0x91 ticks in all), with 2 one after another on CPU 1
+      (0xCF). To run it again, put the test back into `startup` (it needs
+      `libevents.so` and `libdebug.so` in its `LINK_EXTRA`). Milestone 3
+      is done.
       Tested (temporary) with 4 cores printing 20 lines each at once, every
       line in pieces with a pause in between: with `Line` all 80 intact and
       interleaved between the cores; without, lines mixed and lost. A `ud2`
