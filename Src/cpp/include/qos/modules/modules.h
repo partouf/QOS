@@ -19,8 +19,8 @@
 //       }
 //   }
 //
-// Programs use qos::user::modules() and qos::user::exports(module)
-// (qos/user/records.h).
+// Programs use qos::runtime::modules() and qos::runtime::exports(module)
+// (qos/runtime/records.h).
 
 #include <cstdint>
 #include <span>

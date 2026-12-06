@@ -10,7 +10,7 @@ Reference documentation, read the part you work on:
 
 | Document | Contents |
 |---|---|
-| `Docs/Build.md` | how the build is put together, tools, compiler flags, the C++ environment (no runtime, calling convention), header layout, `qosfs`, reading generated code |
+| `Docs/Build.md` | how the build is put together, tools, compiler flags, programs with CMake (`cmake/`), the C++ environment (no runtime, calling convention), header layout, `qosfs`, reading generated code |
 | `Docs/Running.md` | `run.sh` options, the expected boot output, QEMU/KVM/Bochs notes, debugging |
 | `Docs/DiskImage.md` | sector layout, the core files, size limits, the on-disk format definitions |
 | `Docs/BootFlow.md` | boot sector to QKernel, GDT selectors, stage 2 sections, memory map at runtime |
@@ -31,7 +31,7 @@ Skills (`.claude/skills/`): `qos-test` (test a change, debug an exception), `qos
 
 `./compile.sh` builds everything (about 50 s) into `Output/qos.img` and `Output/floppy.img` (the same, padded to 1.44MB). `./build.sh PART...` rebuilds single parts and puts them into both images with `qosfs`. Both share `tools/build_lib.sh` (build functions; the lists `MODULES`, `PROGRAMS`, `DATA_FILES`, `KERNEL_MODULES`). `./clean.sh` removes `Output/`. There are no tests and no linter; `compile.bat` is the 2004 version and no longer works.
 
-Tools: `nasm` is not on `PATH` (default `/opt/compiler-explorer/nasm-2.16.01/bin/nasm`); `g++` is gcc 16.2 from `/opt/compiler-explorer/gcc-16.2.0`. The host tool `qosfs` (`tools/qosfs/`, written separately: don't change it) is not built by the scripts: `cmake -S tools/qosfs -B Output/qosfs -G Ninja && cmake --build Output/qosfs` (again after `./clean.sh`), or `QOSFS=path`. Override tools with `NASM=`, `CXX=`, `LD=`, ...
+Tools: `nasm` is not on `PATH` (default `/opt/compiler-explorer/nasm-2.16.01/bin/nasm`); `g++` is gcc 16.2 from `/opt/compiler-explorer/gcc-16.2.0`; programs are built with CMake and Ninja (`cmake/`, in `Output/cmake`). The host tool `qosfs` (`tools/qosfs/`, written separately: don't change it) is not built by the scripts: `cmake -S tools/qosfs -B Output/qosfs -G Ninja && cmake --build Output/qosfs` (again after `./clean.sh`), or `QOSFS=path`. Override tools with `NASM=`, `CXX=`, `LD=`, ...
 
 ### Which build (follow this after every change)
 
@@ -46,11 +46,11 @@ Tools: `nasm` is not on `PATH` (default `/opt/compiler-explorer/nasm-2.16.01/bin
    | a module's interface `qos/modules/NAME.h` | `./build.sh NAME` plus every module and program that includes it (`grep -rl 'qos/modules/NAME.h' Src/user Src/modules`), or `./build.sh modules programs` |
    | `Src/cpp/kernel/`, `qos/kernel/` | `./build.sh kernel` (QKernel is a core file: put with `--force`; stage 2 finds it by name, so it may move) |
    | the interface of a QKernel module (`qos/modules/events.h`, `debug.h`, `programs.h`, `modules.h`, `acpi.h`) | `./build.sh kernel` plus the modules and programs that include it |
-   | `Src/user/runtime/`, `Src/user/include/`, `Src/user/posix/`, `Src/user/user.ld`, `qos/user/`, `third_party/fmt/` | `./build.sh programs` (`Output/libposix.a` is rebuilt first when its sources changed) |
+   | `Src/user/runtime/`, `Src/user/include/`, `Src/user/posix/`, `Src/user/user.ld`, `qos/runtime/`, `third_party/fmt/`, `cmake/`, a program's `CMakeLists.txt` | `./build.sh programs` (`Output/libposix.a` is rebuilt first when its sources changed) |
    | `Src/motd.txt`, `Src/fstest.dat` | `./build.sh data` (puts them back as in `Src/`: the motd counter starts over) |
    | anything else: `Src/cpp/common/`, the basic headers `qos/*.h`, `qos/abi/`, `qos/storage/`, `Src/cpp/stage2/`, NASM (`Src/*.asm`, `Src/Root/`, `Src/include/`), linker scripts, `tools/cxxflags.sh`, `tools/build_lib.sh`, `compile.sh` | `./compile.sh` |
 
-   A new module: add it to `MODULES` and `build_module` in `tools/build_lib.sh`, then `./build.sh NAME`. A new program: add it to `PROGRAMS`, then `./build.sh NAME` (QKernel reads it from the disk).
+   A new module: add it to `MODULES` and `build_module` in `tools/build_lib.sh`, then `./build.sh NAME`. A new program: `Src/user/NAME/CMakeLists.txt` (programs are built with CMake, `Docs/Build.md`), add it to `PROGRAMS`, then `./build.sh NAME` (QKernel reads it from the disk).
 2. If `build.sh` ends with "The exports of ... changed", also rebuild what imports them (`./build.sh modules programs`, or `./compile.sh`).
 3. Test: boot with `./run.sh --headless FILE` (an IDE disk), read `serial.log`. For a fresh image, copy `Output/reference/*.img` (kept by every `./compile.sh`; `TEST_BUILD=1 ./compile.sh` when test code is in it) back to `Output/` and `./build.sh` what changed since, instead of a full build. Temporary test runs go into `mods/startup` (`./build.sh startup`), and are taken out again afterwards (`./build.sh startup` once more).
 4. Before a commit, run `./compile.sh` once: fresh images, `Output/compile_commands.json` (which `build.sh` doesn't rewrite) and the final check that everything still builds together.
@@ -61,11 +61,11 @@ Tools: `nasm` is not on `PATH` (default `/opt/compiler-explorer/nasm-2.16.01/bin
 
 ## Rules
 
-- **Header layering** (`Src/cpp/include/qos/`, enforced by the build): `qos/` basics for everyone, `abi/` contracts between two sides, `storage/` stage 2 and modules, `boot/` stage 2 only, `kernel/` QKernel only, `user/` programs only, `modules/` the module interfaces, plain C++ that includes nothing from `qos/`. Namespaces follow it (`qos::storage`, `qos::user`, ...). Details: `Docs/Build.md`.
+- **Header layering** (`Src/cpp/include/qos/`, enforced by the build): `qos/` basics for everyone, `abi/` contracts between two sides, `storage/` stage 2 and modules, `boot/` stage 2 only, `kernel/` QKernel only, `runtime/` programs only, `modules/` the module interfaces, plain C++ that includes nothing from `qos/`. Namespaces follow it (`qos::storage`, `qos::runtime`, ...). Details: `Docs/Build.md`.
 - **No global constructors in stage 2 or QKernel** (the link fails): globals there must be constant-initialised (all members initialised, or none so it lands in `.bss`). Programs do run constructors.
 - **Freestanding:** stage 2, QKernel and modules have no C/C++ runtime and no exceptions/RTTI; functions NASM calls are `QOS_C_CALL` (`regparm(3)`). C++ assumes DS and SS have base 0.
 - **Limits:** stage 2 at most 11 sectors (checked); QKernel at most 1MB with its `.bss` (it must end below 2MB); programs and modules at most 128KB (QKernel's file buffer); disks at most 65535 sectors (32MB); an export at most 8 argument words; 25 files per directory, names 12 characters.
-- **Modules:** interface in `qos/modules/<name>.h` (namespace = module name, declarations only); exports are Itanium-mangled names, `MODULES_ONLY` for anything programs must not call. Programs use streams (`qos::user::stream::out()`/`err()`, `qos::user::print`), not `DEBUG_PRINT`; exit code 0 is success.
+- **Modules:** interface in `qos/modules/<name>.h` (namespace = module name, declarations only); exports are Itanium-mangled names, `MODULES_ONLY` for anything programs must not call. Programs use streams (`qos::runtime::stream::out()`/`err()`, `qos::runtime::print`), not `DEBUG_PRINT`; exit code 0 is success.
 - **The on-disk format is defined three times** (`Src/include/fs.inc`, `qos/storage/fs.h`, `tools/qosfs/src/format.h`): keep them in sync.
 - **Events** (`qos/modules/events.h`): 32-byte messages (topic, kind, key, a kernel-set `sequence`, `std::uint64_t data[2]`), the same layout for 32- and 64-bit code, at most one pointer (widened to 64 bits); delivered in order, merged only on `MERGE` topics; publish after the action.
 - **Code style:** names say what a thing is or does (questions as `is_...`/`has_...`); per-file helpers in a named `qos::<module>::detail` namespace (not anonymous); no `using X::Y;` shortcuts; comments only where the name can't say it.

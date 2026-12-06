@@ -20,12 +20,12 @@
 //
 // With FMT_BUILTIN_TYPES 0, {fmt} refuses a C string that isn't a literal
 // (a char * or const char * variable: "formatting of non-void pointers is
-// disallowed"); qos::user::print turns those into std::string_view itself, with
+// disallowed"); qos::runtime::print turns those into std::string_view itself, with
 // fmt::format_to pass std::string_view{text}.
 //
 // Formatting into a buffer (fmt::format_to, fmt::format_to_n) works as in
 // {fmt}. fmt::print does not: it writes to a C FILE (stdout); QOS programs
-// print with qos::user::print (qos/user/print.h).
+// print with qos::runtime::print (qos/runtime/print.h).
 //
 // User programs only (compiled hosted, with third_party/fmt/include on the
 // include path, see compile.sh).

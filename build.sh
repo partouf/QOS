@@ -93,7 +93,7 @@ for part in $parts; do
 		put_both "mods/$part" "$part"
 	elif [ -d "Src/user/$part" ]; then
 		echo "Program $part"
-		build_program "$part" "Src/user/$part"
+		build_program "$part"
 		put_both "bin/$(program_file "$part")" "$part" -x
 	else
 		echo "error: $part is no module (Src/modules/$part), program (Src/user/$part), kernel, data, modules or programs" >&2

@@ -3,7 +3,7 @@
 // How a program gets its name and arguments: the layout QKernel writes at
 // the top of a new program's stack (qos::program::load) and the program's
 // runtime reads (Src/user/runtime/crt0.cpp; programs use
-// qos::user::arguments() and qos::user::program_name() from qos/user/user.h).
+// qos::runtime::arguments() and qos::runtime::program_name() from qos/runtime/program.h).
 // Plain C++, shared by both.
 //
 // From STACK_TOP downwards:

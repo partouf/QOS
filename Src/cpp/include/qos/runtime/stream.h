@@ -4,11 +4,11 @@
 // plus where its bytes go), without POSIX. The implementation is in the runtime
 // (Src/user/runtime/stream.cpp).
 //
-//   qos::user::stream::out().write("text"sv);
-//   qos::user::stream::File log{"etc/log.txt"sv, qos::user::stream::File::Mode::APPEND};
+//   qos::runtime::stream::out().write("text"sv);
+//   qos::runtime::stream::File log{"etc/log.txt"sv, qos::runtime::stream::File::Mode::APPEND};
 //   log.write("run 7\n"sv);
 //
-// Formatted output, qos::user::print("{} bytes\n", size), is in qos/user/print.h (with
+// Formatted output, qos::runtime::print("{} bytes\n", size), is in qos/runtime/print.h (with
 // {fmt}); this header doesn't need {fmt}.
 //
 // A Stream buffers in the program's own memory and hands whole pieces to
@@ -25,7 +25,7 @@
 // Buffering: out() by line (flushed at every '\n'), err() not at all, a
 // File by BUFFER_SIZE bytes; flush() hands over what is buffered. The
 // standard streams are flushed when the program exits (main returns or
-// qos::user::exit), a File when it goes out of scope.
+// qos::runtime::exit), a File when it goes out of scope.
 //
 // Errors: a short write sets failed() and stays set; what didn't fit is
 // dropped, nothing is retried.
@@ -34,7 +34,7 @@
 #include <span>
 #include <string_view>
 
-namespace qos::user::stream {
+namespace qos::runtime::stream {
 
 class Stream {
 public:
@@ -132,4 +132,4 @@ Standard &in();
 Standard &out();
 Standard &err();
 
-} // namespace qos::user::stream
+} // namespace qos::runtime::stream

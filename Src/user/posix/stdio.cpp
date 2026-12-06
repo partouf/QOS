@@ -4,9 +4,9 @@
 // A file FILE keeps its path, its position and one buffer of BUFSIZ bytes
 // of the file: bytes read ahead, or bytes written and not yet handed to
 // fs::write (fs is stateless: every call names the path). The standard
-// streams go through qos::user::stream::in()/out()/err(), which do their
+// streams go through qos::runtime::stream::in()/out()/err(), which do their
 // own buffering (stdout by line, stderr not at all), so printing through
-// FILE and through qos::user::print mixes in order.
+// FILE and through qos::runtime::print mixes in order.
 //
 // At most FOPEN_MAX files open at once (a table here, no heap). The exit
 // of the program flushes them (the runtime calls qos_posix_flush_files).
@@ -14,7 +14,7 @@
 #include <stdio.h>
 
 #include "qos/modules/fs.h"
-#include "qos/user/stream.h"
+#include "qos/runtime/stream.h"
 
 #include <cstdint>
 #include <span>
@@ -60,15 +60,15 @@ constinit _IO_FILE standard_err{_IO_FILE::Kind::STANDARD, 2, false, true};
 constinit _IO_FILE files[FOPEN_MAX];
 constinit char buffers[FOPEN_MAX][BUFSIZ];
 
-qos::user::stream::Stream &stream_of(const _IO_FILE &file)
+qos::runtime::stream::Stream &stream_of(const _IO_FILE &file)
 {
 	switch (file.channel) {
 	case 0:
-		return qos::user::stream::in();
+		return qos::runtime::stream::in();
 	case 1:
-		return qos::user::stream::out();
+		return qos::runtime::stream::out();
 	default:
-		return qos::user::stream::err();
+		return qos::runtime::stream::err();
 	}
 }
 

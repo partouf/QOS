@@ -6,8 +6,7 @@
 // <filesystem> on top of the module fs), and returns their total size as
 // its exit code.
 #include "qos/modules/testmod.h"
-#include "qos/user/stream.h"
-#include "qos/user/user.h"
+#include "qos/runtime/stream.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -19,15 +18,15 @@ const std::uint32_t five = testmod::add(2, 3);	// runs before main()
 int main()
 {
 	int total_size = 0;
-	qos::user::stream::out().write("hello from a program on disk\n"sv);
-	qos::user::stream::out().write("files:"sv);
+	qos::runtime::stream::out().write("hello from a program on disk\n"sv);
+	qos::runtime::stream::out().write("files:"sv);
 	for (const auto &entry : std::filesystem::directory_iterator{""}) {
-		qos::user::stream::out().write(" "sv);
-		qos::user::stream::out().write(entry.path().native());
-		// qos::user::debug_print(fmt::format(" ({} bytes)", entry.file_size()));
+		qos::runtime::stream::out().write(" "sv);
+		qos::runtime::stream::out().write(entry.path().native());
+		// qos::runtime::debug_print(fmt::format(" ({} bytes)", entry.file_size()));
 		total_size += static_cast<int>(entry.file_size());
 	}
-	qos::user::stream::out().write("\n"sv);
+	qos::runtime::stream::out().write("\n"sv);
 	// return static_cast<int>(testmod::add(five, 2));
 	return total_size;
 }

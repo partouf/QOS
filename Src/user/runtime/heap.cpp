@@ -1,6 +1,6 @@
 // The heap of a user program: malloc / free / realloc / calloc and
 // operator new / delete, on top of the pages the kernel hands out
-// (qos::user::grow_heap, the GROW_HEAP system call). Deliberately simple
+// (qos::runtime::grow_heap, the GROW_HEAP system call). Deliberately simple
 // for now:
 //
 //   - Size classes: a request is rounded up to 16, 32, 64, ... 2048 bytes,
@@ -18,8 +18,9 @@
 // Blocks are 16-byte aligned (alignof(std::max_align_t)). Not thread-safe
 // (there are no threads).
 #include "qos/memory.h"
-#include "qos/user/stream.h"
-#include "qos/user/user.h"
+#include "qos/runtime/stream.h"
+#include "qos/runtime/heap.h"
+#include "qos/runtime/program.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -27,7 +28,7 @@
 
 using namespace std::literals;
 
-namespace qos::user::heap::detail {
+namespace qos::runtime::heap::detail {
 
 constexpr std::uintptr_t PAGE_SIZE = 4096;
 constexpr std::uint32_t MAGIC = 0x50414548;	// "HEAP"
@@ -69,7 +70,7 @@ PageHeader &header_of(const void *block)
 // A fresh page cut into blocks of class c, all on its free list
 bool refill(const std::size_t c)
 {
-	auto *page = static_cast<std::uint8_t *>(qos::user::grow_heap(1));
+	auto *page = static_cast<std::uint8_t *>(qos::runtime::grow_heap(1));
 	if (page == nullptr) {
 		return false;
 	}
@@ -86,13 +87,13 @@ bool refill(const std::size_t c)
 
 [[noreturn]] void out_of_memory()
 {
-	qos::user::stream::err().write("out of memory (or a request over 4080 bytes)\n"sv);
-	qos::user::exit(qos::syscall::ERROR);
+	qos::runtime::stream::err().write("out of memory (or a request over 4080 bytes)\n"sv);
+	qos::runtime::exit(qos::syscall::ERROR);
 }
 
-} // namespace qos::user::heap::detail
+} // namespace qos::runtime::heap::detail
 
-using namespace qos::user::heap::detail;
+using namespace qos::runtime::heap::detail;
 
 extern "C" void *malloc(const std::size_t size) noexcept
 {
@@ -112,8 +113,8 @@ extern "C" void free(void *block) noexcept
 	}
 	const auto &header = header_of(block);
 	if (header.magic != MAGIC) {
-		qos::user::stream::err().write("free: not a heap block\n"sv);
-		qos::user::exit(qos::syscall::ERROR);
+		qos::runtime::stream::err().write("free: not a heap block\n"sv);
+		qos::runtime::exit(qos::syscall::ERROR);
 	}
 	auto *free_block = static_cast<FreeBlock *>(block);
 	const auto c = class_of(header.block_size);

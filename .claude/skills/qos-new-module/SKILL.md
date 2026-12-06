@@ -30,7 +30,7 @@ Background: `Docs/Modules.md` (the export ABI, loading, every existing module).
    ```sh
    NAME) LINK_EXTRA="$imports Output/libfs.so Output/libevents.so" link_module NAME Src/modules/NAME ;;
    ```
-   QKernel's own modules (`events`, `debug`, `programs`, `modules`, `acpi`) have import libraries too. If programs should call it, add `Output/libNAME.so` to `LINK_EXTRA` in `build_program`.
+   QKernel's own modules (`events`, `debug`, `programs`, `modules`, `acpi`) have import libraries too. If programs should call it, add NAME to `QOS_LINK_DEPENDS`'s list in `cmake/qos-toolchain.cmake`; a program that calls it links it by name: `target_link_libraries(PROGRAM PRIVATE NAME)` in its `CMakeLists.txt` (`-lNAME`).
 
 4. **Build and test:** `./build.sh NAME` (a new file is put into the images; QKernel installs everything in `mods/` at boot, dependencies sorted by retrying). The boot prints "NAME at 0x..., NN exports registered" or why not. Then use it from a program or module and test (skill `qos-test`). `bin/lsmod NAME` lists its exports.
 

@@ -4,8 +4,8 @@
 // function bool fetch(number, Record &), like modules::module), for user
 // programs:
 //
-//   for (const modules::Module &module : qos::user::modules()) {
-//       for (const modules::Symbol &symbol : qos::user::exports(module)) { ... }
+//   for (const modules::Module &module : qos::runtime::modules()) {
+//       for (const modules::Symbol &symbol : qos::runtime::exports(module)) { ... }
 //   }
 //
 // Records<Record, fetch>{first, end} walks the numbers first, first + 1,
@@ -21,7 +21,7 @@
 #include <iterator>
 #include <ranges>
 
-namespace qos::user {
+namespace qos::runtime {
 
 template <typename Record, bool (*fetch)(std::uint32_t, Record &)>
 class Records : public std::ranges::view_interface<Records<Record, fetch>> {
@@ -83,4 +83,4 @@ inline SymbolRecords exports(const ::modules::Module &module)
 static_assert(std::ranges::input_range<ModuleRecords> && std::ranges::view<ModuleRecords>);
 static_assert(std::ranges::input_range<SymbolRecords> && std::ranges::view<SymbolRecords>);
 
-} // namespace qos::user
+} // namespace qos::runtime

@@ -4,31 +4,31 @@
 // debugging, and ends the program with exit code syscall::ERROR, as an
 // uncaught exception would. Including the declaring header makes the
 // compiler check that the definitions match it.
-#include "qos/user/stream.h"
-#include "qos/user/user.h"
+#include "qos/runtime/stream.h"
+#include "qos/runtime/program.h"
 
 #include <bits/functexcept.h>
 #include <string_view>
 
 using namespace std::literals;
 
-namespace qos::user::runtime::detail {
+namespace qos::runtime::runtime::detail {
 
 [[noreturn]] void fail(const std::string_view kind, const char *what = nullptr)
 {
-	qos::user::stream::err().write("uncaught std::"sv);
-	qos::user::stream::err().write(kind);
+	qos::runtime::stream::err().write("uncaught std::"sv);
+	qos::runtime::stream::err().write(kind);
 	if (what != nullptr) {
-		qos::user::stream::err().write(": "sv);
-		qos::user::stream::err().write(what);
+		qos::runtime::stream::err().write(": "sv);
+		qos::runtime::stream::err().write(what);
 	}
-	qos::user::stream::err().write("\n"sv);
-	qos::user::exit(qos::syscall::ERROR);
+	qos::runtime::stream::err().write("\n"sv);
+	qos::runtime::exit(qos::syscall::ERROR);
 }
 
-} // namespace qos::user::runtime::detail
+} // namespace qos::runtime::runtime::detail
 
-using namespace qos::user::runtime::detail;
+using namespace qos::runtime::runtime::detail;
 
 namespace std {
 

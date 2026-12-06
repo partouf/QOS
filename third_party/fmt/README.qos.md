@@ -2,7 +2,7 @@
 
 The header-only part of [{fmt}](https://github.com/fmtlib/fmt) 12.2.1
 (`include/` and `LICENSE`, MIT), for user programs. Programs don't include it
-directly: they include `qos/user/format.h`, which sets the configuration QOS needs
+directly: they include `qos/runtime/format.h`, which sets the configuration QOS needs
 (no locale, no exceptions, its own `fmt::assert_fail`, size options) and then
 includes `<fmt/format.h>`.
 

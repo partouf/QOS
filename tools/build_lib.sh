@@ -10,6 +10,18 @@ LD=${LD:-ld}
 OBJCOPY=${OBJCOPY:-objcopy}
 OBJDUMP=${OBJDUMP:-objdump}
 STRIP=${STRIP:-strip}
+
+# store_elf NAME: Output/NAME.elf as Output/NAME.prt, the file put on the
+# disk (programs, modules): as it is, with its symbols and debug
+# information, or with STRIP_PARTS=1 stripped (--strip-all: only what the
+# loader needs, about half the size)
+store_elf() {
+	if [ -n "$STRIP_PARTS" ]; then
+		$STRIP --strip-all "Output/$1.elf" -o "Output/$1.prt"
+	else
+		cp "Output/$1.elf" "Output/$1.prt"
+	fi
+}
 NM=${NM:-nm}
 CXXFILT=${CXXFILT:-c++filt}
 INC="-iSrc/include/"
@@ -48,7 +60,7 @@ record_compile() {
 #   qos/storage/  disks and file systems (stage 2 and modules)
 #   qos/boot/     stage 2 only
 #   qos/kernel/   QKernel only
-#   qos/user/     user programs only
+#   qos/runtime/     user programs only
 #   qos/modules/  the modules' interfaces, plain C++ (modules and programs)
 # check_includes DIRS -- FORBIDDEN...: fail if a file under DIRS includes a
 # header from one of the FORBIDDEN directories
@@ -70,12 +82,12 @@ check_includes() {
 check_layering() {
 	QOS_INCLUDE=Src/cpp/include/qos
 	check_includes Src/user -- kernel/ boot/ storage/
-	check_includes Src/cpp/kernel -- user/ boot/
-	check_includes Src/cpp/stage2 -- kernel/ user/
-	check_includes Src/cpp/common Src/modules -- kernel/ user/ boot/
-	check_includes $QOS_INCLUDE/*.h $QOS_INCLUDE/abi $QOS_INCLUDE/storage -- kernel/ user/ boot/
-	check_includes $QOS_INCLUDE/kernel -- user/ boot/
-	check_includes $QOS_INCLUDE/user -- kernel/ boot/ storage/
+	check_includes Src/cpp/kernel -- runtime/ boot/
+	check_includes Src/cpp/stage2 -- kernel/ runtime/
+	check_includes Src/cpp/common Src/modules -- kernel/ runtime/ boot/
+	check_includes $QOS_INCLUDE/*.h $QOS_INCLUDE/abi $QOS_INCLUDE/storage -- kernel/ runtime/ boot/
+	check_includes $QOS_INCLUDE/kernel -- runtime/ boot/
+	check_includes $QOS_INCLUDE/runtime -- kernel/ boot/ storage/
 	check_includes $QOS_INCLUDE/modules -- ""
 }
 
@@ -167,7 +179,7 @@ import_library() {
 # __cxa_pure_virtual (cxxabi.cpp: e.g. string_view::substr's range check) and
 # of qos::SpinLock (spinlock.cpp; ld drops it where unused), compiled
 # position-independent (-fPIE) and linked as a self-contained PIE (no libraries, entry
-# qos_module), stripped to Output/NAME.prt. QKernel's loader
+# qos_module), stored as Output/NAME.prt (store_elf). QKernel's loader
 # (qos::module) relocates it. A module that uses another module's exports
 # is linked against that module's import library (LINK_EXTRA, with -z now);
 # the loader binds those imports straight to the exported functions.
@@ -195,7 +207,7 @@ link_module() {
 		--gc-sections --print-gc-sections -o "Output/$name.elf" $objs $LINK_EXTRA 2> "Output/$name.gc" ||
 		{ cat "Output/$name.gc" >&2; exit 1; }
 	$OBJDUMP -d -M intel -C "Output/$name.elf" > "Output/$name.lst"
-	$STRIP --strip-all "Output/$name.elf" -o "Output/$name.prt"
+	store_elf "$name"
 
 	# shellcheck disable=SC2086
 	import_library "$name" $objs
@@ -241,54 +253,95 @@ build_module() {
 }
 
 # Programs are compiled hosted (QOS_PROGRAM_FLAGS, see tools/cxxflags.sh),
-# get the runtime (crt0, heap, the std::__throw_* functions) and their own
-# copy of memcpy/memcmp/... and strlen (g++ and the standard headers call
-# them), see Src/user/include ahead of
-# the system headers (QOS's own
-# <filesystem>, ...) and link against the import libraries of the modules: dynamic
-# executables (PT_DYNAMIC), no interpreter, every import bound at load
-# (-z now), DT_NEEDED only for the modules a program uses (--as-needed)
-# build_program NAME DIR: the program in DIR (every .cpp in it), stored as
-# a stripped ELF file Output/NAME.prt (QKernel's loader maps its segments)
-# libgcc (static, freestanding: 64-bit division and the like, e.g. for
-# std::to_chars of a 64-bit number), which -nostdlib leaves out
-LIBGCC=$($CXX -m32 -print-libgcc-file-name)
+# with Src/user/include ahead of the system headers (QOS's own stdio.h,
+# <filesystem>), and built with CMake (build_program below,
+# cmake/qos-toolchain.cmake): linked with the runtime (crt0, heap, the
+# std::__throw_* functions, their own memcpy/strlen/...), libposix, the
+# import libraries of the modules and libgcc (64-bit division, which
+# -nostdlib leaves out): dynamic executables (PT_DYNAMIC), no interpreter,
+# every import bound at load (-z now), DT_NEEDED only for the modules a
+# program uses (--as-needed). The libraries are made here.
 AR=${AR:-ar}
 PROGRAM_INCLUDES="-I$ROOT/Src/user/include -I$ROOT/third_party/fmt/include"
 
-# build_posix_library: Output/libposix.a, the C library parts of
-# Src/user/posix (<stdio.h> of Src/user/include, errno), static: linked
-# into every program, which gets only the members it uses. Rebuilt when it
-# is missing or older than a source or a header it could use, and when
-# POSIX_LIBRARY_REBUILD is set (compile.sh: once per run, so its files are
-# in compile_commands.json).
-build_posix_library() {
-	if [ -z "$POSIX_LIBRARY_REBUILD" ] && [ -f Output/libposix.a ] && [ -z "$(find Src/user/posix Src/user/include Src/cpp/include/qos/user \
-		Src/cpp/include/qos/modules -newer Output/libposix.a -print -quit)" ]; then
+# build_program_libraries: the static libraries of programs, made from
+# their own objects in Output/obj/posix and Output/obj/qosrt:
+#   Output/libposix.a  the C library parts of Src/user/posix (<stdio.h> of
+#                      Src/user/include, errno)
+#   Output/libqosrt.a  the runtime (Src/user/runtime: crt0 with _start,
+#                      heap, streams, ...; memory.cpp, string.cpp), for
+#                      programs built with CMake (cmake/qos-toolchain.cmake;
+#                      build_program links the runtime's objects itself)
+# Rebuilt when missing or older than a source or a header they could use,
+# and when POSIX_LIBRARY_REBUILD is set (compile.sh: once per run, so their
+# files are in compile_commands.json).
+build_program_libraries() {
+	if [ -z "$POSIX_LIBRARY_REBUILD" ] && [ -f Output/libposix.a ] && [ -f Output/libqosrt.a ] \
+		&& [ -z "$(find Src/user/posix Src/user/runtime Src/user/include Src/cpp/include/qos/runtime \
+		Src/cpp/include/qos/modules Src/cpp/common/memory.cpp Src/cpp/common/string.cpp \
+		-newer Output/libposix.a -print -quit)" ] \
+		&& [ -z "$(find Src/user/runtime Src/user/include Src/cpp/include Src/cpp/common/memory.cpp \
+		Src/cpp/common/string.cpp -newer Output/libqosrt.a -print -quit)" ]; then
 		return
 	fi
-	mkdir -p Output/obj/posix
-	posix_objs=""
-	for src in Src/user/posix/*.cpp; do
-		obj="Output/obj/posix/$(basename "${src%.cpp}").o"
+	static_library posix Src/user/posix/*.cpp
+	static_library qosrt Src/user/runtime/*.cpp Src/cpp/common/memory.cpp Src/cpp/common/string.cpp
+	POSIX_LIBRARY_REBUILD=""
+}
+
+# static_library NAME SOURCE...: Output/libNAME.a of the sources, compiled
+# as program code
+static_library() {
+	library=$1; shift
+	mkdir -p "Output/obj/$library"
+	library_objs=""
+	for src in "$@"; do
+		obj="Output/obj/$library/$(basename "${src%.cpp}").o"
 		# shellcheck disable=SC2086
 		$CXX -c $QOS_PROGRAM_FLAGS $PROGRAM_INCLUDES $CXXFLAGS "$src" -o "$obj"
 		# shellcheck disable=SC2086
 		record_compile "$src" "$obj" $QOS_PROGRAM_FLAGS $PROGRAM_INCLUDES $CXXFLAGS
-		posix_objs="$posix_objs $obj"
+		library_objs="$library_objs $obj"
 	done
-	printf '!<arch>\n' > Output/libposix.a	# an empty archive (no stale members)
+	printf '!<arch>\n' > "Output/lib$library.a"	# an empty archive (no stale members)
 	# shellcheck disable=SC2086
-	$AR rcs Output/libposix.a $posix_objs
-	POSIX_LIBRARY_REBUILD=""
+	$AR rcs "Output/lib$library.a" $library_objs
 }
 
+# configure_programs: the CMake build of the programs in Output/cmake
+# (Src/user/CMakeLists.txt, cmake/qos-toolchain.cmake), configured once
+# per run with this run's compiler; CMake itself configures again when a
+# CMakeLists.txt changed.
+CMAKE=${CMAKE:-cmake}
+configure_programs() {
+	[ -n "$PROGRAMS_CONFIGURED" ] && return
+	$CMAKE -S Src/user -B Output/cmake -G Ninja -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+		-DCMAKE_CXX_COMPILER="$CXX" -DCMAKE_C_COMPILER="${CXX%g++}gcc" > Output/cmake.log 2>&1 ||
+		{ cat Output/cmake.log >&2; exit 1; }
+	PROGRAMS_CONFIGURED=1
+}
+
+# cmake_compile_commands: the compile commands of the CMake build
+# (Output/cmake/compile_commands.json) added to COMPILE_DB, in its form
+# (one entry per line would be nicer, but JSON is JSON: each entry gets
+# its comma)
+cmake_compile_commands() {
+	sed '1d;$d' Output/cmake/compile_commands.json | sed '$ s/^}$/},/' >> "$COMPILE_DB"
+}
+
+# build_program NAME: the program in Src/user/NAME (its CMakeLists.txt),
+# built with CMake in Output/cmake (header dependencies tracked there:
+# only what changed is compiled again), then copied to Output/NAME.elf
+# and .map, with the disassembly in .lst and the file for the disk in
+# .prt (store_elf)
 build_program() {
-	build_posix_library
-	COMPILE_FLAGS="$QOS_PROGRAM_FLAGS" COMPILE_EXTRA="$PROGRAM_INCLUDES" \
-	LINK_EXTRA="--no-dynamic-linker -z now --hash-style=sysv Output/libposix.a --as-needed Output/libtestmod.so Output/libata.so Output/libfs.so Output/libchannels.so Output/libmodules.so Output/libserial.so Output/libacpi.so $LIBGCC" \
-		link_program "$1" - Src/user/user.ld "$2" Src/user/runtime Src/cpp/common/memory.cpp Src/cpp/common/string.cpp
-	$STRIP --strip-all "Output/$1.elf" -o "Output/$1.prt"
+	build_program_libraries
+	configure_programs
+	$CMAKE --build Output/cmake --target "$1" -- --quiet || exit 1
+	cp "Output/cmake/$1/$1" "Output/$1.elf"
+	cp "Output/cmake/$1/$1.map" "Output/$1.map"
+	$OBJDUMP -d -M intel -C "Output/$1.elf" > "Output/$1.lst"
+	store_elf "$1"
 }
 
 # The programs (Src/user/NAME, file bin/NAME, executable). To add one:

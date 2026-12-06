@@ -9,8 +9,8 @@
 #include <cstdio>
 #include <cstring>
 
-#include "qos/user/print.h"
-#include "qos/user/user.h"
+#include "qos/runtime/print.h"
+#include "qos/runtime/program.h"
 
 #include <cstdint>
 #include <string_view>
@@ -32,7 +32,7 @@ void check(const std::string_view what, const bool ok)
 	++checks;
 	if (!ok) {
 		++failures;
-		qos::user::println(qos::user::stream::err(), "stdiotest FAIL: {}", what);
+		qos::runtime::println(qos::runtime::stream::err(), "stdiotest FAIL: {}", what);
 	}
 }
 
@@ -193,7 +193,7 @@ void test_standard_streams()
 {
 	check("puts", std::puts("stdiotest: puts to stdout") >= 0);
 	check("fputs to stdout, putchar", std::fputs("stdiotest: fputs to stdout", stdout) >= 0 && std::putchar('\n') == '\n');
-	qos::user::println("stdiotest: qos::user::println in between");
+	qos::runtime::println("stdiotest: qos::runtime::println in between");
 	check("fputs to stderr", std::fputs("stdiotest: fputs to stderr\n", stderr) >= 0);
 	check("stdin is empty (not redirected)", std::getchar() == EOF && std::feof(stdin) != 0);
 	check("no seeking on stdout", std::fseek(stdout, 0, SEEK_SET) != 0 && errno == ESPIPE && std::ftell(stdout) == -1);
@@ -206,7 +206,7 @@ int main()
 {
 	// "unclosed": a line into etc/unclosed.txt, never closed: the exit must
 	// flush it (checked from outside: qosfs cat, mtype)
-	const auto arguments = qos::user::arguments();
+	const auto arguments = qos::runtime::arguments();
 	if (arguments.size() == 1 && arguments[0] == "unclosed"sv) {
 		std::FILE *file = std::fopen("etc/unclosed.txt", "w");
 		return file != nullptr && std::fputs("written without fclose\n", file) >= 0 ? 0 : 1;
@@ -215,6 +215,6 @@ int main()
 	stdiotest::detail::test_modes();
 	stdiotest::detail::test_errors();
 	stdiotest::detail::test_standard_streams();
-	qos::user::println("stdiotest: {} checks, {} failed", stdiotest::detail::checks, stdiotest::detail::failures);
+	qos::runtime::println("stdiotest: {} checks, {} failed", stdiotest::detail::checks, stdiotest::detail::failures);
 	return static_cast<int>(stdiotest::detail::failures);
 }

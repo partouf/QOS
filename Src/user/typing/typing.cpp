@@ -6,9 +6,9 @@
 // in the first 30 seconds it ends, so a boot nobody watches goes on.
 // Exits with 0, or 1 if there is no keyboard topic.
 #include "qos/modules/keyboard.h"
-#include "qos/user/print.h"
-#include "qos/user/stream.h"
-#include "qos/user/user.h"
+#include "qos/runtime/print.h"
+#include "qos/runtime/stream.h"
+#include "qos/runtime/events.h"
 
 #include <cstdint>
 #include <string_view>
@@ -40,7 +40,7 @@ struct Result {
 
 void echo(const char c)
 {
-	auto &out = qos::user::stream::out();
+	auto &out = qos::runtime::stream::out();
 	out.write(std::string_view{&c, 1});
 	out.flush();
 }
@@ -51,8 +51,8 @@ char next_character(std::uint32_t &tick)
 {
 	events::Event event{};
 	for (;;) {
-		while (!qos::user::receive(event)) {
-			qos::user::wait_event();
+		while (!qos::runtime::receive(event)) {
+			qos::runtime::wait_event();
 		}
 		if (event.kind == keyboard::CHAR) {
 			tick = keyboard::tick(event.data[1]);
@@ -121,20 +121,20 @@ using namespace typing::detail;
 
 int main()
 {
-	const auto topic = qos::user::find_topic(keyboard::TOPIC);
-	if (topic == qos::syscall::ERROR || qos::user::subscribe(topic, events::ANY) == qos::syscall::ERROR) {
-		qos::user::println(qos::user::stream::err(), "typing: no keyboard");
+	const auto topic = qos::runtime::find_topic(keyboard::TOPIC);
+	if (topic == qos::syscall::ERROR || qos::runtime::subscribe(topic, events::ANY) == qos::syscall::ERROR) {
+		qos::runtime::println(qos::runtime::stream::err(), "typing: no keyboard");
 		return 1;
 	}
-	qos::user::println("typing: type each sentence; Backspace corrects, Enter ends it, Esc stops.");
-	qos::user::print("Press a key to start (30 s)... ");
-	qos::user::stream::out().flush();
-	if (!qos::user::wait_event(START_TIMEOUT)) {
-		qos::user::println("no key, skipped");
+	qos::runtime::println("typing: type each sentence; Backspace corrects, Enter ends it, Esc stops.");
+	qos::runtime::print("Press a key to start (30 s)... ");
+	qos::runtime::stream::out().flush();
+	if (!qos::runtime::wait_event(START_TIMEOUT)) {
+		qos::runtime::println("no key, skipped");
 		return 0;
 	}
 	events::Event event{};
-	while (qos::user::receive(event)) {
+	while (qos::runtime::receive(event)) {
 		// the key that started it
 	}
 	echo('\n');
@@ -142,15 +142,15 @@ int main()
 	Result total{0, 0, 0};
 	std::uint32_t sentence_count = 0;
 	for (const auto sentence : SENTENCES) {
-		qos::user::println("Sentence {} of {}:\n  {}", sentence_count + 1, std::size(SENTENCES), sentence);
-		qos::user::print("> ");
-		qos::user::stream::out().flush();
+		qos::runtime::println("Sentence {} of {}:\n  {}", sentence_count + 1, std::size(SENTENCES), sentence);
+		qos::runtime::print("> ");
+		qos::runtime::stream::out().flush();
 		Result result{};
 		if (type_sentence(sentence, result) == Outcome::STOPPED) {
-			qos::user::println("\nstopped");
+			qos::runtime::println("\nstopped");
 			break;
 		}
-		qos::user::println("  {} wrong, {} characters per minute", result.errors,
+		qos::runtime::println("  {} wrong, {} characters per minute", result.errors,
 			characters_per_minute(result.correct, result.ticks));
 		total.errors += result.errors;
 		total.correct += result.correct;
@@ -158,7 +158,7 @@ int main()
 		++sentence_count;
 	}
 	if (sentence_count != 0) {
-		qos::user::println("typing: {} of {} sentences, {} wrong, {} characters per minute on average", sentence_count,
+		qos::runtime::println("typing: {} of {} sentences, {} wrong, {} characters per minute on average", sentence_count,
 			std::size(SENTENCES), total.errors, characters_per_minute(total.correct, total.ticks));
 	}
 	return 0;

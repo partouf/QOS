@@ -11,7 +11,7 @@
 //   LOOKUP       EBX = name, ECX = length -> EAX = Id of the module
 //                export with that Itanium-mangled name ("_ZN7testmod3addEjj",
 //                qos/kernel/symbols.h), or ERROR. Call it through INT 0x81
-//                (qos::user::call).
+//                (qos::runtime::call).
 //   GROW_HEAP    EBX = pages -> EAX = address of the first of that many new
 //                zeroed, writable pages at the end of the program's heap
 //                (qos::program::grow_heap; 0 pages: the current end), or

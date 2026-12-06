@@ -1,8 +1,8 @@
-// Streams for user programs (see qos/user/stream.h)
-#include "qos/user/stream.h"
+// Streams for user programs (see qos/runtime/stream.h)
+#include "qos/runtime/stream.h"
 #include "qos/modules/channels.h"
 #include "qos/modules/fs.h"
-#include "qos/user/user.h"
+#include "qos/runtime/program.h"
 
 #include <cstdint>
 #include <cstring>
@@ -10,7 +10,7 @@
 #include <span>
 #include <string_view>
 
-namespace qos::user::stream {
+namespace qos::runtime::stream {
 
 std::uint32_t Stream::write(std::span<const char> data)
 {
@@ -108,9 +108,9 @@ std::uint32_t Standard::read_in(const std::span<char> data)
 	return count == qos::syscall::ERROR ? 0 : count;
 }
 
-} // namespace qos::user::stream
+} // namespace qos::runtime::stream
 
-namespace qos::user::stream::detail {
+namespace qos::runtime::stream::detail {
 
 // The standard streams are made on first use, in zeroed memory (.bss): as
 // globals they would have to be in .data (their vtable pointer isn't
@@ -129,9 +129,9 @@ Standard &standard_stream(const std::uint32_t channel)
 	return *made_streams[channel];
 }
 
-} // namespace qos::user::stream::detail
+} // namespace qos::runtime::stream::detail
 
-namespace qos::user::stream {
+namespace qos::runtime::stream {
 
 Standard &in()
 {
@@ -148,20 +148,20 @@ Standard &err()
 	return detail::standard_stream(channels::ERR);
 }
 
-} // namespace qos::user::stream
+} // namespace qos::runtime::stream
 
-// Called by qos::user::exit (qos/user/user.h), so nothing buffered is lost; only
+// Called by qos::runtime::exit (qos/runtime/program.h), so nothing buffered is lost; only
 // the streams that were used
 // The C library's files (libposix, Src/user/posix/stdio.cpp), if the
 // program uses them: a weak reference, so it doesn't pull them in
 extern "C" [[gnu::weak]] void qos_posix_flush_files();
 
-void qos::user::detail::flush_streams()
+void qos::runtime::detail::flush_streams()
 {
 	if (qos_posix_flush_files != nullptr) {
 		qos_posix_flush_files();	// first: a FILE's bytes may go to these streams
 	}
-	for (auto *stream : qos::user::stream::detail::made_streams) {
+	for (auto *stream : qos::runtime::stream::detail::made_streams) {
 		if (stream != nullptr) {
 			stream->flush();
 		}

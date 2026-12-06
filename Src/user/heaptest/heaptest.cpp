@@ -7,8 +7,9 @@
 // TSC's upper half changes (every 2^32 cycles, about a second): programs
 // started within that time begin together. Exits with 0xFFFFFFFF for bad arguments, 0xFFFFFFFE if the
 // heap can't grow that far.
-#include "qos/user/print.h"
-#include "qos/user/user.h"
+#include "qos/runtime/print.h"
+#include "qos/runtime/heap.h"
+#include "qos/runtime/program.h"
 
 #include <charconv>
 #include <cstdint>
@@ -51,24 +52,24 @@ std::uint32_t pattern(const std::uint32_t mark, const std::uint32_t page, const 
 
 int main()
 {
-	const auto arguments = qos::user::arguments();
+	const auto arguments = qos::runtime::arguments();
 	std::uint32_t pages = 0;
 	std::uint32_t mark = 0;
 	if (arguments.empty() || arguments.size() > 2 || !heaptest::detail::parse(arguments[0], pages)
 		|| (arguments.size() == 2 && !heaptest::detail::parse(arguments[1], mark))) {
-		qos::user::println(qos::user::stream::err(), "usage: heaptest PAGES [MARK]");
+		qos::runtime::println(qos::runtime::stream::err(), "usage: heaptest PAGES [MARK]");
 		return heaptest::detail::BAD_ARGUMENTS;
 	}
 	heaptest::detail::wait_for_tsc_boundary();
-	auto *const first = static_cast<std::uint32_t *>(qos::user::grow_heap(0));
+	auto *const first = static_cast<std::uint32_t *>(qos::runtime::grow_heap(0));
 	for (std::uint32_t page = 0; page < pages; ++page) {
-		auto *const words = static_cast<std::uint32_t *>(qos::user::grow_heap(1));
+		auto *const words = static_cast<std::uint32_t *>(qos::runtime::grow_heap(1));
 		if (words != first + page * heaptest::detail::WORDS) {	// nothing else may grow it meanwhile
-			qos::user::println(qos::user::stream::err(), "heaptest {}: page {} not where expected", mark, page);
+			qos::runtime::println(qos::runtime::stream::err(), "heaptest {}: page {} not where expected", mark, page);
 			return heaptest::detail::NO_MEMORY;
 		}
 		if (words == nullptr) {
-			qos::user::println(qos::user::stream::err(), "heaptest {}: no page {} of {}", mark, page, pages);
+			qos::runtime::println(qos::runtime::stream::err(), "heaptest {}: no page {} of {}", mark, page, pages);
 			return heaptest::detail::NO_MEMORY;
 		}
 		for (std::uint32_t word = 0; word < heaptest::detail::WORDS; ++word) {
@@ -85,6 +86,6 @@ int main()
 			}
 		}
 	}
-	qos::user::println("heaptest {}: {} pages, {} wrong", mark, pages, wrong);
+	qos::runtime::println("heaptest {}: {} pages, {} wrong", mark, pages, wrong);
 	return static_cast<int>(wrong);
 }

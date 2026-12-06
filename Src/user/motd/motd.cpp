@@ -10,8 +10,7 @@
 // exits with 0). Exits with 0, or 1 if there is no etc/motd.txt or no room
 // for the counter line.
 #include "qos/modules/fs.h"
-#include "qos/user/stream.h"
-#include "qos/user/user.h"
+#include "qos/runtime/stream.h"
 
 #include <cstdint>
 #include <span>
@@ -56,11 +55,11 @@ int main()
 {
 	const auto size = read_file();
 	if (size == fs::NO_SIZE) {
-		qos::user::stream::err().write("motd: no etc/motd.txt\n"sv);
+		qos::runtime::stream::err().write("motd: no etc/motd.txt\n"sv);
 		return 1;
 	}
 	const std::string_view old_text{file_text, size};
-	qos::user::stream::out().write(old_text);
+	qos::runtime::stream::out().write(old_text);
 
 	// The counter line: the last line, if it is ours; otherwise a new one
 	// after the text
@@ -95,20 +94,20 @@ int main()
 
 	const auto written = fs::write(PATH, line_offset, std::span<const char>{line, length});
 	if (written == fs::NO_SIZE) {
-		qos::user::stream::err().write("motd: etc/motd.txt is read-only here (no disk)\n"sv);
+		qos::runtime::stream::err().write("motd: etc/motd.txt is read-only here (no disk)\n"sv);
 		return 0;
 	}
 	int exit_code = 0;
 	if (written != length) {
-		qos::user::stream::err().write("motd: no room for the counter line\n"sv);
+		qos::runtime::stream::err().write("motd: no room for the counter line\n"sv);
 		exit_code = 1;
 	}
 
 	// Read back from the disk, not from what was just written
 	const auto new_size = read_file();
-	qos::user::stream::out().write("motd: etc/motd.txt is now:\n"sv);
+	qos::runtime::stream::out().write("motd: etc/motd.txt is now:\n"sv);
 	if (new_size != fs::NO_SIZE) {
-		qos::user::stream::out().write(std::string_view{file_text, new_size});
+		qos::runtime::stream::out().write(std::string_view{file_text, new_size});
 	}
 	return new_size == fs::NO_SIZE ? 1 : exit_code;
 }

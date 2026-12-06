@@ -1,32 +1,32 @@
 #pragma once
 
-// Formatted output for user programs: qos::user::print and println format
-// with {fmt} (qos/user/format.h; the format string is checked at compile time,
-// as with fmt::print) and write the text to a stream (qos/user/stream.h), out()
+// Formatted output for user programs: qos::runtime::print and println format
+// with {fmt} (qos/runtime/format.h; the format string is checked at compile time,
+// as with fmt::print) and write the text to a stream (qos/runtime/stream.h), out()
 // unless another is given.
 //
-//   qos::user::print("{} bytes\n", size);                  // to out()
-//   qos::user::println(qos::user::stream::err(), "no file {}", path);
-//   qos::user::stream::File log{"etc/log.txt"sv, qos::user::stream::File::Mode::APPEND};
-//   qos::user::print(log, "run {}\n", runs);               // to the file
+//   qos::runtime::print("{} bytes\n", size);                  // to out()
+//   qos::runtime::println(qos::runtime::stream::err(), "no file {}", path);
+//   qos::runtime::stream::File log{"etc/log.txt"sv, qos::runtime::stream::File::Mode::APPEND};
+//   qos::runtime::print(log, "run {}\n", runs);               // to the file
 //
-// Kept apart from qos/user/stream.h so that programs (and runtime files) that
+// Kept apart from qos/runtime/stream.h so that programs (and runtime files) that
 // only use streams don't compile {fmt}, which also brings the C library's
 // <cstring> along.
 
-#include "qos/user/format.h"
-#include "qos/user/stream.h"
+#include "qos/runtime/format.h"
+#include "qos/runtime/stream.h"
 
 #include <span>
 #include <string_view>
 #include <type_traits>
 
-namespace qos::user {
+namespace qos::runtime {
 
 namespace print_detail {
 
 // A C string (char * or const char *) becomes a std::string_view: with
-// FMT_BUILTIN_TYPES 0 (qos/user/format.h), {fmt} refuses char pointers ("formatting
+// FMT_BUILTIN_TYPES 0 (qos/runtime/format.h), {fmt} refuses char pointers ("formatting
 // of non-void pointers is disallowed"); string literals and everything else
 // pass as they are
 template <typename T>
@@ -91,4 +91,4 @@ void println(const fmt::format_string<print_detail::Argument<T>...> format, T &&
 	println(stream::out(), format, static_cast<T &&>(arguments)...);
 }
 
-} // namespace qos::user
+} // namespace qos::runtime

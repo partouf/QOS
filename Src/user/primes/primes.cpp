@@ -3,8 +3,8 @@
 // it gets the result with programs::ENDED (data[0]) without reading
 // anything. Several of them on several processors split a range between
 // them (the test in mods/startup). Exits with 0xFFFFFFFF for bad arguments.
-#include "qos/user/print.h"
-#include "qos/user/user.h"
+#include "qos/runtime/print.h"
+#include "qos/runtime/program.h"
 
 #include <charconv>
 #include <cstdint>
@@ -41,12 +41,12 @@ bool is_prime(const std::uint32_t n)
 
 int main()
 {
-	const auto arguments = qos::user::arguments();
+	const auto arguments = qos::runtime::arguments();
 	std::uint32_t from = 0;
 	std::uint32_t to = 0;
 	if (arguments.size() != 2 || !primes::detail::parse(arguments[0], from) || !primes::detail::parse(arguments[1], to)
 		|| from > to) {
-		qos::user::println(qos::user::stream::err(), "usage: primes FROM TO (decimal, FROM <= TO)");
+		qos::runtime::println(qos::runtime::stream::err(), "usage: primes FROM TO (decimal, FROM <= TO)");
 		return primes::detail::BAD_ARGUMENTS;
 	}
 	std::uint32_t count = 0;
@@ -56,6 +56,6 @@ int main()
 			break;
 		}
 	}
-	qos::user::println("primes {}-{}: {}", from, to, count);
+	qos::runtime::println("primes {}-{}: {}", from, to, count);
 	return static_cast<int>(count);
 }

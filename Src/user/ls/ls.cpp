@@ -4,12 +4,12 @@
 // (r, w, x, as ls -l shows them), size in bytes ('-' for a directory) and
 // name.
 //
-// With arguments (qos::user::arguments()), it lists only those: a
+// With arguments (qos::runtime::arguments()), it lists only those: a
 // directory as "name:" and its entries, a file as its own line, and a name
 // that doesn't exist as "ls: no such file or directory: name". Exits with
 // 0, or 1 if a name doesn't exist.
-#include "qos/user/stream.h"
-#include "qos/user/user.h"
+#include "qos/runtime/stream.h"
+#include "qos/runtime/program.h"
 
 #include <charconv>
 #include <cstddef>
@@ -60,7 +60,7 @@ void print_entry(const std::filesystem::directory_entry &entry)
 		line[at++] = name[i];
 	}
 	line[at++] = '\n';
-	qos::user::stream::out().write(std::string_view{line, at});
+	qos::runtime::stream::out().write(std::string_view{line, at});
 }
 
 // The entries of directory
@@ -77,17 +77,17 @@ bool list_argument(const std::string_view name)
 	using namespace std::literals;
 	const std::filesystem::path path{name};
 	if (!std::filesystem::exists(path)) {
-		qos::user::stream::err().write("ls: no such file or directory: "sv);
-		qos::user::stream::err().write(name);
-		qos::user::stream::err().write("\n"sv);
+		qos::runtime::stream::err().write("ls: no such file or directory: "sv);
+		qos::runtime::stream::err().write(name);
+		qos::runtime::stream::err().write("\n"sv);
 		return false;
 	}
 	if (!std::filesystem::is_directory(path)) {
 		print_entry(std::filesystem::directory_entry{path});
 		return true;
 	}
-	qos::user::stream::out().write(name);
-	qos::user::stream::out().write(":\n"sv);
+	qos::runtime::stream::out().write(name);
+	qos::runtime::stream::out().write(":\n"sv);
 	list(path);
 	return true;
 }
@@ -97,9 +97,9 @@ bool list_argument(const std::string_view name)
 int main()
 {
 	using namespace std::literals;
-	if (!qos::user::arguments().empty()) {
+	if (!qos::runtime::arguments().empty()) {
 		bool all_found = true;
-		for (const std::string_view argument : qos::user::arguments()) {
+		for (const std::string_view argument : qos::runtime::arguments()) {
 			all_found = ls::detail::list_argument(argument) && all_found;
 		}
 		return all_found ? 0 : 1;
@@ -119,8 +119,8 @@ int main()
 			path_copy[i] = entry_path[i];
 		}
 		const std::string_view directory{path_copy, length};
-		qos::user::stream::out().write(directory);
-		qos::user::stream::out().write(":\n"sv);
+		qos::runtime::stream::out().write(directory);
+		qos::runtime::stream::out().write(":\n"sv);
 		ls::detail::list(directory);
 	}
 	return 0;

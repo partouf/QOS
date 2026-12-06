@@ -9,8 +9,7 @@
 // read-only boot files) and a fresh image (./compile.sh): it changes the
 // file for good, so a second run finds it already written.
 #include "qos/modules/fs.h"
-#include "qos/user/stream.h"
-#include "qos/user/user.h"
+#include "qos/runtime/stream.h"
 
 #include <cstdint>
 #include <initializer_list>
@@ -45,7 +44,7 @@ void check(const std::string_view what, const bool ok)
 			}
 		}
 		line[length++] = '\n';
-		qos::user::stream::err().write(std::string_view{line, length});
+		qos::runtime::stream::err().write(std::string_view{line, length});
 	}
 }
 
@@ -55,7 +54,7 @@ void print_hex_byte(const std::uint32_t value)
 	constexpr char DIGITS[] = "0123456789ABCDEF";
 	text[0] = DIGITS[(value >> 4) & 0xF];
 	text[1] = DIGITS[value & 0xF];
-	qos::user::stream::out().write(std::string_view{text, sizeof(text)});
+	qos::runtime::stream::out().write(std::string_view{text, sizeof(text)});
 }
 
 // The whole file is what expected says
@@ -189,10 +188,10 @@ int main()
 
 	test_create_remove();
 
-	qos::user::stream::out().write("fstest: 0x"sv);
+	qos::runtime::stream::out().write("fstest: 0x"sv);
 	print_hex_byte(checks);
-	qos::user::stream::out().write(" checks, 0x"sv);
+	qos::runtime::stream::out().write(" checks, 0x"sv);
 	print_hex_byte(failures);
-	qos::user::stream::out().write(" failed\n"sv);
+	qos::runtime::stream::out().write(" failed\n"sv);
 	return static_cast<int>(failures);
 }

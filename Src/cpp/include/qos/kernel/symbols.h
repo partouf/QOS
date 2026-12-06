@@ -8,7 +8,7 @@
 // (syscall.cpp). Programs import exports like functions of a shared
 // library: compile.sh links them against each module's import library
 // (Output/lib<module>.so), and qos::program::load binds every import to
-// its symbol's trampoline. qos::user::lookup / call are for looking a
+// its symbol's trampoline. qos::runtime::lookup / call are for looking a
 // symbol up at run time.
 //
 // Principles
@@ -101,9 +101,9 @@
 //   #include "qos/modules/testmod.h"
 //   const auto five = testmod::add(2, 3);	// import, bound at load time
 //
-//   // or looked up at run time (qos/user/user.h):
-//   const auto add = qos::user::lookup_export("_ZN7testmod3addEjj"sv);	// Id, or ERROR
-//   const auto five = qos::user::call<decltype(testmod::add)>(add, 2u, 3u);
+//   // or looked up at run time (qos/runtime/module_call.h):
+//   const auto add = qos::runtime::lookup_export("_ZN7testmod3addEjj"sv);	// Id, or ERROR
+//   const auto five = qos::runtime::call<decltype(testmod::add)>(add, 2u, 3u);
 
 #include "qos/qos.h"
 #include "qos/abi/module_api.h"

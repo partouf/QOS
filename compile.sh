@@ -80,8 +80,9 @@ done
 
 echo Programs
 for program in $PROGRAMS; do
-	build_program "$program" "Src/user/$program"
+	build_program "$program"
 done
+cmake_compile_commands
 
 echo Data files
 build_data

@@ -23,8 +23,8 @@
 // Boot with a FAT16 disk: FAT=Output/qos_fat16.img ./run.sh (then fs
 // serves every file from it), and run it from mods/startup.
 #include "qos/modules/fs.h"
-#include "qos/user/print.h"
-#include "qos/user/user.h"
+#include "qos/runtime/print.h"
+#include "qos/runtime/program.h"
 
 #include <charconv>
 #include <cstddef>
@@ -48,7 +48,7 @@ void check(const std::string_view what, const bool ok)
 	++checks;
 	if (!ok) {
 		++failures;
-		qos::user::println(qos::user::stream::err(), "fattest FAIL: {}", what);
+		qos::runtime::println(qos::runtime::stream::err(), "fattest FAIL: {}", what);
 	}
 }
 
@@ -339,7 +339,7 @@ int fill_test(const std::string_view path)
 	check("fill: create again", fs::create(path));
 	const auto second = fill(path);
 	check("fill: the same again (remove freed every cluster)", second == first);
-	qos::user::println("fattest fill {}: {} bytes, {} checks, {} failed", path, first, checks, failures);
+	qos::runtime::println("fattest fill {}: {} bytes, {} checks, {} failed", path, first, checks, failures);
 	return static_cast<int>(failures);
 }
 
@@ -356,14 +356,14 @@ bool parse(const std::string_view text, std::uint32_t &value)
 
 int main()
 {
-	const auto arguments = qos::user::arguments();
+	const auto arguments = qos::runtime::arguments();
 	if (arguments.size() == 2 && arguments[0] == "fill"sv) {
 		return fattest::detail::fill_test(arguments[1]);
 	}
 	if (arguments.size() == 3 && arguments[0] == "grow"sv) {
 		std::uint32_t mark = 0;
 		if (!fattest::detail::parse(arguments[2], mark)) {
-			qos::user::println(qos::user::stream::err(), "usage: fattest [grow FILE MARK]");
+			qos::runtime::println(qos::runtime::stream::err(), "usage: fattest [grow FILE MARK]");
 			return -1;
 		}
 		fattest::detail::check("grow: the file there", fs::exists(arguments[1]) || fs::create(arguments[1]));
@@ -371,7 +371,7 @@ int main()
 			fattest::detail::GROW_SIZE, fattest::detail::GROW_PIECE, mark));
 		fattest::detail::check("grow: read back", fattest::detail::holds_pattern(arguments[1],
 			fattest::detail::GROW_SIZE, mark));
-		qos::user::println("fattest grow {}: {} checks, {} failed", arguments[1], fattest::detail::checks,
+		qos::runtime::println("fattest grow {}: {} checks, {} failed", arguments[1], fattest::detail::checks,
 			fattest::detail::failures);
 		return static_cast<int>(fattest::detail::failures);
 	}
@@ -381,6 +381,6 @@ int main()
 	fattest::detail::test_missing();
 	fattest::detail::test_writing();
 	fattest::detail::test_create_remove();
-	qos::user::println("fattest: {} checks, {} failed", fattest::detail::checks, fattest::detail::failures);
+	qos::runtime::println("fattest: {} checks, {} failed", fattest::detail::checks, fattest::detail::failures);
 	return static_cast<int>(fattest::detail::failures);
 }
