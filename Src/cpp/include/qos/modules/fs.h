@@ -69,6 +69,14 @@ bool create(std::string_view path);
 // core file) was deleted.
 bool remove(std::string_view path);
 
+// fs::rename(from, to) -> whether the file at from (not a directory, not a
+// core file) is now at to: another name, another directory, or both; its
+// data stays where it is. A file at to is replaced (not a directory, not a
+// core file); to's directory must exist. Names as for create (QOS format:
+// 12 characters; FAT16: 8.3). Moving to another directory writes the new
+// entry before it removes the old one: cut short, the file is in both.
+bool rename(std::string_view from, std::string_view to);
+
 // Entry::flags
 constexpr std::uint32_t EXECUTABLE = 1u << 0;	// a program that may be run
 

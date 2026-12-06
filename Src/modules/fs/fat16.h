@@ -293,6 +293,16 @@ public:
 	// such file or the device fails.
 	bool remove(std::string_view path);
 
+	// The file at from (not a directory) at to: a new name (8.3, as for
+	// create), a new directory or both; its clusters stay. A file at to is
+	// replaced: the new entry is written over its entry, then its clusters
+	// are freed. The new entry is written before the old one (and its long
+	// name) is marked deleted: cut short, both name the clusters. False if
+	// there is no such file, to's name doesn't fit 8.3 or names a
+	// directory, to's directory doesn't exist or has no free slot (the
+	// root has a fixed size), or the device fails.
+	bool rename(std::string_view from, std::string_view to);
+
 	// The FAT's entry for cluster (first copy); false if the device fails
 	bool next_cluster(std::uint32_t cluster, std::uint16_t &next);
 
@@ -302,6 +312,11 @@ private:
 	bool free_slot(std::uint32_t directory, std::uint32_t &sector, std::uint32_t &offset);
 	bool write_slot(std::uint32_t sector, std::uint32_t offset, const DirEntry &entry);
 	bool mark_deleted(std::uint32_t sector, std::uint32_t offset);
+	// Its entry (unless keep_entry: it was written over) and long name
+	// marked deleted. Under write_lock_.
+	bool delete_entry(const Found &file, bool keep_entry = false);
+	// Free the chain from cluster on. Under write_lock_.
+	bool free_chain(std::uint32_t cluster);
 	// Set cluster's entry in every copy of the FAT
 	bool set_cluster(std::uint32_t cluster, std::uint16_t value);
 	// A free cluster, searched from free_hint_ on (and around); 0 if the

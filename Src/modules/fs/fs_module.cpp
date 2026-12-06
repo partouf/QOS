@@ -310,6 +310,11 @@ bool fs::remove(const std::string_view path)
 	return detail::files_from_fat ? detail::fat_volume.remove(path) : detail::disk_fs->remove(path);
 }
 
+bool fs::rename(const std::string_view from, const std::string_view to)
+{
+	return detail::files_from_fat ? detail::fat_volume.rename(from, to) : detail::disk_fs->rename(from, to);
+}
+
 // A directory's files; the root also lists the VDIR table's directories,
 // after its files (QOS directories hang off the root only)
 bool fs::entry(const std::string_view directory, const std::uint32_t index, const std::span<char> out)
@@ -369,6 +374,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<static_cast<bool (*)(std::string_view, std::uint32_t, std::span<char>)>(fs::entry)>("entry"),
 	qos::module_api::export_function<fs::create>("create"),
 	qos::module_api::export_function<fs::remove>("remove"),
+	qos::module_api::export_function<fs::rename>("rename"),
 };
 
 } // namespace fs::detail

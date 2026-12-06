@@ -348,3 +348,22 @@ int chmod(const char *path, mode_t)
 	}
 	return fs::exists(detail::fs_path(path)) ? 0 : detail::failed(ENOENT);
 }
+
+// On fs::rename: the entry moves, the data stays. Not for directories.
+int rename(const char *from, const char *to)
+{
+	namespace detail = qos::posix::files::detail;
+	if (from == nullptr || to == nullptr) {
+		return detail::failed(EFAULT);
+	}
+	const auto source = detail::fs_path(from);
+	const auto target = detail::fs_path(to);
+	const auto type = fs::type(source);
+	if (type != fs::Type::REGULAR) {
+		return detail::failed(type == fs::Type::DIRECTORY ? EISDIR : ENOENT);
+	}
+	if (fs::type(target) == fs::Type::DIRECTORY) {
+		return detail::failed(EISDIR);
+	}
+	return fs::rename(source, target) ? 0 : detail::failed(EACCES);
+}

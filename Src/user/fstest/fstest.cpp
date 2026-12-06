@@ -2,7 +2,7 @@
 // lines "fstest data line NN", 2 sectors: past 1024 bytes it moves to a
 // bigger run when the sectors after it are taken, and past 64KB). Keeps its own copy of what the file
 // should hold and compares the whole file and its size after every write.
-// Then fs::create and fs::remove. Prints every check that fails and a
+// Then fs::create and fs::remove, and fs::rename. Prints every check that fails and a
 // summary; exits with the number of failures.
 //
 // Needs the disk (run.sh --ide; booted from a floppy, the files are the
@@ -147,6 +147,32 @@ void test_create_remove()
 	check("remove twelve_chars"sv, fs::remove("twelve_chars"sv));
 }
 
+void test_rename()
+{
+	constexpr auto TEXT = "rename me\n"sv;
+	check("rename: make etc/old.txt"sv, fs::create("etc/old.txt"sv)
+		&& fs::write("etc/old.txt"sv, 0, std::span<const char>{TEXT.data(), TEXT.size()}) == TEXT.size());
+	check("rename in etc"sv, fs::rename("etc/old.txt"sv, "etc/renamed.txt"sv) && !fs::exists("etc/old.txt"sv)
+		&& reads_as("etc/renamed.txt"sv, TEXT));
+	check("move to the root"sv, fs::rename("etc/renamed.txt"sv, "moved.txt"sv) && !fs::exists("etc/renamed.txt"sv)
+		&& reads_as("moved.txt"sv, TEXT));
+	check("move into bin, another name"sv, fs::rename("moved.txt"sv, "bin/moved"sv) && !fs::exists("moved.txt"sv)
+		&& reads_as("bin/moved"sv, TEXT));
+	check("rename over a file: replaced"sv, fs::create("etc/target.txt"sv)
+		&& fs::write("etc/target.txt"sv, 0, std::span<const char>{"old\n", 4}) == 4
+		&& fs::rename("bin/moved"sv, "etc/target.txt"sv) && !fs::exists("bin/moved"sv)
+		&& reads_as("etc/target.txt"sv, TEXT));
+	check("rename to itself"sv, fs::rename("etc/target.txt"sv, "etc/target.txt"sv) && reads_as("etc/target.txt"sv, TEXT));
+	check("a missing file: refused"sv, !fs::rename("etc/none"sv, "etc/x"sv) && !fs::exists("etc/x"sv));
+	check("a core file: refused"sv, !fs::rename("QKernel"sv, "kernel"sv) && fs::exists("QKernel"sv));
+	check("over a core file: refused"sv, !fs::rename("etc/target.txt"sv, "QKernel"sv) && fs::exists("etc/target.txt"sv));
+	check("a directory: refused"sv, !fs::rename("bin"sv, "bin2"sv) && !fs::rename("etc/target.txt"sv, "bin"sv)
+		&& fs::exists("bin/ls"sv));
+	check("13 characters: refused"sv, !fs::rename("etc/target.txt"sv, "etc/thirteen_char"sv));
+	check("a missing directory: refused"sv, !fs::rename("etc/target.txt"sv, "none/x"sv));
+	check("remove it"sv, fs::remove("etc/target.txt"sv) && fs::size("etc/motd.txt"sv) == 152);
+}
+
 } // namespace fstest::detail
 
 using namespace fstest::detail;
@@ -187,6 +213,7 @@ int main()
 	check("other files unchanged"sv, fs::size("etc/motd.txt"sv) == 152);
 
 	test_create_remove();
+	test_rename();
 
 	qos::runtime::stream::out().write("fstest: 0x"sv);
 	print_hex_byte(checks);

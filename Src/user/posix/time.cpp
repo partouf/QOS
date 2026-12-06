@@ -1,8 +1,10 @@
 // The time (<sys/time.h>, <time.h>) on QKernel's clocks (the system call
-// CLOCK, qos/kernel/clock.h): gettimeofday, clock_gettime, nanosleep. picolibc's
+// CLOCK, qos/kernel/clock.h): gettimeofday, clock_gettime, nanosleep and
+// times (under picolibc's clock()). picolibc's
 // time() is built on gettimeofday.
 #include <errno.h>
 #include <sys/time.h>
+#include <sys/times.h>
 #include <time.h>
 
 #include "qos/abi/syscall.h"
@@ -19,6 +21,15 @@ bool read_clock(const std::uint32_t clock, std::int64_t &time)
 {
 	return qos::runtime::system_call(qos::syscall::CLOCK, clock, reinterpret_cast<std::uintptr_t>(&time))
 		== 0;
+}
+
+// The monotonic clock when the program started (its constructors run):
+// times() counts from it. Only in programs that use the time.
+std::int64_t start;
+
+[[gnu::constructor]] void note_start()
+{
+	read_clock(qos::syscall::MONOTONIC_CLOCK, start);
 }
 
 } // namespace qos::posix::time::detail
@@ -94,4 +105,25 @@ int nanosleep(const struct timespec *duration, struct timespec *remaining)
 		remaining->tv_nsec = 0;
 	}
 	return 0;
+}
+
+// The time since the program started, in clock ticks (CLOCKS_PER_SEC, as
+// clock() wants them): all of it user time, since a program has its
+// processor to itself
+clock_t times(struct tms *used)
+{
+	namespace detail = qos::posix::time::detail;
+	std::int64_t now;
+	if (!detail::read_clock(qos::syscall::MONOTONIC_CLOCK, now)) {
+		errno = EIO;
+		return static_cast<clock_t>(-1);
+	}
+	const auto ticks = static_cast<clock_t>((now - detail::start) / (detail::NANOSECONDS_PER_SECOND / CLOCKS_PER_SEC));
+	if (used != nullptr) {
+		used->tms_utime = ticks;
+		used->tms_stime = 0;
+		used->tms_cutime = 0;
+		used->tms_cstime = 0;
+	}
+	return ticks;
 }

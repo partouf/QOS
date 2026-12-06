@@ -9,7 +9,7 @@
 #                                   they fit; compile.sh puts them back on
 #                                   the new images it makes)
 #   ./ports.sh --programs NAME...   the same, and its programs into bin/
-#                                   as well
+#                                   as well (floppy.img: where they fit)
 #   ./ports.sh --list               the ports there are (ports/*.sh)
 #
 # A port is built with its own build: CMake with QOS's toolchain
@@ -105,7 +105,8 @@ port_build() {
 	echo "  installed into $SYSROOT/usr (log: $log)"
 }
 
-# port_put_programs NAME: PORT_PROGRAMS onto both images
+# port_put_programs NAME: PORT_PROGRAMS onto both images (floppy.img
+# only where they fit)
 port_put_programs() {
 	for pair in $PORT_PROGRAMS; do
 		target=${pair%%:*}
@@ -119,7 +120,8 @@ port_put_programs() {
 		store_elf "$name"
 		echo "  bin/$name:"
 		image_put Output/qos.img "bin/$name" "$name" -x --grow
-		image_put Output/floppy.img "bin/$name" "$name" -x
+		"$QOSFS" Output/floppy.img put -x "Output/$name.prt" "bin/$name" > /dev/null 2>&1 \
+			|| echo "  (not on floppy.img: no room)"
 	done
 }
 
@@ -166,5 +168,6 @@ for name in $names; do
 	fi
 	if [ -n "$with_programs" ] && [ -n "$PORT_PROGRAMS" ]; then
 		port_put_programs "$name"
+		keep_room
 	fi
 done

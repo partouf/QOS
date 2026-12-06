@@ -1,7 +1,7 @@
 // The process calls under picolibc (third_party/picolibc): the end of the
 // program (_exit, what exit() calls after the atexit handlers and global
-// destructors), raise (abort's way out), sbrk (under malloc), who it is
-// (getpid, the user and group IDs) and getentropy.
+// destructors), signal and raise (abort's way out), system, sbrk (under
+// malloc), who it is (getpid, the user and group IDs) and getentropy.
 //
 // One file, so one object that every program links (_exit is always
 // there): what nothing calls is dropped (--gc-sections), and getentropy is
@@ -13,6 +13,7 @@
 #include <errno.h>
 #include <immintrin.h>
 #include <signal.h>
+#include <stdlib.h>
 #include <unistd.h>
 
 #include "qos/abi/syscall.h"
@@ -50,11 +51,55 @@ void _exit(const int code)
 	__builtin_unreachable();
 }
 
-// No signals: the program ends with 128 + the signal's number, as a shell
-// reports it
-int raise(const int signal)
+// Signals only as a program raises them itself (QOS sends none): signal
+// sets a handler, raise calls it, or with SIG_DFL ends the program with 128
+// + the signal's number (as a shell reports it), or with SIG_IGN does
+// nothing
+namespace qos::posix::process::detail {
+
+_sig_func_ptr handlers[NSIG];	// .bss: SIG_DFL
+
+} // namespace qos::posix::process::detail
+
+_sig_func_ptr signal(const int number, const _sig_func_ptr handler)
 {
-	_exit(128 + signal);
+	namespace detail = qos::posix::process::detail;
+	if (number <= 0 || number >= NSIG || number == SIGKILL || number == SIGSTOP || handler == SIG_ERR) {
+		errno = EINVAL;
+		return SIG_ERR;
+	}
+	const auto previous = detail::handlers[number];
+	detail::handlers[number] = handler;
+	return previous;
+}
+
+int raise(const int number)
+{
+	namespace detail = qos::posix::process::detail;
+	if (number <= 0 || number >= NSIG) {
+		errno = EINVAL;
+		return -1;
+	}
+	const auto handler = detail::handlers[number];
+	if (handler == SIG_IGN) {
+		return 0;
+	}
+	if (handler == SIG_DFL) {
+		_exit(128 + number);
+	}
+	detail::handlers[number] = SIG_DFL;	// as signal() semantics have it
+	handler(number);
+	return 0;
+}
+
+// No command processor: programs can't start programs yet
+int system(const char *command)
+{
+	if (command == nullptr) {
+		return 0;	// none
+	}
+	errno = ENOSYS;
+	return -1;
 }
 
 // The program break, on top of the heap pages (qos::runtime::grow_heap,

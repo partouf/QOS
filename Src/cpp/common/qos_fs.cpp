@@ -252,13 +252,76 @@ bool QosFs::remove(const std::string_view path)
 	if (table.files[index].attributes == fs::ATTR_CORE) {
 		return false;
 	}
+	take_out(table, index);
+	return device_.write(table_sector - 1u, 1, work.bytes);
+}
+
+void QosFs::take_out(fs::FileTable &table, const std::uint32_t index)
+{
 	const std::uint32_t count = table.file_count < fs::MAX_FILES ? table.file_count : fs::MAX_FILES;
 	for (std::uint32_t i = index; i + 1 < count; ++i) {
 		table.files[i] = table.files[i + 1];
 	}
 	table.files[count - 1] = fs::FileEntry{};
 	table.file_count = static_cast<std::uint8_t>(count - 1);
-	return device_.write(table_sector - 1u, 1, work.bytes);
+}
+
+bool QosFs::rename(const std::string_view from, const std::string_view to)
+{
+	const SpinLock::HoldKeepingInterrupts hold{write_lock_};
+	std::uint16_t from_sector = 0;
+	std::uint32_t from_index = 0;
+	Sector from_table;
+	std::uint16_t to_sector = 0;
+	std::string_view name;
+	Sector to_table;
+	std::uint16_t ignored = 0;
+	if (!locate(from, from_sector, from_index, from_table) || !split(to, to_sector, name, to_table)
+		|| (to_sector == fs::SECTOR_ROOT && find_directory(name, ignored, to_table))
+		|| !read_table_sector(to_sector, to_table)) {
+		return false;
+	}
+	auto &source = *reinterpret_cast<fs::FileTable *>(from_table.bytes);
+	auto &target = *reinterpret_cast<fs::FileTable *>(to_table.bytes);
+	fs::FileEntry entry = source.files[from_index];
+	if (entry.attributes == fs::ATTR_CORE) {
+		return false;
+	}
+	memset(entry.name, 0, sizeof(entry.name));
+	memcpy(entry.name, name.data(), name.size());
+	// a file by the new name in to's table: replaced (unless it is this one)
+	const std::uint32_t count = target.file_count < fs::MAX_FILES ? target.file_count : fs::MAX_FILES;
+	std::uint32_t existing = count;
+	for (std::uint32_t i = 0; i < count; ++i) {
+		if (target.files[i].name_view() == name) {
+			existing = i;
+		}
+	}
+	if (existing != count && target.files[existing].attributes == fs::ATTR_CORE) {
+		return false;
+	}
+	if (to_sector == from_sector) {
+		// one table: the entry renamed, the replaced one taken out
+		source.files[from_index] = entry;
+		if (existing != count && existing != from_index) {
+			take_out(source, existing);
+		}
+		return device_.write(from_sector - 1u, 1, from_table.bytes);
+	}
+	// another table: the new entry first, then out of the old one
+	if (existing != count) {
+		target.files[existing] = entry;
+	} else if (count < fs::MAX_FILES) {
+		target.files[count] = entry;
+		target.file_count = static_cast<std::uint8_t>(count + 1);
+	} else {
+		return false;	// full
+	}
+	if (!device_.write(to_sector - 1u, 1, to_table.bytes)) {
+		return false;
+	}
+	take_out(source, from_index);
+	return device_.write(from_sector - 1u, 1, from_table.bytes);
 }
 
 bool QosFs::find_overlap(const std::uint32_t first, const std::uint32_t count, std::uint32_t &overlap_end, bool &failed)

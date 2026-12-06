@@ -88,6 +88,15 @@ public:
 	// device fails.
 	bool remove(std::string_view path);
 
+	// The file at from (its entry: sectors, size, attributes) at to: a new
+	// name, a new directory or both. A file at to is replaced. In one
+	// table that is one sector written; to another directory the entry is
+	// written there first, then taken out of from's table (cut short, the
+	// file is listed twice). False if there is no file at from, either is a
+	// core file, to's name isn't valid (as for create) or is a directory,
+	// to's directory doesn't exist or is full, or the device fails.
+	bool rename(std::string_view from, std::string_view to);
+
 private:
 	// One sector, the working buffer of one operation (on its stack)
 	struct Sector {
@@ -102,6 +111,9 @@ private:
 	bool locate(std::string_view path, std::uint16_t &table_sector, std::uint32_t &index, Sector &table);
 	// The directory part of path: its table sector and the name after it
 	bool split(std::string_view path, std::uint16_t &table_sector, std::string_view &name, Sector &work);
+
+	// Take entry index out of table (the ones after it move up)
+	static void take_out(fs::FileTable &table, std::uint32_t index);
 
 	// The first run of count free sectors (QOS numbers, from 1); false if
 	// there is none or the device fails. Under write_lock_.

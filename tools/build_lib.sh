@@ -426,6 +426,20 @@ build_data() {
 	done
 }
 
+# keep_room: Output/qos.img made longer, if needed, so that at least
+# FREE_SECTORS (1MB) are free for programs to write: --grow makes it
+# exactly as long as its files (the QOS format allows 65535 sectors)
+FREE_SECTORS=2048
+keep_room() {
+	free=$("$QOSFS" Output/qos.img info | sed -n 's/^free *\([0-9]*\) sectors.*/\1/p')
+	sectors=$(( $(wc -c < Output/qos.img) / 512 ))
+	if [ -n "$free" ] && [ "$free" -lt "$FREE_SECTORS" ]; then
+		target=$((sectors + FREE_SECTORS - free))
+		[ "$target" -gt 65535 ] && target=65535
+		truncate -s $((target * 512)) Output/qos.img
+	fi
+}
+
 # put_libraries FILE...: shared libraries for programs into lib/ on both
 # images (qos.img grows; floppy.img only where they fit: the libraries of
 # the ports are big, libcrypto.so 3.7MB). ports.sh puts a port's when it
@@ -441,6 +455,7 @@ put_libraries() {
 		"$QOSFS" Output/floppy.img put "$library" "lib/${library##*/}" > /dev/null 2>&1 \
 			|| echo "  (not on floppy.img: no room)"
 	done
+	keep_room
 }
 
 # image_put IMAGE PATH PART [OPTION...]: Output/PART.prt as file PATH of

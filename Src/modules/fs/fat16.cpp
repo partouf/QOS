@@ -687,17 +687,28 @@ bool Volume::remove(const std::string_view path)
 	}
 	// the entry and its long name's parts first, then its clusters: cut
 	// short, at most clusters stay taken that no file owns
-	DirEntry deleted = file.entry;
-	deleted.name[0] = NAME_DELETED;
-	if (!write_slot(file.entry_sector, file.entry_offset, deleted)) {
-		return false;
+	return delete_entry(file) && free_chain(file.entry.first_cluster);
+}
+
+bool Volume::delete_entry(const Found &file, const bool keep_entry)
+{
+	if (!keep_entry) {
+		DirEntry deleted = file.entry;
+		deleted.name[0] = NAME_DELETED;
+		if (!write_slot(file.entry_sector, file.entry_offset, deleted)) {
+			return false;
+		}
 	}
 	for (std::uint32_t i = 0; i < file.part_count; ++i) {
 		if (!mark_deleted(file.part_sectors[i], file.part_offsets[i])) {
 			return false;
 		}
 	}
-	std::uint32_t cluster = file.entry.first_cluster;
+	return true;
+}
+
+bool Volume::free_chain(std::uint32_t cluster)
+{
 	for (std::uint32_t freed = 0; layout_.is_data_cluster(cluster) && freed < layout_.cluster_count; ++freed) {
 		std::uint16_t next;
 		if (!next_cluster(cluster, next) || !set_cluster(cluster, CLUSTER_FREE)) {
@@ -709,6 +720,56 @@ bool Volume::remove(const std::string_view path)
 		cluster = next;
 	}
 	return true;
+}
+
+bool Volume::rename(const std::string_view from, const std::string_view to)
+{
+	if (device_ == nullptr) {
+		return false;
+	}
+	std::string_view parent;
+	std::string_view name;
+	detail::split_path(to, parent, name);
+	char short_name[11];
+	std::uint8_t case_flags;
+	if (!detail::make_short_name(name, short_name, case_flags)) {
+		return false;
+	}
+	const qos::SpinLock::HoldKeepingInterrupts hold{write_lock_};
+	Found file;
+	bool is_root = false;
+	if (!lookup(from, file, is_root) || is_root || file.is_directory()) {
+		return false;
+	}
+	std::uint32_t directory = ROOT;
+	Found found;
+	if (!parent.empty()) {
+		if (!lookup(parent, found, is_root) || !found.is_directory()) {
+			return false;
+		}
+		directory = found.first_cluster();
+	}
+	DirEntry entry = file.entry;
+	memcpy(entry.name, short_name, sizeof(entry.name));
+	entry.case_flags = case_flags;
+	// a file by the new name (not this one, by another name or case): the
+	// new entry goes over its entry (its long name deleted), then its
+	// clusters are freed, then the old entry deleted
+	if (lookup(to, found, is_root)) {
+		if (found.is_directory()) {
+			return false;
+		}
+		const bool is_same = found.entry_sector == file.entry_sector && found.entry_offset == file.entry_offset;
+		if (!is_same) {
+			return write_slot(found.entry_sector, found.entry_offset, entry) && delete_entry(found, true)
+				&& free_chain(found.entry.first_cluster) && delete_entry(file);
+		}
+	}
+	// else a free slot: the new entry first, then the old one (and its long
+	// name) deleted
+	std::uint32_t sector;
+	std::uint32_t offset;
+	return free_slot(directory, sector, offset) && write_slot(sector, offset, entry) && delete_entry(file);
 }
 
 bool Volume::free_slot(const std::uint32_t directory, std::uint32_t &sector, std::uint32_t &offset)

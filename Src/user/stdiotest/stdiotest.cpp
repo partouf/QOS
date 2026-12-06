@@ -1,7 +1,7 @@
 // stdiotest: tests the C <stdio.h> of programs (picolibc on libposix's
 // files and standard streams, Src/user/posix): opening
 // in every mode, reading and writing across the buffer (BUFSIZ), seeking,
-// ungetc, errors and errno, remove, the limit of open files, and the
+// ungetc, errors and errno, rename, remove, the limit of open files, and the
 // standard streams. Prints every check that fails and a summary; exits with the
 // number of failures. Changes the disk (etc/stdio.txt and friends, removed
 // again at the end). "stdiotest unclosed" only writes etc/unclosed.txt
@@ -183,6 +183,11 @@ void test_errors()
 		return file != nullptr && std::fclose(file) == 0;
 	}());
 
+	const long size = size_of(PATH);
+	check("rename and back", size > 0 && std::rename(PATH, "etc/renamed.txt") == 0 && size_of(PATH) == -1
+		&& size_of("etc/renamed.txt") == size && std::rename("etc/renamed.txt", PATH) == 0 && size_of(PATH) == size);
+	errno = 0;
+	check("rename a missing file", std::rename("etc/none.txt", "etc/x.txt") == -1 && errno == ENOENT);
 	check("remove", std::remove(PATH) == 0 && std::fopen(PATH, "r") == nullptr);
 	check("remove again", std::remove(PATH) != 0 && errno == ENOENT);
 	errno = ENOENT;

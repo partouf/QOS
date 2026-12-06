@@ -6,7 +6,7 @@
 // Then writing: overwriting, growing within a cluster, across clusters,
 // into an empty file, by many clusters; what is refused. Then creating and
 // removing files: names, a subdirectory growing by a cluster, deleted
-// slots used again. Prints every check that fails and a summary; exits
+// slots used again. Then renaming and moving them. Prints every check that fails and a summary; exits
 // with the number of failures.
 //
 //   fattest                 all of it: needs a fresh image (it changes the
@@ -352,6 +352,28 @@ bool parse(const std::string_view text, std::uint32_t &value)
 	return error == std::errc{} && end == text.data() + text.size() && !text.empty();
 }
 
+void test_rename()
+{
+	fs::Entry entry;
+	check("rename: make r1.txt", fs::create("r1.txt"sv) && write_text("r1.txt"sv, 0, "rename me\n"sv) == 10);
+	check("rename it", fs::rename("r1.txt"sv, "r2.txt"sv) && !fs::exists("r1.txt"sv) && reads_as("r2.txt"sv, "rename me\n"sv));
+	check("another case", fs::rename("r2.txt"sv, "R2.TXT"sv) && fs::status("r2.txt"sv, entry)
+		&& std::string_view{entry.name, entry.name_length} == "R2.TXT"sv && reads_as("R2.TXT"sv, "rename me\n"sv));
+	check("move into docs", fs::rename("R2.TXT"sv, "docs/moved.txt"sv) && !fs::exists("R2.TXT"sv)
+		&& reads_as("docs/moved.txt"sv, "rename me\n"sv));
+	check("rename over a file: replaced", fs::create("docs/target.txt"sv) && write_text("docs/target.txt"sv, 0, "old\n"sv) == 4
+		&& fs::rename("docs/moved.txt"sv, "docs/target.txt"sv) && !fs::exists("docs/moved.txt"sv)
+		&& reads_as("docs/target.txt"sv, "rename me\n"sv));
+	check("a long name refused", !fs::rename("docs/target.txt"sv, "docs/A longer name.txt"sv));
+	check("a directory refused", !fs::rename("docs/deeper"sv, "deeper"sv) && !fs::rename("docs/target.txt"sv, "docs"sv));
+	check("a missing file refused", !fs::rename("nope.txt"sv, "nope2.txt"sv));
+	check("a missing directory refused", !fs::rename("docs/target.txt"sv, "nodir/x.txt"sv));
+	const auto hello_size = fs::size("hello.txt"sv);	// test_writing changed it
+	check("hello.txt renamed", hello_size != fs::NO_SIZE && fs::rename("hello.txt"sv, "hi.txt"sv)
+		&& !fs::exists("hello.txt"sv) && fs::size("hi.txt"sv) == hello_size);
+	check("remove them", fs::remove("docs/target.txt"sv) && fs::remove("hi.txt"sv));
+}
+
 } // namespace fattest::detail
 
 int main()
@@ -381,6 +403,7 @@ int main()
 	fattest::detail::test_missing();
 	fattest::detail::test_writing();
 	fattest::detail::test_create_remove();
+	fattest::detail::test_rename();
 	qos::runtime::println("fattest: {} checks, {} failed", fattest::detail::checks, fattest::detail::failures);
 	return static_cast<int>(fattest::detail::failures);
 }
