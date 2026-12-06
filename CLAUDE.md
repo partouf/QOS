@@ -20,6 +20,8 @@ Reference documentation, read the part you work on:
 | `Docs/SharedCode.md` | NASM conventions; VGA, UART, IDT, BIOS calls, block devices, file systems |
 | `Docs/SMP.md` | the plan for running on every core (starting the APs, per-CPU data, work on all cores) |
 | `Docs/StartingCores.md` | how starting the other cores works, explained from scratch |
+| `Docs/Perf.md` | the plan for performance counters (a module `perf`, running a function on every core) |
+| `Docs/Fat16.md` | the plan for a minimal FAT16 in the module `fs`, with the format and references |
 | `Docs/APIC.md`, `Docs/OpenWork.md`, `Docs/FileSys.txt`, `Docs/Memory.txt` | the APIC plan, open work, the file system format, old memory notes |
 
 Skills (`.claude/skills/`): `qos-test` (test a change, debug an exception), `qos-new-module`, `qos-new-program`.

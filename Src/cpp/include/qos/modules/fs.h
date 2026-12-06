@@ -13,7 +13,10 @@
 //
 // The files are those of the first ATA disk (through the module ata);
 // without one the module isn't installed. Paths are "name" (the root) or
-// "directory/name": "bin/ls".
+// "directory/name": "bin/ls". If another ATA disk holds a FAT16 volume,
+// every file comes from that one instead (Docs/Fat16.md; reading only for
+// now): paths may then be deeper ("docs/deeper/note.txt") and are compared
+// without regard to case.
 
 #include <cstdint>
 #include <span>

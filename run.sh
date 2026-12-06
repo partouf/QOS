@@ -31,6 +31,8 @@
 # -no-reboot is always set: a triple fault stops QEMU instead of rebooting.
 # QEMU gets SMP processors (default 4, Docs/SMP.md): SMP=1 ./run.sh for one.
 # Boot another image with IMG=path ./run.sh ...
+# FAT=path attaches a FAT16 image as IDE primary slave (ata disk 1), e.g.
+# FAT=Output/fat16.img (tools/make_fat16.sh, Docs/Fat16.md); not with --scratch.
 set -e
 
 QEMU=${QEMU:-qemu-system-i386}
@@ -59,6 +61,7 @@ done
 
 # paths given by the caller are relative to where they ran us
 [ -n "$IMG" ] && IMG=$(realpath -m "$IMG")
+[ -n "$FAT" ] && FAT=$(realpath -m "$FAT")
 [ -n "$headless" ] && headless=$(realpath -m "$headless")
 [ -n "$serial" ] && serial=$(realpath -m "$serial")
 
@@ -96,6 +99,13 @@ if [ $ide -eq 1 ]; then
 	set -- -drive "file=$IMG,format=raw,if=ide" -boot c "$@"
 else
 	set -- -drive "file=$IMG,format=raw,if=floppy" -boot a "$@"
+fi
+if [ -n "$FAT" ]; then
+	if [ $scratch -eq 1 ]; then
+		echo "FAT= and --scratch both want IDE primary slave" >&2
+		exit 1
+	fi
+	set -- -drive "file=$FAT,format=raw,if=ide,index=1" "$@"
 fi
 if [ $scratch -eq 1 ]; then
 	if [ ! -f Output/scratch.img ]; then
