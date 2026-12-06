@@ -26,8 +26,11 @@
 #                           symbol-file Output/corestg2.elf
 #                           hbreak *0xa00
 #                           continue
-#   other arguments are passed to QEMU, e.g. ./run.sh -cpu host
+#   other arguments are passed to QEMU, e.g. ./run.sh -m 512
 #
+# The CPU is the host's (-cpu host: its features as CPUID reports them,
+# RDSEED and RDRAND among them, which getentropy needs); CPU=model for
+# another, e.g. CPU=qemu32 (QEMU's default: no NX, no RDSEED or RDRAND).
 # -no-reboot is always set: a triple fault stops QEMU instead of rebooting.
 # QEMU gets SMP processors (default 4, Docs/SMP.md): SMP=1 ./run.sh for one.
 # Boot another image with IMG=path ./run.sh ...
@@ -114,7 +117,7 @@ if [ $scratch -eq 1 ]; then
 	set -- -drive "file=Output/scratch.img,format=raw,if=ide,index=1" "$@"
 fi
 set -- -serial "file:${serial:-serial.log}" "$@"
-set -- -enable-kvm -no-reboot -smp "$SMP" "$@"
+set -- -enable-kvm -cpu "${CPU:-host}" -no-reboot -smp "$SMP" "$@"
 
 if [ $gdb -eq 1 ]; then
 	set -- "$@" -S -gdb tcp::1234
