@@ -15,6 +15,17 @@
 // directory as page table, so every page table is visible at
 // PAGE_TABLES + index * PAGE_SIZE and the directory at PAGE_DIRECTORY,
 // wherever they are in physical memory. That top 4MB can't be mapped.
+//
+// Several processors (no lock needed): map/unmap/translate work on the
+// active space of the processor that calls them. A program's space is
+// changed by one processor at a time: the boot processor while it loads
+// or frees it, the program's AP while it runs (GROW_HEAP). The kernel's
+// part is shared by every space, but its page tables all exist from the
+// start, so mapping there only writes one table entry (one aligned store)
+// and never a directory entry. Not covered: another processor's TLB keeps
+// a page of the kernel's part that is unmapped (no shootdown yet: only the
+// boot processor unmaps there, pages the APs don't use), and SCRATCH_PAGE
+// is the boot processor's alone (create_space, ACPI).
 
 #include "qos/qos.h"
 

@@ -99,8 +99,8 @@ QOS_CALL std::uintptr_t grow_heap(std::uint32_t pages);
 // code, qos/modules/programs.h). Its memory stays: free_memory()
 QOS_CALL void end(const Program &program, std::uint32_t exit_code);
 
-// Free its address space and its frames. Frames and page tables have no
-// lock yet: only on the boot processor.
+// Free its address space and its frames, once it no longer runs (the
+// boot processor does it: programs::run)
 QOS_CALL void free_memory(const Program &program);
 
 // end() with programs::FAILED, then free_memory(): a program that was

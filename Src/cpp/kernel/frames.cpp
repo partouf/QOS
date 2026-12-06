@@ -1,6 +1,7 @@
 // Allocator for physical memory (see qos/kernel/frames.h)
 #include "qos/kernel/frames.h"
 #include "qos/kernel/kernel_layout.h"
+#include "qos/spinlock.h"
 
 #include <cstdint>
 
@@ -100,6 +101,10 @@ private:
 
 FrameUsage frame_usage;
 std::uint32_t usable_frames;
+// Programs on the APs take and give back frames (GROW_HEAP) while the boot
+// processor loads and frees programs: every change to frame_usage is made
+// under this lock (only for the bitmap, never while mapping)
+constinit SpinLock frame_lock;
 
 } // namespace qos::frames::detail
 
@@ -130,13 +135,18 @@ QOS_CALL void init(const BootInfo &info)
 
 QOS_CALL std::uintptr_t allocate()
 {
-	const std::uint32_t frame = frame_usage.take_free();
+	std::uint32_t frame;
+	{
+		const SpinLock::Hold hold{frame_lock};
+		frame = frame_usage.take_free();
+	}
 	return frame < FRAME_COUNT ? static_cast<std::uintptr_t>(frame) * FRAME_SIZE : 0;
 }
 
 QOS_CALL void free(const std::uintptr_t address)
 {
 	if (address >= LOW_MEMORY) {	// low memory never belongs to the allocator
+		const SpinLock::Hold hold{frame_lock};
 		frame_usage.mark_free(address / FRAME_SIZE);
 	}
 }

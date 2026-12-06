@@ -12,7 +12,8 @@
 //     loaded (BootInfo::files) are marked in use again
 //
 // It hands out physical addresses only: memory above what paging maps can't
-// be touched until it is mapped.
+// be touched until it is mapped. allocate() and free() may be called on
+// any processor at once (a spinlock, held only for the bitmap).
 
 #include "qos/qos.h"
 #include "qos/abi/boot_info.h"

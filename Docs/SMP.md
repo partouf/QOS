@@ -6,7 +6,7 @@ one it is, then the cores get work to do. Scheduling (tasks, preemption)
 comes after this plan. Each milestone below is small, ends in something
 visible at boot, and leaves the system working if we stop there.
 
-Status: milestones 1 and 2 done, milestone 3 has its spinlock and screen lock (2026-12-05): the APs start and reach
+Status: milestones 1-3 done (2026-12-06), programs on the APs may grow their heap: the APs start and reach
 `ap_main`, "CPUs: 0x04 of 0x04 started" (`qos::smp`, `Src/cpp/kernel/smp.cpp`,
 the trampoline `Src/Root/ap_start.asm`); every core finds its own entry in
 the table `qos::cpu` (`Src/cpp/kernel/cpu.cpp`), one boot line per core. `./run.sh` starts QEMU with 4
@@ -238,6 +238,20 @@ scheduling per core.
       (0xCF). To run it again, put the test back into `startup` (it needs
       `libevents.so` and `libdebug.so` in its `LINK_EXTRA`). Milestone 3
       is done.
+    - Heap growth on the APs (`GROW_HEAP` runs on the program's AP): the
+      frame allocator has a lock (`frames::allocate`/`free`, a
+      `SpinLock::Hold` only around the bitmap), and so does the stack area
+      (`stacks::allocate` reserves its slot under a lock, maps it after).
+      Paging needs none: a program's space is changed by one processor at a
+      time, and the kernel's part only gets table entries, never directory
+      entries (see `qos/kernel/paging.h`; no TLB shootdown yet).
+      `bin/heaptest PAGES [MARK]` grows its heap a page at a time and checks
+      every page; it starts at the TSC's next 2^32 boundary, so copies
+      started together grow at the same time. Tested (temporary): three
+      `heaptest 9000` at once on CPUs 1-3: 0 wrong pages (twice); without
+      the frame lock 176, 152 and 122 wrong (two programs given the same
+      frame). Three more with `WAIT` after them (54000 pages in all, 32394
+      frames free): all fine, so the BSP gives the frames back.
       Tested (temporary) with 4 cores printing 20 lines each at once, every
       line in pieces with a pause in between: with `Line` all 80 intact and
       interleaved between the cores; without, lines mixed and lost. A `ud2`
@@ -385,10 +399,10 @@ Every milestone also: floppy and `--ide` boot, `evtest`, `fstest`.
 - **KVM vs. TCG**: KVM runs the real startup sequence on the host's cores; a
   test under TCG (QEMU by hand, without `-enable-kvm`) too, since its timing
   differs.
-- **Shared state**: in milestones 1-3 the APs only touch their own entry,
-  their stack and (milestone 3) the screen lock. Anything more (events,
-  frames, modules) needs locks first: that belongs to the next plan.
-- **Ring 3 on an AP** needs a TSS per CPU (the busy bit) and its own
-  `ESP0`. Not part of this plan.
+- **Shared state**: everything the APs share has a lock of its own (the
+  screen, COM1, events, frames, stacks, and in the modules `ata`, `fs`,
+  `channels`); paging needs none (see above). Still open: TLB shootdown
+  when the kernel's part is unmapped while APs use it.
+- **Ring 3 on an AP**: done, with a TSS and `ESP0` per CPU.
 - **MAX_PROCESSORS = 8** in the MADT parsing; more cores are counted but not
   kept. Enough for QEMU tests; raise it when needed.

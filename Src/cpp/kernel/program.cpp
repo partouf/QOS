@@ -345,10 +345,9 @@ QOS_CALL std::uint32_t run(Program &program)
 	return code;
 }
 
-// Runs in a system call, so the running program's space is the active one.
-// Frames and page tables have no lock yet: this is only safe while one
-// program runs at a time and the boot processor waits meanwhile
-// (programs::run).
+// Runs in a system call on the program's AP, so its space is the active
+// one there and nothing else changes it meanwhile (qos/kernel/paging.h);
+// frames has its own lock.
 QOS_CALL std::uintptr_t grow_heap(const std::uint32_t pages)
 {
 	auto *program = running_here();
