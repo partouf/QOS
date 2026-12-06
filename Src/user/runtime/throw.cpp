@@ -4,6 +4,7 @@
 // debugging, and ends the program with exit code syscall::ERROR, as an
 // uncaught exception would. Including the declaring header makes the
 // compiler check that the definitions match it.
+#include "qos/abi/syscall.h"
 #include "qos/runtime/stream.h"
 #include "qos/runtime/program.h"
 
@@ -12,7 +13,7 @@
 
 using namespace std::literals;
 
-namespace qos::runtime::runtime::detail {
+namespace qos::runtime::throw_functions::detail {
 
 [[noreturn]] void fail(const std::string_view kind, const char *what = nullptr)
 {
@@ -26,9 +27,9 @@ namespace qos::runtime::runtime::detail {
 	qos::runtime::exit(qos::syscall::ERROR);
 }
 
-} // namespace qos::runtime::runtime::detail
+} // namespace qos::runtime::throw_functions::detail
 
-using namespace qos::runtime::runtime::detail;
+using namespace qos::runtime::throw_functions::detail;
 
 namespace std {
 

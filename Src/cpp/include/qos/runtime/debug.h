@@ -2,8 +2,6 @@
 
 // For user programs (Src/user/): system calls for testing the kernel.
 
-#include "qos/runtime/system_call.h"
-
 #include <cstdint>
 
 namespace qos::runtime {
@@ -20,9 +18,6 @@ namespace qos::runtime {
 // }
 
 // For testing only, see DEBUG_SYMBOLS in qos/abi/syscall.h
-inline std::uint32_t debug_symbols()
-{
-	return system_call(syscall::DEBUG_SYMBOLS);
-}
+std::uint32_t debug_symbols();
 
 } // namespace qos::runtime

@@ -21,12 +21,24 @@
 #include "qos/runtime/stream.h"
 #include "qos/runtime/heap.h"
 #include "qos/runtime/program.h"
+#include "qos/runtime/system_call.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <new>
 
 using namespace std::literals;
+
+namespace qos::runtime {
+
+// The system call underneath (qos/runtime/heap.h)
+void *grow_heap(const std::uint32_t pages)
+{
+	const auto address = system_call(syscall::GROW_HEAP, pages);
+	return address == syscall::ERROR ? nullptr : reinterpret_cast<void *>(address);
+}
+
+} // namespace qos::runtime
 
 namespace qos::runtime::heap::detail {
 

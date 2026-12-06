@@ -1,4 +1,5 @@
 // Streams for user programs (see qos/runtime/stream.h)
+#include "qos/abi/syscall.h"
 #include "qos/runtime/stream.h"
 #include "qos/modules/channels.h"
 #include "qos/modules/fs.h"
@@ -11,6 +12,41 @@
 #include <string_view>
 
 namespace qos::runtime::stream {
+
+std::uint32_t Stream::write(const std::string_view text)
+{
+	return write(std::span<const char>{text.data(), text.size()});
+}
+
+bool Stream::failed() const
+{
+	return failed_;
+}
+
+std::uint32_t Stream::buffered() const
+{
+	return used_;
+}
+
+File::~File()
+{
+	flush();
+}
+
+bool File::is_open() const
+{
+	return open_;
+}
+
+std::uint32_t File::position() const
+{
+	return offset_ + buffered();
+}
+
+std::uint32_t Standard::channel() const
+{
+	return channel_;
+}
 
 std::uint32_t Stream::write(std::span<const char> data)
 {

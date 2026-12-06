@@ -17,18 +17,13 @@
 // leaves the stack exactly as a trampoline does (return address, then the
 // arguments) and does INT 0x81 with EAX = Id.
 
-#include "qos/runtime/system_call.h"
-
 #include <cstdint>
 #include <string_view>
 
 namespace qos::runtime {
 
 // Id of the module export with this mangled name, or syscall::ERROR
-inline std::uint32_t lookup_export(const std::string_view name)
-{
-	return system_call(syscall::LOOKUP, reinterpret_cast<std::uintptr_t>(name.data()), name.size());
-}
+std::uint32_t lookup_export(std::string_view name);
 
 namespace detail {
 
@@ -36,16 +31,7 @@ namespace detail {
 // arguments sit right above the return address, as with a trampoline,
 // does INT 0x81, and puts a word back where the Id was, because the
 // caller removes as many words as it pushed.
-[[gnu::naked]] inline void module_call_stub()
-{
-	asm volatile(
-		"pop ecx\n\t"			// return address
-		"pop eax\n\t"			// Id
-		"push ecx\n\t"		// [return address][arguments...]
-		"int 0x81\n\t"
-		"push dword ptr [esp]\n\t"	// [return][return][arguments...]
-		"ret");
-}
+void module_call_stub();
 
 template <typename Function>
 struct Caller;

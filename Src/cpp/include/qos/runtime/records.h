@@ -68,17 +68,11 @@ private:
 
 // Every registered module (QKernel's module modules)
 using ModuleRecords = Records<::modules::Module, &::modules::module>;
-inline ModuleRecords modules()
-{
-	return ModuleRecords{0, 0xFFFFFFFF};
-}
+ModuleRecords modules();
 
 // The exports of one module, by Id
 using SymbolRecords = Records<::modules::Symbol, &::modules::symbol>;
-inline SymbolRecords exports(const ::modules::Module &module)
-{
-	return SymbolRecords{module.first_export, module.first_export + module.export_count};
-}
+SymbolRecords exports(const ::modules::Module &module);
 
 static_assert(std::ranges::input_range<ModuleRecords> && std::ranges::view<ModuleRecords>);
 static_assert(std::ranges::input_range<SymbolRecords> && std::ranges::view<SymbolRecords>);

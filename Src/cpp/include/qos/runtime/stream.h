@@ -52,7 +52,7 @@ public:
 	// Hand data to the stream (buffered); the bytes taken: all of them,
 	// unless the stream fails
 	std::uint32_t write(std::span<const char> data);
-	std::uint32_t write(const std::string_view text) { return write(std::span<const char>{text.data(), text.size()}); }
+	std::uint32_t write(std::string_view text);
 
 	// Read up to data.size() bytes (unbuffered: anything written is
 	// flushed first); 0 at the end
@@ -61,7 +61,7 @@ public:
 	// Hand over everything buffered; false if not all of it was taken
 	bool flush();
 
-	bool failed() const { return failed_; }
+	bool failed() const;
 
 protected:
 	constexpr explicit Stream(const Buffering buffering) : buffering_{buffering} {}
@@ -72,7 +72,7 @@ protected:
 	virtual std::uint32_t read_in(std::span<char> data) = 0;
 
 	// Bytes in the buffer, not yet handed to write_out
-	std::uint32_t buffered() const { return used_; }
+	std::uint32_t buffered() const;
 
 private:
 	char buffer_[BUFFER_SIZE] = {};
@@ -95,12 +95,12 @@ public:
 	static constexpr std::uint32_t MAX_PATH = 64;
 
 	File(std::string_view path, Mode mode);
-	~File() { flush(); }
+	~File();
 
 	// Whether the file exists (and the path fits)
-	bool is_open() const { return open_; }
+	bool is_open() const;
 	// Where the next byte is read or written
-	std::uint32_t position() const { return offset_ + buffered(); }
+	std::uint32_t position() const;
 
 private:
 	std::uint32_t write_out(std::span<const char> data) override;
@@ -119,7 +119,7 @@ public:
 	constexpr Standard(const std::uint32_t channel, const Buffering buffering)
 		: Stream{buffering}, channel_{channel} {}
 
-	std::uint32_t channel() const { return channel_; }
+	std::uint32_t channel() const;
 
 private:
 	std::uint32_t write_out(std::span<const char> data) override;

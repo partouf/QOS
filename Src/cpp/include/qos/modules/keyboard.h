@@ -4,10 +4,10 @@
 // what a program or module finds on the topic TOPIC. Plain C++: it needs
 // nothing from QOS. Open to programs:
 //
-//   const auto topic = qos::runtime::find_topic(keyboard::TOPIC);
-//   qos::runtime::subscribe(topic, events::ANY);
+//   auto keys = qos::runtime::Topic::find(keyboard::TOPIC);
+//   keys.subscribe();
 //   events::Event event;
-//   while (qos::runtime::wait_event() && qos::runtime::receive(event)) {
+//   while (qos::runtime::Mailbox::wait() && qos::runtime::Mailbox::receive(event)) {
 //       if (event.kind == keyboard::CHAR) { keyboard::character(event) ... }
 //   }
 //

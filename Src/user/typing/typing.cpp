@@ -51,8 +51,8 @@ char next_character(std::uint32_t &tick)
 {
 	events::Event event{};
 	for (;;) {
-		while (!qos::runtime::receive(event)) {
-			qos::runtime::wait_event();
+		while (!qos::runtime::Mailbox::receive(event)) {
+			qos::runtime::Mailbox::wait();
 		}
 		if (event.kind == keyboard::CHAR) {
 			tick = keyboard::tick(event.data[1]);
@@ -121,20 +121,20 @@ using namespace typing::detail;
 
 int main()
 {
-	const auto topic = qos::runtime::find_topic(keyboard::TOPIC);
-	if (topic == qos::syscall::ERROR || qos::runtime::subscribe(topic, events::ANY) == qos::syscall::ERROR) {
+	auto keys = qos::runtime::Topic::find(keyboard::TOPIC);
+	if (!keys || !keys.subscribe()) {
 		qos::runtime::println(qos::runtime::stream::err(), "typing: no keyboard");
 		return 1;
 	}
 	qos::runtime::println("typing: type each sentence; Backspace corrects, Enter ends it, Esc stops.");
 	qos::runtime::print("Press a key to start (30 s)... ");
 	qos::runtime::stream::out().flush();
-	if (!qos::runtime::wait_event(START_TIMEOUT)) {
+	if (!qos::runtime::Mailbox::wait(START_TIMEOUT)) {
 		qos::runtime::println("no key, skipped");
 		return 0;
 	}
 	events::Event event{};
-	while (qos::runtime::receive(event)) {
+	while (qos::runtime::Mailbox::receive(event)) {
 		// the key that started it
 	}
 	echo('\n');

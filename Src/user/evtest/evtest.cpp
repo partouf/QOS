@@ -40,11 +40,11 @@ void print_hex_byte(const std::uint32_t value)
 
 // Take the next event out of the mailbox; whether it is this one (the
 // sequence isn't compared)
-bool receive_matches(const std::uint32_t topic, const std::uint32_t kind, const std::uint32_t key,
+bool receive_matches(const qos::runtime::Topic &topic, const std::uint32_t kind, const std::uint32_t key,
 	const std::uint64_t data0 = 0)
 {
 	events::Event event{};
-	return qos::runtime::receive(event) && event.topic == topic && event.kind == kind && event.key == key
+	return qos::runtime::Mailbox::receive(event) && event.topic == topic.id() && event.kind == kind && event.key == key
 		&& event.data[0] == data0;
 }
 
@@ -52,14 +52,14 @@ bool receive_matches(const std::uint32_t topic, const std::uint32_t kind, const 
 std::uint32_t receive_sequence()
 {
 	events::Event event{};
-	return qos::runtime::receive(event) ? event.sequence : qos::syscall::ERROR;
+	return qos::runtime::Mailbox::receive(event) ? event.sequence : qos::syscall::ERROR;
 }
 
 // Try to take an event; whether there was none
 bool receive_none()
 {
 	events::Event event{};
-	return !qos::runtime::receive(event);
+	return !qos::runtime::Mailbox::receive(event);
 }
 
 // Read-only data of the program: in a page without the writable bit
@@ -74,71 +74,69 @@ int main()
 	constexpr std::uint32_t ERROR = qos::syscall::ERROR;
 
 	// Topics
-	const auto a = qos::runtime::create_topic("evtest.a"sv);
-	check("create (or the last run's topic is still there)"sv, a != ERROR);
-	check("create twice"sv, qos::runtime::create_topic("evtest.a"sv) == ERROR);
-	check("find"sv, qos::runtime::find_topic("evtest.a"sv) == a);
-	check("find unknown"sv, qos::runtime::find_topic("evtest.none"sv) == ERROR);
-	check("empty name"sv, qos::runtime::create_topic(""sv) == ERROR);
-	check("name too long"sv, qos::runtime::create_topic("evtest.0123456789abcdefgh"sv) == ERROR);
-	check("modules-only topic not found"sv, qos::runtime::find_topic(ata::TOPIC) == ERROR);
-	check("module's topic name taken"sv, qos::runtime::create_topic(ata::TOPIC) == ERROR);
+	auto a = qos::runtime::Topic::create("evtest.a"sv);
+	check("create (or the last run's topic is still there)"sv, static_cast<bool>(a));
+	check("create twice"sv, !qos::runtime::Topic::create("evtest.a"sv));
+	check("find"sv, qos::runtime::Topic::find("evtest.a"sv) == a);
+	check("find unknown"sv, !qos::runtime::Topic::find("evtest.none"sv));
+	check("empty name"sv, !qos::runtime::Topic::create(""sv));
+	check("name too long"sv, !qos::runtime::Topic::create("evtest.0123456789abcdefgh"sv));
+	check("modules-only topic not found"sv, !qos::runtime::Topic::find(ata::TOPIC));
+	check("module's topic name taken"sv, !qos::runtime::Topic::create(ata::TOPIC));
 
 	// Publish and receive: the whole message, 64-bit data included
-	const auto sa = qos::runtime::subscribe(a, events::ANY);
-	check("subscribe"sv, sa != ERROR);
+	check("subscribe"sv, a.subscribe());
 	check("empty mailbox"sv, receive_none());
-	const events::Event sent{a, 2, 1, 0x1234, {0x1122334455667788ull, 0xFFFFFFFF00000001ull}};
-	check("publish"sv, qos::runtime::publish(sent));
+	check("publish"sv, a.publish(2, 1, 0x1122334455667788ull, 0xFFFFFFFF00000001ull));
 	events::Event event{};
-	check("receive"sv, qos::runtime::receive(event) && event.topic == a && event.kind == 2 && event.key == 1
-		&& event.data[0] == sent.data[0] && event.data[1] == sent.data[1]);
+	check("receive"sv, qos::runtime::Mailbox::receive(event) && event.topic == a.id() && event.kind == 2 && event.key == 1
+		&& event.data[0] == 0x1122334455667788ull && event.data[1] == 0xFFFFFFFF00000001ull);
 	check("received once"sv, receive_none());
-	check("reserved kind"sv, !qos::runtime::publish(events::Event{a, events::LOST, 1, 0, {0, 0}}));
-	check("unknown topic"sv, !qos::runtime::publish(events::Event{0x1234, 1, 1, 0, {0, 0}}));
+	check("reserved kind"sv, !a.publish(events::LOST, 1));
+	check("unknown topic"sv, !qos::runtime::Topic{0x1234}.publish(1, 1));
 
 	// Sequence: the kernel numbers each topic's events, whatever was sent
-	qos::runtime::publish(events::Event{a, 3, 1, 77, {0, 0}});
-	qos::runtime::publish(events::Event{a, 3, 1, 77, {0, 0}});
-	qos::runtime::publish(events::Event{a, 3, 1, 77, {0, 0}});
+	a.publish(3, 1);
+	a.publish(3, 1);
+	a.publish(3, 1);
 	const auto first_sequence = receive_sequence();
 	check("sequence +1 per event, nothing merged"sv, first_sequence == event.sequence + 1
 		&& receive_sequence() == first_sequence + 1 && receive_sequence() == first_sequence + 2 && receive_none());
 
 	// Keys
-	const auto b = qos::runtime::create_topic("evtest.b"sv);
-	check("subscribe key 7"sv, b != ERROR && qos::runtime::subscribe(b, 7) != ERROR);
-	qos::runtime::publish(events::Event{b, 1, 8, 0, {0, 0}});
+	auto b = qos::runtime::Topic::create("evtest.b"sv);
+	check("subscribe key 7"sv, b && b.subscribe(7));
+	b.publish(1, 8);
 	check("other key filtered"sv, receive_none());
-	qos::runtime::publish(events::Event{b, 1, 7, 0, {0, 0}});
+	b.publish(1, 7);
 	check("key 7 arrives"sv, receive_matches(b, 1, 7) && receive_none());
 
 	// Merging: only on a MERGE topic, never reordering
-	check("topic flag other than MERGE refused"sv, qos::runtime::create_topic("evtest.x"sv, events::MODULES_ONLY) == ERROR);
-	const auto m = qos::runtime::create_topic("evtest.m"sv, events::MERGE);
-	check("MERGE topic"sv, m != ERROR && qos::runtime::subscribe(m, events::ANY) != ERROR);
-	qos::runtime::publish(events::Event{m, 1, 5, 0, {9, 1}});
-	qos::runtime::publish(events::Event{m, 1, 5, 0, {9, 1}});
+	check("topic flag other than MERGE refused"sv, !qos::runtime::Topic::create("evtest.x"sv, events::MODULES_ONLY));
+	auto m = qos::runtime::Topic::create("evtest.m"sv, events::MERGE);
+	check("MERGE topic"sv, m && m.subscribe());
+	m.publish(1, 5, 9, 1);
+	m.publish(1, 5, 9, 1);
 	const auto merged = receive_sequence();
 	check("equal events merged, the newer sequence"sv, merged != ERROR && receive_none());
-	qos::runtime::publish(events::Event{m, 1, 5, 0, {9, 1}});
-	qos::runtime::publish(events::Event{m, 2, 5, 0, {9, 1}});
-	qos::runtime::publish(events::Event{m, 1, 5, 0, {9, 1}});
+	m.publish(1, 5, 9, 1);
+	m.publish(2, 5, 9, 1);
+	m.publish(1, 5, 9, 1);
 	check("A, B, A kept in order"sv, receive_matches(m, 1, 5, 9) && receive_matches(m, 2, 5, 9)
 		&& receive_matches(m, 1, 5, 9) && receive_none());
 
 	// Overflow: LOST with how many were dropped, then the first 32 in order
 	for (std::uint32_t i = 0; i < 40; ++i) {
-		qos::runtime::publish(events::Event{a, 6, 1, 0, {i, 0}});
+		a.publish(6, 1, i);
 	}
-	bool order = receive_matches(ERROR, events::LOST, events::ANY, 8);
+	bool order = receive_matches(qos::runtime::Topic{}, events::LOST, events::ANY, 8);
 	for (std::uint32_t i = 0; i < 32; ++i) {
 		order = order && receive_matches(a, 6, 1, i);
 	}
 	check("overflow: LOST (8 dropped), then the first 32"sv, order && receive_none());
 
 	// Bad pointers: refused, and the event stays in the mailbox
-	qos::runtime::publish(events::Event{a, 7, 1, 0, {0, 0}});
+	a.publish(7, 1);
 	check("receive into kernel memory"sv, qos::runtime::system_call(qos::syscall::EVENT_RECEIVE, 0x100000) == ERROR);
 	check("receive into read-only memory"sv,
 		qos::runtime::system_call(qos::syscall::EVENT_RECEIVE, reinterpret_cast<std::uintptr_t>(READ_ONLY)) == ERROR);
@@ -147,10 +145,12 @@ int main()
 	check("name in kernel memory"sv, qos::runtime::system_call(qos::syscall::EVENT_CREATE, 0x100000, 4) == ERROR);
 
 	// Unsubscribing
-	check("unsubscribe"sv, qos::runtime::unsubscribe(sa));
-	check("unsubscribe twice"sv, !qos::runtime::unsubscribe(sa));
-	check("unsubscribe unknown"sv, !qos::runtime::unsubscribe(0x1234));
-	qos::runtime::publish(events::Event{a, 8, 1, 0, {0, 0}});
+	const auto subscription = a.subscription();
+	check("unsubscribe"sv, a.unsubscribe() && !a.is_subscribed());
+	check("unsubscribe twice"sv, !a.unsubscribe()
+		&& qos::runtime::system_call(qos::syscall::EVENT_UNSUBSCRIBE, subscription) == ERROR);
+	check("unsubscribe unknown"sv, qos::runtime::system_call(qos::syscall::EVENT_UNSUBSCRIBE, 0x1234) == ERROR);
+	a.publish(8, 1);
 	check("nothing after unsubscribe"sv, receive_none());
 
 	qos::runtime::stream::out().write("evtest: 0x"sv);

@@ -5,6 +5,7 @@
 // would need std::runtime_error. Format strings are checked at compile
 // time, so this happens with fmt::runtime(...) only. Linked into every
 // program; --gc-sections drops it from programs that don't use {fmt}.
+#include "qos/abi/syscall.h"
 #include "qos/runtime/format.h"
 #include "qos/runtime/stream.h"
 #include "qos/runtime/program.h"

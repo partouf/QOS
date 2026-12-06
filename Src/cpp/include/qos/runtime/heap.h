@@ -7,8 +7,6 @@
 // allocator (Src/user/runtime/heap.cpp, linked into every program) builds
 // on it.
 
-#include "qos/runtime/system_call.h"
-
 #include <cstddef>
 #include <cstdint>
 
@@ -17,11 +15,7 @@ namespace qos::runtime {
 // Grow the program's heap by pages (4KB each, zeroed, writable); the
 // address of the first new page, nullptr if refused. grow_heap(0) gives
 // the current end. Consecutive calls give consecutive pages.
-inline void *grow_heap(const std::uint32_t pages)
-{
-	const auto address = system_call(syscall::GROW_HEAP, pages);
-	return address == syscall::ERROR ? nullptr : reinterpret_cast<void *>(address);
-}
+void *grow_heap(std::uint32_t pages);
 
 } // namespace qos::runtime
 

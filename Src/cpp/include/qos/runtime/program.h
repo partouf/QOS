@@ -9,7 +9,6 @@
 // may also call exit() itself.
 
 #include "qos/abi/arguments.h"
-#include "qos/runtime/system_call.h"
 
 #include <compare>
 #include <cstddef>
@@ -26,12 +25,7 @@ void flush_streams();
 } // namespace detail
 
 // End the program; what the standard streams have buffered is written first
-[[noreturn]] inline void exit(const std::uint32_t code)
-{
-	detail::flush_streams();
-	system_call(syscall::EXIT, code);
-	__builtin_unreachable();
-}
+[[noreturn]] void exit(std::uint32_t code);
 
 // The program's name and arguments, as QKernel put them on its stack
 // (qos/abi/arguments.h). The name is not one of the arguments:
@@ -43,10 +37,6 @@ void flush_streams();
 //
 // The texts stay valid for the whole run (they are on the stack, above
 // everything main() uses) and end with a '\0' that isn't part of them.
-
-namespace detail {
-extern const arguments::Block *argument_block;	// from _start (crt0.cpp)
-} // namespace detail
 
 // A range of std::string_view over the arguments
 class Arguments : public std::ranges::view_interface<Arguments> {
@@ -63,11 +53,8 @@ public:
 		constexpr iterator() = default;
 		constexpr explicit iterator(const arguments::Argument *at) : at_{at} {}
 
-		std::string_view operator*() const
-		{
-			return {reinterpret_cast<const char *>(at_->data), at_->size};
-		}
-		std::string_view operator[](const difference_type n) const { return *(*this + n); }
+		std::string_view operator*() const;
+		std::string_view operator[](difference_type n) const;
 
 		constexpr iterator &operator++() { ++at_; return *this; }
 		constexpr iterator operator++(int) { auto old = *this; ++at_; return old; }
@@ -94,10 +81,7 @@ public:
 	constexpr std::uint32_t size() const { return count_; }
 
 	// Argument index, "" past the end (instead of view_interface's unchecked [])
-	std::string_view operator[](const std::uint32_t index) const
-	{
-		return index < count_ ? begin()[index] : std::string_view{};
-	}
+	std::string_view operator[](std::uint32_t index) const;
 
 private:
 	const arguments::Argument *list_ = nullptr;
@@ -108,19 +92,9 @@ static_assert(std::ranges::random_access_range<Arguments> && std::ranges::sized_
 static_assert(std::random_access_iterator<Arguments::iterator>);
 
 // The program's arguments (without its name)
-inline Arguments arguments()
-{
-	const auto *block = detail::argument_block;
-	return block != nullptr ? Arguments{reinterpret_cast<const arguments::Argument *>(block->list), block->count}
-				: Arguments{};
-}
+Arguments arguments();
 
 // The path the program was started as ("bin/ls")
-inline std::string_view program_name()
-{
-	const auto *block = detail::argument_block;
-	return block != nullptr ? std::string_view{reinterpret_cast<const char *>(block->name.data), block->name.size}
-				: std::string_view{};
-}
+std::string_view program_name();
 
 } // namespace qos::runtime
