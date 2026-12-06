@@ -13,6 +13,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "qos/abi/limits.h"
 #include "qos/modules/fs.h"
 #include "qos/runtime/stream.h"
 
@@ -25,6 +26,7 @@ namespace qos::posix::files::detail {
 
 constexpr int STANDARD_COUNT = 3;	// 0, 1, 2
 constexpr int OPEN_MAX = STANDARD_COUNT + FOPEN_MAX;
+static_assert(qos::limits::DEFAULTS.open_files.current == OPEN_MAX);
 constexpr std::size_t MAX_PATH = 64;
 
 struct Descriptor {
@@ -299,4 +301,33 @@ int unlink(const char *path)
 		return detail::failed(EFAULT);
 	}
 	return fs::remove(detail::fs_path(path)) ? 0 : detail::failed(ENOENT);
+}
+
+// F_GETFL / F_SETFL and F_GETFD / F_SETFD only: QOS has no non-blocking
+// I/O and no exec, so the flags F_SETFL and F_SETFD would change
+// (O_NONBLOCK, O_APPEND changed later, FD_CLOEXEC) are accepted and ignored
+int fcntl(const int fd, const int request, ...)
+{
+	namespace detail = qos::posix::files::detail;
+	const auto *descriptor = detail::file_of(fd);
+	if (descriptor == nullptr && !detail::is_standard(fd)) {
+		return detail::failed(EBADF);
+	}
+	switch (request) {
+	case F_GETFL:
+		if (descriptor == nullptr) {
+			return fd == 0 ? O_RDONLY : O_WRONLY;
+		}
+		return (descriptor->can_read && descriptor->can_write ? O_RDWR
+				: descriptor->can_write		       ? O_WRONLY
+								       : O_RDONLY)
+			| (descriptor->append ? O_APPEND : 0);
+	case F_GETFD:
+		return 0;
+	case F_SETFL:
+	case F_SETFD:
+		return 0;
+	default:
+		return detail::failed(EINVAL);
+	}
 }

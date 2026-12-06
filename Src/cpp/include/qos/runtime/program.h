@@ -3,7 +3,8 @@
 // For user programs (Src/user/): the program itself, its name and
 // arguments, and its end.
 //
-// A program is int main() (no parameters). The runtime's _start
+// A program is int main(), or int main(int argc, char *argv[]) as in C
+// (argv[0] is the name, the texts end with '\0'). The runtime's _start
 // (Src/user/runtime/crt0.cpp) keeps the name and arguments, runs the
 // global constructors, calls main() and exits with its result; a program
 // may also call exit() itself.

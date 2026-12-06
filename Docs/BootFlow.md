@@ -76,7 +76,7 @@ stateDiagram-v2
 | Boot sector → stage 1 | `JMP 0x0600` | `DL` = boot drive |
 | Stage 1 → stage 2 | far `JMP 0x0008:0x0A00` after `CR0.PE` | `DL` = boot drive; GDT at `0x0500`; A20 on |
 | Stage 2 → QKernel | `JMP 0x100000` | `EAX` = `qos::BootInfo *` (drive, VGA cursor/colour, E820 map, boot files) |
-| QKernel → Hello | `IRET` to ring 3 | own page directory, user stack below `0xDFFF0000` |
+| QKernel → Hello | `IRET` to ring 3 | own page directory, user stack below `0xDFF00000` |
 | Hello → QKernel | `INT 0x80`, `EAX` = `EXIT` | `EBX` = exit code |
 | QKernel → TestMod | `call module_main` in ring 0 | return value in `EAX` |
 

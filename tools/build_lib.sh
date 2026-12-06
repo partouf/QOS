@@ -407,7 +407,7 @@ build_program() {
 # The programs (Src/user/NAME, file bin/NAME, executable). To add one:
 # its name here, then ./build.sh NAME (QKernel reads programs from the
 # disk through the module fs).
-PROGRAMS="hello ls motd evtest fstest echo lsmod cat lsacpi typing primes heaptest fattest stdiotest"
+PROGRAMS="hello ls motd evtest fstest echo lsmod cat lsacpi typing primes heaptest fattest stdiotest rlimtest"
 # program_file NAME: its name in bin (hello is bin/Hello)
 program_file() {
 	case $1 in

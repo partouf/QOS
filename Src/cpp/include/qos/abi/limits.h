@@ -1,0 +1,76 @@
+#pragma once
+
+// A program's resource limits: what getrlimit / setrlimit / prlimit (POSIX
+// <sys/resource.h>, the RLIMIT_* of picolibc) report and set, one Limit
+// per resource, with QOS's defaults: what QKernel and the runtime give a
+// program now. Plain C++, shared by QKernel (which keeps them per program,
+// qos::program::Program) and programs (the system call LIMITS,
+// qos/abi/syscall.h, under libposix's prlimit). In the units of rlimit:
+// bytes, seconds, files.
+//
+// Enforced: DATA (the heap: GROW_HEAP refuses to grow past it) and STACK
+// (the stack a program is loaded with; changing it changes nothing for a
+// program already running, as in POSIX). The others are only kept and
+// reported.
+
+#include <cstdint>
+
+namespace qos::limits {
+
+// No limit: RLIM_INFINITY of picolibc's <sys/resource.h>
+constexpr std::uint64_t UNLIMITED = 0x7FFFFFFFFFFFFFFF;
+
+struct Limit {
+	std::uint64_t current;	// rlim_cur, the soft limit: what is enforced
+	std::uint64_t maximum;	// rlim_max, the hard limit: how far current may be raised
+};
+
+struct Limits {
+	Limit cpu{UNLIMITED, UNLIMITED};	// RLIMIT_CPU: seconds of processor time
+	Limit file_size{UNLIMITED, UNLIMITED};	// RLIMIT_FSIZE: bytes a file may grow to
+	Limit data{0xC0000000, 0xC0000000};	// RLIMIT_DATA: heap bytes (qos::program::HEAP_START to HEAP_END)
+	// RLIMIT_STACK: bytes, mapped below qos::program::STACK_TOP when the
+	// program is loaded (all of it: hence not Linux's 8MB, which is the
+	// maximum)
+	Limit stack{1024 * 1024, 8 * 1024 * 1024};
+	Limit core{0, 0};	// RLIMIT_CORE: no core dumps
+	Limit open_files{35, 35};	// RLIMIT_NOFILE: libposix's table (3 + FOPEN_MAX)
+	Limit address_space{0xDFC00000, 0xDFC00000};	// RLIMIT_AS: the user range (qos::paging::USER_START to USER_END)
+};
+
+constexpr Limits DEFAULTS{};
+
+// The resources, numbered as RLIMIT_* in picolibc's <sys/resource.h>
+enum Resource : std::uint32_t {
+	CPU = 0,
+	FILE_SIZE = 1,
+	DATA = 2,
+	STACK = 3,
+	CORE = 4,
+	OPEN_FILES = 5,
+	ADDRESS_SPACE = 6,
+	RESOURCE_COUNT = 7,
+};
+
+// What the system call LIMITS reads and writes (prlimit's arguments)
+struct Request {
+	std::uint32_t program;	// its number (qos/modules/programs.h); 0: the caller
+	std::uint32_t resource;	// a Resource
+	std::uint32_t has_new_limit;	// 1: set new_limit, 0: only read
+	std::uint32_t reserved;	// 0
+	Limit new_limit;
+	Limit old_limit;	// written by the kernel: the limit before
+};
+static_assert(sizeof(Request) == 48);
+
+// LIMITS' answer
+enum Result : std::uint32_t {
+	OK = 0,
+	BAD_RESOURCE = 1,	// not a Resource (EINVAL)
+	BAD_LIMIT = 2,	// new_limit.current above new_limit.maximum (EINVAL)
+	NOT_ALLOWED = 3,	// new_limit.maximum above the maximum it has (EPERM)
+	NO_SUCH_PROGRAM = 4,	// no running program has that number (ESRCH)
+	BAD_REQUEST = 5,	// the request isn't in the caller's memory (EFAULT)
+};
+
+} // namespace qos::limits

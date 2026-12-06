@@ -7,6 +7,7 @@
 #include "qos/kernel/programs.h"
 #include "qos/kernel/frames.h"
 #include "qos/memory.h"
+#include "qos/spinlock.h"
 #include "qos/string.h"
 #include "qos/kernel/symbols.h"
 #include "qos/kernel/usermode.h"
@@ -187,6 +188,9 @@ bool bind_imports(const elf::ProgramHeader *headers, const std::uint32_t count, 
 }
 
 Program *running[cpu::MAX_CPUS];	// per processor (its number): the program run() is running there, nullptr if none
+// Held to change running (its own processor) or to reach a program in it
+// from another processor (limit()), and around a program's limits
+SpinLock running_lock;
 std::uint32_t last_number;	// the number of the program loaded last
 
 // Unmap the pages of [start, end) and free their frames
@@ -291,6 +295,41 @@ Program *&running_here()
 	return running[self != nullptr ? self->number : 0];
 }
 
+// The running program with that number (0: the one running here);
+// running_lock held
+Program *running_program(const std::uint32_t number)
+{
+	if (number == 0) {
+		return running_here();
+	}
+	for (auto *program : running) {
+		if (program != nullptr && program->number == number) {
+			return program;
+		}
+	}
+	return nullptr;
+}
+
+limits::Limit &limit_of(limits::Limits &limits, const limits::Resource resource)
+{
+	switch (resource) {
+	case limits::CPU:
+		return limits.cpu;
+	case limits::FILE_SIZE:
+		return limits.file_size;
+	case limits::DATA:
+		return limits.data;
+	case limits::STACK:
+		return limits.stack;
+	case limits::CORE:
+		return limits.core;
+	case limits::OPEN_FILES:
+		return limits.open_files;
+	default:
+		return limits.address_space;
+	}
+}
+
 } // namespace qos::program::detail
 
 using namespace qos::program::detail;
@@ -339,10 +378,40 @@ QOS_CALL const Program *current()
 
 QOS_CALL std::uint32_t run(Program &program)
 {
-	running_here() = &program;
+	{
+		const SpinLock::Hold hold{running_lock};
+		running_here() = &program;
+	}
 	const auto code = usermode::run(program.space, program.entry, program.stack_top);
+	const SpinLock::Hold hold{running_lock};
 	running_here() = nullptr;
 	return code;
+}
+
+QOS_CALL limits::Result limit(const std::uint32_t number, const limits::Resource resource,
+	const limits::Limit *new_limit, limits::Limit &old_limit)
+{
+	if (resource >= limits::RESOURCE_COUNT) {
+		return limits::BAD_RESOURCE;
+	}
+	const SpinLock::Hold hold{running_lock};
+	auto *program = running_program(number);
+	if (program == nullptr) {
+		return limits::NO_SUCH_PROGRAM;
+	}
+	auto &limit = limit_of(program->limits, resource);
+	old_limit = limit;
+	if (new_limit == nullptr) {
+		return limits::OK;
+	}
+	if (new_limit->current > new_limit->maximum) {
+		return limits::BAD_LIMIT;
+	}
+	if (new_limit->maximum > limit.maximum) {
+		return limits::NOT_ALLOWED;
+	}
+	limit = *new_limit;
+	return limits::OK;
 }
 
 // Runs in a system call on the program's AP, so its space is the active
@@ -356,7 +425,12 @@ QOS_CALL std::uintptr_t grow_heap(const std::uint32_t pages)
 	}
 	const auto start = program->heap_end;
 	const std::uint64_t end = std::uint64_t{start} + std::uint64_t{pages} * paging::PAGE_SIZE;
-	if (end > HEAP_END) {
+	std::uint64_t data_limit;
+	{
+		const SpinLock::Hold hold{running_lock};	// another processor may set it
+		data_limit = program->limits.data.current;
+	}
+	if (end > HEAP_END || end - HEAP_START > data_limit) {
 		return 0;
 	}
 	for (std::uintptr_t page = start; page < end; page += paging::PAGE_SIZE) {

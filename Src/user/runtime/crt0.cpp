@@ -8,7 +8,10 @@
 // qos::runtime::arguments() / program_name() (qos/runtime/program.h, here
 // too, with exit(); so constructors can use them as well), runs the global constructors
 // (.preinit_array, then .init_array, front to back, as user.ld collects
-// them), calls int main() and exits with its result through the C
+// them), calls main(argc, argv) (a C++ program's int main() as well: on
+// i386 the caller removes the arguments, so they don't disturb a main
+// without parameters; argv points at the kernel's texts, which end with
+// '\0') and exits with its result through the C
 // library's exit (picolibc): the atexit handlers and the destructors of
 // global and function-local static objects (registered with __cxa_atexit),
 // .fini_array, then _exit (Src/user/posix), which flushes the streams.
@@ -20,7 +23,8 @@
 #include <cstdlib>
 #include <string_view>
 
-int main();
+// main, whichever way the program defines it
+extern "C" int main_with_arguments(int argc, char **argv) __asm__("main");
 
 namespace qos::runtime::crt0::detail {
 
@@ -46,7 +50,15 @@ extern "C" [[noreturn]] void _start(const qos::arguments::Block *block)
 	qos::runtime::crt0::detail::argument_block = block;
 	qos::runtime::crt0::detail::run_constructors(__preinit_array_start, __preinit_array_end);
 	qos::runtime::crt0::detail::run_constructors(__init_array_start, __init_array_end);
-	qos::runtime::exit(static_cast<std::uint32_t>(main()));
+	const std::uint32_t count = block->count < qos::arguments::MAX_COUNT ? block->count : qos::arguments::MAX_COUNT;
+	const auto *list = reinterpret_cast<const qos::arguments::Argument *>(block->list);
+	char *argv[qos::arguments::MAX_COUNT + 2];
+	argv[0] = reinterpret_cast<char *>(block->name.data);
+	for (std::uint32_t i = 0; i < count; ++i) {
+		argv[i + 1] = reinterpret_cast<char *>(list[i].data);
+	}
+	argv[count + 1] = nullptr;
+	qos::runtime::exit(static_cast<std::uint32_t>(main_with_arguments(static_cast<int>(count + 1), argv)));
 }
 
 namespace qos::runtime {

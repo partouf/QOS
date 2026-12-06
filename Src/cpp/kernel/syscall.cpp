@@ -1,4 +1,5 @@
 // System calls (see qos/abi/syscall.h)
+#include "qos/abi/limits.h"
 #include "qos/abi/syscall.h"
 #include "qos/kernel/events.h"
 #include "qos/kernel/apic.h"
@@ -107,6 +108,22 @@ std::uint32_t event_publish(const std::uint32_t pointer)
 	return qos::events::publish(program->number, event) ? 0 : qos::syscall::ERROR;
 }
 
+// prlimit: the request is read from the caller, old_limit written back
+std::uint32_t limits_call(const std::uint32_t pointer)
+{
+	qos::limits::Request request;
+	if (!qos::paging::user_writable(pointer, sizeof(request))) {
+		return qos::limits::BAD_REQUEST;
+	}
+	memcpy(&request, reinterpret_cast<const void *>(pointer), sizeof(request));
+	const auto result = qos::program::limit(request.program, static_cast<qos::limits::Resource>(request.resource),
+		request.has_new_limit != 0 ? &request.new_limit : nullptr, request.old_limit);
+	if (result == qos::limits::OK) {
+		memcpy(reinterpret_cast<void *>(pointer), &request, sizeof(request));
+	}
+	return result;
+}
+
 std::uint32_t event_receive(const std::uint32_t pointer)
 {
 	const auto *program = qos::program::current();
@@ -199,6 +216,9 @@ QOS_C_CALL void syscall_handler(qos::syscall::Frame *frame)
 		break;
 	case EVENT_RECEIVE:
 		frame->eax = event_receive(frame->ebx);
+		break;
+	case LIMITS:
+		frame->eax = limits_call(frame->ebx);
 		break;
 	case DEBUG_PRINT:
 		frame->eax = debug_print(frame->ebx, frame->ecx);

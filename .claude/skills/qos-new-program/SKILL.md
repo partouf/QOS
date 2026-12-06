@@ -12,7 +12,7 @@ Background: `Docs/UserPrograms.md` (the runtime, streams, print, arguments, `<fi
    #include "qos/runtime/program.h"	// arguments(), program_name(), exit(); also heap.h, events.h, module_call.h
    #include "qos/runtime/print.h"	// only if formatting with {fmt}; qos/runtime/stream.h for plain streams
 
-   int main()	// no parameters
+   int main()	// or int main(int argc, char *argv[]), as in C
    {
    	for (const std::string_view argument : qos::runtime::arguments()) {
    		qos::runtime::println("{}", argument);
