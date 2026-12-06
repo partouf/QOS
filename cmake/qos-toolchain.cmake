@@ -3,12 +3,15 @@
 #
 #   cmake -S DIR -B BUILD -G Ninja -DCMAKE_TOOLCHAIN_FILE=/opt/git/qos/cmake/qos-toolchain.cmake
 #
-# Like a cross toolchain with its own C library: every compile gets QOS's
-# headers (Src/user/include, the qos/ headers, {fmt}) as standard include
+# Like a cross toolchain with its own C library: every compile gets
+# picolibc as the system's C headers (the sysroot Output/picolibc) and
+# QOS's headers (Src/user/include, libstdc++'s target headers for picolibc
+# in third_party/libstdc++, the qos/ headers, {fmt}) as standard include
 # directories, and every link the start code and libraries, the way gcc
 # adds crt1.o and libc: the runtime (Output/libqosrt.a, crt0 with _start,
-# the heap, streams), libposix (Output/libposix.a), the import libraries of
-# the modules these two use themselves (channels, fs) and libgcc. Other
+# operator new, streams), libposix (Output/libposix.a, the POSIX calls
+# under picolibc), picolibc's libc.a, the import libraries of the modules
+# these use themselves (channels, fs) and libgcc. Other
 # modules a program calls are libraries it links like any other, by the
 # module's name: target_link_libraries(lsmod PRIVATE modules) (-lmodules,
 # Output/libmodules.so; DT_NEEDED only if it is used). The
@@ -46,7 +49,8 @@ set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
 # See tools/cxxflags.sh for why each one
 set(QOS_CODE_FLAGS "-m32 -march=i686 -Os -mpreferred-stack-boundary=2 -masm=intel -nostdlib -fno-builtin \
 -fno-asynchronous-unwind-tables -fno-pic -fno-stack-protector -fcf-protection=none -fno-ident \
--fvisibility=hidden --param=min-pagesize=0 -ffunction-sections -fdata-sections")
+-fvisibility=hidden --param=min-pagesize=0 -ffunction-sections -fdata-sections \
+--sysroot=${QOS_OUTPUT}/picolibc")
 set(CMAKE_C_FLAGS_INIT "${QOS_CODE_FLAGS}")
 set(CMAKE_CXX_FLAGS_INIT "${QOS_CODE_FLAGS} -fno-exceptions -fno-rtti -fno-threadsafe-statics -std=c++26")
 # -Os is in the flags above; the build types only add -g (Debug, RelWithDebInfo)
@@ -56,26 +60,28 @@ foreach(language C CXX)
 	endforeach()
 	set(CMAKE_${language}_FLAGS_DEBUG_INIT "-g")
 	set(CMAKE_${language}_FLAGS_RELWITHDEBINFO_INIT "-g")
-	# QOS's headers ahead of the build machine's (stdio.h, <filesystem>)
-	set(CMAKE_${language}_STANDARD_INCLUDE_DIRECTORIES
-		"${QOS_ROOT}/Src/user/include" "${QOS_ROOT}/Src/cpp/include" "${QOS_ROOT}/third_party/fmt/include")
+	# QOS's headers ahead of gcc's (<filesystem>, libstdc++'s target headers)
+	set(CMAKE_${language}_STANDARD_INCLUDE_DIRECTORIES "${QOS_ROOT}/Src/user/include"
+		"${QOS_ROOT}/third_party/libstdc++" "${QOS_ROOT}/Src/cpp/include" "${QOS_ROOT}/third_party/fmt/include")
 endforeach()
 
 # The link: ld itself (the compiler driver would add the build machine's
 # start files and libraries), the programs' linker script, the start code
 # (-u _start pulls crt0 out of the runtime library), then the program's
 # objects and libraries (module import libraries by name, found in
-# QOS_OUTPUT), then QOS's: the runtime and libposix as a group (they use
-# each other), the modules they use, libgcc (64-bit division)
+# QOS_OUTPUT), then QOS's: the runtime, libposix and picolibc as a group
+# (they use each other), the modules they use, libgcc (64-bit division)
 execute_process(COMMAND ${CMAKE_CXX_COMPILER} -m32 -print-libgcc-file-name
 	OUTPUT_VARIABLE QOS_LIBGCC OUTPUT_STRIP_TRAILING_WHITESPACE)
-set(QOS_SYSTEM_LIBRARIES "--start-group ${QOS_OUTPUT}/libqosrt.a ${QOS_OUTPUT}/libposix.a --end-group \
+set(QOS_PICOLIBC "${QOS_OUTPUT}/picolibc/usr/lib/libc.a")
+set(QOS_SYSTEM_LIBRARIES "--start-group ${QOS_OUTPUT}/libqosrt.a ${QOS_OUTPUT}/libposix.a ${QOS_PICOLIBC} --end-group \
 ${QOS_OUTPUT}/libchannels.so ${QOS_OUTPUT}/libfs.so --no-as-needed ${QOS_LIBGCC}")
 # Everything a link may take in besides the program's own files: a project
 # that wants its programs relinked when they change adds them to the
 # targets' LINK_DEPENDS (Src/user/CMakeLists.txt does). All the import
 # libraries programs may use (not events, debug, programs: for modules only)
-set(QOS_LINK_DEPENDS "${QOS_ROOT}/Src/user/user.ld" "${QOS_OUTPUT}/libqosrt.a" "${QOS_OUTPUT}/libposix.a")
+set(QOS_LINK_DEPENDS "${QOS_ROOT}/Src/user/user.ld" "${QOS_OUTPUT}/libqosrt.a" "${QOS_OUTPUT}/libposix.a"
+	"${QOS_PICOLIBC}")
 foreach(module channels fs testmod ata modules serial acpi)
 	list(APPEND QOS_LINK_DEPENDS "${QOS_OUTPUT}/lib${module}.so")
 endforeach()

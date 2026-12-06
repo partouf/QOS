@@ -24,7 +24,8 @@ namespace detail {
 void flush_streams();
 } // namespace detail
 
-// End the program; what the standard streams have buffered is written first
+// End the program as std::exit does: atexit handlers, the destructors of
+// static objects, the C library's files and the standard streams flushed
 [[noreturn]] void exit(std::uint32_t code);
 
 // The program's name and arguments, as QKernel put them on its stack

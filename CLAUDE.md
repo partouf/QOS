@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-QOS is a hobby x86 operating system (c. 2004, originally all NASM), now mostly freestanding C++26. It boots as an IDE disk (the 1.44MB image `Output/floppy.img`; booting it as a floppy is no longer supported): boot sector and stage 1 in NASM, stage 2 (C++, protected mode, loads QKernel and the modules `ata` and `fs` through the BIOS), then QKernel at 1MB, which loads the other modules and the programs from the disk through `fs` (so only an IDE boot has programs): paging, ring 3 programs (ELF, hosted C++ with QOS's own runtime), ring 0 modules (relocatable ELF, exports called by programs and other modules), events, the APIC with a timer and the keyboard. Some comments and strings are in Dutch.
+QOS is a hobby x86 operating system (c. 2004, originally all NASM), now mostly freestanding C++26. It boots as an IDE disk (the 1.44MB image `Output/floppy.img`; booting it as a floppy is no longer supported): boot sector and stage 1 in NASM, stage 2 (C++, protected mode, loads QKernel and the modules `ata` and `fs` through the BIOS), then QKernel at 1MB, which loads the other modules and the programs from the disk through `fs` (so only an IDE boot has programs): paging, ring 3 programs (ELF, hosted C++ with QOS's own runtime and picolibc as the C library), ring 0 modules (relocatable ELF, exports called by programs and other modules), events, the APIC with a timer and the keyboard. Some comments and strings are in Dutch.
 
 Reference documentation, read the part you work on:
 
@@ -31,7 +31,7 @@ Skills (`.claude/skills/`): `qos-test` (test a change, debug an exception), `qos
 
 `./compile.sh` builds everything (about 50 s) into `Output/qos.img` and `Output/floppy.img` (the same, padded to 1.44MB). `./build.sh PART...` rebuilds single parts and puts them into both images with `qosfs`. Both share `tools/build_lib.sh` (build functions; the lists `MODULES`, `PROGRAMS`, `DATA_FILES`, `KERNEL_MODULES`). `./clean.sh` removes `Output/`. There are no tests and no linter; `compile.bat` is the 2004 version and no longer works.
 
-Tools: `nasm` is not on `PATH` (default `/opt/compiler-explorer/nasm-2.16.01/bin/nasm`); `g++` is gcc 16.2 from `/opt/compiler-explorer/gcc-16.2.0`; programs are built with CMake and Ninja (`cmake/`, in `Output/cmake`). The host tool `qosfs` (`tools/qosfs/`, written separately: don't change it) is not built by the scripts: `cmake -S tools/qosfs -B Output/qosfs -G Ninja && cmake --build Output/qosfs` (again after `./clean.sh`), or `QOSFS=path`. Override tools with `NASM=`, `CXX=`, `LD=`, ...
+Tools: `nasm` is not on `PATH` (default `/opt/compiler-explorer/nasm-2.16.01/bin/nasm`); `g++` is gcc 16.2 from `/opt/compiler-explorer/gcc-16.2.0`; programs are built with CMake and Ninja (`cmake/`, in `Output/cmake`), their C library picolibc with Meson (`MESON=`, else `meson`, else `uvx meson`). The host tool `qosfs` (`tools/qosfs/`, written separately: don't change it) is not built by the scripts: `cmake -S tools/qosfs -B Output/qosfs -G Ninja && cmake --build Output/qosfs` (again after `./clean.sh`), or `QOSFS=path`. Override tools with `NASM=`, `CXX=`, `LD=`, ...
 
 ### Which build (follow this after every change)
 
@@ -46,7 +46,7 @@ Tools: `nasm` is not on `PATH` (default `/opt/compiler-explorer/nasm-2.16.01/bin
    | a module's interface `qos/modules/NAME.h` | `./build.sh NAME` plus every module and program that includes it (`grep -rl 'qos/modules/NAME.h' Src/user Src/modules`), or `./build.sh modules programs` |
    | `Src/cpp/kernel/`, `qos/kernel/` | `./build.sh kernel` (QKernel is a core file: put with `--force`; stage 2 finds it by name, so it may move) |
    | the interface of a QKernel module (`qos/modules/events.h`, `debug.h`, `programs.h`, `modules.h`, `acpi.h`) | `./build.sh kernel` plus the modules and programs that include it |
-   | `Src/user/runtime/`, `Src/user/include/`, `Src/user/posix/`, `Src/user/user.ld`, `qos/runtime/`, `third_party/fmt/`, `cmake/`, a program's `CMakeLists.txt` | `./build.sh programs` (`Output/libposix.a` is rebuilt first when its sources changed) |
+   | `Src/user/runtime/`, `Src/user/include/`, `Src/user/posix/`, `Src/user/user.ld`, `qos/runtime/`, `third_party/fmt/`, `third_party/libstdc++/`, `third_party/picolibc/`, `cmake/`, a program's `CMakeLists.txt` | `./build.sh programs` (picolibc, `Output/libposix.a` and `libqosrt.a` are rebuilt first when their sources changed) |
    | `Src/motd.txt`, `Src/fstest.dat` | `./build.sh data` (puts them back as in `Src/`: the motd counter starts over) |
    | anything else: `Src/cpp/common/`, the basic headers `qos/*.h`, `qos/abi/`, `qos/storage/`, `Src/cpp/stage2/`, NASM (`Src/*.asm`, `Src/Root/`, `Src/include/`), linker scripts, `tools/cxxflags.sh`, `tools/build_lib.sh`, `compile.sh` | `./compile.sh` |
 

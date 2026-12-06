@@ -20,7 +20,7 @@ Background: `Docs/UserPrograms.md` (the runtime, streams, print, arguments, `<fi
    	return 0;	// 0 = success, 1 = a name, file or module that doesn't exist
    }
    ```
-   Output goes through `qos::runtime::stream::out()` / `err()` (or `print`/`println`), never `DEBUG_PRINT`. Files: `std::filesystem` (QOS's own, read-only listing) or `qos::runtime::stream::File`; module exports are called directly by including `qos/modules/NAME.h`, and the program links the module by name in its `CMakeLists.txt`: `target_link_libraries(NAME PRIVATE module)` (`fs` and `channels` come with the runtime; a missing one is an undefined reference). One allocation is at most 4080 bytes.
+   Output goes through `qos::runtime::stream::out()` / `err()` (or `print`/`println`), never `DEBUG_PRINT`. Files: `std::filesystem` (QOS's own, read-only listing), `qos::runtime::stream::File` or C's `<stdio.h>` (picolibc: `fopen`, `printf`, ...); module exports are called directly by including `qos/modules/NAME.h`, and the program links the module by name in its `CMakeLists.txt`: `target_link_libraries(NAME PRIVATE module)` (`fs` and `channels` come with the runtime; a missing one is an undefined reference). The C library is picolibc (`Docs/UserPrograms.md`); `malloc`/`new` have no size limit.
 
 2. **List:** add NAME to `PROGRAMS` in `tools/build_lib.sh` (and to `program_file` if its name in `bin` differs), and give it `Src/user/NAME/CMakeLists.txt` (`add_executable(NAME NAME.cpp)`: programs are built with CMake, every directory with one is a program), then `./build.sh NAME`. QKernel reads programs from the disk through the module `fs`, so they only run when booted as an IDE disk (`--ide`).
 

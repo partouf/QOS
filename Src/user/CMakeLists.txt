@@ -8,7 +8,8 @@
 # Putting them onto the disk is the scripts' part (build.sh, compile.sh).
 #
 # Needs QOS's libraries first (./compile.sh, or ./build.sh programs): the
-# runtime, libposix and the modules' import libraries come from Output/.
+# runtime, libposix, picolibc (Output/picolibc) and the modules' import
+# libraries come from Output/.
 # Every directory here with a CMakeLists.txt is a program (which ones go
 # onto the disk, and in which order: PROGRAMS in tools/build_lib.sh).
 cmake_minimum_required(VERSION 3.25)

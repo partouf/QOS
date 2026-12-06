@@ -8,16 +8,16 @@
 // qos::runtime::arguments() / program_name() (qos/runtime/program.h, here
 // too, with exit(); so constructors can use them as well), runs the global constructors
 // (.preinit_array, then .init_array, front to back, as user.ld collects
-// them), calls int main() and exits with its result. Constructors may
-// call module exports: imports are bound before the program starts.
-//
-// Destructors aren't run (yet): the compiler registers the destructor of
-// every global or function-local static object with __cxa_atexit, which
-// here only accepts it. Nothing runs them on exit.
+// them), calls int main() and exits with its result through the C
+// library's exit (picolibc): the atexit handlers and the destructors of
+// global and function-local static objects (registered with __cxa_atexit),
+// .fini_array, then _exit (Src/user/posix), which flushes the streams.
+// Constructors may call module exports: imports are bound before the
+// program starts.
 #include "qos/runtime/program.h"
-#include "qos/runtime/system_call.h"
 
 #include <cstdint>
+#include <cstdlib>
 #include <string_view>
 
 int main();
@@ -41,17 +41,6 @@ const qos::arguments::Block *argument_block = nullptr;	// set first thing
 extern "C" const qos::runtime::crt0::detail::Constructor __preinit_array_start[], __preinit_array_end[];
 extern "C" const qos::runtime::crt0::detail::Constructor __init_array_start[], __init_array_end[];
 
-// Identifies "this program" for __cxa_atexit (one per program or library)
-extern "C" {
-QOS_EXPORT void *__dso_handle = &__dso_handle;
-}
-
-// Register a destructor to run at exit: accepted, never run (see above)
-extern "C" QOS_EXPORT int __cxa_atexit(void (*destructor)(void *), void *object, void *dso)
-{
-	return 0;
-}
-
 extern "C" [[noreturn]] void _start(const qos::arguments::Block *block)
 {
 	qos::runtime::crt0::detail::argument_block = block;
@@ -64,9 +53,7 @@ namespace qos::runtime {
 
 void exit(const std::uint32_t code)
 {
-	detail::flush_streams();
-	system_call(syscall::EXIT, code);
-	__builtin_unreachable();
+	std::exit(static_cast<int>(code));
 }
 
 std::string_view Arguments::iterator::operator*() const

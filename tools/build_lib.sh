@@ -252,40 +252,96 @@ build_module() {
 	esac
 }
 
-# Programs are compiled hosted (QOS_PROGRAM_FLAGS, see tools/cxxflags.sh),
-# with Src/user/include ahead of the system headers (QOS's own stdio.h,
-# <filesystem>), and built with CMake (build_program below,
-# cmake/qos-toolchain.cmake): linked with the runtime (crt0, heap, the
-# std::__throw_* functions, their own memcpy/strlen/...), libposix, the
-# import libraries of the modules and libgcc (64-bit division, which
-# -nostdlib leaves out): dynamic executables (PT_DYNAMIC), no interpreter,
-# every import bound at load (-z now), DT_NEEDED only for the modules a
-# program uses (--as-needed). The libraries are made here.
+# Programs are compiled hosted (QOS_PROGRAM_FLAGS, see tools/cxxflags.sh)
+# against picolibc as their C library (build_picolibc below: the sysroot
+# Output/picolibc), with Src/user/include and third_party/libstdc++ ahead
+# of gcc's C++ headers (QOS's <filesystem>, libstdc++'s target headers for
+# picolibc instead of glibc), and built with CMake (build_program below,
+# cmake/qos-toolchain.cmake): linked with the runtime (crt0, operator
+# new, the std::__throw_* functions, streams), libposix (the POSIX calls
+# under picolibc), picolibc's libc.a, the import libraries of the modules
+# and libgcc (64-bit division, which -nostdlib leaves out): dynamic
+# executables (PT_DYNAMIC), no interpreter, every import bound at load (-z
+# now), DT_NEEDED only for the modules a program uses (--as-needed). The
+# libraries are made here.
 AR=${AR:-ar}
-PROGRAM_INCLUDES="-I$ROOT/Src/user/include -I$ROOT/third_party/fmt/include"
+PROGRAM_INCLUDES="-I$ROOT/Src/user/include -I$ROOT/third_party/libstdc++ -I$ROOT/third_party/fmt/include"
 
-# build_program_libraries: the static libraries of programs, made from
-# their own objects in Output/obj/posix and Output/obj/qosrt:
-#   Output/libposix.a  the C library parts of Src/user/posix (<stdio.h> of
-#                      Src/user/include, errno)
+# build_picolibc: picolibc (third_party/picolibc), the C library of
+# programs, built with its own build system, Meson (MESON=..., else
+# meson, else uvx meson), in Output/picolibc-build and installed as the
+# sysroot of programs: Output/picolibc/usr/include and usr/lib/libc.a.
+# Only when it is missing or older than its sources (it takes a minute).
+# The cross file is made here, for this run's compiler, with the code
+# generation flags of programs (tools/cxxflags.sh) that apply to C.
+PICOLIBC_OPTIONS="-Dmultilib=false -Dtests=false -Dpicocrt=false -Dsemihost=false -Dspecsdir=none
+	-Dos-fallback=true -Dlibdl=false -Dbuildtype=minsize -Ddebug=false
+	-Dsingle-thread=true -Dthread-local-storage=false -Dnewlib-global-errno=true
+	-Dposix-console=false -Dstdio-exit-flush=true -Dio-long-long=true"
+build_picolibc() {
+	if [ -f Output/picolibc/usr/lib/libc.a ] && [ -z "$(find third_party/picolibc \
+		-newer Output/picolibc/usr/lib/libc.a -print -quit)" ]; then
+		return
+	fi
+	echo "picolibc (Output/picolibc)"
+	if [ -z "$MESON" ]; then
+		if command -v meson > /dev/null; then
+			MESON=meson
+		elif command -v uvx > /dev/null; then
+			MESON="uvx meson"
+		else
+			echo "error: picolibc needs Meson (MESON=path, or install meson or uv)" >&2
+			exit 1
+		fi
+	fi
+	mkdir -p Output
+	cat > Output/picolibc-cross.txt <<CROSS
+[binaries]
+c = ['${CXX%g++}gcc', '-m32', '-march=i686', '-mpreferred-stack-boundary=2', '-fno-asynchronous-unwind-tables',
+	'-fno-pic', '-fno-stack-protector', '-fcf-protection=none', '-fno-ident', '--param=min-pagesize=0', '-nostdlib']
+ar = '$AR'
+strip = 'strip'
+
+[host_machine]
+system = 'none'
+cpu_family = 'x86'
+cpu = 'i686'
+endian = 'little'
+
+[properties]
+skip_sanity_check = true
+CROSS
+	picolibc_wipe=""
+	[ -d Output/picolibc-build/meson-private ] && picolibc_wipe=--wipe	# configured before: anew
+	# shellcheck disable=SC2086
+	{ $MESON setup $picolibc_wipe Output/picolibc-build third_party/picolibc --cross-file Output/picolibc-cross.txt \
+		--prefix "$ROOT/Output/picolibc/usr" $PICOLIBC_OPTIONS \
+		&& $MESON compile -C Output/picolibc-build && $MESON install -C Output/picolibc-build; } \
+		> Output/picolibc.log 2>&1 || { tail -30 Output/picolibc.log >&2; exit 1; }
+	touch Output/picolibc/usr/lib/libc.a	# newer than its sources (install keeps the times)
+}
+
+# build_program_libraries: picolibc (build_picolibc), then the static
+# libraries of programs, made from their own objects in Output/obj/posix
+# and Output/obj/qosrt:
+#   Output/libposix.a  the POSIX calls picolibc is built on (Src/user/posix:
+#                      open, read, write, sbrk, _exit, ...)
 #   Output/libqosrt.a  the runtime (Src/user/runtime: crt0 with _start,
-#                      heap, streams, ...; memory.cpp, string.cpp), for
-#                      programs built with CMake (cmake/qos-toolchain.cmake;
-#                      build_program links the runtime's objects itself)
-# Rebuilt when missing or older than a source or a header they could use,
-# and when POSIX_LIBRARY_REBUILD is set (compile.sh: once per run, so their
-# files are in compile_commands.json).
+#                      operator new, streams, ...)
+# Rebuilt when missing or older than a source, a header they could use or
+# picolibc, and when POSIX_LIBRARY_REBUILD is set (compile.sh: once per
+# run, so their files are in compile_commands.json).
 build_program_libraries() {
+	build_picolibc
 	if [ -z "$POSIX_LIBRARY_REBUILD" ] && [ -f Output/libposix.a ] && [ -f Output/libqosrt.a ] \
-		&& [ -z "$(find Src/user/posix Src/user/runtime Src/user/include Src/cpp/include/qos/runtime \
-		Src/cpp/include/qos/modules Src/cpp/common/memory.cpp Src/cpp/common/string.cpp \
-		-newer Output/libposix.a -print -quit)" ] \
-		&& [ -z "$(find Src/user/runtime Src/user/include Src/cpp/include Src/cpp/common/memory.cpp \
-		Src/cpp/common/string.cpp -newer Output/libqosrt.a -print -quit)" ]; then
+		&& [ -z "$(find Src/user/posix Src/user/runtime Src/user/include Src/cpp/include \
+		third_party/libstdc++ Output/picolibc/usr/lib/libc.a -newer Output/libposix.a -print -quit)" ] \
+		&& [ -z "$(find Src/user/posix Src/user/runtime Src/user/include Src/cpp/include \
+		third_party/libstdc++ Output/picolibc/usr/lib/libc.a -newer Output/libqosrt.a -print -quit)" ]; then
 		return
 	fi
 	static_library posix Src/user/posix/*.cpp
-	static_library qosrt Src/user/runtime/*.cpp Src/cpp/common/memory.cpp Src/cpp/common/string.cpp
+	static_library qosrt Src/user/runtime/*.cpp
 	POSIX_LIBRARY_REBUILD=""
 }
 
@@ -315,6 +371,10 @@ static_library() {
 CMAKE=${CMAKE:-cmake}
 configure_programs() {
 	[ -n "$PROGRAMS_CONFIGURED" ] && return
+	# The toolchain's flags only count in a new build (CMake caches them)
+	if [ -f Output/cmake/CMakeCache.txt ] && [ cmake/qos-toolchain.cmake -nt Output/cmake/CMakeCache.txt ]; then
+		rm Output/cmake/CMakeCache.txt
+	fi
 	$CMAKE -S Src/user -B Output/cmake -G Ninja -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
 		-DCMAKE_CXX_COMPILER="$CXX" -DCMAKE_C_COMPILER="${CXX%g++}gcc" > Output/cmake.log 2>&1 ||
 		{ cat Output/cmake.log >&2; exit 1; }

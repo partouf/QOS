@@ -186,17 +186,11 @@ Standard &err()
 
 } // namespace qos::runtime::stream
 
-// Called by qos::runtime::exit (qos/runtime/program.h), so nothing buffered is lost; only
-// the streams that were used
-// The C library's files (libposix, Src/user/posix/stdio.cpp), if the
-// program uses them: a weak reference, so it doesn't pull them in
-extern "C" [[gnu::weak]] void qos_posix_flush_files();
-
+// Called by _exit (Src/user/posix/process.cpp), after the C library has
+// flushed its files, so nothing buffered is lost; only the streams that
+// were used
 void qos::runtime::detail::flush_streams()
 {
-	if (qos_posix_flush_files != nullptr) {
-		qos_posix_flush_files();	// first: a FILE's bytes may go to these streams
-	}
 	for (auto *stream : qos::runtime::stream::detail::made_streams) {
 		if (stream != nullptr) {
 			stream->flush();

@@ -59,6 +59,17 @@ SECTIONS
 		KEEP(*(.init_array))
 		__init_array_end = .;
 	} :rodata
+	/* Global destructors and the like (__attribute__((destructor))), run
+	   back to front by the C library's exit (picolibc's __libc_fini_array).
+	   Last, so first: picolibc's runner of the atexit handlers and the
+	   destructors of static objects (.fini_array_onexit). */
+	.fini_array : {
+		__fini_array_start = .;
+		KEEP(*(SORT_BY_INIT_PRIORITY(.fini_array.*)))
+		KEEP(*(.fini_array))
+		KEEP(*(.fini_array_onexit))
+		__fini_array_end = .;
+	} :rodata
 
 	. = ALIGN(4096);
 	.data : { *(.data .data.*) } :data

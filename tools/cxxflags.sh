@@ -34,9 +34,13 @@ QOS_COMMON_FLAGS="-m32 -march=i686 -Os -mpreferred-stack-boundary=2 -masm=intel
 QOS_FLAGS="-ffreestanding $QOS_COMMON_FLAGS"
 
 # User programs: hosted, so the hosted standard headers (<string>,
-# <vector>, ...) are allowed. The C/C++ runtime they need is QOS's own
-# (Src/user/runtime: crt0, heap, the std::__throw_* functions; memory.cpp,
-# string.cpp); nothing comes from the C library whose headers the build
-# machine provides (declarations only). -fhosted would be the C way back
-# from -ffreestanding; for C++ g++ ignores it, so -ffreestanding is left out.
-QOS_PROGRAM_FLAGS="$QOS_COMMON_FLAGS"
+# <vector>, ...) are allowed. Their C library is picolibc
+# (third_party/picolibc), installed by tools/build_lib.sh as the sysroot
+# Output/picolibc: --sysroot puts its headers where the build machine's
+# /usr/include would be (after gcc's C++ headers, as include_next wants
+# them), so none of the build machine's C headers are seen. The rest of
+# the runtime is QOS's own (Src/user/runtime: crt0, operator new, the
+# std::__throw_* functions; Src/user/posix: the POSIX calls picolibc
+# needs). -fhosted would be the C way back from -ffreestanding; for C++
+# g++ ignores it, so -ffreestanding is left out.
+QOS_PROGRAM_FLAGS="$QOS_COMMON_FLAGS --sysroot=$ROOT/Output/picolibc"
