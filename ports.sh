@@ -3,10 +3,11 @@
 # part of compile.sh or build.sh.
 #
 #   ./ports.sh NAME...              download (if not there yet), check,
-#                                   unpack, build and install each port
-#   ./ports.sh --libraries NAME...  the same, and put the port's shared
-#                                   libraries into lib/ on Output/qos.img
-#                                   and floppy.img (where they fit)
+#                                   unpack, build and install each port,
+#                                   and put its shared libraries into lib/
+#                                   on Output/qos.img and floppy.img (where
+#                                   they fit; compile.sh puts them back on
+#                                   the new images it makes)
 #   ./ports.sh --programs NAME...   the same, and its programs into bin/
 #                                   as well
 #   ./ports.sh --list               the ports there are (ports/*.sh)
@@ -35,8 +36,8 @@
 #   PORT_TARGETS   the CMake targets to build (empty: all)
 #   PORT_PROGRAMS  for --programs: TARGET:NAME pairs, the target's
 #                  executable put as bin/NAME
-#   PORT_LIBRARIES for --libraries: the shared libraries it installs into
-#                  the sysroot's usr/lib, put as lib/NAME
+#   PORT_LIBRARIES the shared libraries it installs into the sysroot's
+#                  usr/lib, put as lib/NAME
 # and, for a port that isn't built with CMake, a function
 #   port_build_custom  run in the build directory instead of CMake's
 #                  configure, build and install; it gets PORT_SOURCE_DIR,
@@ -122,27 +123,11 @@ port_put_programs() {
 	done
 }
 
-# port_put_libraries NAME: PORT_LIBRARIES into lib/ on both images;
-# floppy.img only where they fit
-port_put_libraries() {
-	for image in Output/qos.img Output/floppy.img; do
-		"$QOSFS" "$image" ls lib > /dev/null 2>&1 || qosfs_run "$image" mkdir lib
-	done
-	for library in $PORT_LIBRARIES; do
-		echo "  lib/$library:"
-		qosfs_run Output/qos.img put --grow "$SYSROOT/usr/lib/$library" "lib/$library"
-		"$QOSFS" Output/floppy.img put "$SYSROOT/usr/lib/$library" "lib/$library" > /dev/null 2>&1 \
-			|| echo "  (not on floppy.img: no room)"
-	done
-}
-
 with_programs=""
-with_libraries=""
 names=""
 for argument in "$@"; do
 	case $argument in
-	--programs) with_programs=1; with_libraries=1 ;;
-	--libraries) with_libraries=1 ;;
+	--programs) with_programs=1 ;;
 	--list)
 		for recipe in ports/*.sh; do
 			name=$(basename "$recipe" .sh)
@@ -171,8 +156,13 @@ for name in $names; do
 	echo "Port $name $PORT_VERSION"
 	port_download "$name"
 	port_build "$name"
-	if [ -n "$with_libraries" ] && [ -n "$PORT_LIBRARIES" ]; then
-		port_put_libraries "$name"
+	if [ -n "$PORT_LIBRARIES" ]; then
+		library_files=""
+		for library in $PORT_LIBRARIES; do
+			library_files="$library_files $SYSROOT/usr/lib/$library"
+		done
+		# shellcheck disable=SC2086
+		put_libraries $library_files
 	fi
 	if [ -n "$with_programs" ] && [ -n "$PORT_PROGRAMS" ]; then
 		port_put_programs "$name"

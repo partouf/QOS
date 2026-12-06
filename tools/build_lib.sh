@@ -426,6 +426,23 @@ build_data() {
 	done
 }
 
+# put_libraries FILE...: shared libraries for programs into lib/ on both
+# images (qos.img grows; floppy.img only where they fit: the libraries of
+# the ports are big, libcrypto.so 3.7MB). ports.sh puts a port's when it
+# installs them, compile.sh every one installed in the programs' sysroot
+# (Output/picolibc/usr/lib/*.so), since it makes the images anew.
+put_libraries() {
+	for image in Output/qos.img Output/floppy.img; do
+		"$QOSFS" "$image" ls lib > /dev/null 2>&1 || qosfs_run "$image" mkdir lib
+	done
+	for library in "$@"; do
+		echo "  lib/${library##*/}:"
+		qosfs_run Output/qos.img put --grow "$library" "lib/${library##*/}"
+		"$QOSFS" Output/floppy.img put "$library" "lib/${library##*/}" > /dev/null 2>&1 \
+			|| echo "  (not on floppy.img: no room)"
+	done
+}
+
 # image_put IMAGE PATH PART [OPTION...]: Output/PART.prt as file PATH of
 # IMAGE (options for qosfs put: -x, --grow, --force); its output indented,
 # and a failure stops the build (sh has no pipefail)

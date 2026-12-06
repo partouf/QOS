@@ -1,5 +1,5 @@
 # OpenSSL (https://openssl-library.org): libcrypto and libssl, static and
-# shared (lib/libcrypto.so, lib/libssl.so with --libraries or --programs).
+# shared (lib/libcrypto.so, lib/libssl.so on the images).
 # Built with its own Configure and make, for the target qos-i686 of
 # ports/openssl.conf (the compiler, QOS's flags, picolibc's sysroot).
 # Without what QOS doesn't have: threads, dynamically loaded modules

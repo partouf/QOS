@@ -112,7 +112,7 @@ fi
 # qosfs checks names (12 characters, directories 14), 25 entries per
 # table and 65535 sectors on the disk.
 echo Files
-DIRECTORIES="bin mods etc"
+DIRECTORIES="bin mods etc lib"
 qosfs_run Output/qos.img mkdir $DIRECTORIES --grow
 for program in $PROGRAMS; do
 	image_put Output/qos.img "bin/$(program_file "$program")" "$program" -x --grow
@@ -131,6 +131,15 @@ if [ "$(wc -c < Output/qos.img)" -gt 1474560 ]; then
 fi
 cp Output/qos.img Output/floppy.img
 truncate -s 1474560 Output/floppy.img
+
+# The shared libraries the ports installed (./ports.sh) into lib/: after
+# the copy, so qos.img may grow past a floppy (floppy.img takes those
+# that fit)
+set -- Output/picolibc/usr/lib/*.so
+if [ -f "$1" ]; then
+	echo "Libraries"
+	put_libraries "$@"
+fi
 
 # The reference copy of a full build: tests that change the images (disk
 # writes) or break them start again from it (cp Output/reference/*.img
