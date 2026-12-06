@@ -140,25 +140,28 @@ bool is_on_boot_processor()
 	return self == nullptr || self->number == 0;	// no table yet: only the BSP runs
 }
 
-// A program's file on the disk, read a piece at a time (files::read)
-class FileSource final : public program::Source {
+// The disk, through the module fs: a program and its libraries, read a
+// piece at a time (files::read)
+class DiskFiles final : public program::Files {
 public:
-	FileSource(const std::string_view path, const std::uint32_t size) : path_{path}, size_{size} {}
-
-	std::uint32_t size() const override { return size_; }
-
-	bool read(const std::uint32_t offset, const std::span<char> into) const override
+	bool size(const std::string_view path, std::uint32_t &size) const override
 	{
-		return files::read(path_, offset, into) == into.size();
+		::fs::Entry entry;
+		if (!files::status(path, entry) || entry.type != ::fs::Type::REGULAR) {
+			return false;
+		}
+		size = entry.size;
+		return true;
 	}
 
-private:
-	std::string_view path_;
-	std::uint32_t size_;
+	bool read(const std::string_view path, const std::uint32_t offset, const std::span<char> into) const override
+	{
+		return files::read(path, offset, into) == into.size();
+	}
 };
 
 // Load the program into an entry and start it on core; its number or ERROR
-std::uint32_t load_and_start(cpu::Cpu &core, const std::string_view name, const program::Source &source,
+std::uint32_t load_and_start(cpu::Cpu &core, const std::string_view name, const program::Files &files,
 	const std::span<const std::string_view> arguments, const Redirect &redirect)
 {
 	if (!usermode::prepare(core.number)) {
@@ -172,11 +175,13 @@ std::uint32_t load_and_start(cpu::Cpu &core, const std::string_view name, const 
 	}
 	program::Program program;
 	program::Failure failure;
-	if (!program::load(source, name, arguments, program, failure)) {
+	if (!program::load(files, name, arguments, program, failure)) {
 		if (failure.arguments_too_big) {
 			print_line(name, ": arguments too big"sv);
 		} else if (failure.read_failed) {
 			print_line(name, ": can't be read"sv);
+		} else if (!failure.missing_library().empty()) {
+			print_line(name, ": no library "sv, failure.missing_library());
 		} else if (!failure.unresolved_import().empty()) {
 			print_line(name, ": unresolved import "sv, failure.unresolved_import());
 		} else {
@@ -237,8 +242,8 @@ QOS_CALL std::uint32_t run(const ::programs::IfNoFreeCore if_no_free_core, const
 			: ": no free processor to run on"sv);
 		return syscall::ERROR;
 	}
-	const run_detail::FileSource source{name, file.size};	// read straight into the program's pages
-	const auto number = run_detail::load_and_start(*core, name, source, arguments, redirect);
+	const run_detail::DiskFiles files;	// read straight into the program's pages
+	const auto number = run_detail::load_and_start(*core, name, files, arguments, redirect);
 	if (number == syscall::ERROR) {
 		cpu::release(*core);
 	}

@@ -6,15 +6,20 @@
 // stack as if _start(block) had been called: the program's name and
 // arguments (qos/abi/arguments.h) above it. _start keeps the block for
 // qos::runtime::arguments() / program_name() (qos/runtime/program.h, here
-// too, with exit(); so constructors can use them as well), runs the global constructors
-// (.preinit_array, then .init_array, front to back, as user.ld collects
-// them), calls main(argc, argv) (a C++ program's int main() as well: on
+// too, with exit(); so constructors can use them as well), runs the global
+// constructors (.preinit_array, then the shared libraries' init arrays in
+// the order the block lists them, each library after those it needs, then
+// the program's .init_array; front to back, as user.ld collects them;
+// QKernel loads and relocates the libraries but runs none of their code), calls main(argc, argv) (a C++ program's int main() as well: on
 // i386 the caller removes the arguments, so they don't disturb a main
 // without parameters; argv points at the kernel's texts, which end with
 // '\0') and exits with its result through the C
 // library's exit (picolibc): the atexit handlers and the destructors of
 // global and function-local static objects (registered with __cxa_atexit),
-// .fini_array, then _exit (Src/user/posix), which flushes the streams.
+// .fini_array (the libraries' fini arrays last, last library first: a
+// destructor of priority 101, sorted to the front of .fini_array, which
+// runs back to front), then _exit (Src/user/posix), which flushes the
+// streams.
 // Constructors may call module exports: imports are bound before the
 // program starts.
 #include "qos/runtime/program.h"
@@ -39,6 +44,37 @@ void run_constructors(const Constructor *start, const Constructor *end)
 
 const qos::arguments::Block *argument_block = nullptr;	// set first thing
 
+const qos::arguments::Library *libraries_of(const qos::arguments::Block &block)
+{
+	return reinterpret_cast<const qos::arguments::Library *>(block.libraries);
+}
+
+void run_library_constructors(const qos::arguments::Block &block)
+{
+	const auto *libraries = libraries_of(block);
+	for (std::uint32_t i = 0; i < block.library_count; ++i) {
+		const auto *start = reinterpret_cast<const Constructor *>(libraries[i].init_array);
+		run_constructors(start, start + libraries[i].init_count);
+	}
+}
+
+// At the exit, after the program's own destructors: the libraries' fini
+// arrays, the last library first, each back to front
+[[gnu::destructor(101)]] void run_library_destructors()
+{
+	if (argument_block == nullptr) {
+		return;
+	}
+	const auto &block = *argument_block;
+	const auto *libraries = libraries_of(block);
+	for (std::uint32_t i = block.library_count; i > 0; --i) {
+		const auto *start = reinterpret_cast<const Constructor *>(libraries[i - 1].fini_array);
+		for (std::uint32_t j = libraries[i - 1].fini_count; j > 0; --j) {
+			start[j - 1]();
+		}
+	}
+}
+
 } // namespace qos::runtime::crt0::detail
 
 // From user.ld
@@ -49,6 +85,7 @@ extern "C" [[noreturn]] void _start(const qos::arguments::Block *block)
 {
 	qos::runtime::crt0::detail::argument_block = block;
 	qos::runtime::crt0::detail::run_constructors(__preinit_array_start, __preinit_array_end);
+	qos::runtime::crt0::detail::run_library_constructors(*block);
 	qos::runtime::crt0::detail::run_constructors(__init_array_start, __init_array_end);
 	const std::uint32_t count = block->count < qos::arguments::MAX_COUNT ? block->count : qos::arguments::MAX_COUNT;
 	const auto *list = reinterpret_cast<const qos::arguments::Argument *>(block->list);

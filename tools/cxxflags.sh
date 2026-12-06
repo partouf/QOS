@@ -47,4 +47,7 @@ QOS_FLAGS="-ffreestanding $QOS_COMMON_FLAGS"
 # std::__throw_* functions; Src/user/posix: the POSIX calls picolibc
 # needs). -fhosted would be the C way back from -ffreestanding; for C++
 # g++ ignores it, so -ffreestanding is left out.
-QOS_PROGRAM_FLAGS="$QOS_COMMON_FLAGS --sysroot=$ROOT/Output/picolibc"
+# Default visibility: a program exports what its shared libraries take
+# from it (malloc, the POSIX calls: libposix and the runtime are compiled
+# with these flags).
+QOS_PROGRAM_FLAGS="$QOS_COMMON_FLAGS -fvisibility=default --sysroot=$ROOT/Output/picolibc"

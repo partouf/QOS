@@ -1,5 +1,5 @@
 // The time (<sys/time.h>, <time.h>) on QKernel's clocks (the system call
-// CLOCK, qos/kernel/clock.h): gettimeofday and clock_gettime. picolibc's
+// CLOCK, qos/kernel/clock.h): gettimeofday, clock_gettime, nanosleep. picolibc's
 // time() is built on gettimeofday.
 #include <errno.h>
 #include <sys/time.h>
@@ -62,5 +62,36 @@ int clock_gettime(const clockid_t clock, struct timespec *now)
 	}
 	now->tv_sec = time / detail::NANOSECONDS_PER_SECOND;
 	now->tv_nsec = static_cast<long>(time % detail::NANOSECONDS_PER_SECOND);
+	return 0;
+}
+
+// No sleeping system call yet: a program has its processor to itself, so
+// it waits on the monotonic clock (pause between reads). Not interrupted:
+// remaining is always 0.
+int nanosleep(const struct timespec *duration, struct timespec *remaining)
+{
+	namespace detail = qos::posix::time::detail;
+	if (duration == nullptr || duration->tv_sec < 0 || duration->tv_nsec < 0
+		|| duration->tv_nsec >= detail::NANOSECONDS_PER_SECOND) {
+		errno = EINVAL;
+		return -1;
+	}
+	const std::int64_t wait = duration->tv_sec * detail::NANOSECONDS_PER_SECOND + duration->tv_nsec;
+	std::int64_t start;
+	if (!detail::read_clock(qos::syscall::MONOTONIC_CLOCK, start)) {
+		errno = EIO;
+		return -1;
+	}
+	for (std::int64_t now = start; now - start < wait;) {
+		asm volatile("pause");
+		if (!detail::read_clock(qos::syscall::MONOTONIC_CLOCK, now)) {
+			errno = EIO;
+			return -1;
+		}
+	}
+	if (remaining != nullptr) {
+		remaining->tv_sec = 0;
+		remaining->tv_nsec = 0;
+	}
 	return 0;
 }

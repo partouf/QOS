@@ -331,3 +331,20 @@ int fcntl(const int fd, const int request, ...)
 		return detail::failed(EINVAL);
 	}
 }
+
+// No symbolic links: the same as stat
+int lstat(const char *path, struct stat *status)
+{
+	return stat(path, status);
+}
+
+// QOS has no permissions to change (fs knows "executable", set by qosfs):
+// accepted for a file that exists
+int chmod(const char *path, mode_t)
+{
+	namespace detail = qos::posix::files::detail;
+	if (path == nullptr) {
+		return detail::failed(EFAULT);
+	}
+	return fs::exists(detail::fs_path(path)) ? 0 : detail::failed(ENOENT);
+}

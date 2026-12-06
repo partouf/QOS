@@ -18,6 +18,7 @@ constexpr std::uint16_t MACHINE_386 = 3;
 
 constexpr std::uint32_t PT_LOAD = 1;
 constexpr std::uint32_t PT_DYNAMIC = 2;
+constexpr std::uint32_t PT_TLS = 7;	// thread-local storage (QOS has none)
 constexpr std::uint32_t PT_GNU_RELRO = 0x6474E552;	// read-only after relocation
 constexpr std::uint32_t PF_X = 1;
 constexpr std::uint32_t PF_W = 2;
@@ -61,12 +62,15 @@ struct Dynamic {
 constexpr std::int32_t DT_NULL = 0;
 constexpr std::int32_t DT_NEEDED = 1;		// needs another library
 constexpr std::int32_t DT_PLTRELSZ = 2;	// size of the DT_JMPREL table
+constexpr std::int32_t DT_HASH = 4;		// the symbols' hash table (sysv)
 constexpr std::int32_t DT_STRTAB = 5;		// names of the dynamic symbols
 constexpr std::int32_t DT_SYMTAB = 6;		// dynamic symbols
 constexpr std::int32_t DT_RELA = 7;		// relocations with addend (not on i386)
 constexpr std::int32_t DT_STRSZ = 10;
 constexpr std::int32_t DT_SYMENT = 11;
 constexpr std::int32_t DT_INIT = 12;
+constexpr std::int32_t DT_FINI = 13;
+constexpr std::int32_t DT_SONAME = 14;
 constexpr std::int32_t DT_REL = 17;		// relocations (no addend)
 constexpr std::int32_t DT_RELSZ = 18;
 constexpr std::int32_t DT_RELENT = 19;
@@ -74,6 +78,9 @@ constexpr std::int32_t DT_PLTREL = 20;		// DT_REL or DT_RELA: type of DT_JMPREL
 constexpr std::int32_t DT_TEXTREL = 22;	// relocations in read-only segments
 constexpr std::int32_t DT_JMPREL = 23;		// PLT relocations
 constexpr std::int32_t DT_INIT_ARRAY = 25;
+constexpr std::int32_t DT_FINI_ARRAY = 26;
+constexpr std::int32_t DT_INIT_ARRAYSZ = 27;
+constexpr std::int32_t DT_FINI_ARRAYSZ = 28;
 constexpr std::int32_t DT_PREINIT_ARRAY = 32;
 
 // Entries of DT_SYMTAB
@@ -87,15 +94,20 @@ struct Symbol {
 };
 static_assert(sizeof(Symbol) == 16);
 constexpr std::uint16_t SHN_UNDEF = 0;
+constexpr std::uint8_t STB_WEAK = 2;	// binding: info >> 4
+constexpr std::uint8_t STT_FUNC = 2;	// type: info & 0xF
 
 struct Relocation {
 	std::uint32_t offset;
 	std::uint32_t info;		// symbol << 8 | type
 };
 constexpr std::uint32_t R_386_NONE = 0;
+constexpr std::uint32_t R_386_32 = 1;		// word += address of the symbol
+constexpr std::uint32_t R_386_COPY = 5;	// copy the symbol's bytes (a library's variable) here
 constexpr std::uint32_t R_386_GLOB_DAT = 6;	// word = address of the symbol
 constexpr std::uint32_t R_386_JUMP_SLOT = 7;	// GOT slot of a PLT entry = address of the symbol
 constexpr std::uint32_t R_386_RELATIVE = 8;	// word += load base
+constexpr std::uint32_t R_386_IRELATIVE = 42;	// word = a resolver's result (GNU ifunc: refused, it would run code)
 
 // The checks every loader needs: magic, 32-bit little-endian i386 of the
 // given type, program headers of the right size inside the file

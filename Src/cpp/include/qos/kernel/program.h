@@ -4,31 +4,31 @@
 //
 //   qos::program::Program program;
 //   qos::program::Failure failure;
-//   if (qos::program::load(source, "bin/ls"sv, arguments, program, failure)) {
+//   if (qos::program::load(files, "bin/ls"sv, arguments, program, failure)) {
 //       const auto code = qos::program::run(program);
 //       qos::program::unload(program);
 //   }
 //
-// load() reads a 32-bit i386 ELF executable from a Source (the file on
-// the disk, run_program.cpp) a piece at a time: the ELF header, the
-// program headers (at most MAX_PROGRAM_HEADERS), then each segment
-// straight into its pages, so no buffer holds the whole file and its size
-// is not limited. It creates an address space for it, maps every PT_LOAD
+// load() reads a 32-bit i386 ELF executable through Files (the disk,
+// run_program.cpp) a piece at a time: the ELF header, the program headers
+// (at most MAX_PROGRAM_HEADERS), then each segment straight into its
+// pages, so no buffer holds the whole file and its size is not limited.
+// The shared libraries it needs are loaded and linked the same way
+// (qos/kernel/linker.h). It creates an address space for it, maps every PT_LOAD
 // segment at its address (pages zeroed, the file's bytes read in, the
 // rest stays zero: .bss), makes segments
 // without PF_W read-only, and maps a stack below STACK_TOP. Every value
 // from the file is checked: segments must lie in the user range and in
 // the file. Segments must not share pages (user.ld aligns them).
 //
-// Imports: a program linked against a module's import library has a
-// PT_DYNAMIC. Before the read-only segments become read-only, every
-// R_386_JUMP_SLOT / R_386_GLOB_DAT of an undefined symbol is looked up by
-// its mangled name (symbols::lookup) and its slot set to the symbol's
+// Imports: a program linked against shared libraries or a module's import
+// library has a PT_DYNAMIC. Before the read-only segments become
+// read-only, the linker (qos/kernel/linker.h) loads the libraries and
+// binds every import: to a library's symbol, or to a module export's
 // trampoline; the GOT is in the read-only segment (user.ld), so the
-// program can't change it afterwards. An unknown symbol, another
-// relocation type, DT_TEXTREL, DT_RELA or DT_INIT (.init code) refuse the
-// program; DT_INIT_ARRAY / DT_PREINIT_ARRAY are run by the program's own
-// _start (Src/user/runtime/crt0.cpp).
+// program can't change it afterwards. DT_INIT_ARRAY / DT_PREINIT_ARRAY,
+// and the libraries' init arrays, are run by the program's own _start
+// (Src/user/runtime/crt0.cpp): QKernel runs nothing of a program.
 //
 // Name and arguments: load() writes them at the top of the stack in the
 // layout of qos/abi/arguments.h, and stack_top points below them (at the dummy
@@ -39,6 +39,7 @@
 // (read-only, shared); a segment that covers it is refused.
 
 #include "qos/qos.h"
+#include "qos/abi/arguments.h"
 #include "qos/abi/limits.h"
 #include "qos/kernel/paging.h"
 #include "qos/kernel/symbols.h"
@@ -58,6 +59,12 @@ constexpr std::uintptr_t HEAP_START = 0x10000000;
 constexpr std::uintptr_t HEAP_END = 0xD0000000;
 constexpr std::uint32_t HEAP_GROW_MAX = 1024;	// pages per call (4MB)
 
+// The shared libraries' area (qos/kernel/linker.h): between the heap and
+// the largest stack. Program segments may not lie in it either.
+constexpr std::uintptr_t LIBRARY_START = HEAP_END;
+constexpr std::uintptr_t LIBRARY_END = STACK_TOP - limits::DEFAULTS.stack.maximum;
+static_assert(LIBRARY_START < LIBRARY_END);
+
 static_assert(limits::DEFAULTS.stack.current % paging::PAGE_SIZE == 0);
 static_assert(STACK_TOP - limits::DEFAULTS.stack.maximum >= HEAP_END, "the largest stack stays above the heap");
 static_assert(limits::DEFAULTS.data.current == HEAP_END - HEAP_START);
@@ -65,16 +72,17 @@ static_assert(limits::DEFAULTS.address_space.current == paging::USER_END - pagin
 
 constexpr std::uint32_t MAX_PROGRAM_HEADERS = 16;	// user.ld makes 4
 
-// Where load() reads a program from
-class Source {
+// Where load() reads the program and its libraries from
+class Files {
 public:
-	// The file's size in bytes
-	virtual std::uint32_t size() const = 0;
-	// Exactly into.size() bytes from offset into into; false if not
-	virtual bool read(std::uint32_t offset, std::span<char> into) const = 0;
+	// The size in bytes of the regular file at path; false if there is none
+	virtual bool size(std::string_view path, std::uint32_t &size) const = 0;
+	// Exactly into.size() bytes of the file at path from offset into into;
+	// false if not
+	virtual bool read(std::string_view path, std::uint32_t offset, std::span<char> into) const = 0;
 
 protected:
-	~Source() = default;	// not deleted through Source
+	~Files() = default;	// not deleted through Files
 };
 
 struct Program {
@@ -84,6 +92,9 @@ struct Program {
 	std::uintptr_t heap_end;	// the heap is [HEAP_START, heap_end)
 	std::uint32_t number;	// its number: 1, 2, ... in load order, never reused
 	limits::Limits limits = limits::DEFAULTS;	// limit() reads and sets them
+	// The shared libraries it uses (linker::release when it goes)
+	std::uint32_t library_count = 0;
+	std::uint8_t libraries[arguments::MAX_LIBRARIES] = {};
 };
 
 // Why load() failed, as far as it says more than "not valid"
@@ -94,18 +105,31 @@ struct Failure {
 	// The name and arguments don't fit (qos::arguments::MAX_BYTES,
 	// MAX_COUNT)
 	bool arguments_too_big;
-	// The source couldn't be read (a disk error, or shorter than it said)
+	// A file couldn't be read (a disk error, or shorter than it said)
 	bool read_failed;
+	// A shared library that isn't there (its path, cut off at
+	// MAX_MANGLED_NAME); empty if that wasn't the problem
+	symbols::Unresolved library;
+
+	constexpr std::string_view missing_library() const { return library.view(); }
 
 	constexpr std::string_view unresolved_import() const { return import.view(); }
 };
 
-// False if the source isn't a valid program, can't be read (failure says
-// so), an import can't be resolved (failure names it), the arguments are
-// too big (failure says so) or memory runs out; then nothing is left
-// allocated. name and arguments are copied onto the program's stack.
-QOS_CALL bool load(const Source &source, std::string_view name, std::span<const std::string_view> arguments,
+// Load the program at path (which is also its name, argv[0]). False if
+// it isn't a valid program, can't be read (failure says so), a library is
+// missing or an import can't be resolved (failure names it), the arguments
+// are too big (failure says so) or memory runs out; then nothing is left
+// allocated. path and arguments are copied onto the program's stack.
+QOS_CALL bool load(const Files &files, std::string_view path, std::span<const std::string_view> arguments,
 	Program &program, Failure &failure);
+
+// For the loaders (this one, the linker): in the active space, map zeroed
+// pages over [start, end) where none are mapped yet, USER | WRITABLE plus
+// flags (paging::NO_EXECUTE or not); false if memory runs out. And take
+// write access from the mapped pages of [start, end).
+QOS_CALL bool map_user_pages(std::uintptr_t start, std::uint64_t end, std::uint32_t flags);
+QOS_CALL void make_user_read_only(std::uintptr_t start, std::uint64_t end);
 
 // Run it in ring 3 until it exits; returns its exit code
 QOS_CALL std::uint32_t run(Program &program);

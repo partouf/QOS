@@ -6,6 +6,7 @@
 #include "qos/kernel/events.h"
 #include "qos/kernel/programs.h"
 #include "qos/kernel/frames.h"
+#include "qos/kernel/linker.h"
 #include "qos/memory.h"
 #include "qos/spinlock.h"
 #include "qos/string.h"
@@ -27,168 +28,10 @@ bool valid_header(const elf::Header &header, const std::uint32_t size)
 	return elf::check_header(header, size, elf::TYPE_EXEC) && in_user_range(header.entry, header.entry + 1ull);
 }
 
-// Map zeroed, writable user pages for [start, end) where none are mapped
-// yet; flags adds paging::NO_EXECUTE or not
-bool map_zeroed(const std::uintptr_t start, const std::uint64_t end, const std::uint32_t flags)
-{
-	for (std::uintptr_t page = start & ~(paging::PAGE_SIZE - 1); page < end; page += paging::PAGE_SIZE) {
-		std::uintptr_t existing;
-		if (paging::translate(page, existing)) {
-			continue;
-		}
-		const auto frame = frames::allocate();
-		if (frame == 0 || !paging::map(page, frame, paging::USER | paging::WRITABLE | flags)) {
-			if (frame != 0) {
-				frames::free(frame);
-			}
-			return false;
-		}
-		memset(reinterpret_cast<void *>(page), 0, paging::PAGE_SIZE);
-	}
-	return true;
-}
-
-// Make the mapped pages of [start, end) read-only for everyone
-void make_read_only(const std::uintptr_t start, const std::uint64_t end)
-{
-	for (std::uintptr_t page = start & ~(paging::PAGE_SIZE - 1); page < end; page += paging::PAGE_SIZE) {
-		paging::make_read_only(page);
-	}
-}
-
 // Code segments are executable, everything else isn't
 std::uint32_t execute_flags(const elf::ProgramHeader &segment)
 {
 	return (segment.flags & elf::PF_X) != 0 ? 0 : paging::NO_EXECUTE;
-}
-
-// Whether [address, address + length) lies inside one PT_LOAD segment
-// (in memory: the program's space is active and its segments are loaded)
-bool in_loaded_segment(const elf::ProgramHeader *headers, const std::uint32_t count, const std::uint64_t address,
-	const std::uint64_t length)
-{
-	for (std::uint32_t i = 0; i < count; ++i) {
-		const auto &segment = headers[i];
-		if (segment.type == elf::PT_LOAD && address >= segment.vaddr
-			&& address + length <= std::uint64_t{segment.vaddr} + segment.memsz) {
-			return true;
-		}
-	}
-	return false;
-}
-
-// What .dynamic says about the imports
-struct ImportTables {
-	std::uint32_t symbol_table, symbol_size, string_table, string_table_size;
-	std::uint32_t relocations, relocations_size, relocation_size;
-	std::uint32_t plt_relocations, plt_relocations_size, plt_type;
-};
-
-// Bind every relocation of one table: R_386_JUMP_SLOT (a call) and
-// R_386_GLOB_DAT (an address taken) of an undefined symbol get the
-// address of the symbol's trampoline. Anything else refuses the program.
-bool bind_table(const elf::ProgramHeader *headers, const std::uint32_t count, const ImportTables &imports,
-	const std::uint32_t table, const std::uint32_t size, Failure &failure)
-{
-	if (size == 0) {
-		return true;
-	}
-	if (size % sizeof(elf::Relocation) != 0 || !in_loaded_segment(headers, count, table, size)) {
-		return false;
-	}
-	const auto *relocations = reinterpret_cast<const elf::Relocation *>(table);
-	for (std::uint32_t i = 0; i < size / sizeof(elf::Relocation); ++i) {
-		const auto &relocation = relocations[i];
-		const std::uint32_t type = relocation.info & 0xFF;
-		const std::uint32_t index = relocation.info >> 8;
-		if (type == elf::R_386_NONE) {
-			continue;
-		}
-		if (type != elf::R_386_JUMP_SLOT && type != elf::R_386_GLOB_DAT) {
-			return false;
-		}
-		const std::uint64_t entry = std::uint64_t{imports.symbol_table} + std::uint64_t{index} * sizeof(elf::Symbol);
-		if (index == 0 || !in_loaded_segment(headers, count, entry, sizeof(elf::Symbol))) {
-			return false;
-		}
-		const auto &symbol = *reinterpret_cast<const elf::Symbol *>(static_cast<std::uintptr_t>(entry));
-		if (symbol.section != elf::SHN_UNDEF || symbol.name >= imports.string_table_size) {
-			return false;
-		}
-		const auto *name = reinterpret_cast<const char *>(imports.string_table + symbol.name);
-		const auto room = imports.string_table_size - symbol.name;
-		const auto length = qos::strnlen(name, room);
-		if (length == room) {
-			return false;	// not terminated inside the table
-		}
-		const auto id = symbols::lookup(std::string_view{name, length});
-		if (id == symbols::NONE || symbols::is_modules_only(id)) {	// not for programs
-			// copied now: the program's memory goes away with its space
-			failure.import.length = length < sizeof(failure.import.name) ? length : sizeof(failure.import.name);
-			memcpy(failure.import.name, name, failure.import.length);
-			return false;
-		}
-		if (relocation.offset % 4 != 0
-			|| !in_loaded_segment(headers, count, relocation.offset, 4)) {
-			return false;
-		}
-		*reinterpret_cast<std::uint32_t *>(relocation.offset) = symbols::trampoline_address(id);
-	}
-	return true;
-}
-
-// Resolve the program's imports through its PT_DYNAMIC, if it has one.
-// Only what binding imports needs is accepted: no .init code (DT_INIT),
-// no text relocations, no RELA. DT_INIT_ARRAY / DT_PREINIT_ARRAY are
-// fine: the program's _start runs those itself.
-bool bind_imports(const elf::ProgramHeader *headers, const std::uint32_t count, Failure &failure)
-{
-	const elf::ProgramHeader *table = nullptr;
-	for (std::uint32_t i = 0; i < count; ++i) {
-		if (headers[i].type == elf::PT_DYNAMIC) {
-			table = &headers[i];
-		}
-	}
-	if (table == nullptr || table->memsz == 0) {
-		return true;	// no imports (user.ld always makes a PT_DYNAMIC, empty without any)
-	}
-	if (table->memsz % sizeof(elf::Dynamic) != 0 || !in_loaded_segment(headers, count, table->vaddr, table->memsz)) {
-		return false;
-	}
-
-	ImportTables imports{};
-	imports.symbol_size = sizeof(elf::Symbol);
-	imports.relocation_size = sizeof(elf::Relocation);
-	imports.plt_type = elf::DT_REL;
-	const auto *entries = reinterpret_cast<const elf::Dynamic *>(table->vaddr);
-	for (std::uint32_t i = 0; i < table->memsz / sizeof(elf::Dynamic) && entries[i].tag != elf::DT_NULL; ++i) {
-		const auto value = entries[i].value;
-		switch (entries[i].tag) {
-		case elf::DT_SYMTAB: imports.symbol_table = value; break;
-		case elf::DT_SYMENT: imports.symbol_size = value; break;
-		case elf::DT_STRTAB: imports.string_table = value; break;
-		case elf::DT_STRSZ: imports.string_table_size = value; break;
-		case elf::DT_REL: imports.relocations = value; break;
-		case elf::DT_RELSZ: imports.relocations_size = value; break;
-		case elf::DT_RELENT: imports.relocation_size = value; break;
-		case elf::DT_JMPREL: imports.plt_relocations = value; break;
-		case elf::DT_PLTRELSZ: imports.plt_relocations_size = value; break;
-		case elf::DT_PLTREL: imports.plt_type = value; break;
-		case elf::DT_RELA:
-		case elf::DT_TEXTREL:
-		case elf::DT_INIT:	// .init code: nothing would run it
-			return false;
-		default:
-			break;	// DT_NEEDED, DT_HASH, DT_FLAGS, DT_INIT_ARRAY (the
-				// program's _start runs it), ...: nothing to do
-		}
-	}
-	if (imports.symbol_size != sizeof(elf::Symbol) || imports.relocation_size != sizeof(elf::Relocation)
-		|| imports.plt_type != elf::DT_REL || !in_loaded_segment(headers, count, imports.string_table, imports.string_table_size)) {
-		return false;
-	}
-	return bind_table(headers, count, imports, imports.relocations, imports.relocations_size, failure)
-		&& bind_table(headers, count, imports, imports.plt_relocations, imports.plt_relocations_size, failure);
 }
 
 Program *running[cpu::MAX_CPUS];	// per processor (its number): the program run() is running there, nullptr if none
@@ -209,22 +52,25 @@ void unmap_and_free(const std::uintptr_t start, const std::uintptr_t end)
 	}
 }
 
-// Bytes the name, arguments and their description take on the stack
-std::uint64_t arguments_size(const std::string_view name, const std::span<const std::string_view> arguments)
+// Bytes the name, arguments, libraries and their description take on the stack
+std::uint64_t arguments_size(const std::string_view name, const std::span<const std::string_view> arguments,
+	const std::uint32_t libraries)
 {
 	std::uint64_t texts = name.size() + 1;
 	for (const auto argument : arguments) {
 		texts += argument.size() + 1;
 	}
 	texts = (texts + 15) & ~std::uint64_t{15};
-	return texts + arguments.size() * sizeof(qos::arguments::Argument) + sizeof(qos::arguments::Block) + 8;
+	return texts + arguments.size() * sizeof(qos::arguments::Argument) + libraries * sizeof(qos::arguments::Library)
+		+ sizeof(qos::arguments::Block) + 8;
 }
 
-// Write name and arguments below STACK_TOP (layout: qos/abi/arguments.h);
-// stack_top becomes the program's initial ESP. The stack is mapped and the
-// program's space active; arguments_size() was checked.
+// Write name, arguments and libraries below STACK_TOP (layout:
+// qos/abi/arguments.h); stack_top becomes the program's initial ESP. The
+// stack is mapped and the program's space active; arguments_size() was
+// checked.
 void write_arguments(const std::string_view name, const std::span<const std::string_view> arguments,
-	std::uintptr_t &stack_top)
+	const linker::Linked &linked, std::uintptr_t &stack_top)
 {
 	std::uintptr_t at = STACK_TOP;
 	const auto put = [&at](const std::string_view text) {
@@ -244,6 +90,10 @@ void write_arguments(const std::string_view name, const std::span<const std::str
 	memcpy(reinterpret_cast<void *>(at), list, arguments.size() * sizeof(qos::arguments::Argument));
 	block.count = arguments.size();
 	block.list = at;
+	at -= linked.count * sizeof(qos::arguments::Library);
+	memcpy(reinterpret_cast<void *>(at), linked.libraries, linked.count * sizeof(qos::arguments::Library));
+	block.library_count = linked.count;
+	block.libraries = at;
 	at -= sizeof(block);
 	memcpy(reinterpret_cast<void *>(at), &block, sizeof(block));
 	const auto block_address = at;
@@ -255,7 +105,8 @@ void write_arguments(const std::string_view name, const std::span<const std::str
 }
 
 // Everything except creating the space; runs with the program's space active
-bool load_into(const Source &source, const elf::ProgramHeader *headers, const elf::Header &header, Failure &failure)
+bool load_into(const Files &files, const std::string_view path, const std::uint32_t size,
+	const elf::ProgramHeader *headers, const elf::Header &header, linker::Linked &linked, Failure &failure)
 {
 	for (std::uint32_t i = 0; i < header.phnum; ++i) {
 		const auto &segment = headers[i];
@@ -264,22 +115,24 @@ bool load_into(const Source &source, const elf::ProgramHeader *headers, const el
 		}
 		const std::uint64_t end = std::uint64_t{segment.vaddr} + segment.memsz;
 		if (segment.filesz > segment.memsz
-			|| std::uint64_t{segment.offset} + segment.filesz > source.size()
+			|| std::uint64_t{segment.offset} + segment.filesz > size
 			|| !in_user_range(segment.vaddr, end)
 			|| (segment.vaddr < HEAP_END && end > HEAP_START)	// in the heap area
-			|| !map_zeroed(segment.vaddr, end, execute_flags(segment))) {
+			|| (segment.vaddr < LIBRARY_END && end > LIBRARY_START)	// in the libraries' area
+			|| !map_user_pages(segment.vaddr, end, execute_flags(segment))) {
 			return false;
 		}
 		// straight into its pages (mapped writable until the end of the load)
-		if (segment.filesz > 0
-			&& !source.read(segment.offset, std::span<char>{reinterpret_cast<char *>(segment.vaddr), segment.filesz})) {
+		if (segment.filesz > 0 && !files.read(path, segment.offset,
+			    std::span<char>{reinterpret_cast<char *>(segment.vaddr), segment.filesz})) {
 			failure.read_failed = true;
 			return false;
 		}
 	}
 
-	// imports are written into the GOT, which is in a read-only segment
-	if (!bind_imports(headers, header.phnum, failure)) {
+	// the libraries, and the imports, which are written into the GOT, in a
+	// read-only segment
+	if (!linker::link(files, headers, header.phnum, linked, failure)) {
 		return false;
 	}
 
@@ -287,12 +140,12 @@ bool load_into(const Source &source, const elf::ProgramHeader *headers, const el
 	for (std::uint32_t i = 0; i < header.phnum; ++i) {
 		const auto &segment = headers[i];
 		if (segment.type == elf::PT_LOAD && (segment.flags & elf::PF_W) == 0) {
-			make_read_only(segment.vaddr, std::uint64_t{segment.vaddr} + segment.memsz);
+			make_user_read_only(segment.vaddr, std::uint64_t{segment.vaddr} + segment.memsz);
 		}
 	}
 
 	// after the segments: one that covers TRAMPOLINES makes this fail
-	return map_zeroed(STACK_TOP - STACK_PAGES * paging::PAGE_SIZE, STACK_TOP, paging::NO_EXECUTE)
+	return map_user_pages(STACK_TOP - STACK_PAGES * paging::PAGE_SIZE, STACK_TOP, paging::NO_EXECUTE)
 		&& symbols::map_trampolines();
 }
 
@@ -344,26 +197,28 @@ using namespace qos::program::detail;
 
 namespace qos::program {
 
-QOS_CALL bool load(const Source &source, const std::string_view name, const std::span<const std::string_view> arguments,
+QOS_CALL bool load(const Files &files, const std::string_view path, const std::span<const std::string_view> arguments,
 	Program &program, Failure &failure)
 {
 	failure.import.length = 0;
+	failure.library.length = 0;
 	failure.read_failed = false;
 	failure.arguments_too_big = arguments.size() > qos::arguments::MAX_COUNT
-		|| arguments_size(name, arguments) > qos::arguments::MAX_BYTES;
-	if (failure.arguments_too_big || source.size() < sizeof(elf::Header)) {
+		|| arguments_size(path, arguments, 0) > qos::arguments::MAX_BYTES;
+	std::uint32_t size;
+	if (failure.arguments_too_big || !files.size(path, size) || size < sizeof(elf::Header)) {
 		return false;
 	}
 	elf::Header header;
-	if (!source.read(0, std::span<char>{reinterpret_cast<char *>(&header), sizeof(header)})) {
+	if (!files.read(path, 0, std::span<char>{reinterpret_cast<char *>(&header), sizeof(header)})) {
 		failure.read_failed = true;
 		return false;
 	}
-	if (!valid_header(header, source.size()) || header.phnum > MAX_PROGRAM_HEADERS) {
+	if (!valid_header(header, size) || header.phnum > MAX_PROGRAM_HEADERS) {
 		return false;
 	}
 	elf::ProgramHeader headers[MAX_PROGRAM_HEADERS];
-	if (!source.read(header.phoff, std::span<char>{reinterpret_cast<char *>(headers), header.phnum * sizeof(elf::ProgramHeader)})) {
+	if (!files.read(path, header.phoff, std::span<char>{reinterpret_cast<char *>(headers), header.phnum * sizeof(elf::ProgramHeader)})) {
 		failure.read_failed = true;
 		return false;
 	}
@@ -375,18 +230,53 @@ QOS_CALL bool load(const Source &source, const std::string_view name, const std:
 	const auto previous = paging::active_space();
 	paging::activate(space);
 	std::uintptr_t stack_top = STACK_TOP;
-	const bool loaded = load_into(source, headers, header, failure);
+	linker::Linked linked;
+	linked.count = 0;	// set by link(): what the program holds
+	bool loaded = load_into(files, path, size, headers, header, linked, failure);
+	if (loaded && arguments_size(path, arguments, linked.count) > qos::arguments::MAX_BYTES) {
+		failure.arguments_too_big = true;
+		loaded = false;
+	}
 	if (loaded) {
-		write_arguments(name, arguments, stack_top);
+		write_arguments(path, arguments, linked, stack_top);
 	}
 	paging::activate(previous);
 	if (!loaded) {
 		paging::destroy_space(space);
+		linker::release(linked.places, linked.count);
 		return false;
 	}
 
 	program = Program{space, header.entry, stack_top, HEAP_START, ++last_number};
+	program.library_count = linked.count;
+	memcpy(program.libraries, linked.places, linked.count);
 	return true;
+}
+
+QOS_CALL bool map_user_pages(const std::uintptr_t start, const std::uint64_t end, const std::uint32_t flags)
+{
+	for (std::uintptr_t page = start & ~(paging::PAGE_SIZE - 1); page < end; page += paging::PAGE_SIZE) {
+		std::uintptr_t existing;
+		if (paging::translate(page, existing)) {
+			continue;
+		}
+		const auto frame = frames::allocate();
+		if (frame == 0 || !paging::map(page, frame, paging::USER | paging::WRITABLE | flags)) {
+			if (frame != 0) {
+				frames::free(frame);
+			}
+			return false;
+		}
+		memset(reinterpret_cast<void *>(page), 0, paging::PAGE_SIZE);
+	}
+	return true;
+}
+
+QOS_CALL void make_user_read_only(const std::uintptr_t start, const std::uint64_t end)
+{
+	for (std::uintptr_t page = start & ~(paging::PAGE_SIZE - 1); page < end; page += paging::PAGE_SIZE) {
+		paging::make_read_only(page);
+	}
 }
 
 QOS_CALL const Program *current()
@@ -474,7 +364,8 @@ QOS_CALL void end(const Program &program, const std::uint32_t exit_code)
 
 QOS_CALL void free_memory(const Program &program)
 {
-	paging::destroy_space(program.space);
+	paging::destroy_space(program.space);	// not the libraries' SHARED pages:
+	linker::release(program.libraries, program.library_count);	// their last user frees them
 }
 
 QOS_CALL void unload(const Program &program)

@@ -25,8 +25,9 @@
 # (QOS_PROGRAM_FLAGS), the link those of build_program in
 # tools/build_lib.sh; keep them in sync.
 
-set(CMAKE_SYSTEM_NAME Generic)
+set(CMAKE_SYSTEM_NAME QOS)	# cmake/Platform/QOS.cmake
 set(CMAKE_SYSTEM_PROCESSOR i686)
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}")
 
 get_filename_component(QOS_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 if(NOT QOS_OUTPUT)
@@ -51,7 +52,6 @@ set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
 # compiler, and find_package / find_library / find_path search only there
 # (programs, such as tools a build runs, on the build machine)
 set(CMAKE_SYSROOT "${QOS_OUTPUT}/picolibc")
-list(APPEND CMAKE_SYSTEM_PREFIX_PATH /usr)	# Generic has none: /usr in the sysroot
 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
@@ -60,7 +60,7 @@ set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
 # See tools/cxxflags.sh for why each one
 set(QOS_CODE_FLAGS "-m32 -march=i686 -Os -mpreferred-stack-boundary=2 -masm=intel -nostdlib -fno-builtin \
 -fno-asynchronous-unwind-tables -fno-pic -fno-stack-protector -fcf-protection=none -fno-ident \
--fvisibility=hidden --param=min-pagesize=0 -ffunction-sections -fdata-sections")
+--param=min-pagesize=0 -ffunction-sections -fdata-sections")
 set(CMAKE_C_FLAGS_INIT "${QOS_CODE_FLAGS}")
 set(CMAKE_CXX_FLAGS_INIT "${QOS_CODE_FLAGS} -fno-exceptions -fno-rtti -fno-threadsafe-statics -std=c++26")
 # -Os is in the flags above; the build types only add -g and -DNDEBUG, no
@@ -99,4 +99,15 @@ endforeach()
 foreach(language C CXX)
 	set(CMAKE_${language}_LINK_EXECUTABLE
 		"<CMAKE_LINKER> -m elf_i386 -T ${QOS_ROOT}/Src/user/user.ld --gc-sections --no-dynamic-linker -z now --hash-style=sysv -u _start -Map <TARGET>.map -L${QOS_OUTPUT} -L${CMAKE_SYSROOT}/usr/lib <LINK_FLAGS> <OBJECTS> -o <TARGET> --as-needed <LINK_LIBRARIES> ${QOS_SYSTEM_LIBRARIES}")
+endforeach()
+
+# Shared libraries (add_library(NAME SHARED ...), compiled -fPIC): ld
+# -shared with a sysv hash table (the program loader looks symbols up
+# through DT_HASH), every relocation at load (-z now), read-only after it
+# (-z relro), code on pages of its own (-z separate-code); libgcc inside.
+# What a library uses from the C library stays undefined: the loader binds
+# it to the program's (one heap, one errno), which exports it.
+foreach(language C CXX)
+	set(CMAKE_${language}_CREATE_SHARED_LIBRARY
+		"<CMAKE_LINKER> -m elf_i386 -shared <SONAME_FLAG><TARGET_SONAME> --hash-style=sysv -z now -z relro -z separate-code -z noexecstack -Map <TARGET>.map -L${QOS_OUTPUT} -L${CMAKE_SYSROOT}/usr/lib <LINK_FLAGS> <OBJECTS> -o <TARGET> --as-needed <LINK_LIBRARIES> --no-as-needed ${QOS_LIBGCC}")
 endforeach()
