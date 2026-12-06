@@ -31,6 +31,10 @@ QOS_CALL Features detect()
 		features.ext_edx = edx;
 		features.ext_ecx = ecx;
 	}
+	if (max_ext_leaf >= 0x80000007) {
+		__cpuid(0x80000007, eax, ebx, ecx, edx);
+		features.power_edx = edx;
+	}
 
 	return features;
 }

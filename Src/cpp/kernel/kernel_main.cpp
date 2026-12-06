@@ -9,6 +9,8 @@
 #include "qos/kernel/smp.h"
 #include "qos/abi/boot_info.h"
 #include "qos/cpuid.h"
+#include "qos/kernel/clock.h"
+#include "qos/kernel/divide.h"
 #include "qos/kernel/debug.h"
 #include "qos/kernel/modules.h"
 #include "qos/kernel/programs.h"
@@ -307,6 +309,7 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	vga_printhex(reinterpret_cast<std::uintptr_t>(__rodata_end), 8);
 	vga_putchar('\n');
 	print_memory();
+	qos::clock::init();	// before the APs start: they only read it
 	qos::apic::init();
 	qos::apic::print_status();
 	if (qos::apic::enable()) {	// Docs/APIC.md, milestone 3
@@ -354,5 +357,9 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	const qos::screen::Line line;	// the programs it started print meanwhile
 	vga_print("timer: 0x"sv);
 	vga_printhex(qos::apic::ticks(), 8);
-	vga_println(" ticks"sv);
+	vga_print(" ticks, clock 0x"sv);
+	vga_printhex(static_cast<std::uint32_t>(qos::divide::u64_by_u32(qos::clock::monotonic(), 1000000)), 8);
+	vga_print(" ms, "sv);
+	qos::clock::print_utc(qos::clock::utc());
+	vga_putchar('\n');
 }

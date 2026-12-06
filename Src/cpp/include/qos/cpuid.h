@@ -33,6 +33,9 @@ constexpr std::uint32_t ECX_TSC_DEADLINE = 1u << 24;	// APIC timer "interrupt at
 constexpr std::uint32_t EXT_EDX_NX = 1u << 20;	// no-execute page bit (needs PAE + EFER.NXE)
 constexpr std::uint32_t EXT_EDX_LM = 1u << 29;	// long mode (64bit)
 
+// Extended leaf 0x80000007, EDX (advanced power management)
+constexpr std::uint32_t POWER_EDX_INVARIANT_TSC = 1u << 8;	// the TSC counts at one rate in every power state
+
 // NX is enabled in EFER bit 11
 constexpr std::uint32_t MSR_EFER = 0xC0000080;
 constexpr std::uint32_t EFER_NXE = 1u << 11;
@@ -67,10 +70,12 @@ struct Features {
 	std::uint32_t ecx = 0;			// leaf 1 ECX
 	std::uint32_t ext_edx = 0;		// leaf 0x80000001 EDX
 	std::uint32_t ext_ecx = 0;		// leaf 0x80000001 ECX
+	std::uint32_t power_edx = 0;		// leaf 0x80000007 EDX
 
 	constexpr bool has_edx(const std::uint32_t edx_bit) const { return (edx & edx_bit) != 0; }
 	constexpr bool has_ecx(const std::uint32_t ecx_bit) const { return (ecx & ecx_bit) != 0; }
 	constexpr bool has_ext_edx(const std::uint32_t ext_edx_bit) const { return (ext_edx & ext_edx_bit) != 0; }
+	constexpr bool has_power_edx(const std::uint32_t power_edx_bit) const { return (power_edx & power_edx_bit) != 0; }
 };
 
 // Run CPUID and collect the feature words
