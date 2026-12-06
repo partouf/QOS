@@ -7,6 +7,9 @@
 #                         etc/ as in Output/qos.img, from the built parts
 #                         Output/*.prt: build them first), plus the
 #                         test files below (for bin/fattest)
+#   Output/qos_fat16_small.img  the same in about 2.5MB, clusters of 512
+#                         bytes, and padding.bin, which leaves about 100KB
+#                         free: small enough to fill (bin/fattest fill)
 # Boot QOS with one as the second disk: FAT=Output/fat16.img ./run.sh. The
 # module fs then serves every file from it (Docs/Fat16.md).
 #
@@ -76,25 +79,48 @@ echo 'start=2048, type=6' | sfdisk --quiet "$image"
 "$MKFS_FAT" -F 16 -n QOSMBR -i 51051052 --offset 2048 "$image" $((17 * 1024)) > /dev/null	# KB: the partition, to the end
 put_files "$image@@1M"
 
-# QOS's own files, by the lists compile.sh uses
+# put_system IMAGE: QOS's own files into IMAGE, by the lists compile.sh
+# uses, and the test files too (bin/fattest reads them)
+put_system() {
+	mmd -i "$1" ::/mods ::/bin ::/etc
+	(
+		. tools/build_lib.sh
+		for module in $MODULES; do
+			mcopy -i "$1" "Output/$module.prt" "::/mods/$module"
+		done
+		for program in $PROGRAMS; do
+			mcopy -i "$1" "Output/$program.prt" "::/bin/$(program_file "$program")"
+		done
+		for data_file in $DATA_FILES; do
+			mcopy -i "$1" "Src/$data_file" "::/etc/$data_file"
+		done
+	)
+	put_files "$1"
+}
+
 image=Output/qos_fat16.img
 : > "$image"
 truncate -s 16M "$image"
 "$MKFS_FAT" -F 16 -n QOSSYSTEM -i 51051053 "$image" > /dev/null
-mmd -i "$image" ::/mods ::/bin ::/etc
-(
-	. tools/build_lib.sh
-	for module in $MODULES; do
-		mcopy -i "$image" "Output/$module.prt" "::/mods/$module"
-	done
-	for program in $PROGRAMS; do
-		mcopy -i "$image" "Output/$program.prt" "::/bin/$(program_file "$program")"
-	done
-	for data_file in $DATA_FILES; do
-		mcopy -i "$image" "Src/$data_file" "::/etc/$data_file"
-	done
-)
-put_files "$image"	# the test files too (bin/fattest reads them)
+put_system "$image"
+
+# As small as FAT16 goes, about 2.5MB with clusters of one sector (4085
+# clusters at least): for filling the volume (bin/fattest fill)
+image=Output/qos_fat16_small.img
+: > "$image"
+truncate -s 2560K "$image"
+"$MKFS_FAT" -F 16 -s 1 -n QOSSMALL -i 51051054 "$image" > /dev/null
+put_system "$image"
+# padding.bin takes all but about 100KB, so filling the rest is quick
+# (writing to FAT goes at about 11KB/s: a flush after every sector)
+free=$(mdir -i "$image" ::/ | grep 'bytes free' | tr -dc '0-9')
+if [ -z "$free" ] || [ "$free" -le $((200 * 1024)) ]; then
+	echo "error: $image: free space not found or too small ('$free')" >&2
+	exit 1
+fi
+: > "$files/padding.bin"
+truncate -s $((free - 100 * 1024)) "$files/padding.bin"
+mcopy -i "$image" "$files/padding.bin" ::/padding.bin
 
 echo "Output/fat16.img and Output/fat16_mbr.img:"
 mdir -i Output/fat16.img -/ ::/

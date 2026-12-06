@@ -4,15 +4,21 @@
 // subdirectories, reads of every size across sector and cluster
 // boundaries, the end of a file, directories, names that don't exist.
 // Then writing: overwriting, growing within a cluster, across clusters,
-// into an empty file, by many clusters; what is refused. Prints every
-// check that fails and a summary; exits with the number of failures.
+// into an empty file, by many clusters; what is refused. Then creating and
+// removing files: names, a subdirectory growing by a cluster, deleted
+// slots used again. Prints every check that fails and a summary; exits
+// with the number of failures.
 //
 //   fattest                 all of it: needs a fresh image (it changes the
 //                           files for good; tools/make_fat16.sh makes one)
-//   fattest grow FILE MARK  only: grow FILE (empty) to GROW_SIZE bytes in
+//   fattest grow FILE MARK  only: grow FILE (empty; created if missing,
+//                           also on the QOS format) to GROW_SIZE bytes in
 //                           pieces of GROW_PIECE, a pattern of MARK, and
 //                           check it; several at once on different files
 //                           test writing on several processors
+//   fattest fill FILE       only: write FILE (it is created) until the
+//                           volume is full, check it, remove it and fill
+//                           again to the same size (qos_fat16_small.img)
 //
 // Boot with a FAT16 disk: FAT=Output/qos_fat16.img ./run.sh (then fs
 // serves every file from it), and run it from mods/startup.
@@ -240,6 +246,103 @@ void test_writing()
 	check("nothing", write_text("UPPER.TXT"sv, 0, ""sv) == 0 && reads_as("UPPER.TXT"sv, "A plain 8.3 name\n"sv));
 }
 
+// Entries of directory
+std::uint32_t entry_count(const std::string_view directory)
+{
+	fs::Entry entry;
+	std::uint32_t count = 0;
+	while (fs::entry(directory, count, entry)) {
+		++count;
+	}
+	return count;
+}
+
+// "docs/deeper/fNN.txt" into text
+std::string_view numbered_path(char (&text)[32], const std::uint32_t number)
+{
+	const auto end = fmt::format_to_n(text, sizeof(text), "docs/deeper/f{}.txt", number).out;
+	return std::string_view{text, static_cast<std::size_t>(end - text)};
+}
+
+void test_create_remove()
+{
+	check("create new.txt", fs::create("new.txt"sv) && fs::exists("new.txt"sv) && fs::size("new.txt"sv) == 0);
+	check("write into it", write_text("new.txt"sv, 0, "made by QOS\n"sv) == 12
+		&& reads_as("NEW.TXT"sv, "made by QOS\n"sv));
+	check("create it again", !fs::create("new.txt"sv) && !fs::create("NEW.TXT"sv));
+	check("create a long name's 8.3 name", !fs::create("alongf~1.txt"sv));
+	check("mixed case refused", !fs::create("New.txt"sv));
+	check("too long refused", !fs::create("toolongname.txt"sv) && !fs::create("name.text"sv));
+	check("two dots refused", !fs::create("a.b.c"sv));
+	check("a bad character refused", !fs::create("bad*.txt"sv) && !fs::create("sp ace.txt"sv));
+	check("an empty extension refused", !fs::create("noext."sv));
+	check("no such directory", !fs::create("nodir/x.txt"sv));
+	fs::Entry entry;
+	check("each part in its own case", fs::create("docs/new2.TXT"sv) && fs::status("docs/new2.TXT"sv, entry)
+		&& std::string_view{entry.name, entry.name_length} == "new2.TXT"sv);
+
+	// docs/deeper: ".", "..", note.txt, then 70 more: past the 64 slots of a 2KB cluster
+	bool created = true;
+	char text[32];
+	for (std::uint32_t i = 0; i < 70 && created; ++i) {
+		created = fs::create(numbered_path(text, i));
+	}
+	check("70 files in a subdirectory (it grows by a cluster)", created && entry_count("docs/deeper"sv) == 71);
+	check("the last one is there", fs::exists(numbered_path(text, 69)) && write_text(numbered_path(text, 69), 0, "69"sv) == 2
+		&& reads_as(numbered_path(text, 69), "69"sv));
+	bool removed = true;
+	for (std::uint32_t i = 0; i < 70 && removed; ++i) {
+		removed = fs::remove(numbered_path(text, i));
+	}
+	check("remove the 70", removed && entry_count("docs/deeper"sv) == 1);
+	check("note.txt still there", holds_pattern("docs/deeper/note.txt"sv, 100000, 0x33));
+
+	check("remove UPPER.TXT", fs::remove("UPPER.TXT"sv) && !fs::exists("UPPER.TXT"sv));
+	check("remove it again", !fs::remove("UPPER.TXT"sv));
+	check("remove a long name", fs::remove("A long file name.txt"sv) && !fs::exists("ALONGF~1.TXT"sv)
+		&& !fs::exists("A long file name.txt"sv));
+	check("remove a directory refused", !fs::remove("docs"sv) && fs::exists("docs/readme.txt"sv));
+	check("remove what isn't there", !fs::remove("nope.txt"sv));
+	check("create in a deleted slot", fs::create("upper.txt"sv) && write_text("upper.txt"sv, 0, "again\n"sv) == 6
+		&& reads_as("UPPER.TXT"sv, "again\n"sv));
+}
+
+// Write FILE until the volume is full; the bytes written
+std::uint32_t fill(const std::string_view path)
+{
+	constexpr std::uint32_t PIECE = 4000;
+	std::uint32_t total = 0;
+	while (true) {
+		for (std::uint32_t i = 0; i < PIECE; ++i) {
+			buffer[i] = pattern_byte(total + i);
+		}
+		const auto written = fs::write(path, total, std::span<const char>{buffer, PIECE});
+		if (written == fs::NO_SIZE) {
+			return 0;
+		}
+		total += written;
+		if (written < PIECE) {
+			return total;
+		}
+	}
+}
+
+int fill_test(const std::string_view path)
+{
+	check("fill: create", fs::create(path));
+	const auto first = fill(path);
+	check("fill: something written", first > 0);
+	check("fill: the size is what was written", fs::size(path) == first);
+	check("fill: full now", write_text(path, first, "x"sv) == 0 && fs::size(path) == first);
+	check("fill: read back", holds_pattern(path, first, 0));
+	check("fill: remove", fs::remove(path) && !fs::exists(path));
+	check("fill: create again", fs::create(path));
+	const auto second = fill(path);
+	check("fill: the same again (remove freed every cluster)", second == first);
+	qos::user::println("fattest fill {}: {} bytes, {} checks, {} failed", path, first, checks, failures);
+	return static_cast<int>(failures);
+}
+
 constexpr std::uint32_t GROW_SIZE = 60000;
 constexpr std::uint32_t GROW_PIECE = 1500;
 
@@ -254,12 +357,16 @@ bool parse(const std::string_view text, std::uint32_t &value)
 int main()
 {
 	const auto arguments = qos::user::arguments();
+	if (arguments.size() == 2 && arguments[0] == "fill"sv) {
+		return fattest::detail::fill_test(arguments[1]);
+	}
 	if (arguments.size() == 3 && arguments[0] == "grow"sv) {
 		std::uint32_t mark = 0;
 		if (!fattest::detail::parse(arguments[2], mark)) {
 			qos::user::println(qos::user::stream::err(), "usage: fattest [grow FILE MARK]");
 			return -1;
 		}
+		fattest::detail::check("grow: the file there", fs::exists(arguments[1]) || fs::create(arguments[1]));
 		fattest::detail::check("grow: written", fattest::detail::write_pattern(arguments[1], 0,
 			fattest::detail::GROW_SIZE, fattest::detail::GROW_PIECE, mark));
 		fattest::detail::check("grow: read back", fattest::detail::holds_pattern(arguments[1],
@@ -273,6 +380,7 @@ int main()
 	fattest::detail::test_directories();
 	fattest::detail::test_missing();
 	fattest::detail::test_writing();
+	fattest::detail::test_create_remove();
 	qos::user::println("fattest: {} checks, {} failed", fattest::detail::checks, fattest::detail::failures);
 	return static_cast<int>(fattest::detail::failures);
 }

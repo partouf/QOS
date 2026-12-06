@@ -105,6 +105,7 @@ static_assert(offsetof(DirEntry, first_cluster) == 26);
 static_assert(offsetof(DirEntry, size) == 28);
 
 constexpr std::uint32_t ENTRIES_PER_SECTOR = SECTOR_SIZE / sizeof(DirEntry);
+constexpr std::uint16_t EARLIEST_DATE = (1 << 5) | 1;	// 1980-01-01: month 1, day 1
 
 // DirEntry::attributes
 constexpr std::uint8_t ATTR_READ_ONLY = 0x01;
@@ -151,6 +152,7 @@ constexpr std::uint8_t LONG_NAME_LAST = 0x40;
 constexpr std::uint8_t LONG_NAME_ORDER_MASK = 0x1F;
 constexpr std::uint32_t LONG_NAME_CHARACTERS = 13;	// per entry
 constexpr std::uint32_t LONG_NAME_MAX = 255;
+constexpr std::uint32_t LONG_NAME_PARTS = 20;	// 20 * 13 covers 255
 
 // The checksum a long name's parts carry: over the 11 bytes of the short
 // name (DirEntry::name)
@@ -224,6 +226,10 @@ struct Found {
 	std::uint32_t name_length;
 	std::uint32_t entry_sector;	// where entry is on the device (for a write)
 	std::uint32_t entry_offset;	// in that sector
+	// where the long name's parts are (for remove); 0 parts without one
+	std::uint32_t part_count;
+	std::uint32_t part_sectors[LONG_NAME_PARTS];
+	std::uint16_t part_offsets[LONG_NAME_PARTS];
 
 	std::string_view name_view() const { return std::string_view{name, name_length}; }
 	bool is_directory() const { return (entry.attributes & ATTR_DIRECTORY) != 0; }
@@ -236,8 +242,9 @@ struct Found {
 // at once; writes go one at a time (write_lock_), and readers never wait:
 // a write puts the data first, then the FAT entries (every copy), the
 // directory entry's size last, so a reader sees the old size or the new
-// one, and a write cut short leaves at most clusters taken that no file
-// owns (what fsck.fat calls lost clusters), never a size beyond the data.
+// one, and a write cut short leaves at most clusters taken beyond the
+// file's size (a chain longer than the size, which fsck.fat trims) or
+// owned by no file (lost clusters), never a size beyond the data.
 class Volume {
 public:
 	// Look for one on device; false (and why in refusal) if there is none
@@ -274,10 +281,27 @@ public:
 	bool write(std::string_view path, std::uint32_t offset, const void *data, std::uint32_t count,
 		std::uint32_t &done);
 
+	// A new empty file at path (its directory must exist). Only names that
+	// fit 8.3, each part in one case ("new.txt", "NEW.TXT"; no long names
+	// are written). False if the name doesn't fit, something by that name
+	// exists, the directory doesn't, the root directory is full (it has a
+	// fixed size; a subdirectory grows by a cluster) or the device fails.
+	bool create(std::string_view path);
+
+	// Delete the file at path (not a directory): its entry and long name
+	// are marked deleted, then its clusters freed. False if there is no
+	// such file or the device fails.
+	bool remove(std::string_view path);
+
 	// The FAT's entry for cluster (first copy); false if the device fails
 	bool next_cluster(std::uint32_t cluster, std::uint16_t &next);
 
 private:
+	// A free slot in directory (ROOT or a first cluster): a deleted one, or
+	// from the end mark on; a full subdirectory gets a new cluster
+	bool free_slot(std::uint32_t directory, std::uint32_t &sector, std::uint32_t &offset);
+	bool write_slot(std::uint32_t sector, std::uint32_t offset, const DirEntry &entry);
+	bool mark_deleted(std::uint32_t sector, std::uint32_t offset);
 	// Set cluster's entry in every copy of the FAT
 	bool set_cluster(std::uint32_t cluster, std::uint16_t value);
 	// A free cluster, searched from free_hint_ on (and around); 0 if the

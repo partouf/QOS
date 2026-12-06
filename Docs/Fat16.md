@@ -9,8 +9,8 @@ after stage 2 reads its files through the module `fs`: with a FAT16 disk
 attached, `fs` serves every file from it, so QKernel loads its other
 modules and the programs from FAT, and programs read and write there.
 
-Status (2026-12-06): milestones 1-4 done: reading and writing into files
-that exist (creating and deleting files is milestone 5). The test images
+Status (2026-12-06): milestones 1-4 done, and of milestone 5 creating and
+deleting files (`fs::create`, `fs::remove`: 8.3 names only). The test images
 (`tools/make_fat16.sh`, among them `Output/qos_fat16.img` with QOS's own
 `mods/`, `bin/` and `etc/`), `FAT=` in `run.sh`, the structures
 (`Src/modules/fs/fat16.h`), finding a volume, and every export of `fs`
@@ -21,7 +21,8 @@ there. Decisions:
 1 as above (FAT replaces QosFs, not a directory `fat`), 2 done (`mtools`
 is installed; without it the script downloads the Ubuntu package and
 unpacks it into `Output/mtools`, no root needed), 3 done (long names,
-reading, ASCII), 4 done (writing into files that exist). FAT has no "executable": every file is (as Linux shows
+reading, ASCII), 4 done (writing into files that exist; then creating and
+deleting files too, which QosFs can do since as well: `Modules.md`). FAT has no "executable": every file is (as Linux shows
 FAT files by default).
 
 ## Decisions for you
@@ -45,7 +46,7 @@ Each comes with a recommendation.
    ASCII only.*
 4. **How far does "minimal" go?** Reading, then writing into files that
    exist (overwrite, grow). Creating and deleting files needs new exports
-   in `fs` (QosFs can't create files either).
+   in `fs`.
    *Recommendation: reading and writing into files that exist; creating
    and deleting together with QosFs later.*
 
@@ -264,8 +265,11 @@ working if we stop there.
       clusters from the FAT (searching from the last one taken), written
       in this order: data, the FAT entries (every copy), then the
       directory entry's size (and the first cluster, for an empty file).
-      Interrupted, at most clusters stay taken without a file (what
-      `fsck.fat` reports as lost clusters), never a size beyond the data.
+      Interrupted, at most clusters stay taken beyond the size or without
+      a file, never a size beyond the data. (A run cut off by stopping QEMU
+      while filling: `fsck.fat` found a chain longer than the file's size,
+      which it trims, and the second FAT copy behind the first; the data
+      within the size was right.)
     - A full volume: write what fits, `done` says how much.
     - Checked on the host: `fsck.fat -n Output/fat16.img` finds nothing,
       `mtype` shows what QOS wrote.
@@ -277,9 +281,25 @@ working if we stop there.
       it ends the chain, then the cluster before it points to it (or the
       directory entry, for an empty file); the size last, also after a
       failure for what was written and linked. Time stamps aren't changed.
-      Not tested yet: a full volume.
-5. **Later**: creating and deleting files, directories, time stamps (once
-   modules can read the clock), FAT12 for floppy images, FAT32.
+      A full volume: tested (below).
+    - Slow: about 11KB/s under KVM, because the `BlockDevice` adapter
+      flushes the disk's cache after every write (its contract: on the
+      medium when it returns), and a cluster costs about five writes (its
+      data, its FAT entry and the one before it, in both FAT copies).
+      Better: flush once at each step of the order (after the data, after
+      the FAT, after the size) instead of after every sector; and write a
+      FAT sector once for neighbouring entries.
+5. **Creating and deleting files**, then later directories, time stamps
+   (once modules can read the clock), FAT12 for floppy images, FAT32.
+    - Done: `fs::create(path)` (new exports in `qos/modules/fs.h`; false on
+      the QOS format, which can't yet) makes an empty file: 8.3 names only,
+      each part in one case (`new.txt`, `NEW.TXT`, `new.TXT`; `New.txt`
+      needs a long name, which isn't written), the characters FAT allows;
+      in a deleted slot or from the end mark on; a full subdirectory grows
+      by a zeroed cluster (the root has a fixed size: full is full); dates
+      1980-01-01 (no clock for modules yet), attribute `ARCHIVE`.
+      `fs::remove(path)` deletes a file (not a directory): the entry and
+      its long name's parts marked `0xE5` first, then its chain freed.
 
 ## Testing
 
@@ -288,7 +308,8 @@ working if we stop there.
 | 1 | the line with label and cluster count, without partitions and with an MBR; a disk with something else on it (`--scratch`): no line, boot goes on |
 | 2 | `bin/fattest` (49 checks, run from `mods/startup` with `FAT=Output/qos_fat16.img`): `pattern.bin` whole and in pieces of 1, 7, 511, 512, 513, 2047, 2048, 2049, 4096 and 6000 bytes, the end, past the end, across a cluster; 8.3 names in any case; `docs/deeper/note.txt`; directories, their entries (no `.`/`..`); names that don't exist, paths through a file, leading, trailing and double slashes; writing refused. Results: 0 failed (also three at once on CPUs 1-3, twice); without a FAT disk 37 failed; with `pattern.bin`'s chain cut after 5 clusters (a free entry in both FATs) the 12 reads past the cut failed, no exception. `bin/ls` lists the FAT tree as `mdir` does. |
 | 3 | names as `mdir` shows them (`fattest`: the long name, its 8.3 name, `status` giving the long name, the root listing it; `bin/Hello` in `qos_fat16.img` has one too); still to do: a long name whose checksum is wrong shows the 8.3 name |
-| 4 | `bin/fattest` on a fresh image (61 checks, 12 of them writing): overwriting, growing inside a cluster, across clusters, from a cluster's end, at a cluster boundary, an empty file growing, 100000 bytes in pieces of 4000, the long name's file; refused: a gap past the size, a directory, a missing file. Results: 0 failed; on the host `fsck.fat -n` clean (both FATs the same, no lost clusters) and every file copied out with `mcopy` equal to what was written; `motd` writes its counter on FAT. `fattest grow parN.bin N` three at once on CPUs 1-3 (60000 bytes each in pieces of 1500): 0 failed, files right, `fsck.fat` clean, twice; without the write lock 3 of 6 checks failed and `fsck.fat` found the FATs different and a chain longer than its file (two writers took the same free cluster). Still to do: a full volume. |
+| 4 | `bin/fattest` on a fresh image (61 checks, 12 of them writing): overwriting, growing inside a cluster, across clusters, from a cluster's end, at a cluster boundary, an empty file growing, 100000 bytes in pieces of 4000, the long name's file; refused: a gap past the size, a directory, a missing file. Results: 0 failed; on the host `fsck.fat -n` clean (both FATs the same, no lost clusters) and every file copied out with `mcopy` equal to what was written; `motd` writes its counter on FAT. `fattest grow parN.bin N` three at once on CPUs 1-3 (60000 bytes each in pieces of 1500): 0 failed, files right, `fsck.fat` clean, twice; without the write lock 3 of 6 checks failed and `fsck.fat` found the FATs different and a chain longer than its file (two writers took the same free cluster). A full volume: see 5. |
+| 5 | `bin/fattest` (82 checks now, 21 of them creating and removing): `new.txt` made, written, read; made again (also as `NEW.TXT`, and as a long name's 8.3 name): refused; mixed case, too long, two dots, bad characters, an empty extension, a missing directory: refused; `docs/new2.TXT` keeps its cases; 70 files in `docs/deeper` (it grows past the 64 slots of its cluster), then removed again; removing `UPPER.TXT`, a long name (gone under both names), a directory (refused), a missing file (refused); a new file in a deleted slot. 0 failed; `fsck.fat` clean (no orphaned long name parts), `mdir`/`mtype` show the files. `fattest fill fill.bin` on `qos_fat16_small.img` (about 100KB free): writes until full (102400 bytes, every free cluster), a further write writes 0, reads back right, removes it and fills again to the same size: 8 checks, 0 failed; `fsck.fat` clean with 5047/5047 clusters taken, `fill.bin` as written. |
 
 ## Risks and open questions
 

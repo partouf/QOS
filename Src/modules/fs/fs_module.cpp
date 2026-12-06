@@ -300,6 +300,16 @@ std::uint32_t fs::write(const std::string_view path, const std::uint32_t offset,
 	return ok ? done : NO_SIZE;
 }
 
+bool fs::create(const std::string_view path)
+{
+	return detail::files_from_fat ? detail::fat_volume.create(path) : detail::disk_fs->create(path);
+}
+
+bool fs::remove(const std::string_view path)
+{
+	return detail::files_from_fat ? detail::fat_volume.remove(path) : detail::disk_fs->remove(path);
+}
+
 // A directory's files; the root also lists the VDIR table's directories,
 // after its files (QOS directories hang off the root only)
 bool fs::entry(const std::string_view directory, const std::uint32_t index, const std::span<char> out)
@@ -357,6 +367,8 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<fs::read>("read"),
 	qos::module_api::export_function<fs::write>("write"),
 	qos::module_api::export_function<static_cast<bool (*)(std::string_view, std::uint32_t, std::span<char>)>(fs::entry)>("entry"),
+	qos::module_api::export_function<fs::create>("create"),
+	qos::module_api::export_function<fs::remove>("remove"),
 };
 
 } // namespace fs::detail

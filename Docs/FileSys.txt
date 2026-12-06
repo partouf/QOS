@@ -19,6 +19,15 @@ Changes since last version:
 Overview
 --------------------------
 
+Free space: there is no map of it. A sector is free when nothing points
+to it: not sectors 1-3 (boot sector, VDIR table, root file table), not a
+directory's file table, not within any file's run (File Sector up to
+File Sector + Sector Span). Removing a file only takes its record out of
+its file table. QOS moves a file that outgrows its run to a free run, the
+record switched last (one sector write), so the old run stays valid
+until then; the record's Sector Span may be bigger than its Size needs
+(room to grow).
+
 The filesystem is pretty basic, with a number of limitations. The most
 important limitation is the number of directories and files, which is
 26 directories, including root directory, without subdirectories, and

@@ -15,6 +15,14 @@
 // size): one write at a time, under write_lock_, held while the device
 // writes (interrupts stay on). A read during a write sees the old size or
 // the new one, and the data is written before the size.
+//
+// Free space: the format has no map of it; a sector is free when no table
+// points to it (sectors 1-3, the directories' file tables, every file's
+// run), as tools/qosfs sees it too. A file that grows past its run moves
+// to a free run (twice as long, or what it needs): the data is copied
+// there and written first, then the entry is switched to it in one sector
+// write; until then the new run is free for everyone and the old entry
+// holds, so a cut-off move loses nothing.
 
 #include "qos/spinlock.h"
 #include "qos/storage/block_device.h"
@@ -40,12 +48,13 @@ public:
 	// done) is written.
 	bool read(const File &file, std::uint32_t offset, void *buffer, std::uint32_t count, std::uint32_t &done);
 
-	// Write count bytes from buffer into the file at path from offset;
-	// done says how many. Within the sectors the file has (files are
-	// contiguous; and at most 65535 bytes, the size field): fewer at the
-	// end of its last sector. offset may be at most the file's size (no
-	// holes); writing past the size makes it grow, the table entry being
-	// written after the data. False if there is no such file, offset is
+	// Write count bytes from buffer into the file at path from offset; done
+	// says how many. offset may be at most the file's size (no holes);
+	// writing past the size makes it grow, the table entry being written
+	// after the data; past its run the file moves to a bigger one (see
+	// above). At most 65535 bytes (the size field) and 255 sectors: fewer
+	// bytes there, and also when no free run is big enough (then up to the
+	// end of the run it has). False if there is no such file, offset is
 	// past its size, it is a core file (ATTR_CORE: the boot code finds
 	// those by their sectors) or the device fails (then done says how many
 	// bytes were written before that).
@@ -64,6 +73,18 @@ public:
 	// Directory index of the VDIR table; false past the last one
 	bool vdir_entry(std::uint32_t index, fs::DirEntry &entry);
 
+	// A new empty file at path ("name" or "directory/name"), not
+	// executable, with one sector to grow into. False if the name is empty
+	// or longer than 12 characters, something by that name exists (in the
+	// root also a directory), the directory doesn't exist or is full (25
+	// files), there is no free sector, or the device fails.
+	bool create(std::string_view path);
+
+	// Remove the file at path from its table (its sectors are free from
+	// then on). False if there is no such file, it is a core file, or the
+	// device fails.
+	bool remove(std::string_view path);
+
 private:
 	// One sector, the working buffer of one operation (on its stack)
 	struct Sector {
@@ -76,9 +97,25 @@ private:
 	// The file table sector and index of path's entry; the table is left
 	// in table
 	bool locate(std::string_view path, std::uint16_t &table_sector, std::uint32_t &index, Sector &table);
+	// The directory part of path: its table sector and the name after it
+	bool split(std::string_view path, std::uint16_t &table_sector, std::string_view &name, Sector &work);
+
+	// The first run of count free sectors (QOS numbers, from 1); false if
+	// there is none or the device fails. Under write_lock_.
+	bool find_free_run(std::uint32_t count, std::uint16_t &first);
+	// The end (one past it) of a used run overlapping [first, first +
+	// count) in overlap_end; false if none (failed: the device failed)
+	bool find_overlap(std::uint32_t first, std::uint32_t count, std::uint32_t &overlap_end, bool &failed);
+	// Copy the first size bytes of the run at from to the run at to
+	bool copy_run(std::uint16_t from, std::uint16_t to, std::uint32_t size);
+
+	static constexpr std::uint32_t MAX_SIZE = 0xFFFF;	// FileEntry::size is 16 bits
+	static constexpr std::uint32_t MAX_SPAN = (MAX_SIZE + fs::SECTOR_SIZE - 1) / fs::SECTOR_SIZE;	// 128: more is never needed
+	// sectors 1-3, 25 directory tables, 26 tables of 25 files
+	static constexpr std::uint32_t MAX_RUNS = 1 + fs::MAX_DIRECTORIES + (fs::MAX_DIRECTORIES + 1) * fs::MAX_FILES;
 
 	BlockDevice &device_;
-	SpinLock write_lock_;	// one write() at a time
+	SpinLock write_lock_;	// one write(), create() or remove() at a time
 };
 
 } // namespace qos::storage

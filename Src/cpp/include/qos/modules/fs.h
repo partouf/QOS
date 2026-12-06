@@ -48,15 +48,26 @@ std::uint32_t size(std::string_view path);
 std::uint32_t read(std::string_view path, std::uint32_t offset, std::span<char> buffer);
 
 // fs::write(path, offset, data) -> how many bytes of data were written into
-// the file from offset. A file has a fixed run of sectors (QOS files are
-// contiguous), so it can grow up to the end of its last sector (and 65535
-// bytes): fewer bytes are written there, 0 from there on. Writing past the
-// size makes the file grow. NO_SIZE if there is no such file, offset is
-// past its size (no holes), it is a core file (QCore, QCore2, QKernel) or
-// the disk fails. When it
-// returns, the data and the new size are on the medium (the data written
-// first). Stateless like read().
+// the file from offset. Writing past the size makes the file grow: a QOS
+// file is one run of sectors and moves to a bigger free run when it
+// outgrows its own, up to 65535 bytes; fewer bytes are written at that
+// limit or when no free run is big enough. NO_SIZE if there is no such
+// file, offset is past its size (no holes), it is a core file (QCore,
+// QCore2, QKernel) or the disk fails. When it returns, the data and the
+// new size are on the medium (the data written first). Stateless like
+// read().
 std::uint32_t write(std::string_view path, std::uint32_t offset, std::span<const char> data);
+
+// fs::create(path) -> whether a new empty file was made at path (its
+// directory must exist, nothing by that name may), not executable. Names:
+// on the QOS format up to 12 characters; on FAT16 only names that fit 8.3
+// with each part in one case ("new.txt", "NEW.TXT"; not "New.txt" or
+// longer names).
+bool create(std::string_view path);
+
+// fs::remove(path) -> whether the file at path (not a directory, not a
+// core file) was deleted.
+bool remove(std::string_view path);
 
 // Entry::flags
 constexpr std::uint32_t EXECUTABLE = 1u << 0;	// a program that may be run
