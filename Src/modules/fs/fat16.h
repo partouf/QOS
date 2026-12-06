@@ -7,6 +7,7 @@
 // All sector numbers in a Volume are the device's (the volume's first
 // sector already added), all cluster numbers the FAT's (data from 2).
 
+#include "qos/spinlock.h"
 #include "qos/storage/block_device.h"
 
 #include <cstddef>
@@ -221,6 +222,8 @@ struct Found {
 	DirEntry entry;
 	char name[LONG_NAME_MAX];
 	std::uint32_t name_length;
+	std::uint32_t entry_sector;	// where entry is on the device (for a write)
+	std::uint32_t entry_offset;	// in that sector
 
 	std::string_view name_view() const { return std::string_view{name, name_length}; }
 	bool is_directory() const { return (entry.attributes & ATTR_DIRECTORY) != 0; }
@@ -230,7 +233,11 @@ struct Found {
 // A FAT16 volume on a device: the volume itself from sector 0, or the
 // first FAT16 partition of an MBR there. After find() every operation
 // works in buffers of its own on the stack, so several processors may read
-// at once.
+// at once; writes go one at a time (write_lock_), and readers never wait:
+// a write puts the data first, then the FAT entries (every copy), the
+// directory entry's size last, so a reader sees the old size or the new
+// one, and a write cut short leaves at most clusters taken that no file
+// owns (what fsck.fat calls lost clusters), never a size beyond the data.
 class Volume {
 public:
 	// Look for one on device; false (and why in refusal) if there is none
@@ -257,14 +264,38 @@ public:
 	// outside [buffer, buffer + done) is written.
 	bool read(const DirEntry &file, std::uint32_t offset, void *buffer, std::uint32_t count, std::uint32_t &done);
 
+	// Write count bytes from data into the file at path from offset; done
+	// says how many. offset may be at most the file's size (no holes);
+	// writing past the size makes it grow, with free clusters as needed.
+	// Fewer bytes (true, done < count) when the volume is full. False if
+	// there is no such file, it is a directory, offset is past its size, or
+	// the device fails (done then says how many bytes were written, and
+	// the size covers them).
+	bool write(std::string_view path, std::uint32_t offset, const void *data, std::uint32_t count,
+		std::uint32_t &done);
+
 	// The FAT's entry for cluster (first copy); false if the device fails
 	bool next_cluster(std::uint32_t cluster, std::uint16_t &next);
 
 private:
+	// Set cluster's entry in every copy of the FAT
+	bool set_cluster(std::uint32_t cluster, std::uint16_t value);
+	// A free cluster, searched from free_hint_ on (and around); 0 if the
+	// volume is full. Under write_lock_; it stays free until set_cluster.
+	bool find_free_cluster(std::uint32_t &cluster);
+	// Write count bytes from data into cluster from in_cluster (whole
+	// sectors straight from data, partial ones read, changed and written)
+	bool write_in_cluster(std::uint32_t cluster, std::uint32_t in_cluster, const std::uint8_t *data,
+		std::uint32_t count);
+	// The directory entry's size and first cluster, in place
+	bool update_entry(const Found &file, std::uint32_t size, std::uint16_t first_cluster);
+
 	friend class detail::DirectoryCursor;
 
 	qos::storage::BlockDevice *device_ = nullptr;
 	Layout layout_{};
+	qos::SpinLock write_lock_;	// one write() at a time
+	std::uint32_t free_hint_ = FIRST_CLUSTER;	// where find_free_cluster starts (under write_lock_)
 };
 
 } // namespace fs::fat16

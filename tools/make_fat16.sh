@@ -24,6 +24,7 @@
 #   A long file name.txt      a long name only
 #   docs/readme.txt           in a subdirectory
 #   docs/deeper/note.txt      two levels down
+#   par1.bin .. par3.bin      empty (bin/fattest grow: one per processor)
 set -e
 cd "$(dirname "$0")/.."
 
@@ -55,6 +56,9 @@ put_files() {
 	mmd -i "$1" ::/docs ::/docs/deeper
 	mcopy -i "$1" "$files/docs/readme.txt" ::/docs/
 	mcopy -i "$1" "$files/docs/deeper/note.txt" ::/docs/deeper/
+	for n in 1 2 3; do
+		mcopy -i "$1" "$files/empty.txt" "::/par$n.bin"
+	done
 }
 
 # Without partitions

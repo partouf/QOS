@@ -291,7 +291,8 @@ std::uint32_t fs::read(const std::string_view path, const std::uint32_t offset, 
 std::uint32_t fs::write(const std::string_view path, const std::uint32_t offset, const std::span<const char> data)
 {
 	if (detail::files_from_fat) {
-		return NO_SIZE;	// writing to FAT16: still to come (Docs/Fat16.md, milestone 4)
+		std::uint32_t done = 0;
+		return detail::fat_volume.write(path, offset, data.data(), data.size(), done) ? done : NO_SIZE;
 	}
 	std::uint32_t done = 0;
 	const bool ok = detail::disk_fs->write(path, offset, data.data(), data.size(), done);

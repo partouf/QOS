@@ -1,10 +1,18 @@
-// fattest: tests reading FAT16 through the module fs (Docs/Fat16.md), on
-// the test files tools/make_fat16.sh puts into its images: names (8.3,
-// lower case flags, long names, without regard to case), paths into
+// fattest: tests FAT16 through the module fs (Docs/Fat16.md), on the test
+// files tools/make_fat16.sh puts into its images. Reading first: names
+// (8.3, lower case flags, long names, without regard to case), paths into
 // subdirectories, reads of every size across sector and cluster
 // boundaries, the end of a file, directories, names that don't exist.
-// Prints every check that fails and a summary; exits with the number of
-// failures.
+// Then writing: overwriting, growing within a cluster, across clusters,
+// into an empty file, by many clusters; what is refused. Prints every
+// check that fails and a summary; exits with the number of failures.
+//
+//   fattest                 all of it: needs a fresh image (it changes the
+//                           files for good; tools/make_fat16.sh makes one)
+//   fattest grow FILE MARK  only: grow FILE (empty) to GROW_SIZE bytes in
+//                           pieces of GROW_PIECE, a pattern of MARK, and
+//                           check it; several at once on different files
+//                           test writing on several processors
 //
 // Boot with a FAT16 disk: FAT=Output/qos_fat16.img ./run.sh (then fs
 // serves every file from it), and run it from mods/startup.
@@ -12,6 +20,7 @@
 #include "qos/user/print.h"
 #include "qos/user/user.h"
 
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -156,18 +165,114 @@ void test_missing()
 	check("a leading slash", !fs::exists("/hello.txt"sv));
 	check("a trailing slash", !fs::exists("docs/"sv));
 	check("two slashes", !fs::exists("docs//readme.txt"sv));
-	check("nothing written (read-only for now)",
-		fs::write("hello.txt"sv, 0, std::span<const char>{"x", 1}) == fs::NO_SIZE && reads_as("hello.txt"sv, "Hello from FAT16\n"sv));
+}
+
+std::uint32_t write_text(const std::string_view path, const std::uint32_t offset, const std::string_view text)
+{
+	return fs::write(path, offset, std::span<const char>{text.data(), text.size()});
+}
+
+// Write pattern bytes [from, to) of pattern_byte into path at from, in pieces
+bool write_pattern(const std::string_view path, const std::uint32_t from, const std::uint32_t to,
+	const std::uint32_t piece, const std::uint32_t mark)
+{
+	for (std::uint32_t offset = from; offset < to; offset += piece) {
+		const std::uint32_t size = piece < to - offset ? piece : to - offset;
+		for (std::uint32_t i = 0; i < size; ++i) {
+			buffer[i] = static_cast<char>(pattern_byte(offset + i) ^ mark);
+		}
+		if (fs::write(path, offset, std::span<const char>{buffer, size}) != size) {
+			return false;
+		}
+	}
+	return true;
+}
+
+// The whole file is the pattern (xor mark), size bytes
+bool holds_pattern(const std::string_view path, const std::uint32_t size, const std::uint32_t mark)
+{
+	if (fs::size(path) != size) {
+		return false;
+	}
+	constexpr std::uint32_t PIECE = 4096;
+	for (std::uint32_t offset = 0; offset < size; offset += PIECE) {
+		const std::uint32_t expected = PIECE < size - offset ? PIECE : size - offset;
+		if (fs::read(path, offset, std::span<char>{buffer, PIECE}) != expected) {
+			return false;
+		}
+		for (std::uint32_t i = 0; i < expected; ++i) {
+			if (buffer[i] != static_cast<char>(pattern_byte(offset + i) ^ mark)) {
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+void test_writing()
+{
+	check("overwrite inside", write_text("hello.txt"sv, 0, "J"sv) == 1
+		&& reads_as("hello.txt"sv, "Jello from FAT16\n"sv));
+	check("grow inside the cluster", write_text("HELLO.TXT"sv, 17, "and more\n"sv) == 9
+		&& reads_as("hello.txt"sv, "Jello from FAT16\nand more\n"sv));
+	check("overwrite across the old end", write_text("hello.txt"sv, 20, "MORE and then some\n"sv) == 19
+		&& reads_as("hello.txt"sv, "Jello from FAT16\nandMORE and then some\n"sv));
+
+	// pattern.bin: 20000 bytes in 10 clusters of 2KB (the last one 480 used): to 25000 = 13 clusters
+	check("grow across clusters", write_pattern(PATTERN, PATTERN_SIZE, 25000, 5000, 0)
+		&& holds_pattern(PATTERN, 25000, 0));
+	check("grow from a cluster's end", write_pattern(PATTERN, 25000, 26624, 1624, 0)	// 26624 = 13 clusters exactly
+		&& holds_pattern(PATTERN, 26624, 0));
+	check("grow at a cluster boundary", write_pattern(PATTERN, 26624, 27000, 376, 0)
+		&& holds_pattern(PATTERN, 27000, 0));
+
+	check("an empty file grows", write_pattern("empty.txt"sv, 0, 3000, 3000, 0x5A)
+		&& holds_pattern("empty.txt"sv, 3000, 0x5A));
+	check("many clusters in pieces", write_pattern("docs/deeper/note.txt"sv, 0, 100000, 4000, 0x33)
+		&& holds_pattern("docs/deeper/note.txt"sv, 100000, 0x33));
+	check("the long name's file", write_text("A long file name.txt"sv, 17, "and written\n"sv) == 12
+		&& reads_as("ALONGF~1.TXT"sv, "Only a long name\nand written\n"sv));
+
+	check("a gap past the size", write_text("UPPER.TXT"sv, 18, "x"sv) == fs::NO_SIZE
+		&& reads_as("UPPER.TXT"sv, "A plain 8.3 name\n"sv));
+	check("a directory", write_text("docs"sv, 0, "x"sv) == fs::NO_SIZE);
+	check("a file that doesn't exist", write_text("nope.txt"sv, 0, "x"sv) == fs::NO_SIZE);
+	check("nothing", write_text("UPPER.TXT"sv, 0, ""sv) == 0 && reads_as("UPPER.TXT"sv, "A plain 8.3 name\n"sv));
+}
+
+constexpr std::uint32_t GROW_SIZE = 60000;
+constexpr std::uint32_t GROW_PIECE = 1500;
+
+bool parse(const std::string_view text, std::uint32_t &value)
+{
+	const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+	return error == std::errc{} && end == text.data() + text.size() && !text.empty();
 }
 
 } // namespace fattest::detail
 
 int main()
 {
+	const auto arguments = qos::user::arguments();
+	if (arguments.size() == 3 && arguments[0] == "grow"sv) {
+		std::uint32_t mark = 0;
+		if (!fattest::detail::parse(arguments[2], mark)) {
+			qos::user::println(qos::user::stream::err(), "usage: fattest [grow FILE MARK]");
+			return -1;
+		}
+		fattest::detail::check("grow: written", fattest::detail::write_pattern(arguments[1], 0,
+			fattest::detail::GROW_SIZE, fattest::detail::GROW_PIECE, mark));
+		fattest::detail::check("grow: read back", fattest::detail::holds_pattern(arguments[1],
+			fattest::detail::GROW_SIZE, mark));
+		qos::user::println("fattest grow {}: {} checks, {} failed", arguments[1], fattest::detail::checks,
+			fattest::detail::failures);
+		return static_cast<int>(fattest::detail::failures);
+	}
 	fattest::detail::test_pattern();
 	fattest::detail::test_names();
 	fattest::detail::test_directories();
 	fattest::detail::test_missing();
+	fattest::detail::test_writing();
 	qos::user::println("fattest: {} checks, {} failed", fattest::detail::checks, fattest::detail::failures);
 	return static_cast<int>(fattest::detail::failures);
 }

@@ -218,6 +218,8 @@ public:
 				continue;
 			}
 			found.entry = slot;
+			found.entry_sector = loaded_sector_;
+			found.entry_offset = ((slot_ - 1) % ENTRIES_PER_SECTOR) * sizeof(DirEntry);
 			if (!long_name_.take(slot, found)) {
 				put_short_name(slot, found);
 			}
@@ -467,6 +469,178 @@ bool Volume::read(const DirEntry &file, const std::uint32_t offset, void *buffer
 		}
 	}
 	return true;
+}
+
+bool Volume::write(const std::string_view path, const std::uint32_t offset, const void *data, const std::uint32_t count,
+	std::uint32_t &done)
+{
+	done = 0;
+	if (device_ == nullptr) {
+		return false;
+	}
+	const qos::SpinLock::HoldKeepingInterrupts hold{write_lock_};
+	Found file;
+	bool is_root = false;
+	if (!lookup(path, file, is_root) || is_root || file.is_directory() || offset > file.entry.size) {
+		return false;
+	}
+	if (count == 0) {
+		return true;
+	}
+	const std::uint32_t cluster_bytes = layout_.cluster_bytes();
+	const auto *in = static_cast<const std::uint8_t *>(data);
+	std::uint16_t first = file.entry.first_cluster;
+	// to the cluster that holds offset: previous is the one before it (0:
+	// none), current 0 if the chain ends there (offset at its end)
+	std::uint32_t previous = 0;
+	std::uint32_t current = first;
+	for (std::uint32_t skip = offset / cluster_bytes; skip > 0; --skip) {
+		std::uint16_t next;
+		if (!layout_.is_data_cluster(current) || !next_cluster(current, next)) {
+			return false;	// shorter than the size says
+		}
+		previous = current;
+		current = next >= CLUSTER_END_MIN ? 0 : next;
+	}
+	bool ok = true;
+	std::uint32_t in_cluster = offset % cluster_bytes;
+	while (done < count) {
+		std::uint32_t piece = cluster_bytes - in_cluster;
+		if (piece > count - done) {
+			piece = count - done;
+		}
+		if (current == 0) {
+			// a new cluster: its data first, then it ends the chain, then
+			// the one before (or the directory entry, at the end) points to it
+			std::uint32_t fresh;
+			if (!find_free_cluster(fresh)) {
+				break;	// full: what fits
+			}
+			if (!write_in_cluster(fresh, in_cluster, in + done, piece) || !set_cluster(fresh, CLUSTER_END)
+				|| (previous != 0 && !set_cluster(previous, static_cast<std::uint16_t>(fresh)))) {
+				ok = false;
+				break;
+			}
+			if (previous == 0) {
+				first = static_cast<std::uint16_t>(fresh);
+			}
+			current = fresh;
+		} else if (!layout_.is_data_cluster(current) || !write_in_cluster(current, in_cluster, in + done, piece)) {
+			ok = false;
+			break;
+		}
+		done += piece;
+		in_cluster = 0;
+		if (done < count) {
+			std::uint16_t next;
+			if (!next_cluster(current, next)) {
+				ok = false;
+				break;
+			}
+			previous = current;
+			current = next >= CLUSTER_END_MIN ? 0 : next;
+		}
+	}
+	// the size last; also after a failure, for what was written and linked
+	const std::uint32_t end = offset + done;
+	if (end > file.entry.size || first != file.entry.first_cluster) {
+		ok = update_entry(file, end > file.entry.size ? end : file.entry.size, first) && ok;
+	}
+	return ok;
+}
+
+bool Volume::set_cluster(const std::uint32_t cluster, const std::uint16_t value)
+{
+	const std::uint32_t offset = cluster * 2;
+	for (std::uint32_t copy = 0; copy < layout_.fat_count; ++copy) {
+		const std::uint32_t sector = layout_.first_fat_sector + copy * layout_.fat_sectors + offset / SECTOR_SIZE;
+		detail::Sector work;
+		if (!device_->read(sector, 1, work.bytes)) {
+			return false;
+		}
+		memcpy(work.bytes + offset % SECTOR_SIZE, &value, sizeof(value));
+		if (!device_->write(sector, 1, work.bytes)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+bool Volume::find_free_cluster(std::uint32_t &cluster)
+{
+	constexpr std::uint32_t PER_SECTOR = SECTOR_SIZE / 2;
+	const std::uint32_t clusters = layout_.cluster_count;
+	std::uint32_t candidate = layout_.is_data_cluster(free_hint_) ? free_hint_ : FIRST_CLUSTER;
+	detail::Sector work;
+	std::uint32_t loaded = 0xFFFFFFFF;
+	for (std::uint32_t tried = 0; tried < clusters; ++tried) {
+		const std::uint32_t sector = layout_.first_fat_sector + candidate / PER_SECTOR;
+		if (sector != loaded) {
+			if (!device_->read(sector, 1, work.bytes)) {
+				return false;
+			}
+			loaded = sector;
+		}
+		std::uint16_t value;
+		memcpy(&value, work.bytes + (candidate % PER_SECTOR) * 2, sizeof(value));
+		if (value == CLUSTER_FREE) {
+			cluster = candidate;
+			free_hint_ = candidate + 1;	// this one is taken next (set_cluster)
+			return true;
+		}
+		candidate = candidate == layout_.last_cluster() ? FIRST_CLUSTER : candidate + 1;
+	}
+	return false;
+}
+
+bool Volume::write_in_cluster(const std::uint32_t cluster, const std::uint32_t in_cluster, const std::uint8_t *data,
+	const std::uint32_t count)
+{
+	std::uint32_t sector = layout_.first_sector_of(cluster) + in_cluster / SECTOR_SIZE;
+	std::uint32_t in_sector = in_cluster % SECTOR_SIZE;
+	std::uint32_t written = 0;
+	while (written < count) {
+		const std::uint32_t remaining = count - written;
+		if (in_sector == 0 && remaining >= SECTOR_SIZE) {
+			const std::uint32_t sectors = remaining / SECTOR_SIZE;	// within the cluster: count fits it
+			if (!device_->write(sector, sectors, data + written)) {
+				return false;
+			}
+			written += sectors * SECTOR_SIZE;
+			sector += sectors;
+		} else {
+			detail::Sector work;
+			if (!device_->read(sector, 1, work.bytes)) {
+				return false;
+			}
+			std::uint32_t piece = SECTOR_SIZE - in_sector;
+			if (piece > remaining) {
+				piece = remaining;
+			}
+			memcpy(work.bytes + in_sector, data + written, piece);
+			if (!device_->write(sector, 1, work.bytes)) {
+				return false;
+			}
+			written += piece;
+			++sector;
+			in_sector = 0;
+		}
+	}
+	return true;
+}
+
+bool Volume::update_entry(const Found &file, const std::uint32_t size, const std::uint16_t first_cluster)
+{
+	detail::Sector work;
+	if (!device_->read(file.entry_sector, 1, work.bytes)) {
+		return false;
+	}
+	DirEntry entry;
+	memcpy(&entry, work.bytes + file.entry_offset, sizeof(entry));
+	entry.size = size;
+	entry.first_cluster = first_cluster;
+	memcpy(work.bytes + file.entry_offset, &entry, sizeof(entry));
+	return device_->write(file.entry_sector, 1, work.bytes);
 }
 
 bool Volume::next_cluster(const std::uint32_t cluster, std::uint16_t &next)

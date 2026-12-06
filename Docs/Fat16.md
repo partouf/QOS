@@ -9,17 +9,19 @@ after stage 2 reads its files through the module `fs`: with a FAT16 disk
 attached, `fs` serves every file from it, so QKernel loads its other
 modules and the programs from FAT, and programs read and write there.
 
-Status (2026-12-06): milestones 1-3 done, reading only. The test images
+Status (2026-12-06): milestones 1-4 done: reading and writing into files
+that exist (creating and deleting files is milestone 5). The test images
 (`tools/make_fat16.sh`, among them `Output/qos_fat16.img` with QOS's own
 `mods/`, `bin/` and `etc/`), `FAT=` in `run.sh`, the structures
 (`Src/modules/fs/fat16.h`), finding a volume, and every export of `fs`
 served from it when there is one: `FAT=Output/qos_fat16.img ./run.sh`
 loads `testmod`, `serial`, `channels`, `startup`, `motd`, `ls` and
-`typing` from FAT (`motd` says "read-only": no writing yet). Decisions:
+`typing` from FAT, and `motd` writes its counter into `etc/motd.txt`
+there. Decisions:
 1 as above (FAT replaces QosFs, not a directory `fat`), 2 done (`mtools`
 is installed; without it the script downloads the Ubuntu package and
 unpacks it into `Output/mtools`, no root needed), 3 done (long names,
-reading, ASCII). FAT has no "executable": every file is (as Linux shows
+reading, ASCII), 4 done (writing into files that exist). FAT has no "executable": every file is (as Linux shows
 FAT files by default).
 
 ## Decisions for you
@@ -79,7 +81,7 @@ calls some of its own functions (`file_entry`, `vdir_entry`,
       bytes` (`, partition at sector 0x00000800` in a partition); anything
       else stays silent.
 - **Serving from it**: with a FAT16 volume found, `fs::status`, `size`,
-  `read`, `entry` (and `write`, which fails for now) serve every path from
+  `read`, `entry` and `write` serve every path from
   it instead of the `QosFs` (`files_from_fat` in `fs_module.cpp`); the
   line says so: `fs: files from FAT16 on disk 0x00000001, label ...`.
   `bin/ls`, `bin/cat` and `std::filesystem` in programs work unchanged.
@@ -267,6 +269,15 @@ working if we stop there.
     - A full volume: write what fits, `done` says how much.
     - Checked on the host: `fsck.fat -n Output/fat16.img` finds nothing,
       `mtype` shows what QOS wrote.
+    - Done (`fat16::Volume::write`, under `write_lock_`, held while the
+      device writes; `find_free_cluster` searches the first FAT from
+      `free_hint_` on and around; `set_cluster` writes every copy;
+      `update_entry` changes the size and first cluster in place, through
+      `Found::entry_sector`/`entry_offset`). A new cluster: its data, then
+      it ends the chain, then the cluster before it points to it (or the
+      directory entry, for an empty file); the size last, also after a
+      failure for what was written and linked. Time stamps aren't changed.
+      Not tested yet: a full volume.
 5. **Later**: creating and deleting files, directories, time stamps (once
    modules can read the clock), FAT12 for floppy images, FAT32.
 
@@ -277,7 +288,7 @@ working if we stop there.
 | 1 | the line with label and cluster count, without partitions and with an MBR; a disk with something else on it (`--scratch`): no line, boot goes on |
 | 2 | `bin/fattest` (49 checks, run from `mods/startup` with `FAT=Output/qos_fat16.img`): `pattern.bin` whole and in pieces of 1, 7, 511, 512, 513, 2047, 2048, 2049, 4096 and 6000 bytes, the end, past the end, across a cluster; 8.3 names in any case; `docs/deeper/note.txt`; directories, their entries (no `.`/`..`); names that don't exist, paths through a file, leading, trailing and double slashes; writing refused. Results: 0 failed (also three at once on CPUs 1-3, twice); without a FAT disk 37 failed; with `pattern.bin`'s chain cut after 5 clusters (a free entry in both FATs) the 12 reads past the cut failed, no exception. `bin/ls` lists the FAT tree as `mdir` does. |
 | 3 | names as `mdir` shows them (`fattest`: the long name, its 8.3 name, `status` giving the long name, the root listing it; `bin/Hello` in `qos_fat16.img` has one too); still to do: a long name whose checksum is wrong shows the 8.3 name |
-| 4 | a temporary test in `mods/startup` (or a program `fattest`, like `fstest`) overwrites, grows by one byte, by one cluster, by many; `fsck.fat -n` clean afterwards and `mtype` shows the content; two programs writing different files at once |
+| 4 | `bin/fattest` on a fresh image (61 checks, 12 of them writing): overwriting, growing inside a cluster, across clusters, from a cluster's end, at a cluster boundary, an empty file growing, 100000 bytes in pieces of 4000, the long name's file; refused: a gap past the size, a directory, a missing file. Results: 0 failed; on the host `fsck.fat -n` clean (both FATs the same, no lost clusters) and every file copied out with `mcopy` equal to what was written; `motd` writes its counter on FAT. `fattest grow parN.bin N` three at once on CPUs 1-3 (60000 bytes each in pieces of 1500): 0 failed, files right, `fsck.fat` clean, twice; without the write lock 3 of 6 checks failed and `fsck.fat` found the FATs different and a chain longer than its file (two writers took the same free cluster). Still to do: a full volume. |
 
 ## Risks and open questions
 

@@ -14,9 +14,9 @@
 // The files are those of the first ATA disk (through the module ata);
 // without one the module isn't installed. Paths are "name" (the root) or
 // "directory/name": "bin/ls". If another ATA disk holds a FAT16 volume,
-// every file comes from that one instead (Docs/Fat16.md; reading only for
-// now): paths may then be deeper ("docs/deeper/note.txt") and are compared
-// without regard to case.
+// every file comes from that one instead (Docs/Fat16.md): paths may then
+// be deeper ("docs/deeper/note.txt") and are compared without regard to
+// case, and fs::write grows a file by clusters (no 65535-byte limit).
 
 #include <cstdint>
 #include <span>
