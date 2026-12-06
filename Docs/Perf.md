@@ -1,0 +1,207 @@
+# Performance counters: plan
+
+Every modern x86 core has counters that the hardware increments by itself:
+instructions retired, clock cycles, cache misses, mispredicted branches.
+Reading one costs a few cycles (`rdpmc`). With them QOS can measure what
+code really costs, instead of guessing. Examples: is a system call cheaper
+than a module call, and how long does an interrupt take to reach its
+handler? For an RTOS the second question matters most: the worst-case
+latencies have to be measured.
+
+Status: plan only (2026-12-06), nothing built yet.
+
+## Decisions for you
+
+Each comes with a recommendation; nothing below depends on deciding them
+today, except the first one before milestone 2.
+
+1. **Should `./run.sh` give QEMU `-cpu host,+invtsc` by default?**
+   QEMU only gives the guest a PMU (performance monitoring unit) with
+   `-cpu host`. Its default CPU model has none, so the module would only
+   print "no counters". `+invtsc` also marks the TSC as invariant, which
+   the clock reports (`Kernel.md`, Time). It changes some boot lines
+   ("NX yes"), so `Running.md` needs updating.
+   *Recommendation: yes, make it the default; `CPU=qemu64 ./run.sh` (or
+   similar) for the old model.*
+2. **Should programs be allowed to read the counters (`CR4.PCE`)?** Then a
+   program can measure itself with `rdpmc` without entering the kernel.
+   The cost: a program can time things very precisely, which is a known
+   way to learn about other programs (side channels). Linux allows it
+   by default for a program's own counters.
+   *Recommendation: yes for now; it can become a setting later.*
+3. **Only Intel for now?** AMD has counters too, but with other MSRs and
+   other event numbers. Your machine is Intel (i7-8700K).
+   *Recommendation: Intel only; on anything else the module says "no
+   counters" and loads anyway. An AMD part can come later behind the same
+   interface.*
+4. **Counters for each core or for each program?** The counters belong to
+   a core. Today one program runs per core, so the core's counters are the
+   program's counters, but only while it runs alone there. When a core
+   runs several tasks (scheduling), the counters must be saved and
+   restored on each switch.
+   *Recommendation: for each core now; for each program later, together
+   with scheduling.*
+
+## Why a module, plus one kernel function
+
+The counters live in a module `perf` (`Src/modules/perf/`, interface
+`qos/modules/perf.h`), not in QKernel:
+
+- modules run in ring 0, so they can write MSRs and `CR4` themselves
+- it is optional and specific to a CPU (Intel, a real or virtual PMU): a
+  module that finds nothing can say so and stay out of the way, and an AMD
+  module can replace it later
+- QKernel stays small
+
+The module can't do one thing on its own: **set up every core**. A
+module's `init` runs on the boot processor, but each core has its own
+counters and its own `CR4`. So QKernel gets one general function: run a
+function on every core and wait until all have done it. Linux calls
+this `smp_call_function`. It isn't specific to the counters: TLB
+shootdown (see `SMP.md`, risks) and the per-core timers need the same
+thing.
+
+## What the hardware has
+
+Intel's architectural performance monitoring, found with CPUID leaf `0xA`:
+
+- `EAX`: version (bits 0-7; 4 on the i7-8700K), number of general counters
+  (bits 8-15; 4 with Hyper-Threading, 8 without), their width (bits
+  16-23; 48), how many bits `EBX` has (bits 24-31)
+- `EBX`: a 1 bit means that architectural event is **not** there
+- `EDX`: number of fixed counters (bits 0-4; 3), their width (bits 5-12)
+
+Three **fixed counters**, each counting one thing:
+
+| Counter | Counts | MSR | `rdpmc` ECX |
+|---|---|---|---|
+| fixed 0 | instructions retired | `IA32_FIXED_CTR0` `0x309` | `0x40000000` |
+| fixed 1 | core cycles (changes with the clock speed) | `IA32_FIXED_CTR1` `0x30A` | `0x40000001` |
+| fixed 2 | reference cycles (the TSC's rate) | `IA32_FIXED_CTR2` `0x30B` | `0x40000002` |
+
+**General counters** `IA32_PMC0..n` (`0xC1`..., `rdpmc` ECX = n) count the
+event chosen in their `IA32_PERFEVTSEL0..n` (`0x186`...): event number in
+bits 0-7, unit mask in bits 8-15, count in ring 3 (bit 16, `USR`), in
+ring 0 (bit 17, `OS`), enable (bit 22, `EN`). The architectural events
+(the same on every Intel CPU that has them):
+
+| Event | Number / unit mask |
+|---|---|
+| core cycles | `0x3C` / `0x00` |
+| instructions retired | `0xC0` / `0x00` |
+| reference cycles | `0x3C` / `0x01` |
+| last-level cache references | `0x2E` / `0x4F` |
+| last-level cache misses | `0x2E` / `0x41` |
+| branch instructions retired | `0xC4` / `0x00` |
+| branch mispredictions retired | `0xC5` / `0x00` |
+
+Switching on:
+
+- `IA32_FIXED_CTR_CTRL` (`0x38D`): 4 bits per fixed counter: count in
+  ring 0 (bit 0), ring 3 (bit 1), interrupt on overflow (bit 3). `0x333`
+  counts all three in both rings, without interrupts.
+- `IA32_PERF_GLOBAL_CTRL` (`0x38F`, version 2 and up): the master switch,
+  bit n for general counter n, bits 32-34 for the fixed counters.
+- `CR4.PCE` (bit 8): `rdpmc` allowed in ring 3.
+
+48-bit counters at 3.7 GHz overflow after about 21 hours: no overflow
+interrupt is needed to measure something short; a long measurement takes
+the difference modulo 2^48.
+
+## Milestones
+
+Each one is small, ends in something visible at boot, and leaves the
+system working if we stop there.
+
+1. **Run a function on every core** (QKernel). See below.
+2. **The module `perf` switches the fixed counters on** on every core;
+   one boot line.
+3. **Programs read them**: `perf::read()` with `rdpmc`, and `bin/perftest`
+   measures what things cost.
+4. **Choosing events** for the general counters (cache misses, branch
+   mispredictions) through an export.
+5. Later, with scheduling: counters for each program (saved and restored
+   on a switch), and the RTOS latency measurements (interrupt to
+   handler, event published to the waiting program woken).
+
+## Steps
+
+1. **`cpu::run_on_all(function, argument)`** (QKernel, `cpu.cpp`;
+   exported to modules as `MODULES_ONLY`, in QKernel's module `modules`
+   or a new one, `cpus`)
+    - Runs `function(argument)` on the calling core, then sends every
+      other running core an IPI on a new vector `apic::CALL_VECTOR`
+      (`0x34`, next to `WAKE_VECTOR`), and waits until each has run it
+      (a counter that every core increments when done).
+    - The handler runs the function with interrupts off, on whatever
+      that core was doing: idle in `cpu::serve`, or a program in ring 3
+      (that is the difference from `cpu::run_on`, which only reaches an
+      idle AP).
+    - One call at a time (a lock): two cores calling it at once, each
+      waiting with interrupts off for the other, would never finish.
+    - **To fix first:** `EVENT_WAIT` on an AP polls with interrupts off
+      (system calls run with `IF = 0`), for up to 30 s in `bin/typing`. An
+      IPI waits that long. The wait loop must allow interrupts (`sti;
+      pause; cli`): nothing else reaches an AP anyway.
+    - Visible: a temporary test in `mods/startup` that runs a function
+      printing "CPU n" on every core, once with all APs idle and once with
+      `bin/typing` waiting on one of them.
+2. **The module `perf`**
+    - `init`: CPUID leaf `0xA` (version at least 2, at least 3 fixed
+      counters), else the line "perf: no counters" and nothing else.
+      Then `cpu::run_on_all` with a function that writes
+      `IA32_FIXED_CTR_CTRL = 0x333`, sets the fixed counters' bits in
+      `IA32_PERF_GLOBAL_CTRL` and sets `CR4.PCE`.
+    - Boot line: `perf: v4, 4 counters x 48 bits, 3 fixed x 48 bits`.
+    - Export `perf::info()`: what CPUID reported.
+    - A `#GP` from `wrmsr` (an MSR that isn't there) would halt the core:
+      only write what CPUID promised.
+3. **Reading, and `bin/perftest`**
+    - `qos/modules/perf.h`: `struct Counts { instructions, cycles,
+      reference_cycles }` and an inline `perf::read()` with three
+      `rdpmc`s (no module call: the header's inline code runs in the
+      program).
+    - `bin/perftest` measures a million times each, and prints cycles and
+      instructions per call:
+        - an empty loop (the cost of measuring)
+        - an empty system call (a temporary one, or `EVENT_RECEIVE` on an
+          empty mailbox)
+        - a module call (`testmod::add`)
+        - reading the clock in the kernel, once programs can (`Kernel.md`,
+          Time)
+    - This answers the question from the time discussion: system call or
+      module call, which is faster, and by how much.
+4. **Choosing events**
+    - Export `perf::select(counter, event, unit_mask)` (`MODULES_ONLY` or
+      for programs: decision 2) writes `IA32_PERFEVTSELn` on the calling
+      core (the program's own core) and switches the counter on in
+      `IA32_PERF_GLOBAL_CTRL`.
+    - `perf::read_counter(n)`: `rdpmc` with `n`.
+    - Constants for the architectural events in `qos/modules/perf.h`.
+    - `bin/perftest -e cache-misses` or similar.
+
+## Testing
+
+| Milestone | How |
+|---|---|
+| 1 | "CPU n" from every core, also from the AP that runs `bin/typing` |
+| 2 | the boot line with `-cpu host`; "perf: no counters" with QEMU's default model and under TCG; boot goes on either way |
+| 3 | `bin/perftest`: the empty loop costs a few instructions per iteration; instructions per system call are the same in every run (cycles vary) |
+| 4 | a loop over a 64MB buffer has many last-level cache misses, one over 4KB almost none |
+
+## Risks and open questions
+
+- **QEMU's model**: whether `-cpu host` gives the guest the PMU by default
+  (QEMU's `pmu` property) is to be confirmed in milestone 2. KVM allows it
+  on this machine (`/sys/module/kvm/parameters/enable_pmu` is `Y`).
+- **A virtual PMU counts a little extra**: under KVM the counters also
+  count some of the hypervisor's work for the guest; numbers are for
+  comparing, not exact.
+- **Cycles vs. reference cycles**: core cycles change with the clock
+  speed (turbo, power saving), reference cycles don't. For "how long",
+  use reference cycles or the TSC; for "how much work", instructions and
+  core cycles.
+- **`rdpmc` doesn't wait** for earlier instructions to finish. Precise
+  measurements of a few instructions need `lfence` before and after it.
+- **Hyper-Threading**: with it on, general counters 4-7 belong to the
+  other thread of the core; CPUID reports 4.
