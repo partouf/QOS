@@ -11,8 +11,6 @@ using namespace std::literals;
 // Internal to this file
 namespace qos::files::detail {
 
-constexpr std::uint32_t BUFFER_SIZE = 128 * 1024;	// the largest program or module QKernel loads
-
 // The exports of the module fs QKernel calls (the byte-span forms: the
 // inline overloads in fs.h are for code linked against libfs.so)
 using Read = std::uint32_t(std::string_view path, std::uint32_t offset, std::span<char> buffer);
@@ -23,7 +21,7 @@ Read *read;
 Entry *entry;
 Status *status;
 
-alignas(16) char buffer[BUFFER_SIZE];	// ELF headers are read in place: aligned
+alignas(16) char buffer[WHOLE_MAX];	// ELF headers are read in place: aligned
 
 bool find_exports()
 {
@@ -64,12 +62,18 @@ QOS_CALL bool entry(const std::string_view directory, const std::uint32_t index,
 	return find_exports() && detail::entry(directory, index, bytes_of(entry));
 }
 
+QOS_CALL std::uint32_t read(const std::string_view path, const std::uint32_t offset, const std::span<char> buffer)
+{
+	return find_exports() ? detail::read(path, offset, buffer) : ::fs::NO_SIZE;
+}
+
 QOS_CALL std::span<const char> read_whole(const std::string_view path)
 {
-	if (!find_exports()) {
-		return {};
+	::fs::Entry entry;
+	if (!find_exports() || !detail::status(path, bytes_of(entry)) || entry.size > WHOLE_MAX) {
+		return {};	// not cut off at the buffer's end: refused
 	}
-	const auto size = detail::read(path, 0, std::span<char>{buffer, BUFFER_SIZE});
+	const auto size = detail::read(path, 0, std::span<char>{buffer, WHOLE_MAX});
 	if (size == ::fs::NO_SIZE) {
 		return {};
 	}

@@ -4,14 +4,18 @@
 //
 //   qos::program::Program program;
 //   qos::program::Failure failure;
-//   if (qos::program::load(image, size, "bin/ls"sv, arguments, program, failure)) {
+//   if (qos::program::load(source, "bin/ls"sv, arguments, program, failure)) {
 //       const auto code = qos::program::run(program);
 //       qos::program::unload(program);
 //   }
 //
-// load() takes a 32-bit i386 ELF executable from memory, creates an
-// address space for it, maps every PT_LOAD segment at its address (pages
-// zeroed, file bytes copied, the rest stays zero: .bss), makes segments
+// load() reads a 32-bit i386 ELF executable from a Source (the file on
+// the disk, run_program.cpp) a piece at a time: the ELF header, the
+// program headers (at most MAX_PROGRAM_HEADERS), then each segment
+// straight into its pages, so no buffer holds the whole file and its size
+// is not limited. It creates an address space for it, maps every PT_LOAD
+// segment at its address (pages zeroed, the file's bytes read in, the
+// rest stays zero: .bss), makes segments
 // without PF_W read-only, and maps a stack below STACK_TOP. Every value
 // from the file is checked: segments must lie in the user range and in
 // the file. Segments must not share pages (user.ld aligns them).
@@ -59,6 +63,20 @@ static_assert(STACK_TOP - limits::DEFAULTS.stack.maximum >= HEAP_END, "the large
 static_assert(limits::DEFAULTS.data.current == HEAP_END - HEAP_START);
 static_assert(limits::DEFAULTS.address_space.current == paging::USER_END - paging::USER_START);
 
+constexpr std::uint32_t MAX_PROGRAM_HEADERS = 16;	// user.ld makes 4
+
+// Where load() reads a program from
+class Source {
+public:
+	// The file's size in bytes
+	virtual std::uint32_t size() const = 0;
+	// Exactly into.size() bytes from offset into into; false if not
+	virtual bool read(std::uint32_t offset, std::span<char> into) const = 0;
+
+protected:
+	~Source() = default;	// not deleted through Source
+};
+
 struct Program {
 	paging::Space space;
 	std::uintptr_t entry;
@@ -76,16 +94,18 @@ struct Failure {
 	// The name and arguments don't fit (qos::arguments::MAX_BYTES,
 	// MAX_COUNT)
 	bool arguments_too_big;
+	// The source couldn't be read (a disk error, or shorter than it said)
+	bool read_failed;
 
 	constexpr std::string_view unresolved_import() const { return import.view(); }
 };
 
-// False if the image isn't a valid program, an import can't be resolved
-// (failure names it), the arguments are too big (failure says so) or
-// memory runs out; then nothing is left allocated. name and arguments are
-// copied onto the program's stack.
-QOS_CALL bool load(const void *image, std::uint32_t size, std::string_view name,
-	std::span<const std::string_view> arguments, Program &program, Failure &failure);
+// False if the source isn't a valid program, can't be read (failure says
+// so), an import can't be resolved (failure names it), the arguments are
+// too big (failure says so) or memory runs out; then nothing is left
+// allocated. name and arguments are copied onto the program's stack.
+QOS_CALL bool load(const Source &source, std::string_view name, std::span<const std::string_view> arguments,
+	Program &program, Failure &failure);
 
 // Run it in ring 3 until it exits; returns its exit code
 QOS_CALL std::uint32_t run(Program &program);

@@ -4,7 +4,8 @@
 #   cmake -S DIR -B BUILD -G Ninja -DCMAKE_TOOLCHAIN_FILE=/opt/git/qos/cmake/qos-toolchain.cmake
 #
 # Like a cross toolchain with its own C library: every compile gets
-# picolibc as the system's C headers (the sysroot Output/picolibc) and
+# picolibc and the ports (./ports.sh) as the system's headers and
+# libraries (the sysroot Output/picolibc, CMAKE_SYSROOT) and
 # QOS's headers (Src/user/include, libstdc++'s target headers for picolibc
 # in third_party/libstdc++, the qos/ headers, {fmt}) as standard include
 # directories, and every link the start code and libraries, the way gcc
@@ -46,20 +47,30 @@ find_program(CMAKE_STRIP NAMES strip REQUIRED)
 # The compiler checks only compile: their test programs aren't QOS programs
 set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
 
+# picolibc and the ports (./ports.sh) installed in usr/: --sysroot for the
+# compiler, and find_package / find_library / find_path search only there
+# (programs, such as tools a build runs, on the build machine)
+set(CMAKE_SYSROOT "${QOS_OUTPUT}/picolibc")
+list(APPEND CMAKE_SYSTEM_PREFIX_PATH /usr)	# Generic has none: /usr in the sysroot
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
+
 # See tools/cxxflags.sh for why each one
 set(QOS_CODE_FLAGS "-m32 -march=i686 -Os -mpreferred-stack-boundary=2 -masm=intel -nostdlib -fno-builtin \
 -fno-asynchronous-unwind-tables -fno-pic -fno-stack-protector -fcf-protection=none -fno-ident \
--fvisibility=hidden --param=min-pagesize=0 -ffunction-sections -fdata-sections \
---sysroot=${QOS_OUTPUT}/picolibc")
+-fvisibility=hidden --param=min-pagesize=0 -ffunction-sections -fdata-sections")
 set(CMAKE_C_FLAGS_INIT "${QOS_CODE_FLAGS}")
 set(CMAKE_CXX_FLAGS_INIT "${QOS_CODE_FLAGS} -fno-exceptions -fno-rtti -fno-threadsafe-statics -std=c++26")
-# -Os is in the flags above; the build types only add -g (Debug, RelWithDebInfo)
+# -Os is in the flags above; the build types only add -g and -DNDEBUG, no
+# optimisation level. Set in the cache, since CMake adds its own (-O3, -O2)
+# to any *_INIT; -DCMAKE_C_FLAGS_RELEASE=... still overrides them.
 foreach(language C CXX)
-	foreach(type DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
-		set(CMAKE_${language}_FLAGS_${type}_INIT "")
-	endforeach()
-	set(CMAKE_${language}_FLAGS_DEBUG_INIT "-g")
-	set(CMAKE_${language}_FLAGS_RELWITHDEBINFO_INIT "-g")
+	set(CMAKE_${language}_FLAGS_DEBUG "-g" CACHE STRING "")
+	set(CMAKE_${language}_FLAGS_RELEASE "-DNDEBUG" CACHE STRING "")
+	set(CMAKE_${language}_FLAGS_RELWITHDEBINFO "-g -DNDEBUG" CACHE STRING "")
+	set(CMAKE_${language}_FLAGS_MINSIZEREL "-DNDEBUG" CACHE STRING "")
 	# QOS's headers ahead of gcc's (<filesystem>, libstdc++'s target headers)
 	set(CMAKE_${language}_STANDARD_INCLUDE_DIRECTORIES "${QOS_ROOT}/Src/user/include"
 		"${QOS_ROOT}/third_party/libstdc++" "${QOS_ROOT}/Src/cpp/include" "${QOS_ROOT}/third_party/fmt/include")
@@ -87,5 +98,5 @@ foreach(module channels fs testmod ata modules serial acpi)
 endforeach()
 foreach(language C CXX)
 	set(CMAKE_${language}_LINK_EXECUTABLE
-		"<CMAKE_LINKER> -m elf_i386 -T ${QOS_ROOT}/Src/user/user.ld --gc-sections --no-dynamic-linker -z now --hash-style=sysv -u _start -Map <TARGET>.map -L${QOS_OUTPUT} <LINK_FLAGS> <OBJECTS> -o <TARGET> --as-needed <LINK_LIBRARIES> ${QOS_SYSTEM_LIBRARIES}")
+		"<CMAKE_LINKER> -m elf_i386 -T ${QOS_ROOT}/Src/user/user.ld --gc-sections --no-dynamic-linker -z now --hash-style=sysv -u _start -Map <TARGET>.map -L${QOS_OUTPUT} -L${CMAKE_SYSROOT}/usr/lib <LINK_FLAGS> <OBJECTS> -o <TARGET> --as-needed <LINK_LIBRARIES> ${QOS_SYSTEM_LIBRARIES}")
 endforeach()

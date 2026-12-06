@@ -251,10 +251,8 @@ void write_arguments(const std::string_view name, const std::span<const std::str
 }
 
 // Everything except creating the space; runs with the program's space active
-bool load_into(const std::uint8_t *image, const std::uint32_t size, const elf::Header &header, Failure &failure)
+bool load_into(const Source &source, const elf::ProgramHeader *headers, const elf::Header &header, Failure &failure)
 {
-	const auto *headers = reinterpret_cast<const elf::ProgramHeader *>(image + header.phoff);
-
 	for (std::uint32_t i = 0; i < header.phnum; ++i) {
 		const auto &segment = headers[i];
 		if (segment.type != elf::PT_LOAD || segment.memsz == 0) {
@@ -262,13 +260,18 @@ bool load_into(const std::uint8_t *image, const std::uint32_t size, const elf::H
 		}
 		const std::uint64_t end = std::uint64_t{segment.vaddr} + segment.memsz;
 		if (segment.filesz > segment.memsz
-			|| std::uint64_t{segment.offset} + segment.filesz > size
+			|| std::uint64_t{segment.offset} + segment.filesz > source.size()
 			|| !in_user_range(segment.vaddr, end)
 			|| (segment.vaddr < HEAP_END && end > HEAP_START)	// in the heap area
 			|| !map_zeroed(segment.vaddr, end)) {
 			return false;
 		}
-		memcpy(reinterpret_cast<void *>(segment.vaddr), image + segment.offset, segment.filesz);
+		// straight into its pages (mapped writable until the end of the load)
+		if (segment.filesz > 0
+			&& !source.read(segment.offset, std::span<char>{reinterpret_cast<char *>(segment.vaddr), segment.filesz})) {
+			failure.read_failed = true;
+			return false;
+		}
 	}
 
 	// imports are written into the GOT, which is in a read-only segment
@@ -336,17 +339,27 @@ using namespace qos::program::detail;
 
 namespace qos::program {
 
-QOS_CALL bool load(const void *image, const std::uint32_t size, const std::string_view name,
-	const std::span<const std::string_view> arguments, Program &program, Failure &failure)
+QOS_CALL bool load(const Source &source, const std::string_view name, const std::span<const std::string_view> arguments,
+	Program &program, Failure &failure)
 {
 	failure.import.length = 0;
+	failure.read_failed = false;
 	failure.arguments_too_big = arguments.size() > qos::arguments::MAX_COUNT
 		|| arguments_size(name, arguments) > qos::arguments::MAX_BYTES;
-	if (failure.arguments_too_big || size < sizeof(elf::Header)) {
+	if (failure.arguments_too_big || source.size() < sizeof(elf::Header)) {
 		return false;
 	}
-	const auto &header = *static_cast<const elf::Header *>(image);
-	if (!valid_header(header, size)) {
+	elf::Header header;
+	if (!source.read(0, std::span<char>{reinterpret_cast<char *>(&header), sizeof(header)})) {
+		failure.read_failed = true;
+		return false;
+	}
+	if (!valid_header(header, source.size()) || header.phnum > MAX_PROGRAM_HEADERS) {
+		return false;
+	}
+	elf::ProgramHeader headers[MAX_PROGRAM_HEADERS];
+	if (!source.read(header.phoff, std::span<char>{reinterpret_cast<char *>(headers), header.phnum * sizeof(elf::ProgramHeader)})) {
+		failure.read_failed = true;
 		return false;
 	}
 
@@ -357,7 +370,7 @@ QOS_CALL bool load(const void *image, const std::uint32_t size, const std::strin
 	const auto previous = paging::active_space();
 	paging::activate(space);
 	std::uintptr_t stack_top = STACK_TOP;
-	const bool loaded = load_into(static_cast<const std::uint8_t *>(image), size, header, failure);
+	const bool loaded = load_into(source, headers, header, failure);
 	if (loaded) {
 		write_arguments(name, arguments, stack_top);
 	}
