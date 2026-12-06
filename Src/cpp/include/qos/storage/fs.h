@@ -9,6 +9,10 @@
 // Sectors are numbered from 1, like the BIOS CHS sector numbers.
 //
 // All structures are packed: 16-bit fields sit at odd offsets.
+//
+// A file is one run of sectors, exactly as many as its size needs (its
+// span, calculated: FileEntry::span()); an empty file has none, and its
+// sector is only where it starts growing.
 
 #include "qos/string.h"
 
@@ -27,6 +31,7 @@ constexpr std::size_t NAME_LENGTH = 12;	// file names: zero padded, not zero ter
 constexpr std::size_t DIR_NAME_LENGTH = 14;	// directory names, likewise
 constexpr std::size_t MAX_DIRECTORIES = 25;	// in the VDIR table, plus the root directory
 constexpr std::size_t MAX_FILES = 25;		// per file table
+constexpr std::uint32_t MAX_SECTOR = 0xFFFF;	// sector numbers are 16 bits (disks up to 32MB)
 
 // The attribute byte of a file entry: flags, except for the special value
 // ATTR_CORE. Bits without a name are reserved (0).
@@ -57,12 +62,14 @@ struct [[gnu::packed]] FileEntry {
 	char name[NAME_LENGTH];
 	std::uint8_t attributes;
 	std::uint16_t sector;			// first sector of the file
-	std::uint8_t span;			// number of sectors
-	std::uint16_t offset;			// "offset" (BEG in root.asm), always 0 so far
-	std::uint16_t size;			// size in bytes
+	std::uint8_t reserved;			// 0 (was the span: now calculated, span())
+	std::uint32_t size;			// in bytes
 
 	// the name without its zero padding
 	constexpr std::string_view name_view() const { return {name, qos::strnlen(name, sizeof(name))}; }
+
+	// the sectors it takes (a shift: SECTOR_SIZE is a power of two)
+	constexpr std::uint32_t span() const { return size / SECTOR_SIZE + (size % SECTOR_SIZE != 0 ? 1 : 0); }
 };
 
 // A directory's file table (sector 3 for the root directory)
@@ -82,9 +89,8 @@ static_assert(offsetof(VdirTable, directories) == 12);
 static_assert(sizeof(FileEntry) == 20);
 static_assert(offsetof(FileEntry, attributes) == 12);
 static_assert(offsetof(FileEntry, sector) == 13);
-static_assert(offsetof(FileEntry, span) == 15);
-static_assert(offsetof(FileEntry, offset) == 16);
-static_assert(offsetof(FileEntry, size) == 18);
+static_assert(offsetof(FileEntry, reserved) == 15);
+static_assert(offsetof(FileEntry, size) == 16);
 
 static_assert(sizeof(FileTable) == SECTOR_SIZE);
 static_assert(offsetof(FileTable, files) == 12);

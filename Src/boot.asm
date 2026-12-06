@@ -131,16 +131,14 @@ LOADCORE:
 	POP SI
 
 	; assume SI points to File-ID
-	ADD SI, FS_FILE_ENTRY.sector	; goto sector number
+	MOV CX, [SI + FS_FILE_ENTRY.sector]	; CL = sector, CH = cylinder 0
 
-	LODSW			; Load Sector number at SI (word) to AX
-	MOV CX, AX		; CX=AX
-
-	LODSB			; Load Sector span at SI (byte) to AL
-	MOV BL, AL
-
-	LODSW			; Load File Begin
-	MOV DX, AX
+	; sectors = (size + 511) / 512: QCore is below 64KB, so the low word
+	; is enough, and the shift by 9 is AH shifted by 1
+	MOV AX, [SI + FS_FILE_ENTRY.size]
+	ADD AX, 511
+	MOV BL, AH
+	SHR BL, 1
 
 
 	MOV AX, SEGMENT_STAGE1

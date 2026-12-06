@@ -11,7 +11,7 @@ using namespace std::literals;
 // Internal to this file
 namespace qos::files::detail {
 
-constexpr std::uint32_t BUFFER_SIZE = 65536;	// a QOS file is at most 65535 bytes
+constexpr std::uint32_t BUFFER_SIZE = 128 * 1024;	// the largest program or module QKernel loads
 
 // The exports of the module fs QKernel calls (the byte-span forms: the
 // inline overloads in fs.h are for code linked against libfs.so)

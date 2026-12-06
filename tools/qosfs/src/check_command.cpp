@@ -60,17 +60,15 @@ public:
 			error(std::format("{}: first sector 0", path));
 			return;
 		}
-		if (file.size > file.span * SECTOR_SIZE) {
-			error(std::format("{}: {} bytes don't fit in {} sectors", path, file.size, file.span));
-		}
-		if (!image_.contains(file.sector, std::max<std::uint32_t>(file.span, 1))) {
+		if (!image_.contains(file.sector, std::max<std::uint32_t>(file.span(), 1))) {
 			error(std::format("{}: sectors {}..{} are outside the image ({} sectors)", path, file.sector,
-				file.sector + file.span - 1, image_.sector_count()));
+				file.sector + std::max<std::uint32_t>(file.span(), 1) - 1, image_.sector_count()));
+			return;
 		}
-		if (file.offset != 0) {
-			note(std::format("{}: offset {} (always 0 so far)", path, file.offset));
+		if (file.reserved != 0) {
+			note(std::format("{}: reserved byte {} (0 so far)", path, file.reserved));
 		}
-		claim(file.sector, file.span, path, file.core());
+		claim(file.sector, file.span(), path, file.core());
 	}
 
 private:

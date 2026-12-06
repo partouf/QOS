@@ -42,9 +42,8 @@ struc FS_FILE_ENTRY
 	.name:			resb FS_NAME_LENGTH
 	.attributes:		resb 1
 	.sector:		resw 1		; first sector of the file
-	.span:			resb 1		; number of sectors
-	.offset:		resw 1		; always 0 so far
-	.size:			resw 1		; size in bytes
+	.reserved:		resb 1		; 0 (was the span: sectors = size rounded up to 512)
+	.size:			resd 1		; size in bytes
 endstruc
 
 ; File table header (sector 3 for the root directory)
@@ -59,18 +58,16 @@ endstruc
 ; Writing the root table's core files (root.asm); every other entry is
 ; written by tools/qosfs
 ;
-;   FS_FILE 'name', attributes, sector, span, offset, size
+;   FS_FILE 'name', attributes, sector, size
 ;
 ; istruc pads the name with zeros and fails if it is longer than 12 bytes.
 ;------------------------
-%macro FS_FILE 6
+%macro FS_FILE 4
 	istruc FS_FILE_ENTRY
 		at FS_FILE_ENTRY.name,		DB %1
 		at FS_FILE_ENTRY.attributes,	DB %2
 		at FS_FILE_ENTRY.sector,	DW %3
-		at FS_FILE_ENTRY.span,		DB %4
-		at FS_FILE_ENTRY.offset,	DW %5
-		at FS_FILE_ENTRY.size,		DW %6
+		at FS_FILE_ENTRY.size,		DD %4
 	iend
 %endmacro
 

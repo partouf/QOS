@@ -12,9 +12,8 @@ constexpr std::size_t DIR_TABLE_SECTOR = 14;
 constexpr std::size_t DIR_OPTIONS = 16;
 constexpr std::size_t FILE_ATTRIBUTES = 12;
 constexpr std::size_t FILE_SECTOR = 13;
-constexpr std::size_t FILE_SPAN = 15;
-constexpr std::size_t FILE_OFFSET = 16;
-constexpr std::size_t FILE_SIZE = 18;
+constexpr std::size_t FILE_RESERVED = 15;
+constexpr std::size_t FILE_SIZE = 16;
 
 std::uint16_t get16(std::span<const unsigned char> bytes, std::size_t at)
 {
@@ -25,6 +24,17 @@ void put16(std::span<unsigned char> bytes, std::size_t at, std::uint16_t value)
 {
 	bytes[at] = static_cast<unsigned char>(value & 0xFF);
 	bytes[at + 1] = static_cast<unsigned char>(value >> 8);
+}
+
+std::uint32_t get32(std::span<const unsigned char> bytes, std::size_t at)
+{
+	return get16(bytes, at) | (std::uint32_t{get16(bytes, at + 2)} << 16);
+}
+
+void put32(std::span<unsigned char> bytes, std::size_t at, std::uint32_t value)
+{
+	put16(bytes, at, static_cast<std::uint16_t>(value & 0xFFFF));
+	put16(bytes, at + 2, static_cast<std::uint16_t>(value >> 16));
 }
 
 std::string get_name(std::span<const unsigned char> field)
@@ -120,9 +130,8 @@ FileTable decode_file_table(std::uint16_t number, std::span<const unsigned char>
 		entry.name = get_name(bytes.first(NAME_LENGTH));
 		entry.attributes = bytes[FILE_ATTRIBUTES];
 		entry.sector = get16(bytes, FILE_SECTOR);
-		entry.span = bytes[FILE_SPAN];
-		entry.offset = get16(bytes, FILE_OFFSET);
-		entry.size = get16(bytes, FILE_SIZE);
+		entry.reserved = bytes[FILE_RESERVED];
+		entry.size = get32(bytes, FILE_SIZE);
 		table.files.push_back(std::move(entry));
 	}
 	return table;
@@ -162,9 +171,8 @@ void encode_file_table(const FileTable &table, std::span<unsigned char> sector)
 		put_name(bytes.first(NAME_LENGTH), entry.name);
 		bytes[FILE_ATTRIBUTES] = entry.attributes;
 		put16(bytes, FILE_SECTOR, entry.sector);
-		bytes[FILE_SPAN] = entry.span;
-		put16(bytes, FILE_OFFSET, entry.offset);
-		put16(bytes, FILE_SIZE, entry.size);
+		bytes[FILE_RESERVED] = entry.reserved;
+		put32(bytes, FILE_SIZE, entry.size);
 	}
 }
 

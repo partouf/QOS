@@ -1,6 +1,6 @@
 // fstest: tests fs::write on etc/fstest.dat (Src/fstest.dat: 600 bytes, 30
 // lines "fstest data line NN", 2 sectors: past 1024 bytes it moves to a
-// bigger run, up to 65535 bytes). Keeps its own copy of what the file
+// bigger run when the sectors after it are taken, and past 64KB). Keeps its own copy of what the file
 // should hold and compares the whole file and its size after every write.
 // Then fs::create and fs::remove. Prints every check that fails and a
 // summary; exits with the number of failures.
@@ -23,7 +23,7 @@ namespace fstest::detail {
 
 constexpr std::string_view PATH = "etc/fstest.dat";
 constexpr std::uint32_t SECTORS_SIZE = 1024;	// the 2 sectors it has at first
-constexpr std::uint32_t MAX_SIZE = 65535;	// what a QOS file can hold
+constexpr std::uint32_t MAX_SIZE = 70030;	// the largest the test makes it
 
 std::uint32_t checks;
 std::uint32_t failures;
@@ -112,7 +112,7 @@ void test_create_remove()
 	check("not executable"sv, fs::status("etc/new.txt"sv, entry) && (entry.flags & fs::EXECUTABLE) == 0);
 	check("write and read it"sv, fs::write("etc/new.txt"sv, 0, std::span<const char>{"made by QOS\n", 12}) == 12
 		&& reads_as("etc/new.txt"sv, "made by QOS\n"sv));
-	check("grow it past its sector (it moves)"sv,
+	check("grow it past its sector"sv,
 		fs::write("etc/new.txt"sv, 12, std::span<const char>{lots(2000, 'a'), 2000}) == 2000 && fs::size("etc/new.txt"sv) == 2012);
 	check("create it again: refused"sv, !fs::create("etc/new.txt"sv));
 	check("12 characters"sv, fs::create("twelve_chars"sv) && fs::exists("twelve_chars"sv));
@@ -178,8 +178,7 @@ int main()
 	write_check("both sectors at once"sv, 0, std::string_view{lots(SECTORS_SIZE, 'a'), SECTORS_SIZE}, SECTORS_SIZE);
 	write_check("past its 2 sectors: it moves"sv, 1020, "abcdefghij"sv, 10);
 	write_check("much further: it moves again"sv, 1030, std::string_view{lots(9000, 'm'), 9000}, 9000);
-	write_check("up to the limit: cut off at 65535"sv, 10030, std::string_view{lots(60000, 'z'), 60000}, MAX_SIZE - 10030);
-	write_check("nothing past 65535"sv, MAX_SIZE, "x"sv, 0);
+	write_check("past 64KB"sv, 10030, std::string_view{lots(60000, 'z'), 60000}, 60000);
 	write_check("overwrite after the moves"sv, 5, "moved"sv, 5);
 
 	check("core file refused"sv, fs::write("QKernel"sv, 0, std::span<const char>{"x", 1}) == fs::NO_SIZE);

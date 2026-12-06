@@ -61,14 +61,14 @@ echo QKernel
 build_kernel
 
 # QKernel follows QCore2 on the disk. Stage 2 reads it through BiosDisk,
-# across tracks and heads; the QOS format's 16-bit size field limits it
-# to 65535 bytes.
+# across tracks and heads, to 1MB; with its .bss it must end below the
+# boot files at 2MB (qkernel.ld checks that, this only the file).
 QKERNEL_SECTOR=$((QCORE2_SECTOR + QCORE2_SECTORS))
 sectors qkernel
 QKERNEL_SIZE=$size; QKERNEL_SECTORS=$count
 echo "  QKernel: $QKERNEL_SIZE bytes, $QKERNEL_SECTORS sectors from sector $QKERNEL_SECTOR"
-if [ "$QKERNEL_SIZE" -gt 65535 ]; then
-	echo "error: QKernel is $QKERNEL_SIZE bytes, the QOS format allows 65535" >&2
+if [ "$QKERNEL_SIZE" -gt 1048576 ]; then
+	echo "error: QKernel is $QKERNEL_SIZE bytes, it must fit below the boot files (1MB)" >&2
 	exit 1
 fi
 
@@ -109,7 +109,7 @@ fi
 # mods get their tables right after QKernel), then the files, each in the
 # next free sectors (--grow: qos.img is exactly as long as it needs to be).
 # qosfs checks names (12 characters, directories 14), 25 entries per
-# table and 65535 bytes per file.
+# table and 65535 sectors on the disk.
 echo Files
 DIRECTORIES="bin mods etc"
 qosfs_run Output/qos.img mkdir $DIRECTORIES --grow

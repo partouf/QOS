@@ -24,7 +24,7 @@ description: Test a change to QOS (kernel, module, program, boot code) by buildi
    - **A fresh image without a full build:** every `./compile.sh` keeps a copy of both images in `Output/reference/`. Start again from it with `cp Output/reference/qos.img Output/reference/floppy.img Output/`, then `./build.sh PART` for what changed since. Never copy `qos.img` over `floppy.img` (`floppy.img` is padded to 1.44MB, `qos.img` isn't: the disk would shrink). A full build with temporary test code in it: `TEST_BUILD=1 ./compile.sh`, so the reference stays clean.
    - The normal boot ends with `bin/typing`, which waits 30 s for a key (then goes on); `KEYS="h i ret"` types keys before the screenshot (`spc`, `backspace`, `esc`, `shift-a`: QEMU `sendkey` names), e.g. to play it; `-smp 2`, `-cpu host` (NX, TSC-deadline) or `-cpu qemu64,-apic` go after the options.
    - "no screenshot: QEMU stopped early" is usually a triple fault.
-   - Test programs report their own result: `evtest: 0x21 checks, 0x00 failed`, `fstest: 0x25 checks, 0x00 failed`. Run `evtest` twice in a row to check that a program's topics are removed when it ends.
+   - Test programs report their own result: `evtest: 0x21 checks, 0x00 failed`, `fstest: 0x24 checks, 0x00 failed`. Run `evtest` twice in a row to check that a program's topics are removed when it ends.
 
 4. **Test images without rebuilding:** `Output/qosfs/qosfs copy.img rm mods/fs`, `... put file etc/name`, `... cat etc/motd.txt`, `... check`.
 

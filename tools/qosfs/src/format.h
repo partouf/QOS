@@ -11,11 +11,11 @@
 //   sector 3  root directory file table
 //   a file table: count (1 byte), 11 reserved bytes, then up to 25 file
 //             records of 20 bytes: name (12), attributes (1), first
-//             sector (2), span in sectors (1), offset (2, always 0), size
-//             in bytes (2)
+//             sector (2), reserved (1, 0), size in bytes (4)
 // Names are zero padded, not zero terminated at full length. A file is
-// one contiguous run of sectors, at most 65535 bytes. One level of
-// directories.
+// one contiguous run of sectors, as many as its size needs (span(),
+// calculated; an empty file has none: its sector is where it starts
+// growing). One level of directories.
 //
 // The structs here are the decoded form: decode/encode read and write
 // the fields byte by byte, little-endian, so nothing depends on the
@@ -45,8 +45,7 @@ constexpr std::size_t MAX_FILES = 25;		// per file table
 constexpr std::size_t HEADER_SIZE = 12;
 constexpr std::size_t RESERVED_SIZE = 11;
 constexpr std::size_t RECORD_SIZE = 20;
-constexpr std::uint32_t MAX_FILE_SIZE = 0xFFFF;
-constexpr std::uint32_t MAX_SPAN = 0xFF;
+constexpr std::uint32_t MAX_FILE_SIZE = 0xFFFFFFFF;	// the size field is 32 bits
 
 constexpr std::uint8_t ATTR_EXECUTABLE = 0x01;
 constexpr std::uint8_t ATTR_CORE = 0xFF;	// QCore, QCore2, QKernel: the loaders only accept these
@@ -55,11 +54,12 @@ struct FileEntry {
 	std::string name;
 	std::uint8_t attributes = 0;
 	std::uint16_t sector = 0;	// first sector
-	std::uint8_t span = 0;		// sectors
-	std::uint16_t offset = 0;	// always 0 so far
-	std::uint16_t size = 0;		// bytes
+	std::uint8_t reserved = 0;	// was the span; kept as it was
+	std::uint32_t size = 0;		// bytes
 
 	bool core() const { return attributes == ATTR_CORE; }
+	// the sectors it takes
+	std::uint32_t span() const { return size / SECTOR_SIZE + (size % SECTOR_SIZE != 0 ? 1 : 0); }
 	bool executable() const { return (attributes & ATTR_EXECUTABLE) != 0; }
 };
 

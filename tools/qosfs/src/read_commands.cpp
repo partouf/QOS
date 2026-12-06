@@ -28,18 +28,18 @@ std::string attribute_text(std::uint8_t attributes)
 
 void print_header()
 {
-	std::println("attr  first spn  size  name");
+	std::println("attr  first   spn      size  name");
 }
 
 void print_file(const FileEntry &file)
 {
-	std::println("{:<5} {:>5} {:>3} {:>5}  {}", attribute_text(file.attributes), file.sector, file.span, file.size,
+	std::println("{:<5} {:>5} {:>5} {:>9}  {}", attribute_text(file.attributes), file.sector, file.span(), file.size,
 		file.name);
 }
 
 void print_directory(const DirEntry &directory)
 {
-	std::println("{:<5} {:>5} {:>3} {:>5}  {}/", "dir", directory.table_sector, 1, "-", directory.name);
+	std::println("{:<5} {:>5} {:>5} {:>9}  {}/", "dir", directory.table_sector, 1, "-", directory.name);
 }
 
 // A directory's files; the root also lists the directories (as QOS's fs::entry does).

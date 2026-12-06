@@ -50,6 +50,7 @@ SECTIONS
 		*(.bss .bss.* COMMON)
 		__bss_end = .;
 	} :data
+	ASSERT(__bss_end <= 0x200000, "QKernel ends above 2MB, where stage 2 loads the boot files (FILES_ADDRESS)")
 
 	/*
 	 * Global constructors would end up here, but nothing runs them: a

@@ -66,7 +66,7 @@ std::vector<bool> FileSystem::used_sectors(std::optional<Slot> except) const
 				continue;
 			}
 			const FileEntry &file = table.files[index];
-			for (std::uint32_t s = file.sector; s < file.sector + file.span && s <= MAX_SECTOR; ++s) {
+			for (std::uint32_t s = file.sector; s < file.sector + file.span() && s <= MAX_SECTOR; ++s) {
 				used[s] = true;
 			}
 		}
@@ -108,9 +108,8 @@ std::uint16_t FileSystem::allocate(std::uint32_t count, const std::vector<bool> 
 
 std::vector<unsigned char> FileSystem::read_data(const FileEntry &file) const
 {
-	if (file.sector == 0 || file.size > file.span * SECTOR_SIZE) {
-		throw Error(std::format("{}: broken entry (sector {}, {} sectors, {} bytes)", file.name, file.sector,
-			file.span, file.size));
+	if (file.sector == 0 || file.sector + std::uint64_t{file.span()} - 1 > image_.sector_count()) {
+		throw Error(std::format("{}: broken entry (sector {}, {} bytes)", file.name, file.sector, file.size));
 	}
 	std::vector<unsigned char> data;
 	data.reserve(file.size);
@@ -124,10 +123,10 @@ std::vector<unsigned char> FileSystem::read_data(const FileEntry &file) const
 
 void FileSystem::write_data(const FileEntry &file, std::span<const unsigned char> data)
 {
-	if (data.size() > static_cast<std::size_t>(file.span) * SECTOR_SIZE) {
-		throw Error(std::format("{}: {} bytes don't fit in {} sectors", file.name, data.size(), file.span));
+	if (data.size() > static_cast<std::size_t>(file.span()) * SECTOR_SIZE) {
+		throw Error(std::format("{}: {} bytes don't fit in {} sectors", file.name, data.size(), file.span()));
 	}
-	for (std::uint32_t i = 0; i < file.span; ++i) {
+	for (std::uint32_t i = 0; i < file.span(); ++i) {
 		const auto bytes = image_.writable_sector(file.sector + i);
 		std::ranges::fill(bytes, 0);
 		const std::size_t at = static_cast<std::size_t>(i) * SECTOR_SIZE;

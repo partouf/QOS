@@ -62,7 +62,7 @@ bool QosFs::open(const std::string_view path, File &file)
 	file.size = entry.size;
 	file.first_block = entry.sector - 1u;
 	file.executable = (entry.attributes & fs::ATTR_EXECUTABLE) != 0;
-	return entry.sector != 0 && entry.size <= entry.span * fs::SECTOR_SIZE;
+	return entry.sector != 0;
 }
 
 bool QosFs::read(const File &file, std::uint32_t offset, void *buffer, std::uint32_t count, std::uint32_t &done)
@@ -112,29 +112,40 @@ bool QosFs::write(const std::string_view path, const std::uint32_t offset, const
 		return false;
 	}
 	const auto entry = reinterpret_cast<const fs::FileTable *>(work.bytes)->files[index];	// a copy: work is reused
-	const std::uint32_t capacity = entry.span * fs::SECTOR_SIZE < MAX_SIZE ? entry.span * fs::SECTOR_SIZE : MAX_SIZE;
-	if (entry.attributes == fs::ATTR_CORE || entry.sector == 0 || entry.size > capacity || offset > entry.size) {
+	const std::uint32_t sector = entry.sector;
+	const std::uint32_t span = entry.span();
+	if (entry.attributes == fs::ATTR_CORE || sector == 0 || offset > entry.size) {
 		return false;
 	}
 	if (count > MAX_SIZE - offset) {
 		count = MAX_SIZE - offset;
 	}
 
-	// Past the run: move to a bigger one (twice as long, or what it needs;
-	// at most MAX_SPAN), else write what fits where it is
-	std::uint16_t first = entry.sector;
-	std::uint8_t span = entry.span;
-	if (offset + count > capacity) {
-		const std::uint32_t needed = (offset + count + fs::SECTOR_SIZE - 1) / fs::SECTOR_SIZE;
-		std::uint32_t wanted = entry.span * 2u > needed ? entry.span * 2u : needed;
-		wanted = wanted < MAX_SPAN ? wanted : MAX_SPAN;
-		std::uint16_t moved_to = 0;
-		if ((find_free_run(wanted, moved_to) || (wanted > needed && find_free_run(wanted = needed, moved_to)))
-			&& copy_run(entry.sector, moved_to, entry.size)) {
+	// Past its sectors: it grows in place if the sectors after it are free,
+	// else it moves to a free run (one with as much again free after it if
+	// there is one, so the next growth can stay in place), else what fits
+	// in its last sector is written
+	std::uint32_t first = sector;
+	const std::uint32_t end = offset + count;
+	const std::uint32_t needed = end / fs::SECTOR_SIZE + (end % fs::SECTOR_SIZE != 0 ? 1 : 0);
+	if (needed > span) {
+		std::uint32_t overlap_end = 0;
+		bool failed = false;
+		const bool grows_in_place = sector <= last_sector() && needed - 1 <= last_sector() - sector
+			&& !find_overlap(sector + span, needed - span, overlap_end, failed);
+		if (failed) {
+			return false;
+		}
+		std::uint32_t moved_to = 0;
+		if (grows_in_place) {
+			// first stays: the sectors after it become the file's with the new size
+		} else if ((needed <= last_sector() / 2 && find_free_run(2 * needed, moved_to)) || find_free_run(needed, moved_to)) {
+			if (!copy_run(sector, moved_to, entry.size)) {
+				return false;
+			}
 			first = moved_to;
-			span = static_cast<std::uint8_t>(wanted);
 		} else {
-			count = capacity - offset;
+			count = static_cast<std::uint32_t>(std::uint64_t{span} * fs::SECTOR_SIZE - offset);
 		}
 	}
 
@@ -150,7 +161,7 @@ bool QosFs::write(const std::string_view path, const std::uint32_t offset, const
 		if (within == 0 && left >= fs::SECTOR_SIZE) {
 			const std::uint32_t blocks = left / fs::SECTOR_SIZE;
 			if (!device_.write(block, blocks, in + done)) {
-				done = first != entry.sector ? 0 : done;	// a move isn't switched to: the old entry holds
+				done = first != sector ? 0 : done;	// a move isn't switched to: the old entry holds
 				return false;
 			}
 			done += blocks * fs::SECTOR_SIZE;
@@ -158,12 +169,12 @@ bool QosFs::write(const std::string_view path, const std::uint32_t offset, const
 		} else {
 			const std::uint32_t part = fs::SECTOR_SIZE - within < left ? fs::SECTOR_SIZE - within : left;
 			if (!device_.read(block, 1, work.bytes)) {
-				done = first != entry.sector ? 0 : done;
+				done = first != sector ? 0 : done;
 				return false;
 			}
 			memcpy(work.bytes + within, in + done, part);
 			if (!device_.write(block, 1, work.bytes)) {
-				done = first != entry.sector ? 0 : done;
+				done = first != sector ? 0 : done;
 				return false;
 			}
 			done += part;
@@ -173,14 +184,13 @@ bool QosFs::write(const std::string_view path, const std::uint32_t offset, const
 
 	// Then the entry, if it grew or moved: after the data, so it never
 	// covers bytes that aren't written yet, nor a run not yet filled
-	if (offset + count > entry.size || first != entry.sector) {
+	if (offset + count > entry.size || first != sector) {
 		if (!read_table_sector(table_sector, work)) {
 			return false;
 		}
 		auto &changed = reinterpret_cast<fs::FileTable *>(work.bytes)->files[index];
-		changed.size = static_cast<std::uint16_t>(offset + count > entry.size ? offset + count : entry.size);
-		changed.sector = first;
-		changed.span = span;
+		changed.size = offset + count > entry.size ? offset + count : entry.size;
+		changed.sector = static_cast<std::uint16_t>(first);
 		if (!device_.write(table_sector - 1u, 1, work.bytes)) {
 			return false;
 		}
@@ -212,13 +222,9 @@ bool QosFs::create(const std::string_view path)
 		|| (table_sector == fs::SECTOR_ROOT && find_directory(name, ignored, work))) {
 		return false;
 	}
-	std::uint16_t first = 0;
-	if (!find_free_run(1, first)) {
-		return false;
-	}
-	// its sector zeroed first, then the entry
-	Sector zeros{};
-	if (!device_.write(first - 1u, 1, zeros.bytes) || !read_table_sector(table_sector, work)) {
+	// no sectors yet: only where it starts growing (a free sector now)
+	std::uint32_t first = 0;
+	if (!find_free_run(1, first) || !read_table_sector(table_sector, work)) {
 		return false;
 	}
 	auto &table = *reinterpret_cast<fs::FileTable *>(work.bytes);
@@ -227,8 +233,7 @@ bool QosFs::create(const std::string_view path)
 	}
 	fs::FileEntry entry{};
 	memcpy(entry.name, name.data(), name.size());
-	entry.sector = first;
-	entry.span = 1;
+	entry.sector = static_cast<std::uint16_t>(first);
 	table.files[table.file_count] = entry;
 	++table.file_count;
 	return device_.write(table_sector - 1u, 1, work.bytes);
@@ -284,17 +289,21 @@ bool QosFs::find_overlap(const std::uint32_t first, const std::uint32_t count, s
 		}
 		const auto &table = *reinterpret_cast<const fs::FileTable *>(table_sector.bytes);
 		for (std::uint32_t i = 0; i < table.file_count && i < fs::MAX_FILES; ++i) {
-			take(table.files[i].sector, table.files[i].span);
+			take(table.files[i].sector, table.files[i].span());
 		}
 	}
 	return overlap_end != 0;
 }
 
-bool QosFs::find_free_run(const std::uint32_t count, std::uint16_t &first)
+std::uint32_t QosFs::last_sector() const
 {
-	// QOS sector n is block n - 1: the last one is block_count(), and
-	// sector numbers are 16 bits
-	const std::uint32_t last = device_.block_count() < 0xFFFF ? device_.block_count() : 0xFFFF;
+	// QOS sector n is block n - 1: the last one is block_count()
+	return device_.block_count() < fs::MAX_SECTOR ? device_.block_count() : fs::MAX_SECTOR;
+}
+
+bool QosFs::find_free_run(const std::uint32_t count, std::uint32_t &first)
+{
+	const std::uint32_t last = last_sector();
 	std::uint32_t candidate = fs::SECTOR_BOOT;
 	// each step jumps past a used run, so there are at most as many as runs
 	for (std::uint32_t steps = 0; count != 0 && candidate + count - 1 <= last && steps < 4 * MAX_RUNS; ++steps) {
@@ -304,7 +313,7 @@ bool QosFs::find_free_run(const std::uint32_t count, std::uint16_t &first)
 			if (failed) {
 				return false;
 			}
-			first = static_cast<std::uint16_t>(candidate);
+			first = candidate;
 			return true;
 		}
 		candidate = overlap_end;
@@ -312,7 +321,7 @@ bool QosFs::find_free_run(const std::uint32_t count, std::uint16_t &first)
 	return false;
 }
 
-bool QosFs::copy_run(const std::uint16_t from, const std::uint16_t to, const std::uint32_t size)
+bool QosFs::copy_run(const std::uint32_t from, const std::uint32_t to, const std::uint32_t size)
 {
 	Sector work;
 	for (std::uint32_t i = 0; i * fs::SECTOR_SIZE < size; ++i) {

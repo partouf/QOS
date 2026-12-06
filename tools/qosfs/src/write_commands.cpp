@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <format>
 #include <print>
+#include <vector>
 
 namespace qosfs::write_commands::detail {
 
@@ -39,17 +40,20 @@ FoundFile find_changeable(const FileSystem &fs, const Path &path, const Options 
 	return found;
 }
 
-// Sectors and their place for new contents of `size` bytes: an existing
-// entry keeps its place (and its room to grow) if the contents fit there.
+// The place for new contents of `size` bytes: an existing entry stays
+// where it is if the sectors they need there are free (its own, or
+// nobody's); else the first free run (for an empty file: a free sector,
+// where it starts growing).
 void place(FileSystem &fs, const FileTable &table, std::size_t index, FileEntry &entry, std::uint32_t size,
 	const Options &options)
 {
-	const std::uint32_t span = std::max<std::uint32_t>(1, sectors_for(size));	// room to write into later
-	if (entry.sector != 0 && span <= entry.span && fs.image().contains(entry.sector, entry.span)) {
+	const std::uint32_t span = std::max<std::uint32_t>(1, sectors_for(size));
+	const std::vector<bool> used = fs.used_sectors(Slot{table.sector, index});
+	if (entry.sector != 0 && fs.image().contains(entry.sector, span)
+		&& std::none_of(used.begin() + entry.sector, used.begin() + entry.sector + span, [](bool taken) { return taken; })) {
 		return;
 	}
-	entry.sector = fs.allocate(span, fs.used_sectors(Slot{table.sector, index}), options.grow);
-	entry.span = static_cast<std::uint8_t>(span);
+	entry.sector = fs.allocate(span, used, options.grow);
 }
 
 // "1474560", "1440K" or "1M": a size in bytes, returned in sectors.
@@ -126,10 +130,10 @@ int command_put(Image &image, const Arguments &args, const Options &options)
 	if (executable && !entry.core()) {
 		entry.attributes |= ATTR_EXECUTABLE;
 	}
-	entry.size = static_cast<std::uint16_t>(data.size());
+	entry.size = static_cast<std::uint32_t>(data.size());
 	fs.write_data(entry, data);
 	fs.write_table(table);
-	std::println("{}: {} bytes at sector {}, {} sectors", path.text(), entry.size, entry.sector, entry.span);
+	std::println("{}: {} bytes at sector {}, {} sectors", path.text(), entry.size, entry.sector, entry.span());
 	return 0;
 }
 

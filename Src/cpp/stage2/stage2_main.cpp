@@ -20,8 +20,9 @@ namespace qos::stage2::detail {
 
 qos::BootInfo boot_info;	// in .bss, not on the stack: QKernel resets ESP
 
-// The largest file the QOS format can describe (16-bit size field)
-constexpr std::uint32_t QKERNEL_MAX_SIZE = 0xFFFF;
+// QKernel runs from 1MB, below the boot files at 2MB (its .bss too:
+// qkernel.ld checks that)
+constexpr std::uint32_t QKERNEL_MAX_SIZE = qos::FILES_ADDRESS - qos::QKERNEL_ADDRESS;
 
 // Ask the BIOS for the physical memory map (INT 15h, EAX = E820h): one
 // range per call, EBX carries the position from call to call and is 0

@@ -16,7 +16,7 @@
 // "directory/name": "bin/ls". If another ATA disk holds a FAT16 volume,
 // every file comes from that one instead (Docs/Fat16.md): paths may then
 // be deeper ("docs/deeper/note.txt") and are compared without regard to
-// case, and fs::write grows a file by clusters (no 65535-byte limit).
+// case, and fs::write grows a file by clusters.
 
 #include <cstdint>
 #include <span>
@@ -49,9 +49,9 @@ std::uint32_t read(std::string_view path, std::uint32_t offset, std::span<char> 
 
 // fs::write(path, offset, data) -> how many bytes of data were written into
 // the file from offset. Writing past the size makes the file grow: a QOS
-// file is one run of sectors and moves to a bigger free run when it
-// outgrows its own, up to 65535 bytes; fewer bytes are written at that
-// limit or when no free run is big enough. NO_SIZE if there is no such
+// file is one run of sectors: it takes the sectors after it if they are
+// free, else moves to a free run; fewer bytes are written when there is
+// no room (up to the end of its last sector). NO_SIZE if there is no such
 // file, offset is past its size (no holes), it is a core file (QCore,
 // QCore2, QKernel) or the disk fails. When it returns, the data and the
 // new size are on the medium (the data written first). Stateless like

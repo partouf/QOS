@@ -64,7 +64,11 @@ LOAD_FILE_FOR:
 
 LOAD_FILE_FOUND:
 	MOV CX, [SI + FS_FILE_ENTRY.sector]	; CL = sector, CH = cylinder 0
-	MOV AL, [SI + FS_FILE_ENTRY.span]
+	; sectors = (size + 511) / 512 (the file is below 64KB: the low word)
+	MOV AX, [SI + FS_FILE_ENTRY.size]
+	ADD AX, 511
+	MOV AL, AH
+	SHR AL, 1
 	MOV DI, BX
 	XOR DH, DH			; head 0
 	CALL LOAD_SECTOR
