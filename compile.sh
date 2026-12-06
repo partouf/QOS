@@ -25,6 +25,7 @@ cd "$(dirname "$0")"
 
 COMPILE_DB=Output/obj/compile_commands.part
 : > "$COMPILE_DB"
+POSIX_LIBRARY_REBUILD=1	# Output/libposix.a once, with the rest (build_program)
 
 check_layering
 

@@ -253,9 +253,40 @@ build_module() {
 # libgcc (static, freestanding: 64-bit division and the like, e.g. for
 # std::to_chars of a 64-bit number), which -nostdlib leaves out
 LIBGCC=$($CXX -m32 -print-libgcc-file-name)
+AR=${AR:-ar}
+PROGRAM_INCLUDES="-I$ROOT/Src/user/include -I$ROOT/third_party/fmt/include"
+
+# build_posix_library: Output/libposix.a, the C library parts of
+# Src/user/posix (<stdio.h> of Src/user/include, errno), static: linked
+# into every program, which gets only the members it uses. Rebuilt when it
+# is missing or older than a source or a header it could use, and when
+# POSIX_LIBRARY_REBUILD is set (compile.sh: once per run, so its files are
+# in compile_commands.json).
+build_posix_library() {
+	if [ -z "$POSIX_LIBRARY_REBUILD" ] && [ -f Output/libposix.a ] && [ -z "$(find Src/user/posix Src/user/include Src/cpp/include/qos/user \
+		Src/cpp/include/qos/modules -newer Output/libposix.a -print -quit)" ]; then
+		return
+	fi
+	mkdir -p Output/obj/posix
+	posix_objs=""
+	for src in Src/user/posix/*.cpp; do
+		obj="Output/obj/posix/$(basename "${src%.cpp}").o"
+		# shellcheck disable=SC2086
+		$CXX -c $QOS_PROGRAM_FLAGS $PROGRAM_INCLUDES $CXXFLAGS "$src" -o "$obj"
+		# shellcheck disable=SC2086
+		record_compile "$src" "$obj" $QOS_PROGRAM_FLAGS $PROGRAM_INCLUDES $CXXFLAGS
+		posix_objs="$posix_objs $obj"
+	done
+	printf '!<arch>\n' > Output/libposix.a	# an empty archive (no stale members)
+	# shellcheck disable=SC2086
+	$AR rcs Output/libposix.a $posix_objs
+	POSIX_LIBRARY_REBUILD=""
+}
+
 build_program() {
-	COMPILE_FLAGS="$QOS_PROGRAM_FLAGS" COMPILE_EXTRA="-I$ROOT/Src/user/include -I$ROOT/third_party/fmt/include" \
-	LINK_EXTRA="--no-dynamic-linker -z now --hash-style=sysv --as-needed Output/libtestmod.so Output/libata.so Output/libfs.so Output/libchannels.so Output/libmodules.so Output/libserial.so Output/libacpi.so $LIBGCC" \
+	build_posix_library
+	COMPILE_FLAGS="$QOS_PROGRAM_FLAGS" COMPILE_EXTRA="$PROGRAM_INCLUDES" \
+	LINK_EXTRA="--no-dynamic-linker -z now --hash-style=sysv Output/libposix.a --as-needed Output/libtestmod.so Output/libata.so Output/libfs.so Output/libchannels.so Output/libmodules.so Output/libserial.so Output/libacpi.so $LIBGCC" \
 		link_program "$1" - Src/user/user.ld "$2" Src/user/runtime Src/cpp/common/memory.cpp Src/cpp/common/string.cpp
 	$STRIP --strip-all "Output/$1.elf" -o "Output/$1.prt"
 }
@@ -263,7 +294,7 @@ build_program() {
 # The programs (Src/user/NAME, file bin/NAME, executable). To add one:
 # its name here, then ./build.sh NAME (QKernel reads programs from the
 # disk through the module fs).
-PROGRAMS="hello ls motd evtest fstest echo lsmod cat lsacpi typing primes heaptest fattest"
+PROGRAMS="hello ls motd evtest fstest echo lsmod cat lsacpi typing primes heaptest fattest stdiotest"
 # program_file NAME: its name in bin (hello is bin/Hello)
 program_file() {
 	case $1 in

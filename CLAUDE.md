@@ -22,6 +22,7 @@ Reference documentation, read the part you work on:
 | `Docs/StartingCores.md` | how starting the other cores works, explained from scratch |
 | `Docs/Perf.md` | the plan for performance counters (a module `perf`, running a function on every core) |
 | `Docs/Fat16.md` | the plan for a minimal FAT16 in the module `fs`, with the format and references |
+| `Docs/RtosLandscape.md` | research: other RTOSes, why adoption is limited, what it means for QOS |
 | `Docs/APIC.md`, `Docs/OpenWork.md`, `Docs/FileSys.txt`, `Docs/Memory.txt` | the APIC plan, open work, the file system format, old memory notes |
 
 Skills (`.claude/skills/`): `qos-test` (test a change, debug an exception), `qos-new-module`, `qos-new-program`.
@@ -45,7 +46,7 @@ Tools: `nasm` is not on `PATH` (default `/opt/compiler-explorer/nasm-2.16.01/bin
    | a module's interface `qos/modules/NAME.h` | `./build.sh NAME` plus every module and program that includes it (`grep -rl 'qos/modules/NAME.h' Src/user Src/modules`), or `./build.sh modules programs` |
    | `Src/cpp/kernel/`, `qos/kernel/` | `./build.sh kernel` (QKernel is a core file: put with `--force`; stage 2 finds it by name, so it may move) |
    | the interface of a QKernel module (`qos/modules/events.h`, `debug.h`, `programs.h`, `modules.h`, `acpi.h`) | `./build.sh kernel` plus the modules and programs that include it |
-   | `Src/user/runtime/`, `Src/user/include/`, `Src/user/user.ld`, `qos/user/`, `third_party/fmt/` | `./build.sh programs` |
+   | `Src/user/runtime/`, `Src/user/include/`, `Src/user/posix/`, `Src/user/user.ld`, `qos/user/`, `third_party/fmt/` | `./build.sh programs` (`Output/libposix.a` is rebuilt first when its sources changed) |
    | `Src/motd.txt`, `Src/fstest.dat` | `./build.sh data` (puts them back as in `Src/`: the motd counter starts over) |
    | anything else: `Src/cpp/common/`, the basic headers `qos/*.h`, `qos/abi/`, `qos/storage/`, `Src/cpp/stage2/`, NASM (`Src/*.asm`, `Src/Root/`, `Src/include/`), linker scripts, `tools/cxxflags.sh`, `tools/build_lib.sh`, `compile.sh` | `./compile.sh` |
 
