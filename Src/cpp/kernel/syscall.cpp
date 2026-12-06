@@ -3,6 +3,7 @@
 #include "qos/abi/syscall.h"
 #include "qos/kernel/events.h"
 #include "qos/kernel/apic.h"
+#include "qos/kernel/clock.h"
 #include "qos/idt.h"
 #include "qos/memory.h"
 #include "qos/kernel/paging.h"
@@ -124,6 +125,25 @@ std::uint32_t limits_call(const std::uint32_t pointer)
 	return result;
 }
 
+// gettimeofday, clock_gettime: one of the clocks into the caller's int64
+std::uint32_t clock_call(const std::uint32_t which, const std::uint32_t pointer)
+{
+	if ((which != qos::syscall::UTC_CLOCK && which != qos::syscall::MONOTONIC_CLOCK)
+		|| !qos::paging::user_writable(pointer, sizeof(std::int64_t))) {
+		return qos::syscall::ERROR;
+	}
+	const std::int64_t time = which == qos::syscall::UTC_CLOCK ? qos::clock::utc() : qos::clock::monotonic();
+	memcpy(reinterpret_cast<void *>(pointer), &time, sizeof(time));
+	return 0;
+}
+
+// getpid: the calling program's number
+std::uint32_t program_call()
+{
+	const auto *program = qos::program::current();
+	return program != nullptr ? program->number : qos::syscall::ERROR;
+}
+
 std::uint32_t event_receive(const std::uint32_t pointer)
 {
 	const auto *program = qos::program::current();
@@ -219,6 +239,12 @@ QOS_C_CALL void syscall_handler(qos::syscall::Frame *frame)
 		break;
 	case LIMITS:
 		frame->eax = limits_call(frame->ebx);
+		break;
+	case CLOCK:
+		frame->eax = clock_call(frame->ebx, frame->ecx);
+		break;
+	case PROGRAM:
+		frame->eax = program_call();
 		break;
 	case DEBUG_PRINT:
 		frame->eax = debug_print(frame->ebx, frame->ecx);

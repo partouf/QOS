@@ -8,8 +8,9 @@
 #                                   onto Output/qos.img and floppy.img
 #   ./ports.sh --list               the ports there are (ports/*.sh)
 #
-# A port is built with its own CMake build and QOS's toolchain
-# (cmake/qos-toolchain.cmake) in Output/ports/build/NAME, and installed
+# A port is built with its own build: CMake with QOS's toolchain
+# (cmake/qos-toolchain.cmake), or the port's own commands (OpenSSL's
+# Configure and make), in Output/ports/build/NAME, and installed
 # into the sysroot of programs, Output/picolibc/usr: its headers next to
 # the C library's, its libraries in usr/lib. A program then uses it as on
 # any system: #include <zlib.h>, target_link_libraries(NAME PRIVATE z)
@@ -31,6 +32,12 @@
 #   PORT_TARGETS   the CMake targets to build (empty: all)
 #   PORT_PROGRAMS  for --programs: TARGET:NAME pairs, the target's
 #                  executable put as bin/NAME
+# and, for a port that isn't built with CMake, a function
+#   port_build_custom  run in the build directory instead of CMake's
+#                  configure, build and install; it gets PORT_SOURCE_DIR,
+#                  PORT_BUILD_DIR and PORT_PREFIX (absolute: the sources,
+#                  the build directory, the sysroot's usr), QOS_GCC (the C
+#                  compiler), QOS_SYSROOT, QOS_ROOT and JOBS
 set -e
 
 cd "$(dirname "$0")"
@@ -69,6 +76,18 @@ port_build() {
 		tar -xzf "$archive" -C Output/ports/src
 	fi
 	log="Output/ports/$1.log"
+	if command -v port_build_custom > /dev/null; then
+		mkdir -p "Output/ports/build/$1"
+		# shellcheck disable=SC2030,SC2031
+		( PORT_SOURCE_DIR="$ROOT/Output/ports/src/$PORT_SOURCE" PORT_BUILD_DIR="$ROOT/Output/ports/build/$1" \
+			PORT_PREFIX="$ROOT/$SYSROOT/usr" QOS_GCC="${CXX%g++}gcc" QOS_SYSROOT="$ROOT/$SYSROOT" QOS_ROOT="$ROOT" \
+			JOBS=$(nproc 2> /dev/null || echo 4)
+			export PORT_SOURCE_DIR PORT_BUILD_DIR PORT_PREFIX QOS_GCC QOS_SYSROOT QOS_ROOT JOBS
+			cd "$PORT_BUILD_DIR" && port_build_custom ) > "$log" 2>&1 \
+			|| { tail -30 "$log" >&2; echo "error: $1 failed, see $log" >&2; exit 1; }
+		echo "  installed into $SYSROOT/usr (log: $log)"
+		return
+	fi
 	# shellcheck disable=SC2086
 	{ $CMAKE -S "Output/ports/src/$PORT_SOURCE" -B "Output/ports/build/$1" -G Ninja \
 		-DCMAKE_TOOLCHAIN_FILE="$ROOT/cmake/qos-toolchain.cmake" -DCMAKE_BUILD_TYPE=Release \
@@ -125,6 +144,7 @@ done
 
 for name in $names; do
 	PORT_VERSION="" PORT_URL="" PORT_SHA256="" PORT_SOURCE="" PORT_OPTIONS="" PORT_TARGETS="" PORT_PROGRAMS=""
+	unset -f port_build_custom
 	# shellcheck disable=SC1090
 	. "ports/$name.sh"
 	echo "Port $name $PORT_VERSION"

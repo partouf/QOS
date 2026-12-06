@@ -21,6 +21,15 @@
 //                of another running program (by its number), read into
 //                old_limit and, with has_new_limit, set to new_limit
 //                (qos/abi/limits.h; the C library's prlimit)
+//   CLOCK        EBX = UTC_CLOCK or MONOTONIC_CLOCK, ECX = pointer to a
+//                std::int64_t -> EAX = 0 and the time in nanoseconds
+//                written there (UTC: since 1970-01-01, POSIX time;
+//                monotonic: since QKernel started), ERROR for another
+//                clock or a pointer outside the caller's memory
+//                (qos/kernel/clock.h; the C library's gettimeofday,
+//                clock_gettime)
+//   PROGRAM      -> EAX = the calling program's number (1, 2, ...; never
+//                reused: qos/modules/programs.h), the C library's getpid
 //
 // Events (qos/modules/events.h, kernel side qos/kernel/events.h), always on the
 // program's own mailbox (made the first time it is needed, removed with
@@ -81,6 +90,8 @@ enum Number : std::uint32_t {
 	EVENT_RECEIVE = 8,
 	EVENT_WAIT = 9,
 	LIMITS = 10,
+	CLOCK = 11,
+	PROGRAM = 12,
 
 	DEBUG_FIRST = 0xDEB00000,	// debug calls from here on
 	DEBUG_PRINT = DEBUG_FIRST,
@@ -88,6 +99,10 @@ enum Number : std::uint32_t {
 };
 
 constexpr std::uint32_t ERROR = 0xFFFFFFFF;	// -1
+
+// CLOCK's clocks
+constexpr std::uint32_t UTC_CLOCK = 0;
+constexpr std::uint32_t MONOTONIC_CLOCK = 1;
 
 // Stack frame built by SYSCALL_ENTRY and the CPU, lowest address first
 struct Frame {
