@@ -1,20 +1,36 @@
 #pragma once
 
-// Paging (QKernel), classic 32-bit mode: 4KB pages, 32-bit entries, no PAE.
+// Paging (QKernel): 4KB pages, in one of two modes, chosen when QKernel is
+// built (-DQOS_PAE, tools/cxxflags.sh: PAE unless QOS_PAE=0 ./compile.sh or
+// ./build.sh kernel):
 //
+// Classic 32-bit paging (QOS_PAE=0), 32-bit entries:
 //   linear address = | directory index (10) | table index (10) | offset (12) |
 //   CR3 -> page directory: 1024 entries, each covering 4MB with a page table
 //          page table:     1024 entries, each mapping one 4KB page
 //
-// An entry holds the physical address of the page (or table) in its top
-// 20 bits and flags in the low 12. A missing (not present) entry makes the
-// CPU raise #PF (vector 14) with the address in CR2.
+// PAE (the default), 64-bit entries, with the no-execute bit (bit 63) when the CPU has
+// NX (EFER.NXE is set then; NO_EXECUTE asks for it):
+//   linear address = | pointer (2) | directory index (9) | table index (9) | offset (12) |
+//   CR3 -> page directory pointer table (PDPT): 4 entries, one per 1GB
+//          page directory: 512 entries, each covering 2MB with a page table
+//          page table:     512 entries, each mapping one 4KB page
 //
-// Recursive mapping: the last page directory entry points to the page
-// directory itself. Translating an address in the top 4MB then uses the
-// directory as page table, so every page table is visible at
-// PAGE_TABLES + index * PAGE_SIZE and the directory at PAGE_DIRECTORY,
-// wherever they are in physical memory. That top 4MB can't be mapped.
+// The code sees the directories as one flat array of DIRECTORY_ENTRIES
+// entries (1024, or 4 x 512), indexed by directory_index(address): the
+// same walk in both modes, only the entry type and the sizes differ.
+//
+// An entry holds the physical address of the page (or table) from bit 12
+// on and flags in the low 12 bits (and bit 63). A missing (not present)
+// entry makes the CPU raise #PF (vector 14) with the address in CR2.
+//
+// Recursive mapping: the last DIRECTORIES entries of the last directory
+// point to the directories themselves. Translating an address in the top
+// DIRECTORIES x TABLE_COVERS (4MB, or 8MB with PAE) then uses the
+// directories as page tables, so every page table is visible at
+// PAGE_TABLES + index * PAGE_SIZE and the directories (one after another)
+// at PAGE_DIRECTORY, wherever they are in physical memory. That top part
+// can't be mapped.
 //
 // Several processors (no lock needed): map/unmap/translate work on the
 // active space of the processor that calls them. A program's space is
@@ -22,7 +38,8 @@
 // or frees it, the program's AP while it runs (GROW_HEAP). The kernel's
 // part is shared by every space, but its page tables all exist from the
 // start, so mapping there only writes one table entry (one aligned store)
-// and never a directory entry. Not covered: another processor's TLB keeps
+// and never a directory entry (with PAE two stores, ordered so another
+// processor never sees a present entry half written). Not covered: another processor's TLB keeps
 // a page of the kernel's part that is unmapped (no shootdown yet: only the
 // boot processor unmaps there, pages the APs don't use), and SCRATCH_PAGE
 // is the boot processor's alone (create_space, ACPI).
@@ -33,9 +50,19 @@
 
 namespace qos::paging {
 
+#ifdef QOS_PAE
+constexpr bool PAE = true;
+using Entry = std::uint64_t;
+#else
+constexpr bool PAE = false;
+using Entry = std::uint32_t;
+#endif
+
 constexpr std::uint32_t PAGE_SIZE = 4096;
-constexpr std::uint32_t ENTRIES = 1024;			// per directory / table
-constexpr std::uint32_t TABLE_COVERS = PAGE_SIZE * ENTRIES;	// 4MB per page table
+constexpr std::uint32_t ENTRIES = PAGE_SIZE / sizeof(Entry);	// per directory / table: 1024 or 512
+constexpr std::uint32_t TABLE_COVERS = PAGE_SIZE * ENTRIES;	// per page table: 4MB or 2MB
+constexpr std::uint32_t DIRECTORIES = PAE ? 4 : 1;
+constexpr std::uint32_t DIRECTORY_ENTRIES = DIRECTORIES * ENTRIES;	// covering 4GB
 
 // Entry flags
 constexpr std::uint32_t PRESENT = 1u << 0;
@@ -47,6 +74,9 @@ constexpr std::uint32_t CACHE_DISABLE = 1u << 4;	// PCD: for device registers (M
 // address space (e.g. the trampoline page), so destroy_space() doesn't
 // free it
 constexpr std::uint32_t SHARED = 1u << 9;
+// For map(): nothing on the page is executed. Becomes the entry's bit 63
+// with PAE when the CPU has NX (no_execute()), and nothing otherwise.
+constexpr std::uint32_t NO_EXECUTE = 1u << 10;
 
 // Address spaces. Every page directory shares the kernel's part: the first
 // 4MB (kernel, low memory, video), the kernel area and the recursive entry.
@@ -65,25 +95,42 @@ constexpr std::uintptr_t USER_START = KERNEL_LOW_END;
 constexpr std::uintptr_t USER_END = KERNEL_AREA_START;
 
 // Where the recursive mapping makes the tables visible
-constexpr std::uintptr_t PAGE_TABLES = 0xFFC00000;	// page table i at + i * PAGE_SIZE
-constexpr std::uintptr_t PAGE_DIRECTORY = 0xFFFFF000;	// = page table 1023
-constexpr std::uint32_t RECURSIVE_ENTRY = ENTRIES - 1;
+constexpr std::uint32_t RECURSIVE_FIRST = DIRECTORY_ENTRIES - DIRECTORIES;	// the directories' entries
+constexpr std::uintptr_t PAGE_TABLES = 0u - DIRECTORY_ENTRIES * PAGE_SIZE;	// page table i at + i * PAGE_SIZE
+constexpr std::uintptr_t PAGE_DIRECTORY = PAGE_TABLES + RECURSIVE_FIRST * PAGE_SIZE;	// all directories
+static_assert(PAGE_TABLES == (PAE ? 0xFF800000 : 0xFFC00000) && PAGE_DIRECTORY == (PAE ? 0xFFFFC000 : 0xFFFFF000));
 
-// CR0 bits
+// Control register bits
 constexpr std::uint32_t CR0_WP = 1u << 16;	// enforce read-only pages in ring 0 too
 constexpr std::uint32_t CR0_PG = 1u << 31;	// paging on
+constexpr std::uint32_t CR4_PAE = 1u << 5;
 
-// Map the first 4MB 1:1 (linear = physical), load CR3 and turn paging on.
-// QKernel's code and read-only data (__text_start .. __rodata_end) are
-// mapped read-only, everything else writable; CR0.WP makes the CPU
-// enforce that for the kernel as well.
+// Map the first 4MB 1:1 (linear = physical), load CR3 and turn paging on
+// (with PAE: CR4.PAE first, and EFER.NXE when the CPU has NX). QKernel's
+// code and read-only data (__text_start .. __rodata_end) are mapped
+// read-only, everything else writable; CR0.WP makes the CPU enforce that
+// for the kernel as well. Its read-only data, data and .bss are
+// NO_EXECUTE.
 QOS_CALL void init();
+
+// What another processor sets before it turns paging on (the AP start
+// block, qos/kernel/smp.h): the CR4 bits (CR4_PAE or 0), and the EFER bits
+// (cpuid::EFER_NXE or 0)
+QOS_CALL std::uint32_t cr4_bits();
+QOS_CALL std::uint32_t efer_bits();
+
+// Whether NO_EXECUTE takes effect (PAE and the CPU has NX)
+QOS_CALL bool no_execute();
 
 // Map the page containing virtual address page to the frame containing
 // physical address frame, with flags (PRESENT is added). Creates the page
 // table with a frame from qos::frames when needed. False if no frame is
-// left or page is in the top 4MB (the recursive mapping).
+// left or page is in the recursive mapping (from PAGE_TABLES on).
 QOS_CALL bool map(std::uintptr_t page, std::uintptr_t frame, std::uint32_t flags);
+
+// Take write access from the page containing virtual address page, if it
+// is mapped (its other flags, NO_EXECUTE among them, stay)
+QOS_CALL void make_read_only(std::uintptr_t page);
 
 // Remove the mapping of the page containing virtual address page (the
 // page table stays, even when it becomes empty)
@@ -102,8 +149,9 @@ QOS_CALL bool user_readable(std::uintptr_t address, std::uint32_t length);
 // a module fills: with CR0.WP, writing a read-only page faults in ring 0 too)
 QOS_CALL bool user_writable(std::uintptr_t address, std::uint32_t length);
 
-// An address space: the physical address of its page directory (CR3).
-// map/unmap/translate work on the active one.
+// An address space: what CR3 holds, the physical address of its page
+// directory (with PAE: of its PDPT). map/unmap/translate work on the
+// active one.
 using Space = std::uintptr_t;
 
 // The kernel's own space (no user pages), active after init()
@@ -118,7 +166,7 @@ QOS_CALL Space create_space();
 QOS_CALL void activate(Space space);
 
 // Free every user page (except SHARED ones), the user page tables and the
-// directory itself. Must not be the active space.
+// directories (and PDPT) themselves. Must not be the active space.
 QOS_CALL void destroy_space(Space space);
 
 std::uint32_t read_cr0();

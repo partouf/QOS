@@ -50,7 +50,7 @@ QOS_CALL bool allocate(const std::uint32_t pages, Stack &stack)
 
 	for (std::uint32_t i = 0; i < pages; ++i) {
 		const auto frame = frames::allocate();
-		if (frame == 0 || !paging::map(bottom + i * paging::PAGE_SIZE, frame, paging::WRITABLE)) {
+		if (frame == 0 || !paging::map(bottom + i * paging::PAGE_SIZE, frame, paging::WRITABLE | paging::NO_EXECUTE)) {
 			if (frame != 0) {
 				frames::free(frame);
 			}

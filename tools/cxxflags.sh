@@ -30,8 +30,12 @@ QOS_COMMON_FLAGS="-m32 -march=i686 -Os -mpreferred-stack-boundary=2 -masm=intel
        -ffunction-sections -fdata-sections
        -I$ROOT/Src/cpp/include"
 
-# Stage 2, QKernel and modules: freestanding (no C library behind them)
+# Stage 2, QKernel and modules: freestanding (no C library behind them).
+# QKernel pages with PAE (and NX) unless QOS_PAE=0: classic paging
+# (qos/kernel/paging.h)
+QOS_PAE=${QOS_PAE:-1}
 QOS_FLAGS="-ffreestanding $QOS_COMMON_FLAGS"
+[ "$QOS_PAE" = 1 ] && QOS_FLAGS="$QOS_FLAGS -DQOS_PAE"
 
 # User programs: hosted, so the hosted standard headers (<string>,
 # <vector>, ...) are allowed. Their C library is picolibc

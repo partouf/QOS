@@ -27,8 +27,9 @@ bool valid_header(const elf::Header &header, const std::uint32_t size)
 	return elf::check_header(header, size, elf::TYPE_EXEC) && in_user_range(header.entry, header.entry + 1ull);
 }
 
-// Map zeroed, writable user pages for [start, end) where none are mapped yet
-bool map_zeroed(const std::uintptr_t start, const std::uint64_t end)
+// Map zeroed, writable user pages for [start, end) where none are mapped
+// yet; flags adds paging::NO_EXECUTE or not
+bool map_zeroed(const std::uintptr_t start, const std::uint64_t end, const std::uint32_t flags)
 {
 	for (std::uintptr_t page = start & ~(paging::PAGE_SIZE - 1); page < end; page += paging::PAGE_SIZE) {
 		std::uintptr_t existing;
@@ -36,7 +37,7 @@ bool map_zeroed(const std::uintptr_t start, const std::uint64_t end)
 			continue;
 		}
 		const auto frame = frames::allocate();
-		if (frame == 0 || !paging::map(page, frame, paging::USER | paging::WRITABLE)) {
+		if (frame == 0 || !paging::map(page, frame, paging::USER | paging::WRITABLE | flags)) {
 			if (frame != 0) {
 				frames::free(frame);
 			}
@@ -51,11 +52,14 @@ bool map_zeroed(const std::uintptr_t start, const std::uint64_t end)
 void make_read_only(const std::uintptr_t start, const std::uint64_t end)
 {
 	for (std::uintptr_t page = start & ~(paging::PAGE_SIZE - 1); page < end; page += paging::PAGE_SIZE) {
-		std::uintptr_t frame;
-		if (paging::translate(page, frame)) {
-			paging::map(page, frame, paging::USER);
-		}
+		paging::make_read_only(page);
 	}
+}
+
+// Code segments are executable, everything else isn't
+std::uint32_t execute_flags(const elf::ProgramHeader &segment)
+{
+	return (segment.flags & elf::PF_X) != 0 ? 0 : paging::NO_EXECUTE;
 }
 
 // Whether [address, address + length) lies inside one PT_LOAD segment
@@ -263,7 +267,7 @@ bool load_into(const Source &source, const elf::ProgramHeader *headers, const el
 			|| std::uint64_t{segment.offset} + segment.filesz > source.size()
 			|| !in_user_range(segment.vaddr, end)
 			|| (segment.vaddr < HEAP_END && end > HEAP_START)	// in the heap area
-			|| !map_zeroed(segment.vaddr, end)) {
+			|| !map_zeroed(segment.vaddr, end, execute_flags(segment))) {
 			return false;
 		}
 		// straight into its pages (mapped writable until the end of the load)
@@ -288,7 +292,8 @@ bool load_into(const Source &source, const elf::ProgramHeader *headers, const el
 	}
 
 	// after the segments: one that covers TRAMPOLINES makes this fail
-	return map_zeroed(STACK_TOP - STACK_PAGES * paging::PAGE_SIZE, STACK_TOP) && symbols::map_trampolines();
+	return map_zeroed(STACK_TOP - STACK_PAGES * paging::PAGE_SIZE, STACK_TOP, paging::NO_EXECUTE)
+		&& symbols::map_trampolines();
 }
 
 // The entry of running for the processor that calls it
@@ -448,7 +453,7 @@ QOS_CALL std::uintptr_t grow_heap(const std::uint32_t pages)
 	}
 	for (std::uintptr_t page = start; page < end; page += paging::PAGE_SIZE) {
 		const auto frame = frames::allocate();
-		if (frame == 0 || !paging::map(page, frame, paging::USER | paging::WRITABLE)) {
+		if (frame == 0 || !paging::map(page, frame, paging::USER | paging::WRITABLE | paging::NO_EXECUTE)) {
 			if (frame != 0) {
 				frames::free(frame);
 			}

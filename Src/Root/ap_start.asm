@@ -8,7 +8,7 @@
 ; after another, so one block is enough.
 ;
 ; Real mode -> protected mode with QKernel's GDT -> paging with QKernel's
-; page directory -> the stack the BSP prepared -> ap_main(cpu) (QOS_CALL:
+; page directory (CR4 and EFER as the BSP has them: PAE, NXE) -> the stack the BSP prepared -> ap_main(cpu) (QOS_CALL:
 ; the argument in EAX). Progress is written into the block, so the BSP can
 ; say how far an AP got if it doesn't arrive.
 ;
@@ -25,6 +25,9 @@ ORG 0x8000
 %define BLOCK_CPU		BLOCK + 16
 %define BLOCK_ENTRY		BLOCK + 20
 %define BLOCK_PROGRESS		BLOCK + 24
+%define BLOCK_CR4		BLOCK + 28
+%define BLOCK_EFER		BLOCK + 32
+%define MSR_EFER		0xC0000080
 
 %define KERNEL_CODE		0x08	; QKernel's GDT (Src/cpp/kernel/gdt.cpp)
 %define KERNEL_STACK		0x10
@@ -57,6 +60,18 @@ protected_mode:
 	MOV SS, AX
 	MOV BYTE [BLOCK_PROGRESS], 2		; protected mode
 
+	; PAE and NXE before paging: the BSP's tables may use both
+	MOV EAX, CR4
+	OR EAX, [BLOCK_CR4]
+	MOV CR4, EAX
+	MOV EBX, [BLOCK_EFER]
+	TEST EBX, EBX
+	JZ .no_efer
+	MOV ECX, MSR_EFER
+	RDMSR
+	OR EAX, EBX
+	WRMSR
+.no_efer:
 	MOV EAX, [BLOCK_CR3]
 	MOV CR3, EAX
 	MOV EAX, CR0

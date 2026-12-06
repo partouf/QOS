@@ -45,12 +45,13 @@ std::uint64_t reserved_size(const elf::ProgramHeader *headers, const std::uint32
 	return page_up(end);
 }
 
-// Map zeroed, writable kernel pages over [start, end)
-bool map_zeroed(const std::uintptr_t start, const std::uintptr_t end)
+// Map zeroed, writable kernel pages over [start, end); flags adds
+// paging::NO_EXECUTE or not
+bool map_zeroed(const std::uintptr_t start, const std::uintptr_t end, const std::uint32_t flags)
 {
 	for (std::uintptr_t page = start; page < end; page += paging::PAGE_SIZE) {
 		const auto frame = frames::allocate();
-		if (frame == 0 || !paging::map(page, frame, paging::WRITABLE)) {
+		if (frame == 0 || !paging::map(page, frame, paging::WRITABLE | flags)) {
 			if (frame != 0) {
 				frames::free(frame);
 			}
@@ -75,10 +76,7 @@ void unmap_and_free(const std::uintptr_t start, const std::uintptr_t end)
 void make_read_only(const std::uintptr_t start, const std::uintptr_t end)
 {
 	for (std::uintptr_t page = page_down(start); page < end; page += paging::PAGE_SIZE) {
-		std::uintptr_t frame;
-		if (paging::translate(page, frame)) {
-			paging::map(page, frame, 0);	// kernel, read-only
-		}
+		paging::make_read_only(page);
 	}
 }
 
@@ -192,7 +190,7 @@ bool load_at(const std::uint8_t *image, const std::uint32_t size, const elf::Hea
 		}
 		const auto start = base + page_down(segment.vaddr);
 		const auto end = base + page_up(std::uint64_t{segment.vaddr} + segment.memsz);
-		if (!map_zeroed(start, end)) {
+		if (!map_zeroed(start, end, (segment.flags & elf::PF_X) != 0 ? 0 : paging::NO_EXECUTE)) {
 			return false;
 		}
 		memcpy(reinterpret_cast<void *>(base + segment.vaddr), image + segment.offset, segment.filesz);

@@ -39,11 +39,14 @@ struct [[gnu::packed]] ApStartBlock {
 	std::uint32_t cpu;
 	std::uint32_t entry;		// ap_main
 	std::uint32_t progress;		// written by the AP: 1 real mode, 2 protected mode, 3 paging, 4 ap_main
+	std::uint32_t cr4;		// ORed into CR4 before paging: paging::cr4_bits() (PAE)
+	std::uint32_t efer;		// ORed into EFER before paging, if not 0: paging::efer_bits() (NXE)
 };
 static_assert(offsetof(ApStartBlock, gdtr_limit) == 0 && offsetof(ApStartBlock, gdtr_base) == 2
 	&& offsetof(ApStartBlock, cr3) == 8 && offsetof(ApStartBlock, stack_top) == 12
 	&& offsetof(ApStartBlock, cpu) == 16 && offsetof(ApStartBlock, entry) == 20
-	&& offsetof(ApStartBlock, progress) == 24);
+	&& offsetof(ApStartBlock, progress) == 24 && offsetof(ApStartBlock, cr4) == 28
+	&& offsetof(ApStartBlock, efer) == 32);
 
 // PIT counts (1193182 Hz) for the waits of the startup sequence
 constexpr std::uint16_t PIT_10_MS = 11932;
@@ -142,6 +145,8 @@ QOS_CALL void start_application_processors()
 	auto &parameters = block();
 	asm volatile("sgdt %0" : "=m"(parameters) : : "memory");	// limit and base, as LGDT wants them
 	parameters.cr3 = paging::read_cr3();
+	parameters.cr4 = paging::cr4_bits();
+	parameters.efer = paging::efer_bits();
 	cpu::add(bsp_apic_id, BSP_STACK_TOP, cpu::State::RUNNING);	// CPU 0
 	idt::set_exception_hooks({screen::take_for_halt_line, cpu::print_current, screen::release_after_halt_line});
 

@@ -59,6 +59,8 @@ void print_cpu()
 	print_yesno(cpu.has_edx(qos::cpuid::EDX_PAE));
 	vga_print(", NX "sv);
 	print_yesno(cpu.has_ext_edx(qos::cpuid::EXT_EDX_NX));
+	vga_print("; paging "sv);
+	vga_print(qos::paging::PAE ? (qos::paging::no_execute() ? "PAE with NX"sv : "PAE without NX"sv) : "classic"sv);
 	vga_putchar('\n');
 }
 

@@ -13,7 +13,7 @@
 // Internal to this file
 namespace qos::apic::detail {
 
-constexpr std::uint32_t MMIO = paging::WRITABLE | paging::CACHE_DISABLE | paging::WRITE_THROUGH;
+constexpr std::uint32_t MMIO = paging::WRITABLE | paging::CACHE_DISABLE | paging::WRITE_THROUGH | paging::NO_EXECUTE;
 
 // No member initialisers: zero, in .bss (status NOT_PROBED)
 Info found_apic;

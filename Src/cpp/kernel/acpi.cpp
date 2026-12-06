@@ -39,7 +39,7 @@ void read_physical(std::uintptr_t physical, void *out, std::uint32_t length)
 	while (length > 0) {
 		const auto offset = physical & (paging::PAGE_SIZE - 1);
 		const auto part = paging::PAGE_SIZE - offset < length ? paging::PAGE_SIZE - offset : length;
-		paging::map(paging::SCRATCH_PAGE, physical - offset, 0);	// present, read-only, kernel
+		paging::map(paging::SCRATCH_PAGE, physical - offset, paging::NO_EXECUTE);	// present, read-only, kernel
 		memcpy(bytes, reinterpret_cast<const void *>(paging::SCRATCH_PAGE + offset), part);
 		paging::unmap(paging::SCRATCH_PAGE);
 		physical += part;
