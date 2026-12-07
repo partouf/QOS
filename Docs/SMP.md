@@ -48,7 +48,7 @@ processors by default (`SMP=1 ./run.sh` for one).
 | APIC IDs | 0..3 (confirmed: CPU 1-3 have APIC IDs 1-3) |
 | BSP | APIC ID 0 (`IA32_APIC_BASE` bit 8) |
 
-`./run.sh` starts QEMU with 4 processors (`SMP=N ./run.sh` for another
+`./run.sh` starts QEMU with 6 processors (`SMP=N ./run.sh` for another
 count). With one processor nothing is woken.
 
 ## Milestones

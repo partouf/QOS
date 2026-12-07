@@ -97,10 +97,15 @@ struct Terminal {
 	// lines ended with Enter that no read took yet
 	std::string typing;
 	std::string typed;
+	// A copy of what is written to it, kept once watched (watch: a remote
+	// terminal's server sends it on; take_output hands it out), under lock
+	bool is_watched = false;
+	std::string watched_output;
 };
 
 constexpr std::size_t MAX_TYPING = 255;	// characters in one line
 constexpr std::size_t MAX_TYPED = 4096;	// lines no read took: more is dropped
+constexpr std::size_t MAX_WATCHED = 16384;	// written and not taken yet: the oldest is dropped
 
 // The keyboard's characters (keyboard::TOPIC), taken from the mailbox by
 // whichever read waits, each for the terminal that was shown when it was
@@ -270,6 +275,12 @@ void write_to(const std::uint32_t index, const std::string_view text)
 	auto &terminal = *terminals[index];
 	const qos::SpinLock::Hold hold{terminal.lock};
 	add(terminal, text);
+	if (terminal.is_watched) {
+		terminal.watched_output += text;
+		if (terminal.watched_output.size() > MAX_WATCHED) {
+			terminal.watched_output.erase(0, terminal.watched_output.size() - MAX_WATCHED);
+		}
+	}
 	const qos::SpinLock::Hold screen{screen_lock};
 	if (has_screen && shown == index && terminal.scrolled_back == 0) {
 		for (const char c : text) {
@@ -628,6 +639,51 @@ bool channels::connect_file(const std::uint32_t program, const std::uint32_t cha
 	return true;
 }
 
+bool channels::watch(const std::uint32_t index)
+{
+	if (index >= TERMINALS || detail::terminals[index] == nullptr) {
+		return false;
+	}
+	auto &terminal = *detail::terminals[index];
+	const qos::SpinLock::Hold hold{terminal.lock};
+	terminal.is_watched = true;
+	return true;
+}
+
+std::uint32_t channels::take_output(const std::uint32_t index, const std::span<char> out)
+{
+	if (index >= TERMINALS || detail::terminals[index] == nullptr) {
+		return 0;
+	}
+	auto &terminal = *detail::terminals[index];
+	const qos::SpinLock::Hold hold{terminal.lock};
+	const auto count = terminal.watched_output.size() < out.size() ? terminal.watched_output.size() : out.size();
+	memcpy(out.data(), terminal.watched_output.data(), count);
+	terminal.watched_output.erase(0, count);
+	return count;
+}
+
+bool channels::inject(const std::uint32_t index, const std::span<const char> text)
+{
+	if (index >= TERMINALS || detail::terminals[index] == nullptr) {
+		return false;
+	}
+	auto &terminal = *detail::terminals[index];
+	const qos::SpinLock::Hold hold{detail::input_lock};
+	if (terminal.typed.size() + text.size() >= detail::MAX_TYPED) {
+		return false;
+	}
+	for (const char c : text) {
+		if (c != '\r') {	// "\r\n" from a client: lines end at '\n'
+			terminal.typed += c;
+		}
+	}
+	if (!terminal.typed.empty() && terminal.typed.back() != '\n') {
+		terminal.typed += '\n';	// what came is a whole line
+	}
+	return true;
+}
+
 namespace channels::detail {
 
 constexpr qos::module_api::Export EXPORTS[] = {
@@ -640,6 +696,9 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<channels::scroll>("scroll", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::shown>("shown", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::terminal_of>("terminal_of"),
+	qos::module_api::export_function<channels::watch>("watch", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<channels::take_output>("take_output", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<channels::inject>("inject", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::take_screen>("take_screen", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::console_write>("console_write", qos::module_api::MODULES_ONLY),
 };

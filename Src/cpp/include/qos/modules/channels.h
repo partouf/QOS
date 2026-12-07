@@ -78,6 +78,18 @@ bool attach_terminal(std::uint32_t program, std::uint32_t channel, std::uint32_t
 // Alt+F1 .. Alt+F8. Modules only.
 bool show(std::uint32_t terminal);
 
+// For a terminal that is used from elsewhere (netterm: over the network):
+// channels::watch(terminal) -> whether from now on a copy of what is
+// written to it is kept (the newest 16KB); channels::take_output(terminal,
+// out) -> how much of that copy was moved into out (0: nothing new);
+// channels::inject(terminal, text) -> whether text was added to what is
+// typed into it, as whole lines (a missing last '\n' is added; '\r'
+// dropped; nothing is echoed): a program reading the terminal gets them.
+// Modules only.
+bool watch(std::uint32_t terminal);
+std::uint32_t take_output(std::uint32_t terminal, std::span<char> out);
+bool inject(std::uint32_t terminal, std::span<const char> text);
+
 // channels::shown() -> the terminal on the screen (0 before take_screen);
 // QKernel's keyboard driver gives it as the key of every keyboard event.
 // Modules only.

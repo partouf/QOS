@@ -33,7 +33,8 @@
 # RDSEED and RDRAND among them, which getentropy needs); CPU=model for
 # another, e.g. CPU=qemu32 (QEMU's default: no NX, no RDSEED or RDRAND).
 # -no-reboot is always set: a triple fault stops QEMU instead of rebooting.
-# QEMU gets SMP processors (default 4, Docs/SMP.md): SMP=1 ./run.sh for one.
+# QEMU gets SMP processors (default 6, Docs/SMP.md: the boot starts three
+# programs that never end, lua twice and nettermd): SMP=1 ./run.sh for one.
 # Boot another image with IMG=path ./run.sh ...
 # FAT=path attaches a FAT16 image as IDE primary slave (ata disk 1), e.g.
 # FAT=Output/fat16.img (tools/make_fat16.sh, Docs/Fat16.md); not with --scratch.
@@ -41,7 +42,18 @@ set -e
 
 QEMU=${QEMU:-qemu-system-i386}
 WAIT=${WAIT:-3}
-SMP=${SMP:-4}
+SMP=${SMP:-6}
+# never more than QOS runs on (cpu::MAX_CPUS in qos/kernel/cpu.h) nor than
+# the host has
+QOS_MAX_CPUS=$(sed -n 's/^constexpr std::uint32_t MAX_CPUS = \([0-9]*\);.*/\1/p' Src/cpp/include/qos/kernel/cpu.h 2>/dev/null)
+QOS_MAX_CPUS=${QOS_MAX_CPUS:-8}
+HOST_CPUS=$(nproc 2>/dev/null || echo "$QOS_MAX_CPUS")
+for limit in "$QOS_MAX_CPUS" "$HOST_CPUS"; do
+	if [ "$SMP" -gt "$limit" ]; then
+		echo "run.sh: SMP=$SMP is more than $limit (QOS: at most $QOS_MAX_CPUS, this host: $HOST_CPUS), using $limit" >&2
+		SMP=$limit
+	fi
+done
 
 build=0
 scratch=0
