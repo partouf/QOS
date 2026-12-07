@@ -2,8 +2,9 @@
 // on PORT of every address of this host (or only ADDRESS, a.b.c.d);
 // answers each message it receives with "echo: " and the message, to
 // whoever sent it, COUNT times (default 1), waiting up to 30 seconds for
-// each. Exits with 0 when it answered all, 1 for bad arguments, 2 if no
-// socket could be opened, 3 if it waited in vain.
+// each; COUNT 0: for good, a quiet 30 seconds included (a machine to test
+// the network of). Exits with 0 when it answered all, 1 for bad arguments,
+// 2 if no socket could be opened, 3 if it waited in vain.
 //
 //   udpecho 7777 3
 #include "qos/modules/netsockets.h"
@@ -79,8 +80,12 @@ int main()
 	char answer[netsockets::MAX_MESSAGE];
 	memcpy(answer, detail::PREFIX.data(), detail::PREFIX.size());
 	const auto room = std::span{answer}.subspan(detail::PREFIX.size());
-	for (std::uint32_t i = 0; i < *count; ++i) {
+	const bool is_forever = *count == 0;
+	for (std::uint32_t i = 0; is_forever || i < *count; ++i) {
 		const auto received = netsockets::receive(socket, std::as_writable_bytes(room), detail::WAIT);
+		if (!received && is_forever) {
+			continue;
+		}
 		if (!received) {
 			qos::runtime::println("udpecho: nothing received");
 			netsockets::close(socket);

@@ -37,7 +37,15 @@ MSG_SECTERR:		DB 'Error Copying Sector...',0
 
 ;------------------------
 StartBoot:
+	; The BIOS jumps here as 0000:7C00 or as 07C0:0000, with DS and ES as
+	; it likes (SeaBIOS happens to leave them 0, AMI doesn't): CS:IP to
+	; 0000:7Cxx, which ORG 0x7C00 assumes, then DS and ES to 0
+	JMP 0x0000:StartBootNormalized
+StartBootNormalized:
 	CLI			; Disable interrupts
+		XOR AX, AX
+		MOV DS, AX
+		MOV ES, AX
 		MOV AX, 0x9000		; Put stack at 0x90000
 		MOV SS, AX		; StackSegment = 9000 and
 		MOV SP, 0		; StackPointer = 0000 => Stack = 90000

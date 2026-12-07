@@ -75,25 +75,9 @@ void publish(const std::uint32_t kind, const std::uint64_t data0)
 		::events::Event{topic, kind, screen::shown_terminal(), 0, {data0, modifiers_and_tick()}});
 }
 
-} // namespace qos::keyboard::detail
-
-using namespace qos::keyboard::detail;
-
-namespace qos::keyboard {
-
-QOS_CALL std::uint8_t init()
-{
-	for (std::uint32_t i = 0; i < DRAIN_LIMIT && (inb(STATUS) & STATUS_OUTPUT_FULL) != 0; ++i) {
-		inb(DATA);	// whatever the BIOS left there: with it unread, no IRQ comes
-	}
-	topic = qos::events::create_topic(::keyboard::TOPIC, qos::events::RING0, 0);
-	if (topic == qos::events::NONE) {
-		return 0;
-	}
-	return apic::route_isa_irq(IRQ);
-}
-
-QOS_CALL void handle_interrupt()
+// One scan code from DATA (one waits), read and published; Alt+F1.. and
+// Shift+PageUp/PageDown handled here
+void take_code()
 {
 	const std::uint8_t code = inb(DATA);
 	++scan_codes;
@@ -129,6 +113,31 @@ QOS_CALL void handle_interrupt()
 	const char c = is_down(LEFT_SHIFT, false) || is_down(RIGHT_SHIFT, false) ? SHIFTED[key] : PLAIN[key];
 	if (c != 0) {
 		publish(::keyboard::CHAR, static_cast<std::uint8_t>(c));
+	}
+}
+
+} // namespace qos::keyboard::detail
+
+using namespace qos::keyboard::detail;
+
+namespace qos::keyboard {
+
+QOS_CALL std::uint8_t init()
+{
+	for (std::uint32_t i = 0; i < DRAIN_LIMIT && (inb(STATUS) & STATUS_OUTPUT_FULL) != 0; ++i) {
+		inb(DATA);	// whatever the BIOS left there: with it unread, no IRQ comes
+	}
+	topic = qos::events::create_topic(::keyboard::TOPIC, qos::events::RING0, 0);
+	if (topic == qos::events::NONE) {
+		return 0;
+	}
+	return apic::route_isa_irq(IRQ);
+}
+
+QOS_CALL void handle_interrupt()
+{
+	if ((inb(STATUS) & STATUS_OUTPUT_FULL) != 0) {	// nothing waits after a spurious IRQ
+		take_code();
 	}
 }
 

@@ -74,6 +74,16 @@ constexpr std::uint8_t CONFIG_UNLOCK = 0xC0;
 constexpr std::uint8_t CONFIG_LOCKED = 0x00;
 constexpr std::uint8_t PHY_LINK = 1u << 1;
 constexpr std::uint8_t MCU_NOW_IS_OOB = 1u << 7;
+
+// The ERI window (8168E-VL and newer): extended registers, 32 bits at an
+// address, written through ERI_DATA and ERI_COMMAND (flag, byte mask,
+// address); the flag clears when a write is done, sets when a read is
+constexpr std::uint32_t ERI_DATA = 0x70;	// 32 bits
+constexpr std::uint32_t ERI_COMMAND = 0x74;	// 32 bits
+constexpr std::uint32_t ERI_FLAG = 1u << 31;	// write: start; done when clear. Read: done when set
+constexpr std::uint32_t ERI_MASK_ALL = 0xFu << 12;	// all four bytes
+constexpr std::uint32_t ERI_MASK_LOW = 0x3u << 12;	// the low two
+constexpr std::uint32_t ERI_TIMEOUT = 10;	// milliseconds (Linux: 100 x 100 us)
 constexpr std::uint8_t MCU_LINK_LIST_READY = 1u << 1;
 constexpr std::uint32_t MISC_RX_GATE = 1u << 19;
 // RX checksum offload and VLAN stripping: off. Sending never sets a
@@ -363,6 +373,59 @@ private:
 		return wait_mcu(MCU_LINK_LIST_READY, FIFO_TIMEOUT);
 	}
 
+	// ERI register addr: write value (the bytes mask says), read it
+	bool eri_write(const std::uint32_t address, const std::uint32_t mask, const std::uint32_t value) const
+	{
+		write32(ERI_DATA, value);
+		write32(ERI_COMMAND, ERI_FLAG | mask | address);
+		const auto start = uptime::milliseconds();
+		while ((read32(ERI_COMMAND) & ERI_FLAG) != 0) {
+			if (uptime::milliseconds() - start > ERI_TIMEOUT) {
+				return false;
+			}
+			asm volatile("pause");
+		}
+		return true;
+	}
+
+	std::uint32_t eri_read(const std::uint32_t address) const
+	{
+		write32(ERI_COMMAND, ERI_MASK_ALL | address);
+		const auto start = uptime::milliseconds();
+		while ((read32(ERI_COMMAND) & ERI_FLAG) == 0) {
+			if (uptime::milliseconds() - start > ERI_TIMEOUT) {
+				return 0xFFFFFFFF;
+			}
+			asm volatile("pause");
+		}
+		return read32(ERI_DATA);
+	}
+
+	void eri_modify(const std::uint32_t address, const std::uint32_t set, const std::uint32_t clear) const
+	{
+		eri_write(address, ERI_MASK_ALL, (eri_read(address) & ~clear) | set);
+	}
+
+	// The 8168E-VL's own start (Linux's rtl_hw_start_8168e_2, the part that
+	// concerns receiving and sending; not its EPHY table, EEE or power
+	// saving): FIFO sizes and thresholds, the packet filter reset, and out
+	// of OOB mode (the firmware may leave the chip to its management side,
+	// for wake-on-LAN)
+	void start_8168evl() const
+	{
+		eri_write(0xC0, ERI_MASK_LOW, 0x0000);
+		eri_write(0xB8, ERI_MASK_ALL, 0x0000);
+		eri_write(0xC8, ERI_MASK_ALL, 0x00100002);	// RX FIFO: static 0x10, dynamic 0x02
+		eri_write(0xE8, ERI_MASK_ALL, 0x00100006);	// TX FIFO: static 0x10, dynamic 0x06
+		eri_modify(0x1D0, 1u << 1, 0);
+		eri_modify(0xDC, 0, 1u << 0);	// the packet filter reset: off, then on
+		eri_modify(0xDC, 1u << 0, 0);
+		eri_modify(0x1B0, 1u << 4, 0);
+		eri_write(0xCC, ERI_MASK_ALL, 0x00000050);
+		eri_write(0xD0, ERI_MASK_ALL, 0x07FF0060);
+		write8(MCU, read8(MCU) & ~MCU_NOW_IS_OOB);
+	}
+
 	// §6.6 step 4: reset, wait for the bit to clear itself
 	bool reset() const
 	{
@@ -386,6 +449,9 @@ private:
 			: chip_.family == Family::RTL8168_OLD ? 63 : 0x27);
 		write16(INTERRUPT_MITIGATION, 0);
 		write16(RX_MAX_SIZE, BUFFER_SIZE);
+		if (chip_.family == Family::RTL8168_EVL) {
+			start_8168evl();
+		}
 		const auto receive_ring = memory::physical(reinterpret_cast<std::uintptr_t>(receive_ring_));
 		const auto send_ring = memory::physical(reinterpret_cast<std::uintptr_t>(send_ring_));
 		write32(TX_RING_HIGH, 0);	// high half first (§6.1)

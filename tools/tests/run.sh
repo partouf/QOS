@@ -5,7 +5,7 @@
 # Each test prints "NAME: N checks, M failed" and exits with M.
 #
 #   tools/tests/run.sh            every test
-#   tools/tests/run.sh tcp ...    only those (netstack tcp tcp_connection telnet syslog names sockets partitions)
+#   tools/tests/run.sh tcp ...    only those (netstack tcp tcp_connection telnet syslog names sockets partitions thermal)
 #
 # HOST_CXX=path for another compiler (default gcc 16.2 from
 # /opt/compiler-explorer, HOST_LIB its run-time libraries); the binaries go
@@ -17,7 +17,7 @@ HOST_CXX=${HOST_CXX:-/opt/compiler-explorer/gcc-16.2.0/bin/g++}
 HOST_LIB=${HOST_LIB:-/opt/compiler-explorer/gcc-16.2.0/lib64}
 FLAGS="-std=c++26 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all"
 NETSTACK=Src/modules/netstack
-TESTS="netstack tcp tcp_connection telnet syslog names sockets partitions"
+TESTS="netstack tcp tcp_connection telnet syslog names sockets partitions thermal"
 ATA=Src/modules/ata
 
 # sources_of NAME: the test and the files it tests
@@ -36,6 +36,7 @@ sources_of() {
 		Src/user/posix/services.cpp" ;;
 	sockets) echo "tools/tests/sockets_test.cpp Src/user/posix/socket_addresses.cpp Src/user/posix/socket_errors.cpp" ;;
 	partitions) echo "tools/tests/partitions_test.cpp $ATA/partition_table.cpp $ATA/mbr.cpp $ATA/gpt.cpp $ATA/crc32.cpp" ;;
+	thermal) echo "tools/tests/thermal_test.cpp Src/modules/thermal/amd_temperature.cpp" ;;
 	*) echo "error: no host test $1 (one of: $TESTS)" >&2; exit 1 ;;
 	esac
 }
@@ -49,6 +50,7 @@ includes_of() {
 	names) echo "-ISrc/user/posix" ;;
 	sockets) echo "-ISrc/user/posix -ISrc/cpp/include" ;;
 	partitions) echo "-I$ATA" ;;
+	thermal) echo "-ISrc/modules/thermal" ;;
 	esac
 }
 

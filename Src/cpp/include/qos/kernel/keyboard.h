@@ -19,8 +19,8 @@ constexpr std::uint8_t IRQ = 1;		// ISA IRQ
 // or the topic not made
 QOS_CALL std::uint8_t init();
 
-// The interrupt: read the scan code from port 0x60 and publish what it
-// means. irq_handler (irq.cpp) calls it, then sends the EOI.
+// The interrupt: read the scan code from port 0x60, if one waits, and
+// publish what it means. irq_handler (irq.cpp) calls it, then sends the EOI.
 QOS_CALL void handle_interrupt();
 
 // Scan codes read since init(), make and break codes
