@@ -9,6 +9,12 @@
 // (the card adds and checks that): destination MAC, source MAC, EtherType,
 // payload. Receiving polls: no interrupts or events yet. There is no delete
 // through this interface, so it has no virtual destructor.
+//
+// No offloading: a driver keeps the card's IP/UDP/TCP checksum offloading
+// (and VLAN stripping, segmentation) off. Frames go out with the checksums
+// netstack wrote and come in as received; netstack checks and computes
+// every checksum itself. Offloading needs a plan of its own first (what the
+// device can do, said through this interface, and netstack using it).
 
 #include <cstddef>
 #include <cstdint>

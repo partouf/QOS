@@ -15,7 +15,8 @@
 // Sending: four descriptors, used in turn, each an address register (TSAD)
 // and a status register (TSD): writing the size to TSD (OWN clear) starts
 // it; the card sets OWN again when it has the bytes, so the buffer is free.
-// Buffers of 2048 bytes on the kernel heap, each within a page.
+// Buffers of 2048 bytes on the kernel heap, each within a page. The RTL8139
+// has no checksum offloading: netstack checks and computes every checksum.
 #include "qos/spinlock.h"
 #include "qos/net/network_device.h"
 #include "qos/modules/debug.h"

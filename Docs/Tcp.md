@@ -1,0 +1,360 @@
+# TCP: the plan
+
+TCP for QOS's network stack, so that programs get reliable byte streams and
+`netterm` can serve a terminal to a telnet client. This is a plan: nothing
+of it exists yet. It follows the way `netstack` is built now (`Modules.md`):
+pure protocol code that is tested on the host, and thin glue that ties it to
+interfaces, devices and sockets. An independent review checked it against
+the code; its findings are worked in below (the receive path, polling,
+acknowledgements, slots, the telnet layer).
+
+## Goals and limits
+
+- **Correct first:** RFC 9293 (TCP, consolidated), with the parts that make
+  a connection survive a real network: the three-way handshake, ordered
+  byte streams, acknowledgements, retransmission with RFC 6298's timer,
+  flow control (the receive window, opening again on its own), congestion
+  control (RFC 5681: slow start, congestion avoidance, fast retransmit),
+  closing in both directions, resets.
+- **Both directions:** listening and accepting (a telnet server), and
+  connecting (a program talking to a server).
+- **Efficient where it counts:** no heap allocation per segment, one copy
+  into a connection's buffers and one out, the checksum in one pass,
+  in-order acknowledgements combined, timers checked only when one is due.
+- **Checksums in software:** every network driver keeps checksum offloading
+  off (`qos/net/network_device.h`): `netstack` computes and checks every
+  IP/UDP/TCP checksum itself. Using the cards' offloading needs a plan of
+  its own (the device saying what it can do, the stack leaving those
+  checksums to it, the host tests still covering the software path).
+- **Left out:** window scaling, SACK and timestamps (a window of at most
+  64KB is plenty on a LAN), urgent data (acknowledged, ignored), IPv6,
+  keep-alive, NewReno's partial-ACK recovery (RFC 6582: several losses in
+  one window fall back to the retransmission timer), reassembly of
+  out-of-order segments (dropped; see "Receiving" for why that is safe
+  here).
+
+## The design in one picture
+
+```
+ netterm (UDP and telnet in one loop)   programs (bin/tcpecho, bin/tcpsend)
+                \                           /
+      netsockets: Listener, Stream (typed handles, owned by programs)
+                              |
+ netstack:  step(): poll each interface (one drainer at a time), flush TCP
+            output, timers          ← every waiting loop calls it
+            tcp_table   connection slots (generation handles), listeners,
+                        TCP port space, an RST queue, owners
+            ├── tcp_connection   the state machine: segments, data and time
+            │                    in, segments to send and events out (no I/O)
+            ├── tcp_segment      reading and writing headers (pure)
+            ├── tcp_sequence     sequence-number arithmetic (pure)
+            ├── tcp_timer        RFC 6298 RTO estimator (pure)
+            └── byte_ring        fixed-size byte buffers (pure)
+            deliver → tcp_table.receive (never sends)
+            transmit ← step()'s flush (never waits for ARP)
+```
+
+The centre is **`tcp_connection`, a state machine without I/O**: it is given
+segments, data from the application and the current time, and it says what
+to send and what happened. It never touches a device, a lock or a clock.
+That makes it testable on the host against itself, through a simulated
+network that loses, duplicates and reorders segments.
+
+## Receiving, sending and polling (the rules)
+
+The stack has no threads and no network interrupts: whoever waits, polls.
+TCP adds sending in reply to receiving, which the current code can't take
+as it is: `link::send_ipv4` waits for ARP by polling the card itself, so a
+reply sent from the receive path would poll inside polling, taking a
+connection's lock twice (`qos::SpinLock` isn't re-entrant: a hang) and
+stacking 3KB of frames per level on a 16KB kernel stack. And several
+waiters poll the same card on several processors at once (the boot's
+`nettermd` always does), so frames are delivered out of order. The rules:
+
+1. **Receiving never sends.** `deliver` and `tcp_table.receive` change state
+   only: a connection is marked "has output" (an ACK, data, a FIN), an RST
+   goes into a small queue of the table.
+2. **One function does the work: `netstack::step()`.** Poll every interface
+   until it is empty, then flush every connection's output and the RST
+   queue, then run the timers. Every waiting loop calls it: `receiving`,
+   the TCP exports, `netterm`. `wait_for_neighbour` (UDP's ARP wait) polls
+   but never flushes.
+3. **One drainer per interface.** Each interface gets a poll lock taken with
+   `try_lock`: its holder reads and delivers until the card is empty;
+   other waiters don't wait for it, they check their own condition and go
+   on. Frames are thus delivered in the order the card received them, so
+   dropping out-of-order segments only costs something when the network
+   itself loses or reorders. The holder never waits for ARP.
+4. **TCP never waits for ARP.** A connection resolves its next hop's MAC when
+   it is made (`connect`, or the SYN that reaches a listener), outside every
+   lock, and keeps it. The neighbour table also learns the sender's MAC from
+   every IPv4 frame for this host, not only from ARP. On a miss while
+   flushing: an ARP request goes out, the segment is dropped, the
+   retransmission timer sends it again.
+5. **Segments are built under the connection's lock, sent without it.** The
+   flush copies the payload from the send ring into a frame on the stack
+   under the connection's lock, releases it, then hands the frame to the
+   link. No lock is ever held while polling or while calling the link.
+
+## Acknowledgements
+
+- In-order data is acknowledged at the end of `step()`, combined, but at
+  least one ACK for every two full segments (RFC 5681 §4.2), and on data
+  going out if there is any.
+- An out-of-order segment, and any segment with SYN, FIN or RST, is
+  acknowledged at once: each produces its own ACK in the flush, so the
+  peer's fast retransmit (three duplicate ACKs) works and a single loss
+  doesn't wait for the peer's retransmission timer.
+- A window update goes out when the advertised window was zero or small and
+  a read freed at least min(MSS, half the receive ring) (RFC 9293
+  §3.8.6.2.2), so a reader that fell behind doesn't depend on the peer's
+  persist timer. A one-byte zero-window probe is answered with an ACK and
+  not taken.
+
+## Settings: every default in one place
+
+Every number TCP tunes (handshakes, retransmission, ramp-up, buffers,
+TIME-WAIT) is a named setting with a default, read from `etc/tcp.conf`
+(from `Src/tcp.conf`) when `netstack` starts, as `etc/network.conf` is: no
+number in the state machine or the table is a literal. Times in
+milliseconds, sizes in bytes.
+
+```
+# etc/tcp.conf: TCP's settings (name value); a missing name keeps its default
+connect_timeout      75000    # SYN-SENT: give up connecting (R2 for a SYN, RFC 9293: >= 3 min recommended; shorter here)
+syn_retries          5        # SYN or SYN-ACK sent at most this many times again
+handshake_timeout    75000    # SYN-RECEIVED: a half-open connection is dropped silently
+initial_rto          1000     # RFC 6298 (1 s), until the first round-trip sample
+min_rto              200      # RFC 6298 says 1 s; 200 ms as Linux, for a LAN
+max_rto              60000
+syn_retry_rto        3000     # RTO once established if the SYN was retransmitted (RFC 6298 §5.7)
+retransmit_timeout   100000   # R2: give up on unacknowledged data (RFC 9293: >= 100 s)
+retransmit_warn      3        # R1: retransmissions before the next hop's MAC is asked for again
+initial_window       4        # segments (RFC 5681's IW, between 2 and 4)
+mss                  1460     # what this side announces (Ethernet)
+default_peer_mss     536      # when the peer's SYN names none (RFC 9293 §3.7.1)
+ack_every            2        # full segments before an in-order ACK goes out at once (RFC 5681 §4.2)
+duplicate_acks       3        # fast retransmit after this many (RFC 5681)
+send_buffer          16384    # per connection (at most 65535: no window scaling)
+receive_buffer       16384
+zero_window_probe    200      # first probe of a zero window, then doubling up to max_rto
+time_wait            60000    # 2MSL
+max_connections      32       # slots, made when netstack starts
+default_backlog      8        # finished handshakes a listener keeps until accepted
+```
+
+- **`tcp_settings.h/.cpp`** (pure, host-tested): a typed `TcpSettings` struct
+  holding every value with its default, and the file's reader: a line is
+  `name value`, `#` starts a comment; an unknown name, a value that isn't a
+  number or is out of its range, and settings that contradict each other
+  (`min_rto <= initial_rto <= max_rto`, buffers within 64KB, `mss` within an
+  Ethernet frame) are errors of that line, which keeps its default. The
+  module prints one boot line per error, as it does for `etc/network.conf`,
+  and a line saying what it uses when something differs from the defaults.
+- **Applied when `netstack` starts:** `configuration` reads `etc/tcp.conf`
+  after `etc/network.conf`; the slots and their number come from
+  `max_connections` then. A connection takes a copy of the settings when it
+  is made, so it behaves the same from start to end.
+- **Overridable per connection** where a program has reason to:
+  `tcp_connect` and `tcp_listen` take optional buffer sizes and a connect
+  timeout, within the same limits.
+- **Visible:** `netstack::tcp_settings(TcpSettingsInfo&)` (open to programs,
+  read-only) gives the values in use; `bin/ifconfig`-style listing with a
+  small `bin/tcpconf` later if useful.
+
+## The files
+
+All in `Src/modules/netstack/`, one concern each, typed as the existing
+protocol files are (`std::expected` for reading, `enum class` states and
+results, `std::byte` spans).
+
+### Pure (standard headers only, host-tested)
+
+1. **`tcp_sequence.h`** (constexpr, header only): `SequenceNumber` with
+   addition and wrap-around comparison (RFC 9293's, modulo 2^32).
+2. **`tcp_segment.h/.cpp`**: `read(ipv4::Packet) -> std::expected<Segment,
+   Refusal>` (header, flags, options: MSS read; window scale, SACK,
+   timestamps, NOP and EOL skipped with length checks; checksum over the
+   pseudo-header) and `write_header(segment span, Header)` in front of a
+   payload already in place. The pseudo-header sum moves from `udp.cpp` to a
+   shared `ipv4::pseudo_header_sum`, so UDP and TCP use one.
+3. **`checksum`**: `Checksum::add` carries an odd byte over to the next call,
+   so a payload copied from a ring that wraps at an odd offset can be summed
+   in pieces and the one-pass claim holds.
+4. **`tcp_timer.h/.cpp`**: RFC 6298 (SRTT, RTTVAR, RTO between `min_rto` and
+   60 s, Karn's rule, exponential back-off; 3 s once established if the SYN
+   was retransmitted, §5.7).
+5. **`byte_ring.h/.cpp`**: a fixed ring of bytes over a buffer it is given:
+   `write`, `peek(offset, span)`, `consume`, `read`.
+6. **`tcp_connection.h/.cpp`**: the state machine (LISTEN, SYN-SENT,
+   SYN-RECEIVED, ESTABLISHED, FIN-WAIT-1/2, CLOSE-WAIT, CLOSING, LAST-ACK,
+   TIME-WAIT, CLOSED). Inputs: `on_segment(Segment, now)`, `send(bytes)`,
+   `receive(span)`, `close()`, `abort()`, `on_time(now)`. Outputs: segments to
+   send (header values and which range of the send ring), "ACK now" marks,
+   events (connected, data, peer closed, reset, timed out). Its scope,
+   written out:
+   - MSS: min(the peer's, 1460); 536 when its SYN has none (RFC 9293 §3.7.1).
+   - Congestion: `initial_window` segments (RFC 5681's IW), ssthresh starting
+     at the peer's window, slow start, congestion avoidance, fast retransmit
+     on three duplicate ACKs.
+   - Sending: Nagle off (interactive use), the sender's silly-window
+     avoidance kept; zero-window probes with back-off.
+   - Giving up: `retransmit_warn` (R1), `retransmit_timeout` (R2),
+     `connect_timeout` and `handshake_timeout` (defaults above; for a
+     SYN); a SYN-RECEIVED that times out frees its slot without a reset.
+   - Resets: in-window check, a challenge ACK for a SYN in a synchronized
+     state (RFC 5961); never an RST in reply to an RST; an RST when data
+     arrives after the application closed with unread data (RFC 2525).
+   - TIME-WAIT: `time_wait` (2MSL), no buffers held.
+   - A full card (`DEVICE_REFUSED`) counts as a lost segment, not an error.
+7. **`telnet.h/.cpp`** (in `Src/modules/netterm/`): a generic RFC 854 server
+   layer:
+   - every option refused: only WILL (answered DONT) and DO (answered WONT)
+     get an answer, WONT and DONT never (no negotiation loops, RFC 1143); a
+     standard client then stays in its default line-by-line mode and echoes
+     locally;
+   - state kept across reads (IAC, CR then LF or NUL, `SB ... IAC SE` split
+     over segments); `IAC IAC` is the byte 0xFF; `IAC IP` (Ctrl-C), `IAC DM`
+     and other two-byte commands taken out;
+   - input buffered up to a whole line before it goes to the terminal
+     (`channels::inject` would end a partial line); `"\r\n"` and `"\r\0"`
+     become `'\n'`;
+   - output: `'\n'` as `"\r\n"`, a bare `'\r'` as `"\r\0"`, IAC doubled.
+
+### Glue (in the module)
+
+8. **`tcp_table.h/.cpp`**:
+   - **Fixed slots, never freed:** a connection's number holds its slot and a
+     generation (as `Ports` does), so a number of a closed connection never
+     reaches the next one. Its two rings (`send_buffer`, `receive_buffer`, kernel heap) are taken
+     when the slot is used and given back on entering TIME-WAIT or CLOSED,
+     under the slot's lock; whoever takes the slot's lock checks the
+     generation and four-tuple again.
+   - **Lock order:** the table lock is taken and released before a slot's
+     lock is taken, never the other way round; moving a connection into a
+     listener's accept queue goes slot → table. Never a lock held while
+     polling or sending (rule 5).
+   - `max_connections` slots. A SYN when all are used takes over the oldest TIME-WAIT slot,
+     else is answered with RST; a SYN for a listener whose backlog is full is
+     dropped silently (the client retries).
+   - Listeners: a local address or any, a port, a backlog of finished
+     handshakes. A TCP port space of its own: the free-port logic of
+     `ports.cpp` moves into a shared `port_allocator`.
+   - Owners: each connection and listener keeps the program that made it;
+     `netstack` subscribes to `programs::TOPIC` and `step()` aborts an ended
+     program's connections, so they never hang open waiting for a
+     `netsockets` call that doesn't come.
+   - The earliest deadline, wrap-safe (`uptime::milliseconds` wraps modulo
+     2^32), under the table lock: `step()` walks the slots only when it is due.
+9. **`deliver`**: TCP to `tcp_table.receive`, only for this host's unicast
+   addresses (no reply of any kind to a broadcast); a segment for no
+   connection or listener queues an RST (unless it is one).
+10. **`transmit`**: split into the IPv4 part (route, header, link) and the
+    protocols on top, so UDP and TCP share it.
+11. **Exports (modules only):** `tcp_listen`, `tcp_accept`, `tcp_connect`,
+    `tcp_send`, `tcp_receive`, `tcp_close`, `tcp_abort` (all within the 15
+    characters and 8 argument words; `tcp_connect`, the largest, takes 5).
+    Results fit 32 bits: handles or `NONE`; `tcp_receive` returns 0 or an
+    error + 1, with the byte count (0 once the peer closed) in an out struct,
+    as `netsockets::receive` does. Typed overloads inline in
+    `qos/modules/netstack.h`: `enum class Connection`, `Listener`, results as
+    `enum class`es.
+
+### Sockets and the terminal
+
+12. **`netsockets`:** stream sockets with handles of their own: `listen` ->
+    `Listener`, `accept` -> `std::expected<Stream, Error>`, `connect`,
+    `write`, `read`, and `close_stream` (an export named `close` taking a
+    `std::uint32_t` would have the mangled name of the datagram `close`).
+13. **`netterm`:** one `serve` loop serves both the UDP port and a telnet
+    listener for the same terminal: one consumer of the terminal's output
+    (`channels::take_output` moves it out, so two servers would steal from
+    each other) and one processor (the boot already keeps three busy). One
+    telnet client at a time; a new connection replaces the old one. Under
+    QEMU without root: `hostfwd=tcp::2323-:23`.
+
+## Efficiency
+
+- **Per segment sent:** no allocation; one copy from the send ring into the
+  frame on the stack; the checksum in the same pass (the carrying
+  `Checksum`).
+- **Per segment received:** the driver's copy into the receive frame (as
+  now), one copy into the receive ring, one out to the reader; pure ACKs
+  and duplicates copy nothing more.
+- **Acknowledgements:** combined for in-order data, immediate where TCP's
+  loss recovery needs them.
+- **Timers:** one earliest deadline; nothing walks the slots between
+  deadlines.
+- **Locks:** per slot for its state and rings; the table lock only for
+  lookups; one drainer per interface instead of every waiter fighting over
+  the card.
+- **Memory:** with the defaults 32 slots × 32KB of rings at most (1MB of
+  kernel heap), rings
+  only while a connection needs them. `netstack` (39KB now) stays well under
+  the modules' 128KB limit.
+
+## Testing
+
+- **Host tests, kept in the repository** (`tools/tests/` with a script that
+  builds and runs them; the protocol tests now in `Output/` move there too,
+  since `./clean.sh` removes `Output/`):
+  - sequence arithmetic across the wrap; the carrying checksum against the
+    one-piece sum at every odd split;
+  - segments read and written against real ones captured from QEMU's user
+    network (`filter-dump`), byte for byte, including a Linux SYN's options;
+  - the RTO estimator against RFC 6298's rules;
+  - the byte ring at its edges;
+  - **two `tcp_connection`s through a simulated link** that loses,
+    duplicates, delays and reorders: handshakes (also simultaneous open),
+    transfers of a few megabytes compared by checksum, every closing sequence,
+    resets and challenge ACKs, a zero window reopening, back-off until giving
+    up; **one loss in a burst of ten recovered by fast retransmit, not by the
+    timer**;
+  - the settings reader: defaults, every name, comments, unknown names,
+    bad numbers, out-of-range and contradicting values;
+  - the telnet layer: a line split across segments, IAC split across reads,
+    Ctrl-C, `IAC IAC`, negotiation answered without loops.
+- **In QEMU** (temporary startup lines, as before). QEMU's user network
+  answers with its own TCP (BSD-derived, slirp), not Linux's: a run over a tap
+  device to the host's own stack covers a real Linux peer.
+  - `bin/tcpecho` against a host client through `hostfwd=tcp:...`: many
+    connections, a 1MB transfer each way compared by SHA-256;
+  - the same while `nettermd` and a second waiter poll the card (one drainer);
+  - `bin/tcpsend` from QOS to a host server; the first segment to a next hop
+    whose MAC isn't known yet;
+  - more than 32 connections within 2MSL, QOS closing first (slot takeover);
+  - a reader that pauses until the window closes, then reads (window
+    update);
+  - a program that ends without closing (its connections aborted);
+  - retransmission end to end: a test-only switch in the link that drops
+    every Nth frame (taken out again), the transfers still correct;
+  - Linux's `telnet` on the host to the served Lua: lines in, answers out;
+  - an `etc/tcp.conf` with short timeouts and small buffers on an image copy:
+    the boot lines show them, connections time out and slots fill as set.
+
+## Steps (each one its own commit)
+
+1. The pure pieces (`tcp_sequence`, `tcp_segment` with the shared
+   pseudo-header sum, the carrying `Checksum`, `tcp_timer`, `byte_ring`,
+   `tcp_settings` with `Src/tcp.conf`) and the host-test location in the
+   repository.
+2. `tcp_connection` and its simulated-link tests. Most of the work and most
+   of the risk; nothing in QEMU yet.
+3. The receive and polling rules on the existing stack first (`step()`, one
+   drainer per interface, neighbours learned from IPv4, `deliver` never
+   sending): UDP keeps working, tested in QEMU, before TCP depends on it.
+4. `tcp_table`, `deliver` and `transmit` for TCP, the exports; `bin/tcpecho`
+   and `bin/tcpsend` on module calls, the QEMU tests.
+5. Stream sockets in `netsockets`; the programs moved onto them.
+6. The telnet layer and `netterm`'s combined loop; a host telnet client.
+
+## Risks
+
+- **Time only advances while something polls:** fine while `nettermd` runs
+  (it calls `step()` every 20 ms, which drives every connection); a stack with
+  no waiter at all stands still. Card interrupts with an event to wake
+  waiters remove this later without touching the state machine.
+- **Initial sequence numbers:** RFC 6528: RDSEED or RDRAND where the CPU has
+  them (as `getentropy`), the TSC otherwise, mixed with the four-tuple.
+- **The state machine is the risky part:** that is why it is pure and tested
+  against itself under loss before it meets a network.

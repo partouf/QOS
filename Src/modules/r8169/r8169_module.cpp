@@ -76,7 +76,11 @@ constexpr std::uint8_t PHY_LINK = 1u << 1;
 constexpr std::uint8_t MCU_NOW_IS_OOB = 1u << 7;
 constexpr std::uint8_t MCU_LINK_LIST_READY = 1u << 1;
 constexpr std::uint32_t MISC_RX_GATE = 1u << 19;
-constexpr std::uint16_t C_PLUS_OFFLOADS = (1u << 5) | (1u << 6);	// RX checksum, VLAN strip: off
+// RX checksum offload and VLAN stripping: off. Sending never sets a
+// descriptor's checksum bits (options1 bits 16-18 in the v1 format,
+// options2 bits 28-31 in v2): netstack checks and computes every IP/UDP/TCP
+// checksum itself, so no offloading until there is a plan for it.
+constexpr std::uint16_t C_PLUS_OFFLOADS = (1u << 5) | (1u << 6);
 constexpr std::uint32_t OCP_FLAG = 1u << 31;
 constexpr std::uint32_t OCP_E8DE = 0xE8DE;
 

@@ -15,7 +15,9 @@
 // Descriptors and buffers come from the kernel heap; every buffer lies
 // within one page (2048 bytes, page-aligned in pairs), so its physical
 // address (memory::physical) covers it whole. The receive side and the
-// transmit side each have their own lock.
+// transmit side each have their own lock. No offloading: legacy descriptors
+// without the "insert checksum" command, RXCSUM 0; netstack checks and
+// computes every IP/UDP/TCP checksum itself.
 #include "qos/spinlock.h"
 #include "qos/net/network_device.h"
 #include "qos/modules/debug.h"
@@ -60,6 +62,7 @@ constexpr std::uint32_t TDBAH = 0x3804;
 constexpr std::uint32_t TDLEN = 0x3808;
 constexpr std::uint32_t TDH = 0x3810;
 constexpr std::uint32_t TDT = 0x3818;
+constexpr std::uint32_t RXCSUM = 0x5000;	// receive checksum offload: off (0)
 constexpr std::uint32_t MTA = 0x5200;	// multicast table, 128 words
 constexpr std::uint32_t MTA_WORDS = 128;
 constexpr std::uint32_t RAL = 0x5400;	// receive address 0: the MAC, loaded from the EEPROM at reset
@@ -106,7 +109,7 @@ static_assert(sizeof(ReceiveDescriptor) == 16 && sizeof(TransmitDescriptor) == 1
 constexpr std::uint8_t DESCRIPTOR_DONE = 1u << 0;	// status: DD
 constexpr std::uint8_t RECEIVE_END_OF_PACKET = 1u << 1;	// status: EOP
 constexpr std::uint8_t SEND_END_OF_PACKET = 1u << 0;	// command: EOP
-constexpr std::uint8_t SEND_INSERT_CHECKSUM = 1u << 1;	// command: IFCS
+constexpr std::uint8_t SEND_INSERT_FCS = 1u << 1;	// command: IFCS, the Ethernet frame's CRC (not IP/UDP/TCP checksums)
 constexpr std::uint8_t SEND_REPORT_STATUS = 1u << 3;	// command: RS (set DD when sent)
 
 constexpr std::uint32_t DESCRIPTORS = 32;	// per ring: 512 bytes, a multiple of 128 as the card wants
@@ -154,6 +157,7 @@ public:
 		for (std::uint32_t i = 0; i < MTA_WORDS; ++i) {
 			write(MTA + 4 * i, 0);
 		}
+		write(RXCSUM, 0);	// no checksum offload: netstack checks and computes every checksum itself
 		const auto low = read(RAL);
 		const auto high = read(RAH);
 		for (std::uint32_t i = 0; i < 4; ++i) {
@@ -184,7 +188,7 @@ public:
 		descriptor.address = memory::physical(send_buffers_[send_tail_]);
 		descriptor.length = static_cast<std::uint16_t>(frame.size());
 		descriptor.status = 0;
-		descriptor.command = SEND_END_OF_PACKET | SEND_INSERT_CHECKSUM | SEND_REPORT_STATUS;
+		descriptor.command = SEND_END_OF_PACKET | SEND_INSERT_FCS | SEND_REPORT_STATUS;	// no IC: no checksum offload
 		send_tail_ = (send_tail_ + 1) % DESCRIPTORS;
 		write(TDT, send_tail_);
 		return true;
