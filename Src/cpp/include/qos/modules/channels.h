@@ -54,10 +54,17 @@ bool connect_console(std::uint32_t program, std::uint32_t channel);
 bool connect_file(std::uint32_t program, std::uint32_t channel, std::string_view path, bool append);
 
 // The terminals: TERMINALS texts (the last MAX_LINES lines each, as
-// written), one of them shown on the screen (Alt+F1 .. Alt+F4). Terminal 0
+// written), one of them shown on the screen (Alt+F1 .. Alt+F8). Terminal 0
 // gets QKernel's own output and the programs' by default; attach_terminal
 // sends a program's channel to another one.
-constexpr std::uint32_t TERMINALS = 4;
+constexpr std::uint32_t TERMINALS = 8;
+constexpr std::uint32_t NOT_A_TERMINAL = 0xFFFFFFFF;	// terminal_of: a file
+
+// channels::terminal_of(channel) -> the terminal the calling program's
+// channel leads to (0 by default; a program that reads the keyboard itself
+// subscribes with it as the key, qos/modules/keyboard.h), NOT_A_TERMINAL
+// for a file or a channel that doesn't exist
+std::uint32_t terminal_of(std::uint32_t channel);
 
 // channels::attach_terminal(program, channel, terminal) -> whether that
 // program's channel now leads to the terminal: OUT and ERR are written
@@ -68,7 +75,7 @@ bool attach_terminal(std::uint32_t program, std::uint32_t channel, std::uint32_t
 
 // channels::show(terminal) -> whether the screen now shows that terminal
 // (false before take_screen). QKernel's keyboard driver calls it for
-// Alt+F1 .. Alt+F4. Modules only.
+// Alt+F1 .. Alt+F8. Modules only.
 bool show(std::uint32_t terminal);
 
 // channels::shown() -> the terminal on the screen (0 before take_screen);

@@ -22,10 +22,10 @@ constexpr std::uint8_t LEFT_SHIFT = 0x2A;
 constexpr std::uint8_t RIGHT_SHIFT = 0x36;
 constexpr std::uint8_t CTRL = 0x1D;	// left; E0 1D is right
 constexpr std::uint8_t ALT = 0x38;	// left; E0 38 is right (AltGr)
-constexpr std::uint8_t F1 = 0x3B;	// F2 .. F4 follow
+constexpr std::uint8_t F1 = 0x3B;	// F2 .. F10 follow
 constexpr std::uint8_t PAGE_UP = 0x49;	// E0
 constexpr std::uint8_t PAGE_DOWN = 0x51;	// E0
-constexpr std::uint8_t TERMINALS = 4;	// channels::TERMINALS
+constexpr std::uint8_t TERMINALS = 8;	// channels::TERMINALS
 constexpr std::int32_t SCROLL_LINES = 12;	// half a screen
 
 // Set 1 make codes 0x00-0x39 (US layout); 0: no character
@@ -114,7 +114,7 @@ QOS_CALL void handle_interrupt()
 	const bool repeat = is_down(key, extended);
 	down[key + (extended ? 128 : 0)] = true;
 	publish(::keyboard::KEY_DOWN, key | flags | (repeat ? ::keyboard::REPEAT : 0));
-	// the terminals (the module channels): Alt+F1 .. Alt+F4 shows one,
+	// the terminals (the module channels): Alt+F1 .. Alt+F8 shows one,
 	// Shift+PageUp / PageDown scrolls the shown one by half a screen
 	const bool alt = is_down(ALT, false) || is_down(ALT, true);
 	const bool shift = is_down(LEFT_SHIFT, false) || is_down(RIGHT_SHIFT, false);

@@ -63,6 +63,7 @@ struct Connection {
 	std::uint32_t program;
 	std::uint32_t channel;
 	std::uint32_t terminal;	// TERMINAL
+	bool has_read;	// TERMINAL's IN: read at least once, so its keys are kept
 	char path[MAX_PATH];
 	std::uint32_t path_length;
 	std::uint32_t offset;	// where the next byte is written or read
@@ -326,13 +327,15 @@ void type(const std::uint32_t index, const char c)
 	}
 }
 
-// Whether a program reads the terminal (an IN attached to it): only then
-// is what is typed there kept and echoed
+// Whether a program reads the terminal (an IN attached to it that it read
+// from): only then is what is typed there kept and echoed (a program that
+// takes the keys itself, like bin/typing, never reads its IN)
 bool has_reader(const std::uint32_t index)
 {
 	const qos::SpinLock::Hold hold{table_lock};
 	for (const auto &connection : connections) {
-		if (connection.kind == Kind::TERMINAL && connection.channel == IN && connection.terminal == index) {
+		if (connection.kind == Kind::TERMINAL && connection.channel == IN && connection.terminal == index
+			&& connection.has_read) {
 			return true;
 		}
 	}
@@ -459,6 +462,10 @@ std::uint32_t channels::read(const std::uint32_t channel, const std::span<char> 
 	detail::forget_ended();
 	auto *connection = channel < COUNT ? detail::find(programs::current(), channel) : nullptr;
 	if (connection != nullptr && connection->kind == detail::Kind::TERMINAL) {
+		if (!connection->has_read) {
+			const qos::SpinLock::Hold hold{detail::table_lock};	// has_reader reads it
+			connection->has_read = true;
+		}
 		return detail::read_typed(connection->terminal, data);
 	}
 	if (connection == nullptr || connection->kind != detail::Kind::FILE) {
@@ -487,6 +494,7 @@ bool connect(const std::uint32_t program, const std::uint32_t channel, const Kin
 	}
 	connection->kind = kind;
 	connection->terminal = terminal;
+	connection->has_read = false;
 	return true;
 }
 
@@ -516,6 +524,26 @@ bool channels::show(const std::uint32_t index)
 	detail::shown = index;
 	detail::redraw(terminal);
 	return true;
+}
+
+std::uint32_t channels::terminal_of(const std::uint32_t channel)
+{
+	detail::forget_ended();
+	if (channel >= COUNT) {
+		return NOT_A_TERMINAL;
+	}
+	const auto *connection = detail::find(programs::current(), channel);
+	if (connection == nullptr) {
+		return channel == IN ? NOT_A_TERMINAL : 0;	// IN: nothing by default
+	}
+	switch (connection->kind) {
+	case detail::Kind::TERMINAL:
+		return connection->terminal;
+	case detail::Kind::CONSOLE:
+		return channel == IN ? NOT_A_TERMINAL : 0;
+	default:
+		return NOT_A_TERMINAL;
+	}
 }
 
 std::uint32_t channels::shown()
@@ -611,6 +639,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<channels::show>("show", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::scroll>("scroll", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::shown>("shown", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<channels::terminal_of>("terminal_of"),
 	qos::module_api::export_function<channels::take_screen>("take_screen", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::console_write>("console_write", qos::module_api::MODULES_ONLY),
 };

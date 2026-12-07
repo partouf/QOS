@@ -5,6 +5,7 @@
 // then a summary; Esc stops. Started at boot (mods/startup): without a key
 // in the first 30 seconds it ends, so a boot nobody watches goes on.
 // Exits with 0, or 1 if there is no keyboard topic.
+#include "qos/modules/channels.h"
 #include "qos/modules/keyboard.h"
 #include "qos/runtime/print.h"
 #include "qos/runtime/stream.h"
@@ -122,7 +123,9 @@ using namespace typing::detail;
 int main()
 {
 	auto keys = qos::runtime::Topic::find(keyboard::TOPIC);
-	if (!keys || !keys.subscribe(0)) {	// what is typed on terminal 0, where its output goes
+	// what is typed on the terminal its output goes to
+	const auto terminal = channels::terminal_of(channels::OUT);
+	if (!keys || !keys.subscribe(terminal == channels::NOT_A_TERMINAL ? 0 : terminal)) {
 		qos::runtime::println(qos::runtime::stream::err(), "typing: no keyboard");
 		return 1;
 	}
