@@ -5,6 +5,7 @@
 #include "qos/abi/module_api.h"
 #include "qos/modules/debug.h"
 #include "qos/kernel/screen.h"
+#include "qos/kernel/serial_port.h"
 #include "qos/kernel/symbols.h"
 #include "qos/vga.h"
 
@@ -16,10 +17,16 @@ void debug::print(const std::string_view text)
 	vga_print(text);
 }
 
+void debug::log(const std::string_view text)
+{
+	qos::serial_port::write(text);
+}
+
 namespace debug::detail {
 
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<debug::print>("print", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<debug::log>("log", qos::module_api::MODULES_ONLY),
 };
 
 constexpr qos::module_api::ModuleInfo INFO{

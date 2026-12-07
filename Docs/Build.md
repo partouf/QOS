@@ -7,7 +7,7 @@ The workflow (which script after which change) is in CLAUDE.md. This is the refe
 Tools (override with `NASM=...`, `CXX=...`, `LD=...`, `OBJCOPY=...`, `OBJDUMP=...`, `STRIP=...`, `NM=...`):
 - `nasm` is not on `PATH` on this machine. The default is `/opt/compiler-explorer/nasm-2.16.01/bin/nasm`; other versions are in `/opt/compiler-explorer/nasm-*`.
 - `g++` is gcc 16.2 from `/opt/compiler-explorer/gcc-16.2.0`. `ld`, `objcopy` and `objdump` come from the system binutils.
-- Meson builds picolibc, the C library of programs (`build_picolibc` in `tools/build_lib.sh`, once, then only when `third_party/picolibc` changes): `MESON=...`, else `meson` on `PATH`, else `uvx meson`. CMake and Ninja build the programs.
+- Meson builds picolibc, the C library of programs (`build_picolibc` in `tools/build_lib.sh`, once, then only when `third_party/picolibc` changes or its options, `PICOLIBC_OPTIONS`, are not those of `Output/picolibc-options`; among them `fast-bufio` and `fstat-bufsiz`: a stream's buffer is `st_blksize` big, 16KB for files, and big `fwrite`s go straight to `write`): `MESON=...`, else `meson` on `PATH`, else `uvx meson`. CMake and Ninja build the programs.
 - QKernel pages with PAE and NX by default (`-DQOS_PAE` in `QOS_FLAGS`, `tools/cxxflags.sh`); `QOS_PAE=0 ./compile.sh` (or `./build.sh kernel`) builds it with classic paging instead (only QKernel's paging depends on it: `Kernel.md`). Nothing remembers the choice: give it to every build of that image, or `./build.sh kernel` without it goes back to PAE.
 - Programs and modules go onto the disk as linked (`Output/NAME.prt` = `Output/NAME.elf`, with symbols and debug information); `STRIP_PARTS=1 ./compile.sh` (or `./build.sh`) strips them (`strip --strip-all`, about half the size).
 

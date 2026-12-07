@@ -13,4 +13,9 @@ namespace debug {
 // debug::print(text): text on the screen, as it is (no newline added)
 void print(std::string_view text);
 
+// debug::log(text): text to COM1 only (serial.log in QEMU), not the screen,
+// as it is; a line in one piece, not mixed with other processors' output.
+// For logs too long or too frequent for the screen.
+void log(std::string_view text);
+
 } // namespace debug

@@ -86,19 +86,13 @@ bool wait_for_data(const AtaDisk::Channel &channel)
 // One sector's 256 words from the data register; buffer need not be aligned
 void read_words(const AtaDisk::Channel &channel, std::uint8_t *buffer)
 {
-	for (std::uint32_t i = 0; i < WORDS_PER_SECTOR; ++i) {
-		const auto word = qos::inw(channel.base + DATA);
-		buffer[2 * i] = static_cast<std::uint8_t>(word);
-		buffer[2 * i + 1] = static_cast<std::uint8_t>(word >> 8);
-	}
+	qos::insw(channel.base + DATA, buffer, WORDS_PER_SECTOR);
 }
 
 // One sector's 256 words to the data register; buffer need not be aligned
 void write_words(const AtaDisk::Channel &channel, const std::uint8_t *buffer)
 {
-	for (std::uint32_t i = 0; i < WORDS_PER_SECTOR; ++i) {
-		qos::outw(channel.base + DATA, static_cast<std::uint16_t>(buffer[2 * i] | (buffer[2 * i + 1] << 8)));
-	}
+	qos::outsw(channel.base + DATA, buffer, WORDS_PER_SECTOR);
 }
 
 // Select the drive and send command for count (1..256) sectors from lba

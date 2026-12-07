@@ -109,6 +109,12 @@ QOS_CALL void send_buffered()
 	send_all();
 }
 
+QOS_CALL void write(const std::string_view text)
+{
+	append(std::span<const char>{text.data(), text.size()});
+	send_buffered();
+}
+
 QOS_CALL void send_buffered_before_halt()
 {
 	const interrupts::Off off;

@@ -33,6 +33,9 @@ namespace qos::posix::files::detail {
 namespace descriptors = qos::posix::descriptors;
 
 constexpr std::size_t MAX_PATH = 64;
+// st_blksize of a file, the size of stdio's buffer for it (picolibc's
+// fstat-bufsiz): every fs::write flushes the disk, so few big ones
+constexpr blksize_t FILE_BLOCK_SIZE = 16384;
 
 struct File {
 	bool can_read;
@@ -82,6 +85,7 @@ int fill_status(const fs::Entry &entry, struct stat *status)
 		| (is_executable ? S_IXUSR | S_IXGRP | S_IXOTH : 0);
 	status->st_size = entry.size == fs::NO_SIZE ? 0 : entry.size;
 	status->st_nlink = 1;
+	status->st_blksize = is_directory ? 0 : FILE_BLOCK_SIZE;
 	return 0;
 }
 

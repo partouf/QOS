@@ -253,9 +253,9 @@ build_module() {
 	case $1 in
 	testmod) link_module testmod Src/modules/testmod ;;
 	serial) link_module serial Src/modules/serial ;;
-	ata) LINK_EXTRA="$imports Output/libevents.so" link_module ata Src/modules/ata ;;
+	ata) LINK_EXTRA="$imports Output/libevents.so Output/libdebug.so" link_module ata Src/modules/ata Src/cpp/common/text_line.cpp ;;
 	fs) LINK_EXTRA="$imports Output/libata.so Output/libevents.so Output/libdebug.so" \
-		link_module fs Src/modules/fs Src/cpp/common/qos_fs.cpp ;;
+		link_module fs Src/modules/fs Src/cpp/common/qos_fs.cpp Src/cpp/common/text_line.cpp ;;
 	channels) LINK_EXTRA="$imports Output/libfs.so Output/libevents.so Output/libdebug.so Output/libprograms.so" \
 		link_module channels Src/modules/channels ;;
 	pci) link_module pci Src/modules/pci ;;
@@ -292,16 +292,21 @@ PROGRAM_INCLUDES="-I$ROOT/Src/user/include -I$ROOT/third_party/libstdc++ -I$ROOT
 # programs, built with its own build system, Meson (MESON=..., else
 # meson, else uvx meson), in Output/picolibc-build and installed as the
 # sysroot of programs: Output/picolibc/usr/include and usr/lib/libc.a.
-# Only when it is missing or older than its sources (it takes a minute).
+# Only when it is missing, older than its sources or built with other
+# options (Output/picolibc-options) (it takes a minute). fast-bufio: an
+# fwrite or fread as big as the buffer goes straight to write/read;
+# fstat-bufsiz: a stream's buffer is st_blksize big (libposix: 16KB for
+# files, as each fs::write costs disk flushes, whatever its size).
 # The cross file is made here, for this run's compiler, with the code
 # generation flags of programs (tools/cxxflags.sh) that apply to C.
 PICOLIBC_OPTIONS="-Dmultilib=false -Dtests=false -Dpicocrt=false -Dsemihost=false -Dspecsdir=none
 	-Dos-fallback=true -Dlibdl=false -Dbuildtype=minsize -Ddebug=false
 	-Dsingle-thread=true -Dthread-local-storage=false -Dnewlib-global-errno=true
-	-Dposix-console=false -Dstdio-exit-flush=true -Dio-long-long=true"
+	-Dposix-console=false -Dstdio-exit-flush=true -Dio-long-long=true -Dfast-bufio=true -Dfstat-bufsiz=true"
 build_picolibc() {
 	if [ -f Output/picolibc/usr/lib/libc.a ] && [ -z "$(find third_party/picolibc \
-		-newer Output/picolibc/usr/lib/libc.a -print -quit)" ]; then
+		-newer Output/picolibc/usr/lib/libc.a -print -quit)" ] \
+		&& [ "$(cat Output/picolibc-options 2> /dev/null)" = "$PICOLIBC_OPTIONS" ]; then
 		return
 	fi
 	echo "picolibc (Output/picolibc)"
@@ -340,6 +345,7 @@ CROSS
 		&& $MESON compile -C Output/picolibc-build && $MESON install -C Output/picolibc-build; } \
 		> Output/picolibc.log 2>&1 || { tail -30 Output/picolibc.log >&2; exit 1; }
 	touch Output/picolibc/usr/lib/libc.a	# newer than its sources (install keeps the times)
+	printf '%s' "$PICOLIBC_OPTIONS" > Output/picolibc-options
 }
 
 # build_program_libraries: picolibc (build_picolibc), then the static

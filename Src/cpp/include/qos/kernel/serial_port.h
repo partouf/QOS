@@ -15,6 +15,8 @@
 #include "qos/qos.h"
 #include "qos/spinlock.h"
 
+#include <string_view>
+
 namespace qos::serial_port {
 
 // Hand the screen copy to buffer() from now on (uart::set_sink)
@@ -34,6 +36,10 @@ QOS_CALL void end_line();
 
 // Send what is buffered, under lock()
 QOS_CALL void send_buffered();
+
+// text to COM1 only, not the screen (module debug's log): into the buffer
+// in one piece (as a Line's output), then sent
+QOS_CALL void write(std::string_view text);
 
 // The same for a processor about to halt: waits only a short while for
 // lock(), then sends anyway (another processor may be stuck holding it)

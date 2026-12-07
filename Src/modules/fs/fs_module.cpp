@@ -13,8 +13,7 @@
 // stay in memory until the machine restarts.
 //
 // With a disk it subscribes to the module ata's events for that disk
-// (ata::TOPIC); for testing, fs::write prints how many arrived and the
-// last one (QKernel's module debug).
+// (ata::TOPIC); fs::write takes them out again (nothing uses them yet).
 #include "qos/modules/ata.h"
 #include "qos/modules/debug.h"
 #include "qos/modules/events.h"
@@ -22,6 +21,7 @@
 #include "qos/storage/block_device.h"
 #include "qos/storage/fs.h"
 #include "qos/memory.h"
+#include "qos/text_line.h"
 #include "qos/abi/module_api.h"
 #include "qos/storage/qos_fs.h"
 #include "fat16.h"
@@ -125,27 +125,27 @@ void hex(const std::uint32_t value, char *out)
 	}
 }
 
-// Take every waiting event out of the mailbox; print how many and the
-// last one: "fs: 0x00000002 ata events, last: disk 0x00000000 sectors
-// 0x000000F1+0x00000001" (first sector + count; 78 characters, one line)
-void report_events()
+// "fs: WHAT PATH[ -> TO]: RESULT" on COM1 (debug::log)
+void log_call(const std::string_view what, const std::string_view path, const std::string_view to,
+	const std::string_view result)
+{
+	qos::TextLine line;
+	line.add("fs: ").add(what).add(" ").add(path);
+	if (!to.empty()) {
+		line.add(" -> ").add(to);
+	}
+	debug::log(line.add(": ").add(result).add("\n").view());
+}
+
+// Take every waiting event out of the mailbox (nothing uses them yet)
+void take_events()
 {
 	if (mailbox == events::NONE) {
 		return;
 	}
-	std::uint32_t count = 0;
 	events::Event event{};
-	events::Event last{};
 	while (events::receive(mailbox, event)) {
-		last = event;
-		++count;
 	}
-	char line[] = "fs: 0x________ ata events, last: disk 0x________ sectors 0x________+0x________\n";
-	hex(count, line + 4);
-	hex(last.key, line + 38);
-	hex(static_cast<std::uint32_t>(last.data[0]), line + 57);
-	hex(static_cast<std::uint32_t>(last.data[1]), line + 68);
-	debug::print(count == 0 ? std::string_view{"fs: no ata events\n"} : std::string_view{line, sizeof(line) - 1});
 }
 
 constexpr std::uint32_t DISKS = 4;	// what the module ata knows: two channels, two disks each
@@ -327,11 +327,19 @@ std::uint32_t fs::read(const std::string_view path, const std::uint32_t offset, 
 		}
 		return done;
 	}
+	// a line before (the disk commands it causes follow it) and one after
+	qos::TextLine request;
+	request.add("fs: read ").add(path).add(" at ").add_number(offset).add(", ").add_number(buffer.size()).add(" bytes\n");
+	debug::log(request.view());
 	qos::storage::FileSystem::File file;
 	if (!detail::disk_fs->open(path, file)
 		|| !detail::disk_fs->read(file, offset, buffer.data(), buffer.size(), done)) {
+		detail::log_call("read", path, {}, "failed");
 		return NO_SIZE;
 	}
+	qos::TextLine result;
+	result.add("fs: read ").add(path).add(": ").add_number(done).add(" bytes read\n");
+	debug::log(result.view());
 	return done;
 }
 
@@ -341,25 +349,38 @@ std::uint32_t fs::write(const std::string_view path, const std::uint32_t offset,
 		std::uint32_t done = 0;
 		return detail::fat_volume.write(path, offset, data.data(), data.size(), done) ? done : NO_SIZE;
 	}
+	// a line before (the disk commands it causes follow it) and one after
+	qos::TextLine request;
+	request.add("fs: write ").add(path).add(" at ").add_number(offset).add(", ").add_number(data.size()).add(" bytes\n");
+	debug::log(request.view());
 	std::uint32_t done = 0;
 	const bool ok = detail::disk_fs->write(path, offset, data.data(), data.size(), done);
-	detail::report_events();
+	detail::take_events();
+	qos::TextLine result;
+	result.add("fs: write ").add(path).add(ok ? ": " : ": failed after ").add_number(done).add(" bytes written\n");
+	debug::log(result.view());
 	return ok ? done : NO_SIZE;
 }
 
 bool fs::create(const std::string_view path)
 {
-	return detail::files_from_fat ? detail::fat_volume.create(path) : detail::disk_fs->create(path);
+	const bool done = detail::files_from_fat ? detail::fat_volume.create(path) : detail::disk_fs->create(path);
+	detail::log_call("create", path, {}, done ? "done" : "failed");
+	return done;
 }
 
 bool fs::remove(const std::string_view path)
 {
-	return detail::files_from_fat ? detail::fat_volume.remove(path) : detail::disk_fs->remove(path);
+	const bool done = detail::files_from_fat ? detail::fat_volume.remove(path) : detail::disk_fs->remove(path);
+	detail::log_call("remove", path, {}, done ? "done" : "failed");
+	return done;
 }
 
 bool fs::rename(const std::string_view from, const std::string_view to)
 {
-	return detail::files_from_fat ? detail::fat_volume.rename(from, to) : detail::disk_fs->rename(from, to);
+	const bool done = detail::files_from_fat ? detail::fat_volume.rename(from, to) : detail::disk_fs->rename(from, to);
+	detail::log_call("rename", from, to, done ? "done" : "failed");
+	return done;
 }
 
 // A directory's files; the root also lists the VDIR table's directories,
