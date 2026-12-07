@@ -10,6 +10,7 @@
 #include "qos/abi/module_api.h"
 #include "qos/cpuid.h"
 #include "qos/io.h"
+#include "qos/memory.h"
 #include "qos/spinlock.h"
 
 #include <cstdint>
@@ -81,6 +82,13 @@ bool each_piece(std::uint64_t physical, const std::uint32_t size, const Copy &co
 	return true;
 }
 
+// Whether whole 32-bit words can be used from address on (aligned, and at
+// least one left)
+bool is_word_aligned(volatile std::uint8_t *address, const std::uint32_t left)
+{
+	return (reinterpret_cast<std::uintptr_t>(address) & 3) == 0 && left >= 4;
+}
+
 std::uint64_t physical_of(const std::uint32_t low, const std::uint32_t high)
 {
 	return std::uint64_t{high} << 32 | low;
@@ -144,7 +152,15 @@ bool probe::memory_read(const std::uint32_t address_low, const std::uint32_t add
 {
 	return detail::each_piece(detail::physical_of(address_low, address_high), static_cast<std::uint32_t>(out.size()),
 		[&](volatile std::uint8_t *source, const std::uint32_t offset, const std::uint32_t length) {
-			for (std::uint32_t i = 0; i < length; ++i) {
+			std::uint32_t i = 0;
+			for (; i < length && !detail::is_word_aligned(source + i, length - i); ++i) {
+				out[offset + i] = static_cast<char>(source[i]);
+			}
+			for (; i + 4 <= length; i += 4) {	// devices' registers want whole words (the HPET)
+				const std::uint32_t word = *reinterpret_cast<volatile std::uint32_t *>(source + i);
+				memcpy(&out[offset + i], &word, 4);
+			}
+			for (; i < length; ++i) {
 				out[offset + i] = static_cast<char>(source[i]);
 			}
 		});
@@ -154,7 +170,16 @@ bool probe::memory_write(const std::uint32_t address_low, const std::uint32_t ad
 {
 	return detail::each_piece(detail::physical_of(address_low, address_high), static_cast<std::uint32_t>(data.size()),
 		[&](volatile std::uint8_t *target, const std::uint32_t offset, const std::uint32_t length) {
-			for (std::uint32_t i = 0; i < length; ++i) {
+			std::uint32_t i = 0;
+			for (; i < length && !detail::is_word_aligned(target + i, length - i); ++i) {
+				target[i] = static_cast<std::uint8_t>(data[offset + i]);
+			}
+			for (; i + 4 <= length; i += 4) {
+				std::uint32_t word = 0;
+				memcpy(&word, &data[offset + i], 4);
+				*reinterpret_cast<volatile std::uint32_t *>(target + i) = word;
+			}
+			for (; i < length; ++i) {
 				target[i] = static_cast<std::uint8_t>(data[offset + i]);
 			}
 		});

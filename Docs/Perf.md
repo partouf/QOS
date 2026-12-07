@@ -8,7 +8,7 @@ than a module call, and how long does an interrupt take to reach its
 handler? For an RTOS the second question matters most: the worst-case
 latencies have to be measured.
 
-Status: plan only (2026-12-06), nothing built yet.
+Status: plan only (2026-12-06; AMD and the HPET added 2026-12-07), nothing built yet.
 
 ## Decisions for you
 
@@ -29,11 +29,11 @@ today, except the first one before milestone 2.
    way to learn about other programs (side channels). Linux allows it
    by default for a program's own counters.
    *Recommendation: yes for now; it can become a setting later.*
-3. **Only Intel for now?** AMD has counters too, but with other MSRs and
-   other event numbers. Your machine is Intel (i7-8700K).
-   *Recommendation: Intel only; on anything else the module says "no
-   counters" and loads anyway. An AMD part can come later behind the same
-   interface.*
+3. **Intel and AMD.** Decided: both, behind one interface. This PC is
+   Intel (i7-8700K); the AMD E-350 (family 14h), which QOS runs on and
+   which can be reached over the network (`test/probed`), is AMD, so both
+   can be tested. On anything else the module says "no counters" and
+   loads anyway.
 4. **Counters for each core or for each program?** The counters belong to
    a core. Today one program runs per core, so the core's counters are the
    program's counters, but only while it runs alone there. When a core
@@ -104,9 +104,42 @@ Switching on:
   bit n for general counter n, bits 32-34 for the fixed counters.
 - `CR4.PCE` (bit 8): `rdpmc` allowed in ring 3.
 
+AMD (family 10h to 16h, the E-350 is 14h; also on later families, which
+have two more): **4 general counters, no fixed ones**, no global switch.
+`PerfEvtSel0..3` in MSRs `C0010000`..`C0010003` with the same layout as
+Intel's for what is used here (event in bits 0-7, unit mask 8-15, `USR`
+16, `OS` 17, enable 22); the counters `PerfCtr0..3` in `C0010004`..
+`C0010007`, 48 bits, read with `rdpmc` ECX = n. The events have other
+numbers (AMD's BKDG for family 14h; to verify on the E-350): processor
+cycles not halted `0x76`, instructions retired `0xC0`, branches retired
+`0xC2`, mispredicted branches retired `0xC3`. Without fixed counters,
+"instructions, cycles" take two of the four; reference cycles are the
+TSC (invariant on the E-350: CPUID `80000007` EDX bit 8).
+
 48-bit counters at 3.7 GHz overflow after about 21 hours: no overflow
 interrupt is needed to measure something short; a long measurement takes
 the difference modulo 2^48.
+
+## Clocks: the TSC to time things, the HPET as the reference
+
+Measured on the E-350 (`Docs/references/e350/qos/hpet.txt`):
+
+- **The TSC** (1.6 GHz there, invariant: the same rate in every P-state
+  and on both cores) costs a few dozen cycles to read with `rdtsc`: the
+  clock for timing code.
+- **The HPET** (14.318 MHz, a 32-bit counter there: it wraps every 300 s;
+  the BIOS leaves it stopped) costs about **1 µs per read** (1600 cycles;
+  the local APIC 0.15 µs), more than much of what one would measure. Not
+  for timing code, but:
+    - **the reference** to measure the TSC and the APIC timer against at
+      boot, finer than the PIT's 10 ms (QKernel does that now, `apic::
+      start_timer`), and the clock on machines whose TSC isn't invariant;
+      some newer PCs have no PIT at all;
+    - **a source of interrupts at known moments** for the latency
+      measurements of milestone 5: its three timers can each send an
+      interrupt straight to any core as a message (FSB/MSI delivery, all
+      three can on the E-350), so the time from the interrupt's moment
+      (the comparator) to the handler can be measured with the TSC.
 
 ## Milestones
 
@@ -122,7 +155,11 @@ system working if we stop there.
    mispredictions) through an export.
 5. Later, with scheduling: counters for each program (saved and restored
    on a switch), and the RTOS latency measurements (interrupt to
-   handler, event published to the waiting program woken).
+   handler, event published to the waiting program woken), with the
+   HPET's timers as the interrupts at known moments (see Clocks above).
+6. The HPET as QKernel's reference clock: calibrating the TSC and the APIC
+   timer against it when the ACPI table `HPET` is there (the PIT
+   otherwise).
 
 ## Steps
 
@@ -147,8 +184,11 @@ system working if we stop there.
       printing "CPU n" on every core, once with all APs idle and once with
       `bin/typing` waiting on one of them.
 2. **The module `perf`**
-    - `init`: CPUID leaf `0xA` (version at least 2, at least 3 fixed
-      counters), else the line "perf: no counters" and nothing else.
+    - `init`: on Intel CPUID leaf `0xA` (version at least 2, at least 3 fixed
+      counters); on AMD family 10h and later the 4 counters, two of them
+      set to cycles not halted and instructions retired (the rest of this
+      step is Intel's; AMD's has no `IA32_FIXED_CTR_CTRL` or global
+      switch); else the line "perf: no counters" and nothing else.
       Then `cpu::run_on_all` with a function that writes
       `IA32_FIXED_CTR_CTRL = 0x333`, sets the fixed counters' bits in
       `IA32_PERF_GLOBAL_CTRL` and sets `CR4.PCE`.

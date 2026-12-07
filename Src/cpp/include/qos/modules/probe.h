@@ -35,11 +35,12 @@ std::uint32_t control(std::uint32_t number);
 // bytes at that physical address could be read into out: below 4MB
 // always (QKernel's own mapping), above it only what isn't usable RAM
 // (devices' memory, ACPI tables, the BIOS), mapped uncached a page at a time,
-// read a byte at a time
+// read as aligned 32-bit words (as devices want: the HPET), bytes only at
+// unaligned edges
 bool memory_read(std::uint32_t address_low, std::uint32_t address_high, std::span<char> out);
 
 // probe::memory_write(address_low, address_high, data) -> whether data
-// could be written there (as memory_read; a byte at a time)
+// could be written there (as memory_read, words where aligned)
 bool memory_write(std::uint32_t address_low, std::uint32_t address_high, std::span<const char> data);
 
 // probe::disk_read(disk, lba, out) -> whether out.size() / 512 sectors from
