@@ -1,17 +1,34 @@
 // The receive path above the link (see deliver.h)
 #include "deliver.h"
 #include "ipv4.h"
+#include "tcp_segment.h"
 #include "udp.h"
+#include "qos/modules/uptime.h"
 
 #include <cstddef>
 #include <span>
 
 namespace netstack::deliver {
 
-void ipv4_packet(Ports &ports, Interface &interface, const std::span<const std::byte> bytes)
+void ipv4_packet(Ports &ports, TcpTable &tcp, Interface &interface, const qos::net::MacAddress &source_mac,
+	const std::span<const std::byte> bytes)
 {
 	const auto packet = ipv4::read(bytes);
 	if (!packet || !interface.is_addressed_to(packet->destination)) {
+		return;
+	}
+	const bool is_unicast = interface.has_address(packet->destination);
+	if (is_unicast && packet->source != ipv4::ANY && packet->source != ipv4::BROADCAST
+		&& interface.is_on_link(packet->source)) {
+		interface.remember(packet->source, source_mac);
+	}
+	if (packet->protocol == ipv4::Protocol::TCP) {
+		if (!is_unicast) {
+			return;	// no reply of any kind to a broadcast
+		}
+		if (const auto segment = tcp::read(*packet)) {
+			tcp.receive(interface, *segment, uptime::milliseconds());
+		}
 		return;
 	}
 	const auto datagram = udp::read(*packet);

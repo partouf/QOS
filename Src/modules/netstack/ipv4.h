@@ -10,6 +10,8 @@
 //   if (!packet) { ... packet.error() says why ... }
 //   if (packet->protocol == netstack::ipv4::Protocol::UDP) { ... packet->payload ... }
 
+#include "checksum.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -102,5 +104,10 @@ struct Header {
 // payload already in place after them (packet: header and payload, whole);
 // false if packet is shorter than a header or longer than MAX_PACKET
 [[nodiscard]] bool write_header(std::span<std::byte> packet, const Header &header);
+
+// The checksum of the pseudo-header that UDP's and TCP's checksums cover
+// (RFC 768, RFC 9293 §3.1): the addresses, the protocol and the length of
+// the datagram or segment; add the datagram or segment to it
+[[nodiscard]] Checksum pseudo_header_sum(Address source, Address destination, Protocol protocol, std::uint16_t length);
 
 } // namespace netstack::ipv4

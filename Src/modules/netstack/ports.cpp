@@ -51,14 +51,8 @@ bool Ports::is_taken(const std::optional<ipv4::Address> address, const udp::Port
 udp::Port Ports::free_port(const std::optional<ipv4::Address> address)
 {
 	// at most CAPACITY bindings: one of the next CAPACITY + 1 ports is free
-	for (std::uint32_t tries = 0; tries <= CAPACITY; ++tries) {
-		const udp::Port port{next_free_port_};
-		next_free_port_ = next_free_port_ == 0xFFFF ? FIRST_FREE_PORT : static_cast<std::uint16_t>(next_free_port_ + 1);
-		if (!is_taken(address, port)) {
-			return port;
-		}
-	}
-	return udp::Port{0};
+	return udp::Port{free_ports_.next([&](const std::uint16_t port) { return is_taken(address, udp::Port{port}); },
+		CAPACITY + 1)};
 }
 
 std::optional<Binding> Ports::bind(const std::optional<ipv4::Address> local_address, const udp::Port local_port,

@@ -124,6 +124,16 @@ std::uint16_t Interface::next_identification()
 	return ++identification_;
 }
 
+bool Interface::try_begin_draining()
+{
+	return drain_lock_.try_lock();
+}
+
+void Interface::end_draining()
+{
+	drain_lock_.unlock();
+}
+
 Interfaces::Entry *Interfaces::find_held(const std::string_view driver, const std::uint32_t number)
 {
 	for (auto &entry : entries_) {

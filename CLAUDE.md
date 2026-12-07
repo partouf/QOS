@@ -22,7 +22,7 @@ Reference documentation, read the part you work on:
 | `Docs/StartingCores.md` | how starting the other cores works, explained from scratch |
 | `Docs/Perf.md` | the plan for performance counters (a module `perf`, running a function on every core) |
 | `Docs/Fat16.md` | the plan for a minimal FAT16 in the module `fs`, with the format and references |
-| `Docs/Tcp.md` | the plan for TCP in `netstack` (a pure state machine, sockets, telnet for `netterm`) |
+| `Docs/Tcp.md` | TCP in `netstack`: the design (a pure state machine, receiving never sends, `step()`, slots, `etc/tcp.conf`, sockets, telnet for `netterm`), its tests and what changed while building it |
 | `Docs/PosixSockets.md` | the design of BSD sockets for programs in libposix, on top of `netsockets` |
 | `Docs/RtosLandscape.md` | research: other RTOSes, why adoption is limited, what it means for QOS |
 | `Docs/APIC.md`, `Docs/OpenWork.md`, `Docs/FileSys.txt`, `Docs/Memory.txt` | the APIC plan, open work, the file system format, old memory notes |
@@ -31,13 +31,13 @@ Skills (`.claude/skills/`): `qos-test` (test a change, debug an exception), `qos
 
 ## Build
 
-`./compile.sh` builds everything (about 50 s) into `Output/qos.img`. `./build.sh PART...` rebuilds single parts and puts them into the image with `qosfs`. QKernel pages with PAE and NX by default; `QOS_PAE=0` in front of either builds it with classic paging (`qos/kernel/paging.h`); give it to every build of that image. Both share `tools/build_lib.sh` (build functions; the lists `MODULES`, `PROGRAMS`, `DATA_FILES`, `KERNEL_MODULES`). `./clean.sh` removes `Output/`. `./ports.sh NAME` downloads and builds a third-party library (`ports/NAME.sh`, e.g. zlib) into the programs' sysroot, on request only (`Docs/Build.md`, "Ports"). There are no tests and no linter; `compile.bat` is the 2004 version and no longer works.
+`./compile.sh` builds everything (about 50 s) into `Output/qos.img`. `./build.sh PART...` rebuilds single parts and puts them into the image with `qosfs`. QKernel pages with PAE and NX by default; `QOS_PAE=0` in front of either builds it with classic paging (`qos/kernel/paging.h`); give it to every build of that image. Both share `tools/build_lib.sh` (build functions; the lists `MODULES`, `PROGRAMS`, `DATA_FILES`, `KERNEL_MODULES`). `./clean.sh` removes `Output/`. `./ports.sh NAME` downloads and builds a third-party library (`ports/NAME.sh`, e.g. zlib) into the programs' sysroot, on request only (`Docs/Build.md`, "Ports"). The host tests (`tools/tests/run.sh [NAME...]`: the pure parts, such as `netstack`'s protocols and TCP state machine, built with the host compiler and the sanitizers) run without QEMU; run them after changing those parts. There is no linter; `compile.bat` is the 2004 version and no longer works.
 
 Tools: `nasm` is not on `PATH` (default `/opt/compiler-explorer/nasm-2.16.01/bin/nasm`); `g++` is gcc 16.2 from `/opt/compiler-explorer/gcc-16.2.0`; programs are built with CMake and Ninja (`cmake/`, in `Output/cmake`), their C library picolibc with Meson (`MESON=`, else `meson`, else `uvx meson`). The host tool `qosfs` (`tools/qosfs/`, written separately: don't change it) is not built by the scripts: `cmake -S tools/qosfs -B Output/qosfs -G Ninja && cmake --build Output/qosfs` (again after `./clean.sh`), or `QOSFS=path`. Override tools with `NASM=`, `CXX=`, `LD=`, ...
 
 ### Which build (follow this after every change)
 
-**Never rebuild the whole image (`./compile.sh`) when only modules (`mods/startup` included), programs, QKernel or data files changed:** not for a change, not for a test run, not to get a fresh image or to undo a test. Use `./build.sh PART`, and for a fresh image the reference copy (step 3). `./compile.sh` is only for the "anything else" row and once before a commit (step 4).
+**Never rebuild the whole image (`./compile.sh`) when only modules (`mods/startup` included), programs, QKernel or data files changed:** not for a change, not for a test run, not to get a fresh image or to undo a test. Use `./build.sh PART`, and for a fresh image the reference copy (step 3). `./compile.sh` is only for the "anything else" row and once before a commit (step 4); `TEST_BUILD=1 ./compile.sh` only when that row applies and test code must be in the reference image.
 
 1. Pick the command from what changed (several parts in one call: `./build.sh kernel fs ls`):
 
@@ -50,8 +50,9 @@ Tools: `nasm` is not on `PATH` (default `/opt/compiler-explorer/nasm-2.16.01/bin
    | `Src/cpp/kernel/`, `qos/kernel/` | `./build.sh kernel` (QKernel is a core file: put with `--force`; stage 2 finds it by name, so it may move) |
    | the interface of a QKernel module (`qos/modules/events.h`, `debug.h`, `programs.h`, `modules.h`, `acpi.h`) | `./build.sh kernel` plus the modules and programs that include it |
    | `Src/user/runtime/`, `Src/user/include/`, `Src/user/posix/`, `Src/user/user.ld`, `qos/runtime/`, `third_party/fmt/`, `third_party/libstdc++/`, `third_party/picolibc/`, `cmake/`, a program's `CMakeLists.txt` | `./build.sh programs` (picolibc, `Output/libposix.a` and `libqosrt.a` are rebuilt first when their sources changed) |
-   | `Src/motd.txt`, `Src/fstest.dat` | `./build.sh data` (puts them back as in `Src/`: the motd counter starts over) |
-   | anything else: `Src/cpp/common/`, the basic headers `qos/*.h`, `qos/abi/`, `qos/storage/`, `Src/cpp/stage2/`, NASM (`Src/*.asm`, `Src/Root/`, `Src/include/`), linker scripts, `tools/cxxflags.sh`, `tools/build_lib.sh`, `compile.sh` | `./compile.sh` |
+   | `Src/motd.txt`, `Src/fstest.dat`, `Src/network.conf`, `Src/tcp.conf`, `Src/hosts`, `Src/hostname` | `./build.sh data` (puts them back as in `Src/`: the motd counter starts over) |
+   | in `tools/build_lib.sh`, only the lists (`MODULES`, `PROGRAMS`, `LIBRARIES`, `DATA_FILES`) or one part's own build lines (a module's extra sources or import libraries in `build_module`) | `./build.sh` the parts concerned (`data` for `DATA_FILES`) |
+   | anything else: `Src/cpp/common/`, the basic headers `qos/*.h`, `qos/abi/`, `qos/storage/`, `Src/cpp/stage2/`, NASM (`Src/*.asm`, `Src/Root/`, `Src/include/`), linker scripts, `tools/cxxflags.sh`, the rest of `tools/build_lib.sh` (shared flags, the build functions themselves, the image layout), `compile.sh` | `./compile.sh` |
 
    A new module: add it to `MODULES` and `build_module` in `tools/build_lib.sh`, then `./build.sh NAME`. A new program: `Src/user/NAME/CMakeLists.txt` (programs are built with CMake, `Docs/Build.md`), add it to `PROGRAMS`, then `./build.sh NAME` (QKernel reads it from the disk). A new library for programs: `Src/user/libraries/NAME/CMakeLists.txt` (`add_library(NAME SHARED ...)`), add it to `LIBRARIES`, then `./build.sh NAME`.
 2. If `build.sh` ends with "The exports of ... changed", also rebuild what imports them (`./build.sh modules programs`, or `./compile.sh`).

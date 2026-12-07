@@ -1,13 +1,16 @@
-// The ring 0 module netsockets: UDP sockets over the module netstack
-// (interface: qos/modules/netsockets.h). This file is the exports; the
-// table of sockets is sockets.h. A socket is a netstack binding (a local
+// The ring 0 module netsockets: UDP sockets and TCP stream sockets over
+// the module netstack (interface: qos/modules/netsockets.h). This file is
+// the exports; the table of datagram sockets is sockets.h, that of streams
+// and listeners streams.h. A socket is a netstack binding (a local
 // address or any, and a port; a client's also names its remote endpoint,
 // so it only receives from there) owned by the program that opened it
 // (programs::current(); programs::NONE for a module): only it can use or
 // close it. The module subscribes to programs::TOPIC and closes an ended
 // program's sockets at the start of its next call, as channels does with
-// its connections.
+// its connections (netstack resets an ended program's streams itself too,
+// in its next step).
 #include "sockets.h"
+#include "streams.h"
 #include "qos/modules/events.h"
 #include "qos/modules/netsockets.h"
 #include "qos/modules/netstack.h"
@@ -24,6 +27,7 @@ namespace netsockets::detail {
 
 // Made by init() (no global constructors in a module)
 SocketTable *sockets;
+StreamTable *streams;
 std::uint32_t mailbox;	// programs::TOPIC
 
 void close_ended()
@@ -35,6 +39,13 @@ void close_ended()
 		}
 		for (const auto binding : sockets->remove_all(event.key)) {
 			netstack::unbind(binding);
+		}
+		for (const auto &taken : streams->remove_all(event.key)) {
+			if (taken.kind == StreamTable::Kind::STREAM) {
+				netstack::tcp_abort(taken.netstack_number);
+			} else {
+				netstack::tcp_unlisten(taken.netstack_number);
+			}
 		}
 	}
 }
@@ -100,9 +111,62 @@ SendResult send_from(const OpenSocket &socket, const Destination &destination, c
 		.from = address_of(destination.from)}, std::as_bytes(message)));
 }
 
+StreamError error_of(const netstack::TcpError error)
+{
+	switch (error) {
+	case netstack::TcpError::TIMED_OUT:
+		return StreamError::TIMED_OUT;
+	case netstack::TcpError::NO_CONNECTION:
+		return StreamError::NO_SOCKET;
+	case netstack::TcpError::RESET:
+		return StreamError::RESET;
+	case netstack::TcpError::REFUSED:
+		return StreamError::REFUSED;
+	case netstack::TcpError::GAVE_UP:
+		return StreamError::GAVE_UP;
+	case netstack::TcpError::ABORTED:
+		return StreamError::ABORTED;
+	case netstack::TcpError::NO_INTERFACE:
+		return StreamError::NO_INTERFACE;
+	case netstack::TcpError::NO_ROUTE:
+		return StreamError::NO_ROUTE;
+	case netstack::TcpError::NO_NEIGHBOUR:
+		return StreamError::NO_NEIGHBOUR;
+	case netstack::TcpError::ADDRESS_IN_USE:
+		return StreamError::ADDRESS_IN_USE;
+	case netstack::TcpError::NO_ROOM:
+		return StreamError::NO_ROOM;
+	case netstack::TcpError::BAD_ARGUMENTS:
+		break;
+	}
+	return StreamError::BAD_ARGUMENTS;
+}
+
+std::uint32_t failure(const StreamError error)
+{
+	return static_cast<std::uint32_t>(error) + 1;
+}
+
+// A new stream of the caller's for netstack's connection, its info filled
+// in; the connection is reset if the table is full
+std::uint32_t add_stream(const netstack::ConnectionInfo &connection, const std::span<char> info)
+{
+	const auto number = static_cast<std::uint32_t>(connection.connection);
+	const auto stream = streams->add(programs::current(), StreamTable::Kind::STREAM, number);
+	if (!stream) {
+		netstack::tcp_abort(number);
+		return failure(StreamError::NO_ROOM);
+	}
+	const StreamInfo out{.stream = static_cast<Stream>(*stream), .local = endpoint_of(connection.local),
+		.remote = endpoint_of(connection.remote)};
+	memcpy(info.data(), &out, sizeof(out));
+	return 0;
+}
+
 std::uint32_t init(const qos::module_api::Environment &)
 {
 	sockets = new SocketTable;
+	streams = new StreamTable;
 	mailbox = events::new_mailbox();
 	return mailbox == events::NONE || events::subscribe(mailbox, events::find_topic(programs::TOPIC), events::ANY) == events::NONE
 		? 1 : 0;
@@ -196,6 +260,114 @@ bool netsockets::close(const std::uint32_t socket)
 	return true;
 }
 
+std::uint32_t netsockets::listen(const std::span<const char> setup)
+{
+	detail::close_ended();
+	ListenSetup given;
+	if (setup.size() != sizeof(given)) {
+		return static_cast<std::uint32_t>(Listener::NONE);
+	}
+	memcpy(&given, setup.data(), sizeof(given));
+	const auto listener = netstack::tcp_listen({.local = detail::endpoint_of(given.local), .backlog = given.backlog,
+		.send_buffer = 0, .receive_buffer = 0});
+	if (listener == netstack::Listener::NONE) {
+		return static_cast<std::uint32_t>(Listener::NONE);
+	}
+	const auto added = detail::streams->add(programs::current(), StreamTable::Kind::LISTENER,
+		static_cast<std::uint32_t>(listener));
+	if (!added) {
+		netstack::tcp_unlisten(listener);
+		return static_cast<std::uint32_t>(Listener::NONE);
+	}
+	return *added;
+}
+
+std::uint32_t netsockets::accept(const std::uint32_t listener, const std::span<char> info, const std::uint32_t timeout_ms)
+{
+	detail::close_ended();
+	const auto found = detail::streams->find(listener, programs::current(), StreamTable::Kind::LISTENER);
+	if (!found || info.size() != sizeof(StreamInfo)) {
+		return detail::failure(StreamError::NO_SOCKET);
+	}
+	const auto accepted = netstack::tcp_accept(static_cast<netstack::Listener>(*found), timeout_ms);
+	if (!accepted) {
+		return detail::failure(detail::error_of(accepted.error()));
+	}
+	return detail::add_stream(*accepted, info);
+}
+
+std::uint32_t netsockets::connect(const std::span<const char> setup, const std::span<char> info)
+{
+	detail::close_ended();
+	ConnectSetup given;
+	if (setup.size() != sizeof(given) || info.size() != sizeof(StreamInfo)) {
+		return detail::failure(StreamError::BAD_ARGUMENTS);
+	}
+	memcpy(&given, setup.data(), sizeof(given));
+	const auto connected = netstack::tcp_connect({.remote = detail::endpoint_of(given.remote),
+		.local = detail::endpoint_of(given.local), .send_buffer = 0, .receive_buffer = 0, .timeout_ms = given.timeout_ms});
+	if (!connected) {
+		return detail::failure(detail::error_of(connected.error()));
+	}
+	return detail::add_stream(*connected, info);
+}
+
+std::uint32_t netsockets::write(const std::uint32_t stream, const std::span<const char> data, const std::span<char> info,
+	const std::uint32_t timeout_ms)
+{
+	detail::close_ended();
+	const auto found = detail::streams->find(stream, programs::current(), StreamTable::Kind::STREAM);
+	if (!found || info.size() != sizeof(TransferInfo)) {
+		return detail::failure(StreamError::NO_SOCKET);
+	}
+	const auto written = netstack::tcp_send(static_cast<netstack::Connection>(*found), std::as_bytes(data), timeout_ms);
+	if (!written) {
+		return detail::failure(detail::error_of(written.error()));
+	}
+	const TransferInfo out{.size = *written};
+	memcpy(info.data(), &out, sizeof(out));
+	return 0;
+}
+
+std::uint32_t netsockets::read(const std::uint32_t stream, const std::span<char> buffer, const std::span<char> info,
+	const std::uint32_t timeout_ms)
+{
+	detail::close_ended();
+	const auto found = detail::streams->find(stream, programs::current(), StreamTable::Kind::STREAM);
+	if (!found || info.size() != sizeof(TransferInfo)) {
+		return detail::failure(StreamError::NO_SOCKET);
+	}
+	const auto read = netstack::tcp_receive(static_cast<netstack::Connection>(*found), std::as_writable_bytes(buffer),
+		timeout_ms);
+	if (!read) {
+		return detail::failure(detail::error_of(read.error()));
+	}
+	const TransferInfo out{.size = *read};
+	memcpy(info.data(), &out, sizeof(out));
+	return 0;
+}
+
+bool netsockets::close_stream(const std::uint32_t stream)
+{
+	detail::close_ended();
+	const auto taken = detail::streams->remove(stream, programs::current(), StreamTable::Kind::STREAM);
+	return taken && netstack::tcp_close(*taken);
+}
+
+bool netsockets::abort_stream(const std::uint32_t stream)
+{
+	detail::close_ended();
+	const auto taken = detail::streams->remove(stream, programs::current(), StreamTable::Kind::STREAM);
+	return taken && netstack::tcp_abort(*taken);
+}
+
+bool netsockets::close_listener(const std::uint32_t listener)
+{
+	detail::close_ended();
+	const auto taken = detail::streams->remove(listener, programs::current(), StreamTable::Kind::LISTENER);
+	return taken && netstack::tcp_unlisten(*taken);
+}
+
 namespace netsockets::detail {
 
 constexpr qos::module_api::Export EXPORTS[] = {
@@ -210,6 +382,18 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::uint32_t, std::span<char>, std::span<char>, std::uint32_t)>(
 		netsockets::receive)>("receive"),
 	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t)>(netsockets::close)>("close"),
+	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::span<const char>)>(netsockets::listen)>("listen"),
+	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::uint32_t, std::span<char>, std::uint32_t)>(
+		netsockets::accept)>("accept"),
+	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::span<const char>, std::span<char>)>(
+		netsockets::connect)>("connect"),
+	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::uint32_t, std::span<const char>, std::span<char>,
+		std::uint32_t)>(netsockets::write)>("write"),
+	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::uint32_t, std::span<char>, std::span<char>,
+		std::uint32_t)>(netsockets::read)>("read"),
+	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t)>(netsockets::close_stream)>("close_stream"),
+	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t)>(netsockets::abort_stream)>("abort_stream"),
+	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t)>(netsockets::close_listener)>("close_listener"),
 };
 
 } // namespace netsockets::detail

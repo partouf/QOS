@@ -1,7 +1,5 @@
-// Sending UDP datagrams (see transmit.h)
+// Sending (see transmit.h)
 #include "transmit.h"
-#include "ethernet.h"
-#include "ipv4.h"
 #include "link.h"
 
 #include <array>
@@ -9,32 +7,29 @@
 #include <cstring>
 #include <span>
 
-namespace netstack::transmit::detail {
-
-// Where each layer starts in a frame
-constexpr std::uint32_t IPV4_START = ethernet::HEADER_SIZE;
-constexpr std::uint32_t UDP_START = IPV4_START + ipv4::HEADER_SIZE;
-constexpr std::uint32_t PAYLOAD_START = UDP_START + udp::HEADER_SIZE;
-
-} // namespace netstack::transmit::detail
-
 namespace netstack::transmit {
+
+bool write_ipv4(const std::span<std::byte> frame, Interface &interface, const ipv4::Address source,
+	const ipv4::Address destination, const ipv4::Protocol protocol)
+{
+	return frame.size() >= PROTOCOL_START && ipv4::write_header(frame.subspan(IPV4_START), {.source = source,
+		.destination = destination, .protocol = protocol, .identification = interface.next_identification()});
+}
 
 SendResult udp_datagram(const routing::Route &route, const udp::Port local_port, const udp::Endpoint &remote,
 	const std::span<const std::byte> payload)
 {
-	namespace detail = netstack::transmit::detail;
+	constexpr std::uint32_t PAYLOAD_START = PROTOCOL_START + udp::HEADER_SIZE;
 	if (payload.size() > MAX_UDP_PAYLOAD) {
 		return SendResult::TOO_BIG;
 	}
 	auto &interface = *route.interface;
 	std::array<std::byte, qos::net::MAX_FRAME> buffer;
-	const auto frame = std::span{buffer}.first(detail::PAYLOAD_START + payload.size());
-	memcpy(frame.data() + detail::PAYLOAD_START, payload.data(), payload.size());
+	const auto frame = std::span{buffer}.first(PAYLOAD_START + payload.size());
+	memcpy(frame.data() + PAYLOAD_START, payload.data(), payload.size());
 	const udp::Endpoint local{route.source, local_port};
-	if (!udp::write_header(frame.subspan(detail::UDP_START), local, remote)
-		|| !ipv4::write_header(frame.subspan(detail::IPV4_START), {.source = local.address, .destination = remote.address,
-			.protocol = ipv4::Protocol::UDP, .identification = interface.next_identification()})) {
+	if (!udp::write_header(frame.subspan(PROTOCOL_START), local, remote)
+		|| !write_ipv4(frame, interface, local.address, remote.address, ipv4::Protocol::UDP)) {
 		return SendResult::TOO_BIG;
 	}
 	return link::send_ipv4(interface, frame, route.next_hop);

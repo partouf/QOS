@@ -9,7 +9,9 @@
 // interface is made the first time it is asked for and the device is
 // there. Each interface locks its own state (settings, neighbours, the
 // identification counter); the table locks itself, only to search and
-// fill it.
+// fill it. Reading the device has a lock of its own, the drain lock: only
+// one processor at a time reads frames from a device and delivers them, so
+// they are delivered in the order the card received them.
 
 #include "ipv4.h"
 #include "neighbours.h"
@@ -72,12 +74,18 @@ public:
 	// A new identification for a packet sent from here
 	std::uint16_t next_identification();
 
+	// Become the one that reads the device (true), or learn that another
+	// processor does (false: don't wait for it); end_draining after
+	[[nodiscard]] bool try_begin_draining();
+	void end_draining();
+
 private:
 	qos::net::NetworkDevice &device_;
 	InterfaceConfig config_;
 	Neighbours neighbours_;
 	std::uint16_t identification_ = 0;
 	mutable qos::SpinLock lock_;	// config_, neighbours_, identification_
+	qos::SpinLock drain_lock_;	// reading the device
 };
 
 class Interfaces {

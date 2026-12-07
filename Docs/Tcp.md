@@ -1,12 +1,13 @@
-# TCP: the plan
+# TCP: the design
 
 TCP for QOS's network stack, so that programs get reliable byte streams and
-`netterm` can serve a terminal to a telnet client. This is a plan: nothing
-of it exists yet. It follows the way `netstack` is built now (`Modules.md`):
-pure protocol code that is tested on the host, and thin glue that ties it to
-interfaces, devices and sockets. An independent review checked it against
-the code; its findings are worked in below (the receive path, polling,
-acknowledgements, slots, the telnet layer).
+`netterm` can serve a terminal to a telnet client. It was written as a plan
+and is now built as planned, with the changes listed in "Status and what
+changed while building it" at the end. It follows the way `netstack` is
+built (`Modules.md`): pure protocol code that is tested on the host, and
+thin glue that ties it to interfaces, devices and sockets. An independent
+review checked the plan against the code; its findings are worked in below
+(the receive path, polling, acknowledgements, slots, the telnet layer).
 
 ## Goals and limits
 
@@ -36,7 +37,7 @@ acknowledgements, slots, the telnet layer).
 ## The design in one picture
 
 ```
- netterm (UDP and telnet in one loop)   programs (bin/tcpecho, bin/tcpsend)
+ netterm (UDP and telnet in one loop)   programs (bin/tcptest)
                 \                           /
       netsockets: Listener, Stream (typed handles, owned by programs)
                               |
@@ -75,8 +76,9 @@ waiters poll the same card on several processors at once (the boot's
    only: a connection is marked "has output" (an ACK, data, a FIN), an RST
    goes into a small queue of the table.
 2. **One function does the work: `netstack::step()`.** Poll every interface
-   until it is empty, then flush every connection's output and the RST
-   queue, then run the timers. Every waiting loop calls it: `receiving`,
+   until it is empty, then run the timers that are due, then flush every
+   connection's output and the RST queue (timers before the flush, so a
+   retransmission goes out in the same step). Every waiting loop calls it: `receiving`,
    the TCP exports, `netterm`. `wait_for_neighbour` (UDP's ARP wait) polls
    but never flushes.
 3. **One drainer per interface.** Each interface gets a poll lock taken with
@@ -94,7 +96,11 @@ waiters poll the same card on several processors at once (the boot's
 5. **Segments are built under the connection's lock, sent without it.** The
    flush copies the payload from the send ring into a frame on the stack
    under the connection's lock, releases it, then hands the frame to the
-   link. No lock is ever held while polling or while calling the link.
+   link. No lock is ever held while polling or while calling the link,
+   except the two taken only with `try_lock` (nobody waits for them): an
+   interface's drain lock (rule 3) and a slot's flush lock, so that one
+   processor at a time sends a connection's segments, in the order they
+   were built (two processors flushing one slot sent them out of order).
 
 ## Acknowledgements
 
@@ -317,10 +323,10 @@ results, `std::byte` spans).
 - **In QEMU** (temporary startup lines, as before). QEMU's user network
   answers with its own TCP (BSD-derived, slirp), not Linux's: a run over a tap
   device to the host's own stack covers a real Linux peer.
-  - `bin/tcpecho` against a host client through `hostfwd=tcp:...`: many
+  - `bin/tcptest echo` against a host client through `hostfwd=tcp:...`: many
     connections, a 1MB transfer each way compared by SHA-256;
   - the same while `nettermd` and a second waiter poll the card (one drainer);
-  - `bin/tcpsend` from QOS to a host server; the first segment to a next hop
+  - `bin/tcptest send` from QOS to a host server; the first segment to a next hop
     whose MAC isn't known yet;
   - more than 32 connections within 2MSL, QOS closing first (slot takeover);
   - a reader that pauses until the window closes, then reads (window
@@ -343,8 +349,8 @@ results, `std::byte` spans).
 3. The receive and polling rules on the existing stack first (`step()`, one
    drainer per interface, neighbours learned from IPv4, `deliver` never
    sending): UDP keeps working, tested in QEMU, before TCP depends on it.
-4. `tcp_table`, `deliver` and `transmit` for TCP, the exports; `bin/tcpecho`
-   and `bin/tcpsend` on module calls, the QEMU tests.
+4. `tcp_table`, `deliver` and `transmit` for TCP, the exports; `bin/tcptest`
+   on module calls, the QEMU tests.
 5. Stream sockets in `netsockets`; the programs moved onto them.
 6. The telnet layer and `netterm`'s combined loop; a host telnet client.
 
@@ -358,3 +364,38 @@ results, `std::byte` spans).
   them (as `getentropy`), the TSC otherwise, mixed with the four-tuple.
 - **The state machine is the risky part:** that is why it is pure and tested
   against itself under loss before it meets a network.
+
+## Status and what changed while building it
+
+All six steps are built (`Modules.md`: `netstack`, `netsockets`, `netterm`;
+`UserPrograms.md`: `tcptest`, `nettermd`); the host tests are in
+`tools/tests/` (`tools/tests/run.sh`). What differs from the plan above,
+and why:
+
+- **A partial ACK in fast recovery goes back to SND.UNA.** Plain Reno can't
+  pass the plan's own test ("one loss in a burst of ten recovered by fast
+  retransmit, not by the timer") between two QOS stacks: the receiver drops
+  everything after the hole, so the rest of the burst is lost too and only
+  the timer would resend it. Now the partial ACK that ends fast recovery
+  also sets SND.NXT back to SND.UNA, so the rest goes again at once within
+  the window. Against a receiver that reassembles (Linux) this only costs
+  some resent bytes when several segments of one window were lost.
+- **Zero-window probes are an ACK one before SND.UNA** (as Linux sends them),
+  not a byte of data: every receiver answers it with an ACK, and nothing
+  has to be undone when the window opened meanwhile.
+- **FIN-WAIT-2 ends after `time_wait`** when the peer never sends its FIN
+  (else the slot would stay for good once the application closed).
+- **One test program, `bin/tcptest`** (`echo`, `send`, `bounce`, `leave`),
+  instead of `bin/tcpecho` and `bin/tcpsend`: a directory holds 25 files,
+  and `bin` was full with the ports' programs.
+- **`tcp_unlisten` and `netsockets::close_listener`, `abort_stream`** were
+  missing from the list of exports; `tcp_connect` takes 4 argument words
+  (the setup, with the buffers and the timeout, and the info), not 5.
+- **The send flush has a lock of its own** (rule 5 above).
+- **`netterm::serve(port, telnet_port, terminal)`** takes the telnet port
+  (0: none); `mods/startup` runs `nettermd 2323 6 23`.
+
+Known limits, as planned: no reassembly, so a lost segment costs the rest
+of its window (QEMU's slirp, a BSD stack, then resends those by its own
+timer: correct but slow at several percent loss); no window scaling, SACK,
+timestamps or keep-alive; time only advances while something polls.

@@ -87,16 +87,50 @@ void print_entry(const settings_file::Entry &entry)
 	debug::print(line);
 }
 
-void print_problem(const std::uint32_t line_number, const std::string_view problem)
+void print_problem(const std::uint32_t line_number, const std::string_view problem, const std::string_view path = PATH)
 {
 	std::string line = "netstack: ";
-	line += PATH;
+	line += path;
 	line += " line ";
 	append_number(line, line_number);
 	line += ": ";
 	line += problem;
 	line += '\n';
 	debug::print(line);
+}
+
+std::string_view text_of(const tcp::SettingError error)
+{
+	switch (error) {
+	case tcp::SettingError::UNKNOWN_NAME:
+		return "no setting is called ";
+	case tcp::SettingError::MISSING_VALUE:
+		return "no value for ";
+	case tcp::SettingError::NOT_A_NUMBER:
+		return "not a number for ";
+	case tcp::SettingError::OUT_OF_RANGE:
+		return "out of range for ";
+	case tcp::SettingError::CONTRADICTS:
+		return "contradicts another setting, the default stays for ";
+	case tcp::SettingError::UNEXPECTED_WORD:
+		return "more than a value for ";
+	}
+	return "unreadable: ";
+}
+
+// The whole file's text; nothing if it isn't there (or can't be read: said)
+std::optional<std::string> text_of_file(const std::string_view path)
+{
+	const auto size = fs::size(path);
+	if (size == fs::NO_SIZE) {
+		return std::nullopt;
+	}
+	std::string text(size, '\0');
+	if (fs::read(path, 0, std::span<char>{text.data(), text.size()}) != size) {
+		print_problem(0, "can't be read", path);
+		return std::nullopt;
+	}
+	return text;
 }
 
 } // namespace netstack::configuration::detail
@@ -106,16 +140,11 @@ namespace netstack::configuration {
 void apply_settings_file(Interfaces &interfaces)
 {
 	namespace detail = netstack::configuration::detail;
-	const auto size = fs::size(PATH);
-	if (size == fs::NO_SIZE) {
+	const auto text = detail::text_of_file(PATH);
+	if (!text) {
 		return;
 	}
-	std::string text(size, '\0');
-	if (fs::read(PATH, 0, std::span<char>{text.data(), text.size()}) != size) {
-		detail::print_problem(0, "can't be read");
-		return;
-	}
-	std::string_view rest = text;
+	std::string_view rest = *text;
 	for (std::uint32_t line_number = 1; !rest.empty(); ++line_number) {
 		const auto entry = settings_file::read_line(settings_file::next_line(rest));
 		if (!entry) {
@@ -135,6 +164,43 @@ void apply_settings_file(Interfaces &interfaces)
 		}
 		detail::print_entry(found);
 	}
+}
+
+} // namespace netstack::configuration
+
+namespace netstack::configuration {
+
+tcp::TcpSettings read_tcp_settings()
+{
+	namespace detail = netstack::configuration::detail;
+	const auto text = detail::text_of_file(TCP_PATH);
+	if (!text) {
+		return tcp::TcpSettings{};
+	}
+	const auto read = tcp::read_settings(*text);
+	for (const auto &problem : read.problems) {
+		std::string what{detail::text_of(problem.error)};
+		what += problem.name;
+		detail::print_problem(problem.line, what, TCP_PATH);
+	}
+	// "netstack: tcp: mss 1200, time_wait 1000 (the rest as by default)"
+	const tcp::TcpSettings defaults;
+	std::string line = "netstack: tcp:";
+	bool differs = false;
+	for (const auto &setting : tcp::setting_descriptions()) {
+		if (read.settings.*setting.member != defaults.*setting.member) {
+			line += differs ? ", " : " ";
+			line += setting.name;
+			line += ' ';
+			detail::append_number(line, read.settings.*setting.member);
+			differs = true;
+		}
+	}
+	if (differs) {
+		line += " (the rest as by default)\n";
+		debug::print(line);
+	}
+	return read.settings;
 }
 
 } // namespace netstack::configuration

@@ -1,9 +1,10 @@
 #pragma once
 
-// The interface of the module netstack (Src/modules/netstack/): IPv4 and UDP
-// over the network devices of the module netdev. A device is an interface
-// once etc/network.conf gives it addresses ("e1000 0 10.0.2.15/24 gateway
-// 10.0.2.2" per line; several lines, several addresses). UDP goes through
+// The interface of the module netstack (Src/modules/netstack/): IPv4, UDP
+// and TCP (below the UDP part) over the network devices of the module
+// netdev. A device is an interface once etc/network.conf gives it
+// addresses ("e1000 0 10.0.2.15/24 gateway 10.0.2.2" per line; several
+// lines, several addresses). UDP goes through
 // bindings: a local address (or any) and port. Sending picks the interface
 // and source address by route, finds the next hop's MAC address with ARP
 // (waiting for the answer) and hands the frame to the device. Received
@@ -21,6 +22,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <span>
 #include <string_view>
 
@@ -185,6 +187,214 @@ inline ReceiveResult receive_udp(const Binding binding, const std::span<std::byt
 	return static_cast<ReceiveResult>(netstack::receive_udp(static_cast<std::uint32_t>(binding),
 		std::span<char>{reinterpret_cast<char *>(buffer.data()), buffer.size()},
 		std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)}, timeout_ms));
+}
+
+// TCP (RFC 9293): connections are reliable byte streams between two
+// endpoints. A listener on a local endpoint takes connections (tcp_accept
+// hands out each finished handshake); tcp_connect opens one. A
+// connection's number holds its slot and a generation, so the number of a
+// closed connection never reaches the next one in its slot. Every call
+// that waits does the stack's work meanwhile (reading the devices, sending
+// what is due, the timers); with nobody calling, nothing moves. Every
+// number TCP tunes is in etc/tcp.conf (tcp_settings shows them). The
+// program that opens a connection or listener owns it: when it ends, its
+// connections are reset and its listeners closed. Modules only (netsockets
+// gives programs stream sockets on top), except tcp_settings.
+
+enum class Connection : std::uint32_t {
+	NONE = 0xFFFFFFFF,
+};
+
+enum class Listener : std::uint32_t {
+	NONE = 0xFFFFFFFF,
+};
+
+enum class TcpError : std::uint32_t {
+	TIMED_OUT,		// the wait ran out (nothing happened yet: try again)
+	NO_CONNECTION,		// not an open connection or listener (closed already, or never)
+	RESET,			// the peer reset the connection
+	REFUSED,		// connecting: the peer answered with a reset (nobody listens there)
+	GAVE_UP,		// the peer stopped answering (retransmissions or the handshake timed out)
+	ABORTED,		// this side reset it (closed with unread data, data after closing)
+	NO_INTERFACE,		// the local address is on no interface, or there is none
+	NO_ROUTE,
+	NO_NEIGHBOUR,		// the next hop didn't answer ARP
+	ADDRESS_IN_USE,		// the local port is taken (a listener, or the same connection)
+	NO_ROOM,		// every slot, listener or free port is in use
+	BAD_ARGUMENTS,
+};
+
+struct ListenSetup {
+	Endpoint local;			// address 0.0.0.0: every address of this host; the port isn't 0
+	std::uint16_t backlog;		// finished handshakes kept until accepted; 0: default_backlog
+	std::uint32_t send_buffer;	// bytes per accepted connection; 0: send_buffer of etc/tcp.conf
+	std::uint32_t receive_buffer;	// 0: receive_buffer of etc/tcp.conf
+};
+static_assert(sizeof(ListenSetup) == 16);
+
+struct ConnectSetup {
+	Endpoint remote;
+	Endpoint local;			// address 0.0.0.0: the route's; port 0: a free one (49152 and up)
+	std::uint32_t send_buffer;	// 0: etc/tcp.conf's
+	std::uint32_t receive_buffer;	// 0: etc/tcp.conf's
+	std::uint32_t timeout_ms;	// for the handshake; 0: connect_timeout of etc/tcp.conf
+};
+static_assert(sizeof(ConnectSetup) == 24);
+
+struct ConnectionInfo {
+	Connection connection;
+	Endpoint local;
+	Endpoint remote;
+};
+static_assert(sizeof(ConnectionInfo) == 16);
+
+struct TransferInfo {
+	std::uint32_t size;	// bytes taken (tcp_send) or read (tcp_receive: 0 is the end of the stream)
+};
+
+// The settings TCP uses (etc/tcp.conf, Docs/Tcp.md: times in milliseconds,
+// sizes in bytes), in the file's order
+struct TcpSettingsInfo {
+	std::uint32_t connect_timeout;
+	std::uint32_t syn_retries;
+	std::uint32_t handshake_timeout;
+	std::uint32_t initial_rto;
+	std::uint32_t min_rto;
+	std::uint32_t max_rto;
+	std::uint32_t syn_retry_rto;
+	std::uint32_t retransmit_timeout;
+	std::uint32_t retransmit_warn;
+	std::uint32_t initial_window;
+	std::uint32_t mss;
+	std::uint32_t default_peer_mss;
+	std::uint32_t ack_every;
+	std::uint32_t duplicate_acks;
+	std::uint32_t send_buffer;
+	std::uint32_t receive_buffer;
+	std::uint32_t zero_window_probe;
+	std::uint32_t time_wait;
+	std::uint32_t max_connections;
+	std::uint32_t default_backlog;
+};
+static_assert(sizeof(TcpSettingsInfo) == 80);
+
+// netstack::tcp_listen(setup) -> a new listener as a number (Listener::NONE:
+// port 0, the address isn't this host's, the port is taken, no room). Call
+// the overload below.
+std::uint32_t tcp_listen(std::span<const char> setup);
+
+inline Listener tcp_listen(const ListenSetup &setup)
+{
+	return static_cast<Listener>(netstack::tcp_listen(std::span<const char>{reinterpret_cast<const char *>(&setup),
+		sizeof(setup)}));
+}
+
+// netstack::tcp_unlisten(listener) -> whether it was a listener (now closed:
+// the handshakes it kept are reset)
+bool tcp_unlisten(std::uint32_t listener);
+
+inline bool tcp_unlisten(const Listener listener)
+{
+	return netstack::tcp_unlisten(static_cast<std::uint32_t>(listener));
+}
+
+// netstack::tcp_accept(listener, info, timeout_ms) -> 0 with the oldest
+// finished handshake in info (exactly sizeof(ConnectionInfo) bytes), else a
+// TcpError + 1 (TIMED_OUT: none within timeout_ms; 0: only what is there).
+// Call the overload below.
+std::uint32_t tcp_accept(std::uint32_t listener, std::span<char> info, std::uint32_t timeout_ms);
+
+inline std::expected<ConnectionInfo, TcpError> tcp_accept(const Listener listener, const std::uint32_t timeout_ms)
+{
+	ConnectionInfo info{};
+	const auto result = netstack::tcp_accept(static_cast<std::uint32_t>(listener),
+		std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)}, timeout_ms);
+	if (result != 0) {
+		return std::unexpected(static_cast<TcpError>(result - 1));
+	}
+	return info;
+}
+
+// netstack::tcp_connect(setup, info) -> 0 once the connection is
+// established (info: exactly sizeof(ConnectionInfo) bytes), else a TcpError
+// + 1 (REFUSED, GAVE_UP after the timeout, ...). Waits for ARP and the
+// handshake. Call the overload below.
+std::uint32_t tcp_connect(std::span<const char> setup, std::span<char> info);
+
+inline std::expected<ConnectionInfo, TcpError> tcp_connect(const ConnectSetup &setup)
+{
+	ConnectionInfo info{};
+	const auto result = netstack::tcp_connect(std::span<const char>{reinterpret_cast<const char *>(&setup), sizeof(setup)},
+		std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)});
+	if (result != 0) {
+		return std::unexpected(static_cast<TcpError>(result - 1));
+	}
+	return info;
+}
+
+// netstack::tcp_send(connection, data, info, timeout_ms) -> 0 when some of
+// data was taken (info.size bytes: as much as the send buffer had room
+// for), else a TcpError + 1 (TIMED_OUT: no room within timeout_ms). Taken
+// data is sent as the window allows; tcp_close sends what is left. Call
+// the overload below.
+std::uint32_t tcp_send(std::uint32_t connection, std::span<const char> data, std::span<char> info, std::uint32_t timeout_ms);
+
+inline std::expected<std::uint32_t, TcpError> tcp_send(const Connection connection, const std::span<const std::byte> data,
+	const std::uint32_t timeout_ms)
+{
+	TransferInfo info{};
+	const auto result = netstack::tcp_send(static_cast<std::uint32_t>(connection),
+		std::span<const char>{reinterpret_cast<const char *>(data.data()), data.size()},
+		std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)}, timeout_ms);
+	if (result != 0) {
+		return std::unexpected(static_cast<TcpError>(result - 1));
+	}
+	return info.size;
+}
+
+// netstack::tcp_receive(connection, buffer, info, timeout_ms) -> 0 with
+// info.size bytes read into buffer (0: the peer closed, nothing more
+// comes), else a TcpError + 1 (TIMED_OUT: nothing within timeout_ms). Call
+// the overload below.
+std::uint32_t tcp_receive(std::uint32_t connection, std::span<char> buffer, std::span<char> info, std::uint32_t timeout_ms);
+
+inline std::expected<std::uint32_t, TcpError> tcp_receive(const Connection connection, const std::span<std::byte> buffer,
+	const std::uint32_t timeout_ms)
+{
+	TransferInfo info{};
+	const auto result = netstack::tcp_receive(static_cast<std::uint32_t>(connection),
+		std::span<char>{reinterpret_cast<char *>(buffer.data()), buffer.size()},
+		std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)}, timeout_ms);
+	if (result != 0) {
+		return std::unexpected(static_cast<TcpError>(result - 1));
+	}
+	return info.size;
+}
+
+// netstack::tcp_close(connection) -> whether it was open: it closes in
+// order (what was sent still goes, then a FIN) and the number is no longer
+// valid; with unread data it is reset instead (RFC 2525).
+// netstack::tcp_abort(connection) -> the same, but a reset at once.
+bool tcp_close(std::uint32_t connection);
+bool tcp_abort(std::uint32_t connection);
+
+inline bool tcp_close(const Connection connection)
+{
+	return netstack::tcp_close(static_cast<std::uint32_t>(connection));
+}
+
+inline bool tcp_abort(const Connection connection)
+{
+	return netstack::tcp_abort(static_cast<std::uint32_t>(connection));
+}
+
+// netstack::tcp_settings(out) -> fills a TcpSettingsInfo (out exactly its
+// size); false if out isn't. Open to programs. Call the overload below.
+bool tcp_settings(std::span<char> out);
+
+inline bool tcp_settings(TcpSettingsInfo &info)
+{
+	return netstack::tcp_settings(std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)});
 }
 
 } // namespace netstack

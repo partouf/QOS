@@ -10,6 +10,12 @@
 // Open to programs: a program's sockets are its own, and are closed when
 // it ends.
 //
+// Stream sockets (TCP, over netstack's connections; below the datagram
+// part): a listener on a local endpoint accepts streams; connect opens one
+// to a remote endpoint; write and read move bytes (read gives 0 at the
+// end of the stream); close_stream closes in order, close_listener stops
+// listening. Waiting calls do the stack's work meanwhile.
+//
 //   const auto socket = netsockets::open_client({.remote = {.address = {10, 0, 2, 2}, .port = 5555}});
 //   netsockets::send(socket, message);		// std::span<const std::byte>
 //   const auto reply = netsockets::receive(socket, buffer, 1000);	// up to a second
@@ -158,6 +164,160 @@ bool close(std::uint32_t socket);
 inline bool close(const Socket socket)
 {
 	return netsockets::close(static_cast<std::uint32_t>(socket));
+}
+
+// Stream sockets (TCP)
+
+enum class Stream : std::uint32_t {
+	NONE = 0xFFFFFFFF,
+};
+
+enum class Listener : std::uint32_t {
+	NONE = 0xFFFFFFFF,
+};
+
+enum class StreamError : std::uint32_t {
+	TIMED_OUT,		// the wait ran out (nothing happened yet: try again)
+	NO_SOCKET,		// not an open stream or listener of the caller's
+	RESET,			// the peer reset the stream
+	REFUSED,		// connect: nobody listens there
+	GAVE_UP,		// the peer stopped answering
+	ABORTED,		// this side reset it (closed with unread data, ...)
+	NO_INTERFACE,		// the local address is on no interface, or there is none
+	NO_ROUTE,
+	NO_NEIGHBOUR,		// the next hop didn't answer ARP
+	ADDRESS_IN_USE,		// the local port is taken
+	NO_ROOM,		// no free stream, listener or port
+	BAD_ARGUMENTS,
+};
+
+struct ListenSetup {
+	Endpoint local;		// address 0.0.0.0: every address of this host; the port isn't 0
+	std::uint16_t backlog;	// handshakes kept until accepted; 0: etc/tcp.conf's default_backlog
+};
+static_assert(sizeof(ListenSetup) == 8);
+
+struct ConnectSetup {
+	Endpoint remote;
+	Endpoint local;			// address 0.0.0.0: the route's; port 0: a free one
+	std::uint32_t timeout_ms;	// for the handshake; 0: etc/tcp.conf's connect_timeout
+};
+static_assert(sizeof(ConnectSetup) == 16);
+
+struct StreamInfo {
+	Stream stream;
+	Endpoint local;
+	Endpoint remote;
+};
+static_assert(sizeof(StreamInfo) == 16);
+
+struct TransferInfo {
+	std::uint32_t size;	// bytes written or read (read: 0 is the end of the stream)
+};
+
+// netsockets::listen(setup) -> a new listener as a number (Listener::NONE:
+// port 0, the address isn't this host's, the port is taken, no room). Call
+// the overload below.
+std::uint32_t listen(std::span<const char> setup);
+
+inline Listener listen(const ListenSetup &setup)
+{
+	return static_cast<Listener>(netsockets::listen(
+		std::span<const char>{reinterpret_cast<const char *>(&setup), sizeof(setup)}));
+}
+
+// netsockets::accept(listener, info, timeout_ms) -> 0 with a new stream in
+// info (exactly sizeof(StreamInfo) bytes: the stream, where it came to and
+// from), else a StreamError + 1. Waits up to timeout_ms (0: only what is
+// there). Call the overload below.
+std::uint32_t accept(std::uint32_t listener, std::span<char> info, std::uint32_t timeout_ms);
+
+inline std::expected<StreamInfo, StreamError> accept(const Listener listener, const std::uint32_t timeout_ms)
+{
+	StreamInfo info{};
+	const auto result = netsockets::accept(static_cast<std::uint32_t>(listener),
+		std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)}, timeout_ms);
+	if (result != 0) {
+		return std::unexpected(static_cast<StreamError>(result - 1));
+	}
+	return info;
+}
+
+// netsockets::connect(setup, info) -> 0 with the new stream in info once
+// it is connected, else a StreamError + 1. Call the overload below.
+std::uint32_t connect(std::span<const char> setup, std::span<char> info);
+
+inline std::expected<StreamInfo, StreamError> connect(const ConnectSetup &setup)
+{
+	StreamInfo info{};
+	const auto result = netsockets::connect(std::span<const char>{reinterpret_cast<const char *>(&setup), sizeof(setup)},
+		std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)});
+	if (result != 0) {
+		return std::unexpected(static_cast<StreamError>(result - 1));
+	}
+	return info;
+}
+
+// netsockets::write(stream, data, info, timeout_ms) -> 0 when some of data
+// was taken (info.size bytes, as much as there was room for: write the rest
+// again), else a StreamError + 1 (TIMED_OUT: no room within timeout_ms).
+// Call the overload below.
+std::uint32_t write(std::uint32_t stream, std::span<const char> data, std::span<char> info, std::uint32_t timeout_ms);
+
+inline std::expected<std::uint32_t, StreamError> write(const Stream stream, const std::span<const std::byte> data,
+	const std::uint32_t timeout_ms)
+{
+	TransferInfo info{};
+	const auto result = netsockets::write(static_cast<std::uint32_t>(stream),
+		std::span<const char>{reinterpret_cast<const char *>(data.data()), data.size()},
+		std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)}, timeout_ms);
+	if (result != 0) {
+		return std::unexpected(static_cast<StreamError>(result - 1));
+	}
+	return info.size;
+}
+
+// netsockets::read(stream, buffer, info, timeout_ms) -> 0 with info.size
+// bytes read into buffer (0: the end of the stream), else a StreamError +
+// 1 (TIMED_OUT: nothing within timeout_ms). Call the overload below.
+std::uint32_t read(std::uint32_t stream, std::span<char> buffer, std::span<char> info, std::uint32_t timeout_ms);
+
+inline std::expected<std::uint32_t, StreamError> read(const Stream stream, const std::span<std::byte> buffer,
+	const std::uint32_t timeout_ms)
+{
+	TransferInfo info{};
+	const auto result = netsockets::read(static_cast<std::uint32_t>(stream),
+		std::span<char>{reinterpret_cast<char *>(buffer.data()), buffer.size()},
+		std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)}, timeout_ms);
+	if (result != 0) {
+		return std::unexpected(static_cast<StreamError>(result - 1));
+	}
+	return info.size;
+}
+
+// netsockets::close_stream(stream) -> whether it was an open stream of the
+// caller's: what was written still goes, then it closes (with unread data:
+// a reset). netsockets::abort_stream(stream): the same with a reset at
+// once. netsockets::close_listener(listener) -> whether it was one (the
+// streams it had not handed out yet are reset). (Not "close": that is the
+// datagram sockets', and would have the same mangled name.)
+bool close_stream(std::uint32_t stream);
+bool abort_stream(std::uint32_t stream);
+bool close_listener(std::uint32_t listener);
+
+inline bool close_stream(const Stream stream)
+{
+	return netsockets::close_stream(static_cast<std::uint32_t>(stream));
+}
+
+inline bool abort_stream(const Stream stream)
+{
+	return netsockets::abort_stream(static_cast<std::uint32_t>(stream));
+}
+
+inline bool close_listener(const Listener listener)
+{
+	return netsockets::close_listener(static_cast<std::uint32_t>(listener));
 }
 
 } // namespace netsockets

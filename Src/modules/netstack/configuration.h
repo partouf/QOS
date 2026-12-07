@@ -7,6 +7,7 @@
 // file: no interfaces.
 
 #include "interface.h"
+#include "tcp_settings.h"
 
 #include <string_view>
 
@@ -15,5 +16,12 @@ namespace netstack::configuration {
 constexpr std::string_view PATH = "etc/network.conf";
 
 void apply_settings_file(Interfaces &interfaces);
+
+// TCP's settings from etc/tcp.conf (tcp_settings.h): the boot shows one
+// line per problem and one with what differs from the defaults. No file:
+// the defaults.
+constexpr std::string_view TCP_PATH = "etc/tcp.conf";
+
+[[nodiscard]] tcp::TcpSettings read_tcp_settings();
 
 } // namespace netstack::configuration

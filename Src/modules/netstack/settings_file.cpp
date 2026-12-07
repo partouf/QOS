@@ -17,21 +17,6 @@ bool is_space(const char c)
 	return c == ' ' || c == '\t';
 }
 
-// The next word of rest (rest keeps what follows); empty at the end
-std::string_view next_word(std::string_view &rest)
-{
-	while (!rest.empty() && is_space(rest.front())) {
-		rest.remove_prefix(1);
-	}
-	std::size_t length = 0;
-	while (length < rest.size() && !is_space(rest[length])) {
-		++length;
-	}
-	const auto word = rest.substr(0, length);
-	rest.remove_prefix(length);
-	return word;
-}
-
 template <typename Number>
 std::optional<Number> number_of(const std::string_view text)
 {
@@ -58,6 +43,21 @@ std::string_view next_line(std::string_view &rest)
 	return line;
 }
 
+std::string_view next_word(std::string_view &rest)
+{
+	namespace detail = netstack::settings_file::detail;
+	while (!rest.empty() && detail::is_space(rest.front())) {
+		rest.remove_prefix(1);
+	}
+	std::size_t length = 0;
+	while (length < rest.size() && !detail::is_space(rest[length])) {
+		++length;
+	}
+	const auto word = rest.substr(0, length);
+	rest.remove_prefix(length);
+	return word;
+}
+
 std::expected<std::optional<Entry>, Error> read_line(std::string_view line)
 {
 	namespace detail = netstack::settings_file::detail;
@@ -65,12 +65,12 @@ std::expected<std::optional<Entry>, Error> read_line(std::string_view line)
 		line = line.substr(0, comment);
 	}
 	auto rest = line;
-	const auto driver = detail::next_word(rest);
+	const auto driver = next_word(rest);
 	if (driver.empty()) {
 		return std::optional<Entry>{};
 	}
-	const auto device_word = detail::next_word(rest);
-	const auto address_word = detail::next_word(rest);
+	const auto device_word = next_word(rest);
+	const auto address_word = next_word(rest);
 	if (address_word.empty()) {
 		return std::unexpected(Error::MISSING_WORDS);
 	}
@@ -94,14 +94,14 @@ std::expected<std::optional<Entry>, Error> read_line(std::string_view line)
 		return std::unexpected(Error::BAD_PREFIX);
 	}
 	Entry entry{.driver = driver, .device = *device, .address = *address, .prefix_length = *prefix, .gateway = ipv4::ANY};
-	auto word = detail::next_word(rest);
+	auto word = next_word(rest);
 	if (word == detail::GATEWAY) {
-		const auto gateway = ipv4::parse_address(detail::next_word(rest));
+		const auto gateway = ipv4::parse_address(next_word(rest));
 		if (!gateway) {
 			return std::unexpected(Error::BAD_GATEWAY);
 		}
 		entry.gateway = *gateway;
-		word = detail::next_word(rest);
+		word = next_word(rest);
 	}
 	if (!word.empty()) {
 		return std::unexpected(Error::UNEXPECTED_WORD);

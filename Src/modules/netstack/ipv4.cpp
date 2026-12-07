@@ -115,4 +115,15 @@ bool write_header(const std::span<std::byte> packet, const Header &header)
 	return true;
 }
 
+Checksum pseudo_header_sum(const Address source, const Address destination, const Protocol protocol,
+	const std::uint16_t length)
+{
+	Checksum sum;
+	sum.add32(source.value());
+	sum.add32(destination.value());
+	sum.add16(static_cast<std::uint16_t>(protocol));	// a zero byte, then the protocol
+	sum.add16(length);
+	return sum;
+}
+
 } // namespace netstack::ipv4

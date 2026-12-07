@@ -263,7 +263,8 @@ build_module() {
 	e1000) LINK_EXTRA="$imports Output/libpci.so Output/libnetdev.so" link_module e1000 Src/modules/e1000 ;;
 	r8169) LINK_EXTRA="$imports Output/libpci.so Output/libnetdev.so Output/libuptime.so" link_module r8169 Src/modules/r8169 ;;
 	rtl8139) LINK_EXTRA="$imports Output/libpci.so Output/libnetdev.so Output/libuptime.so" link_module rtl8139 Src/modules/rtl8139 ;;
-	netstack) LINK_EXTRA="$imports Output/libnetdev.so Output/libuptime.so Output/libfs.so" link_module netstack Src/modules/netstack ;;
+	netstack) LINK_EXTRA="$imports Output/libnetdev.so Output/libuptime.so Output/libfs.so Output/libevents.so Output/libprograms.so" \
+		link_module netstack Src/modules/netstack ;;
 	netsockets) LINK_EXTRA="$imports Output/libnetstack.so Output/libevents.so Output/libprograms.so" \
 		link_module netsockets Src/modules/netsockets ;;
 	netterm) LINK_EXTRA="$imports Output/libchannels.so Output/libnetstack.so" link_module netterm Src/modules/netterm ;;
@@ -427,7 +428,7 @@ build_program() {
 # The programs (Src/user/NAME, file bin/NAME, executable). To add one:
 # its name here, then ./build.sh NAME (QKernel reads programs from the
 # disk through the module fs).
-PROGRAMS="hello ls motd evtest fstest echo lsmod cat lsacpi lspci ifconfig udpsend udpecho logger nettermd typing primes heaptest fattest stdiotest rlimtest"
+PROGRAMS="hello ls motd evtest fstest echo lsmod cat lsacpi lspci ifconfig udpsend udpecho tcptest logger nettermd typing primes heaptest fattest stdiotest rlimtest"
 # program_file NAME: its name in bin (hello is bin/Hello)
 program_file() {
 	case $1 in
@@ -451,7 +452,7 @@ build_library() {
 # The data files: Src/NAME as etc/NAME, stored as they are. primesN.txt:
 # one byte each, so each has a sector that bin/primes can write its result
 # into (QOS can't create files yet)
-DATA_FILES="motd.txt fstest.dat primes1.txt primes2.txt primes3.txt primes4.txt network.conf"
+DATA_FILES="motd.txt fstest.dat primes1.txt primes2.txt primes3.txt primes4.txt network.conf tcp.conf hosts hostname"
 build_data() {
 	for data_file in $DATA_FILES; do
 		cp "Src/$data_file" "Output/$data_file.prt"

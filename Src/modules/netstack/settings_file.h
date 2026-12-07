@@ -49,6 +49,10 @@ enum class Error : std::uint8_t {
 // The first line of rest (without its '\n' or "\r\n"); rest keeps what follows
 std::string_view next_line(std::string_view &rest);
 
+// The next word of rest, after spaces and tabs (rest keeps what follows);
+// empty at the end
+std::string_view next_word(std::string_view &rest);
+
 // One line: an entry, nothing (a blank line or only a comment), or what is
 // wrong with it
 [[nodiscard]] std::expected<std::optional<Entry>, Error> read_line(std::string_view line);

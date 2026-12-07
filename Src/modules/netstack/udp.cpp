@@ -24,11 +24,8 @@ constexpr std::uint16_t ZERO_SENT_AS = 0xFFFF;	// a computed 0 is sent as all on
 std::uint16_t checksum_of(const ipv4::Address source, const ipv4::Address destination,
 	const std::span<const std::byte> datagram)
 {
-	Checksum sum;
-	sum.add32(source.value());
-	sum.add32(destination.value());
-	sum.add16(static_cast<std::uint16_t>(ipv4::Protocol::UDP));	// a zero byte, then the protocol
-	sum.add16(static_cast<std::uint16_t>(datagram.size()));
+	auto sum = ipv4::pseudo_header_sum(source, destination, ipv4::Protocol::UDP,
+		static_cast<std::uint16_t>(datagram.size()));
 	sum.add(datagram);
 	return sum.result();
 }

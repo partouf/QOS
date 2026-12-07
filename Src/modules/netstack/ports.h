@@ -14,6 +14,7 @@
 // search and change the table and its queues.
 
 #include "interface.h"
+#include "port_allocator.h"
 #include "udp.h"
 #include "qos/modules/netstack.h"
 #include "qos/spinlock.h"
@@ -36,7 +37,6 @@ class Ports {
 public:
 	static constexpr std::uint32_t CAPACITY = 32;
 	static constexpr std::uint32_t QUEUE_LIMIT = 16;
-	static constexpr std::uint16_t FIRST_FREE_PORT = 49152;	// IANA's dynamic ports
 
 	// A new binding (local_address: nothing for any); nothing if the port
 	// is taken (or no free port is left) or the table is full
@@ -75,7 +75,7 @@ private:
 	udp::Port free_port(std::optional<ipv4::Address> address);
 
 	Entry entries_[CAPACITY]{};
-	std::uint16_t next_free_port_ = FIRST_FREE_PORT;
+	PortAllocator free_ports_;
 	mutable qos::SpinLock lock_;
 };
 

@@ -3,7 +3,8 @@
 // calls programs::run, an export of QKernel's module programs: each program
 // on a terminal of its own (the module channels): motd 1, ls 2, typing 3,
 // lua 4 (interactive, shown at the end), lspci 5, and a second lua on 6,
-// which bin/nettermd serves over UDP port 2323 (the module netterm).
+// which bin/nettermd serves over UDP port 2323 and telnet port 23 (the
+// module netterm).
 #include "qos/modules/startup.h"
 #include "qos/modules/channels.h"
 #include "qos/modules/programs.h"
@@ -25,9 +26,9 @@ std::uint32_t startup::run()
 	if (programs::run(programs::IfNoFreeCore::WAIT, "bin/lua"sv, {"-i"sv}, {.terminal = 4}) != programs::FAILED) {
 		channels::show(4);
 	}
-	// a second Lua on terminal 6, served over UDP port 2323 (nc -u ADDRESS 2323)
+	// a second Lua on terminal 6, served over UDP port 2323 (nc -u ADDRESS 2323) and telnet (telnet ADDRESS)
 	programs::run(programs::IfNoFreeCore::WAIT, "bin/lua"sv, {"-i"sv}, {.terminal = 6});
-	programs::run(programs::IfNoFreeCore::WAIT, "bin/nettermd"sv, {"2323"sv, "6"sv});
+	programs::run(programs::IfNoFreeCore::WAIT, "bin/nettermd"sv, {"2323"sv, "6"sv, "23"sv});
 	return 0;
 }
 
