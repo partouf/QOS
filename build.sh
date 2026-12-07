@@ -95,7 +95,7 @@ for part in $parts; do
 	elif [ -d "Src/user/$part" ]; then
 		echo "Program $part"
 		build_program "$part"
-		put_part "bin/$(program_file "$part")" "$part" -x
+		put_part "$(program_file "$part")" "$part" -x
 	else
 		echo "error: $part is no module (Src/modules/$part), program (Src/user/$part), library (Src/user/libraries/$part), kernel, data, modules or programs" >&2
 		exit 1

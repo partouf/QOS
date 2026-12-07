@@ -1,9 +1,10 @@
-# POSIX sockets for programs: the design
+# POSIX sockets for programs
 
 BSD sockets (`socket`, `bind`, `connect`, `send`, `recv`, `poll`,
 `getaddrinfo`, ...) for programs, so that portable C and C++ code (ports,
-small servers and clients) runs on QOS's network stack. A design: nothing of
-it exists yet. It sits where the POSIX file calls already are: in
+small servers and clients) runs on QOS's network stack. Built (steps 1 to
+5 below: names, the descriptor table, UDP and TCP sockets, `poll` and
+`select`); the rest is open. It sits where the POSIX file calls are: in
 **libposix** (`Src/user/posix/`, `Output/libposix.a`), picolibc's OS layer.
 QOS's own socket API stays `netsockets` (`qos/modules/netsockets.h`: typed
 handles, `std::expected`); the POSIX layer is a translation on top of it,
@@ -21,8 +22,10 @@ never the other way round.
   `inet_addr`, `inet_aton`, `inet_ntoa`). Types and constants with Linux's
   values (`AF_INET` 2, `SOCK_STREAM` 1, `SOCK_DGRAM` 2, `sockaddr_in` with
   port and address in network order), so ported code needs no changes.
-  `<poll.h>` and `<sys/select.h>` are picolibc's (declared there, implemented
-  nowhere yet: libposix implements them).
+  `<poll.h>` and `<sys/select.h>` are picolibc's (`<poll.h>` through a
+  wrapper that first includes the `sys/_types.h` it forgets), implemented in
+  libposix. `SOMAXCONN` is 64, the most `netstack` keeps; `listen` caps a
+  larger backlog, as Linux does.
 - **Calls:** `socket`, `bind`, `connect`, `listen`, `accept` (and `accept4`
   with `SOCK_NONBLOCK`), `send`, `recv`, `sendto`, `recvfrom`, `read`,
   `write`, `close`, `shutdown`, `getsockname`, `getpeername`, `setsockopt`,
@@ -52,26 +55,28 @@ never the other way round.
 
 ## The design
 
-### One descriptor table, two kinds
+### One descriptor table, several kinds
 
-Today `files.cpp` owns the descriptor table (3 standard streams plus
-`FOPEN_MAX` files, 35 in all, `qos::limits` `open_files`). It becomes its own
-concern, and files and sockets are two kinds in it:
+`descriptors.cpp` owns the table (3 standard streams plus `FOPEN_MAX`, 35
+in all, `qos::limits` `open_files`): it hands out the lowest free number,
+keeps `O_NONBLOCK` for every descriptor, and dispatches `read`, `write`,
+`close`, `lseek`, `isatty`, `fstat`, `fcntl` (and `poll`'s question) to
+the descriptor's kind, a table of function pointers
+(`descriptors::Operations`). Each kind keeps its own state, indexed by the
+descriptor. Because the table only holds pointers, a program that never
+calls `socket` doesn't link the socket code, nor (`--as-needed`) the module
+`netsockets`.
 
 | File | Concern |
 |---|---|
-| `descriptors.h/.cpp` | the table: allocating the lowest free number, a descriptor's kind (file or socket), `close` dispatching by kind, `fcntl`'s flags (`O_NONBLOCK`) for both |
-| `files.cpp` | what it does now, on the file kind |
-| `sockets.cpp` | the socket calls, on the socket kind |
-| `socket_state.h/.cpp` | one socket's state and its translation to `netsockets` (below) |
-| `addresses.cpp` | `inet_pton`/`ntop`/..., `sockaddr_in` and `netsockets::Endpoint` both ways (pure: host-tested) |
-| `names.cpp` | `getaddrinfo` and friends: numeric hosts, `localhost`, `etc/hosts` |
+| `descriptors.h/.cpp` | the table and the calls that only dispatch |
+| `files.h/.cpp` | two kinds: the standard streams (0, 1, 2) and files on `fs`; `open`, `stat`, `unlink`, ... |
+| `sockets.cpp` | the socket kind: a socket's state and every socket call, on `netsockets` |
+| `socket_addresses.cpp` | `sockaddr_in` and `netsockets::Endpoint` both ways (pure: host-tested) |
+| `socket_errors.cpp` | `netsockets`' results to `errno` (pure: host-tested) |
 | `readiness.cpp` | `poll` and `select` |
-| `errors.cpp` | `netsockets`' results to `errno` |
-
-A descriptor is a `std::variant<FileState, SocketState>` (programs are
-hosted; the table stays a fixed array, no heap). `read`, `write` and `close`
-dispatch on the kind, so `read(fd)` on a socket is `recv(fd, ..., 0)`.
+| `addresses.cpp`, `address_text.cpp` | `inet_pton`/`ntop`/... |
+| `names.cpp`, `hosts_file.cpp`, `services.cpp` | `getaddrinfo` and friends |
 
 ### A socket's state
 
@@ -88,10 +93,19 @@ O_NONBLOCK, SO_RCVTIMEO/SO_SNDTIMEO, a pending error (SO_ERROR)
 |---|---|---|
 | created | `socket()` | nothing yet |
 | bound | `bind()` | nothing yet (the address is checked when the handle is made) |
-| UDP open | `sendto()` or `recvfrom()` on an unconnected socket, or `bind()` followed by either | `open_server(local)` (any port if 0: see "netsockets changes") |
-| UDP connected | `connect()` on a datagram socket | `open_client(remote, local)`; `connect` again replaces it |
-| listening | `listen()` | `listen(local, backlog)` |
+| UDP open | `bind()`, or the first `sendto()`/`recvfrom()` of an unbound one | `open_server(local)`, on a free port libposix picks if 0 |
+| UDP connected | `connect()` on a datagram socket | `open_client(remote, local)` (a free port picked here too); `connect` again replaces it, `AF_UNSPEC` goes back to open |
+| listening | `listen()` | `listen(local, backlog)`, on a free port libposix picks if 0 |
 | connected stream | `connect()` on a stream socket, or `accept()` | `connect(...)`, or the `Stream` `accept` returned |
+| ended stream | `shutdown(SHUT_RDWR)` | the stream closed: reads give 0, writes `EPIPE` |
+
+**Free ports are libposix's choice** (49152 and up, starting at a random
+one from `getentropy`, the next one tried if `netsockets` refuses, 64
+tries), so a socket's port is always known for `getsockname` without
+asking the stack; a stream's local endpoint comes with it (`StreamInfo`).
+The cost: a refused open doesn't say why, so a `bind` to a port that is
+taken and one to an address that isn't this host's both give
+`EADDRINUSE`.
 
 ### The calls, mapped
 
@@ -101,22 +115,24 @@ O_NONBLOCK, SO_RCVTIMEO/SO_SNDTIMEO, a pending error (SO_ERROR)
   size, as Linux).
 - **Streams:** `send`/`write` → `write` (returns what was taken; a full
   buffer blocks, or `EAGAIN` with `O_NONBLOCK`), `recv`/`read` → `read`
-  (0 once the peer closed), `shutdown(SHUT_WR)` → the stream's FIN
-  (`close_stream` closes; a half close needs `netsockets::shutdown`: see
-  below), `shutdown(SHUT_RD)` only marks the descriptor.
+  (0 once the peer closed), `MSG_PEEK`, `MSG_WAITALL`, `MSG_DONTWAIT`;
+  `shutdown(SHUT_RDWR)` closes the stream (the end goes out),
+  `shutdown(SHUT_RD)` only marks the descriptor, `shutdown(SHUT_WR)` stops
+  writing but can't send the end yet while reading goes on (`netsockets`
+  has no half close: see below); the end goes out at `close`.
 - **Blocking:** every blocking call passes a timeout down: `O_NONBLOCK` is 0
   (`EAGAIN`/`EWOULDBLOCK` when nothing is there), `SO_RCVTIMEO`/
-  `SO_SNDTIMEO` their value, else "for good" (a loop of long waits). A
-  non-blocking `connect` returns `EINPROGRESS` and completes in `poll`
-  (needs the asynchronous connect below); until then `connect` always blocks.
+  `SO_SNDTIMEO` their value, else "for good" (a loop of one-second waits).
+  `connect` always blocks, also with `O_NONBLOCK`: it then succeeds at once
+  rather than with `EINPROGRESS`, which POSIX allows; the socket is writable
+  right away.
 - **Options:** `SO_REUSEADDR` and `SO_BROADCAST` accepted (no effect yet),
   `TCP_NODELAY` accepted (Nagle is off anyway), `SO_RCVTIMEO`/`SO_SNDTIMEO`
-  kept, `SO_RCVBUF`/`SO_SNDBUF` passed to the stream's buffer sizes when it
-  is made (`etc/tcp.conf`'s limits), `SO_ERROR`, `SO_TYPE` and
+  kept, `SO_RCVBUF`/`SO_SNDBUF` kept and reported but not used (the sizes
+  are `etc/tcp.conf`'s), `SO_LINGER` accepted, `SO_ERROR`, `SO_TYPE` and
   `SO_ACCEPTCONN` readable; anything else `ENOPROTOOPT`.
-- **Names:** `getsockname` from the socket's local endpoint (the port the
-  stack chose: see below), `getpeername` from its remote one (`ENOTCONN`
-  without).
+- **Names:** `getsockname` from the socket's local endpoint, `getpeername`
+  from its remote one (`ENOTCONN` without).
 - **`errno`:** `NO_INTERFACE`/`NO_ROUTE` → `ENETUNREACH`, `NO_NEIGHBOUR` →
   `EHOSTUNREACH`, `TOO_BIG` → `EMSGSIZE`, `DEVICE_REFUSED` → `ENOBUFS`, a port
   taken → `EADDRINUSE`, an address not this host's → `EADDRNOTAVAIL`; for
@@ -126,17 +142,20 @@ O_NONBLOCK, SO_RCVTIMEO/SO_SNDTIMEO, a pending error (SO_ERROR)
 
 ### `poll` and `select`
 
-A program waiting on several sockets (and the terminal) at once needs one
-call that waits for any of them; waiting on each in turn would block on the
-first. So `netsockets` gets a readiness call (below) that takes a list of
-handles and what to wait for, runs the stack's `step()` (the TCP plan's
-polling function) and returns which are ready: a datagram queued, stream
-bytes or the end, a finished handshake for a listener, room to write, an
-error. `poll` maps its `pollfd`s onto it; `select` is `poll` over its sets
-(`FD_SETSIZE` 64, beyond the descriptor table anyway). Files are always
-ready. Standard input (fd 0) is ready when its channel has a whole typed
-line: that needs a small `channels` export saying whether a read would
-return at once.
+Each kind answers "ready now?" without waiting
+(`descriptors::Operations::readiness`); `poll` asks every descriptor and,
+if none is ready, asks again until one is or the time is up. A program has
+its processor to itself (as `nanosleep` already assumes), so the loop
+costs nobody else, and every round's zero-timeout `netsockets` calls also
+do the network stack's work. For a socket the question is a call with
+timeout 0: a datagram, stream bytes (up to 4KB), the end of the stream or a
+connection a listener accepted, taken in that way, are kept with the socket
+for the call that wants them (`MSG_PEEK` uses the same store). A connected
+stream is writable unless `SHUT_WR`; a reset shows as `POLLERR`/`POLLHUP`
+and `SO_ERROR`. `select` is `poll` over its sets (`FD_SETSIZE` 64; an error
+or the end counts as readable; nothing is ever exceptional). Files are
+always ready; so is standard input, which can't yet say whether a read
+would wait (that needs a `channels` export: see below).
 
 ### Names: `getaddrinfo`
 
@@ -184,27 +203,20 @@ small.
 
 ## What it needs from the modules
 
-From `netsockets` (beside what the TCP plan's step 5 adds: `listen`,
-`accept`, `connect`, `write`, `read`, `close_stream`):
+Nothing for what is built: `netsockets` as the TCP plan left it (datagram
+sockets, `listen`/`accept`/`connect`/`read`/`write`/`close_stream`, every
+waiting call with a timeout, 0 "only what is there", `StreamInfo` with both
+endpoints) carries all of it; what looked like module changes (a free port
+for a datagram socket, a socket's local port, one readiness call over many
+handles, an asynchronous connect, per-socket sizes) are done in libposix
+as described above. What still needs the modules, for later:
 
-1. **A datagram socket on a free port** that sends anywhere: `open_server`
-   with port 0 (today a server needs a port), for an unconnected UDP socket
-   that only ever sends.
-2. **A socket's local endpoint** (`local_endpoint(socket)`): the port the
-   stack chose, for `getsockname` (a stream's too).
-3. **Readiness** (`wait_ready(list, timeout)`, one call for many handles),
-   for `poll` and `select`.
-4. **Half close** of a stream (`shutdown`: FIN, reading goes on), and an
-   **asynchronous connect** (a stream that is "connecting" and becomes ready
-   for writing when the handshake is done) for non-blocking `connect`.
-5. **Per-socket sizes and timeouts** at creation (the TCP plan already lets
-   `tcp_connect`/`tcp_listen` take buffer sizes).
-
-From `channels`: whether a channel's `read` would return at once (stdin in
-`poll`). From `netstack`: the loopback device (above).
-
-Each of these is a typed `netsockets` call first; the POSIX layer only
-translates.
+1. **A half close** in `netsockets` (`shutdown(SHUT_WR)`: the end of the
+   stream out, reading goes on), for programs that signal the end of their
+   request that way and then read the answer.
+2. **A loopback device** in `netstack` (127.0.0.1 between programs).
+3. **Whether a channel's `read` would wait**, from `channels`, for `poll`
+   on standard input.
 
 ## Testing
 
@@ -212,14 +224,22 @@ translates.
   `inet_ntop` against Linux's answers for the same strings (also the
   malformed ones), `sockaddr_in` ↔ endpoint, the `getaddrinfo` parts that
   are pure (numeric hosts, services, `etc/hosts` text), the `errno` table.
-- **`bin/socktest`** (as `bin/stdiotest` for stdio): numbered checks in
-  QEMU against host helpers through `hostfwd`: UDP `sendto`/`recvfrom` with
-  an echo server, `connect`ed UDP, `getsockname` after an ephemeral bind,
-  TCP `connect`/`send`/`recv` and `listen`/`accept`, `shutdown(SHUT_WR)`
-  and the peer's end, `O_NONBLOCK` (`EAGAIN`), `SO_RCVTIMEO`, `poll` over a
-  listener, a stream and stdin, `select`, `fdopen` with `fgets` on a
-  stream, every `errno` reachable (refused, unreachable, address in use,
-  not a socket).
+- **Host tests** `tools/tests/run.sh names sockets`: the address
+  conversions against glibc, `etc/hosts`, services, `sockaddr_in` ↔
+  endpoint, the `errno` table.
+- **`test/socktest`** (as `bin/stdiotest` for stdio; `test/` because `bin`
+  is full): 65 checks in QEMU against `tools/tests/socktest_host.py`
+  through `hostfwd` (`tools/tests/socktest.sh` runs both; the program must
+  be started from a temporary line in `mods/startup`): errors without the
+  network (`EAFNOSUPPORT`, `ENOTSOCK`, `EBADF`, `EDESTADDRREQ`,
+  `EADDRINUSE`, `EAGAIN` with `O_NONBLOCK`, `MSG_DONTWAIT` and
+  `SO_RCVTIMEO`), UDP with an echo server (`sendto`/`recvfrom`, `connect`,
+  `poll`, `MSG_PEEK`, a datagram cut short, a datagram from the host to a
+  bound port and the answer), TCP (`ECONNREFUSED`, `getaddrinfo` then
+  `connect`, 64KB echoed with `MSG_WAITALL`, `select` for reading and
+  writing, `fdopen` with `fgets`, `shutdown`, then `bind`/`listen`/`select`
+  on the listener/`accept` and an echo for a host client). `socktest local`
+  runs only the checks without the network.
 - **A real program:** a small portable C program built unchanged with the
   toolchain (an echo server and a netcat-like client, written for Linux),
   talking to the host: that the headers and behaviour fit code that wasn't
@@ -244,18 +264,20 @@ design.
 
 ## Steps
 
-1. **Done:** the headers (types and constants; the socket calls come with
-   step 3); `addresses.cpp` and the resolver (`etc/hosts`, `etc/hostname`,
-   `getaddrinfo`, `gethostbyname`, `getnameinfo`) with the host test
-   `names`; `udpsend` takes names.
-2. The descriptor table as its own concern, files moved onto it (stdio's
-   tests still pass).
-3. UDP sockets (needs `netsockets` 1 and 2); `bin/socktest`'s UDP part.
-4. TCP sockets (after the TCP plan's step 5); its TCP part.
-5. `poll` and `select` (needs `netsockets` 3 and the `channels` export).
-6. The host's own addresses for its name, `getifaddrs`; the loopback device.
-7. Non-blocking `connect` and half close (`netsockets` 4); a real program
-   ported.
+1. **Done:** the headers; `addresses.cpp` and the resolver (`etc/hosts`,
+   `etc/hostname`, `getaddrinfo`, `gethostbyname`, `getnameinfo`) with the
+   host test `names`; `udpsend` takes names.
+2. **Done:** the descriptor table as its own concern, files and the
+   standard streams kinds of it (`stdiotest` still passes).
+3. **Done:** UDP sockets.
+4. **Done:** TCP sockets.
+5. **Done:** `poll` and `select`; `test/socktest` and the host test
+   `sockets`.
+6. The host's own addresses for its name, `getifaddrs` (`netstack`'s
+   `interface` and `address`, already open to programs); the loopback
+   device.
+7. Half close (`netsockets`) and `poll` on standard input (`channels`); a
+   real program ported (Jumpropes: it needs `pthread` besides).
 
 ## Choices worth a second look
 
@@ -263,10 +285,9 @@ design.
   against Linux, and nothing outside a program sees them.
 - **Lazy sockets** keep `netsockets` typed and simple (a handle is always
   complete); the cost is that a few errors (`EADDRINUSE` for a `bind`) show at
-  the first call that makes the handle, unless `bind` makes it at once,
-  which it should for streams being listened on and for UDP: so `bind` does
-  make the handle where it can, and laziness remains only between `socket`
-  and the call that says what the socket is.
+  the first call that makes the handle. A datagram socket's `bind` makes it
+  at once; a stream's can't (it isn't known yet whether it will listen or
+  connect), so a stream's port taken shows at `listen`.
 - **No new kernel concept:** sockets stay `netsockets` handles owned by the
   program (closed when it ends); the descriptor table is the program's own,
   as for files.

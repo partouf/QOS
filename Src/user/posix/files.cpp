@@ -1,36 +1,40 @@
 // File descriptors under picolibc (third_party/picolibc: fopen, fread,
 // remove, ... come down to these), on top of the module fs
-// (qos/modules/fs.h). fs is stateless (every call names the path), so a
-// descriptor is a path, a position and the mode it was opened in; picolibc
-// buffers in front of it. 0, 1 and 2 are the runtime's standard streams.
+// (qos/modules/fs.h), as two kinds of the descriptor table
+// (descriptors.h): the standard streams 0, 1 and 2 (the runtime's) and
+// files. fs is stateless (every call names the path), so a file is a path,
+// a position and the mode it was opened in; picolibc buffers in front of
+// it.
 //
-// At most FOPEN_MAX files open at once (a table here, no heap). Paths as fs takes
-// them: a leading '/' is dropped ("/etc/x" is "etc/x"); no working
-// directory.
+// At most FOPEN_MAX descriptors besides the standard ones (a table here, no
+// heap). Paths as fs takes them: a leading '/' is dropped ("/etc/x" is
+// "etc/x"); no working directory.
+#include "files.h"
+
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <stdio.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include "qos/abi/limits.h"
 #include "qos/modules/fs.h"
 #include "qos/runtime/stream.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <vector>
 
 namespace qos::posix::files::detail {
 
-constexpr int STANDARD_COUNT = 3;	// 0, 1, 2
-constexpr int OPEN_MAX = STANDARD_COUNT + FOPEN_MAX;
-static_assert(qos::limits::DEFAULTS.open_files.current == OPEN_MAX);
+namespace descriptors = qos::posix::descriptors;
+
 constexpr std::size_t MAX_PATH = 64;
 
-struct Descriptor {
-	bool is_open;
+struct File {
 	bool can_read;
 	bool can_write;
 	bool append;	// every write at the end
@@ -41,27 +45,11 @@ struct Descriptor {
 	std::string_view path_view() const { return {path, path_length}; }
 };
 
-constinit Descriptor descriptors[OPEN_MAX - STANDARD_COUNT];	// .bss: all closed
+constinit File files[descriptors::OPEN_MAX];	// by descriptor; .bss
 
-int failed(const int error)
+File &file_of(const int fd)
 {
-	errno = error;
-	return -1;
-}
-
-// The open file fd (not a standard one), nullptr if there is none
-Descriptor *file_of(const int fd)
-{
-	if (fd < STANDARD_COUNT || fd >= OPEN_MAX) {
-		return nullptr;
-	}
-	auto &descriptor = descriptors[fd - STANDARD_COUNT];
-	return descriptor.is_open ? &descriptor : nullptr;
-}
-
-bool is_standard(const int fd)
-{
-	return fd >= 0 && fd < STANDARD_COUNT;
+	return files[fd];	// the table only dispatches open files of this kind here
 }
 
 qos::runtime::stream::Stream &stream_of(const int fd)
@@ -97,199 +85,231 @@ int fill_status(const fs::Entry &entry, struct stat *status)
 	return 0;
 }
 
-} // namespace qos::posix::files::detail
-
-int open(const char *path, const int flags, ...)
+// The standard streams: 0 reads, 1 and 2 write; closing them keeps them
+ssize_t standard_read(const int fd, const std::span<char> into)
 {
-	namespace detail = qos::posix::files::detail;
-	if (path == nullptr) {
-		return detail::failed(EFAULT);
+	if (fd != 0) {
+		return descriptors::failed(EBADF);
 	}
-	const auto name = detail::fs_path(path);
-	if (name.empty()) {
-		return detail::failed(ENOENT);
-	}
-	if (name.size() > detail::MAX_PATH) {
-		return detail::failed(ENAMETOOLONG);
-	}
-	int fd = detail::STANDARD_COUNT;
-	while (fd < detail::OPEN_MAX && detail::descriptors[fd - detail::STANDARD_COUNT].is_open) {
-		++fd;
-	}
-	if (fd == detail::OPEN_MAX) {
-		return detail::failed(EMFILE);
-	}
-	const int access = flags & O_ACCMODE;
-	const bool can_write = access == O_WRONLY || access == O_RDWR;
-	const auto type = fs::type(name);
-	if (type == fs::Type::DIRECTORY) {
-		return detail::failed(EISDIR);
-	}
-	const bool exists = type == fs::Type::REGULAR;
-	if (!exists && (flags & O_CREAT) == 0) {
-		return detail::failed(ENOENT);
-	}
-	if (exists && (flags & O_CREAT) != 0 && (flags & O_EXCL) != 0) {
-		return detail::failed(EEXIST);
-	}
-	// O_TRUNC: fs can't truncate, so the file is made anew
-	const bool truncate = exists && can_write && (flags & O_TRUNC) != 0;
-	if ((truncate && !fs::remove(name)) || ((!exists || truncate) && !fs::create(name))) {
-		return detail::failed(EACCES);
-	}
-	auto &descriptor = detail::descriptors[fd - detail::STANDARD_COUNT];
-	descriptor = {};
-	descriptor.is_open = true;
-	descriptor.can_read = access == O_RDONLY || access == O_RDWR;
-	descriptor.can_write = can_write;
-	descriptor.append = (flags & O_APPEND) != 0;
-	for (std::size_t i = 0; i < name.size(); ++i) {
-		descriptor.path[i] = name[i];
-	}
-	descriptor.path_length = name.size();
-	return fd;
+	return stream_of(fd).read(into);
 }
 
-int close(const int fd)
+ssize_t standard_write(const int fd, const std::span<const char> from)
 {
-	namespace detail = qos::posix::files::detail;
-	if (detail::is_standard(fd)) {
-		return 0;	// they stay
+	if (fd == 0) {
+		return descriptors::failed(EBADF);
 	}
-	auto *descriptor = detail::file_of(fd);
-	if (descriptor == nullptr) {
-		return detail::failed(EBADF);
-	}
-	descriptor->is_open = false;
+	const auto written = stream_of(fd).write(from);
+	return written > 0 || from.empty() ? static_cast<ssize_t>(written) : descriptors::failed(EIO);
+}
+
+int standard_close(int)
+{
 	return 0;
 }
 
-ssize_t read(const int fd, void *data, const size_t count)
+int standard_status(int, struct stat *status)
 {
-	namespace detail = qos::posix::files::detail;
-	const std::span<char> into{static_cast<char *>(data), count};
-	if (fd == 0) {
-		return detail::stream_of(fd).read(into);
+	*status = {};
+	status->st_mode = S_IFCHR | S_IRUSR | S_IWUSR;
+	return 0;
+}
+
+int standard_access_mode(const int fd)
+{
+	return fd == 0 ? O_RDONLY : O_WRONLY;
+}
+
+// Always ready: standard input's channel can't say yet whether a read
+// would wait (Docs/PosixSockets.md)
+short standard_readiness(const int fd, const short events)
+{
+	return static_cast<short>(events & (fd == 0 ? POLLIN : POLLOUT));
+}
+
+ssize_t file_read(const int fd, const std::span<char> into)
+{
+	auto &file = file_of(fd);
+	if (!file.can_read) {
+		return descriptors::failed(EBADF);
 	}
-	auto *descriptor = detail::file_of(fd);
-	if (descriptor == nullptr || !descriptor->can_read) {
-		return detail::failed(EBADF);
-	}
-	const auto got = fs::read(descriptor->path_view(), descriptor->position, into);
+	const auto got = fs::read(file.path_view(), file.position, into);
 	if (got == fs::NO_SIZE) {
-		return detail::failed(EIO);
+		return descriptors::failed(EIO);
 	}
-	descriptor->position += got;
+	file.position += got;
 	return got;
 }
 
-ssize_t write(const int fd, const void *data, const size_t count)
+ssize_t file_write(const int fd, const std::span<const char> from)
 {
-	namespace detail = qos::posix::files::detail;
-	const std::span<const char> from{static_cast<const char *>(data), count};
-	if (fd == 1 || fd == 2) {
-		const auto written = detail::stream_of(fd).write(from);
-		return written > 0 || count == 0 ? static_cast<ssize_t>(written) : detail::failed(EIO);
+	auto &file = file_of(fd);
+	if (!file.can_write) {
+		return descriptors::failed(EBADF);
 	}
-	auto *descriptor = detail::file_of(fd);
-	if (descriptor == nullptr || !descriptor->can_write) {
-		return detail::failed(EBADF);
-	}
-	if (descriptor->append) {
-		const auto size = fs::size(descriptor->path_view());
+	if (file.append) {
+		const auto size = fs::size(file.path_view());
 		if (size == fs::NO_SIZE) {
-			return detail::failed(EIO);
+			return descriptors::failed(EIO);
 		}
-		descriptor->position = size;
+		file.position = size;
 	}
-	const auto written = fs::write(descriptor->path_view(), descriptor->position, from);
+	const auto written = fs::write(file.path_view(), file.position, from);
 	if (written == fs::NO_SIZE) {
-		return detail::failed(EIO);
+		return descriptors::failed(EIO);
 	}
-	if (written == 0 && count > 0) {
-		return detail::failed(ENOSPC);
+	if (written == 0 && !from.empty()) {
+		return descriptors::failed(ENOSPC);
 	}
-	descriptor->position += written;
+	file.position += written;
 	return written;
 }
 
-off_t lseek(const int fd, const off_t offset, const int whence)
+int file_close(int)
 {
-	namespace detail = qos::posix::files::detail;
-	if (detail::is_standard(fd)) {
-		return detail::failed(ESPIPE);
-	}
-	auto *descriptor = detail::file_of(fd);
-	if (descriptor == nullptr) {
-		return detail::failed(EBADF);
-	}
+	return 0;
+}
+
+off_t file_seek(const int fd, const off_t offset, const int whence)
+{
+	auto &file = file_of(fd);
 	std::int64_t base = 0;
 	switch (whence) {
 	case SEEK_SET:
 		break;
 	case SEEK_CUR:
-		base = descriptor->position;
+		base = file.position;
 		break;
 	case SEEK_END: {
-		const auto size = fs::size(descriptor->path_view());
+		const auto size = fs::size(file.path_view());
 		if (size == fs::NO_SIZE) {
-			return detail::failed(EIO);
+			return descriptors::failed(EIO);
 		}
 		base = size;
 		break;
 	}
 	default:
-		return detail::failed(EINVAL);
+		return descriptors::failed(EINVAL);
 	}
 	const std::int64_t position = base + offset;
 	if (position < 0 || position > static_cast<std::int64_t>(fs::NO_SIZE - 1)) {
-		return detail::failed(EINVAL);
+		return descriptors::failed(EINVAL);
 	}
-	descriptor->position = static_cast<std::uint32_t>(position);
+	file.position = static_cast<std::uint32_t>(position);
 	return static_cast<off_t>(position);
 }
 
-int isatty(const int fd)
+int file_status(const int fd, struct stat *status)
+{
+	fs::Entry entry;
+	if (!fs::status(file_of(fd).path_view(), entry)) {
+		return descriptors::failed(ENOENT);
+	}
+	return fill_status(entry, status);
+}
+
+int file_access_mode(const int fd)
+{
+	const auto &file = file_of(fd);
+	return (file.can_read && file.can_write ? O_RDWR
+			: file.can_write	    ? O_WRONLY
+						    : O_RDONLY)
+		| (file.append ? O_APPEND : 0);
+}
+
+// Files never wait
+short file_readiness(int, const short events)
+{
+	return static_cast<short>(events & (POLLIN | POLLOUT));
+}
+
+} // namespace qos::posix::files::detail
+
+namespace qos::posix::files {
+
+constinit const descriptors::Operations STANDARD_OPERATIONS{
+	.read = detail::standard_read,
+	.write = detail::standard_write,
+	.close = detail::standard_close,
+	.seek = nullptr,
+	.status = detail::standard_status,
+	.access_mode = detail::standard_access_mode,
+	.readiness = detail::standard_readiness,
+	.is_terminal = true,
+};
+
+constinit const descriptors::Operations FILE_OPERATIONS{
+	.read = detail::file_read,
+	.write = detail::file_write,
+	.close = detail::file_close,
+	.seek = detail::file_seek,
+	.status = detail::file_status,
+	.access_mode = detail::file_access_mode,
+	.readiness = detail::file_readiness,
+	.is_terminal = false,
+};
+
+} // namespace qos::posix::files
+
+int open(const char *path, const int flags, ...)
 {
 	namespace detail = qos::posix::files::detail;
-	if (detail::is_standard(fd)) {
-		return 1;
+	namespace descriptors = qos::posix::descriptors;
+	if (path == nullptr) {
+		return descriptors::failed(EFAULT);
 	}
-	detail::failed(detail::file_of(fd) == nullptr ? EBADF : ENOTTY);
-	return 0;
+	const auto name = detail::fs_path(path);
+	if (name.empty()) {
+		return descriptors::failed(ENOENT);
+	}
+	if (name.size() > detail::MAX_PATH) {
+		return descriptors::failed(ENAMETOOLONG);
+	}
+	const int access = flags & O_ACCMODE;
+	const bool can_write = access == O_WRONLY || access == O_RDWR;
+	const auto type = fs::type(name);
+	if (type == fs::Type::DIRECTORY) {
+		return descriptors::failed(EISDIR);
+	}
+	const bool exists = type == fs::Type::REGULAR;
+	if (!exists && (flags & O_CREAT) == 0) {
+		return descriptors::failed(ENOENT);
+	}
+	if (exists && (flags & O_CREAT) != 0 && (flags & O_EXCL) != 0) {
+		return descriptors::failed(EEXIST);
+	}
+	const int fd = descriptors::allocate(qos::posix::files::FILE_OPERATIONS);
+	if (fd < 0) {
+		return fd;
+	}
+	// O_TRUNC: fs can't truncate, so the file is made anew
+	const bool truncate = exists && can_write && (flags & O_TRUNC) != 0;
+	if ((truncate && !fs::remove(name)) || ((!exists || truncate) && !fs::create(name))) {
+		descriptors::release(fd);
+		return descriptors::failed(EACCES);
+	}
+	auto &file = detail::file_of(fd);
+	file = {};
+	file.can_read = access == O_RDONLY || access == O_RDWR;
+	file.can_write = can_write;
+	file.append = (flags & O_APPEND) != 0;
+	for (std::size_t i = 0; i < name.size(); ++i) {
+		file.path[i] = name[i];
+	}
+	file.path_length = name.size();
+	descriptors::set_nonblocking(fd, (flags & O_NONBLOCK) != 0);
+	return fd;
 }
 
 int stat(const char *path, struct stat *status)
 {
 	namespace detail = qos::posix::files::detail;
 	if (path == nullptr || status == nullptr) {
-		return detail::failed(EFAULT);
+		return qos::posix::descriptors::failed(EFAULT);
 	}
 	fs::Entry entry;
 	if (!fs::status(detail::fs_path(path), entry)) {
-		return detail::failed(ENOENT);
-	}
-	return detail::fill_status(entry, status);
-}
-
-int fstat(const int fd, struct stat *status)
-{
-	namespace detail = qos::posix::files::detail;
-	if (status == nullptr) {
-		return detail::failed(EFAULT);
-	}
-	if (detail::is_standard(fd)) {
-		*status = {};
-		status->st_mode = S_IFCHR | S_IRUSR | S_IWUSR;
-		return 0;
-	}
-	const auto *descriptor = detail::file_of(fd);
-	if (descriptor == nullptr) {
-		return detail::failed(EBADF);
-	}
-	fs::Entry entry;
-	if (!fs::status(descriptor->path_view(), entry)) {
-		return detail::failed(ENOENT);
+		return qos::posix::descriptors::failed(ENOENT);
 	}
 	return detail::fill_status(entry, status);
 }
@@ -298,38 +318,50 @@ int unlink(const char *path)
 {
 	namespace detail = qos::posix::files::detail;
 	if (path == nullptr) {
-		return detail::failed(EFAULT);
+		return qos::posix::descriptors::failed(EFAULT);
 	}
-	return fs::remove(detail::fs_path(path)) ? 0 : detail::failed(ENOENT);
+	return fs::remove(detail::fs_path(path)) ? 0 : qos::posix::descriptors::failed(ENOENT);
 }
 
-// F_GETFL / F_SETFL and F_GETFD / F_SETFD only: QOS has no non-blocking
-// I/O and no exec, so the flags F_SETFL and F_SETFD would change
-// (O_NONBLOCK, O_APPEND changed later, FD_CLOEXEC) are accepted and ignored
-int fcntl(const int fd, const int request, ...)
+// fs can't truncate or extend in place: a longer file is filled with
+// zeros at its end, a shorter one is made anew from what it keeps
+int ftruncate(const int fd, const off_t length)
 {
 	namespace detail = qos::posix::files::detail;
-	const auto *descriptor = detail::file_of(fd);
-	if (descriptor == nullptr && !detail::is_standard(fd)) {
-		return detail::failed(EBADF);
+	namespace descriptors = qos::posix::descriptors;
+	if (descriptors::operations_of(fd) != &qos::posix::files::FILE_OPERATIONS) {
+		return descriptors::failed(descriptors::operations_of(fd) == nullptr ? EBADF : EINVAL);
 	}
-	switch (request) {
-	case F_GETFL:
-		if (descriptor == nullptr) {
-			return fd == 0 ? O_RDONLY : O_WRONLY;
+	auto &file = detail::file_of(fd);
+	if (!file.can_write || length < 0) {
+		return descriptors::failed(EINVAL);
+	}
+	const auto path = file.path_view();
+	const auto size = fs::size(path);
+	if (size == fs::NO_SIZE) {
+		return descriptors::failed(EIO);
+	}
+	const auto wanted = static_cast<std::uint32_t>(length);
+	if (wanted >= size) {
+		const char zeros[256] = {};
+		for (std::uint32_t at = size; at < wanted;) {
+			const auto chunk = std::min<std::uint32_t>(sizeof(zeros), wanted - at);
+			const auto written = fs::write(path, at, std::span<const char>{zeros, chunk});
+			if (written == fs::NO_SIZE || written == 0) {
+				return descriptors::failed(written == 0 ? ENOSPC : EIO);
+			}
+			at += written;
 		}
-		return (descriptor->can_read && descriptor->can_write ? O_RDWR
-				: descriptor->can_write		       ? O_WRONLY
-								       : O_RDONLY)
-			| (descriptor->append ? O_APPEND : 0);
-	case F_GETFD:
 		return 0;
-	case F_SETFL:
-	case F_SETFD:
-		return 0;
-	default:
-		return detail::failed(EINVAL);
 	}
+	std::vector<char> kept(wanted);
+	if (wanted != 0 && fs::read(path, 0, kept) != wanted) {
+		return descriptors::failed(EIO);
+	}
+	if (!fs::remove(path) || !fs::create(path) || (wanted != 0 && fs::write(path, 0, kept) != wanted)) {
+		return descriptors::failed(EIO);
+	}
+	return 0;
 }
 
 // No symbolic links: the same as stat
@@ -344,9 +376,9 @@ int chmod(const char *path, mode_t)
 {
 	namespace detail = qos::posix::files::detail;
 	if (path == nullptr) {
-		return detail::failed(EFAULT);
+		return qos::posix::descriptors::failed(EFAULT);
 	}
-	return fs::exists(detail::fs_path(path)) ? 0 : detail::failed(ENOENT);
+	return fs::exists(detail::fs_path(path)) ? 0 : qos::posix::descriptors::failed(ENOENT);
 }
 
 // On fs::rename: the entry moves, the data stays. Not for directories.
@@ -354,16 +386,16 @@ int rename(const char *from, const char *to)
 {
 	namespace detail = qos::posix::files::detail;
 	if (from == nullptr || to == nullptr) {
-		return detail::failed(EFAULT);
+		return qos::posix::descriptors::failed(EFAULT);
 	}
 	const auto source = detail::fs_path(from);
 	const auto target = detail::fs_path(to);
 	const auto type = fs::type(source);
 	if (type != fs::Type::REGULAR) {
-		return detail::failed(type == fs::Type::DIRECTORY ? EISDIR : ENOENT);
+		return qos::posix::descriptors::failed(type == fs::Type::DIRECTORY ? EISDIR : ENOENT);
 	}
 	if (fs::type(target) == fs::Type::DIRECTORY) {
-		return detail::failed(EISDIR);
+		return qos::posix::descriptors::failed(EISDIR);
 	}
-	return fs::rename(source, target) ? 0 : detail::failed(EACCES);
+	return fs::rename(source, target) ? 0 : qos::posix::descriptors::failed(EACCES);
 }

@@ -116,10 +116,10 @@ fi
 # qosfs checks names (12 characters, directories 14), 25 entries per
 # table and 65535 sectors on the disk.
 echo Files
-DIRECTORIES="bin mods etc lib"
+DIRECTORIES="bin mods etc lib test"
 qosfs_run Output/qos.img mkdir $DIRECTORIES --grow
 for program in $PROGRAMS; do
-	image_put Output/qos.img "bin/$(program_file "$program")" "$program" -x --grow
+	image_put Output/qos.img "$(program_file "$program")" "$program" -x --grow
 done
 for module in $MODULES; do
 	image_put Output/qos.img "mods/$module" "$module" --grow
@@ -147,10 +147,12 @@ fi
 # by ./ports.sh --programs) into bin/
 for recipe in ports/*.sh; do
 	for pair in $(sed -n 's/^PORT_PROGRAMS="\(.*\)"/\1/p' "$recipe"); do
-		name=${pair#*:}
+		path=${pair#*:}
+		case $path in */*) ;; *) path="bin/$path" ;; esac
+		name=${path##*/}
 		if [ -f "Output/$name.prt" ]; then
-			echo "  bin/$name:"
-			image_put Output/qos.img "bin/$name" "$name" -x --grow
+			echo "  $path:"
+			image_put Output/qos.img "$path" "$name" -x --grow
 		fi
 	done
 done

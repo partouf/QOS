@@ -10,6 +10,10 @@ set(CMAKE_STATIC_LIBRARY_SUFFIX ".a")
 set(CMAKE_EXECUTABLE_SUFFIX "")
 set_property(GLOBAL PROPERTY TARGET_SUPPORTS_SHARED_LIBS TRUE)
 set(CMAKE_DL_LIBS "")
+# Shared libraries are named NAME.so, without a version (SOVERSION, VERSION:
+# libz.so, not libz.so.1): QOS has no symbolic links, and file names have
+# at most 12 characters
+set(CMAKE_PLATFORM_NO_VERSIONED_SONAME 1)
 foreach(language C CXX)
 	# the link is ld itself (the toolchain's rules): its option, not gcc's -Wl,
 	set(CMAKE_SHARED_LIBRARY_SONAME_${language}_FLAG "-soname=")

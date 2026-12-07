@@ -86,7 +86,7 @@ execute_process(COMMAND ${CMAKE_CXX_COMPILER} -m32 -print-libgcc-file-name
 	OUTPUT_VARIABLE QOS_LIBGCC OUTPUT_STRIP_TRAILING_WHITESPACE)
 set(QOS_PICOLIBC "${QOS_OUTPUT}/picolibc/usr/lib/libc.a")
 set(QOS_SYSTEM_LIBRARIES "--start-group ${QOS_OUTPUT}/libqosrt.a ${QOS_OUTPUT}/libposix.a ${QOS_PICOLIBC} --end-group \
-${QOS_OUTPUT}/libchannels.so ${QOS_OUTPUT}/libfs.so --no-as-needed ${QOS_LIBGCC}")
+${QOS_OUTPUT}/libchannels.so ${QOS_OUTPUT}/libfs.so ${QOS_OUTPUT}/libnetsockets.so --no-as-needed ${QOS_LIBGCC}")
 # Everything a link may take in besides the program's own files: a project
 # that wants its programs relinked when they change adds them to the
 # targets' LINK_DEPENDS (Src/user/CMakeLists.txt does). All the import
@@ -100,9 +100,11 @@ foreach(language C CXX)
 	# -rpath-link: a library's own imports (module import libraries, whose
 	# soname is the module's name: libsyslog.so needs "netsockets") are found
 	# in Output/imports, where import_library (tools/build_lib.sh) puts a
-	# link by that name
+	# link by that name. cmake/qos-link.sh adds the shared libraries' own
+	# libraries (libcurl.so's libssl.so), so that what they use from the C
+	# library comes into the program too
 	set(CMAKE_${language}_LINK_EXECUTABLE
-		"<CMAKE_LINKER> -m elf_i386 -T ${QOS_ROOT}/Src/user/user.ld --gc-sections --no-dynamic-linker -z now --hash-style=sysv -u _start -Map <TARGET>.map -L${QOS_OUTPUT} -L${CMAKE_SYSROOT}/usr/lib -rpath-link ${QOS_OUTPUT}/imports <LINK_FLAGS> <OBJECTS> -o <TARGET> --as-needed <LINK_LIBRARIES> ${QOS_SYSTEM_LIBRARIES}")
+		"${QOS_ROOT}/cmake/qos-link.sh <CMAKE_LINKER> -m elf_i386 -T ${QOS_ROOT}/Src/user/user.ld --gc-sections --no-dynamic-linker -z now --hash-style=sysv -u _start -Map <TARGET>.map -L${QOS_OUTPUT} -L${CMAKE_SYSROOT}/usr/lib -rpath-link ${QOS_OUTPUT}/imports <LINK_FLAGS> <OBJECTS> -o <TARGET> --as-needed <LINK_LIBRARIES> ${QOS_SYSTEM_LIBRARIES}")
 endforeach()
 
 # Shared libraries (add_library(NAME SHARED ...), compiled -fPIC): ld

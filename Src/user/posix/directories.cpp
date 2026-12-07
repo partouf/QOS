@@ -6,6 +6,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <stdlib.h>
+#include <sys/stat.h>
 
 #include "qos/modules/fs.h"
 
@@ -100,4 +101,20 @@ int closedir(DIR *directory)
 	}
 	free(directory);
 	return 0;
+}
+
+// fs can't make directories (qosfs does, on the host): an existing one is
+// EEXIST, anything else ENOTSUP
+int mkdir(const char *path, mode_t)
+{
+	if (path == nullptr) {
+		errno = EFAULT;
+		return -1;
+	}
+	std::string_view name{path};
+	while (!name.empty() && name.front() == '/') {
+		name.remove_prefix(1);
+	}
+	errno = fs::exists(name) ? EEXIST : ENOTSUP;
+	return -1;
 }

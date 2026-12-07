@@ -34,7 +34,8 @@
 #   PORT_OPTIONS   options for CMake's configure (-D...)
 #   PORT_TARGETS   the CMake targets to build (empty: all)
 #   PORT_PROGRAMS  for --programs: TARGET:NAME pairs, the target's
-#                  executable put as bin/NAME
+#                  executable put as bin/NAME (NAME with a directory,
+#                  test/curl: there)
 #   PORT_LIBRARIES the shared libraries it installs into the sysroot's
 #                  usr/lib, put as lib/NAME
 # and, for a port that isn't built with CMake, a function
@@ -108,7 +109,9 @@ port_build() {
 port_put_programs() {
 	for pair in $PORT_PROGRAMS; do
 		target=${pair%%:*}
-		name=${pair#*:}
+		path=${pair#*:}
+		case $path in */*) ;; *) path="bin/$path" ;; esac	# a NAME alone goes to bin/
+		name=${path##*/}
 		executable=$(find "Output/ports/build/$1" -type f -name "$target" | head -1)
 		if [ -z "$executable" ]; then
 			echo "error: $1 built no $target" >&2
@@ -116,8 +119,8 @@ port_put_programs() {
 		fi
 		cp "$executable" "Output/$name.elf"
 		store_elf "$name"
-		echo "  bin/$name:"
-		image_put Output/qos.img "bin/$name" "$name" -x --grow
+		echo "  $path:"
+		image_put Output/qos.img "$path" "$name" -x --grow
 	done
 }
 

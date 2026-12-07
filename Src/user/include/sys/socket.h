@@ -1,7 +1,6 @@
-// QOS: <sys/socket.h> for libposix's sockets (Docs/PosixSockets.md), with
-// Linux's values and layouts so that ported code needs no changes. For now
-// the types and constants: what names and addresses need (getaddrinfo,
-// netinet/in.h); the socket calls come with the sockets themselves.
+// QOS: <sys/socket.h>: libposix's sockets (Src/user/posix/sockets.cpp,
+// Docs/PosixSockets.md) on the module netsockets, with Linux's values and
+// layouts so that ported code needs no changes. IPv4 only.
 #ifndef QOS_SYS_SOCKET_H
 #define QOS_SYS_SOCKET_H
 
@@ -81,7 +80,24 @@ struct linger {
 #define SHUT_WR 1
 #define SHUT_RDWR 2
 
-#define SOMAXCONN 128
+#define SOMAXCONN 64	// the most netstack keeps (tcp_table.h, MAX_BACKLOG); listen caps a larger one
+
+int socket(int domain, int type, int protocol);
+int bind(int fd, const struct sockaddr *address, socklen_t length);
+int connect(int fd, const struct sockaddr *address, socklen_t length);
+int listen(int fd, int backlog);
+int accept(int fd, struct sockaddr *__restrict address, socklen_t *__restrict length);
+int accept4(int fd, struct sockaddr *__restrict address, socklen_t *__restrict length, int flags);
+ssize_t send(int fd, const void *data, size_t size, int flags);
+ssize_t recv(int fd, void *buffer, size_t size, int flags);
+ssize_t sendto(int fd, const void *data, size_t size, int flags, const struct sockaddr *to, socklen_t to_length);
+ssize_t recvfrom(int fd, void *__restrict buffer, size_t size, int flags, struct sockaddr *__restrict from,
+	socklen_t *__restrict from_length);
+int shutdown(int fd, int how);
+int getsockname(int fd, struct sockaddr *__restrict address, socklen_t *__restrict length);
+int getpeername(int fd, struct sockaddr *__restrict address, socklen_t *__restrict length);
+int setsockopt(int fd, int level, int name, const void *value, socklen_t length);
+int getsockopt(int fd, int level, int name, void *__restrict value, socklen_t *__restrict length);
 
 _END_STD_C
 
