@@ -37,6 +37,15 @@ QOS_PAE=${QOS_PAE:-1}
 QOS_FLAGS="-ffreestanding $QOS_COMMON_FLAGS"
 [ "$QOS_PAE" = 1 ] && QOS_FLAGS="$QOS_FLAGS -DQOS_PAE"
 
+# Modules: hosted, so the C++ library's containers and strings compile
+# (std::string, std::vector: <string> and <vector> refuse -ffreestanding).
+# The C headers are picolibc's, as for programs (the sysroot; nothing of
+# picolibc is linked), libstdc++'s target headers adjusted for it
+# (Src/user/include, third_party/libstdc++); the runtime is the module
+# runtime (Src/cpp/module: operator new on the kernel heap, QKernel's module
+# memory), linked into every module by tools/build_lib.sh.
+QOS_MODULE_FLAGS="$QOS_COMMON_FLAGS --sysroot=$ROOT/Output/picolibc -I$ROOT/Src/user/include -I$ROOT/third_party/libstdc++"
+
 # User programs: hosted, so the hosted standard headers (<string>,
 # <vector>, ...) are allowed. Their C library is picolibc
 # (third_party/picolibc), installed by tools/build_lib.sh as the sysroot

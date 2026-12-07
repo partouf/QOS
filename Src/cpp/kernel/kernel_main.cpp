@@ -24,6 +24,7 @@
 #include "qos/kernel/module.h"
 #include "qos/modules/ata.h"
 #include "qos/modules/startup.h"
+#include "qos/kernel/heap.h"
 #include "qos/kernel/paging.h"
 #include "qos/kernel/program.h"
 #include "qos/kernel/symbols.h"
@@ -352,6 +353,9 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	}
 	if (!qos::acpi::register_exports()) {
 		vga_println("acpi: exports not registered"sv);
+	}
+	if (!qos::heap::register_exports()) {
+		vga_println("memory: exports not registered"sv);
 	}
 	install_modules();
 	print_disks();

@@ -84,7 +84,7 @@ check_layering() {
 	check_includes Src/user -- kernel/ boot/ storage/
 	check_includes Src/cpp/kernel -- runtime/ boot/
 	check_includes Src/cpp/stage2 -- kernel/ runtime/
-	check_includes Src/cpp/common Src/modules -- kernel/ runtime/ boot/
+	check_includes Src/cpp/common Src/cpp/module Src/modules -- kernel/ runtime/ boot/
 	check_includes $QOS_INCLUDE/*.h $QOS_INCLUDE/abi $QOS_INCLUDE/storage -- kernel/ runtime/ boot/
 	check_includes $QOS_INCLUDE/kernel -- runtime/ boot/
 	check_includes $QOS_INCLUDE/runtime -- kernel/ boot/ storage/
@@ -175,11 +175,16 @@ import_library() {
 # A ring 0 module: every .cpp in the source dirs (or a SOURCE that is a
 # .cpp file), plus its own copy of
 # memcpy/memcmp/... (Src/cpp/common/memory.cpp: g++ and the standard
-# headers call them, e.g. std::string_view's ==) and of std::terminate /
-# __cxa_pure_virtual (cxxabi.cpp: e.g. string_view::substr's range check) and
-# of qos::SpinLock (spinlock.cpp; ld drops it where unused), compiled
-# position-independent (-fPIE) and linked as a self-contained PIE (no libraries, entry
-# qos_module), stored as Output/NAME.prt (store_elf). QKernel's loader
+# headers call them, e.g. std::string_view's ==), strlen (string.cpp), of
+# std::terminate / __cxa_pure_virtual (cxxabi.cpp: e.g. string_view::substr's
+# range check), of qos::SpinLock (spinlock.cpp; ld drops it where unused)
+# and the module runtime (Src/cpp/module: operator new and delete on the
+# kernel heap, the std::__throw_* functions), compiled hosted
+# (QOS_MODULE_FLAGS: std::string, std::vector; picolibc's headers, so
+# picolibc is built first) and position-independent (-fPIE), and linked as
+# a self-contained PIE (no libraries but the import libraries of memory and
+# debug, which the runtime uses; entry qos_module), stored as
+# Output/NAME.prt (store_elf). QKernel's loader
 # (qos::module) relocates it. A module that uses another module's exports
 # is linked against that module's import library (LINK_EXTRA, with -z now);
 # the loader binds those imports straight to the exported functions.
@@ -193,18 +198,21 @@ link_module() {
 	for source in "$@"; do
 		if [ -d "$source" ]; then sources="$sources $source/*.cpp"; else sources="$sources $source"; fi
 	done
-	for src in $sources Src/cpp/common/memory.cpp Src/cpp/common/cxxabi.cpp Src/cpp/common/spinlock.cpp; do
+	build_picolibc	# its headers
+	for src in $sources Src/cpp/common/memory.cpp Src/cpp/common/string.cpp Src/cpp/common/cxxabi.cpp \
+		Src/cpp/common/spinlock.cpp Src/cpp/module/*.cpp; do
 		obj="Output/obj/$name/$(basename "${src%.cpp}").o"
 		# shellcheck disable=SC2086
-		$CXX -c $QOS_FLAGS -fPIE $CXXFLAGS "$src" -o "$obj"
+		$CXX -c $QOS_MODULE_FLAGS -fPIE $CXXFLAGS "$src" -o "$obj"
 		# shellcheck disable=SC2086
-		record_compile "$src" "$obj" $QOS_FLAGS -fPIE $CXXFLAGS
+		record_compile "$src" "$obj" $QOS_MODULE_FLAGS -fPIE $CXXFLAGS
 		objs="$objs $obj"
 	done
 	# shellcheck disable=SC2086
 	$LD -m elf_i386 -pie --no-dynamic-linker -z separate-code -z noexecstack \
 		-e qos_module -Map "Output/$name.map" \
-		--gc-sections --print-gc-sections -o "Output/$name.elf" $objs $LINK_EXTRA 2> "Output/$name.gc" ||
+		--gc-sections --print-gc-sections -o "Output/$name.elf" $objs $LINK_EXTRA \
+		Output/libmemory.so Output/libdebug.so 2> "Output/$name.gc" ||
 		{ cat "Output/$name.gc" >&2; exit 1; }
 	$OBJDUMP -d -M intel -C "Output/$name.elf" > "Output/$name.lst"
 	store_elf "$name"
@@ -221,7 +229,7 @@ sectors() {
 }
 
 # The QKernel part: link it, then the import libraries of its own modules
-# (events, debug, programs, modules and acpi) from its objects
+# (events, debug, programs, modules, acpi and memory) from its objects
 build_kernel() {
 	$NASM $INC Src/Root/ap_start.asm -o Output/ap_start.bin	# embedded by qkernel.asm
 	link_program qkernel Src/Root/qkernel.asm Src/Root/qkernel.ld Src/cpp/common Src/cpp/kernel
@@ -231,7 +239,7 @@ build_kernel() {
 		import_library "$kernel_module" $kernel_objs
 	done
 }
-KERNEL_MODULES="events debug programs modules acpi"
+KERNEL_MODULES="events debug programs modules acpi memory"
 
 # The modules (Src/modules/NAME, file mods/NAME), in build order: a module
 # after those whose import libraries it links against. To add one: a case
