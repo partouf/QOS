@@ -253,7 +253,8 @@ build_module() {
 	case $1 in
 	testmod) link_module testmod Src/modules/testmod ;;
 	serial) link_module serial Src/modules/serial ;;
-	ata) LINK_EXTRA="$imports Output/libevents.so Output/libdebug.so" link_module ata Src/modules/ata Src/cpp/common/text_line.cpp ;;
+	ata) LINK_EXTRA="$imports Output/libevents.so Output/libpci.so Output/libuptime.so" \
+		link_module ata Src/modules/ata Src/cpp/common/text_line.cpp ;;
 	fs) LINK_EXTRA="$imports Output/libata.so Output/libevents.so Output/libdebug.so" \
 		link_module fs Src/modules/fs Src/cpp/common/qos_fs.cpp Src/cpp/common/text_line.cpp ;;
 	channels) LINK_EXTRA="$imports Output/libfs.so Output/libevents.so Output/libdebug.so Output/libprograms.so" \

@@ -1,0 +1,40 @@
+#pragma once
+// A disk the module ata drives, whatever reaches it: an IDE disk through
+// the legacy ports (IdeDrive, ide_drive.h) or a SATA disk on an AHCI port
+// (AhciPort, ahci_port.h). The block cache (block_cache.h) and the
+// module's exports only see this.
+//
+// Commands to drives that share registers must not overlap: such drives
+// return the same command_lock() (an IDE channel's master and slave), and
+// whoever sends a command holds it. An AHCI port has a lock of its own.
+
+#include "qos/spinlock.h"
+
+#include <cstdint>
+#include <string_view>
+
+namespace qos::storage {
+
+class Drive {
+public:
+	// Size in 512-byte sectors
+	virtual std::uint32_t sectors() const = 0;
+	// The model name the disk reports, without trailing spaces
+	virtual std::string_view model() const = 0;
+
+	// count sectors from lba into buffer
+	virtual bool read(std::uint32_t lba, std::uint32_t count, void *buffer) = 0;
+	// count sectors from buffer to lba on; they may stay in the disk's own
+	// cache until flush()
+	virtual bool write(std::uint32_t lba, std::uint32_t count, const void *buffer) = 0;
+	// Everything written so far is on the medium
+	virtual bool flush() = 0;
+
+	// Held by the caller for every command above
+	virtual SpinLock &command_lock() = 0;
+
+protected:
+	~Drive() = default;	// never deleted through this interface
+};
+
+} // namespace qos::storage

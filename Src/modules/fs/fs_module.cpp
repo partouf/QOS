@@ -148,15 +148,13 @@ void take_events()
 	}
 }
 
-constexpr std::uint32_t DISKS = 4;	// what the module ata knows: two channels, two disks each
-
-// The first FAT16 volume on a disk after the boot disk, from now on the
-// source of every file; one line about it
+// The first FAT16 volume on another disk than the boot disk, from now on
+// the source of every file; one line about it
 void find_fat_volume(const std::uint32_t boot_disk)
 {
-	for (std::uint32_t disk = boot_disk + 1; disk < DISKS; ++disk) {
+	for (std::uint32_t disk = 0; disk < ata::DISKS; ++disk) {
 		const auto sectors = ata::sectors(disk);
-		if (sectors == 0) {
+		if (disk == boot_disk || sectors == 0) {
 			continue;
 		}
 		fat_blocks.attach(disk, sectors);
@@ -184,6 +182,17 @@ void find_fat_volume(const std::uint32_t boot_disk)
 	}
 }
 
+// Whether disk holds the QOS file system QOS booted from (its root has
+// QKernel); if so, disk_fs is on it from now on. On another disk the root
+// table is whatever its sector 3 holds: QosFs only reads it, within bounds.
+bool is_boot_disk(const std::uint32_t disk, const std::uint32_t sectors)
+{
+	blocks.attach(disk, sectors);
+	disk_fs = new (disk_fs_storage) qos::storage::QosFs{blocks};
+	qos::storage::FileSystem::File kernel;
+	return disk_fs->open("QKernel", kernel);
+}
+
 std::uint32_t init(const qos::module_api::Environment &environment)
 {
 	if (environment.ram_disk != nullptr) {
@@ -192,11 +201,9 @@ std::uint32_t init(const qos::module_api::Environment &environment)
 		debug::print("fs: files from the boot disk in memory\n");
 		return 0;
 	}
-	for (std::uint32_t i = 0; i < DISKS; ++i) {
+	for (std::uint32_t i = 0; i < ata::DISKS; ++i) {
 		const auto sectors = ata::sectors(i);
-		if (sectors != 0) {
-			blocks.attach(i, sectors);
-			disk_fs = new (disk_fs_storage) qos::storage::QosFs{blocks};
+		if (sectors != 0 && is_boot_disk(i, sectors)) {
 			mailbox = events::new_mailbox();
 			if (mailbox == events::NONE
 				|| events::subscribe(mailbox, events::find_topic(ata::TOPIC), i) == events::NONE) {

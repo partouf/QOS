@@ -204,8 +204,8 @@ bool set_path(ModuleFile &file, const std::string_view directory, const std::str
 	return true;
 }
 
-// First the modules stage 2 loaded (mods/ata and mods/fs: what it takes to
-// read the disk), then every other file of mods/ on the disk, through fs
+// First the modules stage 2 loaded (mods/pci, mods/ata and mods/fs: what it
+// takes to read the disk), then every other file of mods/ on the disk, through fs
 void install_modules()
 {
 	constexpr std::string_view MODULES_DIRECTORY = "mods/";
@@ -272,16 +272,22 @@ void print_disks()
 	if (sectors == nullptr || model == nullptr) {
 		return;
 	}
-	constexpr std::string_view NAMES[] = {"primary master", "primary slave", "secondary master", "secondary slave"};
-	for (std::uint32_t disk = 0; disk < 4; ++disk) {
+	constexpr std::string_view IDE_NAMES[] = {"primary master", "primary slave", "secondary master", "secondary slave"};
+	static_assert(sizeof(IDE_NAMES) / sizeof(IDE_NAMES[0]) == ata::FIRST_AHCI_DISK);
+	for (std::uint32_t disk = 0; disk < ata::DISKS; ++disk) {
 		const auto sector_count = sectors(disk);
 		if (sector_count == 0) {
 			continue;
 		}
 		char model_name[40];
 		const std::uint32_t length = model(disk, std::span<char>{model_name, sizeof(model_name)});
-		vga_print("ATA "sv);
-		vga_print(NAMES[disk]);
+		if (disk < ata::FIRST_AHCI_DISK) {
+			vga_print("ATA "sv);
+			vga_print(IDE_NAMES[disk]);
+		} else {
+			vga_print("AHCI disk 0x"sv);
+			vga_printhex(disk, 2);
+		}
 		vga_print(": "sv);
 		vga_print(std::string_view{model_name, length < sizeof(model_name) ? length : sizeof(model_name)});
 		vga_print(", 0x"sv);

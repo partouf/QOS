@@ -4,12 +4,15 @@
 # checks are enforced, unlike QEMU's default emulator). QKernel loads its
 # modules and the programs from that disk (the module ata, then fs).
 #
-# usage: ./run.sh [--build] [--memdisk] [--scratch] [--serial FILE] [--headless FILE] [--gdb] [-- QEMU ARGS...]
+# usage: ./run.sh [--build] [--memdisk] [--ahci] [--scratch] [--serial FILE] [--headless FILE] [--gdb] [-- QEMU ARGS...]
 #   --build          run compile.sh first
 #   --memdisk        boot it as GRUB does (tools/grub_install.sh): Syslinux's
 #                    memdisk (MEMDISK=path, default /usr/lib/syslinux/memdisk)
 #                    with the image in memory, on a q35 machine (AHCI, no IDE
 #                    ports); writes stay in memory
+#   --ahci           the disk on a SATA (AHCI) controller instead of IDE: a
+#                    q35 machine (ICH9 AHCI, no IDE ports), whose if=ide
+#                    drives are AHCI ports; the module ata drives it with DMA
 #   --scratch        attach Output/scratch.img (1MB, made empty if missing)
 #                    as IDE primary slave: a disk to test writing on
 #                    (ata disk 1), so the boot disk is never written
@@ -58,6 +61,7 @@ done
 build=0
 scratch=0
 memdisk=0
+ahci=0
 serial=""
 headless=""
 gdb=0
@@ -65,6 +69,7 @@ while [ $# -gt 0 ]; do
 	case "$1" in
 	--build)    build=1; shift ;;
 	--memdisk)  memdisk=1; shift ;;
+	--ahci)     ahci=1; shift ;;
 	--scratch)  scratch=1; shift ;;
 	--serial)   serial=$2; shift 2 ;;
 	--headless) headless=$2; shift 2 ;;
@@ -112,6 +117,8 @@ done
 
 if [ $memdisk -eq 1 ]; then
 	set -- -machine q35 -kernel "${MEMDISK:-/usr/lib/syslinux/memdisk}" -initrd "$IMG" -append harddisk "$@"
+elif [ $ahci -eq 1 ]; then
+	set -- -machine q35 -drive "file=$IMG,format=raw,if=ide" -boot c "$@"
 else
 	set -- -drive "file=$IMG,format=raw,if=ide" -boot c "$@"
 fi

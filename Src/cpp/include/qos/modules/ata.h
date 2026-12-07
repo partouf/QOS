@@ -1,11 +1,15 @@
 #pragma once
 
-// The interface of the ring 0 module ata (Src/modules/ata/): ATA (IDE)
-// hard disks through the legacy ports, PIO mode with polling (qos::storage::AtaDisk,
-// qos/storage/ata_disk.h). Plain C++: it needs nothing from QOS.
+// The interface of the ring 0 module ata (Src/modules/ata/): ATA hard
+// disks, on IDE (the legacy ports, PIO mode with polling:
+// qos::storage::AtaDisk, qos/storage/ata_disk.h) or as SATA disks on AHCI
+// controllers (DMA, polled). Plain C++: it needs nothing from QOS.
 //
-// Disks are numbered 0-3: primary master, primary slave, secondary
-// master, secondary slave. The module probes all four when it loads.
+// Disks are numbered 0 to DISKS - 1: 0-3 are the IDE positions (primary
+// master, primary slave, secondary master, secondary slave), 4 and up the
+// AHCI disks in the order found (controllers as pci lists them, then port
+// by port). A number without a disk has 0 sectors. The module looks for
+// all of them when it loads.
 //
 // The module keeps a cache of sectors (32 of them): read() of one sector
 // (a file system's tables) usually comes from memory, and write() is done
@@ -22,6 +26,9 @@
 #include <string_view>
 
 namespace ata {
+
+constexpr std::uint32_t DISKS = 16;
+constexpr std::uint32_t FIRST_AHCI_DISK = 4;
 
 // The module's event topic (qos/modules/events.h), for modules only: after
 // every write, an event with key = the disk, data[0] = the first sector,

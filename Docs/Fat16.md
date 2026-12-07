@@ -69,8 +69,8 @@ calls some of its own functions (`file_entry`, `vdir_entry`,
   `fat16.cpp`, namespace `fs::fat16`. Stage 2 never reads FAT, so it
   doesn't belong in `Src/cpp/common/`, and a change to it is
   `./build.sh fs` only.
-- **Finding the volume** (`init`): for every ATA disk after the boot disk
-  (`ata::sectors(i) != 0`), read sector 0:
+- **Finding the volume** (`init`): for every other disk than the boot disk
+  (`ata::sectors(i) != 0`; IDE or AHCI), read sector 0:
     - a boot sector of its own (jump `EB xx 90` or `E9 xx xx`, `0x55 0xAA`
       at 510, a BPB that passes the checks below): a volume without
       partitions (what `mkfs.fat` on a file makes)

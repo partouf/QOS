@@ -129,10 +129,11 @@ void start_kernel(const std::uint8_t boot_drive)
 	vga_printhex(file.size, 4);
 	vga_println(" bytes"sv);
 
-	// The modules it takes to read the disk; QKernel loads everything else
-	// through them
+	// The modules it takes to read the disk (pci: ata finds AHCI
+	// controllers through it); QKernel loads everything else through them
 	boot_info.file_count = 0;
 	auto address = qos::FILES_ADDRESS;
+	address = load_boot_file(fs, "mods/pci"sv, address);
 	address = load_boot_file(fs, "mods/ata"sv, address);
 	load_boot_file(fs, "mods/fs"sv, address);
 
