@@ -52,6 +52,34 @@ void read_memory_map(qos::BootInfo &info)
 	} while (next != 0 && info.memory_map_count < qos::BootInfo::MEMORY_MAP_MAX);
 }
 
+// Whether the boot drive is memdisk's (Syslinux; GRUB starts it with
+// linux16 and the image with initrd16): its installation check
+// (memdisk.txt), INT 13h AH = 08h with "MEMDISK?" in the upper halves of
+// EAX, ECX, EDX and EBX, answers "!MEMDISK" there, and ES:DI points to its
+// info: the image's physical address at +4, its size in sectors at +8. The
+// image is in memory as a whole, marked reserved in the memory map.
+void find_ram_disk(const std::uint8_t boot_drive, qos::BootInfo &info)
+{
+	qos::bios::Regs regs{};
+	regs.eax = 0x454D0800;	// "ME", AH = 08h
+	regs.ecx = 0x444D0000;	// "MD"
+	regs.edx = 0x53490000 | boot_drive;	// "IS", DL the drive
+	regs.ebx = 0x3F4B0000;	// "K?"
+	bios_interrupt(0x13, &regs);
+	if ((regs.eax >> 16) != 0x4D21 || (regs.ecx >> 16) != 0x4D45 || (regs.edx >> 16) != 0x4944
+		|| (regs.ebx >> 16) != 0x4B53) {
+		return;	// a real disk
+	}
+	const std::uintptr_t mdi = std::uintptr_t{regs.es} * 16 + (regs.edi & 0xFFFF);
+	info.ram_disk_address = qos::memory_loc<std::uint32_t>(mdi + 4);
+	info.ram_disk_sectors = qos::memory_loc<std::uint32_t>(mdi + 8);
+	vga_print("Boot disk in memory (memdisk) at 0x"sv);
+	vga_printhex(info.ram_disk_address, 8);
+	vga_print(", 0x"sv);
+	vga_printhex(info.ram_disk_sectors, 8);
+	vga_println(" sectors"sv);
+}
+
 constexpr std::uint32_t PAGE = 4096;
 
 // Load the file at path to address and list it in boot_info; the address
@@ -108,6 +136,7 @@ void start_kernel(const std::uint8_t boot_drive)
 	address = load_boot_file(fs, "mods/ata"sv, address);
 	load_boot_file(fs, "mods/fs"sv, address);
 
+	find_ram_disk(boot_drive, boot_info);
 	read_memory_map(boot_info);
 	boot_info.magic = qos::BootInfo::MAGIC;
 	boot_info.size = sizeof(qos::BootInfo);

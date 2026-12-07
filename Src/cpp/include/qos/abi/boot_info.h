@@ -64,6 +64,13 @@ struct BootInfo {
 	// QKernel keeps their frames in use.
 	std::uint32_t file_count;
 	BootFile files[FILES_MAX];
+
+	// The boot disk as an image in memory, when memdisk (Syslinux's, e.g.
+	// started by GRUB's linux16) emulates it: its physical address and
+	// size in sectors; 0 and 0 for a real disk. QOS then reads its files
+	// from there (module fs), not through the module ata.
+	std::uint32_t ram_disk_address;
+	std::uint32_t ram_disk_sectors;
 };
 
 // QKernel's load and run address (Src/Root/qkernel.ld)

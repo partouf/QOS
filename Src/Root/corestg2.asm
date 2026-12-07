@@ -33,7 +33,7 @@ _start:
 
 	MOV AX, 0x10		; GDT 2: stack segment, base 0, bottom 0x90000
 	MOV SS, AX
-	MOV ESP, 0x0009FC00	; just below the EBDA
+	MOV ESP, 0x00098000	; well below the EBDA and memdisk (top of conventional memory), which the BIOS calls still need
 
 	; copy .rodata and .data from where they were loaded to their
 	; own addresses, clear .bss

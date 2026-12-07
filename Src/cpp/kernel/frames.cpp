@@ -129,6 +129,8 @@ QOS_CALL void init(const BootInfo &info)
 	for (std::uint32_t i = 0; i < info.file_count && i < BootInfo::FILES_MAX; ++i) {
 		frame_usage.mark_used(info.files[i].address, std::uint64_t{info.files[i].address} + info.files[i].size);
 	}
+	// the boot disk in memory (memdisk reports it as reserved; to be sure)
+	frame_usage.mark_used(info.ram_disk_address, std::uint64_t{info.ram_disk_address} + std::uint64_t{info.ram_disk_sectors} * 512);
 
 	usable_frames = frame_usage.free_count();
 }

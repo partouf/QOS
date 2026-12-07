@@ -10,7 +10,7 @@
 ; Switches to real mode, loads EAX..EBP, DS and ES from *regs, runs
 ; INT number with interrupts enabled, stores the registers, DS, ES and
 ; EFLAGS back into *regs, and returns to protected mode with the
-; caller's interrupt flag, segments, stack and IDT restored.
+; caller's interrupt flag, segments, stack, GDT and IDT restored.
 ;
 ; Requirements, all true for stage 2:
 ; - this code and the data below are below 64KB (real mode CS/DS = 0)
@@ -55,6 +55,7 @@ bios_regs:	RESB BIOS_REGS_SIZE	; copy of *regs below 64KB
 bios_regs_ptr:	RESD 1
 bios_saved_esp:	RESD 1
 bios_saved_idt:	RESB 6
+bios_saved_gdt:	RESB 6
 
 
 SECTION .text
@@ -71,6 +72,7 @@ bios_interrupt:
 	MOV [bios_int_number], AL	; patch the INT below (written through DS)
 	MOV [bios_regs_ptr], EDX
 	SIDT [bios_saved_idt]
+	SGDT [bios_saved_gdt]
 
 	CLD				; *regs -> bios_regs
 	MOV ESI, EDX
@@ -142,6 +144,9 @@ bios_int_number:
 	POP EAX
 	MOV [bios_regs + BIOS_REGS_EFLAGS], EAX
 
+	; ours again: a BIOS extension may have loaded its own (memdisk does,
+	; to copy from its image in high memory)
+	O32 LGDT [bios_saved_gdt]
 	MOV EAX, CR0
 	OR EAX, 1			; back to protected mode
 	MOV CR0, EAX

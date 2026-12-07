@@ -1,6 +1,9 @@
 // The ring 0 module ata: ATA disks for other modules (interface:
 // qos/modules/ata.h). QKernel loads it from the file ata, before the
-// modules that use it. Its init() probes the four positions. Reads and
+// modules that use it. Its init() probes the four positions, unless the
+// boot disk is in memory (Environment::ram_disk, memdisk): then it leaves
+// the machine's disks alone and has none, so nothing QOS does can write to
+// them. Reads and
 // writes go through one cache of sectors (block_cache.h). Every write is
 // published on the topic ata::TOPIC (QKernel's module events).
 #include "block_cache.h"
@@ -27,13 +30,13 @@ bool present[DISKS];	// an ATA disk this driver can read
 constinit qos::storage::BlockCache cache;	// zero: .bss
 std::uint32_t topic;	// ata::TOPIC, from init()
 
-std::uint32_t init(const qos::module_api::Environment &)
+std::uint32_t init(const qos::module_api::Environment &environment)
 {
 	topic = events::create_topic(ata::TOPIC, events::MODULES_ONLY | events::MERGE);
 	if (topic == events::NONE) {
 		return 1;
 	}
-	for (std::uint32_t i = 0; i < DISKS; ++i) {
+	for (std::uint32_t i = 0; i < DISKS && environment.ram_disk == nullptr; ++i) {
 		present[i] = disks[i].probe() == qos::storage::AtaDisk::Kind::ATA;
 	}
 	return 0;	// no disks is fine too

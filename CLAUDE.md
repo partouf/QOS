@@ -57,7 +57,7 @@ Tools: `nasm` is not on `PATH` (default `/opt/compiler-explorer/nasm-2.16.01/bin
 
 ## Running
 
-`./run.sh` boots `Output/qos.img` as an IDE disk in QEMU with KVM, the host's CPU (`-cpu host`: RDSEED/RDRAND for `getentropy`; `CPU=model` for another) and 4 processors (`SMP=1` for one: then no program runs, since programs only run on the APs); `--headless FILE` boots without a window, waits `WAIT` seconds, saves a screenshot and quits (`KEYS="h i ret"` types keys first), `IMG=path` boots another image, `--gdb` waits for gdb. COM1 goes to `serial.log` (everything on the screen from stage 2 on): read it to check a run. The expected output and the rest: `Docs/Running.md`. Under KVM, `-cpu` only changes CPUID, and QEMU's TCG doesn't check segment limits.
+`./run.sh` boots `Output/qos.img` as an IDE disk in QEMU with KVM, the host's CPU (`-cpu host`: RDSEED/RDRAND for `getentropy`; `CPU=model` for another) and 4 processors (`SMP=1` for one: then no program runs, since programs only run on the APs); `--memdisk` boots it as GRUB does on real hardware (Syslinux's memdisk, the image in memory, a q35/AHCI machine; `sudo tools/grub_install.sh` puts QOS into this host's BIOS GRUB menu, `Docs/Running.md`), `--headless FILE` boots without a window, waits `WAIT` seconds, saves a screenshot and quits (`KEYS="h i ret"` types keys first), `IMG=path` boots another image, `--gdb` waits for gdb. COM1 goes to `serial.log` (everything on the screen from stage 2 on): read it to check a run. The expected output and the rest: `Docs/Running.md`. Under KVM, `-cpu` only changes CPUID, and QEMU's TCG doesn't check segment limits.
 
 ## Rules
 

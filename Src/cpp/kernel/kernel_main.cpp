@@ -48,6 +48,26 @@ static_assert(TIMER_HZ == 100, "the boot line says 100 Hz");
 qos::BootInfo boot_info;	// own copy: stage 2's memory may be reused
 qos::module_api::Environment module_environment;	// what modules' init() gets
 
+// The boot disk in memory (memdisk), mapped at RAM_DISK_START for the
+// module fs; nullptr for a real disk, or one too big for the window
+std::uint8_t *map_ram_disk(const qos::BootInfo &info)
+{
+	constexpr std::uint32_t SECTOR = 512;
+	const std::uint32_t in_page = info.ram_disk_address & (qos::paging::PAGE_SIZE - 1);	// memdisk doesn't promise a page
+	const std::uint64_t size = in_page + std::uint64_t{info.ram_disk_sectors} * SECTOR;
+	if (info.ram_disk_sectors == 0 || size > qos::paging::RAM_DISK_END - qos::paging::RAM_DISK_START) {
+		return nullptr;
+	}
+	const std::uintptr_t first_frame = info.ram_disk_address - in_page;
+	for (std::uint64_t offset = 0; offset < size; offset += qos::paging::PAGE_SIZE) {
+		if (!qos::paging::map(qos::paging::RAM_DISK_START + offset, first_frame + offset,
+				qos::paging::WRITABLE | qos::paging::NO_EXECUTE)) {
+			return nullptr;
+		}
+	}
+	return reinterpret_cast<std::uint8_t *>(qos::paging::RAM_DISK_START + in_page);
+}
+
 void print_yesno(const bool value)
 {
 	vga_print(value ? "yes"sv : "no"sv);
@@ -296,7 +316,8 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	qos::symbols::init();
 	qos::paging::init();
 	qos::frames::init(boot_info);
-	module_environment = qos::module_api::Environment{boot_info.files, boot_info.file_count, &qos::serial_port::lock()};
+	module_environment = qos::module_api::Environment{boot_info.files, boot_info.file_count, &qos::serial_port::lock(),
+		map_ram_disk(boot_info), boot_info.ram_disk_sectors};
 
 	vga_print("QKernel at 0x"sv);
 	vga_printhex(reinterpret_cast<std::uintptr_t>(__text_start), 8);

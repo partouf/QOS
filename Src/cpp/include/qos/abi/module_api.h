@@ -106,7 +106,7 @@ struct Name {
 };
 
 // Layout version of ModuleInfo / Export, checked by the loader
-constexpr std::uint32_t VERSION = 5;
+constexpr std::uint32_t VERSION = 6;
 constexpr std::uint32_t MAGIC = 0x444F4D51;	// "QMOD" in memory
 
 // The most argument words an export can take (a UserBuffer takes two)
@@ -176,6 +176,12 @@ struct Environment {
 	// copy of the screen output: held while sending to the port. The one
 	// thing here that is written to.
 	SpinLock *serial_port_lock;
+	// The boot disk in memory (BootInfo::ram_disk_*: memdisk), mapped
+	// writable in the kernel area; nullptr and 0 for a real disk. The
+	// module fs reads its files from it, and the module ata leaves the
+	// disks alone.
+	std::uint8_t *ram_disk;
+	std::uint32_t ram_disk_sectors;
 };
 
 struct ModuleInfo {

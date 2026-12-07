@@ -7,6 +7,11 @@
 // init() fails and the module isn't installed (QOS boots from an IDE disk;
 // QKernel loads its other modules and the programs through fs).
 //
+// When the boot disk is in memory (Environment::ram_disk: memdisk, e.g.
+// from GRUB on a machine whose disks are SATA/AHCI, which ata can't
+// reach), the QosFs is on that memory instead, and ata isn't used: writes
+// stay in memory until the machine restarts.
+//
 // With a disk it subscribes to the module ata's events for that disk
 // (ata::TOPIC); for testing, fs::write prints how many arrived and the
 // last one (QKernel's module debug).
@@ -58,6 +63,42 @@ private:
 };
 
 AtaBlocks blocks;	// constant-initialised
+
+// The boot disk in memory as a BlockDevice
+class RamBlocks final : public qos::storage::BlockDevice {
+public:
+	constexpr RamBlocks() = default;
+	constexpr void attach(std::uint8_t *image, const std::uint32_t sectors)
+	{
+		image_ = image;
+		sectors_ = sectors;
+	}
+
+	std::uint32_t block_size() const override { return qos::storage::fs::SECTOR_SIZE; }
+	std::uint32_t block_count() const override { return sectors_; }
+	bool read(const std::uint32_t lba, const std::uint32_t count, void *buffer) override
+	{
+		if (lba > sectors_ || count > sectors_ - lba) {
+			return false;
+		}
+		memcpy(buffer, image_ + lba * qos::storage::fs::SECTOR_SIZE, count * qos::storage::fs::SECTOR_SIZE);
+		return true;
+	}
+	bool write(const std::uint32_t lba, const std::uint32_t count, const void *buffer) override
+	{
+		if (lba > sectors_ || count > sectors_ - lba) {
+			return false;
+		}
+		memcpy(image_ + lba * qos::storage::fs::SECTOR_SIZE, buffer, count * qos::storage::fs::SECTOR_SIZE);
+		return true;
+	}
+
+private:
+	std::uint8_t *image_ = nullptr;
+	std::uint32_t sectors_ = 0;
+};
+
+RamBlocks ram_blocks;	// constant-initialised
 // A FAT16 volume on another disk (Docs/Fat16.md). If there is one, every
 // path is served from it instead of from the QosFs: a test of FAT16 as
 // QOS's file system (stage 2 still loads QKernel, ata and fs from the
@@ -143,8 +184,14 @@ void find_fat_volume(const std::uint32_t boot_disk)
 	}
 }
 
-std::uint32_t init(const qos::module_api::Environment &)
+std::uint32_t init(const qos::module_api::Environment &environment)
 {
+	if (environment.ram_disk != nullptr) {
+		ram_blocks.attach(environment.ram_disk, environment.ram_disk_sectors);
+		disk_fs = new (disk_fs_storage) qos::storage::QosFs{ram_blocks};
+		debug::print("fs: files from the boot disk in memory\n");
+		return 0;
+	}
 	for (std::uint32_t i = 0; i < DISKS; ++i) {
 		const auto sectors = ata::sectors(i);
 		if (sectors != 0) {
