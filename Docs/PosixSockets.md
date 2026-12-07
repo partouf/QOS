@@ -13,7 +13,10 @@ never the other way round.
 
 - **Headers** (in `Src/user/include/`, found ahead of picolibc's, as
   `sys/resource.h` is): `<sys/socket.h>`, `<netinet/in.h>`, `<netinet/tcp.h>`,
-  `<netdb.h>`, and `<arpa/inet.h>` (picolibc's, which has only the
+  `<netdb.h>`, `<ifaddrs.h>` (`struct ifaddrs`, `getifaddrs`/`freeifaddrs`
+  over `netdev` and `netstack`'s listings), `<linux/if_link.h>` (empty but
+  for what Linux code includes it for: QOS's toolchain defines `__linux`, so
+  ported code takes its Linux branches), and `<arpa/inet.h>` (picolibc's, which has only the
   byte-order macros, through `#include_next`, plus `inet_pton`, `inet_ntop`,
   `inet_addr`, `inet_aton`, `inet_ntoa`). Types and constants with Linux's
   values (`AF_INET` 2, `SOCK_STREAM` 1, `SOCK_DGRAM` 2, `sockaddr_in` with
@@ -23,11 +26,26 @@ never the other way round.
 - **Calls:** `socket`, `bind`, `connect`, `listen`, `accept` (and `accept4`
   with `SOCK_NONBLOCK`), `send`, `recv`, `sendto`, `recvfrom`, `read`,
   `write`, `close`, `shutdown`, `getsockname`, `getpeername`, `setsockopt`,
-  `getsockopt`, `fcntl` (`O_NONBLOCK`), `poll`, `select`, `getaddrinfo`,
-  `freeaddrinfo`, `gai_strerror`, and the address conversions above. stdio on
+  `getsockopt`, `fcntl` (`O_NONBLOCK`, read with `F_GETFL` and changed with
+  `F_SETFL`), `poll`, `select` (a zero `timeval` as a readiness test),
+  `getaddrinfo` (`AF_UNSPEC`, `AF_INET`; `AI_NUMERICHOST`, `AI_PASSIVE`),
+  `freeaddrinfo`, `gai_strerror`, `getnameinfo` (`NI_NUMERICHOST`,
+  `NI_NUMERICSERV`), the old `gethostbyname` (`struct hostent` with
+  `h_addrtype`, `h_length`, `h_addr_list`: much code still uses it),
+  `gethostname` (the host's name: see "Names"), and the address conversions
+  above. `send`'s `MSG_NOSIGNAL` is defined (Linux's value) and is the only
+  behaviour anyway. stdio on
   a socket works as on a file (`fdopen`: picolibc's buffering over
   `read`/`write`).
-- **Left out at first:** `AF_INET6`, `AF_UNIX`, raw sockets, `sendmsg`/
+- **IPv6: declared, not supported.** Code that handles both families must
+  compile, so the headers have IPv6's types and constants (`AF_INET6`,
+  `struct in6_addr`, `struct sockaddr_in6`, `IN6ADDR_ANY_INIT`,
+  `in6addr_any`, `struct sockaddr_storage`, `INET6_ADDRSTRLEN`) with Linux's
+  layouts; at run time `socket(AF_INET6, ...)` fails with `EAFNOSUPPORT`,
+  `getaddrinfo` returns only IPv4 for `AF_UNSPEC` and `EAI_FAMILY` for
+  `AF_INET6`, and `inet_pton`/`inet_ntop` do handle the IPv6 text form
+  (pure code, and programs format addresses with them).
+- **Left out at first:** `AF_UNIX`, raw sockets, `sendmsg`/
   `recvmsg` and their control data, `SO_LINGER`, out-of-band data, signals
   (`SIGPIPE`: a write to a closed connection fails with `EPIPE`, as with
   `MSG_NOSIGNAL`), DNS (names from `etc/hosts`; a resolver library later).
@@ -122,12 +140,40 @@ return at once.
 
 ### Names: `getaddrinfo`
 
-Numeric addresses (`inet_pton`), `localhost` and names from `etc/hosts`
-(`address name...` per line, read on each call: it is small); a numeric
-service or a few well-known names (`telnet`, `syslog`, `echo`) for the
-port; `AI_PASSIVE` gives 0.0.0.0. Only `AF_INET`. One result per
-socket type asked for. A real resolver (DNS over UDP) can come later as a
-library, behind the same call.
+`gethostname` gives the host's name from `etc/hostname` (one line;
+`qos` without the file). Looking that name up (`getaddrinfo` or
+`gethostbyname`) gives every address of every interface (`netstack`'s
+listing), as portable code that lists "this machine's addresses" expects
+(Jumpropes' `ListNetworkInterfaces` does exactly that).
+
+There is no DNS yet. Names are resolved by a list of sources, tried in
+order, each a function of its own; DNS will be one more entry at the end,
+and no caller changes:
+
+1. **a numeric address** (`inet_pton`), unless `AI_NUMERICHOST` already said
+   so;
+2. **`etc/hosts`** (from `Src/hosts`), Linux's format: `address name
+   alias...` per line, `#` starts a comment, IPv6 lines skipped; names
+   compared without regard to case; read on every lookup (it is small, and an
+   edit counts at once). The default file:
+   ```
+   127.0.0.1   localhost
+   10.0.2.2    host gateway     # QEMU's host on its user network
+   ```
+3. **the host's own name** (`gethostname`, above): every address of every
+   interface.
+
+`getaddrinfo` (one result per address and socket type asked for; the service
+numeric or one of a few well-known names, `telnet`, `syslog`, `echo`;
+`AI_PASSIVE` gives 0.0.0.0), `gethostbyname` (a static `hostent`, as POSIX
+has it) and `getnameinfo` (an address back to its first name in
+`etc/hosts`, else numeric; `NI_NUMERICHOST` always numeric) are built on the
+list. The `etc/hosts` reader is pure (text in, entries out) and
+host-tested. Only `AF_INET`.
+
+This part needs no sockets at all: the headers, the address conversions and
+the resolver can come first, and a program can resolve a name and hand the
+address to `netsockets` (`udpsend` and `logger` could then take names).
 
 `localhost` needs **127.0.0.1 to work**: `netstack` has no loopback
 interface yet. Either a loopback interface (a `NetworkDevice` that hands
@@ -179,15 +225,36 @@ translates.
   talking to the host: that the headers and behaviour fit code that wasn't
   written for QOS.
 
+## Checked against a real library: Jumpropes
+
+Jumpropes (crosscables, github.com/partouf/crosscables; its socket layer,
+about 3,000 lines, TCP only) was read against this design to see what real
+portable code needs. With the additions above (IPv6 declared, `<ifaddrs.h>`,
+`<linux/if_link.h>`, `gethostbyname`/`hostent`, `getnameinfo`,
+`gethostname` and the host's own name resolving, `MSG_NOSIGNAL`) everything
+it calls on Linux is covered: `socket`/`bind`/`listen`/`accept`/`connect`
+on `SOCK_STREAM`, `setsockopt(SO_REUSEADDR)`, `fcntl` toggling `O_NONBLOCK`
+around a blocking `connect` and `listen`, `select` with a zero timeout to
+test readability and writability, `recv`, `send(..., MSG_NOSIGNAL)`,
+`getsockname`/`getpeername` into a `sockaddr_storage`, `close`,
+`getaddrinfo` (`AF_UNSPEC`, `AI_NUMERICHOST`), `inet_pton`/`inet_ntop`/
+`inet_ntoa`. It needs TCP (the TCP plan's stream sockets) and threads
+(`pthread`, through its base library Groundfloor), which are outside this
+design.
+
 ## Steps
 
-1. The descriptor table as its own concern, files moved onto it (stdio's
-   tests still pass); the headers; `addresses.cpp` with host tests.
-2. UDP sockets (needs `netsockets` 1 and 2); `bin/socktest`'s UDP part.
-3. TCP sockets (after the TCP plan's step 5); its TCP part.
-4. `poll` and `select` (needs `netsockets` 3 and the `channels` export).
-5. `getaddrinfo` with `etc/hosts`; the loopback device.
-6. Non-blocking `connect` and half close (`netsockets` 4); a real program
+1. **Done:** the headers (types and constants; the socket calls come with
+   step 3); `addresses.cpp` and the resolver (`etc/hosts`, `etc/hostname`,
+   `getaddrinfo`, `gethostbyname`, `getnameinfo`) with the host test
+   `names`; `udpsend` takes names.
+2. The descriptor table as its own concern, files moved onto it (stdio's
+   tests still pass).
+3. UDP sockets (needs `netsockets` 1 and 2); `bin/socktest`'s UDP part.
+4. TCP sockets (after the TCP plan's step 5); its TCP part.
+5. `poll` and `select` (needs `netsockets` 3 and the `channels` export).
+6. The host's own addresses for its name, `getifaddrs`; the loopback device.
+7. Non-blocking `connect` and half close (`netsockets` 4); a real program
    ported.
 
 ## Choices worth a second look

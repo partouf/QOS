@@ -1,0 +1,5 @@
+# Names and their addresses (libposix: getaddrinfo, gethostbyname, ...):
+#   address  name  alias...
+127.0.0.1   localhost
+# QEMU's host on its user network
+10.0.2.2    host gateway
