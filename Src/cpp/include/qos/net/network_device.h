@@ -10,6 +10,7 @@
 // payload. Receiving polls: no interrupts or events yet. There is no delete
 // through this interface, so it has no virtual destructor.
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 
@@ -22,7 +23,11 @@ constexpr std::uint32_t MAX_FRAME = HEADER_SIZE + MAX_PAYLOAD;
 
 struct MacAddress {
 	std::uint8_t bytes[MAC_SIZE];
+
+	friend constexpr bool operator==(const MacAddress &, const MacAddress &) = default;
 };
+
+constexpr MacAddress BROADCAST_MAC{{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}};
 
 class NetworkDevice {
 public:
@@ -31,12 +36,12 @@ public:
 
 	// Hand one frame (HEADER_SIZE to MAX_FRAME bytes) to the card; false
 	// if it can't take it now (its queue is full) or the frame is too big
-	virtual bool send(std::span<const std::uint8_t> frame) = 0;
+	virtual bool send(std::span<const std::byte> frame) = 0;
 
 	// The oldest frame the card received, copied into buffer (MAX_FRAME
 	// bytes fit any); its size, 0 if none is waiting. One that doesn't fit
 	// is dropped.
-	virtual std::uint32_t receive(std::span<std::uint8_t> buffer) = 0;
+	virtual std::uint32_t receive(std::span<std::byte> buffer) = 0;
 
 protected:
 	~NetworkDevice() = default;

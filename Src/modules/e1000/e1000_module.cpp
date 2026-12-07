@@ -23,6 +23,7 @@
 #include "qos/modules/pci.h"
 #include "qos/abi/module_api.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <vector>
@@ -166,7 +167,7 @@ public:
 
 	bool is_link_up() const override { return (read(STATUS) & STATUS_LU) != 0; }
 
-	bool send(const std::span<const std::uint8_t> frame) override
+	bool send(const std::span<const std::byte> frame) override
 	{
 		if (frame.size() < qos::net::HEADER_SIZE || frame.size() > qos::net::MAX_FRAME) {
 			return false;
@@ -187,7 +188,7 @@ public:
 		return true;
 	}
 
-	std::uint32_t receive(const std::span<std::uint8_t> buffer) override
+	std::uint32_t receive(const std::span<std::byte> buffer) override
 	{
 		const qos::SpinLock::Hold hold{receive_lock_};
 		for (;;) {
@@ -384,7 +385,7 @@ bool e1000::send(const std::uint32_t card, const std::span<const char> frame)
 {
 	auto *found = detail::card_at(card);
 	return found != nullptr
-		&& found->send(std::span<const std::uint8_t>{reinterpret_cast<const std::uint8_t *>(frame.data()), frame.size()});
+		&& found->send(std::as_bytes(frame));
 }
 
 std::uint32_t e1000::receive(const std::uint32_t card, const std::span<char> buffer)
@@ -392,7 +393,7 @@ std::uint32_t e1000::receive(const std::uint32_t card, const std::span<char> buf
 	auto *found = detail::card_at(card);
 	return found == nullptr
 		? 0
-		: found->receive(std::span<std::uint8_t>{reinterpret_cast<std::uint8_t *>(buffer.data()), buffer.size()});
+		: found->receive(std::as_writable_bytes(buffer));
 }
 
 namespace e1000::detail {
