@@ -2,7 +2,9 @@
 // qos/modules/memory.h, QKernel's side qos/kernel/heap.h). compile.sh makes
 // its import library Output/libmemory.so from QKernel's objects, like
 // libdebug.so.
+#include "qos/kernel/device_memory.h"
 #include "qos/kernel/heap.h"
+#include "qos/kernel/paging.h"
 #include "qos/abi/module_api.h"
 #include "qos/modules/memory.h"
 #include "qos/kernel/symbols.h"
@@ -29,6 +31,21 @@ std::uint32_t memory::mapped()
 	return qos::heap::mapped();
 }
 
+std::uintptr_t memory::map_device(const std::uint32_t address_low, const std::uint32_t address_high, const std::uint32_t size)
+{
+	return qos::device_memory::map(std::uint64_t{address_high} << 32 | address_low, size);
+}
+
+std::uint32_t memory::physical(const std::uintptr_t address)
+{
+	std::uintptr_t result = 0;
+	if (address < qos::paging::KERNEL_AREA_START || address >= qos::paging::KERNEL_AREA_END
+		|| !qos::paging::translate(address, result)) {
+		return 0;
+	}
+	return result;
+}
+
 namespace memory::detail {
 
 constexpr qos::module_api::Export EXPORTS[] = {
@@ -36,6 +53,8 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<memory::free>("free", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<memory::used>("used", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<memory::mapped>("mapped", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<memory::map_device>("map_device", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<memory::physical>("physical", qos::module_api::MODULES_ONLY),
 };
 
 constexpr qos::module_api::ModuleInfo INFO{

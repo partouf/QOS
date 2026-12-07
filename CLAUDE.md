@@ -15,7 +15,7 @@ Reference documentation, read the part you work on:
 | `Docs/DiskImage.md` | sector layout, the core files, size limits, the on-disk format definitions |
 | `Docs/BootFlow.md` | boot sector to QKernel, GDT selectors, stage 2 sections, memory map at runtime |
 | `Docs/Kernel.md` | paging, frames, stacks, system calls, ring 3, the program loader, events, ACPI/APIC, interrupts, CPUID |
-| `Docs/Modules.md` | the module system, the export ABI, every module (`serial`, `channels`, `ata`, `fs`, `testmod`, `startup`, and QKernel's own `events`, `debug`, `programs`, `modules`, `acpi`) |
+| `Docs/Modules.md` | the module system, the export ABI, every module (`serial`, `channels`, `ata`, `fs`, `pci`, `testmod`, `startup`, and QKernel's own `events`, `debug`, `programs`, `modules`, `acpi`) |
 | `Docs/UserPrograms.md` | every program in `bin`, the runtime, streams, `print` ({fmt}), arguments, `<filesystem>`, the heap |
 | `Docs/SharedCode.md` | NASM conventions; VGA, UART, IDT, BIOS calls, block devices, file systems |
 | `Docs/SMP.md` | the plan for running on every core (starting the APs, per-CPU data, work on all cores) |
@@ -61,7 +61,7 @@ Tools: `nasm` is not on `PATH` (default `/opt/compiler-explorer/nasm-2.16.01/bin
 
 ## Rules
 
-- **Header layering** (`Src/cpp/include/qos/`, enforced by the build): `qos/` basics for everyone, `abi/` contracts between two sides, `storage/` stage 2 and modules, `boot/` stage 2 only, `kernel/` QKernel only, `runtime/` programs only, `modules/` the module interfaces, plain C++ that includes nothing from `qos/`. Namespaces follow it (`qos::storage`, `qos::runtime`, ...). Details: `Docs/Build.md`.
+- **Header layering** (`Src/cpp/include/qos/`, enforced by the build): `qos/` basics for everyone, `abi/` contracts between two sides, `storage/` stage 2 and modules, `net/` network modules (`NetworkDevice`), `boot/` stage 2 only, `kernel/` QKernel only, `runtime/` programs only, `modules/` the module interfaces, plain C++ that includes nothing from `qos/`. Namespaces follow it (`qos::storage`, `qos::runtime`, ...). Details: `Docs/Build.md`.
 - **No global constructors in stage 2 or QKernel** (the link fails): globals there must be constant-initialised (all members initialised, or none so it lands in `.bss`). Programs do run constructors.
 - **Freestanding:** stage 2 and QKernel have no C/C++ runtime; modules are compiled hosted (`QOS_MODULE_FLAGS`: `std::string`, `std::vector`, ...) with the module runtime (`Src/cpp/module`: `operator new` on the kernel heap through QKernel's module `memory`, the `std::__throw_*` functions); none has exceptions or RTTI. Functions NASM calls are `QOS_C_CALL` (`regparm(3)`). C++ assumes DS and SS have base 0.
 - **Limits:** stage 2 at most 11 sectors (checked); QKernel at most 1MB with its `.bss` (it must end below 2MB); modules at most 128KB (QKernel's file buffer; programs are read straight into their pages, no limit); shared libraries in `lib/`, at most 16 per program and 4MB each, in `0xD0000000`..`0xDF700000` (`qos/kernel/linker.h`); disks at most 65535 sectors (32MB); an export at most 8 argument words; 25 files per directory, names 12 characters.

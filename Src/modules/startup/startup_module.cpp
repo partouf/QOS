@@ -1,8 +1,8 @@
 // The module startup: the programs QKernel starts at boot, all at once, each
 // on a free processor (interface qos/modules/startup.h). Ring 0 code that
 // calls programs::run, an export of QKernel's module programs: each program
-// on a terminal of its own (the module channels), bin/lua interactive on
-// terminal 4, which it shows.
+// on a terminal of its own (the module channels): motd 1, ls 2, typing 3,
+// lua 4 (interactive, shown at the end), lspci 5.
 #include "qos/modules/startup.h"
 #include "qos/modules/channels.h"
 #include "qos/modules/programs.h"
@@ -19,6 +19,7 @@ std::uint32_t startup::run()
 	programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/motd"sv, {}, {.terminal = 1});
 	programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/ls"sv, {}, {.terminal = 2});
 	programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/typing"sv, {}, {.terminal = 3});	// waits up to 30 s for a key there
+	programs::run(programs::IfNoFreeCore::WAIT, "bin/lspci"sv, {}, {.terminal = 5});	// a processor once motd or ls is done
 	// a processor once motd or ls is done; without bin/lua terminal 0 stays
 	if (programs::run(programs::IfNoFreeCore::WAIT, "bin/lua"sv, {"-i"sv}, {.terminal = 4}) != programs::FAILED) {
 		channels::show(4);

@@ -1,7 +1,8 @@
 #pragma once
 
 // The interface of QKernel's module memory (Src/cpp/kernel/memory_module.cpp):
-// the kernel heap for modules (QKernel's side: qos/kernel/heap.h). Plain
+// the kernel heap for modules (QKernel's side: qos/kernel/heap.h), and
+// devices' memory mapped for them (qos/kernel/device_memory.h). Plain
 // C++: it needs nothing from QOS. For modules only; every module links
 // against Output/libmemory.so, and the module runtime (Src/cpp/module/)
 // builds operator new and delete on it, so modules use std::string,
@@ -24,5 +25,19 @@ void free(std::uintptr_t block);
 // gives pages back)
 std::uint32_t used();
 std::uint32_t mapped();
+
+// memory::map_device(address_low, address_high, size) -> where a device's
+// memory (registers: a PCI BAR, ...) at that physical address is now
+// mapped, uncached and writable, in the kernel area, for good; 0 if it is
+// RAM, above 4GB (address_high not 0: not yet), empty or the window (32MB)
+// is full. Reads and writes there go to the device: use volatile accesses
+// of the width the device wants.
+std::uintptr_t map_device(std::uint32_t address_low, std::uint32_t address_high, std::uint32_t size);
+
+// memory::physical(address) -> the physical address the kernel-area
+// address maps to (for a device that reads or writes memory itself, DMA:
+// a block from allocate keeps its frames for good, but only a page at a
+// time is contiguous); 0 if it isn't mapped
+std::uint32_t physical(std::uintptr_t address);
 
 } // namespace memory

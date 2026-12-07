@@ -81,11 +81,11 @@ check_includes() {
 # check_layering: every rule above (fails with the file and line)
 check_layering() {
 	QOS_INCLUDE=Src/cpp/include/qos
-	check_includes Src/user -- kernel/ boot/ storage/
-	check_includes Src/cpp/kernel -- runtime/ boot/
-	check_includes Src/cpp/stage2 -- kernel/ runtime/
+	check_includes Src/user -- kernel/ boot/ storage/ net/
+	check_includes Src/cpp/kernel -- runtime/ boot/ net/
+	check_includes Src/cpp/stage2 -- kernel/ runtime/ net/
 	check_includes Src/cpp/common Src/cpp/module Src/modules -- kernel/ runtime/ boot/
-	check_includes $QOS_INCLUDE/*.h $QOS_INCLUDE/abi $QOS_INCLUDE/storage -- kernel/ runtime/ boot/
+	check_includes $QOS_INCLUDE/*.h $QOS_INCLUDE/abi $QOS_INCLUDE/storage $QOS_INCLUDE/net -- kernel/ runtime/ boot/
 	check_includes $QOS_INCLUDE/kernel -- runtime/ boot/
 	check_includes $QOS_INCLUDE/runtime -- kernel/ boot/ storage/
 	check_includes $QOS_INCLUDE/modules -- ""
@@ -244,7 +244,7 @@ KERNEL_MODULES="events debug programs modules acpi memory"
 # The modules (Src/modules/NAME, file mods/NAME), in build order: a module
 # after those whose import libraries it links against. To add one: a case
 # in build_module and its name here.
-MODULES="testmod serial ata fs channels startup"
+MODULES="testmod serial ata fs channels pci e1000 startup"
 build_module() {
 	imports="-z now --hash-style=sysv --as-needed"
 	case $1 in
@@ -255,6 +255,8 @@ build_module() {
 		link_module fs Src/modules/fs Src/cpp/common/qos_fs.cpp ;;
 	channels) LINK_EXTRA="$imports Output/libfs.so Output/libevents.so Output/libdebug.so Output/libprograms.so" \
 		link_module channels Src/modules/channels ;;
+	pci) link_module pci Src/modules/pci ;;
+	e1000) LINK_EXTRA="$imports Output/libpci.so" link_module e1000 Src/modules/e1000 ;;
 	startup) LINK_EXTRA="$imports Output/libprograms.so Output/libchannels.so" link_module startup Src/modules/startup ;;
 	*) echo "error: no module $1 (add it to build_module and MODULES in tools/build_lib.sh)" >&2; exit 1 ;;
 	esac
@@ -415,7 +417,7 @@ build_program() {
 # The programs (Src/user/NAME, file bin/NAME, executable). To add one:
 # its name here, then ./build.sh NAME (QKernel reads programs from the
 # disk through the module fs).
-PROGRAMS="hello ls motd evtest fstest echo lsmod cat lsacpi typing primes heaptest fattest stdiotest rlimtest"
+PROGRAMS="hello ls motd evtest fstest echo lsmod cat lsacpi lspci typing primes heaptest fattest stdiotest rlimtest"
 # program_file NAME: its name in bin (hello is bin/Hello)
 program_file() {
 	case $1 in

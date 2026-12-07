@@ -7,6 +7,7 @@
 //   qos::outb(0x3D4, 0x0F);
 //   auto status = qos::inb(0x64);
 //   auto word = qos::inw(0x1F0);
+//   auto dword = qos::inl(0xCFC);
 namespace qos {
 
 inline void outb(const std::uint16_t port, const std::uint8_t value)
@@ -30,6 +31,18 @@ inline std::uint16_t inw(const std::uint16_t port)
 {
 	std::uint16_t value;
 	asm volatile("in ax, dx" : "=a"(value) : "d"(port));
+	return value;
+}
+
+inline void outl(const std::uint16_t port, const std::uint32_t value)
+{
+	asm volatile("out dx, eax" : : "d"(port), "a"(value));
+}
+
+inline std::uint32_t inl(const std::uint16_t port)
+{
+	std::uint32_t value;
+	asm volatile("in eax, dx" : "=a"(value) : "d"(port));
 	return value;
 }
 

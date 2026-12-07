@@ -84,8 +84,8 @@ constexpr std::uint32_t NO_EXECUTE = 1u << 10;
 // directory entries into a new directory is enough to share them. Programs
 // use [USER_START, USER_END).
 constexpr std::uintptr_t KERNEL_LOW_END = 0x00400000;		// first page table
-constexpr std::uintptr_t KERNEL_AREA_START = 0xE0000000;	// static page tables (80MB):
-constexpr std::uintptr_t KERNEL_AREA_END = 0xE5000000;		// stacks, modules, scratch page, heap, RAM disk
+constexpr std::uintptr_t KERNEL_AREA_START = 0xE0000000;	// static page tables (112MB): stacks, modules,
+constexpr std::uintptr_t KERNEL_AREA_END = 0xE7000000;		// scratch page, heap, RAM disk, device memory
 constexpr std::uintptr_t MODULE_AREA_START = 0xE0800000;	// ring 0 modules (qos/kernel/module.h)
 constexpr std::uintptr_t SCRATCH_PAGE = 0xE0FFF000;			// temporary kernel window
 constexpr std::uintptr_t LAPIC_PAGE = SCRATCH_PAGE - 0x1000;		// the local APIC's registers (qos/kernel/apic.h)
@@ -97,7 +97,10 @@ constexpr std::uintptr_t KERNEL_HEAP_END = 0xE3000000;
 // The boot disk in memory (BootInfo::ram_disk_*), at most 32MB (65535
 // sectors, the most a disk has)
 constexpr std::uintptr_t RAM_DISK_START = KERNEL_HEAP_END;
-constexpr std::uintptr_t RAM_DISK_END = KERNEL_AREA_END;
+constexpr std::uintptr_t RAM_DISK_END = 0xE5000000;
+// Devices' registers mapped for modules (qos/kernel/device_memory.h)
+constexpr std::uintptr_t DEVICE_AREA_START = RAM_DISK_END;
+constexpr std::uintptr_t DEVICE_AREA_END = KERNEL_AREA_END;
 constexpr std::uintptr_t USER_START = KERNEL_LOW_END;
 constexpr std::uintptr_t USER_END = KERNEL_AREA_START;
 
