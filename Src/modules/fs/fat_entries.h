@@ -1,0 +1,181 @@
+#pragma once
+
+// What FAT16 and FAT32 share in the module fs (fat16.h, fat32.h): the
+// 32-byte directory entries, long names (VFAT), 8.3 names, and how a
+// directory's slots become the entries fs shows. Where the slots are (a
+// FAT16 root's fixed area, a chain of clusters) and how clusters are
+// chained differ, and stay in fat16.cpp and fat32.cpp.
+
+#include <cstddef>
+#include <cstdint>
+#include <string_view>
+
+namespace fs::fat {
+
+constexpr std::uint32_t SECTOR_SIZE = 512;	// the only sector size taken
+constexpr std::uint32_t FIRST_CLUSTER = 2;	// the first data cluster
+
+// A directory is named by its first cluster; ROOT is the root directory
+// (as ".." of a directory in the root says: cluster 0). FAT32 keeps its
+// root in a cluster chain too, but it is named ROOT all the same.
+constexpr std::uint32_t ROOT = 0;
+
+// A directory entry (32 bytes, aligned as it is)
+struct DirEntry {
+	char name[11];			// DIR_Name: 8 + 3, upper case, padded with spaces
+	std::uint8_t attributes;	// DIR_Attr
+	std::uint8_t case_flags;	// DIR_NTRes: LOWER_CASE_NAME, LOWER_CASE_EXTENSION
+	std::uint8_t created_tenths;	// DIR_CrtTimeTenth
+	std::uint16_t created_time;	// DIR_CrtTime
+	std::uint16_t created_date;	// DIR_CrtDate
+	std::uint16_t accessed_date;	// DIR_LstAccDate
+	std::uint16_t first_cluster_high;	// DIR_FstClusHI: FAT32 only (0 on FAT16)
+	std::uint16_t written_time;	// DIR_WrtTime: hours 15-11, minutes 10-5, seconds / 2 4-0
+	std::uint16_t written_date;	// DIR_WrtDate: year - 1980 15-9, month 8-5, day 4-0
+	std::uint16_t first_cluster;	// DIR_FstClusLO: 0 for an empty file
+	std::uint32_t size;		// DIR_FileSize: 0 for a directory
+};
+static_assert(sizeof(DirEntry) == 32);
+static_assert(offsetof(DirEntry, attributes) == 11);
+static_assert(offsetof(DirEntry, first_cluster_high) == 20);
+static_assert(offsetof(DirEntry, written_date) == 24);
+static_assert(offsetof(DirEntry, first_cluster) == 26);
+static_assert(offsetof(DirEntry, size) == 28);
+
+constexpr std::uint32_t ENTRIES_PER_SECTOR = SECTOR_SIZE / sizeof(DirEntry);
+constexpr std::uint16_t EARLIEST_DATE = (1 << 5) | 1;	// 1980-01-01: month 1, day 1
+
+// DirEntry::attributes
+constexpr std::uint8_t ATTR_READ_ONLY = 0x01;
+constexpr std::uint8_t ATTR_HIDDEN = 0x02;
+constexpr std::uint8_t ATTR_SYSTEM = 0x04;
+constexpr std::uint8_t ATTR_VOLUME_ID = 0x08;
+constexpr std::uint8_t ATTR_DIRECTORY = 0x10;
+constexpr std::uint8_t ATTR_ARCHIVE = 0x20;
+constexpr std::uint8_t ATTR_LONG_NAME = 0x0F;	// all of the first four: a LongNameEntry
+constexpr std::uint8_t ATTR_LONG_NAME_MASK = 0x3F;
+
+// DirEntry::case_flags (Windows NT, Linux, mtools)
+constexpr std::uint8_t LOWER_CASE_NAME = 0x08;
+constexpr std::uint8_t LOWER_CASE_EXTENSION = 0x10;
+
+// DirEntry::name[0]
+constexpr char NAME_END = 0x00;		// free, and every entry after it too
+constexpr char NAME_DELETED = static_cast<char>(0xE5);
+constexpr char NAME_KANJI_E5 = 0x05;	// stands for a first character 0xE5
+constexpr char NAME_DOT = '.';		// "." and ".."
+
+// A part of a long name (VFAT): DIR_Attr = ATTR_LONG_NAME, just before the
+// DirEntry it belongs to, the last part first. 13 UCS-2 characters, after
+// the last one 0x0000 and then 0xFFFF.
+// The characters are UCS-2, little endian, kept as bytes: name1 isn't
+// aligned.
+struct LongNameEntry {
+	std::uint8_t order;		// LDIR_Ord: part 1-20 (bits 0-4), LONG_NAME_LAST
+	std::uint8_t name1[10];		// LDIR_Name1: characters 1-5
+	std::uint8_t attributes;	// LDIR_Attr: ATTR_LONG_NAME
+	std::uint8_t type;		// LDIR_Type: 0
+	std::uint8_t checksum;		// LDIR_Chksum: short_name_checksum of the DirEntry's name
+	std::uint8_t name2[12];		// LDIR_Name2: characters 6-11
+	std::uint16_t first_cluster;	// LDIR_FstClusLO: 0
+	std::uint8_t name3[4];		// LDIR_Name3: characters 12-13
+};
+static_assert(sizeof(LongNameEntry) == 32);
+static_assert(offsetof(LongNameEntry, attributes) == 11);
+static_assert(offsetof(LongNameEntry, checksum) == 13);
+static_assert(offsetof(LongNameEntry, name2) == 14);
+static_assert(offsetof(LongNameEntry, name3) == 28);
+
+constexpr std::uint8_t LONG_NAME_LAST = 0x40;
+constexpr std::uint8_t LONG_NAME_ORDER_MASK = 0x1F;
+constexpr std::uint32_t LONG_NAME_CHARACTERS = 13;	// per entry
+constexpr std::uint32_t LONG_NAME_MAX = 255;
+constexpr std::uint32_t LONG_NAME_PARTS = 20;	// 20 * 13 covers 255
+
+// The checksum a long name's parts carry: over the 11 bytes of the short
+// name (DirEntry::name)
+constexpr std::uint8_t short_name_checksum(const char *name)
+{
+	std::uint8_t sum = 0;
+	for (std::uint32_t i = 0; i < 11; ++i) {
+		sum = static_cast<std::uint8_t>(((sum & 1) << 7) + (sum >> 1) + static_cast<std::uint8_t>(name[i]));
+	}
+	return sum;
+}
+static_assert(short_name_checksum("ALONGF~1TXT") == 0x02);	// as mtools wrote it (tools/make_fat16.sh)
+
+// An entry as fs shows it: the 8.3 entry and its name, the long name if it
+// has a valid one, else the 8.3 name as "name.ext" (lower case where
+// DirEntry::case_flags say so). Characters beyond ASCII show as '?'.
+struct Found {
+	DirEntry entry;
+	char name[LONG_NAME_MAX];
+	std::uint32_t name_length;
+	std::uint32_t cluster;		// the first: both halves on FAT32, the low one on FAT16
+	std::uint32_t entry_sector;	// where entry is on the device (for a write)
+	std::uint32_t entry_offset;	// in that sector
+	// where the long name's parts are (for remove); 0 parts without one
+	std::uint32_t part_count;
+	std::uint32_t part_sectors[LONG_NAME_PARTS];
+	std::uint16_t part_offsets[LONG_NAME_PARTS];
+
+	std::string_view name_view() const { return std::string_view{name, name_length}; }
+	bool is_directory() const { return (entry.attributes & ATTR_DIRECTORY) != 0; }
+	std::uint32_t first_cluster() const { return cluster; }
+};
+
+// A long name being put together from its parts, the last part first
+class LongName {
+public:
+	void reset() { expected_ = 0; }
+	// One part; a part out of order starts over (or drops the name)
+	void add(const LongNameEntry &part);
+	// The name, if the parts were complete and belong to entry
+	bool take(const DirEntry &entry, Found &found);
+
+private:
+	char text_[LONG_NAME_MAX];
+	std::uint32_t length_ = 0;
+	std::uint32_t expected_ = 0;	// the order of the next part; 0: none expected
+	std::uint8_t checksum_ = 0;
+	bool complete_ = false;
+};
+
+// Turns a directory's slots, in order, into the entries fs shows: deleted
+// slots, the volume label, "." and ".." are skipped, long name parts
+// gathered for the entry after them
+class EntryCollector {
+public:
+	// has_high_cluster: FAT32 (DIR_FstClusHI is the cluster's high half; on
+	// FAT16 that field may hold something else, OS/2's extended attributes)
+	explicit EntryCollector(const bool has_high_cluster) : has_high_cluster_{has_high_cluster} {}
+
+	// The slot at sector, offset; true (and found filled) if it completes
+	// an entry fs shows
+	bool take(const DirEntry &slot, std::uint32_t sector, std::uint32_t offset, Found &found);
+
+private:
+	bool has_high_cluster_;
+	LongName long_name_;
+	std::uint32_t part_sectors_[LONG_NAME_PARTS];
+	std::uint16_t part_offsets_[LONG_NAME_PARTS];
+	std::uint32_t part_count_ = 0;
+};
+
+// The 8.3 name as "name.ext" into found (no dot without an extension)
+void put_short_name(const DirEntry &entry, Found &found);
+
+// Whether found is called part, by its long or its 8.3 name, without
+// regard to case
+bool is_named(const Found &found, std::string_view part);
+
+// The 8.3 entry name for name, and its case flags; false if name doesn't
+// fit 8.3: 1-8 characters, at most one dot and 0-3 after it, the
+// characters FAT allows, each part in one case ("new.txt", "NEW.TXT",
+// "new.TXT"; not "New.txt": that needs a long name)
+bool make_short_name(std::string_view name, char (&out)[11], std::uint8_t &case_flags);
+
+// "a/b/c" -> "a/b" and "c"; "c" -> "" and "c"
+void split_path(std::string_view path, std::string_view &parent, std::string_view &name);
+
+} // namespace fs::fat

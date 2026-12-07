@@ -22,6 +22,7 @@ Reference documentation, read the part you work on:
 | `Docs/StartingCores.md` | how starting the other cores works, explained from scratch |
 | `Docs/Perf.md` | the plan for performance counters (a module `perf`, running a function on every core) |
 | `Docs/Fat16.md` | the plan for a minimal FAT16 in the module `fs`, with the format and references |
+| `Docs/Fat32.md` | FAT32 in the module `fs`, next to FAT16: what differs, the shared entry code, the test images (`tools/make_fat32.sh`) and results |
 | `Docs/Tcp.md` | TCP in `netstack`: the design (a pure state machine, receiving never sends, `step()`, slots, `etc/tcp.conf`, sockets, telnet for `netterm`), its tests and what changed while building it |
 | `Docs/PosixSockets.md` | the design of BSD sockets for programs in libposix, on top of `netsockets` |
 | `Docs/Partitions.md` | reading MBR and GPT partition tables in `ata`, the partition exports and raw access, their tests (the formats: `Docs/references/MbrAndGpt.md`) |

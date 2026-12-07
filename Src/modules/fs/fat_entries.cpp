@@ -1,0 +1,205 @@
+// What FAT16 and FAT32 share (see fat_entries.h)
+#include "fat_entries.h"
+#include "qos/memory.h"
+
+namespace fs::fat::detail {
+
+char to_lower(const char c)
+{
+	return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+}
+
+bool equal_ignoring_case(const std::string_view a, const std::string_view b)
+{
+	if (a.size() != b.size()) {
+		return false;
+	}
+	for (std::uint32_t i = 0; i < a.size(); ++i) {
+		if (to_lower(a[i]) != to_lower(b[i])) {
+			return false;
+		}
+	}
+	return true;
+}
+
+} // namespace fs::fat::detail
+
+namespace fs::fat {
+
+void LongName::add(const LongNameEntry &part)
+{
+	const std::uint32_t order = part.order & LONG_NAME_ORDER_MASK;
+	if ((part.order & LONG_NAME_LAST) != 0) {
+		if (order == 0 || order * LONG_NAME_CHARACTERS > LONG_NAME_MAX + LONG_NAME_CHARACTERS - 1) {
+			expected_ = 0;
+			return;
+		}
+		checksum_ = part.checksum;
+		length_ = order * LONG_NAME_CHARACTERS;	// shortened at the 0x0000
+		expected_ = order;
+	} else if (expected_ == 0 || order != expected_ || part.checksum != checksum_) {
+		expected_ = 0;
+		return;
+	}
+	const std::uint8_t *pieces[3] = {part.name1, part.name2, part.name3};
+	constexpr std::uint32_t COUNTS[3] = {sizeof(part.name1) / 2, sizeof(part.name2) / 2, sizeof(part.name3) / 2};
+	std::uint32_t at = (order - 1) * LONG_NAME_CHARACTERS;
+	for (std::uint32_t piece = 0; piece < 3; ++piece) {
+		for (std::uint32_t i = 0; i < COUNTS[piece]; ++i, ++at) {
+			const auto character = static_cast<std::uint16_t>(pieces[piece][2 * i] | (pieces[piece][2 * i + 1] << 8));
+			if (character == 0x0000 && at < length_) {
+				length_ = at;
+			}
+			if (at < length_ && at < LONG_NAME_MAX) {
+				text_[at] = character >= 0x20 && character < 0x7F ? static_cast<char>(character) : '?';
+			}
+		}
+	}
+	--expected_;
+	complete_ = expected_ == 0;
+	if (!complete_) {
+		return;
+	}
+	expected_ = 0;
+}
+
+bool LongName::take(const DirEntry &entry, Found &found)
+{
+	const bool belongs = complete_ && length_ > 0 && length_ <= LONG_NAME_MAX
+		&& checksum_ == short_name_checksum(entry.name);
+	complete_ = false;
+	expected_ = 0;
+	if (!belongs) {
+		return false;
+	}
+	memcpy(found.name, text_, length_);
+	found.name_length = length_;
+	return true;
+}
+
+bool EntryCollector::take(const DirEntry &slot, const std::uint32_t sector, const std::uint32_t offset, Found &found)
+{
+	if (slot.name[0] == NAME_DELETED) {
+		long_name_.reset();
+		part_count_ = 0;
+		return false;
+	}
+	if ((slot.attributes & ATTR_LONG_NAME_MASK) == ATTR_LONG_NAME) {
+		LongNameEntry part;
+		memcpy(&part, &slot, sizeof(part));
+		long_name_.add(part);
+		// where its parts are, for remove(): the part with LONG_NAME_LAST starts over
+		if ((part.order & LONG_NAME_LAST) != 0) {
+			part_count_ = 0;
+		}
+		if (part_count_ < LONG_NAME_PARTS) {
+			part_sectors_[part_count_] = sector;
+			part_offsets_[part_count_] = static_cast<std::uint16_t>(offset);
+			++part_count_;
+		}
+		return false;
+	}
+	if ((slot.attributes & ATTR_VOLUME_ID) != 0 || slot.name[0] == NAME_DOT) {
+		long_name_.reset();
+		part_count_ = 0;
+		return false;
+	}
+	found.entry = slot;
+	found.cluster = (has_high_cluster_ ? static_cast<std::uint32_t>(slot.first_cluster_high) << 16 : 0) | slot.first_cluster;
+	found.entry_sector = sector;
+	found.entry_offset = offset;
+	found.part_count = 0;
+	if (long_name_.take(slot, found)) {
+		found.part_count = part_count_;
+		for (std::uint32_t i = 0; i < part_count_; ++i) {
+			found.part_sectors[i] = part_sectors_[i];
+			found.part_offsets[i] = part_offsets_[i];
+		}
+	} else {
+		put_short_name(slot, found);
+	}
+	part_count_ = 0;
+	return true;
+}
+
+void put_short_name(const DirEntry &entry, Found &found)
+{
+	std::uint32_t length = 0;
+	const auto put_part = [&](const std::uint32_t from, const std::uint32_t size, const bool lower) {
+		std::uint32_t end = from + size;
+		while (end > from && entry.name[end - 1] == ' ') {
+			--end;
+		}
+		for (std::uint32_t i = from; i < end; ++i) {
+			char c = entry.name[i];
+			if (i == 0 && c == NAME_KANJI_E5) {
+				c = static_cast<char>(0xE5);
+			}
+			if (static_cast<std::uint8_t>(c) >= 0x80) {
+				c = '?';
+			}
+			found.name[length++] = lower ? detail::to_lower(c) : c;
+		}
+		return end > from;
+	};
+	put_part(0, 8, (entry.case_flags & LOWER_CASE_NAME) != 0);
+	if (entry.name[8] != ' ') {
+		found.name[length++] = '.';
+		put_part(8, 3, (entry.case_flags & LOWER_CASE_EXTENSION) != 0);
+	}
+	found.name_length = length;
+}
+
+bool is_named(const Found &found, const std::string_view part)
+{
+	Found short_form;
+	put_short_name(found.entry, short_form);
+	return detail::equal_ignoring_case(found.name_view(), part) || detail::equal_ignoring_case(short_form.name_view(), part);
+}
+
+bool make_short_name(const std::string_view name, char (&out)[11], std::uint8_t &case_flags)
+{
+	const auto dot = name.find('.');
+	const auto base = name.substr(0, dot);
+	const auto extension = dot == std::string_view::npos ? std::string_view{} : name.substr(dot + 1);
+	if (base.empty() || base.size() > 8 || extension.size() > 3
+		|| (dot != std::string_view::npos && (extension.empty() || extension.find('.') != std::string_view::npos))) {
+		return false;
+	}
+	constexpr std::string_view ALLOWED_SYMBOLS = "!#$%&'()-@^_`{}~";
+	case_flags = 0;
+	const auto put_part = [&](const std::string_view part, char *to, const std::uint8_t lower_flag) {
+		bool has_lower = false;
+		bool has_upper = false;
+		for (std::uint32_t i = 0; i < part.size(); ++i) {
+			const char c = part[i];
+			const bool is_lower = c >= 'a' && c <= 'z';
+			const bool is_upper = c >= 'A' && c <= 'Z';
+			const bool is_digit = c >= '0' && c <= '9';
+			if (!is_lower && !is_upper && !is_digit && ALLOWED_SYMBOLS.find(c) == std::string_view::npos) {
+				return false;
+			}
+			has_lower = has_lower || is_lower;
+			has_upper = has_upper || is_upper;
+			to[i] = is_lower ? static_cast<char>(c - 'a' + 'A') : c;
+		}
+		if (has_lower && has_upper) {
+			return false;
+		}
+		if (has_lower) {
+			case_flags = static_cast<std::uint8_t>(case_flags | lower_flag);
+		}
+		return true;
+	};
+	memcpy(out, "           ", sizeof(out));
+	return put_part(base, out, LOWER_CASE_NAME) && put_part(extension, out + 8, LOWER_CASE_EXTENSION);
+}
+
+void split_path(const std::string_view path, std::string_view &parent, std::string_view &name)
+{
+	const auto slash = path.rfind('/');
+	parent = slash == std::string_view::npos ? std::string_view{} : path.substr(0, slash);
+	name = slash == std::string_view::npos ? path : path.substr(slash + 1);
+}
+
+} // namespace fs::fat

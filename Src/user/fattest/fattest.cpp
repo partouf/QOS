@@ -1,5 +1,6 @@
-// fattest: tests FAT16 through the module fs (Docs/Fat16.md), on the test
-// files tools/make_fat16.sh puts into its images. Reading first: names
+// fattest: tests FAT16 and FAT32 through the module fs (Docs/Fat16.md,
+// Docs/Fat32.md), on the test files tools/make_fat16.sh and
+// tools/make_fat32.sh put into their images (tools/fat_test_files.sh). Reading first: names
 // (8.3, lower case flags, long names, without regard to case), paths into
 // subdirectories, reads of every size across sector and cluster
 // boundaries, the end of a file, directories, names that don't exist.
@@ -20,8 +21,9 @@
 //                           volume is full, check it, remove it and fill
 //                           again to the same size (qos_fat16_small.img)
 //
-// Boot with a FAT16 disk: FAT=Output/qos_fat16.img ./run.sh (then fs
-// serves every file from it), and run it from mods/startup.
+// Boot with a FAT disk: FAT=Output/qos_fat16.img ./run.sh (or
+// qos_fat32.img; then fs serves every file from it), and run it from
+// mods/startup (built before the image is made: QOS loads it from there).
 #include "qos/modules/fs.h"
 #include "qos/runtime/print.h"
 #include "qos/runtime/program.h"

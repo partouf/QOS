@@ -25,6 +25,7 @@
 #include "qos/abi/module_api.h"
 #include "qos/storage/qos_fs.h"
 #include "fat16.h"
+#include "fat32.h"
 
 #include <cstdint>
 #include <new>
@@ -99,13 +100,14 @@ private:
 };
 
 RamBlocks ram_blocks;	// constant-initialised
-// A FAT16 volume on another disk (Docs/Fat16.md). If there is one, every
-// path is served from it instead of from the QosFs: a test of FAT16 as
-// QOS's file system (stage 2 still loads QKernel, ata and fs from the
-// QosFs on the boot disk).
+// A FAT volume on another disk, FAT16 or FAT32 (Docs/Fat16.md,
+// Docs/Fat32.md). If there is one, every path is served from it instead
+// of from the QosFs: a test of FAT as QOS's file system (stage 2 still
+// loads QKernel, pci, ata and fs from the QosFs on the boot disk).
 AtaBlocks fat_blocks;
-constinit fat16::Volume fat_volume;
-bool files_from_fat = false;
+constinit fat16::Volume fat16_volume;
+constinit fat32::Volume fat32_volume;
+fat::Volume *fat_volume = nullptr;	// one of the two, or none
 // The QosFs on blocks, made by init() (its constructor isn't constexpr:
 // nothing runs global constructors in a module)
 alignas(qos::storage::QosFs) unsigned char disk_fs_storage[sizeof(qos::storage::QosFs)];
@@ -148,37 +150,61 @@ void take_events()
 	}
 }
 
-// The first FAT16 volume on another disk than the boot disk, from now on
-// the source of every file; one line about it
+// A FAT volume (FAT16 or FAT32) at first_sector of disk, at most sectors
+// long; if there is one, it is fat_volume from now on, with one line
+// about it: "fs: files from FAT32 on disk 5, partition at sector 2048,
+// label SIXHUNDREDM, 157059 clusters of 4096 bytes"
+bool open_fat_volume(const std::uint32_t disk, const std::uint32_t first_sector, const std::uint32_t sectors)
+{
+	fat_blocks.attach(disk, ata::sectors(disk));
+	fat::Volume *opened = nullptr;
+	if (fat16_volume.open(fat_blocks, first_sector, sectors) == fat::Refusal::NONE) {
+		opened = &fat16_volume;
+	} else if (fat32_volume.open(fat_blocks, first_sector, sectors) == fat::Refusal::NONE) {
+		opened = &fat32_volume;
+	}
+	if (opened == nullptr) {
+		return false;
+	}
+	fat_volume = opened;
+	qos::TextLine line;
+	line.add("fs: files from ").add(opened->kind()).add(" on disk ").add_number(disk);
+	if (first_sector != 0) {
+		line.add(", partition at sector ").add_number(first_sector);
+	}
+	line.add(", label ").add(opened->label()).add(", ").add_number(opened->cluster_count()).add(" clusters of ");
+	line.add_number(opened->cluster_bytes()).add(" bytes\n");
+	debug::print(line.view());
+	return true;
+}
+
+// The first FAT volume on another disk than the boot disk, from now on the
+// source of every file: a disk without a partition table as a whole, else
+// each partition the module ata found (MBR or GPT), in order
 void find_fat_volume(const std::uint32_t boot_disk)
 {
 	for (std::uint32_t disk = 0; disk < ata::DISKS; ++disk) {
-		const auto sectors = ata::sectors(disk);
-		if (disk == boot_disk || sectors == 0) {
+		ata::Table table;
+		if (disk == boot_disk || ata::sectors(disk) == 0 || !ata::table(disk, table)) {
 			continue;
 		}
-		fat_blocks.attach(disk, sectors);
-		fat16::Refusal refusal;
-		if (!fat_volume.find(fat_blocks, refusal)) {
+		if (table.scheme == ata::SCHEME_NONE) {
+			if (open_fat_volume(disk, 0, ata::sectors(disk))) {
+				return;
+			}
 			continue;
 		}
-		files_from_fat = true;
-		const auto &layout = fat_volume.layout();
-		char line[] = "fs: files from FAT16 on disk 0x________, label ___________, 0x________ clusters of 0x________ bytes";
-		hex(disk, line + 29);
-		const auto label = fat_volume.label();
-		memcpy(line + 47, "           ", 11);
-		memcpy(line + 47, label.data(), label.size());
-		hex(layout.cluster_count, line + 60);
-		hex(layout.cluster_bytes(), line + 83);
-		debug::print(std::string_view{line, sizeof(line) - 1});
-		if (fat_volume.is_partition()) {
-			char partition[] = ", partition at sector 0x________";
-			hex(layout.first_sector, partition + 22);
-			debug::print(std::string_view{partition, sizeof(partition) - 1});
+		for (std::uint32_t index = 0; index < table.count; ++index) {
+			ata::Partition partition;
+			// fs reaches the first 2^32 sectors of a disk (ata::read)
+			if (!ata::partition(disk, index, partition) || partition.first_sector + partition.sectors > 0xFFFFFFFFu) {
+				continue;
+			}
+			if (open_fat_volume(disk, static_cast<std::uint32_t>(partition.first_sector),
+					static_cast<std::uint32_t>(partition.sectors))) {
+				return;
+			}
 		}
-		debug::print("\n");
-		return;
 	}
 }
 
@@ -225,7 +251,7 @@ std::string_view name_of(const std::string_view path)
 
 // A FAT entry as an fs::Entry. FAT has no "executable": every file is
 // (as Linux shows FAT files by default); the program loader checks it.
-fs::Entry entry_of(const fat16::Found &found)
+fs::Entry entry_of(const fat::Found &found)
 {
 	fs::Entry result{};
 	result.type = found.is_directory() ? Type::DIRECTORY : Type::REGULAR;
@@ -240,9 +266,9 @@ fs::Entry entry_of(const fat16::Found &found)
 // What path names on the FAT volume, as an fs::Entry
 bool fat_status(const std::string_view path, fs::Entry &result)
 {
-	fat16::Found found;
+	fat::Found found;
 	bool is_root = false;
-	if (!fat_volume.lookup(path, found, is_root)) {
+	if (!fat_volume->lookup(path, found, is_root)) {
 		return false;
 	}
 	if (is_root) {
@@ -255,16 +281,16 @@ bool fat_status(const std::string_view path, fs::Entry &result)
 	return true;
 }
 
-// The first cluster of the directory at path (fat16::ROOT for ""); false
+// The first cluster of the directory at path (fat::ROOT for ""); false
 // if it isn't one
 bool fat_directory(const std::string_view path, std::uint32_t &directory)
 {
-	fat16::Found found;
+	fat::Found found;
 	bool is_root = false;
-	if (!fat_volume.lookup(path, found, is_root) || (!is_root && !found.is_directory())) {
+	if (!fat_volume->lookup(path, found, is_root) || (!is_root && !found.is_directory())) {
 		return false;
 	}
-	directory = is_root ? fat16::ROOT : found.first_cluster();
+	directory = is_root ? fat::ROOT : found.first_cluster();
 	return true;
 }
 
@@ -285,7 +311,7 @@ bool fs::status(const std::string_view path, const std::span<char> out)
 	}
 	Entry result{};
 	result.size = NO_SIZE;
-	if (detail::files_from_fat) {
+	if (detail::fat_volume != nullptr) {
 		if (!detail::fat_status(path, result)) {
 			return false;
 		}
@@ -303,7 +329,7 @@ bool fs::status(const std::string_view path, const std::span<char> out)
 			return false;
 		}
 	}
-	if (!detail::files_from_fat) {
+	if (detail::fat_volume == nullptr) {
 		const auto name = detail::name_of(path);
 		result.name_length = name.size();
 		memcpy(result.name, name.data(), name.size() < sizeof(result.name) ? name.size() : sizeof(result.name));
@@ -314,7 +340,7 @@ bool fs::status(const std::string_view path, const std::span<char> out)
 
 std::uint32_t fs::size(const std::string_view path)
 {
-	if (detail::files_from_fat) {
+	if (detail::fat_volume != nullptr) {
 		Entry entry;
 		return detail::fat_status(path, entry) && entry.type == Type::REGULAR ? entry.size : NO_SIZE;
 	}
@@ -325,11 +351,11 @@ std::uint32_t fs::size(const std::string_view path)
 std::uint32_t fs::read(const std::string_view path, const std::uint32_t offset, const std::span<char> buffer)
 {
 	std::uint32_t done = 0;
-	if (detail::files_from_fat) {
-		fat16::Found found;
+	if (detail::fat_volume != nullptr) {
+		fat::Found found;
 		bool is_root = false;
-		if (!detail::fat_volume.lookup(path, found, is_root) || is_root || found.is_directory()
-			|| !detail::fat_volume.read(found.entry, offset, buffer.data(), buffer.size(), done)) {
+		if (!detail::fat_volume->lookup(path, found, is_root) || is_root || found.is_directory()
+			|| !detail::fat_volume->read(found.entry, offset, buffer.data(), buffer.size(), done)) {
 			return NO_SIZE;
 		}
 		return done;
@@ -352,9 +378,9 @@ std::uint32_t fs::read(const std::string_view path, const std::uint32_t offset, 
 
 std::uint32_t fs::write(const std::string_view path, const std::uint32_t offset, const std::span<const char> data)
 {
-	if (detail::files_from_fat) {
+	if (detail::fat_volume != nullptr) {
 		std::uint32_t done = 0;
-		return detail::fat_volume.write(path, offset, data.data(), data.size(), done) ? done : NO_SIZE;
+		return detail::fat_volume->write(path, offset, data.data(), data.size(), done) ? done : NO_SIZE;
 	}
 	// a line before (the disk commands it causes follow it) and one after
 	qos::TextLine request;
@@ -371,21 +397,21 @@ std::uint32_t fs::write(const std::string_view path, const std::uint32_t offset,
 
 bool fs::create(const std::string_view path)
 {
-	const bool done = detail::files_from_fat ? detail::fat_volume.create(path) : detail::disk_fs->create(path);
+	const bool done = detail::fat_volume != nullptr ? detail::fat_volume->create(path) : detail::disk_fs->create(path);
 	detail::log_call("create", path, {}, done ? "done" : "failed");
 	return done;
 }
 
 bool fs::remove(const std::string_view path)
 {
-	const bool done = detail::files_from_fat ? detail::fat_volume.remove(path) : detail::disk_fs->remove(path);
+	const bool done = detail::fat_volume != nullptr ? detail::fat_volume->remove(path) : detail::disk_fs->remove(path);
 	detail::log_call("remove", path, {}, done ? "done" : "failed");
 	return done;
 }
 
 bool fs::rename(const std::string_view from, const std::string_view to)
 {
-	const bool done = detail::files_from_fat ? detail::fat_volume.rename(from, to) : detail::disk_fs->rename(from, to);
+	const bool done = detail::fat_volume != nullptr ? detail::fat_volume->rename(from, to) : detail::disk_fs->rename(from, to);
 	detail::log_call("rename", from, to, done ? "done" : "failed");
 	return done;
 }
@@ -397,10 +423,10 @@ bool fs::entry(const std::string_view directory, const std::uint32_t index, cons
 	if (out.size() != sizeof(Entry)) {
 		return false;
 	}
-	if (detail::files_from_fat) {
+	if (detail::fat_volume != nullptr) {
 		std::uint32_t cluster;
-		fat16::Found found;
-		if (!detail::fat_directory(directory, cluster) || !detail::fat_volume.entry(cluster, index, found)) {
+		fat::Found found;
+		if (!detail::fat_directory(directory, cluster) || !detail::fat_volume->entry(cluster, index, found)) {
 			return false;
 		}
 		const auto result = detail::entry_of(found);

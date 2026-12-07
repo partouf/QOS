@@ -66,32 +66,30 @@ calls some of its own functions (`file_entry`, `vdir_entry`,
 `is_directory`) besides the `FileSystem` interface.
 
 - **The FAT code lives in the module only**: `Src/modules/fs/fat16.h`,
-  `fat16.cpp`, namespace `fs::fat16`. Stage 2 never reads FAT, so it
-  doesn't belong in `Src/cpp/common/`, and a change to it is
-  `./build.sh fs` only.
-- **Finding the volume** (`init`): for every other disk than the boot disk
-  (`ata::sectors(i) != 0`; IDE or AHCI), read sector 0:
-    - a boot sector of its own (jump `EB xx 90` or `E9 xx xx`, `0x55 0xAA`
-      at 510, a BPB that passes the checks below): a volume without
-      partitions (what `mkfs.fat` on a file makes)
-    - else an MBR: the first of the four entries at offset 446 (16 bytes
-      each: type at +4, first sector at +8, count at +12) with type `0x04`,
-      `0x06` or `0x0E` (FAT16), whose first sector holds such a boot sector
-    - a FAT16 volume found: one line, `fs: files from FAT16 on disk
-      0x00000001, label QOSSYSTEM  , 0x00001FE7 clusters of 0x00000800
-      bytes` (`, partition at sector 0x00000800` in a partition); anything
-      else stays silent.
-- **Serving from it**: with a FAT16 volume found, `fs::status`, `size`,
-  `read`, `entry` and `write` serve every path from
-  it instead of the `QosFs` (`files_from_fat` in `fs_module.cpp`); the
-  line says so: `fs: files from FAT16 on disk 0x00000001, label ...`.
-  `bin/ls`, `bin/cat` and `std::filesystem` in programs work unchanged.
-  QKernel's `install_modules` lists `mods` through `fs` and skips `ata`
-  and `fs`, which stage 2 already loaded from the QosFs.
+  `fat16.cpp` (namespace `fs::fat16`: its boot sector, layout, 16-bit FAT,
+  the fixed root), next to FAT32's `fat32.h`, `fat32.cpp`
+  (`Docs/Fat32.md`); what both share, the directory entries, long and 8.3
+  names and how a directory's slots become entries, is in `fat_entries.h`,
+  `fat_entries.cpp` (namespace `fs::fat`), and `fs` uses either through
+  `fat::Volume` (`fat_volume.h`). Stage 2 never reads FAT, so it doesn't
+  belong in `Src/cpp/common/`, and a change to it is `./build.sh fs` only.
+- **Finding the volume** (`init`, `find_fat_volume`): for every other disk
+  than the boot disk (IDE or AHCI), what the module `ata` found on it
+  (`ata::table`, `ata::partition`; `Docs/Partitions.md`): a disk without a
+  partition table as a whole (what `mkfs.fat` on a file makes), else each
+  partition, MBR or GPT, in order; at each, `fat16::Volume::open(device,
+  first sector, sectors)` checks the boot sector, then FAT32's. The first
+  volume found: one line, `fs: files from FAT16 on disk 1, label
+  QOSSYSTEM, 8167 clusters of 2048 bytes` (`, partition at sector 2048` in
+  a partition); anything else stays silent.
+- **Serving from it**: with a FAT volume found, `fs::status`, `size`,
+  `read`, `entry` and `write` serve every path from it instead of the
+  `QosFs` (`fat_volume` in `fs_module.cpp`, FAT16 or FAT32). `bin/ls`,
+  `bin/cat` and `std::filesystem` in programs work unchanged. QKernel's
+  `install_modules` lists `mods` through `fs` and skips `pci`, `ata` and
+  `fs`, which stage 2 already loaded from the QosFs.
 - **The exports stay as they are** (`qos/modules/fs.h`): stateless, every
-  call finds the file by its path. A common interface for both file
-  systems (instead of the `files_from_fat` branches) is open work for
-  when a third one comes.
+  call finds the file by its path.
 - **Several processors**, as in `QosFs`: every operation works in sector
   buffers on its own stack, so reads need no lock; writes take one
   `write_lock_` (cluster allocation, FAT and directory updates). A read
