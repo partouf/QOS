@@ -2,11 +2,22 @@
 // (interface: qos/modules/channels.h). QKernel loads it from the file
 // channels, after fs (it imports from it).
 //
-// A table of connections (program, channel -> screen or file); a channel
-// without one has the default (OUT and ERR: the screen, IN: nothing). The
-// screen is QKernel's debug::print for now (which, like all screen output,
-// also goes to the serial port); files go through fs::read and
-// fs::write, with the offset kept here. The calling program comes from
+// A table of connections (program, channel -> terminal or file); a channel
+// without one has the default (OUT and ERR: terminal 0, IN: nothing).
+// Terminal 0 is reached through QKernel's debug::print (which, like all of
+// QKernel's screen output, also goes to the serial port, then comes back
+// here through console_write); files go through fs::read and fs::write,
+// with the offset kept here.
+//
+// The terminals: each keeps the last MAX_LINES lines written to it, as text
+// (a std::deque<std::string>: the newest line may be unfinished), with its
+// own lock. One of them is on the screen (shown); QKernel hands the screen
+// over with take_screen once the modules are there, and from then on this
+// module draws: straight into VGA text memory, wrapping at 80 columns, the
+// newest lines_per_screen rows, or earlier ones while the view is scrolled
+// back (scrolled_back: lines between the last one shown and the newest; 0
+// follows the output). The screen's state has a lock of its own, taken
+// after a terminal's. The calling program comes from
 // programs::current(); the module subscribes to programs::TOPIC and forgets
 // a program's connections at the start of its next call after the program
 // ended.
@@ -17,6 +28,7 @@
 // (connect_*, by the starter) and cleared after it ended (forget_ended), so
 // while it runs only the program's own calls (on its one processor) use
 // its entry: its offset needs no lock.
+#include "qos/io.h"
 #include "qos/memory.h"
 #include "qos/spinlock.h"
 #include "qos/abi/module_api.h"
@@ -24,10 +36,14 @@
 #include "qos/modules/debug.h"
 #include "qos/modules/events.h"
 #include "qos/modules/fs.h"
+#include "qos/modules/keyboard.h"
 #include "qos/modules/programs.h"
 
+#include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <span>
+#include <string>
 #include <string_view>
 
 namespace channels::detail {
@@ -37,7 +53,8 @@ constexpr std::uint32_t MAX_PATH = 64;
 
 enum class Kind : std::uint8_t {
 	NONE,		// free slot
-	CONSOLE,
+	CONSOLE,	// connect_console: OUT and ERR to terminal 0, IN nothing
+	TERMINAL,	// attach_terminal: to the terminal, IN from the keyboard
 	FILE,
 };
 
@@ -45,6 +62,7 @@ struct Connection {
 	Kind kind;
 	std::uint32_t program;
 	std::uint32_t channel;
+	std::uint32_t terminal;	// TERMINAL
 	char path[MAX_PATH];
 	std::uint32_t path_length;
 	std::uint32_t offset;	// where the next byte is written or read
@@ -57,11 +75,305 @@ Connection connections[CONNECTIONS];
 qos::SpinLock table_lock;	// the entries' kind, program and channel
 std::uint32_t mailbox;	// programs::TOPIC
 
+// ---- The terminals ----
+
+constexpr std::size_t MAX_LINES = 500;
+constexpr std::uint32_t COLUMNS = 80;	// VGA text mode
+constexpr std::uint32_t SCREEN_LINES = 25;
+constexpr std::uintptr_t VGA_TEXT = 0xB8000;
+constexpr std::uint16_t ATTRIBUTE = 0x0700;	// light grey on black
+constexpr std::uint16_t BLANK = ATTRIBUTE | ' ';
+constexpr std::uint32_t TAB_WIDTH = 8;
+constexpr std::uint16_t CRTC_INDEX = 0x3D4;
+constexpr std::uint16_t CRTC_DATA = 0x3D5;
+
+struct Terminal {
+	std::deque<std::string> lines{std::string{}};	// at least one: the last is unfinished (no '\n' yet)
+	std::uint32_t lines_per_screen = SCREEN_LINES;
+	std::size_t scrolled_back = 0;	// lines between the last one shown and the newest
+	qos::SpinLock lock;	// this terminal's
+	// Typed while it was shown (input_lock): the line being typed, and the
+	// lines ended with Enter that no read took yet
+	std::string typing;
+	std::string typed;
+};
+
+constexpr std::size_t MAX_TYPING = 255;	// characters in one line
+constexpr std::size_t MAX_TYPED = 4096;	// lines no read took: more is dropped
+
+// The keyboard's characters (keyboard::TOPIC), taken from the mailbox by
+// whichever read waits, each for the terminal that was shown when it was
+// typed (the event's key)
+std::uint32_t keys_mailbox;
+qos::SpinLock input_lock;	// the mailbox and every terminal's typing; taken before a terminal's lock
+
+// Made by init() (a module has no global constructors)
+Terminal *terminals[TERMINALS];
+
+// The screen: which terminal it shows, where that one's next character
+// goes and where its unfinished line starts (for '\r')
+qos::SpinLock screen_lock;	// taken after a terminal's lock
+bool has_screen;	// take_screen() was called
+std::uint32_t shown;
+std::uint32_t cursor;	// row * COLUMNS + column
+std::uint32_t line_start;
+
+// Add text to a terminal (its lock held): '\n' ends the line, '\r' clears
+// the unfinished one, '\b' takes its last character
+void add(Terminal &terminal, const std::string_view text)
+{
+	for (const char c : text) {
+		auto &line = terminal.lines.back();
+		switch (c) {
+		case '\n':
+			terminal.lines.emplace_back();
+			if (terminal.lines.size() > MAX_LINES) {
+				terminal.lines.pop_front();
+			}
+			if (terminal.scrolled_back != 0 && terminal.scrolled_back + 1 < terminal.lines.size()) {
+				++terminal.scrolled_back;	// the view stays where it is
+			}
+			break;
+		case '\r':
+			line.clear();
+			break;
+		case '\b':
+			if (!line.empty()) {
+				line.pop_back();
+			}
+			break;
+		default:
+			line.push_back(c);
+			break;
+		}
+	}
+}
+
+// ---- Drawing (screen_lock held) ----
+
+volatile std::uint16_t &cell(const std::uint32_t index)
+{
+	return reinterpret_cast<volatile std::uint16_t *>(VGA_TEXT)[index];
+}
+
+void set_hardware_cursor(const std::uint32_t position)
+{
+	qos::outb(CRTC_INDEX, 0x0F);
+	qos::outb(CRTC_DATA, static_cast<std::uint8_t>(position));
+	qos::outb(CRTC_INDEX, 0x0E);
+	qos::outb(CRTC_DATA, static_cast<std::uint8_t>(position >> 8));
+}
+
+void scroll_screen(const std::uint32_t lines_per_screen)
+{
+	for (std::uint32_t i = 0; i < (lines_per_screen - 1) * COLUMNS; ++i) {
+		cell(i) = cell(i + COLUMNS);
+	}
+	for (std::uint32_t i = (lines_per_screen - 1) * COLUMNS; i < lines_per_screen * COLUMNS; ++i) {
+		cell(i) = BLANK;
+	}
+	cursor -= COLUMNS;
+	line_start = line_start >= COLUMNS ? line_start - COLUMNS : 0;
+}
+
+void put_cell(const std::uint16_t value, const std::uint32_t lines_per_screen)
+{
+	cell(cursor++) = value;
+	if (cursor >= lines_per_screen * COLUMNS) {
+		scroll_screen(lines_per_screen);
+	}
+}
+
+// One character onto the screen, as add() keeps it in the text
+void paint(const char c, const std::uint32_t lines_per_screen)
+{
+	switch (c) {
+	case '\n':
+		// a line that just filled its last row is already on the next one
+		if (cursor % COLUMNS != 0 || cursor == line_start) {
+			cursor += COLUMNS - cursor % COLUMNS;
+			if (cursor >= lines_per_screen * COLUMNS) {
+				scroll_screen(lines_per_screen);
+			}
+		}
+		line_start = cursor;
+		break;
+	case '\r':
+		while (cursor > line_start) {
+			cell(--cursor) = BLANK;
+		}
+		break;
+	case '\b':
+		if (cursor > line_start) {
+			cell(--cursor) = BLANK;
+		}
+		break;
+	case '\t':
+		do {
+			put_cell(BLANK, lines_per_screen);
+		} while ((cursor - line_start) % TAB_WIDTH != 0);
+		break;
+	default:
+		put_cell(static_cast<std::uint16_t>(ATTRIBUTE | static_cast<unsigned char>(c)), lines_per_screen);
+		break;
+	}
+}
+
+// The rows a line takes on the screen
+std::uint32_t rows_of(const std::string &line)
+{
+	std::uint32_t width = 0;
+	for (const char c : line) {
+		width = c == '\t' ? (width / TAB_WIDTH + 1) * TAB_WIDTH : width + 1;
+	}
+	return width == 0 ? 1 : (width + COLUMNS - 1) / COLUMNS;
+}
+
+// Draw the terminal anew: the lines that fill the screen up to the last one
+// in view (the newest, unless scrolled back)
+void redraw(const Terminal &terminal)
+{
+	const auto lines_per_screen = terminal.lines_per_screen;
+	for (std::uint32_t i = 0; i < lines_per_screen * COLUMNS; ++i) {
+		cell(i) = BLANK;
+	}
+	cursor = 0;
+	line_start = 0;
+	const std::size_t end = terminal.lines.size() - terminal.scrolled_back;
+	std::size_t first = end;
+	std::uint32_t rows = 0;
+	while (first > 0 && rows + rows_of(terminal.lines[first - 1]) <= lines_per_screen) {
+		rows += rows_of(terminal.lines[--first]);
+	}
+	if (first == end && end > 0) {
+		first = end - 1;	// one line longer than the screen: its end
+	}
+	for (std::size_t i = first; i < end; ++i) {
+		for (const char c : terminal.lines[i]) {
+			paint(c, lines_per_screen);
+		}
+		if (i + 1 < end) {
+			paint('\n', lines_per_screen);
+		}
+	}
+	// while scrolled back the cursor is off the screen
+	set_hardware_cursor(terminal.scrolled_back == 0 ? cursor : lines_per_screen * COLUMNS);
+}
+
+// Write text to a terminal, and to the screen if it is shown there
+void write_to(const std::uint32_t index, const std::string_view text)
+{
+	if (index >= TERMINALS || terminals[index] == nullptr) {
+		return;
+	}
+	auto &terminal = *terminals[index];
+	const qos::SpinLock::Hold hold{terminal.lock};
+	add(terminal, text);
+	const qos::SpinLock::Hold screen{screen_lock};
+	if (has_screen && shown == index && terminal.scrolled_back == 0) {
+		for (const char c : text) {
+			paint(c, terminal.lines_per_screen);
+		}
+		set_hardware_cursor(cursor);
+	}
+}
+
 std::uint32_t init(const qos::module_api::Environment &)
 {
+	for (auto &terminal : terminals) {
+		terminal = new Terminal;
+	}
 	mailbox = events::new_mailbox();
 	const auto topic = events::find_topic(programs::TOPIC);
-	return mailbox == events::NONE || events::subscribe(mailbox, topic, events::ANY) == events::NONE ? 1 : 0;
+	keys_mailbox = events::new_mailbox();
+	const auto keys = events::find_topic(keyboard::TOPIC);
+	return mailbox == events::NONE || events::subscribe(mailbox, topic, events::ANY) == events::NONE
+		|| keys_mailbox == events::NONE || events::subscribe(keys_mailbox, keys, events::ANY) == events::NONE ? 1 : 0;
+}
+
+// Output to a terminal: terminal 0 through QKernel (also to the serial
+// port, then back through console_write), the others directly
+void output(const std::uint32_t index, const std::string_view text)
+{
+	if (index == 0) {
+		debug::print(text);
+	} else {
+		write_to(index, text);
+	}
+}
+
+// One typed character into a terminal's line, echoed (input_lock held)
+void type(const std::uint32_t index, const char c)
+{
+	auto &terminal = *terminals[index];
+	if (c == '\n') {
+		if (terminal.typed.size() + terminal.typing.size() < MAX_TYPED) {
+			terminal.typed += terminal.typing;
+			terminal.typed += '\n';
+		}
+		terminal.typing.clear();
+		output(index, "\n");
+	} else if (c == '\b') {
+		if (!terminal.typing.empty()) {
+			terminal.typing.pop_back();
+			output(index, "\b");
+		}
+	} else if ((c >= ' ' && c <= '~') || c == '\t') {
+		if (terminal.typing.size() < MAX_TYPING) {
+			terminal.typing.push_back(c);
+			output(index, std::string_view{&c, 1});
+		}
+	}
+}
+
+// Whether a program reads the terminal (an IN attached to it): only then
+// is what is typed there kept and echoed
+bool has_reader(const std::uint32_t index)
+{
+	const qos::SpinLock::Hold hold{table_lock};
+	for (const auto &connection : connections) {
+		if (connection.kind == Kind::TERMINAL && connection.channel == IN && connection.terminal == index) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// The keys pressed since, each for the terminal shown when it was typed
+// (input_lock held)
+void take_keys()
+{
+	events::Event event{};
+	while (events::receive(keys_mailbox, event)) {
+		if (event.kind != keyboard::CHAR) {
+			continue;
+		}
+		if (event.key < TERMINALS && has_reader(event.key)) {
+			type(event.key, keyboard::character(event.data[0]));
+		}
+	}
+}
+
+// Wait for a line typed into the terminal and give up to data's size of it
+std::uint32_t read_typed(const std::uint32_t index, const std::span<char> data)
+{
+	if (data.empty() || index >= TERMINALS) {
+		return 0;
+	}
+	auto &terminal = *terminals[index];
+	for (;;) {
+		{
+			const qos::SpinLock::Hold hold{input_lock};
+			take_keys();
+			if (!terminal.typed.empty()) {
+				const auto count = terminal.typed.size() < data.size() ? terminal.typed.size() : data.size();
+				memcpy(data.data(), terminal.typed.data(), count);
+				terminal.typed.erase(0, count);
+				return count;
+			}
+		}
+		asm volatile("pause");	// the program has its processor to itself; keys come in on the boot processor
+	}
 }
 
 // Forget the connections of programs that ended
@@ -126,11 +438,12 @@ std::uint32_t channels::write(const std::uint32_t channel, const std::span<const
 		return 0;
 	}
 	auto *connection = detail::find(programs::current(), channel);
-	if (connection == nullptr || connection->kind == detail::Kind::CONSOLE) {
+	if (connection == nullptr || connection->kind != detail::Kind::FILE) {
 		if (channel == IN) {
 			return 0;
 		}
-		debug::print(std::string_view{data.data(), data.size()});	// also goes to the serial port
+		const auto terminal = connection != nullptr && connection->kind == detail::Kind::TERMINAL ? connection->terminal : 0;
+		detail::output(terminal, std::string_view{data.data(), data.size()});
 		return data.size();
 	}
 	const auto written = fs::write(connection->path_view(), connection->offset, data);
@@ -145,8 +458,11 @@ std::uint32_t channels::read(const std::uint32_t channel, const std::span<char> 
 {
 	detail::forget_ended();
 	auto *connection = channel < COUNT ? detail::find(programs::current(), channel) : nullptr;
+	if (connection != nullptr && connection->kind == detail::Kind::TERMINAL) {
+		return detail::read_typed(connection->terminal, data);
+	}
 	if (connection == nullptr || connection->kind != detail::Kind::FILE) {
-		return 0;	// the screen gives nothing (no keyboard yet)
+		return 0;	// the console gives nothing
 	}
 	const auto count = fs::read(connection->path_view(), connection->offset, data);
 	if (count == fs::NO_SIZE) {
@@ -156,19 +472,112 @@ std::uint32_t channels::read(const std::uint32_t channel, const std::span<char> 
 	return count;
 }
 
-bool channels::connect_console(const std::uint32_t program, const std::uint32_t channel)
+namespace channels::detail {
+
+bool connect(const std::uint32_t program, const std::uint32_t channel, const Kind kind, const std::uint32_t terminal)
 {
-	detail::forget_ended();
-	if (channel >= COUNT || program == programs::NONE) {
+	forget_ended();
+	if (channel >= COUNT || program == programs::NONE || terminal >= TERMINALS) {
 		return false;
 	}
-	const qos::SpinLock::Hold hold{detail::table_lock};
-	auto *connection = detail::find_or_claim_held(program, channel);
+	const qos::SpinLock::Hold hold{table_lock};
+	auto *connection = find_or_claim_held(program, channel);
 	if (connection == nullptr) {
 		return false;
 	}
-	connection->kind = detail::Kind::CONSOLE;
+	connection->kind = kind;
+	connection->terminal = terminal;
 	return true;
+}
+
+} // namespace channels::detail
+
+bool channels::connect_console(const std::uint32_t program, const std::uint32_t channel)
+{
+	return detail::connect(program, channel, detail::Kind::CONSOLE, 0);
+}
+
+bool channels::attach_terminal(const std::uint32_t program, const std::uint32_t channel, const std::uint32_t terminal)
+{
+	return detail::connect(program, channel, detail::Kind::TERMINAL, terminal);
+}
+
+bool channels::show(const std::uint32_t index)
+{
+	if (index >= TERMINALS || detail::terminals[index] == nullptr) {
+		return false;
+	}
+	auto &terminal = *detail::terminals[index];
+	const qos::SpinLock::Hold hold{terminal.lock};
+	const qos::SpinLock::Hold screen{detail::screen_lock};
+	if (!detail::has_screen) {
+		return false;
+	}
+	detail::shown = index;
+	detail::redraw(terminal);
+	return true;
+}
+
+std::uint32_t channels::shown()
+{
+	const qos::SpinLock::Hold screen{detail::screen_lock};
+	return detail::shown;
+}
+
+void channels::scroll(const std::int32_t lines)
+{
+	std::uint32_t index;
+	{
+		const qos::SpinLock::Hold screen{detail::screen_lock};
+		if (!detail::has_screen) {
+			return;
+		}
+		index = detail::shown;
+	}
+	auto &terminal = *detail::terminals[index];
+	const qos::SpinLock::Hold hold{terminal.lock};
+	const auto most = terminal.lines.size() - 1;	// the oldest line at the bottom
+	const std::int64_t back = static_cast<std::int64_t>(terminal.scrolled_back) + lines;
+	terminal.scrolled_back = back < 0 ? 0 : (static_cast<std::size_t>(back) > most ? most : static_cast<std::size_t>(back));
+	const qos::SpinLock::Hold screen{detail::screen_lock};
+	if (detail::shown == index) {
+		detail::redraw(terminal);
+	}
+}
+
+void channels::take_screen(const std::uint32_t screen_cursor)
+{
+	auto &terminal = *detail::terminals[0];
+	const qos::SpinLock::Hold hold{terminal.lock};
+	const qos::SpinLock::Hold screen{detail::screen_lock};
+	if (detail::has_screen) {
+		return;
+	}
+	// every row up to the cursor's a line (trailing blanks dropped); the
+	// cursor's row, up to it, the unfinished one
+	terminal.lines.clear();
+	const auto cursor_row = screen_cursor / detail::COLUMNS < detail::SCREEN_LINES
+		? screen_cursor / detail::COLUMNS : detail::SCREEN_LINES - 1;
+	for (std::uint32_t row = 0; row <= cursor_row; ++row) {
+		std::string line;
+		const auto end = row == cursor_row ? screen_cursor % detail::COLUMNS : detail::COLUMNS;
+		for (std::uint32_t column = 0; column < end; ++column) {
+			line.push_back(static_cast<char>(detail::cell(row * detail::COLUMNS + column) & 0xFF));
+		}
+		while (row != cursor_row && !line.empty() && line.back() == ' ') {
+			line.pop_back();
+		}
+		terminal.lines.push_back(std::move(line));
+	}
+	detail::cursor = cursor_row * detail::COLUMNS + screen_cursor % detail::COLUMNS;
+	detail::line_start = cursor_row * detail::COLUMNS;
+	detail::shown = 0;
+	detail::has_screen = true;
+}
+
+void channels::console_write(const std::string_view text)
+{
+	detail::write_to(0, text);
 }
 
 bool channels::connect_file(const std::uint32_t program, const std::uint32_t channel, const std::string_view path,
@@ -198,6 +607,12 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<channels::read>("read"),
 	qos::module_api::export_function<channels::connect_console>("connect_console", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::connect_file>("connect_file", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<channels::attach_terminal>("attach_terminal", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<channels::show>("show", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<channels::scroll>("scroll", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<channels::shown>("shown", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<channels::take_screen>("take_screen", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<channels::console_write>("console_write", qos::module_api::MODULES_ONLY),
 };
 
 } // namespace channels::detail

@@ -62,19 +62,28 @@ enum class IfNoFreeCore : std::uint32_t {
 // as a number (exports take no enums). arguments: each text followed by a
 // '\0' (empty: none); redirect: empty, or three paths each followed by a
 // '\0' (in, out, err; an empty one: the default) for its standard streams;
-// append: OUT and ERR write at the file's end, else from its start. Only on
-// the boot processor (not from a program's module call: FAILED). Call the
-// overload below.
+// streams: the terminal (bits 0-7) the channels without a path lead to (a
+// terminal of the module channels, channels::attach_terminal: IN then
+// reads the keyboard), NO_TERMINAL for the default; and APPEND: OUT and ERR
+// write at the file's end, else from its start (one word: an export takes
+// at most 8). Only on the boot processor (not from a program's module call:
+// FAILED). Call the overload below.
 std::uint32_t run(std::uint32_t if_no_free_core, std::string_view name, std::span<const char> arguments,
-	std::span<const char> redirect, bool append);
+	std::span<const char> redirect, std::uint32_t streams);
 
-// Where the standard streams lead: a file path per channel, empty for the
-// default (the screen; for in: nothing)
+constexpr std::uint32_t NO_TERMINAL = 0xFF;
+constexpr std::uint32_t TERMINAL_BITS = 0xFF;
+constexpr std::uint32_t APPEND = 1u << 8;
+
+// Where the standard streams lead: a file path per channel, empty for
+// terminal, or without one the default (OUT and ERR: terminal 0, IN:
+// nothing)
 struct Redirect {
 	std::string_view in = {};
 	std::string_view out = {};
 	std::string_view err = {};
 	bool append = true;
+	std::uint32_t terminal = NO_TERMINAL;
 };
 
 constexpr std::uint32_t RUN_ARGUMENT_BYTES = 1024;	// what the overload below packs
@@ -108,7 +117,8 @@ inline std::uint32_t run(const IfNoFreeCore if_no_free_core, const std::string_v
 		}
 	}
 	return programs::run(static_cast<std::uint32_t>(if_no_free_core), name, std::span<const char>{packed_arguments, argument_bytes},
-		std::span<const char>{packed_redirect, redirect_bytes}, redirect.append);
+		std::span<const char>{packed_redirect, redirect_bytes},
+		(redirect.terminal & TERMINAL_BITS) | (redirect.append ? APPEND : 0));
 }
 
 } // namespace programs

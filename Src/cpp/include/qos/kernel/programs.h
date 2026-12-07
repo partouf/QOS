@@ -13,14 +13,16 @@
 namespace qos::programs {
 
 // Where a program's standard streams lead (module channels): a file path
-// per channel, empty for the default (OUT and ERR: the screen, IN: nothing).
-// append: OUT and ERR write at the file's end (false: from its start,
-// over what is there; the size doesn't shrink).
+// per channel, empty for terminal (channels::attach_terminal), or without
+// one the default (OUT and ERR: terminal 0, IN: nothing). append: OUT and
+// ERR write at the file's end (false: from its start, over what is there;
+// the size doesn't shrink).
 struct Redirect {
 	std::string_view in = {};
 	std::string_view out = {};
 	std::string_view err = {};
 	bool append = true;
+	std::uint32_t terminal = ::programs::NO_TERMINAL;
 };
 
 // Load the program name (a file on the disk) and start it in ring 3 on a free AP,

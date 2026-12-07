@@ -5,11 +5,10 @@
 #   ./ports.sh NAME...              download (if not there yet), check,
 #                                   unpack, build and install each port,
 #                                   and put its shared libraries into lib/
-#                                   on Output/qos.img and floppy.img (where
-#                                   they fit; compile.sh puts them back on
-#                                   the new images it makes)
+#                                   on Output/qos.img (compile.sh puts them
+#                                   back on the new image it makes)
 #   ./ports.sh --programs NAME...   the same, and its programs into bin/
-#                                   as well (floppy.img: where they fit)
+#                                   as well
 #   ./ports.sh --list               the ports there are (ports/*.sh)
 #
 # A port is built with its own build: CMake with QOS's toolchain
@@ -105,8 +104,7 @@ port_build() {
 	echo "  installed into $SYSROOT/usr (log: $log)"
 }
 
-# port_put_programs NAME: PORT_PROGRAMS onto both images (floppy.img
-# only where they fit)
+# port_put_programs NAME: PORT_PROGRAMS onto the image
 port_put_programs() {
 	for pair in $PORT_PROGRAMS; do
 		target=${pair%%:*}
@@ -120,8 +118,6 @@ port_put_programs() {
 		store_elf "$name"
 		echo "  bin/$name:"
 		image_put Output/qos.img "bin/$name" "$name" -x --grow
-		"$QOSFS" Output/floppy.img put -x "Output/$name.prt" "bin/$name" > /dev/null 2>&1 \
-			|| echo "  (not on floppy.img: no room)"
 	done
 }
 
@@ -146,7 +142,7 @@ done
 for name in $names; do
 	[ -f "ports/$name.sh" ] || { echo "error: no port $name (ports/$name.sh)" >&2; exit 1; }
 done
-for file in "$SYSROOT/usr/lib/libc.a" Output/libqosrt.a Output/libposix.a Output/qos.img Output/floppy.img; do
+for file in "$SYSROOT/usr/lib/libc.a" Output/libqosrt.a Output/libposix.a Output/qos.img; do
 	[ -f "$file" ] || { echo "error: no $file: run ./compile.sh once first" >&2; exit 1; }
 done
 

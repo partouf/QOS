@@ -5,7 +5,7 @@
 // nothing from QOS. Open to programs:
 //
 //   auto keys = qos::runtime::Topic::find(keyboard::TOPIC);
-//   keys.subscribe();
+//   keys.subscribe(0);	// the keys for terminal 0
 //   events::Event event;
 //   while (qos::runtime::Mailbox::wait() && qos::runtime::Mailbox::receive(event)) {
 //       if (event.kind == keyboard::CHAR) { keyboard::character(event) ... }
@@ -15,7 +15,10 @@
 // (layout-independent: its scan code), CHAR which character it typed (US
 // layout, with shift), right after its KEY_DOWN. A held key repeats:
 // KEY_DOWN with REPEAT, and CHAR again. Every event of the topic, in order
-// (no MERGE), with key = 0 (the first keyboard).
+// (no MERGE), with key = the terminal shown when the key was pressed (the
+// module channels' terminals, Alt+F1 .. Alt+F4; 0 before they take the
+// screen): subscribe with the key of the terminal the program writes to,
+// so it only hears what is typed while that one is on the screen.
 
 #include <cstdint>
 #include <string_view>

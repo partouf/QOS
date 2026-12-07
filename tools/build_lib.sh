@@ -255,7 +255,7 @@ build_module() {
 		link_module fs Src/modules/fs Src/cpp/common/qos_fs.cpp ;;
 	channels) LINK_EXTRA="$imports Output/libfs.so Output/libevents.so Output/libdebug.so Output/libprograms.so" \
 		link_module channels Src/modules/channels ;;
-	startup) LINK_EXTRA="$imports Output/libprograms.so" link_module startup Src/modules/startup ;;
+	startup) LINK_EXTRA="$imports Output/libprograms.so Output/libchannels.so" link_module startup Src/modules/startup ;;
 	*) echo "error: no module $1 (add it to build_module and MODULES in tools/build_lib.sh)" >&2; exit 1 ;;
 	esac
 }
@@ -448,20 +448,15 @@ keep_room() {
 	fi
 }
 
-# put_libraries FILE...: shared libraries for programs into lib/ on both
-# images (qos.img grows; floppy.img only where they fit: the libraries of
-# the ports are big, libcrypto.so 3.7MB). ports.sh puts a port's when it
+# put_libraries FILE...: shared libraries for programs into lib/ on the
+# image (it grows). ports.sh puts a port's when it
 # installs them, compile.sh every one installed in the programs' sysroot
 # (Output/picolibc/usr/lib/*.so), since it makes the images anew.
 put_libraries() {
-	for image in Output/qos.img Output/floppy.img; do
-		"$QOSFS" "$image" ls lib > /dev/null 2>&1 || qosfs_run "$image" mkdir lib
-	done
+	"$QOSFS" Output/qos.img ls lib > /dev/null 2>&1 || qosfs_run Output/qos.img mkdir lib
 	for library in "$@"; do
 		echo "  lib/${library##*/}:"
 		qosfs_run Output/qos.img put --grow "$library" "lib/${library##*/}"
-		"$QOSFS" Output/floppy.img put "$library" "lib/${library##*/}" > /dev/null 2>&1 \
-			|| echo "  (not on floppy.img: no room)"
 	done
 	keep_room
 }

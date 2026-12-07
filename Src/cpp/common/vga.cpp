@@ -44,9 +44,21 @@ QOS_C_CALL void vga_init()
 	vga_cursor = qos::peek(BDA_CURSOR_ROW) * VGA_COLS + qos::peek(BDA_CURSOR_COL);
 }
 
+// Set by vga_set_sink (constant-initialised: none)
+VgaSink vga_sink = nullptr;
+
+QOS_CALL void vga_set_sink(const VgaSink sink)
+{
+	vga_sink = sink;
+}
+
 QOS_C_CALL void vga_putchar(const char c)
 {
 	qos::uart::put(c);	// a copy on the serial port (nothing until uart::init() found one)
+	if (const auto sink = vga_sink; sink != nullptr) {
+		sink(std::string_view{&c, 1});
+		return;
+	}
 	auto cursor = vga_cursor;
 
 	switch (c) {
@@ -92,6 +104,13 @@ QOS_C_CALL void vga_println(const char *str)
 
 QOS_CALL void vga_print(const std::string_view str)
 {
+	if (const auto sink = vga_sink; sink != nullptr) {
+		for (const char c : str) {
+			qos::uart::put(c);
+		}
+		sink(str);	// in one piece
+		return;
+	}
 	for (const char c : str) {
 		vga_putchar(c);
 	}

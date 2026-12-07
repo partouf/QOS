@@ -46,4 +46,17 @@ QOS_CALL void release_after_halt_line(bool taken);
 // Whether the processor that calls it holds a Line
 QOS_CALL bool is_held_here();
 
+// Hand the screen to the module channels' terminals (qos/modules/channels.h),
+// once the modules are there: what is on the screen becomes terminal 0's
+// first lines, and QKernel's output goes to terminal 0 from then on (still
+// also to the serial port). Without channels the screen stays QKernel's.
+// From a halt line on, QKernel writes to the screen itself again.
+QOS_CALL void attach_terminals();
+
+// For the keyboard driver: Alt+F1 .. Alt+F4, Shift+PageUp / PageDown
+// (nothing before attach_terminals)
+QOS_CALL void switch_terminal(std::uint32_t terminal);
+QOS_CALL std::uint32_t shown_terminal();	// 0 before attach_terminals
+QOS_CALL void scroll_terminal(std::int32_t lines);
+
 } // namespace qos::screen

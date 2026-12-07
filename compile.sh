@@ -1,6 +1,5 @@
 #!/bin/sh
-# Build Output/qos.img (and Output/floppy.img, padded to 1.44MB for QEMU):
-# the full build. To rebuild only some modules, programs or QKernel and put
+# Build Output/qos.img: the full build. To rebuild only some modules, programs or QKernel and put
 # them into the existing images, use build.sh (see CLAUDE.md, "Which
 # build"). The build functions and the lists of parts are in
 # tools/build_lib.sh.
@@ -125,21 +124,25 @@ for data_file in $DATA_FILES; do
 done
 qosfs_run Output/qos.img check
 
-if [ "$(wc -c < Output/qos.img)" -gt 1474560 ]; then
-	echo "error: Output/qos.img is larger than a 1.44MB floppy" >&2
-	exit 1
-fi
-cp Output/qos.img Output/floppy.img
-truncate -s 1474560 Output/floppy.img
-
-# The shared libraries the ports installed (./ports.sh) into lib/: after
-# the copy, so qos.img may grow past a floppy (floppy.img takes those
-# that fit)
+# The shared libraries the ports installed (./ports.sh) into lib/
 set -- Output/picolibc/usr/lib/*.so
 if [ -f "$1" ]; then
 	echo "Libraries"
 	put_libraries "$@"
 fi
+
+# The programs of the ports built with --programs (Output/NAME.prt, kept
+# by ./ports.sh --programs) into bin/
+for recipe in ports/*.sh; do
+	for pair in $(sed -n 's/^PORT_PROGRAMS="\(.*\)"/\1/p' "$recipe"); do
+		name=${pair#*:}
+		if [ -f "Output/$name.prt" ]; then
+			echo "  bin/$name:"
+			image_put Output/qos.img "bin/$name" "$name" -x --grow
+		fi
+	done
+done
+keep_room
 
 # The reference copy of a full build: tests that change the images (disk
 # writes) or break them start again from it (cp Output/reference/*.img
@@ -147,6 +150,6 @@ fi
 # test code in it doesn't replace it: TEST_BUILD=1 ./compile.sh
 if [ -z "$TEST_BUILD" ]; then
 	mkdir -p Output/reference
-	cp Output/qos.img Output/floppy.img Output/reference/
-	echo "reference: Output/reference/qos.img, floppy.img"
+	cp Output/qos.img Output/reference/
+	echo "reference: Output/reference/qos.img"
 fi

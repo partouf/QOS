@@ -9,8 +9,8 @@
 #   ./build.sh data           the files in etc (Src/motd.txt, Src/fstest.dat)
 #
 # Each part is built as compile.sh builds it and put into Output/qos.img
-# (made longer if needed) and Output/floppy.img (1.44MB, no longer) with
-# qosfs, in place if it fits, otherwise in free sectors. Needs a full build
+# (made longer if needed) with qosfs, in place if it fits, otherwise in
+# free sectors. Needs a full build
 # first (the images, the import libraries). Changes to anything else
 # (stage 1 or 2, the boot sector, Src/cpp/common, qos/abi, the build
 # scripts, ...) need ./compile.sh: see CLAUDE.md, "Which build".
@@ -26,23 +26,20 @@ if [ $# -eq 0 ]; then
 	sed -n '2,/^set -e/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
 	exit 2
 fi
-for image in Output/qos.img Output/floppy.img; do
-	if [ ! -f "$image" ]; then
-		echo "error: no $image: run ./compile.sh once first" >&2
-		exit 1
-	fi
-done
+if [ ! -f Output/qos.img ]; then
+	echo "error: no Output/qos.img: run ./compile.sh once first" >&2
+	exit 1
+fi
 
 # A partial build doesn't replace Output/compile_commands.json
 COMPILE_DB=Output/obj/build_sh_commands.part
 : > "$COMPILE_DB"
 check_layering
 
-# put_both PATH PART [-x|--force]: into both images
-put_both() {
+# put_part PATH PART [-x|--force]: into the image
+put_part() {
 	echo "  $1:"
 	image_put Output/qos.img "$1" "$2" ${3:+"$3"} --grow
-	image_put Output/floppy.img "$1" "$2" ${3:+"$3"}
 }
 
 # exports_of NAME: the symbols of Output/libNAME.so (empty if none yet)
@@ -78,23 +75,23 @@ for part in $parts; do
 			exit 1
 		fi
 		# A core file: --force. Stage 2 finds it by name, so it may move.
-		put_both QKernel qkernel --force
+		put_part QKernel qkernel --force
 	elif [ "$part" = data ]; then
 		echo Data files
 		build_data
 		for data_file in $DATA_FILES; do
-			put_both "etc/$data_file" "$data_file"
+			put_part "etc/$data_file" "$data_file"
 		done
 	elif [ -d "Src/modules/$part" ]; then
 		echo "Module $part"
 		before=$(exports_of "$part")
 		build_module "$part"
 		[ "$before" = "$(exports_of "$part")" ] || CHANGED_EXPORTS="$CHANGED_EXPORTS $part"
-		put_both "mods/$part" "$part"
+		put_part "mods/$part" "$part"
 	elif [ -d "Src/user/$part" ]; then
 		echo "Program $part"
 		build_program "$part"
-		put_both "bin/$(program_file "$part")" "$part" -x
+		put_part "bin/$(program_file "$part")" "$part" -x
 	else
 		echo "error: $part is no module (Src/modules/$part), program (Src/user/$part), kernel, data, modules or programs" >&2
 		exit 1
@@ -103,7 +100,6 @@ done
 
 echo Check
 qosfs_run Output/qos.img check
-qosfs_run Output/floppy.img check
 
 if [ -n "$CHANGED_EXPORTS" ]; then
 	echo

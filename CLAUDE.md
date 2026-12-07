@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-QOS is a hobby x86 operating system (c. 2004, originally all NASM), now mostly freestanding C++26. It boots as an IDE disk (the 1.44MB image `Output/floppy.img`; booting it as a floppy is no longer supported): boot sector and stage 1 in NASM, stage 2 (C++, protected mode, loads QKernel and the modules `ata` and `fs` through the BIOS), then QKernel at 1MB, which loads the other modules and the programs from the disk through `fs` (so only an IDE boot has programs): paging, ring 3 programs (ELF, hosted C++ with QOS's own runtime and picolibc as the C library), ring 0 modules (relocatable ELF, exports called by programs and other modules), events, the APIC with a timer and the keyboard. Some comments and strings are in Dutch.
+QOS is a hobby x86 operating system (c. 2004, originally all NASM), now mostly freestanding C++26. It boots as an IDE disk (the image `Output/qos.img`): boot sector and stage 1 in NASM, stage 2 (C++, protected mode, loads QKernel and the modules `ata` and `fs` through the BIOS), then QKernel at 1MB, which loads the other modules and the programs from the disk through `fs`: paging, ring 3 programs (ELF, hosted C++ with QOS's own runtime and picolibc as the C library), ring 0 modules (relocatable ELF, exports called by programs and other modules), events, the APIC with a timer and the keyboard. Some comments and strings are in Dutch.
 
 Reference documentation, read the part you work on:
 
@@ -29,7 +29,7 @@ Skills (`.claude/skills/`): `qos-test` (test a change, debug an exception), `qos
 
 ## Build
 
-`./compile.sh` builds everything (about 50 s) into `Output/qos.img` and `Output/floppy.img` (the same, padded to 1.44MB). `./build.sh PART...` rebuilds single parts and puts them into both images with `qosfs`. QKernel pages with PAE and NX by default; `QOS_PAE=0` in front of either builds it with classic paging (`qos/kernel/paging.h`); give it to every build of that image. Both share `tools/build_lib.sh` (build functions; the lists `MODULES`, `PROGRAMS`, `DATA_FILES`, `KERNEL_MODULES`). `./clean.sh` removes `Output/`. `./ports.sh NAME` downloads and builds a third-party library (`ports/NAME.sh`, e.g. zlib) into the programs' sysroot, on request only (`Docs/Build.md`, "Ports"). There are no tests and no linter; `compile.bat` is the 2004 version and no longer works.
+`./compile.sh` builds everything (about 50 s) into `Output/qos.img`. `./build.sh PART...` rebuilds single parts and puts them into the image with `qosfs`. QKernel pages with PAE and NX by default; `QOS_PAE=0` in front of either builds it with classic paging (`qos/kernel/paging.h`); give it to every build of that image. Both share `tools/build_lib.sh` (build functions; the lists `MODULES`, `PROGRAMS`, `DATA_FILES`, `KERNEL_MODULES`). `./clean.sh` removes `Output/`. `./ports.sh NAME` downloads and builds a third-party library (`ports/NAME.sh`, e.g. zlib) into the programs' sysroot, on request only (`Docs/Build.md`, "Ports"). There are no tests and no linter; `compile.bat` is the 2004 version and no longer works.
 
 Tools: `nasm` is not on `PATH` (default `/opt/compiler-explorer/nasm-2.16.01/bin/nasm`); `g++` is gcc 16.2 from `/opt/compiler-explorer/gcc-16.2.0`; programs are built with CMake and Ninja (`cmake/`, in `Output/cmake`), their C library picolibc with Meson (`MESON=`, else `meson`, else `uvx meson`). The host tool `qosfs` (`tools/qosfs/`, written separately: don't change it) is not built by the scripts: `cmake -S tools/qosfs -B Output/qosfs -G Ninja && cmake --build Output/qosfs` (again after `./clean.sh`), or `QOSFS=path`. Override tools with `NASM=`, `CXX=`, `LD=`, ...
 
@@ -57,7 +57,7 @@ Tools: `nasm` is not on `PATH` (default `/opt/compiler-explorer/nasm-2.16.01/bin
 
 ## Running
 
-`./run.sh` boots `Output/floppy.img` as an IDE disk in QEMU with KVM, the host's CPU (`-cpu host`: RDSEED/RDRAND for `getentropy`; `CPU=model` for another) and 4 processors (`SMP=1` for one: then no program runs, since programs only run on the APs); `--floppy` boots it as a floppy (unsupported: no modules but `ata`, no programs), `--headless FILE` boots without a window, waits `WAIT` seconds, saves a screenshot and quits (`KEYS="h i ret"` types keys first), `IMG=path` boots another image, `--gdb` waits for gdb. COM1 goes to `serial.log` (everything on the screen from stage 2 on): read it to check a run. The expected output and the rest: `Docs/Running.md`. Under KVM, `-cpu` only changes CPUID, and QEMU's TCG doesn't check segment limits.
+`./run.sh` boots `Output/qos.img` as an IDE disk in QEMU with KVM, the host's CPU (`-cpu host`: RDSEED/RDRAND for `getentropy`; `CPU=model` for another) and 4 processors (`SMP=1` for one: then no program runs, since programs only run on the APs); `--headless FILE` boots without a window, waits `WAIT` seconds, saves a screenshot and quits (`KEYS="h i ret"` types keys first), `IMG=path` boots another image, `--gdb` waits for gdb. COM1 goes to `serial.log` (everything on the screen from stage 2 on): read it to check a run. The expected output and the rest: `Docs/Running.md`. Under KVM, `-cpu` only changes CPUID, and QEMU's TCG doesn't check segment limits.
 
 ## Rules
 

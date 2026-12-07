@@ -40,3 +40,10 @@ QOS_C_CALL void vga_scroll();
 
 // Move the blinking hardware cursor to vga_cursor
 QOS_C_CALL void vga_set_hwcursor();
+
+// Where the text goes instead of video memory (it still goes to the serial
+// port first): QKernel hands the screen to the module channels' terminals
+// (qos/kernel/screen.h, attach_terminals); nullptr (stage 2, and from a
+// halt line on): video memory
+using VgaSink = void (*)(std::string_view text);
+QOS_CALL void vga_set_sink(VgaSink sink);

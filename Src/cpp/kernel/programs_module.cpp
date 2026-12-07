@@ -42,7 +42,7 @@ std::int32_t unpack(const std::span<const char> packed, std::string_view *views,
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<programs::current>("current", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::uint32_t, std::string_view,
-		std::span<const char>, std::span<const char>, bool)>(programs::run)>("run", qos::module_api::MODULES_ONLY),
+		std::span<const char>, std::span<const char>, std::uint32_t)>(programs::run)>("run", qos::module_api::MODULES_ONLY),
 };
 
 constexpr qos::module_api::ModuleInfo INFO{
@@ -54,7 +54,7 @@ std::uint32_t topic = qos::events::NONE;
 } // namespace programs::detail
 
 std::uint32_t programs::run(const std::uint32_t if_no_free_core, const std::string_view name,
-	const std::span<const char> arguments, const std::span<const char> redirect, const bool append)
+	const std::span<const char> arguments, const std::span<const char> redirect, const std::uint32_t streams)
 {
 	if (if_no_free_core != static_cast<std::uint32_t>(IfNoFreeCore::DONT_RUN)
 		&& if_no_free_core != static_cast<std::uint32_t>(IfNoFreeCore::WAIT)) {
@@ -67,12 +67,13 @@ std::uint32_t programs::run(const std::uint32_t if_no_free_core, const std::stri
 	if (argument_count < 0 || (path_count != 0 && path_count != 3)) {
 		return FAILED;
 	}
-	qos::programs::Redirect streams;
+	qos::programs::Redirect redirect_to;
 	if (path_count == 3) {
-		streams = qos::programs::Redirect{paths[0], paths[1], paths[2], append};
+		redirect_to = qos::programs::Redirect{paths[0], paths[1], paths[2], (streams & APPEND) != 0};
 	}
+	redirect_to.terminal = streams & TERMINAL_BITS;
 	const auto code = qos::programs::run(static_cast<IfNoFreeCore>(if_no_free_core), name,
-		std::span<const std::string_view>{argument_views, static_cast<std::uint32_t>(argument_count)}, streams);
+		std::span<const std::string_view>{argument_views, static_cast<std::uint32_t>(argument_count)}, redirect_to);
 	return code == qos::syscall::ERROR ? FAILED : code;
 }
 

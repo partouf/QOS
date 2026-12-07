@@ -36,15 +36,22 @@ void print_line(const Pieces... pieces)
 // false (and why printed) if one can't be connected
 bool connect_channels(const std::string_view name, const program::Program &program, const Redirect &redirect)
 {
-	if (redirect.in.empty() && redirect.out.empty() && redirect.err.empty()) {
+	if (redirect.in.empty() && redirect.out.empty() && redirect.err.empty() && redirect.terminal == ::programs::NO_TERMINAL) {
 		return true;
 	}
 	const auto connect_file = reinterpret_cast<decltype(channels::connect_file) *>(symbols::function(
 		symbols::lookup("_ZN8channels12connect_fileEjjSt17basic_string_viewIcSt11char_traitsIcEEb"sv)));
+	const auto attach_terminal = reinterpret_cast<decltype(channels::attach_terminal) *>(symbols::function(
+		symbols::lookup("_ZN8channels15attach_terminalEjjj"sv)));
 	const std::string_view paths[channels::COUNT] = {redirect.in, redirect.out, redirect.err};
 	constexpr std::string_view CHANNEL_NAMES[channels::COUNT] = {"in"sv, "out"sv, "err"sv};
 	for (std::uint32_t channel = 0; channel < channels::COUNT; ++channel) {
 		if (paths[channel].empty()) {
+			if (redirect.terminal != ::programs::NO_TERMINAL
+				&& (attach_terminal == nullptr || !attach_terminal(program.number, channel, redirect.terminal))) {
+				print_line(name, ": can't lead "sv, CHANNEL_NAMES[channel], " to its terminal"sv);
+				return false;
+			}
 			continue;
 		}
 		if (connect_file == nullptr || !connect_file(program.number, channel, paths[channel], redirect.append)) {

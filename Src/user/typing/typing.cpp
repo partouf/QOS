@@ -122,7 +122,7 @@ using namespace typing::detail;
 int main()
 {
 	auto keys = qos::runtime::Topic::find(keyboard::TOPIC);
-	if (!keys || !keys.subscribe()) {
+	if (!keys || !keys.subscribe(0)) {	// what is typed on terminal 0, where its output goes
 		qos::runtime::println(qos::runtime::stream::err(), "typing: no keyboard");
 		return 1;
 	}

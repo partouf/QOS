@@ -8,8 +8,9 @@
 // writes and reads its own (programs use qos::runtime::stream::out(), err() and
 // in(), qos/runtime/stream.h, which call write() and read()). Where a channel leads
 // is decided by whoever starts the program, before it runs
-// (connect_console, connect_file; modules and QKernel only): by default
-// OUT and ERR go to the screen and IN gives nothing (no keyboard yet).
+// (connect_console, attach_terminal, connect_file; modules and QKernel
+// only): by default OUT and ERR go to terminal 0 and IN gives nothing (no
+// keyboard yet).
 // What goes to the screen also goes to the serial port, as all screen
 // output does (in QEMU ./run.sh writes it to serial.log); what goes to a
 // file doesn't. A
@@ -51,5 +52,43 @@ bool connect_console(std::uint32_t program, std::uint32_t channel);
 // apply). False if the file doesn't exist, the path is longer than
 // 64 characters, or the table is full. Modules only.
 bool connect_file(std::uint32_t program, std::uint32_t channel, std::string_view path, bool append);
+
+// The terminals: TERMINALS texts (the last MAX_LINES lines each, as
+// written), one of them shown on the screen (Alt+F1 .. Alt+F4). Terminal 0
+// gets QKernel's own output and the programs' by default; attach_terminal
+// sends a program's channel to another one.
+constexpr std::uint32_t TERMINALS = 4;
+
+// channels::attach_terminal(program, channel, terminal) -> whether that
+// program's channel now leads to the terminal: OUT and ERR are written
+// there (terminal 0 also to the serial port), IN reads what is typed while
+// the terminal is shown, a line at a time (echoed; Backspace corrects,
+// Enter ends it), waiting for one. Modules only.
+bool attach_terminal(std::uint32_t program, std::uint32_t channel, std::uint32_t terminal);
+
+// channels::show(terminal) -> whether the screen now shows that terminal
+// (false before take_screen). QKernel's keyboard driver calls it for
+// Alt+F1 .. Alt+F4. Modules only.
+bool show(std::uint32_t terminal);
+
+// channels::shown() -> the terminal on the screen (0 before take_screen);
+// QKernel's keyboard driver gives it as the key of every keyboard event.
+// Modules only.
+std::uint32_t shown();
+
+// channels::scroll(lines): the shown terminal's view lines further back
+// (negative: forward, towards its newest line, where it follows what is
+// written again). QKernel's keyboard driver calls it for Shift+PageUp and
+// Shift+PageDown. Modules only.
+void scroll(std::int32_t lines);
+
+// For QKernel, once the modules are there (qos/kernel/screen.h):
+// channels::take_screen(cursor) makes what is on the screen terminal 0's
+// first lines (cursor: where QKernel's next character would go, row * 80
+// + column) and draws from then on; channels::console_write(text) adds
+// QKernel's output to terminal 0 (QKernel also sends it to the serial
+// port). Modules only.
+void take_screen(std::uint32_t cursor);
+void console_write(std::string_view text);
 
 } // namespace channels

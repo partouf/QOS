@@ -1,14 +1,11 @@
 #!/bin/sh
-# Boot Output/floppy.img as an IDE hard disk (primary master, boot drive
+# Boot Output/qos.img as an IDE hard disk (primary master, boot drive
 # 0x80) in QEMU with KVM (the real CPU, so segment limits and descriptor
 # checks are enforced, unlike QEMU's default emulator). QKernel loads its
 # modules and the programs from that disk (the module ata, then fs).
 #
-# usage: ./run.sh [--build] [--floppy] [--scratch] [--serial FILE] [--headless FILE] [--gdb] [-- QEMU ARGS...]
+# usage: ./run.sh [--build] [--scratch] [--serial FILE] [--headless FILE] [--gdb] [-- QEMU ARGS...]
 #   --build          run compile.sh first
-#   --floppy         boot it as a floppy instead (no longer supported: QKernel
-#                    starts, but has no disk to load modules and programs from)
-#   --ide            the default; accepted for older command lines
 #   --scratch        attach Output/scratch.img (1MB, made empty if missing)
 #                    as IDE primary slave: a disk to test writing on
 #                    (ata disk 1), so the boot disk is never written
@@ -43,7 +40,6 @@ WAIT=${WAIT:-3}
 SMP=${SMP:-4}
 
 build=0
-ide=1
 scratch=0
 serial=""
 headless=""
@@ -51,8 +47,6 @@ gdb=0
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--build)    build=1; shift ;;
-	--ide)      ide=1; shift ;;
-	--floppy)   ide=0; shift ;;
 	--scratch)  scratch=1; shift ;;
 	--serial)   serial=$2; shift 2 ;;
 	--headless) headless=$2; shift 2 ;;
@@ -69,7 +63,7 @@ done
 [ -n "$serial" ] && serial=$(realpath -m "$serial")
 
 cd "$(dirname "$0")"
-IMG=${IMG:-Output/floppy.img}
+IMG=${IMG:-Output/qos.img}
 
 if [ $build -eq 1 ]; then
 	./compile.sh
@@ -98,11 +92,7 @@ for var in GTK_PATH GTK_EXE_PREFIX GTK_IM_MODULE_FILE GIO_MODULE_DIR \
 	esac
 done
 
-if [ $ide -eq 1 ]; then
-	set -- -drive "file=$IMG,format=raw,if=ide" -boot c "$@"
-else
-	set -- -drive "file=$IMG,format=raw,if=floppy" -boot a "$@"
-fi
+set -- -drive "file=$IMG,format=raw,if=ide" -boot c "$@"
 if [ -n "$FAT" ]; then
 	if [ $scratch -eq 1 ]; then
 		echo "FAT= and --scratch both want IDE primary slave" >&2

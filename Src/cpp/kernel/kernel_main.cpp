@@ -358,6 +358,7 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 		vga_println("memory: exports not registered"sv);
 	}
 	install_modules();
+	qos::screen::attach_terminals();	// the module channels' terminals take the screen
 	print_disks();
 	run_startup();
 	const qos::screen::Line line;	// the programs it started print meanwhile

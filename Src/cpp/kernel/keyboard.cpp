@@ -2,6 +2,7 @@
 #include "qos/kernel/keyboard.h"
 #include "qos/kernel/apic.h"
 #include "qos/kernel/events.h"
+#include "qos/kernel/screen.h"
 #include "qos/modules/keyboard.h"
 #include "qos/io.h"
 
@@ -21,6 +22,11 @@ constexpr std::uint8_t LEFT_SHIFT = 0x2A;
 constexpr std::uint8_t RIGHT_SHIFT = 0x36;
 constexpr std::uint8_t CTRL = 0x1D;	// left; E0 1D is right
 constexpr std::uint8_t ALT = 0x38;	// left; E0 38 is right (AltGr)
+constexpr std::uint8_t F1 = 0x3B;	// F2 .. F4 follow
+constexpr std::uint8_t PAGE_UP = 0x49;	// E0
+constexpr std::uint8_t PAGE_DOWN = 0x51;	// E0
+constexpr std::uint8_t TERMINALS = 4;	// channels::TERMINALS
+constexpr std::int32_t SCROLL_LINES = 12;	// half a screen
 
 // Set 1 make codes 0x00-0x39 (US layout); 0: no character
 constexpr char PLAIN[0x3A] = {
@@ -64,7 +70,9 @@ std::uint64_t modifiers_and_tick()
 
 void publish(const std::uint32_t kind, const std::uint64_t data0)
 {
-	qos::events::publish(qos::events::RING0, ::events::Event{topic, kind, 0, 0, {data0, modifiers_and_tick()}});
+	// key: the terminal shown, which the key is for
+	qos::events::publish(qos::events::RING0,
+		::events::Event{topic, kind, screen::shown_terminal(), 0, {data0, modifiers_and_tick()}});
 }
 
 } // namespace qos::keyboard::detail
@@ -106,6 +114,15 @@ QOS_CALL void handle_interrupt()
 	const bool repeat = is_down(key, extended);
 	down[key + (extended ? 128 : 0)] = true;
 	publish(::keyboard::KEY_DOWN, key | flags | (repeat ? ::keyboard::REPEAT : 0));
+	// the terminals (the module channels): Alt+F1 .. Alt+F4 shows one,
+	// Shift+PageUp / PageDown scrolls the shown one by half a screen
+	const bool alt = is_down(ALT, false) || is_down(ALT, true);
+	const bool shift = is_down(LEFT_SHIFT, false) || is_down(RIGHT_SHIFT, false);
+	if (alt && !extended && key >= F1 && key < F1 + TERMINALS) {
+		screen::switch_terminal(key - F1);
+	} else if (shift && extended && (key == PAGE_UP || key == PAGE_DOWN)) {
+		screen::scroll_terminal(key == PAGE_UP ? SCROLL_LINES : -SCROLL_LINES);
+	}
 	if (extended || key >= sizeof(PLAIN)) {
 		return;	// arrows, keypad Enter, F-keys, ...: no character yet
 	}
