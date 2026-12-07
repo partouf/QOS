@@ -76,9 +76,10 @@ QOS_CALL Cpu &get(std::uint32_t number);
 //       qos::cpu::run_on(*core, function, &data);	// data must live until function is done with it
 //   }
 //
-// sharing (Docs/Cooperative.md): OWN_CORE only a core that isn't shared;
-// ALLOWED a shared core first, then one that isn't (keeping those for the
-// programs that need one); ONLY a shared core.
+// sharing (Docs/Cooperative.md): only cores that aren't shared are claimed
+// (OWN_CORE, ALLOWED); a shared core runs qos::tasks's scheduler for good
+// and takes programs as tasks (programs::run does that first for ALLOWED
+// and ONLY), so ONLY gets nullptr.
 QOS_CALL Cpu *claim_idle(::programs::Sharing sharing);
 
 // Like claim_idle(), but waits (interrupts on, sti; hlt) until an AP is
@@ -90,8 +91,9 @@ QOS_CALL Cpu *claim_idle_waiting(::programs::Sharing sharing);
 QOS_CALL bool could_take(::programs::Sharing sharing);
 
 // Make AP number cpu shared (before programs run there; the module
-// startup decides, through cpus::share) and print a line saying so; false
-// for the BSP or a core that doesn't run
+// startup decides, through cpus::share): it runs qos::tasks::serve_shared
+// from then on; prints a line saying so. False for the BSP, a core that
+// doesn't run or is busy, or one shared already
 QOS_CALL bool share(std::uint32_t cpu);
 
 // Whether core number cpu is shared (false past the table)

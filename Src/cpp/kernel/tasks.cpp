@@ -1,0 +1,277 @@
+// Tasks on shared cores (see qos/kernel/tasks.h, Docs/Cooperative.md)
+#include "qos/kernel/tasks.h"
+#include "qos/kernel/apic.h"
+#include "qos/kernel/gdt.h"
+#include "qos/kernel/program.h"
+#include "qos/kernel/stacks.h"
+#include "qos/kernel/usermode.h"
+#include "qos/spinlock.h"
+
+#include <atomic>
+#include <cstdint>
+
+// Internal to this file
+namespace qos::tasks::detail {
+
+constexpr std::uint32_t BASE_STACK_PAGES = 2;
+constexpr std::uint32_t KERNEL_STACK_PAGES = 4;	// as usermode's
+constexpr std::uint32_t NONE = 0xFFFFFFFF;
+constexpr std::uint32_t FIRST_EFLAGS = 0x2;	// bit 1 is always 1; interrupts off
+constexpr std::uint32_t X87_STATE_BYTES = 108;	// fnsave's
+
+enum class TaskState : std::uint8_t {
+	FREE,
+	TAKEN,		// add() is setting it up
+	READY,		// added, or switched out: runs at its turn
+	ENDED,		// its function returned and the core left its stacks: free_ended() (the BSP) frees them
+};
+
+struct Task {
+	TaskState state;	// FREE -> READY by add() (lock held), the rest on the core
+	cpu::WorkFunction function;
+	void *argument;
+	stacks::Stack base;	// where function runs
+	stacks::Stack kernel;	// system calls from ring 3 (TSS esp0)
+	std::uint32_t esp;	// saved by switch_stack
+	std::uint32_t cr3;
+	std::uint32_t return_esp;	// usermode's (0: not in ring 3)
+	program::Program *program;	// program::current while it runs
+	bool has_x87_state;	// x87 saved (else fninit when it starts)
+	bool finished;		// its function returned (set on its own stack, read by the scheduler)
+	std::uint8_t x87[X87_STATE_BYTES];
+};
+
+struct SharedCore {
+	SpinLock lock;		// the tasks' states (add() on the BSP, the scheduler)
+	Task tasks[MAX_TASKS];
+	std::uint32_t current;	// index of the running task, NONE in the scheduler (only on the core)
+	std::uint32_t last;	// the one that ran last (round robin)
+	std::uint32_t scheduler_esp;
+};
+
+constinit SharedCore cores[cpu::MAX_CPUS] = {};	// constant-initialised: no global constructors in QKernel
+
+// Saves EFLAGS and the callee-saved registers on this stack and ESP in
+// *save, then continues on the stack next (pushed the same way, or a new
+// task's first frame): returns there. Interrupts off. (regparm: save in
+// EAX, next in EDX.)
+[[gnu::naked]] QOS_CALL void switch_stack(std::uint32_t *, std::uint32_t)
+{
+	asm volatile(
+		"pushfd\n\t"
+		"push ebp\n\t"
+		"push ebx\n\t"
+		"push esi\n\t"
+		"push edi\n\t"
+		"mov [eax], esp\n\t"
+		"mov esp, edx\n\t"
+		"pop edi\n\t"
+		"pop esi\n\t"
+		"pop ebx\n\t"
+		"pop ebp\n\t"
+		"popfd\n\t"
+		"ret");
+}
+
+std::uint32_t read_cr3()
+{
+	std::uint32_t value;
+	asm volatile("mov %0, cr3" : "=r"(value));
+	return value;
+}
+
+void write_cr3(const std::uint32_t value)
+{
+	asm volatile("mov cr3, %0" : : "r"(value) : "memory");
+}
+
+std::atomic_ref<TaskState> state_of(Task &task)
+{
+	return std::atomic_ref<TaskState>{task.state};
+}
+
+SharedCore &this_core()
+{
+	return cores[cpu::current()->number];
+}
+
+// Where a new task starts (switch_stack returns here on its first turn): run
+// its function, then end
+[[noreturn]] void task_start()
+{
+	auto &core = this_core();
+	auto &task = core.tasks[core.current];
+	task.function(task.argument);
+	task.finished = true;	// ENDED only once the scheduler runs on its own stack again
+	switch_stack(&task.esp, core.scheduler_esp);
+	for (;;) {	// never resumed
+		asm volatile("cli; hlt");
+	}
+}
+
+// The next ready task after last (round robin), NONE if none
+std::uint32_t next_ready(SharedCore &core)
+{
+	for (std::uint32_t step = 1; step <= MAX_TASKS; ++step) {
+		const auto index = (core.last + step) % MAX_TASKS;
+		if (state_of(core.tasks[index]).load(std::memory_order_acquire) == TaskState::READY) {
+			return index;
+		}
+	}
+	return NONE;
+}
+
+// Continue task index until it yields or ends (on the scheduler's stack)
+void run_task(SharedCore &core, const std::uint32_t cpu, const std::uint32_t index)
+{
+	auto &task = core.tasks[index];
+	core.current = index;
+	core.last = index;
+	gdt::set_kernel_stack(cpu, task.kernel.top);
+	write_cr3(task.cr3);
+	usermode::swap_return(task.return_esp);
+	program::swap_running(task.program);
+	if (task.has_x87_state) {
+		asm volatile("frstor %0" : : "m"(task.x87));
+	} else {
+		asm volatile("fninit");
+	}
+	switch_stack(&core.scheduler_esp, task.esp);
+	core.current = NONE;
+	if (task.finished) {
+		state_of(task).store(TaskState::ENDED, std::memory_order_release);
+	}
+}
+
+} // namespace qos::tasks::detail
+
+using namespace qos::tasks::detail;
+
+namespace qos::tasks {
+
+QOS_CALL void serve_shared(void *argument)
+{
+	const auto &self = *static_cast<cpu::Cpu *>(argument);
+	auto &core = cores[self.number];
+	core.current = NONE;
+	for (;;) {
+		asm volatile("cli" : : : "memory");
+		const auto index = next_ready(core);
+		if (index == NONE) {
+			// nothing to run: until add() wakes it (sti takes effect after
+			// hlt has begun: a wake that came meanwhile still ends it)
+			asm volatile("sti; hlt" : : : "memory");
+			continue;
+		}
+		run_task(core, self.number, index);
+	}
+}
+
+QOS_CALL bool add(cpu::Cpu &target, const cpu::WorkFunction function, void *argument)
+{
+	auto &core = cores[target.number];
+	Task *task = nullptr;
+	{
+		const SpinLock::Hold hold{core.lock};
+		for (auto &candidate : core.tasks) {
+			if (state_of(candidate).load(std::memory_order_acquire) == TaskState::FREE) {
+				task = &candidate;
+				break;
+			}
+		}
+		if (task == nullptr) {
+			return false;
+		}
+		task->state = TaskState::TAKEN;
+	}
+	stacks::Stack base{};
+	stacks::Stack kernel{};
+	if (!stacks::allocate(BASE_STACK_PAGES, base) || !stacks::allocate(KERNEL_STACK_PAGES, kernel)) {
+		if (base.top != 0) {
+			stacks::free(base);
+		}
+		const SpinLock::Hold hold{core.lock};
+		state_of(*task).store(TaskState::FREE, std::memory_order_release);
+		return false;
+	}
+	// its first frame, as switch_stack pops it: EDI ESI EBX EBP EFLAGS, then
+	// task_start as the return address (and a return address for it, never used)
+	auto *frame = reinterpret_cast<std::uint32_t *>(base.top) - 7;
+	frame[0] = 0;
+	frame[1] = 0;
+	frame[2] = 0;
+	frame[3] = 0;
+	frame[4] = FIRST_EFLAGS;
+	frame[5] = reinterpret_cast<std::uint32_t>(&task_start);
+	frame[6] = 0;
+	{
+		const SpinLock::Hold hold{core.lock};
+		task->function = function;
+		task->argument = argument;
+		task->base = base;
+		task->kernel = kernel;
+		task->esp = reinterpret_cast<std::uint32_t>(frame);
+		task->cr3 = read_cr3();	// the kernel's address space (the BSP's now)
+		task->return_esp = 0;
+		task->program = nullptr;
+		task->has_x87_state = false;
+		task->finished = false;
+		state_of(*task).store(TaskState::READY, std::memory_order_release);
+	}
+	apic::send_ipi(target.apic_id, apic::WAKE_VECTOR);	// if it is idle in serve_shared
+	return true;
+}
+
+QOS_CALL void free_ended()
+{
+	for (auto &core : cores) {
+		for (auto &task : core.tasks) {
+			if (state_of(task).load(std::memory_order_acquire) == TaskState::ENDED) {
+				stacks::free(task.base);
+				stacks::free(task.kernel);
+				const SpinLock::Hold hold{core.lock};
+				state_of(task).store(TaskState::FREE, std::memory_order_release);
+			}
+		}
+	}
+}
+
+QOS_CALL std::uint32_t count(const cpu::Cpu &target)
+{
+	auto &core = cores[target.number];
+	std::uint32_t tasks = 0;
+	for (auto &task : core.tasks) {
+		tasks += state_of(task).load(std::memory_order_acquire) != TaskState::FREE ? 1 : 0;
+	}
+	return tasks;
+}
+
+QOS_CALL void yield()
+{
+	const auto *self = cpu::current();
+	if (self == nullptr || !self->shared) {
+		return;
+	}
+	auto &core = cores[self->number];
+	if (core.current == NONE) {
+		return;
+	}
+	bool another = false;
+	for (std::uint32_t i = 0; i < MAX_TASKS; ++i) {
+		another = another || (i != core.current
+			&& state_of(core.tasks[i]).load(std::memory_order_acquire) == TaskState::READY);
+	}
+	if (!another) {
+		return;
+	}
+	auto &task = core.tasks[core.current];
+	task.cr3 = read_cr3();
+	task.return_esp = usermode::swap_return(0);
+	task.program = program::swap_running(nullptr);
+	asm volatile("fnsave %0" : "=m"(task.x87));
+	task.has_x87_state = true;
+	switch_stack(&task.esp, core.scheduler_esp);
+	// back: run_task restored the rest
+}
+
+} // namespace qos::tasks

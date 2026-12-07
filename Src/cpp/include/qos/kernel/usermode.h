@@ -30,6 +30,10 @@ QOS_CALL bool prepare(std::uint32_t cpu);
 // exit code (or qos::syscall::ERROR if prepare() wasn't called for it)
 QOS_CALL std::uint32_t run(paging::Space space, std::uintptr_t entry, std::uintptr_t user_stack_top);
 
+// Where EXIT returns to on this processor, replaced by return_esp (for
+// qos::tasks, switching programs on a shared core); the one before
+QOS_CALL std::uint32_t swap_return(std::uint32_t return_esp);
+
 // Is a ring 3 program running on this processor (that EXIT can return from)?
 bool running();
 

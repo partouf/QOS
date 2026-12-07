@@ -284,6 +284,15 @@ QOS_CALL const Program *current()
 	return running_here();
 }
 
+QOS_CALL Program *swap_running(Program *const program)
+{
+	const SpinLock::Hold hold{running_lock};
+	auto &slot = running_here();
+	auto *const old = slot;
+	slot = program;
+	return old;
+}
+
 QOS_CALL std::uint32_t run(Program &program)
 {
 	{

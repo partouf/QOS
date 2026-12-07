@@ -1,6 +1,7 @@
 // Running a program from the disk (through the module fs), with arguments and redirected
 // standard streams (see qos/kernel/programs.h): what kernel_main and the
 // export programs::run (the module startup) use
+#include "qos/kernel/tasks.h"
 #include "qos/kernel/programs.h"
 #include "qos/kernel/files.h"
 #include "qos/kernel/cpu.h"
@@ -167,7 +168,22 @@ public:
 	}
 };
 
-// Load the program into an entry and start it on core; its number or ERROR
+// The shared core with the fewest tasks and room for one more, nullptr if none
+cpu::Cpu *least_busy_shared()
+{
+	cpu::Cpu *best = nullptr;
+	for (std::uint32_t i = 1; i < cpu::count(); ++i) {
+		auto &core = cpu::get(i);
+		if (core.shared && core.state == cpu::State::RUNNING && tasks::count(core) < tasks::MAX_TASKS
+			&& (best == nullptr || tasks::count(core) < tasks::count(*best))) {
+			best = &core;
+		}
+	}
+	return best;
+}
+
+// Load the program into an entry and start it on core (as a task on a
+// shared one, else as its work); its number or ERROR
 std::uint32_t load_and_start(cpu::Cpu &core, const std::string_view name, const program::Files &files,
 	const std::span<const std::string_view> arguments, const Redirect &redirect)
 {
@@ -218,7 +234,16 @@ std::uint32_t load_and_start(cpu::Cpu &core, const std::string_view name, const 
 		vga_putchar('\n');
 	}
 	const auto number = entry->program.number;	// before run_on: the entry belongs to the AP from then on
-	cpu::run_on(core, run_on_this_core, entry);
+	if (core.shared) {
+		if (!tasks::add(core, run_on_this_core, entry)) {
+			print_line(name, ": no room on its shared processor"sv);
+			program::unload(entry->program);
+			state_of(*entry).store(ProgramState::FREE, std::memory_order_release);
+			return syscall::ERROR;
+		}
+	} else {
+		cpu::run_on(core, run_on_this_core, entry);
+	}
 	return number;
 }
 
@@ -241,13 +266,20 @@ QOS_CALL std::uint32_t run(const ::programs::IfNoFreeCore if_no_free_core, const
 		run_detail::print_line(name, ": not executable"sv);
 		return syscall::ERROR;
 	}
-	auto *core = if_no_free_core == ::programs::IfNoFreeCore::WAIT ? cpu::claim_idle_waiting(redirect.sharing)
-		: cpu::claim_idle(redirect.sharing);
+	tasks::free_ended();
+	// a program that allows sharing goes to a shared core first, as a task
+	auto *core = redirect.sharing != ::programs::Sharing::OWN_CORE ? run_detail::least_busy_shared() : nullptr;
+	if (core == nullptr && redirect.sharing != ::programs::Sharing::ONLY) {
+		core = if_no_free_core == ::programs::IfNoFreeCore::WAIT ? cpu::claim_idle_waiting(redirect.sharing)
+			: cpu::claim_idle(redirect.sharing);
+	}
 	run_detail::free_ended_programs();	// after the claim: also the one that just left core
 	if (core == nullptr) {
 		run_detail::print_line(name, cpu::ap_count() == 0
 			? ": no processor runs programs (only the boot processor)"sv
-			: !cpu::could_take(redirect.sharing) && redirect.sharing == ::programs::Sharing::ONLY
+			: redirect.sharing == ::programs::Sharing::ONLY && cpu::could_take(redirect.sharing)
+			? ": its shared processors are full"sv
+			: redirect.sharing == ::programs::Sharing::ONLY
 			? ": no shared processor (it runs only on one)"sv
 			: !cpu::could_take(redirect.sharing)
 			? ": no processor of its own (they are shared, and it doesn't allow sharing)"sv
@@ -256,7 +288,7 @@ QOS_CALL std::uint32_t run(const ::programs::IfNoFreeCore if_no_free_core, const
 	}
 	const run_detail::DiskFiles files;	// read straight into the program's pages
 	const auto number = run_detail::load_and_start(*core, name, files, arguments, redirect);
-	if (number == syscall::ERROR) {
+	if (number == syscall::ERROR && !core->shared) {
 		cpu::release(*core);
 	}
 	return number;

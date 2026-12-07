@@ -30,6 +30,9 @@
 //                clock_gettime)
 //   PROGRAM      -> EAX = the calling program's number (1, 2, ...; never
 //                reused: qos/modules/programs.h), the C library's getpid
+//   YIELD        -> EAX = 0: give the core to the next program on it, if
+//                it is a shared core with another (Docs/Cooperative.md);
+//                else returns at once (the C library's sched_yield)
 //
 // Events (qos/modules/events.h, kernel side qos/kernel/events.h), always on the
 // program's own mailbox (made the first time it is needed, removed with
@@ -92,6 +95,7 @@ enum Number : std::uint32_t {
 	LIMITS = 10,
 	CLOCK = 11,
 	PROGRAM = 12,
+	YIELD = 13,
 
 	DEBUG_FIRST = 0xDEB00000,	// debug calls from here on
 	DEBUG_PRINT = DEBUG_FIRST,

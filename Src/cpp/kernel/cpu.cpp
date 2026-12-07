@@ -2,6 +2,7 @@
 #include "qos/kernel/cpu.h"
 #include "qos/kernel/apic.h"
 #include "qos/kernel/screen.h"
+#include "qos/kernel/tasks.h"
 #include "qos/spinlock.h"
 #include "qos/vga.h"
 
@@ -103,16 +104,14 @@ QOS_CALL Cpu &get(const std::uint32_t number)
 
 QOS_CALL Cpu *claim_idle(const ::programs::Sharing sharing)
 {
-	// the shared cores first (pass 0), then the others (pass 1): a program
-	// that may go either way leaves the others to those that need them
-	for (std::uint32_t pass = 0; pass < 2; ++pass) {
-		const bool want_shared = pass == 0;
-		for (std::uint32_t i = 1; i < used; ++i) {	// 0 is the BSP: never work
-			auto expected = WorkState::IDLE;
-			if (cpus[i].state == State::RUNNING && cpus[i].shared == want_shared && fits(cpus[i], sharing)
-				&& work_state(cpus[i]).compare_exchange_strong(expected, WorkState::CLAIMED, std::memory_order_acquire)) {
-				return &cpus[i];
-			}
+	if (sharing == ::programs::Sharing::ONLY) {
+		return nullptr;	// shared cores take programs as tasks (qos::tasks::add), never claimed
+	}
+	for (std::uint32_t i = 1; i < used; ++i) {	// 0 is the BSP: never work
+		auto expected = WorkState::IDLE;
+		if (cpus[i].state == State::RUNNING && !cpus[i].shared
+			&& work_state(cpus[i]).compare_exchange_strong(expected, WorkState::CLAIMED, std::memory_order_acquire)) {
+			return &cpus[i];
 		}
 	}
 	return nullptr;
@@ -242,7 +241,13 @@ QOS_CALL bool share(const std::uint32_t cpu)
 	if (cpu == 0 || cpu >= used || cpus[cpu].state != State::RUNNING) {
 		return false;
 	}
+	auto expected = WorkState::IDLE;
+	if (cpus[cpu].shared
+		|| !work_state(cpus[cpu]).compare_exchange_strong(expected, WorkState::CLAIMED, std::memory_order_acquire)) {
+		return false;	// shared already, or busy: only before programs run there
+	}
 	cpus[cpu].shared = true;
+	run_on(cpus[cpu], tasks::serve_shared, &cpus[cpu]);	// for good: it takes programs as tasks
 	const screen::Line line;
 	vga_print("CPU 0x"sv);
 	vga_printhex(cpu, 2);

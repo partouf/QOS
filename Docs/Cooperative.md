@@ -10,7 +10,7 @@ programs, switching between them only where a program gives the core
 away (cooperative: no timer preempts a program). Everything else stays as
 it is.
 
-Status: milestone 1 done (2026-12-07): the setting, the run option and where programs go; a shared core still runs one program at a time. Next: milestone 2, tasks and the switch.
+Status: milestones 1 and 2 done (2026-12-08): the setting, the sharing modes, where programs go, and tasks with the switch; programs give the core away only with `YIELD` so far. Next: milestone 3, yield points.
 
 ## Decisions (made)
 
@@ -108,6 +108,31 @@ Each ends in something visible and leaves the system working.
    task, `yield`, the run queue; `usermode::run`/`EXIT` per task. Test: two
    programs that print and call `YIELD` in turns on one shared core
    (`SMP=2`).
+   *Done:* `qos::tasks` (`Src/cpp/kernel/tasks.cpp`, `qos/kernel/tasks.h`).
+   `cpu::share` hands the AP `tasks::serve_shared`, its scheduler, for
+   good (the core is never claimed again); `programs::run` puts a program
+   with `ALLOWED` or `ONLY` on the shared core with the fewest tasks
+   (`tasks::add`, at most `MAX_TASKS` = 8 per core; `ALLOWED` falls back to
+   a core of its own, `ONLY` fails: "its shared processors are full", "no
+   shared processor"). Each task has a base stack (2 pages: its program's
+   `enter_user` frame) and a kernel stack (4 pages: `TSS.esp0`), both
+   allocated and freed on the BSP (`tasks::free_ended`, called by
+   `programs::run`). The switch (`switch_stack`: EFLAGS and the
+   callee-saved registers on the stack, ESP saved) goes through the
+   scheduler, round robin; per task it saves and restores CR3,
+   `usermode::swap_return` (where `EXIT` returns), `program::swap_running`
+   (`program::current`), `TSS.esp0` and the x87 state (`fnsave`/`frstor`;
+   SSE is off, `CR4.OSFXSR` 0; a new task starts with `fninit`). A task
+   whose program ended is marked ended by the scheduler, once it has left
+   the task's stack. The system call `YIELD` (13) gives the core to the
+   next ready task, and returns at once on a core that isn't shared or
+   with nothing else to run. Tested with `test/yieldtest NAME COUNT`
+   (a value kept in `st(0)` across each `YIELD`): two of them, 50 turns
+   each, on CPU 1 of `SMP=2` alternated turn by turn (about 95 switches),
+   both with every value back. With `SMP=2` and the normal startup,
+   `probed`, both Luas and `nettermd` are tasks on CPU 1 (`probed`
+   answers; the others wait for their turn until netstack's waits yield,
+   milestone 3).
 3. **Yield points**: `EVENT_WAIT`, `nanosleep`, netstack's rest, terminal
    input; the idle nap. Test: on `SMP=2`, `probed`, Lua and `nettermd`
    on CPU 1 at once, each answering.

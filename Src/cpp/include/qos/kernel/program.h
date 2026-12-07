@@ -138,6 +138,10 @@ QOS_CALL std::uint32_t run(Program &program);
 // calls), nullptr if none
 QOS_CALL const Program *current();
 
+// The program running on this processor, replaced by program (for
+// qos::tasks, switching programs on a shared core); the one before
+QOS_CALL Program *swap_running(Program *program);
+
 // Grow the running program's heap by pages: zeroed, USER and writable
 // pages right after its current end. Returns the address of the first new
 // page (with 0 pages: the current end), 0 if no program is running, pages

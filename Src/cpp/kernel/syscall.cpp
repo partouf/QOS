@@ -1,6 +1,7 @@
 // System calls (see qos/abi/syscall.h)
 #include "qos/abi/limits.h"
 #include "qos/abi/syscall.h"
+#include "qos/kernel/tasks.h"
 #include "qos/kernel/events.h"
 #include "qos/kernel/apic.h"
 #include "qos/kernel/clock.h"
@@ -246,6 +247,10 @@ QOS_C_CALL void syscall_handler(qos::syscall::Frame *frame)
 		break;
 	case PROGRAM:
 		frame->eax = program_call();
+		break;
+	case YIELD:
+		qos::tasks::yield();
+		frame->eax = 0;
 		break;
 	case DEBUG_PRINT:
 		frame->eax = debug_print(frame->ebx, frame->ecx);

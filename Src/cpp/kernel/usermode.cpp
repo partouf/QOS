@@ -61,6 +61,14 @@ QOS_CALL std::uint32_t run(const paging::Space space, const std::uintptr_t entry
 	return code;
 }
 
+QOS_CALL std::uint32_t swap_return(const std::uint32_t new_return_esp)
+{
+	auto &slot = return_esp[this_cpu()];
+	const auto old = slot;
+	slot = new_return_esp;
+	return old;
+}
+
 bool running()
 {
 	return return_esp[this_cpu()] != 0;
