@@ -21,6 +21,7 @@ Reference documentation, read the part you work on:
 | `Docs/SMP.md` | the plan for running on every core (starting the APs, per-CPU data, work on all cores) |
 | `Docs/StartingCores.md` | how starting the other cores works, explained from scratch |
 | `Docs/Perf.md` | the plan for performance counters (a module `perf`, running a function on every core) |
+| `Docs/Cooperative.md` | the plan for cooperative multitasking on chosen cores (shared cores, programs opting in, yield points) |
 | `Docs/Fat16.md` | the plan for a minimal FAT16 in the module `fs`, with the format and references |
 | `Docs/Fat32.md` | FAT32 in the module `fs`, next to FAT16: what differs, the shared entry code, the test images (`tools/make_fat32.sh`) and results |
 | `Docs/Tcp.md` | TCP in `netstack`: the design (a pure state machine, receiving never sends, `step()`, slots, `etc/tcp.conf`, sockets, telnet for `netterm`), its tests and what changed while building it |
