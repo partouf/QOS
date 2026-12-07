@@ -55,7 +55,7 @@ parts=""
 for name in "$@"; do
 	case $name in
 	modules) parts="$parts $MODULES" ;;
-	programs) parts="$parts $PROGRAMS" ;;
+	programs) parts="$parts $LIBRARIES $PROGRAMS" ;;
 	*) parts="$parts $name" ;;
 	esac
 done
@@ -88,12 +88,16 @@ for part in $parts; do
 		build_module "$part"
 		[ "$before" = "$(exports_of "$part")" ] || CHANGED_EXPORTS="$CHANGED_EXPORTS $part"
 		put_part "mods/$part" "$part"
+	elif [ -d "Src/user/libraries/$part" ]; then
+		echo "Library $part"
+		build_library "$part"
+		put_libraries "Output/libraries/lib$part.so"
 	elif [ -d "Src/user/$part" ]; then
 		echo "Program $part"
 		build_program "$part"
 		put_part "bin/$(program_file "$part")" "$part" -x
 	else
-		echo "error: $part is no module (Src/modules/$part), program (Src/user/$part), kernel, data, modules or programs" >&2
+		echo "error: $part is no module (Src/modules/$part), program (Src/user/$part), library (Src/user/libraries/$part), kernel, data, modules or programs" >&2
 		exit 1
 	fi
 done

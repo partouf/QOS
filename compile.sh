@@ -77,6 +77,11 @@ for module in $MODULES; do
 	build_module "$module"
 done
 
+echo Libraries for programs
+for library in $LIBRARIES; do
+	build_library "$library"
+done
+
 echo Programs
 for program in $PROGRAMS; do
 	build_program "$program"
@@ -124,9 +129,16 @@ for data_file in $DATA_FILES; do
 done
 qosfs_run Output/qos.img check
 
-# The shared libraries the ports installed (./ports.sh) into lib/
-set -- Output/picolibc/usr/lib/*.so
-if [ -f "$1" ]; then
+# QOS's own libraries for programs and the shared libraries the ports
+# installed (./ports.sh) into lib/
+set --
+for library in $LIBRARIES; do
+	set -- "$@" "Output/libraries/lib$library.so"
+done
+for library in Output/picolibc/usr/lib/*.so; do
+	[ -f "$library" ] && set -- "$@" "$library"
+done
+if [ $# -gt 0 ]; then
 	echo "Libraries"
 	put_libraries "$@"
 fi

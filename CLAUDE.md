@@ -42,6 +42,7 @@ Tools: `nasm` is not on `PATH` (default `/opt/compiler-explorer/nasm-2.16.01/bin
    | Changed | Run |
    |---|---|
    | only `Src/user/NAME/` | `./build.sh NAME` |
+   | only `Src/user/libraries/NAME/` (a library for programs, `lib/libNAME.so`) | `./build.sh NAME` plus the programs that link it |
    | only `Src/modules/NAME/` | `./build.sh NAME` |
    | a module's interface `qos/modules/NAME.h` | `./build.sh NAME` plus every module and program that includes it (`grep -rl 'qos/modules/NAME.h' Src/user Src/modules`), or `./build.sh modules programs` |
    | `Src/cpp/kernel/`, `qos/kernel/` | `./build.sh kernel` (QKernel is a core file: put with `--force`; stage 2 finds it by name, so it may move) |
@@ -50,7 +51,7 @@ Tools: `nasm` is not on `PATH` (default `/opt/compiler-explorer/nasm-2.16.01/bin
    | `Src/motd.txt`, `Src/fstest.dat` | `./build.sh data` (puts them back as in `Src/`: the motd counter starts over) |
    | anything else: `Src/cpp/common/`, the basic headers `qos/*.h`, `qos/abi/`, `qos/storage/`, `Src/cpp/stage2/`, NASM (`Src/*.asm`, `Src/Root/`, `Src/include/`), linker scripts, `tools/cxxflags.sh`, `tools/build_lib.sh`, `compile.sh` | `./compile.sh` |
 
-   A new module: add it to `MODULES` and `build_module` in `tools/build_lib.sh`, then `./build.sh NAME`. A new program: `Src/user/NAME/CMakeLists.txt` (programs are built with CMake, `Docs/Build.md`), add it to `PROGRAMS`, then `./build.sh NAME` (QKernel reads it from the disk).
+   A new module: add it to `MODULES` and `build_module` in `tools/build_lib.sh`, then `./build.sh NAME`. A new program: `Src/user/NAME/CMakeLists.txt` (programs are built with CMake, `Docs/Build.md`), add it to `PROGRAMS`, then `./build.sh NAME` (QKernel reads it from the disk). A new library for programs: `Src/user/libraries/NAME/CMakeLists.txt` (`add_library(NAME SHARED ...)`), add it to `LIBRARIES`, then `./build.sh NAME`.
 2. If `build.sh` ends with "The exports of ... changed", also rebuild what imports them (`./build.sh modules programs`, or `./compile.sh`).
 3. Test: boot with `./run.sh --headless FILE` (an IDE disk), read `serial.log`. For a fresh image, copy `Output/reference/*.img` (kept by every `./compile.sh`; `TEST_BUILD=1 ./compile.sh` when test code is in it) back to `Output/` and `./build.sh` what changed since, instead of a full build. Temporary test runs go into `mods/startup` (`./build.sh startup`), and are taken out again afterwards (`./build.sh startup` once more).
 4. Before a commit, run `./compile.sh` once: fresh images, `Output/compile_commands.json` (which `build.sh` doesn't rewrite) and the final check that everything still builds together.

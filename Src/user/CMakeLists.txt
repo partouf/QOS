@@ -23,6 +23,16 @@ project(qos_programs C CXX)
 # tools/cxxflags.sh's QOS_WARNINGS
 add_compile_options(-Wall -Wextra -Wno-unused-parameter -Wno-unused-variable)
 
+# The libraries for programs (libraries/NAME: lib/libNAME.so; LIBRARIES in
+# tools/build_lib.sh), before the programs that link them
+file(GLOB library_lists CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/libraries/*/CMakeLists.txt")
+foreach(library_list IN LISTS library_lists)
+	get_filename_component(library_dir "${library_list}" DIRECTORY)
+	get_filename_component(library "${library_dir}" NAME)
+	add_subdirectory(libraries/${library})
+	set_property(TARGET ${library} APPEND PROPERTY LINK_DEPENDS ${QOS_LINK_DEPENDS})
+endforeach()
+
 file(GLOB program_lists CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/*/CMakeLists.txt")
 foreach(program_list IN LISTS program_lists)
 	get_filename_component(program_dir "${program_list}" DIRECTORY)

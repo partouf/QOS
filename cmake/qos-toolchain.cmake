@@ -97,8 +97,12 @@ foreach(module channels fs testmod ata modules serial acpi pci netsockets netdev
 	list(APPEND QOS_LINK_DEPENDS "${QOS_OUTPUT}/lib${module}.so")
 endforeach()
 foreach(language C CXX)
+	# -rpath-link: a library's own imports (module import libraries, whose
+	# soname is the module's name: libsyslog.so needs "netsockets") are found
+	# in Output/imports, where import_library (tools/build_lib.sh) puts a
+	# link by that name
 	set(CMAKE_${language}_LINK_EXECUTABLE
-		"<CMAKE_LINKER> -m elf_i386 -T ${QOS_ROOT}/Src/user/user.ld --gc-sections --no-dynamic-linker -z now --hash-style=sysv -u _start -Map <TARGET>.map -L${QOS_OUTPUT} -L${CMAKE_SYSROOT}/usr/lib <LINK_FLAGS> <OBJECTS> -o <TARGET> --as-needed <LINK_LIBRARIES> ${QOS_SYSTEM_LIBRARIES}")
+		"<CMAKE_LINKER> -m elf_i386 -T ${QOS_ROOT}/Src/user/user.ld --gc-sections --no-dynamic-linker -z now --hash-style=sysv -u _start -Map <TARGET>.map -L${QOS_OUTPUT} -L${CMAKE_SYSROOT}/usr/lib -rpath-link ${QOS_OUTPUT}/imports <LINK_FLAGS> <OBJECTS> -o <TARGET> --as-needed <LINK_LIBRARIES> ${QOS_SYSTEM_LIBRARIES}")
 endforeach()
 
 # Shared libraries (add_library(NAME SHARED ...), compiled -fPIC): ld

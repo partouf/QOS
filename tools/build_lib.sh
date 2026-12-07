@@ -168,6 +168,9 @@ import_library() {
 	fi
 	$NASM -f elf32 "Output/obj/$name/imports.asm" -o "Output/obj/$name/imports.o"
 	$LD -m elf_i386 -shared -soname "$name" -o "Output/lib$name.so" "Output/obj/$name/imports.o"
+	# by its soname too, for linking a program whose libraries import it
+	mkdir -p Output/imports
+	ln -sf "../lib$name.so" "Output/imports/$name"
 	echo "  $name exports: $exports"
 }
 
@@ -421,13 +424,25 @@ build_program() {
 # The programs (Src/user/NAME, file bin/NAME, executable). To add one:
 # its name here, then ./build.sh NAME (QKernel reads programs from the
 # disk through the module fs).
-PROGRAMS="hello ls motd evtest fstest echo lsmod cat lsacpi lspci ifconfig udpsend udpecho typing primes heaptest fattest stdiotest rlimtest"
+PROGRAMS="hello ls motd evtest fstest echo lsmod cat lsacpi lspci ifconfig udpsend udpecho logger typing primes heaptest fattest stdiotest rlimtest"
 # program_file NAME: its name in bin (hello is bin/Hello)
 program_file() {
 	case $1 in
 	hello) echo Hello ;;
 	*) echo "$1" ;;
 	esac
+}
+
+# The libraries for programs (Src/user/libraries/NAME, built by the same
+# CMake project as the programs, file lib/libNAME.so)
+LIBRARIES="syslog"
+# build_library NAME: Output/libraries/libNAME.so
+build_library() {
+	build_program_libraries
+	configure_programs
+	$CMAKE --build Output/cmake --target "$1" -- --quiet || exit 1
+	mkdir -p Output/libraries
+	cp "Output/cmake/libraries/$1/lib$1.so" "Output/libraries/lib$1.so"
 }
 
 # The data files: Src/NAME as etc/NAME, stored as they are. primesN.txt:
