@@ -15,10 +15,10 @@ public:
 	// Whether there is an ATA disk this driver can use (IDENTIFY)
 	bool probe();
 
-	std::uint32_t sectors() const override;
+	std::uint64_t sectors() const override;
 	std::string_view model() const override;
-	bool read(std::uint32_t lba, std::uint32_t count, void *buffer) override;
-	bool write(std::uint32_t lba, std::uint32_t count, const void *buffer) override;
+	bool read(std::uint64_t lba, std::uint32_t count, void *buffer) override;
+	bool write(std::uint64_t lba, std::uint32_t count, const void *buffer) override;
 	bool flush() override;
 	SpinLock &command_lock() override;
 

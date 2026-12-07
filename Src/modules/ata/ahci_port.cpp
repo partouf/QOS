@@ -189,14 +189,13 @@ bool AhciPort::identify()
 	if ((word(83) & LBA48_SUPPORTED) == 0) {
 		return false;
 	}
-	// Words 100-103: the LBA48 sector count; Drive counts in 32 bits (2TB)
-	const std::uint64_t count = word(100) | static_cast<std::uint64_t>(word(101)) << 16
-		| static_cast<std::uint64_t>(word(102)) << 32 | static_cast<std::uint64_t>(word(103)) << 48;
-	sectors_ = count > 0xFFFFFFFFu ? 0xFFFFFFFFu : static_cast<std::uint32_t>(count);
+	// Words 100-103: the LBA48 sector count
+	sectors_ = word(100) | static_cast<std::uint64_t>(word(101)) << 16 | static_cast<std::uint64_t>(word(102)) << 32
+		| static_cast<std::uint64_t>(word(103)) << 48;
 	return sectors_ != 0;
 }
 
-std::uint32_t AhciPort::sectors() const
+std::uint64_t AhciPort::sectors() const
 {
 	return sectors_;
 }
@@ -206,7 +205,7 @@ std::string_view AhciPort::model() const
 	return {model_, model_length_};
 }
 
-bool AhciPort::read(std::uint32_t lba, std::uint32_t count, void *buffer)
+bool AhciPort::read(std::uint64_t lba, std::uint32_t count, void *buffer)
 {
 	auto *out = static_cast<std::uint8_t *>(buffer);
 	while (count > 0) {
@@ -223,7 +222,7 @@ bool AhciPort::read(std::uint32_t lba, std::uint32_t count, void *buffer)
 	return true;
 }
 
-bool AhciPort::write(std::uint32_t lba, std::uint32_t count, const void *buffer)
+bool AhciPort::write(std::uint64_t lba, std::uint32_t count, const void *buffer)
 {
 	const auto *in = static_cast<const std::uint8_t *>(buffer);
 	while (count > 0) {

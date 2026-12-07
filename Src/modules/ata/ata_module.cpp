@@ -10,10 +10,13 @@
 // ones after them the SATA disks on AHCI ports (AhciPort), in the order
 // pci lists the controllers. Every disk is a Drive (drive.h); reads and
 // writes go through one cache of sectors (block_cache.h). Every write is
-// published on the topic ata::TOPIC (QKernel's module events).
+// published on the topic ata::TOPIC (QKernel's module events). Each
+// disk's partition table is read once, in init() (partition_map.h).
 #include "ahci_controller.h"
 #include "block_cache.h"
 #include "ide_drive.h"
+#include "partition_map.h"
+#include "qos/memory.h"
 #include "qos/storage/ata_disk.h"
 #include "qos/modules/ata.h"
 #include "qos/modules/events.h"
@@ -45,6 +48,16 @@ qos::storage::IdeDrive ide_drives[IDE_DISKS] = {
 
 qos::storage::Drive *drives[ata::DISKS];	// nullptr: no disk at that number
 constinit qos::storage::BlockCache cache;	// zero: .bss
+constinit qos::storage::PartitionMap partitions;
+
+// The exports' Table and Partition carry the reader's values
+namespace partition_table = qos::storage::partition_table;
+static_assert(ata::GPT_FROM_BACKUP == partition_table::GPT_FROM_BACKUP
+	&& ata::GPT_BACKUP_BAD == partition_table::GPT_BACKUP_BAD && ata::GPT_INVALID == partition_table::GPT_INVALID
+	&& ata::HYBRID_MBR == partition_table::HYBRID_MBR && ata::ENTRIES_SKIPPED == partition_table::ENTRIES_SKIPPED
+	&& ata::EBR_CHAIN_BROKEN == partition_table::EBR_CHAIN_BROKEN && ata::TRUNCATED == partition_table::TRUNCATED);
+static_assert(ata::PARTITION_ACTIVE == partition_table::ACTIVE && ata::PARTITION_LOGICAL == partition_table::LOGICAL);
+static_assert(sizeof(ata::Partition::name) == partition_table::NAME_LENGTH);
 std::uint32_t topic;	// ata::TOPIC, from init()
 
 // The disk with that number; nullptr if there is none
@@ -76,7 +89,67 @@ std::uint32_t init(const qos::module_api::Environment &environment)
 	if (environment.ram_disk == nullptr) {
 		find_disks();
 	}
+	for (std::uint32_t disk = 0; disk < ata::DISKS; ++disk) {
+		if (drives[disk] != nullptr) {
+			partitions.read(disk, *drives[disk], cache);
+		}
+	}
 	return 0;	// no disks is fine too
+}
+
+// What ata::read and ata::write do, with 64-bit sector numbers (a
+// partition past 2^32 sectors: the drive refuses what it can't reach)
+bool read_sectors(const std::uint32_t disk, const std::uint64_t lba, const std::uint32_t count,
+	const std::span<char> buffer)
+{
+	auto *found = drive(disk);
+	if (found == nullptr || buffer.size() / 512 < count) {
+		return false;
+	}
+	return cache.read(*found, lba, count, buffer.data());
+}
+
+// A cheap guard against the worst mistake: never the boot sector
+bool write_sectors(const std::uint32_t disk, const std::uint64_t lba, const std::uint32_t count,
+	const std::span<const char> data)
+{
+	auto *found = drive(disk);
+	if (found == nullptr || lba == 0 || data.size() / 512 < count) {
+		return false;
+	}
+	const bool done = cache.write(*found, lba, count, data.data());
+	// Also after a failed write: cached copies of these sectors may have
+	// changed, so readers should read them again
+	events::publish(events::Event{topic, ata::SECTORS_WRITTEN, disk, 0, {lba, count}});
+	return done;
+}
+
+// Whether sectors lba..lba + count - 1 of the partition lie within it
+bool fits(const partition_table::Partition &partition, const std::uint64_t lba, const std::uint32_t count)
+{
+	return lba < partition.sectors && count <= partition.sectors - lba;
+}
+
+std::uint64_t joined(const std::uint32_t low, const std::uint32_t high)
+{
+	return static_cast<std::uint64_t>(high) << 32 | low;
+}
+
+// A Partition of the exports from the reader's
+ata::Partition exported(const partition_table::Partition &found)
+{
+	ata::Partition partition{};
+	partition.first_sector = found.first_sector;
+	partition.sectors = found.sectors;
+	partition.attributes = found.attributes;
+	memcpy(partition.type_guid, found.type_guid, sizeof(partition.type_guid));
+	memcpy(partition.unique_guid, found.unique_guid, sizeof(partition.unique_guid));
+	partition.number = found.number;
+	partition.mbr_type = found.mbr_type;
+	partition.flags = found.flags;
+	partition.name_length = found.name_length;
+	memcpy(partition.name, found.name, sizeof(partition.name));
+	return partition;
 }
 
 } // namespace ata::detail
@@ -84,7 +157,11 @@ std::uint32_t init(const qos::module_api::Environment &environment)
 std::uint32_t ata::sectors(const std::uint32_t disk)
 {
 	const auto *found = detail::drive(disk);
-	return found != nullptr ? found->sectors() : 0;
+	if (found == nullptr) {
+		return 0;
+	}
+	const auto sectors = found->sectors();
+	return sectors > 0xFFFFFFFFu ? 0xFFFFFFFFu : static_cast<std::uint32_t>(sectors);	// what commands reach
 }
 
 std::uint32_t ata::model(const std::uint32_t disk, const std::span<char> name)
@@ -102,32 +179,65 @@ std::uint32_t ata::model(const std::uint32_t disk, const std::span<char> name)
 
 bool ata::read(const std::uint32_t disk, const std::uint32_t lba, const std::uint32_t count, const std::span<char> buffer)
 {
-	auto *found = detail::drive(disk);
-	if (found == nullptr || buffer.size() / 512 < count) {
-		return false;
-	}
-	return detail::cache.read(*found, lba, count, buffer.data());
+	return detail::read_sectors(disk, lba, count, buffer);
 }
 
-// A cheap guard against the worst mistake: never the boot sector
 bool ata::write(const std::uint32_t disk, const std::uint32_t lba, const std::uint32_t count,
 	const std::span<const char> data)
 {
-	auto *found = detail::drive(disk);
-	if (found == nullptr || lba == 0 || data.size() / 512 < count) {
-		return false;
-	}
-	const bool done = detail::cache.write(*found, lba, count, data.data());
-	// Also after a failed write: cached copies of these sectors may have
-	// changed, so readers should read them again
-	events::publish(events::Event{detail::topic, ata::SECTORS_WRITTEN, disk, 0, {lba, count}});
-	return done;
+	return detail::write_sectors(disk, lba, count, data);
 }
 
 bool ata::flush(const std::uint32_t disk)
 {
 	auto *found = detail::drive(disk);
 	return found != nullptr && detail::cache.flush(*found);
+}
+
+bool ata::table(const std::uint32_t disk, const std::span<char> out)
+{
+	const auto *found = detail::partitions.table(disk);
+	if (found == nullptr || out.size() != sizeof(Table)) {
+		return false;
+	}
+	Table table{};
+	table.scheme = static_cast<std::uint32_t>(found->scheme);
+	table.count = found->count;
+	table.flags = found->flags;
+	table.disk_signature = found->disk_signature;
+	table.disk_sectors = detail::drive(disk)->sectors();
+	memcpy(table.disk_guid, found->disk_guid, sizeof(table.disk_guid));
+	memcpy(out.data(), &table, sizeof(table));	// the caller's buffer need not be aligned
+	return true;
+}
+
+bool ata::partition(const std::uint32_t disk, const std::uint32_t index, const std::span<char> out)
+{
+	const auto *found = detail::partitions.partition(disk, index);
+	if (found == nullptr || out.size() != sizeof(Partition)) {
+		return false;
+	}
+	const auto partition = detail::exported(*found);
+	memcpy(out.data(), &partition, sizeof(partition));
+	return true;
+}
+
+bool ata::read_partition(const std::uint32_t disk, const std::uint32_t index, const std::uint32_t lba_low,
+	const std::uint32_t lba_high, const std::uint32_t count, const std::span<char> buffer)
+{
+	const auto *found = detail::partitions.partition(disk, index);
+	const auto lba = detail::joined(lba_low, lba_high);
+	return found != nullptr && detail::fits(*found, lba, count)
+		&& detail::read_sectors(disk, found->first_sector + lba, count, buffer);
+}
+
+bool ata::write_partition(const std::uint32_t disk, const std::uint32_t index, const std::uint32_t lba_low,
+	const std::uint32_t lba_high, const std::uint32_t count, const std::span<const char> data)
+{
+	const auto *found = detail::partitions.partition(disk, index);
+	const auto lba = detail::joined(lba_low, lba_high);
+	return found != nullptr && detail::fits(*found, lba, count)
+		&& detail::write_sectors(disk, found->first_sector + lba, count, data);
 }
 
 namespace ata::detail {
@@ -138,6 +248,13 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<ata::read>("read", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<ata::write>("write", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<ata::flush>("flush", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>)>(ata::table)>("table"),
+	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::uint32_t, std::span<char>)>(
+		ata::partition)>("partition"),
+	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t,
+		std::uint32_t, std::span<char>)>(ata::read_partition)>("read_partition", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t,
+		std::uint32_t, std::span<const char>)>(ata::write_partition)>("write_partition", qos::module_api::MODULES_ONLY),
 };
 
 } // namespace ata::detail

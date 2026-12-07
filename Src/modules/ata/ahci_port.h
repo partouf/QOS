@@ -33,10 +33,10 @@ public:
 	// false if it can't be used
 	bool start();
 
-	std::uint32_t sectors() const override;
+	std::uint64_t sectors() const override;
 	std::string_view model() const override;
-	bool read(std::uint32_t lba, std::uint32_t count, void *buffer) override;
-	bool write(std::uint32_t lba, std::uint32_t count, const void *buffer) override;
+	bool read(std::uint64_t lba, std::uint32_t count, void *buffer) override;
+	bool write(std::uint64_t lba, std::uint32_t count, const void *buffer) override;
 	bool flush() override;
 	SpinLock &command_lock() override;
 
@@ -59,7 +59,7 @@ private:
 	ahci::CommandHeader *command_list_ = nullptr;
 	ahci::CommandTable *command_table_ = nullptr;
 	std::uint8_t *bounce_ = nullptr;
-	std::uint32_t sectors_ = 0;
+	std::uint64_t sectors_ = 0;
 	char model_[40] = {};
 	std::uint32_t model_length_ = 0;
 	SpinLock lock_;

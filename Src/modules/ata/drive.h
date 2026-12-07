@@ -18,15 +18,16 @@ namespace qos::storage {
 class Drive {
 public:
 	// Size in 512-byte sectors
-	virtual std::uint32_t sectors() const = 0;
+	virtual std::uint64_t sectors() const = 0;
 	// The model name the disk reports, without trailing spaces
 	virtual std::string_view model() const = 0;
 
-	// count sectors from lba into buffer
-	virtual bool read(std::uint32_t lba, std::uint32_t count, void *buffer) = 0;
+	// count sectors from lba into buffer (false past what the drive's
+	// commands reach: IDE 2^28 sectors, AHCI 2^48)
+	virtual bool read(std::uint64_t lba, std::uint32_t count, void *buffer) = 0;
 	// count sectors from buffer to lba on; they may stay in the disk's own
 	// cache until flush()
-	virtual bool write(std::uint32_t lba, std::uint32_t count, const void *buffer) = 0;
+	virtual bool write(std::uint64_t lba, std::uint32_t count, const void *buffer) = 0;
 	// Everything written so far is on the medium
 	virtual bool flush() = 0;
 

@@ -435,9 +435,9 @@ build_program() {
 # The programs (Src/user/NAME, file bin/NAME, executable). To add one:
 # its name here, then ./build.sh NAME (QKernel reads programs from the
 # disk through the module fs).
-PROGRAMS="hello ls motd evtest fstest echo lsmod cat lsacpi lspci ifconfig udpsend udpecho tcptest logger nettermd typing primes heaptest fattest stdiotest rlimtest socktest"
+PROGRAMS="hello ls motd evtest fstest echo lsmod cat lsacpi lspci ifconfig udpsend udpecho tcptest logger nettermd typing primes heaptest fattest stdiotest rlimtest socktest partitions"
 # The test programs: in test/ rather than bin/ (a directory holds 25 files)
-TEST_PROGRAMS="socktest"
+TEST_PROGRAMS="socktest partitions"
 # program_file NAME: its file on the image (bin/NAME, hello is bin/Hello,
 # a test program test/NAME)
 program_file() {

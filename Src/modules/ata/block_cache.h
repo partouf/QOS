@@ -60,8 +60,8 @@ public:
 	// As Drive::read / write, through the cache. write() is done
 	// when it returns true in the sense that every later read sees it;
 	// flush() puts it on the medium.
-	bool read(Drive &disk, std::uint32_t lba, std::uint32_t count, void *buffer);
-	bool write(Drive &disk, std::uint32_t lba, std::uint32_t count, const void *buffer);
+	bool read(Drive &disk, std::uint64_t lba, std::uint32_t count, void *buffer);
+	bool write(Drive &disk, std::uint64_t lba, std::uint32_t count, const void *buffer);
 
 	// Write disk's dirty blocks to it, in the order they were written
 	bool write_back(Drive &disk);
@@ -75,7 +75,7 @@ public:
 private:
 	struct Block {
 		Drive *disk;	// nullptr: free
-		std::uint32_t lba;
+		std::uint64_t lba;
 		std::uint32_t last_used;// clock_ at the last use (least recently used goes first)
 		std::uint32_t last_written;// clock_ at the last write (write-back order)
 		bool dirty;
@@ -84,14 +84,14 @@ private:
 	};
 
 	// The caller holds the cache lock
-	Block *find(const Drive &disk, std::uint32_t lba);
+	Block *find(const Drive &disk, std::uint64_t lba);
 	std::uint32_t tick() { return ++clock_; }
 
 	// The caller holds disk's command lock
 	// A block for sector lba of disk, marked loading (not yet filled);
 	// nullptr if no block can be made free
-	Block *claim_block(Drive &disk, std::uint32_t lba);
-	bool read_missed(Drive &disk, std::uint32_t lba, std::uint8_t *out);
+	Block *claim_block(Drive &disk, std::uint64_t lba);
+	bool read_missed(Drive &disk, std::uint64_t lba, std::uint8_t *out);
 	bool write_back_locked(Drive &disk);
 
 	static bool shares_lock(Drive &a, Drive &b);

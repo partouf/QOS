@@ -12,7 +12,7 @@
 namespace qos::storage::block_cache::detail {
 
 // "ata: WHAT sector LBA" or "ata: WHAT sectors LBA+COUNT", then NOTE
-void log(const std::string_view what, const std::uint32_t lba, const std::uint32_t count,
+void log(const std::string_view what, const std::uint64_t lba, const std::uint32_t count,
 	const std::string_view note = {})
 {
 	TextLine line;
@@ -32,7 +32,7 @@ bool BlockCache::shares_lock(Drive &a, Drive &b)
 	return &a.command_lock() == &b.command_lock();
 }
 
-BlockCache::Block *BlockCache::find(const Drive &disk, const std::uint32_t lba)
+BlockCache::Block *BlockCache::find(const Drive &disk, const std::uint64_t lba)
 {
 	for (auto &block : blocks_) {
 		if (block.disk == &disk && block.lba == lba) {
@@ -42,7 +42,7 @@ BlockCache::Block *BlockCache::find(const Drive &disk, const std::uint32_t lba)
 	return nullptr;
 }
 
-BlockCache::Block *BlockCache::claim_block(Drive &disk, const std::uint32_t lba)
+BlockCache::Block *BlockCache::claim_block(Drive &disk, const std::uint64_t lba)
 {
 	for (;;) {
 		Drive *to_write_back = nullptr;
@@ -84,7 +84,7 @@ BlockCache::Block *BlockCache::claim_block(Drive &disk, const std::uint32_t lba)
 	}
 }
 
-bool BlockCache::read_missed(Drive &disk, const std::uint32_t lba, std::uint8_t *out)
+bool BlockCache::read_missed(Drive &disk, const std::uint64_t lba, std::uint8_t *out)
 {
 	{
 		const SpinLock::Hold hold{cache_lock_};
@@ -112,7 +112,7 @@ bool BlockCache::read_missed(Drive &disk, const std::uint32_t lba, std::uint8_t 
 	return true;
 }
 
-bool BlockCache::read(Drive &disk, const std::uint32_t lba, const std::uint32_t count, void *buffer)
+bool BlockCache::read(Drive &disk, const std::uint64_t lba, const std::uint32_t count, void *buffer)
 {
 	if (std::uint64_t{lba} + count > disk.sectors()) {
 		return false;
@@ -153,7 +153,7 @@ bool BlockCache::read(Drive &disk, const std::uint32_t lba, const std::uint32_t 
 	return true;
 }
 
-bool BlockCache::write(Drive &disk, const std::uint32_t lba, const std::uint32_t count, const void *buffer)
+bool BlockCache::write(Drive &disk, const std::uint64_t lba, const std::uint32_t count, const void *buffer)
 {
 	if (std::uint64_t{lba} + count > disk.sectors()) {
 		return false;

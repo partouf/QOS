@@ -39,8 +39,9 @@ constexpr std::uint32_t FIRST_AHCI_DISK = 4;
 constexpr std::string_view TOPIC = "ata.sectors";
 constexpr std::uint32_t SECTORS_WRITTEN = 1;
 
-// ata::sectors(disk) -> the disk's size in 512-byte sectors; 0 if there is
-// no ATA disk at that position
+// ata::sectors(disk) -> the disk's size in 512-byte sectors, at most
+// 0xFFFFFFFF (what read and write reach; Table::disk_sectors is the whole
+// size); 0 if there is no disk with that number
 std::uint32_t sectors(std::uint32_t disk);
 
 // ata::model(disk, name) -> the length of the disk's model name, written
@@ -61,5 +62,118 @@ bool write(std::uint32_t disk, std::uint32_t lba, std::uint32_t count, std::span
 // the medium: the cached sectors written back, in order, then the disk's
 // own cache flushed. Modules only.
 bool flush(std::uint32_t disk);
+
+// Partitions. The module reads every disk's partition table when it loads
+// (a table changed later is seen at the next boot): MBR, its logical
+// partitions included, or GPT (Docs/Partitions.md). A disk without a
+// usable table has SCHEME_NONE and no partitions. Partitions are numbered
+// by index, 0 to Table::count - 1, in table order; Partition::number is the
+// usual one (MBR 1-4, logical from 5; GPT the entry, from 1).
+
+// Table::scheme
+constexpr std::uint32_t SCHEME_NONE = 0;
+constexpr std::uint32_t SCHEME_MBR = 1;
+constexpr std::uint32_t SCHEME_GPT = 2;
+
+// Table::flags: what was wrong or unusual about the table (the partitions
+// listed are usable)
+constexpr std::uint32_t GPT_FROM_BACKUP = 1u << 0;	// the primary GPT is bad: the backup's entries
+constexpr std::uint32_t GPT_BACKUP_BAD = 1u << 1;	// the primary is good, the backup missing or bad
+constexpr std::uint32_t GPT_INVALID = 1u << 2;	// a protective MBR, but neither GPT is valid
+constexpr std::uint32_t HYBRID_MBR = 1u << 3;	// MBR entries next to the protective one (the GPT counts)
+constexpr std::uint32_t ENTRIES_SKIPPED = 1u << 4;	// entries outside the disk or overlapping others
+constexpr std::uint32_t EBR_CHAIN_BROKEN = 1u << 5;	// the logical partitions' chain ends early
+constexpr std::uint32_t TRUNCATED = 1u << 6;	// more than the module keeps (128)
+
+// Partition::flags
+constexpr std::uint8_t PARTITION_ACTIVE = 1u << 0;	// MBR status 0x80
+constexpr std::uint8_t PARTITION_LOGICAL = 1u << 1;	// in an MBR's extended partition
+
+// The same layout in 32- and 64-bit code
+struct Table {
+	std::uint32_t scheme;
+	std::uint32_t count;
+	std::uint32_t flags;
+	std::uint32_t disk_signature;	// MBR (offset 0x1B8)
+	std::uint64_t disk_sectors;	// the whole disk (sectors() gives what commands reach: 32 bits)
+	std::uint8_t disk_guid[16];	// GPT, as on disk (format_guid)
+};
+static_assert(sizeof(Table) == 40);
+
+struct Partition {
+	std::uint64_t first_sector;	// on the disk
+	std::uint64_t sectors;
+	std::uint64_t attributes;	// GPT
+	std::uint8_t type_guid[16];	// GPT, as on disk
+	std::uint8_t unique_guid[16];	// GPT
+	std::uint32_t number;
+	std::uint8_t mbr_type;	// MBR (0x0C FAT32, 0x83 Linux, ...); 0 on GPT
+	std::uint8_t flags;	// PARTITION_ACTIVE, PARTITION_LOGICAL
+	std::uint8_t name_length;
+	std::uint8_t reserved;
+	char name[36];	// GPT, ASCII (other characters '?'), not terminated
+	std::uint8_t padding[4];
+};
+static_assert(sizeof(Partition) == 104);
+
+// ata::table(disk, out) -> fills a Table (out exactly sizeof(Table)
+// bytes); false if there is no disk with that number. Call the overload.
+bool table(std::uint32_t disk, std::span<char> out);
+inline bool table(const std::uint32_t disk, Table &table)
+{
+	return ata::table(disk, std::span<char>{reinterpret_cast<char *>(&table), sizeof(table)});
+}
+
+// ata::partition(disk, index, out) -> fills a Partition (out exactly
+// sizeof(Partition) bytes); false past the last. Call the overload.
+bool partition(std::uint32_t disk, std::uint32_t index, std::span<char> out);
+inline bool partition(const std::uint32_t disk, const std::uint32_t index, Partition &partition)
+{
+	return ata::partition(disk, index,
+		std::span<char>{reinterpret_cast<char *>(&partition), sizeof(partition)});
+}
+
+// ata::read_partition(disk, index, lba, count, buffer) -> as read(), with
+// lba counted from the partition's first sector (64 bits: a partition may
+// be bigger than 2TB); false if any of the sectors lies past its end.
+// Modules only. Exported with lba in two halves (export arguments are at
+// most 32 bits): call the overload.
+bool read_partition(std::uint32_t disk, std::uint32_t index, std::uint32_t lba_low, std::uint32_t lba_high,
+	std::uint32_t count, std::span<char> buffer);
+inline bool read_partition(const std::uint32_t disk, const std::uint32_t index, const std::uint64_t lba,
+	const std::uint32_t count, const std::span<char> buffer)
+{
+	return ata::read_partition(disk, index, static_cast<std::uint32_t>(lba), static_cast<std::uint32_t>(lba >> 32),
+		count, buffer);
+}
+
+// ata::write_partition(disk, index, lba, count, data) -> as write(), within
+// the partition likewise; flush(disk) puts it on the medium. Modules only.
+// Call the overload.
+bool write_partition(std::uint32_t disk, std::uint32_t index, std::uint32_t lba_low, std::uint32_t lba_high,
+	std::uint32_t count, std::span<const char> data);
+inline bool write_partition(const std::uint32_t disk, const std::uint32_t index, const std::uint64_t lba,
+	const std::uint32_t count, const std::span<const char> data)
+{
+	return ata::write_partition(disk, index, static_cast<std::uint32_t>(lba), static_cast<std::uint32_t>(lba >> 32),
+		count, data);
+}
+
+// A GUID as stored on disk (mixed endian: the first three groups little
+// endian) as text, 36 characters: "C12A7328-F81F-11D2-BA4B-00A0C93EC93B"
+constexpr void format_guid(const std::uint8_t (&guid)[16], char (&text)[36])
+{
+	constexpr char DIGITS[] = "0123456789ABCDEF";
+	constexpr std::uint8_t ORDER[16] = {3, 2, 1, 0, 5, 4, 7, 6, 8, 9, 10, 11, 12, 13, 14, 15};
+	std::uint32_t at = 0;
+	for (std::uint32_t i = 0; i < 16; ++i) {
+		if (i == 4 || i == 6 || i == 8 || i == 10) {
+			text[at++] = '-';
+		}
+		const auto byte = guid[ORDER[i]];
+		text[at++] = DIGITS[byte >> 4];
+		text[at++] = DIGITS[byte & 0xF];
+	}
+}
 
 } // namespace ata

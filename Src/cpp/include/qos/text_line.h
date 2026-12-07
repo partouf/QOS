@@ -17,7 +17,7 @@ public:
 	static constexpr std::uint32_t CAPACITY = 160;
 
 	TextLine &add(std::string_view text);
-	TextLine &add_number(std::uint32_t value);	// decimal
+	TextLine &add_number(std::uint64_t value);	// decimal
 	TextLine &add_hex(std::uint32_t value);	// 0x and 8 digits
 	std::string_view view() const;
 
