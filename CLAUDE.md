@@ -15,7 +15,7 @@ Reference documentation, read the part you work on:
 | `Docs/DiskImage.md` | sector layout, the core files, size limits, the on-disk format definitions |
 | `Docs/BootFlow.md` | boot sector to QKernel, GDT selectors, stage 2 sections, memory map at runtime |
 | `Docs/Kernel.md` | paging, frames, stacks, system calls, ring 3, the program loader, events, ACPI/APIC, interrupts, CPUID |
-| `Docs/Modules.md` | the module system, the export ABI, every module (`serial`, `channels`, `ata`, `fs`, `pci`, `e1000`, `netdev`, `netstack`, `netsockets`, `testmod`, `startup`, and QKernel's own `events`, `debug`, `programs`, `modules`, `acpi`, `memory`, `uptime`) |
+| `Docs/Modules.md` | the module system, the export ABI, every module (`serial`, `channels`, `ata`, `fs`, `pci`, `e1000`, `r8169`, `rtl8139`, `netdev`, `netstack`, `netsockets`, `testmod`, `startup`, and QKernel's own `events`, `debug`, `programs`, `modules`, `acpi`, `memory`, `uptime`) |
 | `Docs/UserPrograms.md` | every program in `bin`, the runtime, streams, `print` ({fmt}), arguments, `<filesystem>`, the heap |
 | `Docs/SharedCode.md` | NASM conventions; VGA, UART, IDT, BIOS calls, block devices, file systems |
 | `Docs/SMP.md` | the plan for running on every core (starting the APs, per-CPU data, work on all cores) |

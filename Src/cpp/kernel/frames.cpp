@@ -91,6 +91,24 @@ public:
 		return FRAME_COUNT;
 	}
 
+	// The lowest run of count free frames, now in use: its first frame;
+	// FRAME_COUNT if there is none
+	std::uint32_t take_free_run(const std::uint32_t count)
+	{
+		std::uint32_t run = 0;
+		for (std::uint32_t frame = search_start_ * 32; frame < FRAME_COUNT; ++frame) {
+			run = is_used(frame) ? 0 : run + 1;
+			if (run == count) {
+				const auto first = frame + 1 - count;
+				for (std::uint32_t taken = first; taken <= frame; ++taken) {
+					mark_used(taken);
+				}
+				return first;
+			}
+		}
+		return FRAME_COUNT;
+	}
+
 	std::uint32_t free_count() const { return free_; }
 
 private:
@@ -143,6 +161,19 @@ QOS_CALL std::uintptr_t allocate()
 		frame = frame_usage.take_free();
 	}
 	return frame < FRAME_COUNT ? static_cast<std::uintptr_t>(frame) * FRAME_SIZE : 0;
+}
+
+QOS_CALL std::uintptr_t allocate_contiguous(const std::uint32_t count)
+{
+	if (count == 0) {
+		return 0;
+	}
+	std::uint32_t first;
+	{
+		const SpinLock::Hold hold{frame_lock};
+		first = frame_usage.take_free_run(count);
+	}
+	return first < FRAME_COUNT ? static_cast<std::uintptr_t>(first) * FRAME_SIZE : 0;
 }
 
 QOS_CALL void free(const std::uintptr_t address)

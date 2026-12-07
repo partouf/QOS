@@ -24,4 +24,11 @@ QOS_CALL void init(const BootInfo &info);
 // doesn't fit any more
 QOS_CALL std::uintptr_t map(std::uint64_t physical, std::uint32_t size);
 
+// Physically contiguous RAM for a device that reads and writes memory
+// itself (DMA): size bytes rounded up to whole pages, from free frames that
+// follow each other, mapped (cached, writable, not executable) in the same
+// window, zeroed, for good; its address, 0 if there is no such run of
+// frames or no room in the window
+QOS_CALL std::uintptr_t allocate_contiguous(std::uint32_t size);
+
 } // namespace qos::device_memory

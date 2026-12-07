@@ -34,6 +34,14 @@ std::uint32_t mapped();
 // of the width the device wants.
 std::uintptr_t map_device(std::uint32_t address_low, std::uint32_t address_high, std::uint32_t size);
 
+// memory::allocate_dma(size) -> the address of size bytes (whole
+// pages) of RAM whose frames follow each other physically, zeroed, in the
+// kernel area, for good: for a device that wants one buffer bigger than a
+// page (the RTL8139's receive ring); memory::physical of its start, plus
+// the offset, is the physical address of any byte in it. 0 if there is no
+// such run of frames
+std::uintptr_t allocate_dma(std::uint32_t size);
+
 // memory::physical(address) -> the physical address the kernel-area
 // address maps to (for a device that reads or writes memory itself, DMA:
 // a block from allocate keeps its frames for good, but only a page at a

@@ -1,6 +1,8 @@
 // Devices' memory mapped for modules (see qos/kernel/device_memory.h)
 #include "qos/kernel/device_memory.h"
+#include "qos/kernel/frames.h"
 #include "qos/kernel/paging.h"
+#include "qos/memory.h"
 #include "qos/spinlock.h"
 
 #include <cstdint>
@@ -15,6 +17,25 @@ SpinLock lock;	// next and the mapping of a new range
 std::uintptr_t next = paging::DEVICE_AREA_START;
 
 // Whether [start, end) overlaps RAM the memory map calls usable
+constexpr std::uint32_t RAM_FLAGS = paging::WRITABLE | paging::NO_EXECUTE;
+
+// Map length bytes (whole pages) from first_frame at the next free place in
+// the window, with flags; its start, 0 if it doesn't fit (lock held)
+std::uintptr_t map_held(const std::uint64_t first_frame, const std::uint64_t length, const std::uint32_t flags)
+{
+	if (length > paging::DEVICE_AREA_END - next) {
+		return 0;
+	}
+	const auto start = next;
+	for (std::uint64_t offset = 0; offset < length; offset += paging::PAGE_SIZE) {
+		if (!paging::map(start + offset, static_cast<std::uintptr_t>(first_frame + offset), flags)) {
+			return 0;	// the pages mapped so far stay: the kernel area's tables never need a frame
+		}
+	}
+	next = start + length;
+	return start;
+}
+
 bool is_usable_ram(const std::uint64_t start, const std::uint64_t end)
 {
 	for (std::uint32_t i = 0; i < boot_info->memory_map_count; ++i) {
@@ -46,17 +67,34 @@ QOS_CALL std::uintptr_t map(const std::uint64_t physical, const std::uint32_t si
 	const std::uint64_t first_frame = physical - in_page;
 	const std::uint64_t length = (in_page + std::uint64_t{size} + paging::PAGE_SIZE - 1) / paging::PAGE_SIZE * paging::PAGE_SIZE;
 	const SpinLock::Hold hold{detail::lock};
-	if (length > paging::DEVICE_AREA_END - detail::next) {
+	const auto start = detail::map_held(first_frame, length, detail::FLAGS);
+	return start == 0 ? 0 : start + in_page;
+}
+
+QOS_CALL std::uintptr_t allocate_contiguous(const std::uint32_t size)
+{
+	namespace detail = qos::device_memory::detail;
+	const std::uint32_t pages = (size + paging::PAGE_SIZE - 1) / paging::PAGE_SIZE;
+	if (pages == 0) {
 		return 0;
 	}
-	const auto start = detail::next;
-	for (std::uint64_t offset = 0; offset < length; offset += paging::PAGE_SIZE) {
-		if (!paging::map(start + offset, static_cast<std::uintptr_t>(first_frame + offset), detail::FLAGS)) {
-			return 0;	// the pages mapped so far stay: the kernel area's tables never need a frame
-		}
+	const auto first_frame = frames::allocate_contiguous(pages);
+	if (first_frame == 0) {
+		return 0;
 	}
-	detail::next = start + length;
-	return start + in_page;
+	std::uintptr_t start;
+	{
+		const SpinLock::Hold hold{detail::lock};
+		start = detail::map_held(first_frame, std::uint64_t{pages} * paging::PAGE_SIZE, detail::RAM_FLAGS);
+	}
+	if (start == 0) {
+		for (std::uint32_t i = 0; i < pages; ++i) {
+			frames::free(first_frame + i * paging::PAGE_SIZE);
+		}
+		return 0;
+	}
+	memset(reinterpret_cast<void *>(start), 0, pages * paging::PAGE_SIZE);
+	return start;
 }
 
 } // namespace qos::device_memory

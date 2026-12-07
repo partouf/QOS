@@ -247,7 +247,7 @@ KERNEL_MODULES="events debug programs modules acpi memory uptime"
 # The modules (Src/modules/NAME, file mods/NAME), in build order: a module
 # after those whose import libraries it links against. To add one: a case
 # in build_module and its name here.
-MODULES="testmod serial ata fs channels pci netdev e1000 netstack netsockets startup"
+MODULES="testmod serial ata fs channels pci netdev e1000 r8169 rtl8139 netstack netsockets startup"
 build_module() {
 	imports="-z now --hash-style=sysv --as-needed"
 	case $1 in
@@ -261,6 +261,8 @@ build_module() {
 	pci) link_module pci Src/modules/pci ;;
 	netdev) link_module netdev Src/modules/netdev ;;
 	e1000) LINK_EXTRA="$imports Output/libpci.so Output/libnetdev.so" link_module e1000 Src/modules/e1000 ;;
+	r8169) LINK_EXTRA="$imports Output/libpci.so Output/libnetdev.so Output/libuptime.so" link_module r8169 Src/modules/r8169 ;;
+	rtl8139) LINK_EXTRA="$imports Output/libpci.so Output/libnetdev.so Output/libuptime.so" link_module rtl8139 Src/modules/rtl8139 ;;
 	netstack) LINK_EXTRA="$imports Output/libnetdev.so Output/libuptime.so Output/libfs.so" link_module netstack Src/modules/netstack ;;
 	netsockets) LINK_EXTRA="$imports Output/libnetstack.so Output/libevents.so Output/libprograms.so" \
 		link_module netsockets Src/modules/netsockets ;;

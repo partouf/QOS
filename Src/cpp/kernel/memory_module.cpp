@@ -36,6 +36,11 @@ std::uintptr_t memory::map_device(const std::uint32_t address_low, const std::ui
 	return qos::device_memory::map(std::uint64_t{address_high} << 32 | address_low, size);
 }
 
+std::uintptr_t memory::allocate_dma(const std::uint32_t size)
+{
+	return qos::device_memory::allocate_contiguous(size);
+}
+
 std::uint32_t memory::physical(const std::uintptr_t address)
 {
 	std::uintptr_t result = 0;
@@ -55,6 +60,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<memory::mapped>("mapped", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<memory::map_device>("map_device", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<memory::physical>("physical", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<memory::allocate_dma>("allocate_dma", qos::module_api::MODULES_ONLY),
 };
 
 constexpr qos::module_api::ModuleInfo INFO{

@@ -30,6 +30,11 @@ QOS_CALL void init(const BootInfo &info);
 // (frame 0 is never free, so 0 can't be a valid result)
 QOS_CALL std::uintptr_t allocate();
 
+// Physical address of count free frames that follow each other (for
+// devices that read and write memory themselves, DMA), now in use; 0 if
+// there is no such run. A slow search: for drivers starting, not for often.
+QOS_CALL std::uintptr_t allocate_contiguous(std::uint32_t count);
+
 // Hand a frame back (any address within it)
 QOS_CALL void free(std::uintptr_t address);
 
