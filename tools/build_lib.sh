@@ -239,12 +239,12 @@ build_kernel() {
 		import_library "$kernel_module" $kernel_objs
 	done
 }
-KERNEL_MODULES="events debug programs modules acpi memory"
+KERNEL_MODULES="events debug programs modules acpi memory uptime"
 
 # The modules (Src/modules/NAME, file mods/NAME), in build order: a module
 # after those whose import libraries it links against. To add one: a case
 # in build_module and its name here.
-MODULES="testmod serial ata fs channels pci e1000 startup"
+MODULES="testmod serial ata fs channels pci netdev e1000 netstack netsockets startup"
 build_module() {
 	imports="-z now --hash-style=sysv --as-needed"
 	case $1 in
@@ -256,8 +256,12 @@ build_module() {
 	channels) LINK_EXTRA="$imports Output/libfs.so Output/libevents.so Output/libdebug.so Output/libprograms.so" \
 		link_module channels Src/modules/channels ;;
 	pci) link_module pci Src/modules/pci ;;
-	e1000) LINK_EXTRA="$imports Output/libpci.so" link_module e1000 Src/modules/e1000 ;;
-	startup) LINK_EXTRA="$imports Output/libprograms.so Output/libchannels.so" link_module startup Src/modules/startup ;;
+	netdev) link_module netdev Src/modules/netdev ;;
+	e1000) LINK_EXTRA="$imports Output/libpci.so Output/libnetdev.so" link_module e1000 Src/modules/e1000 ;;
+	netstack) LINK_EXTRA="$imports Output/libnetdev.so Output/libuptime.so" link_module netstack Src/modules/netstack ;;
+	netsockets) LINK_EXTRA="$imports Output/libnetstack.so Output/libevents.so Output/libprograms.so" \
+		link_module netsockets Src/modules/netsockets ;;
+	startup) LINK_EXTRA="$imports Output/libprograms.so Output/libchannels.so Output/libnetstack.so" link_module startup Src/modules/startup ;;
 	*) echo "error: no module $1 (add it to build_module and MODULES in tools/build_lib.sh)" >&2; exit 1 ;;
 	esac
 }
@@ -417,7 +421,7 @@ build_program() {
 # The programs (Src/user/NAME, file bin/NAME, executable). To add one:
 # its name here, then ./build.sh NAME (QKernel reads programs from the
 # disk through the module fs).
-PROGRAMS="hello ls motd evtest fstest echo lsmod cat lsacpi lspci typing primes heaptest fattest stdiotest rlimtest"
+PROGRAMS="hello ls motd evtest fstest echo lsmod cat lsacpi lspci udpsend typing primes heaptest fattest stdiotest rlimtest"
 # program_file NAME: its name in bin (hello is bin/Hello)
 program_file() {
 	case $1 in

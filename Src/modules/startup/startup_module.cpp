@@ -5,6 +5,7 @@
 // lua 4 (interactive, shown at the end), lspci 5.
 #include "qos/modules/startup.h"
 #include "qos/modules/channels.h"
+#include "qos/modules/netstack.h"
 #include "qos/modules/programs.h"
 #include "qos/abi/module_api.h"
 
@@ -15,6 +16,8 @@ using namespace std::literals;
 
 std::uint32_t startup::run()
 {
+	// QEMU's user network on the first e1000 (does nothing without one)
+	netstack::configure("e1000", 0, {.address = {{10, 0, 2, 15}}, .prefix_length = 24, .gateway = {{10, 0, 2, 2}}});
 	// each on a terminal of its own (QKernel's lines stay on terminal 0)
 	programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/motd"sv, {}, {.terminal = 1});
 	programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/ls"sv, {}, {.terminal = 2});

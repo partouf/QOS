@@ -38,6 +38,9 @@ QOS_CALL Source source();
 QOS_CALL std::uint32_t tsc_khz();	// the TSC's measured rate; 0 without TSC
 QOS_CALL bool has_utc();		// whether the RTC could be read (else utc() starts at 1970)
 
+// Register QKernel's module uptime (qos/modules/uptime.h)
+QOS_CALL bool register_exports();
+
 // Print the time as "YYYY-MM-DD HH:MM:SS.mmm UTC" (no newline)
 QOS_CALL void print_utc(std::int64_t utc_time);
 

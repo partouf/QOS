@@ -1,7 +1,8 @@
 // The ring 0 module e1000: a driver for Intel's 8254x and 82574 Gigabit
 // Ethernet cards (interface qos/modules/e1000.h; QEMU's e1000 and e1000e),
 // implementing qos::net::NetworkDevice for each one on PCI: cards 0, 1,
-// ... in the order pci lists them, each with its own rings and locks.
+// ... in the order pci lists them, each with its own rings and locks, and
+// each added to the module netdev as "e1000" and its number.
 //
 // The card copies frames between its FIFO and memory itself (DMA), through
 // two rings of 16-byte descriptors (legacy format) in memory: the receive
@@ -20,6 +21,7 @@
 #include "qos/modules/debug.h"
 #include "qos/modules/e1000.h"
 #include "qos/modules/memory.h"
+#include "qos/modules/netdev.h"
 #include "qos/modules/pci.h"
 #include "qos/abi/module_api.h"
 
@@ -352,6 +354,7 @@ std::uint32_t init(const qos::module_api::Environment &)
 			continue;
 		}
 		print_found(cards->size(), device, found->mac_address(), found->is_link_up());
+		netdev::add("e1000", cards->size(), reinterpret_cast<std::uintptr_t>(static_cast<qos::net::NetworkDevice *>(found)));
 		cards->push_back(found);
 	}
 	return 0;	// no card is fine too: count() is 0

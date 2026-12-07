@@ -380,6 +380,9 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	if (!qos::heap::register_exports()) {
 		vga_println("memory: exports not registered"sv);
 	}
+	if (!qos::clock::register_exports()) {
+		vga_println("uptime: exports not registered"sv);
+	}
 	install_modules();
 	qos::screen::attach_terminals();	// the module channels' terminals take the screen
 	print_disks();
