@@ -1,20 +1,20 @@
 #pragma once
 
 // The interface of the module netstack (Src/modules/netstack/): IPv4 and UDP
-// over the network devices of the module netdev. A device becomes an
-// interface once configured (its address, prefix, gateway); then UDP
-// datagrams can be sent through it: netstack finds the next hop's MAC
-// address with ARP (waiting for the answer) and hands the frame to the
-// device. Received frames are read from the device by whoever waits for
-// something (an ARP answer, a datagram) and delivered: ARP to the link,
-// UDP datagrams to the binding of their port (a queue each). Plain C++: it
-// needs nothing from QOS. Modules only (netsockets
-// gives programs sockets on top), except reading an interface's settings
-// (bin/ifconfig). At start netstack reads the settings of every interface
-// from etc/network.conf ("e1000 0 10.0.2.15/24 gateway 10.0.2.2" per line).
+// over the network devices of the module netdev. A device is an interface
+// once etc/network.conf gives it addresses ("e1000 0 10.0.2.15/24 gateway
+// 10.0.2.2" per line; several lines, several addresses). UDP goes through
+// bindings: a local address (or any) and port. Sending picks the interface
+// and source address by route, finds the next hop's MAC address with ARP
+// (waiting for the answer) and hands the frame to the device. Received
+// frames are read from the devices by whoever waits for something (an ARP
+// answer, a datagram) and delivered: ARP to the link, UDP datagrams to the
+// binding of their address and port (a queue each). Plain C++: it needs
+// nothing from QOS. Modules only (netsockets gives programs sockets on
+// top), except reading the interfaces' settings (bin/ifconfig).
 //
-//   const auto binding = netstack::bind("e1000", 0, {.local_port = 0, .has_remote = false, .remote = {}});
-//   netstack::send_udp(binding, {.address = {{10, 0, 2, 2}}, .port = 5555}, payload);
+//   const auto binding = netstack::bind({.local = {}, .has_remote = false, .remote = {}});	// any address, a free port
+//   netstack::send_udp(binding, {.to = {.address = {{10, 0, 2, 2}}, .port = 5555}, .from = {}}, payload);
 //   netstack::ReceivedInfo info;
 //   if (netstack::receive_udp(binding, buffer, info, 1000) == netstack::ReceiveResult::RECEIVED) { ... }
 //   netstack::unbind(binding);
@@ -32,13 +32,6 @@ struct Address {
 	friend constexpr bool operator==(const Address &, const Address &) = default;
 };
 
-struct InterfaceSettings {
-	Address address;
-	std::uint8_t prefix_length;	// 24: 255.255.255.0
-	Address gateway;		// for everything outside the prefix; 0.0.0.0: none
-};
-static_assert(sizeof(InterfaceSettings) == 9);
-
 struct Endpoint {
 	Address address;
 	std::uint16_t port;
@@ -52,15 +45,16 @@ enum class Binding : std::uint32_t {
 };
 
 struct BindSetup {
-	std::uint16_t local_port;	// 0: a free one (49152 and up)
-	bool has_remote;		// only datagrams from remote are received (a client)
+	Endpoint local;		// address 0.0.0.0: any (every address of every interface); port 0: a free one (49152 and up)
+	bool has_remote;	// only datagrams from remote are received (a client)
+	std::uint8_t reserved;
 	Endpoint remote;
 };
-static_assert(sizeof(BindSetup) == 10);
+static_assert(sizeof(BindSetup) == 14);
 
 enum class SendResult : std::uint32_t {
 	SENT,			// the device took it
-	NO_INTERFACE,		// no such device, or not configured
+	NO_INTERFACE,		// the bound address is on no interface, or there is none
 	NO_ROUTE,		// outside the prefix and no gateway
 	NO_NEIGHBOUR,		// the next hop didn't answer ARP in time
 	TOO_BIG,		// more than fits in one frame
@@ -71,10 +65,19 @@ enum class SendResult : std::uint32_t {
 struct ReceivedInfo {
 	std::uint32_t size;	// bytes copied into the buffer
 	Endpoint source;
+	Address local;		// the address it was sent to (a broadcast address, maybe): answer from here
 	bool truncated;		// the datagram was bigger than the buffer: the rest is lost
 	std::uint8_t reserved;
 };
-static_assert(sizeof(ReceivedInfo) == 12);
+static_assert(sizeof(ReceivedInfo) == 16);
+
+// Where a datagram goes, and from which local address (0.0.0.0: the
+// binding's, or for a binding to any the one the route takes)
+struct Destination {
+	Endpoint to;
+	Address from;
+};
+static_assert(sizeof(Destination) == 10);
 
 enum class ReceiveResult : std::uint32_t {
 	RECEIVED,
@@ -85,16 +88,23 @@ enum class ReceiveResult : std::uint32_t {
 constexpr std::uint32_t MAX_UDP_PAYLOAD = 1500 - 20 - 8;	// one Ethernet frame, no fragments
 
 struct InterfaceInfo {
-	Address address;
-	std::uint8_t prefix_length;
-	Address gateway;	// 0.0.0.0: none
-	bool has_device;	// the device is registered (netdev)
+	Address gateway;		// valid with has_gateway
+	bool has_gateway;
+	bool has_device;		// the device is registered (netdev)
+	std::uint8_t address_count;
+	std::uint8_t reserved;
 };
-static_assert(sizeof(InterfaceInfo) == 10);
+static_assert(sizeof(InterfaceInfo) == 8);
+
+struct AddressInfo {
+	Address address;
+	std::uint8_t prefix_length;	// 24: 255.255.255.0
+};
+static_assert(sizeof(AddressInfo) == 5);
 
 // netstack::interface(driver, number, out) -> fills an InterfaceInfo (out
-// exactly sizeof(InterfaceInfo) bytes) with that device's settings; false
-// if it has none. Call the overload below.
+// exactly sizeof(InterfaceInfo) bytes) for that device; false if it has no
+// settings. Call the overload below.
 bool interface(std::string_view driver, std::uint32_t number, std::span<char> out);
 
 inline bool interface(const std::string_view driver, const std::uint32_t number, InterfaceInfo &info)
@@ -102,27 +112,26 @@ inline bool interface(const std::string_view driver, const std::uint32_t number,
 	return netstack::interface(driver, number, std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)});
 }
 
-// netstack::configure(driver, number, settings) -> whether that device (of
-// the module netdev) is now an interface with these settings (exactly
-// sizeof(InterfaceSettings) bytes; again: new settings). Call the overload
-// below.
-bool configure(std::string_view driver, std::uint32_t number, std::span<const char> settings);
+// netstack::address(driver, number, index, out) -> fills an
+// AddressInfo (out exactly sizeof(AddressInfo) bytes) with that device's
+// index-th address; false past the last. Call the overload below.
+bool address(std::string_view driver, std::uint32_t number, std::uint32_t index, std::span<char> out);
 
-inline bool configure(const std::string_view driver, const std::uint32_t number, const InterfaceSettings &settings)
+inline bool address(const std::string_view driver, const std::uint32_t number, const std::uint32_t index,
+	AddressInfo &info)
 {
-	return netstack::configure(driver, number,
-		std::span<const char>{reinterpret_cast<const char *>(&settings), sizeof(settings)});
+	return netstack::address(driver, number, index,
+		std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)});
 }
 
-// netstack::bind(driver, number, setup) -> a new binding of that device's
-// interface as a number (Binding::NONE: no interface, the port taken, no
-// room). Call the overload below.
-std::uint32_t bind(std::string_view driver, std::uint32_t number, std::span<const char> setup);
+// netstack::bind(setup) -> a new binding as a number (Binding::NONE: the
+// local address on no interface, the port taken, no room). Call the
+// overload below.
+std::uint32_t bind(std::span<const char> setup);
 
-inline Binding bind(const std::string_view driver, const std::uint32_t number, const BindSetup &setup)
+inline Binding bind(const BindSetup &setup)
 {
-	return static_cast<Binding>(netstack::bind(driver, number,
-		std::span<const char>{reinterpret_cast<const char *>(&setup), sizeof(setup)}));
+	return static_cast<Binding>(netstack::bind(std::span<const char>{reinterpret_cast<const char *>(&setup), sizeof(setup)}));
 }
 
 // netstack::local_port(binding) -> the binding's port, 0 if it isn't one
@@ -144,12 +153,17 @@ inline bool unbind(const Binding binding)
 
 // netstack::send_udp(binding, destination, payload) -> a SendResult as a
 // number: the payload (at most MAX_UDP_PAYLOAD bytes) as one UDP datagram
-// from the binding's interface and port to destination (exactly
-// sizeof(Endpoint) bytes). Waits for ARP if the next hop's MAC isn't known
-// yet (about a second at most). Call the overload below.
+// from the binding's port to destination (exactly sizeof(Destination)
+// bytes): from its from address if it names one (the binding's own, or for
+// a binding to any one of this host's: BAD_ARGUMENTS otherwise; one of its
+// networks' broadcast addresses, as ReceivedInfo::local has it for a
+// broadcast, counts as naming none), else from
+// the binding's address, else from the address of the interface the route
+// takes. Waits for ARP if the next hop's MAC isn't known yet (about a
+// second at most). Call the overload below.
 std::uint32_t send_udp(std::uint32_t binding, std::span<const char> destination, std::span<const char> payload);
 
-inline SendResult send_udp(const Binding binding, const Endpoint &destination, const std::span<const std::byte> payload)
+inline SendResult send_udp(const Binding binding, const Destination &destination, const std::span<const std::byte> payload)
 {
 	return static_cast<SendResult>(netstack::send_udp(static_cast<std::uint32_t>(binding),
 		std::span<const char>{reinterpret_cast<const char *>(&destination), sizeof(destination)},
@@ -160,7 +174,7 @@ inline SendResult send_udp(const Binding binding, const Endpoint &destination, c
 // ReceiveResult as a number: the oldest datagram the binding received,
 // copied into buffer, with info (exactly sizeof(ReceivedInfo) bytes) saying
 // how much and from where. Waits up to timeout_ms for one (0: only what is
-// there), reading the interface's device meanwhile (there are no
+// there), reading the interfaces' devices meanwhile (there are no
 // interrupts yet: what arrives while nobody reads waits in the card, a few
 // dozen frames). Call the overload below.
 std::uint32_t receive_udp(std::uint32_t binding, std::span<char> buffer, std::span<char> info, std::uint32_t timeout_ms);

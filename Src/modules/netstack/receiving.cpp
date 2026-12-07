@@ -9,11 +9,10 @@
 
 namespace netstack::receiving {
 
-std::expected<ReceivedDatagram, ReceiveResult> wait_for_datagram(Ports &ports, const Binding binding,
-	const std::uint32_t timeout_ms)
+std::expected<ReceivedDatagram, ReceiveResult> wait_for_datagram(Ports &ports, Interfaces &interfaces,
+	const Binding binding, const std::uint32_t timeout_ms)
 {
-	const auto bound = ports.find(binding);
-	if (!bound) {
+	if (!ports.find(binding)) {
 		return std::unexpected(ReceiveResult::BAD_ARGUMENTS);
 	}
 	const auto start = uptime::milliseconds();
@@ -21,8 +20,13 @@ std::expected<ReceivedDatagram, ReceiveResult> wait_for_datagram(Ports &ports, c
 		if (auto datagram = ports.take(binding)) {
 			return std::move(*datagram);
 		}
-		if (link::poll(*bound->interface)) {
-			continue;	// what the card holds first, also with a timeout of 0
+		bool has_read = false;
+		const auto present = interfaces.present();
+		for (std::uint32_t i = 0; i < present.count; ++i) {
+			has_read = link::poll(*present.interfaces[i]) || has_read;
+		}
+		if (has_read) {
+			continue;	// what the cards hold first, also with a timeout of 0
 		}
 		if (uptime::milliseconds() - start >= timeout_ms) {
 			return std::unexpected(ReceiveResult::TIMED_OUT);

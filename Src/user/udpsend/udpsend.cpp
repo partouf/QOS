@@ -1,13 +1,13 @@
-// udpsend [--reply] DRIVER DEVICE ADDRESS PORT MESSAGE...: sends the
-// message (the arguments after PORT, separated by spaces) as one UDP
-// datagram through a client socket of the module netsockets, on the
-// network device DEVICE of the driver module DRIVER, to ADDRESS (a.b.c.d)
-// port PORT, and says how it went; with --reply it then waits up to two
-// seconds for an answer from there and prints it. Exits with 0 when it was
-// sent (and answered), 1 for bad arguments, 2 if no socket could be
-// opened, 3 if sending failed, 4 without an answer.
+// udpsend [--reply] ADDRESS PORT MESSAGE...: sends the message (the
+// arguments after PORT, separated by spaces) as one UDP datagram through a
+// client socket of the module netsockets (from any address: the interface
+// the route takes) to ADDRESS (a.b.c.d) port PORT, and says how it went;
+// with --reply it then waits up to two seconds for an answer from there
+// and prints it. Exits with 0 when it was sent (and answered), 1 for bad
+// arguments, 2 if no socket could be opened, 3 if sending failed, 4
+// without an answer.
 //
-//   udpsend --reply e1000 0 10.0.2.2 5555 hello from QOS
+//   udpsend --reply 10.0.2.2 5555 hello from QOS
 #include "qos/modules/netsockets.h"
 #include "qos/runtime/print.h"
 #include "qos/runtime/program.h"
@@ -59,7 +59,7 @@ std::string_view name_of(const netsockets::SendResult result)
 	case netsockets::SendResult::SENT:
 		return "sent"sv;
 	case netsockets::SendResult::NO_INTERFACE:
-		return "the device has no interface (not configured)"sv;
+		return "no interface (etc/network.conf)"sv;
 	case netsockets::SendResult::NO_ROUTE:
 		return "no route to the address"sv;
 	case netsockets::SendResult::NO_NEIGHBOUR:
@@ -82,30 +82,27 @@ int main()
 	constexpr std::uint32_t REPLY_TIMEOUT = 2000;	// milliseconds
 	const auto arguments = qos::runtime::arguments();
 	const bool waits_for_reply = arguments[0] == "--reply"sv;
-	const std::uint32_t first = waits_for_reply ? 1 : 0;	// DRIVER
+	const std::uint32_t first = waits_for_reply ? 1 : 0;	// ADDRESS
 	auto &err = qos::runtime::stream::err();
-	const auto device = detail::number_of<std::uint32_t>(arguments[first + 1]);
-	const auto address = detail::address_of(arguments[first + 2]);
-	const auto port = detail::number_of<std::uint16_t>(arguments[first + 3]);
-	if (arguments.size() < first + 5 || !device || !address || !port) {
-		qos::runtime::println(err, "usage: udpsend [--reply] DRIVER DEVICE ADDRESS PORT MESSAGE...");
+	const auto address = detail::address_of(arguments[first]);
+	const auto port = detail::number_of<std::uint16_t>(arguments[first + 1]);
+	if (arguments.size() < first + 3 || !address || !port) {
+		qos::runtime::println(err, "usage: udpsend [--reply] ADDRESS PORT MESSAGE...");
 		return 1;
 	}
 	std::string message;
-	for (std::uint32_t i = first + 4; i < arguments.size(); ++i) {
-		message += i == first + 4 ? ""sv : " "sv;
+	for (std::uint32_t i = first + 2; i < arguments.size(); ++i) {
+		message += i == first + 2 ? ""sv : " "sv;
 		message += arguments[i];
 	}
-	const auto driver = arguments[first];
-	const auto socket = netsockets::open_client(driver, {.device = *device, .remote = {.address = *address, .port = *port},
-		.local_port = 0});
+	const auto socket = netsockets::open_client({.remote = {.address = *address, .port = *port}, .local = {}});
 	if (socket == netsockets::Socket::NONE) {
-		qos::runtime::println(err, "udpsend: no socket on {} device {}", driver, *device);
+		qos::runtime::println(err, "udpsend: no socket");
 		return 2;
 	}
 	const auto result = netsockets::send(socket, std::as_bytes(std::span{message}));
-	qos::runtime::println("udpsend: {} bytes to {}.{}.{}.{}:{} through {} {}: {}", message.size(), address->octets[0],
-		address->octets[1], address->octets[2], address->octets[3], *port, driver, *device, detail::name_of(result));
+	qos::runtime::println("udpsend: {} bytes to {}.{}.{}.{}:{}: {}", message.size(), address->octets[0],
+		address->octets[1], address->octets[2], address->octets[3], *port, detail::name_of(result));
 	if (result != netsockets::SendResult::SENT || !waits_for_reply) {
 		netsockets::close(socket);
 		return result == netsockets::SendResult::SENT ? 0 : 3;

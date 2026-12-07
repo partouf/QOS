@@ -2,8 +2,9 @@
 
 // The interfaces' settings from the settings file, etc/network.conf (its
 // format: settings_file.h), read once when the module starts: each entry
-// configures an interface, and the boot shows one line per entry (or what
-// is wrong with a line). No file: no interfaces.
+// adds an address (and maybe the gateway) to its device's interface, and
+// the boot shows one line per entry (or what is wrong with a line). No
+// file: no interfaces.
 
 #include "interface.h"
 

@@ -6,6 +6,7 @@
 
 #include <charconv>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -48,6 +49,23 @@ std::string_view text_of(const settings_file::Error error)
 		return "unexpected words after the address";
 	}
 	return "unreadable";
+}
+
+std::string_view text_of(const Interfaces::AddResult result)
+{
+	switch (result) {
+	case Interfaces::AddResult::ADDED:
+		break;
+	case Interfaces::AddResult::BAD_DRIVER:
+		return "the driver name is too long";
+	case Interfaces::AddResult::NO_ROOM:
+		return "no room for another interface";
+	case Interfaces::AddResult::TOO_MANY_ADDRESSES:
+		return "the device has as many addresses as it can";
+	case Interfaces::AddResult::OTHER_GATEWAY:
+		return "the device has another gateway already";
+	}
+	return "added";
 }
 
 // "netstack: e1000 0 10.0.2.15/24 gateway 10.0.2.2"
@@ -108,9 +126,11 @@ void apply_settings_file(Interfaces &interfaces)
 			continue;
 		}
 		const auto &found = **entry;
-		if (!interfaces.configure(found.driver, found.device, {.address = found.address,
-			.prefix_length = found.prefix_length, .gateway = found.gateway})) {
-			detail::print_problem(line_number, "no room for another interface");
+		const auto gateway = found.gateway == ipv4::ANY ? std::nullopt : std::optional{found.gateway};
+		const auto added = interfaces.add_address(found.driver, found.device,
+			{.address = found.address, .prefix_length = found.prefix_length}, gateway);
+		if (added != Interfaces::AddResult::ADDED) {
+			detail::print_problem(line_number, detail::text_of(added));
 			continue;
 		}
 		detail::print_entry(found);

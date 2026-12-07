@@ -1,10 +1,13 @@
 #pragma once
 
-// The UDP ports bound on the interfaces, and what each has received: a
-// binding is an interface, a local port and optionally one remote endpoint
-// (a client: only datagrams from there). A received datagram goes to the
-// binding of its interface and destination port, one that names its sender
-// before one that takes anyone; each binding keeps up to QUEUE_LIMIT
+// The bound UDP ports, and what each has received: a binding is a local
+// address (or any: every address of every interface), a port and
+// optionally one remote endpoint (a client: only datagrams from there). A
+// port bound to any address is taken on all of them. A received datagram
+// goes to a binding of its destination port whose address is the one it
+// was sent to (for a broadcast: an address of the interface it came in
+// on) or any, one that names its sender before one that takes anyone;
+// each binding keeps up to QUEUE_LIMIT
 // datagrams (copied: the card reuses its buffers), more are dropped. A
 // binding's number holds its entry and a generation, so an old number
 // never reaches the next binding in its entry. One lock, held only to
@@ -25,6 +28,7 @@ namespace netstack {
 
 struct ReceivedDatagram {
 	udp::Endpoint source;
+	ipv4::Address local;	// the address it was sent to
 	std::vector<std::byte> payload;
 };
 
@@ -34,22 +38,22 @@ public:
 	static constexpr std::uint32_t QUEUE_LIMIT = 16;
 	static constexpr std::uint16_t FIRST_FREE_PORT = 49152;	// IANA's dynamic ports
 
-	// A new binding; nothing if the port is taken on that interface (or no
-	// free port is left) or the table is full
-	[[nodiscard]] std::optional<Binding> bind(Interface &interface, udp::Port local_port,
+	// A new binding (local_address: nothing for any); nothing if the port
+	// is taken (or no free port is left) or the table is full
+	[[nodiscard]] std::optional<Binding> bind(std::optional<ipv4::Address> local_address, udp::Port local_port,
 		const std::optional<udp::Endpoint> &remote);
 
 	bool unbind(Binding binding);
 
 	struct Bound {
-		Interface *interface;
+		std::optional<ipv4::Address> address;	// nothing: any
 		udp::Port port;
 	};
 	[[nodiscard]] std::optional<Bound> find(Binding binding) const;
 
 	// Queue a datagram received on interface for its binding; false if no
 	// binding takes it or its queue is full
-	bool deliver(Interface &interface, const udp::Datagram &datagram);
+	bool deliver(const Interface &interface, const udp::Datagram &datagram);
 
 	// The binding's oldest datagram, out of its queue; nothing if none is
 	// waiting (or it isn't a binding)
@@ -57,7 +61,7 @@ public:
 
 private:
 	struct Entry {
-		Interface *interface = nullptr;
+		std::optional<ipv4::Address> address;	// nothing: any
 		udp::Port port;
 		std::optional<udp::Endpoint> remote;
 		std::deque<ReceivedDatagram> received;
@@ -67,8 +71,8 @@ private:
 
 	Entry *entry_of(Binding binding);
 	const Entry *entry_of(Binding binding) const;
-	bool is_taken(const Interface &interface, udp::Port port) const;
-	udp::Port free_port(const Interface &interface);
+	bool is_taken(std::optional<ipv4::Address> address, udp::Port port) const;
+	udp::Port free_port(std::optional<ipv4::Address> address);
 
 	Entry entries_[CAPACITY]{};
 	std::uint16_t next_free_port_ = FIRST_FREE_PORT;

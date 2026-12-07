@@ -1,29 +1,43 @@
 #pragma once
 
 // An interface: a network device (qos::net::NetworkDevice, found through
-// the module netdev) with its IPv4 settings and what it learned about its
-// neighbours; and the table of interfaces by driver name and device
-// number. The table keeps the settings of a device even before its driver
-// registered it with netdev (modules load in any order): the interface is
-// made the first time it is asked for and the device is there. Each
-// interface locks its own state (settings, neighbours, the identification
-// counter); the table locks itself, only to search and fill it.
+// the module netdev) with its IPv4 addresses (each with its prefix: the
+// network it is on), a gateway for everything else, and what it learned
+// about its neighbours; and the table of interfaces by driver name and
+// device number. The table keeps the settings of a device even before its
+// driver registered it with netdev (modules load in any order): the
+// interface is made the first time it is asked for and the device is
+// there. Each interface locks its own state (settings, neighbours, the
+// identification counter); the table locks itself, only to search and
+// fill it.
 
 #include "ipv4.h"
 #include "neighbours.h"
 #include "qos/net/network_device.h"
 #include "qos/spinlock.h"
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string_view>
 
 namespace netstack {
 
-struct InterfaceConfig {
+// One address of an interface and the network it is on
+struct AddressSetting {
 	ipv4::Address address;
-	std::uint8_t prefix_length = 0;
-	ipv4::Address gateway;	// ipv4::ANY: none
+	std::uint8_t prefix_length = 0;	// 24: 255.255.255.0
+
+	[[nodiscard]] bool is_on_network(ipv4::Address other) const;
+	[[nodiscard]] ipv4::Address network_broadcast() const;
+};
+
+struct InterfaceConfig {
+	static constexpr std::uint32_t MAX_ADDRESSES = 8;
+
+	std::array<AddressSetting, MAX_ADDRESSES> addresses{};
+	std::uint32_t address_count = 0;
+	std::optional<ipv4::Address> gateway;
 };
 
 class Interface {
@@ -31,18 +45,26 @@ public:
 	Interface(qos::net::NetworkDevice &device, const InterfaceConfig &config);
 
 	qos::net::NetworkDevice &device() const { return device_; }
-	ipv4::Address address() const;
 
 	void set_config(const InterfaceConfig &config);
 
+	[[nodiscard]] bool has_address(ipv4::Address address) const;
+
+	// Whether a packet to destination is for this host: one of its
+	// addresses, the broadcast address or one of their networks' broadcasts
+	[[nodiscard]] bool is_addressed_to(ipv4::Address destination) const;
+
+	// Whether destination is on one of its networks (or the broadcast
+	// address): reached directly, without the gateway
+	[[nodiscard]] bool is_on_link(ipv4::Address destination) const;
+
 	// Where a packet to destination goes on this link: destination itself
-	// when it is in the prefix (or the broadcast address), else the
-	// gateway; nothing without one
+	// when it is on the link, else the gateway; nothing without one
 	[[nodiscard]] std::optional<ipv4::Address> next_hop(ipv4::Address destination) const;
 
-	// Whether a packet to destination is for this host: the interface's
-	// address, the broadcast address or its prefix's broadcast address
-	[[nodiscard]] bool is_addressed_to(ipv4::Address destination) const;
+	// The address to send to next_hop from: the one on its network, else
+	// the first; nothing without addresses
+	[[nodiscard]] std::optional<ipv4::Address> source_for(ipv4::Address next_hop) const;
 
 	[[nodiscard]] std::optional<qos::net::MacAddress> neighbour(ipv4::Address address);
 	void remember(ipv4::Address address, const qos::net::MacAddress &mac);
@@ -63,9 +85,18 @@ public:
 	static constexpr std::uint32_t CAPACITY = 8;
 	static constexpr std::uint32_t MAX_DRIVER_NAME = 15;
 
-	// Set (or change) the settings of driver's device number; false if the
-	// name is too long or the table is full
-	bool configure(std::string_view driver, std::uint32_t number, const InterfaceConfig &config);
+	enum class AddResult : std::uint8_t {
+		ADDED,
+		BAD_DRIVER,		// an empty or too long name
+		NO_ROOM,		// the table is full
+		TOO_MANY_ADDRESSES,	// the interface has MAX_ADDRESSES already
+		OTHER_GATEWAY,		// it has another gateway already
+	};
+
+	// Add an address to driver's device number (and the gateway, if one is
+	// given and it has none yet)
+	AddResult add_address(std::string_view driver, std::uint32_t number, const AddressSetting &address,
+		std::optional<ipv4::Address> gateway);
 
 	// The interface of driver's device number, nullptr if it has no
 	// settings or the device isn't there (yet). Interfaces are never
@@ -74,6 +105,16 @@ public:
 
 	// The settings of driver's device number; nothing if it has none
 	[[nodiscard]] std::optional<InterfaceConfig> settings(std::string_view driver, std::uint32_t number);
+
+	// The interfaces whose device is there, in the order their settings came
+	struct Present {
+		std::array<Interface *, CAPACITY> interfaces{};
+		std::uint32_t count = 0;
+	};
+	[[nodiscard]] Present present();
+
+	// The interface that has address, nullptr if none
+	[[nodiscard]] Interface *owner_of(ipv4::Address address);
 
 private:
 	struct Entry {
@@ -88,6 +129,7 @@ private:
 	};
 
 	Entry *find_held(std::string_view driver, std::uint32_t number);
+	Interface *interface_of_held(Entry &entry);
 
 	Entry entries_[CAPACITY]{};
 	qos::SpinLock lock_;

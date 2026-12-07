@@ -33,7 +33,11 @@ bool send_arp(Interface &interface, const arp::Message &message, const qos::net:
 std::optional<qos::net::MacAddress> wait_for_neighbour(Interface &interface, const ipv4::Address next_hop)
 {
 	const auto own_mac = interface.device().mac_address();
-	const auto request = arp::request(own_mac, interface.address(), next_hop);
+	const auto source = interface.source_for(next_hop);
+	if (!source) {
+		return std::nullopt;
+	}
+	const auto request = arp::request(own_mac, *source, next_hop);
 	const auto start = uptime::milliseconds();
 	auto last_request = start;
 	if (!send_arp(interface, request, qos::net::BROADCAST_MAC)) {
@@ -121,7 +125,10 @@ void receive(Interface &interface, const std::span<const std::byte> bytes)
 		return;
 	}
 	interface.remember(message->sender_address, message->sender_mac);
-	if (const auto reply = arp::answer(*message, interface.device().mac_address(), interface.address())) {
+	if (!interface.has_address(message->target_address)) {
+		return;	// asks for someone else (or a reply)
+	}
+	if (const auto reply = arp::answer(*message, interface.device().mac_address(), message->target_address)) {
 		detail::send_arp(interface, *reply, message->sender_mac);
 	}
 }

@@ -1,6 +1,8 @@
 #pragma once
 
-// The network settings file (etc/network.conf): one interface per line,
+// The network settings file (etc/network.conf): one address per line (a
+// device with several addresses has several lines; its gateway may be on
+// any of them),
 //
 //   # driver device address/prefix [gateway address]
 //   e1000 0 10.0.2.15/24 gateway 10.0.2.2

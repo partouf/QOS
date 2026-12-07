@@ -38,34 +38,35 @@ const Ports::Entry *Ports::entry_of(const Binding binding) const
 	return const_cast<Ports *>(this)->entry_of(binding);
 }
 
-bool Ports::is_taken(const Interface &interface, const udp::Port port) const
+bool Ports::is_taken(const std::optional<ipv4::Address> address, const udp::Port port) const
 {
 	for (const auto &entry : entries_) {
-		if (entry.is_bound && entry.interface == &interface && entry.port == port) {
+		if (entry.is_bound && entry.port == port && (!address || !entry.address || *entry.address == *address)) {
 			return true;
 		}
 	}
 	return false;
 }
 
-udp::Port Ports::free_port(const Interface &interface)
+udp::Port Ports::free_port(const std::optional<ipv4::Address> address)
 {
 	// at most CAPACITY bindings: one of the next CAPACITY + 1 ports is free
 	for (std::uint32_t tries = 0; tries <= CAPACITY; ++tries) {
 		const udp::Port port{next_free_port_};
 		next_free_port_ = next_free_port_ == 0xFFFF ? FIRST_FREE_PORT : static_cast<std::uint16_t>(next_free_port_ + 1);
-		if (!is_taken(interface, port)) {
+		if (!is_taken(address, port)) {
 			return port;
 		}
 	}
 	return udp::Port{0};
 }
 
-std::optional<Binding> Ports::bind(Interface &interface, const udp::Port local_port, const std::optional<udp::Endpoint> &remote)
+std::optional<Binding> Ports::bind(const std::optional<ipv4::Address> local_address, const udp::Port local_port,
+	const std::optional<udp::Endpoint> &remote)
 {
 	namespace detail = netstack::ports::detail;
 	const qos::SpinLock::Hold hold{lock_};
-	if (local_port != udp::Port{0} && is_taken(interface, local_port)) {
+	if (local_port != udp::Port{0} && is_taken(local_address, local_port)) {
 		return std::nullopt;
 	}
 	for (std::uint32_t index = 0; index < CAPACITY; ++index) {
@@ -73,11 +74,11 @@ std::optional<Binding> Ports::bind(Interface &interface, const udp::Port local_p
 		if (entry.is_bound) {
 			continue;
 		}
-		const auto port = local_port != udp::Port{0} ? local_port : free_port(interface);
+		const auto port = local_port != udp::Port{0} ? local_port : free_port(local_address);
 		if (port == udp::Port{0}) {
 			return std::nullopt;
 		}
-		entry.interface = &interface;
+		entry.address = local_address;
 		entry.port = port;
 		entry.remote = remote;
 		entry.received.clear();
@@ -108,15 +109,23 @@ std::optional<Ports::Bound> Ports::find(const Binding binding) const
 	if (entry == nullptr) {
 		return std::nullopt;
 	}
-	return Bound{entry->interface, entry->port};
+	return Bound{entry->address, entry->port};
 }
 
-bool Ports::deliver(Interface &interface, const udp::Datagram &datagram)
+bool Ports::deliver(const Interface &interface, const udp::Datagram &datagram)
 {
+	const auto destination = datagram.destination.address;
+	// sent to an address of the interface, or a broadcast (then any of its addresses takes it)
+	const bool is_broadcast = !interface.has_address(destination);
 	const qos::SpinLock::Hold hold{lock_};
 	Entry *target = nullptr;
 	for (auto &entry : entries_) {
-		if (!entry.is_bound || entry.interface != &interface || entry.port != datagram.destination.port) {
+		if (!entry.is_bound || entry.port != datagram.destination.port) {
+			continue;
+		}
+		const bool takes_address = !entry.address || *entry.address == destination
+			|| (is_broadcast && interface.has_address(*entry.address));
+		if (!takes_address) {
 			continue;
 		}
 		if (entry.remote) {
@@ -131,7 +140,7 @@ bool Ports::deliver(Interface &interface, const udp::Datagram &datagram)
 	if (target == nullptr || target->received.size() >= QUEUE_LIMIT) {
 		return false;
 	}
-	target->received.push_back(ReceivedDatagram{datagram.source,
+	target->received.push_back(ReceivedDatagram{datagram.source, destination,
 		std::vector<std::byte>(datagram.payload.begin(), datagram.payload.end())});
 	return true;
 }
