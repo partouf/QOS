@@ -79,8 +79,12 @@ waiters poll the same card on several processors at once (the boot's
    until it is empty, then run the timers that are due, then flush every
    connection's output and the RST queue (timers before the flush, so a
    retransmission goes out in the same step). Every waiting loop calls it: `receiving`,
-   the TCP exports, `netterm`. `wait_for_neighbour` (UDP's ARP wait) polls
-   but never flushes.
+   the TCP exports, `netterm`, first in every round, before it looks for
+   data or room and before it checks the timeout: a call with a timeout of 0
+   (libposix's `poll` and `select`, `O_NONBLOCK`) must still do the work, or
+   a program that only polls never sees what the card holds (curl stalled
+   until another program's call drained it). `wait_for_neighbour` (UDP's
+   ARP wait) polls but never flushes.
 3. **One drainer per interface.** Each interface gets a poll lock taken with
    `try_lock`: its holder reads and delivers until the card is empty;
    other waiters don't wait for it, they check their own condition and go

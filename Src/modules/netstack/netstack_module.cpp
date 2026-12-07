@@ -390,6 +390,7 @@ std::uint32_t netstack::tcp_send(const std::uint32_t connection, const std::span
 	}
 	const auto start = uptime::milliseconds();
 	for (;;) {
+		detail::step();	// what the cards hold first (acknowledgements make room), also with a timeout of 0
 		const auto taken = detail::tcp->send(static_cast<Connection>(connection), std::as_bytes(data),
 			uptime::milliseconds());
 		if (!taken) {
@@ -403,7 +404,6 @@ std::uint32_t netstack::tcp_send(const std::uint32_t connection, const std::span
 		if (uptime::milliseconds() - start >= timeout_ms) {
 			return detail::failure(TcpError::TIMED_OUT);
 		}
-		detail::step();
 		asm volatile("pause");
 	}
 }
@@ -416,6 +416,7 @@ std::uint32_t netstack::tcp_receive(const std::uint32_t connection, const std::s
 	}
 	const auto start = uptime::milliseconds();
 	for (;;) {
+		detail::step();	// what the cards hold first, also with a timeout of 0 (poll, select)
 		const auto read = detail::tcp->receive(static_cast<Connection>(connection), std::as_writable_bytes(buffer),
 			uptime::milliseconds());
 		if (!read) {
@@ -434,7 +435,6 @@ std::uint32_t netstack::tcp_receive(const std::uint32_t connection, const std::s
 		if (uptime::milliseconds() - start >= timeout_ms) {
 			return detail::failure(TcpError::TIMED_OUT);
 		}
-		detail::step();
 		asm volatile("pause");
 	}
 }
