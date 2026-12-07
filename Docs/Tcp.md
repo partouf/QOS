@@ -63,7 +63,7 @@ network that loses, duplicates and reorders segments.
 
 ## Receiving, sending and polling (the rules)
 
-The stack has no threads and no network interrupts: whoever waits, polls.
+The stack has no threads and no network interrupts: whoever waits, polls. Between two steps that found nothing a waiting loop rests (`polling::rest()`: `uptime::nap` for `REST_MICROSECONDS`, 200 µs, halted rather than spinning), so a frame is seen up to that much later.
 TCP adds sending in reply to receiving, which the current code can't take
 as it is: `link::send_ipv4` waits for ARP by polling the card itself, so a
 reply sent from the receive path would poll inside polling, taking a

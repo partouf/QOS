@@ -41,6 +41,7 @@ constexpr std::uint32_t CALIBRATION_PIT_COUNT = pit::FREQUENCY / CALIBRATION_HZ;
 constexpr std::uint32_t PIT_WAIT_LIMIT = 100000000;		// polls of port 0x61, far over 10 ms
 
 std::uint32_t count_per_tick;
+std::uint32_t count_per_millisecond;	// the same rate on every processor (the bus clock)
 
 // Counted by the handlers (volatile: an interrupt changes them)
 volatile std::uint32_t spurious_interrupts;
@@ -157,6 +158,7 @@ QOS_CALL bool start_timer(const std::uint32_t hz)
 		return false;
 	}
 	count_per_tick = counted * CALIBRATION_HZ / hz;
+	count_per_millisecond = counted * CALIBRATION_HZ / 1000;
 	lapic_write(LAPIC_LVT_TIMER, LVT_TIMER_PERIODIC | TIMER_VECTOR);
 	lapic_write(LAPIC_TIMER_INITIAL, count_per_tick);	// starts it
 	return true;
@@ -170,6 +172,31 @@ QOS_CALL std::uint32_t ticks()
 QOS_CALL std::uint32_t timer_count_per_tick()
 {
 	return count_per_tick;
+}
+
+QOS_CALL void nap(const std::uint32_t microseconds)
+{
+	constexpr std::uint32_t EFLAGS_IF = 1u << 9;
+	constexpr std::uint32_t MICROSECONDS_MAX = 100000;	// 0.1 s: no overflow below
+	const auto count = count_per_millisecond * (microseconds < MICROSECONDS_MAX ? microseconds : MICROSECONDS_MAX) / 1000;
+	if (!mapped || count == 0 || (lapic_read(LAPIC_LVT_TIMER) & LVT_TIMER_PERIODIC) != 0) {
+		asm volatile("pause");
+		return;
+	}
+	std::uint32_t flags;
+	asm volatile("pushfd; pop %0" : "=r"(flags));
+	asm volatile("cli" : : : "memory");
+	lapic_write(LAPIC_TIMER_DIVIDE, TIMER_DIVIDE_BY_16);
+	lapic_write(LAPIC_LVT_TIMER, WAKE_VECTOR);	// one-shot, unmasked
+	lapic_write(LAPIC_TIMER_INITIAL, count);	// starts it
+	// sti takes effect after hlt has begun: a count that ran out meanwhile
+	// still wakes it
+	asm volatile("sti; hlt; cli" : : : "memory");
+	lapic_write(LAPIC_TIMER_INITIAL, 0);	// stopped, if something else woke it
+	lapic_write(LAPIC_LVT_TIMER, LVT_MASKED | WAKE_VECTOR);
+	if ((flags & EFLAGS_IF) != 0) {
+		asm volatile("sti" : : : "memory");
+	}
 }
 
 QOS_CALL void handle_timer()

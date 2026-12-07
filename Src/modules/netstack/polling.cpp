@@ -29,3 +29,12 @@ void step(Interfaces &interfaces, TcpTable &tcp, const std::uint32_t programs_ma
 }
 
 } // namespace netstack::polling
+
+namespace netstack::polling {
+
+void rest()
+{
+	uptime::nap(REST_MICROSECONDS);
+}
+
+} // namespace netstack::polling

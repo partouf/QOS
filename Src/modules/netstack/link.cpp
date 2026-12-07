@@ -2,6 +2,7 @@
 #include "link.h"
 #include "arp.h"
 #include "ethernet.h"
+#include "polling.h"
 #include "qos/modules/uptime.h"
 
 #include <array>
@@ -116,7 +117,7 @@ std::optional<qos::net::MacAddress> resolve(Interface &interface, const ipv4::Ad
 			detail::send_arp(interface, request, qos::net::BROADCAST_MAC);
 			last_request = uptime::milliseconds();
 		}
-		asm volatile("pause");
+		polling::rest();
 	}
 	return std::nullopt;
 }

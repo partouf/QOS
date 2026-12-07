@@ -1,5 +1,6 @@
 // Waiting for a datagram (see receiving.h)
 #include "receiving.h"
+#include "polling.h"
 #include "qos/modules/uptime.h"
 
 #include <cstdint>
@@ -23,7 +24,7 @@ std::expected<ReceivedDatagram, ReceiveResult> wait_for_datagram(Ports &ports, v
 		if (uptime::milliseconds() - start >= timeout_ms) {
 			return std::unexpected(ReceiveResult::TIMED_OUT);
 		}
-		asm volatile("pause");	// nothing arrived: the program has its processor to itself
+		polling::rest();	// nothing arrived
 	}
 }
 

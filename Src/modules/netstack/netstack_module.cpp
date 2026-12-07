@@ -331,7 +331,7 @@ std::uint32_t netstack::tcp_accept(const std::uint32_t listener, const std::span
 		if (uptime::milliseconds() - start >= timeout_ms) {
 			return detail::failure(TcpError::TIMED_OUT);
 		}
-		asm volatile("pause");
+		polling::rest();
 	}
 }
 
@@ -378,7 +378,7 @@ std::uint32_t netstack::tcp_connect(const std::span<const char> setup, const std
 			detail::copy_to(info, *opened);
 			return 0;
 		}
-		asm volatile("pause");
+		polling::rest();
 	}
 }
 
@@ -404,7 +404,7 @@ std::uint32_t netstack::tcp_send(const std::uint32_t connection, const std::span
 		if (uptime::milliseconds() - start >= timeout_ms) {
 			return detail::failure(TcpError::TIMED_OUT);
 		}
-		asm volatile("pause");
+		polling::rest();
 	}
 }
 
@@ -435,7 +435,7 @@ std::uint32_t netstack::tcp_receive(const std::uint32_t connection, const std::s
 		if (uptime::milliseconds() - start >= timeout_ms) {
 			return detail::failure(TcpError::TIMED_OUT);
 		}
-		asm volatile("pause");
+		polling::rest();
 	}
 }
 

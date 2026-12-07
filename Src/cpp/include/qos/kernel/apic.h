@@ -117,6 +117,13 @@ QOS_CALL std::uint32_t ticks();
 // The LAPIC timer's counts (after its divider) per tick, as measured
 QOS_CALL std::uint32_t timer_count_per_tick();
 
+// Rest this processor about microseconds (at least 1 timer count): its own
+// LAPIC timer, one-shot on WAKE_VECTOR, then hlt with interrupts on; any
+// other interrupt wakes it sooner. For an AP waiting in a call (whose timer
+// is otherwise unused); on the processor with the periodic tick (the BSP),
+// or before start_timer, only a pause. Interrupts are as before afterwards.
+QOS_CALL void nap(std::uint32_t microseconds);
+
 // Route ISA IRQ irq through the I/O APIC to this processor, unmasked: on
 // vector IO_APIC_FIRST_VECTOR + its GSI (the MADT's overrides decide the
 // GSI, polarity and trigger; without one, GSI = irq, edge, active high).
