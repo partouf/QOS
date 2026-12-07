@@ -6,21 +6,22 @@
 # "GRUB"). For BIOS GRUB (grub-pc) only: memdisk needs the BIOS.
 #
 #   sudo tools/grub_install.sh            copy Output/qos.img and memdisk to
-#                                         /boot/qos/ and write the entry
-#                                         "QOS" into /boot/grub/custom.cfg
-#   sudo tools/grub_install.sh --remove   take both away again
+#                                         /boot/qos/, write the script
+#                                         /etc/grub.d/39_qos (the entry
+#                                         "QOS") and run update-grub
+#   sudo tools/grub_install.sh --remove   take them away again
 #
-# /etc/grub.d/41_custom reads custom.cfg at every boot, so no update-grub
-# is needed. Other entries in custom.cfg are kept: only the lines between
-# "### QOS begin" and "### QOS end" are this script's. After a rebuild,
-# run it again to put the new image there. MEMDISK=path for another
-# memdisk (default /usr/lib/syslinux/memdisk, package syslinux-common).
+# The entry is an ordinary /etc/grub.d script, so tools like Grub
+# Customizer list it. After a rebuild, run it again to put the new image
+# there. MEMDISK=path for another memdisk (default
+# /usr/lib/syslinux/memdisk, package syslinux-common).
 set -e
 
 cd "$(dirname "$0")/.."
 MEMDISK=${MEMDISK:-/usr/lib/syslinux/memdisk}
 DIRECTORY=/boot/qos
-CUSTOM=/boot/grub/custom.cfg
+SCRIPT=/etc/grub.d/39_qos
+CUSTOM=/boot/grub/custom.cfg	# where an earlier version of this script put the entry
 
 fail() {
 	echo "error: $*" >&2
@@ -28,24 +29,25 @@ fail() {
 }
 
 [ "$(id -u)" -eq 0 ] || fail "needs root: sudo $0 $*"
-[ -f "$CUSTOM" ] || [ -d "$(dirname "$CUSTOM")" ] || fail "no $(dirname "$CUSTOM"): is GRUB installed?"
+command -v update-grub > /dev/null || fail "no update-grub: is GRUB installed?"
 
-# custom.cfg without our entry (empty if there was nothing else)
-without_entry() {
-	if [ -f "$CUSTOM" ]; then
-		sed '/^### QOS begin/,/^### QOS end/d' "$CUSTOM"
+# The entry an earlier version wrote into custom.cfg, taken out
+remove_old_entry() {
+	if [ -f "$CUSTOM" ] && grep -q '^### QOS begin' "$CUSTOM"; then
+		rest=$(sed '/^### QOS begin/,/^### QOS end/d' "$CUSTOM")
+		if [ -n "$rest" ]; then
+			printf '%s\n' "$rest" > "$CUSTOM"
+		else
+			rm -f "$CUSTOM"
+		fi
 	fi
 }
 
 if [ "$1" = "--remove" ]; then
-	rest=$(without_entry)
-	if [ -n "$rest" ]; then
-		printf '%s\n' "$rest" > "$CUSTOM"
-	else
-		rm -f "$CUSTOM"
-	fi
-	rm -f "$DIRECTORY/qos.img" "$DIRECTORY/memdisk"
+	remove_old_entry
+	rm -f "$SCRIPT" "$DIRECTORY/qos.img" "$DIRECTORY/memdisk"
 	rmdir "$DIRECTORY" 2> /dev/null || true
+	update-grub
 	echo "QOS removed from the GRUB menu"
 	exit 0
 fi
@@ -66,19 +68,20 @@ uuid=$(findmnt -no UUID -T "$DIRECTORY")
 [ -n "$uuid" ] || fail "no UUID for the file system of $DIRECTORY"
 path=${DIRECTORY#"${mount_point%/}"}
 
-rest=$(without_entry)
-{
-	[ -z "$rest" ] || printf '%s\n' "$rest"
-	cat << EOF
-### QOS begin (tools/grub_install.sh; run it with --remove to take it out)
+cat > "$SCRIPT" << EOF
+#!/bin/sh
+# QOS, booted through memdisk (written by tools/grub_install.sh in the QOS
+# repository; sudo tools/grub_install.sh --remove takes it out)
+cat << 'ENTRY'
 menuentry "QOS" {
 	search --no-floppy --fs-uuid --set=root $uuid
 	linux16 $path/memdisk harddisk
 	initrd16 $path/qos.img
 }
-### QOS end
+ENTRY
 EOF
-} > "$CUSTOM.new"
-mv "$CUSTOM.new" "$CUSTOM"
+chmod 755 "$SCRIPT"
+remove_old_entry
+update-grub
 
-echo "QOS is in the GRUB menu: $DIRECTORY/qos.img ($(wc -c < "$DIRECTORY/qos.img") bytes), entry in $CUSTOM"
+echo "QOS is in the GRUB menu: $DIRECTORY/qos.img ($(wc -c < "$DIRECTORY/qos.img") bytes), entry from $SCRIPT"
