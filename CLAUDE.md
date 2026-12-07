@@ -15,7 +15,7 @@ Reference documentation, read the part you work on:
 | `Docs/DiskImage.md` | sector layout, the core files, size limits, the on-disk format definitions |
 | `Docs/BootFlow.md` | boot sector to QKernel, GDT selectors, stage 2 sections, memory map at runtime |
 | `Docs/Kernel.md` | paging, frames, stacks, system calls, ring 3, the program loader, events, ACPI/APIC, interrupts, CPUID |
-| `Docs/Modules.md` | the module system, the export ABI, every module (`serial`, `channels`, `ata`, `fs`, `pci`, `e1000`, `r8169`, `rtl8139`, `netdev`, `netstack`, `netsockets`, `netterm`, `thermal`, `probe`, `testmod`, `startup`, and QKernel's own `events`, `debug`, `programs`, `modules`, `acpi`, `memory`, `uptime`) |
+| `Docs/Modules.md` | the module system, the export ABI, every module (`serial`, `channels`, `ata`, `fs`, `pci`, `e1000`, `r8169`, `rtl8139`, `netdev`, `netstack`, `netsockets`, `netterm`, `thermal`, `probe`, `perf`, `testmod`, `startup`, and QKernel's own `events`, `debug`, `programs`, `modules`, `acpi`, `memory`, `uptime`, `cpus`) |
 | `Docs/UserPrograms.md` | every program in `bin`, the runtime, streams, `print` ({fmt}), arguments, `<filesystem>`, the heap |
 | `Docs/SharedCode.md` | NASM conventions; VGA, UART, IDT, BIOS calls, block devices, file systems |
 | `Docs/SMP.md` | the plan for running on every core (starting the APs, per-CPU data, work on all cores) |
@@ -50,7 +50,7 @@ Tools: `nasm` is not on `PATH` (default `/opt/compiler-explorer/nasm-2.16.01/bin
    | only `Src/modules/NAME/` | `./build.sh NAME` |
    | a module's interface `qos/modules/NAME.h` | `./build.sh NAME` plus every module and program that includes it (`grep -rl 'qos/modules/NAME.h' Src/user Src/modules`), or `./build.sh modules programs` |
    | `Src/cpp/kernel/`, `qos/kernel/` | `./build.sh kernel` (QKernel is a core file: put with `--force`; stage 2 finds it by name, so it may move) |
-   | the interface of a QKernel module (`qos/modules/events.h`, `debug.h`, `programs.h`, `modules.h`, `acpi.h`) | `./build.sh kernel` plus the modules and programs that include it |
+   | the interface of a QKernel module (`qos/modules/events.h`, `debug.h`, `programs.h`, `modules.h`, `acpi.h`, `uptime.h`, `cpus.h`) | `./build.sh kernel` plus the modules and programs that include it |
    | `Src/user/runtime/`, `Src/user/include/`, `Src/user/posix/`, `Src/user/user.ld`, `qos/runtime/`, `third_party/fmt/`, `third_party/libstdc++/`, `third_party/picolibc/`, `cmake/`, a program's `CMakeLists.txt` | `./build.sh programs` (picolibc, `Output/libposix.a` and `libqosrt.a` are rebuilt first when their sources changed) |
    | `Src/motd.txt`, `Src/fstest.dat`, `Src/network.conf`, `Src/tcp.conf`, `Src/hosts`, `Src/hostname` | `./build.sh data` (puts them back as in `Src/`: the motd counter starts over) |
    | in `tools/build_lib.sh`, only the lists (`MODULES`, `PROGRAMS`, `LIBRARIES`, `DATA_FILES`) or one part's own build lines (a module's extra sources or import libraries in `build_module`) | `./build.sh` the parts concerned (`data` for `DATA_FILES`) |

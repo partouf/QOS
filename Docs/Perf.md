@@ -8,7 +8,7 @@ than a module call, and how long does an interrupt take to reach its
 handler? For an RTOS the second question matters most: the worst-case
 latencies have to be measured.
 
-Status: plan only (2026-12-06; AMD and the HPET added 2026-12-07), nothing built yet.
+Status: milestones 1 and 2 done (2026-12-07): `cpu::run_on_all` (QKernel's module `cpus`) and the module `perf`, which switches the counters on on every core, Intel's and AMD's (tested in QEMU on the i7-8700K and on the E-350; `Modules.md`). Next: milestone 3, programs reading them.
 
 ## Decisions for you
 

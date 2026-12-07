@@ -1,6 +1,7 @@
 // Hardware interrupts (see qos/kernel/irq.h)
 #include "qos/kernel/irq.h"
 #include "qos/kernel/apic.h"
+#include "qos/kernel/cpu.h"
 #include "qos/kernel/keyboard.h"
 #include "qos/idt.h"
 #include "qos/kernel/pic.h"
@@ -76,6 +77,9 @@ QOS_C_CALL void irq_handler(const std::uint32_t vector)
 		return;
 	case qos::apic::TIMER_VECTOR:
 		qos::apic::handle_timer();
+		return;
+	case qos::apic::CALL_VECTOR:
+		qos::cpu::handle_call();
 		return;
 	case qos::apic::WAKE_VECTOR:	// only wakes the processor from hlt: it looks itself what changed
 		qos::apic::eoi();

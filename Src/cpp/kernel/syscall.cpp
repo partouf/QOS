@@ -160,7 +160,8 @@ std::uint32_t event_receive(const std::uint32_t pointer)
 // (0: no timeout). Programs run on the APs, which get neither the timer nor
 // the keyboard (both go to the boot processor, which publishes the events
 // and counts the ticks): hlt would sleep there for good, so it polls, with
-// pause.
+// pause, and with interrupts allowed meanwhile (system calls run with them
+// off): an IPI (cpu::run_on_all) must reach a program that waits here.
 std::uint32_t event_wait(const std::uint32_t timeout)
 {
 	const auto *program = qos::program::current();
@@ -173,7 +174,7 @@ std::uint32_t event_wait(const std::uint32_t timeout)
 		if (timeout != 0 && qos::apic::ticks() - start >= timeout) {
 			return qos::syscall::ERROR;
 		}
-		asm volatile("pause" : : : "memory");
+		asm volatile("sti; pause; cli" : : : "memory");
 	}
 	return 0;
 }

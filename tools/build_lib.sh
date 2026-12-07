@@ -232,7 +232,8 @@ sectors() {
 }
 
 # The QKernel part: link it, then the import libraries of its own modules
-# (events, debug, programs, modules, acpi and memory) from its objects
+# (events, debug, programs, modules, acpi, memory, uptime and cpus) from
+# its objects
 build_kernel() {
 	$NASM $INC Src/Root/ap_start.asm -o Output/ap_start.bin	# embedded by qkernel.asm
 	link_program qkernel Src/Root/qkernel.asm Src/Root/qkernel.ld Src/cpp/common Src/cpp/kernel
@@ -242,12 +243,12 @@ build_kernel() {
 		import_library "$kernel_module" $kernel_objs
 	done
 }
-KERNEL_MODULES="events debug programs modules acpi memory uptime"
+KERNEL_MODULES="events debug programs modules acpi memory uptime cpus"
 
 # The modules (Src/modules/NAME, file mods/NAME), in build order: a module
 # after those whose import libraries it links against. To add one: a case
 # in build_module and its name here.
-MODULES="testmod serial ata fs channels pci netdev e1000 r8169 rtl8139 netstack netsockets netterm thermal probe startup"
+MODULES="testmod serial ata fs channels pci netdev e1000 r8169 rtl8139 netstack netsockets netterm thermal probe perf startup"
 build_module() {
 	imports="-z now --hash-style=sysv --as-needed"
 	case $1 in
@@ -271,6 +272,7 @@ build_module() {
 	netterm) LINK_EXTRA="$imports Output/libchannels.so Output/libnetstack.so" link_module netterm Src/modules/netterm ;;
 	thermal) LINK_EXTRA="$imports Output/libpci.so" link_module thermal Src/modules/thermal Src/cpp/common/text_line.cpp ;;
 	probe) LINK_EXTRA="$imports Output/libata.so Output/libdebug.so" link_module probe Src/modules/probe ;;
+	perf) LINK_EXTRA="$imports Output/libcpus.so Output/libdebug.so" link_module perf Src/modules/perf Src/cpp/common/text_line.cpp ;;
 	startup) LINK_EXTRA="$imports Output/libprograms.so Output/libchannels.so" link_module startup Src/modules/startup ;;
 	*) echo "error: no module $1 (add it to build_module and MODULES in tools/build_lib.sh)" >&2; exit 1 ;;
 	esac

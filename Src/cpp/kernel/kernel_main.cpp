@@ -10,6 +10,7 @@
 #include "qos/abi/boot_info.h"
 #include "qos/cpuid.h"
 #include "qos/kernel/clock.h"
+#include "qos/kernel/cpu.h"
 #include "qos/kernel/divide.h"
 #include "qos/kernel/debug.h"
 #include "qos/kernel/modules.h"
@@ -388,6 +389,9 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	}
 	if (!qos::clock::register_exports()) {
 		vga_println("uptime: exports not registered"sv);
+	}
+	if (!qos::cpu::register_exports()) {
+		vga_println("cpus: exports not registered"sv);
 	}
 	install_modules();
 	qos::screen::attach_terminals();	// the module channels' terminals take the screen

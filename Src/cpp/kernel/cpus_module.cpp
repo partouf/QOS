@@ -1,0 +1,63 @@
+// QKernel's module cpus: the processors for modules (interface
+// qos/modules/cpus.h, QKernel's side qos/kernel/cpu.h). compile.sh makes
+// its import library Output/libcpus.so from QKernel's objects.
+#include "qos/kernel/cpu.h"
+#include "qos/kernel/symbols.h"
+#include "qos/abi/module_api.h"
+#include "qos/modules/cpus.h"
+
+#include <cstdint>
+
+namespace cpus::detail {
+
+// A module's function and its argument, for cpu::run_on_all; on the
+// caller's stack, which every processor can reach (the kernel area)
+struct ModuleCall {
+	void (*function)(std::uintptr_t argument);
+	std::uintptr_t argument;
+};
+
+QOS_CALL void call_module_function(void *packed)
+{
+	const auto *call = static_cast<const ModuleCall *>(packed);
+	call->function(call->argument);
+}
+
+} // namespace cpus::detail
+
+std::uint32_t cpus::count()
+{
+	std::uint32_t running = 0;
+	for (std::uint32_t i = 0; i < qos::cpu::count(); ++i) {
+		running += qos::cpu::get(i).state == qos::cpu::State::RUNNING ? 1 : 0;
+	}
+	return running;
+}
+
+std::uint32_t cpus::run_on_all(const std::uintptr_t function, const std::uintptr_t argument)
+{
+	detail::ModuleCall call{reinterpret_cast<void (*)(std::uintptr_t)>(function), argument};
+	return qos::cpu::run_on_all(detail::call_module_function, &call);
+}
+
+namespace cpus::detail {
+
+constexpr qos::module_api::Export EXPORTS[] = {
+	qos::module_api::export_function<cpus::count>("count", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<cpus::run_on_all>("run_on_all", qos::module_api::MODULES_ONLY),
+};
+
+constexpr qos::module_api::ModuleInfo INFO{
+	qos::module_api::MAGIC, qos::module_api::VERSION, qos::module_api::module_name("cpus"),
+	EXPORTS, sizeof(EXPORTS) / sizeof(EXPORTS[0]), nullptr};
+
+} // namespace cpus::detail
+
+namespace qos::cpu {
+
+QOS_CALL bool register_exports()
+{
+	return qos::symbols::register_module(::cpus::detail::INFO);
+}
+
+} // namespace qos::cpu

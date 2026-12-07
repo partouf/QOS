@@ -2,6 +2,7 @@
 #include "qos/kernel/cpu.h"
 #include "qos/kernel/apic.h"
 #include "qos/kernel/screen.h"
+#include "qos/spinlock.h"
 #include "qos/vga.h"
 
 #include <atomic>
@@ -32,6 +33,13 @@ std::string_view state_name(const State state)
 	}
 	return "?"sv;
 }
+
+// run_on_all: one call at a time
+constexpr std::uint32_t CALL_WAIT_POLLS = 200000000;	// pauses: well over a second
+SpinLock call_lock;
+WorkFunction call_function;
+void *call_argument;
+std::uint32_t call_remaining;	// cores yet to run it (atomically)
 
 std::atomic_ref<WorkState> work_state(Cpu &core)
 {
@@ -151,6 +159,52 @@ QOS_CALL void serve(Cpu &self)
 		// after the check above still wakes hlt
 		asm volatile("sti; hlt" : : : "memory");
 	}
+}
+
+QOS_CALL std::uint32_t run_on_all(const WorkFunction function, void *argument)
+{
+	std::uint32_t flags;
+	asm volatile("pushfd; pop %0" : "=r"(flags));
+	// the lock taken with interrupts off, but waited for with them on: a
+	// caller waiting with them off couldn't take the other caller's IPI
+	for (;;) {
+		asm volatile("cli" : : : "memory");
+		if (call_lock.try_lock()) {
+			break;
+		}
+		asm volatile("sti; pause" : : : "memory");
+	}
+	const auto *self = current();
+	call_function = function;
+	call_argument = argument;
+	std::uint32_t others = 0;
+	for (std::uint32_t i = 0; i < used; ++i) {
+		others += &cpus[i] != self && self != nullptr && cpus[i].state == State::RUNNING ? 1 : 0;
+	}
+	std::atomic_ref<std::uint32_t> remaining{call_remaining};
+	remaining.store(others, std::memory_order_release);
+	for (std::uint32_t i = 0; i < used && self != nullptr; ++i) {
+		if (&cpus[i] != self && cpus[i].state == State::RUNNING) {
+			apic::send_ipi(cpus[i].apic_id, apic::CALL_VECTOR);
+		}
+	}
+	function(argument);
+	for (std::uint32_t polls = 0; remaining.load(std::memory_order_acquire) != 0 && polls < CALL_WAIT_POLLS; ++polls) {
+		asm volatile("pause" : : : "memory");
+	}
+	const auto missing = remaining.load(std::memory_order_acquire);
+	call_lock.unlock();
+	if ((flags & EFLAGS_IF) != 0) {
+		asm volatile("sti" : : : "memory");
+	}
+	return 1 + others - missing;
+}
+
+QOS_CALL void handle_call()
+{
+	call_function(call_argument);
+	std::atomic_ref<std::uint32_t>{call_remaining}.fetch_sub(1, std::memory_order_acq_rel);
+	apic::eoi();
 }
 
 QOS_CALL void print_table()

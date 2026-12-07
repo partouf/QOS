@@ -88,6 +88,26 @@ QOS_CALL void release(Cpu &core);
 // sti; hlt, run it, be free again, wait again
 [[noreturn]] QOS_CALL void serve(Cpu &self);
 
+// Run function(argument) on every running core and wait until all have:
+// first on the calling core, then on the others through an IPI on
+// apic::CALL_VECTOR, which interrupts whatever each one does, as long as
+// it has interrupts on (idle in serve, a program in ring 3, a system call
+// or module call that waits with interrupts allowed). Each runs it with
+// interrupts off. One call at a time: a second caller waits for the
+// first, with interrupts on (it must take the first's IPI). -> the number
+// of cores that ran it; a core that doesn't within about a second is
+// left out (it may still run it later: the function and its argument must
+// stay valid). For setting up every core (the counters of the module
+// perf), Linux's smp_call_function.
+QOS_CALL std::uint32_t run_on_all(WorkFunction function, void *argument);
+
+// The handler of apic::CALL_VECTOR (irq.cpp): runs the function, counts
+// itself done, EOI
+QOS_CALL void handle_call();
+
+// Registers QKernel's module cpus (cpus_module.cpp, qos/modules/cpus.h)
+QOS_CALL bool register_exports();
+
 // One line per core: "CPU 0x01: APIC 0x01, stack top 0xE0005000, running"
 QOS_CALL void print_table();
 
