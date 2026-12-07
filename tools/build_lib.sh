@@ -258,10 +258,10 @@ build_module() {
 	pci) link_module pci Src/modules/pci ;;
 	netdev) link_module netdev Src/modules/netdev ;;
 	e1000) LINK_EXTRA="$imports Output/libpci.so Output/libnetdev.so" link_module e1000 Src/modules/e1000 ;;
-	netstack) LINK_EXTRA="$imports Output/libnetdev.so Output/libuptime.so" link_module netstack Src/modules/netstack ;;
+	netstack) LINK_EXTRA="$imports Output/libnetdev.so Output/libuptime.so Output/libfs.so" link_module netstack Src/modules/netstack ;;
 	netsockets) LINK_EXTRA="$imports Output/libnetstack.so Output/libevents.so Output/libprograms.so" \
 		link_module netsockets Src/modules/netsockets ;;
-	startup) LINK_EXTRA="$imports Output/libprograms.so Output/libchannels.so Output/libnetstack.so" link_module startup Src/modules/startup ;;
+	startup) LINK_EXTRA="$imports Output/libprograms.so Output/libchannels.so" link_module startup Src/modules/startup ;;
 	*) echo "error: no module $1 (add it to build_module and MODULES in tools/build_lib.sh)" >&2; exit 1 ;;
 	esac
 }
@@ -421,7 +421,7 @@ build_program() {
 # The programs (Src/user/NAME, file bin/NAME, executable). To add one:
 # its name here, then ./build.sh NAME (QKernel reads programs from the
 # disk through the module fs).
-PROGRAMS="hello ls motd evtest fstest echo lsmod cat lsacpi lspci udpsend typing primes heaptest fattest stdiotest rlimtest"
+PROGRAMS="hello ls motd evtest fstest echo lsmod cat lsacpi lspci ifconfig udpsend udpecho typing primes heaptest fattest stdiotest rlimtest"
 # program_file NAME: its name in bin (hello is bin/Hello)
 program_file() {
 	case $1 in
@@ -433,7 +433,7 @@ program_file() {
 # The data files: Src/NAME as etc/NAME, stored as they are. primesN.txt:
 # one byte each, so each has a sector that bin/primes can write its result
 # into (QOS can't create files yet)
-DATA_FILES="motd.txt fstest.dat primes1.txt primes2.txt primes3.txt primes4.txt"
+DATA_FILES="motd.txt fstest.dat primes1.txt primes2.txt primes3.txt primes4.txt network.conf"
 build_data() {
 	for data_file in $DATA_FILES; do
 		cp "Src/$data_file" "Output/$data_file.prt"

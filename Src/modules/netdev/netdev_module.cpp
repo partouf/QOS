@@ -2,13 +2,16 @@
 // (interface: qos/modules/netdev.h). A fixed table of entries; drivers add
 // to it while other modules may already look things up (on other
 // processors), so it has a lock, held only to search and fill entries. An
-// entry is never removed (drivers stay loaded).
+// entry is never removed (drivers stay loaded), and entries are filled in
+// order, so the index-th entry is the index-th device added.
 #include "qos/spinlock.h"
+#include "qos/net/network_device.h"
 #include "qos/modules/netdev.h"
 #include "qos/abi/module_api.h"
 
 #include <cstdint>
 #include <cstring>
+#include <span>
 #include <string_view>
 
 namespace netdev::detail {
@@ -69,11 +72,36 @@ std::uintptr_t netdev::find(const std::string_view driver, const std::uint32_t n
 	return entry == nullptr ? 0 : entry->device;
 }
 
+bool netdev::device(const std::uint32_t index, const std::span<char> out)
+{
+	if (out.size() != sizeof(Device) || index >= detail::CAPACITY) {
+		return false;
+	}
+	detail::Entry entry;
+	{
+		const qos::SpinLock::Hold hold{detail::lock};
+		entry = detail::entries[index];
+	}
+	if (entry.device == 0) {
+		return false;
+	}
+	auto &found = *reinterpret_cast<qos::net::NetworkDevice *>(entry.device);	// asked outside the lock
+	Device result{};
+	memcpy(result.driver, entry.driver, entry.driver_length);
+	result.driver_length = entry.driver_length;
+	result.number = entry.number;
+	memcpy(result.mac, found.mac_address().bytes, sizeof(result.mac));
+	result.is_link_up = found.is_link_up();
+	memcpy(out.data(), &result, sizeof(result));
+	return true;
+}
+
 namespace netdev::detail {
 
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<netdev::add>("add", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<netdev::find>("find", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>)>(netdev::device)>("device"),
 };
 
 } // namespace netdev::detail

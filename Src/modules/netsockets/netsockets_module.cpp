@@ -1,10 +1,12 @@
-// The ring 0 module netsockets: sockets over the module netstack
+// The ring 0 module netsockets: UDP sockets over the module netstack
 // (interface: qos/modules/netsockets.h). This file is the exports; the
-// table of sockets is sockets.h. A socket belongs to the program that
-// opened it (programs::current(); programs::NONE for a module): only it
-// can send on or close it. The module subscribes to programs::TOPIC and
-// closes an ended program's sockets at the start of its next call, as
-// channels does with its connections.
+// table of sockets is sockets.h. A socket is a netstack binding (the
+// interface and local port; a client's also names its remote endpoint, so
+// it only receives from there) owned by the program that opened it
+// (programs::current(); programs::NONE for a module): only it can use or
+// close it. The module subscribes to programs::TOPIC and closes an ended
+// program's sockets at the start of its next call, as channels does with
+// its connections.
 #include "sockets.h"
 #include "qos/modules/events.h"
 #include "qos/modules/netsockets.h"
@@ -28,10 +30,25 @@ void close_ended()
 {
 	events::Event event{};
 	while (events::receive(mailbox, event)) {
-		if (event.kind == programs::ENDED) {
-			sockets->close_all(event.key);
+		if (event.kind != programs::ENDED) {
+			continue;
+		}
+		for (const auto binding : sockets->remove_all(event.key)) {
+			netstack::unbind(binding);
 		}
 	}
+}
+
+netstack::Endpoint endpoint_of(const Endpoint &endpoint)
+{
+	return netstack::Endpoint{.address = {{endpoint.address.octets[0], endpoint.address.octets[1],
+		endpoint.address.octets[2], endpoint.address.octets[3]}}, .port = endpoint.port};
+}
+
+Endpoint endpoint_of(const netstack::Endpoint &endpoint)
+{
+	return Endpoint{.address = {{endpoint.address.octets[0], endpoint.address.octets[1], endpoint.address.octets[2],
+		endpoint.address.octets[3]}}, .port = endpoint.port};
 }
 
 SendResult result_of(const netstack::SendResult result)
@@ -48,10 +65,34 @@ SendResult result_of(const netstack::SendResult result)
 	case netstack::SendResult::TOO_BIG:
 		return SendResult::TOO_BIG;
 	case netstack::SendResult::DEVICE_REFUSED:
+		return SendResult::DEVICE_REFUSED;
 	case netstack::SendResult::BAD_ARGUMENTS:
 		break;
 	}
-	return SendResult::DEVICE_REFUSED;
+	return SendResult::NO_SOCKET;
+}
+
+// Bind on the device and add the socket; Socket::NONE if either fails
+std::uint32_t open(const std::string_view driver, const std::uint32_t device, const netstack::BindSetup &setup,
+	const OpenSocket &socket)
+{
+	const auto binding = netstack::bind(driver, device, setup);
+	if (binding == netstack::Binding::NONE) {
+		return static_cast<std::uint32_t>(Socket::NONE);
+	}
+	auto with_binding = socket;
+	with_binding.binding = binding;
+	const auto added = sockets->add(programs::current(), with_binding);
+	if (!added) {
+		netstack::unbind(binding);
+		return static_cast<std::uint32_t>(Socket::NONE);
+	}
+	return static_cast<std::uint32_t>(*added);
+}
+
+SendResult send_from(const OpenSocket &socket, const Endpoint &destination, const std::span<const char> message)
+{
+	return result_of(netstack::send_udp(socket.binding, endpoint_of(destination), std::as_bytes(message)));
 }
 
 std::uint32_t init(const qos::module_api::Environment &)
@@ -72,29 +113,82 @@ std::uint32_t netsockets::open_client(const std::string_view driver, const std::
 		return static_cast<std::uint32_t>(Socket::NONE);
 	}
 	memcpy(&given, setup.data(), sizeof(given));
-	const auto socket = detail::sockets->open(programs::current(), driver, given);
-	return static_cast<std::uint32_t>(socket.value_or(Socket::NONE));
+	return detail::open(driver, given.device,
+		{.local_port = given.local_port, .has_remote = true, .remote = detail::endpoint_of(given.remote)},
+		{.is_client = true, .remote = given.remote});
+}
+
+std::uint32_t netsockets::open_server(const std::string_view driver, const std::span<const char> setup)
+{
+	detail::close_ended();
+	ServerSetup given;
+	if (setup.size() != sizeof(given)) {
+		return static_cast<std::uint32_t>(Socket::NONE);
+	}
+	memcpy(&given, setup.data(), sizeof(given));
+	if (given.local_port == 0) {
+		return static_cast<std::uint32_t>(Socket::NONE);	// a server listens on a known port
+	}
+	return detail::open(driver, given.device, {.local_port = given.local_port, .has_remote = false, .remote = {}},
+		{.is_client = false, .remote = {}});
 }
 
 std::uint32_t netsockets::send(const std::uint32_t socket, const std::span<const char> message)
 {
 	detail::close_ended();
 	const auto found = detail::sockets->find(static_cast<Socket>(socket), programs::current());
-	if (!found) {
+	if (!found || !found->is_client) {
 		return static_cast<std::uint32_t>(SendResult::NO_SOCKET);
 	}
-	const auto &remote = found->remote;
-	const netstack::UdpRoute route{.local_port = found->local_port, .remote_port = remote.port,
-		.remote_address = {{remote.address.octets[0], remote.address.octets[1], remote.address.octets[2],
-			remote.address.octets[3]}}};
-	const auto result = netstack::send_udp(found->driver_view(), found->device, route, std::as_bytes(message));
-	return static_cast<std::uint32_t>(detail::result_of(result));
+	return static_cast<std::uint32_t>(detail::send_from(*found, found->remote, message));
+}
+
+std::uint32_t netsockets::send_to(const std::uint32_t socket, const std::span<const char> destination,
+	const std::span<const char> message)
+{
+	detail::close_ended();
+	const auto found = detail::sockets->find(static_cast<Socket>(socket), programs::current());
+	Endpoint given;
+	if (!found || found->is_client || destination.size() != sizeof(given)) {
+		return static_cast<std::uint32_t>(SendResult::NO_SOCKET);
+	}
+	memcpy(&given, destination.data(), sizeof(given));
+	return static_cast<std::uint32_t>(detail::send_from(*found, given, message));
+}
+
+std::uint32_t netsockets::receive(const std::uint32_t socket, const std::span<char> buffer, const std::span<char> received,
+	const std::uint32_t timeout_ms)
+{
+	constexpr auto NO_SOCKET = static_cast<std::uint32_t>(ReceiveError::NO_SOCKET) + 1;
+	constexpr auto TIMED_OUT = static_cast<std::uint32_t>(ReceiveError::TIMED_OUT) + 1;
+	detail::close_ended();
+	const auto found = detail::sockets->find(static_cast<Socket>(socket), programs::current());
+	if (!found || received.size() != sizeof(Received)) {
+		return NO_SOCKET;
+	}
+	netstack::ReceivedInfo info{};
+	const auto result = netstack::receive_udp(found->binding, std::as_writable_bytes(buffer), info, timeout_ms);
+	if (result == netstack::ReceiveResult::TIMED_OUT) {
+		return TIMED_OUT;
+	}
+	if (result != netstack::ReceiveResult::RECEIVED) {
+		return NO_SOCKET;	// closed meanwhile
+	}
+	const Received out{.size = info.size, .source = detail::endpoint_of(info.source), .truncated = info.truncated,
+		.reserved = 0};
+	memcpy(received.data(), &out, sizeof(out));
+	return 0;
 }
 
 bool netsockets::close(const std::uint32_t socket)
 {
 	detail::close_ended();
-	return detail::sockets->close(static_cast<Socket>(socket), programs::current());
+	const auto binding = detail::sockets->remove(static_cast<Socket>(socket), programs::current());
+	if (!binding) {
+		return false;
+	}
+	netstack::unbind(*binding);
+	return true;
 }
 
 namespace netsockets::detail {
@@ -102,8 +196,14 @@ namespace netsockets::detail {
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::string_view, std::span<const char>)>(
 		netsockets::open_client)>("open_client"),
+	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::string_view, std::span<const char>)>(
+		netsockets::open_server)>("open_server"),
 	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::uint32_t, std::span<const char>)>(
 		netsockets::send)>("send"),
+	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::uint32_t, std::span<const char>, std::span<const char>)>(
+		netsockets::send_to)>("send_to"),
+	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::uint32_t, std::span<char>, std::span<char>, std::uint32_t)>(
+		netsockets::receive)>("receive"),
 	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t)>(netsockets::close)>("close"),
 };
 

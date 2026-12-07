@@ -14,6 +14,8 @@ namespace netstack::link::detail {
 
 using Frame = std::array<std::byte, qos::net::MAX_FRAME>;
 
+Ipv4Receiver ipv4_receiver;	// set by the module's init(), before anything is received
+
 // Send an ARP message in its own frame
 bool send_arp(Interface &interface, const arp::Message &message, const qos::net::MacAddress &destination)
 {
@@ -37,11 +39,8 @@ std::optional<qos::net::MacAddress> wait_for_neighbour(Interface &interface, con
 	if (!send_arp(interface, request, qos::net::BROADCAST_MAC)) {
 		return std::nullopt;
 	}
-	Frame received{};
 	while (uptime::milliseconds() - start < ARP_TIMEOUT) {
-		const auto size = interface.device().receive(received);
-		if (size != 0) {
-			receive(interface, std::span{received}.first(size));
+		if (poll(interface)) {
 			if (const auto mac = interface.neighbour(next_hop)) {
 				return mac;
 			}
@@ -85,11 +84,36 @@ SendResult send_ipv4(Interface &interface, const std::span<std::byte> frame, con
 	return interface.device().send(frame) ? SendResult::SENT : SendResult::DEVICE_REFUSED;
 }
 
+void set_ipv4_receiver(const Ipv4Receiver receiver)
+{
+	netstack::link::detail::ipv4_receiver = receiver;
+}
+
+bool poll(Interface &interface)
+{
+	netstack::link::detail::Frame received;
+	const auto size = interface.device().receive(received);
+	if (size == 0) {
+		return false;
+	}
+	receive(interface, std::span{received}.first(size));
+	return true;
+}
+
 void receive(Interface &interface, const std::span<const std::byte> bytes)
 {
 	namespace detail = netstack::link::detail;
 	const auto frame = ethernet::read(bytes);
-	if (!frame || frame->type != ethernet::EtherType::ARP) {
+	if (!frame) {
+		return;
+	}
+	if (frame->type == ethernet::EtherType::IPV4) {
+		if (detail::ipv4_receiver != nullptr) {
+			detail::ipv4_receiver(interface, frame->payload);
+		}
+		return;
+	}
+	if (frame->type != ethernet::EtherType::ARP) {
 		return;
 	}
 	const auto message = arp::read(frame->payload);

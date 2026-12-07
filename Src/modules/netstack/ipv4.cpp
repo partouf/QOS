@@ -5,8 +5,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <charconv>
 #include <expected>
+#include <optional>
 #include <span>
+#include <string_view>
 
 namespace netstack::ipv4::detail {
 
@@ -68,6 +71,25 @@ std::expected<Packet, Refusal> read(const std::span<const std::byte> bytes)
 		.identification = read16(header + detail::IDENTIFICATION),
 		.payload = bytes.subspan(header_size, total - header_size),
 	};
+}
+
+std::optional<Address> parse_address(std::string_view text)
+{
+	std::uint8_t octets[4];
+	for (std::uint32_t i = 0; i < 4; ++i) {
+		const auto dot = text.find('.');
+		const bool is_last = i == 3;
+		if (is_last != (dot == std::string_view::npos)) {
+			return std::nullopt;
+		}
+		const auto part = text.substr(0, dot);
+		const auto [end, error] = std::from_chars(part.data(), part.data() + part.size(), octets[i]);
+		if (part.empty() || error != std::errc{} || end != part.data() + part.size()) {
+			return std::nullopt;
+		}
+		text = is_last ? std::string_view{} : text.substr(dot + 1);
+	}
+	return Address{octets[0], octets[1], octets[2], octets[3]};
 }
 
 bool write_header(const std::span<std::byte> packet, const Header &header)

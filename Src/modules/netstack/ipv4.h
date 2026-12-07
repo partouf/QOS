@@ -13,7 +13,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <span>
+#include <string_view>
 
 namespace netstack::ipv4 {
 
@@ -43,6 +45,10 @@ public:
 private:
 	std::uint32_t value_ = 0;
 };
+
+// The address in its text form, "10.0.2.15" (four decimal numbers up to
+// 255, nothing else); nothing if it isn't one
+[[nodiscard]] std::optional<Address> parse_address(std::string_view text);
 
 constexpr Address ANY{0, 0, 0, 0};
 constexpr Address BROADCAST{255, 255, 255, 255};

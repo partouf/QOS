@@ -93,7 +93,7 @@ ${QOS_OUTPUT}/libchannels.so ${QOS_OUTPUT}/libfs.so --no-as-needed ${QOS_LIBGCC}
 # libraries programs may use (not events, debug, programs: for modules only)
 set(QOS_LINK_DEPENDS "${QOS_ROOT}/Src/user/user.ld" "${QOS_OUTPUT}/libqosrt.a" "${QOS_OUTPUT}/libposix.a"
 	"${QOS_PICOLIBC}")
-foreach(module channels fs testmod ata modules serial acpi pci netsockets)
+foreach(module channels fs testmod ata modules serial acpi pci netsockets netdev netstack)
 	list(APPEND QOS_LINK_DEPENDS "${QOS_OUTPUT}/lib${module}.so")
 endforeach()
 foreach(language C CXX)

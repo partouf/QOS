@@ -3,9 +3,11 @@
 // An interface: a network device (qos::net::NetworkDevice, found through
 // the module netdev) with its IPv4 settings and what it learned about its
 // neighbours; and the table of interfaces by driver name and device
-// number. Each interface locks its own state (neighbours, the
-// identification counter); the table locks itself, only to search and
-// fill it.
+// number. The table keeps the settings of a device even before its driver
+// registered it with netdev (modules load in any order): the interface is
+// made the first time it is asked for and the device is there. Each
+// interface locks its own state (settings, neighbours, the identification
+// counter); the table locks itself, only to search and fill it.
 
 #include "ipv4.h"
 #include "neighbours.h"
@@ -38,6 +40,10 @@ public:
 	// gateway; nothing without one
 	[[nodiscard]] std::optional<ipv4::Address> next_hop(ipv4::Address destination) const;
 
+	// Whether a packet to destination is for this host: the interface's
+	// address, the broadcast address or its prefix's broadcast address
+	[[nodiscard]] bool is_addressed_to(ipv4::Address destination) const;
+
 	[[nodiscard]] std::optional<qos::net::MacAddress> neighbour(ipv4::Address address);
 	void remember(ipv4::Address address, const qos::net::MacAddress &mac);
 
@@ -57,20 +63,26 @@ public:
 	static constexpr std::uint32_t CAPACITY = 8;
 	static constexpr std::uint32_t MAX_DRIVER_NAME = 15;
 
-	// Make (or reconfigure) the interface of driver's device number; false
-	// if there is no such device, the table is full or no memory
+	// Set (or change) the settings of driver's device number; false if the
+	// name is too long or the table is full
 	bool configure(std::string_view driver, std::uint32_t number, const InterfaceConfig &config);
 
-	// The interface of driver's device number, nullptr if not configured.
-	// Interfaces are never removed, so it stays valid.
+	// The interface of driver's device number, nullptr if it has no
+	// settings or the device isn't there (yet). Interfaces are never
+	// removed, so it stays valid.
 	[[nodiscard]] Interface *find(std::string_view driver, std::uint32_t number);
+
+	// The settings of driver's device number; nothing if it has none
+	[[nodiscard]] std::optional<InterfaceConfig> settings(std::string_view driver, std::uint32_t number);
 
 private:
 	struct Entry {
 		char driver[MAX_DRIVER_NAME]{};
 		std::uint32_t driver_length = 0;
 		std::uint32_t number = 0;
-		Interface *interface = nullptr;	// nullptr: a free entry
+		bool is_used = false;
+		InterfaceConfig config;
+		Interface *interface = nullptr;	// made once the device is there
 
 		std::string_view driver_view() const { return {driver, driver_length}; }
 	};
