@@ -273,7 +273,7 @@ build_module() {
 	thermal) LINK_EXTRA="$imports Output/libpci.so" link_module thermal Src/modules/thermal Src/cpp/common/text_line.cpp ;;
 	probe) LINK_EXTRA="$imports Output/libata.so Output/libdebug.so" link_module probe Src/modules/probe ;;
 	perf) LINK_EXTRA="$imports Output/libcpus.so Output/libdebug.so" link_module perf Src/modules/perf Src/cpp/common/text_line.cpp ;;
-	startup) LINK_EXTRA="$imports Output/libprograms.so Output/libchannels.so" link_module startup Src/modules/startup ;;
+	startup) LINK_EXTRA="$imports Output/libprograms.so Output/libchannels.so Output/libcpus.so" link_module startup Src/modules/startup ;;
 	*) echo "error: no module $1 (add it to build_module and MODULES in tools/build_lib.sh)" >&2; exit 1 ;;
 	esac
 }

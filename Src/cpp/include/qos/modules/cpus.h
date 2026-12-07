@@ -2,8 +2,11 @@
 // The interface of QKernel's module cpus (Src/cpp/kernel/cpus_module.cpp,
 // kernel side qos/kernel/cpu.h): the processors, for modules that must set
 // up every one of them (the module perf: each core has its own counters and
-// its own CR4). Plain C++: it needs nothing from QOS. Modules only; a
-// module links against Output/libcpus.so.
+// its own CR4), and which processors are shared by programs
+// (Docs/Cooperative.md). Plain C++: it needs nothing from QOS. count() and
+// is_shared() are open to programs too, the rest is for modules only;
+// link against Output/libcpus.so (a program: target_link_libraries(NAME
+// PRIVATE cpus)).
 //
 //   void set_up(std::uintptr_t argument) { ... }	// runs once on every core
 //   cpus::run_on_all(reinterpret_cast<std::uintptr_t>(&set_up), 0);
@@ -11,8 +14,14 @@
 
 namespace cpus {
 
-// cpus::count() -> the processors that run (the boot processor included)
+// cpus::count() -> the processors that run (the boot processor included);
+// they are numbered 0 (the boot processor) .. count() - 1
 std::uint32_t count();
+
+// cpus::is_shared(cpu) -> whether processor number cpu is shared by
+// programs that allow sharing (cpus::share); false for one that isn't, the
+// boot processor (it runs no programs) and a number past count() - 1
+bool is_shared(std::uint32_t cpu);
 
 // cpus::run_on_all(function, argument) -> how many processors ran
 // function(argument) (count() if all did). function is the address of a
@@ -23,5 +32,13 @@ std::uint32_t count();
 // doesn't within about a second (busy with interrupts off) is left out
 // and may run it later: function and argument must stay valid.
 std::uint32_t run_on_all(std::uintptr_t function, std::uintptr_t argument);
+
+// cpus::share(cpu) -> whether processor number cpu (an AP: 1 .. count() - 1)
+// is now shared by programs that allow sharing (Docs/Cooperative.md; they
+// are started with programs::Redirect::allow_sharing) and prints a line
+// saying so; a program that doesn't allow it never runs there. For the
+// module startup, before it starts programs. False for the boot processor
+// or a processor that doesn't run.
+bool share(std::uint32_t cpu);
 
 } // namespace cpus

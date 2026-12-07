@@ -40,11 +40,23 @@ std::uint32_t cpus::run_on_all(const std::uintptr_t function, const std::uintptr
 	return qos::cpu::run_on_all(detail::call_module_function, &call);
 }
 
+bool cpus::is_shared(const std::uint32_t cpu)
+{
+	return qos::cpu::is_shared(cpu);
+}
+
+bool cpus::share(const std::uint32_t cpu)
+{
+	return qos::cpu::share(cpu);
+}
+
 namespace cpus::detail {
 
 constexpr qos::module_api::Export EXPORTS[] = {
-	qos::module_api::export_function<cpus::count>("count", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<cpus::count>("count"),
+	qos::module_api::export_function<cpus::is_shared>("is_shared"),
 	qos::module_api::export_function<cpus::run_on_all>("run_on_all", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<cpus::share>("share", qos::module_api::MODULES_ONLY),
 };
 
 constexpr qos::module_api::ModuleInfo INFO{

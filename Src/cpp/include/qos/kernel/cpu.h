@@ -45,6 +45,7 @@ struct Cpu {
 	volatile State state;		// the core writes it itself, the BSP reads it
 	std::uintptr_t stack_top;	// the stack it started on
 	WorkState work_state;		// APs only
+	bool shared;			// APs only: shared by programs that allow sharing (Docs/Cooperative.md)
 	WorkFunction work;
 	void *work_argument;
 };
@@ -69,15 +70,29 @@ QOS_CALL Cpu &get(std::uint32_t number);
 // caller doesn't wait: whatever the work must report, it reports itself.
 // release() gives back a claim that wasn't used.
 //
-//   auto *core = qos::cpu::claim_idle();
+//   auto *core = qos::cpu::claim_idle(false);
 //   if (core != nullptr) {
 //       qos::cpu::run_on(*core, function, &data);	// data must live until function is done with it
 //   }
-QOS_CALL Cpu *claim_idle();
+//
+// allow_sharing: the program allows sharing its core (Docs/Cooperative.md):
+// it takes a shared core first, then one that isn't, keeping those for
+// programs that don't allow sharing; without it only a core that isn't
+// shared.
+QOS_CALL Cpu *claim_idle(bool allow_sharing);
 
 // Like claim_idle(), but waits (interrupts on, sti; hlt) until an AP is
-// free; nullptr only if there is no AP at all. On the BSP: the APs wake it.
-QOS_CALL Cpu *claim_idle_waiting();
+// free; nullptr only if no AP could ever take the program (none at all, or
+// all shared and it doesn't allow sharing). On the BSP: the APs wake it.
+QOS_CALL Cpu *claim_idle_waiting(bool allow_sharing);
+
+// Make AP number cpu shared (before programs run there; the module
+// startup decides, through cpus::share) and print a line saying so; false
+// for the BSP or a core that doesn't run
+QOS_CALL bool share(std::uint32_t cpu);
+
+// Whether core number cpu is shared (false past the table)
+QOS_CALL bool is_shared(std::uint32_t cpu);
 
 // APs that run (and so can take work)
 QOS_CALL std::uint32_t ap_count();

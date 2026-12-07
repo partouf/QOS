@@ -41,6 +41,17 @@ WorkFunction call_function;
 void *call_argument;
 std::uint32_t call_remaining;	// cores yet to run it (atomically)
 
+// Whether any AP could ever run a program that does or doesn't allow sharing
+bool could_take(const bool allow_sharing)
+{
+	for (std::uint32_t i = 1; i < used; ++i) {
+		if (cpus[i].state == State::RUNNING && (allow_sharing || !cpus[i].shared)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 std::atomic_ref<WorkState> work_state(Cpu &core)
 {
 	return std::atomic_ref<WorkState>{core.work_state};
@@ -87,13 +98,18 @@ QOS_CALL Cpu &get(const std::uint32_t number)
 	return cpus[number];
 }
 
-QOS_CALL Cpu *claim_idle()
+QOS_CALL Cpu *claim_idle(const bool allow_sharing)
 {
-	for (std::uint32_t i = 1; i < used; ++i) {	// 0 is the BSP: never work
-		auto expected = WorkState::IDLE;
-		if (cpus[i].state == State::RUNNING
-			&& work_state(cpus[i]).compare_exchange_strong(expected, WorkState::CLAIMED, std::memory_order_acquire)) {
-			return &cpus[i];
+	// a program that allows sharing: the shared cores first (pass 0), then
+	// the others; one that doesn't: only the others (pass 1)
+	for (std::uint32_t pass = allow_sharing ? 0 : 1; pass < 2; ++pass) {
+		const bool want_shared = pass == 0;
+		for (std::uint32_t i = 1; i < used; ++i) {	// 0 is the BSP: never work
+			auto expected = WorkState::IDLE;
+			if (cpus[i].state == State::RUNNING && cpus[i].shared == want_shared
+				&& work_state(cpus[i]).compare_exchange_strong(expected, WorkState::CLAIMED, std::memory_order_acquire)) {
+				return &cpus[i];
+			}
 		}
 	}
 	return nullptr;
@@ -108,9 +124,9 @@ QOS_CALL std::uint32_t ap_count()
 	return count;
 }
 
-QOS_CALL Cpu *claim_idle_waiting()
+QOS_CALL Cpu *claim_idle_waiting(const bool allow_sharing)
 {
-	if (ap_count() == 0) {
+	if (!detail::could_take(allow_sharing)) {
 		return nullptr;
 	}
 	std::uint32_t flags;
@@ -118,7 +134,7 @@ QOS_CALL Cpu *claim_idle_waiting()
 	Cpu *core;
 	for (;;) {
 		asm volatile("cli" : : : "memory");
-		core = claim_idle();
+		core = claim_idle(allow_sharing);
 		if (core != nullptr) {
 			break;
 		}
@@ -205,6 +221,25 @@ QOS_CALL void handle_call()
 	call_function(call_argument);
 	std::atomic_ref<std::uint32_t>{call_remaining}.fetch_sub(1, std::memory_order_acq_rel);
 	apic::eoi();
+}
+
+QOS_CALL bool share(const std::uint32_t cpu)
+{
+	using namespace std::literals;
+	if (cpu == 0 || cpu >= used || cpus[cpu].state != State::RUNNING) {
+		return false;
+	}
+	cpus[cpu].shared = true;
+	const screen::Line line;
+	vga_print("CPU 0x"sv);
+	vga_printhex(cpu, 2);
+	vga_println(": shared, by programs that allow sharing"sv);
+	return true;
+}
+
+QOS_CALL bool is_shared(const std::uint32_t cpu)
+{
+	return cpu < used && cpus[cpu].shared;
 }
 
 QOS_CALL void print_table()

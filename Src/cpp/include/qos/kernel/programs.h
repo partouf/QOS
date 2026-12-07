@@ -23,6 +23,7 @@ struct Redirect {
 	std::string_view err = {};
 	bool append = true;
 	std::uint32_t terminal = ::programs::NO_TERMINAL;
+	bool allow_sharing = false;	// it may run on a shared core (Docs/Cooperative.md)
 };
 
 // Load the program name (a file on the disk) and start it in ring 3 on a free AP,

@@ -65,8 +65,9 @@ enum class IfNoFreeCore : std::uint32_t {
 // streams: the terminal (bits 0-7) the channels without a path lead to (a
 // terminal of the module channels, channels::attach_terminal: IN then
 // reads the keyboard), NO_TERMINAL for the default; and APPEND: OUT and ERR
-// write at the file's end, else from its start (one word: an export takes
-// at most 8). Only on the boot processor (not from a program's module call:
+// write at the file's end, else from its start; and ALLOW_SHARING: it may
+// run on a shared core (one word: an export takes at most 8). Only on the
+// boot processor (not from a program's module call:
 // FAILED). Call the overload below.
 std::uint32_t run(std::uint32_t if_no_free_core, std::string_view name, std::span<const char> arguments,
 	std::span<const char> redirect, std::uint32_t streams);
@@ -74,6 +75,7 @@ std::uint32_t run(std::uint32_t if_no_free_core, std::string_view name, std::spa
 constexpr std::uint32_t NO_TERMINAL = 0xFF;
 constexpr std::uint32_t TERMINAL_BITS = 0xFF;
 constexpr std::uint32_t APPEND = 1u << 8;
+constexpr std::uint32_t ALLOW_SHARING = 1u << 9;
 
 // Where the standard streams lead: a file path per channel, empty for
 // terminal, or without one the default (OUT and ERR: terminal 0, IN:
@@ -84,6 +86,9 @@ struct Redirect {
 	std::string_view err = {};
 	bool append = true;
 	std::uint32_t terminal = NO_TERMINAL;
+	// It may run on a shared core, with other programs that allow it
+	// (Docs/Cooperative.md); without it, only on a core of its own
+	bool allow_sharing = false;
 };
 
 constexpr std::uint32_t RUN_ARGUMENT_BYTES = 1024;	// what the overload below packs
@@ -118,7 +123,7 @@ inline std::uint32_t run(const IfNoFreeCore if_no_free_core, const std::string_v
 	}
 	return programs::run(static_cast<std::uint32_t>(if_no_free_core), name, std::span<const char>{packed_arguments, argument_bytes},
 		std::span<const char>{packed_redirect, redirect_bytes},
-		(redirect.terminal & TERMINAL_BITS) | (redirect.append ? APPEND : 0));
+		(redirect.terminal & TERMINAL_BITS) | (redirect.append ? APPEND : 0) | (redirect.allow_sharing ? ALLOW_SHARING : 0));
 }
 
 } // namespace programs
