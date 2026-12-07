@@ -8,7 +8,7 @@ than a module call, and how long does an interrupt take to reach its
 handler? For an RTOS the second question matters most: the worst-case
 latencies have to be measured.
 
-Status: milestones 1 and 2 done (2026-12-07): `cpu::run_on_all` (QKernel's module `cpus`) and the module `perf`, which switches the counters on on every core, Intel's and AMD's (tested in QEMU on the i7-8700K and on the E-350; `Modules.md`). Next: milestone 3, programs reading them.
+Status: milestones 1 and 2 done (2026-12-07): `cpu::run_on_all` (QKernel's module `cpus`) and the module `perf`, which switches the counters on on every core, Intel's and AMD's (tested in QEMU on the i7-8700K and on the E-350; `Modules.md`). Milestone 3 too: programs read them (`qos/runtime/perf_counters.h`, `PerfCounters`; the plan's inline `perf::read()` in the module's header became the runtime's, since interface headers are declarations only) and `test/perftest` (in `test/`, not `bin/`: it is full) measures, in QEMU on the i7-8700K: a module call (`testmod::add`) costs 280 instructions and about 730 cycles (0.17 µs), the system call `CLOCK` 401 instructions and 780 cycles (0.18 µs); the system call `PROGRAM` 125 instructions but 5.2 µs, and reading the counters 10.9 µs: both leave the virtual machine (`cpu::current()`'s local APIC read; KVM intercepting `rdpmc`), which only real hardware can show without. Per-CPU data (`SMP.md`) would spare every system call that asks "which program?" its APIC read. Next: milestone 4, choosing events.
 
 ## Decisions for you
 
