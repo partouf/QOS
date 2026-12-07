@@ -4,7 +4,10 @@
 // on a terminal of its own (the module channels): motd 1, ls 2, typing 3,
 // lua 4 (interactive, shown at the end), lspci 5, and a second lua on 6,
 // which bin/nettermd serves over UDP port 2323 and telnet port 23 (the
-// module netterm).
+// module netterm). Before them test/probed (Lua over TCP port 7070, for
+// investigating the machine) on 7; where it takes the only processor for
+// programs, the others don't run, and the first that waits for a processor
+// waits for good.
 #include "qos/modules/startup.h"
 #include "qos/modules/channels.h"
 #include "qos/modules/programs.h"
@@ -17,6 +20,10 @@ using namespace std::literals;
 
 std::uint32_t startup::run()
 {
+	// first, so it has a processor even where there is only one for programs
+	// (two cores): Lua over TCP port 7070 for investigating the machine
+	// (tools/probe.py); its output on terminal 7
+	programs::run(programs::IfNoFreeCore::DONT_RUN, "test/probed"sv, {}, {.terminal = 7});
 	// each on a terminal of its own (QKernel's lines stay on terminal 0)
 	programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/motd"sv, {}, {.terminal = 1});
 	programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/ls"sv, {}, {.terminal = 2});

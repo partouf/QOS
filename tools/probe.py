@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""The client of test/probed (a Lua state on a QOS machine, Docs/UserPrograms.md).
+
+  tools/probe.py HOST[:PORT] -e 'return qos.inb(0x64)'     run Lua, print the answer
+  tools/probe.py HOST[:PORT] FILE.lua                      run a file
+  tools/probe.py HOST[:PORT] -                             run stdin
+  tools/probe.py HOST[:PORT] --flash IMAGE --disk N --model TEXT
+      write IMAGE onto disk N (whose model must contain TEXT), read it back,
+      and restart the machine; the boot sector (sector 0) must already be
+      the same, since ata never writes it
+
+The port is 7070 unless given. Exit code 0 if the chunk ran, 1 if it failed,
+2 if the connection did.
+"""
+import argparse
+import socket
+import sys
+
+DEFAULT_PORT = 7070
+CHUNK_SECTORS = 64	# 32KB per disk_write
+
+FLASH = r"""
+local disk, expected_model = %d, %s
+local image = qos.data
+assert(image and #image %% 512 == 0, "qos.data isn't whole sectors")
+local _, model = qos.call("_ZN3ata5modelEjSt4spanIcLj4294967295EE", disk, qos.out(64))
+model = model:gsub("%%z.*", "")
+assert(model:find(expected_model, 1, true), "disk " .. disk .. " is '" .. model .. "', not " .. expected_model)
+-- ata never writes sector 0 (the boot sector): it must be the same already
+assert(qos.disk_read(disk, 0, 1) == image:sub(1, 512),
+	"the boot sector differs from the disk's (ata never writes sector 0): nothing written, use the stick")
+local sectors = #image // 512
+local step = %d
+for first = 1, sectors - 1, step do
+	local count = math.min(step, sectors - first)
+	assert(qos.disk_write(disk, first, image:sub(first * 512 + 1, (first + count) * 512)),
+		"writing sector " .. first .. " failed")
+end
+assert(qos.disk_flush(disk), "flush failed")
+for first = 0, sectors - 1, step do
+	local count = math.min(step, sectors - first)
+	assert(qos.disk_read(disk, first, count) == image:sub(first * 512 + 1, (first + count) * 512),
+		"sector " .. first .. " reads back differently")
+end
+qos.data = nil
+qos.restart_after_reply()
+return string.format("%%d sectors written to disk %%d (%%s) and read back; restarting", sectors, disk, model)
+"""
+
+
+def lua_string(text):
+	"""text as a Lua string literal"""
+	return '"' + "".join(c if c.isalnum() or c in " ._-:/" else "\\%03d" % ord(c) for c in text) + '"'
+
+
+def connect(target):
+	host, _, port = target.partition(":")
+	return socket.create_connection((host, int(port) if port else DEFAULT_PORT), timeout=120)
+
+
+def receive_exactly(connection, size):
+	data = bytearray()
+	while len(data) < size:
+		piece = connection.recv(min(65536, size - len(data)))
+		if not piece:
+			raise ConnectionError("the connection ended")
+		data += piece
+	return bytes(data)
+
+
+def request(connection, kind, body):
+	connection.sendall(f"{kind} {len(body)}\n".encode() + body)
+	header = bytearray()
+	while not header.endswith(b"\n"):
+		piece = connection.recv(1)
+		if not piece:
+			raise ConnectionError("the connection ended")
+		header += piece
+	status, size = header.decode().split()
+	return status == "OK", receive_exactly(connection, int(size))
+
+
+def main():
+	parser = argparse.ArgumentParser(description="The client of QOS's test/probed")
+	parser.add_argument("target", help="HOST or HOST:PORT")
+	parser.add_argument("file", nargs="?", help="a Lua file, or - for stdin")
+	parser.add_argument("-e", dest="code", help="Lua code to run")
+	parser.add_argument("--flash", metavar="IMAGE", help="write IMAGE onto --disk and restart")
+	parser.add_argument("--disk", type=int)
+	parser.add_argument("--model", help="text the disk's model must contain")
+	arguments = parser.parse_args()
+	try:
+		with connect(arguments.target) as connection:
+			if arguments.flash:
+				if arguments.disk is None or not arguments.model:
+					parser.error("--flash needs --disk and --model")
+				image = open(arguments.flash, "rb").read()
+				ok, answer = request(connection, "DATA", image)
+				if ok:
+					code = FLASH % (arguments.disk, lua_string(arguments.model), CHUNK_SECTORS)
+					ok, answer = request(connection, "LUA", code.encode())
+			else:
+				if arguments.code is not None:
+					code = arguments.code
+				elif arguments.file == "-":
+					code = sys.stdin.read()
+				elif arguments.file:
+					code = open(arguments.file).read()
+				else:
+					parser.error("give -e CODE, a FILE or -")
+				ok, answer = request(connection, "LUA", code.encode())
+	except (OSError, ConnectionError, ValueError) as error:
+		print(f"probe: {error}", file=sys.stderr)
+		return 2
+	sys.stdout.write(answer.decode(errors="replace"))
+	return 0 if ok else 1
+
+
+if __name__ == "__main__":
+	sys.exit(main())

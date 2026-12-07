@@ -1,0 +1,11 @@
+# probed needs Lua (./ports.sh lua: liblua.a and its headers in the
+# sysroot); without it the program only says so (no_lua.cpp)
+find_library(LUA_LIBRARY lua)
+find_path(LUA_INCLUDE_DIR lua.hpp)
+if(LUA_LIBRARY AND LUA_INCLUDE_DIR)
+	add_executable(probed probed.cpp)
+	target_include_directories(probed PRIVATE "${LUA_INCLUDE_DIR}")
+	target_link_libraries(probed PRIVATE "${LUA_LIBRARY}" probe modules)
+else()
+	add_executable(probed no_lua.cpp)
+endif()

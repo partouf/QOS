@@ -247,7 +247,7 @@ KERNEL_MODULES="events debug programs modules acpi memory uptime"
 # The modules (Src/modules/NAME, file mods/NAME), in build order: a module
 # after those whose import libraries it links against. To add one: a case
 # in build_module and its name here.
-MODULES="testmod serial ata fs channels pci netdev e1000 r8169 rtl8139 netstack netsockets netterm thermal startup"
+MODULES="testmod serial ata fs channels pci netdev e1000 r8169 rtl8139 netstack netsockets netterm thermal probe startup"
 build_module() {
 	imports="-z now --hash-style=sysv --as-needed"
 	case $1 in
@@ -270,6 +270,7 @@ build_module() {
 		link_module netsockets Src/modules/netsockets ;;
 	netterm) LINK_EXTRA="$imports Output/libchannels.so Output/libnetstack.so" link_module netterm Src/modules/netterm ;;
 	thermal) LINK_EXTRA="$imports Output/libpci.so" link_module thermal Src/modules/thermal Src/cpp/common/text_line.cpp ;;
+	probe) LINK_EXTRA="$imports Output/libata.so Output/libdebug.so" link_module probe Src/modules/probe ;;
 	startup) LINK_EXTRA="$imports Output/libprograms.so Output/libchannels.so" link_module startup Src/modules/startup ;;
 	*) echo "error: no module $1 (add it to build_module and MODULES in tools/build_lib.sh)" >&2; exit 1 ;;
 	esac
@@ -436,9 +437,9 @@ build_program() {
 # The programs (Src/user/NAME, file bin/NAME, executable). To add one:
 # its name here, then ./build.sh NAME (QKernel reads programs from the
 # disk through the module fs).
-PROGRAMS="hello ls motd evtest fstest echo lsmod cat lsacpi lspci ifconfig udpsend udpecho tcptest logger nettermd typing primes heaptest fattest stdiotest rlimtest socktest partitions temperature"
+PROGRAMS="hello ls motd evtest fstest echo lsmod cat lsacpi lspci ifconfig udpsend udpecho tcptest logger nettermd typing primes heaptest fattest stdiotest rlimtest socktest partitions temperature probed"
 # The test programs: in test/ rather than bin/ (a directory holds 25 files)
-TEST_PROGRAMS="socktest partitions temperature"
+TEST_PROGRAMS="socktest partitions temperature probed"
 # program_file NAME: its file on the image (bin/NAME, hello is bin/Hello,
 # a test program test/NAME)
 program_file() {
