@@ -35,7 +35,7 @@ std::uint32_t run_on_all(std::uintptr_t function, std::uintptr_t argument);
 
 // cpus::share(cpu) -> whether processor number cpu (an AP: 1 .. count() - 1)
 // is now shared by programs that allow sharing (Docs/Cooperative.md; they
-// are started with programs::Redirect::allow_sharing) and prints a line
+// are started with programs::Redirect::sharing ALLOWED or ONLY) and prints a line
 // saying so; a program that doesn't allow it never runs there. For the
 // module startup, before it starts programs. False for the boot processor
 // or a processor that doesn't run.

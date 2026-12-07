@@ -72,7 +72,11 @@ std::uint32_t programs::run(const std::uint32_t if_no_free_core, const std::stri
 		redirect_to = qos::programs::Redirect{paths[0], paths[1], paths[2], (streams & APPEND) != 0};
 	}
 	redirect_to.terminal = streams & TERMINAL_BITS;
-	redirect_to.allow_sharing = (streams & ALLOW_SHARING) != 0;
+	const auto sharing = (streams & SHARING_BITS) >> SHARING_SHIFT;
+	if (sharing > static_cast<std::uint32_t>(Sharing::ONLY)) {
+		return FAILED;
+	}
+	redirect_to.sharing = static_cast<Sharing>(sharing);
 	const auto code = qos::programs::run(static_cast<IfNoFreeCore>(if_no_free_core), name,
 		std::span<const std::string_view>{argument_views, static_cast<std::uint32_t>(argument_count)}, redirect_to);
 	return code == qos::syscall::ERROR ? FAILED : code;

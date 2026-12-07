@@ -19,11 +19,14 @@ Status: milestone 1 done (2026-12-07): the setting, the run option and where pro
    except **on a machine with exactly one AP (two cores): that one is
    shared**. A setting in `startup` turns that off (then such a machine
    runs one program at a time, as now).
-2. **Programs opt in when they are started**: a new run option, "allow
-   sharing" (`programs::Redirect` grows a field, or a flag next to
-   `APPEND` in `streams`: see step 1). A shared core takes only programs
-   started with it; a program started without it gets a core of its own
-   (or waits, or fails, as `IfNoFreeCore` says), as today.
+2. **Programs opt in when they are started**: a run option, the sharing
+   mode (`programs::Sharing`, the field `programs::Redirect::sharing`):
+   `OWN_CORE` (the default: only a core that isn't shared, as today),
+   `ALLOWED` (a shared core first, else a core of its own) or `ONLY`
+   ("shared exclusively": only a shared core; without one it doesn't
+   run). A shared core takes only programs started with `ALLOWED` or
+   `ONLY`; the others get a core of their own (or wait, or fail, as
+   `IfNoFreeCore` says), as today.
 3. **A core that isn't shared stays exactly as today**: one program, no
    task switching in its path. The default changes nothing on a machine
    with more than one AP.
@@ -63,10 +66,10 @@ Status: milestone 1 done (2026-12-07): the setting, the run option and where pro
 - **Idle**: when every task on the core only yields (all wait), halt
   briefly (`apic::nap`) between rounds instead of cycling at full speed:
   the E-350's temperature (`Docs/references/e350/qos/FINDINGS.md`).
-- **Placement**: `programs::run` with "allow sharing" puts the program on
-  a shared core (the one with the fewest tasks); with none, on a free core
-  of its own. Without "allow sharing": a free core that isn't shared, as
-  today.
+- **Placement**: `programs::run` with `ALLOWED` puts the program on a
+  shared core (the one with the fewest tasks); with none, on a free core
+  of its own. With `ONLY`: a shared core, else not at all. With
+  `OWN_CORE`: a free core that isn't shared, as today.
 - **`run_on_all`** (QKernel, `cpu.cpp`) reaches a shared core through its
   IPI as before; the function runs on whichever task is current there.
 - **Per-program counters** (`Perf.md`, milestone 5) need saving at each
@@ -79,20 +82,24 @@ Each ends in something visible and leaves the system working.
 1. **Sharing as a setting, nothing shared yet**: `startup` decides (one
    AP: shared, unless turned off) and tells QKernel
    (`programs::share_core(cpu)` or `cpus::share(cpu)`); `programs::run`
-   gets "allow sharing"; a boot line "CPU 1: shared" / "no core shared".
+   gets the sharing mode; a boot line "CPU 1: shared" / "no core shared".
    Programs still run one per core.
    *Done:* `cpus::share(cpu)` (QKernel's module `cpus`, `cpu::share`)
    marks an AP shared and prints "CPU 0x01: shared, by programs that allow
    sharing" (nothing is printed when none is); `startup` shares the one AP
    of a two-core machine (`SHARE_SINGLE_AP`, a constant, true) and starts
-   `probed`, both Luas and `nettermd` with `allow_sharing` (the field of
-   `programs::Redirect`, the bit `ALLOW_SHARING` in `run`'s `streams`
-   word). `cpu::claim_idle(allow_sharing)` gives a program that allows
-   sharing a shared core first, then one that isn't, and one that doesn't
-   only a core that isn't shared; `claim_idle_waiting` returns at once
-   when no core could ever take the program ("no processor runs it (they
-   are shared, and it doesn't allow sharing)"), where it used to wait for
-   good. With `SMP=2`: CPU 1 shared, `probed` on it, `motd`, `ls`,
+   `probed`, both Luas and `nettermd` with `Sharing::ALLOWED` (the field
+   `programs::Redirect::sharing`; bits 9-10 of `run`'s `streams` word,
+   `SHARING_SHIFT`). `cpu::claim_idle(sharing)` tries the shared cores
+   first, then the others, each only if the mode fits (`OWN_CORE`: not
+   shared; `ALLOWED`: any; `ONLY`: shared); `claim_idle_waiting` returns
+   at once when no core could ever take the program ("no processor of its
+   own (they are shared, and it doesn't allow sharing)", "no shared
+   processor (it runs only on one)"), where it used to wait for good.
+   Tested: with CPU 1 shared among 6, a program with `ONLY` ran on CPU 1,
+   `ALLOWED` ones went there when it was free and elsewhere when not,
+   `OWN_CORE` ones never; with nothing shared, `ONLY` didn't run; with
+   sharing turned off on 2 processors, the old behaviour. With `SMP=2`: CPU 1 shared, `probed` on it, `motd`, `ls`,
    `typing` and `lspci` not run; with 6 processors nothing changes.
    Modules and programs ask which processors are shared with
    `cpus::is_shared(cpu)` (open to programs, as `cpus::count()`); only

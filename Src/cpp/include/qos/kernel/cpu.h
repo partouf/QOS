@@ -15,6 +15,7 @@
 // local APIC at the same address) and looks it up in the table.
 
 #include "qos/qos.h"
+#include "qos/modules/programs.h"
 
 #include <cstdint>
 
@@ -75,16 +76,18 @@ QOS_CALL Cpu &get(std::uint32_t number);
 //       qos::cpu::run_on(*core, function, &data);	// data must live until function is done with it
 //   }
 //
-// allow_sharing: the program allows sharing its core (Docs/Cooperative.md):
-// it takes a shared core first, then one that isn't, keeping those for
-// programs that don't allow sharing; without it only a core that isn't
-// shared.
-QOS_CALL Cpu *claim_idle(bool allow_sharing);
+// sharing (Docs/Cooperative.md): OWN_CORE only a core that isn't shared;
+// ALLOWED a shared core first, then one that isn't (keeping those for the
+// programs that need one); ONLY a shared core.
+QOS_CALL Cpu *claim_idle(::programs::Sharing sharing);
 
 // Like claim_idle(), but waits (interrupts on, sti; hlt) until an AP is
-// free; nullptr only if no AP could ever take the program (none at all, or
-// all shared and it doesn't allow sharing). On the BSP: the APs wake it.
-QOS_CALL Cpu *claim_idle_waiting(bool allow_sharing);
+// free; nullptr only if no AP could ever take the program (none at all,
+// all shared for OWN_CORE, none shared for ONLY). On the BSP: the APs wake it.
+QOS_CALL Cpu *claim_idle_waiting(::programs::Sharing sharing);
+
+// Whether any AP could ever run a program with that sharing
+QOS_CALL bool could_take(::programs::Sharing sharing);
 
 // Make AP number cpu shared (before programs run there; the module
 // startup decides, through cpus::share) and print a line saying so; false

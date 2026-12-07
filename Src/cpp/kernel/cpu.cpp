@@ -41,13 +41,16 @@ WorkFunction call_function;
 void *call_argument;
 std::uint32_t call_remaining;	// cores yet to run it (atomically)
 
-// Whether any AP could ever run a program that does or doesn't allow sharing
-bool could_take(const bool allow_sharing)
+// Whether core may run a program with that sharing
+bool fits(const Cpu &core, const ::programs::Sharing sharing)
 {
-	for (std::uint32_t i = 1; i < used; ++i) {
-		if (cpus[i].state == State::RUNNING && (allow_sharing || !cpus[i].shared)) {
-			return true;
-		}
+	switch (sharing) {
+	case ::programs::Sharing::OWN_CORE:
+		return !core.shared;
+	case ::programs::Sharing::ALLOWED:
+		return true;
+	case ::programs::Sharing::ONLY:
+		return core.shared;
 	}
 	return false;
 }
@@ -98,21 +101,31 @@ QOS_CALL Cpu &get(const std::uint32_t number)
 	return cpus[number];
 }
 
-QOS_CALL Cpu *claim_idle(const bool allow_sharing)
+QOS_CALL Cpu *claim_idle(const ::programs::Sharing sharing)
 {
-	// a program that allows sharing: the shared cores first (pass 0), then
-	// the others; one that doesn't: only the others (pass 1)
-	for (std::uint32_t pass = allow_sharing ? 0 : 1; pass < 2; ++pass) {
+	// the shared cores first (pass 0), then the others (pass 1): a program
+	// that may go either way leaves the others to those that need them
+	for (std::uint32_t pass = 0; pass < 2; ++pass) {
 		const bool want_shared = pass == 0;
 		for (std::uint32_t i = 1; i < used; ++i) {	// 0 is the BSP: never work
 			auto expected = WorkState::IDLE;
-			if (cpus[i].state == State::RUNNING && cpus[i].shared == want_shared
+			if (cpus[i].state == State::RUNNING && cpus[i].shared == want_shared && fits(cpus[i], sharing)
 				&& work_state(cpus[i]).compare_exchange_strong(expected, WorkState::CLAIMED, std::memory_order_acquire)) {
 				return &cpus[i];
 			}
 		}
 	}
 	return nullptr;
+}
+
+QOS_CALL bool could_take(const ::programs::Sharing sharing)
+{
+	for (std::uint32_t i = 1; i < used; ++i) {
+		if (cpus[i].state == State::RUNNING && fits(cpus[i], sharing)) {
+			return true;
+		}
+	}
+	return false;
 }
 
 QOS_CALL std::uint32_t ap_count()
@@ -124,9 +137,9 @@ QOS_CALL std::uint32_t ap_count()
 	return count;
 }
 
-QOS_CALL Cpu *claim_idle_waiting(const bool allow_sharing)
+QOS_CALL Cpu *claim_idle_waiting(const ::programs::Sharing sharing)
 {
-	if (!detail::could_take(allow_sharing)) {
+	if (!could_take(sharing)) {
 		return nullptr;
 	}
 	std::uint32_t flags;
@@ -134,7 +147,7 @@ QOS_CALL Cpu *claim_idle_waiting(const bool allow_sharing)
 	Cpu *core;
 	for (;;) {
 		asm volatile("cli" : : : "memory");
-		core = claim_idle(allow_sharing);
+		core = claim_idle(sharing);
 		if (core != nullptr) {
 			break;
 		}
