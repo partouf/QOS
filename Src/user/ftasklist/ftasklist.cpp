@@ -1,10 +1,13 @@
 // ftasklist [SECONDS]: tasklist drawn with FTXUI (the port ftxui:
 // Docs/Ui.md), redrawn every SECONDS (default 2) for good. FTXUI lays out
 // the page (a title bar, a gauge per core, a table of programs with
-// borders) into its own grid of cells; until QOS takes cells directly,
-// the grid goes to the terminal as text: FTXUI's box and block characters
-// (Unicode) as their CP437 equivalents, which VGA text mode shows, and a
-// form feed before each page. Exits with 2 for bad arguments.
+// borders) into its own grid of cells; the grid goes to the terminal as
+// text, FTXUI's box and block characters (Unicode) as their CP437
+// equivalents, which VGA text mode shows. Redrawn in place as FTXUI does:
+// the terminal cleared once ('\f'), then each page over the last one,
+// after Screen::ResetPosition (back to the first row: "\r", cursor up;
+// channels' terminals follow it, Src/modules/channels/escape_sequences.h).
+// Exits with 2 for bad arguments.
 #include "qos/modules/cpus.h"
 #include "qos/modules/memory.h"
 #include "qos/modules/programs.h"
@@ -94,6 +97,9 @@ ftxui::Element page(const Sample &previous, Sample &now)
 		memory::usable_frames() * 4096 / MEGABYTE);
 
 	ftxui::Elements cores;
+	// the boot processor: QKernel's, no programs; its idle hlt isn't counted
+	// (cpu::halt), so it has no load to show
+	cores.push_back(ftxui::text("CPU 0 kernel"));
 	for (std::uint32_t cpu = 1; cpu < processors; ++cpu) {
 		const double busy = has_previous && cpu < previous.halted.size()
 			? std::clamp(1.0 - static_cast<double>(now.halted[cpu] - previous.halted[cpu]) / interval, 0.0, 1.0) : 0.0;
@@ -176,19 +182,20 @@ char cp437_of(const std::string_view character)
 	}
 }
 
+// The page as text, every cell of every row (a shorter row would leave
+// the end of the last page's), rows separated by "\r\n" with none after
+// the last, as FTXUI's Screen::ToString: its ResetPosition goes back up
+// from there
 std::string as_text(const ftxui::Screen &screen)
 {
-	std::string text = "\f";
+	std::string text;
 	for (int y = 0; y < screen.dimy(); ++y) {
-		std::string line;
+		if (y != 0) {
+			text += "\r\n";
+		}
 		for (int x = 0; x < screen.dimx(); ++x) {
-			line += cp437_of(screen.CellAt(x, y).character);
+			text += cp437_of(screen.CellAt(x, y).character);
 		}
-		while (!line.empty() && line.back() == ' ') {
-			line.pop_back();
-		}
-		text += line;
-		text += '\n';
 	}
 	return text;
 }
@@ -207,11 +214,13 @@ int main()
 	}
 	const timespec pause{static_cast<time_t>(seconds), 0};
 	detail::Sample previous;
+	std::string back_to_top = "\f\x1b[?25l";	// the first page: on a cleared terminal, the cursor hidden
 	for (;;) {
 		detail::Sample now;
 		auto screen = ftxui::Screen::Create(ftxui::Dimension::Fixed(detail::COLUMNS), ftxui::Dimension::Fixed(detail::ROWS));
 		ftxui::Render(screen, detail::page(previous, now));
-		qos::runtime::print("{}", detail::as_text(screen));
+		qos::runtime::print("{}{}", back_to_top, detail::as_text(screen));
+		back_to_top = screen.ResetPosition();
 		qos::runtime::stream::out().flush();
 		previous = std::move(now);
 		nanosleep(&pause, nullptr);

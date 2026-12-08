@@ -320,6 +320,16 @@ changed around it, and they shape the work:
   stay that (clear and home) or the program can switch to `CSI 2J` /
   `CSI H`; `tasklist` is a natural first user of cursor addressing and
   colour (its bars) once they exist.
+- **A cursor and the first escape sequences** (2026-12-08, for FTXUI's
+  in-place redraw, `test/ftasklist`): no separate cell grid; the lines a
+  terminal keeps are its rows, with a cursor that `CSI A/B/C/D`, `CSI H`
+  move among the lines on the screen, `CSI K`/`CSI J` erasing, `CSI ?25
+  l/h` hiding and showing the cursor; text
+  written there replaces what was. `\r` now goes to column 0 instead of
+  clearing the line. Colours (`CSI m`) and private modes are swallowed,
+  not shown yet. Part 1 above is that much smaller now: what remains is
+  the attributes (a colour per character), line drawing, scroll regions,
+  insert/delete, and the alternate screen.
 
 ## Supporting work worth doing before ncurses
 

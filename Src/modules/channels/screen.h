@@ -13,8 +13,10 @@
 namespace channels::screen {
 
 // Text just added to terminal index (its lock held): drawn too if that
-// terminal is shown and not scrolled back ('\f': drawn anew)
-void show_written(std::uint32_t index, const terminals::Terminal &terminal, std::string_view text);
+// terminal is shown and not scrolled back; drawn anew from its lines
+// unless the text was only appended at the end (is_appended: '\f', '\r'
+// and escape sequences move the cursor and replace what is there)
+void show_written(std::uint32_t index, const terminals::Terminal &terminal, std::string_view text, bool is_appended);
 
 // Show terminal index (drawn anew); false before take() or past the last
 bool show(std::uint32_t index);

@@ -26,9 +26,17 @@ std::uint32_t shown;
 std::uint32_t cursor;	// row * COLUMNS + column
 std::uint32_t line_start;
 
+// A page is composed here when the terminal is drawn anew, then only the
+// cells that differ go to the screen: nothing on it is ever blanked first
+// (that flickered: every redraw showed an empty screen for a moment), and
+// a cell that stays the same isn't written (VGA memory is slow, uncached)
+constexpr std::uint32_t MAX_CELLS = terminals::SCREEN_LINES * COLUMNS;
+std::uint16_t composed[MAX_CELLS];
+bool is_composing;	// redraw: cell() is composed's, not the screen's
+
 volatile std::uint16_t &cell(const std::uint32_t index)
 {
-	return reinterpret_cast<volatile std::uint16_t *>(VGA_TEXT)[index];
+	return is_composing ? composed[index] : reinterpret_cast<volatile std::uint16_t *>(VGA_TEXT)[index];
 }
 
 void set_hardware_cursor(const std::uint32_t position)
@@ -108,7 +116,9 @@ std::uint32_t rows_of(const std::string &line)
 // in view (the newest, unless scrolled back); screen_lock held
 void redraw(const terminals::Terminal &terminal)
 {
-	const auto lines_per_screen = terminal.lines_per_screen;
+	const auto lines_per_screen = terminal.lines_per_screen < terminals::SCREEN_LINES ? terminal.lines_per_screen
+		: terminals::SCREEN_LINES;
+	is_composing = true;
 	for (std::uint32_t i = 0; i < lines_per_screen * COLUMNS; ++i) {
 		cell(i) = BLANK;
 	}
@@ -131,28 +141,35 @@ void redraw(const terminals::Terminal &terminal)
 			paint('\n', lines_per_screen);
 		}
 	}
-	// while scrolled back the cursor is off the screen
-	set_hardware_cursor(terminal.scrolled_back == 0 ? cursor : lines_per_screen * COLUMNS);
+	is_composing = false;
+	for (std::uint32_t i = 0; i < lines_per_screen * COLUMNS; ++i) {
+		if (cell(i) != composed[i]) {
+			cell(i) = composed[i];
+		}
+	}
+	// while scrolled back, or hidden (CSI ?25 l), the cursor is off the screen
+	set_hardware_cursor(terminal.scrolled_back == 0 && terminal.is_cursor_shown ? cursor : lines_per_screen * COLUMNS);
 }
 
 } // namespace channels::screen::detail
 
 namespace channels::screen {
 
-void show_written(const std::uint32_t index, const terminals::Terminal &terminal, const std::string_view text)
+void show_written(const std::uint32_t index, const terminals::Terminal &terminal, const std::string_view text,
+	const bool is_appended)
 {
 	const qos::SpinLock::Hold screen{detail::screen_lock};
 	if (!detail::has_screen || detail::shown != index || terminal.scrolled_back != 0) {
 		return;
 	}
-	if (text.find('\f') != std::string_view::npos) {
-		detail::redraw(terminal);	// a new page: drawn from its lines
+	if (!is_appended) {
+		detail::redraw(terminal);	// the cursor moved or text was replaced: drawn from its lines
 		return;
 	}
 	for (const char c : text) {
 		detail::paint(c, terminal.lines_per_screen);
 	}
-	detail::set_hardware_cursor(detail::cursor);
+	detail::set_hardware_cursor(terminal.is_cursor_shown ? detail::cursor : terminal.lines_per_screen * detail::COLUMNS);
 }
 
 bool show(const std::uint32_t index)
