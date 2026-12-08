@@ -30,7 +30,18 @@ FLASH = r"""
 local disk, expected_model = %d, %s
 local image = qos.data
 assert(image and #image %% 512 == 0, "qos.data isn't whole sectors")
-local _, model = qos.call("_ZN3ata5modelEjSt4spanIcLj4294967295EE", disk, qos.out(64))
+-- ata::model by its prefix: its parameters' types (so its mangled name) differ between builds
+local function export_named(prefix)
+	for index, _ in ipairs(qos.modules()) do
+		for _, export in ipairs(qos.exports(index - 1)) do
+			if export.name:sub(1, #prefix) == prefix then
+				return export.name
+			end
+		end
+	end
+	error("no export " .. prefix .. "...")
+end
+local _, model = qos.call(export_named("_ZN3ata5model"), disk, qos.out(64))
 model = model:gsub("%%z.*", "")
 assert(model:find(expected_model, 1, true), "disk " .. disk .. " is '" .. model .. "', not " .. expected_model)
 -- ata never writes sector 0 (the boot sector): it must be the same already
