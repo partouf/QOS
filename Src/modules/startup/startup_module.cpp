@@ -4,8 +4,8 @@
 // on a terminal of its own (the module channels): motd 1, ls 2, typing 3,
 // lua 4 (interactive, shown at the end), lspci 5, and a second lua on 6,
 // which bin/nettermd serves over UDP port 2323 and telnet port 23 (the
-// module netterm). Before them test/probed (Lua over TCP port 7070, for
-// investigating the machine) on 7. On a machine with one AP (two cores)
+// module netterm), and test/tasklist on 7 (the last: Alt+F8). Before them
+// test/probed (Lua over TCP port 7070, for investigating the machine). On a machine with one AP (two cores)
 // that one is shared (SHARE_SINGLE_AP, Docs/Cooperative.md): probed, the
 // Luas and nettermd allow sharing and go there; the others don't run.
 #include "qos/modules/startup.h"
@@ -38,7 +38,7 @@ std::uint32_t startup::run()
 	// first, so it has a processor even where there is only one for programs
 	// (two cores): Lua over TCP port 7070 for investigating the machine
 	// (tools/probe.py); its output on terminal 7
-	programs::run(programs::IfNoFreeCore::DONT_RUN, "test/probed"sv, {}, {.terminal = 7, .sharing = programs::Sharing::ALLOWED});
+	programs::run(programs::IfNoFreeCore::DONT_RUN, "test/probed"sv, {}, {.sharing = programs::Sharing::ALLOWED});
 	// each on a terminal of its own (QKernel's lines stay on terminal 0)
 	programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/motd"sv, {}, {.terminal = 1});
 	programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/ls"sv, {}, {.terminal = 2});
@@ -51,6 +51,8 @@ std::uint32_t startup::run()
 	// a second Lua on terminal 6, served over UDP port 2323 (nc -u ADDRESS 2323) and telnet (telnet ADDRESS)
 	programs::run(programs::IfNoFreeCore::WAIT, "bin/lua"sv, {"-i"sv}, {.terminal = 6, .sharing = programs::Sharing::ALLOWED});
 	programs::run(programs::IfNoFreeCore::WAIT, "bin/nettermd"sv, {"2323"sv, "6"sv, "23"sv}, {.sharing = programs::Sharing::ALLOWED});
+	// the programs and where they run, redrawn every 2 s on the last terminal (Alt+F8)
+	programs::run(programs::IfNoFreeCore::WAIT, "test/tasklist"sv, {}, {.terminal = 7, .sharing = programs::Sharing::ALLOWED});
 	return 0;
 }
 

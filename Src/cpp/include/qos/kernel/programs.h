@@ -26,6 +26,10 @@ struct Redirect {
 	::programs::Sharing sharing = ::programs::Sharing::OWN_CORE;	// where it may run (Docs/Cooperative.md)
 };
 
+// What place index of the list of programs holds; false if none (or past
+// the end)
+QOS_CALL bool describe(std::uint32_t index, ::programs::Info &info);
+
 // Load the program name (a file on the disk) and start it in ring 3 on a free AP,
 // with these arguments (copied onto its stack; the program also gets name)
 // and its standard streams led where redirect says; doesn't wait for it.

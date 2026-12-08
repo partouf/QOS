@@ -7,10 +7,21 @@
 #include "qos/modules/programs.h"
 #include "qos/kernel/program.h"
 #include "qos/kernel/symbols.h"
+#include "qos/memory.h"
 #include "qos/abi/arguments.h"
 #include "qos/abi/syscall.h"
 
 #include <cstdint>
+
+bool programs::info(const std::uint32_t index, const std::span<char> out)
+{
+	Info found;
+	if (out.size() != sizeof(found) || !qos::programs::describe(index, found)) {
+		return false;
+	}
+	memcpy(out.data(), &found, sizeof(found));
+	return true;
+}
 
 std::uint32_t programs::current()
 {
@@ -41,6 +52,7 @@ std::int32_t unpack(const std::span<const char> packed, std::string_view *views,
 
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<programs::current>("current", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>)>(programs::info)>("info"),
 	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::uint32_t, std::string_view,
 		std::span<const char>, std::span<const char>, std::uint32_t)>(programs::run)>("run", qos::module_api::MODULES_ONLY),
 };

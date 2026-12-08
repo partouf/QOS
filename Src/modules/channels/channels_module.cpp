@@ -126,7 +126,9 @@ std::uint32_t cursor;	// row * COLUMNS + column
 std::uint32_t line_start;
 
 // Add text to a terminal (its lock held): '\n' ends the line, '\r' clears
-// the unfinished one, '\b' takes its last character
+// the unfinished one, '\b' takes its last character, '\f' (form feed)
+// starts a new page: every line gone (a program that redraws itself:
+// test/tasklist)
 void add(Terminal &terminal, const std::string_view text)
 {
 	for (const char c : text) {
@@ -148,6 +150,11 @@ void add(Terminal &terminal, const std::string_view text)
 			if (!line.empty()) {
 				line.pop_back();
 			}
+			break;
+		case '\f':
+			terminal.lines.clear();
+			terminal.lines.emplace_back();
+			terminal.scrolled_back = 0;
 			break;
 		default:
 			line.push_back(c);
@@ -284,6 +291,10 @@ void write_to(const std::uint32_t index, const std::string_view text)
 	}
 	const qos::SpinLock::Hold screen{screen_lock};
 	if (has_screen && shown == index && terminal.scrolled_back == 0) {
+		if (text.find('\f') != std::string_view::npos) {
+			redraw(terminal);	// a new page: drawn from its lines
+			return;
+		}
 		for (const char c : text) {
 			paint(c, terminal.lines_per_screen);
 		}

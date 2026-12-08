@@ -98,6 +98,33 @@ struct Redirect {
 	Sharing sharing = Sharing::OWN_CORE;
 };
 
+// The programs QKernel knows (started with run(): running, or ended and
+// kept for their exit code), for listing (test/tasklist). Info::state:
+constexpr std::uint32_t INFO_RUNNING = 1;
+constexpr std::uint32_t INFO_ENDED = 2;	// exited: its exit code is kept
+
+constexpr std::uint32_t INFO_NAME = 48;
+struct Info {
+	std::uint32_t number;		// as run() returned it
+	std::uint32_t state;		// INFO_RUNNING or INFO_ENDED
+	std::uint32_t cpu;		// where it runs or ran
+	std::uint32_t exit_code;	// once ENDED
+	std::uint32_t name_length;
+	char name[INFO_NAME];		// its path, "bin/lua"
+	constexpr std::string_view name_view() const
+	{
+		return {name, name_length < sizeof(name) ? name_length : sizeof(name)};
+	}
+};
+static_assert(sizeof(Info) == 68);
+
+// programs::info(index, out) -> fills an Info (out exactly sizeof(Info)
+// bytes) for place index in QKernel's list (0, 1, ...: not the program
+// numbers); false past the last place, or for a place that holds none
+// (keep going: places are reused). Open to programs. Call the overload below.
+bool info(std::uint32_t index, std::span<char> out);
+constexpr std::uint32_t INFO_PLACES = 16;	// places in the list: index < INFO_PLACES
+
 constexpr std::uint32_t RUN_ARGUMENT_BYTES = 1024;	// what the overload below packs
 constexpr std::uint32_t RUN_REDIRECT_BYTES = 256;
 
@@ -131,6 +158,11 @@ inline std::uint32_t run(const IfNoFreeCore if_no_free_core, const std::string_v
 	return programs::run(static_cast<std::uint32_t>(if_no_free_core), name, std::span<const char>{packed_arguments, argument_bytes},
 		std::span<const char>{packed_redirect, redirect_bytes},
 		(redirect.terminal & TERMINAL_BITS) | (redirect.append ? APPEND : 0) | (static_cast<std::uint32_t>(redirect.sharing) << SHARING_SHIFT & SHARING_BITS));
+}
+
+inline bool info(const std::uint32_t index, Info &info)
+{
+	return programs::info(index, std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)});
 }
 
 } // namespace programs

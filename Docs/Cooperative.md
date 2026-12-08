@@ -10,7 +10,7 @@ programs, switching between them only where a program gives the core
 away (cooperative: no timer preempts a program). Everything else stays as
 it is.
 
-Status: milestones 1 to 3 done (2026-12-08): the setting, the sharing modes, where programs go, tasks with the switch, and the yield points. Next: milestone 4, the E-350.
+Status: all four milestones done (2026-12-08). Open: a check that no lock is held at a yield (see milestone 3).
 
 ## Decisions (made)
 
@@ -154,6 +154,15 @@ Each ends in something visible and leaves the system working.
 4. **The E-350**: its startup with CPU 1 shared: `probed`, Lua on the
    screen and `nettermd`; temperature checked through `probed` (it should
    stay near 72 C when all wait).
+
+   *Done:* flashed through `probed` (`tools/probe.py --flash`); the E-350
+   boots with "CPU 0x01: shared", and `probed`, both Luas and `nettermd`
+   run there together: `probed` answers, the Lua behind `nettermd`
+   answered over telnet (`E-350 telnet lua: 42`). With all of them
+   waiting, CPU 1 is in C0 12% of the time (MPERF/TSC 0.121; 3.5% with
+   `probed` alone, 100% before the naps) and the temperature stayed at
+   71-71.5 C for five minutes (87.5 C before the naps, 73 C under Linux).
+   `Docs/references/e350/qos/` has the numbers.
 
 ## Testing
 

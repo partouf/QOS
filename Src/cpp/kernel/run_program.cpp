@@ -294,4 +294,25 @@ QOS_CALL std::uint32_t run(const ::programs::IfNoFreeCore if_no_free_core, const
 	return number;
 }
 
+QOS_CALL bool describe(const std::uint32_t index, ::programs::Info &info)
+{
+	static_assert(run_detail::PROGRAMS == ::programs::INFO_PLACES);
+	if (index >= run_detail::PROGRAMS) {
+		return false;
+	}
+	auto &entry = run_detail::entries[index];
+	const auto state = run_detail::state_of(entry).load(std::memory_order_acquire);
+	if (state == run_detail::ProgramState::FREE) {
+		return false;
+	}
+	info = ::programs::Info{};
+	info.number = entry.program.number;
+	info.state = state == run_detail::ProgramState::RUNNING ? ::programs::INFO_RUNNING : ::programs::INFO_ENDED;
+	info.cpu = entry.cpu;
+	info.exit_code = entry.exit_code;
+	info.name_length = entry.name_length < ::programs::INFO_NAME ? entry.name_length : ::programs::INFO_NAME;
+	memcpy(info.name, entry.name, info.name_length);
+	return true;
+}
+
 } // namespace qos::programs
