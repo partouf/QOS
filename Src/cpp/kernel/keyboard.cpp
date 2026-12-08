@@ -18,51 +18,95 @@ constexpr std::uint32_t DRAIN_LIMIT = 64;
 
 constexpr std::uint8_t BREAK = 0x80;		// set on the code of a released key
 constexpr std::uint8_t EXTENDED = 0xE0;		// prefix of the extra keys (arrows, ...)
-constexpr std::uint8_t LEFT_SHIFT = 0x2A;
-constexpr std::uint8_t RIGHT_SHIFT = 0x36;
-constexpr std::uint8_t CTRL = 0x1D;	// left; E0 1D is right
-constexpr std::uint8_t ALT = 0x38;	// left; E0 38 is right (AltGr)
-constexpr std::uint8_t F1 = 0x3B;	// F2 .. F10 follow
-constexpr std::uint8_t PAGE_UP = 0x49;	// E0
-constexpr std::uint8_t PAGE_DOWN = 0x51;	// E0
+constexpr std::uint8_t PAUSE_PREFIX = 0xE1;	// Pause: E1 1D 45 E1 9D C5, no break code of its own
+constexpr std::uint32_t PAUSE_CODES = 2;	// codes that follow each E1
+constexpr std::uint8_t FAKE_SHIFT = 0x2A;	// E0 2A / E0 AA around some keys (Print Screen): no key
 constexpr std::uint8_t TERMINALS = 8;	// channels::TERMINALS
 constexpr std::int32_t SCROLL_LINES = 12;	// half a screen
 
-// Set 1 make codes 0x00-0x39 (US layout); 0: no character
-constexpr char PLAIN[0x3A] = {
-	0, ::keyboard::ESCAPE, '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '=', '\b', '\t',
-	'q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p', '[', ']', '\n', 0, 'a', 's',
-	'd', 'f', 'g', 'h', 'j', 'k', 'l', ';', '\'', '`', 0, '\\', 'z', 'x', 'c', 'v',
-	'b', 'n', 'm', ',', '.', '/', 0, '*', 0, ' ',
+namespace key = ::keyboard::key;
+
+// Set 1 make codes 0x00-0x58 (no prefix) -> logical key (HID usage); 0: none
+constexpr std::uint8_t PLAIN_KEYS[0x59] = {
+	0, key::ESCAPE, 0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, key::DIGIT_0, key::MINUS, key::EQUAL,
+	key::BACKSPACE, key::TAB,
+	0x14, 0x1A, 0x08, 0x15, 0x17, 0x1C, 0x18, 0x0C, 0x12, 0x13, key::LEFT_BRACKET, key::RIGHT_BRACKET,	// q .. p
+	key::ENTER, key::LEFT_CTRL,
+	0x04, 0x16, 0x07, 0x09, 0x0A, 0x0B, 0x0D, 0x0E, 0x0F, key::SEMICOLON, key::APOSTROPHE, key::GRAVE,	// a .. l
+	key::LEFT_SHIFT, key::BACKSLASH,
+	0x1D, 0x1B, 0x06, 0x19, 0x05, 0x11, 0x10, key::COMMA, key::PERIOD, key::SLASH,	// z .. m
+	key::RIGHT_SHIFT, key::KEYPAD_ASTERISK, key::LEFT_ALT, key::SPACE, key::CAPS_LOCK,
+	0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x3F, 0x40, 0x41, 0x42, 0x43,	// F1 .. F10
+	key::NUM_LOCK, key::SCROLL_LOCK,
+	0x5F, 0x60, 0x61, key::KEYPAD_MINUS, 0x5C, 0x5D, 0x5E, key::KEYPAD_PLUS, 0x59, 0x5A, 0x5B,	// keypad 7 8 9 - 4 5 6 + 1 2 3
+	key::KEYPAD_0, key::KEYPAD_PERIOD,
+	0, 0, key::NON_US_BACKSLASH, 0x44, key::F12,	// 0x54, 0x55, 0x56, F11, F12
 };
-constexpr char SHIFTED[0x3A] = {
-	0, ::keyboard::ESCAPE, '!', '@', '#', '$', '%', '^', '&', '*', '(', ')', '_', '+', '\b', '\t',
-	'Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P', '{', '}', '\n', 0, 'A', 'S',
-	'D', 'F', 'G', 'H', 'J', 'K', 'L', ':', '"', '~', 0, '|', 'Z', 'X', 'C', 'V',
-	'B', 'N', 'M', '<', '>', '?', 0, '*', 0, ' ',
+
+// Set 1 make codes after E0 -> logical key; 0: none (and the fake shifts)
+std::uint8_t extended_key(const std::uint8_t code)
+{
+	switch (code) {
+	case 0x1C: return key::KEYPAD_ENTER;
+	case 0x1D: return key::RIGHT_CTRL;
+	case 0x35: return key::KEYPAD_SLASH;
+	case 0x37: return key::PRINT_SCREEN;
+	case 0x38: return key::RIGHT_ALT;
+	case 0x47: return key::HOME;
+	case 0x48: return key::UP;
+	case 0x49: return key::PAGE_UP;
+	case 0x4B: return key::LEFT;
+	case 0x4D: return key::RIGHT;
+	case 0x4F: return key::END;
+	case 0x50: return key::DOWN;
+	case 0x51: return key::PAGE_DOWN;
+	case 0x52: return key::INSERT;
+	case 0x53: return key::DELETE;
+	case 0x5B: return key::LEFT_GUI;
+	case 0x5C: return key::RIGHT_GUI;
+	case 0x5D: return key::MENU;
+	default: return key::NONE;
+	}
+}
+
+// The US layout: logical keys 0x00-0x38 -> character, plain and with shift;
+// 0: none
+constexpr char PLAIN[0x39] = {
+	0, 0, 0, 0, 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l',
+	'm', 'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z', '1', '2',
+	'3', '4', '5', '6', '7', '8', '9', '0', '\n', ::keyboard::ESCAPE, '\b', '\t', ' ', '-', '=', '[',
+	']', '\\', 0, ';', '\'', '`', ',', '.', '/',
+};
+constexpr char SHIFTED[0x39] = {
+	0, 0, 0, 0, 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L',
+	'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', '!', '@',
+	'#', '$', '%', '^', '&', '*', '(', ')', '\n', ::keyboard::ESCAPE, '\b', '\t', ' ', '_', '+', '{',
+	'}', '|', 0, ':', '"', '~', '<', '>', '?',
 };
 
 bool after_extended;	// the previous code was EXTENDED
-bool down[256];		// which keys are held: scan code + 128 for E0 keys
+std::uint32_t pause_codes_left;	// codes of an E1 sequence still to come
+bool pause_is_make;	// the E1 sequence is Pause's make (1D 45), not its break (9D C5)
+bool down[key::COUNT];	// which keys are held, by logical key
 std::uint32_t scan_codes;
 qos::events::Id topic = qos::events::NONE;
 
-bool is_down(const std::uint8_t key, const bool extended)
+bool is_down(const std::uint32_t logical)
 {
-	return down[key + (extended ? 128 : 0)];
+	return down[logical];
 }
 
 // The modifiers held now, and the timer tick: data[1] of every event
 std::uint64_t modifiers_and_tick()
 {
 	std::uint64_t modifiers = 0;
-	if (is_down(LEFT_SHIFT, false) || is_down(RIGHT_SHIFT, false)) {
+	if (is_down(key::LEFT_SHIFT) || is_down(key::RIGHT_SHIFT)) {
 		modifiers |= ::keyboard::SHIFT;
 	}
-	if (is_down(CTRL, false) || is_down(CTRL, true)) {
+	if (is_down(key::LEFT_CTRL) || is_down(key::RIGHT_CTRL)) {
 		modifiers |= ::keyboard::CTRL;
 	}
-	if (is_down(ALT, false) || is_down(ALT, true)) {
+	if (is_down(key::LEFT_ALT) || is_down(key::RIGHT_ALT)) {
 		modifiers |= ::keyboard::ALT;
 	}
 	return modifiers | (std::uint64_t{apic::ticks()} << 32);
@@ -75,12 +119,58 @@ void publish(const std::uint32_t kind, const std::uint64_t data0)
 		::events::Event{topic, kind, screen::shown_terminal(), 0, {data0, modifiers_and_tick()}});
 }
 
-// One scan code from DATA (one waits), read and published; Alt+F1.. and
+// A key went down or up: published, with its character; Alt+F1.. and
 // Shift+PageUp/PageDown handled here
+void key_changed(const std::uint32_t logical, const bool released, const std::uint32_t raw)
+{
+	const std::uint64_t raw_bits = std::uint64_t{raw} << ::keyboard::RAW_SHIFT;
+	if (released) {
+		down[logical] = false;
+		publish(::keyboard::KEY_UP, logical | raw_bits);
+		return;
+	}
+	const bool repeat = is_down(logical);
+	down[logical] = true;
+	publish(::keyboard::KEY_DOWN, logical | raw_bits | (repeat ? ::keyboard::REPEAT : 0));
+	// the terminals (the module channels): Alt+F1 .. Alt+F8 shows one,
+	// Shift+PageUp / PageDown scrolls the shown one by half a screen
+	const bool alt = is_down(key::LEFT_ALT) || is_down(key::RIGHT_ALT);
+	const bool shift = is_down(key::LEFT_SHIFT) || is_down(key::RIGHT_SHIFT);
+	if (alt && logical >= key::F1 && logical < key::F1 + TERMINALS) {
+		screen::switch_terminal(logical - key::F1);
+	} else if (shift && (logical == key::PAGE_UP || logical == key::PAGE_DOWN)) {
+		screen::scroll_terminal(logical == key::PAGE_UP ? SCROLL_LINES : -SCROLL_LINES);
+	}
+	char c = 0;
+	if (logical < sizeof(PLAIN)) {
+		c = shift ? SHIFTED[logical] : PLAIN[logical];
+	} else if (logical == key::KEYPAD_ASTERISK) {
+		c = '*';	// as before: the one keypad key with a character (no NumLock yet)
+	}
+	if (c != 0) {
+		publish(::keyboard::CHAR, static_cast<std::uint8_t>(c));
+	}
+}
+
+// One scan code from DATA (one waits), read and turned into a key
 void take_code()
 {
 	const std::uint8_t code = inb(DATA);
 	++scan_codes;
+	if (pause_codes_left != 0) {	// inside Pause's E1 sequence
+		if (pause_codes_left == PAUSE_CODES) {
+			pause_is_make = (code & BREAK) == 0;
+		}
+		if (--pause_codes_left == 0 && pause_is_make) {
+			key_changed(key::PAUSE, false, 0xE145);
+			key_changed(key::PAUSE, true, 0xE1C5);	// Pause has no break of its own
+		}
+		return;
+	}
+	if (code == PAUSE_PREFIX) {
+		pause_codes_left = PAUSE_CODES;
+		return;
+	}
 	if (code == EXTENDED) {
 		after_extended = true;
 		return;
@@ -88,32 +178,12 @@ void take_code()
 	const bool extended = after_extended;
 	after_extended = false;
 	const bool released = (code & BREAK) != 0;
-	const std::uint8_t key = code & ~BREAK;
-	const std::uint64_t flags = extended ? ::keyboard::EXTENDED : 0;
-	if (released) {
-		down[key + (extended ? 128 : 0)] = false;
-		publish(::keyboard::KEY_UP, key | flags);
+	const std::uint8_t make = code & ~BREAK;
+	if (extended && make == FAKE_SHIFT) {
 		return;
 	}
-	const bool repeat = is_down(key, extended);
-	down[key + (extended ? 128 : 0)] = true;
-	publish(::keyboard::KEY_DOWN, key | flags | (repeat ? ::keyboard::REPEAT : 0));
-	// the terminals (the module channels): Alt+F1 .. Alt+F8 shows one,
-	// Shift+PageUp / PageDown scrolls the shown one by half a screen
-	const bool alt = is_down(ALT, false) || is_down(ALT, true);
-	const bool shift = is_down(LEFT_SHIFT, false) || is_down(RIGHT_SHIFT, false);
-	if (alt && !extended && key >= F1 && key < F1 + TERMINALS) {
-		screen::switch_terminal(key - F1);
-	} else if (shift && extended && (key == PAGE_UP || key == PAGE_DOWN)) {
-		screen::scroll_terminal(key == PAGE_UP ? SCROLL_LINES : -SCROLL_LINES);
-	}
-	if (extended || key >= sizeof(PLAIN)) {
-		return;	// arrows, keypad Enter, F-keys, ...: no character yet
-	}
-	const char c = is_down(LEFT_SHIFT, false) || is_down(RIGHT_SHIFT, false) ? SHIFTED[key] : PLAIN[key];
-	if (c != 0) {
-		publish(::keyboard::CHAR, static_cast<std::uint8_t>(c));
-	}
+	const std::uint32_t logical = extended ? extended_key(make) : make < sizeof(PLAIN_KEYS) ? PLAIN_KEYS[make] : key::NONE;
+	key_changed(logical, released, (extended ? 0xE000u : 0u) | code);
 }
 
 } // namespace qos::keyboard::detail
