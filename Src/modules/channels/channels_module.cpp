@@ -32,6 +32,7 @@
 #include "qos/memory.h"
 #include "qos/spinlock.h"
 #include "qos/abi/module_api.h"
+#include "key_sequences.h"
 #include "qos/modules/uptime.h"
 #include "qos/modules/channels.h"
 #include "qos/modules/debug.h"
@@ -102,6 +103,13 @@ struct Terminal {
 	// terminal's server sends it on; take_output hands it out), under lock
 	bool is_watched = false;
 	std::string watched_output;
+	// Its input modes (input_lock), and in raw mode the last key pressed,
+	// for the CHAR event that follows it (KEY_DOWN and CHAR come apart)
+	std::uint32_t modes = DEFAULT_MODES;
+	qos::channels::keys::Modes key_modes{};	// what the output side switched (DECCKM: not yet)
+	std::uint32_t last_key = 0;
+	std::uint32_t last_modifiers = 0;
+	bool last_key_sent = true;	// its bytes are in already: the CHAR after it is dropped
 };
 
 constexpr std::size_t MAX_TYPING = 255;	// characters in one line
@@ -365,30 +373,85 @@ bool has_reader(const std::uint32_t index)
 	return false;
 }
 
+// Bytes into a raw terminal's input: Enter's '\r' as '\n' with MODE_CR_TO_NL,
+// printable ones echoed with MODE_ECHO (input_lock held)
+void add_raw(const std::uint32_t index, const std::string_view bytes)
+{
+	auto &terminal = *terminals[index];
+	for (char c : bytes) {
+		if (terminal.typed.size() >= MAX_TYPED) {
+			return;
+		}
+		if (c == '\r' && (terminal.modes & MODE_CR_TO_NL) != 0) {
+			c = '\n';
+		}
+		terminal.typed += c;
+		if ((terminal.modes & MODE_ECHO) != 0 && ((c >= ' ' && c <= '~') || c == '\n')) {
+			output(index, std::string_view{&c, 1});
+		}
+	}
+}
+
+// What QOS keeps for itself: Alt+F1 .. Alt+F8 (terminals), Shift+PageUp /
+// PageDown (scrollback)
+bool is_kept_by_qos(const std::uint32_t key, const std::uint32_t modifiers)
+{
+	return ((modifiers & keyboard::ALT) != 0 && key >= keyboard::key::F1 && key < keyboard::key::F1 + TERMINALS)
+		|| ((modifiers & keyboard::SHIFT) != 0
+			&& (key == keyboard::key::PAGE_UP || key == keyboard::key::PAGE_DOWN));
+}
+
+// A key event for a terminal in raw mode: its bytes, as an xterm sends them
+// (key_sequences.h). A KEY_DOWN whose key sends bytes by itself (arrows,
+// Enter, Ctrl+letter) sends them; one that types a character waits for the
+// CHAR after it (input_lock held)
+void raw_key(const std::uint32_t index, const events::Event &event)
+{
+	auto &terminal = *terminals[index];
+	std::string bytes;
+	if (event.kind == keyboard::KEY_DOWN) {
+		terminal.last_key = keyboard::key_of(event.data[0]);
+		terminal.last_modifiers = keyboard::modifiers(event.data[1]);
+		terminal.last_key_sent = is_kept_by_qos(terminal.last_key, terminal.last_modifiers)
+			|| qos::channels::keys::sequence(terminal.last_key, terminal.last_modifiers, 0, terminal.key_modes, bytes);
+	} else if (event.kind == keyboard::CHAR && !terminal.last_key_sent) {
+		terminal.last_key_sent = true;
+		qos::channels::keys::sequence(terminal.last_key, terminal.last_modifiers, keyboard::character(event.data[0]),
+			terminal.key_modes, bytes);
+	}
+	add_raw(index, bytes);
+}
+
 // The keys pressed since, each for the terminal shown when it was typed
 // (input_lock held)
 void take_keys()
 {
 	events::Event event{};
 	while (events::receive(keys_mailbox, event)) {
-		if (event.kind != keyboard::CHAR) {
+		if (event.key >= TERMINALS || !has_reader(event.key)) {
 			continue;
 		}
-		if (event.key < TERMINALS && has_reader(event.key)) {
+		if ((terminals[event.key]->modes & MODE_CANONICAL) == 0) {
+			raw_key(event.key, event);
+		} else if (event.kind == keyboard::CHAR) {
 			type(event.key, keyboard::character(event.data[0]));
 		}
 	}
 }
 
 constexpr std::uint32_t KEY_WAIT_MICROSECONDS = 200;
+constexpr std::uint32_t NO_TIME_LIMIT = 0xFFFFFFFF;
 
-// Wait for a line typed into the terminal and give up to data's size of it
-std::uint32_t read_typed(const std::uint32_t index, const std::span<char> data)
+// Wait for input typed into the terminal (a whole line, or in raw mode any
+// bytes), at most milliseconds (NO_TIME_LIMIT: for good), and give up to
+// data's size of it; 0 if nothing came in time
+std::uint32_t read_typed(const std::uint32_t index, const std::span<char> data, const std::uint32_t milliseconds)
 {
 	if (data.empty() || index >= TERMINALS) {
 		return 0;
 	}
 	auto &terminal = *terminals[index];
+	const auto start = uptime::milliseconds();
 	for (;;) {
 		{
 			const qos::SpinLock::Hold hold{input_lock};
@@ -400,11 +463,15 @@ std::uint32_t read_typed(const std::uint32_t index, const std::span<char> data)
 				return count;
 			}
 		}
+		if (milliseconds != NO_TIME_LIMIT && uptime::milliseconds() - start >= milliseconds) {
+			return 0;
+		}
 		uptime::nap(KEY_WAIT_MICROSECONDS);	// keys come in on the boot processor; on a shared core the others run meanwhile
 	}
 }
 
-// Forget the connections of programs that ended
+// Forget the connections of programs that ended; a terminal one read from
+// gets its default modes back (for the next program there)
 void forget_ended()
 {
 	events::Event event{};
@@ -412,10 +479,23 @@ void forget_ended()
 		if (event.kind != programs::ENDED) {
 			continue;	// LOST: a program's connections stay until the table is full
 		}
-		const qos::SpinLock::Hold hold{table_lock};
-		for (auto &connection : connections) {
-			if (connection.kind != Kind::NONE && connection.program == event.key) {
-				connection.kind = Kind::NONE;
+		bool reset[TERMINALS] = {};
+		{
+			const qos::SpinLock::Hold hold{table_lock};
+			for (auto &connection : connections) {
+				if (connection.kind != Kind::NONE && connection.program == event.key) {
+					if (connection.kind == Kind::TERMINAL && connection.channel == IN) {
+						reset[connection.terminal] = true;
+					}
+					connection.kind = Kind::NONE;
+				}
+			}
+		}
+		const qos::SpinLock::Hold hold{input_lock};	// taken before table_lock elsewhere: not inside it
+		for (std::uint32_t index = 0; index < TERMINALS; ++index) {
+			if (reset[index] && terminals[index] != nullptr) {
+				terminals[index]->modes = DEFAULT_MODES;
+				terminals[index]->key_modes = {};
 			}
 		}
 	}
@@ -491,7 +571,7 @@ std::uint32_t channels::read(const std::uint32_t channel, const std::span<char> 
 			const qos::SpinLock::Hold hold{detail::table_lock};	// has_reader reads it
 			connection->has_read = true;
 		}
-		return detail::read_typed(connection->terminal, data);
+		return detail::read_typed(connection->terminal, data, detail::NO_TIME_LIMIT);
 	}
 	if (connection == nullptr || connection->kind != detail::Kind::FILE) {
 		return 0;	// the console gives nothing
@@ -502,6 +582,73 @@ std::uint32_t channels::read(const std::uint32_t channel, const std::span<char> 
 	}
 	connection->offset += count;
 	return count;
+}
+
+namespace channels::detail {
+
+// The calling program's connection for channel if it reads a terminal,
+// marked as read from (so the terminal's keys are kept); nullptr if not
+Connection *terminal_input(const std::uint32_t channel)
+{
+	forget_ended();
+	auto *connection = channel < COUNT ? find(programs::current(), channel) : nullptr;
+	if (connection == nullptr || connection->kind != Kind::TERMINAL) {
+		return nullptr;
+	}
+	if (!connection->has_read) {
+		const qos::SpinLock::Hold hold{table_lock};	// has_reader reads it
+		connection->has_read = true;
+	}
+	return connection;
+}
+
+} // namespace channels::detail
+
+bool channels::set_mode(const std::uint32_t channel, const std::uint32_t modes)
+{
+	const auto *connection = detail::terminal_input(channel);
+	if (connection == nullptr) {
+		return false;
+	}
+	auto &terminal = *detail::terminals[connection->terminal];
+	const qos::SpinLock::Hold hold{detail::input_lock};
+	if ((modes & MODE_CANONICAL) == 0 && (terminal.modes & MODE_CANONICAL) != 0) {
+		terminal.typed += terminal.typing;	// what is typed so far: read() gives it now
+		terminal.typing.clear();
+	}
+	terminal.modes = modes & DEFAULT_MODES;
+	terminal.last_key_sent = true;
+	return true;
+}
+
+std::uint32_t channels::mode(const std::uint32_t channel)
+{
+	const auto *connection = detail::terminal_input(channel);
+	if (connection == nullptr) {
+		return NO_MODES;
+	}
+	const qos::SpinLock::Hold hold{detail::input_lock};
+	return detail::terminals[connection->terminal]->modes;
+}
+
+std::uint32_t channels::available(const std::uint32_t channel)
+{
+	const auto *connection = detail::terminal_input(channel);
+	if (connection == nullptr) {
+		return NO_MODES;
+	}
+	const qos::SpinLock::Hold hold{detail::input_lock};
+	detail::take_keys();
+	return static_cast<std::uint32_t>(detail::terminals[connection->terminal]->typed.size());
+}
+
+std::uint32_t channels::read_within(const std::uint32_t channel, const std::span<char> data, const std::uint32_t milliseconds)
+{
+	const auto *connection = detail::terminal_input(channel);
+	if (connection == nullptr) {
+		return channels::read(channel, data);	// a file: as read()
+	}
+	return detail::read_typed(connection->terminal, data, milliseconds);
 }
 
 namespace channels::detail {
@@ -687,6 +834,20 @@ bool channels::inject(const std::uint32_t index, const std::span<const char> tex
 	if (terminal.typed.size() + text.size() >= detail::MAX_TYPED) {
 		return false;
 	}
+	if ((terminal.modes & MODE_CANONICAL) == 0) {	// raw: the bytes as they are
+		std::string bytes;
+		for (std::size_t i = 0; i < text.size(); ++i) {
+			bytes += text[i];
+			if (text[i] == '\r' && i + 1 < text.size() && (text[i + 1] == '\n' || text[i + 1] == '\0')) {
+				++i;	// a client's Enter: "\r\n" or "\r\0" is one '\r'
+			}
+		}
+		const auto had_echo = terminal.modes & MODE_ECHO;
+		terminal.modes &= ~MODE_ECHO;	// the client shows what it sends itself
+		detail::add_raw(index, bytes);
+		terminal.modes |= had_echo;
+		return true;
+	}
 	for (const char c : text) {
 		if (c != '\r') {	// "\r\n" from a client: lines end at '\n'
 			terminal.typed += c;
@@ -703,6 +864,10 @@ namespace channels::detail {
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<channels::write>("write"),
 	qos::module_api::export_function<channels::read>("read"),
+	qos::module_api::export_function<channels::set_mode>("set_mode"),
+	qos::module_api::export_function<channels::mode>("mode"),
+	qos::module_api::export_function<channels::available>("available"),
+	qos::module_api::export_function<channels::read_within>("read_within"),
 	qos::module_api::export_function<channels::connect_console>("connect_console", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::connect_file>("connect_file", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::attach_terminal>("attach_terminal", qos::module_api::MODULES_ONLY),

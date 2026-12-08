@@ -10,6 +10,7 @@
 // heap). Paths as fs takes them: a leading '/' is dropped ("/etc/x" is
 // "etc/x"); no working directory.
 #include "files.h"
+#include "terminal.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -18,6 +19,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "qos/modules/channels.h"
 #include "qos/modules/fs.h"
 #include "qos/runtime/stream.h"
 
@@ -95,6 +97,10 @@ ssize_t standard_read(const int fd, const std::span<char> into)
 	if (fd != 0) {
 		return descriptors::failed(EBADF);
 	}
+	const auto timing = terminal::input_timing();
+	if (!timing.canonical && timing.minimum == 0) {	// VMIN 0: at most VTIME tenths, maybe nothing
+		return static_cast<ssize_t>(channels::read_within(channels::IN, into, timing.tenths * 100u));
+	}
 	return stream_of(fd).read(into);
 }
 
@@ -124,11 +130,15 @@ int standard_access_mode(const int fd)
 	return fd == 0 ? O_RDONLY : O_WRONLY;
 }
 
-// Always ready: standard input's channel can't say yet whether a read
-// would wait (Docs/PosixSockets.md)
+// Output is always ready; the standard input when its terminal has
+// something (channels::available), always if it is a file
 short standard_readiness(const int fd, const short events)
 {
-	return static_cast<short>(events & (fd == 0 ? POLLIN : POLLOUT));
+	if (fd != 0) {
+		return static_cast<short>(events & POLLOUT);
+	}
+	const auto available = channels::available(channels::IN);
+	return static_cast<short>(events & (available == channels::NO_MODES || available != 0 ? POLLIN : 0));
 }
 
 ssize_t file_read(const int fd, const std::span<char> into)

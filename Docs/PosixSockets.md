@@ -217,8 +217,8 @@ as described above. What still needs the modules, for later:
    stream out, reading goes on), for programs that signal the end of their
    request that way and then read the answer.
 2. **A loopback device** in `netstack` (127.0.0.1 between programs).
-3. **Whether a channel's `read` would wait**, from `channels`, for `poll`
-   on standard input.
+3. ~~Whether a channel's `read` would wait~~: done, `channels::available`;
+   `poll` on standard input is truthful (a file: always ready).
 
 ## Testing
 

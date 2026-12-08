@@ -40,6 +40,37 @@ std::uint32_t write(std::uint32_t channel, std::span<const char> data);
 // the calling program's channel: 0 at the end (and always from the screen)
 std::uint32_t read(std::uint32_t channel, std::span<char> data);
 
+// A terminal's input modes (termios' ICANON, ECHO, ICRNL), per terminal,
+// all on by default and again when the program that reads it ends.
+// MODE_CANONICAL: read() gives whole lines, typed with echo and Backspace;
+// without it (raw mode) every key is bytes at once, as an xterm sends them
+// (Docs/Ncurses.md, "The key sequences": arrows ESC [ A, F1 ESC O P,
+// Ctrl+C 0x03, ...), and read() gives what is there, at least one byte.
+// MODE_ECHO: in raw mode, printable bytes are echoed too. MODE_CR_TO_NL: Enter's '\r'
+// arrives as '\n'.
+constexpr std::uint32_t MODE_CANONICAL = 1u << 0;
+constexpr std::uint32_t MODE_ECHO = 1u << 1;
+constexpr std::uint32_t MODE_CR_TO_NL = 1u << 2;
+constexpr std::uint32_t DEFAULT_MODES = MODE_CANONICAL | MODE_ECHO | MODE_CR_TO_NL;
+constexpr std::uint32_t NO_MODES = 0xFFFFFFFF;	// mode(), available(): not a terminal
+
+// channels::set_mode(channel, modes) -> whether the terminal the calling
+// program's channel (IN) reads from now has those modes (false if it reads
+// no terminal); leaving MODE_CANONICAL hands what is typed so far to read().
+// channels::mode(channel) -> its modes, NO_MODES if not a terminal.
+bool set_mode(std::uint32_t channel, std::uint32_t modes);
+std::uint32_t mode(std::uint32_t channel);
+
+// channels::available(channel) -> the bytes read() would give now without
+// waiting (MODE_CANONICAL: of whole lines), NO_MODES if the channel isn't a
+// terminal (a file: always ready). For poll() on the standard input.
+std::uint32_t available(std::uint32_t channel);
+
+// channels::read_within(channel, data, milliseconds) -> as read(), but a
+// terminal waits at most milliseconds for something (0: not at all) and
+// gives 0 if nothing came (termios' VMIN 0, VTIME).
+std::uint32_t read_within(std::uint32_t channel, std::span<char> data, std::uint32_t milliseconds);
+
 // channels::connect_console(program, channel) -> whether that program's
 // channel now leads to the screen (the default for OUT and ERR). Modules
 // only.
@@ -84,7 +115,9 @@ bool show(std::uint32_t terminal);
 // out) -> how much of that copy was moved into out (0: nothing new);
 // channels::inject(terminal, text) -> whether text was added to what is
 // typed into it, as whole lines (a missing last '\n' is added; '\r'
-// dropped; nothing is echoed): a program reading the terminal gets them.
+// dropped; nothing is echoed), or in raw mode as the bytes they are ("\r\n"
+// and "\r\0" from a client as '\r', then MODE_CR_TO_NL): a program reading the
+// terminal gets them.
 // Modules only.
 bool watch(std::uint32_t terminal);
 std::uint32_t take_output(std::uint32_t terminal, std::span<char> out);

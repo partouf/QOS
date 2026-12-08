@@ -1,22 +1,30 @@
 // The terminal calls (<termios.h>, <sys/ioctl.h>) on the standard
-// streams: the console is 80 by 25, reads a line at a time and shows what
-// is typed (ICANON, ECHO). Those settings can't be changed yet, so
-// tcsetattr takes only what tcgetattr says; anything else is refused
-// (EINVAL), and a program that wanted to hide input (a password) learns
-// that it couldn't. Other descriptors aren't terminals (ENOTTY).
+// streams: the console is 80 by 25. ICANON (whole lines), ECHO and ICRNL
+// (Enter as '\n') are the terminal's modes in the module channels
+// (channels::set_mode: off, every key is bytes at once, as an xterm sends
+// them); VMIN and VTIME are kept here, for read on the standard input
+// (files.cpp). Other flags are taken and ignored, as ports expect. Other
+// descriptors aren't terminals (ENOTTY).
 #include <errno.h>
 #include <sys/ioctl.h>
 #include <termios.h>
 #include <unistd.h>
 
 #include "descriptors.h"
+#include "terminal.h"
+#include "qos/modules/channels.h"
 
+#include <cstdint>
 #include <cstring>
 
 namespace qos::posix::terminal::detail {
 
 constexpr unsigned short ROWS = 25;
 constexpr unsigned short COLUMNS = 80;
+
+// VMIN and VTIME as tcsetattr left them (raw reads: at least 1 byte, no time)
+constinit unsigned char minimum = 1;
+constinit unsigned char tenths = 0;
 
 // 0 if fd is a terminal, else -1 with errno EBADF or ENOTTY
 int check_terminal(const int fd)
@@ -29,10 +37,22 @@ int check_terminal(const int fd)
 	return operations->is_terminal ? 0 : descriptors::failed(ENOTTY);
 }
 
+// The standard input's modes: channels', or the defaults if it reads no
+// terminal (a file)
+std::uint32_t input_modes()
+{
+	const auto modes = channels::mode(channels::IN);
+	return modes == channels::NO_MODES ? channels::DEFAULT_MODES : modes;
+}
+
 termios console_settings()
 {
+	const auto modes = input_modes();
 	termios settings{};
-	settings.c_lflag = ICANON | ECHO;
+	settings.c_lflag = ((modes & channels::MODE_CANONICAL) != 0 ? ICANON : 0) | ((modes & channels::MODE_ECHO) != 0 ? ECHO : 0);
+	settings.c_iflag = (modes & channels::MODE_CR_TO_NL) != 0 ? ICRNL : 0;
+	settings.c_cc[VMIN] = minimum;
+	settings.c_cc[VTIME] = tenths;
 	return settings;
 }
 
@@ -45,6 +65,15 @@ winsize console_size()
 }
 
 } // namespace qos::posix::terminal::detail
+
+namespace qos::posix::terminal {
+
+InputTiming input_timing()
+{
+	return InputTiming{(detail::input_modes() & channels::MODE_CANONICAL) != 0, detail::minimum, detail::tenths};
+}
+
+} // namespace qos::posix::terminal
 
 int tcgetattr(const int fd, struct termios *settings)
 {
@@ -68,8 +97,12 @@ int tcsetattr(const int fd, int, const struct termios *settings)
 	if (settings == nullptr) {
 		return qos::posix::descriptors::failed(EFAULT);
 	}
-	const auto current = detail::console_settings();
-	return std::memcmp(settings, &current, sizeof(current)) == 0 ? 0 : qos::posix::descriptors::failed(EINVAL);
+	const std::uint32_t modes = ((settings->c_lflag & ICANON) != 0 ? channels::MODE_CANONICAL : 0)
+		| ((settings->c_lflag & ECHO) != 0 ? channels::MODE_ECHO : 0) | ((settings->c_iflag & ICRNL) != 0 ? channels::MODE_CR_TO_NL : 0);
+	channels::set_mode(channels::IN, modes);	// false: input isn't a terminal (a file): nothing to set
+	detail::minimum = settings->c_cc[VMIN];
+	detail::tenths = settings->c_cc[VTIME];
+	return 0;
 }
 
 int tcgetwinsize(const int fd, struct winsize *size)

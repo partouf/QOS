@@ -197,6 +197,13 @@ codes (USB HID usages, `keyboard::key`) instead of PS/2 scan codes, and
 the table above is `Src/modules/channels/key_sequences.cpp` (pure, host
 test `key_sequences`, 56 checks); raw mode will call it.
 
+Raw mode built too (2026-12-08): `channels::set_mode`/`mode`/`available`/
+`read_within`, libposix's `tcsetattr`/`tcgetattr` (`ICANON`, `ECHO`,
+`ICRNL`, `VMIN`/`VTIME`), `read` and `poll` on standard input;
+`test/keytest` (plain termios, `poll`, `read`) printed every row of the
+table above. DECCKM waits for the output parser (part 1); netterm's
+character mode (part 5) for its telnet options.
+
 #### Where the code goes
 
 - **It runs in `channels`, in ring 0.** The keys for a terminal arrive
