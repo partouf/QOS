@@ -46,7 +46,7 @@ int main()
 		qos::runtime::println("nettermd: terminal {} on UDP port {}", *terminal, *port);
 	}
 	qos::runtime::stream::out().flush();
-	netterm::serve(*port, *telnet_port, *terminal);	// returns only if it can't serve
+	static_cast<void>(netterm::serve(*port, *telnet_port, *terminal));	// returns only if it can't serve
 	qos::runtime::println(qos::runtime::stream::err(), "nettermd: can't serve terminal {} on port {}", *terminal, *port);
 	return 2;
 }

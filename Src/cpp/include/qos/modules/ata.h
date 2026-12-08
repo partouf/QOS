@@ -50,18 +50,18 @@ std::uint32_t model(std::uint32_t disk, std::span<char> name);
 
 // ata::read(disk, lba, count, buffer) -> whether count sectors from sector
 // lba were read into buffer (at least count * 512 bytes). Modules only.
-bool read(std::uint32_t disk, std::uint32_t lba, std::uint32_t count, std::span<char> buffer);
+[[nodiscard]] bool read(std::uint32_t disk, std::uint32_t lba, std::uint32_t count, std::span<char> buffer);
 
 // ata::write(disk, lba, count, data) -> whether count sectors from data (at
 // least count * 512 bytes) were written from sector lba on: one sector into
 // the cache (the disk gets it later), more straight to the disk. Sector 0
 // (the boot sector) is refused. Modules only.
-bool write(std::uint32_t disk, std::uint32_t lba, std::uint32_t count, std::span<const char> data);
+[[nodiscard]] bool write(std::uint32_t disk, std::uint32_t lba, std::uint32_t count, std::span<const char> data);
 
 // ata::flush(disk) -> whether everything written to the disk so far is on
 // the medium: the cached sectors written back, in order, then the disk's
 // own cache flushed. Modules only.
-bool flush(std::uint32_t disk);
+[[nodiscard]] bool flush(std::uint32_t disk);
 
 // Partitions. The module reads every disk's partition table when it loads
 // (a table changed later is seen at the next boot): MBR, its logical
@@ -70,10 +70,12 @@ bool flush(std::uint32_t disk);
 // by index, 0 to Table::count - 1, in table order; Partition::number is the
 // usual one (MBR 1-4, logical from 5; GPT the entry, from 1).
 
-// Table::scheme
-constexpr std::uint32_t SCHEME_NONE = 0;
-constexpr std::uint32_t SCHEME_MBR = 1;
-constexpr std::uint32_t SCHEME_GPT = 2;
+// Table::scheme: what kind of partition table the disk has
+enum class Scheme : std::uint32_t {
+	NONE = 0,	// none: the disk as a whole
+	MBR = 1,
+	GPT = 2,
+};
 
 // Table::flags: what was wrong or unusual about the table (the partitions
 // listed are usable)
@@ -91,7 +93,7 @@ constexpr std::uint8_t PARTITION_LOGICAL = 1u << 1;	// in an MBR's extended part
 
 // The same layout in 32- and 64-bit code
 struct Table {
-	std::uint32_t scheme;
+	Scheme scheme;
 	std::uint32_t count;
 	std::uint32_t flags;
 	std::uint32_t disk_signature;	// MBR (offset 0x1B8)
@@ -118,16 +120,16 @@ static_assert(sizeof(Partition) == 104);
 
 // ata::table(disk, out) -> fills a Table (out exactly sizeof(Table)
 // bytes); false if there is no disk with that number. Call the overload.
-bool table(std::uint32_t disk, std::span<char> out);
-inline bool table(const std::uint32_t disk, Table &table)
+[[nodiscard]] bool table(std::uint32_t disk, std::span<char> out);
+[[nodiscard]] inline bool table(const std::uint32_t disk, Table &table)
 {
 	return ata::table(disk, std::span<char>{reinterpret_cast<char *>(&table), sizeof(table)});
 }
 
 // ata::partition(disk, index, out) -> fills a Partition (out exactly
 // sizeof(Partition) bytes); false past the last. Call the overload.
-bool partition(std::uint32_t disk, std::uint32_t index, std::span<char> out);
-inline bool partition(const std::uint32_t disk, const std::uint32_t index, Partition &partition)
+[[nodiscard]] bool partition(std::uint32_t disk, std::uint32_t index, std::span<char> out);
+[[nodiscard]] inline bool partition(const std::uint32_t disk, const std::uint32_t index, Partition &partition)
 {
 	return ata::partition(disk, index,
 		std::span<char>{reinterpret_cast<char *>(&partition), sizeof(partition)});
@@ -138,9 +140,9 @@ inline bool partition(const std::uint32_t disk, const std::uint32_t index, Parti
 // be bigger than 2TB); false if any of the sectors lies past its end.
 // Modules only. Exported with lba in two halves (export arguments are at
 // most 32 bits): call the overload.
-bool read_partition(std::uint32_t disk, std::uint32_t index, std::uint32_t lba_low, std::uint32_t lba_high,
+[[nodiscard]] bool read_partition(std::uint32_t disk, std::uint32_t index, std::uint32_t lba_low, std::uint32_t lba_high,
 	std::uint32_t count, std::span<char> buffer);
-inline bool read_partition(const std::uint32_t disk, const std::uint32_t index, const std::uint64_t lba,
+[[nodiscard]] inline bool read_partition(const std::uint32_t disk, const std::uint32_t index, const std::uint64_t lba,
 	const std::uint32_t count, const std::span<char> buffer)
 {
 	return ata::read_partition(disk, index, static_cast<std::uint32_t>(lba), static_cast<std::uint32_t>(lba >> 32),
@@ -150,9 +152,9 @@ inline bool read_partition(const std::uint32_t disk, const std::uint32_t index, 
 // ata::write_partition(disk, index, lba, count, data) -> as write(), within
 // the partition likewise; flush(disk) puts it on the medium. Modules only.
 // Call the overload.
-bool write_partition(std::uint32_t disk, std::uint32_t index, std::uint32_t lba_low, std::uint32_t lba_high,
+[[nodiscard]] bool write_partition(std::uint32_t disk, std::uint32_t index, std::uint32_t lba_low, std::uint32_t lba_high,
 	std::uint32_t count, std::span<const char> data);
-inline bool write_partition(const std::uint32_t disk, const std::uint32_t index, const std::uint64_t lba,
+[[nodiscard]] inline bool write_partition(const std::uint32_t disk, const std::uint32_t index, const std::uint64_t lba,
 	const std::uint32_t count, const std::span<const char> data)
 {
 	return ata::write_partition(disk, index, static_cast<std::uint32_t>(lba), static_cast<std::uint32_t>(lba >> 32),

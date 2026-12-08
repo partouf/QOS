@@ -23,7 +23,7 @@ void port_write(std::uint32_t port, std::uint32_t width, std::uint32_t value);
 
 // probe::msr_read(index, out) -> false if out isn't 8 bytes; else the MSR
 // in out, low word first. An MSR the processor doesn't have faults (#GP).
-bool msr_read(std::uint32_t index, std::span<char> out);
+[[nodiscard]] bool msr_read(std::uint32_t index, std::span<char> out);
 
 // probe::msr_write(index, low, high): writes the MSR
 void msr_write(std::uint32_t index, std::uint32_t low, std::uint32_t high);
@@ -37,22 +37,22 @@ std::uint32_t control(std::uint32_t number);
 // (devices' memory, ACPI tables, the BIOS), mapped uncached a page at a time,
 // read as aligned 32-bit words (as devices want: the HPET), bytes only at
 // unaligned edges
-bool memory_read(std::uint32_t address_low, std::uint32_t address_high, std::span<char> out);
+[[nodiscard]] bool memory_read(std::uint32_t address_low, std::uint32_t address_high, std::span<char> out);
 
 // probe::memory_write(address_low, address_high, data) -> whether data
 // could be written there (as memory_read, words where aligned)
-bool memory_write(std::uint32_t address_low, std::uint32_t address_high, std::span<const char> data);
+[[nodiscard]] bool memory_write(std::uint32_t address_low, std::uint32_t address_high, std::span<const char> data);
 
 // probe::disk_read(disk, lba, out) -> whether out.size() / 512 sectors from
 // lba on disk (ata's numbers) could be read into out
-bool disk_read(std::uint32_t disk, std::uint32_t lba, std::span<char> out);
+[[nodiscard]] bool disk_read(std::uint32_t disk, std::uint32_t lba, std::span<char> out);
 
 // probe::disk_write(disk, lba, data) -> whether data.size() / 512 sectors
 // could be written at lba on disk: past every file system
-bool disk_write(std::uint32_t disk, std::uint32_t lba, std::span<const char> data);
+[[nodiscard]] bool disk_write(std::uint32_t disk, std::uint32_t lba, std::span<const char> data);
 
 // probe::disk_flush(disk) -> whether the disk wrote its cache
-bool disk_flush(std::uint32_t disk);
+[[nodiscard]] bool disk_flush(std::uint32_t disk);
 
 // probe::restart(): restarts the machine (the reset control at 0xCF9, the
 // keyboard controller, a triple fault); doesn't return

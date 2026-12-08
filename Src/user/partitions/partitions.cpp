@@ -55,9 +55,9 @@ std::string_view gpt_type_name(const std::string_view guid)
 	return found != std::end(GPT_TYPES) ? found->name : "unknown"sv;
 }
 
-std::string_view scheme_name(const std::uint32_t scheme)
+std::string_view scheme_name(const ata::Scheme scheme)
 {
-	return scheme == ata::SCHEME_MBR ? "MBR"sv : scheme == ata::SCHEME_GPT ? "GPT"sv : "no partition table"sv;
+	return scheme == ata::Scheme::MBR ? "MBR"sv : scheme == ata::Scheme::GPT ? "GPT"sv : "no partition table"sv;
 }
 
 // "64MB" or "512KB": sectors in the largest unit that keeps it whole-ish
@@ -99,7 +99,7 @@ void print_partition(const ata::Table &table, const ata::Partition &partition, c
 	qos::runtime::print("  {:3} start {:10} size {:10} (", partition.number, partition.first_sector, partition.sectors);
 	print_size(partition.sectors);
 	qos::runtime::print(") ");
-	if (table.scheme == ata::SCHEME_GPT) {
+	if (table.scheme == ata::Scheme::GPT) {
 		char guid[36];
 		ata::format_guid(partition.type_guid, guid);
 		const std::string_view type{guid, sizeof(guid)};
@@ -142,11 +142,11 @@ int main()
 			std::string_view{model, length < sizeof(model) ? length : sizeof(model)}, sectors);
 		detail::print_size(sectors);
 		qos::runtime::print("), {}", detail::scheme_name(table.scheme));
-		if (table.scheme == ata::SCHEME_GPT) {
+		if (table.scheme == ata::Scheme::GPT) {
 			char guid[36];
 			ata::format_guid(table.disk_guid, guid);
 			qos::runtime::print(" {}", std::string_view{guid, sizeof(guid)});
-		} else if (table.scheme == ata::SCHEME_MBR) {
+		} else if (table.scheme == ata::Scheme::MBR) {
 			qos::runtime::print(" signature 0x{:08X}", table.disk_signature);
 		}
 		qos::runtime::print("\n");

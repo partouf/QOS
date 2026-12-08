@@ -14,13 +14,15 @@
 
 namespace perf {
 
-// Info::vendor
-constexpr std::uint32_t NONE = 0;	// no counters it knows: nothing switched on
-constexpr std::uint32_t INTEL = 1;
-constexpr std::uint32_t AMD = 2;
+// Info::vendor: whose counters these are
+enum class Vendor : std::uint32_t {
+	NONE = 0,	// no counters it knows: nothing switched on
+	INTEL = 1,
+	AMD = 2,
+};
 
 struct Info {
-	std::uint32_t vendor;		// NONE, INTEL, AMD
+	Vendor vendor;
 	std::uint32_t version;		// Intel: CPUID 0xA's version; AMD: the family
 	std::uint32_t general_count;	// general counters
 	std::uint32_t general_bits;
@@ -32,9 +34,9 @@ static_assert(sizeof(Info) == 28);
 
 // perf::info(out) -> fills an Info (out exactly sizeof(Info) bytes); false
 // if out has another size. Call the overload below.
-bool info(std::span<char> out);
+[[nodiscard]] bool info(std::span<char> out);
 
-inline bool info(Info &info)
+[[nodiscard]] inline bool info(Info &info)
 {
 	return perf::info(std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)});
 }

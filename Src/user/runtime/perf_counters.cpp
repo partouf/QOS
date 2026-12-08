@@ -47,7 +47,7 @@ PerfCounts operator-(const PerfCounts &after, const PerfCounts &before)
 		after.reference_cycles - before.reference_cycles};
 }
 
-PerfCounters::PerfCounters() : vendor_{perf::NONE}
+PerfCounters::PerfCounters() : vendor_{perf::Vendor::NONE}
 {
 	using namespace std::literals;
 	const auto id = lookup_export("_ZN4perf4infoESt4spanIcLj4294967295EE"sv);
@@ -60,13 +60,13 @@ PerfCounters::PerfCounters() : vendor_{perf::NONE}
 
 bool PerfCounters::available() const
 {
-	return vendor_ != perf::NONE;
+	return vendor_ != perf::Vendor::NONE;
 }
 
 std::string_view PerfCounters::vendor() const
 {
 	using namespace std::literals;
-	return vendor_ == perf::INTEL ? "Intel"sv : vendor_ == perf::AMD ? "AMD"sv : "none"sv;
+	return vendor_ == perf::Vendor::INTEL ? "Intel"sv : vendor_ == perf::Vendor::AMD ? "AMD"sv : "none"sv;
 }
 
 PerfCounts PerfCounters::read() const
@@ -74,10 +74,10 @@ PerfCounts PerfCounters::read() const
 	namespace detail = perf_counters::detail;
 	PerfCounts counts{};
 	detail::fence();
-	if (vendor_ == perf::INTEL) {
+	if (vendor_ == perf::Vendor::INTEL) {
 		counts = PerfCounts{detail::read_counter(detail::INTEL_FIXED_INSTRUCTIONS),
 			detail::read_counter(detail::INTEL_FIXED_CYCLES), detail::read_counter(detail::INTEL_FIXED_REFERENCE)};
-	} else if (vendor_ == perf::AMD) {
+	} else if (vendor_ == perf::Vendor::AMD) {
 		counts = PerfCounts{detail::read_counter(detail::AMD_INSTRUCTIONS), detail::read_counter(detail::AMD_CYCLES),
 			detail::read_tsc()};
 	}

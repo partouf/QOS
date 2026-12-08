@@ -45,9 +45,9 @@ static_assert(sizeof(Device) == 20);
 // pci::device(index, out) -> fills a Device (out exactly sizeof(Device)
 // bytes) for the index-th device found (in bus, slot, function order);
 // false past the last one. Call the overload below.
-bool device(std::uint32_t index, std::span<char> out);
+[[nodiscard]] bool device(std::uint32_t index, std::span<char> out);
 
-inline bool device(const std::uint32_t index, Device &device)
+[[nodiscard]] inline bool device(const std::uint32_t index, Device &device)
 {
 	return pci::device(index, std::span<char>{reinterpret_cast<char *>(&device), sizeof(device)});
 }
@@ -75,9 +75,9 @@ constexpr std::uint32_t BARS = 6;
 // bytes) for BAR index of the device-th device; false if it has none there
 // (not implemented, or the upper half of a 64-bit one). Call the overload
 // below. Map a memory BAR with memory::map_device (modules).
-bool bar(std::uint32_t device, std::uint32_t index, std::span<char> out);
+[[nodiscard]] bool bar(std::uint32_t device, std::uint32_t index, std::span<char> out);
 
-inline bool bar(const std::uint32_t device, const std::uint32_t index, Bar &bar)
+[[nodiscard]] inline bool bar(const std::uint32_t device, const std::uint32_t index, Bar &bar)
 {
 	return pci::bar(device, index, std::span<char>{reinterpret_cast<char *>(&bar), sizeof(bar)});
 }

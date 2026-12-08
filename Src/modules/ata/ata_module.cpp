@@ -27,6 +27,11 @@
 
 namespace ata::detail {
 
+// The partition table reader's schemes as the interface's (table() converts)
+static_assert(static_cast<std::uint32_t>(qos::storage::partition_table::Scheme::NONE) == static_cast<std::uint32_t>(ata::Scheme::NONE));
+static_assert(static_cast<std::uint32_t>(qos::storage::partition_table::Scheme::MBR) == static_cast<std::uint32_t>(ata::Scheme::MBR));
+static_assert(static_cast<std::uint32_t>(qos::storage::partition_table::Scheme::GPT) == static_cast<std::uint32_t>(ata::Scheme::GPT));
+
 constexpr std::uint32_t IDE_DISKS = ata::FIRST_AHCI_DISK;
 static_assert(IDE_DISKS < ata::DISKS);
 
@@ -120,7 +125,8 @@ bool write_sectors(const std::uint32_t disk, const std::uint64_t lba, const std:
 	const bool done = cache.write(*found, lba, count, data.data());
 	// Also after a failed write: cached copies of these sectors may have
 	// changed, so readers should read them again
-	events::publish(events::Event{topic, ata::SECTORS_WRITTEN, disk, 0, {lba, count}});
+	// (false: nobody is told; the write itself stands)
+	static_cast<void>(events::publish(events::Event{topic, ata::SECTORS_WRITTEN, disk, 0, {lba, count}}));
 	return done;
 }
 
@@ -201,7 +207,7 @@ bool ata::table(const std::uint32_t disk, const std::span<char> out)
 		return false;
 	}
 	Table table{};
-	table.scheme = static_cast<std::uint32_t>(found->scheme);
+	table.scheme = static_cast<ata::Scheme>(found->scheme);	// the same values (checked above)
 	table.count = found->count;
 	table.flags = found->flags;
 	table.disk_signature = found->disk_signature;

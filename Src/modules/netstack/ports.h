@@ -8,12 +8,17 @@
 // was sent to (for a broadcast: an address of the interface it came in
 // on) or any, one that names its sender before one that takes anyone;
 // each binding keeps up to QUEUE_LIMIT
-// datagrams (copied: the card reuses its buffers), more are dropped. A
-// binding's number holds its entry and a generation, so an old number
+// datagrams (copied: the card reuses its buffers), more are dropped. They
+// are kept in a ring of QUEUE_LIMIT slots of SLOT_PAYLOAD bytes each, made
+// when the port is bound and freed when it is unbound: receiving and
+// taking allocate nothing (take copies straight into the reader's buffer).
+// A binding's number holds its entry and a generation, so an old number
 // never reaches the next binding in its entry. One lock, held only to
-// search and change the table and its queues.
+// search and change the table and its rings.
 
+#include "ethernet.h"
 #include "interface.h"
+#include "ipv4.h"
 #include "port_allocator.h"
 #include "udp.h"
 #include "qos/modules/netstack.h"
@@ -21,25 +26,30 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <optional>
-#include <vector>
+#include <span>
 
 namespace netstack {
 
-struct ReceivedDatagram {
+// What take() copied: where the datagram came from and went, its size
+struct TakenDatagram {
 	udp::Endpoint source;
-	ipv4::Address local;	// the address it was sent to
-	std::vector<std::byte> payload;
+	ipv4::Address local;		// the address it was sent to
+	std::uint32_t size;		// the bytes copied
+	bool is_truncated;		// the buffer was smaller than the payload
 };
 
 class Ports {
 public:
 	static constexpr std::uint32_t CAPACITY = 32;
 	static constexpr std::uint32_t QUEUE_LIMIT = 16;
+	// The largest payload a received datagram can have: fragments are
+	// dropped (ipv4.cpp), so one Ethernet frame holds it all
+	static constexpr std::uint32_t SLOT_PAYLOAD = ethernet::MAX_PAYLOAD - ipv4::HEADER_SIZE - udp::HEADER_SIZE;
 
 	// A new binding (local_address: nothing for any); nothing if the port
-	// is taken (or no free port is left) or the table is full
+	// is taken (or no free port is left), the table is full or there is no
+	// memory for its ring
 	[[nodiscard]] std::optional<Binding> bind(std::optional<ipv4::Address> local_address, udp::Port local_port,
 		const std::optional<udp::Endpoint> &remote);
 
@@ -52,19 +62,29 @@ public:
 	[[nodiscard]] std::optional<Bound> find(Binding binding) const;
 
 	// Queue a datagram received on interface for its binding; false if no
-	// binding takes it or its queue is full
+	// binding takes it or its ring is full
 	bool deliver(const Interface &interface, const udp::Datagram &datagram);
 
-	// The binding's oldest datagram, out of its queue; nothing if none is
-	// waiting (or it isn't a binding)
-	[[nodiscard]] std::optional<ReceivedDatagram> take(Binding binding);
+	// The binding's oldest datagram, out of its ring, its payload copied into
+	// out (as much as fits); nothing if none is waiting (or it isn't a
+	// binding)
+	[[nodiscard]] std::optional<TakenDatagram> take(Binding binding, std::span<std::byte> out);
 
 private:
+	struct Slot {
+		udp::Endpoint source;
+		ipv4::Address local;
+		std::uint32_t size;
+		std::byte payload[SLOT_PAYLOAD];
+	};
+
 	struct Entry {
 		std::optional<ipv4::Address> address;	// nothing: any
 		udp::Port port;
 		std::optional<udp::Endpoint> remote;
-		std::deque<ReceivedDatagram> received;
+		Slot *ring = nullptr;		// QUEUE_LIMIT slots while bound
+		std::uint32_t oldest = 0;	// the ring's oldest slot
+		std::uint32_t waiting = 0;	// slots holding a datagram
 		std::uint32_t generation = 0;
 		bool is_bound = false;
 	};

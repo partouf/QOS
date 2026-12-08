@@ -116,48 +116,49 @@ bool send_command(const AtaDisk::Channel &channel, const bool slave, const std::
 
 } // namespace qos::storage::ata_disk::detail
 
-using namespace qos::storage::ata_disk::detail;
 
 namespace qos::storage {
+
+namespace detail = qos::storage::ata_disk::detail;
 
 AtaDisk::Kind AtaDisk::probe()
 {
 	sectors_ = 0;
 	model_length_ = 0;
-	if (qos::inb(channel_.base + STATUS) == FLOATING) {
+	if (qos::inb(channel_.base + detail::STATUS) == detail::FLOATING) {
 		return Kind::NONE;
 	}
-	qos::outb(channel_.control, NIEN);
-	qos::outb(channel_.base + DRIVE, DRIVE_BASE | (slave_ ? DRIVE_SLAVE : 0));
-	settle(channel_);
-	qos::outb(channel_.base + SECTOR_COUNT, 0);
-	qos::outb(channel_.base + LBA_LOW, 0);
-	qos::outb(channel_.base + LBA_MID, 0);
-	qos::outb(channel_.base + LBA_HIGH, 0);
-	qos::outb(channel_.base + COMMAND, IDENTIFY);
-	settle(channel_);
-	if (qos::inb(channel_.base + STATUS) == 0) {
+	qos::outb(channel_.control, detail::NIEN);
+	qos::outb(channel_.base + detail::DRIVE, detail::DRIVE_BASE | (slave_ ? detail::DRIVE_SLAVE : 0));
+	detail::settle(channel_);
+	qos::outb(channel_.base + detail::SECTOR_COUNT, 0);
+	qos::outb(channel_.base + detail::LBA_LOW, 0);
+	qos::outb(channel_.base + detail::LBA_MID, 0);
+	qos::outb(channel_.base + detail::LBA_HIGH, 0);
+	qos::outb(channel_.base + detail::COMMAND, detail::IDENTIFY);
+	detail::settle(channel_);
+	if (qos::inb(channel_.base + detail::STATUS) == 0) {
 		return Kind::NONE;	// no device at this position
 	}
-	if ((wait_not_busy(channel_) & BSY) != 0) {
+	if ((detail::wait_not_busy(channel_) & detail::BSY) != 0) {
 		return Kind::NONE;
 	}
 
-	// Packet and SATA devices refuse IDENTIFY and say what they are here
-	const auto mid = qos::inb(channel_.base + LBA_MID);
-	const auto high = qos::inb(channel_.base + LBA_HIGH);
+	// Packet and SATA devices refuse detail::IDENTIFY and say what they are here
+	const auto mid = qos::inb(channel_.base + detail::LBA_MID);
+	const auto high = qos::inb(channel_.base + detail::LBA_HIGH);
 	if (mid == 0x14 && high == 0xEB) {
 		return Kind::ATAPI;
 	}
 	if (mid == 0x3C && high == 0xC3) {
 		return Kind::SATA;
 	}
-	if (mid != 0 || high != 0 || !wait_for_data(channel_)) {
+	if (mid != 0 || high != 0 || !detail::wait_for_data(channel_)) {
 		return Kind::NONE;
 	}
 
-	std::uint8_t identify[WORDS_PER_SECTOR * 2];
-	read_words(channel_, identify);
+	std::uint8_t identify[detail::WORDS_PER_SECTOR * 2];
+	detail::read_words(channel_, identify);
 	const auto word = [&](const std::uint32_t i) {
 		return static_cast<std::uint16_t>(identify[2 * i] | (identify[2 * i + 1] << 8));
 	};
@@ -182,21 +183,21 @@ AtaDisk::Kind AtaDisk::probe()
 
 bool AtaDisk::read(std::uint32_t lba, std::uint32_t count, void *buffer)
 {
-	if (std::uint64_t{lba} + count > sectors_ || std::uint64_t{lba} + count > LBA28_LIMIT) {
+	if (std::uint64_t{lba} + count > sectors_ || std::uint64_t{lba} + count > detail::LBA28_LIMIT) {
 		return false;
 	}
 	auto *bytes = static_cast<std::uint8_t *>(buffer);
 	while (count > 0) {
-		const auto chunk = count < MAX_PER_COMMAND ? count : MAX_PER_COMMAND;
-		if (!send_command(channel_, slave_, lba, chunk, READ_SECTORS)) {
+		const auto chunk = count < detail::MAX_PER_COMMAND ? count : detail::MAX_PER_COMMAND;
+		if (!detail::send_command(channel_, slave_, lba, chunk, detail::READ_SECTORS)) {
 			return false;
 		}
 		for (std::uint32_t i = 0; i < chunk; ++i) {
-			if (!wait_for_data(channel_)) {
+			if (!detail::wait_for_data(channel_)) {
 				return false;
 			}
-			read_words(channel_, bytes);
-			bytes += WORDS_PER_SECTOR * 2;
+			detail::read_words(channel_, bytes);
+			bytes += detail::WORDS_PER_SECTOR * 2;
 		}
 		lba += chunk;
 		count -= chunk;
@@ -211,42 +212,42 @@ bool AtaDisk::write(const std::uint32_t lba, const std::uint32_t count, const vo
 
 bool AtaDisk::write_sectors(std::uint32_t lba, std::uint32_t count, const void *buffer)
 {
-	if (std::uint64_t{lba} + count > sectors_ || std::uint64_t{lba} + count > LBA28_LIMIT) {
+	if (std::uint64_t{lba} + count > sectors_ || std::uint64_t{lba} + count > detail::LBA28_LIMIT) {
 		return false;
 	}
 	const auto *bytes = static_cast<const std::uint8_t *>(buffer);
 	while (count > 0) {
-		const auto chunk = count < MAX_PER_COMMAND ? count : MAX_PER_COMMAND;
-		if (!send_command(channel_, slave_, lba, chunk, WRITE_SECTORS)) {
+		const auto chunk = count < detail::MAX_PER_COMMAND ? count : detail::MAX_PER_COMMAND;
+		if (!detail::send_command(channel_, slave_, lba, chunk, detail::WRITE_SECTORS)) {
 			return false;
 		}
-		// per sector: the device asks for the data (DRQ), then reports
-		// errors with ERR / DF
+		// per sector: the device asks for the data (detail::DRQ), then reports
+		// errors with detail::ERR / detail::DF
 		for (std::uint32_t i = 0; i < chunk; ++i) {
-			if (!wait_for_data(channel_)) {
+			if (!detail::wait_for_data(channel_)) {
 				return false;
 			}
-			write_words(channel_, bytes);
-			bytes += WORDS_PER_SECTOR * 2;
+			detail::write_words(channel_, bytes);
+			bytes += detail::WORDS_PER_SECTOR * 2;
 		}
 		lba += chunk;
 		count -= chunk;
 	}
-	return (wait_not_busy(channel_) & (BSY | ERR | DF)) == 0;
+	return (detail::wait_not_busy(channel_) & (detail::BSY | detail::ERR | detail::DF)) == 0;
 }
 
 bool AtaDisk::flush()
 {
 	// Until the cache is flushed, "written" may mean "in the disk's cache"
-	if ((wait_not_busy(channel_) & BSY) != 0) {
+	if ((detail::wait_not_busy(channel_) & detail::BSY) != 0) {
 		return false;
 	}
-	qos::outb(channel_.base + DRIVE, DRIVE_BASE | DRIVE_LBA | (slave_ ? DRIVE_SLAVE : 0));
-	settle(channel_);
-	qos::outb(channel_.base + COMMAND, FLUSH_CACHE);
-	settle(channel_);
-	const auto status = wait_not_busy(channel_);
-	return (status & (BSY | ERR | DF)) == 0;
+	qos::outb(channel_.base + detail::DRIVE, detail::DRIVE_BASE | detail::DRIVE_LBA | (slave_ ? detail::DRIVE_SLAVE : 0));
+	detail::settle(channel_);
+	qos::outb(channel_.base + detail::COMMAND, detail::FLUSH_CACHE);
+	detail::settle(channel_);
+	const auto status = detail::wait_not_busy(channel_);
+	return (status & (detail::BSY | detail::ERR | detail::DF)) == 0;
 }
 
 } // namespace qos::storage

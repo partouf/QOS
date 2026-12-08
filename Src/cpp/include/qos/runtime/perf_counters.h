@@ -14,6 +14,8 @@
 // Intel: the fixed counters (instructions retired, core cycles, reference
 // cycles); AMD: counters 0 and 1 (cycles not halted, instructions retired)
 // and the TSC as the reference cycles (invariant on the E-350).
+#include "qos/modules/perf.h"
+
 #include <cstdint>
 #include <string_view>
 
@@ -43,7 +45,7 @@ public:
 	PerfCounts read() const;
 
 private:
-	std::uint32_t vendor_;	// perf::NONE, INTEL, AMD
+	perf::Vendor vendor_;
 };
 
 } // namespace qos::runtime

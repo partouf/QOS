@@ -125,17 +125,6 @@ qos::storage::QosFs *disk_fs;	// set by init(), which fails without a disk
 // fs's mailbox, subscribed to ata::TOPIC for the disk (events::NONE: none)
 std::uint32_t mailbox = events::NONE;
 
-// "0x" and value as 8 hex digits into out
-void hex(const std::uint32_t value, char *out)
-{
-	constexpr char DIGITS[] = "0123456789ABCDEF";
-	out[0] = '0';
-	out[1] = 'x';
-	for (std::uint32_t i = 0; i < 8; ++i) {
-		out[2 + i] = DIGITS[(value >> (28 - 4 * i)) & 0xF];
-	}
-}
-
 // "fs: WHAT PATH[ -> TO]: RESULT" on COM1 (debug::log)
 void log_call(const std::string_view what, const std::string_view path, const std::string_view to,
 	const std::string_view result)
@@ -197,7 +186,7 @@ void find_fat_volume(const std::uint32_t boot_disk)
 		if (disk == boot_disk || ata::sectors(disk) == 0 || !ata::table(disk, table)) {
 			continue;
 		}
-		if (table.scheme == ata::SCHEME_NONE) {
+		if (table.scheme == ata::Scheme::NONE) {
 			if (open_fat_volume(disk, 0, ata::sectors(disk))) {
 				return;
 			}

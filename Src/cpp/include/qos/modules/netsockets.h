@@ -86,9 +86,9 @@ constexpr std::uint32_t MAX_MESSAGE = 1500 - 20 - 8;
 // netsockets::open_client(setup) -> a new client socket as a number
 // (Socket::NONE: none: the local address isn't this host's, the local port
 // taken, no free socket). Call the overload below.
-std::uint32_t open_client(std::span<const char> setup);
+[[nodiscard]] std::uint32_t open_client(std::span<const char> setup);
 
-inline Socket open_client(const ClientSetup &setup)
+[[nodiscard]] inline Socket open_client(const ClientSetup &setup)
 {
 	return static_cast<Socket>(netsockets::open_client(
 		std::span<const char>{reinterpret_cast<const char *>(&setup), sizeof(setup)}));
@@ -96,9 +96,9 @@ inline Socket open_client(const ClientSetup &setup)
 
 // netsockets::open_server(setup) -> a new server socket as a number
 // (Socket::NONE as above, or port 0). Call the overload below.
-std::uint32_t open_server(std::span<const char> setup);
+[[nodiscard]] std::uint32_t open_server(std::span<const char> setup);
 
-inline Socket open_server(const ServerSetup &setup)
+[[nodiscard]] inline Socket open_server(const ServerSetup &setup)
 {
 	return static_cast<Socket>(netsockets::open_server(
 		std::span<const char>{reinterpret_cast<const char *>(&setup), sizeof(setup)}));
@@ -107,9 +107,9 @@ inline Socket open_server(const ServerSetup &setup)
 // netsockets::send(socket, message) -> a SendResult as a number: the
 // message as one datagram to a client socket's remote endpoint. Call the
 // overload below.
-std::uint32_t send(std::uint32_t socket, std::span<const char> message);
+[[nodiscard]] std::uint32_t send(std::uint32_t socket, std::span<const char> message);
 
-inline SendResult send(const Socket socket, const std::span<const std::byte> message)
+[[nodiscard]] inline SendResult send(const Socket socket, const std::span<const std::byte> message)
 {
 	return static_cast<SendResult>(netsockets::send(static_cast<std::uint32_t>(socket),
 		std::span<const char>{reinterpret_cast<const char *>(message.data()), message.size()}));
@@ -128,9 +128,9 @@ static_assert(sizeof(Destination) == 10);
 // number: the message as one datagram from a server socket to destination
 // (exactly sizeof(Destination) bytes; NO_SOCKET also for a from address
 // that isn't the socket's or this host's). Call the overload below.
-std::uint32_t send_to(std::uint32_t socket, std::span<const char> destination, std::span<const char> message);
+[[nodiscard]] std::uint32_t send_to(std::uint32_t socket, std::span<const char> destination, std::span<const char> message);
 
-inline SendResult send_to(const Socket socket, const Destination &destination, const std::span<const std::byte> message)
+[[nodiscard]] inline SendResult send_to(const Socket socket, const Destination &destination, const std::span<const std::byte> message)
 {
 	return static_cast<SendResult>(netsockets::send_to(static_cast<std::uint32_t>(socket),
 		std::span<const char>{reinterpret_cast<const char *>(&destination), sizeof(destination)},
@@ -141,9 +141,9 @@ inline SendResult send_to(const Socket socket, const Destination &destination, c
 // message was copied into buffer (received: exactly sizeof(Received) bytes
 // says how much and from where), else a ReceiveError + 1. Waits up to
 // timeout_ms (0: only what is there). Call the overload below.
-std::uint32_t receive(std::uint32_t socket, std::span<char> buffer, std::span<char> received, std::uint32_t timeout_ms);
+[[nodiscard]] std::uint32_t receive(std::uint32_t socket, std::span<char> buffer, std::span<char> received, std::uint32_t timeout_ms);
 
-inline std::expected<Received, ReceiveError> receive(const Socket socket, const std::span<std::byte> buffer,
+[[nodiscard]] inline std::expected<Received, ReceiveError> receive(const Socket socket, const std::span<std::byte> buffer,
 	const std::uint32_t timeout_ms)
 {
 	Received received{};
@@ -218,9 +218,9 @@ struct TransferInfo {
 // netsockets::listen(setup) -> a new listener as a number (Listener::NONE:
 // port 0, the address isn't this host's, the port is taken, no room). Call
 // the overload below.
-std::uint32_t listen(std::span<const char> setup);
+[[nodiscard]] std::uint32_t listen(std::span<const char> setup);
 
-inline Listener listen(const ListenSetup &setup)
+[[nodiscard]] inline Listener listen(const ListenSetup &setup)
 {
 	return static_cast<Listener>(netsockets::listen(
 		std::span<const char>{reinterpret_cast<const char *>(&setup), sizeof(setup)}));
@@ -230,9 +230,9 @@ inline Listener listen(const ListenSetup &setup)
 // info (exactly sizeof(StreamInfo) bytes: the stream, where it came to and
 // from), else a StreamError + 1. Waits up to timeout_ms (0: only what is
 // there). Call the overload below.
-std::uint32_t accept(std::uint32_t listener, std::span<char> info, std::uint32_t timeout_ms);
+[[nodiscard]] std::uint32_t accept(std::uint32_t listener, std::span<char> info, std::uint32_t timeout_ms);
 
-inline std::expected<StreamInfo, StreamError> accept(const Listener listener, const std::uint32_t timeout_ms)
+[[nodiscard]] inline std::expected<StreamInfo, StreamError> accept(const Listener listener, const std::uint32_t timeout_ms)
 {
 	StreamInfo info{};
 	const auto result = netsockets::accept(static_cast<std::uint32_t>(listener),
@@ -245,9 +245,9 @@ inline std::expected<StreamInfo, StreamError> accept(const Listener listener, co
 
 // netsockets::connect(setup, info) -> 0 with the new stream in info once
 // it is connected, else a StreamError + 1. Call the overload below.
-std::uint32_t connect(std::span<const char> setup, std::span<char> info);
+[[nodiscard]] std::uint32_t connect(std::span<const char> setup, std::span<char> info);
 
-inline std::expected<StreamInfo, StreamError> connect(const ConnectSetup &setup)
+[[nodiscard]] inline std::expected<StreamInfo, StreamError> connect(const ConnectSetup &setup)
 {
 	StreamInfo info{};
 	const auto result = netsockets::connect(std::span<const char>{reinterpret_cast<const char *>(&setup), sizeof(setup)},
@@ -262,7 +262,7 @@ inline std::expected<StreamInfo, StreamError> connect(const ConnectSetup &setup)
 // was taken (info.size bytes, as much as there was room for: write the rest
 // again), else a StreamError + 1 (TIMED_OUT: no room within timeout_ms).
 // Call the overload below.
-std::uint32_t write(std::uint32_t stream, std::span<const char> data, std::span<char> info, std::uint32_t timeout_ms);
+[[nodiscard]] std::uint32_t write(std::uint32_t stream, std::span<const char> data, std::span<char> info, std::uint32_t timeout_ms);
 
 inline std::expected<std::uint32_t, StreamError> write(const Stream stream, const std::span<const std::byte> data,
 	const std::uint32_t timeout_ms)
@@ -280,7 +280,7 @@ inline std::expected<std::uint32_t, StreamError> write(const Stream stream, cons
 // netsockets::read(stream, buffer, info, timeout_ms) -> 0 with info.size
 // bytes read into buffer (0: the end of the stream), else a StreamError +
 // 1 (TIMED_OUT: nothing within timeout_ms). Call the overload below.
-std::uint32_t read(std::uint32_t stream, std::span<char> buffer, std::span<char> info, std::uint32_t timeout_ms);
+[[nodiscard]] std::uint32_t read(std::uint32_t stream, std::span<char> buffer, std::span<char> info, std::uint32_t timeout_ms);
 
 inline std::expected<std::uint32_t, StreamError> read(const Stream stream, const std::span<std::byte> buffer,
 	const std::uint32_t timeout_ms)

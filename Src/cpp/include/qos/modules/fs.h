@@ -41,7 +41,7 @@ constexpr std::uint32_t NO_SIZE = 0xFFFFFFFF;
 
 // fs::exists(path) -> whether path names a file or a directory ("" is the
 // root, which always exists)
-bool exists(std::string_view path);
+[[nodiscard]] bool exists(std::string_view path);
 
 // fs::size(path) -> the file's size in bytes, NO_SIZE if there's no such file
 std::uint32_t size(std::string_view path);
@@ -69,7 +69,7 @@ std::uint32_t write(std::string_view path, std::uint32_t offset, std::span<const
 // on the QOS format up to 12 characters; on FAT16 only names that fit 8.3
 // with each part in one case ("new.txt", "NEW.TXT"; not "New.txt" or
 // longer names).
-bool create(std::string_view path);
+[[nodiscard]] bool create(std::string_view path);
 
 // fs::remove(path) -> whether the file at path (not a directory, not a
 // core file) was deleted.
@@ -81,7 +81,7 @@ bool remove(std::string_view path);
 // core file); to's directory must exist. Names as for create (QOS format:
 // 12 characters; FAT16: 8.3). Moving to another directory writes the new
 // entry before it removes the old one: cut short, the file is in both.
-bool rename(std::string_view from, std::string_view to);
+[[nodiscard]] bool rename(std::string_view from, std::string_view to);
 
 // Entry::flags
 constexpr std::uint32_t EXECUTABLE = 1u << 0;	// a program that may be run
@@ -102,9 +102,9 @@ static_assert(sizeof(Entry) == 64);
 // order. False past the last entry or if there's no such directory.
 // (Exported with a byte span, which the kernel checks the program may
 // write; call it through the overload below.)
-bool entry(std::string_view directory, std::uint32_t index, std::span<char> entry);
+[[nodiscard]] bool entry(std::string_view directory, std::uint32_t index, std::span<char> entry);
 
-inline bool entry(const std::string_view directory, const std::uint32_t index, Entry &entry)
+[[nodiscard]] inline bool entry(const std::string_view directory, const std::uint32_t index, Entry &entry)
 {
 	return fs::entry(directory, index, std::span<char>{reinterpret_cast<char *>(&entry), sizeof(entry)});
 }
@@ -114,9 +114,9 @@ inline bool entry(const std::string_view directory, const std::uint32_t index, E
 // and the last part of the path as name. entry must be exactly
 // sizeof(Entry) bytes. (Exported with a byte span; call it through the
 // overload below.)
-bool status(std::string_view path, std::span<char> entry);
+[[nodiscard]] bool status(std::string_view path, std::span<char> entry);
 
-inline bool status(const std::string_view path, Entry &entry)
+[[nodiscard]] inline bool status(const std::string_view path, Entry &entry)
 {
 	return fs::status(path, std::span<char>{reinterpret_cast<char *>(&entry), sizeof(entry)});
 }
@@ -153,9 +153,9 @@ constexpr std::uint32_t MEMORY_LIMIT = 1024 * 1024;	// per program
 // program. A file or directory of the disk at point is hidden while it is
 // mounted. (Exported with the layer as a number; call it through the
 // overload below.)
-bool mount(std::string_view point, std::uint32_t layer);
+[[nodiscard]] bool mount(std::string_view point, std::uint32_t layer);
 
-inline bool mount(const std::string_view point, const Layer layer)
+[[nodiscard]] inline bool mount(const std::string_view point, const Layer layer)
 {
 	return fs::mount(point, static_cast<std::uint32_t>(layer));
 }

@@ -13,6 +13,6 @@ namespace randomness {
 // false if there was nothing to seed the generator with (no HPET, no
 // RDSEED/RDRAND, or the noise failed its health tests). Any size; open to
 // programs.
-bool fill(std::span<char> out);
+[[nodiscard]] bool fill(std::span<char> out);
 
 } // namespace randomness

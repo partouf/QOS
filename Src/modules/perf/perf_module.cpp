@@ -86,7 +86,7 @@ Info find_counters()
 	unsigned int eax = 0, ebx = 0, ecx = 0, edx = 0;
 	if (is_vendor("GenuineIntel") && __get_cpuid_max(0, nullptr) >= INTEL_LEAF) {
 		__cpuid(INTEL_LEAF, eax, ebx, ecx, edx);
-		const Info info{INTEL, eax & 0xFF, (eax >> 8) & 0xFF, (eax >> 16) & 0xFF, edx & 0x1F, (edx >> 5) & 0xFF, 0};
+		const Info info{Vendor::INTEL, eax & 0xFF, (eax >> 8) & 0xFF, (eax >> 16) & 0xFF, edx & 0x1F, (edx >> 5) & 0xFF, 0};
 		if (info.version >= INTEL_MIN_VERSION && info.fixed_count >= INTEL_FIXED_NEEDED) {
 			return info;
 		}
@@ -94,7 +94,7 @@ Info find_counters()
 		__cpuid(1, eax, ebx, ecx, edx);
 		const auto family = ((eax >> 8) & 0xF) + ((eax >> 20) & 0xFF);
 		if (family >= AMD_MIN_FAMILY) {
-			return Info{AMD, family, AMD_COUNTERS, AMD_COUNTER_BITS, 0, 0, 0};
+			return Info{Vendor::AMD, family, AMD_COUNTERS, AMD_COUNTER_BITS, 0, 0, 0};
 		}
 	}
 	return Info{};
@@ -104,7 +104,7 @@ void log_found(const Info &info)
 {
 	qos::TextLine line;
 	line.add("perf: ");
-	if (info.vendor == INTEL) {
+	if (info.vendor == Vendor::INTEL) {
 		line.add("Intel v");
 		line.add_number(info.version);
 	} else {
@@ -138,11 +138,11 @@ void log_found(const Info &info)
 std::uint32_t init(const qos::module_api::Environment &)
 {
 	auto info = find_counters();
-	if (info.vendor == NONE) {
+	if (info.vendor == Vendor::NONE) {
 		debug::print("perf: no counters\n");
 		return 0;	// loaded anyway: info() says NONE
 	}
-	const auto set_up = info.vendor == INTEL ? &set_up_intel : &set_up_amd;
+	const auto set_up = info.vendor == Vendor::INTEL ? &set_up_intel : &set_up_amd;
 	info.cores = cpus::run_on_all(reinterpret_cast<std::uintptr_t>(set_up), 0);
 	found = info;
 	log_found(found);

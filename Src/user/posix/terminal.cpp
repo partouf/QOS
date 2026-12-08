@@ -99,7 +99,7 @@ int tcsetattr(const int fd, int, const struct termios *settings)
 	}
 	const std::uint32_t modes = ((settings->c_lflag & ICANON) != 0 ? channels::MODE_CANONICAL : 0)
 		| ((settings->c_lflag & ECHO) != 0 ? channels::MODE_ECHO : 0) | ((settings->c_iflag & ICRNL) != 0 ? channels::MODE_CR_TO_NL : 0);
-	channels::set_mode(channels::IN, modes);	// false: input isn't a terminal (a file): nothing to set
+	static_cast<void>(channels::set_mode(channels::IN, modes));	// false: input isn't a terminal (a file): nothing to set
 	detail::minimum = settings->c_cc[VMIN];
 	detail::tenths = settings->c_cc[VTIME];
 	return 0;

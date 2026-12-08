@@ -272,7 +272,9 @@ int lua_port_write(lua_State *lua)
 int lua_rdmsr(lua_State *lua)
 {
 	char bytes[8] = {};
-	probe::msr_read(checked_word(lua, 1), bytes);
+	if (!probe::msr_read(checked_word(lua, 1), bytes)) {
+		luaL_error(lua, "rdmsr: no value");	// only for a buffer that isn't 8 bytes
+	}
 	std::uint64_t value = 0;
 	for (int i = 7; i >= 0; --i) {
 		value = value << 8 | static_cast<std::uint8_t>(bytes[i]);

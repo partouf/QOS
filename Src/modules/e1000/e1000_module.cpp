@@ -295,10 +295,6 @@ private:
 // list doesn't change after that, so reading it needs no lock
 std::vector<E1000 *> *cards;
 
-E1000 *card_at(const std::uint32_t number)
-{
-	return number < cards->size() ? (*cards)[number] : nullptr;
-}
 
 bool is_supported(const pci::Device &device)
 {
@@ -358,7 +354,9 @@ std::uint32_t init(const qos::module_api::Environment &)
 			continue;
 		}
 		print_found(cards->size(), device, found->mac_address(), found->is_link_up());
-		netdev::add("e1000", cards->size(), reinterpret_cast<std::uintptr_t>(static_cast<qos::net::NetworkDevice *>(found)));
+		if (!netdev::add("e1000", cards->size(), reinterpret_cast<std::uintptr_t>(static_cast<qos::net::NetworkDevice *>(found)))) {
+			debug::print("e1000: a card not registered with netdev (its table is full): not usable\n");
+		}
 		cards->push_back(found);
 	}
 	return 0;	// no card is fine too: count() is 0
@@ -371,46 +369,10 @@ std::uint32_t e1000::count()
 	return detail::cards->size();
 }
 
-bool e1000::mac_address(const std::uint32_t card, const std::span<char> out)
-{
-	const auto *found = detail::card_at(card);
-	if (found == nullptr || out.size() != qos::net::MAC_SIZE) {
-		return false;
-	}
-	const auto mac = found->mac_address();
-	memcpy(out.data(), mac.bytes, qos::net::MAC_SIZE);
-	return true;
-}
-
-bool e1000::is_link_up(const std::uint32_t card)
-{
-	const auto *found = detail::card_at(card);
-	return found != nullptr && found->is_link_up();
-}
-
-bool e1000::send(const std::uint32_t card, const std::span<const char> frame)
-{
-	auto *found = detail::card_at(card);
-	return found != nullptr
-		&& found->send(std::as_bytes(frame));
-}
-
-std::uint32_t e1000::receive(const std::uint32_t card, const std::span<char> buffer)
-{
-	auto *found = detail::card_at(card);
-	return found == nullptr
-		? 0
-		: found->receive(std::as_writable_bytes(buffer));
-}
-
 namespace e1000::detail {
 
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<e1000::count>("count", qos::module_api::MODULES_ONLY),
-	qos::module_api::export_function<e1000::mac_address>("mac_address", qos::module_api::MODULES_ONLY),
-	qos::module_api::export_function<e1000::is_link_up>("is_link_up", qos::module_api::MODULES_ONLY),
-	qos::module_api::export_function<e1000::send>("send", qos::module_api::MODULES_ONLY),
-	qos::module_api::export_function<e1000::receive>("receive", qos::module_api::MODULES_ONLY),
 };
 
 } // namespace e1000::detail

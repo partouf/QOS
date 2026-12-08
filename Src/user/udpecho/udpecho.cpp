@@ -96,8 +96,9 @@ int main()
 			from.address.octets[1], from.address.octets[2], from.address.octets[3], from.port,
 			std::string_view{room.data(), received->size});
 		// from the address it was sent to (bound to every address, the route might pick another)
-		netsockets::send_to(socket, {.to = from, .from = received->local},
-			std::as_bytes(std::span{answer}.first(detail::PREFIX.size() + received->size)));
+		// a reply that can't go is lost, as UDP may lose it
+		static_cast<void>(netsockets::send_to(socket, {.to = from, .from = received->local},
+			std::as_bytes(std::span{answer}.first(detail::PREFIX.size() + received->size))));
 	}
 	netsockets::close(socket);
 	return 0;

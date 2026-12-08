@@ -82,7 +82,7 @@ void read_client(std::optional<TelnetClient> &client, const std::uint32_t termin
 			return;
 		}
 		if (!received.lines.empty()) {
-			channels::inject(terminal, received.lines);
+			static_cast<void>(channels::inject(terminal, received.lines));	// what it can't take is lost, as typed too fast
 		}
 	}
 }
@@ -118,7 +118,7 @@ bool netterm::serve(const std::uint32_t port, const std::uint32_t telnet_port, c
 		if (netstack::receive_udp(binding, std::as_writable_bytes(std::span{input}), info, detail::POLL)
 			== netstack::ReceiveResult::RECEIVED) {
 			udp_client = info.source;
-			channels::inject(terminal, std::span<const char>{input, info.size});
+			static_cast<void>(channels::inject(terminal, std::span<const char>{input, info.size}));	// as typed too fast: lost
 		}
 		if (listener != netstack::Listener::NONE) {
 			detail::accept_client(listener, telnet_client);
@@ -130,7 +130,7 @@ bool netterm::serve(const std::uint32_t port, const std::uint32_t telnet_port, c
 				break;
 			}
 			if (udp_client) {
-				netstack::send_udp(binding, {.to = *udp_client, .from = {}}, std::as_bytes(std::span{output, count}));
+				static_cast<void>(netstack::send_udp(binding, {.to = *udp_client, .from = {}}, std::as_bytes(std::span{output, count})));	// lost, as UDP may lose it
 			}
 			if (telnet_client && !detail::send_all(telnet_client->connection, telnet::encode({output, count}))) {
 				netstack::tcp_abort(telnet_client->connection);

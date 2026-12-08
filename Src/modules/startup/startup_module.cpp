@@ -35,7 +35,7 @@ constexpr std::uint32_t FIRST_AP = 1;
 std::uint32_t startup::run()
 {
 	if (detail::SHARE_SINGLE_AP && cpus::count() == detail::SINGLE_AP_MACHINE) {
-		cpus::share(detail::FIRST_AP);
+		static_cast<void>(cpus::share(detail::FIRST_AP));	// if not: one program at a time there
 	}
 	// first, so it has a processor even where there is only one for programs
 	// (two cores): Lua over TCP port 7070 for investigating the machine
@@ -53,7 +53,7 @@ std::uint32_t startup::run()
 	programs::run(programs::IfNoFreeCore::WAIT, "bin/lspci"sv, {}, {.terminal = 5});	// a processor once motd or ls is done
 	// a processor once motd or ls is done; without bin/lua terminal 0 stays
 	if (programs::run(programs::IfNoFreeCore::WAIT, "bin/lua"sv, {"-i"sv}, {.terminal = 4, .sharing = programs::Sharing::ALLOWED}) != programs::FAILED) {
-		channels::show(4);
+		static_cast<void>(channels::show(4));
 	}
 	// a second Lua on terminal 6, served over UDP port 2323 (nc -u ADDRESS 2323) and telnet (telnet ADDRESS)
 	programs::run(programs::IfNoFreeCore::WAIT, "bin/lua"sv, {"-i"sv}, {.terminal = 6, .sharing = programs::Sharing::ALLOWED});

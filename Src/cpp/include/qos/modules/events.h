@@ -87,25 +87,25 @@ constexpr std::uint32_t CLOSED = 0xFFFFFFFE;	// the topic is gone (key: ANY)
 
 // events::create_topic(name, flags) -> a new topic's Id; NONE if the name
 // is empty, longer than 24 characters or taken, or the table is full
-std::uint32_t create_topic(std::string_view name, std::uint32_t flags);
+[[nodiscard]] std::uint32_t create_topic(std::string_view name, std::uint32_t flags);
 
 // events::find_topic(name) -> the topic's Id, NONE if there is none
-std::uint32_t find_topic(std::string_view name);
+[[nodiscard]] std::uint32_t find_topic(std::string_view name);
 
 // events::new_mailbox() -> a new mailbox (32 events) for the calling
 // module; NONE if the table is full. A module keeps it for good.
-std::uint32_t new_mailbox();
+[[nodiscard]] std::uint32_t new_mailbox();
 
 // events::caller_mailbox() -> the mailbox of the program this module call
 // is for (made the first time; it goes when the program ends), NONE if no
 // program is running. To subscribe a program on its behalf (fs::watch).
-std::uint32_t caller_mailbox();
+[[nodiscard]] std::uint32_t caller_mailbox();
 
 // events::subscribe(mailbox, topic, key) -> a subscription: mailbox gets
 // topic's events with this key (ANY: all); NONE if mailbox or topic is
 // unknown, mailbox is a program's and topic MODULES_ONLY, or the table is
 // full
-std::uint32_t subscribe(std::uint32_t mailbox, std::uint32_t topic, std::uint32_t key);
+[[nodiscard]] std::uint32_t subscribe(std::uint32_t mailbox, std::uint32_t topic, std::uint32_t key);
 
 // events::unsubscribe(mailbox, subscription) -> false if subscription is
 // unknown or wasn't made for mailbox: only the subscriber removes it
@@ -117,9 +117,9 @@ bool unsubscribe(std::uint32_t mailbox, std::uint32_t subscription);
 // byte span of exactly sizeof(Event); false if the topic is unknown, the
 // kind is reserved (KIND_RESERVED and up) or the span has another size.
 // Call the overload below.
-bool publish(std::span<const char> event);
+[[nodiscard]] bool publish(std::span<const char> event);
 
-inline bool publish(const Event &event)
+[[nodiscard]] inline bool publish(const Event &event)
 {
 	return publish(std::span<const char>{reinterpret_cast<const char *>(&event), sizeof(event)});
 }
@@ -127,9 +127,9 @@ inline bool publish(const Event &event)
 // events::receive(mailbox, event) -> the oldest event of mailbox, through
 // a byte span of exactly sizeof(Event); false if there is none (or mailbox
 // is unknown, or the span has another size). Call the overload below.
-bool receive(std::uint32_t mailbox, std::span<char> event);
+[[nodiscard]] bool receive(std::uint32_t mailbox, std::span<char> event);
 
-inline bool receive(const std::uint32_t mailbox, Event &event)
+[[nodiscard]] inline bool receive(const std::uint32_t mailbox, Event &event)
 {
 	return receive(mailbox, std::span<char>{reinterpret_cast<char *>(&event), sizeof(event)});
 }

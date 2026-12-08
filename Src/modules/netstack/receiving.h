@@ -9,13 +9,16 @@
 #include "ports.h"
 #include "qos/modules/netstack.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <span>
 
 namespace netstack::receiving {
 
-// step: the stack's work (polling::step with the module's tables)
-[[nodiscard]] std::expected<ReceivedDatagram, ReceiveResult> wait_for_datagram(Ports &ports, void (*step)(),
-	Binding binding, std::uint32_t timeout_ms);
+// step: the stack's work (polling::step with the module's tables); the
+// datagram's payload is copied into out (as much as fits)
+[[nodiscard]] std::expected<TakenDatagram, ReceiveResult> wait_for_datagram(Ports &ports, void (*step)(),
+	Binding binding, std::span<std::byte> out, std::uint32_t timeout_ms);
 
 } // namespace netstack::receiving

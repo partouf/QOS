@@ -23,7 +23,7 @@ constexpr std::uint32_t MAX_DRIVER_NAME = 15;	// a module name's limit
 // netdev::add(driver, number, device) -> whether the device is now known as
 // that driver's number number (false if that pair is taken, the table is
 // full or the name too long)
-bool add(std::string_view driver, std::uint32_t number, std::uintptr_t device);
+[[nodiscard]] bool add(std::string_view driver, std::uint32_t number, std::uintptr_t device);
 
 // netdev::find(driver, number) -> the device (a qos::net::NetworkDevice *
 // as a number), 0 if there is none
@@ -48,9 +48,9 @@ static_assert(sizeof(Device) == 32);
 // netdev::device(index, out) -> fills a Device (out exactly sizeof(Device)
 // bytes) for the index-th device added; false past the last. Call the
 // overload below.
-bool device(std::uint32_t index, std::span<char> out);
+[[nodiscard]] bool device(std::uint32_t index, std::span<char> out);
 
-inline bool device(const std::uint32_t index, Device &device)
+[[nodiscard]] inline bool device(const std::uint32_t index, Device &device)
 {
 	return netdev::device(index, std::span<char>{reinterpret_cast<char *>(&device), sizeof(device)});
 }

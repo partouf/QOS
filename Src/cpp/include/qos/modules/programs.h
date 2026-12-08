@@ -127,7 +127,7 @@ static_assert(sizeof(Info) == 92);
 // bytes) for place index in QKernel's list (0, 1, ...: not the program
 // numbers); false past the last place, or for a place that holds none
 // (keep going: places are reused). Open to programs. Call the overload below.
-bool info(std::uint32_t index, std::span<char> out);
+[[nodiscard]] bool info(std::uint32_t index, std::span<char> out);
 constexpr std::uint32_t INFO_PLACES = 16;	// places in the list: index < INFO_PLACES
 
 constexpr std::uint32_t RUN_ARGUMENT_BYTES = 1024;	// what the overload below packs
@@ -165,7 +165,7 @@ inline std::uint32_t run(const IfNoFreeCore if_no_free_core, const std::string_v
 		(redirect.terminal & TERMINAL_BITS) | (redirect.append ? APPEND : 0) | (static_cast<std::uint32_t>(redirect.sharing) << SHARING_SHIFT & SHARING_BITS));
 }
 
-inline bool info(const std::uint32_t index, Info &info)
+[[nodiscard]] inline bool info(const std::uint32_t index, Info &info)
 {
 	return programs::info(index, std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)});
 }

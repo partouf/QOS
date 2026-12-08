@@ -314,7 +314,9 @@ std::uint32_t init(const qos::module_api::Environment &)
 			continue;
 		}
 		print_found(cards->size(), device, *card);
-		netdev::add("rtl8139", cards->size(), reinterpret_cast<std::uintptr_t>(static_cast<qos::net::NetworkDevice *>(card)));
+		if (!netdev::add("rtl8139", cards->size(), reinterpret_cast<std::uintptr_t>(static_cast<qos::net::NetworkDevice *>(card)))) {
+			debug::print("rtl8139: a card not registered with netdev (its table is full): not usable\n");
+		}
 		cards->push_back(card);
 	}
 	return 0;	// no card is fine too: count() is 0

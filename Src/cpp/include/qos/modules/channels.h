@@ -58,7 +58,7 @@ constexpr std::uint32_t NO_MODES = 0xFFFFFFFF;	// mode(), available(): not a ter
 // program's channel (IN) reads from now has those modes (false if it reads
 // no terminal); leaving MODE_CANONICAL hands what is typed so far to read().
 // channels::mode(channel) -> its modes, NO_MODES if not a terminal.
-bool set_mode(std::uint32_t channel, std::uint32_t modes);
+[[nodiscard]] bool set_mode(std::uint32_t channel, std::uint32_t modes);
 std::uint32_t mode(std::uint32_t channel);
 
 // channels::available(channel) -> the bytes read() would give now without
@@ -74,7 +74,7 @@ std::uint32_t read_within(std::uint32_t channel, std::span<char> data, std::uint
 // channels::connect_console(program, channel) -> whether that program's
 // channel now leads to the screen (the default for OUT and ERR). Modules
 // only.
-bool connect_console(std::uint32_t program, std::uint32_t channel);
+[[nodiscard]] bool connect_console(std::uint32_t program, std::uint32_t channel);
 
 // channels::connect_file(program, channel, path, append) -> whether that
 // program's channel now leads to the file at path: OUT and ERR write from
@@ -82,7 +82,7 @@ bool connect_console(std::uint32_t program, std::uint32_t channel);
 // shrink: fs can't truncate yet); IN reads from its start (append doesn't
 // apply). False if the file doesn't exist, the path is longer than
 // 64 characters, or the table is full. Modules only.
-bool connect_file(std::uint32_t program, std::uint32_t channel, std::string_view path, bool append);
+[[nodiscard]] bool connect_file(std::uint32_t program, std::uint32_t channel, std::string_view path, bool append);
 
 // The terminals: TERMINALS texts (the last MAX_LINES lines each, as
 // written), one of them shown on the screen (Alt+F1 .. Alt+F8). Terminal 0
@@ -102,12 +102,12 @@ std::uint32_t terminal_of(std::uint32_t channel);
 // there (terminal 0 also to the serial port), IN reads what is typed while
 // the terminal is shown, a line at a time (echoed; Backspace corrects,
 // Enter ends it), waiting for one. Modules only.
-bool attach_terminal(std::uint32_t program, std::uint32_t channel, std::uint32_t terminal);
+[[nodiscard]] bool attach_terminal(std::uint32_t program, std::uint32_t channel, std::uint32_t terminal);
 
 // channels::show(terminal) -> whether the screen now shows that terminal
 // (false before take_screen). QKernel's keyboard driver calls it for
 // Alt+F1 .. Alt+F8. Modules only.
-bool show(std::uint32_t terminal);
+[[nodiscard]] bool show(std::uint32_t terminal);
 
 // For a terminal that is used from elsewhere (netterm: over the network):
 // channels::watch(terminal) -> whether from now on a copy of what is
@@ -119,9 +119,9 @@ bool show(std::uint32_t terminal);
 // and "\r\0" from a client as '\r', then MODE_CR_TO_NL): a program reading the
 // terminal gets them.
 // Modules only.
-bool watch(std::uint32_t terminal);
+[[nodiscard]] bool watch(std::uint32_t terminal);
 std::uint32_t take_output(std::uint32_t terminal, std::span<char> out);
-bool inject(std::uint32_t terminal, std::span<const char> text);
+[[nodiscard]] bool inject(std::uint32_t terminal, std::span<const char> text);
 
 // channels::shown() -> the terminal on the screen (0 before take_screen);
 // QKernel's keyboard driver gives it as the key of every keyboard event.

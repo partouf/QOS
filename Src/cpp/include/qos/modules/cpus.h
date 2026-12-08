@@ -23,7 +23,7 @@ std::uint32_t count();
 // cpus::is_shared(cpu) -> whether processor number cpu is shared by
 // programs that allow sharing (cpus::share); false for one that isn't, the
 // boot processor (it runs no programs) and a number past count() - 1
-bool is_shared(std::uint32_t cpu);
+[[nodiscard]] bool is_shared(std::uint32_t cpu);
 
 // How busy a processor has been: cpus::usage(cpu, out) fills a Usage (out
 // exactly sizeof(Usage) bytes); false past count() - 1. Two readings
@@ -34,9 +34,9 @@ struct Usage {
 	std::uint64_t tsc;		// the TSC when it was read (the same on every core)
 };
 static_assert(sizeof(Usage) == 16);
-bool usage(std::uint32_t cpu, std::span<char> out);
+[[nodiscard]] bool usage(std::uint32_t cpu, std::span<char> out);
 
-inline bool usage(const std::uint32_t cpu, Usage &usage)
+[[nodiscard]] inline bool usage(const std::uint32_t cpu, Usage &usage)
 {
 	return cpus::usage(cpu, std::span<char>{reinterpret_cast<char *>(&usage), sizeof(usage)});
 }
@@ -57,6 +57,6 @@ std::uint32_t run_on_all(std::uintptr_t function, std::uintptr_t argument);
 // saying so; a program that doesn't allow it never runs there. For the
 // module startup, before it starts programs. False for the boot processor
 // or a processor that doesn't run.
-bool share(std::uint32_t cpu);
+[[nodiscard]] bool share(std::uint32_t cpu);
 
 } // namespace cpus

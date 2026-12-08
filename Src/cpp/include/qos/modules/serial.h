@@ -18,7 +18,7 @@ namespace serial {
 
 // serial::usable() -> whether COM1 is there and still takes bytes (a UART
 // that stops taking them is given up on)
-bool usable();
+[[nodiscard]] bool usable();
 
 // serial::write(data) -> how many bytes of data were sent: all of them, 0
 // without a UART (or when it stops taking bytes). Each '\n' goes out as

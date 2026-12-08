@@ -1,10 +1,13 @@
 // The bound ports and their queues (see ports.h)
 #include "ports.h"
 
+#include "qos/memory.h"
+
 #include <cstddef>
 #include <cstdint>
+#include <new>
 #include <optional>
-#include <utility>
+#include <span>
 
 namespace netstack::ports::detail {
 
@@ -59,40 +62,53 @@ std::optional<Binding> Ports::bind(const std::optional<ipv4::Address> local_addr
 	const std::optional<udp::Endpoint> &remote)
 {
 	namespace detail = netstack::ports::detail;
-	const qos::SpinLock::Hold hold{lock_};
-	if (local_port != udp::Port{0} && is_taken(local_address, local_port)) {
+	auto *ring = new (std::nothrow) Slot[QUEUE_LIMIT];	// before the lock: the heap has its own
+	if (ring == nullptr) {
 		return std::nullopt;
 	}
-	for (std::uint32_t index = 0; index < CAPACITY; ++index) {
-		auto &entry = entries_[index];
-		if (entry.is_bound) {
-			continue;
+	{
+		const qos::SpinLock::Hold hold{lock_};
+		if (local_port == udp::Port{0} || !is_taken(local_address, local_port)) {
+			for (std::uint32_t index = 0; index < CAPACITY; ++index) {
+				auto &entry = entries_[index];
+				if (entry.is_bound) {
+					continue;
+				}
+				const auto port = local_port != udp::Port{0} ? local_port : free_port(local_address);
+				if (port == udp::Port{0}) {
+					break;
+				}
+				entry.address = local_address;
+				entry.port = port;
+				entry.remote = remote;
+				entry.ring = ring;
+				entry.oldest = 0;
+				entry.waiting = 0;
+				entry.generation = (entry.generation + 1) % (detail::GENERATIONS - 1);
+				entry.is_bound = true;
+				return detail::binding_of(index, entry.generation);
+			}
 		}
-		const auto port = local_port != udp::Port{0} ? local_port : free_port(local_address);
-		if (port == udp::Port{0}) {
-			return std::nullopt;
-		}
-		entry.address = local_address;
-		entry.port = port;
-		entry.remote = remote;
-		entry.received.clear();
-		entry.generation = (entry.generation + 1) % (detail::GENERATIONS - 1);
-		entry.is_bound = true;
-		return detail::binding_of(index, entry.generation);
 	}
+	delete[] ring;
 	return std::nullopt;
 }
 
 bool Ports::unbind(const Binding binding)
 {
-	std::deque<ReceivedDatagram> dropped;	// freed after the lock
-	const qos::SpinLock::Hold hold{lock_};
-	auto *entry = entry_of(binding);
-	if (entry == nullptr) {
-		return false;
+	Slot *ring = nullptr;	// freed after the lock
+	{
+		const qos::SpinLock::Hold hold{lock_};
+		auto *entry = entry_of(binding);
+		if (entry == nullptr) {
+			return false;
+		}
+		entry->is_bound = false;
+		ring = entry->ring;
+		entry->ring = nullptr;
+		entry->waiting = 0;
 	}
-	entry->is_bound = false;
-	dropped.swap(entry->received);
+	delete[] ring;
 	return true;
 }
 
@@ -111,6 +127,9 @@ bool Ports::deliver(const Interface &interface, const udp::Datagram &datagram)
 	const auto destination = datagram.destination.address;
 	// sent to an address of the interface, or a broadcast (then any of its addresses takes it)
 	const bool is_broadcast = !interface.has_address(destination);
+	if (datagram.payload.size() > SLOT_PAYLOAD) {
+		return false;	// can't be: one frame holds it (see SLOT_PAYLOAD)
+	}
 	const qos::SpinLock::Hold hold{lock_};
 	Entry *target = nullptr;
 	for (auto &entry : entries_) {
@@ -131,24 +150,31 @@ bool Ports::deliver(const Interface &interface, const udp::Datagram &datagram)
 			target = &entry;
 		}
 	}
-	if (target == nullptr || target->received.size() >= QUEUE_LIMIT) {
+	if (target == nullptr || target->waiting >= QUEUE_LIMIT) {
 		return false;
 	}
-	target->received.push_back(ReceivedDatagram{datagram.source, destination,
-		std::vector<std::byte>(datagram.payload.begin(), datagram.payload.end())});
+	auto &slot = target->ring[(target->oldest + target->waiting) % QUEUE_LIMIT];
+	slot.source = datagram.source;
+	slot.local = destination;
+	slot.size = static_cast<std::uint32_t>(datagram.payload.size());
+	memcpy(slot.payload, datagram.payload.data(), datagram.payload.size());
+	++target->waiting;
 	return true;
 }
 
-std::optional<ReceivedDatagram> Ports::take(const Binding binding)
+std::optional<TakenDatagram> Ports::take(const Binding binding, const std::span<std::byte> out)
 {
 	const qos::SpinLock::Hold hold{lock_};
 	auto *entry = entry_of(binding);
-	if (entry == nullptr || entry->received.empty()) {
+	if (entry == nullptr || entry->waiting == 0) {
 		return std::nullopt;
 	}
-	auto oldest = std::move(entry->received.front());
-	entry->received.pop_front();
-	return oldest;
+	const auto &slot = entry->ring[entry->oldest];
+	const std::uint32_t copied = slot.size < out.size() ? slot.size : static_cast<std::uint32_t>(out.size());
+	memcpy(out.data(), slot.payload, copied);
+	entry->oldest = (entry->oldest + 1) % QUEUE_LIMIT;
+	--entry->waiting;
+	return TakenDatagram{.source = slot.source, .local = slot.local, .size = copied, .is_truncated = copied < slot.size};
 }
 
 } // namespace netstack

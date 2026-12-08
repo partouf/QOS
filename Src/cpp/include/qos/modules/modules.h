@@ -68,18 +68,18 @@ static_assert(sizeof(Symbol) == 192);
 // modules::module(index, out) -> fills a Module (out must be exactly
 // sizeof(Module) bytes); false past the last module. Call the overload
 // below.
-bool module(std::uint32_t index, std::span<char> out);
+[[nodiscard]] bool module(std::uint32_t index, std::span<char> out);
 
 // modules::symbol(id, out) -> fills a Symbol (out exactly sizeof(Symbol)
 // bytes); false if there is no export with that Id
-bool symbol(std::uint32_t id, std::span<char> out);
+[[nodiscard]] bool symbol(std::uint32_t id, std::span<char> out);
 
-inline bool module(const std::uint32_t index, Module &module)
+[[nodiscard]] inline bool module(const std::uint32_t index, Module &module)
 {
 	return modules::module(index, std::span<char>{reinterpret_cast<char *>(&module), sizeof(module)});
 }
 
-inline bool symbol(const std::uint32_t id, Symbol &symbol)
+[[nodiscard]] inline bool symbol(const std::uint32_t id, Symbol &symbol)
 {
 	return modules::symbol(id, std::span<char>{reinterpret_cast<char *>(&symbol), sizeof(symbol)});
 }

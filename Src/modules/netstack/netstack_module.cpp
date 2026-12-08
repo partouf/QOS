@@ -35,6 +35,7 @@
 #include "routing.h"
 #include "tcp_table.h"
 #include "transmit.h"
+#include "qos/modules/debug.h"
 #include "qos/modules/events.h"
 #include "qos/modules/netstack.h"
 #include "qos/modules/programs.h"
@@ -151,8 +152,9 @@ std::uint32_t init(const qos::module_api::Environment &)
 	configuration::apply_settings_file(*interfaces);
 	tcp->start(configuration::read_tcp_settings(), secret());
 	programs_mailbox = events::new_mailbox();
-	if (programs_mailbox != events::NONE) {
-		events::subscribe(programs_mailbox, events::find_topic(programs::TOPIC), events::ANY);
+	if (programs_mailbox == events::NONE
+		|| events::subscribe(programs_mailbox, events::find_topic(programs::TOPIC), events::ANY) == events::NONE) {
+		debug::print("netstack: not told when programs end: their connections stay open\n");
 	}
 	link::set_ipv4_receiver(receive_ipv4);
 	return 0;
@@ -242,16 +244,13 @@ std::uint32_t netstack::receive_udp(const std::uint32_t binding, const std::span
 		return static_cast<std::uint32_t>(ReceiveResult::BAD_ARGUMENTS);
 	}
 	const auto datagram = receiving::wait_for_datagram(*detail::ports, detail::step, static_cast<Binding>(binding),
-		timeout_ms);
+		std::as_writable_bytes(buffer), timeout_ms);
 	if (!datagram) {
 		return static_cast<std::uint32_t>(datagram.error());
 	}
-	const auto &payload = datagram->payload;
-	const std::size_t copied = payload.size() < buffer.size() ? payload.size() : buffer.size();
-	memcpy(buffer.data(), payload.data(), copied);
-	detail::copy_to(info, ReceivedInfo{.size = static_cast<std::uint32_t>(copied),
+	detail::copy_to(info, ReceivedInfo{.size = datagram->size,
 		.source = {detail::octets_of(datagram->source.address), datagram->source.port.value},
-		.local = detail::octets_of(datagram->local), .truncated = copied < payload.size(), .reserved = 0});
+		.local = detail::octets_of(datagram->local), .truncated = datagram->is_truncated, .reserved = 0});
 	return static_cast<std::uint32_t>(ReceiveResult::RECEIVED);
 }
 

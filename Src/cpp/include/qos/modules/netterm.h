@@ -22,6 +22,6 @@ namespace netterm {
 // port can't be bound or the telnet port listened on (on every address;
 // telnet_port 0: no telnet) or the terminal doesn't exist; otherwise
 // serves it for good. Open to programs (bin/nettermd).
-bool serve(std::uint32_t port, std::uint32_t telnet_port, std::uint32_t terminal);
+[[nodiscard]] bool serve(std::uint32_t port, std::uint32_t telnet_port, std::uint32_t terminal);
 
 } // namespace netterm

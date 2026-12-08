@@ -52,9 +52,9 @@ static_assert(sizeof(Table) == 44);
 // acpi::table(index, out) -> fills a Table (out exactly sizeof(Table)
 // bytes); false past the last table (or without ACPI). Call the overload
 // below.
-bool table(std::uint32_t index, std::span<char> out);
+[[nodiscard]] bool table(std::uint32_t index, std::span<char> out);
 
-inline bool table(const std::uint32_t index, Table &table)
+[[nodiscard]] inline bool table(const std::uint32_t index, Table &table)
 {
 	return acpi::table(index, std::span<char>{reinterpret_cast<char *>(&table), sizeof(table)});
 }

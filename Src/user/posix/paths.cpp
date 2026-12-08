@@ -18,9 +18,9 @@ bool is_mounted = false;
 void mount_layers()
 {
 	is_mounted = true;
-	fs::mount("tmp", fs::Layer::MEMORY);
-	fs::mount("proc", fs::Layer::PROGRAM);
-	fs::mount("dev", fs::Layer::DEVICES);
+	static_cast<void>(fs::mount("tmp", fs::Layer::MEMORY));	// if not: the path is the disk's, as before
+	static_cast<void>(fs::mount("proc", fs::Layer::PROGRAM));
+	static_cast<void>(fs::mount("dev", fs::Layer::DEVICES));
 }
 
 } // namespace qos::posix::paths::detail
