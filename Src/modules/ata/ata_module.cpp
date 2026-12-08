@@ -105,7 +105,7 @@ std::uint32_t init(const qos::module_api::Environment &environment)
 // What ata::read and ata::write do, with 64-bit sector numbers (a
 // partition past 2^32 sectors: the drive refuses what it can't reach)
 bool read_sectors(const std::uint32_t disk, const std::uint64_t lba, const std::uint32_t count,
-	const std::span<char> buffer)
+	const std::span<std::byte> buffer)
 {
 	auto *found = drive(disk);
 	if (found == nullptr || buffer.size() / 512 < count) {
@@ -116,7 +116,7 @@ bool read_sectors(const std::uint32_t disk, const std::uint64_t lba, const std::
 
 // A cheap guard against the worst mistake: never the boot sector
 bool write_sectors(const std::uint32_t disk, const std::uint64_t lba, const std::uint32_t count,
-	const std::span<const char> data)
+	const std::span<const std::byte> data)
 {
 	auto *found = drive(disk);
 	if (found == nullptr || lba == 0 || data.size() / 512 < count) {
@@ -134,6 +134,12 @@ bool write_sectors(const std::uint32_t disk, const std::uint64_t lba, const std:
 bool fits(const partition_table::Partition &partition, const std::uint64_t lba, const std::uint32_t count)
 {
 	return lba < partition.sectors && count <= partition.sectors - lba;
+}
+
+// A disk's number, the index of the module's tables
+std::uint32_t number_of(const ata::Disk disk)
+{
+	return static_cast<std::uint32_t>(disk);
 }
 
 std::uint64_t joined(const std::uint32_t low, const std::uint32_t high)
@@ -160,9 +166,9 @@ ata::Partition exported(const partition_table::Partition &found)
 
 } // namespace ata::detail
 
-std::uint32_t ata::sectors(const std::uint32_t disk)
+std::uint32_t ata::sectors(const Disk disk)
 {
-	const auto *found = detail::drive(disk);
+	const auto *found = detail::drive(detail::number_of(disk));
 	if (found == nullptr) {
 		return 0;
 	}
@@ -170,9 +176,9 @@ std::uint32_t ata::sectors(const std::uint32_t disk)
 	return sectors > 0xFFFFFFFFu ? 0xFFFFFFFFu : static_cast<std::uint32_t>(sectors);	// what commands reach
 }
 
-std::uint32_t ata::model(const std::uint32_t disk, const std::span<char> name)
+std::uint32_t ata::model(const Disk disk, const std::span<char> name)
 {
-	const auto *found = detail::drive(disk);
+	const auto *found = detail::drive(detail::number_of(disk));
 	if (found == nullptr) {
 		return 0;
 	}
@@ -183,26 +189,26 @@ std::uint32_t ata::model(const std::uint32_t disk, const std::span<char> name)
 	return text.size();
 }
 
-bool ata::read(const std::uint32_t disk, const std::uint32_t lba, const std::uint32_t count, const std::span<char> buffer)
+bool ata::read(const Disk disk, const std::uint32_t lba, const std::uint32_t count, const std::span<std::byte> buffer)
 {
-	return detail::read_sectors(disk, lba, count, buffer);
+	return detail::read_sectors(detail::number_of(disk), lba, count, buffer);
 }
 
-bool ata::write(const std::uint32_t disk, const std::uint32_t lba, const std::uint32_t count,
-	const std::span<const char> data)
+bool ata::write(const Disk disk, const std::uint32_t lba, const std::uint32_t count,
+	const std::span<const std::byte> data)
 {
-	return detail::write_sectors(disk, lba, count, data);
+	return detail::write_sectors(detail::number_of(disk), lba, count, data);
 }
 
-bool ata::flush(const std::uint32_t disk)
+bool ata::flush(const Disk disk)
 {
-	auto *found = detail::drive(disk);
+	auto *found = detail::drive(detail::number_of(disk));
 	return found != nullptr && detail::cache.flush(*found);
 }
 
-bool ata::table(const std::uint32_t disk, const std::span<char> out)
+bool ata::table(const Disk disk, const std::span<char> out)
 {
-	const auto *found = detail::partitions.table(disk);
+	const auto *found = detail::partitions.table(detail::number_of(disk));
 	if (found == nullptr || out.size() != sizeof(Table)) {
 		return false;
 	}
@@ -211,15 +217,15 @@ bool ata::table(const std::uint32_t disk, const std::span<char> out)
 	table.count = found->count;
 	table.flags = found->flags;
 	table.disk_signature = found->disk_signature;
-	table.disk_sectors = detail::drive(disk)->sectors();
+	table.disk_sectors = detail::drive(detail::number_of(disk))->sectors();
 	memcpy(table.disk_guid, found->disk_guid, sizeof(table.disk_guid));
 	memcpy(out.data(), &table, sizeof(table));	// the caller's buffer need not be aligned
 	return true;
 }
 
-bool ata::partition(const std::uint32_t disk, const std::uint32_t index, const std::span<char> out)
+bool ata::partition(const Disk disk, const std::uint32_t index, const std::span<char> out)
 {
-	const auto *found = detail::partitions.partition(disk, index);
+	const auto *found = detail::partitions.partition(detail::number_of(disk), index);
 	if (found == nullptr || out.size() != sizeof(Partition)) {
 		return false;
 	}
@@ -228,22 +234,22 @@ bool ata::partition(const std::uint32_t disk, const std::uint32_t index, const s
 	return true;
 }
 
-bool ata::read_partition(const std::uint32_t disk, const std::uint32_t index, const std::uint32_t lba_low,
-	const std::uint32_t lba_high, const std::uint32_t count, const std::span<char> buffer)
+bool ata::read_partition(const Disk disk, const std::uint32_t index, const std::uint32_t lba_low,
+	const std::uint32_t lba_high, const std::uint32_t count, const std::span<std::byte> buffer)
 {
-	const auto *found = detail::partitions.partition(disk, index);
+	const auto *found = detail::partitions.partition(detail::number_of(disk), index);
 	const auto lba = detail::joined(lba_low, lba_high);
 	return found != nullptr && detail::fits(*found, lba, count)
-		&& detail::read_sectors(disk, found->first_sector + lba, count, buffer);
+		&& detail::read_sectors(detail::number_of(disk), found->first_sector + lba, count, buffer);
 }
 
-bool ata::write_partition(const std::uint32_t disk, const std::uint32_t index, const std::uint32_t lba_low,
-	const std::uint32_t lba_high, const std::uint32_t count, const std::span<const char> data)
+bool ata::write_partition(const Disk disk, const std::uint32_t index, const std::uint32_t lba_low,
+	const std::uint32_t lba_high, const std::uint32_t count, const std::span<const std::byte> data)
 {
-	const auto *found = detail::partitions.partition(disk, index);
+	const auto *found = detail::partitions.partition(detail::number_of(disk), index);
 	const auto lba = detail::joined(lba_low, lba_high);
 	return found != nullptr && detail::fits(*found, lba, count)
-		&& detail::write_sectors(disk, found->first_sector + lba, count, data);
+		&& detail::write_sectors(detail::number_of(disk), found->first_sector + lba, count, data);
 }
 
 namespace ata::detail {
@@ -254,13 +260,13 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<ata::read>("read", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<ata::write>("write", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<ata::flush>("flush", qos::module_api::MODULES_ONLY),
-	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>)>(ata::table)>("table"),
-	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::uint32_t, std::span<char>)>(
-		ata::partition)>("partition"),
-	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t,
-		std::uint32_t, std::span<char>)>(ata::read_partition)>("read_partition", qos::module_api::MODULES_ONLY),
-	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t,
-		std::uint32_t, std::span<const char>)>(ata::write_partition)>("write_partition", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<static_cast<bool (*)(Disk, std::span<char>)>(ata::table)>("table"),
+	qos::module_api::export_function<static_cast<bool (*)(Disk, std::uint32_t, std::span<char>)>(ata::partition)>(
+		"partition"),
+	qos::module_api::export_function<static_cast<bool (*)(Disk, std::uint32_t, std::uint32_t, std::uint32_t,
+		std::uint32_t, std::span<std::byte>)>(ata::read_partition)>("read_partition", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<static_cast<bool (*)(Disk, std::uint32_t, std::uint32_t, std::uint32_t,
+		std::uint32_t, std::span<const std::byte>)>(ata::write_partition)>("write_partition", qos::module_api::MODULES_ONLY),
 };
 
 } // namespace ata::detail

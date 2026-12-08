@@ -53,7 +53,7 @@ std::uint32_t startup::run()
 	programs::run(programs::IfNoFreeCore::WAIT, "bin/lspci"sv, {}, {.terminal = 5});	// a processor once motd or ls is done
 	// a processor once motd or ls is done; without bin/lua terminal 0 stays
 	if (programs::run(programs::IfNoFreeCore::WAIT, "bin/lua"sv, {"-i"sv}, {.terminal = 4, .sharing = programs::Sharing::ALLOWED}) != programs::FAILED) {
-		static_cast<void>(channels::show(4));
+		static_cast<void>(channels::show(static_cast<channels::Terminal>(4)));
 	}
 	// a second Lua on terminal 6, served over UDP port 2323 (nc -u ADDRESS 2323) and telnet (telnet ADDRESS)
 	programs::run(programs::IfNoFreeCore::WAIT, "bin/lua"sv, {"-i"sv}, {.terminal = 6, .sharing = programs::Sharing::ALLOWED});

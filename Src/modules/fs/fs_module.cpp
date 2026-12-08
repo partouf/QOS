@@ -47,7 +47,7 @@ namespace fs::detail {
 class AtaBlocks final : public qos::storage::BlockDevice {
 public:
 	constexpr AtaBlocks() = default;
-	constexpr void attach(const std::uint32_t disk, const std::uint32_t sectors)
+	constexpr void attach(const ata::Disk disk, const std::uint32_t sectors)
 	{
 		disk_ = disk;
 		sectors_ = sectors;
@@ -57,18 +57,19 @@ public:
 	std::uint32_t block_count() const override { return sectors_; }
 	bool read(const std::uint32_t lba, const std::uint32_t count, void *buffer) override
 	{
-		return ata::read(disk_, lba, count, std::span<char>{static_cast<char *>(buffer), count * qos::storage::fs::SECTOR_SIZE});
+		return ata::read(disk_, lba, count,
+			std::span<std::byte>{static_cast<std::byte *>(buffer), count * qos::storage::fs::SECTOR_SIZE});
 	}
 	bool write(const std::uint32_t lba, const std::uint32_t count, const void *buffer) override
 	{
 		// BlockDevice::write is done when it is on the medium
 		return ata::write(disk_, lba, count,
-			std::span<const char>{static_cast<const char *>(buffer), count * qos::storage::fs::SECTOR_SIZE})
+			std::span<const std::byte>{static_cast<const std::byte *>(buffer), count * qos::storage::fs::SECTOR_SIZE})
 			&& ata::flush(disk_);
 	}
 
 private:
-	std::uint32_t disk_ = 0;
+	ata::Disk disk_{};
 	std::uint32_t sectors_ = 0;
 };
 
@@ -152,7 +153,7 @@ void take_events()
 // long; if there is one, it is fat_volume from now on, with one line
 // about it: "fs: files from FAT32 on disk 5, partition at sector 2048,
 // label SIXHUNDREDM, 157059 clusters of 4096 bytes"
-bool open_fat_volume(const std::uint32_t disk, const std::uint32_t first_sector, const std::uint32_t sectors)
+bool open_fat_volume(const ata::Disk disk, const std::uint32_t first_sector, const std::uint32_t sectors)
 {
 	fat_blocks.attach(disk, ata::sectors(disk));
 	fat::Volume *opened = nullptr;
@@ -166,7 +167,7 @@ bool open_fat_volume(const std::uint32_t disk, const std::uint32_t first_sector,
 	}
 	fat_volume = opened;
 	qos::TextLine line;
-	line.add("fs: files from ").add(opened->kind()).add(" on disk ").add_number(disk);
+	line.add("fs: files from ").add(opened->kind()).add(" on disk ").add_number(static_cast<std::uint32_t>(disk));
 	if (first_sector != 0) {
 		line.add(", partition at sector ").add_number(first_sector);
 	}
@@ -179,9 +180,10 @@ bool open_fat_volume(const std::uint32_t disk, const std::uint32_t first_sector,
 // The first FAT volume on another disk than the boot disk, from now on the
 // source of every file: a disk without a partition table as a whole, else
 // each partition the module ata found (MBR or GPT), in order
-void find_fat_volume(const std::uint32_t boot_disk)
+void find_fat_volume(const ata::Disk boot_disk)
 {
-	for (std::uint32_t disk = 0; disk < ata::DISKS; ++disk) {
+	for (std::uint32_t number = 0; number < ata::DISKS; ++number) {
+		const auto disk = static_cast<ata::Disk>(number);
 		ata::Table table;
 		if (disk == boot_disk || ata::sectors(disk) == 0 || !ata::table(disk, table)) {
 			continue;
@@ -209,7 +211,7 @@ void find_fat_volume(const std::uint32_t boot_disk)
 // Whether disk holds the QOS file system QOS booted from (its root has
 // QKernel); if so, disk_fs is on it from now on. On another disk the root
 // table is whatever its sector 3 holds: QosFs only reads it, within bounds.
-bool is_boot_disk(const std::uint32_t disk, const std::uint32_t sectors)
+bool is_boot_disk(const ata::Disk disk, const std::uint32_t sectors)
 {
 	blocks.attach(disk, sectors);
 	disk_fs = new (disk_fs_storage) qos::storage::QosFs{blocks};
@@ -226,14 +228,15 @@ std::uint32_t init(const qos::module_api::Environment &environment)
 		return 0;
 	}
 	for (std::uint32_t i = 0; i < ata::DISKS; ++i) {
-		const auto sectors = ata::sectors(i);
-		if (sectors != 0 && is_boot_disk(i, sectors)) {
+		const auto disk = static_cast<ata::Disk>(i);
+		const auto sectors = ata::sectors(disk);
+		if (sectors != 0 && is_boot_disk(disk, sectors)) {
 			mailbox = events::new_mailbox();
 			if (mailbox == events::NONE
 				|| events::subscribe(mailbox, events::find_topic(ata::TOPIC), i) == events::NONE) {
 				return 1;
 			}
-			find_fat_volume(i);
+			find_fat_volume(disk);
 			return 0;
 		}
 	}

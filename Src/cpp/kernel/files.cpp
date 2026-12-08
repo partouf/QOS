@@ -1,6 +1,7 @@
 // Files on the disk for QKernel, through the module fs (see qos/kernel/files.h)
 #include "qos/kernel/files.h"
 #include "qos/kernel/symbols.h"
+#include "qos/modules/fs.h"
 
 #include <cstdint>
 #include <span>
@@ -26,12 +27,9 @@ alignas(16) char buffer[WHOLE_MAX];	// ELF headers are read in place: aligned
 bool find_exports()
 {
 	if (read == nullptr) {
-		read = reinterpret_cast<Read *>(symbols::function(
-			symbols::lookup("_ZN2fs4readESt17basic_string_viewIcSt11char_traitsIcEEjSt4spanIcLj4294967295EE"sv)));
-		entry = reinterpret_cast<Entry *>(symbols::function(
-			symbols::lookup("_ZN2fs5entryESt17basic_string_viewIcSt11char_traitsIcEEjSt4spanIcLj4294967295EE"sv)));
-		status = reinterpret_cast<Status *>(symbols::function(
-			symbols::lookup("_ZN2fs6statusESt17basic_string_viewIcSt11char_traitsIcEESt4spanIcLj4294967295EE"sv)));
+		read = symbols::find_export<static_cast<Read *>(fs::read)>();
+		entry = symbols::find_export<static_cast<Entry *>(fs::entry)>();
+		status = symbols::find_export<static_cast<Status *>(fs::status)>();
 	}
 	return read != nullptr && entry != nullptr && status != nullptr;
 }

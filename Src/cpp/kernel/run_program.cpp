@@ -40,22 +40,22 @@ bool connect_channels(const std::string_view name, const program::Program &progr
 	if (redirect.in.empty() && redirect.out.empty() && redirect.err.empty() && redirect.terminal == ::programs::NO_TERMINAL) {
 		return true;
 	}
-	const auto connect_file = reinterpret_cast<decltype(channels::connect_file) *>(symbols::function(
-		symbols::lookup("_ZN8channels12connect_fileEjjSt17basic_string_viewIcSt11char_traitsIcEEb"sv)));
-	const auto attach_terminal = reinterpret_cast<decltype(channels::attach_terminal) *>(symbols::function(
-		symbols::lookup("_ZN8channels15attach_terminalEjjj"sv)));
+	const auto connect_file = symbols::find_export<channels::connect_file>();
+	const auto attach_terminal = symbols::find_export<channels::attach_terminal>();
 	const std::string_view paths[channels::COUNT] = {redirect.in, redirect.out, redirect.err};
 	constexpr std::string_view CHANNEL_NAMES[channels::COUNT] = {"in"sv, "out"sv, "err"sv};
 	for (std::uint32_t channel = 0; channel < channels::COUNT; ++channel) {
 		if (paths[channel].empty()) {
 			if (redirect.terminal != ::programs::NO_TERMINAL
-				&& (attach_terminal == nullptr || !attach_terminal(program.number, channel, redirect.terminal))) {
+				&& (attach_terminal == nullptr || !attach_terminal(program.number, static_cast<channels::Channel>(channel),
+					static_cast<channels::Terminal>(redirect.terminal)))) {
 				print_line(name, ": can't lead "sv, CHANNEL_NAMES[channel], " to its terminal"sv);
 				return false;
 			}
 			continue;
 		}
-		if (connect_file == nullptr || !connect_file(program.number, channel, paths[channel], redirect.append)) {
+		if (connect_file == nullptr || !connect_file(program.number, static_cast<channels::Channel>(channel), paths[channel],
+			redirect.append)) {
 			print_line(name, ": can't lead "sv, CHANNEL_NAMES[channel], " to "sv, paths[channel]);
 			return false;
 		}

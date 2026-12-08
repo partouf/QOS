@@ -62,7 +62,7 @@ void accept_client(const netstack::Listener listener, std::optional<TelnetClient
 
 // What the telnet client sent, into the terminal; the client is dropped
 // when it closed or failed
-void read_client(std::optional<TelnetClient> &client, const std::uint32_t terminal)
+void read_client(std::optional<TelnetClient> &client, const channels::Terminal terminal)
 {
 	char input[netstack::MAX_UDP_PAYLOAD];
 	while (client) {
@@ -89,9 +89,10 @@ void read_client(std::optional<TelnetClient> &client, const std::uint32_t termin
 
 } // namespace netterm::detail
 
-bool netterm::serve(const std::uint32_t port, const std::uint32_t telnet_port, const std::uint32_t terminal)
+bool netterm::serve(const std::uint32_t port, const std::uint32_t telnet_port, const std::uint32_t terminal_number)
 {
 	namespace detail = netterm::detail;
+	const auto terminal = static_cast<channels::Terminal>(terminal_number);
 	if (port == 0 || port > 0xFFFF || telnet_port > 0xFFFF || !channels::watch(terminal)) {
 		return false;
 	}

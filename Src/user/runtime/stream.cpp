@@ -134,13 +134,13 @@ std::uint32_t File::read_in(const std::span<char> data)
 // they lead (the screen unless redirected)
 std::uint32_t Standard::write_out(const std::span<const char> data)
 {
-	const auto written = channels::write(channel_, data);
+	const auto written = channels::write(static_cast<channels::Channel>(channel_), data);
 	return written == qos::syscall::ERROR ? 0 : written;
 }
 
 std::uint32_t Standard::read_in(const std::span<char> data)
 {
-	const auto count = channels::read(channel_, data);
+	const auto count = channels::read(static_cast<channels::Channel>(channel_), data);
 	return count == qos::syscall::ERROR ? 0 : count;
 }
 
@@ -156,13 +156,14 @@ alignas(Standard) unsigned char stream_storage[channels::COUNT][sizeof(Standard)
 Standard *made_streams[channels::COUNT];
 
 // The stream of a channel, made the first time; out is line-buffered
-Standard &standard_stream(const std::uint32_t channel)
+Standard &standard_stream(const channels::Channel channel)
 {
-	if (made_streams[channel] == nullptr) {
+	const auto index = static_cast<std::uint32_t>(channel);
+	if (made_streams[index] == nullptr) {
 		const auto buffering = channel == channels::OUT ? Stream::Buffering::LINE : Stream::Buffering::NONE;
-		made_streams[channel] = new (stream_storage[channel]) Standard{channel, buffering};
+		made_streams[index] = new (stream_storage[index]) Standard{index, buffering};
 	}
-	return *made_streams[channel];
+	return *made_streams[index];
 }
 
 } // namespace qos::runtime::stream::detail

@@ -129,7 +129,8 @@ int main()
 	namespace detail = partitions::detail;
 	const bool is_verbose = std::ranges::contains(qos::runtime::arguments(), "-v"sv);
 	std::uint32_t disks = 0;
-	for (std::uint32_t disk = 0; disk < ata::DISKS; ++disk) {
+	for (std::uint32_t number = 0; number < ata::DISKS; ++number) {
+		const auto disk = static_cast<ata::Disk>(number);
 		ata::Table table;
 		if (ata::sectors(disk) == 0 || !ata::table(disk, table)) {
 			continue;
@@ -138,7 +139,7 @@ int main()
 		++disks;
 		char model[40];
 		const auto length = ata::model(disk, model);
-		qos::runtime::print("disk {}: {}, {} sectors (", disk,
+		qos::runtime::print("disk {}: {}, {} sectors (", number,
 			std::string_view{model, length < sizeof(model) ? length : sizeof(model)}, sectors);
 		detail::print_size(sectors);
 		qos::runtime::print("), {}", detail::scheme_name(table.scheme));

@@ -125,7 +125,7 @@ int main()
 	auto keys = qos::runtime::Topic::find(keyboard::TOPIC);
 	// what is typed on the terminal its output goes to
 	const auto terminal = channels::terminal_of(channels::OUT);
-	if (!keys || !keys.subscribe(terminal == channels::NOT_A_TERMINAL ? 0 : terminal)) {
+	if (!keys || !keys.subscribe(terminal == channels::NOT_A_TERMINAL ? 0 : static_cast<std::uint32_t>(terminal))) {
 		qos::runtime::println(qos::runtime::stream::err(), "typing: no keyboard");
 		return 1;
 	}

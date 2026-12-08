@@ -11,6 +11,9 @@
 
 namespace channels::connections::detail {
 
+// The index of IN, the one channel that reads (the tables keep indices)
+constexpr std::uint32_t IN_INDEX = static_cast<std::uint32_t>(channels::IN);
+
 constexpr std::uint32_t CONNECTIONS = 32;
 
 // No member initialisers: zero, in .bss
@@ -66,7 +69,7 @@ void forget_ended(bool (&lost_reader)[TERMINALS])
 		const qos::SpinLock::Hold hold{detail::table_lock};
 		for (auto &connection : detail::connections) {
 			if (connection.kind != Kind::NONE && connection.program == event.key) {
-				if (connection.kind == Kind::TERMINAL && connection.channel == IN) {
+				if (connection.kind == Kind::TERMINAL && connection.channel == detail::IN_INDEX) {
 					lost_reader[connection.terminal] = true;
 				}
 				connection.kind = Kind::NONE;
@@ -100,7 +103,7 @@ bool has_reader(const std::uint32_t terminal)
 {
 	const qos::SpinLock::Hold hold{detail::table_lock};
 	for (const auto &connection : detail::connections) {
-		if (connection.kind == Kind::TERMINAL && connection.channel == IN && connection.terminal == terminal
+		if (connection.kind == Kind::TERMINAL && connection.channel == detail::IN_INDEX && connection.terminal == terminal
 			&& connection.has_read) {
 			return true;
 		}
@@ -138,7 +141,7 @@ bool connect_file(const std::uint32_t program, const std::uint32_t channel, cons
 	connection->kind = Kind::FILE;
 	memcpy(connection->path, path.data(), path.size());
 	connection->path_length = path.size();
-	connection->offset = append && channel != IN ? size : 0;	// IN is read from the start
+	connection->offset = append && channel != detail::IN_INDEX ? size : 0;	// IN is read from the start
 	return true;
 }
 

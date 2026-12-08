@@ -3,6 +3,7 @@
 #include "qos/kernel/apic.h"
 #include "qos/kernel/serial_port.h"
 #include "qos/kernel/symbols.h"
+#include "qos/modules/channels.h"
 #include "qos/spinlock.h"
 #include "qos/vga.h"
 
@@ -31,22 +32,15 @@ std::uint32_t this_processor()
 
 // The module channels' exports QKernel uses (qos/modules/channels.h); found
 // once, by attach_terminals
-using TakeScreen = void(std::uint32_t cursor);
-using ConsoleWrite = void(std::string_view text);
-using Show = bool(std::uint32_t terminal);
-using Scroll = void(std::int32_t lines);
-using Shown = std::uint32_t();
+using ConsoleWrite = decltype(channels::console_write);
+using Show = decltype(channels::show);
+using Scroll = decltype(channels::scroll);
+using Shown = decltype(channels::shown);
 
 ConsoleWrite *console_write;	// the sink once set
 Show *show;
 Scroll *scroll;
 Shown *shown;
-
-template <typename Function>
-Function *find(const std::string_view mangled)
-{
-	return reinterpret_cast<Function *>(symbols::function(symbols::lookup(mangled)));
-}
 
 // The sink: QKernel's output to terminal 0 (vga_set_sink wants a plain
 // function, not the export's pointer)
@@ -140,30 +134,30 @@ QOS_CALL bool is_held_here()
 
 QOS_CALL void attach_terminals()
 {
-	auto *take_screen = find<TakeScreen>("_ZN8channels11take_screenEj"sv);
-	auto *write = find<ConsoleWrite>("_ZN8channels13console_writeESt17basic_string_viewIcSt11char_traitsIcEE"sv);
+	auto *take_screen = symbols::find_export<channels::take_screen>();
+	auto *write = symbols::find_export<channels::console_write>();
 	if (take_screen == nullptr || write == nullptr) {
 		return;	// no channels: the screen stays QKernel's
 	}
 	const Line line;	// no other processor prints meanwhile
 	take_screen(vga_cursor);
 	console_write = write;
-	show = find<Show>("_ZN8channels4showEj"sv);
-	scroll = find<Scroll>("_ZN8channels6scrollEi"sv);
-	shown = find<Shown>("_ZN8channels5shownEv"sv);
+	show = symbols::find_export<channels::show>();
+	scroll = symbols::find_export<channels::scroll>();
+	shown = symbols::find_export<channels::shown>();
 	vga_set_sink(to_terminal);
 }
 
 QOS_CALL void switch_terminal(const std::uint32_t terminal)
 {
 	if (show != nullptr) {
-		show(terminal);
+		static_cast<void>(show(static_cast<channels::Terminal>(terminal)));	// false: no screen yet
 	}
 }
 
 QOS_CALL std::uint32_t shown_terminal()
 {
-	return shown != nullptr ? shown() : 0;
+	return shown != nullptr ? static_cast<std::uint32_t>(shown()) : 0;
 }
 
 QOS_CALL void scroll_terminal(const std::int32_t lines)

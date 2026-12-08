@@ -187,6 +187,18 @@ QOS_CALL const module_api::Export *find(Id id);
 // once at registration), for direct calls from ring 0; nullptr if no such Id
 QOS_CALL const void *function(Id id);
 
+// The registered export F (a module interface's declaration, e.g.
+// channels::show), as a pointer of exactly its type, for a direct call from
+// ring 0; nullptr if no module registered it. The name looked up comes
+// from the declaration (module_api::mangled_name), so it can't disagree
+// with the export's when a parameter's type changes.
+template <auto F>
+decltype(F) find_export()
+{
+	static constexpr auto NAME = module_api::mangled_name<F>();
+	return reinterpret_cast<decltype(F)>(function(lookup(NAME.view())));
+}
+
 // Whether the export is for modules and the kernel only (MODULES_ONLY):
 // programs may not import it or call it through INT 0x81
 QOS_CALL bool is_modules_only(Id id);

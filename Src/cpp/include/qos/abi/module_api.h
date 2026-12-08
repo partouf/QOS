@@ -594,6 +594,49 @@ struct Function<F, Result (*)(Parameters...)> {
 
 } // namespace detail
 
+// A function's whole Itanium-mangled name, as the kernel's symbol table
+// has it: "_ZN8channels4showENS_8TerminalE" for channels::show. For ring 0
+// code that looks an export up by name (QKernel calls channels, fs, ata,
+// ...): derived from the declaration with the same code as the export's
+// own name, so the two can't disagree when a parameter's type changes.
+struct MangledName {
+	char text[192];
+	std::uint32_t length;
+
+	constexpr std::string_view view() const { return {text, length}; }
+};
+
+template <auto F>
+consteval MangledName mangled_name()
+{
+	MangledName result{};
+	const auto append = [&](const std::string_view part) {
+		for (const char c : part) {
+			result.text[result.length++] = c;
+		}
+	};
+	// a source name: its length, then it
+	const auto source_name = [&](const std::string_view part) {
+		char digits[4] = {};
+		std::uint32_t count = 0;
+		for (auto value = part.size(); value > 0; value /= 10) {
+			digits[count++] = static_cast<char>('0' + value % 10);
+		}
+		while (count > 0) {
+			result.text[result.length++] = digits[--count];
+		}
+		append(part);
+	};
+	const auto qualified = detail::function_name<F>();
+	const auto module = detail::namespace_of(qualified);
+	append("_ZN");
+	source_name(module);
+	source_name(qualified.substr(module.size() + 2));
+	append("E");
+	append(std::string_view{detail::Function<F>::MANGLED.text, detail::Function<F>::MANGLED.length});
+	return result;
+}
+
 // An Export for function F under name: signature and invoker derived from
 // F's type at compile time
 template <auto F>

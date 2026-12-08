@@ -271,8 +271,7 @@ void install_modules()
 // ring 0 call), if a module exports it
 void run_startup()
 {
-	const auto run = reinterpret_cast<decltype(startup::run) *>(
-		qos::symbols::function(qos::symbols::lookup("_ZN7startup3runEv"sv)));
+	const auto run = qos::symbols::find_export<startup::run>();
 	if (run == nullptr) {
 		vga_println("No startup::run (mods/startup): no programs to run"sv);
 		return;
@@ -284,22 +283,20 @@ void run_startup()
 // (ring 0 to ring 0: the registered function itself)
 void print_disks()
 {
-	const auto sectors = reinterpret_cast<decltype(ata::sectors) *>(
-		qos::symbols::function(qos::symbols::lookup("_ZN3ata7sectorsEj"sv)));
-	const auto model = reinterpret_cast<decltype(ata::model) *>(
-		qos::symbols::function(qos::symbols::lookup("_ZN3ata5modelEjSt4spanIcLj4294967295EE"sv)));
+	const auto sectors = qos::symbols::find_export<ata::sectors>();
+	const auto model = qos::symbols::find_export<ata::model>();
 	if (sectors == nullptr || model == nullptr) {
 		return;
 	}
 	constexpr std::string_view IDE_NAMES[] = {"primary master", "primary slave", "secondary master", "secondary slave"};
 	static_assert(sizeof(IDE_NAMES) / sizeof(IDE_NAMES[0]) == ata::FIRST_AHCI_DISK);
 	for (std::uint32_t disk = 0; disk < ata::DISKS; ++disk) {
-		const auto sector_count = sectors(disk);
+		const auto sector_count = sectors(static_cast<ata::Disk>(disk));
 		if (sector_count == 0) {
 			continue;
 		}
 		char model_name[40];
-		const std::uint32_t length = model(disk, std::span<char>{model_name, sizeof(model_name)});
+		const std::uint32_t length = model(static_cast<ata::Disk>(disk), std::span<char>{model_name, sizeof(model_name)});
 		if (disk < ata::FIRST_AHCI_DISK) {
 			vga_print("ATA "sv);
 			vga_print(IDE_NAMES[disk]);

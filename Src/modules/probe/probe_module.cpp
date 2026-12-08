@@ -188,18 +188,19 @@ bool probe::memory_write(const std::uint32_t address_low, const std::uint32_t ad
 bool probe::disk_read(const std::uint32_t disk, const std::uint32_t lba, const std::span<char> out)
 {
 	const auto count = static_cast<std::uint32_t>(out.size() / detail::SECTOR_SIZE);
-	return count != 0 && ata::read(disk, lba, count, out.first(count * detail::SECTOR_SIZE));
+	return count != 0
+		&& ata::read(static_cast<ata::Disk>(disk), lba, count, std::as_writable_bytes(out.first(count * detail::SECTOR_SIZE)));
 }
 
 bool probe::disk_write(const std::uint32_t disk, const std::uint32_t lba, const std::span<const char> data)
 {
 	const auto count = static_cast<std::uint32_t>(data.size() / detail::SECTOR_SIZE);
-	return count != 0 && ata::write(disk, lba, count, data.first(count * detail::SECTOR_SIZE));
+	return count != 0 && ata::write(static_cast<ata::Disk>(disk), lba, count, std::as_bytes(data.first(count * detail::SECTOR_SIZE)));
 }
 
 bool probe::disk_flush(const std::uint32_t disk)
 {
-	return ata::flush(disk);
+	return ata::flush(static_cast<ata::Disk>(disk));
 }
 
 void probe::restart()

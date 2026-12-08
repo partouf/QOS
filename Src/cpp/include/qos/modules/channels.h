@@ -26,19 +26,25 @@
 
 namespace channels {
 
-constexpr std::uint32_t IN = 0;
-constexpr std::uint32_t OUT = 1;
-constexpr std::uint32_t ERR = 2;
-constexpr std::uint32_t COUNT = 3;
+// A program's channel (its standard streams)
+enum class Channel : std::uint32_t {
+	IN = 0,
+	OUT = 1,
+	ERR = 2,
+};
+constexpr Channel IN = Channel::IN;
+constexpr Channel OUT = Channel::OUT;
+constexpr Channel ERR = Channel::ERR;
+constexpr std::uint32_t COUNT = 3;	// the channels, 0 .. COUNT - 1
 
 // channels::write(channel, data) -> how many bytes of data the calling
 // program's channel took: all of it, fewer if a file is full, 0 for IN or
 // an unknown channel
-std::uint32_t write(std::uint32_t channel, std::span<const char> data);
+std::uint32_t write(Channel channel, std::span<const char> data);
 
 // channels::read(channel, data) -> how many bytes were read into data from
 // the calling program's channel: 0 at the end (and always from the screen)
-std::uint32_t read(std::uint32_t channel, std::span<char> data);
+std::uint32_t read(Channel channel, std::span<char> data);
 
 // A terminal's input modes (termios' ICANON, ECHO, ICRNL), per terminal,
 // all on by default and again when the program that reads it ends.
@@ -58,23 +64,23 @@ constexpr std::uint32_t NO_MODES = 0xFFFFFFFF;	// mode(), available(): not a ter
 // program's channel (IN) reads from now has those modes (false if it reads
 // no terminal); leaving MODE_CANONICAL hands what is typed so far to read().
 // channels::mode(channel) -> its modes, NO_MODES if not a terminal.
-[[nodiscard]] bool set_mode(std::uint32_t channel, std::uint32_t modes);
-std::uint32_t mode(std::uint32_t channel);
+[[nodiscard]] bool set_mode(Channel channel, std::uint32_t modes);
+std::uint32_t mode(Channel channel);
 
 // channels::available(channel) -> the bytes read() would give now without
 // waiting (MODE_CANONICAL: of whole lines), NO_MODES if the channel isn't a
 // terminal (a file: always ready). For poll() on the standard input.
-std::uint32_t available(std::uint32_t channel);
+std::uint32_t available(Channel channel);
 
 // channels::read_within(channel, data, milliseconds) -> as read(), but a
 // terminal waits at most milliseconds for something (0: not at all) and
 // gives 0 if nothing came (termios' VMIN 0, VTIME).
-std::uint32_t read_within(std::uint32_t channel, std::span<char> data, std::uint32_t milliseconds);
+std::uint32_t read_within(Channel channel, std::span<char> data, std::uint32_t milliseconds);
 
 // channels::connect_console(program, channel) -> whether that program's
 // channel now leads to the screen (the default for OUT and ERR). Modules
 // only.
-[[nodiscard]] bool connect_console(std::uint32_t program, std::uint32_t channel);
+[[nodiscard]] bool connect_console(std::uint32_t program, Channel channel);
 
 // channels::connect_file(program, channel, path, append) -> whether that
 // program's channel now leads to the file at path: OUT and ERR write from
@@ -82,32 +88,37 @@ std::uint32_t read_within(std::uint32_t channel, std::span<char> data, std::uint
 // shrink: fs can't truncate yet); IN reads from its start (append doesn't
 // apply). False if the file doesn't exist, the path is longer than
 // 64 characters, or the table is full. Modules only.
-[[nodiscard]] bool connect_file(std::uint32_t program, std::uint32_t channel, std::string_view path, bool append);
+[[nodiscard]] bool connect_file(std::uint32_t program, Channel channel, std::string_view path, bool append);
 
 // The terminals: TERMINALS texts (the last MAX_LINES lines each, as
 // written), one of them shown on the screen (Alt+F1 .. Alt+F8). Terminal 0
 // gets QKernel's own output and the programs' by default; attach_terminal
 // sends a program's channel to another one.
 constexpr std::uint32_t TERMINALS = 8;
-constexpr std::uint32_t NOT_A_TERMINAL = 0xFFFFFFFF;	// terminal_of: a file
+
+// A terminal, by its number 0 .. TERMINALS - 1 (static_cast<channels::Terminal>(n))
+enum class Terminal : std::uint32_t {
+	NONE = 0xFFFFFFFF,	// terminal_of: a file, or no such channel
+};
+constexpr Terminal NOT_A_TERMINAL = Terminal::NONE;
 
 // channels::terminal_of(channel) -> the terminal the calling program's
 // channel leads to (0 by default; a program that reads the keyboard itself
 // subscribes with it as the key, qos/modules/keyboard.h), NOT_A_TERMINAL
 // for a file or a channel that doesn't exist
-std::uint32_t terminal_of(std::uint32_t channel);
+Terminal terminal_of(Channel channel);
 
 // channels::attach_terminal(program, channel, terminal) -> whether that
 // program's channel now leads to the terminal: OUT and ERR are written
 // there (terminal 0 also to the serial port), IN reads what is typed while
 // the terminal is shown, a line at a time (echoed; Backspace corrects,
 // Enter ends it), waiting for one. Modules only.
-[[nodiscard]] bool attach_terminal(std::uint32_t program, std::uint32_t channel, std::uint32_t terminal);
+[[nodiscard]] bool attach_terminal(std::uint32_t program, Channel channel, Terminal terminal);
 
 // channels::show(terminal) -> whether the screen now shows that terminal
 // (false before take_screen). QKernel's keyboard driver calls it for
 // Alt+F1 .. Alt+F8. Modules only.
-[[nodiscard]] bool show(std::uint32_t terminal);
+[[nodiscard]] bool show(Terminal terminal);
 
 // For a terminal that is used from elsewhere (netterm: over the network):
 // channels::watch(terminal) -> whether from now on a copy of what is
@@ -119,14 +130,14 @@ std::uint32_t terminal_of(std::uint32_t channel);
 // and "\r\0" from a client as '\r', then MODE_CR_TO_NL): a program reading the
 // terminal gets them.
 // Modules only.
-[[nodiscard]] bool watch(std::uint32_t terminal);
-std::uint32_t take_output(std::uint32_t terminal, std::span<char> out);
-[[nodiscard]] bool inject(std::uint32_t terminal, std::span<const char> text);
+[[nodiscard]] bool watch(Terminal terminal);
+std::uint32_t take_output(Terminal terminal, std::span<char> out);
+[[nodiscard]] bool inject(Terminal terminal, std::span<const char> text);
 
 // channels::shown() -> the terminal on the screen (0 before take_screen);
 // QKernel's keyboard driver gives it as the key of every keyboard event.
 // Modules only.
-std::uint32_t shown();
+Terminal shown();
 
 // channels::scroll(lines): the shown terminal's view lines further back
 // (negative: forward, towards its newest line, where it follows what is
