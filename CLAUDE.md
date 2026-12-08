@@ -17,6 +17,7 @@ Reference documentation, read the part you work on:
 | `Docs/Kernel.md` | paging, frames, stacks, system calls, ring 3, the program loader, events, ACPI/APIC, interrupts, CPUID |
 | `Docs/Modules.md` | the module system, the export ABI, every module (`serial`, `channels`, `ata`, `fs`, `pci`, `e1000`, `r8169`, `rtl8139`, `netdev`, `netstack`, `netsockets`, `netterm`, `thermal`, `probe`, `perf`, `testmod`, `startup`, and QKernel's own `events`, `debug`, `programs`, `modules`, `acpi`, `memory`, `uptime`, `cpus`) |
 | `Docs/UserPrograms.md` | every program in `bin`, the runtime, streams, `print` ({fmt}), arguments, `<filesystem>`, the heap |
+| `Docs/SharedLibraries.md` | shared libraries for programs (`lib/*.so`): building them, the C library from the program, how QKernel loads, places, shares and relocates them, constructors, limits |
 | `Docs/SharedCode.md` | NASM conventions; VGA, UART, IDT, BIOS calls, block devices, file systems |
 | `Docs/SMP.md` | the plan for running on every core (starting the APs, per-CPU data, work on all cores) |
 | `Docs/StartingCores.md` | how starting the other cores works, explained from scratch |
@@ -28,6 +29,7 @@ Reference documentation, read the part you work on:
 | `Docs/PosixSockets.md` | the design of BSD sockets for programs in libposix, on top of `netsockets` |
 | `Docs/Partitions.md` | reading MBR and GPT partition tables in `ata`, the partition exports and raw access, their tests (the formats: `Docs/references/MbrAndGpt.md`) |
 | `Docs/RtosLandscape.md` | research: other RTOSes, why adoption is limited, what it means for QOS |
+| `Docs/Ncurses.md` | investigation: what ncurses needs (a terminal emulator in `channels`, raw keyboard input, termios in libposix, the port), text mode and semi-graphical (colours, line drawing) |
 | `Docs/APIC.md`, `Docs/OpenWork.md`, `Docs/FileSys.txt`, `Docs/Memory.txt` | the APIC plan, open work, the file system format, old memory notes |
 
 Skills (`.claude/skills/`): `qos-test` (test a change, debug an exception), `qos-new-module`, `qos-new-program`.

@@ -1,0 +1,122 @@
+# Shared libraries for programs
+
+How a program in ring 3 uses shared libraries (`lib/*.so`): how they are built, how QKernel loads and links them when it loads the program, how one copy of their code is shared by every program that uses them, and how their constructors run. QKernel links but never runs a library's code: that is the program's own `_start`.
+
+Code: `Src/cpp/kernel/linker.cpp`, `qos/kernel/linker.h` (the linker), `Src/cpp/kernel/program.cpp`, `qos/kernel/program.h` (the loader that calls it), `qos/abi/arguments.h` (what the program is told), `Src/user/runtime/crt0.cpp` (the constructors), `cmake/qos-toolchain.cmake`, `cmake/Platform/QOS.cmake`, `cmake/qos-link.sh` (the build). Summaries also in `Kernel.md` (Programs) and `Build.md` (programs with CMake, ports).
+
+## Which libraries there are
+
+| Library | From | Used by |
+|---|---|---|
+| `lib/libsyslog.so` | `Src/user/libraries/syslog/` (QOS's own, `LIBRARIES` in `tools/build_lib.sh`); imports the module `netsockets` | `bin/logger` |
+| `lib/libz.so` | the port `zlib` (`./ports.sh zlib`) | `zexample`, `minigzip`, `libcurl.so` |
+| `lib/libssl.so`, `lib/libcrypto.so` | the port `openssl` | `libcurl.so` |
+| `lib/libcurl.so` | the port `curl` | `test/curl` |
+
+The C library (picolibc), `libposix`, the runtime (`libqosrt`) and libstdc++ are not shared libraries: every program links them statically (see "The C library is the program's").
+
+## The picture
+
+```mermaid
+flowchart TD
+    subgraph BUILD ["Build (host)"]
+        LIBSRC["add_library(NAME SHARED ...)<br/>-fPIC, ld -shared<br/>sysv DT_HASH, -z now, -z relro, -z separate-code<br/>C library left undefined"]
+        PROGSRC["add_executable + target_link_libraries(NAME PRIVATE lib)<br/>-fno-pic, user.ld at 0x400000<br/>qos-link.sh: libc, libposix, libqosrt linked in,<br/>what the libraries use exported in .dynsym"]
+        LIBSRC -->|"lib/NAME.so on the image"| IMG[("qos.img")]
+        PROGSRC -->|"bin/NAME (DT_NEEDED libNAME.so)"| IMG
+    end
+
+    subgraph LOAD ["QKernel, BSP: program::load + linker::link"]
+        L1["map the program's PT_LOADs<br/>parse its PT_DYNAMIC"]
+        L2["each DT_NEEDED with '.so': lib/NAME<br/>breadth first, each path once"]
+        L3{"place of that path<br/>RESIDENT?"}
+        L4["first user: read the file,<br/>give the path its address (for good),<br/>make the snapshot"]
+        L5["map code + read-only pages SHARED<br/>copy writable pages from the templates"]
+        L6["relocate: the libraries, then the program<br/>symbols: program → libraries → module exports"]
+        L7["read-only after relocation (GOT, RELRO)<br/>Library entries at the top of the stack"]
+        L1 --> L2 --> L3
+        L3 -->|"no"| L4 --> L5
+        L3 -->|"yes: users + 1"| L5
+        L5 --> L6 --> L7
+    end
+
+    subgraph RUN ["The program, ring 3 (its AP)"]
+        R1["_start(block): .preinit_array,<br/>each library's init array (dependencies first),<br/>the program's .init_array"]
+        R2["main"]
+        R3["exit: atexit, the program's destructors,<br/>the libraries' fini arrays, last library first"]
+        R1 --> R2 --> R3
+    end
+
+    IMG --> L1
+    L7 -->|"IRET"| R1
+    R3 -->|"EXIT: linker::release<br/>last user frees the snapshot"| FREE(["place UNUSED again<br/>(its address stays)"])
+```
+
+## Building a library
+
+A library is a CMake target: `add_library(NAME SHARED ...)` with the toolchain `cmake/qos-toolchain.cmake` (`CMAKE_SYSTEM_NAME QOS`, platform file `cmake/Platform/QOS.cmake`). For QOS's own libraries that is `Src/user/libraries/NAME/CMakeLists.txt`, in `LIBRARIES` in `tools/build_lib.sh`; `./build.sh NAME` builds it and puts `libNAME.so` into `lib/` (`put_libraries`), and `./build.sh programs` builds the libraries before the programs. A port's libraries are installed into the sysroot (`Output/picolibc/usr/lib`) by `./ports.sh`, and `compile.sh` puts every `*.so` there into `lib/` again.
+
+- **Compiled `-fPIC`** (CMake does that for a `SHARED` target); the programs themselves are `-fno-pic`.
+- **Linked** by `ld` itself: `-m elf_i386 -shared -soname=libNAME.so --hash-style=sysv -z now -z relro -z separate-code -z noexecstack`, with libgcc inside. QKernel looks symbols up through `DT_HASH` (so `sysv`, not GNU hash), binds everything at load (`-z now`: there is no lazy binding), makes `PT_GNU_RELRO` read-only afterwards, and needs code on pages of its own (`separate-code`): a page is either shared code or read-only data or private writable data.
+- **No version in the name**: `libz.so`, not `libz.so.1` (`CMAKE_PLATFORM_NO_VERSIONED_SONAME`): QOS has no symbolic links, and a file name has at most 12 characters. The soname is what the program's `DT_NEEDED` says, and so the file QKernel opens in `lib/`.
+- **The C library stays undefined** in the library (`malloc`, `printf`, `errno`, ...): see below.
+- **Module exports**: a library may import them like a program (`libsyslog.so` links `netsockets`). A module's import library (`Output/libNAME.so`, made by `import_library` in `tools/build_lib.sh`) has the module's bare name as its soname, so the library's `DT_NEEDED` says `netsockets`, without `.so`; `import_library` also puts a link of that name into `Output/imports/`, and the program link has `-rpath-link Output/imports`, so `ld` finds it when it links a program against the library.
+
+A program uses a library as on any system: `target_link_libraries(NAME PRIVATE syslog)` (`-lsyslog`), or `find_package(ZLIB)` / `-lz` for a port.
+
+## The C library is the program's
+
+A library doesn't bring its own C library. Every program links picolibc, `libposix` and `libqosrt` statically, and QKernel binds what a library uses from them to the program's copy: one heap, one `errno`, one `stdout` for the program and all its libraries.
+
+That works because the program's symbols are looked up first (below), and because `ld` exports from the program, in its `.dynsym`, every symbol a shared library on its link line refers to. It only does that for the libraries it reads before the C library, so `cmake/qos-link.sh` (the program link rule) reads the `DT_NEEDED` of every `.so` on the line, at any depth (`libcurl.so` → `libssl.so` → `libcrypto.so`), and puts them all in front of the system libraries, not `--as-needed`; then everything they use from the C library is pulled into the program and exported.
+
+What follows from it: when a library starts using a C function the program didn't have yet, the program must be linked again (`./build.sh` the programs that link it); otherwise the load fails with that symbol as the unresolved import.
+
+A variable defined in a library that the program uses directly (the program is not PIC) gets an `R_386_COPY`: the variable lives in the program's `.bss`, QKernel copies the library's initial (already relocated) value into it, and the library's own references, through its GOT, resolve to the program's copy too, because the program is searched first.
+
+## Loading and linking (QKernel)
+
+`program::load` (on the BSP, in `programs::run`) creates the program's address space, maps its `PT_LOAD` segments and reads them from the file, and then calls `linker::link` while the segments are still writable:
+
+1. **The program's `PT_DYNAMIC`** (every program has one, from `user.ld`; an empty one means no imports): its symbol table, `DT_HASH`, `DT_REL`/`DT_JMPREL` and the `DT_NEEDED` names. `DT_RELA`, `DT_TEXTREL`, `DT_INIT`/`DT_FINI` refuse it.
+2. **The libraries it needs**, breadth first: a `DT_NEEDED` name with `.so` in it is the file `lib/NAME`, read through the module `fs`; each library's own `DT_NEEDED` the same way; a path that is already in this link is not loaded twice. A bare name is a module's import library and loads nothing (its symbols are module exports). At most 16 libraries per program (`arguments::MAX_LIBRARIES`), 16 `DT_NEEDED` per object. A missing file refuses the program: "no library lib/NAME".
+3. **Its place.** Every library path has a place in a table shared by all programs (at most 32 paths, `MAX_PLACES`). The first time a path is loaded since boot it gets an address in the library area `LIBRARY_START`..`LIBRARY_END` (`0xD0000000`..`0xDF700000`: above the heap, below the largest stack, `qos/kernel/program.h`; program segments may not lie in it), handed out one after another and never given back: the same library is at the same address in every program, for as long as QOS runs. A file that grew since it got its address (replaced on the disk with a larger one) is refused until the next boot.
+4. **Its snapshot.** If no program uses the library now (`UNUSED`), this link reads the file (checks: `ET_DYN`, i386, a sysv `DT_HASH`, every `PT_LOAD` on pages of its own, none both writable and executable, at most 4MB, `MAX_LIBRARY_PAGES`) and keeps a snapshot of it: per page a frame, the code and read-only pages themselves, and for each writable page a *template* of its contents before relocation. If other programs use it (`RESIDENT`), the snapshot is there already and the file isn't read: one more user.
+5. **Mapping.** The library's code pages (read + execute) and read-only pages (NX) are mapped `SHARED` from the snapshot: one copy in memory for every program, and `destroy_space` won't free them. Its writable pages are fresh frames of the program's own, copied from the templates (NX).
+6. **Relocation**, the libraries first and the program last (so that an `R_386_COPY` copies a relocated value). Accepted: `R_386_RELATIVE` (add the library's base), `R_386_32`, `R_386_GLOB_DAT`, `R_386_JUMP_SLOT` (the symbol's address), and in the program `R_386_COPY`. Every relocation must land in a writable page of the object's own: since the code and read-only pages are shared, a relocation there would change them for every program, so it is refused (that is why `DT_TEXTREL` is). TLS relocations, `R_386_IRELATIVE` (ifunc: its resolver would have to run in the kernel) and everything else refuse the program.
+7. **Symbols** are resolved in this order: the program (its exported `.dynsym`), then the libraries in the order they were loaded (breadth first), then the module exports for programs (not the `MODULES_ONLY` ones), which resolve to the export's trampoline in the trampoline page at `0xDFF00000` (`INT 0x81`, `Docs/Modules.md`). An undefined weak symbol becomes 0; any other unresolved name refuses the program and is reported ("unresolved import NAME").
+8. **Read-only afterwards**: the program's segments without `PF_W` (the program's GOT is in its read-only segment, `user.ld`) and each library's `PT_GNU_RELRO` (its GOT) lose their write bit (`paging::make_read_only`, which keeps NX). Once the program runs, neither it nor a library can redirect its imports.
+9. **What the program is told**: the libraries' `DT_INIT_ARRAY` and `DT_FINI_ARRAY` (address and count each, already relocated), in dependency order (a library after the ones it needs), as `arguments::Library` entries next to the arguments at the top of the stack (`qos/abi/arguments.h`: `Block::libraries`, `library_count`). The places the program holds are kept in its `Program::libraries`.
+
+If anything fails, nothing stays: the program's space is destroyed with its private pages, and the places it claimed are released.
+
+## Constructors and destructors (the program)
+
+QKernel runs none of a library's code. The program's `_start` (`Src/user/runtime/crt0.cpp`) gets the argument block and runs, front to back: its own `.preinit_array`, then each library's init array in the order the block lists them, then its own `.init_array`; then `main`. At the exit (picolibc's `exit`), after the `atexit` handlers and the program's own destructors, a destructor of priority 101 in the runtime runs the libraries' fini arrays: the last library first, each back to front. `DT_INIT`/`DT_FINI` (the old single functions) and a library's own `DT_PREINIT_ARRAY` are refused: the toolchain doesn't make them.
+
+## When the program ends
+
+`program::free_memory` (on the BSP, once the program no longer runs) destroys its space, which frees its private pages (the libraries' writable copies) but not the `SHARED` ones, and calls `linker::release` with the places it held. Each place's user count goes down; the last user's release sets it `FREEING`, frees the snapshot's frames, and sets it `UNUSED` again. The place keeps its path and address, so the next program that needs the library reads the file again and maps it at the same address. A library on the disk that is replaced while programs use it is therefore only seen once all of them have ended (and only if it isn't larger).
+
+## Several processors
+
+The places are shared by every program and are under their own spin lock (`places_lock`), held only for short updates: finding or adding a path, assigning an address, counting users. A place is `UNUSED`, `LOADING` (one link is making its snapshot; another link that needs it waits, spinning), `RESIDENT` or `FREEING` (being freed; a link that needs it waits). Everything else of a link is on the stack of its call (`Link`). Loading itself still happens on the boot processor only: copying the templates goes through `SCRATCH_PAGE`, which is the BSP's (`qos/kernel/paging.h`). Releasing happens there too (`free_memory`).
+
+## Limits
+
+| What | Limit | Where |
+|---|---|---|
+| libraries per program | 16 | `arguments::MAX_LIBRARIES` |
+| size of a library | 4MB (1024 pages) | `linker::MAX_LIBRARY_PAGES` |
+| different library paths since boot | 32 | `MAX_PLACES` in `linker.cpp` |
+| the library area, all paths together | `0xD0000000`..`0xDF700000` (247MB), never reused | `program::LIBRARY_START`/`END` |
+| `DT_NEEDED` per object, `PT_LOAD` per object, path length | 16, 8, 64 | `linker.cpp` |
+| file names | 12 characters, 25 files in `lib/` | the file system |
+| not supported | TLS, ifunc, `DT_TEXTREL`, `DT_RELA`, `DT_INIT`/`DT_FINI`, lazy binding, GNU hash, `dlopen` | |
+
+## Adding a library
+
+1. `Src/user/libraries/NAME/CMakeLists.txt` with `add_library(NAME SHARED ...)`, its public headers with `target_include_directories(NAME PUBLIC include)`, and the modules it imports with `target_link_libraries(NAME PRIVATE MODULE)`.
+2. Add `NAME` to `LIBRARIES` in `tools/build_lib.sh`, then `./build.sh NAME`.
+3. In the program: `target_link_libraries(PROGRAM PRIVATE NAME)`, then `./build.sh NAME PROGRAM`. Rebuild the programs that link it whenever the library starts using a C function they may not have.
+4. Check: boot it and look for "no library" or "unresolved import" in `serial.log`; `readelf -d Output/PROGRAM.prt` shows its `NEEDED`, `readelf -r` on the library shows its relocation types.

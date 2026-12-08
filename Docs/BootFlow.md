@@ -1,7 +1,7 @@
 # QOS boot flow
 
-How control passes from the BIOS to QKernel and its first program and module.
-See also `Boot.txt`, `Memory.txt` and `FileSys.txt`.
+How control passes from the BIOS to QKernel, its paging (PAE with NX, or classic), the other processors, the modules and the first programs, on cores of their own or shared ones.
+See also `Boot.txt`, `Memory.txt` and `FileSys.txt`; the details of each part are in `Kernel.md` (paging, tasks), `SMP.md`/`StartingCores.md` (the APs) and `Cooperative.md` (shared cores).
 
 ## Stages
 
@@ -19,28 +19,42 @@ flowchart TD
 
     subgraph PM2 ["Protected mode, 32-bit, no paging (stage 1 GDT)"]
         ENT2["<b>Stage 2 entry</b> · corestg2.asm _start<br/>DS/ES/FS/GS = 0x20, SS = 0x10, ESP = 0x98000<br/>copy .rodata/.data to 0x2000, clear .bss"]
-        MAIN2["<b>stage2_main(boot_drive)</b><br/>VGA + IDT<br/>BiosDisk probe, QosFs<br/>QKernel to 0x100000<br/>Hello, TestMod from 0x200000<br/>E820 memory map into BootInfo"]
+        MAIN2["<b>stage2_main(boot_drive)</b><br/>VGA + IDT<br/>BiosDisk probe, QosFs<br/>QKernel to 0x100000<br/>mods/pci, mods/ata, mods/fs from 0x200000<br/>memdisk? E820 memory map into BootInfo"]
         BIOSC[["bios_interrupt<br/>(briefly back to real mode for INT 13h / INT 15h)"]]
     end
 
     ENT2 -->|"CALL stage2_main"| MAIN2
-    MAIN2 <-.->|"INT 13h reads,<br/>INT 15h E820"| BIOSC
+    MAIN2 <-.->|"INT 13h reads and memdisk check,<br/>INT 15h E820"| BIOSC
     MAIN2 -->|"JMP 0x100000<br/>EAX = pointer to BootInfo"| ENTK
 
-    subgraph PMK ["Protected mode, QKernel (own GDT, TSS, IDT, paging)"]
+    subgraph PMK ["QKernel on the BSP (own GDT, TSS, IDT, paging)"]
         ENTK["<b>QKernel entry</b> · qkernel.asm _start<br/>ESP = 0x9FC00, clear .bss"]
-        KMAIN["<b>kernel_main(BootInfo*)</b><br/>copy BootInfo, continue screen<br/>GDT + TSS, IDT, INT 0x80 gate<br/>paging::init (CR0.PG, CR0.WP)<br/>frames from the memory map"]
-        HELLO["<b>Hello</b> · ring 3<br/>program::load: own address space<br/>usermode::run: IRET to 0x400000"]
-        MOD["<b>TestMod</b> · ring 0<br/>module::load at 0xE0800000<br/>module::run: call module_main"]
-        ENDK(["END: halt loop"])
+        KMAIN["<b>kernel_main(BootInfo*)</b><br/>copy BootInfo, continue screen, COM1<br/>GDT + TSSs, IDT, PIC masked, INT 0x80/0x81<br/>paging::init: PAE + NX (or classic)<br/>frames, device memory, memdisk window"]
+        DEV["APIC, LAPIC timer 100 Hz, <b>STI</b><br/>keyboard (IRQ 1)<br/>smp: start the APs"]
+        MODS["QKernel's own modules' exports<br/>install mods/pci, ata, fs (from memory)<br/>then every other file of mods/ (through fs)<br/>channels' terminals take the screen"]
+        START["<b>startup::run</b> · mods/startup<br/>2 cores: cpus::share(1)<br/>programs::run for each boot program"]
+        ENDK(["END: sti; hlt, forever<br/>(the BSP serves interrupts)"])
+    end
+
+    subgraph APS ["QKernel on each AP"]
+        TRAMP["<b>ap_start.asm</b> at 0x8000<br/>real mode → PE → CR4.PAE, EFER.NXE<br/>CR3, CR0.PG + WP"]
+        SERVE["<b>ap_main</b> → cpu::serve<br/>waits (hlt) for work"]
+        OWN["<b>own core</b>: usermode::run<br/>one program in ring 3"]
+        SHARED["<b>shared core</b>: tasks::serve_shared<br/>programs as tasks, round robin,<br/>until each yields or rests"]
     end
 
     ENTK -->|"CALL kernel_main"| KMAIN
-    KMAIN -->|"run Hello"| HELLO
-    HELLO -->|"INT 0x80 EXIT<br/>run() returns the code"| KMAIN
-    KMAIN -->|"run TestMod"| MOD
-    MOD -->|"return value"| KMAIN
-    KMAIN -->|"return"| ENDK
+    KMAIN --> DEV
+    DEV -->|"INIT + STARTUP IPIs,<br/>ApStartBlock at 0x8F00"| TRAMP
+    TRAMP --> SERVE
+    DEV --> MODS
+    MODS -->|"direct call of the export"| START
+    START -.->|"cpu::run_on (a free AP)"| OWN
+    START -.->|"cpus::share: run_on(serve_shared)<br/>tasks::add (Sharing::ALLOWED)"| SHARED
+    SERVE --> OWN
+    SERVE --> SHARED
+    OWN -->|"EXIT: back to serve"| SERVE
+    START -->|"return to kernel_main,<br/>print the clock, return"| ENDK
 
     %% failures
     BOOT -.->|"QCore not found"| FAIL0(["halt"])
@@ -57,15 +71,18 @@ stateDiagram-v2
     [*] --> RealMode: BIOS
     RealMode: Real mode<br/>boot sector, stage 1
     PM: Protected mode<br/>stage 2, no paging<br/>GDT at 0x0500
-    Paged: Protected mode + paging<br/>QKernel, own GDT/TSS/IDT
-    Ring3: Ring 3<br/>Hello, own address space
+    Paged: Protected mode + paging<br/>QKernel, own GDT/TSS/IDT<br/>PAE + NX (default) or classic
+    Ring3: Ring 3<br/>a program, own address space<br/>IF = 1
+    ApReal: AP in real mode<br/>0x8000 trampoline
 
     RealMode --> PM: CR0.PE + far JMP 0x08 (stage 1)
     PM --> RealMode: bios_interrupt (INT 13h / 15h)
     RealMode --> PM: back from bios_interrupt
     PM --> Paged: JMP 0x100000, then paging init
-    Paged --> Ring3: usermode run (IRET, CS 0x1B)
-    Ring3 --> Paged: INT 0x80 (EXIT) or exception
+    Paged --> ApReal: STARTUP IPI (each AP)
+    ApReal --> Paged: CR0.PE, CR4/EFER from the BSP, CR3, CR0.PG
+    Paged --> Ring3: usermode run (IRET, CS 0x1B), on an AP only
+    Ring3 --> Paged: INT 0x80/0x81, interrupt or exception
 ```
 
 ## What is handed over
@@ -75,18 +92,24 @@ stateDiagram-v2
 | BIOS → boot sector | loads sector 1 to `0x7C00` | `DL` = boot drive |
 | Boot sector → stage 1 | `JMP 0x0600` | `DL` = boot drive |
 | Stage 1 → stage 2 | far `JMP 0x0008:0x0A00` after `CR0.PE` | `DL` = boot drive; GDT at `0x0500`; A20 on |
-| Stage 2 → QKernel | `JMP 0x100000` | `EAX` = `qos::BootInfo *` (drive, VGA cursor/colour, E820 map, boot files) |
-| QKernel → Hello | `IRET` to ring 3 | own page directory, user stack below `0xDFF00000` |
-| Hello → QKernel | `INT 0x80`, `EAX` = `EXIT` | `EBX` = exit code |
-| QKernel → TestMod | `call module_main` in ring 0 | return value in `EAX` |
-
+| Stage 2 → QKernel | `JMP 0x100000` | `EAX` = `qos::BootInfo *` (drive, VGA cursor/colour, E820 map, the boot files `mods/pci`/`ata`/`fs`, the memdisk image's address and sectors) |
+| QKernel (BSP) → an AP | INIT + STARTUP IPIs, vector `0x08` | `ApStartBlock` at `0x8F00`: GDTR, CR3 (the kernel's space: classic the directory, PAE the PDPT), stack top, CPU number, `CR4` bits (`CR4.PAE`), `EFER` bits (`EFER.NXE` when NX is on) |
+| QKernel → its modules | `init(Environment)`, then exports called directly in ring 0 | `module_api::Environment`: the boot files, the serial port's lock, the memdisk image mapped at `0xE3000000` and its sectors |
+| QKernel → `startup` | `startup::run()`, looked up by its mangled name | (none); it calls `cpus::share` and `programs::run` |
+| `programs::run` → an AP | `cpu::run_on` (a core of its own) or `tasks::add` (a shared core) | the loaded program (own address space, stack, arguments) |
+| AP → a program | `IRET` to ring 3, `EFLAGS.IF` = 1 | own address space, user stack below `0xDFF00000` |
+| program → QKernel | `INT 0x80` (system calls: `EXIT`, `YIELD`, ...) or `INT 0x81` (module exports) | `EAX` = call, `EBX`... = arguments; on `EXIT` the AP frees the core, the BSP frees the memory |
 
 ## Details
 
 1. `boot.asm` first makes CS:IP `0000:7Cxx` (a far jump: some BIOSes start it as `07C0:0000`) and sets DS and ES to 0 (SeaBIOS leaves them 0, AMI's Aptio on a real machine didn't, and the boot drive was then stored and read through different segments: "Error Copying Sector..."), puts the stack at `0x9000:0000` and reads sector 3 (the root table) to `0000:0600`. It searches the table for a 12-byte name `QCore` with attribute `0xFF`, loads that entry's sectors (stage 1 only) to `0000:0600` and jumps there, with the boot drive in `DL`.
-2. `corefile.asm` saves the boot drive, prints the kernel ID, and loads the file `QCore2` (stage 2) to `OFFSET_STAGE2` (`0x0A00`) with `LOAD_FILE` (`Src/include/file.inc`). That re-reads the root table to `OFFSET_ROOTBUF` (`0x7E00`), searches it by name and attribute, and reads the file's sectors; if it fails, stage 1 prints "QCore2 not found or unreadable" and halts. Then it reads CMOS, detects the CPU (a 386 by the flags, then an i686: CPUID with `cmov`, otherwise "Needs an i686 CPU" and halt), prints the CPUID vendor string, and enables A20 (`Src/include/A20.inc`, as Linux does: nothing if it is on already, which most firmware leaves it; else the BIOS, INT 15h AX=2401h; else the keyboard controller, D1h/DFh; else port 92h bit 1, never bit 0; each step checked by comparing `0000:0500` with `FFFF:0510`). It copies the GDT from `coregdt.inc` to `OFFSET_GDT` (`0x0500`). It then loads the boot drive into `DL` (stage 2 receives it there), patches the operand of the far `JMP` at `GDT_INSTALL_END` at runtime to `0x0008:OFFSET_STAGE2`, sets CR0.PE and jumps. Stage 1 and stage 2 don't use paging; QKernel turns it on.
-3. Stage 2 starts at `_start` in `corestg2.asm` (the linker script puts its `.entry` section first, at `0x0A00`). It loads DS, ES, FS and GS with the flat data selector `0x20`, SS with the stack selector `0x10`, and sets ESP to `0x98000`, well below the BIOS's extended data area at the top of conventional memory and below memdisk, which puts its code there too and must keep working while stage 2 calls the BIOS (QKernel later puts its own stack at `0x9FC00`: by then nothing needs either). It then acts as a small loader: it copies `.rodata` and `.data` from where the boot sector loaded them (right after `.text`) to their run addresses, and clears `.bss`. Then it calls `stage2_main(boot_drive)` (`Src/cpp/stage2/stage2_main.cpp`, boot drive from `DL`). That initialises VGA and its IDT, probes the boot disk through the BIOS (`BiosDisk`) and loads the file `QKernel` through `QosFs` to `0x100000` and the modules it takes to read the disk, `mods/pci`, `mods/ata` and `mods/fs` (`pci` because `ata` finds AHCI controllers through it; `load_boot_file`; QKernel loads every other module and every program itself, through those two), one after another from `FILES_ADDRESS` (`0x200000`), each on a new page, recorded in `BootInfo::files` (name, address, size), then jumps to QKernel with `EAX` = pointer to a `qos::BootInfo` (`qos/abi/boot_info.h`: magic, size, boot drive, VGA cursor and colour, and the physical memory map; it lives in stage 2's `.bss`). Just before the jump, stage 2 reads the memory map with BIOS `INT 15h, EAX=E820h` (one 20-byte range per call: 64-bit base, 64-bit length, 32-bit type; up to 32 ranges), letting the BIOS write straight into `BootInfo::memory_map`. Before jumping it reads the memory map. If anything fails, it prints why and returns, and the CPU halts in stage 2's `END`.
-4. QKernel starts at `_start` in `qkernel.asm` (at `0x100000`): it sets ESP to `0x9FC00` (stage 2's stack is no longer needed), clears its `.bss` and calls `kernel_main(const BootInfo *)` (`Src/cpp/kernel/kernel_main.cpp`). That copies the boot info, continues the screen where stage 2 stopped, installs its own GDT and TSS and its own IDT, turns paging on (`qos::paging::init()`), sets up the frame allocator, prints its status, loads `testmod` into the module area, checks it and registers its exports (`qos::module`, `qos::symbols`), then loads `ls` into its own address space and runs it in ring 3 (`qos::program`). Boot files are looked up by name in `BootInfo::files`. QKernel is linked to run where it's loaded (`Src/Root/qkernel.ld`), so nothing is copied. `qkernel.ld` gives it three page-aligned segments: code (`.text`, R+X), read-only data (`.rodata`, R) and data (`.data` + `.bss`, R+W). The padding up to each page boundary is part of the file, which is why QKernel is about 8KB. Interrupts are off until the LAPIC timer starts (`Docs/APIC.md` milestone 4); from then on the kernel runs with IF = 1, programs with IF = 0. The 8259 PIC is remapped early in `kernel_main` (IRQ 0–15 to vectors `0x20`–`0x2F`, instead of the BIOS mapping on 8–15, on top of the CPU exceptions) and fully masked (`qos::pic`, see `Kernel.md`, Hardware interrupts).
+2. `corefile.asm` saves the boot drive, prints the kernel ID, and loads the file `QCore2` (stage 2) to `OFFSET_STAGE2` (`0x0A00`) with `LOAD_FILE` (`Src/include/file.inc`). That re-reads the root table to `OFFSET_ROOTBUF` (`0x7E00`), searches it by name and attribute, and reads the file's sectors; if it fails, stage 1 prints "QCore2 not found or unreadable" and halts. Then it reads CMOS, detects the CPU (a 386 by the flags, then an i686: CPUID with `cmov`, otherwise "Needs an i686 CPU" and halt), prints the CPUID vendor string, and enables A20 (`Src/include/A20.inc`, as Linux does: nothing if it is on already, which most firmware leaves it; else the BIOS, INT 15h AX=2401h; else the keyboard controller, D1h/DFh; else port 92h bit 1, never bit 0; each step checked by comparing `0000:0500` with `FFFF:0510`). It copies the GDT from `coregdt.inc` to `OFFSET_GDT` (`0x0500`). It then loads the boot drive into `DL` (stage 2 receives it there), patches the operand of the far `JMP` at `GDT_INSTALL_END` at runtime to `0x0008:OFFSET_STAGE2`, sets CR0.PE and jumps. Stage 1 and stage 2 don't use paging; QKernel turns it on. Nothing before QKernel checks for PAE or NX (stage 1 only asks for an i686): see 5.
+3. Stage 2 starts at `_start` in `corestg2.asm` (the linker script puts its `.entry` section first, at `0x0A00`). It loads DS, ES, FS and GS with the flat data selector `0x20`, SS with the stack selector `0x10`, and sets ESP to `0x98000`, well below the BIOS's extended data area at the top of conventional memory and below memdisk, which puts its code there too and must keep working while stage 2 calls the BIOS (QKernel later puts its own stack at `0x9FC00`: by then nothing needs either). It then acts as a small loader: it copies `.rodata` and `.data` from where the boot sector loaded them (right after `.text`) to their run addresses, and clears `.bss`. Then it calls `stage2_main(boot_drive)` (`Src/cpp/stage2/stage2_main.cpp`, boot drive from `DL`). That initialises VGA and its IDT, probes the boot disk through the BIOS (`BiosDisk`) and loads the file `QKernel` through `QosFs` to `0x100000` and the modules it takes to read the disk, `mods/pci`, `mods/ata` and `mods/fs` (`pci` because `ata` finds AHCI controllers through it; `load_boot_file`; QKernel loads every other module and every program itself, through those), one after another from `FILES_ADDRESS` (`0x200000`), each on a new page, recorded in `BootInfo::files` (name, address, size). It asks whether the boot drive is memdisk's (`find_ram_disk`: INT 13h AH=08h with "MEMDISK?"; GRUB starts it with `linux16`, `Docs/Running.md`) and if so records the image's physical address and size in `BootInfo::ram_disk_address`/`ram_disk_sectors` (0 for a real disk). Just before the jump, stage 2 reads the memory map with BIOS `INT 15h, EAX=E820h` (one 20-byte range per call: 64-bit base, 64-bit length, 32-bit type; up to 32 ranges), letting the BIOS write straight into `BootInfo::memory_map`. It then jumps to QKernel with `EAX` = pointer to the `qos::BootInfo` (`qos/abi/boot_info.h`: magic, size, boot drive, VGA cursor and colour, the memory map, the boot files and the memdisk image; it lives in stage 2's `.bss`). If anything fails, it prints why and returns, and the CPU halts in stage 2's `END`.
+4. QKernel starts at `_start` in `qkernel.asm` (at `0x100000`): it sets ESP to `0x9FC00` (stage 2's stack is no longer needed), clears its `.bss` and calls `kernel_main(const BootInfo *)` (`Src/cpp/kernel/kernel_main.cpp`). QKernel is linked to run where it's loaded (`Src/Root/qkernel.ld`), so nothing is copied; `qkernel.ld` gives it three page-aligned segments: code (`.text`, R+X), read-only data (`.rodata`, R) and data (`.data` + `.bss`, R+W), and checks that `.bss` ends below the boot files at 2MB. `kernel_main` copies the boot info (stage 2's memory may be reused), continues the screen where stage 2 stopped and the serial output on COM1, then in this order: its own GDT and the TSSs (`qos::gdt`), its IDT, the 8259 PIC remapped (IRQ 0–15 to vectors `0x20`–`0x2F`, instead of the BIOS mapping on 8–15, on top of the CPU exceptions) and fully masked (`qos::pic`, see `Kernel.md`, Hardware interrupts), the IRQ table, the system call gates (`INT 0x80`, `0x81`, DPL 3), the symbol table, **paging** (5), the frame allocator from the memory map (it keeps QKernel, the boot files and the memdisk image in use) and the device memory area; a memdisk image is mapped at `RAM_DISK_START` (`0xE3000000`, NX) for the module `fs`. It prints its status lines: where QKernel is, the boot drive, `CPU: PAE yes/no, NX yes/no; paging PAE with NX` (or `PAE without NX`, `classic`), the GDT/TSS, the read-only range and the memory. Then the clock, the APIC (`Docs/APIC.md`): the local APIC enabled and self-tested, the LAPIC timer at 100 Hz, and **`sti`**: from here on the kernel runs with IF = 1 (system calls, module calls and handlers run with IF = 0); the keyboard on IRQ 1 through the I/O APIC; then the APs (6). After that QKernel registers the exports of its own modules (`events`, `debug`, `programs`, `modules`, `acpi`, `memory`, `uptime`, `cpus`) and installs the modules (7), and starts the programs through `startup` (8). When `startup::run` returns, `kernel_main` prints the timer ticks and the clock and returns into `qkernel.asm`'s `END`: `sti; hlt` forever, so the BSP keeps serving interrupts (timer, keyboard, its work for the APs) but never runs a program.
+5. **Paging** (`qos::paging::init`, `Src/cpp/kernel/paging.cpp`; details in `Kernel.md`): chosen when QKernel is built: PAE by default (`-DQOS_PAE` from `tools/cxxflags.sh`), classic with `QOS_PAE=0` in front of `./compile.sh` or `./build.sh kernel`. With PAE, `init()` first asks CPUID for NX (leaf `0x80000001`, EDX bit 20) and, if it is there, sets `EFER.NXE` (MSR `0xC0000080`) before any entry has bit 63 (without NXE it is a reserved bit and gives `#PF`); `paging::no_execute()` says afterwards whether it did. Paging is still off, so the tables' addresses are physical: it fills the tables of the first 4MB (`KERNEL_LOW_END`) 1:1, with QKernel's `.text`/`.rodata` pages present but not writable and QKernel's data pages (`.rodata` to the end of `.bss`) NX; the rest of low memory stays executable (the AP trampoline runs at `0x8000`). It puts the kernel area's static page tables (`0xE0000000`..`0xE7000000`) into the directories, so every address space can share them by copying the entries, and the recursive entries (classic: entry 1023 to the directory; PAE: entries 508..511 of directory 3 to directories 0..3), with PAE also the 4-entry PDPT. Then, in one `asm` block: `CR4 |= CR4.PAE` (0 for classic), `CR3` = the kernel's space (the PDPT with PAE, the directory otherwise), `CR0 |= PG | WP`. `CR0.WP` makes ring 0 respect read-only pages too. The PAE build doesn't check for PAE before it sets `CR4.PAE`: on a CPU without it that `mov cr4` faults; a CPU with PAE but no NX boots with "paging PAE without NX" (`NO_EXECUTE` is then ignored).
+6. **The APs** (`qos::smp::start_application_processors`, `Src/cpp/kernel/smp.cpp`; `Docs/SMP.md`, `Docs/StartingCores.md`): the BSP finds the other cores in the ACPI MADT, copies the trampoline (`Src/Root/ap_start.asm`, embedded in QKernel as `ap_start_code`) to `0x8000` and wakes them one at a time with INIT and STARTUP IPIs (vector `0x08`, so the AP starts at `0x0800:0000`), filling in the `ApStartBlock` at `0x8F00` before each: QKernel's GDTR, the kernel's CR3, the stack the BSP prepared for it, its CPU number, and `paging::cr4_bits()`/`efer_bits()`. The AP goes from real mode to protected mode with QKernel's GDT, ORs those bits into `CR4` and (if any) `EFER`, so its paging works with the BSP's PAE tables and NX bits, loads `CR3`, sets `CR0.PG` and `CR0.WP`, switches to its stack and calls `ap_main(cpu)`. That loads the IDT and its own TSS (`0x30 + 8 * cpu`: each core needs its own `ESP0`), enables its local APIC, checks that `cpu::current()` finds its entry, and enters `cpu::serve`: it halts until the BSP gives it work (`cpu::run_on`). The BSP prints how many arrived; an AP that doesn't is reported with how far it got.
+7. **Modules** (`install_modules`; `Docs/Modules.md`): first the boot files stage 2 loaded (`mods/pci`, `mods/ata`, `mods/fs`, from memory), then every other regular file of `mods/` on the disk, read through `fs` (on IDE or AHCI through `ata`, or from the memdisk image). Each is loaded into the module area (`0xE0800000`, code R+X, everything else NX), its `init(Environment)` runs, and its exports are registered; a module that imports from one not installed yet is tried again in the next round, until a round installs nothing more. Then the module `channels`' terminals take over the screen (`screen::attach_terminals`) and QKernel prints the disks `ata` found. Without `fs` QKernel says so and loads nothing from the disk.
+8. **Programs** (`run_startup`): QKernel looks up the export `startup::run` of `mods/startup` and calls it directly in ring 0; without it there are no programs. `startup::run` first decides whether to share a core: on a machine with exactly one AP (two cores, as the AMD E-350) it calls `cpus::share(1)` (`SHARE_SINGLE_AP`), which hands that AP `tasks::serve_shared` for good (`Docs/Cooperative.md`). Then it starts the boot programs with `programs::run` (`Src/cpp/kernel/run_program.cpp`), each with a terminal: `test/probed`, `bin/motd`, `bin/ls`, `bin/typing`, `bin/lspci`, `bin/lua -i` (twice), `bin/nettermd` and `test/tasklist` (`DONT_RUN` or `WAIT` when no core is free). For each, the BSP claims a core (`cpu::claim_idle`: an idle AP of its own; a shared core only takes programs with `Sharing::ALLOWED`), loads the program into a new address space (`program::load`, its libraries linked; `Kernel.md`, Programs), and hands it over: to a core of its own with `cpu::run_on(core, run_on_this_core, ...)`, to a shared core with `tasks::add` (a task with its own base and kernel stack). On the AP, `usermode::run` enters ring 3 with `IRET` (CS `0x1B`, EFLAGS.IF = 1); on a shared core `serve_shared` switches between its tasks round robin, each running until it yields (`YIELD`), rests (`EVENT_WAIT`, `YIELD` with a time) or ends, and naps the core when all of them rest. On a two-core machine without sharing only one program runs at a time; with one core (`SMP=1`) no program runs. When a program ends, its AP announces it and goes back to `cpu::serve` (or the task goes from the shared core); the BSP frees its memory.
 
 ### GDT selectors
 
@@ -97,7 +120,7 @@ GDT selectors (deliberately not a flat model):
 - `0x20`: read/write data, base 0, 4GB. Kernel data has to use a base-0 segment because the linker places everything at linear addresses.
 - `0x28` / `0x30`: 16-bit code / data, base 0, limit 64KB. Only `bios_interrupt` uses them, on its way back to real mode.
 
-That is stage 1's GDT (at `0x500`), used by stages 1 and 2. QKernel loads its own (`Src/cpp/kernel/gdt.cpp`, `qos/kernel/gdt.h`, in its `.data`): `0x08` kernel code, `0x10` kernel stack and `0x20` kernel data as above, plus `0x18` user code and `0x28` user data (DPL 3, base 0, 4GB; flat, because paging's user bit does the protection; use them with RPL 3, i.e. `0x1B`/`0x2B`) and `0x30` its TSS. The TSS is only used for `SS0:ESP0`, the kernel stack the CPU switches to when ring 3 is interrupted (`qos::gdt::set_kernel_stack`); there is no I/O permission bitmap. GDT and TSS must be in writable memory: the CPU sets accessed and busy bits in them.
+That is stage 1's GDT (at `0x500`), used by stages 1 and 2. QKernel loads its own (`Src/cpp/kernel/gdt.cpp`, `qos/kernel/gdt.h`, in its `.data`): `0x08` kernel code, `0x10` kernel stack and `0x20` kernel data as above, plus `0x18` user code and `0x28` user data (DPL 3, base 0, 4GB; flat, because paging's user bit does the protection; use them with RPL 3, i.e. `0x1B`/`0x2B`) and from `0x30` one TSS per processor (`0x30` the BSP's, `0x38` CPU 1's, ..., `TSS_COUNT` = 8). A TSS is only used for `SS0:ESP0`, the kernel stack the CPU switches to when ring 3 is interrupted (`qos::gdt::set_kernel_stack`; on a shared core it changes with each task); there is no I/O permission bitmap. GDT and TSSs must be in writable memory: the CPU sets accessed and busy bits in them.
 
 ### Stage 2 sections
 
@@ -113,13 +136,14 @@ Memory used at runtime:
 - `0x0500`: GDT (`OFFSET_GDT`).
 - `0x0600`–`0x09FF`: stage 1 (`QCore`); `0x0A00`–`0x11FF`: stage 2 (`QCore2`) as loaded. Don't put tables in that range: the GDT used to live at `0x0C00` and overwrote stage 2.
 - `0x2000`: stage 2 `.rodata`, then `.data`.
-- `0x3000`: stage 2 `.bss`, including the IDT (a C++ array of 32 gates) and BiosDisk's 9KB read buffer. `OFFSET_IDT` (`0x8000`) in `globals.inc` is no longer used.
+- `0x3000`: stage 2 `.bss`, including the IDT (a C++ array of 32 gates), BiosDisk's 9KB read buffer and the `BootInfo`. `OFFSET_IDT` (`0x8000`) in `globals.inc` is no longer used.
 - `0x7E00`: root directory buffer used by `LOAD_FILE` in stage 1 (`OFFSET_ROOTBUF`).
-- `0x8000`-`0x8FFF`: once QKernel runs, the AP startup trampoline (`Src/Root/ap_start.asm`, copied there by `qos::smp`) and its parameter block at `0x8F00` (`Docs/SMP.md`).
-- `0xE0000000`..`0xE1000000`: the kernel area, the same in every address space: kernel stacks (`0xE0000000`), ring 0 modules (`0xE0800000`), then the I/O APIC and local APIC register pages and the scratch page (the last three pages).
-- `0x100000`: QKernel: `.text` from `0x100000`, `.rodata` from `0x101000`, `.data` from `0x102000`, then `.bss` with the page directory, the first page table and the 128KB frame usage table (up to about `0x126000`). Physical memory above that is handed out by `qos::frames`. With paging on, only the first 4MB is mapped.
-- `0x200000`..`0x400000`: the boot files stage 2 loaded (`mods/pci`, `mods/ata`, `mods/fs`) (`FILES_ADDRESS`, each on a new page), kept in use by the frame allocator.
-- `0x98000` and down: stage 2's stack; `0x9FC00` and down: QKernel's (the boot processor's).
+- `0x8000`-`0x8FFF`: once QKernel runs, the AP startup trampoline (`Src/Root/ap_start.asm`, copied there by `qos::smp`) and its parameter block `ApStartBlock` at `0x8F00` (`Docs/SMP.md`). It stays executable (no NX on low memory outside QKernel).
+- `0x98000` and down: stage 2's stack; `0x9FC00` and down: QKernel's (the boot processor's). The APs' stacks are in the kernel area.
+- `0x100000`: QKernel, linked there, in page-aligned segments: `.text` from `0x100000`, then `.rodata`, `.data` and `.bss` (at the time of writing `.rodata` at `0x10C000`, `.data` at `0x10F000`, `.bss` `0x110000`..`0x1C1000`: check `Output/qkernel.map`). `.bss` holds the kernel's page directories (PAE: four and the PDPT), the page tables of the first 4MB and of the kernel area (static: 28 tables, PAE 56), the 128KB frame usage table, 128KB file buffers (`files`, `linker`) and the like. It must end below 2MB (`qkernel.ld` checks); the file itself at most 1MB.
+- `0x200000`..`0x400000`: the boot files stage 2 loaded (`mods/pci`, `mods/ata`, `mods/fs`) (`FILES_ADDRESS`, each on a new page), kept in use by the frame allocator. Physical memory not in use is handed out by `qos::frames`.
+- The memdisk image (when booted through memdisk): where memdisk put it (`BootInfo::ram_disk_address`); kept in use by the frame allocator, mapped at `0xE3000000`.
+- Linear, the same in every address space: the first 4MB 1:1; `0xE0000000`..`0xE7000000`, the kernel area: kernel stacks (`0xE0000000`), ring 0 modules (`0xE0800000`), the I/O APIC and local APIC register pages and the scratch page (`0xE0FFD000`..`0xE1000000`), the kernel heap (`0xE1000000`), the memdisk image (`0xE3000000`), devices' memory for modules (`0xE5000000`); the recursive mapping at the top (classic `0xFFC00000`, PAE `0xFF800000`). Programs use `0x400000`..`0xE0000000` of their own space. Everything else is not present.
 
 `ADDR_CLIPBOARD` (`0x90000`) is at the bottom of the stack's range; a deep stack would overwrite it. The unused `ADDR_VSCREENS` (`0xE00`), `ADDR_MOUNTS` (`0xF00`) and `ADDR_PROCESSES` (`0x1000`) in `globals.inc` point inside QCore. Move them before using them.
 
