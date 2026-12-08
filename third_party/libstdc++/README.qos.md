@@ -13,8 +13,8 @@ such as picolibc, unchanged from gcc 16.2.0's `libstdc++-v3/config/`:
 | `bits/ctype_base.h`, `bits/ctype_inline.h`, `bits/os_defines.h` | `os/newlib/` |
 | `bits/error_constants.h` | `os/generic/` |
 
-GPL 3 with the GCC Runtime Library Exception (`COPYING.RUNTIME`), like the
-rest of libstdc++. Programs find them ahead of gcc's own (the standard
+GPL 3 (`COPYING3`) with the GCC Runtime Library Exception (`COPYING.RUNTIME`),
+like the rest of libstdc++. Programs find them ahead of gcc's own (the standard
 include directories of cmake/qos-toolchain.cmake, `PROGRAM_INCLUDES` in
 tools/build_lib.sh), after Src/user/include, which adjusts `bits/c++config.h`
 and picks the single-threaded `bits/gthr-default.h`.

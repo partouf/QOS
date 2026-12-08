@@ -87,6 +87,8 @@ part: `BootFlow.md`, `DiskImage.md`, `Kernel.md`, `Modules.md`,
 
 ## License
 
-QOS is licensed under the GNU General Public License, version 2: see
-`LICENSE`. The code in `third_party/` ({fmt}, picolibc, libstdc++'s
-headers) and the ports that `ports.sh` downloads keep their own licenses.
+QOS is Copyright (C) 2004-2026 Partouf, licensed under the GNU General
+Public License, version 2 or (at your option) any later version
+(`GPL-2.0-or-later`): see `LICENSE`. The code in `third_party/` ({fmt},
+picolibc, libstdc++'s headers, sajson) and the ports that `ports.sh`
+downloads keep their own licenses.
