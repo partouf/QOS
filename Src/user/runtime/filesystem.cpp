@@ -35,6 +35,8 @@ file_status status(const path &p)
 	// fs's links (proc/self/exe, Docs/FsLayers.md) as what they are: not
 	// followed here, as symlink_status would
 	case ::fs::Type::LINK: return file_status{file_type::symlink, perms::all};
+	case ::fs::Type::DEVICE: return file_status{file_type::character, perms::owner_read | perms::owner_write
+		| perms::group_read | perms::group_write | perms::others_read | perms::others_write};
 	case ::fs::Type::NOT_FOUND: return file_status{file_type::not_found};
 	}
 	return file_status{file_type::unknown};

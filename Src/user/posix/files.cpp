@@ -45,6 +45,7 @@ struct File {
 	bool can_read;
 	bool can_write;
 	bool append;	// every write at the end
+	bool is_device;	// fs::Type::DEVICE (/dev/null): no size, no end to seek to
 	std::uint32_t position;
 	std::uint32_t path_length;
 	char path[MAX_PATH];
@@ -85,6 +86,10 @@ int fill_status(const fs::Entry &entry, struct stat *status)
 		| (is_executable ? S_IXUSR | S_IXGRP | S_IXOTH : 0);
 	if (entry.type == fs::Type::LINK) {
 		status->st_mode = S_IFLNK | S_IRWXU | S_IRWXG | S_IRWXO;	// as Linux shows links; size: the target's length
+	}
+	if (entry.type == fs::Type::DEVICE) {
+		status->st_mode = S_IFCHR | S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH;	// as /dev/null on Linux
+		status->st_blksize = FILE_BLOCK_SIZE;
 	}
 	status->st_size = entry.size == fs::NO_SIZE ? 0 : entry.size;
 	status->st_nlink = 1;
@@ -162,7 +167,7 @@ ssize_t file_write(const int fd, const std::span<const char> from)
 	if (!file.can_write) {
 		return descriptors::failed(EBADF);
 	}
-	if (file.append) {
+	if (file.append && !file.is_device) {
 		const auto size = fs::size(file.path_view());
 		if (size == fs::NO_SIZE) {
 			return descriptors::failed(EIO);
@@ -196,6 +201,9 @@ off_t file_seek(const int fd, const off_t offset, const int whence)
 		base = file.position;
 		break;
 	case SEEK_END: {
+		if (file.is_device) {
+			break;	// a device has no end: as from its start
+		}
 		const auto size = fs::size(file.path_view());
 		if (size == fs::NO_SIZE) {
 			return descriptors::failed(EIO);
@@ -290,7 +298,8 @@ int open(const char *path, const int flags, ...)
 	if (type == fs::Type::DIRECTORY) {
 		return descriptors::failed(EISDIR);
 	}
-	const bool exists = type == fs::Type::REGULAR;
+	const bool is_device = type == fs::Type::DEVICE;	// /dev/null: never made, never truncated
+	const bool exists = type == fs::Type::REGULAR || is_device;
 	if (!exists && (flags & O_CREAT) == 0) {
 		return descriptors::failed(ENOENT);
 	}
@@ -302,7 +311,7 @@ int open(const char *path, const int flags, ...)
 		return fd;
 	}
 	// O_TRUNC: fs can't truncate, so the file is made anew
-	const bool truncate = exists && can_write && (flags & O_TRUNC) != 0;
+	const bool truncate = exists && !is_device && can_write && (flags & O_TRUNC) != 0;
 	if ((truncate && !fs::remove(name)) || ((!exists || truncate) && !fs::create(name))) {
 		descriptors::release(fd);
 		return descriptors::failed(EACCES);
@@ -312,6 +321,7 @@ int open(const char *path, const int flags, ...)
 	file.can_read = access == O_RDONLY || access == O_RDWR;
 	file.can_write = can_write;
 	file.append = (flags & O_APPEND) != 0;
+	file.is_device = is_device;
 	for (std::size_t i = 0; i < name.size(); ++i) {
 		file.path[i] = name[i];
 	}

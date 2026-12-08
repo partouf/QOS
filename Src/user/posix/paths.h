@@ -9,7 +9,7 @@ namespace qos::posix::paths {
 // A POSIX path as fs takes it: without its leading '/'s ("/etc/x" is
 // "etc/x"; there is no working directory). The first call mounts the
 // layers every POSIX program gets (Docs/FsLayers.md): tmp in memory, proc
-// (the program: proc/self/exe).
+// (the program: proc/self/exe), dev (devices: null, zero, urandom, random).
 std::string_view fs_path(std::string_view path);
 
 // Links followed at most this often for one path (then ELOOP)

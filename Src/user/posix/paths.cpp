@@ -14,12 +14,13 @@ namespace qos::posix::paths::detail {
 bool is_mounted = false;
 
 // Docs/FsLayers.md: /tmp, files in memory, the program's own; /proc, the
-// program itself (proc/self/exe)
+// program itself (proc/self/exe); /dev, the devices (null, zero, urandom)
 void mount_layers()
 {
 	is_mounted = true;
 	fs::mount("tmp", fs::Layer::MEMORY);
 	fs::mount("proc", fs::Layer::PROGRAM);
+	fs::mount("dev", fs::Layer::DEVICES);
 }
 
 } // namespace qos::posix::paths::detail

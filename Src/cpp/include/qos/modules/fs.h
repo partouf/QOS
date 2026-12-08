@@ -32,6 +32,9 @@ enum class Type : std::uint32_t {
 	LINK = 3,	// a name for another path (fs::target); only in layers:
 			// the disk's file systems have none. fs doesn't follow
 			// links (libposix does: open, stat)
+	DEVICE = 4,	// not stored: reading and writing do what it is (/dev/
+			// null, zero, urandom); offsets don't matter; size 0,
+			// fs::size gives NO_SIZE. Only in layers
 };
 
 constexpr std::uint32_t NO_SIZE = 0xFFFFFFFF;
@@ -135,6 +138,12 @@ enum class Layer : std::uint32_t {
 	PROGRAM = 2,	// the program itself, as links (/proc): directory
 			// "self", in it "exe", a link to the program's file
 			// ("/bin/ls"); nothing can be written
+	DEVICES = 3,	// devices (/dev), the same for every program: null
+			// (reads nothing, takes every write), zero (reads
+			// zeroes, takes every write), urandom and random (read
+			// random bytes from the processor: RDRAND, RDSEED; a
+			// read fails on a processor with neither; writes are
+			// taken and dropped); nothing can be made
 };
 
 constexpr std::uint32_t MEMORY_LIMIT = 1024 * 1024;	// per program

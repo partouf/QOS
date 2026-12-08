@@ -6,6 +6,7 @@
 // before programs run).
 #include "mounts.h"
 
+#include "device_layer.h"
 #include "memory_layer.h"
 #include "program_layer.h"
 
@@ -46,6 +47,7 @@ layers::Layer *layer_of(const fs::Layer kind)
 	switch (kind) {
 	case fs::Layer::MEMORY: return &layers::memory_layer();
 	case fs::Layer::PROGRAM: return &layers::program_layer();
+	case fs::Layer::DEVICES: return &layers::device_layer();
 	}
 	return nullptr;
 }

@@ -274,7 +274,7 @@ build_module() {
 	ata) LINK_EXTRA="$imports Output/libevents.so Output/libpci.so Output/libuptime.so" \
 		link_module ata Src/modules/ata Src/cpp/common/text_line.cpp ;;
 	fs) LINK_EXTRA="$imports Output/libata.so Output/libevents.so Output/libdebug.so Output/libprograms.so" \
-		link_module fs Src/modules/fs Src/cpp/common/qos_fs.cpp Src/cpp/common/text_line.cpp ;;
+		link_module fs Src/modules/fs Src/cpp/common/qos_fs.cpp Src/cpp/common/text_line.cpp Src/cpp/common/cpu_random.cpp ;;
 	channels) LINK_EXTRA="$imports Output/libfs.so Output/libevents.so Output/libdebug.so Output/libprograms.so Output/libuptime.so" \
 		link_module channels Src/modules/channels ;;
 	pci) link_module pci Src/modules/pci ;;
@@ -462,9 +462,9 @@ build_program() {
 # The programs (Src/user/NAME, file bin/NAME, executable). To add one:
 # its name here, then ./build.sh NAME (QKernel reads programs from the
 # disk through the module fs).
-PROGRAMS="hello ls motd evtest fstest echo lsmod cat lsacpi lspci ifconfig udpsend udpecho tcptest logger nettermd typing primes heaptest fattest stdiotest rlimtest socktest partitions temperature probed perftest yieldtest tasklist keytest jsontest ftasklist exctest tracetest tmptest proctest"
+PROGRAMS="hello ls motd evtest fstest echo lsmod cat lsacpi lspci ifconfig udpsend udpecho tcptest logger nettermd typing primes heaptest fattest stdiotest rlimtest socktest partitions temperature probed perftest yieldtest tasklist keytest jsontest ftasklist exctest tracetest tmptest proctest devtest"
 # The test programs: in test/ rather than bin/ (a directory holds 25 files)
-TEST_PROGRAMS="socktest partitions temperature probed perftest yieldtest tasklist keytest jsontest ftasklist exctest tracetest tmptest proctest"
+TEST_PROGRAMS="socktest partitions temperature probed perftest yieldtest tasklist keytest jsontest ftasklist exctest tracetest tmptest proctest devtest"
 # program_file NAME: its file on the image (bin/NAME, hello is bin/Hello,
 # a test program test/NAME)
 program_file() {

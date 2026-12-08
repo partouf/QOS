@@ -17,8 +17,8 @@
 //
 // Layers (Docs/FsLayers.md): every export first looks the path up in the
 // calling program's mounts (mounts.cpp); under a mount point its layer
-// answers (layer.h; memory_layer.cpp, program_layer.cpp), anywhere else the
-// disk, as before.
+// answers (layer.h; memory_layer.cpp, program_layer.cpp, device_layer.cpp),
+// anywhere else the disk, as before.
 #include "qos/modules/ata.h"
 #include "qos/modules/debug.h"
 #include "qos/modules/events.h"

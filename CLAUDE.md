@@ -30,6 +30,7 @@ Reference documentation, read the part you work on:
 | `Docs/Partitions.md` | reading MBR and GPT partition tables in `ata`, the partition exports and raw access, their tests (the formats: `Docs/references/MbrAndGpt.md`) |
 | `Docs/RtosLandscape.md` | research: other RTOSes, why adoption is limited, what it means for QOS |
 | `Docs/FsLayers.md` | file layers: per-program mount points in the module `fs` (`/tmp` in memory, `/dev`, `/proc/self`), opt-in, what libposix mounts |
+| `Docs/Random.md` | design: random numbers without RDRAND (the E-350): TSC against HPET jitter, conditioned into a seed for ChaCha20 |
 | `Docs/Ui.md` | draft: a text-mode UI module for programs (`ui`): windows and widgets (tables, lists, meters, menus, dialogs), layout by rules, colours by role, events; programs never touch cells, colours, keys or the screen (drafts `qos/modules/ui.h`, `qos/runtime/ui.h`) |
 | `Docs/Ncurses.md` | investigation: what ncurses needs (a terminal emulator in `channels`, raw keyboard input, termios in libposix, the port), text mode and semi-graphical (colours, line drawing) |
 | `Docs/APIC.md`, `Docs/OpenWork.md`, `Docs/FileSys.txt`, `Docs/Memory.txt` | the APIC plan, open work, the file system format, old memory notes |

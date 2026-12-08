@@ -7,13 +7,20 @@
   tools/probe.py HOST[:PORT] --flash IMAGE --disk N --model TEXT
       write IMAGE onto disk N (whose model must contain TEXT), read it back,
       and restart the machine; the boot sector (sector 0) must already be
-      the same, since ata never writes it
+      the same, since ata never writes it. Refused, before anything is sent,
+      unless the image's etc/network.conf gives the machine HOST's address
+      (QOS has no DHCP: without it the machine comes back unreachable).
+      For the E-350: qosfs IMAGE put Output/ports/network_e350.conf
+      etc/network.conf on a copy of the image first.
 
 The port is 7070 unless given. Exit code 0 if the chunk ran, 1 if it failed,
 2 if the connection did.
 """
 import argparse
+import os
+import pathlib
 import socket
+import subprocess
 import sys
 
 DEFAULT_PORT = 7070
@@ -80,6 +87,35 @@ def request(connection, kind, body):
 	return status == "OK", receive_exactly(connection, int(size))
 
 
+def qosfs_path():
+	return os.environ.get("QOSFS") or str(pathlib.Path(__file__).resolve().parent.parent / "Output/qosfs/qosfs")
+
+
+def check_network_conf(image_path, target):
+	"""Whether the image's etc/network.conf gives the machine the address it
+	is reached at (HOST of the target), so it can be reached after the
+	restart: None if so, else why not"""
+	host = target.rsplit(":", 1)[0] if target.count(":") == 1 else target
+	try:
+		address = socket.gethostbyname(host)
+	except OSError as error:
+		return f"can't resolve {host}: {error}"
+	try:
+		result = subprocess.run([qosfs_path(), image_path, "cat", "etc/network.conf"],
+			capture_output=True, text=True, check=False)
+	except OSError as error:
+		return f"can't read etc/network.conf from {image_path} (qosfs: {error}; QOSFS=path)"
+	if result.returncode != 0:
+		return f"can't read etc/network.conf from {image_path}: {result.stderr.strip()}"
+	lines = [line.split() for line in result.stdout.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+	if any(len(fields) >= 3 and fields[2].split("/")[0] == address for fields in lines):
+		return None
+	found = "; ".join(" ".join(fields) for fields in lines) or "nothing"
+	return (f"the image's etc/network.conf doesn't give the machine {address} (it says: {found}); "
+		f"it would come back unreachable. Put its own settings into a copy of the image first, "
+		f"for the E-350: qosfs IMAGE put Output/ports/network_e350.conf etc/network.conf")
+
+
 def main():
 	parser = argparse.ArgumentParser(description="The client of QOS's test/probed")
 	parser.add_argument("target", help="HOST or HOST:PORT")
@@ -89,6 +125,11 @@ def main():
 	parser.add_argument("--disk", type=int)
 	parser.add_argument("--model", help="text the disk's model must contain")
 	arguments = parser.parse_args()
+	if arguments.flash:
+		refusal = check_network_conf(arguments.flash, arguments.target)
+		if refusal is not None:
+			print(f"probe: not flashed: {refusal}", file=sys.stderr)
+			return 2
 	try:
 		with connect(arguments.target) as connection:
 			if arguments.flash:
