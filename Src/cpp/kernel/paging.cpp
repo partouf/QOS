@@ -280,6 +280,36 @@ QOS_CALL Space create_space()
 	return pdpt;
 }
 
+QOS_CALL PageCounts count_user_pages(const Space space, const std::uintptr_t start, const std::uintptr_t end)
+{
+	PageCounts counts{};
+	const Space previous = active_space();
+	if (space != previous) {
+		activate(space);
+	}
+	std::uint64_t page = start & ADDRESS_MASK;
+	while (page < end) {
+		const auto d = directory_index(static_cast<std::uintptr_t>(page));
+		if (d >= RECURSIVE_FIRST || is_kernel_entry(d) || (directory()[d] & PRESENT) == 0) {
+			page = (std::uint64_t{d} + 1) * TABLE_COVERS;	// the whole table's range: nothing of the user's
+			continue;
+		}
+		const auto entry = table(d)[(page % TABLE_COVERS) / PAGE_SIZE];
+		if ((entry & PRESENT) != 0) {
+			if ((entry & SHARED) != 0) {
+				++counts.shared;
+			} else {
+				++counts.own;
+			}
+		}
+		page += PAGE_SIZE;
+	}
+	if (space != previous) {
+		activate(previous);
+	}
+	return counts;
+}
+
 QOS_CALL void destroy_space(const Space space)
 {
 	const Space previous = active_space();

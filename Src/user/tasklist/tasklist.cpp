@@ -3,7 +3,8 @@
 // line: uptime, temperature, free memory; then each processor (the
 // kernel's, a core of a program's own, or shared, Docs/Cooperative.md)
 // with how busy it was over the last interval; then the running programs,
-// the busiest first: number, CPU, CPU % over the interval, CPU time, heap,
+// the busiest first: number, CPU, CPU % over the interval, CPU time, its
+// own memory, the shared library pages it uses, its stack, its heap,
 // name; then the programs that ended, with their exit codes. Exits with 2
 // for bad arguments.
 #include "qos/modules/cpus.h"
@@ -77,7 +78,7 @@ std::string time_text(const std::uint64_t cycles, const double cycles_per_second
 
 std::string size_text(const std::uint32_t bytes)
 {
-	return bytes >= MEGABYTE ? fmt::format("{}M", bytes / MEGABYTE) : fmt::format("{}K", bytes / 1024);
+	return bytes >= 10 * MEGABYTE ? fmt::format("{}M", bytes / MEGABYTE) : fmt::format("{}K", bytes / 1024);
 }
 
 std::string bar(const double fraction)
@@ -151,11 +152,14 @@ std::string page(const std::uint32_t seconds, const Sample &previous, Sample &no
 	std::sort(rows.begin(), rows.end(), [](const Row &a, const Row &b) {
 		return a.percent != b.percent ? a.percent > b.percent : a.info.number < b.info.number;
 	});
-	text += fmt::format("\n{:>5} {:>4} {:>7} {:>10} {:>6}  {}\n", "NUM"sv, "CPU"sv, "CPU%"sv, "TIME"sv, "HEAP"sv, "NAME"sv);
+	text += fmt::format("\n{:>4} {:>3} {:>6} {:>9} {:>7} {:>6} {:>7} {:>6}  {}\n", "NUM"sv, "CPU"sv, "CPU%"sv, "TIME"sv,
+		"MEM"sv, "SHR"sv, "STACK"sv, "HEAP"sv, "NAME"sv);
 	for (const auto &row : rows) {
 		const auto percent = row.percent < 0 ? "-"s : fmt::format("{:.1f}", row.percent);
-		text += fmt::format("{:>5} {:>4} {:>7} {:>10} {:>6}  {}\n", row.info.number, row.info.cpu, percent,
-			time_text(row.info.cycles, cycles_per_second), size_text(row.info.heap_bytes), row.info.name_view());
+		text += fmt::format("{:>4} {:>3} {:>6} {:>9} {:>7} {:>6} {:>7} {:>6}  {}\n", row.info.number, row.info.cpu,
+			percent, time_text(row.info.cycles, cycles_per_second), size_text(row.info.memory_bytes),
+			size_text(row.info.shared_bytes), size_text(row.info.stack_bytes), size_text(row.info.heap_bytes),
+			row.info.name_view());
 	}
 
 	bool header = false;
@@ -167,7 +171,7 @@ std::string page(const std::uint32_t seconds, const Sample &previous, Sample &no
 			text += "\nended:\n";
 			header = true;
 		}
-		text += fmt::format("{:>5} {:>4}  exit {:#x}  {}  {}\n", info.number, info.cpu, info.exit_code,
+		text += fmt::format("{:>4} {:>3}  exit {:#x}  {}  {}\n", info.number, info.cpu, info.exit_code,
 			time_text(info.cycles, cycles_per_second), info.name_view());
 	}
 	return text;

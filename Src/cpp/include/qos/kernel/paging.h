@@ -179,6 +179,16 @@ QOS_CALL void activate(Space space);
 // directories (and PDPT) themselves. Must not be the active space.
 QOS_CALL void destroy_space(Space space);
 
+// The user pages mapped in space within [start, end): its own, and SHARED
+// ones (a library's read-only pages, the trampolines). Only reads; walks
+// the space through its own recursive mapping (activated for the walk, the
+// active space again after).
+struct PageCounts {
+	std::uint32_t own;
+	std::uint32_t shared;
+};
+QOS_CALL PageCounts count_user_pages(Space space, std::uintptr_t start, std::uintptr_t end);
+
 std::uint32_t read_cr0();
 std::uint32_t read_cr3();
 
