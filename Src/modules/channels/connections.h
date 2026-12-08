@@ -38,6 +38,9 @@ struct Connection {
 	std::string_view path_view() const { return {path, path_length}; }
 };
 
+// The index of IN, the one channel that reads (the table keeps indices)
+constexpr std::uint32_t IN_INDEX = static_cast<std::uint32_t>(channels::IN);
+
 // Subscribe to programs::TOPIC (to learn which programs ended)
 bool init();
 

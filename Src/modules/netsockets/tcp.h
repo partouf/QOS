@@ -1,0 +1,30 @@
+#pragma once
+// TCP stream sockets and listeners (tcp.cpp), owned by the program that
+// opened them, as datagrams.h; their table is streams.h. netstack resets
+// an ended program's streams itself too, in its next step.
+#include "qos/modules/netsockets.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <span>
+
+namespace netsockets::tcp {
+
+void start();	// makes the table (in init: no global constructors in a module)
+
+Listener listen(const ListenSetup &setup);	// Listener::NONE if refused
+// A new stream of the caller's; its connection is reset if the table is full
+std::expected<StreamInfo, StreamError> accept(Listener listener, std::uint32_t timeout_ms);
+std::expected<StreamInfo, StreamError> connect(const ConnectSetup &setup);
+// Bytes written or read
+std::expected<std::uint32_t, StreamError> write(Stream stream, std::span<const std::byte> data, std::uint32_t timeout_ms);
+std::expected<std::uint32_t, StreamError> read(Stream stream, std::span<std::byte> buffer, std::uint32_t timeout_ms);
+bool close(Stream stream);
+bool abort(Stream stream);
+bool close(Listener listener);
+
+// Every stream and listener of program reset or closed (it ended)
+void close_all(std::uint32_t program);
+
+} // namespace netsockets::tcp

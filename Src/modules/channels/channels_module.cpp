@@ -2,8 +2,10 @@
 // the terminals they lead to (interface: qos/modules/channels.h). QKernel
 // loads it from the file channels, after fs (it imports from it).
 //
-// Four parts, each in a file of its own:
+// Five parts, each in a file of its own:
 //
+//   streams       a program's channels written to and read from, wherever
+//                 they lead
 //   connections   which program's channel leads where (a terminal, a file,
 //                 or the default: OUT and ERR to terminal 0, IN nothing);
 //                 forgets a program's connections at the next call after
@@ -27,11 +29,11 @@
 #include "connections.h"
 #include "input.h"
 #include "screen.h"
+#include "streams.h"
 #include "terminals.h"
-#include "qos/abi/module_api.h"
+
 #include "qos/modules/channels.h"
-#include "qos/modules/fs.h"
-#include "qos/modules/programs.h"
+#include "qos/abi/module_api.h"
 
 #include <cstdint>
 #include <span>
@@ -39,82 +41,46 @@
 
 namespace channels::detail {
 
-std::uint32_t index_of(Channel channel);
-std::uint32_t index_of(Terminal terminal);
-
 std::uint32_t init(const qos::module_api::Environment &)
 {
 	return terminals::init() && connections::init() && input::init() ? 0 : 1;
 }
 
-// The connections of programs that ended forgotten, and a terminal whose
-// reader went with them back to its default modes (for the next program)
-void forget_ended()
-{
-	bool lost_reader[TERMINALS] = {};
-	connections::forget_ended(lost_reader);
-	input::reset_modes(lost_reader);
-}
-
-} // namespace channels::detail
-
-// The tables' index of a channel or terminal (the parts keep plain indices)
-std::uint32_t channels::detail::index_of(const Channel channel)
+// The parts' index of a channel or terminal (they keep plain indices)
+std::uint32_t index_of(const Channel channel)
 {
 	return static_cast<std::uint32_t>(channel);
 }
 
-std::uint32_t channels::detail::index_of(const Terminal terminal)
+std::uint32_t index_of(const Terminal terminal)
 {
 	return static_cast<std::uint32_t>(terminal);
 }
 
+// The terminal reading the caller's channel; nullptr if none does
+const connections::Connection *terminal_input(const Channel channel)
+{
+	return connections::terminal_input(index_of(channel));
+}
+
+} // namespace channels::detail
+
 std::uint32_t channels::write(const Channel channel, const std::span<const char> data)
 {
-	detail::forget_ended();
-	if (detail::index_of(channel) >= COUNT) {
-		return 0;
-	}
-	auto *connection = connections::find(programs::current(), detail::index_of(channel));
-	if (connection == nullptr || connection->kind != connections::Kind::FILE) {
-		if (channel == IN) {
-			return 0;
-		}
-		const auto terminal = connection != nullptr && connection->kind == connections::Kind::TERMINAL ? connection->terminal : 0;
-		terminals::output(terminal, std::string_view{data.data(), data.size()});
-		return data.size();
-	}
-	const auto written = fs::write(connection->path_view(), connection->offset, data);
-	if (written == fs::NO_SIZE) {
-		return 0;
-	}
-	connection->offset += written;
-	return written;
+	streams::forget_ended();
+	return streams::write(detail::index_of(channel), data);
 }
 
 std::uint32_t channels::read(const Channel channel, const std::span<char> data)
 {
-	detail::forget_ended();
-	if (const auto *terminal = connections::terminal_input(detail::index_of(channel))) {
-		return input::read(terminal->terminal, data, input::NO_TIME_LIMIT);
-	}
-	auto *connection = detail::index_of(channel) < COUNT ? connections::find(programs::current(), detail::index_of(channel))
-		: nullptr;
-	if (connection == nullptr || connection->kind != connections::Kind::FILE) {
-		return 0;	// the console gives nothing
-	}
-	const auto count = fs::read(connection->path_view(), connection->offset, data);
-	if (count == fs::NO_SIZE) {
-		return 0;
-	}
-	connection->offset += count;
-	return count;
+	streams::forget_ended();
+	return streams::read(detail::index_of(channel), data, input::NO_TIME_LIMIT);
 }
 
 bool channels::set_mode(const Channel channel, const std::uint32_t modes)
 {
-	detail::forget_ended();
-	const auto *connection = connections::terminal_input(detail::index_of(channel));
+	streams::forget_ended();
+	const auto *connection = detail::terminal_input(channel);
 	if (connection == nullptr) {
 		return false;
 	}
@@ -124,66 +90,48 @@ bool channels::set_mode(const Channel channel, const std::uint32_t modes)
 
 std::uint32_t channels::mode(const Channel channel)
 {
-	detail::forget_ended();
-	const auto *connection = connections::terminal_input(detail::index_of(channel));
+	streams::forget_ended();
+	const auto *connection = detail::terminal_input(channel);
 	return connection != nullptr ? input::mode(connection->terminal) : NO_MODES;
 }
 
 std::uint32_t channels::available(const Channel channel)
 {
-	detail::forget_ended();
-	const auto *connection = connections::terminal_input(detail::index_of(channel));
+	streams::forget_ended();
+	const auto *connection = detail::terminal_input(channel);
 	return connection != nullptr ? input::available(connection->terminal) : NO_MODES;
 }
 
 std::uint32_t channels::read_within(const Channel channel, const std::span<char> data, const std::uint32_t milliseconds)
 {
-	detail::forget_ended();
-	const auto *connection = connections::terminal_input(detail::index_of(channel));
-	if (connection == nullptr) {
-		return channels::read(channel, data);	// a file: as read()
-	}
-	return input::read(connection->terminal, data, milliseconds);
+	streams::forget_ended();
+	return streams::read(detail::index_of(channel), data, milliseconds);	// a file: as read()
 }
 
 bool channels::connect_console(const std::uint32_t program, const Channel channel)
 {
-	detail::forget_ended();
+	streams::forget_ended();
 	return connections::connect(program, detail::index_of(channel), connections::Kind::CONSOLE, 0);
 }
 
 bool channels::attach_terminal(const std::uint32_t program, const Channel channel, const Terminal terminal)
 {
-	detail::forget_ended();
+	streams::forget_ended();
 	return connections::connect(program, detail::index_of(channel), connections::Kind::TERMINAL, detail::index_of(terminal));
 }
 
 bool channels::connect_file(const std::uint32_t program, const Channel channel, const std::string_view path,
 	const bool append)
 {
-	detail::forget_ended();
+	streams::forget_ended();
 	return connections::connect_file(program, detail::index_of(channel), path, append);
 }
 
 channels::Terminal channels::terminal_of(const Channel channel)
 {
-	constexpr auto FIRST = static_cast<Terminal>(0);
-	detail::forget_ended();
-	if (detail::index_of(channel) >= COUNT) {
-		return NOT_A_TERMINAL;
-	}
-	const auto *connection = connections::find(programs::current(), detail::index_of(channel));
-	if (connection == nullptr) {
-		return channel == IN ? NOT_A_TERMINAL : FIRST;	// IN: nothing by default
-	}
-	switch (connection->kind) {
-	case connections::Kind::TERMINAL:
-		return static_cast<Terminal>(connection->terminal);
-	case connections::Kind::CONSOLE:
-		return channel == IN ? NOT_A_TERMINAL : FIRST;
-	default:
-		return NOT_A_TERMINAL;
-	}
+	streams::forget_ended();
+	const auto terminal = streams::terminal_of(detail::index_of(channel));
+	return terminal ? static_cast<Terminal>(*terminal) : NOT_A_TERMINAL;
 }
 
 bool channels::show(const Terminal terminal)

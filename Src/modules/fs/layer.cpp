@@ -19,4 +19,10 @@ Entry entry_named(const std::string_view name, const Type type, const std::uint3
 	return entry;
 }
 
+std::string_view name_of(const std::string_view path)
+{
+	const auto slash = path.find('/');
+	return slash == std::string_view::npos ? path : path.substr(slash + 1);
+}
+
 } // namespace fs::layers

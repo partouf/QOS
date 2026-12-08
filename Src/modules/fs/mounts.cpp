@@ -211,6 +211,17 @@ bool point_entry(const std::uint32_t program, const std::uint32_t index, Entry &
 	return false;
 }
 
+std::optional<Mounted> of_caller(const std::string_view path)
+{
+	forget_ended();
+	const auto program = programs::current();
+	const auto found = find(program, path);
+	if (!found) {
+		return std::nullopt;
+	}
+	return Mounted{found->layer, found->relative, program};
+}
+
 void forget_ended()
 {
 	if (detail::ended_mailbox == events::NONE) {

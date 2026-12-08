@@ -65,7 +65,7 @@ Inside `Src/modules/fs/`:
 
 | Part | File | Does |
 |---|---|---|
-| the disk | `fs_module.cpp`, `fat*.cpp` | as now: the QosFs or a FAT volume |
+| the disk | `disk.cpp` (and `block_devices.cpp`), `fat*.cpp` | as now: the QosFs or a FAT volume |
 | the mount table | `mounts.cpp/.h` | per program: mount point → layer; lookup of a path; forgetting ended programs |
 | a layer | `layer.h`, `layer.cpp` | what every layer answers: `status`, `read`, `write`, `create`, `remove`, `rename`, `entry`, `forget(program)` |
 | memory | `memory_layer.cpp/.h` | files in memory, per program (`/tmp`) |

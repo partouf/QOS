@@ -1,5 +1,7 @@
 # Ring 0 modules: a review of typing and modern C++
 
+The file:line references below predate the split of each `*_module.cpp` into its exports and the module's own files (the module's code moved to `disk.cpp`, `devices.cpp`, `cards.cpp`, ...: `Docs/Modules.md`).
+
 Reviewed: every module in `Src/modules/`, the interfaces `qos/modules/*.h`, the module runtime `Src/cpp/module/` and `qos/abi/module_api.h`. Each change below is marked with what it touches:
 **(a)** inside a module only; **(b)** the typed wrappers in an interface header, with no ABI change; **(c)** `module_api.h` and/or QKernel (an ABI change; `qos/abi/` is the `./compile.sh` row).
 

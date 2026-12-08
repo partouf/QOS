@@ -84,7 +84,7 @@ calls some of its own functions (`file_entry`, `vdir_entry`,
   a partition); anything else stays silent.
 - **Serving from it**: with a FAT volume found, `fs::status`, `size`,
   `read`, `entry` and `write` serve every path from it instead of the
-  `QosFs` (`fat_volume` in `fs_module.cpp`, FAT16 or FAT32). `bin/ls`,
+  `QosFs` (`fat_volume` in `disk.cpp`, FAT16 or FAT32). `bin/ls`,
   `bin/cat` and `std::filesystem` in programs work unchanged. QKernel's
   `install_modules` lists `mods` through `fs` and skips `pci`, `ata` and
   `fs`, which stage 2 already loaded from the QosFs.

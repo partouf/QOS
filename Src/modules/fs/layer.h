@@ -39,4 +39,8 @@ protected:
 // An Entry for name (cut to Entry::name's size, name_length the whole)
 Entry entry_named(std::string_view name, Type type, std::uint32_t size);
 
+// The last part of a path: "bin/ls" -> "ls", "ls" -> "ls" (QOS directories
+// hang off the root only)
+std::string_view name_of(std::string_view path);
+
 } // namespace fs::layers

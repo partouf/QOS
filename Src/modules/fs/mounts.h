@@ -29,6 +29,17 @@ struct Found {
 // The program's mount that path is under (the point itself or below it)
 std::optional<Found> find(std::uint32_t program, std::string_view path);
 
+// A path under one of the calling program's mount points: also the program
+struct Mounted {
+	layers::Layer *layer;
+	std::string_view relative;
+	std::uint32_t program;
+};
+
+// The caller's mount that path is under (the mounts of programs that
+// ended are forgotten first)
+std::optional<Mounted> of_caller(std::string_view path);
+
 // fs::mount and fs::unmount for program (qos/modules/fs.h). A program
 // mounts each layer at most once (a layer keeps its files by program).
 bool mount(std::uint32_t program, std::string_view point, fs::Layer layer);

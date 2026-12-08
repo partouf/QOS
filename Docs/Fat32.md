@@ -20,7 +20,7 @@ Everything else is as on FAT16, and deliberately the same: the write order (data
 
 ## Finding a volume
 
-`fs` (`find_fat_volume` in `fs_module.cpp`) goes through every disk but the boot disk, using what `ata` found (`Docs/Partitions.md`): the whole disk if it has no partition table, else each partition, MBR or GPT, in order. At each it tries `fat16::Volume::open`, then `fat32::Volume::open`; the first that opens serves every path from then on, as for FAT16 (`Docs/Fat16.md`, "Serving from it"): `fs: files from FAT32 on disk 1, partition at sector 2048, label QOSGPT32, 82580 clusters of 512 bytes`. A GPT "Microsoft basic data" partition with FAT32 (as Windows and Ubuntu make one) is found like any other.
+`fs` (`find_fat_volume` in `disk.cpp`) goes through every disk but the boot disk, using what `ata` found (`Docs/Partitions.md`): the whole disk if it has no partition table, else each partition, MBR or GPT, in order. At each it tries `fat16::Volume::open`, then `fat32::Volume::open`; the first that opens serves every path from then on, as for FAT16 (`Docs/Fat16.md`, "Serving from it"): `fs: files from FAT32 on disk 1, partition at sector 2048, label QOSGPT32, 82580 clusters of 512 bytes`. A GPT "Microsoft basic data" partition with FAT32 (as Windows and Ubuntu make one) is found like any other.
 
 ## Tests
 
