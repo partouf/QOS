@@ -302,7 +302,8 @@ changed around it, and they shape the work:
   program waiting in `poll` takes its whole core (on a shared core: stops
   the others). Not ncurses' problem only: every socket program waits
   there (curl). It needs a rest between rounds (`YIELD` with a time, as
-  `nanosleep` does), whatever else changes.
+  `nanosleep` does), whatever else changes. *Done* (2026-12-08): 200 µs
+  between rounds (`Docs/PosixSockets.md`).
 - **Form feed**: `channels` takes `\f` as "a new page" (every line gone),
   and `test/tasklist` redraws itself with it. With a cell grid, `\f` can
   stay that (clear and home) or the program can switch to `CSI 2J` /

@@ -1,8 +1,9 @@
 // poll and select over the descriptor table: each kind says whether a
 // descriptor is ready now, without waiting (descriptors::Operations::
 // readiness); waiting is asking again until something is or the time is
-// up. A program has its processor to itself, so the loop costs nobody
-// else; for sockets every round also does the network stack's work (each
+// up, resting between rounds (the system call YIELD with a time: the core
+// naps, or on a shared core, Docs/Cooperative.md, the other programs run).
+// For sockets every round also does the network stack's work (each
 // netsockets call does).
 #include <errno.h>
 #include <poll.h>
@@ -11,11 +12,15 @@
 #include <time.h>
 
 #include "descriptors.h"
+#include "qos/abi/syscall.h"
+#include "qos/runtime/system_call.h"
 
 #include <array>
 #include <cstdint>
 
 namespace qos::posix::readiness::detail {
+
+constexpr std::uint32_t REST_MICROSECONDS = 200;	// between rounds: as netstack's own waits
 
 std::int64_t now_ms()
 {
@@ -61,6 +66,7 @@ int poll(struct pollfd fds[], const nfds_t count, const int timeout_ms)
 		if (ready != 0 || timeout_ms == 0 || (timeout_ms > 0 && detail::now_ms() >= deadline)) {
 			return ready;
 		}
+		qos::runtime::system_call(qos::syscall::YIELD, detail::REST_MICROSECONDS);
 	}
 }
 

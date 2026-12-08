@@ -144,10 +144,12 @@ taken and one to an address that isn't this host's both give
 
 Each kind answers "ready now?" without waiting
 (`descriptors::Operations::readiness`); `poll` asks every descriptor and,
-if none is ready, asks again until one is or the time is up. A program has
-its processor to itself (as `nanosleep` already assumes), so the loop
-costs nobody else, and every round's zero-timeout `netsockets` calls also
-do the network stack's work. For a socket the question is a call with
+if none is ready, asks again until one is or the time is up, resting 200
+µs between rounds (the system call `YIELD` with a time: the core naps, or
+on a shared core the other programs run, `Docs/Cooperative.md`; it spun
+before, taking the whole core); every round's zero-timeout `netsockets`
+calls also do the network stack's work. `socktest` passes on a core of its
+own and on a shared one (with `Sharing::ALLOWED` and `SMP=2`). For a socket the question is a call with
 timeout 0: a datagram, stream bytes (up to 4KB), the end of the stream or a
 connection a listener accepted, taken in that way, are kept with the socket
 for the call that wants them (`MSG_PEEK` uses the same store). A connected
