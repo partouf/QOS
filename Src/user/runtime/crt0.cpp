@@ -28,7 +28,12 @@
 #include <cstdlib>
 #include <string_view>
 
-// main, whichever way the program defines it
+// main, whichever way the program defines it (int main() or int main(int,
+// char **)): called as C calls it, with argc and argv on the stack, which a
+// main that takes none ignores. C++ code may not call main, hence the other
+// name; and this file is compiled without LTO (tools/build_lib.sh,
+// static_library), as a C start file is, so the two forms are never
+// compared.
 extern "C" int main_with_arguments(int argc, char **argv) __asm__("main");
 
 namespace qos::runtime::crt0::detail {

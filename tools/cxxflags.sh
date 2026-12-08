@@ -44,7 +44,12 @@ QOS_FLAGS="-ffreestanding $QOS_COMMON_FLAGS"
 # (Src/user/include, third_party/libstdc++); the runtime is the module
 # runtime (Src/cpp/module: operator new on the kernel heap, QKernel's module
 # memory), linked into every module by tools/build_lib.sh.
-QOS_MODULE_FLAGS="$QOS_COMMON_FLAGS --sysroot=$ROOT/Output/picolibc -I$ROOT/Src/user/include -I$ROOT/third_party/libstdc++"
+# Modules and programs are optimised across their files at the link
+# (-flto); fat objects keep ordinary code next to GCC's intermediate code,
+# so nm still reads them (tools/build_lib.sh's import_library) and a link
+# without the plugin still works. Stage 2 and QKernel stay without.
+QOS_LTO_FLAGS="-flto=auto -ffat-lto-objects"
+QOS_MODULE_FLAGS="$QOS_COMMON_FLAGS $QOS_LTO_FLAGS --sysroot=$ROOT/Output/picolibc -I$ROOT/Src/user/include -I$ROOT/third_party/libstdc++"
 
 # User programs: hosted, so the hosted standard headers (<string>,
 # <vector>, ...) are allowed. Their C library is picolibc
@@ -59,4 +64,4 @@ QOS_MODULE_FLAGS="$QOS_COMMON_FLAGS --sysroot=$ROOT/Output/picolibc -I$ROOT/Src/
 # Default visibility: a program exports what its shared libraries take
 # from it (malloc, the POSIX calls: libposix and the runtime are compiled
 # with these flags).
-QOS_PROGRAM_FLAGS="$QOS_COMMON_FLAGS -fvisibility=default --sysroot=$ROOT/Output/picolibc"
+QOS_PROGRAM_FLAGS="$QOS_COMMON_FLAGS $QOS_LTO_FLAGS -fvisibility=default --sysroot=$ROOT/Output/picolibc"

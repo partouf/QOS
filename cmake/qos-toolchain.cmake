@@ -60,7 +60,7 @@ set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
 # See tools/cxxflags.sh for why each one
 set(QOS_CODE_FLAGS "-m32 -march=i686 -Os -mpreferred-stack-boundary=2 -masm=intel -nostdlib -fno-builtin \
 -fno-asynchronous-unwind-tables -fno-pic -fno-stack-protector -fcf-protection=none -fno-ident \
---param=min-pagesize=0 -ffunction-sections -fdata-sections")
+--param=min-pagesize=0 -ffunction-sections -fdata-sections -flto=auto -ffat-lto-objects")
 set(CMAKE_C_FLAGS_INIT "${QOS_CODE_FLAGS}")
 set(CMAKE_CXX_FLAGS_INIT "${QOS_CODE_FLAGS} -fno-exceptions -fno-rtti -fno-threadsafe-statics -std=c++26")
 # -Os is in the flags above; the build types only add -g and -DNDEBUG, no
@@ -76,8 +76,10 @@ foreach(language C CXX)
 		"${QOS_ROOT}/third_party/libstdc++" "${QOS_ROOT}/Src/cpp/include" "${QOS_ROOT}/third_party/fmt/include")
 endforeach()
 
-# The link: ld itself (the compiler driver would add the build machine's
-# start files and libraries), the programs' linker script, the start code
+# The link: through the compiler driver, for the link-time optimisation
+# (-flto: the driver runs GCC's plugin), with -nostdlib (else it would add
+# the build machine's start files and libraries) and ld's own options as
+# -Wl,: the programs' linker script, the start code
 # (-u _start pulls crt0 out of the runtime library), then the program's
 # objects and libraries (module import libraries by name, found in
 # QOS_OUTPUT), then QOS's: the runtime, libposix and picolibc as a group
@@ -85,8 +87,8 @@ endforeach()
 execute_process(COMMAND ${CMAKE_CXX_COMPILER} -m32 -print-libgcc-file-name
 	OUTPUT_VARIABLE QOS_LIBGCC OUTPUT_STRIP_TRAILING_WHITESPACE)
 set(QOS_PICOLIBC "${QOS_OUTPUT}/picolibc/usr/lib/libc.a")
-set(QOS_SYSTEM_LIBRARIES "--start-group ${QOS_OUTPUT}/libqosrt.a ${QOS_OUTPUT}/libposix.a ${QOS_PICOLIBC} --end-group \
-${QOS_OUTPUT}/libchannels.so ${QOS_OUTPUT}/libfs.so ${QOS_OUTPUT}/libnetsockets.so --no-as-needed ${QOS_LIBGCC}")
+set(QOS_SYSTEM_LIBRARIES "-Wl,--start-group ${QOS_OUTPUT}/libqosrt.a ${QOS_OUTPUT}/libposix.a ${QOS_PICOLIBC} -Wl,--end-group \
+${QOS_OUTPUT}/libchannels.so ${QOS_OUTPUT}/libfs.so ${QOS_OUTPUT}/libnetsockets.so -Wl,--no-as-needed ${QOS_LIBGCC}")
 # Everything a link may take in besides the program's own files: a project
 # that wants its programs relinked when they change adds them to the
 # targets' LINK_DEPENDS (Src/user/CMakeLists.txt does). All the import
@@ -104,10 +106,12 @@ foreach(language C CXX)
 	# libraries (libcurl.so's libssl.so), so that what they use from the C
 	# library comes into the program too
 	set(CMAKE_${language}_LINK_EXECUTABLE
-		"${QOS_ROOT}/cmake/qos-link.sh <CMAKE_LINKER> -m elf_i386 -T ${QOS_ROOT}/Src/user/user.ld --gc-sections --no-dynamic-linker -z now --hash-style=sysv -u _start -Map <TARGET>.map -L${QOS_OUTPUT} -L${CMAKE_SYSROOT}/usr/lib -rpath-link ${QOS_OUTPUT}/imports <LINK_FLAGS> <OBJECTS> -o <TARGET> --as-needed <LINK_LIBRARIES> ${QOS_SYSTEM_LIBRARIES}")
+		"${QOS_ROOT}/cmake/qos-link.sh <CMAKE_${language}_COMPILER> <FLAGS> -nostdlib -no-pie -Wl,--build-id=none -Wl,-T,${QOS_ROOT}/Src/user/user.ld -Wl,--gc-sections -Wl,--no-dynamic-linker -Wl,-z,now -Wl,--hash-style=sysv -Wl,-u,_start -Wl,-Map,<TARGET>.map -L${QOS_OUTPUT} -L${CMAKE_SYSROOT}/usr/lib -Wl,-rpath-link,${QOS_OUTPUT}/imports <LINK_FLAGS> <OBJECTS> -o <TARGET> -Wl,--as-needed <LINK_LIBRARIES> ${QOS_SYSTEM_LIBRARIES}")
 endforeach()
 
-# Shared libraries (add_library(NAME SHARED ...), compiled -fPIC): ld
+# Shared libraries (add_library(NAME SHARED ...), compiled -fPIC, and
+# linked with -fPIC too: the link-time optimisation generates the code
+# there, and QOS_CODE_FLAGS' -fno-pic would make it position-dependent): ld
 # -shared with a sysv hash table (the program loader looks symbols up
 # through DT_HASH), every relocation at load (-z now), read-only after it
 # (-z relro), code on pages of its own (-z separate-code); libgcc inside.
@@ -115,5 +119,5 @@ endforeach()
 # it to the program's (one heap, one errno), which exports it.
 foreach(language C CXX)
 	set(CMAKE_${language}_CREATE_SHARED_LIBRARY
-		"<CMAKE_LINKER> -m elf_i386 -shared <SONAME_FLAG><TARGET_SONAME> --hash-style=sysv -z now -z relro -z separate-code -z noexecstack -Map <TARGET>.map -L${QOS_OUTPUT} -L${CMAKE_SYSROOT}/usr/lib <LINK_FLAGS> <OBJECTS> -o <TARGET> --as-needed <LINK_LIBRARIES> --no-as-needed ${QOS_LIBGCC}")
+		"<CMAKE_${language}_COMPILER> <LANGUAGE_COMPILE_FLAGS> -fPIC -nostdlib -Wl,--build-id=none -shared <SONAME_FLAG><TARGET_SONAME> -Wl,--hash-style=sysv -Wl,-z,now -Wl,-z,relro -Wl,-z,separate-code -Wl,-z,noexecstack -Wl,-Map,<TARGET>.map -L${QOS_OUTPUT} -L${CMAKE_SYSROOT}/usr/lib <LINK_FLAGS> <OBJECTS> -o <TARGET> -Wl,--as-needed <LINK_LIBRARIES> -Wl,--no-as-needed ${QOS_LIBGCC}")
 endforeach()

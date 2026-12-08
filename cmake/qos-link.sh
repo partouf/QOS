@@ -70,9 +70,9 @@ fi
 is_inserted=0
 for argument in "$@"; do
 	shift
-	if [ $is_inserted = 0 ] && [ "$argument" = --start-group ]; then
+	if [ $is_inserted = 0 ] && [ "$argument" = -Wl,--start-group ]; then
 		# shellcheck disable=SC2086
-		set -- "$@" --no-as-needed $added --as-needed
+		set -- "$@" -Wl,--no-as-needed $added -Wl,--as-needed
 		is_inserted=1
 	fi
 	set -- "$@" "$argument"

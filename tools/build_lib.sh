@@ -193,6 +193,21 @@ import_library() {
 # the loader binds those imports straight to the exported functions.
 #
 # Also writes the module's import library (import_library above).
+# driver_words WORD...: ld's options for the compiler driver: "-z X" as
+# -Wl,-z,X, "--x" as -Wl,--x; files and the rest as they are
+driver_words() {
+	words=""
+	while [ $# -gt 0 ]; do
+		case $1 in
+		-z) words="$words -Wl,-z,$2"; shift ;;
+		--*) words="$words -Wl,$1" ;;
+		*) words="$words $1" ;;
+		esac
+		shift
+	done
+	echo "$words"
+}
+
 link_module() {
 	name=$1; shift
 	mkdir -p "Output/obj/$name"
@@ -211,10 +226,12 @@ link_module() {
 		record_compile "$src" "$obj" $QOS_MODULE_FLAGS -fPIE $CXXFLAGS
 		objs="$objs $obj"
 	done
+	# through the compiler driver, for the link-time optimisation (-flto in
+	# QOS_MODULE_FLAGS: the driver runs GCC's plugin); ld's own options as -Wl,
 	# shellcheck disable=SC2086
-	$LD -m elf_i386 -pie --no-dynamic-linker -z separate-code -z noexecstack \
-		-e qos_module -Map "Output/$name.map" \
-		--gc-sections --print-gc-sections -o "Output/$name.elf" $objs $LINK_EXTRA \
+	$CXX $QOS_MODULE_FLAGS -fPIE $CXXFLAGS -nostdlib -pie -Wl,--no-dynamic-linker -Wl,--build-id=none \
+		-Wl,-z,separate-code -Wl,-z,noexecstack -Wl,-e,qos_module -Wl,-Map,"Output/$name.map" \
+		-Wl,--gc-sections -Wl,--print-gc-sections -o "Output/$name.elf" $objs $(driver_words $LINK_EXTRA) \
 		Output/libmemory.so Output/libdebug.so 2> "Output/$name.gc" ||
 		{ cat "Output/$name.gc" >&2; exit 1; }
 	$OBJDUMP -d -M intel -C "Output/$name.elf" > "Output/$name.lst"
@@ -385,10 +402,16 @@ static_library() {
 	library_objs=""
 	for src in "$@"; do
 		obj="Output/obj/$library/$(basename "${src%.cpp}").o"
+		# The start file (crt0) is no LTO object, as a C start file isn't: it
+		# calls main as C does, with argc and argv, whether the program takes
+		# them or not, which C++ code may not (and LTO would compare the two
+		# forms of main)
+		start_file=""
+		[ "$(basename "$src")" = crt0.cpp ] && start_file="-fno-lto"
 		# shellcheck disable=SC2086
-		$CXX -c $QOS_PROGRAM_FLAGS $PROGRAM_INCLUDES $CXXFLAGS "$src" -o "$obj"
+		$CXX -c $QOS_PROGRAM_FLAGS $start_file $PROGRAM_INCLUDES $CXXFLAGS "$src" -o "$obj"
 		# shellcheck disable=SC2086
-		record_compile "$src" "$obj" $QOS_PROGRAM_FLAGS $PROGRAM_INCLUDES $CXXFLAGS
+		record_compile "$src" "$obj" $QOS_PROGRAM_FLAGS $start_file $PROGRAM_INCLUDES $CXXFLAGS
 		library_objs="$library_objs $obj"
 	done
 	printf '!<arch>\n' > "Output/lib$library.a"	# an empty archive (no stale members)
