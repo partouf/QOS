@@ -1,0 +1,92 @@
+# QOS
+
+A hobby x86 operating system. It started in 2004 as pure NASM and is now
+mostly freestanding C++26, with its own boot loader, kernel, modules and
+programs. It boots from a disk image on QEMU and on real PCs (BIOS or the
+CSM of a UEFI firmware).
+
+## What it has
+
+- **Boot**: a boot sector and stage 1 in NASM, stage 2 in C++ (protected
+  mode, reads the kernel and the first modules through the BIOS), then
+  QKernel at 1MB.
+- **Kernel (QKernel)**: paging (PAE with NX, or classic), the local and
+  I/O APIC, a timer, the keyboard, every core started (SMP), system calls,
+  an event system, ring 3 programs (ELF) and ring 0 modules (relocatable
+  ELF with exports that programs and other modules call).
+- **Cores**: programs run on the application processors, one per core by
+  default; chosen cores can be **shared**, running several programs that
+  take turns cooperatively (`Docs/Cooperative.md`). Idle cores halt, and
+  the kernel counts CPU time per core and per program.
+- **Storage**: IDE and SATA (AHCI) disks, MBR and GPT partitions, QOS's
+  own file system, FAT16 and FAT32.
+- **Network**: drivers for the Intel e1000, the Realtek RTL8139 and the
+  RTL8168/8169 family; an IPv4 stack with ARP, UDP and TCP; BSD sockets
+  for programs; a network terminal (telnet).
+- **Hardware**: PCI, ACPI tables, temperature sensors of AMD processors,
+  performance counters (Intel and AMD).
+- **Programs**: hosted C++ with QOS's own runtime and picolibc as the C
+  library, `<filesystem>`, {fmt}, and ports built from source: Lua, zlib,
+  OpenSSL and curl.
+
+## Building
+
+Requirements: Linux with NASM, GCC (the scripts use 16.2), CMake, Ninja,
+Meson (for picolibc) and QEMU with KVM to run it.
+
+    ./compile.sh            # everything, into Output/qos.img (about 50 s)
+    ./build.sh kernel ls    # rebuild single parts into the image
+    ./ports.sh lua          # a third-party port, on request
+
+The host tool `qosfs` (reads and writes QOS disk images) is built once
+with `cmake -S tools/qosfs -B Output/qosfs -G Ninja && cmake --build Output/qosfs`.
+Host tests of the pure parts (the TCP state machine, protocols, the
+temperature decoding) run with `tools/tests/run.sh`. Details:
+`Docs/Build.md`.
+
+## Running
+
+    ./run.sh                          # QEMU with KVM, the image as an IDE disk
+    ./run.sh --ahci                   # the disk on a SATA controller
+    ./run.sh --headless shot.png      # no window: boot, wait, screenshot
+    SMP=2 ./run.sh                    # two processors: the second is shared
+
+Everything printed from stage 2 on also goes to COM1, `serial.log`. At
+boot QOS starts a few programs, each on a terminal of its own (Alt+F1 ..
+Alt+F8): `motd`, `ls`, `lspci`, two Lua sessions (one also served over
+telnet), and `tasklist`, a `top`-like view of the cores and programs, on
+the last terminal. Details: `Docs/Running.md`.
+
+On a real PC the image is written to a disk and booted the legacy way.
+`test/probed` serves a Lua state over TCP, through which a running
+machine can be inspected (ports, MSRs, PCI, memory, every module export)
+and given a new image: `tools/probe.py HOST --flash qos.img --disk N
+--model TEXT`.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `Src/boot.asm`, `Src/Root/`, `Src/include/` | boot sector, stage 1, NASM shared code |
+| `Src/cpp/stage2/` | stage 2 |
+| `Src/cpp/kernel/` | QKernel |
+| `Src/cpp/include/qos/` | headers, divided by who may use them |
+| `Src/modules/` | ring 0 modules (`ata`, `fs`, `netstack`, `channels`, ...) |
+| `Src/user/` | programs, the program runtime, libposix |
+| `ports/` | recipes for third-party libraries and programs |
+| `tools/` | build scripts, `qosfs`, host tests, `probe.py` |
+| `Docs/` | documentation, one file per part |
+
+## Documentation
+
+Start with `Docs/Build.md` and `Docs/Running.md`; the rest is one file per
+part: `BootFlow.md`, `DiskImage.md`, `Kernel.md`, `Modules.md`,
+`UserPrograms.md`, `SMP.md`, `Cooperative.md`, `Perf.md`, `Tcp.md`,
+`PosixSockets.md`, `Partitions.md`, `Fat16.md`, `Fat32.md`.
+`compile.bat` is the 2005 build and no longer works.
+
+## License
+
+QOS is licensed under the GNU General Public License, version 2: see
+`LICENSE`. The code in `third_party/` ({fmt}, picolibc, libstdc++'s
+headers) and the ports that `ports.sh` downloads keep their own licenses.
