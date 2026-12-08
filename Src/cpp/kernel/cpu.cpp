@@ -136,30 +136,6 @@ QOS_CALL std::uint32_t ap_count()
 	return count;
 }
 
-QOS_CALL Cpu *claim_idle_waiting(const ::programs::Sharing sharing)
-{
-	if (!could_take(sharing)) {
-		return nullptr;
-	}
-	std::uint32_t flags;
-	asm volatile("pushfd; pop %0" : "=r"(flags));
-	Cpu *core;
-	for (;;) {
-		asm volatile("cli" : : : "memory");
-		core = claim_idle(sharing);
-		if (core != nullptr) {
-			break;
-		}
-		// sti takes effect after the next instruction: the IPI of an AP
-		// that became free after the claim above still wakes hlt
-		halt();
-	}
-	if ((flags & EFLAGS_IF) != 0) {
-		asm volatile("sti" : : : "memory");
-	}
-	return core;
-}
-
 QOS_CALL void run_on(Cpu &core, const WorkFunction function, void *argument)
 {
 	core.work = function;

@@ -2,6 +2,7 @@
 #include "streams.h"
 
 #include "connections.h"
+#include "files.h"
 #include "input.h"
 #include "terminals.h"
 
@@ -37,12 +38,10 @@ std::uint32_t write(const std::uint32_t channel, const std::span<const char> dat
 		terminals::output(terminal, std::string_view{data.data(), data.size()});
 		return data.size();
 	}
-	const auto written = fs::write(connection->path_view(), connection->offset, data);
-	if (written == fs::NO_SIZE) {
-		return 0;
-	}
-	connection->offset += written;
-	return written;
+	// the place first: another program writing the same file goes after it
+	const auto start = files::reserve(connection->file, data.size());
+	const auto written = fs::write(files::path(connection->file), start, data);
+	return written == fs::NO_SIZE ? 0 : written;
 }
 
 std::uint32_t read(const std::uint32_t channel, const std::span<char> data, const std::uint32_t milliseconds)
@@ -54,11 +53,12 @@ std::uint32_t read(const std::uint32_t channel, const std::span<char> data, cons
 	if (connection == nullptr || connection->kind != connections::Kind::FILE) {
 		return 0;	// the console gives nothing
 	}
-	const auto count = fs::read(connection->path_view(), connection->offset, data);
+	const auto start = files::position(connection->file);
+	const auto count = fs::read(files::path(connection->file), start, data);
 	if (count == fs::NO_SIZE) {
 		return 0;
 	}
-	connection->offset += count;
+	files::advance(connection->file, start, count);
 	return count;
 }
 

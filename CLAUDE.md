@@ -28,6 +28,7 @@ Reference documentation, read the part you work on:
 | `Docs/Tcp.md` | TCP in `netstack`: the design (a pure state machine, receiving never sends, `step()`, slots, `etc/tcp.conf`, sockets, telnet for `netterm`), its tests and what changed while building it |
 | `Docs/PosixSockets.md` | the design of BSD sockets for programs in libposix, on top of `netsockets` |
 | `Docs/Partitions.md` | reading MBR and GPT partition tables in `ata`, the partition exports and raw access, their tests (the formats: `Docs/references/MbrAndGpt.md`) |
+| `Docs/StartingPrograms.md` | system calls carried out on the boot processor (how an AP hands a call over, which calls stay on the caller's core and why), and the calls `RUN` and `STATUS` for starting programs from programs (waiting is the caller's) |
 | `Docs/RtosLandscape.md` | research: other RTOSes, why adoption is limited, what it means for QOS |
 | `Docs/FsLayers.md` | file layers: per-program mount points in the module `fs` (`/tmp` in memory, `/dev`, `/proc/self`), opt-in, what libposix mounts |
 | `Docs/Random.md` | QKernel's module `randomness`: random numbers on any processor (the E-350 has no RDRAND): TSC against HPET jitter and RDSEED/RDRAND, BLAKE2b into a seed for ChaCha20 (Monocypher); its users (`/dev/urandom`, `getentropy`, `netstack`) |

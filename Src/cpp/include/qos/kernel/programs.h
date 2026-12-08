@@ -4,6 +4,8 @@
 // interface qos/modules/programs.h)
 
 #include "qos/qos.h"
+#include "qos/abi/limits.h"
+#include "qos/abi/run.h"
 #include "qos/modules/programs.h"
 
 #include <cstdint>
@@ -24,6 +26,18 @@ struct Redirect {
 	bool append = true;
 	std::uint32_t terminal = ::programs::NO_TERMINAL;
 	::programs::Sharing sharing = ::programs::Sharing::OWN_CORE;	// where it may run (Docs/Cooperative.md)
+	// A program started by another (the system call RUN): its number, whose
+	// streams the new one takes over (channels::inherit) before the files
+	// named here; and the limits it starts with (nullptr: the defaults)
+	std::uint32_t parent = ::programs::NONE;
+	const limits::Limits *limits = nullptr;
+};
+
+// What start() did: STARTED and the program's number, or why not (number
+// syscall::ERROR)
+struct Started {
+	run::Result result;
+	std::uint32_t number;
 };
 
 // What place index of the list of programs holds; false if none (or past
@@ -44,6 +58,15 @@ QOS_CALL bool describe(std::uint32_t index, ::programs::Info &info);
 // (ERROR elsewhere, e.g. from a program's module call).
 QOS_CALL std::uint32_t run(::programs::IfNoFreeCore if_no_free_core, std::string_view name,
 	std::span<const std::string_view> arguments = {}, const Redirect &redirect = {});
+
+// run(), saying why it didn't start (also printed)
+QOS_CALL Started start(::programs::IfNoFreeCore if_no_free_core, std::string_view name,
+	std::span<const std::string_view> arguments, const Redirect &redirect);
+
+// The program with this number (run()'s): RUNNING, ENDED and its exit
+// code (kept as long as its place in the list is, INFO_PLACES places),
+// or NO_PROGRAM
+QOS_CALL run::Status status(std::uint32_t number, std::uint32_t &exit_code);
 
 // Create the topic programs::TOPIC and register the exports as the module
 // "programs"; after events, before any module is loaded

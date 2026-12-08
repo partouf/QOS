@@ -4,6 +4,7 @@
 #include "qos/kernel/tasks.h"
 #include "qos/kernel/programs.h"
 #include "qos/kernel/files.h"
+#include "qos/kernel/forwarded_calls.h"
 #include "qos/kernel/cpu.h"
 #include "qos/kernel/program.h"
 #include "qos/kernel/screen.h"
@@ -37,6 +38,13 @@ void print_line(const Pieces... pieces)
 // false (and why printed) if one can't be connected
 bool connect_channels(const std::string_view name, const program::Program &program, const Redirect &redirect)
 {
+	if (redirect.parent != ::programs::NONE) {	// first the parent's streams, then the files named
+		const auto inherit = symbols::find_export<channels::inherit>();
+		if (inherit == nullptr || !inherit(program.number, redirect.parent)) {
+			print_line(name, ": can't take over its starter's streams"sv);
+			return false;
+		}
+	}
 	if (redirect.in.empty() && redirect.out.empty() && redirect.err.empty() && redirect.terminal == ::programs::NO_TERMINAL) {
 		return true;
 	}
@@ -183,40 +191,76 @@ cpu::Cpu *least_busy_shared()
 	return best;
 }
 
+// An AP that runs and has no work, claimed, waiting until one is free; the
+// programs' system calls are carried out meanwhile (they may be what the
+// running programs need to end). nullptr if none could ever take it.
+cpu::Cpu *claim_idle_waiting(const ::programs::Sharing sharing)
+{
+	if (!cpu::could_take(sharing)) {
+		return nullptr;
+	}
+	struct Claim {
+		::programs::Sharing sharing;
+		cpu::Cpu *core;
+	} claim{sharing, nullptr};
+	forwarded_calls::serve_until([](void *argument) {
+		auto &wanted = *static_cast<Claim *>(argument);
+		wanted.core = cpu::claim_idle(wanted.sharing);
+		return wanted.core != nullptr;
+	}, &claim);
+	return claim.core;
+}
+
+Started failed(const run::Result result)
+{
+	return Started{result, syscall::ERROR};
+}
+
 // Load the program into an entry and start it on core (as a task on a
-// shared one, else as its work); its number or ERROR
-std::uint32_t load_and_start(cpu::Cpu &core, const std::string_view name, const program::Files &files,
+// shared one, else as its work)
+Started load_and_start(cpu::Cpu &core, const std::string_view name, const program::Files &files,
 	const std::span<const std::string_view> arguments, const Redirect &redirect)
 {
 	if (!usermode::prepare(core.number)) {
 		print_line(name, ": no kernel stack for its processor"sv);
-		return syscall::ERROR;
+		return failed(run::Result::NO_MEMORY);
 	}
 	auto *entry = take_entry();
 	if (entry == nullptr) {
 		print_line(name, ": the list of programs is full"sv);
-		return syscall::ERROR;
+		return failed(run::Result::LIST_FULL);
 	}
 	program::Program program;
 	program::Failure failure;
 	if (!program::load(files, name, arguments, program, failure)) {
 		if (failure.arguments_too_big) {
 			print_line(name, ": arguments too big"sv);
-		} else if (failure.read_failed) {
-			print_line(name, ": can't be read"sv);
-		} else if (!failure.missing_library().empty()) {
-			print_line(name, ": no library "sv, failure.missing_library());
-		} else if (!failure.unresolved_import().empty()) {
-			print_line(name, ": unresolved import "sv, failure.unresolved_import());
-		} else {
-			print_line(name, ": not a valid program"sv);
+			return failed(run::Result::ARGUMENTS_TOO_BIG);
 		}
-		return syscall::ERROR;
+		if (failure.read_failed) {
+			print_line(name, ": can't be read"sv);
+			return failed(run::Result::READ_FAILED);
+		}
+		if (!failure.missing_library().empty()) {
+			print_line(name, ": no library "sv, failure.missing_library());
+			return failed(run::Result::NO_LIBRARY);
+		}
+		if (!failure.unresolved_import().empty()) {
+			print_line(name, ": unresolved import "sv, failure.unresolved_import());
+			return failed(run::Result::UNRESOLVED_IMPORT);
+		}
+		print_line(name, ": not a valid program"sv);
+		return failed(run::Result::NOT_A_PROGRAM);
+	}
+	if (redirect.limits != nullptr) {
+		program.limits = *redirect.limits;
 	}
 	if (!connect_channels(name, program, redirect)) {
 		program::unload(program);
-		return syscall::ERROR;
+		return failed(run::Result::STREAMS);
 	}
+	// a finished entry being reused: nobody reads it while it is filled
+	state_of(*entry).store(ProgramState::FREE, std::memory_order_release);
 	entry->program = program;
 	auto &usage = usages[entry - entries];
 	usage = program::Usage{};
@@ -243,38 +287,38 @@ std::uint32_t load_and_start(cpu::Cpu &core, const std::string_view name, const 
 			print_line(name, ": no room on its shared processor"sv);
 			program::unload(entry->program);
 			state_of(*entry).store(ProgramState::FREE, std::memory_order_release);
-			return syscall::ERROR;
+			return failed(run::Result::NO_CORE);
 		}
 	} else {
 		cpu::run_on(core, run_on_this_core, entry);
 	}
-	return number;
+	return Started{run::Result::STARTED, number};
 }
 
 } // namespace qos::programs::run_detail
 
 namespace qos::programs {
 
-QOS_CALL std::uint32_t run(const ::programs::IfNoFreeCore if_no_free_core, const std::string_view name,
+QOS_CALL Started start(const ::programs::IfNoFreeCore if_no_free_core, const std::string_view name,
 	const std::span<const std::string_view> arguments, const Redirect &redirect)
 {
 	if (!run_detail::is_on_boot_processor()) {
-		return syscall::ERROR;
+		return run_detail::failed(run::Result::INVALID);
 	}
 	::fs::Entry file;
 	if (!files::status(name, file) || file.type != ::fs::Type::REGULAR) {
 		run_detail::print_line("No "sv, name);
-		return syscall::ERROR;
+		return run_detail::failed(run::Result::NO_FILE);
 	}
 	if ((file.flags & ::fs::EXECUTABLE) == 0) {
 		run_detail::print_line(name, ": not executable"sv);
-		return syscall::ERROR;
+		return run_detail::failed(run::Result::NOT_EXECUTABLE);
 	}
 	tasks::free_ended();
 	// a program that allows sharing goes to a shared core first, as a task
 	auto *core = redirect.sharing != ::programs::Sharing::OWN_CORE ? run_detail::least_busy_shared() : nullptr;
 	if (core == nullptr && redirect.sharing != ::programs::Sharing::ONLY) {
-		core = if_no_free_core == ::programs::IfNoFreeCore::WAIT ? cpu::claim_idle_waiting(redirect.sharing)
+		core = if_no_free_core == ::programs::IfNoFreeCore::WAIT ? run_detail::claim_idle_waiting(redirect.sharing)
 			: cpu::claim_idle(redirect.sharing);
 	}
 	run_detail::free_ended_programs();	// after the claim: also the one that just left core
@@ -288,14 +332,36 @@ QOS_CALL std::uint32_t run(const ::programs::IfNoFreeCore if_no_free_core, const
 			: !cpu::could_take(redirect.sharing)
 			? ": no unshared processor"sv
 			: ": no free processor to run on"sv);
-		return syscall::ERROR;
+		return run_detail::failed(run::Result::NO_CORE);
 	}
 	const run_detail::DiskFiles files;	// read straight into the program's pages
-	const auto number = run_detail::load_and_start(*core, name, files, arguments, redirect);
-	if (number == syscall::ERROR && !core->shared) {
+	const auto started = run_detail::load_and_start(*core, name, files, arguments, redirect);
+	if (started.result != run::Result::STARTED && !core->shared) {
 		cpu::release(*core);
 	}
-	return number;
+	return started;
+}
+
+QOS_CALL std::uint32_t run(const ::programs::IfNoFreeCore if_no_free_core, const std::string_view name,
+	const std::span<const std::string_view> arguments, const Redirect &redirect)
+{
+	return start(if_no_free_core, name, arguments, redirect).number;
+}
+
+QOS_CALL run::Status status(const std::uint32_t number, std::uint32_t &exit_code)
+{
+	for (auto &entry : run_detail::entries) {
+		const auto state = run_detail::state_of(entry).load(std::memory_order_acquire);
+		if (state == run_detail::ProgramState::FREE || entry.program.number != number) {
+			continue;
+		}
+		if (state == run_detail::ProgramState::RUNNING) {
+			return run::Status::RUNNING;
+		}
+		exit_code = entry.exit_code;
+		return run::Status::ENDED;
+	}
+	return run::Status::NO_PROGRAM;
 }
 
 QOS_CALL bool describe(const std::uint32_t index, ::programs::Info &info)

@@ -5,6 +5,13 @@
 // Convention (as in Linux): EAX = number, EBX, ECX, EDX = arguments,
 // EAX = result. Unknown numbers return ERROR.
 //
+// Where they are carried out: on the boot processor, which does the
+// kernel's work (the call is handed over from the program's processor,
+// which rests until the answer comes: Src/cpp/kernel/forwarded_calls.cpp),
+// except the calls that act on the caller's own core or only read: EXIT,
+// YIELD and EVENT_WAIT (they wait or end the program there), PROGRAM and
+// CLOCK (they only read). Docs/StartingPrograms.md.
+//
 //   EXIT         EBX = exit code: end the calling program; the kernel's
 //                qos::usermode::run() returns the code. With no program
 //                running (called from the kernel itself) it returns ERROR.
@@ -37,6 +44,15 @@
 //                something (time: nanosleep) about that long (at most 0.1
 //                s): on a shared core the others run meanwhile, and the
 //                core naps when all wait; elsewhere the core naps.
+//   RUN          EBX = pointer to a qos::run::Request, ECX = pointer to a
+//                uint32 -> EAX = a qos::run::Result: STARTED once the
+//                program has started (its number written through ECX), else
+//                why not, at once (nothing written). Tries once
+//                (qos/abi/run.h).
+//   STATUS       EBX = a program's number, ECX = pointer to a uint32 ->
+//                EAX = a qos::run::Status: RUNNING, ENDED (its exit code
+//                written through ECX) or NO_PROGRAM. Answers at once:
+//                waiting is the caller's (ask again, YIELD in between).
 //
 // Events (qos/modules/events.h, kernel side qos/kernel/events.h), always on the
 // program's own mailbox (made the first time it is needed, removed with
@@ -100,6 +116,8 @@ enum Number : std::uint32_t {
 	CLOCK = 11,
 	PROGRAM = 12,
 	YIELD = 13,
+	RUN = 14,
+	STATUS = 15,
 
 	DEBUG_FIRST = 0xDEB00000,	// debug calls from here on
 	DEBUG_PRINT = DEBUG_FIRST,

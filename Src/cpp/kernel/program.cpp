@@ -305,6 +305,20 @@ QOS_CALL const Program *current()
 	return running_here();
 }
 
+QOS_CALL Program *caller()
+{
+	return running_here();
+}
+
+QOS_CALL Program *act_for(Program *const program)
+{
+	const SpinLock::Hold hold{running_lock};
+	auto &slot = running_here();
+	auto *const old = slot;
+	slot = program;
+	return old;
+}
+
 QOS_CALL Program *swap_running(Program *const program)
 {
 	const SpinLock::Hold hold{running_lock};
@@ -370,13 +384,14 @@ QOS_CALL limits::Result limit(const std::uint32_t number, const limits::Resource
 	return limits::OK;
 }
 
-// Runs in a system call on the program's AP, so its space is the active
-// one there and nothing else changes it meanwhile (qos/kernel/paging.h);
-// frames has its own lock.
+// Carried out on the boot processor for the program (act_for), with its
+// space active there; the program waits in the call on its AP meanwhile,
+// so nothing else changes the space (qos/kernel/paging.h); frames has its
+// own lock.
 QOS_CALL std::uintptr_t grow_heap(const std::uint32_t pages)
 {
 	auto *program = running_here();
-	if (program == nullptr || pages > HEAP_GROW_MAX) {
+	if (program == nullptr || pages > frames::free_count()) {	// refused before taking any
 		return 0;
 	}
 	const auto start = program->heap_end;

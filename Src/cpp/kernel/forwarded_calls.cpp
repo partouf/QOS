@@ -1,0 +1,136 @@
+// System calls carried out on the boot processor (qos/kernel/forwarded_calls.h)
+#include "qos/kernel/forwarded_calls.h"
+
+#include "qos/kernel/apic.h"
+#include "qos/kernel/cpu.h"
+#include "qos/kernel/paging.h"
+#include "qos/kernel/program.h"
+#include "qos/kernel/tasks.h"
+#include "qos/abi/syscall.h"
+
+#include <atomic>
+#include <cstdint>
+
+namespace qos::forwarded_calls::detail {
+
+// As many as programs can run at once (QKernel's list), each with one call
+// at a time; a caller that finds none free rests and looks again
+constexpr std::uint32_t SLOTS = 16;
+constexpr std::uint32_t REST_MICROSECONDS = 1000;	// the BSP wakes the caller sooner
+
+enum class SlotState : std::uint32_t {
+	FREE,
+	FILLING,	// claimed by a caller
+	WAITING,	// for the boot processor
+	DONE,		// result set, for the caller
+};
+
+struct Slot {
+	SlotState state;	// only read and written atomically
+	std::uint32_t number;
+	std::uint32_t ebx, ecx, edx;
+	std::uint32_t result;
+	program::Program *caller;
+	std::uint8_t caller_apic_id;	// to wake its core when done
+};
+
+constinit Slot slots[SLOTS] = {};
+
+std::atomic_ref<SlotState> state_of(Slot &slot)
+{
+	return std::atomic_ref<SlotState>{slot.state};
+}
+
+Slot &claim()
+{
+	for (;;) {
+		for (auto &slot : slots) {
+			auto expected = SlotState::FREE;
+			if (state_of(slot).compare_exchange_strong(expected, SlotState::FILLING, std::memory_order_acquire)) {
+				return slot;
+			}
+		}
+		tasks::rest(REST_MICROSECONDS);
+	}
+}
+
+bool is_any_waiting()
+{
+	for (auto &slot : slots) {
+		if (state_of(slot).load(std::memory_order_acquire) == SlotState::WAITING) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// One call, as the caller: in its space, as its program
+void carry_out(Slot &slot)
+{
+	const auto previous_space = paging::active_space();
+	paging::activate(slot.caller->space);
+	auto *const previous = program::act_for(slot.caller);
+	slot.result = syscall::carry_out(slot.number, slot.ebx, slot.ecx, slot.edx);
+	program::act_for(previous);
+	paging::activate(previous_space);
+	const auto apic_id = slot.caller_apic_id;	// the slot is the caller's again after the store
+	state_of(slot).store(SlotState::DONE, std::memory_order_release);
+	apic::send_ipi(apic_id, apic::WAKE_VECTOR);
+}
+
+} // namespace qos::forwarded_calls::detail
+
+namespace qos::forwarded_calls {
+
+QOS_CALL void forward(syscall::Frame &frame)
+{
+	auto &slot = detail::claim();
+	slot.number = frame.eax;
+	slot.ebx = frame.ebx;
+	slot.ecx = frame.ecx;
+	slot.edx = frame.edx;
+	slot.caller = program::caller();
+	slot.caller_apic_id = cpu::current()->apic_id;
+	detail::state_of(slot).store(detail::SlotState::WAITING, std::memory_order_release);
+	apic::send_ipi(cpu::get(0).apic_id, apic::WAKE_VECTOR);
+	while (detail::state_of(slot).load(std::memory_order_acquire) != detail::SlotState::DONE) {
+		tasks::rest(detail::REST_MICROSECONDS);
+	}
+	frame.eax = slot.result;
+	detail::state_of(slot).store(detail::SlotState::FREE, std::memory_order_release);
+}
+
+QOS_CALL void serve_until(bool (*const is_done)(void *argument), void *const argument)
+{
+	constexpr std::uint32_t EFLAGS_IF = 1u << 9;
+	std::uint32_t flags;
+	asm volatile("pushfd; pop %0" : "=r"(flags));
+	for (;;) {
+		// asked with interrupts off: a call handed over after the check
+		// still wakes hlt (sti takes effect after the next instruction)
+		asm volatile("cli" : : : "memory");
+		if (is_done(argument)) {
+			break;
+		}
+		if (!detail::is_any_waiting()) {
+			cpu::halt();
+		}
+		asm volatile("sti" : : : "memory");	// the kernel's work runs with them on, as at boot
+		for (auto &slot : detail::slots) {
+			if (detail::state_of(slot).load(std::memory_order_acquire) == detail::SlotState::WAITING) {
+				detail::carry_out(slot);
+			}
+		}
+	}
+	if ((flags & EFLAGS_IF) != 0) {
+		asm volatile("sti" : : : "memory");
+	}
+}
+
+QOS_CALL void serve_forever()
+{
+	serve_until([](void *) { return false; }, nullptr);
+	__builtin_unreachable();
+}
+
+} // namespace qos::forwarded_calls

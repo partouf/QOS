@@ -57,7 +57,6 @@ constexpr std::uint32_t STACK_PAGES = limits::DEFAULTS.stack.current / paging::P
 // segments may not lie in it.
 constexpr std::uintptr_t HEAP_START = 0x10000000;
 constexpr std::uintptr_t HEAP_END = 0xD0000000;
-constexpr std::uint32_t HEAP_GROW_MAX = 1024;	// pages per call (4MB)
 
 // The shared libraries' area (qos/kernel/linker.h): between the heap and
 // the largest stack. Program segments may not lie in it either.
@@ -148,8 +147,18 @@ QOS_CALL void make_user_read_only(std::uintptr_t start, std::uint64_t end);
 QOS_CALL std::uint32_t run(Program &program);
 
 // The program run() is running (also during its system calls and module
-// calls), nullptr if none
+// calls), nullptr if none; on the boot processor, the program whose system
+// call it carries out (act_for)
 QOS_CALL const Program *current();
+
+// The same, to change it: the program whose call this processor handles
+QOS_CALL Program *caller();
+
+// On the boot processor, while it carries out a system call handed over
+// by program's processor (qos/kernel/forwarded_calls.h): current() is
+// program (nullptr: none again); its CPU time isn't counted here. The one
+// before.
+QOS_CALL Program *act_for(Program *program);
 
 // The program running on this processor, replaced by program (for
 // qos::tasks, switching programs on a shared core); the one before
@@ -160,11 +169,14 @@ QOS_CALL Program *swap_running(Program *program);
 QOS_CALL std::uint64_t cycles_of(const Program &program);
 
 // Grow the running program's heap by pages: zeroed, USER and writable
-// pages right after its current end. Returns the address of the first new
-// page (with 0 pages: the current end), 0 if no program is running, pages
-// exceeds HEAP_GROW_MAX, HEAP_END or the program's DATA limit, or frames
-// run out (then nothing of
-// this call stays mapped). The pages go when the program's space does.
+// pages right after its current end, all of them or none. Returns the
+// address of the first new page (with 0 pages: the current end), 0 if no
+// program is running, the heap would pass HEAP_END or the program's DATA
+// limit, there aren't that many free frames, or frames run out meanwhile
+// (then nothing of this call stays mapped). A request too big is refused
+// before anything is mapped, so it can't take the machine's memory away
+// from the other programs even for a moment. The pages go when the
+// program's space does.
 QOS_CALL std::uintptr_t grow_heap(std::uint32_t pages);
 
 // The limit of resource of the running program with that number (0: the

@@ -1,5 +1,6 @@
 // The module channels' table of connections (see connections.h)
 #include "connections.h"
+#include "files.h"
 #include "qos/memory.h"
 #include "qos/spinlock.h"
 #include "qos/modules/events.h"
@@ -27,6 +28,15 @@ Connection *find_held(const std::uint32_t program, const std::uint32_t channel)
 		}
 	}
 	return nullptr;
+}
+
+// A connection's entry let go of (its file, if it has one); table_lock held
+void clear_held(Connection &connection)
+{
+	if (connection.kind == Kind::FILE) {
+		files::release(connection.file);
+	}
+	connection.kind = Kind::NONE;
 }
 
 // The caller holds table_lock; nullptr if the table is full
@@ -69,7 +79,7 @@ void forget_ended(bool (&lost_reader)[TERMINALS])
 				if (connection.kind == Kind::TERMINAL && connection.channel == IN_INDEX) {
 					lost_reader[connection.terminal] = true;
 				}
-				connection.kind = Kind::NONE;
+				detail::clear_held(connection);
 			}
 		}
 	}
@@ -118,6 +128,9 @@ bool connect(const std::uint32_t program, const std::uint32_t channel, const Kin
 	if (connection == nullptr) {
 		return false;
 	}
+	detail::clear_held(*connection);	// what it led to before
+	connection->program = program;
+	connection->channel = channel;
 	connection->kind = kind;
 	connection->terminal = terminal;
 	connection->has_read = false;
@@ -127,7 +140,7 @@ bool connect(const std::uint32_t program, const std::uint32_t channel, const Kin
 bool connect_file(const std::uint32_t program, const std::uint32_t channel, const std::string_view path, const bool append)
 {
 	const auto size = fs::size(path);
-	if (channel >= COUNT || program == programs::NONE || path.size() > MAX_PATH || size == fs::NO_SIZE) {
+	if (channel >= COUNT || program == programs::NONE || size == fs::NO_SIZE) {
 		return false;
 	}
 	const qos::SpinLock::Hold hold{detail::table_lock};	// after fs::size: never during fs
@@ -135,10 +148,49 @@ bool connect_file(const std::uint32_t program, const std::uint32_t channel, cons
 	if (connection == nullptr) {
 		return false;
 	}
+	const auto file = files::open(path, append && channel != IN_INDEX ? size : 0);	// IN is read from the start
+	if (!file) {
+		return false;
+	}
+	detail::clear_held(*connection);	// what it led to before
+	connection->program = program;
+	connection->channel = channel;
 	connection->kind = Kind::FILE;
-	memcpy(connection->path, path.data(), path.size());
-	connection->path_length = path.size();
-	connection->offset = append && channel != IN_INDEX ? size : 0;	// IN is read from the start
+	connection->file = *file;
+	return true;
+}
+
+bool inherit(const std::uint32_t program, const std::uint32_t from)
+{
+	if (program == programs::NONE || from == programs::NONE || program == from) {
+		return false;
+	}
+	const qos::SpinLock::Hold hold{detail::table_lock};
+	for (std::uint32_t channel = 0; channel < COUNT; ++channel) {
+		const auto *source = detail::find_held(from, channel);
+		if (source == nullptr) {
+			continue;	// the default: nothing to take over
+		}
+		auto *connection = detail::find_or_claim_held(program, channel);
+		if (connection == nullptr) {
+			for (auto &taken : detail::connections) {	// none or all
+				if (taken.kind != Kind::NONE && taken.program == program) {
+					detail::clear_held(taken);
+				}
+			}
+			return false;
+		}
+		detail::clear_held(*connection);
+		connection->program = program;
+		connection->channel = channel;
+		connection->kind = source->kind;
+		connection->terminal = source->terminal;
+		connection->has_read = false;
+		if (source->kind == Kind::FILE) {
+			files::hold(source->file);
+			connection->file = source->file;
+		}
+	}
 	return true;
 }
 

@@ -1,10 +1,15 @@
 // System calls (see qos/abi/syscall.h)
+#include "qos/abi/arguments.h"
 #include "qos/abi/limits.h"
+#include "qos/abi/run.h"
 #include "qos/abi/syscall.h"
+#include "qos/kernel/forwarded_calls.h"
+#include "qos/kernel/programs.h"
 #include "qos/kernel/tasks.h"
 #include "qos/kernel/events.h"
 #include "qos/kernel/apic.h"
 #include "qos/kernel/clock.h"
+#include "qos/kernel/cpu.h"
 #include "qos/idt.h"
 #include "qos/memory.h"
 #include "qos/kernel/paging.h"
@@ -15,6 +20,7 @@
 #include "qos/vga.h"
 
 #include <cstdint>
+#include <span>
 #include <string_view>
 
 extern "C" char SYSCALL_ENTRY[];	// syscall.inc
@@ -184,6 +190,101 @@ std::uint32_t event_wait(const std::uint32_t timeout)
 	return 0;
 }
 
+// RUN's texts, copied out of the caller before anything is loaded (the
+// loader switches to the new program's space, where the caller's pointers
+// mean nothing). Carried out on the boot processor only, one call at a
+// time: one set is enough.
+struct RunTexts {
+	char path[qos::run::MAX_PATH];
+	char arguments[qos::run::MAX_ARGUMENTS];
+	char streams[3][qos::run::MAX_PATH];
+	std::string_view argument_views[qos::arguments::MAX_COUNT];
+};
+constinit RunTexts run_texts = {};
+
+// length bytes at pointer from the caller into into; false if they aren't
+// its memory or don't fit
+bool copy_from_caller(const char *pointer, const std::uint32_t length, std::span<char> into, std::string_view &copied)
+{
+	if (length > into.size() || (length != 0 && !qos::paging::user_readable(reinterpret_cast<std::uintptr_t>(pointer), length))) {
+		return false;
+	}
+	memcpy(into.data(), pointer, length);
+	copied = std::string_view{into.data(), length};
+	return true;
+}
+
+// The arguments as views: each ends with a '\0'; nothing if one doesn't or
+// there are too many
+std::span<const std::string_view> unpack_arguments(const std::string_view packed)
+{
+	std::uint32_t count = 0;
+	std::uint32_t start = 0;
+	for (std::uint32_t i = 0; i < packed.size(); ++i) {
+		if (packed[i] != '\0') {
+			continue;
+		}
+		if (count == qos::arguments::MAX_COUNT) {
+			return {};
+		}
+		run_texts.argument_views[count++] = packed.substr(start, i - start);
+		start = i + 1;
+	}
+	if (start != packed.size()) {
+		return {};
+	}
+	return std::span<const std::string_view>{run_texts.argument_views, count};
+}
+
+// RUN: start a program as the caller asks, with its limits and streams
+std::uint32_t run_call(const std::uint32_t request_pointer, const std::uint32_t number_pointer)
+{
+	using qos::run::Result;
+	const auto *caller = qos::program::current();
+	qos::run::Request request;
+	if (caller == nullptr || !qos::paging::user_readable(request_pointer, sizeof(request))
+		|| !qos::paging::user_writable(number_pointer, sizeof(std::uint32_t))) {
+		return static_cast<std::uint32_t>(Result::INVALID);
+	}
+	memcpy(&request, reinterpret_cast<const void *>(request_pointer), sizeof(request));
+	std::string_view path;
+	std::string_view packed_arguments;
+	std::string_view streams[3];
+	const bool copied = copy_from_caller(request.path, request.path_length, run_texts.path, path)
+		&& copy_from_caller(request.arguments, request.arguments_length, run_texts.arguments, packed_arguments)
+		&& copy_from_caller(request.in, request.in_length, run_texts.streams[0], streams[0])
+		&& copy_from_caller(request.out, request.out_length, run_texts.streams[1], streams[1])
+		&& copy_from_caller(request.err, request.err_length, run_texts.streams[2], streams[2]);
+	const auto arguments = unpack_arguments(packed_arguments);
+	if (!copied || path.empty() || (arguments.empty() && !packed_arguments.empty())
+		|| request.sharing > qos::run::Sharing::ONLY || (request.flags & ~qos::run::APPEND) != 0) {
+		return static_cast<std::uint32_t>(Result::INVALID);
+	}
+	qos::programs::Redirect redirect{streams[0], streams[1], streams[2], (request.flags & qos::run::APPEND) != 0};
+	redirect.sharing = static_cast<::programs::Sharing>(request.sharing);
+	redirect.parent = caller->number;
+	redirect.limits = &caller->limits;	// LIMITS is carried out here too: nothing changes them meanwhile
+	const auto started = qos::programs::start(::programs::IfNoFreeCore::DONT_RUN, path, arguments, redirect);
+	if (started.result == Result::STARTED) {
+		memcpy(reinterpret_cast<void *>(number_pointer), &started.number, sizeof(started.number));
+	}
+	return static_cast<std::uint32_t>(started.result);
+}
+
+// STATUS: a program's state, and its exit code once it ended
+std::uint32_t status_call(const std::uint32_t number, const std::uint32_t exit_code_pointer)
+{
+	if (!qos::paging::user_writable(exit_code_pointer, sizeof(std::uint32_t))) {
+		return qos::syscall::ERROR;
+	}
+	std::uint32_t exit_code = 0;
+	const auto status = qos::programs::status(number, exit_code);
+	if (status == qos::run::Status::ENDED) {
+		memcpy(reinterpret_cast<void *>(exit_code_pointer), &exit_code, sizeof(exit_code));
+	}
+	return static_cast<std::uint32_t>(status);
+}
+
 std::uint32_t debug_print(const std::uint32_t pointer, const std::uint32_t length)
 {
 	if (!qos::paging::user_readable(pointer, length)) {
@@ -205,70 +306,76 @@ QOS_CALL void init()
 	idt::set_gate(VECTOR, SYSCALL_ENTRY, DPL_USER);
 }
 
-} // namespace qos::syscall
-
-QOS_C_CALL void syscall_handler(qos::syscall::Frame *frame)
+QOS_CALL bool stays_on_caller(const std::uint32_t number)
 {
-	using namespace qos::syscall;
-	switch (frame->eax) {
+	return number == EXIT || number == YIELD || number == EVENT_WAIT || number == PROGRAM || number == CLOCK;
+}
+
+QOS_CALL std::uint32_t carry_out(const std::uint32_t number, const std::uint32_t ebx, const std::uint32_t ecx,
+	const std::uint32_t edx)
+{
+	switch (number) {
 	case EXIT:
-		frame->eax = exit(frame->ebx);
-		break;
+		return exit(ebx);
 	case LOOKUP:
-		frame->eax = lookup(frame->ebx, frame->ecx);
-		break;
+		return lookup(ebx, ecx);
 	case GROW_HEAP: {
-		const auto address = qos::program::grow_heap(frame->ebx);
-		frame->eax = address != 0 ? address : ERROR;
-		break;
+		const auto address = qos::program::grow_heap(ebx);
+		return address != 0 ? address : ERROR;
 	}
 	case EVENT_CREATE:
-		frame->eax = event_create_topic(frame->ebx, frame->ecx, frame->edx);
-		break;
+		return event_create_topic(ebx, ecx, edx);
 	case EVENT_FIND:
-		frame->eax = event_find_topic(frame->ebx, frame->ecx);
-		break;
+		return event_find_topic(ebx, ecx);
 	case EVENT_SUBSCRIBE:
-		frame->eax = event_subscribe(frame->ebx, frame->ecx);
-		break;
+		return event_subscribe(ebx, ecx);
 	case EVENT_UNSUBSCRIBE:
-		frame->eax = event_unsubscribe(frame->ebx);
-		break;
+		return event_unsubscribe(ebx);
 	case EVENT_PUBLISH:
-		frame->eax = event_publish(frame->ebx);
-		break;
+		return event_publish(ebx);
 	case EVENT_WAIT:
-		frame->eax = event_wait(frame->ebx);
-		break;
+		return event_wait(ebx);
 	case EVENT_RECEIVE:
-		frame->eax = event_receive(frame->ebx);
-		break;
+		return event_receive(ebx);
 	case LIMITS:
-		frame->eax = limits_call(frame->ebx);
-		break;
+		return limits_call(ebx);
 	case CLOCK:
-		frame->eax = clock_call(frame->ebx, frame->ecx);
-		break;
+		return clock_call(ebx, ecx);
 	case PROGRAM:
-		frame->eax = program_call();
-		break;
+		return program_call();
 	case YIELD:
-		if (frame->ebx == 0) {
+		if (ebx == 0) {
 			qos::tasks::yield();
 		} else {
-			qos::tasks::rest(frame->ebx);
+			qos::tasks::rest(ebx);
 		}
-		frame->eax = 0;
-		break;
+		return 0;
+	case RUN:
+		return run_call(ebx, ecx);
+	case STATUS:
+		return status_call(ebx, ecx);
 	case DEBUG_PRINT:
-		frame->eax = debug_print(frame->ebx, frame->ecx);
-		break;
+		return debug_print(ebx, ecx);
 	case DEBUG_SYMBOLS:
 		qos::symbols::print();
-		frame->eax = qos::symbols::count();
-		break;
+		return qos::symbols::count();
 	default:
-		frame->eax = ERROR;
-		break;
+		return ERROR;
 	}
+}
+
+} // namespace qos::syscall
+
+// Where a call is carried out (qos/kernel/forwarded_calls.h): on the boot
+// processor, handed over from a program's AP, unless it stays on the
+// caller's core; the kernel's own calls (no program runs here) at once
+QOS_C_CALL void syscall_handler(qos::syscall::Frame *frame)
+{
+	const auto *self = qos::cpu::current();
+	const bool is_boot_processor = self == nullptr || self->number == 0;
+	if (is_boot_processor || qos::program::current() == nullptr || qos::syscall::stays_on_caller(frame->eax)) {
+		frame->eax = qos::syscall::carry_out(frame->eax, frame->ebx, frame->ecx, frame->edx);
+		return;
+	}
+	qos::forwarded_calls::forward(*frame);
 }

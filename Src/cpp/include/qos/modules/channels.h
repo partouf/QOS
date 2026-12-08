@@ -115,6 +115,14 @@ Terminal terminal_of(Channel channel);
 // Enter ends it), waiting for one. Modules only.
 [[nodiscard]] bool attach_terminal(std::uint32_t program, Channel channel, Terminal terminal);
 
+// channels::inherit(program, from) -> program's channels lead where those
+// of the program from do: the same terminal, or the same file at one
+// position the two share (what one writes, the other writes after); a
+// channel from has no connection for keeps the default. Before program
+// runs; then connect_file may still lead a channel elsewhere. False if the
+// table is full (program then has none of them). Modules (QKernel) only.
+[[nodiscard]] bool inherit(std::uint32_t program, std::uint32_t from);
+
 // channels::show(terminal) -> whether the screen now shows that terminal
 // (false before take_screen). QKernel's keyboard driver calls it for
 // Alt+F1 .. Alt+F8. Modules only.

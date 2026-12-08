@@ -1,5 +1,6 @@
 // QKernel main, called by qkernel.asm with the BootInfo from stage 2
 #include "qos/qos.h"
+#include "qos/kernel/forwarded_calls.h"
 #include "qos/kernel/acpi.h"
 #include "qos/kernel/apic.h"
 #include "qos/kernel/keyboard.h"
@@ -267,6 +268,19 @@ void install_modules()
 	install_in_rounds(modules + loaded_count, count - loaded_count);
 }
 
+// The timer's ticks and the clocks, once the boot sequence is started
+void print_clock()
+{
+	const qos::screen::Line line;	// the programs it started print meanwhile
+	vga_print("timer: 0x"sv);
+	vga_printhex(qos::apic::ticks(), 8);
+	vga_print(" ticks, clock 0x"sv);
+	vga_printhex(static_cast<std::uint32_t>(qos::divide::u64_by_u32(qos::clock::monotonic(), 1000000)), 8);
+	vga_print(" ms, "sv);
+	qos::clock::print_utc(qos::clock::utc());
+	vga_putchar('\n');
+}
+
 // The boot sequence: the module startup's export startup::run() (a direct
 // ring 0 call), if a module exports it
 void run_startup()
@@ -416,12 +430,6 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	qos::screen::attach_terminals();	// the module channels' terminals take the screen
 	print_disks();
 	run_startup();
-	const qos::screen::Line line;	// the programs it started print meanwhile
-	vga_print("timer: 0x"sv);
-	vga_printhex(qos::apic::ticks(), 8);
-	vga_print(" ticks, clock 0x"sv);
-	vga_printhex(static_cast<std::uint32_t>(qos::divide::u64_by_u32(qos::clock::monotonic(), 1000000)), 8);
-	vga_print(" ms, "sv);
-	qos::clock::print_utc(qos::clock::utc());
-	vga_putchar('\n');
+	print_clock();
+	qos::forwarded_calls::serve_forever();	// the programs' system calls, from now on
 }

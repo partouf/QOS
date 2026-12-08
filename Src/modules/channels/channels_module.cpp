@@ -19,8 +19,9 @@
 //
 // Terminal 0 is reached through QKernel's debug::print, which, like all of
 // QKernel's screen output, also goes to the serial port, then comes back
-// here through console_write. Files go through fs::read and fs::write, with
-// the offset kept in the connection. The calling program comes from
+// here through console_write. Files go through fs::read and fs::write, at
+// the position kept in the file's entry (files.cpp), which a program
+// started by another shares with it (inherit). The calling program comes from
 // programs::current().
 //
 // Programs on several processors call it at once. The locks, always taken
@@ -127,6 +128,12 @@ bool channels::connect_file(const std::uint32_t program, const Channel channel, 
 	return connections::connect_file(program, detail::index_of(channel), path, append);
 }
 
+bool channels::inherit(const std::uint32_t program, const std::uint32_t from)
+{
+	streams::forget_ended();
+	return connections::inherit(program, from);
+}
+
 channels::Terminal channels::terminal_of(const Channel channel)
 {
 	streams::forget_ended();
@@ -186,6 +193,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<channels::connect_console>("connect_console", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::connect_file>("connect_file", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::attach_terminal>("attach_terminal", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<channels::inherit>("inherit", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::show>("show", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::scroll>("scroll", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::shown>("shown", qos::module_api::MODULES_ONLY),

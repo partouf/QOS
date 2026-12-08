@@ -1,7 +1,8 @@
 #pragma once
 // The calling program's channels as streams (streams.cpp): written to and
 // read from wherever its connection leads (connections.h): a terminal, a
-// file (through fs, the offset kept in the connection), or the default
+// file (through fs, at the position its entry in files.h keeps, shared
+// with any other program's connection to it), or the default
 // (OUT and ERR to terminal 0, IN nothing). Channels are indices here
 // (0 .. COUNT - 1).
 #include "input.h"

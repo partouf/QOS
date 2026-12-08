@@ -68,7 +68,7 @@ QOS_CALL Cpu &get(std::uint32_t number);
 // an AP that runs and has no work (nullptr if there is none), run_on()
 // hands it function(argument) and wakes it (an IPI on apic::WAKE_VECTOR);
 // it runs it with interrupts off and is free again when it returns (and
-// wakes the BSP with the same IPI, for claim_idle_waiting). The
+// wakes the BSP with the same IPI, for a program start that waits for it: qos/kernel/forwarded_calls.h). The
 // caller doesn't wait: whatever the work must report, it reports itself.
 // release() gives back a claim that wasn't used.
 //
@@ -82,11 +82,6 @@ QOS_CALL Cpu &get(std::uint32_t number);
 // and takes programs as tasks (programs::run does that first for ALLOWED
 // and ONLY), so ONLY gets nullptr.
 QOS_CALL Cpu *claim_idle(::programs::Sharing sharing);
-
-// Like claim_idle(), but waits (interrupts on, sti; hlt) until an AP is
-// free; nullptr only if no AP could ever take the program (none at all,
-// all shared for OWN_CORE, none shared for ONLY). On the BSP: the APs wake it.
-QOS_CALL Cpu *claim_idle_waiting(::programs::Sharing sharing);
 
 // Whether any AP could ever run a program with that sharing
 QOS_CALL bool could_take(::programs::Sharing sharing);

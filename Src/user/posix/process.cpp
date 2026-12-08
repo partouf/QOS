@@ -27,7 +27,6 @@
 namespace qos::posix::process::detail {
 
 constexpr std::uintptr_t PAGE_SIZE = 4096;
-constexpr std::uintptr_t GROW_MAX = 1024;	// pages per GROW_HEAP (qos/kernel/program.h)
 
 // [start, brk) handed out by sbrk, [brk, end) grown but not handed out yet
 std::uintptr_t start;
@@ -127,9 +126,8 @@ void *sbrk(const std::ptrdiff_t increment)
 	if (wanted < detail::brk) {
 		return detail::failed(ENOMEM);
 	}
-	while (detail::end < wanted) {
-		std::uintptr_t pages = (wanted - detail::end + detail::PAGE_SIZE - 1) / detail::PAGE_SIZE;
-		pages = pages < detail::GROW_MAX ? pages : detail::GROW_MAX;
+	if (detail::end < wanted) {	// one GROW_HEAP: all of it or nothing (a refusal keeps no pages)
+		const std::uintptr_t pages = (wanted - detail::end + detail::PAGE_SIZE - 1) / detail::PAGE_SIZE;
 		const auto grown = reinterpret_cast<std::uintptr_t>(qos::runtime::grow_heap(static_cast<std::uint32_t>(pages)));
 		if (grown != detail::end) {
 			return detail::failed(ENOMEM);	// refused (or someone else grew the heap)

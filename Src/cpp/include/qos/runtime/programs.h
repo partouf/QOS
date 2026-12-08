@@ -1,0 +1,57 @@
+#pragma once
+// For user programs (Src/user/): starting other programs and asking how
+// they are (the system calls RUN and STATUS, qos/abi/run.h,
+// Docs/StartingPrograms.md). In Src/user/runtime/programs.cpp.
+//
+//   const auto started = qos::runtime::run("bin/ls"sv, {"etc"sv}, qos::run::Sharing::ALLOWED);
+//   if (!started) { ... started.error() says why: NO_FILE, NO_CORE, ... }
+//   const auto status = qos::runtime::status(*started);	// RUNNING, ENDED (exit_code), NO_PROGRAM
+//
+// run() tries once and answers at once: the program has started, or why
+// not. Where it may run is always the caller's to say. It takes the
+// caller's resource limits, and for each standard stream Streams names no
+// file for, the caller's (the same terminal, or the same file at one
+// shared position). status() answers at once too: to wait for a program
+// to end, ask again, resting in between (qos::runtime::rest).
+
+#include "qos/abi/run.h"
+
+#include <cstdint>
+#include <expected>
+#include <initializer_list>
+#include <span>
+#include <string_view>
+
+namespace qos::runtime {
+
+// Files for the new program's standard streams (they must exist); empty:
+// the caller's stream. append: out and err written at the file's end.
+struct Streams {
+	std::string_view in = {};
+	std::string_view out = {};
+	std::string_view err = {};
+	bool append = false;
+};
+
+// Start path with these arguments: its number, or why it didn't start
+std::expected<std::uint32_t, run::Result> run(std::string_view path, std::span<const std::string_view> arguments,
+	run::Sharing sharing, const Streams &streams = {});
+std::expected<std::uint32_t, run::Result> run(std::string_view path, std::initializer_list<std::string_view> arguments,
+	run::Sharing sharing, const Streams &streams = {});
+
+struct ProgramStatus {
+	run::Status status;
+	std::uint32_t exit_code;	// once ENDED
+};
+
+// How the program with that number is now
+ProgramStatus status(std::uint32_t program);
+
+// The result as text ("no such file", "no free processor", ...), for messages
+std::string_view describe(run::Result result);
+
+// Give the core away for about microseconds (the system call YIELD): what
+// to do between two status() calls
+void rest(std::uint32_t microseconds);
+
+} // namespace qos::runtime

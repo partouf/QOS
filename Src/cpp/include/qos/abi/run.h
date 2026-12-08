@@ -1,0 +1,73 @@
+#pragma once
+
+// Starting programs from programs (Docs/StartingPrograms.md): the request of
+// the system call RUN and the answers of RUN and STATUS (qos/abi/syscall.h).
+// Plain C++, shared by QKernel and programs.
+//
+// RUN tries once: either the program has started (RUN_STARTED, its number
+// written through RUN's second argument) or an error comes back at once;
+// the kernel neither retries nor waits for a free processor. The new
+// program takes the caller's resource limits (qos/abi/limits.h) and, for
+// each standard stream the request names no file for, the caller's stream
+// (the same terminal, or the same file at one shared position).
+
+#include <cstdint>
+
+namespace qos::run {
+
+// Where the program may run (Docs/Cooperative.md); always given. The same
+// values as programs::Sharing (qos/modules/programs.h)
+enum class Sharing : std::uint32_t {
+	OWN_CORE = 0,	// a core of its own (one that isn't shared)
+	ALLOWED = 1,	// a shared core first, else a core of its own
+	ONLY = 2,	// only a shared core
+};
+
+// Request::flags
+constexpr std::uint32_t APPEND = 1u << 0;	// out and err named here: written at the file's end, else from its start
+
+// Read only: the kernel copies it before it uses it
+struct Request {
+	const char *path;		// "bin/ls"
+	std::uint32_t path_length;
+	const char *arguments;		// each followed by a '\0': "-l\0etc\0"
+	std::uint32_t arguments_length;
+	const char *in;			// a file (it must exist), or empty: the caller's
+	std::uint32_t in_length;
+	const char *out;
+	std::uint32_t out_length;
+	const char *err;
+	std::uint32_t err_length;
+	Sharing sharing;
+	std::uint32_t flags;
+};
+static_assert(sizeof(Request) == 48);
+
+constexpr std::uint32_t MAX_PATH = 64;		// path and each file
+constexpr std::uint32_t MAX_ARGUMENTS = 1024;	// bytes of arguments
+
+// RUN's answer
+enum class Result : std::uint32_t {
+	STARTED = 0,
+	INVALID,		// the request: a pointer outside the caller, a length too big, an unknown sharing or flag
+	NO_FILE,		// no such program file
+	NOT_EXECUTABLE,
+	NOT_A_PROGRAM,		// not a valid program (or no memory to load it)
+	ARGUMENTS_TOO_BIG,	// with the name more than fits on its stack
+	READ_FAILED,		// the file couldn't be read
+	NO_LIBRARY,		// a shared library it needs isn't there
+	UNRESOLVED_IMPORT,	// an import no module exports
+	NO_CORE,		// no processor (or place on a shared one) for it now
+	LIST_FULL,		// QKernel's list of programs
+	NO_MEMORY,
+	STREAMS,		// a named file couldn't be connected, or the caller's streams not taken over
+};
+
+// STATUS's answer
+enum class Status : std::uint32_t {
+	RUNNING = 0,
+	ENDED = 1,		// its exit code written
+	NO_PROGRAM = 2,		// not a number QKernel's list holds (never started, or its place reused)
+};
+
+} // namespace qos::run

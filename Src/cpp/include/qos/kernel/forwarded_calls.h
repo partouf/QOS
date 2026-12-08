@@ -1,0 +1,51 @@
+#pragma once
+// System calls carried out on the boot processor (Src/cpp/kernel/forwarded_calls.cpp,
+// Docs/StartingPrograms.md): a program's INT 0x80 on its AP is handed over
+// to the boot processor, which does the kernel's work, and the AP rests
+// until the answer comes (on a shared core the other programs run
+// meanwhile). The calls that act on the caller's own core stay there
+// (stays_on_caller).
+//
+// A call goes into a slot (number, EBX, ECX, EDX, the calling program)
+// and the boot processor is woken (an IPI on apic::WAKE_VECTOR). Wherever
+// the boot processor waits, it serves them (serve_until: waiting for a
+// free processor while starting a program at boot, and after the boot for
+// good, serve_forever): every waiting slot is carried out with
+// the caller's address space active and the caller as program::current()
+// (program::act_for), so the calls check and read its pointers as before;
+// then the AP is woken in turn. One call at a time, in slot order.
+
+#include "qos/qos.h"
+#include "qos/abi/syscall.h"
+
+#include <cstdint>
+
+namespace qos::syscall {
+
+// Carry out call number here, with its arguments (syscall.cpp): EAX's
+// result
+QOS_CALL std::uint32_t carry_out(std::uint32_t number, std::uint32_t ebx, std::uint32_t ecx, std::uint32_t edx);
+
+// Whether call number runs on the caller's core: EXIT, YIELD, EVENT_WAIT
+// (they end the program there or wait), PROGRAM and CLOCK (they only read)
+QOS_CALL bool stays_on_caller(std::uint32_t number);
+
+} // namespace qos::syscall
+
+namespace qos::forwarded_calls {
+
+// On an AP, for the running program: hand frame's call to the boot
+// processor and rest until it is done; its result in frame.eax
+QOS_CALL void forward(syscall::Frame &frame);
+
+// On the boot processor: until is_done(argument), halt until a call is
+// handed over or an interrupt comes, carry out the calls waiting, and ask
+// again. is_done is asked with interrupts off, so an IPI that comes after
+// it still wakes the halt (an AP that became free wakes the boot
+// processor so too). Interrupts as they were when it returns.
+QOS_CALL void serve_until(bool (*is_done)(void *argument), void *argument);
+
+// The same for good: the boot processor after the boot
+[[noreturn]] QOS_CALL void serve_forever();
+
+} // namespace qos::forwarded_calls

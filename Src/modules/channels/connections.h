@@ -5,9 +5,10 @@
 //
 // A connection is made before its program runs (by the starter) and cleared
 // after it ended (forget_ended), so while it runs only its own calls, on its
-// one processor, use it: its offset needs no lock. The table's lock is held
-// only for searching, claiming, filling and clearing entries, never during
-// fs or the screen.
+// one processor, use it. A file connection refers to an entry of files.h,
+// which other programs' connections may share (with its position). The
+// table's lock is held only for searching, claiming, filling and clearing
+// entries, never during fs or the screen.
 
 #include "qos/modules/channels.h"
 
@@ -15,8 +16,6 @@
 #include <string_view>
 
 namespace channels::connections {
-
-constexpr std::uint32_t MAX_PATH = 64;
 
 enum class Kind : std::uint8_t {
 	NONE,		// free slot
@@ -31,11 +30,7 @@ struct Connection {
 	std::uint32_t channel;
 	std::uint32_t terminal;	// TERMINAL
 	bool has_read;	// TERMINAL's IN: read at least once, so its keys are kept
-	char path[MAX_PATH];
-	std::uint32_t path_length;
-	std::uint32_t offset;	// where the next byte is written or read
-
-	std::string_view path_view() const { return {path, path_length}; }
+	std::uint32_t file;	// FILE: its entry in files.h
 };
 
 // The index of IN, the one channel that reads (the table keeps indices)
@@ -66,5 +61,10 @@ bool connect(std::uint32_t program, std::uint32_t channel, Kind kind, std::uint3
 // program's channel to the file path (it must exist): OUT and ERR at its
 // end with append, IN from its start
 bool connect_file(std::uint32_t program, std::uint32_t channel, std::string_view path, bool append);
+
+// program's channels lead where from's do (each that has a connection: the
+// same terminal, the console, or the same file entry, its position shared);
+// false if the table is full (then program has none of them)
+bool inherit(std::uint32_t program, std::uint32_t from);
 
 } // namespace channels::connections
