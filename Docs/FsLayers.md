@@ -1,7 +1,8 @@
 # File layers: per-program paths in the module fs
 
-Status: milestone 1 done (2026-12-08): the mount table, the memory layer,
-`/tmp` for POSIX programs, `test/tmptest`. Milestones 2 and 3 to do.
+Status: milestones 1 and 3 done (2026-12-08): the mount table, the memory
+layer (`/tmp`), the program layer (`/proc/self/exe`), libposix mounting
+both, `test/tmptest` and `test/proctest`. Milestone 2 (`/dev`) to do.
 
 ## Why
 
@@ -67,7 +68,7 @@ Inside `Src/modules/fs/`:
 | a layer | `layer.h`, `layer.cpp` | what every layer answers: `status`, `read`, `write`, `create`, `remove`, `rename`, `entry`, `forget(program)` |
 | memory | `memory_layer.cpp/.h` | files in memory, per program (`/tmp`) |
 | devices | `device_layer.cpp/.h` | `null`, `zero`, `urandom`, `random`, later `tty` (`/dev`) |
-| the program | `program_layer.cpp/.h` | the program's own: `exe`, later `maps` (`/proc/self`) |
+| the program | `program_layer.cpp/.h` | the program's own, as links: `self/exe`, later `maps` (`/proc`) |
 | the exports | `fs_module.cpp` | look the path up in the mounts, then ask the layer or the disk |
 
 The exports stay as they are (paths, offsets, buffers: the export ABI);
@@ -98,22 +99,32 @@ can't be created, removed or renamed.
 
 ### The program (`Layer::PROGRAM`, milestone 3)
 
-Mounted at `proc/self`: `exe` is the program's file. Options, to decide
-then:
+Mounted at `proc` (libposix does): the directory `self`, and in it links,
+a small map per program of name to target, made when the program mounts
+the layer (`attach`, from QKernel's list of programs, `programs::info`).
+So far one: `exe`, the program's file (`/bin/ls`). Nothing can be written.
 
-- **a link**: a new `fs::Type::LINK`, whose target `fs::read` gives;
-  libposix's `readlink` reads it, its `open` follows it. What `/proc/self/exe`
-  is on Linux, and `readlink` then means what POSIX says;
-- **the file itself**: reading `exe` reads the program's file; no
-  `readlink`, but `open` works.
+**Links** are a type of their own, `fs::Type::LINK`: `fs::status` reports
+one (its size is the target's length) and `fs::target(path, out)` gives
+its target. `fs` itself never follows a link (`fs::read` on one gives
+`NO_SIZE`); following is POSIX's part. The disk's file systems (the QOS
+format, FAT) have no links: `fs::target` on them always fails.
+
+In libposix: `readlink` gives a link's target, `EINVAL` for anything else
+that exists, `ENOENT` for nothing, as POSIX says; `open`, `stat` (and so
+`fopen`, `access`) follow links, at most `MAX_LINKS` (8) times, then
+`ELOOP`; `lstat` doesn't (`S_IFLNK`). Only a link at the end of a path is
+followed (links lead to files). QOS's own `std::filesystem` reports a link
+as `file_type::symlink`, without following it. cpptrace finds its program
+as on Linux, `readlink("/proc/self/exe")`, without a patch.
 
 `maps` (what is mapped where) only if `CPPTRACE_TRY` should work; it also
 needs `mprotect`.
 
 ## How libposix uses it
 
-At its first path call libposix mounts `tmp` (memory) and, from milestone
-2, `dev` (devices), and turns `/tmp/x` into `tmp/x` as for any path (a
+At its first path call libposix mounts `tmp` (memory), `proc` (the
+program) and, from milestone 2, `dev` (devices), and turns `/tmp/x` into `tmp/x` as for any path (a
 leading `/` is dropped): `Src/user/posix/paths.cpp`, which `open`,
 `stat`, `opendir`, ... all go through. Nothing else in libposix changes: `open`, `read`,
 `write`, `stat`, `opendir` already go through `fs` by path.
@@ -137,8 +148,7 @@ next `fs` call: the layer's lock covers that.
 
 - At most `MOUNTS` (8) mount points per program, `PROGRAMS` (64) programs
   with mounts at once.
-- Mount points are one name at the root (`tmp`, `dev`); two (`proc/self`)
-  come with milestone 3.
+- Mount points are one name at the root (`tmp`, `proc`, `dev`).
 - Each layer at most once per program (a layer keeps its files by program,
   not by mount point).
 - Memory: `MEMORY_LIMIT` per program.
@@ -153,8 +163,9 @@ next `fs` call: the layer's lock covers that.
    see them.
 2. **Devices**: `Layer::DEVICES` at `dev` (`null`, `zero`, `urandom`,
    `random`); libposix mounts it.
-3. **The program**: `Layer::PROGRAM` at `proc/self` (`exe`), with the
-   choice above; then cpptrace without its patch.
+3. **The program** (done): `Layer::PROGRAM` at `proc`, `self/exe` a link
+   (`fs::Type::LINK`, `fs::target`); libposix's `readlink`, `lstat` and
+   link following; cpptrace without its patch. `test/proctest`.
 4. Later: `dev/tty`, shared memory layers (one `/tmp` for several
    programs), `maps`.
 
@@ -162,6 +173,5 @@ next `fs` call: the layer's lock covers that.
 
 1. Whether a shared `/tmp` (one for every program, until restart) is
    wanted besides the private one.
-2. `proc/self/exe` as a link or as the file (milestone 3).
-3. Whether memory files count against the program's data limit
+2. Whether memory files count against the program's data limit
    (`limits`), or only against `MEMORY_LIMIT`.
