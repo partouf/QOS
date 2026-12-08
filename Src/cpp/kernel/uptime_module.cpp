@@ -1,7 +1,7 @@
 // QKernel's module uptime: the monotonic clock for modules (interface
 // qos/modules/uptime.h, QKernel's side qos/kernel/clock.h). compile.sh makes
 // its import library Output/libuptime.so from QKernel's objects.
-#include "qos/kernel/apic.h"
+#include "qos/kernel/tasks.h"
 #include "qos/kernel/clock.h"
 #include "qos/kernel/divide.h"
 #include "qos/kernel/symbols.h"
@@ -19,7 +19,7 @@ std::uint32_t uptime::milliseconds()
 
 void uptime::nap(const std::uint32_t microseconds)
 {
-	qos::apic::nap(microseconds);
+	qos::tasks::rest(microseconds);
 }
 
 namespace uptime::detail {

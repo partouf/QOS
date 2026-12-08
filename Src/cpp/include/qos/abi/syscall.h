@@ -30,9 +30,13 @@
 //                clock_gettime)
 //   PROGRAM      -> EAX = the calling program's number (1, 2, ...; never
 //                reused: qos/modules/programs.h), the C library's getpid
-//   YIELD        -> EAX = 0: give the core to the next program on it, if
-//                it is a shared core with another (Docs/Cooperative.md);
-//                else returns at once (the C library's sched_yield)
+//   YIELD        EBX = microseconds -> EAX = 0. With 0: give the core to
+//                the next program on it, if it is a shared core with
+//                another (Docs/Cooperative.md), else return at once (the C
+//                library's sched_yield). With more: the program waits for
+//                something (time: nanosleep) about that long (at most 0.1
+//                s): on a shared core the others run meanwhile, and the
+//                core naps when all wait; elsewhere the core naps.
 //
 // Events (qos/modules/events.h, kernel side qos/kernel/events.h), always on the
 // program's own mailbox (made the first time it is needed, removed with

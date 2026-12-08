@@ -38,6 +38,7 @@ struct Task {
 	program::Program *program;	// program::current while it runs
 	bool has_x87_state;	// x87 saved (else fninit when it starts)
 	bool finished;		// its function returned (set on its own stack, read by the scheduler)
+	bool rested;		// it came back through rest(): it waits for something
 	std::uint8_t x87[X87_STATE_BYTES];
 };
 
@@ -47,6 +48,8 @@ struct SharedCore {
 	std::uint32_t current;	// index of the running task, NONE in the scheduler (only on the core)
 	std::uint32_t last;	// the one that ran last (round robin)
 	std::uint32_t scheduler_esp;
+	std::uint32_t rests_in_a_row;	// tasks that came back resting since one did work
+	std::uint32_t rest_microseconds;	// the last rest asked for: how long the core naps when all rest
 };
 
 constinit SharedCore cores[cpu::MAX_CPUS] = {};	// constant-initialised: no global constructors in QKernel
@@ -141,6 +144,53 @@ void run_task(SharedCore &core, const std::uint32_t cpu, const std::uint32_t ind
 	if (task.finished) {
 		state_of(task).store(TaskState::ENDED, std::memory_order_release);
 	}
+	core.rests_in_a_row = task.rested && !task.finished ? core.rests_in_a_row + 1 : 0;
+	task.rested = false;
+}
+
+// Save this task's state and continue the scheduler; back when it is this
+// task's turn again (run_task restores the rest)
+void switch_out(SharedCore &core)
+{
+	auto &task = core.tasks[core.current];
+	task.cr3 = read_cr3();
+	task.return_esp = usermode::swap_return(0);
+	task.program = program::swap_running(nullptr);
+	asm volatile("fnsave %0" : "=m"(task.x87));
+	task.has_x87_state = true;
+	switch_stack(&task.esp, core.scheduler_esp);
+}
+
+// Whether another task than the current one is ready (lock not needed: a
+// task added meanwhile gets its turn the next round)
+bool has_another_ready(SharedCore &core)
+{
+	for (std::uint32_t i = 0; i < MAX_TASKS; ++i) {
+		if (i != core.current && state_of(core.tasks[i]).load(std::memory_order_acquire) == TaskState::READY) {
+			return true;
+		}
+	}
+	return false;
+}
+
+std::uint32_t ready_count(SharedCore &core)
+{
+	std::uint32_t ready = 0;
+	for (auto &task : core.tasks) {
+		ready += state_of(task).load(std::memory_order_acquire) == TaskState::READY ? 1 : 0;
+	}
+	return ready;
+}
+
+// The core of the task that calls it, if it runs on a shared core; nullptr
+// on any other core (or in the scheduler)
+SharedCore *shared_core_here()
+{
+	const auto *self = cpu::current();
+	if (self == nullptr || !self->shared || cores[self->number].current == NONE) {
+		return nullptr;
+	}
+	return &cores[self->number];
 }
 
 } // namespace qos::tasks::detail
@@ -164,6 +214,12 @@ QOS_CALL void serve_shared(void *argument)
 			continue;
 		}
 		run_task(core, self.number, index);
+		// every task waits for something: rest the core too (halted,
+		// woken by its timer or an IPI) instead of a busy round
+		if (core.rests_in_a_row != 0 && core.rests_in_a_row >= ready_count(core)) {
+			apic::nap(core.rest_microseconds);
+			core.rests_in_a_row = 0;
+		}
 	}
 }
 
@@ -216,6 +272,7 @@ QOS_CALL bool add(cpu::Cpu &target, const cpu::WorkFunction function, void *argu
 		task->program = nullptr;
 		task->has_x87_state = false;
 		task->finished = false;
+		task->rested = false;
 		state_of(*task).store(TaskState::READY, std::memory_order_release);
 	}
 	apic::send_ipi(target.apic_id, apic::WAKE_VECTOR);	// if it is idle in serve_shared
@@ -248,30 +305,22 @@ QOS_CALL std::uint32_t count(const cpu::Cpu &target)
 
 QOS_CALL void yield()
 {
-	const auto *self = cpu::current();
-	if (self == nullptr || !self->shared) {
+	auto *core = shared_core_here();
+	if (core != nullptr && has_another_ready(*core)) {
+		switch_out(*core);
+	}
+}
+
+QOS_CALL void rest(const std::uint32_t microseconds)
+{
+	auto *core = shared_core_here();
+	if (core == nullptr || !has_another_ready(*core)) {
+		apic::nap(microseconds);	// alone (or not shared): halted, as before
 		return;
 	}
-	auto &core = cores[self->number];
-	if (core.current == NONE) {
-		return;
-	}
-	bool another = false;
-	for (std::uint32_t i = 0; i < MAX_TASKS; ++i) {
-		another = another || (i != core.current
-			&& state_of(core.tasks[i]).load(std::memory_order_acquire) == TaskState::READY);
-	}
-	if (!another) {
-		return;
-	}
-	auto &task = core.tasks[core.current];
-	task.cr3 = read_cr3();
-	task.return_esp = usermode::swap_return(0);
-	task.program = program::swap_running(nullptr);
-	asm volatile("fnsave %0" : "=m"(task.x87));
-	task.has_x87_state = true;
-	switch_stack(&task.esp, core.scheduler_esp);
-	// back: run_task restored the rest
+	core->tasks[core->current].rested = true;
+	core->rest_microseconds = microseconds;
+	switch_out(*core);
 }
 
 } // namespace qos::tasks

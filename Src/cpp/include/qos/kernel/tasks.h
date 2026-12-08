@@ -40,4 +40,11 @@ QOS_CALL std::uint32_t count(const cpu::Cpu &core);
 // nothing. Interrupts off. (The system call YIELD.)
 QOS_CALL void yield();
 
+// Wait about microseconds for something (a packet, a key, time): on a
+// shared core with other tasks, give the core away and count as resting
+// (when every task there rests, the core naps); else apic::nap. Interrupts
+// off, no lock held. (uptime::nap for modules, YIELD with a time for
+// programs.)
+QOS_CALL void rest(std::uint32_t microseconds);
+
 } // namespace qos::tasks

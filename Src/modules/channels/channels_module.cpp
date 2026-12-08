@@ -32,6 +32,7 @@
 #include "qos/memory.h"
 #include "qos/spinlock.h"
 #include "qos/abi/module_api.h"
+#include "qos/modules/uptime.h"
 #include "qos/modules/channels.h"
 #include "qos/modules/debug.h"
 #include "qos/modules/events.h"
@@ -368,6 +369,8 @@ void take_keys()
 	}
 }
 
+constexpr std::uint32_t KEY_WAIT_MICROSECONDS = 200;
+
 // Wait for a line typed into the terminal and give up to data's size of it
 std::uint32_t read_typed(const std::uint32_t index, const std::span<char> data)
 {
@@ -386,7 +389,7 @@ std::uint32_t read_typed(const std::uint32_t index, const std::span<char> data)
 				return count;
 			}
 		}
-		asm volatile("pause");	// the program has its processor to itself; keys come in on the boot processor
+		uptime::nap(KEY_WAIT_MICROSECONDS);	// keys come in on the boot processor; on a shared core the others run meanwhile
 	}
 }
 

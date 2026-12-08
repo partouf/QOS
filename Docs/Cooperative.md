@@ -10,7 +10,7 @@ programs, switching between them only where a program gives the core
 away (cooperative: no timer preempts a program). Everything else stays as
 it is.
 
-Status: milestones 1 and 2 done (2026-12-08): the setting, the sharing modes, where programs go, and tasks with the switch; programs give the core away only with `YIELD` so far. Next: milestone 3, yield points.
+Status: milestones 1 to 3 done (2026-12-08): the setting, the sharing modes, where programs go, tasks with the switch, and the yield points. Next: milestone 4, the E-350.
 
 ## Decisions (made)
 
@@ -136,6 +136,21 @@ Each ends in something visible and leaves the system working.
 3. **Yield points**: `EVENT_WAIT`, `nanosleep`, netstack's rest, terminal
    input; the idle nap. Test: on `SMP=2`, `probed`, Lua and `nettermd`
    on CPU 1 at once, each answering.
+   *Done:* `tasks::rest(microseconds)` (QKernel): on a shared core with
+   other ready tasks, give the core away marked as resting; else
+   `apic::nap`. The scheduler naps the core when every task has come back
+   resting since one did work (`rests_in_a_row`), for the last time asked.
+   It is behind every wait: `uptime::nap` (so netstack's
+   `polling::rest()`, unchanged), `channels`' terminal input (200 µs),
+   `EVENT_WAIT` (200 µs, for programs on any core now: it rested with
+   `pause` before), the system call `YIELD` with a time in EBX (0: a plain
+   yield), which libposix's `nanosleep` uses between clock reads (at most
+   1 ms) and `sched_yield` with 0. No lock is held at any of them (checked
+   by reading; there is no check in `yield` yet). Tested with `SMP=2` and
+   the normal startup: `probed`, both Luas and `nettermd` on CPU 1 at
+   once: `probed` answered, the Lua behind `nettermd` answered over telnet
+   (`print('telnet lua: ' .. 6*7)`), and the Lua on the screen took typed
+   keys (`6*7`, 42).
 4. **The E-350**: its startup with CPU 1 shared: `probed`, Lua on the
    screen and `nettermd`; temperature checked through `probed` (it should
    stay near 72 C when all wait).

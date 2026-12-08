@@ -20,7 +20,9 @@ std::uint32_t milliseconds();
 // uptime::nap(microseconds): rest this processor about that long (at most
 // 0.1 s), or less if an interrupt comes, for a module waiting on something
 // that may take a while (a network packet): halted rather than spinning.
-// On the boot processor only a pause.
+// On a shared core (Docs/Cooperative.md) with other programs it gives the
+// core to them instead. On the boot processor only a pause. Hold no lock
+// when calling it.
 void nap(std::uint32_t microseconds);
 
 } // namespace uptime

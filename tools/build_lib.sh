@@ -258,7 +258,7 @@ build_module() {
 		link_module ata Src/modules/ata Src/cpp/common/text_line.cpp ;;
 	fs) LINK_EXTRA="$imports Output/libata.so Output/libevents.so Output/libdebug.so" \
 		link_module fs Src/modules/fs Src/cpp/common/qos_fs.cpp Src/cpp/common/text_line.cpp ;;
-	channels) LINK_EXTRA="$imports Output/libfs.so Output/libevents.so Output/libdebug.so Output/libprograms.so" \
+	channels) LINK_EXTRA="$imports Output/libfs.so Output/libevents.so Output/libdebug.so Output/libprograms.so Output/libuptime.so" \
 		link_module channels Src/modules/channels ;;
 	pci) link_module pci Src/modules/pci ;;
 	netdev) link_module netdev Src/modules/netdev ;;

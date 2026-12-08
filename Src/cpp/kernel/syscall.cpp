@@ -160,9 +160,13 @@ std::uint32_t event_receive(const std::uint32_t pointer)
 // Wait until the program's mailbox has an event or timeout ticks went by
 // (0: no timeout). Programs run on the APs, which get neither the timer nor
 // the keyboard (both go to the boot processor, which publishes the events
-// and counts the ticks): hlt would sleep there for good, so it polls, with
-// pause, and with interrupts allowed meanwhile (system calls run with them
-// off): an IPI (cpu::run_on_all) must reach a program that waits here.
+// and counts the ticks): hlt would sleep there for good, so it polls,
+// resting between polls (tasks::rest: halted with the AP's own timer, or
+// on a shared core the other programs run), with interrupts allowed
+// meanwhile (system calls run with them off): an IPI (cpu::run_on_all)
+// must reach a program that waits here.
+constexpr std::uint32_t EVENT_WAIT_REST_MICROSECONDS = 200;
+
 std::uint32_t event_wait(const std::uint32_t timeout)
 {
 	const auto *program = qos::program::current();
@@ -175,7 +179,7 @@ std::uint32_t event_wait(const std::uint32_t timeout)
 		if (timeout != 0 && qos::apic::ticks() - start >= timeout) {
 			return qos::syscall::ERROR;
 		}
-		asm volatile("sti; pause; cli" : : : "memory");
+		qos::tasks::rest(EVENT_WAIT_REST_MICROSECONDS);	// interrupts allowed meanwhile; other tasks run on a shared core
 	}
 	return 0;
 }
@@ -249,7 +253,11 @@ QOS_C_CALL void syscall_handler(qos::syscall::Frame *frame)
 		frame->eax = program_call();
 		break;
 	case YIELD:
-		qos::tasks::yield();
+		if (frame->ebx == 0) {
+			qos::tasks::yield();
+		} else {
+			qos::tasks::rest(frame->ebx);
+		}
 		frame->eax = 0;
 		break;
 	case DEBUG_PRINT:

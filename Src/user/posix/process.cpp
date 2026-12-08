@@ -1,7 +1,8 @@
 // The process calls under picolibc (third_party/picolibc): the end of the
 // program (_exit, what exit() calls after the atexit handlers and global
 // destructors), signal and raise (abort's way out), system, sbrk (under
-// malloc), who it is (getpid, the user and group IDs) and getentropy.
+// malloc), who it is (getpid, the user and group IDs), getentropy and
+// sched_yield.
 //
 // One file, so one object that every program links (_exit is always
 // there): what nothing calls is dropped (--gc-sections), and getentropy is
@@ -12,6 +13,7 @@
 #include <cpuid.h>
 #include <errno.h>
 #include <immintrin.h>
+#include <sched.h>
 #include <signal.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -229,6 +231,14 @@ int getentropy(void *buffer, const size_t length)
 
 // Who the program is: its number (the system call PROGRAM). QOS has no
 // users: everything runs as 0.
+// The core to the next program on it (the system call YIELD with 0): on a
+// shared core (Docs/Cooperative.md); elsewhere it returns at once
+int sched_yield()
+{
+	qos::runtime::system_call(qos::syscall::YIELD, 0);
+	return 0;
+}
+
 pid_t getpid()
 {
 	return static_cast<pid_t>(qos::runtime::system_call(qos::syscall::PROGRAM));

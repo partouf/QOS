@@ -15,6 +15,8 @@
 namespace qos::posix::time::detail {
 
 constexpr std::int64_t NANOSECONDS_PER_SECOND = 1000000000;
+constexpr std::int64_t NANOSECONDS_PER_MICROSECOND = 1000;
+constexpr std::int64_t REST_MICROSECONDS_MAX = 1000;	// nanosleep rests at most 1 ms between clock reads
 
 // Nanoseconds of the clock into time; false if the kernel refuses
 bool read_clock(const std::uint32_t clock, std::int64_t &time)
@@ -77,7 +79,8 @@ int clock_gettime(const clockid_t clock, struct timespec *now)
 }
 
 // No sleeping system call yet: a program has its processor to itself, so
-// it waits on the monotonic clock (pause between reads). Not interrupted:
+// it waits on the monotonic clock, resting between reads (YIELD with a
+// time: halted, or the other programs of a shared core run). Not interrupted:
 // remaining is always 0.
 int nanosleep(const struct timespec *duration, struct timespec *remaining)
 {
@@ -94,7 +97,12 @@ int nanosleep(const struct timespec *duration, struct timespec *remaining)
 		return -1;
 	}
 	for (std::int64_t now = start; now - start < wait;) {
-		asm volatile("pause");
+		// rest until the next read (the system call YIELD with a time): halted,
+		// or on a shared core the other programs run meanwhile
+		const auto left_microseconds = (wait - (now - start)) / detail::NANOSECONDS_PER_MICROSECOND;
+		qos::runtime::system_call(qos::syscall::YIELD, static_cast<std::uint32_t>(
+			left_microseconds < detail::REST_MICROSECONDS_MAX ? (left_microseconds > 0 ? left_microseconds : 1)
+			: detail::REST_MICROSECONDS_MAX));
 		if (!detail::read_clock(qos::syscall::MONOTONIC_CLOCK, now)) {
 			errno = EIO;
 			return -1;
