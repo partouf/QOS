@@ -10,6 +10,14 @@
 # the system libraries (the first --start-group), not --as-needed (ld would
 # drop them, and their needs with them).
 #
+# What those libraries need from the program (their undefined symbols:
+# fopen, stdout, ...) is named with -u as well. With link-time optimisation
+# ld would otherwise find these needs only after the LTO plugin has decided
+# what the program's code is and what it keeps, and the archive members
+# pulled in for them late come in half (undefined stdout, std::string's
+# own functions). Only strong undefined symbols: a weak reference
+# (OpenSSL's getentropy) doesn't pull anything in, as without -u.
+#
 # Exceptions: a program whose objects or static libraries use them (built
 # with -fexceptions: they refer to __gxx_personality_v0, __cxa_throw,
 # _Unwind_Resume, ...) gets the port libstdcxx's libstdc++_eh.a (libstdc++
@@ -112,7 +120,17 @@ if uses_exceptions "$@"; then
 	fi
 fi
 
-if [ -z "$added" ] && [ -z "$exceptions" ]; then
+# needs_of LIBRARY: its strong undefined symbols, as -Wl,-u,NAME
+needs_of() {
+	"$NM" -D --undefined-only "$1" 2> /dev/null | awk '$1 == "U" { printf " -Wl,-u,%s", $2 }'
+}
+
+needs=""
+for library in $libraries $added; do
+	needs="$needs$(needs_of "$library")"
+done
+
+if [ -z "$added" ] && [ -z "$exceptions" ] && [ -z "$needs" ]; then
 	exec "$linker" "$@"
 fi
 is_inserted=0
@@ -123,6 +141,8 @@ for argument in "$@"; do
 			# shellcheck disable=SC2086
 			set -- "$@" -Wl,--no-as-needed $added -Wl,--as-needed
 		fi
+		# shellcheck disable=SC2086
+		set -- "$@" $needs
 		# shellcheck disable=SC2086
 		set -- "$@" $exceptions
 		is_inserted=1
