@@ -29,6 +29,7 @@
 #include "qos/kernel/device_memory.h"
 #include "qos/kernel/paging.h"
 #include "qos/kernel/program.h"
+#include "qos/kernel/randomness.h"
 #include "qos/kernel/symbols.h"
 #include "qos/abi/syscall.h"
 #include "qos/uart.h"
@@ -162,6 +163,23 @@ std::span<const char> image_of(const ModuleFile &file)
 // the others, until a round installs nothing more; what is left then is
 // reported with its import. An unresolved import is found before module
 // area is reserved, so the retries cost no address space.
+// "randomness: seeded from HPET jitter and RDSEED/RDRAND", or why not
+void print_randomness(const qos::randomness::Seeded seeded)
+{
+	using qos::jitter::Harvest;
+	if (!seeded.is_seeded()) {
+		vga_print("randomness: not seeded ("sv);
+		vga_print(seeded.jitter == Harvest::NO_HPET ? "no HPET"sv
+			: seeded.jitter == Harvest::STUCK ? "the HPET doesn't count"sv : "too little jitter"sv);
+		vga_println(", no RDSEED/RDRAND): no random bytes"sv);
+		return;
+	}
+	vga_print("randomness: seeded from "sv);
+	vga_print(seeded.jitter == Harvest::SEEDED ? "HPET jitter"sv : ""sv);
+	vga_print(seeded.jitter == Harvest::SEEDED && seeded.hardware ? " and "sv : ""sv);
+	vga_println(seeded.hardware ? "RDSEED/RDRAND"sv : ""sv);
+}
+
 void install_in_rounds(ModuleFile *modules, const std::uint32_t count)
 {
 	qos::symbols::Unresolved unresolved;
@@ -368,6 +386,7 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 		qos::smp::start_application_processors();	// Docs/SMP.md, milestone 1
 		qos::smp::print_status();
 	}
+	print_randomness(qos::randomness::init());	// Docs/Random.md: the HPET started, about 18 ms
 
 	if (!qos::events::register_exports()) {
 		vga_println("events: exports not registered"sv);
@@ -392,6 +411,9 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	}
 	if (!qos::cpu::register_exports()) {
 		vga_println("cpus: exports not registered"sv);
+	}
+	if (!qos::randomness::register_exports()) {
+		vga_println("randomness: exports not registered"sv);
 	}
 	install_modules();
 	qos::screen::attach_terminals();	// the module channels' terminals take the screen

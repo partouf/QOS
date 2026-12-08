@@ -1,6 +1,7 @@
 #pragma once
 // Random bytes from the processor's generators (Src/cpp/common/cpu_random.cpp),
-// for ring 0 code that links it (the module fs's devices):
+// for ring 0 code that links it (QKernel's module randomness, part of its
+// seed, Docs/Random.md):
 //   - RDRAND (CPUID leaf 1, ECX bit 30): the output of the processor's
 //     DRBG, what /dev/urandom gives;
 //   - RDSEED (CPUID leaf 7, EBX bit 18): the conditioned output of the

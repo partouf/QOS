@@ -141,9 +141,9 @@ enum class Layer : std::uint32_t {
 	DEVICES = 3,	// devices (/dev), the same for every program: null
 			// (reads nothing, takes every write), zero (reads
 			// zeroes, takes every write), urandom and random (read
-			// random bytes from the processor: RDRAND, RDSEED; a
-			// read fails on a processor with neither; writes are
-			// taken and dropped); nothing can be made
+			// random bytes from QKernel's module randomness; a read
+			// fails if it has no seed; writes are taken and
+			// dropped); nothing can be made
 };
 
 constexpr std::uint32_t MEMORY_LIMIT = 1024 * 1024;	// per program

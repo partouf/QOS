@@ -1,11 +1,12 @@
 // The device layer (device_layer.h): a fixed table of devices, each a
-// read and a write; no state, so no lock. Random bytes come from the
-// processor (qos/cpu_random.h): urandom from its generator (RDRAND),
-// random from its entropy source (RDSEED), each falling back to the other.
+// read and a write; no state, so no lock. Random bytes, for urandom and
+// random alike (as on Linux since 5.6, once seeded), come from QKernel's
+// module randomness (Docs/Random.md): a ChaCha20 generator seeded from the
+// TSC's jitter against the HPET and RDSEED/RDRAND where there are.
 #include "device_layer.h"
 
-#include "qos/cpu_random.h"
 #include "qos/memory.h"
+#include "qos/modules/randomness.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -20,8 +21,8 @@ enum class Device {
 	NONE,
 	NULL_DEVICE,	// reads nothing, takes every write
 	ZERO,		// reads zeroes, takes every write
-	URANDOM,	// reads random bytes (RDRAND first), takes writes and drops them
-	RANDOM,		// the same, RDSEED first
+	URANDOM,	// reads random bytes, takes writes and drops them
+	RANDOM,		// the same
 };
 
 struct Named {
@@ -68,11 +69,8 @@ public:
 			memset(buffer.data(), 0, buffer.size());
 			return static_cast<std::uint32_t>(buffer.size());
 		case Device::URANDOM:
-		case Device::RANDOM: {
-			const auto quality = device_named(path) == Device::RANDOM ? qos::cpu_random::Quality::SEED
-				: qos::cpu_random::Quality::GENERATOR;
-			return qos::cpu_random::fill(buffer, quality) ? static_cast<std::uint32_t>(buffer.size()) : NO_SIZE;
-		}
+		case Device::RANDOM:
+			return randomness::fill(buffer) ? static_cast<std::uint32_t>(buffer.size()) : NO_SIZE;
 		case Device::NONE:
 			break;
 		}

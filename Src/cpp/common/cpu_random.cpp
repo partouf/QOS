@@ -1,5 +1,7 @@
 // Random bytes from RDRAND and RDSEED (qos/cpu_random.h), 32 bits at a time
-// (QOS is 32-bit). Retries as Intel's manual advises: RDRAND up to 10
+// (QOS is 32-bit). <x86gprintrin.h>: the intrinsics that use only
+// general-purpose registers; <immintrin.h> would also bring the SSE
+// headers, whose _mm_malloc wants malloc, which QKernel hasn't. Retries as Intel's manual advises: RDRAND up to 10
 // times (failing that often means the generator is broken), RDSEED up to
 // 100 with a pause in between (it runs dry under load).
 #include "qos/cpu_random.h"
@@ -7,7 +9,7 @@
 #include "qos/memory.h"
 
 #include <cpuid.h>
-#include <immintrin.h>
+#include <x86gprintrin.h>
 
 #include <cstdint>
 #include <span>
@@ -49,7 +51,7 @@ bool has_rdseed()
 			value = seed;
 			return true;
 		}
-		_mm_pause();
+		__pause();
 	}
 	return false;
 }
