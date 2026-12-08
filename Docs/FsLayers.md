@@ -1,8 +1,10 @@
 # File layers: per-program paths in the module fs
 
-Status: milestones 1 and 3 done (2026-12-08): the mount table, the memory
-layer (`/tmp`), the program layer (`/proc/self/exe`), libposix mounting
-both, `test/tmptest` and `test/proctest`. Milestone 2 (`/dev`) to do.
+Status: milestones 1 to 3 done (2026-12-08): the mount table, the memory
+layer (`/tmp`), the device layer (`/dev`), the program layer
+(`/proc/self/exe`), libposix mounting all three, `test/tmptest`,
+`test/devtest` and `test/proctest`. Later: `dev/tty`, shared layers,
+`maps`.
 
 ## Why
 
@@ -89,13 +91,23 @@ it ends, and no other program sees it.
 - `rename` within the layer only (as across file systems on Linux:
   `EXDEV`).
 
-### Devices (`Layer::DEVICES`, milestone 2)
+### Devices (`Layer::DEVICES`, milestone 2, done)
 
-Files that aren't stored: `null` (reads nothing, takes every write),
-`zero` (reads zeroes), `urandom` and `random` (read random bytes: RDRAND,
-as `getentropy` has them), and later `tty` (the program's terminal, from
-`channels`). They are listed, `status` gives them a size of 0, and they
-can't be created, removed or renamed.
+Not files: a type of their own, `fs::Type::DEVICE`, nothing stored, each
+name doing what it is when read or written: `null` (reads nothing, takes
+every write), `zero` (reads zeroes, takes writes), `urandom` and `random`
+(random bytes from QKernel's module `randomness`, `Docs/Random.md`; both
+the same, as on Linux since 5.6; writes are taken and dropped), and later
+`tty` (the program's terminal, from `channels`). Offsets don't matter.
+They are listed, `status` gives them a size of 0 (`fs::size`: `NO_SIZE`),
+and they can't be created, removed or renamed. The layer holds nothing,
+so it has no lock (`device_layer.cpp`).
+
+In libposix: `open` neither creates nor truncates a device (`O_TRUNC` is
+ignored), appending and `SEEK_END` don't apply (the position stays as it
+is, from 0), `stat` shows `S_IFCHR` with read and write for everyone, as
+`/dev/null` on Linux. QOS's `std::filesystem` reports
+`file_type::character`.
 
 ### The program (`Layer::PROGRAM`, milestone 3)
 
@@ -161,8 +173,9 @@ next `fs` call: the layer's lock covers that.
    test program writes, reads, lists, renames and removes files in `/tmp`
    through POSIX and through `fs` directly, and another program doesn't
    see them.
-2. **Devices**: `Layer::DEVICES` at `dev` (`null`, `zero`, `urandom`,
-   `random`); libposix mounts it.
+2. **Devices** (done): `Layer::DEVICES` at `dev` (`null`, `zero`,
+   `urandom`, `random`), `fs::Type::DEVICE`; libposix mounts it.
+   `test/devtest`; checked on the E-350 too (through `probed`).
 3. **The program** (done): `Layer::PROGRAM` at `proc`, `self/exe` a link
    (`fs::Type::LINK`, `fs::target`); libposix's `readlink`, `lstat` and
    link following; cpptrace without its patch. `test/proctest`.

@@ -4,12 +4,14 @@
 // /dev/random (random bytes: two reads differ; on a processor without
 // RDRAND and RDSEED the read fails, which is reported, not counted),
 // stat (character devices), the listing of /dev, that nothing can be made
-// there, and the same through fs directly; exits with the number of
-// checks that failed.
+// there, the same through fs directly, and getentropy (the same source:
+// QKernel's module randomness); exits with the number of checks that
+// failed.
 #include "qos/modules/fs.h"
 #include "qos/runtime/print.h"
 
 #include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <sys/stat.h>
@@ -102,6 +104,13 @@ int main()
 	detail::check("nothing can be made in /dev", fopen("/dev/new", "w") == nullptr && unlink("/dev/null") == -1);
 	detail::check("through fs: a device, no size", fs::type("dev/null") == fs::Type::DEVICE
 		&& fs::size("dev/null") == fs::NO_SIZE && fs::read("dev/zero", 1000, buffer) == sizeof buffer);
+
+	std::array<char, 32> first{};
+	std::array<char, 32> second{};
+	detail::check("getentropy: two calls differ", getentropy(first.data(), first.size()) == 0
+		&& getentropy(second.data(), second.size()) == 0 && first != second);
+	char too_much[257];
+	detail::check("getentropy: more than 256 bytes is EINVAL", getentropy(too_much, sizeof too_much) == -1 && errno == EINVAL);
 
 	qos::runtime::println("devtest: {} failed", detail::failures);
 	return detail::failures;

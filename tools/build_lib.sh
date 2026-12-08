@@ -282,7 +282,7 @@ build_module() {
 	e1000) LINK_EXTRA="$imports Output/libpci.so Output/libnetdev.so" link_module e1000 Src/modules/e1000 ;;
 	r8169) LINK_EXTRA="$imports Output/libpci.so Output/libnetdev.so Output/libuptime.so" link_module r8169 Src/modules/r8169 ;;
 	rtl8139) LINK_EXTRA="$imports Output/libpci.so Output/libnetdev.so Output/libuptime.so" link_module rtl8139 Src/modules/rtl8139 ;;
-	netstack) LINK_EXTRA="$imports Output/libnetdev.so Output/libuptime.so Output/libfs.so Output/libevents.so Output/libprograms.so" \
+	netstack) LINK_EXTRA="$imports Output/libnetdev.so Output/libuptime.so Output/libfs.so Output/libevents.so Output/libprograms.so Output/librandomness.so" \
 		link_module netstack Src/modules/netstack ;;
 	netsockets) LINK_EXTRA="$imports Output/libnetstack.so Output/libevents.so Output/libprograms.so" \
 		link_module netsockets Src/modules/netsockets ;;

@@ -1,8 +1,10 @@
 # Random numbers without RDRAND: TSC against HPET jitter (design)
 
-Status: design (2026-12-08); milestone 1 (measuring) done, see Measured.
-Decided: a QKernel module `random`; Monocypher (`third_party/monocypher`)
-for ChaCha20 and BLAKE2b.
+Status: built (2026-12-08): QKernel's module `randomness` (not `random`,
+which clashes with C's `random()` from `<stdlib.h>`), with Monocypher
+(`third_party/monocypher`) for ChaCha20 and BLAKE2b; `/dev/urandom`,
+`getentropy` and `netstack` use it. On the E-350 `/dev/urandom` gives
+bytes seeded from the jitter alone.
 
 ## Why
 
@@ -70,11 +72,13 @@ on every HPET read: usable, but it says nothing about real hardware.
 
 | Part | Does |
 |---|---|
-| HPET access | find it (`acpi::find("HPET")`), map its registers, start its main counter if stopped (the E-350's BIOS leaves it stopped), read the counter (32 bits there: it wraps every 300 s) |
-| harvest | N samples: the TSC cycles across one HPET tick (or a few), keeping the low bits; with health checks (below) |
-| conditioning | BLAKE2b (Monocypher's `crypto_blake2b`) of the samples into 256 bits |
-| generator | ChaCha20 (Monocypher's `crypto_chacha20_ietf`) keyed by the seed (as `arc4random` and Linux's `/dev/urandom`); after each request the key is replaced by fresh output (backtracking resistance); reseeded from a new harvest after a number of bytes or seconds; one per processor or one under a lock |
-| interface | `random::fill(span<char>, quality)`: RDSEED/RDRAND first where present, else the generator; false if there is no source at all (no HPET, the health checks failing) |
+| HPET access (`Src/cpp/kernel/hpet.cpp`) | find it (the ACPI table `HPET`), map its registers, start its main counter if stopped (the E-350's BIOS leaves it stopped), read the counter (32 bits there: it wraps every 300 s) |
+| harvest (`jitter.cpp`) | 4096 samples, each the TSC cycles across 64 HPET ticks, in parts of 256 with interrupts off; the health checks (below); a check that the HPET still counts; the samples wiped after |
+| conditioning (`jitter.cpp`) | BLAKE2b (Monocypher's `crypto_blake2b`) of the samples into 32 bytes |
+| generator (`randomness.cpp`) | ChaCha20 (Monocypher's `crypto_chacha20_ietf`), one key under one lock, nonce 0; a request in parts of 4KB, each first replacing the key with its keystream's first 32 bytes (fast key erasure: backtracking resistance) and giving the following blocks |
+| seeding (`randomness.cpp`) | at boot, then after every 1MB of output: BLAKE2b over the old key, the harvest and RDSEED/RDRAND bytes (`Src/cpp/common/cpu_random.cpp`) where the processor has them, whichever there are (a weak source can only add). Every request goes through the generator, on every machine, so QEMU runs the E-350's path. Harvesting (about 18 ms) happens outside the generator's lock, under one of its own |
+| interface (`randomness_module.cpp`, `qos/modules/randomness.h`) | `randomness::fill(span<char>)`: false only if nothing could seed it (no HPET, no RDSEED/RDRAND, or the noise failing its health tests); open to programs |
+| users | `fs`'s `/dev/urandom` and `/dev/random`; libposix's `getentropy` (`Src/user/posix/entropy.cpp`, a file of its own so only programs that call it import the module); `netstack`'s sequence-number secret (the TSC if there is no seed) |
 
 ## Health checks (NIST SP 800-90B, simplified)
 
@@ -102,13 +106,17 @@ the number of samples per seed follows from it, with a large margin
    distribution: how many distinct low-bit values, the entropy per sample
    by a min-entropy estimate. Decides whether the idea holds and how many
    samples a seed needs.
-2. **The source**: HPET access, harvest, health checks, conditioning.
-3. **The generator** and `random::fill`; `fs`'s `/dev/urandom` and
-   `/dev/random` on it.
-4. **The users**: libposix's `getentropy` through it, `netstack`'s secret.
+2. **The source** (done): HPET access, harvest, health checks,
+   conditioning.
+3. **The generator** (done) and `randomness::fill`; `fs`'s `/dev/urandom`
+   and `/dev/random` on it. Checked on the E-350: two reads differ, 64KB
+   with every byte value 219 to 316 times.
+4. **The users** (done): libposix's `getentropy`, `netstack`'s secret.
+   `test/devtest` checks `getentropy`.
 
 ## Open questions
 
-1. One generator under a lock, or one per processor.
-2. Whether `/dev/random` (meant as "seed quality") should give
-   generator output on the E-350 too, or only harvested bytes.
+1. One generator under a lock (built), or one per processor if it is ever
+   contended.
+2. `/dev/random` gives generator output like `/dev/urandom` (built, as
+   Linux since 5.6), rather than only freshly harvested bytes.

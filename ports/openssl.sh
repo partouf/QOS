@@ -5,8 +5,10 @@
 # Without what QOS doesn't have: threads, dynamically loaded modules
 # (providers are built in), sockets, async, kernel TLS, engines, the
 # console UI and secure memory; no apps, tests or documentation; no
-# assembly yet. Random numbers come from getentropy (libposix: RDSEED or
-# RDRAND, so ./run.sh's -cpu host). Programs: find_package(OpenSSL),
+# assembly yet. Random numbers: its seeding tries getentropy (a weak
+# reference: there if the program links it, libposix's entropy.cpp), else
+# /dev/urandom; both come from QKernel's module randomness
+# (Docs/Random.md), on any machine. Programs: find_package(OpenSSL),
 # OpenSSL::Crypto / OpenSSL::SSL (the shared libraries; static with
 # OPENSSL_USE_STATIC_LIBS).
 PORT_VERSION=3.6.5

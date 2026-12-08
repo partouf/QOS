@@ -83,19 +83,20 @@ endforeach()
 # (-u _start pulls crt0 out of the runtime library), then the program's
 # objects and libraries (module import libraries by name, found in
 # QOS_OUTPUT), then QOS's: the runtime, libposix and picolibc as a group
-# (they use each other), the modules they use, libgcc (64-bit division)
+# (they use each other), the modules they use (randomness: getentropy),
+# libgcc (64-bit division)
 execute_process(COMMAND ${CMAKE_CXX_COMPILER} -m32 -print-libgcc-file-name
 	OUTPUT_VARIABLE QOS_LIBGCC OUTPUT_STRIP_TRAILING_WHITESPACE)
 set(QOS_PICOLIBC "${QOS_OUTPUT}/picolibc/usr/lib/libc.a")
 set(QOS_SYSTEM_LIBRARIES "-Wl,--start-group ${QOS_OUTPUT}/libqosrt.a ${QOS_OUTPUT}/libposix.a ${QOS_PICOLIBC} -Wl,--end-group \
-${QOS_OUTPUT}/libchannels.so ${QOS_OUTPUT}/libfs.so ${QOS_OUTPUT}/libnetsockets.so -Wl,--no-as-needed ${QOS_LIBGCC}")
+${QOS_OUTPUT}/libchannels.so ${QOS_OUTPUT}/libfs.so ${QOS_OUTPUT}/libnetsockets.so ${QOS_OUTPUT}/librandomness.so -Wl,--no-as-needed ${QOS_LIBGCC}")
 # Everything a link may take in besides the program's own files: a project
 # that wants its programs relinked when they change adds them to the
 # targets' LINK_DEPENDS (Src/user/CMakeLists.txt does). All the import
 # libraries programs may use (not events, debug, programs: for modules only)
 set(QOS_LINK_DEPENDS "${QOS_ROOT}/Src/user/user.ld" "${QOS_OUTPUT}/libqosrt.a" "${QOS_OUTPUT}/libposix.a"
 	"${QOS_PICOLIBC}")
-foreach(module channels fs testmod ata modules serial acpi pci netsockets netdev netstack netterm)
+foreach(module channels fs testmod ata modules serial acpi pci netsockets netdev netstack netterm randomness)
 	list(APPEND QOS_LINK_DEPENDS "${QOS_OUTPUT}/lib${module}.so")
 endforeach()
 foreach(language C CXX)

@@ -15,7 +15,7 @@ Reference documentation, read the part you work on:
 | `Docs/DiskImage.md` | sector layout, the core files, size limits, the on-disk format definitions |
 | `Docs/BootFlow.md` | boot sector to QKernel, GDT selectors, stage 2 sections, memory map at runtime |
 | `Docs/Kernel.md` | paging, frames, stacks, system calls, ring 3, the program loader, events, ACPI/APIC, interrupts, CPUID |
-| `Docs/Modules.md` | the module system, the export ABI, every module (`serial`, `channels`, `ata`, `fs`, `pci`, `e1000`, `r8169`, `rtl8139`, `netdev`, `netstack`, `netsockets`, `netterm`, `thermal`, `probe`, `perf`, `testmod`, `startup`, and QKernel's own `events`, `debug`, `programs`, `modules`, `acpi`, `memory`, `uptime`, `cpus`) |
+| `Docs/Modules.md` | the module system, the export ABI, every module (`serial`, `channels`, `ata`, `fs`, `pci`, `e1000`, `r8169`, `rtl8139`, `netdev`, `netstack`, `netsockets`, `netterm`, `thermal`, `probe`, `perf`, `testmod`, `startup`, and QKernel's own `events`, `debug`, `programs`, `modules`, `acpi`, `memory`, `uptime`, `cpus`, `randomness`) |
 | `Docs/UserPrograms.md` | every program in `bin`, the runtime, streams, `print` ({fmt}), arguments, `<filesystem>`, the heap |
 | `Docs/SharedLibraries.md` | shared libraries for programs (`lib/*.so`): building them, the C library from the program, how QKernel loads, places, shares and relocates them, constructors, limits |
 | `Docs/SharedCode.md` | NASM conventions; VGA, UART, IDT, BIOS calls, block devices, file systems |
@@ -30,7 +30,7 @@ Reference documentation, read the part you work on:
 | `Docs/Partitions.md` | reading MBR and GPT partition tables in `ata`, the partition exports and raw access, their tests (the formats: `Docs/references/MbrAndGpt.md`) |
 | `Docs/RtosLandscape.md` | research: other RTOSes, why adoption is limited, what it means for QOS |
 | `Docs/FsLayers.md` | file layers: per-program mount points in the module `fs` (`/tmp` in memory, `/dev`, `/proc/self`), opt-in, what libposix mounts |
-| `Docs/Random.md` | design: random numbers without RDRAND (the E-350): TSC against HPET jitter, conditioned into a seed for ChaCha20 |
+| `Docs/Random.md` | QKernel's module `randomness`: random numbers on any processor (the E-350 has no RDRAND): TSC against HPET jitter and RDSEED/RDRAND, BLAKE2b into a seed for ChaCha20 (Monocypher); its users (`/dev/urandom`, `getentropy`, `netstack`) |
 | `Docs/Ui.md` | draft: a text-mode UI module for programs (`ui`): windows and widgets (tables, lists, meters, menus, dialogs), layout by rules, colours by role, events; programs never touch cells, colours, keys or the screen (drafts `qos/modules/ui.h`, `qos/runtime/ui.h`) |
 | `Docs/Ncurses.md` | investigation: what ncurses needs (a terminal emulator in `channels`, raw keyboard input, termios in libposix, the port), text mode and semi-graphical (colours, line drawing) |
 | `Docs/APIC.md`, `Docs/OpenWork.md`, `Docs/FileSys.txt`, `Docs/Memory.txt` | the APIC plan, open work, the file system format, old memory notes |
@@ -56,7 +56,7 @@ Tools: `nasm` is not on `PATH` (default `/opt/compiler-explorer/nasm-2.16.01/bin
    | only `Src/modules/NAME/` | `./build.sh NAME` |
    | a module's interface `qos/modules/NAME.h` | `./build.sh NAME` plus every module and program that includes it (`grep -rl 'qos/modules/NAME.h' Src/user Src/modules`), or `./build.sh modules programs` |
    | `Src/cpp/kernel/`, `qos/kernel/` | `./build.sh kernel` (QKernel is a core file: put with `--force`; stage 2 finds it by name, so it may move) |
-   | the interface of a QKernel module (`qos/modules/events.h`, `debug.h`, `programs.h`, `modules.h`, `acpi.h`, `uptime.h`, `cpus.h`) | `./build.sh kernel` plus the modules and programs that include it |
+   | the interface of a QKernel module (`qos/modules/events.h`, `debug.h`, `programs.h`, `modules.h`, `acpi.h`, `uptime.h`, `cpus.h`, `randomness.h`) | `./build.sh kernel` plus the modules and programs that include it |
    | `Src/user/runtime/`, `Src/user/include/`, `Src/user/posix/`, `Src/user/user.ld`, `qos/runtime/`, `third_party/fmt/`, `third_party/libstdc++/`, `third_party/picolibc/`, `cmake/`, a program's `CMakeLists.txt` | `./build.sh programs` (picolibc, `Output/libposix.a` and `libqosrt.a` are rebuilt first when their sources changed) |
    | `Src/motd.txt`, `Src/fstest.dat`, `Src/network.conf`, `Src/tcp.conf`, `Src/hosts`, `Src/hostname` | `./build.sh data` (puts them back as in `Src/`: the motd counter starts over) |
    | in `tools/build_lib.sh`, only the lists (`MODULES`, `PROGRAMS`, `LIBRARIES`, `DATA_FILES`) or one part's own build lines (a module's extra sources or import libraries in `build_module`) | `./build.sh` the parts concerned (`data` for `DATA_FILES`) |
@@ -69,7 +69,7 @@ Tools: `nasm` is not on `PATH` (default `/opt/compiler-explorer/nasm-2.16.01/bin
 
 ## Running
 
-`./run.sh` boots `Output/qos.img` as an IDE disk in QEMU with KVM, the host's CPU (`-cpu host`: RDSEED/RDRAND for `getentropy`; `CPU=model` for another) and 6 processors (the boot keeps three busy: two Lua sessions and `nettermd`; `SMP=1` for one: then no program runs, since programs only run on the APs); `--ahci` puts the disk on a SATA (AHCI) controller instead (a `q35` machine; `ata` drives it with DMA), `--memdisk` boots it as GRUB does on real hardware (Syslinux's memdisk, the image in memory, a q35/AHCI machine; `sudo tools/grub_install.sh` puts QOS into this host's BIOS GRUB menu, `Docs/Running.md`), `--headless FILE` boots without a window, waits `WAIT` seconds, saves a screenshot and quits (`KEYS="h i ret"` types keys first), `IMG=path` boots another image, `--gdb` waits for gdb. COM1 goes to `serial.log` (everything on the screen from stage 2 on): read it to check a run. The expected output and the rest: `Docs/Running.md`. Under KVM, `-cpu` only changes CPUID, and QEMU's TCG doesn't check segment limits.
+`./run.sh` boots `Output/qos.img` as an IDE disk in QEMU with KVM, the host's CPU (`-cpu host`; `CPU=model` for another) and 6 processors (the boot keeps three busy: two Lua sessions and `nettermd`; `SMP=1` for one: then no program runs, since programs only run on the APs); `--ahci` puts the disk on a SATA (AHCI) controller instead (a `q35` machine; `ata` drives it with DMA), `--memdisk` boots it as GRUB does on real hardware (Syslinux's memdisk, the image in memory, a q35/AHCI machine; `sudo tools/grub_install.sh` puts QOS into this host's BIOS GRUB menu, `Docs/Running.md`), `--headless FILE` boots without a window, waits `WAIT` seconds, saves a screenshot and quits (`KEYS="h i ret"` types keys first), `IMG=path` boots another image, `--gdb` waits for gdb. COM1 goes to `serial.log` (everything on the screen from stage 2 on): read it to check a run. The expected output and the rest: `Docs/Running.md`. Under KVM, `-cpu` only changes CPUID, and QEMU's TCG doesn't check segment limits.
 
 ## Rules
 

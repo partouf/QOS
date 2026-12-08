@@ -38,11 +38,11 @@
 #include "qos/modules/events.h"
 #include "qos/modules/netstack.h"
 #include "qos/modules/programs.h"
+#include "qos/modules/randomness.h"
 #include "qos/modules/uptime.h"
 #include "qos/abi/module_api.h"
 
-#include <cpuid.h>
-#include <immintrin.h>
+#include <x86gprintrin.h>	// __rdtsc
 
 #include <cstddef>
 #include <cstdint>
@@ -64,47 +64,13 @@ void step()
 	polling::step(*interfaces, *tcp, programs_mailbox);
 }
 
-constexpr std::uint32_t RANDOM_RETRIES = 32;
-
-[[gnu::target("rdseed")]] bool seed_64(std::uint64_t &value)
-{
-	for (std::uint32_t i = 0; i < RANDOM_RETRIES; ++i) {
-		unsigned int low = 0;
-		unsigned int high = 0;
-		if (_rdseed32_step(&low) != 0 && _rdseed32_step(&high) != 0) {
-			value = std::uint64_t{high} << 32 | low;
-			return true;
-		}
-	}
-	return false;
-}
-
-[[gnu::target("rdrnd")]] bool random_64(std::uint64_t &value)
-{
-	for (std::uint32_t i = 0; i < RANDOM_RETRIES; ++i) {
-		unsigned int low = 0;
-		unsigned int high = 0;
-		if (_rdrand32_step(&low) != 0 && _rdrand32_step(&high) != 0) {
-			value = std::uint64_t{high} << 32 | low;
-			return true;
-		}
-	}
-	return false;
-}
-
-// The secret of the initial sequence numbers (RFC 6528): RDSEED or RDRAND
-// where the CPU has them, the time stamp counter otherwise
+// The secret of the initial sequence numbers (RFC 6528): from QKernel's
+// module randomness (Docs/Random.md), the time stamp counter if it has no
+// seed
 std::uint64_t secret()
 {
-	unsigned int eax = 0;
-	unsigned int ebx = 0;
-	unsigned int ecx = 0;
-	unsigned int edx = 0;
 	std::uint64_t value = 0;
-	if (__get_cpuid_count(7, 0, &eax, &ebx, &ecx, &edx) != 0 && (ebx & bit_RDSEED) != 0 && seed_64(value)) {
-		return value;
-	}
-	if (__get_cpuid(1, &eax, &ebx, &ecx, &edx) != 0 && (ecx & bit_RDRND) != 0 && random_64(value)) {
+	if (randomness::fill(std::span<char>{reinterpret_cast<char *>(&value), sizeof(value)})) {
 		return value;
 	}
 	return __rdtsc();
