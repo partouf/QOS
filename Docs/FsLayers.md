@@ -1,0 +1,167 @@
+# File layers: per-program paths in the module fs
+
+Status: milestone 1 done (2026-12-08): the mount table, the memory layer,
+`/tmp` for POSIX programs, `test/tmptest`. Milestones 2 and 3 to do.
+
+## Why
+
+Ports and POSIX programs expect paths that aren't files on a disk. Found in
+the ports QOS has (openssl, curl, lua, zlib, cpptrace, libstdc++,
+libbacktrace):
+
+| Path | Used by | For |
+|---|---|---|
+| `/tmp/...` | lua (`os.tmpname`), curl | temporary files |
+| `/dev/null`, `/dev/zero` | curl, openssl | nothing, zeroes |
+| `/dev/urandom`, `/dev/random` | openssl, libstdc++ (`std::random_device`) | random bytes |
+| `/dev/tty` | curl, openssl | the program's terminal |
+| `/proc/self/exe` | cpptrace, libbacktrace | the program's own file |
+| `/proc/self/maps` | cpptrace (`CPPTRACE_TRY`) | what is mapped where |
+
+Patching each port for each path doesn't scale, and answering them with
+special cases inside single POSIX calls (a `readlink` that knows one name)
+breaks what those calls mean.
+
+## The idea
+
+The module `fs` gets **layers**: parts of the path space served from
+something else than the disk. A program **mounts** the ones it wants, at a
+path: `fs::mount("tmp", fs::Layer::MEMORY)`. Mounts are **per program**:
+each program has its own table, kept in `fs` by the caller's number
+(`programs::current()`, as `channels` keeps connections), and dropped
+with everything a layer holds for it when the program ends
+(`programs::TOPIC`, `ENDED`).
+
+Every export of `fs` (`exists`, `status`, `size`, `read`, `write`,
+`create`, `remove`, `rename`, `entry`) first looks the path up in the
+caller's mounts: under a mount point the layer answers, with the path
+relative to it; anywhere else the disk does, as before. The root's listing
+(`fs::entry("", ...)`) shows the caller's mount points as directories,
+after the disk's.
+
+Because it is in `fs`, every way a program reaches files sees the same
+paths: libposix (`open`, `stat`, `opendir`), the runtime's
+`qos::runtime::stream::File`, QOS's `std::filesystem`, Lua's `io.open`.
+
+### Opt-in, and who pays
+
+- **A program that mounts nothing pays nothing**: no code in the program,
+  and in `fs` one lookup in an empty table per call.
+- **QOS's own C++ programs** mount what they want themselves (most want
+  nothing).
+- **POSIX programs** get the usual paths without asking: libposix mounts
+  them once, at its first path call (`open`, `stat`, `access`, `opendir`,
+  ...). Programs that never call those (all of QOS's own, today) don't
+  get them, and don't carry the code.
+- The layers' code is in `fs`, loaded once for everyone, not in each
+  program.
+
+### Separate concerns
+
+Inside `Src/modules/fs/`:
+
+| Part | File | Does |
+|---|---|---|
+| the disk | `fs_module.cpp`, `fat*.cpp` | as now: the QosFs or a FAT volume |
+| the mount table | `mounts.cpp/.h` | per program: mount point → layer; lookup of a path; forgetting ended programs |
+| a layer | `layer.h`, `layer.cpp` | what every layer answers: `status`, `read`, `write`, `create`, `remove`, `rename`, `entry`, `forget(program)` |
+| memory | `memory_layer.cpp/.h` | files in memory, per program (`/tmp`) |
+| devices | `device_layer.cpp/.h` | `null`, `zero`, `urandom`, `random`, later `tty` (`/dev`) |
+| the program | `program_layer.cpp/.h` | the program's own: `exe`, later `maps` (`/proc/self`) |
+| the exports | `fs_module.cpp` | look the path up in the mounts, then ask the layer or the disk |
+
+The exports stay as they are (paths, offsets, buffers: the export ABI);
+two are added, `mount` and `unmount`.
+
+## Layers
+
+### Memory (`Layer::MEMORY`, milestone 1)
+
+Files in memory, private to the program: what it writes there is gone when
+it ends, and no other program sees it.
+
+- Files only, no directories inside (`tmp/a`, not `tmp/a/b`); names up to
+  255 bytes, not the disk's 12 characters.
+- The data is on the kernel heap (modules' `operator new`), so it is
+  limited per program: `MEMORY_LIMIT` bytes in all (1MB to start); a write
+  past it fails as a full disk would.
+- `rename` within the layer only (as across file systems on Linux:
+  `EXDEV`).
+
+### Devices (`Layer::DEVICES`, milestone 2)
+
+Files that aren't stored: `null` (reads nothing, takes every write),
+`zero` (reads zeroes), `urandom` and `random` (read random bytes: RDRAND,
+as `getentropy` has them), and later `tty` (the program's terminal, from
+`channels`). They are listed, `status` gives them a size of 0, and they
+can't be created, removed or renamed.
+
+### The program (`Layer::PROGRAM`, milestone 3)
+
+Mounted at `proc/self`: `exe` is the program's file. Options, to decide
+then:
+
+- **a link**: a new `fs::Type::LINK`, whose target `fs::read` gives;
+  libposix's `readlink` reads it, its `open` follows it. What `/proc/self/exe`
+  is on Linux, and `readlink` then means what POSIX says;
+- **the file itself**: reading `exe` reads the program's file; no
+  `readlink`, but `open` works.
+
+`maps` (what is mapped where) only if `CPPTRACE_TRY` should work; it also
+needs `mprotect`.
+
+## How libposix uses it
+
+At its first path call libposix mounts `tmp` (memory) and, from milestone
+2, `dev` (devices), and turns `/tmp/x` into `tmp/x` as for any path (a
+leading `/` is dropped): `Src/user/posix/paths.cpp`, which `open`,
+`stat`, `opendir`, ... all go through. Nothing else in libposix changes: `open`, `read`,
+`write`, `stat`, `opendir` already go through `fs` by path.
+
+## Locks
+
+`fs`'s disk code has no lock of its own today (not changed here). The new
+parts each lock their own state, never one lock around the module:
+
+- the mount table: a `qos::SpinLock`, held only to look up, add or remove
+  an entry; a lookup copies the result out and lets go before the layer is
+  asked;
+- each layer: its own lock around its own state (memory: the files);
+- never a layer's lock while holding the table's, or the other way round.
+
+A program's files are only used by that program (one core at a time),
+except when they are dropped after it ended, from whichever core serves the
+next `fs` call: the layer's lock covers that.
+
+## Limits
+
+- At most `MOUNTS` (8) mount points per program, `PROGRAMS` (64) programs
+  with mounts at once.
+- Mount points are one name at the root (`tmp`, `dev`); two (`proc/self`)
+  come with milestone 3.
+- Each layer at most once per program (a layer keeps its files by program,
+  not by mount point).
+- Memory: `MEMORY_LIMIT` per program.
+
+## Milestones
+
+1. **The mount table and the memory layer**: `fs::mount`/`unmount`,
+   `Layer::MEMORY`, the exports going through the table, the root listing
+   the mount points, forgetting ended programs. libposix mounts `tmp`. A
+   test program writes, reads, lists, renames and removes files in `/tmp`
+   through POSIX and through `fs` directly, and another program doesn't
+   see them.
+2. **Devices**: `Layer::DEVICES` at `dev` (`null`, `zero`, `urandom`,
+   `random`); libposix mounts it.
+3. **The program**: `Layer::PROGRAM` at `proc/self` (`exe`), with the
+   choice above; then cpptrace without its patch.
+4. Later: `dev/tty`, shared memory layers (one `/tmp` for several
+   programs), `maps`.
+
+## Open questions
+
+1. Whether a shared `/tmp` (one for every program, until restart) is
+   wanted besides the private one.
+2. `proc/self/exe` as a link or as the file (milestone 3).
+3. Whether memory files count against the program's data limit
+   (`limits`), or only against `MEMORY_LIMIT`.

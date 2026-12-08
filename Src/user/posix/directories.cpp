@@ -3,6 +3,8 @@
 // its buf holds the directory's path (count bytes, as fs takes it: no
 // leading or trailing '/') and offset the next entry's index. A DIR is on
 // the heap until closedir.
+#include "paths.h"
+
 #include <dirent.h>
 #include <errno.h>
 #include <stdlib.h>
@@ -32,10 +34,7 @@ DIR *opendir(const char *path)
 		errno = EFAULT;
 		return nullptr;
 	}
-	std::string_view name{path};
-	while (!name.empty() && name.front() == '/') {
-		name.remove_prefix(1);
-	}
+	auto name = qos::posix::paths::fs_path(path);
 	while (!name.empty() && name.back() == '/') {
 		name.remove_suffix(1);
 	}
@@ -111,10 +110,6 @@ int mkdir(const char *path, mode_t)
 		errno = EFAULT;
 		return -1;
 	}
-	std::string_view name{path};
-	while (!name.empty() && name.front() == '/') {
-		name.remove_prefix(1);
-	}
-	errno = fs::exists(name) ? EEXIST : ENOTSUP;
+	errno = fs::exists(qos::posix::paths::fs_path(path)) ? EEXIST : ENOTSUP;
 	return -1;
 }

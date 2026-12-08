@@ -9,10 +9,23 @@
 # the line need, at any depth and found in a -L directory, goes in front of
 # the system libraries (the first --start-group), not --as-needed (ld would
 # drop them, and their needs with them).
+#
+# Exceptions: a program whose objects or static libraries use them (built
+# with -fexceptions: they refer to __gxx_personality_v0, __cxa_throw,
+# _Unwind_Resume, ...) gets the port libstdcxx's libstdc++_eh.a (libstdc++
+# with exceptions: the exception classes, a new that throws
+# std::bad_alloc, std::terminate) and libgcc_eh.a (the unwinder), found in
+# a -L directory, as a group ahead of the system libraries, so that their
+# operator new and std::__throw_* functions are the ones linked (the
+# runtime's are weak), and -fexceptions for the link-time optimisation;
+# libstdc++_eh.a replaces libstdc++.a (libstdc++ without exceptions) if
+# that is on the line. Others link as before: no unwinder, a new that ends
+# the program.
 set -e
 linker=$1
 shift
 READELF=${READELF:-readelf}
+NM=${NM:-nm}
 
 directories=""
 libraries=""
@@ -64,17 +77,64 @@ while [ -n "$pending" ]; do
 	pending=$next
 done
 
-if [ -z "$added" ]; then
+# uses_exceptions: whether the program's own objects and static libraries
+# need the exception runtime (not QOS's libraries: the runtime, libposix,
+# picolibc, and libstdc++.a, whose own exception classes refer to it)
+uses_exceptions() {
+	for argument in "$@"; do
+		case $argument in
+		*/libqosrt.a | */libposix.a | */libc.a | */libgcc.a | */libstdc++.a) ;;
+		*.o | *.obj | *.a)
+			if "$NM" -u "$argument" 2> /dev/null \
+				| grep -qE ' (__gxx_personality_v0|__cxa_throw|__cxa_rethrow|__cxa_begin_catch|_Unwind_Resume)$'; then
+				return 0
+			fi
+			;;
+		esac
+	done
+	return 1
+}
+
+exceptions=""
+if uses_exceptions "$@"; then
+	for name in libstdc++_eh.a libgcc_eh.a; do
+		for directory in $directories; do
+			if [ -f "$directory/$name" ]; then
+				exceptions="$exceptions $directory/$name"
+				break
+			fi
+		done
+	done
+	if [ -z "$exceptions" ]; then
+		echo "qos-link.sh: the program uses exceptions; they need the port libstdcxx (./ports.sh libstdcxx)" >&2
+	else
+		exceptions="-Wl,--start-group$exceptions -Wl,--end-group"
+	fi
+fi
+
+if [ -z "$added" ] && [ -z "$exceptions" ]; then
 	exec "$linker" "$@"
 fi
 is_inserted=0
 for argument in "$@"; do
 	shift
 	if [ $is_inserted = 0 ] && [ "$argument" = -Wl,--start-group ]; then
+		if [ -n "$added" ]; then
+			# shellcheck disable=SC2086
+			set -- "$@" -Wl,--no-as-needed $added -Wl,--as-needed
+		fi
 		# shellcheck disable=SC2086
-		set -- "$@" -Wl,--no-as-needed $added -Wl,--as-needed
+		set -- "$@" $exceptions
 		is_inserted=1
+	fi
+	if [ -n "$exceptions" ]; then
+		case $argument in
+		*/libstdc++.a | -lstdc++) continue ;;
+		esac
 	fi
 	set -- "$@" "$argument"
 done
+if [ -n "$exceptions" ]; then
+	set -- "$@" -fexceptions
+fi
 exec "$linker" "$@"

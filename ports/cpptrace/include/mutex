@@ -1,0 +1,36 @@
+// -*- C++ -*-
+// <mutex> for building the port cpptrace (ports/cpptrace.sh): libstdc++'s,
+// plus std::mutex and std::recursive_mutex, which libstdc++ leaves out
+// without a thread layer (QOS programs are single-threaded: its thread
+// model is "single"). They lock nothing: a program has one thread, so
+// there is nothing to wait for. cpptrace uses them around its caches.
+// Only for this port's build: modules see QOS's include directory too, and
+// they do run on several cores.
+#pragma once
+#include_next <mutex>
+
+#ifndef _GLIBCXX_HAS_GTHREADS
+namespace std {
+
+class mutex {
+public:
+	constexpr mutex() noexcept = default;
+	mutex(const mutex &) = delete;
+	mutex &operator=(const mutex &) = delete;
+	void lock() {}
+	bool try_lock() noexcept { return true; }
+	void unlock() {}
+};
+
+class recursive_mutex {
+public:
+	constexpr recursive_mutex() noexcept = default;
+	recursive_mutex(const recursive_mutex &) = delete;
+	recursive_mutex &operator=(const recursive_mutex &) = delete;
+	void lock() {}
+	bool try_lock() noexcept { return true; }
+	void unlock() {}
+};
+
+} // namespace std
+#endif

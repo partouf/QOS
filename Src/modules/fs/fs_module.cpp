@@ -14,10 +14,16 @@
 //
 // With a disk it subscribes to the module ata's events for that disk
 // (ata::TOPIC); fs::write takes them out again (nothing uses them yet).
+//
+// Layers (Docs/FsLayers.md): every export first looks the path up in the
+// calling program's mounts (mounts.cpp); under a mount point its layer
+// answers (layer.h; memory_layer.cpp, program_layer.cpp), anywhere else the
+// disk, as before.
 #include "qos/modules/ata.h"
 #include "qos/modules/debug.h"
 #include "qos/modules/events.h"
 #include "qos/modules/fs.h"
+#include "qos/modules/programs.h"
 #include "qos/storage/block_device.h"
 #include "qos/storage/fs.h"
 #include "qos/memory.h"
@@ -26,9 +32,12 @@
 #include "qos/storage/qos_fs.h"
 #include "fat16.h"
 #include "fat32.h"
+#include "layer.h"
+#include "mounts.h"
 
 #include <cstdint>
 #include <new>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -294,6 +303,73 @@ bool fat_directory(const std::string_view path, std::uint32_t &directory)
 	return true;
 }
 
+// A path under one of the calling program's mount points: the layer that
+// answers for it, the path relative to the point, and the program
+struct Mounted {
+	layers::Layer *layer;
+	std::string_view relative;
+	std::uint32_t program;
+};
+
+// Whether path is under one of the caller's mount points (the mounts of
+// programs that ended are forgotten first)
+std::optional<Mounted> mounted(const std::string_view path)
+{
+	mounts::forget_ended();
+	const auto program = programs::current();
+	const auto found = mounts::find(program, path);
+	if (!found) {
+		return std::nullopt;
+	}
+	return Mounted{found->layer, found->relative, program};
+}
+
+// An Entry into a program's buffer (which need not be aligned)
+void put_entry(const Entry &entry, const std::span<char> out)
+{
+	memcpy(out.data(), &entry, sizeof(entry));
+}
+
+// Entry index of a directory of the disk: its files; the root also lists
+// the VDIR table's directories, after its files (QOS directories hang off
+// the root only)
+bool disk_entry(const std::string_view directory, const std::uint32_t index, Entry &result)
+{
+	if (fat_volume != nullptr) {
+		std::uint32_t cluster;
+		fat::Found found;
+		if (!fat_directory(directory, cluster) || !fat_volume->entry(cluster, index, found)) {
+			return false;
+		}
+		result = entry_of(found);
+		return true;
+	}
+	std::string_view name;
+	std::uint32_t size = 0;
+	Type type = Type::REGULAR;
+	std::uint32_t flags = 0;
+	qos::storage::fs::FileEntry file_entry;
+	qos::storage::fs::DirEntry dir_entry;
+	const auto table_files = disk_fs->file_count(directory);
+	if (index < table_files) {
+		if (!disk_fs->file_entry(directory, index, file_entry)) {
+			return false;
+		}
+		name = file_entry.name_view();
+		size = file_entry.size;
+		flags = (file_entry.attributes & qos::storage::fs::ATTR_EXECUTABLE) != 0 ? EXECUTABLE : 0;
+	} else if (directory.empty() && disk_fs->vdir_entry(index - table_files, dir_entry)) {
+		name = dir_entry.name_view();
+		size = NO_SIZE;
+		type = Type::DIRECTORY;
+	} else {
+		return false;
+	}
+	result = layers::entry_named(name, type, size);
+	result.flags = flags;
+	return true;
+}
+
 } // namespace fs::detail
 
 bool fs::exists(const std::string_view path)
@@ -308,6 +384,18 @@ bool fs::status(const std::string_view path, const std::span<char> out)
 {
 	if (out.size() != sizeof(Entry)) {
 		return false;
+	}
+	if (const auto mounted = detail::mounted(path)) {
+		Entry result{};
+		if (!mounted->layer->status(mounted->program, mounted->relative, result)) {
+			return false;
+		}
+		if (mounted->relative.empty()) {	// the mount point: named as the path's last part
+			const auto type = result.type;
+			result = layers::entry_named(detail::name_of(path), type, NO_SIZE);
+		}
+		detail::put_entry(result, out);
+		return true;
 	}
 	Entry result{};
 	result.size = NO_SIZE;
@@ -340,6 +428,11 @@ bool fs::status(const std::string_view path, const std::span<char> out)
 
 std::uint32_t fs::size(const std::string_view path)
 {
+	if (const auto mounted = detail::mounted(path)) {
+		Entry entry;
+		return mounted->layer->status(mounted->program, mounted->relative, entry) && entry.type == Type::REGULAR
+			? entry.size : NO_SIZE;
+	}
 	if (detail::fat_volume != nullptr) {
 		Entry entry;
 		return detail::fat_status(path, entry) && entry.type == Type::REGULAR ? entry.size : NO_SIZE;
@@ -350,6 +443,9 @@ std::uint32_t fs::size(const std::string_view path)
 
 std::uint32_t fs::read(const std::string_view path, const std::uint32_t offset, const std::span<char> buffer)
 {
+	if (const auto mounted = detail::mounted(path)) {
+		return mounted->layer->read(mounted->program, mounted->relative, offset, buffer);
+	}
 	std::uint32_t done = 0;
 	if (detail::fat_volume != nullptr) {
 		fat::Found found;
@@ -378,6 +474,9 @@ std::uint32_t fs::read(const std::string_view path, const std::uint32_t offset, 
 
 std::uint32_t fs::write(const std::string_view path, const std::uint32_t offset, const std::span<const char> data)
 {
+	if (const auto mounted = detail::mounted(path)) {
+		return mounted->layer->write(mounted->program, mounted->relative, offset, data);
+	}
 	if (detail::fat_volume != nullptr) {
 		std::uint32_t done = 0;
 		return detail::fat_volume->write(path, offset, data.data(), data.size(), done) ? done : NO_SIZE;
@@ -397,6 +496,9 @@ std::uint32_t fs::write(const std::string_view path, const std::uint32_t offset,
 
 bool fs::create(const std::string_view path)
 {
+	if (const auto mounted = detail::mounted(path)) {
+		return mounted->layer->create(mounted->program, mounted->relative);
+	}
 	const bool done = detail::fat_volume != nullptr ? detail::fat_volume->create(path) : detail::disk_fs->create(path);
 	detail::log_call("create", path, {}, done ? "done" : "failed");
 	return done;
@@ -404,64 +506,82 @@ bool fs::create(const std::string_view path)
 
 bool fs::remove(const std::string_view path)
 {
+	if (const auto mounted = detail::mounted(path)) {
+		return mounted->layer->remove(mounted->program, mounted->relative);
+	}
 	const bool done = detail::fat_volume != nullptr ? detail::fat_volume->remove(path) : detail::disk_fs->remove(path);
 	detail::log_call("remove", path, {}, done ? "done" : "failed");
 	return done;
 }
 
+// Within one layer, or within the disk; not from one to the other
 bool fs::rename(const std::string_view from, const std::string_view to)
 {
+	const auto mounted_from = detail::mounted(from);
+	const auto mounted_to = detail::mounted(to);
+	if (mounted_from || mounted_to) {
+		return mounted_from && mounted_to && mounted_from->layer == mounted_to->layer
+			&& mounted_from->layer->rename(mounted_from->program, mounted_from->relative, mounted_to->relative);
+	}
 	const bool done = detail::fat_volume != nullptr ? detail::fat_volume->rename(from, to) : detail::disk_fs->rename(from, to);
 	detail::log_call("rename", from, to, done ? "done" : "failed");
 	return done;
 }
 
-// A directory's files; the root also lists the VDIR table's directories,
-// after its files (QOS directories hang off the root only)
+// A directory's entries: of a layer under a mount point, else of the disk;
+// the root lists the caller's mount points after the disk's entries
 bool fs::entry(const std::string_view directory, const std::uint32_t index, const std::span<char> out)
 {
 	if (out.size() != sizeof(Entry)) {
 		return false;
 	}
-	if (detail::fat_volume != nullptr) {
-		std::uint32_t cluster;
-		fat::Found found;
-		if (!detail::fat_directory(directory, cluster) || !detail::fat_volume->entry(cluster, index, found)) {
+	Entry result{};
+	if (const auto mounted = detail::mounted(directory)) {
+		if (!mounted->layer->entry(mounted->program, mounted->relative, index, result)) {
 			return false;
 		}
-		const auto result = detail::entry_of(found);
-		memcpy(out.data(), &result, sizeof(result));	// the program's buffer need not be aligned
+		detail::put_entry(result, out);
 		return true;
 	}
-	std::string_view name;
-	std::uint32_t size = 0;
-	Type type = Type::REGULAR;
-	std::uint32_t flags = 0;
-	qos::storage::fs::FileEntry file_entry;
-	qos::storage::fs::DirEntry dir_entry;
-	const auto table_files = detail::disk_fs->file_count(directory);
-	if (index < table_files) {
-		if (!detail::disk_fs->file_entry(directory, index, file_entry)) {
-			return false;
-		}
-		name = file_entry.name_view();
-		size = file_entry.size;
-		flags = (file_entry.attributes & qos::storage::fs::ATTR_EXECUTABLE) != 0 ? EXECUTABLE : 0;
-	} else if (directory.empty() && detail::disk_fs->vdir_entry(index - table_files, dir_entry)) {
-		name = dir_entry.name_view();
-		size = NO_SIZE;
-		type = Type::DIRECTORY;
-	} else {
+	if (detail::disk_entry(directory, index, result)) {
+		detail::put_entry(result, out);
+		return true;
+	}
+	if (!directory.empty()) {
 		return false;
 	}
-	Entry result{};
-	result.type = type;
-	result.size = size;
-	result.flags = flags;
-	result.name_length = name.size();
-	memcpy(result.name, name.data(), name.size() < sizeof(result.name) ? name.size() : sizeof(result.name));
-	memcpy(out.data(), &result, sizeof(result));	// the program's buffer need not be aligned
+	std::uint32_t disk_entries = 0;	// past the disk's: how many it has
+	while (detail::disk_entry(directory, disk_entries, result)) {
+		++disk_entries;
+	}
+	if (index < disk_entries || !mounts::point_entry(programs::current(), index - disk_entries, result)) {
+		return false;
+	}
+	detail::put_entry(result, out);
 	return true;
+}
+
+bool fs::mount(const std::string_view point, const std::uint32_t layer)
+{
+	mounts::forget_ended();
+	const bool done = mounts::mount(programs::current(), point, static_cast<Layer>(layer));
+	detail::log_call("mount", point, {}, done ? "done" : "refused");
+	return done;
+}
+
+// Links are only in layers: on the disk nothing is one
+std::uint32_t fs::target(const std::string_view path, const std::span<char> out)
+{
+	const auto mounted = detail::mounted(path);
+	return mounted ? mounted->layer->target(mounted->program, mounted->relative, out) : NO_SIZE;
+}
+
+bool fs::unmount(const std::string_view point)
+{
+	mounts::forget_ended();
+	const bool done = mounts::unmount(programs::current(), point);
+	detail::log_call("unmount", point, {}, done ? "done" : "refused");
+	return done;
 }
 
 namespace fs::detail {
@@ -476,6 +596,9 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<fs::create>("create"),
 	qos::module_api::export_function<fs::remove>("remove"),
 	qos::module_api::export_function<fs::rename>("rename"),
+	qos::module_api::export_function<static_cast<bool (*)(std::string_view, std::uint32_t)>(fs::mount)>("mount"),
+	qos::module_api::export_function<fs::unmount>("unmount"),
+	qos::module_api::export_function<fs::target>("target"),
 };
 
 } // namespace fs::detail

@@ -18,6 +18,13 @@
  * .dynsym, .dynstr, .rel.*) live in the rodata segment: once the program
  * runs, it can't redirect its own calls. PT_DYNAMIC points the loader at
  * .dynamic.
+ *
+ * Unwind tables, for programs with exceptions (the port libstdcxx,
+ * Docs/UserPrograms.md): .eh_frame (how to undo each function's frame),
+ * .eh_frame_hdr (a sorted index into it, made by ld --eh-frame-hdr, found
+ * through PT_GNU_EH_FRAME and dl_iterate_phdr, Src/user/runtime) and
+ * .gcc_except_table (where the catch blocks and cleanups are), all
+ * read-only. Code built without exceptions has almost none.
  */
 OUTPUT_FORMAT(elf32-i386)
 OUTPUT_ARCH(i386)
@@ -29,12 +36,17 @@ PHDRS
 	rodata PT_LOAD FLAGS(4);	/* R   */
 	data   PT_LOAD FLAGS(6);	/* R W */
 	dynamic PT_DYNAMIC;
+	eh_frame_hdr PT_GNU_EH_FRAME;
 }
 
 SECTIONS
 {
 	. = 0x400000;
-	.text : { *(.text .text.*) } :code
+	.text : {
+		__code_start = .;
+		*(.text .text.*)
+		__code_end = .;
+	} :code
 
 	. = ALIGN(4096);
 	.rodata : { *(.rodata .rodata.*) } :rodata
@@ -44,6 +56,13 @@ SECTIONS
 	.rel.dyn : { *(.rel.dyn .rel.plt) } :rodata
 	.dynamic : { *(.dynamic) } :rodata :dynamic
 	.got : { *(.got) *(.got.plt) } :rodata
+	.gcc_except_table : { *(.gcc_except_table .gcc_except_table.*) } :rodata
+	.eh_frame_hdr : {
+		__eh_frame_hdr_start = .;
+		*(.eh_frame_hdr)
+		__eh_frame_hdr_end = .;
+	} :rodata :eh_frame_hdr
+	.eh_frame : { KEEP(*(.eh_frame)) *(.eh_frame.*) } :rodata
 
 	/* Global constructors, run by _start (Src/user/runtime/crt0.cpp) in
 	   this order; read-only, nothing writes them. Sorted by priority
@@ -83,5 +102,5 @@ SECTIONS
 	}
 	ASSERT(__ctors_end == __ctors_start, ".ctors isn't supported, only .init_array")
 
-	/DISCARD/ : { *(.note.*) *(.comment) *(.eh_frame) }
+	/DISCARD/ : { *(.note.*) *(.comment) }
 }

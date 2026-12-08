@@ -104,9 +104,10 @@ foreach(language C CXX)
 	# in Output/imports, where import_library (tools/build_lib.sh) puts a
 	# link by that name. cmake/qos-link.sh adds the shared libraries' own
 	# libraries (libcurl.so's libssl.so), so that what they use from the C
-	# library comes into the program too
+	# library comes into the program too, and, for programs built with
+	# -fexceptions, the libraries of exceptions
 	set(CMAKE_${language}_LINK_EXECUTABLE
-		"${QOS_ROOT}/cmake/qos-link.sh <CMAKE_${language}_COMPILER> <FLAGS> -nostdlib -no-pie -Wl,--build-id=none -Wl,-T,${QOS_ROOT}/Src/user/user.ld -Wl,--gc-sections -Wl,--no-dynamic-linker -Wl,-z,now -Wl,--hash-style=sysv -Wl,-u,_start -Wl,-Map,<TARGET>.map -L${QOS_OUTPUT} -L${CMAKE_SYSROOT}/usr/lib -Wl,-rpath-link,${QOS_OUTPUT}/imports <LINK_FLAGS> <OBJECTS> -o <TARGET> -Wl,--as-needed <LINK_LIBRARIES> ${QOS_SYSTEM_LIBRARIES}")
+		"${QOS_ROOT}/cmake/qos-link.sh <CMAKE_${language}_COMPILER> <FLAGS> -nostdlib -no-pie -Wl,--build-id=none -Wl,-T,${QOS_ROOT}/Src/user/user.ld -Wl,--eh-frame-hdr -Wl,--gc-sections -Wl,--no-dynamic-linker -Wl,-z,now -Wl,--hash-style=sysv -Wl,-u,_start -Wl,-Map,<TARGET>.map -L${QOS_OUTPUT} -L${CMAKE_SYSROOT}/usr/lib -Wl,-rpath-link,${QOS_OUTPUT}/imports <LINK_FLAGS> <OBJECTS> -o <TARGET> -Wl,--as-needed <LINK_LIBRARIES> ${QOS_SYSTEM_LIBRARIES}")
 endforeach()
 
 # Shared libraries (add_library(NAME SHARED ...), compiled -fPIC, and

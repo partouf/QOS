@@ -10,6 +10,7 @@
 // heap). Paths as fs takes them: a leading '/' is dropped ("/etc/x" is
 // "etc/x"); no working directory.
 #include "files.h"
+#include "paths.h"
 #include "terminal.h"
 
 #include <errno.h>
@@ -27,6 +28,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -71,11 +73,7 @@ qos::runtime::stream::Stream &stream_of(const int fd)
 
 std::string_view fs_path(const char *path)
 {
-	std::string_view text{path};
-	while (!text.empty() && text.front() == '/') {
-		text.remove_prefix(1);
-	}
-	return text;
+	return qos::posix::paths::fs_path(path);
 }
 
 int fill_status(const fs::Entry &entry, struct stat *status)
@@ -85,6 +83,9 @@ int fill_status(const fs::Entry &entry, struct stat *status)
 	const bool is_executable = is_directory || (entry.flags & fs::EXECUTABLE) != 0;
 	status->st_mode = (is_directory ? S_IFDIR : S_IFREG) | S_IRUSR | S_IRGRP | S_IROTH
 		| (is_executable ? S_IXUSR | S_IXGRP | S_IXOTH : 0);
+	if (entry.type == fs::Type::LINK) {
+		status->st_mode = S_IFLNK | S_IRWXU | S_IRWXG | S_IRWXO;	// as Linux shows links; size: the target's length
+	}
 	status->st_size = entry.size == fs::NO_SIZE ? 0 : entry.size;
 	status->st_nlink = 1;
 	status->st_blksize = is_directory ? 0 : FILE_BLOCK_SIZE;
@@ -272,7 +273,11 @@ int open(const char *path, const int flags, ...)
 	if (path == nullptr) {
 		return descriptors::failed(EFAULT);
 	}
-	const auto name = detail::fs_path(path);
+	std::string followed;
+	if (!qos::posix::paths::follow(path, followed)) {
+		return descriptors::failed(ELOOP);
+	}
+	const std::string_view name = followed;
 	if (name.empty()) {
 		return descriptors::failed(ENOENT);
 	}
@@ -321,8 +326,12 @@ int stat(const char *path, struct stat *status)
 	if (path == nullptr || status == nullptr) {
 		return qos::posix::descriptors::failed(EFAULT);
 	}
+	std::string followed;
+	if (!qos::posix::paths::follow(path, followed)) {
+		return qos::posix::descriptors::failed(ELOOP);
+	}
 	fs::Entry entry;
-	if (!fs::status(detail::fs_path(path), entry)) {
+	if (!fs::status(followed, entry)) {
 		return qos::posix::descriptors::failed(ENOENT);
 	}
 	return detail::fill_status(entry, status);
@@ -378,10 +387,39 @@ int ftruncate(const int fd, const off_t length)
 	return 0;
 }
 
-// No symbolic links: the same as stat
+// stat of the path itself: a link as a link (S_IFLNK), not followed
 int lstat(const char *path, struct stat *status)
 {
-	return stat(path, status);
+	namespace detail = qos::posix::files::detail;
+	if (path == nullptr || status == nullptr) {
+		return qos::posix::descriptors::failed(EFAULT);
+	}
+	fs::Entry entry;
+	if (!fs::status(detail::fs_path(path), entry)) {
+		return qos::posix::descriptors::failed(ENOENT);
+	}
+	return detail::fill_status(entry, status);
+}
+
+// A link's target (fs::target): links are in fs's layers (proc/self/exe);
+// the disk's file systems have none, so anything else that exists is
+// EINVAL. Cut at size, no '\0', as readlink is.
+ssize_t readlink(const char *path, char *into, const size_t size)
+{
+	namespace detail = qos::posix::files::detail;
+	if (path == nullptr || into == nullptr) {
+		return qos::posix::descriptors::failed(EFAULT);
+	}
+	const auto name = detail::fs_path(path);
+	fs::Entry entry;
+	if (!fs::status(name, entry)) {
+		return qos::posix::descriptors::failed(ENOENT);
+	}
+	const auto length = entry.type == fs::Type::LINK ? fs::target(name, std::span<char>{into, size}) : fs::NO_SIZE;
+	if (length == fs::NO_SIZE) {
+		return qos::posix::descriptors::failed(EINVAL);
+	}
+	return static_cast<ssize_t>(std::min<std::size_t>(length, size));
 }
 
 // QOS has no permissions to change (fs knows "executable", set by qosfs):

@@ -1,5 +1,9 @@
 # ncurses on QOS: what it would take
 
+For QOS's own programs, `Docs/Ui.md` (a text-mode UI module: windows and
+widgets, no escape sequences) is the planned way instead; this document
+stays the plan for ports that need curses.
+
 An investigation, no code yet. Two levels:
 
 - **Text mode**: full-screen programs that place characters anywhere on an

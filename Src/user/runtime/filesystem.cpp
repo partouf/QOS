@@ -32,6 +32,9 @@ file_status status(const path &p)
 	switch (entry.type) {
 	case ::fs::Type::REGULAR: return file_status{file_type::regular, qos_detail::permissions_of(entry)};
 	case ::fs::Type::DIRECTORY: return file_status{file_type::directory, qos_detail::permissions_of(entry)};
+	// fs's links (proc/self/exe, Docs/FsLayers.md) as what they are: not
+	// followed here, as symlink_status would
+	case ::fs::Type::LINK: return file_status{file_type::symlink, perms::all};
 	case ::fs::Type::NOT_FOUND: return file_status{file_type::not_found};
 	}
 	return file_status{file_type::unknown};

@@ -28,7 +28,7 @@
 #
 # A port is ports/NAME.sh, sourced by this script. It sets
 #   PORT_VERSION   the version
-#   PORT_URL       where its source archive (.tar.gz) is
+#   PORT_URL       where its source archive (.tar.gz or .tar.xz) is
 #   PORT_SHA256    the archive's SHA-256
 #   PORT_SOURCE    the directory the archive unpacks to
 #   PORT_OPTIONS   options for CMake's configure (-D...)
@@ -79,7 +79,7 @@ port_download() {
 port_build() {
 	mkdir -p Output/ports/src
 	if [ ! -d "Output/ports/src/$PORT_SOURCE" ]; then
-		tar -xzf "$archive" -C Output/ports/src
+		tar -xf "$archive" -C Output/ports/src	# .tar.gz or .tar.xz: tar sees which
 	fi
 	log="Output/ports/$1.log"
 	if command -v port_build_custom > /dev/null; then

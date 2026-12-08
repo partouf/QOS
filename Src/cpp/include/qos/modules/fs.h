@@ -29,6 +29,9 @@ enum class Type : std::uint32_t {
 	NOT_FOUND = 0,
 	REGULAR = 1,	// a file
 	DIRECTORY = 2,
+	LINK = 3,	// a name for another path (fs::target); only in layers:
+			// the disk's file systems have none. fs doesn't follow
+			// links (libposix does: open, stat)
 };
 
 constexpr std::uint32_t NO_SIZE = 0xFFFFFFFF;
@@ -114,6 +117,49 @@ inline bool status(const std::string_view path, Entry &entry)
 {
 	return fs::status(path, std::span<char>{reinterpret_cast<char *>(&entry), sizeof(entry)});
 }
+
+// ---- Layers (Docs/FsLayers.md) ----
+//
+// A program can mount layers: parts of its path space served from
+// something else than the disk. Mounts are its own (other programs don't
+// see them) and end with it. Under a mount point every function above asks
+// the layer; everywhere else the disk, as before. The root's listing
+// (fs::entry("", ...)) shows the caller's mount points as directories,
+// after the disk's entries.
+
+// What a layer is
+enum class Layer : std::uint32_t {
+	MEMORY = 1,	// files in memory, the program's own, gone when it ends
+			// (/tmp): files only, no directories inside; names up
+			// to 255 bytes; at most MEMORY_LIMIT bytes in all
+	PROGRAM = 2,	// the program itself, as links (/proc): directory
+			// "self", in it "exe", a link to the program's file
+			// ("/bin/ls"); nothing can be written
+};
+
+constexpr std::uint32_t MEMORY_LIMIT = 1024 * 1024;	// per program
+
+// fs::mount(point, layer) -> whether layer is now at point for the calling
+// program: one name ("tmp"), not mounted there already, at most 8 per
+// program. A file or directory of the disk at point is hidden while it is
+// mounted. (Exported with the layer as a number; call it through the
+// overload below.)
+bool mount(std::string_view point, std::uint32_t layer);
+
+inline bool mount(const std::string_view point, const Layer layer)
+{
+	return fs::mount(point, static_cast<std::uint32_t>(layer));
+}
+
+// fs::unmount(point) -> whether the calling program had a layer at point;
+// it is gone, with everything in it
+bool unmount(std::string_view point);
+
+// fs::target(path, out) -> the length of the target of the link at path
+// (the path it names: "/bin/ls"), which is copied into out (only
+// out.size() bytes of it if it is longer, no '\0'); NO_SIZE if path isn't
+// a link (on the disk nothing is)
+std::uint32_t target(std::string_view path, std::span<char> out);
 
 // Only what the path names: NOT_FOUND if nothing
 inline Type type(const std::string_view path)
