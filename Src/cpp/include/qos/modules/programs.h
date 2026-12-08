@@ -109,6 +109,8 @@ struct Info {
 	std::uint32_t state;		// INFO_RUNNING or INFO_ENDED
 	std::uint32_t cpu;		// where it runs or ran
 	std::uint32_t exit_code;	// once ENDED
+	std::uint64_t cycles;		// CPU time: TSC cycles it ran (its core not halted)
+	std::uint32_t heap_bytes;	// its heap (malloc's memory)
 	std::uint32_t name_length;
 	char name[INFO_NAME];		// its path, "bin/lua"
 	constexpr std::string_view name_view() const
@@ -116,7 +118,7 @@ struct Info {
 		return {name, name_length < sizeof(name) ? name_length : sizeof(name)};
 	}
 };
-static_assert(sizeof(Info) == 68);
+static_assert(sizeof(Info) == 80);
 
 // programs::info(index, out) -> fills an Info (out exactly sizeof(Info)
 // bytes) for place index in QKernel's list (0, 1, ...: not the program

@@ -1,9 +1,13 @@
-// tasklist [SECONDS]: the programs QKernel runs, redrawn every SECONDS
-// (default 2) for good, a new page each time (form feed): the uptime and
-// temperature, each processor (shared by programs or not,
-// Docs/Cooperative.md) with the programs on it, and the programs that
-// ended, with their exit codes. Exits with 2 for bad arguments.
+// tasklist [SECONDS]: what runs, in the manner of top: redrawn every
+// SECONDS (default 2) for good, a new page each time (form feed). The top
+// line: uptime, temperature, free memory; then each processor (the
+// kernel's, a core of a program's own, or shared, Docs/Cooperative.md)
+// with how busy it was over the last interval; then the running programs,
+// the busiest first: number, CPU, CPU % over the interval, CPU time, heap,
+// name; then the programs that ended, with their exit codes. Exits with 2
+// for bad arguments.
 #include "qos/modules/cpus.h"
+#include "qos/modules/memory.h"
 #include "qos/modules/programs.h"
 #include "qos/modules/thermal.h"
 #include "qos/runtime/print.h"
@@ -12,8 +16,10 @@
 
 #include <fmt/format.h>
 
+#include <algorithm>
 #include <charconv>
 #include <cstdint>
+#include <utility>
 #include <string>
 #include <string_view>
 #include <time.h>
@@ -21,19 +27,32 @@
 
 namespace tasklist::detail {
 
+using namespace std::literals;
+
 constexpr std::uint32_t DEFAULT_SECONDS = 2;
+constexpr std::uint32_t BAR_WIDTH = 20;
+constexpr std::uint64_t FRAME_BYTES = 4096;
+constexpr std::uint64_t MEGABYTE = 1024 * 1024;
 
-struct Uptime {
-	std::uint64_t hours, minutes, seconds;
-};
-
-Uptime uptime()
+std::int64_t monotonic_nanoseconds()
 {
 	timespec now{};
 	clock_gettime(CLOCK_MONOTONIC, &now);
-	const auto seconds = static_cast<std::uint64_t>(now.tv_sec);
-	return Uptime{seconds / 3600, seconds / 60 % 60, seconds % 60};
+	return static_cast<std::int64_t>(now.tv_sec) * 1000000000 + now.tv_nsec;
 }
+
+// What one page saw, to compare the next one with
+struct Sample {
+	std::int64_t nanoseconds = 0;
+	std::uint64_t tsc = 0;
+	std::vector<std::uint64_t> halted;		// per processor
+	std::vector<std::pair<std::uint32_t, std::uint64_t>> cycles;	// program number, its cycles
+};
+
+struct Row {
+	programs::Info info;
+	double percent;		// < 0: not known yet
+};
 
 std::vector<programs::Info> known_programs()
 {
@@ -47,32 +66,98 @@ std::vector<programs::Info> known_programs()
 	return found;
 }
 
-// One page: everything as it is now
-std::string page(const std::uint32_t seconds)
+std::string time_text(const std::uint64_t cycles, const double cycles_per_second)
 {
-	std::string text = "\f";
-	const auto up = uptime();
-	text += fmt::format("tasklist: up {}:{:02}:{:02}", up.hours, up.minutes, up.seconds);
-	if (thermal::count() != 0 && thermal::millicelsius(0) != thermal::NO_TEMPERATURE) {
-		text += fmt::format(", {:.1f} C", thermal::millicelsius(0) / 1000.0);
+	if (cycles_per_second <= 0) {
+		return "-";
 	}
-	text += fmt::format(", every {} s\n\n", seconds);
-	const auto all = known_programs();
+	const auto hundredths = static_cast<std::uint64_t>(cycles / cycles_per_second * 100);
+	return fmt::format("{}:{:02}.{:02}", hundredths / 6000, hundredths / 100 % 60, hundredths % 100);
+}
+
+std::string size_text(const std::uint32_t bytes)
+{
+	return bytes >= MEGABYTE ? fmt::format("{}M", bytes / MEGABYTE) : fmt::format("{}K", bytes / 1024);
+}
+
+std::string bar(const double fraction)
+{
+	const auto filled = static_cast<std::uint32_t>(std::clamp(fraction, 0.0, 1.0) * BAR_WIDTH + 0.5);
+	return "[" + std::string(filled, '#') + std::string(BAR_WIDTH - filled, '.') + "]";
+}
+
+// One page, and what it saw into now (previous: the page before, or empty)
+std::string page(const std::uint32_t seconds, const Sample &previous, Sample &now)
+{
 	const auto processors = cpus::count();
+	now.nanoseconds = monotonic_nanoseconds();
+	now.halted.assign(processors, 0);
 	for (std::uint32_t cpu = 0; cpu < processors; ++cpu) {
-		std::vector<const programs::Info *> here;
-		for (const auto &info : all) {
-			if (info.state == programs::INFO_RUNNING && info.cpu == cpu) {
-				here.push_back(&info);
-			}
-		}
-		using namespace std::literals;
-		const auto kind = cpu == 0 ? "the kernel"sv : cpus::is_shared(cpu) ? "shared"sv : "own core"sv;
-		text += fmt::format("CPU {}  {:<10} {} program{}\n", cpu, kind, here.size(), here.size() == 1 ? ""sv : "s"sv);
-		for (const auto *info : here) {
-			text += fmt::format("    {:>4}  {}\n", info->number, info->name_view());
+		cpus::Usage usage{};
+		if (cpus::usage(cpu, usage)) {
+			now.halted[cpu] = usage.halted_cycles;
+			now.tsc = usage.tsc;
 		}
 	}
+	const auto all = known_programs();
+	for (const auto &info : all) {
+		now.cycles.emplace_back(info.number, info.cycles);
+	}
+	const bool has_previous = previous.tsc != 0 && now.tsc > previous.tsc;
+	const double interval = has_previous ? static_cast<double>(now.tsc - previous.tsc) : 0;
+	const double cycles_per_second = has_previous && now.nanoseconds > previous.nanoseconds
+		? interval / ((now.nanoseconds - previous.nanoseconds) / 1e9) : 0;
+
+	std::string text = "\f";
+	const auto up = now.nanoseconds / 1000000000;
+	text += fmt::format("tasklist  up {}:{:02}:{:02}", up / 3600, up / 60 % 60, up % 60);
+	if (thermal::count() != 0 && thermal::millicelsius(0) != thermal::NO_TEMPERATURE) {
+		text += fmt::format("  {:.1f} C", thermal::millicelsius(0) / 1000.0);
+	}
+	text += fmt::format("  memory {} of {} MB free  every {} s\n\n",
+		memory::free_frames() * FRAME_BYTES / MEGABYTE, memory::usable_frames() * FRAME_BYTES / MEGABYTE, seconds);
+
+	for (std::uint32_t cpu = 0; cpu < processors; ++cpu) {
+		std::uint32_t running = 0;
+		for (const auto &info : all) {
+			running += info.state == programs::INFO_RUNNING && info.cpu == cpu ? 1 : 0;
+		}
+		if (cpu == 0) {
+			text += "CPU 0  kernel\n";	// its idle hlt isn't counted: no percentage
+			continue;
+		}
+		const auto kind = cpus::is_shared(cpu) ? "shared"sv : "own core"sv;
+		if (has_previous && cpu < previous.halted.size()) {
+			const double busy = 1.0 - static_cast<double>(now.halted[cpu] - previous.halted[cpu]) / interval;
+			text += fmt::format("CPU {}  {:<9}{:6.1f}%  {}  {} program{}\n", cpu, kind, std::clamp(busy, 0.0, 1.0) * 100,
+				bar(busy), running, running == 1 ? ""sv : "s"sv);
+		} else {
+			text += fmt::format("CPU {}  {:<9}     -   {}  {} program{}\n", cpu, kind, bar(0), running,
+				running == 1 ? ""sv : "s"sv);
+		}
+	}
+
+	std::vector<Row> rows;
+	for (const auto &info : all) {
+		if (info.state != programs::INFO_RUNNING) {
+			continue;
+		}
+		const auto before = std::find_if(previous.cycles.begin(), previous.cycles.end(),
+			[&info](const auto &seen) { return seen.first == info.number; });
+		const double percent = has_previous && before != previous.cycles.end() && info.cycles >= before->second
+			? static_cast<double>(info.cycles - before->second) / interval * 100 : -1;
+		rows.push_back(Row{info, percent});
+	}
+	std::sort(rows.begin(), rows.end(), [](const Row &a, const Row &b) {
+		return a.percent != b.percent ? a.percent > b.percent : a.info.number < b.info.number;
+	});
+	text += fmt::format("\n{:>5} {:>4} {:>7} {:>10} {:>6}  {}\n", "NUM"sv, "CPU"sv, "CPU%"sv, "TIME"sv, "HEAP"sv, "NAME"sv);
+	for (const auto &row : rows) {
+		const auto percent = row.percent < 0 ? "-"s : fmt::format("{:.1f}", row.percent);
+		text += fmt::format("{:>5} {:>4} {:>7} {:>10} {:>6}  {}\n", row.info.number, row.info.cpu, percent,
+			time_text(row.info.cycles, cycles_per_second), size_text(row.info.heap_bytes), row.info.name_view());
+	}
+
 	bool header = false;
 	for (const auto &info : all) {
 		if (info.state != programs::INFO_ENDED) {
@@ -82,8 +167,8 @@ std::string page(const std::uint32_t seconds)
 			text += "\nended:\n";
 			header = true;
 		}
-		text += fmt::format("    {:>4}  {:<24} CPU {}, exit {:#x}\n", info.number, info.name_view(), info.cpu,
-			info.exit_code);
+		text += fmt::format("{:>5} {:>4}  exit {:#x}  {}  {}\n", info.number, info.cpu, info.exit_code,
+			time_text(info.cycles, cycles_per_second), info.name_view());
 	}
 	return text;
 }
@@ -101,9 +186,12 @@ int main()
 		return 2;
 	}
 	const timespec pause{static_cast<time_t>(seconds), 0};
+	detail::Sample previous;
 	for (;;) {
-		qos::runtime::print("{}", detail::page(seconds));
+		detail::Sample now;
+		qos::runtime::print("{}", detail::page(seconds, previous, now));
 		qos::runtime::stream::out().flush();
+		previous = std::move(now);
 		nanosleep(&pause, nullptr);
 	}
 }

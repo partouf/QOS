@@ -89,6 +89,7 @@ struct ProgramEntry {
 };
 
 constinit ProgramEntry entries[PROGRAMS] = {};
+program::Usage usages[PROGRAMS];	// entries[i]'s CPU time (.bss: zeroed, no file space)
 std::uint32_t starts;
 
 std::atomic_ref<ProgramState> state_of(ProgramEntry &entry)
@@ -217,6 +218,9 @@ std::uint32_t load_and_start(cpu::Cpu &core, const std::string_view name, const 
 		return syscall::ERROR;
 	}
 	entry->program = program;
+	auto &usage = usages[entry - entries];
+	usage = program::Usage{};
+	entry->program.usage = &usage;
 	entry->name_length = name.size() < MAX_NAME ? name.size() : MAX_NAME;
 	memcpy(entry->name, name.data(), entry->name_length);
 	entry->cpu = core.number;
@@ -282,7 +286,7 @@ QOS_CALL std::uint32_t run(const ::programs::IfNoFreeCore if_no_free_core, const
 			: redirect.sharing == ::programs::Sharing::ONLY
 			? ": no shared processor (it runs only on one)"sv
 			: !cpu::could_take(redirect.sharing)
-			? ": no processor of its own (they are shared, and it doesn't allow sharing)"sv
+			? ": no unshared processor"sv
 			: ": no free processor to run on"sv);
 		return syscall::ERROR;
 	}
@@ -310,6 +314,8 @@ QOS_CALL bool describe(const std::uint32_t index, ::programs::Info &info)
 	info.state = state == run_detail::ProgramState::RUNNING ? ::programs::INFO_RUNNING : ::programs::INFO_ENDED;
 	info.cpu = entry.cpu;
 	info.exit_code = entry.exit_code;
+	info.cycles = program::cycles_of(entry.program);
+	info.heap_bytes = entry.program.heap_end > program::HEAP_START ? entry.program.heap_end - program::HEAP_START : 0;
 	info.name_length = entry.name_length < ::programs::INFO_NAME ? entry.name_length : ::programs::INFO_NAME;
 	memcpy(info.name, entry.name, info.name_length);
 	return true;

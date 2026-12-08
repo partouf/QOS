@@ -47,6 +47,7 @@ struct Cpu {
 	std::uintptr_t stack_top;	// the stack it started on
 	WorkState work_state;		// APs only
 	bool shared;			// APs only: shared by programs that allow sharing (Docs/Cooperative.md)
+	std::uint64_t halted_cycles;	// TSC cycles spent in halt() (written by the core itself, atomically)
 	WorkFunction work;
 	void *work_argument;
 };
@@ -98,6 +99,19 @@ QOS_CALL bool share(std::uint32_t cpu);
 
 // Whether core number cpu is shared (false past the table)
 QOS_CALL bool is_shared(std::uint32_t cpu);
+
+// The TSC now (invariant on the machines QOS knows: the same rate on
+// every core and in every power state)
+QOS_CALL std::uint64_t read_tsc();
+
+// sti; hlt; cli on this core, the cycles it was halted added to its
+// halted_cycles: every idle wait halts through it, so how busy a core is
+// (and how much a program ran) can be told (test/tasklist). Interrupts off
+// afterwards.
+QOS_CALL void halt();
+
+// halted_cycles of core number cpu (0 past the table)
+QOS_CALL std::uint64_t halted_cycles(std::uint32_t cpu);
 
 // APs that run (and so can take work)
 QOS_CALL std::uint32_t ap_count();

@@ -85,6 +85,18 @@ protected:
 	~Files() = default;	// not deleted through Files
 };
 
+// A program's CPU time: TSC cycles it was the running program on its core,
+// less the cycles that core was halted meanwhile; while it runs, the share
+// since run_since is added on reading (cycles_of). Kept outside Program in
+// a zeroed table of the caller's (programs::run's): Program has defaults,
+// so its table is in .data, which the 64KB of QKernel's file can't spare.
+struct Usage {
+	std::uint64_t cycles;
+	std::uint64_t run_since;	// TSC when it became the running program
+	std::uint64_t halted_since;	// its core's halted_cycles then
+	std::uint32_t run_cpu;		// that core
+};
+
 struct Program {
 	paging::Space space;
 	std::uintptr_t entry;
@@ -95,6 +107,7 @@ struct Program {
 	// The shared libraries it uses (linker::release when it goes)
 	std::uint32_t library_count = 0;
 	std::uint8_t libraries[arguments::MAX_LIBRARIES] = {};
+	Usage *usage = nullptr;	// where its CPU time is counted (nullptr: not counted)
 };
 
 // Why load() failed, as far as it says more than "not valid"
@@ -141,6 +154,10 @@ QOS_CALL const Program *current();
 // The program running on this processor, replaced by program (for
 // qos::tasks, switching programs on a shared core); the one before
 QOS_CALL Program *swap_running(Program *program);
+
+// The program's CPU time in TSC cycles so far (Program::cycles, plus the
+// running share if it is the running program on its core now)
+QOS_CALL std::uint64_t cycles_of(const Program &program);
 
 // Grow the running program's heap by pages: zeroed, USER and writable
 // pages right after its current end. Returns the address of the first new

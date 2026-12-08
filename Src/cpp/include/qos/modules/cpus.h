@@ -3,14 +3,16 @@
 // kernel side qos/kernel/cpu.h): the processors, for modules that must set
 // up every one of them (the module perf: each core has its own counters and
 // its own CR4), and which processors are shared by programs
-// (Docs/Cooperative.md). Plain C++: it needs nothing from QOS. count() and
-// is_shared() are open to programs too, the rest is for modules only;
+// (Docs/Cooperative.md). Plain C++: it needs nothing from QOS. count(),
+// is_shared() and usage() are open to programs too, the rest is for
+// modules only;
 // link against Output/libcpus.so (a program: target_link_libraries(NAME
 // PRIVATE cpus)).
 //
 //   void set_up(std::uintptr_t argument) { ... }	// runs once on every core
 //   cpus::run_on_all(reinterpret_cast<std::uintptr_t>(&set_up), 0);
 #include <cstdint>
+#include <span>
 
 namespace cpus {
 
@@ -22,6 +24,22 @@ std::uint32_t count();
 // programs that allow sharing (cpus::share); false for one that isn't, the
 // boot processor (it runs no programs) and a number past count() - 1
 bool is_shared(std::uint32_t cpu);
+
+// How busy a processor has been: cpus::usage(cpu, out) fills a Usage (out
+// exactly sizeof(Usage) bytes); false past count() - 1. Two readings
+// apart: busy = 1 - (halted difference) / (tsc difference). Open to
+// programs (test/tasklist). Call the overload below.
+struct Usage {
+	std::uint64_t halted_cycles;	// TSC cycles it spent halted (idle) since it started
+	std::uint64_t tsc;		// the TSC when it was read (the same on every core)
+};
+static_assert(sizeof(Usage) == 16);
+bool usage(std::uint32_t cpu, std::span<char> out);
+
+inline bool usage(const std::uint32_t cpu, Usage &usage)
+{
+	return cpus::usage(cpu, std::span<char>{reinterpret_cast<char *>(&usage), sizeof(usage)});
+}
 
 // cpus::run_on_all(function, argument) -> how many processors ran
 // function(argument) (count() if all did). function is the address of a

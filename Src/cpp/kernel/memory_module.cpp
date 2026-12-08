@@ -2,6 +2,7 @@
 // qos/modules/memory.h, QKernel's side qos/kernel/heap.h). compile.sh makes
 // its import library Output/libmemory.so from QKernel's objects, like
 // libdebug.so.
+#include "qos/kernel/frames.h"
 #include "qos/kernel/device_memory.h"
 #include "qos/kernel/heap.h"
 #include "qos/kernel/paging.h"
@@ -29,6 +30,16 @@ std::uint32_t memory::used()
 std::uint32_t memory::mapped()
 {
 	return qos::heap::mapped();
+}
+
+std::uint32_t memory::free_frames()
+{
+	return qos::frames::free_count();
+}
+
+std::uint32_t memory::usable_frames()
+{
+	return qos::frames::usable_count();
 }
 
 std::uintptr_t memory::map_device(const std::uint32_t address_low, const std::uint32_t address_high, const std::uint32_t size)
@@ -61,6 +72,8 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<memory::map_device>("map_device", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<memory::physical>("physical", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<memory::allocate_dma>("allocate_dma", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<memory::free_frames>("free_frames"),
+	qos::module_api::export_function<memory::usable_frames>("usable_frames"),
 };
 
 constexpr qos::module_api::ModuleInfo INFO{

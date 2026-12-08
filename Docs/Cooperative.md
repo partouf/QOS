@@ -85,16 +85,14 @@ Each ends in something visible and leaves the system working.
    gets the sharing mode; a boot line "CPU 1: shared" / "no core shared".
    Programs still run one per core.
    *Done:* `cpus::share(cpu)` (QKernel's module `cpus`, `cpu::share`)
-   marks an AP shared and prints "CPU 0x01: shared, by programs that allow
-   sharing" (nothing is printed when none is); `startup` shares the one AP
+   marks an AP shared and prints "CPU 0x01: shared" (nothing is printed when none is); `startup` shares the one AP
    of a two-core machine (`SHARE_SINGLE_AP`, a constant, true) and starts
    `probed`, both Luas and `nettermd` with `Sharing::ALLOWED` (the field
    `programs::Redirect::sharing`; bits 9-10 of `run`'s `streams` word,
    `SHARING_SHIFT`). `cpu::claim_idle(sharing)` tries the shared cores
    first, then the others, each only if the mode fits (`OWN_CORE`: not
    shared; `ALLOWED`: any; `ONLY`: shared); `claim_idle_waiting` returns
-   at once when no core could ever take the program ("no processor of its
-   own (they are shared, and it doesn't allow sharing)", "no shared
+   at once when no core could ever take the program ("no unshared processor", "no shared
    processor (it runs only on one)"), where it used to wait for good.
    Tested: with CPU 1 shared among 6, a program with `ONLY` ran on CPU 1,
    `ALLOWED` ones went there when it was free and elsewhere when not,

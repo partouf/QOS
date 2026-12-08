@@ -48,4 +48,10 @@ std::uintptr_t allocate_dma(std::uint32_t size);
 // time is contiguous); 0 if it isn't mapped
 std::uint32_t physical(std::uintptr_t address);
 
+// memory::free_frames() -> 4KB frames of RAM free now; usable_frames() ->
+// those that were free when QKernel started (the RAM there is to use).
+// Open to programs (test/tasklist).
+std::uint32_t free_frames();
+std::uint32_t usable_frames();
+
 } // namespace memory

@@ -1,5 +1,6 @@
 // The local APIC and the I/O APIC (see qos/kernel/apic.h)
 #include "qos/kernel/apic.h"
+#include "qos/kernel/cpu.h"
 #include "qos/kernel/pit.h"
 #include "qos/kernel/acpi.h"
 #include "qos/cpuid.h"
@@ -191,7 +192,7 @@ QOS_CALL void nap(const std::uint32_t microseconds)
 	lapic_write(LAPIC_TIMER_INITIAL, count);	// starts it
 	// sti takes effect after hlt has begun: a count that ran out meanwhile
 	// still wakes it
-	asm volatile("sti; hlt; cli" : : : "memory");
+	cpu::halt();	// sti; hlt; cli, counted
 	lapic_write(LAPIC_TIMER_INITIAL, 0);	// stopped, if something else woke it
 	lapic_write(LAPIC_LVT_TIMER, LVT_MASKED | WAKE_VECTOR);
 	if ((flags & EFLAGS_IF) != 0) {

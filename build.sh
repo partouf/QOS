@@ -70,8 +70,8 @@ for part in $parts; do
 		for kernel_module in $KERNEL_MODULES; do after="$after$(exports_of "$kernel_module")"; done
 		[ "$before" = "$after" ] || CHANGED_EXPORTS="$CHANGED_EXPORTS $KERNEL_MODULES"
 		size=$(wc -c < Output/qkernel.prt)
-		if [ "$size" -gt 65535 ]; then
-			echo "error: QKernel is $size bytes, the QOS format allows 65535" >&2
+		if [ "$size" -gt 1048576 ]; then	# as compile.sh: it must fit below the boot files
+			echo "error: QKernel is $size bytes, it must fit below the boot files (1MB)" >&2
 			exit 1
 		fi
 		# A core file: --force. Stage 2 finds it by name, so it may move.

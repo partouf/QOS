@@ -210,7 +210,7 @@ QOS_CALL void serve_shared(void *argument)
 		if (index == NONE) {
 			// nothing to run: until add() wakes it (sti takes effect after
 			// hlt has begun: a wake that came meanwhile still ends it)
-			asm volatile("sti; hlt" : : : "memory");
+			cpu::halt();
 			continue;
 		}
 		run_task(core, self.number, index);

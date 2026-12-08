@@ -5,6 +5,7 @@
 #include "qos/kernel/symbols.h"
 #include "qos/abi/module_api.h"
 #include "qos/modules/cpus.h"
+#include "qos/memory.h"
 
 #include <cstdint>
 
@@ -40,6 +41,16 @@ std::uint32_t cpus::run_on_all(const std::uintptr_t function, const std::uintptr
 	return qos::cpu::run_on_all(detail::call_module_function, &call);
 }
 
+bool cpus::usage(const std::uint32_t cpu, const std::span<char> out)
+{
+	if (out.size() != sizeof(Usage) || cpu >= qos::cpu::count()) {
+		return false;
+	}
+	const Usage usage{qos::cpu::halted_cycles(cpu), qos::cpu::read_tsc()};
+	memcpy(out.data(), &usage, sizeof(usage));
+	return true;
+}
+
 bool cpus::is_shared(const std::uint32_t cpu)
 {
 	return qos::cpu::is_shared(cpu);
@@ -55,6 +66,7 @@ namespace cpus::detail {
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<cpus::count>("count"),
 	qos::module_api::export_function<cpus::is_shared>("is_shared"),
+	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>)>(cpus::usage)>("usage"),
 	qos::module_api::export_function<cpus::run_on_all>("run_on_all", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<cpus::share>("share", qos::module_api::MODULES_ONLY),
 };

@@ -152,7 +152,7 @@ QOS_CALL Cpu *claim_idle_waiting(const ::programs::Sharing sharing)
 		}
 		// sti takes effect after the next instruction: the IPI of an AP
 		// that became free after the claim above still wakes hlt
-		asm volatile("sti; hlt" : : : "memory");
+		halt();
 	}
 	if ((flags & EFLAGS_IF) != 0) {
 		asm volatile("sti" : : : "memory");
@@ -185,7 +185,7 @@ QOS_CALL void serve(Cpu &self)
 		}
 		// sti takes effect after the next instruction: an IPI that came
 		// after the check above still wakes hlt
-		asm volatile("sti; hlt" : : : "memory");
+		halt();
 	}
 }
 
@@ -251,8 +251,31 @@ QOS_CALL bool share(const std::uint32_t cpu)
 	const screen::Line line;
 	vga_print("CPU 0x"sv);
 	vga_printhex(cpu, 2);
-	vga_println(": shared, by programs that allow sharing"sv);
+	vga_println(": shared"sv);
 	return true;
+}
+
+QOS_CALL std::uint64_t read_tsc()
+{
+	std::uint32_t low, high;
+	asm volatile("rdtsc" : "=a"(low), "=d"(high));
+	return std::uint64_t{high} << 32 | low;
+}
+
+QOS_CALL void halt()
+{
+	const auto start = read_tsc();
+	asm volatile("sti; hlt; cli" : : : "memory");
+	auto *self = current();
+	if (self != nullptr) {
+		const std::atomic_ref<std::uint64_t> halted{self->halted_cycles};
+		halted.store(halted.load(std::memory_order_relaxed) + (read_tsc() - start), std::memory_order_relaxed);
+	}
+}
+
+QOS_CALL std::uint64_t halted_cycles(const std::uint32_t cpu)
+{
+	return cpu < used ? std::atomic_ref<std::uint64_t>{cpus[cpu].halted_cycles}.load(std::memory_order_relaxed) : 0;
 }
 
 QOS_CALL bool is_shared(const std::uint32_t cpu)
