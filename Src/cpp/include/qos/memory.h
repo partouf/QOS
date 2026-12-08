@@ -37,10 +37,18 @@ inline void poke(const std::uintptr_t addr, const T value)
 // headers call these themselves (struct copies, zeroing; std::string_view::
 // find uses memchr), so they must exist with the standard C calling
 // convention (arguments on the stack): extern "C", no QOS_CALL.
+//
+// externally_visible: with link-time optimisation (modules) GCC sees every
+// call it knows of inside the module, treats the function as local and
+// gives it its own convention, arguments in registers (regparm); but the
+// calls it generates itself later (a string_view == that isn't inlined
+// becomes a call to memcmp) pass them on the stack, so the two disagree.
+// Seen as called from outside, the function keeps the C convention.
+#define QOS_C_LIBRARY QOS_EXPORT __attribute__((externally_visible))
 extern "C" {
-QOS_EXPORT void *memcpy(void *dst, const void *src, std::size_t n);
-QOS_EXPORT void *memmove(void *dst, const void *src, std::size_t n);
-QOS_EXPORT void *memset(void *dst, int value, std::size_t n);
-QOS_EXPORT int memcmp(const void *a, const void *b, std::size_t n);
-QOS_EXPORT void *memchr(const void *s, int value, std::size_t n);
+QOS_C_LIBRARY void *memcpy(void *dst, const void *src, std::size_t n);
+QOS_C_LIBRARY void *memmove(void *dst, const void *src, std::size_t n);
+QOS_C_LIBRARY void *memset(void *dst, int value, std::size_t n);
+QOS_C_LIBRARY int memcmp(const void *a, const void *b, std::size_t n);
+QOS_C_LIBRARY void *memchr(const void *s, int value, std::size_t n);
 }

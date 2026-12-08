@@ -42,4 +42,4 @@ static_assert(strnlen("hi\0xyz", 6) == 2);
 
 } // namespace qos
 
-extern "C" QOS_EXPORT std::size_t strlen(const char *s);
+extern "C" QOS_EXPORT __attribute__((externally_visible)) std::size_t strlen(const char *s);	// see qos/memory.h
