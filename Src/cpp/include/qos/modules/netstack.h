@@ -126,35 +126,23 @@ static_assert(sizeof(AddressInfo) == 5);
 		std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)});
 }
 
-// netstack::bind(setup) -> a new binding as a number (Binding::NONE: the
-// local address on no interface, the port taken, no room). Call the
-// overload below.
-[[nodiscard]] std::uint32_t bind(std::span<const char> setup);
+// netstack::bind(setup) -> a new binding (Binding::NONE: the local address
+// on no interface, the port taken, no room). Call the overload below.
+[[nodiscard]] Binding bind(std::span<const char> setup);
 
 [[nodiscard]] inline Binding bind(const BindSetup &setup)
 {
-	return static_cast<Binding>(netstack::bind(std::span<const char>{reinterpret_cast<const char *>(&setup), sizeof(setup)}));
+	return netstack::bind(std::span<const char>{reinterpret_cast<const char *>(&setup), sizeof(setup)});
 }
 
 // netstack::local_port(binding) -> the binding's port, 0 if it isn't one
-[[nodiscard]] std::uint32_t local_port(std::uint32_t binding);
-
-inline std::uint16_t local_port(const Binding binding)
-{
-	return static_cast<std::uint16_t>(netstack::local_port(static_cast<std::uint32_t>(binding)));
-}
+[[nodiscard]] std::uint16_t local_port(Binding binding);
 
 // netstack::unbind(binding) -> whether it was bound (now no longer: what
 // it had received is dropped)
-bool unbind(std::uint32_t binding);
+bool unbind(Binding binding);
 
-inline bool unbind(const Binding binding)
-{
-	return netstack::unbind(static_cast<std::uint32_t>(binding));
-}
-
-// netstack::send_udp(binding, destination, payload) -> a SendResult as a
-// number: the payload (at most MAX_UDP_PAYLOAD bytes) as one UDP datagram
+// netstack::send_udp(binding, destination, payload) -> the payload (at most MAX_UDP_PAYLOAD bytes) as one UDP datagram
 // from the binding's port to destination (exactly sizeof(Destination)
 // bytes): from its from address if it names one (the binding's own, or for
 // a binding to any one of this host's: BAD_ARGUMENTS otherwise; one of its
@@ -163,30 +151,27 @@ inline bool unbind(const Binding binding)
 // the binding's address, else from the address of the interface the route
 // takes. Waits for ARP if the next hop's MAC isn't known yet (about a
 // second at most). Call the overload below.
-[[nodiscard]] std::uint32_t send_udp(std::uint32_t binding, std::span<const char> destination, std::span<const char> payload);
+[[nodiscard]] SendResult send_udp(Binding binding, std::span<const char> destination, std::span<const std::byte> payload);
 
 [[nodiscard]] inline SendResult send_udp(const Binding binding, const Destination &destination, const std::span<const std::byte> payload)
 {
-	return static_cast<SendResult>(netstack::send_udp(static_cast<std::uint32_t>(binding),
-		std::span<const char>{reinterpret_cast<const char *>(&destination), sizeof(destination)},
-		std::span<const char>{reinterpret_cast<const char *>(payload.data()), payload.size()}));
+	return netstack::send_udp(binding, std::span<const char>{reinterpret_cast<const char *>(&destination), sizeof(destination)},
+		payload);
 }
 
-// netstack::receive_udp(binding, buffer, info, timeout_ms) -> a
-// ReceiveResult as a number: the oldest datagram the binding received,
+// netstack::receive_udp(binding, buffer, info, timeout_ms) -> the oldest
+// datagram the binding received,
 // copied into buffer, with info (exactly sizeof(ReceivedInfo) bytes) saying
 // how much and from where. Waits up to timeout_ms for one (0: only what is
 // there), reading the interfaces' devices meanwhile (there are no
 // interrupts yet: what arrives while nobody reads waits in the card, a few
 // dozen frames). Call the overload below.
-[[nodiscard]] std::uint32_t receive_udp(std::uint32_t binding, std::span<char> buffer, std::span<char> info, std::uint32_t timeout_ms);
+[[nodiscard]] ReceiveResult receive_udp(Binding binding, std::span<std::byte> buffer, std::span<char> info, std::uint32_t timeout_ms);
 
 [[nodiscard]] inline ReceiveResult receive_udp(const Binding binding, const std::span<std::byte> buffer, ReceivedInfo &info,
 	const std::uint32_t timeout_ms)
 {
-	return static_cast<ReceiveResult>(netstack::receive_udp(static_cast<std::uint32_t>(binding),
-		std::span<char>{reinterpret_cast<char *>(buffer.data()), buffer.size()},
-		std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)}, timeout_ms));
+	return netstack::receive_udp(binding, buffer, std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)}, timeout_ms);
 }
 
 // TCP (RFC 9293): connections are reliable byte streams between two
@@ -278,37 +263,31 @@ struct TcpSettingsInfo {
 };
 static_assert(sizeof(TcpSettingsInfo) == 80);
 
-// netstack::tcp_listen(setup) -> a new listener as a number (Listener::NONE:
-// port 0, the address isn't this host's, the port is taken, no room). Call
-// the overload below.
-[[nodiscard]] std::uint32_t tcp_listen(std::span<const char> setup);
+// netstack::tcp_listen(setup) -> a new listener (Listener::NONE: port 0, the
+// address isn't this host's, the port is taken, no room). Call the
+// overload below.
+[[nodiscard]] Listener tcp_listen(std::span<const char> setup);
 
 [[nodiscard]] inline Listener tcp_listen(const ListenSetup &setup)
 {
-	return static_cast<Listener>(netstack::tcp_listen(std::span<const char>{reinterpret_cast<const char *>(&setup),
-		sizeof(setup)}));
+	return netstack::tcp_listen(std::span<const char>{reinterpret_cast<const char *>(&setup), sizeof(setup)});
 }
 
 // netstack::tcp_unlisten(listener) -> whether it was a listener (now closed:
 // the handshakes it kept are reset)
-bool tcp_unlisten(std::uint32_t listener);
-
-inline bool tcp_unlisten(const Listener listener)
-{
-	return netstack::tcp_unlisten(static_cast<std::uint32_t>(listener));
-}
+bool tcp_unlisten(Listener listener);
 
 // netstack::tcp_accept(listener, info, timeout_ms) -> 0 with the oldest
 // finished handshake in info (exactly sizeof(ConnectionInfo) bytes), else a
 // TcpError + 1 (TIMED_OUT: none within timeout_ms; 0: only what is there).
 // Call the overload below.
-[[nodiscard]] std::uint32_t tcp_accept(std::uint32_t listener, std::span<char> info, std::uint32_t timeout_ms);
+[[nodiscard]] std::uint32_t tcp_accept(Listener listener, std::span<char> info, std::uint32_t timeout_ms);
 
 [[nodiscard]] inline std::expected<ConnectionInfo, TcpError> tcp_accept(const Listener listener, const std::uint32_t timeout_ms)
 {
 	ConnectionInfo info{};
-	const auto result = netstack::tcp_accept(static_cast<std::uint32_t>(listener),
-		std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)}, timeout_ms);
+	const auto result = netstack::tcp_accept(listener, std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)},
+		timeout_ms);
 	if (result != 0) {
 		return std::unexpected(static_cast<TcpError>(result - 1));
 	}
@@ -337,15 +316,14 @@ inline bool tcp_unlisten(const Listener listener)
 // for), else a TcpError + 1 (TIMED_OUT: no room within timeout_ms). Taken
 // data is sent as the window allows; tcp_close sends what is left. Call
 // the overload below.
-[[nodiscard]] std::uint32_t tcp_send(std::uint32_t connection, std::span<const char> data, std::span<char> info, std::uint32_t timeout_ms);
+[[nodiscard]] std::uint32_t tcp_send(Connection connection, std::span<const std::byte> data, std::span<char> info, std::uint32_t timeout_ms);
 
 inline std::expected<std::uint32_t, TcpError> tcp_send(const Connection connection, const std::span<const std::byte> data,
 	const std::uint32_t timeout_ms)
 {
 	TransferInfo info{};
-	const auto result = netstack::tcp_send(static_cast<std::uint32_t>(connection),
-		std::span<const char>{reinterpret_cast<const char *>(data.data()), data.size()},
-		std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)}, timeout_ms);
+	const auto result = netstack::tcp_send(connection, data, std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)},
+		timeout_ms);
 	if (result != 0) {
 		return std::unexpected(static_cast<TcpError>(result - 1));
 	}
@@ -356,15 +334,14 @@ inline std::expected<std::uint32_t, TcpError> tcp_send(const Connection connecti
 // info.size bytes read into buffer (0: the peer closed, nothing more
 // comes), else a TcpError + 1 (TIMED_OUT: nothing within timeout_ms). Call
 // the overload below.
-[[nodiscard]] std::uint32_t tcp_receive(std::uint32_t connection, std::span<char> buffer, std::span<char> info, std::uint32_t timeout_ms);
+[[nodiscard]] std::uint32_t tcp_receive(Connection connection, std::span<std::byte> buffer, std::span<char> info, std::uint32_t timeout_ms);
 
 inline std::expected<std::uint32_t, TcpError> tcp_receive(const Connection connection, const std::span<std::byte> buffer,
 	const std::uint32_t timeout_ms)
 {
 	TransferInfo info{};
-	const auto result = netstack::tcp_receive(static_cast<std::uint32_t>(connection),
-		std::span<char>{reinterpret_cast<char *>(buffer.data()), buffer.size()},
-		std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)}, timeout_ms);
+	const auto result = netstack::tcp_receive(connection, buffer, std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)},
+		timeout_ms);
 	if (result != 0) {
 		return std::unexpected(static_cast<TcpError>(result - 1));
 	}
@@ -375,18 +352,8 @@ inline std::expected<std::uint32_t, TcpError> tcp_receive(const Connection conne
 // order (what was sent still goes, then a FIN) and the number is no longer
 // valid; with unread data it is reset instead (RFC 2525).
 // netstack::tcp_abort(connection) -> the same, but a reset at once.
-bool tcp_close(std::uint32_t connection);
-bool tcp_abort(std::uint32_t connection);
-
-inline bool tcp_close(const Connection connection)
-{
-	return netstack::tcp_close(static_cast<std::uint32_t>(connection));
-}
-
-inline bool tcp_abort(const Connection connection)
-{
-	return netstack::tcp_abort(static_cast<std::uint32_t>(connection));
-}
+bool tcp_close(Connection connection);
+bool tcp_abort(Connection connection);
 
 // netstack::tcp_settings(out) -> fills a TcpSettingsInfo (out exactly its
 // size); false if out isn't. Open to programs. Call the overload below.

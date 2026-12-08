@@ -186,98 +186,96 @@ bool netstack::address(const std::string_view driver, const std::uint32_t number
 		.prefix_length = setting.prefix_length});
 }
 
-std::uint32_t netstack::bind(const std::span<const char> setup)
+netstack::Binding netstack::bind(const std::span<const char> setup)
 {
 	BindSetup given;
 	if (!detail::copy_from(setup, given)) {
-		return static_cast<std::uint32_t>(Binding::NONE);
+		return Binding::NONE;
 	}
 	const auto local = detail::address_of(given.local.address);
 	const auto local_address = local == ipv4::ANY ? std::nullopt : std::optional{local};
 	if (local_address && detail::interfaces->owner_of(*local_address) == nullptr) {
-		return static_cast<std::uint32_t>(Binding::NONE);	// not an address of this host
+		return Binding::NONE;	// not an address of this host
 	}
 	const auto remote = given.has_remote ? std::optional{detail::endpoint_of(given.remote)} : std::nullopt;
-	return static_cast<std::uint32_t>(
-		detail::ports->bind(local_address, udp::Port{given.local.port}, remote).value_or(Binding::NONE));
+	return detail::ports->bind(local_address, udp::Port{given.local.port}, remote).value_or(Binding::NONE);
 }
 
-std::uint32_t netstack::local_port(const std::uint32_t binding)
+std::uint16_t netstack::local_port(const Binding binding)
 {
-	const auto bound = detail::ports->find(static_cast<Binding>(binding));
+	const auto bound = detail::ports->find(binding);
 	return bound ? bound->port.value : 0;
 }
 
-bool netstack::unbind(const std::uint32_t binding)
+bool netstack::unbind(const Binding binding)
 {
-	return detail::ports->unbind(static_cast<Binding>(binding));
+	return detail::ports->unbind(binding);
 }
 
-std::uint32_t netstack::send_udp(const std::uint32_t binding, const std::span<const char> destination,
-	const std::span<const char> payload)
+netstack::SendResult netstack::send_udp(const Binding binding, const std::span<const char> destination,
+	const std::span<const std::byte> payload)
 {
 	Destination given;
-	const auto bound = detail::ports->find(static_cast<Binding>(binding));
+	const auto bound = detail::ports->find(binding);
 	if (!detail::copy_from(destination, given) || !bound) {
-		return static_cast<std::uint32_t>(SendResult::BAD_ARGUMENTS);
+		return SendResult::BAD_ARGUMENTS;
 	}
 	const auto remote = detail::endpoint_of(given.to);
 	auto source = bound->address;
 	const auto from = detail::address_of(given.from);
 	if (from != ipv4::ANY && !detail::is_broadcast(from)) {	// a broadcast: what a broadcast was sent to; choose
 		if ((bound->address && *bound->address != from) || detail::interfaces->owner_of(from) == nullptr) {
-			return static_cast<std::uint32_t>(SendResult::BAD_ARGUMENTS);	// not the binding's, or not this host's
+			return SendResult::BAD_ARGUMENTS;	// not the binding's, or not this host's
 		}
 		source = from;
 	}
 	const auto route = routing::route(*detail::interfaces, remote.address, source);
 	if (!route) {
-		return static_cast<std::uint32_t>(route.error());
+		return route.error();
 	}
-	return static_cast<std::uint32_t>(transmit::udp_datagram(*route, bound->port, remote, std::as_bytes(payload)));
+	return transmit::udp_datagram(*route, bound->port, remote, payload);
 }
 
-std::uint32_t netstack::receive_udp(const std::uint32_t binding, const std::span<char> buffer, const std::span<char> info,
-	const std::uint32_t timeout_ms)
+netstack::ReceiveResult netstack::receive_udp(const Binding binding, const std::span<std::byte> buffer,
+	const std::span<char> info, const std::uint32_t timeout_ms)
 {
 	if (info.size() != sizeof(ReceivedInfo)) {
-		return static_cast<std::uint32_t>(ReceiveResult::BAD_ARGUMENTS);
+		return ReceiveResult::BAD_ARGUMENTS;
 	}
-	const auto datagram = receiving::wait_for_datagram(*detail::ports, detail::step, static_cast<Binding>(binding),
-		std::as_writable_bytes(buffer), timeout_ms);
+	const auto datagram = receiving::wait_for_datagram(*detail::ports, detail::step, binding, buffer, timeout_ms);
 	if (!datagram) {
-		return static_cast<std::uint32_t>(datagram.error());
+		return datagram.error();
 	}
 	detail::copy_to(info, ReceivedInfo{.size = datagram->size,
 		.source = {detail::octets_of(datagram->source.address), datagram->source.port.value},
 		.local = detail::octets_of(datagram->local), .truncated = datagram->is_truncated, .reserved = 0});
-	return static_cast<std::uint32_t>(ReceiveResult::RECEIVED);
+	return ReceiveResult::RECEIVED;
 }
 
-std::uint32_t netstack::tcp_listen(const std::span<const char> setup)
+netstack::Listener netstack::tcp_listen(const std::span<const char> setup)
 {
 	ListenSetup given;
 	if (!detail::copy_from(setup, given)) {
-		return static_cast<std::uint32_t>(Listener::NONE);
+		return Listener::NONE;
 	}
 	const auto local = detail::tcp_endpoint_of(given.local);
 	const auto address = local.address == ipv4::ANY ? std::nullopt : std::optional{local.address};
 	if (address && detail::interfaces->owner_of(*address) == nullptr) {
-		return static_cast<std::uint32_t>(Listener::NONE);	// not an address of this host
+		return Listener::NONE;	// not an address of this host
 	}
 	const auto listener = detail::tcp->listen({.address = address, .port = local.port, .backlog = given.backlog,
 		.send_buffer = given.send_buffer, .receive_buffer = given.receive_buffer, .owner = programs::current()});
-	return static_cast<std::uint32_t>(listener.value_or(Listener::NONE));
+	return listener.value_or(Listener::NONE);
 }
 
-bool netstack::tcp_unlisten(const std::uint32_t listener)
+bool netstack::tcp_unlisten(const Listener listener)
 {
-	const bool was_listening = detail::tcp->unlisten(static_cast<Listener>(listener), uptime::milliseconds());
+	const bool was_listening = detail::tcp->unlisten(listener, uptime::milliseconds());
 	detail::step();
 	return was_listening;
 }
 
-std::uint32_t netstack::tcp_accept(const std::uint32_t listener, const std::span<char> info, const std::uint32_t timeout_ms)
+std::uint32_t netstack::tcp_accept(const Listener listener, const std::span<char> info, const std::uint32_t timeout_ms)
 {
 	if (info.size() != sizeof(ConnectionInfo)) {
 		return detail::failure(TcpError::BAD_ARGUMENTS);
@@ -285,7 +283,7 @@ std::uint32_t netstack::tcp_accept(const std::uint32_t listener, const std::span
 	const auto start = uptime::milliseconds();
 	for (;;) {
 		detail::step();
-		const auto accepted = detail::tcp->accept(static_cast<Listener>(listener));
+		const auto accepted = detail::tcp->accept(listener);
 		if (!accepted) {
 			return detail::failure(accepted.error());
 		}
@@ -347,7 +345,7 @@ std::uint32_t netstack::tcp_connect(const std::span<const char> setup, const std
 	}
 }
 
-std::uint32_t netstack::tcp_send(const std::uint32_t connection, const std::span<const char> data,
+std::uint32_t netstack::tcp_send(const Connection connection, const std::span<const std::byte> data,
 	const std::span<char> info, const std::uint32_t timeout_ms)
 {
 	if (info.size() != sizeof(TransferInfo)) {
@@ -356,8 +354,7 @@ std::uint32_t netstack::tcp_send(const std::uint32_t connection, const std::span
 	const auto start = uptime::milliseconds();
 	for (;;) {
 		detail::step();	// what the cards hold first (acknowledgements make room), also with a timeout of 0
-		const auto taken = detail::tcp->send(static_cast<Connection>(connection), std::as_bytes(data),
-			uptime::milliseconds());
+		const auto taken = detail::tcp->send(connection, data, uptime::milliseconds());
 		if (!taken) {
 			return detail::failure(taken.error());
 		}
@@ -373,7 +370,7 @@ std::uint32_t netstack::tcp_send(const std::uint32_t connection, const std::span
 	}
 }
 
-std::uint32_t netstack::tcp_receive(const std::uint32_t connection, const std::span<char> buffer,
+std::uint32_t netstack::tcp_receive(const Connection connection, const std::span<std::byte> buffer,
 	const std::span<char> info, const std::uint32_t timeout_ms)
 {
 	if (info.size() != sizeof(TransferInfo) || buffer.empty()) {
@@ -382,8 +379,7 @@ std::uint32_t netstack::tcp_receive(const std::uint32_t connection, const std::s
 	const auto start = uptime::milliseconds();
 	for (;;) {
 		detail::step();	// what the cards hold first, also with a timeout of 0 (poll, select)
-		const auto read = detail::tcp->receive(static_cast<Connection>(connection), std::as_writable_bytes(buffer),
-			uptime::milliseconds());
+		const auto read = detail::tcp->receive(connection, buffer, uptime::milliseconds());
 		if (!read) {
 			return detail::failure(read.error());
 		}
@@ -392,7 +388,7 @@ std::uint32_t netstack::tcp_receive(const std::uint32_t connection, const std::s
 			detail::copy_to(info, TransferInfo{.size = *read});
 			return 0;
 		}
-		const auto status = detail::tcp->status(static_cast<Connection>(connection));
+		const auto status = detail::tcp->status(connection);
 		if (status && status->has_peer_closed && status->readable == 0) {
 			detail::copy_to(info, TransferInfo{.size = 0});	// the end
 			return 0;
@@ -404,16 +400,16 @@ std::uint32_t netstack::tcp_receive(const std::uint32_t connection, const std::s
 	}
 }
 
-bool netstack::tcp_close(const std::uint32_t connection)
+bool netstack::tcp_close(const Connection connection)
 {
-	const bool was_open = detail::tcp->close(static_cast<Connection>(connection), uptime::milliseconds());
+	const bool was_open = detail::tcp->close(connection, uptime::milliseconds());
 	detail::step();
 	return was_open;
 }
 
-bool netstack::tcp_abort(const std::uint32_t connection)
+bool netstack::tcp_abort(const Connection connection)
 {
-	const bool was_open = detail::tcp->abort(static_cast<Connection>(connection), uptime::milliseconds());
+	const bool was_open = detail::tcp->abort(connection, uptime::milliseconds());
 	detail::step();
 	return was_open;
 }
@@ -436,36 +432,27 @@ constexpr qos::module_api::Export EXPORTS[] = {
 		netstack::interface)>("interface"),
 	qos::module_api::export_function<static_cast<bool (*)(std::string_view, std::uint32_t, std::uint32_t, std::span<char>)>(
 		netstack::address)>("address"),
-	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::span<const char>)>(netstack::bind)>("bind",
+	qos::module_api::export_function<static_cast<Binding (*)(std::span<const char>)>(netstack::bind)>("bind",
 		qos::module_api::MODULES_ONLY),
-	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::uint32_t)>(netstack::local_port)>("local_port",
-		qos::module_api::MODULES_ONLY),
-	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t)>(netstack::unbind)>("unbind",
-		qos::module_api::MODULES_ONLY),
-	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::uint32_t, std::span<const char>, std::span<const char>)>(
+	qos::module_api::export_function<netstack::local_port>("local_port", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<netstack::unbind>("unbind", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<static_cast<SendResult (*)(Binding, std::span<const char>, std::span<const std::byte>)>(
 		netstack::send_udp)>("send_udp", qos::module_api::MODULES_ONLY),
-	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::uint32_t, std::span<char>, std::span<char>, std::uint32_t)>(
+	qos::module_api::export_function<static_cast<ReceiveResult (*)(Binding, std::span<std::byte>, std::span<char>, std::uint32_t)>(
 		netstack::receive_udp)>("receive_udp", qos::module_api::MODULES_ONLY),
-	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::span<const char>)>(netstack::tcp_listen)>(
+	qos::module_api::export_function<static_cast<Listener (*)(std::span<const char>)>(netstack::tcp_listen)>(
 		"tcp_listen"),
-	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t)>(netstack::tcp_unlisten)>("tcp_unlisten",
-		qos::module_api::MODULES_ONLY),
-	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::uint32_t, std::span<char>, std::uint32_t)>(
-		netstack::tcp_accept)>("tcp_accept",
-		qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<netstack::tcp_unlisten>("tcp_unlisten", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<static_cast<std::uint32_t (*)(Listener, std::span<char>, std::uint32_t)>(
+		netstack::tcp_accept)>("tcp_accept", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::span<const char>, std::span<char>)>(
-		netstack::tcp_connect)>("tcp_connect",
-		qos::module_api::MODULES_ONLY),
-	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::uint32_t, std::span<const char>, std::span<char>,
-		std::uint32_t)>(netstack::tcp_send)>("tcp_send",
-		qos::module_api::MODULES_ONLY),
-	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::uint32_t, std::span<char>, std::span<char>,
-		std::uint32_t)>(netstack::tcp_receive)>("tcp_receive",
-		qos::module_api::MODULES_ONLY),
-	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t)>(netstack::tcp_close)>("tcp_close",
-		qos::module_api::MODULES_ONLY),
-	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t)>(netstack::tcp_abort)>("tcp_abort",
-		qos::module_api::MODULES_ONLY),
+		netstack::tcp_connect)>("tcp_connect", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<static_cast<std::uint32_t (*)(Connection, std::span<const std::byte>, std::span<char>,
+		std::uint32_t)>(netstack::tcp_send)>("tcp_send", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<static_cast<std::uint32_t (*)(Connection, std::span<std::byte>, std::span<char>,
+		std::uint32_t)>(netstack::tcp_receive)>("tcp_receive", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<netstack::tcp_close>("tcp_close", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<netstack::tcp_abort>("tcp_abort", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<static_cast<bool (*)(std::span<char>)>(netstack::tcp_settings)>("tcp_settings"),
 };
 

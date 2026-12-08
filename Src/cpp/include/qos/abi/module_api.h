@@ -12,9 +12,9 @@
 // convention: no special types, no QOS_CALL. export_function<f>("name")
 // derives everything the kernel needs from f's type at compile time:
 //   - the signature: what each argument is, so the kernel can check it
-//     before f runs (std::uint32_t, int, ... = VALUE; UserBuffer = a
-//     pointer + length that must lie in the caller's user memory; any other
-//     type doesn't compile)
+//     before f runs (std::uint32_t, int, an enum of the module's, ... =
+//     VALUE; a std::span or std::string_view = a pointer + length that must
+//     lie in the caller's user memory; any other type doesn't compile)
 //   - the parameter part of f's Itanium-mangled name ("jj"), exactly as
 //     g++ writes it, so the kernel knows the export's full mangled name
 //   - invoke(): a small function generated in the module that takes the
@@ -36,11 +36,11 @@
 //
 //   // testmod.checksum(data) -> sum of the bytes. The kernel has already
 //   // checked that data lies in the caller's user memory.
-//   std::uint32_t checksum(qos::module_api::UserBuffer data)
+//   std::uint32_t checksum(std::span<const std::byte> data)
 //   {
 //       std::uint32_t sum = 0;
-//       for (std::uint32_t i = 0; i < data.size; ++i) {
-//           sum += data.data[i];
+//       for (const auto byte : data) {
+//           sum += std::to_integer<std::uint32_t>(byte);
 //       }
 //       return sum;
 //   }
@@ -70,6 +70,7 @@
 #include "qos/qos.h"
 #include "qos/abi/boot_info.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string_view>
@@ -109,34 +110,28 @@ struct Name {
 constexpr std::uint32_t VERSION = 6;
 constexpr std::uint32_t MAGIC = 0x444F4D51;	// "QMOD" in memory
 
-// The most argument words an export can take (a UserBuffer takes two)
+// The most argument words an export can take (a span or string_view takes two)
 constexpr std::uint32_t MAX_WORDS = 8;
 
 // What each argument word is, so the kernel can check it before the export runs
 enum class Arg : std::uint8_t {
 	NONE = 0,	// unused: the signature ends here
 	VALUE,		// any 32-bit value, passed as is
-	IN_BUFFER,	// a buffer the export reads (UserBuffer, std::span<const
-			// char>): its pointer into the caller's user memory, then...
+	IN_BUFFER,	// a buffer the export reads (std::span<const char>,
+			// std::span<const std::byte>): its pointer into the
+			// caller's user memory, then...
 	IN_SIZE,	// ...its size in bytes
 	TEXT_SIZE,	// a std::string_view: its size in bytes, then...
 	TEXT,		// ...its pointer into the caller's user memory
-	OUT_BUFFER,	// a std::span<char>: its pointer into user memory the
-			// caller may write (the export fills it), then...
+	OUT_BUFFER,	// a std::span<char> or std::span<std::byte>: its pointer
+			// into user memory the caller may write (the export fills
+			// it), then...
 	OUT_SIZE,	// ...its size in bytes
 };
 
 struct Signature {
 	Arg kinds[MAX_WORDS];	// what each argument word is
 	std::uint8_t count;	// argument words used
-};
-
-// Bytes in the calling program's memory, checked by the kernel: the whole
-// range lies in user pages the caller may read. As a by-value struct in
-// the System V convention it is exactly two stack words, data then size.
-struct UserBuffer {
-	const std::uint8_t *data;
-	std::uint32_t size;
 };
 
 // What the kernel calls: the checked copy of the arguments, one 32-bit word
@@ -202,7 +197,7 @@ struct ModuleInfo {
 // file on disk has the same name as the module ("testmod").
 constexpr std::uint32_t MAX_MODULE_NAME = 15;	// "testmod"
 constexpr std::uint32_t MAX_EXPORT_NAME = 15;	// "checksum"
-constexpr std::uint32_t MAX_PARAMETERS = 128;	// mangled: "jj"; at most 115 (UserBuffer, string_view, span<char> and span<const char>)
+constexpr std::uint32_t MAX_PARAMETERS = 128;	// mangled: "jj"; at most 8 words of parameters
 
 constexpr bool valid_name(const Name name, const std::uint32_t max)
 {
@@ -234,7 +229,7 @@ consteval Name module_name(const Name name)
 namespace detail {
 
 // Itanium mangling of the built-in types exports may take; empty for any
-// other type. Enums aren't allowed: they would need their qualified name.
+// other type (enums: their names, below)
 template <typename T>
 consteval std::string_view builtin_code()
 {
@@ -251,15 +246,50 @@ consteval std::string_view builtin_code()
 	else { return {}; }
 }
 
+// A template argument's qualified name as g++ writes it in
+// __PRETTY_FUNCTION__: "... [with T = netsockets::Socket; ...]" gives
+// "netsockets::Socket" for marker "T = " (no <meta> in QKernel's
+// freestanding build, so no reflection)
+consteval std::string_view template_argument(const std::string_view pretty, const std::string_view marker)
+{
+	const auto start = pretty.find(marker) + marker.size();
+	const auto end = pretty.find_first_of(";]", start);
+	return pretty.substr(start, end - start);
+}
+
+// "netsockets::Socket" for the type netsockets::Socket
+template <typename T>
+consteval std::string_view type_name()
+{
+	return template_argument(__PRETTY_FUNCTION__, "T = ");
+}
+
+// "netsockets::close" for the function netsockets::close
+template <auto F>
+consteval std::string_view function_name()
+{
+	return template_argument(__PRETTY_FUNCTION__, "F = ");
+}
+
+// The namespace of a qualified name: "netsockets" for "netsockets::close"
+consteval std::string_view namespace_of(const std::string_view qualified)
+{
+	const auto last = qualified.rfind("::");
+	return last == std::string_view::npos ? std::string_view{} : qualified.substr(0, last);
+}
+
+// Not constexpr: calling it in a constant expression is the compile error
+// for an enum parameter declared outside the module's namespace (its
+// mangled name would need the whole path)
+void export_enum_must_be_declared_in_the_module_namespace();
+
 // Class types in a mangled name: the first time written out, after that a
 // substitution (S_, S0_, S1_, ...) of the candidate the type became. Every
 // name (and qualified type) written out becomes a candidate, in order; in
 // _ZN<module><export>E... candidate 0 (S_) is the module's namespace (a
 // module is always exactly one namespace). Parts are shared: span<char>
-// and span<const char> both use the candidate "std::span" (the template),
+// and span<std::byte> both use the candidate "std::span" (the template),
 // so whichever comes second writes S<n>_I...E for it. The candidates:
-//   UserBuffer        N 3qos 10module_api 10UserBuffer E
-//                     -> qos, qos::module_api, UserBuffer
 //   std::string_view  St17basic_string_view I c St11char_traits I c E E
 //                     -> basic_string_view, char_traits, char_traits<char>,
 //                        basic_string_view<char, char_traits<char>>
@@ -267,11 +297,14 @@ consteval std::string_view builtin_code()
 //                     unsigned int) -> span, span<char, ...>
 //   std::span<const char>  St4span I Kc Lj4294967295E E
 //                     -> span, const char, span<const char, ...>
+//   std::span<std::byte>  St4span I St4byte Lj4294967295E E
+//                     -> span, std::byte, span<std::byte, ...>
+//   std::span<const std::byte>  St4span I K St4byte Lj4294967295E E
+//                     -> span, std::byte, const std::byte, span<const std::byte, ...>
+//   an enum of the module, e.g. netsockets::Socket  N S_ 6Socket E
+//                     -> the enum (its name tells enums apart)
 enum class Candidate : std::uint8_t {
 	MODULE,			// candidate 0 (S_)
-	QOS,
-	MODULE_API,
-	USER_BUFFER,
 	BASIC_STRING_VIEW,
 	CHAR_TRAITS,
 	CHAR_TRAITS_CHAR,
@@ -280,28 +313,42 @@ enum class Candidate : std::uint8_t {
 	CONST_CHAR,
 	SPAN_CHAR,
 	SPAN_CONST_CHAR,
+	BYTE,
+	CONST_BYTE,
+	SPAN_BYTE,
+	SPAN_CONST_BYTE,
+	ENUMERATION,		// with its name
 };
 constexpr std::string_view DYNAMIC_EXTENT = "Lj4294967295E";
+
+// A candidate: its kind, and for an enum its name
+struct CandidateKey {
+	Candidate kind = Candidate::MODULE;
+	std::string_view name = {};
+
+	constexpr bool operator==(const CandidateKey &) const = default;
+};
 
 // How one parameter type maps to argument words
 template <typename T>
 struct Parameter {
 	static_assert(!builtin_code<T>().empty(),
-		"export parameters: bool, char or an integer type of at most 32 bits (no enums), "
-		"std::string_view, std::span<char>, std::span<const char> or qos::module_api::UserBuffer");
+		"export parameters: bool, char or an integer type of at most 32 bits, an enum of at most 32 bits "
+		"in the module's namespace, std::string_view, std::span<char>, std::span<const char>, "
+		"std::span<std::byte> or std::span<const std::byte>");
 	static constexpr std::uint32_t WORDS = 1;
 	static constexpr Arg KINDS[] = {Arg::VALUE};
 	static T read(const std::uint32_t *words) { return static_cast<T>(words[0]); }
 };
 
-template <>
-struct Parameter<UserBuffer> {
-	static constexpr std::uint32_t WORDS = 2;
-	static constexpr Arg KINDS[] = {Arg::IN_BUFFER, Arg::IN_SIZE};
-	static UserBuffer read(const std::uint32_t *words)
-	{
-		return {reinterpret_cast<const std::uint8_t *>(words[0]), words[1]};
-	}
+// An enum (a handle such as netsockets::Socket, a closed set): one word
+template <typename T>
+	requires std::is_enum_v<T>
+struct Parameter<T> {
+	static_assert(sizeof(T) <= 4, "export parameters: an enum of at most 32 bits");
+	static constexpr std::uint32_t WORDS = 1;
+	static constexpr Arg KINDS[] = {Arg::VALUE};
+	static T read(const std::uint32_t *words) { return static_cast<T>(words[0]); }
 };
 
 // In the System V convention a std::string_view by value is two stack
@@ -319,26 +366,28 @@ struct Parameter<std::string_view> {
 // A buffer the export writes into: two stack words, pointer then size
 // (libstdc++'s member order). The kernel checks that the caller may write
 // all of it.
-template <>
-struct Parameter<std::span<char>> {
+template <typename Element>
+	requires std::is_same_v<Element, char> || std::is_same_v<Element, std::byte>
+struct Parameter<std::span<Element>> {
 	static constexpr std::uint32_t WORDS = 2;
 	static constexpr Arg KINDS[] = {Arg::OUT_BUFFER, Arg::OUT_SIZE};
-	static std::span<char> read(const std::uint32_t *words)
+	static std::span<Element> read(const std::uint32_t *words)
 	{
-		return {reinterpret_cast<char *>(words[0]), words[1]};
+		return {reinterpret_cast<Element *>(words[0]), words[1]};
 	}
 };
 
 // A buffer the export only reads (e.g. data to write to disk): two stack
-// words, pointer then size, the same as UserBuffer; the kernel checks that
-// the caller may read all of it.
-template <>
-struct Parameter<std::span<const char>> {
+// words, pointer then size; the kernel checks that the caller may read
+// all of it.
+template <typename Element>
+	requires std::is_same_v<Element, char> || std::is_same_v<Element, std::byte>
+struct Parameter<std::span<const Element>> {
 	static constexpr std::uint32_t WORDS = 2;
 	static constexpr Arg KINDS[] = {Arg::IN_BUFFER, Arg::IN_SIZE};
-	static std::span<const char> read(const std::uint32_t *words)
+	static std::span<const Element> read(const std::uint32_t *words)
 	{
-		return {reinterpret_cast<const char *>(words[0]), words[1]};
+		return {reinterpret_cast<const Element *>(words[0]), words[1]};
 	}
 };
 
@@ -365,7 +414,7 @@ struct Function<F, Result (*)(Parameters...)> {
 	static_assert(WORDS <= MAX_WORDS, "export takes too many argument words");
 
 	// The parameter part of the function's Itanium-mangled name, exactly
-	// as g++ writes it: "jj", "v" for none, "N3qos10module_api10UserBufferEjS2_"
+	// as g++ writes it: "jj", "v" for none, "NS_6SocketESt4spanIKSt4byteLj4294967295EE"
 	struct Mangled {
 		char text[MAX_PARAMETERS];
 		std::uint32_t length;
@@ -373,7 +422,7 @@ struct Function<F, Result (*)(Parameters...)> {
 	static consteval Mangled mangle()
 	{
 		Mangled result{};
-		Candidate candidates[16] = {Candidate::MODULE};
+		CandidateKey candidates[24] = {CandidateKey{}};
 		std::uint32_t candidate_count = 1;
 		const auto append = [&](const std::string_view code) {
 			for (const char c : code) {
@@ -381,14 +430,14 @@ struct Function<F, Result (*)(Parameters...)> {
 			}
 		};
 		// Where a candidate is; candidate_count if it isn't one (yet)
-		const auto find = [&](const Candidate candidate) {
+		const auto find = [&](const CandidateKey candidate) {
 			std::uint32_t i = 0;
 			while (i < candidate_count && candidates[i] != candidate) {
 				++i;
 			}
 			return i;
 		};
-		const auto add = [&](const Candidate candidate) { candidates[candidate_count++] = candidate; };
+		const auto add = [&](const CandidateKey candidate) { candidates[candidate_count++] = candidate; };
 		// S_ for candidate 0, then S0_, S1_, ... (base 36)
 		const auto substitution = [&](const std::uint32_t at) {
 			append("S");
@@ -406,7 +455,7 @@ struct Function<F, Result (*)(Parameters...)> {
 		};
 		// A substitution if candidate exists; otherwise write it out and
 		// make it a candidate
-		const auto name = [&](const Candidate candidate, const auto write) {
+		const auto name = [&](const CandidateKey candidate, const auto write) {
 			if (const auto at = find(candidate); at < candidate_count) {
 				substitution(at);
 			} else {
@@ -414,40 +463,62 @@ struct Function<F, Result (*)(Parameters...)> {
 				add(candidate);
 			}
 		};
-		const auto user_buffer = [&] {
-			name(Candidate::USER_BUFFER, [&] {
-				append("N");
-				if (const auto at = find(Candidate::MODULE_API); at < candidate_count) {
-					substitution(at);
-				} else {
-					name(Candidate::QOS, [&] { append("3qos"); });
-					append("10module_api");
-					add(Candidate::MODULE_API);
-				}
-				append("10UserBufferE");
-			});
+		// A source name: its length, then it ("6Socket")
+		const auto source_name = [&](const std::string_view text) {
+			char digits[4] = {};
+			std::uint32_t count = 0;
+			for (auto value = text.size(); value > 0; value /= 10) {
+				digits[count++] = static_cast<char>('0' + value % 10);
+			}
+			while (count > 0) {
+				result.text[result.length++] = digits[--count];
+			}
+			append(text);
 		};
 		const auto string_view = [&] {
-			name(Candidate::STRING_VIEW, [&] {
-				name(Candidate::BASIC_STRING_VIEW, [&] { append("St17basic_string_view"); });
+			name({Candidate::STRING_VIEW}, [&] {
+				name({Candidate::BASIC_STRING_VIEW}, [&] { append("St17basic_string_view"); });
 				append("Ic");
-				name(Candidate::CHAR_TRAITS_CHAR, [&] {
-					name(Candidate::CHAR_TRAITS, [&] { append("St11char_traits"); });
+				name({Candidate::CHAR_TRAITS_CHAR}, [&] {
+					name({Candidate::CHAR_TRAITS}, [&] { append("St11char_traits"); });
 					append("IcE");
 				});
 				append("E");
 			});
 		};
-		const auto span = [&](const bool constant) {
-			name(constant ? Candidate::SPAN_CONST_CHAR : Candidate::SPAN_CHAR, [&] {
-				name(Candidate::SPAN, [&] { append("St4span"); });
+		// std::span<[const] char> or std::span<[const] std::byte>
+		const auto span = [&](const bool is_byte, const bool constant) {
+			const auto kind = is_byte ? (constant ? Candidate::SPAN_CONST_BYTE : Candidate::SPAN_BYTE)
+				: (constant ? Candidate::SPAN_CONST_CHAR : Candidate::SPAN_CHAR);
+			name({kind}, [&] {
+				name({Candidate::SPAN}, [&] { append("St4span"); });
 				append("I");
-				if (constant) {
-					name(Candidate::CONST_CHAR, [&] { append("Kc"); });
+				const auto byte = [&] { name({Candidate::BYTE}, [&] { append("St4byte"); }); };
+				if (is_byte && constant) {
+					name({Candidate::CONST_BYTE}, [&] {
+						append("K");
+						byte();
+					});
+				} else if (is_byte) {
+					byte();
+				} else if (constant) {
+					name({Candidate::CONST_CHAR}, [&] { append("Kc"); });
 				} else {
 					append("c");
 				}
 				append(DYNAMIC_EXTENT);
+				append("E");
+			});
+		};
+		// An enum of the module: N S_ <its name> E (S_: the module's namespace)
+		const auto enumeration = [&](const std::string_view qualified) {
+			if (namespace_of(qualified) != namespace_of(function_name<F>())) {
+				export_enum_must_be_declared_in_the_module_namespace();
+			}
+			const auto unqualified = qualified.substr(namespace_of(qualified).size() + 2);
+			name({Candidate::ENUMERATION, unqualified}, [&] {
+				append("NS_");
+				source_name(unqualified);
 				append("E");
 			});
 		};
@@ -456,14 +527,18 @@ struct Function<F, Result (*)(Parameters...)> {
 		} else {
 			(([&] {
 				using T = std::remove_cvref_t<Parameters>;
-				if constexpr (std::is_same_v<T, UserBuffer>) {
-					user_buffer();
-				} else if constexpr (std::is_same_v<T, std::string_view>) {
+				if constexpr (std::is_same_v<T, std::string_view>) {
 					string_view();
 				} else if constexpr (std::is_same_v<T, std::span<char>>) {
-					span(false);
+					span(false, false);
 				} else if constexpr (std::is_same_v<T, std::span<const char>>) {
-					span(true);
+					span(false, true);
+				} else if constexpr (std::is_same_v<T, std::span<std::byte>>) {
+					span(true, false);
+				} else if constexpr (std::is_same_v<T, std::span<const std::byte>>) {
+					span(true, true);
+				} else if constexpr (std::is_enum_v<T>) {
+					enumeration(type_name<T>());
 				} else {
 					append(builtin_code<T>());
 				}

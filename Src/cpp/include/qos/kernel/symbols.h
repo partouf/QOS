@@ -64,7 +64,7 @@
 //   4. It checks the copy against the signature: every IN_BUFFER +
 //      IN_SIZE must lie entirely in user pages the program may read.
 //   5. It calls the export's invoke(copy) in ring 0, on this kernel stack,
-//      with the program's address space still active (so UserBuffers are
+//      with the program's address space still active (so its buffers are
 //      reachable). invoke() turns the words into the function's parameter
 //      types and calls it.
 //   6. The result goes back in EAX; IRET returns to the trampoline, whose
@@ -81,8 +81,8 @@
 //     much and as long as it needs (the module ata: its cache, each ATA
 //     channel).
 //   - Buffer contents can still be changed by another thread of the same
-//     program during a call. Small UserBuffers may be copied into the
-//     kernel first; otherwise a module must read each byte only once.
+//     program during a call. Small buffers may be copied into the kernel
+//     first; otherwise a module must read each byte only once.
 //
 // Trampolines
 //   One per symbol, TRAMPOLINE_SIZE bytes, generated from TRAMPOLINE_TEMPLATE
