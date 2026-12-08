@@ -1,6 +1,7 @@
 // The heap of a user program: grow_heap (the GROW_HEAP system call, under
 // sbrk in Src/user/posix/process.cpp and so under the C library's malloc)
-// and operator new / delete on malloc / free.
+// and operator new / delete on malloc / free, the nothrow forms too
+// (they give nullptr when malloc fails).
 #include "qos/runtime/heap.h"
 #include "qos/runtime/program.h"
 #include "qos/runtime/stream.h"
@@ -50,6 +51,16 @@ void *operator new[](const std::size_t size)
 	return operator new(size);
 }
 
+void *operator new(const std::size_t size, const std::nothrow_t &) noexcept
+{
+	return std::malloc(size == 0 ? 1 : size);
+}
+
+void *operator new[](const std::size_t size, const std::nothrow_t &) noexcept
+{
+	return std::malloc(size == 0 ? 1 : size);
+}
+
 void operator delete(void *block) noexcept
 {
 	std::free(block);
@@ -69,3 +80,17 @@ void operator delete[](void *block, std::size_t) noexcept
 {
 	std::free(block);
 }
+
+void operator delete(void *block, const std::nothrow_t &) noexcept
+{
+	std::free(block);
+}
+
+void operator delete[](void *block, const std::nothrow_t &) noexcept
+{
+	std::free(block);
+}
+
+// <new> declares it; libstdc++'s own definition is in its library, which
+// programs don't link
+const std::nothrow_t std::nothrow{};
