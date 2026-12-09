@@ -90,6 +90,12 @@ EOF
 # (-L$TOOLCHAIN/lib first), outside the sysroot, so ld takes its paths as
 # they are.
 mkdir -p "$TOOLCHAIN/lib"
+# Next to it, the import libraries of the modules libposix uses beyond
+# those: Zig's link for QOS names them with -lc (Docs/Zig.md), and lld
+# looks for its libc's libraries only here
+for module in netsockets randomness; do
+	ln -sf "$OUTPUT/lib$module.so" "$TOOLCHAIN/lib/lib$module.so"
+done
 write_if_changed "$TOOLCHAIN/lib/libc.so" <<EOF
 /* QOS's C library for programs: made by tools/make_toolchain.sh */
 GROUP ( $OUTPUT/libqosrt.a $OUTPUT/libposix.a $OUTPUT/picolibc/usr/lib/libc.a
@@ -101,7 +107,64 @@ for driver in gcc g++; do
 	write_if_changed "$TOOLCHAIN/bin/i686-qos-$driver" <<EOF
 #!/bin/sh
 # QOS's compiler (tools/make_toolchain.sh): $driver with qos.specs
-exec "$ROOT/tools/qos-driver.sh" "$compiler" "$TOOLCHAIN/qos.specs" "$OUTPUT" "\$@"
+exec "$ROOT/tools/qos-driver.sh" "$compiler" "-specs=$TOOLCHAIN/qos.specs" "$OUTPUT" "\$@"
 EOF
 	chmod +x "$TOOLCHAIN/bin/i686-qos-$driver"
 done
+
+# Clang with LLVM's QOS target (i686-pc-qos), if QOS_CLANG_DIR names the
+# directory of a clang that has it: i686-pc-qos-clang and
+# i686-pc-qos-clang++ here run it with the target and the config files
+# next to them (i686-pc-qos-clang.cfg, i686-pc-qos-clang++.cfg: what the
+# specs give gcc), given explicitly (clang would look next to its own
+# binary, following links).
+# The target's driver brings the link (user.ld from the sysroot's
+# usr/lib, -lc, -lgcc from a -L directory) and the target's defaults
+# (i686, 4-byte stack, no PIC/PIE, emulated TLS, __QOS__, _GNU_SOURCE
+# for C++ as g++ has it). No LTO: clang
+# can't read gcc's LTO objects (the libraries' fat objects link through
+# their code); -fPIC for shared libraries is the caller's.
+GXX_INCLUDE=$GCC_ROOT/include/c++/$("$GCC" -dumpversion)
+if [ -n "$QOS_CLANG_DIR" ]; then
+	ln -sf "$ROOT/Src/user/user.ld" "$OUTPUT/picolibc/usr/lib/user.ld"
+	ln -sf "$LIBGCC" "$TOOLCHAIN/lib/libgcc.a"
+	for driver in clang clang++; do
+		rm -f "$TOOLCHAIN/bin/i686-pc-qos-$driver"	# was a link: clang follows it and looks for configs there
+		write_if_changed "$TOOLCHAIN/bin/i686-pc-qos-$driver" <<EOF
+#!/bin/sh
+# QOS's compiler (tools/make_toolchain.sh): $driver with LLVM's QOS target
+exec "$ROOT/tools/qos-driver.sh" "$QOS_CLANG_DIR/$driver" \\
+	"--target=i686-pc-qos --no-default-config --config=$TOOLCHAIN/bin/i686-pc-qos-$driver.cfg" "$OUTPUT" "\$@"
+EOF
+		chmod +x "$TOOLCHAIN/bin/i686-pc-qos-$driver"
+	done
+	write_if_changed "$TOOLCHAIN/bin/i686-pc-qos-clang.cfg" <<EOF
+# QOS programs with clang (tools/make_toolchain.sh): C and C++
+--sysroot=$OUTPUT/picolibc
+-fuse-ld=lld
+-L$OUTPUT
+-L$TOOLCHAIN/lib
+-Wl,-rpath-link,$OUTPUT/imports
+-masm=intel
+-fno-builtin
+-ffunction-sections
+-fdata-sections
+-isystem $ROOT/Src/user/include
+-isystem $ROOT/third_party/libstdc++
+-isystem $ROOT/Src/cpp/include
+-isystem $ROOT/third_party/fmt/include
+EOF
+	write_if_changed "$TOOLCHAIN/bin/i686-pc-qos-clang++.cfg" <<EOF
+# QOS programs with clang++ (tools/make_toolchain.sh): C++ adds gcc's
+# libstdc++ headers (after QOS's own, which adjust them) and C++'s flags
+@i686-pc-qos-clang.cfg
+-nostdinc++
+-isystem $GXX_INCLUDE
+-isystem $GXX_INCLUDE/x86_64-linux-gnu/32
+-isystem $GXX_INCLUDE/backward
+-fno-exceptions
+-fno-rtti
+-fno-threadsafe-statics
+-std=c++26
+EOF
+fi

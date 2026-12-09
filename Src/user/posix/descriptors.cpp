@@ -1,10 +1,12 @@
 // The descriptor table (see descriptors.h) and the calls that only
-// dispatch on it: read, write, close, lseek, isatty, fstat, fcntl.
+// dispatch on it: read, write, close, lseek, isatty, fstat, fcntl, dup2,
+// fsync, flock, fchown.
 #include "descriptors.h"
 
 #include <errno.h>
 #include <fcntl.h>
 #include <stdarg.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -15,14 +17,14 @@
 
 namespace qos::posix::descriptors::detail {
 
-static_assert(qos::limits::DEFAULTS.open_files.current == OPEN_MAX);
+static_assert(qos::limits::DEFAULTS.open_files.current == DESCRIPTOR_COUNT);
 
 struct Entry {
 	const Operations *operations;	// nullptr: free
 	bool is_nonblocking;
 };
 
-constinit Entry entries[OPEN_MAX] = {
+constinit Entry entries[DESCRIPTOR_COUNT] = {
 	{&qos::posix::files::STANDARD_OPERATIONS, false},
 	{&qos::posix::files::STANDARD_OPERATIONS, false},
 	{&qos::posix::files::STANDARD_OPERATIONS, false},
@@ -30,7 +32,7 @@ constinit Entry entries[OPEN_MAX] = {
 
 bool is_valid(const int fd)
 {
-	return fd >= 0 && fd < OPEN_MAX;
+	return fd >= 0 && fd < DESCRIPTOR_COUNT;
 }
 
 } // namespace qos::posix::descriptors::detail
@@ -46,7 +48,7 @@ int failed(const int error)
 int allocate(const Operations &operations)
 {
 	namespace detail = qos::posix::descriptors::detail;
-	for (int fd = STANDARD_COUNT; fd < OPEN_MAX; ++fd) {
+	for (int fd = STANDARD_COUNT; fd < DESCRIPTOR_COUNT; ++fd) {
 		if (detail::entries[fd].operations == nullptr) {
 			detail::entries[fd] = {&operations, false};
 			return fd;
@@ -58,7 +60,7 @@ int allocate(const Operations &operations)
 void release(const int fd)
 {
 	namespace detail = qos::posix::descriptors::detail;
-	if (fd >= STANDARD_COUNT && fd < OPEN_MAX) {
+	if (fd >= STANDARD_COUNT && fd < DESCRIPTOR_COUNT) {
 		detail::entries[fd] = {};
 	}
 }
@@ -181,4 +183,43 @@ int fcntl(const int fd, const int request, ...)
 	default:
 		return descriptors::failed(EINVAL);
 	}
+}
+
+// One descriptor per open file, no copies yet (the kinds keep their state
+// by number): dup2 of a descriptor onto itself only, else ENOTSUP
+int dup2(const int fd, const int target)
+{
+	namespace descriptors = qos::posix::descriptors;
+	if (descriptors::operations_of(fd) == nullptr || target < 0 || target >= descriptors::DESCRIPTOR_COUNT) {
+		return descriptors::failed(EBADF);
+	}
+	return fd == target ? target : descriptors::failed(ENOTSUP);
+}
+
+// fs writes through: when fs::write returns, the data is on the medium
+int fsync(const int fd)
+{
+	namespace descriptors = qos::posix::descriptors;
+	return descriptors::operations_of(fd) == nullptr ? descriptors::failed(EBADF) : 0;
+}
+
+// No locks between programs yet: ENOSYS
+int flock(int, int)
+{
+	return qos::posix::descriptors::failed(ENOSYS);
+}
+
+// QOS's files have an owning group, but no owner to change (fs::Entry::group
+// follows the program that made the file)
+int fchown(const int fd, uid_t, gid_t)
+{
+	namespace descriptors = qos::posix::descriptors;
+	return descriptors::failed(descriptors::operations_of(fd) == nullptr ? EBADF : EPERM);
+}
+
+// Descriptors can't be copied yet (each kind keeps its state by number)
+int dup(const int fd)
+{
+	namespace descriptors = qos::posix::descriptors;
+	return descriptors::failed(descriptors::operations_of(fd) == nullptr ? EBADF : EMFILE);
 }

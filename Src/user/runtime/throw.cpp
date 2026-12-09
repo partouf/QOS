@@ -5,7 +5,7 @@
 // uncaught exception would. Including the declaring header makes the
 // compiler check that the definitions match it. All are weak: the port
 // libstdcxx has libstdc++'s own, which throw, in libstdc++_eh.a (programs
-// with exceptions: cmake/qos-link.sh links it ahead of the runtime), and in
+// with exceptions: tools/qos-driver.sh links it ahead of the runtime), and in
 // libstdc++.a some in members that hold more (std::system_error's
 // categories, std::future, ...); wherever both are linked, libstdc++'s
 // take over.

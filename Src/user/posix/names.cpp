@@ -4,6 +4,8 @@
 // only: AF_INET6 is declared in the headers, not supported
 // (Docs/PosixSockets.md, "Names").
 #include <errno.h>
+#include <net/if.h>
+#include <sys/utsname.h>
 #include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
@@ -415,4 +417,81 @@ int gethostname(char *name, const size_t length)
 		return -1;
 	}
 	return 0;
+}
+
+namespace qos::posix::names::detail {
+
+struct Protocol {
+	const char *name;
+	int number;
+};
+
+constexpr Protocol PROTOCOLS[] = {
+	{"ip", IPPROTO_IP}, {"icmp", IPPROTO_ICMP}, {"tcp", IPPROTO_TCP}, {"udp", IPPROTO_UDP}, {"ipv6", IPPROTO_IPV6},
+	{"raw", IPPROTO_RAW},
+};
+
+struct protoent *protocol_entry(const Protocol &protocol)
+{
+	static char *no_aliases[] = {nullptr};
+	static struct protoent entry;
+	entry = {const_cast<char *>(protocol.name), no_aliases, protocol.number};
+	return &entry;
+}
+
+} // namespace qos::posix::names::detail
+
+struct protoent *getprotobyname(const char *name)
+{
+	namespace detail = qos::posix::names::detail;
+	for (const auto &protocol : detail::PROTOCOLS) {
+		if (name != nullptr && std::string_view{name} == protocol.name) {
+			return detail::protocol_entry(protocol);
+		}
+	}
+	return nullptr;
+}
+
+struct protoent *getprotobynumber(const int number)
+{
+	namespace detail = qos::posix::names::detail;
+	for (const auto &protocol : detail::PROTOCOLS) {
+		if (protocol.number == number) {
+			return detail::protocol_entry(protocol);
+		}
+	}
+	return nullptr;
+}
+
+// QOS has no version number yet: release "0"; the node is the host name
+// (etc/hostname)
+int uname(struct utsname *name)
+{
+	namespace detail = qos::posix::names::detail;
+	if (name == nullptr) {
+		errno = EFAULT;
+		return -1;
+	}
+	*name = {};
+	detail::copy_text("QOS", name->sysname, sizeof(name->sysname));
+	if (!detail::copy_text(detail::hostname(), name->nodename, sizeof(name->nodename))) {
+		detail::copy_text("qos", name->nodename, sizeof(name->nodename));
+	}
+	detail::copy_text("0", name->release, sizeof(name->release));
+	detail::copy_text("QOS", name->version, sizeof(name->version));
+	detail::copy_text("i686", name->machine, sizeof(name->machine));
+	return 0;
+}
+
+// QOS names its network interfaces to no program yet: none is found
+unsigned int if_nametoindex(const char *)
+{
+	errno = ENXIO;
+	return 0;
+}
+
+char *if_indextoname(unsigned int, char *)
+{
+	errno = ENXIO;
+	return nullptr;
 }

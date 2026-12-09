@@ -18,6 +18,8 @@
 #include <poll.h>
 #include <stdio.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <limits.h>
 #include <unistd.h>
 
 #include "qos/modules/channels.h"
@@ -36,7 +38,7 @@ namespace qos::posix::files::detail {
 
 namespace descriptors = qos::posix::descriptors;
 
-constexpr std::size_t MAX_PATH = 64;
+constexpr std::size_t PATH_LENGTH_MAX = 64;
 // st_blksize of a file, the size of stdio's buffer for it (picolibc's
 // fstat-bufsiz): every fs::write flushes the disk, so few big ones
 constexpr blksize_t FILE_BLOCK_SIZE = 16384;
@@ -48,12 +50,12 @@ struct File {
 	bool is_device;	// fs::Type::DEVICE (/dev/null): no size, no end to seek to
 	std::uint32_t position;
 	std::uint32_t path_length;
-	char path[MAX_PATH];
+	char path[PATH_LENGTH_MAX];
 
 	std::string_view path_view() const { return {path, path_length}; }
 };
 
-constinit File files[descriptors::OPEN_MAX];	// by descriptor; .bss
+constinit File files[descriptors::DESCRIPTOR_COUNT];	// by descriptor; .bss
 
 File &file_of(const int fd)
 {
@@ -289,7 +291,7 @@ int open(const char *path, const int flags, ...)
 	if (name.empty()) {
 		return descriptors::failed(ENOENT);
 	}
-	if (name.size() > detail::MAX_PATH) {
+	if (name.size() > detail::PATH_LENGTH_MAX) {
 		return descriptors::failed(ENAMETOOLONG);
 	}
 	const int access = flags & O_ACCMODE;
@@ -451,6 +453,53 @@ int chmod(const char *path, const mode_t mode)
 	return fs::set_flags(name, flags) ? 0 : qos::posix::descriptors::failed(EPERM);
 }
 
+// chmod of an open file's path (the standard streams have no flags: EINVAL)
+int fchmod(const int fd, const mode_t mode)
+{
+	namespace descriptors = qos::posix::descriptors;
+	const auto *operations = descriptors::operations_of(fd);
+	if (operations != &qos::posix::files::FILE_OPERATIONS) {
+		return descriptors::failed(operations == nullptr ? EBADF : EINVAL);
+	}
+	const std::string path{qos::posix::files::detail::file_of(fd).path_view()};
+	return chmod(path.c_str(), mode);
+}
+
+// The volume path is on (fs::space): its units (sectors or clusters) as
+// blocks; no inodes to count (f_files 0); names as the volume takes them
+// (the QOS format 12 characters, FAT 255)
+int statvfs(const char *__restrict path, struct statvfs *__restrict status)
+{
+	namespace descriptors = qos::posix::descriptors;
+	if (path == nullptr || status == nullptr) {
+		return descriptors::failed(EFAULT);
+	}
+	fs::Space space;
+	if (!fs::space(qos::posix::paths::fs_path(path), space)) {
+		return descriptors::failed(ENOENT);
+	}
+	*status = {};
+	status->f_bsize = space.unit;
+	status->f_frsize = space.unit;
+	status->f_blocks = space.total;
+	status->f_bfree = space.free;
+	status->f_bavail = space.free;
+	status->f_namemax = space.kind == fs::VolumeKind::QOS ? 12 : 255;
+	return 0;
+}
+
+// statvfs of an open file's path (other kinds: EINVAL)
+int fstatvfs(const int fd, struct statvfs *status)
+{
+	namespace descriptors = qos::posix::descriptors;
+	const auto *operations = descriptors::operations_of(fd);
+	if (operations != &qos::posix::files::FILE_OPERATIONS) {
+		return descriptors::failed(operations == nullptr ? EBADF : EINVAL);
+	}
+	const std::string path{qos::posix::files::detail::file_of(fd).path_view()};
+	return statvfs(path.c_str(), status);
+}
+
 // On fs::rename: the entry moves, the data stays. Not for directories.
 int rename(const char *from, const char *to)
 {
@@ -468,4 +517,65 @@ int rename(const char *from, const char *to)
 		return qos::posix::descriptors::failed(EISDIR);
 	}
 	return fs::rename(source, target) ? 0 : qos::posix::descriptors::failed(EACCES);
+}
+
+// QOS keeps no modes besides "executable" (chmod): the mask is kept and
+// reported, and changes nothing
+mode_t umask(const mode_t mask)
+{
+	static mode_t current = 022;
+	const mode_t previous = current;
+	current = mask & 0777;
+	return previous;
+}
+
+// Files have an owning group that follows the program that made them, no
+// owner to give away: EPERM
+int chown(const char *path, uid_t, gid_t)
+{
+	namespace descriptors = qos::posix::descriptors;
+	if (path == nullptr) {
+		return descriptors::failed(EFAULT);
+	}
+	return descriptors::failed(fs::exists(qos::posix::files::detail::fs_path(path)) ? EPERM : ENOENT);
+}
+
+int lchown(const char *path, const uid_t user, const gid_t group)
+{
+	return chown(path, user, group);
+}
+
+// The disk's file systems have no links (linkat, symlinkat: at_functions.cpp)
+int link(const char *, const char *)
+{
+	return qos::posix::descriptors::failed(EPERM);
+}
+
+int symlink(const char *, const char *)
+{
+	return qos::posix::descriptors::failed(EPERM);
+}
+
+// What QOS's file systems allow: names up to 12 characters on the QOS
+// format, 255 on FAT; paths PATH_MAX; no links; anything else EINVAL
+long pathconf(const char *path, const int name)
+{
+	namespace descriptors = qos::posix::descriptors;
+	if (path == nullptr) {
+		return descriptors::failed(EFAULT);
+	}
+	fs::Space space;
+	if (!fs::space(qos::posix::files::detail::fs_path(path), space)) {
+		return descriptors::failed(ENOENT);
+	}
+	switch (name) {
+	case _PC_NAME_MAX:
+		return space.kind == fs::VolumeKind::QOS ? 12 : 255;
+	case _PC_PATH_MAX:
+		return PATH_MAX;
+	case _PC_LINK_MAX:
+		return 1;
+	default:
+		return descriptors::failed(EINVAL);
+	}
 }

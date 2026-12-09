@@ -130,3 +130,44 @@ int ioctl(const int fd, const unsigned long op, void *param)
 	}
 	return descriptors::failed(ENOTTY);
 }
+
+// The standard streams are the program's terminal (a channel of the module
+// channels): its name is /dev/tty
+int ttyname_r(const int fd, char *name, const size_t size)
+{
+	if (!isatty(fd)) {
+		return errno;
+	}
+	constexpr char TERMINAL[] = "/dev/tty";
+	if (size < sizeof(TERMINAL)) {
+		return ERANGE;
+	}
+	memcpy(name, TERMINAL, sizeof(TERMINAL));
+	return 0;
+}
+
+// No pseudo-terminals
+extern "C" char *ptsname(int)
+{
+	errno = ENOTTY;
+	return nullptr;
+}
+
+// Raw settings, as BSD and glibc make them (tcsetattr says whether the
+// terminal takes them)
+extern "C" void cfmakeraw(struct termios *settings)
+{
+	settings->c_iflag &= ~static_cast<tcflag_t>(IGNBRK | BRKINT | PARMRK | ISTRIP | INLCR | IGNCR | ICRNL | IXON);
+	settings->c_oflag &= ~static_cast<tcflag_t>(OPOST);
+	settings->c_lflag &= ~static_cast<tcflag_t>(ECHO | ECHONL | ICANON | ISIG | IEXTEN);
+	settings->c_cflag &= ~static_cast<tcflag_t>(CSIZE | PARENB);
+	settings->c_cflag |= CS8;
+	settings->c_cc[VMIN] = 1;
+	settings->c_cc[VTIME] = 0;
+}
+
+// The terminal's output is written when write returns: nothing to wait for
+int tcdrain(const int fd)
+{
+	return isatty(fd) ? 0 : -1;
+}

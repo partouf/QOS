@@ -1,9 +1,11 @@
 #!/bin/sh
-# qos-driver.sh GCC SPECS OUTPUT ARGUMENTS...: i686-qos-gcc and i686-qos-g++
-# (tools/make_toolchain.sh): runs GCC (the build machine's gcc or g++) with
-# SPECS (qos.specs: QOS's flags, headers and link) and ARGUMENTS, and on
-# the link of a program adds what the specs can't, since it depends on the
-# libraries on the line. OUTPUT is the QOS build's Output/: its libraries
+# qos-driver.sh COMPILER SETUP OUTPUT ARGUMENTS...: QOS's compilers
+# (tools/make_toolchain.sh): runs COMPILER with SETUP and ARGUMENTS, and on
+# the link of a program adds what depends on the libraries on the line.
+# SETUP is what makes the compiler QOS's, options separated by spaces:
+# -specs=qos.specs for the build machine's gcc and g++ (i686-qos-gcc,
+# i686-qos-g++: QOS's flags, headers and link), the target and its config
+# file for a clang with LLVM's QOS target (i686-pc-qos-clang, -clang++). OUTPUT is the QOS build's Output/: its libraries
 # and the sysroot's (OUTPUT/picolibc/usr/lib) are searched as the link
 # does.
 #
@@ -37,12 +39,12 @@
 # that is on the line. Others link as before: no unwinder, a new that ends
 # the program.
 #
-# g++ gets -nostdlib++: its driver would add -lstdc++ to every link, and
+# g++ and clang++ get -nostdlib++: g++ would add -lstdc++ to every link, and
 # QOS programs have no libstdc++ unless they name it (the port libstdcxx,
 # ./ports.sh libstdcxx); its headers are the compiler's.
 set -e
 compiler=$1
-specs=$2
+setup=$2
 output=$3
 shift 3
 READELF=${READELF:-readelf}
@@ -63,7 +65,8 @@ for argument in "$@"; do
 	esac
 done
 if [ $is_link = 0 ] || [ $has_input = 0 ]; then
-	exec "$compiler" -specs="$specs" "$@"
+	# shellcheck disable=SC2086
+	exec "$compiler" $setup "$@"
 fi
 
 directories=""
@@ -184,4 +187,4 @@ if [ -n "$added" ]; then
 	set -- "$@" -Wl,--no-as-needed $added -Wl,--as-needed
 fi
 # shellcheck disable=SC2086
-exec "$compiler" -specs="$specs" "$@" $needs $exceptions
+exec "$compiler" $setup "$@" $needs $exceptions

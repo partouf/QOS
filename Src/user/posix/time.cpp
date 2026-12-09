@@ -1,7 +1,7 @@
 // The time (<sys/time.h>, <time.h>) on QKernel's clocks (the system call
-// CLOCK, qos/kernel/clock.h): gettimeofday, clock_gettime, nanosleep and
-// times (under picolibc's clock()). picolibc's
-// time() is built on gettimeofday.
+// CLOCK, qos/kernel/clock.h): gettimeofday, clock_gettime, clock_getres,
+// nanosleep and times (under picolibc's clock()). picolibc's time() is
+// built on gettimeofday.
 #include <errno.h>
 #include <sys/time.h>
 #include <sys/times.h>
@@ -49,6 +49,21 @@ int gettimeofday(struct timeval *now, void *)
 	}
 	now->tv_sec = time / detail::NANOSECONDS_PER_SECOND;
 	now->tv_usec = static_cast<suseconds_t>(time % detail::NANOSECONDS_PER_SECOND / 1000);
+	return 0;
+}
+
+// Both clocks count nanoseconds (QKernel's, with the TSC; without one
+// they step by the timer's 10 ms, which a program can't see from here)
+int clock_getres(const clockid_t clock, struct timespec *resolution)
+{
+	if (clock != CLOCK_REALTIME && clock != CLOCK_MONOTONIC) {
+		errno = EINVAL;
+		return -1;
+	}
+	if (resolution != nullptr) {
+		resolution->tv_sec = 0;
+		resolution->tv_nsec = 1;
+	}
 	return 0;
 }
 

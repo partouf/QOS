@@ -2,7 +2,7 @@
 // free, the nothrow forms too (they give nullptr when malloc fails). A
 // failed new ends the program with "out of memory" instead of throwing.
 // Programs with exceptions get libstdc++'s own (the port libstdcxx's
-// libstdc++_eh.a, linked ahead of the runtime by cmake/qos-link.sh), which
+// libstdc++_eh.a, linked ahead of the runtime by tools/qos-driver.sh), which
 // throw std::bad_alloc; these are weak, so where both are linked (the
 // runtime's own code uses new), libstdc++'s take over.
 #include "qos/abi/syscall.h"

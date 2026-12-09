@@ -35,6 +35,10 @@ std::string_view fs_path(std::string_view path)
 	while (!path.empty() && path.front() == '/') {
 		path.remove_prefix(1);
 	}
+	// "dir/" names dir, as POSIX has it (fs takes no trailing '/')
+	while (!path.empty() && path.back() == '/') {
+		path.remove_suffix(1);
+	}
 	return path;
 }
 

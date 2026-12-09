@@ -1,5 +1,6 @@
-// dladdr (<dlfcn.h>): which loaded file an address belongs to. Knows the
-// program's own code, from the bounds Src/user/user.ld puts around it; the
+// <dlfcn.h>: dladdr, which loaded file an address belongs to, and the
+// refusals of dlopen and dlsym (below). dladdr knows the program's own
+// code, from the bounds Src/user/user.ld puts around it; the
 // program was loaded at the start of its code (0x400000, not moved). No
 // symbol names: those are in the file only (libbacktrace and cpptrace
 // read them there).
@@ -25,4 +26,36 @@ extern "C" int dladdr(const void *const address, Dl_info *const info)
 	info->dli_sname = nullptr;
 	info->dli_saddr = nullptr;
 	return 1;
+}
+
+// No loading at run time (QKernel loads a program's libraries before it
+// starts): dlopen fails, dlsym finds nothing; dlerror says why once
+namespace qos::runtime::dlfcn::detail {
+
+const char *error;
+
+} // namespace qos::runtime::dlfcn::detail
+
+extern "C" void *dlopen(const char *, int)
+{
+	qos::runtime::dlfcn::detail::error = "dlopen: QOS loads shared libraries only when a program starts";
+	return nullptr;
+}
+
+extern "C" void *dlsym(void *__restrict, const char *__restrict)
+{
+	qos::runtime::dlfcn::detail::error = "dlsym: no symbols to look up at run time";
+	return nullptr;
+}
+
+extern "C" int dlclose(void *)
+{
+	return 0;
+}
+
+extern "C" char *dlerror()
+{
+	const char *error = qos::runtime::dlfcn::detail::error;
+	qos::runtime::dlfcn::detail::error = nullptr;
+	return const_cast<char *>(error);
 }

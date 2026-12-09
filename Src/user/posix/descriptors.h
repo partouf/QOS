@@ -15,7 +15,7 @@
 namespace qos::posix::descriptors {
 
 constexpr int STANDARD_COUNT = 3;	// 0, 1, 2
-constexpr int OPEN_MAX = STANDARD_COUNT + FOPEN_MAX;
+constexpr int DESCRIPTOR_COUNT = STANDARD_COUNT + FOPEN_MAX;
 
 // What one kind does; seek nullptr: not seekable (ESPIPE)
 struct Operations {

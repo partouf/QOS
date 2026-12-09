@@ -1,0 +1,11 @@
+diff -ruN -x '*.orig' a/src/aro/Target.zig b/src/aro/Target.zig
+--- a/src/aro/Target.zig	1970-01-01 01:00:00.000000000 +0100
++++ b/src/aro/Target.zig	2026-12-09 19:53:48.162491077 +0100
+@@ -1298,6 +1298,7 @@
+         .dragonfly => "dragonfly",
+         .driverkit => "driverkit",
+         .emscripten => "emscripten",
++        .qos => "qos",
+         .freebsd => "freebsd",
+         .freestanding => "unknown",
+         .fuchsia => "fuchsia",

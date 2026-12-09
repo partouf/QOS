@@ -1,18 +1,26 @@
 // The process calls under picolibc (third_party/picolibc): the end of the
 // program (_exit, what exit() calls after the atexit handlers and global
 // destructors), signal and raise (abort's way out), system, sbrk (under
-// malloc), who it is (getpid, the user and group IDs) and sched_yield.
+// malloc), who it is (getpid, the user and group IDs) and sched_yield;
+// and what QOS doesn't have, failing as POSIX lets it (fork, execve,
+// waitpid, kill of another program, process groups, sigaltstack); and
+// sigaction and sigprocmask on signal's table.
 // getentropy has a file of its own (entropy.cpp): it imports QKernel's
 // module randomness, which only the programs that call it should need.
 //
 // One file, so one object that every program links (_exit is always
 // there): what nothing calls is dropped (--gc-sections).
 #include "console.h"
+#include "descriptors.h"
 
 #include <errno.h>
 #include <sched.h>
 #include <signal.h>
+#include <sys/resource.h>
+#include <sys/times.h>
+#include <sys/wait.h>
 #include <stdlib.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "qos/abi/syscall.h"
@@ -56,6 +64,9 @@ void _exit(const int code)
 namespace qos::posix::process::detail {
 
 _sig_func_ptr handlers[NSIG];	// .bss: SIG_DFL
+// Set by sigaction with SA_SIGINFO (called with no siginfo), instead of handlers
+void (*info_handlers[NSIG])(int, siginfo_t *, void *);
+sigset_t blocked;	// sigprocmask's
 
 } // namespace qos::posix::process::detail
 
@@ -68,6 +79,7 @@ _sig_func_ptr signal(const int number, const _sig_func_ptr handler)
 	}
 	const auto previous = detail::handlers[number];
 	detail::handlers[number] = handler;
+	detail::info_handlers[number] = nullptr;
 	return previous;
 }
 
@@ -77,6 +89,11 @@ int raise(const int number)
 	if (number <= 0 || number >= NSIG) {
 		errno = EINVAL;
 		return -1;
+	}
+	if (const auto info_handler = detail::info_handlers[number]) {
+		detail::info_handlers[number] = nullptr;	// as signal() semantics have it
+		info_handler(number, nullptr, nullptr);
+		return 0;
 	}
 	const auto handler = detail::handlers[number];
 	if (handler == SIG_IGN) {
@@ -88,6 +105,59 @@ int raise(const int number)
 	detail::handlers[number] = SIG_DFL;	// as signal() semantics have it
 	handler(number);
 	return 0;
+}
+
+// sigaction on signal's table: the handler (sa_handler; with SA_SIGINFO
+// sa_sigaction, which raise calls with no siginfo) and nothing else (no
+// mask, no flags kept: QOS delivers no signal raise doesn't)
+int sigaction(const int number, const struct sigaction *__restrict action, struct sigaction *__restrict old)
+{
+	namespace detail = qos::posix::process::detail;
+	if (number <= 0 || number >= NSIG || (action != nullptr && (number == SIGKILL || number == SIGSTOP))) {
+		errno = EINVAL;
+		return -1;
+	}
+	if (old != nullptr) {
+		*old = {};
+		if (detail::info_handlers[number] != nullptr) {
+			old->sa_sigaction = detail::info_handlers[number];
+			old->sa_flags = SA_SIGINFO;
+		} else {
+			old->sa_handler = detail::handlers[number];
+		}
+	}
+	if (action != nullptr) {
+		const bool takes_info = (action->sa_flags & SA_SIGINFO) != 0;
+		detail::info_handlers[number] = takes_info ? action->sa_sigaction : nullptr;
+		detail::handlers[number] = takes_info ? SIG_DFL : action->sa_handler;
+	}
+	return 0;
+}
+
+// The mask is kept and reported; with nothing to deliver it changes nothing
+int sigprocmask(const int how, const sigset_t *__restrict set, sigset_t *__restrict old)
+{
+	namespace detail = qos::posix::process::detail;
+	if (old != nullptr) {
+		*old = detail::blocked;
+	}
+	if (set == nullptr) {
+		return 0;
+	}
+	switch (how) {
+	case SIG_BLOCK:
+		detail::blocked |= *set;
+		return 0;
+	case SIG_UNBLOCK:
+		detail::blocked &= ~*set;
+		return 0;
+	case SIG_SETMASK:
+		detail::blocked = *set;
+		return 0;
+	default:
+		errno = EINVAL;
+		return -1;
+	}
 }
 
 // No command processor: programs can't start programs yet
@@ -149,6 +219,38 @@ int sched_yield()
 	return 0;
 }
 
+// What QOS can say: the page size, how many descriptors a program may have
+// open, the clock's ticks (times(): CLOCKS_PER_SEC) and one processor (a
+// program runs on one); anything else: -1 with EINVAL, as POSIX has it
+// for a name the system doesn't know
+long sysconf(const int name)
+{
+	switch (name) {
+	case _SC_PAGESIZE:
+		return 4096;
+	case _SC_OPEN_MAX:
+		return qos::posix::descriptors::DESCRIPTOR_COUNT;
+	case _SC_CLK_TCK:
+		return CLOCKS_PER_SEC;
+	case _SC_NPROCESSORS_CONF:
+	case _SC_NPROCESSORS_ONLN:
+		return 1;
+	default:
+		errno = EINVAL;
+		return -1;
+	}
+}
+
+int sched_get_priority_min(int)
+{
+	return 0;
+}
+
+int sched_get_priority_max(int)
+{
+	return 0;
+}
+
 pid_t getpid()
 {
 	return static_cast<pid_t>(qos::runtime::system_call(qos::syscall::PROGRAM));
@@ -171,5 +273,148 @@ gid_t getgid()
 
 gid_t getegid()
 {
+	return 0;
+}
+
+// Starting programs is programs::run's (qos/runtime/programs.h): there is
+// no fork or exec, so these fail with ENOSYS; waitpid has no child to wait
+// for. Process groups and users don't exist either.
+pid_t fork()
+{
+	errno = ENOSYS;
+	return -1;
+}
+
+int execve(const char *, char *const[], char *const[])
+{
+	errno = ENOSYS;
+	return -1;
+}
+
+pid_t waitpid(pid_t, int *, int)
+{
+	errno = ECHILD;
+	return -1;
+}
+
+// Only to the program itself (raise); another program: ENOSYS
+int kill(const pid_t pid, const int number)
+{
+	if (pid != getpid()) {
+		errno = ENOSYS;
+		return -1;
+	}
+	return number == 0 ? 0 : raise(number);
+}
+
+int setpgid(pid_t, pid_t)
+{
+	errno = ENOSYS;
+	return -1;
+}
+
+int setreuid(uid_t, uid_t)
+{
+	errno = EPERM;
+	return -1;
+}
+
+int setregid(gid_t, gid_t)
+{
+	errno = EPERM;
+	return -1;
+}
+
+// Signals only come from raise, on the program's own stack
+int sigaltstack(const stack_t *, stack_t *)
+{
+	errno = ENOSYS;
+	return -1;
+}
+
+// No parent a program can know of, no process groups or sessions, one user
+// (0) and group (0): becoming who it is already succeeds, anything else is
+// EPERM; one priority (0)
+pid_t getppid()
+{
+	return 0;
+}
+
+// No process groups: each program is a group of its own
+pid_t getpgrp()
+{
+	return getpid();
+}
+
+pid_t getpgid(const pid_t pid)
+{
+	if (pid != 0 && pid != getpid()) {
+		errno = ESRCH;
+		return -1;
+	}
+	return getpid();
+}
+
+pid_t setsid()
+{
+	errno = EPERM;
+	return -1;
+}
+
+int setuid(const uid_t user)
+{
+	if (user != 0) {
+		errno = EPERM;
+		return -1;
+	}
+	return 0;
+}
+
+int setgid(const gid_t group)
+{
+	if (group != 0) {
+		errno = EPERM;
+		return -1;
+	}
+	return 0;
+}
+
+int setgroups(int, const gid_t *)
+{
+	errno = EPERM;
+	return -1;
+}
+
+int getpriority(int, id_t)
+{
+	errno = 0;
+	return 0;
+}
+
+int setpriority(int, id_t, const int priority)
+{
+	if (priority != 0) {
+		errno = EPERM;
+		return -1;
+	}
+	return 0;
+}
+
+// The time the program has run (times(): all of it its own, none the
+// system's); the rest of struct rusage QOS doesn't count
+int getrusage(const int who, struct rusage *usage)
+{
+	if (who != RUSAGE_SELF && who != RUSAGE_CHILDREN) {
+		errno = EINVAL;
+		return -1;
+	}
+	*usage = {};
+	if (who == RUSAGE_SELF) {
+		struct tms used;
+		static_cast<void>(times(&used));
+		usage->ru_utime.tv_sec = used.tms_utime / CLOCKS_PER_SEC;
+		usage->ru_utime.tv_usec = static_cast<suseconds_t>(used.tms_utime % CLOCKS_PER_SEC
+			* (1000000 / CLOCKS_PER_SEC));
+	}
 	return 0;
 }

@@ -1,0 +1,49 @@
+diff -ruN -x '*.orig' a/build.zig b/build.zig
+--- a/build.zig	1970-01-01 01:00:00.000000000 +0100
++++ b/build.zig	2026-12-09 19:52:56.263853269 +0100
+@@ -92,7 +92,8 @@
+                 include_root.path(b, "uv/unix.h"),
+                 "uv/unix.h",
+             );
+-            if (!tinfo.abi.isAndroid())
++            // QOS: no libpthread (libposix has single-threaded pthreads)
++            if (!tinfo.abi.isAndroid() and tinfo.os.tag != .qos)
+                 root_module.linkSystemLibrary("pthread", .{});
+ 
+             if (tinfo.os.tag.isDarwin()) {
+@@ -135,6 +136,20 @@
+                         "uv/linux.h",
+                     );
+                 },
++                // QOS (a hobby OS, i686): the poll backend, like emscripten
++                .qos => {
++                    root_module.addCMacro("_GNU_SOURCE", "");
++                    root_module.addCMacro("UV_PLATFORM_LOOP_FIELDS", "struct pollfd* poll_fds; size_t poll_fds_used; size_t poll_fds_size; unsigned char poll_fds_iterating;");
++                    root_module.addCSourceFiles(.{
++                        .root = src_root,
++                        .files = qos_sources,
++                        .flags = cflags,
++                    });
++                    lib.installHeader(
++                        include_root.path(b, "uv/posix.h"),
++                        "uv/posix.h",
++                    );
++                },
+                 .emscripten => {
+                     root_module.addCMacro("UV_PLATFORM_LOOP_FIELDS", "struct pollfd* poll_fds; size_t poll_fds_used; size_t poll_fds_size; unsigned char poll_fds_iterating;");
+                     root_module.addCSourceFiles(.{
+@@ -471,6 +486,14 @@
+     "unix/posix-hrtime.c",
+ };
+ 
++const qos_sources: []const []const u8 = &.{
++    "unix/no-fsevents.c",
++    "unix/no-proctitle.c",
++    "unix/posix-hrtime.c",
++    "unix/posix-poll.c",
++    "unix/qos.c",
++};
++
+ const haiku_sources: []const []const u8 = &.{
+     "unix/haiku.c",
+     "unix/bsd-ifaddrs.c",

@@ -68,8 +68,8 @@ public:
 		friend constexpr iterator operator+(const difference_type n, iterator i) { return i += n; }
 		friend constexpr iterator operator-(iterator i, const difference_type n) { return i -= n; }
 		friend constexpr difference_type operator-(const iterator a, const iterator b) { return a.at_ - b.at_; }
-		friend constexpr bool operator==(const iterator, const iterator) = default;
-		friend constexpr auto operator<=>(const iterator, const iterator) = default;
+		friend constexpr bool operator==(iterator, iterator) = default;
+		friend constexpr auto operator<=>(iterator, iterator) = default;
 
 	private:
 		const arguments::Argument *at_ = nullptr;

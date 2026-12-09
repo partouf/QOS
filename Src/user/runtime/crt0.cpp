@@ -10,10 +10,11 @@
 // constructors (.preinit_array, then the shared libraries' init arrays in
 // the order the block lists them, each library after those it needs, then
 // the program's .init_array; front to back, as user.ld collects them;
-// QKernel loads and relocates the libraries but runs none of their code), calls main(argc, argv) (a C++ program's int main() as well: on
-// i386 the caller removes the arguments, so they don't disturb a main
-// without parameters; argv points at the kernel's texts, which end with
-// '\0') and exits with its result through the C
+// QKernel loads and relocates the libraries but runs none of their code), calls main(argc, argv, envp) (a C++ program's int main() and
+// main(argc, argv) as well: on i386 the caller removes the arguments, so
+// they don't disturb a main with fewer; argv points at the kernel's texts,
+// which end with '\0'; envp is the C library's environ, as on Unix, which
+// Zig's start code reads) and exits with its result through the C
 // library's exit (picolibc): the atexit handlers and the destructors of
 // global and function-local static objects (registered with __cxa_atexit),
 // .fini_array (the libraries' fini arrays last, last library first: a
@@ -28,13 +29,14 @@
 #include <cstdlib>
 #include <string_view>
 
-// main, whichever way the program defines it (int main() or int main(int,
-// char **)): called as C calls it, with argc and argv on the stack, which a
-// main that takes none ignores. C++ code may not call main, hence the other
+// main, whichever way the program defines it (int main(), int main(int,
+// char **) or int main(int, char **, char **)): called as C calls it, with
+// argc, argv and envp on the stack, which a main that takes fewer ignores. C++ code may not call main, hence the other
 // name; and this file is compiled without LTO (tools/build_lib.sh,
 // static_library), as a C start file is, so the two forms are never
 // compared.
-extern "C" int main_with_arguments(int argc, char **argv) __asm__("main");
+extern "C" int main_with_arguments(int argc, char **argv, char **envp) __asm__("main");
+extern "C" char **environ;	// picolibc's
 
 namespace qos::runtime::crt0::detail {
 
@@ -100,7 +102,7 @@ extern "C" [[noreturn]] void _start(const qos::arguments::Block *block)
 		argv[i + 1] = reinterpret_cast<char *>(list[i].data);
 	}
 	argv[count + 1] = nullptr;
-	qos::runtime::exit(static_cast<std::uint32_t>(main_with_arguments(static_cast<int>(count + 1), argv)));
+	qos::runtime::exit(static_cast<std::uint32_t>(main_with_arguments(static_cast<int>(count + 1), argv, environ)));
 }
 
 namespace qos::runtime {

@@ -97,7 +97,7 @@ struct Socket {
 	std::optional<netsockets::StreamInfo> pending_accept;
 };
 
-constinit std::array<Socket, descriptors::OPEN_MAX> sockets{};	// by descriptor
+constinit std::array<Socket, descriptors::DESCRIPTOR_COUNT> sockets{};	// by descriptor
 
 extern const descriptors::Operations OPERATIONS;
 
@@ -785,6 +785,61 @@ ssize_t recvfrom(const int fd, void *__restrict buffer, const size_t size, const
 {
 	return qos::posix::sockets::detail::receive(fd, std::span{static_cast<std::byte *>(buffer), size}, flags, from,
 		from_length);
+}
+
+// The message's buffers gathered into one and sent as one (a datagram
+// stays one datagram); no control data (msg_controllen is ignored)
+ssize_t sendmsg(const int fd, const struct msghdr *message, const int flags)
+{
+	namespace descriptors = qos::posix::descriptors;
+	if (message == nullptr || message->msg_iovlen < 0 || (message->msg_iovlen > 0 && message->msg_iov == nullptr)) {
+		return descriptors::failed(message == nullptr ? EFAULT : EINVAL);
+	}
+	std::vector<std::byte> data;
+	for (int i = 0; i < message->msg_iovlen; ++i) {
+		const auto *part = static_cast<const std::byte *>(message->msg_iov[i].iov_base);
+		data.insert(data.end(), part, part + message->msg_iov[i].iov_len);
+	}
+	return qos::posix::sockets::detail::send(fd, data, flags, static_cast<const sockaddr *>(message->msg_name),
+		message->msg_namelen);
+}
+
+// Received into one buffer as long as the message's, then spread over its
+// buffers; no control data (msg_controllen 0), msg_flags MSG_TRUNC if a
+// datagram didn't fit
+ssize_t recvmsg(const int fd, struct msghdr *message, const int flags)
+{
+	namespace descriptors = qos::posix::descriptors;
+	if (message == nullptr || message->msg_iovlen < 0 || (message->msg_iovlen > 0 && message->msg_iov == nullptr)) {
+		return descriptors::failed(message == nullptr ? EFAULT : EINVAL);
+	}
+	std::size_t size = 0;
+	for (int i = 0; i < message->msg_iovlen; ++i) {
+		size += message->msg_iov[i].iov_len;
+	}
+	std::vector<std::byte> buffer(size);
+	auto *from = static_cast<sockaddr *>(message->msg_name);
+	const auto received = qos::posix::sockets::detail::receive(fd, buffer, flags | MSG_TRUNC, from,
+		from != nullptr ? &message->msg_namelen : nullptr);
+	if (received < 0) {
+		return received;
+	}
+	const auto kept = std::min<std::size_t>(static_cast<std::size_t>(received), size);
+	std::size_t at = 0;
+	for (int i = 0; i < message->msg_iovlen && at < kept; ++i) {
+		const auto part = std::min(message->msg_iov[i].iov_len, kept - at);
+		std::memcpy(message->msg_iov[i].iov_base, buffer.data() + at, part);
+		at += part;
+	}
+	message->msg_controllen = 0;
+	message->msg_flags = static_cast<std::size_t>(received) > size ? MSG_TRUNC : 0;
+	return (flags & MSG_TRUNC) != 0 ? received : static_cast<ssize_t>(kept);
+}
+
+// QOS has no local sockets (AF_UNIX)
+int socketpair(int, int, int, int[2])
+{
+	return qos::posix::descriptors::failed(EOPNOTSUPP);
 }
 
 int shutdown(const int fd, const int how)

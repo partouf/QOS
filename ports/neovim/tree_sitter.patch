@@ -1,0 +1,11 @@
+diff -ruN -x '*.orig' a/lib/src/portable/endian.h b/lib/src/portable/endian.h
+--- a/lib/src/portable/endian.h	1970-01-01 01:00:00.000000000 +0100
++++ b/lib/src/portable/endian.h	2026-12-09 19:53:48.162070054 +0100
+@@ -26,6 +26,7 @@
+     defined(__CYGWIN__) || \
+     defined(__MSYS__) || \
+     defined(__EMSCRIPTEN__) || \
++    defined(__QOS__) || \
+     defined(__wasi__) || \
+     defined(__wasm__)
+ 

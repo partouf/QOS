@@ -6,6 +6,7 @@
 
 #include <sys/cdefs.h>
 #include <sys/types.h>
+#include <sys/uio.h>
 #include <stdint.h>
 
 _BEGIN_STD_C
@@ -76,6 +77,41 @@ struct linger {
 #define MSG_WAITALL 0x100
 #define MSG_NOSIGNAL 0x4000	// what QOS does anyway: no SIGPIPE
 
+// sendmsg and recvmsg: several buffers in one message; no control data
+// (msg_controllen is taken as 0, recvmsg returns none: the cmsg macros
+// below find nothing; SCM_RIGHTS can't pass descriptors between programs)
+struct cmsghdr {
+	socklen_t cmsg_len;
+	int cmsg_level;
+	int cmsg_type;
+};
+
+#define SCM_RIGHTS 1
+
+#define CMSG_ALIGN(length) (((length) + sizeof(size_t) - 1) & ~(sizeof(size_t) - 1))
+#define CMSG_SPACE(length) (CMSG_ALIGN(sizeof(struct cmsghdr)) + CMSG_ALIGN(length))
+#define CMSG_LEN(length) (CMSG_ALIGN(sizeof(struct cmsghdr)) + (length))
+#define CMSG_DATA(header) ((unsigned char *)(header) + CMSG_ALIGN(sizeof(struct cmsghdr)))
+
+struct msghdr {
+	void *msg_name;
+	socklen_t msg_namelen;
+	struct iovec *msg_iov;
+	int msg_iovlen;
+	void *msg_control;
+	socklen_t msg_controllen;
+	int msg_flags;
+};
+
+#define CMSG_FIRSTHDR(message) \
+	((size_t)(message)->msg_controllen >= sizeof(struct cmsghdr) ? (struct cmsghdr *)(message)->msg_control \
+								      : (struct cmsghdr *)0)
+#define CMSG_NXTHDR(message, header) \
+	((unsigned char *)(header) + CMSG_ALIGN((header)->cmsg_len) + sizeof(struct cmsghdr) \
+			> (unsigned char *)(message)->msg_control + (message)->msg_controllen \
+		? (struct cmsghdr *)0 \
+		: (struct cmsghdr *)((unsigned char *)(header) + CMSG_ALIGN((header)->cmsg_len)))
+
 #define SHUT_RD 0
 #define SHUT_WR 1
 #define SHUT_RDWR 2
@@ -94,6 +130,10 @@ ssize_t sendto(int fd, const void *data, size_t size, int flags, const struct so
 ssize_t recvfrom(int fd, void *__restrict buffer, size_t size, int flags, struct sockaddr *__restrict from,
 	socklen_t *__restrict from_length);
 int shutdown(int fd, int how);
+ssize_t sendmsg(int fd, const struct msghdr *message, int flags);
+ssize_t recvmsg(int fd, struct msghdr *message, int flags);
+// QOS has no local sockets: EOPNOTSUPP
+int socketpair(int domain, int type, int protocol, int fds[2]);
 int getsockname(int fd, struct sockaddr *__restrict address, socklen_t *__restrict length);
 int getpeername(int fd, struct sockaddr *__restrict address, socklen_t *__restrict length);
 int setsockopt(int fd, int level, int name, const void *value, socklen_t length);

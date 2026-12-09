@@ -77,6 +77,17 @@ int getnameinfo(const struct sockaddr *__restrict address, socklen_t address_len
 // The old interface: one static result, overwritten by the next call
 struct hostent *gethostbyname(const char *name);
 
+// Protocols by name or number: QOS's few (ip, icmp, tcp, udp, ipv6, raw;
+// no etc/protocols); one static result, as gethostbyname's
+struct protoent {
+	char *p_name;
+	char **p_aliases;
+	int p_proto;
+};
+
+struct protoent *getprotobyname(const char *name);
+struct protoent *getprotobynumber(int protocol);
+
 _END_STD_C
 
 #endif

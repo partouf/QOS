@@ -1,0 +1,230 @@
+--- a/build.zig
++++ b/build.zig
+@@ -56,6 +56,8 @@
+     const is_linux = (os_tag == .linux);
+     const is_darwin = os_tag.isDarwin();
+     const modern_unix = is_darwin or os_tag.isBSD() or is_linux;
++    // QOS: POSIX on picolibc and QOS's libposix (no dirfd, flock, forkpty or execinfo)
++    const posix_like = modern_unix or os_tag == .qos;
+     const is_wasm = t.cpu.arch == .wasm32;
+ 
+     const h = b.graph.host.result;
+@@ -84,6 +86,15 @@
+         break :blk null;
+     } else null;
+ 
++    // A libc paths file for the target's C library, set on every library and
++    // the executable built for the target (not the build tools): QOS, whose
++    // C library (picolibc and QOS's runtime) Zig doesn't ship
++    const target_libc_path: ?std.Build.LazyPath = if (b.option([]const u8, "target-libc", "libc paths file for the target")) |p|
++        .{ .cwd_relative = p }
++    else
++        emscripten_libc_path;
++    const linker_script = b.option([]const u8, "linker-script", "linker script for the executable (QOS: user.ld)");
++
+     // without cross_compiling we like to reuse libluv etc at the same optimize level
+     const optimize_host = if (cross_compiling) .safe else optimize;
+ 
+@@ -126,6 +137,7 @@
+         // this is currently not necessary, as ziglua currently doesn't use lazy dependencies
+         // to circumvent ziglua.artifact() failing in a bad way.
+         lua = lazyArtifact(ziglua, "lua") orelse return;
++        if (target_libc_path) |lp| lua.?.setLibCFile(lp);
+         addEmscriptenIncludes(emscripten_include, lua.?);
+ 
+         if (cross_compiling) {
+@@ -139,12 +151,13 @@
+         if (b.lazyDependency("libuv", .{ .target = target, .optimize = optimize_uv })) |dep| {
+             libuv = dep.artifact("uv");
+ 
+-            if (emscripten_libc_path) |lp| libuv.?.setLibCFile(lp);
++            if (target_libc_path) |lp| libuv.?.setLibCFile(lp);
+             addEmscriptenIncludes(emscripten_include, libuv.?);
+ 
+             libluv = try build_lua.build_libluv(b, target, optimize, lua, libuv.?, use_luajit);
+ 
+             if (libluv) |luv| addEmscriptenIncludes(emscripten_include, luv);
++            if (libluv) |luv| if (target_libc_path) |lp| luv.setLibCFile(lp);
+ 
+             libluv_host = if (cross_compiling) libluv_host: {
+                 const libuv_dep_host = b.lazyDependency("libuv", .{
+@@ -186,14 +199,20 @@
+         .optimize = optimize_ts,
+     });
+ 
+-    if (utf8proc) |dep|
++    if (utf8proc) |dep| {
+         addEmscriptenIncludes(emscripten_include, dep.artifact("utf8proc"));
++        if (target_libc_path) |lp| dep.artifact("utf8proc").setLibCFile(lp);
++    }
+ 
+-    if (unibilium) |dep|
++    if (unibilium) |dep| {
+         addEmscriptenIncludes(emscripten_include, dep.artifact("unibilium"));
++        if (target_libc_path) |lp| dep.artifact("unibilium").setLibCFile(lp);
++    }
+ 
+-    if (treesitter) |dep|
++    if (treesitter) |dep| {
+         addEmscriptenIncludes(emscripten_include, dep.artifact("tree-sitter"));
++        if (target_libc_path) |lp| dep.artifact("tree-sitter").setLibCFile(lp);
++    }
+ 
+     const nlua0 = try build_lua.build_nlua0(
+         b,
+@@ -316,31 +335,31 @@
+         .PROJECT_NAME = "nvim",
+ 
+         .HAVE__NSGETENVIRON = is_darwin,
+-        .HAVE_FD_CLOEXEC = modern_unix,
+-        .HAVE_FSEEKO = modern_unix,
+-        .HAVE_LANGINFO_H = modern_unix,
+-        .HAVE_NL_LANGINFO_CODESET = modern_unix,
++        .HAVE_FD_CLOEXEC = posix_like,
++        .HAVE_FSEEKO = posix_like,
++        .HAVE_LANGINFO_H = posix_like,
++        .HAVE_NL_LANGINFO_CODESET = posix_like,
+         .HAVE_NL_MSG_CAT_CNTR = t.isGnuLibC(),
+-        .HAVE_PWD_FUNCS = modern_unix,
+-        .HAVE_READLINK = modern_unix,
+-        .HAVE_STRNLEN = modern_unix,
+-        .HAVE_STRCASECMP = modern_unix,
+-        .HAVE_STRINGS_H = modern_unix,
+-        .HAVE_STRNCASECMP = modern_unix,
+-        .HAVE_STRPTIME = modern_unix,
++        .HAVE_PWD_FUNCS = posix_like,
++        .HAVE_READLINK = posix_like,
++        .HAVE_STRNLEN = posix_like,
++        .HAVE_STRCASECMP = posix_like,
++        .HAVE_STRINGS_H = posix_like,
++        .HAVE_STRNCASECMP = posix_like,
++        .HAVE_STRPTIME = posix_like,
+         .HAVE_XATTR = is_linux,
+         .HAVE_SYS_SDT_H = false,
+-        .HAVE_SYS_UTSNAME_H = modern_unix or is_wasm,
++        .HAVE_SYS_UTSNAME_H = posix_like or is_wasm,
+         .HAVE_SYS_WAIT_H = false, // unused
+-        .HAVE_TERMIOS_H = modern_unix,
++        .HAVE_TERMIOS_H = posix_like,
+         .HAVE_WORKING_LIBINTL = t.isGnuLibC(),
+-        .UNIX = modern_unix,
++        .UNIX = posix_like,
+         .CASE_INSENSITIVE_FILENAME = is_darwin or is_windows,
+-        .HAVE_SYS_UIO_H = modern_unix,
+-        .HAVE_READV = modern_unix,
++        .HAVE_SYS_UIO_H = posix_like,
++        .HAVE_READV = posix_like,
+         .HAVE_DIRFD_AND_FLOCK = modern_unix,
+         .HAVE_FORKPTY = modern_unix and !is_darwin, // also on Darwin but we lack the headers :(
+-        .HAVE_BE64TOH = modern_unix and !is_darwin,
++        .HAVE_BE64TOH = posix_like and !is_darwin,
+         .ORDER_BIG_ENDIAN = t.cpu.arch.endian() == .big,
+         .ENDIAN_INCLUDE_FILE = "endian.h",
+         .HAVE_EXECINFO_BACKTRACE = modern_unix and !t.isMuslLibC(),
+@@ -493,7 +512,8 @@
+     }) else b.addExecutable(.{ .name = "nvim", .root_module = nvim_mod });
+     nvim_exe.rdynamic = true; // -E
+     nvim_exe.link_gc_sections = false; // prevent linker from gc:ing exported symbols #40622
+-    if (emscripten_libc_path) |lp| nvim_exe.setLibCFile(lp);
++    if (target_libc_path) |lp| nvim_exe.setLibCFile(lp);
++    if (linker_script) |path| nvim_exe.setLinkerScript(.{ .cwd_relative = path });
+     if (is_wasm) nvim_exe.entry = .disabled;
+     if (is_wasm) nvim_exe.linker_allow_shlib_undefined = true;
+ 
+--- a/src/nvim/os/pty_proc_unix.c
++++ b/src/nvim/os/pty_proc_unix.c
+@@ -24,6 +24,8 @@
+ # include <sys/stream.h>
+ # include <sys/syscall.h>
+ # include <unistd.h>
++#elif defined(__QOS__)
++// QOS has no pseudo-terminals (nor fork): see below
+ #else
+ # include <pty.h>
+ #endif
+@@ -50,6 +52,79 @@
+ 
+ #include "os/pty_proc_unix.c.generated.h"
+ 
++#ifdef __QOS__
++
++// QOS has no pseudo-terminals and no fork, so no pty jobs (:terminal,
++// jobstart({pty: true})): spawning fails with UV_ENOSYS; the rest has
++// nothing to act on
++int pty_proc_spawn(PtyProc *ptyproc)
++  FUNC_ATTR_NONNULL_ALL
++{
++  ptyproc->tty_fd = -1;
++  return UV_ENOSYS;
++}
++
++const char *pty_proc_tty_name(PtyProc *ptyproc)
++{
++  (void)ptyproc;
++  return "";
++}
++
++void pty_proc_resize(PtyProc *ptyproc, uint16_t width, uint16_t height)
++  FUNC_ATTR_NONNULL_ALL
++{
++  ptyproc->width = width;
++  ptyproc->height = height;
++}
++
++void pty_proc_resume(PtyProc *ptyproc)
++  FUNC_ATTR_NONNULL_ALL
++{
++  (void)ptyproc;
++}
++
++void pty_proc_flush_master(PtyProc *ptyproc)
++  FUNC_ATTR_NONNULL_ALL
++{
++  (void)ptyproc;
++}
++
++void pty_proc_close(PtyProc *ptyproc)
++  FUNC_ATTR_NONNULL_ALL
++{
++  pty_proc_close_master(ptyproc);
++  Proc *proc = (Proc *)ptyproc;
++  if (proc->internal_close_cb) {
++    proc->internal_close_cb(proc);
++  }
++}
++
++void pty_proc_close_master(PtyProc *ptyproc)
++  FUNC_ATTR_NONNULL_ALL
++{
++  if (ptyproc->tty_fd >= 0) {
++    close(ptyproc->tty_fd);
++    ptyproc->tty_fd = -1;
++  }
++}
++
++void pty_proc_teardown(Loop *loop)
++{
++  uv_signal_stop(&loop->children_watcher);
++}
++
++PtyProc pty_proc_init(Loop *loop, void *data)
++{
++  PtyProc rv = { 0 };
++  rv.proc = proc_init(loop, kProcTypePty, data);
++  rv.width = 80;
++  rv.height = 24;
++  rv.tty_fd = -1;
++  return rv;
++}
++
++#else  // __QOS__
++
+ #if !defined(HAVE_FORKPTY) && !defined(__APPLE__)
+ 
+ // this header defines STR, just as nvim.h, but it is defined as ('S'<<8),
+@@ -462,3 +537,5 @@
+   rv.tty_fd = -1;
+   return rv;
+ }
++
++#endif  // __QOS__
