@@ -335,7 +335,9 @@ int lua_poke(lua_State *lua)
 }
 
 // Lua: qos.disk_read(disk, lba, count) -> the bytes, or nil;
-// qos.disk_write(disk, lba, bytes) -> ok; qos.disk_flush(disk) -> ok
+// qos.disk_write(disk, lba, bytes) -> ok; qos.disk_flush(disk) -> ok;
+// qos.disk_write_boot(disk, bytes) -> ok (512 bytes, flushed: a
+// stopgap for a partition table, tools/probe.py --data-partition)
 int lua_disk_read(lua_State *lua)
 {
 	std::string bytes(static_cast<std::size_t>(luaL_checkinteger(lua, 3)) * 512, '\0');
@@ -352,6 +354,14 @@ int lua_disk_write(lua_State *lua)
 	std::size_t length = 0;
 	const char *data = luaL_checklstring(lua, 3, &length);
 	lua_pushboolean(lua, probe::disk_write(checked_word(lua, 1), checked_word(lua, 2), std::span<const char>{data, length}));
+	return 1;
+}
+
+int lua_disk_write_boot(lua_State *lua)
+{
+	std::size_t length = 0;
+	const char *data = luaL_checklstring(lua, 2, &length);
+	lua_pushboolean(lua, probe::disk_write_boot(checked_word(lua, 1), std::span<const char>{data, length}));
 	return 1;
 }
 
@@ -469,6 +479,7 @@ constexpr luaL_Reg QOS_FUNCTIONS[] = {
 	{"poke", lua_poke},
 	{"disk_read", lua_disk_read},
 	{"disk_write", lua_disk_write},
+	{"disk_write_boot", lua_disk_write_boot},
 	{"disk_flush", lua_disk_flush},
 	{"restart_after_reply", lua_restart_after_reply},
 	{nullptr, nullptr},

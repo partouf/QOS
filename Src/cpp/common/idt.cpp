@@ -95,11 +95,14 @@ QOS_CALL void set_exception_hooks(const ExceptionHooks &hooks)
 QOS_C_CALL void isr_handler(const qos::idt::Frame *frame)
 {
 	const bool screen_taken = exception_hooks.take_screen != nullptr && exception_hooks.take_screen();
-	const auto attr = vga_attr;
-	vga_attr = ATTR_EXCEPTION;
+	// the newlines in the colour before: a scroll clears the new line in
+	// the colour set, and since a program's fault ends only the program,
+	// what is printed next goes there
 	if (vga_cursor % VGA_COLS != 0) {
 		vga_putchar('\n');
 	}
+	const auto attr = vga_attr;
+	vga_attr = ATTR_EXCEPTION;
 
 	vga_print("EXCEPTION "sv);
 	vga_printhex(frame->vector, 2);
@@ -122,8 +125,8 @@ QOS_C_CALL void isr_handler(const qos::idt::Frame *frame)
 	if (exception_hooks.note != nullptr) {
 		exception_hooks.note();
 	}
-	vga_putchar('\n');
 	vga_attr = attr;	// other processors may go on printing
+	vga_putchar('\n');
 	if (exception_hooks.release_screen != nullptr) {
 		exception_hooks.release_screen(screen_taken);
 	}

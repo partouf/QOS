@@ -51,6 +51,11 @@ std::uint32_t control(std::uint32_t number);
 // could be written at lba on disk: past every file system
 [[nodiscard]] bool disk_write(std::uint32_t disk, std::uint32_t lba, std::span<const char> data);
 
+// probe::disk_write_boot(disk, data) -> whether the 512 bytes of data
+// were written to sector 0 and flushed: a stopgap for writing a partition
+// table (ata::write_boot, tools/probe.py --data-partition)
+[[nodiscard]] bool disk_write_boot(std::uint32_t disk, std::span<const char> data);
+
 // probe::disk_flush(disk) -> whether the disk wrote its cache
 [[nodiscard]] bool disk_flush(std::uint32_t disk);
 

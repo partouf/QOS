@@ -63,6 +63,15 @@ std::uint32_t model(Disk disk, std::span<char> name);
 // (the boot sector) is refused. Modules only.
 [[nodiscard]] bool write(Disk disk, std::uint32_t lba, std::uint32_t count, std::span<const std::byte> data);
 
+// ata::write_boot(disk, data) -> whether the 512 bytes of data were
+// written to sector 0 (the boot code, the disk signature, the partition
+// table) and flushed. A stopgap for writing a partition table over the network
+// (probe::disk_write_boot, tools/probe.py --data-partition), until QOS
+// is updated per partition (Docs/PartitionedDisk.md): write() refuses
+// sector 0. The partitions found at the start stay as they were until the
+// machine restarts. Modules only.
+[[nodiscard]] bool write_boot(Disk disk, std::span<const std::byte> data);
+
 // ata::flush(disk) -> whether everything written to the disk so far is on
 // the medium: the cached sectors written back, in order, then the disk's
 // own cache flushed. Modules only.

@@ -31,8 +31,8 @@ the partition's start.
 | QKernel's `fs` | the boot file system is the ATA disk whose sector 0 holds one with `QKernel` | the partition starting at `BootInfo`'s first sector (through `ata`'s partitions), on the disk that has it |
 | `ata` | never writes sector 0 of a disk | also never the boot file system's own first sector (its boot sector) |
 
-Without a partition table (the images and the E-350 as they are now)
-everything works as before: the partition's start is 0.
+Without a partition table (the images as they are now) everything works
+as before: the partition's start is 0.
 
 ## The FAT32 partition
 
@@ -99,12 +99,21 @@ table has two entries:
 
 ## Getting the E-350 there
 
-Its SSD is one QOS volume from sector 0 today, with no partition table.
-Moving it means writing sector 0 (the MBR), which `ata` refuses, and the
-E-350 boots USB sticks only through UEFI, so no stick can do it either.
-It needs one deliberate way to write a disk's sector 0 from QOS: a
-separate `ata` export for it (modules only, through `probe`), used once
-by `probe.py` for the move, with the whole new disk image checked first.
+Done (2026-12-09): its SSD has the layout of `Output/disk.img`, QOS from
+sector 0 (entry 1, sectors 1-65535) and a 64MB FAT32 data partition from
+sector 65536 (entry 2), mounted at `data`. `ata`'s `write` refuses sector
+0, and the E-350 boots USB sticks only through UEFI, so it got a stopgap:
+`ata::write_boot(disk, data)` (modules only) writes sector 0 and
+flushes, reached through `probe::disk_write_boot` (groups 0 to 2) and
+`probed`'s `qos.disk_write_boot`. Two flashes, each small:
+`tools/probe.py 192.168.4.109 --flash Output/ports/e350.img --disk 4
+--model "OCZ VERTEX PLUS"` (QOS, about 11MB, as always), then
+`--data-partition DISK_IMAGE` with a disk image of `make_data_disk.sh`
+(`DISK=Output/ports/e350_disk.img FRESH=1`): only its second partition,
+without the zero sectors at its end (about 1MB), written and read back,
+then its sector 0 last, after checking the boot code is the disk's
+already, and a restart. Later `--flash`es keep the disk's signature and
+table.
 
 ## Open questions
 

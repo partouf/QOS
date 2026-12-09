@@ -167,6 +167,18 @@ bool write(const Disk disk, const std::uint64_t lba, const std::uint32_t count, 
 	return done;
 }
 
+bool write_boot(const Disk disk, const std::span<const std::byte> data)
+{
+	auto *found = detail::drive(disk);
+	if (found == nullptr || data.size() != 512) {
+		return false;
+	}
+	const bool done = detail::cache.write(*found, 0, 1, data.data()) && detail::cache.flush(*found);
+	static_cast<void>(events::publish(
+		events::Event{detail::topic, ata::SECTORS_WRITTEN, detail::number_of(disk), 0, {0, 1}}));
+	return done;
+}
+
 bool flush(const Disk disk)
 {
 	auto *found = detail::drive(disk);

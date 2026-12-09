@@ -24,6 +24,7 @@ std::string_view model(Disk disk);	// "" if there is none
 bool read(Disk disk, std::uint64_t lba, std::uint32_t count, std::span<std::byte> buffer);
 // Never the boot sector
 bool write(Disk disk, std::uint64_t lba, std::uint32_t count, std::span<const std::byte> data);
+bool write_boot(Disk disk, std::span<const std::byte> data);
 bool flush(Disk disk);
 
 // The disk's partition table, and partition index of it, as the

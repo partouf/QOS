@@ -83,6 +83,11 @@ bool probe::disk_write(const std::uint32_t disk, const std::uint32_t lba, const 
 	return count != 0 && ata::write(static_cast<ata::Disk>(disk), lba, count, std::as_bytes(data.first(count * detail::SECTOR_SIZE)));
 }
 
+bool probe::disk_write_boot(const std::uint32_t disk, const std::span<const char> data)
+{
+	return ata::write_boot(static_cast<ata::Disk>(disk), std::as_bytes(data));
+}
+
 bool probe::disk_flush(const std::uint32_t disk)
 {
 	return ata::flush(static_cast<ata::Disk>(disk));
@@ -105,6 +110,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<probe::memory_write>("memory_write", detail::DAEMONS_AND_UP),
 	qos::module_api::export_function<probe::disk_read>("disk_read", detail::DAEMONS_AND_UP),
 	qos::module_api::export_function<probe::disk_write>("disk_write", detail::DAEMONS_AND_UP),
+	qos::module_api::export_function<probe::disk_write_boot>("disk_write_boot", detail::DAEMONS_AND_UP),
 	qos::module_api::export_function<probe::disk_flush>("disk_flush", detail::DAEMONS_AND_UP),
 	qos::module_api::export_function<probe::restart>("restart", detail::DAEMONS_AND_UP),
 };

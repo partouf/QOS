@@ -87,6 +87,11 @@ bool ata::read_partition(const Disk disk, const std::uint32_t index, const std::
 	return disks::read_partition(disk, index, detail::joined(lba_low, lba_high), count, buffer);
 }
 
+bool ata::write_boot(const Disk disk, const std::span<const std::byte> data)
+{
+	return disks::write_boot(disk, data);
+}
+
 bool ata::write_partition(const Disk disk, const std::uint32_t index, const std::uint32_t lba_low,
 	const std::uint32_t lba_high, const std::uint32_t count, const std::span<const std::byte> data)
 {
@@ -100,6 +105,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<ata::model>("model"),
 	qos::module_api::export_function<ata::read>("read", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<ata::write>("write", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<ata::write_boot>("write_boot", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<ata::flush>("flush", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<static_cast<bool (*)(Disk, std::span<char>)>(ata::table)>("table"),
 	qos::module_api::export_function<static_cast<bool (*)(Disk, std::uint32_t, std::span<char>)>(ata::partition)>(
