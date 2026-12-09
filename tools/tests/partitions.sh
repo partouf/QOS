@@ -115,6 +115,12 @@ cp "$DIR/gpt.img" "$DIR/stale_gpt.img"
 put stale_gpt 0 "$DIR/plain_mbr.img"
 check stale_gpt "$(sfdisk_json plain_mbr)" 0
 
+# A QOS disk as tools/make_data_disk.sh makes it: QOS's boot code in sector
+# 0 with the disk's MBR (entry 1 QOS from sector 1, active, 0x7F; entry 2
+# the FAT32 data partition)
+DISK="$DIR/data.img" FRESH=1 DATA_MB=40 tools/make_data_disk.sh > /dev/null
+check data "$(sfdisk_json data)" 0
+
 # No table: a FAT file system from sector 0, the QOS boot disk (55 AA, empty
 # entries), zeros
 rm -f "$DIR/fat.img"

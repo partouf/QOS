@@ -1,0 +1,59 @@
+#!/bin/sh
+# Make Output/disk.img (Docs/PartitionedDisk.md): QOS's image from sector 0
+# as it is (Output/qos.img: its boot sector, its file system), and past
+# what the QOS file system reaches (its sector numbers are 16 bits: from
+# sector 65536, 32MB) a FAT32 partition of DATA_MB megabytes (default 64),
+# which the module fs mounts at data for every program. Sector 0 has an
+# MBR's layout (Src/boot.asm): QOS's boot code, then this disk's
+# signature (random, kept from then on) and its partition table: entry 1
+# QOS's file system (active, type 0x7F, sectors 1-65535: all it can
+# reach; QOS still boots from sector 0, the entry tells other tools the
+# space is taken), entry 2 the FAT32 data partition.
+#
+# Made once, with a file hello.txt on the data partition. After that only
+# the QOS part is written again, so the data stays: run it after every
+# build (./compile.sh or ./build.sh), then IMG=Output/disk.img ./run.sh.
+# FRESH=1 makes the data partition anew; DISK=path for another file.
+# Needs mkfs.fat (dosfstools) and mtools.
+set -e
+cd "$(dirname "$0")/.."
+DISK=${DISK:-Output/disk.img}
+DATA_MB=${DATA_MB:-64}
+START=65536	# the first sector past the QOS file system's reach
+MKFS_FAT=${MKFS_FAT:-$(command -v mkfs.fat || echo /usr/sbin/mkfs.fat)}
+export MTOOLS_SKIP_CHECK=1	# the image has no real geometry
+
+image_sectors=$(( $(stat -c %s Output/qos.img) / 512 ))
+if [ "$image_sectors" -gt "$START" ]; then
+	echo "make_data_disk: Output/qos.img ($image_sectors sectors) is bigger than the QOS file system's reach" >&2
+	exit 1
+fi
+if [ ! -f "$DISK" ] || [ -n "$FRESH" ]; then
+	: > "$DISK"
+	truncate -s $((START / 2048 + DATA_MB))M "$DISK"
+	"$MKFS_FAT" -F 32 -s 1 -n QOSDATA --offset "$START" "$DISK" $((DATA_MB * 1024)) > /dev/null
+	echo "Hello from the data partition" > Output/data_hello.txt
+	mcopy -i "$DISK@@$((START * 512))" Output/data_hello.txt ::hello.txt
+	rm Output/data_hello.txt
+	echo "make_data_disk: $DISK made: QOS, and a ${DATA_MB}MB FAT32 data partition from sector $START"
+fi
+# The disk's signature before the image's empty one replaces it
+signature=$(od -A n -t x4 -j 440 -N 4 "$DISK" | tr -d ' ')
+dd if=Output/qos.img of="$DISK" conv=notrunc status=none
+# Signature and entries (the image leaves them empty). CHS fields "past
+# 1024 cylinders": LBA only.
+python3 -I - "$DISK" "$signature" "$START" $((DATA_MB * 2048)) <<'PYTHON'
+import os, struct, sys
+path, signature, start, sectors = sys.argv[1], int(sys.argv[2], 16), int(sys.argv[3]), int(sys.argv[4])
+if signature == 0:
+    signature = struct.unpack("<I", os.urandom(4))[0] or 1
+def entry(status, kind, first, count):
+    return bytes([status, 0xFE, 0xFF, 0xFF, kind, 0xFE, 0xFF, 0xFF]) + struct.pack("<II", first, count)
+with open(path, "r+b") as disk:
+    disk.seek(440)
+    disk.write(struct.pack("<IH", signature, 0))
+    disk.write(entry(0x80, 0x7F, 1, start - 1))	# QOS: active, an experimental OS's type
+    disk.write(entry(0x00, 0x0C, start, sectors))	# the data: FAT32 with LBA
+    disk.write(bytes(32))
+PYTHON
+echo "make_data_disk: $DISK has QOS from Output/qos.img"

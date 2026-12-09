@@ -34,8 +34,18 @@ struct Mount {
 	std::string_view point_view() const { return {point, point_length}; }
 };
 
-constinit qos::SpinLock table_lock;
+// A mount of every program (mount_for_everyone)
+struct EveryonesMount {
+	layers::Layer *layer = nullptr;	// nullptr: a free slot
+	std::uint32_t point_length = 0;
+	char point[POINT_LIMIT] = {};
+
+	std::string_view point_view() const { return {point, point_length}; }
+};
+
+constinit qos::SpinLock table_lock;	// table and everyones
 constinit Mount table[SLOTS];
+constinit EveryonesMount everyones[FOR_EVERYONE];
 constinit std::atomic<std::uint32_t> mounted{0};
 
 constinit qos::SpinLock mailbox_lock;
@@ -116,17 +126,47 @@ namespace fs::mounts {
 
 std::optional<Found> find(const std::uint32_t program, const std::string_view path)
 {
-	if (detail::mounted.load(std::memory_order_relaxed) == 0 || program == programs::NONE) {
+	if (detail::mounted.load(std::memory_order_relaxed) == 0) {
 		return std::nullopt;
 	}
 	const qos::SpinLock::Hold hold{detail::table_lock};
+	std::string_view relative;
 	for (const auto &mount : detail::table) {
-		std::string_view relative;
-		if (mount.program == program && detail::is_under(path, mount.point_view(), relative)) {
+		if (mount.program == program && program != programs::NONE && detail::is_under(path, mount.point_view(), relative)) {
+			return Found{mount.layer, relative};
+		}
+	}
+	for (const auto &mount : detail::everyones) {
+		if (mount.layer != nullptr && detail::is_under(path, mount.point_view(), relative)) {
 			return Found{mount.layer, relative};
 		}
 	}
 	return std::nullopt;
+}
+
+bool mount_for_everyone(const std::string_view point, layers::Layer &layer)
+{
+	if (!detail::is_point(point)) {
+		return false;
+	}
+	const qos::SpinLock::Hold hold{detail::table_lock};
+	detail::EveryonesMount *free = nullptr;
+	for (auto &mount : detail::everyones) {
+		if (mount.layer != nullptr && mount.point_view() == point) {
+			return false;
+		}
+		if (mount.layer == nullptr && free == nullptr) {
+			free = &mount;
+		}
+	}
+	if (free == nullptr) {
+		return false;
+	}
+	free->layer = &layer;
+	free->point_length = static_cast<std::uint32_t>(point.size());
+	memcpy(free->point, point.data(), point.size());
+	detail::mounted.fetch_add(1, std::memory_order_relaxed);
+	return true;
 }
 
 bool mount(const std::uint32_t program, const std::string_view point, const fs::Layer kind)
@@ -139,6 +179,11 @@ bool mount(const std::uint32_t program, const std::string_view point, const fs::
 		const qos::SpinLock::Hold hold{detail::table_lock};
 		std::uint32_t mine = 0;
 		detail::Mount *free = nullptr;
+		for (const auto &mount : detail::everyones) {
+			if (mount.layer != nullptr && mount.point_view() == point) {
+				return false;	// every program's
+			}
+		}
 		for (auto &mount : detail::table) {
 			if (mount.program == program) {
 				if (mount.point_view() == point || mount.kind == kind) {
@@ -197,13 +242,19 @@ bool unmount(const std::uint32_t program, const std::string_view point)
 
 bool point_entry(const std::uint32_t program, const std::uint32_t index, Entry &entry)
 {
-	if (detail::mounted.load(std::memory_order_relaxed) == 0 || program == programs::NONE) {
+	if (detail::mounted.load(std::memory_order_relaxed) == 0) {
 		return false;
 	}
 	const qos::SpinLock::Hold hold{detail::table_lock};
 	std::uint32_t seen = 0;
 	for (const auto &mount : detail::table) {
-		if (mount.program == program && seen++ == index) {
+		if (mount.program == program && program != programs::NONE && seen++ == index) {
+			entry = layers::entry_named(mount.point_view(), Type::DIRECTORY, NO_SIZE);
+			return true;
+		}
+	}
+	for (const auto &mount : detail::everyones) {
+		if (mount.layer != nullptr && seen++ == index) {
 			entry = layers::entry_named(mount.point_view(), Type::DIRECTORY, NO_SIZE);
 			return true;
 		}

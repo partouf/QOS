@@ -174,5 +174,18 @@ LOADCOREJUMP:
 ;------------------------
 
 
-times 510-($-$$)	DB 0
+; Sector 0 has an MBR's layout (Docs/PartitionedDisk.md): this code in
+; bytes 0-439 (NASM fails with a negative count if it grows past them),
+; the disk signature (440-443), 0 (444-445), the partition table (446-509:
+; four entries of 16 bytes), 0x55AA. The image leaves the signature and the
+; table empty: they belong to a disk, written when one is made
+; (tools/make_data_disk.sh: QOS's file system as entry 1, active, type
+; 0x7F, sectors 1-65535, its whole reach; a FAT32 data partition after
+; it), and updates of QOS keep them (tools/probe.py --flash writes from
+; sector 1). The boot itself doesn't read the table: QOS's file system
+; starts at sector 0, as always. Src/boot_legacy.asm is the layout before.
+times 440-($-$$)	DB 0
+DD 0			; the disk signature: the disk's
+DW 0
+times 64	DB 0	; the partition table: the disk's
 DW 0xAA55

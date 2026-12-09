@@ -18,6 +18,7 @@ namespace fs::mounts {
 constexpr std::uint32_t PER_PROGRAM = 8;	// mount points of one program
 constexpr std::uint32_t SLOTS = 256;		// of all programs together
 constexpr std::uint32_t POINT_LIMIT = 15;	// bytes of a mount point's name
+constexpr std::uint32_t FOR_EVERYONE = 4;	// mount points of every program
 
 // A path under one of the program's mount points: its layer, and the path
 // relative to the point (a part of the path given: "" for the point itself)
@@ -26,8 +27,15 @@ struct Found {
 	std::string_view relative;
 };
 
-// The program's mount that path is under (the point itself or below it)
+// The program's mount that path is under (the point itself or below it):
+// its own first, then the ones of every program (also for programs::NONE,
+// the kernel and modules)
 std::optional<Found> find(std::uint32_t program, std::string_view path);
+
+// layer at point for every program, from now on (fs's init: the data
+// partition); false if the point is taken or there are FOR_EVERYONE. A
+// program can neither unmount it nor mount another layer there.
+bool mount_for_everyone(std::string_view point, layers::Layer &layer);
 
 // A path under one of the calling program's mount points: also the program
 struct Mounted {
@@ -46,7 +54,8 @@ bool mount(std::uint32_t program, std::string_view point, fs::Layer layer);
 bool unmount(std::uint32_t program, std::string_view point);
 
 // The program's mount point index (from 0), as a directory entry for the
-// root's listing; false past the last
+// root's listing: its own, then the ones of every program; false past the
+// last
 bool point_entry(std::uint32_t program, std::uint32_t index, Entry &entry);
 
 // The mounts of programs that ended forgotten (called at every export)

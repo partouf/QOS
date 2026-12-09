@@ -86,6 +86,31 @@ bool remove(std::string_view path);
 // Entry::flags
 constexpr std::uint32_t EXECUTABLE = 1u << 0;	// a program that may be run
 
+// Where the root's file system is (fs::root)
+enum class RootKind : std::uint32_t {
+	QOS_DISK = 0,	// the QOS file system on an ATA disk
+	QOS_MEMORY = 1,	// the QOS file system of a boot disk in memory (memdisk): no ATA disk
+	FAT_DISK = 2,	// a FAT volume on another ATA disk, serving every path (the test mode, Docs/Fat32.md)
+};
+
+struct Root {
+	RootKind kind;
+	std::uint32_t disk;		// the module ata's number of its disk (not for QOS_MEMORY)
+	std::uint32_t first_sector;	// on that disk
+	std::uint32_t sectors;		// how far it reaches from there: the QOS format at most 65536
+};
+static_assert(sizeof(Root) == 16);
+
+// fs::root(out) -> where the root's file system is, out exactly
+// sizeof(Root) bytes: a partition that overlaps its sectors on its disk
+// holds the root (test/partitions marks it). Call the overload below.
+[[nodiscard]] bool root(std::span<char> out);
+
+[[nodiscard]] inline bool root(Root &root)
+{
+	return fs::root(std::span<char>{reinterpret_cast<char *>(&root), sizeof(root)});
+}
+
 // fs::set_flags(path, flags) -> whether the file at path (not a directory)
 // now has these Entry::flags (only EXECUTABLE: other bits are refused), as
 // chmod sets permissions: a program written to the disk becomes one that

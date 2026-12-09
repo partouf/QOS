@@ -6,8 +6,9 @@
 
 #include "block_devices.h"
 #include "call_log.h"
-#include "fat16.h"
-#include "fat32.h"
+#include "fat_files.h"
+#include "fat_layer.h"
+#include "mounts.h"
 #include "layer.h"
 
 #include "qos/text_line.h"
@@ -26,14 +27,23 @@ namespace fs::disk::detail {
 
 block_devices::AtaBlocks boot_blocks;	// constant-initialised
 block_devices::RamBlocks ram_blocks;	// constant-initialised
-block_devices::AtaBlocks fat_blocks;
-constinit fat16::Volume fat16_volume;
-constinit fat32::Volume fat32_volume;
-fat::Volume *fat_volume = nullptr;	// one of the two, or none
+// The test mode (Docs/Fat32.md): a FAT volume on another disk serving
+// every path instead of the QOS file system
+constinit fat_files::OpenedVolume test_volume;
+fat::Volume *fat_volume = nullptr;	// test_volume's, or none
+// The data partition (Docs/PartitionedDisk.md): FAT on the boot disk past
+// the QOS file system, mounted at DATA_POINT for every program
+constinit fat_files::OpenedVolume data_volume;
+constexpr std::string_view DATA_POINT = "data";
 // The QosFs, made by attach() (its constructor isn't constexpr: nothing
 // runs global constructors in a module)
 alignas(qos::storage::QosFs) unsigned char qos_fs_storage[sizeof(qos::storage::QosFs)];
 qos::storage::QosFs *qos_fs;
+
+// Where the QOS file system is: on boot_disk (from sector 0), or in memory
+ata::Disk boot_disk{};
+std::uint32_t boot_disk_sectors = 0;
+bool is_in_memory = false;
 
 // fs's mailbox, subscribed to ata::TOPIC for the disk (events::NONE: none)
 std::uint32_t mailbox = events::NONE;
@@ -48,32 +58,42 @@ void take_events()
 	}
 }
 
-// A FAT volume (FAT16 or FAT32) at first_sector of disk, at most sectors
-// long; if there is one, it is fat_volume from now on, with one line
-// about it: "fs: files from FAT32 on disk 5, partition at sector 2048,
-// label SIXHUNDREDM, 157059 clusters of 4096 bytes"
+// A FAT volume at first_sector of disk, at most sectors long, as the
+// test mode's: every path from now on
 bool open_fat_volume(const ata::Disk disk, const std::uint32_t first_sector, const std::uint32_t sectors)
 {
-	fat_blocks.attach(disk, ata::sectors(disk));
-	fat::Volume *opened = nullptr;
-	if (fat16_volume.open(fat_blocks, first_sector, sectors) == fat::Refusal::NONE) {
-		opened = &fat16_volume;
-	} else if (fat32_volume.open(fat_blocks, first_sector, sectors) == fat::Refusal::NONE) {
-		opened = &fat32_volume;
-	}
-	if (opened == nullptr) {
+	if (!test_volume.open(disk, first_sector, sectors)) {
 		return false;
 	}
-	fat_volume = opened;
-	qos::TextLine line;
-	line.add("fs: files from ").add(opened->kind()).add(" on disk ").add_number(static_cast<std::uint32_t>(disk));
-	if (first_sector != 0) {
-		line.add(", partition at sector ").add_number(first_sector);
-	}
-	line.add(", label ").add(opened->label()).add(", ").add_number(opened->cluster_count()).add(" clusters of ");
-	line.add_number(opened->cluster_bytes()).add(" bytes\n");
-	debug::print(line.view());
+	fat_volume = test_volume.volume();
+	fat_files::print_opened("files from ", disk, *fat_volume);
 	return true;
+}
+
+// The data partition: the first FAT partition of the boot disk that starts
+// past what the QOS file system can reach (its sector numbers are 16 bits),
+// mounted at DATA_POINT for every program; none is fine too
+void mount_data_partition(const ata::Disk boot_disk)
+{
+	ata::Table table;
+	if (!ata::table(boot_disk, table) || table.scheme == ata::Scheme::NONE) {
+		return;
+	}
+	for (std::uint32_t index = 0; index < table.count; ++index) {
+		ata::Partition partition;
+		if (!ata::partition(boot_disk, index, partition) || partition.first_sector <= qos::storage::fs::MAX_SECTOR
+			|| partition.first_sector + partition.sectors > 0xFFFFFFFFu) {
+			continue;	// within the QOS file system's reach, or past what fs reaches (ata::read)
+		}
+		if (!data_volume.open(boot_disk, static_cast<std::uint32_t>(partition.first_sector),
+				static_cast<std::uint32_t>(partition.sectors))) {
+			continue;
+		}
+		if (mounts::mount_for_everyone(DATA_POINT, layers::fat_layer(*data_volume.volume()))) {
+			fat_files::print_opened("data: ", boot_disk, *data_volume.volume());
+		}
+		return;
+	}
 }
 
 // The first FAT volume on another disk than the boot disk, from now on the
@@ -118,35 +138,6 @@ bool is_boot_disk(const ata::Disk disk, const std::uint32_t sectors)
 	return qos_fs->open("QKernel", kernel);
 }
 
-// A FAT entry as an fs::Entry. FAT has no "executable": every file is
-// (as Linux shows FAT files by default); the program loader checks it.
-Entry entry_of(const fat::Found &found)
-{
-	if (found.is_directory()) {
-		return layers::entry_named(found.name_view(), Type::DIRECTORY, NO_SIZE);
-	}
-	auto result = layers::entry_named(found.name_view(), Type::REGULAR, found.entry.size);
-	result.flags = EXECUTABLE;
-	return result;
-}
-
-bool fat_status(const std::string_view path, Entry &result)
-{
-	fat::Found found;
-	bool is_root = false;
-	if (!fat_volume->lookup(path, found, is_root)) {
-		return false;
-	}
-	if (is_root) {
-		result = Entry{};
-		result.type = Type::DIRECTORY;
-		result.size = NO_SIZE;
-		return true;
-	}
-	result = entry_of(found);
-	return true;
-}
-
 bool qos_fs_status(const std::string_view path, Entry &result)
 {
 	qos::storage::FileSystem::File file;
@@ -158,30 +149,6 @@ bool qos_fs_status(const std::string_view path, Entry &result)
 	} else {
 		return false;
 	}
-	return true;
-}
-
-// The first cluster of the directory at path (fat::ROOT for ""); false
-// if it isn't one
-bool fat_directory(const std::string_view path, std::uint32_t &directory)
-{
-	fat::Found found;
-	bool is_root = false;
-	if (!fat_volume->lookup(path, found, is_root) || (!is_root && !found.is_directory())) {
-		return false;
-	}
-	directory = is_root ? fat::ROOT : found.first_cluster();
-	return true;
-}
-
-bool fat_entry(const std::string_view directory, const std::uint32_t index, Entry &result)
-{
-	std::uint32_t cluster;
-	fat::Found found;
-	if (!fat_directory(directory, cluster) || !fat_volume->entry(cluster, index, found)) {
-		return false;
-	}
-	result = entry_of(found);
 	return true;
 }
 
@@ -223,6 +190,8 @@ bool attach(const qos::module_api::Environment &environment)
 	if (environment.ram_disk != nullptr) {
 		detail::ram_blocks.attach(environment.ram_disk, environment.ram_disk_sectors);
 		detail::qos_fs = new (detail::qos_fs_storage) qos::storage::QosFs{detail::ram_blocks};
+		detail::is_in_memory = true;
+		detail::boot_disk_sectors = environment.ram_disk_sectors;
 		debug::print("fs: files from the boot disk in memory\n");
 		return true;
 	}
@@ -230,11 +199,14 @@ bool attach(const qos::module_api::Environment &environment)
 		const auto disk = static_cast<ata::Disk>(number);
 		const auto sectors = ata::sectors(disk);
 		if (sectors != 0 && detail::is_boot_disk(disk, sectors)) {
+			detail::boot_disk = disk;
+			detail::boot_disk_sectors = sectors;
 			detail::mailbox = events::new_mailbox();
 			if (detail::mailbox == events::NONE
 				|| events::subscribe(detail::mailbox, events::find_topic(ata::TOPIC), number) == events::NONE) {
 				return false;
 			}
+			detail::mount_data_partition(disk);
 			detail::find_fat_volume(disk);
 			return true;
 		}
@@ -242,9 +214,24 @@ bool attach(const qos::module_api::Environment &environment)
 	return false;	// no disk: nothing to serve
 }
 
+Root root()
+{
+	constexpr std::uint32_t QOS_REACH = qos::storage::fs::MAX_SECTOR + 1;	// sector numbers are 16 bits
+	if (detail::fat_volume != nullptr) {
+		return Root{RootKind::FAT_DISK, static_cast<std::uint32_t>(detail::test_volume.disk()),
+			detail::fat_volume->first_sector(), detail::test_volume.sectors()};
+	}
+	const auto sectors = detail::boot_disk_sectors < QOS_REACH ? detail::boot_disk_sectors : QOS_REACH;
+	if (detail::is_in_memory) {
+		return Root{RootKind::QOS_MEMORY, 0, 0, sectors};
+	}
+	return Root{RootKind::QOS_DISK, static_cast<std::uint32_t>(detail::boot_disk), 0, sectors};
+}
+
 bool status(const std::string_view path, Entry &result)
 {
-	return detail::fat_volume != nullptr ? detail::fat_status(path, result) : detail::qos_fs_status(path, result);
+	return detail::fat_volume != nullptr ? fat_files::status(*detail::fat_volume, path, result)
+		: detail::qos_fs_status(path, result);
 }
 
 std::uint32_t size(const std::string_view path)
@@ -257,13 +244,7 @@ std::uint32_t read(const std::string_view path, const std::uint32_t offset, cons
 {
 	std::uint32_t done = 0;
 	if (detail::fat_volume != nullptr) {
-		fat::Found found;
-		bool is_root = false;
-		if (!detail::fat_volume->lookup(path, found, is_root) || is_root || found.is_directory()
-			|| !detail::fat_volume->read(found.entry, offset, buffer.data(), buffer.size(), done)) {
-			return NO_SIZE;
-		}
-		return done;
+		return fat_files::read(*detail::fat_volume, path, offset, buffer);
 	}
 	// a line before (the disk commands it causes follow it) and one after
 	qos::TextLine request;
@@ -284,7 +265,7 @@ std::uint32_t write(const std::string_view path, const std::uint32_t offset, con
 {
 	std::uint32_t done = 0;
 	if (detail::fat_volume != nullptr) {
-		return detail::fat_volume->write(path, offset, data.data(), data.size(), done) ? done : NO_SIZE;
+		return fat_files::write(*detail::fat_volume, path, offset, data);
 	}
 	// a line before (the disk commands it causes follow it) and one after
 	qos::TextLine request;
@@ -335,7 +316,7 @@ bool set_flags(const std::string_view path, const std::uint32_t flags)
 
 bool entry(const std::string_view directory, const std::uint32_t index, Entry &result)
 {
-	return detail::fat_volume != nullptr ? detail::fat_entry(directory, index, result)
+	return detail::fat_volume != nullptr ? fat_files::entry(*detail::fat_volume, directory, index, result)
 		: detail::qos_fs_entry(directory, index, result);
 }
 

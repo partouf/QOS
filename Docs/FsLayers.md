@@ -78,6 +78,19 @@ two are added, `mount` and `unmount`.
 
 ## Layers
 
+### FAT, mounted for every program (`data`)
+
+Not a layer a program mounts: `fs` mounts it itself at boot, at `data`,
+for every program and for the kernel and modules too
+(`mounts::mount_for_everyone`, at most `FOR_EVERYONE` such points; a
+program can't unmount it or mount another layer there; the root lists it
+after the program's own points). It serves the boot disk's data
+partition, the first FAT partition past the QOS file system's reach
+(`fat_layer.cpp` on `fat_files.cpp`, `Docs/PartitionedDisk.md`): the
+same files for every program, kept on the disk. FAT keeps no
+"executable": every file counts as one, so `fs::set_flags` succeeds there
+only for `EXECUTABLE`.
+
 ### Memory (`Layer::MEMORY`, milestone 1)
 
 Files in memory, private to the program: what it writes there is gone when

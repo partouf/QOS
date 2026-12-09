@@ -45,9 +45,12 @@ end
 local _, model = qos.call(export_named("_ZN3ata5model"), disk, qos.out(64))
 model = model:gsub("%%z.*", "")
 assert(model:find(expected_model, 1, true), "disk " .. disk .. " is '" .. model .. "', not " .. expected_model)
--- ata never writes sector 0 (the boot sector): it must be the same already
-assert(qos.disk_read(disk, 0, 1) == image:sub(1, 512),
-	"the boot sector differs from the disk's (ata never writes sector 0): nothing written, use the stick")
+-- ata never writes sector 0: its boot code (bytes 0-439) and 55 AA must be
+-- the same already; the disk signature and the partition table (440-509)
+-- are the disk's and stay
+local sector_0 = qos.disk_read(disk, 0, 1)
+assert(sector_0:sub(1, 440) == image:sub(1, 440) and sector_0:sub(511, 512) == image:sub(511, 512),
+	"the boot code differs from the disk's (ata never writes sector 0): nothing written")
 local sectors = #image // 512
 local step = %d
 for first = 1, sectors - 1, step do

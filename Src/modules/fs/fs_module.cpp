@@ -30,14 +30,15 @@ std::uint32_t init(const qos::module_api::Environment &environment)
 	return disk::attach(environment) ? 0 : 1;
 }
 
-// An Entry into a program's buffer (which need not be aligned); false if
-// the buffer isn't one Entry
-bool put_entry(const Entry &entry, const std::span<char> out)
+// A struct into a program's buffer (which need not be aligned); false if
+// the buffer isn't one
+template <typename Struct>
+bool put(const Struct &value, const std::span<char> out)
 {
-	if (out.size() != sizeof(Entry)) {
+	if (out.size() != sizeof(Struct)) {
 		return false;
 	}
-	memcpy(out.data(), &entry, sizeof(entry));
+	memcpy(out.data(), &value, sizeof(value));
 	return true;
 }
 } // namespace fs::detail
@@ -66,7 +67,7 @@ bool fs::status(const std::string_view path, const std::span<char> out)
 	} else if (!disk::status(path, result)) {
 		return false;
 	}
-	return detail::put_entry(result, out);
+	return detail::put(result, out);
 }
 
 std::uint32_t fs::size(const std::string_view path)
@@ -130,10 +131,10 @@ bool fs::entry(const std::string_view directory, const std::uint32_t index, cons
 	Entry result{};
 	if (const auto mounted = mounts::of_caller(directory)) {
 		return mounted->layer->entry(mounted->program, mounted->relative, index, result)
-			&& detail::put_entry(result, out);
+			&& detail::put(result, out);
 	}
 	if (disk::entry(directory, index, result)) {
-		return detail::put_entry(result, out);
+		return detail::put(result, out);
 	}
 	if (!directory.empty()) {
 		return false;
@@ -143,7 +144,7 @@ bool fs::entry(const std::string_view directory, const std::uint32_t index, cons
 		++disk_entries;
 	}
 	return index >= disk_entries && mounts::point_entry(programs::current(), index - disk_entries, result)
-		&& detail::put_entry(result, out);
+		&& detail::put(result, out);
 }
 
 bool fs::set_flags(const std::string_view path, const std::uint32_t flags)
@@ -157,6 +158,11 @@ bool fs::set_flags(const std::string_view path, const std::uint32_t flags)
 			&& entry.flags == flags;
 	}
 	return disk::set_flags(path, flags);
+}
+
+bool fs::root(const std::span<char> out)
+{
+	return detail::put(disk::root(), out);
 }
 
 bool fs::mount(const std::string_view point, const std::uint32_t layer)
@@ -195,6 +201,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<fs::remove>("remove"),
 	qos::module_api::export_function<fs::rename>("rename"),
 	qos::module_api::export_function<fs::set_flags>("set_flags"),
+	qos::module_api::export_function<static_cast<bool (*)(std::span<char>)>(fs::root)>("root"),
 	qos::module_api::export_function<static_cast<bool (*)(std::string_view, std::uint32_t)>(fs::mount)>("mount"),
 	qos::module_api::export_function<fs::unmount>("unmount"),
 	qos::module_api::export_function<fs::target>("target"),

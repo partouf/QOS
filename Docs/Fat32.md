@@ -45,6 +45,6 @@ Writing goes through `fs`'s flushes (two per growing `fs::write`, `Modules.md`) 
 
 ## Not yet
 
-- Serving FAT next to the QOS volume instead of instead of it, and naming volumes: a decision still open (`Docs/Partitions.md`). Until then a FAT32 partition on another disk (a copy of a real one included) replaces QOS's files, and QOS can only boot from it if it holds `mods/`.
+- Serving FAT next to the QOS volume: done for the boot disk's data partition, mounted at `data` (`Docs/PartitionedDisk.md`); the test mode (a FAT disk serving every path instead of the QOS volume) stays for these images. Naming more volumes: still open (`Docs/Partitions.md`). Until then a FAT32 partition on another disk (a copy of a real one included) replaces QOS's files, and QOS can only boot from it if it holds `mods/`.
 - Keeping FSInfo's free count right instead of setting it to unknown (counting the free clusters when opening, and writing FSInfo with every change: one more sector per allocation).
 - Writing long names, directories (`mkdir`), times; the backup boot sector is never written (nothing changes the boot sector).

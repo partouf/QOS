@@ -1,8 +1,11 @@
 // partitions: every disk the module ata has and its partition table (MBR,
 // GPT or none), a line per partition: its number, first sector, size, and
 // type (by name where known), GPT names and GUIDs. "partitions -v" adds
-// each partition's unique GUID and GPT attributes. Exits with 0.
+// each partition's unique GUID and GPT attributes. The partition that holds
+// the root's file system (fs::root: it overlaps its sectors) is marked
+// "holds the root". Exits with 0.
 #include "qos/modules/ata.h"
+#include "qos/modules/fs.h"
 #include "qos/runtime/print.h"
 #include "qos/runtime/program.h"
 
@@ -21,7 +24,7 @@ struct MbrType {
 
 constexpr MbrType MBR_TYPES[] = {
 	{0x01, "FAT12"}, {0x04, "FAT16 (< 32MB)"}, {0x06, "FAT16"}, {0x07, "NTFS/exFAT"}, {0x0B, "FAT32 (CHS)"},
-	{0x0C, "FAT32 (LBA)"}, {0x0E, "FAT16 (LBA)"}, {0x27, "Windows recovery (hidden)"}, {0x82, "Linux swap"}, {0x83, "Linux"}, {0x8E, "Linux LVM"},
+	{0x0C, "FAT32 (LBA)"}, {0x0E, "FAT16 (LBA)"}, {0x27, "Windows recovery (hidden)"}, {0x7F, "QOS"}, {0x82, "Linux swap"}, {0x83, "Linux"}, {0x8E, "Linux LVM"},
 	{0xEF, "EFI system"}, {0xFD, "Linux RAID"},
 };
 
@@ -94,7 +97,16 @@ void print_flags(const std::uint32_t flags)
 	}
 }
 
-void print_partition(const ata::Table &table, const ata::Partition &partition, const bool is_verbose)
+// Whether partition, on disk number, overlaps the root's file system
+bool holds_root(const std::uint32_t disk, const ata::Partition &partition, const fs::Root *root)
+{
+	return root != nullptr && root->kind != fs::RootKind::QOS_MEMORY && root->disk == disk
+		&& partition.first_sector < std::uint64_t{root->first_sector} + root->sectors
+		&& root->first_sector < partition.first_sector + partition.sectors;
+}
+
+void print_partition(const ata::Table &table, const ata::Partition &partition, const bool is_verbose,
+	const bool is_root)
 {
 	qos::runtime::print("  {:3} start {:10} size {:10} (", partition.number, partition.first_sector, partition.sectors);
 	print_size(partition.sectors);
@@ -119,6 +131,9 @@ void print_partition(const ata::Table &table, const ata::Partition &partition, c
 			qos::runtime::print(", logical");
 		}
 	}
+	if (is_root) {
+		qos::runtime::print(", holds the root");
+	}
 	qos::runtime::print("\n");
 }
 
@@ -128,6 +143,8 @@ int main()
 {
 	namespace detail = partitions::detail;
 	const bool is_verbose = std::ranges::contains(qos::runtime::arguments(), "-v"sv);
+	fs::Root root_found{};
+	const fs::Root *root = fs::root(root_found) ? &root_found : nullptr;
 	std::uint32_t disks = 0;
 	for (std::uint32_t number = 0; number < ata::DISKS; ++number) {
 		const auto disk = static_cast<ata::Disk>(number);
@@ -155,7 +172,7 @@ int main()
 		for (std::uint32_t index = 0; index < table.count; ++index) {
 			ata::Partition partition;
 			if (ata::partition(disk, index, partition)) {
-				detail::print_partition(table, partition, is_verbose);
+				detail::print_partition(table, partition, is_verbose, detail::holds_root(number, partition, root));
 			}
 		}
 	}

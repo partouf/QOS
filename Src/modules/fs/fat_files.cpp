@@ -1,0 +1,113 @@
+// FAT volumes as the module fs serves them (fat_files.h)
+#include "fat_files.h"
+
+#include "layer.h"
+
+#include "qos/text_line.h"
+#include "qos/modules/ata.h"
+#include "qos/modules/debug.h"
+
+#include <cstdint>
+#include <span>
+#include <string_view>
+
+namespace fs::fat_files::detail {
+
+// A FAT entry as an fs::Entry. FAT has no "executable": every file is
+// (as Linux shows FAT files by default); the program loader checks it.
+Entry entry_of(const fat::Found &found)
+{
+	if (found.is_directory()) {
+		return layers::entry_named(found.name_view(), Type::DIRECTORY, NO_SIZE);
+	}
+	auto result = layers::entry_named(found.name_view(), Type::REGULAR, found.entry.size);
+	result.flags = EXECUTABLE;
+	return result;
+}
+
+// The first cluster of the directory at path (fat::ROOT for ""); false
+// if it isn't one
+bool directory_of(fat::Volume &volume, const std::string_view path, std::uint32_t &directory)
+{
+	fat::Found found;
+	bool is_root = false;
+	if (!volume.lookup(path, found, is_root) || (!is_root && !found.is_directory())) {
+		return false;
+	}
+	directory = is_root ? fat::ROOT : found.first_cluster();
+	return true;
+}
+
+} // namespace fs::fat_files::detail
+
+namespace fs::fat_files {
+
+bool OpenedVolume::open(const ata::Disk disk, const std::uint32_t first_sector, const std::uint32_t sectors)
+{
+	blocks_.attach(disk, ata::sectors(disk));
+	if (fat16_.open(blocks_, first_sector, sectors) == fat::Refusal::NONE) {
+		opened_ = &fat16_;
+	} else if (fat32_.open(blocks_, first_sector, sectors) == fat::Refusal::NONE) {
+		opened_ = &fat32_;
+	} else {
+		return false;
+	}
+	disk_ = disk;
+	sectors_ = sectors;
+	return true;
+}
+
+void print_opened(const std::string_view purpose, const ata::Disk disk, const fat::Volume &volume)
+{
+	qos::TextLine line;
+	line.add("fs: ").add(purpose).add(volume.kind()).add(" on disk ").add_number(static_cast<std::uint32_t>(disk));
+	if (volume.first_sector() != 0) {
+		line.add(", partition at sector ").add_number(volume.first_sector());
+	}
+	line.add(", label ").add(volume.label()).add(", ").add_number(volume.cluster_count()).add(" clusters of ");
+	line.add_number(volume.cluster_bytes()).add(" bytes\n");
+	debug::print(line.view());
+}
+
+bool status(fat::Volume &volume, const std::string_view path, Entry &result)
+{
+	fat::Found found;
+	bool is_root = false;
+	if (!volume.lookup(path, found, is_root)) {
+		return false;
+	}
+	result = is_root ? layers::entry_named(layers::name_of(path), Type::DIRECTORY, NO_SIZE) : detail::entry_of(found);
+	return true;
+}
+
+std::uint32_t read(fat::Volume &volume, const std::string_view path, const std::uint32_t offset, const std::span<char> buffer)
+{
+	fat::Found found;
+	bool is_root = false;
+	std::uint32_t done = 0;
+	if (!volume.lookup(path, found, is_root) || is_root || found.is_directory()
+		|| !volume.read(found.entry, offset, buffer.data(), buffer.size(), done)) {
+		return NO_SIZE;
+	}
+	return done;
+}
+
+std::uint32_t write(fat::Volume &volume, const std::string_view path, const std::uint32_t offset,
+	const std::span<const char> data)
+{
+	std::uint32_t done = 0;
+	return volume.write(path, offset, data.data(), data.size(), done) ? done : NO_SIZE;
+}
+
+bool entry(fat::Volume &volume, const std::string_view directory, const std::uint32_t index, Entry &result)
+{
+	std::uint32_t cluster;
+	fat::Found found;
+	if (!detail::directory_of(volume, directory, cluster) || !volume.entry(cluster, index, found)) {
+		return false;
+	}
+	result = detail::entry_of(found);
+	return true;
+}
+
+} // namespace fs::fat_files

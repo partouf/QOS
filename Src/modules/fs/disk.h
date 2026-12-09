@@ -17,6 +17,9 @@ namespace fs::disk {
 // Finds the boot disk (and a FAT volume on another); false without one
 bool attach(const qos::module_api::Environment &environment);
 
+// Where the root's file system is (fs::root)
+Root root();
+
 // What path names (the root, a directory or a file); false if nothing
 bool status(std::string_view path, Entry &result);
 std::uint32_t size(std::string_view path);	// NO_SIZE if not a file
