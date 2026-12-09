@@ -83,6 +83,7 @@ public:
 	}
 
 	bool create(std::uint32_t, std::string_view) override { return false; }
+	bool make_directory(std::uint32_t, std::string_view) override { return false; }
 	bool remove(std::uint32_t, std::string_view) override { return false; }
 	bool rename(std::uint32_t, std::string_view, std::string_view) override { return false; }
 

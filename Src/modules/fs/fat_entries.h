@@ -221,4 +221,13 @@ bool make_short_name(std::string_view name, char (&out)[11], std::uint8_t &case_
 // "a/b/c" -> "a/b" and "c"; "c" -> "" and "c"
 void split_path(std::string_view path, std::string_view &parent, std::string_view &name);
 
+// The entry of a new directory whose first cluster is cluster (its name is
+// set where it is placed): ATTR_DIRECTORY, size 0, the earliest date
+DirEntry new_directory_entry(std::uint32_t cluster);
+
+// The first sector of a new directory's first cluster: "." (the directory
+// itself, cluster) and ".." (its parent: parent's first cluster, ROOT for
+// the root), the rest zeros (the end mark)
+void new_directory_start(std::uint32_t cluster, std::uint32_t parent, std::uint8_t (&sector)[SECTOR_SIZE]);
+
 } // namespace fs::fat

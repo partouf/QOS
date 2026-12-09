@@ -20,6 +20,9 @@ public:
 	virtual std::uint32_t write(std::uint32_t program, std::string_view path, std::uint32_t offset,
 		std::span<const char> data) = 0;
 	virtual bool create(std::uint32_t program, std::string_view path) = 0;
+	// A new empty directory (fs::make_directory); a layer without
+	// directories of its own refuses
+	virtual bool make_directory(std::uint32_t program, std::string_view path) = 0;
 	// Cut to size bytes (fs::truncate); a layer that stores nothing refuses
 	virtual bool truncate(std::uint32_t program, std::string_view path, std::uint32_t size) = 0;
 	virtual bool remove(std::uint32_t program, std::string_view path) = 0;

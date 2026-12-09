@@ -243,6 +243,37 @@ bool QosFs::create(const std::string_view path, const std::uint8_t group)
 	return device_.write(table_sector - 1u, 1, work.bytes);
 }
 
+bool QosFs::make_directory(const std::string_view name)
+{
+	const SpinLock::HoldKeepingInterrupts hold{write_lock_};
+	Sector work;
+	std::uint16_t ignored = 0;
+	std::uint32_t index = 0;
+	if (name.empty() || name.size() > fs::DIR_NAME_LENGTH || name.find('/') != std::string_view::npos
+		|| name.find('\0') != std::string_view::npos || locate(name, ignored, index, work)
+		|| find_directory(name, ignored, work)) {
+		return false;
+	}
+	std::uint32_t table_sector = 0;
+	if (!find_free_run(1, table_sector) || !read_table_sector(fs::SECTOR_VDIR, work)) {
+		return false;
+	}
+	auto &vdir = *reinterpret_cast<fs::VdirTable *>(work.bytes);
+	if (vdir.directory_count >= fs::MAX_DIRECTORIES) {
+		return false;
+	}
+	Sector empty_table{};	// file_count 0
+	if (!device_.write(table_sector - 1u, 1, empty_table.bytes)) {
+		return false;
+	}
+	fs::DirEntry entry{};
+	memcpy(entry.name, name.data(), name.size());
+	entry.file_table_sector = static_cast<std::uint16_t>(table_sector);
+	vdir.directories[vdir.directory_count] = entry;
+	++vdir.directory_count;
+	return device_.write(fs::SECTOR_VDIR - 1u, 1, work.bytes);
+}
+
 bool QosFs::set_flags(const std::string_view path, const std::uint8_t flags)
 {
 	const SpinLock::HoldKeepingInterrupts hold{write_lock_};

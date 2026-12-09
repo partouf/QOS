@@ -22,6 +22,12 @@
 //   fattest fill FILE       only: write FILE (it is created) until the
 //                           volume is full, check it, remove it and fill
 //                           again to the same size (qos_fat16_small.img)
+//   fattest directories [BASE]  only: fs::make_directory under BASE (a
+//                           directory: "data", the data partition; without
+//                           it the root): on FAT any depth, a long name, a
+//                           directory growing past its first cluster; on
+//                           the QOS format only in the root. Directories
+//                           can't be removed yet: on a scratch image
 //
 // Boot with a FAT disk: FAT=Output/qos_fat16.img ./run.sh (or
 // qos_fat32.img; then fs serves every file from it), and run it from
@@ -34,6 +40,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <string_view>
 
 using namespace std::literals;
@@ -408,11 +415,105 @@ void test_executable()
 	check("remove them", fs::remove("a longer program name"sv) && fs::remove("notes.qx"sv));
 }
 
+// BASE/name, or name in the root
+std::string in(const std::string_view base, const std::string_view name)
+{
+	return base.empty() ? std::string{name} : std::string{base} + "/" + std::string{name};
+}
+
+bool is_empty_directory(const std::string_view path)
+{
+	fs::Entry entry;
+	return fs::type(path) == fs::Type::DIRECTORY && !fs::entry(path, 0, entry);
+}
+
+// The checks every volume passes
+void test_making_directories(const std::string_view base)
+{
+	const auto made = in(base, "mkdir.tst"sv);
+	check("made", fs::make_directory(made) && is_empty_directory(made));
+	check("made again: refused", !fs::make_directory(made));
+	const auto file = in(base, "mkfile"sv);
+	check("over a file: refused", fs::create(file) && !fs::make_directory(file));
+	check("through a file: refused", !fs::make_directory(file + "/x"));
+	check("a missing parent: refused", !fs::make_directory(in(base, "nodir/x"sv)));
+	check("an empty name: refused", !fs::make_directory(in(base, ""sv)));
+	const auto inside = made + "/a.txt";
+	check("a file in it", fs::create(inside) && write_text(inside, 0, "in a new directory\n"sv) == 19
+		&& reads_as(inside, "in a new directory\n"sv) && entry_is(made, 0, "a.txt"sv, fs::Type::REGULAR));
+}
+
+// FAT: deeper, long names, growing
+void test_fat_directories(const std::string_view base)
+{
+	const auto made = in(base, "mkdir.tst"sv);
+	const auto sub = made + "/sub";
+	check("nested", fs::make_directory(sub) && is_empty_directory(sub) && fs::create(sub + "/deep.txt")
+		&& fs::exists(in(base, "MKDIR.TST/SUB/DEEP.TXT"sv)));
+	const auto long_name = in(base, "A new directory with a long name"sv);
+	check("a long name", fs::make_directory(long_name) && is_empty_directory(in(base, "a NEW directory WITH a long NAME"sv))
+		&& fs::create(long_name + "/x.txt") && fs::exists(long_name + "/x.txt"));
+	// long names take 3 slots each: 40 of them fill more than a cluster
+	// of 2KB (64 slots) or of 512 bytes (16)
+	bool all_made = true;
+	for (std::uint32_t i = 0; i < 40; ++i) {
+		all_made = all_made && fs::create(sub + "/file number " + std::to_string(i) + ".txt");
+	}
+	std::uint32_t listed = 0;
+	fs::Entry entry;
+	while (fs::entry(sub, listed, entry)) {
+		++listed;
+	}
+	check("it grows past its first cluster", all_made && listed == 41
+		&& fs::exists(sub + "/FILE NUMBER 39.TXT") && fs::exists(sub + "/deep.txt"));
+	bool is_listed = false;
+	for (std::uint32_t i = 0; fs::entry(base, i, entry); ++i) {
+		is_listed = is_listed || (std::string_view{entry.name, entry.name_length} == "A new directory with a long name"sv
+			&& entry.type == fs::Type::DIRECTORY);
+	}
+	check("the parent lists the long name", is_listed);
+}
+
+// The QOS format: directories hang off the root only
+void test_qos_directories()
+{
+	check("not under a directory", !fs::make_directory("mkdir.tst/sub"sv));
+	check("a name of 15 characters: refused", !fs::make_directory("fifteen.charact"sv));
+	check("14 characters", fs::make_directory("fourteen.chars"sv) && is_empty_directory("fourteen.chars"sv));
+	bool is_listed = false;
+	fs::Entry entry;
+	for (std::uint32_t i = 0; fs::entry(""sv, i, entry); ++i) {
+		is_listed = is_listed || (std::string_view{entry.name, entry.name_length} == "mkdir.tst"sv
+			&& entry.type == fs::Type::DIRECTORY);
+	}
+	check("the root lists it", is_listed);
+}
+
+int directories_test(const std::string_view base)
+{
+	fs::Space space;
+	if (!fs::space(base, space)) {
+		qos::runtime::println(qos::runtime::stream::err(), "fattest: no volume at '{}'", base);
+		return -1;
+	}
+	test_making_directories(base);
+	if (space.kind == fs::VolumeKind::QOS) {
+		test_qos_directories();
+	} else {
+		test_fat_directories(base);
+	}
+	qos::runtime::println("fattest directories {}: {} checks, {} failed", base, checks, failures);
+	return static_cast<int>(failures);
+}
+
 } // namespace fattest::detail
 
 int main()
 {
 	const auto arguments = qos::runtime::arguments();
+	if (!arguments.empty() && arguments[0] == "directories"sv && arguments.size() <= 2) {
+		return fattest::detail::directories_test(arguments.size() == 2 ? arguments[1] : ""sv);
+	}
 	if (arguments.size() == 2 && arguments[0] == "fill"sv) {
 		return fattest::detail::fill_test(arguments[1]);
 	}

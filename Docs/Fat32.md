@@ -16,7 +16,7 @@ FAT32 in the module `fs`, next to FAT16 (`Docs/Fat16.md`) and kept apart from it
 
 `check_boot_sector` refuses: no `55 AA` or jump; sectors other than 512 bytes; a FAT16-style BPB (`OTHER_KIND`); sectors per cluster not a power of two or more than 32KB per cluster, no reserved sectors, no FATs, no FAT size, `BPB_FSVer` not 0, a bad media byte, an active FAT beyond the copies (`BAD_FIELD`); fewer than 65525 clusters (`OTHER_KIND`); more than fit 28 bits, a FAT too small for every cluster, a root cluster outside the data (`BAD_FIELD`); a volume bigger than its disk or partition (`PAST_THE_END`). The FSInfo sector is used only if its signatures are right.
 
-Everything else is as on FAT16, and deliberately the same: the write order (data, then the FAT, the directory entry's size last), one write at a time under `write_lock_`, reads without a lock, 8.3 names only when creating or renaming (long names are read), the clock not yet read (dates 1980-01-01).
+Everything else is as on FAT16, and deliberately the same: the write order (data, then the FAT, the directory entry's size last), one write at a time under `write_lock_`, reads without a lock, long names written where a name doesn't fit 8.3 (below, "Long names"), the clock not yet read (dates 1980-01-01).
 
 ## Finding a volume
 
@@ -42,6 +42,31 @@ Results (QEMU, `FAT=image ./run.sh`, `data/test/fattest` from a temporary line i
 - FAT16 after the split: `fattest` 93 checks, 0 failed on `qos_fat16.img`, `fattest fill` 8 checks on `qos_fat16_small.img`, `fsck.fat` clean.
 
 Writing goes through `fs`'s flushes (two per growing `fs::write`, `Modules.md`) and the disk log, so `fattest` takes several minutes with the log on COM1.
+
+## Directories
+
+`fs::make_directory(path)` (`Volume::make_directory`, FAT16 and FAT32
+alike; libposix's `mkdir`): a free cluster gets `.` (the directory's own
+first cluster) and `..` (its parent's, 0 for the root) in its first
+sector and zeros after them (`fat::new_directory_start`), is written,
+then marked the end of its chain in the FAT, then the entry goes into
+the parent (`place`, as for a file: 8.3 where the name fits, else a long
+name and an alias; `ATTR_DIRECTORY`, size 0); if that fails the cluster
+is freed again. Cut short, at most a cluster stays taken that no entry
+owns. It grows like any directory, by clusters of zeros. Not yet:
+removing or renaming a directory (`remove` and `rename` refuse them).
+
+Checked (2026-12-09, QEMU, `data/test/fattest directories data` on the
+data partition of `Output/test.img`, FAT32 with clusters of 512 bytes):
+11 checks, 0 failed: made, empty, again refused, over a file, through a
+file, a missing parent and an empty name refused, a file in it, a
+directory in a directory, a long name (found in any case), 40 files with
+long names in it (120 slots: it grows by several clusters), the parent
+listing it. Afterwards `fsck.fat -n` finds the volume consistent (only
+the free count set to unknown, as always), and mtools lists `.`, `..`
+and every file and reads them. `fattest directories` on the QOS format
+(root only: `qosfs` lists the new directories and reads the file in one):
+0 failed.
 
 ## Long names, executable files, core files
 
@@ -103,4 +128,4 @@ written but the full run wasn't repeated.
 
 - Serving FAT next to the QOS volume: done for the boot disk's data partition, mounted at `data` (`Docs/PartitionedDisk.md`); the test mode (a FAT disk serving every path instead of the QOS volume) stays for these images. Naming more volumes: still open (`Docs/Partitions.md`). Until then a FAT32 partition on another disk (a copy of a real one included) replaces QOS's files, and QOS can only boot from it if it holds `mods/`.
 - Keeping FSInfo's free count right instead of setting it to unknown (counting the free clusters when opening, and writing FSInfo with every change: one more sector per allocation).
-- Writing long names, directories (`mkdir`), times; the backup boot sector is never written (nothing changes the boot sector).
+- Removing and renaming directories (`rmdir`), times; the backup boot sector is never written (nothing changes the boot sector).

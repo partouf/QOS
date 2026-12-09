@@ -133,6 +133,7 @@ public:
 	// The root directory has a fixed size: create fails when it is full (a
 	// subdirectory grows by a cluster)
 	bool create(std::string_view path) override;
+	bool make_directory(std::string_view path) override;
 	bool remove(std::string_view path) override;
 	// The new entry is written before the old one (and its long name) is
 	// marked deleted: cut short, both name the clusters. A file at to is

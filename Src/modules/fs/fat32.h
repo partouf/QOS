@@ -162,6 +162,7 @@ public:
 		std::uint32_t &done) override;
 	// Every directory grows by a cluster when it is full, the root too
 	bool create(std::string_view path) override;
+	bool make_directory(std::string_view path) override;
 	bool remove(std::string_view path) override;
 	bool rename(std::string_view from, std::string_view to) override;
 	bool free_clusters(std::uint32_t &count) override;

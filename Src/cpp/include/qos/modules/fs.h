@@ -71,6 +71,14 @@ std::uint32_t write(std::string_view path, std::uint32_t offset, std::span<const
 // longer names).
 [[nodiscard]] bool create(std::string_view path);
 
+// fs::make_directory(path) -> whether a new empty directory was made at
+// path (its parent must exist, nothing by that name may). On FAT any
+// depth, names as for create (a long name where it doesn't fit 8.3); on
+// the QOS format in the root only ("name", up to 14 characters; at most
+// 25 directories), not under a directory; a layer: only the data
+// partition's (FAT) makes them, tmp, proc and dev refuse.
+[[nodiscard]] bool make_directory(std::string_view path);
+
 // fs::truncate(path, size) -> whether the file at path is now size bytes
 // long, cut if it was longer (equal: nothing changes); its entry stays
 // (group, flags), only its size changes (to make it longer, write). Not a

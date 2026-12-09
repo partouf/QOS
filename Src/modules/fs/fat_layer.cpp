@@ -43,6 +43,13 @@ public:
 		return done;
 	}
 
+	bool make_directory(std::uint32_t, const std::string_view path) override
+	{
+		const bool done = volume_->make_directory(path);
+		call_log::call("make_directory in data", path, {}, done ? "done" : "failed");
+		return done;
+	}
+
 	bool truncate(std::uint32_t, const std::string_view path, const std::uint32_t size) override
 	{
 		return fat_files::truncate(*volume_, path, size);

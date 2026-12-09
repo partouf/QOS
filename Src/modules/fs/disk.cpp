@@ -307,6 +307,14 @@ bool create(const std::string_view path, const std::uint32_t group)
 	return done;
 }
 
+bool make_directory(const std::string_view path)
+{
+	const bool done = detail::fat_volume != nullptr ? detail::fat_volume->make_directory(path)
+		: detail::qos_fs->make_directory(path);
+	call_log::call("make_directory", path, {}, done ? "done" : "failed");
+	return done;
+}
+
 bool truncate(const std::string_view path, const std::uint32_t size)
 {
 	const bool done = detail::fat_volume != nullptr ? fat_files::truncate(*detail::fat_volume, path, size)

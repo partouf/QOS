@@ -83,6 +83,13 @@ public:
 	// files), there is no free sector, or the device fails.
 	bool create(std::string_view path, std::uint8_t group);
 
+	// A new empty directory name in the root (the format has no deeper
+	// ones): a free sector becomes its file table (zeros, written first),
+	// then its entry goes into the VDIR table (one sector written). False if
+	// name is empty, longer than 14 characters or has a '/', something by
+	// that name exists (a file in the root or a directory), the VDIR table
+	// is full (25 directories), there is no free sector, or the device fails.
+	bool make_directory(std::string_view name);
 	// Remove the file at path from its table (its sectors are free from
 	// then on). False if there is no such file, it is a core file, or the
 	// device fails.

@@ -411,6 +411,42 @@ bool Volume::create(const std::string_view path)
 	return directory_at(parent, directory) && place(directory, name, false, entry);
 }
 
+bool Volume::make_directory(const std::string_view path)
+{
+	if (device_ == nullptr) {
+		return false;
+	}
+	std::string_view parent;
+	std::string_view name;
+	fat::split_path(path, parent, name);
+	const qos::SpinLock::HoldKeepingInterrupts hold{write_lock_};
+	fat::Found found;
+	bool is_root = false;
+	std::uint32_t directory = fat::ROOT;
+	std::uint32_t fresh = 0;
+	if (name.empty() || lookup(path, found, is_root) || !directory_at(parent, directory) || !find_free_cluster(fresh)) {
+		return false;
+	}
+	// its cluster ("." and "..", then zeros) and the FAT first, its entry
+	// last: cut short, at most a cluster stays taken that no entry owns
+	detail::Sector sector;
+	fat::new_directory_start(fresh, directory, sector.bytes);
+	for (std::uint32_t i = 0; i < layout_.sectors_per_cluster; ++i) {
+		if (!device_->write(layout_.first_sector_of(fresh) + i, 1, sector.bytes)) {
+			return false;
+		}
+		memset(sector.bytes, 0, sizeof(sector.bytes));
+	}
+	if (!set_cluster(fresh, CLUSTER_END)) {
+		return false;
+	}
+	if (!place(directory, name, false, fat::new_directory_entry(fresh))) {
+		static_cast<void>(free_chain(fresh));	// no entry: its cluster is free again
+		return false;
+	}
+	return true;
+}
+
 bool Volume::remove(const std::string_view path)
 {
 	if (device_ == nullptr) {

@@ -3,7 +3,7 @@
 | Sector | Source | Contents |
 |---|---|---|
 | 1 | `Src/boot.asm` | Boot sector (`ORG 0x7C00`) in an MBR's layout: the code in bytes 0-439, the disk signature (440-443) and the partition table (446-509) empty in the image (a disk's own: `tools/make_data_disk.sh`, `Docs/PartitionedDisk.md`), `0xAA55`. `Src/boot_legacy.asm`: the layout before, not built |
-| 2 | `Src/vdir.asm` | VDIR table: directory count, then 20-byte directory records (name, file table sector, options); assembled empty, `qosfs mkdir` adds the records |
+| 2 | `Src/vdir.asm` | VDIR table: directory count, then 20-byte directory records (name, file table sector, options); assembled empty, `qosfs mkdir` adds the records (on QOS, `fs::make_directory`) |
 | 3 | `Src/root.asm` | Root directory file table: the core files only (written out) |
 | 4–5 | `Src/Root/corefile.asm` | File `QCore`: stage 1 (`ORG 0x0600`, padded to 1024 bytes) |
 | 6– | `Src/Root/corestg2.asm` + `Src/cpp/common`, `stage2` | File `QCore2`: stage 2, linked at `0x0A00` (`.text`, `.rodata`, `.data`; padded to whole sectors by `compile.sh`, at most 11) |

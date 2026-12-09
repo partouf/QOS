@@ -102,14 +102,28 @@ int closedir(DIR *directory)
 	return 0;
 }
 
-// fs can't make directories (qosfs does, on the host): an existing one is
-// EEXIST, anything else ENOTSUP
+// fs::make_directory (no modes: QOS has none). Something by that name:
+// EEXIST; no parent directory: ENOENT; refused otherwise (a layer without
+// directories, a name the volume can't take, no room, the QOS format's
+// directories only in the root): EACCES, as open's O_CREAT
 int mkdir(const char *path, mode_t)
 {
 	if (path == nullptr) {
 		errno = EFAULT;
 		return -1;
 	}
-	errno = fs::exists(qos::posix::paths::fs_path(path)) ? EEXIST : ENOTSUP;
-	return -1;
+	const std::string_view name = qos::posix::paths::fs_path(path);
+	if (fs::exists(name)) {
+		errno = EEXIST;
+		return -1;
+	}
+	if (!fs::make_directory(name)) {
+		const auto slash = name.rfind('/');
+		fs::Entry parent;
+		const bool has_parent = slash == std::string_view::npos
+			|| (fs::status(name.substr(0, slash), parent) && parent.type == fs::Type::DIRECTORY);
+		errno = has_parent ? EACCES : ENOENT;
+		return -1;
+	}
+	return 0;
 }

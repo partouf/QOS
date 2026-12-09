@@ -63,6 +63,13 @@ public:
 	// name exists, the directory doesn't or can't take it, or the device fails
 	virtual bool create(std::string_view path) = 0;
 
+	// A new empty directory at path (its parent must exist; a long name
+	// where it doesn't fit 8.3, as for a file): its first cluster ("." and
+	// ".." in it, zeros after them) and the FAT first, then its entry;
+	// false if something by that name exists, the parent doesn't or can't
+	// take it, the volume is full, or the device fails
+	virtual bool make_directory(std::string_view path) = 0;
+
 	// Delete the file at path (not a directory): its entry and long name
 	// marked deleted, then its clusters freed
 	virtual bool remove(std::string_view path) = 0;

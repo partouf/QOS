@@ -84,6 +84,9 @@ public:
 		return static_cast<std::uint32_t>(count);
 	}
 
+	// files only, no directories inside (Docs/FsLayers.md)
+	bool make_directory(std::uint32_t, std::string_view) override { return false; }
+
 	bool create(const std::uint32_t program, const std::string_view path) override
 	{
 		if (!is_file_name(path)) {

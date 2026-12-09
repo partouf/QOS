@@ -309,4 +309,30 @@ void split_path(const std::string_view path, std::string_view &parent, std::stri
 	name = slash == std::string_view::npos ? path : path.substr(slash + 1);
 }
 
+DirEntry new_directory_entry(const std::uint32_t cluster)
+{
+	DirEntry entry{};
+	memset(entry.name, ' ', sizeof(entry.name));
+	entry.attributes = ATTR_DIRECTORY;
+	// modules can't read the clock yet: the earliest valid date, 1980-01-01 0:00
+	entry.written_date = EARLIEST_DATE;
+	entry.created_date = EARLIEST_DATE;
+	entry.accessed_date = EARLIEST_DATE;
+	entry.first_cluster = static_cast<std::uint16_t>(cluster & 0xFFFF);
+	entry.first_cluster_high = static_cast<std::uint16_t>(cluster >> 16);
+	return entry;
+}
+
+void new_directory_start(const std::uint32_t cluster, const std::uint32_t parent, std::uint8_t (&sector)[SECTOR_SIZE])
+{
+	memset(sector, 0, sizeof(sector));
+	DirEntry dot = new_directory_entry(cluster);
+	dot.name[0] = NAME_DOT;
+	DirEntry dot_dot = new_directory_entry(parent);
+	dot_dot.name[0] = NAME_DOT;
+	dot_dot.name[1] = NAME_DOT;
+	memcpy(sector, &dot, sizeof(dot));
+	memcpy(sector + sizeof(DirEntry), &dot_dot, sizeof(dot_dot));
+}
+
 } // namespace fs::fat

@@ -122,6 +122,14 @@ bool fs::create(const std::string_view path)
 	return disk::create(path, detail::caller_group());
 }
 
+bool fs::make_directory(const std::string_view path)
+{
+	if (const auto mounted = mounts::of_caller(path)) {
+		return mounted->layer->make_directory(mounted->program, mounted->relative);
+	}
+	return disk::make_directory(path);
+}
+
 bool fs::truncate(const std::string_view path, const std::uint32_t size)
 {
 	if (!detail::may_change(path)) {
@@ -249,6 +257,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<fs::write>("write"),
 	qos::module_api::export_function<static_cast<bool (*)(std::string_view, std::uint32_t, std::span<char>)>(fs::entry)>("entry"),
 	qos::module_api::export_function<fs::create>("create"),
+	qos::module_api::export_function<fs::make_directory>("make_directory"),
 	qos::module_api::export_function<fs::remove>("remove"),
 	qos::module_api::export_function<fs::truncate>("truncate"),
 	qos::module_api::export_function<fs::rename>("rename"),
