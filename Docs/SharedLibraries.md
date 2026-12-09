@@ -2,7 +2,7 @@
 
 How a program in ring 3 uses shared libraries (`lib/*.so`): how they are built, how QKernel loads and links them when it loads the program, how one copy of their code is shared by every program that uses them, and how their constructors run. QKernel links but never runs a library's code: that is the program's own `_start`.
 
-Code: `Src/cpp/kernel/linker.cpp`, `qos/kernel/linker.h` (the linker), `Src/cpp/kernel/program.cpp`, `qos/kernel/program.h` (the loader that calls it), `qos/abi/arguments.h` (what the program is told), `Src/user/runtime/crt0.cpp` (the constructors), `cmake/qos-toolchain.cmake`, `cmake/Platform/QOS.cmake`, `cmake/qos-link.sh` (the build). Summaries also in `Kernel.md` (Programs) and `Build.md` (programs with CMake, ports).
+Code: `Src/cpp/kernel/linker.cpp`, `qos/kernel/linker.h` (the linker), `Src/cpp/kernel/program.cpp`, `qos/kernel/program.h` (the loader that calls it), `qos/abi/arguments.h` (what the program is told), `Src/user/runtime/crt0.cpp` (the constructors), `cmake/qos-toolchain.cmake`, `cmake/Platform/QOS.cmake`, `tools/make_toolchain.sh`, `tools/qos-driver.sh` (the build). Summaries also in `Kernel.md` (Programs) and `Build.md` (programs with CMake, ports).
 
 ## Which libraries there are
 
@@ -21,7 +21,7 @@ The C library (picolibc), `libposix`, the runtime (`libqosrt`) and libstdc++ are
 flowchart TD
     subgraph BUILD ["Build (host)"]
         LIBSRC["add_library(NAME SHARED ...)<br/>-fPIC, ld -shared<br/>sysv DT_HASH, -z now, -z relro, -z separate-code<br/>C library left undefined"]
-        PROGSRC["add_executable + target_link_libraries(NAME PRIVATE lib)<br/>-fno-pic, user.ld at 0x400000<br/>qos-link.sh: libc, libposix, libqosrt linked in,<br/>what the libraries use exported in .dynsym"]
+        PROGSRC["add_executable + target_link_libraries(NAME PRIVATE lib)<br/>-fno-pic, user.ld at 0x400000<br/>qos-driver.sh: libc, libposix, libqosrt linked in,<br/>what the libraries use exported in .dynsym"]
         LIBSRC -->|"lib/NAME.so on the image"| IMG[("qos.img")]
         PROGSRC -->|"bin/NAME (DT_NEEDED libNAME.so)"| IMG
     end
@@ -68,7 +68,7 @@ A program uses a library as on any system: `target_link_libraries(NAME PRIVATE s
 
 A library doesn't bring its own C library. Every program links picolibc, `libposix` and `libqosrt` statically, and QKernel binds what a library uses from them to the program's copy: one heap, one `errno`, one `stdout` for the program and all its libraries.
 
-That works because the program's symbols are looked up first (below), and because `ld` exports from the program, in its `.dynsym`, every symbol a shared library on its link line refers to. It only does that for the libraries it reads before the C library, so `cmake/qos-link.sh` (the program link rule) reads the `DT_NEEDED` of every `.so` on the line, at any depth (`libcurl.so` → `libssl.so` → `libcrypto.so`), and puts them all in front of the system libraries, not `--as-needed`; then everything they use from the C library is pulled into the program and exported.
+That works because the program's symbols are looked up first (below), and because `ld` exports from the program, in its `.dynsym`, every symbol a shared library on its link line refers to. It only does that for the libraries it reads before the C library, so the link of QOS's compiler (`tools/qos-driver.sh`, under `i686-qos-g++`) reads the `DT_NEEDED` of every `.so` on the line, at any depth (`libcurl.so` → `libssl.so` → `libcrypto.so`), and puts them all in front of the system libraries, not `--as-needed`; then everything they use from the C library is pulled into the program and exported.
 
 What follows from it: when a library starts using a C function the program didn't have yet, the program must be linked again (`./build.sh` the programs that link it); otherwise the load fails with that symbol as the unresolved import.
 

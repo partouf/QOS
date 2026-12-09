@@ -14,7 +14,7 @@ such as picolibc, unchanged from gcc 16.2.0's `libstdc++-v3/config/`:
 | `bits/error_constants.h` | `os/generic/` |
 
 GPL 3 (`COPYING3`) with the GCC Runtime Library Exception (`COPYING.RUNTIME`),
-like the rest of libstdc++. Programs find them ahead of gcc's own (the standard
-include directories of cmake/qos-toolchain.cmake, `PROGRAM_INCLUDES` in
-tools/build_lib.sh), after Src/user/include, which adjusts `bits/c++config.h`
+like the rest of libstdc++. Programs find them ahead of gcc's own (system
+include directories of QOS's compilers, tools/make_toolchain.sh), after
+Src/user/include, which adjusts `bits/c++config.h`
 and picks the single-threaded `bits/gthr-default.h`.

@@ -17,7 +17,7 @@ PORT_SOURCE=FTXUI-7.0.3
 
 port_build_custom() {
 	"${CMAKE:-cmake}" -S "$PORT_SOURCE_DIR" -B . -G Ninja -DCMAKE_TOOLCHAIN_FILE="$QOS_ROOT/cmake/qos-toolchain.cmake" \
-		-DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER="$QOS_GCC" -DCMAKE_INSTALL_PREFIX="$PORT_PREFIX" \
+		-DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PORT_PREFIX" \
 		-DFTXUI_BUILD_EXAMPLES=OFF -DFTXUI_BUILD_TESTS=OFF -DFTXUI_BUILD_DOCS=OFF -DFTXUI_QUIET=ON \
 		&& "${CMAKE:-cmake}" --build . --target screen dom \
 		&& mkdir -p "$PORT_PREFIX/include" "$PORT_PREFIX/lib" \

@@ -11,7 +11,7 @@ PORT_PROGRAMS="lua:lua"
 
 port_build_custom() {
 	"${CMAKE:-cmake}" -S "$QOS_ROOT/ports/lua" -B . -G Ninja -DCMAKE_TOOLCHAIN_FILE="$QOS_ROOT/cmake/qos-toolchain.cmake" \
-		-DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER="$QOS_GCC" -DCMAKE_INSTALL_PREFIX="$PORT_PREFIX" \
+		-DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PORT_PREFIX" \
 		-DLUA_SOURCE="$PORT_SOURCE_DIR" \
 		&& "${CMAKE:-cmake}" --build . && "${CMAKE:-cmake}" --install .
 }

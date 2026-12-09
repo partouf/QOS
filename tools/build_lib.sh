@@ -47,11 +47,16 @@ fi
 # COMPILE_DB and empties it.
 # record_compile SOURCE OBJECT COMPILER-ARGUMENT...
 record_compile() {
-	src=$1; obj=$2; shift 2
+	record_compile_with "$CXX" "$@"
+}
+
+# record_compile_with COMPILER SOURCE OBJECT FLAGS...: the same with another compiler
+record_compile_with() {
+	compiler=$1; src=$2; obj=$3; shift 3
 	grep -qF "\"file\": \"$ROOT/$src\"" "$COMPILE_DB" && return 0
 	# shellcheck disable=SC2116,SC2086
 	printf '  {"directory": "%s", "file": "%s", "output": "%s", "command": "%s"},\n' \
-		"$ROOT" "$ROOT/$src" "$ROOT/$obj" "$(echo $CXX "$@" -c "$src" -o "$obj")" >> "$COMPILE_DB"
+		"$ROOT" "$ROOT/$src" "$ROOT/$obj" "$(echo $compiler "$@" -c "$src" -o "$obj")" >> "$COMPILE_DB"
 }
 
 # The headers in Src/cpp/include/qos/ are divided by who may use them:
@@ -297,8 +302,9 @@ build_module() {
 	esac
 }
 
-# Programs are compiled hosted (QOS_PROGRAM_FLAGS, see tools/cxxflags.sh)
-# against picolibc as their C library (build_picolibc below: the sysroot
+# Programs are compiled hosted with QOS's own compilers (make_toolchain
+# below: i686-qos-g++, tools/make_toolchain.sh; why each flag:
+# tools/cxxflags.sh) against picolibc as their C library (build_picolibc below: the sysroot
 # Output/picolibc), with Src/user/include and third_party/libstdc++ ahead
 # of gcc's C++ headers (QOS's <filesystem>, libstdc++'s target headers for
 # picolibc instead of glibc), and built with CMake (build_program below,
@@ -310,7 +316,6 @@ build_module() {
 # now), DT_NEEDED only for the modules a program uses (--as-needed). The
 # libraries are made here.
 AR=${AR:-ar}
-PROGRAM_INCLUDES="-I$ROOT/Src/user/include -I$ROOT/third_party/libstdc++ -I$ROOT/third_party/fmt/include"
 
 # build_picolibc: picolibc (third_party/picolibc), the C library of
 # programs, built with its own build system, Meson (MESON=..., else
@@ -384,11 +389,14 @@ CROSS
 # run, so their files are in compile_commands.json).
 build_program_libraries() {
 	build_picolibc
+	make_toolchain
 	if [ -z "$POSIX_LIBRARY_REBUILD" ] && [ -f Output/libposix.a ] && [ -f Output/libqosrt.a ] \
 		&& [ -z "$(find Src/user/posix Src/user/runtime Src/user/include Src/cpp/include \
-		third_party/libstdc++ Output/picolibc/usr/lib/libc.a -newer Output/libposix.a -print -quit)" ] \
+		third_party/libstdc++ Output/picolibc/usr/lib/libc.a Output/toolchain/qos.specs \
+		-newer Output/libposix.a -print -quit)" ] \
 		&& [ -z "$(find Src/user/posix Src/user/runtime Src/user/include Src/cpp/include \
-		third_party/libstdc++ Output/picolibc/usr/lib/libc.a -newer Output/libqosrt.a -print -quit)" ]; then
+		third_party/libstdc++ Output/picolibc/usr/lib/libc.a Output/toolchain/qos.specs \
+		-newer Output/libqosrt.a -print -quit)" ]; then
 		return
 	fi
 	static_library posix Src/user/posix/*.cpp
@@ -396,8 +404,19 @@ build_program_libraries() {
 	POSIX_LIBRARY_REBUILD=""
 }
 
+# make_toolchain: QOS's compilers for programs, Output/toolchain/bin/
+# i686-qos-gcc and i686-qos-g++ (tools/make_toolchain.sh, with this run's
+# $CXX), which build the programs' libraries and, through CMake, the
+# programs; once per run
+QOS_PROGRAM_CXX=$ROOT/Output/toolchain/bin/i686-qos-g++
+make_toolchain() {
+	[ -n "$TOOLCHAIN_MADE" ] && return
+	CXX=$CXX tools/make_toolchain.sh > /dev/null || exit 1
+	TOOLCHAIN_MADE=1
+}
+
 # static_library NAME SOURCE...: Output/libNAME.a of the sources, compiled
-# as program code
+# as program code (-Os, QOS_WARNINGS)
 static_library() {
 	library=$1; shift
 	mkdir -p "Output/obj/$library"
@@ -411,9 +430,9 @@ static_library() {
 		start_file=""
 		[ "$(basename "$src")" = crt0.cpp ] && start_file="-fno-lto"
 		# shellcheck disable=SC2086
-		$CXX -c $QOS_PROGRAM_FLAGS $start_file $PROGRAM_INCLUDES $CXXFLAGS "$src" -o "$obj"
+		"$QOS_PROGRAM_CXX" -c -Os $QOS_WARNINGS $start_file $CXXFLAGS "$src" -o "$obj"
 		# shellcheck disable=SC2086
-		record_compile "$src" "$obj" $QOS_PROGRAM_FLAGS $start_file $PROGRAM_INCLUDES $CXXFLAGS
+		record_compile_with "$QOS_PROGRAM_CXX" "$src" "$obj" -Os $QOS_WARNINGS $start_file $CXXFLAGS
 		library_objs="$library_objs $obj"
 	done
 	printf '!<arch>\n' > "Output/lib$library.a"	# an empty archive (no stale members)
@@ -423,17 +442,22 @@ static_library() {
 
 # configure_programs: the CMake build of the programs in Output/cmake
 # (Src/user/CMakeLists.txt, cmake/qos-toolchain.cmake), configured once
-# per run with this run's compiler; CMake itself configures again when a
-# CMakeLists.txt changed.
+# per run, with QOS's compilers (make_toolchain); CMake itself configures
+# again when a CMakeLists.txt changed. A changed toolchain file or
+# qos.specs makes it anew (CMake keeps the flags it was first configured
+# with, and ninja doesn't see a change in the specs: everything is
+# compiled again).
 CMAKE=${CMAKE:-cmake}
 configure_programs() {
 	[ -n "$PROGRAMS_CONFIGURED" ] && return
 	# The toolchain's flags only count in a new build (CMake caches them)
-	if [ -f Output/cmake/CMakeCache.txt ] && [ cmake/qos-toolchain.cmake -nt Output/cmake/CMakeCache.txt ]; then
+	make_toolchain
+	if [ -f Output/cmake/CMakeCache.txt ] && { [ cmake/qos-toolchain.cmake -nt Output/cmake/CMakeCache.txt ] \
+		|| [ Output/toolchain/qos.specs -nt Output/cmake/CMakeCache.txt ]; }; then
+		[ -f Output/cmake/build.ninja ] && ninja -C Output/cmake -t clean > /dev/null 2>&1
 		rm Output/cmake/CMakeCache.txt
 	fi
-	$CMAKE -S Src/user -B Output/cmake -G Ninja -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
-		-DCMAKE_CXX_COMPILER="$CXX" -DCMAKE_C_COMPILER="${CXX%g++}gcc" > Output/cmake.log 2>&1 ||
+	$CMAKE -S Src/user -B Output/cmake -G Ninja -DCMAKE_EXPORT_COMPILE_COMMANDS=ON > Output/cmake.log 2>&1 ||
 		{ cat Output/cmake.log >&2; exit 1; }
 	PROGRAMS_CONFIGURED=1
 }

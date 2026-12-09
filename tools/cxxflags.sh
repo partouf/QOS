@@ -64,4 +64,7 @@ QOS_MODULE_FLAGS="$QOS_COMMON_FLAGS $QOS_LTO_FLAGS --sysroot=$ROOT/Output/picoli
 # Default visibility: a program exports what its shared libraries take
 # from it (malloc, the POSIX calls: libposix and the runtime are compiled
 # with these flags).
-QOS_PROGRAM_FLAGS="$QOS_COMMON_FLAGS $QOS_LTO_FLAGS -fvisibility=default --sysroot=$ROOT/Output/picolibc"
+# The programs' flags are these, with -fvisibility=default, -fno-pic and
+# the sysroot Output/picolibc, in QOS's compilers for programs
+# (tools/make_toolchain.sh: i686-qos-g++, which the scripts and the CMake
+# toolchain use); keep the two in sync.

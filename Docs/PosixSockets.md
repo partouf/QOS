@@ -65,7 +65,13 @@ the descriptor's kind, a table of function pointers
 (`descriptors::Operations`). Each kind keeps its own state, indexed by the
 descriptor. Because the table only holds pointers, a program that never
 calls `socket` doesn't link the socket code, nor (`--as-needed`) the module
-`netsockets`.
+`netsockets`. A program that does names the module itself: `-lnetsockets`
+(`target_link_libraries(NAME PRIVATE netsockets)`); QOS's C library
+(`-lc`, `Docs/Build.md`) brings only `channels` and `fs`. A port's
+configure checks link too (`recv` found or not), so its recipe gives it
+to every link: `-DCMAKE_EXE_LINKER_FLAGS=-Wl,--no-as-needed,-lnetsockets,-lrandomness,--as-needed`
+(`ports/curl.sh`; given ahead of the objects, `--as-needed` would drop it
+before libposix asks for it).
 
 | File | Concern |
 |---|---|

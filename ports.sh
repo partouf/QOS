@@ -82,6 +82,13 @@ port_build() {
 		tar -xf "$archive" -C Output/ports/src	# .tar.gz or .tar.xz: tar sees which
 	fi
 	log="Output/ports/$1.log"
+	CXX=$CXX tools/make_toolchain.sh > /dev/null || exit 1	# QOS's compilers, which the CMake toolchain uses
+	# CMake keeps the compilers and flags it was first configured with: anew
+	# when the toolchain changed since (ninja then compiles everything again)
+	cache="Output/ports/build/$1/CMakeCache.txt"
+	if [ -f "$cache" ] && { [ cmake/qos-toolchain.cmake -nt "$cache" ] || [ Output/toolchain/qos.specs -nt "$cache" ]; }; then
+		rm "$cache"
+	fi
 	if command -v port_build_custom > /dev/null; then
 		mkdir -p "Output/ports/build/$1"
 		# shellcheck disable=SC2030,SC2031
@@ -97,7 +104,6 @@ port_build() {
 	# shellcheck disable=SC2086
 	{ $CMAKE -S "Output/ports/src/$PORT_SOURCE" -B "Output/ports/build/$1" -G Ninja \
 		-DCMAKE_TOOLCHAIN_FILE="$ROOT/cmake/qos-toolchain.cmake" -DCMAKE_BUILD_TYPE=Release \
-		-DCMAKE_CXX_COMPILER="$CXX" -DCMAKE_C_COMPILER="${CXX%g++}gcc" \
 		-DCMAKE_INSTALL_PREFIX="$ROOT/$SYSROOT/usr" $PORT_OPTIONS \
 		&& $CMAKE --build "Output/ports/build/$1" ${PORT_TARGETS:+--target $PORT_TARGETS} \
 		&& $CMAKE --install "Output/ports/build/$1"; } > "$log" 2>&1 \
