@@ -110,4 +110,15 @@ bool entry(fat::Volume &volume, const std::string_view directory, const std::uin
 	return true;
 }
 
+bool space(fat::Volume &volume, Space &space)
+{
+	std::uint32_t free = 0;
+	if (!volume.free_clusters(free)) {
+		return false;
+	}
+	space = Space{volume.kind() == "FAT16" ? VolumeKind::FAT16 : VolumeKind::FAT32, volume.cluster_bytes(),
+		volume.cluster_count(), free};
+	return true;
+}
+
 } // namespace fs::fat_files

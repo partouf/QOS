@@ -103,6 +103,13 @@ public:
 	// device fails.
 	bool set_executable(std::string_view path, bool executable);
 
+	// The sectors it can use: the device's, at most MAX_SECTOR (sector
+	// numbers are 16 bits)
+	std::uint32_t sector_count() const { return last_sector(); }
+	// How many of them no file, table or core sector takes; false if the
+	// device fails
+	bool free_sectors(std::uint32_t &free);
+
 private:
 	// One sector, the working buffer of one operation (on its stack)
 	struct Sector {

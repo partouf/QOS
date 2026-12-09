@@ -139,6 +139,7 @@ public:
 	// replaced: the new entry is written over its entry, then its clusters
 	// are freed.
 	bool rename(std::string_view from, std::string_view to) override;
+	bool free_clusters(std::uint32_t &count) override;
 
 	// The FAT's entry for cluster (first copy); false if the device fails
 	bool next_cluster(std::uint32_t cluster, std::uint16_t &next);

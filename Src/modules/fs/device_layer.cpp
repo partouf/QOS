@@ -97,6 +97,12 @@ public:
 
 	std::uint32_t target(std::uint32_t, std::string_view, std::span<char>) override { return NO_SIZE; }
 	bool attach(std::uint32_t) override { return true; }
+	bool space(std::uint32_t, Space &space) override
+	{
+		space = Space{VolumeKind::DEVICES, 1, 0, 0};	// nothing stored
+		return true;
+	}
+
 	void forget(std::uint32_t) override {}
 };
 

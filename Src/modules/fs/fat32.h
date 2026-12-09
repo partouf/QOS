@@ -164,6 +164,7 @@ public:
 	bool create(std::string_view path) override;
 	bool remove(std::string_view path) override;
 	bool rename(std::string_view from, std::string_view to) override;
+	bool free_clusters(std::uint32_t &count) override;
 
 	// The FAT's entry for cluster (the copy read), its low 28 bits; false
 	// if the device fails

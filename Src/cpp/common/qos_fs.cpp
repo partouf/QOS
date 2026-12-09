@@ -376,6 +376,33 @@ bool QosFs::find_overlap(const std::uint32_t first, const std::uint32_t count, s
 	return overlap_end != 0;
 }
 
+bool QosFs::free_sectors(std::uint32_t &free)
+{
+	// files and tables never overlap: the used sectors are the sum of the runs
+	std::uint32_t used = fs::SECTOR_ROOT;	// sectors 1-3: boot sector, VDIR, root table
+	Sector vdir_sector;
+	Sector table_sector;
+	if (!read_table_sector(fs::SECTOR_VDIR, vdir_sector)) {
+		return false;
+	}
+	const auto &vdir = *reinterpret_cast<const fs::VdirTable *>(vdir_sector.bytes);
+	const std::uint32_t directories = vdir.directory_count < fs::MAX_DIRECTORIES ? vdir.directory_count : fs::MAX_DIRECTORIES;
+	for (std::uint32_t d = 0; d <= directories; ++d) {	// the root's table, then each directory's
+		const std::uint16_t sector = d == 0 ? fs::SECTOR_ROOT : vdir.directories[d - 1].file_table_sector;
+		used += d == 0 ? 0 : 1;	// the root's table is counted already
+		if (!read_table_sector(sector, table_sector)) {
+			return false;
+		}
+		const auto &table = *reinterpret_cast<const fs::FileTable *>(table_sector.bytes);
+		for (std::uint32_t i = 0; i < table.file_count && i < fs::MAX_FILES; ++i) {
+			used += table.files[i].sector != 0 ? table.files[i].span() : 0;
+		}
+	}
+	const auto total = last_sector();
+	free = used < total ? total - used : 0;
+	return true;
+}
+
 std::uint32_t QosFs::last_sector() const
 {
 	// QOS sector n is block n - 1: the last one is block_count()

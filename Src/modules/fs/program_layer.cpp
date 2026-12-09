@@ -129,6 +129,12 @@ public:
 		return true;
 	}
 
+	bool space(std::uint32_t, Space &space) override
+	{
+		space = Space{VolumeKind::PROGRAM, 1, 0, 0};	// nothing stored
+		return true;
+	}
+
 	void forget(const std::uint32_t program) override
 	{
 		const qos::SpinLock::Hold hold{lock_};

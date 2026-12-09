@@ -160,6 +160,24 @@ bool fs::set_flags(const std::string_view path, const std::uint32_t flags)
 	return disk::set_flags(path, flags);
 }
 
+// The volume path is on: a mount point's layer, else the disk's root
+bool fs::space(const std::string_view path, const std::span<char> out)
+{
+	Space space{};
+	if (const auto mounted = mounts::of_caller(path)) {
+		return mounted->layer->space(mounted->program, space) && detail::put(space, out);
+	}
+	Entry entry;
+	return disk::status(path, entry) && disk::space(space) && detail::put(space, out);
+}
+
+bool fs::mount_point(const std::uint32_t index, const std::span<char> out)
+{
+	mounts::forget_ended();
+	Entry entry{};
+	return mounts::point_entry(programs::current(), index, entry) && detail::put(entry, out);
+}
+
 bool fs::root(const std::span<char> out)
 {
 	return detail::put(disk::root(), out);
@@ -202,6 +220,9 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<fs::rename>("rename"),
 	qos::module_api::export_function<fs::set_flags>("set_flags"),
 	qos::module_api::export_function<static_cast<bool (*)(std::span<char>)>(fs::root)>("root"),
+	qos::module_api::export_function<static_cast<bool (*)(std::string_view, std::span<char>)>(fs::space)>("space"),
+	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>)>(fs::mount_point)>(
+		"mount_point"),
 	qos::module_api::export_function<static_cast<bool (*)(std::string_view, std::uint32_t)>(fs::mount)>("mount"),
 	qos::module_api::export_function<fs::unmount>("unmount"),
 	qos::module_api::export_function<fs::target>("target"),

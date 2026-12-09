@@ -26,6 +26,8 @@ public:
 	virtual bool entry(std::uint32_t program, std::string_view directory, std::uint32_t index, Entry &entry) = 0;
 	// A link's target into out (fs::target); NO_SIZE if path isn't a link
 	virtual std::uint32_t target(std::uint32_t program, std::string_view path, std::span<char> out) = 0;
+	// Its kind, size and free room as the program sees it (fs::space)
+	virtual bool space(std::uint32_t program, Space &space) = 0;
 	// The program mounts this layer: whether it can (the layer may make
 	// what it holds for the program now)
 	virtual bool attach(std::uint32_t program) = 0;

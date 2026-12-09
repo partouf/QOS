@@ -86,6 +86,41 @@ bool remove(std::string_view path);
 // Entry::flags
 constexpr std::uint32_t EXECUTABLE = 1u << 0;	// a program that may be run
 
+// What a volume is (fs::space)
+enum class VolumeKind : std::uint32_t {
+	QOS = 0,	// the QOS file system
+	FAT16 = 1,
+	FAT32 = 2,
+	MEMORY = 3,	// the memory layer (tmp): the caller's room
+	PROGRAM = 4,	// the program layer (proc): nothing stored
+	DEVICES = 5,	// the device layer (dev): nothing stored
+};
+
+struct Space {
+	VolumeKind kind;
+	std::uint32_t unit;	// bytes per unit: a sector, a cluster, or 1
+	std::uint64_t total;	// units in all
+	std::uint64_t free;	// units free
+};
+static_assert(sizeof(Space) == 24);
+
+// fs::space(path, out) -> the volume path is on (the root's for "", a
+// mount point's for its name): its kind, size and free room, out exactly
+// sizeof(Space) bytes; false if nothing is at path. Counting a FAT
+// volume's free clusters reads its whole FAT. Call the overload below.
+[[nodiscard]] bool space(std::string_view path, std::span<char> out);
+
+[[nodiscard]] inline bool space(const std::string_view path, Space &space)
+{
+	return fs::space(path, std::span<char>{reinterpret_cast<char *>(&space), sizeof(space)});
+}
+
+// fs::mount_point(index, out) -> the caller's mount point index (from 0:
+// its own, then the ones of every program, as the root lists them after
+// the disk's entries) as a directory Entry (out exactly sizeof(Entry));
+// false past the last. Call the overload below.
+[[nodiscard]] bool mount_point(std::uint32_t index, std::span<char> out);
+
 // Where the root's file system is (fs::root)
 enum class RootKind : std::uint32_t {
 	QOS_DISK = 0,	// the QOS file system on an ATA disk
@@ -153,6 +188,11 @@ static_assert(sizeof(Entry) == 64);
 [[nodiscard]] inline bool status(const std::string_view path, Entry &entry)
 {
 	return fs::status(path, std::span<char>{reinterpret_cast<char *>(&entry), sizeof(entry)});
+}
+
+[[nodiscard]] inline bool mount_point(const std::uint32_t index, Entry &entry)
+{
+	return fs::mount_point(index, std::span<char>{reinterpret_cast<char *>(&entry), sizeof(entry)});
 }
 
 // ---- Layers (Docs/FsLayers.md) ----

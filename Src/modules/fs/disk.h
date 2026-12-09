@@ -19,6 +19,8 @@ bool attach(const qos::module_api::Environment &environment);
 
 // Where the root's file system is (fs::root)
 Root root();
+// The root's kind, size and free room (fs::space of "")
+bool space(Space &space);
 
 // What path names (the root, a directory or a file); false if nothing
 bool status(std::string_view path, Entry &result);

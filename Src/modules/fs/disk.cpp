@@ -228,6 +228,19 @@ Root root()
 	return Root{RootKind::QOS_DISK, static_cast<std::uint32_t>(detail::boot_disk), 0, sectors};
 }
 
+bool space(Space &space)
+{
+	if (detail::fat_volume != nullptr) {
+		return fat_files::space(*detail::fat_volume, space);
+	}
+	std::uint32_t free = 0;
+	if (!detail::qos_fs->free_sectors(free)) {
+		return false;
+	}
+	space = Space{VolumeKind::QOS, qos::storage::fs::SECTOR_SIZE, detail::qos_fs->sector_count(), free};
+	return true;
+}
+
 bool status(const std::string_view path, Entry &result)
 {
 	return detail::fat_volume != nullptr ? fat_files::status(*detail::fat_volume, path, result)

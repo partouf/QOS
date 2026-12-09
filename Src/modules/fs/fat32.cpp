@@ -647,6 +647,25 @@ bool Volume::set_cluster(const std::uint32_t cluster, const std::uint32_t value)
 	return true;
 }
 
+bool Volume::free_clusters(std::uint32_t &count)
+{
+	constexpr std::uint32_t PER_SECTOR = fat::SECTOR_SIZE / 4;
+	detail::Sector work;
+	std::uint32_t loaded = 0xFFFFFFFF;
+	count = 0;
+	for (std::uint32_t cluster = fat::FIRST_CLUSTER; cluster <= layout_.last_cluster(); ++cluster) {
+		const std::uint32_t sector = layout_.fat_sector_of(layout_.read_fat, cluster);
+		if (sector != loaded) {
+			if (!device_->read(sector, 1, work.bytes)) {
+				return false;
+			}
+			loaded = sector;
+		}
+		count += (detail::read_32(work.bytes + (cluster % PER_SECTOR) * 4) & ENTRY_MASK) == CLUSTER_FREE ? 1 : 0;
+	}
+	return true;
+}
+
 bool Volume::find_free_cluster(std::uint32_t &cluster)
 {
 	constexpr std::uint32_t PER_SECTOR = fat::SECTOR_SIZE / 4;

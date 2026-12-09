@@ -160,6 +160,14 @@ public:
 		return true;	// files are made as they are created
 	}
 
+	bool space(const std::uint32_t program, Space &space) override
+	{
+		const qos::SpinLock::Hold hold{lock_};
+		const std::uint32_t free = std::min<std::uint32_t>(MEMORY_LIMIT - used_by(program), MEMORY_TOTAL_LIMIT - total_);
+		space = Space{VolumeKind::MEMORY, 1, MEMORY_LIMIT, free};
+		return true;
+	}
+
 	void forget(const std::uint32_t program) override
 	{
 		const qos::SpinLock::Hold hold{lock_};

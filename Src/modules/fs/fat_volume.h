@@ -71,6 +71,10 @@ public:
 	// directory or both; a file at to is replaced
 	virtual bool rename(std::string_view from, std::string_view to) = 0;
 
+	// How many clusters are free: counted in the FAT (the copy read), a
+	// sector at a time; false if the device fails
+	virtual bool free_clusters(std::uint32_t &count) = 0;
+
 protected:
 	~Volume() = default;	// never deleted through this interface
 	char label_[11] = {};	// padded with spaces; "NO NAME    " without one

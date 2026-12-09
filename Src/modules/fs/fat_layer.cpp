@@ -67,6 +67,11 @@ public:
 		return NO_SIZE;	// FAT has no links
 	}
 
+	bool space(std::uint32_t, Space &space) override
+	{
+		return fat_files::space(*volume_, space);
+	}
+
 	bool attach(std::uint32_t) override
 	{
 		return volume_ != nullptr;
