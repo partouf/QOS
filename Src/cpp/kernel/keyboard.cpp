@@ -3,6 +3,7 @@
 #include "qos/kernel/apic.h"
 #include "qos/kernel/events.h"
 #include "qos/kernel/screen.h"
+#include "qos/spinlock.h"
 #include "qos/modules/keyboard.h"
 #include "qos/io.h"
 
@@ -88,6 +89,7 @@ bool after_extended;	// the previous code was EXTENDED
 std::uint32_t pause_codes_left;	// codes of an E1 sequence still to come
 bool pause_is_make;	// the E1 sequence is Pause's make (1D 45), not its break (9D C5)
 bool down[key::COUNT];	// which keys are held, by logical key
+qos::SpinLock lock;	// the state here: the PS/2 handler and key_changed on any processor
 std::uint32_t scan_codes;
 qos::events::Id topic = qos::events::NONE;
 
@@ -206,6 +208,7 @@ QOS_CALL std::uint8_t init()
 
 QOS_CALL void handle_interrupt()
 {
+	const qos::SpinLock::Hold hold{lock};
 	if ((inb(STATUS) & STATUS_OUTPUT_FULL) != 0) {	// nothing waits after a spurious IRQ
 		take_code();
 	}
@@ -214,6 +217,15 @@ QOS_CALL void handle_interrupt()
 QOS_CALL std::uint32_t scan_code_count()
 {
 	return scan_codes;
+}
+
+QOS_CALL void key_changed(const std::uint32_t logical, const bool released)
+{
+	if (logical >= key::COUNT || topic == qos::events::NONE) {
+		return;
+	}
+	const qos::SpinLock::Hold hold{lock};
+	detail::key_changed(logical, released, 0);
 }
 
 } // namespace qos::keyboard

@@ -57,6 +57,14 @@ constexpr char character(const std::uint64_t data0) { return static_cast<char>(d
 constexpr std::uint32_t modifiers(const std::uint64_t data1) { return static_cast<std::uint32_t>(data1); }
 constexpr std::uint32_t tick(const std::uint64_t data1) { return static_cast<std::uint32_t>(data1 >> 32); }
 
+// keyboard::key_changed(key, released): a key of another keyboard than the
+// PS/2 one (the module usb's) went down or up (a keyboard::key code); the
+// topic gets it as from the PS/2 keyboard (KEY_DOWN with REPEAT if it is
+// held already, CHAR, the terminal keys), without a scan code. Modules only
+// (QKernel's module keyboard, Src/cpp/kernel/keyboard_module.cpp; link
+// against Output/libkeyboard.so).
+void key_changed(std::uint32_t key, bool released);
+
 // The logical key codes: USB HID usages, keyboard page 0x07 (HID Usage
 // Tables, chapter 10). The letters and digits are named by the key's place
 // on a US keyboard.

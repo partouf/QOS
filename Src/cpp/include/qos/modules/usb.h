@@ -1,0 +1,67 @@
+#pragma once
+
+// The interface of the module usb (Src/modules/usb/usb_module.cpp): USB
+// host controllers (xHCI) and the devices on them, found when the module
+// starts (Docs/Usb.md). Each controller is taken from the BIOS (its USB
+// legacy support, the emulated PS/2 keyboard, ends there), reset and
+// polled on every timer tick; the devices on its ports are given an
+// address and configured. HID keyboards in boot protocol send their keys
+// to the keyboard topic (qos/modules/keyboard.h), as the PS/2 keyboard
+// does. Plain C++: it needs nothing from QOS. Listing is open to programs.
+//
+//   usb::Device device;
+//   for (std::uint32_t index = 0; usb::device(index, device); ++index) { ... }
+
+#include <cstdint>
+#include <span>
+
+namespace usb {
+
+// Device::speed
+enum class Speed : std::uint8_t {
+	UNKNOWN = 0,
+	FULL = 1,	// 12 Mbit/s
+	LOW = 2,	// 1.5 Mbit/s
+	HIGH = 3,	// 480 Mbit/s
+	SUPER = 4,	// 5 Gbit/s
+};
+
+// Device::flags
+constexpr std::uint8_t KEYBOARD = 1u << 0;	// a boot keyboard sending keys to the keyboard topic
+constexpr std::uint8_t HUB = 1u << 1;		// a hub
+
+struct Device {
+	std::uint16_t vendor;
+	std::uint16_t product;
+	std::uint8_t device_class;	// of the device descriptor (0: per interface)
+	std::uint8_t subclass;
+	std::uint8_t protocol;
+	Speed speed;
+	std::uint8_t controller;	// which controller, 0..
+	std::uint8_t slot;		// the controller's slot (xHCI), 1..
+	std::uint8_t root_port;		// the controller's port it hangs off, 1..
+	std::uint8_t hub_port;		// behind a hub: that hub's port, else 0
+	std::uint8_t depth;		// hubs between it and the root port
+	std::uint8_t flags;		// KEYBOARD, HUB
+	std::uint8_t interfaces;
+	std::uint8_t reserved;
+};
+static_assert(sizeof(Device) == 16);
+
+// usb::device(index, out) -> fills a Device (out exactly sizeof(Device)
+// bytes) for the index-th device that was configured; false past the
+// last. Call the overload below.
+[[nodiscard]] bool device(std::uint32_t index, std::span<char> out);
+
+[[nodiscard]] inline bool device(const std::uint32_t index, Device &device)
+{
+	return usb::device(index, std::span<char>{reinterpret_cast<char *>(&device), sizeof(device)});
+}
+
+// usb::count() -> how many devices were configured
+std::uint32_t count();
+
+// usb::controllers() -> how many xHCI controllers run
+std::uint32_t controllers();
+
+} // namespace usb

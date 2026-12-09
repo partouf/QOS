@@ -159,7 +159,7 @@ QOS_CALL bool self_test();
 QOS_CALL void handle_spurious();	// counted; no EOI (nothing is in service)
 QOS_CALL void handle_error();		// ESR read and kept, counted, EOI
 QOS_CALL void handle_self_test();	// counted, EOI
-QOS_CALL void handle_timer();		// a tick counted, EOI
+QOS_CALL void handle_timer();		// a tick counted, the tick functions run (qos/kernel/tick_functions.h), EOI
 
 QOS_CALL std::uint32_t spurious_count();
 QOS_CALL std::uint32_t error_count();

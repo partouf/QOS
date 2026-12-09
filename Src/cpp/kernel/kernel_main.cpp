@@ -428,6 +428,9 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	if (!qos::randomness::register_exports()) {
 		vga_println("randomness: exports not registered"sv);
 	}
+	if (!qos::keyboard::register_exports()) {
+		vga_println("keyboard: exports not registered"sv);
+	}
 	install_modules();
 	qos::screen::attach_terminals();	// the module channels' terminals take the screen
 	print_disks();

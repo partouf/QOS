@@ -26,4 +26,11 @@ QOS_CALL void handle_interrupt();
 // Scan codes read since init(), make and break codes
 QOS_CALL std::uint32_t scan_code_count();
 
+// A key of another keyboard (the module usb's) went down or up: published
+// as the PS/2 keys are, without a scan code. Any processor.
+QOS_CALL void key_changed(std::uint32_t logical, bool released);
+
+// Register QKernel's module keyboard (qos/modules/keyboard.h)
+QOS_CALL bool register_exports();
+
 } // namespace qos::keyboard

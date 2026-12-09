@@ -4,6 +4,7 @@
 #include "qos/kernel/tasks.h"
 #include "qos/kernel/clock.h"
 #include "qos/kernel/divide.h"
+#include "qos/kernel/tick_functions.h"
 #include "qos/kernel/symbols.h"
 #include "qos/abi/module_api.h"
 #include "qos/modules/uptime.h"
@@ -22,11 +23,17 @@ void uptime::nap(const std::uint32_t microseconds)
 	qos::tasks::rest(microseconds);
 }
 
+bool uptime::every_tick(const std::uintptr_t function, const std::uintptr_t argument)
+{
+	return qos::tick_functions::add(reinterpret_cast<qos::tick_functions::Function>(function), argument);
+}
+
 namespace uptime::detail {
 
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<uptime::milliseconds>("milliseconds", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<uptime::nap>("nap", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<uptime::every_tick>("every_tick", qos::module_api::MODULES_ONLY),
 };
 
 constexpr qos::module_api::ModuleInfo INFO{

@@ -25,4 +25,13 @@ std::uint32_t milliseconds();
 // when calling it.
 void nap(std::uint32_t microseconds);
 
+// uptime::every_tick(function, argument) -> whether function(argument) now
+// runs on every timer tick of the boot processor (100 per second), for
+// good: a driver without interrupts polls its device there. function is
+// the address of a `void function(std::uintptr_t argument)` in ring 0 (a
+// module's: exports take numbers, so the address as one). It runs inside
+// the timer interrupt, interrupts off: short, never waiting (no nap), and
+// only taking locks with qos::SpinLock::Hold. At most 8 in all.
+[[nodiscard]] bool every_tick(std::uintptr_t function, std::uintptr_t argument);
+
 } // namespace uptime

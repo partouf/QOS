@@ -4,7 +4,7 @@
 # checks are enforced, unlike QEMU's default emulator). QKernel loads its
 # modules and the programs from that disk (the module ata, then fs).
 #
-# usage: ./run.sh [--build] [--memdisk] [--ahci] [--scratch] [--serial FILE] [--headless FILE] [--gdb] [-- QEMU ARGS...]
+# usage: ./run.sh [--build] [--memdisk] [--ahci] [--usb] [--scratch] [--serial FILE] [--headless FILE] [--gdb] [-- QEMU ARGS...]
 #   --build          run compile.sh first
 #   --memdisk        boot it as GRUB does (tools/grub_install.sh): Syslinux's
 #                    memdisk (MEMDISK=path, default /usr/lib/syslinux/memdisk)
@@ -13,6 +13,10 @@
 #   --ahci           the disk on a SATA (AHCI) controller instead of IDE: a
 #                    q35 machine (ICH9 AHCI, no IDE ports), whose if=ide
 #                    drives are AHCI ports; the module ata drives it with DMA
+#   --usb            an xHCI controller (qemu-xhci) with a USB keyboard on
+#                    it (the module usb drives it); USB_HUB=1 puts a hub
+#                    between them. QEMU's keys (and KEYS=) go to the USB
+#                    keyboard once QOS has configured it
 #   --scratch        attach Output/scratch.img (1MB, made empty if missing)
 #                    as IDE primary slave: a disk to test writing on
 #                    (ata disk 1), so the boot disk is never written
@@ -62,6 +66,7 @@ build=0
 scratch=0
 memdisk=0
 ahci=0
+usb=0
 serial=""
 headless=""
 gdb=0
@@ -70,6 +75,7 @@ while [ $# -gt 0 ]; do
 	--build)    build=1; shift ;;
 	--memdisk)  memdisk=1; shift ;;
 	--ahci)     ahci=1; shift ;;
+	--usb)      usb=1; shift ;;
 	--scratch)  scratch=1; shift ;;
 	--serial)   serial=$2; shift 2 ;;
 	--headless) headless=$2; shift 2 ;;
@@ -134,6 +140,13 @@ if [ $scratch -eq 1 ]; then
 		truncate -s 1M Output/scratch.img
 	fi
 	set -- -drive "file=Output/scratch.img,format=raw,if=ide,index=1" "$@"
+fi
+if [ $usb -eq 1 ]; then
+	if [ -n "$USB_HUB" ]; then
+		set -- -device qemu-xhci,id=xhci -device usb-hub,bus=xhci.0,port=1,id=hub -device usb-kbd,bus=xhci.0,port=1.1 "$@"
+	else
+		set -- -device qemu-xhci,id=xhci -device usb-kbd,bus=xhci.0 "$@"
+	fi
 fi
 set -- -serial "file:${serial:-serial.log}" "$@"
 set -- -enable-kvm -cpu "${CPU:-host}" -no-reboot -smp "$SMP" "$@"

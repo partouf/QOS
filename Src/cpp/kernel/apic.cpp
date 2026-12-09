@@ -2,6 +2,7 @@
 #include "qos/kernel/apic.h"
 #include "qos/kernel/cpu.h"
 #include "qos/kernel/pit.h"
+#include "qos/kernel/tick_functions.h"
 #include "qos/kernel/acpi.h"
 #include "qos/cpuid.h"
 #include "qos/memory.h"
@@ -203,6 +204,7 @@ QOS_CALL void nap(const std::uint32_t microseconds)
 QOS_CALL void handle_timer()
 {
 	timer_ticks = timer_ticks + 1;
+	tick_functions::run_all();
 	eoi();
 }
 
