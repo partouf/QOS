@@ -239,6 +239,24 @@ bool QosFs::create(const std::string_view path)
 	return device_.write(table_sector - 1u, 1, work.bytes);
 }
 
+bool QosFs::set_executable(const std::string_view path, const bool executable)
+{
+	const SpinLock::HoldKeepingInterrupts hold{write_lock_};
+	std::uint16_t table_sector = 0;
+	std::uint32_t index = 0;
+	Sector table;
+	if (!locate(path, table_sector, index, table)) {
+		return false;
+	}
+	auto &entry = reinterpret_cast<fs::FileTable *>(table.bytes)->files[index];
+	if (entry.attributes == fs::ATTR_CORE) {
+		return false;
+	}
+	entry.attributes = executable ? entry.attributes | fs::ATTR_EXECUTABLE
+		: entry.attributes & static_cast<std::uint8_t>(~fs::ATTR_EXECUTABLE);
+	return device_.write(table_sector - 1u, 1, table.bytes);
+}
+
 bool QosFs::remove(const std::string_view path)
 {
 	const SpinLock::HoldKeepingInterrupts hold{write_lock_};

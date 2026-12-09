@@ -3,8 +3,12 @@
 // it gets the result with programs::ENDED (data[0]) without reading
 // anything. Several of them on several processors split a range between
 // them (the test in mods/startup). Exits with 0xFFFFFFFF for bad arguments.
+// Gives its core away every YIELD_EVERY numbers (the system call YIELD): on
+// a shared core (Docs/Cooperative.md) the other programs there would
+// otherwise stand still until it is done.
 #include "qos/runtime/print.h"
 #include "qos/runtime/program.h"
+#include "qos/runtime/system_call.h"
 
 #include <charconv>
 #include <cstdint>
@@ -13,6 +17,7 @@
 namespace primes::detail {
 
 constexpr int BAD_ARGUMENTS = -1;	// exit code 0xFFFFFFFF: no count is that large
+constexpr std::uint32_t YIELD_EVERY = 4096;	// numbers: well under a millisecond each time on the E-350
 
 bool parse(const std::string_view text, std::uint32_t &value)
 {
@@ -54,6 +59,9 @@ int main()
 		count += primes::detail::is_prime(n) ? 1 : 0;
 		if (n == to) {	// also for TO = 0xFFFFFFFF
 			break;
+		}
+		if (n % primes::detail::YIELD_EVERY == 0) {
+			qos::runtime::system_call(qos::syscall::YIELD, 0);
 		}
 	}
 	qos::runtime::println("primes {}-{}: {}", from, to, count);

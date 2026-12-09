@@ -146,6 +146,19 @@ bool fs::entry(const std::string_view directory, const std::uint32_t index, cons
 		&& detail::put_entry(result, out);
 }
 
+bool fs::set_flags(const std::string_view path, const std::uint32_t flags)
+{
+	if ((flags & ~EXECUTABLE) != 0) {
+		return false;
+	}
+	if (const auto mounted = mounts::of_caller(path)) {	// layers keep no flags: only the ones it has
+		Entry entry;
+		return mounted->layer->status(mounted->program, mounted->relative, entry) && entry.type == Type::REGULAR
+			&& entry.flags == flags;
+	}
+	return disk::set_flags(path, flags);
+}
+
 bool fs::mount(const std::string_view point, const std::uint32_t layer)
 {
 	mounts::forget_ended();
@@ -181,6 +194,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<fs::create>("create"),
 	qos::module_api::export_function<fs::remove>("remove"),
 	qos::module_api::export_function<fs::rename>("rename"),
+	qos::module_api::export_function<fs::set_flags>("set_flags"),
 	qos::module_api::export_function<static_cast<bool (*)(std::string_view, std::uint32_t)>(fs::mount)>("mount"),
 	qos::module_api::export_function<fs::unmount>("unmount"),
 	qos::module_api::export_function<fs::target>("target"),

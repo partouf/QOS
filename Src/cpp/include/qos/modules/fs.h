@@ -86,6 +86,15 @@ bool remove(std::string_view path);
 // Entry::flags
 constexpr std::uint32_t EXECUTABLE = 1u << 0;	// a program that may be run
 
+// fs::set_flags(path, flags) -> whether the file at path (not a directory)
+// now has these Entry::flags (only EXECUTABLE: other bits are refused), as
+// chmod sets permissions: a program written to the disk becomes one that
+// may be run. On the QOS format its entry changes (not a core file's). FAT
+// keeps no such flag (its files count as executable) and neither do the
+// layers under mount points: there it succeeds only for the flags the
+// file has already.
+[[nodiscard]] bool set_flags(std::string_view path, std::uint32_t flags);
+
 // One entry of a directory, as fs::entry fills it
 struct Entry {
 	Type type;

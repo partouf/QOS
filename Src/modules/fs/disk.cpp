@@ -319,6 +319,20 @@ bool rename(const std::string_view from, const std::string_view to)
 	return done;
 }
 
+bool set_flags(const std::string_view path, const std::uint32_t flags)
+{
+	Entry entry;
+	if (!disk::status(path, entry) || entry.type != Type::REGULAR) {
+		return false;
+	}
+	if (detail::fat_volume != nullptr) {
+		return entry.flags == flags;
+	}
+	const bool done = detail::qos_fs->set_executable(path, (flags & EXECUTABLE) != 0);
+	call_log::call((flags & EXECUTABLE) != 0 ? "set executable" : "set not executable", path, {}, done ? "done" : "failed");
+	return done;
+}
+
 bool entry(const std::string_view directory, const std::uint32_t index, Entry &result)
 {
 	return detail::fat_volume != nullptr ? detail::fat_entry(directory, index, result)

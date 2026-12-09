@@ -97,6 +97,12 @@ public:
 	// to's directory doesn't exist or is full, or the device fails.
 	bool rename(std::string_view from, std::string_view to);
 
+	// The file at path executable (ATTR_EXECUTABLE) or not: its entry's
+	// attributes, one table sector written. False if there is no such
+	// file, it is a core file (its attributes are ATTR_CORE), or the
+	// device fails.
+	bool set_executable(std::string_view path, bool executable);
+
 private:
 	// One sector, the working buffer of one operation (on its stack)
 	struct Sector {

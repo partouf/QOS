@@ -432,15 +432,25 @@ ssize_t readlink(const char *path, char *into, const size_t size)
 	return static_cast<ssize_t>(std::min<std::size_t>(length, size));
 }
 
-// QOS has no permissions to change (fs knows "executable", set by qosfs):
-// accepted for a file that exists
-int chmod(const char *path, mode_t)
+// QOS keeps one permission, "executable" (fs::EXECUTABLE): any x bit of
+// mode asks for it, none takes it away; the rest of mode means nothing
+// here. A directory is accepted as it is.
+int chmod(const char *path, const mode_t mode)
 {
 	namespace detail = qos::posix::files::detail;
 	if (path == nullptr) {
 		return qos::posix::descriptors::failed(EFAULT);
 	}
-	return fs::exists(detail::fs_path(path)) ? 0 : qos::posix::descriptors::failed(ENOENT);
+	const auto name = detail::fs_path(path);
+	fs::Entry entry;
+	if (!fs::status(name, entry)) {
+		return qos::posix::descriptors::failed(ENOENT);
+	}
+	if (entry.type == fs::Type::DIRECTORY) {
+		return 0;
+	}
+	const std::uint32_t flags = (mode & (S_IXUSR | S_IXGRP | S_IXOTH)) != 0 ? fs::EXECUTABLE : 0;
+	return fs::set_flags(name, flags) ? 0 : qos::posix::descriptors::failed(EPERM);
 }
 
 // On fs::rename: the entry moves, the data stays. Not for directories.

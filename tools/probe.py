@@ -4,6 +4,7 @@
   tools/probe.py HOST[:PORT] -e 'return qos.inb(0x64)'     run Lua, print the answer
   tools/probe.py HOST[:PORT] FILE.lua                      run a file
   tools/probe.py HOST[:PORT] -                             run stdin
+  tools/probe.py HOST[:PORT] --data FILE -e CODE           FILE's bytes as qos.data, then CODE
   tools/probe.py HOST[:PORT] --flash IMAGE --disk N --model TEXT
       write IMAGE onto disk N (whose model must contain TEXT), read it back,
       and restart the machine; the boot sector (sector 0) must already be
@@ -132,6 +133,7 @@ def main():
 	parser.add_argument("target", help="HOST or HOST:PORT")
 	parser.add_argument("file", nargs="?", help="a Lua file, or - for stdin")
 	parser.add_argument("-e", dest="code", help="Lua code to run")
+	parser.add_argument("--data", metavar="FILE", help="send FILE's bytes first, as qos.data")
 	parser.add_argument("--flash", metavar="IMAGE", help="write IMAGE onto --disk and restart")
 	parser.add_argument("--disk", type=int)
 	parser.add_argument("--model", help="text the disk's model must contain")
@@ -160,7 +162,11 @@ def main():
 					code = open(arguments.file).read()
 				else:
 					parser.error("give -e CODE, a FILE or -")
-				ok, answer = request(connection, "LUA", code.encode())
+				ok = True
+				if arguments.data:
+					ok, answer = request(connection, "DATA", open(arguments.data, "rb").read())
+				if ok:
+					ok, answer = request(connection, "LUA", code.encode())
 	except (OSError, ConnectionError, ValueError) as error:
 		print(f"probe: {error}", file=sys.stderr)
 		return 2

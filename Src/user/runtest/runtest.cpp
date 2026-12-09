@@ -6,7 +6,10 @@
 // named file, and a shared file position: it starts itself as "writer"
 // with its OUT led to a file; the writer writes a line, starts bin/echo,
 // which takes over that OUT, waits for it and writes another line, so the
-// file must hold the three lines in order. Exits with the number of
+// file must hold the three lines in order. And a program written by a
+// program, as a downloaded one would be: a copy of bin/echo is refused
+// (NOT_EXECUTABLE) until fs::set_flags marks it executable, then runs.
+// Exits with the number of
 // checks that failed. Children run on any processor (Sharing::ALLOWED);
 // with none free it tries again, as a caller of RUN must.
 #include "qos/abi/run.h"
@@ -28,6 +31,7 @@ namespace runtest::detail {
 using namespace std::literals;
 
 constexpr std::string_view OUTPUT = "test/runout.txt";
+constexpr std::string_view COPY = "test/runcopy";
 constexpr std::uint32_t REST = 10000;			// microseconds between two looks
 constexpr std::uint32_t PATIENCE = 3000;		// looks: 30 s
 
@@ -118,6 +122,25 @@ void check_refusals()
 		qos::runtime::status(0x7FFFFFFF).status == qos::run::Status::NO_PROGRAM);
 }
 
+// path's bytes into a new file at copy (not executable, as fs::create makes it)
+bool copy_file(const std::string_view path, const std::string_view copy)
+{
+	const auto bytes = read_file(path);
+	fs::remove(copy);
+	return !bytes.empty() && fs::create(copy) && fs::write(copy, 0, bytes) == bytes.size();
+}
+
+void check_written_program()
+{
+	check("a copy of bin/echo written", copy_file("bin/echo"sv, COPY));
+	const auto refused = qos::runtime::run(COPY, {}, qos::run::Sharing::ALLOWED);
+	check("RUN of the copy: NOT_EXECUTABLE", !refused && refused.error() == qos::run::Result::NOT_EXECUTABLE);
+	check("fs::set_flags makes it executable", fs::set_flags(COPY, fs::EXECUTABLE));
+	check("the copy runs and ends with 0", ended_with(start(COPY, {"copied"sv}, {.out = OUTPUT}), 0));
+	check("fs::set_flags refuses an unknown flag", !fs::set_flags(COPY, 1u << 5));
+	fs::remove(COPY);
+}
+
 int test()
 {
 	check_refusals();
@@ -133,6 +156,7 @@ int test()
 	if (shared != "first\nchild\nlast\n") {
 		qos::runtime::println("  it holds: {:?}", shared);
 	}
+	check_written_program();
 	fs::remove(OUTPUT);
 	qos::runtime::println("runtest: {} failed", failures);
 	return failures;

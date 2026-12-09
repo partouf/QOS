@@ -10,7 +10,8 @@
 //
 // The table qos reaches everything: every module export (qos.call, by
 // name or Id, with the module listings qos.modules and qos.exports), the
-// system calls (qos.syscall), and through the module probe the hardware:
+// system calls (qos.syscall), starting programs and asking how they are
+// (qos.run, qos.status), and through the module probe the hardware:
 // I/O ports, MSRs, control registers, physical memory, raw sectors, and a
 // restart once the answer is out (qos.restart_after_reply). tools/probe.py
 // is the client. Exits with 1 for bad arguments, 2 if it can't listen.
@@ -19,6 +20,7 @@
 #include "qos/runtime/module_call.h"
 #include "qos/runtime/print.h"
 #include "qos/runtime/program.h"
+#include "qos/runtime/programs.h"
 #include "qos/runtime/stream.h"
 #include "qos/runtime/system_call.h"
 
@@ -366,12 +368,87 @@ int lua_restart_after_reply(lua_State *lua)
 	return 0;
 }
 
+// The text of an optional string field of the table at index ("" if absent)
+std::string_view field_text(lua_State *lua, const int index, const char *name)
+{
+	if (!lua_istable(lua, index)) {
+		return {};
+	}
+	lua_getfield(lua, index, name);
+	std::size_t length = 0;
+	const char *text = lua_isstring(lua, -1) ? lua_tolstring(lua, -1, &length) : "";
+	lua_pop(lua, 1);	// the string stays: the table holds it
+	return {text, length};
+}
+
+// Lua: qos.run(path [, {arguments...} [, {sharing = "allowed"|"own"|"only",
+// in = FILE, out = FILE, err = FILE, append = BOOLEAN}]]) -> the program's
+// number, or nil and why not (the system call RUN: it tries once). Where it
+// runs: ALLOWED unless said; its streams: probed's (terminal 7) unless
+// files are named.
+int lua_run(lua_State *lua)
+{
+	const std::string_view path = luaL_checkstring(lua, 1);
+	std::vector<std::string_view> arguments;
+	if (lua_istable(lua, 2)) {
+		const auto count = luaL_len(lua, 2);
+		for (lua_Integer i = 1; i <= count; ++i) {
+			lua_geti(lua, 2, i);
+			std::size_t length = 0;
+			const char *text = luaL_checklstring(lua, -1, &length);
+			arguments.emplace_back(text, length);
+			lua_pop(lua, 1);	// the string stays: the table holds it
+		}
+	}
+	const auto sharing_name = field_text(lua, 3, "sharing");
+	const auto sharing = sharing_name == "own" ? qos::run::Sharing::OWN_CORE
+		: sharing_name == "only" ? qos::run::Sharing::ONLY : qos::run::Sharing::ALLOWED;
+	bool append = false;
+	if (lua_istable(lua, 3)) {
+		lua_getfield(lua, 3, "append");
+		append = lua_toboolean(lua, -1) != 0;
+		lua_pop(lua, 1);
+	}
+	const qos::runtime::Streams streams{.in = field_text(lua, 3, "in"), .out = field_text(lua, 3, "out"),
+		.err = field_text(lua, 3, "err"), .append = append};
+	const auto started = qos::runtime::run(path, arguments, sharing, streams);
+	if (!started) {
+		lua_pushnil(lua);
+		const auto why = qos::runtime::describe(started.error());
+		lua_pushlstring(lua, why.data(), why.size());
+		return 2;
+	}
+	lua_pushinteger(lua, *started);
+	return 1;
+}
+
+// Lua: qos.status(number) -> "running", "ended" and the exit code, or
+// "no program" (the system call STATUS: at once)
+int lua_status(lua_State *lua)
+{
+	const auto status = qos::runtime::status(checked_word(lua, 1));
+	switch (status.status) {
+	case qos::run::Status::RUNNING:
+		lua_pushliteral(lua, "running");
+		return 1;
+	case qos::run::Status::ENDED:
+		lua_pushliteral(lua, "ended");
+		lua_pushinteger(lua, status.exit_code);
+		return 2;
+	default:
+		lua_pushliteral(lua, "no program");
+		return 1;
+	}
+}
+
 constexpr luaL_Reg QOS_FUNCTIONS[] = {
 	{"call", lua_call_export},
 	{"out", lua_out},
 	{"text", lua_text},
 	{"buffer", lua_buffer},
 	{"syscall", lua_syscall},
+	{"run", lua_run},
+	{"status", lua_status},
 	{"modules", lua_modules},
 	{"exports", lua_exports},
 	{"port_read", lua_port_read},
