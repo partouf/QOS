@@ -22,6 +22,7 @@ public:
 		bool executable = false;	// a program that may be run
 		bool core = false;		// a core file: never written, removed or renamed
 		bool module = false;		// a ring 0 module QKernel may load
+		std::uint8_t group = 0;		// its owning group (QosFs: qos/storage/fs.h)
 		// Owned by the file system (QosFs: its first block, files being
 		// contiguous)
 		std::uint32_t first_block = 0;

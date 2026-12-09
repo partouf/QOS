@@ -40,7 +40,8 @@ std::uint32_t startup::run()
 	// first, so it has a processor even where there is only one for programs
 	// (two cores): Lua over TCP port 7070 for investigating the machine
 	// (tools/probe.py); its output on terminal 7
-	programs::run(programs::IfNoFreeCore::DONT_RUN, "test/probed"sv, {}, {.sharing = programs::Sharing::ALLOWED});
+	programs::run(programs::IfNoFreeCore::DONT_RUN, "test/probed"sv, {},
+		{.sharing = programs::Sharing::ALLOWED, .group = programs::GROUP_DAEMONS});
 	// the programs and where they run (FTXUI; the ports libstdcxx and ftxui),
 	// redrawn in place every 2 s on the last terminal (Alt+F8); early, so it
 	// has a processor at once (bin/typing holds one up to 30 s, and what
@@ -57,7 +58,8 @@ std::uint32_t startup::run()
 	}
 	// a second Lua on terminal 6, served over UDP port 2323 (nc -u ADDRESS 2323) and telnet (telnet ADDRESS)
 	programs::run(programs::IfNoFreeCore::WAIT, "bin/lua"sv, {"-i"sv}, {.terminal = 6, .sharing = programs::Sharing::ALLOWED});
-	programs::run(programs::IfNoFreeCore::WAIT, "bin/nettermd"sv, {"2323"sv, "6"sv, "23"sv}, {.sharing = programs::Sharing::ALLOWED});
+	programs::run(programs::IfNoFreeCore::WAIT, "bin/nettermd"sv, {"2323"sv, "6"sv, "23"sv},
+		{.sharing = programs::Sharing::ALLOWED, .group = programs::GROUP_DAEMONS});
 	return 0;
 }
 

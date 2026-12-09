@@ -521,7 +521,7 @@ put_libraries() {
 	"$QOSFS" Output/qos.img ls lib > /dev/null 2>&1 || qosfs_run Output/qos.img mkdir lib
 	for library in "$@"; do
 		echo "  lib/${library##*/}:"
-		qosfs_run Output/qos.img put --grow "$library" "lib/${library##*/}"
+		qosfs_run Output/qos.img put -g 4 --grow "$library" "lib/${library##*/}"
 	done
 	keep_room
 }

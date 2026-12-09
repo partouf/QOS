@@ -15,6 +15,7 @@ Entry entry_named(const std::string_view name, const Type type, const std::uint3
 	entry.type = type;
 	entry.size = size;
 	entry.name_length = static_cast<std::uint32_t>(name.size());
+	entry.group = GROUP_LOWEST_OF_LAYERS;	// a layer's files are the caller's own (fs.h)
 	memcpy(entry.name, name.data(), std::min(name.size(), sizeof(entry.name)));
 	return entry;
 }

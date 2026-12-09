@@ -81,7 +81,7 @@ public:
 	// or longer than 12 characters, something by that name exists (in the
 	// root also a directory), the directory doesn't exist or is full (25
 	// files), there is no free sector, or the device fails.
-	bool create(std::string_view path);
+	bool create(std::string_view path, std::uint8_t group);
 
 	// Remove the file at path from its table (its sectors are free from
 	// then on). False if there is no such file, it is a core file, or the
@@ -102,6 +102,12 @@ public:
 	// if there is no such file, it is a core file (its attributes are
 	// ATTR_CORE), or the device fails.
 	bool set_flags(std::string_view path, std::uint8_t flags);
+
+	// The file at path size bytes long, if it is that long or longer: its
+	// entry's size, one table sector written (the sectors past it are free
+	// from then on: free space is counted from the sizes). False if there is
+	// no such file, it is shorter, a core file, or the device fails.
+	bool truncate(std::string_view path, std::uint32_t size);
 
 	// The sectors it can use: the device's, at most MAX_SECTOR (sector
 	// numbers are 16 bits)

@@ -310,9 +310,9 @@ int open(const char *path, const int flags, ...)
 	if (fd < 0) {
 		return fd;
 	}
-	// O_TRUNC: fs can't truncate, so the file is made anew
+	// O_TRUNC: cut to 0 (fs::truncate: the file keeps its entry, its group)
 	const bool truncate = exists && !is_device && can_write && (flags & O_TRUNC) != 0;
-	if ((truncate && !fs::remove(name)) || ((!exists || truncate) && !fs::create(name))) {
+	if ((truncate && !fs::truncate(name, 0)) || (!exists && !fs::create(name))) {
 		descriptors::release(fd);
 		return descriptors::failed(EACCES);
 	}
@@ -353,11 +353,15 @@ int unlink(const char *path)
 	if (path == nullptr) {
 		return qos::posix::descriptors::failed(EFAULT);
 	}
-	return fs::remove(detail::fs_path(path)) ? 0 : qos::posix::descriptors::failed(ENOENT);
+	const auto name = detail::fs_path(path);
+	if (fs::remove(name)) {
+		return 0;
+	}
+	return qos::posix::descriptors::failed(fs::exists(name) ? EACCES : ENOENT);	// there, but not the caller's to remove
 }
 
-// fs can't truncate or extend in place: a longer file is filled with
-// zeros at its end, a shorter one is made anew from what it keeps
+// A longer file is filled with zeros at its end, a shorter one cut
+// (fs::truncate: the file keeps its entry, its group)
 int ftruncate(const int fd, const off_t length)
 {
 	namespace detail = qos::posix::files::detail;
@@ -387,14 +391,7 @@ int ftruncate(const int fd, const off_t length)
 		}
 		return 0;
 	}
-	std::vector<char> kept(wanted);
-	if (wanted != 0 && fs::read(path, 0, kept) != wanted) {
-		return descriptors::failed(EIO);
-	}
-	if (!fs::remove(path) || !fs::create(path) || (wanted != 0 && fs::write(path, 0, kept) != wanted)) {
-		return descriptors::failed(EIO);
-	}
-	return 0;
+	return fs::truncate(path, wanted) ? 0 : descriptors::failed(EACCES);
 }
 
 // stat of the path itself: a link as a link (S_IFLNK), not followed

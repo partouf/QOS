@@ -33,6 +33,7 @@ int command_info(Image &image);
 int command_put(Image &image, const Arguments &args, const Options &options);
 int command_rm(Image &image, const Arguments &args, const Options &options);
 int command_chmod(Image &image, const Arguments &args, const Options &options);
+int command_chgrp(Image &image, const Arguments &args, const Options &options);
 int command_mkdir(Image &image, const Arguments &args, const Options &options);
 int command_rmdir(Image &image, const Arguments &args, const Options &options);
 int command_format(const std::filesystem::path &path, const Arguments &args, const Options &options);

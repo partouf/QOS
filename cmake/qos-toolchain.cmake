@@ -99,6 +99,8 @@ set(QOS_LINK_DEPENDS "${QOS_ROOT}/Src/user/user.ld" "${QOS_OUTPUT}/libqosrt.a" "
 foreach(module channels fs testmod ata modules serial acpi pci netsockets netdev netstack netterm randomness)
 	list(APPEND QOS_LINK_DEPENDS "${QOS_OUTPUT}/lib${module}.so")
 endforeach()
+# ... and every build with this toolchain gets them (cmake/qos-link-depends.cmake)
+set(CMAKE_PROJECT_INCLUDE "${CMAKE_CURRENT_LIST_DIR}/qos-link-depends.cmake")
 foreach(language C CXX)
 	# -rpath-link: a library's own imports (module import libraries, whose
 	# soname is the module's name: libsyslog.so needs "netsockets") are found

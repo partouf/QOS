@@ -60,8 +60,11 @@ name.
 **Executable files: intentionally off-spec.** FAT has no executable flag.
 QOS keeps it in the alias: a file is executable when its short name's
 extension starts with `QX` (`fat::EXECUTABLE_EXTENSION`); the third
-character isn't part of the mark, kept free for another use (a space for
-now, and kept when a file is marked again). The specification has the
+character is the executable's owning group (`Docs/FileSys.txt`): an ASCII
+digit (`QX2`: group 2), anything else the default, 9, as every other file
+and directory on FAT (FAT keeps no group: `fat::group_of`). QOS writes a
+space when it marks a file and keeps the character when it marks one
+again; `tools/fat_mark_executable.py --group N` sets the digit. The specification has the
 alias derived from the long name; QOS chooses its own, which is still a
 valid 8.3 name, and the long name's parts carry its checksum, so
 `fsck.fat`, `chkdsk`, Windows and Linux accept it and show the long name.

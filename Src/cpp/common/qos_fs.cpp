@@ -64,6 +64,7 @@ bool QosFs::open(const std::string_view path, File &file)
 	file.executable = (entry.attributes & fs::ATTR_EXECUTABLE) != 0;
 	file.core = entry.attributes == fs::ATTR_CORE;
 	file.module = (entry.attributes & fs::ATTR_MODULE) != 0;
+	file.group = entry.group;
 	return entry.sector != 0;
 }
 
@@ -212,7 +213,7 @@ bool QosFs::split(const std::string_view path, std::uint16_t &table_sector, std:
 		&& name.find('\0') == std::string_view::npos;
 }
 
-bool QosFs::create(const std::string_view path)
+bool QosFs::create(const std::string_view path, const std::uint8_t group)
 {
 	const SpinLock::HoldKeepingInterrupts hold{write_lock_};
 	std::uint16_t table_sector = 0;
@@ -235,6 +236,7 @@ bool QosFs::create(const std::string_view path)
 	}
 	fs::FileEntry entry{};
 	memcpy(entry.name, name.data(), name.size());
+	entry.group = group;
 	entry.sector = static_cast<std::uint16_t>(first);
 	table.files[table.file_count] = entry;
 	++table.file_count;
@@ -256,6 +258,26 @@ bool QosFs::set_flags(const std::string_view path, const std::uint8_t flags)
 	}
 	constexpr std::uint8_t CHANGEABLE = fs::ATTR_EXECUTABLE | fs::ATTR_MODULE;
 	entry.attributes = static_cast<std::uint8_t>((entry.attributes & ~CHANGEABLE) | (flags & CHANGEABLE));
+	return device_.write(table_sector - 1u, 1, table.bytes);
+}
+
+bool QosFs::truncate(const std::string_view path, const std::uint32_t size)
+{
+	const SpinLock::HoldKeepingInterrupts hold{write_lock_};
+	std::uint16_t table_sector = 0;
+	std::uint32_t index = 0;
+	Sector table;
+	if (!locate(path, table_sector, index, table)) {
+		return false;
+	}
+	auto &entry = reinterpret_cast<fs::FileTable *>(table.bytes)->files[index];
+	if (entry.attributes == fs::ATTR_CORE || size > entry.size) {
+		return false;
+	}
+	if (size == entry.size) {
+		return true;
+	}
+	entry.size = size;
 	return device_.write(table_sector - 1u, 1, table.bytes);
 }
 

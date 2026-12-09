@@ -45,6 +45,23 @@ constexpr std::uint32_t NONE = 0;	// no program
 // while one of its module calls runs), NONE if none
 std::uint32_t current();
 
+// The groups programs run in and files belong to: 0 the highest privilege,
+// up to GROUP_LOWEST (the QOS format's FileEntry::group, qos/storage/fs.h,
+// has the same values; Docs/FileSys.txt). A program of group g may change
+// only files of group g and higher (the module fs).
+constexpr std::uint32_t GROUP_SYSTEM = 0;		// wheel/root: the kernel's files
+constexpr std::uint32_t GROUP_MODULES = 1;		// mods/
+constexpr std::uint32_t GROUP_DAEMONS = 2;		// test/probed, bin/nettermd
+constexpr std::uint32_t GROUP_PRIVILEGED_USERS = 3;	// not used yet
+constexpr std::uint32_t GROUP_USERS = 4;		// the other programs; bin, test, lib, etc
+constexpr std::uint32_t GROUP_LOWEST = 9;
+
+// programs::group(program) -> the group the program runs in (set when it
+// was started; one started by another has its group): GROUP_SYSTEM for
+// NONE (the kernel, a module on its own), GROUP_LOWEST for a number that
+// runs no program. Modules only.
+std::uint32_t group(std::uint32_t program);
+
 constexpr std::uint32_t FAILED = 0xFFFFFFFF;	// run(): the program didn't start
 
 // What run() does when no AP is free to run the program on (every one runs
@@ -65,9 +82,9 @@ enum class IfNoFreeCore : std::uint32_t {
 // streams: the terminal (bits 0-7) the channels without a path lead to (a
 // terminal of the module channels, channels::attach_terminal: IN then
 // reads the keyboard), NO_TERMINAL for the default; and APPEND: OUT and ERR
-// write at the file's end, else from its start; and the Sharing (bits
-// 9-10, SHARING_SHIFT): where it may run (one word: an export takes at
-// most 8). Only on the boot processor (not from a program's module call:
+// write at the file's end, else from its start; the Sharing (bits 9-10,
+// SHARING_SHIFT): where it may run; and the group it runs in (bits 12-15,
+// GROUP_SHIFT, at most GROUP_LOWEST) (one word: an export takes at most 8). Only on the boot processor (not from a program's module call:
 // FAILED). Call the overload below.
 std::uint32_t run(std::uint32_t if_no_free_core, std::string_view name, std::span<const char> arguments,
 	std::span<const char> redirect, std::uint32_t streams);
@@ -77,6 +94,8 @@ constexpr std::uint32_t TERMINAL_BITS = 0xFF;
 constexpr std::uint32_t APPEND = 1u << 8;
 constexpr std::uint32_t SHARING_SHIFT = 9;
 constexpr std::uint32_t SHARING_BITS = 3u << SHARING_SHIFT;
+constexpr std::uint32_t GROUP_SHIFT = 12;
+constexpr std::uint32_t GROUP_BITS = 0xFu << GROUP_SHIFT;
 
 // Where a program may run (Docs/Cooperative.md): shared cores are chosen by
 // the module startup (cpus::share)
@@ -96,6 +115,7 @@ struct Redirect {
 	bool append = true;
 	std::uint32_t terminal = NO_TERMINAL;
 	Sharing sharing = Sharing::OWN_CORE;
+	std::uint32_t group = GROUP_USERS;	// the group it runs in
 };
 
 // The programs QKernel knows (started with run(): running, or ended and
@@ -162,7 +182,8 @@ inline std::uint32_t run(const IfNoFreeCore if_no_free_core, const std::string_v
 	}
 	return programs::run(static_cast<std::uint32_t>(if_no_free_core), name, std::span<const char>{packed_arguments, argument_bytes},
 		std::span<const char>{packed_redirect, redirect_bytes},
-		(redirect.terminal & TERMINAL_BITS) | (redirect.append ? APPEND : 0) | (static_cast<std::uint32_t>(redirect.sharing) << SHARING_SHIFT & SHARING_BITS));
+		(redirect.terminal & TERMINAL_BITS) | (redirect.append ? APPEND : 0) | (static_cast<std::uint32_t>(redirect.sharing) << SHARING_SHIFT & SHARING_BITS)
+		| (redirect.group << GROUP_SHIFT & GROUP_BITS));
 }
 
 [[nodiscard]] inline bool info(const std::uint32_t index, Info &info)

@@ -23,6 +23,11 @@ bool programs::info(const std::uint32_t index, const std::span<char> out)
 	return true;
 }
 
+std::uint32_t programs::group(const std::uint32_t program)
+{
+	return program == NONE ? GROUP_SYSTEM : qos::programs::group_of(program);
+}
+
 std::uint32_t programs::current()
 {
 	const auto *program = qos::program::current();
@@ -52,6 +57,7 @@ std::int32_t unpack(const std::span<const char> packed, std::string_view *views,
 
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<programs::current>("current", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<programs::group>("group", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>)>(programs::info)>("info"),
 	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::uint32_t, std::string_view,
 		std::span<const char>, std::span<const char>, std::uint32_t)>(programs::run)>("run", qos::module_api::MODULES_ONLY),
@@ -89,6 +95,10 @@ std::uint32_t programs::run(const std::uint32_t if_no_free_core, const std::stri
 		return FAILED;
 	}
 	redirect_to.sharing = static_cast<Sharing>(sharing);
+	redirect_to.group = (streams & GROUP_BITS) >> GROUP_SHIFT;
+	if (redirect_to.group > GROUP_LOWEST) {
+		return FAILED;
+	}
 	const auto code = qos::programs::run(static_cast<IfNoFreeCore>(if_no_free_core), name,
 		std::span<const std::string_view>{argument_views, static_cast<std::uint32_t>(argument_count)}, redirect_to);
 	return code == qos::syscall::ERROR ? FAILED : code;

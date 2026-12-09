@@ -50,6 +50,7 @@ std::uint32_t write(fat::Volume &volume, std::string_view path, std::uint32_t of
 bool entry(fat::Volume &volume, std::string_view directory, std::uint32_t index, Entry &result);
 // A file's Entry::flags (EXECUTABLE, MODULE: fat::Volume::set_flags)
 bool set_flags(fat::Volume &volume, std::string_view path, std::uint32_t flags);
+bool truncate(fat::Volume &volume, std::string_view path, std::uint32_t size);
 // Its kind, size and free clusters (counted in its FAT)
 bool space(fat::Volume &volume, Space &space);
 

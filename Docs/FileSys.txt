@@ -86,7 +86,7 @@ referral.
       File Name:            12B
       Attributes:           1 B
       File Sector:          2 B
-      Reserved:             1 B   (0; was the Sector Span)
+      Group:                1 B   (the owning group; was the Sector Span)
       Size:                 4 B   (bytes)
 
    Attributes: flags, except for the special value 0xFF.
@@ -97,6 +97,18 @@ referral.
             only load files with exactly this value. All bits are set, so
             a core file also counts as executable.
       Other bits are reserved and 0.
+
+   Group: who owns the file, 0 the highest privilege up to 9 (so far).
+      0  System (wheel/root): the kernel's files (QCore, QCore2, QKernel).
+      1  Modules: every file of mods/.
+      2  Daemons.
+      3  Privileged users (not used yet).
+      4  Users: bin, test, lib, etc and the rest.
+      A program runs in a group (set when it is started; a program
+      started by another gets its group). It may change (write, remove,
+      rename, re-flag) only files of its own group and higher numbers;
+      reading is open to all. A file it creates gets its group. The build
+      sets the groups (qosfs put -g, chgrp); qosfs gives a new file 4.
 
 
 

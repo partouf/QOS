@@ -178,10 +178,18 @@ bool is_named(const Found &found, std::string_view part);
 // chkdsk, Windows and Linux accept it (they show the long name and ignore
 // what the alias says). They make a new alias when they rename or copy a
 // file, so the mark goes then, as +x does on FAT under Linux. The
-// extension's third character is not part of the mark: kept free for
-// another use (' ' for now).
+// extension's third character is the executable's owning group: an ASCII
+// digit ("QX2": group 2); anything else (' ', what QOS writes when it marks
+// a file) the default, GROUP_DEFAULT.
 constexpr char EXECUTABLE_EXTENSION[2] = {'Q', 'X'};
 bool is_executable(const DirEntry &entry);
+
+// FAT keeps no owning group (Docs/FileSys.txt): every file and directory is
+// in GROUP_DEFAULT, the lowest, but an executable whose alias's extension
+// has a digit as its third character is in that group (intentionally
+// off-spec, as the mark)
+constexpr std::uint32_t GROUP_DEFAULT = 9;
+std::uint32_t group_of(const DirEntry &entry);
 
 // A FAT file with the attribute SYSTEM is a module (fs::MODULE), as the QOS
 // format's ATTR_MODULE: a ring 0 module QKernel may load

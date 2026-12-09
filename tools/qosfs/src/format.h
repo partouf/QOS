@@ -11,7 +11,7 @@
 //   sector 3  root directory file table
 //   a file table: count (1 byte), 11 reserved bytes, then up to 25 file
 //             records of 20 bytes: name (12), attributes (1), first
-//             sector (2), reserved (1, 0), size in bytes (4)
+//             sector (2), owning group (1), size in bytes (4)
 // Names are zero padded, not zero terminated at full length. A file is
 // one contiguous run of sectors, as many as its size needs (span(),
 // calculated; an empty file has none: its sector is where it starts
@@ -51,11 +51,21 @@ constexpr std::uint8_t ATTR_EXECUTABLE = 0x01;
 constexpr std::uint8_t ATTR_MODULE = 0x02;	// a ring 0 module QKernel may load
 constexpr std::uint8_t ATTR_CORE = 0xFF;	// QCore, QCore2, QKernel: the loaders only accept these
 
+// The owning group of a file: 0 the highest privilege, up to GROUP_LOWEST
+// (Docs/FileSys.txt). A program of group g changes only files of group g
+// and higher.
+constexpr std::uint8_t GROUP_SYSTEM = 0;	// wheel/root: the kernel's files
+constexpr std::uint8_t GROUP_MODULES = 1;
+constexpr std::uint8_t GROUP_DAEMONS = 2;
+constexpr std::uint8_t GROUP_PRIVILEGED_USERS = 3;	// not used yet
+constexpr std::uint8_t GROUP_USERS = 4;	// bin, test, lib, etc
+constexpr std::uint8_t GROUP_LOWEST = 9;
+
 struct FileEntry {
 	std::string name;
 	std::uint8_t attributes = 0;
 	std::uint16_t sector = 0;	// first sector
-	std::uint8_t reserved = 0;	// was the span; kept as it was
+	std::uint8_t group = GROUP_USERS;	// the owning group (was the span, then reserved: 0); new files: users
 	std::uint32_t size = 0;		// bytes
 
 	bool core() const { return attributes == ATTR_CORE; }

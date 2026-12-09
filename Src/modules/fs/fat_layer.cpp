@@ -43,6 +43,11 @@ public:
 		return done;
 	}
 
+	bool truncate(std::uint32_t, const std::string_view path, const std::uint32_t size) override
+	{
+		return fat_files::truncate(*volume_, path, size);
+	}
+
 	bool remove(std::uint32_t, const std::string_view path) override
 	{
 		const bool done = volume_->remove(path);

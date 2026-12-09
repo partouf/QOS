@@ -119,13 +119,13 @@ echo Files
 DIRECTORIES="bin mods etc lib test"
 qosfs_run Output/qos.img mkdir $DIRECTORIES --grow
 for program in $PROGRAMS; do
-	image_put Output/qos.img "$(program_file "$program")" "$program" -x --grow
+	image_put Output/qos.img "$(program_file "$program")" "$program" -x -g 4 --grow
 done
 for module in $MODULES; do
-	image_put Output/qos.img "mods/$module" "$module" -m --grow
+	image_put Output/qos.img "mods/$module" "$module" -m -g 1 --grow
 done
 for data_file in $DATA_FILES; do
-	image_put Output/qos.img "etc/$data_file" "$data_file" --grow
+	image_put Output/qos.img "etc/$data_file" "$data_file" -g 4 --grow
 done
 qosfs_run Output/qos.img check
 
@@ -152,7 +152,7 @@ for recipe in ports/*.sh; do
 		name=${path##*/}
 		if [ -f "Output/$name.prt" ]; then
 			echo "  $path:"
-			image_put Output/qos.img "$path" "$name" -x --grow
+			image_put Output/qos.img "$path" "$name" -x -g 4 --grow
 		fi
 	done
 done

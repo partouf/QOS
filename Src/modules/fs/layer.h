@@ -20,6 +20,8 @@ public:
 	virtual std::uint32_t write(std::uint32_t program, std::string_view path, std::uint32_t offset,
 		std::span<const char> data) = 0;
 	virtual bool create(std::uint32_t program, std::string_view path) = 0;
+	// Cut to size bytes (fs::truncate); a layer that stores nothing refuses
+	virtual bool truncate(std::uint32_t program, std::string_view path, std::uint32_t size) = 0;
 	virtual bool remove(std::uint32_t program, std::string_view path) = 0;
 	// Both paths in this layer, for the same program
 	virtual bool rename(std::uint32_t program, std::string_view from, std::string_view to) = 0;
@@ -40,6 +42,10 @@ public:
 protected:
 	~Layer() = default;
 };
+
+// Group 9 (programs::GROUP_LOWEST): what entry_named gives, so a layer's
+// files are changeable by every program; the disk's entries set their own
+constexpr std::uint32_t GROUP_LOWEST_OF_LAYERS = 9;
 
 // An Entry for name (cut to Entry::name's size, name_length the whole)
 Entry entry_named(std::string_view name, Type type, std::uint32_t size);

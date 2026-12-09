@@ -265,6 +265,7 @@ Started load_and_start(cpu::Cpu &core, const std::string_view name, const progra
 	auto &usage = usages[entry - entries];
 	usage = program::Usage{};
 	entry->program.usage = &usage;
+	entry->program.group = redirect.group;
 	entry->name_length = name.size() < MAX_NAME ? name.size() : MAX_NAME;
 	memcpy(entry->name, name.data(), entry->name_length);
 	entry->cpu = core.number;
@@ -346,6 +347,17 @@ QOS_CALL std::uint32_t run(const ::programs::IfNoFreeCore if_no_free_core, const
 	const std::span<const std::string_view> arguments, const Redirect &redirect)
 {
 	return start(if_no_free_core, name, arguments, redirect).number;
+}
+
+QOS_CALL std::uint32_t group_of(const std::uint32_t number)
+{
+	for (auto &entry : run_detail::entries) {
+		if (run_detail::state_of(entry).load(std::memory_order_acquire) == run_detail::ProgramState::RUNNING
+			&& entry.program.number == number) {
+			return entry.program.group;
+		}
+	}
+	return ::programs::GROUP_LOWEST;
 }
 
 QOS_CALL run::Status status(const std::uint32_t number, std::uint32_t &exit_code)

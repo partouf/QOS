@@ -169,6 +169,7 @@ public:
 	// its attribute SYSTEM in place, its alias rewritten with a long name
 	// keeping the name it shows (EXECUTABLE_EXTENSION, fat_entries.h)
 	bool set_flags(std::string_view path, bool executable, bool module) override;
+	bool truncate(std::string_view path, std::uint32_t size) override;
 
 	// The FAT's entry for cluster (the copy read), its low 28 bits; false
 	// if the device fails

@@ -200,6 +200,12 @@ bool is_executable(const DirEntry &entry)
 	return memcmp(entry.name + 8, EXECUTABLE_EXTENSION, sizeof(EXECUTABLE_EXTENSION)) == 0;
 }
 
+std::uint32_t group_of(const DirEntry &entry)
+{
+	const char third = entry.name[10];
+	return is_executable(entry) && third >= '0' && third <= '9' ? static_cast<std::uint32_t>(third - '0') : GROUP_DEFAULT;
+}
+
 bool is_module(const DirEntry &entry)
 {
 	return (entry.attributes & ATTR_SYSTEM) != 0;

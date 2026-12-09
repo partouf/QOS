@@ -129,6 +129,11 @@ public:
 		return true;
 	}
 
+	bool truncate(std::uint32_t, std::string_view, std::uint32_t) override
+	{
+		return false;	// stores nothing
+	}
+
 	bool set_flags(const std::uint32_t program, const std::string_view path, const std::uint32_t flags) override
 	{
 		return same_flags(*this, program, path, flags);	// keeps none

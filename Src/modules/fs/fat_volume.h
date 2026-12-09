@@ -81,6 +81,12 @@ public:
 	// there is no such file or the device fails.
 	virtual bool set_flags(std::string_view path, bool executable, bool module) = 0;
 
+	// The file at path size bytes long, if it is that long or longer: its
+	// size in its entry first, then the clusters past it freed (cut short:
+	// at most clusters stay taken that no file owns). False if there is no
+	// such file, it is shorter, or the device fails.
+	virtual bool truncate(std::string_view path, std::uint32_t size) = 0;
+
 protected:
 	~Volume() = default;	// never deleted through this interface
 	char label_[11] = {};	// padded with spaces; "NO NAME    " without one

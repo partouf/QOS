@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <format>
+#include <optional>
 #include <print>
 #include <vector>
 
@@ -83,23 +84,40 @@ std::uint32_t parse_size(std::string_view text)
 
 using namespace qosfs::write_commands::detail;
 
+namespace qosfs::write_commands::detail {
+
+// A group number, 0 to GROUP_LOWEST
+std::uint8_t parse_group(const std::string &text)
+{
+	if (text.size() != 1 || text[0] < '0' || text[0] - '0' > GROUP_LOWEST) {
+		throw Error(std::format("group {}: a number from 0 to {}", text, GROUP_LOWEST));
+	}
+	return static_cast<std::uint8_t>(text[0] - '0');
+}
+
+} // namespace qosfs::write_commands::detail
+
 namespace qosfs {
 
 int command_put(Image &image, const Arguments &args, const Options &options)
 {
 	std::uint8_t flags = 0;
+	std::optional<std::uint8_t> group;
 	Arguments rest;
-	for (const std::string &argument : args) {
+	for (std::size_t i = 0; i < args.size(); ++i) {
+		const std::string &argument = args[i];
 		if (argument == "-x") {
 			flags |= ATTR_EXECUTABLE;
 		} else if (argument == "-m") {
 			flags |= ATTR_MODULE;
+		} else if (argument == "-g" && i + 1 < args.size()) {
+			group = write_commands::detail::parse_group(args[++i]);
 		} else {
 			rest.push_back(argument);
 		}
 	}
 	if (rest.size() != 2) {
-		usage_error("put [-x] [-m] HOSTFILE PATH");
+		usage_error("put [-x] [-m] [-g GROUP] HOSTFILE PATH");
 	}
 	const std::vector<unsigned char> data = read_host_file(rest[0]);
 	if (data.size() > MAX_FILE_SIZE) {
@@ -131,6 +149,9 @@ int command_put(Image &image, const Arguments &args, const Options &options)
 	place(fs, table, index, entry, static_cast<std::uint32_t>(data.size()), options);
 	if (!entry.core()) {
 		entry.attributes |= flags;
+	}
+	if (group) {
+		entry.group = *group;
 	}
 	entry.size = static_cast<std::uint32_t>(data.size());
 	fs.write_data(entry, data);
@@ -169,6 +190,21 @@ int command_chmod(Image &image, const Arguments &args, const Options &options)
 		// A core file (0xFF) becomes a plain file with only the flag asked for.
 		const std::uint8_t others = entry.core() ? 0 : static_cast<std::uint8_t>(entry.attributes & ~flag);
 		entry.attributes = static_cast<std::uint8_t>(others | (is_set ? flag : 0));
+		fs.write_table(found.table);
+	}
+	return 0;
+}
+
+int command_chgrp(Image &image, const Arguments &args, const Options &options)
+{
+	if (args.size() < 2) {
+		usage_error("chgrp GROUP PATH...");
+	}
+	const std::uint8_t group = write_commands::detail::parse_group(args[0]);
+	FileSystem fs(image);
+	for (std::size_t i = 1; i < args.size(); ++i) {
+		FoundFile found = find_changeable(fs, parse_path(args[i]), options, "change");
+		found.entry().group = group;
 		fs.write_table(found.table);
 	}
 	return 0;

@@ -41,6 +41,21 @@ bool put(const Struct &value, const std::span<char> out)
 	memcpy(out.data(), &value, sizeof(value));
 	return true;
 }
+// The calling program's group (programs::group: GROUP_SYSTEM for the
+// kernel and modules on their own)
+std::uint32_t caller_group()
+{
+	return programs::group(programs::current());
+}
+
+// Whether the caller may change what is at path: nothing (it would be
+// made), or a file of the caller's group or one of a higher number (fs.h)
+bool may_change(const std::string_view path)
+{
+	Entry entry;
+	return !fs::status(path, entry) || entry.group >= caller_group();
+}
+
 } // namespace fs::detail
 
 bool fs::exists(const std::string_view path)
@@ -90,6 +105,9 @@ std::uint32_t fs::read(const std::string_view path, const std::uint32_t offset, 
 
 std::uint32_t fs::write(const std::string_view path, const std::uint32_t offset, const std::span<const char> data)
 {
+	if (!detail::may_change(path)) {
+		return NO_SIZE;
+	}
 	if (const auto mounted = mounts::of_caller(path)) {
 		return mounted->layer->write(mounted->program, mounted->relative, offset, data);
 	}
@@ -101,11 +119,25 @@ bool fs::create(const std::string_view path)
 	if (const auto mounted = mounts::of_caller(path)) {
 		return mounted->layer->create(mounted->program, mounted->relative);
 	}
-	return disk::create(path);
+	return disk::create(path, detail::caller_group());
+}
+
+bool fs::truncate(const std::string_view path, const std::uint32_t size)
+{
+	if (!detail::may_change(path)) {
+		return false;
+	}
+	if (const auto mounted = mounts::of_caller(path)) {
+		return mounted->layer->truncate(mounted->program, mounted->relative, size);
+	}
+	return disk::truncate(path, size);
 }
 
 bool fs::remove(const std::string_view path)
 {
+	if (!detail::may_change(path)) {
+		return false;
+	}
 	if (const auto mounted = mounts::of_caller(path)) {
 		return mounted->layer->remove(mounted->program, mounted->relative);
 	}
@@ -115,6 +147,9 @@ bool fs::remove(const std::string_view path)
 // Within one layer, or within the disk; not from one to the other
 bool fs::rename(const std::string_view from, const std::string_view to)
 {
+	if (!detail::may_change(from) || !detail::may_change(to)) {
+		return false;
+	}
 	const auto mounted_from = mounts::of_caller(from);
 	const auto mounted_to = mounts::of_caller(to);
 	if (mounted_from || mounted_to) {
@@ -149,7 +184,7 @@ bool fs::entry(const std::string_view directory, const std::uint32_t index, cons
 
 bool fs::set_flags(const std::string_view path, const std::uint32_t flags)
 {
-	if ((flags & ~(EXECUTABLE | MODULE)) != 0) {
+	if ((flags & ~(EXECUTABLE | MODULE)) != 0 || !detail::may_change(path)) {
 		return false;
 	}
 	if (const auto mounted = mounts::of_caller(path)) {
@@ -215,6 +250,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<static_cast<bool (*)(std::string_view, std::uint32_t, std::span<char>)>(fs::entry)>("entry"),
 	qos::module_api::export_function<fs::create>("create"),
 	qos::module_api::export_function<fs::remove>("remove"),
+	qos::module_api::export_function<fs::truncate>("truncate"),
 	qos::module_api::export_function<fs::rename>("rename"),
 	qos::module_api::export_function<fs::set_flags>("set_flags"),
 	qos::module_api::export_function<static_cast<bool (*)(std::span<char>)>(fs::root)>("root"),

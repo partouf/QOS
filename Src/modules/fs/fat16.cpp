@@ -525,6 +525,40 @@ bool Volume::set_flags(const std::string_view path, const bool executable, const
 	return place(directory, file.name_view(), executable, file.entry) && delete_entry(file);
 }
 
+bool Volume::truncate(const std::string_view path, const std::uint32_t size)
+{
+	if (device_ == nullptr) {
+		return false;
+	}
+	const qos::SpinLock::HoldKeepingInterrupts hold{write_lock_};
+	fat::Found file;
+	bool is_root = false;
+	if (!lookup(path, file, is_root) || is_root || file.is_directory() || size > file.entry.size) {
+		return false;
+	}
+	if (size == file.entry.size) {
+		return true;
+	}
+	const std::uint32_t kept = (size + layout_.cluster_bytes() - 1) / layout_.cluster_bytes();
+	const std::uint32_t first = file.entry.first_cluster;
+	if (kept == 0) {	// no clusters: the entry first, then the chain freed
+		return update_entry(file, 0, 0) && free_chain(first);
+	}
+	std::uint32_t last = first;	// the last cluster kept
+	for (std::uint32_t i = 1; i < kept; ++i) {
+		std::uint16_t next;
+		if (!next_cluster(last, next) || !layout_.is_data_cluster(next)) {
+			return false;
+		}
+		last = next;
+	}
+	std::uint16_t rest;
+	if (!update_entry(file, size, static_cast<std::uint16_t>(first)) || !next_cluster(last, rest)) {
+		return false;
+	}
+	return set_cluster(last, CLUSTER_END) && (!layout_.is_data_cluster(rest) || free_chain(rest));
+}
+
 bool Volume::directory_at(const std::string_view parent, std::uint32_t &directory)
 {
 	directory = fat::ROOT;

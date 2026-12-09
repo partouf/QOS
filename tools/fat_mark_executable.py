@@ -2,7 +2,8 @@
 """Mark every file in directories of a FAT16 or FAT32 image executable, the
 way QOS does (Docs/Fat32.md, "Executable files"): the file keeps the name it
 shows, as a long name, and gets an alias ("NAME~N") whose extension starts
-with QX (its third character is kept free for another use: ' ').
+with QX; its third character is the owning group: --group N gives the
+digit N, without it ' ' (QOS's default on FAT, group 9).
 INTENTIONALLY OFF-SPEC, as in QOS (fat_entries.h, EXECUTABLE_EXTENSION):
 the alias isn't derived from the long name, but it is a valid 8.3 name and
 the long name's parts carry its checksum, so fsck.fat and other systems
@@ -11,7 +12,7 @@ alone.
 For the test images (tools/fat_test_files.sh, put_system), where mtools
 copies the programs without that mark.
 
-  tools/fat_mark_executable.py IMAGE[@@OFFSET] DIRECTORY...
+  tools/fat_mark_executable.py [--group N] IMAGE[@@OFFSET] DIRECTORY...
 
 OFFSET is the volume's start in bytes (a partition), 0 without one. The
 directories' entries are written again in order (deleted ones dropped); a
@@ -27,7 +28,7 @@ ATTR_DIRECTORY = 0x10
 ATTR_VOLUME_ID = 0x08
 ATTR_SYSTEM = 0x04
 EXECUTABLE_EXTENSION = b"QX"	# the extension's first two characters; the third is free
-THIRD = b" "
+THIRD = b" "	# the group: a digit, or ' ' for the default (9)
 ALLOWED_SYMBOLS = "!#$%&'()-@^_`{}~"
 
 
@@ -167,13 +168,14 @@ def alias_character(c):
 	return "_"
 
 
-def make_alias(name, number):
+def make_alias(name, number, third=None):
 	"""As fat::make_alias (fat_entries.cpp), executable: intentionally off-spec"""
+	third = third or THIRD
 	dot = name.rfind(".")
 	base = name if dot <= 0 else name[:dot]
 	tail = "~" + str(number)
 	chars = [alias_character(c) for c in base if c not in " ."][:8 - len(tail)] or ["_"]
-	return ("".join(chars) + tail).ljust(8).encode("latin-1") + EXECUTABLE_EXTENSION + THIRD
+	return ("".join(chars) + tail).ljust(8).encode("latin-1") + EXECUTABLE_EXTENSION + third
 
 
 def long_name_parts(name, short):
@@ -203,7 +205,7 @@ def find_directory(volume, path):
 	return cluster
 
 
-def mark(volume, path):
+def mark(volume, path, third=None):
 	cluster = find_directory(volume, path)
 	data, clusters = volume.read_directory(cluster)
 	old = groups(data)
@@ -216,9 +218,9 @@ def mark(volume, path):
 			continue
 		name = long_name_of(parts, entry) or shown_short_name(entry)
 		number = 1
-		while make_alias(name, number) in taken:
+		while make_alias(name, number, third) in taken:
 			number += 1
-		short = make_alias(name, number)
+		short = make_alias(name, number, third)
 		taken.add(short)
 		slots += long_name_parts(name, short) + [short + bytes([entry[11], 0]) + entry[13:32]]
 		marked += 1
@@ -227,13 +229,20 @@ def mark(volume, path):
 
 
 def main():
-	if len(sys.argv) < 3:
+	arguments = sys.argv[1:]
+	third = None
+	if arguments[:1] == ["--group"] and len(arguments) > 1:
+		if not (len(arguments[1]) == 1 and arguments[1].isdigit()):
+			raise SystemExit("fat_mark_executable: --group takes a digit, 0 to 9")
+		third = arguments[1].encode()
+		arguments = arguments[2:]
+	if len(arguments) < 2:
 		raise SystemExit(__doc__)
-	target, _, offset = sys.argv[1].partition("@@")
+	target, _, offset = arguments[0].partition("@@")
 	with open(target, "r+b") as image:
 		volume = Volume(image, int(offset or 0))
-		for path in sys.argv[2:]:
-			print(f"fat_mark_executable: {path}: {mark(volume, path)} files marked executable")
+		for path in arguments[1:]:
+			print(f"fat_mark_executable: {path}: {mark(volume, path, third)} files marked executable")
 
 
 if __name__ == "__main__":

@@ -36,10 +36,11 @@ COMPILE_DB=Output/obj/build_sh_commands.part
 : > "$COMPILE_DB"
 check_layering
 
-# put_part PATH PART [-x|-m|--force]: into the image
+# put_part PATH PART [-x|-m|-g GROUP|--force...]: into the image
 put_part() {
 	echo "  $1:"
-	image_put Output/qos.img "$1" "$2" ${3:+"$3"} --grow
+	put_path=$1; put_name=$2; shift 2
+	image_put Output/qos.img "$put_path" "$put_name" "$@" --grow
 }
 
 # exports_of NAME: the symbols of Output/libNAME.so (empty if none yet)
@@ -80,14 +81,14 @@ for part in $parts; do
 		echo Data files
 		build_data
 		for data_file in $DATA_FILES; do
-			put_part "etc/$data_file" "$data_file"
+			put_part "etc/$data_file" "$data_file" -g 4
 		done
 	elif [ -d "Src/modules/$part" ]; then
 		echo "Module $part"
 		before=$(exports_of "$part")
 		build_module "$part"
 		[ "$before" = "$(exports_of "$part")" ] || CHANGED_EXPORTS="$CHANGED_EXPORTS $part"
-		put_part "mods/$part" "$part" -m
+		put_part "mods/$part" "$part" -m -g 1
 	elif [ -d "Src/user/libraries/$part" ]; then
 		echo "Library $part"
 		build_library "$part"
@@ -95,7 +96,7 @@ for part in $parts; do
 	elif [ -d "Src/user/$part" ]; then
 		echo "Program $part"
 		build_program "$part"
-		put_part "$(program_file "$part")" "$part" -x
+		put_part "$(program_file "$part")" "$part" -x -g 4
 	else
 		echo "error: $part is no module (Src/modules/$part), program (Src/user/$part), library (Src/user/libraries/$part), kernel, data, modules or programs" >&2
 		exit 1

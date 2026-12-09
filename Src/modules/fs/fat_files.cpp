@@ -18,10 +18,13 @@ namespace fs::fat_files::detail {
 Entry entry_of(const fat::Found &found)
 {
 	if (found.is_directory()) {
-		return layers::entry_named(found.name_view(), Type::DIRECTORY, NO_SIZE);
+		auto directory = layers::entry_named(found.name_view(), Type::DIRECTORY, NO_SIZE);
+		directory.group = fat::GROUP_DEFAULT;
+		return directory;
 	}
 	auto result = layers::entry_named(found.name_view(), Type::REGULAR, found.entry.size);
 	result.flags = (fat::is_executable(found.entry) ? EXECUTABLE : 0) | (fat::is_module(found.entry) ? MODULE : 0);
+	result.group = fat::group_of(found.entry);	// FAT keeps none: the default, or an executable's (fat_entries.h)
 	return result;
 }
 
@@ -102,6 +105,11 @@ std::uint32_t write(fat::Volume &volume, const std::string_view path, const std:
 bool set_flags(fat::Volume &volume, const std::string_view path, const std::uint32_t flags)
 {
 	return volume.set_flags(path, (flags & EXECUTABLE) != 0, (flags & MODULE) != 0);
+}
+
+bool truncate(fat::Volume &volume, const std::string_view path, const std::uint32_t size)
+{
+	return volume.truncate(path, size);
 }
 
 bool entry(fat::Volume &volume, const std::string_view directory, const std::uint32_t index, Entry &result)

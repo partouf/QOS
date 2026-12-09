@@ -264,6 +264,7 @@ std::uint32_t run_call(const std::uint32_t request_pointer, const std::uint32_t 
 	redirect.sharing = static_cast<::programs::Sharing>(request.sharing);
 	redirect.parent = caller->number;
 	redirect.limits = &caller->limits;	// LIMITS is carried out here too: nothing changes them meanwhile
+	redirect.group = caller->group;	// never a higher privilege than the caller's
 	const auto started = qos::programs::start(::programs::IfNoFreeCore::DONT_RUN, path, arguments, redirect);
 	if (started.result == Result::STARTED) {
 		memcpy(reinterpret_cast<void *>(number_pointer), &started.number, sizeof(started.number));

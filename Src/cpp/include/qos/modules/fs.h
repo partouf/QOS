@@ -71,6 +71,12 @@ std::uint32_t write(std::string_view path, std::uint32_t offset, std::span<const
 // longer names).
 [[nodiscard]] bool create(std::string_view path);
 
+// fs::truncate(path, size) -> whether the file at path is now size bytes
+// long, cut if it was longer (equal: nothing changes); its entry stays
+// (group, flags), only its size changes (to make it longer, write). Not a
+// core file. What libposix's O_TRUNC and ftruncate use.
+[[nodiscard]] bool truncate(std::string_view path, std::uint32_t size);
+
 // fs::remove(path) -> whether the file at path (not a directory, not a
 // core file) was deleted.
 bool remove(std::string_view path);
@@ -152,6 +158,18 @@ static_assert(sizeof(Root) == 16);
 	return fs::root(std::span<char>{reinterpret_cast<char *>(&root), sizeof(root)});
 }
 
+// A file's group (Entry::group, Docs/FileSys.txt): a program of group g
+// (programs::group) may write, remove, rename and set the flags of only
+// the files of group g and higher; reading is open to all, and a file it
+// creates gets its group. The QOS format keeps the group in each entry
+// (its directories: GROUP_USERS). FAT has none: everything there is in
+// GROUP_LOWEST (9), but an executable whose alias's extension is QX and a
+// digit is in that group ("QX2": 2; intentionally off-spec,
+// Docs/Fat32.md). A layer's files (tmp, proc, dev) are in GROUP_LOWEST
+// too, the caller's own. The kernel and modules on their own are
+// GROUP_SYSTEM (0): they may change everything.
+constexpr std::uint32_t GROUP_UNKNOWN = 0xFFFFFFFF;	// unused so far
+
 // fs::set_flags(path, flags) -> whether the file at path (not a directory,
 // not a CORE file) now has these Entry::flags (EXECUTABLE and MODULE: other
 // bits are refused), as chmod sets permissions: a program written to the
@@ -169,7 +187,8 @@ struct Entry {
 	std::uint32_t size;		// in bytes; NO_SIZE for a directory
 	std::uint32_t flags;		// EXECUTABLE, CORE, MODULE
 	std::uint32_t name_length;	// the whole name's length; name holds at
-	char name[48];			// most 48 characters of it (64 bytes in all)
+	std::uint32_t group;		// its owning group (programs::GROUP_SYSTEM ...; see below)
+	char name[44];			// most 44 characters of it (64 bytes in all)
 };
 static_assert(sizeof(Entry) == 64);
 

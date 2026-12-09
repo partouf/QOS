@@ -12,7 +12,7 @@ constexpr std::size_t DIR_TABLE_SECTOR = 14;
 constexpr std::size_t DIR_OPTIONS = 16;
 constexpr std::size_t FILE_ATTRIBUTES = 12;
 constexpr std::size_t FILE_SECTOR = 13;
-constexpr std::size_t FILE_RESERVED = 15;
+constexpr std::size_t FILE_GROUP = 15;
 constexpr std::size_t FILE_SIZE = 16;
 
 std::uint16_t get16(std::span<const unsigned char> bytes, std::size_t at)
@@ -130,7 +130,7 @@ FileTable decode_file_table(std::uint16_t number, std::span<const unsigned char>
 		entry.name = get_name(bytes.first(NAME_LENGTH));
 		entry.attributes = bytes[FILE_ATTRIBUTES];
 		entry.sector = get16(bytes, FILE_SECTOR);
-		entry.reserved = bytes[FILE_RESERVED];
+		entry.group = bytes[FILE_GROUP];
 		entry.size = get32(bytes, FILE_SIZE);
 		table.files.push_back(std::move(entry));
 	}
@@ -171,7 +171,7 @@ void encode_file_table(const FileTable &table, std::span<unsigned char> sector)
 		put_name(bytes.first(NAME_LENGTH), entry.name);
 		bytes[FILE_ATTRIBUTES] = entry.attributes;
 		put16(bytes, FILE_SECTOR, entry.sector);
-		bytes[FILE_RESERVED] = entry.reserved;
+		bytes[FILE_GROUP] = entry.group;
 		put32(bytes, FILE_SIZE, entry.size);
 	}
 }

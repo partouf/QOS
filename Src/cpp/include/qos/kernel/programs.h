@@ -31,6 +31,7 @@ struct Redirect {
 	// named here; and the limits it starts with (nullptr: the defaults)
 	std::uint32_t parent = ::programs::NONE;
 	const limits::Limits *limits = nullptr;
+	std::uint32_t group = ::programs::GROUP_USERS;	// the group it runs in
 };
 
 // What start() did: STARTED and the program's number, or why not (number
@@ -67,6 +68,10 @@ QOS_CALL Started start(::programs::IfNoFreeCore if_no_free_core, std::string_vie
 // code (kept as long as its place in the list is, INFO_PLACES places),
 // or NO_PROGRAM
 QOS_CALL run::Status status(std::uint32_t number, std::uint32_t &exit_code);
+
+// The group the running program with this number runs in; GROUP_LOWEST if
+// none runs with it
+QOS_CALL std::uint32_t group_of(std::uint32_t number);
 
 // Create the topic programs::TOPIC and register the exports as the module
 // "programs"; after events, before any module is loaded

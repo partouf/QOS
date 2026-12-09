@@ -100,6 +100,18 @@ public:
 		return true;
 	}
 
+	bool truncate(const std::uint32_t program, const std::string_view path, const std::uint32_t size) override
+	{
+		const qos::SpinLock::Hold hold{lock_};
+		auto *file = find(program, path);
+		if (file == nullptr || size > file->data.size()) {
+			return false;
+		}
+		total_ -= static_cast<std::uint32_t>(file->data.size() - size);
+		file->data.resize(size);
+		return true;
+	}
+
 	bool remove(const std::uint32_t program, const std::string_view path) override
 	{
 		const qos::SpinLock::Hold hold{lock_};

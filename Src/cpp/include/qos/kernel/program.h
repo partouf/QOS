@@ -102,6 +102,7 @@ struct Program {
 	std::uintptr_t stack_top;
 	std::uintptr_t heap_end;	// the heap is [HEAP_START, heap_end)
 	std::uint32_t number;	// its number: 1, 2, ... in load order, never reused
+	std::uint32_t group = 0;	// the group it runs in (::programs::GROUP_...): set by the starter
 	limits::Limits limits = limits::DEFAULTS;	// limit() reads and sets them
 	// The shared libraries it uses (linker::release when it goes)
 	std::uint32_t library_count = 0;
