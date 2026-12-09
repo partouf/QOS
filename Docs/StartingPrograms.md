@@ -70,6 +70,7 @@ struct Request {
 	const char *err;        std::uint32_t err_length;
 	Sharing sharing;        // OWN_CORE, ALLOWED, ONLY: where it may run, always given
 	std::uint32_t flags;    // APPEND (for out and err named here)
+	std::uint32_t group;    // the group it runs in: CALLERS_GROUP, or one of less privilege (a higher number; else INVALID)
 };
 enum class Result : std::uint32_t {
 	STARTED, INVALID, NO_FILE, NOT_EXECUTABLE, NOT_A_PROGRAM, ARGUMENTS_TOO_BIG,

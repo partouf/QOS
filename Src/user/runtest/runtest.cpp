@@ -109,7 +109,7 @@ void check_refusals()
 	std::uint32_t number = 0;
 	qos::run::Request request{.path = "bin/echo", .path_length = 8, .arguments = nullptr, .arguments_length = 0,
 		.in = nullptr, .in_length = 0, .out = nullptr, .out_length = 0, .err = nullptr, .err_length = 0,
-		.sharing = static_cast<qos::run::Sharing>(7), .flags = 0};
+		.sharing = static_cast<qos::run::Sharing>(7), .flags = 0, .group = qos::run::CALLERS_GROUP};
 	check("RUN with an unknown sharing: INVALID", qos::runtime::system_call(qos::syscall::RUN,
 		reinterpret_cast<std::uintptr_t>(&request), reinterpret_cast<std::uintptr_t>(&number))
 		== static_cast<std::uint32_t>(qos::run::Result::INVALID));

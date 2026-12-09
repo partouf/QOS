@@ -257,14 +257,15 @@ std::uint32_t run_call(const std::uint32_t request_pointer, const std::uint32_t 
 		&& copy_from_caller(request.err, request.err_length, run_texts.streams[2], streams[2]);
 	const auto arguments = unpack_arguments(packed_arguments);
 	if (!copied || path.empty() || (arguments.empty() && !packed_arguments.empty())
-		|| request.sharing > qos::run::Sharing::ONLY || (request.flags & ~qos::run::APPEND) != 0) {
+		|| request.sharing > qos::run::Sharing::ONLY || (request.flags & ~qos::run::APPEND) != 0
+		|| (request.group != qos::run::CALLERS_GROUP && (request.group < caller->group || request.group > ::programs::GROUP_LOWEST))) {
 		return static_cast<std::uint32_t>(Result::INVALID);
 	}
 	qos::programs::Redirect redirect{streams[0], streams[1], streams[2], (request.flags & qos::run::APPEND) != 0};
 	redirect.sharing = static_cast<::programs::Sharing>(request.sharing);
 	redirect.parent = caller->number;
 	redirect.limits = &caller->limits;	// LIMITS is carried out here too: nothing changes them meanwhile
-	redirect.group = caller->group;	// never a higher privilege than the caller's
+	redirect.group = request.group == qos::run::CALLERS_GROUP ? caller->group : request.group;	// never more privilege
 	const auto started = qos::programs::start(::programs::IfNoFreeCore::DONT_RUN, path, arguments, redirect);
 	if (started.result == Result::STARTED) {
 		memcpy(reinterpret_cast<void *>(number_pointer), &started.number, sizeof(started.number));

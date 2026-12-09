@@ -33,11 +33,13 @@ struct Streams {
 	bool append = false;
 };
 
-// Start path with these arguments: its number, or why it didn't start
+// Start path with these arguments: its number, or why it didn't start.
+// group: the group it runs in, the caller's (run::CALLERS_GROUP) or one of
+// less privilege (a higher number)
 std::expected<std::uint32_t, run::Result> run(std::string_view path, std::span<const std::string_view> arguments,
-	run::Sharing sharing, const Streams &streams = {});
+	run::Sharing sharing, const Streams &streams = {}, std::uint32_t group = run::CALLERS_GROUP);
 std::expected<std::uint32_t, run::Result> run(std::string_view path, std::initializer_list<std::string_view> arguments,
-	run::Sharing sharing, const Streams &streams = {});
+	run::Sharing sharing, const Streams &streams = {}, std::uint32_t group = run::CALLERS_GROUP);
 
 struct ProgramStatus {
 	run::Status status;

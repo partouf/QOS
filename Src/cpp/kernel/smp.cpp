@@ -8,6 +8,7 @@
 #include "qos/kernel/screen.h"
 #include "qos/kernel/pit.h"
 #include "qos/kernel/stacks.h"
+#include "qos/kernel/usermode.h"
 #include "qos/idt.h"
 #include "qos/memory.h"
 #include "qos/vga.h"
@@ -148,7 +149,8 @@ QOS_CALL void start_application_processors()
 	parameters.cr4 = paging::cr4_bits();
 	parameters.efer = paging::efer_bits();
 	cpu::add(bsp_apic_id, BSP_STACK_TOP, cpu::State::RUNNING);	// CPU 0
-	idt::set_exception_hooks({screen::take_for_halt_line, cpu::print_current, screen::release_after_halt_line});
+	idt::set_exception_hooks({screen::take_for_halt_line, cpu::print_current, screen::release_after_halt_line,
+		usermode::end_faulting});
 
 	enabled_processors = 0;
 	for (std::uint32_t i = 0; i < madt.processor_count && i < acpi::MAX_PROCESSORS; ++i) {

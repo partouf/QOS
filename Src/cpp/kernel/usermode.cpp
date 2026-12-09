@@ -79,4 +79,20 @@ QOS_CALL void exit(const std::uint32_t code)
 	exit_to_kernel(code, return_esp[this_cpu()]);
 }
 
+QOS_CALL void end_faulting(const idt::Frame &frame)
+{
+	constexpr std::uint32_t RING_MASK = 3;
+	constexpr std::uint32_t DIVIDE = 0;
+	constexpr std::uint32_t INVALID_OPCODE = 6;
+	constexpr std::uint32_t X87 = 16;
+	constexpr std::uint32_t SIMD = 19;
+	if ((frame.cs & RING_MASK) != RING_MASK || !running()) {
+		return;	// the kernel's: the processor halts
+	}
+	const std::uint32_t signal = frame.vector == INVALID_OPCODE ? SIGNAL_ILLEGAL
+		: frame.vector == DIVIDE || frame.vector == X87 || frame.vector == SIMD ? SIGNAL_ARITHMETIC
+		: SIGNAL_SEGMENTATION;
+	exit(ENDED_BY + signal);
+}
+
 } // namespace qos::usermode

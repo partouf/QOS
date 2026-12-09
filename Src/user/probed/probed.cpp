@@ -382,7 +382,7 @@ std::string_view field_text(lua_State *lua, const int index, const char *name)
 }
 
 // Lua: qos.run(path [, {arguments...} [, {sharing = "allowed"|"own"|"only",
-// in = FILE, out = FILE, err = FILE, append = BOOLEAN}]]) -> the program's
+// in = FILE, out = FILE, err = FILE, append = BOOLEAN, group = N}]]) -> the program's
 // number, or nil and why not (the system call RUN: it tries once). Where it
 // runs: ALLOWED unless said; its streams: probed's (terminal 7) unless
 // files are named.
@@ -411,7 +411,15 @@ int lua_run(lua_State *lua)
 	}
 	const qos::runtime::Streams streams{.in = field_text(lua, 3, "in"), .out = field_text(lua, 3, "out"),
 		.err = field_text(lua, 3, "err"), .append = append};
-	const auto started = qos::runtime::run(path, arguments, sharing, streams);
+	std::uint32_t group = qos::run::CALLERS_GROUP;	// group = N: one of less privilege
+	if (lua_istable(lua, 3)) {
+		lua_getfield(lua, 3, "group");
+		if (lua_isinteger(lua, -1)) {
+			group = static_cast<std::uint32_t>(lua_tointeger(lua, -1));
+		}
+		lua_pop(lua, 1);
+	}
+	const auto started = qos::runtime::run(path, arguments, sharing, streams, group);
 	if (!started) {
 		lua_pushnil(lua);
 		const auto why = qos::runtime::describe(started.error());

@@ -15,6 +15,7 @@
 // and the user stack must be in pages of space mapped with
 // qos::paging::USER.
 
+#include "qos/idt.h"
 #include "qos/qos.h"
 #include "qos/kernel/paging.h"
 
@@ -37,7 +38,23 @@ QOS_CALL std::uint32_t swap_return(std::uint32_t return_esp);
 // Is a ring 3 program running on this processor (that EXIT can return from)?
 bool running();
 
-// End the running program: run() returns code. Only from the EXIT system call.
+// End the running program: run() returns code. From the EXIT system call,
+// and from a call or a fault that ends the program (end_faulting, a refused
+// module call).
 [[noreturn]] QOS_CALL void exit(std::uint32_t code);
+
+// The exit code of a program ended by something it did: 128 and the signal
+// a Unix system would send (as a shell reports it)
+constexpr std::uint32_t ENDED_BY = 128;
+constexpr std::uint32_t SIGNAL_ILLEGAL = 4;	// SIGILL: #UD
+constexpr std::uint32_t SIGNAL_ARITHMETIC = 8;	// SIGFPE: #DE, x87 and SSE errors
+constexpr std::uint32_t SIGNAL_SEGMENTATION = 11;	// SIGSEGV: #GP, #PF and the rest
+constexpr std::uint32_t SIGNAL_SYSTEM_CALL = 31;	// SIGSYS: a module call its group may not make
+
+// The exception hook (idt::ExceptionHooks::end): a fault in ring 3 ends
+// the program running here with ENDED_BY + its signal, and the processor
+// goes on (its next program); a fault in the kernel returns (the processor
+// halts)
+QOS_CALL void end_faulting(const idt::Frame &frame);
 
 } // namespace qos::usermode

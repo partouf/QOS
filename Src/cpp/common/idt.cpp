@@ -127,6 +127,9 @@ QOS_C_CALL void isr_handler(const qos::idt::Frame *frame)
 	if (exception_hooks.release_screen != nullptr) {
 		exception_hooks.release_screen(screen_taken);
 	}
+	if (exception_hooks.end != nullptr) {
+		exception_hooks.end(*frame);
+	}
 
 	for (;;) {
 		asm volatile("cli\n\thlt");

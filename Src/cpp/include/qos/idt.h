@@ -48,6 +48,10 @@ struct ExceptionHooks {
 	bool (QOS_CALL *take_screen)();
 	void (QOS_CALL *note)();
 	void (QOS_CALL *release_screen)(bool taken);
+	// After the line: end what faulted if it can (QKernel: the program
+	// running in ring 3, frame.cs's privilege 3), without returning; if it
+	// returns (or there is none), the processor halts for good
+	void (QOS_CALL *end)(const Frame &frame);
 };
 QOS_CALL void set_exception_hooks(const ExceptionHooks &hooks);
 

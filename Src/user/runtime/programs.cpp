@@ -15,7 +15,7 @@
 namespace qos::runtime {
 
 std::expected<std::uint32_t, run::Result> run(const std::string_view path, const std::span<const std::string_view> arguments,
-	const run::Sharing sharing, const Streams &streams)
+	const run::Sharing sharing, const Streams &streams, const std::uint32_t group)
 {
 	char packed[run::MAX_ARGUMENTS];
 	std::uint32_t length = 0;
@@ -33,7 +33,7 @@ std::expected<std::uint32_t, run::Result> run(const std::string_view path, const
 		.in = streams.in.data(), .in_length = static_cast<std::uint32_t>(streams.in.size()),
 		.out = streams.out.data(), .out_length = static_cast<std::uint32_t>(streams.out.size()),
 		.err = streams.err.data(), .err_length = static_cast<std::uint32_t>(streams.err.size()),
-		.sharing = sharing, .flags = streams.append ? run::APPEND : 0};
+		.sharing = sharing, .flags = streams.append ? run::APPEND : 0, .group = group};
 	std::uint32_t number = 0;
 	const auto result = static_cast<run::Result>(system_call(syscall::RUN, reinterpret_cast<std::uintptr_t>(&request),
 		reinterpret_cast<std::uintptr_t>(&number)));
@@ -44,9 +44,10 @@ std::expected<std::uint32_t, run::Result> run(const std::string_view path, const
 }
 
 std::expected<std::uint32_t, run::Result> run(const std::string_view path,
-	const std::initializer_list<std::string_view> arguments, const run::Sharing sharing, const Streams &streams)
+	const std::initializer_list<std::string_view> arguments, const run::Sharing sharing, const Streams &streams,
+	const std::uint32_t group)
 {
-	return run(path, std::span<const std::string_view>{arguments.begin(), arguments.size()}, sharing, streams);
+	return run(path, std::span<const std::string_view>{arguments.begin(), arguments.size()}, sharing, streams, group);
 }
 
 ProgramStatus status(const std::uint32_t program)

@@ -8,6 +8,7 @@
 #include "qos/memory.h"
 #include "qos/modules/ata.h"
 #include "qos/modules/probe.h"
+#include "qos/modules/programs.h"
 #include "qos/abi/module_api.h"
 
 #include <cstdint>
@@ -16,6 +17,9 @@
 namespace probe::detail {
 
 constexpr std::uint32_t SECTOR_SIZE = 512;
+// Raw hardware: for daemons (test/probed) and the system only, checked at
+// every call (Export::flags' group limit)
+constexpr std::uint32_t DAEMONS_AND_UP = qos::module_api::up_to_group(programs::GROUP_DAEMONS);
 
 // A 64-bit value of two words (an export's argument is at most 32 bits)
 std::uint64_t joined(const std::uint32_t low, const std::uint32_t high)
@@ -92,17 +96,17 @@ void probe::restart()
 namespace probe::detail {
 
 constexpr qos::module_api::Export EXPORTS[] = {
-	qos::module_api::export_function<probe::port_read>("port_read"),
-	qos::module_api::export_function<probe::port_write>("port_write"),
-	qos::module_api::export_function<probe::msr_read>("msr_read"),
-	qos::module_api::export_function<probe::msr_write>("msr_write"),
-	qos::module_api::export_function<probe::control>("control"),
-	qos::module_api::export_function<probe::memory_read>("memory_read"),
-	qos::module_api::export_function<probe::memory_write>("memory_write"),
-	qos::module_api::export_function<probe::disk_read>("disk_read"),
-	qos::module_api::export_function<probe::disk_write>("disk_write"),
-	qos::module_api::export_function<probe::disk_flush>("disk_flush"),
-	qos::module_api::export_function<probe::restart>("restart"),
+	qos::module_api::export_function<probe::port_read>("port_read", detail::DAEMONS_AND_UP),
+	qos::module_api::export_function<probe::port_write>("port_write", detail::DAEMONS_AND_UP),
+	qos::module_api::export_function<probe::msr_read>("msr_read", detail::DAEMONS_AND_UP),
+	qos::module_api::export_function<probe::msr_write>("msr_write", detail::DAEMONS_AND_UP),
+	qos::module_api::export_function<probe::control>("control", detail::DAEMONS_AND_UP),
+	qos::module_api::export_function<probe::memory_read>("memory_read", detail::DAEMONS_AND_UP),
+	qos::module_api::export_function<probe::memory_write>("memory_write", detail::DAEMONS_AND_UP),
+	qos::module_api::export_function<probe::disk_read>("disk_read", detail::DAEMONS_AND_UP),
+	qos::module_api::export_function<probe::disk_write>("disk_write", detail::DAEMONS_AND_UP),
+	qos::module_api::export_function<probe::disk_flush>("disk_flush", detail::DAEMONS_AND_UP),
+	qos::module_api::export_function<probe::restart>("restart", detail::DAEMONS_AND_UP),
 };
 
 } // namespace probe::detail

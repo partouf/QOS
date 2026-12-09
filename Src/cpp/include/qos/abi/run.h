@@ -40,8 +40,11 @@ struct Request {
 	std::uint32_t err_length;
 	Sharing sharing;
 	std::uint32_t flags;
+	std::uint32_t group;		// the group it runs in: the caller's or a higher number (less privilege), or CALLERS_GROUP
 };
-static_assert(sizeof(Request) == 48);
+static_assert(sizeof(Request) == 52);
+
+constexpr std::uint32_t CALLERS_GROUP = 0xFFFFFFFF;	// Request::group: the caller's
 
 constexpr std::uint32_t MAX_PATH = 64;		// path and each file
 constexpr std::uint32_t MAX_ARGUMENTS = 1024;	// bytes of arguments
@@ -49,7 +52,7 @@ constexpr std::uint32_t MAX_ARGUMENTS = 1024;	// bytes of arguments
 // RUN's answer
 enum class Result : std::uint32_t {
 	STARTED = 0,
-	INVALID,		// the request: a pointer outside the caller, a length too big, an unknown sharing or flag
+	INVALID,		// the request: a pointer outside the caller, a length too big, an unknown sharing or flag, a group of more privilege than the caller's
 	NO_FILE,		// no such program file
 	NOT_EXECUTABLE,
 	NOT_A_PROGRAM,		// not a valid program (or no memory to load it)

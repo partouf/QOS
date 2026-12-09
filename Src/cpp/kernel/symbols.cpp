@@ -3,6 +3,10 @@
 #include "qos/idt.h"
 #include "qos/memory.h"
 #include "qos/kernel/paging.h"
+#include "qos/kernel/program.h"
+#include "qos/kernel/screen.h"
+#include "qos/kernel/usermode.h"
+#include "qos/modules/programs.h"
 #include "qos/abi/syscall.h"
 #include "qos/vga.h"
 
@@ -76,6 +80,29 @@ bool check_arguments(const module_api::Signature &signature, const std::uint32_t
 	return true;
 }
 
+// A program of a group above the export's limit called it (any program can
+// reach any trampoline, or INT 0x81 itself): one line, and the program
+// ends as for a fault, with SIGNAL_SYSTEM_CALL
+[[noreturn]] void end_refused(const qos::program::Program &program, const qos::symbols::Id id, const std::uint32_t highest)
+{
+	const auto &symbol = symbols_by_id[id];
+	{
+		const qos::screen::Line line;
+		vga_print("program 0x");
+		vga_printhex(program.number, 8);
+		vga_print(" (group ");
+		vga_printhex(program.group, 1);
+		vga_print(") may not call ");
+		vga_print(symbol.module->name.view());
+		vga_print("::");
+		vga_print(symbol.item->name.view());
+		vga_print(" (groups 0 to ");
+		vga_printhex(highest, 1);
+		vga_println("): ended");
+	}
+	qos::usermode::exit(qos::usermode::ENDED_BY + qos::usermode::SIGNAL_SYSTEM_CALL);
+}
+
 std::uint32_t module_call(const qos::syscall::Frame &frame)
 {
 	constexpr std::uint32_t RING_MASK = 3;
@@ -85,6 +112,11 @@ std::uint32_t module_call(const qos::syscall::Frame &frame)
 	const auto *item = qos::symbols::find(frame.eax);
 	if (item == nullptr || qos::symbols::is_modules_only(frame.eax)) {
 		return qos::syscall::ERROR;
+	}
+	const auto *program = qos::program::current();
+	const auto highest = qos::symbols::highest_group(frame.eax);
+	if (program != nullptr && program->group > highest) {
+		end_refused(*program, frame.eax, highest);
 	}
 	// The arguments start just above the trampoline's return address. They
 	// are copied first: from here on only the copy is checked and used.
@@ -208,6 +240,13 @@ QOS_CALL const void *function(const Id id)
 QOS_CALL bool is_modules_only(const Id id)
 {
 	return id < symbol_count && (symbols_by_id[id].item->flags & module_api::MODULES_ONLY) != 0;
+}
+
+QOS_CALL std::uint32_t highest_group(const Id id)
+{
+	const auto limit = id < symbol_count
+		? (symbols_by_id[id].item->flags & module_api::GROUP_LIMIT_BITS) >> module_api::GROUP_LIMIT_SHIFT : 0;
+	return limit == 0 ? ::programs::GROUP_LOWEST : limit - 1;
 }
 
 QOS_CALL std::uint32_t count()

@@ -1,5 +1,6 @@
 // Ring 0 modules (see qos/kernel/module.h)
 #include "qos/kernel/module.h"
+#include "qos/modules/programs.h"
 #include "qos/kernel/elf.h"
 #include "qos/kernel/frames.h"
 #include "qos/memory.h"
@@ -329,7 +330,8 @@ QOS_CALL const module_api::ModuleInfo *describe(const Module &module)
 		const auto &item = info->exports[i];
 		if (!valid_name_in_module(module, item.name, module_api::MAX_EXPORT_NAME)
 			|| !valid_parameters(module, item.parameters) || !valid_signature(item.signature)
-			|| (item.flags & ~module_api::MODULES_ONLY) != 0
+			|| (item.flags & ~(module_api::MODULES_ONLY | module_api::GROUP_LIMIT_BITS)) != 0
+			|| ((item.flags & module_api::GROUP_LIMIT_BITS) >> module_api::GROUP_LIMIT_SHIFT) > ::programs::GROUP_LOWEST + 1
 			|| !inside(module, reinterpret_cast<const void *>(item.invoke), 1)
 			|| !inside(module, reinterpret_cast<const void *>(item.address), 1)
 			|| !inside(module, item.address(), 1)) {

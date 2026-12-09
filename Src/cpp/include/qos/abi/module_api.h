@@ -107,7 +107,7 @@ struct Name {
 };
 
 // Layout version of ModuleInfo / Export, checked by the loader
-constexpr std::uint32_t VERSION = 6;
+constexpr std::uint32_t VERSION = 7;	// 7: Export::flags' group limit
 constexpr std::uint32_t MAGIC = 0x444F4D51;	// "QMOD" in memory
 
 // The most argument words an export can take (a span or string_view takes two)
@@ -149,6 +149,18 @@ using Address = const void *(*)();
 // LOOKUP doesn't find it for them and INT 0x81 refuses it (e.g. raw disk
 // access, which would bypass the file system's rules)
 constexpr std::uint32_t MODULES_ONLY = 1u << 0;
+// Export::flags bits 8-11: the highest group (programs::GROUP_SYSTEM 0 ...
+// GROUP_LOWEST 9) whose programs may call it through INT 0x81, plus 1; 0:
+// every group. Checked at every call (the trampolines are shared: any
+// program can reach any export's); a program of a higher group number is
+// ended (usermode::SIGNAL_SYSTEM_CALL). Modules call each other directly,
+// unchecked.
+constexpr std::uint32_t GROUP_LIMIT_SHIFT = 8;
+constexpr std::uint32_t GROUP_LIMIT_BITS = 0xFu << GROUP_LIMIT_SHIFT;
+constexpr std::uint32_t up_to_group(const std::uint32_t group)
+{
+	return (group + 1) << GROUP_LIMIT_SHIFT & GROUP_LIMIT_BITS;
+}
 
 struct Export {
 	Name name;		// without the module name: "add"
