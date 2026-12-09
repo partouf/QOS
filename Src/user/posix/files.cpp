@@ -449,7 +449,8 @@ int chmod(const char *path, const mode_t mode)
 	if (entry.type == fs::Type::DIRECTORY) {
 		return 0;
 	}
-	const std::uint32_t flags = (mode & (S_IXUSR | S_IXGRP | S_IXOTH)) != 0 ? fs::EXECUTABLE : 0;
+	// x bits only: the module flag stays as it is
+	const std::uint32_t flags = (entry.flags & fs::MODULE) | ((mode & (S_IXUSR | S_IXGRP | S_IXOTH)) != 0 ? fs::EXECUTABLE : 0);
 	return fs::set_flags(name, flags) ? 0 : qos::posix::descriptors::failed(EPERM);
 }
 

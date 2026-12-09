@@ -48,6 +48,8 @@ bool status(fat::Volume &volume, std::string_view path, Entry &result);
 std::uint32_t read(fat::Volume &volume, std::string_view path, std::uint32_t offset, std::span<char> buffer);
 std::uint32_t write(fat::Volume &volume, std::string_view path, std::uint32_t offset, std::span<const char> data);
 bool entry(fat::Volume &volume, std::string_view directory, std::uint32_t index, Entry &result);
+// A file's Entry::flags (EXECUTABLE, MODULE: fat::Volume::set_flags)
+bool set_flags(fat::Volume &volume, std::string_view path, std::uint32_t flags);
 // Its kind, size and free clusters (counted in its FAT)
 bool space(fat::Volume &volume, Space &space);
 

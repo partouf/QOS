@@ -25,4 +25,10 @@ std::string_view name_of(const std::string_view path)
 	return slash == std::string_view::npos ? path : path.substr(slash + 1);
 }
 
+bool same_flags(Layer &layer, const std::uint32_t program, const std::string_view path, const std::uint32_t flags)
+{
+	Entry entry;
+	return layer.status(program, path, entry) && entry.type == Type::REGULAR && entry.flags == flags;
+}
+
 } // namespace fs::layers

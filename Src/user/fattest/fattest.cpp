@@ -7,7 +7,9 @@
 // Then writing: overwriting, growing within a cluster, across clusters,
 // into an empty file, by many clusters; what is refused. Then creating and
 // removing files: names, a subdirectory growing by a cluster, deleted
-// slots used again. Then renaming and moving them. Prints every check that fails and a summary; exits
+// slots used again, long names (a long name and an alias where a name
+// doesn't fit 8.3). Then renaming and moving them, and QOS's executable mark
+// (the alias's extension QX: fs::set_flags). Prints every check that fails and a summary; exits
 // with the number of failures.
 //
 //   fattest                 all of it: needs a fresh image (it changes the
@@ -273,10 +275,21 @@ void test_create_remove()
 		&& reads_as("NEW.TXT"sv, "made by QOS\n"sv));
 	check("create it again", !fs::create("new.txt"sv) && !fs::create("NEW.TXT"sv));
 	check("create a long name's 8.3 name", !fs::create("alongf~1.txt"sv));
-	check("mixed case refused", !fs::create("New.txt"sv));
-	check("too long refused", !fs::create("toolongname.txt"sv) && !fs::create("name.text"sv));
-	check("two dots refused", !fs::create("a.b.c"sv));
-	check("a bad character refused", !fs::create("bad*.txt"sv) && !fs::create("sp ace.txt"sv));
+	// names that don't fit 8.3: a long name and an alias (NAME~N.EXT)
+	fs::Entry made;
+	check("mixed case: a long name", fs::create("New.txt"sv) && fs::status("NEW.TXT"sv, made)
+		&& std::string_view{made.name, made.name_length} == "New.txt"sv && fs::exists("NEW~1.TXT"sv));
+	check("too long for 8.3: long names", fs::create("toolongname.txt"sv) && fs::create("name.text"sv)
+		&& fs::exists("TOOLON~1.TXT"sv) && fs::exists("NAME~1.TEX"sv));
+	check("two dots: a long name", fs::create("a.b.c"sv) && fs::exists("a.b.c"sv));
+	check("a space: a long name", fs::create("sp ace.txt"sv) && fs::exists("sp ace.txt"sv));
+	check("a 40-character name (4 parts)", fs::create("a name of forty characters, to the end.x"sv)
+		&& fs::status("A NAME OF FORTY CHARACTERS, TO THE END.X"sv, made)
+		&& std::string_view{made.name, made.name_length} == "a name of forty characters, to the end.x"sv);
+	check("the long names removed", fs::remove("New.txt"sv) && fs::remove("toolongname.txt"sv) && fs::remove("name.text"sv)
+		&& fs::remove("a.b.c"sv) && fs::remove("sp ace.txt"sv) && fs::remove("a name of forty characters, to the end.x"sv)
+		&& !fs::exists("NEW~1.TXT"sv));
+	check("a bad character refused", !fs::create("bad*.txt"sv) && !fs::create("bad?"sv));
 	check("an empty extension refused", !fs::create("noext."sv));
 	check("no such directory", !fs::create("nodir/x.txt"sv));
 	fs::Entry entry;
@@ -366,7 +379,8 @@ void test_rename()
 	check("rename over a file: replaced", fs::create("docs/target.txt"sv) && write_text("docs/target.txt"sv, 0, "old\n"sv) == 4
 		&& fs::rename("docs/moved.txt"sv, "docs/target.txt"sv) && !fs::exists("docs/moved.txt"sv)
 		&& reads_as("docs/target.txt"sv, "rename me\n"sv));
-	check("a long name refused", !fs::rename("docs/target.txt"sv, "docs/A longer name.txt"sv));
+	check("to a long name", fs::rename("docs/target.txt"sv, "docs/A longer name.txt"sv)
+		&& reads_as("docs/a longer NAME.txt"sv, "rename me\n"sv) && fs::rename("docs/A longer name.txt"sv, "docs/target.txt"sv));
 	check("a directory refused", !fs::rename("docs/deeper"sv, "deeper"sv) && !fs::rename("docs/target.txt"sv, "docs"sv));
 	check("a missing file refused", !fs::rename("nope.txt"sv, "nope2.txt"sv));
 	check("a missing directory refused", !fs::rename("docs/target.txt"sv, "nodir/x.txt"sv));
@@ -374,6 +388,24 @@ void test_rename()
 	check("hello.txt renamed", hello_size != fs::NO_SIZE && fs::rename("hello.txt"sv, "hi.txt"sv)
 		&& !fs::exists("hello.txt"sv) && fs::size("hi.txt"sv) == hello_size);
 	check("remove them", fs::remove("docs/target.txt"sv) && fs::remove("hi.txt"sv));
+}
+
+// QOS's executable mark: the alias's extension QX (Docs/Fat32.md)
+void test_executable()
+{
+	fs::Entry entry;
+	check("executable: a new file isn't", fs::create("prog"sv) && fs::status("prog"sv, entry)
+		&& (entry.flags & fs::EXECUTABLE) == 0);
+	check("set_flags marks it", fs::set_flags("prog"sv, fs::EXECUTABLE) && fs::status("prog"sv, entry)
+		&& (entry.flags & fs::EXECUTABLE) != 0 && std::string_view{entry.name, entry.name_length} == "prog"sv
+		&& fs::exists("PROG~1.QX"sv));
+	check("renamed, it stays executable", fs::rename("prog"sv, "a longer program name"sv)
+		&& fs::status("a longer program name"sv, entry) && (entry.flags & fs::EXECUTABLE) != 0);
+	check("set_flags unmarks it", fs::set_flags("a longer program name"sv, 0)
+		&& fs::status("a longer program name"sv, entry) && (entry.flags & fs::EXECUTABLE) == 0);
+	check("notes.qx isn't executable", fs::create("notes.qx"sv) && fs::status("notes.qx"sv, entry)
+		&& (entry.flags & fs::EXECUTABLE) == 0);
+	check("remove them", fs::remove("a longer program name"sv) && fs::remove("notes.qx"sv));
 }
 
 } // namespace fattest::detail
@@ -406,6 +438,7 @@ int main()
 	fattest::detail::test_writing();
 	fattest::detail::test_create_remove();
 	fattest::detail::test_rename();
+	fattest::detail::test_executable();
 	qos::runtime::println("fattest: {} checks, {} failed", fattest::detail::checks, fattest::detail::failures);
 	return static_cast<int>(fattest::detail::failures);
 }

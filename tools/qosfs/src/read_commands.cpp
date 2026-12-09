@@ -19,7 +19,10 @@ std::string attribute_text(std::uint8_t attributes)
 		return "core";
 	}
 	std::string text = (attributes & ATTR_EXECUTABLE) != 0 ? "x" : "-";
-	const unsigned other = attributes & ~ATTR_EXECUTABLE & 0xFFu;
+	if ((attributes & ATTR_MODULE) != 0) {
+		text += "m";
+	}
+	const unsigned other = attributes & ~(ATTR_EXECUTABLE | ATTR_MODULE) & 0xFFu;
 	if (other != 0) {
 		text += std::format("+{:02X}", other);
 	}

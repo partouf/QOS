@@ -225,7 +225,9 @@ bool set_path(ModuleFile &file, const std::string_view directory, const std::str
 }
 
 // First the modules stage 2 loaded (mods/pci, mods/ata and mods/fs: what it
-// takes to read the disk), then every other file of mods/ on the disk, through fs
+// takes to read the disk), then every other file of mods/ on the disk
+// marked a module (fs::MODULE: the QOS format's ATTR_MODULE, FAT's SYSTEM),
+// through fs
 void install_modules()
 {
 	constexpr std::string_view MODULES_DIRECTORY = "mods/";
@@ -252,7 +254,7 @@ void install_modules()
 	for (std::uint32_t index = 0; count < MAX_MODULES && qos::files::entry("mods"sv, index, entry); ++index) {
 		const auto name = std::string_view{entry.name, entry.name_length < sizeof(entry.name) ? entry.name_length : sizeof(entry.name)};
 		auto &file = modules[count];
-		if (entry.type != ::fs::Type::REGULAR || !set_path(file, MODULES_DIRECTORY, name)) {
+		if (entry.type != ::fs::Type::REGULAR || (entry.flags & ::fs::MODULE) == 0 || !set_path(file, MODULES_DIRECTORY, name)) {
 			continue;
 		}
 		bool already = false;

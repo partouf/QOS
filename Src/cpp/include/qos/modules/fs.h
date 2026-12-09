@@ -85,6 +85,12 @@ bool remove(std::string_view path);
 
 // Entry::flags
 constexpr std::uint32_t EXECUTABLE = 1u << 0;	// a program that may be run
+// A core file: the QOS format's boot files (QCore, QCore2, QKernel); never
+// written, removed or renamed through fs, its flags not changed
+constexpr std::uint32_t CORE = 1u << 1;
+// A ring 0 module QKernel may load: the QOS format's ATTR_MODULE (every
+// file of mods/), FAT's attribute SYSTEM
+constexpr std::uint32_t MODULE = 1u << 2;
 
 // What a volume is (fs::space)
 enum class VolumeKind : std::uint32_t {
@@ -146,20 +152,22 @@ static_assert(sizeof(Root) == 16);
 	return fs::root(std::span<char>{reinterpret_cast<char *>(&root), sizeof(root)});
 }
 
-// fs::set_flags(path, flags) -> whether the file at path (not a directory)
-// now has these Entry::flags (only EXECUTABLE: other bits are refused), as
-// chmod sets permissions: a program written to the disk becomes one that
-// may be run. On the QOS format its entry changes (not a core file's). FAT
-// keeps no such flag (its files count as executable) and neither do the
-// layers under mount points: there it succeeds only for the flags the
-// file has already.
+// fs::set_flags(path, flags) -> whether the file at path (not a directory,
+// not a CORE file) now has these Entry::flags (EXECUTABLE and MODULE: other
+// bits are refused), as chmod sets permissions: a program written to the
+// disk becomes one that may be run, a module one QKernel may load. On the
+// QOS format its entry's attributes change. On FAT MODULE is the attribute
+// SYSTEM, and EXECUTABLE is kept in the short name (alias), intentionally
+// off-spec (Docs/Fat32.md, "Executable files"). The layers under mount
+// points that keep no flags (tmp, proc, dev) succeed only for the flags a
+// file has.
 [[nodiscard]] bool set_flags(std::string_view path, std::uint32_t flags);
 
 // One entry of a directory, as fs::entry fills it
 struct Entry {
 	Type type;
 	std::uint32_t size;		// in bytes; NO_SIZE for a directory
-	std::uint32_t flags;		// EXECUTABLE
+	std::uint32_t flags;		// EXECUTABLE, CORE, MODULE
 	std::uint32_t name_length;	// the whole name's length; name holds at
 	char name[48];			// most 48 characters of it (64 bytes in all)
 };

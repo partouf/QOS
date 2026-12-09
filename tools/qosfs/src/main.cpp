@@ -21,10 +21,12 @@ Paths are "name" (root) or "directory/name".
                             (columns: attributes, first sector, sectors, bytes, name)
   cat PATH...               write files to stdout
   get PATH [HOSTFILE]       copy a file out (default: its name here; - = stdout)
-  put [-x] HOSTFILE PATH    create a file or replace its contents (- = stdin);
-                            -x marks it executable; it stays where it is if it fits
+  put [-x] [-m] HOSTFILE PATH  create a file or replace its contents (- = stdin);
+                            -x marks it executable, -m a module; it stays where
+                            it is if it fits
   rm PATH...                remove files (their sectors become free)
-  chmod +x|-x PATH...       set or clear the executable flag
+  chmod +x|-x|+m|-m PATH... set or clear the executable flag (x) or the
+                            module flag (m)
   mkdir NAME...             add a directory (a free sector for its table)
   rmdir NAME...             remove empty directories
   info                      size, counts and free space

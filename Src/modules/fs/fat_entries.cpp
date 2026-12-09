@@ -195,6 +195,107 @@ bool make_short_name(const std::string_view name, char (&out)[11], std::uint8_t 
 	return put_part(base, out, LOWER_CASE_NAME) && put_part(extension, out + 8, LOWER_CASE_EXTENSION);
 }
 
+bool is_executable(const DirEntry &entry)
+{
+	return memcmp(entry.name + 8, EXECUTABLE_EXTENSION, sizeof(EXECUTABLE_EXTENSION)) == 0;
+}
+
+bool is_module(const DirEntry &entry)
+{
+	return (entry.attributes & ATTR_SYSTEM) != 0;
+}
+
+bool is_valid_long_name(const std::string_view name)
+{
+	constexpr std::string_view FORBIDDEN = "\"*/:<>?\\|";
+	if (name.empty() || name.size() > LONG_NAME_MAX || name == "." || name == ".." || name.back() == '.'
+		|| name.back() == ' ') {
+		return false;
+	}
+	for (const char c : name) {
+		if (c < 0x20 || c > 0x7E || FORBIDDEN.find(c) != std::string_view::npos) {
+			return false;
+		}
+	}
+	return true;
+}
+
+std::uint32_t long_name_part_count(const std::string_view name)
+{
+	return static_cast<std::uint32_t>((name.size() + LONG_NAME_CHARACTERS - 1) / LONG_NAME_CHARACTERS);
+}
+
+LongNameEntry long_name_part(const std::string_view name, const std::uint32_t number, const std::uint32_t count,
+	const std::uint8_t checksum)
+{
+	LongNameEntry part{};
+	part.order = static_cast<std::uint8_t>(number | (number == count ? LONG_NAME_LAST : 0));
+	part.attributes = ATTR_LONG_NAME;
+	part.checksum = checksum;
+	// 13 UCS-2 characters: the name's, then 0x0000 once, then 0xFFFF
+	std::uint8_t characters[LONG_NAME_CHARACTERS * 2];
+	const std::uint32_t first = (number - 1) * LONG_NAME_CHARACTERS;
+	for (std::uint32_t i = 0; i < LONG_NAME_CHARACTERS; ++i) {
+		const std::uint32_t at = first + i;
+		const std::uint16_t value = at < name.size() ? static_cast<std::uint8_t>(name[at]) : at == name.size() ? 0x0000 : 0xFFFF;
+		characters[2 * i] = static_cast<std::uint8_t>(value);
+		characters[2 * i + 1] = static_cast<std::uint8_t>(value >> 8);
+	}
+	memcpy(part.name1, characters, sizeof(part.name1));
+	memcpy(part.name2, characters + sizeof(part.name1), sizeof(part.name2));
+	memcpy(part.name3, characters + sizeof(part.name1) + sizeof(part.name2), sizeof(part.name3));
+	return part;
+}
+
+void make_alias(const std::string_view name, const std::uint32_t number, const bool executable, const char third,
+	char (&out)[11])
+{
+	constexpr std::string_view ALLOWED_SYMBOLS = "!#$%&'()-@^_`{}~";
+	const auto alias_character = [&](const char c) {
+		if (c >= 'a' && c <= 'z') {
+			return static_cast<char>(c - 'a' + 'A');
+		}
+		const bool is_allowed = (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || ALLOWED_SYMBOLS.find(c) != std::string_view::npos;
+		return is_allowed ? c : '_';
+	};
+	memcpy(out, "           ", sizeof(out));
+	const auto dot = name.rfind('.');
+	const auto base = dot == std::string_view::npos || dot == 0 ? name : name.substr(0, dot);
+	char tail[8];
+	std::uint32_t tail_length = 0;
+	for (std::uint32_t rest = number; rest != 0 && tail_length < 7; rest /= 10) {
+		tail[tail_length++] = static_cast<char>('0' + rest % 10);
+	}
+	const std::uint32_t room = 8 - 1 - tail_length;
+	std::uint32_t length = 0;
+	for (std::uint32_t i = 0; i < base.size() && length < room; ++i) {
+		if (base[i] != ' ' && base[i] != '.') {
+			out[length++] = alias_character(base[i]);
+		}
+	}
+	if (length == 0) {
+		out[length++] = '_';
+	}
+	out[length++] = '~';
+	while (tail_length != 0) {
+		out[length++] = tail[--tail_length];
+	}
+	if (executable) {	// intentionally off-spec: the alias isn't the long name's (EXECUTABLE_EXTENSION)
+		memcpy(out + 8, EXECUTABLE_EXTENSION, sizeof(EXECUTABLE_EXTENSION));
+		out[10] = third;
+	} else if (dot != std::string_view::npos && dot != 0) {
+		const auto extension = name.substr(dot + 1);
+		for (std::uint32_t i = 0, put = 0; i < extension.size() && put < 3; ++i) {
+			if (extension[i] != ' ') {
+				out[8 + put++] = alias_character(extension[i]);
+			}
+		}
+		if (memcmp(out + 8, EXECUTABLE_EXTENSION, sizeof(EXECUTABLE_EXTENSION)) == 0) {
+			out[9] = '_';	// not executable: never the mark ("notes.qx": Q_)
+		}
+	}
+}
+
 void split_path(const std::string_view path, std::string_view &parent, std::string_view &name)
 {
 	const auto slash = path.rfind('/');

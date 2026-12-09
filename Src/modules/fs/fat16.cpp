@@ -396,9 +396,6 @@ bool Volume::create(const std::string_view path)
 	std::string_view name;
 	fat::split_path(path, parent, name);
 	fat::DirEntry entry{};
-	if (!fat::make_short_name(name, entry.name, entry.case_flags)) {
-		return false;
-	}
 	entry.attributes = fat::ATTR_ARCHIVE;
 	// modules can't read the clock yet: the earliest valid date, 1980-01-01 0:00
 	entry.written_date = fat::EARLIEST_DATE;
@@ -411,15 +408,7 @@ bool Volume::create(const std::string_view path)
 		return false;	// there is something by that name (long or 8.3)
 	}
 	std::uint32_t directory = fat::ROOT;
-	if (!parent.empty()) {
-		if (!lookup(parent, found, is_root) || !found.is_directory()) {
-			return false;
-		}
-		directory = found.first_cluster();
-	}
-	std::uint32_t sector;
-	std::uint32_t offset;
-	return free_slot(directory, sector, offset) && write_slot(sector, offset, entry);
+	return directory_at(parent, directory) && place(directory, name, false, entry);
 }
 
 bool Volume::remove(const std::string_view path)
@@ -443,7 +432,7 @@ bool Volume::delete_entry(const fat::Found &file, const bool keep_entry)
 	if (!keep_entry) {
 		fat::DirEntry deleted = file.entry;
 		deleted.name[0] = fat::NAME_DELETED;
-		if (!write_slot(file.entry_sector, file.entry_offset, deleted)) {
+		if (!write_slot(file.entry_sector, file.entry_offset, &deleted)) {
 			return false;
 		}
 	}
@@ -478,88 +467,191 @@ bool Volume::rename(const std::string_view from, const std::string_view to)
 	std::string_view parent;
 	std::string_view name;
 	fat::split_path(to, parent, name);
-	char short_name[11];
-	std::uint8_t case_flags;
-	if (!fat::make_short_name(name, short_name, case_flags)) {
-		return false;
-	}
 	const qos::SpinLock::HoldKeepingInterrupts hold{write_lock_};
 	fat::Found file;
 	bool is_root = false;
-	if (!lookup(from, file, is_root) || is_root || file.is_directory()) {
+	std::uint32_t directory = fat::ROOT;
+	if (!lookup(from, file, is_root) || is_root || file.is_directory() || !directory_at(parent, directory)) {
 		return false;
 	}
-	std::uint32_t directory = fat::ROOT;
-	fat::Found found;
-	if (!parent.empty()) {
-		if (!lookup(parent, found, is_root) || !found.is_directory()) {
-			return false;
-		}
-		directory = found.first_cluster();
+	// a file by the new name (not this one, by another name or case) is
+	// replaced: the new entry first, then the replaced one deleted (its
+	// clusters freed), then the old one with its long name. The file keeps
+	// its executable mark.
+	fat::Found replaced;
+	const bool has_replaced = lookup(to, replaced, is_root) && !is_root
+		&& !(replaced.entry_sector == file.entry_sector && replaced.entry_offset == file.entry_offset);
+	if (has_replaced && replaced.is_directory()) {
+		return false;
 	}
-	fat::DirEntry entry = file.entry;
-	memcpy(entry.name, short_name, sizeof(entry.name));
-	entry.case_flags = case_flags;
-	// a file by the new name (not this one, by another name or case): the
-	// new entry goes over its entry (its long name deleted), then its
-	// clusters are freed, then the old entry deleted
-	if (lookup(to, found, is_root)) {
-		if (found.is_directory()) {
-			return false;
-		}
-		const bool is_same = found.entry_sector == file.entry_sector && found.entry_offset == file.entry_offset;
-		if (!is_same) {
-			return write_slot(found.entry_sector, found.entry_offset, entry) && delete_entry(found, true)
-				&& free_chain(found.entry.first_cluster) && delete_entry(file);
-		}
+	if (!place(directory, name, fat::is_executable(file.entry), file.entry)) {
+		return false;
 	}
-	// else a free slot: the new entry first, then the old one (and its long
-	// name) deleted
-	std::uint32_t sector;
-	std::uint32_t offset;
-	return free_slot(directory, sector, offset) && write_slot(sector, offset, entry) && delete_entry(file);
+	if (has_replaced && !(delete_entry(replaced) && free_chain(replaced.entry.first_cluster))) {
+		return false;
+	}
+	return delete_entry(file);
 }
 
-bool Volume::free_slot(const std::uint32_t directory, std::uint32_t &sector, std::uint32_t &offset)
+bool Volume::set_flags(const std::string_view path, const bool executable, const bool module)
 {
-	detail::DirectoryCursor cursor{*this, directory};
-	fat::DirEntry slot;
-	while (cursor.next_raw(slot)) {
-		if (slot.name[0] == fat::NAME_END || slot.name[0] == fat::NAME_DELETED) {
-			sector = cursor.sector();
-			offset = cursor.offset();
-			return true;
-		}
-	}
-	if (cursor.failed() || directory == fat::ROOT) {
-		return false;	// the root has a fixed size
-	}
-	// a subdirectory grows by a cluster of zeros (free slots up to its end)
-	std::uint32_t fresh;
-	if (!find_free_cluster(fresh)) {
+	if (device_ == nullptr) {
 		return false;
 	}
-	detail::Sector zeros{};
-	for (std::uint32_t i = 0; i < layout_.sectors_per_cluster; ++i) {
-		if (!device_->write(layout_.first_sector_of(fresh) + i, 1, zeros.bytes)) {
+	std::string_view parent;
+	std::string_view name;
+	fat::split_path(path, parent, name);
+	const qos::SpinLock::HoldKeepingInterrupts hold{write_lock_};
+	fat::Found file;
+	bool is_root = false;
+	std::uint32_t directory = fat::ROOT;
+	if (!lookup(path, file, is_root) || is_root || file.is_directory() || !directory_at(parent, directory)) {
+		return false;
+	}
+	if (fat::is_module(file.entry) != module) {	// the attribute in place
+		fat::DirEntry changed = file.entry;
+		changed.attributes = static_cast<std::uint8_t>(module ? changed.attributes | fat::ATTR_SYSTEM
+			: changed.attributes & ~fat::ATTR_SYSTEM);
+		if (!write_slot(file.entry_sector, file.entry_offset, &changed)) {
 			return false;
 		}
+		file.entry = changed;
 	}
-	if (!set_cluster(fresh, CLUSTER_END) || !set_cluster(cursor.cluster(), static_cast<std::uint16_t>(fresh))) {
+	if (fat::is_executable(file.entry) == executable) {
+		return true;
+	}
+	// the name it shows stays (its long name, or its 8.3 name as a long
+	// one); a new entry with the right alias, then the old one deleted
+	return place(directory, file.name_view(), executable, file.entry) && delete_entry(file);
+}
+
+bool Volume::directory_at(const std::string_view parent, std::uint32_t &directory)
+{
+	directory = fat::ROOT;
+	if (parent.empty()) {
+		return true;
+	}
+	fat::Found found;
+	bool is_root = false;
+	if (!lookup(parent, found, is_root) || (!is_root && !found.is_directory())) {
 		return false;
 	}
-	sector = layout_.first_sector_of(fresh);
-	offset = 0;
+	directory = is_root ? fat::ROOT : found.first_cluster();
 	return true;
 }
 
-bool Volume::write_slot(const std::uint32_t sector, const std::uint32_t offset, const fat::DirEntry &entry)
+bool Volume::place(const std::uint32_t directory, const std::string_view name, const bool executable, fat::DirEntry entry)
+{
+	Slot slots[MAX_SLOTS];
+	std::uint8_t case_flags = 0;
+	if (!executable && fat::make_short_name(name, entry.name, case_flags) && !fat::is_executable(entry)) {
+		entry.case_flags = case_flags;
+		return free_slots(directory, 1, slots) && write_slot(slots[0].sector, slots[0].offset, &entry);
+	}
+	const std::uint32_t parts = fat::long_name_part_count(name);
+	if (!fat::is_valid_long_name(name) || parts > fat::LONG_NAME_PARTS) {
+		return false;
+	}
+	bool failed = false;
+	for (std::uint32_t number = 1;; ++number) {
+		if (number > MAX_ALIAS_NUMBER) {
+			return false;
+		}
+		fat::make_alias(name, number, executable, fat::is_executable(entry) ? entry.name[10] : ' ', entry.name);
+		if (!has_short_name(directory, entry.name, failed)) {
+			break;
+		}
+	}
+	if (failed) {
+		return false;
+	}
+	entry.case_flags = 0;
+	const std::uint8_t checksum = fat::short_name_checksum(entry.name);
+	if (!free_slots(directory, parts + 1, slots)) {
+		return false;
+	}
+	for (std::uint32_t i = 0; i < parts; ++i) {	// the last part first
+		const auto part = fat::long_name_part(name, parts - i, parts, checksum);
+		if (!write_slot(slots[i].sector, slots[i].offset, &part)) {
+			return false;
+		}
+	}
+	return write_slot(slots[parts].sector, slots[parts].offset, &entry);
+}
+
+bool Volume::has_short_name(const std::uint32_t directory, const char (&name)[11], bool &failed)
+{
+	detail::DirectoryCursor cursor{*this, directory};
+	fat::DirEntry slot;
+	while (cursor.next_raw(slot) && slot.name[0] != fat::NAME_END) {
+		if (slot.name[0] != fat::NAME_DELETED && (slot.attributes & fat::ATTR_LONG_NAME_MASK) != fat::ATTR_LONG_NAME
+			&& memcmp(slot.name, name, sizeof(slot.name)) == 0) {
+			return true;
+		}
+	}
+	failed = cursor.failed();
+	return false;
+}
+
+bool Volume::free_slots(const std::uint32_t directory, const std::uint32_t count, Slot (&slots)[MAX_SLOTS])
+{
+	if (count == 0 || count > MAX_SLOTS) {
+		return false;
+	}
+	detail::DirectoryCursor cursor{*this, directory};
+	fat::DirEntry slot;
+	std::uint32_t run = 0;
+	bool is_past_end = false;
+	while (run < count && cursor.next_raw(slot)) {
+		is_past_end = is_past_end || slot.name[0] == fat::NAME_END;
+		if (is_past_end || slot.name[0] == fat::NAME_DELETED) {
+			slots[run++] = Slot{cursor.sector(), cursor.offset()};
+		} else {
+			run = 0;
+		}
+	}
+	if (run == count) {
+		return true;
+	}
+	if (cursor.failed()) {
+		return false;
+	}
+	if (directory == fat::ROOT) {
+		return false;	// the root has a fixed size
+	}
+	// the directory grows by clusters of zeros (free slots), the run going
+	// on into them
+	std::uint32_t last = cursor.cluster();
+	while (run < count) {
+		std::uint32_t fresh;
+		if (!find_free_cluster(fresh)) {
+			return false;
+		}
+		detail::Sector zeros{};
+		for (std::uint32_t i = 0; i < layout_.sectors_per_cluster; ++i) {
+			if (!device_->write(layout_.first_sector_of(fresh) + i, 1, zeros.bytes)) {
+				return false;
+			}
+		}
+		if (!set_cluster(fresh, CLUSTER_END) || !set_cluster(last, static_cast<std::uint16_t>(fresh))) {
+			return false;
+		}
+		last = fresh;
+		for (std::uint32_t i = 0; i < layout_.sectors_per_cluster * fat::ENTRIES_PER_SECTOR && run < count; ++i) {
+			slots[run++] = Slot{layout_.first_sector_of(fresh) + i / fat::ENTRIES_PER_SECTOR,
+				static_cast<std::uint32_t>((i % fat::ENTRIES_PER_SECTOR) * sizeof(fat::DirEntry))};
+		}
+	}
+	return true;
+}
+
+bool Volume::write_slot(const std::uint32_t sector, const std::uint32_t offset, const void *slot)
 {
 	detail::Sector work;
 	if (!device_->read(sector, 1, work.bytes)) {
 		return false;
 	}
-	memcpy(work.bytes + offset, &entry, sizeof(entry));
+	memcpy(work.bytes + offset, slot, sizeof(fat::DirEntry));
 	return device_->write(sector, 1, work.bytes);
 }
 

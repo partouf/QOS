@@ -20,6 +20,8 @@ public:
 	struct File {
 		std::uint32_t size = 0;		// bytes
 		bool executable = false;	// a program that may be run
+		bool core = false;		// a core file: never written, removed or renamed
+		bool module = false;		// a ring 0 module QKernel may load
 		// Owned by the file system (QosFs: its first block, files being
 		// contiguous)
 		std::uint32_t first_block = 0;

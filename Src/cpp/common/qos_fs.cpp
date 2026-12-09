@@ -62,6 +62,8 @@ bool QosFs::open(const std::string_view path, File &file)
 	file.size = entry.size;
 	file.first_block = entry.sector - 1u;
 	file.executable = (entry.attributes & fs::ATTR_EXECUTABLE) != 0;
+	file.core = entry.attributes == fs::ATTR_CORE;
+	file.module = (entry.attributes & fs::ATTR_MODULE) != 0;
 	return entry.sector != 0;
 }
 
@@ -239,7 +241,7 @@ bool QosFs::create(const std::string_view path)
 	return device_.write(table_sector - 1u, 1, work.bytes);
 }
 
-bool QosFs::set_executable(const std::string_view path, const bool executable)
+bool QosFs::set_flags(const std::string_view path, const std::uint8_t flags)
 {
 	const SpinLock::HoldKeepingInterrupts hold{write_lock_};
 	std::uint16_t table_sector = 0;
@@ -252,8 +254,8 @@ bool QosFs::set_executable(const std::string_view path, const bool executable)
 	if (entry.attributes == fs::ATTR_CORE) {
 		return false;
 	}
-	entry.attributes = executable ? entry.attributes | fs::ATTR_EXECUTABLE
-		: entry.attributes & static_cast<std::uint8_t>(~fs::ATTR_EXECUTABLE);
+	constexpr std::uint8_t CHANGEABLE = fs::ATTR_EXECUTABLE | fs::ATTR_MODULE;
+	entry.attributes = static_cast<std::uint8_t>((entry.attributes & ~CHANGEABLE) | (flags & CHANGEABLE));
 	return device_.write(table_sector - 1u, 1, table.bytes);
 }
 

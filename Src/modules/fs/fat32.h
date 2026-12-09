@@ -165,6 +165,10 @@ public:
 	bool remove(std::string_view path) override;
 	bool rename(std::string_view from, std::string_view to) override;
 	bool free_clusters(std::uint32_t &count) override;
+	// The file at path executable or not, a module or not (fs::set_flags):
+	// its attribute SYSTEM in place, its alias rewritten with a long name
+	// keeping the name it shows (EXECUTABLE_EXTENSION, fat_entries.h)
+	bool set_flags(std::string_view path, bool executable, bool module) override;
 
 	// The FAT's entry for cluster (the copy read), its low 28 bits; false
 	// if the device fails
@@ -173,10 +177,28 @@ public:
 private:
 	// The first cluster of directory: the root's for ROOT
 	std::uint32_t start_of(std::uint32_t directory) const;
-	// A free slot in directory: a deleted one, or from the end mark on; a
-	// full directory gets a new cluster
-	bool free_slot(std::uint32_t directory, std::uint32_t &sector, std::uint32_t &offset);
-	bool write_slot(std::uint32_t sector, std::uint32_t offset, const fat::DirEntry &entry);
+	// Where a directory entry is
+	struct Slot {
+		std::uint32_t sector;
+		std::uint32_t offset;
+	};
+	static constexpr std::uint32_t MAX_SLOTS = fat::LONG_NAME_PARTS + 1;	// a long name's parts and its entry
+	static constexpr std::uint32_t MAX_ALIAS_NUMBER = 9999;	// "~1" to "~9999"
+	// count free slots in a row in directory: deleted ones, or from the
+	// end mark on; a full directory grows by clusters of zeros
+	bool free_slots(std::uint32_t directory, std::uint32_t count, Slot (&slots)[MAX_SLOTS]);
+	// Whether an entry of directory has the 8.3 name name; failed: the
+	// device failed (then false)
+	bool has_short_name(std::uint32_t directory, const char (&name)[11], bool &failed);
+	// entry (all but its name and case flags) into directory as name: an
+	// 8.3 entry where name fits and isn't to be executable, else a long
+	// name before an alias of it that no entry there has
+	// (EXECUTABLE_EXTENSION if executable). Under write_lock_.
+	bool place(std::uint32_t directory, std::string_view name, bool executable, fat::DirEntry entry);
+	// The cluster of the directory at parent ("": the root); false if it isn't one
+	bool directory_at(std::string_view parent, std::uint32_t &directory);
+	// 32 bytes (a DirEntry or a LongNameEntry) into a slot
+	bool write_slot(std::uint32_t sector, std::uint32_t offset, const void *slot);
 	bool mark_deleted(std::uint32_t sector, std::uint32_t offset);
 	// Its entry (unless keep_entry: it was written over) and long name
 	// marked deleted. Under write_lock_.

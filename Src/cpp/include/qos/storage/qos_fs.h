@@ -97,11 +97,11 @@ public:
 	// to's directory doesn't exist or is full, or the device fails.
 	bool rename(std::string_view from, std::string_view to);
 
-	// The file at path executable (ATTR_EXECUTABLE) or not: its entry's
-	// attributes, one table sector written. False if there is no such
-	// file, it is a core file (its attributes are ATTR_CORE), or the
-	// device fails.
-	bool set_executable(std::string_view path, bool executable);
+	// The file at path's ATTR_EXECUTABLE and ATTR_MODULE as in flags (other
+	// bits ignored): its entry's attributes, one table sector written. False
+	// if there is no such file, it is a core file (its attributes are
+	// ATTR_CORE), or the device fails.
+	bool set_flags(std::string_view path, std::uint8_t flags);
 
 	// The sectors it can use: the device's, at most MAX_SECTOR (sector
 	// numbers are 16 bits)

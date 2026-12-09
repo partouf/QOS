@@ -43,6 +43,59 @@ Results (QEMU, `FAT=image ./run.sh`, `bin/fattest` from a temporary line in `mod
 
 Writing goes through `fs`'s flushes (two per growing `fs::write`, `Modules.md`) and the disk log, so `fattest` takes several minutes with the log on COM1.
 
+## Long names, executable files, core files
+
+**Long names (written):** `create` and `rename` write a long name (VFAT
+parts, the last first, each with the alias's checksum) before an 8.3
+alias where a name doesn't fit 8.3 (mixed case, longer, spaces, more
+dots): up to 255 characters of printable ASCII, not `" * / : < > ? \ |`,
+not ending in a dot or space. The alias is the name's first six usable
+characters upper case, `~N` (the first number no entry of the directory
+has), and the first three of its extension (`fat::make_alias`,
+`fat_entries.cpp`). A name needs as many slots in a row as its parts and
+one; a full directory grows by clusters of zeros (not FAT16's root).
+Renaming writes the new entry, then deletes the old one with its long
+name.
+
+**Executable files: intentionally off-spec.** FAT has no executable flag.
+QOS keeps it in the alias: a file is executable when its short name's
+extension starts with `QX` (`fat::EXECUTABLE_EXTENSION`); the third
+character isn't part of the mark, kept free for another use (a space for
+now, and kept when a file is marked again). The specification has the
+alias derived from the long name; QOS chooses its own, which is still a
+valid 8.3 name, and the long name's parts carry its checksum, so
+`fsck.fat`, `chkdsk`, Windows and Linux accept it and show the long name.
+`fs::set_flags` (`Volume::set_executable`) writes the file's entry again
+with the name it shows as its long name and a `QX` alias (an 8.3-only
+file gets a long name, so its name stays), or with an ordinary alias
+again; renaming keeps the mark. A name whose own extension is `qx`
+(`notes.qx`) gets `Q_` instead, so it isn't marked by accident. Other
+systems make a new alias when they rename or copy a file: the mark goes
+then, as `+x` does on FAT under Linux.
+
+**Modules:** the attribute `SYSTEM` is QOS's module flag on FAT
+(`fs::MODULE`, as the QOS format's `ATTR_MODULE`): QKernel loads only
+files of `mods/` with it. It is FAT's own attribute, so other systems keep
+it; `fs::set_flags` sets or clears it in place.
+
+**Test images:** mtools knows nothing of the mark, so `put_system`
+(`tools/fat_test_files.sh`) sets `SYSTEM` on the modules (`mattrib +s`)
+and marks the programs in `bin` and `test` with
+`tools/fat_mark_executable.py` (every regular file of a directory gets
+its name as a long name and a `QX` alias; the directory is written again
+and grows if it must). `qos_fat16_small.img` is 6MB now: QOS's modules
+and programs (about 4.4MB) no longer fitted in 2.5MB.
+
+Checked (QEMU, the data partition, through `probed`): long names
+created, read back in another case, listed by mtools with their aliases;
+a downloaded program refused until marked, then run, still run after a
+rename, refused again after unmarking (`MYECHO~1.QX` on the host);
+`notes.qx` not executable (`NOTES~1.Q_`); QOS booted from
+`qos_fat32.img` loads its 17 modules by `SYSTEM`, and one without it is
+skipped (also on the QOS format, `qosfs chmod -m`); `fsck.fat` finds the volume consistent (only the free count
+unknown, as always). `fattest`'s new checks (long names, the mark) are
+written but the full run wasn't repeated.
+
 ## Not yet
 
 - Serving FAT next to the QOS volume: done for the boot disk's data partition, mounted at `data` (`Docs/PartitionedDisk.md`); the test mode (a FAT disk serving every path instead of the QOS volume) stays for these images. Naming more volumes: still open (`Docs/Partitions.md`). Until then a FAT32 partition on another disk (a copy of a real one included) replaces QOS's files, and QOS can only boot from it if it holds `mods/`.

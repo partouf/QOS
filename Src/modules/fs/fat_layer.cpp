@@ -72,6 +72,14 @@ public:
 		return fat_files::space(*volume_, space);
 	}
 
+	bool set_flags(std::uint32_t, const std::string_view path, const std::uint32_t flags) override
+	{
+		const bool done = fat_files::set_flags(*volume_, path, flags);
+		call_log::call((flags & EXECUTABLE) != 0 ? "set executable in data" : "set not executable in data", path, {},
+			done ? "done" : "failed");
+		return done;
+	}
+
 	bool attach(std::uint32_t) override
 	{
 		return volume_ != nullptr;

@@ -91,6 +91,8 @@ referral.
 
    Attributes: flags, except for the special value 0xFF.
       0x01  Executable: a program QKernel may run.
+      0x02  Module: a ring 0 module QKernel may load (every file of mods/;
+            qosfs put -m, chmod +m).
       0xFF  Core: QCore, QCore2 and QKernel. The boot sector and stage 1
             only load files with exactly this value. All bits are set, so
             a core file also counts as executable.

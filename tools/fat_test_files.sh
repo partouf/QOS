@@ -61,6 +61,7 @@ put_system() {
 		. tools/build_lib.sh
 		for module in $MODULES; do
 			mcopy -i "$1" "Output/$module.prt" "::/mods/$module"
+			mattrib -i "$1" +s "::/mods/$module"	# SYSTEM: QOS's module flag
 		done
 		for program in $PROGRAMS; do
 			mcopy -i "$1" "Output/$program.prt" "::/$(program_file "$program")"
@@ -69,6 +70,8 @@ put_system() {
 			mcopy -i "$1" "Src/$data_file" "::/etc/$data_file"
 		done
 	)
+	# the programs marked executable as QOS marks them (an alias NAME~N.QX)
+	python3 -I tools/fat_mark_executable.py "$1" bin test > /dev/null
 	put_files "$1"
 }
 

@@ -31,8 +31,8 @@ std::uint32_t write(std::string_view path, std::uint32_t offset, std::span<const
 bool create(std::string_view path);
 bool remove(std::string_view path);
 bool rename(std::string_view from, std::string_view to);
-// A file's Entry::flags (EXECUTABLE): on the QOS format its entry changes;
-// FAT keeps none, so there only the flags it has already
+// A file's Entry::flags (EXECUTABLE): on the QOS format its entry changes,
+// on FAT (the test mode) its alias and attributes (fat::Volume::set_flags)
 bool set_flags(std::string_view path, std::uint32_t flags);
 // Entry index of a directory: its files; the root also lists QOS's
 // directories after its files (QOS directories hang off the root only)

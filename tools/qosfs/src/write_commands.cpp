@@ -87,17 +87,19 @@ namespace qosfs {
 
 int command_put(Image &image, const Arguments &args, const Options &options)
 {
-	bool executable = false;
+	std::uint8_t flags = 0;
 	Arguments rest;
 	for (const std::string &argument : args) {
 		if (argument == "-x") {
-			executable = true;
+			flags |= ATTR_EXECUTABLE;
+		} else if (argument == "-m") {
+			flags |= ATTR_MODULE;
 		} else {
 			rest.push_back(argument);
 		}
 	}
 	if (rest.size() != 2) {
-		usage_error("put [-x] HOSTFILE PATH");
+		usage_error("put [-x] [-m] HOSTFILE PATH");
 	}
 	const std::vector<unsigned char> data = read_host_file(rest[0]);
 	if (data.size() > MAX_FILE_SIZE) {
@@ -127,8 +129,8 @@ int command_put(Image &image, const Arguments &args, const Options &options)
 
 	FileEntry &entry = table.files[index];
 	place(fs, table, index, entry, static_cast<std::uint32_t>(data.size()), options);
-	if (executable && !entry.core()) {
-		entry.attributes |= ATTR_EXECUTABLE;
+	if (!entry.core()) {
+		entry.attributes |= flags;
 	}
 	entry.size = static_cast<std::uint32_t>(data.size());
 	fs.write_data(entry, data);
@@ -153,17 +155,20 @@ int command_rm(Image &image, const Arguments &args, const Options &options)
 
 int command_chmod(Image &image, const Arguments &args, const Options &options)
 {
-	if (args.size() < 2 || (args[0] != "+x" && args[0] != "-x")) {
-		usage_error("chmod +x|-x PATH...");
+	// +x, -x (executable), +m, -m (module)
+	const std::string mode = args.empty() ? std::string{} : args[0];
+	if (args.size() < 2 || mode.size() != 2 || (mode[0] != '+' && mode[0] != '-') || (mode[1] != 'x' && mode[1] != 'm')) {
+		usage_error("chmod +x|-x|+m|-m PATH...");
 	}
-	const bool executable = args[0] == "+x";
+	const std::uint8_t flag = mode[1] == 'x' ? ATTR_EXECUTABLE : ATTR_MODULE;
+	const bool is_set = mode[0] == '+';
 	FileSystem fs(image);
 	for (std::size_t i = 1; i < args.size(); ++i) {
 		FoundFile found = find_changeable(fs, parse_path(args[i]), options, "change");
 		FileEntry &entry = found.entry();
 		// A core file (0xFF) becomes a plain file with only the flag asked for.
-		const std::uint8_t others = entry.core() ? 0 : static_cast<std::uint8_t>(entry.attributes & ~ATTR_EXECUTABLE);
-		entry.attributes = static_cast<std::uint8_t>(others | (executable ? ATTR_EXECUTABLE : 0));
+		const std::uint8_t others = entry.core() ? 0 : static_cast<std::uint8_t>(entry.attributes & ~flag);
+		entry.attributes = static_cast<std::uint8_t>(others | (is_set ? flag : 0));
 		fs.write_table(found.table);
 	}
 	return 0;

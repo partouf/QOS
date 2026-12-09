@@ -36,6 +36,7 @@ constexpr std::uint32_t MAX_SECTOR = 0xFFFF;	// sector numbers are 16 bits (disk
 // The attribute byte of a file entry: flags, except for the special value
 // ATTR_CORE. Bits without a name are reserved (0).
 constexpr std::uint8_t ATTR_EXECUTABLE = 1u << 0;	// a program QKernel may run
+constexpr std::uint8_t ATTR_MODULE = 1u << 1;		// a ring 0 module QKernel may load
 // QCore, QCore2 and QKernel; the boot sector and stage 1 only load files
 // with exactly this value. All bits set, so a core file counts as executable.
 constexpr std::uint8_t ATTR_CORE = 0xFF;

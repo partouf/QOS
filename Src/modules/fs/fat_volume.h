@@ -75,6 +75,12 @@ public:
 	// sector at a time; false if the device fails
 	virtual bool free_clusters(std::uint32_t &count) = 0;
 
+	// The file at path executable or not, a module or not: its alias's
+	// extension is EXECUTABLE_EXTENSION or not (fat_entries.h, a long name
+	// keeping the name it shows), its attribute SYSTEM set or not. False if
+	// there is no such file or the device fails.
+	virtual bool set_flags(std::string_view path, bool executable, bool module) = 0;
+
 protected:
 	~Volume() = default;	// never deleted through this interface
 	char label_[11] = {};	// padded with spaces; "NO NAME    " without one

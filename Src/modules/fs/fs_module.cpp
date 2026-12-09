@@ -149,13 +149,11 @@ bool fs::entry(const std::string_view directory, const std::uint32_t index, cons
 
 bool fs::set_flags(const std::string_view path, const std::uint32_t flags)
 {
-	if ((flags & ~EXECUTABLE) != 0) {
+	if ((flags & ~(EXECUTABLE | MODULE)) != 0) {
 		return false;
 	}
-	if (const auto mounted = mounts::of_caller(path)) {	// layers keep no flags: only the ones it has
-		Entry entry;
-		return mounted->layer->status(mounted->program, mounted->relative, entry) && entry.type == Type::REGULAR
-			&& entry.flags == flags;
+	if (const auto mounted = mounts::of_caller(path)) {
+		return mounted->layer->set_flags(mounted->program, mounted->relative, flags);
 	}
 	return disk::set_flags(path, flags);
 }

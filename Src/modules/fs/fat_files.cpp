@@ -13,15 +13,15 @@
 
 namespace fs::fat_files::detail {
 
-// A FAT entry as an fs::Entry. FAT has no "executable": every file is
-// (as Linux shows FAT files by default); the program loader checks it.
+// A FAT entry as an fs::Entry. FAT has no "executable": QOS marks it in
+// the short name's extension (fat::EXECUTABLE_EXTENSION, Docs/Fat32.md).
 Entry entry_of(const fat::Found &found)
 {
 	if (found.is_directory()) {
 		return layers::entry_named(found.name_view(), Type::DIRECTORY, NO_SIZE);
 	}
 	auto result = layers::entry_named(found.name_view(), Type::REGULAR, found.entry.size);
-	result.flags = EXECUTABLE;
+	result.flags = (fat::is_executable(found.entry) ? EXECUTABLE : 0) | (fat::is_module(found.entry) ? MODULE : 0);
 	return result;
 }
 
@@ -97,6 +97,11 @@ std::uint32_t write(fat::Volume &volume, const std::string_view path, const std:
 {
 	std::uint32_t done = 0;
 	return volume.write(path, offset, data.data(), data.size(), done) ? done : NO_SIZE;
+}
+
+bool set_flags(fat::Volume &volume, const std::string_view path, const std::uint32_t flags)
+{
+	return volume.set_flags(path, (flags & EXECUTABLE) != 0, (flags & MODULE) != 0);
 }
 
 bool entry(fat::Volume &volume, const std::string_view directory, const std::uint32_t index, Entry &result)

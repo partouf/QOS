@@ -169,6 +169,41 @@ void put_short_name(const DirEntry &entry, Found &found);
 // regard to case
 bool is_named(const Found &found, std::string_view part);
 
+// QOS's executable mark (Docs/Fat32.md, "Executable files"). INTENTIONALLY
+// OFF-SPEC: FAT has no such flag, so QOS keeps it in the short name: the
+// first two characters of its extension are QX. The specification has the
+// short name (the alias of a long name) derived from the long name; QOS
+// writes an alias of its own choosing, which still is a valid 8.3 name,
+// and the long name's parts carry its checksum as they must, so fsck.fat,
+// chkdsk, Windows and Linux accept it (they show the long name and ignore
+// what the alias says). They make a new alias when they rename or copy a
+// file, so the mark goes then, as +x does on FAT under Linux. The
+// extension's third character is not part of the mark: kept free for
+// another use (' ' for now).
+constexpr char EXECUTABLE_EXTENSION[2] = {'Q', 'X'};
+bool is_executable(const DirEntry &entry);
+
+// A FAT file with the attribute SYSTEM is a module (fs::MODULE), as the QOS
+// format's ATTR_MODULE: a ring 0 module QKernel may load
+bool is_module(const DirEntry &entry);
+
+// Whether name is a long name QOS writes: 1-255 characters of printable
+// ASCII, none of " * / : < > ? \ |, not "." or "..", not ending in a dot
+// or a space
+bool is_valid_long_name(std::string_view name);
+// How many LongNameEntry parts name takes (13 characters each)
+std::uint32_t long_name_part_count(std::string_view name);
+// Part number (1 = the name's first 13 characters) of count, for the
+// short name whose short_name_checksum is checksum
+LongNameEntry long_name_part(std::string_view name, std::uint32_t number, std::uint32_t count, std::uint8_t checksum);
+// The alias of the long name name with numeric tail number: up to 6
+// characters of it upper case ("~number" after them, 8 in all), what
+// isn't allowed in an 8.3 name as '_', spaces and dots dropped; the
+// extension the first 3 after its last dot (never starting with the mark:
+// QX becomes Q_), or with executable EXECUTABLE_EXTENSION and third as
+// its third character (intentionally off-spec: see EXECUTABLE_EXTENSION)
+void make_alias(std::string_view name, std::uint32_t number, bool executable, char third, char (&out)[11]);
+
 // The 8.3 entry name for name, and its case flags; false if name doesn't
 // fit 8.3: 1-8 characters, at most one dot and 0-3 after it, the
 // characters FAT allows, each part in one case ("new.txt", "NEW.TXT",

@@ -48,6 +48,7 @@ constexpr std::size_t RECORD_SIZE = 20;
 constexpr std::uint32_t MAX_FILE_SIZE = 0xFFFFFFFF;	// the size field is 32 bits
 
 constexpr std::uint8_t ATTR_EXECUTABLE = 0x01;
+constexpr std::uint8_t ATTR_MODULE = 0x02;	// a ring 0 module QKernel may load
 constexpr std::uint8_t ATTR_CORE = 0xFF;	// QCore, QCore2, QKernel: the loaders only accept these
 
 struct FileEntry {
@@ -61,6 +62,7 @@ struct FileEntry {
 	// the sectors it takes
 	std::uint32_t span() const { return size / SECTOR_SIZE + (size % SECTOR_SIZE != 0 ? 1 : 0); }
 	bool executable() const { return (attributes & ATTR_EXECUTABLE) != 0; }
+	bool module() const { return (attributes & ATTR_MODULE) != 0; }
 };
 
 struct FileTable {

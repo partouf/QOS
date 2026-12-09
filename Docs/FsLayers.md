@@ -87,9 +87,10 @@ program can't unmount it or mount another layer there; the root lists it
 after the program's own points). It serves the boot disk's data
 partition, the first FAT partition past the QOS file system's reach
 (`fat_layer.cpp` on `fat_files.cpp`, `Docs/PartitionedDisk.md`): the
-same files for every program, kept on the disk. FAT keeps no
-"executable": every file counts as one, so `fs::set_flags` succeeds there
-only for `EXECUTABLE`.
+same files for every program, kept on the disk. A file is executable when
+QOS marked it so (`fs::set_flags`: the alias's extension starts with
+`QX`, intentionally off-spec, `Docs/Fat32.md`), and files with the
+attribute `SYSTEM` are modules (`fs::MODULE`).
 
 ### Memory (`Layer::MEMORY`, milestone 1)
 

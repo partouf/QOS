@@ -28,6 +28,9 @@ public:
 	virtual std::uint32_t target(std::uint32_t program, std::string_view path, std::span<char> out) = 0;
 	// Its kind, size and free room as the program sees it (fs::space)
 	virtual bool space(std::uint32_t program, Space &space) = 0;
+	// A file's Entry::flags (fs::set_flags): a layer that keeps none
+	// accepts only the flags the file has (same_flags)
+	virtual bool set_flags(std::uint32_t program, std::string_view path, std::uint32_t flags) = 0;
 	// The program mounts this layer: whether it can (the layer may make
 	// what it holds for the program now)
 	virtual bool attach(std::uint32_t program) = 0;
@@ -40,6 +43,10 @@ protected:
 
 // An Entry for name (cut to Entry::name's size, name_length the whole)
 Entry entry_named(std::string_view name, Type type, std::uint32_t size);
+
+// For layers that keep no flags: whether the file at path is a regular one
+// with these flags already
+bool same_flags(Layer &layer, std::uint32_t program, std::string_view path, std::uint32_t flags);
 
 // The last part of a path: "bin/ls" -> "ls", "ls" -> "ls" (QOS directories
 // hang off the root only)

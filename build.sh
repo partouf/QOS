@@ -36,7 +36,7 @@ COMPILE_DB=Output/obj/build_sh_commands.part
 : > "$COMPILE_DB"
 check_layering
 
-# put_part PATH PART [-x|--force]: into the image
+# put_part PATH PART [-x|-m|--force]: into the image
 put_part() {
 	echo "  $1:"
 	image_put Output/qos.img "$1" "$2" ${3:+"$3"} --grow
@@ -87,7 +87,7 @@ for part in $parts; do
 		before=$(exports_of "$part")
 		build_module "$part"
 		[ "$before" = "$(exports_of "$part")" ] || CHANGED_EXPORTS="$CHANGED_EXPORTS $part"
-		put_part "mods/$part" "$part"
+		put_part "mods/$part" "$part" -m
 	elif [ -d "Src/user/libraries/$part" ]; then
 		echo "Library $part"
 		build_library "$part"

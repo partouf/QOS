@@ -122,7 +122,7 @@ for program in $PROGRAMS; do
 	image_put Output/qos.img "$(program_file "$program")" "$program" -x --grow
 done
 for module in $MODULES; do
-	image_put Output/qos.img "mods/$module" "$module" --grow
+	image_put Output/qos.img "mods/$module" "$module" -m --grow
 done
 for data_file in $DATA_FILES; do
 	image_put Output/qos.img "etc/$data_file" "$data_file" --grow

@@ -143,7 +143,7 @@ bool qos_fs_status(const std::string_view path, Entry &result)
 	qos::storage::FileSystem::File file;
 	if (!path.empty() && qos_fs->open(path, file)) {	// "": the root
 		result = layers::entry_named(layers::name_of(path), Type::REGULAR, file.size);
-		result.flags = file.executable ? EXECUTABLE : 0;
+		result.flags = (file.executable ? EXECUTABLE : 0) | (file.core ? CORE : 0) | (file.module ? MODULE : 0);
 	} else if (path.empty() || qos_fs->is_directory(path)) {
 		result = layers::entry_named(layers::name_of(path), Type::DIRECTORY, NO_SIZE);
 	} else {
@@ -168,6 +168,8 @@ bool qos_fs_entry(const std::string_view directory, const std::uint32_t index, E
 		name = file_entry.name_view();
 		size = file_entry.size;
 		flags = (file_entry.attributes & qos::storage::fs::ATTR_EXECUTABLE) != 0 ? EXECUTABLE : 0;
+		flags |= file_entry.attributes == qos::storage::fs::ATTR_CORE ? CORE : 0;
+		flags |= (file_entry.attributes & qos::storage::fs::ATTR_MODULE) != 0 ? MODULE : 0;
 	} else if (directory.empty() && qos_fs->vdir_entry(index - table_files, dir_entry)) {
 		name = dir_entry.name_view();
 		size = NO_SIZE;
@@ -320,10 +322,12 @@ bool set_flags(const std::string_view path, const std::uint32_t flags)
 		return false;
 	}
 	if (detail::fat_volume != nullptr) {
-		return entry.flags == flags;
+		return fat_files::set_flags(*detail::fat_volume, path, flags);
 	}
-	const bool done = detail::qos_fs->set_executable(path, (flags & EXECUTABLE) != 0);
-	call_log::call((flags & EXECUTABLE) != 0 ? "set executable" : "set not executable", path, {}, done ? "done" : "failed");
+	const std::uint8_t attributes = ((flags & EXECUTABLE) != 0 ? qos::storage::fs::ATTR_EXECUTABLE : 0)
+		| ((flags & MODULE) != 0 ? qos::storage::fs::ATTR_MODULE : 0);
+	const bool done = detail::qos_fs->set_flags(path, attributes);
+	call_log::call("set flags", path, {}, done ? "done" : "failed");
 	return done;
 }
 
