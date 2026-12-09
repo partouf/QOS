@@ -2,14 +2,16 @@
 // on a free processor (interface qos/modules/startup.h). Ring 0 code that
 // calls programs::run, an export of QKernel's module programs: each program
 // on a terminal of its own (the module channels): motd 1, ls 2, typing 3,
-// lua 4 (interactive, shown at the end), lspci 5, and a second lua on 6,
+// sh 4 (the shell, shown at the end), lspci 5, and lua on 6,
 // which bin/nettermd serves over UDP port 2323 and telnet port 23 (the
 // module netterm), and bin/ftasklist on 7 (the last: Alt+F8; bin/tasklist,
 // the plain one, isn't started). Before them bin/probed (Lua over TCP port
 // 7070, for investigating the machine) and bin/ftasklist, so both have a
-// processor at once. On a machine with one AP (two cores)
-// that one is shared (SHARE_SINGLE_AP, Docs/Cooperative.md): probed, the
-// Luas and nettermd allow sharing and go there; the others don't run.
+// processor at once. The first AP is shared (SHARED_AP, Docs/Cooperative.md):
+// probed, ftasklist, sh, lua and nettermd allow sharing and go there, and
+// the programs sh starts run only there (Sharing::ONLY); the others take
+// a core of their own, so on a machine with one AP (two cores, the E-350)
+// they don't run.
 #include "qos/modules/startup.h"
 #include "qos/modules/channels.h"
 #include "qos/modules/cpus.h"
@@ -23,19 +25,15 @@ using namespace std::literals;
 
 namespace startup::detail {
 
-// Whether a machine with exactly one AP (two cores, as the E-350) shares it
-// (Docs/Cooperative.md): then the programs that allow sharing run there
-// together; false: one program at a time there, as on a core of its own
-constexpr bool SHARE_SINGLE_AP = true;
-constexpr std::uint32_t SINGLE_AP_MACHINE = 2;	// cpus::count(): the BSP and one AP
-constexpr std::uint32_t FIRST_AP = 1;
+// The AP shared by the programs that allow sharing (Docs/Cooperative.md)
+constexpr std::uint32_t SHARED_AP = 1;
 
 } // namespace startup::detail
 
 std::uint32_t startup::run()
 {
-	if (detail::SHARE_SINGLE_AP && cpus::count() == detail::SINGLE_AP_MACHINE) {
-		static_cast<void>(cpus::share(detail::FIRST_AP));	// if not: one program at a time there
+	if (cpus::count() > detail::SHARED_AP) {
+		static_cast<void>(cpus::share(detail::SHARED_AP));	// if not: the shell can't start programs
 	}
 	// first, so it has a processor even where there is only one for programs
 	// (two cores): Lua over TCP port 7070 for investigating the machine
@@ -52,11 +50,12 @@ std::uint32_t startup::run()
 	programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/ls"sv, {}, {.terminal = 2});
 	programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/typing"sv, {}, {.terminal = 3});	// waits up to 30 s for a key there
 	programs::run(programs::IfNoFreeCore::WAIT, "bin/lspci"sv, {}, {.terminal = 5});	// a processor once motd or ls is done
-	// a processor once motd or ls is done; without bin/lua terminal 0 stays
-	if (programs::run(programs::IfNoFreeCore::WAIT, "bin/lua"sv, {"-i"sv}, {.terminal = 4, .sharing = programs::Sharing::ALLOWED}) != programs::FAILED) {
+	// the shell, shown (Lua is bin/lua from it, and on terminal 6); a
+	// processor once motd or ls is done; without bin/sh terminal 0 stays
+	if (programs::run(programs::IfNoFreeCore::WAIT, "bin/sh"sv, {}, {.terminal = 4, .sharing = programs::Sharing::ALLOWED}) != programs::FAILED) {
 		static_cast<void>(channels::show(static_cast<channels::Terminal>(4)));
 	}
-	// a second Lua on terminal 6, served over UDP port 2323 (nc -u ADDRESS 2323) and telnet (telnet ADDRESS)
+	// Lua on terminal 6, served over UDP port 2323 (nc -u ADDRESS 2323) and telnet (telnet ADDRESS)
 	programs::run(programs::IfNoFreeCore::WAIT, "bin/lua"sv, {"-i"sv}, {.terminal = 6, .sharing = programs::Sharing::ALLOWED});
 	programs::run(programs::IfNoFreeCore::WAIT, "bin/nettermd"sv, {"2323"sv, "6"sv, "23"sv},
 		{.sharing = programs::Sharing::ALLOWED, .group = programs::GROUP_DAEMONS});
