@@ -1,13 +1,14 @@
 // ls: list the root directory and, below it, every directory in it, in the
 // style of ls -lR (one level: QOS directories hang off the root only), one
 // entry per line: type ('-' file, 'd' directory), the owner's permissions
-// (r, w, x, as ls -l shows them), size in bytes ('-' for a directory) and
-// name.
+// (r, w, x, as ls -l shows them), the owning group (0 ... 9,
+// Docs/FileSys.txt), size in bytes ('-' for a directory) and name.
 //
 // With arguments (qos::runtime::arguments()), it lists only those: a
 // directory as "name:" and its entries, a file as its own line, and a name
 // that doesn't exist as "ls: no such file or directory: name". Exits with
 // 0, or 1 if a name doesn't exist.
+#include "qos/modules/fs.h"
 #include "qos/runtime/stream.h"
 #include "qos/runtime/program.h"
 
@@ -21,7 +22,7 @@ namespace ls::detail {
 
 constexpr std::size_t SIZE_COLUMN = 7;
 
-// "-r-x   9296 Hello" / "dr-x      - bin"
+// "-r-x 4    9296 Hello" / "dr-x 4       - bin"
 void print_entry(const std::filesystem::directory_entry &entry)
 {
 	char line[96];
@@ -33,6 +34,12 @@ void print_entry(const std::filesystem::directory_entry &entry)
 	line[at++] = known && (permissions & std::filesystem::perms::owner_read) != std::filesystem::perms::none ? 'r' : '-';
 	line[at++] = known && (permissions & std::filesystem::perms::owner_write) != std::filesystem::perms::none ? 'w' : '-';
 	line[at++] = known && (permissions & std::filesystem::perms::owner_exec) != std::filesystem::perms::none ? 'x' : '-';
+	line[at++] = ' ';
+
+	// the group: std::filesystem has no place for it, fs::status does
+	::fs::Entry details;
+	line[at++] = ::fs::status(entry.path().native(), details) && details.group <= 9
+		? static_cast<char>('0' + details.group) : '?';
 	line[at++] = ' ';
 
 	char size_text[16];
