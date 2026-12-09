@@ -245,7 +245,7 @@ scheduling per core.
       Paging needs none: a program's space is changed by one processor at a
       time, and the kernel's part only gets table entries, never directory
       entries (see `qos/kernel/paging.h`; no TLB shootdown yet).
-      `bin/heaptest PAGES [MARK]` grows its heap a page at a time and checks
+      `data/test/heaptest PAGES [MARK]` grows its heap a page at a time and checks
       every page; it starts at the TSC's next 2^32 boundary, so copies
       started together grow at the same time. Tested (temporary): three
       `heaptest 9000` at once on CPUs 1-3: 0 wrong pages (twice); without

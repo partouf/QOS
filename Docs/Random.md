@@ -112,7 +112,7 @@ the number of samples per seed follows from it, with a large margin
    and `/dev/random` on it. Checked on the E-350: two reads differ, 64KB
    with every byte value 219 to 316 times.
 4. **The users** (done): libposix's `getentropy`, `netstack`'s secret.
-   `test/devtest` checks `getentropy`.
+   `data/test/devtest` checks `getentropy`.
 
 ## Open questions
 

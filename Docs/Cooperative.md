@@ -3,7 +3,7 @@
 Today every program has a core of its own (an AP; the boot processor runs
 no programs): `programs::run` claims an idle AP and the program runs there
 until it exits. On a machine with few cores that wastes them: the AMD
-E-350 has one AP, so one program at a time (`test/probed` holds it).
+E-350 has one AP, so one program at a time (`bin/probed` holds it).
 
 The plan: let chosen cores be **shared**. A shared core runs several
 programs, switching between them only where a program gives the core
@@ -124,7 +124,7 @@ Each ends in something visible and leaves the system working.
    whose program ended is marked ended by the scheduler, once it has left
    the task's stack. The system call `YIELD` (13) gives the core to the
    next ready task, and returns at once on a core that isn't shared or
-   with nothing else to run. Tested with `test/yieldtest NAME COUNT`
+   with nothing else to run. Tested with `data/test/yieldtest NAME COUNT`
    (a value kept in `st(0)` across each `YIELD`): two of them, 50 turns
    each, on CPU 1 of `SMP=2` alternated turn by turn (about 95 switches),
    both with every value back. With `SMP=2` and the normal startup,

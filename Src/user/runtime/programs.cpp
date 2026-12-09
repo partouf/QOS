@@ -33,7 +33,8 @@ std::expected<std::uint32_t, run::Result> run(const std::string_view path, const
 		.in = streams.in.data(), .in_length = static_cast<std::uint32_t>(streams.in.size()),
 		.out = streams.out.data(), .out_length = static_cast<std::uint32_t>(streams.out.size()),
 		.err = streams.err.data(), .err_length = static_cast<std::uint32_t>(streams.err.size()),
-		.sharing = sharing, .flags = streams.append ? run::APPEND : 0, .group = group};
+		.sharing = sharing, .flags = streams.append ? run::APPEND : 0, .group = group,
+		.terminal = streams.terminal};
 	std::uint32_t number = 0;
 	const auto result = static_cast<run::Result>(system_call(syscall::RUN, reinterpret_cast<std::uintptr_t>(&request),
 		reinterpret_cast<std::uintptr_t>(&number)));

@@ -83,7 +83,7 @@ for library in $LIBRARIES; do
 done
 
 echo Programs
-for program in $PROGRAMS; do
+for program in $PROGRAMS $TEST_PROGRAMS; do	# the tests only for tools/make_test_disk.sh
 	build_program "$program"
 done
 cmake_compile_commands
@@ -116,7 +116,7 @@ fi
 # qosfs checks names (12 characters, directories 14), 25 entries per
 # table and 65535 sectors on the disk.
 echo Files
-DIRECTORIES="bin mods etc lib test"
+DIRECTORIES="bin mods etc lib"
 qosfs_run Output/qos.img mkdir $DIRECTORIES --grow
 for program in $PROGRAMS; do
 	image_put Output/qos.img "$(program_file "$program")" "$program" -x -g 4 --grow
@@ -144,11 +144,12 @@ if [ $# -gt 0 ]; then
 fi
 
 # The programs of the ports built with --programs (Output/NAME.prt, kept
-# by ./ports.sh --programs) into bin/
+# by ./ports.sh --programs) into bin/; test/ ones only on the test disk
+# (tools/make_test_disk.sh)
 for recipe in ports/*.sh; do
 	for pair in $(sed -n 's/^PORT_PROGRAMS="\(.*\)"/\1/p' "$recipe"); do
 		path=${pair#*:}
-		case $path in */*) ;; *) path="bin/$path" ;; esac
+		case $path in test/*) continue ;; */*) ;; *) path="bin/$path" ;; esac
 		name=${path##*/}
 		if [ -f "Output/$name.prt" ]; then
 			echo "  $path:"

@@ -3,7 +3,7 @@
 Two parts: how system calls reach the boot processor
 (`Src/cpp/kernel/forwarded_calls.cpp`), and the calls `RUN` and `STATUS`
 on top of that (`Src/cpp/kernel/syscall.cpp`, `run_program.cpp`).
-Tested by `test/runtest` (`Docs/UserPrograms.md`).
+Tested by `data/test/runtest` (`Docs/UserPrograms.md`).
 
 ## The rule
 
@@ -71,6 +71,7 @@ struct Request {
 	Sharing sharing;        // OWN_CORE, ALLOWED, ONLY: where it may run, always given
 	std::uint32_t flags;    // APPEND (for out and err named here)
 	std::uint32_t group;    // the group it runs in: CALLERS_GROUP, or one of less privilege (a higher number; else INVALID)
+	std::uint32_t terminal; // CALLERS_STREAMS, or the terminal (0-7) the streams named by no file lead to: groups 0 to 2 only (else INVALID)
 };
 enum class Result : std::uint32_t {
 	STARTED, INVALID, NO_FILE, NOT_EXECUTABLE, NOT_A_PROGRAM, ARGUMENTS_TOO_BIG,

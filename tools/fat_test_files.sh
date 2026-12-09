@@ -1,9 +1,9 @@
 # The test files of the FAT images (sourced by tools/make_fat16.sh and
 # tools/make_fat32.sh, from the repository's root): the same files in
-# every image, which bin/fattest reads and changes. Defines put_files and
+# every image, which test/fattest reads and changes. Defines put_files and
 # put_system, puts mtools on PATH and sets MKFS_FAT.
 #
-# The files (their contents are what bin/fattest expects, also on FAT32):
+# The files (their contents are what test/fattest expects, also on FAT32):
 #   hello.txt                 "Hello from FAT16\n" (lower case: a long name or
 #                             the lower case flags, as mtools decides)
 #   UPPER.TXT                 a plain 8.3 name
@@ -13,7 +13,7 @@
 #   A long file name.txt      a long name only
 #   docs/readme.txt           in a subdirectory
 #   docs/deeper/note.txt      two levels down
-#   par1.bin .. par3.bin      empty (bin/fattest grow: one per processor)
+#   par1.bin .. par3.bin      empty (test/fattest grow: one per processor)
 #
 # Needs mkfs.fat (dosfstools) and mtools. Without mtools on PATH, the
 # Ubuntu package is downloaded and unpacked into Output/mtools (apt-get
@@ -53,8 +53,8 @@ put_files() {
 }
 
 # put_system IMAGE: QOS's own files into IMAGE, by the lists compile.sh
-# uses (programs in bin/ or test/ as program_file says), and the test files
-# too (bin/fattest reads them)
+# uses (programs in bin/, the test programs in test/ as program_file says),
+# and the test files too (test/fattest reads them)
 put_system() {
 	mmd -i "$1" ::/mods ::/bin ::/etc ::/test
 	(
@@ -63,7 +63,7 @@ put_system() {
 			mcopy -i "$1" "Output/$module.prt" "::/mods/$module"
 			mattrib -i "$1" +s "::/mods/$module"	# SYSTEM: QOS's module flag
 		done
-		for program in $PROGRAMS; do
+		for program in $PROGRAMS $TEST_PROGRAMS; do
 			mcopy -i "$1" "Output/$program.prt" "::/$(program_file "$program")"
 		done
 		for data_file in $DATA_FILES; do
@@ -76,7 +76,7 @@ put_system() {
 }
 
 # fill_but IMAGE KB: padding.bin into IMAGE, taking all of its free space but
-# about KB (bin/fattest fill then has little to fill)
+# about KB (test/fattest fill then has little to fill)
 fill_but() {
 	free=$(mdir -i "$1" ::/ | grep 'bytes free' | tr -dc '0-9')
 	if [ -z "$free" ] || [ "$free" -le $(($2 * 2048)) ]; then

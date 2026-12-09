@@ -229,7 +229,7 @@ as described above. What still needs the modules, for later:
 - **Host tests** `tools/tests/run.sh names sockets`: the address
   conversions against glibc, `etc/hosts`, services, `sockaddr_in` ↔
   endpoint, the `errno` table.
-- **`test/socktest`** (as `bin/stdiotest` for stdio; `test/` because `bin`
+- **`data/test/socktest`** (as `data/test/stdiotest` for stdio; `test/` because `bin`
   is full): 65 checks in QEMU against `tools/tests/socktest_host.py`
   through `hostfwd` (`tools/tests/socktest.sh` runs both; the program must
   be started from a temporary line in `mods/startup`): errors without the
@@ -273,7 +273,7 @@ design.
    standard streams kinds of it (`stdiotest` still passes).
 3. **Done:** UDP sockets.
 4. **Done:** TCP sockets.
-5. **Done:** `poll` and `select`; `test/socktest` and the host test
+5. **Done:** `poll` and `select`; `data/test/socktest` and the host test
    `sockets`.
 6. The host's own addresses for its name, `getifaddrs` (`netstack`'s
    `interface` and `address`, already open to programs); the loopback

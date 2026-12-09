@@ -9,7 +9,7 @@ description: Test a change to QOS (kernel, module, program, boot code) by buildi
 
 2. **Decide what has to run.** The boot runs `mods/startup` (`bin/motd`, `bin/ls`). To run something else, put temporary `programs::run(...)` lines into `Src/modules/startup/startup_module.cpp` and `./build.sh startup`:
    ```cpp
-   programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/evtest"sv);
+   programs::run(programs::IfNoFreeCore::DONT_RUN, "data/test/evtest"sv);
    programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/ls"sv, {"etc"sv});
    programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/cat"sv, {}, {.in = "etc/motd.txt"sv});
    ```
@@ -20,7 +20,7 @@ description: Test a change to QOS (kernel, module, program, boot code) by buildi
    WAIT=5 ./run.sh --headless "$SCRATCH/out.ppm" > /dev/null
    tr -d '\r' < serial.log | grep -E "exited|EXCEPTION|UNEXPECTED|your text"
    ```
-   - `./run.sh` boots the image as an IDE disk (the only supported way: QKernel loads modules and programs from the disk). Programs that write files (`fs::write`, `bin/motd`'s counter, `bin/fstest`) change `Output/qos.img`; boot a copy (`IMG=copy.img`) to keep it fresh. `bin/fstest` needs a fresh image, and nothing else writing `etc/motd.txt` at the same time (`bin/motd`).
+   - `./run.sh` boots the image as an IDE disk (the only supported way: QKernel loads modules and programs from the disk). Programs that write files (`fs::write`, `bin/motd`'s counter, `data/test/fstest`) change `Output/qos.img`; boot a copy (`IMG=copy.img`) to keep it fresh. `data/test/fstest` needs a fresh image, and nothing else writing `etc/motd.txt` at the same time (`bin/motd`).
    - **A fresh image without a full build:** every `./compile.sh` keeps a copy of the image in `Output/reference/`. Start again from it with `cp Output/reference/qos.img Output/`, then `./build.sh PART` for what changed since. A full build with temporary test code in it: `TEST_BUILD=1 ./compile.sh`, so the reference stays clean.
    - The normal boot ends with `bin/typing`, which waits 30 s for a key (then goes on); `KEYS="h i ret"` types keys before the screenshot (`spc`, `backspace`, `esc`, `shift-a`: QEMU `sendkey` names), e.g. to play it; `-smp 2`, `-cpu host` (NX, TSC-deadline) or `-cpu qemu64,-apic` go after the options.
    - "no screenshot: QEMU stopped early" is usually a triple fault.

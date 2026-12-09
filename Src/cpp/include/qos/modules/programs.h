@@ -51,7 +51,7 @@ std::uint32_t current();
 // only files of group g and higher (the module fs).
 constexpr std::uint32_t GROUP_SYSTEM = 0;		// wheel/root: the kernel's files
 constexpr std::uint32_t GROUP_MODULES = 1;		// mods/
-constexpr std::uint32_t GROUP_DAEMONS = 2;		// test/probed, bin/nettermd
+constexpr std::uint32_t GROUP_DAEMONS = 2;		// bin/probed, bin/nettermd
 constexpr std::uint32_t GROUP_PRIVILEGED_USERS = 3;	// not used yet
 constexpr std::uint32_t GROUP_USERS = 4;		// the other programs; bin, test, lib, etc
 constexpr std::uint32_t GROUP_LOWEST = 9;
@@ -119,7 +119,7 @@ struct Redirect {
 };
 
 // The programs QKernel knows (started with run(): running, or ended and
-// kept for their exit code), for listing (test/tasklist). Info::state:
+// kept for their exit code), for listing (bin/tasklist). Info::state:
 constexpr std::uint32_t INFO_RUNNING = 1;
 constexpr std::uint32_t INFO_ENDED = 2;	// exited: its exit code is kept
 

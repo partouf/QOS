@@ -9,14 +9,14 @@
 #                         partition from sector 2048 (as Windows and
 #                         Ubuntu make a FAT32 data partition)
 #   Output/qos_fat32.img  160MB, no partitions, clusters of 2KB (as the
-#                         FAT16 one: bin/fattest's cluster boundaries):
+#                         FAT16 one: test/fattest's cluster boundaries):
 #                         QOS's own files (build them first) and the test
-#                         files (for bin/fattest)
+#                         files (for test/fattest)
 #   Output/qos_fat32_small.img  the same in about 34MB, clusters of 512
 #                         bytes, and padding.bin, which leaves about 100KB
-#                         free: for filling the volume (bin/fattest fill)
+#                         free: for filling the volume (test/fattest fill)
 # Boot QOS with one as the second disk: FAT=Output/qos_fat32.img ./run.sh.
-# The module fs then serves every file from it. After bin/fattest,
+# The module fs then serves every file from it. After test/fattest,
 # fsck.fat -n IMAGE should find nothing to repair.
 set -e
 cd "$(dirname "$0")/.."
@@ -54,7 +54,7 @@ truncate -s 160M "$image"
 put_system "$image"
 
 # Close to as small as FAT32 goes with clusters of one sector: for filling
-# the volume (bin/fattest fill)
+# the volume (test/fattest fill)
 image=Output/qos_fat32_small.img
 : > "$image"
 truncate -s 34M "$image"

@@ -101,7 +101,7 @@ QOS_CALL std::uint64_t read_tsc();
 
 // sti; hlt; cli on this core, the cycles it was halted added to its
 // halted_cycles: every idle wait halts through it, so how busy a core is
-// (and how much a program ran) can be told (test/tasklist). Interrupts off
+// (and how much a program ran) can be told (bin/tasklist). Interrupts off
 // afterwards.
 QOS_CALL void halt();
 

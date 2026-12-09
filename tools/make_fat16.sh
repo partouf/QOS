@@ -7,10 +7,10 @@
 #   Output/qos_fat16.img  16MB, no partitions: QOS's own files (mods/, bin/,
 #                         test/, etc/ as in Output/qos.img, from the built
 #                         parts Output/*.prt: build them first), plus the
-#                         test files (for bin/fattest)
+#                         test files (for test/fattest)
 #   Output/qos_fat16_small.img  the same in 6MB, clusters of 512
 #                         bytes, and padding.bin, which leaves about 100KB
-#                         free: small enough to fill (bin/fattest fill)
+#                         free: small enough to fill (test/fattest fill)
 # Boot QOS with one as the second disk: FAT=Output/fat16.img ./run.sh. The
 # module fs then serves every file from it (Docs/Fat16.md).
 set -e
@@ -38,7 +38,7 @@ truncate -s 16M "$image"
 "$MKFS_FAT" -F 16 -n QOSSYSTEM -i 51051053 "$image" > /dev/null
 put_system "$image"
 
-# Small, with clusters of one sector, for filling the volume (bin/fattest
+# Small, with clusters of one sector, for filling the volume (test/fattest
 # fill): 6MB, room for QOS's modules and programs (about 4.4MB; FAT16
 # needs 4085 clusters at least)
 image=Output/qos_fat16_small.img

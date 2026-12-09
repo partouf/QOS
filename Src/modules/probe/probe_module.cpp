@@ -17,7 +17,7 @@
 namespace probe::detail {
 
 constexpr std::uint32_t SECTOR_SIZE = 512;
-// Raw hardware: for daemons (test/probed) and the system only, checked at
+// Raw hardware: for daemons (bin/probed) and the system only, checked at
 // every call (Export::flags' group limit)
 constexpr std::uint32_t DAEMONS_AND_UP = qos::module_api::up_to_group(programs::GROUP_DAEMONS);
 

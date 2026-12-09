@@ -150,7 +150,7 @@ static_assert(sizeof(Root) == 16);
 
 // fs::root(out) -> where the root's file system is, out exactly
 // sizeof(Root) bytes: a partition that overlaps its sectors on its disk
-// holds the root (test/partitions marks it). Call the overload below.
+// holds the root (bin/partitions marks it). Call the overload below.
 [[nodiscard]] bool root(std::span<char> out);
 
 [[nodiscard]] inline bool root(Root &root)

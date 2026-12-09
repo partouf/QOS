@@ -119,8 +119,10 @@ port_put_programs() {
 		fi
 		cp "$executable" "Output/$name.elf"
 		store_elf "$name"
-		echo "  $path:"
-		image_put Output/qos.img "$path" "$name" -x --grow
+		case $path in
+		test/*) echo "  $path: on the test disk (tools/make_test_disk.sh)" ;;	# never on the QOS volume
+		*) echo "  $path:"; image_put Output/qos.img "$path" "$name" -x -g 4 --grow ;;
+		esac
 	done
 }
 

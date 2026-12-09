@@ -35,6 +35,7 @@
 
 #include "qos/modules/channels.h"
 #include "qos/abi/module_api.h"
+#include "qos/modules/programs.h"
 
 #include <cstdint>
 #include <span>
@@ -183,6 +184,9 @@ bool channels::inject(const Terminal terminal, const std::span<const char> text)
 
 namespace channels::detail {
 
+// Showing a terminal: also for daemons (probed's qos.show)
+constexpr std::uint32_t DAEMONS_AND_UP = qos::module_api::up_to_group(programs::GROUP_DAEMONS);
+
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<channels::write>("write"),
 	qos::module_api::export_function<channels::read>("read"),
@@ -194,7 +198,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<channels::connect_file>("connect_file", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::attach_terminal>("attach_terminal", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::inherit>("inherit", qos::module_api::MODULES_ONLY),
-	qos::module_api::export_function<channels::show>("show", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<channels::show>("show", detail::DAEMONS_AND_UP),
 	qos::module_api::export_function<channels::scroll>("scroll", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::shown>("shown", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::terminal_of>("terminal_of"),

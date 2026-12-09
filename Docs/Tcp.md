@@ -37,7 +37,7 @@ review checked the plan against the code; its findings are worked in below
 ## The design in one picture
 
 ```
- netterm (UDP and telnet in one loop)   programs (bin/tcptest)
+ netterm (UDP and telnet in one loop)   programs (data/test/tcptest)
                 \                           /
       netsockets: Listener, Stream (typed handles, owned by programs)
                               |
@@ -327,10 +327,10 @@ results, `std::byte` spans).
 - **In QEMU** (temporary startup lines, as before). QEMU's user network
   answers with its own TCP (BSD-derived, slirp), not Linux's: a run over a tap
   device to the host's own stack covers a real Linux peer.
-  - `bin/tcptest echo` against a host client through `hostfwd=tcp:...`: many
+  - `data/test/tcptest echo` against a host client through `hostfwd=tcp:...`: many
     connections, a 1MB transfer each way compared by SHA-256;
   - the same while `nettermd` and a second waiter poll the card (one drainer);
-  - `bin/tcptest send` from QOS to a host server; the first segment to a next hop
+  - `data/test/tcptest send` from QOS to a host server; the first segment to a next hop
     whose MAC isn't known yet;
   - more than 32 connections within 2MSL, QOS closing first (slot takeover);
   - a reader that pauses until the window closes, then reads (window
@@ -353,7 +353,7 @@ results, `std::byte` spans).
 3. The receive and polling rules on the existing stack first (`step()`, one
    drainer per interface, neighbours learned from IPv4, `deliver` never
    sending): UDP keeps working, tested in QEMU, before TCP depends on it.
-4. `tcp_table`, `deliver` and `transmit` for TCP, the exports; `bin/tcptest`
+4. `tcp_table`, `deliver` and `transmit` for TCP, the exports; `data/test/tcptest`
    on module calls, the QEMU tests.
 5. Stream sockets in `netsockets`; the programs moved onto them.
 6. The telnet layer and `netterm`'s combined loop; a host telnet client.
@@ -389,7 +389,7 @@ and why:
   has to be undone when the window opened meanwhile.
 - **FIN-WAIT-2 ends after `time_wait`** when the peer never sends its FIN
   (else the slot would stay for good once the application closed).
-- **One test program, `bin/tcptest`** (`echo`, `send`, `bounce`, `leave`),
+- **One test program, `data/test/tcptest`** (`echo`, `send`, `bounce`, `leave`),
   instead of `bin/tcpecho` and `bin/tcpsend`: a directory holds 25 files,
   and `bin` was full with the ports' programs.
 - **`tcp_unlisten` and `netsockets::close_listener`, `abort_stream`** were

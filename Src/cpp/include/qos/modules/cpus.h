@@ -28,7 +28,7 @@ std::uint32_t count();
 // How busy a processor has been: cpus::usage(cpu, out) fills a Usage (out
 // exactly sizeof(Usage) bytes); false past count() - 1. Two readings
 // apart: busy = 1 - (halted difference) / (tsc difference). Open to
-// programs (test/tasklist). Call the overload below.
+// programs (bin/tasklist). Call the overload below.
 struct Usage {
 	std::uint64_t halted_cycles;	// TSC cycles it spent halted (idle) since it started
 	std::uint64_t tsc;		// the TSC when it was read (the same on every core)

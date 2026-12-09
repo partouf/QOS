@@ -3,6 +3,7 @@
 #include "qos/abi/limits.h"
 #include "qos/abi/run.h"
 #include "qos/abi/syscall.h"
+#include "qos/modules/channels.h"
 #include "qos/kernel/forwarded_calls.h"
 #include "qos/kernel/programs.h"
 #include "qos/kernel/tasks.h"
@@ -258,7 +259,9 @@ std::uint32_t run_call(const std::uint32_t request_pointer, const std::uint32_t 
 	const auto arguments = unpack_arguments(packed_arguments);
 	if (!copied || path.empty() || (arguments.empty() && !packed_arguments.empty())
 		|| request.sharing > qos::run::Sharing::ONLY || (request.flags & ~qos::run::APPEND) != 0
-		|| (request.group != qos::run::CALLERS_GROUP && (request.group < caller->group || request.group > ::programs::GROUP_LOWEST))) {
+		|| (request.group != qos::run::CALLERS_GROUP && (request.group < caller->group || request.group > ::programs::GROUP_LOWEST))
+		|| (request.terminal != qos::run::CALLERS_STREAMS
+			&& (request.terminal >= channels::TERMINALS || caller->group > ::programs::GROUP_DAEMONS))) {
 		return static_cast<std::uint32_t>(Result::INVALID);
 	}
 	qos::programs::Redirect redirect{streams[0], streams[1], streams[2], (request.flags & qos::run::APPEND) != 0};
@@ -266,6 +269,9 @@ std::uint32_t run_call(const std::uint32_t request_pointer, const std::uint32_t 
 	redirect.parent = caller->number;
 	redirect.limits = &caller->limits;	// LIMITS is carried out here too: nothing changes them meanwhile
 	redirect.group = request.group == qos::run::CALLERS_GROUP ? caller->group : request.group;	// never more privilege
+	if (request.terminal != qos::run::CALLERS_STREAMS) {
+		redirect.terminal = request.terminal;
+	}
 	const auto started = qos::programs::start(::programs::IfNoFreeCore::DONT_RUN, path, arguments, redirect);
 	if (started.result == Result::STARTED) {
 		memcpy(reinterpret_cast<void *>(number_pointer), &started.number, sizeof(started.number));

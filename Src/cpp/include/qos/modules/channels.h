@@ -125,7 +125,8 @@ Terminal terminal_of(Channel channel);
 
 // channels::show(terminal) -> whether the screen now shows that terminal
 // (false before take_screen). QKernel's keyboard driver calls it for
-// Alt+F1 .. Alt+F8. Modules only.
+// Alt+F1 .. Alt+F8. Modules, and programs of groups 0 to 2 (probed's
+// qos.show).
 [[nodiscard]] bool show(Terminal terminal);
 
 // For a terminal that is used from elsewhere (netterm: over the network):

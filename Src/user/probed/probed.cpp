@@ -16,6 +16,7 @@
 // restart once the answer is out (qos.restart_after_reply). tools/probe.py
 // is the client. Exits with 1 for bad arguments, 2 if it can't listen.
 #include "qos/modules/modules.h"
+#include "qos/modules/channels.h"
 #include "qos/modules/probe.h"
 #include "qos/runtime/module_call.h"
 #include "qos/runtime/print.h"
@@ -371,6 +372,14 @@ int lua_disk_flush(lua_State *lua)
 	return 1;
 }
 
+// Lua: qos.show(terminal) -> ok: the terminal (0-7) on the screen, as
+// Alt+F1 .. Alt+F8 do (channels::show: groups 0 to 2)
+int lua_show(lua_State *lua)
+{
+	lua_pushboolean(lua, channels::show(static_cast<channels::Terminal>(checked_word(lua, 1))));
+	return 1;
+}
+
 // Lua: qos.restart_after_reply(): restart the machine once this answer is sent
 int lua_restart_after_reply(lua_State *lua)
 {
@@ -392,7 +401,7 @@ std::string_view field_text(lua_State *lua, const int index, const char *name)
 }
 
 // Lua: qos.run(path [, {arguments...} [, {sharing = "allowed"|"own"|"only",
-// in = FILE, out = FILE, err = FILE, append = BOOLEAN, group = N}]]) -> the program's
+// in = FILE, out = FILE, err = FILE, append = BOOLEAN, group = N, terminal = N}]]) -> the program's
 // number, or nil and why not (the system call RUN: it tries once). Where it
 // runs: ALLOWED unless said; its streams: probed's (terminal 7) unless
 // files are named.
@@ -419,13 +428,18 @@ int lua_run(lua_State *lua)
 		append = lua_toboolean(lua, -1) != 0;
 		lua_pop(lua, 1);
 	}
-	const qos::runtime::Streams streams{.in = field_text(lua, 3, "in"), .out = field_text(lua, 3, "out"),
+	qos::runtime::Streams streams{.in = field_text(lua, 3, "in"), .out = field_text(lua, 3, "out"),
 		.err = field_text(lua, 3, "err"), .append = append};
 	std::uint32_t group = qos::run::CALLERS_GROUP;	// group = N: one of less privilege
 	if (lua_istable(lua, 3)) {
 		lua_getfield(lua, 3, "group");
 		if (lua_isinteger(lua, -1)) {
 			group = static_cast<std::uint32_t>(lua_tointeger(lua, -1));
+		}
+		lua_pop(lua, 1);
+		lua_getfield(lua, 3, "terminal");	// terminal = N: the streams named by no file there
+		if (lua_isinteger(lua, -1)) {
+			streams.terminal = static_cast<std::uint32_t>(lua_tointeger(lua, -1));
 		}
 		lua_pop(lua, 1);
 	}
@@ -466,6 +480,7 @@ constexpr luaL_Reg QOS_FUNCTIONS[] = {
 	{"buffer", lua_buffer},
 	{"syscall", lua_syscall},
 	{"run", lua_run},
+	{"show", lua_show},
 	{"status", lua_status},
 	{"modules", lua_modules},
 	{"exports", lua_exports},

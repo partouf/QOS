@@ -204,7 +204,7 @@ test `key_sequences`, 56 checks); raw mode will call it.
 Raw mode built too (2026-12-08): `channels::set_mode`/`mode`/`available`/
 `read_within`, libposix's `tcsetattr`/`tcgetattr` (`ICANON`, `ECHO`,
 `ICRNL`, `VMIN`/`VTIME`), `read` and `poll` on standard input;
-`test/keytest` (plain termios, `poll`, `read`) printed every row of the
+`data/test/keytest` (plain termios, `poll`, `read`) printed every row of the
 table above. DECCKM waits for the output parser (part 1); netterm's
 character mode (part 5) for its telnet options.
 
@@ -316,12 +316,12 @@ changed around it, and they shape the work:
   `nanosleep` does), whatever else changes. *Done* (2026-12-08): 200 µs
   between rounds (`Docs/PosixSockets.md`).
 - **Form feed**: `channels` takes `\f` as "a new page" (every line gone),
-  and `test/tasklist` redraws itself with it. With a cell grid, `\f` can
+  and `bin/tasklist` redraws itself with it. With a cell grid, `\f` can
   stay that (clear and home) or the program can switch to `CSI 2J` /
   `CSI H`; `tasklist` is a natural first user of cursor addressing and
   colour (its bars) once they exist.
 - **A cursor and the first escape sequences** (2026-12-08, for FTXUI's
-  in-place redraw, `test/ftasklist`): no separate cell grid; the lines a
+  in-place redraw, `bin/ftasklist`): no separate cell grid; the lines a
   terminal keeps are its rows, with a cursor that `CSI A/B/C/D`, `CSI H`
   move among the lines on the screen, `CSI K`/`CSI J` erasing, `CSI ?25
   l/h` hiding and showing the cursor; text

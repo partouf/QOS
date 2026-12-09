@@ -2,8 +2,8 @@
 
 Status: milestones 1 to 3 done (2026-12-08): the mount table, the memory
 layer (`/tmp`), the device layer (`/dev`), the program layer
-(`/proc/self/exe`), libposix mounting all three, `test/tmptest`,
-`test/devtest` and `test/proctest`. Later: `dev/tty`, shared layers,
+(`/proc/self/exe`), libposix mounting all three, `data/test/tmptest`,
+`data/test/devtest` and `data/test/proctest`. Later: `dev/tty`, shared layers,
 `maps`.
 
 ## Why
@@ -189,10 +189,10 @@ next `fs` call: the layer's lock covers that.
    see them.
 2. **Devices** (done): `Layer::DEVICES` at `dev` (`null`, `zero`,
    `urandom`, `random`), `fs::Type::DEVICE`; libposix mounts it.
-   `test/devtest`; checked on the E-350 too (through `probed`).
+   `data/test/devtest`; checked on the E-350 too (through `probed`).
 3. **The program** (done): `Layer::PROGRAM` at `proc`, `self/exe` a link
    (`fs::Type::LINK`, `fs::target`); libposix's `readlink`, `lstat` and
-   link following; cpptrace without its patch. `test/proctest`.
+   link following; cpptrace without its patch. `data/test/proctest`.
 4. Later: `dev/tty`, shared memory layers (one `/tmp` for several
    programs), `maps`.
 

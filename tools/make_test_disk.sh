@@ -1,0 +1,37 @@
+#!/bin/sh
+# Make Output/test.img: a disk for running the test programs. The QOS
+# volume is the flashable one (Output/qos.img, which holds no test
+# programs), the FAT32 data partition (tools/make_data_disk.sh) gets the
+# test programs (TEST_PROGRAMS in tools/build_lib.sh, and the ports' test/
+# programs that ./ports.sh --programs built, such as zexample) in test/,
+# marked executable as QOS marks them (an alias NAME~N.QX, group 9:
+# tools/fat_mark_executable.py). Programs find them as data/test/NAME:
+#
+#   tools/make_test_disk.sh && IMG=Output/test.img ./run.sh
+#
+# The data partition is made once (FRESH=1: anew); after that the QOS part
+# and the test programs are written again, so other files there stay.
+# ./build.sh NAME of a test program runs it again when Output/test.img is
+# there. Needs a full build first; mkfs.fat and mtools as make_data_disk.sh.
+set -e
+cd "$(dirname "$0")/.."
+TEST_DISK=Output/test.img
+DATA=$((65536 * 512))	# where make_data_disk.sh puts the data partition
+export MTOOLS_SKIP_CHECK=1
+DISK=$TEST_DISK tools/make_data_disk.sh
+. tools/build_lib.sh
+mmd -i "$TEST_DISK@@$DATA" ::/test 2> /dev/null || true
+for program in $TEST_PROGRAMS; do
+	mcopy -o -i "$TEST_DISK@@$DATA" "Output/$program.prt" "::/$(program_file "$program")"
+done
+for recipe in ports/*.sh; do
+	for pair in $(sed -n 's/^PORT_PROGRAMS="\(.*\)"/\1/p' "$recipe"); do
+		path=${pair#*:}
+		name=${path##*/}
+		case $path in
+		test/*) [ -f "Output/$name.prt" ] && mcopy -o -i "$TEST_DISK@@$DATA" "Output/$name.prt" "::/$path" ;;
+		esac
+	done
+done
+python3 -I tools/fat_mark_executable.py "$TEST_DISK@@$DATA" test
+echo "make_test_disk: $TEST_DISK: QOS from Output/qos.img, the test programs in data/test"

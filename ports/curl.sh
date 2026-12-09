@@ -9,7 +9,7 @@
 # (Docs/PosixSockets.md). No wakeup pair (CURL_DISABLE_SOCKETPAIR): QOS has
 # no pipe or socketpair, and curl's fallback, a TCP connection over
 # 127.0.0.1, needs a loopback device; only curl_multi_wakeup goes with it.
-# --programs: the curl tool as test/curl (bin is full).
+# --programs: the curl tool as bin/curl.
 PORT_VERSION=8.23.0
 PORT_URL=https://curl.se/download/curl-8.23.0.tar.gz
 PORT_SHA256=e3de77cfa6367083c776a26647fc9f633b538c06c3baa73d931a252ac8f72b49
@@ -22,4 +22,4 @@ PORT_OPTIONS="-DBUILD_SHARED_LIBS=ON -DBUILD_STATIC_LIBS=OFF -DBUILD_CURL_EXE=ON
 	-DCURL_DISABLE_SOCKETPAIR=ON"
 PORT_TARGETS="libcurl_shared curl"
 PORT_LIBRARIES="libcurl.so"
-PORT_PROGRAMS="curl:test/curl"
+PORT_PROGRAMS="curl:curl"

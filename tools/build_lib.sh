@@ -459,21 +459,29 @@ build_program() {
 	store_elf "$1"
 }
 
-# The programs (Src/user/NAME, file bin/NAME, executable). To add one:
-# its name here, then ./build.sh NAME (QKernel reads programs from the
-# disk through the module fs).
-PROGRAMS="hello ls motd evtest fstest echo lsmod cat lsacpi lspci ifconfig udpsend udpecho tcptest logger nettermd typing primes heaptest fattest stdiotest rlimtest socktest partitions temperature probed perftest yieldtest tasklist keytest jsontest ftasklist exctest tracetest tmptest proctest devtest ssltest runtest hashsum df grouptest"
-# The test programs: in test/ rather than bin/ (a directory holds 25 files)
-TEST_PROGRAMS="socktest partitions temperature probed perftest yieldtest tasklist keytest jsontest ftasklist exctest tracetest tmptest proctest devtest ssltest runtest hashsum df grouptest"
-# program_file NAME: its file on the image (bin/NAME, hello is bin/Hello,
-# a test program test/NAME)
+# The programs (Src/user/NAME, file bin/NAME, executable) on the QOS
+# volume, the one that is flashed. To add one: its name here, then
+# ./build.sh NAME (QKernel reads programs from the disk through the module
+# fs). bin holds 25 files at most (with the ports' lua and minigzip).
+PROGRAMS="ls motd echo lsmod cat lsacpi lspci ifconfig udpsend udpecho logger nettermd typing primes partitions temperature probed tasklist ftasklist hashsum df"
+# The test programs: built as the others, but never on the QOS volume:
+# tools/make_test_disk.sh puts them into test/ on the FAT32 data partition
+# of a test disk (Output/test.img), where programs find them as
+# data/test/NAME. To add one: its name here, then ./build.sh NAME.
+TEST_PROGRAMS="hello evtest fstest heaptest fattest stdiotest rlimtest tcptest socktest perftest yieldtest keytest jsontest exctest tracetest tmptest proctest devtest ssltest runtest grouptest"
+# program_file NAME: its file (bin/NAME on the QOS volume; a test program:
+# test/NAME on the data partition)
 program_file() {
 	case " $TEST_PROGRAMS " in
 	*" $1 "*) echo "test/$1" ;;
-	*) case $1 in
-		hello) echo bin/Hello ;;
-		*) echo "bin/$1" ;;
-		esac ;;
+	*) echo "bin/$1" ;;
+	esac
+}
+# is_test_program NAME: whether NAME is one of TEST_PROGRAMS
+is_test_program() {
+	case " $TEST_PROGRAMS " in
+	*" $1 "*) return 0 ;;
+	*) return 1 ;;
 	esac
 }
 

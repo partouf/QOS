@@ -30,8 +30,8 @@ namespace runtest::detail {
 
 using namespace std::literals;
 
-constexpr std::string_view OUTPUT = "test/runout.txt";
-constexpr std::string_view COPY = "test/runcopy";
+constexpr std::string_view OUTPUT = "data/test/runout.txt";	// on the test disk (tools/make_test_disk.sh)
+constexpr std::string_view COPY = "data/test/runcopy";
 constexpr std::uint32_t REST = 10000;			// microseconds between two looks
 constexpr std::uint32_t PATIENCE = 3000;		// looks: 30 s
 
@@ -102,14 +102,15 @@ bool make_empty(const std::string_view path)
 
 void check_refusals()
 {
-	const auto missing = qos::runtime::run("test/nosuch"sv, {}, qos::run::Sharing::ALLOWED);
+	const auto missing = qos::runtime::run("data/test/nosuch"sv, {}, qos::run::Sharing::ALLOWED);
 	check("RUN of a missing file: NO_FILE", !missing && missing.error() == qos::run::Result::NO_FILE);
 	const auto text = qos::runtime::run("etc/motd.txt"sv, {}, qos::run::Sharing::ALLOWED);
 	check("RUN of a text file: NOT_EXECUTABLE", !text && text.error() == qos::run::Result::NOT_EXECUTABLE);
 	std::uint32_t number = 0;
 	qos::run::Request request{.path = "bin/echo", .path_length = 8, .arguments = nullptr, .arguments_length = 0,
 		.in = nullptr, .in_length = 0, .out = nullptr, .out_length = 0, .err = nullptr, .err_length = 0,
-		.sharing = static_cast<qos::run::Sharing>(7), .flags = 0, .group = qos::run::CALLERS_GROUP};
+		.sharing = static_cast<qos::run::Sharing>(7), .flags = 0, .group = qos::run::CALLERS_GROUP,
+		.terminal = qos::run::CALLERS_STREAMS};
 	check("RUN with an unknown sharing: INVALID", qos::runtime::system_call(qos::syscall::RUN,
 		reinterpret_cast<std::uintptr_t>(&request), reinterpret_cast<std::uintptr_t>(&number))
 		== static_cast<std::uint32_t>(qos::run::Result::INVALID));
@@ -150,7 +151,7 @@ int test()
 		ended_with(start("bin/echo"sv, {"named"sv}, {.out = OUTPUT}), 0));
 	check("the named file holds its line", read_file(OUTPUT) == "named\n");
 	check("an empty output file again", make_empty(OUTPUT));
-	check("a writer and its child end with 0", ended_with(start("test/runtest"sv, {"writer"sv}, {.out = OUTPUT}), 0));
+	check("a writer and its child end with 0", ended_with(start("data/test/runtest"sv, {"writer"sv}, {.out = OUTPUT}), 0));
 	const auto shared = read_file(OUTPUT);
 	check("the shared file holds the three lines in order", shared == "first\nchild\nlast\n");
 	if (shared != "first\nchild\nlast\n") {

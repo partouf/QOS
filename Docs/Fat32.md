@@ -34,7 +34,7 @@ Everything else is as on FAT16, and deliberately the same: the write order (data
 | `Output/qos_fat32.img` | 160MB, clusters of 2KB, QOS's own files and the test files |
 | `Output/qos_fat32_small.img` | about 34MB, clusters of 512 bytes, about 100KB free (for `fattest fill`) |
 
-Results (QEMU, `FAT=image ./run.sh`, `bin/fattest` from a temporary line in `mods/startup`, which the image must contain: build it before making the images):
+Results (QEMU, `FAT=image ./run.sh`, `data/test/fattest` from a temporary line in `mods/startup`, which the image must contain: build it before making the images):
 
 - `qos_fat32.img`: QOS boots with its modules and programs from FAT32; `fattest`: 93 checks, 0 failed (the same as on `qos_fat16.img`). Afterwards `fsck.fat -n` finds the volume consistent (both FATs equal, no lost or shared clusters); its only remark is the free count set to unknown ("Free cluster summary uninitialized"), which `fsck.fat -a` fills in.
 - `qos_fat32_small.img`: `fattest fill fill.bin`: 101888 bytes until full, 8 checks, 0 failed (filled, removed, filled again to the same size); `fsck.fat` agrees it is full.

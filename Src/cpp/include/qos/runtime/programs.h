@@ -31,6 +31,9 @@ struct Streams {
 	std::string_view out = {};
 	std::string_view err = {};
 	bool append = false;
+	// the terminal (0-7) the streams named here by no file lead to, instead
+	// of the caller's: only for programs of groups 0 to 2
+	std::uint32_t terminal = run::CALLERS_STREAMS;
 };
 
 // Start path with these arguments: its number, or why it didn't start.

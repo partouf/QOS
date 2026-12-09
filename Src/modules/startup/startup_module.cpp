@@ -4,9 +4,9 @@
 // on a terminal of its own (the module channels): motd 1, ls 2, typing 3,
 // lua 4 (interactive, shown at the end), lspci 5, and a second lua on 6,
 // which bin/nettermd serves over UDP port 2323 and telnet port 23 (the
-// module netterm), and test/ftasklist on 7 (the last: Alt+F8; test/tasklist,
-// the plain one, isn't started). Before them test/probed (Lua over TCP port
-// 7070, for investigating the machine) and test/ftasklist, so both have a
+// module netterm), and bin/ftasklist on 7 (the last: Alt+F8; bin/tasklist,
+// the plain one, isn't started). Before them bin/probed (Lua over TCP port
+// 7070, for investigating the machine) and bin/ftasklist, so both have a
 // processor at once. On a machine with one AP (two cores)
 // that one is shared (SHARE_SINGLE_AP, Docs/Cooperative.md): probed, the
 // Luas and nettermd allow sharing and go there; the others don't run.
@@ -40,13 +40,13 @@ std::uint32_t startup::run()
 	// first, so it has a processor even where there is only one for programs
 	// (two cores): Lua over TCP port 7070 for investigating the machine
 	// (tools/probe.py); its output on terminal 7
-	programs::run(programs::IfNoFreeCore::DONT_RUN, "test/probed"sv, {},
+	programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/probed"sv, {},
 		{.sharing = programs::Sharing::ALLOWED, .group = programs::GROUP_DAEMONS});
 	// the programs and where they run (FTXUI; the ports libstdcxx and ftxui),
 	// redrawn in place every 2 s on the last terminal (Alt+F8); early, so it
 	// has a processor at once (bin/typing holds one up to 30 s, and what
 	// waits for a free one after it waits that long)
-	programs::run(programs::IfNoFreeCore::WAIT, "test/ftasklist"sv, {}, {.terminal = 7, .sharing = programs::Sharing::ALLOWED});
+	programs::run(programs::IfNoFreeCore::WAIT, "bin/ftasklist"sv, {}, {.terminal = 7, .sharing = programs::Sharing::ALLOWED});
 	// each on a terminal of its own (QKernel's lines stay on terminal 0)
 	programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/motd"sv, {}, {.terminal = 1});
 	programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/ls"sv, {}, {.terminal = 2});
