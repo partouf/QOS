@@ -1,6 +1,6 @@
 // QOS: <pthread.h> (picolibc is built without threads): POSIX threads for
 // programs that have one thread, as QOS's programs do (libposix,
-// Src/user/posix/threads.cpp). pthread_create fails (EAGAIN: no thread can
+// Src/user/compat/posix/threads.cpp). pthread_create fails (EAGAIN: no thread can
 // be started); everything that only coordinates threads works as it does
 // with one: mutexes, read-write locks, once, keys and attributes keep their
 // state, a mutex or lock the thread already holds is EDEADLK instead of a

@@ -1,5 +1,5 @@
 // stdiotest: tests the C <stdio.h> of programs (picolibc on libposix's
-// files and standard streams, Src/user/posix): opening
+// files and standard streams, Src/user/compat/posix): opening
 // in every mode, reading and writing across the buffer (BUFSIZ), seeking,
 // ungetc, errors and errno, rename, remove, the limit of open files, and the
 // standard streams. Prints every check that fails and a summary; exits with the

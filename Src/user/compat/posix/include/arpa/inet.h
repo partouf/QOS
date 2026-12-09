@@ -1,6 +1,6 @@
 // QOS: picolibc's <arpa/inet.h> (the byte-order macros htons, ntohl, ...)
 // and the address conversions it doesn't have (libposix,
-// Src/user/posix/addresses.cpp). Found ahead of picolibc's, which it
+// Src/user/compat/posix/addresses.cpp). Found ahead of picolibc's, which it
 // includes.
 #include_next <arpa/inet.h>
 

@@ -1,5 +1,5 @@
 // socktest: tests the POSIX sockets of programs (libposix on the module
-// netsockets, Src/user/posix/sockets.cpp, readiness.cpp; plain POSIX
+// netsockets, Src/user/compat/posix/sockets.cpp, readiness.cpp; plain POSIX
 // calls, as portable code makes them). Prints every check that fails and a
 // summary; exits with the number of failures. "socktest local" runs only
 // the checks that need nobody else; the rest need the host side

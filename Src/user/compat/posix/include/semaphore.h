@@ -1,5 +1,5 @@
 // QOS: <semaphore.h> (picolibc has none): unnamed semaphores for a program
-// with one thread (libposix, Src/user/posix/threads.cpp): sem_post counts
+// with one thread (libposix, Src/user/compat/posix/threads.cpp): sem_post counts
 // up, sem_wait counts down; waiting at 0 would never end, so it is
 // EDEADLK, sem_trywait EAGAIN. No named semaphores (sem_open).
 #ifndef QOS_SEMAPHORE_H

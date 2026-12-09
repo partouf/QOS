@@ -3,7 +3,7 @@
 // library of QOS programs (picolibc, third_party/picolibc): no threads, no
 // thread-local storage, no glibc stdio internals, no tm_zone, no extern
 // templates. Found ahead
-// of gcc's own (Src/user/include comes first), which it includes.
+// of gcc's own (Src/user/runtime/include comes first), which it includes.
 #include_next <bits/c++config.h>
 
 #undef _GLIBCXX_HAS_GTHREADS

@@ -32,11 +32,11 @@ A pixel framebuffer is not needed for either (see the end).
   printable ASCII, `\n`, `\b`, `\t` and Escape; arrows, Home/End, Delete,
   F-keys and Ctrl+letter exist only as `KEY_DOWN` scan codes (with
   `EXTENDED` and the modifiers), which `channels` ignores.
-- libposix (`Src/user/posix/terminal.cpp`): `tcgetattr` reports
+- libposix (`Src/user/compat/posix/terminal.cpp`): `tcgetattr` reports
   `ICANON | ECHO`, `tcsetattr` refuses every other setting (EINVAL),
   `ioctl(TIOCGWINSZ)` says 80x25. `isatty` is true for 0..2.
 - `poll`/`select` on fd 0 always say "ready" (`standard_readiness`,
-  `Src/user/posix/files.cpp`): the channel can't say whether a read would
+  `Src/user/compat/posix/files.cpp`): the channel can't say whether a read would
   wait.
 - `write(1, ...)` goes into the runtime's `out()` stream, **buffered by
   line**: output without a newline stays in the program until the next
@@ -308,7 +308,7 @@ changed around it, and they shape the work:
   and `channels::available` polling must all rest that way, as
   `read_typed` already does; a full-screen program that spins on its
   input would stop every other program on its core.
-- **`poll`/`select` spin** (`Src/user/posix/readiness.cpp`): the waiting
+- **`poll`/`select` spin** (`Src/user/compat/posix/readiness.cpp`): the waiting
   loop asks the descriptors again and again with no rest in between, so a
   program waiting in `poll` takes its whole core (on a shared core: stops
   the others). Not ncurses' problem only: every socket program waits

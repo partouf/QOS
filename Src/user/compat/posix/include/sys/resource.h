@@ -1,6 +1,6 @@
 // QOS: picolibc's <sys/resource.h> and prlimit (Linux's, which picolibc
-// doesn't have; libposix, Src/user/posix/resource.cpp). Found ahead of
-// picolibc's (Src/user/include comes first), which it includes.
+// doesn't have; libposix, Src/user/compat/posix/resource.cpp). Found ahead of
+// picolibc's (Src/user/compat/posix/include comes first), which it includes.
 #include_next <sys/resource.h>
 
 #ifndef QOS_SYS_RESOURCE_H

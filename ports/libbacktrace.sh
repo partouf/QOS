@@ -56,7 +56,9 @@ EOF
 	for name in $LIBBACKTRACE_SOURCES; do
 		"$QOS_GCC" -m32 -march=i686 -Os -mpreferred-stack-boundary=2 -fno-pic -fno-stack-protector \
 			-fcf-protection=none -ffunction-sections -fdata-sections -funwind-tables --sysroot="$QOS_SYSROOT" \
-			-I. -I"$source" -I"$PORT_SOURCE_DIR/include" -I"$QOS_ROOT/Src/user/include" \
+			-I. -I"$source" -I"$PORT_SOURCE_DIR/include" \
+			-I"$QOS_ROOT/Src/user/runtime/include" -I"$QOS_ROOT/Src/user/compat/posix/include" \
+			-I"$QOS_ROOT/Src/user/compat/picolibc/include" -I"$QOS_ROOT/Src/user/compat/gnu/include" \
 			-c "$source/$name.c" -o "$name.o" || return 1
 		objects="$objects $name.o"
 	done

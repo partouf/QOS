@@ -5,14 +5,14 @@ BSD sockets (`socket`, `bind`, `connect`, `send`, `recv`, `poll`,
 small servers and clients) runs on QOS's network stack. Built (steps 1 to
 5 below: names, the descriptor table, UDP and TCP sockets, `poll` and
 `select`); the rest is open. It sits where the POSIX file calls are: in
-**libposix** (`Src/user/posix/`, `Output/libposix.a`), picolibc's OS layer.
+**libposix** (`Src/user/compat/posix/`, `Output/libposix.a`), picolibc's OS layer.
 QOS's own socket API stays `netsockets` (`qos/modules/netsockets.h`: typed
 handles, `std::expected`); the POSIX layer is a translation on top of it,
 never the other way round.
 
 ## What programs get
 
-- **Headers** (in `Src/user/include/`, found ahead of picolibc's, as
+- **Headers** (in `Src/user/compat/posix/include/`, found ahead of picolibc's, as
   `sys/resource.h` is): `<sys/socket.h>`, `<netinet/in.h>`, `<netinet/tcp.h>`,
   `<netdb.h>`, `<ifaddrs.h>` (`struct ifaddrs`, `getifaddrs`/`freeifaddrs`
   over `netdev` and `netstack`'s listings), `<linux/if_link.h>` (empty but

@@ -13,7 +13,10 @@
             ],
             "includePath": [
                 "${workspaceFolder}/Src/cpp/include",
-                "${workspaceFolder}/Src/user/include",
+                "${workspaceFolder}/Src/user/runtime/include",
+                "${workspaceFolder}/Src/user/compat/posix/include",
+                "${workspaceFolder}/Src/user/compat/picolibc/include",
+                "${workspaceFolder}/Src/user/compat/gnu/include",
                 "${workspaceFolder}/third_party/fmt/include"
             ],
             "defines": [],

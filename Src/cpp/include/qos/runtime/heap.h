@@ -4,7 +4,7 @@
 //
 // grow_heap is the system call underneath (qos/abi/syscall.h, GROW_HEAP);
 // programs normally use malloc/free or new/delete: the C library's malloc
-// (picolibc) on sbrk (Src/user/posix/process.cpp), which builds on it. A
+// (picolibc) on sbrk (Src/user/compat/posix/process.cpp), which builds on it. A
 // program that grows the heap itself must not use malloc as well.
 
 #include <cstdint>

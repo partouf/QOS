@@ -32,9 +32,9 @@ sources_of() {
 		$NETSTACK/tcp_settings.cpp $NETSTACK/settings_file.cpp" ;;
 	telnet) echo "tools/tests/telnet_test.cpp Src/modules/netterm/telnet.cpp" ;;
 	syslog) echo "tools/tests/syslog_test.cpp Src/user/libraries/syslog/message.cpp" ;;
-	names) echo "tools/tests/names_test.cpp Src/user/posix/address_text.cpp Src/user/posix/hosts_file.cpp
-		Src/user/posix/services.cpp" ;;
-	sockets) echo "tools/tests/sockets_test.cpp Src/user/posix/socket_addresses.cpp Src/user/posix/socket_errors.cpp" ;;
+	names) echo "tools/tests/names_test.cpp Src/user/compat/posix/address_text.cpp Src/user/compat/posix/hosts_file.cpp
+		Src/user/compat/posix/services.cpp" ;;
+	sockets) echo "tools/tests/sockets_test.cpp Src/user/compat/posix/socket_addresses.cpp Src/user/compat/posix/socket_errors.cpp" ;;
 	partitions) echo "tools/tests/partitions_test.cpp $ATA/partition_table.cpp $ATA/mbr.cpp $ATA/gpt.cpp $ATA/crc32.cpp" ;;
 	thermal) echo "tools/tests/thermal_test.cpp Src/modules/thermal/amd_temperature.cpp" ;;
 	key_sequences) echo "tools/tests/key_sequences_test.cpp Src/modules/channels/key_sequences.cpp" ;;
@@ -50,8 +50,8 @@ includes_of() {
 	netstack | tcp | tcp_connection) echo "-I$NETSTACK -ISrc/cpp/include" ;;
 	telnet) echo "-ISrc/modules/netterm" ;;
 	syslog) echo "-ISrc/user/libraries/syslog -ISrc/user/libraries/syslog/include -ISrc/cpp/include" ;;
-	names) echo "-ISrc/user/posix" ;;
-	sockets) echo "-ISrc/user/posix -ISrc/cpp/include" ;;
+	names) echo "-ISrc/user/compat/posix" ;;
+	sockets) echo "-ISrc/user/compat/posix -ISrc/cpp/include" ;;
 	partitions) echo "-I$ATA" ;;
 	thermal) echo "-ISrc/modules/thermal" ;;
 	key_sequences) echo "-ISrc/modules/channels -ISrc/cpp/include" ;;

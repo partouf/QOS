@@ -19,7 +19,7 @@
 // global and function-local static objects (registered with __cxa_atexit),
 // .fini_array (the libraries' fini arrays last, last library first: a
 // destructor of priority 101, sorted to the front of .fini_array, which
-// runs back to front), then _exit (Src/user/posix), which flushes the
+// runs back to front), then _exit (Src/user/compat/posix), which flushes the
 // streams.
 // Constructors may call module exports: imports are bound before the
 // program starts.

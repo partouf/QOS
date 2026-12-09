@@ -1,4 +1,4 @@
-// Host test of libposix's pure name and address parts (Src/user/posix:
+// Host test of libposix's pure name and address parts (Src/user/compat/posix:
 // address_text, hosts_file, services; tools/tests/run.sh). The address
 // conversions are compared with the host C library's (glibc: Linux's
 // behaviour, which QOS copies).

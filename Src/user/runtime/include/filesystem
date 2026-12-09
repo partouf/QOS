@@ -3,7 +3,7 @@
 
 // QOS's <filesystem> for user programs: the familiar std::filesystem
 // interface on top of the ring 0 module fs (qos/modules/fs.h), built up
-// function by function. Programs are compiled with Src/user/include ahead
+// function by function. Programs are compiled with Src/user/runtime/include ahead
 // of the system headers (compile.sh), so #include <filesystem> finds this
 // file; libstdc++'s own <filesystem> would need POSIX underneath (and
 // refuses to compile freestanding anyway).

@@ -19,5 +19,5 @@ global), `malloc` on `sbrk`, open files flushed at exit (`fflush(NULL)`
 works), stdin/stdout/stderr left to the system, `long long` in printf and
 scanf. What it needs from the system (those three, the POSIX calls `open`,
 `read`, `write`, `lseek`, `close`, `sbrk`, `_exit`, ...) is libposix
-(Src/user/posix); what isn't there is a link error, not a stub
+(Src/user/compat/posix); what isn't there is a link error, not a stub
 (`os-fallback` puts picolibc's stubs into a library programs don't link).

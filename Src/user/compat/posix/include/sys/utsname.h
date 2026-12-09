@@ -1,5 +1,5 @@
 // QOS: <sys/utsname.h> (picolibc has none): what system this is (libposix,
-// Src/user/posix/names.cpp): "QOS", the host name from etc/hostname,
+// Src/user/compat/posix/names.cpp): "QOS", the host name from etc/hostname,
 // "i686"
 #ifndef QOS_SYS_UTSNAME_H
 #define QOS_SYS_UTSNAME_H

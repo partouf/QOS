@@ -1,6 +1,6 @@
 // QOS: <net/if.h> (picolibc has none): network interfaces by name. QOS
 // names none to programs yet: if_nametoindex finds nothing (0, ENXIO)
-// (libposix, Src/user/posix/names.cpp)
+// (libposix, Src/user/compat/posix/names.cpp)
 #ifndef QOS_NET_IF_H
 #define QOS_NET_IF_H
 

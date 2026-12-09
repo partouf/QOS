@@ -8,7 +8,7 @@ The port lives in `ports/neovim/` (patches and `build.sh`); the work tree is `Ou
 
 1. Unpack the release into `Output/ports/src`; `zig build -l` in it fetches its packages into `zig-pkg/`.
 2. Apply the patches: `neovim.patch` to the tree; `libuv.patch` to `zig-pkg/libuv-1.53.0-…` (its `build.zig`), `libuv-sources.patch` to `zig-pkg/N-V-__8AAJDFRw…` (libuv's sources), `tree_sitter.patch` and `aro.patch` to theirs.
-3. `ports/neovim/build.sh`: `zig build nvim_bin -Dtarget=x86-qos -Dcpu=i686 -Dluajit=false -Doptimize=ReleaseSmall` with a libc paths file (QOS's `Src/user/include`, then picolibc's headers; `Output/toolchain/lib` for `-lc`) and `Src/user/user.ld` under a name that carries a hash of QOS's libraries (Zig's cache doesn't see what `-lc`'s linker script pulls in: this relinks `nvim` when libposix or the runtime changed). Result: `zig-out/bin/nvim`, 5.6MB, importing `channels`, `fs`, `netsockets`, `randomness`.
+3. `ports/neovim/build.sh`: `zig build nvim_bin -Dtarget=x86-qos -Dcpu=i686 -Dluajit=false -Doptimize=ReleaseSmall` with a libc paths file (QOS's `Src/user/runtime/include` and `Src/user/compat/*/include`, merged as links into one directory, then picolibc's headers; `Output/toolchain/lib` for `-lc`) and `Src/user/user.ld` under a name that carries a hash of QOS's libraries (Zig's cache doesn't see what `-lc`'s linker script pulls in: this relinks `nvim` when libposix or the runtime changed). Result: `zig-out/bin/nvim`, 5.6MB, importing `channels`, `fs`, `netsockets`, `randomness`.
 4. On a disk: `nvim` onto the QOS volume (`qosfs put -x`), Neovim's `runtime/` (22MB, 2193 files, nested directories, which the QOS format can't hold) onto the FAT32 data partition, e.g. with mtools: `mcopy -s -i IMAGE@@OFFSET runtime ::/nvim/`. Neovim finds it with `--cmd "set rtp^=/data/nvim/runtime"` (QOS programs get no environment, so no `$VIMRUNTIME`).
 
 ## What the patches do
@@ -20,7 +20,7 @@ The port lives in `ports/neovim/` (patches and `build.sh`); the work tree is `Ou
 
 ## What QOS gained for it
 
-On top of what Zig needed (`Docs/Zig.md`), in libposix and QOS's headers (`Src/user/include`):
+On top of what Zig needed (`Docs/Zig.md`), in libposix and QOS's headers (`Src/user/compat/*/include`):
 
 - **One-thread pthreads** (`<pthread.h>`, `threads.cpp`): `pthread_create` fails (`EAGAIN`); mutexes (normal, recursive, error-checking), read-write locks, once, keys, barriers of one, attributes and names work as with one thread; what would wait for another thread forever (a held mutex, joining) is `EDEADLK`; a condition variable wakes at once (a spurious wakeup) or at its deadline. **Semaphores** (`<semaphore.h>`): waiting at 0 is `EDEADLK`.
 - **Pipes within a program** (`pipes.cpp`: `pipe`, `pipe2`): a descriptor kind, two ends sharing 4KB; what would block is `EAGAIN`; how libuv wakes its own loop.

@@ -151,7 +151,7 @@ needs `mprotect`.
 
 At its first path call libposix mounts `tmp` (memory), `proc` (the
 program) and, from milestone 2, `dev` (devices), and turns `/tmp/x` into `tmp/x` as for any path (a
-leading `/` is dropped): `Src/user/posix/paths.cpp`, which `open`,
+leading `/` is dropped): `Src/user/compat/posix/paths.cpp`, which `open`,
 `stat`, `opendir`, ... all go through. Nothing else in libposix changes: `open`, `read`,
 `write`, `stat`, `opendir` already go through `fs` by path.
 

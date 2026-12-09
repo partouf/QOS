@@ -1,5 +1,5 @@
 // POSIX threads and semaphores for a program with one thread
-// (<pthread.h>, <semaphore.h>: QOS's, Src/user/include): no thread can be
+// (<pthread.h>, <semaphore.h>: QOS's, Src/user/compat/posix/include): no thread can be
 // started, and everything that coordinates threads works as it does with
 // only one. What would wait for another thread forever (a mutex or lock
 // the thread holds, a semaphore at 0, joining) fails instead; a condition

@@ -305,7 +305,8 @@ build_module() {
 # Programs are compiled hosted with QOS's own compilers (make_toolchain
 # below: i686-qos-g++, tools/make_toolchain.sh; why each flag:
 # tools/cxxflags.sh) against picolibc as their C library (build_picolibc below: the sysroot
-# Output/picolibc), with Src/user/include and third_party/libstdc++ ahead
+# Output/picolibc), with Src/user/runtime/include, Src/user/compat/*/include and
+# third_party/libstdc++ ahead
 # of gcc's C++ headers (QOS's <filesystem>, libstdc++'s target headers for
 # picolibc instead of glibc), and built with CMake (build_program below,
 # cmake/qos-toolchain.cmake): linked with the runtime (crt0, operator
@@ -380,7 +381,7 @@ CROSS
 # build_program_libraries: picolibc (build_picolibc), then the static
 # libraries of programs, made from their own objects in Output/obj/posix
 # and Output/obj/qosrt:
-#   Output/libposix.a  the POSIX calls picolibc is built on (Src/user/posix:
+#   Output/libposix.a  the POSIX calls picolibc is built on (Src/user/compat/posix:
 #                      open, read, write, sbrk, _exit, ...)
 #   Output/libqosrt.a  the runtime (Src/user/runtime: crt0 with _start,
 #                      operator new, streams, ...)
@@ -391,15 +392,15 @@ build_program_libraries() {
 	build_picolibc
 	make_toolchain
 	if [ -z "$POSIX_LIBRARY_REBUILD" ] && [ -f Output/libposix.a ] && [ -f Output/libqosrt.a ] \
-		&& [ -z "$(find Src/user/posix Src/user/runtime Src/user/include Src/cpp/include \
+		&& [ -z "$(find Src/user/compat Src/user/runtime Src/cpp/include \
 		third_party/libstdc++ Output/picolibc/usr/lib/libc.a Output/toolchain/qos.specs \
 		-newer Output/libposix.a -print -quit)" ] \
-		&& [ -z "$(find Src/user/posix Src/user/runtime Src/user/include Src/cpp/include \
+		&& [ -z "$(find Src/user/compat Src/user/runtime Src/cpp/include \
 		third_party/libstdc++ Output/picolibc/usr/lib/libc.a Output/toolchain/qos.specs \
 		-newer Output/libqosrt.a -print -quit)" ]; then
 		return
 	fi
-	static_library posix Src/user/posix/*.cpp
+	static_library posix Src/user/compat/posix/*.cpp
 	static_library qosrt Src/user/runtime/*.cpp
 	POSIX_LIBRARY_REBUILD=""
 }

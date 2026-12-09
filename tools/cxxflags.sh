@@ -41,7 +41,8 @@ QOS_FLAGS="-ffreestanding $QOS_COMMON_FLAGS"
 # (std::string, std::vector: <string> and <vector> refuse -ffreestanding).
 # The C headers are picolibc's, as for programs (the sysroot; nothing of
 # picolibc is linked), libstdc++'s target headers adjusted for it
-# (Src/user/include, third_party/libstdc++); the runtime is the module
+# (Src/user/runtime/include, third_party/libstdc++; none of Src/user/compat:
+# modules aren't linked with libposix); the runtime is the module
 # runtime (Src/cpp/module: operator new on the kernel heap, QKernel's module
 # memory), linked into every module by tools/build_lib.sh.
 # Modules and programs are optimised across their files at the link
@@ -49,7 +50,7 @@ QOS_FLAGS="-ffreestanding $QOS_COMMON_FLAGS"
 # so nm still reads them (tools/build_lib.sh's import_library) and a link
 # without the plugin still works. Stage 2 and QKernel stay without.
 QOS_LTO_FLAGS="-flto=auto -ffat-lto-objects"
-QOS_MODULE_FLAGS="$QOS_COMMON_FLAGS $QOS_LTO_FLAGS --sysroot=$ROOT/Output/picolibc -I$ROOT/Src/user/include -I$ROOT/third_party/libstdc++"
+QOS_MODULE_FLAGS="$QOS_COMMON_FLAGS $QOS_LTO_FLAGS --sysroot=$ROOT/Output/picolibc -I$ROOT/Src/user/runtime/include -I$ROOT/third_party/libstdc++"
 
 # User programs: hosted, so the hosted standard headers (<string>,
 # <vector>, ...) are allowed. Their C library is picolibc
@@ -58,7 +59,7 @@ QOS_MODULE_FLAGS="$QOS_COMMON_FLAGS $QOS_LTO_FLAGS --sysroot=$ROOT/Output/picoli
 # /usr/include would be (after gcc's C++ headers, as include_next wants
 # them), so none of the build machine's C headers are seen. The rest of
 # the runtime is QOS's own (Src/user/runtime: crt0, operator new, the
-# std::__throw_* functions; Src/user/posix: the POSIX calls picolibc
+# std::__throw_* functions; Src/user/compat/posix: the POSIX calls picolibc
 # needs). -fhosted would be the C way back from -ffreestanding; for C++
 # g++ ignores it, so -ffreestanding is left out.
 # Default visibility: a program exports what its shared libraries take

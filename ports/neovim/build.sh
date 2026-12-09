@@ -7,8 +7,9 @@
 # zig-out/bin/nvim; its runtime directory goes onto the FAT32 data
 # partition (/data/nvim/runtime).
 #
-# The libc paths file points at QOS's headers (Src/user/include first,
-# then picolibc's) and Output/toolchain/lib (-lc). The linker script is
+# The libc paths file points at QOS's headers (Src/user/runtime/include and
+# Src/user/compat/*/include, merged as links into one directory, since the
+# file takes only one; then picolibc's) and Output/toolchain/lib (-lc). The linker script is
 # passed under a name with a hash of QOS's libraries for programs: Zig's
 # cache doesn't see what the -lc linker script pulls in, so this relinks
 # nvim when libposix or the runtime changed.
@@ -17,8 +18,12 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 ZB=$ROOT/ports/zig-bootstrap-0.17.1
 WORK=$ROOT/Output/ports/neovim-build
 mkdir -p "$WORK"
+mkdir -p "$WORK/include"
+for dir in runtime/include compat/posix/include compat/picolibc/include compat/gnu/include; do
+	cp -rsf "$ROOT/Src/user/$dir/." "$WORK/include/"
+done
 cat > "$WORK/libc.txt" <<LIBC
-include_dir=$ROOT/Src/user/include
+include_dir=$WORK/include
 sys_include_dir=$ROOT/Output/picolibc/usr/include
 crt_dir=$ROOT/Output/toolchain/lib
 msvc_lib_dir=

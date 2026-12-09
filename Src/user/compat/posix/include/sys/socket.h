@@ -1,4 +1,4 @@
-// QOS: <sys/socket.h>: libposix's sockets (Src/user/posix/sockets.cpp,
+// QOS: <sys/socket.h>: libposix's sockets (Src/user/compat/posix/sockets.cpp,
 // Docs/PosixSockets.md) on the module netsockets, with Linux's values and
 // layouts so that ported code needs no changes. IPv4 only.
 #ifndef QOS_SYS_SOCKET_H

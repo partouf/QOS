@@ -1,6 +1,6 @@
 // QOS: picolibc's <sched.h> declares sched_yield and the rest without C
 // linkage, so C++ (libposix itself) would name them as C++ functions:
-// here they are C. sched_yield is libposix's (Src/user/posix/process.cpp).
+// here they are C. sched_yield is libposix's (Src/user/compat/posix/process.cpp).
 #include <sys/cdefs.h>
 
 _BEGIN_STD_C

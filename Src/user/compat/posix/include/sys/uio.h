@@ -1,6 +1,6 @@
 // QOS: <sys/uio.h> (picolibc has none): reading and writing several
 // buffers in one call, and at a position without moving the file's
-// (libposix, Src/user/posix/vectors.cpp)
+// (libposix, Src/user/compat/posix/vectors.cpp)
 #ifndef QOS_SYS_UIO_H
 #define QOS_SYS_UIO_H
 

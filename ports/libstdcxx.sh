@@ -2,7 +2,7 @@
 # standard library for programs, as static libraries in the sysroot:
 # std::map's and std::set's tree functions, streams and locales
 # (std::stringstream), std::make_shared's pieces, ... Programs keep using
-# gcc's own headers, adjusted for picolibc (Src/user/include,
+# gcc's own headers, adjusted for picolibc (Src/user/runtime/include and Src/user/compat,
 # third_party/libstdc++); this is built for the same configuration: a
 # newlib-like C library, the generic locale, no threads, static. Only the
 # libraries are installed, three of them:
@@ -24,7 +24,7 @@
 # --with-target-subdir: as when built inside a GCC tree, which skips the
 # link tests a newlib build doesn't allow (libbacktrace's fcntl,
 # getexecname, ...), taking known answers. The thread model is "single",
-# as QOS's headers have it (Src/user/include/bits/gthr-default.h): the
+# as QOS's headers have it (Src/user/runtime/include/bits/gthr-default.h): the
 # compiler would say "posix", for the Linux it was built for.
 PORT_VERSION=16.2.0
 PORT_URL=https://ftp.gnu.org/gnu/gcc/gcc-16.2.0/gcc-16.2.0.tar.xz
@@ -64,7 +64,7 @@ configure_libstdcxx() {
 # build_unwinder: libgcc_eh.a from libgcc's sources, without a GCC build
 # tree: the headers GCC's configure would generate are written here
 # (little is needed: no target hooks, no threads), <link.h> is QOS's
-# (Src/user/include). Exceptions are found through PT_GNU_EH_FRAME
+# (Src/user/runtime/include, Src/user/compat). Exceptions are found through PT_GNU_EH_FRAME
 # (dl_iterate_phdr), not by registering each object's tables at start.
 build_unwinder() {
 	mkdir -p unwind/config && cd unwind || return 1
@@ -77,7 +77,9 @@ build_unwinder() {
 	cp "$PORT_SOURCE_DIR/libgcc/unwind-generic.h" config/unwind.h
 	for source in unwind-dw2 unwind-dw2-fde-dip unwind-c; do
 		"$QOS_GCC" $PROGRAM_FLAGS -fexceptions --sysroot="$QOS_SYSROOT" -fbuilding-libgcc -DIN_GCC -DIN_LIBGCC2 \
-			-DUSE_PT_GNU_EH_FRAME -Iconfig -I"$QOS_ROOT/Src/user/include" -I"$PORT_SOURCE_DIR/libgcc" \
+			-DUSE_PT_GNU_EH_FRAME -Iconfig -I"$QOS_ROOT/Src/user/runtime/include" -I"$QOS_ROOT/Src/user/compat/posix/include" \
+			-I"$QOS_ROOT/Src/user/compat/picolibc/include" -I"$QOS_ROOT/Src/user/compat/gnu/include" \
+			-I"$PORT_SOURCE_DIR/libgcc" \
 			-I"$PORT_SOURCE_DIR/libgcc/config" -I"$PORT_SOURCE_DIR/gcc" -I"$PORT_SOURCE_DIR/include" \
 			-c "$PORT_SOURCE_DIR/libgcc/$source.c" -o $source.o || return 1
 	done

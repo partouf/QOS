@@ -1,5 +1,5 @@
 // The heap of a user program: grow_heap (the GROW_HEAP system call, under
-// sbrk in Src/user/posix/process.cpp and so under the C library's malloc).
+// sbrk in Src/user/compat/posix/process.cpp and so under the C library's malloc).
 // operator new and delete: new.cpp.
 #include "qos/runtime/heap.h"
 #include "qos/runtime/system_call.h"

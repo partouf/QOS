@@ -1,6 +1,6 @@
 // QOS: <netdb.h> (Docs/PosixSockets.md): names to addresses and back, with
 // Linux's values and layouts. No DNS yet: numeric addresses and
-// etc/hosts (libposix, Src/user/posix/names.cpp). IPv4 only.
+// etc/hosts (libposix, Src/user/compat/posix/names.cpp). IPv4 only.
 #ifndef QOS_NETDB_H
 #define QOS_NETDB_H
 

@@ -51,7 +51,7 @@ write_if_changed "$TOOLCHAIN/qos.specs" <<EOF
 + %{!m32:-m32} -march=i686 -mtune=i686 -mpreferred-stack-boundary=2 %{!masm=*:-masm=intel} -fno-builtin -fno-asynchronous-unwind-tables %{!fpic:%{!fPIC:%{!shared:-fno-pic}}} %{shared:-fPIC} -fno-stack-protector -fcf-protection=none -fno-ident --param=min-pagesize=0 -ffunction-sections -fdata-sections %{!fno-lto:-flto=auto -ffat-lto-objects} %{!shared:-no-pie} %{!-sysroot=*:--sysroot=$OUTPUT/picolibc} -L$OUTPUT
 
 *cpp:
-+ -U__linux -U__linux__ -U__gnu_linux__ -Ulinux -U__unix -U__unix__ -Uunix -D__QOS__=1 -isystem $ROOT/Src/user/include -isystem $ROOT/third_party/libstdc++ -isystem $ROOT/Src/cpp/include -isystem $ROOT/third_party/fmt/include
++ -U__linux -U__linux__ -U__gnu_linux__ -Ulinux -U__unix -U__unix__ -Uunix -D__QOS__=1 -isystem $ROOT/Src/user/runtime/include -isystem $ROOT/Src/user/compat/posix/include -isystem $ROOT/Src/user/compat/picolibc/include -isystem $ROOT/Src/user/compat/gnu/include -isystem $ROOT/third_party/libstdc++ -isystem $ROOT/Src/cpp/include -isystem $ROOT/third_party/fmt/include
 
 *cc1plus:
 + %{!fexceptions:-fno-exceptions} %{!frtti:-fno-rtti} -fno-threadsafe-statics %{!std=*:-std=c++26}
@@ -149,7 +149,10 @@ EOF
 -fno-builtin
 -ffunction-sections
 -fdata-sections
--isystem $ROOT/Src/user/include
+-isystem $ROOT/Src/user/runtime/include
+-isystem $ROOT/Src/user/compat/posix/include
+-isystem $ROOT/Src/user/compat/picolibc/include
+-isystem $ROOT/Src/user/compat/gnu/include
 -isystem $ROOT/third_party/libstdc++
 -isystem $ROOT/Src/cpp/include
 -isystem $ROOT/third_party/fmt/include

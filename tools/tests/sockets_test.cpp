@@ -1,4 +1,4 @@
-// Host test of libposix's pure socket parts (Src/user/posix:
+// Host test of libposix's pure socket parts (Src/user/compat/posix:
 // socket_addresses, socket_errors; tools/tests/run.sh)
 #include "socket_addresses.h"
 #include "socket_errors.h"

@@ -78,7 +78,7 @@ on every HPET read: usable, but it says nothing about real hardware.
 | generator (`randomness.cpp`) | ChaCha20 (Monocypher's `crypto_chacha20_ietf`), one key under one lock, nonce 0; a request in parts of 4KB, each first replacing the key with its keystream's first 32 bytes (fast key erasure: backtracking resistance) and giving the following blocks |
 | seeding (`randomness.cpp`) | at boot, then after every 1MB of output: BLAKE2b over the old key, the harvest and RDSEED/RDRAND bytes (`Src/cpp/common/cpu_random.cpp`) where the processor has them, whichever there are (a weak source can only add). Every request goes through the generator, on every machine, so QEMU runs the E-350's path. Harvesting (about 18 ms) happens outside the generator's lock, under one of its own |
 | interface (`randomness_module.cpp`, `qos/modules/randomness.h`) | `randomness::fill(span<char>)`: false only if nothing could seed it (no HPET, no RDSEED/RDRAND, or the noise failing its health tests); open to programs |
-| users | `fs`'s `/dev/urandom` and `/dev/random`; libposix's `getentropy` (`Src/user/posix/entropy.cpp`, a file of its own so only programs that call it import the module; they link `-lrandomness` themselves: QOS's C library brings only `channels` and `fs`); `netstack`'s sequence-number secret (the TSC if there is no seed) |
+| users | `fs`'s `/dev/urandom` and `/dev/random`; libposix's `getentropy` (`Src/user/compat/posix/entropy.cpp`, a file of its own so only programs that call it import the module; they link `-lrandomness` themselves: QOS's C library brings only `channels` and `fs`); `netstack`'s sequence-number secret (the TSC if there is no seed) |
 
 ## Health checks (NIST SP 800-90B, simplified)
 

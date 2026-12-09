@@ -187,7 +187,7 @@ Standard &err()
 
 } // namespace qos::runtime::stream
 
-// Called by _exit (Src/user/posix/process.cpp), after the C library has
+// Called by _exit (Src/user/compat/posix/process.cpp), after the C library has
 // flushed its files, so nothing buffered is lost; only the streams that
 // were used
 void qos::runtime::detail::flush_streams()
