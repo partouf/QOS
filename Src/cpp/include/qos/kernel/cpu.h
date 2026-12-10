@@ -15,6 +15,7 @@
 // local APIC at the same address) and looks it up in the table.
 
 #include "qos/qos.h"
+#include "qos/kernel/topology.h"
 #include "qos/modules/programs.h"
 
 #include <cstdint>
@@ -48,6 +49,7 @@ struct Cpu {
 	WorkState work_state;		// APs only
 	bool shared;			// APs only: shared by programs that allow sharing (Docs/Cooperative.md)
 	std::uint64_t halted_cycles;	// TSC cycles spent in halt() (written by the core itself, atomically)
+	topology::Place place;		// where it sits (siblings, caches, core type): read by the core itself as it starts
 	WorkFunction work;
 	void *work_argument;
 };
@@ -137,7 +139,8 @@ QOS_CALL void handle_call();
 // Registers QKernel's module cpus (cpus_module.cpp, qos/modules/cpus.h)
 QOS_CALL bool register_exports();
 
-// One line per core: "CPU 0x01: APIC 0x01, stack top 0xE0005000, running"
+// One line per core: "CPU 0x01: APIC 0x01, stack top 0xE0005000, running,
+// core 0x01 thread 0x00" (and ", P-core" or ", E-core" on a hybrid processor)
 QOS_CALL void print_table();
 
 // "  CPU 01" for the core that calls it, or nothing if it isn't known; the

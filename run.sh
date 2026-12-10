@@ -42,6 +42,9 @@
 # -no-reboot is always set: a triple fault stops QEMU instead of rebooting.
 # QEMU gets SMP processors (default 6, Docs/SMP.md: the boot starts three
 # programs that never end, lua twice and nettermd): SMP=1 ./run.sh for one.
+# SMP_TOPOLOGY gives them a layout (QEMU's -smp keys), e.g.
+# SMP=8 SMP_TOPOLOGY=sockets=1,cores=4,threads=2 for 4 cores with
+# Hyper-Threading (bin/lscpu shows what QOS finds).
 # Boot another image with IMG=path ./run.sh ...
 # FAT=path attaches a FAT16 image as IDE primary slave (ata disk 1), e.g.
 # FAT=Output/fat16.img (tools/make_fat16.sh, Docs/Fat16.md); not with --scratch.
@@ -149,7 +152,7 @@ if [ $usb -eq 1 ]; then
 	fi
 fi
 set -- -serial "file:${serial:-serial.log}" "$@"
-set -- -enable-kvm -cpu "${CPU:-host}" -no-reboot -smp "$SMP" "$@"
+set -- -enable-kvm -cpu "${CPU:-host}" -no-reboot -smp "$SMP${SMP_TOPOLOGY:+,$SMP_TOPOLOGY}" "$@"
 
 if [ $gdb -eq 1 ]; then
 	set -- "$@" -S -gdb tcp::1234

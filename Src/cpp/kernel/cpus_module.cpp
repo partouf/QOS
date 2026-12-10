@@ -11,6 +11,12 @@
 
 namespace cpus::detail {
 
+// The kernel's enums and the interface's go value for value
+static_assert(static_cast<int>(qos::topology::CoreType::OTHER) == static_cast<int>(cpus::CoreType::OTHER)
+	&& static_cast<int>(qos::topology::CoreType::EFFICIENCY) == static_cast<int>(cpus::CoreType::EFFICIENCY));
+static_assert(static_cast<int>(qos::topology::Source::AMD_LEGACY) == static_cast<int>(cpus::TopologySource::AMD_LEGACY)
+	&& static_cast<int>(qos::topology::Source::LEAF_0B) == static_cast<int>(cpus::TopologySource::LEAF_0B));
+
 // A module's function and its argument, for cpu::run_on_all; on the
 // caller's stack, which every processor can reach (the kernel area)
 struct ModuleCall {
@@ -51,6 +57,19 @@ bool cpus::usage(const std::uint32_t cpu, const std::span<char> out)
 	return true;
 }
 
+bool cpus::topology(const std::uint32_t cpu, const std::span<char> out)
+{
+	if (out.size() != sizeof(Topology) || cpu >= qos::cpu::count()) {
+		return false;
+	}
+	const auto &place = qos::cpu::get(cpu).place;
+	const Topology topology{place.apic_id, place.package_id(), place.core_id(), place.thread(), place.l2_id(),
+		place.l3_id(), static_cast<CoreType>(place.core_type), static_cast<TopologySource>(place.source),
+		place.l2_shift != qos::topology::UNKNOWN_SHIFT, place.l3_shift != qos::topology::UNKNOWN_SHIFT};
+	memcpy(out.data(), &topology, sizeof(topology));
+	return true;
+}
+
 bool cpus::is_shared(const std::uint32_t cpu)
 {
 	return qos::cpu::is_shared(cpu);
@@ -67,6 +86,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<cpus::count>("count"),
 	qos::module_api::export_function<cpus::is_shared>("is_shared"),
 	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>)>(cpus::usage)>("usage"),
+	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>)>(cpus::topology)>("topology"),
 	qos::module_api::export_function<cpus::run_on_all>("run_on_all", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<cpus::share>("share", qos::module_api::MODULES_ONLY),
 };

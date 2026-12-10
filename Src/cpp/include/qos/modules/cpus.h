@@ -4,7 +4,7 @@
 // up every one of them (the module perf: each core has its own counters and
 // its own CR4), and which processors are shared by programs
 // (Docs/Cooperative.md). Plain C++: it needs nothing from QOS. count(),
-// is_shared() and usage() are open to programs too, the rest is for
+// is_shared(), usage() and topology() are open to programs too, the rest is for
 // modules only;
 // link against Output/libcpus.so (a program: target_link_libraries(NAME
 // PRIVATE cpus)).
@@ -39,6 +39,51 @@ static_assert(sizeof(Usage) == 16);
 [[nodiscard]] inline bool usage(const std::uint32_t cpu, Usage &usage)
 {
 	return cpus::usage(cpu, std::span<char>{reinterpret_cast<char *>(&usage), sizeof(usage)});
+}
+
+// Where a processor sits in the machine (Docs/Threads.md, choice 8), read
+// from its own CPUID as it started: cpus::topology(cpu, out) fills a
+// Topology (out exactly sizeof(Topology) bytes); false past count() - 1.
+// Processors with the same core are SMT siblings (Hyper-Threading: they
+// share one core's execution units and its L1 and L2); the same l2 or l3:
+// they share that cache; the same package: one chip. The IDs are only for
+// comparing: they needn't count from 0 or be consecutive. Open to programs
+// (bin/lscpu). Call the overload below.
+constexpr std::uint32_t TOPOLOGY_NONE = 0xFFFFFFFF;	// l2/l3: none, or not known (cache_known says which)
+
+enum class CoreType : std::uint8_t {
+	ONE_KIND,	// not a hybrid processor: every core alike
+	PERFORMANCE,	// a P-core
+	EFFICIENCY,	// an E-core
+	OTHER,		// hybrid, of a type QOS doesn't know
+};
+
+enum class TopologySource : std::uint8_t {
+	NONE,		// nothing known (no CPUID)
+	LEAF_1F,	// CPUID leaf 0x1F
+	LEAF_0B,	// CPUID leaf 0x0B
+	INTEL_LEGACY,	// CPUID leaves 1 and 4
+	AMD_LEGACY,	// CPUID leaves 0x80000008 and 0x8000001E
+};
+
+struct Topology {
+	std::uint32_t apic_id;		// its APIC ID, as its CPUID gives it
+	std::uint32_t package;
+	std::uint32_t core;
+	std::uint32_t thread;		// its number within its core: 0, 1, ...
+	std::uint32_t l2;		// TOPOLOGY_NONE: no L2, or sharing not known
+	std::uint32_t l3;
+	CoreType core_type;
+	TopologySource source;
+	std::uint8_t l2_known;		// 1: l2 is an ID or (TOPOLOGY_NONE) there is none; 0: not known
+	std::uint8_t l3_known;
+};
+static_assert(sizeof(Topology) == 28);
+[[nodiscard]] bool topology(std::uint32_t cpu, std::span<char> out);
+
+[[nodiscard]] inline bool topology(const std::uint32_t cpu, Topology &topology)
+{
+	return cpus::topology(cpu, std::span<char>{reinterpret_cast<char *>(&topology), sizeof(topology)});
 }
 
 // cpus::run_on_all(function, argument) -> how many processors ran

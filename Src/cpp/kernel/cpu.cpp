@@ -35,6 +35,23 @@ std::string_view state_name(const State state)
 	return "?"sv;
 }
 
+// ", P-core", ", E-core" or nothing for a processor with one kind of core
+std::string_view core_type_name(const topology::CoreType type)
+{
+	using namespace std::literals;
+	switch (type) {
+	case topology::CoreType::ONE_KIND:
+		return ""sv;
+	case topology::CoreType::PERFORMANCE:
+		return ", P-core"sv;
+	case topology::CoreType::EFFICIENCY:
+		return ", E-core"sv;
+	case topology::CoreType::OTHER:
+		return ", core type unknown"sv;
+	}
+	return ""sv;
+}
+
 // run_on_all: one call at a time
 constexpr std::uint32_t CALL_WAIT_POLLS = 200000000;	// pauses: well over a second
 SpinLock call_lock;
@@ -272,7 +289,15 @@ QOS_CALL void print_table()
 		vga_print(", stack top 0x"sv);
 		vga_printhex(entry.stack_top, 8);
 		vga_print(", "sv);
-		vga_println(state_name(entry.state));
+		vga_print(state_name(entry.state));
+		if (entry.state == State::RUNNING) {
+			vga_print(", core 0x"sv);
+			vga_printhex(entry.place.core_id(), 2);
+			vga_print(" thread 0x"sv);
+			vga_printhex(entry.place.thread(), 2);
+			vga_print(core_type_name(entry.place.core_type));
+		}
+		vga_putchar('\n');
 	}
 }
 
