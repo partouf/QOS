@@ -257,6 +257,12 @@ std::uint32_t run_call(const std::uint32_t request_pointer, const std::uint32_t 
 		&& copy_from_caller(request.out, request.out_length, run_texts.streams[1], streams[1])
 		&& copy_from_caller(request.err, request.err_length, run_texts.streams[2], streams[2]);
 	const auto arguments = unpack_arguments(packed_arguments);
+	if (copied && arguments.empty() && !packed_arguments.empty() && packed_arguments.back() == '\0') {
+		return static_cast<std::uint32_t>(Result::ARGUMENTS_TOO_BIG);	// more than qos::arguments::MAX_COUNT
+	}
+	if (request.arguments_length > qos::run::MAX_ARGUMENTS) {
+		return static_cast<std::uint32_t>(Result::ARGUMENTS_TOO_BIG);
+	}
 	if (!copied || path.empty() || (arguments.empty() && !packed_arguments.empty())
 		|| request.sharing > qos::run::Sharing::ONLY || (request.flags & ~qos::run::APPEND) != 0
 		|| (request.group != qos::run::CALLERS_GROUP && (request.group < caller->group || request.group > ::programs::GROUP_LOWEST))

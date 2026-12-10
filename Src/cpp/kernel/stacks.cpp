@@ -9,13 +9,27 @@
 // Internal to this file
 namespace qos::stacks::detail {
 
-std::uintptr_t next_slot = AREA_START;	// constant-initialised: no constructor
-constinit SpinLock slot_lock;	// for next_slot: a slot is reserved under it, mapped after
+struct FreedSlot {
+	std::uintptr_t guard;	// 0: none
+	std::uint32_t pages;
+};
 
-// Reserve the slot for a stack of pages; its guard page, or 0 if the area is full
+std::uintptr_t next_slot = AREA_START;	// constant-initialised: no constructor
+constinit FreedSlot freed[FREED_SLOTS] = {};	// slots of freed stacks, unmapped
+constinit SpinLock slot_lock;	// for next_slot and freed: a slot is reserved under it, mapped after
+
+// Reserve the slot for a stack of pages: a freed one of that size first, else
+// a new one; its guard page, or 0 if the area is full
 std::uintptr_t reserve_slot(const std::uint32_t pages)
 {
 	const SpinLock::Hold hold{slot_lock};
+	for (auto &slot : freed) {
+		if (slot.guard != 0 && slot.pages == pages) {
+			const std::uintptr_t guard = slot.guard;
+			slot = FreedSlot{};
+			return guard;
+		}
+	}
 	const std::uintptr_t guard = next_slot;
 	const std::uintptr_t bottom = guard + paging::PAGE_SIZE;
 	if (pages == 0 || bottom > AREA_END || pages > (AREA_END - bottom) / paging::PAGE_SIZE) {
@@ -25,12 +39,33 @@ std::uintptr_t reserve_slot(const std::uint32_t pages)
 	return guard;
 }
 
-// Give a slot back if it is still the last one reserved (else it stays unused)
+// Give an unmapped slot back: the end of the area if it is the last one
+// reserved, else kept for reuse (unused if there is no room to keep it)
 void return_slot(const std::uintptr_t guard, const std::uint32_t pages)
 {
 	const SpinLock::Hold hold{slot_lock};
 	if (next_slot == guard + paging::PAGE_SIZE + pages * paging::PAGE_SIZE) {
 		next_slot = guard;
+		return;
+	}
+	for (auto &slot : freed) {
+		if (slot.guard == 0) {
+			slot = FreedSlot{guard, pages};
+			return;
+		}
+	}
+}
+
+// Unmap pages from bottom and give their frames back
+void unmap_pages(const std::uintptr_t bottom, const std::uint32_t pages)
+{
+	for (std::uint32_t i = 0; i < pages; ++i) {
+		const std::uintptr_t page = bottom + i * paging::PAGE_SIZE;
+		std::uintptr_t frame = 0;
+		if (paging::translate(page, frame)) {
+			paging::unmap(page);
+			frames::free(frame);
+		}
 	}
 }
 
@@ -54,7 +89,7 @@ QOS_CALL bool allocate(const std::uint32_t pages, Stack &stack)
 			if (frame != 0) {
 				frames::free(frame);
 			}
-			free(Stack{bottom, bottom + i * paging::PAGE_SIZE, i});	// undo the pages mapped so far
+			unmap_pages(bottom, i);	// undo the pages mapped so far
 			return_slot(guard, pages);
 			return false;
 		}
@@ -66,14 +101,11 @@ QOS_CALL bool allocate(const std::uint32_t pages, Stack &stack)
 
 QOS_CALL void free(const Stack &stack)
 {
-	for (std::uint32_t i = 0; i < stack.pages; ++i) {
-		const std::uintptr_t page = stack.bottom + i * paging::PAGE_SIZE;
-		std::uintptr_t frame = 0;
-		if (paging::translate(page, frame)) {
-			paging::unmap(page);
-			frames::free(frame);
-		}
+	if (stack.pages == 0) {
+		return;
 	}
+	unmap_pages(stack.bottom, stack.pages);
+	return_slot(stack.bottom - paging::PAGE_SIZE, stack.pages);
 }
 
 QOS_CALL void call_on_stack(const std::uintptr_t top, void (*function)())

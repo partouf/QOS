@@ -11,8 +11,12 @@
 // stack, so it faults again (#DF) and the machine resets. Reporting a
 // stack overflow needs #DF to run on a stack of its own (task gate + TSS).
 //
-// Slots are handed out in order and not reused yet: free() returns the
-// frames, not the address space.
+// Slots are handed out in order; free() returns the frames and keeps the
+// slot for the next stack of the same size (up to FREED_SLOTS of them, the
+// rest stay unused). A slot is only reused once its old pages are unmapped
+// here; a processor that ran on the old stack must reload CR3 before it
+// touches the slot again (QKernel uses no global pages: the shared cores'
+// scheduler does, for every task it switches to).
 
 #include "qos/qos.h"
 #include "qos/kernel/paging.h"
@@ -24,6 +28,8 @@ namespace qos::stacks {
 // In the kernel area, which every address space shares (qos/kernel/paging.h)
 constexpr std::uintptr_t AREA_START = paging::KERNEL_AREA_START;
 constexpr std::uintptr_t AREA_END = paging::MODULE_AREA_START;
+
+constexpr std::uint32_t FREED_SLOTS = 64;
 
 struct Stack {
 	std::uintptr_t bottom;	// lowest address of the stack (the guard page is just below)

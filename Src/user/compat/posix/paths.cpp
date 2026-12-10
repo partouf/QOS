@@ -69,6 +69,9 @@ std::string fs_path(const std::string_view path)
 int why_not_made(const std::string_view path)
 {
 	const auto directory = detail::directory_of(path);
+	if (directory.empty()) {
+		return EACCES;	// the root holds only the core files and the directories
+	}
 	fs::Entry entry;
 	if (!fs::status(directory, entry) || entry.type != fs::Type::DIRECTORY) {
 		return ENOENT;

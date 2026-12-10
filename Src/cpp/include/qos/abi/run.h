@@ -67,7 +67,7 @@ enum class Result : std::uint32_t {
 	NO_FILE,		// no such program file
 	NOT_EXECUTABLE,
 	NOT_A_PROGRAM,		// not a valid program (or no memory to load it)
-	ARGUMENTS_TOO_BIG,	// with the name more than fits on its stack
+	ARGUMENTS_TOO_BIG,	// with the name more than fits on its stack, more than MAX_ARGUMENTS bytes or more than qos::arguments::MAX_COUNT
 	READ_FAILED,		// the file couldn't be read
 	NO_LIBRARY,		// a shared library it needs isn't there
 	UNRESOLVED_IMPORT,	// an import no module exports
