@@ -17,7 +17,6 @@ constexpr std::uint32_t BASE_STACK_PAGES = 2;
 constexpr std::uint32_t KERNEL_STACK_PAGES = 4;	// as usermode's
 constexpr std::uint32_t NONE = 0xFFFFFFFF;
 constexpr std::uint32_t FIRST_EFLAGS = 0x2;	// bit 1 is always 1; interrupts off
-constexpr std::uint32_t X87_STATE_BYTES = 108;	// fnsave's
 
 enum class TaskState : std::uint8_t {
 	FREE,

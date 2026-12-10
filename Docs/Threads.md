@@ -1,8 +1,35 @@
 # Threads in programs: design options
 
-Status: a draft. Nothing is built and nothing is decided. This document lists
-what QOS has now, what threads would need, and the choices with what each
-one costs. It doesn't recommend any of them.
+Status: a draft. Only the entry point is built: QKernel's module `threads`
+(`qos/modules/threads.h`), whose `threads::start` starts nothing yet; a
+module call, so it runs on the caller's core. Only the placement is
+decided (below). This document lists what QOS has now, what threads would
+need, and the choices with what each one costs.
+
+## Decided: placement
+
+`threads::start` asks three questions about the new thread, and the kernel
+turns the answers into a place (the program never names a processor). Zero
+is always the least demanding answer:
+
+- **How intensive its work is** (`Work`): `LIGHT` (mostly waits: a shared
+  core is enough) or `HEAVY` (computes: wants a core of its own).
+- **How often it refers to memory it shares with the main thread**
+  (`SharedMemory`): `RARELY` (another core, ideally away from the main
+  thread's caches) or `OFTEN` (near it: an SMT sibling, else a core in the
+  same L2/L3 group, from `cpus::topology`).
+- **What to do when that can't be met now** (`IfUnmet`): `START_ANYWAY`
+  (start now, wherever there's room), `WAIT` (until it can be met) or
+  `FAIL` (`threads::FAILED`).
+
+| | `RARELY` | `OFTEN` |
+|---|---|---|
+| `LIGHT` | a task on a shared core | a task on the main thread's own core (no other core touches its data) |
+| `HEAVY` | a free core away from the main thread's caches | a free core: the main thread's sibling, else one in the same cache group |
+
+`WAIT` can wait forever: when the main thread waits for its `HEAVY`
+thread while it holds the only free core (the E-350 has one AP), the thread
+never starts.
 
 ## What QOS has now
 

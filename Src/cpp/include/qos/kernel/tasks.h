@@ -19,6 +19,7 @@
 namespace qos::tasks {
 
 constexpr std::uint32_t MAX_TASKS = 8;	// per shared core
+constexpr std::uint32_t X87_STATE_BYTES = 108;	// what fnsave saves of a task's (or thread's) x87 state
 
 // The scheduler of a shared core (a cpu::WorkFunction: cpu::share hands it
 // to the AP, argument its Cpu); never returns

@@ -32,6 +32,7 @@
 #include "qos/kernel/program.h"
 #include "qos/kernel/randomness.h"
 #include "qos/kernel/symbols.h"
+#include "qos/kernel/threads.h"
 #include "qos/abi/syscall.h"
 #include "qos/uart.h"
 #include "qos/memory.h"
@@ -438,6 +439,9 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	}
 	if (!qos::keyboard::register_exports()) {
 		vga_println("keyboard: exports not registered"sv);
+	}
+	if (!qos::threads::register_exports()) {
+		vga_println("threads: exports not registered"sv);
 	}
 	install_modules();
 	qos::screen::attach_terminals();	// the module channels' terminals take the screen

@@ -276,7 +276,7 @@ sectors() {
 
 # The QKernel part: link it, then the import libraries of its own modules
 # (events, debug, programs, modules, acpi, memory, uptime, cpus,
-# randomness and keyboard) from its objects
+# randomness, keyboard and threads) from its objects
 build_kernel() {
 	$NASM $INC Src/Root/ap_start.asm -o Output/ap_start.bin	# embedded by qkernel.asm
 	link_program qkernel Src/Root/qkernel.asm Src/Root/qkernel.ld Src/cpp/common Src/cpp/kernel
@@ -286,7 +286,7 @@ build_kernel() {
 		import_library "$kernel_module" $kernel_objs
 	done
 }
-KERNEL_MODULES="events debug programs modules acpi memory uptime cpus randomness keyboard"
+KERNEL_MODULES="events debug programs modules acpi memory uptime cpus randomness keyboard threads"
 
 # The modules (Src/modules/NAME, file mods/NAME), in build order: a module
 # after those whose import libraries it links against. To add one: a case
