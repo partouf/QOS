@@ -48,7 +48,7 @@ std::uint32_t startup::run()
 	programs::run(programs::IfNoFreeCore::WAIT, "bin/ftasklist"sv, {}, {.terminal = 7, .sharing = programs::Sharing::ALLOWED});
 	// each on a terminal of its own (QKernel's lines stay on terminal 0)
 	programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/motd"sv, {}, {.terminal = 1});
-	programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/ls"sv, {}, {.terminal = 2});
+	programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/ls"sv, {"-lR"sv, "/"sv}, {.terminal = 2});	// the whole disk
 	programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/typing"sv, {}, {.terminal = 3});	// waits up to 30 s for a key there
 	programs::run(programs::IfNoFreeCore::WAIT, "bin/lspci"sv, {}, {.terminal = 5});	// a processor once motd or ls is done
 	// the shell, shown (Lua is bin/lua from it, and on terminal 6); a

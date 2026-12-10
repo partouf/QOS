@@ -1,1 +1,1 @@
-add_executable(ls ls.cpp)
+add_executable(ls ls.cpp listing.cpp options.cpp output.cpp)

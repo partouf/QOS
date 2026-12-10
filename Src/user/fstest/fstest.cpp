@@ -20,6 +20,10 @@ using namespace std::literals;
 
 namespace fstest::detail {
 
+// etc/motd.txt's size at the start (bin/motd's counter line makes it vary):
+// the file stays as it was while the others change
+std::uint32_t motd_size = 0;
+
 constexpr std::string_view PATH = "etc/fstest.dat";
 constexpr std::uint32_t SECTORS_SIZE = 1024;	// the 2 sectors it has at first
 constexpr std::uint32_t MAX_SIZE = 70030;	// the largest the test makes it
@@ -143,7 +147,7 @@ void test_create_remove()
 	check("remove it again: refused"sv, !fs::remove("etc/new.txt"sv));
 	check("remove a core file: refused"sv, !fs::remove("QKernel"sv) && fs::exists("QKernel"sv));
 	check("remove a directory: refused"sv, !fs::remove("bin"sv) && fs::exists("bin/ls"sv));
-	check("the files after it in etc still there"sv, fs::size("etc/motd.txt"sv) == 152 && fs::size("etc/primes4.txt"sv) == 1);
+	check("the files after it in etc still there"sv, fs::size("etc/motd.txt"sv) == motd_size && fs::size("etc/primes4.txt"sv) == 1);
 	check("remove twelve_chars"sv, fs::remove("twelve_chars"sv));
 }
 
@@ -170,7 +174,7 @@ void test_rename()
 		&& fs::exists("bin/ls"sv));
 	check("13 characters: refused"sv, !fs::rename("etc/target.txt"sv, "etc/thirteen_char"sv));
 	check("a missing directory: refused"sv, !fs::rename("etc/target.txt"sv, "none/x"sv));
-	check("remove it"sv, fs::remove("etc/target.txt"sv) && fs::size("etc/motd.txt"sv) == 152);
+	check("remove it"sv, fs::remove("etc/target.txt"sv) && fs::size("etc/motd.txt"sv) == motd_size);
 }
 
 } // namespace fstest::detail
@@ -179,6 +183,7 @@ using namespace fstest::detail;
 
 int main()
 {
+	fstest::detail::motd_size = fs::size("etc/motd.txt"sv);
 	// The file as compile.sh put it there
 	for (std::uint32_t line = 0; line < 30; ++line) {
 		const char text[] = {'f', 's', 't', 'e', 's', 't', ' ', 'd', 'a', 't', 'a', ' ', 'l', 'i', 'n', 'e', ' ',
@@ -210,7 +215,7 @@ int main()
 	check("directory refused"sv, fs::write("bin"sv, 0, std::span<const char>{"x", 1}) == fs::NO_SIZE);
 	check("missing file refused"sv, fs::write("etc/none"sv, 0, std::span<const char>{"x", 1}) == fs::NO_SIZE);
 	check("missing directory refused"sv, fs::write("none/x"sv, 0, std::span<const char>{"x", 1}) == fs::NO_SIZE);
-	check("other files unchanged"sv, fs::size("etc/motd.txt"sv) == 152);
+	check("other files unchanged"sv, fs::size("etc/motd.txt"sv) == motd_size);
 
 	test_create_remove();
 	test_rename();

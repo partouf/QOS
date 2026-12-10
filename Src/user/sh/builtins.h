@@ -22,6 +22,7 @@ struct Result {
 struct Builtin {
 	std::string_view name;
 	Result (*run)(std::span<const std::string_view> arguments);
+	std::string_view usage;	// for help
 };
 
 // The builtin called name, nullptr if there is none

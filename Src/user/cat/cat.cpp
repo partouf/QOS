@@ -1,12 +1,14 @@
 // cat: copy to the standard output what it reads: without arguments the
 // standard input (qos::runtime::stream::in(), channel IN, which the starter leads to
 // a file: run_program("bin/cat"sv, {}, {.in = "etc/motd.txt"sv}); without
-// that it gives nothing), with arguments those files, one after another
+// that it gives nothing), with arguments those files (taken from the
+// working directory, qos/runtime/paths.h), one after another
 // ("cat: no such file X" on the standard error for a missing one). An
 // executable file (fs::EXECUTABLE: a program) isn't shown, for now: "cat:
 // X is a program". Exits with 0, or 1 if a file doesn't exist or is a
 // program.
 #include "qos/modules/fs.h"
+#include "qos/runtime/paths.h"
 #include "qos/runtime/print.h"
 #include "qos/runtime/program.h"
 
@@ -29,7 +31,8 @@ void copy(qos::runtime::stream::Stream &source)
 bool is_program(const std::string_view path)
 {
 	fs::Entry entry;
-	return fs::status(path, entry) && entry.type == fs::Type::REGULAR && (entry.flags & fs::EXECUTABLE) != 0;
+	return fs::status(qos::runtime::paths::fs_path(path), entry) && entry.type == fs::Type::REGULAR
+		&& (entry.flags & fs::EXECUTABLE) != 0;
 }
 
 } // namespace cat::detail

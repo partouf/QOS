@@ -18,8 +18,8 @@ struct Result {
 // a program's streams to another program yet (no pipes), so the files are
 // the way: etc/sshd_in, etc/sshd_out and etc/sshd_err, made anew for each
 // command and removed after it (sshd serves one command at a time). The
-// command gets no input; status 127 with a message in err if sh didn't
-// start.
+// command gets no input and starts in the root directory; status 127
+// with a message in err if sh didn't start.
 Result run(std::string_view command);
 
 } // namespace sshd::commands

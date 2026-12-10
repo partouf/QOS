@@ -35,6 +35,13 @@ std::string_view variable_at(const std::string_view command, const std::size_t a
 	return command.substr(start, stop - start);
 }
 
+// What a backslash in front makes a plain character: a double quote, a '$'
+// and the characters of ';', "&&" and "||"
+bool is_escapable(const char c)
+{
+	return c == '"' || c == '$' || c == ';' || c == '&' || c == '|';
+}
+
 } // namespace sh::words::detail
 
 namespace sh::words {
@@ -50,6 +57,55 @@ std::string_view trimmed(std::string_view text)
 	return text.substr(0, text.find_last_not_of(BLANKS) + 1);
 }
 
+bool split_list(const std::string_view line, std::vector<ListedCommand> &commands, std::string &error)
+{
+	commands.clear();
+	auto connector = Connector::FIRST;
+	std::size_t start = 0;
+	bool quoted = false;
+	// The command from start to end, joined by connector; false if it is empty
+	const auto add = [&](const std::size_t end, const std::string_view next) {
+		const auto text = trimmed(line.substr(start, end - start));
+		if (text.empty()) {
+			error = "a command is missing before '" + std::string{next} + "'";
+			return false;
+		}
+		commands.push_back(ListedCommand{connector, text});
+		return true;
+	};
+	for (std::size_t i = 0; i < line.size(); ++i) {
+		const char c = line[i];
+		if (c == '\\' && i + 1 < line.size()) {
+			++i;	// what follows a backslash separates nothing
+		} else if (c == '"') {
+			quoted = !quoted;
+		} else if (!quoted && (c == ';' || ((c == '&' || c == '|') && i + 1 < line.size() && line[i + 1] == c))) {
+			const auto next = c == ';' ? Connector::ALWAYS : c == '&' ? Connector::IF_SUCCEEDED : Connector::IF_FAILED;
+			const std::string_view symbol = c == ';' ? ";" : c == '&' ? "&&" : "||";
+			if (!add(i, symbol)) {
+				return false;
+			}
+			connector = next;
+			i += symbol.size() - 1;
+			start = i + 1;
+		}
+	}
+	if (quoted) {
+		error = "a double quote isn't closed";
+		return false;
+	}
+	const auto rest = trimmed(line.substr(start));
+	if (rest.empty()) {
+		if (connector == Connector::IF_SUCCEEDED || connector == Connector::IF_FAILED) {
+			error = "a command is missing at the end";
+			return false;
+		}
+		return true;	// a ';' at the end
+	}
+	commands.push_back(ListedCommand{connector, rest});
+	return true;
+}
+
 bool split(const std::string_view command, std::vector<std::string> &words, const Lookup lookup)
 {
 	words.clear();
@@ -58,7 +114,7 @@ bool split(const std::string_view command, std::vector<std::string> &words, cons
 	bool quoted = false;
 	for (std::size_t i = 0; i < command.size(); ++i) {
 		const char c = command[i];
-		if (c == '\\' && i + 1 < command.size() && (command[i + 1] == '"' || command[i + 1] == '$')) {
+		if (c == '\\' && i + 1 < command.size() && detail::is_escapable(command[i + 1])) {
 			word.push_back(command[i + 1]);
 			in_word = true;
 			++i;

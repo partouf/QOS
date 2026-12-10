@@ -6,15 +6,11 @@
 
 namespace qos::posix::paths {
 
-// The working directory: the environment group's (module userenv,
-// qos::runtime::userenv_group()), shared with the program's starter and
-// the programs it starts; "/" if the program has no group
+// The working directory (qos::runtime::paths::working_directory)
 std::string working_directory();
 
-// A POSIX path as fs takes it: a relative one from the working directory,
-// "." and ".." worked out ("a/./b/../c" is "a/c"; ".." of the root is the
-// root), without leading, trailing or doubled '/'s ("/etc/" is "etc", the
-// root ""). The first call mounts the layers every POSIX program gets
+// A POSIX path as fs takes it (qos::runtime::paths::fs_path: from the
+// working directory, "." and ".." worked out). The first call mounts the layers every POSIX program gets
 // (Docs/FsLayers.md): tmp in memory, proc (the program: proc/self/exe),
 // dev (devices: null, zero, urandom, random).
 std::string fs_path(std::string_view path);

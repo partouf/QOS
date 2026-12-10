@@ -6,12 +6,15 @@
 #include "qos/runtime/stream.h"
 
 #include <errno.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/utsname.h>
 #include <unistd.h>
 
 #include <array>
 #include <string>
+#include <utility>
 
 namespace sh::builtins::detail {
 
@@ -102,12 +105,94 @@ Result which(const std::span<const std::string_view> arguments)
 	return done(result);
 }
 
+// pwd: the working directory
+Result pwd(const std::span<const std::string_view> arguments)
+{
+	if (!arguments.empty()) {
+		qos::runtime::println(qos::runtime::stream::err(), "sh: pwd: no arguments");
+		return done(status::USAGE);
+	}
+	char buffer[PATH_MAX];
+	if (getcwd(buffer, sizeof buffer) == nullptr) {
+		qos::runtime::println(qos::runtime::stream::err(), "sh: pwd: {}", strerror(errno));
+		return done(status::FAILURE);
+	}
+	qos::runtime::println("{}", std::string_view{buffer});
+	return done(status::SUCCESS);
+}
+
+// uname [-amnrsv]: the system's names (libposix's uname): without an
+// option or with -s its name, -n the host's name (etc/hostname), -r its
+// release, -v its version, -m the machine, -a all of them
+Result uname(const std::span<const std::string_view> arguments)
+{
+	struct utsname names;
+	if (::uname(&names) != 0) {
+		qos::runtime::println(qos::runtime::stream::err(), "sh: uname: {}", strerror(errno));
+		return done(status::FAILURE);
+	}
+	std::string wanted;	// the letters asked for, in uname's order
+	for (const auto argument : arguments) {
+		if (argument.size() < 2 || argument.front() != '-'
+			|| argument.substr(1).find_first_not_of("amnrsv") != std::string_view::npos) {
+			qos::runtime::println(qos::runtime::stream::err(), "sh: uname: usage: uname [-amnrsv]");
+			return done(status::USAGE);
+		}
+		wanted += argument.substr(1);
+	}
+	const bool all = wanted.find('a') != std::string::npos;
+	const auto is_asked = [&](const char letter) { return all || wanted.find(letter) != std::string::npos; };
+	const std::pair<char, const char *> fields[] = {
+		{'s', names.sysname}, {'n', names.nodename}, {'r', names.release}, {'v', names.version}, {'m', names.machine}};
+	std::string line;
+	for (const auto &[letter, text] : fields) {
+		if (is_asked(letter) || (wanted.empty() && letter == 's')) {
+			if (!line.empty()) {
+				line += ' ';
+			}
+			line += text;
+		}
+	}
+	qos::runtime::println("{}", line);
+	return done(status::SUCCESS);
+}
+
+// true, false: nothing, with status 0 or 1 (for "&&" and "||")
+Result succeed(std::span<const std::string_view>)
+{
+	return done(status::SUCCESS);
+}
+
+Result fail(std::span<const std::string_view>)
+{
+	return done(status::FAILURE);
+}
+
+Result help(std::span<const std::string_view> arguments);
+
 constexpr std::array BUILTINS{
-	Builtin{"cd", cd},
-	Builtin{"command", command},
-	Builtin{"exit", exit},
-	Builtin{"which", which},
+	Builtin{"cd", cd, "cd [DIRECTORY]: change the working directory ($HOME, or /, without one)"},
+	Builtin{"command", command, "command -v NAME...: what the shell would run for each name"},
+	Builtin{"exit", exit, "exit [N]: end the shell with N (without it, $?)"},
+	Builtin{"false", fail, "false: nothing, status 1"},
+	Builtin{"help", help, "help: these lines"},
+	Builtin{"pwd", pwd, "pwd: the working directory"},
+	Builtin{"true", succeed, "true: nothing, status 0"},
+	Builtin{"uname", uname, "uname [-amnrsv]: the system's names"},
+	Builtin{"which", which, "which PROGRAM...: where each program is"},
 };
+
+// help: the builtins, and how a line is put together
+Result help(const std::span<const std::string_view>)
+{
+	qos::runtime::println("sh, the QOS shell. A line is commands separated by ';', '&&' (only if the last succeeded)");
+	qos::runtime::println("and '||' (only if it failed). Words are split at blanks; \"quoted words\" stay one; $NAME,");
+	qos::runtime::println("${{NAME}}, $? and $PWD are replaced. A name without '/' is looked for in $PATH. Builtins:");
+	for (const auto &builtin : BUILTINS) {
+		qos::runtime::println("  {}", builtin.usage);
+	}
+	return done(status::SUCCESS);
+}
 
 } // namespace sh::builtins::detail
 

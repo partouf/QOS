@@ -1,6 +1,8 @@
 // QOS's <filesystem> (Src/user/runtime/include/filesystem): what the header only
-// declares, on top of the module fs (qos/modules/fs.h)
+// declares, on top of the module fs (qos/modules/fs.h). Paths are taken from
+// the working directory (qos/runtime/paths.h).
 #include "qos/modules/fs.h"
+#include "qos/runtime/paths.h"
 
 #include <compare>
 #include <cstddef>
@@ -26,7 +28,7 @@ namespace std::filesystem {
 file_status status(const path &p)
 {
 	::fs::Entry entry;
-	if (!::fs::status(p.native(), entry)) {
+	if (!::fs::status(::qos::runtime::paths::fs_path(p.native()), entry)) {
 		return file_status{file_type::not_found};
 	}
 	switch (entry.type) {
@@ -44,7 +46,7 @@ file_status status(const path &p)
 
 bool exists(const path &p)
 {
-	return ::fs::exists(p.native());
+	return ::fs::exists(::qos::runtime::paths::fs_path(p.native()));
 }
 
 bool is_regular_file(const path &p)
@@ -59,7 +61,7 @@ bool is_directory(const path &p)
 
 std::uintmax_t file_size(const path &p)
 {
-	const auto size = ::fs::size(p.native());
+	const auto size = ::fs::size(::qos::runtime::paths::fs_path(p.native()));
 	return size == ::fs::NO_SIZE ? static_cast<std::uintmax_t>(-1) : size;
 }
 
@@ -202,7 +204,7 @@ void directory_iterator::fetch_entry()
 		path_text_[prefix++] = '/';
 	}
 	::fs::Entry entry;
-	if (!::fs::entry(directory_, index_, entry) || entry.name_length > sizeof(entry.name)
+	if (!::fs::entry(::qos::runtime::paths::fs_path(directory_), index_, entry) || entry.name_length > sizeof(entry.name)
 		|| entry.name_length > MAX_PATH - prefix) {
 		become_end();	// the end (or a name too long)
 		return;

@@ -1,6 +1,7 @@
 // Streams for user programs (see qos/runtime/stream.h)
 #include "qos/abi/syscall.h"
 #include "qos/runtime/stream.h"
+#include "qos/runtime/paths.h"
 #include "qos/modules/channels.h"
 #include "qos/modules/fs.h"
 #include "qos/runtime/program.h"
@@ -94,11 +95,12 @@ bool Stream::flush()
 
 File::File(const std::string_view path, const Mode mode) : Stream{Buffering::FULL}, mode_{mode}
 {
-	if (path.size() > MAX_PATH) {
+	const auto resolved = paths::fs_path(path);	// from the working directory
+	if (resolved.size() > MAX_PATH) {
 		return;
 	}
-	memcpy(path_, path.data(), path.size());
-	path_length_ = static_cast<std::uint32_t>(path.size());
+	memcpy(path_, resolved.data(), resolved.size());
+	path_length_ = static_cast<std::uint32_t>(resolved.size());
 	const auto size = fs::size(std::string_view{path_, path_length_});
 	open_ = size != fs::NO_SIZE;
 	offset_ = open_ && mode == Mode::APPEND ? size : 0;

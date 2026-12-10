@@ -1,3 +1,2 @@
-Welcome to QOS!
-  A hobby x86 operating system from 2004, now with C++26 inside.
+Welcome!
   This message is the file etc/motd.txt, read by the program bin/motd.

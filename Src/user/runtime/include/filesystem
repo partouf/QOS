@@ -13,6 +13,10 @@
 // (_ZN2fs...), this only adapts the names and types. Here only what has
 // to be: declarations and the constexpr parts.
 //
+// Paths are taken from the working directory (qos/runtime/paths.h): a
+// relative one from it, "/etc" from the root; an entry's path is the
+// directory as given plus its name.
+//
 // Differences from the standard, for now:
 //   - path doesn't own its text: it refers to the characters it was made
 //     from (a std::string_view), because owning them needs a heap. Keep

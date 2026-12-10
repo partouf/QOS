@@ -2,6 +2,10 @@
 #pragma once
 
 #include "builtins.h"
+#include "words.h"
+
+#include <cstdint>
+#include <optional>
 
 #include <span>
 #include <string>
@@ -15,5 +19,13 @@ namespace sh::commands {
 // also $? from now on (sh::status): the builtin's, the program's exit
 // code, NOT_FOUND or NOT_EXECUTABLE. No words: CONTINUE and $? unchanged.
 builtins::Result execute(std::span<const std::string> words);
+
+// Carry out a line's commands (sh::words::split_list) one after another:
+// each is split into words (sh::words::split, $NAME replaced by
+// sh::variables) only when its turn comes, so it sees what the ones before
+// it did; after "&&" only if the last status ($?) is 0, after "||" only if
+// it isn't. A command with an unclosed double quote gets status USAGE.
+// The exit code if the builtin exit ended the shell, else nullopt.
+std::optional<std::uint32_t> execute_list(std::span<const words::ListedCommand> commands);
 
 } // namespace sh::commands

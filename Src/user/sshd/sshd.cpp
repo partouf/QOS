@@ -23,8 +23,10 @@
 
 namespace sshd::detail {
 
-constexpr std::string_view HOST_KEY = "etc/sshd_key";
-constexpr std::string_view ALLOWED_KEYS = "etc/ssh_allow";
+// Absolute: the working directory is the environment group's, which the
+// commands sshd runs share
+constexpr std::string_view HOST_KEY = "/etc/sshd_key";
+constexpr std::string_view ALLOWED_KEYS = "/etc/ssh_allow";
 constexpr int DEFAULT_PORT = 22;
 
 std::optional<int> port_of(const std::string_view text)

@@ -10,9 +10,15 @@
 namespace sshd::commands::detail {
 
 constexpr std::string_view SHELL = "bin/sh";
-constexpr const char *IN = "etc/sshd_in";
-constexpr const char *OUT = "etc/sshd_out";
-constexpr const char *ERR = "etc/sshd_err";
+// Absolute for libposix (the working directory is the environment
+// group's, which commands change); as QOS takes them (from the root) for
+// the streams of RUN
+constexpr const char *IN = "/etc/sshd_in";
+constexpr const char *OUT = "/etc/sshd_out";
+constexpr const char *ERR = "/etc/sshd_err";
+constexpr std::string_view IN_STREAM = "etc/sshd_in";
+constexpr std::string_view OUT_STREAM = "etc/sshd_out";
+constexpr std::string_view ERR_STREAM = "etc/sshd_err";
 constexpr std::uint32_t REST_MICROSECONDS = 10000;	// between two looks at sh
 constexpr std::uint32_t NOT_STARTED = 127;
 
@@ -57,6 +63,9 @@ namespace sshd::commands {
 Result run(const std::string_view command)
 {
 	namespace detail = sshd::commands::detail;
+	// each command starts in the root: a cd in the last one (the working
+	// directory is the environment group's, sshd's own) doesn't carry over
+	static_cast<void>(chdir("/"));
 	std::string line{command};
 	line += '\n';
 	if (!detail::write_file(detail::IN, line) || !detail::write_file(detail::OUT, {}) || !detail::write_file(detail::ERR, {})) {
@@ -64,7 +73,7 @@ Result run(const std::string_view command)
 		return Result{{}, "sshd: can't make the files for the command\n", detail::NOT_STARTED};
 	}
 	const auto started = qos::runtime::run(detail::SHELL, {}, qos::run::Sharing::ALLOWED,
-		{.in = detail::IN, .out = detail::OUT, .err = detail::ERR});
+		{.in = detail::IN_STREAM, .out = detail::OUT_STREAM, .err = detail::ERR_STREAM});
 	if (!started) {
 		detail::remove_files();
 		std::string message{"sshd: can't start bin/sh: "};
