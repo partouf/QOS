@@ -135,6 +135,6 @@ system call or module call (`usermode::end_if_asked`, only for calls from
 ring 3), as a program killed by a signal: exit code `ENDED_BY + 9` (137).
 A program that never calls the kernel (a loop of its own) isn't reached:
 programs aren't interrupted, and a shared core switches only when a
-program gives it away. `bin/sshd` uses it to end a command whose client went
+program gives it away. `sbin/sshd` uses it to end a command whose client went
 away, or that ran longer than 10 minutes.
 

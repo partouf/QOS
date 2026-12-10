@@ -7,7 +7,7 @@
 // own memory, the shared library pages it uses, its stack, its heap,
 // name; then the programs that ended, with their exit codes. Exits with 2
 // for bad arguments, 1 without a terminal (its output to a file, as under
-// bin/sshd: it would never end).
+// sbin/sshd: it would never end).
 #include "qos/modules/channels.h"
 #include "qos/modules/cpus.h"
 #include "qos/modules/memory.h"
@@ -185,7 +185,7 @@ int main()
 {
 	namespace detail = tasklist::detail;
 	// redrawn for good: without a terminal (output to a file, as under
-	// bin/sshd) it would never end and nobody would see it
+	// sbin/sshd) it would never end and nobody would see it
 	if (channels::terminal_of(channels::OUT) == channels::NOT_A_TERMINAL) {
 		qos::runtime::println(qos::runtime::stream::err(), "tasklist: needs a terminal (its output goes to a file)");
 		return 1;

@@ -105,7 +105,7 @@ referral.
       3  Privileged users (not used yet).
       4  Users: bin, test, lib, etc and the rest; the programs started at
          boot.
-      5  Remote users: bin/sshd and the commands it runs (one below the
+      5  Remote users: sbin/sshd and the commands it runs (one below the
          users': they may read and run the system's files, not change
          them); etc/sshd_in, sshd_out and sshd_err, sshd's own.
       A program runs in a group (set when it is started; a program

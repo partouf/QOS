@@ -3,7 +3,7 @@
 Today every program has a core of its own (an AP; the boot processor runs
 no programs): `programs::run` claims an idle AP and the program runs there
 until it exits. On a machine with few cores that wastes them: the AMD
-E-350 has one AP, so one program at a time (`bin/probed` holds it).
+E-350 has one AP, so one program at a time (`sbin/probed` holds it).
 
 The plan: let chosen cores be **shared**. A shared core runs several
 programs, switching between them only where a program gives the core

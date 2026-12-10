@@ -518,12 +518,20 @@ PROGRAMS="ls motd echo lsmod cat lsacpi lspci ifconfig logger nettermd partition
 # of a test disk (Output/test.img), where programs find them as
 # data/test/NAME. To add one: its name here, then ./build.sh NAME.
 TEST_PROGRAMS="hello evtest fstest heaptest fattest stdiotest rlimtest tcptest socktest perftest yieldtest keytest jsontest exctest tracetest tmptest proctest devtest ssltest runtest grouptest envtest primes udpsend udpecho typing"
-# program_file NAME: its file (bin/NAME on the QOS volume; a test program:
+# The programs of PROGRAMS that are daemons, started at boot (mods/startup):
+# in sbin/, out of sh's PATH (/bin)
+DAEMON_PROGRAMS="probed nettermd sshd"
+# program_file NAME: its file (bin/NAME on the QOS volume, a daemon
+# sbin/NAME; a test program:
 # test/NAME on the data partition)
 program_file() {
 	case " $TEST_PROGRAMS " in
 	*" $1 "*) echo "test/$1" ;;
-	*) echo "bin/$1" ;;
+	*)
+		case " $DAEMON_PROGRAMS " in
+		*" $1 "*) echo "sbin/$1" ;;
+		*) echo "bin/$1" ;;
+		esac ;;
 	esac
 }
 # is_test_program NAME: whether NAME is one of TEST_PROGRAMS
@@ -550,7 +558,7 @@ build_library() {
 # one byte each, so each has a sector that bin/primes can write its result
 # into (QOS can't create files yet)
 DATA_FILES="motd.txt fstest.dat primes1.txt primes2.txt primes3.txt primes4.txt network.conf tcp.conf hosts hostname"
-# bin/sshd's files for a command (Src/user/sshd/commands.h): empty, of
+# sbin/sshd's files for a command (Src/user/sshd/commands.h): empty, of
 # SSHD_GROUP, the group sshd and its commands run in (one below the
 # programs and files of group 4: they may read those, not change them), so
 # that it can empty and write them; a program of that group can't make

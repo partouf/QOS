@@ -7,7 +7,7 @@
 //
 // Reads with fs::read in 512-byte pieces, writes with fs::write. When the
 // file isn't the program's to change (a program of a group below its
-// owner's, as bin/sshd's commands, Docs/FileSys.txt) it only prints it,
+// owner's, as sbin/sshd's commands, Docs/FileSys.txt) it only prints it,
 // with no counter and no message (and still exits with 0). Exits with 0, or 1 if there is no etc/motd.txt or no room
 // for the counter line.
 #include "qos/modules/fs.h"

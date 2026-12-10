@@ -53,10 +53,10 @@ put_files() {
 }
 
 # put_system IMAGE: QOS's own files into IMAGE, by the lists compile.sh
-# uses (programs in bin/, the test programs in test/ as program_file says),
+# uses (programs in bin/, the daemons in sbin/, the test programs in test/ as program_file says),
 # and the test files too (test/fattest reads them)
 put_system() {
-	mmd -i "$1" ::/mods ::/bin ::/etc ::/test
+	mmd -i "$1" ::/mods ::/bin ::/sbin ::/etc ::/test
 	(
 		. tools/build_lib.sh
 		for module in $MODULES; do
@@ -71,7 +71,7 @@ put_system() {
 		done
 	)
 	# the programs marked executable as QOS marks them (an alias NAME~N.QX)
-	python3 -I tools/fat_mark_executable.py "$1" bin test > /dev/null
+	python3 -I tools/fat_mark_executable.py "$1" bin sbin test > /dev/null
 	put_files "$1"
 }
 

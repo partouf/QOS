@@ -31,7 +31,7 @@ today, except the first one before milestone 2.
    *Recommendation: yes for now; it can become a setting later.*
 3. **Intel and AMD.** Decided: both, behind one interface. This PC is
    Intel (i7-8700K); the AMD E-350 (family 14h), which QOS runs on and
-   which can be reached over the network (`bin/probed`), is AMD, so both
+   which can be reached over the network (`sbin/probed`), is AMD, so both
    can be tested. On anything else the module says "no counters" and
    loads anyway.
 4. **Counters for each core or for each program?** The counters belong to

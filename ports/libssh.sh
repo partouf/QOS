@@ -1,6 +1,6 @@
 # libssh (https://www.libssh.org): the SSH protocol, client and server, as
 # a static library, usr/lib/libssh.a (find_library(ssh), #include
-# <libssh/libssh.h> with LIBSSH_STATIC defined), for bin/sshd
+# <libssh/libssh.h> with LIBSSH_STATIC defined), for sbin/sshd
 # (Src/user/sshd). Crypto from the openssl port and compression from the
 # zlib port: build both first; a program that links it also links crypto
 # and z. Static, because QOS has no thread-local storage: libssh keeps its

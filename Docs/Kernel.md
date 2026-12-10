@@ -33,7 +33,7 @@ Only the gates of `0x80` and `0x81` have DPL 3; every other vector has DPL 0, so
 **What ring 0 doesn't protect against:**
 
 - **Modules are trusted completely.** They run in ring 0 in the kernel's address space, share one heap, and call each other and QKernel without checks. A module's bug is a kernel bug.
-- **The module `probe` is a deliberate hole**: its exports (I/O ports, MSRs, physical memory, every disk sector, a restart) are open to programs, for `bin/probed` (`Docs/Modules.md`). On a network that isn't yours, leave `probed` out of the boot.
+- **The module `probe` is a deliberate hole**: its exports (I/O ports, MSRs, physical memory, every disk sector, a restart) are open to programs, for `sbin/probed` (`Docs/Modules.md`). On a network that isn't yours, leave `probed` out of the boot.
 - **An exception in a program ends the program**: the handler prints the exception line (`AT 001B:...` for a program), then its hook `idt::ExceptionHooks::end` (QKernel: `usermode::end_faulting`) ends the program running in ring 3 with 128 + the signal a Unix system would send (`usermode::ENDED_BY`): `#UD` 132 (`SIGILL`), `#DE` and the x87/SSE errors 136 (`SIGFPE`), the rest (`#GP`, `#PF`, ...) 139 (`SIGSEGV`); the core goes on with its next program. A module call the program's group may not make ends it the same way, 159 (`SIGSYS`, `Docs/Modules.md`). **An exception in the kernel** (ring 0, a module or a system call included) still halts the core it happens on with `cli; hlt`; the other cores go on. `data/test/grouptest fault` reads address 0.
 - **No limit on CPU time**: a program on a core of its own keeps it; one on a shared core keeps it until it yields (cooperative, `Docs/Cooperative.md`).
 

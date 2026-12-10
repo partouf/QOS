@@ -5,7 +5,7 @@
 // then a summary; Esc stops. Started at boot (mods/startup): without a key
 // in the first 30 seconds it ends, so a boot nobody watches goes on.
 // Exits with 0, or 1 if there is no keyboard topic or no terminal (its
-// output to a file, as under bin/sshd).
+// output to a file, as under sbin/sshd).
 #include "qos/modules/channels.h"
 #include "qos/modules/keyboard.h"
 #include "qos/runtime/print.h"
@@ -124,7 +124,7 @@ using namespace typing::detail;
 int main()
 {
 	// what is typed on the terminal its output goes to: without one (its
-	// output to a file, as under bin/sshd) nobody could type
+	// output to a file, as under sbin/sshd) nobody could type
 	const auto terminal = channels::terminal_of(channels::OUT);
 	if (terminal == channels::NOT_A_TERMINAL) {
 		qos::runtime::println(qos::runtime::stream::err(), "typing: needs a terminal (its output goes to a file)");

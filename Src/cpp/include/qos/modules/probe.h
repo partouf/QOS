@@ -1,7 +1,7 @@
 #pragma once
 // The interface of the module probe (Src/modules/probe/probe_module.cpp):
 // raw hardware access for programs, for investigating a machine from a
-// program (bin/probed serves it over the network, through Lua). Plain
+// program (sbin/probed serves it over the network, through Lua). Plain
 // C++: it needs nothing from QOS. Open to programs (link against
 // Output/libprobe.so) and modules.
 //

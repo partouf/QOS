@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The client of bin/probed (a Lua state on a QOS machine, Docs/UserPrograms.md).
+"""The client of sbin/probed (a Lua state on a QOS machine, Docs/UserPrograms.md).
 
   tools/probe.py HOST[:PORT] -e 'return qos.inb(0x64)'     run Lua, print the answer
   tools/probe.py HOST[:PORT] FILE.lua                      run a file
@@ -203,7 +203,7 @@ def check_network_conf(image_path, target):
 
 
 def main():
-	parser = argparse.ArgumentParser(description="The client of QOS's bin/probed")
+	parser = argparse.ArgumentParser(description="The client of QOS's sbin/probed")
 	parser.add_argument("target", help="HOST or HOST:PORT")
 	parser.add_argument("file", nargs="?", help="a Lua file, or - for stdin")
 	parser.add_argument("-e", dest="code", help="Lua code to run")

@@ -116,7 +116,7 @@ fi
 # qosfs checks names (12 characters, directories 14), 25 entries per
 # table and 65535 sectors on the disk.
 echo Files
-DIRECTORIES="bin mods etc lib"
+DIRECTORIES="bin sbin mods etc lib"
 qosfs_run Output/qos.img mkdir $DIRECTORIES --grow
 for program in $PROGRAMS; do
 	image_put Output/qos.img "$(program_file "$program")" "$program" -x -g 4 --grow

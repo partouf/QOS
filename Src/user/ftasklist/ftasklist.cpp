@@ -8,7 +8,7 @@
 // after Screen::ResetPosition (back to the first row: "\r", cursor up;
 // channels' terminals follow it, Src/modules/channels/escape_sequences.h).
 // Exits with 2 for bad arguments, 1 without a terminal (its output to a
-// file, as under bin/sshd: it would never end).
+// file, as under sbin/sshd: it would never end).
 #include "qos/modules/channels.h"
 #include "qos/modules/cpus.h"
 #include "qos/modules/memory.h"
@@ -208,7 +208,7 @@ int main()
 {
 	namespace detail = ftasklist::detail;
 	// redrawn for good: without a terminal (output to a file, as under
-	// bin/sshd) it would never end and nobody would see it
+	// sbin/sshd) it would never end and nobody would see it
 	if (channels::terminal_of(channels::OUT) == channels::NOT_A_TERMINAL) {
 		qos::runtime::println(qos::runtime::stream::err(), "ftasklist: needs a terminal (its output goes to a file)");
 		return 1;

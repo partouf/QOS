@@ -51,7 +51,7 @@ std::uint32_t current();
 // only files of group g and higher (the module fs).
 constexpr std::uint32_t GROUP_SYSTEM = 0;		// wheel/root: the kernel's files
 constexpr std::uint32_t GROUP_MODULES = 1;		// mods/
-constexpr std::uint32_t GROUP_DAEMONS = 2;		// bin/probed, bin/nettermd
+constexpr std::uint32_t GROUP_DAEMONS = 2;		// sbin/probed, sbin/nettermd
 constexpr std::uint32_t GROUP_PRIVILEGED_USERS = 3;	// not used yet
 constexpr std::uint32_t GROUP_USERS = 4;		// the other programs; bin, test, lib, etc
 constexpr std::uint32_t GROUP_LOWEST = 9;

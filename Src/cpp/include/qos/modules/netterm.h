@@ -11,7 +11,7 @@
 // What is written to the terminal goes to both clients. Plain C++: it
 // needs nothing from QOS.
 //
-// A module only runs when called: bin/nettermd calls serve, which keeps
+// A module only runs when called: sbin/nettermd calls serve, which keeps
 // its processor (as programs waiting for input do).
 
 #include <cstdint>
@@ -21,7 +21,7 @@ namespace netterm {
 // netterm::serve(port, telnet_port, terminal) -> false at once if the UDP
 // port can't be bound or the telnet port listened on (on every address;
 // telnet_port 0: no telnet) or the terminal doesn't exist; otherwise
-// serves it for good. Programs of groups 0 to 2 only (bin/nettermd, a
+// serves it for good. Programs of groups 0 to 2 only (sbin/nettermd, a
 // daemon): another is ended when it calls it.
 [[nodiscard]] bool serve(std::uint32_t port, std::uint32_t telnet_port, std::uint32_t terminal);
 
