@@ -5,10 +5,11 @@
 // sh 4 (the shell, shown at the end), lspci 5, and lua on 6,
 // which bin/nettermd serves over UDP port 2323 and telnet port 23 (the
 // module netterm), and bin/ftasklist on 7 (the last: Alt+F8; bin/tasklist,
-// the plain one, isn't started). Before them bin/probed (Lua over TCP port
+// the plain one, isn't started), and bin/sshd (SSH on port 22, in the
+// users group; its lines on terminal 0). Before them bin/probed (Lua over TCP port
 // 7070, for investigating the machine) and bin/ftasklist, so both have a
 // processor at once. The first AP is shared (SHARED_AP, Docs/Cooperative.md):
-// probed, ftasklist, sh, lua and nettermd allow sharing and go there, and
+// probed, ftasklist, sh, lua, nettermd and sshd allow sharing and go there, and
 // the programs sh starts run only there (Sharing::ONLY); the others take
 // a core of their own, so on a machine with one AP (two cores, the E-350)
 // they don't run.
@@ -59,6 +60,8 @@ std::uint32_t startup::run()
 	programs::run(programs::IfNoFreeCore::WAIT, "bin/lua"sv, {"-i"sv}, {.terminal = 6, .sharing = programs::Sharing::ALLOWED});
 	programs::run(programs::IfNoFreeCore::WAIT, "bin/nettermd"sv, {"2323"sv, "6"sv, "23"sv},
 		{.sharing = programs::Sharing::ALLOWED, .group = programs::GROUP_DAEMONS});
+	// SSH on port 22 (ssh ADDRESS COMMAND), as a user program: its lines on terminal 0
+	programs::run(programs::IfNoFreeCore::WAIT, "bin/sshd"sv, {}, {.sharing = programs::Sharing::ALLOWED});
 	return 0;
 }
 

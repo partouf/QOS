@@ -89,7 +89,7 @@ Each ends in something visible and leaves the system working.
    on every machine that has one (`SHARED_AP`; until 2026-12-09 only the one AP
    of a two-core machine: then `bin/sh`, whose programs run only on a shared
    core, couldn't start any with more cores) and starts
-   `probed`, `ftasklist`, `sh`, Lua and `nettermd` with `Sharing::ALLOWED` (the field
+   `probed`, `ftasklist`, `sh`, Lua, `nettermd` and `sshd` with `Sharing::ALLOWED` (the field
    `programs::Redirect::sharing`; bits 9-10 of `run`'s `streams` word,
    `SHARING_SHIFT`). `cpu::claim_idle(sharing)` tries the shared cores
    first, then the others, each only if the mode fits (`OWN_CORE`: not

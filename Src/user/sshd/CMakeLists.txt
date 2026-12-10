@@ -1,0 +1,15 @@
+# sshd needs libssh (./ports.sh libssh, after openssl and zlib: libssh.a
+# and its headers in the sysroot); without it the program only says so
+# (no_libssh.cpp)
+find_library(SSH_LIBRARY NAMES libssh.a ssh)
+find_path(SSH_INCLUDE_DIR libssh/libssh.h)
+if(SSH_LIBRARY AND SSH_INCLUDE_DIR)
+	add_executable(sshd sshd.cpp authorized_keys.cpp commands.cpp host_key.cpp sessions.cpp)
+	target_include_directories(sshd PRIVATE "${SSH_INCLUDE_DIR}")
+	target_compile_definitions(sshd PRIVATE LIBSSH_STATIC=1)
+	target_link_libraries(sshd PRIVATE "${SSH_LIBRARY}" crypto z)
+	# OpenSSL's randomness (getentropy) and libposix's sockets
+	target_link_options(sshd PRIVATE -Wl,--no-as-needed,-lnetsockets,-lrandomness,--as-needed)
+else()
+	add_executable(sshd no_libssh.cpp)
+endif()

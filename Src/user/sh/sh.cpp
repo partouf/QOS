@@ -1,6 +1,6 @@
 // sh: a minimal shell. Reads one command a line from its standard input
-// after the prompt "$ " (sh::terminal::Input: edited here from a terminal,
-// plain lines from a file), splits it into words (sh::words), replacing
+// (sh::terminal::Input: after the prompt "$ " and edited here from a
+// terminal, plain lines without a prompt from a file), splits it into words (sh::words), replacing
 // $NAME with the variable's value (sh::variables: PWD the working
 // directory, the others the environment's), and carries it out: a
 // builtin (sh::builtins: "cd", "exit"), or else a program's
@@ -35,7 +35,9 @@ int main()
 	sh::terminal::Input input;
 	std::uint32_t exit_code = sh::status::SUCCESS;
 	for (;;) {
-		sh::terminal::show("$ "sv);
+		if (input.is_terminal()) {	// from a file (a script, sshd's commands): no prompt, as POSIX shells
+			sh::terminal::show("$ "sv);
+		}
 		if (!input.next_line(line, history)) {
 			exit_code = sh::status::last();
 			break;
