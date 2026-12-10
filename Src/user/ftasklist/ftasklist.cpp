@@ -7,7 +7,9 @@
 // the terminal cleared once ('\f'), then each page over the last one,
 // after Screen::ResetPosition (back to the first row: "\r", cursor up;
 // channels' terminals follow it, Src/modules/channels/escape_sequences.h).
-// Exits with 2 for bad arguments.
+// Exits with 2 for bad arguments, 1 without a terminal (its output to a
+// file, as under bin/sshd: it would never end).
+#include "qos/modules/channels.h"
 #include "qos/modules/cpus.h"
 #include "qos/modules/memory.h"
 #include "qos/modules/programs.h"
@@ -205,6 +207,12 @@ std::string as_text(const ftxui::Screen &screen)
 int main()
 {
 	namespace detail = ftasklist::detail;
+	// redrawn for good: without a terminal (output to a file, as under
+	// bin/sshd) it would never end and nobody would see it
+	if (channels::terminal_of(channels::OUT) == channels::NOT_A_TERMINAL) {
+		qos::runtime::println(qos::runtime::stream::err(), "ftasklist: needs a terminal (its output goes to a file)");
+		return 1;
+	}
 	const auto arguments = qos::runtime::arguments();
 	std::uint32_t seconds = detail::DEFAULT_SECONDS;
 	if (arguments.size() > 1 || (arguments.size() == 1 && std::from_chars(arguments[0].data(),

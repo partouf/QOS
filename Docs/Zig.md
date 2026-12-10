@@ -26,7 +26,7 @@ A Zig compiler on the build machine that targets QOS: `zig build-exe -target x86
   - `memory_maps.cpp`: `mmap`/`munmap` of anonymous memory from the heap (page-aligned, zeroed; no files, no `MAP_FIXED`; given back in pieces, the memory is freed when all of it is);
   - `descriptors.cpp`: `dup2` (onto itself only), `fsync` (fs writes through), `flock` (`ENOSYS`), `fchown` (`EPERM`); `files.cpp`: `fchmod`;
   - `sockets.cpp`: `sendmsg`/`recvmsg` (the buffers gathered and spread, no control data; `struct msghdr` in `<sys/socket.h>`), `socketpair` (`EOPNOTSUPP`); `names.cpp`: `if_nametoindex`/`if_indextoname` (none: `ENXIO`, `<net/if.h>`, new); `time.cpp`: `clock_getres`;
-  - `process.cpp`: `fork`, `execve`, `setpgid`, `sigaltstack`, `pipe` (`ENOSYS`), `waitpid` (`ECHILD`), `kill` (the program itself only), `setreuid`/`setregid` (`EPERM`), `pthread_self`.
+  - `process.cpp`: `fork`, `execve`, `setpgid`, `sigaltstack`, `pipe` (`ENOSYS`), `waitpid` (`ECHILD`), `kill` (the program itself; another through the system call `END`: one it started, or started from those, ends with the programs it started, else `EPERM`), `setreuid`/`setregid` (`EPERM`), `pthread_self`.
 - **C linkage:** picolibc's `<poll.h>` and `<sched.h>` declare `poll` and `sched_yield` without it (and `sched_yield` not at all in QOS's configuration), so libposix, compiled as C++, defined them as C++ functions: no C program could call `poll`. QOS's `<poll.h>` and a new `<sched.h>` (`Src/user/compat/picolibc/include`) wrap them in `extern "C"`.
 
 ## Checked (2026-12-09, QEMU)

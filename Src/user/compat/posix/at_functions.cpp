@@ -10,6 +10,7 @@
 #include <fcntl.h>
 #include <stdarg.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 namespace qos::posix::at_functions::detail {
@@ -147,4 +148,11 @@ int futimens(const int fd, const struct timespec[2])
 {
 	struct stat status;
 	return fstat(fd, &status);
+}
+
+// As utimensat: QOS keeps no times, so only whether path is there
+int utimes(const char *path, const struct timeval[2])
+{
+	struct stat status;
+	return stat(path, &status);
 }

@@ -73,6 +73,12 @@ QOS_CALL run::Status status(std::uint32_t number, std::uint32_t &exit_code);
 // none runs with it
 QOS_CALL std::uint32_t group_of(std::uint32_t number);
 
+// END from the program caller (its number): if caller started the running
+// program number, or one of the programs it was started from, number and
+// every running program started from it (at any depth) are marked to end
+// at their next call into the kernel (program::Program::is_ending)
+QOS_CALL run::EndResult end(std::uint32_t caller, std::uint32_t number);
+
 // The program that started the running program with this number (RUN);
 // ::programs::NONE if none did or none runs with that number
 QOS_CALL std::uint32_t parent_of(std::uint32_t number);

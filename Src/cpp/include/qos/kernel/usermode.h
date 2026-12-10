@@ -41,6 +41,13 @@ bool running();
 // End the running program: run() returns code. From the EXIT system call,
 // and from a call or a fault that ends the program (end_faulting, a refused
 // module call).
+// The running program ended with ENDED_BY + SIGNAL_KILL if END asked for
+// it (program::Program::is_ending) and the call came from ring 3 (cs, the
+// caller's code segment: never in the middle of the kernel's or a
+// module's own code); else nothing. At the start of each system call and
+// module call, on the program's own core.
+QOS_CALL void end_if_asked(std::uint32_t cs);
+
 [[noreturn]] QOS_CALL void exit(std::uint32_t code);
 
 // The exit code of a program ended by something it did: 128 and the signal
@@ -48,6 +55,7 @@ bool running();
 constexpr std::uint32_t ENDED_BY = 128;
 constexpr std::uint32_t SIGNAL_ILLEGAL = 4;	// SIGILL: #UD
 constexpr std::uint32_t SIGNAL_ARITHMETIC = 8;	// SIGFPE: #DE, x87 and SSE errors
+constexpr std::uint32_t SIGNAL_KILL = 9;	// SIGKILL: ended by its starter (the system call END)
 constexpr std::uint32_t SIGNAL_SEGMENTATION = 11;	// SIGSEGV: #GP, #PF and the rest
 constexpr std::uint32_t SIGNAL_SYSTEM_CALL = 31;	// SIGSYS: a module call its group may not make
 

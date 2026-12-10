@@ -28,15 +28,17 @@ struct ListedCommand {
 	std::string_view text;	// still to be split into words, when its turn comes
 };
 
-// line cut into its commands at ';', "&&" and "||" outside double quotes
-// (and not after a backslash); a ';' at the end ends the last command.
+// line cut into its commands at ';', "&&" and "||" outside quotes (and not
+// after a backslash); a ';' at the end ends the last command.
 // False, with what is wrong in error, for an empty command between two of
 // them ("a && && b", "; a", "a ||") or an unclosed double quote.
 bool split_list(std::string_view line, std::vector<ListedCommand> &commands, std::string &error);
 
-// The words of command into words: false (words incomplete) if a double
-// quote isn't closed. Words are separated by spaces and tabs, except inside
-// double quotes ("two words" is one word, "" an empty one); \" is a double
+// The words of command into words: false (words incomplete) if a quote
+// isn't closed. Words are separated by spaces and tabs, except inside
+// quotes ("two words" is one word, "" an empty one); between single quotes
+// everything is as it is ('$PWD; a\b' is one word with no variable and no
+// escape); \" is a double
 // quote that neither starts nor ends one, inside quotes and out. $NAME and
 // ${NAME} (NAME: letters, digits and '_', not starting with a digit; or
 // "?", the last command's status) are

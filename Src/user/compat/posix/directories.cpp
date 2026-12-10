@@ -103,9 +103,9 @@ int closedir(DIR *directory)
 }
 
 // fs::make_directory (no modes: QOS has none). Something by that name:
-// EEXIST; no parent directory: ENOENT; refused otherwise (a layer without
-// directories, a name the volume can't take, no room, the QOS format's
-// directories only in the root): EACCES, as open's O_CREAT
+// EEXIST; in a directory of the QOS format (directories only in its root):
+// ENOTSUP; otherwise why it couldn't be made (paths::why_not_made: no
+// parent directory ENOENT, not the program's to change EACCES, else ENOSPC)
 int mkdir(const char *path, mode_t)
 {
 	if (path == nullptr) {
@@ -118,11 +118,12 @@ int mkdir(const char *path, mode_t)
 		return -1;
 	}
 	if (!fs::make_directory(name)) {
+		// the QOS format has directories only in its root
 		const auto slash = name.rfind('/');
-		fs::Entry parent;
-		const bool has_parent = slash == std::string_view::npos
-			|| (fs::status(name.substr(0, slash), parent) && parent.type == fs::Type::DIRECTORY);
-		errno = has_parent ? EACCES : ENOENT;
+		fs::Space space;
+		const bool is_nested_on_qos = slash != std::string::npos && fs::space(name.substr(0, slash), space)
+			&& space.kind == fs::VolumeKind::QOS;
+		errno = is_nested_on_qos ? ENOTSUP : qos::posix::paths::why_not_made(name);
 		return -1;
 	}
 	return 0;

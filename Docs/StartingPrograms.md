@@ -48,6 +48,7 @@ the BSP only halted.
 | `LOOKUP`, `GROW_HEAP`, `LIMITS`, the other `EVENT_*` calls, `DEBUG_*` | BSP | kernel work |
 | `RUN` (new) | BSP | loads a program: today's `qos::programs::run`, which already works only there |
 | `STATUS` (new) | BSP | reads QKernel's list of programs |
+| `END` (new) | BSP | marks programs in QKernel's list; each ends on its own core |
 
 Module calls (`INT 0x81`) aren't system calls and don't change: a module's
 export runs on the caller's core.
@@ -119,4 +120,21 @@ neither retries nor waits for a free processor.
 
 Waiting is the caller's own: it asks `STATUS` again, resting in between
 (`YIELD` with a time).
+
+## Ending a program
+
+`END` (`EBX` = a program's number, answer a `qos::run::EndResult`; in
+programs `qos::runtime::end(number)`, libposix's `kill(pid, signal)`):
+allowed for a program that started it, or started one of the programs it
+was started from (`Program::parent`, as far as those still run), else
+`NOT_ALLOWED`; `NO_PROGRAM` if none runs with that number. On the boot
+processor it marks the program and every running program started from it,
+at any depth (`Program::is_ending`, `qos::programs::end`), and answers
+`ENDING` at once. Each marked program ends on its own core at its next
+system call or module call (`usermode::end_if_asked`, only for calls from
+ring 3), as a program killed by a signal: exit code `ENDED_BY + 9` (137).
+A program that never calls the kernel (a loop of its own) isn't reached:
+programs aren't interrupted, and a shared core switches only when a
+program gives it away. `bin/sshd` uses it to end a command whose client went
+away, or that ran longer than 10 minutes.
 

@@ -550,9 +550,19 @@ build_library() {
 # one byte each, so each has a sector that bin/primes can write its result
 # into (QOS can't create files yet)
 DATA_FILES="motd.txt fstest.dat primes1.txt primes2.txt primes3.txt primes4.txt network.conf tcp.conf hosts hostname"
+# bin/sshd's files for a command (Src/user/sshd/commands.h): empty, of
+# SSHD_GROUP, the group sshd and its commands run in (one below the
+# programs and files of group 4: they may read those, not change them), so
+# that it can empty and write them; a program of that group can't make
+# files in etc
+SSHD_FILES="sshd_in sshd_out sshd_err"
+SSHD_GROUP=5
 build_data() {
 	for data_file in $DATA_FILES; do
 		cp "Src/$data_file" "Output/$data_file.prt"
+	done
+	for sshd_file in $SSHD_FILES; do
+		: > "Output/$sshd_file.prt"
 	done
 }
 

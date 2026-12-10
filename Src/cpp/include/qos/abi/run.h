@@ -45,11 +45,20 @@ struct Request {
 };
 static_assert(sizeof(Request) == 56);
 
+// END's answer (qos/abi/syscall.h)
+enum class EndResult : std::uint32_t {
+	ENDING,		// it and the programs started from it end at their next call into the kernel
+	NO_PROGRAM,	// none runs with that number
+	NOT_ALLOWED,	// the caller didn't start it, nor any program it was started from
+};
+
 constexpr std::uint32_t CALLERS_GROUP = 0xFFFFFFFF;	// Request::group: the caller's
 constexpr std::uint32_t CALLERS_STREAMS = 0xFFFFFFFF;	// Request::terminal: none, the caller's streams
 
 constexpr std::uint32_t MAX_PATH = 64;		// path and each file
-constexpr std::uint32_t MAX_ARGUMENTS = 1024;	// bytes of arguments
+// bytes of arguments: most of the loader's room (qos::arguments::MAX_BYTES,
+// which the name, the lists and the block share with them)
+constexpr std::uint32_t MAX_ARGUMENTS = 3072;
 
 // RUN's answer
 enum class Result : std::uint32_t {

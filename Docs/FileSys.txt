@@ -103,12 +103,21 @@ referral.
       1  Modules: every file of mods/.
       2  Daemons.
       3  Privileged users (not used yet).
-      4  Users: bin, test, lib, etc and the rest.
+      4  Users: bin, test, lib, etc and the rest; the programs started at
+         boot.
+      5  Remote users: bin/sshd and the commands it runs (one below the
+         users': they may read and run the system's files, not change
+         them); etc/sshd_in, sshd_out and sshd_err, sshd's own.
       A program runs in a group (set when it is started; a program
       started by another gets its group). It may change (write, remove,
       rename, re-flag) only files of its own group and higher numbers;
-      reading is open to all. A file it creates gets its group. The build
-      sets the groups (qosfs put -g, chgrp); qosfs gives a new file 4.
+      reading is open to all. A file it creates gets its group. Creating,
+      removing and renaming also need the directory (both, for a rename)
+      to be of its group or a higher number; the format keeps no group for
+      directories, fs counts them as 4 (FAT's everything as 9). Only
+      groups 0 and 1 may set the module flag, and QKernel loads only
+      modules of those groups. The build sets the groups (qosfs put -g,
+      chgrp); qosfs gives a new file 4.
 
 
 

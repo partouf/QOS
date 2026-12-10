@@ -25,6 +25,7 @@
 
 #include "qos/modules/channels.h"
 #include "qos/modules/fs.h"
+#include "qos/runtime/program.h"
 #include "qos/runtime/stream.h"
 
 #include <algorithm>
@@ -309,15 +310,26 @@ int open(const char *path, const int flags, ...)
 	if (exists && (flags & O_CREAT) != 0 && (flags & O_EXCL) != 0) {
 		return descriptors::failed(EEXIST);
 	}
+	// for writing only a file the program's group may change (fs.h: of its
+	// group or a higher number, not a core file), as POSIX open checks
+	fs::Entry entry;
+	if (can_write && exists && !is_device && fs::status(name, entry)
+		&& (entry.group < qos::runtime::group() || (entry.flags & fs::CORE) != 0)) {
+		return descriptors::failed(EACCES);
+	}
 	const int fd = descriptors::allocate(qos::posix::files::FILE_OPERATIONS);
 	if (fd < 0) {
 		return fd;
 	}
 	// O_TRUNC: cut to 0 (fs::truncate: the file keeps its entry, its group)
 	const bool truncate = exists && !is_device && can_write && (flags & O_TRUNC) != 0;
-	if ((truncate && !fs::truncate(name, 0)) || (!exists && !fs::create(name))) {
+	if (truncate && !fs::truncate(name, 0)) {
 		descriptors::release(fd);
 		return descriptors::failed(EACCES);
+	}
+	if (!exists && !fs::create(name)) {
+		descriptors::release(fd);
+		return descriptors::failed(qos::posix::paths::why_not_made(name));
 	}
 	auto &file = detail::file_of(fd);
 	file = {};
@@ -395,6 +407,20 @@ int ftruncate(const int fd, const off_t length)
 		return 0;
 	}
 	return fs::truncate(path, wanted) ? 0 : descriptors::failed(EACCES);
+}
+
+// ftruncate on path, opened for writing for the moment
+int truncate(const char *path, const off_t length)
+{
+	const int fd = open(path, O_WRONLY);
+	if (fd < 0) {
+		return -1;
+	}
+	const int result = ftruncate(fd, length);
+	const int error = errno;
+	close(fd);
+	errno = error;
+	return result;
 }
 
 // stat of the path itself: a link as a link (S_IFLNK), not followed
@@ -517,7 +543,16 @@ int rename(const char *from, const char *to)
 	if (fs::type(target) == fs::Type::DIRECTORY) {
 		return qos::posix::descriptors::failed(EISDIR);
 	}
-	return fs::rename(source, target) ? 0 : qos::posix::descriptors::failed(EACCES);
+	if (qos::posix::paths::are_on_different_volumes(source, target)) {
+		return qos::posix::descriptors::failed(EXDEV);
+	}
+	if (fs::rename(source, target)) {
+		return 0;
+	}
+	// the source isn't the program's to change, or the target can't be made there
+	fs::Entry entry;
+	const bool may_take = fs::status(source, entry) && entry.group >= qos::runtime::group();
+	return qos::posix::descriptors::failed(may_take ? qos::posix::paths::why_not_made(target) : EACCES);
 }
 
 // QOS keeps no modes besides "executable" (chmod): the mask is kept and

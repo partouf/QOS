@@ -109,6 +109,7 @@ std::uint32_t module_call(const qos::syscall::Frame &frame)
 	if ((frame.cs & RING_MASK) == 0) {
 		return qos::syscall::ERROR;	// from ring 0: no user stack to read
 	}
+	qos::usermode::end_if_asked(frame.cs);	// END: on its own core, at its next call
 	const auto *item = qos::symbols::find(frame.eax);
 	if (item == nullptr || qos::symbols::is_modules_only(frame.eax)) {
 		return qos::syscall::ERROR;

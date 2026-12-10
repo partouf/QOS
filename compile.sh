@@ -127,6 +127,9 @@ done
 for data_file in $DATA_FILES; do
 	image_put Output/qos.img "etc/$data_file" "$data_file" -g 4 --grow
 done
+for sshd_file in $SSHD_FILES; do
+	image_put Output/qos.img "etc/$sshd_file" "$sshd_file" -g "$SSHD_GROUP" --grow
+done
 qosfs_run Output/qos.img check
 
 # QOS's own libraries for programs and the shared libraries the ports

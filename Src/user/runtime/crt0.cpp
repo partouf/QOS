@@ -152,6 +152,12 @@ std::uint32_t parent()
 	return block != nullptr ? block->parent : 0;
 }
 
+std::uint32_t group()
+{
+	const auto *block = crt0::detail::argument_block;
+	return block != nullptr ? block->group : 9;	// without a block: the least privileged
+}
+
 userenv::Group userenv_group()
 {
 	return crt0::detail::userenv_group;

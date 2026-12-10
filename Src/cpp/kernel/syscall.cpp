@@ -362,6 +362,10 @@ QOS_CALL std::uint32_t carry_out(const std::uint32_t number, const std::uint32_t
 		return run_call(ebx, ecx);
 	case STATUS:
 		return status_call(ebx, ecx);
+	case END: {
+		const auto *caller = qos::program::current();
+		return static_cast<std::uint32_t>(qos::programs::end(caller != nullptr ? caller->number : ::programs::NONE, ebx));
+	}
 	case DEBUG_PRINT:
 		return debug_print(ebx, ecx);
 	case DEBUG_SYMBOLS:
@@ -379,6 +383,7 @@ QOS_CALL std::uint32_t carry_out(const std::uint32_t number, const std::uint32_t
 // caller's core; the kernel's own calls (no program runs here) at once
 QOS_C_CALL void syscall_handler(qos::syscall::Frame *frame)
 {
+	qos::usermode::end_if_asked(frame->cs);	// END: on its own core, at its next call
 	const auto *self = qos::cpu::current();
 	const bool is_boot_processor = self == nullptr || self->number == 0;
 	if (is_boot_processor || qos::program::current() == nullptr || qos::syscall::stays_on_caller(frame->eax)) {

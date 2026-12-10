@@ -232,7 +232,7 @@ Started load_and_start(cpu::Cpu &core, const std::string_view name, const progra
 	}
 	program::Program program;
 	program::Failure failure;
-	if (!program::load(files, name, arguments, redirect.parent, program, failure)) {
+	if (!program::load(files, name, arguments, redirect.parent, redirect.group, program, failure)) {
 		if (failure.arguments_too_big) {
 			print_line(name, ": arguments too big"sv);
 			return failed(run::Result::ARGUMENTS_TOO_BIG);
@@ -358,6 +358,53 @@ QOS_CALL std::uint32_t group_of(const std::uint32_t number)
 		}
 	}
 	return ::programs::GROUP_LOWEST;
+}
+
+namespace run_detail {
+
+// The running entry of the program with this number, nullptr if none
+ProgramEntry *running(const std::uint32_t number)
+{
+	for (auto &entry : entries) {
+		if (state_of(entry).load(std::memory_order_acquire) == ProgramState::RUNNING && entry.program.number == number) {
+			return &entry;
+		}
+	}
+	return nullptr;
+}
+
+// Whether ancestor started number, or one of the programs it was started
+// from (as far as they still run: the chain ends at one that doesn't)
+bool is_started_from(const std::uint32_t number, const std::uint32_t ancestor)
+{
+	auto *entry = running(number);
+	for (std::uint32_t depth = 0; entry != nullptr && depth < PROGRAMS; ++depth) {
+		const auto parent = entry->program.parent;
+		if (parent == ancestor) {
+			return true;
+		}
+		entry = parent == ::programs::NONE ? nullptr : running(parent);
+	}
+	return false;
+}
+
+} // namespace run_detail
+
+QOS_CALL run::EndResult end(const std::uint32_t caller, const std::uint32_t number)
+{
+	if (run_detail::running(number) == nullptr) {
+		return run::EndResult::NO_PROGRAM;
+	}
+	if (caller == ::programs::NONE || !run_detail::is_started_from(number, caller)) {
+		return run::EndResult::NOT_ALLOWED;
+	}
+	for (auto &entry : run_detail::entries) {
+		if (run_detail::state_of(entry).load(std::memory_order_acquire) == run_detail::ProgramState::RUNNING
+			&& (entry.program.number == number || run_detail::is_started_from(entry.program.number, number))) {
+			__atomic_store_n(&entry.program.is_ending, 1u, __ATOMIC_RELEASE);
+		}
+	}
+	return run::EndResult::ENDING;
 }
 
 QOS_CALL std::uint32_t parent_of(const std::uint32_t number)

@@ -61,6 +61,11 @@ ProgramStatus status(const std::uint32_t program)
 	return ProgramStatus{static_cast<run::Status>(status), exit_code};
 }
 
+run::EndResult end(const std::uint32_t program)
+{
+	return static_cast<run::EndResult>(system_call(syscall::END, program));
+}
+
 std::string_view describe(const run::Result result)
 {
 	switch (result) {

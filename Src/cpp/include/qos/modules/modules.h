@@ -55,8 +55,9 @@ struct Symbol {
 	std::uint32_t id;
 	std::uint32_t module;		// its module's index
 	std::uint32_t flags;		// MODULES_ONLY
+	std::uint32_t highest_group;	// programs of groups 0 to this one may call it (9: all)
 	std::uint32_t name_length;
-	char name[176];			// the full mangled name, "_ZN7testmod3addEjj"
+	char name[172];			// the full mangled name, "_ZN7testmod3addEjj"
 
 	constexpr std::string_view name_view() const
 	{

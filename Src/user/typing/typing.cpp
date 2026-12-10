@@ -4,7 +4,8 @@
 // fast you typed, from the timer ticks in the events. Three sentences,
 // then a summary; Esc stops. Started at boot (mods/startup): without a key
 // in the first 30 seconds it ends, so a boot nobody watches goes on.
-// Exits with 0, or 1 if there is no keyboard topic.
+// Exits with 0, or 1 if there is no keyboard topic or no terminal (its
+// output to a file, as under bin/sshd).
 #include "qos/modules/channels.h"
 #include "qos/modules/keyboard.h"
 #include "qos/runtime/print.h"
@@ -122,10 +123,15 @@ using namespace typing::detail;
 
 int main()
 {
-	auto keys = qos::runtime::Topic::find(keyboard::TOPIC);
-	// what is typed on the terminal its output goes to
+	// what is typed on the terminal its output goes to: without one (its
+	// output to a file, as under bin/sshd) nobody could type
 	const auto terminal = channels::terminal_of(channels::OUT);
-	if (!keys || !keys.subscribe(terminal == channels::NOT_A_TERMINAL ? 0 : static_cast<std::uint32_t>(terminal))) {
+	if (terminal == channels::NOT_A_TERMINAL) {
+		qos::runtime::println(qos::runtime::stream::err(), "typing: needs a terminal (its output goes to a file)");
+		return 1;
+	}
+	auto keys = qos::runtime::Topic::find(keyboard::TOPIC);
+	if (!keys || !keys.subscribe(static_cast<std::uint32_t>(terminal))) {
 		qos::runtime::println(qos::runtime::stream::err(), "typing: no keyboard");
 		return 1;
 	}

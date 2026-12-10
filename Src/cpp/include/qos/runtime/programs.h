@@ -52,6 +52,13 @@ struct ProgramStatus {
 // How the program with that number is now
 ProgramStatus status(std::uint32_t program);
 
+// End the program with this number, which this one started (or one of the
+// programs it was started from), and every program started from it: each
+// ends at its next call into the kernel, with exit code 128 + 9 (status()
+// says when; a program that never calls the kernel isn't reached). The
+// system call END.
+run::EndResult end(std::uint32_t program);
+
 // The result as text ("no such file", "no free processor", ...), for messages
 std::string_view describe(run::Result result);
 

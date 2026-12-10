@@ -257,6 +257,14 @@ void install_modules()
 		if (entry.type != ::fs::Type::REGULAR || (entry.flags & ::fs::MODULE) == 0 || !set_path(file, MODULES_DIRECTORY, name)) {
 			continue;
 		}
+		// ring 0 code only from the system's and the modules' groups: a file a
+		// program of another group made there isn't loaded
+		if (entry.group > ::programs::GROUP_MODULES) {
+			vga_print("mods/"sv);
+			vga_print(name);
+			vga_println(": not of group 0 or 1, not loaded"sv);
+			continue;
+		}
 		bool already = false;
 		for (std::uint32_t i = 0; i < loaded_count; ++i) {
 			already = already || modules[i].path_view() == file.path_view();

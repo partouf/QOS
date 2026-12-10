@@ -5,9 +5,10 @@
 // reads the file back from the disk and prints it again, so the change is
 // visible in the same run, and the next run starts from it.
 //
-// Reads with fs::read in 512-byte pieces, writes with fs::write. Booted
-// from a floppy the files are read-only: then it only prints (and still
-// exits with 0). Exits with 0, or 1 if there is no etc/motd.txt or no room
+// Reads with fs::read in 512-byte pieces, writes with fs::write. When the
+// file isn't the program's to change (a program of a group below its
+// owner's, as bin/sshd's commands, Docs/FileSys.txt) it only prints it,
+// with no counter and no message (and still exits with 0). Exits with 0, or 1 if there is no etc/motd.txt or no room
 // for the counter line.
 #include "qos/modules/fs.h"
 #include "qos/runtime/stream.h"
@@ -94,8 +95,7 @@ int main()
 
 	const auto written = fs::write(PATH, line_offset, std::span<const char>{line, length});
 	if (written == fs::NO_SIZE) {
-		qos::runtime::stream::err().write("motd: etc/motd.txt is read-only here (no disk)\n"sv);
-		return 0;
+		return 0;	// not this program's to change (its group, fs.h): only shown
 	}
 	int exit_code = 0;
 	if (written != length) {

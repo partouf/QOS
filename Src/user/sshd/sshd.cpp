@@ -3,9 +3,11 @@
 // in with a public key listed in etc/ssh_allow (OpenSSH's authorized_keys
 // format) and runs commands, which bin/sh carries out ("ssh HOST 'ls
 // etc'": its output, errors and exit status come back). No interactive
-// logins yet: QOS has no pseudo-terminals. The host key is etc/sshd_key
-// (OpenSSH's private key format), made and saved at the first start if it
-// isn't there. One line on the standard output for each command; exits
+// logins yet: QOS has no pseudo-terminals. mods/startup runs it in group 5,
+// one below the system's programs and files (group 4): it, and every
+// command, may read them but not change them. The host key is etc/sshd_key
+// (OpenSSH's private key format); without one sshd makes a key for this
+// run (group 5 can't save it in etc: put one into the image). One line on the standard output for each command; exits
 // with 1 for bad arguments, 2 if it can't listen.
 #include "host_key.h"
 #include "sessions.h"

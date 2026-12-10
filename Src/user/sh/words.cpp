@@ -73,9 +73,14 @@ bool split_list(const std::string_view line, std::vector<ListedCommand> &command
 		commands.push_back(ListedCommand{connector, text});
 		return true;
 	};
+	bool single_quoted = false;
 	for (std::size_t i = 0; i < line.size(); ++i) {
 		const char c = line[i];
-		if (c == '\\' && i + 1 < line.size()) {
+		if (single_quoted) {
+			single_quoted = c != '\'';	// nothing else counts until it closes
+		} else if (c == '\'' && !quoted) {
+			single_quoted = true;
+		} else if (c == '\\' && i + 1 < line.size()) {
 			++i;	// what follows a backslash separates nothing
 		} else if (c == '"') {
 			quoted = !quoted;
@@ -90,8 +95,8 @@ bool split_list(const std::string_view line, std::vector<ListedCommand> &command
 			start = i + 1;
 		}
 	}
-	if (quoted) {
-		error = "a double quote isn't closed";
+	if (quoted || single_quoted) {
+		error = quoted ? "a double quote isn't closed" : "a single quote isn't closed";
 		return false;
 	}
 	const auto rest = trimmed(line.substr(start));
@@ -114,7 +119,16 @@ bool split(const std::string_view command, std::vector<std::string> &words, cons
 	bool quoted = false;
 	for (std::size_t i = 0; i < command.size(); ++i) {
 		const char c = command[i];
-		if (c == '\\' && i + 1 < command.size() && detail::is_escapable(command[i + 1])) {
+		if (c == '\'' && !quoted) {
+			// all up to the next single quote, as it is
+			const auto end = command.find('\'', i + 1);
+			if (end == std::string_view::npos) {
+				return false;
+			}
+			word.append(command.substr(i + 1, end - i - 1));
+			in_word = true;
+			i = end;
+		} else if (c == '\\' && i + 1 < command.size() && detail::is_escapable(command[i + 1])) {
 			word.push_back(command[i + 1]);
 			in_word = true;
 			++i;

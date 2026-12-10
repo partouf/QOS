@@ -26,6 +26,8 @@ struct Group {
 // What a new group starts with
 constexpr std::string_view INITIAL_CWD = "/";
 constexpr std::string_view INITIAL_PATH = "/bin";	// absolute: still right after a cd
+constexpr std::string_view INITIAL_HOME = "/";
+constexpr std::string_view INITIAL_SHELL = "/bin/sh";
 
 struct Member {
 	std::uint32_t program;
@@ -117,6 +119,8 @@ std::uint32_t join(const std::uint32_t program, const std::uint32_t parent)
 		group = ++detail::state->last_group;
 		auto &made = detail::state->groups.emplace_back(detail::Group{group, program, std::string{detail::INITIAL_CWD}, {}});
 		made.variables.emplace("PATH", detail::INITIAL_PATH);
+		made.variables.emplace("HOME", detail::INITIAL_HOME);
+		made.variables.emplace("SHELL", detail::INITIAL_SHELL);
 	}
 	detail::state->members.push_back(detail::Member{program, group});
 	return group;

@@ -1,6 +1,7 @@
 #include "output.h"
 
 #include "qos/runtime/print.h"
+#include "qos/runtime/program.h"
 #include "qos/runtime/stream.h"
 
 #include <charconv>
@@ -65,11 +66,18 @@ std::string target_of(const listing::Item &item)
 	return " -> " + target;
 }
 
+// Whether this program may change it (fs.h: a file or directory of its
+// group or a higher number; never a core file)
+bool is_writable(const listing::Item &item)
+{
+	return item.entry.group >= qos::runtime::group() && (item.entry.flags & fs::CORE) == 0;
+}
+
 void print_long(const listing::Item &item, const options::Options &options)
 {
 	const bool is_executable = is_program(item) || listing::is_directory(item);
 	const char group = item.entry.group <= 9 ? static_cast<char>('0' + item.entry.group) : '?';
-	qos::runtime::println("{}r-{} {} {:>7} {}{}{}", type_of(item), is_executable ? 'x' : '-', group,
+	qos::runtime::println("{}r{}{} {} {:>7} {}{}{}", type_of(item), is_writable(item) ? 'w' : '-', is_executable ? 'x' : '-', group,
 		size_text(item, options), item.name, mark_of(item, options.mark), target_of(item));
 }
 

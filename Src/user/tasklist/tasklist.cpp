@@ -6,7 +6,9 @@
 // the busiest first: number, CPU, CPU % over the interval, CPU time, its
 // own memory, the shared library pages it uses, its stack, its heap,
 // name; then the programs that ended, with their exit codes. Exits with 2
-// for bad arguments.
+// for bad arguments, 1 without a terminal (its output to a file, as under
+// bin/sshd: it would never end).
+#include "qos/modules/channels.h"
 #include "qos/modules/cpus.h"
 #include "qos/modules/memory.h"
 #include "qos/modules/programs.h"
@@ -182,6 +184,12 @@ std::string page(const std::uint32_t seconds, const Sample &previous, Sample &no
 int main()
 {
 	namespace detail = tasklist::detail;
+	// redrawn for good: without a terminal (output to a file, as under
+	// bin/sshd) it would never end and nobody would see it
+	if (channels::terminal_of(channels::OUT) == channels::NOT_A_TERMINAL) {
+		qos::runtime::println(qos::runtime::stream::err(), "tasklist: needs a terminal (its output goes to a file)");
+		return 1;
+	}
 	const auto arguments = qos::runtime::arguments();
 	std::uint32_t seconds = detail::DEFAULT_SECONDS;
 	if (arguments.size() > 1 || (arguments.size() == 1 && std::from_chars(arguments[0].data(),

@@ -3,7 +3,8 @@
 // destructors), signal and raise (abort's way out), system, sbrk (under
 // malloc), who it is (getpid, the user and group IDs) and sched_yield;
 // and what QOS doesn't have, failing as POSIX lets it (fork, execve,
-// waitpid, kill of another program, process groups, sigaltstack); and
+// waitpid, process groups, sigaltstack); kill of another program through
+// the system call END; and
 // sigaction and sigprocmask on signal's table.
 // getentropy has a file of its own (entropy.cpp): it imports QKernel's
 // module randomness, which only the programs that call it should need.
@@ -26,6 +27,7 @@
 #include "qos/abi/syscall.h"
 #include "qos/runtime/heap.h"
 #include "qos/runtime/program.h"
+#include "qos/runtime/programs.h"
 #include "qos/runtime/system_call.h"
 
 #include <cstddef>
@@ -298,13 +300,33 @@ pid_t waitpid(pid_t, int *, int)
 }
 
 // Only to the program itself (raise); another program: ENOSYS
+// Another program (pid: its number) only as far as the system call END
+// goes: any signal ends it and the programs started from it, at their next
+// call into the kernel (exit code 128 + 9), if this program started it or
+// one of the programs it was started from (else EPERM); 0 only asks
+// whether it runs. Process groups (pid 0 or below): ENOSYS.
 int kill(const pid_t pid, const int number)
 {
-	if (pid != getpid()) {
+	if (pid == getpid()) {
+		return number == 0 ? 0 : raise(number);
+	}
+	if (pid <= 0) {
 		errno = ENOSYS;
 		return -1;
 	}
-	return number == 0 ? 0 : raise(number);
+	const auto program = static_cast<std::uint32_t>(pid);
+	if (number == 0) {
+		if (qos::runtime::status(program).status != qos::run::Status::RUNNING) {
+			errno = ESRCH;
+			return -1;
+		}
+		return 0;
+	}
+	switch (qos::runtime::end(program)) {
+	case qos::run::EndResult::ENDING: return 0;
+	case qos::run::EndResult::NO_PROGRAM: errno = ESRCH; return -1;
+	default: errno = EPERM; return -1;
+	}
 }
 
 int setpgid(pid_t, pid_t)

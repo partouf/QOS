@@ -46,6 +46,7 @@ bool modules::symbol(const std::uint32_t id, const std::span<char> out)
 	result.id = id;
 	result.module = qos::symbols::module_of(id);
 	result.flags = qos::symbols::is_modules_only(id) ? MODULES_ONLY : 0;
+	result.highest_group = qos::symbols::highest_group(id);
 	result.name_length = length;
 	memcpy(result.name, name, length);
 	memcpy(out.data(), &result, sizeof(result));

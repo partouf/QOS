@@ -47,7 +47,7 @@ constexpr std::uint32_t MAX_VARIABLES = 256;
 // else a new group of its own. The
 // group it is in already if it joined before; NONE if parent isn't its
 // starter (nor NONE) or memory runs out. A new group starts in "/" with
-// one variable, PATH=/bin.
+// PATH=/bin, HOME=/ and SHELL=/bin/sh.
 Group join(std::uint32_t parent);
 
 // userenv::get_cwd(group, buffer) -> the length of the group's working

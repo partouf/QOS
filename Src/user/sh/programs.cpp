@@ -99,7 +99,7 @@ std::uint32_t run(const std::string_view path, const std::span<const std::string
 {
 	const auto started = qos::runtime::run(path, arguments, qos::run::Sharing::ONLY);
 	if (!started) {
-		qos::runtime::println(qos::runtime::stream::err(), "sh: {}: {}", path, qos::runtime::describe(started.error()));
+		qos::runtime::println(qos::runtime::stream::err(), "sh: /{}: {}", path, qos::runtime::describe(started.error()));
 		status::set(started.error() == qos::run::Result::NO_FILE ? status::NOT_FOUND : status::NOT_EXECUTABLE);
 		return status::last();
 	}
@@ -112,7 +112,7 @@ std::uint32_t run(const std::string_view path, const std::span<const std::string
 	if (now.status == qos::run::Status::ENDED) {
 		status::ended(now.exit_code);
 		if (now.exit_code != 0) {
-			qos::runtime::println(qos::runtime::stream::err(), "sh: {}: exit code {}", path, now.exit_code);
+			qos::runtime::println(qos::runtime::stream::err(), "sh: /{}: exit code {}", path, now.exit_code);
 		}
 	}
 	return status::last();

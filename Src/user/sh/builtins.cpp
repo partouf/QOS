@@ -3,6 +3,7 @@
 #include "status.h"
 
 #include "qos/runtime/print.h"
+#include "qos/runtime/program.h"
 #include "qos/runtime/stream.h"
 
 #include <errno.h>
@@ -10,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/utsname.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <array>
@@ -168,6 +170,47 @@ Result fail(std::span<const std::string_view>)
 	return done(status::FAILURE);
 }
 
+// hostname: the host's name (etc/hostname, libposix's uname)
+Result hostname(const std::span<const std::string_view> arguments)
+{
+	struct utsname names;
+	if (!arguments.empty() || ::uname(&names) != 0) {
+		qos::runtime::println(qos::runtime::stream::err(), "sh: hostname: usage: hostname");
+		return done(status::USAGE);
+	}
+	qos::runtime::println("{}", std::string_view{names.nodename});
+	return done(status::SUCCESS);
+}
+
+// id: the group the shell runs in (QOS has groups, not users: what a
+// program may change, Docs/FileSys.txt)
+Result id(const std::span<const std::string_view> arguments)
+{
+	if (!arguments.empty()) {
+		qos::runtime::println(qos::runtime::stream::err(), "sh: id: usage: id");
+		return done(status::USAGE);
+	}
+	const auto group = qos::runtime::group();
+	qos::runtime::println("group={} (it may change the files of groups {} to 9; QOS has no users)", group, group);
+	return done(status::SUCCESS);
+}
+
+// uptime: the time (UTC) and how long since QOS started
+Result uptime(const std::span<const std::string_view> arguments)
+{
+	struct timespec now;
+	struct timespec since;
+	if (!arguments.empty() || clock_gettime(CLOCK_REALTIME, &now) != 0 || clock_gettime(CLOCK_MONOTONIC, &since) != 0) {
+		qos::runtime::println(qos::runtime::stream::err(), "sh: uptime: usage: uptime");
+		return done(status::USAGE);
+	}
+	const auto day_seconds = static_cast<std::uint64_t>(now.tv_sec) % 86400;
+	const auto up = static_cast<std::uint64_t>(since.tv_sec);
+	qos::runtime::println("{:02}:{:02}:{:02} UTC, up {}d {:02}:{:02}:{:02}", day_seconds / 3600, day_seconds / 60 % 60,
+		day_seconds % 60, up / 86400, up / 3600 % 24, up / 60 % 60, up % 60);
+	return done(status::SUCCESS);
+}
+
 Result help(std::span<const std::string_view> arguments);
 
 constexpr std::array BUILTINS{
@@ -176,9 +219,12 @@ constexpr std::array BUILTINS{
 	Builtin{"exit", exit, "exit [N]: end the shell with N (without it, $?)"},
 	Builtin{"false", fail, "false: nothing, status 1"},
 	Builtin{"help", help, "help: these lines"},
+	Builtin{"hostname", hostname, "hostname: the host's name"},
+	Builtin{"id", id, "id: the group the shell runs in (what it may change)"},
 	Builtin{"pwd", pwd, "pwd: the working directory"},
 	Builtin{"true", succeed, "true: nothing, status 0"},
 	Builtin{"uname", uname, "uname [-amnrsv]: the system's names"},
+	Builtin{"uptime", uptime, "uptime: the time and how long the system has run"},
 	Builtin{"which", which, "which PROGRAM...: where each program is"},
 };
 
@@ -186,8 +232,9 @@ constexpr std::array BUILTINS{
 Result help(const std::span<const std::string_view>)
 {
 	qos::runtime::println("sh, the QOS shell. A line is commands separated by ';', '&&' (only if the last succeeded)");
-	qos::runtime::println("and '||' (only if it failed). Words are split at blanks; \"quoted words\" stay one; $NAME,");
-	qos::runtime::println("${{NAME}}, $? and $PWD are replaced. A name without '/' is looked for in $PATH. Builtins:");
+	qos::runtime::println("and '||' (only if it failed). Words are split at blanks; \"quoted words\" stay one, with $NAME,");
+	qos::runtime::println("${{NAME}}, $? and $PWD replaced; between 'single quotes' nothing is. A name without '/' is");
+	qos::runtime::println("looked for in $PATH. No pipes or redirection yet. Builtins:");
 	for (const auto &builtin : BUILTINS) {
 		qos::runtime::println("  {}", builtin.usage);
 	}

@@ -5,8 +5,8 @@
 // sh 4 (the shell, shown at the end), lspci 5, and lua on 6,
 // which bin/nettermd serves over UDP port 2323 and telnet port 23 (the
 // module netterm), and bin/ftasklist on 7 (the last: Alt+F8; bin/tasklist,
-// the plain one, isn't started), and bin/sshd (SSH on port 22, in the
-// users group; its lines on terminal 0). Before them bin/probed (Lua over TCP port
+// the plain one, isn't started), and bin/sshd (SSH on port 22, in group
+// 5, one below the users': SSHD_GROUP; its lines on terminal 0). Before them bin/probed (Lua over TCP port
 // 7070, for investigating the machine) and bin/ftasklist, so both have a
 // processor at once. The first AP is shared (SHARED_AP, Docs/Cooperative.md):
 // probed, ftasklist, sh, lua, nettermd and sshd allow sharing and go there, and
@@ -28,6 +28,12 @@ namespace startup::detail {
 
 // The AP shared by the programs that allow sharing (Docs/Cooperative.md)
 constexpr std::uint32_t SHARED_AP = 1;
+
+// bin/sshd's group, and so its commands': one below the users' (the
+// programs started here and the system's files in bin, lib and etc, group
+// 4), so a client may read and run those but not change them; also
+// SSHD_GROUP in tools/build_lib.sh (sshd's files in etc)
+constexpr std::uint32_t SSHD_GROUP = programs::GROUP_USERS + 1;
 
 } // namespace startup::detail
 
@@ -60,8 +66,9 @@ std::uint32_t startup::run()
 	programs::run(programs::IfNoFreeCore::WAIT, "bin/lua"sv, {"-i"sv}, {.terminal = 6, .sharing = programs::Sharing::ALLOWED});
 	programs::run(programs::IfNoFreeCore::WAIT, "bin/nettermd"sv, {"2323"sv, "6"sv, "23"sv},
 		{.sharing = programs::Sharing::ALLOWED, .group = programs::GROUP_DAEMONS});
-	// SSH on port 22 (ssh ADDRESS COMMAND), as a user program: its lines on terminal 0
-	programs::run(programs::IfNoFreeCore::WAIT, "bin/sshd"sv, {}, {.sharing = programs::Sharing::ALLOWED});
+	// SSH on port 22 (ssh ADDRESS COMMAND), in SSHD_GROUP: its lines on terminal 0
+	programs::run(programs::IfNoFreeCore::WAIT, "bin/sshd"sv, {}, {.sharing = programs::Sharing::ALLOWED,
+		.group = detail::SSHD_GROUP});
 	return 0;
 }
 

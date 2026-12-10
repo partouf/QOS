@@ -1,8 +1,9 @@
 // lsmod: list the registered modules and their exports (QKernel's module
 // modules): per module a line with its name and where it is ("(QKernel)"
 // for QKernel's own, otherwise its address and size) and the number of
-// exports, then one line per export with its Id, who may call it ("all",
-// or "modules" for MODULES_ONLY: not programs) and its mangled name. With
+// exports, then one line per export with its Id, who may call it ("all";
+// "0-2" for the programs of groups 0 to 2 only; "modules" for MODULES_ONLY:
+// no program) and its mangled name. With
 // arguments only the modules named. Exits with 0, or 1 if a module named
 // doesn't exist.
 #include "qos/runtime/records.h"
@@ -11,9 +12,23 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <string>
 #include <string_view>
 
 namespace lsmod::detail {
+
+// Who may call it: "modules" (MODULES_ONLY: no program), "all", or the
+// groups of the programs that may ("0-2": groups 0 to 2, Docs/FileSys.txt)
+std::string callers_of(const modules::Symbol &symbol)
+{
+	if ((symbol.flags & modules::MODULES_ONLY) != 0) {
+		return "modules";
+	}
+	if (symbol.highest_group >= 9) {
+		return "all";
+	}
+	return "0-" + std::to_string(symbol.highest_group);
+}
 
 // The module's line and its exports' lines
 void list(const modules::Module &module)
@@ -26,8 +41,7 @@ void list(const modules::Module &module)
 			module.export_count, plural);
 	}
 	for (const modules::Symbol &symbol : qos::runtime::exports(module)) {
-		qos::runtime::print("  0x{:02X} {:<8} {}\n", symbol.id,
-			(symbol.flags & modules::MODULES_ONLY) != 0 ? "modules" : "all", symbol.name_view());
+		qos::runtime::print("  0x{:02X} {:<8} {}\n", symbol.id, callers_of(symbol), symbol.name_view());
 	}
 }
 

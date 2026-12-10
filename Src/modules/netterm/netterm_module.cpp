@@ -6,6 +6,7 @@
 #include "qos/modules/channels.h"
 #include "qos/modules/netterm.h"
 #include "qos/abi/module_api.h"
+#include "qos/modules/programs.h"
 
 #include <cstdint>
 
@@ -22,7 +23,10 @@ bool netterm::serve(const std::uint32_t port, const std::uint32_t telnet_port, c
 namespace netterm::detail {
 
 constexpr qos::module_api::Export EXPORTS[] = {
-	qos::module_api::export_function<netterm::serve>("serve"),
+	// serving one of the machine's terminals (and what is typed into it)
+	// to the network: the daemons' (bin/nettermd at boot), not a remote
+	// user's (bin/sshd's commands, group 5)
+	qos::module_api::export_function<netterm::serve>("serve", qos::module_api::up_to_group(programs::GROUP_DAEMONS)),
 };
 
 } // namespace netterm::detail

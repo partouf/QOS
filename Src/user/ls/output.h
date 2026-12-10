@@ -16,8 +16,11 @@ std::string human_size(std::uint64_t size);
 
 // One line for each item: its name (and the mark -F or -p asks for), or
 // with -l "TYPE PERMISSIONS GROUP SIZE NAME": type '-' a file, 'd' a
-// directory, 'l' a link, 'c' a device (/dev); the owner's permissions (r, -, and x for a program
-// or a directory: QOS keeps no more); the owning group (0 ... 9,
+// directory, 'l' a link, 'c' a device (/dev); the permissions for this
+// program: r always, w if its group may change it (fs.h: the file's group
+// is this program's or a higher number; never a core file; for a
+// directory: entries may be made and removed in it), x for a program or a
+// directory; the owning group (0 ... 9,
 // Docs/FileSys.txt); the size in bytes ('-' for a directory; -h); a link's
 // name followed by " -> " and its target.
 void print(std::span<const listing::Item> items, const options::Options &options);

@@ -6,6 +6,9 @@
 
 #include "qos/modules/fs.h"
 #include "qos/runtime/paths.h"
+#include "qos/runtime/program.h"
+
+#include <errno.h>
 
 #include <string>
 #include <string_view>
@@ -24,6 +27,28 @@ void mount_layers()
 	static_cast<void>(fs::mount("dev", fs::Layer::DEVICES));
 }
 
+// The directory holding path ("etc" for "etc/hosts", the root "" for "hosts")
+std::string_view directory_of(const std::string_view path)
+{
+	const auto slash = path.rfind('/');
+	return slash == std::string_view::npos ? std::string_view{} : path.substr(0, slash);
+}
+
+// path's first part if it is a mount point of the program's (tmp, proc,
+// dev) or a volume of its own (data): two paths under different ones are
+// on different volumes even when the kind is the same
+std::string_view mount_of(const std::string_view path)
+{
+	const auto first = path.substr(0, path.find('/'));
+	fs::Entry entry;
+	for (std::uint32_t index = 0; fs::mount_point(index, entry); ++index) {
+		if (std::string_view{entry.name, entry.name_length < sizeof(entry.name) ? entry.name_length : sizeof(entry.name)} == first) {
+			return first;
+		}
+	}
+	return {};
+}
+
 } // namespace qos::posix::paths::detail
 
 namespace qos::posix::paths {
@@ -39,6 +64,28 @@ std::string fs_path(const std::string_view path)
 		detail::mount_layers();
 	}
 	return qos::runtime::paths::fs_path(path);
+}
+
+int why_not_made(const std::string_view path)
+{
+	const auto directory = detail::directory_of(path);
+	fs::Entry entry;
+	if (!fs::status(directory, entry) || entry.type != fs::Type::DIRECTORY) {
+		return ENOENT;
+	}
+	fs::Space space;
+	if (fs::space(directory, space) && (space.kind == fs::VolumeKind::PROGRAM || space.kind == fs::VolumeKind::DEVICES)) {
+		return EACCES;
+	}
+	return entry.group < qos::runtime::group() ? EACCES : ENOSPC;
+}
+
+bool are_on_different_volumes(const std::string_view a, const std::string_view b)
+{
+	fs::Space space_a;
+	fs::Space space_b;
+	return fs::space(detail::directory_of(a), space_a) && fs::space(detail::directory_of(b), space_b)
+		&& (space_a.kind != space_b.kind || detail::mount_of(a) != detail::mount_of(b));
 }
 
 bool follow(const std::string_view path, std::string &followed)

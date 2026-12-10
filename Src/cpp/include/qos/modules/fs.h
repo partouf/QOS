@@ -169,7 +169,10 @@ static_assert(sizeof(Root) == 16);
 // A file's group (Entry::group, Docs/FileSys.txt): a program of group g
 // (programs::group) may write, remove, rename and set the flags of only
 // the files of group g and higher; reading is open to all, and a file it
-// creates gets its group. The QOS format keeps the group in each entry
+// creates gets its group. Creating, removing and renaming also need the
+// directory (both directories for a rename) to be of group g or higher;
+// under a mount point the layer decides. Only groups 0 and 1 may set
+// MODULE (and QKernel loads only modules of those groups). The QOS format keeps the group in each entry
 // (its directories: GROUP_USERS). FAT has none: everything there is in
 // GROUP_LOWEST (9), but an executable whose alias's extension is QX and a
 // digit is in that group ("QX2": 2; intentionally off-spec,

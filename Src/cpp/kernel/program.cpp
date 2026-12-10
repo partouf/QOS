@@ -70,7 +70,7 @@ std::uint64_t arguments_size(const std::string_view name, const std::span<const 
 // stack is mapped and the program's space active; arguments_size() was
 // checked.
 void write_arguments(const std::string_view name, const std::span<const std::string_view> arguments,
-	const std::uint32_t parent, const linker::Linked &linked, std::uintptr_t &stack_top)
+	const std::uint32_t parent, const std::uint32_t group, const linker::Linked &linked, std::uintptr_t &stack_top)
 {
 	std::uintptr_t at = STACK_TOP;
 	const auto put = [&at](const std::string_view text) {
@@ -95,6 +95,7 @@ void write_arguments(const std::string_view name, const std::span<const std::str
 	block.library_count = linked.count;
 	block.libraries = at;
 	block.parent = parent;
+	block.group = group;
 	at -= sizeof(block);
 	memcpy(reinterpret_cast<void *>(at), &block, sizeof(block));
 	const auto block_address = at;
@@ -220,7 +221,7 @@ using namespace qos::program::detail;
 namespace qos::program {
 
 QOS_CALL bool load(const Files &files, const std::string_view path, const std::span<const std::string_view> arguments,
-	const std::uint32_t parent, Program &program, Failure &failure)
+	const std::uint32_t parent, const std::uint32_t group, Program &program, Failure &failure)
 {
 	failure.import.length = 0;
 	failure.library.length = 0;
@@ -260,7 +261,7 @@ QOS_CALL bool load(const Files &files, const std::string_view path, const std::s
 		loaded = false;
 	}
 	if (loaded) {
-		write_arguments(path, arguments, parent, linked, stack_top);
+		write_arguments(path, arguments, parent, group, linked, stack_top);
 	}
 	paging::activate(previous);
 	if (!loaded) {
@@ -271,6 +272,7 @@ QOS_CALL bool load(const Files &files, const std::string_view path, const std::s
 
 	program = Program{space, header.entry, stack_top, HEAP_START, ++last_number};
 	program.parent = parent;
+	program.group = group;
 	program.library_count = linked.count;
 	memcpy(program.libraries, linked.places, linked.count);
 	return true;

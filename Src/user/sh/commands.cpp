@@ -42,7 +42,7 @@ std::optional<std::uint32_t> execute_list(const std::span<const words::ListedCom
 			continue;
 		}
 		if (!words::split(command.text, words, variables::lookup)) {
-			qos::runtime::println(qos::runtime::stream::err(), "sh: a double quote isn't closed: {}", command.text);
+			qos::runtime::println(qos::runtime::stream::err(), "sh: a quote isn't closed: {}", command.text);
 			status::set(status::USAGE);
 			continue;
 		}

@@ -86,6 +86,9 @@ for part in $parts; do
 		for data_file in $DATA_FILES; do
 			put_part "etc/$data_file" "$data_file" -g 4
 		done
+		for sshd_file in $SSHD_FILES; do
+			put_part "etc/$sshd_file" "$sshd_file" -g "$SSHD_GROUP"
+		done
 	elif [ -d "Src/modules/$part" ]; then
 		echo "Module $part"
 		before=$(exports_of "$part")

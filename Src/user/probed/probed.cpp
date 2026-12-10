@@ -231,7 +231,7 @@ int lua_modules(lua_State *lua)
 	return 1;
 }
 
-// Lua: qos.exports(module) -> {{id, name, flags}, ...}
+// Lua: qos.exports(module) -> {{id, name, flags, highest_group}, ...}
 int lua_exports(lua_State *lua)
 {
 	modules::Module module{};
@@ -245,11 +245,13 @@ int lua_exports(lua_State *lua)
 			std::span<char>{reinterpret_cast<char *>(&symbol), sizeof(symbol)})) {
 			continue;
 		}
-		lua_createtable(lua, 0, 3);
+		lua_createtable(lua, 0, 4);
 		lua_pushinteger(lua, symbol.id);
 		lua_setfield(lua, -2, "id");
 		lua_pushinteger(lua, symbol.flags);
 		lua_setfield(lua, -2, "flags");
+		lua_pushinteger(lua, symbol.highest_group);
+		lua_setfield(lua, -2, "highest_group");
 		const auto name = symbol.name_view();
 		lua_pushlstring(lua, name.data(), name.size());
 		lua_setfield(lua, -2, "name");

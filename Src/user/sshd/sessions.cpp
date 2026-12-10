@@ -18,6 +18,8 @@ constexpr int IDLE_POLLS = 300;	// a client quiet this many polls (seconds) is l
 
 // What the callbacks learn, for the loop in serve() to act on
 struct Session {
+	ssh_session ssh = nullptr;
+	ssh_event event = nullptr;
 	std::string_view allowed_keys;
 	std::string user;		// once logged in
 	ssh_channel channel = nullptr;	// the one session channel
@@ -129,7 +131,12 @@ void answer(Session &session)
 {
 	const auto command = std::move(*session.command);
 	session.command.reset();
-	const auto result = commands::run(command);
+	// while it runs, the client's packets are taken in, to see it go
+	const auto is_abandoned = [&session] {
+		static_cast<void>(ssh_event_dopoll(session.event, 0));
+		return ssh_is_connected(session.ssh) == 0 || ssh_channel_is_closed(session.channel) != 0;
+	};
+	const auto result = commands::run(command, is_abandoned);
 	qos::runtime::println("sshd: {}: {} -> {}", session.user, command, result.status);
 	write_all(session.channel, result.out, false);
 	write_all(session.channel, result.err, true);
@@ -164,6 +171,8 @@ void serve(const ssh_session ssh, const std::string_view allowed_keys)
 	}
 	ssh_event event = ssh_event_new();
 	ssh_event_add_session(event, ssh);
+	session.ssh = ssh;
+	session.event = event;
 	int idle_polls = 0;
 	while (ssh_is_connected(ssh) != 0 && idle_polls < detail::IDLE_POLLS) {
 		session.is_active = false;

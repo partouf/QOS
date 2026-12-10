@@ -15,6 +15,17 @@ std::string working_directory();
 // dev (devices: null, zero, urandom, random).
 std::string fs_path(std::string_view path);
 
+// Why making path (a file or a directory, as fs takes it) failed: ENOENT
+// if no directory holds it, EACCES if that directory is of a group more
+// privileged than the program's (qos::runtime::group(), fs.h) or a layer
+// that makes nothing (proc, dev), else ENOSPC (the directory or the
+// volume is full)
+int why_not_made(std::string_view path);
+
+// Whether two paths (as fs takes them) are on different volumes (the QOS
+// file system, FAT, a layer): a rename between them is EXDEV
+bool are_on_different_volumes(std::string_view a, std::string_view b);
+
 // Links followed at most this often for one path (then ELOOP)
 constexpr int MAX_LINKS = 8;
 

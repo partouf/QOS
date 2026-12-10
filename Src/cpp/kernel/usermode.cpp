@@ -1,5 +1,6 @@
 // Running code in ring 3 (see qos/kernel/usermode.h)
 #include "qos/kernel/usermode.h"
+#include "qos/kernel/program.h"
 #include "qos/kernel/cpu.h"
 #include "qos/kernel/gdt.h"
 #include "qos/kernel/stacks.h"
@@ -77,6 +78,18 @@ bool running()
 QOS_CALL void exit(const std::uint32_t code)
 {
 	exit_to_kernel(code, return_esp[this_cpu()]);
+}
+
+QOS_CALL void end_if_asked(const std::uint32_t cs)
+{
+	constexpr std::uint32_t RING_MASK = 3;
+	if ((cs & RING_MASK) != RING_MASK || !running()) {
+		return;
+	}
+	const auto *program = program::current();
+	if (program != nullptr && __atomic_load_n(&program->is_ending, __ATOMIC_ACQUIRE) != 0) {
+		exit(ENDED_BY + SIGNAL_KILL);
+	}
 }
 
 QOS_CALL void end_faulting(const idt::Frame &frame)

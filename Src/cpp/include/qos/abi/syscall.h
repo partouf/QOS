@@ -53,6 +53,13 @@
 //                EAX = a qos::run::Status: RUNNING, ENDED (its exit code
 //                written through ECX) or NO_PROGRAM. Answers at once:
 //                waiting is the caller's (ask again, YIELD in between).
+//   END          EBX = a program's number -> EAX = a qos::run::EndResult:
+//                ENDING if the caller started it (or one of its
+//                starters): it and every program started from it end at
+//                their next system call or module call, as if killed
+//                (exit code 128 + 9); NO_PROGRAM, NOT_ALLOWED. A program
+//                that never calls the kernel (a loop of its own) isn't
+//                reached. Answers at once: STATUS says when it has ended.
 //
 // Events (qos/modules/events.h, kernel side qos/kernel/events.h), always on the
 // program's own mailbox (made the first time it is needed, removed with
@@ -118,6 +125,7 @@ enum Number : std::uint32_t {
 	YIELD = 13,
 	RUN = 14,
 	STATUS = 15,
+	END = 16,
 
 	DEBUG_FIRST = 0xDEB00000,	// debug calls from here on
 	DEBUG_PRINT = DEBUG_FIRST,

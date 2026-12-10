@@ -56,6 +56,27 @@ bool may_change(const std::string_view path)
 	return !fs::status(path, entry) || entry.group >= caller_group();
 }
 
+// Whether the caller may add, remove or rename entries in the directory
+// that holds path: one of its group or a higher number (fs.h). Under a
+// mount point the layer decides (tmp is the program's own).
+bool may_change_directory_of(const std::string_view path)
+{
+	if (mounts::of_caller(path)) {
+		return true;
+	}
+	const auto slash = path.rfind('/');
+	const auto directory = slash == std::string_view::npos ? std::string_view{} : path.substr(0, slash);
+	Entry entry;
+	return fs::status(directory, entry) && entry.type == Type::DIRECTORY && entry.group >= caller_group();
+}
+
+// Only the system's and the modules' groups mark a file as a module
+// (QKernel loads only those of groups 0 and 1 anyway)
+bool may_set(const std::uint32_t flags)
+{
+	return (flags & MODULE) == 0 || caller_group() <= programs::GROUP_MODULES;
+}
+
 } // namespace fs::detail
 
 bool fs::exists(const std::string_view path)
@@ -116,6 +137,9 @@ std::uint32_t fs::write(const std::string_view path, const std::uint32_t offset,
 
 bool fs::create(const std::string_view path)
 {
+	if (!detail::may_change_directory_of(path)) {
+		return false;
+	}
 	if (const auto mounted = mounts::of_caller(path)) {
 		return mounted->layer->create(mounted->program, mounted->relative);
 	}
@@ -124,6 +148,9 @@ bool fs::create(const std::string_view path)
 
 bool fs::make_directory(const std::string_view path)
 {
+	if (!detail::may_change_directory_of(path)) {
+		return false;
+	}
 	if (const auto mounted = mounts::of_caller(path)) {
 		return mounted->layer->make_directory(mounted->program, mounted->relative);
 	}
@@ -143,7 +170,7 @@ bool fs::truncate(const std::string_view path, const std::uint32_t size)
 
 bool fs::remove(const std::string_view path)
 {
-	if (!detail::may_change(path)) {
+	if (!detail::may_change(path) || !detail::may_change_directory_of(path)) {
 		return false;
 	}
 	if (const auto mounted = mounts::of_caller(path)) {
@@ -155,7 +182,8 @@ bool fs::remove(const std::string_view path)
 // Within one layer, or within the disk; not from one to the other
 bool fs::rename(const std::string_view from, const std::string_view to)
 {
-	if (!detail::may_change(from) || !detail::may_change(to)) {
+	if (!detail::may_change(from) || !detail::may_change(to) || !detail::may_change_directory_of(from)
+		|| !detail::may_change_directory_of(to)) {
 		return false;
 	}
 	const auto mounted_from = mounts::of_caller(from);
@@ -192,7 +220,7 @@ bool fs::entry(const std::string_view directory, const std::uint32_t index, cons
 
 bool fs::set_flags(const std::string_view path, const std::uint32_t flags)
 {
-	if ((flags & ~(EXECUTABLE | MODULE)) != 0 || !detail::may_change(path)) {
+	if ((flags & ~(EXECUTABLE | MODULE)) != 0 || !detail::may_change(path) || !detail::may_set(flags)) {
 		return false;
 	}
 	if (const auto mounted = mounts::of_caller(path)) {
