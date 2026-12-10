@@ -99,7 +99,7 @@ done
 write_if_changed "$TOOLCHAIN/lib/libc.so" <<EOF
 /* QOS's C library for programs: made by tools/make_toolchain.sh */
 GROUP ( $OUTPUT/libqosrt.a $OUTPUT/libposix.a $OUTPUT/picolibc/usr/lib/libc.a
-	AS_NEEDED ( $OUTPUT/libchannels.so $OUTPUT/libfs.so ) )
+	AS_NEEDED ( $OUTPUT/libchannels.so $OUTPUT/libfs.so $OUTPUT/libuserenv.so ) )
 EOF
 
 for driver in gcc g++; do

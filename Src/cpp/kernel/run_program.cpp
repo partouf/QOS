@@ -232,7 +232,7 @@ Started load_and_start(cpu::Cpu &core, const std::string_view name, const progra
 	}
 	program::Program program;
 	program::Failure failure;
-	if (!program::load(files, name, arguments, program, failure)) {
+	if (!program::load(files, name, arguments, redirect.parent, program, failure)) {
 		if (failure.arguments_too_big) {
 			print_line(name, ": arguments too big"sv);
 			return failed(run::Result::ARGUMENTS_TOO_BIG);
@@ -358,6 +358,17 @@ QOS_CALL std::uint32_t group_of(const std::uint32_t number)
 		}
 	}
 	return ::programs::GROUP_LOWEST;
+}
+
+QOS_CALL std::uint32_t parent_of(const std::uint32_t number)
+{
+	for (auto &entry : run_detail::entries) {
+		if (run_detail::state_of(entry).load(std::memory_order_acquire) == run_detail::ProgramState::RUNNING
+			&& entry.program.number == number) {
+			return entry.program.parent;
+		}
+	}
+	return ::programs::NONE;
 }
 
 QOS_CALL run::Status status(const std::uint32_t number, std::uint32_t &exit_code)

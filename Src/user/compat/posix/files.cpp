@@ -7,8 +7,9 @@
 // it.
 //
 // At most FOPEN_MAX descriptors besides the standard ones (a table here, no
-// heap). Paths as fs takes them: a leading '/' is dropped ("/etc/x" is
-// "etc/x"); no working directory.
+// heap). Paths as fs takes them (paths.h): a leading '/' is dropped
+// ("/etc/x" is "etc/x"), a relative path is taken from the working
+// directory.
 #include "files.h"
 #include "paths.h"
 #include "terminal.h"
@@ -74,7 +75,7 @@ qos::runtime::stream::Stream &stream_of(const int fd)
 	}
 }
 
-std::string_view fs_path(const char *path)
+std::string fs_path(const char *path)
 {
 	return qos::posix::paths::fs_path(path);
 }

@@ -73,6 +73,10 @@ QOS_CALL run::Status status(std::uint32_t number, std::uint32_t &exit_code);
 // none runs with it
 QOS_CALL std::uint32_t group_of(std::uint32_t number);
 
+// The program that started the running program with this number (RUN);
+// ::programs::NONE if none did or none runs with that number
+QOS_CALL std::uint32_t parent_of(std::uint32_t number);
+
 // Create the topic programs::TOPIC and register the exports as the module
 // "programs"; after events, before any module is loaded
 QOS_CALL bool register_exports();

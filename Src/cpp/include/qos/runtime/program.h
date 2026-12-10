@@ -10,6 +10,7 @@
 // may also call exit() itself.
 
 #include "qos/abi/arguments.h"
+#include "qos/modules/userenv.h"
 
 #include <compare>
 #include <cstddef>
@@ -98,5 +99,14 @@ Arguments arguments();
 
 // The path the program was started as ("bin/ls")
 std::string_view program_name();
+
+// The number of the program that started this one (the system call RUN),
+// 0 if none did (a module did, as at boot)
+std::uint32_t parent();
+
+// The environment group the program is in (qos/modules/userenv.h): its
+// starter's, or one of its own; joined before the constructors run.
+// userenv::Group::NONE if joining failed.
+userenv::Group userenv_group();
 
 } // namespace qos::runtime

@@ -5,8 +5,11 @@
 // QKernel enters _start in ring 3 after binding its imports, with the
 // stack as if _start(block) had been called: the program's name and
 // arguments (qos/abi/arguments.h) above it. _start keeps the block for
-// qos::runtime::arguments() / program_name() (qos/runtime/program.h, here
-// too, with exit(); so constructors can use them as well), runs the global
+// qos::runtime::arguments() / program_name() / parent() (qos/runtime/program.h, here
+// too, with exit(); so constructors can use them as well), joins the
+// environment group of the program that started it, or a new one
+// (userenv::join, qos::runtime::userenv_group()) and fills environ from it
+// (libposix), runs the global
 // constructors (.preinit_array, then the shared libraries' init arrays in
 // the order the block lists them, each library after those it needs, then
 // the program's .init_array; front to back, as user.ld collects them;
@@ -38,6 +41,12 @@
 extern "C" int main_with_arguments(int argc, char **argv, char **envp) __asm__("main");
 extern "C" char **environ;	// picolibc's
 
+// libposix's (Src/user/compat/posix/environment.h): environ from the
+// environment group. libposix is in every program's link (libc.so).
+namespace qos::posix::environment {
+void load();
+}
+
 namespace qos::runtime::crt0::detail {
 
 using Constructor = void (*)();
@@ -50,6 +59,7 @@ void run_constructors(const Constructor *start, const Constructor *end)
 }
 
 const qos::arguments::Block *argument_block = nullptr;	// set first thing
+userenv::Group userenv_group = userenv::Group::NONE;	// joined next
 
 const qos::arguments::Library *libraries_of(const qos::arguments::Block &block)
 {
@@ -91,6 +101,8 @@ extern "C" const qos::runtime::crt0::detail::Constructor __init_array_start[], _
 extern "C" [[noreturn]] void _start(const qos::arguments::Block *block)
 {
 	qos::runtime::crt0::detail::argument_block = block;
+	qos::runtime::crt0::detail::userenv_group = userenv::join(block->parent);
+	qos::posix::environment::load();
 	qos::runtime::crt0::detail::run_constructors(__preinit_array_start, __preinit_array_end);
 	qos::runtime::crt0::detail::run_library_constructors(*block);
 	qos::runtime::crt0::detail::run_constructors(__init_array_start, __init_array_end);
@@ -132,6 +144,17 @@ Arguments arguments()
 	const auto *block = crt0::detail::argument_block;
 	return block != nullptr ? Arguments{reinterpret_cast<const arguments::Argument *>(block->list), block->count}
 				: Arguments{};
+}
+
+std::uint32_t parent()
+{
+	const auto *block = crt0::detail::argument_block;
+	return block != nullptr ? block->parent : 0;
+}
+
+userenv::Group userenv_group()
+{
+	return crt0::detail::userenv_group;
 }
 
 std::string_view program_name()

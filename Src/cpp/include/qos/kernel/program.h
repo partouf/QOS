@@ -103,6 +103,7 @@ struct Program {
 	std::uintptr_t heap_end;	// the heap is [HEAP_START, heap_end)
 	std::uint32_t number;	// its number: 1, 2, ... in load order, never reused
 	std::uint32_t group = 0;	// the group it runs in (::programs::GROUP_...): set by the starter
+	std::uint32_t parent = 0;	// the program that started it (RUN), ::programs::NONE if none did
 	limits::Limits limits = limits::DEFAULTS;	// limit() reads and sets them
 	// The shared libraries it uses (linker::release when it goes)
 	std::uint32_t library_count = 0;
@@ -133,9 +134,10 @@ struct Failure {
 // it isn't a valid program, can't be read (failure says so), a library is
 // missing or an import can't be resolved (failure names it), the arguments
 // are too big (failure says so) or memory runs out; then nothing is left
-// allocated. path and arguments are copied onto the program's stack.
+// allocated. path, arguments and parent (the program that starts it,
+// ::programs::NONE if none does) are copied onto the program's stack.
 QOS_CALL bool load(const Files &files, std::string_view path, std::span<const std::string_view> arguments,
-	Program &program, Failure &failure);
+	std::uint32_t parent, Program &program, Failure &failure);
 
 // For the loaders (this one, the linker): in the active space, map zeroed
 // pages over [start, end) where none are mapped yet, USER | WRITABLE plus

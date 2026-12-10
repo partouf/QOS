@@ -22,7 +22,7 @@ A Zig compiler on the build machine that targets QOS: `zig build-exe -target x86
 - **libposix**, calls Zig's `std.Io` makes (and C ports will want), each failing as POSIX allows where QOS has no such thing:
   - `vectors.cpp`: `readv`, `writev`, `preadv`, `pwritev`, `pread`, `pwrite` (in `<sys/uio.h>`, new);
   - `at_functions.cpp`: `openat`, `fstatat`, `faccessat`, `mkdirat`, `unlinkat` (`AT_REMOVEDIR`: `ENOTSUP`), `renameat`, `readlinkat`, `fchmodat`, `utimensat` and `futimens` (QOS's files have no times: success for what exists), `linkat` and `symlinkat` (`EPERM`), `access`. No directory descriptors yet: `AT_FDCWD` or an absolute path, any other directory is `ENOTDIR`;
-  - `working_directory.cpp`: `getcwd` (`/`: no working directory), `chdir` (the root only, else `ENOTSUP`), `fchdir`, `realpath`;
+  - `working_directory.cpp`: `getcwd`, `chdir` (the environment group's working directory, module `userenv`; relative paths are taken from it, `paths.cpp`), `fchdir`, `realpath`; `environment.cpp`: `getenv`, `setenv`, `unsetenv`, `putenv`, `environ` on the group's variables;
   - `memory_maps.cpp`: `mmap`/`munmap` of anonymous memory from the heap (page-aligned, zeroed; no files, no `MAP_FIXED`; given back in pieces, the memory is freed when all of it is);
   - `descriptors.cpp`: `dup2` (onto itself only), `fsync` (fs writes through), `flock` (`ENOSYS`), `fchown` (`EPERM`); `files.cpp`: `fchmod`;
   - `sockets.cpp`: `sendmsg`/`recvmsg` (the buffers gathered and spread, no control data; `struct msghdr` in `<sys/socket.h>`), `socketpair` (`EOPNOTSUPP`); `names.cpp`: `if_nametoindex`/`if_indextoname` (none: `ENXIO`, `<net/if.h>`, new); `time.cpp`: `clock_getres`;

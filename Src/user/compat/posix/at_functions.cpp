@@ -1,8 +1,7 @@
 // The *at functions (openat, fstatat, mkdirat, ...): a path from a
-// directory descriptor. QOS has no working directory (a relative path is
-// taken from the root, paths.h) and no directory descriptors yet, so a
-// path may come with AT_FDCWD, or be absolute, and is then the plain
-// call's (open, stat, mkdir, ...); any other dirfd is ENOTDIR (EBADF if
+// directory descriptor. QOS has no directory descriptors yet, so a path
+// may come with AT_FDCWD (a relative one is then taken from the working
+// directory, paths.h), or be absolute, and is then the plain call's (open, stat, mkdir, ...); any other dirfd is ENOTDIR (EBADF if
 // it isn't open). Also access, which they share: QOS has no permissions
 // besides "executable", so what exists may be read and written.
 #include "descriptors.h"

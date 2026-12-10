@@ -28,6 +28,11 @@ std::uint32_t programs::group(const std::uint32_t program)
 	return program == NONE ? GROUP_SYSTEM : qos::programs::group_of(program);
 }
 
+std::uint32_t programs::parent(const std::uint32_t program)
+{
+	return qos::programs::parent_of(program);
+}
+
 std::uint32_t programs::current()
 {
 	const auto *program = qos::program::current();
@@ -58,6 +63,7 @@ std::int32_t unpack(const std::span<const char> packed, std::string_view *views,
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<programs::current>("current", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<programs::group>("group", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<programs::parent>("parent", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>)>(programs::info)>("info"),
 	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::uint32_t, std::string_view,
 		std::span<const char>, std::span<const char>, std::uint32_t)>(programs::run)>("run", qos::module_api::MODULES_ONLY),

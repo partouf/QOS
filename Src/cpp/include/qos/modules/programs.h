@@ -62,6 +62,12 @@ constexpr std::uint32_t GROUP_LOWEST = 9;
 // runs no program. Modules only.
 std::uint32_t group(std::uint32_t program);
 
+// programs::parent(program) -> the number of the program that started the
+// running program with this number (the system call RUN); NONE if none
+// did (a module started it: startup, the kernel) or no program runs with
+// that number. Modules only.
+std::uint32_t parent(std::uint32_t program);
+
 constexpr std::uint32_t FAILED = 0xFFFFFFFF;	// run(): the program didn't start
 
 // What run() does when no AP is free to run the program on (every one runs

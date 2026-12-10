@@ -40,13 +40,7 @@ DIR *opendir(const char *path)
 		errno = EFAULT;
 		return nullptr;
 	}
-	auto name = qos::posix::paths::fs_path(path);
-	while (!name.empty() && name.back() == '/') {
-		name.remove_suffix(1);
-	}
-	if (name == ".") {
-		name = {};	// the root: there is no working directory
-	}
+	const auto name = qos::posix::paths::fs_path(path);
 	if (name.size() > detail::MAX_PATH) {
 		errno = ENAMETOOLONG;
 		return nullptr;
@@ -118,7 +112,7 @@ int mkdir(const char *path, mode_t)
 		errno = EFAULT;
 		return -1;
 	}
-	const std::string_view name = qos::posix::paths::fs_path(path);
+	const std::string name = qos::posix::paths::fs_path(path);
 	if (fs::exists(name)) {
 		errno = EEXIST;
 		return -1;

@@ -191,7 +191,7 @@ import_library() {
 # (QOS_MODULE_FLAGS: std::string, std::vector; picolibc's headers, so
 # picolibc is built first) and position-independent (-fPIE), and linked as
 # a self-contained PIE (no libraries but the import libraries of memory and
-# debug, which the runtime uses; entry qos_module), stored as
+# debug, which the runtime uses, and GCC's libstdc++.a; entry qos_module), stored as
 # Output/NAME.prt (store_elf). QKernel's loader
 # (qos::module) relocates it. A module that uses another module's exports
 # is linked against that module's import library (LINK_EXTRA, with -z now);
@@ -211,6 +211,23 @@ driver_words() {
 		shift
 	done
 	echo "$words"
+}
+
+# GCC's own 32-bit libstdc++.a, last in a module's link: ld takes from it only
+# the objects a module needs, the parts of the containers the headers leave
+# out (std::map's and std::set's _Rb_tree_insert_and_rebalance, tree.o:
+# position-independent, needing nothing of glibc's). Whatever the module
+# runtime defines (operator new and delete, the std::__throw_* functions)
+# comes from there. Some of the archive uses SSE or the x87 (std::list's
+# list.o; std::unordered_map, whose load factor is a float), which ring 0
+# must never run (SSE is off, and a module call doesn't save the program's
+# FPU state): link_module refuses a module with any such instruction.
+MODULE_LIBSTDCXX=$($CXX -m32 -print-file-name=libstdc++.a)
+
+# has_floating_point NAME: whether Output/NAME.lst has an SSE or x87
+# instruction (the registers xmm0-7 or st(i), or an x87 mnemonic)
+has_floating_point() {
+	grep -qE '\b(xmm[0-7]|st\([0-7]\)|f(ld|ild|st|stp|istp|isttp|mul|div|divr|add|sub|subr|cos|sin|sqrt|xch|ucom|ucomi|ucomip|com|comp|ldz|ld1|chs|abs|nstcw|ldcw|wait|nclex|xsave|xrstor)\b)' "Output/$1.lst"
 }
 
 link_module() {
@@ -237,9 +254,13 @@ link_module() {
 	$CXX $QOS_MODULE_FLAGS -fPIE $CXXFLAGS -nostdlib -pie -Wl,--no-dynamic-linker -Wl,--build-id=none \
 		-Wl,-z,separate-code -Wl,-z,noexecstack -Wl,-e,qos_module -Wl,-Map,"Output/$name.map" \
 		-Wl,--gc-sections -Wl,--print-gc-sections -o "Output/$name.elf" $objs $(driver_words $LINK_EXTRA) \
-		Output/libmemory.so Output/libdebug.so 2> "Output/$name.gc" ||
+		Output/libmemory.so Output/libdebug.so "$MODULE_LIBSTDCXX" 2> "Output/$name.gc" ||
 		{ cat "Output/$name.gc" >&2; exit 1; }
 	$OBJDUMP -d -M intel -C "Output/$name.elf" > "Output/$name.lst"
+	if has_floating_point "$name"; then
+		echo "error: module $name uses floating point or SSE (Output/$name.lst), which ring 0 can't" >&2
+		exit 1
+	fi
 	store_elf "$name"
 
 	# shellcheck disable=SC2086
@@ -270,7 +291,7 @@ KERNEL_MODULES="events debug programs modules acpi memory uptime cpus randomness
 # The modules (Src/modules/NAME, file mods/NAME), in build order: a module
 # after those whose import libraries it links against. To add one: a case
 # in build_module and its name here.
-MODULES="testmod serial ata fs channels pci netdev e1000 r8169 rtl8139 netstack netsockets netterm thermal probe perf usb startup"
+MODULES="testmod serial ata fs channels userenv pci netdev e1000 r8169 rtl8139 netstack netsockets netterm thermal probe perf usb startup"
 build_module() {
 	imports="-z now --hash-style=sysv --as-needed"
 	case $1 in
@@ -282,6 +303,7 @@ build_module() {
 		link_module fs Src/modules/fs Src/cpp/common/qos_fs.cpp Src/cpp/common/text_line.cpp ;;
 	channels) LINK_EXTRA="$imports Output/libfs.so Output/libevents.so Output/libdebug.so Output/libprograms.so Output/libuptime.so" \
 		link_module channels Src/modules/channels ;;
+	userenv) LINK_EXTRA="$imports Output/libevents.so Output/libprograms.so" link_module userenv Src/modules/userenv ;;
 	pci) link_module pci Src/modules/pci ;;
 	netdev) link_module netdev Src/modules/netdev ;;
 	e1000) LINK_EXTRA="$imports Output/libpci.so Output/libnetdev.so" link_module e1000 Src/modules/e1000 ;;
@@ -495,7 +517,7 @@ PROGRAMS="ls motd echo lsmod cat lsacpi lspci ifconfig udpsend udpecho logger ne
 # tools/make_test_disk.sh puts them into test/ on the FAT32 data partition
 # of a test disk (Output/test.img), where programs find them as
 # data/test/NAME. To add one: its name here, then ./build.sh NAME.
-TEST_PROGRAMS="hello evtest fstest heaptest fattest stdiotest rlimtest tcptest socktest perftest yieldtest keytest jsontest exctest tracetest tmptest proctest devtest ssltest runtest grouptest"
+TEST_PROGRAMS="hello evtest fstest heaptest fattest stdiotest rlimtest tcptest socktest perftest yieldtest keytest jsontest exctest tracetest tmptest proctest devtest ssltest runtest grouptest envtest"
 # program_file NAME: its file (bin/NAME on the QOS volume; a test program:
 # test/NAME on the data partition)
 program_file() {

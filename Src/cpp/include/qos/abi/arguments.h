@@ -55,8 +55,9 @@ struct Block {
 	std::uint32_t list;	// address of Argument[count]
 	std::uint32_t library_count;
 	std::uint32_t libraries;	// address of Library[library_count]
+	std::uint32_t parent;	// the number of the program that started it (RUN), 0 if none did (a module, the kernel)
 };
-static_assert(sizeof(Block) == 24);
+static_assert(sizeof(Block) == 28);
 
 // Limits: everything written (texts, lists, block and the two words) fits
 // in MAX_BYTES; at most MAX_COUNT arguments, MAX_LIBRARIES libraries.

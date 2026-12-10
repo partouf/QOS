@@ -1,0 +1,214 @@
+#include "groups.h"
+#include "keys.h"
+
+#include "qos/spinlock.h"
+#include "qos/modules/userenv.h"
+#include "qos/modules/events.h"
+#include "qos/modules/programs.h"
+
+#include <algorithm>
+#include <new>
+#include <string>
+#include <map>
+#include <vector>
+
+namespace userenv::groups::detail {
+
+struct Group {
+	std::uint32_t number;
+	std::uint32_t owner;	// the program that made it
+	std::string cwd;
+	// A tree, not a hash table: std::unordered_map's load factor is a float,
+	// and ring 0 has no floating point
+	std::map<std::string, std::string, keys::Less> variables;
+};
+
+// What a new group starts with
+constexpr std::string_view INITIAL_CWD = "/";
+constexpr std::string_view INITIAL_PATH = "/bin";	// absolute: still right after a cd
+
+struct Member {
+	std::uint32_t program;
+	std::uint32_t group;
+};
+
+struct State {
+	std::vector<Group> groups;
+	std::vector<Member> members;
+	std::uint32_t last_group = NONE;
+};
+
+// No global constructors in a module: made in init()
+alignas(State) unsigned char state_space[sizeof(State)];
+State *state;
+qos::SpinLock lock;	// state
+std::uint32_t ended_mailbox;	// programs::TOPIC
+
+// The caller holds lock
+Group *find_held(const std::uint32_t number)
+{
+	const auto found = std::ranges::find(state->groups, number, &Group::number);
+	return found == state->groups.end() ? nullptr : &*found;
+}
+
+// The caller holds lock
+std::uint32_t group_of_held(const std::uint32_t program)
+{
+	const auto found = std::ranges::find(state->members, program, &Member::program);
+	return found == state->members.end() ? NONE : found->group;
+}
+
+// program out of its group, and the group away if it was the last one in
+// it; the caller holds lock
+void leave_held(const std::uint32_t program)
+{
+	const auto group = group_of_held(program);
+	if (group == NONE) {
+		return;
+	}
+	std::erase_if(state->members, [program](const Member &member) { return member.program == program; });
+	if (std::ranges::find(state->members, group, &Member::group) == state->members.end()) {
+		std::erase_if(state->groups, [group](const Group &entry) { return entry.number == group; });
+	}
+}
+
+bool is_valid_key(const std::string_view key)
+{
+	return !key.empty() && key.size() <= MAX_KEY && key.find_first_of(std::string_view{"=\0", 2}) == std::string_view::npos;
+}
+
+bool has_no_nul(const std::string_view text)
+{
+	return text.find('\0') == std::string_view::npos;
+}
+
+} // namespace userenv::groups::detail
+
+namespace userenv::groups {
+
+bool init()
+{
+	detail::state = new (detail::state_space) detail::State{};
+	detail::ended_mailbox = events::new_mailbox();
+	return detail::ended_mailbox != events::NONE
+		&& events::subscribe(detail::ended_mailbox, events::find_topic(programs::TOPIC), events::ANY) != events::NONE;
+}
+
+void forget_ended()
+{
+	events::Event event{};
+	while (events::receive(detail::ended_mailbox, event)) {
+		if (event.kind != programs::ENDED) {
+			continue;	// LOST: an ended program stays in its group (and keeps it) until it fills up
+		}
+		const qos::SpinLock::Hold hold{detail::lock};
+		detail::leave_held(event.key);
+	}
+}
+
+std::uint32_t join(const std::uint32_t program, const std::uint32_t parent)
+{
+	const qos::SpinLock::Hold hold{detail::lock};
+	if (const auto group = detail::group_of_held(program); group != NONE) {
+		return group;
+	}
+	auto group = parent == programs::NONE ? NONE : detail::group_of_held(parent);
+	if (group == NONE) {
+		group = ++detail::state->last_group;
+		auto &made = detail::state->groups.emplace_back(detail::Group{group, program, std::string{detail::INITIAL_CWD}, {}});
+		made.variables.emplace("PATH", detail::INITIAL_PATH);
+	}
+	detail::state->members.push_back(detail::Member{program, group});
+	return group;
+}
+
+bool is_member(const std::uint32_t program, const std::uint32_t group)
+{
+	const qos::SpinLock::Hold hold{detail::lock};
+	return group != NONE && detail::group_of_held(program) == group;
+}
+
+std::uint32_t copy_cwd(const std::uint32_t group, const std::span<char> buffer)
+{
+	const qos::SpinLock::Hold hold{detail::lock};
+	const auto *entry = detail::find_held(group);
+	if (entry == nullptr) {
+		return FAILED;
+	}
+	std::ranges::copy(std::string_view{entry->cwd}.substr(0, buffer.size()), buffer.begin());
+	return entry->cwd.size();
+}
+
+bool set_cwd(const std::uint32_t group, const std::string_view cwd)
+{
+	if (cwd.empty() || cwd.size() > MAX_CWD || !detail::has_no_nul(cwd)) {
+		return false;
+	}
+	const qos::SpinLock::Hold hold{detail::lock};
+	auto *entry = detail::find_held(group);
+	if (entry == nullptr) {
+		return false;
+	}
+	entry->cwd = cwd;
+	return true;
+}
+
+bool set_variable(const std::uint32_t group, const std::string_view key, const std::string_view value)
+{
+	if (!detail::is_valid_key(key) || value.size() > MAX_VALUE || !detail::has_no_nul(value)) {
+		return false;
+	}
+	const qos::SpinLock::Hold hold{detail::lock};
+	auto *entry = detail::find_held(group);
+	if (entry == nullptr) {
+		return false;
+	}
+	const auto found = entry->variables.find(key);
+	if (found != entry->variables.end()) {
+		found->second = value;
+		return true;
+	}
+	if (entry->variables.size() == MAX_VARIABLES) {
+		return false;
+	}
+	entry->variables.emplace(key, value);
+	return true;
+}
+
+bool unset_variable(const std::uint32_t group, const std::string_view key)
+{
+	const qos::SpinLock::Hold hold{detail::lock};
+	auto *entry = detail::find_held(group);
+	if (entry == nullptr) {
+		return false;
+	}
+	const auto found = entry->variables.find(key);
+	if (found != entry->variables.end()) {
+		entry->variables.erase(found);
+	}
+	return true;
+}
+
+std::uint32_t copy_variables(const std::uint32_t group, const std::span<char> buffer)
+{
+	const qos::SpinLock::Hold hold{detail::lock};
+	const auto *entry = detail::find_held(group);
+	if (entry == nullptr) {
+		return FAILED;
+	}
+	std::uint32_t total = 0;
+	for (const auto &[key, value] : entry->variables) {
+		const std::uint32_t size = key.size() + 1 + value.size() + 1;
+		if (total + size <= buffer.size()) {
+			auto *at = buffer.data() + total;
+			at = std::ranges::copy(key, at).out;
+			*at++ = '=';
+			at = std::ranges::copy(value, at).out;
+			*at = '\0';
+		}
+		total += size;
+	}
+	return total;
+}
+
+} // namespace userenv::groups
