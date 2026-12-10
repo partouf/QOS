@@ -249,6 +249,16 @@ bool flush(const Disk disk)
 	return done;
 }
 
+std::uint32_t report(const Disk disk, const ata::Report kind, const std::span<std::uint8_t, ata::REPORT_SIZE> out)
+{
+	auto *found = detail::drive(disk);
+	if (found == nullptr) {
+		return 0;
+	}
+	const qos::SpinLock::HoldKeepingInterrupts command{found->command_lock()};
+	return found->report(kind, out);
+}
+
 bool table(const Disk disk, Table &table)
 {
 	const auto *found = detail::partitions.table(detail::number_of(disk));

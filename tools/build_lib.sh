@@ -512,12 +512,12 @@ build_program() {
 # volume, the one that is flashed. To add one: its name here, then
 # ./build.sh NAME (QKernel reads programs from the disk through the module
 # fs). bin holds 25 files at most (with the ports' lua and minigzip).
-PROGRAMS="ls motd echo lsmod cat lsacpi lspci ifconfig udpsend udpecho logger nettermd typing partitions temperature probed tasklist ftasklist hashsum df sh sshd"
+PROGRAMS="ls motd echo lsmod cat lsacpi lspci ifconfig logger nettermd partitions temperature probed tasklist ftasklist hashsum df sh sshd smartctl"
 # The test programs: built as the others, but never on the QOS volume:
 # tools/make_test_disk.sh puts them into test/ on the FAT32 data partition
 # of a test disk (Output/test.img), where programs find them as
 # data/test/NAME. To add one: its name here, then ./build.sh NAME.
-TEST_PROGRAMS="hello evtest fstest heaptest fattest stdiotest rlimtest tcptest socktest perftest yieldtest keytest jsontest exctest tracetest tmptest proctest devtest ssltest runtest grouptest envtest primes"
+TEST_PROGRAMS="hello evtest fstest heaptest fattest stdiotest rlimtest tcptest socktest perftest yieldtest keytest jsontest exctest tracetest tmptest proctest devtest ssltest runtest grouptest envtest primes udpsend udpecho typing"
 # program_file NAME: its file (bin/NAME on the QOS volume; a test program:
 # test/NAME on the data partition)
 program_file() {

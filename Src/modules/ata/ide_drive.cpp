@@ -34,6 +34,11 @@ bool IdeDrive::flush()
 	return disk_.flush();
 }
 
+std::uint32_t IdeDrive::report(ata::Report, std::span<std::uint8_t, ata::REPORT_SIZE>)
+{
+	return 0;	// IDENTIFY and SMART with PIO data in: not yet
+}
+
 SpinLock &IdeDrive::command_lock()
 {
 	return channel_lock_;

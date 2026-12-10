@@ -26,6 +26,7 @@ bool read(Disk disk, std::uint64_t lba, std::uint32_t count, std::span<std::byte
 bool write(Disk disk, std::uint64_t lba, std::uint32_t count, std::span<const std::byte> data);
 bool write_boot(Disk disk, std::span<const std::byte> data);
 bool flush(Disk disk);
+std::uint32_t report(Disk disk, ata::Report kind, std::span<std::uint8_t, ata::REPORT_SIZE> out);
 
 // The disk's partition table, and partition index of it, as the
 // interface has them; false if there is none

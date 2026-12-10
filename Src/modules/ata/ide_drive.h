@@ -20,6 +20,7 @@ public:
 	bool read(std::uint64_t lba, std::uint32_t count, void *buffer) override;
 	bool write(std::uint64_t lba, std::uint32_t count, const void *buffer) override;
 	bool flush() override;
+	std::uint32_t report(ata::Report kind, std::span<std::uint8_t, ata::REPORT_SIZE> out) override;	// not yet: 0
 	SpinLock &command_lock() override;
 
 private:

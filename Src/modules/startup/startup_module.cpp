@@ -1,7 +1,7 @@
 // The module startup: the programs QKernel starts at boot, all at once, each
 // on a free processor (interface qos/modules/startup.h). Ring 0 code that
 // calls programs::run, an export of QKernel's module programs: each program
-// on a terminal of its own (the module channels): motd 1, ls 2, typing 3,
+// on a terminal of its own (the module channels): motd 1, ls 2,
 // sh 4 (the shell, shown at the end), lspci 5, and lua on 6,
 // which bin/nettermd serves over UDP port 2323 and telnet port 23 (the
 // module netterm), and bin/ftasklist on 7 (the last: Alt+F8; bin/tasklist,
@@ -49,13 +49,11 @@ std::uint32_t startup::run()
 		{.sharing = programs::Sharing::ALLOWED, .group = programs::GROUP_DAEMONS});
 	// the programs and where they run (FTXUI; the ports libstdcxx and ftxui),
 	// redrawn in place every 2 s on the last terminal (Alt+F8); early, so it
-	// has a processor at once (bin/typing holds one up to 30 s, and what
-	// waits for a free one after it waits that long)
+	// has a processor at once
 	programs::run(programs::IfNoFreeCore::WAIT, "bin/ftasklist"sv, {}, {.terminal = 7, .sharing = programs::Sharing::ALLOWED});
 	// each on a terminal of its own (QKernel's lines stay on terminal 0)
 	programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/motd"sv, {}, {.terminal = 1});
 	programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/ls"sv, {"-lR"sv, "/"sv}, {.terminal = 2});	// the whole disk
-	programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/typing"sv, {}, {.terminal = 3});	// waits up to 30 s for a key there
 	programs::run(programs::IfNoFreeCore::WAIT, "bin/lspci"sv, {}, {.terminal = 5});	// a processor once motd or ls is done
 	// the shell, shown (Lua is bin/lua from it, and on terminal 6); a
 	// processor once motd or ls is done; without bin/sh terminal 0 stays

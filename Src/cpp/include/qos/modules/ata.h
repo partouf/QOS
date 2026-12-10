@@ -80,6 +80,28 @@ std::uint32_t model(Disk disk, std::span<char> name);
 // own cache flushed. Modules only.
 [[nodiscard]] bool flush(Disk disk);
 
+// What a disk says about itself: ata::report(disk, kind, out) -> how many
+// bytes were copied into out (at least REPORT_SIZE bytes; 0 if the disk
+// didn't answer, or can't be asked: so far only AHCI disks can):
+//   - IDENTIFY: IDENTIFY DEVICE's 512 bytes (256 words: model, serial,
+//     firmware revision, features);
+//   - SMART_DATA, SMART_THRESHOLDS: SMART READ DATA / READ THRESHOLDS,
+//     512 bytes each (the attribute table: 30 entries of 12 bytes from
+//     byte 2, the thresholds alike);
+//   - SMART_STATUS: SMART RETURN STATUS, one byte: SMART_PASSED or
+//     SMART_EXCEEDED (a threshold exceeded: the disk expects to fail).
+// Only reads; open to every program (bin/smartctl).
+enum class Report : std::uint32_t {
+	IDENTIFY = 0,
+	SMART_DATA = 1,
+	SMART_THRESHOLDS = 2,
+	SMART_STATUS = 3,
+};
+constexpr std::uint32_t REPORT_SIZE = 512;
+constexpr std::uint8_t SMART_PASSED = 0;
+constexpr std::uint8_t SMART_EXCEEDED = 1;
+[[nodiscard]] std::uint32_t report(Disk disk, Report kind, std::span<std::byte> out);
+
 // The last disk commands sent (AHCI only), for finding out afterwards what
 // changed a disk: ata::history(out) -> how many CommandRecords were copied
 // into out (whole records, oldest first; at most HISTORY_SIZE are kept).

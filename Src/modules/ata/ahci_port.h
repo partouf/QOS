@@ -39,6 +39,7 @@ public:
 	bool read(std::uint64_t lba, std::uint32_t count, void *buffer) override;
 	bool write(std::uint64_t lba, std::uint32_t count, const void *buffer) override;
 	bool flush() override;
+	std::uint32_t report(ata::Report kind, std::span<std::uint8_t, ata::REPORT_SIZE> out) override;
 	SpinLock &command_lock() override;
 
 private:
@@ -53,7 +54,8 @@ private:
 	// Run one ATA command in slot 0 on bytes of the bounce buffer (0: no
 	// data) and wait for it; false if the device reports an error or
 	// doesn't finish in time (the port is then restarted)
-	bool run(std::uint8_t command, std::uint64_t lba, std::uint32_t count, std::uint32_t bytes, bool is_write);
+	bool run(std::uint8_t command, std::uint64_t lba, std::uint32_t count, std::uint32_t bytes, bool is_write,
+		std::uint8_t features = 0);
 	bool identify();
 	std::uint32_t first_word(std::uint32_t bytes) const;	// the bounce buffer's first 4 bytes (0 without data)
 	void record_state(ata::CommandRecord &record) const;

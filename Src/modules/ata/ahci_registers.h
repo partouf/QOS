@@ -71,6 +71,18 @@ constexpr std::uint8_t ATA_WRITE_DMA_EXT = 0x35;
 constexpr std::uint8_t ATA_FLUSH_CACHE_EXT = 0xEA;
 constexpr std::uint8_t DEVICE_LBA = 1u << 6;	// the device register: LBA addressing
 
+// SMART (ACS-3 7.48): command 0xB0, the operation in the features
+// register, the LBA's middle and high bytes 0x4F and 0xC2 as a key
+constexpr std::uint8_t ATA_SMART = 0xB0;
+constexpr std::uint8_t SMART_READ_DATA = 0xD0;
+constexpr std::uint8_t SMART_READ_THRESHOLDS = 0xD1;
+constexpr std::uint8_t SMART_RETURN_STATUS = 0xDA;
+constexpr std::uint64_t SMART_LBA = 0xC24F00;
+// RETURN STATUS answers in the LBA's middle and high bytes of the
+// device's Register FIS: these if a threshold is exceeded (else 0x4F, 0xC2)
+constexpr std::uint8_t SMART_EXCEEDED_MIDDLE = 0xF4;
+constexpr std::uint8_t SMART_EXCEEDED_HIGH = 0x2C;
+
 // A command header: one of the command list's 32 slots (4.2.2)
 struct CommandHeader {
 	std::uint16_t flags;	// bits 0-4: the command FIS's length in dwords; bit 6: write (to the device)

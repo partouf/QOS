@@ -110,7 +110,7 @@ bool AhciPort::start()
 }
 
 bool AhciPort::run(const std::uint8_t command, const std::uint64_t lba, const std::uint32_t count,
-	const std::uint32_t bytes, const bool is_write)
+	const std::uint32_t bytes, const bool is_write, const std::uint8_t features)
 {
 	ata::CommandRecord record{};
 	record.lba = static_cast<std::uint32_t>(lba);
@@ -135,6 +135,7 @@ bool AhciPort::run(const std::uint8_t command, const std::uint64_t lba, const st
 	fis.type = ahci::FIS_REGISTER_H2D;
 	fis.flags = ahci::FIS_COMMAND;
 	fis.command = command;
+	fis.features_low = features;
 	fis.device = ahci::DEVICE_LBA;
 	fis.lba0 = static_cast<std::uint8_t>(lba);
 	fis.lba1 = static_cast<std::uint8_t>(lba >> 8);
@@ -306,6 +307,39 @@ bool AhciPort::write(std::uint64_t lba, std::uint32_t count, const void *buffer)
 bool AhciPort::flush()
 {
 	return run(ahci::ATA_FLUSH_CACHE_EXT, 0, 0, 0, false);
+}
+
+std::uint32_t AhciPort::report(const ata::Report kind, const std::span<std::uint8_t, ata::REPORT_SIZE> out)
+{
+	// one sector of data in (SMART's reads count it as 1, IDENTIFY as 0)
+	const auto with_data = [&](const std::uint8_t command, const std::uint64_t lba, const std::uint32_t count,
+		const std::uint8_t features) {
+		if (!run(command, lba, count, detail::SECTOR_SIZE, false, features)) {
+			return 0u;
+		}
+		memcpy(out.data(), bounce_, detail::SECTOR_SIZE);
+		return detail::SECTOR_SIZE;
+	};
+	switch (kind) {
+	case ata::Report::IDENTIFY:
+		return with_data(ahci::ATA_IDENTIFY, 0, 0, 0);
+	case ata::Report::SMART_DATA:
+		return with_data(ahci::ATA_SMART, ahci::SMART_LBA, 1, ahci::SMART_READ_DATA);
+	case ata::Report::SMART_THRESHOLDS:
+		return with_data(ahci::ATA_SMART, ahci::SMART_LBA, 1, ahci::SMART_READ_THRESHOLDS);
+	case ata::Report::SMART_STATUS: {
+		if (!run(ahci::ATA_SMART, ahci::SMART_LBA, 0, 0, false, ahci::SMART_RETURN_STATUS)) {
+			return 0;
+		}
+		detail::barrier();
+		const auto *received = reinterpret_cast<const std::uint8_t *>(command_list_) + detail::FIS_RECEIVE_OFFSET
+			+ ahci::RECEIVED_REGISTER_FIS;
+		const bool is_exceeded = received[5] == ahci::SMART_EXCEEDED_MIDDLE && received[6] == ahci::SMART_EXCEEDED_HIGH;
+		out[0] = is_exceeded ? ata::SMART_EXCEEDED : ata::SMART_PASSED;
+		return 1;
+	}
+	}
+	return 0;
 }
 
 SpinLock &AhciPort::command_lock()

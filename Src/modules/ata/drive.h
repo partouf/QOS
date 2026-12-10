@@ -9,8 +9,10 @@
 // whoever sends a command holds it. An AHCI port has a lock of its own.
 
 #include "qos/spinlock.h"
+#include "qos/modules/ata.h"
 
 #include <cstdint>
+#include <span>
 #include <string_view>
 
 namespace qos::storage {
@@ -30,6 +32,10 @@ public:
 	virtual bool write(std::uint64_t lba, std::uint32_t count, const void *buffer) = 0;
 	// Everything written so far is on the medium
 	virtual bool flush() = 0;
+
+	// What the disk says about itself (ata::report) into out (REPORT_SIZE
+	// bytes): the bytes it gave, 0 if none
+	virtual std::uint32_t report(ata::Report kind, std::span<std::uint8_t, ata::REPORT_SIZE> out) = 0;
 
 	// Held by the caller for every command above
 	virtual SpinLock &command_lock() = 0;
