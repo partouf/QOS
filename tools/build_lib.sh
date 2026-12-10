@@ -291,7 +291,7 @@ KERNEL_MODULES="events debug programs modules acpi memory uptime cpus randomness
 # The modules (Src/modules/NAME, file mods/NAME), in build order: a module
 # after those whose import libraries it links against. To add one: a case
 # in build_module and its name here.
-MODULES="testmod serial ata fs channels userenv pci netdev e1000 r8169 rtl8139 netstack netsockets netterm thermal probe perf usb startup"
+MODULES="testmod serial pci ata fs channels userenv netdev e1000 r8169 rtl8139 netstack netsockets netterm thermal probe perf usb startup"
 build_module() {
 	imports="-z now --hash-style=sysv --as-needed"
 	case $1 in
