@@ -27,6 +27,7 @@ std::uint32_t motd_size = 0;
 constexpr std::string_view PATH = "etc/fstest.dat";
 constexpr std::uint32_t SECTORS_SIZE = 1024;	// the 2 sectors it has at first
 constexpr std::uint32_t MAX_SIZE = 70030;	// the largest the test makes it
+constexpr std::uint32_t MAX_FILES = 25;		// in a directory of the QOS format (qos/storage/fs.h)
 
 std::uint32_t checks;
 std::uint32_t failures;
@@ -108,6 +109,16 @@ bool reads_as(const std::string_view path, const std::string_view text)
 	return count == text.size() && std::string_view{actual, count} == text;
 }
 
+std::uint32_t files_in(const std::string_view directory)
+{
+	fs::Entry entry;
+	std::uint32_t count = 0;
+	while (fs::entry(directory, count, entry)) {
+		++count;
+	}
+	return count;
+}
+
 void test_create_remove()
 {
 	check("create etc/new.txt"sv, fs::create("etc/new.txt"sv) && fs::size("etc/new.txt"sv) == 0);
@@ -125,10 +136,12 @@ void test_create_remove()
 	check("a missing directory: refused"sv, !fs::create("none/x"sv));
 	check("a core file's name: refused"sv, !fs::create("QKernel"sv));
 
-	// etc holds 7 files now (motd.txt, fstest.dat, primes1-4.txt, new.txt): 18 more fill it
+	// the data files of the build (DATA_FILES, sshd's) and new.txt are in etc
+	// now: as many more as are missing fill it
+	const auto fills = MAX_FILES - files_in("etc"sv);
 	bool created = true;
 	char name[] = "etc/fill_AA";
-	for (std::uint32_t i = 0; i < 18 && created; ++i) {
+	for (std::uint32_t i = 0; i < fills && created; ++i) {
 		name[9] = static_cast<char>('A' + i / 26);
 		name[10] = static_cast<char>('A' + i % 26);
 		created = fs::create(std::string_view{name, sizeof(name) - 1});
@@ -136,7 +149,7 @@ void test_create_remove()
 	check("fill etc to 25 files"sv, created);
 	check("a 26th: refused (full)"sv, !fs::create("etc/one_more"sv));
 	bool removed = true;
-	for (std::uint32_t i = 0; i < 18 && removed; ++i) {
+	for (std::uint32_t i = 0; i < fills && removed; ++i) {
 		name[9] = static_cast<char>('A' + i / 26);
 		name[10] = static_cast<char>('A' + i % 26);
 		removed = fs::remove(std::string_view{name, sizeof(name) - 1});
