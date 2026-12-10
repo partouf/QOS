@@ -1,3 +1,5 @@
 # Everything compile.sh, cpp2asm.sh and run.sh generate
 /Output/
 /serial.log
+/ports/zig-bootstrap-0.17.1/
+/Docs/references/
