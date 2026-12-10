@@ -76,8 +76,8 @@ BlockCache::Block *BlockCache::claim_block(Drive &disk, const std::uint64_t lba)
 			}
 			to_write_back = victim->disk;
 		}
-		block_cache::detail::log("cache full, writing back for", lba, 1);
-		if (!write_back_locked(*to_write_back)) {
+		block_cache::detail::log("cache full, writing back and flushing for", lba, 1);
+		if (!write_back_locked(*to_write_back) || !to_write_back->flush()) {
 			return nullptr;
 		}
 		// its blocks are clean now: look again
@@ -173,11 +173,21 @@ bool BlockCache::write(Drive &disk, const std::uint64_t lba, const std::uint32_t
 			}
 		}
 		block_cache::detail::log("write", lba, 1, " (into the cache)");
-		const SpinLock::Hold hold{cache_lock_};
-		memcpy(block->data, in, sizeof(block->data));
-		block->dirty = true;
-		block->loading = false;
-		block->last_written = block->last_used = tick();
+		bool is_full = true;	// of dirty blocks: then on the medium at once, not later
+		{
+			const SpinLock::Hold hold{cache_lock_};
+			memcpy(block->data, in, sizeof(block->data));
+			block->dirty = true;
+			block->loading = false;
+			block->last_written = block->last_used = tick();
+			for (const auto &each : blocks_) {
+				is_full = is_full && each.disk != nullptr && each.dirty;
+			}
+		}
+		if (is_full) {
+			block_cache::detail::log("cache full of dirty blocks, flushing after", lba, 1);
+			return write_back_locked(disk) && disk.flush();
+		}
 		return true;
 	}
 
@@ -240,6 +250,20 @@ bool BlockCache::flush(Drive &disk)
 	}
 	const bool done = disk.flush();
 	debug::log(done ? "ata: flush cache\n" : "ata: flush cache: failed\n");
+	return done;
+}
+
+std::optional<bool> BlockCache::flush_if_free(Drive &disk)
+{
+	if (!disk.command_lock().try_lock()) {
+		return std::nullopt;
+	}
+	bool done = write_back_locked(disk);
+	if (done) {
+		done = disk.flush();
+	}
+	disk.command_lock().unlock();
+	debug::log(done ? "ata: flush cache (delayed)\n" : "ata: flush cache (delayed): failed\n");
 	return done;
 }
 

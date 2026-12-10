@@ -34,4 +34,13 @@ void nap(std::uint32_t microseconds);
 // only taking locks with qos::SpinLock::Hold. At most 8 in all.
 [[nodiscard]] bool every_tick(std::uintptr_t function, std::uintptr_t argument);
 
+// uptime::in_background(function, argument) -> whether function(argument)
+// now runs on the boot processor between the system calls it carries out,
+// for good: at least every timer tick, outside the interrupt, interrupts
+// on, so it may wait on a device (ata writes its cached sectors back
+// there). The boot processor may be in the middle of a call that holds a
+// lock: take locks only with try_lock, and come back at the next tick if
+// one is taken. At most 8 in all (apart from every_tick's).
+[[nodiscard]] bool in_background(std::uintptr_t function, std::uintptr_t argument);
+
 } // namespace uptime

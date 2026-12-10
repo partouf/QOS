@@ -14,6 +14,7 @@
 #include "qos/storage/ata_disk.h"
 #include "qos/modules/ata.h"
 #include "qos/modules/events.h"
+#include "qos/modules/uptime.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -59,6 +60,59 @@ static_assert(ata::GPT_FROM_BACKUP == partition_table::GPT_FROM_BACKUP
 static_assert(ata::PARTITION_ACTIVE == partition_table::ACTIVE && ata::PARTITION_LOGICAL == partition_table::LOGICAL);
 static_assert(sizeof(ata::Partition::name) == partition_table::NAME_LENGTH);
 std::uint32_t topic;	// ata::TOPIC, from init()
+
+// Writes are flushed together, at most FLUSH_DELAY_MS after the first one
+// since the last flush (Docs/Modules.md, ata): a file system that writes a
+// sector per call then costs a write and a FLUSH CACHE a second, not
+// several per call (a disk rewriting the same sector with a flush every
+// few milliseconds lost the sectors around it: an OCZ Vertex Plus)
+constexpr std::uint32_t FLUSH_DELAY_MS = 1000;
+
+struct Unflushed {
+	bool is_unflushed;
+	std::uint32_t since;	// uptime::milliseconds() of the first unflushed write
+};
+Unflushed unflushed[ata::DISKS];
+qos::SpinLock unflushed_lock;
+
+// Disk number has writes to flush, since since (an earlier mark stays)
+void mark_unflushed(const std::uint32_t number, const std::uint32_t since)
+{
+	const qos::SpinLock::Hold hold{unflushed_lock};
+	if (!unflushed[number].is_unflushed) {
+		unflushed[number] = Unflushed{true, since};
+	}
+}
+
+// Whether disk number has writes to flush (then the mark is taken away,
+// for the caller to flush); only one unflushed for at_least_ms
+bool take_unflushed(const std::uint32_t number, const std::uint32_t at_least_ms, std::uint32_t &since)
+{
+	const qos::SpinLock::Hold hold{unflushed_lock};
+	auto &entry = unflushed[number];
+	if (!entry.is_unflushed || uptime::milliseconds() - entry.since < at_least_ms) {
+		return false;
+	}
+	since = entry.since;
+	entry.is_unflushed = false;
+	return true;
+}
+
+// uptime::in_background: every disk unflushed for FLUSH_DELAY_MS flushed;
+// one whose command lock is taken, or that fails, at the next tick
+void flush_late_writes(std::uintptr_t)
+{
+	for (std::uint32_t number = 0; number < ata::DISKS; ++number) {
+		std::uint32_t since;
+		if (drives[number] == nullptr || !take_unflushed(number, FLUSH_DELAY_MS, since)) {
+			continue;
+		}
+		const auto done = cache.flush_if_free(*drives[number]);
+		if (!done.has_value() || !*done) {
+			mark_unflushed(number, since);
+		}
+	}
+}
 
 // A disk's number, the index of the tables
 std::uint32_t number_of(const Disk disk)
@@ -128,7 +182,7 @@ bool start(const qos::module_api::Environment &environment)
 			detail::partitions.read(number, *detail::drives[number], detail::cache);
 		}
 	}
-	return true;	// no disks is fine too
+	return uptime::in_background(reinterpret_cast<std::uintptr_t>(&detail::flush_late_writes), 0);	// no disks is fine too
 }
 
 std::uint64_t sectors(const Disk disk)
@@ -158,6 +212,7 @@ bool write(const Disk disk, const std::uint64_t lba, const std::uint32_t count, 
 	if (found == nullptr || lba == 0 || data.size() / 512 < count) {
 		return false;
 	}
+	detail::mark_unflushed(detail::number_of(disk), uptime::milliseconds());
 	const bool done = detail::cache.write(*found, lba, count, data.data());
 	// Also after a failed write: cached copies of these sectors may have
 	// changed, so readers should read them again
@@ -182,7 +237,16 @@ bool write_boot(const Disk disk, const std::span<const std::byte> data)
 bool flush(const Disk disk)
 {
 	auto *found = detail::drive(disk);
-	return found != nullptr && detail::cache.flush(*found);
+	if (found == nullptr) {
+		return false;
+	}
+	std::uint32_t since = 0;
+	const bool was_unflushed = detail::take_unflushed(detail::number_of(disk), 0, since);
+	const bool done = detail::cache.flush(*found);
+	if (!done && was_unflushed) {
+		detail::mark_unflushed(detail::number_of(disk), since);
+	}
+	return done;
 }
 
 bool table(const Disk disk, Table &table)

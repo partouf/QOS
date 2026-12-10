@@ -45,6 +45,7 @@ constexpr std::uint32_t PxTFD = 0x20;	// task file data: the device's status and
 constexpr std::uint32_t PxSIG = 0x24;	// signature: what kind of device answered
 constexpr std::uint32_t PxSSTS = 0x28;	// SATA status: is a device there
 constexpr std::uint32_t PxSERR = 0x30;	// SATA error (write 1 to clear)
+constexpr std::uint32_t PxSACT = 0x34;	// SATA active (native command queuing): unused, 0 expected
 constexpr std::uint32_t PxCI = 0x38;	// commands issued: one bit per slot, cleared when done
 
 constexpr std::uint32_t PxCMD_ST = 1u << 0;	// start: process the command list
@@ -122,5 +123,6 @@ struct CommandTable {
 static_assert(sizeof(CommandTable) == 0x90);
 
 constexpr std::uint32_t FIS_RECEIVE_SIZE = 256;
+constexpr std::uint32_t RECEIVED_REGISTER_FIS = 0x40;	// the device's last Register FIS (D2H) in the receive area (4.2.1)
 
 } // namespace qos::storage::ahci

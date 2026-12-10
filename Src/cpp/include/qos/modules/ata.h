@@ -60,7 +60,10 @@ std::uint32_t model(Disk disk, std::span<char> name);
 // ata::write(disk, lba, count, data) -> whether count sectors from data (at
 // least count * 512 bytes) were written from sector lba on: one sector into
 // the cache (the disk gets it later), more straight to the disk. Sector 0
-// (the boot sector) is refused. Modules only.
+// (the boot sector) is refused. Every write is on the medium within about
+// a second: the module flushes a disk (as flush() does) a second after its
+// first unflushed write, and at once when its cache is full of unwritten
+// sectors. Modules only.
 [[nodiscard]] bool write(Disk disk, std::uint32_t lba, std::uint32_t count, std::span<const std::byte> data);
 
 // ata::write_boot(disk, data) -> whether the 512 bytes of data were
@@ -76,6 +79,54 @@ std::uint32_t model(Disk disk, std::span<char> name);
 // the medium: the cached sectors written back, in order, then the disk's
 // own cache flushed. Modules only.
 [[nodiscard]] bool flush(Disk disk);
+
+// The last disk commands sent (AHCI only), for finding out afterwards what
+// changed a disk: ata::history(out) -> how many CommandRecords were copied
+// into out (whole records, oldest first; at most HISTORY_SIZE are kept).
+// Daemons and up (groups 0-2: probed).
+constexpr std::uint32_t HISTORY_SIZE = 1024;
+enum class CommandResult : std::uint8_t {
+	DONE = 0,
+	DEVICE_ERROR = 1,	// the device reported an error (then the port is restarted)
+	TIMED_OUT = 2,		// not finished in time (then the port is restarted)
+	NOT_READY = 3,		// the device stayed busy before the command: not sent
+};
+struct CommandRecord {
+	std::uint32_t milliseconds;	// uptime::milliseconds() when it ended
+	std::uint32_t program;		// programs::current() of the caller
+	std::uint32_t lba;		// low 32 bits, as asked
+	std::uint16_t count;		// sectors, as asked
+	std::uint8_t command;		// the ATA command asked (0x25 READ DMA EXT, 0x35 WRITE DMA EXT, 0xEA FLUSH CACHE EXT, 0xEC IDENTIFY)
+	CommandResult result;
+	std::uint32_t data;		// the first 4 bytes it carried, little-endian (0 without data)
+	// The port's registers: PxCI just before the command was issued (0
+	// expected), the rest when it ended
+	std::uint32_t issued_before;
+	std::uint32_t task_file;	// PxTFD
+	std::uint32_t interrupt_status;	// PxIS
+	std::uint32_t sata_error;	// PxSERR
+	std::uint32_t active;		// PxSACT
+	std::uint32_t bytes_transferred;	// the command header's PRDBC, set by the controller
+	// The command table as it was when the command ended (what the
+	// controller read): its command, LBA (low 32 bits) and count, and
+	// whether it, its PRDT and the command header still were what the
+	// driver wrote (TABLE_* bits)
+	std::uint32_t table_lba;
+	std::uint16_t table_count;
+	std::uint8_t table_command;
+	std::uint8_t table_matches;
+	// The device's last Register FIS (D2H) in the receive area
+	std::uint8_t device_status;
+	std::uint8_t device_error;
+	std::uint16_t device_count;
+	std::uint32_t device_lba;	// low 32 bits
+	std::uint32_t reserved;
+};
+static_assert(sizeof(CommandRecord) == 64);
+constexpr std::uint8_t TABLE_FIS_SAME = 1u << 0;
+constexpr std::uint8_t TABLE_PRDT_SAME = 1u << 1;
+constexpr std::uint8_t TABLE_HEADER_SAME = 1u << 2;
+std::uint32_t history(std::span<char> out);
 
 // Partitions. The module reads every disk's partition table when it loads
 // (a table changed later is seen at the next boot): MBR, its logical

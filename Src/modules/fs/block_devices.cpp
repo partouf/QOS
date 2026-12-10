@@ -30,8 +30,7 @@ bool AtaBlocks::read(const std::uint32_t lba, const std::uint32_t count, void *b
 bool AtaBlocks::write(const std::uint32_t lba, const std::uint32_t count, const void *buffer)
 {
 	return ata::write(disk_, lba, count,
-		std::span<const std::byte>{static_cast<const std::byte *>(buffer), count * qos::storage::fs::SECTOR_SIZE})
-		&& ata::flush(disk_);
+		std::span<const std::byte>{static_cast<const std::byte *>(buffer), count * qos::storage::fs::SECTOR_SIZE});
 }
 
 std::uint32_t RamBlocks::block_size() const

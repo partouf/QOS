@@ -28,12 +28,18 @@ bool uptime::every_tick(const std::uintptr_t function, const std::uintptr_t argu
 	return qos::tick_functions::add(reinterpret_cast<qos::tick_functions::Function>(function), argument);
 }
 
+bool uptime::in_background(const std::uintptr_t function, const std::uintptr_t argument)
+{
+	return qos::tick_functions::add_background(reinterpret_cast<qos::tick_functions::Function>(function), argument);
+}
+
 namespace uptime::detail {
 
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<uptime::milliseconds>("milliseconds", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<uptime::nap>("nap", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<uptime::every_tick>("every_tick", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<uptime::in_background>("in_background", qos::module_api::MODULES_ONLY),
 };
 
 constexpr qos::module_api::ModuleInfo INFO{

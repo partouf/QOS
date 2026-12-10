@@ -11,9 +11,34 @@ struct Entry {
 	std::uintptr_t argument;
 };
 
-Entry entries[MAX];
-std::uint32_t count;	// entries filled: written after the entry, read before
+struct Entries {
+	Entry entries[MAX];
+	std::uint32_t count;	// entries filled: written after the entry, read before
+};
+
+Entries in_interrupt;
+Entries in_background;
 qos::SpinLock adding;
+
+bool add(Entries &list, const Function function, const std::uintptr_t argument)
+{
+	const qos::SpinLock::Hold hold{adding};
+	const auto index = list.count;
+	if (index == MAX) {
+		return false;
+	}
+	list.entries[index] = Entry{function, argument};
+	__atomic_store_n(&list.count, index + 1, __ATOMIC_RELEASE);
+	return true;
+}
+
+void run(const Entries &list)
+{
+	const auto filled = __atomic_load_n(&list.count, __ATOMIC_ACQUIRE);
+	for (std::uint32_t i = 0; i < filled; ++i) {
+		list.entries[i].function(list.entries[i].argument);
+	}
+}
 
 } // namespace qos::tick_functions::detail
 
@@ -21,22 +46,22 @@ namespace qos::tick_functions {
 
 QOS_CALL bool add(const Function function, const std::uintptr_t argument)
 {
-	const qos::SpinLock::Hold hold{detail::adding};
-	const auto index = detail::count;
-	if (index == MAX) {
-		return false;
-	}
-	detail::entries[index] = detail::Entry{function, argument};
-	__atomic_store_n(&detail::count, index + 1, __ATOMIC_RELEASE);
-	return true;
+	return detail::add(detail::in_interrupt, function, argument);
 }
 
 QOS_CALL void run_all()
 {
-	const auto filled = __atomic_load_n(&detail::count, __ATOMIC_ACQUIRE);
-	for (std::uint32_t i = 0; i < filled; ++i) {
-		detail::entries[i].function(detail::entries[i].argument);
-	}
+	detail::run(detail::in_interrupt);
+}
+
+QOS_CALL bool add_background(const Function function, const std::uintptr_t argument)
+{
+	return detail::add(detail::in_background, function, argument);
+}
+
+QOS_CALL void run_background()
+{
+	detail::run(detail::in_background);
 }
 
 } // namespace qos::tick_functions

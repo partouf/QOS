@@ -13,6 +13,7 @@
 
 #include "ahci_registers.h"
 #include "drive.h"
+#include "qos/modules/ata.h"
 
 #include <cstdint>
 #include <string_view>
@@ -54,6 +55,8 @@ private:
 	// doesn't finish in time (the port is then restarted)
 	bool run(std::uint8_t command, std::uint64_t lba, std::uint32_t count, std::uint32_t bytes, bool is_write);
 	bool identify();
+	std::uint32_t first_word(std::uint32_t bytes) const;	// the bounce buffer's first 4 bytes (0 without data)
+	void record_state(ata::CommandRecord &record) const;
 
 	std::uintptr_t registers_;
 	ahci::CommandHeader *command_list_ = nullptr;
@@ -63,6 +66,10 @@ private:
 	char model_[40] = {};
 	std::uint32_t model_length_ = 0;
 	SpinLock lock_;
+	// What run() wrote for the last command, to compare with what is there afterwards
+	ahci::CommandHeader written_header_ = {};
+	ahci::PrdEntry written_prd_ = {};
+	ahci::RegisterFis written_fis_ = {};
 };
 
 } // namespace qos::storage

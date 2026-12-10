@@ -7,10 +7,12 @@
 // them.
 //
 // The disks: disks.cpp. This file holds the exports.
+#include "command_history.h"
 #include "disks.h"
 
 #include "qos/memory.h"
 #include "qos/modules/ata.h"
+#include "qos/modules/programs.h"
 #include "qos/abi/module_api.h"
 
 #include <algorithm>
@@ -98,6 +100,11 @@ bool ata::write_partition(const Disk disk, const std::uint32_t index, const std:
 	return disks::write_partition(disk, index, detail::joined(lba_low, lba_high), count, data);
 }
 
+std::uint32_t ata::history(const std::span<char> out)
+{
+	return qos::storage::command_history::copy(out);
+}
+
 namespace ata::detail {
 
 constexpr qos::module_api::Export EXPORTS[] = {
@@ -107,6 +114,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<ata::write>("write", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<ata::write_boot>("write_boot", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<ata::flush>("flush", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<ata::history>("history", qos::module_api::up_to_group(programs::GROUP_DAEMONS)),
 	qos::module_api::export_function<static_cast<bool (*)(Disk, std::span<char>)>(ata::table)>("table"),
 	qos::module_api::export_function<static_cast<bool (*)(Disk, std::uint32_t, std::span<char>)>(ata::partition)>(
 		"partition"),

@@ -22,7 +22,8 @@ public:
 	std::uint32_t block_size() const override;
 	std::uint32_t block_count() const override;
 	bool read(std::uint32_t lba, std::uint32_t count, void *buffer) override;
-	// Done when it is on the medium
+	// Done when every later read sees it; the module ata puts it on the
+	// medium within about a second (ata::write)
 	bool write(std::uint32_t lba, std::uint32_t count, const void *buffer) override;
 
 private:

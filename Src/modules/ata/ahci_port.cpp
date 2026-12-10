@@ -1,10 +1,12 @@
 // A SATA disk on an AHCI port (see ahci_port.h)
 #include "ahci_port.h"
+#include "command_history.h"
 #include "qos/memory.h"
 #include "qos/modules/memory.h"
 #include "qos/modules/uptime.h"
 
 #include <cstdint>
+#include <cstring>
 
 namespace qos::storage::ahci_port::detail {
 
@@ -110,7 +112,15 @@ bool AhciPort::start()
 bool AhciPort::run(const std::uint8_t command, const std::uint64_t lba, const std::uint32_t count,
 	const std::uint32_t bytes, const bool is_write)
 {
+	ata::CommandRecord record{};
+	record.lba = static_cast<std::uint32_t>(lba);
+	record.count = static_cast<std::uint16_t>(count);
+	record.command = command;
 	if (!wait_until_clear(ahci::PxTFD, ahci::PxTFD_BSY | ahci::PxTFD_DRQ, detail::COMMAND_TIMEOUT_MS)) {
+		record.result = ata::CommandResult::NOT_READY;
+		record.data = is_write ? first_word(bytes) : 0;
+		record_state(record);
+		command_history::record(record);
 		return false;
 	}
 
@@ -139,31 +149,85 @@ bool AhciPort::run(const std::uint8_t command, const std::uint64_t lba, const st
 		command_table_->prdt[0].address_low = memory::physical(reinterpret_cast<std::uintptr_t>(bounce_));
 		command_table_->prdt[0].byte_count = bytes - 1;
 	}
+	written_header_ = header;
+	written_prd_ = command_table_->prdt[0];
+	memcpy(&written_fis_, &fis, sizeof(fis));
 
 	write_register(ahci::PxIS, 0xFFFFFFFF);
 	detail::barrier();
+	record.issued_before = read_register(ahci::PxCI);
 	write_register(ahci::PxCI, 1);	// slot 0
 
 	const auto start = uptime::milliseconds();
+	auto result = ata::CommandResult::DEVICE_ERROR;
 	for (;;) {
 		if ((read_register(ahci::PxIS) & ahci::PxIS_TFES) != 0) {
 			break;	// the device reported an error
 		}
 		if ((read_register(ahci::PxCI) & 1) == 0) {
 			detail::barrier();
-			return (read_register(ahci::PxTFD) & ahci::PxTFD_ERR) == 0;
+			const bool done = (read_register(ahci::PxTFD) & ahci::PxTFD_ERR) == 0;
+			record.result = done ? ata::CommandResult::DONE : ata::CommandResult::DEVICE_ERROR;
+			record.data = first_word(bytes);
+			record_state(record);
+			command_history::record(record);
+			return done;
 		}
 		if (uptime::milliseconds() - start >= detail::COMMAND_TIMEOUT_MS) {
+			result = ata::CommandResult::TIMED_OUT;
 			break;
 		}
 		asm volatile("pause");
 	}
+	record.result = result;
+	record.data = first_word(bytes);
+	record_state(record);
+	command_history::record(record);
 	// A failed or stuck command: restart the port so the next one can run
 	// (6.2.2.1)
 	if (stop_engine()) {
 		start_engine();
 	}
 	return false;
+}
+
+std::uint32_t AhciPort::first_word(const std::uint32_t bytes) const
+{
+	return bytes >= 4 ? static_cast<std::uint32_t>(bounce_[0] | bounce_[1] << 8 | bounce_[2] << 16 | bounce_[3] << 24) : 0u;
+}
+
+// The port's registers, the command table and header as the controller
+// left them, and the device's last Register FIS, into record
+void AhciPort::record_state(ata::CommandRecord &record) const
+{
+	detail::barrier();
+	record.task_file = read_register(ahci::PxTFD);
+	record.interrupt_status = read_register(ahci::PxIS);
+	record.sata_error = read_register(ahci::PxSERR);
+	record.active = read_register(ahci::PxSACT);
+	const auto &header = command_list_[0];
+	record.bytes_transferred = header.bytes_transferred;
+	ahci::RegisterFis table_fis;
+	memcpy(&table_fis, command_table_->command_fis, sizeof(table_fis));
+	record.table_command = table_fis.command;
+	record.table_lba = static_cast<std::uint32_t>(table_fis.lba0 | table_fis.lba1 << 8 | table_fis.lba2 << 16)
+		| static_cast<std::uint32_t>(table_fis.lba3) << 24;
+	record.table_count = static_cast<std::uint16_t>(table_fis.count_low | table_fis.count_high << 8);
+	const auto prd = command_table_->prdt[0];
+	record.table_matches = static_cast<std::uint8_t>(
+		(memcmp(&table_fis, &written_fis_, sizeof(table_fis)) == 0 ? ata::TABLE_FIS_SAME : 0)
+		| (prd.address_low == written_prd_.address_low && prd.address_high == written_prd_.address_high
+			&& prd.byte_count == written_prd_.byte_count ? ata::TABLE_PRDT_SAME : 0)
+		| (header.flags == written_header_.flags && header.prdt_length == written_header_.prdt_length
+			&& header.table_low == written_header_.table_low && header.table_high == written_header_.table_high
+			? ata::TABLE_HEADER_SAME : 0));
+	const auto *received = reinterpret_cast<const std::uint8_t *>(command_list_) + detail::FIS_RECEIVE_OFFSET
+		+ ahci::RECEIVED_REGISTER_FIS;
+	record.device_status = received[2];
+	record.device_error = received[3];
+	record.device_lba = static_cast<std::uint32_t>(received[4] | received[5] << 8 | received[6] << 16)
+		| static_cast<std::uint32_t>(received[8]) << 24;
+	record.device_count = static_cast<std::uint16_t>(received[12] | received[13] << 8);
 }
 
 bool AhciPort::identify()

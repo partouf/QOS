@@ -15,7 +15,11 @@
 //     newer than the disk). Such reads don't fill the cache, so file data
 //     doesn't push the tables out.
 //   - write of 1 sector: into a block, marked dirty; the disk gets it on
-//     write_back()/flush() or when the block is needed for another sector.
+//     write_back()/flush() (the module ata's background flush, a second
+//     after the first unflushed write), or when the block is needed for
+//     another sector. Once every block is dirty, the writer's disk is
+//     written back and flushed at once (so is a disk whose blocks must
+//     make room).
 //   - write of more sectors: straight to the disk, and cached copies of
 //     those sectors are updated (clean).
 //
@@ -28,7 +32,8 @@
 //
 // The least recently used block makes room for a new sector: a free one
 // first, then a clean one; if every block is dirty, the victim's disk is
-// written back first (only a disk under the same command lock: see below).
+// written back and flushed first (only a disk under the same command lock:
+// see below).
 //
 // Several processors may use it at once. Two locks:
 //   - the cache lock, held briefly (interrupts off) for the block table and
@@ -50,6 +55,7 @@
 #include "drive.h"
 
 #include <cstdint>
+#include <optional>
 
 namespace qos::storage {
 
@@ -67,6 +73,9 @@ public:
 	bool write_back(Drive &disk);
 	// write_back(), then FLUSH CACHE: everything written is on the medium
 	bool flush(Drive &disk);
+	// flush(), if disk's command lock is free (from the background, which
+	// may run inside a call that holds it); nullopt if it isn't
+	std::optional<bool> flush_if_free(Drive &disk);
 
 	// Blocks in use / dirty, for testing
 	std::uint32_t cached_count();

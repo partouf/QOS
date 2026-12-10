@@ -95,6 +95,10 @@ bool probe::disk_flush(const std::uint32_t disk)
 
 void probe::restart()
 {
+	// what ata hasn't flushed yet (it flushes a second after a write)
+	for (std::uint32_t disk = 0; disk < ata::DISKS; ++disk) {
+		static_cast<void>(ata::flush(static_cast<ata::Disk>(disk)));
+	}
 	machine::restart();
 }
 

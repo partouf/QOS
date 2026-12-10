@@ -6,6 +6,7 @@
 #include "qos/kernel/paging.h"
 #include "qos/kernel/program.h"
 #include "qos/kernel/tasks.h"
+#include "qos/kernel/tick_functions.h"
 #include "qos/abi/syscall.h"
 
 #include <atomic>
@@ -121,6 +122,7 @@ QOS_CALL void serve_until(bool (*const is_done)(void *argument), void *const arg
 				detail::carry_out(slot);
 			}
 		}
+		tick_functions::run_background();
 	}
 	if ((flags & EFLAGS_IF) != 0) {
 		asm volatile("sti" : : : "memory");
