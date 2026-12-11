@@ -945,6 +945,9 @@ int setsockopt(const int fd, const int level, const int name, const void *value,
 	}
 	case SO_LINGER:
 		return value != nullptr && length >= sizeof(linger) ? 0 : descriptors::failed(EINVAL);	// accepted, no effect
+	case SO_RCVLOWAT:
+	case SO_SNDLOWAT:	// accepted, no effect: data counts as there from its first byte (nginx's send_lowat)
+		return detail::int_option(value, length) ? 0 : -1;
 	default:
 		return descriptors::failed(ENOPROTOOPT);
 	}

@@ -64,6 +64,8 @@ struct linger {
 #define SO_OOBINLINE 10
 #define SO_LINGER 13
 #define SO_REUSEPORT 15
+#define SO_RCVLOWAT 18	// accepted, no effect
+#define SO_SNDLOWAT 19	// accepted, no effect
 #define SO_RCVTIMEO 20
 #define SO_SNDTIMEO 21
 #define SO_ACCEPTCONN 30

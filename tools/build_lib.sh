@@ -565,7 +565,7 @@ build_library() {
 # The data files: Src/NAME as etc/NAME, stored as they are. primesN.txt:
 # one byte each, so each has a sector that bin/primes can write its result
 # into (QOS can't create files yet)
-DATA_FILES="motd.txt fstest.dat primes1.txt primes2.txt primes3.txt primes4.txt network.conf tcp.conf hosts hostname"
+DATA_FILES="motd.txt fstest.dat primes1.txt primes2.txt primes3.txt primes4.txt network.conf tcp.conf hosts hostname passwd group"
 # sbin/sshd's files for a command (Src/user/sshd/commands.h): empty, of
 # SSHD_GROUP, the group sshd and its commands run in (one below the
 # programs and files of group 4: they may read those, not change them), so

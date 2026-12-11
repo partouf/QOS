@@ -132,6 +132,30 @@ int nanosleep(const struct timespec *duration, struct timespec *remaining)
 	return 0;
 }
 
+// Interval timers: QOS delivers no timer signals (SIGALRM, SIGVTALRM,
+// SIGPROF), so none can be set; asked, every timer is off
+int getitimer(const int which, struct itimerval *value)
+{
+	if (which != ITIMER_REAL && which != ITIMER_VIRTUAL && which != ITIMER_PROF) {
+		errno = EINVAL;
+		return -1;
+	}
+	*value = {};
+	return 0;
+}
+
+int setitimer(const int which, const struct itimerval *__restrict value, struct itimerval *__restrict old)
+{
+	if (old != nullptr && getitimer(which, old) != 0) {
+		return -1;
+	}
+	if (value != nullptr && (value->it_value.tv_sec != 0 || value->it_value.tv_usec != 0)) {
+		errno = ENOSYS;	// no timer signals: it would never fire
+		return -1;
+	}
+	return 0;
+}
+
 // nanosleep in microseconds (POSIX.1-2001; gone from POSIX 2008, but
 // older code still uses it)
 int usleep(const useconds_t microseconds)

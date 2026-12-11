@@ -15,6 +15,7 @@
 #include "descriptors.h"
 
 #include <errno.h>
+#include <grp.h>
 #include <sched.h>
 #include <signal.h>
 #include <sys/resource.h>
@@ -134,6 +135,18 @@ int sigaction(const int number, const struct sigaction *__restrict action, struc
 		detail::handlers[number] = takes_info ? SIG_DFL : action->sa_handler;
 	}
 	return 0;
+}
+
+// Wait for a signal with mask in place: QOS delivers none that raise
+// doesn't, and raise can't be called while this waits, so it waits for
+// good (resting, as nanosleep does), as a program waiting for a signal
+// that never comes would elsewhere
+int sigsuspend(const sigset_t *)
+{
+	for (;;) {
+		const struct timespec rest{3600, 0};
+		nanosleep(&rest, nullptr);
+	}
 }
 
 // The mask is kept and reported; with nothing to deliver it changes nothing
@@ -402,6 +415,13 @@ int setgid(const gid_t group)
 }
 
 int setgroups(int, const gid_t *)
+{
+	errno = EPERM;
+	return -1;
+}
+
+// The groups of a user: as setgroups (glibc's goes through it)
+int initgroups(const char *, gid_t)
 {
 	errno = EPERM;
 	return -1;

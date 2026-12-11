@@ -1,0 +1,179 @@
+diff --git a/auto/endianness b/auto/endianness
+index 1b552b6..3b86768 100644
+--- a/auto/endianness
++++ b/auto/endianness
+@@ -26,6 +26,18 @@ int main(void) {
+ 
+ END
+ 
++if [ $NGX_CROSSBUILD = YES ]; then
++    # built for another system: given (NGX_ENDIANNESS, little by default)
++    rm -rf $NGX_AUTOTEST*
++    if [ "${NGX_ENDIANNESS:-little}" = little ]; then
++        echo " little endian (cross build)"
++        have=NGX_HAVE_LITTLE_ENDIAN . auto/have
++    else
++        echo " big endian (cross build)"
++    fi
++    return
++fi
++
+ ngx_test="$CC $CC_TEST_FLAGS $CC_AUX_FLAGS \
+           -o $NGX_AUTOTEST $NGX_AUTOTEST.c $NGX_LD_OPT $ngx_feature_libs"
+ 
+diff --git a/auto/feature b/auto/feature
+index 3561f59..a6bad95 100644
+--- a/auto/feature
++++ b/auto/feature
+@@ -47,10 +47,28 @@ ngx_feature_inc_path=
+ eval "/bin/sh -c \"$ngx_test\" >> $NGX_AUTOCONF_ERR 2>&1"
+ 
+ 
++# Built for another system: the test program can't run here. One that
++# links is found (a "bug" is taken to be absent); a value it would print is
++# not known, so that feature is not found.
++if [ $NGX_CROSSBUILD = YES ]; then
++    case "$ngx_feature_run" in
++        yes|bug)
++            ngx_feature_run=no
++        ;;
++        value)
++            ngx_feature_run=cross_value
++        ;;
++    esac
++fi
++
+ if [ -x $NGX_AUTOTEST ]; then
+ 
+     case "$ngx_feature_run" in
+ 
++        cross_value)
++            echo " not checked (cross build)"
++        ;;
++
+         yes)
+             # /bin/sh is used to intercept "Killed" or "Abort trap" messages
+             if /bin/sh -c $NGX_AUTOTEST >> $NGX_AUTOCONF_ERR 2>&1; then
+diff --git a/auto/options b/auto/options
+index 271153a..6d26d5d 100644
+--- a/auto/options
++++ b/auto/options
+@@ -34,6 +34,7 @@ NGX_TEST_BUILD_EPOLL=NO
+ NGX_TEST_BUILD_SOLARIS_SENDFILEV=NO
+ 
+ NGX_PLATFORM=
++NGX_CROSSBUILD=NO
+ NGX_WINE=
+ 
+ EVENT_FOUND=NO
+@@ -205,7 +206,7 @@ do
+         --user=*)                        NGX_USER="$value"          ;;
+         --group=*)                       NGX_GROUP="$value"         ;;
+ 
+-        --crossbuild=*)                  NGX_PLATFORM="$value"      ;;
++        --crossbuild=*)                  NGX_PLATFORM="$value"; NGX_CROSSBUILD=YES ;;
+ 
+         --build=*)                       NGX_BUILD="$value"         ;;
+         --builddir=*)                    NGX_OBJS="$value"          ;;
+diff --git a/auto/types/sizeof b/auto/types/sizeof
+index 480d8cf..b8efbdf 100644
+--- a/auto/types/sizeof
++++ b/auto/types/sizeof
+@@ -33,15 +33,35 @@ int main(void) {
+ END
+ 
+ 
+-ngx_test="$CC $CC_TEST_FLAGS $CC_AUX_FLAGS \
+-          -o $NGX_AUTOTEST $NGX_AUTOTEST.c $NGX_LD_OPT $ngx_feature_libs"
++if [ $NGX_CROSSBUILD = YES ]; then
++    # built for another system: the size is an object's, read with nm
++    cat << END >> $NGX_AUTOTEST.c
+ 
+-eval "$ngx_test >> $NGX_AUTOCONF_ERR 2>&1"
++char ngx_sizeof_test[sizeof($ngx_type)] = { 1 };
++END
++    ngx_test="$CC $CC_TEST_FLAGS $CC_AUX_FLAGS -fno-lto -fno-common \
++              -c -o $NGX_AUTOTEST.o $NGX_AUTOTEST.c"
++
++    eval "$ngx_test >> $NGX_AUTOCONF_ERR 2>&1"
++
++    ngx_size=`${NGX_NM:-nm} -S $NGX_AUTOTEST.o 2>/dev/null \
++              | awk '$4 == "ngx_sizeof_test" { print $2 }'`
++    if [ -n "$ngx_size" ]; then
++        ngx_size=`printf '%d' 0x$ngx_size`
++        echo " $ngx_size bytes"
++    fi
++
++else
++    ngx_test="$CC $CC_TEST_FLAGS $CC_AUX_FLAGS \
++              -o $NGX_AUTOTEST $NGX_AUTOTEST.c $NGX_LD_OPT $ngx_feature_libs"
++
++    eval "$ngx_test >> $NGX_AUTOCONF_ERR 2>&1"
+ 
+ 
+-if [ -x $NGX_AUTOTEST ]; then
+-    ngx_size=`$NGX_AUTOTEST`
+-    echo " $ngx_size bytes"
++    if [ -x $NGX_AUTOTEST ]; then
++        ngx_size=`$NGX_AUTOTEST`
++        echo " $ngx_size bytes"
++    fi
+ fi
+ 
+ 
+diff --git a/src/core/ngx_cpuinfo.c b/src/core/ngx_cpuinfo.c
+index 7205319..969bdbc 100644
+--- a/src/core/ngx_cpuinfo.c
++++ b/src/core/ngx_cpuinfo.c
+@@ -15,7 +15,13 @@
+ static ngx_inline void ngx_cpuid(uint32_t i, uint32_t *buf);
+ 
+ 
+-#if ( __i386__ )
++/*
++ * QOS: its programs are not position-independent, so %ebx is free; the
++ * version below needs no assembler syntax of its own (QOS's compiler
++ * defaults to -masm=intel)
++ */
++
++#if ( __i386__ && !__QOS__ )
+ 
+ static ngx_inline void
+ ngx_cpuid(uint32_t i, uint32_t *buf)
+diff --git a/src/event/ngx_event_openssl.c b/src/event/ngx_event_openssl.c
+index 97bbdb3..4fbc95c 100644
+--- a/src/event/ngx_event_openssl.c
++++ b/src/event/ngx_event_openssl.c
+@@ -2131,11 +2131,32 @@ ngx_ssl_create_connection(ngx_ssl_t *ssl, ngx_connection_t *c, ngx_uint_t flags)
+         return NGX_ERROR;
+     }
+ 
++#ifdef OPENSSL_NO_SOCK
++
++    /* OpenSSL without its socket code: the socket as a file descriptor */
++
++    {
++    BIO  *bio;
++
++    bio = BIO_new_fd(c->fd, BIO_NOCLOSE);
++
++    if (bio == NULL) {
++        ngx_ssl_error(NGX_LOG_ALERT, c->log, 0, "BIO_new_fd() failed");
++        return NGX_ERROR;
++    }
++
++    SSL_set_bio(sc->connection, bio, bio);
++    }
++
++#else
++
+     if (SSL_set_fd(sc->connection, c->fd) == 0) {
+         ngx_ssl_error(NGX_LOG_ALERT, c->log, 0, "SSL_set_fd() failed");
+         return NGX_ERROR;
+     }
+ 
++#endif
++
+     if (flags & NGX_SSL_CLIENT) {
+         SSL_set_connect_state(sc->connection);
+ 

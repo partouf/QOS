@@ -60,6 +60,13 @@ cont:
 
     if (c == 0) { /* no non-delimiter characters */
         *lasts = NULL;
+        /*
+         * QOS: strsep (skip_leading_delim 0) returns the empty last field
+         * ("a:" gives "a", then ""), as BSD's and glibc's do; it returned
+         * NULL, which lost a passwd line's empty last field
+         */
+        if (!skip_leading_delim)
+            return (s - 1);
         return (NULL);
     }
     tok = s - 1;
