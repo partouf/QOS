@@ -1,24 +1,51 @@
 // QKernel's module threads: threads in programs (interface
 // qos/modules/threads.h, QKernel's side qos/kernel/threads.h,
 // Docs/Threads.md). compile.sh makes its import library Output/libthreads.so
-// from QKernel's objects. Only the entry point so far.
+// from QKernel's objects.
 #include "qos/kernel/threads.h"
 #include "qos/kernel/symbols.h"
+#include "qos/kernel/usermode.h"
 #include "qos/abi/module_api.h"
+#include "qos/memory.h"
 #include "qos/modules/threads.h"
 
 #include <cstdint>
+#include <span>
 
-std::uint32_t threads::start(std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uint32_t, std::uint32_t,
-	std::uint32_t)
+std::uint32_t threads::start(const std::uintptr_t entry, const std::uintptr_t argument, const std::uintptr_t stack_top,
+	const std::uint32_t work, const std::uint32_t shared_memory, const std::uint32_t if_unmet)
 {
-	return FAILED;
+	if (work > static_cast<std::uint32_t>(Work::HEAVY) || shared_memory > static_cast<std::uint32_t>(SharedMemory::OFTEN)
+		|| if_unmet > static_cast<std::uint32_t>(IfUnmet::FAIL)) {
+		return FAILED;
+	}
+	return qos::threads::start(qos::threads::Request{entry, argument, stack_top, static_cast<Work>(work),
+		static_cast<SharedMemory>(shared_memory), static_cast<IfUnmet>(if_unmet)});
+}
+
+void threads::exit(const std::uint32_t exit_value)
+{
+	if (qos::usermode::running()) {
+		qos::usermode::exit(exit_value);
+	}
+}
+
+bool threads::join(const std::uint32_t thread, const std::span<char> exit_value)
+{
+	std::uint32_t value = 0;
+	if (exit_value.size() != sizeof(value) || !qos::threads::join(thread, value)) {
+		return false;
+	}
+	memcpy(exit_value.data(), &value, sizeof(value));
+	return true;
 }
 
 namespace threads::detail {
 
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<threads::start>("start"),
+	qos::module_api::export_function<threads::exit>("exit"),
+	qos::module_api::export_function<threads::join>("join"),
 };
 
 constexpr qos::module_api::ModuleInfo INFO{

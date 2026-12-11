@@ -124,14 +124,20 @@ QOS_CALL Cpu *claim_idle(const ::programs::Sharing sharing)
 	if (sharing == ::programs::Sharing::ONLY) {
 		return nullptr;	// shared cores take programs as tasks (qos::tasks::add), never claimed
 	}
-	for (std::uint32_t i = 1; i < used; ++i) {	// 0 is the BSP: never work
-		auto expected = WorkState::IDLE;
-		if (cpus[i].state == State::RUNNING && !cpus[i].shared
-			&& work_state(cpus[i]).compare_exchange_strong(expected, WorkState::CLAIMED, std::memory_order_acquire)) {
+	for (std::uint32_t i = 1; i < used; ++i) {
+		if (claim(cpus[i])) {
 			return &cpus[i];
 		}
 	}
 	return nullptr;
+}
+
+QOS_CALL bool claim(Cpu &core)
+{
+	auto expected = WorkState::IDLE;
+	return core.number != 0	// the BSP: never work
+		&& core.state == State::RUNNING && !core.shared
+		&& work_state(core).compare_exchange_strong(expected, WorkState::CLAIMED, std::memory_order_acquire);
 }
 
 QOS_CALL bool could_take(const ::programs::Sharing sharing)

@@ -85,6 +85,10 @@ QOS_CALL Cpu &get(std::uint32_t number);
 // and ONLY), so ONLY gets nullptr.
 QOS_CALL Cpu *claim_idle(::programs::Sharing sharing);
 
+// Claim that core as claim_idle() would (an AP that runs, isn't shared and
+// has no work); false if it can't be
+QOS_CALL bool claim(Cpu &core);
+
 // Whether any AP could ever run a program with that sharing
 QOS_CALL bool could_take(::programs::Sharing sharing);
 

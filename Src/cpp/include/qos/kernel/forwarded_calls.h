@@ -38,6 +38,18 @@ namespace qos::forwarded_calls {
 // processor and rest until it is done; its result in frame.eax
 QOS_CALL void forward(syscall::Frame &frame);
 
+// Kernel work a program asks for in a module call that must be done on the
+// boot processor (it allocates, as starting a thread does)
+using Work = std::uint32_t (QOS_CALL *)(void *argument);
+
+// On an AP, for the running program: carry out work(argument) on the boot
+// processor as a forwarded system call is (the caller's space active, the
+// caller as program::current()) and rest until it is done; work's result.
+// argument must stay valid until then (the caller's kernel stack is
+// fine: the kernel area is in every space). On the boot processor, or with
+// no program running here: at once.
+QOS_CALL std::uint32_t call(Work work, void *argument);
+
 // On the boot processor: until is_done(argument), halt until a call is
 // handed over or an interrupt comes, carry out the calls waiting, and ask
 // again. is_done is asked with interrupts off, so an IPI that comes after

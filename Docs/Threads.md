@@ -1,10 +1,11 @@
 # Threads in programs: design options
 
-Status: a draft. Only the entry point is built: QKernel's module `threads`
-(`qos/modules/threads.h`), whose `threads::start` starts nothing yet; a
-module call, so it runs on the caller's core. Only the placement is
-decided (below). This document lists what QOS has now, what threads would
-need, and the choices with what each one costs.
+Status: a first version is built (below, "Built"): kernel threads (choice
+1B) that run across cores (2C: placed per thread), switched cooperatively
+on shared cores (3A), with stacks from the program (5A); no runtime
+support yet (no locks in the heap or streams, no per-thread `errno`, no
+`pthread_create`). The rest of this document lists the choices with what
+each one costs; those still open are open.
 
 ## Decided: placement
 
@@ -30,6 +31,43 @@ is always the least demanding answer:
 `WAIT` can wait forever: when the main thread waits for its `HEAVY`
 thread while it holds the only free core (the E-350 has one AP), the thread
 never starts.
+
+## Built
+
+- **The module** (`qos/modules/threads.h`): `start`, `exit`, `join`.
+  `start` is a module call on the caller's core that hands the placement
+  to the boot processor (`forwarded_calls::call`, as a forwarded system
+  call: allocating stacks and adding tasks stay on the BSP); with `WAIT`
+  the caller rests and asks again until it is met (or the program is
+  asked to end).
+- **Placement**: `LIGHT` → a task on the least busy shared core
+  (`RARELY`), or on the caller's core if that is shared (`OFTEN`);
+  `HEAVY` → a free unshared core (`cpu::claim`), farthest from the
+  caller first (`RARELY`: another L3, another L2, a sibling) or nearest
+  first (`OFTEN`: a sibling, the same L2, the same L3; nothing else
+  counts as met). `START_ANYWAY` then takes any core with room.
+- **The thread** (`qos/kernel/threads.h`): a slot in a table of 64 (id,
+  program, entry, argument, stack, core, state, exit value); its stacks,
+  registers and x87 state are those of its task or its core, so nothing
+  is kept twice. Its first frame (written by the BSP below `stack_top`):
+  the return address is `threads::exit`'s trampoline, then the argument,
+  then 0, so returning ends it with 0.
+- **Ending** (choice 7): `EXIT` and `threads::exit` end the calling
+  thread only; a fault ends only its thread (exit value 128 + signal).
+  When the main thread ends (or `END`), `threads::end_all` sets
+  `is_ending` (no thread starts after that), waits until every other
+  thread has ended (each at its next system call or module call;
+  `EVENT_WAIT` and `join` give up), frees their slots, and only then does
+  the program end and its memory go. A thread that never makes a call
+  holds the program up (an IPI that ends it would need a frame in the IRQ
+  stubs).
+- **CPU time**: counted per core (`program.cpp`), so a program running
+  on several cores at once adds each core's share.
+- **Tests**: `data/test/threadtest` (counting on three cores with
+  atomics, exit values, joining twice, x87 kept across switches, a fault,
+  refused stacks and arguments, a thread still running at the end);
+  passes with 6 processors and with `SMP=8
+  SMP_TOPOLOGY=sockets=1,cores=4,threads=2`.
 
 ## What QOS has now
 

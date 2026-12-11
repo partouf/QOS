@@ -183,7 +183,8 @@ std::uint32_t event_wait(const std::uint32_t timeout)
 	}
 	const auto start = qos::apic::ticks();
 	while (qos::events::waiting_count(mailbox) == 0) {
-		if (timeout != 0 && qos::apic::ticks() - start >= timeout) {
+		if ((timeout != 0 && qos::apic::ticks() - start >= timeout)
+			|| __atomic_load_n(&program->is_ending, __ATOMIC_ACQUIRE) != 0) {	// ends at its next call
 			return qos::syscall::ERROR;
 		}
 		qos::tasks::rest(EVENT_WAIT_REST_MICROSECONDS);	// interrupts allowed meanwhile; other tasks run on a shared core

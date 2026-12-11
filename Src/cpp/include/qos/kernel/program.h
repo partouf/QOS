@@ -84,16 +84,14 @@ protected:
 	~Files() = default;	// not deleted through Files
 };
 
-// A program's CPU time: TSC cycles it was the running program on its core,
-// less the cycles that core was halted meanwhile; while it runs, the share
-// since run_since is added on reading (cycles_of). Kept outside Program in
-// a zeroed table of the caller's (programs::run's): Program has defaults,
-// so its table is in .data, which the 64KB of QKernel's file can't spare.
+// A program's CPU time: TSC cycles it was the running program on a core
+// (each of its threads on its own), less the cycles that core was halted
+// meanwhile; while it runs, each core's share since it began there is added
+// on reading (cycles_of). Kept outside Program in a zeroed table of the
+// caller's (programs::run's): Program has defaults, so its table is in
+// .data, which the 64KB of QKernel's file can't spare.
 struct Usage {
 	std::uint64_t cycles;
-	std::uint64_t run_since;	// TSC when it became the running program
-	std::uint64_t halted_since;	// its core's halted_cycles then
-	std::uint32_t run_cpu;		// that core
 };
 
 struct Program {
@@ -152,6 +150,10 @@ QOS_CALL void make_user_read_only(std::uintptr_t start, std::uint64_t end);
 
 // Run it in ring 3 until it exits; returns its exit code
 QOS_CALL std::uint32_t run(Program &program);
+
+// The same from entry with ESP = user_stack_top (one of its threads,
+// qos/kernel/threads.h): until that flow calls EXIT (or faults)
+QOS_CALL std::uint32_t run_from(Program &program, std::uintptr_t entry, std::uintptr_t user_stack_top);
 
 // The program run() is running (also during its system calls and module
 // calls), nullptr if none; on the boot processor, the program whose system

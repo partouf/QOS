@@ -9,6 +9,7 @@
 #include "qos/kernel/program.h"
 #include "qos/kernel/screen.h"
 #include "qos/kernel/symbols.h"
+#include "qos/kernel/threads.h"
 #include "qos/kernel/usermode.h"
 #include "qos/abi/syscall.h"
 #include "qos/modules/channels.h"
@@ -112,6 +113,7 @@ QOS_CALL void run_on_this_core(void *argument)
 {
 	auto &entry = *static_cast<ProgramEntry *>(argument);
 	entry.exit_code = program::run(entry.program);
+	threads::end_all(entry.program);	// its other threads end first: its memory goes after this
 	program::end(entry.program, entry.exit_code);
 	{
 		const screen::Line line;

@@ -31,6 +31,8 @@ struct Slot {
 	std::uint32_t number;
 	std::uint32_t ebx, ecx, edx;
 	std::uint32_t result;
+	Work work;		// nullptr: system call number; else work(argument) (call())
+	void *argument;
 	program::Program *caller;
 	std::uint8_t caller_apic_id;	// to wake its core when done
 };
@@ -71,12 +73,29 @@ void carry_out(Slot &slot)
 	const auto previous_space = paging::active_space();
 	paging::activate(slot.caller->space);
 	auto *const previous = program::act_for(slot.caller);
-	slot.result = syscall::carry_out(slot.number, slot.ebx, slot.ecx, slot.edx);
+	slot.result = slot.work != nullptr ? slot.work(slot.argument)
+		: syscall::carry_out(slot.number, slot.ebx, slot.ecx, slot.edx);
 	program::act_for(previous);
 	paging::activate(previous_space);
 	const auto apic_id = slot.caller_apic_id;	// the slot is the caller's again after the store
 	state_of(slot).store(SlotState::DONE, std::memory_order_release);
 	apic::send_ipi(apic_id, apic::WAKE_VECTOR);
+}
+
+// The filled slot to the boot processor, as the running program; rest
+// until it is done; its result (the slot is free again)
+std::uint32_t hand_over(Slot &slot)
+{
+	slot.caller = program::caller();
+	slot.caller_apic_id = cpu::current()->apic_id;
+	state_of(slot).store(SlotState::WAITING, std::memory_order_release);
+	apic::send_ipi(cpu::get(0).apic_id, apic::WAKE_VECTOR);
+	while (state_of(slot).load(std::memory_order_acquire) != SlotState::DONE) {
+		tasks::rest(REST_MICROSECONDS);
+	}
+	const auto result = slot.result;
+	state_of(slot).store(SlotState::FREE, std::memory_order_release);
+	return result;
 }
 
 } // namespace qos::forwarded_calls::detail
@@ -90,15 +109,21 @@ QOS_CALL void forward(syscall::Frame &frame)
 	slot.ebx = frame.ebx;
 	slot.ecx = frame.ecx;
 	slot.edx = frame.edx;
-	slot.caller = program::caller();
-	slot.caller_apic_id = cpu::current()->apic_id;
-	detail::state_of(slot).store(detail::SlotState::WAITING, std::memory_order_release);
-	apic::send_ipi(cpu::get(0).apic_id, apic::WAKE_VECTOR);
-	while (detail::state_of(slot).load(std::memory_order_acquire) != detail::SlotState::DONE) {
-		tasks::rest(detail::REST_MICROSECONDS);
+	slot.work = nullptr;
+	slot.argument = nullptr;
+	frame.eax = detail::hand_over(slot);
+}
+
+QOS_CALL std::uint32_t call(const Work work, void *const argument)
+{
+	const auto *self = cpu::current();
+	if (self == nullptr || self->number == 0 || program::current() == nullptr) {
+		return work(argument);
 	}
-	frame.eax = slot.result;
-	detail::state_of(slot).store(detail::SlotState::FREE, std::memory_order_release);
+	auto &slot = detail::claim();
+	slot.work = work;
+	slot.argument = argument;
+	return detail::hand_over(slot);
 }
 
 QOS_CALL void serve_until(bool (*const is_done)(void *argument), void *const argument)

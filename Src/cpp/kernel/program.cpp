@@ -35,6 +35,12 @@ std::uint32_t execute_flags(const elf::ProgramHeader &segment)
 }
 
 Program *running[cpu::MAX_CPUS];	// per processor (its number): the program run() is running there, nullptr if none
+// Per processor: the program whose CPU time is counted there (running, not
+// a program act_for() stands in for), since when, and the core's
+// halted_cycles then
+Program *counted[cpu::MAX_CPUS];
+std::uint64_t counted_since[cpu::MAX_CPUS];
+std::uint64_t halted_since[cpu::MAX_CPUS];
 // Held to change running (its own processor) or to reach a program in it
 // from another processor (limit()), and around a program's limits
 SpinLock running_lock;
@@ -193,25 +199,35 @@ limits::Limit &limit_of(limits::Limits &limits, const limits::Resource resource)
 	}
 }
 
-// Accounting where the running program changes (running_lock held): the
-// one leaving gets its share, the one coming starts counting
+std::uint32_t this_cpu()
+{
+	const auto *self = cpu::current();
+	return self != nullptr ? self->number : 0;
+}
+
+// The share of core cpu's counted program since it began there
+std::uint64_t share_since(const std::uint32_t cpu)
+{
+	return (cpu::read_tsc() - counted_since[cpu]) - (cpu::halted_cycles(cpu) - halted_since[cpu]);
+}
+
+// Accounting where the running program changes on this core (running_lock
+// held): the one leaving gets its share, the one coming starts counting
 void stop_counting(Program *program)
 {
-	if (program != nullptr && program->usage != nullptr) {
-		auto &usage = *program->usage;
-		usage.cycles += (cpu::read_tsc() - usage.run_since) - (cpu::halted_cycles(usage.run_cpu) - usage.halted_since);
+	const auto cpu = this_cpu();
+	if (program != nullptr && program->usage != nullptr && counted[cpu] == program) {
+		program->usage->cycles += share_since(cpu);
 	}
+	counted[cpu] = nullptr;
 }
 
 void start_counting(Program *program)
 {
-	if (program != nullptr && program->usage != nullptr) {
-		auto &usage = *program->usage;
-		const auto *self = cpu::current();
-		usage.run_cpu = self != nullptr ? self->number : 0;
-		usage.halted_since = cpu::halted_cycles(usage.run_cpu);
-		usage.run_since = cpu::read_tsc();
-	}
+	const auto cpu = this_cpu();
+	counted[cpu] = program;
+	halted_since[cpu] = cpu::halted_cycles(cpu);
+	counted_since[cpu] = cpu::read_tsc();
 }
 
 } // namespace qos::program::detail
@@ -340,22 +356,28 @@ QOS_CALL std::uint64_t cycles_of(const Program &program)
 	if (program.usage == nullptr) {
 		return 0;
 	}
-	const auto &usage = *program.usage;
-	auto total = usage.cycles;
-	if (usage.run_cpu < cpu::MAX_CPUS && running[usage.run_cpu] == &program) {
-		total += (cpu::read_tsc() - usage.run_since) - (cpu::halted_cycles(usage.run_cpu) - usage.halted_since);
+	auto total = program.usage->cycles;
+	for (std::uint32_t cpu = 0; cpu < cpu::MAX_CPUS; ++cpu) {
+		if (counted[cpu] == &program) {
+			total += share_since(cpu);
+		}
 	}
 	return total;
 }
 
 QOS_CALL std::uint32_t run(Program &program)
 {
+	return run_from(program, program.entry, program.stack_top);
+}
+
+QOS_CALL std::uint32_t run_from(Program &program, const std::uintptr_t entry, const std::uintptr_t user_stack_top)
+{
 	{
 		const SpinLock::Hold hold{running_lock};
 		running_here() = &program;
 		start_counting(&program);
 	}
-	const auto code = usermode::run(program.space, program.entry, program.stack_top);
+	const auto code = usermode::run(program.space, entry, user_stack_top);
 	const SpinLock::Hold hold{running_lock};
 	stop_counting(running_here());
 	running_here() = nullptr;
