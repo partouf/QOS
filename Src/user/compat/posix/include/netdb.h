@@ -88,6 +88,19 @@ struct protoent {
 struct protoent *getprotobyname(const char *name);
 struct protoent *getprotobynumber(int protocol);
 
+// Services by name or port: the well-known ones getaddrinfo knows (no
+// etc/services), for "tcp" and "udp" (or protocol NULL: "tcp"); s_port in
+// network order; one static result, as gethostbyname's
+struct servent {
+	char *s_name;
+	char **s_aliases;
+	int s_port;
+	char *s_proto;
+};
+
+struct servent *getservbyname(const char *name, const char *protocol);
+struct servent *getservbyport(int port, const char *protocol);
+
 _END_STD_C
 
 #endif

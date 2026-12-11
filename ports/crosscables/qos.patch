@@ -1,0 +1,102 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 73cfa10..a58aad5 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -12,7 +12,9 @@ if(NOT DISABLE_JUMPROPES)
+     add_subdirectory(Jumpropes)
+ endif()
+ 
+-#add_subdirectory(Jumpknots)
++if(BUILD_JUMPKNOTS)
++    add_subdirectory(Jumpknots)
++endif()
+ 
+ # add_subdirectory(MySQLBooks)
+ 
+diff --git a/Groundfloor/Atoms/Defines.h b/Groundfloor/Atoms/Defines.h
+index 6d48289..c819744 100644
+--- a/Groundfloor/Atoms/Defines.h
++++ b/Groundfloor/Atoms/Defines.h
+@@ -4,10 +4,14 @@
+ 
+ #include <cstddef>
+ 
+-#if defined(__linux) || defined(macintosh) || (defined(__MACH__) && defined(__APPLE__)) || defined(__FreeBSD__) || defined(__FreeBSD) || (defined (__SVR4) && defined (__sun))
++#if defined(__linux) || defined(macintosh) || (defined(__MACH__) && defined(__APPLE__)) || defined(__FreeBSD__) || defined(__FreeBSD) || (defined (__SVR4) && defined (__sun)) || defined(__QOS__)
+ #define GF_OS_LINUX
+ #define GF_CP_GCC
+ 
++#if defined(__QOS__)
++#define GF_OS_QOS
++#endif
++
+ #if defined(macintosh) || (defined(__MACH__) && defined(__APPLE__))
+ #define GF_OS_MAC
+ #define GF_OS_BSD
+diff --git a/Jumpknots/SSLBaseSocket.cpp b/Jumpknots/SSLBaseSocket.cpp
+index d427549..ab44828 100644
+--- a/Jumpknots/SSLBaseSocket.cpp
++++ b/Jumpknots/SSLBaseSocket.cpp
+@@ -16,7 +16,13 @@ Jumpknots::SSLBaseSocket::SSLBaseSocket(int iSocketId, const Jumpropes::BaseSock
+    this->ctx = static_cast<const SSLBaseSocket *>(aServer)->ctx;
+ 
+    this->ssl = SSL_new(this->ctx);
++#ifdef OPENSSL_NO_SOCK
++   // OpenSSL without its socket code (QOS): the socket as a file descriptor
++   BIO *bio = BIO_new_fd(iSocketId, BIO_NOCLOSE);
++   SSL_set_bio(this->ssl, bio, bio);
++#else
+    SSL_set_fd(this->ssl, iSocketId);
++#endif
+    SSL_accept(this->ssl);
+ }
+ 
+diff --git a/Jumpknots/SSLClientSocket.cpp b/Jumpknots/SSLClientSocket.cpp
+index aca1877..ee60b06 100644
+--- a/Jumpknots/SSLClientSocket.cpp
++++ b/Jumpknots/SSLClientSocket.cpp
+@@ -69,7 +69,13 @@ bool Jumpknots::SSLClientSocket::connect() {
+ 
+ 	if ( iStatus == 0 ) {
+       this->ssl = SSL_new( this->ctx );
++#ifdef OPENSSL_NO_SOCK
++      // OpenSSL without its socket code (QOS): the socket as a file descriptor
++      BIO *bio = BIO_new_fd( this->iSocketId, BIO_NOCLOSE );
++      SSL_set_bio( this->ssl, bio, bio );
++#else
+       SSL_set_fd( this->ssl, this->iSocketId );
++#endif
+ 
+       iStatus = SSL_connect( this->ssl );
+       if ( iStatus != 1 ) {
+diff --git a/Jumpknots/SSLInitialize.cpp b/Jumpknots/SSLInitialize.cpp
+index c2407ab..53e136e 100644
+--- a/Jumpknots/SSLInitialize.cpp
++++ b/Jumpknots/SSLInitialize.cpp
+@@ -29,7 +29,9 @@ void Jumpknots::finiJumpknots() {
+    EVP_cleanup();
+    ERR_remove_state(0);
+    ERR_free_strings();
++#ifndef OPENSSL_NO_ENGINE
+    ENGINE_cleanup();
++#endif
+    //SSL_free_comp_methods();
+    CRYPTO_cleanup_all_ex_data();
+ 
+diff --git a/Jumpropes/Functions.h b/Jumpropes/Functions.h
+index 4dd770e..3440a81 100644
+--- a/Jumpropes/Functions.h
++++ b/Jumpropes/Functions.h
+@@ -25,9 +25,11 @@
+    #include <cstring>
+ 
+    #include <sys/socket.h>
++  #if !defined(GF_OS_QOS)
+    #include <ifaddrs.h>
++  #endif
+ 
+-  #if !defined(GF_OS_MAC)
++  #if !defined(GF_OS_MAC) && !defined(GF_OS_QOS)
+     #include <linux/if_link.h>
+   #endif
+ #endif

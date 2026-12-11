@@ -6,6 +6,7 @@
 #include <sys/time.h>
 #include <sys/times.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "qos/abi/syscall.h"
 #include "qos/runtime/system_call.h"
@@ -16,6 +17,7 @@ namespace qos::posix::time::detail {
 
 constexpr std::int64_t NANOSECONDS_PER_SECOND = 1000000000;
 constexpr std::int64_t NANOSECONDS_PER_MICROSECOND = 1000;
+constexpr std::uint32_t MICROSECONDS_PER_SECOND = 1000000;
 constexpr std::int64_t REST_MICROSECONDS_MAX = 1000;	// nanosleep rests at most 1 ms between clock reads
 
 // Nanoseconds of the clock into time; false if the kernel refuses
@@ -128,6 +130,16 @@ int nanosleep(const struct timespec *duration, struct timespec *remaining)
 		remaining->tv_nsec = 0;
 	}
 	return 0;
+}
+
+// nanosleep in microseconds (POSIX.1-2001; gone from POSIX 2008, but
+// older code still uses it)
+int usleep(const useconds_t microseconds)
+{
+	namespace detail = qos::posix::time::detail;
+	const struct timespec duration{static_cast<time_t>(microseconds / detail::MICROSECONDS_PER_SECOND),
+		static_cast<long>(microseconds % detail::MICROSECONDS_PER_SECOND) * detail::NANOSECONDS_PER_MICROSECOND};
+	return nanosleep(&duration, nullptr);
 }
 
 // The time since the program started, in clock ticks (CLOCKS_PER_SEC, as

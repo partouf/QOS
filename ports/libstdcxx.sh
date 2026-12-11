@@ -63,14 +63,15 @@ configure_libstdcxx() {
 
 # build_unwinder: libgcc_eh.a from libgcc's sources, without a GCC build
 # tree: the headers GCC's configure would generate are written here
-# (little is needed: no target hooks, no threads), <link.h> is QOS's
-# (Src/user/runtime/include, Src/user/compat). Exceptions are found through PT_GNU_EH_FRAME
+# (little is needed: no target hooks, no threads), <link.h> and <elf.h>
+# are QOS's (Src/user/compat/gnu/include). Exceptions are found through PT_GNU_EH_FRAME
 # (dl_iterate_phdr), not by registering each object's tables at start.
 build_unwinder() {
 	mkdir -p unwind/config && cd unwind || return 1
 	echo '#define USED_FOR_TARGET' > config/tconfig.h
 	echo '#define DWARF_REG_TO_UNWIND_COLUMN(REGNO) (REGNO)' > config/tm.h
-	: > config/libgcc_tm.h; : > config/auto-target.h; : > config/elf.h
+	: > config/libgcc_tm.h; : > config/auto-target.h
+	rm -f config/elf.h	# once an empty stand-in; <elf.h> is QOS's now (Src/user/compat/gnu/include), which <link.h> needs
 	echo '#include "no-unwind.h"' > config/md-unwind-def.h
 	echo '#include "no-unwind.h"' > config/md-unwind-support.h
 	echo '#include "gthr-single.h"' > config/gthr-default.h

@@ -439,7 +439,47 @@ struct protoent *protocol_entry(const Protocol &protocol)
 	return &entry;
 }
 
+// A service's entry for protocol (nullptr: "tcp"); nullptr if the
+// protocol isn't tcp or udp
+struct servent *service_entry(const std::string_view name, const std::uint16_t port, const char *protocol)
+{
+	static char *no_aliases[] = {nullptr};
+	static char tcp[] = "tcp";
+	static char udp[] = "udp";
+	static struct servent entry;
+	const std::string_view asked = protocol != nullptr ? protocol : "tcp";
+	if (asked != "tcp" && asked != "udp") {
+		return nullptr;
+	}
+	// name_of's names are string literals: '\0' after them
+	entry = {const_cast<char *>(name.data()), no_aliases, htons(port), asked == "tcp" ? tcp : udp};
+	return &entry;
+}
+
 } // namespace qos::posix::names::detail
+
+struct servent *getservbyname(const char *name, const char *protocol)
+{
+	if (name == nullptr) {
+		return nullptr;
+	}
+	const auto port = qos::posix::services::port_of(name);
+	if (!port) {
+		return nullptr;
+	}
+	const auto known = qos::posix::services::name_of(*port);
+	if (known != name) {
+		return nullptr;	// a number, not a name
+	}
+	return qos::posix::names::detail::service_entry(known, *port, protocol);
+}
+
+struct servent *getservbyport(const int port, const char *protocol)
+{
+	const auto host_port = ntohs(static_cast<std::uint16_t>(port));
+	const auto known = qos::posix::services::name_of(host_port);
+	return known.empty() ? nullptr : qos::posix::names::detail::service_entry(known, host_port, protocol);
+}
 
 struct protoent *getprotobyname(const char *name)
 {

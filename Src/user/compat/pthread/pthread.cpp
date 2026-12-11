@@ -451,6 +451,31 @@ int pthread_mutex_lock(pthread_mutex_t *mutex)
 	return 0;
 }
 
+// As waiting::lock, with the kernel wait ended at the deadline
+int pthread_mutex_timedlock(pthread_mutex_t *__restrict mutex, const struct timespec *__restrict deadline)
+{
+	constexpr std::uint32_t CONTENDED = 2;	// waiting.cpp's: held, someone may wait
+	int result = 0;
+	if (detail::held_by_caller(mutex, result)) {
+		return result;
+	}
+	auto state = detail::atomic(mutex->state);
+	auto seen = 0u;
+	if (!state.compare_exchange_strong(seen, 1u, std::memory_order_acquire)) {
+		if (seen != CONTENDED) {
+			seen = state.exchange(CONTENDED, std::memory_order_acquire);
+		}
+		while (seen != 0) {
+			if (!detail::wait_until(mutex->state, CONTENDED, CLOCK_REALTIME, deadline)) {
+				return ETIMEDOUT;
+			}
+			seen = state.exchange(CONTENDED, std::memory_order_acquire);
+		}
+	}
+	detail::take_ownership(mutex);
+	return 0;
+}
+
 int pthread_mutex_trylock(pthread_mutex_t *mutex)
 {
 	int result = 0;

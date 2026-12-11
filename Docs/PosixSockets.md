@@ -270,6 +270,15 @@ test readability and writability, `recv`, `send(..., MSG_NOSIGNAL)`,
 (`pthread`, through its base library Groundfloor), which are outside this
 design.
 
+**Ported since** (`ports/crosscables.sh`, `Docs/Build.md`): with TCP and
+libpthread in place, Groundfloor, Jumpropes and Jumpknots build with a
+short patch (QOS as a POSIX system to Groundfloor; `<ifaddrs.h>` and
+`<linux/if_link.h>`, never used, left out; Jumpknots on a file-descriptor
+BIO, as QOS's OpenSSL has no socket code) and two additions to libposix,
+`getservbyname`/`getservbyport` and `usleep`. `data/test/cctest` fetches a
+page from the host with Jumpropes' HTTP client, which runs two threads of
+its own.
+
 ## Steps
 
 1. **Done:** the headers; `addresses.cpp` and the resolver (`etc/hosts`,

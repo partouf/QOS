@@ -112,14 +112,20 @@ Through the code, with diagrams: `ThreadsWalkthrough.md`.
   `pthread_detach`; `pthread_exit` in the main thread waits for the
   others, then `exit(0)`. Not: `pthread_cancel`, `pthread_kill`,
   per-thread signal masks, `exit()` from a side thread ending the
-  program (it ends only that thread).
+  program (it ends only that thread). `pthread_mutex_timedlock` came with
+  the port `crosscables` (Groundfloor's `Lockable` waits with a timeout).
 - **picolibc** rebuilt `-Dsingle-thread=false -Dstdio-locking=true
   -Derrno-function=__qos_errno`: its locks (one recursive lock for
   malloc, atexit and the environment; one per `FILE`, made on first use
   from a pool of 32, then malloc) are libposix's, on words; `errno` is
   `*__qos_errno()`: the thread's record, and for the main thread the
-  global `errno`, which ports built before (their `.a` files in the
-  sysroot) still use. Every program now imports the module `threads`
+  global `errno`. Code built before reads only that global one, so it
+  is right only on the main thread: OpenSSL's file-descriptor BIO, in a
+  side thread, saw 0 for `EAGAIN` and took a non-blocking read for a
+  broken connection (the port `crosscables`). Every port is rebuilt since
+  (`./ports.sh NAME` after picolibc changes; `nm LIB | grep ' U errno$'`
+  finds one that isn't); not `cpptrace`, which no longer builds (it
+  expects `__linux`). Every program now imports the module `threads`
   (`libthreads.so` in the C library's link group).
 - **Emulated TLS** (`Src/user/runtime/emutls.cpp`, clang builds): a
   variable gets an index on first use; each thread an array of its copies
