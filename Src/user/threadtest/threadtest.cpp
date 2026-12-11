@@ -1,8 +1,9 @@
 // threadtest: threads in a program (qos/modules/threads.h, Docs/Threads.md).
 // Each check prints a line; the last one says how many failed, and the
-// exit code is 0 if none did. Before it exits it leaves a thread running
-// that yields forever: the program's end must end it (QKernel prints
-// "data/test/threadtest exited" only once it has).
+// exit code is 0 if none did. Before it exits it leaves two threads
+// running, one yielding forever on a shared core and one spinning in ring 3
+// on a core of its own without a call: the program's end must end both
+// (QKernel prints "data/test/threadtest exited" only once it has).
 #include "qos/modules/threads.h"
 #include "qos/runtime/print.h"
 #include "qos/runtime/stream.h"
@@ -18,6 +19,7 @@ namespace threadtest::detail {
 constexpr std::uint32_t COUNT = 1000000;
 constexpr std::uint32_t STACK_BYTES = 16384;
 constexpr std::uint32_t STACKS = 8;
+constexpr std::uint32_t NO_ROOM = 1000;	// starts_and_joins: its core had no room for another task
 
 alignas(16) char stacks[STACKS][STACK_BYTES];
 std::uint32_t next_stack;
@@ -90,6 +92,40 @@ void keeps_x87(std::uintptr_t)
 	threads::exit(wrong);
 }
 
+void exit_with_self(std::uintptr_t)
+{
+	threads::exit(threads::self());
+}
+
+void joins_itself(std::uintptr_t)
+{
+	threads::exit(join(threads::self()) == threads::FAILED ? 0 : 1);
+}
+
+void yields_then_exits(const std::uintptr_t value)
+{
+	for (std::uint32_t i = 0; i < 5; ++i) {
+		yield();
+	}
+	threads::exit(static_cast<std::uint32_t>(value));
+}
+
+// On a shared core, start another thread there and join it: this task
+// blocks while the other runs on the same core
+void starts_and_joins(std::uintptr_t)
+{
+	const auto inner = threads::start(reinterpret_cast<std::uintptr_t>(&yields_then_exits), 5, stack_top(),
+		static_cast<std::uint32_t>(threads::Work::LIGHT), static_cast<std::uint32_t>(threads::SharedMemory::OFTEN),
+		static_cast<std::uint32_t>(threads::IfUnmet::FAIL));
+	threads::exit(inner == threads::FAILED ? NO_ROOM : join(inner));
+}
+
+void spins_forever(std::uintptr_t)
+{
+	for (volatile std::uint32_t i = 0;; i = i + 1) {
+	}
+}
+
 void faults(std::uintptr_t)
 {
 	*reinterpret_cast<volatile std::uint32_t *>(std::uintptr_t{0}) = 1;
@@ -126,6 +162,29 @@ int main()
 	const auto x87 = t::start(t::keeps_x87, 0, threads::Work::LIGHT, threads::SharedMemory::RARELY, threads::IfUnmet::START_ANYWAY);
 	t::check("x87 state kept across switches", x87 != threads::FAILED && t::join(x87) == 0);
 
+	// self(): the main thread, and threads on both kinds of core (the shared
+	// core's switches must keep it)
+	t::check("self() in the main thread is MAIN", threads::self() == threads::MAIN);
+	const auto shared_self = t::start(t::exit_with_self, 0, threads::Work::LIGHT, threads::SharedMemory::RARELY,
+		threads::IfUnmet::START_ANYWAY);
+	const auto own_self = t::start(t::exit_with_self, 0, threads::Work::HEAVY, threads::SharedMemory::RARELY,
+		threads::IfUnmet::START_ANYWAY);
+	t::check("self() of a LIGHT thread is its id", shared_self != threads::FAILED && t::join(shared_self) == shared_self);
+	t::check("self() of a HEAVY thread is its id", own_self != threads::FAILED && t::join(own_self) == own_self);
+
+	// join() waits without its core
+	t::check("joining itself refused", t::join(t::start(t::joins_itself, 0, threads::Work::LIGHT,
+		threads::SharedMemory::RARELY, threads::IfUnmet::START_ANYWAY)) == 0);
+	t::check("MAIN can't be joined", t::join(threads::MAIN) == threads::FAILED);
+	const auto nested = t::start(t::starts_and_joins, 0, threads::Work::LIGHT, threads::SharedMemory::RARELY,
+		threads::IfUnmet::FAIL);
+	const auto nested_value = nested != threads::FAILED ? t::join(nested) : threads::FAILED;
+	if (nested_value == t::NO_ROOM) {	// run from sh, the shared core may hold MAX_TASKS already
+		qos::runtime::println("threadtest: a thread on a shared core joins one beside it: no room for it there");
+	} else {
+		t::check("a thread on a shared core joins one beside it", nested_value == 5);
+	}
+
 	// a fault ends only the thread: 128 + SIGSEGV
 	const auto faulting = t::start(t::faults, 0, threads::Work::LIGHT, threads::SharedMemory::RARELY, threads::IfUnmet::START_ANYWAY);
 	t::check("a fault ends the thread with 139", faulting != threads::FAILED && t::join(faulting) == 139);
@@ -147,6 +206,9 @@ int main()
 
 	const auto forever = t::start(t::yields_forever, 0, threads::Work::LIGHT, threads::SharedMemory::RARELY, threads::IfUnmet::START_ANYWAY);
 	t::check("a thread left running", forever != threads::FAILED);
+	const auto spinning = t::start(t::spins_forever, 0, threads::Work::HEAVY, threads::SharedMemory::RARELY,
+		threads::IfUnmet::FAIL);
+	t::check("a thread left spinning in ring 3", spinning != threads::FAILED);
 	qos::runtime::println("threadtest: {} checks, {} failed", t::checks, t::failed);
 	return t::failed == 0 ? 0 : 1;
 }

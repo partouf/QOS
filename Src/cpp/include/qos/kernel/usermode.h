@@ -44,8 +44,9 @@ bool running();
 // The running program ended with ENDED_BY + SIGNAL_KILL if END asked for
 // it (program::Program::is_ending) and the call came from ring 3 (cs, the
 // caller's code segment: never in the middle of the kernel's or a
-// module's own code); else nothing. At the start of each system call and
-// module call, on the program's own core.
+// module's own code); else nothing. At the start and end of each system
+// call and module call, and on apic::END_VECTOR (an IPI that interrupted
+// ring 3), on the program's own core.
 QOS_CALL void end_if_asked(std::uint32_t cs);
 
 [[noreturn]] QOS_CALL void exit(std::uint32_t code);

@@ -6,7 +6,8 @@
 ;
 ; Unlike the exception stubs (idt.inc), these return: IRQ_COMMON saves
 ; every register and DS/ES, loads the kernel data segments, calls
-;   QOS_C_CALL void irq_handler(std::uint32_t vector)
+;   QOS_C_CALL void irq_handler(std::uint32_t vector, std::uint32_t cs)
+; (cs: the interrupted code's segment, so its ring)
 ; (Src/cpp/kernel/irq.cpp), restores everything and returns with IRET,
 ; so the interrupted code (kernel or ring 3) carries on unchanged.
 ;
@@ -59,6 +60,7 @@ IRQ_COMMON:
 	MOV ES, AX
 
 	MOV EAX, [ESP + 8 + 32]		; the vector the stub pushed
+	MOV EDX, [ESP + 8 + 32 + 8]	; the interrupted CS (above the vector and EIP)
 	CALL irq_handler
 
 	POP ES

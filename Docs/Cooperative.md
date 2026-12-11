@@ -112,7 +112,7 @@ Each ends in something visible and leaves the system working.
    `cpu::share` hands the AP `tasks::serve_shared`, its scheduler, for
    good (the core is never claimed again); `programs::run` puts a program
    with `ALLOWED` or `ONLY` on the shared core with the fewest tasks
-   (`tasks::add`, at most `MAX_TASKS` = 8 per core; `ALLOWED` falls back to
+   (`tasks::add`, at most `MAX_TASKS` = 32 per core (8 before threads); `ALLOWED` falls back to
    a core of its own, `ONLY` fails: "its shared processors are full", "no
    shared processor"). Each task has a base stack (2 pages: its program's
    `enter_user` frame) and a kernel stack (4 pages: `TSS.esp0`), both

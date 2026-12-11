@@ -6,6 +6,7 @@
 #include "qos/idt.h"
 #include "qos/kernel/pic.h"
 #include "qos/kernel/screen.h"
+#include "qos/kernel/usermode.h"
 #include "qos/vga.h"
 
 #include <cstdint>
@@ -56,7 +57,7 @@ QOS_CALL void init()
 
 } // namespace qos::irq
 
-QOS_C_CALL void irq_handler(const std::uint32_t vector)
+QOS_C_CALL void irq_handler(const std::uint32_t vector, const std::uint32_t cs)
 {
 	if (vector >= qos::pic::MASTER_VECTOR && vector < qos::pic::MASTER_VECTOR + qos::pic::VECTORS) {
 		const auto irq = static_cast<std::uint8_t>(vector - qos::pic::MASTER_VECTOR);
@@ -83,6 +84,10 @@ QOS_C_CALL void irq_handler(const std::uint32_t vector)
 		return;
 	case qos::apic::WAKE_VECTOR:	// only wakes the processor from hlt: it looks itself what changed
 		qos::apic::eoi();
+		return;
+	case qos::apic::END_VECTOR:	// ring 3 of a program asked to end: ended here (doesn't return then)
+		qos::apic::eoi();
+		qos::usermode::end_if_asked(cs);
 		return;
 	case qos::apic::IO_APIC_FIRST_VECTOR + qos::keyboard::IRQ:
 		qos::keyboard::handle_interrupt();

@@ -349,11 +349,13 @@ AR=${AR:-ar}
 # fwrite or fread as big as the buffer goes straight to write/read;
 # fstat-bufsiz: a stream's buffer is st_blksize big (libposix: 16KB for
 # files, as each fs::write costs disk flushes, whatever its size).
+# Threads: its locks (malloc's, atexit's, each FILE's) and errno, a
+# function (*__qos_errno()), are libposix's (libc_locks.cpp).
 # The cross file is made here, for this run's compiler, with the code
 # generation flags of programs (tools/cxxflags.sh) that apply to C.
 PICOLIBC_OPTIONS="-Dmultilib=false -Dtests=false -Dpicocrt=false -Dsemihost=false -Dspecsdir=none
 	-Dos-fallback=true -Dlibdl=false -Dbuildtype=minsize -Ddebug=false
-	-Dsingle-thread=true -Dthread-local-storage=false -Dnewlib-global-errno=true
+	-Dsingle-thread=false -Dstdio-locking=true -Dthread-local-storage=false -Derrno-function=__qos_errno
 	-Dposix-console=false -Dstdio-exit-flush=true -Dio-long-long=true -Dfast-bufio=true -Dfstat-bufsiz=true"
 build_picolibc() {
 	if [ -f Output/picolibc/usr/lib/libc.a ] && [ -z "$(find third_party/picolibc \
@@ -407,6 +409,9 @@ CROSS
 #                      open, read, write, sbrk, _exit, ...)
 #   Output/libqosrt.a  the runtime (Src/user/runtime: crt0 with _start,
 #                      operator new, streams, ...)
+#   Output/libpthread.a POSIX threads (Src/user/compat/pthread), a library
+#                      of its own: only programs that start threads link it
+#                      (-lpthread, -pthread, CMake's Threads::Threads)
 # Rebuilt when missing or older than a source, a header they could use or
 # picolibc, and when POSIX_LIBRARY_REBUILD is set (compile.sh: once per
 # run, so their files are in compile_commands.json).
@@ -419,11 +424,14 @@ build_program_libraries() {
 		-newer Output/libposix.a -print -quit)" ] \
 		&& [ -z "$(find Src/user/compat Src/user/runtime Src/cpp/include \
 		third_party/libstdc++ Output/picolibc/usr/lib/libc.a Output/toolchain/qos.specs \
-		-newer Output/libqosrt.a -print -quit)" ]; then
+		-newer Output/libqosrt.a -print -quit)" ] && [ -f Output/libpthread.a ] \
+		&& [ -z "$(find Src/user/compat Src/cpp/include Output/picolibc/usr/lib/libc.a Output/toolchain/qos.specs \
+		-newer Output/libpthread.a -print -quit)" ]; then
 		return
 	fi
 	static_library posix Src/user/compat/posix/*.cpp
 	static_library qosrt Src/user/runtime/*.cpp
+	static_library pthread Src/user/compat/pthread/*.cpp
 	POSIX_LIBRARY_REBUILD=""
 }
 
@@ -517,7 +525,7 @@ PROGRAMS="ls motd echo lsmod cat lsacpi lspci ifconfig logger nettermd partition
 # tools/make_test_disk.sh puts them into test/ on the FAT32 data partition
 # of a test disk (Output/test.img), where programs find them as
 # data/test/NAME. To add one: its name here, then ./build.sh NAME.
-TEST_PROGRAMS="hello evtest fstest heaptest fattest stdiotest rlimtest tcptest socktest perftest yieldtest keytest jsontest exctest tracetest tmptest proctest devtest ssltest runtest grouptest envtest primes udpsend udpecho threadtest typing"
+TEST_PROGRAMS="hello evtest fstest heaptest fattest stdiotest rlimtest tcptest socktest perftest yieldtest keytest jsontest exctest tracetest tmptest proctest devtest ssltest runtest grouptest envtest primes udpsend udpecho threadtest pthreadtest typing"
 # The programs of PROGRAMS that are daemons, started at boot (mods/startup):
 # in sbin/, out of sh's PATH (/bin)
 DAEMON_PROGRAMS="probed nettermd sshd"

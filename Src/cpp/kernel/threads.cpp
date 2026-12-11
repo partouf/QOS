@@ -1,5 +1,6 @@
 // Threads in programs (see qos/kernel/threads.h, Docs/Threads.md)
 #include "qos/kernel/threads.h"
+#include "qos/kernel/apic.h"
 #include "qos/kernel/cpu.h"
 #include "qos/kernel/forwarded_calls.h"
 #include "qos/kernel/paging.h"
@@ -25,8 +26,22 @@ constexpr std::uint32_t REST_MICROSECONDS = 1000;	// between looks while waiting
 constexpr std::uint32_t FIRST_FRAME_BYTES = 20;
 
 constinit Thread table[MAX_THREADS] = {};
+// Per core (its number): the thread running there, nullptr for none (a
+// program's first thread, or no program); only that core changes it
+constinit Thread *running[cpu::MAX_CPUS] = {};
 constinit SpinLock table_lock;	// the slots' states and ids, Program::is_ending against new threads
 std::uint32_t last_id;
+
+// Flows waiting in wait_while(): every thread and each program's main
+// thread wait at most once at a time
+constexpr std::uint32_t MAX_WORD_WAITERS = MAX_THREADS + 16;
+struct WordWaiter {
+	program::Program *program;	// the address is in its space
+	std::uintptr_t address;
+	tasks::Waiter *waiter;		// nullptr: a free slot
+};
+constinit WordWaiter word_waiters[MAX_WORD_WAITERS] = {};
+constinit SpinLock word_lock;	// word_waiters; the word's compare in wait_while (taken after table_lock, never before)
 
 std::atomic_ref<State> state_of(Thread &thread)
 {
@@ -154,12 +169,30 @@ void free_slot(Thread &thread)
 	thread = Thread{};
 }
 
-// What its core runs: the thread in ring 3 until it ends
+// What its core runs: the thread in ring 3 until it ends (not at all if
+// its program is asked to end before it began: end_all's IPI couldn't have
+// found it in ring 3), then wake whoever waits for that
 QOS_CALL void run_thread(void *argument)
 {
 	auto &thread = *static_cast<Thread *>(argument);
-	thread.exit_value = program::run_from(*thread.program, thread.entry, thread.user_stack_top);
+	auto &program = *thread.program;
+	std::uint32_t exit_value = usermode::ENDED_BY + usermode::SIGNAL_KILL;
+	if (!is_ending(program)) {	// asked after this: the IPI comes as it enters ring 3 (interrupts on there)
+		auto *const before = swap_running(&thread);
+		exit_value = program::run_from(program, thread.entry, thread.user_stack_top);
+		swap_running(before);
+	}
+	const SpinLock::Hold hold{table_lock};
+	thread.exit_value = exit_value;
 	state_of(thread).store(State::ENDED, std::memory_order_release);
+	if (thread.joiner != nullptr) {
+		tasks::wake(*thread.joiner);
+		thread.joiner = nullptr;
+	}
+	if (program.threads_ended != nullptr) {
+		tasks::wake(*program.threads_ended);
+		program.threads_ended = nullptr;
+	}
 }
 
 // The trampoline of threads::exit: where a returning thread function goes
@@ -225,6 +258,45 @@ QOS_CALL std::uint32_t place_and_start(void *argument)
 	return id;
 }
 
+// join() and try_join(): wait (or not) for thread id of the program
+// running here to end, collect its exit value and free its slot
+bool join_thread(const std::uint32_t id, std::uint32_t &exit_value, const bool wait)
+{
+	auto *program = program::caller();
+	if (program == nullptr || id == ::threads::MAIN || id == current_id()) {
+		return false;	// joining itself would wait for good
+	}
+	tasks::Waiter waiter;
+	for (;;) {
+		{
+			const SpinLock::Hold hold{table_lock};
+			Thread *found = nullptr;
+			for (auto &thread : table) {
+				if (thread.state != State::FREE && thread.id == id && thread.program == program) {
+					found = &thread;
+				}
+			}
+			if (found == nullptr || (found->joiner != nullptr && found->joiner != &waiter)) {
+				return false;	// none, or another join() waits for it
+			}
+			if (found->state == State::ENDED) {
+				exit_value = found->exit_value;
+				*found = Thread{};
+				return true;
+			}
+			if (!wait || is_ending(*program)) {
+				if (found->joiner == &waiter) {
+					found->joiner = nullptr;
+				}
+				return false;
+			}
+			tasks::prepare(waiter);
+			found->joiner = &waiter;	// the thread's end (or end_all) wakes it and forgets it
+		}
+		tasks::wait(waiter);
+	}
+}
+
 } // namespace qos::threads::detail
 
 namespace qos::threads {
@@ -251,58 +323,147 @@ QOS_CALL std::uint32_t start(const Request &request)
 
 QOS_CALL bool join(const std::uint32_t id, std::uint32_t &exit_value)
 {
+	return detail::join_thread(id, exit_value, true);
+}
+
+QOS_CALL bool try_join(const std::uint32_t id, std::uint32_t &exit_value)
+{
+	return detail::join_thread(id, exit_value, false);
+}
+
+QOS_CALL ::threads::WaitResult wait_while(const std::uintptr_t address, const std::uint32_t expected,
+	const std::uint32_t timeout_microseconds)
+{
 	auto *program = program::caller();
-	if (program == nullptr || id == 0) {
-		return false;
+	if (program == nullptr || address % sizeof(std::uint32_t) != 0
+		|| !paging::user_readable(address, sizeof(std::uint32_t))) {
+		return ::threads::WaitResult::FAILED;
 	}
-	for (;;) {
-		{
-			const SpinLock::Hold hold{detail::table_lock};
-			Thread *found = nullptr;
-			for (auto &thread : detail::table) {
-				if (thread.state != State::FREE && thread.id == id && thread.program == program) {
-					found = &thread;
-				}
-			}
-			if (found == nullptr) {
-				return false;
-			}
-			if (detail::state_of(*found).load(std::memory_order_acquire) == State::ENDED) {
-				exit_value = found->exit_value;
-				*found = Thread{};
-				return true;
-			}
-		}
+	tasks::Waiter waiter;
+	detail::WordWaiter *slot = nullptr;
+	{
+		const SpinLock::Hold hold{detail::word_lock};
 		if (detail::is_ending(*program)) {
-			return false;
+			return ::threads::WaitResult::FAILED;
 		}
-		tasks::rest(detail::REST_MICROSECONDS);
+		if (*reinterpret_cast<const volatile std::uint32_t *>(address) != expected) {
+			return ::threads::WaitResult::CHANGED;
+		}
+		for (auto &candidate : detail::word_waiters) {
+			if (candidate.waiter == nullptr) {
+				slot = &candidate;
+				break;
+			}
+		}
+		if (slot == nullptr) {
+			return ::threads::WaitResult::FAILED;
+		}
+		tasks::prepare(waiter);
+		*slot = detail::WordWaiter{program, address, &waiter};	// wake_waiting (or end_all) wakes it and frees the slot
+	}
+	if (timeout_microseconds == 0) {
+		tasks::wait(waiter);
+		return ::threads::WaitResult::WOKEN;
+	}
+	if (tasks::wait_for(waiter, timeout_microseconds)) {
+		return ::threads::WaitResult::WOKEN;
+	}
+	const SpinLock::Hold hold{detail::word_lock};
+	if (slot->waiter != &waiter) {
+		return ::threads::WaitResult::WOKEN;	// woken as the time ran out: it counted as woken there
+	}
+	*slot = detail::WordWaiter{};
+	return ::threads::WaitResult::TIMED_OUT;
+}
+
+QOS_CALL std::uint32_t wake_waiting(const std::uintptr_t address, const std::uint32_t count)
+{
+	const auto *program = program::caller();
+	if (program == nullptr) {
+		return 0;
+	}
+	std::uint32_t woken = 0;
+	const SpinLock::Hold hold{detail::word_lock};
+	for (auto &slot : detail::word_waiters) {
+		if (woken == count) {
+			break;
+		}
+		if (slot.waiter != nullptr && slot.program == program && slot.address == address) {
+			tasks::wake(*slot.waiter);
+			slot = detail::WordWaiter{};
+			++woken;
+		}
+	}
+	return woken;
+}
+
+QOS_CALL std::uint32_t current_id()
+{
+	const auto *self = cpu::current();
+	const auto *thread = self != nullptr ? detail::running[self->number] : nullptr;
+	return thread != nullptr ? thread->id : ::threads::MAIN;
+}
+
+QOS_CALL Thread *swap_running(Thread *const thread)
+{
+	const auto *self = cpu::current();
+	auto &slot = detail::running[self != nullptr ? self->number : 0];
+	auto *const old = slot;
+	slot = thread;
+	return old;
+}
+
+QOS_CALL void ask_to_end(program::Program &program)
+{
+	const SpinLock::Hold hold{detail::table_lock};	// no thread starts after this, no join() waits after this
+	__atomic_store_n(&program.is_ending, 1u, __ATOMIC_RELEASE);
+	for (auto &thread : detail::table) {
+		if (thread.state == State::FREE || thread.program != &program) {
+			continue;
+		}
+		if (thread.joiner != nullptr) {
+			tasks::wake(*thread.joiner);
+			thread.joiner = nullptr;
+		}
+		if (thread.state == State::RUNNING) {
+			// in ring 3 it ends at once; in a call, on its way out of it
+			apic::send_ipi(cpu::get(thread.cpu).apic_id, apic::END_VECTOR);
+		}
+	}
+	const SpinLock::Hold words{detail::word_lock};	// wait_while()s give up: is_ending is set
+	for (auto &slot : detail::word_waiters) {
+		if (slot.waiter != nullptr && slot.program == &program) {
+			tasks::wake(*slot.waiter);
+			slot = detail::WordWaiter{};
+		}
 	}
 }
 
 QOS_CALL void end_all(program::Program &program)
 {
-	{
-		const SpinLock::Hold hold{detail::table_lock};	// no thread starts after this
-		__atomic_store_n(&program.is_ending, 1u, __ATOMIC_RELEASE);
-	}
+	ask_to_end(program);
+	tasks::Waiter waiter;
 	for (;;) {
-		bool is_any_left = false;
-		for (auto &thread : detail::table) {
-			const auto state = detail::state_of(thread).load(std::memory_order_acquire);
-			is_any_left = is_any_left
-				|| (thread.program == &program && (state == State::STARTING || state == State::RUNNING));
+		{
+			const SpinLock::Hold hold{detail::table_lock};
+			bool is_any_left = false;
+			for (auto &thread : detail::table) {
+				is_any_left = is_any_left || (thread.program == &program
+					&& (thread.state == State::STARTING || thread.state == State::RUNNING));
+			}
+			if (!is_any_left) {
+				program.threads_ended = nullptr;
+				for (auto &thread : detail::table) {
+					if (thread.state != State::FREE && thread.program == &program) {
+						thread = Thread{};
+					}
+				}
+				return;
+			}
+			tasks::prepare(waiter);
+			program.threads_ended = &waiter;	// each thread's end wakes it
 		}
-		if (!is_any_left) {
-			break;
-		}
-		tasks::rest(detail::REST_MICROSECONDS);
-	}
-	const SpinLock::Hold hold{detail::table_lock};
-	for (auto &thread : detail::table) {
-		if (thread.state != State::FREE && thread.program == &program) {
-			thread = Thread{};
-		}
+		tasks::wait(waiter);
 	}
 }
 

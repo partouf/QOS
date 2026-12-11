@@ -18,8 +18,9 @@ interfaces are C++ (`qos/runtime/`, `qos/modules/`, `<filesystem>` in
 
 | Directory | What | Implemented by |
 |---|---|---|
-| `posix/` | libposix (`Output/libposix.a`): the POSIX calls picolibc is built on, and the C library's missing parts (files, sockets, names, one-thread `pthread`, ...) | its `.cpp` files, on the runtime and the modules |
-| `posix/include/` | headers for what libposix adds: `<sys/socket.h>`, `<netinet/*.h>`, `<arpa/inet.h>`, `<netdb.h>`, `<net/if.h>`, `<sys/un.h>`, `<sys/uio.h>`, `<sys/utsname.h>`, `<sys/resource.h>` (`prlimit`), `<pthread.h>`, `<semaphore.h>` | `posix/` |
+| `posix/` | libposix (`Output/libposix.a`): the POSIX calls picolibc is built on, and the C library's missing parts (files, sockets, names, picolibc's locks and `errno` per thread, the thread table they use, ...) | its `.cpp` files, on the runtime and the modules |
+| `pthread/` | libpthread (`Output/libpthread.a`): POSIX threads and semaphores on QKernel's module `threads`, a library of its own: only programs that start threads link it (`-lpthread`, `-pthread`, CMake's `Threads::Threads`) | `pthread.cpp`, on libposix's `thread_records` and `waiting` |
+| `posix/include/` | headers for what libposix adds: `<sys/socket.h>`, `<netinet/*.h>`, `<arpa/inet.h>`, `<netdb.h>`, `<net/if.h>`, `<sys/un.h>`, `<sys/uio.h>`, `<sys/utsname.h>`, `<sys/resource.h>` (`prlimit`), `<pthread.h>` and `<semaphore.h>` (implemented by `pthread/`) | `posix/`, `pthread/` |
 | `picolibc/include/` | fixes over picolibc's own headers (each `#include_next`s picolibc's): C linkage (`<poll.h>`, `<sched.h>`), what it lacks (`<unistd.h>`, `<limits.h>`, `<setjmp.h>`, `<sys/ioctl.h>`) | nothing, or `posix/` |
 | `gnu/include/` | glibc's dynamic-linking interface: `<elf.h>`, `<link.h>`, `<dlfcn.h>` (for libgcc's unwinder and cpptrace) | `Src/user/runtime/dladdr.cpp`, `dl_iterate_phdr.cpp` |
 

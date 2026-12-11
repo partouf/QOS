@@ -23,6 +23,8 @@ Reference documentation, read the part you work on:
 | `Docs/StartingCores.md` | how starting the other cores works, explained from scratch |
 | `Docs/Perf.md` | the plan for performance counters (a module `perf`, running a function on every core) |
 | `Docs/Cooperative.md` | the plan for cooperative multitasking on chosen cores (shared cores, programs opting in, yield points) |
+| `Docs/Threads.md` | threads in programs: the choices and their costs, what is decided (placement) and built (QKernel's module `threads`: `start`, `exit`, `join`, `self`) |
+| `Docs/ThreadsWalkthrough.md` | threads as built, through the code with diagrams: starting and placing one, its life on a core, waiting (`tasks::Waiter`, `BLOCKED`), ending (`end_all`, `END_VECTOR`), locks, the test |
 | `Docs/Fat16.md` | the plan for a minimal FAT16 in the module `fs`, with the format and references |
 | `Docs/Fat32.md` | FAT32 in the module `fs`, next to FAT16: what differs, the shared entry code, the test images (`tools/make_fat32.sh`) and results |
 | `Docs/Tcp.md` | TCP in `netstack`: the design (a pure state machine, receiving never sends, `step()`, slots, `etc/tcp.conf`, sockets, telnet for `netterm`), its tests and what changed while building it |
@@ -37,7 +39,7 @@ Reference documentation, read the part you work on:
 | `Docs/Graphics.md` | plan: graphics video modes (a pixel framebuffer): setting a mode (VBE in stage 2 or early QKernel, v8086, an x86 emulator, Bochs VBE, native, GOP), handing it over in `BootInfo`, mapping and write-combining (PAT), text drawn with a font (QKernel's output, halt lines, `channels`), choosing the mode; programs only get buffers: the module `display` and its API (surfaces, a canvas) |
 | `Docs/Ncurses.md` | investigation: what ncurses needs (a terminal emulator in `channels`, raw keyboard input, termios in libposix, the port), text mode and semi-graphical (colours, line drawing) |
 | `Docs/Zig.md` | a Zig on the build machine that targets QOS (`x86-qos`, zig-bootstrap in `ports/zig-bootstrap-0.17.1` with LLVM's QOS target), Zig's `std` on QOS's libc, the libposix calls added for it |
-| `Docs/Neovim.md` | Neovim 0.13 built for QOS with its `build.zig` and the QOS Zig (`ports/neovim/`: patches, `build.sh`), running `--headless`; the libposix it needed (one-thread pthreads, in-program pipes, `sigaction`, `uname`, ...); no UI yet |
+| `Docs/Neovim.md` | Neovim 0.13 built for QOS with its `build.zig` and the QOS Zig (`ports/neovim/`: patches, `build.sh`), running `--headless`; the libposix it needed (pthreads, then for one thread, in-program pipes, `sigaction`, `uname`, ...); no UI yet |
 | `Docs/Usb.md` | investigation: a native USB keyboard (xHCI/OHCI/EHCI, BIOS handoff, hubs, HID boot protocol, polling or MSI, the E-350's G19 on the ASMedia xHCI) and the Logitech G19's LCD (046d:c229: the frame format, brightness, keys) |
 | `Docs/APIC.md`, `Docs/OpenWork.md`, `Docs/FileSys.txt`, `Docs/Memory.txt` | the APIC plan, open work, the file system format, old memory notes |
 
@@ -63,7 +65,7 @@ Tools: `nasm` is not on `PATH` (default `/opt/compiler-explorer/nasm-2.16.01/bin
    | a module's interface `qos/modules/NAME.h` | `./build.sh NAME` plus every module and program that includes it (`grep -rl 'qos/modules/NAME.h' Src/user Src/modules`), or `./build.sh modules programs` |
    | `Src/cpp/kernel/`, `qos/kernel/` | `./build.sh kernel` (QKernel is a core file: put with `--force`; stage 2 finds it by name, so it may move) |
    | the interface of a QKernel module (`qos/modules/events.h`, `debug.h`, `programs.h`, `modules.h`, `acpi.h`, `uptime.h`, `cpus.h`, `randomness.h`, `keyboard.h`, `threads.h`) | `./build.sh kernel` plus the modules and programs that include it |
-   | `Src/user/runtime/` (with its `include/`), `Src/user/compat/` (libposix and the compatibility headers), `Src/user/user.ld`, `qos/runtime/`, `third_party/fmt/`, `third_party/libstdc++/`, `third_party/picolibc/`, `cmake/`, `tools/make_toolchain.sh`, `tools/qos-driver.sh`, a program's `CMakeLists.txt` | `./build.sh programs` (picolibc, `Output/libposix.a` and `libqosrt.a` are rebuilt first when their sources changed) |
+   | `Src/user/runtime/` (with its `include/`), `Src/user/compat/` (libposix, libpthread and the compatibility headers), `Src/user/user.ld`, `qos/runtime/`, `third_party/fmt/`, `third_party/libstdc++/`, `third_party/picolibc/`, `cmake/`, `tools/make_toolchain.sh`, `tools/qos-driver.sh`, a program's `CMakeLists.txt` | `./build.sh programs` (picolibc, `Output/libposix.a` and `libqosrt.a` are rebuilt first when their sources changed) |
    | `Src/motd.txt`, `Src/fstest.dat`, `Src/network.conf`, `Src/tcp.conf`, `Src/hosts`, `Src/hostname` | `./build.sh data` (puts them back as in `Src/`: the motd counter starts over) |
    | in `tools/build_lib.sh`, only the lists (`MODULES`, `PROGRAMS`, `LIBRARIES`, `DATA_FILES`) or one part's own build lines (a module's extra sources or import libraries in `build_module`) | `./build.sh` the parts concerned (`data` for `DATA_FILES`) |
    | anything else: `Src/cpp/common/`, the basic headers `qos/*.h`, `qos/abi/`, `qos/storage/`, `Src/cpp/stage2/`, NASM (`Src/*.asm`, `Src/Root/`, `Src/include/`), linker scripts, `tools/cxxflags.sh`, the rest of `tools/build_lib.sh` (shared flags, the build functions themselves, the image layout), `compile.sh` | `./compile.sh` |

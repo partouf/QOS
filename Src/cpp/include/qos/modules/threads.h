@@ -23,9 +23,9 @@
 // - a CPU exception in a thread ends only that thread (exit value 128 +
 //   the signal, as a program's);
 // - when the main thread ends (or END ends the program), every other
-//   thread is asked to end, at its next system call or module call, and
-//   the program ends once all of them have: a thread that never makes a
-//   call holds the program up.
+//   thread is ended (at once in ring 3, through an IPI to its core; on its
+//   way out of a call it is in; a join() it waits in gives up), and the
+//   program ends once all of them have.
 // Until join() collects it, an ended thread keeps its slot (MAX_THREADS in
 // all, every program's together); the program's end frees what it left.
 #include <cstdint>
@@ -34,6 +34,7 @@
 namespace threads {
 
 constexpr std::uint32_t FAILED = 0xFFFFFFFF;	// start(): no thread started
+constexpr std::uint32_t MAIN = 0;	// self() in the program's first thread: no started thread has this id
 
 // What a thread needs, three questions the program answers and the kernel
 // turns into a place (Docs/Threads.md, "Decided: placement"). Zero is always the
@@ -75,10 +76,41 @@ std::uint32_t start(std::uintptr_t entry, std::uintptr_t argument, std::uintptr_
 // comes here with 0); from the main thread: as the system call EXIT
 void exit(std::uint32_t exit_value);
 
+// The calling thread's id (as start() returned it), MAIN in the program's
+// first thread: a key for what each thread keeps of its own (errno, TLS)
+std::uint32_t self();
+
+// What wait_while() came back for
+enum class WaitResult : std::uint32_t {
+	WOKEN = 0,	// wake_waiting() (or the program's end: it is ended on its way out)
+	CHANGED = 1,	// the word didn't hold expected: no wait
+	TIMED_OUT = 2,
+	FAILED = 3,	// address not the program's, not 4-byte aligned, or too many waiting
+};
+
+// threads::wait_while(address, expected, timeout_microseconds) -> a
+// WaitResult as a number: wait while the 32-bit word at address (the
+// calling program's memory) holds expected, until wake_waiting() for that
+// address, or timeout_microseconds (0: no limit). The word is compared once,
+// as the wait begins, under the same lock as wake_waiting(): a change and
+// its wake made after the caller read expected are never missed. Waking up
+// says nothing about the word: look at it again (Linux's futex wait; the
+// locks of libposix and the runtime are built on it).
+std::uint32_t wait_while(std::uintptr_t address, std::uint32_t expected, std::uint32_t timeout_microseconds);
+
+// Wake at most count of the calling program's flows that wait_while() on
+// address (0xFFFFFFFF: all); how many were woken
+std::uint32_t wake_waiting(std::uintptr_t address, std::uint32_t count);
+
 // Wait until thread (one of the calling program's) has ended, its exit
 // value into exit_value (4 bytes), and free its slot; false if there is no
-// such thread (or joined already), exit_value isn't 4 bytes, or the program
-// is asked to end meanwhile
+// such thread (or joined already), it is the calling thread, another join()
+// waits for it, exit_value isn't 4 bytes, or the program is asked to end
+// meanwhile. The caller waits without using its core: a shared core runs
+// its other tasks meanwhile.
 bool join(std::uint32_t thread, std::span<char> exit_value);
+
+// join() without waiting: false also when the thread hasn't ended yet
+bool try_join(std::uint32_t thread, std::span<char> exit_value);
 
 } // namespace threads

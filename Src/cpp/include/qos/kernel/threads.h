@@ -11,6 +11,7 @@
 // processor (forwarded_calls::call), which allocates and starts.
 #include "qos/qos.h"
 #include "qos/kernel/program.h"
+#include "qos/kernel/tasks.h"
 #include "qos/modules/threads.h"
 
 #include <cstdint>
@@ -37,6 +38,7 @@ struct Thread {
 	std::uintptr_t user_stack_top;
 	std::uint32_t cpu;	// the core it runs on
 	std::uint32_t exit_value;	// once ENDED
+	tasks::Waiter *joiner;	// the join() waiting for it, nullptr if none
 };
 
 // What a program asks for (threads::start's arguments)
@@ -53,15 +55,46 @@ struct Request {
 // its core: a module call); its id, or ::threads::FAILED
 QOS_CALL std::uint32_t start(const Request &request);
 
-// Wait for thread id of the program running here to end (resting), its
-// exit value into exit_value, and free its slot; false if there is none,
-// or the program is asked to end meanwhile
+// Wait for thread id of the program running here to end (tasks::wait:
+// blocked on a shared core, halted on a core of its own), its exit value
+// into exit_value, and free its slot; false if there is none, it is the
+// calling thread itself, another join() waits for it already, or the
+// program is asked to end meanwhile
 QOS_CALL bool join(std::uint32_t id, std::uint32_t &exit_value);
 
+// join() without waiting: false also if it hasn't ended
+QOS_CALL bool try_join(std::uint32_t id, std::uint32_t &exit_value);
+
+// For the flows of the program running here: wait while the word at
+// address holds expected (timeout 0: no limit), and wake those that wait
+// on address (::threads::wait_while, wake_waiting)
+QOS_CALL ::threads::WaitResult wait_while(std::uintptr_t address, std::uint32_t expected,
+	std::uint32_t timeout_microseconds);
+QOS_CALL std::uint32_t wake_waiting(std::uintptr_t address, std::uint32_t count);
+
+// Ask every flow of the program to end (END, or its main thread ended):
+// Program::is_ending set, so no thread starts after this; its join()s and
+// wait_while()s woken (they give up); an apic::END_VECTOR IPI to each
+// running thread's core (in ring 3 it ends at once, in a call on its way
+// out). The main thread's core is the caller's to reach (programs::end
+// sends it the same IPI).
+QOS_CALL void ask_to_end(program::Program &program);
+
 // The program's main thread ended: ask its other threads to end
-// (Program::is_ending), wait until they have, and free their slots. On the
-// main thread's core, before program::end.
+// (Program::is_ending, an apic::END_VECTOR IPI to each one's core for a
+// thread in ring 3; join()s and wait_while()s give up), wait until they have (tasks::wait,
+// woken by each thread's end), and free their slots. On the main thread's
+// core, before program::end.
 QOS_CALL void end_all(program::Program &program);
+
+// The id of the thread running on this core, ::threads::MAIN if none
+// (a program's first thread)
+QOS_CALL std::uint32_t current_id();
+
+// The thread running on this core, replaced by thread (for qos::tasks,
+// switching tasks on a shared core, as program::swap_running); the one
+// before
+QOS_CALL Thread *swap_running(Thread *thread);
 
 // Register QKernel's module threads (qos/modules/threads.h)
 QOS_CALL bool register_exports();

@@ -344,4 +344,5 @@ QOS_CALL bool map_trampolines()
 QOS_C_CALL void module_call_handler(qos::syscall::Frame *frame)
 {
 	frame->eax = module_call(*frame);
+	qos::usermode::end_if_asked(frame->cs);	// asked meanwhile (END_VECTOR found it in the kernel): before ring 3 again
 }

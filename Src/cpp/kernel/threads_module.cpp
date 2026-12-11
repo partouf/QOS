@@ -30,6 +30,11 @@ void threads::exit(const std::uint32_t exit_value)
 	}
 }
 
+std::uint32_t threads::self()
+{
+	return qos::threads::current_id();
+}
+
 bool threads::join(const std::uint32_t thread, const std::span<char> exit_value)
 {
 	std::uint32_t value = 0;
@@ -40,12 +45,37 @@ bool threads::join(const std::uint32_t thread, const std::span<char> exit_value)
 	return true;
 }
 
+bool threads::try_join(const std::uint32_t thread, const std::span<char> exit_value)
+{
+	std::uint32_t value = 0;
+	if (exit_value.size() != sizeof(value) || !qos::threads::try_join(thread, value)) {
+		return false;
+	}
+	memcpy(exit_value.data(), &value, sizeof(value));
+	return true;
+}
+
+std::uint32_t threads::wait_while(const std::uintptr_t address, const std::uint32_t expected,
+	const std::uint32_t timeout_microseconds)
+{
+	return static_cast<std::uint32_t>(qos::threads::wait_while(address, expected, timeout_microseconds));
+}
+
+std::uint32_t threads::wake_waiting(const std::uintptr_t address, const std::uint32_t count)
+{
+	return qos::threads::wake_waiting(address, count);
+}
+
 namespace threads::detail {
 
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<threads::start>("start"),
 	qos::module_api::export_function<threads::exit>("exit"),
 	qos::module_api::export_function<threads::join>("join"),
+	qos::module_api::export_function<threads::self>("self"),
+	qos::module_api::export_function<threads::try_join>("try_join"),
+	qos::module_api::export_function<threads::wait_while>("wait_while"),
+	qos::module_api::export_function<threads::wake_waiting>("wake_waiting"),
 };
 
 constexpr qos::module_api::ModuleInfo INFO{

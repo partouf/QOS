@@ -10,7 +10,8 @@
 // esp0), so it can be suspended in the middle of a system call. A switch
 // saves and restores, per task: the callee-saved registers, ESP and
 // EFLAGS, CR3 (its program's address space), where EXIT returns to
-// (usermode), the running program (program::current) and the x87 state.
+// (usermode), the running program (program::current) and thread
+// (threads::current_id) and the x87 state.
 #include "qos/qos.h"
 #include "qos/kernel/cpu.h"
 
@@ -18,7 +19,7 @@
 
 namespace qos::tasks {
 
-constexpr std::uint32_t MAX_TASKS = 8;	// per shared core
+constexpr std::uint32_t MAX_TASKS = 32;	// per shared core (programs and threads)
 constexpr std::uint32_t X87_STATE_BYTES = 108;	// what fnsave saves of a task's (or thread's) x87 state
 
 // The scheduler of a shared core (a cpu::WorkFunction: cpu::share hands it
@@ -47,5 +48,53 @@ QOS_CALL void yield();
 // off, no lock held. (uptime::nap for modules, YIELD with a time for
 // programs.)
 QOS_CALL void rest(std::uint32_t microseconds);
+
+// Waiting until another flow says so (threads::join, a program's end
+// waiting for its threads), without looking every so often.
+//
+//   tasks::Waiter waiter;
+//   {
+//       const SpinLock::Hold hold{lock};	// the lock of what is waited for
+//       if (is_done) { ... }
+//       tasks::prepare(waiter);
+//       registered = &waiter;		// where the waking side finds it
+//   }
+//   tasks::wait(waiter);			// then look again, under the lock
+//
+//   // the waking side, under the same lock:
+//   if (registered != nullptr) { tasks::wake(*registered); registered = nullptr; }
+//
+// A task on a shared core that waits is BLOCKED: the scheduler skips it
+// and runs the others (it never halts for a task; it halts only when none
+// of its tasks can run, and wake()'s IPI ends that). A core that runs one
+// flow alone (a program or thread on a core of its own) halts until the
+// IPI. wake() before wait() makes wait() return at once. The waiter lives
+// on the waiting flow's stack: the waking side forgets it under the lock,
+// and the waiting side doesn't leave while it is registered.
+struct Waiter {
+	std::uint32_t cpu;	// the core it waits on
+	std::uint32_t task;	// its task there; NONE: the core waits as a whole
+	bool woken;		// under cores[cpu]'s lock
+};
+constexpr std::uint32_t NONE = 0xFFFFFFFF;
+
+// Fill in waiter for the flow that calls it (not woken yet); before it is
+// made known to the waking side. Not on the boot processor.
+QOS_CALL void prepare(Waiter &waiter);
+
+// Until wake(waiter) (at once if that came already). Interrupts off, no
+// lock held.
+QOS_CALL void wait(Waiter &waiter);
+
+// The same for at most microseconds: true if woken, false if the time ran
+// out first (then the waking side may still wake it: the caller takes it
+// back under its lock). It rests in steps of at most a millisecond
+// (tasks::rest: a shared core runs the others; a core alone naps until
+// wake()'s IPI or the step's end), so a wake is seen at once on a core
+// alone and within a step on a shared one.
+QOS_CALL bool wait_for(Waiter &waiter, std::uint32_t microseconds);
+
+// Wake the flow that waits (or will wait) on waiter; from any core
+QOS_CALL void wake(Waiter &waiter);
 
 } // namespace qos::tasks

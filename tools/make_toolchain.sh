@@ -66,7 +66,7 @@ write_if_changed "$TOOLCHAIN/qos.specs" <<EOF
 
 
 *lib:
-%{!shared:-lc}
+%{pthread:-lpthread} %{!shared:-lc}
 
 *libgcc:
 $LIBGCC
@@ -83,7 +83,8 @@ EOF
 # a linker script naming the parts, as a group (they use each other): the
 # runtime (crt0 with _start, operator new, streams), libposix (the POSIX
 # calls under picolibc), picolibc, and the modules that the runtime itself
-# calls (channels: the terminal; fs: files), only if the program uses them.
+# calls (channels: the terminal; fs: files; threads: every lock of
+# libposix and picolibc waits through it), only if the program uses them.
 # Other modules, those libposix uses included (netsockets for the sockets,
 # randomness for getentropy and /dev/urandom), are named by the programs
 # that use them (-lnetsockets). Found ahead of picolibc's own libc.a
@@ -93,13 +94,16 @@ mkdir -p "$TOOLCHAIN/lib"
 # Next to it, the import libraries of the modules libposix uses beyond
 # those: Zig's link for QOS names them with -lc (Docs/Zig.md), and lld
 # looks for its libc's libraries only here
-for module in netsockets randomness; do
+for module in netsockets randomness threads; do
 	ln -sf "$OUTPUT/lib$module.so" "$TOOLCHAIN/lib/lib$module.so"
 done
+# libpthread (POSIX threads, -lpthread, -pthread) is a library of its own,
+# not in the group: only programs that start threads link it
+ln -sf "$OUTPUT/libpthread.a" "$TOOLCHAIN/lib/libpthread.a"
 write_if_changed "$TOOLCHAIN/lib/libc.so" <<EOF
 /* QOS's C library for programs: made by tools/make_toolchain.sh */
 GROUP ( $OUTPUT/libqosrt.a $OUTPUT/libposix.a $OUTPUT/picolibc/usr/lib/libc.a
-	AS_NEEDED ( $OUTPUT/libchannels.so $OUTPUT/libfs.so $OUTPUT/libuserenv.so ) )
+	AS_NEEDED ( $OUTPUT/libchannels.so $OUTPUT/libfs.so $OUTPUT/libuserenv.so $OUTPUT/libthreads.so ) )
 EOF
 
 for driver in gcc g++; do

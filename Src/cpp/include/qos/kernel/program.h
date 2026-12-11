@@ -48,6 +48,10 @@
 #include <span>
 #include <string_view>
 
+namespace qos::tasks {
+struct Waiter;	// qos/kernel/tasks.h
+}
+
 namespace qos::program {
 
 constexpr std::uintptr_t STACK_TOP = symbols::TRAMPOLINES;	// right below the trampoline page
@@ -102,14 +106,18 @@ struct Program {
 	std::uint32_t number;	// its number: 1, 2, ... in load order, never reused
 	std::uint32_t group = 0;	// the group it runs in (::programs::GROUP_...): set by the starter
 	std::uint32_t parent = 0;	// the program that started it (RUN), ::programs::NONE if none did
-	// END asked for its end (set on the boot processor, read on its own core
-	// at each system call and module call: only atomically)
+	// END asked for its end, or its main thread ended (threads::end_all): set
+	// on any core, read on its own cores at each system call and module call
+	// and on apic::END_VECTOR (only atomically)
 	std::uint32_t is_ending = 0;
 	limits::Limits limits = limits::DEFAULTS;	// limit() reads and sets them
 	// The shared libraries it uses (linker::release when it goes)
 	std::uint32_t library_count = 0;
 	std::uint8_t libraries[arguments::MAX_LIBRARIES] = {};
 	Usage *usage = nullptr;	// where its CPU time is counted (nullptr: not counted)
+	// Its main thread ended and waits there for the others (threads::end_all;
+	// under the threads' table lock)
+	tasks::Waiter *threads_ended = nullptr;
 };
 
 // Why load() failed, as far as it says more than "not valid"

@@ -1,11 +1,14 @@
 # Threads in programs: design options
 
-Status: a first version is built (below, "Built"): kernel threads (choice
-1B) that run across cores (2C: placed per thread), switched cooperatively
-on shared cores (3A), with stacks from the program (5A); no runtime
-support yet (no locks in the heap or streams, no per-thread `errno`, no
-`pthread_create`). The rest of this document lists the choices with what
-each one costs; those still open are open.
+Status: built (below, "Built"): kernel threads (choice 1B) that run
+across cores (2C: placed per thread), switched cooperatively on shared
+cores (3A), waiting on words in the kernel (4A), with stacks from the
+program (5A), `errno` per thread through a function (6C) and emulated TLS
+per thread for clang builds (6A); POSIX threads in libposix, picolibc
+thread-safe. Not yet: libstdc++'s `std::thread` (`gthr-posix.h`), guarded
+static locals (`-fthreadsafe-statics`), locks in the runtime's own streams
+(`qos::runtime::stream`), native TLS for gcc builds. The rest of this
+document lists the choices with what each one costs.
 
 ## Decided: placement
 
@@ -34,7 +37,13 @@ never starts.
 
 ## Built
 
-- **The module** (`qos/modules/threads.h`): `start`, `exit`, `join`.
+Through the code, with diagrams: `ThreadsWalkthrough.md`.
+
+
+- **The module** (`qos/modules/threads.h`): `start`, `exit`, `join`,
+  `self` (the calling thread's id, `MAIN` in the first thread: QKernel
+  keeps the running thread per core, swapped by `tasks` with the
+  program).
   `start` is a module call on the caller's core that hands the placement
   to the boot processor (`forwarded_calls::call`, as a forwarded system
   call: allocating stacks and adding tasks stay on the BSP); with `WAIT`
@@ -55,19 +64,88 @@ never starts.
 - **Ending** (choice 7): `EXIT` and `threads::exit` end the calling
   thread only; a fault ends only its thread (exit value 128 + signal).
   When the main thread ends (or `END`), `threads::end_all` sets
-  `is_ending` (no thread starts after that), waits until every other
-  thread has ended (each at its next system call or module call;
-  `EVENT_WAIT` and `join` give up), frees their slots, and only then does
-  the program end and its memory go. A thread that never makes a call
-  holds the program up (an IPI that ends it would need a frame in the IRQ
-  stubs).
+  `is_ending` (no thread starts after that, one not begun yet never
+  does), wakes the `join`s waiting, sends each running thread's core an
+  IPI on `apic::END_VECTOR` (`irq_handler` gets the interrupted CS: in
+  ring 3 the thread ends at once, `usermode::end_if_asked`; in a call, it
+  ends on its way out, since system calls and module calls check again
+  before returning), waits until every other thread has ended, frees
+  their slots, and only then does the program end and its memory go.
+  `END` sends the same IPI to the program's core, so a program spinning
+  in ring 3 ends too.
+- **Waiting** (`tasks::Waiter`, `prepare`/`wait`/`wake`): `join` and
+  `end_all` wait without looking every so often. A task on a shared core
+  becomes `BLOCKED` and gives the core to the others (it never halts for
+  itself: the scheduler halts only when none of its tasks can run); a
+  flow alone on its core halts; `wake` makes the task `READY` and sends
+  its core an IPI on `WAKE_VECTOR`. The waiting side registers under the
+  lock of what it waits for and checks there, so a wake between the
+  check and the wait isn't lost. Still polling: `start`'s `WAIT` (for a
+  free core), `EVENT_WAIT`, forwarded system calls.
+- **Waiting on a word** (choice 4A; `threads::wait_while(address,
+  expected, timeout)` and `wake_waiting(address, count)`, Linux's futex):
+  a table of waiters keyed by program and address (80: every thread and
+  each program's main thread at once), the word compared under the same
+  lock `wake_waiting` takes, the wait a `tasks::Waiter` (`wait_for` with a
+  timeout: rests in steps of at most 1 ms). `ask_to_end` (`END`, or the
+  main thread's end) wakes them. `try_join` is `join` without waiting.
+- **POSIX threads** in **libpthread**, a library of its own
+  (`Src/user/compat/pthread/pthread.cpp`, `Output/libpthread.a`): only
+  programs that start threads link it, with `-lpthread`, `-pthread` (the
+  specs turn it into `-lpthread`) or CMake's `find_package(Threads)` and
+  `Threads::Threads` (the toolchain file tells FindThreads where
+  `pthread_create` is, since its link checks can't link). What the C
+  library needs in every program stays in libposix: the thread table
+  (`thread_records.cpp`), waiting and the lock on a word (`waiting.cpp`),
+  picolibc's locks and `errno` (`libc_locks.cpp`). Ports that call
+  pthread functions need it too (`sshd`: libssh's mutexes).
+  `pthread_create` mallocs the stack (256KB by default) and a record,
+  puts its stack range into a table of 64 and calls `threads::start`
+  (placement from `pthread_attr_setplacement_np`, default `HEAVY`,
+  `RARELY`, `START_ANYWAY`). Which thread runs is found from ESP in that
+  table, no kernel call (the main thread: in none), so `pthread_self` and
+  `errno` cost a scan of 64 words. Mutexes (normal, recursive,
+  error-checking), conditions (a sequence word), read-write locks, once,
+  barriers and semaphores are words changed atomically, waited on with
+  `wait_while` only when contended. Detached threads are reaped
+  (`try_join`) at the next `pthread_create`, `pthread_join` or
+  `pthread_detach`; `pthread_exit` in the main thread waits for the
+  others, then `exit(0)`. Not: `pthread_cancel`, `pthread_kill`,
+  per-thread signal masks, `exit()` from a side thread ending the
+  program (it ends only that thread).
+- **picolibc** rebuilt `-Dsingle-thread=false -Dstdio-locking=true
+  -Derrno-function=__qos_errno`: its locks (one recursive lock for
+  malloc, atexit and the environment; one per `FILE`, made on first use
+  from a pool of 32, then malloc) are libposix's, on words; `errno` is
+  `*__qos_errno()`: the thread's record, and for the main thread the
+  global `errno`, which ports built before (their `.a` files in the
+  sysroot) still use. Every program now imports the module `threads`
+  (`libthreads.so` in the C library's link group).
+- **Emulated TLS** (`Src/user/runtime/emutls.cpp`, clang builds): a
+  variable gets an index on first use; each thread an array of its copies
+  under one pthread key (libpthread's functions referred to weakly:
+  without it, one array for the one thread), freed at the thread's end after its
+  `thread_local` destructors (`__cxa_thread_atexit`; the main thread's run
+  at exit).
+- **`MAX_TASKS`** is 32 per shared core (was 8): threads are tasks there
+  too.
 - **CPU time**: counted per core (`program.cpp`), so a program running
   on several cores at once adds each core's share.
-- **Tests**: `data/test/threadtest` (counting on three cores with
-  atomics, exit values, joining twice, x87 kept across switches, a fault,
-  refused stacks and arguments, a thread still running at the end);
-  passes with 6 processors and with `SMP=8
-  SMP_TOPOLOGY=sockets=1,cores=4,threads=2`.
+- **Tests**: `data/test/pthreadtest` (only POSIX calls: a counter under
+  a mutex from 5 threads, join results, a queue on a condition with 3
+  consumers, once, keys and their destructors, a barrier over 3 rounds,
+  `errno`, malloc and printf in 4 threads at once, semaphores ping-pong,
+  read-write locks with no torn reads, a timed wait that times out,
+  recursive and error-checking mutexes, 100 detached threads reaped, the
+  main thread not joinable): 21 checks, at boot and from `sh`.
+  `data/test/threadtest` (counting on three cores with
+  atomics, exit values, joining twice, joining itself or `MAIN`, a
+  thread on a shared core joining one beside it there, `self` on both
+  kinds of core, x87 kept across switches, a fault, refused stacks and
+  arguments, a thread yielding and one spinning in ring 3 at the end);
+  passes with 6 processors, with `SMP=8
+  SMP_TOPOLOGY=sockets=1,cores=4,threads=2`, and twice in a row from
+  `sh` (the main thread then a task on the shared core).
 
 ## What QOS has now
 
@@ -75,16 +153,16 @@ never starts.
 |---|---|
 | A program | one address space, one flow of control, one user stack (1MB below `STACK_TOP`, `qos/kernel/program.h`), one `program::Program` (space, heap end, number, group, limits, libraries, CPU time) |
 | Where it runs | an AP of its own (`OWN_CORE`), or as a task on a shared core (`ALLOWED`/`ONLY`, `Docs/Cooperative.md`); never on the BSP |
-| Switching | only on shared cores, and only cooperatively (`tasks::yield`, `tasks::rest`); per task: a base stack, a kernel stack (`TSS.esp0`), callee-saved registers, ESP, EFLAGS, CR3, where `EXIT` returns, `program::current`, the x87 state; at most `MAX_TASKS` (8) per shared core |
+| Switching | only on shared cores, and only cooperatively (`tasks::yield`, `tasks::rest`); per task: a base stack, a kernel stack (`TSS.esp0`), callee-saved registers, ESP, EFLAGS, CR3, where `EXIT` returns, `program::current`, the x87 state; at most `MAX_TASKS` (8 then, 32 since threads) per shared core |
 | Timer | the LAPIC timer ticks only on the BSP; the APs get no timer interrupt, so nothing preempts a program |
 | System calls | carried out on the BSP (`forwarded_calls`: 16 slots, "as many as programs can run at once, each with one call"); a slot names the calling `Program`; the caller's core rests until its slot is done |
 | Identity | `program::current()` (per core) is the program; modules see the program's number (`fs`' mounts, `channels`' streams, `netsockets`, `events`' mailbox: one per program) |
 | Memory | the heap only grows (`GROW_HEAP`, `program::grow_heap`: reads and writes `heap_end` without a lock); libraries are mapped at load; nothing is unmapped while the program runs; no TLB shootdown exists (none is needed: a space is active on one core at a time) |
 | TLS | none: the loader refuses `PT_TLS`; clang builds use emulated TLS (`Src/user/runtime/emutls.cpp`, one copy per variable); gcc builds have no `thread_local` that works |
-| C library | picolibc built `-Dsingle-thread=true -Dthread-local-storage=false -Dnewlib-global-errno=true` (no stdio locks, one global `errno`) |
+| C library | picolibc built `-Dsingle-thread=true -Dthread-local-storage=false -Dnewlib-global-errno=true` (no stdio locks, one global `errno`); since threads: see "Built" |
 | C++ | libstdc++ with the single-threaded `gthr-default.h` (no `std::thread`; `std::mutex` does nothing); `-fno-threadsafe-statics` |
 | QOS's runtime | the heap (`Src/user/runtime/heap.cpp`) and the streams take no locks |
-| POSIX | libposix's `threads.cpp`: `pthread_create` fails with `EAGAIN`; mutexes, keys, once and barriers behave as they do with one thread |
+| POSIX | libposix's `threads.cpp`: `pthread_create` fails with `EAGAIN`; mutexes, keys, once and barriers behave as they do with one thread (before threads: see "Built") |
 | Ending | `EXIT` ends the program; an exception ends it; `END` (system call 16) sets `is_ending`, which its core checks at each system call and module call |
 
 ## What a thread needs, whatever the choice

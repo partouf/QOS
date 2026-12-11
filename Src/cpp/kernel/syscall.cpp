@@ -395,7 +395,8 @@ QOS_C_CALL void syscall_handler(qos::syscall::Frame *frame)
 	const bool is_boot_processor = self == nullptr || self->number == 0;
 	if (is_boot_processor || qos::program::current() == nullptr || qos::syscall::stays_on_caller(frame->eax)) {
 		frame->eax = qos::syscall::carry_out(frame->eax, frame->ebx, frame->ecx, frame->edx);
-		return;
+	} else {
+		qos::forwarded_calls::forward(*frame);
 	}
-	qos::forwarded_calls::forward(*frame);
+	qos::usermode::end_if_asked(frame->cs);	// asked meanwhile (END_VECTOR found it in the kernel): before ring 3 again
 }

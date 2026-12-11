@@ -1,7 +1,8 @@
-// QOS: <semaphore.h> (picolibc has none): unnamed semaphores for a program
-// with one thread (libposix, Src/user/compat/posix/threads.cpp): sem_post counts
-// up, sem_wait counts down; waiting at 0 would never end, so it is
-// EDEADLK, sem_trywait EAGAIN. No named semaphores (sem_open).
+// QOS: <semaphore.h> (picolibc has none): unnamed semaphores between a
+// program's threads (libpthread, Src/user/compat/pthread): sem_post
+// counts up and wakes a waiter, sem_wait counts down or waits at 0 (in the
+// kernel, threads::wait_while), sem_trywait EAGAIN at 0. No named
+// semaphores (sem_open), none shared between programs (pshared: ENOSYS).
 #ifndef QOS_SEMAPHORE_H
 #define QOS_SEMAPHORE_H
 
@@ -11,7 +12,7 @@
 _BEGIN_STD_C
 
 typedef struct {
-	unsigned int value;
+	unsigned int value;	// waited on (threads::wait_while) when 0
 } sem_t;
 
 #define SEM_VALUE_MAX 0x7FFFFFFF

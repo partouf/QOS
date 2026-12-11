@@ -47,6 +47,14 @@ find_program(CMAKE_STRIP NAMES strip REQUIRED)
 # The compiler checks only compile: their test programs aren't QOS programs
 set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
 
+# So FindThreads (find_package(Threads), Threads::Threads) can't find out by
+# linking where pthread_create is (every check would pass): told here. Not
+# in the C library; in libpthread (Output/libpthread.a, -lpthread), not
+# libpthreads
+set(CMAKE_HAVE_LIBC_PTHREAD "" CACHE INTERNAL "pthread_create in the C library")
+set(CMAKE_HAVE_PTHREADS_CREATE "" CACHE INTERNAL "pthread_create in libpthreads")
+set(CMAKE_HAVE_PTHREAD_CREATE 1 CACHE INTERNAL "pthread_create in libpthread")
+
 # picolibc and the ports (./ports.sh) installed in usr/: the compilers'
 # sysroot, and find_package / find_library / find_path search only there
 # (programs, such as tools a build runs, on the build machine)
@@ -78,6 +86,7 @@ endforeach()
 # libraries programs may use (not events, debug, programs: for modules only)
 set(QOS_PICOLIBC "${QOS_OUTPUT}/picolibc/usr/lib/libc.a")
 set(QOS_LINK_DEPENDS "${QOS_ROOT}/Src/user/user.ld" "${QOS_OUTPUT}/libqosrt.a" "${QOS_OUTPUT}/libposix.a"
+	"${QOS_OUTPUT}/libpthread.a"
 	"${QOS_PICOLIBC}" "${QOS_OUTPUT}/toolchain/qos.specs" "${QOS_OUTPUT}/toolchain/lib/libc.so")
 foreach(module channels fs userenv testmod ata modules serial acpi pci netsockets netdev netstack netterm randomness threads)
 	list(APPEND QOS_LINK_DEPENDS "${QOS_OUTPUT}/lib${module}.so")

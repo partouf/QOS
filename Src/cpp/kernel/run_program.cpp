@@ -2,6 +2,7 @@
 // standard streams (see qos/kernel/programs.h): what kernel_main and the
 // export programs::run (the module startup) use
 #include "qos/kernel/tasks.h"
+#include "qos/kernel/apic.h"
 #include "qos/kernel/programs.h"
 #include "qos/kernel/files.h"
 #include "qos/kernel/forwarded_calls.h"
@@ -403,7 +404,9 @@ QOS_CALL run::EndResult end(const std::uint32_t caller, const std::uint32_t numb
 	for (auto &entry : run_detail::entries) {
 		if (run_detail::state_of(entry).load(std::memory_order_acquire) == run_detail::ProgramState::RUNNING
 			&& (entry.program.number == number || run_detail::is_started_from(entry.program.number, number))) {
-			__atomic_store_n(&entry.program.is_ending, 1u, __ATOMIC_RELEASE);
+			threads::ask_to_end(entry.program);	// its threads, and its main thread if it waits in join or wait_while
+			// in ring 3 its main thread ends at once; in a call, on its way out of it
+			apic::send_ipi(cpu::get(entry.cpu).apic_id, apic::END_VECTOR);
 		}
 	}
 	return run::EndResult::ENDING;
