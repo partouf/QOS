@@ -114,7 +114,8 @@ referral.
       reading is open to all. A file it creates gets its group. Creating,
       removing and renaming also need the directory (both, for a rename)
       to be of its group or a higher number; the format keeps no group for
-      directories, fs counts them as 4 (FAT's everything as 9). Only
+      directories, fs counts them as 4 (FAT's everything as 9, but a
+      module, ATTR_SYSTEM, as 1). Only
       groups 0 and 1 may set the module flag, and QKernel loads only
       modules of those groups. The build sets the groups (qosfs put -g,
       chgrp); qosfs gives a new file 4.

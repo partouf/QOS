@@ -124,6 +124,41 @@ skipped (also on the QOS format, `qosfs chmod -m`); `fsck.fat` finds the volume 
 unknown, as always). `fattest`'s new checks (long names, the mark) are
 written but the full run wasn't repeated.
 
+## What a volume remembers (FAT16 and FAT32)
+
+`fat_caches.h`: a file read or written a piece at a time (a program's
+stdio buffer, a line it flushes: `pcre2test` flushes after each input
+line) cost a walk from the start each time; with 512-byte clusters a
+file's write at offset N followed N / 512 FAT entries, so writing a file
+that way was quadratic in its size.
+
+- `ChainPositions`: where chains were followed to (first cluster, index in
+  the chain, the cluster there; 8, one per file, the latest). `read` and
+  `write` go on from the nearest one at or before where they start, and
+  remember where they ended. Growing a chain keeps them right; `free_chain`
+  (remove, truncate, a file replaced by a rename) forgets them all, since
+  the clusters may start another chain later.
+- `Lookups`: the last 8 paths `lookup` resolved (up to 128 characters,
+  compared exactly), with what they named. `update_entry` (a write's new
+  size or first cluster, a truncate) puts the new values in; whatever
+  changes a directory (create, make_directory, remove, rename, set_flags,
+  truncate) forgets them all once it is done (`ForgetAtEnd`, declared
+  after the write lock is taken).
+- Readers use both without the write lock: each has a lock of its own and
+  a generation that `forget_all` and `update_entry` advance; what a reader
+  looked up or walked before a change finished isn't kept after it.
+
+Tested: `fattest` on `qos_fat32.img` and `qos_fat16.img` (102 checks, the
+same result as without the caches: one failure, "mixed case: a long name",
+which is older), three `fattest grow` at once, `fattest fill` on both small
+images, `fsck.fat` clean after each.
+
+**Modules on FAT** are in group 1 (`fat::GROUP_MODULES`): FAT keeps no
+group, and a module's ATTR_SYSTEM can only have been set by a program of
+group 0 or 1 (`Docs/FileSys.txt`). Before, every module on a FAT volume was
+group 9 and QKernel loaded none (since commit `1bead7e`), so QOS no longer
+booted with `FAT=`.
+
 ## Not yet
 
 - Serving FAT next to the QOS volume: done for the boot disk's data partition, mounted at `data` (`Docs/PartitionedDisk.md`); the test mode (a FAT disk serving every path instead of the QOS volume) stays for these images. Naming more volumes: still open (`Docs/Partitions.md`). Until then a FAT32 partition on another disk (a copy of a real one included) replaces QOS's files, and QOS can only boot from it if it holds `mods/`.

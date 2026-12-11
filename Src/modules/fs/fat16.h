@@ -12,6 +12,7 @@
 // All sector numbers in a Volume are the device's (the volume's first
 // sector already added), all cluster numbers the FAT's (data from 2).
 
+#include "fat_caches.h"
 #include "fat_volume.h"
 #include "qos/spinlock.h"
 #include "qos/storage/block_device.h"
@@ -197,6 +198,8 @@ private:
 	Layout layout_{};
 	qos::SpinLock write_lock_;	// one write() at a time
 	std::uint32_t free_hint_ = fat::FIRST_CLUSTER;	// where find_free_cluster starts (under write_lock_)
+	fat::ChainPositions positions_;	// where read() and write() got to in files' chains
+	fat::Lookups lookups_;	// lookup()'s latest paths
 };
 
 } // namespace fs::fat16

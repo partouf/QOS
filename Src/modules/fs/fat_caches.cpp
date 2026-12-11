@@ -1,0 +1,141 @@
+// What a FAT volume remembers between calls (see fat_caches.h)
+#include "fat_caches.h"
+
+#include "qos/memory.h"
+
+#include <cstdint>
+#include <string_view>
+
+namespace fs::fat {
+
+std::uint32_t ChainPositions::generation() const
+{
+	const qos::SpinLock::HoldKeepingInterrupts hold{lock_};
+	return generation_;
+}
+
+void ChainPositions::nearest(const std::uint32_t first, const std::uint32_t index, std::uint32_t &at_index,
+	std::uint32_t &at_cluster)
+{
+	at_index = 0;
+	at_cluster = first;
+	const qos::SpinLock::HoldKeepingInterrupts hold{lock_};
+	for (const auto &position : positions_) {
+		if (position.first == first && first != 0 && position.index <= index && position.index > at_index) {
+			at_index = position.index;
+			at_cluster = position.cluster;
+		}
+	}
+}
+
+void ChainPositions::remember(const std::uint32_t first, const std::uint32_t index, const std::uint32_t cluster,
+	const std::uint32_t generation)
+{
+	if (first == 0 || index == 0) {
+		return;	// an empty file, or its first cluster: nothing to save
+	}
+	const qos::SpinLock::HoldKeepingInterrupts hold{lock_};
+	if (generation != generation_) {
+		return;
+	}
+	// one position per chain (the latest: a file is mostly read or written
+	// on from where it was), else the next place round
+	for (auto &position : positions_) {
+		if (position.first == first) {
+			position = Position{first, index, cluster};
+			return;
+		}
+	}
+	positions_[next_] = Position{first, index, cluster};
+	next_ = (next_ + 1) % POSITIONS;
+}
+
+void ChainPositions::forget_all()
+{
+	const qos::SpinLock::HoldKeepingInterrupts hold{lock_};
+	for (auto &position : positions_) {
+		position = Position{};
+	}
+	++generation_;
+}
+
+std::uint32_t Lookups::generation() const
+{
+	const qos::SpinLock::HoldKeepingInterrupts hold{lock_};
+	return generation_;
+}
+
+bool Lookups::find(const std::string_view path, Found &found) const
+{
+	if (path.empty() || path.size() > MAX_PATH) {
+		return false;
+	}
+	const qos::SpinLock::HoldKeepingInterrupts hold{lock_};
+	for (const auto &entry : entries_) {
+		if (entry.path_length == path.size() && std::string_view{entry.path, entry.path_length} == path) {
+			memcpy(&found, &entry.found, sizeof(found));
+			return true;
+		}
+	}
+	return false;
+}
+
+void Lookups::remember(const std::string_view path, const Found &found, const std::uint32_t generation)
+{
+	if (path.empty() || path.size() > MAX_PATH) {
+		return;
+	}
+	const qos::SpinLock::HoldKeepingInterrupts hold{lock_};
+	if (generation != generation_) {
+		return;
+	}
+	Entry *slot = &entries_[next_];
+	for (auto &entry : entries_) {
+		if (entry.path_length == path.size() && std::string_view{entry.path, entry.path_length} == path) {
+			slot = &entry;	// the same path again
+			break;
+		}
+	}
+	if (slot == &entries_[next_]) {
+		next_ = (next_ + 1) % ENTRIES;
+	}
+	memcpy(slot->path, path.data(), path.size());
+	slot->path_length = path.size();
+	memcpy(&slot->found, &found, sizeof(found));
+}
+
+void Lookups::update_entry(const std::uint32_t sector, const std::uint32_t offset, const std::uint32_t size,
+	const std::uint32_t first_cluster, const std::uint16_t first_cluster_high)
+{
+	const qos::SpinLock::HoldKeepingInterrupts hold{lock_};
+	for (auto &entry : entries_) {
+		auto &found = entry.found;
+		if (entry.path_length != 0 && found.entry_sector == sector && found.entry_offset == offset) {
+			found.entry.size = size;
+			found.entry.first_cluster = static_cast<std::uint16_t>(first_cluster);
+			found.entry.first_cluster_high = first_cluster_high;
+			found.cluster = first_cluster;
+		}
+	}
+	++generation_;	// a lookup made before this doesn't put the old size back
+}
+
+void Lookups::forget_all()
+{
+	const qos::SpinLock::HoldKeepingInterrupts hold{lock_};
+	for (auto &entry : entries_) {
+		entry.path_length = 0;
+	}
+	++generation_;
+}
+
+Lookups::ForgetAtEnd::ForgetAtEnd(Lookups &lookups) : lookups_{lookups}
+{
+}
+
+Lookups::ForgetAtEnd::~ForgetAtEnd()
+{
+	lookups_.forget_all();
+}
+
+} // namespace fs::fat

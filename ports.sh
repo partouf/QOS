@@ -36,6 +36,9 @@
 #   PORT_PROGRAMS  for --programs: TARGET:NAME pairs, the target's
 #                  executable put as bin/NAME (NAME with a directory,
 #                  test/curl: there)
+#   PORT_TEST_DATA FROM:test/PATH pairs: files for its test programs, put
+#                  onto the test disk by tools/make_test_disk.sh (FROM in the
+#                  unpacked sources, or ports/... in QOS's tree)
 #   PORT_LIBRARIES the shared libraries it installs into the sysroot's
 #                  usr/lib, put as lib/NAME
 # and, for a port that isn't built with CMake, a function
@@ -158,7 +161,7 @@ for file in "$SYSROOT/usr/lib/libc.a" Output/libqosrt.a Output/libposix.a Output
 done
 
 for name in $names; do
-	PORT_VERSION="" PORT_URL="" PORT_SHA256="" PORT_SOURCE="" PORT_OPTIONS="" PORT_TARGETS="" PORT_PROGRAMS="" PORT_LIBRARIES=""
+	PORT_VERSION="" PORT_URL="" PORT_SHA256="" PORT_SOURCE="" PORT_OPTIONS="" PORT_TARGETS="" PORT_PROGRAMS="" PORT_LIBRARIES="" PORT_TEST_DATA=""
 	unset -f port_build_custom
 	# shellcheck disable=SC1090
 	. "ports/$name.sh"

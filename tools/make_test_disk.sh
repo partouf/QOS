@@ -33,5 +33,23 @@ for recipe in ports/*.sh; do
 		esac
 	done
 done
+# a port's test data (PORT_TEST_DATA: FROM:test/PATH pairs, FROM in the
+# port's unpacked sources, or ports/... in QOS's tree; a directory's
+# contents go into test/PATH), when the port has been built
+for recipe in ports/*.sh; do
+	source=$(sed -n 's/^PORT_SOURCE=//p' "$recipe")
+	for pair in $(sed -n 's/^PORT_TEST_DATA="\(.*\)"/\1/p' "$recipe"); do
+		from=${pair%%:*}
+		path=${pair#*:}
+		case $from in ports/*) file=$from ;; *) file=Output/ports/src/$source/$from ;; esac
+		[ -e "$file" ] || continue
+		if [ -d "$file" ]; then
+			mmd -i "$TEST_DISK@@$DATA" "::/$path" 2> /dev/null || true
+			mcopy -s -o -i "$TEST_DISK@@$DATA" "$file"/* "::/$path/"
+		else
+			mcopy -o -i "$TEST_DISK@@$DATA" "$file" "::/$path"
+		fi
+	done
+done
 python3 -I tools/fat_mark_executable.py "$TEST_DISK@@$DATA" test
 echo "make_test_disk: $TEST_DISK: QOS from Output/qos.img, the test programs in data/test"

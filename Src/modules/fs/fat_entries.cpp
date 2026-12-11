@@ -202,6 +202,9 @@ bool is_executable(const DirEntry &entry)
 
 std::uint32_t group_of(const DirEntry &entry)
 {
+	if (is_module(entry)) {
+		return GROUP_MODULES;
+	}
 	const char third = entry.name[10];
 	return is_executable(entry) && third >= '0' && third <= '9' ? static_cast<std::uint32_t>(third - '0') : GROUP_DEFAULT;
 }

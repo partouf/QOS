@@ -209,6 +209,10 @@ bool Volume::lookup(const std::string_view path, fat::Found &found, bool &is_roo
 	if (device_ == nullptr || is_root) {
 		return device_ != nullptr;
 	}
+	if (lookups_.find(path, found)) {
+		return true;
+	}
+	const auto generation = lookups_.generation();
 	std::uint32_t directory = fat::ROOT;
 	std::string_view rest = path;
 	while (true) {
@@ -226,6 +230,7 @@ bool Volume::lookup(const std::string_view path, fat::Found &found, bool &is_roo
 			return false;
 		}
 		if (slash == std::string_view::npos) {
+			lookups_.remember(path, found, generation);
 			return true;
 		}
 		if (!found.is_directory()) {
@@ -248,14 +253,20 @@ bool Volume::read(const fat::DirEntry &file, const std::uint32_t offset, void *b
 	}
 	const std::uint32_t wanted = count < file.size - offset ? count : file.size - offset;
 	const std::uint32_t cluster_bytes = layout_.cluster_bytes();
-	// to the cluster that holds offset
-	std::uint32_t cluster = file.first_cluster;
-	for (std::uint32_t skip = offset / cluster_bytes; skip > 0; --skip) {
-		std::uint16_t next;
-		if (!layout_.is_data_cluster(cluster) || !next_cluster(cluster, next)) {
-			return false;
-		}
-		cluster = next;
+	// to the cluster that holds offset: from the nearest position known
+	const std::uint32_t first = file.first_cluster;
+	const auto generation = positions_.generation();
+	std::uint32_t index = offset / cluster_bytes;
+	std::uint32_t cluster = 0;
+	if (!positions_.follow(first, index, cluster, [this](const std::uint32_t at, std::uint32_t &following) {
+		    std::uint16_t next16;
+		    if (!layout_.is_data_cluster(at) || !next_cluster(at, next16)) {
+			    return false;
+		    }
+		    following = next16;
+		    return true;
+	    })) {
+		return false;
 	}
 	auto *out = static_cast<std::uint8_t *>(buffer);
 	std::uint32_t position = offset;
@@ -304,8 +315,10 @@ bool Volume::read(const fat::DirEntry &file, const std::uint32_t offset, void *b
 				return false;
 			}
 			cluster = next;
+			++index;
 		}
 	}
+	positions_.remember(first, index, cluster, generation);	// the next read goes on from here
 	return true;
 }
 
@@ -330,14 +343,23 @@ bool Volume::write(const std::string_view path, const std::uint32_t offset, cons
 	std::uint16_t first = file.entry.first_cluster;
 	// to the cluster that holds offset: previous is the one before it (0:
 	// none), current 0 if the chain ends there (offset at its end)
+	// (the one before from the nearest position known)
+	const auto generation = positions_.generation();
+	std::uint32_t index = offset / cluster_bytes;
 	std::uint32_t previous = 0;
 	std::uint32_t current = first;
-	for (std::uint32_t skip = offset / cluster_bytes; skip > 0; --skip) {
+	if (index > 0) {
 		std::uint16_t next;
-		if (!layout_.is_data_cluster(current) || !next_cluster(current, next)) {
+		if (!positions_.follow(first, index - 1, previous, [this](const std::uint32_t at, std::uint32_t &following) {
+		    std::uint16_t next16;
+		    if (!layout_.is_data_cluster(at) || !next_cluster(at, next16)) {
+			    return false;
+		    }
+		    following = next16;
+		    return true;
+	    }) || !layout_.is_data_cluster(previous) || !next_cluster(previous, next)) {
 			return false;	// shorter than the size says
 		}
-		previous = current;
 		current = next >= CLUSTER_END_MIN ? 0 : next;
 	}
 	bool ok = true;
@@ -377,7 +399,11 @@ bool Volume::write(const std::string_view path, const std::uint32_t offset, cons
 			}
 			previous = current;
 			current = next >= CLUSTER_END_MIN ? 0 : next;
+			++index;
 		}
+	}
+	if (current != 0) {
+		positions_.remember(first, index, current, generation);	// the next write goes on from here
 	}
 	// the size last; also after a failure, for what was written and linked
 	const std::uint32_t end = offset + done;
@@ -402,6 +428,7 @@ bool Volume::create(const std::string_view path)
 	entry.created_date = fat::EARLIEST_DATE;
 	entry.accessed_date = fat::EARLIEST_DATE;
 	const qos::SpinLock::HoldKeepingInterrupts hold{write_lock_};
+	const fat::Lookups::ForgetAtEnd forget{lookups_};	// a directory changes
 	fat::Found found;
 	bool is_root = false;
 	if (lookup(path, found, is_root)) {
@@ -420,6 +447,7 @@ bool Volume::make_directory(const std::string_view path)
 	std::string_view name;
 	fat::split_path(path, parent, name);
 	const qos::SpinLock::HoldKeepingInterrupts hold{write_lock_};
+	const fat::Lookups::ForgetAtEnd forget{lookups_};	// a directory changes
 	fat::Found found;
 	bool is_root = false;
 	std::uint32_t directory = fat::ROOT;
@@ -453,6 +481,7 @@ bool Volume::remove(const std::string_view path)
 		return false;
 	}
 	const qos::SpinLock::HoldKeepingInterrupts hold{write_lock_};
+	const fat::Lookups::ForgetAtEnd forget{lookups_};	// a directory changes
 	fat::Found file;
 	bool is_root = false;
 	if (!lookup(path, file, is_root) || is_root || file.is_directory()) {
@@ -482,6 +511,12 @@ bool Volume::delete_entry(const fat::Found &file, const bool keep_entry)
 
 bool Volume::free_chain(std::uint32_t cluster)
 {
+	// these clusters may start or continue another chain later: whatever
+	// way this returns, no position into them is kept
+	struct ForgetPositions {
+		fat::ChainPositions &positions;
+		~ForgetPositions() { positions.forget_all(); }
+	} const forget{positions_};
 	for (std::uint32_t freed = 0; layout_.is_data_cluster(cluster) && freed < layout_.cluster_count; ++freed) {
 		std::uint16_t next;
 		if (!next_cluster(cluster, next) || !set_cluster(cluster, CLUSTER_FREE)) {
@@ -504,6 +539,7 @@ bool Volume::rename(const std::string_view from, const std::string_view to)
 	std::string_view name;
 	fat::split_path(to, parent, name);
 	const qos::SpinLock::HoldKeepingInterrupts hold{write_lock_};
+	const fat::Lookups::ForgetAtEnd forget{lookups_};	// a directory changes
 	fat::Found file;
 	bool is_root = false;
 	std::uint32_t directory = fat::ROOT;
@@ -538,6 +574,7 @@ bool Volume::set_flags(const std::string_view path, const bool executable, const
 	std::string_view name;
 	fat::split_path(path, parent, name);
 	const qos::SpinLock::HoldKeepingInterrupts hold{write_lock_};
+	const fat::Lookups::ForgetAtEnd forget{lookups_};	// a directory changes
 	fat::Found file;
 	bool is_root = false;
 	std::uint32_t directory = fat::ROOT;
@@ -567,6 +604,7 @@ bool Volume::truncate(const std::string_view path, const std::uint32_t size)
 		return false;
 	}
 	const qos::SpinLock::HoldKeepingInterrupts hold{write_lock_};
+	const fat::Lookups::ForgetAtEnd forget{lookups_};	// a directory changes
 	fat::Found file;
 	bool is_root = false;
 	if (!lookup(path, file, is_root) || is_root || file.is_directory() || size > file.entry.size) {
@@ -847,7 +885,9 @@ bool Volume::update_entry(const fat::Found &file, const std::uint32_t size, cons
 	entry.size = size;
 	entry.first_cluster = first_cluster;
 	memcpy(work.bytes + file.entry_offset, &entry, sizeof(entry));
-	return device_->write(file.entry_sector, 1, work.bytes);
+	const bool written = device_->write(file.entry_sector, 1, work.bytes);
+	lookups_.update_entry(file.entry_sector, file.entry_offset, size, first_cluster, 0);
+	return written;
 }
 
 bool Volume::next_cluster(const std::uint32_t cluster, std::uint16_t &next)

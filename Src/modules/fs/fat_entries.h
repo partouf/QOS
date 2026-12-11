@@ -189,6 +189,10 @@ bool is_executable(const DirEntry &entry);
 // has a digit as its third character is in that group (intentionally
 // off-spec, as the mark)
 constexpr std::uint32_t GROUP_DEFAULT = 9;
+// A module (ATTR_SYSTEM: fs's module flag, which only groups 0 and 1 may
+// set) is in group 1, as the build gives modules on QOS's own volume:
+// QKernel loads modules of groups 0 and 1 only
+constexpr std::uint32_t GROUP_MODULES = 1;
 std::uint32_t group_of(const DirEntry &entry);
 
 // A FAT file with the attribute SYSTEM is a module (fs::MODULE), as the QOS

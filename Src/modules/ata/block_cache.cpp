@@ -130,8 +130,7 @@ bool BlockCache::read(Drive &disk, const std::uint64_t lba, const std::uint32_t 
 			}
 		}
 		if (is_cached) {
-			block_cache::detail::log("read", lba, 1, " (from the cache)");	// not under the cache lock
-			return true;
+			return true;	// not logged: a file read or written a line at a time hits the same sectors thousands of times
 		}
 		const SpinLock::HoldKeepingInterrupts command{disk.command_lock()};
 		return read_missed(disk, lba, out);
