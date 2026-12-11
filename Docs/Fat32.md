@@ -148,10 +148,12 @@ that way was quadratic in its size.
   a generation that `forget_all` and `update_entry` advance; what a reader
   looked up or walked before a change finished isn't kept after it.
 
-Tested: `fattest` on `qos_fat32.img` and `qos_fat16.img` (102 checks, the
-same result as without the caches: one failure, "mixed case: a long name",
-which is older), three `fattest grow` at once, `fattest fill` on both small
-images, `fsck.fat` clean after each.
+Tested: `fattest` on `qos_fat32.img` and `qos_fat16.img` (103 checks, 0
+failed: its check "mixed case: a long name" created `New.txt` next to
+`new.txt`, the same name on FAT, and was wrong since long names came; it
+now makes `Mixed.txt` and checks that `New.txt` is refused), three
+`fattest grow` at once, `fattest fill` on both small images, `fsck.fat`
+clean after each.
 
 **Modules on FAT** are in group 1 (`fat::GROUP_MODULES`): FAT keeps no
 group, and a module's ATTR_SYSTEM can only have been set by a program of

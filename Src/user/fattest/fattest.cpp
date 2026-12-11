@@ -284,8 +284,10 @@ void test_create_remove()
 	check("create a long name's 8.3 name", !fs::create("alongf~1.txt"sv));
 	// names that don't fit 8.3: a long name and an alias (NAME~N.EXT)
 	fs::Entry made;
-	check("mixed case: a long name", fs::create("New.txt"sv) && fs::status("NEW.TXT"sv, made)
-		&& std::string_view{made.name, made.name_length} == "New.txt"sv && fs::exists("NEW~1.TXT"sv));
+	// names compare without case on FAT: "New.txt" is new.txt, which exists
+	check("another case of a name: refused", !fs::create("New.txt"sv));
+	check("mixed case: a long name", fs::create("Mixed.txt"sv) && fs::status("MIXED.TXT"sv, made)
+		&& std::string_view{made.name, made.name_length} == "Mixed.txt"sv && fs::exists("MIXED~1.TXT"sv));
 	check("too long for 8.3: long names", fs::create("toolongname.txt"sv) && fs::create("name.text"sv)
 		&& fs::exists("TOOLON~1.TXT"sv) && fs::exists("NAME~1.TEX"sv));
 	check("two dots: a long name", fs::create("a.b.c"sv) && fs::exists("a.b.c"sv));
@@ -293,9 +295,9 @@ void test_create_remove()
 	check("a 40-character name (4 parts)", fs::create("a name of forty characters, to the end.x"sv)
 		&& fs::status("A NAME OF FORTY CHARACTERS, TO THE END.X"sv, made)
 		&& std::string_view{made.name, made.name_length} == "a name of forty characters, to the end.x"sv);
-	check("the long names removed", fs::remove("New.txt"sv) && fs::remove("toolongname.txt"sv) && fs::remove("name.text"sv)
+	check("the long names removed", fs::remove("Mixed.txt"sv) && fs::remove("toolongname.txt"sv) && fs::remove("name.text"sv)
 		&& fs::remove("a.b.c"sv) && fs::remove("sp ace.txt"sv) && fs::remove("a name of forty characters, to the end.x"sv)
-		&& !fs::exists("NEW~1.TXT"sv));
+		&& !fs::exists("MIXED~1.TXT"sv));
 	check("a bad character refused", !fs::create("bad*.txt"sv) && !fs::create("bad?"sv));
 	check("an empty extension refused", !fs::create("noext."sv));
 	check("no such directory", !fs::create("nodir/x.txt"sv));
