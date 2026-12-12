@@ -60,11 +60,22 @@ constexpr std::uint32_t STACK_PAGES = limits::DEFAULTS.stack.current / paging::P
 // The heap area: grow_heap() maps pages from HEAP_START upwards. Program
 // segments may not lie in it.
 constexpr std::uintptr_t HEAP_START = 0x10000000;
-constexpr std::uintptr_t HEAP_END = 0xD0000000;
+constexpr std::uintptr_t HEAP_END = 0xC0000000;
 
-// The shared libraries' area (qos/kernel/linker.h): between the heap and
-// the largest stack. Program segments may not lie in it either.
-constexpr std::uintptr_t LIBRARY_START = HEAP_END;
+// The stacks of the program's threads (allocate_thread_stack): a slot of
+// THREAD_STACK_SLOT bytes each, the stack at the top of its slot, the rest
+// of the slot never mapped (at least a page: an overflow faults). Program
+// segments may not lie in it.
+constexpr std::uintptr_t THREAD_STACKS_START = HEAP_END;
+constexpr std::uint32_t THREAD_STACK_SLOT = 0x400000;	// 4MB
+constexpr std::uint32_t THREAD_STACK_SLOTS = 64;	// Program::thread_stacks has a bit for each
+constexpr std::uint32_t MAX_THREAD_STACK = THREAD_STACK_SLOT - paging::PAGE_SIZE;
+constexpr std::uintptr_t THREAD_STACKS_END = THREAD_STACKS_START + THREAD_STACK_SLOTS * THREAD_STACK_SLOT;
+
+// The shared libraries' area (qos/kernel/linker.h): between the threads'
+// stacks and the largest stack. Program segments may not lie in it either.
+constexpr std::uintptr_t LIBRARY_START = THREAD_STACKS_END;
+static_assert(LIBRARY_START == 0xD0000000);
 constexpr std::uintptr_t LIBRARY_END = STACK_TOP - limits::DEFAULTS.stack.maximum;
 static_assert(LIBRARY_START < LIBRARY_END);
 
@@ -118,6 +129,10 @@ struct Program {
 	// Its main thread ended and waits there for the others (threads::end_all;
 	// under the threads' table lock)
 	tasks::Waiter *threads_ended = nullptr;
+	// The slots of the thread stack area its threads' stacks hold (a bit
+	// each); a slot given back keeps its pages for the next stack (only
+	// the boot processor changes it: allocate_thread_stack)
+	std::uint64_t thread_stacks = 0;
 };
 
 // Why load() failed, as far as it says more than "not valid"
@@ -195,6 +210,20 @@ QOS_CALL std::uint64_t cycles_of(const Program &program);
 // from the other programs even for a moment. The pages go when the
 // program's space does.
 QOS_CALL std::uintptr_t grow_heap(std::uint32_t pages);
+// A stack of size bytes (rounded up to pages, at most MAX_THREAD_STACK)
+// for a thread of the running program, in a free slot of the thread stack
+// area: its top (16-byte aligned), 0 if no program is running, size is 0
+// or too big, every slot is taken or memory runs out. Zeroed pages when
+// new; a slot given back before keeps its pages, so the next stack there
+// may hold what the last one left (the same program's). Never unmapped
+// while the program runs (no TLB shootdown needed: its threads run on
+// several cores); the pages go when its space does. On the boot processor
+// as the program (act_for), as grow_heap.
+QOS_CALL std::uintptr_t allocate_thread_stack(std::uint32_t size);
+// Give back the slot of the stack whose top allocate_thread_stack returned
+// (its pages stay mapped); false if it isn't one in use. On the boot
+// processor as the program.
+QOS_CALL bool release_thread_stack(std::uintptr_t top);
 
 // The limit of resource of the running program with that number (0: the
 // one running here, the caller of the system call) into old_limit; then,

@@ -2,9 +2,9 @@
 // What libposix keeps per thread (threads.cpp; Docs/Threads.md), and which
 // thread runs: found from the stack pointer, without a kernel call (errno
 // and pthread_self are asked often). A thread libposix started runs on a
-// stack it allocated, whose range is in a table; a stack pointer in no
-// range is the main thread's (its stack is the program's, below
-// qos::program::STACK_TOP).
+// stack it asked the kernel for (threads::allocate_stack), whose range is
+// in a table; a stack pointer in no range is the main thread's (its stack
+// is the program's, below qos::program::STACK_TOP).
 #include <pthread.h>
 
 #include <cstddef>
@@ -17,7 +17,7 @@ struct Record {
 	void *argument;
 	void *result;			// pthread_exit's, for pthread_join
 	std::uint32_t kernel_id;	// threads::start's (MAIN for the main thread)
-	void *stack;			// malloc'd here; nullptr for the main thread
+	std::uintptr_t stack_top;	// threads::allocate_stack's; 0 for the main thread
 	std::uintptr_t stack_low;
 	std::uintptr_t stack_high;
 	std::uint32_t is_detached;	// atomic

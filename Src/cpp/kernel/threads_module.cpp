@@ -3,6 +3,8 @@
 // Docs/Threads.md). compile.sh makes its import library Output/libthreads.so
 // from QKernel's objects.
 #include "qos/kernel/threads.h"
+#include "qos/kernel/forwarded_calls.h"
+#include "qos/kernel/program.h"
 #include "qos/kernel/symbols.h"
 #include "qos/kernel/usermode.h"
 #include "qos/abi/module_api.h"
@@ -21,6 +23,37 @@ std::uint32_t threads::start(const std::uintptr_t entry, const std::uintptr_t ar
 	}
 	return qos::threads::start(qos::threads::Request{entry, argument, stack_top, static_cast<Work>(work),
 		static_cast<SharedMemory>(shared_memory), static_cast<IfUnmet>(if_unmet)});
+}
+
+static_assert(threads::MAX_STACK == qos::program::MAX_THREAD_STACK);
+static_assert(threads::MAX_STACKS == qos::program::THREAD_STACK_SLOTS);
+
+namespace threads::detail {
+
+// The program's page tables change only on the boot processor
+// (qos/kernel/forwarded_calls.h): both calls are carried out there
+QOS_CALL std::uint32_t allocate_there(void *size)
+{
+	return static_cast<std::uint32_t>(qos::program::allocate_thread_stack(*static_cast<const std::uint32_t *>(size)));
+}
+
+QOS_CALL std::uint32_t release_there(void *top)
+{
+	return qos::program::release_thread_stack(*static_cast<const std::uintptr_t *>(top)) ? 1 : 0;
+}
+
+} // namespace threads::detail
+
+std::uintptr_t threads::allocate_stack(const std::uint32_t size)
+{
+	auto copy = size;
+	return qos::forwarded_calls::call(threads::detail::allocate_there, &copy);
+}
+
+bool threads::release_stack(const std::uintptr_t top)
+{
+	auto copy = top;
+	return qos::forwarded_calls::call(threads::detail::release_there, &copy) != 0;
 }
 
 void threads::exit(const std::uint32_t exit_value)
@@ -76,6 +109,8 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<threads::try_join>("try_join"),
 	qos::module_api::export_function<threads::wait_while>("wait_while"),
 	qos::module_api::export_function<threads::wake_waiting>("wake_waiting"),
+	qos::module_api::export_function<threads::allocate_stack>("allocate_stack"),
+	qos::module_api::export_function<threads::release_stack>("release_stack"),
 };
 
 constexpr qos::module_api::ModuleInfo INFO{

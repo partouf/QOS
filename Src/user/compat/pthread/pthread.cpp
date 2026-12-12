@@ -30,7 +30,6 @@ namespace thread_records = qos::posix::thread_records;
 namespace waiting = qos::posix::waiting;
 
 constexpr std::size_t DEFAULT_STACK_BYTES = 256 * 1024;
-constexpr std::size_t STACK_ALIGNMENT = 16;
 constexpr std::int64_t NANOSECONDS_PER_SECOND = 1000000000;
 constexpr std::int64_t NANOSECONDS_PER_MICROSECOND = 1000;
 constexpr std::uint32_t LONGEST_WAIT_MICROSECONDS = 0xFFFFFFF0;	// below wait_while's 0 = no limit, as uint32
@@ -108,7 +107,9 @@ void run_key_destructors(thread_records::Record &self)
 void free_record(thread_records::Record &record)
 {
 	thread_records::remove(record);
-	free(record.stack);
+	if (record.stack_top != 0) {
+		(void)::threads::release_stack(record.stack_top);
+	}
 	free(&record);
 }
 
@@ -213,20 +214,20 @@ int pthread_create(pthread_t *thread, const pthread_attr_t *attributes, void *(*
 	const auto &chosen = attributes != nullptr ? *attributes : defaults;
 	detail::reap_detached();
 	auto *record = static_cast<records::Record *>(calloc(1, sizeof(records::Record)));
-	auto *stack = malloc(chosen.stack_size);
-	if (record == nullptr || stack == nullptr) {
+	// the kernel's: an unmapped page below it, so an overflow faults
+	const auto stack_top = record != nullptr ? ::threads::allocate_stack(chosen.stack_size) : 0;
+	if (stack_top == 0) {
 		free(record);
-		free(stack);
 		return EAGAIN;
 	}
 	record->start = start;
 	record->argument = argument;
-	record->stack = stack;
-	record->stack_low = reinterpret_cast<std::uintptr_t>(stack);
-	record->stack_high = (record->stack_low + chosen.stack_size) & ~(detail::STACK_ALIGNMENT - 1);
+	record->stack_top = stack_top;
+	record->stack_low = stack_top - chosen.stack_size;
+	record->stack_high = stack_top;
 	record->is_detached = chosen.detach_state == PTHREAD_CREATE_DETACHED ? 1 : 0;
 	if (!records::add(*record)) {
-		free(stack);
+		(void)::threads::release_stack(stack_top);
 		free(record);
 		return EAGAIN;
 	}
@@ -367,7 +368,7 @@ int pthread_attr_getdetachstate(const pthread_attr_t *attributes, int *state)
 
 int pthread_attr_setstacksize(pthread_attr_t *attributes, const size_t size)
 {
-	if (size < PTHREAD_STACK_MIN) {
+	if (size < PTHREAD_STACK_MIN || size > ::threads::MAX_STACK) {
 		return EINVAL;
 	}
 	attributes->stack_size = size;

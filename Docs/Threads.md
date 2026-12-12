@@ -2,8 +2,8 @@
 
 Status: built (below, "Built"): kernel threads (choice 1B) that run
 across cores (2C: placed per thread), switched cooperatively on shared
-cores (3A), waiting on words in the kernel (4A), with stacks from the
-program (5A), `errno` per thread through a function (6C) and emulated TLS
+cores (3A), waiting on words in the kernel (4A), with stacks the kernel
+maps with an unmapped page below (5B, kept for reuse: no shootdown), `errno` per thread through a function (6C) and emulated TLS
 per thread for clang builds (6A); POSIX threads in libposix, picolibc
 thread-safe. Not yet: libstdc++'s `std::thread` (`gthr-posix.h`), guarded
 static locals (`-fthreadsafe-statics`), locks in the runtime's own streams
@@ -43,7 +43,13 @@ Through the code, with diagrams: `ThreadsWalkthrough.md`.
 - **The module** (`qos/modules/threads.h`): `start`, `exit`, `join`,
   `self` (the calling thread's id, `MAIN` in the first thread: QKernel
   keeps the running thread per core, swapped by `tasks` with the
-  program).
+  program), `allocate_stack` and `release_stack` (choice 5B: a stack in
+  a 4MB slot of its own of the program's thread stack area,
+  `0xC0000000`..`0xD0000000`, with the rest of the slot below it never
+  mapped, so an overflow faults and ends the thread with 139; a released
+  slot keeps its pages for the next stack, so nothing is unmapped while
+  the program runs and no TLB shootdown is needed; `Kernel.md`, "Thread
+  stacks"). `start` still takes any stack top the program gives it.
   `start` is a module call on the caller's core that hands the placement
   to the boot processor (`forwarded_calls::call`, as a forwarded system
   call: allocating stacks and adding tasks stay on the BSP); with `WAIT`
@@ -99,7 +105,10 @@ Through the code, with diagrams: `ThreadsWalkthrough.md`.
   (`thread_records.cpp`), waiting and the lock on a word (`waiting.cpp`),
   picolibc's locks and `errno` (`libc_locks.cpp`). Ports that call
   pthread functions need it too (`sshd`: libssh's mutexes).
-  `pthread_create` mallocs the stack (256KB by default) and a record,
+  `pthread_create` takes the stack from the kernel (`threads::allocate_stack`,
+  256KB by default, at most `threads::MAX_STACK`, 4MB less a page;
+  given back with `release_stack` when the thread is joined or reaped)
+  and mallocs a record,
   puts its stack range into a table of 64 and calls `threads::start`
   (placement from `pthread_attr_setplacement_np`, default `HEAVY`,
   `RARELY`, `START_ANYWAY`). Which thread runs is found from ESP in that
@@ -147,7 +156,8 @@ Through the code, with diagrams: `ThreadsWalkthrough.md`.
   `data/test/threadtest` (counting on three cores with
   atomics, exit values, joining twice, joining itself or `MAIN`, a
   thread on a shared core joining one beside it there, `self` on both
-  kinds of core, x87 kept across switches, a fault, refused stacks and
+  kinds of core, x87 kept across switches, a fault, kernel stacks (an
+  overflow faulting, slots reused, at most 64), refused stacks and
   arguments, a thread yielding and one spinning in ring 3 at the end);
   passes with 6 processors, with `SMP=8
   SMP_TOPOLOGY=sockets=1,cores=4,threads=2`, and twice in a row from
@@ -340,7 +350,12 @@ stacks.
   stacks), a slice of the library area, or stacks counting against
   `RLIMIT_STACK`.
 - Freed when the thread is joined or, detached, when it ends: an unmap
-  (a shootdown with 2B).
+  (a shootdown with 2B), or kept mapped for the next stack in the same
+  place (no unmap, no shootdown; the memory stays the program's until it
+  ends).
+
+Built: B, kept mapped, in a slice of the heap area (`HEAP_END` lowered
+from `0xD0000000` to `0xC0000000`, the default `RLIMIT_DATA` with it).
 
 ## Choice 6: thread-local storage and `errno`
 

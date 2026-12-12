@@ -5,14 +5,14 @@
 // Output/libthreads.so (target_link_libraries(NAME PRIVATE threads)).
 //
 //   void work(std::uintptr_t argument) { ... }	// returning ends the thread with 0
-//   alignas(16) char stack[16384];
-//   const auto thread = threads::start(reinterpret_cast<std::uintptr_t>(&work), 0,
-//       reinterpret_cast<std::uintptr_t>(stack + sizeof(stack)),
+//   const auto stack_top = threads::allocate_stack(65536);	// 0: none
+//   const auto thread = threads::start(reinterpret_cast<std::uintptr_t>(&work), 0, stack_top,
 //       static_cast<std::uint32_t>(threads::Work::HEAVY),
 //       static_cast<std::uint32_t>(threads::SharedMemory::RARELY),
 //       static_cast<std::uint32_t>(threads::IfUnmet::WAIT));
 //   std::uint32_t exit_value;
 //   threads::join(thread, std::span<char>{reinterpret_cast<char *>(&exit_value), sizeof(exit_value)});
+//   threads::release_stack(stack_top);	// after the join: the thread has left it
 //
 // A thread runs in ring 3 like the program's first one (its main thread),
 // in the same address space, on the core the kernel picked; the system
@@ -71,6 +71,24 @@ enum class IfUnmet : std::uint32_t {
 // when the table of threads is full or no core has room.
 std::uint32_t start(std::uintptr_t entry, std::uintptr_t argument, std::uintptr_t stack_top,
 	std::uint32_t work, std::uint32_t shared_memory, std::uint32_t if_unmet);
+
+// threads::allocate_stack(size) -> the top of a new stack for a thread of
+// the calling program (16-byte aligned, for start()), 0 if none: size
+// bytes (rounded up to pages, 1 to MAX_STACK), in a slot of its own of the
+// program's thread stack area, with at least a page below it that is never
+// mapped, so an overflow faults (ending the thread) instead of running into
+// other memory. At most MAX_STACKS at once. A slot given back keeps its
+// pages for the next stack there: the memory goes back when the program
+// ends (as the heap's), and a stack may hold what the program's last one
+// there left.
+constexpr std::uint32_t MAX_STACK = 0x3FF000;	// 4MB less a page
+constexpr std::uint32_t MAX_STACKS = 64;
+std::uintptr_t allocate_stack(std::uint32_t size);
+
+// Give back the stack whose top allocate_stack() returned, once no thread
+// runs on it (after join(), or try_join() of a detached one); false if it
+// isn't one of the program's in use
+bool release_stack(std::uintptr_t top);
 
 // End the calling thread with exit_value (a returning thread function
 // comes here with 0); from the main thread: as the system call EXIT

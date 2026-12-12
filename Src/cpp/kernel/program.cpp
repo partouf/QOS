@@ -131,6 +131,7 @@ bool load_into(const Files &files, const std::string_view path, const std::uint3
 			|| std::uint64_t{segment.offset} + segment.filesz > size
 			|| !in_user_range(segment.vaddr, end)
 			|| (segment.vaddr < HEAP_END && end > HEAP_START)	// in the heap area
+			|| (segment.vaddr < THREAD_STACKS_END && end > THREAD_STACKS_START)	// in the threads' stacks
 			|| (segment.vaddr < LIBRARY_END && end > LIBRARY_START)	// in the libraries' area
 			|| !map_user_pages(segment.vaddr, end, execute_flags(segment))) {
 			return false;
@@ -448,6 +449,48 @@ QOS_CALL std::uintptr_t grow_heap(const std::uint32_t pages)
 	}
 	program->heap_end = static_cast<std::uintptr_t>(end);
 	return start;
+}
+
+QOS_CALL std::uintptr_t allocate_thread_stack(const std::uint32_t size)
+{
+	auto *program = running_here();
+	if (program == nullptr || size == 0 || size > MAX_THREAD_STACK) {
+		return 0;
+	}
+	std::uint32_t slot = 0;
+	while (slot < THREAD_STACK_SLOTS && (program->thread_stacks & (std::uint64_t{1} << slot)) != 0) {
+		++slot;
+	}
+	if (slot == THREAD_STACK_SLOTS) {
+		return 0;
+	}
+	const auto top = THREAD_STACKS_START + (slot + 1) * THREAD_STACK_SLOT;
+	const auto bottom = top - ((size + paging::PAGE_SIZE - 1) & ~(paging::PAGE_SIZE - 1));
+	std::uint32_t missing = 0;	// refused before taking any, as grow_heap does
+	for (auto page = bottom; page < top; page += paging::PAGE_SIZE) {
+		std::uintptr_t existing;
+		missing += paging::translate(page, existing) ? 0 : 1;
+	}
+	if (missing > frames::free_count() || !map_user_pages(bottom, top, paging::NO_EXECUTE)) {
+		return 0;	// what was mapped stays in the slot, for the next stack there
+	}
+	program->thread_stacks |= std::uint64_t{1} << slot;
+	return top;
+}
+
+QOS_CALL bool release_thread_stack(const std::uintptr_t top)
+{
+	auto *program = running_here();
+	if (program == nullptr || top <= THREAD_STACKS_START || top > THREAD_STACKS_END
+		|| (top - THREAD_STACKS_START) % THREAD_STACK_SLOT != 0) {
+		return false;
+	}
+	const auto bit = std::uint64_t{1} << ((top - THREAD_STACKS_START) / THREAD_STACK_SLOT - 1);
+	if ((program->thread_stacks & bit) == 0) {
+		return false;
+	}
+	program->thread_stacks &= ~bit;
+	return true;
 }
 
 QOS_CALL void end(const Program &program, const std::uint32_t exit_code)

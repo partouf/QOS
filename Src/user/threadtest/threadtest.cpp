@@ -131,6 +131,32 @@ void faults(std::uintptr_t)
 	*reinterpret_cast<volatile std::uint32_t *>(std::uintptr_t{0}) = 1;
 }
 
+// Fills 48KB of its stack: fits a 64KB stack
+void fills_stack(std::uintptr_t)
+{
+	volatile char buffer[48 * 1024];
+	for (std::uint32_t i = 0; i < sizeof(buffer); i += 512) {
+		buffer[i] = static_cast<char>(i / 512);
+	}
+	threads::exit(buffer[512] == 1 && buffer[47 * 1024] == 94 ? 0 : 1);
+}
+
+// Recurses without end: runs off its stack into the page below
+std::uint32_t recurse(const std::uint32_t depth)
+{
+	volatile char frame[256];
+	frame[0] = static_cast<char>(depth);
+	if (depth == 0xFFFFFFFF) {	// never: 4MB of stack end long before
+		return 0;
+	}
+	return recurse(depth + 1) + frame[0];
+}
+
+void overflows(std::uintptr_t)
+{
+	threads::exit(recurse(0));
+}
+
 void yields_forever(std::uintptr_t)
 {
 	for (;;) {
@@ -188,6 +214,38 @@ int main()
 	// a fault ends only the thread: 128 + SIGSEGV
 	const auto faulting = t::start(t::faults, 0, threads::Work::LIGHT, threads::SharedMemory::RARELY, threads::IfUnmet::START_ANYWAY);
 	t::check("a fault ends the thread with 139", faulting != threads::FAILED && t::join(faulting) == 139);
+
+	// stacks from the kernel: an unmapped page below each one
+	t::check("a stack of 0 bytes refused", threads::allocate_stack(0) == 0);
+	t::check("a stack over MAX_STACK refused", threads::allocate_stack(threads::MAX_STACK + 1) == 0);
+	const auto roomy = threads::allocate_stack(65536);
+	t::check("a 64KB stack", roomy != 0 && roomy % 16 == 0);
+	const auto filling = t::start(t::fills_stack, 0, threads::Work::LIGHT, threads::SharedMemory::RARELY,
+		threads::IfUnmet::START_ANYWAY, roomy);
+	t::check("48KB used of it", filling != threads::FAILED && t::join(filling) == 0);
+	const auto small = threads::allocate_stack(16384);
+	const auto overflowing = t::start(t::overflows, 0, threads::Work::LIGHT, threads::SharedMemory::RARELY,
+		threads::IfUnmet::START_ANYWAY, small);
+	t::check("an overflow faults: 139", small != 0 && overflowing != threads::FAILED && t::join(overflowing) == 139);
+	t::check("a stack given back", threads::release_stack(small));
+	t::check("not twice", !threads::release_stack(small));
+	t::check("not one that isn't a stack's top", !threads::release_stack(roomy - 16));
+	t::check("its slot taken again", threads::allocate_stack(4096) == small);
+	std::uint32_t allocated = 2;	// roomy and small's slot
+	std::uintptr_t tops[threads::MAX_STACKS] = {roomy, small};
+	while (allocated < threads::MAX_STACKS) {
+		tops[allocated] = threads::allocate_stack(4096);
+		if (tops[allocated] == 0) {
+			break;
+		}
+		++allocated;
+	}
+	t::check("MAX_STACKS of them, no more", allocated == threads::MAX_STACKS && threads::allocate_stack(4096) == 0);
+	std::uint32_t released = 0;
+	for (std::uint32_t i = 0; i < allocated; ++i) {
+		released += threads::release_stack(tops[i]) ? 1 : 0;
+	}
+	t::check("all given back", released == threads::MAX_STACKS);
 
 	// refused
 	t::check("unaligned stack refused", t::start(t::count, 0, threads::Work::LIGHT, threads::SharedMemory::RARELY, threads::IfUnmet::START_ANYWAY,

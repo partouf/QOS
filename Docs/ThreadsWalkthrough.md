@@ -17,17 +17,18 @@ function names are the stable part.
 | `exit(value)` | ends the calling thread (a returning thread function comes here with 0) | the caller's core |
 | `join(thread, exit_value)` | waits for a thread to end, its exit value, frees its slot | the caller's core, waiting without using it |
 | `self()` | the calling thread's id, `MAIN` (0) in the first thread | the caller's core |
+| `allocate_stack(size)`, `release_stack(top)` | a stack in a 4MB slot of the program's thread stack area, never-mapped pages below it (an overflow faults), and the slot given back (its pages kept for the next stack: `Kernel.md`, "Thread stacks") | the boot processor (it maps the pages) |
 
 ```cpp
 void work(std::uintptr_t argument) { ... }	// returning ends the thread with 0
-alignas(16) char stack[16384];
-const auto thread = threads::start(reinterpret_cast<std::uintptr_t>(&work), 0,
-	reinterpret_cast<std::uintptr_t>(stack + sizeof(stack)),
+const auto stack_top = threads::allocate_stack(65536);	// 0: none
+const auto thread = threads::start(reinterpret_cast<std::uintptr_t>(&work), 0, stack_top,
 	static_cast<std::uint32_t>(threads::Work::HEAVY),
 	static_cast<std::uint32_t>(threads::SharedMemory::RARELY),
 	static_cast<std::uint32_t>(threads::IfUnmet::WAIT));
 std::uint32_t exit_value;
 threads::join(thread, std::span<char>{reinterpret_cast<char *>(&exit_value), sizeof(exit_value)});
+threads::release_stack(stack_top);	// the thread has left it
 ```
 
 ## Where the code lives
@@ -511,7 +512,7 @@ flowchart TB
     end
     PICO["picolibc<br/>malloc, atexit, environment, FILE"]
     EM["runtime emutls.cpp<br/>thread_local for clang builds<br/>(pthread keys, weakly)"]
-    MOD["QKernel module threads<br/>start, exit, join, try_join,<br/>wait_while, wake_waiting"]
+    MOD["QKernel module threads<br/>start, exit, join, try_join,<br/>wait_while, wake_waiting,<br/>allocate_stack, release_stack"]
     APP --> TH
     APP --> PICO
     APP --> EM
@@ -655,6 +656,7 @@ main thread is then a task on the shared core). It checks:
 | joining itself and `MAIN` refused | `join`'s checks |
 | a thread on a shared core starts one beside it and joins it | `BLOCKED` while the other runs on the same core ("no room" when the core is full, as from `sh`) |
 | a fault gives 139 | `end_faulting` ending only the thread |
+| kernel stacks: 0 bytes and over `MAX_STACK` refused, 48KB used of a 64KB one, an endless recursion on a 16KB one faults (139), released once and not twice, its slot taken again, `MAX_STACKS` and no more, all given back | `allocate_stack`, the never-mapped pages below a stack, `release_stack` |
 | unaligned stack, stack outside the program, bad `Work` refused | `place_and_start`'s and the export's checks |
 | `HEAVY` + `OFTEN` + `FAIL`: reported, not checked | placement near the caller |
 | a thread yielding forever and one spinning in ring 3 at the end | `end_all`, `END_VECTOR`: "exited" must appear |
