@@ -29,6 +29,11 @@ QOS_CALL Seeded init();
 // out filled with random bytes; false if never seeded
 QOS_CALL bool fill(std::span<char> out);
 
+// A random number in [0, bound) (the bias of a 32-bit multiply: under
+// bound / 2^32); 0 if never seeded or bound is 0. For placing memory at
+// random (qos/kernel/program.h, linker.cpp)
+QOS_CALL std::uint32_t below(std::uint32_t bound);
+
 // Register fill as QKernel's module randomness (randomness_module.cpp)
 QOS_CALL bool register_exports();
 

@@ -119,4 +119,13 @@ QOS_CALL bool fill(const std::span<char> out)
 	return true;
 }
 
+QOS_CALL std::uint32_t below(const std::uint32_t bound)
+{
+	std::uint32_t value = 0;
+	if (bound == 0 || !fill(std::span<char>{reinterpret_cast<char *>(&value), sizeof(value)})) {
+		return 0;
+	}
+	return static_cast<std::uint32_t>((std::uint64_t{value} * bound) >> 32);
+}
+
 } // namespace qos::randomness

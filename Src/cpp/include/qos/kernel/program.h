@@ -61,6 +61,14 @@ constexpr std::uint32_t STACK_PAGES = limits::DEFAULTS.stack.current / paging::P
 // segments may not lie in it.
 constexpr std::uintptr_t HEAP_START = 0x10000000;
 constexpr std::uintptr_t HEAP_END = 0xC0000000;
+// Address space layout randomisation (load()): the heap starts up to
+// HEAP_SHIFT_PAGES (256MB) above HEAP_START, the stack ends up to
+// STACK_SHIFT_PAGES below STACK_TOP (the room RLIMIT_STACK's maximum
+// leaves beside what is mapped), its first argument a random 16-byte step
+// below that; each from QKernel's generator, none without a seed
+constexpr std::uint32_t HEAP_SHIFT_PAGES = 0x10000;
+constexpr std::uint32_t STACK_SHIFT_PAGES =
+	(limits::DEFAULTS.stack.maximum - limits::DEFAULTS.stack.current) / paging::PAGE_SIZE;
 
 // The stacks of the program's threads (allocate_thread_stack): a slot of
 // THREAD_STACK_SLOT bytes each, the stack at the top of its slot, the rest
@@ -113,7 +121,7 @@ struct Program {
 	paging::Space space;
 	std::uintptr_t entry;
 	std::uintptr_t stack_top;
-	std::uintptr_t heap_end;	// the heap is [HEAP_START, heap_end)
+	std::uintptr_t heap_end;	// the heap is [heap_start, heap_end)
 	std::uint32_t number;	// its number: 1, 2, ... in load order, never reused
 	std::uint32_t group = 0;	// the group it runs in (::programs::GROUP_...): set by the starter
 	std::uint32_t parent = 0;	// the program that started it (RUN), ::programs::NONE if none did
@@ -133,6 +141,7 @@ struct Program {
 	// each); a slot given back keeps its pages for the next stack (only
 	// the boot processor changes it: allocate_thread_stack)
 	std::uint64_t thread_stacks = 0;
+	std::uintptr_t heap_start = HEAP_START;	// the heap is [heap_start, heap_end): load() picks it
 };
 
 // Why load() failed, as far as it says more than "not valid"

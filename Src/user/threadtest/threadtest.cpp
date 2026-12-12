@@ -230,9 +230,10 @@ int main()
 	t::check("a stack given back", threads::release_stack(small));
 	t::check("not twice", !threads::release_stack(small));
 	t::check("not one that isn't a stack's top", !threads::release_stack(roomy - 16));
-	t::check("its slot taken again", threads::allocate_stack(4096) == small);
-	std::uint32_t allocated = 2;	// roomy and small's slot
-	std::uintptr_t tops[threads::MAX_STACKS] = {roomy, small};
+	const auto again = threads::allocate_stack(4096);
+	t::check("another in its place", again != 0 && again != roomy);	// a free slot at random
+	std::uint32_t allocated = 2;
+	std::uintptr_t tops[threads::MAX_STACKS] = {roomy, again};
 	while (allocated < threads::MAX_STACKS) {
 		tops[allocated] = threads::allocate_stack(4096);
 		if (tops[allocated] == 0) {

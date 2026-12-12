@@ -2,6 +2,7 @@
 #include "qos/kernel/linker.h"
 #include "qos/kernel/frames.h"
 #include "qos/kernel/paging.h"
+#include "qos/kernel/randomness.h"
 #include "qos/kernel/symbols.h"
 #include "qos/memory.h"
 #include "qos/spinlock.h"
@@ -21,6 +22,10 @@ constexpr std::uint32_t MAX_NEEDED = 16;	// DT_NEEDED names of one object
 constexpr std::uint32_t MAX_RANGES = 8;	// PT_LOADs of one object
 constexpr std::uint32_t MAX_PATH = 64;
 constexpr std::uint32_t MAX_PLACES = 32;	// library paths that have a place
+constexpr std::uint32_t FIRST_SHIFT_PAGES = 0x4000;	// 64MB
+constexpr std::uint32_t GAP_PAGES = 0x100;	// 1MB
+static_assert(MAX_PLACES * linker::MAX_LIBRARY_PAGES * paging::PAGE_SIZE + (FIRST_SHIFT_PAGES + MAX_PLACES * GAP_PAGES)
+	* std::uint64_t{paging::PAGE_SIZE} <= program::LIBRARY_END - program::LIBRARY_START);
 constexpr std::uintptr_t PAGE_MASK = paging::PAGE_SIZE - 1;
 constexpr std::uintptr_t TEMPLATE = 1;	// in a snapshot entry: a writable page's contents
 
@@ -55,7 +60,7 @@ struct Place {
 SpinLock places_lock;	// places[], place_count, next_base; held only for short updates
 Place places[MAX_PLACES];
 std::uint32_t place_count;
-std::uintptr_t next_base = program::LIBRARY_START;
+std::uintptr_t next_base = 0;	// 0: no library placed since boot
 std::uintptr_t snapshots[MAX_PLACES][MAX_LIBRARY_PAGES];
 
 enum class Claim { RESIDENT, MAKE, FAILED };
@@ -102,11 +107,18 @@ Claim claim_place(const std::string_view path, std::uint32_t &index)
 // false if the area is full, or the library grew since it got its address
 bool assign_address(const std::uint32_t index, const std::uint64_t size)
 {
+	// at random, once per boot (address space layout randomisation: every
+	// program shares a library's pages at its one address): the first up
+	// to FIRST_SHIFT_PAGES above LIBRARY_START, each up to GAP_PAGES after
+	// the last one. Drawn before the lock (the generator may reseed).
+	const auto first_shift = randomness::below(FIRST_SHIFT_PAGES + 1) * paging::PAGE_SIZE;
+	const auto gap = randomness::below(GAP_PAGES + 1) * paging::PAGE_SIZE;
 	const SpinLock::Hold hold{places_lock};
 	auto &place = places[index];
 	if (place.size != 0) {
 		return size <= place.size;
 	}
+	next_base = next_base == 0 ? program::LIBRARY_START + first_shift : next_base + gap;
 	if (next_base + size > program::LIBRARY_END) {
 		return false;
 	}

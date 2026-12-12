@@ -73,14 +73,14 @@ std::uint64_t arguments_size(const std::string_view name, const std::span<const 
 		+ sizeof(qos::arguments::Block) + 8;
 }
 
-// Write name, arguments and libraries below STACK_TOP (layout:
-// qos/abi/arguments.h); stack_top becomes the program's initial ESP. The
+// Write name, arguments and libraries below stack_top (16-byte aligned;
+// layout: qos/abi/arguments.h); stack_top becomes the program's initial ESP. The
 // stack is mapped and the program's space active; arguments_size() was
 // checked.
 void write_arguments(const std::string_view name, const std::span<const std::string_view> arguments,
 	const std::uint32_t parent, const std::uint32_t group, const linker::Linked &linked, std::uintptr_t &stack_top)
 {
-	std::uintptr_t at = STACK_TOP;
+	std::uintptr_t at = stack_top;
 	const auto put = [&at](const std::string_view text) {
 		at -= text.size() + 1;
 		memcpy(reinterpret_cast<void *>(at), text.data(), text.size());
@@ -119,7 +119,8 @@ void write_arguments(const std::string_view name, const std::span<const std::str
 
 // Everything except creating the space; runs with the program's space active
 bool load_into(const Files &files, const std::string_view path, const std::uint32_t size,
-	const elf::ProgramHeader *headers, const elf::Header &header, linker::Linked &linked, Failure &failure)
+	const elf::ProgramHeader *headers, const elf::Header &header, const std::uintptr_t stack_end,
+	linker::Linked &linked, Failure &failure)
 {
 	for (std::uint32_t i = 0; i < header.phnum; ++i) {
 		const auto &segment = headers[i];
@@ -159,7 +160,7 @@ bool load_into(const Files &files, const std::string_view path, const std::uint3
 	}
 
 	// after the segments: one that covers TRAMPOLINES makes this fail
-	return map_user_pages(STACK_TOP - STACK_PAGES * paging::PAGE_SIZE, STACK_TOP, paging::NO_EXECUTE)
+	return map_user_pages(stack_end - STACK_PAGES * paging::PAGE_SIZE, stack_end, paging::NO_EXECUTE)
 		&& symbols::map_trampolines();
 }
 
@@ -274,10 +275,16 @@ QOS_CALL bool load(const Files &files, const std::string_view path, const std::s
 	}
 	const auto previous = paging::active_space();
 	paging::activate(space);
-	std::uintptr_t stack_top = STACK_TOP;
+	// at random (address space layout randomisation; all at STACK_TOP and
+	// HEAP_START if the generator was never seeded): the stack's end, whole
+	// pages down within its room (RLIMIT_STACK's maximum less what is
+	// mapped), the first argument 16-byte steps below that, the heap's start
+	const auto stack_end = STACK_TOP - randomness::below(STACK_SHIFT_PAGES + 1) * paging::PAGE_SIZE;
+	std::uintptr_t stack_top = stack_end - randomness::below(paging::PAGE_SIZE / 16) * 16;
+	const auto heap_start = HEAP_START + randomness::below(HEAP_SHIFT_PAGES + 1) * paging::PAGE_SIZE;
 	linker::Linked linked;
 	linked.count = 0;	// set by link(): what the program holds
-	bool loaded = load_into(files, path, size, headers, header, linked, failure);
+	bool loaded = load_into(files, path, size, headers, header, stack_end, linked, failure);
 	if (loaded && arguments_size(path, arguments, linked.count) > qos::arguments::MAX_BYTES) {
 		failure.arguments_too_big = true;
 		loaded = false;
@@ -292,7 +299,8 @@ QOS_CALL bool load(const Files &files, const std::string_view path, const std::s
 		return false;
 	}
 
-	program = Program{space, header.entry, stack_top, HEAP_START, ++last_number};
+	program = Program{space, header.entry, stack_top, heap_start, ++last_number};
+	program.heap_start = heap_start;
 	program.parent = parent;
 	program.group = group;
 	program.library_count = linked.count;
@@ -433,7 +441,7 @@ QOS_CALL std::uintptr_t grow_heap(const std::uint32_t pages)
 		const SpinLock::Hold hold{running_lock};	// another processor may set it
 		data_limit = program->limits.data.current;
 	}
-	if (end > HEAP_END || end - HEAP_START > data_limit) {
+	if (end > HEAP_END || end - program->heap_start > data_limit) {
 		return 0;
 	}
 	for (std::uintptr_t page = start; page < end; page += paging::PAGE_SIZE) {
@@ -457,12 +465,18 @@ QOS_CALL std::uintptr_t allocate_thread_stack(const std::uint32_t size)
 	if (program == nullptr || size == 0 || size > MAX_THREAD_STACK) {
 		return 0;
 	}
-	std::uint32_t slot = 0;
-	while (slot < THREAD_STACK_SLOTS && (program->thread_stacks & (std::uint64_t{1} << slot)) != 0) {
-		++slot;
+	// a free slot at random (address space layout randomisation)
+	std::uint32_t free_slots = 0;	// (std::popcount needs libgcc's __popcountdi2)
+	for (std::uint32_t slot = 0; slot < THREAD_STACK_SLOTS; ++slot) {
+		free_slots += (program->thread_stacks & (std::uint64_t{1} << slot)) == 0 ? 1 : 0;
 	}
-	if (slot == THREAD_STACK_SLOTS) {
+	if (free_slots == 0) {
 		return 0;
+	}
+	auto skip = randomness::below(free_slots);
+	std::uint32_t slot = 0;
+	while ((program->thread_stacks & (std::uint64_t{1} << slot)) != 0 || skip-- != 0) {
+		++slot;
 	}
 	const auto top = THREAD_STACKS_START + (slot + 1) * THREAD_STACK_SLOT;
 	const auto bottom = top - ((size + paging::PAGE_SIZE - 1) & ~(paging::PAGE_SIZE - 1));
