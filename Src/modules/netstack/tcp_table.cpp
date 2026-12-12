@@ -456,13 +456,14 @@ std::expected<std::optional<ConnectionInfo>, TcpError> TcpTable::accept(const Li
 std::expected<ConnectionInfo, TcpError> TcpTable::connect(const ConnectRequest &request, const std::uint32_t now)
 {
 	auto local = tcp::Endpoint{request.path.source, request.local_port};
+	const auto start = local.port == tcp::Port{0} ? port_allocator::random_start() : 0;
 	std::uint32_t index = 0;
 	{
 		const qos::SpinLock::Hold hold{lock_};
 		if (local.port == tcp::Port{0}) {
-			local.port = tcp::Port{free_ports_.next([&](const std::uint16_t port) {
+			local.port = tcp::Port{port_allocator::next([&](const std::uint16_t port) {
 				return is_port_taken_held(local.address, tcp::Port{port});
-			}, slot_count_ + MAX_LISTENERS + 1)};
+			}, slot_count_ + MAX_LISTENERS + 1, start)};
 			if (local.port == tcp::Port{0}) {
 				return std::unexpected(TcpError::NO_ROOM);
 			}

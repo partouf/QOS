@@ -106,8 +106,8 @@ O_NONBLOCK, SO_RCVTIMEO/SO_SNDTIMEO, a pending error (SO_ERROR)
 | ended stream | `shutdown(SHUT_RDWR)` | the stream closed: reads give 0, writes `EPIPE` |
 
 **Free ports are libposix's choice** (49152 and up, starting at a random
-one from `getentropy`, the next one tried if `netsockets` refuses, 64
-tries), so a socket's port is always known for `getsockname` without
+one from `getentropy` for each socket, as RFC 6056's algorithm 1, the next
+one tried if `netsockets` refuses, 64 tries), so a socket's port is always known for `getsockname` without
 asking the stack; a stream's local endpoint comes with it (`StreamInfo`).
 The cost: a refused open doesn't say why, so a `bind` to a port that is
 taken and one to an address that isn't this host's both give

@@ -6,7 +6,8 @@
 # libcpptrace.a and its headers. Needs the ports libstdcxx (exceptions)
 # and libbacktrace first.
 #
-# Built for QOS as for Linux (gcc predefines __linux): the stack is walked
+# Built for QOS as for Linux (-D__linux: QOS's compiler doesn't predefine
+# it, and cpptrace knows no other ELF system): the stack is walked
 # with libgcc's _Unwind_Backtrace (the port libstdcxx's libgcc_eh.a), names
 # are demangled with __cxa_demangle, and functions, files and lines come
 # from libbacktrace, which reads the program's DWARF debug information
@@ -34,7 +35,7 @@ port_build_custom() {
 	"${CMAKE:-cmake}" -S "$PORT_SOURCE_DIR" -B . -G Ninja -DCMAKE_TOOLCHAIN_FILE="$QOS_ROOT/cmake/qos-toolchain.cmake" \
 		-DCMAKE_BUILD_TYPE=Release \
 		-DCMAKE_INSTALL_PREFIX="$PORT_PREFIX" \
-		-DCMAKE_CXX_FLAGS_RELEASE="-DNDEBUG -fexceptions -frtti -isystem $QOS_ROOT/ports/cpptrace/include" \
+		-DCMAKE_CXX_FLAGS_RELEASE="-DNDEBUG -D__linux -fexceptions -frtti -isystem $QOS_ROOT/ports/cpptrace/include" \
 		-DBUILD_SHARED_LIBS=OFF -DCPPTRACE_POSITION_INDEPENDENT_CODE=OFF -DCPPTRACE_DISABLE_CXX_20_MODULES=ON \
 		-DCPPTRACE_UNWIND_WITH_UNWIND=ON -DCPPTRACE_GET_SYMBOLS_WITH_LIBBACKTRACE=ON \
 		-DCPPTRACE_DEMANGLE_WITH_CXXABI=ON \

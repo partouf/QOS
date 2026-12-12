@@ -23,7 +23,7 @@
 //   deliver: a received IPv4 packet, as a UDP datagram to its binding, as a
 //     TCP segment to the TCP table (receiving never sends)
 //   ports: the bindings (local address or any, port, maybe a remote) and
-//     what each received; port_allocator.h: free ports
+//     what each received; port_allocator: free ports, from a random start
 //   tcp_table: TCP's slots, listeners, resets to send, timers, owners
 //   polling: step(), the stack's work: drain the devices, TCP's timers and
 //     output; every waiting loop calls it

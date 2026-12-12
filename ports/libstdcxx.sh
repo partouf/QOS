@@ -47,7 +47,7 @@ del_op.o del_opa.o del_opant.o del_opnt.o del_ops.o del_opsa.o del_opv.o del_opv
 del_opvs.o del_opvsa.o new_handler.o functexcept.o $QOS_FILESYSTEM_MEMBERS"
 
 PROGRAM_FLAGS="-m32 -march=i686 -Os -mpreferred-stack-boundary=2 -fno-asynchronous-unwind-tables -fno-pic \
--fno-stack-protector -fcf-protection=none -ffunction-sections -fdata-sections"
+-fstack-protector-strong -mstack-protector-guard=global -fcf-protection=none -ffunction-sections -fdata-sections"
 
 # configure_libstdcxx FLAGS OPTION...: configure libstdc++ in the current
 # directory, for QOS, compiled with FLAGS
@@ -89,6 +89,11 @@ build_unwinder() {
 }
 
 port_build_custom() {
+	# make doesn't see changed flags: configured and compiled anew then
+	if [ "$(cat flags 2> /dev/null)" != "$PROGRAM_FLAGS" ]; then
+		rm -rf plain exceptions unwind
+		printf '%s' "$PROGRAM_FLAGS" > flags
+	fi
 	mkdir -p "$PORT_PREFIX/lib" plain exceptions \
 		&& ( cd plain && configure_libstdcxx "$PROGRAM_FLAGS -fno-exceptions -fno-rtti" --disable-libstdcxx-verbose \
 			&& make -j"$JOBS" && cp src/.libs/libstdc++.a "$PORT_PREFIX/lib/" \

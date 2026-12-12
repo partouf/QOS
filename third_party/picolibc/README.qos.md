@@ -6,7 +6,16 @@ builds: its Meson build (`meson.build`, `meson_options.txt`, the three
 scripts in `scripts/` it runs), `libc/` and `libm/` with only the `x86`
 machine code, `libos/` without the Linux and semihosting parts,
 `empty-libs/`; without the CMake files, the tests, `picocrt` and the
-documentation. Nothing in it is changed.
+documentation. Changed in it:
+
+- `libc/string/strtok_r.c`: `strsep` returns the empty last field, as BSD's
+  and glibc's do (it lost a passwd line's empty shell).
+- `meson.build`: no `-fno-stack-protector` among the common options, which
+  came after the cross file's flags. QOS builds picolibc with
+  `-fstack-protector-strong -mstack-protector-guard=global` (the cross file
+  of `build_picolibc`), as it builds programs: the canary is the runtime's,
+  set by crt0 before any picolibc code runs, and so is `__stack_chk_fail`
+  (picolibc's `libc/ssp` versions stay unused).
 
 `build_picolibc` (tools/build_lib.sh) builds it with Meson into
 `Output/picolibc-build` and installs it as a sysroot,

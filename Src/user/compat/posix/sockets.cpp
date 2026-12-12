@@ -6,9 +6,10 @@
 //   netsockets handle is made by the call that settles it (bind or the
 //   first send/receive of a datagram socket, listen, connect, accept).
 // - Free ports (bind to port 0, an unbound datagram socket, a listener
-//   without a port) are chosen here, from 49152 up, so the socket's port is
-//   always known (getsockname). A stream's local endpoint comes from
-//   netsockets (StreamInfo).
+//   without a port) are chosen here, from 49152 up, from a random start
+//   for each socket, so the socket's port is always known (getsockname).
+//   A stream's local endpoint comes from netsockets (StreamInfo), its
+//   port from netstack, chosen the same way.
 // - Waiting: netsockets' calls take a timeout; O_NONBLOCK is 0 (EAGAIN),
 //   SO_RCVTIMEO/SO_SNDTIMEO theirs, else a loop of waits. A non-blocking
 //   connect connects at once (blocking) and succeeds.
@@ -121,17 +122,14 @@ std::size_t pending_bytes(const Socket &socket)
 	return socket.has_pending_datagram ? 0 : socket.pending.size() - socket.pending_offset;
 }
 
-// A port to try next for a socket without one: from FIRST_FREE_PORT up,
-// starting somewhere random
-std::uint16_t next_free_port()
+// Where the search for a free port starts, for each socket anew (RFC 6056,
+// algorithm 1): an off-path attacker can't guess a socket's port from the
+// last one
+std::uint32_t random_port_start()
 {
-	static std::uint32_t counter = 0;
-	static bool is_seeded = false;
-	if (!is_seeded) {
-		(void)getentropy(&counter, sizeof(counter));	// left 0 without entropy: still a valid start
-		is_seeded = true;
-	}
-	return static_cast<std::uint16_t>(FIRST_FREE_PORT + counter++ % (65536 - FIRST_FREE_PORT));
+	std::uint32_t start = 0;
+	(void)getentropy(&start, sizeof(start));	// left 0 without entropy: still a valid start
+	return start;
 }
 
 // open(port) with local's port, or with free ports until one works: the
@@ -142,8 +140,9 @@ std::optional<std::uint16_t> open_on_port(const netsockets::Endpoint &local, Ope
 	if (local.port != 0) {
 		return open(local.port) ? std::optional{local.port} : std::nullopt;
 	}
+	const auto start = random_port_start();
 	for (std::uint32_t i = 0; i < PORT_TRIES; ++i) {
-		const auto port = next_free_port();
+		const auto port = static_cast<std::uint16_t>(FIRST_FREE_PORT + (start + i) % (65536 - FIRST_FREE_PORT));
 		if (open(port)) {
 			return port;
 		}

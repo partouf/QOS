@@ -51,11 +51,11 @@ bool Ports::is_taken(const std::optional<ipv4::Address> address, const udp::Port
 	return false;
 }
 
-udp::Port Ports::free_port(const std::optional<ipv4::Address> address)
+udp::Port Ports::free_port(const std::optional<ipv4::Address> address, const std::uint32_t start) const
 {
 	// at most CAPACITY bindings: one of the next CAPACITY + 1 ports is free
-	return udp::Port{free_ports_.next([&](const std::uint16_t port) { return is_taken(address, udp::Port{port}); },
-		CAPACITY + 1)};
+	return udp::Port{port_allocator::next([&](const std::uint16_t port) { return is_taken(address, udp::Port{port}); },
+		CAPACITY + 1, start)};
 }
 
 std::optional<Binding> Ports::bind(const std::optional<ipv4::Address> local_address, const udp::Port local_port,
@@ -66,6 +66,7 @@ std::optional<Binding> Ports::bind(const std::optional<ipv4::Address> local_addr
 	if (ring == nullptr) {
 		return std::nullopt;
 	}
+	const auto start = local_port == udp::Port{0} ? port_allocator::random_start() : 0;
 	{
 		const qos::SpinLock::Hold hold{lock_};
 		if (local_port == udp::Port{0} || !is_taken(local_address, local_port)) {
@@ -74,7 +75,7 @@ std::optional<Binding> Ports::bind(const std::optional<ipv4::Address> local_addr
 				if (entry.is_bound) {
 					continue;
 				}
-				const auto port = local_port != udp::Port{0} ? local_port : free_port(local_address);
+				const auto port = local_port != udp::Port{0} ? local_port : free_port(local_address, start);
 				if (port == udp::Port{0}) {
 					break;
 				}

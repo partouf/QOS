@@ -92,10 +92,9 @@ private:
 	Entry *entry_of(Binding binding);
 	const Entry *entry_of(Binding binding) const;
 	bool is_taken(std::optional<ipv4::Address> address, udp::Port port) const;
-	udp::Port free_port(std::optional<ipv4::Address> address);
+	udp::Port free_port(std::optional<ipv4::Address> address, std::uint32_t start) const;
 
 	Entry entries_[CAPACITY]{};
-	PortAllocator free_ports_;
 	mutable qos::SpinLock lock_;
 };
 

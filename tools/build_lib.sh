@@ -378,7 +378,7 @@ build_picolibc() {
 	cat > Output/picolibc-cross.txt <<CROSS
 [binaries]
 c = ['${CXX%g++}gcc', '-m32', '-march=i686', '-mpreferred-stack-boundary=2', '-fno-asynchronous-unwind-tables',
-	'-fno-pic', '-fno-stack-protector', '-fcf-protection=none', '-fno-ident', '--param=min-pagesize=0', '-nostdlib']
+	'-fno-pic', '-fstack-protector-strong', '-mstack-protector-guard=global', '-fcf-protection=none', '-fno-ident', '--param=min-pagesize=0', '-nostdlib']
 ar = '$AR'
 strip = 'strip'
 

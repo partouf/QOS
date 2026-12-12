@@ -54,7 +54,7 @@ EOF
 		"$source/backtrace-supported.h.in" > backtrace-supported.h
 	objects=""
 	for name in $LIBBACKTRACE_SOURCES; do
-		"$QOS_GCC" -m32 -march=i686 -Os -mpreferred-stack-boundary=2 -fno-pic -fno-stack-protector \
+		"$QOS_GCC" -m32 -march=i686 -Os -mpreferred-stack-boundary=2 -fno-pic -fstack-protector-strong -mstack-protector-guard=global \
 			-fcf-protection=none -ffunction-sections -fdata-sections -funwind-tables --sysroot="$QOS_SYSROOT" \
 			-I. -I"$source" -I"$PORT_SOURCE_DIR/include" \
 			-I"$QOS_ROOT/Src/user/runtime/include" -I"$QOS_ROOT/Src/user/compat/posix/include" \

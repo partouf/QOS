@@ -372,7 +372,7 @@ common_options = [
   '-fsignaling-nans',
   '-fstrict-flex-arrays=3',
   '-fno-builtin-copysignl',
-  '-fno-stack-protector',
+  # QOS: no '-fno-stack-protector' (the cross file turns it on; README.qos.md)
   '-Wthread-safety',
 ]
 

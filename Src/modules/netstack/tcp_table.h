@@ -217,7 +217,6 @@ private:
 	std::array<PendingReset, MAX_PENDING_RESETS> resets_{};
 	std::uint32_t reset_count_ = 0;
 	std::optional<std::uint32_t> earliest_deadline_;
-	PortAllocator free_ports_;
 	qos::SpinLock lock_;
 };
 
