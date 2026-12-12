@@ -35,6 +35,14 @@
 //                clock or a pointer outside the caller's memory
 //                (qos/kernel/clock.h; the C library's gettimeofday,
 //                clock_gettime)
+//   SET_CLOCK    EBX = pointer to a std::int64_t, nanoseconds since
+//                1970-01-01 UTC -> EAX = 0: the UTC clock is set to it (a
+//                step; the monotonic clock doesn't move) and so is the RTC,
+//                RTC_NOT_SET: the clock is set but the RTC couldn't take
+//                it, NOT_ALLOWED for a program of a group above
+//                programs::GROUP_DAEMONS, ERROR for a negative time or a
+//                pointer outside the caller's memory (the C library's
+//                clock_settime, settimeofday)
 //   PROGRAM      -> EAX = the calling program's number (1, 2, ...; never
 //                reused: qos/modules/programs.h), the C library's getpid
 //   YIELD        EBX = microseconds -> EAX = 0. With 0: give the core to
@@ -126,6 +134,7 @@ enum Number : std::uint32_t {
 	RUN = 14,
 	STATUS = 15,
 	END = 16,
+	SET_CLOCK = 17,
 
 	DEBUG_FIRST = 0xDEB00000,	// debug calls from here on
 	DEBUG_PRINT = DEBUG_FIRST,
@@ -137,6 +146,10 @@ constexpr std::uint32_t ERROR = 0xFFFFFFFF;	// -1
 // CLOCK's clocks
 constexpr std::uint32_t UTC_CLOCK = 0;
 constexpr std::uint32_t MONOTONIC_CLOCK = 1;
+
+// SET_CLOCK's answers besides 0 and ERROR
+constexpr std::uint32_t RTC_NOT_SET = 1;
+constexpr std::uint32_t NOT_ALLOWED = 2;
 
 // Stack frame built by SYSCALL_ENTRY and the CPU, lowest address first
 struct Frame {

@@ -409,6 +409,8 @@ CROSS
 #                      open, read, write, sbrk, _exit, ...)
 #   Output/libqosrt.a  the runtime (Src/user/runtime: crt0 with _start,
 #                      operator new, streams, ...)
+#   Output/libssp_nonshared.a the stack protector's __stack_chk_fail_local,
+#                      linked into every shared library (Src/user/compat/ssp)
 #   Output/libpthread.a POSIX threads (Src/user/compat/pthread), a library
 #                      of its own: only programs that start threads link it
 #                      (-lpthread, -pthread, CMake's Threads::Threads)
@@ -426,12 +428,14 @@ build_program_libraries() {
 		third_party/libstdc++ Output/picolibc/usr/lib/libc.a Output/toolchain/qos.specs \
 		-newer Output/libqosrt.a -print -quit)" ] && [ -f Output/libpthread.a ] \
 		&& [ -z "$(find Src/user/compat Src/cpp/include Output/picolibc/usr/lib/libc.a Output/toolchain/qos.specs \
-		-newer Output/libpthread.a -print -quit)" ]; then
+		-newer Output/libpthread.a -print -quit)" ] && [ -f Output/libssp_nonshared.a ] \
+		&& [ -z "$(find Src/user/compat/ssp Output/toolchain/qos.specs -newer Output/libssp_nonshared.a -print -quit)" ]; then
 		return
 	fi
 	static_library posix Src/user/compat/posix/*.cpp
 	static_library qosrt Src/user/runtime/*.cpp
 	static_library pthread Src/user/compat/pthread/*.cpp
+	CXXFLAGS="$CXXFLAGS -fPIC" static_library ssp_nonshared Src/user/compat/ssp/*.cpp
 	POSIX_LIBRARY_REBUILD=""
 }
 
@@ -459,7 +463,10 @@ static_library() {
 		# them or not, which C++ code may not (and LTO would compare the two
 		# forms of main)
 		start_file=""
-		[ "$(basename "$src")" = crt0.cpp ] && start_file="-fno-lto"
+		# (and the stack protector's failure, called from code made after LTO)
+		case "$(basename "$src")" in
+		crt0.cpp | stack_protector.cpp) start_file="-fno-lto" ;;
+		esac
 		# shellcheck disable=SC2086
 		"$QOS_PROGRAM_CXX" -c -Os $QOS_WARNINGS $start_file $CXXFLAGS "$src" -o "$obj"
 		# shellcheck disable=SC2086
@@ -520,15 +527,16 @@ build_program() {
 # volume, the one that is flashed. To add one: its name here, then
 # ./build.sh NAME (QKernel reads programs from the disk through the module
 # fs). bin holds 25 files at most (with the ports' lua and minigzip).
-PROGRAMS="ls motd echo lsmod cat lsacpi lspci ifconfig logger nettermd partitions temperature probed tasklist ftasklist hashsum df sh sshd smartctl lscpu"
+PROGRAMS="ls motd echo lsmod cat lsacpi lspci ifconfig logger nettermd partitions temperature probed tasklist ftasklist hashsum df sh sshd smartctl lscpu ntpdate"
 # The test programs: built as the others, but never on the QOS volume:
 # tools/make_test_disk.sh puts them into test/ on the FAT32 data partition
 # of a test disk (Output/test.img), where programs find them as
 # data/test/NAME. To add one: its name here, then ./build.sh NAME.
 TEST_PROGRAMS="hello evtest fstest heaptest fattest stdiotest rlimtest tcptest socktest perftest yieldtest keytest jsontest exctest tracetest tmptest proctest devtest ssltest runtest grouptest envtest primes udpsend udpecho threadtest pthreadtest cctest typing"
-# The programs of PROGRAMS that are daemons, started at boot (mods/startup):
-# in sbin/, out of sh's PATH (/bin)
-DAEMON_PROGRAMS="probed nettermd sshd"
+# The programs of PROGRAMS in sbin/, out of sh's PATH (/bin): the daemons,
+# started at boot (mods/startup), and ntpdate (setting the clock needs
+# group 2 or lower: run it from probed)
+DAEMON_PROGRAMS="probed nettermd sshd ntpdate"
 # program_file NAME: its file (bin/NAME on the QOS volume, a daemon
 # sbin/NAME; a test program:
 # test/NAME on the data partition)

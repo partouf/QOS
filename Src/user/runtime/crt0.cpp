@@ -98,8 +98,14 @@ void run_library_constructors(const qos::arguments::Block &block)
 extern "C" const qos::runtime::crt0::detail::Constructor __preinit_array_start[], __preinit_array_end[];
 extern "C" const qos::runtime::crt0::detail::Constructor __init_array_start[], __init_array_end[];
 
-extern "C" [[noreturn]] void _start(const qos::arguments::Block *block)
+namespace qos::runtime::stack_protector {
+void start(const qos::arguments::Block &block);	// stack_protector.cpp
+}
+
+// Unprotected itself: the canary changes while it runs
+extern "C" [[noreturn, gnu::no_stack_protector]] void _start(const qos::arguments::Block *block)
 {
+	qos::runtime::stack_protector::start(*block);
 	qos::runtime::crt0::detail::argument_block = block;
 	qos::runtime::crt0::detail::userenv_group = userenv::join(block->parent);
 	qos::posix::environment::load();

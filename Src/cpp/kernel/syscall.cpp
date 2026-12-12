@@ -145,6 +145,25 @@ std::uint32_t clock_call(const std::uint32_t which, const std::uint32_t pointer)
 	return 0;
 }
 
+// clock_settime, settimeofday: the UTC clock (and the RTC) to the
+// caller's int64, for the system's groups and the daemons only
+std::uint32_t set_clock_call(const std::uint32_t pointer)
+{
+	const auto *caller = qos::program::current();
+	if (caller != nullptr && caller->group > ::programs::GROUP_DAEMONS) {
+		return qos::syscall::NOT_ALLOWED;
+	}
+	std::int64_t time;
+	if (!qos::paging::user_readable(pointer, sizeof(time))) {
+		return qos::syscall::ERROR;
+	}
+	memcpy(&time, reinterpret_cast<const void *>(pointer), sizeof(time));
+	if (time < 0) {
+		return qos::syscall::ERROR;
+	}
+	return qos::clock::set_utc(time) ? 0 : qos::syscall::RTC_NOT_SET;
+}
+
 // getpid: the calling program's number
 std::uint32_t program_call()
 {
@@ -356,6 +375,8 @@ QOS_CALL std::uint32_t carry_out(const std::uint32_t number, const std::uint32_t
 		return limits_call(ebx);
 	case CLOCK:
 		return clock_call(ebx, ecx);
+	case SET_CLOCK:
+		return set_clock_call(ebx);
 	case PROGRAM:
 		return program_call();
 	case YIELD:

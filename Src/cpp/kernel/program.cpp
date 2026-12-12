@@ -5,6 +5,7 @@
 #include "qos/kernel/elf.h"
 #include "qos/kernel/events.h"
 #include "qos/kernel/programs.h"
+#include "qos/kernel/randomness.h"
 #include "qos/kernel/frames.h"
 #include "qos/kernel/linker.h"
 #include "qos/memory.h"
@@ -14,6 +15,7 @@
 #include "qos/kernel/usermode.h"
 
 #include <cstdint>
+#include <span>
 
 // Internal to this file
 namespace qos::program::detail {
@@ -102,6 +104,9 @@ void write_arguments(const std::string_view name, const std::span<const std::str
 	block.libraries = at;
 	block.parent = parent;
 	block.group = group;
+	if (!qos::randomness::fill(std::span{reinterpret_cast<char *>(block.random), sizeof(block.random)})) {
+		memset(block.random, 0, sizeof(block.random));
+	}
 	at -= sizeof(block);
 	memcpy(reinterpret_cast<void *>(at), &block, sizeof(block));
 	const auto block_address = at;

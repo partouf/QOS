@@ -132,6 +132,42 @@ int nanosleep(const struct timespec *duration, struct timespec *remaining)
 	return 0;
 }
 
+// Setting the time: only the UTC clock (CLOCK_REALTIME), and only by the
+// system's groups and the daemons (the system call SET_CLOCK: EPERM for the
+// others); a step, the RTC set too (if it can't take the time, the clock
+// is still set)
+int clock_settime(const clockid_t which, const struct timespec *time)
+{
+	namespace detail = qos::posix::time::detail;
+	if (which != CLOCK_REALTIME || time == nullptr || time->tv_sec < 0 || time->tv_nsec < 0
+		|| time->tv_nsec >= detail::NANOSECONDS_PER_SECOND) {
+		errno = EINVAL;
+		return -1;
+	}
+	const std::int64_t nanoseconds = time->tv_sec * detail::NANOSECONDS_PER_SECOND + time->tv_nsec;
+	const auto result = qos::runtime::system_call(qos::syscall::SET_CLOCK, reinterpret_cast<std::uint32_t>(&nanoseconds));
+	if (result == qos::syscall::NOT_ALLOWED) {
+		errno = EPERM;
+		return -1;
+	}
+	if (result == qos::syscall::ERROR) {
+		errno = EINVAL;
+		return -1;
+	}
+	return 0;
+}
+
+// The time zone is ignored (POSIX: its use is unspecified; QOS keeps UTC)
+int settimeofday(const struct timeval *time, const struct timezone *)
+{
+	if (time == nullptr || time->tv_usec < 0 || time->tv_usec >= 1000000) {
+		errno = EINVAL;
+		return -1;
+	}
+	const struct timespec as_timespec{time->tv_sec, static_cast<long>(time->tv_usec) * 1000};
+	return clock_settime(CLOCK_REALTIME, &as_timespec);
+}
+
 // Interval timers: QOS delivers no timer signals (SIGALRM, SIGVTALRM,
 // SIGPROF), so none can be set; asked, every timer is off
 int getitimer(const int which, struct itimerval *value)
@@ -162,7 +198,7 @@ int usleep(const useconds_t microseconds)
 {
 	namespace detail = qos::posix::time::detail;
 	const struct timespec duration{static_cast<time_t>(microseconds / detail::MICROSECONDS_PER_SECOND),
-		static_cast<long>(microseconds % detail::MICROSECONDS_PER_SECOND) * detail::NANOSECONDS_PER_MICROSECOND};
+		static_cast<long>(microseconds % detail::MICROSECONDS_PER_SECOND * detail::NANOSECONDS_PER_MICROSECOND)};
 	return nanosleep(&duration, nullptr);
 }
 

@@ -30,7 +30,7 @@ std::uint32_t measured_khz;
 // below 2^32 (shift as large as allows that, at most 32)
 std::uint32_t multiplier;
 std::uint32_t shift;
-std::int64_t utc_at_start;	// nanoseconds since 1970 when monotonic() was 0
+std::int64_t utc_at_start;	// nanoseconds since 1970 when monotonic() was 0 (set_utc changes it: only atomically)
 bool utc_from_rtc;
 bool invariant_tsc;
 
@@ -189,7 +189,26 @@ QOS_CALL std::int64_t monotonic()
 
 QOS_CALL std::int64_t utc()
 {
-	return utc_at_start + monotonic();
+	return __atomic_load_n(&utc_at_start, __ATOMIC_ACQUIRE) + monotonic();
+}
+
+QOS_CALL bool set_utc(const std::int64_t utc_time)
+{
+	if (utc_time < 0) {
+		return false;
+	}
+	__atomic_store_n(&utc_at_start, utc_time - monotonic(), __ATOMIC_RELEASE);
+	utc_from_rtc = true;
+	std::uint32_t nanoseconds;
+	const auto seconds = divide::u64_by_u32(static_cast<std::uint64_t>(utc_time), NANOSECONDS_PER_SECOND, nanoseconds);
+	std::uint32_t second_of_day;
+	const auto days = static_cast<std::uint32_t>(divide::u64_by_u32(seconds, SECONDS_PER_DAY, second_of_day));
+	rtc::DateTime time{};
+	civil_from_days(days, time.year, time.month, time.day);
+	time.hour = second_of_day / 3600;
+	time.minute = second_of_day / 60 % 60;
+	time.second = second_of_day % 60;
+	return rtc::write(time);
 }
 
 QOS_CALL Source source()
