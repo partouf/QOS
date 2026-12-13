@@ -5,19 +5,24 @@
 # Each test prints "NAME: N checks, M failed" and exits with M.
 #
 #   tools/tests/run.sh            every test
-#   tools/tests/run.sh tcp ...    only those (netstack tcp tcp_connection telnet syslog names sockets partitions thermal key_sequences escape_sequences monocypher)
+#   tools/tests/run.sh tcp ...    only those (netstack tcp tcp_connection telnet syslog names sockets partitions thermal key_sequences escape_sequences monocypher dns)
 #
 # HOST_CXX=path for another compiler (default gcc 16.2 from
-# /opt/compiler-explorer, HOST_LIB its run-time libraries); the binaries go
-# to Output/tests.
+# /opt/compiler-explorer, HOST_CC its C compiler, HOST_LIB its run-time
+# libraries); the binaries go to Output/tests. A test's C files that aren't
+# C++ (musl's) are compiled as C first (c_sources_of).
 set -e
 cd "$(dirname "$0")/../.."
 
 HOST_CXX=${HOST_CXX:-/opt/compiler-explorer/gcc-16.2.0/bin/g++}
+HOST_CC=${HOST_CC:-/opt/compiler-explorer/gcc-16.2.0/bin/gcc}
 HOST_LIB=${HOST_LIB:-/opt/compiler-explorer/gcc-16.2.0/lib64}
 FLAGS="-std=c++26 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all"
+# third-party C as it is: the sanitizers, not our warnings
+C_FLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all"
+MUSL=third_party/musl/src/network
 NETSTACK=Src/modules/netstack
-TESTS="netstack tcp tcp_connection telnet syslog names sockets partitions thermal key_sequences escape_sequences monocypher"
+TESTS="netstack tcp tcp_connection telnet syslog names sockets partitions thermal key_sequences escape_sequences monocypher dns"
 ATA=Src/modules/ata
 
 # sources_of NAME: the test and the files it tests
@@ -40,7 +45,25 @@ sources_of() {
 	key_sequences) echo "tools/tests/key_sequences_test.cpp Src/modules/channels/key_sequences.cpp" ;;
 	escape_sequences) echo "tools/tests/escape_sequences_test.cpp Src/modules/channels/escape_sequences.cpp" ;;
 	monocypher) echo "tools/tests/monocypher_test.cpp third_party/monocypher/src/monocypher.c" ;;
+	dns) echo "tools/tests/dns_test.cpp" ;;
 	*) echo "error: no host test $1 (one of: $TESTS)" >&2; exit 1 ;;
+	esac
+}
+
+# c_sources_of NAME: its C files, compiled as C with c_flags_of NAME
+c_sources_of() {
+	case $1 in
+	dns) echo "$MUSL/lookup_name.c $MUSL/res_mkquery.c $MUSL/dns_parse.c $MUSL/dn_expand.c tools/tests/dns_stubs.c" ;;
+	esac
+}
+
+# (musl's: its glue header first, as libposix builds it, tools/build_lib.sh;
+# the host C library's own <features.h>, and its <resolv.h> with musl's
+# internal names from QOS's)
+c_flags_of() {
+	case $1 in
+	dns) echo "-std=gnu99 -D_GNU_SOURCE -include third_party/musl/qos/musl_qos.h -include third_party/musl/qos/resolv.h
+		-iquote third_party/musl/qos -I$MUSL" ;;
 	esac
 }
 
@@ -62,8 +85,15 @@ mkdir -p Output/tests
 failed=0
 for name in ${*:-$TESTS}; do
 	sources=$(sources_of "$name")
+	c_objects=""
+	for c_source in $(c_sources_of "$name"); do
+		c_object="Output/tests/${name}_$(basename "${c_source%.c}").o"
+		# shellcheck disable=SC2046,SC2086
+		"$HOST_CC" $C_FLAGS $(c_flags_of "$name") -c "$c_source" -o "$c_object"
+		c_objects="$c_objects $c_object"
+	done
 	# shellcheck disable=SC2046,SC2086
-	"$HOST_CXX" $FLAGS $(includes_of "$name") $sources -o "Output/tests/$name" -Wl,-rpath,"$HOST_LIB"
+	"$HOST_CXX" $FLAGS $(includes_of "$name") $sources $c_objects -o "Output/tests/$name" -Wl,-rpath,"$HOST_LIB"
 	"Output/tests/$name" || failed=1
 done
 exit $failed

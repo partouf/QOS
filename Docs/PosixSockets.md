@@ -51,7 +51,7 @@ never the other way round.
 - **Left out at first:** `AF_UNIX`, raw sockets, `sendmsg`/
   `recvmsg` and their control data, `SO_LINGER`, out-of-band data, signals
   (`SIGPIPE`: a write to a closed connection fails with `EPIPE`, as with
-  `MSG_NOSIGNAL`), DNS (names from `etc/hosts`; a resolver library later).
+  `MSG_NOSIGNAL`).
 
 ## The design
 
@@ -65,13 +65,13 @@ the descriptor's kind, a table of function pointers
 (`descriptors::Operations`). Each kind keeps its own state, indexed by the
 descriptor. Because the table only holds pointers, a program that never
 calls `socket` doesn't link the socket code, nor (`--as-needed`) the module
-`netsockets`. A program that does names the module itself: `-lnetsockets`
-(`target_link_libraries(NAME PRIVATE netsockets)`); QOS's C library
-(`-lc`, `Docs/Build.md`) brings only `channels` and `fs`. A port's
-configure checks link too (`recv` found or not), so its recipe gives it
-to every link: `-DCMAKE_EXE_LINKER_FLAGS=-Wl,--no-as-needed,-lnetsockets,-lrandomness,--as-needed`
-(`ports/curl.sh`; given ahead of the objects, `--as-needed` would drop it
-before libposix asks for it).
+`netsockets`. A program that does gets the module's import library from
+QOS's C library (`-lc`, `Docs/Build.md`: `netsockets` and `randomness`
+`AS_NEEDED` in its group, as `channels` and `fs`), so it names nothing
+itself. Programs and port recipes written before that name them anyway
+(`target_link_libraries(NAME PRIVATE netsockets)`;
+`-DCMAKE_EXE_LINKER_FLAGS=-Wl,--no-as-needed,-lnetsockets,-lrandomness,--as-needed`
+in `ports/curl.sh`, for configure checks that link): harmless.
 
 | File | Concern |
 |---|---|
@@ -82,7 +82,8 @@ before libposix asks for it).
 | `socket_errors.cpp` | `netsockets`' results to `errno` (pure: host-tested) |
 | `readiness.cpp` | `poll` and `select` |
 | `addresses.cpp`, `address_text.cpp` | `inet_pton`/`ntop`/... |
-| `names.cpp`, `hosts_file.cpp`, `services.cpp` | `getaddrinfo` and friends |
+| `names.cpp`, `hosts_file.cpp`, `services.cpp`, `third_party/musl` | `getaddrinfo` and friends, DNS |
+| `host_name.cpp`, `text_files.cpp` | `gethostname`, `uname`; small text files |
 
 ### A socket's state
 
@@ -168,14 +169,12 @@ would wait (that needs a `channels` export: see below).
 ### Names: `getaddrinfo`
 
 `gethostname` gives the host's name from `etc/hostname` (one line;
-`qos` without the file). Looking that name up (`getaddrinfo` or
-`gethostbyname`) gives every address of every interface (`netstack`'s
-listing), as portable code that lists "this machine's addresses" expects
-(Jumpropes' `ListNetworkInterfaces` does exactly that).
+`qos` without the file); it and `uname` are in `host_name.cpp`, apart from
+the lookups, so that a program that only asks its own name (`sh`) doesn't
+link the resolver and the modules it needs.
 
-There is no DNS yet. Names are resolved by a list of sources, tried in
-order, each a function of its own; DNS will be one more entry at the end,
-and no caller changes:
+Names are resolved by a list of sources (`SOURCES` in `names.cpp`), tried
+in order, each a function of its own; the first that has the name answers:
 
 1. **a numeric address** (`inet_pton`), unless `AI_NUMERICHOST` already said
    so;
@@ -187,8 +186,34 @@ and no caller changes:
    127.0.0.1   localhost
    10.0.2.2    host gateway     # QEMU's host on its user network
    ```
-3. **the host's own name** (`gethostname`, above): every address of every
-   interface.
+3. **DNS**, if there is an `etc/resolv.conf` (from `Src/resolv.conf`:
+   OpenDNS, `nameserver 208.67.222.222` and `208.67.220.220`; up to 3
+   nameservers, `search`/`domain`, `options ndots: timeout: attempts:`,
+   Linux's format). Without the file
+   this source is skipped: musl would ask 127.0.0.1 and wait out its
+   timeout. The resolver is musl's (1.2.5, the C library of Alpine Linux;
+   `third_party/musl`, MIT, `README.qos.md` there): its own files, compiled
+   as C into libposix (`tools/build_lib.sh`, `MUSL_FLAGS`, with a header of
+   glue, `musl_qos.h`): the query (`res_mkquery.c`), sending it to every
+   nameserver at once and taking the first good answer (`res_msend.c`:
+   UDP, a TCP retry for a truncated answer, a retry after half the timeout,
+   5 s and 2 attempts by default), reading `resolv.conf` (`resolvconf.c`)
+   and the answer (`dns_parse.c`, `dn_expand.c`), and the DNS part of its
+   `lookup_name.c` with QOS's entry, `__qos_lookup_dns` (A records only:
+   `AF_INET`). Two changes, both marked `QOS:`: the query ID from
+   `getentropy` instead of the clock's nanoseconds, and nameservers IPv4
+   only. What protects it: an answer counts only from a nameserver it
+   asked, to the socket's port, with the query's ID (16 random bits) and a
+   good `rcode`; the socket's port is random per query (16 bits more,
+   RFC 6056, `sockets.cpp`); a CNAME is taken as the canonical name only if
+   it is a valid host name; the parser bounds every read by the answer's
+   length and ends compression loops. Not protected: a nameserver or a
+   network that lies (no DNSSEC: TLS still checks a name against its
+   certificate). The errors: no answer in time or `SERVFAIL`: `EAI_AGAIN`;
+   `NXDOMAIN`: `EAI_NONAME`; a name without an IPv4 address: `EAI_NODATA`
+   (`-5`, as glibc's); another refusal: `EAI_FAIL` (`gethostbyname`:
+   `TRY_AGAIN`, `NO_DATA`, else `HOST_NOT_FOUND`). A lookup takes musl's
+   buffers on the stack (about 12 KB), fine on a thread's 256 KB.
 
 `getaddrinfo` (one result per address and socket type asked for; the service
 numeric or one of a few well-known names, `telnet`, `syslog`, `echo`;
@@ -198,9 +223,9 @@ has it) and `getnameinfo` (an address back to its first name in
 list. The `etc/hosts` reader is pure (text in, entries out) and
 host-tested. Only `AF_INET`.
 
-This part needs no sockets at all: the headers, the address conversions and
-the resolver can come first, and a program can resolve a name and hand the
-address to `netsockets` (`udpsend` and `logger` could then take names).
+A program that looks names up therefore uses sockets and `getentropy`:
+QOS's C library brings their modules' import libraries (`netsockets`,
+`randomness`) `--as-needed` (`tools/make_toolchain.sh`).
 
 `localhost` needs **127.0.0.1 to work**: `netstack` has no loopback
 interface yet. Either a loopback interface (a `NetworkDevice` that hands
@@ -235,6 +260,28 @@ as described above. What still needs the modules, for later:
 - **Host tests** `tools/tests/run.sh names sockets`: the address
   conversions against glibc, `etc/hosts`, services, `sockaddr_in` ↔
   endpoint, the `errno` table.
+- **Host test** `tools/tests/run.sh dns`: musl's resolver as libposix builds
+  it (musl's files compiled as C, its network and `resolv.conf` replaced by
+  `tools/tests/dns_stubs.c`), under the sanitizers: answers (addresses, a
+  CNAME, `NXDOMAIN`, `SERVFAIL`, `REFUSED`, none, IPv6 only, 60 addresses),
+  malformed answers (cut off at every length, lengths past the end, an A
+  record of 5 bytes, 60000 answers claimed, a CNAME pointing at itself or
+  past the end, one over 255 characters), names (empty, too long, empty
+  labels, a trailing dot, the query's bytes), 64 queries' IDs, and 200000
+  random or randomly changed answers: 74 checks.
+- **`data/test/dnstest`** against a hostile nameserver:
+  `tools/tests/dns.sh` (`UserPrograms.md`, `dnstest`) runs it in QEMU with
+  `tools/tests/dns_host.py` as the whole network (QEMU's socket backend),
+  which answers ARP and plays the nameserver: forged answers with the wrong
+  ID, from another port or another address, before the real one (the real
+  one taken), only forged ones (50 per query: nothing taken), malformed
+  ones, a truncated answer (the TCP retry refused: `EAI_AGAIN` after the
+  timeout), `SERVFAIL`, `NXDOMAIN`, silence; its log shows every query's ID
+  and source port. On QEMU's e1000e: its older e1000 model, after such a
+  burst of 100 frames, holds the next frame back until the guest sends
+  one (seen with the same driver; extra register reads in the driver make
+  it go away, so it is a timing matter inside QEMU), which costs the next
+  lookup one retry (2.5 s).
 - **`data/test/socktest`** (as `data/test/stdiotest` for stdio; `test/` because `bin`
   is full): 65 checks in QEMU against `tools/tests/socktest_host.py`
   through `hostfwd` (`tools/tests/socktest.sh` runs both; the program must
@@ -283,7 +330,8 @@ its own.
 
 1. **Done:** the headers; `addresses.cpp` and the resolver (`etc/hosts`,
    `etc/hostname`, `getaddrinfo`, `gethostbyname`, `getnameinfo`) with the
-   host test `names`; `udpsend` takes names.
+   host test `names`; `udpsend` takes names. DNS with musl's resolver
+   (`etc/resolv.conf`), the host test `dns` and `data/test/dnstest`.
 2. **Done:** the descriptor table as its own concern, files and the
    standard streams kinds of it (`stdiotest` still passes).
 3. **Done:** UDP sockets.

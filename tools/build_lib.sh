@@ -406,7 +406,8 @@ CROSS
 # libraries of programs, made from their own objects in Output/obj/posix
 # and Output/obj/qosrt:
 #   Output/libposix.a  the POSIX calls picolibc is built on (Src/user/compat/posix:
-#                      open, read, write, sbrk, _exit, ...)
+#                      open, read, write, sbrk, _exit, ...), with musl's DNS
+#                      resolver for getaddrinfo (third_party/musl/src/network)
 #   Output/libqosrt.a  the runtime (Src/user/runtime: crt0 with _start,
 #                      operator new, streams, ...)
 #   Output/libssp_nonshared.a the stack protector's __stack_chk_fail_local,
@@ -422,7 +423,7 @@ build_program_libraries() {
 	make_toolchain
 	if [ -z "$POSIX_LIBRARY_REBUILD" ] && [ -f Output/libposix.a ] && [ -f Output/libqosrt.a ] \
 		&& [ -z "$(find Src/user/compat Src/user/runtime Src/cpp/include \
-		third_party/libstdc++ Output/picolibc/usr/lib/libc.a Output/toolchain/qos.specs \
+		third_party/libstdc++ third_party/musl Output/picolibc/usr/lib/libc.a Output/toolchain/qos.specs \
 		-newer Output/libposix.a -print -quit)" ] \
 		&& [ -z "$(find Src/user/compat Src/user/runtime Src/cpp/include \
 		third_party/libstdc++ Output/picolibc/usr/lib/libc.a Output/toolchain/qos.specs \
@@ -432,7 +433,7 @@ build_program_libraries() {
 		&& [ -z "$(find Src/user/compat/ssp Output/toolchain/qos.specs -newer Output/libssp_nonshared.a -print -quit)" ]; then
 		return
 	fi
-	static_library posix Src/user/compat/posix/*.cpp
+	static_library posix Src/user/compat/posix/*.cpp third_party/musl/src/network/*.c
 	static_library qosrt Src/user/runtime/*.cpp
 	static_library pthread Src/user/compat/pthread/*.cpp
 	CXXFLAGS="$CXXFLAGS -fPIC" static_library ssp_nonshared Src/user/compat/ssp/*.cpp
@@ -451,12 +452,24 @@ make_toolchain() {
 }
 
 # static_library NAME SOURCE...: Output/libNAME.a of the sources, compiled
-# as program code (-Os, QOS_WARNINGS)
+# as program code (-Os, QOS_WARNINGS); a .c file is musl's (third_party/musl:
+# C with its own glue header, MUSL_FLAGS)
+QOS_PROGRAM_CC=$ROOT/Output/toolchain/bin/i686-qos-gcc
+MUSL_FLAGS="-std=gnu99 -D_GNU_SOURCE -include third_party/musl/qos/musl_qos.h -Ithird_party/musl/qos"
 static_library() {
 	library=$1; shift
 	mkdir -p "Output/obj/$library"
 	library_objs=""
 	for src in "$@"; do
+		if [ "${src%.c}" != "$src" ]; then
+			obj="Output/obj/$library/$(basename "${src%.c}").o"
+			# shellcheck disable=SC2086
+			"$QOS_PROGRAM_CC" -c -Os $MUSL_FLAGS "$src" -o "$obj"
+			# shellcheck disable=SC2086
+			record_compile_with "$QOS_PROGRAM_CC" "$src" "$obj" -Os $MUSL_FLAGS
+			library_objs="$library_objs $obj"
+			continue
+		fi
 		obj="Output/obj/$library/$(basename "${src%.cpp}").o"
 		# The start file (crt0) is no LTO object, as a C start file isn't: it
 		# calls main as C does, with argc and argv, whether the program takes
@@ -532,7 +545,7 @@ PROGRAMS="ls motd echo lsmod cat lsacpi lspci ifconfig logger nettermd partition
 # tools/make_test_disk.sh puts them into test/ on the FAT32 data partition
 # of a test disk (Output/test.img), where programs find them as
 # data/test/NAME. To add one: its name here, then ./build.sh NAME.
-TEST_PROGRAMS="hello evtest fstest heaptest fattest stdiotest rlimtest tcptest socktest perftest yieldtest keytest jsontest exctest tracetest tmptest proctest devtest ssltest runtest grouptest envtest primes udpsend udpecho threadtest pthreadtest cctest typing"
+TEST_PROGRAMS="hello evtest fstest heaptest fattest stdiotest rlimtest tcptest socktest perftest yieldtest keytest jsontest exctest tracetest tmptest proctest devtest ssltest runtest grouptest envtest primes udpsend udpecho dnstest threadtest pthreadtest cctest typing"
 # The programs of PROGRAMS in sbin/, out of sh's PATH (/bin): the daemons,
 # started at boot (mods/startup), and ntpdate (setting the clock needs
 # group 2 or lower: run it from probed)
@@ -573,7 +586,7 @@ build_library() {
 # The data files: Src/NAME as etc/NAME, stored as they are. primesN.txt:
 # one byte each, so each has a sector that bin/primes can write its result
 # into (QOS can't create files yet)
-DATA_FILES="motd.txt fstest.dat primes1.txt primes2.txt primes3.txt primes4.txt network.conf tcp.conf hosts hostname passwd group"
+DATA_FILES="motd.txt fstest.dat primes1.txt primes2.txt primes3.txt primes4.txt network.conf tcp.conf hosts resolv.conf hostname passwd group"
 # sbin/sshd's files for a command (Src/user/sshd/commands.h): empty, of
 # SSHD_GROUP, the group sshd and its commands run in (one below the
 # programs and files of group 4: they may read those, not change them), so

@@ -107,10 +107,10 @@ Claim claim_place(const std::string_view path, std::uint32_t &index)
 // false if the area is full, or the library grew since it got its address
 bool assign_address(const std::uint32_t index, const std::uint64_t size)
 {
-	// at random, once per boot (address space layout randomisation: every
-	// program shares a library's pages at its one address): the first up
-	// to FIRST_SHIFT_PAGES above LIBRARY_START, each up to GAP_PAGES after
-	// the last one. Drawn before the lock (the generator may reseed).
+	// at random, once per boot (address space layout randomisation; the
+	// shared pages hold no absolute addresses, so per program would work
+	// too, but isn't done): the first up to FIRST_SHIFT_PAGES above
+	// LIBRARY_START, each up to GAP_PAGES after the last one. Drawn before the lock (the generator may reseed).
 	const auto first_shift = randomness::below(FIRST_SHIFT_PAGES + 1) * paging::PAGE_SIZE;
 	const auto gap = randomness::below(GAP_PAGES + 1) * paging::PAGE_SIZE;
 	const SpinLock::Hold hold{places_lock};
