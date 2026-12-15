@@ -12,6 +12,7 @@
 #include "qos/spinlock.h"
 #include "qos/string.h"
 #include "qos/kernel/symbols.h"
+#include "qos/kernel/threads.h"
 #include "qos/kernel/usermode.h"
 
 #include <cstdint>
@@ -488,7 +489,7 @@ QOS_CALL bool map_pages(const std::uintptr_t address, const std::uint32_t count)
 QOS_CALL bool protect_pages(const std::uintptr_t address, const std::uint32_t count, const syscall::Protection protection)
 {
 	const auto *program = running_here();
-	if (program == nullptr || program->thread_stacks != 0 || !is_room_for_pages(address, count)
+	if (program == nullptr || threads::has_threads(*program) || !is_room_for_pages(address, count)
 		|| protection > syscall::Protection::EXECUTABLE) {
 		return false;
 	}

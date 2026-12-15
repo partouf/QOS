@@ -60,6 +60,13 @@ __attribute__((used)) void start(void)
 	}
 	check("mmap2 gives zeroed memory", ok);
 	check("munmap", call(91, (word)memory, length, 0) == 0);
+	static char page[4096] __attribute__((aligned(4096)));
+	const int locked = call(125, (word)page, 4096, 1) == 0;
+	const int unlocked = call(125, (word)page, 4096, 3) == 0;
+	page[0] = 1;
+	check("mprotect of its own page: read only and back", locked && unlocked && page[0] == 1);
+	/* where bin/linux's own code is; on Linux nothing is there */
+	check("mprotect of a page that isn't its own refused", call(125, 0x400000, 4096, 3) < 0 && call(125, 0x400000, 4096, 5) < 0);
 	static word block[2] = {0x12345678, 0};
 	struct { word entry, base, limit, flags; } area = {(word)-1, (word)block, 0xFFFFF, 0x51};
 	int area_ok = call(243, (word)&area, 0, 0) == 0 && area.entry != (word)-1;

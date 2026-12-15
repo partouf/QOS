@@ -91,6 +91,9 @@ QOS_CALL void end_all(program::Program &program);
 // (a program's first thread)
 QOS_CALL std::uint32_t current_id();
 
+// Whether program has a thread besides its main one that hasn't ended
+QOS_CALL bool has_threads(const program::Program &program);
+
 // The thread running on this core, replaced by thread (for qos::tasks,
 // switching tasks on a shared core, as program::swap_running); the one
 // before

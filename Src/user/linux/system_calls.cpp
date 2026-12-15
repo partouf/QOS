@@ -3,6 +3,7 @@
 // is ENOSYS, and reported once.
 #include "system_calls.h"
 
+#include "qos/runtime/pages.h"
 #include "qos/runtime/print.h"
 #include "qos/runtime/program.h"
 #include "qos/runtime/stream.h"
@@ -11,6 +12,7 @@
 #include <bitset>
 #include <cerrno>
 #include <sys/mman.h>
+#include <sys/uio.h>
 #include <unistd.h>
 
 // No x87 or SSE instruction may run in here: a system call keeps the
@@ -55,6 +57,8 @@ enum Number : std::uint32_t {
 	GETPID = 20,
 	BRK = 45,
 	MUNMAP = 91,
+	MPROTECT = 125,
+	WRITEV = 146,
 	MMAP2 = 192,
 	SET_THREAD_AREA = 243,
 	EXIT_GROUP = 252,
@@ -106,6 +110,19 @@ std::int32_t set_thread_area(UserDescriptor &descriptor)
 	return 0;
 }
 
+// Of the program's own segments only (elf_file.cpp mapped them): QKernel
+// refuses all other pages, this program's too
+std::int32_t protect_memory(const std::uintptr_t address, const std::uint32_t length, const int protection)
+{
+	if ((protection & PROT_WRITE) != 0 && (protection & PROT_EXEC) != 0) {
+		return -EACCES;
+	}
+	const auto wanted = (protection & PROT_EXEC) != 0 ? qos::syscall::Protection::EXECUTABLE
+		: (protection & PROT_WRITE) != 0 ? qos::syscall::Protection::WRITABLE : qos::syscall::Protection::READ_ONLY;
+	const auto pages = length / qos::runtime::PAGE_SIZE + (length % qos::runtime::PAGE_SIZE != 0 ? 1 : 0);
+	return length == 0 || qos::runtime::protect_pages(address, pages, wanted) ? 0 : -EACCES;
+}
+
 std::int32_t not_there(const std::uint32_t number)
 {
 	static std::bitset<NUMBERS> reported;
@@ -137,6 +154,11 @@ extern "C" [[gnu::used]] std::int32_t linux_system_call(const linux_layer::syste
 		return calls::map_memory(registers);
 	case calls::SET_THREAD_AREA:
 		return calls::set_thread_area(*reinterpret_cast<calls::UserDescriptor *>(registers.ebx));
+	case calls::MPROTECT:
+		return calls::protect_memory(registers.ebx, registers.ecx, static_cast<int>(registers.edx));
+	case calls::WRITEV:
+		return calls::result_of(writev(static_cast<int>(registers.ebx), reinterpret_cast<const iovec *>(registers.ecx),
+			static_cast<int>(registers.edx)));
 	case calls::MUNMAP:
 		return calls::result_of(munmap(reinterpret_cast<void *>(registers.ebx), registers.ecx));
 	default:

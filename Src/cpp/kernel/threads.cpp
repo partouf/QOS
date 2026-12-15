@@ -401,6 +401,17 @@ QOS_CALL std::uint32_t current_id()
 	return thread != nullptr ? thread->id : ::threads::MAIN;
 }
 
+QOS_CALL bool has_threads(const program::Program &program)
+{
+	const SpinLock::Hold hold{detail::table_lock};
+	for (const auto &thread : detail::table) {
+		if (thread.program == &program && (thread.state == State::STARTING || thread.state == State::RUNNING)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 QOS_CALL Thread *swap_running(Thread *const thread)
 {
 	auto &slot = cpu::here().running_thread;

@@ -2,7 +2,7 @@
 
 `bin/linux FILE [ARGUMENT...]` runs a 32-bit x86 Linux program. So far: static
 programs at a fixed address that need no C library (`Src/user/linux/tests/`).
-A static glibc program gets as far as `mprotect`.
+A static glibc program gets to its `main`.
 
 `linux` is an ordinary QOS program (`Src/user/linux/`), and the Linux program
 runs inside it, in its address space, with its rights. Nothing protects the
@@ -31,11 +31,17 @@ keeps those registers.
 
 ## The calls
 
-`exit`, `exit_group`, `write`, `getpid`, `mmap2` (new memory only: no files, no
+`exit`, `exit_group`, `write`, `writev`, `getpid`, `mmap2` (new memory only: no files, no
 chosen address, nothing executable), `munmap` and `set_thread_area` (through
 QKernel's `SET_THREAD_BASE`, `Docs/Threads.md`, choice 6): the block that `GS`
 finds, where C libraries keep their thread-local storage and the address from
 `AT_SYSINFO`.
+
+`mprotect` works on the program's own segments (glibc locks its tables of
+addresses with it once they are filled in: RELRO, and ends the program if that
+fails). QKernel refuses every page that wasn't mapped with `MAP_PAGES`
+(`paging::BY_PROGRAM`), so also `linux`'s own and the heap's, where `mmap2`'s
+memory is: `EACCES`. `data/test/pagestest` tests what is refused.
 
 `brk` is refused on purpose, the way Linux refuses it: the end of the heap
 (0) doesn't move. POSIX dropped it in 2001; glibc still tries it first and then
@@ -57,7 +63,7 @@ program mapped itself, and not once it has threads (no TLB shootdown).
 
 ## Not there yet
 
-- `mprotect`, `writev` and the other calls a C library makes before `main`.
+- Files: `openat`, `read`, `close`, `statx`; the time, `getrandom`, limits.
 - Position-independent programs, shared libraries, threads, signals, `fork`.
 
 ## Testing
