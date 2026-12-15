@@ -1,6 +1,5 @@
 // QKernel's own GDT and TSS (see qos/kernel/gdt.h)
 #include "qos/kernel/gdt.h"
-#include "qos/kernel/cpu.h"
 
 #include <cstdint>
 
@@ -44,7 +43,6 @@ struct [[gnu::packed]] Tss {
 	std::uint16_t iomap_base;
 };
 static_assert(sizeof(Tss) == 104);
-static_assert(TSS_COUNT == cpu::MAX_CPUS);
 
 // Writable, not .rodata: the CPU itself writes to both (accessed bits in
 // the descriptors, the busy bit of the TSS descriptor). The TSS is zero

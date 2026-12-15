@@ -23,7 +23,7 @@
 
 namespace qos::acpi {
 
-constexpr std::uint32_t MAX_PROCESSORS = 8;
+constexpr std::uint32_t MAX_PROCESSORS = 256;	// as many as there are 8-bit APIC IDs
 constexpr std::uint32_t MAX_IO_APICS = 4;
 constexpr std::uint32_t MAX_OVERRIDES = 16;
 

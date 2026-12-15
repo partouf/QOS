@@ -29,7 +29,7 @@ constexpr std::uint16_t USER_CODE = 0x18;
 constexpr std::uint16_t KERNEL_DATA = 0x20;
 constexpr std::uint16_t USER_DATA = 0x28;
 constexpr std::uint16_t TSS = 0x30;			// CPU 0's; CPU n's is TSS + 8 * n
-constexpr std::uint32_t TSS_COUNT = 8;			// as cpu::MAX_CPUS
+constexpr std::uint32_t TSS_COUNT = 8;			// and so the most processors that start (cpu::add)
 constexpr std::uint16_t RPL_USER = 3;
 
 // Load the GDT, reload every segment register and load CPU 0's TSS

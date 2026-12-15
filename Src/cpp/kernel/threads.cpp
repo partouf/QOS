@@ -26,9 +26,6 @@ constexpr std::uint32_t REST_MICROSECONDS = 1000;	// between looks while waiting
 constexpr std::uint32_t FIRST_FRAME_BYTES = 20;
 
 constinit Thread table[MAX_THREADS] = {};
-// Per core (its number): the thread running there, nullptr for none (a
-// program's first thread, or no program); only that core changes it
-constinit Thread *running[cpu::MAX_CPUS] = {};
 constinit SpinLock table_lock;	// the slots' states and ids, Program::is_ending against new threads
 std::uint32_t last_id;
 
@@ -400,14 +397,13 @@ QOS_CALL std::uint32_t wake_waiting(const std::uintptr_t address, const std::uin
 QOS_CALL std::uint32_t current_id()
 {
 	const auto *self = cpu::current();
-	const auto *thread = self != nullptr ? detail::running[self->number] : nullptr;
+	const auto *thread = self != nullptr ? self->running_thread : nullptr;
 	return thread != nullptr ? thread->id : ::threads::MAIN;
 }
 
 QOS_CALL Thread *swap_running(Thread *const thread)
 {
-	const auto *self = cpu::current();
-	auto &slot = detail::running[self != nullptr ? self->number : 0];
+	auto &slot = cpu::here().running_thread;
 	auto *const old = slot;
 	slot = thread;
 	return old;

@@ -22,6 +22,10 @@ namespace qos::tasks {
 constexpr std::uint32_t MAX_TASKS = 32;	// per shared core (programs and threads)
 constexpr std::uint32_t X87_STATE_BYTES = 108;	// what fnsave saves of a task's (or thread's) x87 state
 
+// Memory for the tasks of a core about to be shared (cpu::share); false if
+// there is none
+QOS_CALL bool prepare_shared(cpu::Cpu &core);
+
 // The scheduler of a shared core (a cpu::WorkFunction: cpu::share hands it
 // to the AP, argument its Cpu); never returns
 QOS_CALL void serve_shared(void *core);
@@ -74,7 +78,7 @@ QOS_CALL void rest(std::uint32_t microseconds);
 struct Waiter {
 	std::uint32_t cpu;	// the core it waits on
 	std::uint32_t task;	// its task there; NONE: the core waits as a whole
-	bool woken;		// under cores[cpu]'s lock
+	bool woken;		// under that core's cpu::Cpu::wait_lock
 };
 constexpr std::uint32_t NONE = 0xFFFFFFFF;
 

@@ -1,6 +1,8 @@
 // Which processor runs this code (see qos/kernel/cpu.h, Docs/SMP.md)
 #include "qos/kernel/cpu.h"
 #include "qos/kernel/apic.h"
+#include "qos/kernel/gdt.h"
+#include "qos/kernel/heap.h"
 #include "qos/kernel/screen.h"
 #include "qos/kernel/tasks.h"
 #include "qos/spinlock.h"
@@ -8,6 +10,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <new>
 #include <string_view>
 
 // Internal to this file
@@ -16,7 +19,9 @@ namespace qos::cpu::detail {
 constexpr std::uint32_t APIC_ID_SHIFT = 24;	// LAPIC_ID: the ID in bits 24-31
 constexpr std::uint32_t EFLAGS_IF = 1u << 9;
 
-Cpu cpus[MAX_CPUS];
+constinit Cpu boot_cpu{};			// there before the heap is
+constinit Cpu *cpus[APIC_IDS] = {&boot_cpu};	// by number
+constinit Cpu *by_apic_id[APIC_IDS] = {};	// nullptr: not added
 std::uint32_t used;
 
 std::string_view state_name(const State state)
@@ -86,14 +91,22 @@ namespace qos::cpu {
 
 QOS_CALL Cpu *add(const std::uint8_t apic_id, const std::uintptr_t stack_top, const State state)
 {
-	if (used == MAX_CPUS) {
+	if (used == gdt::TSS_COUNT || by_apic_id[apic_id] != nullptr) {
 		return nullptr;
 	}
-	auto &entry = cpus[used];
+	if (used != 0) {
+		auto *memory = heap::allocate(sizeof(Cpu));
+		if (memory == nullptr) {
+			return nullptr;
+		}
+		cpus[used] = new (memory) Cpu{};
+	}
+	auto &entry = *cpus[used];
 	entry.number = used;
 	entry.apic_id = apic_id;
 	entry.stack_top = stack_top;
 	entry.state = state;
+	__atomic_store_n(&by_apic_id[apic_id], &entry, __ATOMIC_RELEASE);
 	++used;
 	return &entry;
 }
@@ -101,12 +114,13 @@ QOS_CALL Cpu *add(const std::uint8_t apic_id, const std::uintptr_t stack_top, co
 QOS_CALL Cpu *current()
 {
 	const auto apic_id = static_cast<std::uint8_t>(apic::lapic_read(apic::LAPIC_ID) >> APIC_ID_SHIFT);
-	for (std::uint32_t i = 0; i < used; ++i) {
-		if (cpus[i].apic_id == apic_id) {
-			return &cpus[i];
-		}
-	}
-	return nullptr;
+	return __atomic_load_n(&by_apic_id[apic_id], __ATOMIC_ACQUIRE);
+}
+
+QOS_CALL Cpu &here()
+{
+	auto *self = current();
+	return self != nullptr ? *self : boot_cpu;
 }
 
 QOS_CALL std::uint32_t count()
@@ -116,7 +130,7 @@ QOS_CALL std::uint32_t count()
 
 QOS_CALL Cpu &get(const std::uint32_t number)
 {
-	return cpus[number];
+	return *cpus[number];
 }
 
 QOS_CALL Cpu *claim_idle(const ::programs::Sharing sharing)
@@ -125,8 +139,8 @@ QOS_CALL Cpu *claim_idle(const ::programs::Sharing sharing)
 		return nullptr;	// shared cores take programs as tasks (qos::tasks::add), never claimed
 	}
 	for (std::uint32_t i = 1; i < used; ++i) {
-		if (claim(cpus[i])) {
-			return &cpus[i];
+		if (claim(*cpus[i])) {
+			return cpus[i];
 		}
 	}
 	return nullptr;
@@ -143,7 +157,7 @@ QOS_CALL bool claim(Cpu &core)
 QOS_CALL bool could_take(const ::programs::Sharing sharing)
 {
 	for (std::uint32_t i = 1; i < used; ++i) {
-		if (cpus[i].state == State::RUNNING && fits(cpus[i], sharing)) {
+		if (cpus[i]->state == State::RUNNING && fits(*cpus[i], sharing)) {
 			return true;
 		}
 	}
@@ -154,7 +168,7 @@ QOS_CALL std::uint32_t ap_count()
 {
 	std::uint32_t count = 0;
 	for (std::uint32_t i = 1; i < used; ++i) {
-		count += cpus[i].state == State::RUNNING ? 1 : 0;
+		count += cpus[i]->state == State::RUNNING ? 1 : 0;
 	}
 	return count;
 }
@@ -179,7 +193,7 @@ QOS_CALL void serve(Cpu &self)
 		if (work_state(self).load(std::memory_order_acquire) == WorkState::ASSIGNED) {
 			self.work(self.work_argument);
 			work_state(self).store(WorkState::IDLE, std::memory_order_release);	// free for the next
-			apic::send_ipi(cpus[0].apic_id, apic::WAKE_VECTOR);	// the BSP may wait for a free AP (claim_idle_waiting)
+			apic::send_ipi(cpus[0]->apic_id, apic::WAKE_VECTOR);	// the BSP may wait for a free AP (claim_idle_waiting)
 			continue;
 		}
 		// sti takes effect after the next instruction: an IPI that came
@@ -206,13 +220,13 @@ QOS_CALL std::uint32_t run_on_all(const WorkFunction function, void *argument)
 	call_argument = argument;
 	std::uint32_t others = 0;
 	for (std::uint32_t i = 0; i < used; ++i) {
-		others += &cpus[i] != self && self != nullptr && cpus[i].state == State::RUNNING ? 1 : 0;
+		others += cpus[i] != self && self != nullptr && cpus[i]->state == State::RUNNING ? 1 : 0;
 	}
 	std::atomic_ref<std::uint32_t> remaining{call_remaining};
 	remaining.store(others, std::memory_order_release);
 	for (std::uint32_t i = 0; i < used && self != nullptr; ++i) {
-		if (&cpus[i] != self && cpus[i].state == State::RUNNING) {
-			apic::send_ipi(cpus[i].apic_id, apic::CALL_VECTOR);
+		if (cpus[i] != self && cpus[i]->state == State::RUNNING) {
+			apic::send_ipi(cpus[i]->apic_id, apic::CALL_VECTOR);
 		}
 	}
 	function(argument);
@@ -237,16 +251,20 @@ QOS_CALL void handle_call()
 QOS_CALL bool share(const std::uint32_t cpu)
 {
 	using namespace std::literals;
-	if (cpu == 0 || cpu >= used || cpus[cpu].state != State::RUNNING) {
+	if (cpu == 0 || cpu >= used || cpus[cpu]->state != State::RUNNING) {
 		return false;
 	}
 	auto expected = WorkState::IDLE;
-	if (cpus[cpu].shared
-		|| !work_state(cpus[cpu]).compare_exchange_strong(expected, WorkState::CLAIMED, std::memory_order_acquire)) {
+	if (cpus[cpu]->shared
+		|| !work_state(*cpus[cpu]).compare_exchange_strong(expected, WorkState::CLAIMED, std::memory_order_acquire)) {
 		return false;	// shared already, or busy: only before programs run there
 	}
-	cpus[cpu].shared = true;
-	run_on(cpus[cpu], tasks::serve_shared, &cpus[cpu]);	// for good: it takes programs as tasks
+	if (!tasks::prepare_shared(*cpus[cpu])) {
+		release(*cpus[cpu]);
+		return false;
+	}
+	cpus[cpu]->shared = true;
+	run_on(*cpus[cpu], tasks::serve_shared, cpus[cpu]);	// for good: it takes programs as tasks
 	const screen::Line line;
 	vga_print("CPU 0x"sv);
 	vga_printhex(cpu, 2);
@@ -274,19 +292,19 @@ QOS_CALL void halt()
 
 QOS_CALL std::uint64_t halted_cycles(const std::uint32_t cpu)
 {
-	return cpu < used ? std::atomic_ref<std::uint64_t>{cpus[cpu].halted_cycles}.load(std::memory_order_relaxed) : 0;
+	return cpu < used ? std::atomic_ref<std::uint64_t>{cpus[cpu]->halted_cycles}.load(std::memory_order_relaxed) : 0;
 }
 
 QOS_CALL bool is_shared(const std::uint32_t cpu)
 {
-	return cpu < used && cpus[cpu].shared;
+	return cpu < used && cpus[cpu]->shared;
 }
 
 QOS_CALL void print_table()
 {
 	using namespace std::literals;
 	for (std::uint32_t i = 0; i < used; ++i) {
-		const auto &entry = cpus[i];
+		const auto &entry = *cpus[i];
 		const screen::Line line;
 		vga_print("CPU 0x"sv);
 		vga_printhex(entry.number, 2);

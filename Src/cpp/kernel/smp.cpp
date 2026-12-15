@@ -162,7 +162,7 @@ QOS_CALL void start_application_processors()
 			continue;
 		}
 		++enabled_processors;
-		if (processor.apic_id == bsp_apic_id || cpu::count() == cpu::MAX_CPUS) {
+		if (processor.apic_id == bsp_apic_id || cpu::count() == gdt::TSS_COUNT) {
 			continue;
 		}
 		if (!start_processor(processor.apic_id)) {

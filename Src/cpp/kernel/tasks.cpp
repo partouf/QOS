@@ -3,6 +3,7 @@
 #include "qos/kernel/apic.h"
 #include "qos/kernel/clock.h"
 #include "qos/kernel/gdt.h"
+#include "qos/kernel/heap.h"
 #include "qos/kernel/program.h"
 #include "qos/kernel/stacks.h"
 #include "qos/kernel/threads.h"
@@ -11,6 +12,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <new>
 
 // Internal to this file
 namespace qos::tasks::detail {
@@ -44,8 +46,12 @@ struct Task {
 	std::uint8_t x87[X87_STATE_BYTES];
 };
 
-struct SharedCore {
-	SpinLock lock;		// the tasks' states (add() on the BSP, the scheduler, wake()); Waiter::woken
+} // namespace qos::tasks::detail
+
+// A shared core's tasks; their states change under its cpu::Cpu::wait_lock
+// (add() on the BSP, the scheduler, wake())
+struct qos::tasks::SharedCore {
+	using Task = detail::Task;
 	Task tasks[MAX_TASKS];
 	std::uint32_t current;	// index of the running task, NONE in the scheduler (only on the core)
 	std::uint32_t last;	// the one that ran last (round robin)
@@ -54,7 +60,7 @@ struct SharedCore {
 	std::uint32_t rest_microseconds;	// the last rest asked for: how long the core naps when all rest
 };
 
-constinit SharedCore cores[cpu::MAX_CPUS] = {};	// constant-initialised: no global constructors in QKernel
+namespace qos::tasks::detail {
 
 // Saves EFLAGS and the callee-saved registers on this stack and ESP in
 // *save, then continues on the stack next (pushed the same way, or a new
@@ -97,7 +103,7 @@ std::atomic_ref<TaskState> state_of(Task &task)
 
 SharedCore &this_core()
 {
-	return cores[cpu::current()->number];
+	return *cpu::current()->tasks;
 }
 
 // Where a new task starts (switch_stack returns here on its first turn): run
@@ -191,10 +197,10 @@ std::uint32_t ready_count(SharedCore &core)
 SharedCore *shared_core_here()
 {
 	const auto *self = cpu::current();
-	if (self == nullptr || !self->shared || cores[self->number].current == NONE) {
+	if (self == nullptr || self->tasks == nullptr || self->tasks->current == NONE) {
 		return nullptr;
 	}
-	return &cores[self->number];
+	return self->tasks;
 }
 
 } // namespace qos::tasks::detail
@@ -203,10 +209,21 @@ using namespace qos::tasks::detail;
 
 namespace qos::tasks {
 
+QOS_CALL bool prepare_shared(cpu::Cpu &core)
+{
+	auto *memory = heap::allocate(sizeof(SharedCore));
+	if (memory == nullptr) {
+		return false;
+	}
+	core.tasks = new (memory) SharedCore{};
+	core.tasks->current = NONE;
+	return true;
+}
+
 QOS_CALL void serve_shared(void *argument)
 {
 	const auto &self = *static_cast<cpu::Cpu *>(argument);
-	auto &core = cores[self.number];
+	auto &core = *self.tasks;
 	core.current = NONE;
 	for (;;) {
 		asm volatile("cli" : : : "memory");
@@ -229,10 +246,10 @@ QOS_CALL void serve_shared(void *argument)
 
 QOS_CALL bool add(cpu::Cpu &target, const cpu::WorkFunction function, void *argument)
 {
-	auto &core = cores[target.number];
+	auto &core = *target.tasks;
 	Task *task = nullptr;
 	{
-		const SpinLock::Hold hold{core.lock};
+		const SpinLock::Hold hold{target.wait_lock};
 		for (auto &candidate : core.tasks) {
 			if (state_of(candidate).load(std::memory_order_acquire) == TaskState::FREE) {
 				task = &candidate;
@@ -250,7 +267,7 @@ QOS_CALL bool add(cpu::Cpu &target, const cpu::WorkFunction function, void *argu
 		if (base.top != 0) {
 			stacks::free(base);
 		}
-		const SpinLock::Hold hold{core.lock};
+		const SpinLock::Hold hold{target.wait_lock};
 		state_of(*task).store(TaskState::FREE, std::memory_order_release);
 		return false;
 	}
@@ -265,7 +282,7 @@ QOS_CALL bool add(cpu::Cpu &target, const cpu::WorkFunction function, void *argu
 	frame[5] = reinterpret_cast<std::uint32_t>(&task_start);
 	frame[6] = 0;
 	{
-		const SpinLock::Hold hold{core.lock};
+		const SpinLock::Hold hold{target.wait_lock};
 		task->function = function;
 		task->argument = argument;
 		task->base = base;
@@ -286,12 +303,16 @@ QOS_CALL bool add(cpu::Cpu &target, const cpu::WorkFunction function, void *argu
 
 QOS_CALL void free_ended()
 {
-	for (auto &core : cores) {
-		for (auto &task : core.tasks) {
+	for (std::uint32_t i = 0; i < cpu::count(); ++i) {
+		auto &owner = cpu::get(i);
+		if (owner.tasks == nullptr) {
+			continue;
+		}
+		for (auto &task : owner.tasks->tasks) {
 			if (state_of(task).load(std::memory_order_acquire) == TaskState::ENDED) {
 				stacks::free(task.base);
 				stacks::free(task.kernel);
-				const SpinLock::Hold hold{core.lock};
+				const SpinLock::Hold hold{owner.wait_lock};
 				state_of(task).store(TaskState::FREE, std::memory_order_release);
 			}
 		}
@@ -300,9 +321,11 @@ QOS_CALL void free_ended()
 
 QOS_CALL std::uint32_t count(const cpu::Cpu &target)
 {
-	auto &core = cores[target.number];
 	std::uint32_t tasks = 0;
-	for (auto &task : core.tasks) {
+	if (target.tasks == nullptr) {
+		return 0;
+	}
+	for (auto &task : target.tasks->tasks) {
 		tasks += state_of(task).load(std::memory_order_acquire) != TaskState::FREE ? 1 : 0;
 	}
 	return tasks;
@@ -327,20 +350,20 @@ QOS_CALL void prepare(Waiter &waiter)
 
 QOS_CALL void wait(Waiter &waiter)
 {
-	auto &core = cores[waiter.cpu];
+	auto &self = cpu::get(waiter.cpu);
 	for (;;) {
 		asm volatile("cli" : : : "memory");
 		{
-			const SpinLock::Hold hold{core.lock};
+			const SpinLock::Hold hold{self.wait_lock};
 			if (waiter.woken) {
 				return;
 			}
 			if (waiter.task != NONE) {
-				state_of(core.tasks[waiter.task]).store(TaskState::BLOCKED, std::memory_order_release);
+				state_of(self.tasks->tasks[waiter.task]).store(TaskState::BLOCKED, std::memory_order_release);
 			}
 		}
 		if (waiter.task != NONE) {
-			switch_out(core);	// back once wake() made it READY and its turn came
+			switch_out(*self.tasks);	// back once wake() made it READY and its turn came
 		} else {
 			cpu::halt();	// alone on this core: until an interrupt (wake()'s IPI); sti takes effect after hlt began
 		}
@@ -351,12 +374,12 @@ QOS_CALL bool wait_for(Waiter &waiter, const std::uint32_t microseconds)
 {
 	constexpr std::int64_t NANOSECONDS_PER_MICROSECOND = 1000;
 	constexpr std::uint32_t STEP_MICROSECONDS = 1000;
-	auto &core = cores[waiter.cpu];
+	auto &self = cpu::get(waiter.cpu);
 	const auto deadline = clock::monotonic() + std::int64_t{microseconds} * NANOSECONDS_PER_MICROSECOND;
 	for (;;) {
 		asm volatile("cli" : : : "memory");
 		{
-			const SpinLock::Hold hold{core.lock};
+			const SpinLock::Hold hold{self.wait_lock};
 			if (waiter.woken) {
 				return true;
 			}
@@ -375,15 +398,15 @@ QOS_CALL void wake(Waiter &waiter)
 {
 	const auto cpu = waiter.cpu;	// the waiter may be gone once woken is set and the lock released
 	const auto task = waiter.task;
-	auto &core = cores[cpu];
+	auto &core = cpu::get(cpu);
 	{
-		const SpinLock::Hold hold{core.lock};
+		const SpinLock::Hold hold{core.wait_lock};
 		waiter.woken = true;
-		if (task != NONE && state_of(core.tasks[task]).load(std::memory_order_acquire) == TaskState::BLOCKED) {
-			state_of(core.tasks[task]).store(TaskState::READY, std::memory_order_release);
+		if (task != NONE && state_of(core.tasks->tasks[task]).load(std::memory_order_acquire) == TaskState::BLOCKED) {
+			state_of(core.tasks->tasks[task]).store(TaskState::READY, std::memory_order_release);
 		}
 	}
-	apic::send_ipi(cpu::get(cpu).apic_id, apic::WAKE_VECTOR);	// a halted core (shared or not) looks again
+	apic::send_ipi(core.apic_id, apic::WAKE_VECTOR);	// a halted core (shared or not) looks again
 }
 
 QOS_CALL void rest(const std::uint32_t microseconds)

@@ -15,14 +15,27 @@
 // local APIC at the same address) and looks it up in the table.
 
 #include "qos/qos.h"
+#include "qos/spinlock.h"
+#include "qos/kernel/stacks.h"
 #include "qos/kernel/topology.h"
 #include "qos/modules/programs.h"
 
 #include <cstdint>
 
+namespace qos::program {
+struct Program;		// qos/kernel/program.h
+}
+namespace qos::tasks {
+struct SharedCore;	// Src/cpp/kernel/tasks.cpp
+}
+namespace qos::threads {
+struct Thread;		// qos/kernel/threads.h
+}
+
 namespace qos::cpu {
 
-constexpr std::uint32_t MAX_CPUS = 8;	// as acpi::MAX_PROCESSORS
+// A local APIC's ID is 8 bits (more processors need x2APIC)
+constexpr std::uint32_t APIC_IDS = 256;
 
 enum class State : std::uint8_t {
 	STARTING,	// woken, hasn't arrived yet
@@ -41,6 +54,9 @@ enum class WorkState : std::uint8_t {
 	ASSIGNED,	// run_on() gave it work: it runs it, then is IDLE again
 };
 
+// All that is kept per processor. The boot processor's is static, the
+// others' come from the kernel heap as they are added: QKernel has no
+// maximum of its own.
 struct Cpu {
 	std::uint32_t number;		// 0 = the BSP, then in starting order
 	std::uint8_t apic_id;		// as the MADT lists it
@@ -52,17 +68,38 @@ struct Cpu {
 	topology::Place place;		// where it sits (siblings, caches, core type): read by the core itself as it starts
 	WorkFunction work;
 	void *work_argument;
+
+	// qos::usermode's
+	std::uint32_t return_esp;	// where EXIT returns to (the kernel's ESP inside enter_user), 0 when no program runs here
+	stacks::Stack kernel_stack;	// for system calls from ring 3
+
+	// qos::program's, under its running_lock
+	program::Program *running_program;	// the one run() is running here, nullptr if none
+	program::Program *counted_program;	// the one whose CPU time is counted here (running, not one act_for() stands in for)
+	std::uint64_t counted_since;		// the TSC then
+	std::uint64_t halted_then;		// and halted_cycles
+
+	// qos::threads's
+	threads::Thread *running_thread;	// nullptr for none (a program's first thread, or no program); only this core changes it
+
+	// qos::tasks's
+	SpinLock wait_lock;		// tasks::Waiter::woken of the flows that wait here (also on a core that isn't shared), and the tasks' states
+	tasks::SharedCore *tasks;	// a shared core's, else nullptr
 };
 
 // Add the next core, in state (the first one added is the BSP); nullptr if
-// the table is full
+// there is no memory for it
 QOS_CALL Cpu *add(std::uint8_t apic_id, std::uintptr_t stack_top, State state);
 
 // The entry of the core that calls it; nullptr if its APIC ID isn't in the
 // table (before qos::smp, or without a local APIC)
 QOS_CALL Cpu *current();
 
-// Entries in use, and one of them (number < count())
+// The same, the boot processor's if it isn't known: before qos::smp only
+// that one runs
+QOS_CALL Cpu &here();
+
+// Entries in use, and one of them (number < count(); 0, the BSP's, always)
 QOS_CALL std::uint32_t count();
 QOS_CALL Cpu &get(std::uint32_t number);
 
