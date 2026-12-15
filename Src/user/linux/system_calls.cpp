@@ -70,6 +70,7 @@ enum Number : std::uint32_t {
 	MKDIR = 39,
 	RMDIR = 40,
 	DUP = 41,
+	PIPE = 42,
 	BRK = 45,
 	IOCTL = 54,
 	UMASK = 60,
@@ -78,6 +79,8 @@ enum Number : std::uint32_t {
 	GETTIMEOFDAY = 78,
 	READLINK = 85,
 	MUNMAP = 91,
+	TRUNCATE = 92,
+	FTRUNCATE = 93,
 	FCHMOD = 94,
 	WAIT4 = 114,
 	FSYNC = 118,
@@ -123,6 +126,8 @@ enum Number : std::uint32_t {
 	FACCESSAT = 307,
 	SET_ROBUST_LIST = 311,
 	UTIMENSAT = 320,
+	DUP3 = 330,
+	PIPE2 = 331,
 	RENAMEAT2 = 353,
 	GETRANDOM = 355,
 	STATX = 383,
@@ -211,6 +216,10 @@ extern "C" [[gnu::used]] std::int32_t linux_system_call(const linux_layer::syste
 	case calls::FCHMOD: return result_of(fchmod(static_cast<int>(a), b));
 	case calls::UTIMENSAT:
 	case calls::UTIMENSAT64: return files::touch_at(a, to<const char>(b));
+	case calls::PIPE: return files::make_pipe(to<std::int32_t>(a), 0);
+	case calls::PIPE2: return files::make_pipe(to<std::int32_t>(a), b);
+	case calls::TRUNCATE: return files::truncate(to<const char>(a), std::uint64_t{b});
+	case calls::FTRUNCATE: return files::truncate(a, std::uint64_t{b});
 	case calls::TRUNCATE64: return files::truncate(to<const char>(a), std::uint64_t{c} << 32 | b);
 	case calls::FTRUNCATE64: return files::truncate(a, std::uint64_t{c} << 32 | b);
 	case calls::CHOWN32:
@@ -219,8 +228,9 @@ extern "C" [[gnu::used]] std::int32_t linux_system_call(const linux_layer::syste
 	case calls::FCHOWNAT: return calls::change_owner(c, d);
 	case calls::FSYNC: return result_of(fsync(static_cast<int>(a)));
 	case calls::FCNTL64: return files::control(a, b, c);
-	case calls::DUP: return result_of(dup(static_cast<int>(a)));
-	case calls::DUP2: return result_of(dup2(static_cast<int>(a), static_cast<int>(b)));
+	case calls::DUP: return files::duplicate(a);
+	case calls::DUP2: return files::duplicate_to(a, b);
+	case calls::DUP3: return a != b ? files::duplicate_to(a, b) : -EINVAL;
 	case calls::UMASK: return static_cast<std::int32_t>(umask(a));
 	case calls::SENDFILE64: return -EINVAL;	// not for these files: programs then read and write
 	case calls::IOCTL: return files::device_control(a, b, to<void>(c));

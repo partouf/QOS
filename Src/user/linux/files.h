@@ -17,6 +17,8 @@ void set_program(const char *path);
 std::int32_t open_at(std::uint32_t directory, const char *path, std::uint32_t flags, std::uint32_t mode);
 std::int32_t read_from(std::uint32_t descriptor, void *into, std::uint32_t size);
 std::int32_t close_one(std::uint32_t descriptor);
+std::int32_t duplicate(std::uint32_t descriptor);	// dup
+std::int32_t duplicate_to(std::uint32_t descriptor, std::uint32_t target);	// dup2
 std::int32_t seek(std::uint32_t descriptor, std::int32_t offset, std::uint32_t whence);
 std::int32_t seek_far(std::uint32_t descriptor, std::uint32_t offset_high, std::uint32_t offset_low, std::int64_t *result,
 	std::uint32_t whence);	// _llseek
@@ -30,6 +32,7 @@ std::int32_t touch_at(std::uint32_t directory, const char *path);	// utimensat: 
 std::int32_t truncate(const char *path, std::uint64_t size);
 std::int32_t truncate(std::uint32_t descriptor, std::uint64_t size);
 std::int32_t control(std::uint32_t descriptor, std::uint32_t command, std::uint32_t argument);	// fcntl64
+std::int32_t make_pipe(std::int32_t *ends, std::uint32_t flags);	// pipe2: within the program, reading an empty one is EAGAIN
 std::int32_t working_directory(char *into, std::uint32_t size);	// getcwd
 std::int32_t change_directory(const char *path);
 std::int32_t change_directory(std::uint32_t descriptor);	// fchdir

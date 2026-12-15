@@ -33,7 +33,7 @@ keeps those registers.
 
 | | |
 |---|---|
-| files (`files.cpp`) | `open`, `openat`, `read`, `write`, `readv`, `writev`, `close`, `lseek`, `_llseek`, `statx`, `access`, `faccessat`, `readlink`, `readlinkat`, `ioctl` (only `TCGETS`: is it a terminal), `mkdir`, `rename`, `unlink`, `rmdir` and their `*at` forms, `chmod`, `chown` (to root, whose all are), `truncate`, `utimensat` (QOS keeps no times), `fcntl`, `dup`, `fsync` |
+| files (`files.cpp`) | `open`, `openat`, `read`, `write`, `readv`, `writev`, `close`, `lseek`, `_llseek`, `statx`, `access`, `faccessat`, `readlink`, `readlinkat`, `ioctl` (only `TCGETS`: is it a terminal), `mkdir`, `rename`, `unlink`, `rmdir` and their `*at` forms, `chmod`, `chown` (to root, whose all are), `truncate`, `utimensat` (QOS keeps no times), `fcntl`, `dup`, `dup2`, `dup3`, `pipe`, `pipe2` (within the program), `fsync` |
 | directories (`directories.cpp`) | `getdents64`, `getcwd`, `chdir`, `fchdir`; `openat` and the like relative to an open one |
 | memory (`memory.cpp`) | `mmap2` (new memory only: no files, no chosen address, nothing executable), `munmap`, `mprotect`, `set_thread_area` (through QKernel's `SET_THREAD_BASE`, `Docs/Threads.md`, choice 6) |
 | the program (`process.cpp`) | `exit`, `exit_group`, `getpid`, `gettid`, `uname`, `clock_gettime`, `clock_nanosleep` (also the 64-bit ones), `gettimeofday`, `getrandom`, `ugetrlimit`, the user and group (0) |
@@ -87,8 +87,7 @@ program mapped itself, and not once it has threads (no TLB shootdown).
 
 ## Not there yet
 
-- `dup2` to another number (libposix keeps one descriptor per open file): a
-  shell's `>`, `gzip`, `dd`.
+- Other programs: `fork`, `exec` (a shell's own tools work, also with `>`).
 - Removing a directory (the module `fs` can't).
 - Sockets (`socketcall`), `/proc/meminfo` and the like, files in memory
   (`mmap2` of a file).
@@ -109,4 +108,5 @@ A program made by others: Ubuntu's 32-bit BusyBox (`apt-get download
 busybox-static:i386`, unpacked with `dpkg-deb -x`, 272 tools in one static
 file). Tried: `ls`, `cat`, `cp`, `mv`, `rm`, `mkdir`, `touch`, `find`, `grep`,
 `sed`, `awk`, `sort`, `wc`, `head`, `md5sum`, `cmp`, `tar`, `stat`, `du`, `date`,
-`uname`, `id`, `seq`, `sleep`, and `sh -c` with its own tools.
+`uname`, `id`, `seq`, `sleep`, `gzip`, `dd`, and `sh -c` with its own tools, `>` and
+`>>`.

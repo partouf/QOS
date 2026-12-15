@@ -57,16 +57,16 @@ struct File {
 	std::string_view path_view() const { return {path, path_length}; }
 };
 
-constinit File files[descriptors::DESCRIPTOR_COUNT];	// by descriptor; .bss
+constinit File files[descriptors::DESCRIPTOR_COUNT];	// by open file; .bss
 
-File &file_of(const int fd)
+File &file_of(const descriptors::OpenFile file)
 {
-	return files[fd];	// the table only dispatches open files of this kind here
+	return files[descriptors::index_of(file)];	// the table only dispatches open files of this kind here
 }
 
-qos::runtime::stream::Stream &stream_of(const int fd)
+qos::runtime::stream::Stream &stream_of(const descriptors::OpenFile file)
 {
-	switch (fd) {
+	switch (static_cast<int>(file)) {
 	case 0:
 		return qos::runtime::stream::in();
 	case 1:
@@ -101,59 +101,60 @@ int fill_status(const fs::Entry &entry, struct stat *status)
 	return 0;
 }
 
-// The standard streams: 0 reads, 1 and 2 write; closing them keeps them
-ssize_t standard_read(const int fd, const std::span<char> into)
+// The standard streams: 0 reads, 1 and 2 write; the runtime's streams stay
+// when their last descriptor is closed
+ssize_t standard_read(const descriptors::OpenFile number, const std::span<char> into)
 {
-	if (fd != 0) {
+	if (static_cast<int>(number) != 0) {
 		return descriptors::failed(EBADF);
 	}
 	const auto timing = terminal::input_timing();
 	if (!timing.canonical && timing.minimum == 0) {	// VMIN 0: at most VTIME tenths, maybe nothing
 		return static_cast<ssize_t>(channels::read_within(channels::IN, into, timing.tenths * 100u));
 	}
-	return stream_of(fd).read(into);
+	return stream_of(number).read(into);
 }
 
-ssize_t standard_write(const int fd, const std::span<const char> from)
+ssize_t standard_write(const descriptors::OpenFile number, const std::span<const char> from)
 {
-	if (fd == 0) {
+	if (static_cast<int>(number) == 0) {
 		return descriptors::failed(EBADF);
 	}
-	const auto written = stream_of(fd).write(from);
+	const auto written = stream_of(number).write(from);
 	return written > 0 || from.empty() ? static_cast<ssize_t>(written) : descriptors::failed(EIO);
 }
 
-int standard_close(int)
+int standard_close(descriptors::OpenFile)
 {
 	return 0;
 }
 
-int standard_status(int, struct stat *status)
+int standard_status(descriptors::OpenFile, struct stat *status)
 {
 	*status = {};
 	status->st_mode = S_IFCHR | S_IRUSR | S_IWUSR;
 	return 0;
 }
 
-int standard_access_mode(const int fd)
+int standard_access_mode(const descriptors::OpenFile number)
 {
-	return fd == 0 ? O_RDONLY : O_WRONLY;
+	return static_cast<int>(number) == 0 ? O_RDONLY : O_WRONLY;
 }
 
 // Output is always ready; the standard input when its terminal has
 // something (channels::available), always if it is a file
-short standard_readiness(const int fd, const short events)
+short standard_readiness(const descriptors::OpenFile number, const short events)
 {
-	if (fd != 0) {
+	if (static_cast<int>(number) != 0) {
 		return static_cast<short>(events & POLLOUT);
 	}
 	const auto available = channels::available(channels::IN);
 	return static_cast<short>(events & (available == channels::NO_MODES || available != 0 ? POLLIN : 0));
 }
 
-ssize_t file_read(const int fd, const std::span<char> into)
+ssize_t file_read(const descriptors::OpenFile number, const std::span<char> into)
 {
-	auto &file = file_of(fd);
+	auto &file = file_of(number);
 	if (!file.can_read) {
 		return descriptors::failed(EBADF);
 	}
@@ -165,9 +166,9 @@ ssize_t file_read(const int fd, const std::span<char> into)
 	return got;
 }
 
-ssize_t file_write(const int fd, const std::span<const char> from)
+ssize_t file_write(const descriptors::OpenFile number, const std::span<const char> from)
 {
-	auto &file = file_of(fd);
+	auto &file = file_of(number);
 	if (!file.can_write) {
 		return descriptors::failed(EBADF);
 	}
@@ -189,14 +190,14 @@ ssize_t file_write(const int fd, const std::span<const char> from)
 	return written;
 }
 
-int file_close(int)
+int file_close(descriptors::OpenFile)
 {
 	return 0;
 }
 
-off_t file_seek(const int fd, const off_t offset, const int whence)
+off_t file_seek(const descriptors::OpenFile number, const off_t offset, const int whence)
 {
-	auto &file = file_of(fd);
+	auto &file = file_of(number);
 	std::int64_t base = 0;
 	switch (whence) {
 	case SEEK_SET:
@@ -226,18 +227,18 @@ off_t file_seek(const int fd, const off_t offset, const int whence)
 	return static_cast<off_t>(position);
 }
 
-int file_status(const int fd, struct stat *status)
+int file_status(const descriptors::OpenFile number, struct stat *status)
 {
 	fs::Entry entry;
-	if (!fs::status(file_of(fd).path_view(), entry)) {
+	if (!fs::status(file_of(number).path_view(), entry)) {
 		return descriptors::failed(ENOENT);
 	}
 	return fill_status(entry, status);
 }
 
-int file_access_mode(const int fd)
+int file_access_mode(const descriptors::OpenFile number)
 {
-	const auto &file = file_of(fd);
+	const auto &file = file_of(number);
 	return (file.can_read && file.can_write ? O_RDWR
 			: file.can_write	    ? O_WRONLY
 						    : O_RDONLY)
@@ -245,7 +246,7 @@ int file_access_mode(const int fd)
 }
 
 // Files never wait
-short file_readiness(int, const short events)
+short file_readiness(descriptors::OpenFile, const short events)
 {
 	return static_cast<short>(events & (POLLIN | POLLOUT));
 }
@@ -331,7 +332,7 @@ int open(const char *path, const int flags, ...)
 		descriptors::release(fd);
 		return descriptors::failed(qos::posix::paths::why_not_made(name));
 	}
-	auto &file = detail::file_of(fd);
+	auto &file = detail::file_of(descriptors::open_file_of(fd));
 	file = {};
 	file.can_read = access == O_RDONLY || access == O_RDWR;
 	file.can_write = can_write;
@@ -341,7 +342,7 @@ int open(const char *path, const int flags, ...)
 		file.path[i] = name[i];
 	}
 	file.path_length = name.size();
-	descriptors::set_nonblocking(fd, (flags & O_NONBLOCK) != 0);
+	descriptors::set_nonblocking(descriptors::open_file_of(fd), (flags & O_NONBLOCK) != 0);
 	return fd;
 }
 
@@ -384,7 +385,7 @@ int ftruncate(const int fd, const off_t length)
 	if (descriptors::operations_of(fd) != &qos::posix::files::FILE_OPERATIONS) {
 		return descriptors::failed(descriptors::operations_of(fd) == nullptr ? EBADF : EINVAL);
 	}
-	auto &file = detail::file_of(fd);
+	auto &file = detail::file_of(descriptors::open_file_of(fd));
 	if (!file.can_write || length < 0) {
 		return descriptors::failed(EINVAL);
 	}
@@ -488,7 +489,7 @@ int fchmod(const int fd, const mode_t mode)
 	if (operations != &qos::posix::files::FILE_OPERATIONS) {
 		return descriptors::failed(operations == nullptr ? EBADF : EINVAL);
 	}
-	const std::string path{qos::posix::files::detail::file_of(fd).path_view()};
+	const std::string path{qos::posix::files::detail::file_of(descriptors::open_file_of(fd)).path_view()};
 	return chmod(path.c_str(), mode);
 }
 
@@ -523,7 +524,7 @@ int fstatvfs(const int fd, struct statvfs *status)
 	if (operations != &qos::posix::files::FILE_OPERATIONS) {
 		return descriptors::failed(operations == nullptr ? EBADF : EINVAL);
 	}
-	const std::string path{qos::posix::files::detail::file_of(fd).path_view()};
+	const std::string path{qos::posix::files::detail::file_of(descriptors::open_file_of(fd)).path_view()};
 	return statvfs(path.c_str(), status);
 }
 

@@ -30,6 +30,9 @@ std::int32_t list(int descriptor, char *into, std::uint32_t size);
 // Back to the entry at position (a d_off, 0: the first, listed anew)
 std::int32_t seek(int descriptor, std::int64_t position);
 
+// copy leads to descriptor's directory too (dup), with the same position
+void copy(int descriptor, int copy);
+
 // Forget it (its descriptor is closed by the caller)
 void forget(int descriptor);
 

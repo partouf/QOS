@@ -98,14 +98,14 @@ struct Socket {
 	std::optional<netsockets::StreamInfo> pending_accept;
 };
 
-constinit std::array<Socket, descriptors::DESCRIPTOR_COUNT> sockets{};	// by descriptor
+constinit std::array<Socket, descriptors::DESCRIPTOR_COUNT> sockets{};	// by open file
 
 extern const descriptors::Operations OPERATIONS;
 
-// The socket fd, or nullptr with errno EBADF (not open) or ENOTSOCK
-Socket *socket_of(const int fd)
+// The socket file, or nullptr with errno EBADF (not open) or ENOTSOCK
+Socket *socket_of(const descriptors::OpenFile file)
 {
-	const auto *operations = descriptors::operations_of(fd);
+	const auto *operations = descriptors::operations_of(file);
 	if (operations == nullptr) {
 		descriptors::failed(EBADF);
 		return nullptr;
@@ -114,7 +114,12 @@ Socket *socket_of(const int fd)
 		descriptors::failed(ENOTSOCK);
 		return nullptr;
 	}
-	return &sockets[fd];
+	return &sockets[descriptors::index_of(file)];
+}
+
+Socket *socket_of(const int fd)
+{
+	return socket_of(descriptors::open_file_of(fd));
 }
 
 std::size_t pending_bytes(const Socket &socket)
@@ -330,16 +335,16 @@ ssize_t receive_stream(Socket &socket, const std::span<std::byte> into, const in
 	return static_cast<ssize_t>(count);
 }
 
-ssize_t receive(const int fd, const std::span<std::byte> into, const int flags, sockaddr *from, socklen_t *from_length)
+ssize_t receive(const descriptors::OpenFile file, const std::span<std::byte> into, const int flags, sockaddr *from, socklen_t *from_length)
 {
-	auto *socket = socket_of(fd);
+	auto *socket = socket_of(file);
 	if (socket == nullptr) {
 		return -1;
 	}
 	if ((flags & MSG_OOB) != 0) {
 		return descriptors::failed(EOPNOTSUPP);
 	}
-	const bool is_nonblocking = descriptors::is_nonblocking(fd) || (flags & MSG_DONTWAIT) != 0;
+	const bool is_nonblocking = descriptors::is_nonblocking(file) || (flags & MSG_DONTWAIT) != 0;
 	return socket->type == Type::DATAGRAM ? receive_datagram(*socket, into, flags, is_nonblocking, from, from_length)
 					      : receive_stream(*socket, into, flags, is_nonblocking, from, from_length);
 }
@@ -397,17 +402,17 @@ ssize_t send_stream(Socket &socket, const std::span<const std::byte> data, const
 	return static_cast<ssize_t>(count);
 }
 
-ssize_t send(const int fd, const std::span<const std::byte> data, const int flags, const sockaddr *to,
+ssize_t send(const descriptors::OpenFile file, const std::span<const std::byte> data, const int flags, const sockaddr *to,
 	const socklen_t to_length)
 {
-	auto *socket = socket_of(fd);
+	auto *socket = socket_of(file);
 	if (socket == nullptr) {
 		return -1;
 	}
 	if ((flags & MSG_OOB) != 0) {
 		return descriptors::failed(EOPNOTSUPP);
 	}
-	const bool is_nonblocking = descriptors::is_nonblocking(fd) || (flags & MSG_DONTWAIT) != 0;
+	const bool is_nonblocking = descriptors::is_nonblocking(file) || (flags & MSG_DONTWAIT) != 0;
 	if (socket->type == Type::DATAGRAM) {
 		return send_datagram(*socket, data, to, to_length);
 	}
@@ -418,32 +423,32 @@ ssize_t send(const int fd, const std::span<const std::byte> data, const int flag
 }
 
 // The descriptor table's operations on sockets
-ssize_t socket_read(const int fd, const std::span<char> into)
+ssize_t socket_read(const descriptors::OpenFile file, const std::span<char> into)
 {
-	return receive(fd, std::as_writable_bytes(into), 0, nullptr, nullptr);
+	return receive(file, std::as_writable_bytes(into), 0, nullptr, nullptr);
 }
 
-ssize_t socket_write(const int fd, const std::span<const char> from)
+ssize_t socket_write(const descriptors::OpenFile file, const std::span<const char> from)
 {
-	return send(fd, std::as_bytes(from), 0, nullptr, 0);
+	return send(file, std::as_bytes(from), 0, nullptr, 0);
 }
 
-int socket_close(const int fd)
+int socket_close(const descriptors::OpenFile file)
 {
-	auto &socket = sockets[fd];
+	auto &socket = sockets[descriptors::index_of(file)];
 	close_handles(socket);
 	socket = {};
 	return 0;
 }
 
-int socket_status(int, struct stat *status)
+int socket_status(descriptors::OpenFile, struct stat *status)
 {
 	*status = {};
 	status->st_mode = S_IFSOCK | S_IRUSR | S_IWUSR;
 	return 0;
 }
 
-int socket_access_mode(int)
+int socket_access_mode(descriptors::OpenFile)
 {
 	return O_RDWR;
 }
@@ -494,9 +499,9 @@ short stream_readiness(Socket &socket, const short events)
 	return ready;
 }
 
-short socket_readiness(const int fd, const short events)
+short socket_readiness(const descriptors::OpenFile file, const short events)
 {
-	auto &socket = sockets[fd];
+	auto &socket = sockets[descriptors::index_of(file)];
 	return socket.type == Type::DATAGRAM ? datagram_readiness(socket, events) : stream_readiness(socket, events);
 }
 
@@ -594,9 +599,11 @@ int socket(const int domain, const int type, const int protocol)
 	if (fd < 0) {
 		return fd;
 	}
-	detail::sockets[fd] = {};
-	detail::sockets[fd].type = kind == SOCK_STREAM ? detail::Type::STREAM : detail::Type::DATAGRAM;
-	descriptors::set_nonblocking(fd, (type & SOCK_NONBLOCK) != 0);
+	const auto file = descriptors::open_file_of(fd);
+	auto &socket = detail::sockets[descriptors::index_of(file)];
+	socket = {};
+	socket.type = kind == SOCK_STREAM ? detail::Type::STREAM : detail::Type::DATAGRAM;
+	descriptors::set_nonblocking(file, (type & SOCK_NONBLOCK) != 0);
 	return fd;
 }
 
@@ -737,7 +744,7 @@ int accept4(const int fd, struct sockaddr *__restrict address, socklen_t *__rest
 		info = *socket->pending_accept;
 		socket->pending_accept.reset();
 	} else {
-		const auto got = detail::waiting(descriptors::is_nonblocking(fd), socket->receive_timeout_ms,
+		const auto got = detail::waiting(descriptors::is_nonblocking(descriptors::open_file_of(fd)), socket->receive_timeout_ms,
 			[&](const std::uint32_t timeout_ms) { return netsockets::accept(socket->listener, timeout_ms); });
 		if (!got) {
 			descriptors::release(accepted_fd);
@@ -745,14 +752,14 @@ int accept4(const int fd, struct sockaddr *__restrict address, socklen_t *__rest
 		}
 		info = *got;
 	}
-	auto &accepted = detail::sockets[accepted_fd];
+	auto &accepted = detail::sockets[descriptors::index_of(descriptors::open_file_of(accepted_fd))];
 	accepted = {};
 	accepted.type = detail::Type::STREAM;
 	accepted.stage = detail::Stage::CONNECTED;
 	accepted.stream = info.stream;
 	accepted.local = info.local;
 	accepted.remote = info.remote;
-	descriptors::set_nonblocking(accepted_fd, (flags & SOCK_NONBLOCK) != 0);
+	descriptors::set_nonblocking(descriptors::open_file_of(accepted_fd), (flags & SOCK_NONBLOCK) != 0);
 	qos::posix::socket_addresses::fill(info.remote, address, length);
 	return accepted_fd;
 }
@@ -764,25 +771,25 @@ int accept(const int fd, struct sockaddr *__restrict address, socklen_t *__restr
 
 ssize_t send(const int fd, const void *data, const size_t size, const int flags)
 {
-	return qos::posix::sockets::detail::send(fd, std::span{static_cast<const std::byte *>(data), size}, flags, nullptr, 0);
+	return qos::posix::sockets::detail::send(qos::posix::descriptors::open_file_of(fd), std::span{static_cast<const std::byte *>(data), size}, flags, nullptr, 0);
 }
 
 ssize_t sendto(const int fd, const void *data, const size_t size, const int flags, const struct sockaddr *to,
 	const socklen_t to_length)
 {
-	return qos::posix::sockets::detail::send(fd, std::span{static_cast<const std::byte *>(data), size}, flags, to, to_length);
+	return qos::posix::sockets::detail::send(qos::posix::descriptors::open_file_of(fd), std::span{static_cast<const std::byte *>(data), size}, flags, to, to_length);
 }
 
 ssize_t recv(const int fd, void *buffer, const size_t size, const int flags)
 {
-	return qos::posix::sockets::detail::receive(fd, std::span{static_cast<std::byte *>(buffer), size}, flags, nullptr,
+	return qos::posix::sockets::detail::receive(qos::posix::descriptors::open_file_of(fd), std::span{static_cast<std::byte *>(buffer), size}, flags, nullptr,
 		nullptr);
 }
 
 ssize_t recvfrom(const int fd, void *__restrict buffer, const size_t size, const int flags, struct sockaddr *__restrict from,
 	socklen_t *__restrict from_length)
 {
-	return qos::posix::sockets::detail::receive(fd, std::span{static_cast<std::byte *>(buffer), size}, flags, from,
+	return qos::posix::sockets::detail::receive(qos::posix::descriptors::open_file_of(fd), std::span{static_cast<std::byte *>(buffer), size}, flags, from,
 		from_length);
 }
 
@@ -799,7 +806,7 @@ ssize_t sendmsg(const int fd, const struct msghdr *message, const int flags)
 		const auto *part = static_cast<const std::byte *>(message->msg_iov[i].iov_base);
 		data.insert(data.end(), part, part + message->msg_iov[i].iov_len);
 	}
-	return qos::posix::sockets::detail::send(fd, data, flags, static_cast<const sockaddr *>(message->msg_name),
+	return qos::posix::sockets::detail::send(qos::posix::descriptors::open_file_of(fd), data, flags, static_cast<const sockaddr *>(message->msg_name),
 		message->msg_namelen);
 }
 
@@ -818,7 +825,7 @@ ssize_t recvmsg(const int fd, struct msghdr *message, const int flags)
 	}
 	std::vector<std::byte> buffer(size);
 	auto *from = static_cast<sockaddr *>(message->msg_name);
-	const auto received = qos::posix::sockets::detail::receive(fd, buffer, flags | MSG_TRUNC, from,
+	const auto received = qos::posix::sockets::detail::receive(qos::posix::descriptors::open_file_of(fd), buffer, flags | MSG_TRUNC, from,
 		from != nullptr ? &message->msg_namelen : nullptr);
 	if (received < 0) {
 		return received;

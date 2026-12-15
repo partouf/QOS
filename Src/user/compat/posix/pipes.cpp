@@ -37,17 +37,17 @@ struct Pipe {
 // At most one pipe per two descriptors
 constinit Pipe pipes[descriptors::DESCRIPTOR_COUNT / 2];
 
-// Which pipe each descriptor of this kind is an end of
+// Which pipe each open file of this kind is an end of
 constinit int pipe_of[descriptors::DESCRIPTOR_COUNT];
 
-Pipe &of(const int fd)
+Pipe &of(const descriptors::OpenFile file)
 {
-	return pipes[pipe_of[fd]];
+	return pipes[pipe_of[descriptors::index_of(file)]];
 }
 
-ssize_t pipe_read(const int fd, const std::span<char> into)
+ssize_t pipe_read(const descriptors::OpenFile file, const std::span<char> into)
 {
-	auto &pipe = of(fd);
+	auto &pipe = of(file);
 	if (pipe.count == 0) {
 		return pipe.has_writer ? descriptors::failed(EAGAIN) : 0;
 	}
@@ -60,9 +60,9 @@ ssize_t pipe_read(const int fd, const std::span<char> into)
 	return static_cast<ssize_t>(count);
 }
 
-ssize_t pipe_write(const int fd, const std::span<const char> from)
+ssize_t pipe_write(const descriptors::OpenFile file, const std::span<const char> from)
 {
-	auto &pipe = of(fd);
+	auto &pipe = of(file);
 	if (!pipe.has_reader) {
 		return descriptors::failed(EPIPE);
 	}
@@ -77,9 +77,9 @@ ssize_t pipe_write(const int fd, const std::span<const char> from)
 	return static_cast<ssize_t>(count);
 }
 
-int pipe_close(const int fd);
+int pipe_close(const descriptors::OpenFile file);
 
-int pipe_status(int, struct stat *status)
+int pipe_status(descriptors::OpenFile, struct stat *status)
 {
 	*status = {};
 	status->st_mode = S_IFIFO | S_IRUSR | S_IWUSR;
@@ -87,9 +87,9 @@ int pipe_status(int, struct stat *status)
 	return 0;
 }
 
-short pipe_readiness(const int fd, const short events)
+short pipe_readiness(const descriptors::OpenFile file, const short events)
 {
-	const auto &pipe = of(fd);
+	const auto &pipe = of(file);
 	short ready = 0;
 	if ((events & POLLIN) != 0 && pipe.count > 0) {
 		ready |= POLLIN;
@@ -103,12 +103,12 @@ short pipe_readiness(const int fd, const short events)
 	return ready;
 }
 
-int read_end_mode(int)
+int read_end_mode(descriptors::OpenFile)
 {
 	return O_RDONLY;
 }
 
-int write_end_mode(int)
+int write_end_mode(descriptors::OpenFile)
 {
 	return O_WRONLY;
 }
@@ -119,7 +119,7 @@ namespace qos::posix::pipes {
 
 constinit const descriptors::Operations READ_END_OPERATIONS{
 	.read = detail::pipe_read,
-	.write = [](int, std::span<const char>) -> ssize_t { return descriptors::failed(EBADF); },
+	.write = [](descriptors::OpenFile, std::span<const char>) -> ssize_t { return descriptors::failed(EBADF); },
 	.close = detail::pipe_close,
 	.seek = nullptr,
 	.status = detail::pipe_status,
@@ -129,7 +129,7 @@ constinit const descriptors::Operations READ_END_OPERATIONS{
 };
 
 constinit const descriptors::Operations WRITE_END_OPERATIONS{
-	.read = [](int, std::span<char>) -> ssize_t { return descriptors::failed(EBADF); },
+	.read = [](descriptors::OpenFile, std::span<char>) -> ssize_t { return descriptors::failed(EBADF); },
 	.write = detail::pipe_write,
 	.close = detail::pipe_close,
 	.seek = nullptr,
@@ -144,10 +144,10 @@ constinit const descriptors::Operations WRITE_END_OPERATIONS{
 namespace qos::posix::pipes::detail {
 
 // The end gone; the pipe free once both are
-int pipe_close(const int fd)
+int pipe_close(const descriptors::OpenFile file)
 {
-	auto &pipe = of(fd);
-	if (descriptors::operations_of(fd) == &READ_END_OPERATIONS) {
+	auto &pipe = of(file);
+	if (descriptors::operations_of(file) == &READ_END_OPERATIONS) {
 		pipe.has_reader = false;
 	} else {
 		pipe.has_writer = false;
@@ -187,10 +187,10 @@ int pipe2(int fds[2], const int flags)
 	free->first = 0;
 	free->count = 0;
 	const int index = static_cast<int>(free - std::begin(detail::pipes));
-	detail::pipe_of[read_end] = index;
-	detail::pipe_of[write_end] = index;
-	descriptors::set_nonblocking(read_end, (flags & O_NONBLOCK) != 0);
-	descriptors::set_nonblocking(write_end, (flags & O_NONBLOCK) != 0);
+	detail::pipe_of[descriptors::index_of(descriptors::open_file_of(read_end))] = index;
+	detail::pipe_of[descriptors::index_of(descriptors::open_file_of(write_end))] = index;
+	descriptors::set_nonblocking(descriptors::open_file_of(read_end), (flags & O_NONBLOCK) != 0);
+	descriptors::set_nonblocking(descriptors::open_file_of(write_end), (flags & O_NONBLOCK) != 0);
 	fds[0] = read_end;
 	fds[1] = write_end;
 	return 0;

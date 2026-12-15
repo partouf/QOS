@@ -66,6 +66,24 @@ std::uint64_t inode_of(const int descriptor)
 	return found != opened.end() ? found->inode : static_cast<std::uint64_t>(descriptor) + 1;
 }
 
+// descriptor leads nowhere any more
+void forget(const int descriptor)
+{
+	directories::forget(descriptor);
+	std::erase_if(opened, [descriptor](const Opened &file) { return file.descriptor == descriptor; });
+}
+
+// What is kept of descriptor, for its new copy too (-1: there is none);
+// the copy, or minus the error
+std::int32_t copied(const int descriptor, const int copy)
+{
+	if (copy != -1) {
+		opened.push_back({copy, inode_of(descriptor)});
+		directories::copy(descriptor, copy);
+	}
+	return translation::result_of(copy);
+}
+
 constexpr std::uint32_t WORKING_DIRECTORY = 0xFFFFFF9C;	// Linux's AT_FDCWD
 constexpr std::uint32_t BASIC_STATUS = 0x7FF;	// statx's mask: type, mode, links, owner, times, inode, size, blocks
 
@@ -113,9 +131,22 @@ std::int32_t read_from(const std::uint32_t descriptor, void *into, const std::ui
 
 std::int32_t close_one(const std::uint32_t descriptor)
 {
-	directories::forget(static_cast<int>(descriptor));
-	std::erase_if(detail::opened, [descriptor](const detail::Opened &file) { return file.descriptor == static_cast<int>(descriptor); });
+	detail::forget(static_cast<int>(descriptor));
 	return translation::result_of(close(static_cast<int>(descriptor)));
+}
+
+std::int32_t duplicate(const std::uint32_t descriptor)
+{
+	return detail::copied(static_cast<int>(descriptor), dup(static_cast<int>(descriptor)));
+}
+
+std::int32_t duplicate_to(const std::uint32_t descriptor, const std::uint32_t target)
+{
+	const int copy = dup2(static_cast<int>(descriptor), static_cast<int>(target));
+	if (copy != -1 && descriptor != target) {
+		detail::forget(copy);	// what it led to before
+	}
+	return descriptor == target ? translation::result_of(copy) : detail::copied(static_cast<int>(descriptor), copy);
 }
 
 std::int32_t seek(const std::uint32_t descriptor, const std::int32_t offset, const std::uint32_t whence)
@@ -202,7 +233,7 @@ std::int32_t control(const std::uint32_t descriptor, const std::uint32_t command
 {
 	const int own = static_cast<int>(descriptor);
 	switch (command) {	// Linux's numbers
-	case 0: return translation::result_of(fcntl(own, F_DUPFD, argument));
+	case 0: return detail::copied(own, fcntl(own, F_DUPFD, argument));
 	case 1: return translation::result_of(fcntl(own, F_GETFD));
 	case 2: return translation::result_of(fcntl(own, F_SETFD, argument));
 	case 3: {
@@ -210,9 +241,20 @@ std::int32_t control(const std::uint32_t descriptor, const std::uint32_t command
 		return flags == -1 ? translation::result_of(-1) : static_cast<std::int32_t>(translation::linux_open_flags(flags));
 	}
 	case 4: return translation::result_of(fcntl(own, F_SETFL, translation::open_flags(argument)));
-	case 1030: return translation::result_of(fcntl(own, F_DUPFD_CLOEXEC, argument));
+	case 1030: return detail::copied(own, fcntl(own, F_DUPFD_CLOEXEC, argument));
 	default: return -EINVAL;
 	}
+}
+
+std::int32_t make_pipe(std::int32_t *ends, const std::uint32_t flags)
+{
+	int own[2];
+	if (pipe2(own, translation::open_flags(flags)) != 0) {
+		return -translation::linux_error(errno);
+	}
+	ends[0] = own[0];
+	ends[1] = own[1];
+	return 0;
 }
 
 std::int32_t working_directory(char *into, const std::uint32_t size)

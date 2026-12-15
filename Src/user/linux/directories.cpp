@@ -28,12 +28,16 @@ struct Entry {
 	std::uint8_t type;
 };
 
-struct Open {
-	int descriptor;
+struct Directory {
 	std::string path;	// absolute
 	bool is_listed;		// entries made
 	std::vector<Entry> entries;
 	std::size_t next;	// the first one not given yet
+};
+
+struct Open {
+	int descriptor;
+	std::shared_ptr<Directory> directory;	// shared by its copies
 };
 std::vector<Open> open_ones;
 
@@ -46,10 +50,10 @@ struct [[gnu::packed]] Record {
 };
 static_assert(sizeof(Record) == 19);
 
-Open *find(const int descriptor)
+Directory *find(const int descriptor)
 {
 	const auto found = std::ranges::find(open_ones, descriptor, &Open::descriptor);
-	return found != open_ones.end() ? &*found : nullptr;
+	return found != open_ones.end() ? found->directory.get() : nullptr;
 }
 
 std::uint8_t type_of(const fs::Type type)
@@ -62,7 +66,7 @@ std::uint8_t type_of(const fs::Type type)
 	}
 }
 
-void make_list(Open &directory)
+void make_list(Directory &directory)
 {
 	directory.entries = {{".", DIRECTORY}, {"..", DIRECTORY}};
 	const auto path = std::string_view{directory.path}.substr(1);	// as fs takes it
@@ -99,7 +103,7 @@ std::int32_t open(const char *path, const int flags)
 	if (descriptor == -1) {
 		return -translation::linux_error(errno);
 	}
-	detail::open_ones.push_back({descriptor, absolute.get(), false, {}, 0});
+	detail::open_ones.push_back({descriptor, std::shared_ptr<detail::Directory>{new detail::Directory{absolute.get(), false, {}, 0}}});
 	return descriptor;
 }
 
@@ -153,9 +157,17 @@ std::int32_t seek(const int descriptor, const std::int64_t position)
 	return static_cast<std::int32_t>(position);
 }
 
+void copy(const int descriptor, const int copy)
+{
+	const auto found = std::ranges::find(detail::open_ones, descriptor, &detail::Open::descriptor);
+	if (found != detail::open_ones.end()) {
+		detail::open_ones.push_back({copy, std::shared_ptr{found->directory}});
+	}
+}
+
 void forget(const int descriptor)
 {
-	std::erase_if(detail::open_ones, [descriptor](const detail::Open &directory) { return directory.descriptor == descriptor; });
+	std::erase_if(detail::open_ones, [descriptor](const detail::Open &one) { return one.descriptor == descriptor; });
 }
 
 } // namespace linux_layer::directories

@@ -1,15 +1,19 @@
 #pragma once
 
-// The descriptor table: a program's open descriptors, each of one kind
-// (a standard stream, a file, a socket), which says what read, write,
-// close, ... do on it. The kinds live in their own files (files.cpp,
-// sockets.cpp) with their own state, indexed by the descriptor; this table
-// only hands out numbers and dispatches, so a program that never makes a
-// socket doesn't link the socket code (or its module, netsockets).
+// The descriptor table: a program's descriptors, and the open files they
+// lead to (Unix's two layers). An open file is of one kind (a standard
+// stream, a file, a socket, a pipe's end), which says what read, write,
+// close, ... do on it; dup and dup2 make more descriptors lead to the same
+// one, which shares its position and modes, and only the last close ends
+// it. The kinds live in their own files (files.cpp, sockets.cpp) with
+// their own state, indexed by the open file; this table only hands out
+// numbers and dispatches, so a program that never makes a socket doesn't
+// link the socket code (or its module, netsockets).
 #include <stdio.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 
+#include <cstddef>
 #include <span>
 
 namespace qos::posix::descriptors {
@@ -17,31 +21,44 @@ namespace qos::posix::descriptors {
 constexpr int STANDARD_COUNT = 3;	// 0, 1, 2
 constexpr int DESCRIPTOR_COUNT = STANDARD_COUNT + FOPEN_MAX;
 
+// An open file's number: what the kinds get and index their state with. A
+// type of its own, as it isn't the program's number once there are copies.
+// 0 to 2 are the standard streams, whatever descriptors lead to them.
+enum class OpenFile : int {
+	NONE = -1,
+};
+constexpr std::size_t index_of(const OpenFile file) { return static_cast<std::size_t>(file); }
+
 // What one kind does; seek nullptr: not seekable (ESPIPE)
 struct Operations {
-	ssize_t (*read)(int fd, std::span<char> into);
-	ssize_t (*write)(int fd, std::span<const char> from);
-	int (*close)(int fd);	// the table releases the number after it
-	off_t (*seek)(int fd, off_t offset, int whence);
-	int (*status)(int fd, struct stat *status);
-	int (*access_mode)(int fd);	// F_GETFL's O_RDONLY, O_WRONLY or O_RDWR (and O_APPEND)
-	short (*readiness)(int fd, short events);	// poll's revents now, without waiting
+	ssize_t (*read)(OpenFile file, std::span<char> into);
+	ssize_t (*write)(OpenFile file, std::span<const char> from);
+	int (*close)(OpenFile file);	// with the last descriptor; the table releases the number after it
+	off_t (*seek)(OpenFile file, off_t offset, int whence);
+	int (*status)(OpenFile file, struct stat *status);
+	int (*access_mode)(OpenFile file);	// F_GETFL's O_RDONLY, O_WRONLY or O_RDWR (and O_APPEND)
+	short (*readiness)(OpenFile file, short events);	// poll's revents now, without waiting
 	bool is_terminal;
 };
 
-// The lowest free number from STANDARD_COUNT on, now of that kind; -1
-// (errno EMFILE) if the table is full
+// The lowest free descriptor, leading to a new open file of that kind; -1
+// (errno EMFILE) if there is none
 int allocate(const Operations &operations);
 
-// The number free again (not the standard ones)
+// The descriptor free again, and its open file with it (only one that
+// allocate just made: nothing is closed)
 void release(int fd);
 
-// The kind of fd, nullptr if it isn't open
+// The open file fd leads to, NONE if it isn't open
+OpenFile open_file_of(int fd);
+
+// Its kind, nullptr for NONE
+const Operations *operations_of(OpenFile file);
 const Operations *operations_of(int fd);
 
 // O_NONBLOCK, kept here for every kind (fcntl F_SETFL, SOCK_NONBLOCK)
-bool is_nonblocking(int fd);
-void set_nonblocking(int fd, bool is_nonblocking);
+bool is_nonblocking(OpenFile file);
+void set_nonblocking(OpenFile file, bool is_nonblocking);
 
 // errno = error; -1
 int failed(int error);

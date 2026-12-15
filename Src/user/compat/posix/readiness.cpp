@@ -40,9 +40,10 @@ int ready_now(pollfd *fds, const nfds_t count)
 		if (entry.fd < 0) {
 			continue;
 		}
-		const auto *operations = descriptors::operations_of(entry.fd);
+		const auto file = descriptors::open_file_of(entry.fd);
+		const auto *operations = descriptors::operations_of(file);
 		entry.revents = operations == nullptr ? static_cast<short>(POLLNVAL)
-						      : static_cast<short>(operations->readiness(entry.fd, entry.events)
+						      : static_cast<short>(operations->readiness(file, entry.events)
 							      & (entry.events | POLLERR | POLLHUP));
 		if (entry.revents != 0) {
 			++ready;
