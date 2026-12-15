@@ -4,6 +4,7 @@
    Linux as well; exits with 42 if all do. Built for Linux
    (tools/make_test_disk.sh): gcc -m32 -O1 -static */
 #define _GNU_SOURCE
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -61,6 +62,30 @@ int main(int argc, char **argv)
 	check("a long name: ENAMETOOLONG or ENOENT", FAILS(open(name, O_RDONLY), ENAMETOOLONG) || FAILS(open(name, O_RDONLY), ENOENT));
 	check("a directory", stat("/etc", &status) == 0 && S_ISDIR(status.st_mode));
 	check("access", access(path, R_OK) == 0 && FAILS(access("/etc/nosuch", F_OK), ENOENT));
+
+	DIR *directory = opendir("/etc");
+	int entries = 0, dots = 0, hosts = 0;
+	for (struct dirent *entry; directory && (entry = readdir(directory)); ++entries) {
+		dots += strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0 ? entry->d_type == DT_DIR : 0;
+		hosts += strcmp(entry->d_name, "hosts") == 0 ? entry->d_type == DT_REG : 0;
+	}
+	check("readdir: . and .., hosts as a file", dots == 2 && hosts == 1 && entries > 3);
+	int again_entries = 0;
+	for (rewinddir(directory); readdir(directory);)
+		++again_entries;
+	check("rewinddir: as many again", again_entries == entries);
+	const int at = dirfd(directory);
+	check("fstat of it: a directory", fstat(at, &status) == 0 && S_ISDIR(status.st_mode));
+	check("reading it: EISDIR", FAILS(read(at, again, 1), EISDIR));
+	file = openat(at, "hosts", O_RDONLY);
+	check("openat relative to it", read(file, again, 5) == 5 && memcmp(again, text, 5) == 0);
+	check("O_DIRECTORY of a file: ENOTDIR", FAILS(openat(at, "hosts", O_RDONLY | O_DIRECTORY), ENOTDIR));
+	close(file);
+	char where[300];
+	check("fchdir, getcwd", fchdir(at) == 0 && getcwd(where, sizeof(where)) && strcmp(where, "/etc") == 0 && access("hosts", R_OK) == 0);
+	check("closedir, its descriptor gone", closedir(directory) == 0 && FAILS(fstat(at, &status), EBADF));
+	check("opendir of nothing: ENOENT", opendir("/nosuch") == NULL && errno == ENOENT);
+	check("opendir of a file: ENOTDIR", opendir(path) == NULL && errno == ENOTDIR);
 
 	const ssize_t length = readlink("/proc/self/exe", name, sizeof(name) - 1);
 	name[length > 0 ? length : 0] = '\0';

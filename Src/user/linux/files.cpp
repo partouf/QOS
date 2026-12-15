@@ -1,5 +1,6 @@
 // The Linux system calls for files (files.h), with libposix
 #include "files.h"
+#include "directories.h"
 #include "translation.h"
 
 #include <algorithm>
@@ -18,11 +19,13 @@ using namespace std::literals;
 
 std::string program;	// absolute
 
-// Where QOS has the file a Linux program calls path. All paths go through
-// here: so far every program sees QOS's own files.
-const char *path_of(const char *path) { return path; }
-
-bool is_own_program(const std::string_view path) { return path == "/proc/self/exe"sv; }
+// Where QOS has the file a Linux program calls path, with the directory
+// descriptor it gave. All paths go through here: so far every program sees
+// QOS's own files.
+std::string place_of(const std::uint32_t directory, const char *path)
+{
+	return path == "/proc/self/exe"sv ? program : directories::resolve(translation::directory(directory), path);
+}
 
 constexpr std::uint32_t BASIC_STATUS = 0x7FF;	// statx's mask: type, mode, links, owner, times, inode, size, blocks
 
@@ -48,15 +51,46 @@ void set_program(const char *path)
 
 std::int32_t open_at(const std::uint32_t directory, const char *path, const std::uint32_t flags, const std::uint32_t mode)
 {
-	const auto *opened = detail::is_own_program(path) ? detail::program.c_str() : detail::path_of(path);
-	return translation::result_of(openat(translation::directory(directory), opened, translation::open_flags(flags),
-		static_cast<int>(mode)));
+	const auto place = detail::place_of(directory, path);
+	const int own_flags = translation::open_flags(flags);
+	if ((own_flags & O_DIRECTORY) == 0) {
+		const int descriptor = openat(translation::directory(directory), place.c_str(), own_flags, static_cast<int>(mode));
+		if (descriptor != -1 || errno != EISDIR) {
+			return translation::result_of(descriptor);
+		}
+	}
+	return directories::open(place.c_str(), own_flags);
+}
+
+std::int32_t read_from(const std::uint32_t descriptor, void *into, const std::uint32_t size)
+{
+	return directories::is_open(static_cast<int>(descriptor)) ? -EISDIR
+		: translation::result_of(read(static_cast<int>(descriptor), into, size));
+}
+
+std::int32_t close_one(const std::uint32_t descriptor)
+{
+	directories::forget(static_cast<int>(descriptor));
+	return translation::result_of(close(static_cast<int>(descriptor)));
+}
+
+std::int32_t seek(const std::uint32_t descriptor, const std::int32_t offset, const std::uint32_t whence)
+{
+	if (directories::is_open(static_cast<int>(descriptor))) {
+		return whence == SEEK_SET ? directories::seek(static_cast<int>(descriptor), offset) : -EINVAL;
+	}
+	return translation::result_of(lseek(static_cast<int>(descriptor), offset, static_cast<int>(whence)));
 }
 
 std::int32_t seek_far(const std::uint32_t descriptor, const std::uint32_t offset_high, const std::uint32_t offset_low,
 	std::int64_t *result, const std::uint32_t whence)
 {
 	const auto offset = static_cast<std::int64_t>(std::uint64_t{offset_high} << 32 | offset_low);
+	if (directories::is_open(static_cast<int>(descriptor))) {
+		const auto moved = whence == SEEK_SET ? directories::seek(static_cast<int>(descriptor), offset) : -EINVAL;
+		*result = moved < 0 ? *result : moved;
+		return moved < 0 ? moved : 0;
+	}
 	const std::int64_t position = lseek(static_cast<int>(descriptor), static_cast<off_t>(offset), static_cast<int>(whence));
 	if (position == -1) {
 		return -translation::linux_error(errno);
@@ -67,15 +101,37 @@ std::int32_t seek_far(const std::uint32_t descriptor, const std::uint32_t offset
 
 std::int32_t read_link_at(const std::uint32_t directory, const char *path, char *into, const std::uint32_t size)
 {
-	if (detail::is_own_program(path)) {
-		return static_cast<std::int32_t>(detail::program.copy(into, size));
+	const auto place = detail::place_of(directory, path);
+	if (place == detail::program && path != detail::program) {	// /proc/self/exe
+		return static_cast<std::int32_t>(place.copy(into, size));
 	}
-	return translation::result_of(readlinkat(translation::directory(directory), detail::path_of(path), into, size));
+	return translation::result_of(readlinkat(translation::directory(directory), place.c_str(), into, size));
 }
 
 std::int32_t access_at(const std::uint32_t directory, const char *path, const std::uint32_t mode)
 {
-	return translation::result_of(faccessat(translation::directory(directory), detail::path_of(path), static_cast<int>(mode), 0));
+	return translation::result_of(faccessat(translation::directory(directory), detail::place_of(directory, path).c_str(),
+		static_cast<int>(mode), 0));
+}
+
+std::int32_t working_directory(char *into, const std::uint32_t size)
+{
+	if (getcwd(into, size) == nullptr) {
+		return -translation::linux_error(errno);
+	}
+	return static_cast<std::int32_t>(std::strlen(into) + 1);	// Linux counts the '\0'
+}
+
+std::int32_t change_directory(const char *path)
+{
+	return translation::result_of(chdir(path));
+}
+
+std::int32_t change_directory(const std::uint32_t descriptor)
+{
+	const int own = static_cast<int>(descriptor);
+	return directories::is_open(own) ? change_directory(directories::path_of(own).c_str())
+		: -(fcntl(own, F_GETFD) == -1 ? EBADF : ENOTDIR);
 }
 
 std::int32_t device_control(const std::uint32_t descriptor, const std::uint32_t request, void *argument)
@@ -92,8 +148,11 @@ std::int32_t device_control(const std::uint32_t descriptor, const std::uint32_t 
 std::int32_t status_at(const std::uint32_t directory, const char *path, const std::uint32_t flags, Statx &into)
 {
 	struct stat status;
-	const auto *asked = detail::is_own_program(path) ? detail::program.c_str() : detail::path_of(path);
-	if (fstatat(translation::directory(directory), asked, &status, translation::at_flags(flags)) != 0) {
+	const int descriptor = translation::directory(directory);
+	// the directory itself, by its descriptor, or what path names
+	const auto place = path[0] == '\0' && directories::is_open(descriptor) ? directories::path_of(descriptor)
+		: detail::place_of(directory, path);
+	if (fstatat(descriptor, place.c_str(), &status, translation::at_flags(flags)) != 0) {
 		return -translation::linux_error(errno);
 	}
 	into = Statx{};

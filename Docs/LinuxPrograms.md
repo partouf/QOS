@@ -34,6 +34,7 @@ keeps those registers.
 | | |
 |---|---|
 | files (`files.cpp`) | `open`, `openat`, `read`, `write`, `readv`, `writev`, `close`, `lseek`, `_llseek`, `statx`, `access`, `faccessat`, `readlink`, `readlinkat`, `ioctl` (only `TCGETS`: is it a terminal) |
+| directories (`directories.cpp`) | `getdents64`, `getcwd`, `chdir`, `fchdir`; `openat` and the like relative to an open one |
 | memory (`memory.cpp`) | `mmap2` (new memory only: no files, no chosen address, nothing executable), `munmap`, `mprotect`, `set_thread_area` (through QKernel's `SET_THREAD_BASE`, `Docs/Threads.md`, choice 6) |
 | the program (`process.cpp`) | `exit`, `exit_group`, `getpid`, `gettid`, `clock_gettime` (also the 64-bit one), `getrandom`, `ugetrlimit`, the user and group (0) |
 | answered, nothing to do | `set_tid_address`, `set_robust_list` (for threads), `rseq` (`ENOSYS`: C libraries do without) |
@@ -44,8 +45,15 @@ which has newlib's: errors above 34 (`ENOSYS` is 38 there, 88 here), some of
 filled in in Linux's layout.
 
 Paths: a program sees QOS's own files. All of them go through
-`files::detail::path_of`, for a directory of the Linux programs' own later.
+`files::detail::place_of`, for a directory of the Linux programs' own later.
 `/proc/self/exe` is the Linux program, not `bin/linux`.
+
+Directories: Linux opens one as a file and lists it by its descriptor;
+libposix can't open one. So `bin/linux` keeps what each open directory stands
+for, with a descriptor of libposix's on `/dev/null` as its number. The entries
+are listed once, at the first `getdents64` (again after a rewind), so files
+removed meanwhile don't make it skip others. Names come from `fs::entry`: at
+most 44 characters.
 
 `mprotect` works on the program's own segments (glibc locks its tables of
 addresses with it once they are filled in: RELRO, and ends the program if that
@@ -73,7 +81,7 @@ program mapped itself, and not once it has threads (no TLB shootdown).
 
 ## Not there yet
 
-- Listing directories (`getdents64`), files in memory (`mmap2` of a file).
+- Files in memory (`mmap2` of a file); making, removing and renaming files.
 - Position-independent programs, shared libraries, threads, signals, `fork`.
 
 ## Testing

@@ -1,2 +1,2 @@
 add_executable(linux linux.cpp elf_file.cpp initial_stack.cpp system_calls.cpp translation.cpp files.cpp memory.cpp
-	process.cpp)
+	directories.cpp process.cpp)

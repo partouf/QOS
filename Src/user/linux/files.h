@@ -11,10 +11,16 @@ namespace linux_layer::files {
 void set_program(const char *path);
 
 std::int32_t open_at(std::uint32_t directory, const char *path, std::uint32_t flags, std::uint32_t mode);
+std::int32_t read_from(std::uint32_t descriptor, void *into, std::uint32_t size);
+std::int32_t close_one(std::uint32_t descriptor);
+std::int32_t seek(std::uint32_t descriptor, std::int32_t offset, std::uint32_t whence);
 std::int32_t seek_far(std::uint32_t descriptor, std::uint32_t offset_high, std::uint32_t offset_low, std::int64_t *result,
 	std::uint32_t whence);	// _llseek
 std::int32_t read_link_at(std::uint32_t directory, const char *path, char *into, std::uint32_t size);
 std::int32_t access_at(std::uint32_t directory, const char *path, std::uint32_t mode);
+std::int32_t working_directory(char *into, std::uint32_t size);	// getcwd
+std::int32_t change_directory(const char *path);
+std::int32_t change_directory(std::uint32_t descriptor);	// fchdir
 std::int32_t device_control(std::uint32_t descriptor, std::uint32_t request, void *argument);	// ioctl
 
 // Linux's struct statx; only what QOS knows is filled in, and said so in mask
