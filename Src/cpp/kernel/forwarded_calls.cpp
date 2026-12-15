@@ -6,6 +6,7 @@
 #include "qos/kernel/paging.h"
 #include "qos/kernel/program.h"
 #include "qos/kernel/tasks.h"
+#include "qos/kernel/serial_port.h"
 #include "qos/kernel/tick_functions.h"
 #include "qos/abi/syscall.h"
 
@@ -131,6 +132,7 @@ QOS_CALL void serve_until(bool (*const is_done)(void *argument), void *const arg
 	constexpr std::uint32_t EFLAGS_IF = 1u << 9;
 	std::uint32_t flags;
 	asm volatile("pushfd; pop %0" : "=r"(flags));
+	bool is_output_left = false;
 	for (;;) {
 		// asked with interrupts off: a call handed over after the check
 		// still wakes hlt (sti takes effect after the next instruction)
@@ -138,7 +140,7 @@ QOS_CALL void serve_until(bool (*const is_done)(void *argument), void *const arg
 		if (is_done(argument)) {
 			break;
 		}
-		if (!detail::is_any_waiting()) {
+		if (!detail::is_any_waiting() && !is_output_left) {
 			cpu::halt();
 		}
 		asm volatile("sti" : : : "memory");	// the kernel's work runs with them on, as at boot
@@ -148,6 +150,13 @@ QOS_CALL void serve_until(bool (*const is_done)(void *argument), void *const arg
 			}
 		}
 		tick_functions::run_background();
+		// the log to COM1, while there is nothing else to do (a call
+		// always goes first), at most until the next tick's work
+		const auto tick = apic::ticks();
+		do {
+			is_output_left = serial_port::send_some();
+			asm volatile("pause");
+		} while (is_output_left && !detail::is_any_waiting() && apic::ticks() == tick);
 	}
 	if ((flags & EFLAGS_IF) != 0) {
 		asm volatile("sti" : : : "memory");
@@ -156,6 +165,7 @@ QOS_CALL void serve_until(bool (*const is_done)(void *argument), void *const arg
 
 QOS_CALL void serve_forever()
 {
+	serial_port::send_from_loop();
 	serve_until([](void *) { return false; }, nullptr);
 	__builtin_unreachable();
 }

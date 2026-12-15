@@ -94,6 +94,24 @@ QOS_CALL void send(const char c)
 	send_byte(c);
 }
 
+QOS_CALL bool is_usable()
+{
+	return usable;
+}
+
+QOS_CALL bool has_room()
+{
+	return (inb(PORT + LSR) & LSR_THR_EMPTY) != 0;
+}
+
+QOS_CALL void send_unchecked(const char c)
+{
+	if (c == '\n') {
+		outb(PORT + DATA, '\r');
+	}
+	outb(PORT + DATA, static_cast<std::uint8_t>(c));
+}
+
 QOS_CALL void set_sink(const Sink new_sink)
 {
 	sink = new_sink;

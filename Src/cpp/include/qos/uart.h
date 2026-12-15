@@ -14,6 +14,8 @@
 
 #include "qos/qos.h"
 
+#include <cstdint>
+
 namespace qos::uart {
 
 // Whether COM1 is there; false until init()
@@ -25,6 +27,12 @@ QOS_CALL void put(char c);
 
 // Send one character to the port now ('\n' as "\r\n"); nothing without a UART
 QOS_CALL void send(char c);
+
+// QKernel: sending without waiting (qos/kernel/serial_port.h)
+constexpr std::uint32_t FIFO_SIZE = 16;
+QOS_CALL bool is_usable();
+QOS_CALL bool has_room();		// for FIFO_SIZE characters ('\n' counts as two)
+QOS_CALL void send_unchecked(char c);	// as send(), without waiting: only after has_room()
 
 // QKernel: put() hands each character to sink instead of sending it, so
 // the screen copy is buffered and sent under the serial port's own lock
