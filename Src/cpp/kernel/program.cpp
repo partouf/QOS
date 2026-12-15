@@ -1,6 +1,8 @@
 // Loading and running user programs (see qos/kernel/program.h)
 #include "qos/kernel/program.h"
 #include "qos/abi/arguments.h"
+#include "qos/abi/program_note.h"
+#include "qos/abi/syscall.h"
 #include "qos/kernel/cpu.h"
 #include "qos/kernel/elf.h"
 #include "qos/kernel/events.h"
@@ -28,6 +30,30 @@ bool in_user_range(const std::uint64_t start, const std::uint64_t end)
 bool valid_header(const elf::Header &header, const std::uint32_t size)
 {
 	return elf::check_header(header, size, elf::TYPE_EXEC) && in_user_range(header.entry, header.entry + 1ull);
+}
+
+// Whether one of the note segments starts with QOS's note, for QKernel's
+// system calls; failure says what is wrong
+bool is_for_this_qos(const Files &files, const std::string_view path, const std::span<const elf::ProgramHeader> headers,
+	Failure &failure)
+{
+	for (const auto &segment : headers) {
+		program_note::Note note;
+		if (segment.type != elf::PT_NOTE || segment.filesz < sizeof(note)) {
+			continue;
+		}
+		if (!files.read(path, segment.offset, std::span<char>{reinterpret_cast<char *>(&note), sizeof(note)})) {
+			failure.read_failed = true;
+			return false;
+		}
+		if (note.owner_size == sizeof(note.owner) && memcmp(note.owner, program_note::OWNER, sizeof(note.owner)) == 0
+			&& note.type == program_note::TYPE_PROGRAM && note.description_size >= sizeof(note.system_calls)) {
+			failure.other_system_calls = note.system_calls != syscall::VERSION;
+			return !failure.other_system_calls;
+		}
+	}
+	failure.not_for_qos = true;
+	return false;
 }
 
 // Code segments are executable, everything else isn't
@@ -249,6 +275,8 @@ QOS_CALL bool load(const Files &files, const std::string_view path, const std::s
 	failure.import.length = 0;
 	failure.library.length = 0;
 	failure.read_failed = false;
+	failure.not_for_qos = false;
+	failure.other_system_calls = false;
 	failure.arguments_too_big = arguments.size() > qos::arguments::MAX_COUNT
 		|| arguments_size(path, arguments, 0) > qos::arguments::MAX_BYTES;
 	std::uint32_t size;
@@ -266,6 +294,9 @@ QOS_CALL bool load(const Files &files, const std::string_view path, const std::s
 	elf::ProgramHeader headers[MAX_PROGRAM_HEADERS];
 	if (!files.read(path, header.phoff, std::span<char>{reinterpret_cast<char *>(headers), header.phnum * sizeof(elf::ProgramHeader)})) {
 		failure.read_failed = true;
+		return false;
+	}
+	if (!is_for_this_qos(files, path, {headers, header.phnum}, failure)) {
 		return false;
 	}
 

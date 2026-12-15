@@ -19,7 +19,9 @@
 // rest stays zero: .bss), makes segments
 // without PF_W read-only, and maps a stack below STACK_TOP. Every value
 // from the file is checked: segments must lie in the user range and in
-// the file. Segments must not share pages (user.ld aligns them).
+// the file. Segments must not share pages (user.ld aligns them). It must
+// have QOS's note with QKernel's system call version
+// (qos/abi/program_note.h).
 //
 // Imports: a program linked against shared libraries or a module's import
 // library has a PT_DYNAMIC. Before the read-only segments become
@@ -92,7 +94,7 @@ static_assert(STACK_TOP - limits::DEFAULTS.stack.maximum >= HEAP_END, "the large
 static_assert(limits::DEFAULTS.data.current == HEAP_END - HEAP_START);
 static_assert(limits::DEFAULTS.address_space.current == paging::USER_END - paging::USER_START);
 
-constexpr std::uint32_t MAX_PROGRAM_HEADERS = 16;	// user.ld makes 4
+constexpr std::uint32_t MAX_PROGRAM_HEADERS = 16;	// user.ld makes 6
 
 // Where load() reads the program and its libraries from
 class Files {
@@ -154,6 +156,10 @@ struct Failure {
 	bool arguments_too_big;
 	// A file couldn't be read (a disk error, or shorter than it said)
 	bool read_failed;
+	// An ELF program, but without QOS's note (qos/abi/program_note.h), or
+	// with another version of the system calls than QKernel's
+	bool not_for_qos;
+	bool other_system_calls;
 	// A shared library that isn't there (its path, cut off at
 	// MAX_MANGLED_NAME); empty if that wasn't the problem
 	symbols::Unresolved library;

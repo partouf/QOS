@@ -122,6 +122,12 @@ constexpr std::uint8_t VECTOR = 0x80;
 // unknown numbers so far.
 constexpr std::uint32_t FIRST = 0x10000;
 
+// The version of the system calls, which every program carries in its note
+// (qos/abi/program_note.h); QKernel refuses the others. One higher when a
+// call changes so that programs built before no longer work (a new call
+// doesn't); Src/user/user.ld has the same number.
+constexpr std::uint32_t VERSION = 1;
+
 enum Number : std::uint32_t {
 	EXIT = FIRST,
 	LOOKUP = FIRST + 1,

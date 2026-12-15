@@ -75,6 +75,8 @@ enum class Result : std::uint32_t {
 	LIST_FULL,		// QKernel's list of programs
 	NO_MEMORY,
 	STREAMS,		// a named file couldn't be connected, or the caller's streams not taken over
+	NOT_FOR_QOS,		// an ELF program without QOS's note (qos/abi/program_note.h): another system's, or built before there was one
+	OTHER_SYSTEM_CALLS,	// built for another version of the system calls (syscall::VERSION): build it again
 };
 
 // STATUS's answer

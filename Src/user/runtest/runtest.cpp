@@ -8,10 +8,13 @@
 // which takes over that OUT, waits for it and writes another line, so the
 // file must hold the three lines in order. And a program written by a
 // program, as a downloaded one would be: a copy of bin/echo is refused
-// (NOT_EXECUTABLE) until fs::set_flags marks it executable, then runs.
+// (NOT_EXECUTABLE) until fs::set_flags marks it executable, then runs;
+// copies without QOS's note or with another system call version in it are
+// refused (NOT_FOR_QOS, OTHER_SYSTEM_CALLS).
 // Exits with the number of
 // checks that failed. Children run on any processor (Sharing::ALLOWED);
 // with none free it tries again, as a caller of RUN must.
+#include "qos/abi/program_note.h"
 #include "qos/abi/run.h"
 #include "qos/abi/syscall.h"
 #include "qos/modules/fs.h"
@@ -20,6 +23,7 @@
 #include "qos/runtime/programs.h"
 #include "qos/runtime/system_call.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <initializer_list>
@@ -131,6 +135,33 @@ bool copy_file(const std::string_view path, const std::string_view copy)
 	return !bytes.empty() && fs::create(copy) && fs::write(copy, 0, bytes) == bytes.size();
 }
 
+// The copy with the byte at offset of its QOS note (qos/abi/program_note.h)
+// changed: how RUN refuses it
+qos::run::Result refusal_with_changed_note(const std::size_t offset)
+{
+	auto bytes = read_file("bin/echo"sv);
+	const auto note = bytes.find("\4\0\0\0\4\0\0\0\1\0\0\0QOS\0"sv);
+	if (note == bytes.npos) {
+		return qos::run::Result::STARTED;
+	}
+	bytes[note + offset] ^= 0x40;
+	fs::remove(COPY);
+	if (!fs::create(COPY) || fs::write(COPY, 0, bytes) != bytes.size() || !fs::set_flags(COPY, fs::EXECUTABLE)) {
+		return qos::run::Result::STARTED;
+	}
+	const auto refused = qos::runtime::run(COPY, {}, qos::run::Sharing::ALLOWED);
+	fs::remove(COPY);
+	return refused ? qos::run::Result::STARTED : refused.error();
+}
+
+void check_notes()
+{
+	check("without QOS's note: NOT_FOR_QOS", refusal_with_changed_note(offsetof(qos::program_note::Note, owner))
+		== qos::run::Result::NOT_FOR_QOS);
+	check("with other system calls: OTHER_SYSTEM_CALLS",
+		refusal_with_changed_note(offsetof(qos::program_note::Note, system_calls)) == qos::run::Result::OTHER_SYSTEM_CALLS);
+}
+
 void check_written_program()
 {
 	check("a copy of bin/echo written", copy_file("bin/echo"sv, COPY));
@@ -158,6 +189,7 @@ int test()
 		qos::runtime::println("  it holds: {:?}", shared);
 	}
 	check_written_program();
+	check_notes();
 	fs::remove(OUTPUT);
 	qos::runtime::println("runtest: {} failed", failures);
 	return failures;

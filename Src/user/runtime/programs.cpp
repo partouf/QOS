@@ -82,6 +82,8 @@ std::string_view describe(const run::Result result)
 	case run::Result::LIST_FULL: return "too many programs";
 	case run::Result::NO_MEMORY: return "no memory";
 	case run::Result::STREAMS: return "its streams can't be connected";
+	case run::Result::NOT_FOR_QOS: return "not a QOS program";
+	case run::Result::OTHER_SYSTEM_CALLS: return "built for another version of QOS";
 	}
 	return "unknown";
 }

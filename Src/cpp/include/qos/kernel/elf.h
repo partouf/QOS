@@ -18,6 +18,7 @@ constexpr std::uint16_t MACHINE_386 = 3;
 
 constexpr std::uint32_t PT_LOAD = 1;
 constexpr std::uint32_t PT_DYNAMIC = 2;
+constexpr std::uint32_t PT_NOTE = 4;
 constexpr std::uint32_t PT_TLS = 7;	// thread-local storage (QOS has none)
 constexpr std::uint32_t PT_GNU_RELRO = 0x6474E552;	// read-only after relocation
 constexpr std::uint32_t PF_X = 1;

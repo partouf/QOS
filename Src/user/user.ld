@@ -19,6 +19,8 @@
  * runs, it can't redirect its own calls. PT_DYNAMIC points the loader at
  * .dynamic.
  *
+ * .note.qos says that the file is a QOS program (PT_NOTE).
+ *
  * Unwind tables, for programs with exceptions (the port libstdcxx,
  * Docs/UserPrograms.md): .eh_frame (how to undo each function's frame),
  * .eh_frame_hdr (a sorted index into it, made by ld --eh-frame-hdr, found
@@ -37,6 +39,7 @@ PHDRS
 	data   PT_LOAD FLAGS(6);	/* R W */
 	dynamic PT_DYNAMIC;
 	eh_frame_hdr PT_GNU_EH_FRAME;
+	note   PT_NOTE;
 }
 
 SECTIONS
@@ -50,6 +53,15 @@ SECTIONS
 
 	. = ALIGN(4096);
 	.rodata : { *(.rodata .rodata.*) } :rodata
+	/* This is a QOS program: qos/abi/program_note.h (a note: the sizes of
+	   the owner and of what follows it, the type, the owner "QOS", then
+	   syscall::VERSION); QKernel runs no program without it */
+	. = ALIGN(4);
+	.note.qos (TYPE = SHT_NOTE) : {
+		LONG(4) LONG(4) LONG(1)
+		BYTE(0x51) BYTE(0x4F) BYTE(0x53) BYTE(0)
+		LONG(1)
+	} :rodata :note
 	.dynsym : { *(.dynsym) } :rodata
 	.dynstr : { *(.dynstr) } :rodata
 	.hash : { *(.hash) } :rodata
