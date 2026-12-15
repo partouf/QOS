@@ -3,7 +3,8 @@
 // System calls (QKernel): INT 0x80, entry code in Src/include/syscall.inc.
 //
 // Convention (as in Linux): EAX = number, EBX, ECX, EDX = arguments,
-// EAX = result. Unknown numbers return ERROR.
+// EAX = result. Unknown numbers return ERROR. The numbers are QOS's own,
+// from FIRST on (not Linux's).
 //
 // Where they are carried out: on the boot processor, which does the
 // kernel's work (the call is handed over from the program's processor,
@@ -116,25 +117,30 @@ namespace qos::syscall {
 
 constexpr std::uint8_t VECTOR = 0x80;
 
+// QOS's numbers start here. Below lie Linux's (i386: 0 to some 470, growing),
+// kept free so that the number says whose call an INT 0x80 is; they are
+// unknown numbers so far.
+constexpr std::uint32_t FIRST = 0x10000;
+
 enum Number : std::uint32_t {
-	EXIT = 0,
-	LOOKUP = 1,
-	GROW_HEAP = 2,
-	EVENT_CREATE = 3,
-	EVENT_FIND = 4,
-	EVENT_SUBSCRIBE = 5,
-	EVENT_UNSUBSCRIBE = 6,
-	EVENT_PUBLISH = 7,
-	EVENT_RECEIVE = 8,
-	EVENT_WAIT = 9,
-	LIMITS = 10,
-	CLOCK = 11,
-	PROGRAM = 12,
-	YIELD = 13,
-	RUN = 14,
-	STATUS = 15,
-	END = 16,
-	SET_CLOCK = 17,
+	EXIT = FIRST,
+	LOOKUP = FIRST + 1,
+	GROW_HEAP = FIRST + 2,
+	EVENT_CREATE = FIRST + 3,
+	EVENT_FIND = FIRST + 4,
+	EVENT_SUBSCRIBE = FIRST + 5,
+	EVENT_UNSUBSCRIBE = FIRST + 6,
+	EVENT_PUBLISH = FIRST + 7,
+	EVENT_RECEIVE = FIRST + 8,
+	EVENT_WAIT = FIRST + 9,
+	LIMITS = FIRST + 10,
+	CLOCK = FIRST + 11,
+	PROGRAM = FIRST + 12,
+	YIELD = FIRST + 13,
+	RUN = FIRST + 14,
+	STATUS = FIRST + 15,
+	END = FIRST + 16,
+	SET_CLOCK = FIRST + 17,
 
 	DEBUG_FIRST = 0xDEB00000,	// debug calls from here on
 	DEBUG_PRINT = DEBUG_FIRST,

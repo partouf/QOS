@@ -124,7 +124,7 @@ Each ends in something visible and leaves the system working.
    (`program::current`), `TSS.esp0` and the x87 state (`fnsave`/`frstor`;
    SSE is off, `CR4.OSFXSR` 0; a new task starts with `fninit`). A task
    whose program ended is marked ended by the scheduler, once it has left
-   the task's stack. The system call `YIELD` (13) gives the core to the
+   the task's stack. The system call `YIELD` (`syscall::FIRST` + 13) gives the core to the
    next ready task, and returns at once on a core that isn't shared or
    with nothing else to run. Tested with `data/test/yieldtest NAME COUNT`
    (a value kept in `st(0)` across each `YIELD`): two of them, 50 turns

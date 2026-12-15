@@ -31,10 +31,12 @@ kernel32_lib_dir=
 gcc_dir=
 darwin_sdk_dir=
 LIBC
-hash=$(cat "$ROOT/Output/libposix.a" "$ROOT/Output/libqosrt.a" "$ROOT/Output/picolibc/usr/lib/libc.a" \
+hash=$(cat "$ROOT/Output/libposix.a" "$ROOT/Output/libpthread.a" "$ROOT/Output/libqosrt.a" "$ROOT/Output/picolibc/usr/lib/libc.a" \
 	"$ROOT/Src/user/user.ld" | sha256sum | cut -c1-16)
 script=$WORK/user-$hash.ld
-[ -f "$script" ] || cp "$ROOT/Src/user/user.ld" "$script"
+# user.ld, and libpthread (a library of its own: not in -lc)
+[ -f "$script" ] || { cat "$ROOT/Src/user/user.ld"; echo "INPUT ( $ROOT/Output/libpthread.a )"; } > "$script.part"
+[ -f "$script" ] || mv "$script.part" "$script"
 cd "$ROOT/Output/ports/src/neovim-0.13.0"
 exec "$ZB/out/host/bin/zig" build --zig-lib="$ZB/zig/lib" nvim_bin -Dtarget=x86-qos -Dcpu=i686 -Dluajit=false \
 	-Doptimize=ReleaseSmall -Dtarget-libc="$WORK/libc.txt" -Dlinker-script="$script" "$@"
