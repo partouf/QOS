@@ -4,9 +4,11 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cstdio>
 #include <ctime>
 #include <iterator>
 #include <sys/resource.h>
+#include <sys/utsname.h>
 #include <unistd.h>
 
 namespace linux_layer::process::detail {
@@ -30,6 +32,28 @@ std::int32_t clock_time(const std::uint32_t linux_clock, Time &into)
 	return 0;
 }
 
+template <typename Time>
+std::int32_t sleep(const std::uint32_t linux_clock, const std::uint32_t flags, const Time &wanted)
+{
+	constexpr std::uint32_t ABSOLUTE = 1;	// TIMER_ABSTIME
+	constexpr std::int64_t SECOND = 1000000000;
+	clockid_t clock;
+	if (!translation::clock(linux_clock, clock) || wanted.nanoseconds < 0 || wanted.nanoseconds >= SECOND || wanted.seconds < 0) {
+		return -EINVAL;
+	}
+	auto left = wanted.seconds * SECOND + wanted.nanoseconds;
+	if ((flags & ABSOLUTE) != 0) {
+		timespec now;
+		clock_gettime(clock, &now);
+		left -= now.tv_sec * SECOND + now.tv_nsec;
+	}
+	if (left <= 0) {
+		return 0;
+	}
+	const timespec time{.tv_sec = static_cast<time_t>(left / SECOND), .tv_nsec = static_cast<long>(left % SECOND)};
+	return translation::result_of(nanosleep(&time, nullptr));
+}
+
 std::uint32_t limit_of(const rlim_t limit)
 {
 	return limit >= NO_LIMIT || limit == RLIM_INFINITY ? NO_LIMIT : static_cast<std::uint32_t>(limit);
@@ -48,6 +72,54 @@ namespace linux_layer::process {
 
 std::int32_t clock_time(const std::uint32_t clock, Time32 &into) { return detail::clock_time(clock, into); }
 std::int32_t clock_time(const std::uint32_t clock, Time64 &into) { return detail::clock_time(clock, into); }
+
+std::int32_t sleep(const std::uint32_t clock, const std::uint32_t flags, const Time32 &wanted)
+{
+	return detail::sleep(clock, flags, Time64{wanted.seconds, wanted.nanoseconds});
+}
+std::int32_t sleep(const std::uint32_t clock, const std::uint32_t flags, const Time64 &wanted)
+{
+	return detail::sleep(clock, flags, wanted);
+}
+
+std::int32_t time_of_day(Time32 *into)
+{
+	constexpr std::uint32_t REALTIME = 0;
+	if (into == nullptr) {
+		return 0;
+	}
+	const auto result = detail::clock_time(REALTIME, *into);
+	into->nanoseconds /= 1000;
+	return result;
+}
+
+std::int32_t signal_action(SignalAction *before)
+{
+	if (before != nullptr) {
+		*before = SignalAction{};
+	}
+	return 0;
+}
+
+std::int32_t system_name(SystemName &into)
+{
+	utsname own;
+	if (uname(&own) != 0) {
+		return -translation::linux_error(errno);
+	}
+	// Linux's name and a version of it: programs look whether theirs is new
+	// enough. That it is QOS stands in the version.
+	into = SystemName{.system = "Linux", .node = {}, .release = "6.1.0-qos", .version = {}, .machine = "i686", .domain = "(none)"};
+	std::snprintf(into.node, sizeof(into.node), "%s", own.nodename);
+	std::snprintf(into.version, sizeof(into.version), "bin/linux on %s %s", own.sysname, own.release);
+	return 0;
+}
+
+std::int32_t control(const std::uint32_t option)
+{
+	constexpr std::uint32_t SET_NAME = 15;
+	return option == SET_NAME ? 0 : -EINVAL;
+}
 
 std::int32_t random(void *into, const std::uint32_t length)
 {

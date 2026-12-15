@@ -140,6 +140,12 @@ int open_flags(const std::uint32_t linux_flags)
 	flags |= (linux_flags & detail::LINUX_O_CLOEXEC) != 0 ? O_CLOEXEC : 0;
 	return flags;
 }
+
+std::uint32_t linux_open_flags(const int flags)
+{
+	return static_cast<std::uint32_t>(flags & (O_ACCMODE | O_CREAT | O_TRUNC | O_APPEND))
+		| ((flags & O_NONBLOCK) != 0 ? detail::LINUX_O_NONBLOCK : 0);
+}
 static_assert(O_RDONLY == 0 && O_WRONLY == 1 && O_RDWR == 2 && O_CREAT == 0x40 && O_TRUNC == 0x200 && O_APPEND == 0x400,
 	"as Linux's");
 

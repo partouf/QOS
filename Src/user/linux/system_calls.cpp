@@ -14,6 +14,7 @@
 
 #include <bitset>
 #include <cerrno>
+#include <sys/stat.h>
 #include <sys/uio.h>
 #include <unistd.h>
 
@@ -59,44 +60,81 @@ enum Number : std::uint32_t {
 	WRITE = 4,
 	OPEN = 5,
 	CLOSE = 6,
+	UNLINK = 10,
 	CHDIR = 12,
+	CHMOD = 15,
 	LSEEK = 19,
 	GETPID = 20,
 	ACCESS = 33,
+	RENAME = 38,
+	MKDIR = 39,
+	RMDIR = 40,
+	DUP = 41,
 	BRK = 45,
 	IOCTL = 54,
+	UMASK = 60,
+	DUP2 = 63,
+	GETPPID = 64,
+	GETTIMEOFDAY = 78,
 	READLINK = 85,
 	MUNMAP = 91,
+	FCHMOD = 94,
+	WAIT4 = 114,
+	FSYNC = 118,
+	UNAME = 122,
 	MPROTECT = 125,
 	FCHDIR = 133,
 	LLSEEK = 140,
 	READV = 145,
 	WRITEV = 146,
+	NANOSLEEP = 162,
+	PRCTL = 172,
+	RT_SIGACTION = 174,
+	RT_SIGPROCMASK = 175,
 	GETCWD = 183,
 	UGETRLIMIT = 191,
 	MMAP2 = 192,
+	TRUNCATE64 = 193,
+	FTRUNCATE64 = 194,
+	LCHOWN32 = 198,
 	GETUID32 = 199,
 	GETGID32 = 200,
 	GETEUID32 = 201,
 	GETEGID32 = 202,
+	GETGROUPS32 = 205,
+	FCHOWN32 = 207,
+	CHOWN32 = 212,
 	GETDENTS64 = 220,
+	FCNTL64 = 221,
 	GETTID = 224,
+	SENDFILE64 = 239,
 	SET_THREAD_AREA = 243,
 	EXIT_GROUP = 252,
 	SET_TID_ADDRESS = 258,
 	CLOCK_GETTIME = 265,
+	CLOCK_NANOSLEEP = 267,
 	OPENAT = 295,
+	MKDIRAT = 296,
+	FCHOWNAT = 298,
+	UNLINKAT = 301,
+	RENAMEAT = 302,
 	READLINKAT = 305,
+	FCHMODAT = 306,
 	FACCESSAT = 307,
 	SET_ROBUST_LIST = 311,
+	UTIMENSAT = 320,
+	RENAMEAT2 = 353,
 	GETRANDOM = 355,
 	STATX = 383,
 	RSEQ = 386,
 	CLOCK_GETTIME64 = 403,
+	CLOCK_NANOSLEEP64 = 407,
+	UTIMENSAT64 = 412,
 	NUMBERS = 512,	// none from here on
 };
 
 constexpr std::uint32_t WORKING_DIRECTORY = 0xFFFFFF9C;	// AT_FDCWD, for the calls without a directory
+constexpr std::uint32_t REMOVE_DIRECTORY = 0x200;	// AT_REMOVEDIR
 
 std::int32_t not_there(const std::uint32_t number)
 {
@@ -108,6 +146,13 @@ std::int32_t not_there(const std::uint32_t number)
 		reported.set(number);
 	}
 	return -translation::linux_error(ENOSYS);
+}
+
+// Every file is root's here (files.cpp), which can't be changed
+std::int32_t change_owner(const std::uint32_t user, const std::uint32_t group)
+{
+	constexpr std::uint32_t AS_IT_IS = 0xFFFFFFFF;
+	return (user == 0 || user == AS_IT_IS) && (group == 0 || group == AS_IT_IS) ? 0 : -EPERM;
 }
 
 // An argument that is an address, as what it leads to
@@ -153,6 +198,31 @@ extern "C" [[gnu::used]] std::int32_t linux_system_call(const linux_layer::syste
 	case calls::CHDIR: return files::change_directory(to<const char>(a));
 	case calls::FCHDIR: return files::change_directory(a);
 	case calls::STATX: return files::status_at(a, to<const char>(b), c, *to<files::Statx>(e));
+	case calls::MKDIR: return files::make_directory_at(calls::WORKING_DIRECTORY, to<const char>(a), b);
+	case calls::MKDIRAT: return files::make_directory_at(a, to<const char>(b), c);
+	case calls::RENAME: return files::rename_at(calls::WORKING_DIRECTORY, to<const char>(a), calls::WORKING_DIRECTORY, to<const char>(b));
+	case calls::RENAMEAT: return files::rename_at(a, to<const char>(b), c, to<const char>(d));
+	case calls::RENAMEAT2: return e == 0 ? files::rename_at(a, to<const char>(b), c, to<const char>(d)) : -EINVAL;
+	case calls::UNLINK: return files::remove_at(calls::WORKING_DIRECTORY, to<const char>(a), 0);
+	case calls::UNLINKAT: return files::remove_at(a, to<const char>(b), c);
+	case calls::RMDIR: return files::remove_at(calls::WORKING_DIRECTORY, to<const char>(a), calls::REMOVE_DIRECTORY);
+	case calls::CHMOD: return files::change_mode_at(calls::WORKING_DIRECTORY, to<const char>(a), b);
+	case calls::FCHMODAT: return files::change_mode_at(a, to<const char>(b), c);
+	case calls::FCHMOD: return result_of(fchmod(static_cast<int>(a), b));
+	case calls::UTIMENSAT:
+	case calls::UTIMENSAT64: return files::touch_at(a, to<const char>(b));
+	case calls::TRUNCATE64: return files::truncate(to<const char>(a), std::uint64_t{c} << 32 | b);
+	case calls::FTRUNCATE64: return files::truncate(a, std::uint64_t{c} << 32 | b);
+	case calls::CHOWN32:
+	case calls::LCHOWN32:
+	case calls::FCHOWN32: return calls::change_owner(b, c);
+	case calls::FCHOWNAT: return calls::change_owner(c, d);
+	case calls::FSYNC: return result_of(fsync(static_cast<int>(a)));
+	case calls::FCNTL64: return files::control(a, b, c);
+	case calls::DUP: return result_of(dup(static_cast<int>(a)));
+	case calls::DUP2: return result_of(dup2(static_cast<int>(a), static_cast<int>(b)));
+	case calls::UMASK: return static_cast<std::int32_t>(umask(a));
+	case calls::SENDFILE64: return -EINVAL;	// not for these files: programs then read and write
 	case calls::IOCTL: return files::device_control(a, b, to<void>(c));
 
 	case calls::BRK: return 0;	// refused as Linux refuses it: the end stays where it is. C libraries then use mmap
@@ -165,12 +235,23 @@ extern "C" [[gnu::used]] std::int32_t linux_system_call(const linux_layer::syste
 	case calls::GETTID:
 	case calls::SET_TID_ADDRESS:	// the address is for a thread's end: there is one thread, the program
 		return getpid();
+	case calls::WAIT4: return -ECHILD;	// no fork: no children
+	case calls::GETPPID: return getppid();
+	case calls::GETGROUPS32:	// in none besides its own
 	case calls::GETUID32:
 	case calls::GETGID32:
 	case calls::GETEUID32:
 	case calls::GETEGID32: return 0;	// QOS has no users: root
 	case calls::CLOCK_GETTIME: return process::clock_time(a, *to<process::Time32>(b));
 	case calls::CLOCK_GETTIME64: return process::clock_time(a, *to<process::Time64>(b));
+	case calls::NANOSLEEP: return process::sleep(0, 0, *to<const process::Time32>(a));
+	case calls::CLOCK_NANOSLEEP: return process::sleep(a, b, *to<const process::Time32>(c));
+	case calls::CLOCK_NANOSLEEP64: return process::sleep(a, b, *to<const process::Time64>(c));
+	case calls::GETTIMEOFDAY: return process::time_of_day(to<process::Time32>(a));
+	case calls::RT_SIGACTION: return process::signal_action(to<process::SignalAction>(c));
+	case calls::RT_SIGPROCMASK: return 0;	// no signal comes
+	case calls::UNAME: return process::system_name(*to<process::SystemName>(a));
+	case calls::PRCTL: return process::control(a);
 	case calls::GETRANDOM: return process::random(to<void>(a), b);
 	case calls::UGETRLIMIT: return process::limit(a, *to<process::Limit>(b));
 	case calls::SET_ROBUST_LIST: return 0;	// for the locks of a thread that dies: there is one thread

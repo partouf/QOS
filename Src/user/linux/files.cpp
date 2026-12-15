@@ -6,27 +6,67 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstddef>
+#include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <vector>
+
+// POSIX has it in <stdio.h>, the C library's doesn't declare it
+extern "C" int renameat(int from_directory, const char *from, int to_directory, const char *to);
 
 namespace linux_layer::files::detail {
 
 using namespace std::literals;
 
 std::string program;	// absolute
+std::string working;	// the working directory, absolute
 
 // Where QOS has the file a Linux program calls path, with the directory
 // descriptor it gave. All paths go through here: so far every program sees
 // QOS's own files.
 std::string place_of(const std::uint32_t directory, const char *path)
 {
-	return path == "/proc/self/exe"sv ? program : directories::resolve(translation::directory(directory), path);
+	if (path == "/proc/self/exe"sv) {
+		return program;
+	}
+	const int descriptor = translation::directory(directory);
+	if (path[0] != '\0' && path[0] != '/' && descriptor == AT_FDCWD) {
+		return working + (working == "/" ? "" : "/") + path;
+	}
+	return directories::resolve(descriptor, path);
 }
 
+// QOS's files have no inode numbers, but programs tell files apart by them
+// (tar, cp: is this the same file?). So one from the absolute path (FNV-1a,
+// never 0), and for an open file the one it was opened with.
+std::uint64_t inode_of(const char *path)
+{
+	const std::unique_ptr<char, decltype(&std::free)> absolute{realpath(path, nullptr), &std::free};
+	std::uint64_t hash = 0xCBF29CE484222325;
+	for (const char c : std::string_view{absolute != nullptr ? absolute.get() : path}) {
+		hash = (hash ^ static_cast<std::uint8_t>(c)) * 0x100000001B3;
+	}
+	return (hash & 0x7FFFFFFF) + 1;	// also for programs with 32-bit numbers
+}
+
+struct Opened {
+	int descriptor;
+	std::uint64_t inode;
+};
+std::vector<Opened> opened;
+
+std::uint64_t inode_of(const int descriptor)
+{
+	const auto found = std::ranges::find(opened, descriptor, &Opened::descriptor);
+	return found != opened.end() ? found->inode : static_cast<std::uint64_t>(descriptor) + 1;
+}
+
+constexpr std::uint32_t WORKING_DIRECTORY = 0xFFFFFF9C;	// Linux's AT_FDCWD
 constexpr std::uint32_t BASIC_STATUS = 0x7FF;	// statx's mask: type, mode, links, owner, times, inode, size, blocks
 
 // Linux's struct termios, as ioctl(TCGETS) fills it
@@ -44,9 +84,9 @@ namespace linux_layer::files {
 
 void set_program(const char *path)
 {
-	char directory[256];
-	detail::program = path[0] == '/' || getcwd(directory, sizeof(directory)) == nullptr ? std::string{path}
-		: std::string{directory} + (directory[std::strlen(directory) - 1] == '/' ? "" : "/") + path;
+	const std::unique_ptr<char, decltype(&std::free)> directory{getcwd(nullptr, 0), &std::free};
+	detail::working = directory != nullptr ? directory.get() : "/";
+	detail::program = detail::place_of(detail::WORKING_DIRECTORY, path);
 }
 
 std::int32_t open_at(const std::uint32_t directory, const char *path, const std::uint32_t flags, const std::uint32_t mode)
@@ -55,6 +95,9 @@ std::int32_t open_at(const std::uint32_t directory, const char *path, const std:
 	const int own_flags = translation::open_flags(flags);
 	if ((own_flags & O_DIRECTORY) == 0) {
 		const int descriptor = openat(translation::directory(directory), place.c_str(), own_flags, static_cast<int>(mode));
+		if (descriptor != -1) {
+			detail::opened.push_back({descriptor, detail::inode_of(place.c_str())});
+		}
 		if (descriptor != -1 || errno != EISDIR) {
 			return translation::result_of(descriptor);
 		}
@@ -71,6 +114,7 @@ std::int32_t read_from(const std::uint32_t descriptor, void *into, const std::ui
 std::int32_t close_one(const std::uint32_t descriptor)
 {
 	directories::forget(static_cast<int>(descriptor));
+	std::erase_if(detail::opened, [descriptor](const detail::Opened &file) { return file.descriptor == static_cast<int>(descriptor); });
 	return translation::result_of(close(static_cast<int>(descriptor)));
 }
 
@@ -114,17 +158,89 @@ std::int32_t access_at(const std::uint32_t directory, const char *path, const st
 		static_cast<int>(mode), 0));
 }
 
+std::int32_t make_directory_at(const std::uint32_t directory, const char *path, const std::uint32_t mode)
+{
+	return translation::result_of(mkdirat(translation::directory(directory), detail::place_of(directory, path).c_str(), mode));
+}
+
+std::int32_t rename_at(const std::uint32_t from_directory, const char *from, const std::uint32_t to_directory, const char *to)
+{
+	return translation::result_of(renameat(translation::directory(from_directory), detail::place_of(from_directory, from).c_str(),
+		translation::directory(to_directory), detail::place_of(to_directory, to).c_str()));
+}
+
+std::int32_t remove_at(const std::uint32_t directory, const char *path, const std::uint32_t flags)
+{
+	constexpr std::uint32_t LINUX_AT_REMOVEDIR = 0x200;
+	return translation::result_of(unlinkat(translation::directory(directory), detail::place_of(directory, path).c_str(),
+		(flags & LINUX_AT_REMOVEDIR) != 0 ? AT_REMOVEDIR : 0));
+}
+
+std::int32_t change_mode_at(const std::uint32_t directory, const char *path, const std::uint32_t mode)
+{
+	return translation::result_of(fchmodat(translation::directory(directory), detail::place_of(directory, path).c_str(), mode, 0));
+}
+
+std::int32_t touch_at(const std::uint32_t directory, const char *path)
+{
+	struct stat status;
+	return path == nullptr ? translation::result_of(fstat(static_cast<int>(directory), &status))
+		: access_at(directory, path, F_OK);
+}
+
+std::int32_t truncate(const char *path, const std::uint64_t size)
+{
+	return translation::result_of(::truncate(detail::place_of(detail::WORKING_DIRECTORY, path).c_str(), static_cast<off_t>(size)));
+}
+
+std::int32_t truncate(const std::uint32_t descriptor, const std::uint64_t size)
+{
+	return translation::result_of(ftruncate(static_cast<int>(descriptor), static_cast<off_t>(size)));
+}
+
+std::int32_t control(const std::uint32_t descriptor, const std::uint32_t command, const std::uint32_t argument)
+{
+	const int own = static_cast<int>(descriptor);
+	switch (command) {	// Linux's numbers
+	case 0: return translation::result_of(fcntl(own, F_DUPFD, argument));
+	case 1: return translation::result_of(fcntl(own, F_GETFD));
+	case 2: return translation::result_of(fcntl(own, F_SETFD, argument));
+	case 3: {
+		const int flags = fcntl(own, F_GETFL);
+		return flags == -1 ? translation::result_of(-1) : static_cast<std::int32_t>(translation::linux_open_flags(flags));
+	}
+	case 4: return translation::result_of(fcntl(own, F_SETFL, translation::open_flags(argument)));
+	case 1030: return translation::result_of(fcntl(own, F_DUPFD_CLOEXEC, argument));
+	default: return -EINVAL;
+	}
+}
+
 std::int32_t working_directory(char *into, const std::uint32_t size)
 {
-	if (getcwd(into, size) == nullptr) {
-		return -translation::linux_error(errno);
+	if (detail::working.size() >= size) {
+		return -ERANGE;
 	}
-	return static_cast<std::int32_t>(std::strlen(into) + 1);	// Linux counts the '\0'
+	detail::working.copy(into, detail::working.size());
+	into[detail::working.size()] = '\0';
+	return static_cast<std::int32_t>(detail::working.size() + 1);	// Linux counts the '\0'
 }
 
 std::int32_t change_directory(const char *path)
 {
-	return translation::result_of(chdir(path));
+	const auto place = detail::place_of(detail::WORKING_DIRECTORY, path);
+	struct stat status;
+	if (stat(place.c_str(), &status) != 0) {
+		return -translation::linux_error(errno);
+	}
+	if (!S_ISDIR(status.st_mode)) {
+		return -ENOTDIR;
+	}
+	const std::unique_ptr<char, decltype(&std::free)> absolute{realpath(place.c_str(), nullptr), &std::free};
+	if (absolute == nullptr) {
+		return -translation::linux_error(errno);
+	}
+	detail::working = absolute.get();
+	return 0;
 }
 
 std::int32_t change_directory(const std::uint32_t descriptor)
@@ -162,9 +278,10 @@ std::int32_t status_at(const std::uint32_t directory, const char *path, const st
 	into.user = static_cast<std::uint32_t>(status.st_uid);
 	into.group = static_cast<std::uint32_t>(status.st_gid);
 	into.mode = static_cast<std::uint16_t>(status.st_mode);	// Linux's values
-	into.inode = static_cast<std::uint64_t>(status.st_ino);
+	into.inode = place.empty() ? detail::inode_of(descriptor) : detail::inode_of(place.c_str());
 	into.size = static_cast<std::uint64_t>(status.st_size);
-	into.blocks = static_cast<std::uint64_t>(status.st_blocks);
+	constexpr std::uint32_t STATUS_BLOCK = 512;	// statx's unit, whatever the file system's; libposix leaves st_blocks 0
+	into.blocks = S_ISREG(status.st_mode) ? (into.size + STATUS_BLOCK - 1) / STATUS_BLOCK : 0;
 	into.accessed = {status.st_atim.tv_sec, static_cast<std::uint32_t>(status.st_atim.tv_nsec), 0};
 	into.changed = {status.st_ctim.tv_sec, static_cast<std::uint32_t>(status.st_ctim.tv_nsec), 0};
 	into.modified = {status.st_mtim.tv_sec, static_cast<std::uint32_t>(status.st_mtim.tv_nsec), 0};

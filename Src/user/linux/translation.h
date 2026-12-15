@@ -17,6 +17,9 @@ std::int32_t result_of(std::int32_t returned);
 // open's flags
 int open_flags(std::uint32_t linux_flags);
 
+// And back, for what fcntl(F_GETFL) gives
+std::uint32_t linux_open_flags(int flags);
+
 // A directory descriptor, or Linux's "the working directory" (-100)
 int directory(std::uint32_t linux_descriptor);
 

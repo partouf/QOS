@@ -33,11 +33,11 @@ keeps those registers.
 
 | | |
 |---|---|
-| files (`files.cpp`) | `open`, `openat`, `read`, `write`, `readv`, `writev`, `close`, `lseek`, `_llseek`, `statx`, `access`, `faccessat`, `readlink`, `readlinkat`, `ioctl` (only `TCGETS`: is it a terminal) |
+| files (`files.cpp`) | `open`, `openat`, `read`, `write`, `readv`, `writev`, `close`, `lseek`, `_llseek`, `statx`, `access`, `faccessat`, `readlink`, `readlinkat`, `ioctl` (only `TCGETS`: is it a terminal), `mkdir`, `rename`, `unlink`, `rmdir` and their `*at` forms, `chmod`, `chown` (to root, whose all are), `truncate`, `utimensat` (QOS keeps no times), `fcntl`, `dup`, `fsync` |
 | directories (`directories.cpp`) | `getdents64`, `getcwd`, `chdir`, `fchdir`; `openat` and the like relative to an open one |
 | memory (`memory.cpp`) | `mmap2` (new memory only: no files, no chosen address, nothing executable), `munmap`, `mprotect`, `set_thread_area` (through QKernel's `SET_THREAD_BASE`, `Docs/Threads.md`, choice 6) |
-| the program (`process.cpp`) | `exit`, `exit_group`, `getpid`, `gettid`, `clock_gettime` (also the 64-bit one), `getrandom`, `ugetrlimit`, the user and group (0) |
-| answered, nothing to do | `set_tid_address`, `set_robust_list` (for threads), `rseq` (`ENOSYS`: C libraries do without) |
+| the program (`process.cpp`) | `exit`, `exit_group`, `getpid`, `gettid`, `uname`, `clock_gettime`, `clock_nanosleep` (also the 64-bit ones), `gettimeofday`, `getrandom`, `ugetrlimit`, the user and group (0) |
+| answered, nothing to do | `set_tid_address`, `set_robust_list` (for threads), `rt_sigaction`, `rt_sigprocmask` (no signal comes from outside), `wait4` (`ECHILD`), `prctl` (the thread's name), `rseq` (`ENOSYS`: C libraries do without) |
 
 `translation.cpp` goes between Linux's numbers and those of QOS's C library,
 which has newlib's: errors above 34 (`ENOSYS` is 38 there, 88 here), some of
@@ -46,7 +46,13 @@ filled in in Linux's layout.
 
 Paths: a program sees QOS's own files. All of them go through
 `files::detail::place_of`, for a directory of the Linux programs' own later.
-`/proc/self/exe` is the Linux program, not `bin/linux`.
+`/proc/self/exe` is the Linux program, not `bin/linux`. The working directory is
+the Linux program's own, kept in `bin/linux`: QOS's is shared by the programs
+of an environment group (`userenv`), so its `chdir` would move those too.
+
+Inode numbers: QOS's files have none, but programs tell files apart by them
+(`tar` took every file for the archive itself). So `statx` gives one worked
+out from the path.
 
 Directories: Linux opens one as a file and lists it by its descriptor;
 libposix can't open one. So `bin/linux` keeps what each open directory stands
@@ -81,7 +87,11 @@ program mapped itself, and not once it has threads (no TLB shootdown).
 
 ## Not there yet
 
-- Files in memory (`mmap2` of a file); making, removing and renaming files.
+- `dup2` to another number (libposix keeps one descriptor per open file): a
+  shell's `>`, `gzip`, `dd`.
+- Removing a directory (the module `fs` can't).
+- Sockets (`socketcall`), `/proc/meminfo` and the like, files in memory
+  (`mmap2` of a file).
 - Position-independent programs, shared libraries, threads, signals, `fork`.
 
 ## Testing
@@ -94,3 +104,9 @@ through `AT_SYSINFO`) and `linux /data/test/linux_int80` (every call an
 random bytes and limits through the C library. The same files run on Linux
 itself: `Output/linux_sysinfo a b`, `Output/linux_int80`,
 `Output/linux_glibc`.
+
+A program made by others: Ubuntu's 32-bit BusyBox (`apt-get download
+busybox-static:i386`, unpacked with `dpkg-deb -x`, 272 tools in one static
+file). Tried: `ls`, `cat`, `cp`, `mv`, `rm`, `mkdir`, `touch`, `find`, `grep`,
+`sed`, `awk`, `sort`, `wc`, `head`, `md5sum`, `cmp`, `tar`, `stat`, `du`, `date`,
+`uname`, `id`, `seq`, `sleep`, and `sh -c` with its own tools.

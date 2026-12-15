@@ -7,7 +7,11 @@
 
 namespace linux_layer::files {
 
-// The program's own path, which /proc/self/exe names (not bin/linux)
+// Before the program starts: its path, which /proc/self/exe names (not
+// bin/linux), and its working directory, the one this program has now. From
+// then on that is the Linux program's own, as on Linux: QOS's is shared by
+// the programs of an environment group (qos/modules/userenv.h), and its
+// chdir mustn't move those.
 void set_program(const char *path);
 
 std::int32_t open_at(std::uint32_t directory, const char *path, std::uint32_t flags, std::uint32_t mode);
@@ -18,6 +22,14 @@ std::int32_t seek_far(std::uint32_t descriptor, std::uint32_t offset_high, std::
 	std::uint32_t whence);	// _llseek
 std::int32_t read_link_at(std::uint32_t directory, const char *path, char *into, std::uint32_t size);
 std::int32_t access_at(std::uint32_t directory, const char *path, std::uint32_t mode);
+std::int32_t make_directory_at(std::uint32_t directory, const char *path, std::uint32_t mode);
+std::int32_t rename_at(std::uint32_t from_directory, const char *from, std::uint32_t to_directory, const char *to);
+std::int32_t remove_at(std::uint32_t directory, const char *path, std::uint32_t flags);	// unlinkat
+std::int32_t change_mode_at(std::uint32_t directory, const char *path, std::uint32_t mode);
+std::int32_t touch_at(std::uint32_t directory, const char *path);	// utimensat: QOS keeps no times; path nullptr: directory's file itself
+std::int32_t truncate(const char *path, std::uint64_t size);
+std::int32_t truncate(std::uint32_t descriptor, std::uint64_t size);
+std::int32_t control(std::uint32_t descriptor, std::uint32_t command, std::uint32_t argument);	// fcntl64
 std::int32_t working_directory(char *into, std::uint32_t size);	// getcwd
 std::int32_t change_directory(const char *path);
 std::int32_t change_directory(std::uint32_t descriptor);	// fchdir
