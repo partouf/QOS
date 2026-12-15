@@ -1,0 +1,21 @@
+--- a/src/readelf.c
++++ b/src/readelf.c
+@@ -661,6 +661,18 @@
+ 		return 1;
+ 	}
+ 
++	/* QOS: the version of its system calls (qos/abi/program_note.h) */
++	if (NAMEEQUALS(name, "QOS") && type == 1 && descsz >= 4) {
++		uint32_t desc;
++		memcpy(&desc, &nbuf[doff], sizeof(desc));
++
++		*flags |= FLAGS_DID_OS_NOTE;
++		if (elf_printf(ms, ", for QOS, system calls %u",
++		    elf_getu32(swap, desc)) == -1)
++			return -1;
++		return 1;
++	}
++
+ 	if (NAMEEQUALS(name, "NetBSD") &&
+ 	    type == NT_NETBSD_VERSION && descsz == 4) {
+ 		*flags |= FLAGS_DID_OS_NOTE;
