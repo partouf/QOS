@@ -78,6 +78,10 @@ constexpr std::uint32_t SHARED = 1u << 9;
 // with PAE when the CPU has NX (no_execute()), and nothing otherwise.
 constexpr std::uint32_t NO_EXECUTE = 1u << 10;
 
+// For map(): a program asked for the page itself (program::map_pages), so it
+// may change its protection. The last of the bits left to the OS.
+constexpr std::uint32_t BY_PROGRAM = 1u << 11;
+
 // Address spaces. Every page directory shares the kernel's part: the first
 // 4MB (kernel, low memory, video), the kernel area and the recursive entry.
 // Their page tables exist from init() on and never change, so copying the
@@ -141,6 +145,10 @@ QOS_CALL bool map(std::uintptr_t page, std::uintptr_t frame, std::uint32_t flags
 // Take write access from the page containing virtual address page, if it
 // is mapped (its other flags, NO_EXECUTE among them, stay)
 QOS_CALL void make_read_only(std::uintptr_t page);
+
+// Whether the page containing virtual address page is mapped with flags
+// (those kept in the entry: not NO_EXECUTE)
+QOS_CALL bool has_flags(std::uintptr_t page, std::uint32_t flags);
 
 // Remove the mapping of the page containing virtual address page (the
 // page table stays, even when it becomes empty)

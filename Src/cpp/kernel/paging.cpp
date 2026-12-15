@@ -175,6 +175,13 @@ QOS_CALL void make_read_only(const std::uintptr_t page)
 	}
 }
 
+QOS_CALL bool has_flags(const std::uintptr_t page, const std::uint32_t flags)
+{
+	const auto d = directory_index(page);
+	return d < RECURSIVE_FIRST && (directory()[d] & PRESENT) != 0
+		&& (table(d)[table_index(page)] & (flags | PRESENT)) == (flags | PRESENT);
+}
+
 QOS_CALL void unmap(const std::uintptr_t page)
 {
 	const auto d = directory_index(page);

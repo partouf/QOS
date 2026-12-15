@@ -342,7 +342,8 @@ QOS_CALL void init()
 
 QOS_CALL bool stays_on_caller(const std::uint32_t number)
 {
-	return number == EXIT || number == YIELD || number == EVENT_WAIT || number == PROGRAM || number == CLOCK;
+	return number == EXIT || number == YIELD || number == EVENT_WAIT || number == PROGRAM || number == CLOCK
+		|| number == PROTECT_PAGES;
 }
 
 QOS_CALL std::uint32_t carry_out(const std::uint32_t number, const std::uint32_t ebx, const std::uint32_t ecx,
@@ -377,6 +378,10 @@ QOS_CALL std::uint32_t carry_out(const std::uint32_t number, const std::uint32_t
 		return clock_call(ebx, ecx);
 	case SET_CLOCK:
 		return set_clock_call(ebx);
+	case MAP_PAGES:
+		return qos::program::map_pages(ebx, ecx) ? 0 : ERROR;
+	case PROTECT_PAGES:
+		return qos::program::protect_pages(ebx, ecx, static_cast<Protection>(edx)) ? 0 : ERROR;
 	case PROGRAM:
 		return program_call();
 	case YIELD:

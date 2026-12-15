@@ -60,6 +60,14 @@ void unmap_and_free(const std::uintptr_t start, const std::uintptr_t end)
 	}
 }
 
+// Whether count pages from address, a page's, lie where a program may map
+// its own (map_pages)
+bool is_room_for_pages(const std::uintptr_t address, const std::uint32_t count)
+{
+	return address % paging::PAGE_SIZE == 0 && address >= paging::USER_START && address < HEAP_START
+		&& count != 0 && count <= (HEAP_START - address) / paging::PAGE_SIZE;
+}
+
 // Bytes the name, arguments, libraries and their description take on the stack
 std::uint64_t arguments_size(const std::string_view name, const std::span<const std::string_view> arguments,
 	const std::uint32_t libraries)
@@ -468,6 +476,49 @@ QOS_CALL std::uintptr_t grow_heap(const std::uint32_t pages)
 	}
 	program->heap_end = static_cast<std::uintptr_t>(end);
 	return start;
+}
+
+QOS_CALL bool map_pages(const std::uintptr_t address, const std::uint32_t count)
+{
+	if (running_here() == nullptr || !is_room_for_pages(address, count) || count > frames::free_count()) {
+		return false;
+	}
+	const auto end = address + count * paging::PAGE_SIZE;
+	for (std::uintptr_t page = address; page < end; page += paging::PAGE_SIZE) {
+		std::uintptr_t existing;
+		if (paging::translate(page, existing)) {
+			return false;
+		}
+	}
+	if (!map_user_pages(address, end, paging::NO_EXECUTE | paging::BY_PROGRAM)) {
+		unmap_and_free(address, end);
+		return false;
+	}
+	return true;
+}
+
+QOS_CALL bool protect_pages(const std::uintptr_t address, const std::uint32_t count, const syscall::Protection protection)
+{
+	const auto *program = running_here();
+	if (program == nullptr || program->thread_stacks != 0 || !is_room_for_pages(address, count)
+		|| protection > syscall::Protection::EXECUTABLE) {
+		return false;
+	}
+	const auto end = address + count * paging::PAGE_SIZE;
+	for (std::uintptr_t page = address; page < end; page += paging::PAGE_SIZE) {
+		if (!paging::has_flags(page, paging::USER | paging::BY_PROGRAM)) {
+			return false;
+		}
+	}
+	const auto flags = paging::USER | paging::BY_PROGRAM
+		| (protection == syscall::Protection::WRITABLE ? paging::WRITABLE : 0)
+		| (protection == syscall::Protection::EXECUTABLE ? 0 : paging::NO_EXECUTE);
+	for (std::uintptr_t page = address; page < end; page += paging::PAGE_SIZE) {
+		std::uintptr_t frame;
+		paging::translate(page, frame);
+		paging::map(page, frame & ~(paging::PAGE_SIZE - 1), flags);	// its page table exists: can't fail
+	}
+	return true;
 }
 
 QOS_CALL std::uintptr_t allocate_thread_stack(const std::uint32_t size)

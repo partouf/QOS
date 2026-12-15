@@ -11,7 +11,8 @@
 // which rests until the answer comes: Src/cpp/kernel/forwarded_calls.cpp),
 // except the calls that act on the caller's own core or only read: EXIT,
 // YIELD and EVENT_WAIT (they wait or end the program there), PROGRAM and
-// CLOCK (they only read). Docs/StartingPrograms.md.
+// CLOCK (they only read), PROTECT_PAGES (that core's TLB must forget the old
+// rights). Docs/StartingPrograms.md.
 //
 //   EXIT         EBX = exit code: end the calling program; the kernel's
 //                qos::usermode::run() returns the code. With no program
@@ -44,6 +45,17 @@
 //                programs::GROUP_DAEMONS, ERROR for a negative time or a
 //                pointer outside the caller's memory (the C library's
 //                clock_settime, settimeofday)
+//   MAP_PAGES    EBX = address (of a page), ECX = pages -> EAX = 0: that
+//                many new zeroed pages from there, writable, not executable;
+//                ERROR if one is taken already, they don't all lie between
+//                0x400000 and 0x10000000 (below the heap) or memory runs
+//                out (then none is mapped). The program's until it exits.
+//   PROTECT_PAGES EBX = address (of a page), ECX = pages, EDX = a
+//                Protection -> EAX = 0: pages MAP_PAGES made are now
+//                READ_ONLY, WRITABLE or EXECUTABLE (and read only: never
+//                writable and executable at once); ERROR if one of them
+//                isn't MAP_PAGES's, or the program has threads (the other
+//                cores would go on with the old rights).
 //   PROGRAM      -> EAX = the calling program's number (1, 2, ...; never
 //                reused: qos/modules/programs.h), the C library's getpid
 //   YIELD        EBX = microseconds -> EAX = 0. With 0: give the core to
@@ -147,6 +159,8 @@ enum Number : std::uint32_t {
 	STATUS = FIRST + 15,
 	END = FIRST + 16,
 	SET_CLOCK = FIRST + 17,
+	MAP_PAGES = FIRST + 18,
+	PROTECT_PAGES = FIRST + 19,
 
 	DEBUG_FIRST = 0xDEB00000,	// debug calls from here on
 	DEBUG_PRINT = DEBUG_FIRST,
@@ -162,6 +176,13 @@ constexpr std::uint32_t MONOTONIC_CLOCK = 1;
 // SET_CLOCK's answers besides 0 and ERROR
 constexpr std::uint32_t RTC_NOT_SET = 1;
 constexpr std::uint32_t NOT_ALLOWED = 2;
+
+// PROTECT_PAGES' third argument; all are readable
+enum class Protection : std::uint32_t {
+	READ_ONLY = 0,
+	WRITABLE = 1,
+	EXECUTABLE = 2,
+};
 
 // Stack frame built by SYSCALL_ENTRY and the CPU, lowest address first
 struct Frame {

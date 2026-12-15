@@ -43,6 +43,7 @@
 #include "qos/qos.h"
 #include "qos/abi/arguments.h"
 #include "qos/abi/limits.h"
+#include "qos/abi/syscall.h"
 #include "qos/kernel/paging.h"
 #include "qos/kernel/program_identity.h"
 #include "qos/kernel/symbols.h"
@@ -225,6 +226,14 @@ QOS_CALL std::uint64_t cycles_of(const Program &program);
 // from the other programs even for a moment. The pages go when the
 // program's space does.
 QOS_CALL std::uintptr_t grow_heap(std::uint32_t pages);
+// count new pages of the running program from address (MAP_PAGES,
+// qos/abi/syscall.h): zeroed, writable, not executable; all or none. On the
+// boot processor as the program.
+QOS_CALL bool map_pages(std::uintptr_t address, std::uint32_t count);
+// Their protection from now on (PROTECT_PAGES), on the program's own
+// processor: its TLB is the one that must forget the old one. False, with
+// nothing changed, if one isn't from map_pages or the program has threads.
+QOS_CALL bool protect_pages(std::uintptr_t address, std::uint32_t count, syscall::Protection protection);
 // A stack of size bytes (rounded up to pages, at most MAX_THREAD_STACK)
 // for a thread of the running program, in a free slot of the thread stack
 // area: its top (16-byte aligned), 0 if no program is running, size is 0
