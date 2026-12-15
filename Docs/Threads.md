@@ -386,6 +386,17 @@ LDT per program; `%gs:0` holds the address).
 
 - Least work; `thread_local` in C++ keeps not working with gcc.
 
+**The `GS` part of B is built** (for Linux programs, `Docs/LinuxPrograms.md`;
+QOS's own programs still use none of it): the system call `SET_THREAD_BASE`
+sets the calling thread's base in its processor's GDT (one per processor,
+`gdt::THREAD_DATA`) and returns the selector for `GS`. The entry stubs needn't
+save `GS`: QKernel and the modules never use it, so it stays as it is through
+calls and interrupts. Only a switch between tasks on a shared core changes
+it, and `tasks::run_task`/`switch_out` keep it with its base, next to the x87
+state (`usermode::thread_data`). A program or thread starts with base 0
+(`usermode::run`). `data/test/gstest` tests it on shared cores and cores of
+their own.
+
 ## Choice 7: what ends what
 
 - **`exit()` or `main` returning**: POSIX ends every thread. The

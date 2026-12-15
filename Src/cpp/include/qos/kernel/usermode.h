@@ -17,6 +17,7 @@
 
 #include "qos/idt.h"
 #include "qos/qos.h"
+#include "qos/kernel/gdt.h"
 #include "qos/kernel/paging.h"
 
 #include <cstdint>
@@ -34,6 +35,22 @@ QOS_CALL std::uint32_t run(paging::Space space, std::uintptr_t entry, std::uintp
 // Where EXIT returns to on this processor, replaced by return_esp (for
 // qos::tasks, switching programs on a shared core); the one before
 QOS_CALL std::uint32_t swap_return(std::uint32_t return_esp);
+
+// The running thread's GS and the base behind gdt::THREAD_DATA
+// (SET_THREAD_BASE). QKernel itself uses neither, so they stay as they are
+// in system calls, module calls and interrupts; qos::tasks keeps them when
+// it switches. run() starts with USER_DATA and base 0.
+struct ThreadData {
+	std::uint32_t gs;
+	std::uint32_t base;
+};
+constexpr ThreadData NO_THREAD_DATA{gdt::USER_DATA | gdt::RPL_USER, 0};
+QOS_CALL ThreadData thread_data();
+QOS_CALL void set_thread_data(ThreadData data);
+
+// SET_THREAD_BASE: base for the running thread from now on (at once, if its
+// GS holds the selector already) -> the selector for GS
+QOS_CALL std::uint32_t set_thread_base(std::uint32_t base);
 
 // Is a ring 3 program running on this processor (that EXIT can return from)?
 bool running();

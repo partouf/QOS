@@ -1,0 +1,201 @@
+// gstest: a GS base per thread (the system call SET_THREAD_BASE,
+// Docs/Threads.md): kept in calls and across switches on a shared core,
+// each thread its own on one core and on several, none at the start of a
+// thread or program (so not the one that ran there before), and threads
+// that don't use it aren't touched. Prints each check; the exit code is the
+// number that failed.
+#include "qos/modules/threads.h"
+#include "qos/runtime/print.h"
+#include "qos/runtime/stream.h"
+#include "qos/runtime/system_call.h"
+
+#include <atomic>
+#include <cstdint>
+#include <span>
+#include <string_view>
+
+namespace gstest::detail {
+
+constexpr std::uint32_t STACK_BYTES = 16384;
+constexpr std::uint32_t STACKS = 12;
+constexpr std::uint32_t TURNS = 300;
+constexpr std::uint32_t READS = 3000000;	// without a call: some ms at the same time on several cores
+constexpr std::uint32_t USER_DATA = 0x2B;	// GS at the start
+constexpr std::uint32_t THREAD_DATA = 0x3B;	// SET_THREAD_BASE's selector
+
+alignas(16) char stacks[STACKS][STACK_BYTES];
+std::uint32_t next_stack;
+std::uint32_t failed;
+std::atomic<std::uint32_t> running;	// threads in reads_a_lot at the same time
+std::atomic<std::uint32_t> most_running;
+
+// What a thread's base points at
+struct Block {
+	const Block *self;
+	std::uint32_t value;
+};
+Block blocks[STACKS];
+
+void check(const std::string_view what, const bool ok)
+{
+	failed += ok ? 0 : 1;
+	qos::runtime::println("gstest: {} {}", what, ok ? "ok" : "FAILED");
+	qos::runtime::stream::out().flush();
+}
+
+std::uint32_t read_gs()
+{
+	std::uint32_t gs;
+	asm volatile("mov %0, gs" : "=r"(gs));
+	return gs & 0xFFFF;
+}
+
+void write_gs(const std::uint32_t gs)
+{
+	asm volatile("mov gs, %0" : : "r"(gs) : "memory");
+}
+
+std::uint32_t word_at_gs(const std::uint32_t offset)
+{
+	std::uint32_t word;
+	asm volatile("mov %0, dword ptr gs:[%1]" : "=r"(word) : "r"(offset) : "memory");
+	return word;
+}
+
+std::uint32_t set_base(const void *base)
+{
+	return qos::runtime::system_call(qos::syscall::SET_THREAD_BASE, reinterpret_cast<std::uintptr_t>(base));
+}
+
+void use(Block &block, const std::uint32_t value)
+{
+	block = Block{&block, value};
+	write_gs(set_base(&block));
+}
+
+bool is_at(const Block &block)
+{
+	return read_gs() == THREAD_DATA && word_at_gs(0) == reinterpret_cast<std::uintptr_t>(&block)
+		&& word_at_gs(4) == block.value;
+}
+
+void yield(const std::uint32_t microseconds)
+{
+	qos::runtime::system_call(qos::syscall::YIELD, microseconds);
+}
+
+// The threads; each returns how often something was wrong
+
+std::uint32_t wrong_in_turns(const Block &block)
+{
+	std::uint32_t wrong = 0;
+	for (std::uint32_t turn = 0; turn < TURNS; ++turn) {
+		yield(turn % 50 == 49 ? 100 : 0);	// also by resting
+		wrong += is_at(block) ? 0 : 1;
+	}
+	return wrong;
+}
+
+void keeps_its_own(const std::uintptr_t index)
+{
+	use(blocks[index], 100 + index);
+	threads::exit(wrong_in_turns(blocks[index]));
+}
+
+void has_none(std::uintptr_t)
+{
+	std::uint32_t wrong = 0;
+	for (std::uint32_t turn = 0; turn < TURNS; ++turn) {
+		wrong += read_gs() == USER_DATA ? 0 : 1;
+		yield(0);
+	}
+	threads::exit(wrong);
+}
+
+// With the selector, but without a base of its own: gs:[address] is
+// address, not something of a thread that ran here before
+bool is_base_0()
+{
+	static volatile std::uint32_t marker = 0x51A5E;
+	const bool starts_flat = read_gs() == USER_DATA;
+	write_gs(THREAD_DATA);
+	const bool is_flat = word_at_gs(reinterpret_cast<std::uintptr_t>(&marker)) == marker;
+	write_gs(USER_DATA);
+	return starts_flat && is_flat;
+}
+
+void starts_without(std::uintptr_t)
+{
+	threads::exit(is_base_0() ? 0 : 1);
+}
+
+void reads_a_lot(const std::uintptr_t index)
+{
+	use(blocks[index], 200 + index);
+	const auto now = running.fetch_add(1) + 1;
+	for (auto most = most_running.load(); now > most && !most_running.compare_exchange_weak(most, now);) {
+	}
+	std::uint32_t wrong = 0;
+	for (std::uint32_t i = 0; i < READS; ++i) {
+		wrong += word_at_gs(4) == 200 + index ? 0 : 1;
+	}
+	running.fetch_sub(1);
+	threads::exit(wrong + wrong_in_turns(blocks[index]));
+}
+
+std::uint32_t start(void (*entry)(std::uintptr_t), const std::uintptr_t argument, const threads::Work work)
+{
+	return threads::start(reinterpret_cast<std::uintptr_t>(entry), argument,
+		reinterpret_cast<std::uintptr_t>(stacks[next_stack++ % STACKS] + STACK_BYTES), static_cast<std::uint32_t>(work),
+		static_cast<std::uint32_t>(threads::SharedMemory::RARELY), static_cast<std::uint32_t>(threads::IfUnmet::FAIL));
+}
+
+// Its exit value, or FAILED
+std::uint32_t join(const std::uint32_t thread)
+{
+	std::uint32_t value = 0;
+	return thread != threads::FAILED && threads::join(thread, std::span<char>{reinterpret_cast<char *>(&value), sizeof(value)})
+		? value : threads::FAILED;
+}
+
+} // namespace gstest::detail
+
+int main()
+{
+	namespace t = gstest::detail;
+	t::check("a program starts without a base", t::is_base_0());
+
+	t::use(t::blocks[0], 7);
+	t::check("the main thread's base", t::is_at(t::blocks[0]));
+	t::check("kept in calls (the last line was one)", t::is_at(t::blocks[0]));
+	t::blocks[1] = t::Block{&t::blocks[1], 8};
+	static_cast<void>(t::set_base(&t::blocks[1]));
+	t::check("another base at once, GS not loaded again", t::is_at(t::blocks[1]));
+
+	// Four on the shared core, in turns: three with a base, one without
+	const std::uint32_t shared[] = {t::start(t::keeps_its_own, 2, threads::Work::LIGHT), t::start(t::has_none, 0, threads::Work::LIGHT),
+		t::start(t::keeps_its_own, 3, threads::Work::LIGHT), t::start(t::keeps_its_own, 4, threads::Work::LIGHT)};
+	t::check("a base kept on a shared core", t::join(shared[0]) == 0);
+	t::check("a thread without one beside it", t::join(shared[1]) == 0);
+	t::check("a second thread's", t::join(shared[2]) == 0);
+	t::check("a third thread's", t::join(shared[3]) == 0);
+	t::check("a new thread there starts without", t::join(t::start(t::starts_without, 0, threads::Work::LIGHT)) == 0);
+	t::check("the main thread's is still there", t::is_at(t::blocks[1]));
+
+	// At the same time on cores of their own, if there are any
+	const auto first = t::start(t::reads_a_lot, 5, threads::Work::HEAVY);
+	const auto second = t::start(t::reads_a_lot, 6, threads::Work::HEAVY);
+	if (first != threads::FAILED && second != threads::FAILED) {
+		t::check("a base on another core", t::join(first) == 0);
+		t::check("and on a third", t::join(second) == 0);
+		t::check("they ran at the same time", t::most_running.load() == 2);
+		t::check("a new thread on such a core starts without", t::join(t::start(t::starts_without, 0, threads::Work::HEAVY)) == 0);
+	} else {
+		t::join(first);
+		t::join(second);
+		qos::runtime::println("gstest: no two cores free, not tried on cores of their own");
+	}
+	t::check("the main thread's is still there at the end", t::is_at(t::blocks[1]));
+	qos::runtime::println("gstest: {} failed", t::failed);
+	return static_cast<int>(t::failed);
+}

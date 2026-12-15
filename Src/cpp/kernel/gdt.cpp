@@ -50,6 +50,12 @@ QOS_CALL void prepare(Table &table)
 	table.entries[KERNEL_DATA / 8] = descriptor(0, 0xFFFFF, ACCESS_KERNEL_DATA, FLAGS_4K_32);
 	table.entries[USER_DATA / 8] = descriptor(0, 0xFFFFF, ACCESS_USER_DATA, FLAGS_4K_32);
 	table.entries[TSS / 8] = descriptor(reinterpret_cast<std::uintptr_t>(&table.tss), sizeof(Tss) - 1, ACCESS_TSS, FLAGS_BYTE);
+	set_thread_base(table, 0);
+}
+
+QOS_CALL void set_thread_base(Table &table, const std::uint32_t base)
+{
+	table.entries[THREAD_DATA / 8] = descriptor(base, 0xFFFFF, ACCESS_USER_DATA, FLAGS_4K_32);
 }
 
 QOS_CALL void load(Table &table)

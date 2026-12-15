@@ -11,7 +11,7 @@
 // which rests until the answer comes: Src/cpp/kernel/forwarded_calls.cpp),
 // except the calls that act on the caller's own core or only read: EXIT,
 // YIELD and EVENT_WAIT (they wait or end the program there), PROGRAM and
-// CLOCK (they only read), LINUX_ENTRY (it only keeps the address), PROTECT_PAGES (that core's TLB must forget the old
+// CLOCK (they only read), LINUX_ENTRY (it only keeps the address), SET_THREAD_BASE (that core's GDT), PROTECT_PAGES (that core's TLB must forget the old
 // rights). Docs/StartingPrograms.md.
 //
 //   EXIT         EBX = exit code: end the calling program; the kernel's
@@ -61,6 +61,10 @@
 //                FIRST goes there, as if the program had called it: all
 //                registers as they were, the address behind the INT 0x80 on
 //                the stack (bin/linux, Docs/LinuxPrograms.md)
+//   SET_THREAD_BASE EBX = address -> EAX = a selector: once the calling
+//                thread has loaded it into GS, gs:[n] is address + n, for
+//                this thread only. 0 at the start of each thread. (Linux's
+//                set_thread_area.)
 //   PROGRAM      -> EAX = the calling program's number (1, 2, ...; never
 //                reused: qos/modules/programs.h), the C library's getpid
 //   YIELD        EBX = microseconds -> EAX = 0. With 0: give the core to
@@ -167,6 +171,7 @@ enum Number : std::uint32_t {
 	MAP_PAGES = FIRST + 18,
 	PROTECT_PAGES = FIRST + 19,
 	LINUX_ENTRY = FIRST + 20,
+	SET_THREAD_BASE = FIRST + 21,
 
 	DEBUG_FIRST = 0xDEB00000,	// debug calls from here on
 	DEBUG_PRINT = DEBUG_FIRST,

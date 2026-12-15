@@ -45,6 +45,7 @@ QOS_CALL std::uint32_t run(const paging::Space space, const std::uintptr_t entry
 		return syscall::ERROR;	// prepare() wasn't called for this processor
 	}
 	paging::activate(space);
+	set_thread_data(NO_THREAD_DATA);	// not what ran here before
 	const auto code = enter_user(entry, user_stack_top, &self.return_esp);
 	paging::activate(paging::kernel_space());
 	self.return_esp = 0;
@@ -57,6 +58,27 @@ QOS_CALL std::uint32_t swap_return(const std::uint32_t new_return_esp)
 	const auto old = slot;
 	slot = new_return_esp;
 	return old;
+}
+
+QOS_CALL ThreadData thread_data()
+{
+	std::uint32_t gs;
+	asm volatile("mov %0, gs" : "=r"(gs));
+	return {gs & 0xFFFF, cpu::here().thread_base};
+}
+
+QOS_CALL void set_thread_data(const ThreadData data)
+{
+	auto &self = cpu::here();
+	self.thread_base = data.base;
+	gdt::set_thread_base(self.gdt, data.base);
+	asm volatile("mov gs, %0" : : "r"(data.gs) : "memory");	// after the base: loading it reads the entry
+}
+
+QOS_CALL std::uint32_t set_thread_base(const std::uint32_t base)
+{
+	set_thread_data({thread_data().gs, base});
+	return gdt::THREAD_DATA | gdt::RPL_USER;
 }
 
 bool running()

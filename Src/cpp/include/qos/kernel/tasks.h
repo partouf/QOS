@@ -11,7 +11,8 @@
 // saves and restores, per task: the callee-saved registers, ESP and
 // EFLAGS, CR3 (its program's address space), where EXIT returns to
 // (usermode), the running program (program::current) and thread
-// (threads::current_id) and the x87 state.
+// (threads::current_id), its GS with its base (usermode::thread_data) and the
+// x87 state.
 #include "qos/qos.h"
 #include "qos/kernel/cpu.h"
 

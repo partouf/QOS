@@ -11,6 +11,7 @@
 //   0x20  kernel data   base 0, 4GB, read/write     DPL 0
 //   0x28  user data     base 0, 4GB, read/write     DPL 3 (also the user stack)
 //   0x30  the processor's TSS
+//   0x38  user data     from the running thread's base (SET_THREAD_BASE), 4GB  DPL 3 (for GS)
 // User segments are flat: paging (the user bit in the page tables)
 // decides what ring 3 may touch. A selector used from ring 3 has its RPL
 // (low two bits) set to 3: USER_CODE | 3 and so on.
@@ -30,6 +31,7 @@ constexpr std::uint16_t USER_CODE = 0x18;
 constexpr std::uint16_t KERNEL_DATA = 0x20;
 constexpr std::uint16_t USER_DATA = 0x28;
 constexpr std::uint16_t TSS = 0x30;
+constexpr std::uint16_t THREAD_DATA = 0x38;
 constexpr std::uint16_t RPL_USER = 3;
 
 // 32-bit TSS. Only SS0/ESP0 matter here (no hardware task switching);
@@ -51,7 +53,7 @@ static_assert(sizeof(Tss) == 104);
 // Stays where it is once loaded, and writable: the CPU itself writes to it
 // (accessed bits in the descriptors, the TSS descriptor's busy bit)
 struct Table {
-	alignas(8) std::uint64_t entries[TSS / 8 + 1];
+	alignas(8) std::uint64_t entries[THREAD_DATA / 8 + 1];
 	Tss tss;
 };
 
@@ -61,6 +63,10 @@ QOS_CALL void prepare(Table &table);
 // On the processor it is for: use it (the GDT, every segment register and
 // the task register). An AP starts with the boot processor's (smp).
 QOS_CALL void load(Table &table);
+
+// THREAD_DATA's base from now on. A segment register that holds it goes on
+// with the old one until it is loaded again.
+QOS_CALL void set_thread_base(Table &table, std::uint32_t base);
 
 // The kernel stack (top) a processor switches to when ring 3 is interrupted
 inline void set_kernel_stack(Table &table, const std::uintptr_t top) { table.tss.esp0 = top; }

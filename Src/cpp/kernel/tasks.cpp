@@ -39,6 +39,7 @@ struct Task {
 	std::uint32_t cr3;
 	std::uint32_t return_esp;	// usermode's (0: not in ring 3)
 	program::Program *program;	// program::current while it runs
+	usermode::ThreadData thread_data;	// its GS
 	threads::Thread *thread;	// threads::current_id's while it runs (nullptr: a program's first thread)
 	bool has_x87_state;	// x87 saved (else fninit when it starts)
 	bool finished;		// its function returned (set on its own stack, read by the scheduler)
@@ -143,6 +144,7 @@ void run_task(SharedCore &core, cpu::Cpu &self, const std::uint32_t index)
 	usermode::swap_return(task.return_esp);
 	program::swap_running(task.program);
 	threads::swap_running(task.thread);
+	usermode::set_thread_data(task.thread_data);
 	if (task.has_x87_state) {
 		asm volatile("frstor %0" : : "m"(task.x87));
 	} else {
@@ -166,6 +168,7 @@ void switch_out(SharedCore &core)
 	task.return_esp = usermode::swap_return(0);
 	task.program = program::swap_running(nullptr);
 	task.thread = threads::swap_running(nullptr);
+	task.thread_data = usermode::thread_data();
 	asm volatile("fnsave %0" : "=m"(task.x87));
 	task.has_x87_state = true;
 	switch_stack(&task.esp, core.scheduler_esp);
@@ -292,6 +295,7 @@ QOS_CALL bool add(cpu::Cpu &target, const cpu::WorkFunction function, void *argu
 		task->return_esp = 0;
 		task->program = nullptr;
 		task->thread = nullptr;
+		task->thread_data = usermode::NO_THREAD_DATA;
 		task->has_x87_state = false;
 		task->finished = false;
 		task->rested = false;

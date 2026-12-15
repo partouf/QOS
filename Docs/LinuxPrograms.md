@@ -54,7 +54,8 @@ program mapped itself, and not once it has threads (no TLB shootdown).
 
 ## Not there yet
 
-- Thread-local storage: `set_thread_area` and a `GS` base per task.
+- `set_thread_area`, for thread-local storage (QKernel has what it needs:
+  `SET_THREAD_BASE`, `Docs/Threads.md`, choice 6).
 - SSE, which glibc uses when the processor has it (`CR4.OSFXSR` is off).
 - Position-independent programs, shared libraries, threads, signals, `fork`.
 
