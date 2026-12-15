@@ -219,6 +219,58 @@ Started failed(const run::Result result)
 	return Started{result, syscall::ERROR};
 }
 
+// The running program with that number, nullptr if there is none
+ProgramEntry *running_entry(const std::uint32_t number)
+{
+	for (auto &entry : entries) {
+		if (state_of(entry).load(std::memory_order_acquire) == ProgramState::RUNNING && entry.program.number == number) {
+			return &entry;
+		}
+	}
+	return nullptr;
+}
+
+// Start a program that is ready (in memory, its streams connected) from a
+// place in the list, on core; if it has no room, it is unloaded
+Started start_in(ProgramEntry &entry, cpu::Cpu &core, const std::string_view name, const program::Program &program)
+{
+	// a finished entry being reused: nobody reads it while it is filled
+	state_of(entry).store(ProgramState::FREE, std::memory_order_release);
+	entry.program = program;
+	auto &usage = usages[&entry - entries];
+	usage = program::Usage{};
+	entry.program.usage = &usage;
+	entry.name_length = name.size() < MAX_NAME ? name.size() : MAX_NAME;
+	memcpy(entry.name, name.data(), entry.name_length);
+	entry.cpu = core.number;
+	entry.exit_code = 0;
+	entry.started = ++starts;
+	state_of(entry).store(ProgramState::RUNNING, std::memory_order_relaxed);
+	{
+		const screen::Line line;
+		vga_print("Running "sv);
+		vga_print(name);
+		vga_print(" on CPU 0x"sv);
+		vga_printhex(core.number, 2);
+		vga_print(", entry 0x"sv);
+		vga_printhex(entry.program.entry, 8);
+		vga_putchar('\n');
+	}
+	const auto number = entry.program.number;	// before run_on: the entry belongs to the AP from then on
+	if (core.shared) {
+		if (!tasks::add(core, run_on_this_core, &entry)) {
+			print_line(name, ": no room on its shared processor"sv);
+			program::unload(entry.program);
+			state_of(entry).store(ProgramState::FREE, std::memory_order_release);
+			return failed(run::Result::NO_CORE);
+		}
+	} else {
+		cpu::run_on(core, run_on_this_core, &entry);
+	}
+	return Started{run::Result::STARTED, number};
+}
+
+
 // Load the program into an entry and start it on core (as a task on a
 // shared one, else as its work)
 Started load_and_start(cpu::Cpu &core, const std::string_view name, const program::Files &files,
@@ -271,6 +323,9 @@ Started load_and_start(cpu::Cpu &core, const std::string_view name, const progra
 		print_line(name, ": not a valid program"sv);
 		return failed(run::Result::NOT_A_PROGRAM);
 	}
+	program.group = redirect.group;
+	const auto *parent = running_entry(redirect.parent);
+	program.family = parent != nullptr ? parent->program.family : program.number;
 	if (redirect.limits != nullptr) {
 		program.limits = *redirect.limits;
 	}
@@ -278,41 +333,7 @@ Started load_and_start(cpu::Cpu &core, const std::string_view name, const progra
 		program::unload(program);
 		return failed(run::Result::STREAMS);
 	}
-	// a finished entry being reused: nobody reads it while it is filled
-	state_of(*entry).store(ProgramState::FREE, std::memory_order_release);
-	entry->program = program;
-	auto &usage = usages[entry - entries];
-	usage = program::Usage{};
-	entry->program.usage = &usage;
-	entry->program.group = redirect.group;
-	entry->name_length = name.size() < MAX_NAME ? name.size() : MAX_NAME;
-	memcpy(entry->name, name.data(), entry->name_length);
-	entry->cpu = core.number;
-	entry->exit_code = 0;
-	entry->started = ++starts;
-	state_of(*entry).store(ProgramState::RUNNING, std::memory_order_relaxed);
-	{
-		const screen::Line line;
-		vga_print("Running "sv);
-		vga_print(name);
-		vga_print(" on CPU 0x"sv);
-		vga_printhex(core.number, 2);
-		vga_print(", entry 0x"sv);
-		vga_printhex(entry->program.entry, 8);
-		vga_putchar('\n');
-	}
-	const auto number = entry->program.number;	// before run_on: the entry belongs to the AP from then on
-	if (core.shared) {
-		if (!tasks::add(core, run_on_this_core, entry)) {
-			print_line(name, ": no room on its shared processor"sv);
-			program::unload(entry->program);
-			state_of(*entry).store(ProgramState::FREE, std::memory_order_release);
-			return failed(run::Result::NO_CORE);
-		}
-	} else {
-		cpu::run_on(core, run_on_this_core, entry);
-	}
-	return Started{run::Result::STARTED, number};
+	return start_in(*entry, core, name, program);
 }
 
 } // namespace qos::programs::run_detail
@@ -360,6 +381,61 @@ QOS_CALL Started start(const ::programs::IfNoFreeCore if_no_free_core, const std
 		cpu::release(*core);
 	}
 	return started;
+}
+
+QOS_CALL Started start_copy(const program::Program &original, const std::uintptr_t entry_point, const std::uintptr_t stack,
+	const ::programs::Sharing sharing)
+{
+	using namespace run_detail;
+	const auto *original_entry = running_entry(original.number);
+	if (original_entry == nullptr) {
+		return failed(run::Result::INVALID);
+	}
+	std::uint32_t family = 0;
+	for (auto &entry : entries) {
+		family += state_of(entry).load(std::memory_order_acquire) == ProgramState::RUNNING
+			&& entry.program.family == original.family ? 1 : 0;
+	}
+	if (family >= original.limits.programs.current) {
+		return failed(run::Result::OVER_LIMIT);
+	}
+	tasks::free_ended();
+	free_ended_programs();
+	auto *entry = take_entry();
+	if (entry == nullptr) {
+		return failed(run::Result::LIST_FULL);
+	}
+	auto *core = sharing != ::programs::Sharing::OWN_CORE ? least_busy_shared() : nullptr;
+	if (core == nullptr && sharing != ::programs::Sharing::ONLY) {
+		core = cpu::claim_idle(sharing);
+	}
+	if (core == nullptr) {
+		return failed(run::Result::NO_CORE);
+	}
+	const std::string_view name{original_entry->name, original_entry->name_length};
+	const auto give_up = [core](const run::Result why) {
+		if (!core->shared) {
+			cpu::release(*core);
+		}
+		return failed(why);
+	};
+	if (!usermode::prepare(core->number)) {
+		return give_up(run::Result::NO_MEMORY);
+	}
+	program::Program copy;
+	switch (program::copy(original, entry_point, stack, copy)) {
+	case program::NotCopied::COPIED: break;
+	case program::NotCopied::HAS_THREADS: return give_up(run::Result::INVALID);
+	case program::NotCopied::NO_MEMORY: return give_up(run::Result::NO_MEMORY);
+	}
+	const auto inherit_mounts = symbols::find_export<::fs::inherit>();
+	if (!connect_channels(name, copy, {.parent = original.number}) || inherit_mounts == nullptr
+		|| !inherit_mounts(copy.number, original.number)) {
+		program::unload(copy);
+		return give_up(run::Result::STREAMS);
+	}
+	const auto started = start_in(*entry, *core, name, copy);
+	return started.result == run::Result::STARTED ? started : give_up(started.result);
 }
 
 QOS_CALL std::uint32_t run(const ::programs::IfNoFreeCore if_no_free_core, const std::string_view name,

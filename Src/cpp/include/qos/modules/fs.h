@@ -276,6 +276,11 @@ constexpr std::uint32_t MEMORY_LIMIT = 1024 * 1024;	// per program
 // it is gone, with everything in it
 bool unmount(std::string_view point);
 
+// fs::inherit(program, from) -> whether program has from's mounts now, with
+// the same files in the memory layer (tmp): for a copy of a program
+// (QKernel, the system call COPY_PROGRAM). Modules only.
+[[nodiscard]] bool inherit(std::uint32_t program, std::uint32_t from);
+
 // fs::target(path, out) -> the length of the target of the link at path
 // (the path it names: "/bin/ls"), which is copied into out (only
 // out.size() bytes of it if it is longer, no '\0'); NO_SIZE if path isn't

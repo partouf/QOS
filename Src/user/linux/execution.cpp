@@ -4,6 +4,7 @@
 #include "files.h"
 #include "initial_stack.h"
 #include "memory.h"
+#include "process.h"
 
 #include "qos/runtime/print.h"
 #include "qos/runtime/program.h"
@@ -154,6 +155,7 @@ std::int32_t run(std::string path, std::vector<std::string> arguments, std::vect
 	own_arguments = std::move(arguments);
 	own_environment = std::move(environment);
 	files::close_for_exec();
+	process::forget_handlers();
 	memory::unmap_all();
 	const auto image = elf_file::place(*program);
 	if (!image) {

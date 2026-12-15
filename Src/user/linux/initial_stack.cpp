@@ -1,5 +1,6 @@
 // The stack a Linux program starts with
 #include "initial_stack.h"
+#include "memory.h"
 #include "system_calls.h"
 
 #include "qos/runtime/pages.h"
@@ -96,7 +97,7 @@ namespace linux_layer::initial_stack {
 	// Copied to a 16-byte aligned place below it; the registers 0, as Linux
 	// has them (EDX: no function to call at the exit), GS without a base,
 	// the x87 and MXCSR as at a program's start
-	qos::runtime::system_call(qos::syscall::SET_THREAD_BASE, 0);
+	memory::forget_thread_area();
 	if (detail::has_sse()) {
 		const std::uint32_t default_mxcsr = 0x1F80;
 		asm volatile("ldmxcsr %0" : : "m"(default_mxcsr));

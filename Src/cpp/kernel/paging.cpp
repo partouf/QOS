@@ -3,6 +3,7 @@
 #include "qos/cpuid.h"
 #include "qos/kernel/kernel_layout.h"
 #include "qos/kernel/frames.h"
+#include "qos/memory.h"
 
 #include <cstdint>
 
@@ -315,6 +316,83 @@ QOS_CALL PageCounts count_user_pages(const Space space, const std::uintptr_t sta
 		activate(previous);
 	}
 	return counts;
+}
+
+QOS_CALL UserPages count_user_pages()
+{
+	UserPages pages{0, 0};
+	for (std::uint32_t d = directory_index(USER_START); d < directory_index(USER_END); ++d) {
+		if ((directory()[d] & PRESENT) == 0) {
+			continue;
+		}
+		for (std::uint32_t t = 0; t < ENTRIES; ++t) {
+			const auto entry = table(d)[t];
+			if ((entry & PRESENT) != 0) {
+				++((entry & SHARED) != 0 ? pages.shared : pages.own);
+			}
+		}
+	}
+	return pages;
+}
+
+QOS_CALL bool copy_user_pages(const Space copy)
+{
+	// some at a time: copied with the active space, then mapped in copy
+	struct Copied {
+		std::uintptr_t page;
+		std::uintptr_t frame;
+		std::uint32_t flags;
+	};
+	constexpr std::uint32_t AT_ONCE = 64;
+	Copied copied[AT_ONCE];
+	std::uint32_t count = 0;
+	const auto original = active_space();
+	const auto map_copied = [&] {
+		unmap(SCRATCH_PAGE);
+		activate(copy);
+		std::uint32_t done = 0;
+		while (done < count && map(copied[done].page, copied[done].frame, copied[done].flags)) {
+			++done;
+		}
+		activate(original);
+		const bool all = done == count;
+		for (; done < count; ++done) {	// nobody's yet
+			if ((copied[done].flags & SHARED) == 0) {
+				frames::free(copied[done].frame);
+			}
+		}
+		count = 0;
+		return all;
+	};
+	for (std::uint32_t d = directory_index(USER_START); d < directory_index(USER_END); ++d) {
+		if ((directory()[d] & PRESENT) == 0) {
+			continue;
+		}
+		for (std::uint32_t t = 0; t < ENTRIES; ++t) {
+			const auto entry = table(d)[t];
+			if ((entry & PRESENT) == 0) {
+				continue;
+			}
+			const auto page = d * TABLE_COVERS + t * PAGE_SIZE;
+			const auto flags = (static_cast<std::uint32_t>(entry) & (WRITABLE | USER | SHARED | BY_PROGRAM))
+				| ((entry & ENTRY_NO_EXECUTE) != 0 ? NO_EXECUTE : 0);
+			auto frame = frame_of(entry);
+			if ((flags & SHARED) == 0) {
+				frame = frames::allocate();
+				if (frame == 0) {
+					map_copied();
+					return false;
+				}
+				map(SCRATCH_PAGE, frame, WRITABLE | NO_EXECUTE);	// its table is there: can't fail
+				memcpy(reinterpret_cast<void *>(SCRATCH_PAGE), reinterpret_cast<const void *>(page), PAGE_SIZE);
+			}
+			copied[count++] = {page, frame, flags};
+			if (count == AT_ONCE && !map_copied()) {
+				return false;
+			}
+		}
+	}
+	return map_copied();
 }
 
 QOS_CALL void destroy_space(const Space space)

@@ -30,6 +30,15 @@ std::string path_behind(int descriptor);
 
 std::int32_t open_at(std::uint32_t directory, const char *path, std::uint32_t flags, std::uint32_t mode);
 std::int32_t read_from(std::uint32_t descriptor, void *into, std::uint32_t size);
+// Written at the end if the file stood there when the program was copied:
+// the copy and the original have each their own position, on Linux they
+// share one
+std::int32_t write_to(std::uint32_t descriptor, const void *from, std::uint32_t size);
+std::int32_t write_parts(std::uint32_t descriptor, const void *parts, std::uint32_t count);	// writev
+
+// Before the program is copied: the files that stand at their ends noted
+void prepare_for_copy();
+
 std::int32_t close_one(std::uint32_t descriptor);
 std::int32_t duplicate(std::uint32_t descriptor);	// dup
 std::int32_t duplicate_to(std::uint32_t descriptor, std::uint32_t target, bool closes_on_exec);	// dup2, dup3

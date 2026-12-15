@@ -56,6 +56,7 @@ ISR_STUBS:
 ;---------------------------------
 ISR_COMMON:
 	CLI
+	CLD				; a program's DF: the kernel's string instructions go up
 	MOV AX, IDT_DATA_SELECTOR	; DS may be what faulted
 	MOV DS, AX
 	MOV ES, AX

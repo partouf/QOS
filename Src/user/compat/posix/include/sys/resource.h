@@ -8,6 +8,10 @@
 
 #include <sys/types.h>
 
+#ifndef RLIMIT_NPROC
+#define RLIMIT_NPROC 7	/* running programs of one family: fork */
+#endif
+
 _BEGIN_STD_C
 
 // The limit of resource of the program pid (0: the caller) into

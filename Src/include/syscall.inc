@@ -35,6 +35,7 @@ EXTERN module_call_handler
 	MOV DS, AX
 	MOV ES, AX
 
+	CLD				; a program's DF: the kernel's string instructions go up
 	MOV EAX, ESP			; qos::syscall::Frame *
 	CALL %1
 

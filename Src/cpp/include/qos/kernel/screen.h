@@ -19,6 +19,7 @@
 // one running needs no Line. The serial copy of a Line's output is sent
 // after the Line ends (qos/kernel/serial_port.h).
 
+#include "qos/idt.h"
 #include "qos/qos.h"
 #include "qos/interrupts.h"
 
@@ -42,6 +43,12 @@ private:
 // releases the Lines this processor had open when it faulted.
 QOS_CALL bool take_for_halt_line();
 QOS_CALL void release_after_halt_line(bool taken);
+
+// The same for an exception's line (idt::ExceptionHooks): a fault in QKernel
+// or a module, after which the processor halts, gets a halt line; one in a
+// program, which ends only that, an ordinary Line, to terminal 0 and COM1
+QOS_CALL bool take_for_exception(const idt::Frame &frame);
+QOS_CALL void release_after_exception(const idt::Frame &frame, bool taken);
 
 // Whether the processor that calls it holds a Line
 QOS_CALL bool is_held_here();

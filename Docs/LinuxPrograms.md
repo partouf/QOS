@@ -37,7 +37,8 @@ keeps those registers.
 | directories (`directories.cpp`) | `getdents64`, `getcwd`, `chdir`, `fchdir`; `openat` and the like relative to an open one |
 | memory (`memory.cpp`) | `mmap2` (new memory only: no files, no chosen address, nothing executable), `munmap`, `mprotect`, `set_thread_area` (through QKernel's `SET_THREAD_BASE`, `Docs/Threads.md`, choice 6) |
 | the program (`process.cpp`) | `exit`, `exit_group`, `getpid`, `gettid`, `uname`, `clock_gettime`, `clock_nanosleep` (also the 64-bit ones), `gettimeofday`, `getrandom`, `ugetrlimit`, the user and group (0) |
-| answered, nothing to do | `set_tid_address`, `set_robust_list` (for threads), `rt_sigaction`, `rt_sigprocmask` (no signal comes from outside), `wait4` (`ECHILD`), `prctl` (the thread's name), `rseq` (`ENOSYS`: C libraries do without) |
+| copies and signals (`children.cpp`) | `fork`, `vfork`, `clone` and `clone3` (not for threads), `waitpid`, `wait4`, `kill`, `tkill`, `tgkill`, `rt_sigaction`, `rt_sigsuspend` |
+| answered, nothing to do | `set_tid_address`, `set_robust_list` (for threads), `rt_sigprocmask`, `setpgid`, `prctl` (the thread's name), `rseq` (`ENOSYS`: C libraries do without) |
 
 `translation.cpp` goes between Linux's numbers and those of QOS's C library,
 which has newlib's: errors above 34 (`ENOSYS` is 38 there, 88 here), some of
@@ -95,6 +96,29 @@ the program gets the error:
 still broken for the next. Whether a file is marked executable isn't checked
 (files copied onto a FAT volume elsewhere have no mark).
 
+## fork
+
+A copy is QOS's (`Docs/StartingPrograms.md`, "Copies of a program"), through
+libposix's `fork`; `bin/linux` is copied along with the program in it. Added
+here:
+
+- `GS` and its base are set again, and `clone` may give the copy another
+  stack. `CLONE_VM` with `CLONE_VFORK` (glibc's `posix_spawn` and `system`)
+  gets a copy too: what it writes, the original doesn't see, so not why its
+  `exec` failed.
+- **One position in a file** is what Linux has for a program and its copies; in
+  QOS each has its own. Without more, the programs in `for ...; done > FILE`
+  overwrite each other. So a file that stands at its end at a `fork` is
+  written at its end from then on, until the program moves the position
+  itself (`files::prepare_for_copy`). Reading isn't covered: a copy that
+  reads from a file its original reads too doesn't move it on there.
+- **Signals**: none comes from outside. `rt_sigsuspend` waits for a copy to end
+  and calls the handler for `SIGCHLD` (a shell's `wait`); one the program
+  sends itself goes to its handler, or does what it does by itself. Another
+  program is ended by any signal but 0.
+
+At most 8 programs of one family run at a time (`RLIMIT_NPROC`).
+
 ## The parts
 
 | File | What |
@@ -112,12 +136,13 @@ program mapped itself, and not once it has threads (no TLB shootdown).
 
 ## Not there yet
 
-- `fork`: a shell runs its own tools, also with `>`, and can `exec`, but not run
-  a program and go on.
+- Pipes between programs (`a | b` in a shell): libposix's pipes are within one
+  program.
 - Removing a directory (the module `fs` can't).
 - Sockets (`socketcall`), `/proc/meminfo` and the like, files in memory
   (`mmap2` of a file).
-- Position-independent programs, shared libraries, threads, signals, `fork`.
+- Position-independent programs, shared libraries, threads, signals from
+  another program.
 
 ## Testing
 
@@ -129,11 +154,13 @@ through `AT_SYSINFO`) and `linux /data/test/linux_int80` (every call an
 random bytes and limits through the C library. `linux_exec` replaces itself with `execve` 33
 times and checks what stays and what doesn't. The same files run on Linux
 itself: `Output/linux_sysinfo a b`, `Output/linux_int80`,
-`Output/linux_glibc`, `Output/linux_exec`.
+`Output/linux_glibc`, `Output/linux_exec`, `Output/linux_forktest` (`linux_fork`
+there: `fork` and waiting).
 
 A program made by others: Ubuntu's 32-bit BusyBox (`apt-get download
 busybox-static:i386`, unpacked with `dpkg-deb -x`, 272 tools in one static
 file). Tried: `ls`, `cat`, `cp`, `mv`, `rm`, `mkdir`, `touch`, `find`, `grep`,
 `sed`, `awk`, `sort`, `wc`, `head`, `md5sum`, `cmp`, `tar`, `stat`, `du`, `date`,
 `uname`, `id`, `seq`, `sleep`, `gzip`, `dd`, and `sh -c` with its own tools, `>` and
-`>>`.
+`>>`; scripts with subshells, programs one after the other, in a loop with `>`,
+and in the background with `wait`.

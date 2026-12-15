@@ -59,6 +59,7 @@ IRQ_COMMON:
 	MOV DS, AX
 	MOV ES, AX
 
+	CLD				; a program's DF: the kernel's string instructions go up
 	MOV EAX, [ESP + 8 + 32]		; the vector the stub pushed
 	MOV EDX, [ESP + 8 + 32 + 8]	; the interrupted CS (above the vector and EIP)
 	CALL irq_handler

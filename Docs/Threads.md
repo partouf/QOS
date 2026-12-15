@@ -702,7 +702,7 @@ These go together without contradicting each other; others are possible.
   (16) or a limit of its own (`RLIMIT_NPROC`-like in `qos/abi/limits.h`)?
 - Should the BSP's single queue for system calls stay, when one program
   can have several calls outstanding at once?
-- `fork`: out of scope (QOS has no copy of an address space), but
-  `pthread_atfork` asks about it.
+- `fork`: refused for a program with threads (`Docs/StartingPrograms.md`,
+  "Copies of a program"); `pthread_atfork` asks about it.
 - Signals per thread (`pthread_kill`, `pthread_sigmask`): libposix's signal
   table is per program, and QOS delivers only what `raise` raises.

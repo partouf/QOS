@@ -305,6 +305,18 @@ std::uint32_t run_call(const std::uint32_t request_pointer, const std::uint32_t 
 	return static_cast<std::uint32_t>(started.result);
 }
 
+std::uint32_t copy_call(const std::uint32_t entry, const std::uint32_t stack, const std::uint32_t sharing)
+{
+	const auto *caller = qos::program::current();
+	if (caller == nullptr || sharing > static_cast<std::uint32_t>(qos::run::Sharing::ONLY)
+		|| !qos::paging::user_readable(entry, 1)) {
+		return qos::run::NO_COPY + static_cast<std::uint32_t>(qos::run::Result::INVALID);
+	}
+	const auto started = qos::programs::start_copy(*caller, entry, stack, static_cast<::programs::Sharing>(sharing));
+	return started.result == qos::run::Result::STARTED ? started.number
+		: qos::run::NO_COPY + static_cast<std::uint32_t>(started.result);
+}
+
 // STATUS: a program's state, and its exit code once it ended
 std::uint32_t status_call(const std::uint32_t number, const std::uint32_t exit_code_pointer)
 {
@@ -424,6 +436,8 @@ QOS_CALL std::uint32_t carry_out(const std::uint32_t number, const std::uint32_t
 		return 0;
 	case RUN:
 		return run_call(ebx, ecx);
+	case COPY_PROGRAM:
+		return copy_call(ebx, ecx, edx);
 	case STATUS:
 		return status_call(ebx, ecx);
 	case END: {

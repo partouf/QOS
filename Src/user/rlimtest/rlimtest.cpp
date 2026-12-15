@@ -50,6 +50,7 @@ void test_defaults()
 	check("RLIMIT_CORE", has_limit(RLIMIT_CORE, defaults.core));
 	check("RLIMIT_NOFILE", has_limit(RLIMIT_NOFILE, defaults.open_files));
 	check("RLIMIT_AS", has_limit(RLIMIT_AS, defaults.address_space));
+	check("RLIMIT_NPROC", has_limit(RLIMIT_NPROC, defaults.programs));
 	check("RLIM_INFINITY for no limit", defaults.cpu.current == RLIM_INFINITY);
 }
 

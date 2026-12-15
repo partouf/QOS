@@ -70,5 +70,7 @@ for linux_test in glibc exec; do	# with glibc
 done
 "${CXX%g++}gcc" -m32 -O1 -static -w -o Output/linux_duptest Src/user/duptest/duptest.c
 mcopy -o -i "$TEST_DISK@@$DATA" Output/linux_duptest ::/test/linux_dup
+"${CXX%g++}gcc" -m32 -O1 -static -w -o Output/linux_forktest Src/user/forktest/forktest.c
+mcopy -o -i "$TEST_DISK@@$DATA" Output/linux_forktest ::/test/linux_fork
 python3 -I tools/fat_mark_executable.py "$TEST_DISK@@$DATA" test
 echo "make_test_disk: $TEST_DISK: QOS from Output/qos.img, the test programs in data/test"

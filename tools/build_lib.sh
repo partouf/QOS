@@ -554,7 +554,7 @@ PROGRAMS="ls motd echo lsmod cat lsacpi lspci ifconfig logger nettermd partition
 # tools/make_test_disk.sh puts them into test/ on the FAT32 data partition
 # of a test disk (Output/test.img), where programs find them as
 # data/test/NAME. To add one: its name here, then ./build.sh NAME.
-TEST_PROGRAMS="hello evtest fstest heaptest fattest stdiotest rlimtest tcptest socktest perftest yieldtest keytest jsontest exctest tracetest tmptest proctest duptest devtest ssltest runtest grouptest envtest primes udpsend udpecho dnstest threadtest gstest fputest pagestest pthreadtest cctest typing"
+TEST_PROGRAMS="hello evtest fstest heaptest fattest stdiotest rlimtest tcptest socktest perftest yieldtest keytest jsontest exctest tracetest tmptest proctest duptest forktest copytest devtest ssltest runtest grouptest envtest primes udpsend udpecho dnstest threadtest gstest fputest pagestest pthreadtest cctest typing"
 # The programs of PROGRAMS in sbin/, out of sh's PATH (/bin): the daemons,
 # started at boot (mods/startup), and ntpdate (setting the clock needs
 # group 2 or lower: run it from probed)

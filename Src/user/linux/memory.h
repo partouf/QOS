@@ -29,4 +29,15 @@ struct UserDescriptor {
 // QOS has one such entry per thread; its limit is always 4GB.
 std::int32_t set_thread_area(UserDescriptor &descriptor);
 
+// GS and the base behind it, for a copy of the program (children.cpp)
+struct ThreadArea {
+	std::uint32_t gs;
+	std::uint32_t base;
+};
+ThreadArea thread_area();
+void restore_thread_area(ThreadArea area);
+
+// None: at the start of a program
+void forget_thread_area();
+
 } // namespace linux_layer::memory

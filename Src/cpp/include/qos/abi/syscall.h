@@ -86,6 +86,20 @@
 //                EAX = a qos::run::Status: RUNNING, ENDED (its exit code
 //                written through ECX) or NO_PROGRAM. Answers at once:
 //                waiting is the caller's (ask again, YIELD in between).
+//   COPY_PROGRAM EBX = address, ECX = stack pointer, EDX = a
+//                qos::run::Sharing -> EAX = the number of a new program, a
+//                copy of the caller: its memory as it is now, the same
+//                libraries, heap, limits, group, standard streams (with their
+//                positions) and mounts of fs, LINUX_ENTRY; it starts at
+//                that address with that stack (every other register as at a
+//                program's start: the caller keeps what it needs on the
+//                stack). Not copied: what modules keep for a program by its
+//                number (sockets, the mailbox with its subscriptions), GS's
+//                base, CPU time. Else qos::run::NO_COPY plus a
+//                qos::run::Result: OVER_LIMIT, NO_MEMORY (also over the
+//                limits DATA or ADDRESS_SPACE), NO_CORE, LIST_FULL, INVALID
+//                (the caller has threads), ...; checked before anything is
+//                copied. In programs: qos::runtime::copy (programs.h).
 //   END          EBX = a program's number -> EAX = a qos::run::EndResult:
 //                ENDING if the caller started it (or one of its
 //                starters): it and every program started from it end at
@@ -176,6 +190,7 @@ enum Number : std::uint32_t {
 	LINUX_ENTRY = FIRST + 20,
 	SET_THREAD_BASE = FIRST + 21,
 	UNMAP_PAGES = FIRST + 22,
+	COPY_PROGRAM = FIRST + 23,
 
 	DEBUG_FIRST = 0xDEB00000,	// debug calls from here on
 	DEBUG_PRINT = DEBUG_FIRST,

@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 #include <sys/stat.h>
+#include <sys/uio.h>
 #include <unistd.h>
 #include <vector>
 
@@ -58,6 +59,7 @@ struct Opened {
 	int descriptor;
 	std::uint64_t inode;
 	std::string path;	// empty: unknown
+	bool follows_end;	// prepare_for_copy found it at its end
 };
 std::vector<Opened> opened;
 std::vector<int> closed_by_exec;	// libposix doesn't keep the mark: a QOS program starts no other in its place
@@ -76,6 +78,24 @@ std::uint64_t inode_of(const int descriptor)
 	return found != opened.end() ? found->inode : static_cast<std::uint64_t>(descriptor) + 1;
 }
 
+// To the end, if the file is one that stays there (prepare_for_copy)
+void follow_end(const int descriptor)
+{
+	const auto found = std::ranges::find(opened, descriptor, &Opened::descriptor);
+	if (found != opened.end() && found->follows_end) {
+		lseek(descriptor, 0, SEEK_END);
+	}
+}
+
+// It was moved on purpose: no longer
+void stop_following(const int descriptor)
+{
+	const auto found = std::ranges::find(opened, descriptor, &Opened::descriptor);
+	if (found != opened.end()) {
+		found->follows_end = false;
+	}
+}
+
 // descriptor leads nowhere any more
 void forget(const int descriptor)
 {
@@ -90,7 +110,8 @@ std::int32_t copied(const int descriptor, const int copy, const bool closes_on_e
 {
 	if (copy != -1) {
 		const auto found = std::ranges::find(opened, descriptor, &Opened::descriptor);
-		opened.push_back({copy, inode_of(descriptor), found != opened.end() ? std::string{found->path} : std::string{}});
+		opened.push_back({copy, inode_of(descriptor), found != opened.end() ? std::string{found->path} : std::string{},
+			found != opened.end() && found->follows_end});
 		mark(copy, closes_on_exec);
 		directories::copy(descriptor, copy);
 	}
@@ -146,7 +167,7 @@ std::int32_t open_at(const std::uint32_t directory, const char *path, const std:
 	if ((own_flags & O_DIRECTORY) == 0) {
 		const int descriptor = openat(translation::directory(directory), place.c_str(), own_flags, static_cast<int>(mode));
 		if (descriptor != -1) {
-			detail::opened.push_back({descriptor, detail::inode_of(place.c_str()), place});
+			detail::opened.push_back({descriptor, detail::inode_of(place.c_str()), place, false});
 			detail::mark(descriptor, (own_flags & O_CLOEXEC) != 0);
 		}
 		if (descriptor != -1 || errno != EISDIR) {
@@ -164,6 +185,30 @@ std::int32_t read_from(const std::uint32_t descriptor, void *into, const std::ui
 {
 	return directories::is_open(static_cast<int>(descriptor)) ? -EISDIR
 		: translation::result_of(read(static_cast<int>(descriptor), into, size));
+}
+
+void prepare_for_copy()
+{
+	for (auto &file : detail::opened) {
+		struct stat status;
+		const bool can_write = (fcntl(file.descriptor, F_GETFL) & O_ACCMODE) != O_RDONLY;
+		// once it follows, a copy may have written on: this position is
+		// behind then, and it still follows
+		file.follows_end = file.follows_end || (can_write && fstat(file.descriptor, &status) == 0 && S_ISREG(status.st_mode)
+			&& lseek(file.descriptor, 0, SEEK_CUR) >= status.st_size);
+	}
+}
+
+std::int32_t write_to(const std::uint32_t descriptor, const void *from, const std::uint32_t size)
+{
+	detail::follow_end(static_cast<int>(descriptor));
+	return translation::result_of(write(static_cast<int>(descriptor), from, size));
+}
+
+std::int32_t write_parts(const std::uint32_t descriptor, const void *parts, const std::uint32_t count)
+{
+	detail::follow_end(static_cast<int>(descriptor));
+	return translation::result_of(writev(static_cast<int>(descriptor), static_cast<const iovec *>(parts), static_cast<int>(count)));
 }
 
 std::int32_t close_one(const std::uint32_t descriptor)
@@ -191,6 +236,9 @@ std::int32_t seek(const std::uint32_t descriptor, const std::int32_t offset, con
 	if (directories::is_open(static_cast<int>(descriptor))) {
 		return whence == SEEK_SET ? directories::seek(static_cast<int>(descriptor), offset) : -EINVAL;
 	}
+	if (offset != 0 || whence != SEEK_CUR) {
+		detail::stop_following(static_cast<int>(descriptor));
+	}
 	return translation::result_of(lseek(static_cast<int>(descriptor), offset, static_cast<int>(whence)));
 }
 
@@ -202,6 +250,9 @@ std::int32_t seek_far(const std::uint32_t descriptor, const std::uint32_t offset
 		const auto moved = whence == SEEK_SET ? directories::seek(static_cast<int>(descriptor), offset) : -EINVAL;
 		*result = moved < 0 ? *result : moved;
 		return moved < 0 ? moved : 0;
+	}
+	if (offset != 0 || whence != SEEK_CUR) {
+		detail::stop_following(static_cast<int>(descriptor));
 	}
 	const std::int64_t position = lseek(static_cast<int>(descriptor), static_cast<off_t>(offset), static_cast<int>(whence));
 	if (position == -1) {

@@ -19,6 +19,8 @@ struct Range {
 };
 std::vector<Range> maps;	// what map() gave and unmap() didn't take back
 
+std::uint32_t thread_base;	// the last set_thread_area's
+
 constexpr std::uintptr_t whole_pages(const std::uintptr_t length)
 {
 	return (length + qos::runtime::PAGE_SIZE - 1) & ~(qos::runtime::PAGE_SIZE - 1);
@@ -97,7 +99,27 @@ std::int32_t set_thread_area(UserDescriptor &descriptor)
 	}
 	entry = qos::runtime::system_call(qos::syscall::SET_THREAD_BASE, descriptor.base) >> SELECTOR_SHIFT;
 	descriptor.entry_number = entry;
+	detail::thread_base = descriptor.base;
 	return 0;
+}
+
+ThreadArea thread_area()
+{
+	std::uint32_t gs;
+	asm volatile("mov %0, gs" : "=r"(gs));
+	return {gs & 0xFFFF, detail::thread_base};
+}
+
+void restore_thread_area(const ThreadArea area)
+{
+	qos::runtime::system_call(qos::syscall::SET_THREAD_BASE, area.base);
+	asm volatile("mov gs, %0" : : "r"(area.gs) : "memory");
+}
+
+void forget_thread_area()
+{
+	detail::thread_base = 0;
+	qos::runtime::system_call(qos::syscall::SET_THREAD_BASE, 0);
 }
 
 } // namespace linux_layer::memory

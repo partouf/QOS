@@ -14,7 +14,8 @@ namespace qos::posix::resource::detail {
 
 static_assert(RLIMIT_CPU == qos::limits::CPU && RLIMIT_FSIZE == qos::limits::FILE_SIZE
 	&& RLIMIT_DATA == qos::limits::DATA && RLIMIT_STACK == qos::limits::STACK && RLIMIT_CORE == qos::limits::CORE
-	&& RLIMIT_NOFILE == qos::limits::OPEN_FILES && RLIMIT_AS == qos::limits::ADDRESS_SPACE);
+	&& RLIMIT_NOFILE == qos::limits::OPEN_FILES && RLIMIT_AS == qos::limits::ADDRESS_SPACE
+	&& RLIMIT_NPROC == qos::limits::PROGRAMS);
 static_assert(RLIM_INFINITY == qos::limits::UNLIMITED);
 
 int error_of(const std::uint32_t result)

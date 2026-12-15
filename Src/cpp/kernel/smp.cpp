@@ -154,7 +154,7 @@ QOS_CALL void start_application_processors()
 	parameters.cr4 = paging::cr4_bits();
 	parameters.efer = paging::efer_bits();
 	cpu::add(bsp_apic_id, BSP_STACK_TOP, cpu::State::RUNNING)->place = topology::read();	// CPU 0, this one
-	idt::set_exception_hooks({screen::take_for_halt_line, cpu::print_current, screen::release_after_halt_line,
+	idt::set_exception_hooks({screen::take_for_exception, cpu::print_current, screen::release_after_exception,
 		usermode::end_faulting});
 
 	enabled_processors = 0;

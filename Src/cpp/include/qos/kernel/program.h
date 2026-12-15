@@ -129,6 +129,7 @@ struct Program {
 	std::uint32_t number;	// its number: 1, 2, ... in load order, never reused
 	std::uint32_t group = 0;	// the group it runs in (::programs::GROUP_...): set by the starter
 	std::uint32_t parent = 0;	// the program that started it (RUN), ::programs::NONE if none did
+	std::uint32_t family = 0;	// the number of the first program it descends from (itself if none started it)
 	// END asked for its end, or its main thread ended (threads::end_all): set
 	// on any core, read on its own cores at each system call and module call
 	// and on apic::END_VECTOR (only atomically)
@@ -187,6 +188,19 @@ QOS_CALL bool load(const Files &files, std::string_view path, std::span<const st
 // write access from the mapped pages of [start, end).
 QOS_CALL bool map_user_pages(std::uintptr_t start, std::uint64_t end, std::uint32_t flags);
 QOS_CALL void make_user_read_only(std::uintptr_t start, std::uint64_t end);
+
+// Why a program has no copy
+enum class NotCopied : std::uint8_t {
+	COPIED,
+	HAS_THREADS,	// their stacks and places in the program would be there, but not they
+	NO_MEMORY,	// not enough free frames, or as much memory again is over its limits DATA or ADDRESS_SPACE
+};
+
+// Make copy a copy of the running program original (COPY_PROGRAM,
+// qos/abi/syscall.h), started by it, that begins at entry with the stack
+// pointer stack. On the boot processor as original, which waits meanwhile.
+// Nothing is copied if it can't be all.
+QOS_CALL NotCopied copy(const Program &original, std::uintptr_t entry, std::uintptr_t stack, Program &copy);
 
 // Run it in ring 3 until it exits; returns its exit code
 QOS_CALL std::uint32_t run(Program &program);

@@ -45,9 +45,9 @@ QOS_CALL void load();
 // shared), note at its end, after CS:EIP and CR2 (on which processor it
 // happened), release_screen after it with what take_screen returned
 struct ExceptionHooks {
-	bool (QOS_CALL *take_screen)();
+	bool (QOS_CALL *take_screen)(const Frame &frame);
 	void (QOS_CALL *note)();
-	void (QOS_CALL *release_screen)(bool taken);
+	void (QOS_CALL *release_screen)(const Frame &frame, bool taken);
 	// After the line: end what faulted if it can (QKernel: the program
 	// running in ring 3, frame.cs's privilege 3), without returning; if it
 	// returns (or there is none), the processor halts for good

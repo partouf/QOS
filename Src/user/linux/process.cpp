@@ -14,6 +14,12 @@
 namespace linux_layer::process::detail {
 
 constexpr std::uint32_t MOST_ENTROPY = 256;	// getentropy's at a time
+constexpr std::uint32_t SIGNALS = 64;
+constexpr std::uint32_t DEFAULT = 0;	// SIG_DFL
+constexpr std::uint32_t IGNORE = 1;	// SIG_IGN
+SignalAction actions[SIGNALS];	// [signal - 1]
+using Handler = void [[gnu::cdecl, gnu::regparm(0)]] (int signal, void *information, void *context);
+
 constexpr std::uint32_t NO_LIMIT = 0xFFFFFFFF;	// Linux's RLIM_INFINITY
 
 template <typename Time>
@@ -62,7 +68,7 @@ std::uint32_t limit_of(const rlim_t limit)
 // Linux's number for a resource; -1 for one QOS hasn't
 int resource_of(const std::uint32_t linux_resource)
 {
-	constexpr int RESOURCES[] = {RLIMIT_CPU, RLIMIT_FSIZE, RLIMIT_DATA, RLIMIT_STACK, RLIMIT_CORE, -1, -1, RLIMIT_NOFILE, -1, RLIMIT_AS};
+	constexpr int RESOURCES[] = {RLIMIT_CPU, RLIMIT_FSIZE, RLIMIT_DATA, RLIMIT_STACK, RLIMIT_CORE, -1, RLIMIT_NPROC, RLIMIT_NOFILE, -1, RLIMIT_AS};
 	return linux_resource < std::size(RESOURCES) ? RESOURCES[linux_resource] : -1;
 }
 
@@ -93,12 +99,48 @@ std::int32_t time_of_day(Time32 *into)
 	return result;
 }
 
-std::int32_t signal_action(SignalAction *before)
+std::int32_t signal_action(const std::uint32_t signal, const SignalAction *const action, SignalAction *const before)
 {
+	constexpr std::uint32_t KILL = 9;
+	constexpr std::uint32_t STOP = 19;
+	if (signal == 0 || signal > detail::SIGNALS || (action != nullptr && (signal == KILL || signal == STOP))) {
+		return -EINVAL;
+	}
+	auto &own = detail::actions[signal - 1];
+	const auto was = own;	// action and before may be the same place
+	if (action != nullptr) {
+		own = *action;
+	}
 	if (before != nullptr) {
-		*before = SignalAction{};
+		*before = was;
 	}
 	return 0;
+}
+
+Delivered deliver(const std::uint32_t signal)
+{
+	constexpr std::uint32_t ONCE = 0x80000000;	// SA_RESETHAND
+	auto &action = detail::actions[signal - 1];
+	const auto handler = action.handler;
+	if (handler <= detail::IGNORE) {
+		return handler == detail::IGNORE ? Delivered::IS_IGNORED : Delivered::BY_DEFAULT;
+	}
+	if ((action.flags & ONCE) != 0) {
+		action.handler = detail::DEFAULT;
+	}
+	// Linux's siginfo_t and ucontext_t, for a handler with SA_SIGINFO: only
+	// the signal's number is in them
+	alignas(16) std::uint32_t information[32] = {signal};
+	alignas(16) std::uint32_t context[256] = {};
+	reinterpret_cast<detail::Handler *>(handler)(static_cast<int>(signal), information, context);
+	return Delivered::IS_HANDLED;
+}
+
+void forget_handlers()
+{
+	for (auto &action : detail::actions) {
+		action = {.handler = action.handler == detail::IGNORE ? detail::IGNORE : detail::DEFAULT, .flags = 0, .restorer = 0, .mask = {}};
+	}
 }
 
 std::int32_t system_name(SystemName &into)

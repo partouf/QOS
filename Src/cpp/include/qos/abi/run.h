@@ -52,6 +52,9 @@ enum class EndResult : std::uint32_t {
 	NOT_ALLOWED,	// the caller didn't start it, nor any program it was started from
 };
 
+// COPY_PROGRAM's answer if there is no copy: this plus the Result
+constexpr std::uint32_t NO_COPY = 0x80000000;
+
 constexpr std::uint32_t CALLERS_GROUP = 0xFFFFFFFF;	// Request::group: the caller's
 constexpr std::uint32_t CALLERS_STREAMS = 0xFFFFFFFF;	// Request::terminal: none, the caller's streams
 
@@ -79,6 +82,7 @@ enum class Result : std::uint32_t {
 	OTHER_SYSTEM_CALLS,	// built for another version of the system calls (syscall::VERSION): build it again
 	LINUX_PROGRAM,		// a 32-bit Linux program, as far as it says so (qos/kernel/program_identity.h)
 	OTHER_PROCESSOR,	// an ELF program, but not for a 32-bit x86: x86-64, ARM, ...
+	OVER_LIMIT,		// COPY_PROGRAM: the caller's family runs as many programs as its limit PROGRAMS allows (qos/abi/limits.h)
 };
 
 // STATUS's answer

@@ -82,6 +82,10 @@ QOS_CALL bool link(const program::Files &files, const elf::ProgramHeader *header
 
 // A program that held these places (Linked::places) is gone: the last
 // one to go frees a library's snapshot
+// One user more of each of these libraries: a copy of a program that uses
+// them (program::copy)
+QOS_CALL void retain(const std::uint8_t *held, std::uint32_t count);
+
 QOS_CALL void release(const std::uint8_t *places, std::uint32_t count);
 
 } // namespace qos::linker

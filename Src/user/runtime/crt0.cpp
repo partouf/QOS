@@ -94,6 +94,19 @@ void run_library_constructors(const qos::arguments::Block &block)
 
 } // namespace qos::runtime::crt0::detail
 
+namespace qos::runtime::crt0 {
+
+// In a copy of the program (copy_program.cpp): started by original, and in
+// its environment group
+void become_copy_of(const std::uint32_t original)
+{
+	// the block lies on the program's own stack, above all that main() uses
+	const_cast<qos::arguments::Block *>(detail::argument_block)->parent = original;
+	detail::userenv_group = userenv::join(original);
+}
+
+} // namespace qos::runtime::crt0
+
 // From user.ld
 extern "C" const qos::runtime::crt0::detail::Constructor __preinit_array_start[], __preinit_array_end[];
 extern "C" const qos::runtime::crt0::detail::Constructor __init_array_start[], __init_array_end[];

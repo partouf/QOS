@@ -898,6 +898,14 @@ QOS_CALL bool link(const program::Files &files, const elf::ProgramHeader *header
 	return link.run(headers, count, linked);
 }
 
+QOS_CALL void retain(const std::uint8_t *held, const std::uint32_t count)
+{
+	const SpinLock::Hold hold{places_lock};
+	for (std::uint32_t i = 0; i < count; ++i) {
+		++places[held[i]].users;	// RESIDENT: the program copied uses it
+	}
+}
+
 QOS_CALL void release(const std::uint8_t *held, const std::uint32_t count)
 {
 	for (std::uint32_t i = 0; i < count; ++i) {

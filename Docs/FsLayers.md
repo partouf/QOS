@@ -68,7 +68,7 @@ Inside `Src/modules/fs/`:
 | the disk | `disk.cpp` (and `block_devices.cpp`), `fat*.cpp` | as now: the QosFs or a FAT volume |
 | the mount table | `mounts.cpp/.h` | per program: mount point → layer; lookup of a path; forgetting ended programs |
 | a layer | `layer.h`, `layer.cpp` | what every layer answers: `status`, `read`, `write`, `create`, `remove`, `rename`, `entry`, `forget(program)` |
-| memory | `memory_layer.cpp/.h` | files in memory, per program (`/tmp`) |
+| memory | `memory_layer.cpp/.h` | files in memory, per program, or shared with its copies (`/tmp`) |
 | devices | `device_layer.cpp/.h` | `null`, `zero`, `urandom`, `random`, later `tty` (`/dev`) |
 | the program | `program_layer.cpp/.h` | the program's own, as links: `self/exe`, later `maps` (`/proc`) |
 | the exports | `fs_module.cpp` | look the path up in the mounts, then ask the layer or the disk |
@@ -95,7 +95,9 @@ attribute `SYSTEM` are modules (`fs::MODULE`).
 ### Memory (`Layer::MEMORY`, milestone 1)
 
 Files in memory, private to the program: what it writes there is gone when
-it ends, and no other program sees it.
+it ends, and no other program sees it, except its copies (`fork`):
+`fs::inherit` gives those the same files, gone when the last one ends
+(`Mount::holder` in `mounts.cpp`).
 
 - Files only, no directories inside (`tmp/a`, not `tmp/a/b`); names up to
   255 bytes, not the disk's 12 characters.

@@ -71,13 +71,8 @@ bool leave()
 	return true;
 }
 
-} // namespace qos::screen::detail
-
-using namespace qos::screen::detail;
-
-namespace qos::screen {
-
-Line::Line()
+// A Line begins and ends
+void begin()
 {
 	const auto self = this_processor();
 	if (is_held_by(self)) {
@@ -88,7 +83,7 @@ Line::Line()
 	become_owner(self);
 }
 
-Line::~Line()
+void end()
 {
 	if (depth == 1) {
 		serial_port::end_line();	// still ours: the line moves into the serial buffer whole
@@ -96,6 +91,41 @@ Line::~Line()
 	if (leave()) {
 		serial_port::send_buffered();	// the serial copy, now that the screen is free
 	}
+}
+
+// Whether what faulted ran in ring 3
+bool is_program(const idt::Frame &frame)
+{
+	constexpr std::uint32_t RING_MASK = 3;
+	return (frame.cs & RING_MASK) == RING_MASK;
+}
+
+} // namespace qos::screen::detail
+
+using namespace qos::screen::detail;
+
+namespace qos::screen {
+
+Line::Line() { begin(); }
+
+Line::~Line() { end(); }
+
+QOS_CALL bool take_for_exception(const idt::Frame &frame)
+{
+	if (!is_program(frame)) {
+		return take_for_halt_line();
+	}
+	begin();
+	return true;
+}
+
+QOS_CALL void release_after_exception(const idt::Frame &frame, const bool taken)
+{
+	if (!is_program(frame)) {
+		release_after_halt_line(taken);
+		return;
+	}
+	end();
 }
 
 QOS_CALL bool take_for_halt_line()

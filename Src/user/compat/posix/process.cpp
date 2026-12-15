@@ -2,8 +2,8 @@
 // program (_exit, what exit() calls after the atexit handlers and global
 // destructors), signal and raise (abort's way out), system, sbrk (under
 // malloc), who it is (getpid, the user and group IDs) and sched_yield;
-// and what QOS doesn't have, failing as POSIX lets it (fork, execve,
-// waitpid, process groups, sigaltstack); kill of another program through
+// and what QOS doesn't have, failing as POSIX lets it (execve, process
+// groups, sigaltstack; fork and waitpid: fork.cpp); kill of another program through
 // the system call END; and
 // sigaction and sigprocmask on signal's table.
 // getentropy has a file of its own (entropy.cpp): it imports QKernel's
@@ -291,24 +291,11 @@ gid_t getegid()
 	return 0;
 }
 
-// Starting programs is programs::run's (qos/runtime/programs.h): there is
-// no fork or exec, so these fail with ENOSYS; waitpid has no child to wait
-// for. Process groups and users don't exist either.
-pid_t fork()
-{
-	errno = ENOSYS;
-	return -1;
-}
-
+// exec isn't there yet (programs are started with qos::runtime::run, a
+// separate one): ENOSYS
 int execve(const char *, char *const[], char *const[])
 {
 	errno = ENOSYS;
-	return -1;
-}
-
-pid_t waitpid(pid_t, int *, int)
-{
-	errno = ECHILD;
 	return -1;
 }
 
@@ -372,7 +359,7 @@ int sigaltstack(const stack_t *, stack_t *)
 // EPERM; one priority (0)
 pid_t getppid()
 {
-	return 0;
+	return static_cast<pid_t>(qos::runtime::parent());
 }
 
 // No process groups: each program is a group of its own

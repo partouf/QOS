@@ -94,7 +94,7 @@ QOS_CALL void set_exception_hooks(const ExceptionHooks &hooks)
 
 QOS_C_CALL void isr_handler(const qos::idt::Frame *frame)
 {
-	const bool screen_taken = exception_hooks.take_screen != nullptr && exception_hooks.take_screen();
+	const bool screen_taken = exception_hooks.take_screen != nullptr && exception_hooks.take_screen(*frame);
 	// the newlines in the colour before: a scroll clears the new line in
 	// the colour set, and since a program's fault ends only the program,
 	// what is printed next goes there
@@ -128,7 +128,7 @@ QOS_C_CALL void isr_handler(const qos::idt::Frame *frame)
 	vga_attr = attr;	// other processors may go on printing
 	vga_putchar('\n');
 	if (exception_hooks.release_screen != nullptr) {
-		exception_hooks.release_screen(screen_taken);
+		exception_hooks.release_screen(*frame, screen_taken);
 	}
 	if (exception_hooks.end != nullptr) {
 		exception_hooks.end(*frame);

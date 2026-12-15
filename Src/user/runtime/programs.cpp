@@ -86,6 +86,7 @@ std::string_view describe(const run::Result result)
 	case run::Result::OTHER_SYSTEM_CALLS: return "built for another version of QOS";
 	case run::Result::LINUX_PROGRAM: return "a Linux program";
 	case run::Result::OTHER_PROCESSOR: return "for another processor";
+	case run::Result::OVER_LIMIT: return "over the limit of programs";
 	}
 	return "unknown";
 }

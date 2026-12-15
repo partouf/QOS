@@ -10,8 +10,10 @@
 //
 // Enforced: DATA (the heap: GROW_HEAP refuses to grow past it) and STACK
 // (the stack a program is loaded with; changing it changes nothing for a
-// program already running, as in POSIX). The others are only kept and
-// reported.
+// program already running, as in POSIX). A program that copies itself
+// (COPY_PROGRAM) is checked against PROGRAMS, and its memory, which the copy
+// takes as much of again, against DATA and ADDRESS_SPACE; the copy gets its
+// limits. The others are only kept and reported.
 
 #include <cstdint>
 
@@ -36,6 +38,10 @@ struct Limits {
 	Limit core{0, 0};	// RLIMIT_CORE: no core dumps
 	Limit open_files{35, 35};	// RLIMIT_NOFILE: libposix's table (3 + FOPEN_MAX)
 	Limit address_space{0xDFC00000, 0xDFC00000};	// RLIMIT_AS: the user range (qos::paging::USER_START to USER_END)
+	// RLIMIT_NPROC: running programs of one family (those that descend from
+	// the same first one, itself included) with which one of them may still
+	// make a copy of itself
+	Limit programs{8, 16};
 };
 
 constexpr Limits DEFAULTS{};
@@ -49,7 +55,8 @@ enum Resource : std::uint32_t {
 	CORE = 4,
 	OPEN_FILES = 5,
 	ADDRESS_SPACE = 6,
-	RESOURCE_COUNT = 7,
+	PROGRAMS = 7,
+	RESOURCE_COUNT = 8,
 };
 
 // What the system call LIMITS reads and writes (prlimit's arguments)

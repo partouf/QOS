@@ -11,11 +11,12 @@ extern "C" {
 
 void *memcpy(void *dst, const void *src, std::size_t n)
 {
-	auto *d = static_cast<std::uint8_t *>(dst);
-	auto *s = static_cast<const std::uint8_t *>(src);
-	for (; n > 0; --n) {
-		*d++ = *s++;
-	}
+	// words, then the bytes left (DF is clear: the entry code sees to it)
+	auto *to = dst;
+	auto words = n / 4;
+	asm volatile("rep movsd" : "+D"(to), "+S"(src), "+c"(words) : : "memory");
+	auto bytes = n % 4;
+	asm volatile("rep movsb" : "+D"(to), "+S"(src), "+c"(bytes) : : "memory");
 	return dst;
 }
 
@@ -35,10 +36,12 @@ void *memmove(void *dst, const void *src, std::size_t n)
 
 void *memset(void *dst, const int value, std::size_t n)
 {
-	auto *d = static_cast<std::uint8_t *>(dst);
-	for (; n > 0; --n) {
-		*d++ = static_cast<std::uint8_t>(value);
-	}
+	const auto word = static_cast<std::uint8_t>(value) * 0x01010101u;
+	auto *to = dst;
+	auto words = n / 4;
+	asm volatile("rep stosd" : "+D"(to), "+c"(words) : "a"(word) : "memory");
+	auto bytes = n % 4;
+	asm volatile("rep stosb" : "+D"(to), "+c"(bytes) : "a"(word) : "memory");
 	return dst;
 }
 

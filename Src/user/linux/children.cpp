@@ -1,0 +1,161 @@
+// Copies of the program, and waiting for them (children.h)
+#include "children.h"
+#include "files.h"
+#include "memory.h"
+#include "process.h"
+#include "translation.h"
+
+#include "qos/runtime/program.h"
+#include "qos/runtime/programs.h"
+
+#include <algorithm>
+#include <cerrno>
+#include <csignal>
+#include <cstring>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <vector>
+
+namespace linux_layer::children::detail {
+
+// Linux's clone flags
+constexpr std::uint64_t SHARES_MEMORY = 0x100;		// CLONE_VM
+constexpr std::uint64_t ORIGINAL_WAITS = 0x4000;	// CLONE_VFORK
+constexpr std::uint64_t IS_THREAD = 0x10000;		// CLONE_THREAD
+constexpr std::uint64_t TELL_ORIGINAL = 0x100000;	// CLONE_PARENT_SETTID
+constexpr std::uint64_t TELL_COPY = 0x1000000;		// CLONE_CHILD_SETTID
+
+// What the entry of the system calls leaves on the stack: the registers, and
+// the address to go back to (system_calls.cpp)
+struct Frame {
+	system_calls::Registers registers;
+	std::uint32_t back_to;
+};
+
+// The copy goes on from its system call on the stack that ends at top
+[[noreturn]] void go_on(const system_calls::Registers &registers, const std::uintptr_t top)
+{
+	auto *const frame = reinterpret_cast<Frame *>(top) - 1;
+	std::memcpy(frame, &registers, sizeof(Frame));
+	frame->registers.eax = 0;	// what clone gives there
+	asm volatile("mov esp, %0\n\t"
+		"pop eax\n\t"
+		"pop ebx\n\t"
+		"pop ecx\n\t"
+		"pop edx\n\t"
+		"pop esi\n\t"
+		"pop edi\n\t"
+		"pop ebp\n\t"
+		"popfd\n\t"
+		"ret" : : "r"(frame) : "memory");
+	__builtin_unreachable();
+}
+
+std::vector<std::int32_t> signalling;	// copies whose SIGCHLD is still to come
+
+} // namespace linux_layer::children::detail
+
+namespace linux_layer::children {
+
+std::int32_t copy(const system_calls::Registers &registers)
+{
+	return clone(registers, 0, 0, nullptr, nullptr);
+}
+
+std::int32_t clone(const system_calls::Registers &registers, const std::uint64_t flags, const std::uintptr_t stack,
+	std::int32_t *const original_id, std::int32_t *const copy_id)
+{
+	if ((flags & detail::IS_THREAD) != 0
+		|| ((flags & detail::SHARES_MEMORY) != 0 && (flags & detail::ORIGINAL_WAITS) == 0)) {
+		return -translation::linux_error(ENOSYS);
+	}
+	files::prepare_for_copy();
+	const auto thread_area = memory::thread_area();
+	const auto program = fork();
+	if (program == 0) {
+		detail::signalling.clear();	// the original's
+	} else if (program != -1) {
+		detail::signalling.push_back(program);
+	}
+	if (program != 0) {
+		if (program != -1 && (flags & detail::TELL_ORIGINAL) != 0) {
+			*original_id = program;
+		}
+		return translation::result_of(program);
+	}
+	memory::restore_thread_area(thread_area);	// a program starts without
+	if ((flags & detail::TELL_COPY) != 0) {
+		*copy_id = getpid();
+	}
+	if (stack != 0) {
+		detail::go_on(registers, stack);
+	}
+	return 0;
+}
+
+std::int32_t clone3(const system_calls::Registers &registers, const CloneArguments &arguments, const std::uint32_t size)
+{
+	if (size < sizeof(CloneArguments)) {
+		return -EINVAL;
+	}
+	return clone(registers, arguments.flags, static_cast<std::uintptr_t>(arguments.stack + arguments.stack_size),
+		reinterpret_cast<std::int32_t *>(static_cast<std::uintptr_t>(arguments.original_id)),
+		reinterpret_cast<std::int32_t *>(static_cast<std::uintptr_t>(arguments.copy_id)));
+}
+
+std::int32_t wait_for(const std::int32_t program, std::int32_t *const status, const std::uint32_t options)
+{
+	int own = 0;	// the numbers in it are Linux's too
+	const auto ended = waitpid(program < -1 ? -1 : program, &own, static_cast<int>(options & WNOHANG));
+	if (ended > 0) {
+		std::erase(detail::signalling, ended);
+		if (status != nullptr) {
+			*status = own;
+		}
+	}
+	return translation::result_of(ended);
+}
+
+std::int32_t wait_for_signal()
+{
+	constexpr std::uint32_t CHILD_ENDED = 17;	// SIGCHLD
+	constexpr std::uint32_t BETWEEN_LOOKS = 500;	// microseconds
+	for (;;) {
+		const auto ended = std::ranges::find_if(detail::signalling, [](const std::int32_t program) {
+			return qos::runtime::status(static_cast<std::uint32_t>(program)).status != qos::run::Status::RUNNING;
+		});
+		if (ended == detail::signalling.end()) {
+			qos::runtime::rest(BETWEEN_LOOKS);
+			continue;
+		}
+		detail::signalling.erase(ended);
+		if (process::deliver(CHILD_ENDED) == process::Delivered::IS_HANDLED) {
+			return -translation::linux_error(EINTR);
+		}
+	}
+}
+
+std::int32_t send_signal(const std::int32_t program, const std::uint32_t signal)
+{
+	constexpr std::uint32_t ENDED_BY = 128;
+	constexpr std::uint32_t MOST_SIGNALS = 64;
+	// those that by themselves do nothing (or stop and continue, which QOS
+	// can't): CHLD, CONT, STOP, TSTP, TTIN, TTOU, URG, WINCH
+	constexpr std::uint32_t WITHOUT_END[] = {17, 18, 19, 20, 21, 22, 23, 28};
+	if (signal > MOST_SIGNALS) {
+		return -EINVAL;
+	}
+	if (program == getpid()) {
+		if (signal != 0 && process::deliver(signal) == process::Delivered::BY_DEFAULT && !std::ranges::contains(WITHOUT_END, signal)) {
+			qos::runtime::exit(ENDED_BY + signal);
+		}
+		return 0;
+	}
+	if (program <= 0) {
+		return -translation::linux_error(ESRCH);	// no process groups
+	}
+	return signal != 0 && std::ranges::contains(WITHOUT_END, signal) ? translation::result_of(kill(program, 0))
+		: translation::result_of(kill(program, signal == 0 ? 0 : SIGKILL));
+}
+
+} // namespace linux_layer::children

@@ -180,6 +180,21 @@ Space active_space();
 // 0 if no frame is left
 QOS_CALL Space create_space();
 
+// The user pages of the active space: how many are its own, and how many
+// are SHARED (not its to free: libraries' code, the trampolines)
+struct UserPages {
+	std::uint32_t own;
+	std::uint32_t shared;
+};
+QOS_CALL UserPages count_user_pages();
+
+// Into the new, empty space copy: every user page of the active space, with
+// its flags, its contents in a frame of copy's own, or SHARED the same
+// frame. False if no frames are left (destroy_space frees what is there).
+// On the boot processor (the scratch page), and nothing may change the
+// active space meanwhile.
+QOS_CALL bool copy_user_pages(Space copy);
+
 // Load CR3 with space
 QOS_CALL void activate(Space space);
 

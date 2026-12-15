@@ -7,9 +7,11 @@
 // each check; the exit code is the number that failed.
 #include "qos/modules/memory.h"
 #include "qos/modules/threads.h"
+#include "qos/runtime/heap.h"
 #include "qos/runtime/pages.h"
 #include "qos/runtime/print.h"
 #include "qos/runtime/stream.h"
+#include "qos/runtime/system_call.h"
 
 #include <cstdint>
 #include <memory>
@@ -79,6 +81,13 @@ std::uint32_t result_of(void (*entry)(std::uintptr_t), const std::uintptr_t addr
 	std::uint32_t value = 0;
 	return thread != threads::FAILED && threads::join(thread, std::span<char>{reinterpret_cast<char *>(&value), sizeof(value)})
 		? value : threads::FAILED;
+}
+
+std::uint32_t call_with_direction_set(const std::uint32_t number, const std::uint32_t a, const std::uint32_t b, const std::uint32_t c)
+{
+	std::uint32_t result;
+	asm volatile("std\n\tint 0x80\n\tcld" : "=a"(result) : "a"(number), "b"(a), "c"(b), "d"(c) : "memory", "cc");
+	return result;
 }
 
 } // namespace pagestest::detail
@@ -157,6 +166,25 @@ int main()
 	}
 	t::check("200 times 8MB, every time zeroed", all_worked);
 	t::check("and the memory is free again", memory::free_frames() + 64 > free_before);	// its page tables stay; others run too
+
+	// The direction flag is the program's: QKernel, entered with it set, must
+	// not fill or copy backwards
+	constexpr std::uint32_t FILL = 0x5A5A5A5A;
+	auto *const first = static_cast<std::uint32_t *>(qos::runtime::grow_heap(1));
+	constexpr std::uint32_t WORDS = t::PAGE / sizeof(std::uint32_t);
+	for (std::uint32_t i = 0; first != nullptr && i < WORDS; ++i) {
+		first[i] = FILL;
+	}
+	const auto *const second = reinterpret_cast<const std::uint32_t *>(
+		t::call_with_direction_set(qos::syscall::GROW_HEAP, 1, 0, 0));
+	bool is_right = first != nullptr && second == first + WORDS;
+	for (std::uint32_t i = 0; is_right && i < WORDS; ++i) {
+		is_right = first[i] == FILL && second[i] == 0;
+	}
+	t::check("a call with the direction flag set fills forwards", is_right);
+	std::int64_t time = -1;
+	t::check("and copies", t::call_with_direction_set(qos::syscall::CLOCK, qos::syscall::MONOTONIC_CLOCK,
+		reinterpret_cast<std::uintptr_t>(&time), 0) == 0 && time > 0);
 	qos::runtime::println("pagestest: {} failed", t::failed);
 	return static_cast<int>(t::failed);
 }

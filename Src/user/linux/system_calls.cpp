@@ -2,6 +2,7 @@
 // each done with what QOS has (libposix, the modules). One that isn't there
 // is ENOSYS, and reported once.
 #include "system_calls.h"
+#include "children.h"
 #include "directories.h"
 #include "execution.h"
 #include "files.h"
@@ -57,10 +58,12 @@ namespace linux_layer::system_calls::detail {
 // Linux's numbers (i386: arch/x86/entry/syscalls/syscall_32.tbl)
 enum Number : std::uint32_t {
 	EXIT = 1,
+	FORK = 2,
 	READ = 3,
 	WRITE = 4,
 	OPEN = 5,
 	CLOSE = 6,
+	WAITPID = 7,
 	UNLINK = 10,
 	EXECVE = 11,
 	CHDIR = 12,
@@ -68,6 +71,7 @@ enum Number : std::uint32_t {
 	LSEEK = 19,
 	GETPID = 20,
 	ACCESS = 33,
+	KILL = 37,
 	RENAME = 38,
 	MKDIR = 39,
 	RMDIR = 40,
@@ -75,9 +79,11 @@ enum Number : std::uint32_t {
 	PIPE = 42,
 	BRK = 45,
 	IOCTL = 54,
+	SETPGID = 57,
 	UMASK = 60,
 	DUP2 = 63,
 	GETPPID = 64,
+	GETPGRP = 65,
 	GETTIMEOFDAY = 78,
 	READLINK = 85,
 	MUNMAP = 91,
@@ -86,6 +92,7 @@ enum Number : std::uint32_t {
 	FCHMOD = 94,
 	WAIT4 = 114,
 	FSYNC = 118,
+	CLONE = 120,
 	UNAME = 122,
 	MPROTECT = 125,
 	FCHDIR = 133,
@@ -96,7 +103,9 @@ enum Number : std::uint32_t {
 	PRCTL = 172,
 	RT_SIGACTION = 174,
 	RT_SIGPROCMASK = 175,
+	RT_SIGSUSPEND = 179,
 	GETCWD = 183,
+	VFORK = 190,
 	UGETRLIMIT = 191,
 	MMAP2 = 192,
 	TRUNCATE64 = 193,
@@ -112,12 +121,14 @@ enum Number : std::uint32_t {
 	GETDENTS64 = 220,
 	FCNTL64 = 221,
 	GETTID = 224,
+	TKILL = 238,
 	SENDFILE64 = 239,
 	SET_THREAD_AREA = 243,
 	EXIT_GROUP = 252,
 	SET_TID_ADDRESS = 258,
 	CLOCK_GETTIME = 265,
 	CLOCK_NANOSLEEP = 267,
+	TGKILL = 270,
 	OPENAT = 295,
 	MKDIRAT = 296,
 	FCHOWNAT = 298,
@@ -137,6 +148,7 @@ enum Number : std::uint32_t {
 	CLOCK_GETTIME64 = 403,
 	CLOCK_NANOSLEEP64 = 407,
 	UTIMENSAT64 = 412,
+	CLONE3 = 435,
 	NUMBERS = 512,	// none from here on
 };
 
@@ -174,6 +186,7 @@ T *to(const std::uint32_t argument)
 extern "C" [[gnu::used]] std::int32_t linux_system_call(const linux_layer::system_calls::Registers &registers)
 {
 	namespace calls = linux_layer::system_calls::detail;
+	namespace children = linux_layer::children;
 	namespace files = linux_layer::files;
 	namespace memory = linux_layer::memory;
 	namespace process = linux_layer::process;
@@ -190,9 +203,9 @@ extern "C" [[gnu::used]] std::int32_t linux_system_call(const linux_layer::syste
 		return linux_layer::execution::run(to<const char>(a), to<const char *const>(b), to<const char *const>(c));
 
 	case calls::READ: return files::read_from(a, to<void>(b), c);
-	case calls::WRITE: return result_of(write(static_cast<int>(a), to<const void>(b), c));
+	case calls::WRITE: return files::write_to(a, to<const void>(b), c);
 	case calls::READV: return result_of(readv(static_cast<int>(a), to<const iovec>(b), static_cast<int>(c)));
-	case calls::WRITEV: return result_of(writev(static_cast<int>(a), to<const iovec>(b), static_cast<int>(c)));
+	case calls::WRITEV: return files::write_parts(a, to<const void>(b), c);
 	case calls::OPEN: return files::open_at(calls::WORKING_DIRECTORY, to<const char>(a), b, c);
 	case calls::OPENAT: return files::open_at(a, to<const char>(b), c, d);
 	case calls::CLOSE: return files::close_one(a);
@@ -249,7 +262,17 @@ extern "C" [[gnu::used]] std::int32_t linux_system_call(const linux_layer::syste
 	case calls::GETTID:
 	case calls::SET_TID_ADDRESS:	// the address is for a thread's end: there is one thread, the program
 		return getpid();
-	case calls::WAIT4: return -ECHILD;	// no fork: no children
+	case calls::FORK:
+	case calls::VFORK: return children::copy(registers);
+	case calls::CLONE: return children::clone(registers, a, b, to<std::int32_t>(c), to<std::int32_t>(e));
+	case calls::CLONE3: return children::clone3(registers, *to<const children::CloneArguments>(a), b);
+	case calls::WAITPID:
+	case calls::WAIT4: return children::wait_for(static_cast<std::int32_t>(a), to<std::int32_t>(b), c);
+	case calls::KILL:
+	case calls::TKILL: return children::send_signal(static_cast<std::int32_t>(a), b);
+	case calls::TGKILL: return children::send_signal(static_cast<std::int32_t>(b), c);
+	case calls::SETPGID: return 0;	// no process groups: each program is its own
+	case calls::GETPGRP: return getpid();
 	case calls::GETPPID: return getppid();
 	case calls::GETGROUPS32:	// in none besides its own
 	case calls::GETUID32:
@@ -262,7 +285,8 @@ extern "C" [[gnu::used]] std::int32_t linux_system_call(const linux_layer::syste
 	case calls::CLOCK_NANOSLEEP: return process::sleep(a, b, *to<const process::Time32>(c));
 	case calls::CLOCK_NANOSLEEP64: return process::sleep(a, b, *to<const process::Time64>(c));
 	case calls::GETTIMEOFDAY: return process::time_of_day(to<process::Time32>(a));
-	case calls::RT_SIGACTION: return process::signal_action(to<process::SignalAction>(c));
+	case calls::RT_SIGACTION: return process::signal_action(a, to<const process::SignalAction>(b), to<process::SignalAction>(c));
+	case calls::RT_SIGSUSPEND: return children::wait_for_signal();
 	case calls::RT_SIGPROCMASK: return 0;	// no signal comes
 	case calls::UNAME: return process::system_name(*to<process::SystemName>(a));
 	case calls::PRCTL: return process::control(a);

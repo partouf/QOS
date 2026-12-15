@@ -50,6 +50,7 @@ the BSP only halted.
 | `PROTECT_PAGES`, `UNMAP_PAGES` | caller's core | changes the rights of pages that core has in its TLB; refused for a program with threads (no TLB shootdown) |
 | `LOOKUP`, `GROW_HEAP`, `MAP_PAGES`, `LIMITS`, the other `EVENT_*` calls, `DEBUG_*` | BSP | kernel work |
 | `RUN` (new) | BSP | loads a program: today's `qos::programs::run`, which already works only there |
+| `COPY_PROGRAM` | BSP | copies the caller's memory, which waits meanwhile ("Copies of a program") |
 | `STATUS` (new) | BSP | reads QKernel's list of programs |
 | `END` (new) | BSP | marks programs in QKernel's list; each ends on its own core |
 
@@ -143,3 +144,45 @@ programs aren't interrupted, and a shared core switches only when a
 program gives it away. `sbin/sshd` uses it to end a command whose client went
 away, or that ran longer than 10 minutes.
 
+## Copies of a program
+
+`COPY_PROGRAM` (`qos/abi/syscall.h`; `qos::programs::start_copy`,
+`qos::program::copy`) starts a copy of its caller: what `fork` is made of.
+Programs use `qos::runtime::copy` (`qos/runtime/programs.h`) or libposix's
+`fork`.
+
+The call takes an address and a stack pointer, and the copy starts there
+with the registers of any program's start. What has to survive, the runtime
+keeps on the stack (`Src/user/runtime/copy_program.cpp`: the registers a
+function must keep, the x87 and SSE), so QKernel copies no registers.
+
+| In the copy | |
+|---|---|
+| its memory | every page copied at once (no copy-on-write), with the same rights; libraries' code stays shared, one user more |
+| its limits, group, heap, `LINUX_ENTRY` | as the original's |
+| standard streams | the same, with one position (`channels::inherit`) |
+| mounts of `fs` | the same points; `/tmp` has the same files for both, until the last of them ends (`fs::inherit`); `/proc/self` is the copy's own |
+| environment, working directory | the original's group (`userenv::join`) |
+| CPU time | from 0 |
+| **not there** | threads (a program that has any is refused), sockets, event subscriptions, `GS`'s base |
+
+It runs on a shared core if `sharing` allows one, else on its own.
+
+Checked before anything is copied (`qos/abi/limits.h`):
+
+- `PROGRAMS` (`RLIMIT_NPROC`, 8, at most 16): how many programs of one
+  family may run, the family being all that descend from the same first
+  one, through `RUN` or copies. Else `OVER_LIMIT`. Only copying is checked;
+  `RUN` isn't.
+- `DATA` and `ADDRESS_SPACE`: the caller's heap and all its pages, against
+  its limits as they are now (it may have lowered them since). Else
+  `NO_MEMORY`, as when there aren't that many free frames.
+
+In QEMU (KVM) a small program's `fork` takes about 0.9 ms, one with 8MB of
+heap 2.7 ms, and it is waited for about 1 ms later.
+
+libposix (`Src/user/compat/posix/fork.cpp`): `fork`, `waitpid`, `wait`,
+`wait3`. Open files come along in the copy's memory, each with a position of
+its own from then on; a pipe is the copy's own, so it can't connect the two.
+No `SIGCHLD`. `data/test/forktest` tests `fork` (the same file runs on Linux
+and with `bin/linux`), `data/test/copytest` the limits and what is QOS's own.

@@ -44,6 +44,15 @@ std::expected<std::uint32_t, run::Result> run(std::string_view path, std::span<c
 std::expected<std::uint32_t, run::Result> run(std::string_view path, std::initializer_list<std::string_view> arguments,
 	run::Sharing sharing, const Streams &streams = {}, std::uint32_t group = run::CALLERS_GROUP);
 
+// Start a copy of this program (the system call COPY_PROGRAM), which goes on
+// from here as well: the copy's number, and 0 in the copy; or why there is
+// none. The copy has this program's memory as it is now (its own from then
+// on), its standard streams, environment group and mounts; not its sockets,
+// event subscriptions or threads: refused (INVALID) for a program that has
+// threads. At most as many of one family as the limit RLIMIT_NPROC
+// (OVER_LIMIT). What fork (libposix) is made of.
+std::expected<std::uint32_t, run::Result> copy(run::Sharing sharing);
+
 struct ProgramStatus {
 	run::Status status;
 	std::uint32_t exit_code;	// once ENDED

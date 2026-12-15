@@ -26,6 +26,9 @@ namespace fs::mounts::detail {
 
 struct Mount {
 	std::uint32_t program = programs::NONE;	// NONE: a free slot
+	// Whose files the layer gives: the program's own, or for one that is a
+	// copy (inherit) those of the program it is a copy of, which both use
+	std::uint32_t holder = programs::NONE;
 	fs::Layer kind = fs::Layer::MEMORY;
 	layers::Layer *layer = nullptr;
 	std::uint32_t point_length = 0;
@@ -94,28 +97,49 @@ bool watch_endings()
 	return true;
 }
 
-// Every mount of program taken out of the table, then its layers told
-// (each layer once per program: mount() allows it once)
+// Whether a mount still has that holder's files in layer (table_lock held)
+bool is_held(const layers::Layer *layer, const std::uint32_t holder)
+{
+	for (const auto &mount : table) {
+		if (mount.program != programs::NONE && mount.layer == layer && mount.holder == holder) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// Every mount of program taken out of the table, then its layers told, if
+// nobody else uses the same files (each layer once per program: mount()
+// allows it once)
 void drop_program(const std::uint32_t program)
 {
-	layers::Layer *dropped[PER_PROGRAM] = {};
+	struct Dropped {
+		layers::Layer *layer;
+		std::uint32_t holder;
+	};
+	Dropped dropped[PER_PROGRAM] = {};
 	std::uint32_t count = 0;
+	std::uint32_t mounts = 0;
 	{
 		const qos::SpinLock::Hold hold{table_lock};
 		for (auto &mount : table) {
 			if (mount.program == program && program != programs::NONE) {
-				dropped[count++] = mount.layer;
+				const Dropped gone{mount.layer, mount.holder};
 				mount = Mount{};
 				mounted.fetch_sub(1, std::memory_order_relaxed);
+				++mounts;
+				if (!is_held(gone.layer, gone.holder)) {
+					dropped[count++] = gone;
+				}
 			}
 		}
 	}
 	for (std::uint32_t i = 0; i < count; ++i) {
-		dropped[i]->forget(program);
+		dropped[i].layer->forget(dropped[i].holder);
 	}
-	if (count != 0) {
+	if (mounts != 0) {
 		qos::TextLine line;
-		debug::log(line.add("fs: program ").add_number(program).add(" ended: ").add_number(count)
+		debug::log(line.add("fs: program ").add_number(program).add(" ended: ").add_number(mounts)
 			.add(" mounts forgotten\n").view());
 	}
 }
@@ -133,12 +157,12 @@ std::optional<Found> find(const std::uint32_t program, const std::string_view pa
 	std::string_view relative;
 	for (const auto &mount : detail::table) {
 		if (mount.program == program && program != programs::NONE && detail::is_under(path, mount.point_view(), relative)) {
-			return Found{mount.layer, relative};
+			return Found{mount.layer, relative, mount.holder};
 		}
 	}
 	for (const auto &mount : detail::everyones) {
 		if (mount.layer != nullptr && detail::is_under(path, mount.point_view(), relative)) {
-			return Found{mount.layer, relative};
+			return Found{mount.layer, relative, program};
 		}
 	}
 	return std::nullopt;
@@ -198,6 +222,7 @@ bool mount(const std::uint32_t program, const std::string_view point, const fs::
 			return false;
 		}
 		free->program = program;
+		free->holder = program;
 		free->kind = kind;
 		free->layer = layer;
 		free->point_length = static_cast<std::uint32_t>(point.size());
@@ -222,13 +247,17 @@ bool mount(const std::uint32_t program, const std::string_view point, const fs::
 bool unmount(const std::uint32_t program, const std::string_view point)
 {
 	layers::Layer *layer = nullptr;
+	std::uint32_t holder = programs::NONE;
+	bool is_used = false;
 	{
 		const qos::SpinLock::Hold hold{detail::table_lock};
 		for (auto &mount : detail::table) {
 			if (mount.program == program && program != programs::NONE && mount.point_view() == point) {
 				layer = mount.layer;
+				holder = mount.holder;
 				mount = detail::Mount{};
 				detail::mounted.fetch_sub(1, std::memory_order_relaxed);
+				is_used = detail::is_held(layer, holder);
 				break;
 			}
 		}
@@ -236,7 +265,40 @@ bool unmount(const std::uint32_t program, const std::string_view point)
 	if (layer == nullptr) {
 		return false;
 	}
-	layer->forget(program);
+	if (!is_used) {
+		layer->forget(holder);
+	}
+	return true;
+}
+
+bool inherit(const std::uint32_t program, const std::uint32_t from)
+{
+	const qos::SpinLock::Hold hold{detail::table_lock};
+	std::uint32_t wanted = 0;
+	std::uint32_t free = 0;
+	for (const auto &mount : detail::table) {
+		wanted += mount.program == from ? 1 : 0;
+		free += mount.program == programs::NONE ? 1 : 0;
+	}
+	if (program == programs::NONE || from == programs::NONE || wanted > free) {
+		return false;
+	}
+	auto *slot = detail::table;
+	for (std::uint32_t i = 0; i < SLOTS; ++i) {
+		const auto &mount = detail::table[i];
+		if (mount.program != from) {
+			continue;
+		}
+		while (slot->program != programs::NONE) {
+			++slot;
+		}
+		*slot = mount;
+		slot->program = program;
+		// proc is about the program itself, dev has no files: only the
+		// memory layer's are whose they were
+		slot->holder = mount.kind == fs::Layer::MEMORY ? mount.holder : program;
+		detail::mounted.fetch_add(1, std::memory_order_relaxed);
+	}
 	return true;
 }
 
@@ -270,7 +332,7 @@ std::optional<Mounted> of_caller(const std::string_view path)
 	if (!found) {
 		return std::nullopt;
 	}
-	return Mounted{found->layer, found->relative, program};
+	return Mounted{found->layer, found->relative, found->holder};
 }
 
 void forget_ended()

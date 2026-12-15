@@ -203,6 +203,8 @@ limits::Limit &limit_of(limits::Limits &limits, const limits::Resource resource)
 		return limits.core;
 	case limits::OPEN_FILES:
 		return limits.open_files;
+	case limits::PROGRAMS:
+		return limits.programs;
 	default:
 		return limits.address_space;
 	}
@@ -331,6 +333,45 @@ QOS_CALL bool load(const Files &files, const std::string_view path, const std::s
 	program.library_count = linked.count;
 	memcpy(program.libraries, linked.places, linked.count);
 	return true;
+}
+
+QOS_CALL NotCopied copy(const Program &original, const std::uintptr_t entry, const std::uintptr_t stack, Program &copy)
+{
+	if (threads::has_threads(original)) {
+		return NotCopied::HAS_THREADS;
+	}
+	limits::Limits limits;
+	{
+		const SpinLock::Hold hold{running_lock};	// another program may set them
+		limits = original.limits;
+	}
+	constexpr std::uint32_t TABLES = paging::USER_END / paging::TABLE_COVERS + paging::DIRECTORIES + 1;	// at most
+	const auto pages = paging::count_user_pages();
+	if (pages.own > frames::free_count() || frames::free_count() - pages.own < TABLES
+		|| original.heap_end - original.heap_start > limits.data.current
+		|| std::uint64_t{pages.own + pages.shared} * paging::PAGE_SIZE > limits.address_space.current) {
+		return NotCopied::NO_MEMORY;
+	}
+	const auto space = paging::create_space();
+	if (space == 0) {
+		return NotCopied::NO_MEMORY;
+	}
+	if (!paging::copy_user_pages(space)) {
+		paging::destroy_space(space);
+		return NotCopied::NO_MEMORY;
+	}
+	linker::retain(original.libraries, original.library_count);
+	copy = original;
+	copy.space = space;
+	copy.entry = entry;
+	copy.stack_top = stack;
+	copy.number = ++last_number;
+	copy.parent = original.number;
+	copy.limits = limits;
+	copy.is_ending = 0;
+	copy.usage = nullptr;
+	copy.threads_ended = nullptr;
+	return NotCopied::COPIED;
 }
 
 QOS_CALL bool map_user_pages(const std::uintptr_t start, const std::uint64_t end, const std::uint32_t flags)

@@ -267,6 +267,12 @@ std::uint32_t fs::target(const std::string_view path, const std::span<char> out)
 	return mounted ? mounted->layer->target(mounted->program, mounted->relative, out) : NO_SIZE;
 }
 
+bool fs::inherit(const std::uint32_t program, const std::uint32_t from)
+{
+	mounts::forget_ended();
+	return mounts::inherit(program, from);
+}
+
 bool fs::unmount(const std::string_view point)
 {
 	mounts::forget_ended();
@@ -296,6 +302,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 		"mount_point"),
 	qos::module_api::export_function<static_cast<bool (*)(std::string_view, std::uint32_t)>(fs::mount)>("mount"),
 	qos::module_api::export_function<fs::unmount>("unmount"),
+	qos::module_api::export_function<fs::inherit>("inherit", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<fs::target>("target"),
 };
 
