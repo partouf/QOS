@@ -60,6 +60,17 @@ __attribute__((used)) void start(void)
 	}
 	check("mmap2 gives zeroed memory", ok);
 	check("munmap", call(91, (word)memory, length, 0) == 0);
+	static word block[2] = {0x12345678, 0};
+	struct { word entry, base, limit, flags; } area = {(word)-1, (word)block, 0xFFFFF, 0x51};
+	int area_ok = call(243, (word)&area, 0, 0) == 0 && area.entry != (word)-1;
+	if (area_ok) {
+		word value;
+		__asm__ volatile("mov %1, %%gs; mov %%gs:0, %0" : "=r"(value) : "r"(area.entry * 8 + 3));
+		area_ok = value == block[0];
+	}
+	check("set_thread_area: GS finds the block", area_ok);
+	area.entry = 1;
+	check("set_thread_area of another entry: EINVAL", call(243, (word)&area, 0, 0) == -22);
 	check("unknown call: ENOSYS", call(511, 0, 0, 0) == -38);
 	call(252, failed ? 1 : 42, 0, 0);
 }

@@ -2,7 +2,7 @@
 
 `bin/linux FILE [ARGUMENT...]` runs a 32-bit x86 Linux program. So far: static
 programs at a fixed address that need no C library (`Src/user/linux/tests/`).
-A static glibc program gets as far as `set_thread_area`.
+A static glibc program gets as far as its first SSE instruction.
 
 `linux` is an ordinary QOS program (`Src/user/linux/`), and the Linux program
 runs inside it, in its address space, with its rights. Nothing protects the
@@ -32,7 +32,10 @@ keeps those registers.
 ## The calls
 
 `exit`, `exit_group`, `write`, `getpid`, `mmap2` (new memory only: no files, no
-chosen address, nothing executable) and `munmap`.
+chosen address, nothing executable), `munmap` and `set_thread_area` (through
+QKernel's `SET_THREAD_BASE`, `Docs/Threads.md`, choice 6): the block that `GS`
+finds, where C libraries keep their thread-local storage and the address from
+`AT_SYSINFO`.
 
 `brk` is refused on purpose, the way Linux refuses it: the end of the heap
 (0) doesn't move. POSIX dropped it in 2001; glibc still tries it first and then
@@ -54,8 +57,6 @@ program mapped itself, and not once it has threads (no TLB shootdown).
 
 ## Not there yet
 
-- `set_thread_area`, for thread-local storage (QKernel has what it needs:
-  `SET_THREAD_BASE`, `Docs/Threads.md`, choice 6).
 - SSE, which glibc uses when the processor has it (`CR4.OSFXSR` is off).
 - Position-independent programs, shared libraries, threads, signals, `fork`.
 

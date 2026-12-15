@@ -6,6 +6,7 @@
 #include "qos/runtime/print.h"
 #include "qos/runtime/program.h"
 #include "qos/runtime/stream.h"
+#include "qos/runtime/system_call.h"
 
 #include <bitset>
 #include <cerrno>
@@ -55,6 +56,7 @@ enum Number : std::uint32_t {
 	BRK = 45,
 	MUNMAP = 91,
 	MMAP2 = 192,
+	SET_THREAD_AREA = 243,
 	EXIT_GROUP = 252,
 	NUMBERS = 512,	// none from here on
 };
@@ -79,6 +81,29 @@ std::int32_t map_memory(const Registers &registers)
 	// Linux's flags have the values of QOS's C library
 	void *memory = mmap(nullptr, registers.ecx, protection, static_cast<int>(registers.esi), static_cast<int>(registers.edi), 0);
 	return memory == MAP_FAILED ? result_of(-1) : static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(memory));
+}
+
+// Linux's struct user_desc: a segment for GS (thread-local storage)
+struct UserDescriptor {
+	std::uint32_t entry_number;	// in the GDT; ANY_ENTRY: a free one, filled in
+	std::uint32_t base;
+	std::uint32_t limit;
+	std::uint32_t flags;
+};
+constexpr std::uint32_t ANY_ENTRY = 0xFFFFFFFF;
+
+// The program loads entry_number * 8 + 3 into GS itself. QOS has one such
+// entry per thread; its limit is always 4GB.
+std::int32_t set_thread_area(UserDescriptor &descriptor)
+{
+	constexpr std::uint32_t SELECTOR_SHIFT = 3;
+	static std::uint32_t entry = ANY_ENTRY;	// the same for every thread
+	if (descriptor.entry_number != ANY_ENTRY && descriptor.entry_number != entry) {
+		return -EINVAL;
+	}
+	entry = qos::runtime::system_call(qos::syscall::SET_THREAD_BASE, descriptor.base) >> SELECTOR_SHIFT;
+	descriptor.entry_number = entry;
+	return 0;
 }
 
 std::int32_t not_there(const std::uint32_t number)
@@ -110,6 +135,8 @@ extern "C" [[gnu::used]] std::int32_t linux_system_call(const linux_layer::syste
 		return 0;	// refused as Linux refuses it: the end stays where it is. C libraries then use mmap
 	case calls::MMAP2:
 		return calls::map_memory(registers);
+	case calls::SET_THREAD_AREA:
+		return calls::set_thread_area(*reinterpret_cast<calls::UserDescriptor *>(registers.ebx));
 	case calls::MUNMAP:
 		return calls::result_of(munmap(reinterpret_cast<void *>(registers.ebx), registers.ecx));
 	default:
