@@ -11,8 +11,8 @@
 // which rests until the answer comes: Src/cpp/kernel/forwarded_calls.cpp),
 // except the calls that act on the caller's own core or only read: EXIT,
 // YIELD and EVENT_WAIT (they wait or end the program there), PROGRAM and
-// CLOCK (they only read), LINUX_ENTRY (it only keeps the address), SET_THREAD_BASE (that core's GDT), PROTECT_PAGES (that core's TLB must forget the old
-// rights). Docs/StartingPrograms.md.
+// CLOCK (they only read), LINUX_ENTRY (it only keeps the address), SET_THREAD_BASE (that core's GDT), PROTECT_PAGES and
+// UNMAP_PAGES (that core's TLB must forget the old rights or pages). Docs/StartingPrograms.md.
 //
 //   EXIT         EBX = exit code: end the calling program; the kernel's
 //                qos::usermode::run() returns the code. With no program
@@ -56,6 +56,9 @@
 //                writable and executable at once); ERROR if one of them
 //                isn't MAP_PAGES's, or the program has threads (the other
 //                cores would go on with the old rights).
+//   UNMAP_PAGES  EBX = address (of a page), ECX = pages -> EAX = 0: pages
+//                MAP_PAGES made are gone and their memory is free again;
+//                ERROR as for PROTECT_PAGES (then all are still there).
 //   LINUX_ENTRY  EBX = address (0: none, as at the start) -> EAX = 0: from
 //                now on an INT 0x80 of the program with a number below
 //                FIRST goes there, as if the program had called it: all
@@ -172,6 +175,7 @@ enum Number : std::uint32_t {
 	PROTECT_PAGES = FIRST + 19,
 	LINUX_ENTRY = FIRST + 20,
 	SET_THREAD_BASE = FIRST + 21,
+	UNMAP_PAGES = FIRST + 22,
 
 	DEBUG_FIRST = 0xDEB00000,	// debug calls from here on
 	DEBUG_PRINT = DEBUG_FIRST,

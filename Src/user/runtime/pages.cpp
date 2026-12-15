@@ -14,4 +14,9 @@ bool protect_pages(const std::uintptr_t address, const std::uint32_t count, cons
 	return system_call(syscall::PROTECT_PAGES, address, count, static_cast<std::uint32_t>(protection)) == 0;
 }
 
+bool unmap_pages(const std::uintptr_t address, const std::uint32_t count)
+{
+	return system_call(syscall::UNMAP_PAGES, address, count) == 0;
+}
+
 } // namespace qos::runtime

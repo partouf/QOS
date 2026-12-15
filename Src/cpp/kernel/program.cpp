@@ -233,6 +233,24 @@ void start_counting(Program *program)
 	core.counted_since = cpu::read_tsc();
 }
 
+// Whether the running program may change count pages from address: all from
+// map_pages (nothing QKernel mapped for it, or for itself), and no other
+// thread of it on another core, whose TLB would keep them as they are
+bool may_change_pages(const std::uintptr_t address, const std::uint32_t count)
+{
+	const auto *program = running_here();
+	if (program == nullptr || threads::has_threads(*program) || !is_room_for_pages(address, count)) {
+		return false;
+	}
+	const auto end = address + count * paging::PAGE_SIZE;
+	for (std::uintptr_t page = address; page < end; page += paging::PAGE_SIZE) {
+		if (!paging::has_flags(page, paging::USER | paging::BY_PROGRAM)) {
+			return false;
+		}
+	}
+	return true;
+}
+
 } // namespace qos::program::detail
 
 using namespace qos::program::detail;
@@ -488,17 +506,10 @@ QOS_CALL bool map_pages(const std::uintptr_t address, const std::uint32_t count)
 
 QOS_CALL bool protect_pages(const std::uintptr_t address, const std::uint32_t count, const syscall::Protection protection)
 {
-	const auto *program = running_here();
-	if (program == nullptr || threads::has_threads(*program) || !is_room_for_pages(address, count)
-		|| protection > syscall::Protection::EXECUTABLE) {
+	if (protection > syscall::Protection::EXECUTABLE || !may_change_pages(address, count)) {
 		return false;
 	}
 	const auto end = address + count * paging::PAGE_SIZE;
-	for (std::uintptr_t page = address; page < end; page += paging::PAGE_SIZE) {
-		if (!paging::has_flags(page, paging::USER | paging::BY_PROGRAM)) {
-			return false;
-		}
-	}
 	const auto flags = paging::USER | paging::BY_PROGRAM
 		| (protection == syscall::Protection::WRITABLE ? paging::WRITABLE : 0)
 		| (protection == syscall::Protection::EXECUTABLE ? 0 : paging::NO_EXECUTE);
@@ -507,6 +518,15 @@ QOS_CALL bool protect_pages(const std::uintptr_t address, const std::uint32_t co
 		paging::translate(page, frame);
 		paging::map(page, frame & ~(paging::PAGE_SIZE - 1), flags);	// its page table exists: can't fail
 	}
+	return true;
+}
+
+QOS_CALL bool unmap_pages(const std::uintptr_t address, const std::uint32_t count)
+{
+	if (!may_change_pages(address, count)) {
+		return false;
+	}
+	unmap_and_free(address, address + count * paging::PAGE_SIZE);
 	return true;
 }
 

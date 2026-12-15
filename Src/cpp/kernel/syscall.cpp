@@ -368,7 +368,7 @@ QOS_CALL void init()
 QOS_CALL bool stays_on_caller(const std::uint32_t number)
 {
 	return number == EXIT || number == YIELD || number == EVENT_WAIT || number == PROGRAM || number == CLOCK
-		|| number == PROTECT_PAGES || number == LINUX_ENTRY || number == SET_THREAD_BASE;
+		|| number == PROTECT_PAGES || number == UNMAP_PAGES || number == LINUX_ENTRY || number == SET_THREAD_BASE;
 }
 
 QOS_CALL std::uint32_t carry_out(const std::uint32_t number, const std::uint32_t ebx, const std::uint32_t ecx,
@@ -409,6 +409,8 @@ QOS_CALL std::uint32_t carry_out(const std::uint32_t number, const std::uint32_t
 		return qos::program::protect_pages(ebx, ecx, static_cast<Protection>(edx)) ? 0 : ERROR;
 	case SET_THREAD_BASE:
 		return qos::program::current() != nullptr ? qos::usermode::set_thread_base(ebx) : ERROR;
+	case UNMAP_PAGES:
+		return qos::program::unmap_pages(ebx, ecx) ? 0 : ERROR;
 	case LINUX_ENTRY:
 		return linux_entry_call(ebx);
 	case PROGRAM:

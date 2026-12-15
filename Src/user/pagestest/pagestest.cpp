@@ -1,10 +1,11 @@
 // pagestest: the system calls MAP_PAGES and PROTECT_PAGES
-// (qos/runtime/pages.h): what they give, and above all what they refuse:
+// and UNMAP_PAGES (qos/runtime/pages.h): what they give, and above all what they refuse:
 // every page the program didn't map itself (its own code, data, heap, stack
 // and libraries, which QKernel mapped, and QKernel's), also as part of a
 // range that begins well, and a program with threads. Each refusal must
 // leave everything as it was. A thread tries what must fault: 139. Prints
 // each check; the exit code is the number that failed.
+#include "qos/modules/memory.h"
 #include "qos/modules/threads.h"
 #include "qos/runtime/pages.h"
 #include "qos/runtime/print.h"
@@ -48,7 +49,7 @@ bool is_refused(const std::uintptr_t page, const std::uint32_t count = 1)
 {
 	return !qos::runtime::protect_pages(page, count, Protection::READ_ONLY)
 		&& !qos::runtime::protect_pages(page, count, Protection::WRITABLE)
-		&& !qos::runtime::protect_pages(page, count, Protection::EXECUTABLE);
+		&& !qos::runtime::protect_pages(page, count, Protection::EXECUTABLE) && !qos::runtime::unmap_pages(page, count);
 }
 
 void writes_to(const std::uintptr_t address)
@@ -65,7 +66,7 @@ void calls(const std::uintptr_t address)
 
 void tries_to_protect(const std::uintptr_t address)
 {
-	threads::exit(qos::runtime::protect_pages(address, 1, Protection::READ_ONLY) ? 1 : 0);
+	threads::exit(qos::runtime::protect_pages(address, 1, Protection::READ_ONLY) || qos::runtime::unmap_pages(address, 1) ? 1 : 0);
 }
 
 // What a thread running entry(address) ends with; on this program's own
@@ -139,6 +140,23 @@ int main()
 
 	t::check("refused: while it has a thread", t::result_of(t::tries_to_protect, PLACE) == 0);
 	t::check("allowed once that ended", qos::runtime::protect_pages(PLACE, t::PAGES, Protection::READ_ONLY));
+
+	// Giving back
+	t::check("the second page given back", qos::runtime::unmap_pages(PLACE + PAGE, 1));
+	t::check("it isn't there any more", t::result_of(t::writes_to, PLACE + PAGE) == t::ENDED_SEGMENTATION);
+	t::check("its neighbours are, with what is in them", t::word_at(PLACE) == 5 && t::word_at(PLACE + 2 * PAGE) == 0);
+	t::check("refused: again, or a range with it", t::is_refused(PLACE + PAGE) && t::is_refused(PLACE, t::PAGES));
+	t::check("mapped there again: zeroed and writable", qos::runtime::map_pages(PLACE + PAGE, 1) && t::word_at(PLACE + PAGE) == 0
+		&& (t::word_at(PLACE + PAGE) = 9) == 9);
+	t::check("all given back", qos::runtime::unmap_pages(PLACE, t::PAGES));
+	const auto free_before = memory::free_frames();
+	bool all_worked = true;
+	for (int turn = 0; turn < 200; ++turn) {	// 1.6GB in all: only if each turn's memory comes back
+		all_worked = all_worked && qos::runtime::map_pages(PLACE, 2048) && t::word_at(PLACE + 2047 * PAGE) == 0
+			&& (t::word_at(PLACE + 2047 * PAGE) = 7) == 7 && qos::runtime::unmap_pages(PLACE, 2048);
+	}
+	t::check("200 times 8MB, every time zeroed", all_worked);
+	t::check("and the memory is free again", memory::free_frames() + 64 > free_before);	// its page tables stay; others run too
 	qos::runtime::println("pagestest: {} failed", t::failed);
 	return static_cast<int>(t::failed);
 }

@@ -51,8 +51,7 @@ std::uint32_t pages_of(const ProgramHeader &segment)
 	return (end - page_of(segment.address) + qos::runtime::PAGE_SIZE - 1) / qos::runtime::PAGE_SIZE;
 }
 
-// The pages mapped for Linux programs, by number: QOS takes none back, so
-// the next program gets them again (those it doesn't need stay, empty)
+// The pages mapped for the Linux program, by number
 constexpr std::uintptr_t PAGES_END = 0x10000000;	// MAP_PAGES' range
 std::bitset<PAGES_END / qos::runtime::PAGE_SIZE> mapped;
 
@@ -78,36 +77,26 @@ bool for_runs(const std::uintptr_t start, const std::uintptr_t end, const bool a
 	return true;
 }
 
-// Nothing of the program before is left in them, or can be run or written
+// The pages of the program before given back
 bool clear()
 {
-	return for_runs(0, PAGES_END, true, [](const std::uintptr_t start, const std::uint32_t count) {
-		if (!qos::runtime::protect_pages(start, count, qos::syscall::Protection::WRITABLE)) {
-			return false;
-		}
-		std::memset(reinterpret_cast<void *>(start), 0, count * qos::runtime::PAGE_SIZE);
-		return qos::runtime::protect_pages(start, count, qos::syscall::Protection::READ_ONLY);
-	});
-}
-
-// The pages of [start, start + count) there and writable
-bool make_room(const std::uintptr_t start, const std::uint32_t count)
-{
-	const auto end = start + std::uint64_t{count} * qos::runtime::PAGE_SIZE;
-	if (end > PAGES_END) {
+	if (!for_runs(0, PAGES_END, true, qos::runtime::unmap_pages)) {
 		return false;
 	}
-	return for_runs(start, static_cast<std::uintptr_t>(end), true, [](const std::uintptr_t at, const std::uint32_t pages) {
-		return qos::runtime::protect_pages(at, pages, qos::syscall::Protection::WRITABLE);
-	}) && for_runs(start, static_cast<std::uintptr_t>(end), false, [](const std::uintptr_t at, const std::uint32_t pages) {
-		if (!qos::runtime::map_pages(at, pages)) {
-			return false;
-		}
-		for (std::uint32_t i = 0; i < pages; ++i) {
-			mapped.set(at / qos::runtime::PAGE_SIZE + i);
-		}
-		return true;
-	});
+	mapped.reset();
+	return true;
+}
+
+// The pages from start on there, zeroed and writable
+bool make_room(const std::uintptr_t start, const std::uint32_t count)
+{
+	if (!qos::runtime::map_pages(start, count)) {
+		return false;
+	}
+	for (std::uint32_t i = 0; i < count; ++i) {
+		mapped.set(start / qos::runtime::PAGE_SIZE + i);
+	}
+	return true;
 }
 
 // Whether a note segment is QOS's (its sizes and type before the owner)

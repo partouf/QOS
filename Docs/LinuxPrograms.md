@@ -77,14 +77,12 @@ uses `mmap` (checked on Linux with `strace -e inject=brk:retval=0`).
 one, with the same number, working directory and open files, except those
 marked close-on-exec (libposix doesn't keep that mark, `files.cpp` does). The
 file is opened and checked first; if it can't be run, nothing has changed and
-the program gets the error. Nothing in QKernel is needed for it:
+the program gets the error:
 
-- **A static Linux program** comes into the same pages: what the program before
-  had is cleared and, where the new one has segments, used again. QOS has no
-  call to give pages back, so if it is smaller the rest stays mapped, empty and
-  read only: never more than the largest needed. `mmap`'s memory is given back,
-  the stack starts from the same place again, and `GS`, the x87 and `MXCSR` are
-  as at a start.
+- **A static Linux program**: the pages of the one before are given back
+  (`UNMAP_PAGES`), as is `mmap`'s memory, and its own are mapped. The stack
+  starts from the same place again, and `GS`, the x87 and `MXCSR` are as at a
+  start.
 - **A script** (`#!INTERPRETER [ARGUMENT]`) is its interpreter with the path.
 - **A QOS program** can't take `bin/linux`'s place: it is started with `RUN`,
   waited for, and its exit code passed on. It has another number, and gets the
@@ -108,7 +106,7 @@ still broken for the next. Whether a file is marked executable isn't checked
 
 Memory: `linux` is at `0x400000`, a static Linux program usually at
 `0x08048000`, the heap from `0x10000000`. For the pages in between QKernel has
-the system calls `MAP_PAGES` and `PROTECT_PAGES` (`qos/abi/syscall.h`,
+the system calls `MAP_PAGES`, `PROTECT_PAGES` and `UNMAP_PAGES` (`qos/abi/syscall.h`,
 `qos/runtime/pages.h`): never writable and executable at once, only the pages a
 program mapped itself, and not once it has threads (no TLB shootdown).
 

@@ -235,6 +235,10 @@ QOS_CALL bool map_pages(std::uintptr_t address, std::uint32_t count);
 // processor: its TLB is the one that must forget the old one. False, with
 // nothing changed, if one isn't from map_pages or the program has threads.
 QOS_CALL bool protect_pages(std::uintptr_t address, std::uint32_t count, syscall::Protection protection);
+// Unmap them and free their frames (UNMAP_PAGES), likewise on the program's
+// own processor: it forgets each page before its frame is anyone else's.
+// False, with nothing changed, in the same cases.
+QOS_CALL bool unmap_pages(std::uintptr_t address, std::uint32_t count);
 // A stack of size bytes (rounded up to pages, at most MAX_THREAD_STACK)
 // for a thread of the running program, in a free slot of the thread stack
 // area: its top (16-byte aligned), 0 if no program is running, size is 0
