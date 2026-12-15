@@ -1,14 +1,16 @@
 // stdiotest: tests the C <stdio.h> of programs (picolibc on libposix's
 // files and standard streams, Src/user/compat/posix): opening
 // in every mode, reading and writing across the buffer (BUFSIZ), seeking,
-// ungetc, errors and errno, rename, remove, the limit of open files, and the
+// ungetc, wide characters, errors and errno, rename, remove, the limit of open files, and the
 // standard streams. Prints every check that fails and a summary; exits with the
 // number of failures. Changes the disk (etc/stdio.txt and friends, removed
 // again at the end). "stdiotest unclosed" only writes etc/unclosed.txt
 // without closing it, for checking that the exit flushes it.
 #include <cerrno>
+#include <clocale>
 #include <cstdio>
 #include <cstring>
+#include <cwchar>
 
 #include "qos/runtime/print.h"
 #include "qos/runtime/program.h"
@@ -194,6 +196,45 @@ void test_errors()
 	std::perror("stdiotest (perror, expected)");
 }
 
+// Wide characters: multibyte in a file (UTF-8 once setlocale chose it),
+// as they are in a string
+void test_wide_characters()
+{
+	wchar_t wide[32];
+	check("swprintf", std::swprintf(wide, 32, L"%ls %d", L"caf\u00e9", 42) == 7 && std::wcscmp(wide, L"caf\u00e9 42") == 0);
+	int number = 0;
+	check("swscanf", std::swscanf(L"12 \u20ac", L"%d %ls", &number, wide) == 2 && number == 12 && std::wcscmp(wide, L"\u20ac") == 0);
+
+	std::FILE *file = std::fopen(PATH, "w");
+	check("the C locale refuses what isn't ASCII", (errno = 0, std::fputwc(L'\u00e9', file)) == WEOF && errno == EILSEQ
+		&& std::ferror(file) != 0);
+	std::fclose(file);
+
+	check("setlocale(LC_ALL, \"\")", std::setlocale(LC_ALL, "") == "C.UTF-8"sv);
+	constexpr std::string_view UTF_8 = "abc \xc3\xa9 \xe2\x82\xac \xf0\x9f\x98\x80 7\nx"sv;
+	file = std::fopen(PATH, "w");
+	check("fwprintf, fputws, fputwc", std::fwprintf(file, L"abc %lc %s ", L'\u00e9', "\xe2\x82\xac") == 8
+		&& std::fputws(L"\U0001F600 7\n", file) >= 0 && std::fputwc(L'x', file) == L'x' && std::fclose(file) == 0);
+	file = std::fopen(PATH, "r");
+	const auto size = std::fread(back, 1, sizeof(back), file);
+	check("they are UTF-8 in the file", std::string_view{back, size} == UTF_8);
+	std::rewind(file);
+	check("fgetws", std::fgetws(wide, 32, file) == wide && std::wcscmp(wide, L"abc \u00e9 \u20ac \U0001F600 7\n") == 0);
+	check("ungetwc", std::fgetwc(file) == L'x' && std::ungetwc(L'\u20ac', file) == L'\u20ac' && std::fgetwc(file) == L'\u20ac');
+	check("fgetwc at the end", std::fgetwc(file) == WEOF && std::feof(file) != 0 && std::ferror(file) == 0);
+	std::fclose(file);
+
+	file = std::fopen(PATH, "w");
+	std::fputs("a\xff", file);
+	std::fclose(file);
+	file = std::fopen(PATH, "r");
+	check("fgetwc of invalid UTF-8", std::fgetwc(file) == L'a' && (errno = 0, std::fgetwc(file)) == WEOF && errno == EILSEQ
+		&& std::ferror(file) != 0);
+	std::fclose(file);
+	std::remove(PATH);
+	std::setlocale(LC_ALL, "C");
+}
+
 void test_standard_streams()
 {
 	check("puts", std::puts("stdiotest: puts to stdout") >= 0);
@@ -219,6 +260,7 @@ int main()
 	stdiotest::detail::test_writing_and_reading();
 	stdiotest::detail::test_modes();
 	stdiotest::detail::test_errors();
+	stdiotest::detail::test_wide_characters();
 	stdiotest::detail::test_standard_streams();
 	qos::runtime::println("stdiotest: {} checks, {} failed", stdiotest::detail::checks, stdiotest::detail::failures);
 	return static_cast<int>(stdiotest::detail::failures);

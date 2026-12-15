@@ -349,6 +349,7 @@ AR=${AR:-ar}
 # fwrite or fread as big as the buffer goes straight to write/read;
 # fstat-bufsiz: a stream's buffer is st_blksize big (libposix: 16KB for
 # files, as each fs::write costs disk flushes, whatever its size).
+# mb-capable: UTF-8 (setlocale(LC_ALL, ""); without it C, ASCII only).
 # Threads: its locks (malloc's, atexit's, each FILE's) and errno, a
 # function (*__qos_errno()), are libposix's (libc_locks.cpp).
 # The cross file is made here, for this run's compiler, with the code
@@ -356,7 +357,8 @@ AR=${AR:-ar}
 PICOLIBC_OPTIONS="-Dmultilib=false -Dtests=false -Dpicocrt=false -Dsemihost=false -Dspecsdir=none
 	-Dos-fallback=true -Dlibdl=false -Dbuildtype=minsize -Ddebug=false
 	-Dsingle-thread=false -Dstdio-locking=true -Dthread-local-storage=false -Derrno-function=__qos_errno
-	-Dposix-console=false -Dstdio-exit-flush=true -Dio-long-long=true -Dfast-bufio=true -Dfstat-bufsiz=true"
+	-Dposix-console=false -Dstdio-exit-flush=true -Dio-long-long=true -Dfast-bufio=true -Dfstat-bufsiz=true
+	-Dmb-capable=true"
 build_picolibc() {
 	if [ -f Output/picolibc/usr/lib/libc.a ] && [ -z "$(find third_party/picolibc \
 		-newer Output/picolibc/usr/lib/libc.a -print -quit)" ] \

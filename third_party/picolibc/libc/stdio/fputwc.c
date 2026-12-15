@@ -28,6 +28,8 @@
 */
 
 #include "local-stdio.h"
+#include "../stdlib/local.h"
+#include "../locale/locale_private.h"
 
 #undef putwc
 #undef putwc_unlocked
@@ -35,20 +37,32 @@
 wint_t
 __STDIO_UNLOCKED(putwc)(wchar_t c, FILE *stream)
 {
-    union {
-        wchar_t wc;
-        char    c[sizeof(wchar_t)];
-    } u;
-    unsigned i;
-
     stream->flags |= __SWIDE;
 
     if ((stream->flags & __SWR) == 0)
         return WEOF;
 
-    u.wc = c;
-    for (i = 0; i < sizeof(wchar_t); i++)
-        if (stream->put(u.c[i], stream) < 0)
+    /*
+     * A string (swprintf) holds wide characters, put there as they
+     * are; a file holds multibyte characters, in the locale's encoding
+     */
+    char      mb[sizeof(wchar_t) > MB_LEN_MAX ? sizeof(wchar_t) : MB_LEN_MAX];
+    int       len;
+    if (stream->put == __file_str_put) {
+        memcpy(mb, &c, sizeof(wchar_t));
+        len = sizeof(wchar_t);
+    } else {
+        mbstate_t ps = { 0 };
+        len = __WCTOMB(mb, c, &ps);
+        if (len < 0) {
+            stream->flags |= __SERR;
+            errno = EILSEQ;
+            return WEOF;
+        }
+    }
+
+    for (int i = 0; i < len; i++)
+        if (stream->put(mb[i], stream) < 0)
             return WEOF;
 
     return (wint_t)c;

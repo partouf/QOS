@@ -197,8 +197,9 @@ __find_locale(const char *name)
     if (!name)
         return locale_INVALID;
 
+    /* "": the system's locale (no environment variables here) */
     if (!*name)
-        return _DEFAULT_LOCALE;
+        return LOCALE_DEFAULT;
 
     /* POSIX is an alias for C */
     if (!strcmp(name, "POSIX"))

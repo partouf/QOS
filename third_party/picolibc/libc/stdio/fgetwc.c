@@ -28,6 +28,8 @@
 */
 
 #include "local-stdio.h"
+#include "../stdlib/local.h"
+#include "../locale/locale_private.h"
 
 #undef getwc
 #undef getwc_unlocked
@@ -35,11 +37,8 @@
 wint_t
 __STDIO_UNLOCKED(getwc)(FILE *stream)
 {
-    union {
-        wchar_t wc;
-        char    c[sizeof(wchar_t)];
-    } u;
-    unsigned   i;
+    wchar_t    wc = L'\0';
+    char       c;
     int        sc;
     __ungetc_t unget;
 
@@ -51,14 +50,43 @@ __STDIO_UNLOCKED(getwc)(FILE *stream)
     if ((unget = __atomic_exchange_ungetc(&stream->unget, 0)) != 0)
         return (wint_t)(unget - 1);
 
-    for (i = 0; i < sizeof(wchar_t); i++) {
-        sc = stream->get(stream);
-        if (sc < 0)
-            return WEOF;
-        u.c[i] = (char)sc;
+    /* A string (swscanf) holds wide characters as they are */
+    if (stream->get == __file_wstr_get) {
+        char raw[sizeof(wchar_t)];
+        for (unsigned i = 0; i < sizeof(wchar_t); i++) {
+            sc = stream->get(stream);
+            if (sc < 0)
+                return WEOF;
+            raw[i] = (char)sc;
+        }
+        memcpy(&wc, raw, sizeof(wchar_t));
+        return (wint_t)wc;
     }
 
-    return (wint_t)u.wc;
+    /* A file holds multibyte characters, in the locale's encoding */
+    mbstate_t ps = { 0 };
+    int       len;
+    bool      first = true;
+    do {
+        sc = stream->get(stream);
+        if (sc < 0) {
+            /* if != _FDEV_ERR, assume it's _FDEV_EOF */
+            stream->flags |= (sc == _FDEV_ERR) ? __SERR : __SEOF;
+            if (first || sc == _FDEV_ERR)
+                return WEOF;
+            goto invalid; /* the file ends inside a character */
+        }
+        first = false;
+        c = (char)sc;
+        len = __MBTOWC(&wc, &c, 1, &ps);
+    } while (len == -2); /* not complete yet */
+    if (len >= 0)
+        return (wint_t)wc;
+
+invalid:
+    stream->flags |= __SERR;
+    errno = EILSEQ;
+    return WEOF;
 }
 
 #ifdef __STDIO_LOCKING
