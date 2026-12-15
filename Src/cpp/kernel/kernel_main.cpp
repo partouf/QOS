@@ -12,6 +12,7 @@
 #include "qos/cpuid.h"
 #include "qos/kernel/clock.h"
 #include "qos/kernel/cpu.h"
+#include "qos/kernel/fpu.h"
 #include "qos/kernel/divide.h"
 #include "qos/kernel/debug.h"
 #include "qos/kernel/modules.h"
@@ -359,6 +360,7 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	qos::gdt::prepare(qos::cpu::get(0).gdt);
 	qos::gdt::load(qos::cpu::get(0).gdt);
 	qos::idt::init();
+	qos::fpu::init();
 	qos::pic::init();	// IRQs to 0x20-0x2F, all masked (Docs/APIC.md, milestone 2)
 	qos::irq::init();
 	qos::syscall::init();

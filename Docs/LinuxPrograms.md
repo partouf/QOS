@@ -2,7 +2,7 @@
 
 `bin/linux FILE [ARGUMENT...]` runs a 32-bit x86 Linux program. So far: static
 programs at a fixed address that need no C library (`Src/user/linux/tests/`).
-A static glibc program gets as far as its first SSE instruction.
+A static glibc program gets as far as `mprotect`.
 
 `linux` is an ordinary QOS program (`Src/user/linux/`), and the Linux program
 runs inside it, in its address space, with its rights. Nothing protects the
@@ -57,7 +57,7 @@ program mapped itself, and not once it has threads (no TLB shootdown).
 
 ## Not there yet
 
-- SSE, which glibc uses when the processor has it (`CR4.OSFXSR` is off).
+- `mprotect`, `writev` and the other calls a C library makes before `main`.
 - Position-independent programs, shared libraries, threads, signals, `fork`.
 
 ## Testing

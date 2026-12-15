@@ -121,8 +121,9 @@ Each ends in something visible and leaves the system working.
    callee-saved registers on the stack, ESP saved) goes through the
    scheduler, round robin; per task it saves and restores CR3,
    `usermode::swap_return` (where `EXIT` returns), `program::swap_running`
-   (`program::current`), `TSS.esp0` and the x87 state (`fnsave`/`frstor`;
-   SSE is off, `CR4.OSFXSR` 0; a new task starts with `fninit`). A task
+   (`program::current`), `TSS.esp0` and the x87 and SSE
+   registers (`qos::fpu`, `qos/kernel/fpu.h`: `fxsave`/`fxrstor`; a program or
+   thread starts with clean ones, `usermode::run`). A task
    whose program ended is marked ended by the scheduler, once it has left
    the task's stack. The system call `YIELD` (`syscall::FIRST` + 13) gives the core to the
    next ready task, and returns at once on a core that isn't shared or

@@ -12,7 +12,7 @@
 // EFLAGS, CR3 (its program's address space), where EXIT returns to
 // (usermode), the running program (program::current) and thread
 // (threads::current_id), its GS with its base (usermode::thread_data) and the
-// x87 state.
+// x87 and SSE registers (qos::fpu).
 #include "qos/qos.h"
 #include "qos/kernel/cpu.h"
 
@@ -21,7 +21,6 @@
 namespace qos::tasks {
 
 constexpr std::uint32_t MAX_TASKS = 32;	// per shared core (programs and threads)
-constexpr std::uint32_t X87_STATE_BYTES = 108;	// what fnsave saves of a task's (or thread's) x87 state
 
 // Memory for the tasks of a core about to be shared (cpu::share); false if
 // there is none

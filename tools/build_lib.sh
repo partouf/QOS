@@ -280,6 +280,13 @@ sectors() {
 build_kernel() {
 	$NASM $INC Src/Root/ap_start.asm -o Output/ap_start.bin	# embedded by qkernel.asm
 	link_program qkernel Src/Root/qkernel.asm Src/Root/qkernel.ld Src/cpp/common Src/cpp/kernel
+	# the x87's and SSE's registers are the running program's: only qos::fpu,
+	# which saves them, may touch them (a 64-bit atomic does: qos/kernel/atomic64.h)
+	awk '/^[0-9a-f]+ </ { in_fpu = /<qos::fpu::/ } !in_fpu' Output/qkernel.lst > Output/qkernel_rest.lst
+	if has_floating_point qkernel_rest; then
+		echo "error: QKernel uses floating point or SSE outside qos::fpu (Output/qkernel_rest.lst)" >&2
+		exit 1
+	fi
 	kernel_objs=$objs
 	for kernel_module in $KERNEL_MODULES; do
 		# shellcheck disable=SC2086
@@ -547,7 +554,7 @@ PROGRAMS="ls motd echo lsmod cat lsacpi lspci ifconfig logger nettermd partition
 # tools/make_test_disk.sh puts them into test/ on the FAT32 data partition
 # of a test disk (Output/test.img), where programs find them as
 # data/test/NAME. To add one: its name here, then ./build.sh NAME.
-TEST_PROGRAMS="hello evtest fstest heaptest fattest stdiotest rlimtest tcptest socktest perftest yieldtest keytest jsontest exctest tracetest tmptest proctest devtest ssltest runtest grouptest envtest primes udpsend udpecho dnstest threadtest gstest pthreadtest cctest typing"
+TEST_PROGRAMS="hello evtest fstest heaptest fattest stdiotest rlimtest tcptest socktest perftest yieldtest keytest jsontest exctest tracetest tmptest proctest devtest ssltest runtest grouptest envtest primes udpsend udpecho dnstest threadtest gstest fputest pthreadtest cctest typing"
 # The programs of PROGRAMS in sbin/, out of sh's PATH (/bin): the daemons,
 # started at boot (mods/startup), and ntpdate (setting the clock needs
 # group 2 or lower: run it from probed)

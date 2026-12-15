@@ -1,6 +1,7 @@
 // Which processor runs this code (see qos/kernel/cpu.h, Docs/SMP.md)
 #include "qos/kernel/cpu.h"
 #include "qos/kernel/apic.h"
+#include "qos/kernel/atomic64.h"
 #include "qos/kernel/heap.h"
 #include "qos/kernel/screen.h"
 #include "qos/kernel/tasks.h"
@@ -285,14 +286,13 @@ QOS_CALL void halt()
 	asm volatile("sti; hlt; cli" : : : "memory");
 	auto *self = current();
 	if (self != nullptr) {
-		const std::atomic_ref<std::uint64_t> halted{self->halted_cycles};
-		halted.store(halted.load(std::memory_order_relaxed) + (read_tsc() - start), std::memory_order_relaxed);
+		atomic64::store(self->halted_cycles, atomic64::load(self->halted_cycles) + (read_tsc() - start));
 	}
 }
 
 QOS_CALL std::uint64_t halted_cycles(const std::uint32_t cpu)
 {
-	return cpu < used ? std::atomic_ref<std::uint64_t>{cpus[cpu]->halted_cycles}.load(std::memory_order_relaxed) : 0;
+	return cpu < used ? atomic64::load(cpus[cpu]->halted_cycles) : 0;
 }
 
 QOS_CALL bool is_shared(const std::uint32_t cpu)

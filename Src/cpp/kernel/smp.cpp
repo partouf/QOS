@@ -3,6 +3,7 @@
 #include "qos/kernel/acpi.h"
 #include "qos/kernel/apic.h"
 #include "qos/kernel/cpu.h"
+#include "qos/kernel/fpu.h"
 #include "qos/kernel/gdt.h"
 #include "qos/kernel/paging.h"
 #include "qos/kernel/screen.h"
@@ -81,6 +82,7 @@ ApStartBlock &block()
 	auto &entry = cpu::get(number);
 	gdt::load(entry.gdt);	// until here the boot processor's
 	apic::enable();
+	fpu::init();
 	if (cpu::current() != &entry) {
 		entry.state = cpu::State::WRONG_ENTRY;
 		for (;;) {

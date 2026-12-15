@@ -1,4 +1,5 @@
 // Time: a monotonic clock and UTC (see qos/kernel/clock.h)
+#include "qos/kernel/atomic64.h"
 #include "qos/kernel/clock.h"
 #include "qos/kernel/apic.h"
 #include "qos/kernel/divide.h"
@@ -30,7 +31,7 @@ std::uint32_t measured_khz;
 // below 2^32 (shift as large as allows that, at most 32)
 std::uint32_t multiplier;
 std::uint32_t shift;
-std::int64_t utc_at_start;	// nanoseconds since 1970 when monotonic() was 0 (set_utc changes it: only atomically)
+std::uint64_t utc_at_start;	// a std::int64_t: nanoseconds since 1970 when monotonic() was 0 (set_utc changes it: only atomically)
 bool utc_from_rtc;
 bool invariant_tsc;
 
@@ -156,7 +157,7 @@ QOS_CALL void init()
 
 	vga_print("time: "sv);
 	if (utc_from_rtc) {
-		print_utc(utc_at_start);
+		print_utc(static_cast<std::int64_t>(utc_at_start));
 		vga_print(now.century_from_acpi ? " (RTC)"sv : " (RTC, century 20 assumed)"sv);
 	} else {
 		vga_print("no RTC, starts at 1970"sv);
@@ -189,7 +190,7 @@ QOS_CALL std::int64_t monotonic()
 
 QOS_CALL std::int64_t utc()
 {
-	return __atomic_load_n(&utc_at_start, __ATOMIC_ACQUIRE) + monotonic();
+	return static_cast<std::int64_t>(atomic64::load(utc_at_start)) + monotonic();
 }
 
 QOS_CALL bool set_utc(const std::int64_t utc_time)
@@ -197,7 +198,7 @@ QOS_CALL bool set_utc(const std::int64_t utc_time)
 	if (utc_time < 0) {
 		return false;
 	}
-	__atomic_store_n(&utc_at_start, utc_time - monotonic(), __ATOMIC_RELEASE);
+	atomic64::store(utc_at_start, static_cast<std::uint64_t>(utc_time - monotonic()));
 	utc_from_rtc = true;
 	std::uint32_t nanoseconds;
 	const auto seconds = divide::u64_by_u32(static_cast<std::uint64_t>(utc_time), NANOSECONDS_PER_SECOND, nanoseconds);

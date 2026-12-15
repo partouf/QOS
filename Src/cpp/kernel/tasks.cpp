@@ -2,6 +2,7 @@
 #include "qos/kernel/tasks.h"
 #include "qos/kernel/apic.h"
 #include "qos/kernel/clock.h"
+#include "qos/kernel/fpu.h"
 #include "qos/kernel/gdt.h"
 #include "qos/kernel/heap.h"
 #include "qos/kernel/program.h"
@@ -41,10 +42,10 @@ struct Task {
 	program::Program *program;	// program::current while it runs
 	usermode::ThreadData thread_data;	// its GS
 	threads::Thread *thread;	// threads::current_id's while it runs (nullptr: a program's first thread)
-	bool has_x87_state;	// x87 saved (else fninit when it starts)
 	bool finished;		// its function returned (set on its own stack, read by the scheduler)
 	bool rested;		// it came back through rest(): it waits for something
-	std::uint8_t x87[X87_STATE_BYTES];
+	bool has_floating_point;	// floating_point saved (else it hasn't run yet: usermode::run starts it with clean ones)
+	fpu::State floating_point;
 };
 
 } // namespace qos::tasks::detail
@@ -145,10 +146,8 @@ void run_task(SharedCore &core, cpu::Cpu &self, const std::uint32_t index)
 	program::swap_running(task.program);
 	threads::swap_running(task.thread);
 	usermode::set_thread_data(task.thread_data);
-	if (task.has_x87_state) {
-		asm volatile("frstor %0" : : "m"(task.x87));
-	} else {
-		asm volatile("fninit");
+	if (task.has_floating_point) {
+		fpu::restore(task.floating_point);
 	}
 	switch_stack(&core.scheduler_esp, task.esp);
 	core.current = NONE;
@@ -169,8 +168,8 @@ void switch_out(SharedCore &core)
 	task.program = program::swap_running(nullptr);
 	task.thread = threads::swap_running(nullptr);
 	task.thread_data = usermode::thread_data();
-	asm volatile("fnsave %0" : "=m"(task.x87));
-	task.has_x87_state = true;
+	fpu::save(task.floating_point);
+	task.has_floating_point = true;
 	switch_stack(&task.esp, core.scheduler_esp);
 }
 
@@ -296,7 +295,7 @@ QOS_CALL bool add(cpu::Cpu &target, const cpu::WorkFunction function, void *argu
 		task->program = nullptr;
 		task->thread = nullptr;
 		task->thread_data = usermode::NO_THREAD_DATA;
-		task->has_x87_state = false;
+		task->has_floating_point = false;
 		task->finished = false;
 		task->rested = false;
 		state_of(*task).store(TaskState::READY, std::memory_order_release);

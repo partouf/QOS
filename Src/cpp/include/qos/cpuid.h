@@ -24,6 +24,8 @@ constexpr std::uint32_t EDX_APIC = 1u << 9;
 constexpr std::uint32_t EDX_PGE = 1u << 13;	// global pages
 constexpr std::uint32_t EDX_PAT = 1u << 16;
 constexpr std::uint32_t EDX_PSE36 = 1u << 17;
+constexpr std::uint32_t EDX_FXSR = 1u << 24;	// fxsave, fxrstor
+constexpr std::uint32_t EDX_SSE = 1u << 25;
 
 // Leaf 1, ECX
 constexpr std::uint32_t ECX_X2APIC = 1u << 21;		// the local APIC through MSRs
