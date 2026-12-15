@@ -10,6 +10,9 @@ namespace linux_layer::memory {
 std::int32_t map(std::uint32_t length, std::uint32_t protection, std::uint32_t flags, std::uint32_t descriptor);
 std::int32_t unmap(std::uintptr_t address, std::uint32_t length);
 
+// All of it, for the next program (exec)
+void unmap_all();
+
 // mprotect, of the program's own segments only (elf_file.cpp mapped them):
 // QKernel refuses all other pages, this program's too
 std::int32_t protect(std::uintptr_t address, std::uint32_t length, std::uint32_t protection);

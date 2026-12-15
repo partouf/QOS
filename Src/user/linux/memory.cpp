@@ -5,8 +5,41 @@
 #include "qos/runtime/pages.h"
 #include "qos/runtime/system_call.h"
 
+#include <algorithm>
 #include <cerrno>
 #include <sys/mman.h>
+#include <utility>
+#include <vector>
+
+namespace linux_layer::memory::detail {
+
+struct Range {
+	std::uintptr_t start;
+	std::uintptr_t end;
+};
+std::vector<Range> maps;	// what map() gave and unmap() didn't take back
+
+constexpr std::uintptr_t whole_pages(const std::uintptr_t length)
+{
+	return (length + qos::runtime::PAGE_SIZE - 1) & ~(qos::runtime::PAGE_SIZE - 1);
+}
+
+// [start, end) out of the list: what is left of a range on either side stays
+void forget(const std::uintptr_t start, const std::uintptr_t end)
+{
+	std::vector<Range> left;
+	for (const auto &range : maps) {
+		if (range.start < std::min(start, range.end)) {
+			left.push_back({range.start, std::min(start, range.end)});
+		}
+		if (std::max(end, range.start) < range.end) {
+			left.push_back({std::max(end, range.start), range.end});
+		}
+	}
+	maps = std::move(left);
+}
+
+} // namespace linux_layer::memory::detail
 
 namespace linux_layer::memory {
 
@@ -18,13 +51,29 @@ std::int32_t map(const std::uint32_t length, const std::uint32_t protection, con
 	}
 	// Linux's flags have the values of QOS's C library
 	void *memory = mmap(nullptr, length, static_cast<int>(protection), static_cast<int>(flags), static_cast<int>(descriptor), 0);
-	return memory == MAP_FAILED ? -translation::linux_error(errno)
-		: static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(memory));
+	if (memory == MAP_FAILED) {
+		return -translation::linux_error(errno);
+	}
+	const auto address = reinterpret_cast<std::uintptr_t>(memory);
+	detail::maps.push_back({address, address + detail::whole_pages(length)});
+	return static_cast<std::int32_t>(address);
 }
 
 std::int32_t unmap(const std::uintptr_t address, const std::uint32_t length)
 {
-	return translation::result_of(munmap(reinterpret_cast<void *>(address), length));
+	const auto result = translation::result_of(munmap(reinterpret_cast<void *>(address), length));
+	if (result == 0) {
+		detail::forget(address, address + detail::whole_pages(length));
+	}
+	return result;
+}
+
+void unmap_all()
+{
+	for (const auto &range : detail::maps) {
+		munmap(reinterpret_cast<void *>(range.start), range.end - range.start);
+	}
+	detail::maps.clear();
 }
 
 std::int32_t protect(const std::uintptr_t address, const std::uint32_t length, const std::uint32_t protection)

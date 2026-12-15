@@ -1,9 +1,13 @@
-// A static Linux program's file, loaded at the addresses it asks for
+// A static Linux program's file, loaded at the addresses it asks for: at the
+// start, and again by exec, over the program before
 #pragma once
 
 #include <cstdint>
+#include <cstdio>
 #include <expected>
+#include <memory>
 #include <string_view>
+#include <vector>
 
 namespace linux_layer::elf_file {
 
@@ -12,13 +16,39 @@ struct Image {
 	std::uintptr_t entry;
 	std::uintptr_t program_headers;	// where they are in memory, 0 if no segment holds them
 	std::uint32_t program_header_count;
-	std::uintptr_t end;		// behind its last segment (its brk starts there)
 };
 
-constexpr std::string_view NO_FILE = "no such file";
+struct ProgramHeader {
+	std::uint32_t type;
+	std::uint32_t offset;
+	std::uint32_t address;
+	std::uint32_t physical;
+	std::uint32_t file_size;
+	std::uint32_t memory_size;
+	std::uint32_t flags;
+	std::uint32_t alignment;
+};
+static_assert(sizeof(ProgramHeader) == 32);
 
-// Load path's segments into pages of their own (qos/runtime/pages.h), each
-// with the protection it asks for; else why not
-std::expected<Image, std::string_view> load(const char *path);
+struct Close {
+	void operator()(std::FILE *file) const { std::fclose(file); }
+};
+
+// A program's file, open and checked: nothing of it is in memory yet
+struct Program {
+	std::unique_ptr<std::FILE, Close> file;
+	std::uint32_t entry;
+	std::uint32_t headers_offset;
+	std::vector<ProgramHeader> headers;
+	bool is_qos;	// it has QOS's note (qos/abi/program_note.h): not one to load here
+};
+
+// Open and check the file at path; else why it can't be run
+std::expected<Program, std::string_view> open(const char *path);
+
+// Its segments into pages of their own (qos/runtime/pages.h), each with the
+// protection it asks for, after clearing those of the program before; else
+// what went wrong, and then neither is there
+std::expected<Image, std::string_view> place(Program &program);
 
 } // namespace linux_layer::elf_file

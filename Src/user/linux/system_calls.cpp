@@ -3,6 +3,7 @@
 // is ENOSYS, and reported once.
 #include "system_calls.h"
 #include "directories.h"
+#include "execution.h"
 #include "files.h"
 #include "memory.h"
 #include "process.h"
@@ -61,6 +62,7 @@ enum Number : std::uint32_t {
 	OPEN = 5,
 	CLOSE = 6,
 	UNLINK = 10,
+	EXECVE = 11,
 	CHDIR = 12,
 	CHMOD = 15,
 	LSEEK = 19,
@@ -184,6 +186,8 @@ extern "C" [[gnu::used]] std::int32_t linux_system_call(const linux_layer::syste
 	case calls::EXIT:
 	case calls::EXIT_GROUP:
 		qos::runtime::exit(a & 0xFF);
+	case calls::EXECVE:
+		return linux_layer::execution::run(to<const char>(a), to<const char *const>(b), to<const char *const>(c));
 
 	case calls::READ: return files::read_from(a, to<void>(b), c);
 	case calls::WRITE: return result_of(write(static_cast<int>(a), to<const void>(b), c));
@@ -229,8 +233,8 @@ extern "C" [[gnu::used]] std::int32_t linux_system_call(const linux_layer::syste
 	case calls::FSYNC: return result_of(fsync(static_cast<int>(a)));
 	case calls::FCNTL64: return files::control(a, b, c);
 	case calls::DUP: return files::duplicate(a);
-	case calls::DUP2: return files::duplicate_to(a, b);
-	case calls::DUP3: return a != b ? files::duplicate_to(a, b) : -EINVAL;
+	case calls::DUP2: return files::duplicate_to(a, b, false);
+	case calls::DUP3: return a != b ? files::duplicate_to(a, b, c != 0) : -EINVAL;	// its only flag: O_CLOEXEC
 	case calls::UMASK: return static_cast<std::int32_t>(umask(a));
 	case calls::SENDFILE64: return -EINVAL;	// not for these files: programs then read and write
 	case calls::IOCTL: return files::device_control(a, b, to<void>(c));

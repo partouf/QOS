@@ -4,21 +4,35 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 
 namespace linux_layer::files {
 
-// Before the program starts: its path, which /proc/self/exe names (not
-// bin/linux), and its working directory, the one this program has now. From
-// then on that is the Linux program's own, as on Linux: QOS's is shared by
-// the programs of an environment group (qos/modules/userenv.h), and its
-// chdir mustn't move those.
-void set_program(const char *path);
+// Before the first program starts: its working directory is the one this
+// program has now. From then on that is the Linux program's own, as on
+// Linux: QOS's is shared by the programs of an environment group
+// (qos/modules/userenv.h), and its chdir mustn't move those.
+void take_working_directory();
+const std::string &working_directory();
+
+// Where path is, for a program with that working directory (absolute)
+std::string place_of(const char *path);
+
+// The program's own path (absolute), which /proc/self/exe names (not bin/linux)
+void set_program(const std::string &path);
+
+// What exec closes: the descriptors opened or marked so (O_CLOEXEC, FD_CLOEXEC)
+void close_for_exec();
+
+// The path of the file that descriptor leads to; empty if it isn't one
+// opened here (a standard stream as this program got it)
+std::string path_behind(int descriptor);
 
 std::int32_t open_at(std::uint32_t directory, const char *path, std::uint32_t flags, std::uint32_t mode);
 std::int32_t read_from(std::uint32_t descriptor, void *into, std::uint32_t size);
 std::int32_t close_one(std::uint32_t descriptor);
 std::int32_t duplicate(std::uint32_t descriptor);	// dup
-std::int32_t duplicate_to(std::uint32_t descriptor, std::uint32_t target);	// dup2
+std::int32_t duplicate_to(std::uint32_t descriptor, std::uint32_t target, bool closes_on_exec);	// dup2, dup3
 std::int32_t seek(std::uint32_t descriptor, std::int32_t offset, std::uint32_t whence);
 std::int32_t seek_far(std::uint32_t descriptor, std::uint32_t offset_high, std::uint32_t offset_low, std::int64_t *result,
 	std::uint32_t whence);	// _llseek

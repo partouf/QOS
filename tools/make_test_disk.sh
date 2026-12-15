@@ -64,8 +64,10 @@ for linux_test in sysinfo int80; do
 		-o "Output/linux_$linux_test" "Src/user/linux/tests/$linux_test.c"
 	mcopy -o -i "$TEST_DISK@@$DATA" "Output/linux_$linux_test" "::/test/linux_$linux_test"
 done
-"${CXX%g++}gcc" -m32 -O1 -static -o Output/linux_glibc Src/user/linux/tests/glibc.c
-mcopy -o -i "$TEST_DISK@@$DATA" Output/linux_glibc ::/test/linux_glibc
+for linux_test in glibc exec; do	# with glibc
+	"${CXX%g++}gcc" -m32 -O1 -static -w -o "Output/linux_$linux_test" "Src/user/linux/tests/$linux_test.c"
+	mcopy -o -i "$TEST_DISK@@$DATA" "Output/linux_$linux_test" "::/test/linux_$linux_test"
+done
 "${CXX%g++}gcc" -m32 -O1 -static -w -o Output/linux_duptest Src/user/duptest/duptest.c
 mcopy -o -i "$TEST_DISK@@$DATA" Output/linux_duptest ::/test/linux_dup
 python3 -I tools/fat_mark_executable.py "$TEST_DISK@@$DATA" test

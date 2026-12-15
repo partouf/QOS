@@ -57,8 +57,18 @@ std::uint64_t inode_of(const char *path)
 struct Opened {
 	int descriptor;
 	std::uint64_t inode;
+	std::string path;	// empty: unknown
 };
 std::vector<Opened> opened;
+std::vector<int> closed_by_exec;	// libposix doesn't keep the mark: a QOS program starts no other in its place
+
+void mark(const int descriptor, const bool closes_on_exec)
+{
+	std::erase(closed_by_exec, descriptor);
+	if (closes_on_exec) {
+		closed_by_exec.push_back(descriptor);
+	}
+}
 
 std::uint64_t inode_of(const int descriptor)
 {
@@ -71,14 +81,17 @@ void forget(const int descriptor)
 {
 	directories::forget(descriptor);
 	std::erase_if(opened, [descriptor](const Opened &file) { return file.descriptor == descriptor; });
+	mark(descriptor, false);
 }
 
 // What is kept of descriptor, for its new copy too (-1: there is none);
 // the copy, or minus the error
-std::int32_t copied(const int descriptor, const int copy)
+std::int32_t copied(const int descriptor, const int copy, const bool closes_on_exec = false)
 {
 	if (copy != -1) {
-		opened.push_back({copy, inode_of(descriptor)});
+		const auto found = std::ranges::find(opened, descriptor, &Opened::descriptor);
+		opened.push_back({copy, inode_of(descriptor), found != opened.end() ? std::string{found->path} : std::string{}});
+		mark(copy, closes_on_exec);
 		directories::copy(descriptor, copy);
 	}
 	return translation::result_of(copy);
@@ -100,11 +113,30 @@ constexpr std::uint32_t LINE_AT_A_TIME_WITH_ECHO = 0x1 | 0x2 | 0x8;	// ISIG, ICA
 
 namespace linux_layer::files {
 
-void set_program(const char *path)
+void take_working_directory()
 {
 	const std::unique_ptr<char, decltype(&std::free)> directory{getcwd(nullptr, 0), &std::free};
 	detail::working = directory != nullptr ? directory.get() : "/";
-	detail::program = detail::place_of(detail::WORKING_DIRECTORY, path);
+}
+
+const std::string &working_directory() { return detail::working; }
+
+std::string place_of(const char *path) { return detail::place_of(detail::WORKING_DIRECTORY, path); }
+
+void set_program(const std::string &path) { detail::program = path; }
+
+void close_for_exec()
+{
+	const auto marked = detail::closed_by_exec;	// a copy: closing changes it
+	for (const int descriptor : marked) {
+		close_one(static_cast<std::uint32_t>(descriptor));
+	}
+}
+
+std::string path_behind(const int descriptor)
+{
+	const auto found = std::ranges::find(detail::opened, descriptor, &detail::Opened::descriptor);
+	return found != detail::opened.end() ? found->path : std::string{};
 }
 
 std::int32_t open_at(const std::uint32_t directory, const char *path, const std::uint32_t flags, const std::uint32_t mode)
@@ -114,13 +146,18 @@ std::int32_t open_at(const std::uint32_t directory, const char *path, const std:
 	if ((own_flags & O_DIRECTORY) == 0) {
 		const int descriptor = openat(translation::directory(directory), place.c_str(), own_flags, static_cast<int>(mode));
 		if (descriptor != -1) {
-			detail::opened.push_back({descriptor, detail::inode_of(place.c_str())});
+			detail::opened.push_back({descriptor, detail::inode_of(place.c_str()), place});
+			detail::mark(descriptor, (own_flags & O_CLOEXEC) != 0);
 		}
 		if (descriptor != -1 || errno != EISDIR) {
 			return translation::result_of(descriptor);
 		}
 	}
-	return directories::open(place.c_str(), own_flags);
+	const auto descriptor = directories::open(place.c_str(), own_flags);
+	if (descriptor >= 0) {
+		detail::mark(descriptor, (own_flags & O_CLOEXEC) != 0);
+	}
+	return descriptor;
 }
 
 std::int32_t read_from(const std::uint32_t descriptor, void *into, const std::uint32_t size)
@@ -140,13 +177,13 @@ std::int32_t duplicate(const std::uint32_t descriptor)
 	return detail::copied(static_cast<int>(descriptor), dup(static_cast<int>(descriptor)));
 }
 
-std::int32_t duplicate_to(const std::uint32_t descriptor, const std::uint32_t target)
+std::int32_t duplicate_to(const std::uint32_t descriptor, const std::uint32_t target, const bool closes_on_exec)
 {
 	const int copy = dup2(static_cast<int>(descriptor), static_cast<int>(target));
 	if (copy != -1 && descriptor != target) {
 		detail::forget(copy);	// what it led to before
 	}
-	return descriptor == target ? translation::result_of(copy) : detail::copied(static_cast<int>(descriptor), copy);
+	return descriptor == target ? translation::result_of(copy) : detail::copied(static_cast<int>(descriptor), copy, closes_on_exec);
 }
 
 std::int32_t seek(const std::uint32_t descriptor, const std::int32_t offset, const std::uint32_t whence)
@@ -234,14 +271,21 @@ std::int32_t control(const std::uint32_t descriptor, const std::uint32_t command
 	const int own = static_cast<int>(descriptor);
 	switch (command) {	// Linux's numbers
 	case 0: return detail::copied(own, fcntl(own, F_DUPFD, argument));
-	case 1: return translation::result_of(fcntl(own, F_GETFD));
-	case 2: return translation::result_of(fcntl(own, F_SETFD, argument));
+	case 1:
+		return fcntl(own, F_GETFD) == -1 ? translation::result_of(-1)
+			: std::ranges::contains(detail::closed_by_exec, own) ? FD_CLOEXEC : 0;
+	case 2:
+		if (fcntl(own, F_SETFD, argument) == -1) {
+			return translation::result_of(-1);
+		}
+		detail::mark(own, (argument & FD_CLOEXEC) != 0);
+		return 0;
 	case 3: {
 		const int flags = fcntl(own, F_GETFL);
 		return flags == -1 ? translation::result_of(-1) : static_cast<std::int32_t>(translation::linux_open_flags(flags));
 	}
 	case 4: return translation::result_of(fcntl(own, F_SETFL, translation::open_flags(argument)));
-	case 1030: return detail::copied(own, fcntl(own, F_DUPFD_CLOEXEC, argument));
+	case 1030: return detail::copied(own, fcntl(own, F_DUPFD_CLOEXEC, argument), true);
 	default: return -EINVAL;
 	}
 }
@@ -252,8 +296,10 @@ std::int32_t make_pipe(std::int32_t *ends, const std::uint32_t flags)
 	if (pipe2(own, translation::open_flags(flags)) != 0) {
 		return -translation::linux_error(errno);
 	}
-	ends[0] = own[0];
-	ends[1] = own[1];
+	for (int i = 0; i < 2; ++i) {
+		ends[i] = own[i];
+		detail::mark(own[i], (translation::open_flags(flags) & O_CLOEXEC) != 0);
+	}
 	return 0;
 }
 

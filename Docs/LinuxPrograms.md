@@ -71,11 +71,38 @@ memory is: `EACCES`. `data/test/pagestest` tests what is refused.
 (0) doesn't move. POSIX dropped it in 2001; glibc still tries it first and then
 uses `mmap` (checked on Linux with `strace -e inject=brk:retval=0`).
 
+## exec
+
+`execve` (`execution.cpp`) puts another program in the place of the running
+one, with the same number, working directory and open files, except those
+marked close-on-exec (libposix doesn't keep that mark, `files.cpp` does). The
+file is opened and checked first; if it can't be run, nothing has changed and
+the program gets the error. Nothing in QKernel is needed for it:
+
+- **A static Linux program** comes into the same pages: what the program before
+  had is cleared and, where the new one has segments, used again. QOS has no
+  call to give pages back, so if it is smaller the rest stays mapped, empty and
+  read only: never more than the largest needed. `mmap`'s memory is given back,
+  the stack starts from the same place again, and `GS`, the x87 and `MXCSR` are
+  as at a start.
+- **A script** (`#!INTERPRETER [ARGUMENT]`) is its interpreter with the path.
+- **A QOS program** can't take `bin/linux`'s place: it is started with `RUN`,
+  waited for, and its exit code passed on. It has another number, and gets the
+  arguments, the working directory (QOS's shared one, set back afterwards) and
+  the files that 0 to 2 lead to, by name, written at their ends; not the
+  environment or other open files. A file in `/tmp` or `/dev` can't be passed
+  on: those are each program's own.
+
+`bin/linux` itself lives on through it: what a program broke in its memory is
+still broken for the next. Whether a file is marked executable isn't checked
+(files copied onto a FAT volume elsewhere have no mark).
+
 ## The parts
 
 | File | What |
 |---|---|
-| `elf_file.cpp` | the segments into pages at their own addresses, with their protection |
+| `execution.cpp` | running a file, at the start and by `exec` |
+| `elf_file.cpp` | checking the file; the segments into pages at their own addresses, with their protection |
 | `initial_stack.cpp` | the stack as Linux's `execve` makes it, and the jump |
 | `system_calls.cpp` | the entry and the calls |
 
@@ -87,7 +114,8 @@ program mapped itself, and not once it has threads (no TLB shootdown).
 
 ## Not there yet
 
-- Other programs: `fork`, `exec` (a shell's own tools work, also with `>`).
+- `fork`: a shell runs its own tools, also with `>`, and can `exec`, but not run
+  a program and go on.
 - Removing a directory (the module `fs` can't).
 - Sockets (`socketcall`), `/proc/meminfo` and the like, files in memory
   (`mmap2` of a file).
@@ -95,14 +123,15 @@ program mapped itself, and not once it has threads (no TLB shootdown).
 
 ## Testing
 
-`tools/make_test_disk.sh` builds three programs with this machine's compiler and
+`tools/make_test_disk.sh` builds these programs with this machine's compiler and
 puts them on the test disk: `linux /data/test/linux_sysinfo a b` (every call
 through `AT_SYSINFO`) and `linux /data/test/linux_int80` (every call an
 `INT 0x80`; also `brk` and `mmap2`). Both check what they do and exit with 42.
 `linux_glibc` is a static glibc program that checks files, errors, time,
-random bytes and limits through the C library. The same files run on Linux
+random bytes and limits through the C library. `linux_exec` replaces itself with `execve` 33
+times and checks what stays and what doesn't. The same files run on Linux
 itself: `Output/linux_sysinfo a b`, `Output/linux_int80`,
-`Output/linux_glibc`.
+`Output/linux_glibc`, `Output/linux_exec`.
 
 A program made by others: Ubuntu's 32-bit BusyBox (`apt-get download
 busybox-static:i386`, unpacked with `dpkg-deb -x`, 272 tools in one static

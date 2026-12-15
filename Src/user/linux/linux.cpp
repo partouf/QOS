@@ -4,13 +4,18 @@
 // with the address of the entry point for its system calls
 // (system_calls.h), and takes over: its exit is this program's. Exits with
 // 126 if FILE can't be run, 127 if there is no such file.
-#include "elf_file.h"
+#include "execution.h"
 #include "files.h"
-#include "initial_stack.h"
 
 #include "qos/runtime/print.h"
 #include "qos/runtime/program.h"
 #include "qos/runtime/stream.h"
+
+#include <cerrno>
+#include <string>
+#include <vector>
+
+extern "C" char **environ;	// the C library's
 
 int main(int argc, char **argv)
 {
@@ -19,11 +24,19 @@ int main(int argc, char **argv)
 		qos::runtime::println(qos::runtime::stream::err(), "usage: linux FILE [ARGUMENT...]");
 		return 2;
 	}
-	const auto image = linux_layer::elf_file::load(argv[1]);
-	if (!image) {
-		qos::runtime::println(qos::runtime::stream::err(), "linux: {}: {}", argv[1], image.error());
-		return image.error() == linux_layer::elf_file::NO_FILE ? 127 : 126;
+	std::vector<std::string> environment;
+	for (char **variable = environ; variable != nullptr && *variable != nullptr; ++variable) {
+		environment.emplace_back(*variable);
 	}
-	linux_layer::files::set_program(argv[1]);
-	linux_layer::initial_stack::enter(*image, {argv + 1, static_cast<std::size_t>(argc - 1)});
+	linux_layer::files::take_working_directory();
+	const auto error = linux_layer::execution::run(linux_layer::files::place_of(argv[1]), {argv + 1, argv + argc}, environment);
+	// it doesn't come back, unless the file can't be run
+	if (error == -ENOENT) {
+		qos::runtime::println(qos::runtime::stream::err(), "linux: {}: no such file", argv[1]);
+		return 127;
+	}
+	if (error != -EINVAL) {	// that one is reported already
+		qos::runtime::println(qos::runtime::stream::err(), "linux: {}: can't be run (error {})", argv[1], -error);
+	}
+	return 126;
 }
