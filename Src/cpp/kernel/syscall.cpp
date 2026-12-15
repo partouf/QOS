@@ -329,6 +329,31 @@ std::uint32_t debug_print(const std::uint32_t pointer, const std::uint32_t lengt
 	return length;
 }
 
+std::uint32_t linux_entry_call(const std::uint32_t address)
+{
+	auto *program = qos::program::caller();
+	if (program == nullptr) {
+		return qos::syscall::ERROR;
+	}
+	program->linux_entry = address;
+	return 0;
+}
+
+// A Linux system call of a program with a LINUX_ENTRY: ring 3 goes on
+// there, as after a CALL. False if it isn't one, or its stack has no room.
+bool pass_to_linux_entry(qos::syscall::Frame &frame)
+{
+	const auto *program = qos::program::current();
+	if (frame.eax >= qos::syscall::FIRST || program == nullptr || program->linux_entry == 0
+		|| !qos::paging::user_writable(frame.user_esp - sizeof(frame.eip), sizeof(frame.eip))) {
+		return false;
+	}
+	frame.user_esp -= sizeof(frame.eip);
+	memcpy(reinterpret_cast<void *>(frame.user_esp), &frame.eip, sizeof(frame.eip));
+	frame.eip = program->linux_entry;	// no such code there: the program faults, not QKernel
+	return true;
+}
+
 } // namespace qos::syscall::detail
 
 using namespace qos::syscall::detail;
@@ -343,7 +368,7 @@ QOS_CALL void init()
 QOS_CALL bool stays_on_caller(const std::uint32_t number)
 {
 	return number == EXIT || number == YIELD || number == EVENT_WAIT || number == PROGRAM || number == CLOCK
-		|| number == PROTECT_PAGES;
+		|| number == PROTECT_PAGES || number == LINUX_ENTRY;
 }
 
 QOS_CALL std::uint32_t carry_out(const std::uint32_t number, const std::uint32_t ebx, const std::uint32_t ecx,
@@ -382,6 +407,8 @@ QOS_CALL std::uint32_t carry_out(const std::uint32_t number, const std::uint32_t
 		return qos::program::map_pages(ebx, ecx) ? 0 : ERROR;
 	case PROTECT_PAGES:
 		return qos::program::protect_pages(ebx, ecx, static_cast<Protection>(edx)) ? 0 : ERROR;
+	case LINUX_ENTRY:
+		return linux_entry_call(ebx);
 	case PROGRAM:
 		return program_call();
 	case YIELD:
@@ -417,6 +444,10 @@ QOS_CALL std::uint32_t carry_out(const std::uint32_t number, const std::uint32_t
 QOS_C_CALL void syscall_handler(qos::syscall::Frame *frame)
 {
 	qos::usermode::end_if_asked(frame->cs);	// END: on its own core, at its next call
+	constexpr std::uint32_t PRIVILEGE = 3;
+	if ((frame->cs & PRIVILEGE) == PRIVILEGE && pass_to_linux_entry(*frame)) {
+		return;
+	}
 	const auto *self = qos::cpu::current();
 	const bool is_boot_processor = self == nullptr || self->number == 0;
 	if (is_boot_processor || qos::program::current() == nullptr || qos::syscall::stays_on_caller(frame->eax)) {

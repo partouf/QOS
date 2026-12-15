@@ -3,6 +3,7 @@
 #include "system_calls.h"
 
 #include "qos/runtime/pages.h"
+#include "qos/runtime/system_call.h"
 
 #include <cstdint>
 #include <unistd.h>
@@ -43,6 +44,8 @@ namespace linux_layer::initial_stack {
 
 [[noreturn]] void enter(const elf_file::Image &image, const std::span<char *const> arguments)
 {
+	// its INT 0x80s go to the same entry (they fail if this does)
+	qos::runtime::system_call(qos::syscall::LINUX_ENTRY, reinterpret_cast<std::uintptr_t>(&linux_system_call_entry));
 	static_cast<void>(getentropy(detail::random_bytes, sizeof(detail::random_bytes)));
 	std::vector<std::uint32_t> words;
 	words.push_back(arguments.size());

@@ -9,6 +9,7 @@
 
 #include <bitset>
 #include <cerrno>
+#include <sys/mman.h>
 #include <unistd.h>
 
 // No x87 or SSE instruction may run in here: a system call keeps the
@@ -51,6 +52,9 @@ enum Number : std::uint32_t {
 	EXIT = 1,
 	WRITE = 4,
 	GETPID = 20,
+	BRK = 45,
+	MUNMAP = 91,
+	MMAP2 = 192,
 	EXIT_GROUP = 252,
 	NUMBERS = 512,	// none from here on
 };
@@ -62,6 +66,19 @@ constexpr std::int32_t LINUX_ENOSYS = 38;
 std::int32_t result_of(const std::int32_t returned)
 {
 	return returned >= 0 ? returned : errno == ENOSYS ? -LINUX_ENOSYS : -errno;
+}
+
+// New memory; no files yet (ENODEV), no chosen address (EINVAL) and nothing
+// executable
+std::int32_t map_memory(const Registers &registers)
+{
+	const auto protection = static_cast<int>(registers.edx);
+	if ((protection & PROT_EXEC) != 0) {
+		return -EACCES;
+	}
+	// Linux's flags have the values of QOS's C library
+	void *memory = mmap(nullptr, registers.ecx, protection, static_cast<int>(registers.esi), static_cast<int>(registers.edi), 0);
+	return memory == MAP_FAILED ? result_of(-1) : static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(memory));
 }
 
 std::int32_t not_there(const std::uint32_t number)
@@ -89,6 +106,12 @@ extern "C" [[gnu::used]] std::int32_t linux_system_call(const linux_layer::syste
 		return calls::result_of(write(static_cast<int>(registers.ebx), reinterpret_cast<const void *>(registers.ecx), registers.edx));
 	case calls::GETPID:
 		return getpid();
+	case calls::BRK:
+		return 0;	// refused as Linux refuses it: the end stays where it is. C libraries then use mmap
+	case calls::MMAP2:
+		return calls::map_memory(registers);
+	case calls::MUNMAP:
+		return calls::result_of(munmap(reinterpret_cast<void *>(registers.ebx), registers.ecx));
 	default:
 		return calls::not_there(registers.eax);
 	}

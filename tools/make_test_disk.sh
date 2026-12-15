@@ -59,8 +59,10 @@ for recipe in ports/*.sh; do
 	done
 done
 # Linux programs for bin/linux (Src/user/linux/tests), built for this machine
-"${CXX%g++}gcc" -m32 -O1 -static -no-pie -nostdlib -ffreestanding -fno-stack-protector -fcf-protection=none \
-	-o Output/linux_sysinfo Src/user/linux/tests/sysinfo.c
-mcopy -o -i "$TEST_DISK@@$DATA" Output/linux_sysinfo ::/test/linux_sysinfo
+for linux_test in sysinfo int80; do
+	"${CXX%g++}gcc" -m32 -O1 -static -no-pie -nostdlib -ffreestanding -fno-stack-protector -fcf-protection=none \
+		-o "Output/linux_$linux_test" "Src/user/linux/tests/$linux_test.c"
+	mcopy -o -i "$TEST_DISK@@$DATA" "Output/linux_$linux_test" "::/test/linux_$linux_test"
+done
 python3 -I tools/fat_mark_executable.py "$TEST_DISK@@$DATA" test
 echo "make_test_disk: $TEST_DISK: QOS from Output/qos.img, the test programs in data/test"

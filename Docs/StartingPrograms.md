@@ -45,6 +45,7 @@ the BSP only halted.
 | `EVENT_WAIT` | caller's core | waits; on the BSP it would stop every other call |
 | `PROGRAM` | caller's core | only reads which program runs on the core |
 | `CLOCK` | caller's core | only reads: after `clock::init()` the clock is `rdtsc` and values that never change, nothing to guard (assumes the cores' TSCs agree) |
+| `LINUX_ENTRY` | caller's core | only keeps an address |
 | `PROTECT_PAGES` | caller's core | changes the rights of pages that core has in its TLB; refused for a program with threads (no TLB shootdown) |
 | `LOOKUP`, `GROW_HEAP`, `MAP_PAGES`, `LIMITS`, the other `EVENT_*` calls, `DEBUG_*` | BSP | kernel work |
 | `RUN` (new) | BSP | loads a program: today's `qos::programs::run`, which already works only there |

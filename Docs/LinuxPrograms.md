@@ -1,8 +1,8 @@
 # Running Linux programs
 
 `bin/linux FILE [ARGUMENT...]` runs a 32-bit x86 Linux program. So far: static
-programs at a fixed address that make their system calls through `AT_SYSINFO`
-and need no C library (`Src/user/linux/tests/sysinfo.c`).
+programs at a fixed address that need no C library (`Src/user/linux/tests/`).
+A static glibc program gets as far as `set_thread_area`.
 
 `linux` is an ordinary QOS program (`Src/user/linux/`), and the Linux program
 runs inside it, in its address space, with its rights. Nothing protects the
@@ -19,8 +19,24 @@ the registers and calls `linux_system_call`, which does the call with libposix
 isn't involved until a module or a QOS system call is needed. A call that isn't
 there is `ENOSYS`, reported once (`linux: no system call N`).
 
+C libraries still use `INT 0x80` before they have set up `AT_SYSINFO`, and in
+some rare places. `linux` gives QKernel the same entry (`LINUX_ENTRY`,
+`qos/abi/syscall.h`): an `INT 0x80` with a number below `0x10000` (Linux's;
+QOS's are above) goes on there, as if the program had called it, with the
+address behind the `INT 0x80` on its stack. One trap more than through
+`AT_SYSINFO`, the rest is the same.
+
 It runs on the Linux program's stack, and may use no x87 or SSE: a system call
 keeps those registers.
+
+## The calls
+
+`exit`, `exit_group`, `write`, `getpid`, `mmap2` (new memory only: no files, no
+chosen address, nothing executable) and `munmap`.
+
+`brk` is refused on purpose, the way Linux refuses it: the end of the heap
+(0) doesn't move. POSIX dropped it in 2001; glibc still tries it first and then
+uses `mmap` (checked on Linux with `strace -e inject=brk:retval=0`).
 
 ## The parts
 
@@ -38,16 +54,15 @@ program mapped itself, and not once it has threads (no TLB shootdown).
 
 ## Not there yet
 
-- `INT 0x80`, which C libraries still use before and while they set up
-  `AT_SYSINFO`, for `brk` and in some rare places: QKernel answers Linux's
-  numbers with `ERROR`. To be handed to the same entry.
 - Thread-local storage: `set_thread_area` and a `GS` base per task.
 - SSE, which glibc uses when the processor has it (`CR4.OSFXSR` is off).
 - Position-independent programs, shared libraries, threads, signals, `fork`.
 
 ## Testing
 
-`tools/make_test_disk.sh` builds `linux_sysinfo` with this machine's compiler
-and puts it on the test disk: `linux /data/test/linux_sysinfo a b` prints its
-arguments, checks the registers and an unknown call, and exits with 42. The same
-file runs on Linux itself: `Output/linux_sysinfo a b`.
+`tools/make_test_disk.sh` builds two programs with this machine's compiler and
+puts them on the test disk: `linux /data/test/linux_sysinfo a b` (every call
+through `AT_SYSINFO`) and `linux /data/test/linux_int80` (every call an
+`INT 0x80`; also `brk` and `mmap2`). Both check what they do and exit with 42.
+The same files run on Linux itself: `Output/linux_sysinfo a b`,
+`Output/linux_int80`.

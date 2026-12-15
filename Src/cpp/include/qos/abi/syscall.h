@@ -11,7 +11,7 @@
 // which rests until the answer comes: Src/cpp/kernel/forwarded_calls.cpp),
 // except the calls that act on the caller's own core or only read: EXIT,
 // YIELD and EVENT_WAIT (they wait or end the program there), PROGRAM and
-// CLOCK (they only read), PROTECT_PAGES (that core's TLB must forget the old
+// CLOCK (they only read), LINUX_ENTRY (it only keeps the address), PROTECT_PAGES (that core's TLB must forget the old
 // rights). Docs/StartingPrograms.md.
 //
 //   EXIT         EBX = exit code: end the calling program; the kernel's
@@ -56,6 +56,11 @@
 //                writable and executable at once); ERROR if one of them
 //                isn't MAP_PAGES's, or the program has threads (the other
 //                cores would go on with the old rights).
+//   LINUX_ENTRY  EBX = address (0: none, as at the start) -> EAX = 0: from
+//                now on an INT 0x80 of the program with a number below
+//                FIRST goes there, as if the program had called it: all
+//                registers as they were, the address behind the INT 0x80 on
+//                the stack (bin/linux, Docs/LinuxPrograms.md)
 //   PROGRAM      -> EAX = the calling program's number (1, 2, ...; never
 //                reused: qos/modules/programs.h), the C library's getpid
 //   YIELD        EBX = microseconds -> EAX = 0. With 0: give the core to
@@ -130,8 +135,8 @@ namespace qos::syscall {
 constexpr std::uint8_t VECTOR = 0x80;
 
 // QOS's numbers start here. Below lie Linux's (i386: 0 to some 470, growing),
-// kept free so that the number says whose call an INT 0x80 is; they are
-// unknown numbers so far.
+// kept free so that the number says whose call an INT 0x80 is: they go to
+// the program's LINUX_ENTRY; without one they are unknown numbers.
 constexpr std::uint32_t FIRST = 0x10000;
 
 // The version of the system calls, which every program carries in its note
@@ -161,6 +166,7 @@ enum Number : std::uint32_t {
 	SET_CLOCK = FIRST + 17,
 	MAP_PAGES = FIRST + 18,
 	PROTECT_PAGES = FIRST + 19,
+	LINUX_ENTRY = FIRST + 20,
 
 	DEBUG_FIRST = 0xDEB00000,	// debug calls from here on
 	DEBUG_PRINT = DEBUG_FIRST,

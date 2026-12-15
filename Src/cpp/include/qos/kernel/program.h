@@ -145,6 +145,7 @@ struct Program {
 	// each); a slot given back keeps its pages for the next stack (only
 	// the boot processor changes it: allocate_thread_stack)
 	std::uint64_t thread_stacks = 0;
+	std::uintptr_t linux_entry = 0;	// where its INT 0x80s with Linux's numbers go (LINUX_ENTRY), 0: nowhere
 	std::uintptr_t heap_start = HEAP_START;	// the heap is [heap_start, heap_end): load() picks it
 };
 
