@@ -85,10 +85,10 @@ int why_not_made(const std::string_view path)
 
 bool are_on_different_volumes(const std::string_view a, const std::string_view b)
 {
-	fs::Space space_a;
-	fs::Space space_b;
-	return fs::space(detail::directory_of(a), space_a) && fs::space(detail::directory_of(b), space_b)
-		&& (space_a.kind != space_b.kind || detail::mount_of(a) != detail::mount_of(b));
+	// by their mount points, not by fs::space: that counts a FAT volume's
+	// free clusters through its whole FAT (seconds on a slow disk)
+	return fs::type(detail::directory_of(a)) == fs::Type::DIRECTORY && fs::type(detail::directory_of(b)) == fs::Type::DIRECTORY
+		&& detail::mount_of(a) != detail::mount_of(b);
 }
 
 bool follow(const std::string_view path, std::string &followed)
