@@ -64,5 +64,7 @@ for linux_test in sysinfo int80; do
 		-o "Output/linux_$linux_test" "Src/user/linux/tests/$linux_test.c"
 	mcopy -o -i "$TEST_DISK@@$DATA" "Output/linux_$linux_test" "::/test/linux_$linux_test"
 done
+"${CXX%g++}gcc" -m32 -O1 -static -o Output/linux_glibc Src/user/linux/tests/glibc.c
+mcopy -o -i "$TEST_DISK@@$DATA" Output/linux_glibc ::/test/linux_glibc
 python3 -I tools/fat_mark_executable.py "$TEST_DISK@@$DATA" test
 echo "make_test_disk: $TEST_DISK: QOS from Output/qos.img, the test programs in data/test"

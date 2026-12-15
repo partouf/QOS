@@ -5,6 +5,7 @@
 // (system_calls.h), and takes over: its exit is this program's. Exits with
 // 126 if FILE can't be run, 127 if there is no such file.
 #include "elf_file.h"
+#include "files.h"
 #include "initial_stack.h"
 
 #include "qos/runtime/print.h"
@@ -23,5 +24,6 @@ int main(int argc, char **argv)
 		qos::runtime::println(qos::runtime::stream::err(), "linux: {}: {}", argv[1], image.error());
 		return image.error() == linux_layer::elf_file::NO_FILE ? 127 : 126;
 	}
+	linux_layer::files::set_program(argv[1]);
 	linux_layer::initial_stack::enter(*image, {argv + 1, static_cast<std::size_t>(argc - 1)});
 }

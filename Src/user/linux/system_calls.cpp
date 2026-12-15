@@ -2,16 +2,17 @@
 // each done with what QOS has (libposix, the modules). One that isn't there
 // is ENOSYS, and reported once.
 #include "system_calls.h"
+#include "files.h"
+#include "memory.h"
+#include "process.h"
+#include "translation.h"
 
-#include "qos/runtime/pages.h"
 #include "qos/runtime/print.h"
 #include "qos/runtime/program.h"
 #include "qos/runtime/stream.h"
-#include "qos/runtime/system_call.h"
 
 #include <bitset>
 #include <cerrno>
-#include <sys/mman.h>
 #include <sys/uio.h>
 #include <unistd.h>
 
@@ -50,78 +51,47 @@ linux_system_call_entry:
 
 namespace linux_layer::system_calls::detail {
 
-// Linux's numbers (i386)
+// Linux's numbers (i386: arch/x86/entry/syscalls/syscall_32.tbl)
 enum Number : std::uint32_t {
 	EXIT = 1,
+	READ = 3,
 	WRITE = 4,
+	OPEN = 5,
+	CLOSE = 6,
+	LSEEK = 19,
 	GETPID = 20,
+	ACCESS = 33,
 	BRK = 45,
+	IOCTL = 54,
+	READLINK = 85,
 	MUNMAP = 91,
 	MPROTECT = 125,
+	LLSEEK = 140,
+	READV = 145,
 	WRITEV = 146,
+	UGETRLIMIT = 191,
 	MMAP2 = 192,
+	GETUID32 = 199,
+	GETGID32 = 200,
+	GETEUID32 = 201,
+	GETEGID32 = 202,
+	GETTID = 224,
 	SET_THREAD_AREA = 243,
 	EXIT_GROUP = 252,
+	SET_TID_ADDRESS = 258,
+	CLOCK_GETTIME = 265,
+	OPENAT = 295,
+	READLINKAT = 305,
+	FACCESSAT = 307,
+	SET_ROBUST_LIST = 311,
+	GETRANDOM = 355,
+	STATX = 383,
+	RSEQ = 386,
+	CLOCK_GETTIME64 = 403,
 	NUMBERS = 512,	// none from here on
 };
 
-// Linux's error numbers, where they aren't those of QOS's C library
-constexpr std::int32_t LINUX_ENOSYS = 38;
-
-// What a POSIX function returned, as Linux returns it: -errno for an error
-std::int32_t result_of(const std::int32_t returned)
-{
-	return returned >= 0 ? returned : errno == ENOSYS ? -LINUX_ENOSYS : -errno;
-}
-
-// New memory; no files yet (ENODEV), no chosen address (EINVAL) and nothing
-// executable
-std::int32_t map_memory(const Registers &registers)
-{
-	const auto protection = static_cast<int>(registers.edx);
-	if ((protection & PROT_EXEC) != 0) {
-		return -EACCES;
-	}
-	// Linux's flags have the values of QOS's C library
-	void *memory = mmap(nullptr, registers.ecx, protection, static_cast<int>(registers.esi), static_cast<int>(registers.edi), 0);
-	return memory == MAP_FAILED ? result_of(-1) : static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(memory));
-}
-
-// Linux's struct user_desc: a segment for GS (thread-local storage)
-struct UserDescriptor {
-	std::uint32_t entry_number;	// in the GDT; ANY_ENTRY: a free one, filled in
-	std::uint32_t base;
-	std::uint32_t limit;
-	std::uint32_t flags;
-};
-constexpr std::uint32_t ANY_ENTRY = 0xFFFFFFFF;
-
-// The program loads entry_number * 8 + 3 into GS itself. QOS has one such
-// entry per thread; its limit is always 4GB.
-std::int32_t set_thread_area(UserDescriptor &descriptor)
-{
-	constexpr std::uint32_t SELECTOR_SHIFT = 3;
-	static std::uint32_t entry = ANY_ENTRY;	// the same for every thread
-	if (descriptor.entry_number != ANY_ENTRY && descriptor.entry_number != entry) {
-		return -EINVAL;
-	}
-	entry = qos::runtime::system_call(qos::syscall::SET_THREAD_BASE, descriptor.base) >> SELECTOR_SHIFT;
-	descriptor.entry_number = entry;
-	return 0;
-}
-
-// Of the program's own segments only (elf_file.cpp mapped them): QKernel
-// refuses all other pages, this program's too
-std::int32_t protect_memory(const std::uintptr_t address, const std::uint32_t length, const int protection)
-{
-	if ((protection & PROT_WRITE) != 0 && (protection & PROT_EXEC) != 0) {
-		return -EACCES;
-	}
-	const auto wanted = (protection & PROT_EXEC) != 0 ? qos::syscall::Protection::EXECUTABLE
-		: (protection & PROT_WRITE) != 0 ? qos::syscall::Protection::WRITABLE : qos::syscall::Protection::READ_ONLY;
-	const auto pages = length / qos::runtime::PAGE_SIZE + (length % qos::runtime::PAGE_SIZE != 0 ? 1 : 0);
-	return length == 0 || qos::runtime::protect_pages(address, pages, wanted) ? 0 : -EACCES;
-}
+constexpr std::uint32_t WORKING_DIRECTORY = 0xFFFFFF9C;	// AT_FDCWD, for the calls without a directory
 
 std::int32_t not_there(const std::uint32_t number)
 {
@@ -132,7 +102,14 @@ std::int32_t not_there(const std::uint32_t number)
 	if (number < NUMBERS) {
 		reported.set(number);
 	}
-	return -LINUX_ENOSYS;
+	return -translation::linux_error(ENOSYS);
+}
+
+// An argument that is an address, as what it leads to
+template <typename T>
+T *to(const std::uint32_t argument)
+{
+	return reinterpret_cast<T *>(argument);
 }
 
 } // namespace linux_layer::system_calls::detail
@@ -140,28 +117,55 @@ std::int32_t not_there(const std::uint32_t number)
 extern "C" [[gnu::used]] std::int32_t linux_system_call(const linux_layer::system_calls::Registers &registers)
 {
 	namespace calls = linux_layer::system_calls::detail;
-	switch (registers.eax) {
+	namespace files = linux_layer::files;
+	namespace memory = linux_layer::memory;
+	namespace process = linux_layer::process;
+	using calls::to;
+	using linux_layer::translation::result_of;
+	// Linux's names for the arguments: the first in EBX, then ECX, EDX, ESI,
+	// EDI and EBP
+	const auto [number, a, b, c, d, e, f, flags] = registers;
+	switch (number) {
 	case calls::EXIT:
 	case calls::EXIT_GROUP:
-		qos::runtime::exit(registers.ebx & 0xFF);
-	case calls::WRITE:
-		return calls::result_of(write(static_cast<int>(registers.ebx), reinterpret_cast<const void *>(registers.ecx), registers.edx));
+		qos::runtime::exit(a & 0xFF);
+
+	case calls::READ: return result_of(read(static_cast<int>(a), to<void>(b), c));
+	case calls::WRITE: return result_of(write(static_cast<int>(a), to<const void>(b), c));
+	case calls::READV: return result_of(readv(static_cast<int>(a), to<const iovec>(b), static_cast<int>(c)));
+	case calls::WRITEV: return result_of(writev(static_cast<int>(a), to<const iovec>(b), static_cast<int>(c)));
+	case calls::OPEN: return files::open_at(calls::WORKING_DIRECTORY, to<const char>(a), b, c);
+	case calls::OPENAT: return files::open_at(a, to<const char>(b), c, d);
+	case calls::CLOSE: return result_of(close(static_cast<int>(a)));
+	case calls::LSEEK: return result_of(lseek(static_cast<int>(a), static_cast<std::int32_t>(b), static_cast<int>(c)));
+	case calls::LLSEEK: return files::seek_far(a, b, c, to<std::int64_t>(d), e);
+	case calls::ACCESS: return files::access_at(calls::WORKING_DIRECTORY, to<const char>(a), b);
+	case calls::FACCESSAT: return files::access_at(a, to<const char>(b), c);
+	case calls::READLINK: return files::read_link_at(calls::WORKING_DIRECTORY, to<const char>(a), to<char>(b), c);
+	case calls::READLINKAT: return files::read_link_at(a, to<const char>(b), to<char>(c), d);
+	case calls::STATX: return files::status_at(a, to<const char>(b), c, *to<files::Statx>(e));
+	case calls::IOCTL: return files::device_control(a, b, to<void>(c));
+
+	case calls::BRK: return 0;	// refused as Linux refuses it: the end stays where it is. C libraries then use mmap
+	case calls::MMAP2: return memory::map(b, c, d, e);
+	case calls::MUNMAP: return memory::unmap(a, b);
+	case calls::MPROTECT: return memory::protect(a, b, c);
+	case calls::SET_THREAD_AREA: return memory::set_thread_area(*to<memory::UserDescriptor>(a));
+
 	case calls::GETPID:
+	case calls::GETTID:
+	case calls::SET_TID_ADDRESS:	// the address is for a thread's end: there is one thread, the program
 		return getpid();
-	case calls::BRK:
-		return 0;	// refused as Linux refuses it: the end stays where it is. C libraries then use mmap
-	case calls::MMAP2:
-		return calls::map_memory(registers);
-	case calls::SET_THREAD_AREA:
-		return calls::set_thread_area(*reinterpret_cast<calls::UserDescriptor *>(registers.ebx));
-	case calls::MPROTECT:
-		return calls::protect_memory(registers.ebx, registers.ecx, static_cast<int>(registers.edx));
-	case calls::WRITEV:
-		return calls::result_of(writev(static_cast<int>(registers.ebx), reinterpret_cast<const iovec *>(registers.ecx),
-			static_cast<int>(registers.edx)));
-	case calls::MUNMAP:
-		return calls::result_of(munmap(reinterpret_cast<void *>(registers.ebx), registers.ecx));
-	default:
-		return calls::not_there(registers.eax);
+	case calls::GETUID32:
+	case calls::GETGID32:
+	case calls::GETEUID32:
+	case calls::GETEGID32: return 0;	// QOS has no users: root
+	case calls::CLOCK_GETTIME: return process::clock_time(a, *to<process::Time32>(b));
+	case calls::CLOCK_GETTIME64: return process::clock_time(a, *to<process::Time64>(b));
+	case calls::GETRANDOM: return process::random(to<void>(a), b);
+	case calls::UGETRLIMIT: return process::limit(a, *to<process::Limit>(b));
+	case calls::SET_ROBUST_LIST: return 0;	// for the locks of a thread that dies: there is one thread
+	case calls::RSEQ: return -linux_layer::translation::linux_error(ENOSYS);	// C libraries do without
+	default: return calls::not_there(number);
 	}
 }

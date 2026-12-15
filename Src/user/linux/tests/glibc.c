@@ -1,0 +1,90 @@
+/* A static glibc program for testing QOS's bin/linux: what the system calls
+   for files, time, random bytes and limits give through a C library, so
+   with Linux's error numbers, flags and structures. Every check holds on
+   Linux as well; exits with 42 if all do. Built for Linux
+   (tools/make_test_disk.sh): gcc -m32 -O1 -static */
+#define _GNU_SOURCE
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/random.h>
+#include <sys/resource.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+static int failed;
+
+static void check(const char *what, int ok)
+{
+	printf("%s %s\n", ok ? "pass" : "FAIL", what);
+	failed += !ok;
+}
+
+/* call must fail with this error */
+#define FAILS(call, error) (errno = 0, (long)(call) == -1 && errno == (error))
+
+static __thread int own = 7;
+
+int main(int argc, char **argv)
+{
+	const char *path = "/etc/hosts";
+	char text[4096], again[16], name[300];
+	struct stat status;
+
+	printf("Hello from glibc: %s, %d argument(s), %.2f\n", argv[0], argc - 1, 22 / 7.0);
+	check("thread-local storage", own == 7);
+
+	int file = open(path, O_RDONLY | O_CLOEXEC);
+	check("open", file > 2);
+	const long size = read(file, text, sizeof(text));
+	check("read", size > 10);
+	check("fstat: its size, a file", fstat(file, &status) == 0 && status.st_size == size && S_ISREG(status.st_mode));
+	check("lseek and read again", lseek(file, 3, SEEK_SET) == 3 && read(file, again, 5) == 5 && memcmp(again, text + 3, 5) == 0);
+	check("lseek from the end", lseek(file, -1, SEEK_END) == size - 1);
+	check("close", close(file) == 0);
+	check("closed: EBADF", FAILS(read(file, again, 1), EBADF));
+
+	FILE *stream = fopen(path, "r");
+	check("fopen, fgets", stream && fgets(again, 6, stream) && strlen(again) == 5 && memcmp(again, text, 5) == 0);
+	check("fseek, ftell", stream && fseek(stream, 0, SEEK_END) == 0 && ftell(stream) == size);
+	check("fclose", stream && fclose(stream) == 0);
+
+	check("no such file: ENOENT", FAILS(open("/etc/nosuch", O_RDONLY), ENOENT));
+	check("stat of it: ENOENT", FAILS(stat("/etc/nosuch", &status), ENOENT));
+	check("there already: EEXIST (O_EXCL)", FAILS(open(path, O_RDWR | O_CREAT | O_EXCL, 0600), EEXIST));
+	memset(name, 'n', sizeof(name));
+	name[0] = '/';
+	name[sizeof(name) - 1] = '\0';
+	check("a long name: ENAMETOOLONG or ENOENT", FAILS(open(name, O_RDONLY), ENAMETOOLONG) || FAILS(open(name, O_RDONLY), ENOENT));
+	check("a directory", stat("/etc", &status) == 0 && S_ISDIR(status.st_mode));
+	check("access", access(path, R_OK) == 0 && FAILS(access("/etc/nosuch", F_OK), ENOENT));
+
+	const ssize_t length = readlink("/proc/self/exe", name, sizeof(name) - 1);
+	name[length > 0 ? length : 0] = '\0';
+	const char *base = strrchr(argv[0], '/');
+	check("/proc/self/exe is this program", name[0] == '/' && strstr(name, base ? base + 1 : argv[0]) != NULL);
+	file = open("/proc/self/exe", O_RDONLY);
+	check("and opens as it", read(file, again, 4) == 4 && memcmp(again, "\177ELF", 4) == 0);
+	close(file);
+
+	struct timespec first, second, now;
+	check("the monotonic clock goes on", clock_gettime(CLOCK_MONOTONIC, &first) == 0 && clock_gettime(CLOCK_MONOTONIC, &second) == 0
+		&& (second.tv_sec > first.tv_sec || (second.tv_sec == first.tv_sec && second.tv_nsec >= first.tv_nsec)));
+	check("the time is after 2025", clock_gettime(CLOCK_REALTIME, &now) == 0 && now.tv_sec > 1735689600 && time(NULL) >= now.tv_sec);
+	check("no such clock: EINVAL", FAILS(clock_gettime(99, &now), EINVAL));
+
+	unsigned char random[600] = {0}, zero[16] = {0};
+	check("getrandom, also past 256 bytes", getrandom(random, sizeof(random), 0) == sizeof(random)
+		&& memcmp(random, zero, 16) != 0 && memcmp(random + 584, zero, 16) != 0);
+	struct rlimit limit;
+	check("the stack's limit", getrlimit(RLIMIT_STACK, &limit) == 0 && limit.rlim_cur >= 65536);
+
+	char *memory = malloc(3000000);
+	check("malloc of 3MB", memory && (memset(memory, 1, 3000000), memory[2999999] == 1));
+	free(memory);
+	printf("%d failed\n", failed);
+	return failed ? 1 : 42;
+}

@@ -1,8 +1,8 @@
 # Running Linux programs
 
 `bin/linux FILE [ARGUMENT...]` runs a 32-bit x86 Linux program. So far: static
-programs at a fixed address that need no C library (`Src/user/linux/tests/`).
-A static glibc program gets to its `main`.
+programs at a fixed address, also with glibc, that read files and print
+(`Src/user/linux/tests/`).
 
 `linux` is an ordinary QOS program (`Src/user/linux/`), and the Linux program
 runs inside it, in its address space, with its rights. Nothing protects the
@@ -31,11 +31,21 @@ keeps those registers.
 
 ## The calls
 
-`exit`, `exit_group`, `write`, `writev`, `getpid`, `mmap2` (new memory only: no files, no
-chosen address, nothing executable), `munmap` and `set_thread_area` (through
-QKernel's `SET_THREAD_BASE`, `Docs/Threads.md`, choice 6): the block that `GS`
-finds, where C libraries keep their thread-local storage and the address from
-`AT_SYSINFO`.
+| | |
+|---|---|
+| files (`files.cpp`) | `open`, `openat`, `read`, `write`, `readv`, `writev`, `close`, `lseek`, `_llseek`, `statx`, `access`, `faccessat`, `readlink`, `readlinkat`, `ioctl` (only `TCGETS`: is it a terminal) |
+| memory (`memory.cpp`) | `mmap2` (new memory only: no files, no chosen address, nothing executable), `munmap`, `mprotect`, `set_thread_area` (through QKernel's `SET_THREAD_BASE`, `Docs/Threads.md`, choice 6) |
+| the program (`process.cpp`) | `exit`, `exit_group`, `getpid`, `gettid`, `clock_gettime` (also the 64-bit one), `getrandom`, `ugetrlimit`, the user and group (0) |
+| answered, nothing to do | `set_tid_address`, `set_robust_list` (for threads), `rseq` (`ENOSYS`: C libraries do without) |
+
+`translation.cpp` goes between Linux's numbers and those of QOS's C library,
+which has newlib's: errors above 34 (`ENOSYS` is 38 there, 88 here), some of
+`open`'s flags, `AT_FDCWD`, the clocks. Structures (`statx`, the times) are
+filled in in Linux's layout.
+
+Paths: a program sees QOS's own files. All of them go through
+`files::detail::path_of`, for a directory of the Linux programs' own later.
+`/proc/self/exe` is the Linux program, not `bin/linux`.
 
 `mprotect` works on the program's own segments (glibc locks its tables of
 addresses with it once they are filled in: RELRO, and ends the program if that
@@ -63,14 +73,16 @@ program mapped itself, and not once it has threads (no TLB shootdown).
 
 ## Not there yet
 
-- Files: `openat`, `read`, `close`, `statx`; the time, `getrandom`, limits.
+- Listing directories (`getdents64`), files in memory (`mmap2` of a file).
 - Position-independent programs, shared libraries, threads, signals, `fork`.
 
 ## Testing
 
-`tools/make_test_disk.sh` builds two programs with this machine's compiler and
+`tools/make_test_disk.sh` builds three programs with this machine's compiler and
 puts them on the test disk: `linux /data/test/linux_sysinfo a b` (every call
 through `AT_SYSINFO`) and `linux /data/test/linux_int80` (every call an
 `INT 0x80`; also `brk` and `mmap2`). Both check what they do and exit with 42.
-The same files run on Linux itself: `Output/linux_sysinfo a b`,
-`Output/linux_int80`.
+`linux_glibc` is a static glibc program that checks files, errors, time,
+random bytes and limits through the C library. The same files run on Linux
+itself: `Output/linux_sysinfo a b`, `Output/linux_int80`,
+`Output/linux_glibc`.
