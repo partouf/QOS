@@ -18,6 +18,7 @@ constexpr std::uint16_t MACHINE_386 = 3;
 
 constexpr std::uint32_t PT_LOAD = 1;
 constexpr std::uint32_t PT_DYNAMIC = 2;
+constexpr std::uint32_t PT_INTERP = 3;	// the path of the dynamic loader
 constexpr std::uint32_t PT_NOTE = 4;
 constexpr std::uint32_t PT_TLS = 7;	// thread-local storage (QOS has none)
 constexpr std::uint32_t PT_GNU_RELRO = 0x6474E552;	// read-only after relocation
@@ -109,6 +110,13 @@ constexpr std::uint32_t R_386_GLOB_DAT = 6;	// word = address of the symbol
 constexpr std::uint32_t R_386_JUMP_SLOT = 7;	// GOT slot of a PLT entry = address of the symbol
 constexpr std::uint32_t R_386_RELATIVE = 8;	// word += load base
 constexpr std::uint32_t R_386_IRELATIVE = 42;	// word = a resolver's result (GNU ifunc: refused, it would run code)
+
+// An ELF file of another class, byte order or machine than 32-bit x86
+inline bool is_for_other_processor(const Header &header)
+{
+	return memcmp(header.ident, MAGIC, sizeof(MAGIC)) == 0
+		&& (header.ident[4] != CLASS_32 || header.ident[5] != DATA_LSB || header.machine != MACHINE_386);
+}
 
 // The checks every loader needs: magic, 32-bit little-endian i386 of the
 // given type, program headers of the right size inside the file

@@ -244,13 +244,21 @@ Started load_and_start(cpu::Cpu &core, const std::string_view name, const progra
 			print_line(name, ": can't be read"sv);
 			return failed(run::Result::READ_FAILED);
 		}
-		if (failure.not_for_qos) {
-			print_line(name, ": not a QOS program (no QOS note)"sv);
-			return failed(run::Result::NOT_FOR_QOS);
-		}
-		if (failure.other_system_calls) {
+		switch (failure.identity) {
+		case program::Identity::QOS:
+			break;	// something else is wrong with it
+		case program::Identity::OTHER_SYSTEM_CALLS:
 			print_line(name, ": built for another version of the system calls"sv);
 			return failed(run::Result::OTHER_SYSTEM_CALLS);
+		case program::Identity::LINUX:
+			print_line(name, ": a Linux program"sv);
+			return failed(run::Result::LINUX_PROGRAM);
+		case program::Identity::OTHER_PROCESSOR:
+			print_line(name, ": a program for another processor (not 32-bit x86)"sv);
+			return failed(run::Result::OTHER_PROCESSOR);
+		case program::Identity::UNKNOWN:
+			print_line(name, ": not a QOS program (no QOS note)"sv);
+			return failed(run::Result::NOT_FOR_QOS);
 		}
 		if (!failure.missing_library().empty()) {
 			print_line(name, ": no library "sv, failure.missing_library());

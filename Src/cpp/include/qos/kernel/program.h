@@ -44,6 +44,7 @@
 #include "qos/abi/arguments.h"
 #include "qos/abi/limits.h"
 #include "qos/kernel/paging.h"
+#include "qos/kernel/program_identity.h"
 #include "qos/kernel/symbols.h"
 
 #include <cstdint>
@@ -156,10 +157,9 @@ struct Failure {
 	bool arguments_too_big;
 	// A file couldn't be read (a disk error, or shorter than it said)
 	bool read_failed;
-	// An ELF program, but without QOS's note (qos/abi/program_note.h), or
-	// with another version of the system calls than QKernel's
-	bool not_for_qos;
-	bool other_system_calls;
+	// What the program is, if it isn't one for this QOS
+	// (qos/kernel/program_identity.h); else Identity::QOS
+	Identity identity;
 	// A shared library that isn't there (its path, cut off at
 	// MAX_MANGLED_NAME); empty if that wasn't the problem
 	symbols::Unresolved library;

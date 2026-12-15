@@ -84,6 +84,8 @@ std::string_view describe(const run::Result result)
 	case run::Result::STREAMS: return "its streams can't be connected";
 	case run::Result::NOT_FOR_QOS: return "not a QOS program";
 	case run::Result::OTHER_SYSTEM_CALLS: return "built for another version of QOS";
+	case run::Result::LINUX_PROGRAM: return "a Linux program";
+	case run::Result::OTHER_PROCESSOR: return "for another processor";
 	}
 	return "unknown";
 }

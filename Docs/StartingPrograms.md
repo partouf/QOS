@@ -78,6 +78,7 @@ enum class Result : std::uint32_t {
 	STARTED, INVALID, NO_FILE, NOT_EXECUTABLE, NOT_A_PROGRAM, ARGUMENTS_TOO_BIG,
 	READ_FAILED, NO_LIBRARY, UNRESOLVED_IMPORT, NO_CORE, LIST_FULL, NO_MEMORY, STREAMS,
 	NOT_FOR_QOS, OTHER_SYSTEM_CALLS,	// the program's note (qos/abi/program_note.h)
+	LINUX_PROGRAM, OTHER_PROCESSOR,	// what it is instead (qos/kernel/program_identity.h)
 };
 
 // STATUS: EBX = program number, ECX = pointer to a uint32 for the exit
