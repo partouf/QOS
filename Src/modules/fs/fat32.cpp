@@ -313,6 +313,21 @@ bool Volume::read(const fat::DirEntry &file, const std::uint32_t offset, void *b
 				if (sectors > left_in_cluster / fat::SECTOR_SIZE) {
 					sectors = left_in_cluster / fat::SECTOR_SIZE;
 				}
+				// and on into the clusters that follow on the disk, in
+				// one read (clusters can be as small as a sector)
+				while (sectors * fat::SECTOR_SIZE == left_in_cluster && remaining - left_in_cluster >= fat::SECTOR_SIZE) {
+					std::uint32_t next;
+					if (!next_cluster(cluster, next)) {
+						return false;
+					}
+					if (next != cluster + 1 || !layout_.is_data_cluster(next)) {
+						break;
+					}
+					cluster = next;
+					++index;
+					left_in_cluster += cluster_bytes;
+					sectors = (remaining < left_in_cluster ? remaining : left_in_cluster) / fat::SECTOR_SIZE;
+				}
 				if (!device_->read(sector, sectors, out + done)) {
 					return false;
 				}
