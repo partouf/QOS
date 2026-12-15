@@ -16,6 +16,7 @@
 
 #include "qos/qos.h"
 #include "qos/spinlock.h"
+#include "qos/kernel/gdt.h"
 #include "qos/kernel/stacks.h"
 #include "qos/kernel/topology.h"
 #include "qos/modules/programs.h"
@@ -68,6 +69,8 @@ struct Cpu {
 	topology::Place place;		// where it sits (siblings, caches, core type): read by the core itself as it starts
 	WorkFunction work;
 	void *work_argument;
+
+	gdt::Table gdt;
 
 	// qos::usermode's
 	std::uint32_t return_esp;	// where EXIT returns to (the kernel's ESP inside enter_user), 0 when no program runs here

@@ -78,9 +78,9 @@ ApStartBlock &block()
 [[noreturn]] QOS_CALL void ap_main(const std::uint32_t number)
 {
 	idt::load();
-	gdt::load_task_register(number);
-	apic::enable();
 	auto &entry = cpu::get(number);
+	gdt::load(entry.gdt);	// until here the boot processor's
+	apic::enable();
 	if (cpu::current() != &entry) {
 		entry.state = cpu::State::WRONG_ENTRY;
 		for (;;) {
@@ -162,7 +162,7 @@ QOS_CALL void start_application_processors()
 			continue;
 		}
 		++enabled_processors;
-		if (processor.apic_id == bsp_apic_id || cpu::count() == gdt::TSS_COUNT) {
+		if (processor.apic_id == bsp_apic_id) {
 			continue;
 		}
 		if (!start_processor(processor.apic_id)) {

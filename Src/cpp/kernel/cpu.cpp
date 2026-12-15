@@ -1,7 +1,6 @@
 // Which processor runs this code (see qos/kernel/cpu.h, Docs/SMP.md)
 #include "qos/kernel/cpu.h"
 #include "qos/kernel/apic.h"
-#include "qos/kernel/gdt.h"
 #include "qos/kernel/heap.h"
 #include "qos/kernel/screen.h"
 #include "qos/kernel/tasks.h"
@@ -91,7 +90,7 @@ namespace qos::cpu {
 
 QOS_CALL Cpu *add(const std::uint8_t apic_id, const std::uintptr_t stack_top, const State state)
 {
-	if (used == gdt::TSS_COUNT || by_apic_id[apic_id] != nullptr) {
+	if (used == APIC_IDS || by_apic_id[apic_id] != nullptr) {
 		return nullptr;
 	}
 	if (used != 0) {
@@ -100,6 +99,7 @@ QOS_CALL Cpu *add(const std::uint8_t apic_id, const std::uintptr_t stack_top, co
 			return nullptr;
 		}
 		cpus[used] = new (memory) Cpu{};
+		gdt::prepare(cpus[used]->gdt);	// the boot processor's is in use already (kernel_main)
 	}
 	auto &entry = *cpus[used];
 	entry.number = used;

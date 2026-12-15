@@ -19,7 +19,7 @@ processors by default (`SMP=1 ./run.sh` for one).
   "wait for SIPI" state, as the MP specification leaves them.
 - The MADT (`qos::acpi::read_madt`, `qos/kernel/acpi.h`) lists the
   processors: `Processor { acpi_id, apic_id, enabled }`, up to
-  `MAX_PROCESSORS` (8). `apic::print_status()` prints how many ("0x04 CPUs").
+  `MAX_PROCESSORS` (256: the 8-bit APIC IDs). `apic::print_status()` prints how many ("0x04 CPUs").
 - The BSP's local APIC is enabled (`apic::enable`), its ICR is used for the
   self-test interrupt (`send_self_interrupt`, shorthand "self"). Sending to
   another processor needs the destination in `LAPIC_ICR_HIGH` (APIC ID in
@@ -106,8 +106,8 @@ scheduling per core.
       that ends the whole QEMU: the progress byte only helps for one that
       hangs.
 2. **Knowing which core** (milestone 2)
-    - `qos::cpu` (`Src/cpp/kernel/cpu.cpp`, `qos/kernel/cpu.h`): a table
-      `Cpu cpus[MAX_CPUS]` in `.bss` (number, APIC ID, started, stack,
+    - `qos::cpu` (`Src/cpp/kernel/cpu.cpp`, `qos/kernel/cpu.h`): a
+      `Cpu` per processor (number, APIC ID, started, stack,
       later more), number 0 = the BSP.
     - `cpu::current()`: the entry of the core that calls it, found through
       its LAPIC ID (`lapic_read(LAPIC_ID) >> 24`, a memory read on the
@@ -404,5 +404,8 @@ Every milestone also: floppy and `--ide` boot, `evtest`, `fstest`.
   `channels`); paging needs none (see above). Still open: TLB shootdown
   when the kernel's part is unmapped while APs use it.
 - **Ring 3 on an AP**: done, with a TSS and `ESP0` per CPU.
-- **MAX_PROCESSORS = 8** in the MADT parsing; more cores are counted but not
-  kept. Enough for QEMU tests; raise it when needed.
+- **No maximum of QKernel's own** (it was 8): everything kept per processor is
+  in its `cpu::Cpu` (its GDT and TSS too), the boot processor's static, the
+  others' from the kernel heap as they are added; a shared core's tasks (5KB)
+  only once it is shared. What limits it: 8-bit APIC IDs (255 processors; more
+  need x2APIC), and the 8MB for kernel stacks (about 200).

@@ -133,12 +133,12 @@ std::uint32_t next_ready(SharedCore &core)
 }
 
 // Continue task index until it yields or ends (on the scheduler's stack)
-void run_task(SharedCore &core, const std::uint32_t cpu, const std::uint32_t index)
+void run_task(SharedCore &core, cpu::Cpu &self, const std::uint32_t index)
 {
 	auto &task = core.tasks[index];
 	core.current = index;
 	core.last = index;
-	gdt::set_kernel_stack(cpu, task.kernel.top);
+	gdt::set_kernel_stack(self.gdt, task.kernel.top);
 	write_cr3(task.cr3);
 	usermode::swap_return(task.return_esp);
 	program::swap_running(task.program);
@@ -222,7 +222,7 @@ QOS_CALL bool prepare_shared(cpu::Cpu &core)
 
 QOS_CALL void serve_shared(void *argument)
 {
-	const auto &self = *static_cast<cpu::Cpu *>(argument);
+	auto &self = *static_cast<cpu::Cpu *>(argument);
 	auto &core = *self.tasks;
 	core.current = NONE;
 	for (;;) {
@@ -234,7 +234,7 @@ QOS_CALL void serve_shared(void *argument)
 			cpu::halt();
 			continue;
 		}
-		run_task(core, self.number, index);
+		run_task(core, self, index);
 		// every task waits for something: rest the core too (halted,
 		// woken by its timer or an IPI) instead of a busy round
 		if (core.rests_in_a_row != 0 && core.rests_in_a_row >= ready_count(core)) {

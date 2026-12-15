@@ -26,14 +26,15 @@ namespace qos::usermode {
 
 QOS_CALL bool prepare(const std::uint32_t cpu)
 {
-	auto &stack = cpu::get(cpu).kernel_stack;
+	auto &core = cpu::get(cpu);
+	auto &stack = core.kernel_stack;
 	if (stack.top != 0) {
 		return true;
 	}
 	if (!stacks::allocate(KERNEL_STACK_PAGES, stack)) {
 		return false;
 	}
-	gdt::set_kernel_stack(cpu, stack.top);
+	gdt::set_kernel_stack(core.gdt, stack.top);
 	return true;
 }
 

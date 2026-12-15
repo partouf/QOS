@@ -20,7 +20,7 @@ namespace qos::smp {
 QOS_CALL void start_application_processors();
 
 // Processors the MADT lists as enabled, and how many of them run: the BSP
-// and every AP that reached ap_main and found its entry (at most gdt::TSS_COUNT)
+// and every AP that reached ap_main and found its entry
 QOS_CALL std::uint32_t processor_count();
 QOS_CALL std::uint32_t started_count();
 

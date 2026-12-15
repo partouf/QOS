@@ -1,4 +1,4 @@
-// QKernel's own GDT and TSS (see qos/kernel/gdt.h)
+// QKernel's own GDTs and TSSs (see qos/kernel/gdt.h)
 #include "qos/kernel/gdt.h"
 
 #include <cstdint>
@@ -28,38 +28,6 @@ constexpr std::uint64_t descriptor(const std::uint32_t base, const std::uint32_t
 		| (static_cast<std::uint64_t>(base >> 24) << 56);
 }
 
-// 32-bit TSS. Only SS0/ESP0 matter here (no hardware task switching);
-// iomap_base = sizeof(Tss) means "no I/O permission bitmap".
-struct [[gnu::packed]] Tss {
-	std::uint32_t link;
-	std::uint32_t esp0;
-	std::uint32_t ss0;
-	std::uint32_t esp1, ss1, esp2, ss2;
-	std::uint32_t cr3, eip, eflags;
-	std::uint32_t eax, ecx, edx, ebx, esp, ebp, esi, edi;
-	std::uint32_t es, cs, ss, ds, fs, gs;
-	std::uint32_t ldt;
-	std::uint16_t trap;
-	std::uint16_t iomap_base;
-};
-static_assert(sizeof(Tss) == 104);
-
-// Writable, not .rodata: the CPU itself writes to both (accessed bits in
-// the descriptors, the busy bit of the TSS descriptor). The TSS is zero
-// (.bss) until init() sets the fields that matter; the table is
-// constant-initialised (.data). Neither has a constructor.
-Tss tss[TSS_COUNT];
-
-alignas(8) std::uint64_t entries[TSS / 8 + TSS_COUNT] = {
-	0,								// 0x00 null
-	descriptor(0, 0xFFFFF, ACCESS_KERNEL_CODE, FLAGS_4K_32),	// 0x08
-	descriptor(0, 0x0008F, ACCESS_KERNEL_STACK, FLAGS_4K_32),	// 0x10 bottom 0x90000
-	descriptor(0, 0xFFFFF, ACCESS_USER_CODE, FLAGS_4K_32),		// 0x18
-	descriptor(0, 0xFFFFF, ACCESS_KERNEL_DATA, FLAGS_4K_32),	// 0x20
-	descriptor(0, 0xFFFFF, ACCESS_USER_DATA, FLAGS_4K_32),		// 0x28
-	// 0x30 ...: one TSS per processor, filled in by init()
-};
-
 struct [[gnu::packed]] Gdtr {
 	std::uint16_t limit;
 	std::uint32_t base;
@@ -71,15 +39,22 @@ using namespace qos::gdt::detail;
 
 namespace qos::gdt {
 
-QOS_CALL void init()
+QOS_CALL void prepare(Table &table)
 {
-	for (std::uint32_t cpu = 0; cpu < TSS_COUNT; ++cpu) {
-		tss[cpu].ss0 = KERNEL_STACK;
-		tss[cpu].iomap_base = sizeof(Tss);	// no I/O permission bitmap
-		entries[TSS / 8 + cpu] = descriptor(reinterpret_cast<std::uintptr_t>(&tss[cpu]), sizeof(Tss) - 1, ACCESS_TSS, FLAGS_BYTE);
-	}
+	table = Table{};
+	table.tss.ss0 = KERNEL_STACK;
+	table.tss.iomap_base = sizeof(Tss);	// no I/O permission bitmap
+	table.entries[KERNEL_CODE / 8] = descriptor(0, 0xFFFFF, ACCESS_KERNEL_CODE, FLAGS_4K_32);
+	table.entries[KERNEL_STACK / 8] = descriptor(0, 0x0008F, ACCESS_KERNEL_STACK, FLAGS_4K_32);	// bottom 0x90000
+	table.entries[USER_CODE / 8] = descriptor(0, 0xFFFFF, ACCESS_USER_CODE, FLAGS_4K_32);
+	table.entries[KERNEL_DATA / 8] = descriptor(0, 0xFFFFF, ACCESS_KERNEL_DATA, FLAGS_4K_32);
+	table.entries[USER_DATA / 8] = descriptor(0, 0xFFFFF, ACCESS_USER_DATA, FLAGS_4K_32);
+	table.entries[TSS / 8] = descriptor(reinterpret_cast<std::uintptr_t>(&table.tss), sizeof(Tss) - 1, ACCESS_TSS, FLAGS_BYTE);
+}
 
-	const Gdtr gdtr{sizeof(entries) - 1, reinterpret_cast<std::uintptr_t>(entries)};
+QOS_CALL void load(Table &table)
+{
+	const Gdtr gdtr{sizeof(table.entries) - 1, reinterpret_cast<std::uintptr_t>(table.entries)};
 	asm volatile(
 		"lgdt %0\n\t"
 		// CS can only be reloaded by a far jump/return: push CS:EIP, retf
@@ -97,16 +72,6 @@ QOS_CALL void init()
 		: "m"(gdtr), "i"(KERNEL_CODE), "r"(static_cast<std::uint32_t>(KERNEL_DATA)),
 		  "r"(static_cast<std::uint32_t>(KERNEL_STACK)), "r"(static_cast<std::uint16_t>(TSS))
 		: "memory");
-}
-
-QOS_CALL void load_task_register(const std::uint32_t cpu)
-{
-	asm volatile("ltr %0" : : "r"(static_cast<std::uint16_t>(TSS + 8 * cpu)) : "memory");
-}
-
-QOS_CALL void set_kernel_stack(const std::uint32_t cpu, const std::uintptr_t top)
-{
-	tss[cpu].esp0 = top;
 }
 
 } // namespace qos::gdt

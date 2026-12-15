@@ -356,7 +356,8 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	qos::uart::init();	// the screen output also goes to COM1 again
 	qos::serial_port::init();	// through a buffer, under the port's own lock
 
-	qos::gdt::init();
+	qos::gdt::prepare(qos::cpu::get(0).gdt);
+	qos::gdt::load(qos::cpu::get(0).gdt);
 	qos::idt::init();
 	qos::pic::init();	// IRQs to 0x20-0x2F, all masked (Docs/APIC.md, milestone 2)
 	qos::irq::init();
