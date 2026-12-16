@@ -61,7 +61,7 @@ network that loses, duplicates and reorders segments.
 
 ## Receiving, sending and polling (the rules)
 
-The stack has no threads and no network interrupts: whoever waits, polls. Between two steps that found nothing a waiting loop rests (`polling::rest()`: `uptime::nap` for `REST_MICROSECONDS`, 200 µs, halted rather than spinning), so a frame is seen up to that much later.
+The stack has no threads and no network interrupts: whoever waits, polls. Between two steps that found nothing a waiting loop rests (`polling::rest()`: `uptime::nap`, 200 µs while there is traffic, up to 5 ms after a second without, halted rather than spinning), so a frame is seen up to that much later.
 TCP adds sending in reply to receiving, which the current code can't take
 as it is: `link::send_ipv4` waits for ARP by polling the card itself, so a
 reply sent from the receive path would poll inside polling, taking a
@@ -416,8 +416,12 @@ with a window of 16KB that is all that can arrive per answer. Now
   the gap (`ByteRing::place`, `extend`), at most 32 pieces, with a FIN among
   them remembered. Each is still answered with a duplicate ACK; the segment
   that closes the gap is acknowledged at once, with all behind it.
-- **256 receive descriptors** in `r8169` (64 before) and `e1000` (32): what
-  arrives between two looks has to fit there.
+- **More receive descriptors:** 1024 in `r8169` (64 before), 256 in `e1000`
+  (32): what arrives between two looks has to fit there, up to a whole
+  window. With 256 the E-350's card overran while mplayer drew a picture
+  for some 35 ms, and that chip then receives nothing any more: `r8169` now
+  sees an overrun in the interrupt status and restarts the card. With 1024
+  it downloads at 11.5 MB/s beside a film that takes 70% of the core.
 - **Pure ACKs carry the highest sequence number sent**, not SND.NXT: after a
   timeout on both sides SND.NXT has gone back on both, each then refused
   the other's ACKs as old, and the connection gave up after 100 s. An old

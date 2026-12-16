@@ -1,6 +1,7 @@
 // The receive path above the link (see deliver.h)
 #include "deliver.h"
 #include "ipv4.h"
+#include "polling.h"
 #include "tcp_segment.h"
 #include "udp.h"
 #include "qos/modules/uptime.h"
@@ -21,6 +22,9 @@ void ipv4_packet(Ports &ports, TcpTable &tcp, Interface &interface, const qos::n
 	if (is_unicast && packet->source != ipv4::ANY && packet->source != ipv4::BROADCAST
 		&& interface.is_on_link(packet->source)) {
 		interface.remember(packet->source, source_mac);
+	}
+	if (is_unicast) {
+		polling::note_traffic();
 	}
 	if (packet->protocol == ipv4::Protocol::TCP) {
 		if (!is_unicast) {

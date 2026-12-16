@@ -165,6 +165,19 @@ Each ends in something visible and leaves the system working.
    71-71.5 C for five minutes (87.5 C before the naps, 73 C under Linux).
    `Docs/references/e350/qos/` has the numbers.
 
+   *Since 2026-12-16 a rest is as long as asked:* a task that rests has a
+   time before which it gets no turn (`rests_until`), and when all rest the
+   core naps until the first is due; an IPI that ends the nap early lets all
+   look again. Before, a resting task still got a turn every round while
+   any other worked, and the core napped for what the last one had asked
+   (`rests_in_a_row`): a `sh` resting 10 ms held a download up that waited
+   200 µs. A rest is at most 0.1 s. The waits became longer with it: for keys
+   10 ms, for the network 200 µs while something comes, 1 ms after 20 ms
+   and 5 ms after a second of quiet (`netstack/polling.cpp`; libposix's
+   `poll` the same), `nanosleep` as long as it is asked for. On the E-350,
+   `probed`, `ftasklist`, `sh`, `lua`, `nettermd` and `sshd` waiting went from
+   2.8% to 1.3% of the core together.
+
 ## Testing
 
 | Milestone | How |

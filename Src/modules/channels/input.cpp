@@ -19,7 +19,7 @@ namespace channels::input::detail {
 
 constexpr std::size_t MAX_TYPING = 255;	// characters in one line
 constexpr std::size_t MAX_TYPED = 4096;	// typed and not read yet: more is dropped
-constexpr std::uint32_t KEY_WAIT_MICROSECONDS = 200;
+constexpr std::uint32_t KEY_WAIT_MICROSECONDS = 10000;	// between two looks: nobody types faster, and none is lost
 
 // One terminal's input (input_lock)
 struct TerminalInput {

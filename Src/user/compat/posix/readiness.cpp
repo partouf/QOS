@@ -20,7 +20,12 @@
 
 namespace qos::posix::readiness::detail {
 
-constexpr std::uint32_t REST_MICROSECONDS = 200;	// between rounds: as netstack's own waits
+// Between rounds, the longer the longer it waits already (as netstack's own
+// waits): microseconds
+std::uint32_t rest_after(const std::int64_t waited_ms)
+{
+	return waited_ms < 20 ? 200 : waited_ms < 1000 ? 1000 : 5000;
+}
 
 std::int64_t now_ms()
 {
@@ -61,13 +66,14 @@ int poll(struct pollfd fds[], const nfds_t count, const int timeout_ms)
 	if (fds == nullptr && count != 0) {
 		return descriptors::failed(EFAULT);
 	}
-	const auto deadline = detail::now_ms() + timeout_ms;
+	const auto start = detail::now_ms();
 	for (;;) {
 		const int ready = detail::ready_now(fds, count);
-		if (ready != 0 || timeout_ms == 0 || (timeout_ms > 0 && detail::now_ms() >= deadline)) {
+		const auto waited = detail::now_ms() - start;
+		if (ready != 0 || timeout_ms == 0 || (timeout_ms > 0 && waited >= timeout_ms)) {
 			return ready;
 		}
-		qos::runtime::system_call(qos::syscall::YIELD, detail::REST_MICROSECONDS);
+		qos::runtime::system_call(qos::syscall::YIELD, detail::rest_after(waited));
 	}
 }
 

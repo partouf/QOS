@@ -103,6 +103,7 @@ std::optional<qos::net::MacAddress> resolve(Interface &interface, const ipv4::Ad
 		return std::nullopt;
 	}
 	const auto request = arp::request(interface.device().mac_address(), *source, next_hop);
+	polling::note_traffic();
 	const auto start = uptime::milliseconds();
 	auto last_request = start;
 	if (!detail::send_arp(interface, request, qos::net::BROADCAST_MAC)) {
@@ -117,7 +118,7 @@ std::optional<qos::net::MacAddress> resolve(Interface &interface, const ipv4::Ad
 			detail::send_arp(interface, request, qos::net::BROADCAST_MAC);
 			last_request = uptime::milliseconds();
 		}
-		polling::rest();
+		polling::rest(start);
 	}
 	return std::nullopt;
 }
@@ -133,6 +134,7 @@ SendResult send_ipv4(Interface &interface, const std::span<std::byte> frame, con
 
 SendResult send_ipv4_to(Interface &interface, const std::span<std::byte> frame, const qos::net::MacAddress &mac)
 {
+	polling::note_traffic();	// an answer may come
 	if (!ethernet::write_header(frame, {.destination = mac, .source = interface.device().mac_address(),
 		.type = ethernet::EtherType::IPV4})) {
 		return SendResult::TOO_BIG;

@@ -30,11 +30,40 @@ void step(Interfaces &interfaces, TcpTable &tcp, const std::uint32_t programs_ma
 
 } // namespace netstack::polling
 
+namespace netstack::polling::detail {
+
+// Nothing for so long (milliseconds): rests of so many microseconds. 5 ms is
+// some 400 frames of the largest size at 1 Gbit/s: they fit a card's ring
+struct Rest {
+	std::uint32_t quiet_for;
+	std::uint32_t microseconds;
+};
+constexpr Rest RESTS[] = {{1000, 5000}, {20, 1000}, {0, 200}};
+
+constinit std::uint32_t last_traffic = 0;	// uptime::milliseconds; only atomically
+
+} // namespace netstack::polling::detail
+
 namespace netstack::polling {
 
-void rest()
+void note_traffic()
 {
-	uptime::nap(REST_MICROSECONDS);
+	__atomic_store_n(&detail::last_traffic, uptime::milliseconds(), __ATOMIC_RELEASE);
+}
+
+void rest(const std::uint32_t start)
+{
+	const auto last_traffic = __atomic_load_n(&detail::last_traffic, __ATOMIC_ACQUIRE);	// before the time: never later
+	const auto now = uptime::milliseconds();
+	const auto waited = now - start;
+	const auto since_traffic = now - last_traffic;
+	const auto quiet_for = waited > since_traffic ? waited : since_traffic;
+	for (const auto &rest : detail::RESTS) {
+		if (quiet_for >= rest.quiet_for) {
+			uptime::nap(rest.microseconds);
+			return;
+		}
+	}
 }
 
 } // namespace netstack::polling

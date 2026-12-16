@@ -148,7 +148,7 @@ taken and one to an address that isn't this host's both give
 
 Each kind answers "ready now?" without waiting
 (`descriptors::Operations::readiness`); `poll` asks every descriptor and, if
-none is ready, asks again until one is or the time is up, resting 200 µs
+none is ready, asks again until one is or the time is up, resting 200 µs, later up to 5 ms,
 between rounds (the system call `YIELD` with a time: the core naps, or on a
 shared core the other programs run, `Docs/Cooperative.md`; it spun before,
 taking the whole core); every round's zero-timeout `netsockets` calls also do

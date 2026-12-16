@@ -18,7 +18,7 @@ namespace qos::posix::time::detail {
 constexpr std::int64_t NANOSECONDS_PER_SECOND = 1000000000;
 constexpr std::int64_t NANOSECONDS_PER_MICROSECOND = 1000;
 constexpr std::uint32_t MICROSECONDS_PER_SECOND = 1000000;
-constexpr std::int64_t REST_MICROSECONDS_MAX = 1000;	// nanosleep rests at most 1 ms between clock reads
+constexpr std::int64_t REST_MICROSECONDS_MAX = 100000;	// the longest rest QKernel gives in one
 
 // Nanoseconds of the clock into time; false if the kernel refuses
 bool read_clock(const std::uint32_t clock, std::int64_t &time)

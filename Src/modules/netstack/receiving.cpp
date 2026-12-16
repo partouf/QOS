@@ -25,7 +25,7 @@ std::expected<TakenDatagram, ReceiveResult> wait_for_datagram(Ports &ports, void
 		if (uptime::milliseconds() - start >= timeout_ms) {
 			return std::unexpected(ReceiveResult::TIMED_OUT);
 		}
-		polling::rest();	// nothing arrived
+		polling::rest(start);	// nothing arrived
 	}
 }
 

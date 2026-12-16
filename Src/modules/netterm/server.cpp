@@ -16,6 +16,7 @@
 namespace netterm::server::detail {
 
 constexpr std::uint32_t POLL = 20;		// milliseconds waiting for input between sending output
+constexpr std::uint32_t POLL_ALONE = 200;	// without a client: its output waits for one, a new one this long
 constexpr std::uint32_t SEND_WAIT = 1000;	// for room to send to the telnet client
 constexpr std::uint16_t TELNET_BACKLOG = 1;
 
@@ -104,7 +105,8 @@ bool run(const std::uint16_t port, const std::uint16_t telnet_port, const channe
 	char output[netstack::MAX_UDP_PAYLOAD];
 	for (;;) {
 		netstack::ReceivedInfo info{};
-		if (netstack::receive_udp(binding, std::as_writable_bytes(std::span{input}), info, detail::POLL)
+		if (netstack::receive_udp(binding, std::as_writable_bytes(std::span{input}), info,
+			udp_client || telnet_client ? detail::POLL : detail::POLL_ALONE)
 			== netstack::ReceiveResult::RECEIVED) {
 			udp_client = info.source;
 			static_cast<void>(channels::inject(terminal, std::span<const char>{input, info.size}));	// as typed too fast: lost

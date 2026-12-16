@@ -50,7 +50,8 @@ constexpr std::uint32_t TX_RING_HIGH = 0x24;
 constexpr std::uint32_t CHIP_COMMAND = 0x37;	// 8 bits
 constexpr std::uint32_t TX_POLL = 0x38;		// 8 bits: the doorbell
 constexpr std::uint32_t INTERRUPT_MASK = 0x3C;	// 16 bits
-constexpr std::uint32_t INTERRUPT_STATUS = 0x3E;	// 16 bits
+constexpr std::uint32_t INTERRUPT_STATUS = 0x3E;	// 16 bits, cleared by writing the bits back
+constexpr std::uint16_t RX_OVERRUN = 1u << 4 | 1u << 6;	// §4.4: no free descriptor, the FIFO full
 constexpr std::uint32_t TX_CONFIG = 0x40;
 constexpr std::uint32_t RX_CONFIG = 0x44;
 constexpr std::uint32_t CONFIG_LOCK = 0x50;	// 8 bits
@@ -123,7 +124,11 @@ constexpr std::uint32_t RX_ERROR_SUMMARY = 1u << 21;
 constexpr std::uint32_t RX_LENGTH = 0x3FFF;
 constexpr std::uint32_t FCS_SIZE = 4;	// the chip leaves the checksum on received frames
 
-constexpr std::uint32_t DESCRIPTORS = 256;	// per ring (the chip wraps at END_OF_RING), one page: what comes in between two looks must fit
+// Per ring (the chip wraps at END_OF_RING). What arrives between two looks
+// must fit: a program on a shared core may be busy for tens of milliseconds,
+// in which a TCP sender can send a whole receive window (1MB)
+constexpr std::uint32_t RECEIVE_DESCRIPTORS = 1024;	// the most the chip takes
+constexpr std::uint32_t SEND_DESCRIPTORS = 256;
 constexpr std::uint32_t BUFFER_SIZE = 2048;
 constexpr std::uint32_t PAGE_SIZE = 4096;
 constexpr std::uint32_t BUFFERS_PER_PAGE = PAGE_SIZE / BUFFER_SIZE;
@@ -227,10 +232,7 @@ public:
 		if (!make_ring(receive_ring_, receive_buffers_) || !make_ring(send_ring_, send_buffers_)) {
 			return false;
 		}
-		for (std::uint32_t i = 0; i < DESCRIPTORS; ++i) {
-			give_to_card(i);
-		}
-		start_hardware();
+		start_rings();
 		return true;
 	}
 
@@ -260,9 +262,9 @@ public:
 		descriptor.address = memory::physical(send_buffers_[send_next_]);
 		descriptor.options2 = 0;
 		barrier();	// the rest first: the card takes the descriptor once it owns it
-		descriptor.options1 = OWNED_BY_NIC | (send_next_ == DESCRIPTORS - 1 ? END_OF_RING : 0) | FIRST_FRAGMENT
+		descriptor.options1 = OWNED_BY_NIC | (send_next_ == SEND_DESCRIPTORS - 1 ? END_OF_RING : 0) | FIRST_FRAGMENT
 			| LAST_FRAGMENT | size;
-		send_next_ = (send_next_ + 1) % DESCRIPTORS;
+		send_next_ = (send_next_ + 1) % SEND_DESCRIPTORS;
 		write8(TX_POLL, POLL_NORMAL_PRIORITY);
 		return true;
 	}
@@ -274,6 +276,7 @@ public:
 			barrier();
 			const auto status = receive_ring_[receive_next_].options1;
 			if ((status & OWNED_BY_NIC) != 0) {
+				recover_from_overrun();
 				return 0;
 			}
 			const std::uint32_t length = status & RX_LENGTH;
@@ -285,7 +288,7 @@ public:
 				memcpy(buffer.data(), reinterpret_cast<const void *>(receive_buffers_[receive_next_]), size);
 			}
 			give_to_card(receive_next_);
-			receive_next_ = (receive_next_ + 1) % DESCRIPTORS;
+			receive_next_ = (receive_next_ + 1) % RECEIVE_DESCRIPTORS;
 			if (fits) {
 				return size;
 			}
@@ -475,18 +478,50 @@ private:
 		write16(INTERRUPT_STATUS, 0xFFFF);
 	}
 
-	// The ring's page and the buffers for its descriptors; false without memory
-	bool make_ring(Descriptor *&ring, std::uintptr_t (&buffers)[DESCRIPTORS]) const
+	// The ring (its frames follow each other) and the buffers for its
+	// descriptors; false without memory
+	template <std::uint32_t COUNT>
+	bool make_ring(Descriptor *&ring, std::uintptr_t (&buffers)[COUNT]) const
 	{
-		const auto pages = allocate_pages(1 + DESCRIPTORS / BUFFERS_PER_PAGE);
-		if (pages == 0) {
+		const auto descriptors = memory::allocate_dma((COUNT * sizeof(Descriptor) + PAGE_SIZE - 1) / PAGE_SIZE * PAGE_SIZE);
+		const auto pages = allocate_pages(COUNT / BUFFERS_PER_PAGE);
+		if (descriptors == 0 || pages == 0) {
 			return false;
 		}
-		ring = reinterpret_cast<Descriptor *>(pages);
-		for (std::uint32_t i = 0; i < DESCRIPTORS; ++i) {
-			buffers[i] = pages + PAGE_SIZE + i * BUFFER_SIZE;
+		ring = reinterpret_cast<Descriptor *>(descriptors);
+		for (std::uint32_t i = 0; i < COUNT; ++i) {
+			buffers[i] = pages + i * BUFFER_SIZE;
 		}
 		return true;
+	}
+
+	// Both rings empty and from their start, the chip (just reset) going on them
+	void start_rings()
+	{
+		for (std::uint32_t i = 0; i < RECEIVE_DESCRIPTORS; ++i) {
+			give_to_card(i);
+		}
+		receive_next_ = 0;
+		for (std::uint32_t i = 0; i < SEND_DESCRIPTORS; ++i) {
+			send_ring_[i].options1 = 0;
+		}
+		send_next_ = 0;
+		start_hardware();
+	}
+
+	// The receive ring is empty (receive_lock_ held). If it was full in the
+	// meantime the chip has stopped receiving for good (an 8168E, 2026-12-16):
+	// reset and started again. What it still had to send is lost, as on a wire.
+	void recover_from_overrun()
+	{
+		if ((read16(INTERRUPT_STATUS) & RX_OVERRUN) == 0) {
+			return;
+		}
+		const qos::SpinLock::Hold hold{send_lock_};
+		if (reset()) {
+			start_rings();
+			debug::print("r8169: more arrived than fitted, card restarted\n");
+		}
 	}
 
 	// A receive descriptor back to the card, empty
@@ -496,18 +531,18 @@ private:
 		descriptor.address = memory::physical(receive_buffers_[index]);
 		descriptor.options2 = 0;
 		barrier();
-		descriptor.options1 = OWNED_BY_NIC | (index == DESCRIPTORS - 1 ? END_OF_RING : 0) | BUFFER_SIZE;
+		descriptor.options1 = OWNED_BY_NIC | (index == RECEIVE_DESCRIPTORS - 1 ? END_OF_RING : 0) | BUFFER_SIZE;
 	}
 
 	std::uintptr_t registers_;
 	const Chip &chip_;
 	qos::net::MacAddress mac_{};
 	Descriptor *receive_ring_ = nullptr;
-	std::uintptr_t receive_buffers_[DESCRIPTORS]{};
+	std::uintptr_t receive_buffers_[RECEIVE_DESCRIPTORS]{};
 	std::uint32_t receive_next_ = 0;
 	qos::SpinLock receive_lock_;
 	Descriptor *send_ring_ = nullptr;
-	std::uintptr_t send_buffers_[DESCRIPTORS]{};
+	std::uintptr_t send_buffers_[SEND_DESCRIPTORS]{};
 	std::uint32_t send_next_ = 0;
 	qos::SpinLock send_lock_;
 };

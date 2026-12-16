@@ -21,10 +21,14 @@ namespace netstack::polling {
 // programs_mailbox: subscribed to programs::TOPIC (events::NONE: none)
 void step(Interfaces &interfaces, TcpTable &tcp, std::uint32_t programs_mailbox);
 
-// Between two steps of a waiting loop, when the last found nothing: rest
-// the processor briefly (uptime::nap: halted, not spinning; REST_MICROSECONDS
-// is how late a frame that arrives meanwhile is seen)
-constexpr std::uint32_t REST_MICROSECONDS = 200;
-void rest();
+// A segment or datagram for this machine came, or one went out
+void note_traffic();
+
+// Between two steps of a loop that waits since start (uptime::milliseconds),
+// when the last found nothing: rest the processor (uptime::nap: halted, not
+// spinning, or the others on a shared core run). Briefly while an answer may
+// come any moment, longer the longer nothing came for this loop or at all:
+// how late a frame that arrives meanwhile is seen.
+void rest(std::uint32_t start);
 
 } // namespace netstack::polling

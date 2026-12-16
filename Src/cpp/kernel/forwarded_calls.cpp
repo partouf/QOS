@@ -19,7 +19,7 @@ namespace qos::forwarded_calls::detail {
 // As many as programs can run at once (QKernel's list), each with one call
 // at a time; a caller that finds none free rests and looks again
 constexpr std::uint32_t SLOTS = 16;
-constexpr std::uint32_t REST_MICROSECONDS = 1000;	// the BSP wakes the caller sooner
+constexpr std::uint32_t REST_MICROSECONDS = 100;	// the BSP wakes a halted core sooner; one that runs others gives the caller its turn then
 
 enum class SlotState : std::uint32_t {
 	FREE,

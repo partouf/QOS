@@ -54,7 +54,7 @@ std::expected<ConnectionInfo, TcpError> accept(const Listener listener, const st
 		if (uptime::milliseconds() - start >= timeout_ms) {
 			return std::unexpected{TcpError::TIMED_OUT};
 		}
-		polling::rest();
+		polling::rest(start);
 	}
 }
 
@@ -83,6 +83,7 @@ std::expected<ConnectionInfo, TcpError> connect(const ConnectSetup &setup)
 		return std::unexpected{opened.error()};
 	}
 	const auto connection = opened->connection;
+	const auto start = uptime::milliseconds();
 	for (;;) {
 		stack::step();
 		const auto status = stack::tcp().status(connection);
@@ -96,7 +97,7 @@ std::expected<ConnectionInfo, TcpError> connect(const ConnectSetup &setup)
 		if (status->state != tcp::State::SYN_SENT && status->state != tcp::State::SYN_RECEIVED) {
 			return *opened;
 		}
-		polling::rest();
+		polling::rest(start);
 	}
 }
 
@@ -117,7 +118,7 @@ std::expected<std::uint32_t, TcpError> send(const Connection connection, const s
 		if (uptime::milliseconds() - start >= timeout_ms) {
 			return std::unexpected{TcpError::TIMED_OUT};
 		}
-		polling::rest();
+		polling::rest(start);
 	}
 }
 
@@ -145,7 +146,7 @@ std::expected<std::uint32_t, TcpError> receive(const Connection connection, cons
 		if (uptime::milliseconds() - start >= timeout_ms) {
 			return std::unexpected{TcpError::TIMED_OUT};
 		}
-		polling::rest();
+		polling::rest(start);
 	}
 }
 

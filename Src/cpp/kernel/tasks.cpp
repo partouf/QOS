@@ -20,6 +20,8 @@ namespace qos::tasks::detail {
 
 constexpr std::uint32_t BASE_STACK_PAGES = 2;
 constexpr std::uint32_t KERNEL_STACK_PAGES = 4;	// as usermode's
+constexpr std::int64_t NANOSECONDS_PER_MICROSECOND = 1000;
+constexpr std::uint32_t LONGEST_REST = 100000;	// microseconds (as apic::nap's): a program that is to end sees it after a rest
 constexpr std::uint32_t FIRST_EFLAGS = 0x2;	// bit 1 is always 1; interrupts off
 
 enum class TaskState : std::uint8_t {
@@ -43,7 +45,7 @@ struct Task {
 	usermode::ThreadData thread_data;	// its GS
 	threads::Thread *thread;	// threads::current_id's while it runs (nullptr: a program's first thread)
 	bool finished;		// its function returned (set on its own stack, read by the scheduler)
-	bool rested;		// it came back through rest(): it waits for something
+	std::int64_t rests_until;	// rest(): not its turn before this time (clock::monotonic); 0: at once
 	bool has_floating_point;	// floating_point saved (else it hasn't run yet: usermode::run starts it with clean ones)
 	fpu::State floating_point;
 };
@@ -58,8 +60,6 @@ struct qos::tasks::SharedCore {
 	std::uint32_t current;	// index of the running task, NONE in the scheduler (only on the core)
 	std::uint32_t last;	// the one that ran last (round robin)
 	std::uint32_t scheduler_esp;
-	std::uint32_t rests_in_a_row;	// tasks that came back resting since one did work
-	std::uint32_t rest_microseconds;	// the last rest asked for: how long the core naps when all rest
 };
 
 namespace qos::tasks::detail {
@@ -122,14 +122,21 @@ SharedCore &this_core()
 	}
 }
 
-// The next ready task after last (round robin), NONE if none
-std::uint32_t next_ready(SharedCore &core)
+// The next ready task after last (round robin) whose rest is over, NONE if
+// none. rest_end then: when the first rest ends, 0 if no task rests
+std::uint32_t next_due(SharedCore &core, const std::int64_t now, std::int64_t &rest_end)
 {
+	rest_end = 0;
 	for (std::uint32_t step = 1; step <= MAX_TASKS; ++step) {
 		const auto index = (core.last + step) % MAX_TASKS;
-		if (state_of(core.tasks[index]).load(std::memory_order_acquire) == TaskState::READY) {
+		auto &task = core.tasks[index];
+		if (state_of(task).load(std::memory_order_acquire) != TaskState::READY) {
+			continue;
+		}
+		if (task.rests_until <= now) {
 			return index;
 		}
+		rest_end = rest_end == 0 || task.rests_until < rest_end ? task.rests_until : rest_end;
 	}
 	return NONE;
 }
@@ -140,6 +147,7 @@ void run_task(SharedCore &core, cpu::Cpu &self, const std::uint32_t index)
 	auto &task = core.tasks[index];
 	core.current = index;
 	core.last = index;
+	task.rests_until = 0;
 	gdt::set_kernel_stack(self.gdt, task.kernel.top);
 	write_cr3(task.cr3);
 	usermode::swap_return(task.return_esp);
@@ -154,8 +162,6 @@ void run_task(SharedCore &core, cpu::Cpu &self, const std::uint32_t index)
 	if (task.finished) {
 		state_of(task).store(TaskState::ENDED, std::memory_order_release);
 	}
-	core.rests_in_a_row = task.rested && !task.finished ? core.rests_in_a_row + 1 : 0;
-	task.rested = false;
 }
 
 // Save this task's state and continue the scheduler; back when it is this
@@ -185,13 +191,18 @@ bool has_another_ready(SharedCore &core)
 	return false;
 }
 
-std::uint32_t ready_count(SharedCore &core)
+// Every task rests: the core too, until the first rest ends (halted, woken
+// by its timer). An interrupt that ends it well before that (an IPI: a
+// system call carried out, ...) is for one of the tasks: all look again.
+void nap_until(SharedCore &core, const std::int64_t rest_end, const std::int64_t now)
 {
-	std::uint32_t ready = 0;
-	for (auto &task : core.tasks) {
-		ready += state_of(task).load(std::memory_order_acquire) == TaskState::READY ? 1 : 0;
+	const auto left = rest_end - now;	// at most LONGEST_REST: 32 bits
+	apic::nap(static_cast<std::uint32_t>(left) / static_cast<std::uint32_t>(NANOSECONDS_PER_MICROSECOND) + 1);
+	if (rest_end - clock::monotonic() > left / 8) {
+		for (auto &task : core.tasks) {
+			task.rests_until = 0;
+		}
 	}
-	return ready;
 }
 
 // The core of the task that calls it, if it runs on a shared core; nullptr
@@ -229,19 +240,17 @@ QOS_CALL void serve_shared(void *argument)
 	core.current = NONE;
 	for (;;) {
 		asm volatile("cli" : : : "memory");
-		const auto index = next_ready(core);
-		if (index == NONE) {
+		const auto now = clock::monotonic();
+		std::int64_t rest_end = 0;
+		const auto index = next_due(core, now, rest_end);
+		if (index != NONE) {
+			run_task(core, self, index);
+		} else if (rest_end != 0) {
+			nap_until(core, rest_end, now);
+		} else {
 			// nothing to run: until add() wakes it (sti takes effect after
 			// hlt has begun: a wake that came meanwhile still ends it)
 			cpu::halt();
-			continue;
-		}
-		run_task(core, self, index);
-		// every task waits for something: rest the core too (halted,
-		// woken by its timer or an IPI) instead of a busy round
-		if (core.rests_in_a_row != 0 && core.rests_in_a_row >= ready_count(core)) {
-			apic::nap(core.rest_microseconds);
-			core.rests_in_a_row = 0;
 		}
 	}
 }
@@ -297,7 +306,7 @@ QOS_CALL bool add(cpu::Cpu &target, const cpu::WorkFunction function, void *argu
 		task->thread_data = usermode::NO_THREAD_DATA;
 		task->has_floating_point = false;
 		task->finished = false;
-		task->rested = false;
+		task->rests_until = 0;
 		state_of(*task).store(TaskState::READY, std::memory_order_release);
 	}
 	apic::send_ipi(target.apic_id, apic::WAKE_VECTOR);	// if it is idle in serve_shared
@@ -375,7 +384,6 @@ QOS_CALL void wait(Waiter &waiter)
 
 QOS_CALL bool wait_for(Waiter &waiter, const std::uint32_t microseconds)
 {
-	constexpr std::int64_t NANOSECONDS_PER_MICROSECOND = 1000;
 	constexpr std::uint32_t STEP_MICROSECONDS = 1000;
 	auto &self = cpu::get(waiter.cpu);
 	const auto deadline = clock::monotonic() + std::int64_t{microseconds} * NANOSECONDS_PER_MICROSECOND;
@@ -419,8 +427,8 @@ QOS_CALL void rest(const std::uint32_t microseconds)
 		apic::nap(microseconds);	// alone (or not shared): halted, as before
 		return;
 	}
-	core->tasks[core->current].rested = true;
-	core->rest_microseconds = microseconds;
+	core->tasks[core->current].rests_until = clock::monotonic()
+		+ std::int64_t{microseconds < LONGEST_REST ? microseconds : LONGEST_REST} * NANOSECONDS_PER_MICROSECOND;
 	switch_out(*core);
 }
 
