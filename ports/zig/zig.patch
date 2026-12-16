@@ -1,0 +1,1186 @@
+diff --git a/zig/lib/compiler/aro/aro/Target.zig b/zig/lib/compiler/aro/aro/Target.zig
+index c1e42cec..7bbda1d9 100644
+--- a/zig/lib/compiler/aro/aro/Target.zig
++++ b/zig/lib/compiler/aro/aro/Target.zig
+@@ -1318,6 +1318,7 @@ pub fn toLLVMTriple(target: *const Target, buf: []u8) []const u8 {
+         .ps5 => "ps5",
+         .rtems => "rtems",
+         .serenity => "serenity",
++        .qos => "qos",
+         .tvos => "tvos",
+         .uefi => "windows",
+         .visionos => "xros",
+diff --git a/zig/lib/std/Build/Configuration.zig b/zig/lib/std/Build/Configuration.zig
+index b35a8a22..c2a239c7 100644
+--- a/zig/lib/std/Build/Configuration.zig
++++ b/zig/lib/std/Build/Configuration.zig
+@@ -2455,6 +2455,7 @@ pub const TargetQuery = struct {
+         vulkan,
+         tios,
+         ashetos,
++        qos,
+ 
+         default,
+ 
+diff --git a/zig/lib/std/Io/Dir.zig b/zig/lib/std/Io/Dir.zig
+index 929ce5c2..81166a0e 100644
+--- a/zig/lib/std/Io/Dir.zig
++++ b/zig/lib/std/Io/Dir.zig
+@@ -31,7 +31,7 @@ pub const path = std.fs.path;
+ /// * On other platforms, `[]u8` file paths are opaque sequences of bytes with
+ ///   no particular encoding.
+ pub const max_path_bytes = switch (native_os) {
+-    .linux, .driverkit, .ios, .maccatalyst, .macos, .tvos, .visionos, .watchos, .freebsd, .openbsd, .netbsd, .dragonfly, .haiku, .illumos, .plan9, .emscripten, .wasi, .serenity => std.posix.PATH_MAX,
++    .linux, .driverkit, .ios, .maccatalyst, .macos, .tvos, .visionos, .watchos, .freebsd, .openbsd, .netbsd, .dragonfly, .haiku, .illumos, .plan9, .emscripten, .wasi, .serenity, .qos => std.posix.PATH_MAX,
+     // Each WTF-16LE code unit may be expanded to 3 WTF-8 bytes.
+     // If it would require 4 WTF-8 bytes, then there would be a surrogate
+     // pair in the WTF-16LE, and we (over)account 3 bytes for it that way.
+@@ -52,7 +52,7 @@ pub const max_path_bytes = switch (native_os) {
+ /// On WASI, file name components are encoded as valid UTF-8.
+ /// On other platforms, `[]u8` components are an opaque sequence of bytes with no particular encoding.
+ pub const max_name_bytes = switch (native_os) {
+-    .linux, .driverkit, .ios, .maccatalyst, .macos, .tvos, .visionos, .watchos, .freebsd, .openbsd, .netbsd, .dragonfly, .illumos, .serenity, .psp => std.posix.NAME_MAX,
++    .linux, .driverkit, .ios, .maccatalyst, .macos, .tvos, .visionos, .watchos, .freebsd, .openbsd, .netbsd, .dragonfly, .illumos, .serenity, .qos, .psp => std.posix.NAME_MAX,
+     // Haiku's NAME_MAX includes the null terminator, so subtract one.
+     .haiku => std.posix.NAME_MAX - 1,
+     // Each WTF-16LE character may be expanded to 3 WTF-8 bytes.
+diff --git a/zig/lib/std/Target.zig b/zig/lib/std/Target.zig
+index 1ad10435..a4624b7f 100644
+--- a/zig/lib/std/Target.zig
++++ b/zig/lib/std/Target.zig
+@@ -75,6 +75,7 @@ pub const Os = struct {
+         tios,
+ 
+         ashetos,
++        qos,
+ 
+         pub inline fn isDarwin(tag: Tag) bool {
+             return switch (tag) {
+@@ -164,6 +165,7 @@ pub const Os = struct {
+                 .illumos,
+                 .plan9,
+                 .serenity,
++                .qos,
+ 
+                 .psx,
+                 .ps3,
+@@ -405,6 +407,7 @@ pub const Os = struct {
+                 .illumos,
+                 .plan9,
+                 .serenity,
++                .qos,
+ 
+                 .psx,
+                 .ps3,
+@@ -963,6 +966,7 @@ pub const Abi = enum {
+             .managarm,
+             .plan9,
+             .serenity,
++            .qos,
+             .dragonfly,
+             .driverkit,
+             .ios,
+@@ -2314,6 +2318,7 @@ pub fn requiresLibC(target: *const Target) bool {
+         .dragonfly,
+         .haiku,
+         .serenity,
++        .qos,
+         .emscripten,
+         => true,
+ 
+@@ -2534,6 +2539,7 @@ pub const DynamicLinker = struct {
+ 
+             .tios,
+             .ashetos,
++            .qos,
+             => .none,
+         };
+     }
+@@ -2982,6 +2988,7 @@ pub const DynamicLinker = struct {
+ 
+             .tios,
+             .ashetos,
++            .qos,
+             => none,
+         } catch unreachable;
+     }
+@@ -3342,6 +3349,7 @@ pub fn cTypeBitSize(target: *const Target, c_type: CType) ?u16 {
+         .plan9,
+         .rtems,
+         .serenity,
++        .qos,
+ 
+         .freebsd,
+         .dragonfly,
+diff --git a/zig/lib/std/c.zig b/zig/lib/std/c.zig
+index 3f2fde44..626f392e 100644
+--- a/zig/lib/std/c.zig
++++ b/zig/lib/std/c.zig
+@@ -22,6 +22,7 @@ const dragonfly = @import("c/dragonfly.zig");
+ const haiku = @import("c/haiku.zig");
+ const openbsd = @import("c/openbsd.zig");
+ const serenity = @import("c/serenity.zig");
++const qos = @import("c/qos.zig");
+ 
+ // These constants are shared among all operating systems even when not linking
+ // libc.
+@@ -78,6 +79,7 @@ pub fn errno(rc: anytype) E {
+ }
+ 
+ pub const ino_t = switch (native_os) {
++    .qos => qos.ino_t,
+     .linux => linux.ino_t,
+     .emscripten => emscripten.ino_t,
+     .wasi => wasi.inode_t,
+@@ -88,6 +90,7 @@ pub const ino_t = switch (native_os) {
+ };
+ 
+ pub const off_t = switch (native_os) {
++    .qos => qos.off_t,
+     .linux => linux.off_t,
+     .emscripten => emscripten.off_t,
+     // https://github.com/SerenityOS/serenity/blob/b98f537f117b341788023ab82e0c11ca9ae29a57/Kernel/API/POSIX/sys/types.h#L39
+@@ -96,6 +99,7 @@ pub const off_t = switch (native_os) {
+ 
+ /// For use with `utimensat` and `futimens`.
+ pub const UTIME = switch (native_os) {
++    .qos => qos.UTIME,
+     .dragonfly, .freebsd, .illumos, .driverkit, .ios, .maccatalyst, .macos, .tvos, .visionos, .watchos, .wasi => struct {
+         pub const NOW: timespec = .{ .sec = 0, .nsec = -1 };
+         pub const OMIT: timespec = .{ .sec = 0, .nsec = -2 };
+@@ -118,6 +122,7 @@ pub const UTIME = switch (native_os) {
+ };
+ 
+ pub const timespec = switch (native_os) {
++    .qos => qos.timespec,
+     .linux => linux.timespec,
+     .emscripten => emscripten.timespec,
+     // lib/libc/include/wasm-wasi-musl/__struct_timespec.h
+@@ -148,6 +153,7 @@ pub const timespec = switch (native_os) {
+ };
+ 
+ pub const dev_t = switch (native_os) {
++    .qos => qos.dev_t,
+     .emscripten => emscripten.dev_t,
+     .wasi => wasi.device_t,
+     .openbsd, .haiku, .illumos, .driverkit, .ios, .maccatalyst, .macos, .tvos, .visionos, .watchos => i32,
+@@ -158,6 +164,7 @@ pub const dev_t = switch (native_os) {
+ };
+ 
+ pub const mode_t = switch (native_os) {
++    .qos => qos.mode_t,
+     .linux => linux.mode_t,
+     .emscripten => emscripten.mode_t,
+     .openbsd, .haiku, .netbsd, .illumos, .windows => u32,
+@@ -168,6 +175,7 @@ pub const mode_t = switch (native_os) {
+ };
+ 
+ pub const nlink_t = switch (native_os) {
++    .qos => qos.nlink_t,
+     .linux => linux.nlink_t,
+     .emscripten => emscripten.nlink_t,
+     .wasi => c_ulonglong,
+@@ -180,6 +188,7 @@ pub const nlink_t = switch (native_os) {
+ };
+ 
+ pub const uid_t = switch (native_os) {
++    .qos => qos.uid_t,
+     .linux => linux.uid_t,
+     .emscripten => emscripten.uid_t,
+     // https://github.com/SerenityOS/serenity/blob/b98f537f117b341788023ab82e0c11ca9ae29a57/Kernel/API/POSIX/sys/types.h#L28
+@@ -187,6 +196,7 @@ pub const uid_t = switch (native_os) {
+ };
+ 
+ pub const gid_t = switch (native_os) {
++    .qos => qos.gid_t,
+     .linux => linux.gid_t,
+     .emscripten => emscripten.gid_t,
+     // https://github.com/SerenityOS/serenity/blob/b98f537f117b341788023ab82e0c11ca9ae29a57/Kernel/API/POSIX/sys/types.h#L29
+@@ -194,6 +204,7 @@ pub const gid_t = switch (native_os) {
+ };
+ 
+ pub const blksize_t = switch (native_os) {
++    .qos => qos.blksize_t,
+     .linux => linux.blksize_t,
+     .emscripten => emscripten.blksize_t,
+     .wasi => c_long,
+@@ -252,6 +263,7 @@ pub const group = switch (native_os) {
+ };
+ 
+ pub const blkcnt_t = switch (native_os) {
++    .qos => qos.blkcnt_t,
+     .linux => linux.blkcnt_t,
+     .emscripten => emscripten.blkcnt_t,
+     .wasi => c_longlong,
+@@ -292,6 +304,7 @@ pub const timerfd_clockid_t = switch (native_os) {
+ 
+ pub const CLOCK = clockid_t;
+ pub const clockid_t = switch (native_os) {
++    .qos => qos.clockid_t,
+     .linux, .emscripten => linux.clockid_t,
+     .wasi => wasi.clockid_t,
+     .driverkit, .ios, .maccatalyst, .macos, .tvos, .visionos, .watchos => enum(u32) {
+@@ -748,6 +761,7 @@ pub const E = switch (native_os) {
+     .dragonfly => dragonfly.E,
+     .haiku => haiku.E,
+     .openbsd => openbsd.E,
++    .qos => qos.E,
+     // https://github.com/SerenityOS/serenity/blob/dd59fe35c7e5bbaf6b6b3acb3f9edc56619d4b66/Kernel/API/POSIX/errno.h
+     .serenity => enum(c_int) {
+         SUCCESS = 0,
+@@ -843,6 +857,7 @@ pub const Elf_Symndx = switch (native_os) {
+ };
+ /// Command flags for fcntl(2).
+ pub const F = switch (native_os) {
++    .qos => qos.F,
+     .linux => linux.F,
+     .emscripten => emscripten.F,
+     .wasi => struct {
+@@ -1229,6 +1244,7 @@ pub const F = switch (native_os) {
+     else => void,
+ };
+ pub const FD_CLOEXEC = switch (native_os) {
++    .qos => qos.FD_CLOEXEC,
+     .linux => linux.FD_CLOEXEC,
+     .emscripten => emscripten.FD_CLOEXEC,
+     else => 1,
+@@ -1320,6 +1336,7 @@ pub const HOST_NAME_MAX = switch (native_os) {
+     else => {},
+ };
+ pub const IOV_MAX = switch (native_os) {
++    .qos => qos.IOV_MAX,
+     .linux => linux.IOV_MAX,
+     .emscripten => emscripten.IOV_MAX,
+     // https://github.com/SerenityOS/serenity/blob/098af0f846a87b651731780ff48420205fd33754/Kernel/API/POSIX/sys/uio.h#L16
+@@ -1842,6 +1859,7 @@ pub const MSF = switch (native_os) {
+     else => void,
+ };
+ pub const NAME_MAX = switch (native_os) {
++    .qos => qos.NAME_MAX,
+     .linux => linux.NAME_MAX,
+     .emscripten => emscripten.NAME_MAX,
+     // Haiku's headers make this 256, to contain room for the terminating null
+@@ -1852,6 +1870,7 @@ pub const NAME_MAX = switch (native_os) {
+     else => {},
+ };
+ pub const PATH_MAX = switch (native_os) {
++    .qos => qos.PATH_MAX,
+     .linux => linux.PATH_MAX,
+     .emscripten => emscripten.PATH_MAX,
+     .wasi => 4096,
+@@ -1861,6 +1880,7 @@ pub const PATH_MAX = switch (native_os) {
+ };
+ 
+ pub const POLL = switch (native_os) {
++    .qos => qos.POLL,
+     .linux => linux.POLL,
+     .emscripten => emscripten.POLL,
+     .wasi => struct {
+@@ -2010,7 +2030,7 @@ pub const PROT = switch (native_os) {
+     .linux => linux.PROT,
+     .emscripten => emscripten.PROT,
+     // https://github.com/SerenityOS/serenity/blob/6d59d4d3d9e76e39112842ec487840828f1c9bfe/Kernel/API/POSIX/sys/mman.h#L28-L31
+-    .openbsd, .haiku, .dragonfly, .netbsd, .illumos, .freebsd, .windows, .serenity => packed struct(u32) {
++    .openbsd, .haiku, .dragonfly, .netbsd, .illumos, .freebsd, .windows, .serenity, .qos => packed struct(u32) {
+         READ: bool = false,
+         WRITE: bool = false,
+         EXEC: bool = false,
+@@ -2040,6 +2060,7 @@ pub const RLIM = switch (native_os) {
+     else => void,
+ };
+ pub const S = switch (native_os) {
++    .qos => qos.S,
+     .linux => linux.S,
+     .emscripten => emscripten.S,
+     .wasi => struct {
+@@ -2734,6 +2755,7 @@ pub const _SC = if (builtin.abi.isAndroid()) enum(c_int) {
+ };
+ 
+ pub const SEEK = switch (native_os) {
++    .qos => qos.SEEK,
+     .linux => linux.SEEK,
+     .emscripten => emscripten.SEEK,
+     .wasi => struct {
+@@ -2757,6 +2779,7 @@ pub const SEEK = switch (native_os) {
+     else => void,
+ };
+ pub const SHUT = switch (native_os) {
++    .qos => qos.SHUT,
+     .linux => linux.SHUT,
+     .emscripten => emscripten.SHUT,
+     // https://github.com/SerenityOS/serenity/blob/ac44ec5ebc707f9dd0c3d4759a1e17e91db5d74f/Kernel/API/POSIX/sys/socket.h#L40-L42
+@@ -2769,6 +2792,7 @@ pub const SHUT = switch (native_os) {
+ 
+ /// Signal types
+ pub const SIG = switch (native_os) {
++    .qos => qos.SIG,
+     .linux => linux.SIG,
+     .emscripten => emscripten.SIG,
+     .windows => enum(u32) {
+@@ -3892,6 +3916,7 @@ pub const VDSO = switch (native_os) {
+     else => void,
+ };
+ pub const W = switch (native_os) {
++    .qos => qos.W,
+     .linux => linux.W,
+     .emscripten => emscripten.W,
+     .driverkit, .ios, .maccatalyst, .macos, .tvos, .visionos, .watchos => struct {
+@@ -4328,6 +4353,7 @@ pub const msghdr = switch (native_os) {
+     .visionos,
+     .watchos,
+     .serenity, // https://github.com/SerenityOS/serenity/blob/ac44ec5ebc707f9dd0c3d4759a1e17e91db5d74f/Kernel/API/POSIX/sys/socket.h#L74-L82
++    .qos,
+     => posix_msghdr,
+     else => void,
+ };
+@@ -4391,6 +4417,7 @@ pub const msghdr_const = switch (native_os) {
+     .visionos,
+     .watchos,
+     .serenity,
++    .qos,
+     => posix_msghdr_const,
+     else => void,
+ };
+@@ -4519,6 +4546,7 @@ comptime {
+ }
+ 
+ pub const nfds_t = switch (native_os) {
++    .qos => qos.nfds_t,
+     .linux => linux.nfds_t,
+     .emscripten => emscripten.nfds_t,
+     .haiku, .illumos, .wasi => usize,
+@@ -4533,6 +4561,7 @@ pub const perf_event_attr = switch (native_os) {
+     else => void,
+ };
+ pub const pid_t = switch (native_os) {
++    .qos => qos.pid_t,
+     .linux => linux.pid_t,
+     .emscripten => emscripten.pid_t,
+     .windows => windows.HANDLE,
+@@ -5011,6 +5040,7 @@ pub const addrinfo = if (builtin.abi.isAndroid()) extern struct {
+     addr: ?*sockaddr,
+     next: ?*addrinfo,
+ } else switch (native_os) {
++    .qos => qos.addrinfo,
+     .linux, .emscripten => linux.addrinfo,
+     .windows => ws2_32.addrinfo,
+     .freebsd, .driverkit, .ios, .maccatalyst, .macos, .tvos, .visionos, .watchos => extern struct {
+@@ -5077,6 +5107,7 @@ pub const addrinfo = if (builtin.abi.isAndroid()) extern struct {
+     else => void,
+ };
+ pub const sockaddr = switch (native_os) {
++    .qos => qos.sockaddr,
+     .linux, .emscripten => linux.sockaddr,
+     .windows => ws2_32.sockaddr,
+     .driverkit, .ios, .maccatalyst, .macos, .tvos, .visionos, .watchos => extern struct {
+@@ -5412,6 +5443,7 @@ pub const sockaddr = switch (native_os) {
+     else => void,
+ };
+ pub const socklen_t = switch (native_os) {
++    .qos => qos.socklen_t,
+     .linux, .emscripten => linux.socklen_t,
+     .windows => ws2_32.socklen_t,
+     // https://github.com/SerenityOS/serenity/blob/b98f537f117b341788023ab82e0c11ca9ae29a57/Kernel/API/POSIX/sys/types.h#L57
+@@ -5419,6 +5451,7 @@ pub const socklen_t = switch (native_os) {
+ };
+ pub const in_port_t = u16;
+ pub const sa_family_t = switch (native_os) {
++    .qos => qos.sa_family_t,
+     .linux, .emscripten => linux.sa_family_t,
+     .windows => ws2_32.ADDRESS_FAMILY,
+     .openbsd, .haiku, .dragonfly, .netbsd, .freebsd, .driverkit, .ios, .maccatalyst, .macos, .tvos, .visionos, .watchos => u8,
+@@ -5472,6 +5505,7 @@ pub const AF = if (builtin.abi.isAndroid()) struct {
+     pub const QIPCRTR = 42;
+     pub const MAX = 43;
+ } else switch (native_os) {
++    .qos => qos.AF,
+     .linux, .emscripten => linux.AF,
+     .windows => ws2_32.AF,
+     .driverkit, .ios, .maccatalyst, .macos, .tvos, .visionos, .watchos => struct {
+@@ -6020,6 +6054,7 @@ pub const DT = switch (native_os) {
+     else => void,
+ };
+ pub const MSG = switch (native_os) {
++    .qos => qos.MSG,
+     .linux => linux.MSG,
+     .emscripten => emscripten.MSG,
+     .windows => ws2_32.MSG,
+@@ -6137,6 +6172,7 @@ pub const MSG = switch (native_os) {
+     else => void,
+ };
+ pub const SOCK = switch (native_os) {
++    .qos => qos.SOCK,
+     .linux => linux.SOCK,
+     .emscripten => emscripten.SOCK,
+     .windows => ws2_32.SOCK,
+@@ -6241,6 +6277,7 @@ pub const SOCK = switch (native_os) {
+     else => void,
+ };
+ pub const TCP = switch (native_os) {
++    .qos => qos.TCP,
+     .driverkit, .ios, .maccatalyst, .macos, .tvos, .visionos, .watchos => darwin.TCP,
+     .linux => linux.TCP,
+     .freebsd => freebsd.TCP,
+@@ -6259,6 +6296,7 @@ pub const TCP = switch (native_os) {
+     else => void,
+ };
+ pub const IPPROTO = switch (native_os) {
++    .qos => qos.IPPROTO,
+     .linux, .emscripten => linux.IPPROTO,
+     .windows => ws2_32.IPPROTO,
+     .driverkit, .ios, .maccatalyst, .macos, .tvos, .visionos, .watchos => struct {
+@@ -6894,6 +6932,7 @@ pub const IPTOS = switch (native_os) {
+     else => void,
+ };
+ pub const SOL = switch (native_os) {
++    .qos => qos.SOL,
+     .linux => linux.SOL,
+     .emscripten => emscripten.SOL,
+     .windows => ws2_32.SOL,
+@@ -6913,6 +6952,7 @@ pub const SOL = switch (native_os) {
+     else => void,
+ };
+ pub const SO = switch (native_os) {
++    .qos => qos.SO,
+     .linux => linux.SO,
+     .emscripten => emscripten.SO,
+     .windows => ws2_32.SO,
+@@ -7254,6 +7294,7 @@ pub const stack_t = switch (native_os) {
+     },
+ };
+ pub const time_t = switch (native_os) {
++    .qos => qos.time_t,
+     .linux => linux.time_t,
+     .dragonfly, .illumos, .driverkit, .ios, .maccatalyst, .macos, .tvos, .visionos, .watchos => c_long,
+     .emscripten => emscripten.time_t,
+@@ -7345,6 +7386,7 @@ pub const PR = switch (native_os) {
+     else => void,
+ };
+ pub const _errno = switch (native_os) {
++    .qos => qos._errno,
+     .linux => switch (native_abi) {
+         .android, .androideabi => private.__errno,
+         else => private.__errno_location,
+@@ -7557,6 +7599,7 @@ pub const AI = if (builtin.abi.isAndroid()) packed struct(u32) {
+     V4MAPPED: bool = false,
+     _: u20 = 0,
+ } else switch (native_os) {
++    .qos => qos.AI,
+     .linux, .emscripten => linux.AI,
+     .dragonfly, .haiku, .freebsd => packed struct(u32) {
+         PASSIVE: bool = false,
+@@ -7731,6 +7774,7 @@ pub const EAI = if (builtin.abi.isAndroid()) enum(c_int) {
+ 
+     _,
+ } else switch (native_os) {
++    .qos => qos.EAI,
+     .linux, .emscripten => enum(c_int) {
+         BADFLAGS = -1,
+         NONAME = -2,
+@@ -7868,6 +7912,7 @@ pub const EAI = if (builtin.abi.isAndroid()) enum(c_int) {
+ pub const dl_iterate_phdr_callback = *const fn (info: *dl_phdr_info, size: usize, data: ?*anyopaque) callconv(.c) c_int;
+ 
+ pub const Stat = switch (native_os) {
++    .qos => qos.Stat,
+     .emscripten => emscripten.Stat,
+     .wasi => extern struct {
+         // Match wasi-libc's `struct stat` in lib/libc/include/wasm-wasi-musl/__struct_stat.h
+@@ -8533,6 +8578,7 @@ pub const port_event = switch (native_os) {
+ };
+ 
+ pub const AT = switch (native_os) {
++    .qos => qos.AT,
+     .linux => linux.AT,
+     .windows => struct {
+         /// Remove directory instead of unlinking file
+@@ -8659,6 +8705,7 @@ pub const AT = switch (native_os) {
+ };
+ 
+ pub const O = switch (native_os) {
++    .qos => qos.O,
+     .linux => linux.O,
+     .emscripten => packed struct(u32) {
+         ACCMODE: std.posix.ACCMODE = .RDONLY,
+@@ -8902,6 +8949,7 @@ pub const EXECVEAT = switch (native_os) {
+ };
+ 
+ pub const MAP = switch (native_os) {
++    .qos => qos.MAP,
+     .linux => linux.MAP,
+     .emscripten => packed struct(u32) {
+         TYPE: enum(u4) {
+@@ -11128,6 +11176,7 @@ pub const fork = switch (native_os) {
+     .illumos,
+     .haiku,
+     .serenity,
++    .qos, // fails with ENOSYS (libposix): QOS starts programs with programs::run
+     => private.fork,
+     else => {},
+ };
+diff --git a/zig/lib/std/c/qos.zig b/zig/lib/std/c/qos.zig
+new file mode 100644
+index 00000000..49c0d2cc
+--- /dev/null
++++ b/zig/lib/std/c/qos.zig
+@@ -0,0 +1,583 @@
++//! QOS, a hobby x86 operating system: its C library is picolibc (newlib's
++//! numbers and layouts) with QOS's runtime and libposix under it, for i386.
++//! The values here are those of the headers QOS builds programs with
++//! (Output/picolibc/usr/include and QOS's Src/user/include), read with
++//! clang --target=i686-pc-qos: macros with -dM, layouts with offsetof.
++
++const std = @import("../std.zig");
++
++/// errno values (sys/errno.h)
++pub const E = enum(c_int) {
++    SUCCESS = 0,
++    PERM = 1,
++    NOENT = 2,
++    SRCH = 3,
++    INTR = 4,
++    IO = 5,
++    NXIO = 6,
++    @"2BIG" = 7,
++    NOEXEC = 8,
++    BADF = 9,
++    CHILD = 10,
++    AGAIN = 11,
++    NOMEM = 12,
++    ACCES = 13,
++    FAULT = 14,
++    NOTBLK = 15,
++    BUSY = 16,
++    EXIST = 17,
++    XDEV = 18,
++    NODEV = 19,
++    NOTDIR = 20,
++    ISDIR = 21,
++    INVAL = 22,
++    NFILE = 23,
++    MFILE = 24,
++    NOTTY = 25,
++    TXTBSY = 26,
++    FBIG = 27,
++    NOSPC = 28,
++    SPIPE = 29,
++    ROFS = 30,
++    MLINK = 31,
++    PIPE = 32,
++    DOM = 33,
++    RANGE = 34,
++    NOMSG = 35,
++    IDRM = 36,
++    CHRNG = 37,
++    L2NSYNC = 38,
++    L3HLT = 39,
++    L3RST = 40,
++    LNRNG = 41,
++    UNATCH = 42,
++    NOCSI = 43,
++    L2HLT = 44,
++    DEADLK = 45,
++    NOLCK = 46,
++    BADE = 50,
++    BADR = 51,
++    XFULL = 52,
++    NOANO = 53,
++    BADRQC = 54,
++    BADSLT = 55,
++    DEADLOCK = 56,
++    BFONT = 57,
++    NOSTR = 60,
++    NODATA = 61,
++    TIME = 62,
++    NOSR = 63,
++    NONET = 64,
++    NOPKG = 65,
++    REMOTE = 66,
++    NOLINK = 67,
++    ADV = 68,
++    SRMNT = 69,
++    COMM = 70,
++    PROTO = 71,
++    MULTIHOP = 74,
++    LBIN = 75,
++    DOTDOT = 76,
++    BADMSG = 77,
++    FTYPE = 79,
++    NOTUNIQ = 80,
++    BADFD = 81,
++    REMCHG = 82,
++    LIBACC = 83,
++    LIBBAD = 84,
++    LIBSCN = 85,
++    LIBMAX = 86,
++    LIBEXEC = 87,
++    NOSYS = 88,
++    NOTEMPTY = 90,
++    NAMETOOLONG = 91,
++    LOOP = 92,
++    OPNOTSUPP = 95,
++    PFNOSUPPORT = 96,
++    CONNRESET = 104,
++    NOBUFS = 105,
++    AFNOSUPPORT = 106,
++    PROTOTYPE = 107,
++    NOTSOCK = 108,
++    NOPROTOOPT = 109,
++    SHUTDOWN = 110,
++    CONNREFUSED = 111,
++    ADDRINUSE = 112,
++    CONNABORTED = 113,
++    NETUNREACH = 114,
++    NETDOWN = 115,
++    TIMEDOUT = 116,
++    HOSTDOWN = 117,
++    HOSTUNREACH = 118,
++    INPROGRESS = 119,
++    ALREADY = 120,
++    DESTADDRREQ = 121,
++    MSGSIZE = 122,
++    PROTONOSUPPORT = 123,
++    SOCKTNOSUPPORT = 124,
++    ADDRNOTAVAIL = 125,
++    NETRESET = 126,
++    ISCONN = 127,
++    NOTCONN = 128,
++    TOOMANYREFS = 129,
++    PROCLIM = 130,
++    USERS = 131,
++    DQUOT = 132,
++    STALE = 133,
++    NOTSUP = 134,
++    NOMEDIUM = 135,
++    ILSEQ = 138,
++    OVERFLOW = 139,
++    CANCELED = 140,
++    NOTRECOVERABLE = 141,
++    OWNERDEAD = 142,
++    STRPIPE = 143,
++    HWPOISON = 144,
++    ISNAM = 145,
++    KEYEXPIRED = 146,
++    KEYREJECTED = 147,
++    KEYREVOKED = 148,
++    _,
++
++    pub const WOULDBLOCK: E = .AGAIN;
++};
++
++// Types (picolibc's sys/_types.h for i386; QOS's poll.h and sys/socket.h)
++pub const dev_t = u64;
++pub const ino_t = u64;
++pub const mode_t = u32;
++pub const nlink_t = u64;
++pub const uid_t = u32;
++pub const gid_t = u32;
++pub const off_t = i64;
++pub const blksize_t = i32;
++pub const blkcnt_t = i64;
++pub const time_t = i64;
++pub const clockid_t = CLOCK;
++pub const pid_t = c_int;
++pub const nfds_t = usize;
++pub const socklen_t = u32;
++pub const sa_family_t = c_ushort;
++
++/// struct timespec: 12 bytes on i386 (a 64-bit time_t, then a long)
++pub const timespec = extern struct {
++    sec: time_t,
++    nsec: c_long,
++};
++
++/// struct stat (sys/stat.h): 100 bytes, the 64-bit fields 4-byte aligned
++pub const Stat = extern struct {
++    dev: dev_t,
++    ino: ino_t,
++    mode: mode_t,
++    nlink: nlink_t,
++    uid: uid_t,
++    gid: gid_t,
++    rdev: dev_t,
++    size: off_t,
++    blksize: blksize_t,
++    blocks: blkcnt_t,
++    atim: timespec,
++    mtim: timespec,
++    ctim: timespec,
++
++    pub fn atime(self: @This()) timespec {
++        return self.atim;
++    }
++
++    pub fn mtime(self: @This()) timespec {
++        return self.mtim;
++    }
++
++    pub fn ctime(self: @This()) timespec {
++        return self.ctim;
++    }
++};
++
++comptime {
++    std.debug.assert(@sizeOf(timespec) == 12);
++    std.debug.assert(@sizeOf(Stat) == 100);
++    std.debug.assert(@offsetOf(Stat, "size") == 44);
++    std.debug.assert(@offsetOf(Stat, "atim") == 64);
++}
++
++pub const PATH_MAX = 1024;
++pub const NAME_MAX = 255;
++pub const IOV_MAX = 1024;
++
++/// clock_gettime's clocks (time.h)
++pub const CLOCK = enum(u32) {
++    REALTIME = 1,
++    MONOTONIC = 4,
++    MONOTONIC_RAW = 5,
++    BOOTTIME = 7,
++    PROCESS_CPUTIME_ID = 10,
++    THREAD_CPUTIME_ID = 11,
++    _,
++};
++
++/// open's flags (fcntl.h): picolibc's numbers
++pub const O = packed struct(c_int) {
++    ACCMODE: std.posix.ACCMODE = .RDONLY,
++    _2: u4 = 0,
++    CREAT: bool = false, // 0x40
++    _7: u2 = 0,
++    TRUNC: bool = false, // 0x200
++    APPEND: bool = false, // 0x400
++    EXCL: bool = false, // 0x800
++    _12: u1 = 0,
++    SYNC: bool = false, // 0x2000 (DSYNC and RSYNC too)
++    NONBLOCK: bool = false, // 0x4000
++    NOCTTY: bool = false, // 0x8000
++    _16: u2 = 0,
++    CLOEXEC: bool = false, // 0x40000
++    _19: u1 = 0,
++    NOFOLLOW: bool = false, // 0x100000
++    DIRECTORY: bool = false, // 0x200000
++    EXEC: bool = false, // 0x400000 (SEARCH too)
++    _: u9 = 0,
++};
++
++comptime {
++    std.debug.assert(@as(c_int, @bitCast(O{ .CREAT = true })) == 0x40);
++    std.debug.assert(@as(c_int, @bitCast(O{ .CLOEXEC = true })) == 0x40000);
++    std.debug.assert(@as(c_int, @bitCast(O{ .EXEC = true })) == 0x400000);
++}
++
++pub const AT = struct {
++    pub const FDCWD = -2;
++    pub const EACCESS = 0x1;
++    pub const SYMLINK_NOFOLLOW = 0x2;
++    pub const SYMLINK_FOLLOW = 0x4;
++    pub const REMOVEDIR = 0x8;
++    pub const EMPTY_PATH = 0x10;
++};
++
++pub const F = struct {
++    pub const DUPFD = 0;
++    pub const GETFD = 1;
++    pub const SETFD = 2;
++    pub const GETFL = 3;
++    pub const SETFL = 4;
++    pub const GETLK = 7;
++    pub const SETLK = 8;
++    pub const SETLKW = 9;
++    pub const DUPFD_CLOEXEC = 14;
++};
++
++pub const FD_CLOEXEC = 1;
++
++pub const SEEK = struct {
++    pub const SET = 0;
++    pub const CUR = 1;
++    pub const END = 2;
++};
++
++/// poll's events (QOS's poll.h)
++pub const POLL = struct {
++    pub const IN = 0x1;
++    pub const PRI = 0x2;
++    pub const OUT = 0x4;
++    pub const ERR = 0x8;
++    pub const HUP = 0x10;
++    pub const NVAL = 0x20;
++    pub const RDNORM = 0x40;
++    pub const WRNORM = 0x100;
++};
++
++/// File modes (sys/stat.h)
++pub const S = struct {
++    pub const IFMT = 0o170000;
++    pub const IFDIR = 0o040000;
++    pub const IFCHR = 0o020000;
++    pub const IFBLK = 0o060000;
++    pub const IFREG = 0o100000;
++    pub const IFIFO = 0o010000;
++    pub const IFLNK = 0o120000;
++    pub const IFSOCK = 0o140000;
++
++    pub const ISUID = 0o4000;
++    pub const ISGID = 0o2000;
++    pub const ISVTX = 0o1000;
++    pub const IRUSR = 0o400;
++    pub const IWUSR = 0o200;
++    pub const IXUSR = 0o100;
++    pub const IRWXU = 0o700;
++    pub const IRGRP = 0o040;
++    pub const IWGRP = 0o020;
++    pub const IXGRP = 0o010;
++    pub const IRWXG = 0o070;
++    pub const IROTH = 0o004;
++    pub const IWOTH = 0o002;
++    pub const IXOTH = 0o001;
++    pub const IRWXO = 0o007;
++
++    pub fn ISDIR(m: u32) bool {
++        return m & IFMT == IFDIR;
++    }
++
++    pub fn ISCHR(m: u32) bool {
++        return m & IFMT == IFCHR;
++    }
++
++    pub fn ISBLK(m: u32) bool {
++        return m & IFMT == IFBLK;
++    }
++
++    pub fn ISREG(m: u32) bool {
++        return m & IFMT == IFREG;
++    }
++
++    pub fn ISFIFO(m: u32) bool {
++        return m & IFMT == IFIFO;
++    }
++
++    pub fn ISLNK(m: u32) bool {
++        return m & IFMT == IFLNK;
++    }
++
++    pub fn ISSOCK(m: u32) bool {
++        return m & IFMT == IFSOCK;
++    }
++};
++
++/// errno: each thread's own, from libposix, as picolibc's <errno.h> has it
++extern fn __qos_errno() *c_int;
++
++pub const _errno = __qos_errno;
++
++/// Signals (signal.h): newlib's numbers. QOS delivers none yet; kill and
++/// sigaction fail with ENOSYS (libposix)
++pub const SIG = enum(u32) {
++    HUP = 1,
++    INT = 2,
++    QUIT = 3,
++    ILL = 4,
++    TRAP = 5,
++    ABRT = 6,
++    EMT = 7,
++    FPE = 8,
++    KILL = 9,
++    BUS = 10,
++    SEGV = 11,
++    SYS = 12,
++    PIPE = 13,
++    ALRM = 14,
++    TERM = 15,
++    URG = 16,
++    STOP = 17,
++    TSTP = 18,
++    CONT = 19,
++    CHLD = 20,
++    TTIN = 21,
++    TTOU = 22,
++    IO = 23,
++    XCPU = 24,
++    XFSZ = 25,
++    VTALRM = 26,
++    PROF = 27,
++    WINCH = 28,
++    USR1 = 30,
++    USR2 = 31,
++    _,
++
++    pub const POLL: SIG = .IO;
++};
++
++/// mmap's flags (sys/mman.h)
++pub const MAP = packed struct(c_int) {
++    TYPE: enum(u4) {
++        SHARED = 0x1,
++        PRIVATE = 0x2,
++        _,
++    },
++    FIXED: bool = false, // 0x10
++    ANONYMOUS: bool = false, // 0x20
++    _: @Int(.unsigned, @bitSizeOf(c_int) - 6) = 0,
++};
++
++comptime {
++    std.debug.assert(@as(c_int, @bitCast(MAP{ .TYPE = .PRIVATE, .ANONYMOUS = true })) == 0x22);
++}
++
++/// waitpid's status (sys/wait.h)
++pub const W = struct {
++    pub const NOHANG = 1;
++    pub const UNTRACED = 2;
++
++    pub fn EXITSTATUS(s: u32) u8 {
++        return @intCast((s >> 8) & 0xff);
++    }
++
++    pub fn TERMSIG(s: u32) SIG {
++        return @fromBackingInt(s & 0x7f);
++    }
++
++    pub fn STOPSIG(s: u32) SIG {
++        return @fromBackingInt(EXITSTATUS(s));
++    }
++
++    pub fn IFEXITED(s: u32) bool {
++        return (s & 0xff) == 0;
++    }
++
++    pub fn IFSTOPPED(s: u32) bool {
++        return (s & 0xff) == 0x7f;
++    }
++
++    pub fn IFSIGNALED(s: u32) bool {
++        return (s & 0x7f) != 0 and (s & 0x7f) != 0x7f;
++    }
++};
++
++/// utimensat and futimens (sys/stat.h)
++pub const UTIME = struct {
++    pub const NOW: timespec = .{ .sec = 0, .nsec = -2 };
++    pub const OMIT: timespec = .{ .sec = 0, .nsec = -1 };
++};
++
++// Sockets: QOS's own sys/socket.h and netinet/in.h (libposix on the module netsockets)
++
++pub const AF = struct {
++    pub const UNSPEC = 0;
++    pub const UNIX = 1;
++    pub const LOCAL = 1;
++    pub const INET = 2;
++    pub const INET6 = 10;
++};
++
++pub const PF = AF;
++
++pub const SOCK = struct {
++    pub const STREAM = 1;
++    pub const DGRAM = 2;
++    pub const RAW = 3;
++    pub const RDM = 4; // not in QOS: socket refuses it
++    pub const SEQPACKET = 5; // likewise
++    pub const NONBLOCK = 0x800;
++    pub const CLOEXEC = 0x80000;
++};
++
++pub const SOL = struct {
++    pub const SOCKET = 1;
++};
++
++pub const SO = struct {
++    pub const REUSEADDR = 2;
++    pub const TYPE = 3;
++    pub const ERROR = 4;
++    pub const BROADCAST = 6;
++    pub const SNDBUF = 7;
++    pub const RCVBUF = 8;
++    pub const KEEPALIVE = 9;
++    pub const LINGER = 13;
++    pub const REUSEPORT = 15;
++    pub const RCVTIMEO = 20;
++    pub const SNDTIMEO = 21;
++};
++
++pub const MSG = struct {
++    pub const OOB = 0x1;
++    pub const PEEK = 0x2;
++    pub const DONTROUTE = 0x4;
++    pub const CTRUNC = 0x8; // not in QOS's header (no recvmsg control data)
++    pub const TRUNC = 0x20;
++    pub const DONTWAIT = 0x40;
++    pub const WAITALL = 0x100;
++    pub const EOR = 0x80; // not in QOS's header
++    pub const NOSIGNAL = 0x4000;
++};
++
++pub const IPPROTO = struct {
++    pub const IP = 0;
++    pub const TCP = 6;
++    pub const UDP = 17;
++    pub const IPV6 = 41;
++};
++
++pub const TCP = struct {
++    pub const NODELAY = 1;
++};
++
++pub const SHUT = struct {
++    pub const RD = 0;
++    pub const WR = 1;
++    pub const RDWR = 2;
++};
++
++pub const sockaddr = extern struct {
++    family: sa_family_t,
++    data: [14]u8,
++
++    pub const SS_MAXSIZE = 128;
++    pub const storage = extern struct {
++        family: sa_family_t align(4),
++        padding: [SS_MAXSIZE - @sizeOf(sa_family_t)]u8 = undefined,
++    };
++
++    pub const in = extern struct {
++        family: sa_family_t = AF.INET,
++        port: u16,
++        addr: u32,
++        zero: [8]u8 = @splat(0),
++    };
++
++    pub const in6 = extern struct {
++        family: sa_family_t = AF.INET6,
++        port: u16,
++        flowinfo: u32,
++        addr: [16]u8,
++        scope_id: u32,
++    };
++
++    /// QOS has no local sockets; the layout is the usual one
++    pub const un = extern struct {
++        family: sa_family_t = AF.UNIX,
++        path: [108]u8,
++    };
++};
++
++/// getaddrinfo (QOS's netdb.h)
++pub const addrinfo = extern struct {
++    flags: AI,
++    family: i32,
++    socktype: i32,
++    protocol: i32,
++    addrlen: socklen_t,
++    addr: ?*sockaddr,
++    canonname: ?[*:0]u8,
++    next: ?*addrinfo,
++};
++
++pub const AI = packed struct(u32) {
++    PASSIVE: bool = false, // 0x1
++    CANONNAME: bool = false, // 0x2
++    NUMERICHOST: bool = false, // 0x4
++    V4MAPPED: bool = false, // 0x8
++    ALL: bool = false, // 0x10
++    ADDRCONFIG: bool = false, // 0x20
++    _6: u4 = 0,
++    NUMERICSERV: bool = false, // 0x400
++    _: u21 = 0,
++};
++
++comptime {
++    std.debug.assert(@as(u32, @bitCast(AI{ .NUMERICSERV = true })) == 0x400);
++}
++
++/// getaddrinfo's errors (QOS's netdb.h)
++pub const EAI = enum(c_int) {
++    BADFLAGS = -1,
++    NONAME = -2,
++    AGAIN = -3,
++    FAIL = -4,
++    NODATA = -5, // not in QOS's netdb.h (glibc's number)
++    FAMILY = -6,
++    SOCKTYPE = -7,
++    SERVICE = -8,
++    ADDRFAMILY = -9, // likewise
++    MEMORY = -10,
++    SYSTEM = -11,
++    OVERFLOW = -12,
++    _,
++};
+diff --git a/zig/lib/std/heap.zig b/zig/lib/std/heap.zig
+index 12a7f0a5..215be216 100644
+--- a/zig/lib/std/heap.zig
++++ b/zig/lib/std/heap.zig
+@@ -646,6 +646,7 @@ const page_size_min_default: ?usize = switch (builtin.os.tag) {
+     },
+     // https://github.com/SerenityOS/serenity/blob/62b938b798dc009605b5df8a71145942fc53808b/Kernel/API/POSIX/sys/limits.h#L11-L13
+     .serenity => 4 << 10,
++    .qos => 4 << 10, // QOS's pages (qos/kernel/paging.h): 4KB only
+     .haiku => switch (builtin.cpu.arch) {
+         // haiku/headers/posix/arch/*/limits.h
+         .thumb, .thumbeb, .arm, .armeb => 4 << 10,
+@@ -810,6 +811,7 @@ const page_size_max_default: ?usize = switch (builtin.os.tag) {
+     },
+     // https://github.com/SerenityOS/serenity/blob/62b938b798dc009605b5df8a71145942fc53808b/Kernel/API/POSIX/sys/limits.h#L11-L13
+     .serenity => 4 << 10,
++    .qos => 4 << 10, // QOS's pages (qos/kernel/paging.h): 4KB only
+     .haiku => switch (builtin.cpu.arch) {
+         // haiku/headers/posix/arch/*/limits.h
+         .thumb, .thumbeb, .arm, .armeb => 4 << 10,
+diff --git a/zig/lib/std/zig/llvm/Builder.zig b/zig/lib/std/zig/llvm/Builder.zig
+index a44c1ed0..af07263e 100644
+--- a/zig/lib/std/zig/llvm/Builder.zig
++++ b/zig/lib/std/zig/llvm/Builder.zig
+@@ -280,6 +280,7 @@ pub fn tripleForTarget(allocator: Allocator, target: *const std.Target) ![]const
+         .driverkit => "driverkit",
+         .visionos => "xros",
+         .serenity => "serenity",
++        .qos => "qos",
+         .vulkan => "vulkan",
+         .managarm => "managarm",
+ 
+diff --git a/zig/src/target.zig b/zig/src/target.zig
+index 6234c11a..ddbecd2c 100644
+--- a/zig/src/target.zig
++++ b/zig/src/target.zig
+@@ -74,7 +74,8 @@ pub fn requiresPie(target: *const std.Target, link_mode: std.lang.LinkMode) bool
+ /// This function returns whether non-pic code is completely invalid on the given target.
+ pub fn requiresPic(target: *const std.Target, linking_libc: bool) bool {
+     return ((target.os.tag == .windows or target.os.tag == .uefi) and (target.cpu.arch == .aarch64 or target.cpu.arch == .x86_64)) or
+-        target.requiresLibC() or
++        // QOS needs its libc (system calls go through it) but loads programs at fixed addresses
++        (target.requiresLibC() and target.os.tag != .qos) or
+         (linking_libc and target.isGnuLibC());
+ }
+ 
+@@ -119,7 +120,8 @@ pub fn defaultSingleThreaded(target: *const std.Target) bool {
+         .wasm32, .wasm64 => return true,
+         else => {},
+     }
+-    return false;
++    // QOS programs have one thread
++    return target.os.tag == .qos;
+ }
+ 
+ pub fn useEmulatedTls(target: *const std.Target) bool {
+@@ -129,7 +131,8 @@ pub fn useEmulatedTls(target: *const std.Target) bool {
+     }
+     if (target.abi.isOpenHarmony()) return true;
+     return switch (target.os.tag) {
+-        .openbsd => true,
++        // QOS sets up no TLS segment: its runtime has __emutls_get_address
++        .openbsd, .qos => true,
+         else => false,
+     };
+ }
+@@ -510,6 +513,11 @@ pub fn libcFullLinkFlags(target: *const std.Target) []const []const u8 {
+         },
+         // On SerenityOS libc includes libm, libpthread, libdl, and libssp.
+         .serenity => &.{"-lc"},
++        // QOS's libc.so is a linker script: the runtime, libposix, picolibc and the modules they
++        // always use (channels, fs). std.Io's sockets and random numbers (getentropy) are libposix's
++        // too, on the modules netsockets and randomness, which a C program names when it uses them;
++        // every Zig program's std does (--as-needed: imported only if used).
++        .qos => &.{ "-lc", "-lnetsockets", "-lrandomness" },
+         else => if (target.os.tag.isDarwin()) &.{"-lSystem"} else &.{},
+     };
+     return result;

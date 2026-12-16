@@ -1,0 +1,415 @@
+diff --git a/clang/lib/Basic/Targets.cpp b/clang/lib/Basic/Targets.cpp
+index 26325391..71e0eacb 100644
+--- a/clang/lib/Basic/Targets.cpp
++++ b/clang/lib/Basic/Targets.cpp
+@@ -570,6 +570,8 @@ std::unique_ptr<TargetInfo> AllocateTarget(const llvm::Triple &Triple,
+     case llvm::Triple::Fuchsia:
+       return std::make_unique<FuchsiaTargetInfo<X86_32TargetInfo>>(Triple,
+                                                                    Opts);
++    case llvm::Triple::QOS:
++      return std::make_unique<QOSTargetInfo<X86_32TargetInfo>>(Triple, Opts);
+     case llvm::Triple::KFreeBSD:
+       return std::make_unique<KFreeBSDTargetInfo<X86_32TargetInfo>>(Triple,
+                                                                     Opts);
+diff --git a/clang/lib/Basic/Targets/OSTargets.h b/clang/lib/Basic/Targets/OSTargets.h
+index 04608649..dc2eed64 100644
+--- a/clang/lib/Basic/Targets/OSTargets.h
++++ b/clang/lib/Basic/Targets/OSTargets.h
+@@ -1089,6 +1089,23 @@ public:
+   }
+ };
+ 
++// QOS target
++template <typename Target>
++class LLVM_LIBRARY_VISIBILITY QOSTargetInfo : public OSTargetInfo<Target> {
++protected:
++  void getOSDefines(const LangOptions &Opts, const llvm::Triple &Triple,
++                    MacroBuilder &Builder) const override {
++    // QOS is not a Unix: no __unix__, __linux__ or __gnu_linux__.
++    Builder.defineMacro("__QOS__", "1");
++    // As with g++ and on Linux: libstdc++ needs it.
++    if (Opts.CPlusPlus)
++      Builder.defineMacro("_GNU_SOURCE");
++  }
++
++public:
++  using OSTargetInfo<Target>::OSTargetInfo;
++};
++
+ } // namespace targets
+ } // namespace clang
+ #endif // LLVM_CLANG_LIB_BASIC_TARGETS_OSTARGETS_H
+diff --git a/clang/lib/CodeGen/Targets/X86.cpp b/clang/lib/CodeGen/Targets/X86.cpp
+index e6203db8..766365a2 100644
+--- a/clang/lib/CodeGen/Targets/X86.cpp
++++ b/clang/lib/CodeGen/Targets/X86.cpp
+@@ -179,7 +179,8 @@ public:
+         IsWin32StructABI(Win32StructABI), IsSoftFloatABI(SoftFloatABI),
+         IsMCUABI(CGT.getTarget().getTriple().isOSIAMCU()),
+         IsLinuxABI(CGT.getTarget().getTriple().isOSLinux() ||
+-                   CGT.getTarget().getTriple().isOSCygMing()),
++                   CGT.getTarget().getTriple().isOSCygMing() ||
++                   CGT.getTarget().getTriple().isOSQOS()),
+         DefaultNumRegisterParameters(NumRegisterParameters) {}
+ };
+ 
+diff --git a/clang/lib/Driver/CMakeLists.txt b/clang/lib/Driver/CMakeLists.txt
+index 0026ba89..fd7a0648 100644
+--- a/clang/lib/Driver/CMakeLists.txt
++++ b/clang/lib/Driver/CMakeLists.txt
+@@ -59,6 +59,7 @@ add_clang_library(clangDriver
+   ToolChains/Fuchsia.cpp
+   ToolChains/Gnu.cpp
+   ToolChains/Haiku.cpp
++  ToolChains/QOS.cpp
+   ToolChains/HIPUtility.cpp
+   ToolChains/HIPAMD.cpp
+   ToolChains/HIPSPV.cpp
+diff --git a/clang/lib/Driver/Driver.cpp b/clang/lib/Driver/Driver.cpp
+index eb3f9cbe..6285f018 100644
+--- a/clang/lib/Driver/Driver.cpp
++++ b/clang/lib/Driver/Driver.cpp
+@@ -29,6 +29,7 @@
+ #include "ToolChains/Haiku.h"
+ #include "ToolChains/Hexagon.h"
+ #include "ToolChains/Hurd.h"
++#include "ToolChains/QOS.h"
+ #include "ToolChains/LFILinux.h"
+ #include "ToolChains/Lanai.h"
+ #include "ToolChains/Linux.h"
+@@ -6829,6 +6830,9 @@ const ToolChain &Driver::getToolChain(const ArgList &Args,
+     case llvm::Triple::Haiku:
+       TC = std::make_unique<toolchains::Haiku>(*this, Target, Args);
+       break;
++    case llvm::Triple::QOS:
++      TC = std::make_unique<toolchains::QOS>(*this, Target, Args);
++      break;
+     case llvm::Triple::Darwin:
+     case llvm::Triple::MacOSX:
+     case llvm::Triple::IOS:
+diff --git a/clang/lib/Driver/ToolChains/Arch/X86.cpp b/clang/lib/Driver/ToolChains/Arch/X86.cpp
+index 4fcb744d..95f4965f 100644
+--- a/clang/lib/Driver/ToolChains/Arch/X86.cpp
++++ b/clang/lib/Driver/ToolChains/Arch/X86.cpp
+@@ -109,6 +109,7 @@ std::string x86::getX86TargetCPU(const Driver &D, const ArgList &Args,
+   case llvm::Triple::OpenBSD:
+     return "i586";
+   case llvm::Triple::FreeBSD:
++  case llvm::Triple::QOS:
+     return "i686";
+   default:
+     // Fallback to p4.
+diff --git a/clang/lib/Driver/ToolChains/QOS.cpp b/clang/lib/Driver/ToolChains/QOS.cpp
+new file mode 100644
+index 00000000..62456122
+--- /dev/null
++++ b/clang/lib/Driver/ToolChains/QOS.cpp
+@@ -0,0 +1,152 @@
++//===--- QOS.cpp - QOS ToolChain Implementation -----------------*- C++ -*-===//
++//
++// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
++// See https://llvm.org/LICENSE.txt for license information.
++// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
++//
++//===----------------------------------------------------------------------===//
++
++#include "QOS.h"
++#include "clang/Driver/CommonArgs.h"
++#include "clang/Driver/Compilation.h"
++#include "clang/Driver/Driver.h"
++#include "clang/Options/Options.h"
++#include "llvm/Option/ArgList.h"
++#include "llvm/Support/VirtualFileSystem.h"
++
++using namespace clang::driver;
++using namespace clang::driver::toolchains;
++using namespace clang;
++using namespace llvm::opt;
++
++void tools::qos::Linker::ConstructJob(Compilation &C, const JobAction &JA,
++                                      const InputInfo &Output,
++                                      const InputInfoList &Inputs,
++                                      const ArgList &Args,
++                                      const char *LinkingOutput) const {
++  const ToolChain &TC = getToolChain();
++  const Driver &D = TC.getDriver();
++  const bool IsShared = Args.hasArg(options::OPT_shared);
++  const bool IsRelocatable = Args.hasArg(options::OPT_r);
++  const bool IsExecutable = !IsShared && !IsRelocatable;
++  ArgStringList CmdArgs;
++
++  if (!D.SysRoot.empty())
++    CmdArgs.push_back(Args.MakeArgString("--sysroot=" + D.SysRoot));
++
++  CmdArgs.push_back("-m");
++  CmdArgs.push_back("elf_i386");
++
++  if (IsRelocatable) {
++    CmdArgs.push_back("-r");
++  } else {
++    CmdArgs.push_back("--build-id=none");
++    CmdArgs.push_back("--hash-style=sysv");
++    CmdArgs.push_back("-z");
++    CmdArgs.push_back("now");
++    CmdArgs.push_back("--eh-frame-hdr");
++  }
++
++  if (IsShared) {
++    CmdArgs.push_back("-shared");
++    CmdArgs.push_back("-z");
++    CmdArgs.push_back("relro");
++    CmdArgs.push_back("-z");
++    CmdArgs.push_back("separate-code");
++    CmdArgs.push_back("-z");
++    CmdArgs.push_back("noexecstack");
++  } else if (IsExecutable) {
++    // Programs are loaded by the kernel at a fixed address: no PIE, no
++    // dynamic linker. The start code (_start) is in the C library.
++    if (Args.hasArg(options::OPT_static))
++      CmdArgs.push_back("-static");
++    if (Args.hasArg(options::OPT_rdynamic))
++      CmdArgs.push_back("-export-dynamic");
++    // The programs' linker script: -T on the command line, else user.ld
++    // from the sysroot's library directory (or a -B directory), if any.
++    if (!Args.hasArg(options::OPT_T)) {
++      std::string Script = TC.GetFilePath("user.ld");
++      if (Script != "user.ld") {
++        CmdArgs.push_back("-T");
++        CmdArgs.push_back(Args.MakeArgString(Script));
++      }
++    }
++    CmdArgs.push_back("--gc-sections");
++    CmdArgs.push_back("--no-dynamic-linker");
++    CmdArgs.push_back("-u");
++    CmdArgs.push_back("_start");
++  }
++
++  assert((Output.isFilename() || Output.isNothing()) && "Invalid output.");
++  if (Output.isFilename()) {
++    CmdArgs.push_back("-o");
++    CmdArgs.push_back(Output.getFilename());
++  }
++
++  Args.addAllArgs(CmdArgs, {options::OPT_L, options::OPT_u});
++  TC.AddFilePathLibArgs(Args, CmdArgs);
++
++  if (D.isUsingLTO())
++    addLTOOptions(TC, Args, CmdArgs, Output, Inputs,
++                  D.getLTOMode() == LTOK_Thin);
++
++  Args.addAllArgs(CmdArgs, {options::OPT_T_Group, options::OPT_s,
++                            options::OPT_t});
++
++  addLinkerCompressDebugSectionsOption(TC, Args, CmdArgs);
++
++  if (!IsRelocatable)
++    CmdArgs.push_back("--as-needed");
++
++  AddLinkerInputs(TC, Inputs, Args, CmdArgs, JA);
++
++  // The default libraries: the C library (a linker script that also names
++  // QOS's runtime, start code included) for programs, then the compiler
++  // runtime. No C++ library: QOS programs have none unless they name one
++  // (-lstdc++), the runtime provides operator new and friends.
++  if (!Args.hasArg(options::OPT_nostdlib, options::OPT_nodefaultlibs,
++                   options::OPT_r)) {
++    if (IsExecutable && !Args.hasArg(options::OPT_nolibc))
++      CmdArgs.push_back("-lc");
++    switch (TC.GetRuntimeLibType(Args)) {
++    case ToolChain::RLT_CompilerRT:
++      CmdArgs.push_back(TC.getCompilerRTArgString(Args, "builtins"));
++      break;
++    case ToolChain::RLT_Libgcc:
++      CmdArgs.push_back("-lgcc");
++      break;
++    default:
++      break;
++    }
++  }
++  // Silence warnings when linking C code with a C++ '-stdlib' argument.
++  Args.ClaimAllArgs(options::OPT_stdlib_EQ);
++
++  const char *Exec = Args.MakeArgString(TC.GetLinkerPath());
++  C.addCommand(std::make_unique<Command>(JA, *this,
++                                         ResponseFileSupport::AtFileCurCP(),
++                                         Exec, CmdArgs, Inputs, Output));
++}
++
++QOS::QOS(const Driver &D, const llvm::Triple &Triple, const ArgList &Args)
++    : Generic_ELF(D, Triple, Args) {
++  getFilePaths().push_back(concat(getDriver().SysRoot, "/usr/lib"));
++}
++
++Tool *QOS::buildLinker() const { return new tools::qos::Linker(*this); }
++
++void QOS::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
++                                    ArgStringList &CC1Args) const {
++  const Driver &D = getDriver();
++
++  if (DriverArgs.hasArg(options::OPT_nostdinc))
++    return;
++
++  if (!DriverArgs.hasArg(options::OPT_nobuiltininc))
++    addSystemInclude(DriverArgs, CC1Args, concat(D.ResourceDir, "/include"));
++
++  if (DriverArgs.hasArg(options::OPT_nostdlibinc))
++    return;
++
++  addSystemInclude(DriverArgs, CC1Args, concat(D.SysRoot, "/usr/include"));
++}
+diff --git a/clang/lib/Driver/ToolChains/QOS.h b/clang/lib/Driver/ToolChains/QOS.h
+new file mode 100644
+index 00000000..8ac1f644
+--- /dev/null
++++ b/clang/lib/Driver/ToolChains/QOS.h
+@@ -0,0 +1,72 @@
++//===--- QOS.h - QOS ToolChain Implementation -------------------*- C++ -*-===//
++//
++// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
++// See https://llvm.org/LICENSE.txt for license information.
++// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
++//
++//===----------------------------------------------------------------------===//
++
++#ifndef LLVM_CLANG_LIB_DRIVER_TOOLCHAINS_QOS_H
++#define LLVM_CLANG_LIB_DRIVER_TOOLCHAINS_QOS_H
++
++#include "Gnu.h"
++#include "clang/Driver/Tool.h"
++#include "clang/Driver/ToolChain.h"
++
++namespace clang {
++namespace driver {
++namespace tools {
++namespace qos {
++
++class LLVM_LIBRARY_VISIBILITY Linker final : public Tool {
++public:
++  Linker(const ToolChain &TC) : Tool("qos::Linker", "linker", TC) {}
++
++  bool hasIntegratedCPP() const override { return false; }
++  bool isLinkJob() const override { return true; }
++
++  void ConstructJob(Compilation &C, const JobAction &JA,
++                    const InputInfo &Output, const InputInfoList &Inputs,
++                    const llvm::opt::ArgList &TCArgs,
++                    const char *LinkingOutput) const override;
++};
++
++} // end namespace qos
++} // end namespace tools
++
++namespace toolchains {
++
++/// QOS: a 32-bit x86 hobby OS. Programs are static-address (non-PIE) ELF32
++/// executables linked against picolibc and QOS's runtime; there are no crt
++/// files (the start code is in the C library) and no dynamic linker.
++class LLVM_LIBRARY_VISIBILITY QOS final : public Generic_ELF {
++public:
++  QOS(const Driver &D, const llvm::Triple &Triple,
++      const llvm::opt::ArgList &Args);
++
++  void
++  AddClangSystemIncludeArgs(const llvm::opt::ArgList &DriverArgs,
++                            llvm::opt::ArgStringList &CC1Args) const override;
++
++  const char *getDefaultLinker() const override { return "ld.lld"; }
++
++  bool HasNativeLLVMSupport() const override { return true; }
++
++  bool isPICDefault() const override { return false; }
++  bool isPIEDefault(const llvm::opt::ArgList &) const override { return false; }
++  bool isPICDefaultForced() const override { return false; }
++
++  UnwindTableLevel
++  getDefaultUnwindTableLevel(const llvm::opt::ArgList &Args) const override {
++    return UnwindTableLevel::None;
++  }
++
++protected:
++  Tool *buildLinker() const override;
++};
++
++} // end namespace toolchains
++} // end namespace driver
++} // end namespace clang
++
++#endif // LLVM_CLANG_LIB_DRIVER_TOOLCHAINS_QOS_H
+diff --git a/clang/lib/Lex/InitHeaderSearch.cpp b/clang/lib/Lex/InitHeaderSearch.cpp
+index e30925f4..78cc04e8 100644
+--- a/clang/lib/Lex/InitHeaderSearch.cpp
++++ b/clang/lib/Lex/InitHeaderSearch.cpp
+@@ -226,6 +226,7 @@ bool InitHeaderSearch::ShouldAddDefaultIncludePaths(
+   case llvm::Triple::OpenBSD:
+   case llvm::Triple::PS4:
+   case llvm::Triple::PS5:
++  case llvm::Triple::QOS:
+   case llvm::Triple::RTEMS:
+   case llvm::Triple::Solaris:
+   case llvm::Triple::UEFI:
+diff --git a/llvm/include/llvm/TargetParser/Triple.h b/llvm/include/llvm/TargetParser/Triple.h
+index 9c83abee..c69aab88 100644
+--- a/llvm/include/llvm/TargetParser/Triple.h
++++ b/llvm/include/llvm/TargetParser/Triple.h
+@@ -252,7 +252,8 @@ public:
+     Serenity,
+     Vulkan, // Vulkan SPIR-V
+     CheriotRTOS,
+-    LastOSType = CheriotRTOS
++    QOS,
++    LastOSType = QOS
+   };
+   enum EnvironmentType {
+     UnknownEnvironment,
+@@ -786,6 +787,9 @@ public:
+     return getOS() == Triple::Serenity;
+   }
+ 
++  /// Tests whether the OS is QOS.
++  bool isOSQOS() const { return getOS() == Triple::QOS; }
++
+   /// Tests whether the OS uses the ELF binary format.
+   bool isOSBinFormatELF() const {
+     return getObjectFormat() == Triple::ELF;
+@@ -1209,7 +1213,7 @@ public:
+   /// Note: Android API level 29 (10) introduced ELF TLS.
+   bool hasDefaultEmulatedTLS() const {
+     return (isAndroid() && isAndroidVersionLT(29)) || isOSOpenBSD() ||
+-           isWindowsCygwinEnvironment() || isOHOSFamily();
++           isWindowsCygwinEnvironment() || isOHOSFamily() || isOSQOS();
+   }
+ 
+   /// True if the target uses TLSDESC by default.
+diff --git a/llvm/lib/TargetParser/TargetDataLayout.cpp b/llvm/lib/TargetParser/TargetDataLayout.cpp
+index b8c3b432..19b0dbf0 100644
+--- a/llvm/lib/TargetParser/TargetDataLayout.cpp
++++ b/llvm/lib/TargetParser/TargetDataLayout.cpp
+@@ -434,6 +434,8 @@ static std::string computeX86DataLayout(const Triple &TT) {
+   // The stack is aligned to 32 bits on some ABIs and 128 bits on others.
+   if ((!Is64Bit && TT.isOSWindows()) || TT.isOSIAMCU())
+     Ret += "-a:0:32-S32";
++  else if (!Is64Bit && TT.isOSQOS())
++    Ret += "-S32";
+   else
+     Ret += "-S128";
+ 
+diff --git a/llvm/lib/TargetParser/Triple.cpp b/llvm/lib/TargetParser/Triple.cpp
+index a4f9dd42..890fa356 100644
+--- a/llvm/lib/TargetParser/Triple.cpp
++++ b/llvm/lib/TargetParser/Triple.cpp
+@@ -322,6 +322,7 @@ StringRef Triple::getOSTypeName(OSType Kind) {
+   case PS5: return "ps5";
+   case RTEMS: return "rtems";
+   case Solaris: return "solaris";
++  case QOS: return "qos";
+   case Serenity: return "serenity";
+   case TvOS: return "tvos";
+   case UEFI: return "uefi";
+@@ -754,6 +755,7 @@ static Triple::OSType parseOS(StringRef OSName) {
+       .StartsWith("serenity", Triple::Serenity)
+       .StartsWith("vulkan", Triple::Vulkan)
+       .StartsWith("cheriotrtos", Triple::CheriotRTOS)
++      .StartsWith("qos", Triple::QOS)
+       .Default(Triple::UnknownOS);
+ }
+ 
