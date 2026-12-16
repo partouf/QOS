@@ -291,6 +291,18 @@ gid_t getegid()
 	return 0;
 }
 
+// Nobody logs in on QOS: a program runs without a login name
+extern "C" int getlogin_r(char *, size_t)	// <unistd.h> declares it only with _POSIX_THREAD_SAFE_FUNCTIONS
+{
+	return ENXIO;
+}
+
+char *getlogin()
+{
+	errno = getlogin_r(nullptr, 0);
+	return nullptr;
+}
+
 // exec isn't there yet (programs are started with qos::runtime::run, a
 // separate one): ENOSYS
 int execve(const char *, char *const[], char *const[])
