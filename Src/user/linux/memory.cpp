@@ -60,7 +60,9 @@ std::int32_t map(const std::uint32_t length, const std::uint32_t protection, con
 			return address;
 		}
 		const auto start = static_cast<std::uint32_t>(address);
-		detail::maps.push_back({start, start + detail::whole_pages(length)});
+		if (!std::ranges::contains(detail::maps, start, &detail::Range::start)) {	// else mapped already
+			detail::maps.push_back({start, start + detail::whole_pages(length)});
+		}
 		return address;
 	}
 	// Linux's flags have the values of QOS's C library
@@ -75,9 +77,11 @@ std::int32_t map(const std::uint32_t length, const std::uint32_t protection, con
 
 std::int32_t unmap(const std::uintptr_t address, const std::uint32_t length)
 {
+	if (framebuffer::is_kept(address)) {
+		return 0;
+	}
 	const auto result = translation::result_of(munmap(reinterpret_cast<void *>(address), length));
 	if (result == 0) {
-		framebuffer::forget(address);
 		detail::forget(address, address + detail::whole_pages(length));
 	}
 	return result;
@@ -85,8 +89,8 @@ std::int32_t unmap(const std::uintptr_t address, const std::uint32_t length)
 
 void unmap_all()
 {
+	framebuffer::forget_all();
 	for (const auto &range : detail::maps) {
-		framebuffer::forget(range.start);
 		munmap(reinterpret_cast<void *>(range.start), range.end - range.start);
 	}
 	detail::maps.clear();

@@ -2,7 +2,7 @@
 
 Which there are, how they draw, and what `bin/linux` (`LinuxPrograms.md`)
 needs for them (investigated 2026-12-16). Built since: ways A and B below:
-**Doom runs and ffmpeg plays video**, in QEMU and on the E-350.
+**Doom runs, ffmpeg and mplayer play video**, in QEMU and on the E-350.
 
 ## Built: `/dev/fb0`
 
@@ -55,6 +55,22 @@ linux /data/test/ffmpeg -re -i /data/test/mandel.avi -pix_fmt bgra -xoffset 213 
 8 s of MPEG-4 of 854x480 at 25 frames per second take 8.6 s on the E-350,
 the start included, and 5.4 s of CPU time.
 
+mplayer 1.5 (17MB; it brings ffmpeg 4.4) builds static without threads too:
+`Output/ports/gfxstudy/mpconf.sh`, with `"ic"` changed to `"c"` in
+`ffmpeg/libavcodec/x86/mathops.h` (newer assemblers refuse the other), and
+empty functions for the network and thread calls it still links
+(`mplayer_stubs.c`, in `EXTRALIBS` of `config.mak`). It needed `/dev/fb0` mapped
+twice, and its terminal really set to every key at once (`TCSETS`). Space
+pauses, the arrows seek, `q` quits:
+
+```
+linux /data/test/mplayer -really-quiet -vo fbdev -nosound -geometry 50%:50% /data/test/mandel.avi
+```
+
+That clip takes 4.4 s of CPU time on the E-350 (ffmpeg: 5.4 s).
+Over the whole width (`-vf scale=1280:720`; `-fs` only centres it here) 3 s of
+it take 3.3 s of CPU time instead of 1.75: about all the E-350 has.
+
 ## How such programs draw
 
 | Way | What the program does | Who uses it |
@@ -105,7 +121,7 @@ ffmpeg 7 and later always use threads, so 4.4 to 6 is what fits until
 3. **fbv**: one picture, way B, but shown once; needs libpng and libjpeg built
    static.
 4. **ffmpeg `-f fbdev`**: done.
-5. **mplayer**, built static without threads: video with keys. Not tried.
+5. **mplayer**: done.
 6. **mpv, SDL2 programs, Ubuntu's packages**: shared libraries and threads
    first.
 

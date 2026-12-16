@@ -192,7 +192,8 @@ using waiting::Descriptors;
 // Whether the program rests in this call: what it drew is complete
 bool rests(const std::uint32_t number)
 {
-	return number == NANOSLEEP || number == CLOCK_NANOSLEEP || number == CLOCK_NANOSLEEP64;
+	return number == NANOSLEEP || number == CLOCK_NANOSLEEP || number == CLOCK_NANOSLEEP64
+		|| number == PSELECT6 || number == PSELECT6_TIME64;
 }
 
 } // namespace linux_layer::system_calls::detail

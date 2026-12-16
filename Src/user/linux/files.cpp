@@ -21,6 +21,7 @@
 #include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/uio.h>
+#include <termios.h>
 #include <unistd.h>
 #include <vector>
 
@@ -150,7 +151,43 @@ constexpr std::uint32_t TCGETS = 0x5401;
 constexpr std::uint32_t TCSETS = 0x5402;	// and TCSETSW
 constexpr std::uint32_t TCSETSF = 0x5404;
 constexpr std::uint32_t TIOCGWINSZ_OF_LINUX = 0x5413;
-constexpr std::uint32_t LINE_AT_A_TIME_WITH_ECHO = 0x1 | 0x2 | 0x8;	// ISIG, ICANON, ECHO
+// Its bits that QOS's terminals have too
+constexpr std::uint32_t SIGNALS = 0x1;		// local: ISIG
+constexpr std::uint32_t LINE_AT_A_TIME = 0x2;	// ICANON
+constexpr std::uint32_t WITH_ECHO = 0x8;	// ECHO
+constexpr std::uint32_t RETURN_IS_NEWLINE = 0x100;	// input: ICRNL
+constexpr std::uint32_t MOST_TIME = 5;		// characters: VTIME, VMIN
+constexpr std::uint32_t LEAST_COUNT = 6;
+
+Terminal terminal_of(const int descriptor)
+{
+	Terminal terminal{};
+	termios own{};
+	if (tcgetattr(descriptor, &own) != 0) {
+		terminal.local = SIGNALS | LINE_AT_A_TIME | WITH_ECHO;	// an output: as a terminal starts
+		return terminal;
+	}
+	terminal.input = (own.c_iflag & ICRNL) != 0 ? RETURN_IS_NEWLINE : 0;
+	terminal.local = SIGNALS | ((own.c_lflag & ICANON) != 0 ? LINE_AT_A_TIME : 0) | ((own.c_lflag & ECHO) != 0 ? WITH_ECHO : 0);
+	terminal.characters[MOST_TIME] = own.c_cc[VTIME];
+	terminal.characters[LEAST_COUNT] = own.c_cc[VMIN];
+	return terminal;
+}
+
+std::int32_t set_terminal(const int descriptor, const Terminal &wanted)
+{
+	termios own{};
+	if (tcgetattr(descriptor, &own) != 0) {
+		return -translation::linux_error(errno);
+	}
+	const auto set = [](tcflag_t &flags, const tcflag_t flag, const bool is_on) { flags = is_on ? flags | flag : flags & ~flag; };
+	set(own.c_iflag, ICRNL, (wanted.input & RETURN_IS_NEWLINE) != 0);
+	set(own.c_lflag, ICANON, (wanted.local & LINE_AT_A_TIME) != 0);
+	set(own.c_lflag, ECHO, (wanted.local & WITH_ECHO) != 0);
+	own.c_cc[VTIME] = wanted.characters[MOST_TIME];
+	own.c_cc[VMIN] = wanted.characters[LEAST_COUNT];
+	return translation::result_of(tcsetattr(descriptor, TCSANOW, &own));
+}
 
 } // namespace linux_layer::files::detail
 
@@ -452,7 +489,7 @@ std::int32_t device_control(const std::uint32_t descriptor, const std::uint32_t 
 		return -ENOTTY;
 	}
 	if (request >= detail::TCSETS && request <= detail::TCSETSF) {
-		return 0;	// line at a time or not: QOS's stays as it is
+		return detail::set_terminal(static_cast<int>(descriptor), *static_cast<const detail::Terminal *>(argument));
 	}
 	if (request != detail::TCGETS && request != detail::TIOCGWINSZ_OF_LINUX) {
 		return raw_keys::control(request, argument);
@@ -460,8 +497,7 @@ std::int32_t device_control(const std::uint32_t descriptor, const std::uint32_t 
 	if (request == detail::TIOCGWINSZ_OF_LINUX) {	// struct winsize is the same
 		return translation::result_of(ioctl(static_cast<int>(descriptor), TIOCGWINSZ, argument));
 	}
-	detail::Terminal terminal{};
-	terminal.local = detail::LINE_AT_A_TIME_WITH_ECHO;
+	const auto terminal = detail::terminal_of(static_cast<int>(descriptor));
 	std::memcpy(argument, &terminal, sizeof(terminal));
 	return 0;
 }

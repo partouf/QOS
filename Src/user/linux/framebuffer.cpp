@@ -53,6 +53,7 @@ constexpr std::uint32_t TRUE_COLOUR = 2;
 
 std::uintptr_t mapped = 0;	// 0: it isn't
 std::uint32_t mapped_size;
+std::uint32_t mappings;
 std::int64_t shown_at;		// nanoseconds
 
 std::int64_t now()
@@ -73,8 +74,12 @@ std::int32_t map(const std::uint32_t length)
 		return -ENODEV;
 	}
 	const auto size = info.width * info.height * (detail::PIXEL_BITS / 8);
-	if (length > size || detail::mapped != 0) {
+	if (length > size) {
 		return -EINVAL;
+	}
+	if (detail::mapped != 0) {
+		++detail::mappings;
+		return static_cast<std::int32_t>(detail::mapped);
 	}
 	void *const memory = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 	if (memory == MAP_FAILED) {
@@ -82,20 +87,31 @@ std::int32_t map(const std::uint32_t length)
 	}
 	detail::mapped = reinterpret_cast<std::uintptr_t>(memory);
 	detail::mapped_size = size;
+	detail::mappings = 1;
 	detail::shown_at = 0;
 	return static_cast<std::int32_t>(detail::mapped);
 }
 
-void forget(const std::uintptr_t address)
+bool is_kept(const std::uintptr_t address)
 {
-	if (address == detail::mapped) {
-		detail::mapped = 0;
+	if (detail::mapped == 0 || address != detail::mapped) {
+		return false;
 	}
+	if (--detail::mappings != 0) {
+		return true;
+	}
+	detail::mapped = 0;
+	return false;
+}
+
+void forget_all()
+{
+	detail::mapped = 0;
 }
 
 void look(const bool is_complete)
 {
-	constexpr std::int64_t AT_LEAST = 5000000;	// between two, in nanoseconds: 200 a second
+	constexpr std::int64_t AT_LEAST = 15000000;	// between two, in nanoseconds: at most 66 a second
 	constexpr std::int64_t IF_UNSURE = 50000000;
 	if (detail::mapped == 0) {
 		return;

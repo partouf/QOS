@@ -42,7 +42,7 @@ Reference documentation, read the part you work on:
 | `Docs/Zig.md` | a Zig on the build machine that targets QOS (`x86-qos`, zig-bootstrap in `ports/zig-bootstrap-0.17.1` with LLVM's QOS target), Zig's `std` on QOS's libc, the libposix calls added for it |
 | `Docs/Neovim.md` | Neovim 0.13 built for QOS with its `build.zig` and the QOS Zig (`ports/neovim/`: patches, `build.sh`), running `--headless`; the libposix it needed (pthreads, then for one thread, in-program pipes, `sigaction`, `uname`, ...); no UI yet |
 | `Docs/LinuxPrograms.md` | `bin/linux`: running 32-bit Linux programs (a layer in ring 3): system calls through `AT_SYSINFO`, loading, what isn't there yet |
-| `Docs/LinuxGraphics.md` | Linux programs that draw without X: built, `/dev/fb0` written and mapped (Doom runs, ffmpeg plays video: the module `display`, `bin/linux`); to do, mplayer, mpv, SDL2, in order of difficulty |
+| `Docs/LinuxGraphics.md` | Linux programs that draw without X: built, `/dev/fb0` written and mapped (Doom runs, ffmpeg and mplayer play video: the module `display`, `bin/linux`); to do, mpv, SDL2, in order of difficulty |
 | `Docs/Usb.md` | investigation: a native USB keyboard (xHCI/OHCI/EHCI, BIOS handoff, hubs, HID boot protocol, polling or MSI, the E-350's G19 on the ASMedia xHCI) and the Logitech G19's LCD (046d:c229: the frame format, brightness, keys) |
 | `Docs/APIC.md`, `Docs/OpenWork.md`, `Docs/FileSys.txt`, `Docs/Memory.txt` | the APIC plan, open work, the file system format, old memory notes |
 

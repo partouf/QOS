@@ -16,9 +16,13 @@ std::int32_t control(std::uint32_t request, void *argument);
 
 // mmap of it: memory of the program's own, as large as the screen, that it
 // draws in. Nobody tells when a picture is done, so what is in it goes to
-// the screen at the program's system calls (look), not between them.
+// the screen at the program's system calls (look), not between them. Mapped
+// again (mplayer does), it is the same memory.
 std::int32_t map(std::uint32_t length);
-void forget(std::uintptr_t address);	// munmap
+// One mapping at address fewer: whether another one still is the same memory,
+// which must stay then
+bool is_kept(std::uintptr_t address);
+void forget_all();	// exec
 
 // At every system call: the mapped picture onto the screen, if the last time
 // is a while ago; with is_complete, as when the program is about to rest or
