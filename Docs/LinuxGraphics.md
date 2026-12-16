@@ -31,9 +31,10 @@ ends with `exit(-1)` instead of `while (true) {}`, and opens no `zenity`
 window. Its data: `doom1.wad` of Ubuntu's `doom-wad-shareware`. Run from `sh`:
 `linux /data/test/fbdoom -iwad /data/test/doom1.wad`.
 
-A program that never rests stops all others on a shared core, `probed` and
-`sshd` too on the E-350, which has only that one: Doom's endless loop after an
-error did (2026-12-16), and the machine had to be switched off.
+Programs on a shared core give way to each other themselves (QOS is an RTOS,
+`Cooperative.md`), and Linux programs aren't written for that. One with an
+endless loop, as Doom had after an error, keeps the core: on the E-350 also
+from `probed` and `sshd`. So such loops are taken out when building it.
 
 ## How such programs draw
 
