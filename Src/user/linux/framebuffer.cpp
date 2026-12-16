@@ -5,6 +5,9 @@
 
 #include <cerrno>
 #include <cstring>
+#include <ctime>
+#include <span>
+#include <sys/mman.h>
 
 namespace linux_layer::framebuffer::detail {
 
@@ -48,12 +51,74 @@ struct Fixed {
 static_assert(sizeof(Fixed) == 68);
 constexpr std::uint32_t TRUE_COLOUR = 2;
 
+std::uintptr_t mapped = 0;	// 0: it isn't
+std::uint32_t mapped_size;
+std::int64_t shown_at;		// nanoseconds
+
+std::int64_t now()
+{
+	timespec time;
+	clock_gettime(CLOCK_MONOTONIC, &time);
+	return std::int64_t{time.tv_sec} * 1000000000 + time.tv_nsec;
+}
+
 } // namespace linux_layer::framebuffer::detail
 
 namespace linux_layer::framebuffer {
 
+std::int32_t map(const std::uint32_t length)
+{
+	display::Info info;
+	if (!display::info(info)) {
+		return -ENODEV;
+	}
+	const auto size = info.width * info.height * (detail::PIXEL_BITS / 8);
+	if (length > size || detail::mapped != 0) {
+		return -EINVAL;
+	}
+	void *const memory = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	if (memory == MAP_FAILED) {
+		return -ENOMEM;
+	}
+	detail::mapped = reinterpret_cast<std::uintptr_t>(memory);
+	detail::mapped_size = size;
+	detail::shown_at = 0;
+	return static_cast<std::int32_t>(detail::mapped);
+}
+
+void forget(const std::uintptr_t address)
+{
+	if (address == detail::mapped) {
+		detail::mapped = 0;
+	}
+}
+
+void look(const bool is_complete)
+{
+	constexpr std::int64_t AT_LEAST = 5000000;	// between two, in nanoseconds: 200 a second
+	constexpr std::int64_t IF_UNSURE = 50000000;
+	if (detail::mapped == 0) {
+		return;
+	}
+	const auto now = detail::now();
+	if (now - detail::shown_at < (is_complete ? AT_LEAST : IF_UNSURE)) {
+		return;
+	}
+	detail::shown_at = now;
+	const std::span<const char> pixels{reinterpret_cast<const char *>(detail::mapped), detail::mapped_size};
+	for (std::uint32_t at = 0; at < pixels.size();) {
+		const auto written = display::write(at, pixels.subspan(at));
+		if (written == 0 || written == display::FAILED) {
+			return;
+		}
+		at += written;
+	}
+	display::show();
+}
+
 std::int32_t control(const std::uint32_t request, void *const argument)
 {
+	look(true);	// ffmpeg asks before every picture: the one before is done
 	display::Info info;
 	if (!display::info(info)) {
 		return -ENODEV;

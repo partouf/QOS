@@ -85,12 +85,6 @@ std::uint64_t inode_of(const int descriptor)
 	return found != opened.end() ? found->inode : static_cast<std::uint64_t>(descriptor) + 1;
 }
 
-bool is_framebuffer(const int descriptor)
-{
-	const auto found = std::ranges::find(opened, descriptor, &Opened::descriptor);
-	return found != opened.end() && found->path == framebuffer::PATH;
-}
-
 // To the end, if the file is one that stays there (prepare_for_copy)
 void follow_end(const int descriptor)
 {
@@ -182,6 +176,11 @@ void close_for_exec()
 	}
 }
 
+bool is_framebuffer(const int descriptor)
+{
+	return path_behind(descriptor) == framebuffer::PATH;
+}
+
 std::string path_behind(const int descriptor)
 {
 	const auto found = std::ranges::find(detail::opened, descriptor, &detail::Opened::descriptor);
@@ -242,7 +241,7 @@ std::int32_t write_to(const std::uint32_t descriptor, const void *from, const st
 {
 	detail::follow_end(static_cast<int>(descriptor));
 	auto written = write(static_cast<int>(descriptor), from, size);
-	if (detail::is_framebuffer(static_cast<int>(descriptor))) {
+	if (is_framebuffer(static_cast<int>(descriptor))) {
 		// the module display takes a part at a time; on Linux it is one write
 		while (written > 0 && static_cast<std::uint32_t>(written) < size) {
 			const auto more = write(static_cast<int>(descriptor), static_cast<const char *>(from) + written, size - written);
@@ -446,7 +445,7 @@ std::int32_t change_directory(const std::uint32_t descriptor)
 
 std::int32_t device_control(const std::uint32_t descriptor, const std::uint32_t request, void *argument)
 {
-	if (detail::is_framebuffer(static_cast<int>(descriptor))) {
+	if (is_framebuffer(static_cast<int>(descriptor))) {
 		return framebuffer::control(request, argument);
 	}
 	if (isatty(static_cast<int>(descriptor)) == 0) {

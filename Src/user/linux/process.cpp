@@ -99,6 +99,19 @@ std::int32_t time_of_day(Time32 *into)
 	return result;
 }
 
+std::int32_t usage(const std::int32_t whose, Usage *const into)
+{
+	struct rusage own;
+	if (getrusage(whose, &own) != 0) {
+		return -translation::linux_error(errno);
+	}
+	static_assert(sizeof(Usage) == 72);
+	*into = Usage{};
+	into->seconds = static_cast<std::int32_t>(own.ru_utime.tv_sec);
+	into->microseconds = static_cast<std::int32_t>(own.ru_utime.tv_usec);
+	return 0;
+}
+
 std::int32_t signal_action(const std::uint32_t signal, const SignalAction *const action, SignalAction *const before)
 {
 	constexpr std::uint32_t KILL = 9;

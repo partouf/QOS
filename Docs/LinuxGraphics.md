@@ -1,10 +1,10 @@
 # Linux programs that draw without X
 
 Which there are, how they draw, and what `bin/linux` (`LinuxPrograms.md`)
-needs for them (investigated 2026-12-16). Built since: way A below, with keys:
-**Doom runs**, in QEMU and on the E-350.
+needs for them (investigated 2026-12-16). Built since: ways A and B below:
+**Doom runs and ffmpeg plays video**, in QEMU and on the E-350.
 
-## Built: `/dev/fb0`, written
+## Built: `/dev/fb0`
 
 ```
 program -> write /dev/fb0 -> fs (device "fb0") -> display -> channels -> the card's picture
@@ -20,6 +20,13 @@ program -> write /dev/fb0 -> fs (device "fb0") -> display -> channels -> the car
 - **`fs::add_device`**: a module adds a device to `/dev`; `fs` is loaded before
   all of them, so it can't call them by itself.
 - **`bin/linux`**: the two `ioctl`s, and `show` after each `write` to it.
+- **`mmap` of it** (way B) gives memory of the program's own, and nobody tells
+  when a picture is done. So `bin/linux` looks at the system calls
+  (`framebuffer::look`): what is in that memory goes to the screen when the
+  program rests (`nanosleep`) or asks for the screen's size (ffmpeg does
+  before each picture), and at other calls if 50 ms went by. All of it is
+  copied each time. A program that draws and makes no system call isn't
+  shown; pages shared with the module would do that too, but need QKernel.
 - **Keys** (`raw_keys.cpp`): `/dev/tty`, and the console's "medium raw" mode
   (`KDSKBMODE`): Linux's key codes for press and release, from QOS's keyboard
   events. What was typed is dropped at the end, else the shell gets it.
@@ -35,6 +42,18 @@ Programs on a shared core give way to each other themselves (QOS is an RTOS,
 `Cooperative.md`), and Linux programs aren't written for that. One with an
 endless loop, as Doom had after an error, keeps the core: on the E-350 also
 from `probed` and `sshd`. So such loops are taken out when building it.
+
+ffmpeg 4.4.5: `configure` checks for `linux/fb.h` only with another option on,
+so `check_headers linux/fb.h` goes before its `if enabled v4l2_m2m`; then
+`--disable-pthreads`, `--enable-outdev=fbdev`, the decoders wanted, `-m32
+-static` (all of it: `Output/ports/gfxstudy/ffconf.sh`). From `sh`:
+
+```
+linux /data/test/ffmpeg -re -i /data/test/mandel.avi -pix_fmt bgra -xoffset 213 -yoffset 144 -f fbdev /dev/fb0
+```
+
+8 s of MPEG-4 of 854x480 at 25 frames per second take 8.6 s on the E-350,
+the start included, and 5.4 s of CPU time.
 
 ## How such programs draw
 
@@ -63,8 +82,8 @@ Built here as static 32-bit programs, the kind `bin/linux` loads
   MD5 as on Linux, in QEMU and on the E-350. There 0.74 s for the 100 frames
   including its start, 0.38 s without the conversion to 32 bits: over five
   times as fast as they play. It asks for two calls that aren't there and
-  goes on without: `getrusage` (77), `pselect6` (308). Its `fbdev` output isn't
-  in this build: its `configure` didn't find `linux/fb.h` for 32 bits.
+  goes on without: `getrusage` (77), `pselect6` (308). Both are
+  there since, and its `fbdev` output (above).
 
 ffmpeg 7 and later always use threads, so 4.4 to 6 is what fits until
 `bin/linux` has threads.
@@ -73,9 +92,7 @@ ffmpeg 7 and later always use threads, so 4.4 to 6 is what fits until
 
 | For | Needed | Where |
 |---|---|---|
-| B | `mmap` of it: memory of the program's own that is shown regularly. When? at its system calls (ffmpeg and the like sleep between frames), at most 50 times a second; or pages shared with the module (`Graphics.md`, option b), then no copy by the program is needed | `bin/linux`, or the kernel |
 | keys for doomgeneric, SDL2 | `/dev/input/event*` | `bin/linux` |
-| ffmpeg in time with the clock | `pselect6`, `getrusage` | `bin/linux`, small |
 | Ubuntu's own programs (`fbi`, `mplayer`, `links2`, `mpv`) | shared libraries and position-independent programs, mostly also threads: 5 to 60 packages each | `bin/linux`, large |
 | C | a good part of DRM's `ioctl`s | `bin/linux`, large; only for mpv and SDL2 |
 | D | 256 or more colours per cell (`Ncurses.md`) | `channels` |
@@ -87,14 +104,12 @@ ffmpeg 7 and later always use threads, so 4.4 to 6 is what fits until
 2. **fbdoom**: done.
 3. **fbv**: one picture, way B, but shown once; needs libpng and libjpeg built
    static.
-4. **ffmpeg `-f fbdev`**: way B, video. Fast enough on the E-350 in small
-   sizes; 1280x768 hasn't been tried.
+4. **ffmpeg `-f fbdev`**: done.
 5. **mplayer**, built static without threads: video with keys. Not tried.
 6. **mpv, SDL2 programs, Ubuntu's packages**: shared libraries and threads
    first.
 
 ## Open questions
 
-- Copied at each frame, or shared pages.
 - Whether `/dev/fb0` is only `bin/linux`'s, or also for QOS programs through
   libposix (ported programs would profit the same way).

@@ -6,9 +6,11 @@
 #include "directories.h"
 #include "execution.h"
 #include "files.h"
+#include "framebuffer.h"
 #include "memory.h"
 #include "process.h"
 #include "raw_keys.h"
+#include "waiting.h"
 #include "translation.h"
 
 #include "qos/runtime/print.h"
@@ -85,6 +87,7 @@ enum Number : std::uint32_t {
 	DUP2 = 63,
 	GETPPID = 64,
 	GETPGRP = 65,
+	GETRUSAGE = 77,
 	GETTIMEOFDAY = 78,
 	READLINK = 85,
 	MUNMAP = 91,
@@ -136,6 +139,7 @@ enum Number : std::uint32_t {
 	UNLINKAT = 301,
 	RENAMEAT = 302,
 	READLINKAT = 305,
+	PSELECT6 = 308,
 	FCHMODAT = 306,
 	FACCESSAT = 307,
 	SET_ROBUST_LIST = 311,
@@ -149,6 +153,7 @@ enum Number : std::uint32_t {
 	CLOCK_GETTIME64 = 403,
 	CLOCK_NANOSLEEP64 = 407,
 	UTIMENSAT64 = 412,
+	PSELECT6_TIME64 = 413,
 	CLONE3 = 435,
 	NUMBERS = 512,	// none from here on
 };
@@ -182,6 +187,14 @@ T *to(const std::uint32_t argument)
 	return reinterpret_cast<T *>(argument);
 }
 
+using waiting::Descriptors;
+
+// Whether the program rests in this call: what it drew is complete
+bool rests(const std::uint32_t number)
+{
+	return number == NANOSLEEP || number == CLOCK_NANOSLEEP || number == CLOCK_NANOSLEEP64;
+}
+
 } // namespace linux_layer::system_calls::detail
 
 extern "C" [[gnu::used]] std::int32_t linux_system_call(const linux_layer::system_calls::Registers &registers)
@@ -196,6 +209,7 @@ extern "C" [[gnu::used]] std::int32_t linux_system_call(const linux_layer::syste
 	// Linux's names for the arguments: the first in EBX, then ECX, EDX, ESI,
 	// EDI and EBP
 	const auto [number, a, b, c, d, e, f, flags] = registers;
+	linux_layer::framebuffer::look(calls::rests(number));
 	switch (number) {
 	case calls::EXIT:
 	case calls::EXIT_GROUP:
@@ -286,6 +300,13 @@ extern "C" [[gnu::used]] std::int32_t linux_system_call(const linux_layer::syste
 	case calls::NANOSLEEP: return process::sleep(0, 0, *to<const process::Time32>(a));
 	case calls::CLOCK_NANOSLEEP: return process::sleep(a, b, *to<const process::Time32>(c));
 	case calls::CLOCK_NANOSLEEP64: return process::sleep(a, b, *to<const process::Time64>(c));
+	case calls::PSELECT6:
+		return linux_layer::waiting::select(static_cast<std::int32_t>(a), to<calls::Descriptors>(b), to<calls::Descriptors>(c),
+			to<calls::Descriptors>(d), to<const process::Time32>(e));
+	case calls::PSELECT6_TIME64:
+		return linux_layer::waiting::select(static_cast<std::int32_t>(a), to<calls::Descriptors>(b), to<calls::Descriptors>(c),
+			to<calls::Descriptors>(d), to<const process::Time64>(e));
+	case calls::GETRUSAGE: return process::usage(static_cast<std::int32_t>(a), to<process::Usage>(b));
 	case calls::GETTIMEOFDAY: return process::time_of_day(to<process::Time32>(a));
 	case calls::RT_SIGACTION: return process::signal_action(a, to<const process::SignalAction>(b), to<process::SignalAction>(c));
 	case calls::RT_SIGSUSPEND: return children::wait_for_signal();

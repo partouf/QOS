@@ -27,6 +27,7 @@ void close_for_exec();
 // The path of the file that descriptor leads to; empty if it isn't one
 // opened here (a standard stream as this program got it)
 std::string path_behind(int descriptor);
+bool is_framebuffer(int descriptor);	// /dev/fb0
 
 std::int32_t open_at(std::uint32_t directory, const char *path, std::uint32_t flags, std::uint32_t mode);
 std::int32_t read_from(std::uint32_t descriptor, void *into, std::uint32_t size);

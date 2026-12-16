@@ -22,6 +22,13 @@ std::int32_t sleep(std::uint32_t clock, std::uint32_t flags, const Time64 &wante
 
 std::int32_t time_of_day(Time32 *into);	// gettimeofday: microseconds in nanoseconds' place
 
+// getrusage: the time the program ran; the rest isn't counted
+struct Usage {
+	std::int32_t seconds, microseconds;	// its own time
+	std::int32_t others[16];		// the system's, and what else Linux counts
+};
+std::int32_t usage(std::int32_t whose, Usage *into);
+
 // rt_sigaction. No signal comes from outside on QOS: a handler is called
 // only for one the program sends itself (children::send_signal), and
 // SIGCHLD's in rt_sigsuspend (children::wait_for_signal)

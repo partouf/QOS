@@ -1,5 +1,7 @@
 // The Linux system calls for memory (memory.h)
 #include "memory.h"
+#include "files.h"
+#include "framebuffer.h"
 #include "translation.h"
 
 #include "qos/runtime/pages.h"
@@ -51,6 +53,16 @@ std::int32_t map(const std::uint32_t length, const std::uint32_t protection, con
 	if ((protection & PROT_EXEC) != 0) {
 		return -EACCES;
 	}
+	const bool is_screen = (flags & MAP_ANONYMOUS) == 0 && files::is_framebuffer(static_cast<int>(descriptor));
+	if (is_screen) {
+		const auto address = framebuffer::map(length);
+		if (address < 0 && address > -4096) {
+			return address;
+		}
+		const auto start = static_cast<std::uint32_t>(address);
+		detail::maps.push_back({start, start + detail::whole_pages(length)});
+		return address;
+	}
 	// Linux's flags have the values of QOS's C library
 	void *memory = mmap(nullptr, length, static_cast<int>(protection), static_cast<int>(flags), static_cast<int>(descriptor), 0);
 	if (memory == MAP_FAILED) {
@@ -65,6 +77,7 @@ std::int32_t unmap(const std::uintptr_t address, const std::uint32_t length)
 {
 	const auto result = translation::result_of(munmap(reinterpret_cast<void *>(address), length));
 	if (result == 0) {
+		framebuffer::forget(address);
 		detail::forget(address, address + detail::whole_pages(length));
 	}
 	return result;
@@ -73,6 +86,7 @@ std::int32_t unmap(const std::uintptr_t address, const std::uint32_t length)
 void unmap_all()
 {
 	for (const auto &range : detail::maps) {
+		framebuffer::forget(range.start);
 		munmap(reinterpret_cast<void *>(range.start), range.end - range.start);
 	}
 	detail::maps.clear();
