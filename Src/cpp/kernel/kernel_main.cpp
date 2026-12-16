@@ -357,7 +357,7 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	qos::uart::init();	// the screen output also goes to COM1 again
 	qos::serial_port::init();	// through a buffer, under the port's own lock
 
-	qos::gdt::prepare(qos::cpu::get(0).gdt);
+	qos::gdt::prepare(qos::cpu::get(0).gdt, 0);
 	qos::gdt::load(qos::cpu::get(0).gdt);
 	qos::idt::init();
 	qos::fpu::init();

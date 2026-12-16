@@ -1,6 +1,6 @@
 // The screen shared by several processors (see qos/kernel/screen.h)
 #include "qos/kernel/screen.h"
-#include "qos/kernel/apic.h"
+#include "qos/kernel/cpu.h"
 #include "qos/kernel/serial_port.h"
 #include "qos/kernel/symbols.h"
 #include "qos/modules/channels.h"
@@ -20,14 +20,14 @@ constexpr std::uint32_t APIC_ID_SHIFT = 24;		// LAPIC_ID: the ID in bits 24-31
 constexpr std::uint32_t HALT_LINE_TRIES = 10000000;	// with pause: well under a second
 
 SpinLock lock;
-// The APIC ID of the processor that holds the lock. Only the holder writes
-// it, so a processor that reads its own ID here holds the lock.
+// The number of the processor that holds the lock. Only the holder writes
+// it, so a processor that reads its own here holds the lock.
 volatile std::uint32_t owner = NO_OWNER;
 std::uint32_t depth;	// Lines the holder has open; only the holder touches it
 
 std::uint32_t this_processor()
 {
-	return apic::lapic_read(apic::LAPIC_ID) >> APIC_ID_SHIFT;	// 0 before the APIC is mapped: only the BSP runs then
+	return cpu::here().number;	// 0 before the others are known: only the BSP runs then
 }
 
 // The module channels' exports QKernel uses (qos/modules/channels.h); found

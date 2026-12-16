@@ -110,9 +110,11 @@ scheduling per core.
       `Cpu` per processor (number, APIC ID, started, stack,
       later more), number 0 = the BSP.
     - `cpu::current()`: the entry of the core that calls it, found through
-      its LAPIC ID (`lapic_read(LAPIC_ID) >> 24`, a memory read on the
-      core's own APIC). Simple and correct on every core; a GS-based pointer
-      per core (a GDT entry per CPU) can replace it once it is used often.
+      its number in its own GDT: the limit of an entry that is never loaded
+      (`gdt::PROCESSOR`), read with `LSL` (`gdt::processor_number`). Until
+      2026-12-16 through its LAPIC ID: simple, but every system and module
+      call asks several times, and under KVM each read of the APIC leaves
+      the virtual machine: 100,000 cycles for a module call, now 770.
     - On the AP, in `ap_main`: load the kernel's IDT (`idt::load()`, a new
       function: `lidt` without filling the table again), enable its local
       APIC (SVR, the spurious vector, TPR 0), fill in its entry (APIC ID,

@@ -73,8 +73,8 @@ ApStartBlock &block()
 
 // Where an AP arrives in C++, on its own stack, with interrupts off: it
 // takes the kernel's IDT (exceptions are reported, with its CPU number) and
-// its own TSS, switches its local APIC on and checks that current() finds
-// its entry; then it waits for work (cpu::serve), or halts if it doesn't
+// its own TSS, switches its local APIC on and checks that the entry is
+// its own (the APIC ID); then it waits for work (cpu::serve), or halts if it doesn't
 // know who it is.
 [[noreturn]] QOS_CALL void ap_main(const std::uint32_t number)
 {
@@ -83,7 +83,8 @@ ApStartBlock &block()
 	gdt::load(entry.gdt);	// until here the boot processor's
 	apic::enable();
 	fpu::init();
-	if (cpu::current() != &entry) {
+	constexpr std::uint32_t APIC_ID_SHIFT = 24;	// LAPIC_ID: the ID in bits 24-31
+	if (apic::lapic_read(apic::LAPIC_ID) >> APIC_ID_SHIFT != entry.apic_id) {
 		entry.state = cpu::State::WRONG_ENTRY;
 		for (;;) {
 			asm volatile("cli; hlt");

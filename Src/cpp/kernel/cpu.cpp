@@ -16,12 +16,10 @@
 // Internal to this file
 namespace qos::cpu::detail {
 
-constexpr std::uint32_t APIC_ID_SHIFT = 24;	// LAPIC_ID: the ID in bits 24-31
 constexpr std::uint32_t EFLAGS_IF = 1u << 9;
 
 constinit Cpu boot_cpu{};			// there before the heap is
 constinit Cpu *cpus[APIC_IDS] = {&boot_cpu};	// by number
-constinit Cpu *by_apic_id[APIC_IDS] = {};	// nullptr: not added
 std::uint32_t used;
 
 std::string_view state_name(const State state)
@@ -91,8 +89,13 @@ namespace qos::cpu {
 
 QOS_CALL Cpu *add(const std::uint8_t apic_id, const std::uintptr_t stack_top, const State state)
 {
-	if (used == APIC_IDS || by_apic_id[apic_id] != nullptr) {
+	if (used == APIC_IDS) {
 		return nullptr;
+	}
+	for (std::uint32_t i = 0; i < used; ++i) {
+		if (cpus[i]->apic_id == apic_id) {
+			return nullptr;
+		}
 	}
 	if (used != 0) {
 		auto *memory = heap::allocate(sizeof(Cpu));
@@ -100,22 +103,21 @@ QOS_CALL Cpu *add(const std::uint8_t apic_id, const std::uintptr_t stack_top, co
 			return nullptr;
 		}
 		cpus[used] = new (memory) Cpu{};
-		gdt::prepare(cpus[used]->gdt);	// the boot processor's is in use already (kernel_main)
+		gdt::prepare(cpus[used]->gdt, used);	// the boot processor's is in use already (kernel_main)
 	}
 	auto &entry = *cpus[used];
 	entry.number = used;
 	entry.apic_id = apic_id;
 	entry.stack_top = stack_top;
 	entry.state = state;
-	__atomic_store_n(&by_apic_id[apic_id], &entry, __ATOMIC_RELEASE);
 	++used;
 	return &entry;
 }
 
 QOS_CALL Cpu *current()
 {
-	const auto apic_id = static_cast<std::uint8_t>(apic::lapic_read(apic::LAPIC_ID) >> APIC_ID_SHIFT);
-	return __atomic_load_n(&by_apic_id[apic_id], __ATOMIC_ACQUIRE);
+	const auto number = gdt::processor_number();
+	return number < used ? cpus[number] : nullptr;
 }
 
 QOS_CALL Cpu &here()

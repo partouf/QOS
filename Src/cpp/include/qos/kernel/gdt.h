@@ -12,6 +12,7 @@
 //   0x28  user data     base 0, 4GB, read/write     DPL 3 (also the user stack)
 //   0x30  the processor's TSS
 //   0x38  user data     from the running thread's base (SET_THREAD_BASE), 4GB  DPL 3 (for GS)
+//   0x40  no segment: its limit is the processor's number (processor_number)
 // User segments are flat: paging (the user bit in the page tables)
 // decides what ring 3 may touch. A selector used from ring 3 has its RPL
 // (low two bits) set to 3: USER_CODE | 3 and so on.
@@ -32,6 +33,7 @@ constexpr std::uint16_t KERNEL_DATA = 0x20;
 constexpr std::uint16_t USER_DATA = 0x28;
 constexpr std::uint16_t TSS = 0x30;
 constexpr std::uint16_t THREAD_DATA = 0x38;
+constexpr std::uint16_t PROCESSOR = 0x40;
 constexpr std::uint16_t RPL_USER = 3;
 
 // 32-bit TSS. Only SS0/ESP0 matter here (no hardware task switching);
@@ -53,12 +55,12 @@ static_assert(sizeof(Tss) == 104);
 // Stays where it is once loaded, and writable: the CPU itself writes to it
 // (accessed bits in the descriptors, the TSS descriptor's busy bit)
 struct Table {
-	alignas(8) std::uint64_t entries[THREAD_DATA / 8 + 1];
+	alignas(8) std::uint64_t entries[PROCESSOR / 8 + 1];
 	Tss tss;
 };
 
-// Fill in a processor's table
-QOS_CALL void prepare(Table &table);
+// Fill in the table of the processor with this number (cpu::Cpu::number)
+QOS_CALL void prepare(Table &table, std::uint32_t processor);
 
 // On the processor it is for: use it (the GDT, every segment register and
 // the task register). An AP starts with the boot processor's (smp).
@@ -67,6 +69,18 @@ QOS_CALL void load(Table &table);
 // THREAD_DATA's base from now on. A segment register that holds it goes on
 // with the old one until it is loaded again.
 QOS_CALL void set_thread_base(Table &table, std::uint32_t base);
+
+// The number of the processor that calls it, from the GDT it uses: no memory
+// shared with others and no APIC, so also quick in a virtual machine, where
+// reading the APIC leaves it. NO_PROCESSOR while the GDT isn't one of ours
+// (early in the boot); an AP has the boot processor's until load().
+constexpr std::uint32_t NO_PROCESSOR = 0xFFFFFFFF;
+inline std::uint32_t processor_number()
+{
+	std::uint32_t number = NO_PROCESSOR;
+	asm volatile("lsl %0, %1" : "+r"(number) : "r"(std::uint32_t{PROCESSOR}) : "cc");	// unchanged if there is no such entry
+	return number;
+}
 
 // The kernel stack (top) a processor switches to when ring 3 is interrupted
 inline void set_kernel_stack(Table &table, const std::uintptr_t top) { table.tss.esp0 = top; }

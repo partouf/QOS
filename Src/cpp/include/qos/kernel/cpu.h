@@ -4,15 +4,17 @@
 // started (QKernel, Src/cpp/kernel/cpu.cpp; Docs/SMP.md, milestone 2).
 // Entry 0 is the boot processor (BSP); qos::smp adds one entry per
 // application processor (AP) before waking it, and the AP marks itself
-// running once it has found its own entry through current().
+// running once it has found that the entry is its own (its APIC ID).
 //
 //   const auto *self = qos::cpu::current();	// nullptr before qos::smp ran
 //   if (self != nullptr) {
 //       ... self->number ...
 //   }
 //
-// current() reads the core's own local APIC ID (every core sees its own
-// local APIC at the same address) and looks it up in the table.
+// current() reads the core's number from its GDT (each has its own,
+// gdt::processor_number) and looks it up in the table. Not from its local
+// APIC's ID: every system and module call asks several times, and in a
+// virtual machine each read of the APIC costs thousands of cycles.
 
 #include "qos/qos.h"
 #include "qos/spinlock.h"
@@ -40,8 +42,8 @@ constexpr std::uint32_t APIC_IDS = 256;
 
 enum class State : std::uint8_t {
 	STARTING,	// woken, hasn't arrived yet
-	RUNNING,	// arrived and found itself through current() (the BSP: from the start)
-	WRONG_ENTRY,	// arrived, but current() gave another entry: its APIC ID isn't the MADT's
+	RUNNING,	// arrived at its entry (the BSP: from the start)
+	WRONG_ENTRY,	// arrived, but its APIC ID isn't the MADT's
 	NOT_STARTED,	// didn't arrive in time
 };
 
@@ -95,8 +97,7 @@ struct Cpu {
 // there is no memory for it
 QOS_CALL Cpu *add(std::uint8_t apic_id, std::uintptr_t stack_top, State state);
 
-// The entry of the core that calls it; nullptr if its APIC ID isn't in the
-// table (before qos::smp, or without a local APIC)
+// The entry of the core that calls it; nullptr before qos::smp
 QOS_CALL Cpu *current();
 
 // The same, the boot processor's if it isn't known: before qos::smp only
