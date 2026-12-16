@@ -21,7 +21,7 @@ started the card.
 | 2 | reach its memory: a piece of 1MB, written and read back | works on the E-350 (2026-12-16) |
 | 3 | start the copy engine, the ring test (`CAFEDEAD` becomes `DEADBEEF`) | works on the E-350 (2026-12-16) |
 | 4 | fill and copy, with a fence; how fast | works on the E-350 (2026-12-16) |
-| 5 | pictures instead of the text screen, drawn by the GPU | works on the E-350 (2026-12-16) |
+| 5 | pictures instead of the text screen, drawn by the GPU | works on the E-350 (2026-12-16; edges and colours right on its monitor) |
 
 Not planned: shaders and 3D (these do need firmware), setting screen modes
 (`Docs/Graphics.md`), interrupts, normal memory, use by programs.
