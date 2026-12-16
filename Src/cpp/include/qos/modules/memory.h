@@ -34,6 +34,13 @@ std::uint32_t mapped();
 // of the width the device wants.
 std::uintptr_t map_device(std::uint32_t address_low, std::uint32_t address_high, std::uint32_t size);
 
+// memory::map_combining(address_low, address_high, size) -> the same for
+// memory that is only filled (a picture): writes are gathered into 64 bytes
+// before they go out, many times as fast, but may arrive in another order
+// and only after a locked instruction or an access to uncached memory;
+// reading is slow. Never for registers.
+std::uintptr_t map_combining(std::uint32_t address_low, std::uint32_t address_high, std::uint32_t size);
+
 // memory::allocate_dma(size) -> the address of size bytes (whole
 // pages) of RAM whose frames follow each other physically, zeroed, in the
 // kernel area, for good: for a device that wants one buffer bigger than a

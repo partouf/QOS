@@ -1,6 +1,7 @@
 #pragma once
 // The card's copy engine: it fills and copies the card's memory without any
-// firmware. Off until a Session starts it, off again after that.
+// firmware. Off until the first Session starts it, then on: without commands
+// it is idle.
 #include "cards.h"
 
 #include <cstdint>
@@ -19,9 +20,9 @@ namespace radeon::copy_engine {
 //   }
 class Session {
 public:
-	// Starts it: result() DONE, or why not (NOT_MAPPED, BUSY)
+	// Starts it if it is off: result() DONE, or why not (NOT_MAPPED, BUSY)
 	explicit Session(const cards::Found &card);
-	~Session();	// stops it
+	~Session() = default;
 	Session(const Session &) = delete;
 	Session &operator=(const Session &) = delete;
 
@@ -35,14 +36,13 @@ public:
 
 	// Hand them over and wait (a limited time) until all are done and what
 	// they wrote is there for the processor too. False: the engine doesn't
-	// answer, so nothing more can be asked of it
+	// answer, and was switched off; nothing more can be asked of this Session
 	bool finish();
 
 private:
 	const qos::SpinLock::Hold hold_;
 	const cards::Found &card_;
 	Result result_;
-	std::uint32_t finished_ = 0;	// the last fence's number
 };
 
 constexpr std::uint32_t MOST_COMMANDS = 800;	// (a fill or copy of more than 4MB counts for each 4MB)

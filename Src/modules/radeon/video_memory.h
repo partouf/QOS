@@ -21,7 +21,7 @@ std::uintptr_t piece(const cards::Found &card);
 std::uint64_t gpu_address(const cards::Found &card);
 
 // bytes of that memory below the piece, from its start, for the processor:
-// mapped for good, so to be asked once; 0 if it can't be
+// mapped for good and write-combining (only to be written), so to be asked once; 0 if it can't be
 std::uintptr_t map_below(const cards::Found &card, std::uint32_t bytes);
 
 // What the processor wrote there is there for the GPU when this returns

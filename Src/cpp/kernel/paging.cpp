@@ -433,6 +433,24 @@ QOS_CALL std::uint32_t cr4_bits()
 	return PAE ? CR4_PAE : 0;
 }
 
+QOS_CALL bool can_combine_writes()
+{
+	return cpuid::detect().has_edx(cpuid::EDX_PAT);
+}
+
+QOS_CALL void init_attributes()
+{
+	if (!can_combine_writes()) {
+		return;
+	}
+	constexpr std::uint32_t MSR_PAT = 0x277;	// eight entries of a byte
+	constexpr std::uint32_t COMBINING_SHIFT = 4 * 8;	// the entry that COMBINE_WRITES alone chooses
+	constexpr std::uint64_t WRITE_COMBINING = 1;
+	const auto table = cpuid::read_msr(MSR_PAT);
+	// no page uses the entry yet, so no cache or TLB holds anything of it
+	cpuid::write_msr(MSR_PAT, (table & ~(std::uint64_t{0xFF} << COMBINING_SHIFT)) | WRITE_COMBINING << COMBINING_SHIFT);
+}
+
 QOS_CALL std::uint32_t efer_bits()
 {
 	return is_no_execute_on ? cpuid::EFER_NXE : 0;

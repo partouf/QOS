@@ -55,7 +55,7 @@ std::uintptr_t piece(const cards::Found &card)
 
 std::uintptr_t map_below(const cards::Found &card, const std::uint32_t bytes)
 {
-	return memory::map_device(card.memory_bar + detail::offset_of_piece(card) - MEASURED, 0, bytes);
+	return memory::map_combining(card.memory_bar + detail::offset_of_piece(card) - MEASURED, 0, bytes);
 }
 
 std::uint64_t gpu_address(const cards::Found &card)
@@ -65,6 +65,7 @@ std::uint64_t gpu_address(const cards::Found &card)
 
 void flush(const cards::Found &card)
 {
+	asm volatile("lock add dword ptr [esp], 0" : : : "memory", "cc");	// out of the processor's write buffers first
 	card.registers.write(registers::FLUSH_WRITES, 1);
 	static_cast<void>(card.registers.read(registers::FLUSH_WRITES));	// the write has arrived once this has answered
 }

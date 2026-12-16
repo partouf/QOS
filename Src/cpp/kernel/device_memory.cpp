@@ -47,6 +47,20 @@ bool is_usable_ram(const std::uint64_t start, const std::uint64_t end)
 	return false;
 }
 
+std::uintptr_t map_device(const std::uint64_t physical, const std::uint32_t size, const std::uint32_t flags)
+{
+	const std::uint64_t end = physical + size;
+	if (size == 0 || end > FOUR_GB || boot_info == nullptr || is_usable_ram(physical, end)) {
+		return 0;
+	}
+	const std::uint32_t in_page = physical & (paging::PAGE_SIZE - 1);
+	const std::uint64_t first_frame = physical - in_page;
+	const std::uint64_t length = (in_page + std::uint64_t{size} + paging::PAGE_SIZE - 1) / paging::PAGE_SIZE * paging::PAGE_SIZE;
+	const SpinLock::Hold hold{lock};
+	const auto start = map_held(first_frame, length, flags);
+	return start == 0 ? 0 : start + in_page;
+}
+
 } // namespace qos::device_memory::detail
 
 namespace qos::device_memory {
@@ -58,17 +72,13 @@ QOS_CALL void init(const BootInfo &info)
 
 QOS_CALL std::uintptr_t map(const std::uint64_t physical, const std::uint32_t size)
 {
-	namespace detail = qos::device_memory::detail;
-	const std::uint64_t end = physical + size;
-	if (size == 0 || end > detail::FOUR_GB || detail::boot_info == nullptr || detail::is_usable_ram(physical, end)) {
-		return 0;
-	}
-	const std::uint32_t in_page = physical & (paging::PAGE_SIZE - 1);
-	const std::uint64_t first_frame = physical - in_page;
-	const std::uint64_t length = (in_page + std::uint64_t{size} + paging::PAGE_SIZE - 1) / paging::PAGE_SIZE * paging::PAGE_SIZE;
-	const SpinLock::Hold hold{detail::lock};
-	const auto start = detail::map_held(first_frame, length, detail::FLAGS);
-	return start == 0 ? 0 : start + in_page;
+	return detail::map_device(physical, size, detail::FLAGS);
+}
+
+QOS_CALL std::uintptr_t map_combining(const std::uint64_t physical, const std::uint32_t size)
+{
+	return detail::map_device(physical, size, paging::can_combine_writes()
+		? paging::WRITABLE | paging::COMBINE_WRITES | paging::NO_EXECUTE : detail::FLAGS);
 }
 
 QOS_CALL std::uintptr_t allocate_contiguous(const std::uint32_t size)

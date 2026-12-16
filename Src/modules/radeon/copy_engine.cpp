@@ -26,7 +26,9 @@ constexpr std::uint32_t FETCHED_WORDS = 16;	// the engine takes so many at a tim
 constexpr std::uint32_t MOST_MILLISECONDS = 100;	// for anything it is asked here
 
 constinit qos::SpinLock lock;	// the engine and its ring: one user at a time
-Ring ring;			// under it
+Ring ring;			// under it, with what follows
+const cards::Found *running;	// the card whose engine is on, nullptr if none
+std::uint32_t finished;		// the last fence's number, since it was started
 
 // The card's memory is reachable for its engines under its own addresses.
 // The BIOS left this out; Linux does it first thing.
@@ -99,7 +101,10 @@ Session::Session(const cards::Found &card) : hold_{detail::lock}, card_{card}, r
 		result_ = Result::NOT_MAPPED;
 		return;
 	}
-	if ((card.registers.read(registers::copy::RING_CONTROL) & registers::copy::RING_ENABLE) != 0
+	if (detail::running == &card) {
+		return;
+	}
+	if (detail::running != nullptr || (card.registers.read(registers::copy::RING_CONTROL) & registers::copy::RING_ENABLE) != 0
 		|| (card.registers.read(registers::copy::STATUS) & registers::copy::IDLE) == 0) {
 		result_ = Result::BUSY;	// someone else's, or left hanging
 		return;
@@ -107,13 +112,8 @@ Session::Session(const cards::Found &card) : hold_{detail::lock}, card_{card}, r
 	*reinterpret_cast<volatile std::uint32_t *>(piece + detail::FENCE) = 0;
 	detail::open_memory(card);
 	detail::start(card, piece);
-}
-
-Session::~Session()
-{
-	if (result_ == Result::DONE) {
-		detail::stop(card_);
-	}
+	detail::finished = 0;
+	detail::running = &card;
 }
 
 void Session::write_word(const std::uint64_t address, const std::uint32_t value)
@@ -144,13 +144,19 @@ void Session::copy(std::uint64_t to, std::uint64_t from, std::uint32_t words)
 
 bool Session::finish()
 {
-	detail::ring.add(copy_packets::fence(video_memory::gpu_address(card_) + detail::FENCE, ++finished_));
+	detail::ring.add(copy_packets::fence(video_memory::gpu_address(card_) + detail::FENCE, ++detail::finished));
 	detail::submit(card_);
 	const auto &fence = *reinterpret_cast<const volatile std::uint32_t *>(video_memory::piece(card_) + detail::FENCE);
-	return detail::wait_until([&] {
+	const bool is_done = detail::wait_until([&] {
 		video_memory::flush(card_);	// else the processor may see what was there
-		return fence == finished_;
+		return fence == detail::finished;
 	});
+	if (!is_done) {
+		detail::stop(card_);
+		detail::running = nullptr;
+		result_ = Result::NO_ANSWER;
+	}
+	return is_done;
 }
 
 Engine state(const cards::Found &card)

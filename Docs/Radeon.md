@@ -37,7 +37,7 @@ an export, so a card that hangs the machine doesn't hang the next boot.
 | `video_memory.cpp` | the module's 1MB of its memory; the flush after writing there and before reading what the GPU wrote |
 | `ring.cpp` | commands in a ring: nothing in it is this card's |
 | `copy_packets.h` | the copy engine's commands: write a word, fill, copy, fence |
-| `copy_engine.cpp` | `Session`: the engine on, commands, `finish()`, off again |
+| `copy_engine.cpp` | `Session`: the engine for one user, commands, `finish()`; switched on by the first, then left on |
 | `screen.cpp` | pictures ("Pictures" below) |
 | `engine_tests.cpp` | `test_engine`, `test_copy`, `measure` |
 
@@ -57,9 +57,10 @@ Measured on the E-350, in MB/s (`radeon::measure`):
 | the processor, the card's memory (uncached) | 56 | 8 |
 | the processor, normal memory, 128KB at a time (its caches) | 5,000 | 2,500 |
 
-So what the processor puts into the card's memory itself is the slow part:
-write-combining (`Docs/Graphics.md`) would help there, reading back stays
-slow.
+The pictures (below) are mapped write-combining instead
+(`memory::map_combining`, the page attribute table's entry 4, set on every
+core by `paging::init_attributes`): the processor fills them at 2,500 MB/s.
+Reading from the card's memory stays slow.
 
 ## Pictures
 
@@ -77,9 +78,10 @@ from the processor, for text), `flip` and `screen_off` are for trying this out
 through `probed`: groups 0 to 2 only. While pictures are on, nothing that is
 printed shows, an exception's line neither.
 
-Measured with a script in `probed`, each frame a field of 1276x398 pixels and
-five boxes: 37 frames per second. Each `fill` starts and stops the engine and
-clears its ring of 8192 words, uncached: the first thing to improve.
+Measured with a script in `probed` (2026-12-16): 42,600 fills of one pixel, 666
+fills or 455 copies of the whole screen per second; an animation (a field of
+1276x398 pixels and five boxes a frame) at 50 frames per second, the
+monitor's rate.
 
 ## The E-350's, as the BIOS left it (read on 2026-12-16)
 

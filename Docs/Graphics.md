@@ -22,8 +22,8 @@ second display).
   INT 13h / 15h). QKernel never returns to real mode; it is paged from
   `paging::init` on.
 - Device memory for modules is mapped uncached (`PCD | PWT`) into a 32MB
-  window (`qos/kernel/device_memory.h`). There is no PAT setup and no
-  write-combining.
+  window (`qos/kernel/device_memory.h`). Write-combining through the
+  PAT is there since 2026-12-16 (`memory::map_combining`).
 - Stage 2 has about 430 bytes left of its 11 sectors (5197 of 5632);
   stage 1 about 76.
 - COM1 (`serial.log`) copies everything from stage 2 on; it is

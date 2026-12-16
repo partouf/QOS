@@ -83,6 +83,7 @@ ApStartBlock &block()
 	gdt::load(entry.gdt);	// until here the boot processor's
 	apic::enable();
 	fpu::init();
+	paging::init_attributes();
 	constexpr std::uint32_t APIC_ID_SHIFT = 24;	// LAPIC_ID: the ID in bits 24-31
 	if (apic::lapic_read(apic::LAPIC_ID) >> APIC_ID_SHIFT != entry.apic_id) {
 		entry.state = cpu::State::WRONG_ENTRY;

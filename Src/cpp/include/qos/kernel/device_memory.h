@@ -24,6 +24,10 @@ QOS_CALL void init(const BootInfo &info);
 // doesn't fit any more
 QOS_CALL std::uintptr_t map(std::uint64_t physical, std::uint32_t size);
 
+// The same write-combining (paging::COMBINE_WRITES), uncached where the
+// processor can't
+QOS_CALL std::uintptr_t map_combining(std::uint64_t physical, std::uint32_t size);
+
 // Physically contiguous RAM for a device that reads and writes memory
 // itself (DMA): size bytes rounded up to whole pages, from free frames that
 // follow each other, mapped (cached, writable, not executable) in the same

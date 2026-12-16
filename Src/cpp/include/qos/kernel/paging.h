@@ -70,6 +70,13 @@ constexpr std::uint32_t WRITABLE = 1u << 1;
 constexpr std::uint32_t USER = 1u << 2;		// accessible from ring 3
 constexpr std::uint32_t WRITE_THROUGH = 1u << 3;	// PWT
 constexpr std::uint32_t CACHE_DISABLE = 1u << 4;	// PCD: for device registers (MMIO)
+// The PAT bit: with the two above 0, entry 4 of the page attribute table,
+// which init_attributes() makes write-combining: writes are gathered and go
+// out 64 bytes at a time, reads aren't cached. For memory of a device that
+// is only written to fill it (a picture), never for registers: writes may
+// arrive in another order. Only in a page table (in a directory it means
+// something else), and only if can_combine_writes().
+constexpr std::uint32_t COMBINE_WRITES = 1u << 7;
 // One of the bits the CPU leaves to the OS: the frame isn't owned by the
 // address space (e.g. the trampoline page), so destroy_space() doesn't
 // free it
@@ -126,6 +133,12 @@ constexpr std::uint32_t CR4_PAE = 1u << 5;
 // for the kernel as well. Its read-only data, data and .bss are
 // NO_EXECUTE.
 QOS_CALL void init();
+
+// On every processor, before anything is mapped with COMBINE_WRITES: the
+// page attribute table must be the same on all of them
+QOS_CALL void init_attributes();
+// Whether the processor has such a table (all since 1999)
+QOS_CALL bool can_combine_writes();
 
 // What another processor sets before it turns paging on (the AP start
 // block, qos/kernel/smp.h): the CR4 bits (CR4_PAE or 0), and the EFER bits

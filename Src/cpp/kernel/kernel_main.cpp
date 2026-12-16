@@ -366,6 +366,7 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	qos::syscall::init();
 	qos::symbols::init();
 	qos::paging::init();
+	qos::paging::init_attributes();
 	qos::frames::init(boot_info);
 	qos::device_memory::init(boot_info);
 	module_environment = qos::module_api::Environment{boot_info.files, boot_info.file_count, &qos::serial_port::lock(),
