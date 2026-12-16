@@ -166,6 +166,7 @@ public:
 	bool make_directory(std::string_view path) override;
 	bool remove(std::string_view path) override;
 	bool rename(std::string_view from, std::string_view to) override;
+	// Counted once, from the whole FAT; from then on kept by set_cluster
 	bool free_clusters(std::uint32_t &count) override;
 	// The file at path executable or not, a module or not (fs::set_flags):
 	// its attribute SYSTEM in place, its alias rewritten with a long name
@@ -214,6 +215,8 @@ private:
 	// A free cluster, searched from free_hint_ on (and around); false if
 	// the volume is full. Under write_lock_; it stays free until set_cluster.
 	bool find_free_cluster(std::uint32_t &cluster);
+	// The free clusters, from the whole FAT. Under write_lock_.
+	bool count_free_clusters(std::uint32_t &count);
 	// Before the first change to the FAT: FSInfo's free count to unknown
 	bool forget_free_count();
 	// Write count bytes from data into cluster from in_cluster (whole
@@ -230,6 +233,8 @@ private:
 	qos::SpinLock write_lock_;	// one write() at a time
 	std::uint32_t free_hint_ = fat::FIRST_CLUSTER;	// where find_free_cluster starts (under write_lock_)
 	bool has_forgotten_free_count_ = false;	// under write_lock_
+	static constexpr std::uint32_t NOT_COUNTED = 0xFFFFFFFF;
+	std::uint32_t free_count_ = NOT_COUNTED;	// free_clusters()'s (under write_lock_)
 	fat::ChainPositions positions_;	// where read() and write() got to in files' chains
 	fat::Lookups lookups_;	// lookup()'s latest paths
 };

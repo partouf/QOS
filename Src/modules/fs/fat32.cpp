@@ -2,7 +2,10 @@
 #include "fat32.h"
 #include "qos/memory.h"
 
+#include <algorithm>
 #include <cstdint>
+#include <memory>
+#include <new>
 #include <string_view>
 
 // Internal to this file
@@ -200,6 +203,7 @@ fat::Refusal Volume::open(qos::storage::BlockDevice &device, const std::uint32_t
 	memcpy(label_, layout.label, sizeof(label_));
 	free_hint_ = fat::FIRST_CLUSTER;
 	has_forgotten_free_count_ = false;
+	free_count_ = NOT_COUNTED;
 	// FSInfo's next free cluster, where the search starts (a hint: checked)
 	detail::Sector info;
 	if (layout_.fs_info_sector != 0 && device.read(layout_.fs_info_sector, 1, info.bytes)
@@ -843,7 +847,13 @@ bool Volume::set_cluster(const std::uint32_t cluster, const std::uint32_t value)
 		const auto old = detail::read_32(work.bytes + in_sector);
 		detail::write_32(work.bytes + in_sector, (old & ~ENTRY_MASK) | (value & ENTRY_MASK));
 		if (!device_->write(sector, 1, work.bytes)) {
+			free_count_ = NOT_COUNTED;
 			return false;
+		}
+		if (copy == layout_.read_fat && free_count_ != NOT_COUNTED) {
+			const bool was_free = (old & ENTRY_MASK) == CLUSTER_FREE;
+			const bool is_free = (value & ENTRY_MASK) == CLUSTER_FREE;
+			free_count_ = free_count_ - (was_free ? 1 : 0) + (is_free ? 1 : 0);
 		}
 	}
 	return true;
@@ -851,19 +861,40 @@ bool Volume::set_cluster(const std::uint32_t cluster, const std::uint32_t value)
 
 bool Volume::free_clusters(std::uint32_t &count)
 {
+	const qos::SpinLock::HoldKeepingInterrupts hold{write_lock_};
+	if (free_count_ == NOT_COUNTED && !count_free_clusters(free_count_)) {
+		free_count_ = NOT_COUNTED;
+		return false;
+	}
+	count = free_count_;
+	return true;
+}
+
+bool Volume::count_free_clusters(std::uint32_t &count)
+{
+	// 32KB at a time: a big partition's FAT is tens of megabytes, and each
+	// read is a disk command
+	constexpr std::uint32_t PIECE_SECTORS = 64;
 	constexpr std::uint32_t PER_SECTOR = fat::SECTOR_SIZE / 4;
-	detail::Sector work;
-	std::uint32_t loaded = 0xFFFFFFFF;
+	const std::unique_ptr<std::uint32_t[]> entries{new (std::nothrow) std::uint32_t[PIECE_SECTORS * PER_SECTOR]};
+	if (!entries) {
+		return false;
+	}
+	const std::uint32_t first = layout_.fat_sector_of(layout_.read_fat, 0);
+	const std::uint32_t end = layout_.last_cluster() + 1;
+	const std::uint32_t sectors = (end + PER_SECTOR - 1) / PER_SECTOR;
 	count = 0;
-	for (std::uint32_t cluster = fat::FIRST_CLUSTER; cluster <= layout_.last_cluster(); ++cluster) {
-		const std::uint32_t sector = layout_.fat_sector_of(layout_.read_fat, cluster);
-		if (sector != loaded) {
-			if (!device_->read(sector, 1, work.bytes)) {
-				return false;
-			}
-			loaded = sector;
+	for (std::uint32_t done = 0; done < sectors; done += PIECE_SECTORS) {
+		const std::uint32_t piece = std::min(PIECE_SECTORS, sectors - done);
+		if (!device_->read(first + done, piece, entries.get())) {
+			return false;
 		}
-		count += (detail::read_32(work.bytes + (cluster % PER_SECTOR) * 4) & ENTRY_MASK) == CLUSTER_FREE ? 1 : 0;
+		const std::uint32_t base = done * PER_SECTOR;	// entries[0]'s cluster
+		const std::uint32_t from = base < fat::FIRST_CLUSTER ? fat::FIRST_CLUSTER : base;
+		const std::uint32_t to = std::min(end, base + piece * PER_SECTOR);
+		for (std::uint32_t cluster = from; cluster < to; ++cluster) {
+			count += (entries[cluster - base] & ENTRY_MASK) == CLUSTER_FREE ? 1 : 0;
+		}
 	}
 	return true;
 }

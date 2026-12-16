@@ -114,6 +114,19 @@ then its sector 0 last, after checking the boot code is the disk's
 already, and a restart. Later `--flash`es keep the disk's signature and
 table.
 
+Since 2026-12-16 the data partition is the rest of the SSD: 111.7GB
+(`DATA_MB=114441`, sectors 65536 to 234440703), in clusters of 32KB
+(`make_data_disk.sh` picks them by size: 512 bytes below 512MB, 4KB below
+8GB), so its two FATs take 14MB each. The disk image is sparse (78MB on the
+host); the files that were there were copied into it with mtools first.
+`--data-partition` now sends the partition up to its last cluster in use, in
+pieces of 8MB, and the machine writes the pieces that are all zeros itself:
+14 s. 32-bit sector numbers (`ata::read`, the MBR, FAT32) reach 2TB.
+
+`tools/probe.py HOST --put FILE data/NAME` copies a file there and compares
+it: 100MB in 32 s on the E-350. (`ssh` can't: `sshd` keeps a command's
+input in a file on QOS's own volume.)
+
 ## Open questions
 
 1. **The MBR's code:** QOS's own (a new `Src/mbr.asm`, small: find the

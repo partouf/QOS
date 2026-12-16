@@ -15,13 +15,17 @@
       etc/network.conf on a copy of the image first.
   tools/probe.py HOST[:PORT] --data-partition DISK_IMAGE --disk N --model TEXT
       from a disk image of tools/make_data_disk.sh, only the FAT32 data
-      partition (its second entry; the zero sectors at its end aren't sent:
-      a new FAT's free clusters may hold anything) and then sector 0 with
+      partition (its second entry) up to its last cluster in use, in pieces
+      (those that are all zeros aren't sent), and then sector 0 with
       the partition table, last (qos.disk_write_boot, a stopgap until QOS is
       updated per partition: Docs/PartitionedDisk.md), so a failure before
       it leaves the old one; then restarts. QOS's own part is --flash's.
       The boot code in sector 0 must already be the disk's. Needs a QOS with
       probe::disk_write_boot running.
+
+  tools/probe.py HOST[:PORT] --put FILE PATH
+      FILE to the file PATH on the machine (data/film.avi), in pieces, so
+      of any size; read back and compared
 
 The port is 7070 unless given. Exit code 0 if the chunk ran, 1 if it failed,
 2 if the connection did.
@@ -79,13 +83,13 @@ return string.format("%%d sectors written to disk %%d (%%s) and read back; resta
 """
 
 
-# qos.data: sector 0 of a disk image (boot code, signature, table), then
-# its data partition's first sectors
-DATA_PARTITION = r"""
-local disk, expected_model, start, step = %d, %s, %d, %d
-local data = qos.data
-assert(data and #data %% 512 == 0 and #data > 512, "qos.data isn't sector 0 and whole sectors")
-local sector_0, partition = data:sub(1, 512), data:sub(513)
+# The data partition goes over in pieces, each a request of its own (a
+# partition can be bigger than a request, or than the machine's memory).
+# Before them: the disk, its size, its boot code (qos.data: the new sector 0)
+DATA_PARTITION_CHECK = r"""
+local disk, expected_model, last = %d, %s, %d
+local sector_0 = qos.data
+assert(sector_0 and #sector_0 == 512, "qos.data isn't sector 0")
 assert(qos.disk_write_boot, "this QOS can't write sector 0: --flash a newer one first")
 local function export_named(prefix)
 	for index, _ in ipairs(qos.modules()) do
@@ -100,33 +104,67 @@ end
 local _, model = qos.call(export_named("_ZN3ata5model"), disk, qos.out(64))
 model = model:gsub("%%z.*", "")
 assert(model:find(expected_model, 1, true), "disk " .. disk .. " is '" .. model .. "', not " .. expected_model)
+assert(qos.disk_read(disk, last, 1), "the partition's last sector, " .. last .. ", can't be read: past the disk's end?")
 local old = qos.disk_read(disk, 0, 1)
 assert(old:sub(1, 440) == sector_0:sub(1, 440) and old:sub(511, 512) == sector_0:sub(511, 512),
 	"the boot code differs from the disk's: --flash QOS first; nothing written")
-local sectors = #partition // 512
+"""
+
+# One piece, written and read back: qos.data, or (is_zeros) zero sectors
+DATA_PARTITION_PIECE = r"""
+local disk, start, sectors, step, is_zeros = %d, %d, %d, %d, %s
+local zeros = is_zeros and string.rep("\0", step * 512)
+local function piece(first, count)
+	if is_zeros then
+		return count == step and zeros or zeros:sub(1, count * 512)
+	end
+	return qos.data:sub(first * 512 + 1, (first + count) * 512)
+end
+assert(is_zeros or #qos.data == sectors * 512, "qos.data isn't the piece")
 for first = 0, sectors - 1, step do
 	local count = math.min(step, sectors - first)
-	assert(qos.disk_write(disk, start + first, partition:sub(first * 512 + 1, (first + count) * 512)),
-		"writing sector " .. (start + first) .. " failed")
+	assert(qos.disk_write(disk, start + first, piece(first, count)), "writing sector " .. (start + first) .. " failed")
 end
 assert(qos.disk_flush(disk), "flush failed")
 for first = 0, sectors - 1, step do
 	local count = math.min(step, sectors - first)
-	assert(qos.disk_read(disk, start + first, count) == partition:sub(first * 512 + 1, (first + count) * 512),
+	assert(qos.disk_read(disk, start + first, count) == piece(first, count),
 		"sector " .. (start + first) .. " reads back differently")
 end
+qos.data = nil
+"""
+
+# The last: sector 0 (qos.data) with the partition table
+DATA_PARTITION_BOOT = r"""
+local disk, sector_0 = %d, qos.data
 assert(qos.disk_write_boot(disk, sector_0), "writing sector 0 failed")
 assert(qos.disk_read(disk, 0, 1) == sector_0, "sector 0 reads back differently")
 qos.data = nil
 qos.restart_after_reply()
-return string.format("%%d sectors of the data partition from %%d and sector 0 written to disk %%d (%%s), read back; restarting",
-	sectors, start, disk, model)
 """
 
+PIECE_SECTORS = 8 * 2048	# 8MB
 
-def data_partition_payload(disk_image):
-	"""Sector 0 of disk_image and its second partition (MBR entry 2) without
-	the zero sectors at its end, and where that partition starts"""
+
+def used_sectors(image, start):
+	"""How many sectors of the FAT32 partition at sector start are in use:
+	up to its last cluster that isn't free"""
+	image.seek(start * 512)
+	boot = image.read(512)
+	if boot[510:512] != b"\x55\xAA" or boot[82:90] != b"FAT32   ":
+		raise ValueError("the second partition isn't FAT32")
+	sectors_per_cluster = boot[13]
+	reserved = int.from_bytes(boot[14:16], "little")
+	fat_sectors = int.from_bytes(boot[36:40], "little")
+	first_data = reserved + boot[16] * fat_sectors
+	image.seek((start + reserved) * 512)
+	entries = (len(image.read(fat_sectors * 512).rstrip(b"\0")) + 3) // 4
+	return first_data + (entries - 2) * sectors_per_cluster	# entry 2 is the first cluster
+
+
+def write_data_partition(connection, disk_image, disk, model):
+	"""DISK_IMAGE's second partition (MBR entry 2), as far as it is in use,
+	onto disk, then its sector 0; (whether it worked, the answer)"""
 	with open(disk_image, "rb") as image:
 		sector_0 = image.read(512)
 		if sector_0[510:512] != b"\x55\xAA":
@@ -136,9 +174,75 @@ def data_partition_payload(disk_image):
 		count = int.from_bytes(entry[12:16], "little")
 		if entry[4] == 0 or start == 0 or count == 0:
 			raise ValueError(f"{disk_image}: no second partition in its table")
-		image.seek(start * 512)
-		partition = image.read(count * 512).rstrip(b"\0")
-	return sector_0 + partition.ljust((len(partition) + 511) // 512 * 512, b"\0"), start
+		used = used_sectors(image, start)
+
+		def run(data, code):
+			if data is not None:
+				ok, answer = request(connection, "DATA", data)
+				if not ok:
+					return ok, answer
+			return request(connection, "LUA", code.encode())
+
+		ok, answer = run(sector_0, DATA_PARTITION_CHECK % (disk, lua_string(model), start + count - 1))
+		first = sent = 0
+		while ok and first < used:
+			sectors = min(PIECE_SECTORS, used - first)
+			image.seek((start + first) * 512)
+			data = image.read(sectors * 512)
+			is_zeros = not data.strip(b"\0")
+			ok, answer = run(None if is_zeros else data, DATA_PARTITION_PIECE
+				% (disk, start + first, sectors, CHUNK_SECTORS, "true" if is_zeros else "false"))
+			sent += 0 if is_zeros else sectors
+			first += sectors
+		if ok:
+			ok, answer = run(sector_0, DATA_PARTITION_BOOT % disk)
+	if not ok:
+		return ok, answer
+	return ok, (f"{used} sectors of the data partition ({count} sectors from {start}) and sector 0 written to disk "
+		f"{disk}, read back ({sent} sent, the others zeros); restarting\n").encode()
+
+
+PUT_PIECE = r"""
+local file = assert(io.open(%s, "%s"))
+assert(file:write(qos.data))
+assert(file:close())
+qos.data = nil
+"""
+
+# A piece of the file as it is there; the host compares
+PUT_READ = r"""
+local file = assert(io.open(%s, "rb"))
+assert(file:seek("set", %d))
+local data = file:read(%d) or ""
+file:close()
+return data
+"""
+
+
+def put_file(connection, source, path):
+	"""source to the file path on the machine, read back and compared;
+	(whether it worked, the answer)"""
+	piece_size = PIECE_SECTORS * 512
+	name = lua_string(path)
+	with open(source, "rb") as file:
+		mode = "wb"
+		while (data := file.read(piece_size)) or mode == "wb":
+			ok, answer = request(connection, "DATA", data)
+			if ok:
+				ok, answer = request(connection, "LUA", (PUT_PIECE % (name, mode)).encode())
+			if not ok:
+				return ok, answer
+			mode = "ab"
+		file.seek(0)
+		at = 0
+		while data := file.read(piece_size):
+			ok, answer = request(connection, "LUA", (PUT_READ % (name, at, len(data))).encode())
+			if not ok:
+				return ok, answer
+			if answer != data + b"\n":	# an answer's result ends its line
+				return False, f"{path}: reads back differently in the piece at {at}\n".encode()
+			at += len(data)
+	return True, f"{path}: {at} bytes written, read back the same\n".encode()
 
 
 def lua_string(text):
@@ -213,6 +317,7 @@ def main():
 	parser.add_argument("--model", help="text the disk's model must contain")
 	parser.add_argument("--data-partition", metavar="DISK_IMAGE",
 		help="write DISK_IMAGE's data partition and then its sector 0 onto --disk, and restart")
+	parser.add_argument("--put", nargs=2, metavar=("FILE", "PATH"), help="copy FILE to PATH on the machine")
 	arguments = parser.parse_args()
 	if arguments.flash:
 		refusal = check_network_conf(arguments.flash, arguments.target)
@@ -232,11 +337,9 @@ def main():
 			elif arguments.data_partition:
 				if arguments.disk is None or not arguments.model:
 					parser.error("--data-partition needs --disk and --model")
-				payload, start = data_partition_payload(arguments.data_partition)
-				ok, answer = request(connection, "DATA", payload)
-				if ok:
-					code = DATA_PARTITION % (arguments.disk, lua_string(arguments.model), start, CHUNK_SECTORS)
-					ok, answer = request(connection, "LUA", code.encode())
+				ok, answer = write_data_partition(connection, arguments.data_partition, arguments.disk, arguments.model)
+			elif arguments.put:
+				ok, answer = put_file(connection, *arguments.put)
 			else:
 				if arguments.code is not None:
 					code = arguments.code

@@ -20,6 +20,12 @@ cd "$(dirname "$0")/.."
 DISK=${DISK:-Output/disk.img}
 DATA_MB=${DATA_MB:-64}
 START=65536	# the first sector past the QOS file system's reach
+# Sectors per cluster: bigger for a big partition (DATA_MB=114441, the whole
+# E-350: FATs of 14MB instead of 900MB, and rewritten less)
+if [ "$DATA_MB" -ge 8192 ]; then CLUSTER=${CLUSTER:-64}
+elif [ "$DATA_MB" -ge 512 ]; then CLUSTER=${CLUSTER:-8}
+else CLUSTER=${CLUSTER:-1}
+fi
 MKFS_FAT=${MKFS_FAT:-$(command -v mkfs.fat || echo /usr/sbin/mkfs.fat)}
 export MTOOLS_SKIP_CHECK=1	# the image has no real geometry
 
@@ -31,7 +37,7 @@ fi
 if [ ! -f "$DISK" ] || [ -n "$FRESH" ]; then
 	: > "$DISK"
 	truncate -s $((START / 2048 + DATA_MB))M "$DISK"
-	"$MKFS_FAT" -F 32 -s 1 -n QOSDATA --offset "$START" "$DISK" $((DATA_MB * 1024)) > /dev/null
+	"$MKFS_FAT" -F 32 -s "$CLUSTER" -n QOSDATA --offset "$START" "$DISK" $((DATA_MB * 1024)) > /dev/null
 	echo "Hello from the data partition" > Output/data_hello.txt
 	mcopy -i "$DISK@@$((START * 512))" Output/data_hello.txt ::hello.txt
 	rm Output/data_hello.txt
