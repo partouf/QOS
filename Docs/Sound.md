@@ -1,0 +1,47 @@
+# Sound
+
+Built since 2026-12-16, measured in QEMU, heard on the E-350's TV over HDMI.
+
+## The module `hdaudio`
+
+Intel's HD Audio controllers (`Src/modules/hdaudio/`, interface
+`qos/modules/hdaudio.h`): the board's own sound and a GPU's, for HDMI, are the
+same to it. Samples are 16 bits, stereo, 48 kHz: `hdaudio::write(output,
+samples)` takes what fits (about a third of a second waits at most),
+`hdaudio::waiting` says how much isn't played yet. One program at a time plays
+on an output.
+
+| File | What |
+|---|---|
+| `controller.cpp` | reset, commands to the sound chip (a ring each for commands and answers), one stream of samples |
+| `codec.cpp` | the sound chip: a net of widgets; from every pin that is wired a way to a converter, switched and loud |
+| `outputs.cpp` | the buffer the controller goes round in all the time: 64KB; what it has played is made silent, so without new samples there is silence |
+
+No interrupts: the boot processor's loop looks at least every 10 ms. Some of
+these controllers don't look into the processor's caches, so what is shared is
+flushed (`sync`).
+
+In QEMU: `-audiodev wav,id=a,path=FILE -device intel-hda -device
+hda-output,audiodev=a` records what is played. A tone of 440 Hz for 2 s comes
+out as 440.0 Hz, 2.00 s, without gaps.
+
+## HDMI (`radeon`, `hdmi.cpp`)
+
+The controller alone isn't heard: the GPU has to send the samples along with
+the picture. The E-350's firmware uses the cable as DVI, which has no sound.
+`radeon::sound_on` (Linux's `evergreen_hdmi.c`, for "DCE 4.1"):
+
+1. the sound's clock as a share of the picture's (48000/74250 for 720p);
+2. the packets: the sound's clock for the receiver (cycles and samples), what
+   the picture is ("AVI InfoFrame"), the channels;
+3. the card's sound controller enabled (`0x5E78`);
+4. the output from DVI to HDMI: bits 12 to 14 of `0x7000` (plus the output's
+   offset) from 2 to 3, and `0x720C` from 1 to 0. Linux has the card's BIOS do
+   this; the two registers are from its table 4 (`DIGxEncoderControl`),
+   disassembled.
+
+`radeon::sound_off` goes back to DVI. The signal must be one of
+`hdmi_packets.h` (720p, 1080p, 576p, 480p).
+
+On the E-350: `1002:1314`, codec `1002AA01`, HDMI; `1002:4383`, codec
+`10EC0888` (Realtek ALC888), three jacks.

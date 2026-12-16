@@ -1,0 +1,198 @@
+#include "outputs.h"
+#include "codec.h"
+#include "controller.h"
+
+#include "qos/memory.h"
+#include "qos/spinlock.h"
+#include "qos/text_line.h"
+#include "qos/modules/debug.h"
+#include "qos/modules/memory.h"
+#include "qos/modules/pci.h"
+#include "qos/modules/programs.h"
+#include "qos/modules/uptime.h"
+
+#include <algorithm>
+#include <cstdint>
+#include <span>
+
+namespace hdaudio::outputs::detail {
+
+constexpr std::uint32_t MOST = 4;
+constexpr std::uint32_t BUFFER = 64 * 1024;	// 0.34 s
+constexpr std::uint32_t PAIR = 4;		// bytes: left and right
+// The controller fetches ahead: samples closer than this to where it says
+// it is may have gone already
+constexpr std::uint32_t AHEAD = 4 * 1024;
+
+// No member initialisers: zero, in .bss
+struct Place {
+	Controller controller;
+	Output output;
+	Shared buffer;
+	bool is_playing;
+	std::uint32_t program;		// whose samples wait or come; programs::NONE
+	std::uint32_t position;		// in the buffer, at the last look
+	std::uint32_t written;		// bytes from there that are to be played
+};
+
+Place places[MOST];
+constinit qos::SpinLock locks[MOST];	// a place's
+
+qos::SpinLock &lock_of(const Place &place) { return locks[&place - places]; }
+std::uint32_t count;
+
+// How far the controller got since the last look: that made silent. Lock held
+void look(Place &place)
+{
+	const auto now = place.controller.position() % BUFFER / PAIR * PAIR;
+	const auto played = (now + BUFFER - place.position) % BUFFER;
+	const auto first = std::min(played, BUFFER - place.position);
+	memset(reinterpret_cast<void *>(place.buffer.address + place.position), 0, first);
+	sync(place.buffer.address + place.position, first);
+	memset(reinterpret_cast<void *>(place.buffer.address), 0, played - first);
+	sync(place.buffer.address, played - first);
+	place.position = now;
+	place.written -= std::min(place.written, played);
+}
+
+// The boot processor's loop, at least every 10 ms: often enough not to miss
+// a round
+void look_after_all(std::uintptr_t)
+{
+	for (std::uint32_t i = 0; i < count; ++i) {
+		auto &place = places[i];
+		const qos::SpinLock::Hold hold{lock_of(place)};
+		if (!place.is_playing) {
+			continue;
+		}
+		look(place);
+		if (place.written == 0 && programs::family(place.program) == programs::NONE) {
+			place.controller.stop();
+			place.is_playing = false;
+			place.program = programs::NONE;
+		}
+	}
+}
+
+bool start(Place &place)
+{
+	memset(reinterpret_cast<void *>(place.buffer.address), 0, BUFFER);
+	sync(place.buffer.address, BUFFER);
+	place.position = 0;
+	place.written = 0;
+	place.is_playing = place.controller.play(place.buffer, codec::FORMAT);
+	return place.is_playing;
+}
+
+// The first codec that plays, behind one controller; false if none does
+bool set_up(Place &place, const std::uint32_t index, const pci::Device &device)
+{
+	pci::Bar bar;
+	if (!pci::bar(index, 0, bar) || (bar.flags & pci::BAR_IO) != 0 || bar.address == 0) {
+		return false;
+	}
+	const auto command = pci::read(device.bus, device.slot, device.function, pci::COMMAND);
+	pci::write(device.bus, device.slot, device.function, pci::COMMAND,
+		(command & 0xFFFF) | pci::COMMAND_MEMORY | pci::COMMAND_BUS_MASTER | pci::COMMAND_NO_INTERRUPTS);
+	const auto mapped = memory::map_device(static_cast<std::uint32_t>(bar.address), static_cast<std::uint32_t>(bar.address >> 32),
+		static_cast<std::uint32_t>(bar.size));
+	const auto buffer = allocate_shared(BUFFER);
+	if (mapped == 0 || !buffer || !place.controller.start(mapped)) {
+		return false;
+	}
+	place.buffer = *buffer;
+	constexpr std::uint32_t MOST_CODECS = 15;
+	for (std::uint32_t address = 0; address < MOST_CODECS; ++address) {
+		if ((place.controller.codecs() >> address & 1) == 0) {
+			continue;
+		}
+		if (const auto found = codec::set_up(place.controller, address); found.ways != 0) {
+			place.output = Output{device.vendor, device.device, found.id, found.kind, static_cast<std::uint8_t>(found.ways), {}};
+			return true;
+		}
+	}
+	return false;
+}
+
+} // namespace hdaudio::outputs::detail
+
+namespace hdaudio::outputs {
+
+bool init()
+{
+	constexpr std::uint8_t MULTIMEDIA = 0x04;
+	constexpr std::uint8_t HD_AUDIO = 0x03;
+	pci::Device device;
+	for (std::uint32_t index = 0; pci::device(index, device) && detail::count < detail::MOST; ++index) {
+		if (device.class_code != MULTIMEDIA || device.subclass != HD_AUDIO) {
+			continue;
+		}
+		auto &place = detail::places[detail::count];
+		const bool can_play = detail::set_up(place, index, device);
+		qos::TextLine line;
+		line.add("hdaudio: ").add_hex(device.vendor).add(":").add_hex(device.device);
+		if (!can_play) {
+			debug::print(line.add(": nothing to play on (codecs ").add_hex(place.controller.codecs()).add(")\n").view());
+			continue;
+		}
+		debug::print(line.add(place.output.kind == Kind::HDMI ? ", HDMI, " : ", jacks, ").add_number(place.output.ways)
+			.add(", codec ").add_hex(place.output.codec).add("\n").view());
+		++detail::count;
+	}
+	return detail::count == 0 || uptime::in_background(reinterpret_cast<std::uintptr_t>(&detail::look_after_all), 0);
+}
+
+bool describe(const std::uint32_t index, Output &output)
+{
+	if (index >= detail::count) {
+		return false;
+	}
+	output = detail::places[index].output;
+	return true;
+}
+
+std::uint32_t write(const std::uint32_t index, const std::span<const char> samples)
+{
+	namespace d = detail;
+	if (index >= d::count) {
+		return FAILED;
+	}
+	auto &place = d::places[index];
+	const auto program = programs::current();
+	const qos::SpinLock::Hold hold{d::lock_of(place)};
+	if (place.program != program && place.program != programs::NONE && programs::family(place.program) != programs::NONE) {
+		return FAILED;
+	}
+	place.program = program;
+	if (!place.is_playing && !d::start(place)) {
+		return FAILED;
+	}
+	d::look(place);
+	place.written = std::max(place.written, d::AHEAD);	// else what it fetched already is missed
+	const auto room = d::BUFFER - d::AHEAD - place.written;
+	const auto bytes = std::min<std::uint32_t>(samples.size(), room) / d::PAIR * d::PAIR;
+	const auto at = (place.position + place.written) % d::BUFFER;
+	const auto first = std::min(bytes, d::BUFFER - at);
+	memcpy(reinterpret_cast<void *>(place.buffer.address + at), samples.data(), first);
+	sync(place.buffer.address + at, first);
+	memcpy(reinterpret_cast<void *>(place.buffer.address), samples.data() + first, bytes - first);
+	sync(place.buffer.address, bytes - first);
+	place.written += bytes;
+	return bytes;
+}
+
+std::uint32_t waiting(const std::uint32_t index)
+{
+	if (index >= detail::count) {
+		return 0;
+	}
+	auto &place = detail::places[index];
+	const qos::SpinLock::Hold hold{detail::lock_of(place)};
+	if (!place.is_playing) {
+		return 0;
+	}
+	detail::look(place);
+	return place.written;
+}
+
+} // namespace hdaudio::outputs

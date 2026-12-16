@@ -1,0 +1,21 @@
+#pragma once
+// What there is to play on, and the samples that wait for each: a buffer the
+// controller goes round in all the time. What it has played is made silent
+// behind it, so without new samples there is silence, not the old ones again.
+
+#include "qos/modules/hdaudio.h"
+
+#include <cstdint>
+#include <span>
+
+namespace hdaudio::outputs {
+
+// Find the controllers and set their sound chips up; false if their samples
+// can't be looked after
+bool init();
+
+bool describe(std::uint32_t index, Output &output);
+std::uint32_t write(std::uint32_t index, std::span<const char> samples);	// as hdaudio::write
+std::uint32_t waiting(std::uint32_t index);
+
+} // namespace hdaudio::outputs

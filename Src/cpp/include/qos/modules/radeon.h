@@ -118,6 +118,13 @@ std::uint32_t flip(std::uint32_t index);
 std::uint32_t text_on(std::uint32_t index);
 std::uint32_t text_off(std::uint32_t index);
 
+// radeon::sound_on(index) -> a Result: the screen's cable used as HDMI, with
+// sound (the firmware uses it as DVI): what the module hdaudio plays on the
+// card's own output (hdaudio::Kind::HDMI) goes along from then on.
+// radeon::sound_off(index): DVI again. Groups 0 to 2.
+std::uint32_t sound_on(std::uint32_t index);
+std::uint32_t sound_off(std::uint32_t index);
+
 // The copy engine's registers, as they are now (what they mean:
 // Src/modules/radeon/registers.h)
 struct Engine {
