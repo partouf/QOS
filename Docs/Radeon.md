@@ -19,14 +19,45 @@ started the card.
 |---|---|---|
 | 1 | identify: the card, its registers (BAR 2), how much memory | works on the E-350 (2026-12-16) |
 | 2 | reach its memory: a piece of 1MB, written and read back | works on the E-350 (2026-12-16) |
-| 3 | start the copy engine, the ring test (`CAFEDEAD` becomes `DEADBEEF`) | |
-| 4 | fill and copy, with a fence; how fast | |
+| 3 | start the copy engine, the ring test (`CAFEDEAD` becomes `DEADBEEF`) | works on the E-350 (2026-12-16) |
+| 4 | fill and copy, with a fence; how fast | works on the E-350 (2026-12-16) |
 
 Not planned: shaders and 3D (these do need firmware), screen modes
 (`Docs/Graphics.md`), interrupts, normal memory, use by programs.
 
 At boot only step 1 runs, which just reads. The rest runs when asked through
 an export, so a card that hangs the machine doesn't hang the next boot.
+
+## How it works
+
+| File | What |
+|---|---|
+| `cards.cpp` | finding the card |
+| `video_memory.cpp` | the module's 1MB of its memory; the flush after writing there and before reading what the GPU wrote |
+| `ring.cpp` | commands in a ring: nothing in it is this card's |
+| `copy_packets.h` | the copy engine's commands: write a word, fill, copy, fence |
+| `copy_engine.cpp` | `Session`: the engine on, commands, `finish()`, off again |
+| `engine_tests.cpp` | `test_engine`, `test_copy`, `measure` |
+
+A `Session` has the engine to itself. It sets the system aperture to the
+card's memory (Linux does that with the screen off; here it stays on, which
+goes well), then the ring, and switches the engine on. `finish()` adds a
+fence, a number the engine writes once everything before it is done, tells
+the engine how far the ring goes (its write pointer) and looks for that
+number, for at most 100 ms. Everything is in the card's own memory: normal
+memory would need page tables.
+
+Measured on the E-350, in MB/s (`radeon::measure`):
+
+| | Fill | Copy |
+|---|---|---|
+| the GPU, the card's memory, 16MB at a time | 6,200 | 3,500 |
+| the processor, the card's memory (uncached) | 56 | 8 |
+| the processor, normal memory, 128KB at a time (its caches) | 5,000 | 2,500 |
+
+So what the processor puts into the card's memory itself is the slow part:
+write-combining (`Docs/Graphics.md`) would help there, reading back stays
+slow.
 
 ## The E-350's, as the BIOS left it (read on 2026-12-16)
 

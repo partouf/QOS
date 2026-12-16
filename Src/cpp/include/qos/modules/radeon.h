@@ -44,11 +44,68 @@ enum class Result : std::uint32_t {
 	NO_CARD = 1,	// none with that index
 	NOT_MAPPED = 2,	// no room to map its memory
 	WRONG_DATA = 3,	// what was read isn't what was written
+	BUSY = 4,	// the copy engine runs already, or hangs: nothing was done
+	NO_ANSWER = 5,	// the copy engine didn't do it in time (engine says how far it got); switched off
 };
 
 // radeon::test_memory(index) -> a Result: 64KB of the card's memory written
 // and read back by the processor, in the piece the module keeps for itself
 // (away from the screen's). Only for modules and programs of groups 0 to 2.
 std::uint32_t test_memory(std::uint32_t index);
+
+// radeon::test_engine(index) -> a Result: the card's copy engine started,
+// made to write one word into that piece of memory, and stopped. Only for
+// modules and programs of groups 0 to 2.
+std::uint32_t test_engine(std::uint32_t index);
+
+// radeon::test_copy(index) -> a Result: the engine fills 128KB, then copies
+// 128KB, in 256 pieces; the processor checks every word. Groups 0 to 2.
+std::uint32_t test_copy(std::uint32_t index);
+
+// How fast, in MB (1,000,000 bytes) per second
+struct Speeds {
+	std::uint32_t card_fills;	// the card's engine, its own memory, 16MB at a time
+	std::uint32_t card_copies;
+	std::uint32_t processor_fills;	// the processor, the card's memory, uncached as modules have it
+	std::uint32_t processor_copies;
+	std::uint32_t normal_fills;	// the processor, normal memory, 128KB at a time (so from its caches)
+	std::uint32_t normal_copies;
+};
+static_assert(sizeof(Speeds) == 24);
+
+// radeon::measure(index, out) -> a Result, and on DONE a Speeds in out
+// (exactly sizeof(Speeds) bytes); takes about half a second. Groups 0 to 2.
+// Call the overload below.
+std::uint32_t measure(std::uint32_t index, std::span<char> out);
+
+[[nodiscard]] inline Result measure(const std::uint32_t index, Speeds &speeds)
+{
+	return static_cast<Result>(radeon::measure(index, std::span<char>{reinterpret_cast<char *>(&speeds), sizeof(speeds)}));
+}
+
+// The copy engine's registers, as they are now (what they mean:
+// Src/modules/radeon/registers.h)
+struct Engine {
+	std::uint32_t ring_control;
+	std::uint32_t ring_base;
+	std::uint32_t read_pointer;	// equal to write_pointer: it has taken every command
+	std::uint32_t write_pointer;
+	std::uint32_t status;		// bit 0: idle
+	std::uint32_t graphics_status;
+	std::uint32_t system_status;
+	std::uint32_t aperture_first;
+	std::uint32_t aperture_last;
+};
+static_assert(sizeof(Engine) == 36);
+
+// radeon::engine(index, out) -> fills an Engine (out exactly
+// sizeof(Engine) bytes); false if there is no such card. Only reads. Call
+// the overload below.
+[[nodiscard]] bool engine(std::uint32_t index, std::span<char> out);
+
+[[nodiscard]] inline bool engine(const std::uint32_t index, Engine &engine)
+{
+	return radeon::engine(index, std::span<char>{reinterpret_cast<char *>(&engine), sizeof(engine)});
+}
 
 } // namespace radeon

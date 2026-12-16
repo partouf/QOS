@@ -324,7 +324,7 @@ build_module() {
 	thermal) LINK_EXTRA="$imports Output/libpci.so" link_module thermal Src/modules/thermal Src/cpp/common/text_line.cpp ;;
 	probe) LINK_EXTRA="$imports Output/libata.so Output/libdebug.so" link_module probe Src/modules/probe ;;
 	perf) LINK_EXTRA="$imports Output/libcpus.so Output/libdebug.so" link_module perf Src/modules/perf Src/cpp/common/text_line.cpp ;;
-	radeon) LINK_EXTRA="$imports Output/libpci.so Output/libdebug.so" link_module radeon Src/modules/radeon Src/cpp/common/text_line.cpp ;;
+	radeon) LINK_EXTRA="$imports Output/libpci.so Output/libdebug.so Output/libuptime.so" link_module radeon Src/modules/radeon Src/cpp/common/text_line.cpp ;;
 	usb) LINK_EXTRA="$imports Output/libpci.so Output/libuptime.so Output/libkeyboard.so Output/libdebug.so" \
 		link_module usb Src/modules/usb Src/cpp/common/text_line.cpp ;;
 	startup) LINK_EXTRA="$imports Output/libprograms.so Output/libchannels.so Output/libcpus.so" link_module startup Src/modules/startup ;;

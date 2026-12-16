@@ -7,7 +7,7 @@
 
 namespace radeon::video_memory::detail {
 
-constexpr std::uint32_t TEST_WORDS = 64 * 1024 / sizeof(std::uint32_t);
+constexpr std::uint32_t TEST_WORDS = TESTED / sizeof(std::uint32_t);
 
 struct Mapped {
 	std::uint32_t bar;	// the card's memory_bar; 0: a free place
@@ -43,7 +43,7 @@ std::uintptr_t piece(const cards::Found &card)
 		if (one.bar != 0) {
 			continue;
 		}
-		const auto address = card.card.visible_bytes > SIZE
+		const auto address = card.card.visible_bytes >= 2 * (SIZE + MEASURED)	// the firmware's screen stays out of it
 			? memory::map_device(card.memory_bar + detail::offset_of_piece(card), 0, SIZE) : 0;
 		if (address != 0) {
 			one = {card.memory_bar, address};
