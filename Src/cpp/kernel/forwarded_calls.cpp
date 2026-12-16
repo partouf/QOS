@@ -2,6 +2,7 @@
 #include "qos/kernel/forwarded_calls.h"
 
 #include "qos/kernel/apic.h"
+#include "qos/kernel/clock.h"
 #include "qos/kernel/cpu.h"
 #include "qos/kernel/paging.h"
 #include "qos/kernel/program.h"
@@ -36,9 +37,26 @@ struct Slot {
 	void *argument;
 	program::Program *caller;
 	std::uint8_t caller_apic_id;	// to wake its core when done
+	bool is_caller_resting;	// it stopped looking: wake it (atomically)
 };
 
 constinit Slot slots[SLOTS] = {};
+
+// Waking a halted processor takes far longer than most calls do (an
+// interrupt through the APIC; in a virtual machine tens of microseconds,
+// each way). So both sides go on looking for a while before they halt, and
+// the other one sends the interrupt only if this one has stopped looking.
+// Each says so first and then looks once more; the other changes the slot
+// first and then asks: one of the two always notices (sequentially
+// consistent).
+constexpr std::int64_t CALLER_LOOKS = 20000;	// ns
+constexpr std::int64_t SERVER_LOOKS = 50000;	// ns after its last call: the next one often follows
+constinit bool is_server_halting = false;
+
+std::atomic_ref<bool> flag(bool &value)
+{
+	return std::atomic_ref<bool>{value};
+}
 
 std::atomic_ref<SlotState> state_of(Slot &slot)
 {
@@ -61,7 +79,7 @@ Slot &claim()
 bool is_any_waiting()
 {
 	for (auto &slot : slots) {
-		if (state_of(slot).load(std::memory_order_acquire) == SlotState::WAITING) {
+		if (state_of(slot).load(std::memory_order_seq_cst) == SlotState::WAITING) {
 			return true;
 		}
 	}
@@ -79,8 +97,10 @@ void carry_out(Slot &slot)
 	program::act_for(previous);
 	paging::activate(previous_space);
 	const auto apic_id = slot.caller_apic_id;	// the slot is the caller's again after the store
-	state_of(slot).store(SlotState::DONE, std::memory_order_release);
-	apic::send_ipi(apic_id, apic::WAKE_VECTOR);
+	state_of(slot).store(SlotState::DONE, std::memory_order_seq_cst);
+	if (flag(slot.is_caller_resting).load(std::memory_order_seq_cst)) {	// of the slot's next caller already: one wake too many
+		apic::send_ipi(apic_id, apic::WAKE_VECTOR);
+	}
 }
 
 // The filled slot to the boot processor, as the running program; rest
@@ -89,9 +109,18 @@ std::uint32_t hand_over(Slot &slot)
 {
 	slot.caller = program::caller();
 	slot.caller_apic_id = cpu::current()->apic_id;
-	state_of(slot).store(SlotState::WAITING, std::memory_order_release);
-	apic::send_ipi(cpu::get(0).apic_id, apic::WAKE_VECTOR);
-	while (state_of(slot).load(std::memory_order_acquire) != SlotState::DONE) {
+	flag(slot.is_caller_resting).store(false, std::memory_order_relaxed);
+	state_of(slot).store(SlotState::WAITING, std::memory_order_seq_cst);
+	if (flag(is_server_halting).load(std::memory_order_seq_cst)) {
+		apic::send_ipi(cpu::get(0).apic_id, apic::WAKE_VECTOR);
+	}
+	const auto start = clock::monotonic();
+	while (state_of(slot).load(std::memory_order_acquire) != SlotState::DONE
+		&& clock::monotonic() - start < CALLER_LOOKS) {
+		asm volatile("pause");
+	}
+	flag(slot.is_caller_resting).store(true, std::memory_order_seq_cst);
+	while (state_of(slot).load(std::memory_order_seq_cst) != SlotState::DONE) {
 		tasks::rest(REST_MICROSECONDS);
 	}
 	const auto result = slot.result;
@@ -133,6 +162,7 @@ QOS_CALL void serve_until(bool (*const is_done)(void *argument), void *const arg
 	std::uint32_t flags;
 	asm volatile("pushfd; pop %0" : "=r"(flags));
 	bool is_output_left = false;
+	auto last_call = clock::monotonic() - detail::SERVER_LOOKS;
 	for (;;) {
 		// asked with interrupts off: a call handed over after the check
 		// still wakes hlt (sti takes effect after the next instruction)
@@ -140,23 +170,27 @@ QOS_CALL void serve_until(bool (*const is_done)(void *argument), void *const arg
 		if (is_done(argument)) {
 			break;
 		}
+		detail::flag(detail::is_server_halting).store(true, std::memory_order_seq_cst);
 		if (!detail::is_any_waiting() && !is_output_left) {
 			cpu::halt();
 		}
+		detail::flag(detail::is_server_halting).store(false, std::memory_order_relaxed);
 		asm volatile("sti" : : : "memory");	// the kernel's work runs with them on, as at boot
 		for (auto &slot : detail::slots) {
 			if (detail::state_of(slot).load(std::memory_order_acquire) == detail::SlotState::WAITING) {
 				detail::carry_out(slot);
+				last_call = clock::monotonic();
 			}
 		}
 		tick_functions::run_background();
 		// the log to COM1, while there is nothing else to do (a call
-		// always goes first), at most until the next tick's work
+		// always goes first), and after a call a look for the next one;
+		// at most until the next tick's work
 		const auto tick = apic::ticks();
 		do {
 			is_output_left = serial_port::send_some();
 			asm volatile("pause");
-		} while (is_output_left && !detail::is_any_waiting() && apic::ticks() == tick);
+		} while ((is_output_left || clock::monotonic() - last_call < detail::SERVER_LOOKS) && !detail::is_any_waiting() && apic::ticks() == tick);
 	}
 	if ((flags & EFLAGS_IF) != 0) {
 		asm volatile("sti" : : : "memory");

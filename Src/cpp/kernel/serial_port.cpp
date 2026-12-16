@@ -69,6 +69,12 @@ void send_all()
 	}
 }
 
+bool has_unsent()
+{
+	const SpinLock::Hold hold{log_lock};
+	return sent != written || skipped_note_sent < skipped_note.view().size();
+}
+
 // Into the log in one piece
 void append(const std::span<const char> text)
 {
@@ -112,7 +118,9 @@ QOS_CALL bool send_some()
 	char chunk[uart::FIFO_SIZE / 2];	// a '\n' goes out as two: half the FIFO always fits
 	std::uint32_t count = 0;
 	bool is_more = true;
-	if (uart::has_room()) {
+	if (!has_unsent()) {
+		is_more = false;	// without asking the port: in a virtual machine that takes longer than a system call
+	} else if (uart::has_room()) {
 		const SpinLock::Hold hold{log_lock};
 		count = take(chunk);
 		is_more = sent != written;

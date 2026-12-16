@@ -14,6 +14,9 @@
 // the caller's address space active and the caller as program::current()
 // (program::act_for), so the calls check and read its pointers as before;
 // then the AP is woken in turn. One call at a time, in slot order.
+// Waking takes far longer than most calls do, so before they halt both look
+// on for a while (20 us the AP, 50 us after a call the boot processor), and
+// the IPIs are only sent to a side that has stopped looking.
 
 #include "qos/qos.h"
 #include "qos/abi/syscall.h"
