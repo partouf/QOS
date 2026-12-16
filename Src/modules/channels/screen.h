@@ -35,6 +35,9 @@ void take(std::uint32_t cursor);
 bool use_picture(const Picture &picture);
 void use_text();
 
+// What fits on it
+Size size();
+
 // When the module starts
 bool init();
 

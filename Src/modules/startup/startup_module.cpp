@@ -1,5 +1,6 @@
 // The module startup: the programs QKernel starts at boot, all at once, each
-// on a free processor (interface qos/modules/startup.h). Ring 0 code that
+// on a free processor, after the screen is set up (display.cpp:
+// etc/display.conf) (interface qos/modules/startup.h). Ring 0 code that
 // calls programs::run, an export of QKernel's module programs: each program
 // on a terminal of its own (the module channels): motd 1, ls 2,
 // sh 4 (the shell, shown at the end), lspci 5, and lua on 6,
@@ -13,6 +14,8 @@
 // the programs sh starts run only there (Sharing::ONLY); the others take
 // a core of their own, so on a machine with one AP (two cores, the E-350)
 // they don't run.
+#include "display.h"
+
 #include "qos/modules/startup.h"
 #include "qos/modules/channels.h"
 #include "qos/modules/cpus.h"
@@ -39,6 +42,7 @@ constexpr std::uint32_t SSHD_GROUP = programs::GROUP_USERS + 1;
 
 std::uint32_t startup::run()
 {
+	display::set_up();
 	if (cpus::count() > detail::SHARED_AP) {
 		static_cast<void>(cpus::share(detail::SHARED_AP));	// if not: the shell can't start programs
 	}

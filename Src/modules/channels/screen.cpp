@@ -336,6 +336,12 @@ void take(const std::uint32_t screen_cursor)
 	detail::has_screen = true;
 }
 
+Size size()
+{
+	const qos::SpinLock::Hold hold{detail::screen_lock};
+	return {canvas::columns(), canvas::rows()};
+}
+
 bool init()
 {
 	return uptime::in_background(reinterpret_cast<std::uintptr_t>(&detail::draw_waiting), 0);

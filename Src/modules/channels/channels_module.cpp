@@ -147,6 +147,17 @@ channels::Terminal channels::terminal_of(const Channel channel)
 	return terminal ? static_cast<Terminal>(*terminal) : NOT_A_TERMINAL;
 }
 
+bool channels::size(const Channel channel, const std::span<char> out)
+{
+	streams::forget_ended();
+	if (out.size() != sizeof(Size) || !streams::terminal_of(detail::index_of(channel))) {
+		return false;
+	}
+	const auto size = screen::size();
+	memcpy(out.data(), &size, sizeof(size));
+	return true;
+}
+
 bool channels::show(const Terminal terminal)
 {
 	return screen::show(detail::index_of(terminal));
@@ -227,6 +238,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<channels::scroll>("scroll", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::shown>("shown", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::terminal_of>("terminal_of"),
+	qos::module_api::export_function<static_cast<bool (*)(channels::Channel, std::span<char>)>(channels::size)>("size"),
 	qos::module_api::export_function<channels::watch>("watch", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::take_output>("take_output", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::inject>("inject", qos::module_api::MODULES_ONLY),

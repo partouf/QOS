@@ -39,8 +39,18 @@ namespace ftasklist::detail {
 using namespace std::literals;
 
 constexpr std::uint32_t DEFAULT_SECONDS = 2;
-constexpr int COLUMNS = 80;
-constexpr int ROWS = 24;	// the 25th: the cursor's line after the page
+// The terminal's size now, without its last row: the cursor's line after
+// the page
+struct Page {
+	int columns;
+	int rows;
+};
+Page page()
+{
+	channels::Size size{80, 25};
+	static_cast<void>(channels::size(channels::OUT, size));	// a file: those
+	return {static_cast<int>(size.columns), static_cast<int>(size.rows) - 1};
+}
 constexpr std::uint64_t MEGABYTE = 1024 * 1024;
 
 // ---- What runs: the same sources as tasklist ----
@@ -225,7 +235,8 @@ int main()
 	std::string back_to_top = "\f\x1b[?25l";	// the first page: on a cleared terminal, the cursor hidden
 	for (;;) {
 		detail::Sample now;
-		auto screen = ftxui::Screen::Create(ftxui::Dimension::Fixed(detail::COLUMNS), ftxui::Dimension::Fixed(detail::ROWS));
+		const auto page = detail::page();
+		auto screen = ftxui::Screen::Create(ftxui::Dimension::Fixed(page.columns), ftxui::Dimension::Fixed(page.rows));
 		ftxui::Render(screen, detail::page(previous, now));
 		qos::runtime::print("{}{}", back_to_top, detail::as_text(screen));
 		back_to_top = screen.ResetPosition();

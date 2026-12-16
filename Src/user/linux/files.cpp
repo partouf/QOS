@@ -15,6 +15,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/uio.h>
 #include <unistd.h>
@@ -143,6 +144,7 @@ struct Terminal {
 	std::uint8_t characters[19];
 };
 constexpr std::uint32_t TCGETS = 0x5401;
+constexpr std::uint32_t TIOCGWINSZ_OF_LINUX = 0x5413;
 constexpr std::uint32_t LINE_AT_A_TIME_WITH_ECHO = 0x1 | 0x2 | 0x8;	// ISIG, ICANON, ECHO
 
 } // namespace linux_layer::files::detail
@@ -406,8 +408,11 @@ std::int32_t change_directory(const std::uint32_t descriptor)
 
 std::int32_t device_control(const std::uint32_t descriptor, const std::uint32_t request, void *argument)
 {
-	if (request != detail::TCGETS || isatty(static_cast<int>(descriptor)) == 0) {
+	if (isatty(static_cast<int>(descriptor)) == 0 || (request != detail::TCGETS && request != detail::TIOCGWINSZ_OF_LINUX)) {
 		return -ENOTTY;
+	}
+	if (request == detail::TIOCGWINSZ_OF_LINUX) {	// struct winsize is the same
+		return translation::result_of(ioctl(static_cast<int>(descriptor), TIOCGWINSZ, argument));
 	}
 	detail::Terminal terminal{};
 	terminal.local = detail::LINE_AT_A_TIME_WITH_ECHO;

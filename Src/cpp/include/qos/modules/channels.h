@@ -114,6 +114,21 @@ constexpr Terminal NOT_A_TERMINAL = Terminal::NONE;
 // for a file or a channel that doesn't exist
 Terminal terminal_of(Channel channel);
 
+// channels::size(channel, out) -> whether the calling program's channel
+// leads to a terminal; then a Size in out (exactly sizeof(Size) bytes): what
+// fits on the screen now (80 by 25 as VGA text, more in a picture). Call the
+// overload below.
+struct Size {
+	std::uint32_t columns;
+	std::uint32_t rows;
+};
+[[nodiscard]] bool size(Channel channel, std::span<char> out);
+
+[[nodiscard]] inline bool size(const Channel channel, Size &size)
+{
+	return channels::size(channel, std::span<char>{reinterpret_cast<char *>(&size), sizeof(size)});
+}
+
 // channels::attach_terminal(program, channel, terminal) -> whether that
 // program's channel now leads to the terminal: OUT and ERR are written
 // there (terminal 0 also to the serial port), IN reads what is typed while

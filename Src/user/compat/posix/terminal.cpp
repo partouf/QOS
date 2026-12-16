@@ -57,12 +57,20 @@ termios console_settings()
 	return settings;
 }
 
+// The terminal's size now; 80 by 25 if none of the standard streams leads
+// to one
 winsize console_size()
 {
-	winsize size{};
-	size.ws_row = ROWS;
-	size.ws_col = COLUMNS;
-	return size;
+	channels::Size size{COLUMNS, ROWS};
+	for (const auto channel : {channels::OUT, channels::IN, channels::ERR}) {
+		if (channels::size(channel, size)) {
+			break;
+		}
+	}
+	winsize result{};
+	result.ws_row = static_cast<unsigned short>(size.rows);
+	result.ws_col = static_cast<unsigned short>(size.columns);
+	return result;
 }
 
 } // namespace qos::posix::terminal::detail

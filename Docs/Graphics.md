@@ -40,8 +40,10 @@ The machines:
 ## The terminals in a picture: built
 
 Since 2026-12-16 the terminals can be drawn in a picture instead of VGA text:
-on the E-350 160 columns by 48 rows (1280x768), in QEMU any size. On
-request only, the boot is VGA text.
+on the E-350 160 columns by 48 rows (1280x768), in QEMU any size.
+`etc/display.conf` (`Src/display.conf`) says whether from the boot on: the
+module `startup` sets it up before it starts the programs (`display.cpp`);
+without a card that can, it stays VGA text.
 
 - **The card's module gives the picture** (`channels::use_picture`: address,
   size, pitch): `radeon::text_on` in the mode the firmware left
@@ -56,8 +58,10 @@ request only, the boot is VGA text.
   `channels::leave_picture`: the card's module brings VGA text back, where
   the red line appears.
 
-Not there yet: choosing it at boot; telling programs the size (they assume
-80 by 25: `TIOCGWINSZ`, `ftasklist`); more colours; scrolling by the GPU.
+Programs get the size from `channels::size`, or `TIOCGWINSZ` (libposix, and
+`bin/linux` for Linux programs).
+
+Not there yet: telling a program that the size changed; more colours; scrolling by the GPU.
 
 ## The parts
 
