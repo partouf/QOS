@@ -45,3 +45,20 @@ the picture. The E-350's firmware uses the cable as DVI, which has no sound.
 
 On the E-350: `1002:1314`, codec `1002AA01`, HDMI; `1002:4383`, codec
 `10EC0888` (Realtek ALC888), three jacks.
+
+## Which output, and Linux programs
+
+`hdaudio::CHOSEN` is the output programs play on: the jacks, or after
+`hdaudio::choose` another one. `sound hdmi` in `etc/display.conf` switches HDMI
+sound on at boot and chooses it (the module `startup`); without such a card
+the jacks stay chosen.
+
+**`/dev/dsp`** (OSS) for Linux programs is all in `bin/linux` (`sound.cpp`): the
+`SNDCTL_DSP_` calls for rate, format (8 or 16 bits), channels, room and
+delay; `write` waits until all is taken. Other rates are changed to 48 kHz,
+straight lines between the samples, with whole numbers only. `RESET` drops
+nothing: at most a third of a second plays on. There is no `/dev/mixer`.
+
+mplayer (`LinuxGraphics.md`) plays with sound and keeps the picture with it: the
+clip of 854x480 with MP3, three times 8 s, takes 25.2 s on the E-350, 13.6 s
+of it CPU time. fbDOOM's source has no sound left in it.

@@ -2,6 +2,7 @@
 
 #include "qos/modules/bochsvga.h"
 #include "qos/modules/fs.h"
+#include "qos/modules/hdaudio.h"
 #include "qos/modules/radeon.h"
 
 #include <charconv>
@@ -17,6 +18,7 @@ constexpr std::string_view BLANKS = " \t\r";
 
 struct Settings {
 	bool is_picture = false;
+	bool is_sound_hdmi = false;
 	std::uint32_t width = 1280;
 	std::uint32_t height = 768;
 };
@@ -51,12 +53,27 @@ Settings parsed(std::string_view text)
 		const auto name = take_word(line);
 		if (name == "terminals"sv) {
 			settings.is_picture = take_word(line) == "picture"sv;
+		} else if (name == "sound"sv) {
+			settings.is_sound_hdmi = take_word(line) == "hdmi"sv;
 		} else if (name == "size"sv) {
 			take_number(line, settings.width);
 			take_number(line, settings.height);
 		}
 	}
 	return settings;
+}
+
+// Sound with the picture, and that output the chosen one; else, as without
+// such a card, the jacks stay it
+void use_hdmi_sound()
+{
+	hdaudio::Output output;
+	for (std::uint32_t index = 0; hdaudio::output(index, output); ++index) {
+		if (output.kind == hdaudio::Kind::HDMI && radeon::sound_on(0) == static_cast<std::uint32_t>(radeon::Result::DONE)) {
+			static_cast<void>(hdaudio::choose(index));
+			return;
+		}
+	}
 }
 
 } // namespace startup::display::detail
@@ -72,6 +89,9 @@ void set_up()
 		return;
 	}
 	const auto settings = detail::parsed({text, count});
+	if (settings.is_sound_hdmi) {
+		detail::use_hdmi_sound();
+	}
 	if (!settings.is_picture || radeon::text_on(0) == static_cast<std::uint32_t>(radeon::Result::DONE)) {
 		return;
 	}

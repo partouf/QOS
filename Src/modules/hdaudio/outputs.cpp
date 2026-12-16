@@ -40,6 +40,12 @@ constinit qos::SpinLock locks[MOST];	// a place's
 
 qos::SpinLock &lock_of(const Place &place) { return locks[&place - places]; }
 std::uint32_t count;
+std::uint32_t chosen;	// CHOSEN's index (atomically)
+
+std::uint32_t index_of(const std::uint32_t index)
+{
+	return index == CHOSEN ? __atomic_load_n(&chosen, __ATOMIC_RELAXED) : index;
+}
 
 // How far the controller got since the last look: that made silent. Lock held
 void look(Place &place)
@@ -139,6 +145,11 @@ bool init()
 			.add(", codec ").add_hex(place.output.codec).add("\n").view());
 		++detail::count;
 	}
+	for (std::uint32_t i = detail::count; i-- > 0;) {	// the first with jacks, at the end
+		if (detail::places[i].output.kind == Kind::JACKS) {
+			detail::chosen = i;
+		}
+	}
 	return detail::count == 0 || uptime::in_background(reinterpret_cast<std::uintptr_t>(&detail::look_after_all), 0);
 }
 
@@ -151,9 +162,19 @@ bool describe(const std::uint32_t index, Output &output)
 	return true;
 }
 
-std::uint32_t write(const std::uint32_t index, const std::span<const char> samples)
+bool choose(const std::uint32_t index)
+{
+	if (index >= detail::count) {
+		return false;
+	}
+	__atomic_store_n(&detail::chosen, index, __ATOMIC_RELAXED);
+	return true;
+}
+
+std::uint32_t write(const std::uint32_t wanted, const std::span<const char> samples)
 {
 	namespace d = detail;
+	const auto index = d::index_of(wanted);
 	if (index >= d::count) {
 		return FAILED;
 	}
@@ -181,8 +202,9 @@ std::uint32_t write(const std::uint32_t index, const std::span<const char> sampl
 	return bytes;
 }
 
-std::uint32_t waiting(const std::uint32_t index)
+std::uint32_t waiting(const std::uint32_t wanted)
 {
+	const auto index = detail::index_of(wanted);
 	if (index >= detail::count) {
 		return 0;
 	}

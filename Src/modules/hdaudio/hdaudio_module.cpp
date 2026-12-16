@@ -6,6 +6,7 @@
 #include "qos/memory.h"
 #include "qos/abi/module_api.h"
 #include "qos/modules/hdaudio.h"
+#include "qos/modules/programs.h"
 
 #include <cstdint>
 #include <span>
@@ -18,6 +19,11 @@ bool hdaudio::output(const std::uint32_t index, const std::span<char> out)
 	}
 	memcpy(out.data(), &output, sizeof(output));
 	return true;
+}
+
+bool hdaudio::choose(const std::uint32_t index)
+{
+	return outputs::choose(index);
 }
 
 std::uint32_t hdaudio::write(const std::uint32_t index, const std::span<const char> samples)
@@ -39,6 +45,7 @@ std::uint32_t init(const qos::module_api::Environment &)
 
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>)>(hdaudio::output)>("output"),
+	qos::module_api::export_function<hdaudio::choose>("choose", qos::module_api::up_to_group(programs::GROUP_DAEMONS)),
 	qos::module_api::export_function<hdaudio::write>("write"),
 	qos::module_api::export_function<hdaudio::waiting>("waiting"),
 };

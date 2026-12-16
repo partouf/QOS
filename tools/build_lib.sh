@@ -330,7 +330,7 @@ build_module() {
 	radeon) LINK_EXTRA="$imports Output/libpci.so Output/libdebug.so Output/libuptime.so Output/libchannels.so" link_module radeon Src/modules/radeon Src/cpp/common/text_line.cpp ;;
 	usb) LINK_EXTRA="$imports Output/libpci.so Output/libuptime.so Output/libkeyboard.so Output/libdebug.so" \
 		link_module usb Src/modules/usb Src/cpp/common/text_line.cpp ;;
-	startup) LINK_EXTRA="$imports Output/libprograms.so Output/libchannels.so Output/libcpus.so Output/libfs.so Output/libradeon.so Output/libbochsvga.so" link_module startup Src/modules/startup ;;
+	startup) LINK_EXTRA="$imports Output/libprograms.so Output/libchannels.so Output/libcpus.so Output/libfs.so Output/libradeon.so Output/libbochsvga.so Output/libhdaudio.so" link_module startup Src/modules/startup ;;
 	*) echo "error: no module $1 (add it to build_module and MODULES in tools/build_lib.sh)" >&2; exit 1 ;;
 	esac
 }

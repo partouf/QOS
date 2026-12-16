@@ -4,6 +4,7 @@
 #include "framebuffer.h"
 #include "process.h"
 #include "raw_keys.h"
+#include "sound.h"
 #include "translation.h"
 
 #include "qos/modules/display.h"
@@ -236,6 +237,17 @@ std::int32_t open_at(const std::uint32_t directory, const char *path, const std:
 		detail::opened.push_back({descriptor, detail::inode_of(place.c_str()), place, false});
 		return descriptor;
 	}
+	if (place == sound::PATH) {	// only its number is the C library's
+		if (const auto error = sound::start(); error != 0) {
+			return error;
+		}
+		const int descriptor = open("/dev/null", O_RDWR);
+		if (descriptor == -1) {
+			return -translation::linux_error(errno);
+		}
+		detail::opened.push_back({descriptor, detail::inode_of(place.c_str()), place, false});
+		return descriptor;
+	}
 	if ((own_flags & O_DIRECTORY) == 0) {
 		const int descriptor = openat(translation::directory(directory), place.c_str(), own_flags, static_cast<int>(mode));
 		if (descriptor != -1) {
@@ -276,6 +288,9 @@ void prepare_for_copy()
 
 std::int32_t write_to(const std::uint32_t descriptor, const void *from, const std::uint32_t size)
 {
+	if (path_behind(static_cast<int>(descriptor)) == sound::PATH) {
+		return sound::write(from, size);
+	}
 	detail::follow_end(static_cast<int>(descriptor));
 	auto written = write(static_cast<int>(descriptor), from, size);
 	if (is_framebuffer(static_cast<int>(descriptor))) {
@@ -484,6 +499,9 @@ std::int32_t device_control(const std::uint32_t descriptor, const std::uint32_t 
 {
 	if (is_framebuffer(static_cast<int>(descriptor))) {
 		return framebuffer::control(request, argument);
+	}
+	if (path_behind(static_cast<int>(descriptor)) == sound::PATH) {
+		return sound::control(request, argument);
 	}
 	if (isatty(static_cast<int>(descriptor)) == 0) {
 		return -ENOTTY;

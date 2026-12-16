@@ -15,6 +15,7 @@ namespace hdaudio::outputs {
 bool init();
 
 bool describe(std::uint32_t index, Output &output);
+bool choose(std::uint32_t index);
 std::uint32_t write(std::uint32_t index, std::span<const char> samples);	// as hdaudio::write
 std::uint32_t waiting(std::uint32_t index);
 

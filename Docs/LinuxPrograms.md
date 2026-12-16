@@ -39,6 +39,7 @@ keeps those registers.
 | the program (`process.cpp`) | `exit`, `exit_group`, `getpid`, `gettid`, `uname`, `clock_gettime`, `clock_nanosleep` (also the 64-bit ones), `gettimeofday`, `getrandom`, `ugetrlimit`, `getrusage`, the user and group (0) |
 | copies and signals (`children.cpp`) | `fork`, `vfork`, `clone` and `clone3` (not for threads), `waitpid`, `wait4`, `kill`, `tkill`, `tgkill`, `rt_sigaction`, `rt_sigsuspend` |
 | the screen (`framebuffer.cpp`, `raw_keys.cpp`; `LinuxGraphics.md`) | `/dev/fb0`: its `ioctl`s, `write`, `mmap2`; key codes from `/dev/tty` |
+| sound (`sound.cpp`; `Sound.md`) | `/dev/dsp`: its `ioctl`s, `write` |
 | waiting (`waiting.cpp`) | `pselect6`, also the 64-bit one |
 | answered, nothing to do | `set_tid_address`, `set_robust_list` (for threads), `rt_sigprocmask`, `setpgid`, `prctl` (the thread's name), `rseq` (`ENOSYS`: C libraries do without) |
 

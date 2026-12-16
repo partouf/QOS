@@ -41,6 +41,14 @@ static_assert(sizeof(Output) == 12);
 
 constexpr std::uint32_t FAILED = 0xFFFFFFFF;
 
+// Instead of an output's index: the one that was chosen (choose), at first
+// the first with jacks
+constexpr std::uint32_t CHOSEN = 0xFFFFFFFF;
+
+// hdaudio::choose(index) -> whether there is such an output, which is then
+// CHOSEN. Only for modules and programs of groups 0 to 2.
+[[nodiscard]] bool choose(std::uint32_t index);
+
 // hdaudio::write(index, samples) -> how many bytes were taken to be played
 // on that output after what was written before: fewer than given, perhaps
 // 0, if about a third of a second waits already (rest, then write the

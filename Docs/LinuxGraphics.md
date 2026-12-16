@@ -64,7 +64,7 @@ twice, and its terminal really set to every key at once (`TCSETS`). Space
 pauses, the arrows seek, `q` quits:
 
 ```
-linux /data/test/mplayer -really-quiet -vo fbdev -nosound -geometry 50%:50% /data/test/mandel.avi
+linux /data/test/mplayer -really-quiet -vo fbdev -geometry 50%:50% /data/test/mandel.avi
 ```
 
 That clip takes 4.4 s of CPU time on the E-350 (ffmpeg: 5.4 s).
@@ -112,7 +112,7 @@ ffmpeg 7 and later always use threads, so 4.4 to 6 is what fits until
 | Ubuntu's own programs (`fbi`, `mplayer`, `links2`, `mpv`) | shared libraries and position-independent programs, mostly also threads: 5 to 60 packages each | `bin/linux`, large |
 | C | a good part of DRM's `ioctl`s | `bin/linux`, large; only for mpv and SDL2 |
 | D | 256 or more colours per cell (`Ncurses.md`) | `channels` |
-| sound | nothing plays sound yet | |
+| sound | built: `/dev/dsp` (`Sound.md`) | |
 
 ## In order of difficulty
 
