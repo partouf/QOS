@@ -285,10 +285,31 @@ QOS_CALL std::uint64_t read_tsc()
 QOS_CALL void halt()
 {
 	const auto start = read_tsc();
-	asm volatile("sti; hlt; cli" : : : "memory");
 	auto *self = current();
 	if (self != nullptr) {
+		atomic64::store(self->halted_since, start);
+	}
+	asm volatile("sti; hlt; cli" : : : "memory");
+	if (self != nullptr) {
 		atomic64::store(self->halted_cycles, atomic64::load(self->halted_cycles) + (read_tsc() - start));
+		atomic64::store(self->halted_since, std::uint64_t{0});
+	}
+}
+
+QOS_CALL std::uint64_t halted_cycles_now(const std::uint32_t cpu)
+{
+	if (cpu >= used) {
+		return 0;
+	}
+	const auto &core = *cpus[cpu];
+	for (;;) {
+		const auto since = atomic64::load(core.halted_since);
+		const auto halted = atomic64::load(core.halted_cycles);
+		if (atomic64::load(core.halted_since) != since) {
+			continue;	// it woke or halted just then
+		}
+		const auto now = read_tsc();
+		return since != 0 && now > since ? halted + (now - since) : halted;
 	}
 }
 

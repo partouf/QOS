@@ -78,7 +78,7 @@ bool connect_channels(const std::string_view name, const program::Program &progr
 // memory yet) or finished (only the number, name and exit code are left;
 // the entry is reused for a new program when there is no free one, oldest
 // first)
-constexpr std::uint32_t PROGRAMS = 16;
+constexpr std::uint32_t PROGRAMS = 64;
 constexpr std::uint32_t MAX_NAME = 48;
 
 enum class ProgramState : std::uint8_t {
@@ -92,6 +92,9 @@ struct ProgramEntry {
 	program::Program program;
 	char name[MAX_NAME];	// its path, copied: the caller's text may be gone when it ends
 	std::uint32_t name_length;
+	char command[::programs::COMMAND_LENGTH];	// programs::Origin's
+	std::uint32_t command_length;
+	bool is_copy;
 	std::uint32_t cpu;	// where it runs or ran
 	std::uint32_t exit_code;
 	std::uint32_t started;	// order of start (oldest finished entry is reused first)
@@ -230,9 +233,23 @@ ProgramEntry *running_entry(const std::uint32_t number)
 	return nullptr;
 }
 
+// text at the end of entry's command, as far as it fits: printable, for
+// whoever shows it on a terminal
+void add_to_command(ProgramEntry &entry, const std::string_view text)
+{
+	for (const char c : text) {
+		if (entry.command_length == sizeof(entry.command)) {
+			return;
+		}
+		entry.command[entry.command_length++] = c >= ' ' && c <= '~' ? c : '?';
+	}
+}
+
 // Start a program that is ready (in memory, its streams connected) from a
-// place in the list, on core; if it has no room, it is unloaded
-Started start_in(ProgramEntry &entry, cpu::Cpu &core, const std::string_view name, const program::Program &program)
+// place in the list, on core; if it has no room, it is unloaded. original:
+// what it is a copy of (it has no arguments of its own), else nullptr
+Started start_in(ProgramEntry &entry, cpu::Cpu &core, const std::string_view name, const program::Program &program,
+	const std::span<const std::string_view> arguments, const ProgramEntry *original)
 {
 	// a finished entry being reused: nobody reads it while it is filled
 	state_of(entry).store(ProgramState::FREE, std::memory_order_release);
@@ -242,6 +259,17 @@ Started start_in(ProgramEntry &entry, cpu::Cpu &core, const std::string_view nam
 	entry.program.usage = &usage;
 	entry.name_length = name.size() < MAX_NAME ? name.size() : MAX_NAME;
 	memcpy(entry.name, name.data(), entry.name_length);
+	entry.command_length = 0;
+	entry.is_copy = original != nullptr;
+	if (original != nullptr) {
+		add_to_command(entry, {original->command, original->command_length});
+	} else {
+		add_to_command(entry, name);
+		for (const auto argument : arguments) {
+			add_to_command(entry, " "sv);
+			add_to_command(entry, argument);
+		}
+	}
 	entry.cpu = core.number;
 	entry.exit_code = 0;
 	entry.started = ++starts;
@@ -333,7 +361,7 @@ Started load_and_start(cpu::Cpu &core, const std::string_view name, const progra
 		program::unload(program);
 		return failed(run::Result::STREAMS);
 	}
-	return start_in(*entry, core, name, program);
+	return start_in(*entry, core, name, program, arguments, nullptr);
 }
 
 } // namespace qos::programs::run_detail
@@ -434,7 +462,7 @@ QOS_CALL Started start_copy(const program::Program &original, const std::uintptr
 		program::unload(copy);
 		return give_up(run::Result::STREAMS);
 	}
-	const auto started = start_in(*entry, *core, name, copy);
+	const auto started = start_in(*entry, *core, name, copy, {}, original_entry);
 	return started.result == run::Result::STARTED ? started : give_up(started.result);
 }
 
@@ -535,6 +563,35 @@ QOS_CALL run::Status status(const std::uint32_t number, std::uint32_t &exit_code
 		return run::Status::ENDED;
 	}
 	return run::Status::NO_PROGRAM;
+}
+
+QOS_CALL bool origin_of(const std::uint32_t number, ::programs::Origin &origin)
+{
+	for (auto &entry : run_detail::entries) {
+		if (run_detail::state_of(entry).load(std::memory_order_acquire) == run_detail::ProgramState::FREE
+			|| entry.program.number != number) {
+			continue;
+		}
+		origin = ::programs::Origin{};
+		origin.parent = entry.program.parent;
+		origin.is_copy = entry.is_copy ? 1 : 0;
+		const auto length = entry.command_length;	// its program may change it meanwhile: never past the end
+		origin.command_length = length < sizeof(origin.command) ? length : sizeof(origin.command);
+		memcpy(origin.command, entry.command, origin.command_length);
+		return true;
+	}
+	return false;
+}
+
+QOS_CALL void set_command(const std::string_view command)
+{
+	const auto *program = program::current();
+	auto *entry = program != nullptr ? run_detail::running_entry(program->number) : nullptr;
+	if (entry != nullptr) {
+		entry->command_length = 0;
+		run_detail::add_to_command(*entry, command);
+		entry->is_copy = false;
+	}
 }
 
 QOS_CALL bool describe(const std::uint32_t index, ::programs::Info &info)

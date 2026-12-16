@@ -5,7 +5,7 @@
 // with how busy it was over the last interval; then the running programs,
 // the busiest first: number, CPU, CPU % over the interval, CPU time, its
 // own memory, the shared library pages it uses, its stack, its heap,
-// name; then the programs that ended, with their exit codes. Exits with 2
+// command; then the programs that ended, with their exit codes. Exits with 2
 // for bad arguments, 1 without a terminal (its output to a file, as under
 // sbin/sshd: it would never end).
 #include "qos/modules/channels.h"
@@ -89,6 +89,14 @@ std::string bar(const double fraction)
 	return "[" + std::string(filled, '#') + std::string(BAR_WIDTH - filled, '.') + "]";
 }
 
+// Its path and arguments
+std::string command_of(const programs::Info &info)
+{
+	programs::Origin origin{};
+	return std::string{programs::origin(info.number, origin) ? origin.command_view() : info.name_view()}
+		+ (origin.is_copy != 0 ? " (fork)" : "");
+}
+
 // One page, and what it saw into now (previous: the page before, or empty)
 std::string page(const std::uint32_t seconds, const Sample &previous, Sample &now)
 {
@@ -125,11 +133,7 @@ std::string page(const std::uint32_t seconds, const Sample &previous, Sample &no
 		for (const auto &info : all) {
 			running += info.state == programs::INFO_RUNNING && info.cpu == cpu ? 1 : 0;
 		}
-		if (cpu == 0) {
-			text += "CPU 0  kernel\n";	// its idle hlt isn't counted: no percentage
-			continue;
-		}
-		const auto kind = cpus::is_shared(cpu) ? "shared"sv : "own core"sv;
+		const auto kind = cpu == 0 ? "kernel"sv : cpus::is_shared(cpu) ? "shared"sv : "own core"sv;
 		if (has_previous && cpu < previous.halted.size()) {
 			const double busy = 1.0 - static_cast<double>(now.halted[cpu] - previous.halted[cpu]) / interval;
 			text += fmt::format("CPU {}  {:<9}{:6.1f}%  {}  {} program{}\n", cpu, kind, std::clamp(busy, 0.0, 1.0) * 100,
@@ -155,13 +159,13 @@ std::string page(const std::uint32_t seconds, const Sample &previous, Sample &no
 		return a.percent != b.percent ? a.percent > b.percent : a.info.number < b.info.number;
 	});
 	text += fmt::format("\n{:>4} {:>3} {:>6} {:>9} {:>7} {:>6} {:>7} {:>6}  {}\n", "NUM"sv, "CPU"sv, "CPU%"sv, "TIME"sv,
-		"MEM"sv, "SHR"sv, "STACK"sv, "HEAP"sv, "NAME"sv);
+		"MEM"sv, "SHR"sv, "STACK"sv, "HEAP"sv, "COMMAND"sv);
 	for (const auto &row : rows) {
 		const auto percent = row.percent < 0 ? "-"s : fmt::format("{:.1f}", row.percent);
 		text += fmt::format("{:>4} {:>3} {:>6} {:>9} {:>7} {:>6} {:>7} {:>6}  {}\n", row.info.number, row.info.cpu,
 			percent, time_text(row.info.cycles, cycles_per_second), size_text(row.info.memory_bytes),
 			size_text(row.info.shared_bytes), size_text(row.info.stack_bytes), size_text(row.info.heap_bytes),
-			row.info.name_view());
+			command_of(row.info));
 	}
 
 	bool header = false;
@@ -174,7 +178,7 @@ std::string page(const std::uint32_t seconds, const Sample &previous, Sample &no
 			header = true;
 		}
 		text += fmt::format("{:>4} {:>3}  exit {:#x}  {}  {}\n", info.number, info.cpu, info.exit_code,
-			time_text(info.cycles, cycles_per_second), info.name_view());
+			time_text(info.cycles, cycles_per_second), command_of(info));
 	}
 	return text;
 }

@@ -57,6 +57,11 @@ the BSP only halted.
 Module calls (`INT 0x81`) aren't system calls and don't change: a module's
 export runs on the caller's core.
 
+`data/test/bsptest [SECONDS]` shows it: it makes calls of both kinds again and
+again and prints how long one takes and how busy CPU 0 is meanwhile. On the
+E-350 (2026-12-16) one that goes to the boot processor takes 3.2 to 3.6 µs and
+keeps CPU 0 99.8% busy; `PROGRAM` takes 0.6 µs, `CLOCK` 0.8 µs, and CPU 0 sleeps.
+
 ## The new calls
 
 `qos/abi/run.h` (namespace `qos::run`); in programs `qos/runtime/programs.h`:
@@ -91,7 +96,7 @@ enum class Result : std::uint32_t {
 // code -> EAX = a Status: RUNNING, ENDED (exit code written) or NO_PROGRAM.
 // Answers at once: there is no waiting in the kernel. The exit code belongs
 // to the program's entry in QKernel's list and is there as long as the
-// entry is: once the entry is reused for a new program (16 places, the
+// entry is: once the entry is reused for a new program (64 places, the
 // oldest finished first), the number is NO_PROGRAM.
 enum class Status : std::uint32_t { RUNNING, ENDED, NO_PROGRAM };
 ```
@@ -144,6 +149,19 @@ Each marked program ends on its own core, at once in ring 3 (an IPI on
 a signal: exit code `ENDED_BY + 9` (137). So a loop that never calls the
 kernel ends too. `sbin/sshd` uses it to end a command whose client went away,
 or that ran longer than 10 minutes.
+
+## What runs: commands and origins
+
+`programs::info(index)` lists the programs (64 places, `INFO_PLACES`; an
+ended one keeps its place until it is needed), `programs::origin(number)` says
+what one is: its command (path and arguments, at most 128 characters,
+printable), the program that started it, and whether it is a copy that still
+runs the same (`fork`). Both are open to every program, so an argument is no
+place for a password. `programs::set_command` changes the caller's own:
+`bin/linux` does at each `exec`.
+
+`bin/ftasklist` (terminal 8 of the screen, Alt+F8) draws them as a tree, ended
+ones for 10 seconds more with their exit code; `bin/tasklist` as a list.
 
 ## Copies of a program
 

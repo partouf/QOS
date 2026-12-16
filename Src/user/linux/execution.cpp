@@ -6,6 +6,7 @@
 #include "memory.h"
 #include "process.h"
 
+#include "qos/modules/programs.h"
 #include "qos/runtime/print.h"
 #include "qos/runtime/program.h"
 #include "qos/runtime/programs.h"
@@ -164,6 +165,11 @@ std::int32_t run(std::string path, std::vector<std::string> arguments, std::vect
 	}
 	*program = {};	// nothing here is given back later: enter() doesn't return
 	files::set_program(own_path);
+	auto command = "bin/linux " + own_path;	// for programs::origin: bin/ftasklist
+	for (std::size_t i = 1; i < own_arguments.size(); ++i) {
+		command += ' ' + own_arguments[i];
+	}
+	programs::set_command(command);
 	initial_stack::enter(*image, own_path, own_arguments, own_environment);
 }
 

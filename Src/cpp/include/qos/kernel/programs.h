@@ -49,6 +49,10 @@ struct Started {
 // the end)
 QOS_CALL bool describe(std::uint32_t index, ::programs::Info &info);
 
+// programs::origin and programs::set_command (of the running program)
+QOS_CALL bool origin_of(std::uint32_t number, ::programs::Origin &origin);
+QOS_CALL void set_command(std::string_view command);
+
 // Load the program name (a file on the disk) and start it in ring 3 on a free AP,
 // with these arguments (copied onto its stack; the program also gets name)
 // and its standard streams led where redirect says; doesn't wait for it.

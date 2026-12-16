@@ -52,7 +52,8 @@ bool cpus::usage(const std::uint32_t cpu, const std::span<char> out)
 	if (out.size() != sizeof(Usage) || cpu >= qos::cpu::count()) {
 		return false;
 	}
-	const Usage usage{qos::cpu::halted_cycles(cpu), qos::cpu::read_tsc()};
+	const auto halted = qos::cpu::halted_cycles_now(cpu);
+	const Usage usage{halted, qos::cpu::read_tsc()};
 	memcpy(out.data(), &usage, sizeof(usage));
 	return true;
 }

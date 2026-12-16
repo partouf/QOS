@@ -160,7 +160,30 @@ static_assert(sizeof(Info) == 92);
 // numbers); false past the last place, or for a place that holds none
 // (keep going: places are reused). Open to programs. Call the overload below.
 [[nodiscard]] bool info(std::uint32_t index, std::span<char> out);
-constexpr std::uint32_t INFO_PLACES = 16;	// places in the list: index < INFO_PLACES
+constexpr std::uint32_t INFO_PLACES = 64;	// places in the list: index < INFO_PLACES
+
+// programs::origin(program, out) -> what the program with that number is and
+// where it came from, as long as it is in the list (also once it ended):
+// fills an Origin (out exactly sizeof(Origin) bytes); false if it isn't.
+// Open to programs: an argument is no place for a password. Call the
+// overload below.
+constexpr std::uint32_t COMMAND_LENGTH = 128;
+struct Origin {
+	std::uint32_t parent;		// the program that started it, NONE if none did (it may have ended)
+	std::uint32_t is_copy;		// 1: a copy of parent (fork) that still runs the same
+	std::uint32_t command_length;
+	char command[COMMAND_LENGTH];	// its path and arguments with a ' ' between, cut off at the end; printable ASCII
+	constexpr std::string_view command_view() const
+	{
+		return {command, command_length < sizeof(command) ? command_length : sizeof(command)};
+	}
+};
+static_assert(sizeof(Origin) == 140);
+[[nodiscard]] bool origin(std::uint32_t program, std::span<char> out);
+
+// programs::set_command(command): what the calling program runs from now on,
+// for origin: bin/linux, whose program changes with exec
+void set_command(std::string_view command);
 
 constexpr std::uint32_t RUN_ARGUMENT_BYTES = 1024;	// what the overload below packs
 constexpr std::uint32_t RUN_REDIRECT_BYTES = 256;
@@ -201,6 +224,11 @@ inline std::uint32_t run(const IfNoFreeCore if_no_free_core, const std::string_v
 [[nodiscard]] inline bool info(const std::uint32_t index, Info &info)
 {
 	return programs::info(index, std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)});
+}
+
+[[nodiscard]] inline bool origin(const std::uint32_t program, Origin &origin)
+{
+	return programs::origin(program, std::span<char>{reinterpret_cast<char *>(&origin), sizeof(origin)});
 }
 
 } // namespace programs

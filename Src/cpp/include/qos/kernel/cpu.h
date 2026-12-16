@@ -68,6 +68,7 @@ struct Cpu {
 	WorkState work_state;		// APs only
 	bool shared;			// APs only: shared by programs that allow sharing (Docs/Cooperative.md)
 	std::uint64_t halted_cycles;	// TSC cycles spent in halt() (written by the core itself, atomically)
+	std::uint64_t halted_since;	// the TSC when it halted, 0 while it runs (the same)
 	topology::Place place;		// where it sits (siblings, caches, core type): read by the core itself as it starts
 	WorkFunction work;
 	void *work_argument;
@@ -155,6 +156,9 @@ QOS_CALL void halt();
 
 // halted_cycles of core number cpu (0 past the table)
 QOS_CALL std::uint64_t halted_cycles(std::uint32_t cpu);
+
+// The same with the halt it is in now, which may have lasted since the boot
+QOS_CALL std::uint64_t halted_cycles_now(std::uint32_t cpu);
 
 // APs that run (and so can take work)
 QOS_CALL std::uint32_t ap_count();

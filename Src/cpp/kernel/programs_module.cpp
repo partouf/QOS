@@ -23,6 +23,21 @@ bool programs::info(const std::uint32_t index, const std::span<char> out)
 	return true;
 }
 
+bool programs::origin(const std::uint32_t program, const std::span<char> out)
+{
+	Origin found;
+	if (out.size() != sizeof(found) || !qos::programs::origin_of(program, found)) {
+		return false;
+	}
+	memcpy(out.data(), &found, sizeof(found));
+	return true;
+}
+
+void programs::set_command(const std::string_view command)
+{
+	qos::programs::set_command(command);
+}
+
 std::uint32_t programs::group(const std::uint32_t program)
 {
 	return program == NONE ? GROUP_SYSTEM : qos::programs::group_of(program);
@@ -71,6 +86,8 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<programs::parent>("parent", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<programs::family>("family", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>)>(programs::info)>("info"),
+	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>)>(programs::origin)>("origin"),
+	qos::module_api::export_function<programs::set_command>("set_command"),
 	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::uint32_t, std::string_view,
 		std::span<const char>, std::span<const char>, std::uint32_t)>(programs::run)>("run", qos::module_api::MODULES_ONLY),
 };
