@@ -21,8 +21,9 @@ started the card.
 | 2 | reach its memory: a piece of 1MB, written and read back | works on the E-350 (2026-12-16) |
 | 3 | start the copy engine, the ring test (`CAFEDEAD` becomes `DEADBEEF`) | works on the E-350 (2026-12-16) |
 | 4 | fill and copy, with a fence; how fast | works on the E-350 (2026-12-16) |
+| 5 | pictures instead of the text screen, drawn by the GPU | works on the E-350 (2026-12-16) |
 
-Not planned: shaders and 3D (these do need firmware), screen modes
+Not planned: shaders and 3D (these do need firmware), setting screen modes
 (`Docs/Graphics.md`), interrupts, normal memory, use by programs.
 
 At boot only step 1 runs, which just reads. The rest runs when asked through
@@ -37,6 +38,7 @@ an export, so a card that hangs the machine doesn't hang the next boot.
 | `ring.cpp` | commands in a ring: nothing in it is this card's |
 | `copy_packets.h` | the copy engine's commands: write a word, fill, copy, fence |
 | `copy_engine.cpp` | `Session`: the engine on, commands, `finish()`, off again |
+| `screen.cpp` | pictures ("Pictures" below) |
 | `engine_tests.cpp` | `test_engine`, `test_copy`, `measure` |
 
 A `Session` has the engine to itself. It sets the system aperture to the
@@ -58,6 +60,26 @@ Measured on the E-350, in MB/s (`radeon::measure`):
 So what the processor puts into the card's memory itself is the slow part:
 write-combining (`Docs/Graphics.md`) would help there, reading back stays
 slow.
+
+## Pictures
+
+No mode is set. The BIOS leaves the display controller with one, 1280x768
+with 32 bits a pixel, one row after the other (from its logo, probably), sent
+out as 1280x720 at 50 Hz; a bit (`0x330`, bit 0) has the VGA part's text shown
+instead. `screen.cpp` clears that bit and points the controller at a picture
+of its own, and puts both back for the text, which the VGA part goes on
+drawing meanwhile. Without such a mode (another machine, another monitor)
+it says `NO_MODE`: then a mode has to be set first (`Docs/Graphics.md`).
+
+There are two pictures: the GPU draws in the one that isn't shown, `flip`
+shows it from the next frame on. `screen_on`, `fill`, `copy`, `put` (pixels
+from the processor, for text), `flip` and `screen_off` are for trying this out
+through `probed`: groups 0 to 2 only. While pictures are on, nothing that is
+printed shows, an exception's line neither.
+
+Measured with a script in `probed`, each frame a field of 1276x398 pixels and
+five boxes: 37 frames per second. Each `fill` starts and stops the engine and
+clears its ring of 8192 words, uncached: the first thing to improve.
 
 ## The E-350's, as the BIOS left it (read on 2026-12-16)
 

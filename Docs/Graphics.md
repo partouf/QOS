@@ -57,6 +57,7 @@ The machines:
 | **F. A native Radeon driver** | modesetting the Evergreen display engine, through AtomBIOS tables (an interpreter, as Linux's `atom.c`) | yes | no | yes | very large; only worth it for things VBE can't give (native panel timing without the ROM, several outputs) |
 | **G. Plain VGA registers** | mode 12h (640x480x16, planar) or 13h (320x200x256) by programming the VGA registers, no BIOS | yes | yes | yes (the card is VGA-compatible) | small; low resolutions and planar memory; little more than text mode gives |
 | **H. UEFI GOP** | the firmware's framebuffer, only when QOS boots through UEFI | no | with OVMF | for USB sticks (its only USB boot path) | needs a UEFI loader for QOS first: a separate project |
+| **I. The mode the firmware left** | the E-350's display controller still has its logo's, 1280x768x32 (`Radeon.md`, "Pictures"): the module `radeon` shows a picture in it instead of the text, and goes back | between text and that mode | no | yes, works (2026-12-16) | done; only that one mode, and only if the firmware leaves one |
 
 A and B give one mode for the whole run; C, D and E can change it later
 (a program or a key choosing another resolution). A and B can be the

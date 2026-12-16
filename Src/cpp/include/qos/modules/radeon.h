@@ -44,8 +44,10 @@ enum class Result : std::uint32_t {
 	NO_CARD = 1,	// none with that index
 	NOT_MAPPED = 2,	// no room to map its memory
 	WRONG_DATA = 3,	// what was read isn't what was written
-	BUSY = 4,	// the copy engine runs already, or hangs: nothing was done
+	BUSY = 4,	// the copy engine runs already, or hangs; or pictures are on: nothing was done
 	NO_ANSWER = 5,	// the copy engine didn't do it in time (engine says how far it got); switched off
+	NO_MODE = 6,	// the firmware left no mode to show a picture in, or pictures aren't on
+	OUTSIDE = 7,	// not in the picture
 };
 
 // radeon::test_memory(index) -> a Result: 64KB of the card's memory written
@@ -82,6 +84,33 @@ std::uint32_t measure(std::uint32_t index, std::span<char> out);
 {
 	return static_cast<Result>(radeon::measure(index, std::span<char>{reinterpret_cast<char *>(&speeds), sizeof(speeds)}));
 }
+
+// Pictures instead of the text screen, for trying the card out. All for
+// groups 0 to 2 only, all give a Result. Pixels are 0x00RRGGBB, (0, 0) is
+// the top left. There are two pictures: one is shown, the calls
+// below draw in the other until flip. What is printed meanwhile is there again
+// after screen_off.
+struct Screen {
+	std::uint32_t width;
+	std::uint32_t height;
+};
+// radeon::screen_on(index, out) -> both pictures black and one shown, a
+// Screen in out (exactly sizeof(Screen) bytes)
+std::uint32_t screen_on(std::uint32_t index, std::span<char> out);
+// radeon::screen_off(index): the text again
+std::uint32_t screen_off(std::uint32_t index);
+// radeon::fill(index, x, y, width, height, colour): by the GPU
+std::uint32_t fill(std::uint32_t index, std::uint32_t x, std::uint32_t y, std::uint32_t width, std::uint32_t height,
+	std::uint32_t colour);
+// radeon::copy(index, x, y, width, height, to_x, to_y): by the GPU, from the
+// picture that is shown
+std::uint32_t copy(std::uint32_t index, std::uint32_t x, std::uint32_t y, std::uint32_t width, std::uint32_t height,
+	std::uint32_t to_x, std::uint32_t to_y);
+// radeon::put(index, x, y, width, pixels): the caller's pixels, rows of
+// width
+std::uint32_t put(std::uint32_t index, std::uint32_t x, std::uint32_t y, std::uint32_t width, std::span<const char> pixels);
+// radeon::flip(index): the picture drawn in is shown, from the next frame on
+std::uint32_t flip(std::uint32_t index);
 
 // The copy engine's registers, as they are now (what they mean:
 // Src/modules/radeon/registers.h)

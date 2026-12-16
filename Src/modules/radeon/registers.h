@@ -39,6 +39,28 @@ constexpr std::uint32_t SEMAPHORE_FAIL_TIMER = 0xD048;
 constexpr std::uint32_t MODE = 0xD0BC;			// DMA_MODE: 1 on these
 } // namespace copy
 
+// The first display controller: which picture it shows
+namespace display {
+constexpr std::uint32_t VGA_CONTROL = 0x330;		// D1VGA_CONTROL: bit 0 shows what the VGA part draws (text) instead of the picture
+constexpr std::uint32_t VGA_SHOWN = 1u << 0;
+constexpr std::uint32_t PICTURE_ENABLE = 0x6800;	// GRPH_ENABLE
+constexpr std::uint32_t PICTURE_CONTROL = 0x6804;	// GRPH_CONTROL
+constexpr std::uint32_t DEPTH_BITS = 3u << 0;
+constexpr std::uint32_t DEPTH_32 = 2u << 0;
+constexpr std::uint32_t FORMAT_BITS = 7u << 8;		// 0: alpha, red, green, blue, 8 bits each
+constexpr std::uint32_t LAYOUT_BITS = 7u << 20;
+constexpr std::uint32_t LAYOUT_ROWS = 1u << 20;		// one row of pixels after the other
+constexpr std::uint32_t PICTURE_ADDRESS = 0x6810;	// GRPH_PRIMARY_SURFACE_ADDRESS: bits 8-31; the new one counts from the next frame on
+constexpr std::uint32_t PICTURE_ADDRESS_HIGH = 0x681C;
+constexpr std::uint32_t PITCH = 0x6818;			// from one row to the next, in pixels
+constexpr std::uint32_t WIDTH = 0x6834;			// GRPH_X_END, GRPH_Y_END
+constexpr std::uint32_t HEIGHT = 0x6838;
+constexpr std::uint32_t UPDATE = 0x6844;		// GRPH_UPDATE
+constexpr std::uint32_t UPDATE_PENDING = 1u << 2;	// the new address isn't shown yet
+constexpr std::uint32_t CONTROLLER = 0x6E70;		// CRTC_CONTROL
+constexpr std::uint32_t CONTROLLER_ENABLE = 1u << 0;
+} // namespace display
+
 constexpr std::uint32_t NO_DEVICE = 0xFFFFFFFF;		// what a device that isn't there answers
 
 // No member initialiser: the table of cards is zero, in .bss

@@ -15,7 +15,7 @@ namespace radeon::copy_engine::detail {
 
 // In the module's piece of memory, behind what video_memory::test uses
 constexpr std::uint32_t RING = video_memory::TESTED;
-constexpr std::uint32_t RING_WORDS = 1024;
+constexpr std::uint32_t RING_WORDS = 8 * 1024;
 constexpr std::uint32_t FENCE = RING + RING_WORDS * sizeof(std::uint32_t);	// the number of the last thing done
 constexpr std::uint32_t NOWHERE = FENCE + 4096;	// a page for addresses that are none of the card's
 static_assert(NOWHERE + 4096 == video_memory::ENGINE_END);

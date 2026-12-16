@@ -53,6 +53,11 @@ std::uintptr_t piece(const cards::Found &card)
 	return 0;
 }
 
+std::uintptr_t map_below(const cards::Found &card, const std::uint32_t bytes)
+{
+	return memory::map_device(card.memory_bar + detail::offset_of_piece(card) - MEASURED, 0, bytes);
+}
+
 std::uint64_t gpu_address(const cards::Found &card)
 {
 	return card.card.memory_address + detail::offset_of_piece(card);

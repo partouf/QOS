@@ -45,7 +45,7 @@ private:
 	std::uint32_t finished_ = 0;	// the last fence's number
 };
 
-constexpr std::uint32_t MOST_COMMANDS = 64;	// (a fill or copy of more than 4MB counts for each 4MB)
+constexpr std::uint32_t MOST_COMMANDS = 800;	// (a fill or copy of more than 4MB counts for each 4MB)
 
 // Its registers now (changes nothing)
 Engine state(const cards::Found &card);

@@ -1,10 +1,12 @@
 // The ring 0 module radeon (interface qos/modules/radeon.h): the cards are
 // cards.cpp's, their memory video_memory.cpp's, their
-// copy engine copy_engine.cpp's, what tries it engine_tests.cpp's. This file holds the exports
+// copy engine copy_engine.cpp's, what tries it engine_tests.cpp's,
+// pictures screen.cpp's. This file holds the exports
 // and init.
 #include "cards.h"
 #include "copy_engine.h"
 #include "engine_tests.h"
+#include "screen.h"
 #include "video_memory.h"
 
 #include "qos/memory.h"
@@ -50,9 +52,67 @@ std::uint32_t radeon::measure(const std::uint32_t index, const std::span<char> o
 	if (found == nullptr || out.size() != sizeof(speeds)) {
 		return static_cast<std::uint32_t>(Result::NO_CARD);
 	}
+	if (screen::is_on()) {
+		return static_cast<std::uint32_t>(Result::BUSY);	// it would draw over the pictures
+	}
 	const auto result = engine_tests::measure(*found, speeds);
 	memcpy(out.data(), &speeds, sizeof(speeds));
 	return static_cast<std::uint32_t>(result);
+}
+
+namespace radeon::detail {
+
+// do_it(card)'s Result as exports give it, NO_CARD without a card
+template <typename DoIt>
+std::uint32_t with_card(const std::uint32_t index, const DoIt do_it)
+{
+	const auto *found = cards::get(index);
+	return static_cast<std::uint32_t>(found != nullptr ? do_it(*found) : Result::NO_CARD);
+}
+
+} // namespace radeon::detail
+
+std::uint32_t radeon::screen_on(const std::uint32_t index, const std::span<char> out)
+{
+	return detail::with_card(index, [out](const cards::Found &card) {
+		Screen screen{};
+		if (out.size() != sizeof(screen)) {
+			return Result::OUTSIDE;
+		}
+		const auto result = screen::on(card, screen);
+		memcpy(out.data(), &screen, sizeof(screen));
+		return result;
+	});
+}
+
+std::uint32_t radeon::screen_off(const std::uint32_t index)
+{
+	return detail::with_card(index, screen::off);
+}
+
+std::uint32_t radeon::fill(const std::uint32_t index, const std::uint32_t x, const std::uint32_t y, const std::uint32_t width,
+	const std::uint32_t height, const std::uint32_t colour)
+{
+	return detail::with_card(index,
+		[&](const cards::Found &card) { return screen::fill(card, {x, y, width, height}, colour); });
+}
+
+std::uint32_t radeon::copy(const std::uint32_t index, const std::uint32_t x, const std::uint32_t y, const std::uint32_t width,
+	const std::uint32_t height, const std::uint32_t to_x, const std::uint32_t to_y)
+{
+	return detail::with_card(index,
+		[&](const cards::Found &card) { return screen::copy(card, {x, y, width, height}, to_x, to_y); });
+}
+
+std::uint32_t radeon::put(const std::uint32_t index, const std::uint32_t x, const std::uint32_t y, const std::uint32_t width,
+	const std::span<const char> pixels)
+{
+	return detail::with_card(index, [&](const cards::Found &card) { return screen::put(card, x, y, width, pixels); });
+}
+
+std::uint32_t radeon::flip(const std::uint32_t index)
+{
+	return detail::with_card(index, screen::flip);
 }
 
 bool radeon::engine(const std::uint32_t index, const std::span<char> out)
@@ -83,6 +143,12 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<radeon::test_copy>("test_copy", DAEMONS_AND_UP),
 	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::uint32_t, std::span<char>)>(radeon::measure)>(
 		"measure", DAEMONS_AND_UP),
+	qos::module_api::export_function<radeon::screen_on>("screen_on", DAEMONS_AND_UP),
+	qos::module_api::export_function<radeon::screen_off>("screen_off", DAEMONS_AND_UP),
+	qos::module_api::export_function<radeon::fill>("fill", DAEMONS_AND_UP),
+	qos::module_api::export_function<radeon::copy>("copy", DAEMONS_AND_UP),
+	qos::module_api::export_function<radeon::put>("put", DAEMONS_AND_UP),
+	qos::module_api::export_function<radeon::flip>("flip", DAEMONS_AND_UP),
 	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>)>(radeon::engine)>("engine"),
 };
 
