@@ -3,7 +3,7 @@
 //   smb [OPTIONS] ls //SERVER/SHARE[/DIRECTORY]
 //   smb [OPTIONS] get //SERVER/SHARE/FILE [LOCAL]
 //   smb [OPTIONS] put LOCAL //SERVER/SHARE[/FILE]
-// SERVER is [USER@]NAME[:PORT]; LOCAL "-" is the standard output or input;
+// SERVER is [USER@]NAME[:PORT], and smb://SERVER does as well; LOCAL "-" is the standard output or input;
 // without LOCAL get takes the file's name, in the working directory, and
 // put into a share's root keeps it too.
 //   -u USER      who to be (or USER@ in the place); without one, a guest

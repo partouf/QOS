@@ -1,5 +1,5 @@
 #pragma once
-// What a command names on a server: //[USER@]SERVER[:PORT][/SHARE[/PATH]]
+// What a command names on a server: [smb:]//[USER@]SERVER[:PORT][/SHARE[/PATH]]
 
 #include <optional>
 #include <string>

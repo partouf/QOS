@@ -2,11 +2,22 @@
 
 #include <algorithm>
 
+namespace smb::places::detail {
+
+// "smb://server", as macOS and file managers write it
+std::string_view without_scheme(const std::string_view text)
+{
+	constexpr std::string_view SCHEME = "smb:";
+	return text.starts_with(SCHEME) ? text.substr(SCHEME.size()) : text;
+}
+
+} // namespace smb::places::detail
+
 namespace smb {
 
 bool is_place(const std::string_view text)
 {
-	return text.starts_with("//") || text.starts_with("\\\\");
+	return places::detail::without_scheme(text).starts_with("//") || text.starts_with("\\\\");
 }
 
 std::optional<Place> parse_place(const std::string_view text)
@@ -14,7 +25,7 @@ std::optional<Place> parse_place(const std::string_view text)
 	if (!is_place(text)) {
 		return std::nullopt;
 	}
-	std::string plain{text.substr(2)};
+	std::string plain{places::detail::without_scheme(text).substr(2)};
 	std::ranges::replace(plain, '\\', '/');
 	while (plain.ends_with('/')) {
 		plain.pop_back();
