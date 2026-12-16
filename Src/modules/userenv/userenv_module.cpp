@@ -45,6 +45,23 @@ userenv::Group userenv::join(const std::uint32_t parent)
 	return static_cast<Group>(groups::join(program, parent));
 }
 
+bool userenv::offer(const std::span<const char> variables, const std::string_view cwd)
+{
+	groups::forget_ended();
+	const auto program = programs::current();
+	return program != programs::NONE && groups::offer(program, variables, cwd);
+}
+
+bool userenv::is_offered()
+{
+	return groups::is_offered(programs::current());
+}
+
+bool userenv::withdraw()
+{
+	return groups::withdraw(programs::current());
+}
+
 std::uint32_t userenv::get_cwd(const Group group, const std::span<char> buffer)
 {
 	return detail::is_callers(group) ? groups::copy_cwd(detail::index_of(group), buffer) : FAILED;
@@ -74,6 +91,9 @@ namespace userenv::detail {
 
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<userenv::join>("join"),
+	qos::module_api::export_function<userenv::offer>("offer"),
+	qos::module_api::export_function<userenv::is_offered>("is_offered"),
+	qos::module_api::export_function<userenv::withdraw>("withdraw"),
 	qos::module_api::export_function<userenv::get_cwd>("get_cwd"),
 	qos::module_api::export_function<userenv::set_cwd>("set_cwd"),
 	qos::module_api::export_function<userenv::set_var>("set_var"),

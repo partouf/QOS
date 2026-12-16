@@ -142,6 +142,9 @@ bool connect_file(const std::uint32_t program, const std::uint32_t channel, cons
 	if (channel >= COUNT || program == programs::NONE) {
 		return false;
 	}
+	if (path == NULL_DEVICE) {
+		return connect(program, channel, Kind::NOTHING, 0);
+	}
 	const auto end = channel == IN_INDEX ? fs::StreamEnd::READER : fs::StreamEnd::WRITER;
 	const bool is_stream = fs::connect(path, static_cast<std::uint32_t>(end));
 	const auto size = is_stream ? 0 : fs::size(path);

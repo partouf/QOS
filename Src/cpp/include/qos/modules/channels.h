@@ -92,8 +92,11 @@ std::uint32_t read_within(Channel channel, std::span<char> data, std::uint32_t m
 // its end (append) or from its start, over what is there (the size doesn't
 // shrink: fs can't truncate yet); IN reads from its start (append doesn't
 // apply). Or to a stream of the caller's family (fs::STREAMS): IN reads it,
-// OUT and ERR write to it. False if the file doesn't exist, the path is longer than
+// OUT and ERR write to it. Or to NULL_DEVICE, in every program's place (its
+// own mounts don't matter): IN is at its end, what OUT and ERR write goes
+// nowhere. False if the file doesn't exist, the path is longer than
 // 64 characters, or the table is full. Modules only.
+constexpr std::string_view NULL_DEVICE = "dev/null";
 [[nodiscard]] bool connect_file(std::uint32_t program, Channel channel, std::string_view path, bool append);
 
 // The terminals: TERMINALS texts (the last MAX_LINES lines each, as

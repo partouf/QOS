@@ -183,8 +183,45 @@ In QEMU (KVM) a small program's `fork` takes about 0.9 ms, one with 8MB of
 heap 2.7 ms, and it is waited for about 1 ms later. On the E-350 a small program's
 `fork` takes 1.3 ms (2026-12-16).
 
-libposix (`Src/user/compat/posix/fork.cpp`): `fork`, `waitpid`, `wait`,
-`wait3`. Open files come along in the copy's memory, each with a position of
-its own from then on; a pipe is the copy's own, so it can't connect the two.
-No `SIGCHLD`. `data/test/forktest` tests `fork` (the same file runs on Linux
+libposix (`Src/user/compat/posix/fork.cpp`): `fork`. Open files come along
+in the copy's memory, each with a position of its own from then on; a pipe is
+the copy's own, so it can't connect the two (unless an end of it went to a
+program started with `posix_spawn`, below). `data/test/forktest` tests `fork` (the same file runs on Linux
 and with `bin/linux`), `data/test/copytest` the limits and what is QOS's own.
+
+Waiting (`children.cpp`): `waitpid`, `wait` and `wait3` ask `STATUS`, for the
+programs started with `fork` and with `posix_spawn`. No `SIGCHLD`.
+
+## `posix_spawn`
+
+libposix's `posix_spawn` and `posix_spawnp` (`Src/user/compat/posix/spawn.cpp`)
+are `RUN`, on a shared core if one will take it. The file actions (`addopen`,
+`adddup2`, `addclose`, `addchdir`) are worked out in the caller first, then
+each standard stream of the new program is one of these:
+
+| Stream | How |
+|---|---|
+| the caller's, at the same number or the same terminal | `RUN`'s default |
+| a file, from its start; output also at its end | its path (`APPEND`) |
+| `/dev/null`, or a closed descriptor | `channels::NULL_DEVICE` |
+| a pipe's end | the pipe becomes a stream of `fs` (`Docs/FsLayers.md`), with what was in it (`pipes.cpp`: `share`) |
+
+- **Pipes:** the caller keeps reading and writing its own ends as before, now
+  through `fs`, and waits (or `EAGAIN` with `O_NONBLOCK`); `poll` works on
+  them. The end of the file and `SIGPIPE` come as on Linux, once the last end
+  on the other side is closed or its program ended. At most 8 shared pipes in
+  the whole system (`fs::MOST_STREAMS`), then `EAGAIN`.
+- **Environment and working directory:** the new program's own, as POSIX has
+  it: the `envp` given, the caller's directory or `addchdir`'s, in an
+  environment group made for it (`userenv::offer`). What it changes doesn't
+  reach the caller, unlike after `RUN` alone.
+- **Refused with `ENOTSUP`,** before anything starts: a file action that
+  leaves a descriptor from 3 on; files in `/tmp` (each program has its own);
+  one file for both `stdout` and `stderr` (`RUN` gives each a position of its
+  own: they would write over each other; a pipe for both works); the caller's
+  `stdout` as `stderr` if they lead to different places and it is no terminal;
+  other devices and sockets; another process group, scheduling.
+- **Different without an error:** descriptors from 3 on that are just open
+  don't go along; `argv[0]` is always the path.
+
+`data/test/spawntest` tests it (the same file on Linux).

@@ -36,7 +36,8 @@ enum class Type : std::uint32_t {
 			// null, zero, urandom); offsets don't matter; size 0,
 			// fs::size gives NO_SIZE. Only in layers
 	STREAM = 5,	// under STREAMS: bytes on their way from a writer to a
-			// reader (below); fs::size gives NO_SIZE
+			// reader (below); fs::size gives NO_SIZE, fs::status
+			// the bytes in it now
 };
 
 constexpr std::uint32_t NO_SIZE = 0xFFFFFFFF;

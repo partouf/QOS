@@ -293,6 +293,12 @@ constinit const descriptors::Operations FILE_OPERATIONS{
 	.is_terminal = nullptr,
 };
 
+Place place_of(const descriptors::OpenFile number)
+{
+	const auto &file = detail::file_of(number);
+	return {file.path_view(), file.position, file.append, file.is_device};
+}
+
 } // namespace qos::posix::files
 
 int open(const char *path, const int flags, ...)

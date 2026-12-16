@@ -43,12 +43,29 @@ constexpr std::uint32_t MAX_CWD = 1023;
 constexpr std::uint32_t MAX_VARIABLES = 256;
 
 // userenv::join(parent) -> the group the calling program is in from now
-// on: parent's, if parent is the program that started it and is in one;
+// on: the one parent offers (below), else parent's, if parent is the
+// program that started it and is in one;
 // else a new group of its own. The
 // group it is in already if it joined before; NONE if parent isn't its
 // starter (nor NONE) or memory runs out. A new group starts in "/" with
 // PATH=/bin, HOME=/ and SHELL=/bin/sh.
 Group join(std::uint32_t parent);
+
+// For starting one program with variables of its own (posix_spawn): the
+// caller offers a group, starts the program (RUN), and waits until that has
+// taken it, which it does first thing (is_offered), before it offers
+// another.
+// userenv::offer(variables, cwd) -> whether the next program of the
+// caller's that joins gets a new group instead of the caller's, with just
+// these variables ("key=value\0" one after the other; of two with one key
+// the last) and that working directory (empty: the caller's now). It takes
+// the place of an earlier offer. False: a limit, or variables not of that
+// form.
+// userenv::is_offered() -> whether the caller's offer is still there.
+// userenv::withdraw() takes it back: whether it was still there.
+bool offer(std::span<const char> variables, std::string_view cwd);
+bool is_offered();
+bool withdraw();
 
 // userenv::get_cwd(group, buffer) -> the length of the group's working
 // directory, as much of it as fits copied into buffer (no '\0'); FAILED

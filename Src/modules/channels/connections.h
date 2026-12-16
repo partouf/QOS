@@ -22,6 +22,7 @@ enum class Kind : std::uint8_t {
 	CONSOLE,	// connect_console: OUT and ERR to terminal 0, IN nothing
 	TERMINAL,	// attach_terminal: to the terminal, IN from the keyboard
 	FILE,
+	NOTHING,	// connect_file with NULL_DEVICE: reads give the end, writes go nowhere
 };
 
 struct Connection {
@@ -60,7 +61,7 @@ bool connect(std::uint32_t program, std::uint32_t channel, Kind kind, std::uint3
 
 // program's channel to the file path (it must exist): OUT and ERR at its
 // end with append, IN from its start; or to a stream of the caller's family
-// (fs::STREAMS): OUT and ERR as a writer, IN as a reader
+// (fs::STREAMS): OUT and ERR as a writer, IN as a reader; or to NULL_DEVICE
 bool connect_file(std::uint32_t program, std::uint32_t channel, std::string_view path, bool append);
 
 // program's channels lead where from's do (each that has a connection: the

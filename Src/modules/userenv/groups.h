@@ -20,10 +20,16 @@ bool init();
 // empty away; each call below does this first
 void forget_ended();
 
-// program into the group of parent (NONE: none) if parent is in one, else
+// program into the group parent offers, else the one parent (NONE: none) is in, else
 // into a new group; the group, or NONE if memory runs out. The group
 // program is in already if it is in one.
 std::uint32_t join(std::uint32_t program, std::uint32_t parent);
+
+// What the next program joining with this parent gets (userenv::offer);
+// false if variables or cwd aren't valid
+bool offer(std::uint32_t parent, std::span<const char> variables, std::string_view cwd);
+bool is_offered(std::uint32_t parent);
+bool withdraw(std::uint32_t parent);
 
 // Whether program is in group
 bool is_member(std::uint32_t program, std::uint32_t group);

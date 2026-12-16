@@ -36,6 +36,7 @@ struct Member {
 
 struct State {
 	std::vector<Group> groups;
+	std::vector<Group> offers;	// without a number yet, each for the next program its owner starts; one per owner
 	std::vector<Member> members;
 	std::uint32_t last_group = NONE;
 };
@@ -64,6 +65,7 @@ std::uint32_t group_of_held(const std::uint32_t program)
 // it; the caller holds lock
 void leave_held(const std::uint32_t program)
 {
+	std::erase_if(state->offers, [program](const Group &offer) { return offer.owner == program; });
 	const auto group = group_of_held(program);
 	if (group == NONE) {
 		return;
@@ -114,6 +116,16 @@ std::uint32_t join(const std::uint32_t program, const std::uint32_t parent)
 	if (const auto group = detail::group_of_held(program); group != NONE) {
 		return group;
 	}
+	const auto offer = std::ranges::find(detail::state->offers, parent, &detail::Group::owner);
+	if (parent != programs::NONE && offer != detail::state->offers.end()) {
+		offer->number = ++detail::state->last_group;
+		offer->owner = program;
+		const auto number = offer->number;
+		detail::state->groups.push_back(std::move(*offer));
+		detail::state->offers.erase(offer);
+		detail::state->members.push_back(detail::Member{program, number});
+		return number;
+	}
 	auto group = parent == programs::NONE ? NONE : detail::group_of_held(parent);
 	if (group == NONE) {
 		group = ++detail::state->last_group;
@@ -124,6 +136,50 @@ std::uint32_t join(const std::uint32_t program, const std::uint32_t parent)
 	}
 	detail::state->members.push_back(detail::Member{program, group});
 	return group;
+}
+
+bool offer(const std::uint32_t parent, const std::span<const char> variables, const std::string_view cwd)
+{
+	if (cwd.size() > MAX_CWD || !detail::has_no_nul(cwd)) {
+		return false;
+	}
+	detail::Group made{NONE, parent, std::string{cwd.empty() ? detail::INITIAL_CWD : cwd}, {}};
+	std::string_view rest{variables.data(), variables.size()};
+	while (!rest.empty()) {
+		const auto end = rest.find('\0');
+		const auto entry = rest.substr(0, end);
+		const auto equals = entry.find('=');
+		if (end == std::string_view::npos || equals == std::string_view::npos) {
+			return false;
+		}
+		const auto key = entry.substr(0, equals);
+		const auto value = entry.substr(equals + 1);
+		if (!detail::is_valid_key(key) || value.size() > MAX_VALUE
+			|| (made.variables.size() == MAX_VARIABLES && !made.variables.contains(key))) {
+			return false;
+		}
+		made.variables.insert_or_assign(std::string{key}, std::string{value});
+		rest.remove_prefix(end + 1);
+	}
+	withdraw(parent);
+	const qos::SpinLock::Hold hold{detail::lock};
+	if (const auto *own = detail::find_held(detail::group_of_held(parent)); cwd.empty() && own != nullptr) {
+		made.cwd = own->cwd;
+	}
+	detail::state->offers.push_back(std::move(made));
+	return true;
+}
+
+bool is_offered(const std::uint32_t parent)
+{
+	const qos::SpinLock::Hold hold{detail::lock};
+	return std::ranges::contains(detail::state->offers, parent, &detail::Group::owner);
+}
+
+bool withdraw(const std::uint32_t parent)
+{
+	const qos::SpinLock::Hold hold{detail::lock};
+	return std::erase_if(detail::state->offers, [parent](const detail::Group &offer) { return offer.owner == parent; }) != 0;
 }
 
 bool is_member(const std::uint32_t program, const std::uint32_t group)

@@ -78,6 +78,9 @@ std::uint32_t write(const std::uint32_t channel, const std::span<const char> dat
 		return 0;
 	}
 	auto *connection = connections::find(programs::current(), channel);
+	if (connection != nullptr && connection->kind == connections::Kind::NOTHING) {
+		return channel == connections::IN_INDEX ? 0 : data.size();
+	}
 	if (connection == nullptr || connection->kind != connections::Kind::FILE) {
 		if (channel == connections::IN_INDEX) {
 			return 0;

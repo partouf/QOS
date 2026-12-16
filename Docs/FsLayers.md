@@ -178,8 +178,12 @@ bytes, offsets don't matter. `data/test/streamtest` tests it.
   are started (`bin/sh` does); it stays until its last end is given back.
   If the maker ends, that counts as removed.
 
-Not there: opening one by path in libposix (`ENXIO`: only as a standard
-stream), so also not the pipes of Linux programs (`Docs/LinuxPrograms.md`).
+libposix's `pipe` becomes one when an end goes to a program started with
+`posix_spawn` (`Docs/StartingPrograms.md`); `fs::status` gives how much is in
+one, for its `poll`.
+
+Not there: opening one by path in libposix (`ENXIO`), and the pipes of Linux
+programs (`Docs/LinuxPrograms.md`).
 `channels` learns of ended programs at the next call to any of its exports:
 until then an ended program's end is still counted.
 

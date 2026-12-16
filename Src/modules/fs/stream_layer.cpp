@@ -111,10 +111,11 @@ public:
 			return true;
 		}
 		const qos::SpinLock::Hold hold{lock};
-		if (find_for(program, path) == nullptr) {
+		const auto *const stream = find_for(program, path);
+		if (stream == nullptr) {
 			return false;
 		}
-		entry = layers::entry_named(path, Type::STREAM, 0);
+		entry = layers::entry_named(path, Type::STREAM, stream->used);
 		return true;
 	}
 
