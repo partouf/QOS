@@ -148,13 +148,20 @@ void paint(const char c, const std::uint32_t lines_per_screen)
 	}
 }
 
+// The cells text at the start of a line takes
+std::uint32_t width_of(const std::string_view text)
+{
+	std::uint32_t width = 0;
+	for (const char c : text) {
+		width = c == '\t' ? (width / TAB_WIDTH + 1) * TAB_WIDTH : width + 1;
+	}
+	return width;
+}
+
 // The rows a line takes on the screen
 std::uint32_t rows_of(const std::string &line)
 {
-	std::uint32_t width = 0;
-	for (const char c : line) {
-		width = c == '\t' ? (width / TAB_WIDTH + 1) * TAB_WIDTH : width + 1;
-	}
+	const auto width = width_of(line);
 	return width == 0 ? 1 : (width + columns - 1) / columns;
 }
 
@@ -177,16 +184,24 @@ void redraw(const terminals::Terminal &terminal)
 	if (first == end && end > 0) {
 		first = end - 1;	// one line longer than the screen: its end
 	}
+	const auto cursor_line = terminal.lines.size() - 1 - terminal.cursor_line_back;
+	std::uint32_t terminals_cursor = 0;	// where the terminal's is: not always at the end
 	for (std::size_t i = first; i < end; ++i) {
-		for (const char c : terminal.lines[i]) {
+		const std::string_view line{terminal.lines[i]};
+		for (const char c : line) {
 			paint(c, lines_per_screen);
+		}
+		if (i == cursor_line) {
+			const auto column = terminal.cursor_column;
+			terminals_cursor = column == line.size() ? cursor
+				: column < line.size() ? line_start + width_of(line.substr(0, column)) : cursor + (column - line.size());
 		}
 		if (i + 1 < end) {
 			paint('\n', lines_per_screen);
 		}
 	}
 	// while scrolled back, or hidden (CSI ?25 l), the cursor is off the screen
-	show_cells(terminal.scrolled_back == 0 && terminal.is_cursor_shown ? cursor : lines_per_screen * columns, lines_per_screen);
+	show_cells(terminal.scrolled_back == 0 && terminal.is_cursor_shown ? terminals_cursor : lines_per_screen * columns, lines_per_screen);
 }
 
 // The boot processor's loop: what waits to be drawn, a part at a time, so

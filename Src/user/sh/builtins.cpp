@@ -65,6 +65,17 @@ Result cd(const std::span<const std::string_view> arguments)
 	return done(status::SUCCESS);
 }
 
+// clear: the terminal's screen empty, the cursor at its top
+Result clear(const std::span<const std::string_view> arguments)
+{
+	if (!arguments.empty()) {
+		qos::runtime::println(qos::runtime::stream::err(), "sh: clear: no arguments");
+		return done(status::USAGE);
+	}
+	qos::runtime::print("\x1B[2J\x1B[H");
+	return done(status::SUCCESS);
+}
+
 // command -v NAME...: for each, what the shell would run: a builtin's
 // name, a program's path ("/bin/ls"); nothing for one it wouldn't find.
 // Status 0 if it found every one, else 1.
@@ -215,6 +226,7 @@ Result help(std::span<const std::string_view> arguments);
 
 constexpr std::array BUILTINS{
 	Builtin{"cd", cd, "cd [DIRECTORY]: change the working directory ($HOME, or /, without one)"},
+	Builtin{"clear", clear, "clear: empty the screen"},
 	Builtin{"command", command, "command -v NAME...: what the shell would run for each name"},
 	Builtin{"exit", exit, "exit [N]: end the shell with N (without it, $?)"},
 	Builtin{"false", fail, "false: nothing, status 1"},

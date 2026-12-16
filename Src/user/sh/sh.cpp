@@ -1,12 +1,12 @@
 // sh: a minimal shell. Reads a line at a time from its standard input
-// (sh::terminal::Input: after the prompt "$ " and edited here from a
+// (sh::terminal::Input: after the prompt, "/data $ " in /data, and edited here from a
 // terminal, plain lines without a prompt from a file). A line is a list
 // of commands separated by ';', "&&" (the next only if the last one
 // succeeded) and "||" (only if it failed) (sh::words::split_list); each
 // is split into words when its turn comes, replacing $NAME with the
 // variable's value (sh::variables: ? the last status, PWD the working
 // directory, the others the environment's), and carried out
-// (sh::commands): a builtin (sh::builtins: cd, command -v, exit, false,
+// (sh::commands): a builtin (sh::builtins: cd, clear, command -v, exit, false,
 // help, hostname, id, pwd, true, uname, uptime, which), or else a program's name, looked for in $PATH
 // ("ls"), or path ("./ls" in /bin, "/bin/ls": taken from the working
 // directory) and its arguments, run on a shared core while the shell
@@ -20,6 +20,7 @@
 #include "history.h"
 #include "status.h"
 #include "terminal.h"
+#include "variables.h"
 #include "words.h"
 
 #include "qos/runtime/print.h"
@@ -47,7 +48,7 @@ int main()
 	std::uint32_t exit_code = sh::status::SUCCESS;
 	for (;;) {
 		if (input.is_terminal()) {	// from a file (a script, sshd's commands): no prompt, as POSIX shells
-			sh::terminal::show("$ "sv);
+			sh::terminal::show(sh::variables::lookup("PWD").value_or("") + " $ ");
 		}
 		if (!input.next_line(line, history)) {
 			exit_code = sh::status::last();
