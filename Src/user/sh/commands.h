@@ -25,7 +25,8 @@ builtins::Result execute(std::span<const std::string> words);
 // sh::variables) only when its turn comes, so it sees what the ones before
 // it did; after "&&" only if the last status ($?) is 0, after "||" only if
 // it isn't. Each may be a pipeline ("a | b", programs at the same time,
-// the last one's status) and have its streams redirected ("> FILE"); one
+// the last one's status), have its streams redirected ("> FILE") and be
+// timed ("time a | b": sh::timing); one
 // that can't be taken apart gets status USAGE.
 // The exit code if the builtin exit ended the shell, else nullopt.
 std::optional<std::uint32_t> execute_list(std::span<const words::ListedCommand> commands);

@@ -1,5 +1,6 @@
 #include "programs.h"
 #include "status.h"
+#include "timing.h"
 
 #include "qos/modules/fs.h"
 #include "qos/runtime/print.h"
@@ -19,7 +20,13 @@
 
 namespace sh::programs::detail {
 
-constexpr std::uint32_t REST_MICROSECONDS = 10000;	// between two looks at the program
+// Between two looks at the programs, in microseconds
+std::uint32_t rest_time()
+{
+	constexpr std::uint32_t USUAL = 10000;
+	constexpr std::uint32_t TIMING = 500;	// what is added to the time
+	return timing::is_timing() ? TIMING : USUAL;
+}
 
 // path from the working directory as QOS runs it (from the root, without a
 // leading '/'); nullopt (errno set) if there is no such file
@@ -148,12 +155,15 @@ void wait_for(std::vector<Started> &programs)
 			const auto now = qos::runtime::status(one.program);
 			one.has_ended = now.status != qos::run::Status::RUNNING;
 			one.exit_code = now.exit_code;
+			if (one.has_ended) {
+				timing::count(one.program);
+			}
 			all = all && one.has_ended;
 		}
 		if (all) {
 			return;
 		}
-		qos::runtime::rest(REST_MICROSECONDS);
+		qos::runtime::rest(rest_time());
 	}
 }
 
@@ -202,9 +212,10 @@ std::uint32_t run(const std::string_view path, const std::span<const std::string
 	status::started(*started);
 	auto now = qos::runtime::status(*started);
 	while (now.status == qos::run::Status::RUNNING) {
-		qos::runtime::rest(detail::REST_MICROSECONDS);
+		qos::runtime::rest(detail::rest_time());
 		now = qos::runtime::status(*started);
 	}
+	timing::count(*started);
 	if (now.status == qos::run::Status::ENDED) {
 		status::ended(now.exit_code);
 		if (now.exit_code != 0) {

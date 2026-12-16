@@ -179,7 +179,8 @@ Checked before anything is copied (`qos/abi/limits.h`):
   `NO_MEMORY`, as when there aren't that many free frames.
 
 In QEMU (KVM) a small program's `fork` takes about 0.9 ms, one with 8MB of
-heap 2.7 ms, and it is waited for about 1 ms later.
+heap 2.7 ms, and it is waited for about 1 ms later. On the E-350 a small program's
+`fork` takes 1.3 ms (2026-12-16).
 
 libposix (`Src/user/compat/posix/fork.cpp`): `fork`, `waitpid`, `wait`,
 `wait3`. Open files come along in the copy's memory, each with a position of

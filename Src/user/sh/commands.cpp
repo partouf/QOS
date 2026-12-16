@@ -1,6 +1,7 @@
 #include "commands.h"
 #include "programs.h"
 #include "status.h"
+#include "timing.h"
 #include "variables.h"
 
 #include "qos/runtime/print.h"
@@ -12,6 +13,17 @@
 #include <vector>
 
 namespace sh::commands::detail {
+
+// Whether a pipeline starts with the word time, which is taken off
+bool take_time(std::string_view &text)
+{
+	constexpr std::string_view TIME = "time";
+	if (!text.starts_with(TIME) || (text.size() > TIME.size() && text[TIME.size()] != ' ' && text[TIME.size()] != '\t')) {
+		return false;
+	}
+	text = words::trimmed(text.substr(TIME.size()));
+	return true;
+}
 
 bool split(const std::string_view text, std::vector<words::Command> &pipeline, std::string &error)
 {
@@ -90,17 +102,31 @@ std::optional<std::uint32_t> execute_list(const std::span<const words::ListedCom
 			|| (command.connector == words::Connector::IF_FAILED && last == status::SUCCESS)) {
 			continue;
 		}
+		auto text = command.text;
+		const bool is_timed = detail::take_time(text);
 		std::vector<words::Command> pipeline;
-		if (!detail::split(command.text, pipeline, error)) {
+		if (is_timed && text.empty()) {
+			qos::runtime::println(qos::runtime::stream::err(), "sh: time: a command is missing");
+			status::set(status::USAGE);
+			continue;
+		}
+		if (!detail::split(text, pipeline, error)) {
 			qos::runtime::println(qos::runtime::stream::err(), "sh: {}: {}", error, command.text);
 			status::set(status::USAGE);
 			continue;
 		}
+		if (is_timed) {
+			timing::start();
+		}
+		builtins::Result result{builtins::Outcome::CONTINUE, status::SUCCESS};
 		if (pipeline.size() > 1 || pipeline.front().is_redirected()) {
 			detail::run(pipeline);
-			continue;
+		} else {
+			result = execute(pipeline.front().words);
 		}
-		const auto result = execute(pipeline.front().words);
+		if (is_timed) {
+			timing::report();
+		}
 		if (result.outcome == builtins::Outcome::EXIT) {
 			return result.status;
 		}
