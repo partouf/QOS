@@ -23,10 +23,11 @@ program -> write /dev/fb0 -> fs (device "fb0") -> display -> channels -> the car
 - **`mmap` of it** (way B) gives memory of the program's own, and nobody tells
   when a picture is done. So `bin/linux` looks at the system calls
   (`framebuffer::look`): what is in that memory goes to the screen when the
-  program rests (`nanosleep`) or asks for the screen's size (ffmpeg does
-  before each picture), and at other calls if 50 ms went by. All of it is
-  copied each time. A program that draws and makes no system call isn't
-  shown; pages shared with the module would do that too, but need QKernel.
+  program rests (`nanosleep`, `pselect6`) or asks for the screen's size
+  (ffmpeg does before each picture), and at other calls if 50 ms went by. All
+  of it is copied each time. A program that draws and makes no system call
+  isn't shown; pages shared with the module would do that too, but need
+  QKernel.
 - **Keys** (`raw_keys.cpp`): `/dev/tty`, and the console's "medium raw" mode
   (`KDSKBMODE`): Linux's key codes for press and release, from QOS's keyboard
   events. What was typed is dropped at the end, else the shell gets it.
@@ -128,5 +129,6 @@ ffmpeg 7 and later always use threads, so 4.4 to 6 is what fits until
 
 ## Open questions
 
-- Whether `/dev/fb0` is only `bin/linux`'s, or also for QOS programs through
-  libposix (ported programs would profit the same way).
+- QOS programs can open and write `/dev/fb0` through libposix; whether
+  libposix gets its `ioctl`s and `mmap` too (ported programs would profit the
+  same way).

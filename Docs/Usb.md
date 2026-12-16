@@ -14,13 +14,13 @@ port 4) and its keyboard (046d:c228, low speed, hub port 1, through the
 hub's TT) enumerate, typing works. Not yet: hot-plug (port changes are only logged), USB 3
 hubs, OHCI/EHCI, MSI, bulk transfers (the LCD).
 
-## How the keyboard works now
+## How the keyboard worked before the module `usb`
 
 QKernel's `qos::keyboard` (`Src/cpp/kernel/keyboard.cpp`, `Docs/Kernel.md`)
-reads PS/2 set 1 codes from port `0x60` on IRQ 1. On the E-350 the keyboard
-is a USB keyboard, and that still works only because the BIOS emulates an
-8042: its USB driver runs in SMM, owns the controllers and traps ports
-`0x60`/`0x64` (and raises IRQ 1). Limits:
+reads PS/2 set 1 codes from port `0x60` on IRQ 1. On the E-350 the keyboard is
+a USB keyboard, and that worked only because the BIOS emulates an 8042: its
+USB driver runs in SMM, owns the controllers and traps ports `0x60`/`0x64`
+(and raises IRQ 1). Limits:
 
 - It depends on the firmware. A UEFI-only machine without CSM, or a BIOS
   without "USB legacy support", gives no keyboard.
@@ -63,11 +63,12 @@ xHCI the controller does that: the driver only fills in the TT hub's slot
 and port in the device's slot context. The LCD (046d:c229) isn't in this
 dmesg at all; see part 2.
 
-Under QOS too, the G19 is plugged into the front panel's USB 3 port, which
-is the ASM1042's. So the BIOS's 8042 emulation that QOS uses today covers
-this add-on xHCI, not only the SB800's controllers, and handing the ASM1042
-over to QOS ends the emulated keyboard. The SB800's OHCIs would keep theirs.
-Read through `probed` (2026-12-09, scripts in `Output/ports/usb/`):
+Under QOS too, the G19 is plugged into the front panel's USB 3 port, which is
+the ASM1042's. So the BIOS's 8042 emulation that QOS used before the module
+`usb` covered this add-on xHCI, not only the SB800's controllers, and handing
+the ASM1042 over to QOS ends the emulated keyboard. The SB800's OHCIs would
+keep theirs. Read through `probed` (2026-12-09, scripts in
+`Output/ports/usb/`):
 
 | What | Value |
 |---|---|
@@ -113,13 +114,13 @@ its own DCBAA after the handoff.
    "rollover", ignore the report). Comparing each report with the previous
    one gives the downs and ups. Modifier bit *n* is usage `0xE0 + n`. No
    report descriptor parsing is needed in boot protocol.
-6. **Into the keyboard topic**: a QKernel export (`MODULES_ONLY`), for
-   example `keyboard::key_changed(logical, released)`, around the existing
-   `detail::key_changed`, so the characters, modifiers and terminal key
-   stay in one place. **Repeat**: USB keyboards don't repeat (the host
-   does), so `REPEAT` needs a software typematic: a timer that re-publishes
-   the last held key after ~500 ms, then every ~33 ms. PS/2 gets this from
-   the keyboard.
+6. **Into the keyboard topic**: a QKernel export (`MODULES_ONLY`), built:
+   `keyboard::key_changed(logical, released)`, around the existing
+   `detail::key_changed`, so the characters, modifiers and terminal key stay
+   in one place. **Repeat**: USB keyboards don't repeat (the host does), so
+   `REPEAT` needs a software typematic: a timer that re-publishes the last
+   held key after ~500 ms, then every ~33 ms. PS/2 gets this from the
+   keyboard.
 
 ### Which host controller first
 
@@ -170,10 +171,10 @@ controller polls the keyboard itself (interrupt endpoints every
 `bInterval`, ~8-10 ms); the driver only has to look at the event ring or
 TD done queue now and then. Options:
 
-- **Polled from the BSP's timer tick**: a new QKernel mechanism letting a
-  module register a function called at 100 Hz (interrupts off, so short).
-  Key latency up to 10 ms, no MSI work. It also gives the software repeat
-  its clock.
+- **Polled from the BSP's timer tick**: chosen, `uptime::every_tick`: a module
+  registers a function called at 100 Hz (interrupts off, so short). Key
+  latency up to 10 ms, no MSI work. It also gives the software repeat its
+  clock.
 - **Polled by a program or loop on an AP**, like `netstack`'s `step()`:
   no kernel change, but it spends an AP or a share of one, and nothing
   else gets keys while that program isn't running.
@@ -193,10 +194,10 @@ the controller's page size. Physical addresses are 32-bit in QOS, so the
 
 ### Testing
 
-- QEMU: `-device qemu-xhci -device usb-kbd` (full speed, root port),
-  `-device usb-hub,bus=...` with `usb-kbd` behind it (the hub path), and
-  `-device pci-ohci -device usb-kbd,bus=...` for OHCI. A `run.sh --usb`
-  option could hold these. `-trace usb_xhci*` shows what the controller
+- QEMU: `-device qemu-xhci -device usb-kbd` (full speed, root port), `-device
+  usb-hub,bus=...` with `usb-kbd` behind it (the hub path), and `-device
+  pci-ohci -device usb-kbd,bus=...` for OHCI. `./run.sh --usb` has the first,
+  with `USB_HUB=1` the second. `-trace usb_xhci*` shows what the controller
   sees.
 - Real devices on this PC: QEMU's `usb-host` (passthrough, needs access to
   `/dev/bus/usb`), for example the SteelSeries Apex 5 (1038:161c) here, or

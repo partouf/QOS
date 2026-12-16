@@ -14,10 +14,7 @@ never the other way round.
 
 - **Headers** (in `Src/user/compat/posix/include/`, found ahead of picolibc's, as
   `sys/resource.h` is): `<sys/socket.h>`, `<netinet/in.h>`, `<netinet/tcp.h>`,
-  `<netdb.h>`, `<ifaddrs.h>` (`struct ifaddrs`, `getifaddrs`/`freeifaddrs`
-  over `netdev` and `netstack`'s listings), `<linux/if_link.h>` (empty but
-  for what Linux code includes it for: QOS's toolchain defines `__linux`, so
-  ported code takes its Linux branches), and `<arpa/inet.h>` (picolibc's, which has only the
+  `<netdb.h>`, and `<arpa/inet.h>` (picolibc's, which has only the
   byte-order macros, through `#include_next`, plus `inet_pton`, `inet_ntop`,
   `inet_addr`, `inet_aton`, `inet_ntoa`). Types and constants with Linux's
   values (`AF_INET` 2, `SOCK_STREAM` 1, `SOCK_DGRAM` 2, `sockaddr_in` with
@@ -48,28 +45,27 @@ never the other way round.
   `getaddrinfo` returns only IPv4 for `AF_UNSPEC` and `EAI_FAMILY` for
   `AF_INET6`, and `inet_pton`/`inet_ntop` do handle the IPv6 text form
   (pure code, and programs format addresses with them).
-- **Left out at first:** `AF_UNIX`, raw sockets, `sendmsg`/
-  `recvmsg` and their control data, `SO_LINGER`, out-of-band data, signals
-  (`SIGPIPE`: a write to a closed connection fails with `EPIPE`, as with
-  `MSG_NOSIGNAL`).
+- **Left out at first:** `AF_UNIX`, raw sockets, the control data of `sendmsg`
+  and `recvmsg`, `SO_LINGER`, out-of-band data, signals (`SIGPIPE`: a write to
+  a closed connection fails with `EPIPE`, as with `MSG_NOSIGNAL`).
 
 ## The design
 
 ### One descriptor table, several kinds
 
-`descriptors.cpp` owns the table (3 standard streams plus `FOPEN_MAX`, 35
-in all, `qos::limits` `open_files`): it hands out the lowest free number,
-keeps `O_NONBLOCK` for every descriptor, and dispatches `read`, `write`,
-`close`, `lseek`, `isatty`, `fstat`, `fcntl` (and `poll`'s question) to
-the descriptor's kind, a table of function pointers
-(`descriptors::Operations`). Each kind keeps its own state, indexed by the
-descriptor. Because the table only holds pointers, a program that never
-calls `socket` doesn't link the socket code, nor (`--as-needed`) the module
-`netsockets`. A program that does gets the module's import library from
-QOS's C library (`-lc`, `Docs/Build.md`: `netsockets` and `randomness`
-`AS_NEEDED` in its group, as `channels` and `fs`), so it names nothing
-itself. Programs and port recipes written before that name them anyway
-(`target_link_libraries(NAME PRIVATE netsockets)`;
+`descriptors.cpp` owns the table (3 standard streams plus `FOPEN_MAX`, 35 in
+all, `qos::limits` `open_files`): it hands out the lowest free number, keeps
+`O_NONBLOCK` for every descriptor, and dispatches `read`, `write`, `close`,
+`lseek`, `isatty`, `fstat`, `fcntl` (and `poll`'s question) to the
+descriptor's kind, a table of function pointers (`descriptors::Operations`).
+Each kind keeps its own state, indexed by the open file, which several
+descriptors can lead to (`dup`, `dup2`). Because the table only holds
+pointers, a program that never calls `socket` doesn't link the socket code,
+nor (`--as-needed`) the module `netsockets`. A program that does gets the
+module's import library from QOS's C library (`-lc`, `Docs/Build.md`:
+`netsockets` and `randomness` `AS_NEEDED` in its group, as `channels` and
+`fs`), so it names nothing itself. Programs and port recipes written before
+that name them anyway (`target_link_libraries(NAME PRIVATE netsockets)`;
 `-DCMAKE_EXE_LINKER_FLAGS=-Wl,--no-as-needed,-lnetsockets,-lrandomness,--as-needed`
 in `ports/curl.sh`, for configure checks that link): harmless.
 
@@ -135,8 +131,9 @@ taken and one to an address that isn't this host's both give
   right away.
 - **Options:** `SO_REUSEADDR` and `SO_BROADCAST` accepted (no effect yet),
   `TCP_NODELAY` accepted (Nagle is off anyway), `SO_RCVTIMEO`/`SO_SNDTIMEO`
-  kept, `SO_RCVBUF`/`SO_SNDBUF` kept and reported but not used (the sizes
-  are `etc/tcp.conf`'s), `SO_LINGER` accepted, `SO_ERROR`, `SO_TYPE` and
+  kept, `SO_RCVBUF`/`SO_SNDBUF` kept and reported but not used (the sizes are
+  `etc/tcp.conf`'s), `SO_LINGER`, `SO_REUSEPORT`, `SO_KEEPALIVE`,
+  `SO_RCVLOWAT` and `SO_SNDLOWAT` accepted, `SO_ERROR`, `SO_TYPE` and
   `SO_ACCEPTCONN` readable; anything else `ENOPROTOOPT`.
 - **Names:** `getsockname` from the socket's local endpoint, `getpeername`
   from its remote one (`ENOTCONN` without).
@@ -150,21 +147,21 @@ taken and one to an address that isn't this host's both give
 ### `poll` and `select`
 
 Each kind answers "ready now?" without waiting
-(`descriptors::Operations::readiness`); `poll` asks every descriptor and,
-if none is ready, asks again until one is or the time is up, resting 200
-µs between rounds (the system call `YIELD` with a time: the core naps, or
-on a shared core the other programs run, `Docs/Cooperative.md`; it spun
-before, taking the whole core); every round's zero-timeout `netsockets`
-calls also do the network stack's work. `socktest` passes on a core of its
-own and on a shared one (with `Sharing::ALLOWED` and `SMP=2`). For a socket the question is a call with
-timeout 0: a datagram, stream bytes (up to 4KB), the end of the stream or a
-connection a listener accepted, taken in that way, are kept with the socket
-for the call that wants them (`MSG_PEEK` uses the same store). A connected
-stream is writable unless `SHUT_WR`; a reset shows as `POLLERR`/`POLLHUP`
-and `SO_ERROR`. `select` is `poll` over its sets (`FD_SETSIZE` 64; an error
-or the end counts as readable; nothing is ever exceptional). Files are
-always ready; so is standard input, which can't yet say whether a read
-would wait (that needs a `channels` export: see below).
+(`descriptors::Operations::readiness`); `poll` asks every descriptor and, if
+none is ready, asks again until one is or the time is up, resting 200 µs
+between rounds (the system call `YIELD` with a time: the core naps, or on a
+shared core the other programs run, `Docs/Cooperative.md`; it spun before,
+taking the whole core); every round's zero-timeout `netsockets` calls also do
+the network stack's work. `socktest` passes on a core of its own and on a
+shared one (with `Sharing::ALLOWED` and `SMP=2`). For a socket the question is
+a call with timeout 0: a datagram, stream bytes (up to 4KB), the end of the
+stream or a connection a listener accepted, taken in that way, are kept with
+the socket for the call that wants them (`MSG_PEEK` uses the same store). A
+connected stream is writable unless `SHUT_WR`; a reset shows as
+`POLLERR`/`POLLHUP` and `SO_ERROR`. `select` is `poll` over its sets
+(`FD_SETSIZE` 64; an error or the end counts as readable; nothing is ever
+exceptional). Files are always ready; standard input is when its terminal has
+something (`channels::available`), always if it is a file.
 
 ### Names: `getaddrinfo`
 
@@ -216,7 +213,7 @@ in order, each a function of its own; the first that has the name answers:
    buffers on the stack (about 12 KB), fine on a thread's 256 KB.
 
 `getaddrinfo` (one result per address and socket type asked for; the service
-numeric or one of a few well-known names, `telnet`, `syslog`, `echo`;
+numeric or one of one of 16 well-known names (`services.cpp`);
 `AI_PASSIVE` gives 0.0.0.0), `gethostbyname` (a static `hostent`, as POSIX
 has it) and `getnameinfo` (an address back to its first name in
 `etc/hosts`, else numeric; `NI_NUMERICHOST` always numeric) are built on the
@@ -304,18 +301,17 @@ as described above. What still needs the modules, for later:
 
 Jumpropes (crosscables, github.com/partouf/crosscables; its socket layer,
 about 3,000 lines, TCP only) was read against this design to see what real
-portable code needs. With the additions above (IPv6 declared, `<ifaddrs.h>`,
-`<linux/if_link.h>`, `gethostbyname`/`hostent`, `getnameinfo`,
-`gethostname` and the host's own name resolving, `MSG_NOSIGNAL`) everything
-it calls on Linux is covered: `socket`/`bind`/`listen`/`accept`/`connect`
-on `SOCK_STREAM`, `setsockopt(SO_REUSEADDR)`, `fcntl` toggling `O_NONBLOCK`
-around a blocking `connect` and `listen`, `select` with a zero timeout to
-test readability and writability, `recv`, `send(..., MSG_NOSIGNAL)`,
-`getsockname`/`getpeername` into a `sockaddr_storage`, `close`,
-`getaddrinfo` (`AF_UNSPEC`, `AI_NUMERICHOST`), `inet_pton`/`inet_ntop`/
-`inet_ntoa`. It needs TCP (the TCP plan's stream sockets) and threads
-(`pthread`, through its base library Groundfloor), which are outside this
-design.
+portable code needs. With the additions above (IPv6 declared,
+`gethostbyname`/`hostent`, `getnameinfo`, `gethostname` and the host's own
+name resolving, `MSG_NOSIGNAL`) everything it calls on Linux is covered:
+`socket`/`bind`/`listen`/`accept`/`connect` on `SOCK_STREAM`,
+`setsockopt(SO_REUSEADDR)`, `fcntl` toggling `O_NONBLOCK` around a blocking
+`connect` and `listen`, `select` with a zero timeout to test readability and
+writability, `recv`, `send(..., MSG_NOSIGNAL)`, `getsockname`/`getpeername`
+into a `sockaddr_storage`, `close`, `getaddrinfo` (`AF_UNSPEC`,
+`AI_NUMERICHOST`), `inet_pton`/`inet_ntop`/ `inet_ntoa`. It needs TCP (the TCP
+plan's stream sockets) and threads (`pthread`, through its base library
+Groundfloor), which are outside this design.
 
 **Ported since** (`ports/crosscables.sh`, `Docs/Build.md`): with TCP and
 libpthread in place, Groundfloor, Jumpropes and Jumpknots build with a
@@ -341,8 +337,8 @@ its own.
 6. The host's own addresses for its name, `getifaddrs` (`netstack`'s
    `interface` and `address`, already open to programs); the loopback
    device.
-7. Half close (`netsockets`) and `poll` on standard input (`channels`); a
-   real program ported (Jumpropes: it needs `pthread` besides).
+7. Half close (`netsockets`). **Done:** `poll` on standard input, Jumpropes
+   ported.
 
 ## Choices worth a second look
 

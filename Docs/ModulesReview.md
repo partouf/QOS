@@ -2,6 +2,8 @@
 
 The file:line references below predate the split of each `*_module.cpp` into its exports and the module's own files (the module's code moved to `disk.cpp`, `devices.cpp`, `cards.cpp`, ...: `Docs/Modules.md`).
 
+**State on 2026-12-16.** Solved: enum class parameters, `std::byte` spans and `UserBuffer` (section 1, points 1, 3 and 4); typed handles for `ata`'s disks and `channels`' channels and terminals (2); `ata::Scheme` and `perf::Vendor` (4); `e1000`'s unused exports (7); `hex()`, the file-scope `using namespace` and `[[nodiscard]]` on the exports of that time (8). Still open: structs as parameters (1, point 2) and pointers for `MODULES_ONLY` (1, point 5); the other plain numbers (2), the sentinels (3), the `bool` and flag parameters (4), `void *` with a count and a shared type for device registers (5), section 6, the double address types and `thermal`'s own `cpuid` (7), `programs::run`'s packing in its header (8). `module_api::VERSION` is 7 already (for the groups), so the ABI change below would make it 8.
+
 Reviewed: every module in `Src/modules/`, the interfaces `qos/modules/*.h`, the module runtime `Src/cpp/module/` and `qos/abi/module_api.h`. Each change below is marked with what it touches:
 **(a)** inside a module only; **(b)** the typed wrappers in an interface header, with no ABI change; **(c)** `module_api.h` and/or QKernel (an ABI change; `qos/abi/` is the `./compile.sh` row).
 

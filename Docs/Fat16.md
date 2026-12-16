@@ -1,4 +1,4 @@
-# FAT16 in the module fs: plan
+# FAT16 in the module fs: the plan, built
 
 FAT is the file system every other system can read and write: Linux,
 Windows, macOS, cameras, firmware. The goal: FAT16 as an alternative to
@@ -10,20 +10,20 @@ attached, `fs` serves every file from it, so QKernel loads its other
 modules and the programs from FAT, and programs read and write there.
 
 Status (2026-12-06): milestones 1-4 done, and of milestone 5 creating and
-deleting files (`fs::create`, `fs::remove`: 8.3 names only). The test images
+deleting files (`fs::create`, `fs::remove`); since then also renaming,
+directories, long names and FAT32 (`Docs/Fat32.md`). The test images
 (`tools/make_fat16.sh`, among them `Output/qos_fat16.img` with QOS's own
 `mods/`, `bin/` and `etc/`), `FAT=` in `run.sh`, the structures
-(`Src/modules/fs/fat16.h`), finding a volume, and every export of `fs`
-served from it when there is one: `FAT=Output/qos_fat16.img ./run.sh`
-loads `testmod`, `serial`, `channels`, `startup`, `motd`, `ls` and
-`typing` from FAT, and `motd` writes its counter into `etc/motd.txt`
-there. Decisions:
-1 as above (FAT replaces QosFs, not a directory `fat`), 2 done (`mtools`
-is installed; without it the script downloads the Ubuntu package and
-unpacks it into `Output/mtools`, no root needed), 3 done (long names,
-reading, ASCII), 4 done (writing into files that exist; then creating and
-deleting files too, which QosFs can do since as well: `Modules.md`). FAT has no "executable": every file is (as Linux shows
-FAT files by default).
+(`Src/modules/fs/fat16.h`), finding a volume, and every export of `fs` served
+from it when there is one: `FAT=Output/qos_fat16.img ./run.sh` loads
+`testmod`, `serial`, `channels`, `startup`, `motd`, `ls` and `typing` from
+FAT, and `motd` writes its counter into `etc/motd.txt` there. Decisions: 1 as
+above (FAT replaces QosFs, not a directory `fat`), 2 done (`mtools` is
+installed; without it the script downloads the Ubuntu package and unpacks it
+into `Output/mtools`, no root needed), 3 done (long names, reading, ASCII), 4
+done (writing into files that exist; then creating and deleting files too,
+which QosFs can do since as well: `Modules.md`). FAT has no "executable": QOS
+marks one in its short name (`Docs/Fat32.md`).
 
 ## Decisions for you
 
@@ -32,7 +32,8 @@ Each comes with a recommendation.
 1. **Where does the FAT volume appear in QOS's paths?** Decided: as an
    alternative to QosFs, not beside it: a FAT16 disk attached replaces the
    QosFs for every path (`bin/ls`, `etc/motd.txt`, deeper paths like
-   `docs/deeper/note.txt` too). A mount table (both at once) is for later.
+   `docs/deeper/note.txt` too). Both at once came later: the boot disk's data
+   partition, mounted at `data` (`Docs/PartitionedDisk.md`).
 2. **Installing `mtools` on the host** (`sudo apt install mtools`): puts
    files into a FAT image without mounting it (`mcopy`, `mdir`, `mtype`,
    no root needed). `mkfs.fat` and `fsck.fat` are already there; without
@@ -52,15 +53,14 @@ Each comes with a recommendation.
 
 ## Out of scope
 
-FAT12 (floppies) and FAT32 (anything above about 2GB) and exFAT; writing
-long names; code pages (names beyond ASCII show as `?`); time stamps
+FAT12 and exFAT; code pages (names beyond ASCII show as `?`); time stamps
 (until modules can read the clock, see `Kernel.md`, Time); the dirty and
 error bits in `FAT[1]` (read, never changed); booting from FAT; sector
 sizes other than 512 bytes.
 
 ## How it fits into the module fs
 
-Today `fs` serves one `QosFs` (`qos/storage/qos_fs.h`, in
+Before this, `fs` served one `QosFs` (`qos/storage/qos_fs.h`, in
 `Src/cpp/common/` because stage 2 uses it too) on the first ATA disk, and
 calls some of its own functions (`file_entry`, `vdir_entry`,
 `is_directory`) besides the `FileSystem` interface.
@@ -280,24 +280,19 @@ working if we stop there.
       directory entry, for an empty file); the size last, also after a
       failure for what was written and linked. Time stamps aren't changed.
       A full volume: tested (below).
-    - Slow: about 11KB/s under KVM, because the `BlockDevice` adapter
-      flushes the disk's cache after every write (its contract: on the
-      medium when it returns), and a cluster costs about five writes (its
-      data, its FAT entry and the one before it, in both FAT copies).
-      Better: flush once at each step of the order (after the data, after
-      the FAT, after the size) instead of after every sector; and write a
-      FAT sector once for neighbouring entries.
+    - Was slow (about 11KB/s under KVM): the `BlockDevice` adapter flushed the
+      disk's cache after every write. Now `ata` flushes a second after the
+      first unflushed write.
 5. **Creating and deleting files**, then later directories, time stamps
-   (once modules can read the clock), FAT12 for floppy images, FAT32.
-    - Done: `fs::create(path)` (new exports in `qos/modules/fs.h`; false on
-      the QOS format, which can't yet) makes an empty file: 8.3 names only,
-      each part in one case (`new.txt`, `NEW.TXT`, `new.TXT`; `New.txt`
-      needs a long name, which isn't written), the characters FAT allows;
-      in a deleted slot or from the end mark on; a full subdirectory grows
-      by a zeroed cluster (the root has a fixed size: full is full); dates
-      1980-01-01 (no clock for modules yet), attribute `ARCHIVE`.
-      `fs::remove(path)` deletes a file (not a directory): the entry and
-      its long name's parts marked `0xE5` first, then its chain freed.
+   (once modules can read the clock), FAT12.
+    - Done: `fs::create(path)` (new exports in `qos/modules/fs.h`) makes an
+      empty file, with a long name where the name doesn't fit 8.3
+      (`Docs/Fat32.md`); in a deleted slot or from the end mark on; a full
+      subdirectory grows by a zeroed cluster (the root has a fixed size: full
+      is full); dates 1980-01-01 (no clock for modules yet), attribute
+      `ARCHIVE`. `fs::remove(path)` deletes a file (not a directory): the
+      entry and its long name's parts marked `0xE5` first, then its chain
+      freed.
 
 ## Testing
 
@@ -320,12 +315,11 @@ working if we stop there.
   case 8.3 name (`hello.txt`) no long name but the case flags
   (`DIR_NTRes = 0x18`); QEMU's `vvfat` gives it a long name instead: both
   need handling in milestone 2.
-- **Speed**: the exports are stateless, so every call walks the chain
-  from the first cluster to `offset`. The FAT's sectors come from the
-  `ata` module's cache, so that is reading memory, not the disk; a big
-  file read in small pieces still costs O(n^2) in chain steps. A small
-  cache (last path, cluster at last offset) is the fix when it matters.
-- **Module size**: `fs` grows; every file is at most 65535 bytes.
+- **Speed**: the exports are stateless; a volume remembers where it got to in
+  the last files' chains and the last paths looked up (`fat_caches.h`,
+  `Docs/Fat32.md`).
+- **Module size**: `fs` grows (136KB now): QKernel reads modules of at most
+  128KB, but `fs` is loaded by stage 2, which has 2MB for the boot files.
 - **QEMU's `vvfat`** (`-drive file=fat:16:dir`) shows a host directory as
   a FAT16 disk, without making an image. Its maintainers call it
   unmaintained and not for real use: fine for a quick look, not for the

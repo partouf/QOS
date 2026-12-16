@@ -8,39 +8,53 @@ than a module call, and how long does an interrupt take to reach its
 handler? For an RTOS the second question matters most: the worst-case
 latencies have to be measured.
 
-Status: milestones 1 and 2 done (2026-12-07): `cpu::run_on_all` (QKernel's module `cpus`) and the module `perf`, which switches the counters on on every core, Intel's and AMD's (tested in QEMU on the i7-8700K and on the E-350; `Modules.md`). Milestone 3 too: programs read them (`qos/runtime/perf_counters.h`, `PerfCounters`; the plan's inline `perf::read()` in the module's header became the runtime's, since interface headers are declarations only) and `data/test/perftest` (on the test disk, `tools/make_test_disk.sh`) measures, in QEMU on the i7-8700K: a module call (`testmod::add`) costs 280 instructions and about 730 cycles (0.17 µs), the system call `CLOCK` 401 instructions and 780 cycles (0.18 µs); the system call `PROGRAM` 125 instructions but 5.2 µs, and reading the counters 10.9 µs: both leave the virtual machine (`cpu::current()`'s local APIC read; KVM intercepting `rdpmc`), which only real hardware can show without. Per-CPU data (`SMP.md`) would spare every system call that asks "which program?" its APIC read. Next: milestone 4, choosing events.
+Status: milestones 1 and 2 done (2026-12-07): `cpu::run_on_all` (QKernel's
+module `cpus`) and the module `perf`, which switches the counters on on every
+core, Intel's and AMD's (tested in QEMU on the i7-8700K and on the E-350;
+`Modules.md`). Milestone 3 too: programs read them
+(`qos/runtime/perf_counters.h`, `PerfCounters`; the plan's inline
+`perf::read()` in the module's header became the runtime's, since interface
+headers are declarations only) and `data/test/perftest` (on the test disk,
+`tools/make_test_disk.sh`) measures, in QEMU on the i7-8700K: a module call
+(`testmod::add`) costs 280 instructions and about 730 cycles (0.17 µs), the
+system call `CLOCK` 401 instructions and 780 cycles (0.18 µs); the system call
+`PROGRAM` 125 instructions but 5.2 µs, and reading the counters 10.9 µs: both
+left the virtual machine then (`cpu::current()`'s local APIC read; KVM
+intercepting `rdpmc`), which only real hardware can show without. Since
+2026-12-16 `cpu::current()` takes the processor's number from its GDT, so
+system calls no longer read the APIC (not measured again here). Next:
+milestone 4, choosing events.
 
 ## Decisions for you
 
 Each comes with a recommendation; nothing below depends on deciding them
 today, except the first one before milestone 2.
 
-1. **Should `./run.sh` give QEMU `-cpu host,+invtsc` by default?**
-   QEMU only gives the guest a PMU (performance monitoring unit) with
-   `-cpu host`. Its default CPU model has none, so the module would only
-   print "no counters". `+invtsc` also marks the TSC as invariant, which
-   the clock reports (`Kernel.md`, Time). It changes some boot lines
-   ("NX yes"), so `Running.md` needs updating.
-   *Recommendation: yes, make it the default; `CPU=qemu64 ./run.sh` (or
-   similar) for the old model.*
+1. **Should `./run.sh` give QEMU `-cpu host,+invtsc` by default?** QEMU only
+   gives the guest a PMU (performance monitoring unit) with `-cpu host`. Its
+   default CPU model has none, so the module would only print "no counters".
+   `+invtsc` also marks the TSC as invariant, which the clock reports
+   (`Kernel.md`, Time). It changes some boot lines ("NX yes"), so `Running.md`
+   needs updating. *Decided: `./run.sh` gives `-cpu host` (`CPU=qemu64
+   ./run.sh` for another model), without `+invtsc`.*
 2. **Should programs be allowed to read the counters (`CR4.PCE`)?** Then a
    program can measure itself with `rdpmc` without entering the kernel.
    The cost: a program can time things very precisely, which is a known
    way to learn about other programs (side channels). Linux allows it
    by default for a program's own counters.
-   *Recommendation: yes for now; it can become a setting later.*
+   *Decided: yes; it can become a setting later.*
 3. **Intel and AMD.** Decided: both, behind one interface. This PC is
    Intel (i7-8700K); the AMD E-350 (family 14h), which QOS runs on and
    which can be reached over the network (`sbin/probed`), is AMD, so both
    can be tested. On anything else the module says "no counters" and
    loads anyway.
-4. **Counters for each core or for each program?** The counters belong to
-   a core. Today one program runs per core, so the core's counters are the
-   program's counters, but only while it runs alone there. When a core
-   runs several tasks (scheduling), the counters must be saved and
-   restored on each switch.
-   *Recommendation: for each core now; for each program later, together
-   with scheduling.*
+4. **Counters for each core or for each program?** The counters belong to a
+   core. On a core of its own one program runs (on a shared core,
+   `Cooperative.md`, the counters count all its programs: a switch doesn't
+   save them), so the core's counters are the program's counters, but only
+   while it runs alone there. When a core runs several tasks (scheduling), the
+   counters must be saved and restored on each switch. *Recommendation: for
+   each core now; for each program later, together with scheduling.*
 
 ## Why a module, plus one kernel function
 
@@ -149,7 +163,7 @@ system working if we stop there.
 1. **Run a function on every core** (QKernel). See below.
 2. **The module `perf` switches the fixed counters on** on every core;
    one boot line.
-3. **Programs read them**: `perf::read()` with `rdpmc`, and `bin/perftest`
+3. **Programs read them**: `perf::read()` with `rdpmc`, and `data/test/perftest`
    measures what things cost.
 4. **Choosing events** for the general counters (cache misses, branch
    mispredictions) through an export.
@@ -176,13 +190,13 @@ system working if we stop there.
       idle AP).
     - One call at a time (a lock): two cores calling it at once, each
       waiting with interrupts off for the other, would never finish.
-    - **To fix first:** `EVENT_WAIT` on an AP polls with interrupts off
-      (system calls run with `IF = 0`), for up to 30 s in `bin/typing`. An
+    - **Fixed since:** `EVENT_WAIT` on an AP polled with interrupts off
+      (system calls run with `IF = 0`), for up to 30 s in `data/test/typing`. An
       IPI waits that long. The wait loop must allow interrupts (`sti;
       pause; cli`): nothing else reaches an AP anyway.
     - Visible: a temporary test in `mods/startup` that runs a function
       printing "CPU n" on every core, once with all APs idle and once with
-      `bin/typing` waiting on one of them.
+      `data/test/typing` waiting on one of them.
 2. **The module `perf`**
     - `init`: on Intel CPUID leaf `0xA` (version at least 2, at least 3 fixed
       counters); on AMD family 10h and later the 4 counters, two of them
@@ -192,23 +206,24 @@ system working if we stop there.
       Then `cpu::run_on_all` with a function that writes
       `IA32_FIXED_CTR_CTRL = 0x333`, sets the fixed counters' bits in
       `IA32_PERF_GLOBAL_CTRL` and sets `CR4.PCE`.
-    - Boot line: `perf: v4, 4 counters x 48 bits, 3 fixed x 48 bits`.
+    - Boot line: `perf: Intel v4, 4 counters x 48 bits, 3 fixed x 48 bits, on
+      6 of 6 cores`.
     - Export `perf::info()`: what CPUID reported.
     - A `#GP` from `wrmsr` (an MSR that isn't there) would halt the core:
       only write what CPUID promised.
-3. **Reading, and `bin/perftest`**
+3. **Reading, and `data/test/perftest`**
     - `qos/modules/perf.h`: `struct Counts { instructions, cycles,
       reference_cycles }` and an inline `perf::read()` with three
       `rdpmc`s (no module call: the header's inline code runs in the
       program).
-    - `bin/perftest` measures a million times each, and prints cycles and
+    - `data/test/perftest` measures a million times each, and prints cycles and
       instructions per call:
         - an empty loop (the cost of measuring)
         - an empty system call (a temporary one, or `EVENT_RECEIVE` on an
           empty mailbox)
         - a module call (`testmod::add`)
-        - reading the clock in the kernel, once programs can (`Kernel.md`,
-          Time)
+        - reading the clock in the kernel (the system call `CLOCK`)
+          (`Kernel.md`, Time)
     - This answers the question from the time discussion: system call or
       module call, which is faster, and by how much.
 4. **Choosing events**
@@ -224,9 +239,9 @@ system working if we stop there.
 
 | Milestone | How |
 |---|---|
-| 1 | "CPU n" from every core, also from the AP that runs `bin/typing` |
+| 1 | "CPU n" from every core, also from the AP that runs `data/test/typing` |
 | 2 | the boot line with `-cpu host`; "perf: no counters" with QEMU's default model and under TCG; boot goes on either way |
-| 3 | `bin/perftest`: the empty loop costs a few instructions per iteration; instructions per system call are the same in every run (cycles vary) |
+| 3 | `data/test/perftest`: the empty loop costs a few instructions per iteration; instructions per system call are the same in every run (cycles vary) |
 | 4 | a loop over a 64MB buffer has many last-level cache misses, one over 4KB almost none |
 
 ## Risks and open questions

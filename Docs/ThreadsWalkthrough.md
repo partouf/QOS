@@ -295,16 +295,16 @@ flowchart LR
 - **Exit values**: what `EXIT`/`threads::exit` passed, 0 for a returning
   function, 128 + the signal for a fault (139 for a page fault),
   137 when it was ended (`ENDED_BY + SIGNAL_KILL`).
-- **On a shared core** the scheduler swaps, per task, everything a flow
-  owns on that core: [`run_task`](../Src/cpp/kernel/tasks.cpp#L129) and
+- **On a shared core** the scheduler swaps, per task, everything a flow owns
+  on that core: [`run_task`](../Src/cpp/kernel/tasks.cpp#L129) and
   [`switch_out`](../Src/cpp/kernel/tasks.cpp#L155) save and restore CR3,
-  `usermode::swap_return`, `program::swap_running`,
-  `threads::swap_running` and the x87 state.
+  `usermode::swap_return`, `program::swap_running`, `threads::swap_running`,
+  `GS` with its base (`usermode::thread_data`) and the x87 and SSE state.
 
 ### `self()`: which thread runs here
 
-`threads.cpp` keeps `running[cpu]`, the thread on each core (`nullptr`:
-a program's first thread, or none).
+`cpu::Cpu` keeps `running_thread`, the thread on each core (`running[C]`
+below; `nullptr`: a program's first thread, or none).
 
 ```mermaid
 flowchart TD
@@ -324,13 +324,12 @@ reads `MAIN`.
 
 ### CPU time with one program on several cores
 
-Before threads, `Usage` held one `run_since`: two cores running one
-program would overwrite each other's. Now `program.cpp` keeps, per core,
-which program it counts (`counted[cpu]`), since when, and the core's
-halted cycles then; `Usage` keeps only the sum. `cycles_of` adds the live
-share of every core counting that program. The boot processor standing
-in for a program (`act_for`, a forwarded call) is not counted, as
-before.
+Before threads, `Usage` held one `run_since`: two cores running one program
+would overwrite each other's. Now `program.cpp` keeps, per core, which program
+it counts (`cpu::Cpu::counted_program`), since when, and the core's halted
+cycles then; `Usage` keeps only the sum. `cycles_of` adds the live share of
+every core counting that program. The boot processor standing in for a program
+(`act_for`, a forwarded call) is not counted, as before.
 
 ## Walk 4: waiting (`join`, and the `Waiter`)
 
@@ -529,7 +528,7 @@ flowchart TB
 ### Which thread is running: no kernel call
 
 `errno` is read and written all the time, so finding the thread must be
-cheap. Every thread libposix starts runs on a stack libposix allocated,
+cheap. Every thread libpthread starts runs on a stack it asked the kernel for,
 and that stack's range is in a table of 64 (`thread_records.cpp`):
 
 ```mermaid
@@ -608,7 +607,7 @@ sequenceDiagram
     participant K as module threads
     participant T as new thread
     participant J as pthread_join / reaper
-    P->>P: calloc Record, malloc stack (256KB)
+    P->>P: calloc Record, calloc Record, threads::allocate_stack (256KB)
     P->>P: thread_records::add (range, before it runs)
     P->>K: threads::start(thread_main, record, stack top, placement)
     K-->>P: kernel id (stored atomically in the record)
@@ -617,11 +616,11 @@ sequenceDiagram
     T->>T: pthread_exit: key destructors, threads::exit(0)
     J->>K: threads::join (or try_join for a detached one)
     K-->>J: ended: its stack is no longer in use
-    J->>J: result from the record, free stack and record
+    J->>J: result from the record, release_stack, free record
 ```
 
 A detached thread can't free its own stack (it runs on it), and nobody
-joins it, so libposix's reaper does: at every `pthread_create`,
+joins it, so libpthread's reaper does: at every `pthread_create`,
 `pthread_join` and `pthread_detach` it `try_join`s the detached records.
 
 ## Locks
@@ -629,7 +628,7 @@ joins it, so libposix's reaper does: at every `pthread_create`,
 | Lock | Guards | Taken by |
 |---|---|---|
 | `threads.cpp` `table_lock` | slot states and ids, `Thread::joiner`, `Program::threads_ended`, `is_ending` against new threads | `take_slot`, `run_thread`'s end, `join`, `end_all` |
-| `tasks.cpp` `SharedCore::lock` (one per core) | task states (`READY`, `BLOCKED`, ...), `Waiter::woken` | `tasks::add`, `free_ended`, `wait`, `wake` |
+| `cpu::Cpu::wait_lock` (one per core) | task states (`READY`, `BLOCKED`, ...), `Waiter::woken` | `tasks::add`, `free_ended`, `wait`, `wake` |
 | `threads.cpp` `word_lock` | the word waiters' table; the word's compare in `wait_while` | `wait_while`, `wake_waiting`, `ask_to_end` (after `table_lock`) |
 | `program.cpp` `running_lock` | the running program per core, CPU time counting | `run_from`, `swap_running`, `cycles_of`, `limit` |
 
@@ -677,7 +676,7 @@ and twice in a row from `sh`.
   `events`' one mailbox) may now get calls from two cores of one program
   at once.
 - **Detaching is libposix's**: the kernel keeps an unjoined thread's slot
-  until `try_join` (libposix's reaper) or the program's end.
+  until `try_join` (libpthread's reaper) or the program's end.
 - **A shared core holds at most `MAX_TASKS` (32)**, threads included.
 - **Visibility**: `tasklist`, `ftasklist`, `probed` and the exception line
   don't show threads yet.

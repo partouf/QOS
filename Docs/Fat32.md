@@ -41,7 +41,8 @@ Results (QEMU, `FAT=image ./run.sh`, `data/test/fattest` from a temporary line i
 - `fat32.img`, `fat32_mbr.img`, `fat32_gpt.img`: found on the whole disk, in the MBR partition and in the GPT partition.
 - FAT16 after the split: `fattest` 93 checks, 0 failed on `qos_fat16.img`, `fattest fill` 8 checks on `qos_fat16_small.img`, `fsck.fat` clean.
 
-Writing goes through `fs`'s flushes (two per growing `fs::write`, `Modules.md`) and the disk log, so `fattest` takes several minutes with the log on COM1.
+Writing goes through the disk log, so `fattest` takes several minutes with the
+log on COM1.
 
 ## Directories
 

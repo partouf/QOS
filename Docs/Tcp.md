@@ -300,7 +300,7 @@ results, `std::byte` spans).
   the card.
 - **Memory:** with the defaults 32 slots × 32KB of rings at most (1MB of
   kernel heap), rings
-  only while a connection needs them. `netstack` (39KB now) stays well under
+  only while a connection needs them. `netstack` (76KB now) stays well under
   the modules' 128KB limit.
 
 ## Testing
@@ -364,8 +364,9 @@ results, `std::byte` spans).
   (it calls `step()` every 20 ms, which drives every connection); a stack with
   no waiter at all stands still. Card interrupts with an event to wake
   waiters remove this later without touching the state machine.
-- **Initial sequence numbers:** RFC 6528: RDSEED or RDRAND where the CPU has
-  them (as `getentropy`), the TSC otherwise, mixed with the four-tuple.
+- **Initial sequence numbers:** RFC 6528: a secret from QKernel's module
+  `randomness` (the TSC if it has no seed), mixed with the four-tuple, mixed
+  with the four-tuple.
 - **The state machine is the risky part:** that is why it is pure and tested
   against itself under loss before it meets a network.
 

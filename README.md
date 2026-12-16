@@ -27,7 +27,7 @@ CSM of a UEFI firmware).
   performance counters (Intel and AMD).
 - **Programs**: hosted C++ with QOS's own runtime and picolibc as the C
   library, `<filesystem>`, {fmt}, and ports built from source: Lua, zlib,
-  OpenSSL and curl.
+  OpenSSL, curl, nginx, PCRE2 and others (`ports/`).
 
 ## Building
 
@@ -51,14 +51,14 @@ temperature decoding) run with `tools/tests/run.sh`. Details:
     ./run.sh --headless shot.png      # no window: boot, wait, screenshot
     SMP=2 ./run.sh                    # two processors: the second is shared
 
-Everything printed from stage 2 on also goes to COM1, `serial.log`. At
-boot QOS starts a few programs, each on a terminal of its own (Alt+F1 ..
-Alt+F8): `motd`, `ls`, `lspci`, two Lua sessions (one also served over
-telnet), and `tasklist`, a `top`-like view of the cores and programs, on
-the last terminal. Details: `Docs/Running.md`.
+Everything printed from stage 2 on also goes to COM1, `serial.log`. At boot
+QOS starts a few programs, each on a terminal of its own (Alt+F1 .. Alt+F8):
+`motd`, `ls`, the shell `sh` (the one shown), `lspci`, Lua (also served over
+telnet), and `ftasklist`, a `top`-like view of the cores and programs, on the
+last terminal. Details: `Docs/Running.md`.
 
 On a real PC the image is written to a disk and booted the legacy way.
-`test/probed` serves a Lua state over TCP, through which a running
+`sbin/probed` serves a Lua state over TCP, through which a running
 machine can be inspected (ports, MSRs, PCI, memory, every module export)
 and given a new image: `tools/probe.py HOST --flash qos.img --disk N
 --model TEXT`.

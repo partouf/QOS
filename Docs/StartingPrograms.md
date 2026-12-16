@@ -18,22 +18,22 @@ the BSP only halted.
 ## How a call reaches the BSP
 
 1. The program executes `INT 0x80` on its AP, as now.
-2. The AP's handler writes the call into the program's call slot: the
-   number and the registers (`EBX`, `ECX`, `EDX`, ...). Each program
-   makes one call at a time; 16 slots, as many as programs can run.
-3. The AP wakes the BSP (an IPI on `apic::WAKE_VECTOR`, as `cpu::run_on`
-   does) and rests (`tasks::rest`) until the slot says "done". On a shared
-   core the other programs run meanwhile.
-4. The BSP serves the slots wherever it waits (`serve_until`): while a
-   program start at boot waits for a free processor (the running
-   programs' calls may be what lets them end), and after the boot for good
-   (`serve_forever`): halt, then serve every slot that waits.
-   To serve one, it switches to the caller's address space, so the
-   caller's pointers can be checked and read as now
-   (`paging::user_readable`). It also makes the caller the current program
-   for the call (events, limits and channels ask whose call it is). Then
-   it runs the same code as today, writes the result into the slot, and
-   switches back.
+2. The AP's handler writes the call into a free call slot: the number and the
+   registers (`EBX`, `ECX`, `EDX`, ...). Each thread makes one call at a time;
+   16 slots, and a caller that finds none free rests and looks again.
+3. The AP wakes the BSP if that one halts (an IPI on `apic::WAKE_VECTOR`, as
+   `cpu::run_on` does), looks at the slot for 20 µs and then rests
+   (`tasks::rest`) until it says "done". On a shared core the other programs
+   run meanwhile.
+4. The BSP serves the slots wherever it waits (`serve_until`): while a program
+   start at boot waits for a free processor (the running programs' calls may
+   be what lets them end), and after the boot for good (`serve_forever`):
+   serve every slot that waits, look on for 50 µs after a call, then halt. To
+   serve one, it switches to the caller's address space, so the caller's
+   pointers can be checked and read as now (`paging::user_readable`). It also
+   makes the caller the current program for the call (events, limits and
+   channels ask whose call it is). Then it runs the same code as today, writes
+   the result into the slot, and switches back.
 5. The AP sees "done", puts the result in `EAX` and returns to the program.
 
 ## Which calls stay on the caller's core
@@ -48,8 +48,8 @@ the BSP only halted.
 | `LINUX_ENTRY` | caller's core | only keeps an address |
 | `SET_THREAD_BASE` | caller's core | writes that core's GDT |
 | `PROTECT_PAGES`, `UNMAP_PAGES` | caller's core | changes the rights of pages that core has in its TLB; refused for a program with threads (no TLB shootdown) |
-| `LOOKUP`, `GROW_HEAP`, `MAP_PAGES`, `LIMITS`, the other `EVENT_*` calls, `DEBUG_*` | BSP | kernel work |
-| `RUN` (new) | BSP | loads a program: today's `qos::programs::run`, which already works only there |
+| `LOOKUP`, `GROW_HEAP`, `MAP_PAGES`, `LIMITS`, `SET_CLOCK`, the other `EVENT_*` calls, `DEBUG_*` | BSP | kernel work |
+| `RUN` (new) | BSP | loads a program: `qos::programs::start`, which already works only there |
 | `COPY_PROGRAM` | BSP | copies the caller's memory, which waits meanwhile ("Copies of a program") |
 | `STATUS` (new) | BSP | reads QKernel's list of programs |
 | `END` (new) | BSP | marks programs in QKernel's list; each ends on its own core |
@@ -82,7 +82,9 @@ enum class Result : std::uint32_t {
 	STARTED, INVALID, NO_FILE, NOT_EXECUTABLE, NOT_A_PROGRAM, ARGUMENTS_TOO_BIG,
 	READ_FAILED, NO_LIBRARY, UNRESOLVED_IMPORT, NO_CORE, LIST_FULL, NO_MEMORY, STREAMS,
 	NOT_FOR_QOS, OTHER_SYSTEM_CALLS,	// the program's note (qos/abi/program_note.h)
-	LINUX_PROGRAM, OTHER_PROCESSOR,	// what it is instead (qos/kernel/program_identity.h)
+		LINUX_PROGRAM, OTHER_PROCESSOR,	// what it is instead (qos/kernel/program_identity.h)
+	OVER_LIMIT,	// COPY_PROGRAM only
+
 };
 
 // STATUS: EBX = program number, ECX = pointer to a uint32 for the exit
@@ -105,7 +107,7 @@ while (qos::runtime::status(*started).status == qos::run::Status::RUNNING) {
 Where and how the child runs is always the caller's to say (`sharing`),
 as with the kernel's `qos::programs::run`; it doesn't follow the caller,
 whose core may not take another program at all. If no processor fits,
-`RUN` returns `RUN_NO_CORE`.
+`RUN` returns `NO_CORE`.
 
 What the child takes from the caller:
 
@@ -119,7 +121,7 @@ What the child takes from the caller:
   connection; the child's connection uses the caller's), so their output
   follows each other instead of overwriting.
 
-`RUN` tries once: either the program has started (`RUN_STARTED`, its
+`RUN` tries once: either the program has started (`STARTED`, its
 number written through `ECX`), or an error code comes back at once. The program or its library
 decides what to do with an error (try again later, report it); the kernel
 neither retries nor waits for a free processor.
@@ -129,20 +131,19 @@ Waiting is the caller's own: it asks `STATUS` again, resting in between
 
 ## Ending a program
 
-`END` (`EBX` = a program's number, answer a `qos::run::EndResult`; in
-programs `qos::runtime::end(number)`, libposix's `kill(pid, signal)`):
-allowed for a program that started it, or started one of the programs it
-was started from (`Program::parent`, as far as those still run), else
-`NOT_ALLOWED`; `NO_PROGRAM` if none runs with that number. On the boot
-processor it marks the program and every running program started from it,
-at any depth (`Program::is_ending`, `qos::programs::end`), and answers
-`ENDING` at once. Each marked program ends on its own core at its next
-system call or module call (`usermode::end_if_asked`, only for calls from
-ring 3), as a program killed by a signal: exit code `ENDED_BY + 9` (137).
-A program that never calls the kernel (a loop of its own) isn't reached:
-programs aren't interrupted, and a shared core switches only when a
-program gives it away. `sbin/sshd` uses it to end a command whose client went
-away, or that ran longer than 10 minutes.
+`END` (`EBX` = a program's number, answer a `qos::run::EndResult`; in programs
+`qos::runtime::end(number)`, libposix's `kill(pid, signal)`): allowed for a
+program that started it, or started one of the programs it was started from
+(`Program::parent`, as far as those still run), else `NOT_ALLOWED`;
+`NO_PROGRAM` if none runs with that number. On the boot processor it marks the
+program and every running program started from it, at any depth
+(`Program::is_ending`, `qos::programs::end`), and answers `ENDING` at once.
+Each marked program ends on its own core, at once in ring 3 (an IPI on
+`apic::END_VECTOR`), else on its way out of the call it is in
+(`usermode::end_if_asked`, only for calls from ring 3), as a program killed by
+a signal: exit code `ENDED_BY + 9` (137). So a loop that never calls the
+kernel ends too. `sbin/sshd` uses it to end a command whose client went away,
+or that ran longer than 10 minutes.
 
 ## Copies of a program
 

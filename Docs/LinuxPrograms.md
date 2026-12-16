@@ -1,8 +1,8 @@
 # Running Linux programs
 
 `bin/linux FILE [ARGUMENT...]` runs a 32-bit x86 Linux program. So far: static
-programs at a fixed address, also with glibc, that read files and print
-(`Src/user/linux/tests/`).
+programs at a fixed address, also with glibc: BusyBox, Doom, ffmpeg and
+mplayer run (`Src/user/linux/tests/`).
 
 `linux` is an ordinary QOS program (`Src/user/linux/`), and the Linux program
 runs inside it, in its address space, with its rights. Nothing protects the
@@ -33,9 +33,9 @@ keeps those registers.
 
 | | |
 |---|---|
-| files (`files.cpp`) | `open`, `openat`, `read`, `write`, `readv`, `writev`, `close`, `lseek`, `_llseek`, `statx`, `access`, `faccessat`, `readlink`, `readlinkat`, `ioctl` (only `TCGETS`: is it a terminal), `mkdir`, `rename`, `unlink`, `rmdir` and their `*at` forms, `chmod`, `chown` (to root, whose all are), `truncate`, `utimensat` (QOS keeps no times), `fcntl`, `dup`, `dup2`, `dup3`, `pipe`, `pipe2` (within the program), `fsync` |
+| files (`files.cpp`) | `open`, `openat`, `read`, `write`, `readv`, `writev`, `close`, `lseek`, `_llseek`, `statx`, `access`, `faccessat`, `readlink`, `readlinkat`, `ioctl` (a terminal's modes and size: `TCGETS`, `TCSETS`, `TIOCGWINSZ`), `mkdir`, `rename`, `unlink`, `rmdir` and their `*at` forms, `chmod`, `chown` (to root, whose all are), `truncate`, `utimensat` (QOS keeps no times), `fcntl`, `dup`, `dup2`, `dup3`, `pipe`, `pipe2` (within the program), `fsync` |
 | directories (`directories.cpp`) | `getdents64`, `getcwd`, `chdir`, `fchdir`; `openat` and the like relative to an open one |
-| memory (`memory.cpp`) | `mmap2` (new memory only: no files, no chosen address, nothing executable), `munmap`, `mprotect`, `set_thread_area` (through QKernel's `SET_THREAD_BASE`, `Docs/Threads.md`, choice 6) |
+| memory (`memory.cpp`) | `mmap2` (new memory, or `/dev/fb0`: no files, no chosen address, nothing executable), `munmap`, `mprotect`, `set_thread_area` (through QKernel's `SET_THREAD_BASE`, `Docs/Threads.md`, choice 6) |
 | the program (`process.cpp`) | `exit`, `exit_group`, `getpid`, `gettid`, `uname`, `clock_gettime`, `clock_nanosleep` (also the 64-bit ones), `gettimeofday`, `getrandom`, `ugetrlimit`, `getrusage`, the user and group (0) |
 | copies and signals (`children.cpp`) | `fork`, `vfork`, `clone` and `clone3` (not for threads), `waitpid`, `wait4`, `kill`, `tkill`, `tgkill`, `rt_sigaction`, `rt_sigsuspend` |
 | the screen (`framebuffer.cpp`, `raw_keys.cpp`; `LinuxGraphics.md`) | `/dev/fb0`: its `ioctl`s, `write`, `mmap2`; key codes from `/dev/tty` |
@@ -115,10 +115,11 @@ here:
   written at its end from then on, until the program moves the position
   itself (`files::prepare_for_copy`). Reading isn't covered: a copy that
   reads from a file its original reads too doesn't move it on there.
-- **Signals**: none comes from outside. `rt_sigsuspend` waits for a copy to end
-  and calls the handler for `SIGCHLD` (a shell's `wait`); one the program
+- **Signals**: none comes from outside. `rt_sigsuspend` waits for a copy to
+  end and calls the handler for `SIGCHLD` (a shell's `wait`); one the program
   sends itself goes to its handler, or does what it does by itself. Another
-  program is ended by any signal but 0.
+  program is ended by any signal that would end one by itself (0, `SIGCHLD`,
+  `SIGSTOP` and the like do nothing).
 
 At most 8 programs of one family run at a time (`RLIMIT_NPROC`).
 

@@ -2,7 +2,7 @@
 
 How QOS reads partition tables and gives raw access to a partition. The formats themselves (MBR, EBRs, GPT, the protective and hybrid MBR) are summarised in `Docs/references/MbrAndGpt.md`, after the UEFI specification 2.10 chapter 5 and EDK2's reader.
 
-What exists: every disk's table is read once when the module `ata` starts; the partitions are listed through `ata`'s exports (and `bin/partitions`), and modules can read and write the sectors of one partition, bounded by it. File systems on partitions (which `fs` serves, how programs name them) come later.
+What exists: every disk's table is read once when the module `ata` starts; the partitions are listed through `ata`'s exports (and `bin/partitions`), and modules can read and write the sectors of one partition, bounded by it. `fs` finds its FAT volumes through these (`Docs/Fat32.md`, `Docs/PartitionedDisk.md`).
 
 ## The reader
 
@@ -45,12 +45,12 @@ What exists: every disk's table is read once when the module `ata` starts; the p
 ## Tests
 
 - `tools/tests/run.sh partitions` (host, sanitizers): tables built in memory for what tools won't make: the CRC check value, MBR entries overlapping or past the end, an invalid status, NTFS from sector 0, a partition over sector 0, EBR loops and chains leaving their extended partition or missing `55 AA`, GPT entries outside the usable area, overlapping or ending before they start, non-ASCII and 36-character names, more partitions than room, `0xEE` not at sector 1 (19 checks).
-- `tools/tests/partitions.sh` (host, needs `sfdisk`, `sgdisk`, `mkfs.fat`): images made with the real tools, read by `partitions_dump` and compared with `sfdisk -J`: MBR with logical partitions, MBR with a gap, GPT, GPT with the primary header or array damaged, the backup destroyed, both destroyed, a hybrid MBR (`sgdisk -h`), a real MBR over a stale GPT, FAT from sector 0, the QOS image, zeros (12 images).
+- `tools/tests/partitions.sh` (host, needs `sfdisk`, `sgdisk`, `mkfs.fat`): images made with the real tools, read by `partitions_dump` and compared with `sfdisk -J`: MBR with logical partitions, MBR with a gap, GPT, GPT with the primary header or array damaged, the backup destroyed, both destroyed, a hybrid MBR (`sgdisk -h`), a real MBR over a stale GPT, FAT from sector 0, the QOS image, a disk of `make_data_disk.sh`, zeros (13 images).
 - Real disks (done by hand): a PC's tables (a 1TB and a 4TB GPT disk with their first 34 and last 33 sectors, a 2TB and a 500GB MBR disk, an NVMe MBR) as sparse images of the disks' full size (`truncate -s`, the dumps at the start and the end): `partitions_dump` and `sfdisk -J` agree on every one, also with the primary header destroyed (the backup's entries) and with the backup destroyed; in QEMU on AHCI ports the same tables, and the temporary test wrote the first and last sector of each disk's last partition, the 4TB disk's at sector 7,814,033,407 (past 2^32) included, and exactly there on the host.
 - In QEMU (done by hand): the test images attached as more disks (`./run.sh -- -drive file=Output/tests/partition_images/mbr.img,format=raw,if=ide,index=1 ...`, with `--ahci` as AHCI ports); the log and `bin/partitions` show the tables; a temporary test in `mods/startup` wrote the first and last sector of a partition through `write_partition`, read them back, saw writes past the end refused, and on the host exactly those two sectors had changed, on IDE and on AHCI.
 
 ## Not yet
 
-- File systems on partitions: `fs` still finds FAT16 itself (whole disk or the first FAT16 MBR entry); serving several volumes and how programs name them is the next design step.
+- More volumes: `fs` mounts the boot disk's data partition at `data` (`Docs/PartitionedDisk.md`); other FAT partitions next to it, and how programs name them, are still open.
 - Writing tables (creating or changing partitions, restoring a damaged primary GPT from the backup).
 - Re-reading a table after it changed, sector sizes other than 512 bytes (4Kn disks). `ata::read`/`write` on a whole disk still take 32-bit sector numbers (`ata::sectors` stops at 0xFFFFFFFF; `Table::disk_sectors` is the whole size); the partition exports reach everything.

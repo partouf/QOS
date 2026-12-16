@@ -39,7 +39,6 @@ never starts.
 
 Through the code, with diagrams: `ThreadsWalkthrough.md`.
 
-
 - **The module** (`qos/modules/threads.h`): `start`, `exit`, `join`,
   `self` (the calling thread's id, `MAIN` in the first thread: QKernel
   keeps the running thread per core, swapped by `tasks` with the
@@ -133,8 +132,7 @@ Through the code, with diagrams: `ThreadsWalkthrough.md`.
   side thread, saw 0 for `EAGAIN` and took a non-blocking read for a
   broken connection (the port `crosscables`). Every port is rebuilt since
   (`./ports.sh NAME` after picolibc changes; `nm LIB | grep ' U errno$'`
-  finds one that isn't); not `cpptrace`, which no longer builds (it
-  expects `__linux`). Every program now imports the module `threads`
+  finds one that isn't). Every program now imports the module `threads`
   (`libthreads.so` in the C library's link group).
 - **Emulated TLS** (`Src/user/runtime/emutls.cpp`, clang builds): a
   variable gets an index on first use; each thread an array of its copies
@@ -163,9 +161,9 @@ Through the code, with diagrams: `ThreadsWalkthrough.md`.
   SMP_TOPOLOGY=sockets=1,cores=4,threads=2`, and twice in a row from
   `sh` (the main thread then a task on the shared core).
 
-## What QOS has now
+## What QOS had before threads
 
-| Part | Now |
+| Part | Then |
 |---|---|
 | A program | one address space, one flow of control, one user stack (1MB below `STACK_TOP`, `qos/kernel/program.h`), one `program::Program` (space, heap end, number, group, limits, libraries, CPU time) |
 | Where it runs | an AP of its own (`OWN_CORE`), or as a task on a shared core (`ALLOWED`/`ONLY`, `Docs/Cooperative.md`); never on the BSP |
@@ -179,13 +177,12 @@ Through the code, with diagrams: `ThreadsWalkthrough.md`.
 | C++ | libstdc++ with the single-threaded `gthr-default.h` (no `std::thread`; `std::mutex` does nothing); `-fno-threadsafe-statics` |
 | QOS's runtime | the heap (`Src/user/runtime/heap.cpp`) and the streams take no locks |
 | POSIX | libposix's `threads.cpp`: `pthread_create` fails with `EAGAIN`; mutexes, keys, once and barriers behave as they do with one thread (before threads: see "Built") |
-| Ending | `EXIT` ends the program; an exception ends it; `END` (system call 16) sets `is_ending`, which its core checks at each system call and module call |
+| Ending | `EXIT` ends the program; an exception ends it; `END` sets `is_ending`, which its core checks at each system call and module call |
 
 ## What a thread needs, whatever the choice
 
-- **Its own state**: registers, a user stack, the x87 state (and the SSE
-  state once `CR4.OSFXSR` is on), an id, a state (running, ready, waiting,
-  ended) and an exit value.
+- **Its own state**: registers, a user stack, the x87 state and the SSE state,
+  an id, a state (running, ready, waiting, ended) and an exit value.
 - **A way to start, end and join one.**
 - **A way to wait for another thread** (a lock, a condition, a join)
   without spinning on a core that the other thread needs.
@@ -416,11 +413,10 @@ their own.
 
 ## Choice 8: the processor's topology (Hyper-Threading and the like)
 
-QOS treats every processor the MADT lists as an equal core: `cpu::Cpu`
-has a number and an APIC ID, nothing more, and `cpu::claim_idle` takes the
-first free one that fits. Real processors aren't that flat, and once a
-program has several threads (choice 2B or 2C), where each one runs
-starts to matter.
+For programs QOS treats every processor the MADT lists as an equal core:
+`cpu::claim_idle` takes the first free one that fits (threads are placed by
+topology: "Built"). Real processors aren't that flat, and once a program has
+several threads (choice 2B or 2C), where each one runs starts to matter.
 
 ### What processors share
 
@@ -457,16 +453,14 @@ and QEMU can't emulate hybrid cores.
   `0x20` Atom = E); leaf 6 and the HFI table (Intel Thread Director:
   per-core performance and efficiency classes that change at run time).
 - **NUMA**: the ACPI SRAT (which processor and which memory belong to
-  which node) and SLIT (distances); QKernel reads only the MADT so far,
-  through `acpi::find`.
+  which node) and SLIT (distances); QKernel doesn't read them so far.
 - Each AP reads its own leaves when it starts (`smp`), since CPUID
   describes the processor that runs it, and stores the result in its
   `cpu::Cpu` (built: `qos/kernel/topology.h`, `Kernel.md` "Topology":
   package, core, thread, L2 and L3 group, core type; not the NUMA node);
   programs read it through `cpus::topology` (`bin/lscpu`).
-- **Limit**: the MADT reader keeps 8 processors (`acpi::Madt`); a 4-core
-  processor with SMT fills it. A larger table, or keeping only the first
-  thread of each core, are themselves options.
+- **Limit**: the MADT reader keeps 256 processors (`acpi::Madt`), as many as
+  there are 8-bit APIC IDs.
 
 ### Options
 
@@ -690,16 +684,11 @@ These go together without contradicting each other; others are possible.
 
 ## Open questions
 
-- Does QOS's own thread start take a placement hint ("Placement hints from
-  the program"), and in which shape?
-
 - With SMT, is a sibling "a core" for `OWN_CORE`, or does `OWN_CORE`
   mean a whole physical core?
 
-- Do threads run with the program's `Sharing`, or does a thread start
-  carry its own?
-- How many threads per program, and does that count against `PROGRAMS`
-  (16) or a limit of its own (`RLIMIT_NPROC`-like in `qos/abi/limits.h`)?
+- 64 threads run at most, every program's together (`MAX_THREADS`): also a
+  limit per program (`RLIMIT_NPROC`-like in `qos/abi/limits.h`)?
 - Should the BSP's single queue for system calls stay, when one program
   can have several calls outstanding at once?
 - `fork`: refused for a program with threads (`Docs/StartingPrograms.md`,

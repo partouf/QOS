@@ -99,8 +99,10 @@ int main()
 	struct stat status{};
 	detail::check("stat: a character device, size 0", stat("/dev/zero", &status) == 0 && S_ISCHR(status.st_mode)
 		&& status.st_size == 0);
-	detail::check("/dev lists null, zero, urandom, random",
-		detail::names_in("/dev") == std::vector<std::string>{"null", "zero", "urandom", "random"});
+	constexpr std::array FIRST{"null", "zero", "urandom", "random"};	// then what modules add (fs::add_device)
+	const auto names = detail::names_in("/dev");
+	detail::check("/dev lists null, zero, urandom, random first",
+		names.size() >= FIRST.size() && std::equal(FIRST.begin(), FIRST.end(), names.begin()));
 	detail::check("nothing can be made in /dev", fopen("/dev/new", "w") == nullptr && unlink("/dev/null") == -1);
 	detail::check("through fs: a device, no size", fs::type("dev/null") == fs::Type::DEVICE
 		&& fs::size("dev/null") == fs::NO_SIZE && fs::read("dev/zero", 1000, buffer) == sizeof buffer);

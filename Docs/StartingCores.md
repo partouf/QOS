@@ -15,7 +15,7 @@ writes a number somewhere, the others can read it there.
 When you switch the computer on, **only one core runs**. It is called the
 **BSP** (bootstrap processor, "the one that boots"). The firmware (the
 BIOS) runs on it, then the boot sector, stage 1, stage 2 and QKernel.
-Until now QOS only ever used that one core.
+At first QOS only used that one core.
 
 The other cores are called **APs** (application processors). After
 power-on they are **asleep**: they don't execute anything. They wait for
@@ -114,7 +114,7 @@ the BSP can read how far it got.
    an ACPI table listing every core and its APIC ID), skipping itself,
    and calls `start_processor` for each one.
 
-### On the BSP, for each AP: `start_processor(cpu, apic_id)`
+### On the BSP, for each AP: `start_processor(apic_id)`
 
 1. **Get a stack** for the AP (`stacks::allocate`: 4 pages of memory, with
    an unmapped page below it, so running off the end is caught instead of
@@ -125,10 +125,10 @@ the BSP can read how far it got.
 4. **Send STARTUP** with vector `0x08`. Wait 200 µs.
 5. If the AP hasn't moved yet (progress still 0), **send STARTUP again**,
    as the recipe says. If it already moved, a second STARTUP isn't needed.
-6. **Wait for the AP to say "I'm here"**: check its flag
-   `cpu_started[cpu]` up to 10 times, 10 ms apart (100 ms in total).
+6. **Wait for the AP to say "I'm here"**: check the state in its entry of the
+   table of processors up to 10 times, 10 ms apart (100 ms in total).
 7. Return whether it arrived. If not, the caller prints how far it got:
-   "CPU 0x02 (APIC 0x02): didn't start, got to step 0x00".
+   "APIC 0x02: didn't start, got to step 0x00".
 
 The APs are woken **one after another**, never at the same time. That is
 why one note on the fridge is enough: by the time the next AP is woken,
@@ -145,7 +145,8 @@ It starts at `0x8000` in 16-bit real mode:
 3. Switch on protected mode (a bit in the control register **CR0**), and
    jump into the 32-bit part of the trampoline. Now it runs 32-bit code.
 4. Load the segment registers as QKernel uses them. Write progress 2.
-5. Load CR3 from the note and switch on paging (more bits in CR0). Now
+5. Set the CR4 and EFER bits (PAE and no-execute, which the page tables use),
+   load CR3 from the note and switch on paging (more bits in CR0). Now
    addresses are translated exactly as for QKernel. Write progress 3.
 6. Load the stack pointer from the note, put the CPU number where a C++
    function expects its first argument, write progress 4, and **call
@@ -153,11 +154,11 @@ It starts at `0x8000` in 16-bit real mode:
 
 ### On the AP: `ap_main(cpu)`, in C++
 
-1. Set `cpu_started[cpu] = true`. The BSP, which is checking this flag,
-   now knows the AP arrived. (This works because all cores share memory.)
-2. Halt: `cli` (no interrupts) and `hlt` (sleep), in a loop. That's all
-   for now: milestone 1 only proves that every core can reach QKernel's
-   C++ code.
+1. Load the IDT and its own GDT, switch its local APIC on, and set the state
+   in its entry to "running". The BSP, which is checking it, now knows the AP
+   arrived. (This works because all cores share memory.)
+2. Wait for work (`cpu::serve`): sleep until the BSP wakes it with something
+   to run.
 
 ### Back on the BSP
 
@@ -185,18 +186,16 @@ sequenceDiagram
     AP->>Block: progress 3, read stack and CPU number
     AP->>Block: progress 4
     Note over AP: ap_main(1) in C++
-    AP->>BSP: cpu_started[1] = true
-    Note over AP: sleeps
+    AP->>BSP: state = running
+    Note over AP: waits for work
     Note over BSP: next AP, then "CPUs: 0x04 of 0x04 started"
 ```
 
-## 7. What it doesn't do yet
+## 7. What came after
 
-The APs only arrive and go to sleep. They don't know yet which core they
-are when asked later, they don't run any useful work, and they can't be
-woken again. That is milestones 2 and 3 in `Docs/SMP.md`: a table of
-cores so each one can find out who it is, and a way to hand a core a
-function to run.
+In milestone 1 the APs only arrived and went to sleep. Since then (milestones
+2 and 3 in `Docs/SMP.md`) each core can find out who it is, and the BSP hands
+an AP a function to run: the programs run there.
 
 ## Words used
 
@@ -211,7 +210,7 @@ function to run.
 | real mode | the processor's oldest 16-bit mode, the state every core starts in |
 | protected mode | the 32-bit mode QKernel runs in |
 | paging | address translation through page tables; QKernel uses it |
-| GDT | the table that defines the memory segments; all cores use QKernel's |
+| GDT | the table that defines the memory segments; each core gets one of its own; an AP starts with the BSP's |
 | CR0, CR3 | control registers: CR0 switches the modes on, CR3 holds the page directory's address |
 | stack | a core's scratch memory for running functions; every core needs its own |
 | trampoline | the small piece of code that takes an AP from real mode to where QKernel's code can run |

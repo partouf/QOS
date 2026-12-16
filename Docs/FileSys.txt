@@ -19,7 +19,7 @@ Changes in version 1.1:
    directory records are 20 bytes with a 14 byte name, so it holds
    25 directories.
  - Structures are defined in Src/include/fs.inc (NASM) and
-   Src/cpp/include/qos/fs.h (C++).
+   Src/cpp/include/qos/storage/fs.h (C++).
 
 
 

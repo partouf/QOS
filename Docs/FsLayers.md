@@ -52,10 +52,10 @@ paths: libposix (`open`, `stat`, `opendir`), the runtime's
   and in `fs` one lookup in an empty table per call.
 - **QOS's own C++ programs** mount what they want themselves (most want
   nothing).
-- **POSIX programs** get the usual paths without asking: libposix mounts
-  them once, at its first path call (`open`, `stat`, `access`, `opendir`,
-  ...). Programs that never call those (all of QOS's own, today) don't
-  get them, and don't carry the code.
+- **POSIX programs** get the usual paths without asking: libposix mounts them
+  once, at its first path call (`open`, `stat`, `access`, `opendir`, ...).
+  Programs that never call those (most of QOS's own) don't get them, and don't
+  carry the code.
 - The layers' code is in `fs`, loaded once for everyone, not in each
   program.
 
@@ -69,12 +69,14 @@ Inside `Src/modules/fs/`:
 | the mount table | `mounts.cpp/.h` | per program: mount point → layer; lookup of a path; forgetting ended programs |
 | a layer | `layer.h`, `layer.cpp` | what every layer answers: `status`, `read`, `write`, `create`, `remove`, `rename`, `entry`, `forget(program)` |
 | memory | `memory_layer.cpp/.h` | files in memory, per program, or shared with its copies (`/tmp`) |
-| devices | `device_layer.cpp/.h` | `null`, `zero`, `urandom`, `random`, later `tty` (`/dev`) |
+| devices | `device_layer.cpp/.h` | `null`, `zero`, `urandom`, `random`, and those modules add, such as `fb0` (`/dev`) |
+| streams | `stream_layer.cpp/.h` | between programs (`streams`), below |
 | the program | `program_layer.cpp/.h` | the program's own, as links: `self/exe`, later `maps` (`/proc`) |
 | the exports | `fs_module.cpp` | look the path up in the mounts, then ask the layer or the disk |
 
-The exports stay as they are (paths, offsets, buffers: the export ABI);
-two are added, `mount` and `unmount`.
+The exports stay as they are (paths, offsets, buffers: the export ABI); added
+are `mount`, `unmount`, `mount_point`, `target`, and for modules only
+`inherit`, `add_device`, `connect` and `disconnect`.
 
 ## Layers
 
@@ -109,15 +111,16 @@ it ends, and no other program sees it, except its copies (`fork`):
 
 ### Devices (`Layer::DEVICES`, milestone 2, done)
 
-Not files: a type of their own, `fs::Type::DEVICE`, nothing stored, each
-name doing what it is when read or written: `null` (reads nothing, takes
-every write), `zero` (reads zeroes, takes writes), `urandom` and `random`
-(random bytes from QKernel's module `randomness`, `Docs/Random.md`; both
-the same, as on Linux since 5.6; writes are taken and dropped), and later
-`tty` (the program's terminal, from `channels`). Offsets don't matter.
-They are listed, `status` gives them a size of 0 (`fs::size`: `NO_SIZE`),
-and they can't be created, removed or renamed. The layer holds nothing,
-so it has no lock (`device_layer.cpp`).
+Not files: a type of their own, `fs::Type::DEVICE`, nothing stored, each name
+doing what it is when read or written: `null` (reads nothing, takes every
+write), `zero` (reads zeroes, takes writes), `urandom` and `random` (random
+bytes from QKernel's module `randomness`, `Docs/Random.md`; both the same, as
+on Linux since 5.6; writes are taken and dropped), and later `tty` (the
+program's terminal, from `channels`). Offsets don't matter. They are listed,
+`status` gives them a size of 0 (`fs::size`: `NO_SIZE`), and they can't be
+created, removed or renamed. It keeps nothing per program; the devices other
+modules add (`fs::add_device`, such as `fb0`) are in a table with a lock
+(`device_layer.cpp`).
 
 In libposix: `open` neither creates nor truncates a device (`O_TRUNC` is
 ignored), appending and `SEEK_END` don't apply (the position stays as it
@@ -190,8 +193,9 @@ leading `/` is dropped): `Src/user/compat/posix/paths.cpp`, which `open`,
 
 ## Locks
 
-`fs`'s disk code has no lock of its own today (not changed here). The new
-parts each lock their own state, never one lock around the module:
+`fs`'s disk code has its own locks (one write at a time per volume, the FAT
+caches). The new parts each lock their own state, never one lock around the
+module:
 
 - the mount table: a `qos::SpinLock`, held only to look up, add or remove
   an entry; a lookup copies the result out and lets go before the layer is
@@ -199,14 +203,14 @@ parts each lock their own state, never one lock around the module:
 - each layer: its own lock around its own state (memory: the files);
 - never a layer's lock while holding the table's, or the other way round.
 
-A program's files are only used by that program (one core at a time),
-except when they are dropped after it ended, from whichever core serves the
-next `fs` call: the layer's lock covers that.
+A program's files are used by its threads and its copies, perhaps on several
+cores at once, and dropped after the last of them ended: the layer's lock
+covers that.
 
 ## Limits
 
-- At most `MOUNTS` (8) mount points per program, `PROGRAMS` (64) programs
-  with mounts at once.
+- At most `PER_PROGRAM` (8) mount points per program, `SLOTS` (256) of all
+  programs together.
 - Mount points are one name at the root (`tmp`, `proc`, `dev`).
 - Each layer at most once per program (a layer keeps its files by program,
   not by mount point).

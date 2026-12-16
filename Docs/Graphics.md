@@ -1,21 +1,21 @@
 # Graphics video modes
 
-Plan: QOS on a pixel framebuffer instead of (or as well as) VGA text
-mode at `0xB8000`. It lists what has to change, the options for each part
-and what each costs; the choices are open (end of the document).
-Related: `Ncurses.md` ("Beyond: a graphical console", the fonts),
-`Ui.md` (its framebuffer backend), `Usb.md` part 2 (the G19's LCD, a
-second display).
+Plan, partly built (the terminals in a picture, the module `display`): QOS on
+a pixel framebuffer instead of (or as well as) VGA text mode at `0xB8000`. It
+lists what has to change, the options for each part and what each costs; the
+choices are open (end of the document). Related: `Ncurses.md` ("Beyond: a
+graphical console", the fonts), `Ui.md` (its framebuffer backend), `Usb.md`
+part 2 (the G19's LCD, a second display).
 
 ## What exists now
 
-- Everything on the screen is VGA text mode 3 (80x25, 16 colours, CP437),
-  written to `0xB8000`: stage 2 and QKernel through `qos/vga.h`
-  (`Src/cpp/common/vga.cpp`, shared, no lock of its own;
-  `qos::screen::Line` in QKernel), and after the modules are in, the
-  module `channels` (`Src/modules/channels/screen.cpp`: it composes a
-  page and writes only the cells that differ, `COLUMNS = 80` fixed).
-  QKernel's halt lines (exceptions) write `0xB8000` again themselves.
+- Until the module `startup` runs, everything on the screen is VGA text mode 3
+  (80x25, 16 colours, CP437), written to `0xB8000`: stage 2 and QKernel
+  through `qos/vga.h` (`Src/cpp/common/vga.cpp`, shared, no lock of its own;
+  `qos::screen::Line` in QKernel), and after the modules are in, the module
+  `channels` (`Src/modules/channels/screen.cpp`: it composes a page and draws
+  only the cells that differ, as VGA text or in a picture: below). QKernel's
+  halt lines (exceptions) write `0xB8000` again themselves.
 - `BootInfo` hands over `vga_cursor` and `vga_attr`; it has a `size`
   field for larger versions.
 - Only stage 2 calls the BIOS (`bios_interrupt`, back to real mode for
@@ -79,7 +79,7 @@ Not there yet: telling a program that the size changed; more colours; scrolling 
 | **B. VBE from QKernel, early** | `kernel_main` before `paging::init` (or with paging off briefly: the low 4MB is 1:1), through a real-mode thunk copied below 1MB, as the AP trampoline is to `0x8000`; QKernel's GDT needs 16-bit selectors for it (`0x28` is user data there now) | only at boot, before the APs and the APIC | yes | yes | no size limit; QKernel's IDT/PIC/GDT state has to be restored after each call, as stage 2 does |
 | **C. VBE at run time through virtual 8086 mode** | a v8086 task with a monitor in QKernel (emulates `CLI`/`STI`/`INT`/`IN`/`OUT`, IOPL), the low 1MB mapped 1:1 (it is) | yes | yes | likely; some video ROMs use 32-bit instructions or call the PCI BIOS, which the monitor must allow | a monitor in the kernel (some hundred lines), a new kind of task, interrupts from the ROM to route |
 | **D. VBE at run time through an x86 emulator** | the video ROM interpreted in software in a module (x86emu, as Xorg, coreboot and U-Boot used; MIT-licensed C) with callbacks for I/O ports and memory | yes, from any core and any state | yes | yes (that is what x86emu was made for) | a port of some thousands of lines; the module limit (128KB) may be tight; slow, but a mode set is rare |
-| **E. Bochs VBE natively** | a module writing the `VBE_DISPI` registers (index/data ports, or BAR 2's MMIO), framebuffer from BAR 0 via `pci` | yes, any size | yes (also VirtualBox) | no | some tens of lines; useful for development only |
+| **E. Bochs VBE natively** | a module writing the `VBE_DISPI` registers (index/data ports, or BAR 2's MMIO), framebuffer from BAR 0 via `pci` | yes, any size | yes (also VirtualBox) | no | done: the module `bochsvga`; useful for development only |
 | **F. A native Radeon driver** | modesetting the Evergreen display engine, through AtomBIOS tables (an interpreter, as Linux's `atom.c`) | yes | no | yes | very large; only worth it for things VBE can't give (native panel timing without the ROM, several outputs) |
 | **G. Plain VGA registers** | mode 12h (640x480x16, planar) or 13h (320x200x256) by programming the VGA registers, no BIOS | yes | yes | yes (the card is VGA-compatible) | small; low resolutions and planar memory; little more than text mode gives |
 | **H. UEFI GOP** | the firmware's framebuffer, only when QOS boots through UEFI | no | with OVMF | for USB sticks (its only USB boot path) | needs a UEFI loader for QOS first: a separate project |
@@ -132,8 +132,8 @@ only covers banks, the display start and the palette, not setting modes.
 
   | Option | How | Notes |
   |---|---|---|
-  | uncached, as device memory now | nothing new | correct, slow; workable if only changed cells are drawn (`channels` does that already) |
-  | write-combining through PAT | program `IA32_PAT` (MSR `0x277`) on every processor (the BSP in `paging::init`, each AP in `ap_main`, the same value everywhere) and choose the WC entry with the PTE's PAT/PCD/PWT bits (the PAT bit is bit 7 in a 4KB PTE) | supported by the E-350 (Bobcat) and QEMU; every core must have the same PAT |
+  | uncached, as device registers | nothing new | correct, slow; workable if only changed cells are drawn (`channels` does that already) |
+  | write-combining through PAT | program `IA32_PAT` (MSR `0x277`) on every processor (the BSP in `paging::init`, each AP in `ap_main`, the same value everywhere) and choose the WC entry with the PTE's PAT/PCD/PWT bits (the PAT bit is bit 7 in a 4KB PTE) | built (`paging::init_attributes`, `memory::map_combining`); supported by the E-350 (Bobcat) and QEMU; every core must have the same PAT |
   | write-combining through an MTRR | a variable MTRR over the framebuffer, on every core | firmware often uses most MTRRs already; PAT is the more common way now |
   | a back buffer in RAM | draw into cached RAM, copy changed rectangles out | also needed for reading pixels back (reads from the framebuffer are very slow); costs as much RAM as the screen |
 
@@ -157,23 +157,23 @@ that prints must draw glyphs instead.
   the cell grid (columns, rows) from the mode (1024x768 with 8x16 is
   128x48). The halt line path must keep working without the heap and
   without `channels`.
-- **`channels`' screen**: `screen.cpp` becomes one of two backends, text
-  cells or pixels; `COLUMNS` and the lines per screen come from the mode
-  instead of being constants; `composed[]` grows with them (heap rather
-  than a fixed array). Its diff of composed against shown cells already
-  keeps framebuffer writes to what changed. The hardware cursor becomes
-  a drawn one (an inverted cell or an underline), blinking or not.
+- **`channels`' screen** (built: `canvas.cpp`): `screen.cpp` becomes one of
+  two backends, text cells or pixels; `COLUMNS` and the lines per screen come
+  from the mode instead of being constants; `composed[]` grows with them (heap
+  rather than a fixed array). Its diff of composed against shown cells already
+  keeps framebuffer writes to what changed. The hardware cursor becomes a
+  drawn one (an inverted cell or an underline), blinking or not.
 - **Colours.** The 16 VGA colours as a fixed palette; more (256, true
   colour) only with the terminal emulator of `Ncurses.md` step 1, which
   would keep a colour per cell instead of an attribute byte.
 
 ### 4. Choosing the mode, and the way back
 
-- What to ask for: a fixed list (for example 1024x768x32, then
-  800x600x32, then text), the monitor's native size from EDID (`4F15h`;
-  with VBE, only if the BIOS's mode list has that size), or a setting
-  on the disk (`etc/display.conf`: stage 2 can read files by name
-  through `QosFs`, QKernel through `fs`).
+- What to ask for: a fixed list (for example 1024x768x32, then 800x600x32,
+  then text), the monitor's native size from EDID (`4F15h`; with VBE, only if
+  the BIOS's mode list has that size), or a setting on the disk
+  (`etc/display.conf`: it exists, read by the module `startup`: picture or
+  text, and the size).
 - Only 32 bits per pixel, or also 16 and 24 (the colour masks from the
   mode info say how; the drawing code then has two or three pixel
   writers).
@@ -186,12 +186,17 @@ that prints must draw glyphs instead.
 
 ### 5. Programs: buffers, never the framebuffer
 
+Built since 2026-12-16, simpler than below: the module `display` (`info`,
+`write`, `show`: one picture per program, as large as the screen, copied into
+the module; pixels `0x00RRGGBB`; `/dev/fb0`, `LinuxGraphics.md`). The
+surfaces, events and the canvas are still a plan.
+
 The direction: a program only ever gets buffers of its own. It draws
 into them and hands over what changed; the module `display` puts it on
 the screen when that program's terminal is shown. No program sees the
 framebuffer, its address, its pitch or its pixel format, so:
 
-- a program can't take the screen away (Alt+F1..F4 stay QKernel's), and
+- a program can't take the screen away (Alt+F1..F8 stay QKernel's), and
   one that crashes leaves nothing behind;
 - the module composes, scales, converts the pixel format, and later
   places windows, without programs changing;
@@ -207,14 +212,13 @@ handles every pixel format), and pixels only through `ui` (waits for
 
 #### Where the buffer lives
 
-QOS has no memory shared between a program and a module yet. A module
-call is served on the BSP in the caller's address space
-(`StartingPrograms.md`), so the module can read the caller's memory
-during the call. Two ways:
+QOS has no memory shared between a program and a module yet. A module call
+runs on the caller's own processor, in its address space, so the module can
+read the caller's memory during the call. Two ways:
 
 | Option | How | Cost |
 |---|---|---|
-| **a. Copied at `present`** | the buffer is the program's own (its heap); `present(surface, pixels, stride, rect)` copies the rectangle during the call (checked with `user_readable`) into the module's copy of the surface, then onto the screen if shown | nothing new in the kernel; but the copy runs on the BSP with IF = 0: a full 1080p frame is 8MB, milliseconds with interrupts off, so `present` would copy at most so much per call (the runtime splits it), or only mark it and copy later; one copy more per frame; the module keeps a copy of each surface (RAM) to redraw it when its terminal comes back |
+| **a. Copied at `present`** | the buffer is the program's own (its heap); `present(surface, pixels, stride, rect)` copies the rectangle during the call (checked with `user_readable`) into the module's copy of the surface, then onto the screen if shown | nothing new in the kernel; but the copy runs with IF = 0: a full 1080p frame is 8MB, milliseconds with interrupts off, so `present` would copy at most so much per call (the runtime splits it), or only mark it and copy later; one copy more per frame; the module keeps a copy of each surface (RAM) to redraw it when its terminal comes back |
 | **b. Shared pages** | `create_surface` takes frames and maps them twice: into the program (`USER`, writable, NX) and into the kernel area for the module; the program draws there, `present(surface, rect)` only says what changed | no copy into the module, the module can redraw any time; needs a kernel export that maps frames into the caller's space and a record so `program::unload` unmaps them (and later the same for `munmap`, `mmap` of `/dev/fb`-like files); tearing if the program draws while the module reads (double buffering below) |
 
 With b, double buffering: two buffers per surface, `present` hands the
@@ -318,21 +322,22 @@ In dependency order; each ends with a check. The options chosen in parts
 2. **QKernel's text in it.** `qos/vga.h`'s QKernel side draws glyphs; the
    boot lines and a test exception (from `mods/startup`) appear in the
    screenshot.
-3. **`channels` in it.** The second screen backend; the terminals with
-   the mode's rows and columns; Alt+F1..F4 and Shift+PageUp work
-   (`KEYS=` in a headless run).
+3. **`channels` in it.** The second screen backend; the terminals with the
+   mode's rows and columns; Alt+F1..F8 and Shift+PageUp work (`KEYS=` in a
+   headless run). Done (2026-12-16), without step 1's handover: the card's
+   module gives the picture.
 4. **Speed.** PAT write-combining (or the chosen alternative) on every
    core; measure a full-screen redraw in TSC cycles before and after,
-   in QEMU and on the E-350 (through `probed`).
+   in QEMU and on the E-350 (through `probed`). Write-combining is done.
 5. **The E-350.** The same image through `--flash`; since its screen
    can't be seen from here, a `probed` call that writes the framebuffer
    (or the back buffer) to a file on the data partition, fetched with
    `tools/probe.py`, shows what it shows.
 6. **Choosing the mode and the text-mode fallback** (part 4).
-7. **The module `display` and one surface.** Exports, the runtime's
-   `Surface` and `Canvas`, a test program in `data/test` that draws a
-   pattern and text; check: the headless screenshot, then Alt+F1 and
-   back (`KEYS=`) redraws it (`HIDDEN`/`SHOWN`).
+7. **The module `display` and one surface** (so far without surfaces).
+   Exports, the runtime's `Surface` and `Canvas`, a test program in
+   `data/test` that draws a pattern and text; check: the headless screenshot,
+   then Alt+F1 and back (`KEYS=`) redraws it (`HIDDEN`/`SHOWN`).
 8. **Shared pages and double buffering** (if option b), then a second
    display (the G19's LCD) or SDL2, then mode changes at run time (C, D
    or E) if wanted.
@@ -342,11 +347,11 @@ In dependency order; each ends with a check. The options chosen in parts
 1. Which way sets the mode (A–H), and whether QOS should change modes
    after boot at all.
 2. Where the room for the VBE code comes from, if it is stage 2.
-3. Uncached with diffs, write-combining, a back buffer, or WC plus a
-   back buffer.
+3. Uncached with diffs, write-combining, a back buffer, or WC plus a back
+   buffer. Chosen for the terminals: write-combining, only changed cells.
 4. The font: the BIOS's (address only, CP437) or a PSF2 font in QOS
    (Unicode, any size); and whether Unicode comes with it or later, with
-   the terminal emulator of `Ncurses.md`.
+   the terminal emulator of `Ncurses.md`. Chosen so far: the VGA's own font.
 5. Which modes to prefer, which pixel formats to support, and how to ask
    for text mode at boot.
 6. Programs: the buffer copied at `present` (a) or shared pages (b);

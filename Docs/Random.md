@@ -8,12 +8,12 @@ bytes seeded from the jitter alone.
 
 ## Why
 
-`/dev/urandom` (`Docs/FsLayers.md`), libposix's `getentropy` and
-`netstack`'s sequence-number secret all take their randomness from the
+`/dev/urandom` (`Docs/FsLayers.md`), libposix's `getentropy` and `netstack`'s
+sequence-number secret all took their randomness, before this module, from the
 processor's RDSEED and RDRAND. The E-350 (AMD Bobcat, 2011) has neither
 (checked: CPUID leaf 1 ECX bit 30 clear, highest leaf 6), so there
-`/dev/urandom` fails with EIO, `getentropy` with ENOSYS, and ports that
-need random numbers (OpenSSL) don't work.
+`/dev/urandom` failed with EIO, `getentropy` with ENOSYS, and ports that need
+random numbers (OpenSSL) didn't work.
 
 ## The idea
 
@@ -94,9 +94,9 @@ the number of samples per seed follows from it, with a large margin
 
 ## Costs
 
-- One HPET read is about 1 µs on the E-350 (uncached device memory): a
-  harvest of 4096 samples takes a few milliseconds, at the first use and at
-  each reseed, not per request.
+- One HPET read is about 1 µs on the E-350 (uncached device memory): a harvest
+  of 4096 samples takes about 18 ms, at boot and at each reseed (every 1MB),
+  not per request.
 - The generator: ChaCha20, about 10 cycles per byte.
 
 ## Milestones

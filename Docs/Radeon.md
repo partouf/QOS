@@ -26,8 +26,10 @@ started the card.
 Not planned: shaders and 3D (these do need firmware), setting screen modes
 (`Docs/Graphics.md`), interrupts, normal memory, use by programs.
 
-At boot only step 1 runs, which just reads. The rest runs when asked through
-an export, so a card that hangs the machine doesn't hang the next boot.
+When the module starts, only step 1 runs, which just reads. The rest runs when
+asked through an export. With `terminals picture` in `etc/display.conf` (the
+default) the module `startup` asks at every boot: `terminals text` is the way
+out if a card hangs there.
 
 ## How it works
 
@@ -39,6 +41,8 @@ an export, so a card that hangs the machine doesn't hang the next boot.
 | `copy_packets.h` | the copy engine's commands: write a word, fill, copy, fence |
 | `copy_engine.cpp` | `Session`: the engine for one user, commands, `finish()`; switched on by the first, then left on |
 | `screen.cpp` | pictures ("Pictures" below) |
+| `hdmi.cpp` | sound along with the picture (`Sound.md`) |
+| `registers.h` | the registers |
 | `engine_tests.cpp` | `test_engine`, `test_copy`, `measure` |
 
 A `Session` has the engine to itself. It sets the system aperture to the
@@ -75,8 +79,9 @@ it says `NO_MODE`: then a mode has to be set first (`Docs/Graphics.md`).
 There are two pictures: the GPU draws in the one that isn't shown, `flip`
 shows it from the next frame on. `screen_on`, `fill`, `copy`, `put` (pixels
 from the processor, for text), `flip` and `screen_off` are for trying this out
-through `probed`: groups 0 to 2 only. While pictures are on, nothing that is
-printed shows, an exception's line neither.
+through `probed`: groups 0 to 2 only. `text_on` has the terminals drawn in a
+picture (`Graphics.md`). While pictures are on, nothing that is printed shows,
+an exception's line neither.
 
 Measured with a script in `probed` (2026-12-16): 42,600 fills of one pixel, 666
 fills or 455 copies of the whole screen per second; an animation (a field of
@@ -94,6 +99,6 @@ monitor's rate.
 | system aperture, low and high | `0x2034`, `0x2038` | 0, 0 | not set: Linux sets it to the card's memory |
 | screen's address | `0x6810` | `0x00100000` (high: `0xF`) | 1MB into the memory |
 
-BAR 0 (`0xC0000000`) shows the first 256MB of the memory, BAR 2
-(`0xFEB00000`, 256KB) the registers. The module uses the last 1MB of those
-256MB (`video_memory.h`).
+BAR 0 (`0xC0000000`) shows the first 256MB of the memory, BAR 2 (`0xFEB00000`,
+256KB) the registers. The module uses the last 1MB of those 256MB, and of the
+32MB below it what the pictures and `measure` need (`video_memory.h`).

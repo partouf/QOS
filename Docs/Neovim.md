@@ -9,7 +9,7 @@ The port lives in `ports/neovim/` (patches and `build.sh`); the work tree is `Ou
 1. Unpack the release into `Output/ports/src`; `zig build -l` in it fetches its packages into `zig-pkg/`.
 2. Apply the patches: `neovim.patch` to the tree; `libuv.patch` to `zig-pkg/libuv-1.53.0-…` (its `build.zig`), `libuv-sources.patch` to `zig-pkg/N-V-__8AAJDFRw…` (libuv's sources), `tree_sitter.patch` and `aro.patch` to theirs.
 3. `ports/neovim/build.sh`: `zig build nvim_bin -Dtarget=x86-qos -Dcpu=i686 -Dluajit=false -Doptimize=ReleaseSmall` with a libc paths file (QOS's `Src/user/runtime/include` and `Src/user/compat/*/include`, merged as links into one directory, then picolibc's headers; `Output/toolchain/lib` for `-lc`) and `Src/user/user.ld` under a name that carries a hash of QOS's libraries (Zig's cache doesn't see what `-lc`'s linker script pulls in: this relinks `nvim` when libposix or the runtime changed). Result: `zig-out/bin/nvim`, 5.6MB, importing `channels`, `fs`, `netsockets`, `randomness`. The same linker script names `libpthread.a`, which isn't part of `-lc`.
-4. On a disk: `nvim` onto the QOS volume (`qosfs put -x`), Neovim's `runtime/` (22MB, 2193 files, nested directories, which the QOS format can't hold) onto the FAT32 data partition, e.g. with mtools: `mcopy -s -i IMAGE@@OFFSET runtime ::/nvim/`. Neovim finds it with `--cmd "set rtp^=/data/nvim/runtime"` (QOS programs get no environment, so no `$VIMRUNTIME`).
+4. On a disk: `nvim` onto the QOS volume (`qosfs put -x`), Neovim's `runtime/` (22MB, 2193 files, nested directories, which the QOS format can't hold) onto the FAT32 data partition, e.g. with mtools: `mcopy -s -i IMAGE@@OFFSET runtime ::/nvim/`. Neovim finds it with `--cmd "set rtp^=/data/nvim/runtime"` (or set `$VIMRUNTIME`: programs have an environment now, untried).
 
 ## What the patches do
 
@@ -26,7 +26,7 @@ On top of what Zig needed (`Docs/Zig.md`), in libposix and QOS's headers (`Src/u
 - **Pipes within a program** (`pipes.cpp`: `pipe`, `pipe2`): a descriptor kind, two ends sharing 4KB; what would block is `EAGAIN`; how libuv wakes its own loop.
 - **Signals:** `sigaction` (with `SA_SIGINFO`) and `sigprocmask`/`pthread_sigmask` on libposix's signal table (QOS delivers only what `raise` raises).
 - **System information:** `uname` (`QOS`, the host name, `i686`), `sysconf` (page size, descriptors, clock ticks, one processor; `_SC_NPROCESSORS_*` in QOS's `<unistd.h>`), `getrusage`, `pathconf`, `statvfs`/`fstatvfs` (from `fs::space`), protocols by name and number (`getprotobyname`).
-- **Files and directories:** `scandir`, `mkdtemp`, `rmdir` (`ENOTSUP`: `fs` can't remove directories), `umask`, `chown`/`lchown`, `link`/`symlink` (`EPERM`), `dup` (`EMFILE`), and paths with a trailing `/` (`dir/` is `dir`, as POSIX has it: Neovim's `glob` opened every directory that way).
+- **Files and directories:** `scandir`, `mkdtemp`, `rmdir` (`ENOTSUP`: `fs` can't remove directories), `umask`, `chown`/`lchown`, `link`/`symlink` (`EPERM`), `dup` (then `EMFILE`, it works now), and paths with a trailing `/` (`dir/` is `dir`, as POSIX has it: Neovim's `glob` opened every directory that way).
 - **Processes and terminals:** `posix_spawn` (`ENOSYS`; its attribute and file action objects accepted), `getpgrp`/`getpgid` (each program a group of its own), `setsid`, `setuid`/`setgid`/`setgroups`, `getppid`, priorities, `ttyname_r`, `ptsname`, `cfmakeraw`, `tcdrain`; `dlopen`/`dlsym` (fail, `dlerror` says why).
 - **Headers:** `sys/un.h`, `sys/utsname.h`, `struct cmsghdr` and the `CMSG_*` macros, the IPv4/IPv6 multicast options and structures (`setsockopt` refuses them), `setjmp.h` with `_setjmp`/`_longjmp`.
 - **Fixes:** libposix's `OPEN_MAX` is `DESCRIPTOR_COUNT` (it clashed with `<limits.h>`'s); `files.cpp`'s `MAX_PATH` is `PATH_LENGTH_MAX` (the same).
@@ -37,8 +37,8 @@ On top of what Zig needed (`Docs/Zig.md`), in libposix and QOS's headers (`Src/u
 
 ## Not yet
 
-- **A UI.** Neovim's own start runs its TUI as a second process (`nvim --embed`), which QOS can't start; and QOS's terminals have no escape sequences (`Docs/Ncurses.md`). Two ways: a host Neovim attached over TCP (`nvim --headless --listen ADDRESS` on QOS, `nvim --server ADDRESS --remote-ui` on the host: QOS has TCP), or a terminal emulator in the module `channels`.
-- **An environment for programs** (`$HOME`, `$VIMRUNTIME`): without `$HOME` Neovim's state directories (swap files, the log, shada) land in QOS's root, which can't nest directories: swap files fail (`-n` or `noswapfile`), the log goes to `nvim.log`.
-- **Jobs and the shell** (`:!`, `jobstart`, `system()`): no `fork`/`posix_spawn`.
+- **A UI.** Neovim's own start runs its TUI as a second process (`nvim --embed`), which QOS can't start; and QOS's terminals know only the cursor and erase sequences, no colours and no alternate screen (`Docs/Ncurses.md`). Two ways: a host Neovim attached over TCP (`nvim --headless --listen ADDRESS` on QOS, `nvim --server ADDRESS --remote-ui` on the host: QOS has TCP), or a terminal emulator in the module `channels`.
+- **`$HOME` and `$VIMRUNTIME`**: programs have an environment, but neither is set: without `$HOME` Neovim's state directories (swap files, the log, shada) land in QOS's root, which can't nest directories: swap files fail (`-n` or `noswapfile`), the log goes to `nvim.log`.
+- **Jobs and the shell** (`:!`, `jobstart`, `system()`): no `exec`/`posix_spawn` (`fork` alone isn't enough).
 - **LuaJIT** (needs `mmap` with `PROT_EXEC`), the tree-sitter parsers (shared libraries: `nvim_bin` doesn't build them), `:help` tags.
 - The port as a `./ports.sh` recipe: the steps above are by hand.

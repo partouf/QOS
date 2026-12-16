@@ -6,21 +6,23 @@ something visible at boot, and leaves the system working if we stop there.
 
 Status: all five milestones done (2026-12-04). `qos::acpi::read_madt` and
 `qos::apic::init` find and map both APICs and print the boot line;
-`qos::pic::init` remaps the 8259 to 0x20-0x2F and masks it;
-`qos::irq` has returning stubs for 0x20-0x3F and 0xFF; `qos::apic::enable`
-switches the LAPIC on and `self_test` takes one interrupt ("APIC: enabled,
-self-test ok"); `start_timer(100)` measures the LAPIC timer against PIT
-channel 2 (`qos::pit`) and runs it periodic on 0x30, and the kernel runs
-with IF = 1 from there on ("timer: 100 Hz, LAPIC count 0x... per tick",
-"timer: 0x... ticks" at the end of boot). Programs still run with IF = 0.
+`qos::pic::init` remaps the 8259 to 0x20-0x2F and masks it; `qos::irq` has
+returning stubs for 0x20-0x3F and 0xFF; `qos::apic::enable` switches the LAPIC
+on and `self_test` takes one interrupt ("APIC: enabled, self-test ok");
+`start_timer(100)` measures the LAPIC timer against PIT channel 2 (`qos::pit`)
+and runs it periodic on 0x30, and the kernel runs with IF = 1 from there on
+("timer: 100 Hz, LAPIC count 0x... per tick", "timer: 0x... ticks" at the end
+of boot). Programs run with IF = 1 too, since the keyboard events.
 `apic::route_isa_irq(1)` sends the keyboard through the I/O APIC to 0x41
-(LINT0 masked), and `qos::keyboard` prints the keys, also after the boot:
-the `END` loop is now `STI; HLT`.
+(LINT0 masked), and `qos::keyboard` publishes the keys as events, also after
+the boot: the boot processor then waits in `forwarded_calls::serve_forever`
+with interrupts on.
 
-## Where QOS stands now
+## Where QOS stood before this plan
 
-- Interrupts are off everywhere: IF = 0 in the kernel, and programs are entered
-  with IF = 0 (`USERMODE_EFLAGS` in `Src/include/usermode.inc`). Disks are polled.
+- Interrupts were off everywhere: IF = 0 in the kernel, and programs are
+  entered with IF = 0 (`USERMODE_EFLAGS` in `Src/include/usermode.inc`). Disks
+  are polled.
 - The 8259 PIC still has the BIOS mapping: IRQ 0-7 would arrive on vectors
   8-15, on top of CPU exceptions.
 - The BIOS (SeaBIOS) already enabled the local APIC in "virtual wire" mode: the
@@ -40,8 +42,9 @@ the `END` loop is now `STI; HLT`.
 | 4 (done) | Timer tick | LAPIC timer periodic at about 100 Hz, calibrated against the PIT; "timer: 100 Hz" and a tick count at the end of boot | Yes: IF = 1 in the kernel |
 | 5 (done) | Keyboard | IRQ 1 through the I/O APIC; key presses show on screen | Yes |
 
-Not goals for now: disk interrupts instead of polling, a scheduler, a second
-CPU (SMP), x2APIC, HPET, TSC-deadline mode.
+Not goals of this plan: disk interrupts instead of polling, x2APIC,
+TSC-deadline mode. Built since: the other processors (`SMP.md`), shared cores
+(`Cooperative.md`), the HPET's counter (`Random.md`).
 
 ## What the machine reports
 
@@ -74,11 +77,11 @@ it has to be calibrated.
 ## What to map
 
 Both APICs are memory-mapped, one 4KB page each, at physical addresses that
-are not RAM. They go in the **kernel area** (`0xE0000000`-`0xE1000000`): its
+are not RAM. They go in the **kernel area** (`0xE0000000`-`0xE7000000`): its
 page tables are shared by every address space, so the APICs are reachable
 during system calls and module calls too.
 
-| Page | Physical | Virtual (proposal) | Flags |
+| Page | Physical | Virtual | Flags |
 | --- | --- | --- | --- |
 | Local APIC | from `IA32_APIC_BASE` (`0xFEE00000`) | `SCRATCH_PAGE - 0x1000` | present, writable, PCD + PWT (uncached) |
 | I/O APIC | from the MADT (`0xFEC00000`) | `SCRATCH_PAGE - 0x2000` | the same |
@@ -133,6 +136,9 @@ unless overridden.
 | 0x30 | LAPIC timer |
 | 0x31 | LAPIC error |
 | 0x32 | self-test interrupt (milestone 3) |
+| 0x33 | wakes a processor that halts |
+| 0x34 | a function on every processor (`run_on_all`) |
+| 0x35 | ends a program asked to end |
 | 0x40-0x57 | I/O APIC inputs, GSI 0-23 (keyboard: GSI 1 = 0x41) |
 | 0x80 | system calls (as now) |
 | 0x81 | module calls (as now) |
@@ -143,22 +149,24 @@ unless overridden.
 Each milestone in order; each is tested before the next starts.
 
 1. **Find and describe** (milestone 1)
-    - `Src/cpp/kernel/acpi.cpp`, `qos/kernel/acpi.h`: find the RSDP (EBDA first 1KB,
-      then `0xE0000`-`0xFFFFF`, 16-byte steps, checksum), walk the RSDT, find
-      the MADT by signature and check its checksum; fill a fixed `acpi::Madt`
-      (LAPIC address, `PCAT_COMPAT`, up to 8 processors, up to 4 I/O APICs, up
-      to 16 overrides).
+    - `Src/cpp/kernel/acpi.cpp`, `qos/kernel/acpi.h`: find the RSDP (EBDA
+      first 1KB, then `0xE0000`-`0xFFFFF`, 16-byte steps, checksum), walk the
+      RSDT, find the MADT by signature and check its checksum; fill a fixed
+      `acpi::Madt` (LAPIC address, `PCAT_COMPAT`, up to 256 processors, up to
+      4 I/O APICs, up to 16 overrides).
     - `qos/cpuid.h`: `rdmsr` / `wrmsr` helpers, `MSR_APIC_BASE`, the APIC bits.
     - `Src/cpp/kernel/apic.cpp`, `qos/kernel/apic.h`: map both pages, read the LAPIC
       version and the I/O APIC's input count; print the boot line.
 2. **8259 out of the way** (milestone 2)
-    - `Src/cpp/kernel/pic.cpp`, `qos/pic.h`: remap to 0x20-0x2F and mask all.
+    - `Src/cpp/kernel/pic.cpp`, `qos/kernel/pic.h`: remap to 0x20-0x2F and
+      mask all.
     - IDT stubs for 0x20-0x2F: a spurious IRQ 7 / 15 is ignored, anything else
       prints the exception-style line (it should never come).
 3. **First interrupt** (milestone 3)
-    - IRQ stubs in `Src/include/irq.inc` (0x20-0x3F and 0xFF), with a
-      common entry that saves registers and calls `irq_handler(vector)`; the
-      APIC's handlers (`apic::handle_*`) send the EOI, except the spurious one.
+    - IRQ stubs in `Src/include/irq.inc` (0x20-0x3F and 0xFF), with a common
+      entry that saves registers and calls `irq_handler(vector, cs)`; the
+      APIC's handlers (`apic::handle_*`) send the EOI, except the spurious
+      one.
     - Tested: the self-test, `int 0xFF` (counted as spurious, no EOI), an
       unused vector (`int 0x33`: the red line). An APIC error could not be
       provoked under KVM: a self-interrupt on an illegal vector (5) leaves
@@ -172,8 +180,8 @@ Each milestone in order; each is tested before the next starts.
       (`qos::apic::ticks()`).
     - IF = 1 in the kernel right after the timer starts (not after
       `install_modules`: the handler only counts and sends the EOI, so the
-      code it interrupts needn't be reentrant, and the boot's tick count
-      would otherwise be about 0). Programs keep IF = 0 (open question
+      code it interrupts needn't be reentrant, and the boot's tick count would
+      otherwise be about 0). Programs kept IF = 0 at first (now IF = 1, see
       below): `enter_user` saves the kernel's EFLAGS and `exit_to_kernel`
       restores them, so the kernel gets its IF back after a program.
     - Done: KVM's LAPIC timer counts 0x98B01 per 10 ms after dividing by 16
@@ -185,12 +193,13 @@ Each milestone in order; each is tested before the next starts.
     - Handler reads port 0x60 and turns make codes into characters (a small
       set-1 table); first just printed, then published as an event on a
       topic `keyboard` so a program can read it through its mailbox.
-    - Done: printed (US layout, shift; no Tab/Backspace yet). Tested with
-      `KEYS="h e l l o spc shift-q o s shift-1 ret" ./run.sh --headless`,
-      also with `-smp 2`, and that `-cpu qemu64,-apic` still boots (no
-      keyboard then). Keys typed before `keyboard::init` are drained and
-      lost; keys typed while the kernel prints land inside its lines (the
-      printing risk below). Still to do: the `keyboard` event topic.
+    - Done: printed (US layout, shift; at first without Tab and Backspace).
+      Tested with `KEYS="h e l l o spc shift-q o s shift-1 ret" ./run.sh
+      --headless`, also with `-smp 2`, and that `-cpu qemu64,-apic` still
+      boots (no keyboard then). Keys typed before `keyboard::init` are drained
+      and lost; keys typed while the kernel prints land inside its lines (the
+      printing risk below). Since then: published on the topic `keyboard`, no
+      longer printed.
 
 ## Testing
 
@@ -202,11 +211,11 @@ rest of QOS.
 | 1 | The boot line matches the table above; with `-smp 2` it says 2 CPUs |
 | 2 | Boot output unchanged; `inb(0x21)` and `inb(0xA1)` (the masks, IMR) read 0xFF |
 | 3 | "APIC: self-test ok"; ESR reads 0 |
-| 4 | Ticks counted over a known PIT delay are within a few percent of 100 Hz; the boot still ends in the `END` loop |
+| 4 | Ticks counted over a known PIT delay are within a few percent of 100 Hz; the boot now ends in `forwarded_calls::serve_forever` |
 | 5 | `qemu-system-i386 ... -monitor stdio` and `sendkey a`: the character appears (or use the QEMU window) |
 
-Also: with `-cpu pentium` under TCG (no APIC in CPUID), QOS must print that
-there is no APIC and keep working without interrupts.
+Also: with `-cpu qemu64,-apic` under TCG (no APIC in CPUID), QOS must print
+that there is no APIC and keep working without interrupts.
 
 ## Risks and open questions
 
@@ -223,9 +232,10 @@ there is no APIC and keep working without interrupts.
 - **ACPI tables are at about 127MB**, above the 4MB mapped: read through the
   scratch page. With a lot of RAM they may sit higher; the RSDT holds 32-bit
   addresses, so they are always below 4GB.
-- **Kernel size.** About 40KB of code is left in QKernel (64KB file limit), and
-  `.rodata` is nearly a full page. ACPI, APIC, PIC and IRQ stubs should fit; the
-  keyboard map could go in a module.
-- **No APIC** (old CPUs, `-cpu pentium`): stay with interrupts off, as now.
+- **Kernel size.** QKernel's file may be 1MB, and with its `.bss` it must end
+  below 2MB (120KB and 125KB below it on 2026-12-16), and `.rodata` is nearly
+  a full page. ACPI, APIC, PIC and IRQ stubs should fit; the keyboard map
+  could go in a module.
+- **No APIC** (`-cpu qemu64,-apic`): stay with interrupts off, as now.
 - **Open:** a keyboard module (`kbd`) instead of kernel code, once interrupts
   can reach modules? That needs a way for a module to own a vector.

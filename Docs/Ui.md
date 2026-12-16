@@ -17,9 +17,9 @@ field now says ...").
 So a program never deals with:
 
 - **hardware**: no video memory, no cell attributes, no colour numbers, no
-  scan codes, no cursor ports; the module draws into VGA text mode now, and
-  onto a telnet client's terminal or a framebuffer later, without the
-  program noticing;
+  scan codes, no cursor ports; the module draws cells, as VGA text or in a
+  picture, and onto a telnet client's terminal later, without the program
+  noticing;
 - **minutiae**: no positions in cells, no redrawing, no clipping, no focus
   handling, no keyboard navigation, no scrolling, no text editing, no
   escape sequences;
@@ -33,8 +33,9 @@ ports, see the end).
 
 ## What it is not
 
-- Not a terminal emulator: nothing parses escape sequences. `channels`'
-  terminals stay as they are, the plain console for line-based programs.
+- Not a terminal emulator: `ui` parses no escape sequences (`channels`'
+  terminals know a few). `channels`' terminals stay as they are, the plain
+  console for line-based programs.
 - Not a pixel graphics system: everything is a grid of character cells.
   A framebuffer later draws the same cells with a font (more colours,
   Unicode); the interface stays the same.
@@ -42,11 +43,11 @@ ports, see the end).
 ## Where it runs
 
 A module, `ui` (`Src/modules/ui/`, interface `qos/modules/ui.h`), next to
-`channels`, not in it. It owns the screen while **the desktop** is shown;
-the terminals of `channels` remain reachable as now. Showing the desktop
-is one more key (Alt+F9, open) handled by QKernel's keyboard driver, and
-the screen gets one owner at a time (a small arbitration between
-`channels` and `ui`: who draws `0xB8000` now).
+`channels`, not in it. It owns the screen while **the desktop** is shown; the
+terminals of `channels` remain reachable as now. Showing the desktop is one
+more key (Alt+F9, open) handled by QKernel's keyboard driver, and the screen
+gets one owner at a time (who draws it now, VGA text or a picture;
+`channels::cover` and `draw_rows` do this for the module `display`).
 
 Programs reach it through `qos/runtime/ui.h`: C++ classes (`ui::App`,
 `ui::Window`, `ui::Table`, ...) over the module's exports, with an event

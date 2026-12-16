@@ -36,15 +36,14 @@ as before: the partition's start is 0.
 
 ## The FAT32 partition
 
-At boot `fs` looks for a FAT32 partition on the boot disk (`ata`'s
-partitions: type `0x0B`/`0x0C`, or found by opening it, as
-`find_fat_volume` does now) and mounts it at one path for every program.
-Paths under it go to the FAT volume (`fat32.cpp`, which reads and writes
-already: `Docs/Fat32.md`); everything else stays on the QOS file system.
-Today's test mode (a FAT volume on another disk serving every path
-instead of the QOS file system) is replaced by this.
+At boot `fs` looks for a FAT32 partition on the boot disk (`ata`'s partitions:
+type `0x0B`/`0x0C`, or found by opening it, as `find_fat_volume` does now) and
+mounts it at one path for every program. Paths under it go to the FAT volume
+(`fat32.cpp`, which reads and writes already: `Docs/Fat32.md`); everything
+else stays on the QOS file system. The test mode (a FAT volume on another disk
+serving every path instead of the QOS file system) stays, for the test images.
 
-Today's mounts (`Docs/FsLayers.md`) are per program and opt-in, and
+The other mounts (`Docs/FsLayers.md`) are per program and opt-in, and
 their layers are in memory. This one is the same for every program and
 present from boot.
 

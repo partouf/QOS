@@ -6,15 +6,16 @@ one it is, then the cores get work to do. Scheduling (tasks, preemption)
 comes after this plan. Each milestone below is small, ends in something
 visible at boot, and leaves the system working if we stop there.
 
-Status: milestones 1-3 done (2026-12-06), programs on the APs may grow their heap: the APs start and reach
-`ap_main`, "CPUs: 0x04 of 0x04 started" (`qos::smp`, `Src/cpp/kernel/smp.cpp`,
-the trampoline `Src/Root/ap_start.asm`); every core finds its own entry in
-the table `qos::cpu` (`Src/cpp/kernel/cpu.cpp`), one boot line per core. `./run.sh` starts QEMU with 4
-processors by default (`SMP=1 ./run.sh` for one).
+Status: milestones 1-3 done (2026-12-06), programs on the APs may grow their
+heap: the APs start and reach `ap_main`, "CPUs: 0x04 of 0x04 started"
+(`qos::smp`, `Src/cpp/kernel/smp.cpp`, the trampoline
+`Src/Root/ap_start.asm`); every core finds its own entry in the table
+`qos::cpu` (`Src/cpp/kernel/cpu.cpp`), one boot line per core. `./run.sh`
+starts QEMU with 6 processors by default (`SMP=1 ./run.sh` for one).
 
-## Where QOS stands now
+## Where QOS stood before this plan
 
-- Only the boot processor (BSP) runs. The other processors (application
+- Only the boot processor (BSP) ran. The other processors (application
   processors, APs) are waiting since the firmware started: in the
   "wait for SIPI" state, as the MP specification leaves them.
 - The MADT (`qos::acpi::read_madt`, `qos/kernel/acpi.h`) lists the
@@ -31,14 +32,15 @@ processors by default (`SMP=1 ./run.sh` for one).
   (100 Hz, BSP only). The startup sequence needs 10 ms and 200 µs waits.
 - QKernel's state lives in one copy: GDT and TSS (`gdt.cpp`; `ltr` marks the
   TSS busy, so a second core can't load the same one), IDT (`idt.cpp`,
-  `idt::init` fills and loads it), paging (`paging::init`: CR3, then
-  `CR0.PG | CR0.WP`; no CR4 bits), the BSP's stack at `0x9FC00` and below.
+  `idt::init` fills and loads it), paging (`paging::init`: CR3, `CR4.PAE` in a
+  PAE build, then `CR0.PG | CR0.WP`), the BSP's stack at `0x9FC00` and below.
 - The first 4MB are mapped 1:1, so code below 1MB is reachable with paging
   on. The frame allocator never hands out memory below 1MB.
 - Nothing in QKernel was safe against a second processor. Since then
-  (milestone 3): the screen (`screen::Line`), COM1 (`serial_port`), the
-  module `ata` and the event system have locks. Still without: `frames`,
-  `paging`, `stacks`, the module registry (`symbols`), the programs.
+  (milestone 3): the screen (`screen::Line`), COM1 (`serial_port`), the module
+  `ata` and the event system have locks. `frames`, `stacks` and the programs
+  have them too. Without: `paging` (needs none, below) and the module registry
+  (`symbols`: only the boot processor changes it).
 
 ## What the machine reports
 
@@ -130,7 +132,7 @@ scheduling per core.
       state to `RUNNING` if `current()` returns its own entry, else
       `WRONG_ENTRY`; the BSP waits until the state is no longer `STARTING`
       (`NOT_STARTED` after 100 ms). The exception line ends with
-      `CPU 02` through `idt::set_exception_note` (a hook in the shared
+      `CPU 02` through `idt::set_exception_hooks` (a hook in the shared
       `idt.cpp`; stage 2 sets none). Found on the way: `apic::enable` wrote
       the LVT entries before it set SVR's enable bit; while the local APIC
       is software-disabled every LVT stays masked, which the BSP never
@@ -147,58 +149,56 @@ scheduling per core.
       screen lock around QKernel's printing, so that a line from one core
       can't be cut by another's.
     - Done so far: `qos::SpinLock` (`qos/spinlock.h`,
-      `Src/cpp/common/spinlock.cpp`, also linked into every module; `lock`, `try_lock`, `unlock`;
-      `SpinLock::Hold` switches interrupts off, then takes it). Tested with a
-      shared counter on 4 cores (temporary): exact with the lock, about
-      three quarters of the increments lost without. The screen lock
-      `qos::screen::Line` (`qos/kernel/screen.h`, `Src/cpp/kernel/screen.cpp`):
-      held for a whole line, re-entrant on the processor that holds it (owner
-      = its APIC ID, plus a depth), interrupts off while held; used by
-      `print_status`, `cpu::print_table`, the "didn't start" line.
-      `screen::take_for_halt_line`/`release_after_halt_line` for the lines a
-      processor prints before halting (the exception line through
+      `Src/cpp/common/spinlock.cpp`, also linked into every module; `lock`,
+      `try_lock`, `unlock`; `SpinLock::Hold` switches interrupts off, then
+      takes it). Tested with a shared counter on 4 cores (temporary): exact
+      with the lock, about three quarters of the increments lost without. The
+      screen lock `qos::screen::Line` (`qos/kernel/screen.h`,
+      `Src/cpp/kernel/screen.cpp`): held for a whole line, re-entrant on the
+      processor that holds it (owner = its number, plus a depth), interrupts
+      off while held; used by `print_status`, `cpu::print_table`, the "didn't
+      start" line. `screen::take_for_halt_line`/`release_after_halt_line` for
+      the lines a processor prints before halting (the exception line through
       `idt::set_exception_hooks`, the "UNEXPECTED IRQ" line): wait a short
       while for the screen, print anyway if it doesn't come, release it
       completely afterwards (the Lines the halting processor had open too).
-      The exception line now ends with a newline and restores `vga_attr`.
-      COM1 has a lock of its own, apart from the screen
-      (`qos::serial_port`, `qos/kernel/serial_port.h`): the screen copy
-      (`uart::put`) goes to `serial_port::buffer`; inside a `Line` into a
-      line buffer of the screen holder, moved into the shared buffer as a
-      whole when the Line ends and sent under the port lock after the screen
-      is released (a slow UART doesn't hold the screen); outside a Line out at
-      once. The module `serial` holds the same lock (through
+      The exception line now ends with a newline and restores `vga_attr`. COM1
+      has a lock of its own, apart from the screen (`qos::serial_port`,
+      `qos/kernel/serial_port.h`): the screen copy (`uart::put`) goes to
+      `serial_port::buffer`; inside a `Line` into a line buffer of the screen
+      holder, moved into the shared buffer as a whole when the Line ends and
+      sent under the port lock after the screen is released (a slow UART
+      doesn't hold the screen); outside a Line out at once. The module
+      `serial` holds the same lock (through
       `module_api::Environment::serial_port_lock`) around `init` and each
-      `write`. Tested (temporary): the APs print 100 slow lines each while
-      the BSP boots and `mods/startup` writes 10 long lines with
-      `serial::write`: all 300 AP lines and all 10 module lines whole on COM1
-      (a first version with only the shared buffer let the BSP send an AP's
-      half-written line: 3 lines cut). Output without a `Line` (the BSP's
-      boot lines, program output) can still be cut by the APs' lines.
-      The module `ata` is safe on several processors (inside the module: a
-      cache lock and a lock per ATA channel, see `Modules.md`; no lock
-      around a module, ever). `SpinLock::HoldKeepingInterrupts` for long
-      holds that no interrupt handler takes. Its `events::publish` still
-      relies on the event system, which has a lock of its own since
-      (`SpinLock::Hold` around the tables, see `Kernel.md`). The module
-      flag `REENTRANT` is gone (`ModuleInfo` version 5): there is no lock
-      around a module that it could switch off.
+      `write`. Tested (temporary): the APs print 100 slow lines each while the
+      BSP boots and `mods/startup` writes 10 long lines with `serial::write`:
+      all 300 AP lines and all 10 module lines whole on COM1 (a first version
+      with only the shared buffer let the BSP send an AP's half-written line:
+      3 lines cut). Output without a `Line` (the BSP's boot lines, program
+      output) can still be cut by the APs' lines. The module `ata` is safe on
+      several processors (inside the module: a cache lock and a lock per ATA
+      channel, see `Modules.md`; no lock around a module, ever).
+      `SpinLock::HoldKeepingInterrupts` for long holds that no interrupt
+      handler takes. Its `events::publish` still relies on the event system,
+      which has a lock of its own since (`SpinLock::Hold` around the tables,
+      see `Kernel.md`). The module flag `REENTRANT` is gone (`ModuleInfo`
+      version 5): there is no lock around a module that it could switch off.
     - Done: `cpu::run_on`, and programs run on the APs. `qos::cpu`:
       `claim_idle()` (an AP that runs and has no work, idle -> claimed,
-      atomically), `run_on(core, function, argument)` (assigned, then an
-      IPI on `apic::WAKE_VECTOR` `0x33`, `apic::send_ipi`), `is_done`,
-      `release`; each AP's `ap_main` ends in `cpu::serve` (`cli`, look for
-      work, `sti; hlt`). `programs::run` (only on the boot processor) takes a
-      mandatory `programs::IfNoFreeCore`: `DONT_RUN` (done: `FAILED` when no
-      AP is free) or `WAIT` (see below). The kernel stays on the BSP; with
-      `SMP=1` no program runs. Per processor now: a TSS in the GDT
-      (`0x30 + 8 * n`), `usermode`'s kernel stack and return point,
-      `program::current()`. `EVENT_WAIT` polls with `pause` (an AP gets no
-      timer or keyboard interrupt). One program at a time (`run` waits for
-      it with `sti; hlt`), so frames and paging need no lock yet. Tested:
-      the boot's programs and `bin/typing` with keys on CPU 1 (KVM, TCG),
-      `fstest` 14/14 and `evtest` 33/33 (twice) on CPU 1, `SMP=1`: "no free
-      processor to run on" for each program.
+      atomically), `run_on(core, function, argument)` (assigned, then an IPI
+      on `apic::WAKE_VECTOR` `0x33`, `apic::send_ipi`), `is_done`, `release`;
+      each AP's `ap_main` ends in `cpu::serve` (`cli`, look for work, `sti;
+      hlt`). `programs::run` (only on the boot processor) takes a mandatory
+      `programs::IfNoFreeCore`: `DONT_RUN` (done: `FAILED` when no AP is free)
+      or `WAIT` (see below). The kernel stays on the BSP; with `SMP=1` no
+      program runs. Per processor now: a GDT with its TSS, `usermode`'s kernel
+      stack and return point, `program::current()`. `EVENT_WAIT` polls,
+      resting in between (an AP gets no timer or keyboard interrupt). One
+      program at a time (`run` waits for it with `sti; hlt`), so frames and
+      paging need no lock yet. Tested: the boot's programs and `bin/typing`
+      with keys on CPU 1 (KVM, TCG), `fstest` 14/14 and `evtest` 33/33 (twice)
+      on CPU 1, `SMP=1`: "no free processor to run on" for each program.
     - Then `run` stopped waiting: it returns the program's number at once;
       several programs run at the same time (the boot's `motd`, `ls` and
       `typing` on CPUs 1-3). The AP, when its program exits, does
@@ -217,22 +217,22 @@ scheduling per core.
       and 2 (`typing` on 3), a 4th program "no free processor to run on",
       `SMP=1`: none runs. `channels` has a table lock since (connections are
       only changed before their program runs and after it ended). `fs` is safe since (`QosFs`: a sector buffer per operation, a write lock; see `Modules.md`).
-    - `WAIT`: `cpu::claim_idle_waiting()` waits on the BSP (`cli`, claim,
-      `sti; hlt`) until an AP is free; an AP that becomes free wakes the BSP
-      with an IPI on `apic::WAKE_VECTOR` (was `WORK_VECTOR`: it wakes either
-      way now), so it doesn't wait for the next tick. Without any AP it
-      returns at once ("no processor runs programs"). Tested with all three
-      boot programs on `WAIT` (temporary): `SMP=3` runs `motd` and `ls` on
-      CPUs 1 and 2 and `typing` on CPU 1 once `motd` exited, `SMP=2` all
-      three one after another on CPU 1, `SMP=1` none. `mods/startup` keeps
-      `DONT_RUN`.
+    - `WAIT`: `claim_idle_waiting()` (`run_program.cpp`) waits on the BSP,
+      carrying out the programs' system calls meanwhile until an AP is free;
+      an AP that becomes free wakes the BSP with an IPI on `apic::WAKE_VECTOR`
+      (was `WORK_VECTOR`: it wakes either way now), so it doesn't wait for the
+      next tick. Without any AP it returns at once ("no processor runs
+      programs"). Tested with all three boot programs on `WAIT` (temporary):
+      `SMP=3` runs `motd` and `ls` on CPUs 1 and 2 and `typing` on CPU 1 once
+      `motd` exited, `SMP=2` all three one after another on CPU 1, `SMP=1`
+      none. `mods/startup` uses both.
     - The prime test (temporary, in `mods/startup`; not kept): `bin/primes
       FROM TO` counts the primes in a range, writes "primes FROM-TO: N" to
       `out()` and exits with N. `startup` subscribed to `programs::TOPIC`,
       started 2-1000000, 1000001-2000000, 2000001-3000000 and, as the
       check, 2-3000000 with `WAIT`, each with `out()` led to its own file
       (`etc/primes1.txt` .. `etc/primes4.txt`: data files of one byte, so
-      each has a sector to write into; QOS can't create files yet), took
+      each has a sector to write into; QOS couldn't create files then), took
       the counts from the `ENDED` events (`data[0]`), printed "primes:
       78498 + 70435 + 67883 = 216816, whole range 216816: ok" and ran `cat`
       on the four files. With 4 processors the three parts ran at once on
@@ -240,25 +240,25 @@ scheduling per core.
       (0xCF). To run it again, put the test back into `startup` (it needs
       `libevents.so` and `libdebug.so` in its `LINK_EXTRA`). Milestone 3
       is done.
-    - Heap growth on the APs (`GROW_HEAP` runs on the program's AP): the
-      frame allocator has a lock (`frames::allocate`/`free`, a
-      `SpinLock::Hold` only around the bitmap), and so does the stack area
-      (`stacks::allocate` reserves its slot under a lock, maps it after).
-      Paging needs none: a program's space is changed by one processor at a
-      time, and the kernel's part only gets table entries, never directory
-      entries (see `qos/kernel/paging.h`; no TLB shootdown yet).
-      `data/test/heaptest PAGES [MARK]` grows its heap a page at a time and checks
-      every page; it starts at the TSC's next 2^32 boundary, so copies
-      started together grow at the same time. Tested (temporary): three
-      `heaptest 9000` at once on CPUs 1-3: 0 wrong pages (twice); without
-      the frame lock 176, 152 and 122 wrong (two programs given the same
-      frame). Three more with `WAIT` after them (54000 pages in all, 32394
-      frames free): all fine, so the BSP gives the frames back.
-      Tested (temporary) with 4 cores printing 20 lines each at once, every
-      line in pieces with a pause in between: with `Line` all 80 intact and
-      interleaved between the cores; without, lines mixed and lost. A `ud2`
-      on CPU 2 inside its `Line`: the exception line on its own line, the
-      other cores print all their lines, the boot goes on in normal colours.
+    - Heap growth on the APs (`GROW_HEAP` ran on the program's AP then; now
+      the boot processor carries it out): the frame allocator has a lock
+      (`frames::allocate`/`free`, a `SpinLock::Hold` only around the bitmap),
+      and so does the stack area (`stacks::allocate` reserves its slot under a
+      lock, maps it after). Paging needs none: a program's space is changed by
+      one processor at a time, and the kernel's part only gets table entries,
+      never directory entries (see `qos/kernel/paging.h`; no TLB shootdown
+      yet). `data/test/heaptest PAGES [MARK]` grows its heap a page at a time
+      and checks every page; it starts at the TSC's next 2^32 boundary, so
+      copies started together grow at the same time. Tested (temporary): three
+      `heaptest 9000` at once on CPUs 1-3: 0 wrong pages (twice); without the
+      frame lock 176, 152 and 122 wrong (two programs given the same frame).
+      Three more with `WAIT` after them (54000 pages in all, 32394 frames
+      free): all fine, so the BSP gives the frames back. Tested (temporary)
+      with 4 cores printing 20 lines each at once, every line in pieces with a
+      pause in between: with `Line` all 80 intact and interleaved between the
+      cores; without, lines mixed and lost. A `ud2` on CPU 2 inside its
+      `Line`: the exception line on its own line, the other cores print all
+      their lines, the boot goes on in normal colours.
     - `cpu::run_on(cpu, function)`: the function goes into the core's entry,
       then an IPI with a vector of its own (in the LAPIC range `0x30`-`0x3F`)
       wakes it from `hlt`. The AP waits with `sti; hlt` (only that vector
@@ -286,7 +286,7 @@ sequenceDiagram
 
     KM->>SMP: start_application_processors()
     SMP->>MEM: copy ap_start.asm (embedded in QKernel) to 0x8000
-    SMP->>MEM: sgdt → GDTR, read CR3 → block
+    SMP->>MEM: sgdt → GDTR, read CR3, CR4, EFER → block
 
     loop every enabled processor in the MADT except the BSP
         SMP->>SMP: stacks::allocate(4 pages)
@@ -302,16 +302,16 @@ sequenceDiagram
         AP->>MEM: step 1: real mode, o32 lgdt [GDTR]
         AP->>AP: CR0.PE, far jmp 0x08 (32-bit)
         AP->>MEM: step 2: protected mode, segments 0x20 / 0x10
-        AP->>AP: CR3, CR0.PG | WP
+        AP->>AP: CR4, EFER, CR3, CR0.PG | WP
         AP->>MEM: step 3: paging on
         AP->>AP: ESP = stack top, EAX = CPU number
         AP->>MEM: step 4: call ap_main(cpu)
-        AP->>SMP: cpu_started[cpu] = true
-        AP->>AP: cli, then hlt (forever, for now)
+        AP->>SMP: its entry's state = RUNNING
+        AP->>AP: cpu::serve: waits for work
 
-        SMP->>SMP: poll cpu_started up to 10 × 10 ms
+        SMP->>SMP: poll its state up to 10 × 10 ms
         alt the AP didn't arrive
-            SMP->>KM: "CPU 0x02 (APIC 0x02): didn't start, got to step 0x.."
+            SMP->>KM: "APIC 0x02: didn't start, got to step 0x.."
         end
     end
 
@@ -329,7 +329,7 @@ flowchart LR
     end
 
     subgraph kernel ["QKernel"]
-        KMAIN["kernel_main.cpp<br/>start_application_processors()<br/>print_status()"] --> SMPC["smp.cpp / qos/kernel/smp.h<br/>ApStartBlock, ap_main,<br/>start_processor, cpu_started[]"]
+        KMAIN["kernel_main.cpp<br/>start_application_processors()<br/>print_status()"] --> SMPC["smp.cpp / qos/kernel/smp.h<br/>ApStartBlock, ap_main,<br/>start_processor"]
         SMPC --> APIC["apic.cpp<br/>send_init, send_startup<br/>(ICR_HIGH = APIC ID)"]
         SMPC --> PIT["pit<br/>10 ms / 200 µs waits"]
         SMPC --> STK["stacks<br/>one stack per AP"]
@@ -337,29 +337,29 @@ flowchart LR
     end
 
     QA --> SMPC
-    RUN["run.sh<br/>-smp $SMP (default 4)"] -.-> kernel
+    RUN["run.sh<br/>-smp $SMP (default 6)"] -.-> kernel
 ```
 
 ### start_processor in detail
 
-`start_processor(cpu, apic_id)` (`Src/cpp/kernel/smp.cpp`) wakes one AP.
+`start_processor(apic_id)` (`Src/cpp/kernel/smp.cpp`) wakes one AP.
 The caller (`start_application_processors`) has already copied the
 trampoline to `0x8000` and put the GDTR and CR3 into the block; it prints
 the "didn't start" line when this returns false.
 
 ```mermaid
 flowchart TD
-    START(["start_processor(cpu, apic_id)"]) --> STACK{"stacks::allocate(4 pages)<br/>a stack with a guard page"}
+    START(["start_processor(apic_id)"]) --> STACK{"stacks::allocate(4 pages)<br/>a stack with a guard page"}
     STACK -- "no frames or slots" --> FAIL(["return false"])
     STACK -- ok --> FILL["fill the block at 0x8F00:<br/>stack_top, cpu, entry = &ap_main,<br/>progress = 0"]
     FILL --> INIT["apic::send_init(apic_id)<br/>ICR_HIGH = APIC ID, ICR_LOW = INIT + assert<br/>wait until the APIC has sent it"]
     INIT --> W10["wait 10 ms<br/>(PIT count 11932, polled)"]
     W10 --> SIPI1["apic::send_startup(apic_id, 0x08)<br/>the AP starts in real mode at 0x8000"]
     SIPI1 --> W200["wait 200 µs<br/>(PIT count 239)"]
-    W200 --> MOVED{"cpu_started[cpu] set,<br/>or progress not 0?"}
+    W200 --> MOVED{"its state RUNNING,<br/>or progress not 0?"}
     MOVED -- "no: it hasn't moved" --> SIPI2["send_startup once more<br/>(the specification sends two)"]
     MOVED -- yes --> POLL
-    SIPI2 --> POLL{"cpu_started[cpu]?"}
+    SIPI2 --> POLL{"its state RUNNING?"}
     POLL -- "not yet, fewer than 10 waits" --> W10B["wait 10 ms"]
     W10B --> POLL
     POLL -- "yes" --> OK(["return true"])
@@ -368,7 +368,7 @@ flowchart TD
 
 In the meantime, on the AP: the trampoline writes progress 1 (real mode),
 2 (protected mode), 3 (paging), 4 (calling `ap_main`), and `ap_main`
-sets `cpu_started[cpu]`. An AP that doesn't arrive keeps its stack: it
+sets its entry's state. An AP that doesn't arrive keeps its stack: it
 could still start later and use it.
 
 ## Memory used
@@ -387,7 +387,7 @@ could still start later and use it.
 | 2 | the table: APIC IDs as the MADT says, every AP on its own stack; a deliberate fault on an AP (temporary) shows its CPU number |
 | 3 | the prime counts per core add up to the count of a single core; lines don't mix; `-smp 1` still works |
 
-Every milestone also: floppy and `--ide` boot, `evtest`, `fstest`.
+Every milestone also: IDE, `--ahci` and `--memdisk` boot, `evtest`, `fstest`.
 
 ## Risks and open questions
 
@@ -408,6 +408,6 @@ Every milestone also: floppy and `--ide` boot, `evtest`, `fstest`.
 - **Ring 3 on an AP**: done, with a TSS and `ESP0` per CPU.
 - **No maximum of QKernel's own** (it was 8): everything kept per processor is
   in its `cpu::Cpu` (its GDT and TSS too), the boot processor's static, the
-  others' from the kernel heap as they are added; a shared core's tasks (5KB)
+  others' from the kernel heap as they are added; a shared core's tasks (19KB)
   only once it is shared. What limits it: 8-bit APIC IDs (255 processors; more
   need x2APIC), and the 8MB for kernel stacks (about 200).

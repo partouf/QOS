@@ -4,7 +4,8 @@ For QOS's own programs, `Docs/Ui.md` (a text-mode UI module: windows and
 widgets, no escape sequences) is the planned way instead; this document
 stays the plan for ports that need curses.
 
-An investigation, no code yet. Two levels:
+The plan. Built since: the cursor and erase sequences, raw keys, termios and
+the rest in `poll`; not the port itself. Two levels:
 
 - **Text mode**: full-screen programs that place characters anywhere on an
   80 by 25 terminal, read single keys (arrows, function keys) without
@@ -14,11 +15,12 @@ An investigation, no code yet. Two levels:
   shading: ncurses' ACS characters), the Turbo Vision / `mc` / `dialog`
   look.
 
-Both run on the existing VGA text mode (mode 3, 80x25, 16 colours, the
-CP437 character set, which already holds every box and block character).
-A pixel framebuffer is not needed for either (see the end).
+Both run on the existing VGA text mode, or the picture the terminals are drawn
+in now (mode 3, 80x25, 16 colours, the CP437 character set, which already
+holds every box and block character). A pixel framebuffer is not needed for
+either (see the end).
 
-## How the console works now
+## How the console worked when this was written (2026-12-08)
 
 - A program's `OUT`/`ERR` go through `channels::write` into one of 8
   terminals of the module `channels`. A terminal is **a list of lines**
@@ -48,8 +50,9 @@ A pixel framebuffer is not needed for either (see the end).
   side refuses every option (no `WILL ECHO`, `WILL SGA`, `DO NAWS`), so the
   client stays in line mode with local echo.
 
-So nothing a full-screen program needs is there yet; the C library side
-(picolibc's `termios.h`, `sys/ioctl.h`) already has the declarations.
+So nothing a full-screen program needs was there then; what is built since is
+below; the C library side (picolibc's `termios.h`, `sys/ioctl.h`) already has
+the declarations.
 
 ## What ncurses needs from the system
 
@@ -196,10 +199,10 @@ character table, not the sequences) and codes below 128 (enough for
 xterm's sequences and 8-bit ncurses; UTF-8 input comes with the
 emulator's UTF-8).
 
-Built (2026-12-08), not used yet: QKernel's driver publishes logical key
+Built (2026-12-08): QKernel's driver publishes logical key
 codes (USB HID usages, `keyboard::key`) instead of PS/2 scan codes, and
 the table above is `Src/modules/channels/key_sequences.cpp` (pure, host
-test `key_sequences`, 56 checks); raw mode will call it.
+test `key_sequences`, 56 checks); raw mode calls it.
 
 Raw mode built too (2026-12-08): `channels::set_mode`/`mode`/`available`/
 `read_within`, libposix's `tcsetattr`/`tcgetattr` (`ICANON`, `ECHO`,
@@ -298,8 +301,7 @@ only local curses programs matter.
 
 ## Since this was written (checked against the code, 2026-12-08)
 
-The description of the console above still holds. Three things have
-changed around it, and they shape the work:
+ Three things have changed around it, and they shape the work:
 
 - **Shared cores** (`Docs/Cooperative.md`): several programs can take turns
   on one core, cooperatively. Every wait must therefore give the core away
@@ -308,13 +310,13 @@ changed around it, and they shape the work:
   and `channels::available` polling must all rest that way, as
   `read_typed` already does; a full-screen program that spins on its
   input would stop every other program on its core.
-- **`poll`/`select` spin** (`Src/user/compat/posix/readiness.cpp`): the waiting
-  loop asks the descriptors again and again with no rest in between, so a
-  program waiting in `poll` takes its whole core (on a shared core: stops
-  the others). Not ncurses' problem only: every socket program waits
-  there (curl). It needs a rest between rounds (`YIELD` with a time, as
-  `nanosleep` does), whatever else changes. *Done* (2026-12-08): 200 µs
-  between rounds (`Docs/PosixSockets.md`).
+- **`poll`/`select` spun** (`Src/user/compat/posix/readiness.cpp`): the
+  waiting loop asks the descriptors again and again with no rest in between,
+  so a program waiting in `poll` takes its whole core (on a shared core: stops
+  the others). Not ncurses' problem only: every socket program waits there
+  (curl). It needs a rest between rounds (`YIELD` with a time, as `nanosleep`
+  does), whatever else changes. *Done* (2026-12-08): 200 µs between rounds
+  (`Docs/PosixSockets.md`).
 - **Form feed**: `channels` takes `\f` as "a new page" (every line gone),
   and `bin/tasklist` redraws itself with it. With a cell grid, `\f` can
   stay that (clear and home) or the program can switch to `CSI 2J` /
@@ -377,15 +379,13 @@ mostly build plumbing; 4 is small once 1 exists.
 
 ## Beyond: a graphical (framebuffer) console
 
-If "semi-graphical" should mean more than VGA text can show (Unicode
-glyphs, real underline and italics, 256 colours; more rows and columns
-alone don't need it), the terminal emulator's
-grid would be drawn with a bitmap font into a linear framebuffer instead
-of `0xB8000`. That needs a VBE mode set by stage 2 through the BIOS
-(QKernel can't call the BIOS), the framebuffer mapped by QKernel, a font,
-and the halt line / early boot output drawn there too. ncurses wouldn't
-change (only the terminfo entry's size and colours); it's a separate
-project on top of step 1.
+If "semi-graphical" should mean more than VGA text can show (Unicode glyphs,
+real underline and italics, 256 colours; more rows and columns alone don't
+need it), the terminal emulator's grid would be drawn with a bitmap font into
+a linear framebuffer instead of `0xB8000`. Built since for the E-350 and QEMU
+(`Docs/Graphics.md`), with the VGA's own font; Unicode glyphs and more colours
+are still open. ncurses wouldn't change (only the terminfo entry's size and
+colours); it's a separate project on top of step 1.
 
 ### The font
 

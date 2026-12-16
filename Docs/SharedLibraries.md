@@ -9,8 +9,8 @@ Code: `Src/cpp/kernel/linker.cpp`, `qos/kernel/linker.h` (the linker), `Src/cpp/
 | Library | From | Used by |
 |---|---|---|
 | `lib/libsyslog.so` | `Src/user/libraries/syslog/` (QOS's own, `LIBRARIES` in `tools/build_lib.sh`); imports the module `netsockets` | `bin/logger` |
-| `lib/libz.so` | the port `zlib` (`./ports.sh zlib`) | `zexample`, `minigzip`, `libcurl.so` |
-| `lib/libssl.so`, `lib/libcrypto.so` | the port `openssl` | `libcurl.so` |
+| `lib/libz.so` | the port `zlib` (`./ports.sh zlib`) | `zexample`, `minigzip`, `libcurl.so`, `sshd`, `cctest` |
+| `lib/libssl.so`, `lib/libcrypto.so` | the port `openssl` | `libcurl.so`, `hashsum`, `sshd`, `ssltest`, `cctest` |
 | `lib/libcurl.so` | the port `curl` | `bin/curl` |
 
 The C library (picolibc), `libposix`, the runtime (`libqosrt`) and libstdc++ are not shared libraries: every program links them statically (see "The C library is the program's").
