@@ -515,6 +515,12 @@ QOS_CALL std::uint32_t parent_of(const std::uint32_t number)
 	return ::programs::NONE;
 }
 
+QOS_CALL std::uint32_t family_of(const std::uint32_t number)
+{
+	const auto *entry = run_detail::running_entry(number);
+	return entry != nullptr ? entry->program.family : ::programs::NONE;
+}
+
 QOS_CALL run::Status status(const std::uint32_t number, std::uint32_t &exit_code)
 {
 	for (auto &entry : run_detail::entries) {

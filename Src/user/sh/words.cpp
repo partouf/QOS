@@ -36,10 +36,30 @@ std::string_view variable_at(const std::string_view command, const std::size_t a
 }
 
 // What a backslash in front makes a plain character: a double quote, a '$'
-// and the characters of ';', "&&" and "||"
+// and the characters of ';', "&&", "||", '|' and redirections
 bool is_escapable(const char c)
 {
-	return c == '"' || c == '$' || c == ';' || c == '&' || c == '|';
+	return c == '"' || c == '$' || c == ';' || c == '&' || c == '|' || c == '<' || c == '>';
+}
+
+// Calls at(i) for every character of line that is outside quotes and not
+// after a backslash
+template <typename At>
+void for_each_plain(const std::string_view line, const At at)
+{
+	char quote = '\0';
+	for (std::size_t i = 0; i < line.size(); ++i) {
+		const char c = line[i];
+		if (quote != '\'' && c == '\\' && i + 1 < line.size()) {
+			++i;
+		} else if (quote != '\0') {
+			quote = c == quote ? '\0' : quote;
+		} else if (c == '"' || c == '\'') {
+			quote = c;
+		} else {
+			at(i);
+		}
+	}
 }
 
 } // namespace sh::words::detail
@@ -111,39 +131,90 @@ bool split_list(const std::string_view line, std::vector<ListedCommand> &command
 	return true;
 }
 
-bool split(const std::string_view command, std::vector<std::string> &words, const Lookup lookup)
+bool split_pipeline(const std::string_view text, std::vector<std::string_view> &commands, std::string &error)
 {
-	words.clear();
+	commands.clear();
+	std::size_t start = 0;
+	detail::for_each_plain(text, [&](const std::size_t i) {
+		if (text[i] == '|') {
+			commands.push_back(trimmed(text.substr(start, i - start)));
+			start = i + 1;
+		}
+	});
+	commands.push_back(trimmed(text.substr(start)));
+	for (const auto command : commands) {
+		if (command.empty()) {
+			error = "a command is missing beside '|'";
+			return false;
+		}
+	}
+	return true;
+}
+
+bool split(const std::string_view text, Command &command, const Lookup lookup, std::string &error)
+{
+	command = {};
 	std::string word;
 	bool in_word = false;	// "" makes a word too, empty
 	bool quoted = false;
-	for (std::size_t i = 0; i < command.size(); ++i) {
-		const char c = command[i];
+	Redirection *target = nullptr;	// what the next word is the file of
+	const auto end_word = [&] {
+		if (!in_word) {
+			return;
+		}
+		if (target != nullptr) {
+			target->path = word;
+			target = nullptr;
+		} else {
+			command.words.push_back(word);
+		}
+		word.clear();
+		in_word = false;
+	};
+	for (std::size_t i = 0; i < text.size(); ++i) {
+		const char c = text[i];
 		if (c == '\'' && !quoted) {
 			// all up to the next single quote, as it is
-			const auto end = command.find('\'', i + 1);
+			const auto end = text.find('\'', i + 1);
 			if (end == std::string_view::npos) {
+				error = "a quote isn't closed";
 				return false;
 			}
-			word.append(command.substr(i + 1, end - i - 1));
+			word.append(text.substr(i + 1, end - i - 1));
 			in_word = true;
 			i = end;
-		} else if (c == '\\' && i + 1 < command.size() && detail::is_escapable(command[i + 1])) {
-			word.push_back(command[i + 1]);
+		} else if (c == '\\' && i + 1 < text.size() && detail::is_escapable(text[i + 1])) {
+			word.push_back(text[i + 1]);
 			in_word = true;
 			++i;
 		} else if (c == '"') {
 			quoted = !quoted;
 			in_word = true;
 		} else if (!quoted && (c == ' ' || c == '\t')) {
-			if (in_word) {
-				words.push_back(word);
+			end_word();
+		} else if (!quoted && (c == '<' || c == '>')) {
+			// "2>" only as a word of its own: "file2>x" writes file2's output
+			const bool is_error = c == '>' && word == "2" && target == nullptr && text[i - 1] == '2'
+				&& (i == 1 || text[i - 2] == ' ' || text[i - 2] == '\t');
+			if (is_error) {
 				word.clear();
 				in_word = false;
 			}
+			end_word();
+			const bool append = c == '>' && i + 1 < text.size() && text[i + 1] == '>';
+			i += append ? 1 : 0;
+			if (target != nullptr) {
+				break;	// "> >"
+			}
+			if (i + 1 < text.size() && (text[i + 1] == '&' || text[i + 1] == '<')) {
+				error = "'" + std::string{c} + std::string{text[i + 1]} + "' isn't there yet";
+				return false;
+			}
+			target = c == '<' ? &command.in : is_error ? &command.err : &command.out;
+			*target = Redirection{{}, append};
 		} else if (c == '$') {
 			std::size_t end = 0;
-			const auto name = detail::variable_at(command, i + 1, end);
+			const auto name = detail::variable_at(text, i + 1, end);
 			const auto value = name.empty() ? std::nullopt : lookup(name);
 			if (value) {
 				word += *value;
@@ -157,10 +228,13 @@ bool split(const std::string_view command, std::vector<std::string> &words, cons
 			in_word = true;
 		}
 	}
-	if (in_word) {
-		words.push_back(word);
+	const bool names_file = target == nullptr || (in_word && !word.empty());
+	end_word();
+	if (quoted || !names_file) {
+		error = quoted ? "a quote isn't closed" : "a file name is missing after '<' or '>'";
+		return false;
 	}
-	return !quoted;
+	return true;
 }
 
 } // namespace sh::words

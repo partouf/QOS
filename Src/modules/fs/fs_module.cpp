@@ -4,7 +4,7 @@
 // The exports, and nothing else: every export first looks the path up in
 // the calling program's mounts (mounts.cpp, Docs/FsLayers.md); under a
 // mount point its layer answers (layer.h; memory_layer.cpp,
-// program_layer.cpp, device_layer.cpp), anywhere else the disk (disk.cpp:
+// program_layer.cpp, device_layer.cpp, stream_layer.cpp), anywhere else the disk (disk.cpp:
 // the QOS file system QOS booted from, from an ATA disk or from memory,
 // or a FAT volume on another disk). Without a disk init() fails and the
 // module isn't installed (QKernel loads its other modules and the
@@ -13,6 +13,7 @@
 #include "disk.h"
 #include "layer.h"
 #include "mounts.h"
+#include "stream_layer.h"
 
 #include "qos/memory.h"
 #include "qos/abi/module_api.h"
@@ -27,7 +28,17 @@ namespace fs::detail {
 
 std::uint32_t init(const qos::module_api::Environment &environment)
 {
-	return disk::attach(environment) ? 0 : 1;
+	if (!disk::attach(environment)) {
+		return 1;
+	}
+	return mounts::mount_for_everyone(STREAMS, layers::stream_layer()) ? 0 : 1;
+}
+
+// The name of the stream at path ("streams/NAME"); empty if it can't be one
+std::string_view stream_at(const std::string_view path)
+{
+	return path.starts_with(STREAMS) && path.size() > STREAMS.size() && path[STREAMS.size()] == '/'
+		? path.substr(STREAMS.size() + 1) : std::string_view{};
 }
 
 // A struct into a program's buffer (which need not be aligned); false if
@@ -273,6 +284,19 @@ bool fs::inherit(const std::uint32_t program, const std::uint32_t from)
 	return mounts::inherit(program, from);
 }
 
+bool fs::connect(const std::string_view path, const std::uint32_t end)
+{
+	return end <= static_cast<std::uint32_t>(StreamEnd::WRITER)
+		&& streams::connect(programs::current(), detail::stream_at(path), static_cast<StreamEnd>(end));
+}
+
+void fs::disconnect(const std::string_view path, const std::uint32_t end)
+{
+	if (end <= static_cast<std::uint32_t>(StreamEnd::WRITER)) {
+		streams::disconnect(detail::stream_at(path), static_cast<StreamEnd>(end));
+	}
+}
+
 bool fs::unmount(const std::string_view point)
 {
 	mounts::forget_ended();
@@ -304,6 +328,8 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<fs::unmount>("unmount"),
 	qos::module_api::export_function<fs::inherit>("inherit", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<fs::target>("target"),
+	qos::module_api::export_function<fs::connect>("connect", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<fs::disconnect>("disconnect", qos::module_api::MODULES_ONLY),
 };
 
 } // namespace fs::detail

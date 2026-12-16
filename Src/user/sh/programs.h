@@ -1,11 +1,14 @@
 // Running programs from the shell
 #pragma once
 
+#include "words.h"
+
 #include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace sh::programs {
 
@@ -30,5 +33,21 @@ std::optional<std::string> path(std::string_view command);
 // started, or why it didn't start (NOT_FOUND, NOT_EXECUTABLE).
 // Its status, which run() also leaves as $?.
 std::uint32_t run(std::string_view path, std::span<const std::string_view> arguments);
+
+// One program of a pipeline
+struct Part {
+	std::string path;	// empty: none, only its files are made
+	std::vector<std::string_view> arguments;
+	const words::Redirection *in;
+	const words::Redirection *out;
+	const words::Redirection *err;
+};
+
+// Run the programs of a pipeline at the same time, where run() would, and
+// wait for all: what one writes the next one reads (through streams of fs,
+// Docs/FsLayers.md), unless a file is named for it. The status is the last
+// one's; if a file can't be used none is started (FAILURE), if a program
+// can't be, the ones after it aren't either.
+void run(std::span<const Part> pipeline);
 
 } // namespace sh::programs

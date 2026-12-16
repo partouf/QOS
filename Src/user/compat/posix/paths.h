@@ -35,4 +35,7 @@ constexpr int MAX_LINKS = 8;
 // lead to files (proc/self/exe), none sits in the middle of a path.
 bool follow(std::string_view path, std::string &followed);
 
+// Whether path names a stream between programs (fs::STREAMS), there or not
+bool is_in_streams(std::string_view path);
+
 } // namespace qos::posix::paths

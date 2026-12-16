@@ -35,9 +35,42 @@ enum class Type : std::uint32_t {
 	DEVICE = 4,	// not stored: reading and writing do what it is (/dev/
 			// null, zero, urandom); offsets don't matter; size 0,
 			// fs::size gives NO_SIZE. Only in layers
+	STREAM = 5,	// under STREAMS: bytes on their way from a writer to a
+			// reader (below); fs::size gives NO_SIZE
 };
 
 constexpr std::uint32_t NO_SIZE = 0xFFFFFFFF;
+
+// Streams: what "a | b" goes through (Docs/FsLayers.md). fs::create(
+// "streams/NAME") makes one, a buffer of STREAM_SIZE bytes in memory, for
+// the caller and the programs of its family (programs::family): others
+// don't see it. fs::write adds to it and fs::read takes out what is in it,
+// oldest first, whatever the offset. Both return at once: NOT_YET if the
+// stream is empty or full now, but may not stay so. Its ends are counted:
+// the standard streams of programs that lead to it (channels::connect_file).
+// Once the last writer is gone, read gives what is left and then 0; once
+// the last reader is gone, write gives NO_SIZE. A write of at most
+// STREAM_PIECE bytes goes in whole or not at all. fs::remove takes away its
+// name, after which nothing new can lead to it (an end it doesn't have then
+// is gone for good); the stream goes with its last end. The end of the
+// program that made it does the same.
+constexpr std::string_view STREAMS = "streams";
+constexpr std::uint32_t STREAM_SIZE = 64 * 1024;
+constexpr std::uint32_t STREAM_PIECE = 4096;
+constexpr std::uint32_t MOST_STREAMS = 8;
+constexpr std::uint32_t STREAM_NAME = 32;	// the longest name, without "streams/"
+constexpr std::uint32_t NOT_YET = 0xFFFFFFFE;
+
+enum class StreamEnd : std::uint32_t {
+	READER = 0,
+	WRITER = 1,
+};
+// fs::connect(path, end) -> whether path is a stream of the calling
+// program's family, which has one more such end now.
+// fs::disconnect(path, end): one fewer. They change memory only. For the
+// module channels; modules only. (end: a StreamEnd; exports take no enums.)
+[[nodiscard]] bool connect(std::string_view path, std::uint32_t end);
+void disconnect(std::string_view path, std::uint32_t end);
 
 // fs::exists(path) -> whether path names a file or a directory ("" is the
 // root, which always exists)

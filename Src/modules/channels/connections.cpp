@@ -139,17 +139,27 @@ bool connect(const std::uint32_t program, const std::uint32_t channel, const Kin
 
 bool connect_file(const std::uint32_t program, const std::uint32_t channel, const std::string_view path, const bool append)
 {
-	const auto size = fs::size(path);
-	if (channel >= COUNT || program == programs::NONE || size == fs::NO_SIZE) {
+	if (channel >= COUNT || program == programs::NONE) {
+		return false;
+	}
+	const auto end = channel == IN_INDEX ? fs::StreamEnd::READER : fs::StreamEnd::WRITER;
+	const bool is_stream = fs::connect(path, static_cast<std::uint32_t>(end));
+	const auto size = is_stream ? 0 : fs::size(path);
+	if (size == fs::NO_SIZE) {
+		return false;
+	}
+	const auto file = is_stream ? files::open_stream(path, end)
+		: files::open(path, append && channel != IN_INDEX ? size : 0);	// IN is read from the start
+	if (!file) {
+		if (is_stream) {
+			fs::disconnect(path, static_cast<std::uint32_t>(end));
+		}
 		return false;
 	}
 	const qos::SpinLock::Hold hold{detail::table_lock};	// after fs::size: never during fs
 	auto *connection = detail::find_or_claim_held(program, channel);
 	if (connection == nullptr) {
-		return false;
-	}
-	const auto file = files::open(path, append && channel != IN_INDEX ? size : 0);	// IN is read from the start
-	if (!file) {
+		files::release(*file);
 		return false;
 	}
 	detail::clear_held(*connection);	// what it led to before

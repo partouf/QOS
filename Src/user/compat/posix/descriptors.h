@@ -38,7 +38,7 @@ struct Operations {
 	int (*status)(OpenFile file, struct stat *status);
 	int (*access_mode)(OpenFile file);	// F_GETFL's O_RDONLY, O_WRONLY or O_RDWR (and O_APPEND)
 	short (*readiness)(OpenFile file, short events);	// poll's revents now, without waiting
-	bool is_terminal;
+	bool (*is_terminal)(OpenFile file);	// nullptr: never one
 };
 
 // The lowest free descriptor, leading to a new open file of that kind; -1

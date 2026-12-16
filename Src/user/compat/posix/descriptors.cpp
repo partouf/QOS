@@ -224,7 +224,7 @@ int isatty(const int fd)
 {
 	namespace descriptors = qos::posix::descriptors;
 	const auto *operations = descriptors::operations_of(fd);
-	if (operations == nullptr || !operations->is_terminal) {
+	if (operations == nullptr || operations->is_terminal == nullptr || !operations->is_terminal(descriptors::open_file_of(fd))) {
 		descriptors::failed(operations == nullptr ? EBADF : ENOTTY);
 		return 0;
 	}

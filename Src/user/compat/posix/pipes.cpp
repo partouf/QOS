@@ -125,7 +125,7 @@ constinit const descriptors::Operations READ_END_OPERATIONS{
 	.status = detail::pipe_status,
 	.access_mode = detail::read_end_mode,
 	.readiness = detail::pipe_readiness,
-	.is_terminal = false,
+	.is_terminal = nullptr,
 };
 
 constinit const descriptors::Operations WRITE_END_OPERATIONS{
@@ -136,7 +136,7 @@ constinit const descriptors::Operations WRITE_END_OPERATIONS{
 	.status = detail::pipe_status,
 	.access_mode = detail::write_end_mode,
 	.readiness = detail::pipe_readiness,
-	.is_terminal = false,
+	.is_terminal = nullptr,
 };
 
 } // namespace qos::posix::pipes

@@ -6,6 +6,8 @@
 #include "qos/modules/fs.h"
 #include "qos/runtime/program.h"
 
+#include <cerrno>
+#include <csignal>
 #include <cstdint>
 #include <cstring>
 #include <new>
@@ -61,6 +63,11 @@ std::uint32_t Stream::write(std::span<const char> data)
 	while (!data.empty()) {
 		if (used_ == BUFFER_SIZE && !flush()) {
 			return total - static_cast<std::uint32_t>(data.size());
+		}
+		if (used_ == 0 && data.size() >= BUFFER_SIZE) {	// no use cutting it up: each piece is a call
+			const auto written = write_out(data);
+			failed_ = failed_ || written != data.size();
+			return total - static_cast<std::uint32_t>(data.size()) + written;
 		}
 		const auto part = data.size() < BUFFER_SIZE - used_ ? data.size() : BUFFER_SIZE - used_;
 		for (std::uint32_t i = 0; i < part; ++i) {
@@ -137,6 +144,18 @@ std::uint32_t File::read_in(const std::span<char> data)
 std::uint32_t Standard::write_out(const std::span<const char> data)
 {
 	const auto written = channels::write(static_cast<channels::Channel>(channel_), data);
+	if (written == channels::BROKEN) {
+		// nobody reads it any more: ends the program, unless it catches or
+		// ignores the signal. Once: flushing at the exit comes here again
+		static bool is_ending = false;
+		if (!is_ending) {
+			is_ending = true;
+			raise(SIGPIPE);
+			is_ending = false;
+		}
+		errno = EPIPE;
+		return 0;
+	}
 	return written == qos::syscall::ERROR ? 0 : written;
 }
 

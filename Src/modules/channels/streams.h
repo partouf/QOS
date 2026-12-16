@@ -18,9 +18,12 @@ namespace channels::streams {
 // every export calls it first
 void forget_ended();
 
-// Bytes written or read; 0 if nothing can be (no such channel, the console's IN)
+// Bytes written or read; 0 if nothing can be (no such channel, the console's
+// IN). A stream of fs: write waits until all of it went in, or gives
+// BROKEN if nobody reads it any more; read waits as from a terminal, 0 is
+// its end.
 std::uint32_t write(std::uint32_t channel, std::span<const char> data);
-// From a terminal: waits at most milliseconds (input::NO_TIME_LIMIT: for good)
+// From a terminal or a stream: waits at most milliseconds (input::NO_TIME_LIMIT: for good)
 std::uint32_t read(std::uint32_t channel, std::span<char> data, std::uint32_t milliseconds);
 
 // The terminal the channel leads to; nothing for a file or IN by default

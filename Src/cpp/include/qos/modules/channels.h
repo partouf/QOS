@@ -39,11 +39,15 @@ constexpr std::uint32_t COUNT = 3;	// the channels, 0 .. COUNT - 1
 
 // channels::write(channel, data) -> how many bytes of data the calling
 // program's channel took: all of it, fewer if a file is full, 0 for IN or
-// an unknown channel
+// an unknown channel. To a stream of fs (fs::STREAMS) it waits until all of
+// it went in; BROKEN once nobody reads that any more (the runtime then ends
+// the program as SIGPIPE does).
+constexpr std::uint32_t BROKEN = 0xFFFFFFFE;
 std::uint32_t write(Channel channel, std::span<const char> data);
 
 // channels::read(channel, data) -> how many bytes were read into data from
-// the calling program's channel: 0 at the end (and always from the screen)
+// the calling program's channel: 0 at the end (and always from the screen).
+// From a terminal or a stream of fs it waits until there is something.
 std::uint32_t read(Channel channel, std::span<char> data);
 
 // A terminal's input modes (termios' ICANON, ECHO, ICRNL), per terminal,
@@ -69,7 +73,8 @@ std::uint32_t mode(Channel channel);
 
 // channels::available(channel) -> the bytes read() would give now without
 // waiting (MODE_CANONICAL: of whole lines), NO_MODES if the channel isn't a
-// terminal (a file: always ready). For poll() on the standard input.
+// terminal (a file: always ready; so says a stream, though read() may wait).
+// For poll() on the standard input.
 std::uint32_t available(Channel channel);
 
 // channels::read_within(channel, data, milliseconds) -> as read(), but a
@@ -86,7 +91,8 @@ std::uint32_t read_within(Channel channel, std::span<char> data, std::uint32_t m
 // program's channel now leads to the file at path: OUT and ERR write from
 // its end (append) or from its start, over what is there (the size doesn't
 // shrink: fs can't truncate yet); IN reads from its start (append doesn't
-// apply). False if the file doesn't exist, the path is longer than
+// apply). Or to a stream of the caller's family (fs::STREAMS): IN reads it,
+// OUT and ERR write to it. False if the file doesn't exist, the path is longer than
 // 64 characters, or the table is full. Modules only.
 [[nodiscard]] bool connect_file(std::uint32_t program, Channel channel, std::string_view path, bool append);
 

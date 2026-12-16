@@ -513,7 +513,7 @@ constinit const descriptors::Operations OPERATIONS{
 	.status = socket_status,
 	.access_mode = socket_access_mode,
 	.readiness = socket_readiness,
-	.is_terminal = false,
+	.is_terminal = nullptr,
 };
 
 // An int option's value (length checked): nothing with errno EINVAL/EFAULT

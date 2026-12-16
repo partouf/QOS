@@ -1,11 +1,13 @@
 #include "programs.h"
 #include "status.h"
 
+#include "qos/modules/fs.h"
 #include "qos/runtime/print.h"
 #include "qos/runtime/programs.h"
 #include "qos/runtime/stream.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,6 +15,7 @@
 #include <unistd.h>
 
 #include <cstdint>
+#include <utility>
 
 namespace sh::programs::detail {
 
@@ -59,6 +62,99 @@ std::optional<std::string> search_path(const std::string_view name)
 		at = end + 1;
 	}
 	return std::nullopt;
+}
+
+// Where one program's streams lead, as RUN takes it; empty: the shell's
+struct Places {
+	std::string in;
+	std::string out;
+	std::string err;
+};
+
+// The file of a redirection made ready into place: one to read must be
+// there, one to write is made, or emptied unless it is appended to. False,
+// with a message, if it can't be used.
+bool prepare(const words::Redirection &redirection, const bool is_read, std::string &place)
+{
+	if (redirection.path.empty()) {
+		return true;
+	}
+	const auto refuse = [&redirection](const std::string_view why) {
+		qos::runtime::println(qos::runtime::stream::err(), "sh: {}: {}", redirection.path, why);
+		return false;
+	};
+	const int file = is_read ? open(redirection.path.c_str(), O_RDONLY)
+		: open(redirection.path.c_str(), O_WRONLY | O_CREAT | (redirection.append ? 0 : O_TRUNC), 0644);
+	if (file < 0) {
+		return refuse(strerror(errno));
+	}
+	close(file);
+	const auto path = resolved(redirection.path);
+	if (!path) {
+		return refuse(strerror(errno));
+	}
+	for (const std::string_view own : {"tmp/", "dev/", "proc/"}) {
+		if (path->starts_with(own)) {
+			return refuse("each program has its own there");
+		}
+	}
+	place = *path;
+	return true;
+}
+
+// Streams of fs between the programs of a pipeline: their names go when
+// the programs are started, each then ends with the programs at its ends
+class Between {
+public:
+	Between() = default;
+	Between(const Between &) = delete;
+	Between &operator=(const Between &) = delete;
+	~Between()
+	{
+		for (const auto &path : paths_) {
+			fs::remove(path);
+		}
+	}
+	// A new one's path; empty if there is no room
+	std::string make()
+	{
+		static std::uint32_t made = 0;
+		auto path = std::string{fs::STREAMS} + '/' + std::to_string(getpid()) + '-' + std::to_string(++made);
+		if (!fs::create(path)) {
+			return {};
+		}
+		return paths_.emplace_back(std::move(path));
+	}
+
+private:
+	std::vector<std::string> paths_;
+};
+
+struct Started {
+	std::uint32_t program;
+	bool has_ended;
+	std::uint32_t exit_code;
+};
+
+// Until all of them ended
+void wait_for(std::vector<Started> &programs)
+{
+	for (;;) {
+		bool all = true;
+		for (auto &one : programs) {
+			if (one.has_ended) {
+				continue;
+			}
+			const auto now = qos::runtime::status(one.program);
+			one.has_ended = now.status != qos::run::Status::RUNNING;
+			one.exit_code = now.exit_code;
+			all = all && one.has_ended;
+		}
+		if (all) {
+			return;
+		}
+		qos::runtime::rest(REST_MICROSECONDS);
+	}
 }
 
 } // namespace sh::programs::detail
@@ -116,6 +212,63 @@ std::uint32_t run(const std::string_view path, const std::span<const std::string
 		}
 	}
 	return status::last();
+}
+
+void run(const std::span<const Part> pipeline)
+{
+	std::vector<detail::Places> places(pipeline.size());
+	for (std::size_t i = 0; i < pipeline.size(); ++i) {
+		if (!detail::prepare(*pipeline[i].in, true, places[i].in) || !detail::prepare(*pipeline[i].out, false, places[i].out)
+			|| !detail::prepare(*pipeline[i].err, false, places[i].err)) {
+			status::set(status::FAILURE);
+			return;
+		}
+	}
+	if (pipeline.front().path.empty()) {
+		status::set(status::SUCCESS);
+		return;
+	}
+	std::vector<detail::Started> started;
+	std::uint32_t not_started = status::SUCCESS;
+	{
+		detail::Between between;
+		for (std::size_t i = 0; i + 1 < pipeline.size(); ++i) {
+			const auto stream = between.make();
+			if (stream.empty()) {
+				qos::runtime::println(qos::runtime::stream::err(), "sh: no room for another pipe");
+				status::set(status::FAILURE);
+				return;
+			}
+			if (places[i].out.empty()) {
+				places[i].out = stream;
+			}
+			if (places[i + 1].in.empty()) {
+				places[i + 1].in = stream;
+			}
+		}
+		for (std::size_t i = 0; i < pipeline.size() && not_started == status::SUCCESS; ++i) {
+			const auto &part = pipeline[i];
+			// append: what isn't to be kept is gone already
+			const auto program = qos::runtime::run(part.path, part.arguments, qos::run::Sharing::ONLY,
+				{.in = places[i].in, .out = places[i].out, .err = places[i].err, .append = true});
+			if (program) {
+				started.push_back({*program, false, 0});
+			} else {
+				qos::runtime::println(qos::runtime::stream::err(), "sh: /{}: {}", part.path, qos::runtime::describe(program.error()));
+				not_started = status::NOT_EXECUTABLE;
+			}
+		}
+	}
+	detail::wait_for(started);
+	if (not_started != status::SUCCESS) {
+		status::set(not_started);
+		return;
+	}
+	const auto code = started.back().exit_code;
+	status::set(code);
+	if (code != 0) {
+		qos::runtime::println(qos::runtime::stream::err(), "sh: /{}: exit code {}", pipeline.back().path, code);
+	}
 }
 
 } // namespace sh::programs

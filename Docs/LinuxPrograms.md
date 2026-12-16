@@ -136,8 +136,10 @@ program mapped itself, and not once it has threads (no TLB shootdown).
 
 ## Not there yet
 
-- Pipes between programs (`a | b` in a shell): libposix's pipes are within one
-  program.
+- Pipes a Linux program makes itself (`a | b` in BusyBox's `sh`): libposix's are
+  within one program. In QOS's `sh` it works, also between Linux and QOS
+  programs (`linux busybox seq 1 9 | cat`): those are standard streams
+  (`Docs/FsLayers.md`, "Streams between programs").
 - Removing a directory (the module `fs` can't).
 - Sockets (`socketcall`), `/proc/meminfo` and the like, files in memory
   (`mmap2` of a file).

@@ -21,6 +21,7 @@ namespace linux_layer::directories::detail {
 constexpr std::uint8_t CHARACTER_DEVICE = 2;
 constexpr std::uint8_t DIRECTORY = 4;
 constexpr std::uint8_t REGULAR = 8;
+constexpr std::uint8_t PIPE = 1;
 constexpr std::uint8_t LINK = 10;
 
 struct Entry {
@@ -62,6 +63,7 @@ std::uint8_t type_of(const fs::Type type)
 	case fs::Type::DIRECTORY: return DIRECTORY;
 	case fs::Type::LINK: return LINK;
 	case fs::Type::DEVICE: return CHARACTER_DEVICE;
+	case fs::Type::STREAM: return PIPE;
 	default: return REGULAR;
 	}
 }

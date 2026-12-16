@@ -68,6 +68,12 @@ std::uint32_t group(std::uint32_t program);
 // that number. Modules only.
 std::uint32_t parent(std::uint32_t program);
 
+// programs::family(program) -> the number of the first program the running
+// program with this number descends from (through RUN and copies; itself if
+// no program started it): what programs that work together have in common.
+// NONE if no program runs with that number. Modules only.
+std::uint32_t family(std::uint32_t program);
+
 constexpr std::uint32_t FAILED = 0xFFFFFFFF;	// run(): the program didn't start
 
 // What run() does when no AP is free to run the program on (every one runs

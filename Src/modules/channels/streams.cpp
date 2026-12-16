@@ -9,11 +9,59 @@
 #include "qos/modules/channels.h"
 #include "qos/modules/fs.h"
 #include "qos/modules/programs.h"
+#include "qos/modules/uptime.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
 #include <string_view>
+
+namespace channels::streams::detail {
+
+constexpr std::uint32_t STREAM_WAIT_MICROSECONDS = 100;
+
+// Rests before another look at a stream; the other side may have ended
+// meanwhile, which only this finds out
+void wait_for_other_side()
+{
+	uptime::nap(STREAM_WAIT_MICROSECONDS);	// on a shared core the other side may run now
+	forget_ended();
+}
+
+std::uint32_t write_stream(const std::string_view path, const std::span<const char> data)
+{
+	std::size_t done = 0;
+	while (done < data.size()) {
+		const auto written = fs::write(path, 0, data.subspan(done));
+		if (written == fs::NO_SIZE) {
+			return BROKEN;
+		}
+		if (written == fs::NOT_YET) {
+			wait_for_other_side();
+		} else {
+			done += written;
+		}
+	}
+	return static_cast<std::uint32_t>(done);
+}
+
+std::uint32_t read_stream(const std::string_view path, const std::span<char> data, const std::uint32_t milliseconds)
+{
+	const auto start = uptime::milliseconds();
+	for (;;) {
+		const auto count = fs::read(path, 0, data);
+		if (count != fs::NOT_YET) {
+			return count == fs::NO_SIZE ? 0 : count;
+		}
+		if (milliseconds != input::NO_TIME_LIMIT && uptime::milliseconds() - start >= milliseconds) {
+			return 0;
+		}
+		wait_for_other_side();
+	}
+}
+
+} // namespace channels::streams::detail
 
 namespace channels::streams {
 
@@ -38,6 +86,9 @@ std::uint32_t write(const std::uint32_t channel, const std::span<const char> dat
 		terminals::output(terminal, std::string_view{data.data(), data.size()});
 		return data.size();
 	}
+	if (files::is_stream(connection->file)) {
+		return detail::write_stream(files::path(connection->file), data);
+	}
 	// the place first: another program writing the same file goes after it
 	const auto start = files::reserve(connection->file, data.size());
 	const auto written = fs::write(files::path(connection->file), start, data);
@@ -52,6 +103,9 @@ std::uint32_t read(const std::uint32_t channel, const std::span<char> data, cons
 	auto *connection = channel < COUNT ? connections::find(programs::current(), channel) : nullptr;
 	if (connection == nullptr || connection->kind != connections::Kind::FILE) {
 		return 0;	// the console gives nothing
+	}
+	if (files::is_stream(connection->file)) {
+		return detail::read_stream(files::path(connection->file), data, milliseconds);
 	}
 	const auto start = files::position(connection->file);
 	const auto count = fs::read(files::path(connection->file), start, data);

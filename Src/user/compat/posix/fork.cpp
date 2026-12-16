@@ -45,7 +45,7 @@ int error_of(const run::Result result)
 int status_of(const std::uint32_t exit_code)
 {
 	constexpr std::uint32_t ENDED_BY = 128;
-	constexpr std::uint32_t SIGNALS[] = {4, 8, 9, 11, 31};	// ILL, FPE, KILL, SEGV, SYS (qos/kernel/usermode.h)
+	constexpr std::uint32_t SIGNALS[] = {4, 8, 9, 11, 13, 31};	// ILL, FPE, KILL, SEGV, SYS (qos/kernel/usermode.h); PIPE (stream.cpp)
 	const auto signal = exit_code - ENDED_BY;
 	return std::ranges::contains(SIGNALS, signal) ? static_cast<int>(signal) : static_cast<int>((exit_code & 0xFF) << 8);
 }

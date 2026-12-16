@@ -33,6 +33,11 @@ std::uint32_t programs::parent(const std::uint32_t program)
 	return qos::programs::parent_of(program);
 }
 
+std::uint32_t programs::family(const std::uint32_t program)
+{
+	return qos::programs::family_of(program);
+}
+
 std::uint32_t programs::current()
 {
 	const auto *program = qos::program::current();
@@ -64,6 +69,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<programs::current>("current", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<programs::group>("group", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<programs::parent>("parent", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<programs::family>("family", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>)>(programs::info)>("info"),
 	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::uint32_t, std::string_view,
 		std::span<const char>, std::span<const char>, std::uint32_t)>(programs::run)>("run", qos::module_api::MODULES_ONLY),

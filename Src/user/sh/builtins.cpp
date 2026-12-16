@@ -234,7 +234,8 @@ Result help(const std::span<const std::string_view>)
 	qos::runtime::println("sh, the QOS shell. A line is commands separated by ';', '&&' (only if the last succeeded)");
 	qos::runtime::println("and '||' (only if it failed). Words are split at blanks; \"quoted words\" stay one, with $NAME,");
 	qos::runtime::println("${{NAME}}, $? and $PWD replaced; between 'single quotes' nothing is. A name without '/' is");
-	qos::runtime::println("looked for in $PATH. No pipes or redirection yet. Builtins:");
+	qos::runtime::println("looked for in $PATH. \"a | b\": what a writes, b reads. \"< FILE\", \"> FILE\", \">> FILE\" (at its");
+	qos::runtime::println("end), \"2> FILE\" and \"2>> FILE\" (the errors) lead a command's streams to files. Builtins:");
 	for (const auto &builtin : BUILTINS) {
 		qos::runtime::println("  {}", builtin.usage);
 	}

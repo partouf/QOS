@@ -1,7 +1,10 @@
 // The Linux system calls for files (files.h), with libposix
 #include "files.h"
 #include "directories.h"
+#include "process.h"
 #include "translation.h"
+
+#include "qos/runtime/program.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -94,6 +97,18 @@ void stop_following(const int descriptor)
 	if (found != opened.end()) {
 		found->follows_end = false;
 	}
+}
+
+// What was written; with nobody to read it, the program gets SIGPIPE first
+// (libposix's own is ignored: linux.cpp)
+std::int32_t unless_broken(const ssize_t written)
+{
+	constexpr std::uint32_t BROKEN_PIPE = 13;
+	const auto result = translation::result_of(written);
+	if (result == -translation::linux_error(EPIPE) && process::deliver(BROKEN_PIPE) == process::Delivered::BY_DEFAULT) {
+		qos::runtime::exit(128 + BROKEN_PIPE);
+	}
+	return result;
 }
 
 // descriptor leads nowhere any more
@@ -202,13 +217,13 @@ void prepare_for_copy()
 std::int32_t write_to(const std::uint32_t descriptor, const void *from, const std::uint32_t size)
 {
 	detail::follow_end(static_cast<int>(descriptor));
-	return translation::result_of(write(static_cast<int>(descriptor), from, size));
+	return detail::unless_broken(write(static_cast<int>(descriptor), from, size));
 }
 
 std::int32_t write_parts(const std::uint32_t descriptor, const void *parts, const std::uint32_t count)
 {
 	detail::follow_end(static_cast<int>(descriptor));
-	return translation::result_of(writev(static_cast<int>(descriptor), static_cast<const iovec *>(parts), static_cast<int>(count)));
+	return detail::unless_broken(writev(static_cast<int>(descriptor), static_cast<const iovec *>(parts), static_cast<int>(count)));
 }
 
 std::int32_t close_one(const std::uint32_t descriptor)

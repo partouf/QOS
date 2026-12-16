@@ -59,7 +59,8 @@ bool has_reader(std::uint32_t terminal);
 bool connect(std::uint32_t program, std::uint32_t channel, Kind kind, std::uint32_t terminal);
 
 // program's channel to the file path (it must exist): OUT and ERR at its
-// end with append, IN from its start
+// end with append, IN from its start; or to a stream of the caller's family
+// (fs::STREAMS): OUT and ERR as a writer, IN as a reader
 bool connect_file(std::uint32_t program, std::uint32_t channel, std::string_view path, bool append);
 
 // program's channels lead where from's do (each that has a connection: the

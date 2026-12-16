@@ -91,6 +91,11 @@ bool are_on_different_volumes(const std::string_view a, const std::string_view b
 		&& detail::mount_of(a) != detail::mount_of(b);
 }
 
+bool is_in_streams(const std::string_view path)
+{
+	return path.starts_with(fs::STREAMS) && path.size() > fs::STREAMS.size() && path[fs::STREAMS.size()] == '/';
+}
+
 bool follow(const std::string_view path, std::string &followed)
 {
 	followed = fs_path(path);

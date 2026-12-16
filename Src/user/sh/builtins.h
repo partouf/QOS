@@ -25,6 +25,11 @@ struct Builtin {
 	std::string_view usage;	// for help
 };
 
+// What sh is started with to carry out one builtin, the arguments after it
+// (for a builtin in a pipeline or with its output in a file), and end with
+// its status
+constexpr std::string_view ONE_BUILTIN = "--builtin";
+
 // The builtin called name, nullptr if there is none
 const Builtin *find(std::string_view name);
 

@@ -21,7 +21,7 @@ namespace cat::detail {
 // Everything from source to out()
 void copy(qos::runtime::stream::Stream &source)
 {
-	char buffer[256];
+	char buffer[4096];
 	while (const auto count = source.read(std::span<char>{buffer, sizeof(buffer)})) {
 		qos::runtime::stream::out().write(std::span<const char>{buffer, count});
 	}

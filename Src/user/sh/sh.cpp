@@ -10,7 +10,9 @@
 // help, hostname, id, pwd, true, uname, uptime, which), or else a program's name, looked for in $PATH
 // ("ls"), or path ("./ls" in /bin, "/bin/ls": taken from the working
 // directory) and its arguments, run on a shared core while the shell
-// waits (sh::programs). $? is the last command's status (sh::status).
+// waits (sh::programs). Programs joined with '|' run at the same time, what
+// one writes the next one reads; "< FILE", "> FILE", ">> FILE", "2> FILE"
+// and "2>> FILE" lead a stream to a file. $? is the last command's status (sh::status).
 // "exit [n]" ends the shell with n, the end of the input or "exit" alone
 // with $?.
 #include "builtins.h"
@@ -21,9 +23,11 @@
 #include "words.h"
 
 #include "qos/runtime/print.h"
+#include "qos/runtime/program.h"
 #include "qos/runtime/stream.h"
 
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -31,6 +35,11 @@
 int main()
 {
 	using namespace std::literals;
+	const std::vector<std::string_view> arguments{qos::runtime::arguments().begin(), qos::runtime::arguments().end()};
+	if (arguments.size() > 1 && arguments[0] == sh::builtins::ONE_BUILTIN) {
+		const auto *builtin = sh::builtins::find(arguments[1]);
+		return static_cast<int>(builtin != nullptr ? builtin->run(std::span{arguments}.subspan(2)).status : sh::status::NOT_FOUND);
+	}
 	std::string line;
 	std::vector<sh::words::ListedCommand> commands;
 	sh::History history;

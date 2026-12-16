@@ -34,7 +34,8 @@ int check_terminal(const int fd)
 	if (operations == nullptr) {
 		return descriptors::failed(EBADF);
 	}
-	return operations->is_terminal ? 0 : descriptors::failed(ENOTTY);
+	const bool is_one = operations->is_terminal != nullptr && operations->is_terminal(descriptors::open_file_of(fd));
+	return is_one ? 0 : descriptors::failed(ENOTTY);
 }
 
 // The standard input's modes: channels', or the defaults if it reads no

@@ -12,6 +12,7 @@
 #include "qos/runtime/stream.h"
 
 #include <cerrno>
+#include <csignal>
 #include <string>
 #include <vector>
 
@@ -24,6 +25,7 @@ int main(int argc, char **argv)
 		qos::runtime::println(qos::runtime::stream::err(), "usage: linux FILE [ARGUMENT...]");
 		return 2;
 	}
+	std::signal(SIGPIPE, SIG_IGN);	// what the Linux program does with it counts (files.cpp)
 	std::vector<std::string> environment;
 	for (char **variable = environ; variable != nullptr && *variable != nullptr; ++variable) {
 		environment.emplace_back(*variable);

@@ -95,10 +95,19 @@ int fill_status(const fs::Entry &entry, struct stat *status)
 		status->st_mode = S_IFCHR | S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH;	// as /dev/null on Linux
 		status->st_blksize = FILE_BLOCK_SIZE;
 	}
+	if (entry.type == fs::Type::STREAM) {
+		status->st_mode = S_IFIFO | S_IRUSR | S_IWUSR;
+	}
 	status->st_size = entry.size == fs::NO_SIZE ? 0 : entry.size;
 	status->st_nlink = 1;
 	status->st_blksize = is_directory ? 0 : FILE_BLOCK_SIZE;
 	return 0;
+}
+
+// Whether a standard stream leads to a terminal
+bool is_terminal(const descriptors::OpenFile number)
+{
+	return channels::terminal_of(static_cast<channels::Channel>(number)) != channels::NOT_A_TERMINAL;
 }
 
 // The standard streams: 0 reads, 1 and 2 write; the runtime's streams stay
@@ -120,8 +129,13 @@ ssize_t standard_write(const descriptors::OpenFile number, const std::span<const
 	if (static_cast<int>(number) == 0) {
 		return descriptors::failed(EBADF);
 	}
-	const auto written = stream_of(number).write(from);
-	return written > 0 || from.empty() ? static_cast<ssize_t>(written) : descriptors::failed(EIO);
+	errno = 0;
+	// through the stream's buffer, after what printing left in it, and out at
+	// once: write promises no more than what has really gone
+	auto &stream = stream_of(number);
+	const bool is_out = stream.write(from) == from.size() && stream.flush();
+	const auto written = is_out ? from.size() : 0;
+	return written > 0 || from.empty() ? static_cast<ssize_t>(written) : descriptors::failed(errno == EPIPE ? EPIPE : EIO);
 }
 
 int standard_close(descriptors::OpenFile)
@@ -129,10 +143,12 @@ int standard_close(descriptors::OpenFile)
 	return 0;
 }
 
-int standard_status(descriptors::OpenFile, struct stat *status)
+// A terminal, or else (a file, a stream of fs) something to read or write
+// one byte after the other, as a pipe is: programs buffer more for those
+int standard_status(const descriptors::OpenFile number, struct stat *status)
 {
 	*status = {};
-	status->st_mode = S_IFCHR | S_IRUSR | S_IWUSR;
+	status->st_mode = (is_terminal(number) ? S_IFCHR : S_IFIFO) | S_IRUSR | S_IWUSR;
 	return 0;
 }
 
@@ -263,7 +279,7 @@ constinit const descriptors::Operations STANDARD_OPERATIONS{
 	.status = detail::standard_status,
 	.access_mode = detail::standard_access_mode,
 	.readiness = detail::standard_readiness,
-	.is_terminal = true,
+	.is_terminal = detail::is_terminal,
 };
 
 constinit const descriptors::Operations FILE_OPERATIONS{
@@ -274,7 +290,7 @@ constinit const descriptors::Operations FILE_OPERATIONS{
 	.status = detail::file_status,
 	.access_mode = detail::file_access_mode,
 	.readiness = detail::file_readiness,
-	.is_terminal = false,
+	.is_terminal = nullptr,
 };
 
 } // namespace qos::posix::files
@@ -302,6 +318,9 @@ int open(const char *path, const int flags, ...)
 	const auto type = fs::type(name);
 	if (type == fs::Type::DIRECTORY) {
 		return descriptors::failed(EISDIR);
+	}
+	if (type == fs::Type::STREAM || qos::posix::paths::is_in_streams(name)) {
+		return descriptors::failed(ENXIO);	// only as a standard stream (channels::connect_file)
 	}
 	const bool is_device = type == fs::Type::DEVICE;	// /dev/null: never made, never truncated
 	const bool exists = type == fs::Type::REGULAR || is_device;

@@ -19,6 +19,7 @@ char type_of(const listing::Item &item)
 	case fs::Type::DIRECTORY: return 'd';
 	case fs::Type::LINK: return 'l';
 	case fs::Type::DEVICE: return 'c';
+	case fs::Type::STREAM: return 'p';
 	default: return '-';
 	}
 }

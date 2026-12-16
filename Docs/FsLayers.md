@@ -149,6 +149,37 @@ as on Linux, `readlink("/proc/self/exe")`, without a patch.
 `maps` (what is mapped where) only if `CPPTRACE_TRY` should work; it also
 needs `mprotect`.
 
+### Streams between programs (`streams`)
+
+Like `data` mounted by `fs` itself for every program, at `fs::STREAMS`
+(`stream_layer.cpp/.h`): what `a | b` goes through. `fs::create(
+"streams/NAME")` makes a ring of 64KB in memory (as a Linux pipe has), at
+most 8 at a time; `fs::write` adds to it, `fs::read` takes out the oldest
+bytes, offsets don't matter. `data/test/streamtest` tests it.
+
+- **Only for a family:** the program that made it and all that descend from
+  the same first program (`programs::family`); for others it isn't there.
+- **Full or empty:** both calls return at once, with `fs::NOT_YET`. The
+  waiting is `channels`' (`streams.cpp`: a look every 100 us, resting in
+  between, so on a shared core the other side runs). Nothing is ever
+  overwritten. At most 4KB at a time goes in whole or not at all.
+- **The end:** the ends are counted, as on Linux: `channels` connects one for
+  each standard stream led to it (`channels::connect_file`, so `RUN` with
+  its path as `in` or `out`), which programs that inherit it share, and
+  gives it back when the last of them ended, however it ended. Without
+  writers the reader gets what is left and then the end; without readers
+  `write` fails, and the runtime raises `SIGPIPE` (exit code 141, unless the
+  program ignores it: then `EPIPE`). Before a first writer or reader came,
+  the other side waits.
+- **The name** is for leading programs to it. The maker removes it once they
+  are started (`bin/sh` does); it stays until its last end is given back.
+  If the maker ends, that counts as removed.
+
+Not there: opening one by path in libposix (`ENXIO`: only as a standard
+stream), so also not the pipes of Linux programs (`Docs/LinuxPrograms.md`).
+`channels` learns of ended programs at the next call to any of its exports:
+until then an ended program's end is still counted.
+
 ## How libposix uses it
 
 At its first path call libposix mounts `tmp` (memory), `proc` (the

@@ -34,8 +34,30 @@ struct ListedCommand {
 // them ("a && && b", "; a", "a ||") or an unclosed double quote.
 bool split_list(std::string_view line, std::vector<ListedCommand> &commands, std::string &error);
 
-// The words of command into words: false (words incomplete) if a quote
-// isn't closed. Words are separated by spaces and tabs, except inside
+// A command of such a list cut into the commands of its pipeline at '|'
+// outside quotes (and not after a backslash); one if there is no '|'. False,
+// with what is wrong in error, if one of them is empty.
+bool split_pipeline(std::string_view text, std::vector<std::string_view> &commands, std::string &error);
+
+// A file a standard stream leads to ("> FILE"); an empty path: none named
+struct Redirection {
+	std::string path;
+	bool append = false;	// ">>": at its end; else it is emptied first
+};
+
+// A command's words, and where its standard streams lead
+struct Command {
+	std::vector<std::string> words;
+	Redirection in;
+	Redirection out;
+	Redirection err;
+
+	bool is_redirected() const { return !in.path.empty() || !out.path.empty() || !err.path.empty(); }
+};
+
+// text into command: false, with what is wrong in error, if a quote isn't
+// closed or a redirection names no file. Words are separated by spaces and
+// tabs, except inside
 // quotes ("two words" is one word, "" an empty one); between single quotes
 // everything is as it is ('$PWD; a\b' is one word with no variable and no
 // escape); \" is a double
@@ -43,10 +65,12 @@ bool split_list(std::string_view line, std::vector<ListedCommand> &commands, std
 // ${NAME} (NAME: letters, digits and '_', not starting with a digit; or
 // "?", the last command's status) are
 // replaced by lookup's value, inside double quotes too; the value is never
-// split into words. \$ is a '$' that starts no variable; \;, \& and \| are
-// plain characters (sh::words::split_list doesn't separate there). Nothing else is
-// special yet: a single quote, a backquote and any other backslash are
+// split into words. Outside quotes "< FILE", "> FILE", ">> FILE", "2> FILE"
+// and "2>> FILE" (with or without the blank) say where a stream leads, the
+// last one for each counts. \$ is a '$' that starts no variable; \;, \&,
+// \|, \< and \> are plain characters. Nothing else is
+// special yet: a backquote and any other backslash are
 // part of the word.
-bool split(std::string_view command, std::vector<std::string> &words, Lookup lookup);
+bool split(std::string_view text, Command &command, Lookup lookup, std::string &error);
 
 } // namespace sh::words
