@@ -37,6 +37,28 @@ The machines:
 | Bochs | the same Bochs VBE | LGPL VGABIOS with VBE | |
 | E-350 | AMD Radeon HD 6310 (Wrestler, `1002:9802`, `00:01.0`), Video ROM at `0xC0000` | AMI CSM with the card's own VBE ROM | booted the legacy way (CSM); its BIOS boots USB sticks only through UEFI (GOP there, not used by QOS) |
 
+## The terminals in a picture: built
+
+Since 2026-12-16 the terminals can be drawn in a picture instead of VGA text:
+on the E-350 160 columns by 48 rows (1280x768), in QEMU any size. On
+request only, the boot is VGA text.
+
+- **The card's module gives the picture** (`channels::use_picture`: address,
+  size, pitch): `radeon::text_on` in the mode the firmware left
+  (`Radeon.md`), `bochsvga::text_on(width, height)` for QEMU's and Bochs's
+  card (option E below). `text_off` goes back. Groups 0 to 2, so through
+  `probed`.
+- **`channels` draws in it** (`canvas.cpp`), with the VGA's own font, read
+  once from its memory while it still is in text mode (`font.cpp`). Its screen
+  is a grid of cells in memory; only those that changed are drawn, from the
+  boot processor's loop, so much output costs only a few redraws per tick.
+- **When QKernel halts** (an exception of its own) it calls
+  `channels::leave_picture`: the card's module brings VGA text back, where
+  the red line appears.
+
+Not there yet: choosing it at boot; telling programs the size (they assume
+80 by 25: `TIOCGWINSZ`, `ftasklist`); more colours; scrolling by the GPU.
+
 ## The parts
 
 1. Setting a mode (who talks to the hardware, and when).

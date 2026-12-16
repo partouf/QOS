@@ -12,8 +12,9 @@
 //                 it ended (programs::TOPIC)
 //   terminals     each terminal's text (its last 500 lines), and the copy
 //                 netterm takes of what is written
-//   screen        the terminal shown, drawn into VGA text memory, its
-//                 scrollback; QKernel hands the screen over with take_screen
+//   screen        the terminal shown, drawn as VGA text or into a picture
+//                 (canvas, font), its scrollback; QKernel hands the screen
+//                 over with take_screen
 //   input         what is typed into each terminal: lines with echo, or in
 //                 raw mode each key as an xterm's bytes (key_sequences)
 //
@@ -27,12 +28,15 @@
 // Programs on several processors call it at once. The locks, always taken
 // in this order, each held only as long as needed (never during fs):
 // input's, the connection table's, a terminal's, the screen's.
+#include "canvas.h"
 #include "connections.h"
+#include "font.h"
 #include "input.h"
 #include "screen.h"
 #include "streams.h"
 #include "terminals.h"
 
+#include "qos/memory.h"
 #include "qos/modules/channels.h"
 #include "qos/abi/module_api.h"
 #include "qos/modules/programs.h"
@@ -45,7 +49,8 @@ namespace channels::detail {
 
 std::uint32_t init(const qos::module_api::Environment &)
 {
-	return terminals::init() && connections::init() && input::init() ? 0 : 1;
+	font::load();
+	return terminals::init() && connections::init() && input::init() && screen::init() ? 0 : 1;
 }
 
 // The parts' index of a channel or terminal (they keep plain indices)
@@ -162,6 +167,26 @@ void channels::take_screen(const std::uint32_t screen_cursor)
 	screen::take(screen_cursor);
 }
 
+bool channels::use_picture(const std::span<const char> picture)
+{
+	Picture given;
+	if (picture.size() != sizeof(given)) {
+		return false;
+	}
+	memcpy(&given, picture.data(), sizeof(given));
+	return screen::use_picture(given);
+}
+
+void channels::use_text()
+{
+	screen::use_text();
+}
+
+void channels::leave_picture()
+{
+	canvas::leave_picture();
+}
+
 void channels::console_write(const std::string_view text)
 {
 	terminals::write(0, text);
@@ -206,6 +231,10 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<channels::take_output>("take_output", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::inject>("inject", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::take_screen>("take_screen", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<static_cast<bool (*)(std::span<const char>)>(channels::use_picture)>("use_picture",
+		qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<channels::use_text>("use_text", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<channels::leave_picture>("leave_picture", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::console_write>("console_write", qos::module_api::MODULES_ONLY),
 };
 

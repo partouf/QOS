@@ -115,6 +115,16 @@ std::uint32_t radeon::flip(const std::uint32_t index)
 	return detail::with_card(index, screen::flip);
 }
 
+std::uint32_t radeon::text_on(const std::uint32_t index)
+{
+	return detail::with_card(index, screen::text_on);
+}
+
+std::uint32_t radeon::text_off(const std::uint32_t index)
+{
+	return detail::with_card(index, screen::text_off);
+}
+
 bool radeon::engine(const std::uint32_t index, const std::span<char> out)
 {
 	const auto *found = cards::get(index);
@@ -149,6 +159,8 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<radeon::copy>("copy", DAEMONS_AND_UP),
 	qos::module_api::export_function<radeon::put>("put", DAEMONS_AND_UP),
 	qos::module_api::export_function<radeon::flip>("flip", DAEMONS_AND_UP),
+	qos::module_api::export_function<radeon::text_on>("text_on", DAEMONS_AND_UP),
+	qos::module_api::export_function<radeon::text_off>("text_off", DAEMONS_AND_UP),
 	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>)>(radeon::engine)>("engine"),
 };
 

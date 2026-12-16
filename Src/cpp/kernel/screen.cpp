@@ -131,6 +131,9 @@ QOS_CALL void release_after_exception(const idt::Frame &frame, const bool taken)
 QOS_CALL bool take_for_halt_line()
 {
 	vga_set_sink(nullptr);	// the halt line straight to the screen, from now on
+	if (const auto leave_picture = symbols::find_export<channels::leave_picture>()) {
+		leave_picture();	// the text screen, if the terminals were in a picture
+	}
 	const auto self = this_processor();
 	if (is_held_by(self)) {
 		++depth;	// it faulted while printing: the line goes on after what is there

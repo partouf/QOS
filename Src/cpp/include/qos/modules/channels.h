@@ -135,6 +135,33 @@ Terminal terminal_of(Channel channel);
 // qos.show).
 [[nodiscard]] bool show(Terminal terminal);
 
+// A picture on the machine's screen that the terminals are drawn in instead
+// of VGA text, given by the module that drives the card. Pixels are 32
+// bits, 0x00RRGGBB, (0, 0) at the top left.
+struct Picture {
+	std::uintptr_t pixels;	// where the processor writes them (memory::map_combining)
+	std::uint32_t width;
+	std::uint32_t height;
+	std::uint32_t pitch;	// bytes from one row to the next
+	std::uintptr_t leave;	// a `void function()` that brings the VGA text back on the screen, called when QKernel halts: from anywhere, without a lock
+};
+
+// channels::use_picture(picture) -> whether the terminals are drawn in it
+// from now on (exactly sizeof(Picture) bytes), with as many columns and
+// rows as fit. channels::use_text(): VGA text again, 80 by 25; the module
+// then shows that. Modules only. Call the overload below.
+[[nodiscard]] bool use_picture(std::span<const char> picture);
+void use_text();
+
+[[nodiscard]] inline bool use_picture(const Picture &picture)
+{
+	return channels::use_picture(std::span<const char>{reinterpret_cast<const char *>(&picture), sizeof(picture)});
+}
+
+// channels::leave_picture(): the VGA text screen, if a picture is shown, for
+// the last line of a QKernel that halts. QKernel only.
+void leave_picture();
+
 // For a terminal that is used from elsewhere (netterm: over the network):
 // channels::watch(terminal) -> whether from now on a copy of what is
 // written to it is kept (the newest 16KB); channels::take_output(terminal,

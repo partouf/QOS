@@ -4,6 +4,7 @@
 
 #include "qos/memory.h"
 #include "qos/spinlock.h"
+#include "qos/modules/channels.h"
 #include "qos/modules/uptime.h"
 
 #include <algorithm>
@@ -31,6 +32,7 @@ struct State {
 	std::uint32_t address_high;
 	std::uintptr_t mapped;		// the pictures for the processor, kept
 	const cards::Found *mapped_card;
+	bool is_text;			// the terminals are drawn in the one shown
 };
 
 State state;
@@ -59,6 +61,15 @@ bool has_mode(const registers::Registers &registers)
 		&& (control & display::LAYOUT_BITS) == display::LAYOUT_ROWS
 		&& width != 0 && height != 0 && width <= pitch && pitch <= PICTURE_BYTES / PIXEL
 		&& height <= PICTURE_BYTES / PIXEL / pitch;
+}
+
+// QKernel halts: its last line is VGA text. Without the lock, as it may come
+// while that is held.
+void leave()
+{
+	if (const auto *const card = state.card; card != nullptr) {
+		card->registers.write(display::VGA_CONTROL, state.vga_control);
+	}
 }
 
 void show(const registers::Registers &registers, const std::uint32_t address, const std::uint32_t high)
@@ -136,13 +147,44 @@ Result off(const cards::Found &card)
 {
 	const qos::SpinLock::HoldKeepingInterrupts hold{detail::lock};
 	auto &state = detail::state;
-	if (state.card != &card) {
+	if (state.card != &card || state.is_text) {
 		return Result::NO_MODE;
 	}
 	card.registers.write(registers::display::VGA_CONTROL, state.vga_control);
 	detail::show(card.registers, state.address, state.address_high);
 	state.card = nullptr;
 	return Result::DONE;
+}
+
+Result text_on(const cards::Found &card)
+{
+	Screen screen;
+	if (const auto result = on(card, screen); result != Result::DONE) {
+		return result;
+	}
+	const qos::SpinLock::HoldKeepingInterrupts hold{detail::lock};
+	auto &state = detail::state;
+	state.is_text = channels::use_picture(channels::Picture{
+		.pixels = state.mapped + state.shown * detail::PICTURE_BYTES,
+		.width = state.width,
+		.height = state.height,
+		.pitch = state.pitch * detail::PIXEL,
+		.leave = reinterpret_cast<std::uintptr_t>(&detail::leave),
+	});
+	return state.is_text ? Result::DONE : Result::BUSY;	// then the pictures stay on, empty: screen_off
+}
+
+Result text_off(const cards::Found &card)
+{
+	{
+		const qos::SpinLock::HoldKeepingInterrupts hold{detail::lock};
+		if (detail::state.card != &card || !detail::state.is_text) {
+			return Result::NO_MODE;
+		}
+		channels::use_text();
+		detail::state.is_text = false;
+	}
+	return off(card);
 }
 
 bool is_on()
@@ -242,7 +284,7 @@ Result flip(const cards::Found &card)
 {
 	const qos::SpinLock::HoldKeepingInterrupts hold{detail::lock};
 	auto &state = detail::state;
-	if (state.card != &card) {
+	if (state.card != &card || state.is_text) {
 		return Result::NO_MODE;
 	}
 	state.shown = detail::hidden();

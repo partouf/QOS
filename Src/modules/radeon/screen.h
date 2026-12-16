@@ -32,6 +32,10 @@ Result copy(const cards::Found &card, Area from, std::uint32_t x, std::uint32_t 
 // Pixels from the processor, rows of width one after the other
 Result put(const cards::Found &card, std::uint32_t x, std::uint32_t y, std::uint32_t width, std::span<const char> pixels);
 
+// The terminals drawn in a picture instead of VGA text, and back
+Result text_on(const cards::Found &card);
+Result text_off(const cards::Found &card);
+
 // Show the other picture, from the next frame on (waits for that); drawing
 // goes into the one shown until now
 Result flip(const cards::Found &card);

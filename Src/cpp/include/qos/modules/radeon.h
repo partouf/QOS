@@ -112,6 +112,12 @@ std::uint32_t put(std::uint32_t index, std::uint32_t x, std::uint32_t y, std::ui
 // radeon::flip(index): the picture drawn in is shown, from the next frame on
 std::uint32_t flip(std::uint32_t index);
 
+// radeon::text_on(index) -> a Result: the terminals drawn in a picture, with
+// as many columns and rows as fit, instead of VGA text;
+// radeon::text_off(index): back. Groups 0 to 2.
+std::uint32_t text_on(std::uint32_t index);
+std::uint32_t text_off(std::uint32_t index);
+
 // The copy engine's registers, as they are now (what they mean:
 // Src/modules/radeon/registers.h)
 struct Engine {
