@@ -233,7 +233,7 @@ bool set_path(ModuleFile &file, const std::string_view directory, const std::str
 void install_modules()
 {
 	constexpr std::string_view MODULES_DIRECTORY = "mods/";
-	constexpr std::uint32_t MAX_MODULES = 32;
+	constexpr std::uint32_t MAX_MODULES = 48;
 	ModuleFile modules[MAX_MODULES];
 	std::uint32_t count = 0;
 	for (std::uint32_t i = 0; i < boot_info.file_count && count < MAX_MODULES; ++i) {

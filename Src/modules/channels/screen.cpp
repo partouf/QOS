@@ -45,6 +45,24 @@ std::uint32_t drawn_cursor;
 constexpr std::uint32_t NOTHING_WAITS = 0xFFFFFFFF;
 std::uint32_t waiting_from = NOTHING_WAITS;
 
+bool covered[TERMINALS];	// pixels are drawn instead of its text (cover)
+
+// Whether pixels are on the screen now: text waits until they are gone
+bool is_covered()
+{
+	return canvas::is_picture() && covered[shown];
+}
+
+// Nothing of the text is on the screen: all of it is to be drawn
+void forget_drawn()
+{
+	for (auto &cell : drawn) {
+		cell = NOT_DRAWN;
+	}
+	drawn_cursor = MAX_CELLS;
+	waiting_from = 0;
+}
+
 std::uint16_t &cell(const std::uint32_t index)
 {
 	return cells[index];
@@ -181,6 +199,10 @@ void draw_waiting(std::uintptr_t)
 		if (!screen_lock.try_lock()) {
 			return;	// maybe by a call this processor is in the middle of: the next time
 		}
+		if (is_covered()) {
+			screen_lock.unlock();
+			return;
+		}
 		const auto end = columns * canvas::rows();
 		std::uint32_t left = AT_ONCE;
 		if (waiting_from != NOTHING_WAITS && drawn_cursor != wanted_cursor) {
@@ -270,7 +292,12 @@ bool show(const std::uint32_t index)
 	if (!detail::has_screen) {
 		return false;
 	}
+	const bool was_covered = detail::is_covered();
 	detail::shown = index;
+	if (was_covered && !detail::is_covered()) {
+		canvas::clear();
+		detail::forget_drawn();
+	}
 	detail::redraw(*terminal);
 	return true;
 }
@@ -334,6 +361,41 @@ void take(const std::uint32_t screen_cursor)
 	detail::line_start = cursor_row * detail::columns;
 	detail::shown = 0;
 	detail::has_screen = true;
+}
+
+void cover(const std::uint32_t index, const bool is_covered)
+{
+	if (index >= TERMINALS) {
+		return;
+	}
+	const qos::SpinLock::Hold hold{detail::screen_lock};
+	const bool was_covered = detail::is_covered();
+	detail::covered[index] = is_covered;
+	if (was_covered && !detail::is_covered()) {
+		canvas::clear();
+		detail::forget_drawn();	// its cells were kept up to date
+	}
+}
+
+bool draw_rows(const std::uint32_t index, const std::uint32_t row, const std::uint32_t rows, const std::uint8_t *const pixels,
+	const std::uint32_t pitch)
+{
+	const qos::SpinLock::Hold hold{detail::screen_lock};
+	if (index != detail::shown || !detail::is_covered()) {
+		return false;
+	}
+	canvas::draw_rows(row, rows, pixels, pitch);
+	return true;
+}
+
+bool picture_size(PictureSize &size)
+{
+	const qos::SpinLock::Hold hold{detail::screen_lock};
+	if (!canvas::is_picture()) {
+		return false;
+	}
+	size = canvas::picture_size();
+	return true;
 }
 
 Size size()

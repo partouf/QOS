@@ -314,6 +314,16 @@ bool unmount(std::string_view point);
 // (QKernel, the system call COPY_PROGRAM). Modules only.
 [[nodiscard]] bool inherit(std::uint32_t program, std::uint32_t from);
 
+// fs::add_device(name, write) -> whether programs find a device of that name
+// (at most 15 characters) in their device layer (/dev) from now on. write:
+// the address of a function in ring 0
+//   std::uint32_t write(std::uint32_t offset, const char *data, std::uint32_t size)
+// called as the program that writes, giving how many bytes it took (as many
+// as it likes; NO_SIZE if none can be); reading gives nothing. For good, at
+// most MOST_DEVICES. Modules only.
+constexpr std::uint32_t MOST_DEVICES = 8;
+[[nodiscard]] bool add_device(std::string_view name, std::uintptr_t write);
+
 // fs::target(path, out) -> the length of the target of the link at path
 // (the path it names: "/bin/ls"), which is copied into out (only
 // out.size() bytes of it if it is longer, no '\0'); NO_SIZE if path isn't

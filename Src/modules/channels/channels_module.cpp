@@ -193,6 +193,27 @@ void channels::use_text()
 	screen::use_text();
 }
 
+bool channels::picture_size(const std::span<char> out)
+{
+	PictureSize size;
+	if (out.size() != sizeof(size) || !screen::picture_size(size)) {
+		return false;
+	}
+	memcpy(out.data(), &size, sizeof(size));
+	return true;
+}
+
+void channels::cover(const Terminal terminal, const bool is_covered)
+{
+	screen::cover(detail::index_of(terminal), is_covered);
+}
+
+bool channels::draw_rows(const Terminal terminal, const std::uint32_t row, const std::uint32_t rows, const std::uintptr_t pixels,
+	const std::uint32_t pitch)
+{
+	return screen::draw_rows(detail::index_of(terminal), row, rows, reinterpret_cast<const std::uint8_t *>(pixels), pitch);
+}
+
 void channels::leave_picture()
 {
 	canvas::leave_picture();
@@ -246,6 +267,9 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<static_cast<bool (*)(std::span<const char>)>(channels::use_picture)>("use_picture",
 		qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::use_text>("use_text", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<channels::picture_size>("picture_size", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<channels::cover>("cover", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<channels::draw_rows>("draw_rows", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::leave_picture>("leave_picture", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::console_write>("console_write", qos::module_api::MODULES_ONLY),
 };

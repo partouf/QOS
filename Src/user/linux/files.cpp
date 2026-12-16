@@ -1,9 +1,12 @@
 // The Linux system calls for files (files.h), with libposix
 #include "files.h"
 #include "directories.h"
+#include "framebuffer.h"
 #include "process.h"
+#include "raw_keys.h"
 #include "translation.h"
 
+#include "qos/modules/display.h"
 #include "qos/runtime/program.h"
 
 #include <algorithm>
@@ -82,6 +85,12 @@ std::uint64_t inode_of(const int descriptor)
 	return found != opened.end() ? found->inode : static_cast<std::uint64_t>(descriptor) + 1;
 }
 
+bool is_framebuffer(const int descriptor)
+{
+	const auto found = std::ranges::find(opened, descriptor, &Opened::descriptor);
+	return found != opened.end() && found->path == framebuffer::PATH;
+}
+
 // To the end, if the file is one that stays there (prepare_for_copy)
 void follow_end(const int descriptor)
 {
@@ -144,6 +153,8 @@ struct Terminal {
 	std::uint8_t characters[19];
 };
 constexpr std::uint32_t TCGETS = 0x5401;
+constexpr std::uint32_t TCSETS = 0x5402;	// and TCSETSW
+constexpr std::uint32_t TCSETSF = 0x5404;
 constexpr std::uint32_t TIOCGWINSZ_OF_LINUX = 0x5413;
 constexpr std::uint32_t LINE_AT_A_TIME_WITH_ECHO = 0x1 | 0x2 | 0x8;	// ISIG, ICANON, ECHO
 
@@ -181,6 +192,14 @@ std::int32_t open_at(const std::uint32_t directory, const char *path, const std:
 {
 	const auto place = detail::place_of(directory, path);
 	const int own_flags = translation::open_flags(flags);
+	if (place == "/dev/tty") {	// the program's terminal: its input again
+		const int descriptor = isatty(STDIN_FILENO) != 0 ? dup(STDIN_FILENO) : -1;
+		if (descriptor == -1) {
+			return -translation::linux_error(ENXIO);
+		}
+		detail::opened.push_back({descriptor, detail::inode_of(place.c_str()), place, false});
+		return descriptor;
+	}
 	if ((own_flags & O_DIRECTORY) == 0) {
 		const int descriptor = openat(translation::directory(directory), place.c_str(), own_flags, static_cast<int>(mode));
 		if (descriptor != -1) {
@@ -200,6 +219,9 @@ std::int32_t open_at(const std::uint32_t directory, const char *path, const std:
 
 std::int32_t read_from(const std::uint32_t descriptor, void *into, const std::uint32_t size)
 {
+	if (raw_keys::is_on() && isatty(static_cast<int>(descriptor)) != 0) {
+		return raw_keys::read(into, size);
+	}
 	return directories::is_open(static_cast<int>(descriptor)) ? -EISDIR
 		: translation::result_of(read(static_cast<int>(descriptor), into, size));
 }
@@ -219,7 +241,19 @@ void prepare_for_copy()
 std::int32_t write_to(const std::uint32_t descriptor, const void *from, const std::uint32_t size)
 {
 	detail::follow_end(static_cast<int>(descriptor));
-	return detail::unless_broken(write(static_cast<int>(descriptor), from, size));
+	auto written = write(static_cast<int>(descriptor), from, size);
+	if (detail::is_framebuffer(static_cast<int>(descriptor))) {
+		// the module display takes a part at a time; on Linux it is one write
+		while (written > 0 && static_cast<std::uint32_t>(written) < size) {
+			const auto more = write(static_cast<int>(descriptor), static_cast<const char *>(from) + written, size - written);
+			if (more <= 0) {
+				break;
+			}
+			written += more;
+		}
+		display::show();	// such programs write a whole picture at once
+	}
+	return detail::unless_broken(written);
 }
 
 std::int32_t write_parts(const std::uint32_t descriptor, const void *parts, const std::uint32_t count)
@@ -352,7 +386,11 @@ std::int32_t control(const std::uint32_t descriptor, const std::uint32_t command
 		const int flags = fcntl(own, F_GETFL);
 		return flags == -1 ? translation::result_of(-1) : static_cast<std::int32_t>(translation::linux_open_flags(flags));
 	}
-	case 4: return translation::result_of(fcntl(own, F_SETFL, translation::open_flags(argument)));
+	case 4:
+		if (isatty(own) != 0) {
+			raw_keys::set_waiting((translation::open_flags(argument) & O_NONBLOCK) == 0);
+		}
+		return translation::result_of(fcntl(own, F_SETFL, translation::open_flags(argument)));
 	case 1030: return detail::copied(own, fcntl(own, F_DUPFD_CLOEXEC, argument), true);
 	default: return -EINVAL;
 	}
@@ -408,8 +446,17 @@ std::int32_t change_directory(const std::uint32_t descriptor)
 
 std::int32_t device_control(const std::uint32_t descriptor, const std::uint32_t request, void *argument)
 {
-	if (isatty(static_cast<int>(descriptor)) == 0 || (request != detail::TCGETS && request != detail::TIOCGWINSZ_OF_LINUX)) {
+	if (detail::is_framebuffer(static_cast<int>(descriptor))) {
+		return framebuffer::control(request, argument);
+	}
+	if (isatty(static_cast<int>(descriptor)) == 0) {
 		return -ENOTTY;
+	}
+	if (request >= detail::TCSETS && request <= detail::TCSETSF) {
+		return 0;	// line at a time or not: QOS's stays as it is
+	}
+	if (request != detail::TCGETS && request != detail::TIOCGWINSZ_OF_LINUX) {
+		return raw_keys::control(request, argument);
 	}
 	if (request == detail::TIOCGWINSZ_OF_LINUX) {	// struct winsize is the same
 		return translation::result_of(ioctl(static_cast<int>(descriptor), TIOCGWINSZ, argument));

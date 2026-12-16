@@ -35,6 +35,11 @@ void take(std::uint32_t cursor);
 bool use_picture(const Picture &picture);
 void use_text();
 
+// channels::cover, draw_rows, picture_size
+void cover(std::uint32_t index, bool is_covered);
+bool draw_rows(std::uint32_t index, std::uint32_t row, std::uint32_t rows, const std::uint8_t *pixels, std::uint32_t pitch);
+bool picture_size(PictureSize &size);
+
 // What fits on it
 Size size();
 

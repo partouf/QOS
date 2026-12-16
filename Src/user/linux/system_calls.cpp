@@ -8,6 +8,7 @@
 #include "files.h"
 #include "memory.h"
 #include "process.h"
+#include "raw_keys.h"
 #include "translation.h"
 
 #include "qos/runtime/print.h"
@@ -198,6 +199,7 @@ extern "C" [[gnu::used]] std::int32_t linux_system_call(const linux_layer::syste
 	switch (number) {
 	case calls::EXIT:
 	case calls::EXIT_GROUP:
+		linux_layer::raw_keys::leave();
 		qos::runtime::exit(a & 0xFF);
 	case calls::EXECVE:
 		return linux_layer::execution::run(to<const char>(a), to<const char *const>(b), to<const char *const>(c));

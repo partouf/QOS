@@ -5,7 +5,13 @@
 // urandom, random). The same for every program; it holds nothing.
 #include "layer.h"
 
+#include <cstdint>
+#include <string_view>
+
 namespace fs::layers {
+
+// fs::add_device
+bool add_device(std::string_view name, std::uintptr_t write);
 
 // The one device layer
 Layer &device_layer();

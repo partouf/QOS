@@ -23,6 +23,10 @@ std::uint32_t rows();
 
 void draw(std::uint32_t column, std::uint32_t row, std::uint16_t cell, bool has_cursor);
 
+// Rows of pixels, as wide as the picture, from from on, pitch bytes apart
+void draw_rows(std::uint32_t row, std::uint32_t count, const std::uint8_t *from, std::uint32_t pitch);
+PictureSize picture_size();	// only of a picture
+
 // Everything black (a picture's margins too)
 void clear();
 

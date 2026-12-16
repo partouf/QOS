@@ -298,7 +298,7 @@ KERNEL_MODULES="events debug programs modules acpi memory uptime cpus randomness
 # The modules (Src/modules/NAME, file mods/NAME), in build order: a module
 # after those whose import libraries it links against. To add one: a case
 # in build_module and its name here.
-MODULES="testmod serial pci ata fs channels userenv netdev e1000 r8169 rtl8139 netstack netsockets netterm thermal probe perf usb radeon bochsvga startup"
+MODULES="testmod serial pci ata fs channels userenv netdev e1000 r8169 rtl8139 netstack netsockets netterm thermal probe perf usb radeon bochsvga display startup"
 build_module() {
 	imports="-z now --hash-style=sysv --as-needed"
 	case $1 in
@@ -324,6 +324,7 @@ build_module() {
 	thermal) LINK_EXTRA="$imports Output/libpci.so" link_module thermal Src/modules/thermal Src/cpp/common/text_line.cpp ;;
 	probe) LINK_EXTRA="$imports Output/libata.so Output/libdebug.so" link_module probe Src/modules/probe ;;
 	perf) LINK_EXTRA="$imports Output/libcpus.so Output/libdebug.so" link_module perf Src/modules/perf Src/cpp/common/text_line.cpp ;;
+	display) LINK_EXTRA="$imports Output/libchannels.so Output/libfs.so Output/libprograms.so Output/libuptime.so" link_module display Src/modules/display ;;
 	bochsvga) LINK_EXTRA="$imports Output/libpci.so Output/libchannels.so" link_module bochsvga Src/modules/bochsvga ;;
 	radeon) LINK_EXTRA="$imports Output/libpci.so Output/libdebug.so Output/libuptime.so Output/libchannels.so" link_module radeon Src/modules/radeon Src/cpp/common/text_line.cpp ;;
 	usb) LINK_EXTRA="$imports Output/libpci.so Output/libuptime.so Output/libkeyboard.so Output/libdebug.so" \

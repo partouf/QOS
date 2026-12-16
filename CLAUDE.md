@@ -15,7 +15,7 @@ Reference documentation, read the part you work on:
 | `Docs/DiskImage.md` | sector layout, the core files, size limits, the on-disk format definitions |
 | `Docs/BootFlow.md` | boot sector to QKernel, GDT selectors, stage 2 sections, memory map at runtime |
 | `Docs/Kernel.md` | paging, frames, stacks, system calls, ring 3, the program loader, events, ACPI/APIC, interrupts, CPUID |
-| `Docs/Modules.md` | the module system, the export ABI, every module (`serial`, `channels`, `ata`, `fs`, `pci`, `e1000`, `r8169`, `rtl8139`, `netdev`, `netstack`, `netsockets`, `netterm`, `thermal`, `probe`, `perf`, `usb`, `radeon`, `bochsvga`, `userenv`, `testmod`, `startup`, and QKernel's own `events`, `debug`, `programs`, `modules`, `acpi`, `memory`, `uptime`, `cpus`, `randomness`, `keyboard`, `threads`) |
+| `Docs/Modules.md` | the module system, the export ABI, every module (`serial`, `channels`, `ata`, `fs`, `pci`, `e1000`, `r8169`, `rtl8139`, `netdev`, `netstack`, `netsockets`, `netterm`, `thermal`, `probe`, `perf`, `usb`, `radeon`, `bochsvga`, `display`, `userenv`, `testmod`, `startup`, and QKernel's own `events`, `debug`, `programs`, `modules`, `acpi`, `memory`, `uptime`, `cpus`, `randomness`, `keyboard`, `threads`) |
 | `Docs/UserPrograms.md` | every program in `bin`, the runtime, streams, `print` ({fmt}), arguments, `<filesystem>`, the heap |
 | `Docs/SharedLibraries.md` | shared libraries for programs (`lib/*.so`): building them, the C library from the program, how QKernel loads, places, shares and relocates them, constructors, limits |
 | `Docs/SharedCode.md` | NASM conventions; VGA, UART, IDT, BIOS calls, block devices, file systems |
@@ -42,7 +42,7 @@ Reference documentation, read the part you work on:
 | `Docs/Zig.md` | a Zig on the build machine that targets QOS (`x86-qos`, zig-bootstrap in `ports/zig-bootstrap-0.17.1` with LLVM's QOS target), Zig's `std` on QOS's libc, the libposix calls added for it |
 | `Docs/Neovim.md` | Neovim 0.13 built for QOS with its `build.zig` and the QOS Zig (`ports/neovim/`: patches, `build.sh`), running `--headless`; the libposix it needed (pthreads, then for one thread, in-program pipes, `sigaction`, `uname`, ...); no UI yet |
 | `Docs/LinuxPrograms.md` | `bin/linux`: running 32-bit Linux programs (a layer in ring 3): system calls through `AT_SYSINFO`, loading, what isn't there yet |
-| `Docs/LinuxGraphics.md` | investigation: Linux programs that draw without X (`/dev/fb0` written or mapped, DRM, text): fbdoom, ffmpeg (already decodes on QOS), mplayer, mpv; what `bin/linux` needs for each, in order of difficulty |
+| `Docs/LinuxGraphics.md` | Linux programs that draw without X: built, `/dev/fb0` written (Doom runs: the module `display`, raw keys in `bin/linux`); to do, `/dev/fb0` mapped (ffmpeg, which already decodes), mplayer, mpv, in order of difficulty |
 | `Docs/Usb.md` | investigation: a native USB keyboard (xHCI/OHCI/EHCI, BIOS handoff, hubs, HID boot protocol, polling or MSI, the E-350's G19 on the ASMedia xHCI) and the Logitech G19's LCD (046d:c229: the frame format, brightness, keys) |
 | `Docs/APIC.md`, `Docs/OpenWork.md`, `Docs/FileSys.txt`, `Docs/Memory.txt` | the APIC plan, open work, the file system format, old memory notes |
 

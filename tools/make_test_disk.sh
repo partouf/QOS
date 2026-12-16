@@ -72,5 +72,8 @@ done
 mcopy -o -i "$TEST_DISK@@$DATA" Output/linux_duptest ::/test/linux_dup
 "${CXX%g++}gcc" -m32 -O1 -static -w -o Output/linux_forktest Src/user/forktest/forktest.c
 mcopy -o -i "$TEST_DISK@@$DATA" Output/linux_forktest ::/test/linux_fork
+# <linux/fb.h> for 32 bits includes <asm/...>, which is only there for 64 bits
+"${CXX%g++}gcc" -m32 -O2 -static -w -idirafter /usr/include/x86_64-linux-gnu -o Output/linux_fbtest Src/user/fbtest/fbtest.c
+mcopy -o -i "$TEST_DISK@@$DATA" Output/linux_fbtest ::/test/linux_fb
 python3 -I tools/fat_mark_executable.py "$TEST_DISK@@$DATA" test
 echo "make_test_disk: $TEST_DISK: QOS from Output/qos.img, the test programs in data/test"

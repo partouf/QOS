@@ -10,6 +10,7 @@
 // module isn't installed (QKernel loads its other modules and the
 // programs through fs).
 #include "call_log.h"
+#include "device_layer.h"
 #include "disk.h"
 #include "layer.h"
 #include "mounts.h"
@@ -297,6 +298,11 @@ void fs::disconnect(const std::string_view path, const std::uint32_t end)
 	}
 }
 
+bool fs::add_device(const std::string_view name, const std::uintptr_t write)
+{
+	return layers::add_device(name, write);
+}
+
 bool fs::unmount(const std::string_view point)
 {
 	mounts::forget_ended();
@@ -328,6 +334,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<fs::unmount>("unmount"),
 	qos::module_api::export_function<fs::inherit>("inherit", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<fs::target>("target"),
+	qos::module_api::export_function<fs::add_device>("add_device", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<fs::connect>("connect", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<fs::disconnect>("disconnect", qos::module_api::MODULES_ONLY),
 };

@@ -3,6 +3,8 @@
 #include "font.h"
 #include "terminals.h"
 
+#include "qos/memory.h"
+
 #include <cstdint>
 
 namespace channels::canvas::detail {
@@ -73,6 +75,19 @@ void draw(const std::uint32_t column, const std::uint32_t row, const std::uint16
 			pixels[x] = (bits << x & 0x80) != 0 ? front : back;
 		}
 	}
+}
+
+void draw_rows(const std::uint32_t row, const std::uint32_t count, const std::uint8_t *from, const std::uint32_t pitch)
+{
+	for (std::uint32_t i = 0; i < count && row + i < detail::picture.height; ++i) {
+		memcpy(reinterpret_cast<void *>(detail::picture.pixels + (row + i) * detail::picture.pitch), from + i * pitch,
+			detail::picture.width * sizeof(std::uint32_t));
+	}
+}
+
+PictureSize picture_size()
+{
+	return {detail::picture.width, detail::picture.height};
 }
 
 void clear()

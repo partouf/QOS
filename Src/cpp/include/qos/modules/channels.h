@@ -173,6 +173,23 @@ void use_text();
 	return channels::use_picture(std::span<const char>{reinterpret_cast<const char *>(&picture), sizeof(picture)});
 }
 
+// channels::picture_size(out) -> whether the terminals are in a picture;
+// then a PictureSize in out (exactly sizeof(PictureSize) bytes), in pixels
+struct PictureSize {
+	std::uint32_t width;
+	std::uint32_t height;
+};
+[[nodiscard]] bool picture_size(std::span<char> out);
+
+// Pixels instead of a terminal's text (the module display):
+// channels::cover(terminal, is_covered): its text isn't drawn any more, or
+// again. channels::draw_rows(terminal, row, rows, pixels, pitch) -> whether
+// that terminal is covered and on the screen; then those rows of pixels, as
+// wide as the picture, are drawn from pixels on, pitch bytes apart. Modules
+// only.
+void cover(Terminal terminal, bool is_covered);
+[[nodiscard]] bool draw_rows(Terminal terminal, std::uint32_t row, std::uint32_t rows, std::uintptr_t pixels, std::uint32_t pitch);
+
 // channels::leave_picture(): the VGA text screen, if a picture is shown, for
 // the last line of a QKernel that halts. QKernel only.
 void leave_picture();

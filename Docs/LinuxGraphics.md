@@ -1,7 +1,39 @@
 # Linux programs that draw without X
 
-Investigation (2026-12-16): which there are, how they draw, and what
-`bin/linux` (`LinuxPrograms.md`) would need. Nothing of it is built.
+Which there are, how they draw, and what `bin/linux` (`LinuxPrograms.md`)
+needs for them (investigated 2026-12-16). Built since: way A below, with keys:
+**Doom runs**, in QEMU and on the E-350.
+
+## Built: `/dev/fb0`, written
+
+```
+program -> write /dev/fb0 -> fs (device "fb0") -> display -> channels -> the card's picture
+        -> ioctl          -> bin/linux (framebuffer.cpp) -> display::info
+```
+
+- **The module `display`** keeps a picture per program, as large as the screen,
+  and shows it instead of the text of the program's terminal while that one
+  is on the screen; it goes when the program ends. `display::write` puts pixels
+  in, `display::show` says that they are a whole picture: it is then brought
+  to the screen by the program's own core. A program that never says so has
+  its changes shown from the boot processor's loop, perhaps half a picture.
+- **`fs::add_device`**: a module adds a device to `/dev`; `fs` is loaded before
+  all of them, so it can't call them by itself.
+- **`bin/linux`**: the two `ioctl`s, and `show` after each `write` to it.
+- **Keys** (`raw_keys.cpp`): `/dev/tty`, and the console's "medium raw" mode
+  (`KDSKBMODE`): Linux's key codes for press and release, from QOS's keyboard
+  events. What was typed is dropped at the end, else the shell gets it.
+
+`data/test/linux_fb` (`Src/user/fbtest`) is a small test. Doom:
+github.com/maximevince/fbDOOM, `make CC="gcc -m32 -std=gnu89 -fcommon -w"
+LDFLAGS="-static -m32" NOSDL=1`, with two changes in `i_system.c`: `I_Error`
+ends with `exit(-1)` instead of `while (true) {}`, and opens no `zenity`
+window. Its data: `doom1.wad` of Ubuntu's `doom-wad-shareware`. Run from `sh`:
+`linux /data/test/fbdoom -iwad /data/test/doom1.wad`.
+
+A program that never rests stops all others on a shared core, `probed` and
+`sshd` too on the E-350, which has only that one: Doom's endless loop after an
+error did (2026-12-16), and the machine had to be switched off.
 
 ## How such programs draw
 
@@ -24,9 +56,7 @@ a picture is done. With `mmap` it just writes, and nobody is told.
 Built here as static 32-bit programs, the kind `bin/linux` loads
 (`Output/ports/gfxstudy`):
 
-- **fbdoom** (github.com/maximevince/fbDOOM, `NOSDL=1`): 2.7MB. Way A. Not run:
-  it stops without `/dev/fb0`. Needs a WAD file (`freedoom` is free to
-  distribute; about 20MB packed).
+- **fbdoom**: 2.7MB. Way A. Runs (above).
 - **ffmpeg 4.4.5** (`--disable-pthreads`, a few decoders): 4.8MB. **It runs on
   QOS as it is**: 4 s of MPEG-4 of 640x360 decoded to 32-bit pixels, the same
   MD5 as on Linux, in QEMU and on the E-350. There 0.74 s for the 100 frames
@@ -42,10 +72,8 @@ ffmpeg 7 and later always use threads, so 4.4 to 6 is what fits until
 
 | For | Needed | Where |
 |---|---|---|
-| all | a picture of a program's own that `channels` shows while its terminal is shown: pixels copied from the program (`Graphics.md`, "Programs: buffers", option a), scaled or centred | a module, `radeon` and `bochsvga` already give the picture |
-| A, B | `/dev/fb0`: the two `ioctl`s, `write` at a position | `bin/linux` |
 | B | `mmap` of it: memory of the program's own that is shown regularly. When? at its system calls (ffmpeg and the like sleep between frames), at most 50 times a second; or pages shared with the module (`Graphics.md`, option b), then no copy by the program is needed | `bin/linux`, or the kernel |
-| keys in games | press and release (`KDSKBMODE`, or `/dev/input`): QOS's keyboard events have both (`keyboard::KEY_DOWN`, `KEY_UP`) | `bin/linux`; the terminal must not take them too |
+| keys for doomgeneric, SDL2 | `/dev/input/event*` | `bin/linux` |
 | ffmpeg in time with the clock | `pselect6`, `getrusage` | `bin/linux`, small |
 | Ubuntu's own programs (`fbi`, `mplayer`, `links2`, `mpv`) | shared libraries and position-independent programs, mostly also threads: 5 to 60 packages each | `bin/linux`, large |
 | C | a good part of DRM's `ioctl`s | `bin/linux`, large; only for mpv and SDL2 |
@@ -54,11 +82,8 @@ ffmpeg 7 and later always use threads, so 4.4 to 6 is what fits until
 
 ## In order of difficulty
 
-1. **A test program of our own**, static: draws a pattern in `/dev/fb0`, once
-   with `write` and once with `mmap`; it runs on Linux's text console too, to
-   compare.
-2. **fbdoom**: way A, one `write` a frame; first its demo, which plays by
-   itself, then the keys.
+1. **A test program of our own**: done, with `write`.
+2. **fbdoom**: done.
 3. **fbv**: one picture, way B, but shown once; needs libpng and libjpeg built
    static.
 4. **ffmpeg `-f fbdev`**: way B, video. Fast enough on the E-350 in small
@@ -69,8 +94,6 @@ ffmpeg 7 and later always use threads, so 4.4 to 6 is what fits until
 
 ## Open questions
 
-- Where the picture goes: the whole screen while the program's terminal is
-  shown, centred, or scaled up (fbdoom scales itself).
 - Copied at each frame, or shared pages.
 - Whether `/dev/fb0` is only `bin/linux`'s, or also for QOS programs through
   libposix (ported programs would profit the same way).

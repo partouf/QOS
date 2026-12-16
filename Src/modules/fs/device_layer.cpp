@@ -1,11 +1,12 @@
 // The device layer (device_layer.h): a fixed table of devices, each a
-// read and a write; no state, so no lock. Random bytes, for urandom and
+// read and a write, without state, and those other modules add (add_device). Random bytes, for urandom and
 // random alike (as on Linux since 5.6, once seeded), come from QKernel's
 // module randomness (Docs/Random.md): a ChaCha20 generator seeded from the
 // TSC's jitter against the HPET and RDSEED/RDRAND where there are.
 #include "device_layer.h"
 
 #include "qos/memory.h"
+#include "qos/spinlock.h"
 #include "qos/modules/randomness.h"
 
 #include <algorithm>
@@ -43,6 +44,34 @@ Device device_named(const std::string_view name)
 	return found == std::end(DEVICES) ? Device::NONE : found->device;
 }
 
+// Those of other modules, in the order they came. No member initialisers:
+// zero, in .bss
+constexpr std::uint32_t MOST_NAME = 15;
+using Write = std::uint32_t (*)(std::uint32_t offset, const char *data, std::uint32_t size);
+struct Added {
+	char name[MOST_NAME];
+	std::uint32_t name_length;
+	Write write;
+
+	std::string_view name_view() const { return {name, name_length}; }
+};
+Added added[MOST_DEVICES];
+std::uint32_t added_count;	// only grows, after its entry is filled (atomically)
+constinit qos::SpinLock added_lock;
+
+std::uint32_t count_of_added() { return __atomic_load_n(&added_count, __ATOMIC_ACQUIRE); }
+
+// nullptr if there is none of that name
+const Added *added_named(const std::string_view name)
+{
+	for (std::uint32_t i = 0; i < count_of_added(); ++i) {
+		if (added[i].name_view() == name) {
+			return &added[i];
+		}
+	}
+	return nullptr;
+}
+
 class DeviceLayer final : public Layer {
 public:
 	constexpr DeviceLayer() = default;
@@ -53,7 +82,7 @@ public:
 			entry = entry_named({}, Type::DIRECTORY, NO_SIZE);
 			return true;
 		}
-		if (device_named(path) == Device::NONE) {
+		if (device_named(path) == Device::NONE && added_named(path) == nullptr) {
 			return false;
 		}
 		entry = entry_named(path, Type::DEVICE, 0);
@@ -74,11 +103,15 @@ public:
 		case Device::NONE:
 			break;
 		}
-		return NO_SIZE;
+		return added_named(path) != nullptr ? 0 : NO_SIZE;
 	}
 
-	std::uint32_t write(std::uint32_t, const std::string_view path, std::uint32_t, const std::span<const char> data) override
+	std::uint32_t write(std::uint32_t, const std::string_view path, const std::uint32_t offset,
+		const std::span<const char> data) override
 	{
+		if (const auto *const device = added_named(path)) {
+			return device->write(offset, data.data(), static_cast<std::uint32_t>(data.size()));
+		}
 		return device_named(path) == Device::NONE ? NO_SIZE : static_cast<std::uint32_t>(data.size());
 	}
 
@@ -89,10 +122,11 @@ public:
 
 	bool entry(std::uint32_t, const std::string_view directory, const std::uint32_t index, Entry &entry) override
 	{
-		if (!directory.empty() || index >= std::size(DEVICES)) {
+		if (!directory.empty() || index >= std::size(DEVICES) + count_of_added()) {
 			return false;
 		}
-		entry = entry_named(DEVICES[index].name, Type::DEVICE, 0);
+		entry = entry_named(index < std::size(DEVICES) ? DEVICES[index].name : added[index - std::size(DEVICES)].name_view(),
+			Type::DEVICE, 0);
 		return true;
 	}
 
@@ -122,6 +156,23 @@ constinit DeviceLayer layer;
 } // namespace fs::layers::devices::detail
 
 namespace fs::layers {
+
+bool add_device(const std::string_view name, const std::uintptr_t write)
+{
+	namespace detail = devices::detail;
+	const qos::SpinLock::Hold hold{detail::added_lock};
+	const auto count = detail::count_of_added();
+	if (name.empty() || name.size() > detail::MOST_NAME || write == 0 || count == MOST_DEVICES
+		|| detail::device_named(name) != detail::Device::NONE || detail::added_named(name) != nullptr) {
+		return false;
+	}
+	auto &device = detail::added[count];
+	memcpy(device.name, name.data(), name.size());
+	device.name_length = static_cast<std::uint32_t>(name.size());
+	device.write = reinterpret_cast<detail::Write>(write);
+	__atomic_store_n(&detail::added_count, count + 1, __ATOMIC_RELEASE);
+	return true;
+}
 
 Layer &device_layer()
 {
