@@ -32,11 +32,12 @@ program -> write /dev/fb0 -> fs (device "fb0") -> display -> channels -> the car
   events. What was typed is dropped at the end, else the shell gets it.
 
 `data/test/linux_fb` (`Src/user/fbtest`) is a small test. Doom:
-github.com/maximevince/fbDOOM, `make CC="gcc -m32 -std=gnu89 -fcommon -w"
-LDFLAGS="-static -m32" NOSDL=1`, with two changes in `i_system.c`: `I_Error`
+github.com/maximevince/fbDOOM, built by `ports/fbdoom/build.sh` with sound
+(`Sound.md`) and two changes in `i_system.c`: `I_Error`
 ends with `exit(-1)` instead of `while (true) {}`, and opens no `zenity`
 window. Its data: `doom1.wad` of Ubuntu's `doom-wad-shareware`. Run from `sh`:
-`linux /data/test/fbdoom -iwad /data/test/doom1.wad`.
+`linux /data/test/fbdoom -iwad /data/test/doom1.wad` (`-warp 1 1`: straight into
+the first level). Left Ctrl fires, Backspace quits.
 
 Programs on a shared core give way to each other themselves (QOS is an RTOS,
 `Cooperative.md`), and Linux programs aren't written for that. One with an

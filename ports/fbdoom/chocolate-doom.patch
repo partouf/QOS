@@ -1,0 +1,32 @@
+--- a/src/i_oplmusic.c
++++ b/src/i_oplmusic.c
+@@ -1702,6 +1702,8 @@
+     return true;
+ }
+ 
++void I_OSS_Poll(void);	// i_sound_oss.c
++
+ static snddevice_t music_opl_devices[] =
+ {
+     SNDDEVICE_ADLIB,
+@@ -1722,7 +1724,7 @@
+     I_OPL_PlaySong,
+     I_OPL_StopSong,
+     I_OPL_MusicIsPlaying,
+-    NULL,  // Poll
++    I_OSS_Poll,
+ };
+ 
+ void I_SetOPLDriverVer(opl_driver_ver_t ver)
+--- a/src/midifile.c
++++ b/src/midifile.c
+@@ -24,6 +24,9 @@
+ #include "i_swap.h"
+ #include "midifile.h"
+ 
++#define SDL_SwapBE16 __builtin_bswap16
++#define SDL_SwapBE32 __builtin_bswap32
++
+ #define HEADER_CHUNK_ID "MThd"
+ #define TRACK_CHUNK_ID  "MTrk"
+ #define MAX_BUFFER_SIZE 0x10000

@@ -61,4 +61,12 @@ nothing: at most a third of a second plays on. There is no `/dev/mixer`.
 
 mplayer (`LinuxGraphics.md`) plays with sound and keeps the picture with it: the
 clip of 854x480 with MP3, three times 8 s, takes 25.2 s on the E-350, 13.6 s
-of it CPU time. fbDOOM's source has no sound left in it.
+of it CPU time.
+
+Doom (`ports/fbdoom/`) has effects and music. fbDOOM had its sound drivers taken
+out; `i_sound_oss.c` mixes the effects and the music, without threads: at every
+round of the game it fills `/dev/dsp` up to 83 ms ahead. The music is the
+score in `doom1.wad`, played by Chocolate Doom's `i_oplmusic.c` on its emulated
+OPL2, the AdLib's chip (`dbopl.c`). It is made four times as loud: as it comes
+from the emulator it can't be heard next to the effects. Heard on the
+E-350.
