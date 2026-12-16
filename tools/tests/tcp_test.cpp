@@ -159,6 +159,7 @@ void test_segments()
 			check(syn->header.sequence == tcp::SequenceNumber{0x264620E5} && syn->header.flags == tcp::Flags{tcp::Flag::SYN},
 				"segment: Linux's sequence number and flags");
 			check(syn->header.mss == 1460 && syn->header.window == 0xA564, "segment: Linux's MSS among its options");
+			check(syn->header.window_scale == 12, "segment: Linux's window scale among its options");
 			check(syn->payload.empty(), "segment: options are not payload");
 		}
 		// refusals
@@ -290,6 +291,13 @@ void test_ring()
 	check(ring.write(bytes({1, 2, 3, 4, 5, 6, 7, 8})) == 8, "ring: whole again after emptying");
 	ring.clear();
 	check(ring.is_empty() && ring.free() == 8, "ring: clear");
+	ring.clear();
+	check(ring.write(bytes({1, 2})) == 2 && ring.place(2, bytes({5, 6, 7, 8})) && ring.size() == 2, "ring: placed after a gap");
+	check(!ring.place(2, bytes({5, 6, 7, 8, 9})) && !ring.place(7, bytes({1})), "ring: place past the free room refused");
+	std::array<std::byte, 8> joined{};
+	check(ring.read(std::span{joined}.first(2)) == 2 && ring.write(bytes({3, 4})) == 2, "ring: emptied, the gap filled");
+	ring.extend(4);
+	check(ring.read(joined) == 6 && joined[0] == std::byte{3} && joined[5] == std::byte{8}, "ring: what was placed is there");
 	netstack::ByteRing none;
 	check(none.capacity() == 0 && none.write(bytes({1})) == 0 && none.peek(0, all) == 0, "ring: without a buffer");
 }

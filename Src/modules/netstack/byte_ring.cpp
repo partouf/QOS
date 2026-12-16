@@ -13,18 +13,40 @@ ByteRing::ByteRing(const std::span<std::byte> buffer) : buffer_{buffer}
 {
 }
 
+void ByteRing::copy_in(const std::uint32_t offset, const std::span<const std::byte> bytes)
+{
+	const auto count = static_cast<std::uint32_t>(bytes.size());
+	const std::uint32_t at = (start_ + size_ + offset) % capacity();
+	const std::uint32_t first = count < capacity() - at ? count : capacity() - at;
+	memcpy(buffer_.data() + at, bytes.data(), first);
+	if (count > first) {
+		memcpy(buffer_.data(), bytes.data() + first, count - first);
+	}
+}
+
+bool ByteRing::place(const std::uint32_t offset, const std::span<const std::byte> bytes)
+{
+	if (offset > free() || bytes.size() > free() - offset) {
+		return false;
+	}
+	if (!bytes.empty()) {
+		copy_in(offset, bytes);
+	}
+	return true;
+}
+
+void ByteRing::extend(const std::uint32_t count)
+{
+	size_ += count < free() ? count : free();
+}
+
 std::uint32_t ByteRing::write(const std::span<const std::byte> bytes)
 {
 	const std::uint32_t count = bytes.size() < free() ? static_cast<std::uint32_t>(bytes.size()) : free();
 	if (count == 0) {
 		return 0;
 	}
-	const std::uint32_t end = (start_ + size_) % capacity();
-	const std::uint32_t first = count < capacity() - end ? count : capacity() - end;
-	memcpy(buffer_.data() + end, bytes.data(), first);
-	if (count > first) {
-		memcpy(buffer_.data(), bytes.data() + first, count - first);
-	}
+	copy_in(0, bytes.first(count));
 	size_ += count;
 	return count;
 }
@@ -57,8 +79,11 @@ std::uint32_t ByteRing::peek(const std::uint32_t offset, const std::span<std::by
 void ByteRing::consume(const std::uint32_t count)
 {
 	const std::uint32_t dropped = count < size_ ? count : size_;
+	if (dropped == 0) {
+		return;	// nor a capacity of 0
+	}
 	size_ -= dropped;
-	start_ = size_ == 0 ? 0 : (start_ + dropped) % capacity();
+	start_ = (start_ + dropped) % capacity();	// not back to 0 when empty: what place put behind it stays
 }
 
 std::uint32_t ByteRing::read(const std::span<std::byte> out)

@@ -26,15 +26,22 @@ constexpr std::uint8_t END_OF_OPTIONS = 0;
 constexpr std::uint8_t NO_OPERATION = 1;
 constexpr std::uint8_t MAXIMUM_SEGMENT_SIZE = 2;
 constexpr std::uint8_t MSS_LENGTH = 4;
+constexpr std::uint8_t WINDOW_SCALE = 3;
+constexpr std::uint8_t WINDOW_SCALE_LENGTH = 3;
 constexpr std::uint32_t MIN_OPTION_LENGTH = 2;	// kind and length
 
 constexpr std::uint32_t MIN_WORDS = HEADER_SIZE / 4;
 constexpr std::uint32_t MAX_SEGMENT = ipv4::MAX_PACKET - ipv4::HEADER_SIZE;
 
-// The MSS among the options; refused if one is malformed
-std::expected<std::optional<std::uint16_t>, Refusal> mss_of(const std::span<const std::byte> options)
-{
+struct Options {
 	std::optional<std::uint16_t> mss;
+	std::optional<std::uint8_t> window_scale;
+};
+
+// The options this reads; refused if one is malformed
+std::expected<Options, Refusal> options_of(const std::span<const std::byte> options)
+{
+	Options found;
 	std::size_t i = 0;
 	while (i < options.size()) {
 		const auto kind = std::to_integer<std::uint8_t>(options[i]);
@@ -56,11 +63,17 @@ std::expected<std::optional<std::uint16_t>, Refusal> mss_of(const std::span<cons
 			if (length != MSS_LENGTH) {
 				return std::unexpected(Refusal::BAD_OPTION);
 			}
-			mss = read16(options.data() + i + 2);
+			found.mss = read16(options.data() + i + 2);
+		} else if (kind == WINDOW_SCALE) {
+			if (length != WINDOW_SCALE_LENGTH) {
+				return std::unexpected(Refusal::BAD_OPTION);
+			}
+			const auto shift = std::to_integer<std::uint8_t>(options[i + 2]);
+			found.window_scale = shift < MAX_WINDOW_SCALE ? shift : MAX_WINDOW_SCALE;
 		}
 		i += length;
 	}
-	return mss;
+	return found;
 }
 
 } // namespace netstack::tcp::detail
@@ -94,9 +107,9 @@ std::expected<Segment, Refusal> read(const ipv4::Packet &packet)
 	if (sum.result() != 0) {
 		return std::unexpected(Refusal::BAD_CHECKSUM);
 	}
-	const auto mss = detail::mss_of(bytes.subspan(HEADER_SIZE, size - HEADER_SIZE));
-	if (!mss) {
-		return std::unexpected(mss.error());
+	const auto options = detail::options_of(bytes.subspan(HEADER_SIZE, size - HEADER_SIZE));
+	if (!options) {
+		return std::unexpected(options.error());
 	}
 	return Segment{
 		.source = {packet.source, Port{read16(header + detail::SOURCE_PORT)}},
@@ -109,7 +122,8 @@ std::expected<Segment, Refusal> read(const ipv4::Packet &packet)
 			.flags = Flags::from_bits(std::to_integer<std::uint8_t>(header[detail::FLAGS])),
 			.window = read16(header + detail::WINDOW),
 			.urgent_pointer = read16(header + detail::URGENT_POINTER),
-			.mss = *mss,
+			.mss = options->mss,
+			.window_scale = options->window_scale,
 		},
 		.payload = bytes.subspan(size),
 	};
@@ -117,7 +131,7 @@ std::expected<Segment, Refusal> read(const ipv4::Packet &packet)
 
 std::uint32_t header_size(const Header &header)
 {
-	return HEADER_SIZE + (header.mss ? MSS_OPTION_SIZE : 0);
+	return HEADER_SIZE + (header.mss ? MSS_OPTION_SIZE : 0) + (header.window_scale ? WINDOW_SCALE_OPTION_SIZE : 0);
 }
 
 bool write_header(const std::span<std::byte> segment, const Header &header, const ipv4::Address source,
@@ -138,10 +152,18 @@ bool write_header(const std::span<std::byte> segment, const Header &header, cons
 	write16(bytes + detail::WINDOW, header.window);
 	write16(bytes + detail::CHECKSUM, 0);
 	write16(bytes + detail::URGENT_POINTER, header.urgent_pointer);
+	auto *option = bytes + HEADER_SIZE;
 	if (header.mss) {
-		bytes[HEADER_SIZE] = std::byte{detail::MAXIMUM_SEGMENT_SIZE};
-		bytes[HEADER_SIZE + 1] = std::byte{detail::MSS_LENGTH};
-		write16(bytes + HEADER_SIZE + 2, *header.mss);
+		option[0] = std::byte{detail::MAXIMUM_SEGMENT_SIZE};
+		option[1] = std::byte{detail::MSS_LENGTH};
+		write16(option + 2, *header.mss);
+		option += MSS_OPTION_SIZE;
+	}
+	if (header.window_scale) {
+		option[0] = std::byte{detail::NO_OPERATION};	// the header stays a multiple of 4
+		option[1] = std::byte{detail::WINDOW_SCALE};
+		option[2] = std::byte{detail::WINDOW_SCALE_LENGTH};
+		option[3] = std::byte{*header.window_scale};
 	}
 	auto sum = ipv4::pseudo_header_sum(source, destination, ipv4::Protocol::TCP, static_cast<std::uint16_t>(segment.size()));
 	sum.add(segment.first(size));

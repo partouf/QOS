@@ -28,8 +28,8 @@ constexpr SettingDescription DESCRIPTIONS[] = {
 	{"default_peer_mss", &TcpSettings::default_peer_mss, 64, 1460},
 	{"ack_every", &TcpSettings::ack_every, 1, 16},
 	{"duplicate_acks", &TcpSettings::duplicate_acks, 1, 16},
-	{"send_buffer", &TcpSettings::send_buffer, 512, 65535},	// no window scaling
-	{"receive_buffer", &TcpSettings::receive_buffer, 512, 65535},
+	{"send_buffer", &TcpSettings::send_buffer, 512, 4194304},
+	{"receive_buffer", &TcpSettings::receive_buffer, 512, 4194304},
 	{"zero_window_probe", &TcpSettings::zero_window_probe, 10, 600000},
 	{"time_wait", &TcpSettings::time_wait, 0, 600000},
 	{"max_connections", &TcpSettings::max_connections, 1, 255},	// a connection's number holds the slot in 8 bits

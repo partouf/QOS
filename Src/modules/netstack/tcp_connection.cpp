@@ -8,8 +8,8 @@
 
 namespace netstack::tcp::detail {
 
-constexpr std::uint32_t MAX_WINDOW = 0xFFFF;	// no window scaling
-constexpr std::uint32_t MAX_CONGESTION_WINDOW = 4 * MAX_WINDOW;	// never limits, never overflows
+constexpr std::uint32_t MAX_WINDOW = 0xFFFF;	// as a header has it: shifted by the scale, but not in a SYN
+constexpr std::uint32_t MAX_CONGESTION_WINDOW = 16 * 1024 * 1024;	// never limits, never overflows
 
 constexpr std::uint32_t smaller(const std::uint32_t a, const std::uint32_t b)
 {
@@ -39,9 +39,14 @@ std::optional<std::uint32_t> earlier(const std::optional<std::uint32_t> &a, cons
 	return static_cast<std::int32_t>(*a - now) <= static_cast<std::int32_t>(*b - now) ? a : b;
 }
 
-std::span<std::byte> ring_buffer_of(const std::span<std::byte> buffer)
+// The shift with which a header can say a window of size
+std::uint8_t scale_for(const std::size_t size)
 {
-	return buffer.first(smaller(static_cast<std::uint32_t>(buffer.size()), MAX_WINDOW));
+	std::uint8_t scale = 0;
+	while (scale < MAX_WINDOW_SCALE && size >> scale > MAX_WINDOW) {
+		++scale;
+	}
+	return scale;
 }
 
 } // namespace netstack::tcp::detail
@@ -78,8 +83,8 @@ void Connection::open(const TcpSettings &settings, const Endpoint &local, const 
 	unacknowledged_ = initial;
 	next_send_ = initial;
 	highest_sent_ = initial;
-	send_ring_ = ByteRing{detail::ring_buffer_of(send_buffer)};
-	receive_ring_ = ByteRing{detail::ring_buffer_of(receive_buffer)};
+	send_ring_ = ByteRing{send_buffer};
+	receive_ring_ = ByteRing{receive_buffer};
 	send_mss_ = detail::smaller(settings.default_peer_mss, settings.mss);
 	rto_ = RtoEstimator{{.initial = settings.initial_rto, .min = settings.min_rto, .max = settings.max_rto}};
 	persist_interval_ = settings.zero_window_probe;
@@ -105,6 +110,11 @@ bool Connection::accept(const TcpSettings &settings, const Segment &syn, const S
 	}
 	open(settings, syn.destination, syn.source, initial, send_buffer, receive_buffer, now);
 	state_ = State::SYN_RECEIVED;
+	offers_scale_ = syn.header.window_scale.has_value();
+	if (offers_scale_) {
+		send_scale_ = *syn.header.window_scale;
+		receive_scale_ = detail::scale_for(receive_ring_.capacity());
+	}
 	next_receive_ = syn.header.sequence + 1;
 	advertised_edge_ = next_receive_;
 	send_mss_ = detail::smaller(syn.header.mss.value_or(static_cast<std::uint16_t>(settings.default_peer_mss)), settings.mss);
@@ -171,25 +181,33 @@ std::uint32_t Connection::receive_window() const
 	return advertised_edge_ > next_receive_ ? advertised_edge_ - next_receive_ : 0;
 }
 
-std::uint16_t Connection::window_to_advertise()
+std::uint32_t Connection::most_to_advertise() const
+{
+	namespace detail = netstack::tcp::detail;
+	const auto free = detail::smaller(receive_ring_.free(), detail::MAX_WINDOW << receive_scale_);
+	return free >> receive_scale_ << receive_scale_;
+}
+
+std::uint32_t Connection::window_to_advertise()
 {
 	namespace detail = netstack::tcp::detail;
 	// silly-window avoidance (RFC 9293 §3.8.6.2.2): open the window only by
 	// a worthwhile amount, never shrink it
-	const auto free = detail::smaller(receive_ring_.free(), detail::MAX_WINDOW);
+	const auto free = most_to_advertise();
 	const auto open = receive_window();
 	const auto worthwhile = detail::smaller(receive_ring_.capacity() / 2, settings_.mss);
 	if (free > open && free - open >= worthwhile) {
 		advertised_edge_ = next_receive_ + free;
-		return static_cast<std::uint16_t>(free);
+		return free;
 	}
-	return static_cast<std::uint16_t>(open);
+	return open;
 }
 
 Header Connection::header_of(const Flags flags, const SequenceNumber sequence)
 {
 	return Header{.source_port = local_.port, .destination_port = remote_.port, .sequence = sequence,
-		.acknowledgement = next_receive_, .flags = flags, .window = window_to_advertise(), .urgent_pointer = 0,
+		.acknowledgement = next_receive_, .flags = flags, 
+		.window = static_cast<std::uint16_t>(window_to_advertise() >> receive_scale_), .urgent_pointer = 0,
 		.mss = std::nullopt};
 }
 
@@ -214,6 +232,7 @@ void Connection::finish(const Ending ending)
 	events_ = events_ | Event::CLOSED;
 	send_ring_ = ByteRing{};
 	receive_ring_ = ByteRing{};
+	piece_count_ = 0;
 	retransmit_deadline_.reset();
 	persist_deadline_.reset();
 	closing_deadline_.reset();
@@ -230,6 +249,7 @@ void Connection::enter_time_wait(const std::uint32_t now)
 	state_ = State::TIME_WAIT;
 	send_ring_ = ByteRing{};
 	receive_ring_ = ByteRing{};
+	piece_count_ = 0;
 	retransmit_deadline_.reset();
 	persist_deadline_.reset();
 	first_retransmission_.reset();
@@ -253,7 +273,8 @@ void Connection::establish(const std::uint32_t now)
 		rto_.set_rto(settings_.syn_retry_rto);
 	}
 	congestion_window_ = (is_syn_retransmitted_ ? 1 : settings_.initial_window) * send_mss_;
-	slow_start_threshold_ = detail::larger(send_window_, 2 * send_mss_);
+	// high at first (RFC 5681 §3.1): the largest window the peer can say
+	slow_start_threshold_ = detail::smaller(detail::MAX_WINDOW << send_scale_, detail::MAX_CONGESTION_WINDOW);
 	retransmissions_ = 0;
 	first_retransmission_.reset();
 	if (unacknowledged_ == highest_sent_) {
@@ -288,8 +309,14 @@ std::optional<Outgoing> Connection::choose_segment(const std::uint32_t now)
 	if (must_send_syn_) {
 		must_send_syn_ = false;
 		auto header = header_of(state_ == State::SYN_SENT ? Flags{Flag::SYN} : Flags{Flag::SYN} | Flag::ACK, initial_send_);
-		if (state_ == State::SYN_SENT) {
-			header.window = static_cast<std::uint16_t>(detail::smaller(receive_ring_.free(), detail::MAX_WINDOW));
+		// a SYN's window is never scaled (RFC 7323 §2.2); the next segment says the rest
+		const auto window = detail::smaller(receive_ring_.free(), detail::MAX_WINDOW);
+		header.window = static_cast<std::uint16_t>(window);
+		if (state_ == State::SYN_RECEIVED) {
+			advertised_edge_ = next_receive_ + window;
+		}
+		if (offers_scale_) {
+			header.window_scale = detail::scale_for(receive_ring_.capacity());
 		}
 		header.mss = static_cast<std::uint16_t>(settings_.mss);
 		next_send_ = initial_send_ + 1;
@@ -308,7 +335,9 @@ std::optional<Outgoing> Connection::choose_segment(const std::uint32_t now)
 		return std::nullopt;
 	}
 	if (immediate_ack_count_ > 0) {
-		auto header = header_of(Flag::ACK, next_send_);
+		// highest_sent_, not next_send_: after that went back, the peer may have
+		// more already, and takes no ACK from a segment before its window
+		auto header = header_of(Flag::ACK, highest_sent_);
 		header.acknowledgement = immediate_acks_[0];
 		for (std::uint32_t i = 1; i < immediate_ack_count_; ++i) {
 			immediate_acks_[i - 1] = immediate_acks_[i];
@@ -350,7 +379,7 @@ std::optional<Outgoing> Connection::choose_segment(const std::uint32_t now)
 	if (must_acknowledge_ || unacknowledged_segments_ > 0) {
 		must_acknowledge_ = false;
 		unacknowledged_segments_ = 0;
-		return Outgoing{.header = header_of(Flag::ACK, next_send_)};
+		return Outgoing{.header = header_of(Flag::ACK, highest_sent_)};
 	}
 	return std::nullopt;
 }
@@ -469,8 +498,10 @@ void Connection::on_segment(const Segment &segment, const std::uint32_t now)
 		return;
 	}
 	on_data(segment);
-	if (state_ != State::CLOSED && header.flags.has(Flag::FIN) && !has_fin_
-		&& header.sequence + static_cast<std::uint32_t>(segment.payload.size()) == next_receive_) {
+	if (header.flags.has(Flag::FIN)) {
+		early_fin_ = header.sequence + static_cast<std::uint32_t>(segment.payload.size());
+	}
+	if (state_ != State::CLOSED && !has_fin_ && early_fin_ == next_receive_) {
 		on_fin(now);
 	}
 }
@@ -495,6 +526,11 @@ void Connection::on_segment_in_syn_sent(const Segment &segment, const std::uint3
 	}
 	if (!header.flags.has(Flag::SYN)) {
 		return;
+	}
+	offers_scale_ = header.window_scale.has_value();
+	if (offers_scale_) {
+		send_scale_ = *header.window_scale;
+		receive_scale_ = detail::scale_for(receive_ring_.capacity());
 	}
 	next_receive_ = header.sequence + 1;
 	advertised_edge_ = next_receive_ + detail::smaller(receive_ring_.free(), detail::MAX_WINDOW);
@@ -533,6 +569,7 @@ bool Connection::on_acknowledgement(const Segment &segment, const std::uint32_t 
 	namespace detail = netstack::tcp::detail;
 	const auto &header = segment.header;
 	const auto acknowledged = header.acknowledgement;
+	const auto window = std::uint32_t{header.window} << send_scale_;
 	if (state_ == State::SYN_RECEIVED) {
 		if (acknowledged <= unacknowledged_ || acknowledged > highest_sent_) {
 			reset_ = Header{.source_port = local_.port, .destination_port = remote_.port, .sequence = acknowledged,
@@ -544,7 +581,7 @@ bool Connection::on_acknowledgement(const Segment &segment, const std::uint32_t 
 			rto_.on_sample(now - timed_at_);
 			is_timing_ = false;
 		}
-		send_window_ = header.window;
+		send_window_ = window;
 		largest_send_window_ = detail::larger(largest_send_window_, send_window_);
 		window_update_sequence_ = header.sequence;
 		window_update_acknowledgement_ = acknowledged;
@@ -562,12 +599,12 @@ bool Connection::on_acknowledgement(const Segment &segment, const std::uint32_t 
 	if (acknowledged > unacknowledged_) {
 		on_new_acknowledgement(acknowledged, now);
 	} else if (acknowledged == unacknowledged_ && unacknowledged_ < highest_sent_ && segment.payload.empty()
-		&& !header.flags.has(Flag::SYN) && !header.flags.has(Flag::FIN) && header.window == send_window_) {
+		&& !header.flags.has(Flag::SYN) && !header.flags.has(Flag::FIN) && window == send_window_) {
 		on_duplicate_acknowledgement();
 	}
 	if (acknowledged >= unacknowledged_ && (window_update_sequence_ < header.sequence
 		|| (window_update_sequence_ == header.sequence && window_update_acknowledgement_ <= acknowledged))) {
-		send_window_ = header.window;
+		send_window_ = window;
 		largest_send_window_ = detail::larger(largest_send_window_, send_window_);
 		window_update_sequence_ = header.sequence;
 		window_update_acknowledgement_ = acknowledged;
@@ -679,7 +716,7 @@ void Connection::on_data(const Segment &segment)
 	const auto start = segment.header.sequence;
 	const auto size = static_cast<std::uint32_t>(segment.payload.size());
 	if (start > next_receive_) {
-		++statistics_.out_of_order_dropped;
+		keep_out_of_order(segment);
 		acknowledge_now();	// a duplicate ACK: the peer's fast retransmit
 		return;
 	}
@@ -695,6 +732,8 @@ void Connection::on_data(const Segment &segment)
 	const auto room = detail::smaller(receive_window(), receive_ring_.free());
 	const auto taken = receive_ring_.write(fresh.first(detail::smaller(static_cast<std::uint32_t>(fresh.size()), room)));
 	next_receive_ += taken;
+	const bool had_pieces = piece_count_ != 0;
+	take_kept();
 	if (taken > 0) {
 		events_ = events_ | Event::DATA;
 	}
@@ -702,13 +741,74 @@ void Connection::on_data(const Segment &segment)
 		acknowledge_now();	// past the window
 		return;
 	}
-	if (++unacknowledged_segments_ >= settings_.ack_every) {
+	if (++unacknowledged_segments_ >= settings_.ack_every || had_pieces) {	// at once while a gap closes (RFC 5681 §4.2)
 		acknowledge_now();
 		unacknowledged_segments_ = 0;
 		must_acknowledge_ = false;
 		return;
 	}
 	must_acknowledge_ = true;
+}
+
+void Connection::keep_out_of_order(const Segment &segment)
+{
+	namespace detail = netstack::tcp::detail;
+	const std::uint32_t offset = segment.header.sequence - next_receive_;
+	const auto room = detail::smaller(receive_window(), receive_ring_.free());
+	// after the application closed nothing is kept: data it won't read is
+	// answered with a reset once it is its turn (on_data)
+	if (is_fin_queued_ || offset >= room) {
+		++statistics_.out_of_order_dropped;
+		return;
+	}
+	const auto kept = segment.payload.first(detail::smaller(static_cast<std::uint32_t>(segment.payload.size()), room - offset));
+	Piece added{segment.header.sequence, segment.header.sequence + static_cast<std::uint32_t>(kept.size())};
+	// the pieces [first, last) it touches become one with it
+	std::uint32_t first = 0;
+	while (first < piece_count_ && pieces_[first].end < added.start) {
+		++first;
+	}
+	auto last = first;
+	while (last < piece_count_ && pieces_[last].start <= added.end) {
+		added.start = pieces_[last].start < added.start ? pieces_[last].start : added.start;
+		added.end = pieces_[last].end > added.end ? pieces_[last].end : added.end;
+		++last;
+	}
+	if (first == last && piece_count_ == MAX_PIECES) {
+		++statistics_.out_of_order_dropped;
+		return;
+	}
+	receive_ring_.place(offset, kept);	// it fits: offset and its size are within the free room
+	if (first == last) {
+		for (auto i = piece_count_; i > first; --i) {
+			pieces_[i] = pieces_[i - 1];
+		}
+		++piece_count_;
+	} else {
+		const auto merged = last - first - 1;
+		for (auto i = last; i < piece_count_; ++i) {
+			pieces_[i - merged] = pieces_[i];
+		}
+		piece_count_ -= merged;
+	}
+	pieces_[first] = added;
+	++statistics_.out_of_order_kept;
+}
+
+void Connection::take_kept()
+{
+	std::uint32_t reached = 0;
+	while (reached < piece_count_ && pieces_[reached].start <= next_receive_) {
+		if (pieces_[reached].end > next_receive_) {
+			receive_ring_.extend(pieces_[reached].end - next_receive_);
+			next_receive_ = pieces_[reached].end;
+		}
+		++reached;
+	}
+	for (auto i = reached; i < piece_count_; ++i) {
+		pieces_[i - reached] = pieces_[i];
+	}
+	piece_count_ -= reached;
 }
 
 void Connection::on_fin(const std::uint32_t now)
@@ -834,7 +934,7 @@ std::uint32_t Connection::receive(const std::span<std::byte> out)
 	if (count > 0 && state_ != State::CLOSED) {
 		// a window update once a small window can open by a worthwhile amount
 		const auto worthwhile = detail::smaller(receive_ring_.capacity() / 2, settings_.mss);
-		const auto free = detail::smaller(receive_ring_.free(), detail::MAX_WINDOW);
+		const auto free = most_to_advertise();
 		if (was_open < worthwhile && free >= was_open + worthwhile) {
 			must_acknowledge_ = true;
 		}

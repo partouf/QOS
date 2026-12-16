@@ -21,7 +21,7 @@ constexpr std::uint32_t INDEX_BITS = 8;	// max_connections fits
 constexpr std::uint32_t INDEX_MASK = (1u << INDEX_BITS) - 1;
 constexpr std::uint32_t GENERATIONS = 1u << (32 - INDEX_BITS);	// the top value would make NONE
 constexpr std::uint32_t MIN_BUFFER = 512;
-constexpr std::uint32_t MAX_BUFFER = 0xFFFF;
+constexpr std::uint32_t MAX_BUFFER = 4 * 1024 * 1024;	// as etc/tcp.conf allows
 constexpr std::uint32_t SEQUENCE_TICKS_PER_MS = 250;	// RFC 6528's 4 microsecond clock
 
 constexpr std::uint32_t TCP_START = transmit::PROTOCOL_START;

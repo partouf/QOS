@@ -15,9 +15,10 @@
 //   connection.on_time(now);			// when connection.deadline(now) is due
 //
 // What it does: the three-way handshake (also a simultaneous open), the
-// MSS option, ordered byte streams over two rings it is given (send:
-// from SND.UNA on, kept until acknowledged; receive: in order only, an
-// out-of-order segment is dropped and answered with a duplicate ACK),
+// MSS and window scale options (RFC 7323), ordered byte streams over two rings it is given (send:
+// from SND.UNA on, kept until acknowledged; receive: an out-of-order
+// segment is answered with a duplicate ACK and kept in its place until the
+// gap before it closes, up to MAX_PIECES pieces),
 // retransmission with RFC 6298's timer (go back to SND.UNA on expiry),
 // RFC 5681's congestion control (initial window, slow start, congestion
 // avoidance, fast retransmit and recovery on duplicate ACKs, Reno without
@@ -26,7 +27,7 @@
 // the peer answers with an ACK) with back-off, every closing sequence,
 // resets with RFC 5961's checks (challenge ACKs), and RFC 2525's reset
 // when the application closes with unread data or data arrives after it
-// closed. Left out: urgent data (acknowledged, ignored), window scaling,
+// closed. Left out: urgent data (acknowledged, ignored),
 // SACK, timestamps, keep-alive. Every number comes from TcpSettings.
 // Times are milliseconds modulo 2^32.
 
@@ -109,7 +110,8 @@ struct Statistics {
 	std::uint32_t retransmit_timeouts = 0;	// the timer expired (SYN included)
 	std::uint32_t fast_retransmits = 0;
 	std::uint32_t duplicate_acks_received = 0;
-	std::uint32_t out_of_order_dropped = 0;
+	std::uint32_t out_of_order_kept = 0;
+	std::uint32_t out_of_order_dropped = 0;	// beyond the window, or one piece too many
 	std::uint32_t zero_window_probes = 0;
 	std::uint32_t challenge_acks = 0;
 };
@@ -119,7 +121,7 @@ public:
 	Connection() = default;
 
 	// Open actively: SYN-SENT, the SYN goes out with the next next_segment.
-	// The buffers become the rings (at most 65535 bytes each).
+	// The buffers become the rings.
 	void connect(const TcpSettings &settings, const Endpoint &local, const Endpoint &remote, SequenceNumber initial,
 		std::span<std::byte> send_buffer, std::span<std::byte> receive_buffer, std::uint32_t now);
 
@@ -192,6 +194,8 @@ private:
 	void on_new_acknowledgement(SequenceNumber acknowledged, std::uint32_t now);
 	void on_duplicate_acknowledgement();
 	void on_data(const Segment &segment);
+	void keep_out_of_order(const Segment &segment);
+	void take_kept();	// the kept pieces the stream has reached now
 	void on_fin(std::uint32_t now);
 	void establish(std::uint32_t now);
 	void finish(Ending ending);
@@ -209,7 +213,8 @@ private:
 	[[nodiscard]] bool is_fin_acknowledged() const;
 	[[nodiscard]] std::uint32_t in_flight() const;
 	[[nodiscard]] std::uint32_t receive_window() const;	// what was advertised and is still open
-	[[nodiscard]] std::uint16_t window_to_advertise();
+	[[nodiscard]] std::uint32_t most_to_advertise() const;	// the receive ring's room, as far as a window can say it
+	[[nodiscard]] std::uint32_t window_to_advertise();
 	[[nodiscard]] Header header_of(Flags flags, SequenceNumber sequence);
 	[[nodiscard]] std::optional<Outgoing> choose_segment(std::uint32_t now);
 	[[nodiscard]] std::optional<Outgoing> next_data_segment(std::uint32_t now);
@@ -229,6 +234,11 @@ private:
 	SequenceNumber highest_sent_;		// the highest SND.NXT so far
 	std::uint32_t send_window_ = 0;		// SND.WND, the peer's window
 	std::uint32_t largest_send_window_ = 0;
+	// window scaling, if both SYNs had the option (else 0): how far the
+	// windows the peer, and this side, writes are shifted
+	std::uint8_t send_scale_ = 0;
+	std::uint8_t receive_scale_ = 0;
+	bool offers_scale_ = true;	// in this side's SYN: not in an answer to one without
 	SequenceNumber window_update_sequence_;	// SND.WL1
 	SequenceNumber window_update_acknowledgement_;	// SND.WL2
 	ByteRing send_ring_;
@@ -265,6 +275,16 @@ private:
 	SequenceNumber advertised_edge_;	// RCV.NXT + RCV.WND as last advertised
 	ByteRing receive_ring_;
 	bool has_fin_ = false;
+	// what came after a gap, in the receive ring's free room: [start, end),
+	// in order, apart from each other
+	struct Piece {
+		SequenceNumber start;
+		SequenceNumber end;
+	};
+	static constexpr std::uint32_t MAX_PIECES = 32;
+	std::array<Piece, MAX_PIECES> pieces_{};
+	std::uint32_t piece_count_ = 0;
+	std::optional<SequenceNumber> early_fin_;	// the FIN after a gap: its sequence number
 	std::uint32_t unacknowledged_segments_ = 0;
 	bool must_acknowledge_ = false;		// a combined ACK (or a window update) at the next output
 

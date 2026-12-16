@@ -30,6 +30,13 @@ public:
 	// Add bytes at the end; how many fit
 	std::uint32_t write(std::span<const std::byte> bytes);
 
+	// Bytes that belong offset after its end, into the free room there
+	// without counting them (a TCP receive ring: what came after a gap);
+	// whether they fit. extend counts the first count of them once write has
+	// closed the gap; they stay where they are when bytes are consumed.
+	bool place(std::uint32_t offset, std::span<const std::byte> bytes);
+	void extend(std::uint32_t count);
+
 	// Copy out the bytes from offset on (without consuming them); how many
 	// were there (out may be longer)
 	std::uint32_t peek(std::uint32_t offset, std::span<std::byte> out) const;
@@ -48,6 +55,8 @@ public:
 	void clear();
 
 private:
+	void copy_in(std::uint32_t offset, std::span<const std::byte> bytes);	// offset after its end
+
 	std::span<std::byte> buffer_;
 	std::uint32_t start_ = 0;
 	std::uint32_t size_ = 0;

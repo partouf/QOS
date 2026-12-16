@@ -112,7 +112,7 @@ constexpr std::uint8_t SEND_END_OF_PACKET = 1u << 0;	// command: EOP
 constexpr std::uint8_t SEND_INSERT_FCS = 1u << 1;	// command: IFCS, the Ethernet frame's CRC (not IP/UDP/TCP checksums)
 constexpr std::uint8_t SEND_REPORT_STATUS = 1u << 3;	// command: RS (set DD when sent)
 
-constexpr std::uint32_t DESCRIPTORS = 32;	// per ring: 512 bytes, a multiple of 128 as the card wants
+constexpr std::uint32_t DESCRIPTORS = 256;	// per ring: one page, a multiple of 128 bytes as the card wants; what comes in between two looks must fit
 constexpr std::uint32_t BUFFER_SIZE = 2048;
 constexpr std::uint32_t PAGE_SIZE = 4096;
 constexpr std::uint32_t BUFFERS_PER_PAGE = PAGE_SIZE / BUFFER_SIZE;

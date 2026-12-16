@@ -40,8 +40,8 @@ struct TcpSettings {
 	std::uint32_t default_peer_mss = 536;		// when the peer's SYN names none (RFC 9293 §3.7.1)
 	std::uint32_t ack_every = 2;			// segments with data before an in-order ACK goes out at once
 	std::uint32_t duplicate_acks = 3;		// fast retransmit after this many (RFC 5681)
-	std::uint32_t send_buffer = 16384;		// per connection (at most 65535: no window scaling)
-	std::uint32_t receive_buffer = 16384;
+	std::uint32_t send_buffer = 16384;		// per connection
+	std::uint32_t receive_buffer = 1048576;		// per connection; above 65535 with window scaling, if the peer does it too
 	std::uint32_t zero_window_probe = 200;		// first probe of a zero window, then doubling up to max_rto
 	std::uint32_t time_wait = 60000;		// 2MSL (also how long FIN-WAIT-2 waits for the peer's FIN)
 	std::uint32_t max_connections = 32;		// slots, made when netstack starts

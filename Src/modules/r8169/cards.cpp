@@ -123,7 +123,7 @@ constexpr std::uint32_t RX_ERROR_SUMMARY = 1u << 21;
 constexpr std::uint32_t RX_LENGTH = 0x3FFF;
 constexpr std::uint32_t FCS_SIZE = 4;	// the chip leaves the checksum on received frames
 
-constexpr std::uint32_t DESCRIPTORS = 64;	// per ring (the chip wraps at END_OF_RING)
+constexpr std::uint32_t DESCRIPTORS = 256;	// per ring (the chip wraps at END_OF_RING), one page: what comes in between two looks must fit
 constexpr std::uint32_t BUFFER_SIZE = 2048;
 constexpr std::uint32_t PAGE_SIZE = 4096;
 constexpr std::uint32_t BUFFERS_PER_PAGE = PAGE_SIZE / BUFFER_SIZE;

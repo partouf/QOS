@@ -3,7 +3,7 @@
 // TCP segments (RFC 9293 §3.1) over IPv4: the header with ports, sequence
 // and acknowledgement numbers, flags, window, the checksum over the
 // pseudo-header, the header and the payload, and options. Of the options
-// only MSS is read and written; window scale, SACK, timestamps and any
+// only MSS and window scale are read and written; SACK, timestamps and any
 // other are skipped (their lengths checked), NOP and EOL as they are. What
 // a connection does with a segment is tcp_connection.h's concern.
 //
@@ -70,6 +70,8 @@ private:
 
 constexpr std::uint32_t HEADER_SIZE = 20;	// without options
 constexpr std::uint32_t MSS_OPTION_SIZE = 4;
+constexpr std::uint32_t WINDOW_SCALE_OPTION_SIZE = 4;	// with a NOP in front
+constexpr std::uint8_t MAX_WINDOW_SCALE = 14;	// RFC 7323 §2.3
 constexpr std::uint32_t MAX_HEADER_SIZE = 60;
 
 // What a segment says about itself
@@ -79,9 +81,10 @@ struct Header {
 	SequenceNumber sequence{};
 	SequenceNumber acknowledgement{};	// valid with Flag::ACK
 	Flags flags{};
-	std::uint16_t window = 0;
+	std::uint16_t window = 0;	// as the segment has it: not scaled
 	std::uint16_t urgent_pointer = 0;
 	std::optional<std::uint16_t> mss{};	// the MSS option (sent only with SYN)
+	std::optional<std::uint8_t> window_scale{};	// the window scale option (the same), at most MAX_WINDOW_SCALE
 };
 
 // A received segment, read: its payload points into the packet's
@@ -99,14 +102,14 @@ enum class Refusal : std::uint8_t {
 	NOT_TCP,		// the packet's protocol isn't Protocol::TCP
 	TOO_SHORT,		// less than a header
 	BAD_HEADER_LENGTH,	// the data offset below 5 words, or past the packet
-	BAD_OPTION,		// an option's length below 2 or past the header, a bad MSS option
+	BAD_OPTION,		// an option's length below 2 or past the header, a bad MSS or window scale option
 	BAD_CHECKSUM,
 };
 
 // Check and read the segment an IPv4 packet carries
 [[nodiscard]] std::expected<Segment, Refusal> read(const ipv4::Packet &packet);
 
-// The header's size as written: HEADER_SIZE, and MSS_OPTION_SIZE with an MSS
+// The header's size as written: HEADER_SIZE and its options'
 [[nodiscard]] std::uint32_t header_size(const Header &header);
 
 // Write the header into segment's first header_size(header) bytes, in front

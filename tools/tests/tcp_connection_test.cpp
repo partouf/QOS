@@ -125,6 +125,7 @@ public:
 	std::uint32_t reorder_percent = 0;	// these are held back up to reorder_delay more
 	std::uint32_t reorder_delay = 0;
 	bool is_cut = false;	// the link drops everything
+	int strips_scale_of = -1;	// this side's SYN goes without the window scale option: an older peer
 	std::function<bool(int from, const tcp::Segment &)> drops;	// a targeted loss
 	std::uint32_t lost = 0;
 	std::uint32_t duplicated = 0;
@@ -276,7 +277,11 @@ private:
 		auto &peer = peers[from];
 		while (const auto out = peer.connection.next_segment(now)) {
 			const auto pieces = peer.connection.send_ring().pieces(out->data_offset, out->data_length);
-			auto bytes = packet_of(from, out->header, {}, &pieces);
+			auto header = out->header;
+			if (strips_scale_of == from) {
+				header.window_scale.reset();
+			}
+			auto bytes = packet_of(from, header, {}, &pieces);
 			if (out->data_length > 0) {
 				++peer.data_segments_sent;
 				peer.data_sent_at.push_back(now);
@@ -739,6 +744,93 @@ void test_fast_retransmit()
 	check(sim.b().received == sim.a().to_send, "fast retransmit: the data right");
 }
 
+// 1MB receive rings: the window scaled, gaps kept
+void large_rings(Simulation &sim)
+{
+	for (auto *peer : {&sim.a(), &sim.b()}) {
+		peer->receive_memory.resize(1 << 20);
+		peer->send_memory.resize(1 << 20);
+		peer->settings.time_wait = 2000;
+	}
+}
+
+void test_large_windows()
+{
+	Simulation clean;
+	large_rings(clean);
+	std::uint32_t most = 0;	// the most that was on its way at once
+	struct {
+		tcp::SequenceNumber sent;
+		bool has_sent = false;
+	} highest;
+	clean.drops = [&](const int from, const tcp::Segment &segment) {
+		if (from == 0 && !segment.payload.empty()) {
+			highest.sent = segment.header.sequence + static_cast<std::uint32_t>(segment.payload.size());
+			highest.has_sent = true;
+		} else if (from == 1 && highest.has_sent && segment.header.acknowledgement < highest.sent) {
+			most = std::max(most, highest.sent - segment.header.acknowledgement);
+		}
+		return false;
+	};
+	check(transfer(clean, 8 << 20, 1 << 20, 600000), "large windows: 8MB and 1MB, no loss");
+	check(most > 200000 && most <= (1 << 20), "large windows: more than 64KB on its way");
+	std::printf("large windows: %u ms, at most %u bytes on their way\n", clean.now - 1000, most);
+
+	for (int side = 0; side < 2; ++side) {
+		Simulation old;
+		large_rings(old);
+		old.strips_scale_of = side;
+		bool is_offered = false;
+		old.drops = [&](const int from, const tcp::Segment &segment) {
+			is_offered = is_offered || (side == 0 && from == 1 && segment.header.window_scale);
+			return false;
+		};
+		check(transfer(old, 2 << 20, 2 << 20, 600000), "large windows: a peer without scaling");
+		check(!is_offered, "large windows: not offered in answer to a SYN without it");
+	}
+
+	for (std::uint64_t seed = 1; seed <= 20; ++seed) {
+		Simulation lossy{seed};
+		large_rings(lossy);
+		lossy.loss_percent = 2;
+		lossy.duplicate_percent = 2;
+		lossy.reorder_percent = 10;
+		lossy.reorder_delay = 15;
+		check(transfer(lossy, 4 << 20, 3 << 20, 3600000), "large windows: 4MB and 3MB through loss and reordering, compared");
+		const auto &b = lossy.b().connection.statistics();
+		check(b.out_of_order_kept > 0, "large windows: pieces after gaps kept");
+		std::printf("large windows lossy (seed %u): %u ms, kept %u, dropped %u\n", static_cast<unsigned>(seed), lossy.now - 1000,
+			b.out_of_order_kept, b.out_of_order_dropped);
+	}
+}
+
+// Segments 2, 4 and 3 (with the FIN) before 1: one ACK for all once 1 is there
+void test_gaps()
+{
+	Simulation sim;
+	sim.b().is_listening = true;
+	sim.b().reads = false;
+	sim.connect(0, 1);
+	check(sim.run_until([&] { return both_established(sim); }, 1000), "gaps: connected");
+	const auto data = pattern(400, 7);
+	const tcp::SequenceNumber start{0xFFFFF001};	// A's first byte
+	const auto give = [&](const std::uint32_t piece, const bool has_fin) {
+		sim.inject(1, {.source_port = A_ENDPOINT.port, .destination_port = B_ENDPOINT.port, .sequence = start + piece * 100,
+			.acknowledgement = tcp::SequenceNumber{0x7FFFFF01}, .flags = has_fin ? tcp::Flags{tcp::Flag::ACK} | tcp::Flag::FIN : tcp::Flags{tcp::Flag::ACK},
+			.window = 16384}, std::span{data}.subspan(piece * 100, 100));
+	};
+	auto &b = sim.b().connection;
+	give(1, false);
+	give(3, true);
+	give(1, false);
+	give(2, false);
+	check(b.readable() == 0 && !b.has_peer_closed(), "gaps: nothing to read before the first piece");
+	give(0, false);
+	check(b.readable() == 400 && b.has_peer_closed(), "gaps: all of it, and the FIN, once it is there");
+	std::vector<std::byte> read(400);
+	check(b.receive(read) == 400 && read == data, "gaps: the bytes right");
+}
+
 } // namespace
 
 int main()
@@ -752,6 +844,8 @@ int main()
 	test_giving_up();
 	test_fast_retransmit();
 	test_transfers();
+	test_large_windows();
+	test_gaps();
 	std::printf("tcp_connection: %d checks, %d failed\n", checks, failed);
 	return failed;
 }

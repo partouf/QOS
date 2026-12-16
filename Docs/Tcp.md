@@ -27,12 +27,10 @@ review checked the plan against the code; its findings are worked in below
   IP/UDP/TCP checksum itself. Using the cards' offloading needs a plan of
   its own (the device saying what it can do, the stack leaving those
   checksums to it, the host tests still covering the software path).
-- **Left out:** window scaling, SACK and timestamps (a window of at most
-  64KB is plenty on a LAN), urgent data (acknowledged, ignored), IPv6,
+- **Left out:** SACK and timestamps, urgent data (acknowledged, ignored), IPv6,
   keep-alive, NewReno's partial-ACK recovery (RFC 6582: several losses in
-  one window fall back to the retransmission timer), reassembly of
-  out-of-order segments (dropped; see "Receiving" for why that is safe
-  here).
+  one window fall back to the retransmission timer). Window scaling and
+  keeping out-of-order segments came on 2026-12-16 ("Large windows").
 
 ## The design in one picture
 
@@ -145,8 +143,8 @@ mss                  1460     # what this side announces (Ethernet)
 default_peer_mss     536      # when the peer's SYN names none (RFC 9293 §3.7.1)
 ack_every            2        # full segments before an in-order ACK goes out at once (RFC 5681 §4.2)
 duplicate_acks       3        # fast retransmit after this many (RFC 5681)
-send_buffer          16384    # per connection (at most 65535: no window scaling)
-receive_buffer       16384
+send_buffer          16384    # per connection, at most 4194304
+receive_buffer       1048576
 zero_window_probe    200      # first probe of a zero window, then doubling up to max_rto
 time_wait            60000    # 2MSL
 max_connections      32       # slots, made when netstack starts
@@ -400,7 +398,35 @@ and why:
 - **`netterm::serve(port, telnet_port, terminal)`** takes the telnet port
   (0: none); `mods/startup` runs `nettermd 2323 6 23`.
 
-Known limits, as planned: no reassembly, so a lost segment costs the rest
-of its window (QEMU's slirp, a BSD stack, then resends those by its own
-timer: correct but slow at several percent loss); no window scaling, SACK,
+Known limits: no SACK, so a sender learns of one gap per round trip; no
 timestamps or keep-alive; time only advances while something polls.
+
+## Large windows (2026-12-16)
+
+The E-350 downloaded at 0.8 MB/s: it answers after some 8 ms while it is
+receiving (programs share its one core and look at the card in turn), and
+with a window of 16KB that is all that can arrive per answer. Now
+`receive_buffer` is 1MB, which took:
+
+- **Window scaling** (RFC 7323 section 2): the option in both SYNs, the shift
+  as small as the receive buffer allows (5 for 1MB); without it in the
+  peer's SYN, windows of at most 64KB as before. A SYN's own window is
+  never scaled.
+- **Out-of-order segments kept** in the receive ring, at their place after
+  the gap (`ByteRing::place`, `extend`), at most 32 pieces, with a FIN among
+  them remembered. Each is still answered with a duplicate ACK; the segment
+  that closes the gap is acknowledged at once, with all behind it.
+- **256 receive descriptors** in `r8169` (64 before) and `e1000` (32): what
+  arrives between two looks has to fit there.
+- **Pure ACKs carry the highest sequence number sent**, not SND.NXT: after a
+  timeout on both sides SND.NXT has gone back on both, each then refused
+  the other's ACKs as old, and the connection gave up after 100 s. An old
+  fault, found by the host test's lossy transfers with large buffers.
+- **Slow start ends at the largest window the peer can say**, not at its
+  SYN's.
+
+Measured with `curl` into `/dev/null`, 60MB from the build machine: the
+E-350 11.8 MB/s in each of five runs, which is what 100 Mbit/s carries (with
+a buffer of 64KB between 3.0 and 11.6); QEMU 115 MB/s. A connection takes its
+buffers from the kernel heap when its SYN comes: with 32 connections at
+most 33MB.
