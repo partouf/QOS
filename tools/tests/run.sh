@@ -5,7 +5,7 @@
 # Each test prints "NAME: N checks, M failed" and exits with M.
 #
 #   tools/tests/run.sh            every test
-#   tools/tests/run.sh tcp ...    only those (netstack tcp tcp_connection telnet syslog names sockets partitions thermal key_sequences escape_sequences monocypher dns report_descriptor hotkeys config)
+#   tools/tests/run.sh tcp ...    only those (netstack tcp tcp_connection telnet syslog names sockets partitions thermal key_sequences escape_sequences monocypher dns report_descriptor hotkeys config disk_interface)
 #
 # HOST_CXX=path for another compiler (default gcc 16.2 from
 # /opt/compiler-explorer, HOST_CC its C compiler, HOST_LIB its run-time
@@ -23,7 +23,7 @@ C_FLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all"
 MUSL=third_party/musl/src/network
 NETSTACK=Src/modules/netstack
 CONFIG=Src/cpp/config/config_reader.cpp
-TESTS="netstack tcp tcp_connection telnet syslog names sockets partitions thermal key_sequences escape_sequences monocypher dns report_descriptor hotkeys config"
+TESTS="netstack tcp tcp_connection telnet syslog names sockets partitions thermal key_sequences escape_sequences monocypher dns report_descriptor hotkeys config disk_interface"
 ATA=Src/modules/ata
 
 # sources_of NAME: the test and the files it tests
@@ -47,6 +47,7 @@ sources_of() {
 	escape_sequences) echo "tools/tests/escape_sequences_test.cpp Src/modules/channels/escape_sequences.cpp" ;;
 	monocypher) echo "tools/tests/monocypher_test.cpp third_party/monocypher/src/monocypher.c" ;;
 	dns) echo "tools/tests/dns_test.cpp" ;;
+	disk_interface) echo "tools/tests/disk_interface_test.cpp Src/modules/usb/disk_interface.cpp" ;;
 	hotkeys) echo "tools/tests/hotkeys_test.cpp Src/modules/hotkeys/settings.cpp $CONFIG" ;;
 	config) echo "tools/tests/config_test.cpp Src/modules/startup/display_settings.cpp Src/modules/hotkeys/settings.cpp
 		$NETSTACK/settings_file.cpp $NETSTACK/tcp_settings.cpp $NETSTACK/ipv4.cpp $NETSTACK/checksum.cpp $CONFIG" ;;
@@ -84,7 +85,7 @@ includes_of() {
 	thermal) echo "-ISrc/modules/thermal" ;;
 	config) echo "-ISrc/modules/startup -ISrc/modules/hotkeys -I$NETSTACK -ISrc/cpp/include" ;;
 	hotkeys) echo "-ISrc/modules/hotkeys -ISrc/cpp/include" ;;
-	report_descriptor) echo "-ISrc/modules/usb" ;;
+	report_descriptor | disk_interface) echo "-ISrc/modules/usb" ;;
 	key_sequences) echo "-ISrc/modules/channels -ISrc/cpp/include" ;;
 	esac
 }

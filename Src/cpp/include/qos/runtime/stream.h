@@ -27,7 +27,8 @@
 // standard streams are flushed when the program exits (main returns or
 // qos::runtime::exit), a File when it goes out of scope.
 //
-// Errors: a short write sets failed() and stays set; what didn't fit is
+// Errors: a short write sets failed() and stays set, and so does a File that
+// can't be read (a card taken out; read() gives 0, as at the end); what didn't fit is
 // dropped, nothing is retried.
 
 #include <cstdint>
@@ -73,6 +74,8 @@ protected:
 
 	// Bytes in the buffer, not yet handed to write_out
 	std::uint32_t buffered() const;
+
+	void note_failure() { failed_ = true; }
 
 private:
 	char buffer_[BUFFER_SIZE] = {};

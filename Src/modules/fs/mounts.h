@@ -18,7 +18,7 @@ namespace fs::mounts {
 constexpr std::uint32_t PER_PROGRAM = 8;	// mount points of one program
 constexpr std::uint32_t SLOTS = 256;		// of all programs together
 constexpr std::uint32_t POINT_LIMIT = 15;	// bytes of a mount point's name
-constexpr std::uint32_t FOR_EVERYONE = 4;	// mount points of every program
+constexpr std::uint32_t FOR_EVERYONE = 8;	// mount points of every program
 
 // A path under one of the program's mount points: its layer, and the path
 // relative to the point (a part of the path given: "" for the point itself)

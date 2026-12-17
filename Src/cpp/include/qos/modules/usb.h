@@ -29,6 +29,7 @@ enum class Speed : std::uint8_t {
 // Device::flags
 constexpr std::uint8_t KEYBOARD = 1u << 0;	// a boot keyboard sending keys to the keyboard topic
 constexpr std::uint8_t HUB = 1u << 1;		// a hub
+constexpr std::uint8_t DISK = 1u << 2;		// a disk, its files a place of fs (fs::add_disk)
 
 struct Device {
 	std::uint16_t vendor;
@@ -42,7 +43,7 @@ struct Device {
 	std::uint8_t root_port;		// the controller's port it hangs off, 1..
 	std::uint8_t hub_port;		// behind a hub: that hub's port, else 0
 	std::uint8_t depth;		// hubs between it and the root port
-	std::uint8_t flags;		// KEYBOARD, HUB
+	std::uint8_t flags;		// KEYBOARD, HUB, DISK
 	std::uint8_t interfaces;
 	std::uint8_t reserved;
 };
@@ -61,7 +62,7 @@ static_assert(sizeof(Device) == 16);
 // usb::count() -> how many devices were configured
 std::uint32_t count();
 
-// usb::controllers() -> how many xHCI controllers run
+// usb::controllers() -> how many xHCI and EHCI controllers run
 std::uint32_t controllers();
 
 } // namespace usb

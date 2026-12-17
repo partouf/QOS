@@ -298,6 +298,9 @@ KERNEL_MODULES="events debug programs modules acpi memory uptime cpus randomness
 # For a module that reads a file in etc/ (qos/config_file.h): it imports fs and debug
 CONFIG_FILE="Src/cpp/config/config_file.cpp Src/cpp/config/config_reader.cpp"
 
+# ata's reader of partition tables, for fs too (disks that aren't ata's)
+PARTITION_TABLE="Src/modules/ata/partition_table.cpp Src/modules/ata/mbr.cpp Src/modules/ata/gpt.cpp Src/modules/ata/crc32.cpp"
+
 # The modules (Src/modules/NAME, file mods/NAME), in build order: a module
 # after those whose import libraries it links against. To add one: a case
 # in build_module and its name here.
@@ -309,8 +312,8 @@ build_module() {
 	serial) link_module serial Src/modules/serial ;;
 	ata) LINK_EXTRA="$imports Output/libevents.so Output/libpci.so Output/libuptime.so Output/libprograms.so" \
 		link_module ata Src/modules/ata Src/cpp/common/text_line.cpp ;;
-	fs) LINK_EXTRA="$imports Output/libata.so Output/libevents.so Output/libdebug.so Output/libprograms.so Output/librandomness.so" \
-		link_module fs Src/modules/fs Src/cpp/common/qos_fs.cpp Src/cpp/common/text_line.cpp ;;
+	fs) LINK_EXTRA="$imports Output/libata.so Output/libevents.so Output/libdebug.so Output/libprograms.so Output/librandomness.so Output/libuptime.so" \
+		link_module fs Src/modules/fs $PARTITION_TABLE Src/cpp/common/qos_fs.cpp Src/cpp/common/text_line.cpp ;;
 	channels) LINK_EXTRA="$imports Output/libfs.so Output/libevents.so Output/libdebug.so Output/libprograms.so Output/libuptime.so" \
 		link_module channels Src/modules/channels ;;
 	userenv) LINK_EXTRA="$imports Output/libevents.so Output/libprograms.so" link_module userenv Src/modules/userenv ;;
@@ -331,7 +334,7 @@ build_module() {
 	display) LINK_EXTRA="$imports Output/libchannels.so Output/libfs.so Output/libprograms.so Output/libuptime.so" link_module display Src/modules/display ;;
 	bochsvga) LINK_EXTRA="$imports Output/libpci.so Output/libchannels.so" link_module bochsvga Src/modules/bochsvga ;;
 	radeon) LINK_EXTRA="$imports Output/libpci.so Output/libdebug.so Output/libuptime.so Output/libchannels.so" link_module radeon Src/modules/radeon Src/cpp/common/text_line.cpp ;;
-	usb) LINK_EXTRA="$imports Output/libpci.so Output/libuptime.so Output/libkeyboard.so Output/libdebug.so" \
+	usb) LINK_EXTRA="$imports Output/libfs.so Output/libpci.so Output/libuptime.so Output/libkeyboard.so Output/libdebug.so" \
 		link_module usb Src/modules/usb Src/cpp/common/text_line.cpp ;;
 	hotkeys) LINK_EXTRA="$imports Output/libkeyboard.so Output/libevents.so Output/libfs.so Output/libuptime.so Output/libdebug.so Output/libchannels.so Output/libhdaudio.so" \
 		link_module hotkeys Src/modules/hotkeys $CONFIG_FILE Src/cpp/common/text_line.cpp ;;

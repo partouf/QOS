@@ -58,6 +58,11 @@ int main()
 			continue;
 		}
 		cat::detail::copy(file);
+		if (file.failed()) {
+			qos::runtime::stream::out().flush();
+			qos::runtime::print(qos::runtime::stream::err(), "cat: {} can't be read any further\n", path);
+			all_found = false;
+		}
 	}
 	return all_found ? 0 : 1;
 }

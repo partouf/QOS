@@ -3,6 +3,7 @@
 // keyboards.cpp's, their special keys special_keys.cpp's. This file holds the exports, init and the tick.
 #include "controller.h"
 #include "devices.h"
+#include "ehci.h"
 #include "keyboards.h"
 #include "special_keys.h"
 #include "xhci_registers.h"
@@ -24,11 +25,11 @@ constexpr std::uint32_t MAX_CONTROLLERS = 4;
 
 xhci::Controller *controllers[MAX_CONTROLLERS];
 std::uint32_t controller_count;
+std::uint32_t ehci_count;
 
-bool is_xhci(const pci::Device &device)
+bool is_controller(const pci::Device &device, const std::uint8_t interface)
 {
-	return device.class_code == xhci::PCI_CLASS && device.subclass == xhci::PCI_SUBCLASS
-		&& device.interface == xhci::PCI_INTERFACE;
+	return device.class_code == xhci::PCI_CLASS && device.subclass == xhci::PCI_SUBCLASS && device.interface == interface;
 }
 
 void transfer_done(xhci::Controller &controller, const xhci::Trb &event)
@@ -55,11 +56,39 @@ void tick(std::uintptr_t)
 	special_keys::repeat_keys();
 }
 
+// The EHCI controllers and the disks on them; numbers from first on
+std::uint32_t start_ehci(const std::uint32_t first)
+{
+	constexpr std::uint32_t MOST = 4;
+	ehci::Controller *started[MOST];
+	std::uint32_t count = 0;
+	pci::Device device;
+	for (std::uint32_t index = 0; pci::device(index, device) && count < MOST; ++index) {
+		if (!is_controller(device, ehci::PCI_INTERFACE)) {
+			continue;
+		}
+		auto *const controller = new ehci::Controller;
+		if (controller->start(index, device, static_cast<std::uint8_t>(first + count))) {
+			started[count++] = controller;	// for good
+		} else {
+			delete controller;
+		}
+	}
+	const auto start = uptime::milliseconds();
+	while (count != 0 && uptime::milliseconds() - start < ehci::Controller::SETTLE) {
+		asm volatile("pause");
+	}
+	for (std::uint32_t i = 0; i < count; ++i) {
+		started[i]->attach_ports();
+	}
+	return count;
+}
+
 std::uint32_t init(const qos::module_api::Environment &)
 {
 	pci::Device device;
 	for (std::uint32_t index = 0; pci::device(index, device) && controller_count < MAX_CONTROLLERS; ++index) {
-		if (!is_xhci(device)) {
+		if (!is_controller(device, xhci::PCI_INTERFACE)) {
 			continue;
 		}
 		auto *controller = new xhci::Controller{};
@@ -70,14 +99,15 @@ std::uint32_t init(const qos::module_api::Environment &)
 		controllers[controller_count++] = controller;
 		devices::attach_root_ports(*controller);
 	}
-	if (controller_count == 0) {
+	ehci_count = start_ehci(controller_count);
+	if (controller_count + ehci_count == 0) {
 		return 0;	// none is fine too
 	}
-	if (!uptime::every_tick(reinterpret_cast<std::uintptr_t>(&tick), 0)) {
+	if (controller_count != 0 && !uptime::every_tick(reinterpret_cast<std::uintptr_t>(&tick), 0)) {
 		debug::print("usb: no tick for polling: keyboards stay silent\n");
 	}
 	qos::TextLine line;
-	debug::print(line.add("usb: ").add_number(controller_count).add(" xHCI, ").add_number(devices::count())
+	debug::print(line.add("usb: ").add_number(controller_count).add(" xHCI, ").add_number(ehci_count).add(" EHCI, ").add_number(devices::count())
 		.add(" devices, ").add_number(keyboards::count()).add(" keyboards\n").view());
 	return 0;
 }
@@ -101,7 +131,7 @@ std::uint32_t usb::count()
 
 std::uint32_t usb::controllers()
 {
-	return detail::controller_count;
+	return detail::controller_count + detail::ehci_count;
 }
 
 namespace usb::detail {

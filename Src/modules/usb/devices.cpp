@@ -1,9 +1,12 @@
 // The devices on the controllers (see devices.h)
 #include "devices.h"
+#include "bulk.h"
+#include "disk_interface.h"
 #include "keyboards.h"
 #include "special_keys.h"
 #include "report_descriptor.h"
 #include "standard.h"
+#include "storage.h"
 #include "xhci_registers.h"
 
 #include "qos/spinlock.h"
@@ -56,12 +59,13 @@ struct UsbDevice {
 	std::uintptr_t buffer;	// descriptors and reports (page)
 	std::uint32_t buffer_physical;
 	xhci::ProducerRing control_ring;
+	xhci::ProducerRing bulk_rings[2];	// a disk's: out, in
 	xhci::ProducerRing interrupt_rings[MOST_ENDPOINTS];	// the first a keyboard's or a hub's interrupt IN endpoint
 	standard::DeviceDescriptor descriptor;
 	Device info;
 };
 
-std::vector<UsbDevice *> *attached;	// made in attach_root_ports: no global constructors
+std::vector<const Device *> *attached;	// made by the first list(): no global constructors
 qos::SpinLock attached_lock;
 
 void log_device(const UsbDevice &device, const std::string_view what)
@@ -167,6 +171,7 @@ std::optional<std::uint32_t> control(UsbDevice &device, const standard::Setup &s
 {
 	const bool in = (setup.request_type & standard::DEVICE_TO_HOST) != 0;
 	const std::uint32_t length = setup.length;
+	xhci::Controller::Waiter waiter{*device.controller, device.slot, xhci::EP0_DCI};
 	std::uint32_t words[2];
 	memcpy(words, &setup, sizeof(setup));
 	auto &ring = device.control_ring;
@@ -184,7 +189,7 @@ std::optional<std::uint32_t> control(UsbDevice &device, const standard::Setup &s
 
 	std::uint32_t moved = length;
 	for (;;) {
-		const auto event = device.controller->wait_for_transfer(device.slot, xhci::EP0_DCI, CONTROL_MILLISECONDS);
+		const auto event = waiter.next(CONTROL_MILLISECONDS);
 		if (!event) {
 			log_device(device, "a control transfer timed out");
 			return std::nullopt;
@@ -473,6 +478,144 @@ bool start_keyboard(UsbDevice &device, const Found &found, std::vector<Found> ot
 	return true;
 }
 
+// A disk's two endpoints, for storage.cpp (bulk.h)
+class XhciBulk final : public BulkDevice {
+public:
+	XhciBulk(UsbDevice &device, const std::uint8_t out, const std::uint8_t in, const std::uint32_t max_packet)
+		: device_{device}, out_{out}, in_{in}, max_packet_{max_packet}
+	{
+	}
+
+	Moved send(const std::uint32_t physical, const std::uint32_t bytes, const std::uint32_t milliseconds) override
+	{
+		return move(out_, device_.bulk_rings[0], physical, bytes, milliseconds);
+	}
+
+	Moved receive(const std::uint32_t physical, const std::uint32_t bytes, const std::uint32_t milliseconds) override
+	{
+		return move(in_, device_.bulk_rings[1], physical, bytes, milliseconds);
+	}
+
+	bool recover() override
+	{
+		const bool is_out_ready = make_ready(out_, device_.bulk_rings[0]);
+		return make_ready(in_, device_.bulk_rings[1]) && is_out_ready;
+	}
+
+	bool request(const std::uint8_t type, const std::uint8_t request, const std::uint16_t value, const std::uint16_t index) override
+	{
+		return detail::request(device_, type, request, value, index);
+	}
+
+	std::optional<std::uint8_t> ask_byte(const std::uint8_t type, const std::uint8_t request, const std::uint16_t value,
+		const std::uint16_t index) override
+	{
+		if (control(device_, standard::Setup{type, request, value, index, 1}).value_or(0) != 1) {
+			return std::nullopt;
+		}
+		return *reinterpret_cast<const volatile std::uint8_t *>(device_.buffer);
+	}
+
+private:
+	// One transfer: a TRB per page at most (one may not cross 64KB), an event
+	// for the last, or for one that stays short
+	Moved move(const std::uint8_t address, xhci::ProducerRing &ring, const std::uint32_t physical, const std::uint32_t bytes,
+		const std::uint32_t milliseconds)
+	{
+		constexpr std::uint32_t PAGE = 4096;
+		constexpr std::uint32_t MOST_PIECES = MOST_BYTES / PAGE + 1;
+		constexpr std::uint32_t MOST_PACKETS_LEFT = 31;	// what its field holds
+		std::uint32_t pieces[MOST_PIECES];	// where their TRBs went
+		std::uint32_t ends[MOST_PIECES];	// how many bytes up to and with each
+		const auto dci = xhci::dci_of(address);
+		xhci::Controller::Waiter waiter{*device_.controller, device_.slot, dci};
+		std::uint32_t count = 0;
+		for (std::uint32_t done = 0; done < bytes; ++count) {
+			const auto piece = std::min(bytes - done, PAGE - (physical + done) % PAGE);
+			const auto at = physical + done;
+			done += piece;
+			const auto packets_left = std::min((bytes - done + max_packet_ - 1) / max_packet_, MOST_PACKETS_LEFT);
+			pieces[count] = ring.push(xhci::Trb{at, 0, piece | packets_left << 17,
+				xhci::trb_type(xhci::TRB_NORMAL) | xhci::TRB_SHORT_PACKET
+					| (done < bytes ? xhci::TRB_CHAIN : xhci::TRB_COMPLETION)});
+			ends[count] = done;
+		}
+		device_.controller->ring_doorbell(device_.slot, dci);
+		for (;;) {
+			const auto event = waiter.next(milliseconds);
+			if (!event) {
+				return {Outcome::FAILED, 0};
+			}
+			const auto *const piece = std::find(pieces, pieces + count, event->parameter_low);
+			if (piece == pieces + count) {
+				continue;	// of the transfer before
+			}
+			const auto moved = ends[piece - pieces] - xhci::residual_of(event->status);
+			switch (xhci::completion_of(event->status)) {
+			case xhci::COMPLETION_SUCCESS:
+			case xhci::COMPLETION_SHORT_PACKET:
+				return {Outcome::DONE, moved};
+			case xhci::COMPLETION_STALL:
+				return {Outcome::STALLED, 0};
+			default:
+				return {Outcome::FAILED, 0};
+			}
+		}
+	}
+
+	// Whatever state it is in: running with nothing to do, halted, or with a
+	// transfer that doesn't end. The controller's side and the device's
+	bool make_ready(const std::uint8_t address, const xhci::ProducerRing &ring)
+	{
+		constexpr std::uint8_t ENDPOINT_HALT = 0;
+		constexpr std::uint8_t TO_ENDPOINT = 0x02;
+		auto &controller = *device_.controller;
+		const auto where = xhci::trb_endpoint(xhci::dci_of(address)) | xhci::trb_slot(device_.slot);
+		// one of the two applies; the other is refused, which is fine
+		controller.command(xhci::Trb{0, 0, 0, xhci::trb_type(xhci::TRB_STOP_ENDPOINT) | where});
+		controller.command(xhci::Trb{0, 0, 0, xhci::trb_type(xhci::TRB_RESET_ENDPOINT) | where});
+		const auto placed = controller.command(xhci::Trb{ring.dequeue_pointer(), 0, 0, xhci::trb_type(xhci::TRB_SET_DEQUEUE) | where});
+		return detail::request(device_, TO_ENDPOINT, standard::CLEAR_FEATURE, ENDPOINT_HALT, address)
+			&& placed.code == xhci::COMPLETION_SUCCESS;
+	}
+
+	UsbDevice &device_;
+	std::uint8_t out_;	// the endpoints' addresses
+	std::uint8_t in_;
+	std::uint32_t max_packet_;
+};
+
+// A disk's endpoints configured, and it handed to storage.cpp
+void start_disk(UsbDevice &device, const DiskInterface &found)
+{
+	if (!device.bulk_rings[0].start() || !device.bulk_rings[1].start()) {
+		log_device(device, "no DMA memory");
+		return;
+	}
+	const auto out = xhci::dci_of(found.out.address);
+	const auto in = xhci::dci_of(found.in.address);
+	const std::uint32_t max_packet = found.in.max_packet & 0x7FF;
+	constexpr std::uint32_t AVERAGE = 4096;
+	clear_input(device);
+	input_entry(device, 0)[1] = 1u << 0 | 1u << out | 1u << in;
+	memcpy(const_cast<std::uint32_t *>(input_entry(device, 1)), reinterpret_cast<const void *>(device.output), 16);
+	auto *slot = input_entry(device, 1);
+	slot[0] = (slot[0] & ~(0x1Fu << 27)) | std::max(out, in) << 27;
+	slot[3] = 0;
+	fill_endpoint(device, out, xhci::ENDPOINT_BULK_OUT, found.out.max_packet & 0x7FF, 0, device.bulk_rings[0].dequeue_pointer(), AVERAGE);
+	fill_endpoint(device, in, xhci::ENDPOINT_BULK_IN, max_packet, 0, device.bulk_rings[1].dequeue_pointer(), AVERAGE);
+	const auto configured = device.controller->command(xhci::Trb{device.input_physical, 0, 0,
+		xhci::trb_type(xhci::TRB_CONFIGURE_ENDPOINT) | xhci::trb_slot(device.slot)});
+	if (configured.code != xhci::COMPLETION_SUCCESS
+		|| !request(device, 0, standard::SET_CONFIGURATION, found.configuration, 0)) {
+		log_device(device, "a disk that can't be configured");
+		return;
+	}
+	if (storage::add(*new XhciBulk{device, found.out.address, found.in.address, max_packet}, found.number)) {
+		device.info.flags |= DISK;
+	}
+}
+
 void attach(xhci::Controller &controller, const Position &position, std::uint32_t speed);
 
 // Hub port requests (11.24.2): to the "other" recipient, wIndex the port
@@ -603,12 +746,11 @@ void remember(UsbDevice &device, const std::optional<Found> &found)
 	info.hub_port = static_cast<std::uint8_t>(device.position.hub_port);
 	info.depth = static_cast<std::uint8_t>(device.position.depth);
 	info.interfaces = found ? found->interfaces : 0;
-	const qos::SpinLock::Hold hold{attached_lock};
-	attached->push_back(&device);
+	list(info);
 }
 
 // The device at position: addressed, described, and driven if it is a
-// keyboard or a hub
+// keyboard, a disk or a hub
 void attach(xhci::Controller &controller, const Position &position, const std::uint32_t speed)
 {
 	auto *device = address(controller, position, speed);
@@ -631,8 +773,11 @@ void attach(xhci::Controller &controller, const Position &position, const std::u
 		return;
 	}
 	found = find_interrupt_in(*device, length, standard::CLASS_HID, standard::HID_SUBCLASS_BOOT, standard::HID_PROTOCOL_KEYBOARD);
+	const auto disk = found ? std::nullopt : DiskInterface::find({reinterpret_cast<const std::uint8_t *>(device->buffer), length});
 	remember(*device, found);
-	if (found) {
+	if (disk) {
+		start_disk(*device, *disk);
+	} else if (found) {
 		start_keyboard(*device, *found, find_others(*device, length, *found));
 	}
 }
@@ -643,9 +788,6 @@ namespace usb::devices {
 
 void attach_root_ports(xhci::Controller &controller)
 {
-	if (detail::attached == nullptr) {
-		detail::attached = new std::vector<detail::UsbDevice *>{};
-	}
 	for (std::uint32_t port = 1; port <= controller.ports(); ++port) {
 		const auto status = controller.port_status(port);
 		if ((status & xhci::PORT_CONNECTED) == 0) {
@@ -666,6 +808,15 @@ void attach_root_ports(xhci::Controller &controller)
 	controller.take_port_changes();	// those of the resets above
 }
 
+void list(const Device &device)
+{
+	const qos::SpinLock::Hold hold{detail::attached_lock};
+	if (detail::attached == nullptr) {
+		detail::attached = new std::vector<const Device *>{};
+	}
+	detail::attached->push_back(&device);
+}
+
 std::uint32_t count()
 {
 	const qos::SpinLock::Hold hold{detail::attached_lock};
@@ -678,7 +829,7 @@ bool describe(const std::uint32_t index, Device &out)
 	if (detail::attached == nullptr || index >= detail::attached->size()) {
 		return false;
 	}
-	out = (*detail::attached)[index]->info;
+	out = *(*detail::attached)[index];
 	return true;
 }
 

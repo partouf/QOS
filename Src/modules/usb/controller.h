@@ -8,6 +8,7 @@
 
 #include "rings.h"
 
+#include "qos/spinlock.h"
 #include "qos/modules/pci.h"
 
 #include <cstdint>
@@ -18,7 +19,7 @@ namespace usb::xhci {
 class Controller {
 public:
 	// Called for every transfer event that nobody waits for (an interrupt
-	// endpoint's TD done)
+	// endpoint's TD done); the events' lock is held: not for long
 	using TransferHandler = void (*)(Controller &controller, const Trb &event);
 
 	// Take the controller (pci::device index, its Device) from the BIOS,
@@ -53,22 +54,43 @@ public:
 	// Tell the controller that the endpoint dci of slot has new TRBs
 	void ring_doorbell(std::uint32_t slot, std::uint32_t dci);
 
-	// Wait (up to milliseconds) for a transfer event of slot's endpoint
-	// dci; events for others are handled meanwhile
-	std::optional<Trb> wait_for_transfer(std::uint32_t slot, std::uint32_t dci, std::uint32_t milliseconds);
+	// Keeps the events of one kind for whoever waits for them, from before
+	// what causes them is started: the processor that takes them in
+	// (poll) may be another one
+	class Waiter {
+	public:
+		// The transfer events of slot's endpoint dci
+		Waiter(Controller &controller, std::uint32_t slot, std::uint32_t dci);
+		~Waiter();
+		Waiter(const Waiter &) = delete;
+		Waiter &operator=(const Waiter &) = delete;
 
-	// Handle every event waiting (the timer tick)
+		// The next, waited for at most milliseconds (resting, if the wait
+		// gets long)
+		std::optional<Trb> next(std::uint32_t milliseconds);
+
+	private:
+		friend class Controller;
+		explicit Waiter(Controller &controller);	// of the command whose TRB is pointer_
+		bool wants(const Trb &event) const;
+		void add(const Trb &event);
+
+		static constexpr std::uint32_t MOST = 8;	// more aren't kept
+		Controller &controller_;
+		std::uint32_t type_;
+		std::uint32_t slot_ = 0;
+		std::uint32_t dci_ = 0;
+		std::uint32_t pointer_ = 0;
+		std::uint32_t count_ = 0;
+		Trb events_kept_[MOST];
+		Waiter *next_waiter_ = nullptr;
+	};
+
+	// Handle every event waiting (the timer tick, and who waits). Any
+	// processor
 	void poll();
 
 private:
-	struct Awaited {
-		std::uint32_t type;
-		std::uint32_t slot;	// transfers
-		std::uint32_t dci;
-		std::uint32_t pointer;	// commands: the command's TRB
-	};
-	std::optional<Trb> wait_for(const Awaited &awaited, std::uint32_t milliseconds);
-	bool is_awaited(const Trb &event, const Awaited &awaited) const;
 	void dispatch(const Trb &event);
 	void acknowledge_events();
 
@@ -87,8 +109,10 @@ private:
 	std::uintptr_t runtime_ = 0;
 	std::uintptr_t doorbells_ = 0;
 	volatile std::uint64_t *device_contexts_ = nullptr;	// DCBAA
+	qos::SpinLock lock_;	// commands_, events_, waiters_, port_changes_
 	ProducerRing commands_;
 	EventRing events_;
+	Waiter *waiters_ = nullptr;
 	TransferHandler handler_ = nullptr;
 	std::uint32_t ports_ = 0;
 	std::uint32_t context_size_ = 32;

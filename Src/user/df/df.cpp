@@ -25,6 +25,7 @@ std::string_view kind_name(const fs::VolumeKind kind)
 	case fs::VolumeKind::MEMORY: return "memory"sv;
 	case fs::VolumeKind::PROGRAM: return "program"sv;
 	case fs::VolumeKind::DEVICES: return "devices"sv;
+	case fs::VolumeKind::EMPTY: return "empty"sv;
 	}
 	return "?"sv;
 }

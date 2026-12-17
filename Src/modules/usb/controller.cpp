@@ -281,6 +281,7 @@ bool Controller::reset_port(const std::uint32_t port)
 
 std::uint32_t Controller::take_port_changes()
 {
+	const qos::SpinLock::Hold hold{lock_};
 	const auto changes = port_changes_;
 	port_changes_ = 0;
 	return changes;
@@ -288,9 +289,13 @@ std::uint32_t Controller::take_port_changes()
 
 Controller::Completion Controller::command(const Trb &trb)
 {
-	const auto pointer = commands_.push(trb);
-	detail::write32(doorbells_, 0);
-	const auto event = wait_for(Awaited{TRB_COMMAND_COMPLETION, 0, 0, pointer}, detail::COMMAND_MILLISECONDS);
+	Waiter waiter{*this};
+	{
+		const qos::SpinLock::Hold hold{lock_};
+		waiter.pointer_ = commands_.push(trb);
+		detail::write32(doorbells_, 0);
+	}
+	const auto event = waiter.next(detail::COMMAND_MILLISECONDS);
 	if (!event) {
 		detail::log(number_, "a command didn't complete");
 		return Completion{0, 0};
@@ -308,45 +313,84 @@ void Controller::ring_doorbell(const std::uint32_t slot, const std::uint32_t dci
 	detail::write32(doorbells_ + slot * 4, dci);
 }
 
-std::optional<Trb> Controller::wait_for_transfer(const std::uint32_t slot, const std::uint32_t dci,
-	const std::uint32_t milliseconds)
+Controller::Waiter::Waiter(Controller &controller, const std::uint32_t slot, const std::uint32_t dci)
+	: controller_{controller}, type_{TRB_TRANSFER_EVENT}, slot_{slot}, dci_{dci}
 {
-	return wait_for(Awaited{TRB_TRANSFER_EVENT, slot, dci, 0}, milliseconds);
+	const qos::SpinLock::Hold hold{controller_.lock_};
+	next_waiter_ = controller_.waiters_;
+	controller_.waiters_ = this;
 }
 
-bool Controller::is_awaited(const Trb &event, const Awaited &awaited) const
+Controller::Waiter::Waiter(Controller &controller) : controller_{controller}, type_{TRB_COMMAND_COMPLETION}
 {
-	if (type_of(event.control) != awaited.type) {
+	const qos::SpinLock::Hold hold{controller_.lock_};
+	next_waiter_ = controller_.waiters_;
+	controller_.waiters_ = this;
+}
+
+Controller::Waiter::~Waiter()
+{
+	const qos::SpinLock::Hold hold{controller_.lock_};
+	auto **at = &controller_.waiters_;
+	while (*at != this) {
+		at = &(*at)->next_waiter_;
+	}
+	*at = next_waiter_;
+}
+
+bool Controller::Waiter::wants(const Trb &event) const
+{
+	if (type_of(event.control) != type_) {
 		return false;
 	}
-	if (awaited.type == TRB_COMMAND_COMPLETION) {
-		return event.parameter_low == awaited.pointer;
-	}
-	return slot_of(event.control) == awaited.slot && endpoint_of(event.control) == awaited.dci;
+	return type_ == TRB_COMMAND_COMPLETION ? event.parameter_low == pointer_
+		: slot_of(event.control) == slot_ && endpoint_of(event.control) == dci_;
 }
 
-std::optional<Trb> Controller::wait_for(const Awaited &awaited, const std::uint32_t milliseconds)
+void Controller::Waiter::add(const Trb &event)
 {
+	if (count_ < MOST) {
+		events_kept_[count_++] = event;
+	}
+}
+
+std::optional<Trb> Controller::Waiter::next(const std::uint32_t milliseconds)
+{
+	constexpr std::uint32_t LOOKS_WITHOUT_REST = 20;
+	constexpr std::uint32_t REST = 100;	// microseconds
 	const auto start = uptime::milliseconds();
-	for (;;) {
-		Trb event;
-		while (events_.next(event)) {
-			if (is_awaited(event, awaited)) {
-				acknowledge_events();
+	for (std::uint32_t looks = 0;; ++looks) {
+		controller_.poll();
+		{
+			const qos::SpinLock::Hold hold{controller_.lock_};
+			if (count_ != 0) {
+				const auto event = events_kept_[0];
+				for (std::uint32_t i = 1; i < count_; ++i) {
+					events_kept_[i - 1] = events_kept_[i];
+				}
+				--count_;
 				return event;
 			}
-			dispatch(event);
 		}
-		acknowledge_events();
 		if (detail::has_passed(start, milliseconds)) {
 			return std::nullopt;
 		}
-		asm volatile("pause");
+		if (looks < LOOKS_WITHOUT_REST) {
+			asm volatile("pause");
+		} else {
+			uptime::nap(REST);
+		}
 	}
 }
 
 void Controller::dispatch(const Trb &event)
 {
+	for (auto *waiter = waiters_; waiter != nullptr; waiter = waiter->next_waiter_) {
+		if (waiter->wants(event)) {
+			waiter->add(event);
+			return;
+		}
+	}
 	switch (type_of(event.control)) {
 	case TRB_TRANSFER_EVENT:
 		if (handler_ != nullptr) {
@@ -372,6 +416,7 @@ void Controller::acknowledge_events()
 
 void Controller::poll()
 {
+	const qos::SpinLock::Hold hold{lock_};
 	Trb event;
 	bool any = false;
 	while (events_.next(event)) {

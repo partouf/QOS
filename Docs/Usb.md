@@ -12,7 +12,7 @@ software repeat, polled from the boot processor's timer tick
 on the E-350 (2026-12-09): the G19's hub (05e3:0607, high speed, root
 port 4) and its keyboard (046d:c228, low speed, hub port 1, through the
 hub's TT) enumerate, typing works. Not yet: hot-plug (port changes are only logged), USB 3
-hubs, OHCI/EHCI, MSI, bulk transfers (the LCD).
+hubs, OHCI, MSI, the LCD.
 
 **Special keys** (volume, play, ...): not in the boot keyboard's reports, so
 from the HID interfaces next to it, at most three. Their reports have no fixed
@@ -22,6 +22,34 @@ page are (`report_descriptor.cpp`, pure, host test `report_descriptor`), and
 module `hotkeys` (`Modules.md`). An interface without such keys isn't listened
 to. Works with the G19's interface 1 on the E-350 (volume, mute, play/pause,
 next, previous; stop is `0xB7`). Its G-keys are on c229 (part 2), not here.
+
+**Disks**: sticks and card readers, read only (`storage.cpp`: the mass
+storage class's bulk-only transport with SCSI commands; there is no command
+that writes). Their files are at `/usb`, a card reader's (by what it calls
+itself) at `/card`, a second one's at `/usb2` (`fs::add_disk`, `FsLayers.md`).
+Cards come and go: whoever uses the place has the device asked, at most once a
+second, so nothing runs for it, and a card swapped in between is noticed by
+the device's answer to the next command. `storage.cpp` knows no controller,
+only `BulkDevice` (`bulk.h`), which xHCI (`devices.cpp`) and EHCI have.
+
+**EHCI** (`ehci.cpp`, `ehci_device.cpp`): the E-350's card reader, a Realtek
+`0bda:0138`, is on the chipset's `00:13.2`, port 2. Only what that needs: control
+and bulk transfers, with nobody told when they are done (looked at), devices of
+high speed on the controller's own ports. No interrupt endpoints, so no
+keyboards, and no hubs; slower devices are left to the companion controllers.
+Each controller is taken from the BIOS.
+
+On the xHCI side the events are now taken in by whoever waits, on any
+processor, as well as by the timer tick: each waiter keeps its own
+(`Controller::Waiter`).
+
+Tested in QEMU (`qemu-xhci`, `usb-ehci`, `ich9-usb-ehci1` with `usb-storage`: 30MB
+read back the same, three readers at once, taken out while reading, FAT16,
+FAT32, no volume), and on the E-350 with a camera's card of 16GB: 32MB in 4.1 s
+with `hashsum`, 1.2 s of it CPU time, so some 8MB/s; the card
+taken out and put back. Not yet: writing, disks
+plugged in after the boot (cards are fine), sectors of 4096 bytes, USB 3's faster
+protocol (UAS), exFAT.
 
 ## How the keyboard worked before the module `usb`
 

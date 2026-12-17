@@ -148,6 +148,7 @@ enum class VolumeKind : std::uint32_t {
 	MEMORY = 3,	// the memory layer (tmp): the caller's room
 	PROGRAM = 4,	// the program layer (proc): nothing stored
 	DEVICES = 5,	// the device layer (dev): nothing stored
+	EMPTY = 6,	// a removable disk (add_disk) with no volume in it
 };
 
 struct Space {
@@ -324,6 +325,30 @@ bool unmount(std::string_view point);
 // most MOST_DEVICES. Modules only.
 constexpr std::uint32_t MOST_DEVICES = 8;
 [[nodiscard]] bool add_device(std::string_view name, std::uintptr_t write);
+
+// fs::add_disk(disk) -> whether the files of a disk whose medium comes and
+// goes (a card reader, a USB stick) are at "/NAME" for every program from now
+// on: of the first FAT volume on what is in it, read only; an empty directory
+// while nothing is. For good. Its functions are in ring 0, called on any
+// processor by one caller at a time, and may rest (uptime::nap). Modules only.
+struct DiskState {
+	std::uint32_t medium;	// another number for each one put in, never 0
+	std::uint32_t sectors;	// of 512 bytes
+};
+struct RemovableDisk {
+	char name[16];		// ends with '\0'
+	std::uintptr_t argument;	// for both:
+	// Whether something is in it now, and what. Called at every use
+	bool (*look)(std::uintptr_t argument, DiskState &state);
+	// count sectors from lba on of that medium; false if it is gone
+	bool (*read)(std::uintptr_t argument, std::uint32_t medium, std::uint32_t lba, std::uint32_t count, void *buffer);
+};
+[[nodiscard]] bool add_disk(std::span<const char> disk);
+
+[[nodiscard]] inline bool add_disk(const RemovableDisk &disk)
+{
+	return fs::add_disk(std::span<const char>{reinterpret_cast<const char *>(&disk), sizeof(disk)});
+}
 
 // fs::target(path, out) -> the length of the target of the link at path
 // (the path it names: "/bin/ls"), which is copied into out (only

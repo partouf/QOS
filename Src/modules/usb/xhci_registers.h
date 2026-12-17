@@ -100,6 +100,7 @@ constexpr std::uint32_t TRB_ADDRESS_DEVICE = 11;
 constexpr std::uint32_t TRB_CONFIGURE_ENDPOINT = 12;
 constexpr std::uint32_t TRB_EVALUATE_CONTEXT = 13;
 constexpr std::uint32_t TRB_RESET_ENDPOINT = 14;
+constexpr std::uint32_t TRB_STOP_ENDPOINT = 15;
 constexpr std::uint32_t TRB_SET_DEQUEUE = 16;
 constexpr std::uint32_t TRB_TRANSFER_EVENT = 32;
 constexpr std::uint32_t TRB_COMMAND_COMPLETION = 33;

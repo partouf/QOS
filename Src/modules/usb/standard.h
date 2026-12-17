@@ -97,7 +97,10 @@ constexpr std::uint8_t TRANSFER_BULK = 2;
 
 // Classes
 constexpr std::uint8_t CLASS_HID = 3;
+constexpr std::uint8_t CLASS_STORAGE = 8;
 constexpr std::uint8_t CLASS_HUB = 9;
+constexpr std::uint8_t STORAGE_SUBCLASS_SCSI = 6;
+constexpr std::uint8_t STORAGE_PROTOCOL_BULK_ONLY = 0x50;
 constexpr std::uint8_t HID_SUBCLASS_BOOT = 1;
 constexpr std::uint8_t HID_PROTOCOL_KEYBOARD = 1;
 

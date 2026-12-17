@@ -133,6 +133,7 @@ std::uint32_t File::read_in(const std::span<char> data)
 	}
 	const auto count = fs::read(std::string_view{path_, path_length_}, offset_, data);
 	if (count == fs::NO_SIZE) {
+		note_failure();
 		return 0;
 	}
 	offset_ += count;

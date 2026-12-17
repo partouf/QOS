@@ -76,7 +76,7 @@ Inside `Src/modules/fs/`:
 
 The exports stay as they are (paths, offsets, buffers: the export ABI); added
 are `mount`, `unmount`, `mount_point`, `target`, and for modules only
-`inherit`, `add_device`, `connect` and `disconnect`.
+`inherit`, `add_device`, `add_disk`, `connect` and `disconnect`.
 
 ## Layers
 
@@ -93,6 +93,20 @@ same files for every program, kept on the disk. A file is executable when
 QOS marked it so (`fs::set_flags`: the alias's extension starts with
 `QX`, intentionally off-spec, `Docs/Fat32.md`), and files with the
 attribute `SYSTEM` are modules (`fs::MODULE`).
+
+### Removable disks, mounted for every program (`card`, `usb`)
+
+`removable_layer.cpp`: a module gives a disk whose medium comes and goes
+(`fs::add_disk`: a name, whether something is in it and what, and a function
+that reads sectors; the module `usb`, `Usb.md`). At every use of the place the
+disk is asked; another medium than before is opened then: the first FAT volume on
+its partitions (`ata`'s reader of partition tables, built into `fs` too) or the
+whole disk. Without one the place is an empty directory. Read only: what would
+change something is refused. One program at a time uses a disk, the others rest
+meanwhile (`uptime::nap`), as it does one thing at a time anyway. Small reads take
+16KB at once and keep the last four of those. A file that can't be read to its end
+(the card is gone) gives an error, not a shorter file: `cat` says so and ends
+with 1.
 
 ### Memory (`Layer::MEMORY`, milestone 1)
 
