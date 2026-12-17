@@ -80,7 +80,8 @@ There are two pictures: the GPU draws in the one that isn't shown, `flip`
 shows it from the next frame on. `screen_on`, `fill`, `copy`, `put` (pixels
 from the processor, for text), `flip` and `screen_off` are for trying this out
 through `probed`: groups 0 to 2 only. `text_on` has the terminals drawn in a
-picture (`Graphics.md`). While pictures are on, nothing that is printed shows,
+picture (`Graphics.md`), and gives `channels` the other one to draw whole
+pictures of programs in, with the same flip (`LinuxGraphics.md`). While pictures are on, nothing that is printed shows,
 an exception's line neither.
 
 Measured with a script in `probed` (2026-12-16): 42,600 fills of one pixel, 666

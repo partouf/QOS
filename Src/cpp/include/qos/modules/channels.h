@@ -161,7 +161,10 @@ struct Picture {
 	std::uint32_t width;
 	std::uint32_t height;
 	std::uint32_t pitch;	// bytes from one row to the next
-	std::uintptr_t leave;	// a `void function()` that brings the VGA text back on the screen, called when QKernel halts: from anywhere, without a lock
+	std::uintptr_t hidden;	// a second one of the same size and pitch, not on the screen; 0: there is none, nor the two functions below
+	void (*flip)();		// the hidden one is shown from the card's next frame on, and the other is the hidden one; doesn't wait, takes no lock
+	bool (*is_flipping)();	// that frame hasn't begun, so what is now the hidden one is still on the screen; takes no lock
+	void (*leave)();	// brings the VGA text back on the screen, called when QKernel halts: from anywhere, without a lock
 };
 
 // channels::use_picture(picture) -> whether the terminals are drawn in it
@@ -192,6 +195,18 @@ struct PictureSize {
 // only.
 void cover(Terminal terminal, bool is_covered);
 [[nodiscard]] bool draw_rows(Terminal terminal, std::uint32_t row, std::uint32_t rows, std::uintptr_t pixels, std::uint32_t pitch);
+
+// Whole pictures, never half of one and half of the next on the screen:
+// channels::draw_hidden(...): draw_rows, into the hidden picture; false
+// also if there is none (has_hidden). channels::flip(terminal) -> whether
+// that one is shown now, from the card's next frame on (the same
+// conditions). channels::is_flipping(): that frame hasn't begun: don't draw
+// in the hidden one yet. Modules only.
+[[nodiscard]] bool has_hidden();
+[[nodiscard]] bool draw_hidden(Terminal terminal, std::uint32_t row, std::uint32_t rows, std::uintptr_t pixels,
+	std::uint32_t pitch);
+[[nodiscard]] bool flip(Terminal terminal);
+[[nodiscard]] bool is_flipping();
 
 // channels::leave_picture(): the VGA text screen, if a picture is shown, for
 // the last line of a QKernel that halts. QKernel only.

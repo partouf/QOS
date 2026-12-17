@@ -214,6 +214,27 @@ bool channels::draw_rows(const Terminal terminal, const std::uint32_t row, const
 	return screen::draw_rows(detail::index_of(terminal), row, rows, reinterpret_cast<const std::uint8_t *>(pixels), pitch);
 }
 
+bool channels::has_hidden()
+{
+	return screen::has_hidden();
+}
+
+bool channels::draw_hidden(const Terminal terminal, const std::uint32_t row, const std::uint32_t rows,
+	const std::uintptr_t pixels, const std::uint32_t pitch)
+{
+	return screen::draw_hidden(detail::index_of(terminal), row, rows, reinterpret_cast<const std::uint8_t *>(pixels), pitch);
+}
+
+bool channels::flip(const Terminal terminal)
+{
+	return screen::flip(detail::index_of(terminal));
+}
+
+bool channels::is_flipping()
+{
+	return screen::is_flipping();
+}
+
 void channels::leave_picture()
 {
 	canvas::leave_picture();
@@ -270,6 +291,10 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<channels::picture_size>("picture_size", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::cover>("cover", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::draw_rows>("draw_rows", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<channels::has_hidden>("has_hidden", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<channels::draw_hidden>("draw_hidden", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<channels::flip>("flip", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<channels::is_flipping>("is_flipping", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::leave_picture>("leave_picture", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::console_write>("console_write", qos::module_api::MODULES_ONLY),
 };

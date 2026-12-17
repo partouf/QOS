@@ -8,6 +8,8 @@
 #include "qos/modules/programs.h"
 #include "qos/modules/uptime.h"
 
+#include <x86gprintrin.h>	// __rdtsc
+
 #include <algorithm>
 #include <cstdint>
 #include <new>
@@ -19,6 +21,12 @@ constexpr std::uint32_t MOST = 4;	// 1280x768 takes 3.75MB of the kernel's 32MB 
 constexpr std::uint32_t PIXEL = sizeof(std::uint32_t);
 constexpr std::uint32_t AT_ONCE = 256 * 1024;	// bytes of one write: interrupts are off meanwhile
 
+// Rows [first, end) of a picture; none: first at or past end
+struct Rows {
+	std::uint32_t first;
+	std::uint32_t end;
+};
+
 // No member initialisers: zero, in .bss
 struct Picture {
 	std::uint32_t program;		// programs::NONE: a free place
@@ -28,11 +36,15 @@ struct Picture {
 	std::uint32_t height;
 	std::uint32_t first_changed;	// rows not on the screen yet: [first_changed, end_changed)
 	std::uint32_t end_changed;
+	Rows hidden_lacks;		// rows the card's hidden picture has an older version of
+	bool is_drawn;			// on its way to the screen now
 	bool was_shown;
 	bool says_when;			// the program calls show()
 };
 
 Picture pictures[MOST];
+Timings timings;
+constinit bool is_vsync_on = true;	// only atomically
 constinit qos::SpinLock lock;	// all but the pixels themselves
 
 // lock held
@@ -75,7 +87,7 @@ bool make(const std::uint32_t program)
 			return picture.program != programs::NONE && picture.terminal == terminal;
 		});
 		if (free != std::end(pictures) && !is_taken) {
-			*free = Picture{program, terminal, pixels, size.width, size.height, 0, size.height, false, false};
+			*free = Picture{program, terminal, pixels, size.width, size.height, 0, size.height, Rows{0, size.height}, false, false, false};
 			channels::cover(terminal, true);
 			return true;
 		}
@@ -94,38 +106,125 @@ char *take_away(Picture &picture)
 	return pixels;
 }
 
-// What changed in picture onto the screen, a strip at a time; is_whole: the
-// program says that it is a whole picture
-void bring(Picture &picture, const bool is_whole)
+Rows both(const Rows one, const Rows other)
+{
+	return {std::min(one.first, other.first), std::max(one.end, other.end)};
+}
+
+using DrawRows = bool (*)(channels::Terminal, std::uint32_t, std::uint32_t, std::uintptr_t, std::uint32_t);
+
+// rows of picture drawn with draw, a strip at a time (interrupts are off for
+// each); false if another terminal is on the screen now
+bool draw(const Picture &picture, const Rows rows, const DrawRows draw_rows)
 {
 	constexpr std::uint32_t STRIP = 16;
+	const auto pitch = picture.width * PIXEL;
+	for (auto row = rows.first; row < rows.end; row += STRIP) {
+		if (!draw_rows(picture.terminal, row, std::min(STRIP, rows.end - row),
+				reinterpret_cast<std::uintptr_t>(picture.pixels + row * pitch), pitch)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+// Lock held: what changed, which then counts as being on the screen
+Rows take_changed(Picture &picture)
+{
+	if (!picture.was_shown) {	// something else was there
+		picture.first_changed = 0;
+		picture.end_changed = picture.height;
+	}
+	picture.was_shown = true;
+	const Rows changed{picture.first_changed, picture.end_changed};
+	picture.first_changed = picture.height;
+	picture.end_changed = 0;
+	return changed;
+}
+
+// What changed in picture straight onto the screen, as it is now. Not of a
+// program that says when, except when its terminal is back on the screen.
+void bring(Picture &picture)
+{
+	Rows rows;
 	const bool is_shown = channels::shown() == picture.terminal;
-	std::uint32_t row;
-	std::uint32_t end;
-	const std::uint32_t pitch = picture.width * PIXEL;
 	{
 		const qos::SpinLock::Hold hold{lock};
-		if (is_shown && !picture.was_shown) {	// something else was there
-			picture.first_changed = 0;
-			picture.end_changed = picture.height;
-		} else if (picture.says_when && !is_whole) {
-			return;
+		if (picture.is_drawn) {
+			return;	// by show(): at the next tick
 		}
-		picture.was_shown = is_shown;
 		if (!is_shown) {
+			picture.was_shown = false;
 			return;
 		}
-		row = picture.first_changed;
-		end = picture.end_changed;
-		picture.first_changed = picture.height;
-		picture.end_changed = 0;
+		if (picture.was_shown && picture.says_when) {
+			return;
+		}
+		rows = take_changed(picture);
+		picture.hidden_lacks = both(picture.hidden_lacks, rows);
+		picture.is_drawn = true;
 	}
-	for (; row < end; row += STRIP) {
-		if (!channels::draw_rows(picture.terminal, row, std::min(STRIP, end - row),
-				reinterpret_cast<std::uintptr_t>(picture.pixels + row * pitch), pitch)) {
-			picture.was_shown = false;	// another terminal now: all of it when this one is back
-			return;
+	const bool is_done = draw(picture, rows, channels::draw_rows);
+	const qos::SpinLock::Hold hold{lock};
+	picture.was_shown = is_done;
+	picture.is_drawn = false;
+}
+
+// For the one that is drawn or shown now to be done; whether it was needed.
+// No lock held
+bool wait_for_turn(const Picture &picture)
+{
+	constexpr std::uint32_t MOST_MILLISECONDS = 100;	// a frame is 20: something is wrong
+	constexpr std::uint32_t REST = 500;			// microseconds
+	const auto start = uptime::milliseconds();
+	bool has_waited = false;
+	while ((__atomic_load_n(&picture.is_drawn, __ATOMIC_ACQUIRE) || channels::is_flipping())
+		&& uptime::milliseconds() - start < MOST_MILLISECONDS) {
+		has_waited = true;
+		uptime::nap(REST);
+	}
+	return has_waited;
+}
+
+// picture, whole as it is now, onto the screen: in the hidden picture, which
+// then is the one shown, or, without one, straight
+void bring_whole(Picture &picture)
+{
+	if (channels::shown() != picture.terminal) {
+		const qos::SpinLock::Hold hold{lock};
+		picture.was_shown = false;
+		return;
+	}
+	const auto before = __rdtsc();
+	const bool has_waited = wait_for_turn(picture);
+	const bool flips = vsync() && channels::has_hidden();
+	Rows rows;
+	{
+		const qos::SpinLock::Hold hold{lock};
+		if (picture.is_drawn) {
+			return;	// still: what changed stays noted
 		}
+		const auto changed = take_changed(picture);
+		const auto hidden_lacks = both(picture.hidden_lacks, changed);
+		rows = flips ? hidden_lacks : changed;
+		picture.hidden_lacks = flips ? changed : hidden_lacks;	// after a flip that is the one shown until now
+		picture.is_drawn = true;
+	}
+	const auto start = __rdtsc();
+	const bool is_done = flips
+		? draw(picture, rows, channels::draw_hidden) && channels::flip(picture.terminal)
+		: draw(picture, rows, channels::draw_rows);
+	const auto end = __rdtsc();
+	const qos::SpinLock::Hold hold{lock};
+	picture.was_shown = is_done;
+	picture.is_drawn = false;
+	++timings.shown;
+	timings.last_rows = rows.first < rows.end ? rows.end - rows.first : 0;
+	timings.last_copy = static_cast<std::uint32_t>(end - start);
+	timings.longest_copy = std::max(timings.longest_copy, timings.last_copy);
+	if (has_waited) {
+		++timings.waited;
+		timings.longest_wait = std::max(timings.longest_wait, static_cast<std::uint32_t>(start - before));
 	}
 }
 
@@ -137,7 +236,7 @@ void show_all(std::uintptr_t)
 			continue;
 		}
 		if (programs::family(picture.program) != programs::NONE) {
-			bring(picture, false);
+			bring(picture);
 			continue;
 		}
 		char *pixels;
@@ -169,7 +268,23 @@ void show()
 		}
 		picture->says_when = true;
 	}
-	detail::bring(*picture, true);
+	detail::bring_whole(*picture);
+}
+
+void set_vsync(const bool is_on)
+{
+	__atomic_store_n(&detail::is_vsync_on, is_on, __ATOMIC_RELEASE);
+}
+
+bool vsync()
+{
+	return __atomic_load_n(&detail::is_vsync_on, __ATOMIC_ACQUIRE);
+}
+
+Timings timings()
+{
+	const qos::SpinLock::Hold hold{detail::lock};
+	return detail::timings;
 }
 
 std::uint32_t write(const std::uint32_t offset, const std::span<const char> pixels)

@@ -32,6 +32,26 @@ void display::show()
 	pictures::show();
 }
 
+void display::set_vsync(const bool is_on)
+{
+	pictures::set_vsync(is_on);
+}
+
+bool display::vsync()
+{
+	return pictures::vsync();
+}
+
+bool display::timings(const std::span<char> out)
+{
+	if (out.size() != sizeof(Timings)) {
+		return false;
+	}
+	const auto timings = pictures::timings();
+	memcpy(out.data(), &timings, sizeof(timings));
+	return true;
+}
+
 namespace display::detail {
 
 std::uint32_t write_device(const std::uint32_t offset, const char *data, const std::uint32_t size)
@@ -49,6 +69,9 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<static_cast<bool (*)(std::span<char>)>(display::info)>("info"),
 	qos::module_api::export_function<display::write>("write"),
 	qos::module_api::export_function<display::show>("show"),
+	qos::module_api::export_function<static_cast<bool (*)(std::span<char>)>(display::timings)>("timings"),
+	qos::module_api::export_function<display::set_vsync>("set_vsync"),
+	qos::module_api::export_function<display::vsync>("vsync"),
 };
 
 } // namespace display::detail

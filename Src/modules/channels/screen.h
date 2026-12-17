@@ -35,9 +35,13 @@ void take(std::uint32_t cursor);
 bool use_picture(const Picture &picture);
 void use_text();
 
-// channels::cover, draw_rows, picture_size
+// channels::cover, draw_rows, the hidden picture, picture_size
 void cover(std::uint32_t index, bool is_covered);
 bool draw_rows(std::uint32_t index, std::uint32_t row, std::uint32_t rows, const std::uint8_t *pixels, std::uint32_t pitch);
+bool has_hidden();
+bool draw_hidden(std::uint32_t index, std::uint32_t row, std::uint32_t rows, const std::uint8_t *pixels, std::uint32_t pitch);
+bool flip(std::uint32_t index);
+bool is_flipping();
 bool picture_size(PictureSize &size);
 
 // What fits on it

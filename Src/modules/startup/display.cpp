@@ -1,6 +1,7 @@
 #include "display.h"
 
 #include "qos/modules/bochsvga.h"
+#include "qos/modules/display.h"
 #include "qos/modules/fs.h"
 #include "qos/modules/hdaudio.h"
 #include "qos/modules/radeon.h"
@@ -19,6 +20,7 @@ constexpr std::string_view BLANKS = " \t\r";
 struct Settings {
 	bool is_picture = false;
 	bool is_sound_hdmi = false;
+	bool is_vsync_on = true;
 	std::uint32_t width = 1280;
 	std::uint32_t height = 768;
 };
@@ -55,6 +57,8 @@ Settings parsed(std::string_view text)
 			settings.is_picture = take_word(line) == "picture"sv;
 		} else if (name == "sound"sv) {
 			settings.is_sound_hdmi = take_word(line) == "hdmi"sv;
+		} else if (name == "vsync"sv) {
+			settings.is_vsync_on = take_word(line) != "off"sv;
 		} else if (name == "size"sv) {
 			take_number(line, settings.width);
 			take_number(line, settings.height);
@@ -89,6 +93,7 @@ void set_up()
 		return;
 	}
 	const auto settings = detail::parsed({text, count});
+	::display::set_vsync(settings.is_vsync_on);
 	if (settings.is_sound_hdmi) {
 		detail::use_hdmi_sound();
 	}

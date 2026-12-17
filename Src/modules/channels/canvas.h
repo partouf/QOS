@@ -25,6 +25,11 @@ void draw(std::uint32_t column, std::uint32_t row, std::uint16_t cell, bool has_
 
 // Rows of pixels, as wide as the picture, from from on, pitch bytes apart
 void draw_rows(std::uint32_t row, std::uint32_t count, const std::uint8_t *from, std::uint32_t pitch);
+// The same into the hidden picture (has_hidden), and that one shown
+void draw_hidden(std::uint32_t row, std::uint32_t count, const std::uint8_t *from, std::uint32_t pitch);
+bool has_hidden();
+void flip();
+bool is_flipping();
 PictureSize picture_size();	// only of a picture
 
 // Everything black (a picture's margins too)

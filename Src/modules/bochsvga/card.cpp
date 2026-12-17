@@ -33,6 +33,8 @@ std::uint32_t memory_address;	// physical; 0: no card
 std::uint32_t memory_size;
 std::uintptr_t mapped;		// all that was ever asked for: one size at a time
 std::uint32_t mapped_bytes;
+std::uint16_t first_rows[2];	// of the two pictures
+std::uint32_t shown;		// which
 
 void set(const Setting setting, const std::uint16_t value)
 {
@@ -114,20 +116,22 @@ Shown show(const std::uint32_t width, const std::uint32_t height)
 {
 	constexpr std::uint32_t MOST = 4096;	// so nothing below overflows
 	if (width == 0 || height == 0 || width > MOST || height > MOST || width % 8 != 0) {
-		return {0, 0};
+		return {0, 0, 0};
 	}
 	const auto pitch = width * detail::PIXEL;
 	const auto first_row = (detail::VGA_MEMORY + pitch - 1) / pitch;
-	const auto bytes = pitch * height;
-	if (first_row * pitch + bytes > detail::memory_size) {
-		return {0, 0};
+	const auto one = pitch * height;
+	if (first_row * pitch + one > detail::memory_size) {
+		return {0, 0, 0};
 	}
+	const bool has_two = first_row * pitch + 2 * one <= detail::memory_size;
+	const auto bytes = has_two ? 2 * one : one;
 	if (detail::mapped_bytes < first_row * pitch + bytes) {
 		detail::mapped_bytes = first_row * pitch + bytes;
 		detail::mapped = memory::map_combining(detail::memory_address, 0, detail::mapped_bytes);
 		if (detail::mapped == 0) {
 			detail::mapped_bytes = 0;
-			return {0, 0};
+			return {0, 0, 0};
 		}
 	}
 	detail::save();
@@ -139,9 +143,19 @@ Shown show(const std::uint32_t width, const std::uint32_t height)
 	detail::set(detail::FIRST_ROW, static_cast<std::uint16_t>(first_row));
 	if (detail::get(detail::WIDTH) != width || detail::get(detail::HEIGHT) != height) {
 		show_text();
-		return {0, 0};
+		return {0, 0, 0};
 	}
-	return {detail::mapped + first_row * pitch, pitch};
+	detail::first_rows[0] = static_cast<std::uint16_t>(first_row);
+	detail::first_rows[1] = static_cast<std::uint16_t>(first_row + height);
+	detail::shown = 0;
+	const auto pixels = detail::mapped + first_row * pitch;
+	return {pixels, has_two ? pixels + one : 0, pitch};
+}
+
+void flip()
+{
+	detail::shown = 1 - detail::shown;
+	detail::set(detail::FIRST_ROW, detail::first_rows[detail::shown]);
 }
 
 void show_text()

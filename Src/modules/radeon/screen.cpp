@@ -79,6 +79,22 @@ void show(const registers::Registers &registers, const std::uint32_t address, co
 	static_cast<void>(registers.read(display::PICTURE_ADDRESS));	// arrived
 }
 
+// For channels, which calls them under its own lock: without this one
+// (state stays as it is while the terminals are drawn in a picture)
+void flip_text()
+{
+	const auto &card = *state.card;
+	video_memory::flush(card);	// what was drawn has arrived before it is shown
+	state.shown = hidden();
+	const auto now = picture(card, state.shown);
+	show(card.registers, static_cast<std::uint32_t>(now), static_cast<std::uint32_t>(now >> 32));
+}
+
+bool is_flipping()
+{
+	return (state.card->registers.read(display::UPDATE) & display::UPDATE_PENDING) != 0;
+}
+
 // Until the address set last is the one shown; a frame is 20 ms at most
 void wait_until_shown(const registers::Registers &registers)
 {
@@ -169,7 +185,10 @@ Result text_on(const cards::Found &card)
 		.width = state.width,
 		.height = state.height,
 		.pitch = state.pitch * detail::PIXEL,
-		.leave = reinterpret_cast<std::uintptr_t>(&detail::leave),
+		.hidden = state.mapped + detail::hidden() * detail::PICTURE_BYTES,
+		.flip = &detail::flip_text,
+		.is_flipping = &detail::is_flipping,
+		.leave = &detail::leave,
 	});
 	return state.is_text ? Result::DONE : Result::BUSY;	// then the pictures stay on, empty: screen_off
 }

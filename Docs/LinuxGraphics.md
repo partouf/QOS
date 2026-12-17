@@ -17,11 +17,24 @@ program -> write /dev/fb0 -> fs (device "fb0") -> display -> channels -> the car
   in, `display::show` says that they are a whole picture: it is then brought
   to the screen by the program's own core. A program that never says so has
   its changes shown from the boot processor's loop, perhaps half a picture.
+- **No tearing**: `show` copies into the card's second, hidden picture and has
+  the card show that one from its next frame on (`channels::draw_hidden`,
+  `flip`; `radeon` and `bochsvga` have two). The program goes on at once; only
+  if the flip before hasn't happened yet it rests until then: no program is
+  shown faster than the screen's rate. `vsync off` in `etc/display.conf`, or
+  `display::set_vsync(false)` at any time, has every program's pictures copied
+  straight into the one on the screen: at once, but they tear. Rows that
+  changed in the picture before are copied too: the hidden one is one behind.
+  `display::timings` tells how long it takes: on the E-350 2.5 ms for the
+  whole 1280x768 (1,600 MB/s), of the 20 ms a frame lasts at its 50 Hz; in
+  385 pictures of a film one had to wait.
 - **`fs::add_device`**: a module adds a device to `/dev`; `fs` is loaded before
   all of them, so it can't call them by itself.
 - **`bin/linux`**: the two `ioctl`s, and `show` after each `write` to it.
-- **`mmap` of it** (way B) gives memory of the program's own, and nobody tells
-  when a picture is done. So `bin/linux` looks at the system calls
+- **`mmap` of it** (way B) gives memory of the program's own, as large as two
+  screens. mplayer draws in one half and says with `FBIOPAN_DISPLAY` that it
+  is done; from the first time on only that shows a picture. Other programs
+  don't tell when a picture is done. For them `bin/linux` looks at the system calls
   (`framebuffer::look`): what is in that memory goes to the screen when the
   program rests (`nanosleep`, `pselect6`) or asks for the screen's size
   (ffmpeg does before each picture), and at other calls if 50 ms went by. All

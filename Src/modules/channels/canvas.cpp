@@ -6,6 +6,7 @@
 #include "qos/memory.h"
 
 #include <cstdint>
+#include <utility>
 
 namespace channels::canvas::detail {
 
@@ -22,6 +23,16 @@ constexpr std::uint32_t COLOURS[] = {
 volatile std::uint32_t *pixels_of_row(const std::uint32_t y)
 {
 	return reinterpret_cast<volatile std::uint32_t *>(picture.pixels + y * picture.pitch);
+}
+
+// Rows of pixels into the picture that begins at to
+void copy_rows(const std::uintptr_t to, const std::uint32_t row, const std::uint32_t count, const std::uint8_t *from,
+	const std::uint32_t pitch)
+{
+	for (std::uint32_t i = 0; i < count && row + i < picture.height; ++i) {
+		memcpy(reinterpret_cast<void *>(to + (row + i) * picture.pitch), from + i * pitch,
+			picture.width * sizeof(std::uint32_t));
+	}
 }
 
 } // namespace channels::canvas::detail
@@ -79,10 +90,28 @@ void draw(const std::uint32_t column, const std::uint32_t row, const std::uint16
 
 void draw_rows(const std::uint32_t row, const std::uint32_t count, const std::uint8_t *from, const std::uint32_t pitch)
 {
-	for (std::uint32_t i = 0; i < count && row + i < detail::picture.height; ++i) {
-		memcpy(reinterpret_cast<void *>(detail::picture.pixels + (row + i) * detail::picture.pitch), from + i * pitch,
-			detail::picture.width * sizeof(std::uint32_t));
-	}
+	detail::copy_rows(detail::picture.pixels, row, count, from, pitch);
+}
+
+void draw_hidden(const std::uint32_t row, const std::uint32_t count, const std::uint8_t *from, const std::uint32_t pitch)
+{
+	detail::copy_rows(detail::picture.hidden, row, count, from, pitch);
+}
+
+bool has_hidden()
+{
+	return is_picture() && detail::picture.hidden != 0;
+}
+
+void flip()
+{
+	detail::picture.flip();
+	std::swap(detail::picture.pixels, detail::picture.hidden);
+}
+
+bool is_flipping()
+{
+	return has_hidden() && detail::picture.is_flipping();
 }
 
 PictureSize picture_size()
@@ -104,8 +133,8 @@ void clear()
 
 void leave_picture()
 {
-	if (is_picture() && detail::picture.leave != 0) {
-		reinterpret_cast<void (*)()>(detail::picture.leave)();
+	if (is_picture() && detail::picture.leave != nullptr) {
+		detail::picture.leave();
 	}
 }
 

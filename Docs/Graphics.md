@@ -224,9 +224,10 @@ read the caller's memory during the call. Two ways:
 With b, double buffering: two buffers per surface, `present` hands the
 current one over and the program gets the other (as `eglSwapBuffers`
 does); the module copies the handed-over one to the screen and returns
-it. Without a vertical blank interrupt (VBE gives none) the copy to the
-screen can still tear; that is a property of the screen, not of the
-API.
+it. The copy to the screen doesn't tear where the card has two pictures
+and changes between them by itself (`radeon`: built, for `display::show`,
+`LinuxGraphics.md`); with one, without a vertical blank interrupt (VBE
+gives none), it can.
 
 #### The interface: two levels, as `ui` has
 

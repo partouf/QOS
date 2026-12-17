@@ -403,6 +403,39 @@ bool draw_rows(const std::uint32_t index, const std::uint32_t row, const std::ui
 	return true;
 }
 
+bool has_hidden()
+{
+	const qos::SpinLock::Hold hold{detail::screen_lock};
+	return canvas::has_hidden();
+}
+
+bool draw_hidden(const std::uint32_t index, const std::uint32_t row, const std::uint32_t rows,
+	const std::uint8_t *const pixels, const std::uint32_t pitch)
+{
+	const qos::SpinLock::Hold hold{detail::screen_lock};
+	if (index != detail::shown || !detail::is_covered() || !canvas::has_hidden()) {
+		return false;
+	}
+	canvas::draw_hidden(row, rows, pixels, pitch);
+	return true;
+}
+
+bool flip(const std::uint32_t index)
+{
+	const qos::SpinLock::Hold hold{detail::screen_lock};
+	if (index != detail::shown || !detail::is_covered() || !canvas::has_hidden()) {
+		return false;
+	}
+	canvas::flip();
+	return true;
+}
+
+bool is_flipping()
+{
+	const qos::SpinLock::Hold hold{detail::screen_lock};
+	return canvas::is_flipping();
+}
+
 bool picture_size(PictureSize &size)
 {
 	const qos::SpinLock::Hold hold{detail::screen_lock};

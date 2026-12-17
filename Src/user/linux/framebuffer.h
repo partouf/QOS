@@ -11,11 +11,13 @@ namespace linux_layer::framebuffer {
 constexpr std::string_view PATH = "/dev/fb0";
 
 // ioctl on it: FBIOGET_VSCREENINFO, FBIOGET_FSCREENINFO; FBIOPUT_VSCREENINFO
-// and FBIOBLANK change nothing and succeed
+// only sets the height of what is drawn in, up to two screens, and
+// FBIOPAN_DISPLAY shows the one that begins at a row of it: a program that
+// does that (mplayer) draws in the other meanwhile. FBIOBLANK does nothing.
 std::int32_t control(std::uint32_t request, void *argument);
 
-// mmap of it: memory of the program's own, as large as the screen, that it
-// draws in. Nobody tells when a picture is done, so what is in it goes to
+// mmap of it: memory of the program's own, as large as two screens, that it
+// draws in. Until FBIOPAN_DISPLAY nobody tells when a picture is done, so what is in it goes to
 // the screen at the program's system calls (look), not between them. Mapped
 // again (mplayer does), it is the same memory.
 std::int32_t map(std::uint32_t length);

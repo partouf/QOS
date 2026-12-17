@@ -15,6 +15,8 @@ namespace bochsvga::detail {
 constinit qos::SpinLock lock;	// one switch at a time
 bool is_on;
 
+bool never_flipping() { return false; }	// card::flip shows it at once
+
 Result text_on(const std::uint32_t width, const std::uint32_t height)
 {
 	const qos::SpinLock::Hold hold{lock};
@@ -28,8 +30,16 @@ Result text_on(const std::uint32_t width, const std::uint32_t height)
 	if (shown.pixels == 0) {
 		return Result::NO_MODE;
 	}
-	if (!channels::use_picture(channels::Picture{shown.pixels, width, height, shown.pitch,
-			reinterpret_cast<std::uintptr_t>(&card::show_text)})) {
+	if (!channels::use_picture(channels::Picture{
+			.pixels = shown.pixels,
+			.width = width,
+			.height = height,
+			.pitch = shown.pitch,
+			.hidden = shown.hidden,
+			.flip = &card::flip,
+			.is_flipping = &never_flipping,
+			.leave = &card::show_text,
+		})) {
 		card::show_text();
 		return Result::NO_PICTURE;
 	}
