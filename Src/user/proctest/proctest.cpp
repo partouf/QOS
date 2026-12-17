@@ -84,7 +84,8 @@ int main()
 	detail::check("/proc lists self", detail::names_in("/proc") == std::vector<std::string>{"self"});
 	detail::check("/proc/self lists exe", detail::names_in("/proc/self") == std::vector<std::string>{"exe"});
 	char through_fs[64] = {};
-	detail::check("through fs: a link and its target", fs::type("proc/self/exe") == fs::Type::LINK
+	fs::Entry entry;
+	detail::check("through fs: a link and its target", fs::status("proc/self/exe", entry) && entry.type == fs::Type::LINK
 		&& fs::target("proc/self/exe", through_fs) == own_path.size() && std::string_view{through_fs, own_path.size()} == own_path);
 	detail::check("fs doesn't follow links: no data, no size", fs::read("proc/self/exe", 0, through_fs) == fs::NO_SIZE
 		&& fs::size("proc/self/exe") == fs::NO_SIZE);

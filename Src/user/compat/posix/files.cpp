@@ -308,11 +308,12 @@ int open(const char *path, const int flags, ...)
 	if (path == nullptr) {
 		return descriptors::failed(EFAULT);
 	}
-	std::string followed;
-	if (!qos::posix::paths::follow(path, followed)) {
+	const auto followed = qos::posix::paths::follow(path);
+	if (!followed) {
 		return descriptors::failed(ELOOP);
 	}
-	const std::string_view name = followed;
+	const std::string_view name = followed->path;
+	const auto &entry = followed->entry;	// nothing if there is no such file
 	if (name.empty()) {
 		return descriptors::failed(ENOENT);
 	}
@@ -321,15 +322,14 @@ int open(const char *path, const int flags, ...)
 	}
 	const int access = flags & O_ACCMODE;
 	const bool can_write = access == O_WRONLY || access == O_RDWR;
-	const auto type = fs::type(name);
-	if (type == fs::Type::DIRECTORY) {
+	if (entry && entry->type == fs::Type::DIRECTORY) {
 		return descriptors::failed(EISDIR);
 	}
-	if (type == fs::Type::STREAM || qos::posix::paths::is_in_streams(name)) {
+	if ((entry && entry->type == fs::Type::STREAM) || qos::posix::paths::is_in_streams(name)) {
 		return descriptors::failed(ENXIO);	// only as a standard stream (channels::connect_file)
 	}
-	const bool is_device = type == fs::Type::DEVICE;	// /dev/null: never made, never truncated
-	const bool exists = type == fs::Type::REGULAR || is_device;
+	const bool is_device = entry && entry->type == fs::Type::DEVICE;	// /dev/null: never made, never truncated
+	const bool exists = is_device || (entry && entry->type == fs::Type::REGULAR);
 	if (!exists && (flags & O_CREAT) == 0) {
 		return descriptors::failed(ENOENT);
 	}
@@ -338,9 +338,8 @@ int open(const char *path, const int flags, ...)
 	}
 	// for writing only a file the program's group may change (fs.h: of its
 	// group or a higher number, not a core file), as POSIX open checks
-	fs::Entry entry;
-	if (can_write && exists && !is_device && fs::status(name, entry)
-		&& (entry.group < qos::runtime::group() || (entry.flags & fs::CORE) != 0)) {
+	if (can_write && exists && !is_device
+		&& (entry->group < qos::runtime::group() || (entry->flags & fs::CORE) != 0)) {
 		return descriptors::failed(EACCES);
 	}
 	const int fd = descriptors::allocate(qos::posix::files::FILE_OPERATIONS);
@@ -377,15 +376,14 @@ int stat(const char *path, struct stat *status)
 	if (path == nullptr || status == nullptr) {
 		return qos::posix::descriptors::failed(EFAULT);
 	}
-	std::string followed;
-	if (!qos::posix::paths::follow(path, followed)) {
+	const auto followed = qos::posix::paths::follow(path);
+	if (!followed) {
 		return qos::posix::descriptors::failed(ELOOP);
 	}
-	fs::Entry entry;
-	if (!fs::status(followed, entry)) {
+	if (!followed->entry) {
 		return qos::posix::descriptors::failed(ENOENT);
 	}
-	return detail::fill_status(entry, status);
+	return detail::fill_status(*followed->entry, status);
 }
 
 int unlink(const char *path)
@@ -562,11 +560,14 @@ int rename(const char *from, const char *to)
 	}
 	const auto source = detail::fs_path(from);
 	const auto target = detail::fs_path(to);
-	const auto type = fs::type(source);
-	if (type != fs::Type::REGULAR) {
-		return qos::posix::descriptors::failed(type == fs::Type::DIRECTORY ? EISDIR : ENOENT);
+	fs::Entry from_entry;
+	if (!fs::status(source, from_entry)) {
+		return qos::posix::descriptors::failed(ENOENT);
 	}
-	if (fs::type(target) == fs::Type::DIRECTORY) {
+	if (from_entry.type != fs::Type::REGULAR) {
+		return qos::posix::descriptors::failed(from_entry.type == fs::Type::DIRECTORY ? EISDIR : ENOENT);
+	}
+	if (fs::Entry to_entry; fs::status(target, to_entry) && to_entry.type == fs::Type::DIRECTORY) {
 		return qos::posix::descriptors::failed(EISDIR);
 	}
 	if (qos::posix::paths::are_on_different_volumes(source, target)) {
@@ -576,8 +577,7 @@ int rename(const char *from, const char *to)
 		return 0;
 	}
 	// the source isn't the program's to change, or the target can't be made there
-	fs::Entry entry;
-	const bool may_take = fs::status(source, entry) && entry.group >= qos::runtime::group();
+	const bool may_take = from_entry.group >= qos::runtime::group();
 	return qos::posix::descriptors::failed(may_take ? qos::posix::paths::why_not_made(target) : EACCES);
 }
 

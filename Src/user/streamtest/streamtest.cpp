@@ -163,7 +163,8 @@ void test_buffer()
 		return fs::write(PATH, 0, std::span<const char>{bytes.data(), count});
 	};
 	const auto take = [&bytes](const std::uint32_t count) { return fs::read(PATH, 0, std::span<char>{bytes.data(), count}); };
-	check("made", fs::create(PATH) && fs::type(PATH) == fs::Type::STREAM && fs::size(PATH) == fs::NO_SIZE);
+	fs::Entry entry;
+	check("made", fs::create(PATH) && fs::status(PATH, entry) && entry.type == fs::Type::STREAM && fs::size(PATH) == fs::NO_SIZE);
 	check("not twice", !fs::create(PATH));
 	check("empty: not yet", take(10) == fs::NOT_YET);
 	std::uint32_t used = 0;

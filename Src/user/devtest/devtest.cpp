@@ -104,7 +104,8 @@ int main()
 	detail::check("/dev lists null, zero, urandom, random first",
 		names.size() >= FIRST.size() && std::equal(FIRST.begin(), FIRST.end(), names.begin()));
 	detail::check("nothing can be made in /dev", fopen("/dev/new", "w") == nullptr && unlink("/dev/null") == -1);
-	detail::check("through fs: a device, no size", fs::type("dev/null") == fs::Type::DEVICE
+	fs::Entry entry;
+	detail::check("through fs: a device, no size", fs::status("dev/null", entry) && entry.type == fs::Type::DEVICE
 		&& fs::size("dev/null") == fs::NO_SIZE && fs::read("dev/zero", 1000, buffer) == sizeof buffer);
 
 	std::array<char, 32> first{};

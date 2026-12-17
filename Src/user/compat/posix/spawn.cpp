@@ -336,13 +336,14 @@ int spawn(pid_t *pid, const std::string_view path, const posix_spawn_file_action
 			return ENOTSUP;
 		}
 	}
-	std::string program;
 	if (path.empty()) {
 		return ENOENT;
 	}
-	if (!paths::follow(table.in_directory(path), program)) {
+	const auto followed = paths::follow(table.in_directory(path));
+	if (!followed) {
 		return ELOOP;
 	}
+	const std::string &program = followed->path;
 	if (program.size() > run::MAX_PATH) {
 		return ENAMETOOLONG;
 	}

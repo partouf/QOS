@@ -40,7 +40,6 @@ file_status status(const path &p)
 	case ::fs::Type::DEVICE: return file_status{file_type::character, perms::owner_read | perms::owner_write
 		| perms::group_read | perms::group_write | perms::others_read | perms::others_write};
 	case ::fs::Type::STREAM: return file_status{file_type::fifo, perms::owner_read | perms::owner_write};
-	case ::fs::Type::NOT_FOUND: return file_status{file_type::not_found};
 	}
 	return file_status{file_type::unknown};
 }

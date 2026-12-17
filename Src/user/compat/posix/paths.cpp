@@ -12,6 +12,7 @@
 
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace qos::posix::paths::detail {
 
@@ -32,6 +33,12 @@ std::string_view directory_of(const std::string_view path)
 {
 	const auto slash = path.rfind('/');
 	return slash == std::string_view::npos ? std::string_view{} : path.substr(0, slash);
+}
+
+bool is_directory(const std::string_view path)
+{
+	fs::Entry entry;
+	return fs::status(path, entry) && entry.type == fs::Type::DIRECTORY;
 }
 
 // path's first part if it is a mount point of the program's (tmp, proc,
@@ -86,9 +93,12 @@ int why_not_made(const std::string_view path)
 bool are_on_different_volumes(const std::string_view a, const std::string_view b)
 {
 	// by their mount points, not by fs::space: that counts a FAT volume's
-	// free clusters through its whole FAT (seconds on a slow disk)
-	return fs::type(detail::directory_of(a)) == fs::Type::DIRECTORY && fs::type(detail::directory_of(b)) == fs::Type::DIRECTORY
-		&& detail::mount_of(a) != detail::mount_of(b);
+	// free clusters through its whole FAT (seconds on a slow disk). The
+	// directories are looked up only if those differ: mostly they don't
+	const auto directory_of_a = detail::directory_of(a);
+	const auto directory_of_b = detail::directory_of(b);
+	return directory_of_a != directory_of_b && detail::mount_of(a) != detail::mount_of(b)
+		&& detail::is_directory(directory_of_a) && detail::is_directory(directory_of_b);
 }
 
 bool is_in_streams(const std::string_view path)
@@ -96,21 +106,24 @@ bool is_in_streams(const std::string_view path)
 	return path.starts_with(fs::STREAMS) && path.size() > fs::STREAMS.size() && path[fs::STREAMS.size()] == '/';
 }
 
-bool follow(const std::string_view path, std::string &followed)
+std::optional<Followed> follow(const std::string_view path)
 {
-	followed = fs_path(path);
+	std::string followed = fs_path(path);
 	for (int links = 0; links <= MAX_LINKS; ++links) {
 		fs::Entry entry;
-		if (!fs::status(followed, entry) || entry.type != fs::Type::LINK) {
-			return true;
+		if (!fs::status(followed, entry)) {
+			return Followed{std::move(followed), std::nullopt};
+		}
+		if (entry.type != fs::Type::LINK) {
+			return Followed{std::move(followed), entry};
 		}
 		std::string target(entry.size, '\0');
 		if (fs::target(followed, target) != entry.size) {
-			return true;	// gone or changed meanwhile: left as it is, fs says what it is
+			return Followed{std::move(followed), entry};	// gone or changed meanwhile: left as it is
 		}
 		followed = fs_path("/" + target);
 	}
-	return false;
+	return std::nullopt;
 }
 
 } // namespace qos::posix::paths

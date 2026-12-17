@@ -52,11 +52,11 @@ int chdir(const char *path)
 	}
 	const auto plain = qos::posix::paths::fs_path(path);
 	if (!plain.empty()) {	// the root is always there
-		const auto type = fs::type(plain);
-		if (type == fs::Type::NOT_FOUND) {
+		fs::Entry entry;
+		if (!fs::status(plain, entry)) {
 			return qos::posix::descriptors::failed(ENOENT);
 		}
-		if (type != fs::Type::DIRECTORY) {
+		if (entry.type != fs::Type::DIRECTORY) {
 			return qos::posix::descriptors::failed(ENOTDIR);
 		}
 	}
@@ -82,7 +82,7 @@ char *realpath(const char *__restrict path, char *__restrict resolved)
 		return nullptr;
 	}
 	const auto plain = qos::posix::paths::fs_path(path);
-	if (path[0] == '\0' || (!plain.empty() && fs::type(plain) == fs::Type::NOT_FOUND)) {
+	if (path[0] == '\0' || (!plain.empty() && !fs::exists(plain))) {
 		errno = ENOENT;
 		return nullptr;
 	}

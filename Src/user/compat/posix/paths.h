@@ -1,6 +1,9 @@
 #pragma once
 // Paths of libposix as the module fs takes them (paths.cpp)
 
+#include "qos/modules/fs.h"
+
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -29,11 +32,17 @@ bool are_on_different_volumes(std::string_view a, std::string_view b);
 // Links followed at most this often for one path (then ELOOP)
 constexpr int MAX_LINKS = 8;
 
+// Where a path leads
+struct Followed {
+	std::string path;	// as fs takes it
+	std::optional<fs::Entry> entry;	// what is there (fs::status, so don't ask again); none if nothing
+};
+
 // A path as fs takes it with the link it names followed, as open and stat
 // do: while it is a link, its target (from the root, as fs takes it) in
-// its place; false after MAX_LINKS. Only the whole path is followed: links
+// its place; nothing after MAX_LINKS. Only the whole path is followed: links
 // lead to files (proc/self/exe), none sits in the middle of a path.
-bool follow(std::string_view path, std::string &followed);
+std::optional<Followed> follow(std::string_view path);
 
 // Whether path names a stream between programs (fs::STREAMS), there or not
 bool is_in_streams(std::string_view path);

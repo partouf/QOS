@@ -26,7 +26,6 @@ namespace fs {
 
 // What a path names
 enum class Type : std::uint32_t {
-	NOT_FOUND = 0,
 	REGULAR = 1,	// a file
 	DIRECTORY = 2,
 	LINK = 3,	// a name for another path (fs::target); only in layers:
@@ -254,8 +253,9 @@ static_assert(sizeof(Entry) == 64);
 // fs::status(path, entry) -> whether path names something ("" is the root
 // directory); if so, entry is filled as by fs::entry: type, size, flags
 // and the last part of the path as name. entry must be exactly
-// sizeof(Entry) bytes. (Exported with a byte span; call it through the
-// overload below.)
+// sizeof(Entry) bytes. It looks the path up on the disk: ask once and keep
+// the entry, for all that is needed of it. (Exported with a byte span; call
+// it through the overload below.)
 [[nodiscard]] bool status(std::string_view path, std::span<char> entry);
 
 [[nodiscard]] inline bool status(const std::string_view path, Entry &entry)
@@ -355,12 +355,5 @@ struct RemovableDisk {
 // out.size() bytes of it if it is longer, no '\0'); NO_SIZE if path isn't
 // a link (on the disk nothing is)
 std::uint32_t target(std::string_view path, std::span<char> out);
-
-// Only what the path names: NOT_FOUND if nothing
-inline Type type(const std::string_view path)
-{
-	Entry entry;
-	return fs::status(path, entry) ? entry.type : Type::NOT_FOUND;
-}
 
 } // namespace fs

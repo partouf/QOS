@@ -152,13 +152,13 @@ void test_directories()
 	check("docs/readme.txt", reads_as("docs/readme.txt"sv, "readme in a subdirectory\n"sv));
 	check("docs/deeper/note.txt", reads_as("docs/deeper/note.txt"sv, "two levels down\n"sv));
 	check("DOCS/Deeper/NOTE.TXT", reads_as("DOCS/Deeper/NOTE.TXT"sv, "two levels down\n"sv));
-	check("docs is a directory", fs::type("docs"sv) == fs::Type::DIRECTORY);
-	check("the root is a directory", fs::type(""sv) == fs::Type::DIRECTORY);
+	fs::Entry entry;
+	check("docs is a directory", fs::status("docs"sv, entry) && entry.type == fs::Type::DIRECTORY);
+	check("the root is a directory", fs::status(""sv, entry) && entry.type == fs::Type::DIRECTORY);
 	check("docs has no size", fs::size("docs"sv) == fs::NO_SIZE);
 	check("docs can't be read", fs::read("docs"sv, 0, std::span<char>{buffer, 16}) == fs::NO_SIZE);
 	check("docs: entry 0 is deeper", entry_is("docs"sv, 0, "deeper"sv, fs::Type::DIRECTORY));
 	check("docs: entry 1 is readme.txt", entry_is("docs"sv, 1, "readme.txt"sv, fs::Type::REGULAR));
-	fs::Entry entry;
 	check("docs: no entry 2 (no . and ..)", !fs::entry("docs"sv, 2, entry));
 	check("a file has no entries", !fs::entry("hello.txt"sv, 0, entry));
 
@@ -426,7 +426,7 @@ std::string in(const std::string_view base, const std::string_view name)
 bool is_empty_directory(const std::string_view path)
 {
 	fs::Entry entry;
-	return fs::type(path) == fs::Type::DIRECTORY && !fs::entry(path, 0, entry);
+	return fs::status(path, entry) && entry.type == fs::Type::DIRECTORY && !fs::entry(path, 0, entry);
 }
 
 // The checks every volume passes

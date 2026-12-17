@@ -92,7 +92,8 @@ bool ended_with(const std::expected<std::uint32_t, qos::run::Result> &started, c
 
 std::string read_file(const std::string_view path)
 {
-	std::string text(fs::size(path) == fs::NO_SIZE ? 0 : fs::size(path), '\0');
+	const auto size = fs::size(path);
+	std::string text(size == fs::NO_SIZE ? 0 : size, '\0');
 	const auto count = fs::read(path, 0, text);
 	return count == fs::NO_SIZE ? std::string{} : text.substr(0, count);
 }

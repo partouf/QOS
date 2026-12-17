@@ -46,9 +46,10 @@ DIR *opendir(const char *path)
 		return nullptr;
 	}
 	if (!name.empty()) {
-		const auto type = fs::type(name);
-		if (type != fs::Type::DIRECTORY) {
-			errno = type == fs::Type::NOT_FOUND ? ENOENT : ENOTDIR;
+		fs::Entry entry;
+		const bool exists = fs::status(name, entry);
+		if (!exists || entry.type != fs::Type::DIRECTORY) {
+			errno = exists ? ENOTDIR : ENOENT;
 			return nullptr;
 		}
 	}
@@ -136,8 +137,9 @@ int rmdir(const char *path)
 		errno = EFAULT;
 		return -1;
 	}
-	const auto type = fs::type(qos::posix::paths::fs_path(path));
-	errno = type == fs::Type::DIRECTORY ? ENOTSUP : type == fs::Type::NOT_FOUND ? ENOENT : ENOTDIR;
+	fs::Entry entry;
+	const bool exists = fs::status(qos::posix::paths::fs_path(path), entry);
+	errno = !exists ? ENOENT : entry.type == fs::Type::DIRECTORY ? ENOTSUP : ENOTDIR;
 	return -1;
 }
 
