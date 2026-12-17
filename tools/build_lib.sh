@@ -566,7 +566,7 @@ PROGRAMS="ls motd echo lsmod cat lsacpi lspci ifconfig logger nettermd partition
 # on the QOS volume: for what the system can do without, bin has few places.
 # tools/make_test_disk.sh puts them there; onto a machine with
 # tools/probe.py HOST --put Output/NAME.prt data/bin/NAME --executable.
-DATA_PROGRAMS="audioctl videoctl"
+DATA_PROGRAMS="audioctl videoctl photos"
 # The test programs: built as the others, but never on the QOS volume:
 # tools/make_test_disk.sh puts them into test/ on the FAT32 data partition
 # of a test disk (Output/test.img), where programs find them as
