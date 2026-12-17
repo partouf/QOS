@@ -22,7 +22,7 @@ program -> write /dev/fb0 -> fs (device "fb0") -> display -> channels -> the car
   `flip`; `radeon` and `bochsvga` have two). The program goes on at once; only
   if the flip before hasn't happened yet it rests until then: no program is
   shown faster than the screen's rate. `vsync off` in `etc/display.conf`, or
-  `display::set_vsync(false)` at any time, has every program's pictures copied
+  `videoctl vsync off` (`display::set_vsync`) at any time, has every program's pictures copied
   straight into the one on the screen: at once, but they tear. Rows that
   changed in the picture before are copied too: the hidden one is one behind.
   `display::timings` tells how long it takes: on the E-350 2.5 ms for the

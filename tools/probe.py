@@ -25,7 +25,8 @@
 
   tools/probe.py HOST[:PORT] --put FILE PATH
       FILE to the file PATH on the machine (data/film.avi), in pieces, so
-      of any size; read back and compared
+      of any size; read back and compared. --executable: a program
+      (Output/mine.prt data/bin/mine)
 
 The port is 7070 unless given. Exit code 0 if the chunk ran, 1 if it failed,
 2 if the connection did.
@@ -219,6 +220,19 @@ return data
 """
 
 
+PUT_EXECUTABLE = r"""
+for index, _ in ipairs(qos.modules()) do
+	for _, entry in ipairs(qos.exports(index - 1)) do
+		if entry.name:sub(1, 16) == "_ZN2fs9set_flags" then
+			assert(qos.call(entry.name, %s, 1) & 0xFF == 1, "can't be marked executable")	-- fs::EXECUTABLE
+			return
+		end
+	end
+end
+error("no fs::set_flags")
+"""
+
+
 def put_file(connection, source, path):
 	"""source to the file path on the machine, read back and compared;
 	(whether it worked, the answer)"""
@@ -318,6 +332,7 @@ def main():
 	parser.add_argument("--data-partition", metavar="DISK_IMAGE",
 		help="write DISK_IMAGE's data partition and then its sector 0 onto --disk, and restart")
 	parser.add_argument("--put", nargs=2, metavar=("FILE", "PATH"), help="copy FILE to PATH on the machine")
+	parser.add_argument("--executable", action="store_true", help="with --put: PATH is a program")
 	arguments = parser.parse_args()
 	if arguments.flash:
 		refusal = check_network_conf(arguments.flash, arguments.target)
@@ -340,6 +355,9 @@ def main():
 				ok, answer = write_data_partition(connection, arguments.data_partition, arguments.disk, arguments.model)
 			elif arguments.put:
 				ok, answer = put_file(connection, *arguments.put)
+				if ok and arguments.executable:
+					marked, why = request(connection, "LUA", (PUT_EXECUTABLE % lua_string(arguments.put[1])).encode())
+					ok, answer = marked, answer if marked else why
 			else:
 				if arguments.code is not None:
 					code = arguments.code

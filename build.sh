@@ -11,9 +11,9 @@
 #
 # Each part is built as compile.sh builds it and put into Output/qos.img
 # (made longer if needed) with qosfs, in place if it fits, otherwise in
-# free sectors. A test program (TEST_PROGRAMS) is never put there: into
-# the test disk instead, if there is one (tools/make_test_disk.sh,
-# Output/test.img). Needs a full build
+# free sectors. A program for the data partition (DATA_PROGRAMS,
+# TEST_PROGRAMS) is never put there: into the test disk instead, if there is
+# one (tools/make_test_disk.sh, Output/test.img). Needs a full build
 # first (the images, the import libraries). Changes to anything else
 # (stage 1 or 2, the boot sector, Src/cpp/common, qos/abi, the build
 # scripts, ...) need ./compile.sh: see CLAUDE.md, "Which build".
@@ -59,7 +59,7 @@ parts=""
 for name in "$@"; do
 	case $name in
 	modules) parts="$parts $MODULES" ;;
-	programs) parts="$parts $LIBRARIES $PROGRAMS $TEST_PROGRAMS" ;;
+	programs) parts="$parts $LIBRARIES $PROGRAMS $DATA_PROGRAMS $TEST_PROGRAMS" ;;
 	*) parts="$parts $name" ;;
 	esac
 done
@@ -102,7 +102,7 @@ for part in $parts; do
 	elif [ -d "Src/user/$part" ]; then
 		echo "Program $part"
 		build_program "$part"
-		if ! is_test_program "$part"; then
+		if ! is_on_data_partition "$part"; then
 			put_part "$(program_file "$part")" "$part" -x -g 4
 		elif [ -f Output/test.img ]; then
 			TESTS_CHANGED=1

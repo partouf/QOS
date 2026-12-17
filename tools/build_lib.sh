@@ -559,6 +559,11 @@ build_program() {
 # ./build.sh NAME (QKernel reads programs from the disk through the module
 # fs). bin holds 25 files at most (with the ports' lua and minigzip).
 PROGRAMS="ls motd echo lsmod cat lsacpi lspci ifconfig logger nettermd partitions temperature probed tasklist ftasklist hashsum df sh sshd smartctl lscpu ntpdate linux smb"
+# Programs for data/bin on the FAT32 data partition (in $PATH as bin is), not
+# on the QOS volume: for what the system can do without, bin has few places.
+# tools/make_test_disk.sh puts them there; onto a machine with
+# tools/probe.py HOST --put Output/NAME.prt data/bin/NAME --executable.
+DATA_PROGRAMS="audioctl videoctl"
 # The test programs: built as the others, but never on the QOS volume:
 # tools/make_test_disk.sh puts them into test/ on the FAT32 data partition
 # of a test disk (Output/test.img), where programs find them as
@@ -569,9 +574,12 @@ TEST_PROGRAMS="hello bsptest evtest fstest heaptest fattest stdiotest rlimtest t
 # group 2 or lower: run it from probed)
 DAEMON_PROGRAMS="probed nettermd sshd ntpdate"
 # program_file NAME: its file (bin/NAME on the QOS volume, a daemon
-# sbin/NAME; a test program:
-# test/NAME on the data partition)
+# sbin/NAME; on the data partition data/bin/NAME, or of a test program
+# test/NAME)
 program_file() {
+	case " $DATA_PROGRAMS " in
+	*" $1 "*) echo "data/bin/$1"; return ;;
+	esac
 	case " $TEST_PROGRAMS " in
 	*" $1 "*) echo "test/$1" ;;
 	*)
@@ -581,9 +589,9 @@ program_file() {
 		esac ;;
 	esac
 }
-# is_test_program NAME: whether NAME is one of TEST_PROGRAMS
-is_test_program() {
-	case " $TEST_PROGRAMS " in
+# is_on_data_partition NAME: whether NAME is one of DATA_PROGRAMS or TEST_PROGRAMS
+is_on_data_partition() {
+	case " $DATA_PROGRAMS $TEST_PROGRAMS " in
 	*" $1 "*) return 0 ;;
 	*) return 1 ;;
 	esac

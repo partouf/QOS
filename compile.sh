@@ -83,7 +83,7 @@ for library in $LIBRARIES; do
 done
 
 echo Programs
-for program in $PROGRAMS $TEST_PROGRAMS; do	# the tests only for tools/make_test_disk.sh
+for program in $PROGRAMS $DATA_PROGRAMS $TEST_PROGRAMS; do	# the last two only for tools/make_test_disk.sh
 	build_program "$program"
 done
 cmake_compile_commands

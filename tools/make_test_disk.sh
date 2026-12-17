@@ -6,7 +6,7 @@
 # programs that ./ports.sh --programs built, such as zexample) in test/,
 # marked executable as QOS marks them (an alias NAME~N.QX, group 9:
 # tools/fat_mark_executable.py). Programs find them as data/test/NAME. The
-# ports' other programs (data/bin/NAME) go into bin/, which is in $PATH:
+# other programs, DATA_PROGRAMS and the ports' (data/bin/NAME), go into bin/, which is in $PATH:
 #
 #   tools/make_test_disk.sh && IMG=Output/test.img ./run.sh
 #
@@ -23,8 +23,10 @@ DISK=$TEST_DISK tools/make_data_disk.sh
 . tools/build_lib.sh
 mmd -i "$TEST_DISK@@$DATA" ::/test 2> /dev/null || true
 mmd -i "$TEST_DISK@@$DATA" ::/bin 2> /dev/null || true
-for program in $TEST_PROGRAMS; do
-	mcopy -o -i "$TEST_DISK@@$DATA" "Output/$program.prt" "::/$(program_file "$program")"
+for program in $DATA_PROGRAMS $TEST_PROGRAMS; do
+	[ -f "Output/$program.prt" ] || { echo "  $program: not built yet (./build.sh $program)"; continue; }
+	path=$(program_file "$program")
+	mcopy -o -i "$TEST_DISK@@$DATA" "Output/$program.prt" "::/${path#data/}"
 done
 for recipe in ports/*.sh; do
 	for pair in $(sed -n 's/^PORT_PROGRAMS="\(.*\)"/\1/p' "$recipe"); do

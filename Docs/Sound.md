@@ -54,7 +54,7 @@ sound on at boot and chooses it (the module `startup`); without such a card
 the jacks stay chosen.
 
 **The volume** (`hdaudio::set_volume`, 0 to 100, and `set_muted`; open to
-programs; the keyboard's keys through the module `hotkeys`) is for all that is
+programs; the keyboard's keys through the module `hotkeys`, `audioctl`) is for all that is
 played. HDMI has none in the sound chip, so the samples are multiplied: by the
 square of the volume, as 50 then sounds about half as loud. What waits in the
 buffer is kept as it was written too, and done again when the volume changes,
