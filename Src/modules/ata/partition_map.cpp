@@ -1,5 +1,6 @@
 // The partitions of the module ata's disks (see partition_map.h)
 #include "partition_map.h"
+#include "qos/guid.h"
 #include "qos/memory.h"
 #include "qos/modules/debug.h"
 #include "qos/text_line.h"
@@ -71,7 +72,7 @@ void log_partition(const std::uint32_t disk, const partition_table::Partition &p
 	line.add_number(partition.first_sector).add("+").add_number(partition.sectors);
 	if (is_gpt) {
 		char guid[36];
-		ata::format_guid(partition.type_guid, guid);
+		qos::format_guid(partition.type_guid, guid);
 		line.add(", \"").add(std::string_view{partition.name, partition.name_length}).add("\", type ");
 		line.add(std::string_view{guid, sizeof(guid)});
 	} else {

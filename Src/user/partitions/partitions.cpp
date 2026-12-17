@@ -4,6 +4,7 @@
 // each partition's unique GUID and GPT attributes. The partition that holds
 // the root's file system (fs::root: it overlaps its sectors) is marked
 // "holds the root". Exits with 0.
+#include "qos/guid.h"
 #include "qos/modules/ata.h"
 #include "qos/modules/fs.h"
 #include "qos/runtime/print.h"
@@ -113,12 +114,12 @@ void print_partition(const ata::Table &table, const ata::Partition &partition, c
 	qos::runtime::print(") ");
 	if (table.scheme == ata::Scheme::GPT) {
 		char guid[36];
-		ata::format_guid(partition.type_guid, guid);
+		qos::format_guid(partition.type_guid, guid);
 		const std::string_view type{guid, sizeof(guid)};
 		qos::runtime::print("{} \"{}\"", gpt_type_name(type), std::string_view{partition.name, partition.name_length});
 		if (is_verbose) {
 			char unique[36];
-			ata::format_guid(partition.unique_guid, unique);
+			qos::format_guid(partition.unique_guid, unique);
 			qos::runtime::print("\n        type {}\n        guid {}, attributes 0x{:016X}", type,
 				std::string_view{unique, sizeof(unique)}, partition.attributes);
 		}
@@ -162,7 +163,7 @@ int main()
 		qos::runtime::print("), {}", detail::scheme_name(table.scheme));
 		if (table.scheme == ata::Scheme::GPT) {
 			char guid[36];
-			ata::format_guid(table.disk_guid, guid);
+			qos::format_guid(table.disk_guid, guid);
 			qos::runtime::print(" {}", std::string_view{guid, sizeof(guid)});
 		} else if (table.scheme == ata::Scheme::MBR) {
 			qos::runtime::print(" signature 0x{:08X}", table.disk_signature);

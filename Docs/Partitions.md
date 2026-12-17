@@ -39,7 +39,7 @@ What exists: every disk's table is read once when the module `ata` starts; the p
     - `ata::table(disk, Table &)`: scheme (`ata::Scheme::NONE`, `MBR`, `GPT`, an enum class), count, flags, MBR signature, GPT disk GUID, and the disk's whole size in sectors (64-bit; `ata::sectors` stops at 0xFFFFFFFF, what commands reach). Open to programs.
     - `ata::partition(disk, index, Partition &)`: first sector, sectors, GPT type and unique GUIDs, attributes, name; MBR type, `PARTITION_ACTIVE`, `PARTITION_LOGICAL`; the usual number. Open to programs. Both structures have one layout in 32- and 64-bit code (104 and 40 bytes).
     - `ata::read_partition(disk, index, lba, count, buffer)` and `ata::write_partition(...)`: `lba` counted from the partition's first sector, 64-bit (a partition may be bigger than 2TB; exported as two 32-bit halves, since export arguments are at most 32 bits: the inline overloads in `ata.h` take a `std::uint64_t` and split it); refused if any sector lies past its end, or the index doesn't exist; then as `ata::read`/`write` (through the cache, events, `ata::flush(disk)` for the medium), with the full sector number: AHCI reaches every sector (48-bit LBA), IDE the first 2^28. Modules only.
-    - `ata::format_guid(guid, text)` (`constexpr`): GPT's mixed-endian bytes as `C12A7328-F81F-11D2-BA4B-00A0C93EC93B`.
+    - `qos::format_guid(guid, text)` (`qos/guid.h`, `Src/cpp/common/guid.cpp`): GPT's mixed-endian bytes as `C12A7328-F81F-11D2-BA4B-00A0C93EC93B`.
 - `bin/partitions` (`Src/user/partitions/`): every disk with its table and partitions, type names for the common MBR types and GPT GUIDs; `-v` adds the GUIDs and attributes.
 
 ## Tests

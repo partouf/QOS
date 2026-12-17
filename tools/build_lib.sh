@@ -312,7 +312,7 @@ build_module() {
 	testmod) link_module testmod Src/modules/testmod ;;
 	serial) link_module serial Src/modules/serial ;;
 	ata) LINK_EXTRA="$imports Output/libevents.so Output/libpci.so Output/libuptime.so Output/libprograms.so" \
-		link_module ata Src/modules/ata Src/cpp/common/text_line.cpp ;;
+		link_module ata Src/modules/ata Src/cpp/common/text_line.cpp Src/cpp/common/guid.cpp ;;
 	fs) LINK_EXTRA="$imports Output/libata.so Output/libevents.so Output/libdebug.so Output/libprograms.so Output/librandomness.so Output/libuptime.so" \
 		link_module fs Src/modules/fs $PARTITION_TABLE Src/cpp/common/qos_fs.cpp Src/cpp/common/text_line.cpp ;;
 	channels) LINK_EXTRA="$imports Output/libfs.so Output/libevents.so Output/libdebug.so Output/libprograms.so Output/libuptime.so" \
