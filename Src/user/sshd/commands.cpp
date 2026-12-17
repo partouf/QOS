@@ -1,133 +1,185 @@
 #include "commands.h"
+#include "relay.h"
+#include "starting.h"
 
 #include "qos/runtime/programs.h"
 
-#include <stdio.h>
-#include <time.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <spawn.h>
+#include <string.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
-#include <string>
+#include <array>
+#include <cstddef>
+#include <string_view>
+#include <tuple>
+
+extern "C" char **environ;
 
 namespace sshd::commands::detail {
 
-constexpr std::string_view SHELL = "bin/sh";
-// Absolute for libposix (the working directory is the environment
-// group's, which commands change); as QOS takes them (from the root) for
-// the streams of RUN
-constexpr const char *IN = "/etc/sshd_in";
-constexpr const char *OUT = "/etc/sshd_out";
-constexpr const char *ERR = "/etc/sshd_err";
-constexpr std::string_view IN_STREAM = "etc/sshd_in";
-constexpr std::string_view OUT_STREAM = "etc/sshd_out";
-constexpr std::string_view ERR_STREAM = "etc/sshd_err";
-constexpr std::uint32_t REST_MICROSECONDS = 10000;	// between two looks at sh
-constexpr std::uint32_t RESTS_BETWEEN_LOOKS = 50;	// at the client: twice a second
-constexpr std::uint32_t RESTS_AFTER_ENDING = 500;	// 5 seconds for an ended command to go
-constexpr std::uint32_t RESTS_FOR_THE_STARTED = 200;	// 2 seconds for what it started
-
-std::int64_t seconds_now()
-{
-	struct timespec now;
-	clock_gettime(CLOCK_MONOTONIC, &now);
-	return now.tv_sec;
-}
+constexpr const char *SHELL = "/bin/sh";
 constexpr std::uint32_t NOT_STARTED = 127;
 
-// path (which the image holds: sshd's group can't make files in etc)
-// emptied, then holding text; false if it couldn't be written
-bool write_file(const char *path, const std::string_view text)
-{
-	FILE *file = fopen(path, "w");
-	if (file == nullptr) {
-		return false;
+// A pipe to or from the command. This side of it never waits: the client has
+// to be looked after too
+class Pipe {
+public:
+	Pipe() = default;
+	~Pipe()
+	{
+		close_end(0);
+		close_end(1);
 	}
-	const bool written = fwrite(text.data(), 1, text.size(), file) == text.size();
-	return fclose(file) == 0 && written;
+	Pipe(const Pipe &) = delete;
+	Pipe &operator=(const Pipe &) = delete;
+
+	bool open()
+	{
+		if (pipe2(ends_.data(), 0) != 0) {
+			ends_ = {-1, -1};
+			return false;
+		}
+		return true;
+	}
+	int reading() const { return ends_[0]; }
+	int writing() const { return ends_[1]; }
+	void keep_reading() { keep(0); }
+	void keep_writing() { keep(1); }
+	void close_writing() { close_end(1); }
+
+private:
+	void keep(const std::size_t end)
+	{
+		close_end(1 - end);
+		fcntl(ends_[end], F_SETFL, O_NONBLOCK);
+	}
+	void close_end(const std::size_t end)
+	{
+		if (ends_[end] >= 0) {
+			close(ends_[end]);
+			ends_[end] = -1;
+		}
+	}
+
+	std::array<int, 2> ends_{-1, -1};	// reading, writing
+};
+
+struct Streams {
+	Pipe in;
+	Pipe out;
+	Pipe err;
+};
+
+// The command started, its three streams led to the pipes, of which this
+// side's ends stay open: 0 or the error. All of it by one thread at a time:
+// the other ends take descriptors too, and a program has few.
+int start(const std::string &command, Streams &streams, pid_t &program)
+{
+	const starting::Hold hold;
+	if (!streams.in.open() || !streams.out.open() || !streams.err.open()) {
+		return errno;
+	}
+	posix_spawn_file_actions_t actions;
+	posix_spawn_file_actions_init(&actions);
+	posix_spawn_file_actions_addchdir(&actions, "/");
+	posix_spawn_file_actions_adddup2(&actions, streams.in.reading(), STDIN_FILENO);
+	posix_spawn_file_actions_adddup2(&actions, streams.out.writing(), STDOUT_FILENO);
+	posix_spawn_file_actions_adddup2(&actions, streams.err.writing(), STDERR_FILENO);
+	std::string shell{"sh"};
+	std::string option{"-c"};
+	std::string text{command};
+	char *const arguments[] = {shell.data(), text.empty() ? nullptr : option.data(), text.data(), nullptr};
+	const int error = posix_spawn(&program, SHELL, &actions, nullptr, arguments, environ);
+	posix_spawn_file_actions_destroy(&actions);
+	streams.in.keep_writing();
+	streams.out.keep_reading();
+	streams.err.keep_reading();
+	return error;
 }
 
-std::string read_file(const char *path)
+enum class Moved {
+	NOTHING,
+	SOME,
+	END,	// and nothing comes any more
+};
+
+// What the command wrote, to the client
+Moved send_output(const ssh_channel channel, const Pipe &pipe, const bool is_error)
 {
-	std::string text;
-	FILE *file = fopen(path, "r");
-	if (file == nullptr) {
-		return text;
-	}
 	char buffer[4096];
-	for (std::size_t got; (got = fread(buffer, 1, sizeof buffer, file)) != 0;) {
-		text.append(buffer, got);
+	const auto count = read(pipe.reading(), buffer, sizeof(buffer));
+	if (count < 0) {
+		return errno == EAGAIN ? Moved::NOTHING : Moved::END;
 	}
-	fclose(file);
-	return text;
+	if (count == 0) {
+		return Moved::END;
+	}
+	return relay::send(channel, {buffer, static_cast<std::size_t>(count)}, is_error) ? Moved::SOME : Moved::END;
 }
 
-// The files emptied: what a command wrote stays no longer than needed
-void empty_files()
+// What the client sent, to the command; waiting: what didn't fit before
+Moved take_input(const ssh_channel channel, Pipe &pipe, std::string &waiting)
 {
-	for (const char *path : {IN, OUT, ERR}) {
-		static_cast<void>(truncate(path, 0));
+	if (pipe.writing() < 0) {
+		return relay::receive(channel, waiting) ? Moved::SOME : Moved::NOTHING;	// not wanted any more
 	}
+	const bool has_more = waiting.empty() && relay::receive(channel, waiting);
+	if (waiting.empty()) {
+		if (ssh_channel_is_eof(channel) != 0) {
+			pipe.close_writing();
+		}
+		return Moved::NOTHING;
+	}
+	const auto count = write(pipe.writing(), waiting.data(), waiting.size());
+	if (count > 0) {
+		waiting.erase(0, static_cast<std::size_t>(count));
+		return Moved::SOME;
+	}
+	if (count < 0 && errno != EAGAIN) {	// the command reads no more
+		pipe.close_writing();
+		waiting.clear();
+	}
+	return has_more ? Moved::SOME : Moved::NOTHING;
 }
 
 } // namespace sshd::commands::detail
 
 namespace sshd::commands {
 
-Result run(const std::string_view command, const std::function<bool()> &is_abandoned)
+std::uint32_t run(relay::Client &client, const std::string &command)
 {
-	namespace detail = sshd::commands::detail;
-	// each command starts in the root: a cd in the last one (the working
-	// directory is the environment group's, sshd's own) doesn't carry over
-	static_cast<void>(chdir("/"));
-	std::string line{command};
-	line += '\n';
-	if (!detail::write_file(detail::IN, line) || !detail::write_file(detail::OUT, {}) || !detail::write_file(detail::ERR, {})) {
-		detail::empty_files();
-		return Result{{}, "sshd: can't write etc/sshd_in, sshd_out or sshd_err (the image makes them, of sshd's group)\n", detail::NOT_STARTED};
+	const auto channel = client.channel;
+	detail::Streams streams;
+	pid_t program = 0;
+	if (const int error = detail::start(command, streams, program); error != 0) {
+		relay::send(channel, std::string{"sshd: can't start bin/sh: "} + strerror(error) + '\n', true);
+		return detail::NOT_STARTED;
 	}
-	const auto started = qos::runtime::run(detail::SHELL, {}, qos::run::Sharing::ALLOWED,
-		{.in = detail::IN_STREAM, .out = detail::OUT_STREAM, .err = detail::ERR_STREAM});
-	if (!started) {
-		detail::empty_files();
-		std::string message{"sshd: can't start bin/sh: "};
-		message += qos::runtime::describe(started.error());
-		message += '\n';
-		return Result{{}, message, detail::NOT_STARTED};
-	}
-	const auto start = detail::seconds_now();
-	std::string_view why_ended;	// set once the command is being ended
-	std::uint32_t rests = 0;
-	std::uint32_t rests_since_ending = 0;
-	auto now = qos::runtime::status(*started);
-	while (now.status == qos::run::Status::RUNNING && rests_since_ending < detail::RESTS_AFTER_ENDING) {
-		qos::runtime::rest(detail::REST_MICROSECONDS);
-		if (why_ended.empty() && ++rests % detail::RESTS_BETWEEN_LOOKS == 0) {
-			if (is_abandoned()) {
-				why_ended = "the client went away";
-			} else if (detail::seconds_now() - start > MAX_SECONDS) {
-				why_ended = "it ran longer than 10 minutes";
-			}
-			if (!why_ended.empty()) {
-				static_cast<void>(qos::runtime::end(*started));
-			}
-		} else if (!why_ended.empty()) {
-			++rests_since_ending;	// a program that never calls the kernel doesn't end: given up on
+	relay::Pace pace;
+	std::string waiting;
+	bool has_out = true;
+	bool has_err = true;
+	while (has_out || has_err) {	// until nobody can write there any more: the command and what it started ended
+		if (!relay::look(client, pace.milliseconds())) {
+			static_cast<void>(qos::runtime::end(static_cast<std::uint32_t>(program)));
+			break;
 		}
-		now = qos::runtime::status(*started);
-	}
-	Result result{detail::read_file(detail::OUT), detail::read_file(detail::ERR),
-		now.status == qos::run::Status::ENDED ? now.exit_code : detail::NOT_STARTED};
-	if (!why_ended.empty()) {
-		// what sh started ends at its own next call into the kernel, a little
-		// later: time for that, so the next command finds its place on the core
-		for (std::uint32_t i = 0; i < detail::RESTS_FOR_THE_STARTED; ++i) {
-			qos::runtime::rest(detail::REST_MICROSECONDS);
+		bool has_moved = detail::take_input(channel, streams.in, waiting) == detail::Moved::SOME;
+		for (const auto &[pipe, has_more, is_error] : {std::tuple{&streams.out, &has_out, false}, std::tuple{&streams.err, &has_err, true}}) {
+			if (*has_more) {
+				const auto moved = detail::send_output(channel, *pipe, is_error);
+				*has_more = moved != detail::Moved::END;
+				has_moved = has_moved || moved == detail::Moved::SOME;
+			}
 		}
-		result.err += "sshd: the command was ended: ";
-		result.err += why_ended;
-		result.err += now.status == qos::run::Status::RUNNING ? " (it doesn't end: it never calls the kernel)\n" : "\n";
+		pace.note(has_moved);
 	}
-	detail::empty_files();
-	return result;
+	int status = 0;
+	return waitpid(program, &status, 0) == program && WIFEXITED(status) ? static_cast<std::uint32_t>(WEXITSTATUS(status))
+		: detail::NOT_STARTED;
 }
 
 } // namespace sshd::commands

@@ -58,7 +58,7 @@ constexpr std::uint32_t NO_SIZE = 0xFFFFFFFF;
 constexpr std::string_view STREAMS = "streams";
 constexpr std::uint32_t STREAM_SIZE = 64 * 1024;
 constexpr std::uint32_t STREAM_PIECE = 4096;
-constexpr std::uint32_t MOST_STREAMS = 8;
+constexpr std::uint32_t MOST_STREAMS = 32;
 constexpr std::uint32_t STREAM_NAME = 32;	// the longest name, without "streams/"
 constexpr std::uint32_t NOT_YET = 0xFFFFFFFE;
 

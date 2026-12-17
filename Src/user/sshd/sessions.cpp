@@ -1,6 +1,8 @@
 #include "sessions.h"
 #include "authorized_keys.h"
 #include "commands.h"
+#include "logins.h"
+#include "relay.h"
 
 #include "qos/runtime/print.h"
 
@@ -14,7 +16,9 @@
 namespace sshd::sessions::detail {
 
 constexpr int POLL_MILLISECONDS = 1000;
-constexpr int IDLE_POLLS = 300;	// a client quiet this many polls (seconds) is let go
+constexpr int POLLS_TO_LOG_IN = 60;	// about seconds
+constexpr int POLLS_TO_LEAVE = 5;	// at the end, before it is cut off
+constexpr int POLLS_TO_ASK = 300;	// for a command or a login, once logged in
 
 // What the callbacks learn, for the loop in serve() to act on
 struct Session {
@@ -25,7 +29,7 @@ struct Session {
 	ssh_channel channel = nullptr;	// the one session channel
 	std::optional<std::string> command;	// an exec request not carried out yet
 	bool wants_shell = false;	// a shell request not answered yet
-	bool is_active = false;		// something happened since the last poll
+	std::optional<logins::Window> window;	// the client asked for a terminal
 	ssh_channel_callbacks_struct channel_callbacks{};
 };
 
@@ -39,7 +43,6 @@ Session &of(void *userdata)
 int on_public_key(ssh_session, const char *user, ssh_key key, const char signature_state, void *userdata)
 {
 	auto &session = of(userdata);
-	session.is_active = true;
 	if (!authorized_keys::contains(session.allowed_keys, key)) {
 		return SSH_AUTH_DENIED;
 	}
@@ -56,7 +59,6 @@ int on_public_key(ssh_session, const char *user, ssh_key key, const char signatu
 int on_exec(ssh_session, ssh_channel, const char *command, void *userdata)
 {
 	auto &session = of(userdata);
-	session.is_active = true;
 	session.command = command;
 	return 0;
 }
@@ -64,21 +66,31 @@ int on_exec(ssh_session, ssh_channel, const char *command, void *userdata)
 int on_shell(ssh_session, ssh_channel, void *userdata)
 {
 	auto &session = of(userdata);
-	session.is_active = true;
 	session.wants_shell = true;
 	return 0;
 }
 
-// Accepted and not used (QOS has no pseudo-terminals); the client then asks for a shell or a command
-int on_pty(ssh_session, ssh_channel, const char *, int, int, int, int, void *userdata)
+int on_pty(ssh_session, ssh_channel, const char *kind, const int columns, const int rows, int, int, void *userdata)
 {
-	of(userdata).is_active = true;
+	const auto size_of = [](const int given, const std::uint32_t usual) {
+		return given > 0 ? static_cast<std::uint32_t>(given) : usual;
+	};
+	of(userdata).window = logins::Window{kind, {size_of(columns, 80), size_of(rows, 24)}, false};
 	return 0;
 }
 
-int on_env(ssh_session, ssh_channel, const char *, const char *, void *userdata)
+int on_window_change(ssh_session, ssh_channel, const int columns, const int rows, int, int, void *userdata)
 {
-	of(userdata).is_active = true;
+	if (auto &window = of(userdata).window; window && columns > 0 && rows > 0) {
+		window->size = {static_cast<std::uint32_t>(columns), static_cast<std::uint32_t>(rows)};
+		window->has_changed = true;
+	}
+	return 0;
+}
+
+// Accepted and not used: the commands' environment is sshd's
+int on_env(ssh_session, ssh_channel, const char *, const char *, void *)
+{
 	return 0;
 }
 
@@ -86,7 +98,6 @@ int on_env(ssh_session, ssh_channel, const char *, const char *, void *userdata)
 ssh_channel on_channel_open(const ssh_session ssh, void *userdata)
 {
 	auto &session = of(userdata);
-	session.is_active = true;
 	if (session.user.empty() || session.channel != nullptr) {
 		return nullptr;
 	}
@@ -99,24 +110,11 @@ ssh_channel on_channel_open(const ssh_session ssh, void *userdata)
 	callbacks.channel_exec_request_function = on_exec;
 	callbacks.channel_shell_request_function = on_shell;
 	callbacks.channel_pty_request_function = on_pty;
+	callbacks.channel_pty_window_change_function = on_window_change;
 	callbacks.channel_env_request_function = on_env;
 	ssh_callbacks_init(&callbacks);
 	ssh_set_channel_callbacks(session.channel, &callbacks);
 	return session.channel;
-}
-
-void write_all(const ssh_channel channel, const std::string_view text, const bool is_error)
-{
-	std::size_t at = 0;
-	while (at < text.size()) {
-		const auto piece = static_cast<std::uint32_t>(text.size() - at);
-		const int written = is_error ? ssh_channel_write_stderr(channel, text.data() + at, piece)
-					     : ssh_channel_write(channel, text.data() + at, piece);
-		if (written <= 0) {
-			return;
-		}
-		at += static_cast<std::size_t>(written);
-	}
 }
 
 // The channel ended with status: its end of the data, then closed
@@ -127,27 +125,18 @@ void finish(const ssh_channel channel, const std::uint32_t status)
 	ssh_channel_close(channel);
 }
 
+// What the client asked for, until that ends
 void answer(Session &session)
 {
-	const auto command = std::move(*session.command);
-	session.command.reset();
-	// while it runs, the client's packets are taken in, to see it go
-	const auto is_abandoned = [&session] {
-		static_cast<void>(ssh_event_dopoll(session.event, 0));
-		return ssh_is_connected(session.ssh) == 0 || ssh_channel_is_closed(session.channel) != 0;
-	};
-	const auto result = commands::run(command, is_abandoned);
-	qos::runtime::println("sshd: {}: {} -> {}", session.user, command, result.status);
-	write_all(session.channel, result.out, false);
-	write_all(session.channel, result.err, true);
-	finish(session.channel, result.status);
-}
-
-void refuse_shell(Session &session)
-{
-	session.wants_shell = false;
-	write_all(session.channel, "sshd: no interactive logins yet (QOS has no pseudo-terminals): use ssh HOST COMMAND\r\n", true);
-	finish(session.channel, 1);
+	relay::Client client{session.event, session.ssh, session.channel};
+	const auto command = session.command.value_or("");
+	const bool is_login = !session.command && session.window;
+	if (is_login) {
+		qos::runtime::println("sshd: {} logged in", session.user);
+	}
+	const auto status = is_login ? logins::run(client, *session.window) : commands::run(client, command);
+	qos::runtime::println("sshd: {}: {} -> {}", session.user, is_login ? "logged out" : command.empty() ? "sh" : command, status);
+	finish(session.channel, status);
 }
 
 } // namespace sshd::sessions::detail
@@ -173,18 +162,19 @@ void serve(const ssh_session ssh, const std::string_view allowed_keys)
 	ssh_event_add_session(event, ssh);
 	session.ssh = ssh;
 	session.event = event;
-	int idle_polls = 0;
-	while (ssh_is_connected(ssh) != 0 && idle_polls < detail::IDLE_POLLS) {
-		session.is_active = false;
-		if (ssh_event_dopoll(event, detail::POLL_MILLISECONDS) == SSH_ERROR) {
+	for (int polls = 0; ssh_is_connected(ssh) != 0; ++polls) {
+		if (polls >= (session.user.empty() ? detail::POLLS_TO_LOG_IN : detail::POLLS_TO_ASK)
+			|| ssh_event_dopoll(event, detail::POLL_MILLISECONDS) == SSH_ERROR) {
 			break;
 		}
-		if (session.command) {
+		if (session.command || session.wants_shell) {
 			detail::answer(session);
-		} else if (session.wants_shell) {
-			detail::refuse_shell(session);
+			// one channel, one request: the client leaves now
+			for (int goodbyes = 0; goodbyes < detail::POLLS_TO_LEAVE && ssh_is_connected(ssh) != 0
+					&& ssh_event_dopoll(event, detail::POLL_MILLISECONDS) != SSH_ERROR; ++goodbyes) {
+			}
+			break;
 		}
-		idle_polls = session.is_active ? 0 : idle_polls + 1;
 	}
 	ssh_event_remove_session(event, ssh);
 	ssh_event_free(event);

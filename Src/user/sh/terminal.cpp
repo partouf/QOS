@@ -5,6 +5,8 @@
 
 #include <cstddef>
 #include <span>
+#include <string>
+#include <string_view>
 
 namespace sh::terminal::detail {
 
@@ -19,10 +21,18 @@ bool read_byte(char &byte)
 	return qos::runtime::stream::in().read(std::span<char>{&byte, 1}) == 1;
 }
 
-// Take back what the line shows: '\b' at a terminal's end removes a character
+// A character taken back: on QOS's own terminals '\b' alone would do, an xterm
+// (over ssh) only moves back with it
+constexpr std::string_view TAKE_BACK = "\b \b";
+
+// Take back what the line shows
 void erase(const std::string &line)
 {
-	show(std::string(line.size(), '\b'));
+	std::string text;
+	for (std::size_t i = 0; i < line.size(); ++i) {
+		text += TAKE_BACK;
+	}
+	show(text);
 }
 
 // The next line typed on the terminal (in raw mode), edited here; false at
@@ -42,7 +52,7 @@ bool edit_line(std::string &line, const History &history)
 		if (byte == DELETE || byte == '\b') {
 			if (!line.empty()) {
 				line.pop_back();
-				show("\b"sv);
+				show(TAKE_BACK);
 			}
 		} else if (byte == CONTROL_C) {
 			show("^C\n"sv);

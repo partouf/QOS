@@ -13,6 +13,7 @@
 // waits (sh::programs). Programs joined with '|' run at the same time, what
 // one writes the next one reads; "< FILE", "> FILE", ">> FILE", "2> FILE"
 // and "2>> FILE" lead a stream to a file. $? is the last command's status (sh::status).
+// "sh -c COMMANDS" carries out those lines and ends with the last status.
 // "exit [n]" ends the shell with n, the end of the input or "exit" alone
 // with $?.
 #include "builtins.h"
@@ -27,11 +28,49 @@
 #include "qos/runtime/program.h"
 #include "qos/runtime/stream.h"
 
+#include <algorithm>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
+
+namespace sh::detail {
+
+// One line carried out; its exit code if it ends the shell
+std::optional<std::uint32_t> execute_line(const std::string_view line, History &history)
+{
+	const auto command = words::trimmed(line);
+	if (command.empty()) {
+		return std::nullopt;
+	}
+	history.add(std::string{command});
+	std::vector<words::ListedCommand> commands;
+	std::string error;
+	if (!words::split_list(command, commands, error)) {
+		qos::runtime::println(qos::runtime::stream::err(), "sh: {}: {}", error, command);
+		status::set(status::USAGE);
+		return std::nullopt;
+	}
+	return commands::execute_list(commands);
+}
+
+// sh -c TEXT: its lines, then done; the standard input is the commands'
+std::uint32_t execute_text(std::string_view text)
+{
+	History history;
+	while (!text.empty()) {
+		const auto line = text.substr(0, text.find('\n'));
+		text.remove_prefix(std::min(line.size() + 1, text.size()));
+		if (const auto exit = execute_line(line, history)) {
+			return *exit;
+		}
+	}
+	return status::last();
+}
+
+} // namespace sh::detail
 
 int main()
 {
@@ -41,34 +80,25 @@ int main()
 		const auto *builtin = sh::builtins::find(arguments[1]);
 		return static_cast<int>(builtin != nullptr ? builtin->run(std::span{arguments}.subspan(2)).status : sh::status::NOT_FOUND);
 	}
+	if (!arguments.empty()) {
+		if (arguments.size() != 2 || arguments[0] != "-c"sv) {
+			qos::runtime::println(qos::runtime::stream::err(), "usage: sh [-c COMMANDS]");
+			return sh::status::USAGE;
+		}
+		return static_cast<int>(sh::detail::execute_text(arguments[1]));
+	}
 	std::string line;
-	std::vector<sh::words::ListedCommand> commands;
 	sh::History history;
 	sh::terminal::Input input;
-	std::uint32_t exit_code = sh::status::SUCCESS;
 	for (;;) {
-		if (input.is_terminal()) {	// from a file (a script, sshd's commands): no prompt, as POSIX shells
+		if (input.is_terminal()) {	// from a file (a script): no prompt, as POSIX shells
 			sh::terminal::show(sh::variables::lookup("PWD").value_or("") + " $ ");
 		}
 		if (!input.next_line(line, history)) {
-			exit_code = sh::status::last();
-			break;
+			return static_cast<int>(sh::status::last());
 		}
-		const auto command = sh::words::trimmed(line);
-		if (command.empty()) {
-			continue;
-		}
-		history.add(std::string{command});
-		std::string error;
-		if (!sh::words::split_list(command, commands, error)) {
-			qos::runtime::println(qos::runtime::stream::err(), "sh: {}: {}", error, command);
-			sh::status::set(sh::status::USAGE);
-			continue;
-		}
-		if (const auto exit = sh::commands::execute_list(commands)) {
-			exit_code = *exit;
-			break;
+		if (const auto exit = sh::detail::execute_line(line, history)) {
+			return static_cast<int>(*exit);
 		}
 	}
-	return static_cast<int>(exit_code);
 }

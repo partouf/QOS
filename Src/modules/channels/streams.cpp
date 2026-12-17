@@ -4,6 +4,7 @@
 #include "connections.h"
 #include "files.h"
 #include "input.h"
+#include "remote_terminals.h"
 #include "terminals.h"
 
 #include "qos/modules/channels.h"
@@ -67,9 +68,17 @@ namespace channels::streams {
 
 void forget_ended()
 {
-	bool lost_reader[TERMINALS] = {};
+	bool lost_reader[remote_terminals::ALL_TERMINALS] = {};
 	connections::forget_ended(lost_reader);
-	input::reset_modes(lost_reader);
+	bool shown[TERMINALS];
+	for (std::uint32_t terminal = 0; terminal < remote_terminals::ALL_TERMINALS; ++terminal) {
+		if (terminal < TERMINALS) {
+			shown[terminal] = lost_reader[terminal];
+		} else if (lost_reader[terminal]) {
+			remote_terminals::set_mode(terminal, DEFAULT_MODES);
+		}
+	}
+	input::reset_modes(shown);
 }
 
 std::uint32_t write(const std::uint32_t channel, const std::span<const char> data)
@@ -86,6 +95,9 @@ std::uint32_t write(const std::uint32_t channel, const std::span<const char> dat
 			return 0;
 		}
 		const auto terminal = connection != nullptr && connection->kind == connections::Kind::TERMINAL ? connection->terminal : 0;
+		if (remote_terminals::is_remote(terminal)) {
+			return remote_terminals::write(terminal, data);
+		}
 		terminals::output(terminal, std::string_view{data.data(), data.size()});
 		return data.size();
 	}
@@ -101,7 +113,9 @@ std::uint32_t write(const std::uint32_t channel, const std::span<const char> dat
 std::uint32_t read(const std::uint32_t channel, const std::span<char> data, const std::uint32_t milliseconds)
 {
 	if (const auto *terminal = connections::terminal_input(channel)) {
-		return input::read(terminal->terminal, data, milliseconds);
+		return remote_terminals::is_remote(terminal->terminal)
+			? remote_terminals::read(terminal->terminal, data, milliseconds)
+			: input::read(terminal->terminal, data, milliseconds);
 	}
 	auto *connection = channel < COUNT ? connections::find(programs::current(), channel) : nullptr;
 	if (connection == nullptr || connection->kind != connections::Kind::FILE) {

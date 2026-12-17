@@ -107,7 +107,7 @@ referral.
          boot.
       5  Remote users: sbin/sshd and the commands it runs (one below the
          users': they may read and run the system's files, not change
-         them); etc/sshd_in, sshd_out and sshd_err, sshd's own.
+         them).
       A program runs in a group (set when it is started; a program
       started by another gets its group). It may change (write, remove,
       rename, re-flag) only files of its own group and higher numbers;

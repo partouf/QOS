@@ -70,7 +70,7 @@ bool make(const std::uint32_t program)
 {
 	const auto terminal = callers_terminal();
 	channels::PictureSize size;
-	if (terminal == channels::NOT_A_TERMINAL
+	if (static_cast<std::uint32_t>(terminal) >= channels::TERMINALS	// none, or one that is never on the screen
 		|| !channels::picture_size(std::span<char>{reinterpret_cast<char *>(&size), sizeof(size)})) {
 		return false;
 	}

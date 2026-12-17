@@ -226,6 +226,31 @@ void leave_picture();
 std::uint32_t take_output(Terminal terminal, std::span<char> out);
 [[nodiscard]] bool inject(Terminal terminal, std::span<const char> text);
 
+// Remote terminals (pseudo-terminals): a program makes one and is its far
+// side, as sbin/sshd for a client's window. It starts programs whose streams
+// lead there (RUN with its number, which only its maker may), takes what
+// they write and types into it. They are terminals as the others are, but
+// never on the screen. Open to programs; each only for its maker.
+// channels::open_remote(columns, rows) -> a new one, NOT_A_TERMINAL if all
+// are in use. channels::resize_remote(terminal, columns, rows): its window
+// has another size now. channels::type_remote(terminal, bytes) -> how many
+// of these bytes, as an xterm sends them, it took (the others later: nobody
+// reads them now). channels::take_remote(terminal, out) -> how much of what
+// was written there was moved into out, for an xterm (a line ends with
+// "\r\n", and the characters above 0x7F, code page
+// 437 as on the screen, are UTF-8); who writes waits when 16KB do. channels::close_remote(terminal),
+// or the maker's end: programs reading there get the end, those writing
+// BROKEN.
+constexpr std::uint32_t REMOTE_TERMINALS = 8;
+Terminal open_remote(std::uint32_t columns, std::uint32_t rows);
+bool resize_remote(Terminal terminal, std::uint32_t columns, std::uint32_t rows);
+std::uint32_t type_remote(Terminal terminal, std::span<const char> bytes);
+std::uint32_t take_remote(Terminal terminal, std::span<char> out);
+bool close_remote(Terminal terminal);
+// channels::owns_remote(program, terminal) -> whether program made it, and
+// it isn't closed. Modules (QKernel's RUN) only.
+[[nodiscard]] bool owns_remote(std::uint32_t program, Terminal terminal);
+
 // channels::shown() -> the terminal on the screen (0 before take_screen);
 // QKernel's keyboard driver gives it as the key of every keyboard event.
 // Modules only.

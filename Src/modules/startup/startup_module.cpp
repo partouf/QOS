@@ -34,8 +34,7 @@ constexpr std::uint32_t SHARED_AP = 1;
 
 // sbin/sshd's group, and so its commands': one below the users' (the
 // programs started here and the system's files in bin, lib and etc, group
-// 4), so a client may read and run those but not change them; also
-// SSHD_GROUP in tools/build_lib.sh (sshd's files in etc)
+// 4), so a client may read and run those but not change them
 constexpr std::uint32_t SSHD_GROUP = programs::GROUP_USERS + 1;
 
 } // namespace startup::detail

@@ -2,7 +2,7 @@
 // the terminals they lead to (interface: qos/modules/channels.h). QKernel
 // loads it from the file channels, after fs (it imports from it).
 //
-// Five parts, each in a file of its own:
+// Six parts, each in a file of its own:
 //
 //   streams       a program's channels written to and read from, wherever
 //                 they lead
@@ -12,6 +12,7 @@
 //                 it ended (programs::TOPIC)
 //   terminals     each terminal's text (its last 500 lines), and the copy
 //                 netterm takes of what is written
+//   remote_terminals  terminals made by programs, for elsewhere (sshd)
 //   screen        the terminal shown, drawn as VGA text or into a picture
 //                 (canvas, font), its scrollback; QKernel hands the screen
 //                 over with take_screen
@@ -32,6 +33,7 @@
 #include "connections.h"
 #include "font.h"
 #include "input.h"
+#include "remote_terminals.h"
 #include "screen.h"
 #include "streams.h"
 #include "terminals.h"
@@ -50,7 +52,7 @@ namespace channels::detail {
 std::uint32_t init(const qos::module_api::Environment &)
 {
 	font::load();
-	return terminals::init() && connections::init() && input::init() && screen::init() ? 0 : 1;
+	return terminals::init() && remote_terminals::init() && connections::init() && input::init() && screen::init() ? 0 : 1;
 }
 
 // The parts' index of a channel or terminal (they keep plain indices)
@@ -91,7 +93,11 @@ bool channels::set_mode(const Channel channel, const std::uint32_t modes)
 	if (connection == nullptr) {
 		return false;
 	}
-	input::set_mode(connection->terminal, modes);
+	if (remote_terminals::is_remote(connection->terminal)) {
+		remote_terminals::set_mode(connection->terminal, modes);
+	} else {
+		input::set_mode(connection->terminal, modes);
+	}
 	return true;
 }
 
@@ -99,14 +105,22 @@ std::uint32_t channels::mode(const Channel channel)
 {
 	streams::forget_ended();
 	const auto *connection = detail::terminal_input(channel);
-	return connection != nullptr ? input::mode(connection->terminal) : NO_MODES;
+	if (connection == nullptr) {
+		return NO_MODES;
+	}
+	return remote_terminals::is_remote(connection->terminal) ? remote_terminals::mode(connection->terminal)
+		: input::mode(connection->terminal);
 }
 
 std::uint32_t channels::available(const Channel channel)
 {
 	streams::forget_ended();
 	const auto *connection = detail::terminal_input(channel);
-	return connection != nullptr ? input::available(connection->terminal) : NO_MODES;
+	if (connection == nullptr) {
+		return NO_MODES;
+	}
+	return remote_terminals::is_remote(connection->terminal) ? remote_terminals::available(connection->terminal)
+		: input::available(connection->terminal);
 }
 
 std::uint32_t channels::read_within(const Channel channel, const std::span<char> data, const std::uint32_t milliseconds)
@@ -150,12 +164,45 @@ channels::Terminal channels::terminal_of(const Channel channel)
 bool channels::size(const Channel channel, const std::span<char> out)
 {
 	streams::forget_ended();
-	if (out.size() != sizeof(Size) || !streams::terminal_of(detail::index_of(channel))) {
+	const auto terminal = streams::terminal_of(detail::index_of(channel));
+	if (out.size() != sizeof(Size) || !terminal) {
 		return false;
 	}
-	const auto size = screen::size();
+	const auto size = remote_terminals::is_remote(*terminal) ? remote_terminals::size(*terminal) : screen::size();
 	memcpy(out.data(), &size, sizeof(size));
 	return true;
+}
+
+channels::Terminal channels::open_remote(const std::uint32_t columns, const std::uint32_t rows)
+{
+	streams::forget_ended();
+	const auto terminal = remote_terminals::open(programs::current(), {columns, rows});
+	return terminal < remote_terminals::ALL_TERMINALS ? static_cast<Terminal>(terminal) : NOT_A_TERMINAL;
+}
+
+bool channels::resize_remote(const Terminal terminal, const std::uint32_t columns, const std::uint32_t rows)
+{
+	return remote_terminals::resize(programs::current(), detail::index_of(terminal), {columns, rows});
+}
+
+std::uint32_t channels::type_remote(const Terminal terminal, const std::span<const char> bytes)
+{
+	return remote_terminals::type(programs::current(), detail::index_of(terminal), bytes);
+}
+
+std::uint32_t channels::take_remote(const Terminal terminal, const std::span<char> out)
+{
+	return remote_terminals::take(programs::current(), detail::index_of(terminal), out);
+}
+
+bool channels::close_remote(const Terminal terminal)
+{
+	return remote_terminals::close(programs::current(), detail::index_of(terminal));
+}
+
+bool channels::owns_remote(const std::uint32_t program, const Terminal terminal)
+{
+	return remote_terminals::is_owner(program, detail::index_of(terminal));
 }
 
 bool channels::show(const Terminal terminal)
@@ -291,6 +338,12 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<channels::picture_size>("picture_size", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::cover>("cover", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::draw_rows>("draw_rows", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<channels::open_remote>("open_remote"),
+	qos::module_api::export_function<channels::resize_remote>("resize_remote"),
+	qos::module_api::export_function<channels::type_remote>("type_remote"),
+	qos::module_api::export_function<channels::take_remote>("take_remote"),
+	qos::module_api::export_function<channels::close_remote>("close_remote"),
+	qos::module_api::export_function<channels::owns_remote>("owns_remote", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::has_hidden>("has_hidden", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::draw_hidden>("draw_hidden", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::flip>("flip", qos::module_api::MODULES_ONLY),

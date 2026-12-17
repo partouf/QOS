@@ -177,7 +177,7 @@ void test_buffer()
 
 	std::uint32_t made = 0;
 	char name[] = "streams/0";
-	while (made < 20 && fs::create(name)) {
+	while (made <= fs::MOST_STREAMS && fs::create(name)) {
 		++made;
 		++name[sizeof(name) - 2];
 	}

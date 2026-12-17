@@ -41,7 +41,7 @@ struct Request {
 	Sharing sharing;
 	std::uint32_t flags;
 	std::uint32_t group;		// the group it runs in: the caller's or a higher number (less privilege), or CALLERS_GROUP
-	std::uint32_t terminal;		// the terminal (0-7) the streams named by no file lead to, or CALLERS_STREAMS; only for groups 0 to 2 (a terminal's input is what is typed there)
+	std::uint32_t terminal;		// the terminal (0-7) the streams named by no file lead to, or CALLERS_STREAMS; only for groups 0 to 2 (a terminal's input is what is typed there), or a remote one the caller made (channels::open_remote)
 };
 static_assert(sizeof(Request) == 56);
 
@@ -66,7 +66,7 @@ constexpr std::uint32_t MAX_ARGUMENTS = 3072;
 // RUN's answer
 enum class Result : std::uint32_t {
 	STARTED = 0,
-	INVALID,		// the request: a pointer outside the caller, a length too big, an unknown sharing or flag, a group of more privilege than the caller's, a terminal (none above 7, or the caller above group 2)
+	INVALID,		// the request: a pointer outside the caller, a length too big, an unknown sharing or flag, a group of more privilege than the caller's, a terminal that isn't the caller's to use
 	NO_FILE,		// no such program file
 	NOT_EXECUTABLE,
 	NOT_A_PROGRAM,		// not a valid program (or no memory to load it)

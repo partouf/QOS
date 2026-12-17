@@ -147,8 +147,8 @@ Each marked program ends on its own core, at once in ring 3 (an IPI on
 `apic::END_VECTOR`), else on its way out of the call it is in
 (`usermode::end_if_asked`, only for calls from ring 3), as a program killed by
 a signal: exit code `ENDED_BY + 9` (137). So a loop that never calls the
-kernel ends too. `sbin/sshd` uses it to end a command whose client went away,
-or that ran longer than 10 minutes.
+kernel ends too. `sbin/sshd` uses it to end what runs for a client that
+went away.
 
 ## What runs: commands and origins
 

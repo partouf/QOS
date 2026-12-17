@@ -4,7 +4,7 @@
 find_library(SSH_LIBRARY NAMES libssh.a ssh)
 find_path(SSH_INCLUDE_DIR libssh/libssh.h)
 if(SSH_LIBRARY AND SSH_INCLUDE_DIR)
-	add_executable(sshd sshd.cpp authorized_keys.cpp commands.cpp host_key.cpp sessions.cpp)
+	add_executable(sshd sshd.cpp authorized_keys.cpp commands.cpp host_key.cpp logins.cpp relay.cpp sessions.cpp starting.cpp)
 	target_include_directories(sshd PRIVATE "${SSH_INCLUDE_DIR}")
 	target_compile_definitions(sshd PRIVATE LIBSSH_STATIC=1)
 	# libssh guards its state with pthread mutexes (libpthread)

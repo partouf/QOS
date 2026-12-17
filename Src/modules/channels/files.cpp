@@ -10,7 +10,7 @@
 
 namespace channels::files::detail {
 
-constexpr std::uint32_t FILES = 32;	// as many as connections: each may have its own
+constexpr std::uint32_t FILES = 96;	// as many as connections: each may have its own
 
 struct OpenFile {
 	char path[MAX_PATH];

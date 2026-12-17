@@ -12,7 +12,7 @@
 
 namespace channels::connections::detail {
 
-constexpr std::uint32_t CONNECTIONS = 32;
+constexpr std::uint32_t CONNECTIONS = 96;	// three for each of 32 programs
 
 // No member initialisers: zero, in .bss
 Connection connections[CONNECTIONS];
@@ -66,13 +66,14 @@ bool init()
 		&& events::subscribe(detail::ended_mailbox, events::find_topic(programs::TOPIC), events::ANY) != events::NONE;
 }
 
-void forget_ended(bool (&lost_reader)[TERMINALS])
+void forget_ended(bool (&lost_reader)[remote_terminals::ALL_TERMINALS])
 {
 	events::Event event{};
 	while (events::receive(detail::ended_mailbox, event)) {
 		if (event.kind != programs::ENDED) {
 			continue;	// LOST: a program's connections stay until the table is full
 		}
+		remote_terminals::owner_ended(event.key);
 		const qos::SpinLock::Hold hold{detail::table_lock};
 		for (auto &connection : detail::connections) {
 			if (connection.kind != Kind::NONE && connection.program == event.key) {
@@ -118,9 +119,20 @@ bool has_reader(const std::uint32_t terminal)
 	return false;
 }
 
+bool leads_to(const std::uint32_t terminal)
+{
+	const qos::SpinLock::Hold hold{detail::table_lock};
+	for (const auto &connection : detail::connections) {
+		if (connection.kind == Kind::TERMINAL && connection.terminal == terminal) {
+			return true;
+		}
+	}
+	return false;
+}
+
 bool connect(const std::uint32_t program, const std::uint32_t channel, const Kind kind, const std::uint32_t terminal)
 {
-	if (channel >= COUNT || program == programs::NONE || terminal >= TERMINALS) {
+	if (channel >= COUNT || program == programs::NONE || terminal >= remote_terminals::ALL_TERMINALS) {
 		return false;
 	}
 	const qos::SpinLock::Hold hold{detail::table_lock};

@@ -257,6 +257,16 @@ std::span<const std::string_view> unpack_arguments(const std::string_view packed
 	return std::span<const std::string_view>{run_texts.argument_views, count};
 }
 
+// The daemons to any on the screen, every program to the remote ones it made
+bool may_lead_to_terminal(const qos::program::Program &caller, const std::uint32_t terminal)
+{
+	if (terminal < channels::TERMINALS) {
+		return caller.group <= ::programs::GROUP_DAEMONS;
+	}
+	const auto owns_remote = qos::symbols::find_export<channels::owns_remote>();
+	return owns_remote != nullptr && owns_remote(caller.number, static_cast<channels::Terminal>(terminal));
+}
+
 // RUN: start a program as the caller asks, with its limits and streams
 std::uint32_t run_call(const std::uint32_t request_pointer, const std::uint32_t number_pointer)
 {
@@ -287,7 +297,7 @@ std::uint32_t run_call(const std::uint32_t request_pointer, const std::uint32_t 
 		|| request.sharing > qos::run::Sharing::ONLY || (request.flags & ~qos::run::APPEND) != 0
 		|| (request.group != qos::run::CALLERS_GROUP && (request.group < caller->group || request.group > ::programs::GROUP_LOWEST))
 		|| (request.terminal != qos::run::CALLERS_STREAMS
-			&& (request.terminal >= channels::TERMINALS || caller->group > ::programs::GROUP_DAEMONS))) {
+			&& !may_lead_to_terminal(*caller, request.terminal))) {
 		return static_cast<std::uint32_t>(Result::INVALID);
 	}
 	qos::programs::Redirect redirect{streams[0], streams[1], streams[2], (request.flags & qos::run::APPEND) != 0};

@@ -1,9 +1,9 @@
 // sshd [PORT]: an SSH server (libssh, the port; Src/user/sshd), on PORT
-// (default 22), for good. It serves one client at a time; a client logs
+// (default 22), for good. Each client has a thread; it logs
 // in with a public key listed in etc/ssh_allow (OpenSSH's authorized_keys
-// format) and runs commands, which bin/sh carries out ("ssh HOST 'ls
-// etc'": its output, errors and exit status come back). No interactive
-// logins yet: QOS has no pseudo-terminals. mods/startup runs it in group 5,
+// format) and runs a command with bin/sh ("ssh HOST 'ls etc'": its input,
+// output, errors and exit status are the client's), or bin/sh itself on a
+// terminal of its own ("ssh HOST"). mods/startup runs it in group 5,
 // one below the system's programs and files (group 4): it, and every
 // command, may read them but not change them. The host key is etc/sshd_key
 // (OpenSSH's private key format); without one sshd makes a key for this
@@ -16,10 +16,15 @@
 #include "qos/runtime/program.h"
 #include "qos/runtime/stream.h"
 
+#include "qos/modules/threads.h"
+
 #include <libssh/libssh.h>
 #include <libssh/server.h>
+#include <pthread.h>
 
+#include <atomic>
 #include <charconv>
+#include <cstddef>
 #include <optional>
 #include <string_view>
 
@@ -39,6 +44,44 @@ std::optional<int> port_of(const std::string_view text)
 		return std::nullopt;
 	}
 	return value;
+}
+
+// Each client has three pipes or a terminal, and a program has 35 descriptors
+constexpr int MOST_CLIENTS = 6;
+constinit std::atomic<int> clients = 0;
+
+void serve(const ssh_session session)
+{
+	sessions::serve(session, ALLOWED_KEYS);
+	ssh_disconnect(session);
+	ssh_free(session);
+}
+
+void *serve_in_thread(void *session)
+{
+	serve(static_cast<ssh_session>(session));
+	--clients;
+	return nullptr;
+}
+
+// A thread for session, on this one's core: there only one runs at a time
+// and another only goes on when that rests (Docs/Cooperative.md), which the
+// port of OpenSSL, built without threads, needs. False if it can't have one.
+bool start_thread(const ssh_session session)
+{
+	constexpr std::size_t STACK = 256 * 1024;
+	pthread_attr_t attributes;
+	pthread_attr_init(&attributes);
+	pthread_attr_setstacksize(&attributes, STACK);
+	pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
+	pthread_attr_setplacement_np(&attributes, static_cast<unsigned int>(threads::Work::LIGHT),
+		static_cast<unsigned int>(threads::SharedMemory::OFTEN), static_cast<unsigned int>(threads::IfUnmet::FAIL));
+	pthread_t thread;
+	++clients;
+	const bool is_started = pthread_create(&thread, &attributes, &serve_in_thread, session) == 0;
+	clients -= is_started ? 0 : 1;
+	pthread_attr_destroy(&attributes);
+	return is_started;
 }
 
 } // namespace sshd::detail
@@ -69,10 +112,14 @@ int main()
 	}
 	for (;;) {
 		ssh_session session = ssh_new();
-		if (ssh_bind_accept(bind, session) == SSH_OK) {
-			sshd::sessions::serve(session, detail::ALLOWED_KEYS);
-			ssh_disconnect(session);
+		if (ssh_bind_accept(bind, session) != SSH_OK) {
+			ssh_free(session);
+		} else if (detail::clients >= detail::MOST_CLIENTS) {
+			qos::runtime::println("sshd: {} clients already: another refused", detail::MOST_CLIENTS);
+			ssh_silent_disconnect(session);
+			ssh_free(session);
+		} else if (!detail::start_thread(session)) {	// this core isn't a shared one, or no room: one at a time, then
+			detail::serve(session);
 		}
-		ssh_free(session);
 	}
 }

@@ -124,8 +124,8 @@ pieces of 8MB, and the machine writes the pieces that are all zeros itself:
 14 s. 32-bit sector numbers (`ata::read`, the MBR, FAT32) reach 2TB.
 
 `tools/probe.py HOST --put FILE data/NAME` copies a file there and compares
-it: 100MB in 32 s on the E-350. (`ssh` can't: `sshd` keeps a command's
-input in a file on QOS's own volume.)
+it: 100MB in 32 s on the E-350. (Or with
+`ssh HOST 'cat > /data/NAME' < FILE`.)
 
 ## Open questions
 

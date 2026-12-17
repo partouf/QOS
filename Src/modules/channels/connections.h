@@ -10,6 +10,8 @@
 // table's lock is held only for searching, claiming, filling and clearing
 // entries, never during fs or the screen.
 
+#include "remote_terminals.h"
+
 #include "qos/modules/channels.h"
 
 #include <cstdint>
@@ -41,8 +43,9 @@ constexpr std::uint32_t IN_INDEX = static_cast<std::uint32_t>(channels::IN);
 bool init();
 
 // Forget the connections of programs that ended; lost_reader[t] is set for
-// each terminal t whose reader (a TERMINAL IN) went with them
-void forget_ended(bool (&lost_reader)[TERMINALS]);
+// each terminal t whose reader (a TERMINAL IN) went with them; their remote
+// terminals are closed
+void forget_ended(bool (&lost_reader)[remote_terminals::ALL_TERMINALS]);
 
 // program's connection for channel, nullptr if none
 Connection *find(std::uint32_t program, std::uint32_t channel);
@@ -55,6 +58,9 @@ Connection *terminal_input(std::uint32_t channel);
 // from): only then is what is typed there kept and echoed (a program that
 // takes the keys itself, like bin/typing, never reads its IN)
 bool has_reader(std::uint32_t terminal);
+
+// Whether any program's channel leads to terminal
+bool leads_to(std::uint32_t terminal);
 
 // program's channel to terminal (TERMINAL) or the console (CONSOLE)
 bool connect(std::uint32_t program, std::uint32_t channel, Kind kind, std::uint32_t terminal);
