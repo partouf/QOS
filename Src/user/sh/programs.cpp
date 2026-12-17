@@ -137,6 +137,30 @@ private:
 	std::vector<std::string> paths_;
 };
 
+// The program at path started; a Linux program, as QKernel says it is, by
+// bin/linux: its full path, then its arguments. Its number; nullopt, with a
+// message, if it can't be started (why: the status for that).
+std::optional<std::uint32_t> start(const std::string_view path, const std::span<const std::string_view> arguments,
+	const qos::runtime::Streams &streams, std::uint32_t &why)
+{
+	constexpr std::string_view LINUX = "bin/linux";
+	auto started = qos::runtime::run(path, arguments, qos::run::Sharing::ONLY, streams);
+	auto refused = path;
+	if (!started && started.error() == qos::run::Result::LINUX_PROGRAM) {
+		const auto full_path = '/' + std::string{path};
+		std::vector<std::string_view> for_linux{full_path};
+		for_linux.insert(for_linux.end(), arguments.begin(), arguments.end());
+		started = qos::runtime::run(LINUX, for_linux, qos::run::Sharing::ONLY, streams);
+		refused = LINUX;
+	}
+	if (!started) {
+		qos::runtime::println(qos::runtime::stream::err(), "sh: /{}: {}", refused, qos::runtime::describe(started.error()));
+		why = started.error() == qos::run::Result::NO_FILE ? status::NOT_FOUND : status::NOT_EXECUTABLE;
+		return std::nullopt;
+	}
+	return *started;
+}
+
 struct Started {
 	std::uint32_t program;
 	bool has_ended;
@@ -203,10 +227,10 @@ std::optional<std::string> path(const std::string_view command)
 
 std::uint32_t run(const std::string_view path, const std::span<const std::string_view> arguments)
 {
-	const auto started = qos::runtime::run(path, arguments, qos::run::Sharing::ONLY);
+	std::uint32_t why = status::SUCCESS;
+	const auto started = detail::start(path, arguments, {}, why);
 	if (!started) {
-		qos::runtime::println(qos::runtime::stream::err(), "sh: /{}: {}", path, qos::runtime::describe(started.error()));
-		status::set(started.error() == qos::run::Result::NO_FILE ? status::NOT_FOUND : status::NOT_EXECUTABLE);
+		status::set(why);
 		return status::last();
 	}
 	status::started(*started);
@@ -260,13 +284,10 @@ void run(const std::span<const Part> pipeline)
 		for (std::size_t i = 0; i < pipeline.size() && not_started == status::SUCCESS; ++i) {
 			const auto &part = pipeline[i];
 			// append: what isn't to be kept is gone already
-			const auto program = qos::runtime::run(part.path, part.arguments, qos::run::Sharing::ONLY,
-				{.in = places[i].in, .out = places[i].out, .err = places[i].err, .append = true});
+			const auto program = detail::start(part.path, part.arguments,
+				{.in = places[i].in, .out = places[i].out, .err = places[i].err, .append = true}, not_started);
 			if (program) {
 				started.push_back({*program, false, 0});
-			} else {
-				qos::runtime::println(qos::runtime::stream::err(), "sh: /{}: {}", part.path, qos::runtime::describe(program.error()));
-				not_started = status::NOT_EXECUTABLE;
 			}
 		}
 	}

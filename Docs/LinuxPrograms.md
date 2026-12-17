@@ -1,6 +1,10 @@
 # Running Linux programs
 
-`bin/linux FILE [ARGUMENT...]` runs a 32-bit x86 Linux program. So far: static
+`bin/linux FILE [ARGUMENT...]` runs a 32-bit x86 Linux program. `sh` starts it by
+itself: QKernel refuses to run such a file and says why (`LINUX_PROGRAM`), so
+`/data/test/mplayer film.avi` is `linux /data/test/mplayer film.avi`, also in a
+pipeline and over `ssh`. A file that doesn't say it is for Linux
+(`qos/kernel/program_identity.h`) still needs `linux` in front. So far: static
 programs at a fixed address, also with glibc: BusyBox, Doom, ffmpeg and
 mplayer run (`Src/user/linux/tests/`).
 

@@ -25,7 +25,8 @@ std::optional<std::string> find(std::string_view command);
 // run ("sh: ls: command not found", "sh: ./x: No such file or directory")
 std::optional<std::string> path(std::string_view command);
 
-// Run the program at path with arguments and wait for it to end. It runs
+// Run the program at path with arguments and wait for it to end; a Linux
+// program with bin/linux (Docs/LinuxPrograms.md). It runs
 // only on a shared core (Sharing::ONLY: "no free processor" if there is
 // none), with the shell's streams, limits and group; the shell rests while
 // it waits, so the core's other programs go on, and says so when it ends
