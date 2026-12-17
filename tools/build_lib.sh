@@ -299,6 +299,9 @@ KERNEL_MODULES="events debug programs modules acpi memory uptime cpus randomness
 # For a module that reads a file in etc/ (qos/config_file.h): it imports fs and debug
 CONFIG_FILE="Src/cpp/config/config_file.cpp Src/cpp/config/config_reader.cpp"
 
+# For a module that calls netstack's tcp_accept, tcp_connect, tcp_send or tcp_receive
+NETSTACK_CALLS="Src/cpp/interfaces/netstack.cpp"
+
 # ata's reader of partition tables, for fs too (disks that aren't ata's)
 PARTITION_TABLE="Src/modules/ata/partition_table.cpp Src/modules/ata/mbr.cpp Src/modules/ata/gpt.cpp Src/modules/ata/crc32.cpp"
 
@@ -326,8 +329,8 @@ build_module() {
 	netstack) LINK_EXTRA="$imports Output/libnetdev.so Output/libuptime.so Output/libfs.so Output/libevents.so Output/libprograms.so Output/librandomness.so" \
 		link_module netstack Src/modules/netstack $CONFIG_FILE ;;
 	netsockets) LINK_EXTRA="$imports Output/libnetstack.so Output/libevents.so Output/libprograms.so" \
-		link_module netsockets Src/modules/netsockets ;;
-	netterm) LINK_EXTRA="$imports Output/libchannels.so Output/libnetstack.so" link_module netterm Src/modules/netterm ;;
+		link_module netsockets Src/modules/netsockets $NETSTACK_CALLS ;;
+	netterm) LINK_EXTRA="$imports Output/libchannels.so Output/libnetstack.so" link_module netterm Src/modules/netterm $NETSTACK_CALLS ;;
 	thermal) LINK_EXTRA="$imports Output/libpci.so" link_module thermal Src/modules/thermal Src/cpp/common/text_line.cpp ;;
 	probe) LINK_EXTRA="$imports Output/libata.so Output/libdebug.so" link_module probe Src/modules/probe ;;
 	perf) LINK_EXTRA="$imports Output/libcpus.so Output/libdebug.so" link_module perf Src/modules/perf Src/cpp/common/text_line.cpp ;;
@@ -431,7 +434,8 @@ CROSS
 #                      open, read, write, sbrk, _exit, ...), with musl's DNS
 #                      resolver for getaddrinfo (third_party/musl/src/network)
 #   Output/libqosrt.a  the runtime (Src/user/runtime: crt0 with _start,
-#                      operator new, streams, ...)
+#                      operator new, streams, ...), with the caller's side
+#                      of a module's interface (Src/cpp/interfaces/netsockets.cpp)
 #   Output/libssp_nonshared.a the stack protector's __stack_chk_fail_local,
 #                      linked into every shared library (Src/user/compat/ssp)
 #   Output/libpthread.a POSIX threads (Src/user/compat/pthread), a library
@@ -447,7 +451,7 @@ build_program_libraries() {
 		&& [ -z "$(find Src/user/compat Src/user/runtime Src/cpp/include \
 		third_party/libstdc++ third_party/musl Output/picolibc/usr/lib/libc.a Output/toolchain/qos.specs \
 		-newer Output/libposix.a -print -quit)" ] \
-		&& [ -z "$(find Src/user/compat Src/user/runtime Src/cpp/include \
+		&& [ -z "$(find Src/user/compat Src/user/runtime Src/cpp/include Src/cpp/interfaces/netsockets.cpp \
 		third_party/libstdc++ Output/picolibc/usr/lib/libc.a Output/toolchain/qos.specs \
 		-newer Output/libqosrt.a -print -quit)" ] && [ -f Output/libpthread.a ] \
 		&& [ -z "$(find Src/user/compat Src/cpp/include Output/picolibc/usr/lib/libc.a Output/toolchain/qos.specs \
@@ -456,7 +460,7 @@ build_program_libraries() {
 		return
 	fi
 	static_library posix Src/user/compat/posix/*.cpp third_party/musl/src/network/*.c
-	static_library qosrt Src/user/runtime/*.cpp
+	static_library qosrt Src/user/runtime/*.cpp Src/cpp/interfaces/netsockets.cpp
 	static_library pthread Src/user/compat/pthread/*.cpp
 	CXXFLAGS="$CXXFLAGS -fPIC" static_library ssp_nonshared Src/user/compat/ssp/*.cpp
 	POSIX_LIBRARY_REBUILD=""

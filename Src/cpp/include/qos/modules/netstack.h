@@ -283,16 +283,7 @@ bool tcp_unlisten(Listener listener);
 // Call the overload below.
 [[nodiscard]] std::uint32_t tcp_accept(Listener listener, std::span<char> info, std::uint32_t timeout_ms);
 
-[[nodiscard]] inline std::expected<ConnectionInfo, TcpError> tcp_accept(const Listener listener, const std::uint32_t timeout_ms)
-{
-	ConnectionInfo info{};
-	const auto result = netstack::tcp_accept(listener, std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)},
-		timeout_ms);
-	if (result != 0) {
-		return std::unexpected(static_cast<TcpError>(result - 1));
-	}
-	return info;
-}
+[[nodiscard]] std::expected<ConnectionInfo, TcpError> tcp_accept(Listener listener, std::uint32_t timeout_ms);
 
 // netstack::tcp_connect(setup, info) -> 0 once the connection is
 // established (info: exactly sizeof(ConnectionInfo) bytes), else a TcpError
@@ -300,16 +291,7 @@ bool tcp_unlisten(Listener listener);
 // handshake. Call the overload below.
 [[nodiscard]] std::uint32_t tcp_connect(std::span<const char> setup, std::span<char> info);
 
-[[nodiscard]] inline std::expected<ConnectionInfo, TcpError> tcp_connect(const ConnectSetup &setup)
-{
-	ConnectionInfo info{};
-	const auto result = netstack::tcp_connect(std::span<const char>{reinterpret_cast<const char *>(&setup), sizeof(setup)},
-		std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)});
-	if (result != 0) {
-		return std::unexpected(static_cast<TcpError>(result - 1));
-	}
-	return info;
-}
+[[nodiscard]] std::expected<ConnectionInfo, TcpError> tcp_connect(const ConnectSetup &setup);
 
 // netstack::tcp_send(connection, data, info, timeout_ms) -> 0 when some of
 // data was taken (info.size bytes: as much as the send buffer had room
@@ -318,17 +300,7 @@ bool tcp_unlisten(Listener listener);
 // the overload below.
 [[nodiscard]] std::uint32_t tcp_send(Connection connection, std::span<const std::byte> data, std::span<char> info, std::uint32_t timeout_ms);
 
-inline std::expected<std::uint32_t, TcpError> tcp_send(const Connection connection, const std::span<const std::byte> data,
-	const std::uint32_t timeout_ms)
-{
-	TransferInfo info{};
-	const auto result = netstack::tcp_send(connection, data, std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)},
-		timeout_ms);
-	if (result != 0) {
-		return std::unexpected(static_cast<TcpError>(result - 1));
-	}
-	return info.size;
-}
+std::expected<std::uint32_t, TcpError> tcp_send(Connection connection, std::span<const std::byte> data, std::uint32_t timeout_ms);
 
 // netstack::tcp_receive(connection, buffer, info, timeout_ms) -> 0 with
 // info.size bytes read into buffer (0: the peer closed, nothing more
@@ -336,17 +308,7 @@ inline std::expected<std::uint32_t, TcpError> tcp_send(const Connection connecti
 // the overload below.
 [[nodiscard]] std::uint32_t tcp_receive(Connection connection, std::span<std::byte> buffer, std::span<char> info, std::uint32_t timeout_ms);
 
-inline std::expected<std::uint32_t, TcpError> tcp_receive(const Connection connection, const std::span<std::byte> buffer,
-	const std::uint32_t timeout_ms)
-{
-	TransferInfo info{};
-	const auto result = netstack::tcp_receive(connection, buffer, std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)},
-		timeout_ms);
-	if (result != 0) {
-		return std::unexpected(static_cast<TcpError>(result - 1));
-	}
-	return info.size;
-}
+std::expected<std::uint32_t, TcpError> tcp_receive(Connection connection, std::span<std::byte> buffer, std::uint32_t timeout_ms);
 
 // netstack::tcp_close(connection) -> whether it was open: it closes in
 // order (what was sent still goes, then a FIN) and the number is no longer

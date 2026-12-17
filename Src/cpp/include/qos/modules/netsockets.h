@@ -133,17 +133,7 @@ static_assert(sizeof(Destination) == 10);
 // timeout_ms (0: only what is there). Call the overload below.
 [[nodiscard]] std::uint32_t receive(Socket socket, std::span<std::byte> buffer, std::span<char> received, std::uint32_t timeout_ms);
 
-[[nodiscard]] inline std::expected<Received, ReceiveError> receive(const Socket socket, const std::span<std::byte> buffer,
-	const std::uint32_t timeout_ms)
-{
-	Received received{};
-	const auto result = netsockets::receive(socket, buffer,
-		std::span<char>{reinterpret_cast<char *>(&received), sizeof(received)}, timeout_ms);
-	if (result != 0) {
-		return std::unexpected(static_cast<ReceiveError>(result - 1));
-	}
-	return received;
-}
+[[nodiscard]] std::expected<Received, ReceiveError> receive(Socket socket, std::span<std::byte> buffer, std::uint32_t timeout_ms);
 
 // netsockets::close(socket) -> whether it was an open socket of the
 // caller's (now closed; what it had received is dropped)
@@ -214,31 +204,13 @@ struct TransferInfo {
 // there). Call the overload below.
 [[nodiscard]] std::uint32_t accept(Listener listener, std::span<char> info, std::uint32_t timeout_ms);
 
-[[nodiscard]] inline std::expected<StreamInfo, StreamError> accept(const Listener listener, const std::uint32_t timeout_ms)
-{
-	StreamInfo info{};
-	const auto result = netsockets::accept(listener, std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)},
-		timeout_ms);
-	if (result != 0) {
-		return std::unexpected(static_cast<StreamError>(result - 1));
-	}
-	return info;
-}
+[[nodiscard]] std::expected<StreamInfo, StreamError> accept(Listener listener, std::uint32_t timeout_ms);
 
 // netsockets::connect(setup, info) -> 0 with the new stream in info once
 // it is connected, else a StreamError + 1. Call the overload below.
 [[nodiscard]] std::uint32_t connect(std::span<const char> setup, std::span<char> info);
 
-[[nodiscard]] inline std::expected<StreamInfo, StreamError> connect(const ConnectSetup &setup)
-{
-	StreamInfo info{};
-	const auto result = netsockets::connect(std::span<const char>{reinterpret_cast<const char *>(&setup), sizeof(setup)},
-		std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)});
-	if (result != 0) {
-		return std::unexpected(static_cast<StreamError>(result - 1));
-	}
-	return info;
-}
+[[nodiscard]] std::expected<StreamInfo, StreamError> connect(const ConnectSetup &setup);
 
 // netsockets::write(stream, data, info, timeout_ms) -> 0 when some of data
 // was taken (info.size bytes, as much as there was room for: write the rest
@@ -246,34 +218,14 @@ struct TransferInfo {
 // Call the overload below.
 [[nodiscard]] std::uint32_t write(Stream stream, std::span<const std::byte> data, std::span<char> info, std::uint32_t timeout_ms);
 
-inline std::expected<std::uint32_t, StreamError> write(const Stream stream, const std::span<const std::byte> data,
-	const std::uint32_t timeout_ms)
-{
-	TransferInfo info{};
-	const auto result = netsockets::write(stream, data, std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)},
-		timeout_ms);
-	if (result != 0) {
-		return std::unexpected(static_cast<StreamError>(result - 1));
-	}
-	return info.size;
-}
+std::expected<std::uint32_t, StreamError> write(Stream stream, std::span<const std::byte> data, std::uint32_t timeout_ms);
 
 // netsockets::read(stream, buffer, info, timeout_ms) -> 0 with info.size
 // bytes read into buffer (0: the end of the stream), else a StreamError +
 // 1 (TIMED_OUT: nothing within timeout_ms). Call the overload below.
 [[nodiscard]] std::uint32_t read(Stream stream, std::span<std::byte> buffer, std::span<char> info, std::uint32_t timeout_ms);
 
-inline std::expected<std::uint32_t, StreamError> read(const Stream stream, const std::span<std::byte> buffer,
-	const std::uint32_t timeout_ms)
-{
-	TransferInfo info{};
-	const auto result = netsockets::read(stream, buffer, std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)},
-		timeout_ms);
-	if (result != 0) {
-		return std::unexpected(static_cast<StreamError>(result - 1));
-	}
-	return info.size;
-}
+std::expected<std::uint32_t, StreamError> read(Stream stream, std::span<std::byte> buffer, std::uint32_t timeout_ms);
 
 // netsockets::close_stream(stream) -> whether it was an open stream of the
 // caller's: what was written still goes, then it closes (with unread data:
