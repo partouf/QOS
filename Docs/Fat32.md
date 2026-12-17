@@ -112,8 +112,8 @@ it; `fs::set_flags` sets or clears it in place.
 and marks the programs in `bin` and `test` with
 `tools/fat_mark_executable.py` (every regular file of a directory gets
 its name as a long name and a `QX` alias; the directory is written again
-and grows if it must). `qos_fat16_small.img` is 6MB now: QOS's modules
-and programs (about 4.4MB) no longer fitted in 2.5MB.
+and grows if it must). `qos_fat16_small.img` is 12MB (2.5MB, then 6MB before): QOS's modules
+and programs take over 6MB, and `padding.bin` fills the rest but 100KB.
 
 Checked (QEMU, the data partition, through `probed`): long names
 created, read back in another case, listed by mtools with their aliases;

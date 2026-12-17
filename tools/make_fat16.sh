@@ -8,9 +8,9 @@
 #                         test/, etc/ as in Output/qos.img, from the built
 #                         parts Output/*.prt: build them first), plus the
 #                         test files (for test/fattest)
-#   Output/qos_fat16_small.img  the same in 6MB, clusters of 512
+#   Output/qos_fat16_small.img  the same in 12MB, clusters of 512
 #                         bytes, and padding.bin, which leaves about 100KB
-#                         free: small enough to fill (test/fattest fill)
+#                         free: little enough to fill (test/fattest fill)
 # Boot QOS with one as the second disk: FAT=Output/fat16.img ./run.sh. The
 # module fs then serves every file from it (Docs/Fat16.md).
 set -e
@@ -39,11 +39,11 @@ truncate -s 16M "$image"
 put_system "$image"
 
 # Small, with clusters of one sector, for filling the volume (test/fattest
-# fill): 6MB, room for QOS's modules and programs (about 4.4MB; FAT16
+# fill): 12MB, room for QOS's modules and programs (over 6MB; FAT16
 # needs 4085 clusters at least)
 image=Output/qos_fat16_small.img
 : > "$image"
-truncate -s 6M "$image"
+truncate -s 12M "$image"
 "$MKFS_FAT" -F 16 -s 1 -n QOSSMALL -i 51051054 "$image" > /dev/null
 put_system "$image"
 fill_but "$image" 100
