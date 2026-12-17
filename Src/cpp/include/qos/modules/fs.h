@@ -69,7 +69,7 @@ enum class StreamEnd : std::uint32_t {
 // fs::connect(path, end) -> whether path is a stream of the calling
 // program's family, which has one more such end now.
 // fs::disconnect(path, end): one fewer. They change memory only. For the
-// module channels; modules only. (end: a StreamEnd; exports take no enums.)
+// module channels; modules only. (end: a StreamEnd as a number.)
 [[nodiscard]] bool connect(std::string_view path, std::uint32_t end);
 void disconnect(std::string_view path, std::uint32_t end);
 

@@ -67,7 +67,7 @@ enum class IfUnmet : std::uint32_t {
 // `void entry(std::uintptr_t)` in the program) on the stack below stack_top
 // (the program's writable memory, 16-byte aligned; the kernel writes the
 // first 20 bytes below it). work, shared_memory, if_unmet: a Work,
-// SharedMemory and IfUnmet as numbers (exports take no enums). Also FAILED
+// SharedMemory and IfUnmet as numbers. Also FAILED
 // when the table of threads is full or no core has room.
 std::uint32_t start(std::uintptr_t entry, std::uintptr_t argument, std::uintptr_t stack_top,
 	std::uint32_t work, std::uint32_t shared_memory, std::uint32_t if_unmet);

@@ -88,7 +88,7 @@ enum class IfNoFreeCore : std::uint32_t {
 // and returns its number right away, without waiting for it; FAILED if it
 // couldn't start (QKernel prints why). When it exits, QKernel prints its
 // exit code and ENDED goes out on TOPIC. if_no_free_core: an IfNoFreeCore
-// as a number (exports take no enums). arguments: each text followed by a
+// as a number. arguments: each text followed by a
 // '\0' (empty: none); redirect: empty, or three paths each followed by a
 // '\0' (in, out, err; an empty one: the default) for its standard streams;
 // streams: the terminal (bits 0-7) the channels without a path lead to (a
