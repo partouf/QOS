@@ -54,8 +54,10 @@ the BSP only halted.
 | `STATUS` (new) | BSP | reads QKernel's list of programs |
 | `END` (new) | BSP | marks programs in QKernel's list; each ends on its own core |
 
-Module calls (`INT 0x81`) aren't system calls and don't change: a module's
-export runs on the caller's core.
+Module calls (`INT 0x81`) aren't system calls: a module's export runs on
+the caller's core, unless it hands its work to the boot processor itself.
+QKernel's own modules do that (`forwarded_calls::call`) for what only the
+boot processor may do, such as changing a program's page tables.
 
 `data/test/bsptest [SECONDS]` shows it: it makes calls of both kinds again and
 again and prints how long one takes and how busy CPU 0 is meanwhile. On the

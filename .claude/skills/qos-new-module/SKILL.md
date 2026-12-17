@@ -32,6 +32,19 @@ Background: `Docs/Modules.md` (the export ABI, loading, every existing module).
    ```
    QKernel's own modules (`KERNEL_MODULES`) have import libraries too. If programs should call it, add NAME to `QOS_LINK_DEPENDS`'s list in `cmake/qos-toolchain.cmake`; a program that calls it links it by name: `target_link_libraries(PROGRAM PRIVATE NAME)` in its `CMakeLists.txt` (`-lNAME`).
 
+   **Which processor runs it:** an export runs on its caller's core, so several cores can be in it at once. Some work is intentionally done on the boot processor instead; leave it there, it is not an inefficiency to fix. Reasons to choose it:
+   - **Only it may do it:** the kernel's work, such as changing a program's page tables or loading, is done in one place, so it needn't be safe on every core at once.
+   - **The program's core is the program's:** slow work that the caller needn't wait for (a disk flush, drawing) would take time from the program, and on a shared core from the others there.
+   - **Work for many calls at once:** however often programs write, the screen is drawn and the disk flushed a few times, not once per call.
+   - **It must go on without a caller:** a sound buffer to look after, a key to act on, the picture of a program that ended.
+   - **One owner:** what only the boot processor changes can't be changed by two cores at once.
+
+   Reasons not to: it does one thing at a time, so long work there holds up every program's system calls (do it in parts), and handing over costs far more than a plain call. A short call that only reads, or works on the module's own state under its lock, stays on the caller's core. The ways to do it:
+   - QKernel's own modules hand a call over with `qos::forwarded_calls::call` when only the boot processor may do the work (a program's page tables); the caller rests until it is done.
+   - A loadable module can't hand a call over. What may happen after the call returns (drawing, writing back, polling a device) it leaves to the boot processor's loop, `uptime::in_background`; its rules, and those of `every_tick`, are in `qos/modules/uptime.h`.
+
+   Say in the interface's comment when a call's work is done on the boot processor or after it returned. A new export that seems to need handing over from a loadable module is a choice for the user (skill `qos-kernel`).
+
 4. **Build and test:** `./build.sh NAME` (a new file is put into the images; QKernel installs everything in `mods/` at boot, dependencies sorted by retrying). The boot prints "NAME at 0x..., NN exports registered" or why not. Then use it from a program or module and test (skill `qos-test`). `bin/lsmod NAME` lists its exports.
 
 5. **Document** it in `Docs/Modules.md` (and a line in CLAUDE.md only if it changes a rule).
