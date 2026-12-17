@@ -6,22 +6,16 @@
 //   # name value: times in milliseconds, sizes in bytes
 //   time_wait 60000
 //
-// words separated by spaces or tabs, '#' starting a comment. A line with an
-// unknown name, a value that isn't a number or is outside the setting's
-// range, or a value that contradicts another setting (min_rto <=
-// initial_rto <= max_rto, ...) is a problem of that line: the setting keeps
-// its default. When two settings contradict each other, the one set later
-// in the file goes back to its default. The file only reads the text;
-// applying it is the module's.
-//
-//   const auto read = netstack::tcp::read_settings(text);
-//   for (const auto &problem : read.problems) { ... problem.line, problem.error ... }
-//   use(read.settings);
+// A value that contradicts another setting (min_rto <= initial_rto <=
+// max_rto, ...) is a problem of its line too: of the two, the one set later
+// in the file goes back to its default. This file only reads the text
+// (qos/config_reader.h); applying it is the module's.
+
+#include "qos/config_reader.h"
 
 #include <cstdint>
 #include <span>
 #include <string_view>
-#include <vector>
 
 namespace netstack::tcp {
 
@@ -61,27 +55,8 @@ struct SettingDescription {
 // Every setting, in the order TcpSettings has them
 [[nodiscard]] std::span<const SettingDescription> setting_descriptions();
 
-enum class SettingError : std::uint8_t {
-	UNKNOWN_NAME,
-	MISSING_VALUE,
-	NOT_A_NUMBER,
-	OUT_OF_RANGE,		// outside the setting's own range
-	CONTRADICTS,		// against another setting (it keeps its default)
-	UNEXPECTED_WORD,	// more after the value
-};
-
-struct SettingProblem {
-	std::uint32_t line = 0;		// from 1
-	SettingError error{};
-	std::string_view name;		// as the line has it (points into the text)
-};
-
-struct SettingsRead {
-	TcpSettings settings;
-	std::vector<SettingProblem> problems;	// in the order of the lines
-};
-
-[[nodiscard]] SettingsRead read_settings(std::string_view text);
+// What a wrong line would set keeps its default
+[[nodiscard]] TcpSettings read_settings(qos::config::Reader &file);
 
 // Whether the settings agree with every range and each other (the
 // defaults do; so does what read_settings gives)

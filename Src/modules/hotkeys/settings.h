@@ -1,13 +1,13 @@
 #pragma once
 
 // etc/hotkeys.conf (namespace hotkeys::settings): which special key does
-// what. Pure: only standard headers and the key codes (host-tested,
-// tools/tests).
+// what (Src/hotkeys.conf says how). Pure: only standard headers and the key
+// codes (host-tested, tools/tests).
+
+#include "qos/config_reader.h"
 
 #include <cstdint>
-#include <expected>
-#include <optional>
-#include <string_view>
+#include <vector>
 
 namespace hotkeys::settings {
 
@@ -26,15 +26,7 @@ struct Hotkey {
 	friend constexpr bool operator==(const Hotkey &, const Hotkey &) = default;
 };
 
-enum class Error : std::uint8_t {
-	UNKNOWN_KEY,
-	UNKNOWN_ACTION,
-	BAD_AMOUNT,	// not one the action takes, or none
-	UNEXPECTED_WORD,
-};
-
-// One line, without its end: a hotkey, or nothing if it is blank or a
-// comment
-[[nodiscard]] std::expected<std::optional<Hotkey>, Error> read_line(std::string_view line);
+// The hotkeys in the file, one for a key: its last line counts
+std::vector<Hotkey> read_hotkeys(qos::config::Reader &file);
 
 } // namespace hotkeys::settings

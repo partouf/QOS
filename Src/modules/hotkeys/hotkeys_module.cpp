@@ -5,11 +5,11 @@
 #include "actions.h"
 #include "settings.h"
 
+#include "qos/config_file.h"
 #include "qos/spinlock.h"
 #include "qos/abi/module_api.h"
 #include "qos/modules/debug.h"
 #include "qos/modules/events.h"
-#include "qos/modules/fs.h"
 #include "qos/modules/hotkeys.h"
 #include "qos/modules/keyboard.h"
 #include "qos/modules/programs.h"
@@ -19,52 +19,28 @@
 #include <algorithm>
 #include <cstdint>
 #include <optional>
-#include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 namespace hotkeys::detail {
 
-constexpr std::string_view FILE = "etc/hotkeys.conf";
+constexpr std::string_view PATH = "etc/hotkeys.conf";
 
 std::vector<settings::Hotkey> *known;	// made by init: no global constructors
 constinit qos::SpinLock lock;		// known
 std::uint32_t mailbox;
 
-std::string_view text_of(const settings::Error error)
-{
-	switch (error) {
-	case settings::Error::UNKNOWN_KEY: return "no such key";
-	case settings::Error::UNKNOWN_ACTION: return "no such action";
-	case settings::Error::BAD_AMOUNT: return "the action needs something else after it";
-	case settings::Error::UNEXPECTED_WORD: return "a word too many";
-	}
-	return "";
-}
-
 // Nothing if it isn't there
 std::optional<std::vector<settings::Hotkey>> read_file()
 {
-	constexpr std::uint32_t MOST = 4096;
-	std::vector<char> bytes(MOST);
-	const auto count = fs::read(FILE, 0, std::span<char>{bytes});
-	if (count == fs::NO_SIZE) {
+	const auto text = qos::config::load(PATH);
+	if (!text) {
 		return std::nullopt;
 	}
-	std::vector<settings::Hotkey> hotkeys;
-	std::string_view text{bytes.data(), count};
-	for (std::uint32_t number = 1; !text.empty(); ++number) {
-		const auto line = text.substr(0, text.find('\n'));
-		text.remove_prefix(std::min(line.size() + 1, text.size()));
-		const auto hotkey = settings::read_line(line);
-		if (!hotkey) {
-			qos::TextLine message;
-			debug::print(message.add(FILE).add(" line ").add_number(number).add(": ").add(text_of(hotkey.error())).add("\n").view());
-		} else if (*hotkey) {
-			hotkeys.push_back(**hotkey);
-		}
-	}
+	qos::config::Reader file{*text};
+	auto hotkeys = settings::read_hotkeys(file);
+	qos::config::print_problems(PATH, file.problems());
 	return hotkeys;
 }
 

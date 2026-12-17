@@ -302,58 +302,68 @@ void test_ring()
 	check(none.capacity() == 0 && none.write(bytes({1})) == 0 && none.peek(0, all) == 0, "ring: without a buffer");
 }
 
+struct SettingsRead {
+	netstack::tcp::TcpSettings settings;
+	std::vector<qos::config::Problem> problems;
+};
+
+SettingsRead read_settings(const std::string_view text)
+{
+	qos::config::Reader file{text};
+	const auto settings = netstack::tcp::read_settings(file);
+	return {settings, {file.problems().begin(), file.problems().end()}};
+}
+
 void test_settings()
 {
 	namespace tcp = netstack::tcp;
 	const tcp::TcpSettings defaults;
 	check(tcp::is_consistent(defaults), "settings: the defaults agree");
-	check(tcp::read_settings("").settings == defaults && tcp::read_settings("").problems.empty(), "settings: empty file");
+	check(read_settings("").settings == defaults && read_settings("").problems.empty(), "settings: empty file");
 	check(tcp::setting_descriptions().size() == 20, "settings: twenty settings");
 	// every name, each set to a value in its range (its minimum, unless that contradicts)
 	std::string all;
 	for (const auto &description : tcp::setting_descriptions()) {
 		all += std::string{description.name} + " " + std::to_string(defaults.*description.member) + "\n";
 	}
-	const auto read_all = tcp::read_settings(all);
+	const auto read_all = read_settings(all);
 	check(read_all.problems.empty() && read_all.settings == defaults, "settings: every name read");
-	const auto changed = tcp::read_settings("# a comment\n\n  mss 1200   # smaller\r\ntime_wait\t1000\nmax_connections 4\n"
+	const auto changed = read_settings("# a comment\n\n  mss 1200   # smaller\r\ntime_wait\t1000\nmax_connections 4\n"
 		"default_backlog 2\nsend_buffer 2048\n");
 	check(changed.problems.empty(), "settings: comments, blank lines, tabs, \\r\\n");
 	check(changed.settings.mss == 1200 && changed.settings.time_wait == 1000 && changed.settings.max_connections == 4
 		&& changed.settings.default_backlog == 2 && changed.settings.send_buffer == 2048
 		&& changed.settings.receive_buffer == defaults.receive_buffer, "settings: values set, the rest default");
-	const auto problems = tcp::read_settings("window_scale 7\nmss\nmss 12x\nmss -5\nmss 1461\nsyn_retries 3 extra\n"
+	const auto problems = read_settings("window_scale 7\nmss\nmss 12x\nmss -5\nmss 1461\nsyn_retries 3 extra\n"
 		"min_rto 100\n");
 	check(problems.problems.size() == 6, "settings: one problem per bad line");
 	if (problems.problems.size() == 6) {
 		const auto &found = problems.problems;
-		check(found[0].line == 1 && found[0].error == tcp::SettingError::UNKNOWN_NAME && found[0].name == "window_scale",
-			"settings: unknown name");
-		check(found[1].line == 2 && found[1].error == tcp::SettingError::MISSING_VALUE, "settings: missing value");
-		check(found[2].line == 3 && found[2].error == tcp::SettingError::NOT_A_NUMBER, "settings: not a number");
-		check(found[3].line == 4 && found[3].error == tcp::SettingError::NOT_A_NUMBER, "settings: negative");
-		check(found[4].line == 5 && found[4].error == tcp::SettingError::OUT_OF_RANGE, "settings: above the range");
-		check(found[5].line == 6 && found[5].error == tcp::SettingError::UNEXPECTED_WORD, "settings: a word after the value");
+		check(found[0] == qos::config::Problem{1, "window_scale: no such setting"}, "settings: unknown name");
+		check(found[1] == qos::config::Problem{2, "mss: needs a number from 64 to 1460"}, "settings: missing value");
+		check(found[2] == qos::config::Problem{3, "mss: '12x' is no number from 64 to 1460"}, "settings: not a number");
+		check(found[3].line == 4 && found[4].line == 5, "settings: outside the range");
+		check(found[5].line == 6, "settings: a word after the value");
 	}
 	check(problems.settings.mss == defaults.mss && problems.settings.syn_retries == defaults.syn_retries
 		&& problems.settings.min_rto == 100, "settings: bad lines keep the defaults, good ones count");
 	// contradictions: the later line goes back to its default, in either order
-	const auto contradicting = tcp::read_settings("initial_rto 500\nmin_rto 800\n");
+	const auto contradicting = read_settings("initial_rto 500\nmin_rto 800\n");
 	check(contradicting.problems.size() == 1 && contradicting.problems[0].line == 2
-		&& contradicting.problems[0].error == tcp::SettingError::CONTRADICTS && contradicting.problems[0].name == "min_rto",
+		&& contradicting.problems[0].text == "min_rto: keeps its default, min_rto can't be more than initial_rto",
 		"settings: min_rto above initial_rto: the later line is the problem");
 	check(contradicting.settings.initial_rto == 500 && contradicting.settings.min_rto == defaults.min_rto,
 		"settings: the contradicting one keeps its default");
-	const auto reversed = tcp::read_settings("min_rto 800\ninitial_rto 500\n");
+	const auto reversed = read_settings("min_rto 800\ninitial_rto 500\n");
 	check(reversed.problems.size() == 1 && reversed.problems[0].line == 2 && reversed.settings.min_rto == 800
 		&& reversed.settings.initial_rto == defaults.initial_rto, "settings: the other order");
-	const auto against_default = tcp::read_settings("max_rto 500\n");
-	check(against_default.problems.size() == 1 && against_default.problems[0].error == tcp::SettingError::CONTRADICTS
+	const auto against_default = read_settings("max_rto 500\n");
+	check(against_default.problems.size() == 1
 		&& against_default.settings.max_rto == defaults.max_rto, "settings: against another's default");
-	const auto backlog = tcp::read_settings("max_connections 4\n");
+	const auto backlog = read_settings("max_connections 4\n");
 	check(backlog.problems.size() == 1 && backlog.settings.max_connections == defaults.max_connections,
 		"settings: max_connections below default_backlog");
-	const auto both = tcp::read_settings("max_connections 4\ndefault_backlog 4\n");
+	const auto both = read_settings("max_connections 4\ndefault_backlog 4\n");
 	check(both.problems.empty() && both.settings.max_connections == 4, "settings: set together they agree");
 	check(tcp::is_consistent(contradicting.settings) && tcp::is_consistent(problems.settings), "settings: what is read agrees");
 	tcp::TcpSettings broken;

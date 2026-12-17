@@ -1,112 +1,67 @@
 // The network settings file (see settings_file.h)
 #include "settings_file.h"
+#include "ipv4.h"
 
-#include <charconv>
 #include <cstdint>
-#include <expected>
 #include <optional>
 #include <string_view>
+#include <vector>
 
 namespace netstack::settings_file::detail {
 
-constexpr std::string_view GATEWAY = "gateway";
 constexpr std::uint32_t MAX_PREFIX = 32;
 
-bool is_space(const char c)
+// The next word as "address/prefix" into entry
+void read_address(qos::config::Reader &file, Entry &entry)
 {
-	return c == ' ' || c == '\t';
+	const auto word = file.word();
+	const auto slash = word.find('/');
+	const auto address = ipv4::parse_address(word.substr(0, slash));
+	const auto prefix = slash != word.npos ? qos::config::number_in(word.substr(slash + 1)) : std::nullopt;
+	if (!address || !prefix || *prefix < 0 || *prefix > MAX_PREFIX) {
+		file.refuse("after the device comes a.b.c.d/prefix, the prefix 0 to 32");
+		return;
+	}
+	entry.address = *address;
+	entry.prefix_length = static_cast<std::uint8_t>(*prefix);
 }
 
-template <typename Number>
-std::optional<Number> number_of(const std::string_view text)
+void read_gateway(qos::config::Reader &file, Entry &entry)
 {
-	Number value{};
-	const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
-	if (text.empty() || error != std::errc{} || end != text.data() + text.size()) {
-		return std::nullopt;
+	const auto word = file.word();
+	if (word.empty()) {
+		return;	// none
 	}
-	return value;
+	const auto address = word == "gateway" ? ipv4::parse_address(file.word()) : std::nullopt;
+	if (!address) {
+		file.refuse("after the address only comes: gateway a.b.c.d");
+		return;
+	}
+	entry.gateway = *address;
 }
 
 } // namespace netstack::settings_file::detail
 
 namespace netstack::settings_file {
 
-std::string_view next_line(std::string_view &rest)
+std::vector<Entry> read_entries(qos::config::Reader &file)
 {
-	const auto end = rest.find('\n');
-	auto line = rest.substr(0, end);
-	rest = end == std::string_view::npos ? std::string_view{} : rest.substr(end + 1);
-	if (!line.empty() && line.back() == '\r') {
-		line.remove_suffix(1);
-	}
-	return line;
-}
-
-std::string_view next_word(std::string_view &rest)
-{
-	namespace detail = netstack::settings_file::detail;
-	while (!rest.empty() && detail::is_space(rest.front())) {
-		rest.remove_prefix(1);
-	}
-	std::size_t length = 0;
-	while (length < rest.size() && !detail::is_space(rest[length])) {
-		++length;
-	}
-	const auto word = rest.substr(0, length);
-	rest.remove_prefix(length);
-	return word;
-}
-
-std::expected<std::optional<Entry>, Error> read_line(std::string_view line)
-{
-	namespace detail = netstack::settings_file::detail;
-	if (const auto comment = line.find('#'); comment != std::string_view::npos) {
-		line = line.substr(0, comment);
-	}
-	auto rest = line;
-	const auto driver = next_word(rest);
-	if (driver.empty()) {
-		return std::optional<Entry>{};
-	}
-	const auto device_word = next_word(rest);
-	const auto address_word = next_word(rest);
-	if (address_word.empty()) {
-		return std::unexpected(Error::MISSING_WORDS);
-	}
-	if (driver.size() > MAX_DRIVER_NAME) {
-		return std::unexpected(Error::BAD_DRIVER);
-	}
-	const auto device = detail::number_of<std::uint32_t>(device_word);
-	if (!device) {
-		return std::unexpected(Error::BAD_DEVICE);
-	}
-	const auto slash = address_word.find('/');
-	if (slash == std::string_view::npos) {
-		return std::unexpected(Error::BAD_ADDRESS);
-	}
-	const auto address = ipv4::parse_address(address_word.substr(0, slash));
-	if (!address) {
-		return std::unexpected(Error::BAD_ADDRESS);
-	}
-	const auto prefix = detail::number_of<std::uint8_t>(address_word.substr(slash + 1));
-	if (!prefix || *prefix > detail::MAX_PREFIX) {
-		return std::unexpected(Error::BAD_PREFIX);
-	}
-	Entry entry{.driver = driver, .device = *device, .address = *address, .prefix_length = *prefix, .gateway = ipv4::ANY};
-	auto word = next_word(rest);
-	if (word == detail::GATEWAY) {
-		const auto gateway = ipv4::parse_address(next_word(rest));
-		if (!gateway) {
-			return std::unexpected(Error::BAD_GATEWAY);
+	constexpr std::uint32_t MOST_DEVICE = 255;
+	std::vector<Entry> entries;
+	while (file.next_line()) {
+		Entry entry{.line = file.line(), .driver = file.word(), .device = 0, .address = ipv4::ANY, .prefix_length = 0,
+			.gateway = ipv4::ANY};
+		if (entry.driver.size() > MAX_DRIVER_NAME) {
+			file.refuse("the driver's name is too long");
 		}
-		entry.gateway = *gateway;
-		word = next_word(rest);
+		entry.device = file.number(0u, MOST_DEVICE);
+		detail::read_address(file, entry);
+		detail::read_gateway(file, entry);
+		if (file.is_line_good()) {
+			entries.push_back(entry);
+		}
 	}
-	if (!word.empty()) {
-		return std::unexpected(Error::UNEXPECTED_WORD);
-	}
-	return entry;
+	return entries;
 }
 
 } // namespace netstack::settings_file

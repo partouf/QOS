@@ -305,38 +305,23 @@ void test_parse_address()
 void test_settings_file()
 {
 	namespace ipv4 = netstack::ipv4;
-	namespace settings = netstack::settings_file;
-	const auto entry = settings::read_line("e1000 0 10.0.2.15/24 gateway 10.0.2.2");
-	check(entry && *entry && (*entry)->driver == "e1000" && (*entry)->device == 0
-		&& (*entry)->address == ipv4::Address{10, 0, 2, 15} && (*entry)->prefix_length == 24
-		&& (*entry)->gateway == ipv4::Address{10, 0, 2, 2}, "settings: a full line");
-	const auto no_gateway = settings::read_line("\te1000   1\t192.168.7.2/16   # the second card");
-	check(no_gateway && *no_gateway && (*no_gateway)->device == 1 && (*no_gateway)->prefix_length == 16
-		&& (*no_gateway)->gateway == ipv4::ANY, "settings: tabs, no gateway, a comment");
-	for (const auto empty : {"", "   ", "# only a comment", "\t# indented comment"}) {
-		const auto result = settings::read_line(empty);
-		check(result && !*result, "settings: blank or comment gives nothing");
+	qos::config::Reader good{"# the cards\ne1000 0 10.0.2.15/24 gateway 10.0.2.2\n\n\te1000   1\t192.168.7.2/16   # the second card\r\n"};
+	const auto entries = netstack::settings_file::read_entries(good);
+	check(good.problems().empty() && entries.size() == 2, "settings: two lines");
+	if (entries.size() == 2) {
+		check(entries[0].line == 2 && entries[0].driver == "e1000" && entries[0].device == 0
+			&& entries[0].address == ipv4::Address{10, 0, 2, 15} && entries[0].prefix_length == 24
+			&& entries[0].gateway == ipv4::Address{10, 0, 2, 2}, "settings: a full line");
+		check(entries[1].line == 4 && entries[1].device == 1 && entries[1].prefix_length == 16
+			&& entries[1].gateway == ipv4::ANY, "settings: tabs, no gateway, a comment");
 	}
-	const auto error_of = [](const std::string_view line) {
-		const auto result = settings::read_line(line);
-		return result ? static_cast<settings::Error>(0xFF) : result.error();
-	};
-	check(error_of("e1000 0") == settings::Error::MISSING_WORDS, "settings: missing words");
-	check(error_of("averyveryverylongname 0 10.0.2.15/24") == settings::Error::BAD_DRIVER, "settings: driver too long");
-	check(error_of("e1000 x 10.0.2.15/24") == settings::Error::BAD_DEVICE, "settings: bad device");
-	check(error_of("e1000 0 10.0.2.15") == settings::Error::BAD_ADDRESS, "settings: no prefix");
-	check(error_of("e1000 0 10.0.2/24") == settings::Error::BAD_ADDRESS, "settings: bad address");
-	check(error_of("e1000 0 10.0.2.15/33") == settings::Error::BAD_PREFIX, "settings: prefix 33");
-	check(error_of("e1000 0 10.0.2.15/") == settings::Error::BAD_PREFIX, "settings: empty prefix");
-	check(error_of("e1000 0 10.0.2.15/24 gateway") == settings::Error::BAD_GATEWAY, "settings: gateway without address");
-	check(error_of("e1000 0 10.0.2.15/24 gateway 10.0.2") == settings::Error::BAD_GATEWAY, "settings: bad gateway");
-	check(error_of("e1000 0 10.0.2.15/24 mtu 1500") == settings::Error::UNEXPECTED_WORD, "settings: unexpected word");
-	check(error_of("e1000 0 10.0.2.15/24 gateway 10.0.2.2 extra") == settings::Error::UNEXPECTED_WORD,
-		"settings: word after the gateway");
-	// lines: \n and \r\n, a last line without one
-	std::string_view rest = "first\r\nsecond\n\nlast";
-	check(settings::next_line(rest) == "first" && settings::next_line(rest) == "second" && settings::next_line(rest).empty()
-		&& settings::next_line(rest) == "last" && rest.empty(), "settings: next_line");
+	for (const auto line : {"e1000", "e1000 0", "averyveryverylongname 0 10.0.2.15/24", "e1000 x 10.0.2.15/24",
+			"e1000 -1 10.0.2.15/24", "e1000 0 10.0.2.15", "e1000 0 10.0.2/24", "e1000 0 10.0.2.15/33", "e1000 0 10.0.2.15/",
+			"e1000 0 10.0.2.15/24 gateway", "e1000 0 10.0.2.15/24 gateway 10.0.2", "e1000 0 10.0.2.15/24 mtu 1500",
+			"e1000 0 10.0.2.15/24 gateway 10.0.2.2 extra"}) {
+		qos::config::Reader file{line};
+		check(netstack::settings_file::read_entries(file).empty() && file.problems().size() == 1, line);
+	}
 }
 
 void test_icmp()

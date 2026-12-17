@@ -1,15 +1,13 @@
 // TCP's settings and their file (see tcp_settings.h)
 #include "tcp_settings.h"
-#include "settings_file.h"
 
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <cstdint>
-#include <optional>
 #include <span>
+#include <string>
 #include <string_view>
-#include <vector>
+#include <utility>
 
 namespace netstack::tcp::detail {
 
@@ -73,16 +71,6 @@ const SettingDescription *description_of(const std::string_view name)
 	return nullptr;
 }
 
-std::optional<std::uint32_t> number_of(const std::string_view text)
-{
-	std::uint32_t value{};
-	const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
-	if (text.empty() || error != std::errc{} || end != text.data() + text.size()) {
-		return std::nullopt;
-	}
-	return value;
-}
-
 // The first relation the settings break, nullptr if none
 const Relation *broken_relation(const TcpSettings &settings)
 {
@@ -115,71 +103,43 @@ bool is_consistent(const TcpSettings &settings)
 	return detail::broken_relation(settings) == nullptr;
 }
 
-SettingsRead read_settings(const std::string_view text)
+TcpSettings read_settings(qos::config::Reader &file)
 {
 	namespace detail = netstack::tcp::detail;
-	SettingsRead read;
-	// where each setting was set (line 0: not in the file), as named there
-	std::array<std::uint32_t, detail::SETTING_COUNT> set_on_line{};
-	std::array<std::string_view, detail::SETTING_COUNT> set_as{};
-	auto rest = text;
-	for (std::uint32_t line_number = 1; !rest.empty(); ++line_number) {
-		auto line = settings_file::next_line(rest);
-		if (const auto comment = line.find('#'); comment != std::string_view::npos) {
-			line = line.substr(0, comment);
-		}
-		const auto name = settings_file::next_word(line);
-		if (name.empty()) {
-			continue;
-		}
-		const auto problem = [&](const SettingError error) {
-			read.problems.push_back({.line = line_number, .error = error, .name = name});
-		};
-		const auto *description = detail::description_of(name);
+	const TcpSettings defaults;
+	auto settings = defaults;
+	std::array<std::uint32_t, detail::SETTING_COUNT> set_on_line{};	// 0: not in the file
+	while (file.next_line()) {
+		const auto *description = detail::description_of(file.word());
 		if (description == nullptr) {
-			problem(SettingError::UNKNOWN_NAME);
+			file.refuse("no such setting");
 			continue;
 		}
-		const auto value_word = settings_file::next_word(line);
-		if (value_word.empty()) {
-			problem(SettingError::MISSING_VALUE);
-			continue;
+		const auto value = file.number(description->min, description->max);
+		if (file.is_line_good()) {
+			settings.*description->member = value;
+			set_on_line[static_cast<std::uint32_t>(description - detail::DESCRIPTIONS)] = file.line();
 		}
-		const auto value = detail::number_of(value_word);
-		if (!value) {
-			problem(SettingError::NOT_A_NUMBER);
-			continue;
-		}
-		if (*value < description->min || *value > description->max) {
-			problem(SettingError::OUT_OF_RANGE);
-			continue;
-		}
-		if (!settings_file::next_word(line).empty()) {
-			problem(SettingError::UNEXPECTED_WORD);
-			continue;
-		}
-		read.settings.*description->member = *value;
-		const auto index = static_cast<std::uint32_t>(description - detail::DESCRIPTIONS);
-		set_on_line[index] = line_number;
-		set_as[index] = name;
 	}
 	// the defaults agree with each other: undoing what the file set ends every contradiction
-	const TcpSettings defaults;
-	while (const auto *relation = detail::broken_relation(read.settings)) {
+	while (const auto *relation = detail::broken_relation(settings)) {
 		const auto smaller = detail::index_of(relation->smaller);
 		const auto larger = detail::index_of(relation->larger);
 		const auto undone = set_on_line[smaller] > set_on_line[larger] ? smaller : larger;
 		if (set_on_line[undone] == 0) {
 			break;	// not the file's doing (can't happen with consistent defaults)
 		}
-		const auto member = detail::DESCRIPTIONS[undone].member;
-		read.settings.*member = defaults.*member;
-		read.problems.push_back({.line = set_on_line[undone], .error = SettingError::CONTRADICTS, .name = set_as[undone]});
+		const auto &description = detail::DESCRIPTIONS[undone];
+		settings.*description.member = defaults.*description.member;
+		std::string why{description.name};
+		why += ": keeps its default, ";
+		why += detail::DESCRIPTIONS[smaller].name;
+		why += " can't be more than ";
+		why += detail::DESCRIPTIONS[larger].name;
+		file.refuse_line(set_on_line[undone], std::move(why));
 		set_on_line[undone] = 0;
 	}
-	std::stable_sort(read.problems.begin(), read.problems.end(),
-		[](const SettingProblem &a, const SettingProblem &b) { return a.line < b.line; });
-	return read;
+	return settings;
 }
 
 } // namespace netstack::tcp

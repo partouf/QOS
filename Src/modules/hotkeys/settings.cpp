@@ -5,9 +5,8 @@
 
 #include <charconv>
 #include <cstdint>
-#include <expected>
-#include <optional>
 #include <string_view>
+#include <vector>
 
 namespace hotkeys::settings::detail {
 
@@ -16,10 +15,7 @@ using namespace std::literals;
 constexpr std::int32_t MOST_VOLUME = 100;
 constexpr std::int32_t TERMINALS = 8;
 
-struct Name {
-	std::string_view name;
-	std::uint32_t code;
-};
+using Name = qos::config::Named<std::uint32_t>;
 
 constexpr Name SPECIAL_KEYS[] = {
 	{"volume_up"sv, keyboard::special::VOLUME_UP},
@@ -44,121 +40,79 @@ constexpr Name KEYS[] = {
 	{"page_down"sv, keyboard::key::PAGE_DOWN},
 };
 
-// The next word of line, taken off it; empty if there is none
-std::string_view take_word(std::string_view &line)
+// The next word of file's line: a name above, or 0x and the key's number
+std::uint32_t special_key(qos::config::Reader &file)
 {
-	constexpr auto BLANKS = " \t\r"sv;
-	const auto start = line.find_first_not_of(BLANKS);
-	if (start == line.npos) {
-		line = {};
-		return {};
+	const auto word = file.word();
+	if (const auto code = qos::config::meaning_of<std::uint32_t>(word, SPECIAL_KEYS)) {
+		return *code;
 	}
-	line.remove_prefix(start);
-	const auto word = line.substr(0, line.find_first_of(BLANKS));
-	line.remove_prefix(word.size());
-	return word;
-}
-
-template <typename Number>
-std::optional<Number> number_in(std::string_view word, const int base = 10)
-{
-	if (word.starts_with('+')) {
-		word.remove_prefix(1);
-		if (word.starts_with('-')) {
-			return std::nullopt;
-		}
-	}
-	Number number{};
-	const auto [end, error] = std::from_chars(word.data(), word.data() + word.size(), number, base);
-	if (word.empty() || error != std::errc{} || end != word.data() + word.size()) {
-		return std::nullopt;
-	}
-	return number;
-}
-
-std::optional<std::uint32_t> special_key(const std::string_view word)
-{
-	for (const auto &[name, code] : SPECIAL_KEYS) {
-		if (name == word) {
-			return code;
-		}
-	}
+	std::uint32_t code = 0;
+	const auto *const last = word.data() + word.size();
 	if (word.starts_with("0x"sv)) {
-		if (const auto code = number_in<std::uint32_t>(word.substr(2), 16); code && *code != 0 && *code <= keyboard::KEY) {
+		const auto [end, error] = std::from_chars(word.data() + 2, last, code, 16);
+		if (error == std::errc{} && end == last && code != 0 && code <= keyboard::KEY) {
 			return code;
 		}
 	}
-	return std::nullopt;
+	file.refuse("no such key"sv);
+	return 0;
 }
 
-std::optional<std::int32_t> typed_key(const std::string_view word)
+// The next word: a letter, a digit, or a name above
+std::uint32_t typed_key(qos::config::Reader &file)
 {
+	const auto word = file.word();
 	if (word.size() == 1) {
 		const auto letter = word.front();
 		if (letter >= 'a' && letter <= 'z') {
-			return static_cast<std::int32_t>(keyboard::key::letter(letter));
+			return keyboard::key::letter(letter);
 		}
 		if (letter == '0') {
-			return static_cast<std::int32_t>(keyboard::key::DIGIT_0);
+			return keyboard::key::DIGIT_0;
 		}
 		if (letter >= '1' && letter <= '9') {
-			return static_cast<std::int32_t>(keyboard::key::DIGIT_1) + (letter - '1');
+			return keyboard::key::DIGIT_1 + static_cast<std::uint32_t>(letter - '1');
 		}
 	}
-	for (const auto &[name, code] : KEYS) {
-		if (name == word) {
-			return static_cast<std::int32_t>(code);
-		}
+	const auto code = qos::config::meaning_of<std::uint32_t>(word, KEYS);
+	if (!code) {
+		file.refuse("after key comes a letter, a digit or a key's name"sv);
 	}
-	return std::nullopt;
-}
-
-// A number from lowest to highest
-std::optional<std::int32_t> number_within(const std::string_view word, const std::int32_t lowest, const std::int32_t highest)
-{
-	const auto number = number_in<std::int32_t>(word);
-	return number && *number >= lowest && *number <= highest ? number : std::nullopt;
+	return code.value_or(0);
 }
 
 } // namespace hotkeys::settings::detail
 
 namespace hotkeys::settings {
 
-std::expected<std::optional<Hotkey>, Error> read_line(std::string_view line)
+std::vector<Hotkey> read_hotkeys(qos::config::Reader &file)
 {
 	using namespace std::literals;
-	line = line.substr(0, line.find('#'));
-	const auto name = detail::take_word(line);
-	if (name.empty()) {
-		return std::nullopt;
+	std::vector<Hotkey> hotkeys;
+	while (file.next_line()) {
+		Hotkey hotkey{detail::special_key(file), Action::MUTE, 0};
+		hotkey.action = file.one_of<Action>(
+			{{"volume"sv, Action::VOLUME}, {"mute"sv, Action::MUTE}, {"key"sv, Action::KEY}, {"terminal"sv, Action::TERMINAL}});
+		switch (hotkey.action) {
+		case Action::VOLUME:
+			hotkey.amount = file.number(-detail::MOST_VOLUME, detail::MOST_VOLUME);
+			break;
+		case Action::KEY:
+			hotkey.amount = static_cast<std::int32_t>(detail::typed_key(file));
+			break;
+		case Action::TERMINAL:
+			hotkey.amount = file.number(0, detail::TERMINALS - 1);
+			break;
+		case Action::MUTE:
+			break;
+		}
+		if (file.is_line_good()) {
+			std::erase_if(hotkeys, [&hotkey](const Hotkey &other) { return other.key == hotkey.key; });
+			hotkeys.push_back(hotkey);
+		}
 	}
-	const auto key = detail::special_key(name);
-	if (!key) {
-		return std::unexpected(Error::UNKNOWN_KEY);
-	}
-	const auto action = detail::take_word(line);
-	Hotkey hotkey{*key, Action::MUTE, 0};
-	std::optional<std::int32_t> amount = 0;
-	if (action == "volume"sv) {
-		hotkey.action = Action::VOLUME;
-		amount = detail::number_within(detail::take_word(line), -detail::MOST_VOLUME, detail::MOST_VOLUME);
-	} else if (action == "key"sv) {
-		hotkey.action = Action::KEY;
-		amount = detail::typed_key(detail::take_word(line));
-	} else if (action == "terminal"sv) {
-		hotkey.action = Action::TERMINAL;
-		amount = detail::number_within(detail::take_word(line), 0, detail::TERMINALS - 1);
-	} else if (action != "mute"sv) {
-		return std::unexpected(Error::UNKNOWN_ACTION);
-	}
-	if (!amount) {
-		return std::unexpected(Error::BAD_AMOUNT);
-	}
-	if (!detail::take_word(line).empty()) {
-		return std::unexpected(Error::UNEXPECTED_WORD);
-	}
-	hotkey.amount = *amount;
-	return hotkey;
+	return hotkeys;
 }
 
 } // namespace hotkeys::settings

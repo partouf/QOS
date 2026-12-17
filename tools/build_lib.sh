@@ -295,6 +295,9 @@ build_kernel() {
 }
 KERNEL_MODULES="events debug programs modules acpi memory uptime cpus randomness keyboard threads"
 
+# For a module that reads a file in etc/ (qos/config_file.h): it imports fs and debug
+CONFIG_FILE="Src/cpp/common/config_file.cpp Src/cpp/common/config_reader.cpp"
+
 # The modules (Src/modules/NAME, file mods/NAME), in build order: a module
 # after those whose import libraries it links against. To add one: a case
 # in build_module and its name here.
@@ -317,7 +320,7 @@ build_module() {
 	r8169) LINK_EXTRA="$imports Output/libpci.so Output/libnetdev.so Output/libuptime.so" link_module r8169 Src/modules/r8169 ;;
 	rtl8139) LINK_EXTRA="$imports Output/libpci.so Output/libnetdev.so Output/libuptime.so" link_module rtl8139 Src/modules/rtl8139 ;;
 	netstack) LINK_EXTRA="$imports Output/libnetdev.so Output/libuptime.so Output/libfs.so Output/libevents.so Output/libprograms.so Output/librandomness.so" \
-		link_module netstack Src/modules/netstack ;;
+		link_module netstack Src/modules/netstack $CONFIG_FILE ;;
 	netsockets) LINK_EXTRA="$imports Output/libnetstack.so Output/libevents.so Output/libprograms.so" \
 		link_module netsockets Src/modules/netsockets ;;
 	netterm) LINK_EXTRA="$imports Output/libchannels.so Output/libnetstack.so" link_module netterm Src/modules/netterm ;;
@@ -331,8 +334,8 @@ build_module() {
 	usb) LINK_EXTRA="$imports Output/libpci.so Output/libuptime.so Output/libkeyboard.so Output/libdebug.so" \
 		link_module usb Src/modules/usb Src/cpp/common/text_line.cpp ;;
 	hotkeys) LINK_EXTRA="$imports Output/libkeyboard.so Output/libevents.so Output/libfs.so Output/libuptime.so Output/libdebug.so Output/libchannels.so Output/libhdaudio.so" \
-		link_module hotkeys Src/modules/hotkeys Src/cpp/common/text_line.cpp ;;
-	startup) LINK_EXTRA="$imports Output/libprograms.so Output/libchannels.so Output/libcpus.so Output/libfs.so Output/libradeon.so Output/libbochsvga.so Output/libdisplay.so Output/libhdaudio.so" link_module startup Src/modules/startup ;;
+		link_module hotkeys Src/modules/hotkeys $CONFIG_FILE Src/cpp/common/text_line.cpp ;;
+	startup) LINK_EXTRA="$imports Output/libprograms.so Output/libchannels.so Output/libcpus.so Output/libfs.so Output/libradeon.so Output/libbochsvga.so Output/libdisplay.so Output/libhdaudio.so Output/libdebug.so" link_module startup Src/modules/startup $CONFIG_FILE ;;
 	*) echo "error: no module $1 (add it to build_module and MODULES in tools/build_lib.sh)" >&2; exit 1 ;;
 	esac
 }
