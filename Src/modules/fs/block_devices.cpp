@@ -11,6 +11,12 @@
 
 namespace fs::block_devices {
 
+void AtaBlocks::attach(const ata::Disk disk, const std::uint32_t sectors)
+{
+	disk_ = disk;
+	sectors_ = sectors;
+}
+
 std::uint32_t AtaBlocks::block_size() const
 {
 	return qos::storage::fs::SECTOR_SIZE;
@@ -31,6 +37,12 @@ bool AtaBlocks::write(const std::uint32_t lba, const std::uint32_t count, const 
 {
 	return ata::write(disk_, lba, count,
 		std::span<const std::byte>{static_cast<const std::byte *>(buffer), count * qos::storage::fs::SECTOR_SIZE});
+}
+
+void RamBlocks::attach(std::uint8_t *image, const std::uint32_t sectors)
+{
+	image_ = image;
+	sectors_ = sectors;
 }
 
 std::uint32_t RamBlocks::block_size() const

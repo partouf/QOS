@@ -3,7 +3,7 @@
 // The parts of the 32-bit ELF format the program loader needs
 // (System V ABI, i386 supplement).
 
-#include "qos/memory.h"
+#include "qos/qos.h"
 
 #include <cstdint>
 
@@ -112,22 +112,10 @@ constexpr std::uint32_t R_386_RELATIVE = 8;	// word += load base
 constexpr std::uint32_t R_386_IRELATIVE = 42;	// word = a resolver's result (GNU ifunc: refused, it would run code)
 
 // An ELF file of another class, byte order or machine than 32-bit x86
-inline bool is_for_other_processor(const Header &header)
-{
-	return memcmp(header.ident, MAGIC, sizeof(MAGIC)) == 0
-		&& (header.ident[4] != CLASS_32 || header.ident[5] != DATA_LSB || header.machine != MACHINE_386);
-}
+QOS_CALL bool is_for_other_processor(const Header &header);
 
 // The checks every loader needs: magic, 32-bit little-endian i386 of the
 // given type, program headers of the right size inside the file
-inline bool check_header(const Header &header, const std::uint32_t size, const std::uint16_t type)
-{
-	return size >= sizeof(Header)
-		&& memcmp(header.ident, MAGIC, sizeof(MAGIC)) == 0
-		&& header.ident[4] == CLASS_32 && header.ident[5] == DATA_LSB
-		&& header.type == type && header.machine == MACHINE_386
-		&& header.phentsize == sizeof(ProgramHeader)
-		&& std::uint64_t{header.phoff} + std::uint64_t{header.phnum} * sizeof(ProgramHeader) <= size;
-}
+QOS_CALL bool check_header(const Header &header, std::uint32_t size, std::uint16_t type);
 
 } // namespace qos::elf

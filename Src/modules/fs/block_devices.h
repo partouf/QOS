@@ -13,11 +13,7 @@ namespace fs::block_devices {
 class AtaBlocks final : public qos::storage::BlockDevice {
 public:
 	constexpr AtaBlocks() = default;
-	constexpr void attach(const ata::Disk disk, const std::uint32_t sectors)
-	{
-		disk_ = disk;
-		sectors_ = sectors;
-	}
+	void attach(ata::Disk disk, std::uint32_t sectors);
 
 	std::uint32_t block_size() const override;
 	std::uint32_t block_count() const override;
@@ -35,11 +31,7 @@ private:
 class RamBlocks final : public qos::storage::BlockDevice {
 public:
 	constexpr RamBlocks() = default;
-	constexpr void attach(std::uint8_t *image, const std::uint32_t sectors)
-	{
-		image_ = image;
-		sectors_ = sectors;
-	}
+	void attach(std::uint8_t *image, std::uint32_t sectors);
 
 	std::uint32_t block_size() const override;
 	std::uint32_t block_count() const override;

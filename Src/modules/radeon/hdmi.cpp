@@ -4,6 +4,7 @@
 #include "qos/spinlock.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 
 namespace radeon::hdmi::detail {
@@ -71,6 +72,22 @@ void set_clock(const registers::Registers &registers, const std::uint32_t clock)
 	registers.write(sound::CLOCK_MODULE, clock);
 }
 
+// "AVI InfoFrame", about the picture, as the registers take it: 13 bytes
+// from the second on, the first makes the sum of all of them, with the
+// header's, 0
+constexpr std::array<std::uint32_t, 4> picture_info(const std::uint8_t number)
+{
+	constexpr std::uint32_t TYPE = 0x82;
+	constexpr std::uint32_t VERSION = 2;
+	constexpr std::uint32_t LENGTH = 13;
+	constexpr std::uint32_t SHAPE_FOLLOWS = 0x10;	// RGB
+	constexpr std::uint32_t WIDE = 0x28;		// 16:9, the picture as well
+	constexpr std::uint32_t FULL_RANGE = 0x08;	// 0 is black and 255 white, not 16 and 235
+	const std::uint32_t sum = TYPE + VERSION + LENGTH + SHAPE_FOLLOWS + WIDE + FULL_RANGE + number;
+	return {((0x100 - (sum & 0xFF)) & 0xFF) | SHAPE_FOLLOWS << 8 | WIDE << 16 | FULL_RANGE << 24, number, 0, VERSION << 24};
+}
+static_assert(picture_info(19)[0] == 0x0828101C);
+
 void set_packets(const Output &one, const hdmi_packets::Signal &signal)
 {
 	one.write(output::GENERAL_PACKETS, 0x31);	// empty ones where needed, "general control" with every picture
@@ -92,7 +109,7 @@ void set_packets(const Output &one, const hdmi_packets::Signal &signal)
 	one.write(output::SOUND_PACKETS, 3u << 16 | 1u << 4);	// at most 3 in a row, the usual delay
 	one.set(output::SOUND_CONTROL, 1u << 11 | 1u << 26);	// start afresh after a pause, take the channels' numbers
 
-	const auto info = hdmi_packets::picture_info(signal.number);
+	const auto info = picture_info(signal.number);
 	for (std::uint32_t i = 0; i < info.size(); ++i) {
 		one.write(output::PICTURE_INFO + i * 4, info[i]);
 	}

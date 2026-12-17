@@ -225,9 +225,10 @@ driver_words() {
 MODULE_LIBSTDCXX=$($CXX -m32 -print-file-name=libstdc++.a)
 
 # has_floating_point NAME: whether Output/NAME.lst has an SSE or x87
-# instruction (the registers xmm0-7 or st(i), or an x87 mnemonic)
+# instruction (the registers xmm0-7 or st(i), or an x87 mnemonic, after the tab
+# objdump puts before it: an address or operand can read "fadd" too)
 has_floating_point() {
-	grep -qE '\b(xmm[0-7]|st\([0-7]\)|f(ld|ild|st|stp|istp|isttp|mul|div|divr|add|sub|subr|cos|sin|sqrt|xch|ucom|ucomi|ucomip|com|comp|ldz|ld1|chs|abs|nstcw|ldcw|wait|nclex|xsave|xrstor)\b)' "Output/$1.lst"
+	grep -qP '\b(xmm[0-7]|st\([0-7]\))|\tf(ld|ild|st|stp|istp|isttp|mul|div|divr|add|sub|subr|cos|sin|sqrt|xch|ucom|ucomi|ucomip|com|comp|ldz|ld1|chs|abs|nstcw|ldcw|wait|nclex|xsave|xrstor)\b' "Output/$1.lst"
 }
 
 link_module() {

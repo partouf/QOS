@@ -34,4 +34,9 @@ std::uint32_t update(std::uint32_t crc, const std::uint8_t *data, const std::siz
 	return crc;
 }
 
+std::uint32_t finish(const std::uint32_t crc)
+{
+	return ~crc;
+}
+
 } // namespace qos::storage::crc32

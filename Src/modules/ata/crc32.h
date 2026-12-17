@@ -17,9 +17,6 @@ constexpr std::uint32_t START = 0xFFFFFFFF;
 
 std::uint32_t update(std::uint32_t crc, const std::uint8_t *data, std::size_t size);
 
-constexpr std::uint32_t finish(const std::uint32_t crc)
-{
-	return ~crc;
-}
+std::uint32_t finish(std::uint32_t crc);
 
 } // namespace qos::storage::crc32

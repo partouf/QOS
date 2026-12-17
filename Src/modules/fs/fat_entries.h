@@ -94,15 +94,7 @@ constexpr std::uint32_t LONG_NAME_PARTS = 20;	// 20 * 13 covers 255
 
 // The checksum a long name's parts carry: over the 11 bytes of the short
 // name (DirEntry::name)
-constexpr std::uint8_t short_name_checksum(const char *name)
-{
-	std::uint8_t sum = 0;
-	for (std::uint32_t i = 0; i < 11; ++i) {
-		sum = static_cast<std::uint8_t>(((sum & 1) << 7) + (sum >> 1) + static_cast<std::uint8_t>(name[i]));
-	}
-	return sum;
-}
-static_assert(short_name_checksum("ALONGF~1TXT") == 0x02);	// as mtools wrote it (tools/make_fat16.sh)
+std::uint8_t short_name_checksum(const char *name);
 
 // An entry as fs shows it: the 8.3 entry and its name, the long name if it
 // has a valid one, else the 8.3 name as "name.ext" (lower case where

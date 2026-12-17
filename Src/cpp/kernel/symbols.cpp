@@ -10,6 +10,7 @@
 #include "qos/abi/syscall.h"
 #include "qos/vga.h"
 
+#include <array>
 #include <cstdint>
 #include <string_view>
 
@@ -186,6 +187,27 @@ bool split_mangled(std::string_view mangled, std::string_view &module_name, std:
 	parameters = mangled.substr(1);
 	return true;
 }
+
+using Trampoline = std::array<std::uint8_t, TRAMPOLINE_SIZE>;
+
+// mov eax, <Id>; int 0x81; ret
+constexpr Trampoline TRAMPOLINE_TEMPLATE = {
+	0xB8, 0x00, 0x00, 0x00, 0x00,	// mov eax, imm32 (filled in)
+	0xCD, CALL_VECTOR,		// int 0x81
+	0xC3,				// ret
+};
+constexpr std::uint32_t TRAMPOLINE_ID_OFFSET = 1;	// where the imm32 goes
+
+// The trampoline for symbol id: the template with id filled in (little-endian)
+constexpr Trampoline make_trampoline(const Id id)
+{
+	Trampoline code = TRAMPOLINE_TEMPLATE;
+	for (std::uint32_t i = 0; i < 4; ++i) {
+		code[TRAMPOLINE_ID_OFFSET + i] = static_cast<std::uint8_t>(id >> (8 * i));
+	}
+	return code;
+}
+static_assert(make_trampoline(0x12345678) == Trampoline{0xB8, 0x78, 0x56, 0x34, 0x12, 0xCD, 0x81, 0xC3});
 
 } // namespace qos::symbols::detail
 

@@ -22,9 +22,24 @@ bool equal_ignoring_case(const std::string_view a, const std::string_view b)
 	return true;
 }
 
+constexpr std::uint8_t checksum_of(const char *name)
+{
+	std::uint8_t sum = 0;
+	for (std::uint32_t i = 0; i < 11; ++i) {
+		sum = static_cast<std::uint8_t>(((sum & 1) << 7) + (sum >> 1) + static_cast<std::uint8_t>(name[i]));
+	}
+	return sum;
+}
+static_assert(checksum_of("ALONGF~1TXT") == 0x02);	// as mtools wrote it (tools/make_fat16.sh)
+
 } // namespace fs::fat::detail
 
 namespace fs::fat {
+
+std::uint8_t short_name_checksum(const char *name)
+{
+	return detail::checksum_of(name);
+}
 
 void LongName::add(const LongNameEntry &part)
 {

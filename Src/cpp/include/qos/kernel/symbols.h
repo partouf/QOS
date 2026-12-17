@@ -85,8 +85,8 @@
 //     first; otherwise a module must read each byte only once.
 //
 // Trampolines
-//   One per symbol, TRAMPOLINE_SIZE bytes, generated from TRAMPOLINE_TEMPLATE
-//   by make_trampoline(Id) when the symbol is registered:
+//   One per symbol, TRAMPOLINE_SIZE bytes, written when the symbol is
+//   registered (symbols.cpp):
 //       B8 xx xx xx xx    mov eax, Id
 //       CD 81             int 0x81
 //       C3                ret
@@ -109,7 +109,6 @@
 #include "qos/abi/module_api.h"
 #include "qos/abi/syscall.h"
 
-#include <array>
 #include <cstdint>
 #include <string_view>
 
@@ -130,33 +129,12 @@ constexpr std::uintptr_t TRAMPOLINES = 0xDFF00000;
 constexpr std::uint32_t TRAMPOLINE_SIZE = 8;
 static_assert(MAX_SYMBOLS * TRAMPOLINE_SIZE <= 4096, "all trampolines in one page");
 
-using Trampoline = std::array<std::uint8_t, TRAMPOLINE_SIZE>;
-
-// mov eax, <Id>; int 0x81; ret
-constexpr Trampoline TRAMPOLINE_TEMPLATE = {
-	0xB8, 0x00, 0x00, 0x00, 0x00,	// mov eax, imm32 (filled in)
-	0xCD, CALL_VECTOR,		// int 0x81
-	0xC3,				// ret
-};
-constexpr std::uint32_t TRAMPOLINE_ID_OFFSET = 1;	// where the imm32 goes
-
-// The trampoline for symbol id: the template with id filled in (little-endian)
-constexpr Trampoline make_trampoline(const Id id)
-{
-	Trampoline code = TRAMPOLINE_TEMPLATE;
-	for (std::uint32_t i = 0; i < 4; ++i) {
-		code[TRAMPOLINE_ID_OFFSET + i] = static_cast<std::uint8_t>(id >> (8 * i));
-	}
-	return code;
-}
-
 // Where a program calls symbol id
 constexpr std::uintptr_t trampoline_address(const Id id)
 {
 	return TRAMPOLINES + id * TRAMPOLINE_SIZE;
 }
 
-static_assert(make_trampoline(0x12345678) == Trampoline{0xB8, 0x78, 0x56, 0x34, 0x12, 0xCD, 0x81, 0xC3});
 static_assert(trampoline_address(3) == 0xDFF00018);
 
 // An import that no module exports: its mangled name, cut off at
