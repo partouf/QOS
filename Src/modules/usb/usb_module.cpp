@@ -1,9 +1,10 @@
 // The ring 0 module usb (interface qos/modules/usb.h): its controllers are
 // controller.cpp's, the devices on them devices.cpp's, boot keyboards
-// keyboards.cpp's. This file holds the exports, init and the tick.
+// keyboards.cpp's, their special keys special_keys.cpp's. This file holds the exports, init and the tick.
 #include "controller.h"
 #include "devices.h"
 #include "keyboards.h"
+#include "special_keys.h"
 #include "xhci_registers.h"
 
 #include "qos/modules/debug.h"
@@ -30,6 +31,12 @@ bool is_xhci(const pci::Device &device)
 		&& device.interface == xhci::PCI_INTERFACE;
 }
 
+void transfer_done(xhci::Controller &controller, const xhci::Trb &event)
+{
+	keyboards::transfer_done(controller, event);	// each only looks at its own
+	special_keys::transfer_done(controller, event);
+}
+
 // Every timer tick: each controller's events (keyboard reports among them),
 // the keys that repeat; ports that changed are only logged for now
 void tick(std::uintptr_t)
@@ -45,6 +52,7 @@ void tick(std::uintptr_t)
 		}
 	}
 	keyboards::repeat_keys();
+	special_keys::repeat_keys();
 }
 
 std::uint32_t init(const qos::module_api::Environment &)
@@ -55,7 +63,7 @@ std::uint32_t init(const qos::module_api::Environment &)
 			continue;
 		}
 		auto *controller = new xhci::Controller{};
-		if (!controller->start(index, device, static_cast<std::uint8_t>(controller_count), keyboards::transfer_done)) {
+		if (!controller->start(index, device, static_cast<std::uint8_t>(controller_count), transfer_done)) {
 			delete controller;	// its DMA memory stays: rare
 			continue;
 		}

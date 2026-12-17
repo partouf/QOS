@@ -298,7 +298,7 @@ KERNEL_MODULES="events debug programs modules acpi memory uptime cpus randomness
 # The modules (Src/modules/NAME, file mods/NAME), in build order: a module
 # after those whose import libraries it links against. To add one: a case
 # in build_module and its name here.
-MODULES="testmod serial pci ata fs channels userenv netdev e1000 r8169 rtl8139 netstack netsockets netterm thermal probe perf usb radeon bochsvga display hdaudio startup"
+MODULES="testmod serial pci ata fs channels userenv netdev e1000 r8169 rtl8139 netstack netsockets netterm thermal probe perf usb radeon bochsvga display hdaudio hotkeys startup"
 build_module() {
 	imports="-z now --hash-style=sysv --as-needed"
 	case $1 in
@@ -330,6 +330,8 @@ build_module() {
 	radeon) LINK_EXTRA="$imports Output/libpci.so Output/libdebug.so Output/libuptime.so Output/libchannels.so" link_module radeon Src/modules/radeon Src/cpp/common/text_line.cpp ;;
 	usb) LINK_EXTRA="$imports Output/libpci.so Output/libuptime.so Output/libkeyboard.so Output/libdebug.so" \
 		link_module usb Src/modules/usb Src/cpp/common/text_line.cpp ;;
+	hotkeys) LINK_EXTRA="$imports Output/libkeyboard.so Output/libevents.so Output/libfs.so Output/libuptime.so Output/libdebug.so Output/libchannels.so Output/libhdaudio.so" \
+		link_module hotkeys Src/modules/hotkeys Src/cpp/common/text_line.cpp ;;
 	startup) LINK_EXTRA="$imports Output/libprograms.so Output/libchannels.so Output/libcpus.so Output/libfs.so Output/libradeon.so Output/libbochsvga.so Output/libdisplay.so Output/libhdaudio.so" link_module startup Src/modules/startup ;;
 	*) echo "error: no module $1 (add it to build_module and MODULES in tools/build_lib.sh)" >&2; exit 1 ;;
 	esac
@@ -599,7 +601,7 @@ build_library() {
 # The data files: Src/NAME as etc/NAME, stored as they are. primesN.txt:
 # one byte each, so each has a sector that bin/primes can write its result
 # into (QOS can't create files yet)
-DATA_FILES="motd.txt fstest.dat primes1.txt primes2.txt primes3.txt primes4.txt network.conf display.conf tcp.conf hosts resolv.conf hostname passwd group"
+DATA_FILES="motd.txt fstest.dat primes1.txt primes2.txt primes3.txt primes4.txt network.conf display.conf hotkeys.conf tcp.conf hosts resolv.conf hostname passwd group"
 # sbin/sshd's files for a command (Src/user/sshd/commands.h): empty, of
 # SSHD_GROUP, the group sshd and its commands run in (one below the
 # programs and files of group 4: they may read those, not change them), so

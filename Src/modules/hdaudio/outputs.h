@@ -19,4 +19,9 @@ bool choose(std::uint32_t index);
 std::uint32_t write(std::uint32_t index, std::span<const char> samples);	// as hdaudio::write
 std::uint32_t waiting(std::uint32_t index);
 
+// Of every output, also for the samples that wait
+void set_loudness(std::uint32_t volume, bool is_muted);
+std::uint32_t volume();
+bool is_muted();
+
 } // namespace hdaudio::outputs

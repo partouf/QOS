@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <new>
 #include <span>
 
 namespace hdaudio::outputs::detail {
@@ -29,6 +30,7 @@ struct Place {
 	Controller controller;
 	Output output;
 	Shared buffer;
+	char *originals;		// what waits, at the same places, before the volume
 	bool is_playing;
 	std::uint32_t program;		// whose samples wait or come; programs::NONE
 	std::uint32_t position;		// in the buffer, at the last look
@@ -45,6 +47,37 @@ std::uint32_t chosen;	// CHOSEN's index (atomically)
 std::uint32_t index_of(const std::uint32_t index)
 {
 	return index == CHOSEN ? __atomic_load_n(&chosen, __ATOMIC_RELAXED) : index;
+}
+
+constinit std::uint32_t volume = FULL_VOLUME;	// both only atomically
+constinit bool is_muted = false;
+
+// What a sample is multiplied by, FULL_SCALE: as it is
+constexpr std::int32_t FULL_SCALE = 1 << 15;
+std::int32_t scale()
+{
+	if (__atomic_load_n(&is_muted, __ATOMIC_ACQUIRE)) {
+		return 0;
+	}
+	const auto now = __atomic_load_n(&volume, __ATOMIC_ACQUIRE);
+	return static_cast<std::int32_t>(now * now * FULL_SCALE / (FULL_VOLUME * FULL_VOLUME));
+}
+
+// bytes of the originals from at on to the controller's buffer, at the
+// volume as it is now; not past the buffer's end
+void make_playable(Place &place, const std::uint32_t at, const std::uint32_t bytes)
+{
+	const auto scale = detail::scale();
+	const auto *const from = reinterpret_cast<const std::int16_t *>(place.originals + at);
+	auto *const to = reinterpret_cast<std::int16_t *>(place.buffer.address + at);
+	if (scale == FULL_SCALE) {
+		memcpy(to, from, bytes);
+	} else {
+		for (std::uint32_t i = 0; i < bytes / sizeof(std::int16_t); ++i) {
+			to[i] = static_cast<std::int16_t>(from[i] * scale / FULL_SCALE);
+		}
+	}
+	sync(place.buffer.address + at, bytes);
 }
 
 // How far the controller got since the last look: that made silent. Lock held
@@ -103,7 +136,8 @@ bool set_up(Place &place, const std::uint32_t index, const pci::Device &device)
 	const auto mapped = memory::map_device(static_cast<std::uint32_t>(bar.address), static_cast<std::uint32_t>(bar.address >> 32),
 		static_cast<std::uint32_t>(bar.size));
 	const auto buffer = allocate_shared(BUFFER);
-	if (mapped == 0 || !buffer || !place.controller.start(mapped)) {
+	place.originals = new (std::nothrow) char[BUFFER]{};
+	if (mapped == 0 || !buffer || place.originals == nullptr || !place.controller.start(mapped)) {
 		return false;
 	}
 	place.buffer = *buffer;
@@ -189,17 +223,57 @@ std::uint32_t write(const std::uint32_t wanted, const std::span<const char> samp
 		return FAILED;
 	}
 	d::look(place);
+	if (place.written < d::AHEAD) {	// silence up to there, also in the originals
+		const auto from = (place.position + place.written) % d::BUFFER;
+		const auto gap = d::AHEAD - place.written;
+		const auto before_end = std::min(gap, d::BUFFER - from);
+		memset(place.originals + from, 0, before_end);
+		memset(place.originals, 0, gap - before_end);
+	}
 	place.written = std::max(place.written, d::AHEAD);	// else what it fetched already is missed
 	const auto room = d::BUFFER - d::AHEAD - place.written;
 	const auto bytes = std::min<std::uint32_t>(samples.size(), room) / d::PAIR * d::PAIR;
 	const auto at = (place.position + place.written) % d::BUFFER;
 	const auto first = std::min(bytes, d::BUFFER - at);
-	memcpy(reinterpret_cast<void *>(place.buffer.address + at), samples.data(), first);
-	sync(place.buffer.address + at, first);
-	memcpy(reinterpret_cast<void *>(place.buffer.address), samples.data() + first, bytes - first);
-	sync(place.buffer.address, bytes - first);
+	memcpy(place.originals + at, samples.data(), first);
+	memcpy(place.originals, samples.data() + first, bytes - first);
+	d::make_playable(place, at, first);
+	d::make_playable(place, 0, bytes - first);
 	place.written += bytes;
 	return bytes;
+}
+
+void set_loudness(const std::uint32_t volume, const bool is_muted)
+{
+	namespace d = detail;
+	__atomic_store_n(&d::volume, std::min(volume, FULL_VOLUME), __ATOMIC_RELEASE);
+	__atomic_store_n(&d::is_muted, is_muted, __ATOMIC_RELEASE);
+	for (std::uint32_t i = 0; i < d::count; ++i) {
+		auto &place = d::places[i];
+		const qos::SpinLock::Hold hold{d::lock_of(place)};
+		if (!place.is_playing) {
+			continue;
+		}
+		d::look(place);
+		if (place.written <= d::AHEAD) {
+			continue;	// all fetched already
+		}
+		const auto at = (place.position + d::AHEAD) % d::BUFFER;
+		const auto bytes = (place.written - d::AHEAD) / d::PAIR * d::PAIR;
+		const auto first = std::min(bytes, d::BUFFER - at);
+		d::make_playable(place, at, first);
+		d::make_playable(place, 0, bytes - first);
+	}
+}
+
+std::uint32_t volume()
+{
+	return __atomic_load_n(&detail::volume, __ATOMIC_ACQUIRE);
+}
+
+bool is_muted()
+{
+	return __atomic_load_n(&detail::is_muted, __ATOMIC_ACQUIRE);
 }
 
 std::uint32_t waiting(const std::uint32_t wanted)

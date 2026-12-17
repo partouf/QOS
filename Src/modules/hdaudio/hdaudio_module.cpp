@@ -36,6 +36,26 @@ std::uint32_t hdaudio::waiting(const std::uint32_t index)
 	return outputs::waiting(index);
 }
 
+void hdaudio::set_volume(const std::uint32_t volume)
+{
+	outputs::set_loudness(volume, outputs::is_muted());
+}
+
+std::uint32_t hdaudio::volume()
+{
+	return outputs::volume();
+}
+
+void hdaudio::set_muted(const bool is_muted)
+{
+	outputs::set_loudness(outputs::volume(), is_muted);
+}
+
+bool hdaudio::is_muted()
+{
+	return outputs::is_muted();
+}
+
 namespace hdaudio::detail {
 
 std::uint32_t init(const qos::module_api::Environment &)
@@ -48,6 +68,10 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<hdaudio::choose>("choose", qos::module_api::up_to_group(programs::GROUP_DAEMONS)),
 	qos::module_api::export_function<hdaudio::write>("write"),
 	qos::module_api::export_function<hdaudio::waiting>("waiting"),
+	qos::module_api::export_function<hdaudio::set_volume>("set_volume"),
+	qos::module_api::export_function<hdaudio::volume>("volume"),
+	qos::module_api::export_function<hdaudio::set_muted>("set_muted"),
+	qos::module_api::export_function<hdaudio::is_muted>("is_muted"),
 };
 
 } // namespace hdaudio::detail

@@ -36,6 +36,7 @@ constexpr std::uint8_t DESCRIPTOR_CONFIGURATION = 2;
 constexpr std::uint8_t DESCRIPTOR_INTERFACE = 4;
 constexpr std::uint8_t DESCRIPTOR_ENDPOINT = 5;
 constexpr std::uint8_t DESCRIPTOR_HUB = 0x29;
+constexpr std::uint8_t DESCRIPTOR_HID_REPORT = 0x22;	// asked of the interface
 
 struct DeviceDescriptor {
 	std::uint8_t length;
@@ -104,6 +105,7 @@ constexpr std::uint8_t HID_PROTOCOL_KEYBOARD = 1;
 constexpr std::uint8_t HID_SET_IDLE = 0x0A;
 constexpr std::uint8_t HID_SET_PROTOCOL = 0x0B;
 constexpr std::uint16_t HID_BOOT_PROTOCOL = 0;
+constexpr std::uint16_t HID_REPORT_PROTOCOL = 1;
 
 // The boot keyboard's report (HID 1.11, appendix B.1)
 constexpr std::uint32_t BOOT_REPORT_BYTES = 8;	// modifiers, reserved, 6 keys

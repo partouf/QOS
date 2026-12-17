@@ -14,6 +14,15 @@ port 4) and its keyboard (046d:c228, low speed, hub port 1, through the
 hub's TT) enumerate, typing works. Not yet: hot-plug (port changes are only logged), USB 3
 hubs, OHCI/EHCI, MSI, bulk transfers (the LCD).
 
+**Special keys** (volume, play, ...): not in the boot keyboard's reports, so
+from the HID interfaces next to it, at most three. Their reports have no fixed
+layout: each interface's report descriptor says where the keys of the consumer
+page are (`report_descriptor.cpp`, pure, host test `report_descriptor`), and
+`special_keys.cpp` publishes what changed on `keyboard::SPECIAL_TOPIC`, for the
+module `hotkeys` (`Modules.md`). An interface without such keys isn't listened
+to. Works with the G19's interface 1 on the E-350 (volume, mute, play/pause,
+next, previous; stop is `0xB7`). Its G-keys are on c229 (part 2), not here.
+
 ## How the keyboard worked before the module `usb`
 
 QKernel's `qos::keyboard` (`Src/cpp/kernel/keyboard.cpp`, `Docs/Kernel.md`)

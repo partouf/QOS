@@ -1,6 +1,8 @@
 // The devices on the controllers (see devices.h)
 #include "devices.h"
 #include "keyboards.h"
+#include "special_keys.h"
+#include "report_descriptor.h"
 #include "standard.h"
 #include "xhci_registers.h"
 
@@ -9,9 +11,12 @@
 #include "qos/modules/uptime.h"
 #include "qos/text_line.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <optional>
+#include <span>
+#include <utility>
 #include <vector>
 
 namespace usb::devices::detail {
@@ -20,6 +25,9 @@ constexpr std::uint32_t CONTROL_MILLISECONDS = 1000;
 constexpr std::uint32_t MAX_DEPTH = 5;	// hubs below a root port (route string: 5 tiers)
 constexpr std::uint32_t BUFFER_BYTES = 2048;	// descriptors (start of the buffer page)
 constexpr std::uint32_t REPORT_OFFSET = 2048;	// interrupt IN data (second half)
+constexpr std::uint32_t REPORT_ROOM = 512;	// of it for each endpoint
+constexpr std::uint32_t MOST_ENDPOINTS = 4;	// interrupt IN ones used: a keyboard's and three for special keys
+static_assert(REPORT_OFFSET + MOST_ENDPOINTS * REPORT_ROOM <= xhci::RING_BYTES);	// a page
 constexpr std::uint32_t HUB_PORT_RESET_MILLISECONDS = 500;
 constexpr std::uint32_t RESET_RECOVERY_MILLISECONDS = 10;
 constexpr std::uint32_t CONNECT_DEBOUNCE_MILLISECONDS = 100;
@@ -48,7 +56,7 @@ struct UsbDevice {
 	std::uintptr_t buffer;	// descriptors and reports (page)
 	std::uint32_t buffer_physical;
 	xhci::ProducerRing control_ring;
-	xhci::ProducerRing interrupt_ring;	// a keyboard's or a hub's interrupt IN endpoint
+	xhci::ProducerRing interrupt_rings[MOST_ENDPOINTS];	// the first a keyboard's or a hub's interrupt IN endpoint
 	standard::DeviceDescriptor descriptor;
 	Device info;
 };
@@ -200,10 +208,10 @@ std::optional<std::uint32_t> control(UsbDevice &device, const standard::Setup &s
 }
 
 std::optional<std::uint32_t> get_descriptor(UsbDevice &device, const std::uint8_t request_type, const std::uint8_t type,
-	const std::uint32_t length)
+	const std::uint32_t length, const std::uint16_t index = 0)
 {
 	return control(device, standard::Setup{static_cast<std::uint8_t>(standard::DEVICE_TO_HOST | request_type),
-		standard::GET_DESCRIPTOR, static_cast<std::uint16_t>(type << 8), 0, static_cast<std::uint16_t>(length)});
+		standard::GET_DESCRIPTOR, static_cast<std::uint16_t>(type << 8), index, static_cast<std::uint16_t>(length)});
 }
 
 bool request(UsbDevice &device, const std::uint8_t request_type, const std::uint8_t request, const std::uint16_t value,
@@ -230,7 +238,7 @@ UsbDevice *address(xhci::Controller &controller, const Position &position, const
 	device->output = xhci::allocate_page(device->output_physical);
 	device->buffer = xhci::allocate_page(device->buffer_physical);
 	if (device->input == 0 || device->output == 0 || device->buffer == 0 || !device->control_ring.start()
-		|| !device->interrupt_ring.start()) {
+		|| !device->interrupt_rings[0].start()) {
 		log_device(*device, "no DMA memory");
 		return nullptr;	// the pages stay: rare
 	}
@@ -334,25 +342,65 @@ std::optional<Found> find_interrupt_in(const UsbDevice &device, const std::uint3
 	return matched ? std::optional<Found>{result} : std::nullopt;
 }
 
-// Configure Endpoint with the interrupt IN endpoint found (and the slot's
-// hub fields), then SET_CONFIGURATION
-bool configure(UsbDevice &device, const Found &found, const bool is_hub, const std::uint32_t hub_ports,
+// The interfaces next to the boot keyboard's (keyboard) that may have its
+// special keys: each HID one with an interrupt IN endpoint
+std::vector<Found> find_others(const UsbDevice &device, const std::uint32_t length, const Found &keyboard)
+{
+	const auto *bytes = reinterpret_cast<const std::uint8_t *>(device.buffer);
+	std::vector<Found> others;
+	Found now{};
+	bool is_wanted = false;
+	for (std::uint32_t at = 0; at + 2 <= length && bytes[at] >= 2 && at + bytes[at] <= length; at += bytes[at]) {
+		const auto type = bytes[at + 1];
+		if (type == standard::DESCRIPTOR_INTERFACE && bytes[at] >= sizeof(standard::InterfaceDescriptor)) {
+			memcpy(&now.interface, bytes + at, sizeof(now.interface));
+			is_wanted = now.interface.alternate == 0 && now.interface.interface_class == standard::CLASS_HID
+				&& now.interface.number != keyboard.interface.number;
+		} else if (type == standard::DESCRIPTOR_ENDPOINT && is_wanted && bytes[at] >= sizeof(standard::EndpointDescriptor)) {
+			memcpy(&now.endpoint, bytes + at, sizeof(now.endpoint));
+			if ((now.endpoint.address & standard::ENDPOINT_IN) != 0
+				&& (now.endpoint.attributes & 3) == standard::TRANSFER_INTERRUPT
+				&& (now.endpoint.max_packet & 0x7FF) <= REPORT_ROOM && others.size() + 1 < MOST_ENDPOINTS) {
+				others.push_back(now);
+				is_wanted = false;
+			}
+		}
+	}
+	return others;
+}
+
+// Configure Endpoint with the interrupt IN endpoint found, and those of
+// others (and the slot's hub fields), then SET_CONFIGURATION
+bool configure(UsbDevice &device, const Found &found, const std::span<const Found> others, const bool is_hub, const std::uint32_t hub_ports,
 	const std::uint32_t think_time)
 {
 	const auto dci = xhci::dci_of(found.endpoint.address);
-	const std::uint32_t max_packet = found.endpoint.max_packet & 0x7FF;
+	auto last_dci = dci;
+	auto added = 1u << 0 | 1u << dci;
+	for (const auto &other : others) {
+		const auto other_dci = xhci::dci_of(other.endpoint.address);
+		last_dci = std::max(last_dci, other_dci);
+		added |= 1u << other_dci;
+	}
+	const auto fill = [&device](const standard::EndpointDescriptor &endpoint, const xhci::ProducerRing &ring) {
+		const std::uint32_t max_packet = endpoint.max_packet & 0x7FF;
+		fill_endpoint(device, xhci::dci_of(endpoint.address), xhci::ENDPOINT_INTERRUPT_IN, max_packet,
+			interval_of(device.speed, endpoint.interval), ring.dequeue_pointer(), max_packet);
+	};
 	clear_input(device);
-	input_entry(device, 0)[1] = 1u << 0 | 1u << dci;
+	input_entry(device, 0)[1] = added;
 	memcpy(const_cast<std::uint32_t *>(input_entry(device, 1)), reinterpret_cast<const void *>(device.output), 16);
 	auto *slot = input_entry(device, 1);
-	slot[0] = (slot[0] & ~(0x1Fu << 27 | 1u << 26)) | dci << 27 | (is_hub ? 1u << 26 : 0);
+	slot[0] = (slot[0] & ~(0x1Fu << 27 | 1u << 26)) | last_dci << 27 | (is_hub ? 1u << 26 : 0);
 	if (is_hub) {
 		slot[1] = (slot[1] & 0x00FFFFFF) | hub_ports << 24;
 		slot[2] = (slot[2] & ~(3u << 16)) | think_time << 16;
 	}
 	slot[3] = 0;
-	fill_endpoint(device, dci, xhci::ENDPOINT_INTERRUPT_IN, max_packet, interval_of(device.speed, found.endpoint.interval),
-		device.interrupt_ring.dequeue_pointer(), max_packet);
+	fill(found.endpoint, device.interrupt_rings[0]);
+	for (std::uint32_t i = 0; i < others.size(); ++i) {
+		fill(others[i].endpoint, device.interrupt_rings[1 + i]);
+	}
 	const auto configured = device.controller->command(xhci::Trb{device.input_physical, 0, 0,
 		xhci::trb_type(xhci::TRB_CONFIGURE_ENDPOINT) | xhci::trb_slot(device.slot)});
 	if (configured.code != xhci::COMPLETION_SUCCESS) {
@@ -367,10 +415,44 @@ bool configure(UsbDevice &device, const Found &found, const bool is_hub, const s
 	return true;
 }
 
-bool start_keyboard(UsbDevice &device, const Found &found)
+// Reports asked for from an interface next to the keyboard's, if it has
+// special keys; which: its ring and its part of the buffer
+void start_special_keys(UsbDevice &device, const Found &found, const std::uint32_t which)
 {
-	if (!configure(device, found, false, 0, 0)) {
-		return false;
+	const auto interface = found.interface.number;
+	const auto length = get_descriptor(device, standard::TO_INTERFACE, standard::DESCRIPTOR_HID_REPORT, BUFFER_BYTES, interface)
+		.value_or(0);
+	auto keys = hid::ConsumerKeys::read({reinterpret_cast<const std::uint8_t *>(device.buffer), length});
+	if (keys.is_empty()) {
+		return;
+	}
+	constexpr std::uint8_t CLASS_TO_INTERFACE = standard::TYPE_CLASS | standard::TO_INTERFACE;
+	if (found.interface.subclass == standard::HID_SUBCLASS_BOOT) {
+		request(device, CLASS_TO_INTERFACE, standard::HID_SET_PROTOCOL, standard::HID_REPORT_PROTOCOL, interface);
+	}
+	request(device, CLASS_TO_INTERFACE, standard::HID_SET_IDLE, 0, interface);	// may stall
+	const auto offset = REPORT_OFFSET + which * REPORT_ROOM;
+	special_keys::add(*device.controller, device.slot, xhci::dci_of(found.endpoint.address), device.interrupt_rings[which],
+		device.buffer + offset, device.buffer_physical + offset, found.endpoint.max_packet & 0x7FF, std::move(keys));
+	qos::TextLine line;
+	log_device(device, line.add("special keys on interface ").add_number(interface).view());
+}
+
+bool start_keyboard(UsbDevice &device, const Found &found, std::vector<Found> others)
+{
+	for (std::uint32_t i = 0; i < others.size(); ++i) {
+		if (!device.interrupt_rings[1 + i].start()) {
+			others.resize(i);	// no DMA memory
+		}
+	}
+	if (!configure(device, found, others, false, 0, 0)) {
+		if (others.empty()) {
+			return false;
+		}
+		others.clear();	// the keyboard alone, then
+		if (!configure(device, found, {}, false, 0, 0)) {
+			return false;
+		}
 	}
 	const auto interface = found.interface.number;
 	constexpr std::uint8_t CLASS_TO_INTERFACE = standard::TYPE_CLASS | standard::TO_INTERFACE;
@@ -378,13 +460,16 @@ bool start_keyboard(UsbDevice &device, const Found &found)
 	request(device, CLASS_TO_INTERFACE, standard::HID_SET_IDLE, 0, interface);	// a report only on a change; may stall
 	const std::uint32_t max_packet = found.endpoint.max_packet & 0x7FF;
 	const auto length = max_packet < standard::BOOT_REPORT_BYTES ? standard::BOOT_REPORT_BYTES : max_packet;
-	if (!keyboards::add(*device.controller, device.slot, xhci::dci_of(found.endpoint.address), device.interrupt_ring,
+	if (!keyboards::add(*device.controller, device.slot, xhci::dci_of(found.endpoint.address), device.interrupt_rings[0],
 		device.buffer + REPORT_OFFSET, device.buffer_physical + REPORT_OFFSET, length)) {
 		log_device(device, "a keyboard too many");
 		return false;
 	}
 	device.info.flags |= KEYBOARD;
 	log_device(device, "boot keyboard");
+	for (std::uint32_t i = 0; i < others.size(); ++i) {
+		start_special_keys(device, others[i], 1 + i);
+	}
 	return true;
 }
 
@@ -478,7 +563,7 @@ void start_hub(UsbDevice &hub, const Found &found)
 	memcpy(&descriptor, reinterpret_cast<const void *>(hub.buffer), length < sizeof(descriptor) ? length : sizeof(descriptor));
 	const std::uint32_t ports = descriptor.ports < MAX_HUB_PORTS ? descriptor.ports : MAX_HUB_PORTS;
 	const std::uint32_t think_time = hub.speed == xhci::SPEED_HIGH ? (descriptor.characteristics >> 5 & 3) : 0;
-	if (!configure(hub, found, true, descriptor.ports, think_time)) {
+	if (!configure(hub, found, {}, true, descriptor.ports, think_time)) {
 		return;
 	}
 	hub.info.flags |= HUB;
@@ -548,7 +633,7 @@ void attach(xhci::Controller &controller, const Position &position, const std::u
 	found = find_interrupt_in(*device, length, standard::CLASS_HID, standard::HID_SUBCLASS_BOOT, standard::HID_PROTOCOL_KEYBOARD);
 	remember(*device, found);
 	if (found) {
-		start_keyboard(*device, *found);
+		start_keyboard(*device, *found, find_others(*device, length, *found));
 	}
 }
 

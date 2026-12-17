@@ -70,6 +70,22 @@ std::uint8_t extended_key(const std::uint8_t code)
 	}
 }
 
+// Set 1 make codes after E0 -> special key; 0: none
+std::uint8_t special_key(const std::uint8_t code)
+{
+	namespace special = ::keyboard::special;
+	switch (code) {
+	case 0x10: return special::PREVIOUS;
+	case 0x19: return special::NEXT;
+	case 0x20: return special::MUTE;
+	case 0x22: return special::PLAY_PAUSE;
+	case 0x24: return special::STOP;
+	case 0x2E: return special::VOLUME_DOWN;
+	case 0x30: return special::VOLUME_UP;
+	default: return 0;
+	}
+}
+
 // The US layout: logical keys 0x00-0x38 -> character, plain and with shift;
 // 0: none
 constexpr char PLAIN[0x39] = {
@@ -92,6 +108,8 @@ bool down[key::COUNT];	// which keys are held, by logical key
 qos::SpinLock lock;	// the state here: the PS/2 handler and key_changed on any processor
 std::uint32_t scan_codes;
 qos::events::Id topic = qos::events::NONE;
+qos::events::Id special_topic = qos::events::NONE;
+std::uint32_t special_held;	// the special key that went down last, 0: none is held
 
 bool is_down(const std::uint32_t logical)
 {
@@ -114,11 +132,11 @@ std::uint64_t modifiers_and_tick()
 	return modifiers | (std::uint64_t{apic::ticks()} << 32);
 }
 
-void publish(const std::uint32_t kind, const std::uint64_t data0)
+void publish(const std::uint32_t kind, const std::uint64_t data0, const qos::events::Id on = topic)
 {
 	// key: the terminal shown, which the key is for
 	qos::events::publish(qos::events::RING0,
-		::events::Event{topic, kind, screen::shown_terminal(), 0, {data0, modifiers_and_tick()}});
+		::events::Event{on, kind, screen::shown_terminal(), 0, {data0, modifiers_and_tick()}});
 }
 
 // A key went down or up: published, with its character; Alt+F1.. and
@@ -154,6 +172,21 @@ void key_changed(const std::uint32_t logical, const bool released, const std::ui
 	}
 }
 
+void special_changed(const std::uint32_t special, const bool released, const std::uint32_t raw)
+{
+	const std::uint64_t raw_bits = std::uint64_t{raw} << ::keyboard::RAW_SHIFT;
+	if (released) {
+		if (special_held == special) {
+			special_held = 0;
+		}
+		publish(::keyboard::KEY_UP, special | raw_bits, special_topic);
+		return;
+	}
+	const bool repeat = special_held == special;
+	special_held = special;
+	publish(::keyboard::KEY_DOWN, special | raw_bits | (repeat ? ::keyboard::REPEAT : 0), special_topic);
+}
+
 // One scan code from DATA (one waits), read and turned into a key
 void take_code()
 {
@@ -184,6 +217,10 @@ void take_code()
 	if (extended && make == FAKE_SHIFT) {
 		return;
 	}
+	if (const auto special = extended ? special_key(make) : 0; special != 0) {
+		special_changed(special, released, 0xE000u | code);
+		return;
+	}
 	const std::uint32_t logical = extended ? extended_key(make) : make < sizeof(PLAIN_KEYS) ? PLAIN_KEYS[make] : key::NONE;
 	key_changed(logical, released, (extended ? 0xE000u : 0u) | code);
 }
@@ -200,7 +237,8 @@ QOS_CALL std::uint8_t init()
 		inb(DATA);	// whatever the BIOS left there: with it unread, no IRQ comes
 	}
 	topic = qos::events::create_topic(::keyboard::TOPIC, qos::events::RING0, 0);
-	if (topic == qos::events::NONE) {
+	special_topic = qos::events::create_topic(::keyboard::SPECIAL_TOPIC, qos::events::RING0, 0);
+	if (topic == qos::events::NONE || special_topic == qos::events::NONE) {
 		return 0;
 	}
 	return apic::route_isa_irq(IRQ);
@@ -226,6 +264,15 @@ QOS_CALL void key_changed(const std::uint32_t logical, const bool released)
 	}
 	const qos::SpinLock::Hold hold{lock};
 	detail::key_changed(logical, released, 0);
+}
+
+QOS_CALL void special_changed(const std::uint32_t special, const bool released)
+{
+	if (special > ::keyboard::KEY || special_topic == qos::events::NONE) {
+		return;
+	}
+	const qos::SpinLock::Hold hold{lock};
+	detail::special_changed(special, released, 0);
 }
 
 } // namespace qos::keyboard

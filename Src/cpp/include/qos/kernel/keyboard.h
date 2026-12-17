@@ -29,6 +29,8 @@ QOS_CALL std::uint32_t scan_code_count();
 // A key of another keyboard (the module usb's) went down or up: published
 // as the PS/2 keys are, without a scan code. Any processor.
 QOS_CALL void key_changed(std::uint32_t logical, bool released);
+// The same for a special key (keyboard::special), on keyboard::SPECIAL_TOPIC
+QOS_CALL void special_changed(std::uint32_t key, bool released);
 
 // Register QKernel's module keyboard (qos/modules/keyboard.h)
 QOS_CALL bool register_exports();

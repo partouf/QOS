@@ -59,4 +59,17 @@ std::uint32_t write(std::uint32_t index, std::span<const char> samples);
 // hdaudio::waiting(index) -> how many bytes written there aren't played yet
 std::uint32_t waiting(std::uint32_t index);
 
+// The volume of everything that is played, whoever plays it, 0 to
+// FULL_VOLUME (as it is written; at first). The samples are made quieter, as
+// not every output has a volume of its own (HDMI); also those that wait, so
+// it is heard at once. Half is about half as loud: a quarter of the height.
+constexpr std::uint32_t FULL_VOLUME = 100;
+
+// hdaudio::set_volume(volume): more than FULL_VOLUME is that.
+// hdaudio::set_muted(is_muted): silence, the volume is kept.
+void set_volume(std::uint32_t volume);
+[[nodiscard]] std::uint32_t volume();
+void set_muted(bool is_muted);
+[[nodiscard]] bool is_muted();
+
 } // namespace hdaudio

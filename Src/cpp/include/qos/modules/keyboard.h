@@ -65,6 +65,30 @@ constexpr std::uint32_t tick(const std::uint64_t data1) { return static_cast<std
 // against Output/libkeyboard.so).
 void key_changed(std::uint32_t key, bool released);
 
+// The special keys (volume, play, ...) have a topic of their own: they type
+// nothing, and their codes are another list's (HID Usage Tables, the
+// consumer page 0x0C, where 0xE2 is mute, not left Alt). KEY_DOWN (with
+// REPEAT while one is held) and KEY_UP, data and key as above, the code one
+// of namespace keyboard::special or another of that page. The module hotkeys
+// has them do something.
+constexpr std::string_view SPECIAL_TOPIC = "keyboard.special";
+
+// keyboard::special_changed(key, released): as key_changed, for a special
+// key of another keyboard than the PS/2 one. Modules only.
+void special_changed(std::uint32_t key, bool released);
+
+namespace special {
+
+constexpr std::uint32_t NEXT = 0xB5;
+constexpr std::uint32_t PREVIOUS = 0xB6;
+constexpr std::uint32_t STOP = 0xB7;
+constexpr std::uint32_t PLAY_PAUSE = 0xCD;
+constexpr std::uint32_t MUTE = 0xE2;
+constexpr std::uint32_t VOLUME_UP = 0xE9;
+constexpr std::uint32_t VOLUME_DOWN = 0xEA;
+
+} // namespace special
+
 // The logical key codes: USB HID usages, keyboard page 0x07 (HID Usage
 // Tables, chapter 10). The letters and digits are named by the key's place
 // on a US keyboard.

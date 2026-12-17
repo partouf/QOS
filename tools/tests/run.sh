@@ -5,7 +5,7 @@
 # Each test prints "NAME: N checks, M failed" and exits with M.
 #
 #   tools/tests/run.sh            every test
-#   tools/tests/run.sh tcp ...    only those (netstack tcp tcp_connection telnet syslog names sockets partitions thermal key_sequences escape_sequences monocypher dns)
+#   tools/tests/run.sh tcp ...    only those (netstack tcp tcp_connection telnet syslog names sockets partitions thermal key_sequences escape_sequences monocypher dns report_descriptor hotkeys)
 #
 # HOST_CXX=path for another compiler (default gcc 16.2 from
 # /opt/compiler-explorer, HOST_CC its C compiler, HOST_LIB its run-time
@@ -22,7 +22,7 @@ FLAGS="-std=c++26 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno
 C_FLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all"
 MUSL=third_party/musl/src/network
 NETSTACK=Src/modules/netstack
-TESTS="netstack tcp tcp_connection telnet syslog names sockets partitions thermal key_sequences escape_sequences monocypher dns"
+TESTS="netstack tcp tcp_connection telnet syslog names sockets partitions thermal key_sequences escape_sequences monocypher dns report_descriptor hotkeys"
 ATA=Src/modules/ata
 
 # sources_of NAME: the test and the files it tests
@@ -46,6 +46,8 @@ sources_of() {
 	escape_sequences) echo "tools/tests/escape_sequences_test.cpp Src/modules/channels/escape_sequences.cpp" ;;
 	monocypher) echo "tools/tests/monocypher_test.cpp third_party/monocypher/src/monocypher.c" ;;
 	dns) echo "tools/tests/dns_test.cpp" ;;
+	hotkeys) echo "tools/tests/hotkeys_test.cpp Src/modules/hotkeys/settings.cpp" ;;
+	report_descriptor) echo "tools/tests/report_descriptor_test.cpp Src/modules/usb/report_descriptor.cpp" ;;
 	*) echo "error: no host test $1 (one of: $TESTS)" >&2; exit 1 ;;
 	esac
 }
@@ -77,6 +79,8 @@ includes_of() {
 	sockets) echo "-ISrc/user/compat/posix -ISrc/cpp/include" ;;
 	partitions) echo "-I$ATA" ;;
 	thermal) echo "-ISrc/modules/thermal" ;;
+	hotkeys) echo "-ISrc/modules/hotkeys -ISrc/cpp/include" ;;
+	report_descriptor) echo "-ISrc/modules/usb" ;;
 	key_sequences) echo "-ISrc/modules/channels -ISrc/cpp/include" ;;
 	esac
 }

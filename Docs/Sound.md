@@ -53,6 +53,16 @@ On the E-350: `1002:1314`, codec `1002AA01`, HDMI; `1002:4383`, codec
 sound on at boot and chooses it (the module `startup`); without such a card
 the jacks stay chosen.
 
+**The volume** (`hdaudio::set_volume`, 0 to 100, and `set_muted`; open to
+programs; the keyboard's keys through the module `hotkeys`) is for all that is
+played. HDMI has none in the sound chip, so the samples are multiplied: by the
+square of the volume, as 50 then sounds about half as loud. What waits in the
+buffer is kept as it was written too, and done again when the volume changes,
+so it is heard at once instead of after a third of a second; only the last
+4 KB (21 ms) before the controller stays. It is 100 after each boot. Checked in
+QEMU with a recorded tone (11007 high at 100, 2751 at 50, 440 at 20), heard on
+the E-350.
+
 **`/dev/dsp`** (OSS) for Linux programs is all in `bin/linux` (`sound.cpp`): the
 `SNDCTL_DSP_` calls for rate, format (8 or 16 bits), channels, room and
 delay; `write` waits until all is taken. Other rates are changed to 48 kHz,
