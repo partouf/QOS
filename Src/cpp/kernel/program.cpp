@@ -47,10 +47,9 @@ std::uint32_t last_number;	// the number of the program loaded last
 void unmap_and_free(const std::uintptr_t start, const std::uintptr_t end)
 {
 	for (std::uintptr_t page = start; page < end; page += paging::PAGE_SIZE) {
-		std::uintptr_t frame;
-		if (paging::translate(page, frame)) {
+		if (const auto frame = paging::frame_at(page); frame != frames::Frame::NONE) {
 			paging::unmap(page);
-			frames::free(frame & ~(paging::PAGE_SIZE - 1));
+			frames::free(frame);
 		}
 	}
 }
@@ -347,7 +346,7 @@ QOS_CALL NotCopied copy(const Program &original, const std::uintptr_t entry, con
 	}
 	constexpr std::uint32_t TABLES = paging::USER_END / paging::TABLE_COVERS + paging::DIRECTORIES + 1;	// at most
 	const auto pages = paging::count_user_pages();
-	if (pages.own > frames::free_count() || frames::free_count() - pages.own < TABLES
+	if (pages.own > frames::free_count() || frames::free_count() - pages.own < TABLES || frames::free_low_count() < TABLES
 		|| original.heap_end - original.heap_start > limits.data.current
 		|| std::uint64_t{pages.own + pages.shared} * paging::PAGE_SIZE > limits.address_space.current) {
 		return NotCopied::NO_MEMORY;
@@ -377,13 +376,12 @@ QOS_CALL NotCopied copy(const Program &original, const std::uintptr_t entry, con
 QOS_CALL bool map_user_pages(const std::uintptr_t start, const std::uint64_t end, const std::uint32_t flags)
 {
 	for (std::uintptr_t page = start & ~(paging::PAGE_SIZE - 1); page < end; page += paging::PAGE_SIZE) {
-		std::uintptr_t existing;
-		if (paging::translate(page, existing)) {
+		if (paging::is_mapped(page)) {
 			continue;
 		}
 		const auto frame = frames::allocate();
-		if (frame == 0 || !paging::map(page, frame, paging::USER | paging::WRITABLE | flags)) {
-			if (frame != 0) {
+		if (frame == frames::Frame::NONE || !paging::map(page, frame, paging::USER | paging::WRITABLE | flags)) {
+			if (frame != frames::Frame::NONE) {
 				frames::free(frame);
 			}
 			return false;
@@ -513,8 +511,8 @@ QOS_CALL std::uintptr_t grow_heap(const std::uint32_t pages)
 	}
 	for (std::uintptr_t page = start; page < end; page += paging::PAGE_SIZE) {
 		const auto frame = frames::allocate();
-		if (frame == 0 || !paging::map(page, frame, paging::USER | paging::WRITABLE | paging::NO_EXECUTE)) {
-			if (frame != 0) {
+		if (frame == frames::Frame::NONE || !paging::map(page, frame, paging::USER | paging::WRITABLE | paging::NO_EXECUTE)) {
+			if (frame != frames::Frame::NONE) {
 				frames::free(frame);
 			}
 			unmap_and_free(start, page);
@@ -533,8 +531,7 @@ QOS_CALL bool map_pages(const std::uintptr_t address, const std::uint32_t count)
 	}
 	const auto end = address + count * paging::PAGE_SIZE;
 	for (std::uintptr_t page = address; page < end; page += paging::PAGE_SIZE) {
-		std::uintptr_t existing;
-		if (paging::translate(page, existing)) {
+		if (paging::is_mapped(page)) {
 			return false;
 		}
 	}
@@ -555,9 +552,7 @@ QOS_CALL bool protect_pages(const std::uintptr_t address, const std::uint32_t co
 		| (protection == syscall::Protection::WRITABLE ? paging::WRITABLE : 0)
 		| (protection == syscall::Protection::EXECUTABLE ? 0 : paging::NO_EXECUTE);
 	for (std::uintptr_t page = address; page < end; page += paging::PAGE_SIZE) {
-		std::uintptr_t frame;
-		paging::translate(page, frame);
-		paging::map(page, frame & ~(paging::PAGE_SIZE - 1), flags);	// its page table exists: can't fail
+		paging::map(page, paging::frame_at(page), flags);	// its page table exists: can't fail
 	}
 	return true;
 }
@@ -594,8 +589,7 @@ QOS_CALL std::uintptr_t allocate_thread_stack(const std::uint32_t size)
 	const auto bottom = top - ((size + paging::PAGE_SIZE - 1) & ~(paging::PAGE_SIZE - 1));
 	std::uint32_t missing = 0;	// refused before taking any, as grow_heap does
 	for (auto page = bottom; page < top; page += paging::PAGE_SIZE) {
-		std::uintptr_t existing;
-		missing += paging::translate(page, existing) ? 0 : 1;
+		missing += paging::is_mapped(page) ? 0 : 1;
 	}
 	if (missing > frames::free_count() || !map_user_pages(bottom, top, paging::NO_EXECUTE)) {
 		return 0;	// what was mapped stays in the slot, for the next stack there

@@ -51,9 +51,9 @@ std::uint64_t reserved_size(const elf::ProgramHeader *headers, const std::uint32
 bool map_zeroed(const std::uintptr_t start, const std::uintptr_t end, const std::uint32_t flags)
 {
 	for (std::uintptr_t page = start; page < end; page += paging::PAGE_SIZE) {
-		const auto frame = frames::allocate();
-		if (frame == 0 || !paging::map(page, frame, paging::WRITABLE | flags)) {
-			if (frame != 0) {
+		const auto frame = frames::allocate_low();
+		if (frame == frames::Frame::NONE || !paging::map(page, frame, paging::WRITABLE | flags)) {
+			if (frame != frames::Frame::NONE) {
 				frames::free(frame);
 			}
 			return false;
@@ -66,8 +66,7 @@ bool map_zeroed(const std::uintptr_t start, const std::uintptr_t end, const std:
 void unmap_and_free(const std::uintptr_t start, const std::uintptr_t end)
 {
 	for (std::uintptr_t page = start; page < end; page += paging::PAGE_SIZE) {
-		std::uintptr_t frame;
-		if (paging::translate(page, frame)) {
+		if (const auto frame = paging::frame_at(page); frame != frames::Frame::NONE) {
 			paging::unmap(page);
 			frames::free(frame);
 		}

@@ -37,6 +37,11 @@ std::uint32_t memory::free_frames()
 	return qos::frames::free_count();
 }
 
+std::uint32_t memory::free_low_frames()
+{
+	return qos::frames::free_low_count();
+}
+
 std::uint32_t memory::usable_frames()
 {
 	return qos::frames::usable_count();
@@ -59,12 +64,11 @@ std::uintptr_t memory::allocate_dma(const std::uint32_t size)
 
 std::uint32_t memory::physical(const std::uintptr_t address)
 {
-	std::uintptr_t result = 0;
-	if (address < qos::paging::KERNEL_AREA_START || address >= qos::paging::KERNEL_AREA_END
-		|| !qos::paging::translate(address, result)) {
+	if (address < qos::paging::KERNEL_AREA_START || address >= qos::paging::KERNEL_AREA_END) {
 		return 0;
 	}
-	return result;
+	const auto frame = qos::frames::low_address(qos::paging::frame_at(address));	// a high one: 0, no device could use it
+	return frame != 0 ? frame + address % qos::paging::PAGE_SIZE : 0;
 }
 
 namespace memory::detail {
@@ -79,6 +83,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<memory::physical>("physical", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<memory::allocate_dma>("allocate_dma", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<memory::free_frames>("free_frames"),
+	qos::module_api::export_function<memory::free_low_frames>("free_low_frames"),
 	qos::module_api::export_function<memory::usable_frames>("usable_frames"),
 };
 

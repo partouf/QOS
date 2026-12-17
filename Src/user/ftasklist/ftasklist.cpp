@@ -59,6 +59,7 @@ Page page()
 	return {static_cast<int>(size.columns), static_cast<int>(size.rows) - 1};
 }
 constexpr std::uint64_t MEGABYTE = 1024 * 1024;
+constexpr std::uint32_t FRAMES_PER_MEGABYTE = 256;
 constexpr int OTHER_ROWS = 7;	// of the page, besides the processors' and the programs': title, two lines, the table's frame and head
 
 // ---- What runs: the same sources as tasklist ----
@@ -172,8 +173,8 @@ ftxui::Element page(const Page size, const Sample &previous, Sample &now)
 	if (thermal::count() != 0 && thermal::millicelsius(0) != thermal::NO_TEMPERATURE) {
 		status += fmt::format("   {:.1f} C", thermal::millicelsius(0) / 1000.0);
 	}
-	status += fmt::format("   {} of {} MB free", memory::free_frames() * 4096 / MEGABYTE,
-		memory::usable_frames() * 4096 / MEGABYTE);
+	status += fmt::format("   {} of {} MB free", memory::free_frames() / FRAMES_PER_MEGABYTE,
+		memory::usable_frames() / FRAMES_PER_MEGABYTE);
 
 	ftxui::Elements cores;
 	for (std::uint32_t cpu = 0; cpu < processors; ++cpu) {

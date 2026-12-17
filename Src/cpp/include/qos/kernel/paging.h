@@ -32,7 +32,7 @@
 // at PAGE_DIRECTORY, wherever they are in physical memory. That top part
 // can't be mapped.
 //
-// Several processors (no lock needed): map/unmap/translate work on the
+// Several processors (no lock needed): map/unmap/frame_at work on the
 // active space of the processor that calls them. A program's space is
 // changed by one processor at a time: the boot processor while it loads
 // or frees it, the program's AP while it runs (GROW_HEAP). The kernel's
@@ -45,6 +45,7 @@
 // is the boot processor's alone (create_space, ACPI).
 
 #include "qos/qos.h"
+#include "qos/kernel/frames.h"
 
 #include <cstdint>
 
@@ -149,11 +150,10 @@ QOS_CALL std::uint32_t efer_bits();
 // Whether NO_EXECUTE takes effect (PAE and the CPU has NX)
 QOS_CALL bool no_execute();
 
-// Map the page containing virtual address page to the frame containing
-// physical address frame, with flags (PRESENT is added). Creates the page
-// table with a frame from qos::frames when needed. False if no frame is
+// Map the page containing virtual address page to frame, with flags (PRESENT
+// is added). Creates the page table with a frame from qos::frames when needed. False if no frame is
 // left or page is in the recursive mapping (from PAGE_TABLES on).
-QOS_CALL bool map(std::uintptr_t page, std::uintptr_t frame, std::uint32_t flags);
+QOS_CALL bool map(std::uintptr_t page, frames::Frame frame, std::uint32_t flags);
 
 // Take write access from the page containing virtual address page, if it
 // is mapped (its other flags, NO_EXECUTE among them, stay)
@@ -167,8 +167,11 @@ QOS_CALL bool has_flags(std::uintptr_t page, std::uint32_t flags);
 // page table stays, even when it becomes empty)
 QOS_CALL void unmap(std::uintptr_t page);
 
-// Physical address that virtual address maps to; false if not mapped
-QOS_CALL bool translate(std::uintptr_t address, std::uintptr_t &physical);
+// The frame the page containing virtual address is mapped to; NONE if it
+// isn't mapped
+QOS_CALL frames::Frame frame_at(std::uintptr_t address);
+// Whether it is mapped (also one to frame 0, as low memory is)
+QOS_CALL bool is_mapped(std::uintptr_t address);
 
 // Whether [address, address + length) lies entirely in the user range and
 // every page of it is present and accessible from ring 3 (USER in both the
@@ -181,7 +184,8 @@ QOS_CALL bool user_readable(std::uintptr_t address, std::uint32_t length);
 QOS_CALL bool user_writable(std::uintptr_t address, std::uint32_t length);
 
 // An address space: what CR3 holds, the physical address of its page
-// directory (with PAE: of its PDPT). map/unmap/translate work on the
+// directory (with PAE: of its PDPT, always a low frame: CR3 has 32 bits).
+// map/unmap/frame_at work on the
 // active one.
 using Space = std::uintptr_t;
 

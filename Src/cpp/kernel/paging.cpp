@@ -39,14 +39,18 @@ bool is_no_execute_on;	// EFER.NXE set: init()
 std::uint32_t directory_index(const std::uintptr_t address) { return address / TABLE_COVERS; }
 std::uint32_t table_index(const std::uintptr_t address) { return (address / PAGE_SIZE) % ENTRIES; }
 
-// The frame an entry points to (below 4GB: QOS's frames all are)
-std::uintptr_t frame_of(const Entry entry) { return static_cast<std::uintptr_t>(entry) & ADDRESS_MASK; }
+using frames::Frame;
+
+// The frame an entry points to: its address is in bits 12 to 51 (PAE), or 12
+// to 31. Here and in make_entry addresses may be above 4GB
+constexpr Entry ENTRY_ADDRESS = static_cast<Entry>(PAE ? 0x000FFFFFFFFFF000ull : 0xFFFFF000ull);
+Frame frame_of(const Entry entry) { return frames::frame_at(entry & ENTRY_ADDRESS); }
 
 // An entry for frame with flags (PRESENT added; NO_EXECUTE becomes the NX
 // bit when that is on)
-Entry make_entry(const std::uintptr_t frame, const std::uint32_t flags)
+Entry make_entry(const Frame frame, const std::uint32_t flags)
 {
-	Entry entry = (frame & ADDRESS_MASK) | (flags & ~ADDRESS_MASK & ~NO_EXECUTE) | PRESENT;
+	Entry entry = static_cast<Entry>(frame) * PAGE_SIZE | (flags & ~ADDRESS_MASK & ~NO_EXECUTE) | PRESENT;
 	if ((flags & NO_EXECUTE) != 0 && is_no_execute_on) {
 		entry |= ENTRY_NO_EXECUTE;
 	}
@@ -114,16 +118,19 @@ bool user_pages_have(const std::uintptr_t address, const std::uint32_t length, c
 	return true;
 }
 
-// A zeroed frame, mapped at SCRATCH_PAGE as Entry[ENTRIES]; 0 if none is left
-std::uintptr_t new_table_at_scratch()
+// A frame of a table in QKernel (linear = physical)
+Frame frame_of(const void *const table) { return frames::frame_at(reinterpret_cast<std::uintptr_t>(table)); }
+
+// A zeroed low frame, mapped at SCRATCH_PAGE as Entry[ENTRIES]; NONE if none is left
+Frame new_table_at_scratch()
 {
-	const auto frame = frames::allocate();
-	if (frame == 0) {
-		return 0;
+	const auto frame = frames::allocate_low();
+	if (frame == Frame::NONE) {
+		return Frame::NONE;
 	}
 	if (!map(SCRATCH_PAGE, frame, WRITABLE | NO_EXECUTE)) {
 		frames::free(frame);
-		return 0;
+		return Frame::NONE;
 	}
 	auto *entries = reinterpret_cast<Entry *>(SCRATCH_PAGE);
 	for (std::uint32_t i = 0; i < ENTRIES; ++i) {
@@ -138,7 +145,7 @@ using namespace qos::paging::detail;
 
 namespace qos::paging {
 
-QOS_CALL bool map(const std::uintptr_t page, const std::uintptr_t frame, const std::uint32_t flags)
+QOS_CALL bool map(const std::uintptr_t page, const Frame frame, const std::uint32_t flags)
 {
 	const auto d = directory_index(page);
 	if (d >= RECURSIVE_FIRST) {
@@ -147,8 +154,8 @@ QOS_CALL bool map(const std::uintptr_t page, const std::uintptr_t frame, const s
 
 	if ((directory()[d] & PRESENT) == 0) {
 		// no page table for this part yet: take a frame and clear it
-		const auto new_table = frames::allocate();
-		if (new_table == 0) {
+		const auto new_table = frames::allocate_low();
+		if (new_table == Frame::NONE) {
 			return false;
 		}
 		store(directory()[d], make_entry(new_table, WRITABLE | (flags & USER)));
@@ -193,18 +200,15 @@ QOS_CALL void unmap(const std::uintptr_t page)
 	invalidate(page);
 }
 
-QOS_CALL bool translate(const std::uintptr_t address, std::uintptr_t &physical)
+QOS_CALL bool is_mapped(const std::uintptr_t address)
 {
 	const auto d = directory_index(address);
-	if ((directory()[d] & PRESENT) == 0) {
-		return false;
-	}
-	const auto entry = table(d)[table_index(address)];
-	if ((entry & PRESENT) == 0) {
-		return false;
-	}
-	physical = frame_of(entry) | (address & ~ADDRESS_MASK);
-	return true;
+	return (directory()[d] & PRESENT) != 0 && (table(d)[table_index(address)] & PRESENT) != 0;
+}
+
+QOS_CALL Frame frame_at(const std::uintptr_t address)
+{
+	return is_mapped(address) ? frame_of(table(directory_index(address))[table_index(address)]) : Frame::NONE;
 }
 
 QOS_CALL bool user_readable(const std::uintptr_t address, const std::uint32_t length)
@@ -237,10 +241,10 @@ QOS_CALL Space create_space()
 	// the directories, filled through the scratch page: the kernel's
 	// entries from the active space, the new space's own recursive entries
 	// (in the last directory), nothing else
-	std::uintptr_t directories[DIRECTORIES] = {};
+	Frame directories[DIRECTORIES] = {};
 	for (std::uint32_t k = 0; k < DIRECTORIES; ++k) {
 		directories[k] = new_table_at_scratch();
-		if (directories[k] == 0) {
+		if (directories[k] == Frame::NONE) {
 			unmap(SCRATCH_PAGE);
 			for (std::uint32_t j = 0; j < k; ++j) {
 				frames::free(directories[j]);
@@ -269,11 +273,11 @@ QOS_CALL Space create_space()
 	}
 	unmap(SCRATCH_PAGE);
 	if constexpr (!PAE) {
-		return directories[0];
+		return frames::low_address(directories[0]);
 	}
 	// with PAE, CR3 points to the PDPT: a frame of its own (4 entries used)
 	const auto pdpt = new_table_at_scratch();
-	if (pdpt == 0) {
+	if (pdpt == Frame::NONE) {
 		unmap(SCRATCH_PAGE);
 		for (const auto frame : directories) {
 			frames::free(frame);
@@ -282,10 +286,10 @@ QOS_CALL Space create_space()
 	}
 	auto *pointers = reinterpret_cast<std::uint64_t *>(SCRATCH_PAGE);
 	for (std::uint32_t k = 0; k < DIRECTORIES; ++k) {
-		pointers[k] = directories[k] | PRESENT;
+		pointers[k] = static_cast<std::uint64_t>(directories[k]) * PAGE_SIZE | PRESENT;
 	}
 	unmap(SCRATCH_PAGE);
-	return pdpt;
+	return frames::low_address(pdpt);
 }
 
 QOS_CALL PageCounts count_user_pages(const Space space, const std::uintptr_t start, const std::uintptr_t end)
@@ -340,7 +344,7 @@ QOS_CALL bool copy_user_pages(const Space copy)
 	// some at a time: copied with the active space, then mapped in copy
 	struct Copied {
 		std::uintptr_t page;
-		std::uintptr_t frame;
+		Frame frame;
 		std::uint32_t flags;
 	};
 	constexpr std::uint32_t AT_ONCE = 64;
@@ -379,7 +383,7 @@ QOS_CALL bool copy_user_pages(const Space copy)
 			auto frame = frame_of(entry);
 			if ((flags & SHARED) == 0) {
 				frame = frames::allocate();
-				if (frame == 0) {
+				if (frame == Frame::NONE) {
 					map_copied();
 					return false;
 				}
@@ -415,7 +419,7 @@ QOS_CALL void destroy_space(const Space space)
 		}
 		frames::free(frame_of(directory()[d]));
 	}
-	std::uintptr_t directories[DIRECTORIES];
+	Frame directories[DIRECTORIES];
 	for (std::uint32_t k = 0; k < DIRECTORIES; ++k) {
 		directories[k] = frame_of(directory()[RECURSIVE_FIRST + k]);
 	}
@@ -424,7 +428,7 @@ QOS_CALL void destroy_space(const Space space)
 		frames::free(frame);
 	}
 	if constexpr (PAE) {
-		frames::free(space);	// the PDPT
+		frames::free(frames::frame_at(space));	// the PDPT
 	}
 }
 
@@ -504,19 +508,19 @@ QOS_CALL void init()
 			// memory stays executable: the APs' start code runs at 0x8000.
 			const bool read_only = page < read_only_end && page + PAGE_SIZE > read_only_start;
 			const bool data = page >= data_start && page + PAGE_SIZE <= ((data_end + PAGE_SIZE - 1) & ADDRESS_MASK);
-			low_tables[t].entries[i] = make_entry(page, (read_only ? 0 : WRITABLE) | (data ? NO_EXECUTE : 0));
+			low_tables[t].entries[i] = make_entry(frames::frame_at(page), (read_only ? 0 : WRITABLE) | (data ? NO_EXECUTE : 0));
 		}
-		directory_entry(t) = make_entry(reinterpret_cast<std::uintptr_t>(&low_tables[t]), WRITABLE);
+		directory_entry(t) = make_entry(frame_of(&low_tables[t]), WRITABLE);
 	}
 	// the kernel area's page tables exist from the start, so their
 	// directory entries never change and can be copied into every space
 	for (std::uint32_t i = 0; i < KERNEL_AREA_TABLES; ++i) {
 		directory_entry(directory_index(KERNEL_AREA_START) + i) =
-			make_entry(reinterpret_cast<std::uintptr_t>(&kernel_area_tables[i]), WRITABLE);
+			make_entry(frame_of(&kernel_area_tables[i]), WRITABLE);
 	}
 	// the last entries point to the directories themselves (recursive mapping)
 	for (std::uint32_t k = 0; k < DIRECTORIES; ++k) {
-		directory_entry(RECURSIVE_FIRST + k) = make_entry(reinterpret_cast<std::uintptr_t>(&kernel_directories[k]), WRITABLE);
+		directory_entry(RECURSIVE_FIRST + k) = make_entry(frame_of(&kernel_directories[k]), WRITABLE);
 		kernel_pdpt[k] = reinterpret_cast<std::uintptr_t>(&kernel_directories[k]) | PRESENT;
 	}
 	// the other entries stay 0: everything else is not present

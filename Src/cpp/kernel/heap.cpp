@@ -93,8 +93,8 @@ bool map_up_to(const std::uint64_t end)
 		return false;
 	}
 	while (mapped_end < end) {
-		const auto frame = frames::allocate();
-		if (frame == 0) {
+		const auto frame = frames::allocate_low();
+		if (frame == frames::Frame::NONE) {
 			return false;
 		}
 		if (!paging::map(mapped_end, frame, paging::WRITABLE | paging::NO_EXECUTE)) {

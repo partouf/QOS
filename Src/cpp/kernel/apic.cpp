@@ -82,11 +82,11 @@ QOS_CALL Status init()
 		return found_apic.status = Status::NO_IO_APIC;
 	}
 
-	paging::map(paging::LAPIC_PAGE, found_apic.lapic_address, MMIO);
+	paging::map(paging::LAPIC_PAGE, frames::frame_at(found_apic.lapic_address), MMIO);
 	const auto &io = found_madt.io_apics[0];
 	found_apic.io_apic_address = io.address;
 	found_apic.gsi_base = io.gsi_base;
-	paging::map(paging::IO_APIC_PAGE, io.address & ~(paging::PAGE_SIZE - 1), MMIO);
+	paging::map(paging::IO_APIC_PAGE, frames::frame_at(io.address), MMIO);
 	mapped = true;
 
 	const auto version = lapic_read(LAPIC_VERSION);

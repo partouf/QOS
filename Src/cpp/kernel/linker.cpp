@@ -19,6 +19,8 @@ namespace qos::linker::detail {
 
 constexpr std::uint32_t MAX_OBJECTS = 1 + arguments::MAX_LIBRARIES;	// the program and its libraries
 constexpr std::uint32_t MAX_NEEDED = 16;	// DT_NEEDED names of one object
+using frames::Frame;
+
 constexpr std::uint32_t MAX_RANGES = 8;	// PT_LOADs of one object
 constexpr std::uint32_t MAX_PATH = 64;
 constexpr std::uint32_t MAX_PLACES = 32;	// library paths that have a place
@@ -27,7 +29,6 @@ constexpr std::uint32_t GAP_PAGES = 0x100;	// 1MB
 static_assert(MAX_PLACES * linker::MAX_LIBRARY_PAGES * paging::PAGE_SIZE + (FIRST_SHIFT_PAGES + MAX_PLACES * GAP_PAGES)
 	* std::uint64_t{paging::PAGE_SIZE} <= program::LIBRARY_END - program::LIBRARY_START);
 constexpr std::uintptr_t PAGE_MASK = paging::PAGE_SIZE - 1;
-constexpr std::uintptr_t TEMPLATE = 1;	// in a snapshot entry: a writable page's contents
 
 // ---- The places: shared by every program, under places_lock ----
 
@@ -41,8 +42,8 @@ enum class State : std::uint8_t {
 // A library path: where it goes (the same address in every program; base
 // and size are set once, with the first load), and its snapshot: the
 // program headers it was loaded with, and per page of its extent a frame
-// (snapshots[]): a code or read-only page itself (shared), or with
-// TEMPLATE a writable page's contents before relocation. Only the link
+// (snapshots[]): a code or read-only page itself (shared), or a
+// writable page's contents before relocation (its template). Only the link
 // that holds it LOADING writes the snapshot; RESIDENT, nobody does.
 struct Place {
 	char path[MAX_PATH];
@@ -61,7 +62,7 @@ SpinLock places_lock;	// places[], place_count, next_base; held only for short u
 Place places[MAX_PLACES];
 std::uint32_t place_count;
 std::uintptr_t next_base = 0;	// 0: no library placed since boot
-std::uintptr_t snapshots[MAX_PLACES][MAX_LIBRARY_PAGES];
+Frame snapshots[MAX_PLACES][MAX_LIBRARY_PAGES];
 
 enum class Claim { RESIDENT, MAKE, FAILED };
 
@@ -133,9 +134,9 @@ bool assign_address(const std::uint32_t index, const std::uint64_t size)
 void free_snapshot(const std::uint32_t index)
 {
 	for (auto &entry : snapshots[index]) {
-		if (entry != 0) {
-			frames::free(entry & ~TEMPLATE);
-			entry = 0;
+		if (entry != Frame::NONE) {
+			frames::free(entry);
+			entry = Frame::NONE;
 		}
 	}
 }
@@ -215,17 +216,17 @@ std::uint32_t elf_hash(const std::string_view name)
 	return hash;
 }
 
-std::uintptr_t &snapshot_of(const std::uint32_t place, const std::uintptr_t base, const std::uintptr_t page)
+Frame &snapshot_of(const std::uint32_t place, const std::uintptr_t base, const std::uintptr_t page)
 {
 	return snapshots[place][(page - base) / paging::PAGE_SIZE];
 }
 
 // Copy the page at page (in the active space) into a new frame: the
 // template of a writable page. SCRATCH_PAGE: the boot processor's.
-bool keep_template(std::uintptr_t &entry, const std::uintptr_t page)
+bool keep_template(Frame &entry, const std::uintptr_t page)
 {
 	const auto frame = frames::allocate();
-	if (frame == 0) {
+	if (frame == Frame::NONE) {
 		return false;
 	}
 	if (!paging::map(paging::SCRATCH_PAGE, frame, paging::WRITABLE | paging::NO_EXECUTE)) {
@@ -234,12 +235,12 @@ bool keep_template(std::uintptr_t &entry, const std::uintptr_t page)
 	}
 	memcpy(reinterpret_cast<void *>(paging::SCRATCH_PAGE), reinterpret_cast<const void *>(page), paging::PAGE_SIZE);
 	paging::unmap(paging::SCRATCH_PAGE);
-	entry = frame | TEMPLATE;
+	entry = frame;
 	return true;
 }
 
 // Fill the (mapped, writable) page at page from a template
-bool copy_template(const std::uintptr_t frame, const std::uintptr_t page)
+bool copy_template(const Frame frame, const std::uintptr_t page)
 {
 	if (!paging::map(paging::SCRATCH_PAGE, frame, paging::NO_EXECUTE)) {
 		return false;
@@ -560,12 +561,12 @@ bool Link::map_from_snapshot(const std::uint32_t place)
 		const auto end = page_up(std::uint64_t{resident.base} + segment.vaddr + segment.memsz);
 		for (std::uintptr_t page = start; page < end; page += paging::PAGE_SIZE) {
 			const auto entry = snapshot_of(place, resident.base, page);
-			if (entry == 0) {
+			if (entry == Frame::NONE) {
 				return false;
 			}
 			const bool mapped = (segment.flags & elf::PF_W) != 0
 				? program::map_user_pages(page, page + paging::PAGE_SIZE, paging::NO_EXECUTE)
-					&& copy_template(entry & ~TEMPLATE, page)
+					&& copy_template(entry, page)
 				: paging::map(page, entry, paging::USER | paging::SHARED | execute_flags(segment.flags));
 			if (!mapped) {
 				return false;
@@ -816,9 +817,8 @@ void Link::share_snapshots()
 			const auto &range = object.ranges[r];
 			for (std::uintptr_t page = page_down(range.start); page < range.end && !range.is_writable;
 				page += paging::PAGE_SIZE) {
-				std::uintptr_t frame;
-				if (paging::translate(page, frame)) {
-					snapshot_of(object.place, object.base, page) = frame & ~PAGE_MASK;
+				if (const auto frame = paging::frame_at(page); frame != Frame::NONE) {
+					snapshot_of(object.place, object.base, page) = frame;
 					paging::map(page, frame, paging::USER | paging::SHARED
 						| (range.is_executable ? 0 : paging::NO_EXECUTE));
 				}

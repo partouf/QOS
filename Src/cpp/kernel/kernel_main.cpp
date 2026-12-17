@@ -66,7 +66,7 @@ std::uint8_t *map_ram_disk(const qos::BootInfo &info)
 	}
 	const std::uintptr_t first_frame = info.ram_disk_address - in_page;
 	for (std::uint64_t offset = 0; offset < size; offset += qos::paging::PAGE_SIZE) {
-		if (!qos::paging::map(qos::paging::RAM_DISK_START + offset, first_frame + offset,
+		if (!qos::paging::map(qos::paging::RAM_DISK_START + offset, qos::frames::frame_at(first_frame + offset),
 				qos::paging::WRITABLE | qos::paging::NO_EXECUTE)) {
 			return nullptr;
 		}
@@ -369,6 +369,7 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	qos::paging::init_attributes();
 	qos::frames::init(boot_info);
 	qos::device_memory::init(boot_info);
+	qos::frames::init_high(boot_info);
 	module_environment = qos::module_api::Environment{boot_info.files, boot_info.file_count, &qos::serial_port::lock(),
 		map_ram_disk(boot_info), boot_info.ram_disk_sectors};
 

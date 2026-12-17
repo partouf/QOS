@@ -331,11 +331,10 @@ QOS_CALL void init()
 
 QOS_CALL bool map_trampolines()
 {
-	std::uintptr_t existing;
-	if (paging::translate(TRAMPOLINES, existing)) {
+	if (paging::is_mapped(TRAMPOLINES)) {
 		return false;
 	}
-	return paging::map(TRAMPOLINES, reinterpret_cast<std::uintptr_t>(&trampoline_page),
+	return paging::map(TRAMPOLINES, frames::frame_at(reinterpret_cast<std::uintptr_t>(&trampoline_page)),
 		paging::USER | paging::SHARED);
 }
 

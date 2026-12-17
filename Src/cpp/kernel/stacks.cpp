@@ -61,8 +61,7 @@ void unmap_pages(const std::uintptr_t bottom, const std::uint32_t pages)
 {
 	for (std::uint32_t i = 0; i < pages; ++i) {
 		const std::uintptr_t page = bottom + i * paging::PAGE_SIZE;
-		std::uintptr_t frame = 0;
-		if (paging::translate(page, frame)) {
+		if (const auto frame = paging::frame_at(page); frame != frames::Frame::NONE) {
 			paging::unmap(page);
 			frames::free(frame);
 		}
@@ -84,9 +83,9 @@ QOS_CALL bool allocate(const std::uint32_t pages, Stack &stack)
 	const std::uintptr_t bottom = guard + paging::PAGE_SIZE;
 
 	for (std::uint32_t i = 0; i < pages; ++i) {
-		const auto frame = frames::allocate();
-		if (frame == 0 || !paging::map(bottom + i * paging::PAGE_SIZE, frame, paging::WRITABLE | paging::NO_EXECUTE)) {
-			if (frame != 0) {
+		const auto frame = frames::allocate_low();
+		if (frame == frames::Frame::NONE || !paging::map(bottom + i * paging::PAGE_SIZE, frame, paging::WRITABLE | paging::NO_EXECUTE)) {
+			if (frame != frames::Frame::NONE) {
 				frames::free(frame);
 			}
 			unmap_pages(bottom, i);	// undo the pages mapped so far
