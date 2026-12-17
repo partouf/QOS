@@ -30,7 +30,7 @@ description: Test a change to QOS (kernel, module, program, boot code) by buildi
 
 4. **Test images without rebuilding:** `Output/qosfs/qosfs copy.img rm mods/fs`, `... put file etc/name`, `... cat etc/motd.txt`, `... check`.
 
-5. **Take the temporary code out**, rebuild that part, boot once more, and report what was tested and the result (failures with their output).
+5. **Take the temporary code out** (the boot output stays a short status, not a test suite), rebuild that part, boot once more, and report what was tested and the result (failures with their output).
 
 ## When it crashes
 
