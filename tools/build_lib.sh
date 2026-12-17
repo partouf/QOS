@@ -296,7 +296,7 @@ build_kernel() {
 KERNEL_MODULES="events debug programs modules acpi memory uptime cpus randomness keyboard threads"
 
 # For a module that reads a file in etc/ (qos/config_file.h): it imports fs and debug
-CONFIG_FILE="Src/cpp/common/config_file.cpp Src/cpp/common/config_reader.cpp"
+CONFIG_FILE="Src/cpp/config/config_file.cpp Src/cpp/config/config_reader.cpp"
 
 # The modules (Src/modules/NAME, file mods/NAME), in build order: a module
 # after those whose import libraries it links against. To add one: a case

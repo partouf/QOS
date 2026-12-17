@@ -1,6 +1,6 @@
 #pragma once
 
-// Reads the text of a config file (Src/cpp/common/config_reader.cpp), for
+// Reads the text of a config file (Src/cpp/config/config_reader.cpp), for
 // QOS's own files in etc/: an entry a line, words with spaces or tabs
 // between them, usually a name first; '#' starts a comment to the end of
 // the line; blank lines are fine. What the words mean is the caller's. Pure:

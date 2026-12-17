@@ -1,4 +1,4 @@
-// Host test of the reader of config files (Src/cpp/common/config_reader.cpp),
+// Host test of the reader of config files (Src/cpp/config/config_reader.cpp),
 // of etc/display.conf (Src/modules/startup), and that nothing is wrong with
 // the files in Src/: built with the host compiler (tools/tests/run.sh).
 #include "display_settings.h"

@@ -22,7 +22,7 @@ FLAGS="-std=c++26 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno
 C_FLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all"
 MUSL=third_party/musl/src/network
 NETSTACK=Src/modules/netstack
-CONFIG=Src/cpp/common/config_reader.cpp
+CONFIG=Src/cpp/config/config_reader.cpp
 TESTS="netstack tcp tcp_connection telnet syslog names sockets partitions thermal key_sequences escape_sequences monocypher dns report_descriptor hotkeys config"
 ATA=Src/modules/ata
 

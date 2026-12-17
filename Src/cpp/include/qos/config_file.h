@@ -1,6 +1,6 @@
 #pragma once
 
-// Config files for modules (Src/cpp/common/config_file.cpp, linked with
+// Config files for modules (Src/cpp/config/config_file.cpp, linked with
 // config_reader.cpp by those that use it; they import fs and debug): loaded
 // whole, and what is wrong with them on the screen. What is in them:
 // qos/config_reader.h.
