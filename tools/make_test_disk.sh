@@ -5,7 +5,8 @@
 # test programs (TEST_PROGRAMS in tools/build_lib.sh, and the ports' test/
 # programs that ./ports.sh --programs built, such as zexample) in test/,
 # marked executable as QOS marks them (an alias NAME~N.QX, group 9:
-# tools/fat_mark_executable.py). Programs find them as data/test/NAME:
+# tools/fat_mark_executable.py). Programs find them as data/test/NAME. The
+# ports' other programs (data/bin/NAME) go into bin/, which is in $PATH:
 #
 #   tools/make_test_disk.sh && IMG=Output/test.img ./run.sh
 #
@@ -21,6 +22,7 @@ export MTOOLS_SKIP_CHECK=1
 DISK=$TEST_DISK tools/make_data_disk.sh
 . tools/build_lib.sh
 mmd -i "$TEST_DISK@@$DATA" ::/test 2> /dev/null || true
+mmd -i "$TEST_DISK@@$DATA" ::/bin 2> /dev/null || true
 for program in $TEST_PROGRAMS; do
 	mcopy -o -i "$TEST_DISK@@$DATA" "Output/$program.prt" "::/$(program_file "$program")"
 done
@@ -29,19 +31,20 @@ for recipe in ports/*.sh; do
 		path=${pair#*:}
 		name=${path##*/}
 		case $path in
-		test/*) [ -f "Output/$name.prt" ] && mcopy -o -i "$TEST_DISK@@$DATA" "Output/$name.prt" "::/$path" ;;
+		test/* | data/*) [ -f "Output/$name.prt" ] && mcopy -o -i "$TEST_DISK@@$DATA" "Output/$name.prt" "::/${path#data/}" ;;
 		esac
 	done
 done
-# a port's test data (PORT_TEST_DATA: FROM:test/PATH pairs, FROM in the
+# a port's test data (PORT_TEST_DATA: FROM:PATH pairs, test/... or data/..., FROM in the
 # port's unpacked sources, or ports/... in QOS's tree; a directory's
-# contents go into test/PATH, made with its parents), when the port has
+# contents go into PATH, made with its parents), when the port has
 # been built
 for recipe in ports/*.sh; do
 	source=$(sed -n 's/^PORT_SOURCE=//p' "$recipe")
 	for pair in $(sed -n 's/^PORT_TEST_DATA="\(.*\)"/\1/p' "$recipe"); do
 		from=${pair%%:*}
 		path=${pair#*:}
+		path=${path#data/}	# the data partition's
 		case $from in ports/*) file=$from ;; *) file=Output/ports/src/$source/$from ;; esac
 		[ -e "$file" ] || continue
 		# its directories first (mmd of one that exists fails: fine)
@@ -75,5 +78,5 @@ mcopy -o -i "$TEST_DISK@@$DATA" Output/linux_forktest ::/test/linux_fork
 # <linux/fb.h> for 32 bits includes <asm/...>, which is only there for 64 bits
 "${CXX%g++}gcc" -m32 -O2 -static -w -idirafter /usr/include/x86_64-linux-gnu -o Output/linux_fbtest Src/user/fbtest/fbtest.c
 mcopy -o -i "$TEST_DISK@@$DATA" Output/linux_fbtest ::/test/linux_fb
-python3 -I tools/fat_mark_executable.py "$TEST_DISK@@$DATA" test
+python3 -I tools/fat_mark_executable.py "$TEST_DISK@@$DATA" test bin
 echo "make_test_disk: $TEST_DISK: QOS from Output/qos.img, the test programs in data/test"

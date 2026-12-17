@@ -7,7 +7,7 @@
 # programs have no writable code pages), no libbz2 or readline; pcre2grep
 # reads .gz files through the zlib port (build it first).
 #
-# Programs on the test disk: data/test/pcre2test and data/test/pcre2grep
+# Programs on the test disk: data/test/pcre2test and data/bin/pcre2grep
 # (bin/ is full). PCRE2's test data goes to data/test/pcre2 with a script
 # that runs pcre2test on every test there: sh data/test/pcre2/runtests.sh
 # writes outN next to testinputN (expected: testoutputN, or the -8 and
@@ -19,6 +19,6 @@ PORT_SOURCE=pcre2-10.49
 PORT_OPTIONS="-DBUILD_SHARED_LIBS=OFF -DBUILD_STATIC_LIBS=ON -DPCRE2_SUPPORT_JIT=OFF -DPCRE2_SUPPORT_LIBBZ2=OFF
 	-DPCRE2_SUPPORT_LIBREADLINE=OFF -DPCRE2_SUPPORT_LIBEDIT=OFF -DPCRE2_SUPPORT_LIBZ=ON -DPCRE2_SYMVERS=OFF
 	-DPCRE2_SHOW_REPORT=OFF"
-PORT_PROGRAMS="pcre2test:test/pcre2test pcre2grep:test/pcre2grep"
+PORT_PROGRAMS="pcre2test:test/pcre2test pcre2grep:data/bin/pcre2grep"
 PORT_TEST_DATA="testdata:test/pcre2 ports/pcre2/runtests.sh:test/pcre2/runtests.sh"
 PORT_LIBRARIES=""

@@ -25,7 +25,7 @@ struct Group {
 
 // What a new group starts with
 constexpr std::string_view INITIAL_CWD = "/";
-constexpr std::string_view INITIAL_PATH = "/bin";	// absolute: still right after a cd
+constexpr std::string_view INITIAL_PATH = "/bin:/data/bin";	// absolute: still right after a cd; the second on the data partition
 constexpr std::string_view INITIAL_HOME = "/";
 constexpr std::string_view INITIAL_SHELL = "/bin/sh";
 

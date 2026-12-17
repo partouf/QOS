@@ -1,7 +1,7 @@
 # file (https://www.darwinsys.com/file/, BSD): says what kind of file a
 # file is, by its contents. Build the port zlib first (it looks into gzip
-# files with -z). Program data/test/file and its database
-# data/test/magic.mgc (10MB, so on the data partition, not on the QOS
+# files with -z). Program data/bin/file and its database
+# data/share/magic.mgc (10MB, so on the data partition, not on the QOS
 # volume), which it finds there by itself.
 #
 # The database is compiled by a file of the same version, so the recipe
@@ -18,8 +18,8 @@ PORT_VERSION=5.48
 PORT_URL=https://astron.com/pub/file/file-5.48.tar.gz
 PORT_SHA256=ed14656883b23a364b4057c05595d93252da9bc473d30106519519d0da141283
 PORT_SOURCE=file-5.48
-PORT_PROGRAMS="file:test/file"
-PORT_TEST_DATA="magic.mgc:test/magic.mgc"
+PORT_PROGRAMS="file:data/bin/file"
+PORT_TEST_DATA="magic.mgc:data/share/magic.mgc"
 
 port_build_custom() {
 	# the patch once (the sources stay unpacked between builds)
@@ -36,5 +36,5 @@ port_build_custom() {
 		&& "$PORT_SOURCE_DIR/configure" $options --enable-zlib --host=i686-pc-elf \
 			CC="$QOS_ROOT/Output/toolchain/bin/i686-qos-gcc" CFLAGS="-Os -DFILE_BYTES_MAX=1048576" \
 		&& make -C src clean \
-		&& make -C src -j"$JOBS" pkgdatadir=/data/test	# the program looks for /data/test/magic.mgc
+		&& make -C src -j"$JOBS" pkgdatadir=/data/share	# the program looks for /data/share/magic.mgc
 }

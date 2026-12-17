@@ -50,7 +50,7 @@ github.com/maximevince/fbDOOM, built by `ports/fbdoom/build.sh` with sound
 (`Sound.md`) and two changes in `i_system.c`: `I_Error`
 ends with `exit(-1)` instead of `while (true) {}`, and opens no `zenity`
 window. Its data: `doom1.wad` of Ubuntu's `doom-wad-shareware`. Run from `sh`:
-`linux /data/test/fbdoom -iwad /data/test/doom1.wad` (`-warp 1 1`: straight into
+`fbdoom -iwad /data/share/doom1.wad` (`-warp 1 1`: straight into
 the first level). Left Ctrl fires, Backspace quits.
 
 Programs on a shared core give way to each other themselves (QOS is an RTOS,
@@ -64,7 +64,7 @@ so `check_headers linux/fb.h` goes before its `if enabled v4l2_m2m`; then
 -static` (all of it: `Output/ports/gfxstudy/ffconf.sh`). From `sh`:
 
 ```
-linux /data/test/ffmpeg -re -i /data/test/mandel.avi -pix_fmt bgra -xoffset 213 -yoffset 144 -f fbdev /dev/fb0
+ffmpeg -re -i /data/test/mandel.avi -pix_fmt bgra -xoffset 213 -yoffset 144 -f fbdev /dev/fb0
 ```
 
 8 s of MPEG-4 of 854x480 at 25 frames per second take 8.6 s on the E-350,
@@ -79,7 +79,7 @@ twice, and its terminal really set to every key at once (`TCSETS`). Space
 pauses, the arrows seek, `q` quits:
 
 ```
-linux /data/test/mplayer -really-quiet -vo fbdev -geometry 50%:50% /data/test/mandel.avi
+mplayer -really-quiet -vo fbdev -geometry 50%:50% /data/test/mandel.avi
 ```
 
 That clip takes 4.4 s of CPU time on the E-350 (ffmpeg: 5.4 s).

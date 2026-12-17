@@ -1,9 +1,9 @@
 # nginx (https://nginx.org, BSD): an HTTP server, with PCRE2 (rewrite,
 # regular expression locations), zlib (gzip) and OpenSSL (https): build
-# the ports pcre2, zlib and openssl first. Program data/test/nginx (bin/ is
-# full), its prefix /data/test/web on the data partition: conf/nginx.conf
+# the ports pcre2, zlib and openssl first. Program data/bin/nginx (bin/ is
+# full), its prefix /data/web on the data partition: conf/nginx.conf
 # (ports/nginx/nginx.conf), conf/mime.types, html/index.html
-# (PORT_TEST_DATA). Started as data/test/nginx; serves port 8080 (QEMU:
+# (PORT_TEST_DATA). Started as data/bin/nginx; serves port 8080 (QEMU:
 # ./run.sh ... -nic user,model=e1000,hostfwd=tcp:127.0.0.1:18080-:8080,
 # then http://127.0.0.1:18080/).
 #
@@ -28,17 +28,17 @@ PORT_VERSION=1.30.9
 PORT_URL=https://nginx.org/download/nginx-1.30.9.tar.gz
 PORT_SHA256=ac9d2bdee6da1f98e12eedf25775048dab2ca2253a4979f54f0402eaaf414039
 PORT_SOURCE=nginx-1.30.9
-PORT_PROGRAMS="nginx:test/nginx"
-PORT_TEST_DATA="ports/nginx/nginx.conf:test/web/conf/nginx.conf conf/mime.types:test/web/conf/mime.types ports/nginx/index.html:test/web/html/index.html"
+PORT_PROGRAMS="nginx:data/bin/nginx"
+PORT_TEST_DATA="ports/nginx/nginx.conf:data/web/conf/nginx.conf conf/mime.types:data/web/conf/mime.types ports/nginx/index.html:data/web/html/index.html"
 
 port_build_custom() {
 	# the patch once (the sources stay unpacked between builds)
 	if ! grep -q NGX_CROSSBUILD "$PORT_SOURCE_DIR/auto/options"; then
 		patch -d "$PORT_SOURCE_DIR" -p1 < "$QOS_ROOT/ports/nginx/qos.patch" || return 1
 	fi
-	prefix=/data/test/web
+	prefix=/data/web
 	( cd "$PORT_SOURCE_DIR" && ./configure --crossbuild=QOS:1:i686 --with-cc="$QOS_ROOT/Output/toolchain/bin/i686-qos-gcc" --with-cc-opt=-D_GNU_SOURCE \
-		--prefix=$prefix --sbin-path=$prefix/nginx --pid-path=$prefix/nginx.pid --error-log-path=stderr \
+		--prefix=$prefix --sbin-path=/data/bin/nginx --pid-path=$prefix/nginx.pid --error-log-path=stderr \
 		--http-log-path=$prefix/access.log --with-poll_module --with-select_module \
 		--with-http_ssl_module --with-pcre --with-ld-opt="-lnetsockets -lrandomness" \
 		--builddir="$PORT_BUILD_DIR" && make -j"$JOBS" )

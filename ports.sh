@@ -35,8 +35,9 @@
 #   PORT_TARGETS   the CMake targets to build (empty: all)
 #   PORT_PROGRAMS  for --programs: TARGET:NAME pairs, the target's
 #                  executable put as bin/NAME (NAME with a directory,
-#                  test/curl: there)
-#   PORT_TEST_DATA FROM:test/PATH pairs: files for its test programs, put
+#                  test/curl: there; data/bin/nginx: in bin/ on the data
+#                  partition)
+#   PORT_TEST_DATA FROM:PATH pairs (test/PATH, data/PATH): files for them, put
 #                  onto the test disk by tools/make_test_disk.sh (FROM in the
 #                  unpacked sources, or ports/... in QOS's tree)
 #   PORT_LIBRARIES the shared libraries it installs into the sysroot's
@@ -129,7 +130,7 @@ port_put_programs() {
 		cp "$executable" "Output/$name.elf"
 		store_elf "$name"
 		case $path in
-		test/*) echo "  $path: on the test disk (tools/make_test_disk.sh)" ;;	# never on the QOS volume
+		test/* | data/*) echo "  $path: on the test disk (tools/make_test_disk.sh)" ;;	# never on the QOS volume
 		*) echo "  $path:"; image_put Output/qos.img "$path" "$name" -x -g 4 --grow ;;
 		esac
 	done
