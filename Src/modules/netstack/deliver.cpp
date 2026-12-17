@@ -1,5 +1,6 @@
 // The receive path above the link (see deliver.h)
 #include "deliver.h"
+#include "icmp.h"
 #include "ipv4.h"
 #include "polling.h"
 #include "tcp_segment.h"
@@ -11,8 +12,8 @@
 
 namespace netstack::deliver {
 
-void ipv4_packet(Ports &ports, TcpTable &tcp, Interface &interface, const qos::net::MacAddress &source_mac,
-	const std::span<const std::byte> bytes)
+void ipv4_packet(Ports &ports, TcpTable &tcp, EchoReplies &echo_replies, Interface &interface,
+	const qos::net::MacAddress &source_mac, const std::span<const std::byte> bytes)
 {
 	const auto packet = ipv4::read(bytes);
 	if (!packet || !interface.is_addressed_to(packet->destination)) {
@@ -32,6 +33,13 @@ void ipv4_packet(Ports &ports, TcpTable &tcp, Interface &interface, const qos::n
 		}
 		if (const auto segment = tcp::read(*packet)) {
 			tcp.receive(interface, *segment, uptime::milliseconds());
+		}
+		return;
+	}
+	if (packet->protocol == ipv4::Protocol::ICMP) {
+		if (is_unicast && packet->source != ipv4::ANY && packet->source != ipv4::BROADCAST
+			&& icmp::is_echo_request(*packet)) {
+			echo_replies.add(interface, source_mac, *packet);
 		}
 		return;
 	}

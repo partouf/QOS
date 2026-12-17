@@ -3,6 +3,7 @@
 #include "arp.h"
 #include "checksum.h"
 #include "ethernet.h"
+#include "icmp.h"
 #include "ipv4.h"
 #include "neighbours.h"
 #include "settings_file.h"
@@ -338,12 +339,40 @@ void test_settings_file()
 		&& settings::next_line(rest) == "last" && rest.empty(), "settings: next_line");
 }
 
+void test_icmp()
+{
+	namespace icmp = netstack::icmp;
+	namespace ipv4 = netstack::ipv4;
+	// identifier 1, sequence number 2, "abc" (an odd length)
+	auto request = bytes_of(8, 0, 0, 0, 0, 1, 0, 2, 'a', 'b', 'c');
+	const auto packet_of = [&request](const ipv4::Protocol protocol) {
+		return ipv4::Packet{.source = {10, 0, 2, 2}, .destination = {10, 0, 2, 15}, .protocol = protocol, .payload = request};
+	};
+	check(!icmp::is_echo_request(packet_of(ipv4::Protocol::ICMP)), "icmp: wrong checksum");
+	// 0800 + 0001 + 0002 + 6162 + 6300 = CC65, its complement 339A
+	request[2] = std::byte{0x33};
+	request[3] = std::byte{0x9A};
+	check(icmp::is_echo_request(packet_of(ipv4::Protocol::ICMP)), "icmp: an echo request");
+	check(!icmp::is_echo_request(packet_of(ipv4::Protocol::UDP)), "icmp: another protocol");
+	std::vector<std::byte> reply(request.size());
+	check(icmp::write_echo_reply(reply, request), "icmp: the reply written");
+	check(reply == bytes_of(0, 0, 0x3B, 0x9A, 0, 1, 0, 2, 'a', 'b', 'c'), "icmp: the reply's bytes");
+	auto answer = packet_of(ipv4::Protocol::ICMP);
+	answer.payload = reply;
+	check(!icmp::is_echo_request(answer), "icmp: a reply isn't answered");
+	reply.pop_back();
+	check(!icmp::write_echo_reply(reply, request), "icmp: no room for the reply");
+	request.resize(icmp::HEADER_SIZE - 1);
+	check(!icmp::is_echo_request(packet_of(ipv4::Protocol::ICMP)), "icmp: shorter than a header");
+}
+
 } // namespace
 
 int main()
 {
 	test_ipv4();
 	test_udp();
+	test_icmp();
 	test_ethernet();
 	test_arp();
 	test_neighbours();

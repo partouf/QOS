@@ -21,7 +21,10 @@
 //   link: Ethernet frames and ARP on an interface's device; received IPv4
 //     goes up to deliver
 //   deliver: a received IPv4 packet, as a UDP datagram to its binding, as a
-//     TCP segment to the TCP table (receiving never sends)
+//     TCP segment to the TCP table, a ping to the answers that wait
+//     (receiving never sends)
+//   icmp: the echo, ping's question and answer (host-tested); echo_replies:
+//     the answers step() sends
 //   ports: the bindings (local address or any, port, maybe a remote) and
 //     what each received; port_allocator: free ports, from a random start
 //   tcp_table: TCP's slots, listeners, resets to send, timers, owners

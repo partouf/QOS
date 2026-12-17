@@ -254,7 +254,7 @@ results, `std::byte` spans).
      `netsockets` call that doesn't come.
    - The earliest deadline, wrap-safe (`uptime::milliseconds` wraps modulo
      2^32), under the table lock: `step()` walks the slots only when it is due.
-9. **`deliver`**: TCP to `tcp_table.receive`, only for this host's unicast
+9. **`deliver`**: a ping (ICMP echo) to `echo_replies`, sent by `step()`; TCP to `tcp_table.receive`, only for this host's unicast
    addresses (no reply of any kind to a broadcast); a segment for no
    connection or listener queues an RST (unless it is one).
 10. **`transmit`**: split into the IPv4 part (route, header, link) and the

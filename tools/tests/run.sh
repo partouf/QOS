@@ -29,7 +29,7 @@ ATA=Src/modules/ata
 sources_of() {
 	case $1 in
 	netstack) echo "tools/tests/netstack_test.cpp $NETSTACK/arp.cpp $NETSTACK/checksum.cpp $NETSTACK/ethernet.cpp
-		$NETSTACK/ipv4.cpp $NETSTACK/neighbours.cpp $NETSTACK/settings_file.cpp $NETSTACK/udp.cpp" ;;
+		$NETSTACK/icmp.cpp $NETSTACK/ipv4.cpp $NETSTACK/neighbours.cpp $NETSTACK/settings_file.cpp $NETSTACK/udp.cpp" ;;
 	tcp) echo "tools/tests/tcp_test.cpp $NETSTACK/checksum.cpp $NETSTACK/ipv4.cpp $NETSTACK/tcp_segment.cpp
 		$NETSTACK/tcp_timer.cpp $NETSTACK/byte_ring.cpp $NETSTACK/tcp_settings.cpp $NETSTACK/settings_file.cpp" ;;
 	tcp_connection) echo "tools/tests/tcp_connection_test.cpp $NETSTACK/tcp_connection.cpp $NETSTACK/checksum.cpp

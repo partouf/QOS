@@ -6,11 +6,12 @@
 // processor that finds another draining goes on), which delivers every
 // frame to whoever it is for and only changes state; then run TCP's timers
 // if one is due; then send what TCP has to send (each connection's
-// segments, the queued resets). Connections of programs that ended are
+// segments, the queued resets) and the answers to pings. Connections of programs that ended are
 // reset first. Every waiting loop calls it (receiving, the TCP exports,
 // netterm through them): the stack has no threads and no network
 // interrupts, so whoever waits, polls.
 
+#include "echo_replies.h"
 #include "interface.h"
 #include "tcp_table.h"
 
@@ -19,7 +20,7 @@
 namespace netstack::polling {
 
 // programs_mailbox: subscribed to programs::TOPIC (events::NONE: none)
-void step(Interfaces &interfaces, TcpTable &tcp, std::uint32_t programs_mailbox);
+void step(Interfaces &interfaces, TcpTable &tcp, EchoReplies &echo_replies, std::uint32_t programs_mailbox);
 
 // A segment or datagram for this machine came, or one went out
 void note_traffic();

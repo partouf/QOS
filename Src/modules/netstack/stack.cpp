@@ -4,6 +4,7 @@
 #include "configuration.h"
 #include "conversions.h"
 #include "deliver.h"
+#include "echo_replies.h"
 #include "link.h"
 #include "polling.h"
 
@@ -27,6 +28,7 @@ namespace netstack::stack::detail {
 Interfaces *interfaces;
 Ports *ports;
 TcpTable *tcp;
+EchoReplies *echo_replies;
 std::uint32_t programs_mailbox = events::NONE;	// programs::TOPIC: an ended program's connections go
 
 // The secret of the initial sequence numbers (RFC 6528): from QKernel's
@@ -43,7 +45,7 @@ std::uint64_t secret()
 
 void receive_ipv4(Interface &interface, const qos::net::MacAddress &source, const std::span<const std::byte> packet)
 {
-	deliver::ipv4_packet(*ports, *tcp, interface, source, packet);
+	deliver::ipv4_packet(*ports, *tcp, *echo_replies, interface, source, packet);
 }
 
 } // namespace netstack::stack::detail
@@ -55,6 +57,7 @@ void start()
 	detail::interfaces = new Interfaces;
 	detail::ports = new Ports;
 	detail::tcp = new TcpTable;
+	detail::echo_replies = new EchoReplies;
 	configuration::apply_settings_file(*detail::interfaces);
 	detail::tcp->start(configuration::read_tcp_settings(), detail::secret());
 	detail::programs_mailbox = events::new_mailbox();
@@ -67,7 +70,7 @@ void start()
 
 void step()
 {
-	polling::step(*detail::interfaces, *detail::tcp, detail::programs_mailbox);
+	polling::step(*detail::interfaces, *detail::tcp, *detail::echo_replies, detail::programs_mailbox);
 }
 
 Interfaces &interfaces()

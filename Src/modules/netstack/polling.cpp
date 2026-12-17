@@ -9,7 +9,7 @@
 
 namespace netstack::polling {
 
-void step(Interfaces &interfaces, TcpTable &tcp, const std::uint32_t programs_mailbox)
+void step(Interfaces &interfaces, TcpTable &tcp, EchoReplies &echo_replies, const std::uint32_t programs_mailbox)
 {
 	if (programs_mailbox != events::NONE) {
 		events::Event event{};
@@ -26,6 +26,7 @@ void step(Interfaces &interfaces, TcpTable &tcp, const std::uint32_t programs_ma
 	const auto now = uptime::milliseconds();
 	tcp.run_timers(now);	// before the flush: what they make goes out now
 	tcp.flush(now);
+	echo_replies.flush();
 }
 
 } // namespace netstack::polling
