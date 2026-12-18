@@ -10,6 +10,7 @@
 //
 //   const auto path = qos::runtime::paths::fs_path("../etc/hosts");	// in /bin: "etc/hosts"
 
+#include <expected>
 #include <string>
 #include <string_view>
 
@@ -22,5 +23,20 @@ std::string working_directory();
 // ".." worked out ("a/./b/../c" is "a/c"; ".." of the root is the root),
 // without leading, trailing or doubled '/'s ("/etc/" is "etc", the root "")
 std::string fs_path(std::string_view path);
+
+// Why change_working_directory() didn't
+enum class DirectoryError {
+	NOT_FOUND,		// nothing at that path (or the path is empty)
+	NOT_A_DIRECTORY,	// a file
+	TOO_LONG,		// longer than userenv::MAX_CWD
+	NO_GROUP,		// the program has no environment group
+};
+
+// The working directory path from now on (for the programs of the group
+// too), if it is a directory
+[[nodiscard]] std::expected<void, DirectoryError> change_working_directory(std::string_view path);
+
+// What error means, for a message ("not a directory")
+std::string_view describe(DirectoryError error);
 
 } // namespace qos::runtime::paths

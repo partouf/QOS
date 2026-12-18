@@ -3,16 +3,13 @@
 #include "timing.h"
 
 #include "qos/modules/fs.h"
+#include "qos/runtime/environment.h"
+#include "qos/runtime/paths.h"
 #include "qos/runtime/print.h"
+#include "qos/runtime/program.h"
 #include "qos/runtime/programs.h"
 #include "qos/runtime/stream.h"
 
-#include <errno.h>
-#include <fcntl.h>
-#include <limits.h>
-#include <stdlib.h>
-#include <string.h>
-#include <sys/stat.h>
 #include <unistd.h>
 
 #include <cstdint>
@@ -28,33 +25,32 @@ std::uint32_t rest_time()
 	return timing::is_timing() ? TIMING : USUAL;
 }
 
-// path from the working directory as QOS runs it (from the root, without a
-// leading '/'); nullopt (errno set) if there is no such file
-std::optional<std::string> resolved(const std::string_view path)
+// What is at path (from the working directory); nullopt if nothing is
+std::optional<fs::Entry> entry_at(const std::string_view path)
 {
-	const std::string name{path};
-	char result[PATH_MAX];
-	if (realpath(name.c_str(), result) == nullptr) {
+	fs::Entry entry;
+	if (!fs::status(qos::runtime::paths::fs_path(path), entry)) {
 		return std::nullopt;
 	}
-	return std::string{result + 1};
+	return entry;
 }
 
-// Whether path is a file that may be run (fs::EXECUTABLE: stat's x bits)
-bool is_executable(const std::string &path)
+// Whether path is a file that may be run (fs::EXECUTABLE)
+bool is_executable(const std::string_view path)
 {
-	struct stat status;
-	return stat(path.c_str(), &status) == 0 && S_ISREG(status.st_mode) && (status.st_mode & S_IXUSR) != 0;
+	const auto entry = entry_at(path);
+	return entry && entry->type == fs::Type::REGULAR && (entry->flags & fs::EXECUTABLE) != 0;
 }
 
-// name in the first directory of $PATH that has it as an executable file
+// name in the first directory of $PATH that has it as an executable file,
+// as QOS runs it (from the root, without a leading '/')
 std::optional<std::string> search_path(const std::string_view name)
 {
-	const char *variable = getenv("PATH");
-	if (variable == nullptr) {
+	const auto variable = qos::runtime::environment::variable("PATH");
+	if (!variable) {
 		return std::nullopt;
 	}
-	const std::string_view directories{variable};
+	const std::string_view directories{*variable};
 	std::size_t at = 0;
 	while (at <= directories.size()) {
 		const auto colon = directories.find(':', at);
@@ -64,7 +60,7 @@ std::optional<std::string> search_path(const std::string_view name)
 		candidate += '/';
 		candidate += name;
 		if (is_executable(candidate)) {
-			return resolved(candidate);
+			return qos::runtime::paths::fs_path(candidate);
 		}
 		at = end + 1;
 	}
@@ -79,7 +75,8 @@ struct Places {
 };
 
 // The file of a redirection made ready into place: one to read must be
-// there, one to write is made, or emptied unless it is appended to. False,
+// there, one to write is made, or emptied unless it is appended to (a file
+// of the shell's group or a higher number, as fs lets it change). False,
 // with a message, if it can't be used.
 bool prepare(const words::Redirection &redirection, const bool is_read, std::string &place)
 {
@@ -90,22 +87,31 @@ bool prepare(const words::Redirection &redirection, const bool is_read, std::str
 		qos::runtime::println(qos::runtime::stream::err(), "sh: {}: {}", redirection.path, why);
 		return false;
 	};
-	const int file = is_read ? open(redirection.path.c_str(), O_RDONLY)
-		: open(redirection.path.c_str(), O_WRONLY | O_CREAT | (redirection.append ? 0 : O_TRUNC), 0644);
-	if (file < 0) {
-		return refuse(strerror(errno));
-	}
-	close(file);
-	const auto path = resolved(redirection.path);
-	if (!path) {
-		return refuse(strerror(errno));
-	}
+	const auto path = qos::runtime::paths::fs_path(redirection.path);
 	for (const std::string_view own : {"tmp/", "dev/", "proc/"}) {
-		if (path->starts_with(own)) {
+		if (path.starts_with(own)) {
 			return refuse("each program has its own there");
 		}
 	}
-	place = *path;
+	const auto entry = entry_at(redirection.path);
+	if (entry && entry->type == fs::Type::DIRECTORY) {
+		return refuse("a directory");
+	}
+	if (is_read) {
+		if (!entry) {
+			return refuse("no such file");
+		}
+	} else if (entry) {
+		if (entry->group < qos::runtime::group() || (entry->flags & fs::CORE) != 0) {
+			return refuse("not the shell's group's to change");
+		}
+		if (!redirection.append && !fs::truncate(path, 0)) {
+			return refuse("can't be emptied");
+		}
+	} else if (!fs::create(path)) {
+		return refuse("can't be made there");
+	}
+	place = path;
 	return true;
 }
 
@@ -195,31 +201,30 @@ void wait_for(std::vector<Started> &programs)
 
 namespace sh::programs {
 
-std::optional<std::string> find(const std::string_view command)
+std::expected<std::string, NotRun> find(const std::string_view command)
 {
 	if (command.find('/') == std::string_view::npos) {
 		auto found = detail::search_path(command);
 		if (!found) {
-			errno = ENOENT;
+			return std::unexpected{NotRun::NOT_FOUND};
 		}
-		return found;
+		return *std::move(found);
 	}
-	const std::string name{command};
-	if (!detail::is_executable(name)) {
-		errno = access(name.c_str(), F_OK) == 0 ? EACCES : ENOENT;
-		return std::nullopt;
+	if (!detail::is_executable(command)) {
+		return std::unexpected{detail::entry_at(command) ? NotRun::NOT_EXECUTABLE : NotRun::NOT_FOUND};
 	}
-	return detail::resolved(command);
+	return qos::runtime::paths::fs_path(command);
 }
 
-std::optional<std::string> path(const std::string_view command)
+std::expected<std::string, NotRun> path(const std::string_view command)
 {
 	auto found = find(command);
 	if (!found) {
 		if (command.find('/') == std::string_view::npos) {
 			qos::runtime::println(qos::runtime::stream::err(), "sh: {}: command not found", command);
 		} else {
-			qos::runtime::println(qos::runtime::stream::err(), "sh: {}: {}", command, strerror(errno));
+			qos::runtime::println(qos::runtime::stream::err(), "sh: {}: {}", command,
+				found.error() == NotRun::NOT_EXECUTABLE ? "not executable" : "no such file");
 		}
 	}
 	return found;

@@ -1,9 +1,8 @@
 #include "variables.h"
 #include "status.h"
 
-#include <limits.h>
-#include <stdlib.h>
-#include <unistd.h>
+#include "qos/runtime/environment.h"
+#include "qos/runtime/paths.h"
 
 namespace sh::variables {
 
@@ -13,11 +12,9 @@ std::optional<std::string> lookup(const std::string_view name)
 		return std::to_string(status::last());
 	}
 	if (name == "PWD") {
-		char buffer[PATH_MAX];
-		return getcwd(buffer, sizeof buffer) != nullptr ? std::string{buffer} : std::string{"/"};
+		return qos::runtime::paths::working_directory();
 	}
-	const char *value = getenv(std::string{name}.c_str());
-	return value != nullptr ? std::string{value} : std::string{};
+	return qos::runtime::environment::variable(name).value_or(std::string{});
 }
 
 } // namespace sh::variables

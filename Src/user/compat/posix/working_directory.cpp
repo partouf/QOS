@@ -15,8 +15,7 @@
 #include <unistd.h>
 
 #include "qos/modules/fs.h"
-#include "qos/modules/userenv.h"
-#include "qos/runtime/program.h"
+#include "qos/runtime/paths.h"
 
 #include <string>
 
@@ -42,31 +41,25 @@ char *getcwd(char *buffer, const size_t size)
 	return buffer;
 }
 
+// The runtime's (qos::runtime::paths::change_working_directory), its
+// result as errno
 int chdir(const char *path)
 {
+	namespace paths = qos::runtime::paths;
 	if (path == nullptr) {
 		return qos::posix::descriptors::failed(EFAULT);
 	}
-	if (path[0] == '\0') {
-		return qos::posix::descriptors::failed(ENOENT);
+	const auto changed = paths::change_working_directory(path);
+	if (changed) {
+		return 0;
 	}
-	const auto plain = qos::posix::paths::fs_path(path);
-	if (!plain.empty()) {	// the root is always there
-		fs::Entry entry;
-		if (!fs::status(plain, entry)) {
-			return qos::posix::descriptors::failed(ENOENT);
-		}
-		if (entry.type != fs::Type::DIRECTORY) {
-			return qos::posix::descriptors::failed(ENOTDIR);
-		}
+	switch (changed.error()) {
+	case paths::DirectoryError::NOT_FOUND: return qos::posix::descriptors::failed(ENOENT);
+	case paths::DirectoryError::NOT_A_DIRECTORY: return qos::posix::descriptors::failed(ENOTDIR);
+	case paths::DirectoryError::TOO_LONG: return qos::posix::descriptors::failed(ENAMETOOLONG);
+	case paths::DirectoryError::NO_GROUP: break;	// joining failed at the start
 	}
-	if (plain.size() + 1 > userenv::MAX_CWD) {
-		return qos::posix::descriptors::failed(ENAMETOOLONG);
-	}
-	if (!userenv::set_cwd(qos::runtime::userenv_group(), "/" + plain)) {
-		return qos::posix::descriptors::failed(ENOTSUP);	// no group (joining failed at the start)
-	}
-	return 0;
+	return qos::posix::descriptors::failed(ENOTSUP);
 }
 
 // No directory descriptors: any open descriptor is ENOTDIR

@@ -2,14 +2,13 @@
 #include "programs.h"
 #include "status.h"
 
+#include "qos/runtime/environment.h"
+#include "qos/runtime/paths.h"
 #include "qos/runtime/print.h"
 #include "qos/runtime/program.h"
 #include "qos/runtime/stream.h"
 
-#include <errno.h>
-#include <limits.h>
 #include <stdlib.h>
-#include <string.h>
 #include <sys/utsname.h>
 #include <time.h>
 #include <unistd.h>
@@ -53,13 +52,15 @@ Result cd(const std::span<const std::string_view> arguments)
 	}
 	std::string directory;
 	if (arguments.empty()) {
-		const char *home = getenv("HOME");
-		directory = home != nullptr && home[0] != '\0' ? home : "/";
+		const auto home = qos::runtime::environment::variable("HOME");
+		directory = home && !home->empty() ? *home : "/";
 	} else {
 		directory = arguments.front();
 	}
-	if (chdir(directory.c_str()) != 0) {
-		qos::runtime::println(qos::runtime::stream::err(), "sh: cd: {}: {}", directory, strerror(errno));
+	const auto changed = qos::runtime::paths::change_working_directory(directory);
+	if (!changed) {
+		qos::runtime::println(qos::runtime::stream::err(), "sh: cd: {}: {}", directory,
+			qos::runtime::paths::describe(changed.error()));
 		return done(status::FAILURE);
 	}
 	return done(status::SUCCESS);
@@ -110,8 +111,8 @@ Result which(const std::span<const std::string_view> arguments)
 		if (const auto found = programs::find(name)) {
 			qos::runtime::println(qos::runtime::stream::out(), "/{}", *found);
 		} else {
-			const char *path = getenv("PATH");
-			qos::runtime::println(qos::runtime::stream::err(), "which: no {} in ({})", name, path != nullptr ? path : "");
+			const auto path = qos::runtime::environment::variable("PATH");
+			qos::runtime::println(qos::runtime::stream::err(), "which: no {} in ({})", name, path.value_or(""));
 			result = status::FAILURE;
 		}
 	}
@@ -125,12 +126,7 @@ Result pwd(const std::span<const std::string_view> arguments)
 		qos::runtime::println(qos::runtime::stream::err(), "sh: pwd: no arguments");
 		return done(status::USAGE);
 	}
-	char buffer[PATH_MAX];
-	if (getcwd(buffer, sizeof buffer) == nullptr) {
-		qos::runtime::println(qos::runtime::stream::err(), "sh: pwd: {}", strerror(errno));
-		return done(status::FAILURE);
-	}
-	qos::runtime::println("{}", std::string_view{buffer});
+	qos::runtime::println("{}", qos::runtime::paths::working_directory());
 	return done(status::SUCCESS);
 }
 
@@ -141,7 +137,7 @@ Result uname(const std::span<const std::string_view> arguments)
 {
 	struct utsname names;
 	if (::uname(&names) != 0) {
-		qos::runtime::println(qos::runtime::stream::err(), "sh: uname: {}", strerror(errno));
+		qos::runtime::println(qos::runtime::stream::err(), "sh: uname: the system's names can't be read");
 		return done(status::FAILURE);
 	}
 	std::string wanted;	// the letters asked for, in uname's order

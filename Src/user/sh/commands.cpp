@@ -7,7 +7,6 @@
 #include "qos/runtime/print.h"
 #include "qos/runtime/stream.h"
 
-#include <errno.h>
 
 #include <string_view>
 #include <vector>
@@ -61,7 +60,7 @@ void run(const std::span<const words::Command> pipeline)
 		}
 		const auto path = programs::path(command.words.front());
 		if (!path) {
-			status::set(errno == EACCES ? status::NOT_EXECUTABLE : status::NOT_FOUND);
+			status::set(path.error() == programs::NotRun::NOT_EXECUTABLE ? status::NOT_EXECUTABLE : status::NOT_FOUND);
 			return;
 		}
 		part.path = *path;
@@ -87,7 +86,7 @@ builtins::Result execute(const std::span<const std::string> words)
 	}
 	const auto path = programs::path(words.front());
 	if (!path) {
-		status::set(errno == EACCES ? status::NOT_EXECUTABLE : status::NOT_FOUND);
+		status::set(path.error() == programs::NotRun::NOT_EXECUTABLE ? status::NOT_EXECUTABLE : status::NOT_FOUND);
 		return builtins::Result{builtins::Outcome::CONTINUE, status::last()};
 	}
 	return builtins::Result{builtins::Outcome::CONTINUE, programs::run(*path, arguments)};
