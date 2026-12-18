@@ -527,8 +527,8 @@ flowchart TB
 
 ### Which thread is running: no kernel call
 
-`errno` is read and written all the time, so finding the thread must be
-cheap. Each thread has a block of thread-local storage that `GS` points at
+The C library's locks and `pthread_self` need the running thread's
+record, so finding it must be cheap. Each thread has a block of thread-local storage that `GS` points at
 (the runtime's `thread_storage.cpp`), and in it a pointer to its record
 (`thread_records.cpp`), which the compiler reads as `gs:[-4]`:
 
@@ -538,9 +538,10 @@ flowchart LR
     TL --> SET{"set?"}
     SET -- yes --> REC["that thread's Record"]
     SET -- "no (nullptr)" --> MAIN["the main thread's Record"]
-    REC --> E1["errno: record.error"]
-    MAIN --> E2["errno: the global errno<br/>(old ports use it directly)"]
 ```
+
+`errno` needs no record: it is a `thread_local int` of its own in the
+same block (`libc_locks.cpp`), and `__qos_errno()` returns its address.
 
 `pthread_create` makes the block at the top of the new thread's stack;
 the thread's first act (`thread_main`) is `thread_storage::use` (its `GS`)

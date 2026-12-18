@@ -3,8 +3,9 @@
 Status: built (below, "Built"): kernel threads (choice 1B) that run
 across cores (2C: placed per thread), switched cooperatively on shared
 cores (3A), waiting on words in the kernel (4A), with stacks the kernel
-maps with an unmapped page below (5B, kept for reuse: no shootdown), `errno` per thread through a function (6C) and emulated TLS
-per thread for clang builds (6A); POSIX threads in libposix, picolibc
+maps with an unmapped page below (5B, kept for reuse: no shootdown), native TLS
+through `GS` with `errno` a thread-local variable behind a function (6B) and emulated TLS
+for clang builds (6A); POSIX threads in libposix, picolibc
 thread-safe. Not yet: libstdc++'s `std::thread` (`gthr-posix.h`), guarded
 static locals (`-fthreadsafe-statics`), locks in the runtime's own streams
 (`qos::runtime::stream`), native TLS for gcc builds. The rest of this
@@ -128,13 +129,15 @@ Through the code, with diagrams: `ThreadsWalkthrough.md`.
   -Derrno-function=__qos_errno`: its locks (one recursive lock for
   malloc, atexit and the environment; one per `FILE`, made on first use
   from a pool of 32, then malloc) are libposix's, on words; `errno` is
-  `*__qos_errno()`: the thread's record, and for the main thread the
-  global `errno`. Code built before reads only that global one, so it
-  is right only on the main thread: OpenSSL's file-descriptor BIO, in a
+  `*__qos_errno()`, which returns the address of libposix's
+  `thread_local int` (`libc_locks.cpp`), as glibc's `__errno_location`
+  does: each thread's in its block of thread-local storage (below). Code
+  built before errno became per thread referred to a global `errno`;
+  that symbol is gone, so such a library no longer links (`./ports.sh
+  NAME` rebuilds it; `nm LIB | grep ' U errno$'` finds one). Before, it
+  was right only on the main thread: OpenSSL's file-descriptor BIO, in a
   side thread, saw 0 for `EAGAIN` and took a non-blocking read for a
-  broken connection (the port `crosscables`). Every port is rebuilt since
-  (`./ports.sh NAME` after picolibc changes; `nm LIB | grep ' U errno$'`
-  finds one that isn't). Every program now imports the module `threads`
+  broken connection (the port `crosscables`). Every program now imports the module `threads`
   (`libthreads.so` in the C library's link group).
 - **Native TLS** in programs (choice 6B, without the loader: programs are
   static), so `thread_local`, `__thread` and libposix's record pointer

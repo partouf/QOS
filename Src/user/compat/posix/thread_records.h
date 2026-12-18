@@ -20,7 +20,6 @@ struct Record {
 	std::uintptr_t thread_pointer;	// its block of thread-local storage (at the stack's top)
 	std::uint32_t is_detached;	// atomic
 	std::uint32_t has_exited;	// atomic: pthread_exit ran (its stack still in use until the kernel says it ended)
-	int error;			// its errno (the main thread uses the global one)
 	const void *values[PTHREAD_KEYS_MAX];	// pthread_setspecific's
 	char name[16];			// pthread_setname_np's (Linux's limit, with the '\0')
 };

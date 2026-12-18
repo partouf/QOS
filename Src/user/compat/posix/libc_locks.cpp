@@ -78,9 +78,8 @@ void release_recursive(__lock *lock)
 	waiting::unlock(lock->state);
 }
 
-// The main thread's errno: the global errno, which ports built before
-// errno became per thread (their .a files in the sysroot) still use
-int main_thread_errno asm("errno") = 0;
+// Each thread's errno, in its block of thread-local storage (as glibc's)
+constinit thread_local int thread_errno = 0;
 
 } // namespace qos::posix::libc_locks::detail
 
@@ -91,12 +90,11 @@ struct __lock __lock___libc_recursive_mutex = {};
 
 extern "C" {
 
-// errno of the calling thread (picolibc's errno is *__qos_errno())
+// errno of the calling thread (picolibc's errno is *__qos_errno(), as
+// glibc's is *__errno_location())
 int *__qos_errno()
 {
-	auto &self = qos::posix::thread_records::current();
-	return &self == &qos::posix::thread_records::main_thread() ? &qos::posix::libc_locks::detail::main_thread_errno
-		: &self.error;
+	return &qos::posix::libc_locks::detail::thread_errno;
 }
 
 void __retarget_lock_init(_LOCK_T *lock)

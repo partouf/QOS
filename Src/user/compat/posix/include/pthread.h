@@ -5,8 +5,8 @@
 // free, else beside other work: pthread_attr_setplacement_np says otherwise).
 // Mutexes, conditions, read-write locks, once, barriers and semaphores wait
 // in the kernel (threads::wait_while) only when they must: the uncontended
-// path is an atomic operation. errno is per thread (the main thread keeps
-// the global one). Not (yet): exit() from a thread other than the main
+// path is an atomic operation. errno is per thread (thread-local). Not
+// (yet): exit() from a thread other than the main
 // one ends only that thread; pthread_cancel, pthread_kill, per-thread
 // signal masks.
 #ifndef QOS_PTHREAD_H
