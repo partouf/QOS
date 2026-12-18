@@ -1,3 +1,5 @@
 add_executable(tlstest tlstest.cpp elsewhere.cpp)
 find_package(Threads REQUIRED)
 target_link_libraries(tlstest PRIVATE Threads::Threads threads)
+# a POSIX program: errno allowed (Src/user/CMakeLists.txt)
+set_property(TARGET tlstest PROPERTY QOS_POSIX ON)

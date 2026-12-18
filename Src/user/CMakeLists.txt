@@ -40,4 +40,13 @@ foreach(program_list IN LISTS program_lists)
 	add_subdirectory(${program})
 	# relinked when what the toolchain links in changes (it can't say so itself)
 	set_property(TARGET ${program} APPEND PROPERTY LINK_DEPENDS ${QOS_LINK_DEPENDS})
+	# errno is refused in QOS's own programs (compat/posix/errno_warning.h);
+	# a POSIX program (a test of the POSIX calls, a layer for ported code)
+	# says so in its CMakeLists.txt:
+	#   set_property(TARGET NAME PROPERTY QOS_POSIX ON)
+	get_property(is_posix TARGET ${program} PROPERTY QOS_POSIX)
+	if(NOT is_posix)
+		target_compile_options(${program} PRIVATE -ftrack-macro-expansion=0 -Werror=deprecated-declarations
+			-include "${CMAKE_CURRENT_LIST_DIR}/compat/posix/errno_warning.h")
+	endif()
 endforeach()
