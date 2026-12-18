@@ -16,9 +16,14 @@
 // ever got one, by the stream's name going (settle).
 //
 // An empty pipe whose writing ends are all gone reads as its end (0), and
-// writing without a reading end is EPIPE (no SIGPIPE here). A copy of the
-// program (fork) has the ends of a shared pipe too, but closing them there
-// changes nothing for the others; a pipe that isn't shared is the copy's own.
+// writing without a reading end is EPIPE (no SIGPIPE here).
+//
+// A copy of the program (fork) has the ends too: before it is made every
+// pipe is shared, and the ends this program has are held in fs (fs::hold),
+// which counts them as ends of the stream; the copy holds them too
+// (fs::inherit), so the two talk through it as through a Linux pipe.
+// Closing a held end gives it back (fs::let_go), and so does the end of
+// the program, however it ends: the other side then sees the end, or EPIPE.
 #include "pipes.h"
 
 #include "qos/modules/channels.h"
@@ -56,6 +61,8 @@ struct Pipe {
 	pid_t maker;		// the program that shared it, not a copy of that
 	bool gave_reader;	// a started program got that end
 	bool gave_writer;
+	bool holds_reader;	// this program holds that end in fs (fs::hold)
+	bool holds_writer;
 };
 
 // At most one pipe per two descriptors
@@ -192,7 +199,13 @@ void settle(const Pipe &pipe)
 int pipe_close(const descriptors::OpenFile file)
 {
 	auto &pipe = of(file);
-	(is_read_end(file) ? pipe.has_reader : pipe.has_writer) = false;
+	const bool is_reader = is_read_end(file);
+	auto &holds = is_reader ? pipe.holds_reader : pipe.holds_writer;
+	if (holds) {
+		fs::let_go(path_of(pipe), static_cast<std::uint32_t>(is_reader ? fs::StreamEnd::READER : fs::StreamEnd::WRITER));
+		holds = false;
+	}
+	(is_reader ? pipe.has_reader : pipe.has_writer) = false;
 	settle(pipe);
 	if (!pipe.has_reader && !pipe.has_writer) {
 		pipe.is_used = false;
@@ -268,6 +281,48 @@ int write_end_mode(descriptors::OpenFile)
 	return O_WRONLY;
 }
 
+// The stream the pipe goes through from now on (made now, with what was in
+// its buffer first); empty if there is no room for another
+std::string share_pipe(Pipe &pipe)
+{
+	if (pipe.number != 0) {
+		return path_of(pipe);
+	}
+	pipe.number = ++last_number;
+	pipe.maker = getpid();
+	pipe.gave_reader = false;
+	pipe.gave_writer = false;
+	auto path = path_of(pipe);
+	if (!fs::create(path)) {
+		pipe.number = 0;
+		return {};
+	}
+	char waiting[PIPE_SIZE];
+	const auto count = take(pipe, waiting);
+	if (count != 0) {
+		fs::write(path, 0, std::span<const char>{waiting, count});	// empty until now: all of it fits
+	}
+	return path;
+}
+
+// Before a copy: an end this program has, held in fs (once); one it closed
+// and never gave away, told to fs as gone (held and given back: fs then
+// knows that end had one), so the other side sees the end there too.
+// False if fs has no room for the hold.
+bool hold_end(const Pipe &pipe, const std::string &path, const fs::StreamEnd end, const bool has, const bool gave,
+	bool &holds)
+{
+	const auto number = static_cast<std::uint32_t>(end);
+	if (has && !holds) {
+		holds = fs::hold(path, number);
+		return holds;
+	}
+	if (!has && !gave && pipe.maker == getpid() && fs::hold(path, number)) {
+		fs::let_go(path, number);
+	}
+	return true;
+}
+
 } // namespace qos::posix::pipes::detail
 
 namespace qos::posix::pipes {
@@ -296,25 +351,25 @@ constinit const descriptors::Operations WRITE_END_OPERATIONS{
 
 std::string share(const descriptors::OpenFile file)
 {
-	auto &pipe = detail::of(file);
-	if (pipe.number != 0) {
-		return detail::path_of(pipe);
+	return detail::share_pipe(detail::of(file));
+}
+
+bool prepare_for_copy()
+{
+	for (auto &pipe : detail::pipes) {
+		if (!pipe.is_used) {
+			continue;
+		}
+		if (pipe.number == 0 && detail::share_pipe(pipe).empty()) {
+			return false;
+		}
+		const auto path = detail::path_of(pipe);
+		if (!detail::hold_end(pipe, path, fs::StreamEnd::READER, pipe.has_reader, pipe.gave_reader, pipe.holds_reader)
+			|| !detail::hold_end(pipe, path, fs::StreamEnd::WRITER, pipe.has_writer, pipe.gave_writer, pipe.holds_writer)) {
+			return false;
+		}
 	}
-	pipe.number = ++detail::last_number;
-	pipe.maker = getpid();
-	pipe.gave_reader = false;
-	pipe.gave_writer = false;
-	auto path = detail::path_of(pipe);
-	if (!fs::create(path)) {
-		pipe.number = 0;
-		return {};
-	}
-	char waiting[detail::PIPE_SIZE];
-	const auto count = detail::take(pipe, waiting);
-	if (count != 0) {
-		fs::write(path, 0, std::span<const char>{waiting, count});	// empty until now: all of it fits
-	}
-	return path;
+	return true;
 }
 
 void shared(const descriptors::OpenFile file, const bool was_given)
@@ -355,6 +410,8 @@ int pipe2(int fds[2], const int flags)
 	free->first = 0;
 	free->count = 0;
 	free->number = 0;
+	free->holds_reader = false;
+	free->holds_writer = false;
 	const int index = static_cast<int>(free - std::begin(detail::pipes));
 	detail::pipe_of[descriptors::index_of(descriptors::open_file_of(read_end))] = index;
 	detail::pipe_of[descriptors::index_of(descriptors::open_file_of(write_end))] = index;

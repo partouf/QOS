@@ -5,7 +5,8 @@
 // keep: the standard streams with their positions, the environment and
 // working directory (QOS's environment group), and /tmp. Descriptors come
 // along in its memory, but each has its own position from then on; sockets
-// don't work in it, and a pipe is the copy's own. Not from a program with
+// don't work in it. Pipes are shared with it (pipes.h, prepare_for_copy):
+// fork fails with EAGAIN if fs has no room for that. Not from a program with
 // threads (ENOTSUP), and at most RLIMIT_NPROC programs of one family
 // (EAGAIN).
 #include <errno.h>
@@ -14,6 +15,7 @@
 
 #include "children.h"
 #include "console.h"
+#include "pipes.h"
 #include "qos/runtime/programs.h"
 
 #include <cstdint>
@@ -37,6 +39,10 @@ pid_t fork()
 {
 	namespace detail = qos::posix::fork::detail;
 	qos::posix::console::flush();
+	if (!qos::posix::pipes::prepare_for_copy()) {
+		errno = EAGAIN;
+		return -1;
+	}
 	const auto copy = qos::runtime::copy(qos::run::Sharing::ALLOWED);
 	if (!copy) {
 		errno = detail::error_of(copy.error());

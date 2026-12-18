@@ -195,12 +195,21 @@ bytes, offsets don't matter. `data/test/streamtest` tests it.
   are started (`bin/sh` does); it stays until its last end is given back.
   If the maker ends, that counts as removed.
 
-libposix's `pipe` becomes one when an end goes to a program started with
-`posix_spawn` (`Docs/StartingPrograms.md`); `fs::status` gives how much is in
-one, for its `poll`.
+- **Ends a program holds itself:** `fs::hold(path, end)` counts one more end
+  for the calling program, `fs::let_go` gives one back, and those left go
+  back when the program ends, however it ends (`fs` sees that as it sees
+  ended programs for the mounts, at its next call). A copy of the program
+  holds what its original held (`fs::inherit`, before the copy runs, so no
+  end goes uncounted in between). A table of `fs::MOST_HOLDS` (64) places,
+  a place for each program, stream and end, with a count.
 
-Not there: opening one by path in libposix (`ENXIO`), and the pipes of Linux
-programs (`Docs/LinuxPrograms.md`).
+libposix's `pipe` becomes one when an end goes to a program started with
+`posix_spawn`, or before a `fork` (then the ends are held, so both copies
+have them: `Docs/StartingPrograms.md`); `fs::status` gives how much is in
+one, for its `poll`. Linux programs' pipes are libposix's, so `bin/linux`
+has the same.
+
+Not there: opening one by path in libposix (`ENXIO`).
 `channels` learns of ended programs at the next call to any of its exports:
 until then an ended program's end is still counted.
 

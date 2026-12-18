@@ -186,6 +186,7 @@ the x87 and SSE).
 | its limits, group, heap, `LINUX_ENTRY` | as the original's |
 | standard streams | the same, with one position (`channels::inherit`) |
 | mounts of `fs` | the same points; `/tmp` has the same files for both, until the last of them ends (`fs::inherit`); `/proc/self` is the copy's own |
+| ends of streams the original holds (`fs::hold`) | held by the copy too, one more of each (`fs::inherit`), given back when it ends |
 | environment, working directory | the original's group (`userenv::join`) |
 | CPU time | from 0 |
 | `GS` and its base | the caller's |
@@ -208,9 +209,17 @@ heap 2.7 ms, and it is waited for about 1 ms later. On the E-350 a small program
 `fork` takes 1.3 ms (2026-12-16).
 
 libposix (`Src/user/compat/posix/fork.cpp`): `fork`. Open files come along
-in the copy's memory, each with a position of its own from then on; a pipe is
-the copy's own, so it can't connect the two (unless an end of it went to a
-program started with `posix_spawn`, below). `data/test/forktest` tests `fork` (the same file runs on Linux
+in the copy's memory, each with a position of its own from then on. Pipes
+connect the two, as on Linux: before the copy is made every pipe becomes a
+stream of `fs` (as for `posix_spawn`, below) and the ends the original has
+are held in `fs` (`fs::hold`, counted as ends of the stream), which the copy
+then holds too. Closing an end gives it back (`fs::let_go`), and so does the
+end of the program, however it ends (a fault too): the reader gets the end,
+the writer `EPIPE`. `fork` is `EAGAIN` if `fs` has no room for a stream
+(`fs::MOST_STREAMS`, 32 in the system) or a hold (`fs::MOST_HOLDS`, 64);
+each pipe open at a fork takes a stream until both its sides are gone. ELinks'
+lookups (a copy answering through a pipe) and BusyBox's `sh` pipelines work
+so. `data/test/forktest` tests `fork` (the same file runs on Linux
 and with `bin/linux`), `data/test/copytest` the limits and what is QOS's own.
 
 Waiting (`children.cpp`): `waitpid`, `wait` and `wait3` ask `STATUS`, for the

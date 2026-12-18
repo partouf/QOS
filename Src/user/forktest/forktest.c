@@ -4,6 +4,7 @@
    well. */
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,6 +28,18 @@ static void check(const char *what, int ok)
 	write(1, what, strlen(what));
 	write(1, "\n", 1);
 	failed += !ok;
+}
+
+/* Everything from fd until its end, at most size bytes: how many */
+static long read_to_end(int fd, char *into, long size)
+{
+	long total = 0;
+	for (;;) {
+		const long got = read(fd, into + total, size - total);
+		if (got <= 0)
+			return got == 0 ? total : -1;
+		total += got;
+	}
 }
 
 /* The exit code of child, -1 if it ended otherwise */
@@ -181,6 +194,74 @@ int main(void)
 	close(together);
 	unlink(SHARED);
 #endif
+
+	/* pipes: both have the ends, as on Linux */
+	int fds[2];
+	char got[16];
+	check("a pipe", pipe(fds) == 0);
+	child = fork();
+	if (child == 0) {
+		close(fds[0]);
+		_exit(write(fds[1], "through", 7) == 7 ? 21 : 22);
+	}
+	close(fds[1]);
+	check("a pipe: what the copy wrote, then the end", read_to_end(fds[0], got, sizeof(got)) == 7
+		&& memcmp(got, "through", 7) == 0);
+	check("its code", code_of(child) == 21);
+	close(fds[0]);
+
+	pipe(fds);
+	write(fds[1], "early", 5);
+	child = fork();
+	if (child == 0) {
+		close(fds[1]);
+		const long count = read_to_end(fds[0], got, sizeof(got));
+		_exit(count == 10 && memcmp(got, "early late", 10) == 0 ? 23 : 24);
+	}
+	close(fds[0]);
+	write(fds[1], " late", 5);
+	close(fds[1]);
+	check("the other way, with what was in it before", code_of(child) == 23);
+
+	signal(SIGPIPE, SIG_IGN);
+	pipe(fds);
+	child = fork();
+	if (child == 0)
+		_exit(25);
+	close(fds[0]);
+	code_of(child);
+	errno = 0;
+	check("no reader left: EPIPE", write(fds[1], "x", 1) == -1 && errno == EPIPE);
+	close(fds[1]);
+
+	pipe(fds);
+	child = fork();
+	if (child == 0) {
+		close(fds[0]);
+		*(volatile int *)0 = 1;
+		_exit(0);
+	}
+	close(fds[1]);
+	check("a copy that faults: the end", read(fds[0], got, 1) == 0);
+	code_of(child);
+	close(fds[0]);
+
+	pipe(fds);
+	fcntl(fds[0], F_SETFL, O_NONBLOCK);
+	child = fork();
+	if (child == 0) {
+		close(fds[0]);
+		usleep(100000);
+		_exit(write(fds[1], "late", 4) == 4 ? 26 : 27);
+	}
+	close(fds[1]);
+	errno = 0;
+	check("non-blocking, nothing yet: EAGAIN", read(fds[0], got, 4) == -1 && errno == EAGAIN);
+	struct pollfd ready = {fds[0], POLLIN, 0};
+	check("poll: until it is there", poll(&ready, 1, 3000) == 1 && (ready.revents & POLLIN) != 0
+		&& read(fds[0], got, 4) == 4 && memcmp(got, "late", 4) == 0);
+	check("then its code", code_of(child) == 26);
+	close(fds[0]);
 
 	int all = 1;
 	for (int i = 0; i < 60; ++i) {

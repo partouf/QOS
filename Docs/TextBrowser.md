@@ -34,11 +34,12 @@ library without a port (IDN, TRE, libcss, gpm, expat, bzip2, brotli, zstd,
 lzma, gettext), what starts other programs through `fork` and pipes
 (mailcap, CGI), IPv6, SFTP, the mouse.
 
-`ports/elinks/qos.patch`, each part marked `__QOS__` or `OPENSSL_NO_SOCK`:
+`ports/elinks/qos.patch`, each part marked `__QOS__` or `OPENSSL_NO_SOCK`
+(names are looked up as on Linux, in a copy made with `fork` that answers
+through a pipe: libposix shares pipes with copies, `StartingPrograms.md`):
 
 | What | Why |
 |---|---|
-| names looked up in the program itself (`NO_ASYNC_LOOKUP`) | ELinks looks them up in a copy made with `fork` that answers through a pipe; on QOS the copy's pipe doesn't lead back (pipes are within one program) |
 | TLS over a descriptor BIO (`BIO_new_fd` + `SSL_set_bio`) | QOS's OpenSSL is built `no-sock` (from before QOS had sockets), so `SSL_set_fd` isn't there; the descriptor BIO reads and writes the socket with `read`/`write`, and retries on `EAGAIN` as the socket BIO does |
 | `/data/elinks` as its directory | `$HOME` is `/` (`userenv`), so `$HOME/.config/elinks` can't be made; the first try had made `/.config` in QOS's root |
 | no `getifaddrs` (only 127.x is local), no pixel size from `TIOCGWINSZ`, no `utime` | QOS has none of these (`struct winsize` has rows and columns only; QOS keeps no times) |

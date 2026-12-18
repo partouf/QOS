@@ -16,6 +16,12 @@ extern const descriptors::Operations WRITE_END_OPERATIONS;
 // if there is no room for another
 std::string share(descriptors::OpenFile file);
 
+// Before a copy of this program (fork): every pipe shared and the ends this
+// program has held in fs, so the copy has them as ends of the same stream;
+// false if fs has no room for a stream or a hold (what was done stays: the
+// pipes work as before, shared)
+bool prepare_for_copy();
+
 // After starting a program: whether it got this end (was_given). A pipe
 // with an end that neither this program nor a started one has is told so
 // here, so each end shared must come back, also if nothing started.

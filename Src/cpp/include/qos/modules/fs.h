@@ -74,6 +74,18 @@ enum class StreamEnd : std::uint32_t {
 [[nodiscard]] bool connect(std::string_view path, std::uint32_t end);
 void disconnect(std::string_view path, std::uint32_t end);
 
+// fs::hold(path, end) -> whether the calling program holds one more such end
+// of the stream at path now (of its family, its name not removed), counted
+// as connect counts. fs::let_go(path, end) gives one back; the ones left go
+// back when the program ends, however it ends. A copy of the program (fork,
+// fs::inherit) holds what its original held. For a program's own
+// descriptors that are ends of a stream (libposix's pipes, after a fork:
+// both copies have the ends). At most MOST_HOLDS in the whole system.
+// (end: a StreamEnd as a number.)
+constexpr std::uint32_t MOST_HOLDS = 64;
+[[nodiscard]] bool hold(std::string_view path, std::uint32_t end);
+void let_go(std::string_view path, std::uint32_t end);
+
 // fs::exists(path) -> whether path names a file or a directory ("" is the
 // root, which always exists)
 [[nodiscard]] bool exists(std::string_view path);
@@ -314,8 +326,9 @@ constexpr std::uint32_t MEMORY_LIMIT = 1024 * 1024;	// per program
 bool unmount(std::string_view point);
 
 // fs::inherit(program, from) -> whether program has from's mounts now, with
-// the same files in the memory layer (tmp): for a copy of a program
-// (QKernel, the system call COPY_PROGRAM). Modules only.
+// the same files in the memory layer (tmp), and holds the ends of streams
+// from holds (fs::hold): for a copy of a program (QKernel, the system call
+// COPY_PROGRAM). Modules only.
 [[nodiscard]] bool inherit(std::uint32_t program, std::uint32_t from);
 
 // fs::add_device(name, write) -> whether programs find a device of that name

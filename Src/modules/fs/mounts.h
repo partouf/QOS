@@ -65,7 +65,12 @@ bool inherit(std::uint32_t program, std::uint32_t from);
 // last
 bool point_entry(std::uint32_t program, std::uint32_t index, Entry &entry);
 
-// The mounts of programs that ended forgotten (called at every export)
+// The mounts of programs that ended forgotten, and the stream ends they held
+// given back (called at every export)
 void forget_ended();
+
+// Whether programs that end are seen from now on (forget_ended): subscribed
+// at the first mount or stream end held (streams::hold)
+bool watch_endings();
 
 } // namespace fs::mounts

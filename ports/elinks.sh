@@ -5,10 +5,11 @@
 # std::map). Built with Meson (picolibc's, MESON=), with QOS's compilers.
 #
 # Off: what needs a library QOS has no port of (IDN, TRE, libcss, gpm,
-# expat for XBEL, bzip2, brotli, zstd, lzma, gettext), what runs other
-# programs through fork and pipes (mailcap, CGI; QOS's fork is a copy whose
-# pipes don't lead back), IPv6, SFTP and the mouse (xterm reports, which
-# channels doesn't send).
+# expat for XBEL, bzip2, brotli, zstd, lzma, gettext), what starts
+# other programs (mailcap, CGI), IPv6, SFTP and the mouse (xterm reports,
+# which channels doesn't send). Names are looked up as ELinks does on Linux:
+# in a copy made with fork, which answers through a pipe (libposix shares
+# pipes with a copy, Docs/FsLayers.md).
 #
 # Certificates are checked (as ELinks does by default) where OpenSSL looks,
 # /etc/ssl/cert.pem: a link to the data partition, as QOS's etc can't hold
@@ -17,8 +18,6 @@
 # says "SSL error" unless -eval 'set connection.ssl.cert_verify = 0'.
 #
 # ports/elinks/qos.patch:
-#   - names are looked up in the program itself (NO_ASYNC_LOOKUP): ELinks
-#     would look them up in a copy made by fork, answering through a pipe;
 #   - TLS over a descriptor BIO: QOS's OpenSSL is built without sockets
 #     (no-sock), so SSL_set_fd isn't there; BIO_new_fd reads and writes the
 #     socket with read and write;

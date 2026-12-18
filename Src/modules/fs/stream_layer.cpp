@@ -2,10 +2,12 @@
 // the table's and every stream's, held for at most PIECE bytes of copying;
 // a ring is allocated before it is taken and freed after.
 //
-// Nobody tells the layer that a program ended: channels gives back the ends
-// it counted, and whether the program that made a stream still runs is asked
-// when it matters (has_name).
+// The ends channels connects it gives back itself; those a program holds
+// (holds) the layer gives back when the program ends (forget_holds, from
+// mounts' look at programs that ended). Whether the program that made a
+// stream still runs is asked when it matters (has_name).
 #include "stream_layer.h"
+#include "mounts.h"
 
 #include "qos/memory.h"
 #include "qos/spinlock.h"
@@ -43,9 +45,18 @@ struct Stream {
 	Ends &of(const StreamEnd end) { return ends[static_cast<std::uint32_t>(end)]; }
 };
 
+// Ends a program holds itself (fs::hold): how many of one end of one stream
+struct Held {
+	std::uint32_t program;	// programs::NONE: a free place
+	std::uint32_t stream;	// its index in streams: it stays while held
+	StreamEnd end;
+	std::uint32_t count;
+};
+
 // No member initialisers: zero, in .bss
 Stream streams[MOST_STREAMS];
-constinit qos::SpinLock lock;
+Held holds[MOST_HOLDS];
+constinit qos::SpinLock lock;	// streams and holds
 
 // All below: the lock is held
 
@@ -73,6 +84,20 @@ Stream *find_for(const std::uint32_t program, const std::string_view name)
 {
 	auto *const stream = find(name);
 	return stream != nullptr && program != programs::NONE && stream->family == programs::family(program) ? stream : nullptr;
+}
+
+// The program's place for that end of stream; nullptr if it holds none
+Held *held_by(const std::uint32_t program, const std::uint32_t stream, const StreamEnd end)
+{
+	const auto found = std::ranges::find_if(holds, [=](const Held &held) {
+		return held.program == program && held.stream == stream && held.end == end;
+	});
+	return found != std::end(holds) && program != programs::NONE ? found : nullptr;
+}
+
+std::uint32_t index_of(const Stream &stream)
+{
+	return static_cast<std::uint32_t>(&stream - streams);
 }
 
 // Taken out of the table if nobody uses it any more: its ring, to be freed
@@ -274,6 +299,100 @@ void disconnect(const std::string_view name, const StreamEnd end)
 		ring = detail::take_if_unused(*stream);
 	}
 	delete[] ring;
+}
+
+bool hold(const std::uint32_t program, const std::string_view name, const StreamEnd end)
+{
+	if (!mounts::watch_endings()) {	// so that the holds go back when it ends
+		return false;
+	}
+	const qos::SpinLock::Hold locked{detail::lock};
+	auto *const stream = detail::find_for(program, name);
+	if (stream == nullptr || !detail::has_name(*stream)) {
+		return false;
+	}
+	auto *held = detail::held_by(program, detail::index_of(*stream), end);
+	if (held == nullptr) {
+		const auto free = std::ranges::find(detail::holds, programs::NONE, &detail::Held::program);
+		if (free == std::end(detail::holds)) {
+			return false;
+		}
+		*free = detail::Held{program, detail::index_of(*stream), end, 0};
+		held = free;
+	}
+	++held->count;
+	auto &ends = stream->of(end);
+	++ends.count;
+	ends.had_any = true;
+	return true;
+}
+
+void let_go(const std::uint32_t program, const std::string_view name, const StreamEnd end)
+{
+	char *ring = nullptr;
+	{
+		const qos::SpinLock::Hold hold{detail::lock};
+		auto *const stream = detail::find_for(program, name);
+		auto *const held = stream == nullptr ? nullptr : detail::held_by(program, detail::index_of(*stream), end);
+		if (held == nullptr) {
+			return;
+		}
+		if (--held->count == 0) {
+			*held = detail::Held{};
+		}
+		--stream->of(end).count;
+		ring = detail::take_if_unused(*stream);
+	}
+	delete[] ring;
+}
+
+bool inherit_holds(const std::uint32_t program, const std::uint32_t from)
+{
+	const qos::SpinLock::Hold hold{detail::lock};
+	const auto wanted = std::ranges::count(detail::holds, from, &detail::Held::program);
+	if (wanted == 0) {
+		return true;
+	}
+	if (program == programs::NONE || from == programs::NONE
+		|| std::ranges::count(detail::holds, programs::NONE, &detail::Held::program) < wanted) {
+		return false;
+	}
+	auto *free = std::begin(detail::holds);
+	for (std::uint32_t i = 0; i < MOST_HOLDS; ++i) {
+		const auto held = detail::holds[i];	// a copy: the free place may come after it
+		if (held.program != from) {
+			continue;
+		}
+		while (free->program != programs::NONE) {
+			++free;
+		}
+		*free = detail::Held{program, held.stream, held.end, held.count};
+		detail::streams[held.stream].of(held.end).count += held.count;
+	}
+	return true;
+}
+
+void forget_holds(const std::uint32_t program)
+{
+	if (program == programs::NONE) {
+		return;
+	}
+	char *rings[MOST_STREAMS] = {};
+	{
+		const qos::SpinLock::Hold hold{detail::lock};
+		for (auto &held : detail::holds) {
+			if (held.program != program) {
+				continue;
+			}
+			auto &stream = detail::streams[held.stream];
+			stream.of(held.end).count -= held.count;
+			held = detail::Held{};
+			rings[detail::index_of(stream)] = detail::take_if_unused(stream);
+		}
+	}
+	for (auto *const ring : rings) {
+		delete[] ring;
+	}
 }
 
 } // namespace fs::streams

@@ -335,13 +335,34 @@ std::uint32_t fs::target(const std::string_view given, const std::span<char> out
 bool fs::inherit(const std::uint32_t program, const std::uint32_t from)
 {
 	mounts::forget_ended();
-	return mounts::inherit(program, from);
+	if (!streams::inherit_holds(program, from)) {
+		return false;
+	}
+	if (!mounts::inherit(program, from)) {
+		streams::forget_holds(program);
+		return false;
+	}
+	return true;
 }
 
 bool fs::connect(const std::string_view path, const std::uint32_t end)
 {
 	return end <= static_cast<std::uint32_t>(StreamEnd::WRITER)
 		&& streams::connect(programs::current(), detail::stream_at(path), static_cast<StreamEnd>(end));
+}
+
+bool fs::hold(const std::string_view path, const std::uint32_t end)
+{
+	mounts::forget_ended();
+	return end <= static_cast<std::uint32_t>(StreamEnd::WRITER)
+		&& streams::hold(programs::current(), detail::stream_at(path), static_cast<StreamEnd>(end));
+}
+
+void fs::let_go(const std::string_view path, const std::uint32_t end)
+{
+	if (end <= static_cast<std::uint32_t>(StreamEnd::WRITER)) {
+		streams::let_go(programs::current(), detail::stream_at(path), static_cast<StreamEnd>(end));
+	}
 }
 
 void fs::disconnect(const std::string_view path, const std::uint32_t end)
@@ -410,6 +431,8 @@ constexpr qos::module_api::Export EXPORTS[] = {
 		qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<fs::connect>("connect", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<fs::disconnect>("disconnect", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<fs::hold>("hold"),
+	qos::module_api::export_function<fs::let_go>("let_go"),
 };
 
 } // namespace fs::detail

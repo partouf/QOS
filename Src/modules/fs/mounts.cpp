@@ -5,6 +5,7 @@
 // mailbox for programs::TOPIC is made at the first mount (fs is loaded
 // before programs run).
 #include "mounts.h"
+#include "stream_layer.h"
 
 #include "device_layer.h"
 #include "memory_layer.h"
@@ -113,6 +114,7 @@ bool is_held(const layers::Layer *layer, const std::uint32_t holder)
 // allows it once)
 void drop_program(const std::uint32_t program)
 {
+	streams::forget_holds(program);
 	struct Dropped {
 		layers::Layer *layer;
 		std::uint32_t holder;
@@ -333,6 +335,11 @@ std::optional<Mounted> of_caller(const std::string_view path)
 		return std::nullopt;
 	}
 	return Mounted{found->layer, found->relative, found->holder};
+}
+
+bool watch_endings()
+{
+	return detail::watch_endings();
 }
 
 void forget_ended()
