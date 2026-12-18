@@ -148,9 +148,9 @@ void reap_detached()
 // thread-local storage and its record before anything else (errno, the C
 // library's locks), then its function, then pthread_exit with what it
 // returned
-void thread_main(const std::uintptr_t argument)
+void thread_main(void *const argument)
 {
-	auto &self = *reinterpret_cast<thread_records::Record *>(argument);
+	auto &self = *static_cast<thread_records::Record *>(argument);
 	qos::runtime::thread_storage::use(self.thread_pointer);
 	thread_records::become(self);
 	pthread_exit(self.start(self.argument));
@@ -242,7 +242,7 @@ int pthread_create(pthread_t *thread, const pthread_attr_t *attributes, void *(*
 	}
 	const auto stack = block.low / detail::STACK_ALIGNMENT * detail::STACK_ALIGNMENT;
 	const auto id = ::threads::start(reinterpret_cast<std::uintptr_t>(&detail::thread_main),
-		reinterpret_cast<std::uintptr_t>(record), stack, chosen.work, chosen.shared_memory, chosen.if_unmet);
+		record, stack, chosen.work, chosen.shared_memory, chosen.if_unmet);
 	if (id == ::threads::FAILED) {
 		detail::free_record(*record);
 		return EAGAIN;

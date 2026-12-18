@@ -144,12 +144,12 @@ if [ $# -gt 0 ]; then
 fi
 
 # The programs of the ports built with --programs (Output/NAME.prt, kept
-# by ./ports.sh --programs) into bin/; test/ ones only on the test disk
-# (tools/make_test_disk.sh)
+# by ./ports.sh --programs) into bin/; test/ and data/ ones only on the
+# test disk (tools/make_test_disk.sh), never on the QOS volume
 for recipe in ports/*.sh; do
 	for pair in $(sed -n 's/^PORT_PROGRAMS="\(.*\)"/\1/p' "$recipe"); do
 		path=${pair#*:}
-		case $path in test/*) continue ;; */*) ;; *) path="bin/$path" ;; esac
+		case $path in test/* | data/*) continue ;; */*) ;; *) path="bin/$path" ;; esac
 		name=${path##*/}
 		if [ -f "Output/$name.prt" ]; then
 			echo "  $path:"

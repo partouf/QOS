@@ -4,9 +4,9 @@
 // Plain C++: it needs nothing from QOS. Open to programs: link against
 // Output/libthreads.so (target_link_libraries(NAME PRIVATE threads)).
 //
-//   void work(std::uintptr_t argument) { ... }	// returning ends the thread with 0
+//   void work(void *argument) { ... }	// returning ends the thread with 0; argument: not nullptr
 //   const auto stack_top = threads::allocate_stack(65536);	// 0: none
-//   const auto thread = threads::start(reinterpret_cast<std::uintptr_t>(&work), 0, stack_top,
+//   const auto thread = threads::start(reinterpret_cast<std::uintptr_t>(&work), argument, stack_top,
 //       static_cast<std::uint32_t>(threads::Work::HEAVY),
 //       static_cast<std::uint32_t>(threads::SharedMemory::RARELY),
 //       static_cast<std::uint32_t>(threads::IfUnmet::WAIT));
@@ -64,12 +64,13 @@ enum class IfUnmet : std::uint32_t {
 // threads::start(entry, argument, stack_top, work, shared_memory, if_unmet)
 // -> the new thread's id, FAILED if none started: a thread of the calling
 // program that runs entry(argument) (entry: the address of a
-// `void entry(std::uintptr_t)` in the program) on the stack below stack_top
-// (the program's writable memory, 16-byte aligned; the kernel writes the
-// first 20 bytes below it). work, shared_memory, if_unmet: a Work,
-// SharedMemory and IfUnmet as numbers. Also FAILED
-// when the table of threads is full or no core has room.
-std::uint32_t start(std::uintptr_t entry, std::uintptr_t argument, std::uintptr_t stack_top,
+// `void entry(void *)` in the program; argument: not nullptr, refused; the
+// kernel only hands it on)
+// on the stack below stack_top (the program's writable memory, 16-byte
+// aligned; the kernel writes the first 20 bytes below it). work,
+// shared_memory, if_unmet: a Work, SharedMemory and IfUnmet as numbers.
+// Also FAILED when the table of threads is full or no core has room.
+std::uint32_t start(std::uintptr_t entry, void *argument, std::uintptr_t stack_top,
 	std::uint32_t work, std::uint32_t shared_memory, std::uint32_t if_unmet);
 
 // threads::allocate_stack(size) -> the top of a new stack for a thread of

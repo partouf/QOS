@@ -191,7 +191,8 @@ int main()
 	// A thread of threads::start with a block it makes itself
 	const auto block = qos::runtime::thread_storage::make(
 		reinterpret_cast<std::uintptr_t>(t::native_stack + sizeof(t::native_stack)));
-	const auto native = threads::start(reinterpret_cast<std::uintptr_t>(&t::in_native_thread), block.thread_pointer,
+	const auto native = threads::start(reinterpret_cast<std::uintptr_t>(&t::in_native_thread),
+		reinterpret_cast<void *>(block.thread_pointer),
 		block.low / t::STACK_ALIGNMENT * t::STACK_ALIGNMENT, static_cast<std::uint32_t>(threads::Work::LIGHT),
 		static_cast<std::uint32_t>(threads::SharedMemory::RARELY), static_cast<std::uint32_t>(threads::IfUnmet::START_ANYWAY));
 	std::uint32_t native_result = 1;

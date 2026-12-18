@@ -315,6 +315,8 @@ void export_enum_must_be_declared_in_the_module_namespace();
 //                     -> span, std::byte, const std::byte, span<const std::byte, ...>
 //   an enum of the module, e.g. netsockets::Socket  N S_ 6Socket E
 //                     -> the enum (its name tells enums apart)
+//   void *            Pv -> void * (a pointer type is a candidate, its
+//                        builtin pointee isn't)
 enum class Candidate : std::uint8_t {
 	MODULE,			// candidate 0 (S_)
 	BASIC_STRING_VIEW,
@@ -330,6 +332,7 @@ enum class Candidate : std::uint8_t {
 	SPAN_BYTE,
 	SPAN_CONST_BYTE,
 	ENUMERATION,		// with its name
+	VOID_POINTER,
 };
 constexpr std::string_view DYNAMIC_EXTENT = "Lj4294967295E";
 
@@ -346,7 +349,7 @@ template <typename T>
 struct Parameter {
 	static_assert(!builtin_code<T>().empty(),
 		"export parameters: bool, char or an integer type of at most 32 bits, an enum of at most 32 bits "
-		"in the module's namespace, std::string_view, std::span<char>, std::span<const char>, "
+		"in the module's namespace, void *, std::string_view, std::span<char>, std::span<const char>, "
 		"std::span<std::byte> or std::span<const std::byte>");
 	static constexpr std::uint32_t WORDS = 1;
 	static constexpr Arg KINDS[] = {Arg::VALUE};
@@ -361,6 +364,15 @@ struct Parameter<T> {
 	static constexpr std::uint32_t WORDS = 1;
 	static constexpr Arg KINDS[] = {Arg::VALUE};
 	static T read(const std::uint32_t *words) { return static_cast<T>(words[0]); }
+};
+
+// A pointer the export only hands on (a thread's argument), never follows:
+// one word, as a number is; the kernel checks nothing about it
+template <>
+struct Parameter<void *> {
+	static constexpr std::uint32_t WORDS = 1;
+	static constexpr Arg KINDS[] = {Arg::VALUE};
+	static void *read(const std::uint32_t *words) { return reinterpret_cast<void *>(words[0]); }
 };
 
 // In the System V convention a std::string_view by value is two stack
@@ -549,6 +561,8 @@ struct Function<F, Result (*)(Parameters...)> {
 					span(true, false);
 				} else if constexpr (std::is_same_v<T, std::span<const std::byte>>) {
 					span(true, true);
+				} else if constexpr (std::is_same_v<T, void *>) {
+					name({Candidate::VOID_POINTER}, [&] { append("Pv"); });
 				} else if constexpr (std::is_enum_v<T>) {
 					enumeration(type_name<T>());
 				} else {

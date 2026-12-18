@@ -13,16 +13,16 @@ function names are the stable part.
 
 | Export | What it does | Where it runs |
 |---|---|---|
-| `start(entry, argument, stack_top, work, shared_memory, if_unmet)` | starts `entry(argument)` in ring 3 on the program's stack; its id, or `FAILED` | the caller's core asks, the boot processor places and starts |
+| `start(entry, argument, stack_top, work, shared_memory, if_unmet)` | starts `entry(argument)` in ring 3 on the program's stack; its id, or `FAILED` (also for a `nullptr` argument) | the caller's core asks, the boot processor places and starts |
 | `exit(value)` | ends the calling thread (a returning thread function comes here with 0) | the caller's core |
 | `join(thread, exit_value)` | waits for a thread to end, its exit value, frees its slot | the caller's core, waiting without using it |
 | `self()` | the calling thread's id, `MAIN` (0) in the first thread | the caller's core |
 | `allocate_stack(size)`, `release_stack(top)` | a stack in a 4MB slot of the program's thread stack area, never-mapped pages below it (an overflow faults), and the slot given back (its pages kept for the next stack: `Kernel.md`, "Thread stacks") | the boot processor (it maps the pages) |
 
 ```cpp
-void work(std::uintptr_t argument) { ... }	// returning ends the thread with 0
+void work(void *argument) { ... }	// returning ends the thread with 0; argument: not nullptr
 const auto stack_top = threads::allocate_stack(65536);	// 0: none
-const auto thread = threads::start(reinterpret_cast<std::uintptr_t>(&work), 0, stack_top,
+const auto thread = threads::start(reinterpret_cast<std::uintptr_t>(&work), argument, stack_top,
 	static_cast<std::uint32_t>(threads::Work::HEAVY),
 	static_cast<std::uint32_t>(threads::SharedMemory::RARELY),
 	static_cast<std::uint32_t>(threads::IfUnmet::WAIT));

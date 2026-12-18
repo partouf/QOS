@@ -184,7 +184,8 @@ int main()
 
 	// Threads
 	const auto block = qos::runtime::thread_storage::make(reinterpret_cast<std::uintptr_t>(t::stack + sizeof(t::stack)));
-	const auto thread = threads::start(reinterpret_cast<std::uintptr_t>(&t::copies_itself), block.thread_pointer,
+	const auto thread = threads::start(reinterpret_cast<std::uintptr_t>(&t::copies_itself),
+		reinterpret_cast<void *>(block.thread_pointer),
 		block.low / 16 * 16, static_cast<std::uint32_t>(threads::Work::LIGHT),
 		static_cast<std::uint32_t>(threads::SharedMemory::RARELY), static_cast<std::uint32_t>(threads::IfUnmet::START_ANYWAY));
 	std::uint32_t answer = 0;

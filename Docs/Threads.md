@@ -49,7 +49,9 @@ Through the code, with diagrams: `ThreadsWalkthrough.md`.
   mapped, so an overflow faults and ends the thread with 139; a released
   slot keeps its pages for the next stack, so nothing is unmapped while
   the program runs and no TLB shootdown is needed; `Kernel.md`, "Thread
-  stacks"). `start` still takes any stack top the program gives it.
+  stacks"). `start` still takes any stack top the program gives it; its
+  argument is a `void *`, handed on to the thread, and `nullptr` is
+  refused.
   `start` is a module call on the caller's core that hands the placement
   to the boot processor (`forwarded_calls::call`, as a forwarded system
   call: allocating stacks and adding tasks stay on the BSP); with `WAIT`

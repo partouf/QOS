@@ -23,6 +23,8 @@ void check_enum_twice(CheckHandle, CheckHandle);
 void check_mixed(std::string_view, CheckHandle, std::span<const std::byte>, CheckOther, CheckHandle);
 void check_shared_parts(CheckHandle, std::span<const std::byte>, std::span<std::byte>, CheckHandle, std::uint32_t);
 void check_const_bytes_twice(std::span<const std::byte>, std::span<const std::byte>);
+void check_pointers(void *, std::uint32_t, void *);
+void check_pointer_span(void *, std::span<char>);
 
 } // namespace testmod
 
@@ -35,6 +37,8 @@ consteval std::string_view mangled()
 }
 
 static_assert(mangled<testmod::check_values>() == "jibc");
+static_assert(mangled<testmod::check_pointers>() == "PvjS0_");
+static_assert(mangled<testmod::check_pointer_span>() == "PvSt4spanIcLj4294967295EE");
 static_assert(mangled<testmod::check_spans>()
 	== "jSt4spanIcLj4294967295EES0_IKcLj4294967295EESt17basic_string_viewIcSt11char_traitsIcEE");
 static_assert(mangled<testmod::check_bytes>() == "St4spanISt4byteLj4294967295EES0_IKS1_Lj4294967295EE");

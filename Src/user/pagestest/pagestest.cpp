@@ -75,7 +75,7 @@ void tries_to_protect(const std::uintptr_t address)
 // memory as its stack, not one of QKernel's
 std::uint32_t result_of(void (*entry)(std::uintptr_t), const std::uintptr_t address)
 {
-	const auto thread = threads::start(reinterpret_cast<std::uintptr_t>(entry), address,
+	const auto thread = threads::start(reinterpret_cast<std::uintptr_t>(entry), reinterpret_cast<void *>(address),
 		reinterpret_cast<std::uintptr_t>(stack + sizeof(stack)), static_cast<std::uint32_t>(threads::Work::LIGHT),
 		static_cast<std::uint32_t>(threads::SharedMemory::RARELY), static_cast<std::uint32_t>(threads::IfUnmet::START_ANYWAY));
 	std::uint32_t value = 0;

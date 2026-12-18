@@ -18,6 +18,9 @@
 
 namespace gstest::detail {
 
+// What a thread gets that has no use for its argument: threads::start
+// refuses 0
+constexpr std::uintptr_t NO_ARGUMENT = 1;
 constexpr std::uint32_t STACK_BYTES = 16384;
 constexpr std::uint32_t STACKS = 12;
 constexpr std::uint32_t TURNS = 300;
@@ -171,7 +174,7 @@ void reads_a_lot(const std::uintptr_t index)
 
 std::uint32_t start(void (*entry)(std::uintptr_t), const std::uintptr_t argument, const threads::Work work)
 {
-	return threads::start(reinterpret_cast<std::uintptr_t>(entry), argument,
+	return threads::start(reinterpret_cast<std::uintptr_t>(entry), reinterpret_cast<void *>(argument),
 		reinterpret_cast<std::uintptr_t>(stacks[next_stack++ % STACKS] + STACK_BYTES), static_cast<std::uint32_t>(work),
 		static_cast<std::uint32_t>(threads::SharedMemory::RARELY), static_cast<std::uint32_t>(threads::IfUnmet::FAIL));
 }
@@ -191,16 +194,16 @@ int main()
 	namespace t = gstest::detail;
 	t::check("the main thread has its thread-local storage", t::has_thread_storage());
 	t::check("a thread starts without, sets one, keeps it in calls, sets another",
-		t::join(t::start(t::sets_bases, 0, threads::Work::LIGHT)) == 0);
+		t::join(t::start(t::sets_bases, t::NO_ARGUMENT, threads::Work::LIGHT)) == 0);
 
 	// Four on the shared core, in turns: three with a base, one without
-	const std::uint32_t shared[] = {t::start(t::keeps_its_own, 2, threads::Work::LIGHT), t::start(t::has_none, 0, threads::Work::LIGHT),
+	const std::uint32_t shared[] = {t::start(t::keeps_its_own, 2, threads::Work::LIGHT), t::start(t::has_none, t::NO_ARGUMENT, threads::Work::LIGHT),
 		t::start(t::keeps_its_own, 3, threads::Work::LIGHT), t::start(t::keeps_its_own, 4, threads::Work::LIGHT)};
 	t::check("a base kept on a shared core", t::join(shared[0]) == 0);
 	t::check("a thread without one beside it", t::join(shared[1]) == 0);
 	t::check("a second thread's", t::join(shared[2]) == 0);
 	t::check("a third thread's", t::join(shared[3]) == 0);
-	t::check("a new thread there starts without", t::join(t::start(t::starts_without, 0, threads::Work::LIGHT)) == 0);
+	t::check("a new thread there starts without", t::join(t::start(t::starts_without, t::NO_ARGUMENT, threads::Work::LIGHT)) == 0);
 	t::check("the main thread's is still there", t::has_thread_storage());
 
 	// At the same time on cores of their own, if there are any
@@ -210,7 +213,7 @@ int main()
 		t::check("a base on another core", t::join(first) == 0);
 		t::check("and on a third", t::join(second) == 0);
 		t::check("they ran at the same time", t::most_running.load() == 2);
-		t::check("a new thread on such a core starts without", t::join(t::start(t::starts_without, 0, threads::Work::HEAVY)) == 0);
+		t::check("a new thread on such a core starts without", t::join(t::start(t::starts_without, t::NO_ARGUMENT, threads::Work::HEAVY)) == 0);
 	} else {
 		t::join(first);
 		t::join(second);

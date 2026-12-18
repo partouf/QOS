@@ -16,6 +16,9 @@
 
 namespace threadtest::detail {
 
+// What a thread gets that has no use for its argument: threads::start
+// refuses 0
+constexpr std::uintptr_t NO_ARGUMENT = 1;
 constexpr std::uint32_t COUNT = 1000000;
 constexpr std::uint32_t STACK_BYTES = 16384;
 constexpr std::uint32_t STACKS = 8;
@@ -43,8 +46,8 @@ void check(const std::string_view what, const bool ok)
 std::uint32_t start(void (*entry)(std::uintptr_t), const std::uintptr_t argument, const threads::Work work,
 	const threads::SharedMemory shared_memory, const threads::IfUnmet if_unmet, const std::uintptr_t top = stack_top())
 {
-	return threads::start(reinterpret_cast<std::uintptr_t>(entry), argument, top, static_cast<std::uint32_t>(work),
-		static_cast<std::uint32_t>(shared_memory), static_cast<std::uint32_t>(if_unmet));
+	return threads::start(reinterpret_cast<std::uintptr_t>(entry), reinterpret_cast<void *>(argument), top,
+		static_cast<std::uint32_t>(work), static_cast<std::uint32_t>(shared_memory), static_cast<std::uint32_t>(if_unmet));
 }
 
 // The thread's exit value, or FAILED if join() says no
@@ -114,8 +117,8 @@ void yields_then_exits(const std::uintptr_t value)
 // blocks while the other runs on the same core
 void starts_and_joins(std::uintptr_t)
 {
-	const auto inner = threads::start(reinterpret_cast<std::uintptr_t>(&yields_then_exits), 5, stack_top(),
-		static_cast<std::uint32_t>(threads::Work::LIGHT), static_cast<std::uint32_t>(threads::SharedMemory::OFTEN),
+	const auto inner = threads::start(reinterpret_cast<std::uintptr_t>(&yields_then_exits), reinterpret_cast<void *>(5),
+		stack_top(), static_cast<std::uint32_t>(threads::Work::LIGHT), static_cast<std::uint32_t>(threads::SharedMemory::OFTEN),
 		static_cast<std::uint32_t>(threads::IfUnmet::FAIL));
 	threads::exit(inner == threads::FAILED ? NO_ROOM : join(inner));
 }
@@ -171,8 +174,8 @@ int main()
 	namespace t = threadtest::detail;
 
 	// computing threads on cores of their own, counting with the main thread
-	const auto first = t::start(t::count, 0, threads::Work::HEAVY, threads::SharedMemory::RARELY, threads::IfUnmet::START_ANYWAY);
-	const auto second = t::start(t::count, 0, threads::Work::HEAVY, threads::SharedMemory::OFTEN, threads::IfUnmet::START_ANYWAY);
+	const auto first = t::start(t::count, t::NO_ARGUMENT, threads::Work::HEAVY, threads::SharedMemory::RARELY, threads::IfUnmet::START_ANYWAY);
+	const auto second = t::start(t::count, t::NO_ARGUMENT, threads::Work::HEAVY, threads::SharedMemory::OFTEN, threads::IfUnmet::START_ANYWAY);
 	t::check("two HEAVY threads start", first != threads::FAILED && second != threads::FAILED && first != second);
 	t::count(0);
 	const auto first_value = t::join(first);
@@ -185,24 +188,24 @@ int main()
 	// mostly waiting: a task on a shared core
 	const auto light = t::start(t::exit_with, 42, threads::Work::LIGHT, threads::SharedMemory::RARELY, threads::IfUnmet::FAIL);
 	t::check("LIGHT thread exits with 42", light != threads::FAILED && t::join(light) == 42);
-	const auto x87 = t::start(t::keeps_x87, 0, threads::Work::LIGHT, threads::SharedMemory::RARELY, threads::IfUnmet::START_ANYWAY);
+	const auto x87 = t::start(t::keeps_x87, t::NO_ARGUMENT, threads::Work::LIGHT, threads::SharedMemory::RARELY, threads::IfUnmet::START_ANYWAY);
 	t::check("x87 state kept across switches", x87 != threads::FAILED && t::join(x87) == 0);
 
 	// self(): the main thread, and threads on both kinds of core (the shared
 	// core's switches must keep it)
 	t::check("self() in the main thread is MAIN", threads::self() == threads::MAIN);
-	const auto shared_self = t::start(t::exit_with_self, 0, threads::Work::LIGHT, threads::SharedMemory::RARELY,
+	const auto shared_self = t::start(t::exit_with_self, t::NO_ARGUMENT, threads::Work::LIGHT, threads::SharedMemory::RARELY,
 		threads::IfUnmet::START_ANYWAY);
-	const auto own_self = t::start(t::exit_with_self, 0, threads::Work::HEAVY, threads::SharedMemory::RARELY,
+	const auto own_self = t::start(t::exit_with_self, t::NO_ARGUMENT, threads::Work::HEAVY, threads::SharedMemory::RARELY,
 		threads::IfUnmet::START_ANYWAY);
 	t::check("self() of a LIGHT thread is its id", shared_self != threads::FAILED && t::join(shared_self) == shared_self);
 	t::check("self() of a HEAVY thread is its id", own_self != threads::FAILED && t::join(own_self) == own_self);
 
 	// join() waits without its core
-	t::check("joining itself refused", t::join(t::start(t::joins_itself, 0, threads::Work::LIGHT,
+	t::check("joining itself refused", t::join(t::start(t::joins_itself, t::NO_ARGUMENT, threads::Work::LIGHT,
 		threads::SharedMemory::RARELY, threads::IfUnmet::START_ANYWAY)) == 0);
 	t::check("MAIN can't be joined", t::join(threads::MAIN) == threads::FAILED);
-	const auto nested = t::start(t::starts_and_joins, 0, threads::Work::LIGHT, threads::SharedMemory::RARELY,
+	const auto nested = t::start(t::starts_and_joins, t::NO_ARGUMENT, threads::Work::LIGHT, threads::SharedMemory::RARELY,
 		threads::IfUnmet::FAIL);
 	const auto nested_value = nested != threads::FAILED ? t::join(nested) : threads::FAILED;
 	if (nested_value == t::NO_ROOM) {	// run from sh, the shared core may hold MAX_TASKS already
@@ -212,7 +215,7 @@ int main()
 	}
 
 	// a fault ends only the thread: 128 + SIGSEGV
-	const auto faulting = t::start(t::faults, 0, threads::Work::LIGHT, threads::SharedMemory::RARELY, threads::IfUnmet::START_ANYWAY);
+	const auto faulting = t::start(t::faults, t::NO_ARGUMENT, threads::Work::LIGHT, threads::SharedMemory::RARELY, threads::IfUnmet::START_ANYWAY);
 	t::check("a fault ends the thread with 139", faulting != threads::FAILED && t::join(faulting) == 139);
 
 	// stacks from the kernel: an unmapped page below each one
@@ -220,11 +223,11 @@ int main()
 	t::check("a stack over MAX_STACK refused", threads::allocate_stack(threads::MAX_STACK + 1) == 0);
 	const auto roomy = threads::allocate_stack(65536);
 	t::check("a 64KB stack", roomy != 0 && roomy % 16 == 0);
-	const auto filling = t::start(t::fills_stack, 0, threads::Work::LIGHT, threads::SharedMemory::RARELY,
+	const auto filling = t::start(t::fills_stack, t::NO_ARGUMENT, threads::Work::LIGHT, threads::SharedMemory::RARELY,
 		threads::IfUnmet::START_ANYWAY, roomy);
 	t::check("48KB used of it", filling != threads::FAILED && t::join(filling) == 0);
 	const auto small = threads::allocate_stack(16384);
-	const auto overflowing = t::start(t::overflows, 0, threads::Work::LIGHT, threads::SharedMemory::RARELY,
+	const auto overflowing = t::start(t::overflows, t::NO_ARGUMENT, threads::Work::LIGHT, threads::SharedMemory::RARELY,
 		threads::IfUnmet::START_ANYWAY, small);
 	t::check("an overflow faults: 139", small != 0 && overflowing != threads::FAILED && t::join(overflowing) == 139);
 	t::check("a stack given back", threads::release_stack(small));
@@ -249,12 +252,14 @@ int main()
 	t::check("all given back", released == threads::MAX_STACKS);
 
 	// refused
-	t::check("unaligned stack refused", t::start(t::count, 0, threads::Work::LIGHT, threads::SharedMemory::RARELY, threads::IfUnmet::START_ANYWAY,
+	t::check("unaligned stack refused", t::start(t::count, t::NO_ARGUMENT, threads::Work::LIGHT, threads::SharedMemory::RARELY, threads::IfUnmet::START_ANYWAY,
 		t::stack_top() - 4) == threads::FAILED);
-	t::check("stack outside the program refused", t::start(t::count, 0, threads::Work::LIGHT, threads::SharedMemory::RARELY,
+	t::check("stack outside the program refused", t::start(t::count, t::NO_ARGUMENT, threads::Work::LIGHT, threads::SharedMemory::RARELY,
 		threads::IfUnmet::START_ANYWAY, 0xC0000000) == threads::FAILED);
-	t::check("bad Work refused", threads::start(reinterpret_cast<std::uintptr_t>(&t::count), 0, t::stack_top(), 7, 0, 0)
-		== threads::FAILED);
+	t::check("bad Work refused", threads::start(reinterpret_cast<std::uintptr_t>(&t::count),
+		reinterpret_cast<void *>(t::NO_ARGUMENT), t::stack_top(), 7, 0, 0) == threads::FAILED);
+	t::check("a nullptr argument refused", t::start(t::count, 0, threads::Work::LIGHT, threads::SharedMemory::RARELY,
+		threads::IfUnmet::START_ANYWAY) == threads::FAILED);
 
 	// placement that may not be met here: report only
 	const auto near = t::start(t::exit_with, 7, threads::Work::HEAVY, threads::SharedMemory::OFTEN, threads::IfUnmet::FAIL);
@@ -263,9 +268,9 @@ int main()
 		t::check("it exits with 7", t::join(near) == 7);
 	}
 
-	const auto forever = t::start(t::yields_forever, 0, threads::Work::LIGHT, threads::SharedMemory::RARELY, threads::IfUnmet::START_ANYWAY);
+	const auto forever = t::start(t::yields_forever, t::NO_ARGUMENT, threads::Work::LIGHT, threads::SharedMemory::RARELY, threads::IfUnmet::START_ANYWAY);
 	t::check("a thread left running", forever != threads::FAILED);
-	const auto spinning = t::start(t::spins_forever, 0, threads::Work::HEAVY, threads::SharedMemory::RARELY,
+	const auto spinning = t::start(t::spins_forever, t::NO_ARGUMENT, threads::Work::HEAVY, threads::SharedMemory::RARELY,
 		threads::IfUnmet::FAIL);
 	t::check("a thread left spinning in ring 3", spinning != threads::FAILED);
 	qos::runtime::println("threadtest: {} checks, {} failed", t::checks, t::failed);

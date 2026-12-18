@@ -19,6 +19,9 @@
 
 namespace fputest::detail {
 
+// What a thread gets that has no use for its argument: threads::start
+// refuses 0
+constexpr std::uintptr_t NO_ARGUMENT = 1;
 constexpr std::uint32_t STACK_BYTES = 16384;
 constexpr std::uint32_t STACKS = 12;
 constexpr std::uint32_t TURNS = 300;
@@ -185,7 +188,7 @@ void divides_by_0_sse(std::uintptr_t)
 
 std::uint32_t start(void (*entry)(std::uintptr_t), const std::uintptr_t argument, const threads::Work work)
 {
-	return threads::start(reinterpret_cast<std::uintptr_t>(entry), argument,
+	return threads::start(reinterpret_cast<std::uintptr_t>(entry), reinterpret_cast<void *>(argument),
 		reinterpret_cast<std::uintptr_t>(stacks[next_stack++ % STACKS] + STACK_BYTES), static_cast<std::uint32_t>(work),
 		static_cast<std::uint32_t>(threads::SharedMemory::RARELY), static_cast<std::uint32_t>(threads::IfUnmet::FAIL));
 }
@@ -206,22 +209,22 @@ int main()
 	t::check("a program starts with clean registers", starts_clean);
 	qos::runtime::println("fputest: {}", t::has_sse ? "x87 and SSE" : "no SSE2: only the x87");
 	t::use(7);
-	const std::uint32_t shared[] = {t::start(t::keeps_its_own, 2, threads::Work::LIGHT), t::start(t::stays_clean, 0, threads::Work::LIGHT),
+	const std::uint32_t shared[] = {t::start(t::keeps_its_own, 2, threads::Work::LIGHT), t::start(t::stays_clean, t::NO_ARGUMENT, threads::Work::LIGHT),
 		t::start(t::keeps_its_own, 3, threads::Work::LIGHT)};
 	t::check("kept on a shared core", t::join(shared[0]) == 0);
 	t::check("a thread that uses none beside it", t::join(shared[1]) == 0);
 	t::check("a second thread's", t::join(shared[2]) == 0);
-	t::check("a new thread there starts clean", t::join(t::start(t::stays_clean, 0, threads::Work::LIGHT)) == 0);
-	t::check("an x87 error ends the thread", t::join(t::start(t::divides_by_0_x87, 0, threads::Work::LIGHT)) == t::ENDED_ARITHMETIC);
+	t::check("a new thread there starts clean", t::join(t::start(t::stays_clean, t::NO_ARGUMENT, threads::Work::LIGHT)) == 0);
+	t::check("an x87 error ends the thread", t::join(t::start(t::divides_by_0_x87, t::NO_ARGUMENT, threads::Work::LIGHT)) == t::ENDED_ARITHMETIC);
 	if (t::has_sse) {
-		t::check("an SSE error ends the thread", t::join(t::start(t::divides_by_0_sse, 0, threads::Work::LIGHT)) == t::ENDED_ARITHMETIC);
+		t::check("an SSE error ends the thread", t::join(t::start(t::divides_by_0_sse, t::NO_ARGUMENT, threads::Work::LIGHT)) == t::ENDED_ARITHMETIC);
 	}
 	const auto first = t::start(t::computes_alone, 5, threads::Work::HEAVY);
 	const auto second = t::start(t::computes_alone, 6, threads::Work::HEAVY);
 	if (first != threads::FAILED && second != threads::FAILED) {
 		t::check("on a core of its own", t::join(first) == 0);
 		t::check("and on another", t::join(second) == 0);
-		t::check("a new thread on such a core starts clean", t::join(t::start(t::stays_clean, 0, threads::Work::HEAVY)) == 0);
+		t::check("a new thread on such a core starts clean", t::join(t::start(t::stays_clean, t::NO_ARGUMENT, threads::Work::HEAVY)) == 0);
 	} else {
 		t::join(first);
 		t::join(second);
