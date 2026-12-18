@@ -318,10 +318,10 @@ only local curses programs matter.
   does), whatever else changes. *Done* (2026-12-08): 200 µs between rounds
   (`Docs/PosixSockets.md`).
 - **Form feed**: `channels` takes `\f` as "a new page" (every line gone),
-  and `bin/tasklist` redraws itself with it. With a cell grid, `\f` can
-  stay that (clear and home) or the program can switch to `CSI 2J` /
-  `CSI H`; `tasklist` is a natural first user of cursor addressing and
-  colour (its bars) once they exist.
+  (`bin/tasklist` redrew itself with it until it became a one-shot list,
+  as ps; `bin/ftasklist` is the one that redraws). With a cell grid, `\f`
+  can stay that (clear and home) or a program can switch to `CSI 2J` /
+  `CSI H`.
 - **A cursor and the first escape sequences** (2026-12-08, for FTXUI's
   in-place redraw, `bin/ftasklist`): no separate cell grid; the lines a
   terminal keeps are its rows, with a cursor that `CSI A/B/C/D`, `CSI H`

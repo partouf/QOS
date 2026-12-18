@@ -1,18 +1,11 @@
-// tasklist [SECONDS]: what runs, in the manner of top: redrawn every
-// SECONDS (default 2) for good, a new page each time (form feed). The top
-// line: uptime, temperature, free memory; then each processor (the
-// kernel's, a core of a program's own, or shared, Docs/Cooperative.md)
-// with how busy it was over the last interval; then the running programs,
-// the busiest first: number, CPU, CPU % over the interval, CPU time, its
-// own memory, the shared library pages it uses, its stack, its heap,
-// command; then the programs that ended, with their exit codes. Exits with 2
-// for bad arguments, 1 without a terminal (its output to a file, as under
-// sbin/sshd: it would never end).
-#include "qos/modules/channels.h"
+// tasklist [-a] [-l]: the programs, once, in the manner of ps (bin/ftasklist
+// is the one that keeps redrawing, as top). One line per running program, in
+// number order: number, the program that started it, its CPU, its state, its
+// CPU time, its own memory, command. -a also lists the programs that ended
+// (state X) with their exit codes; -l adds the shared library pages it uses,
+// its stack and its heap. Exits with 2 for bad arguments.
 #include "qos/modules/cpus.h"
-#include "qos/modules/memory.h"
 #include "qos/modules/programs.h"
-#include "qos/modules/thermal.h"
 #include "qos/runtime/print.h"
 #include "qos/runtime/program.h"
 #include "qos/runtime/stream.h"
@@ -20,9 +13,7 @@
 #include <fmt/format.h>
 
 #include <algorithm>
-#include <charconv>
 #include <cstdint>
-#include <utility>
 #include <string>
 #include <string_view>
 #include <time.h>
@@ -32,10 +23,13 @@ namespace tasklist::detail {
 
 using namespace std::literals;
 
-constexpr std::uint32_t DEFAULT_SECONDS = 2;
-constexpr std::uint32_t BAR_WIDTH = 20;
-constexpr std::uint64_t FRAME_BYTES = 4096;
 constexpr std::uint64_t MEGABYTE = 1024 * 1024;
+constexpr long TSC_MEASURE_NANOSECONDS = 20000000;
+
+struct Options {
+	bool show_ended = false;
+	bool is_long = false;
+};
 
 std::int64_t monotonic_nanoseconds()
 {
@@ -44,18 +38,26 @@ std::int64_t monotonic_nanoseconds()
 	return static_cast<std::int64_t>(now.tv_sec) * 1000000000 + now.tv_nsec;
 }
 
-// What one page saw, to compare the next one with
-struct Sample {
-	std::int64_t nanoseconds = 0;
-	std::uint64_t tsc = 0;
-	std::vector<std::uint64_t> halted;		// per processor
-	std::vector<std::pair<std::uint32_t, std::uint64_t>> cycles;	// program number, its cycles
-};
+std::uint64_t tsc_now()
+{
+	cpus::Usage usage{};
+	return cpus::usage(0, usage) ? usage.tsc : 0;
+}
 
-struct Row {
-	programs::Info info;
-	double percent;		// < 0: not known yet
-};
+// TSC cycles per second, measured over a short wait; 0 if not known
+double cycles_per_second()
+{
+	const auto tsc_before = tsc_now();
+	const auto nanoseconds_before = monotonic_nanoseconds();
+	const timespec pause{0, TSC_MEASURE_NANOSECONDS};
+	nanosleep(&pause, nullptr);
+	const auto tsc_after = tsc_now();
+	const auto nanoseconds_after = monotonic_nanoseconds();
+	if (tsc_before == 0 || tsc_after <= tsc_before || nanoseconds_after <= nanoseconds_before) {
+		return 0;
+	}
+	return static_cast<double>(tsc_after - tsc_before) / ((nanoseconds_after - nanoseconds_before) / 1e9);
+}
 
 std::vector<programs::Info> known_programs()
 {
@@ -66,6 +68,8 @@ std::vector<programs::Info> known_programs()
 			found.push_back(info);
 		}
 	}
+	std::sort(found.begin(), found.end(),
+		[](const programs::Info &a, const programs::Info &b) { return a.number < b.number; });
 	return found;
 }
 
@@ -83,102 +87,67 @@ std::string size_text(const std::uint32_t bytes)
 	return bytes >= 10 * MEGABYTE ? fmt::format("{}M", bytes / MEGABYTE) : fmt::format("{}K", bytes / 1024);
 }
 
-std::string bar(const double fraction)
+std::string parent_text(const programs::Origin &origin, const bool has_origin)
 {
-	const auto filled = static_cast<std::uint32_t>(std::clamp(fraction, 0.0, 1.0) * BAR_WIDTH + 0.5);
-	return "[" + std::string(filled, '#') + std::string(BAR_WIDTH - filled, '.') + "]";
+	return has_origin && origin.parent != programs::NONE ? fmt::format("{}", origin.parent) : "-"s;
 }
 
 // Its path and arguments
-std::string command_of(const programs::Info &info)
+std::string command_text(const programs::Info &info, const programs::Origin &origin, const bool has_origin)
 {
-	programs::Origin origin{};
-	return std::string{programs::origin(info.number, origin) ? origin.command_view() : info.name_view()}
-		+ (origin.is_copy != 0 ? " (fork)" : "");
+	return std::string{has_origin ? origin.command_view() : info.name_view()}
+		+ (has_origin && origin.is_copy != 0 ? " (fork)" : "");
 }
 
-// One page, and what it saw into now (previous: the page before, or empty)
-std::string page(const std::uint32_t seconds, const Sample &previous, Sample &now)
+bool parse(const std::vector<std::string_view> &arguments, Options &options)
 {
-	const auto processors = cpus::count();
-	now.nanoseconds = monotonic_nanoseconds();
-	now.halted.assign(processors, 0);
-	for (std::uint32_t cpu = 0; cpu < processors; ++cpu) {
-		cpus::Usage usage{};
-		if (cpus::usage(cpu, usage)) {
-			now.halted[cpu] = usage.halted_cycles;
-			now.tsc = usage.tsc;
+	for (const auto argument : arguments) {
+		if (argument.size() < 2 || argument[0] != '-') {
+			return false;
+		}
+		for (const char letter : argument.substr(1)) {
+			if (letter == 'a') {
+				options.show_ended = true;
+			} else if (letter == 'l') {
+				options.is_long = true;
+			} else {
+				return false;
+			}
 		}
 	}
-	const auto all = known_programs();
-	for (const auto &info : all) {
-		now.cycles.emplace_back(info.number, info.cycles);
-	}
-	const bool has_previous = previous.tsc != 0 && now.tsc > previous.tsc;
-	const double interval = has_previous ? static_cast<double>(now.tsc - previous.tsc) : 0;
-	const double cycles_per_second = has_previous && now.nanoseconds > previous.nanoseconds
-		? interval / ((now.nanoseconds - previous.nanoseconds) / 1e9) : 0;
+	return true;
+}
 
-	std::string text = "\f";
-	const auto up = now.nanoseconds / 1000000000;
-	text += fmt::format("tasklist  up {}:{:02}:{:02}", up / 3600, up / 60 % 60, up % 60);
-	if (thermal::count() != 0 && thermal::millicelsius(0) != thermal::NO_TEMPERATURE) {
-		text += fmt::format("  {:.1f} C", thermal::millicelsius(0) / 1000.0);
+std::string listing(const Options &options)
+{
+	const auto per_second = cycles_per_second();
+	std::string text = fmt::format("{:>4} {:>4} {:>3} {:>4} {:>9} {:>6}", "NUM"sv, "PAR"sv, "CPU"sv, "STAT"sv,
+		"TIME"sv, "MEM"sv);
+	if (options.is_long) {
+		text += fmt::format(" {:>6} {:>6} {:>6}", "SHR"sv, "STACK"sv, "HEAP"sv);
 	}
-	text += fmt::format("  memory {} of {} MB free  every {} s\n\n",
-		memory::free_frames() * FRAME_BYTES / MEGABYTE, memory::usable_frames() * FRAME_BYTES / MEGABYTE, seconds);
-
-	for (std::uint32_t cpu = 0; cpu < processors; ++cpu) {
-		std::uint32_t running = 0;
-		for (const auto &info : all) {
-			running += info.state == programs::INFO_RUNNING && info.cpu == cpu ? 1 : 0;
-		}
-		const auto kind = cpu == 0 ? "kernel"sv : cpus::is_shared(cpu) ? "shared"sv : "own core"sv;
-		if (has_previous && cpu < previous.halted.size()) {
-			const double busy = 1.0 - static_cast<double>(now.halted[cpu] - previous.halted[cpu]) / interval;
-			text += fmt::format("CPU {}  {:<9}{:6.1f}%  {}  {} program{}\n", cpu, kind, std::clamp(busy, 0.0, 1.0) * 100,
-				bar(busy), running, running == 1 ? ""sv : "s"sv);
-		} else {
-			text += fmt::format("CPU {}  {:<9}     -   {}  {} program{}\n", cpu, kind, bar(0), running,
-				running == 1 ? ""sv : "s"sv);
-		}
+	if (options.show_ended) {
+		text += fmt::format(" {:>10}", "EXIT"sv);
 	}
+	text += "  COMMAND\n";
 
-	std::vector<Row> rows;
-	for (const auto &info : all) {
-		if (info.state != programs::INFO_RUNNING) {
+	for (const auto &info : known_programs()) {
+		const bool is_running = info.state == programs::INFO_RUNNING;
+		if (!is_running && !options.show_ended) {
 			continue;
 		}
-		const auto before = std::find_if(previous.cycles.begin(), previous.cycles.end(),
-			[&info](const auto &seen) { return seen.first == info.number; });
-		const double percent = has_previous && before != previous.cycles.end() && info.cycles >= before->second
-			? static_cast<double>(info.cycles - before->second) / interval * 100 : -1;
-		rows.push_back(Row{info, percent});
-	}
-	std::sort(rows.begin(), rows.end(), [](const Row &a, const Row &b) {
-		return a.percent != b.percent ? a.percent > b.percent : a.info.number < b.info.number;
-	});
-	text += fmt::format("\n{:>4} {:>3} {:>6} {:>9} {:>7} {:>6} {:>7} {:>6}  {}\n", "NUM"sv, "CPU"sv, "CPU%"sv, "TIME"sv,
-		"MEM"sv, "SHR"sv, "STACK"sv, "HEAP"sv, "COMMAND"sv);
-	for (const auto &row : rows) {
-		const auto percent = row.percent < 0 ? "-"s : fmt::format("{:.1f}", row.percent);
-		text += fmt::format("{:>4} {:>3} {:>6} {:>9} {:>7} {:>6} {:>7} {:>6}  {}\n", row.info.number, row.info.cpu,
-			percent, time_text(row.info.cycles, cycles_per_second), size_text(row.info.memory_bytes),
-			size_text(row.info.shared_bytes), size_text(row.info.stack_bytes), size_text(row.info.heap_bytes),
-			command_of(row.info));
-	}
-
-	bool header = false;
-	for (const auto &info : all) {
-		if (info.state != programs::INFO_ENDED) {
-			continue;
+		programs::Origin origin{};
+		const bool has_origin = programs::origin(info.number, origin);
+		text += fmt::format("{:>4} {:>4} {:>3} {:>4} {:>9} {:>6}", info.number, parent_text(origin, has_origin), info.cpu,
+			is_running ? "R"sv : "X"sv, time_text(info.cycles, per_second), size_text(info.memory_bytes));
+		if (options.is_long) {
+			text += fmt::format(" {:>6} {:>6} {:>6}", size_text(info.shared_bytes), size_text(info.stack_bytes),
+				size_text(info.heap_bytes));
 		}
-		if (!header) {
-			text += "\nended:\n";
-			header = true;
+		if (options.show_ended) {
+			text += is_running ? fmt::format(" {:>10}", "-"sv) : fmt::format(" {:>#10x}", info.exit_code);
 		}
-		text += fmt::format("{:>4} {:>3}  exit {:#x}  {}  {}\n", info.number, info.cpu, info.exit_code,
-			time_text(info.cycles, cycles_per_second), command_of(info));
+		text += "  " + command_text(info, origin, has_origin) + "\n";
 	}
 	return text;
 }
@@ -188,26 +157,12 @@ std::string page(const std::uint32_t seconds, const Sample &previous, Sample &no
 int main()
 {
 	namespace detail = tasklist::detail;
-	// redrawn for good: without a terminal (output to a file, as under
-	// sbin/sshd) it would never end and nobody would see it
-	if (channels::terminal_of(channels::OUT) == channels::NOT_A_TERMINAL) {
-		qos::runtime::println(qos::runtime::stream::err(), "tasklist: needs a terminal (its output goes to a file)");
-		return 1;
-	}
 	const auto arguments = qos::runtime::arguments();
-	std::uint32_t seconds = detail::DEFAULT_SECONDS;
-	if (arguments.size() > 1 || (arguments.size() == 1 && std::from_chars(arguments[0].data(),
-		arguments[0].data() + arguments[0].size(), seconds).ec != std::errc{}) || seconds == 0) {
-		qos::runtime::println(qos::runtime::stream::err(), "usage: tasklist [SECONDS]");
+	detail::Options options;
+	if (!detail::parse({arguments.begin(), arguments.end()}, options)) {
+		qos::runtime::println(qos::runtime::stream::err(), "usage: tasklist [-a] [-l]");
 		return 2;
 	}
-	const timespec pause{static_cast<time_t>(seconds), 0};
-	detail::Sample previous;
-	for (;;) {
-		detail::Sample now;
-		qos::runtime::print("{}", detail::page(seconds, previous, now));
-		qos::runtime::stream::out().flush();
-		previous = std::move(now);
-		nanosleep(&pause, nullptr);
-	}
+	qos::runtime::print("{}", detail::listing(options));
+	return 0;
 }
