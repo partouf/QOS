@@ -13,6 +13,8 @@ namespace qos::posix::socket_errors {
 // handshake gave up), every other call's EAGAIN (the wait ran out)
 [[nodiscard]] int of(netsockets::StreamError error);
 [[nodiscard]] int of_connect(netsockets::StreamError error);
+// listen's NO_INTERFACE (the address isn't this host's) is EADDRNOTAVAIL
+[[nodiscard]] int of_listen(netsockets::StreamError error);
 
 // Receiving a datagram
 [[nodiscard]] int of(netsockets::ReceiveError error);

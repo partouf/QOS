@@ -11,7 +11,8 @@
 
 namespace netstack::connections {
 
-Listener listen(const ListenSetup &setup);	// Listener::NONE if refused
+// NO_INTERFACE: the address isn't this host's; else TcpTable::listen's
+std::expected<Listener, TcpError> listen(const ListenSetup &setup);
 bool unlisten(Listener listener);
 std::expected<ConnectionInfo, TcpError> accept(Listener listener, std::uint32_t timeout_ms);
 // Waits until the connection is open or closed again

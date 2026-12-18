@@ -119,17 +119,17 @@ void start()
 	detail::streams = new StreamTable;
 }
 
-Listener listen(const ListenSetup &setup)
+std::expected<Listener, StreamError> listen(const ListenSetup &setup)
 {
 	const auto listener = netstack::tcp_listen({.local = conversions::to_netstack(setup.local), .backlog = setup.backlog,
 		.send_buffer = 0, .receive_buffer = 0});
-	if (listener == netstack::Listener::NONE) {
-		return Listener::NONE;
+	if (!listener) {
+		return std::unexpected{detail::error_of(listener.error())};
 	}
-	const auto added = detail::streams->add(programs::current(), StreamTable::Kind::LISTENER, detail::number_of(listener));
+	const auto added = detail::streams->add(programs::current(), StreamTable::Kind::LISTENER, detail::number_of(*listener));
 	if (!added) {
-		netstack::tcp_unlisten(listener);
-		return Listener::NONE;
+		netstack::tcp_unlisten(*listener);
+		return std::unexpected{StreamError::NO_ROOM};
 	}
 	return static_cast<Listener>(*added);
 }

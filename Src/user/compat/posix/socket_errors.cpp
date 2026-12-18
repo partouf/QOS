@@ -60,6 +60,11 @@ int of_connect(const netsockets::StreamError error)
 	return error == netsockets::StreamError::TIMED_OUT ? ETIMEDOUT : of(error);
 }
 
+int of_listen(const netsockets::StreamError error)
+{
+	return error == netsockets::StreamError::NO_INTERFACE ? EADDRNOTAVAIL : of(error);
+}
+
 int of(const netsockets::ReceiveError error)
 {
 	return error == netsockets::ReceiveError::TIMED_OUT ? EAGAIN : EBADF;

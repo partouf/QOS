@@ -10,6 +10,17 @@
 
 namespace netstack {
 
+std::expected<Listener, TcpError> tcp_listen(const ListenSetup &setup)
+{
+	auto listener = Listener::NONE;
+	const auto result = netstack::tcp_listen(std::span<const char>{reinterpret_cast<const char *>(&setup), sizeof(setup)},
+		std::span<char>{reinterpret_cast<char *>(&listener), sizeof(listener)});
+	if (result != 0) {
+		return std::unexpected(static_cast<TcpError>(result - 1));
+	}
+	return listener;
+}
+
 std::expected<ConnectionInfo, TcpError> tcp_accept(const Listener listener, const std::uint32_t timeout_ms)
 {
 	ConnectionInfo info{};

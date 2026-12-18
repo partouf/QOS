@@ -188,15 +188,13 @@ struct TransferInfo {
 	std::uint32_t size;	// bytes written or read (read: 0 is the end of the stream)
 };
 
-// netsockets::listen(setup) -> a new listener (Listener::NONE: port 0, the
-// address isn't this host's, the port is taken, no room). Call the
-// overload below.
-[[nodiscard]] Listener listen(std::span<const char> setup);
+// netsockets::listen(setup, listener) -> 0 with a new listener in listener
+// (exactly sizeof(Listener) bytes), else a StreamError + 1 (NO_INTERFACE:
+// the address isn't this host's; ADDRESS_IN_USE: the port is taken;
+// NO_ROOM; BAD_ARGUMENTS: port 0, ...). Call the overload below.
+[[nodiscard]] std::uint32_t listen(std::span<const char> setup, std::span<char> listener);
 
-[[nodiscard]] inline Listener listen(const ListenSetup &setup)
-{
-	return netsockets::listen(std::span<const char>{reinterpret_cast<const char *>(&setup), sizeof(setup)});
-}
+[[nodiscard]] std::expected<Listener, StreamError> listen(const ListenSetup &setup);
 
 // netsockets::accept(listener, info, timeout_ms) -> 0 with a new stream in
 // info (exactly sizeof(StreamInfo) bytes: the stream, where it came to and

@@ -139,7 +139,9 @@ taken and one to an address that isn't this host's both give
   from its remote one (`ENOTCONN` without).
 - **`errno`:** `NO_INTERFACE`/`NO_ROUTE` → `ENETUNREACH`, `NO_NEIGHBOUR` →
   `EHOSTUNREACH`, `TOO_BIG` → `EMSGSIZE`, `DEVICE_REFUSED` → `ENOBUFS`, a port
-  taken → `EADDRINUSE`, an address not this host's → `EADDRNOTAVAIL`; for
+  taken → `EADDRINUSE`, an address not this host's → `EADDRNOTAVAIL` (also
+  for `listen`: netsockets says why it refused, and only a taken port
+  makes it try another when it picks the port); for
   streams refused → `ECONNREFUSED`, reset → `ECONNRESET`, timed out →
   `ETIMEDOUT`, written after the end → `EPIPE`; a descriptor that isn't a
   socket → `ENOTSOCK`.

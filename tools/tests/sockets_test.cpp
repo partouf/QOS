@@ -67,6 +67,8 @@ void test_errors()
 	check(socket_errors::of(netsockets::StreamError::TIMED_OUT) == EAGAIN, "errors: a wait ran out");
 	check(socket_errors::of_connect(netsockets::StreamError::TIMED_OUT) == ETIMEDOUT, "errors: connect timed out");
 	check(socket_errors::of(netsockets::StreamError::ADDRESS_IN_USE) == EADDRINUSE, "errors: address in use");
+	check(socket_errors::of_listen(netsockets::StreamError::NO_INTERFACE) == EADDRNOTAVAIL, "errors: listen, not this host's");
+	check(socket_errors::of_listen(netsockets::StreamError::ADDRESS_IN_USE) == EADDRINUSE, "errors: listen, port taken");
 	check(socket_errors::of(netsockets::ReceiveError::TIMED_OUT) == EAGAIN, "errors: receive timed out");
 }
 

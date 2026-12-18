@@ -92,12 +92,13 @@ bool run(const std::uint16_t port, const std::uint16_t telnet_port, const channe
 	}
 	auto listener = netstack::Listener::NONE;
 	if (telnet_port != 0) {
-		listener = netstack::tcp_listen({.local = {.address = {}, .port = telnet_port},
+		const auto listening = netstack::tcp_listen({.local = {.address = {}, .port = telnet_port},
 			.backlog = detail::TELNET_BACKLOG, .send_buffer = 0, .receive_buffer = 0});
-		if (listener == netstack::Listener::NONE) {
+		if (!listening) {
 			netstack::unbind(binding);
 			return false;
 		}
+		listener = *listening;
 	}
 	std::optional<netstack::Endpoint> udp_client;
 	std::optional<detail::TelnetClient> telnet_client;

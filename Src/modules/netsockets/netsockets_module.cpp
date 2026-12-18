@@ -115,11 +115,14 @@ bool netsockets::close(const Socket socket)
 	return datagrams::close(socket);
 }
 
-netsockets::Listener netsockets::listen(const std::span<const char> setup)
+std::uint32_t netsockets::listen(const std::span<const char> setup, const std::span<char> listener)
 {
 	ended::close_sockets();
 	const auto given = detail::given<ListenSetup>(setup);
-	return given ? tcp::listen(*given) : Listener::NONE;
+	if (!given || listener.size() != sizeof(Listener)) {
+		return detail::failure(StreamError::BAD_ARGUMENTS);
+	}
+	return detail::returned(tcp::listen(*given), listener);
 }
 
 std::uint32_t netsockets::accept(const Listener listener, const std::span<char> info, const std::uint32_t timeout_ms)
@@ -190,7 +193,8 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<static_cast<std::uint32_t (*)(Socket, std::span<std::byte>, std::span<char>, std::uint32_t)>(
 		netsockets::receive)>("receive"),
 	qos::module_api::export_function<netsockets::close>("close"),
-	qos::module_api::export_function<static_cast<Listener (*)(std::span<const char>)>(netsockets::listen)>("listen"),
+	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::span<const char>, std::span<char>)>(
+		netsockets::listen)>("listen"),
 	qos::module_api::export_function<static_cast<std::uint32_t (*)(Listener, std::span<char>, std::uint32_t)>(
 		netsockets::accept)>("accept"),
 	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::span<const char>, std::span<char>)>(

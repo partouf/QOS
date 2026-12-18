@@ -213,7 +213,10 @@ int leave(const std::span<const std::string_view> arguments)
 		return 1;
 	}
 	const auto listener = netsockets::listen({.local = {.address = {}, .port = *port}, .backlog = 0});
-	const auto accepted = netsockets::accept(listener, ACCEPT_WAIT);
+	if (!listener) {
+		return 2;
+	}
+	const auto accepted = netsockets::accept(*listener, ACCEPT_WAIT);
 	if (!accepted) {
 		return 3;
 	}
@@ -233,15 +236,16 @@ int serve(const std::span<const std::string_view> arguments)
 		return 1;
 	}
 	const auto listener = netsockets::listen({.local = {.address = {}, .port = *port}, .backlog = 0});
-	if (listener == netsockets::Listener::NONE) {
-		qos::runtime::println(qos::runtime::stream::err(), "tcptest: can't listen on port {}", *port);
+	if (!listener) {
+		qos::runtime::println(qos::runtime::stream::err(), "tcptest: can't listen on port {}: error {}", *port,
+			static_cast<std::uint32_t>(listener.error()));
 		return 2;
 	}
 	qos::runtime::println("tcptest: listening on port {}", *port);
 	qos::runtime::stream::out().flush();
 	int result = 0;
 	for (std::uint32_t i = 0; i < *count && result == 0; ++i) {
-		const auto accepted = netsockets::accept(listener, ACCEPT_WAIT);
+		const auto accepted = netsockets::accept(*listener, ACCEPT_WAIT);
 		if (!accepted) {
 			qos::runtime::println("tcptest: no connection ({})", static_cast<std::uint32_t>(accepted.error()));
 			result = 3;
@@ -260,7 +264,7 @@ int serve(const std::span<const std::string_view> arguments)
 		}
 		qos::runtime::stream::out().flush();
 	}
-	netsockets::close_listener(listener);
+	netsockets::close_listener(*listener);
 	return result;
 }
 

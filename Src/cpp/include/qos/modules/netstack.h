@@ -263,15 +263,13 @@ struct TcpSettingsInfo {
 };
 static_assert(sizeof(TcpSettingsInfo) == 80);
 
-// netstack::tcp_listen(setup) -> a new listener (Listener::NONE: port 0, the
-// address isn't this host's, the port is taken, no room). Call the
-// overload below.
-[[nodiscard]] Listener tcp_listen(std::span<const char> setup);
+// netstack::tcp_listen(setup, listener) -> 0 with a new listener in
+// listener (exactly sizeof(Listener) bytes), else a TcpError + 1
+// (NO_INTERFACE: the address isn't this host's; ADDRESS_IN_USE: the port
+// is taken; NO_ROOM; BAD_ARGUMENTS: port 0, ...). Call the overload below.
+[[nodiscard]] std::uint32_t tcp_listen(std::span<const char> setup, std::span<char> listener);
 
-[[nodiscard]] inline Listener tcp_listen(const ListenSetup &setup)
-{
-	return netstack::tcp_listen(std::span<const char>{reinterpret_cast<const char *>(&setup), sizeof(setup)});
-}
+[[nodiscard]] std::expected<Listener, TcpError> tcp_listen(const ListenSetup &setup);
 
 // netstack::tcp_unlisten(listener) -> whether it was a listener (now closed:
 // the handshakes it kept are reset)

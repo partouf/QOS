@@ -20,16 +20,15 @@
 
 namespace netstack::connections {
 
-Listener listen(const ListenSetup &setup)
+std::expected<Listener, TcpError> listen(const ListenSetup &setup)
 {
 	const auto local = conversions::to_tcp(setup.local);
 	const auto address = local.address == ipv4::ANY ? std::nullopt : std::optional{local.address};
 	if (address && stack::interfaces().owner_of(*address) == nullptr) {
-		return Listener::NONE;	// not an address of this host
+		return std::unexpected{TcpError::NO_INTERFACE};	// not an address of this host
 	}
-	const auto listener = stack::tcp().listen({.address = address, .port = local.port, .backlog = setup.backlog,
+	return stack::tcp().listen({.address = address, .port = local.port, .backlog = setup.backlog,
 		.send_buffer = setup.send_buffer, .receive_buffer = setup.receive_buffer, .owner = programs::current()});
-	return listener.value_or(Listener::NONE);
 }
 
 bool unlisten(const Listener listener)

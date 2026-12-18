@@ -262,11 +262,12 @@ results, `std::byte` spans).
 11. **Exports (modules only):** `tcp_listen`, `tcp_accept`, `tcp_connect`,
     `tcp_send`, `tcp_receive`, `tcp_close`, `tcp_abort` (all within the 15
     characters and 8 argument words; `tcp_connect`, the largest, takes 5).
-    Results fit 32 bits: handles or `NONE`; `tcp_receive` returns 0 or an
-    error + 1, with the byte count (0 once the peer closed) in an out struct,
-    as `netsockets::receive` does. Typed overloads inline in
-    `qos/modules/netstack.h`: `enum class Connection`, `Listener`, results as
-    `enum class`es.
+    Results fit 32 bits: `tcp_listen`, `tcp_accept`, `tcp_connect`,
+    `tcp_send` and `tcp_receive` return 0 or an error + 1, with what they
+    give (the listener, the connection, the byte count: 0 once the peer
+    closed) in an out struct, as `netsockets::receive` does; the caller's
+    overloads (`Src/cpp/interfaces/netstack.cpp`) make them
+    `std::expected<..., TcpError>`: `enum class Connection`, `Listener`.
 
 ### Sockets and the terminal
 

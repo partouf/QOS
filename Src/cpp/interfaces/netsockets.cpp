@@ -22,6 +22,17 @@ std::expected<Received, ReceiveError> receive(const Socket socket, const std::sp
 	return received;
 }
 
+std::expected<Listener, StreamError> listen(const ListenSetup &setup)
+{
+	auto listener = Listener::NONE;
+	const auto result = netsockets::listen(std::span<const char>{reinterpret_cast<const char *>(&setup), sizeof(setup)},
+		std::span<char>{reinterpret_cast<char *>(&listener), sizeof(listener)});
+	if (result != 0) {
+		return std::unexpected(static_cast<StreamError>(result - 1));
+	}
+	return listener;
+}
+
 std::expected<StreamInfo, StreamError> accept(const Listener listener, const std::uint32_t timeout_ms)
 {
 	StreamInfo info{};

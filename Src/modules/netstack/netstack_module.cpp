@@ -153,10 +153,13 @@ netstack::ReceiveResult netstack::receive_udp(const Binding binding, const std::
 	return ReceiveResult::RECEIVED;
 }
 
-netstack::Listener netstack::tcp_listen(const std::span<const char> setup)
+std::uint32_t netstack::tcp_listen(const std::span<const char> setup, const std::span<char> listener)
 {
 	const auto given = detail::given<ListenSetup>(setup);
-	return given ? connections::listen(*given) : Listener::NONE;
+	if (!given || listener.size() != sizeof(Listener)) {
+		return detail::failure(TcpError::BAD_ARGUMENTS);
+	}
+	return detail::returned(connections::listen(*given), listener);
 }
 
 bool netstack::tcp_unlisten(const Listener listener)
@@ -229,8 +232,8 @@ constexpr qos::module_api::Export EXPORTS[] = {
 		netstack::send_udp)>("send_udp", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<static_cast<ReceiveResult (*)(Binding, std::span<std::byte>, std::span<char>, std::uint32_t)>(
 		netstack::receive_udp)>("receive_udp", qos::module_api::MODULES_ONLY),
-	qos::module_api::export_function<static_cast<Listener (*)(std::span<const char>)>(netstack::tcp_listen)>(
-		"tcp_listen"),
+	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::span<const char>, std::span<char>)>(
+		netstack::tcp_listen)>("tcp_listen"),
 	qos::module_api::export_function<netstack::tcp_unlisten>("tcp_unlisten", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<static_cast<std::uint32_t (*)(Listener, std::span<char>, std::uint32_t)>(
 		netstack::tcp_accept)>("tcp_accept", qos::module_api::MODULES_ONLY),

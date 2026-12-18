@@ -13,7 +13,8 @@ namespace netsockets::tcp {
 
 void start();	// makes the table (in init: no global constructors in a module)
 
-Listener listen(const ListenSetup &setup);	// Listener::NONE if refused
+// netstack's reason, or NO_ROOM if the table of streams is full
+std::expected<Listener, StreamError> listen(const ListenSetup &setup);
 // A new stream of the caller's; its connection is reset if the table is full
 std::expected<StreamInfo, StreamError> accept(Listener listener, std::uint32_t timeout_ms);
 std::expected<StreamInfo, StreamError> connect(const ConnectSetup &setup);

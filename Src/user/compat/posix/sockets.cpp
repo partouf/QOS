@@ -709,12 +709,22 @@ int listen(const int fd, const int backlog)
 		return descriptors::failed(EINVAL);
 	}
 	const auto queue = static_cast<std::uint16_t>(std::clamp(backlog, 1, SOMAXCONN));	// capped, as Linux does
+	// another port only when this one is taken: any other reason holds for all
+	auto refused = netsockets::StreamError::ADDRESS_IN_USE;
 	const auto port = detail::open_on_port(socket->local, [&](const std::uint16_t port) {
-		socket->listener = netsockets::listen({.local = {.address = socket->local.address, .port = port}, .backlog = queue});
-		return socket->listener != netsockets::Listener::NONE;
+		if (refused != netsockets::StreamError::ADDRESS_IN_USE) {
+			return false;
+		}
+		const auto listener = netsockets::listen({.local = {.address = socket->local.address, .port = port}, .backlog = queue});
+		if (!listener) {
+			refused = listener.error();
+			return false;
+		}
+		socket->listener = *listener;
+		return true;
 	});
 	if (!port) {
-		return descriptors::failed(EADDRINUSE);
+		return descriptors::failed(qos::posix::socket_errors::of_listen(refused));
 	}
 	socket->local.port = *port;
 	socket->stage = detail::Stage::LISTENING;
