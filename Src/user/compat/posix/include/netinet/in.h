@@ -83,6 +83,7 @@ extern const struct in6_addr in6addr_loopback;
 #define INADDR_BROADCAST ((in_addr_t)0xffffffff)
 #define INADDR_LOOPBACK ((in_addr_t)0x7f000001)
 #define INADDR_NONE ((in_addr_t)0xffffffff)
+#define IN_LOOPBACKNET 127	/* the loopback network, 127.0.0.0/8 (as glibc and the BSDs) */
 
 #define INET_ADDRSTRLEN 16
 #define INET6_ADDRSTRLEN 46

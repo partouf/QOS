@@ -42,7 +42,7 @@ through a pipe: libposix shares pipes with copies, `StartingPrograms.md`):
 |---|---|
 | TLS over a descriptor BIO (`BIO_new_fd` + `SSL_set_bio`) | QOS's OpenSSL is built `no-sock` (from before QOS had sockets), so `SSL_set_fd` isn't there; the descriptor BIO reads and writes the socket with `read`/`write`, and retries on `EAGAIN` as the socket BIO does |
 | `/data/elinks` as its directory | `$HOME` is `/` (`userenv`), so `$HOME/.config/elinks` can't be made; the first try had made `/.config` in QOS's root |
-| no `getifaddrs` (only 127.x is local), no pixel size from `TIOCGWINSZ`, no `utime` | QOS has none of these (`struct winsize` has rows and columns only; QOS keeps no times) |
+| no pixel size from `TIOCGWINSZ`, no `utime` | QOS has neither (`struct winsize` has rows and columns only; QOS keeps no times) |
 
 ## Checked (2026-12-18, QEMU, a copy of the test disk)
 

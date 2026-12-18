@@ -12,6 +12,8 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
@@ -301,6 +303,36 @@ void test_tcp()
 	close(listener);
 }
 
+// getifaddrs and the interfaces' names: an IPv4 address on a running
+// interface, its broadcast address from its netmask, the name both ways
+void test_interfaces()
+{
+	ifaddrs *list = nullptr;
+	check("getifaddrs", getifaddrs(&list) == 0 && list != nullptr);
+	const ifaddrs *with_address = nullptr;
+	for (auto *entry = list; entry != nullptr; entry = entry->ifa_next) {
+		if (entry->ifa_addr != nullptr && entry->ifa_addr->sa_family == AF_INET && with_address == nullptr) {
+			with_address = entry;
+		}
+	}
+	check("getifaddrs: an IPv4 address, up and running", with_address != nullptr
+		&& (with_address->ifa_flags & (IFF_UP | IFF_RUNNING | IFF_BROADCAST)) == (IFF_UP | IFF_RUNNING | IFF_BROADCAST));
+	if (with_address != nullptr) {
+		const auto address = reinterpret_cast<const sockaddr_in *>(with_address->ifa_addr)->sin_addr.s_addr;
+		const auto mask = reinterpret_cast<const sockaddr_in *>(with_address->ifa_netmask)->sin_addr.s_addr;
+		const auto broadcast = reinterpret_cast<const sockaddr_in *>(with_address->ifa_broadaddr)->sin_addr.s_addr;
+		check("getifaddrs: the broadcast address from the netmask", mask != 0 && broadcast == (address | ~mask));
+		const auto index = if_nametoindex(with_address->ifa_name);
+		char name[IF_NAMESIZE] = {};
+		check("if_nametoindex and back", index != 0 && if_indextoname(index, name) == name
+			&& strcmp(name, with_address->ifa_name) == 0);
+	}
+	freeifaddrs(list);
+	errno = 0;
+	check("if_nametoindex: no such interface, ENXIO", if_nametoindex("nothing0") == 0 && errno == ENXIO);
+	check("if_indextoname: no such index, ENXIO", if_indextoname(999, nullptr) == nullptr && errno == ENXIO);
+}
+
 } // namespace socktest::detail
 
 int main()
@@ -309,6 +341,7 @@ int main()
 	const auto arguments = qos::runtime::arguments();
 	const bool is_local_only = !arguments.empty() && arguments[0] == std::string_view{"local"};
 	detail::test_local();
+	detail::test_interfaces();
 	if (!is_local_only) {
 		detail::test_udp();
 		detail::test_tcp();

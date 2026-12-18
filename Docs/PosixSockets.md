@@ -37,6 +37,17 @@ never the other way round.
   behaviour anyway. stdio on
   a socket works as on a file (`fdopen`: picolibc's buffering over
   `read`/`write`).
+- **Interfaces** (`interfaces.cpp`, `<ifaddrs.h>`, `<net/if.h>`):
+  `getifaddrs`/`freeifaddrs` and `if_nametoindex`/`if_indextoname`, from
+  `netdev`'s devices and `netstack`'s settings, as `bin/ifconfig` shows
+  them. An interface is named after its driver and number (`e1000_0`), its
+  index is its place in `netdev`'s list from 1. One entry per IPv4 address
+  (`sockaddr_in` address, netmask, and the broadcast address worked out from
+  them), one with `ifa_addr` null for a device without an address; flags
+  `IFF_UP` (it has settings, with `IFF_BROADCAST`) and `IFF_RUNNING` (its
+  link is up). No loopback, no `AF_PACKET` entries. The C library links
+  `netdev` and `netstack` only into programs that call these.
+  `data/test/socktest` checks them (also with `local`).
 - **IPv6: declared, not supported.** Code that handles both families must
   compile, so the headers have IPv6's types and constants (`AF_INET6`,
   `struct in6_addr`, `struct sockaddr_in6`, `IN6ADDR_ANY_INIT`,
@@ -336,9 +347,8 @@ its own.
 4. **Done:** TCP sockets.
 5. **Done:** `poll` and `select`; `data/test/socktest` and the host test
    `sockets`.
-6. The host's own addresses for its name, `getifaddrs` (`netstack`'s
-   `interface` and `address`, already open to programs); the loopback
-   device.
+6. **Done:** `getifaddrs` and the interfaces' names. Open: the host's own
+   addresses for its name; the loopback device.
 7. Half close (`netsockets`). **Done:** `poll` on standard input, Jumpropes
    ported.
 

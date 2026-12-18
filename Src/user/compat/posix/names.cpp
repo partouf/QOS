@@ -5,7 +5,6 @@
 // IPv4 only: AF_INET6 is declared in the headers, not supported
 // (Docs/PosixSockets.md, "Names").
 #include <errno.h>
-#include <net/if.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <stdlib.h>
@@ -477,18 +476,5 @@ struct protoent *getprotobynumber(const int number)
 			return detail::protocol_entry(protocol);
 		}
 	}
-	return nullptr;
-}
-
-// QOS names its network interfaces to no program yet: none is found
-unsigned int if_nametoindex(const char *)
-{
-	errno = ENXIO;
-	return 0;
-}
-
-char *if_indextoname(unsigned int, char *)
-{
-	errno = ENXIO;
 	return nullptr;
 }

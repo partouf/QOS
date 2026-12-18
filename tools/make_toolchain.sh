@@ -85,7 +85,8 @@ EOF
 # calls under picolibc), picolibc, and the modules that the runtime and
 # libposix call (channels: the terminal; fs: files; threads: every lock of
 # libposix and picolibc waits through it; netsockets: the sockets, and
-# getaddrinfo's DNS; randomness: getentropy, DNS query IDs), only if the
+# getaddrinfo's DNS; randomness: getentropy, DNS query IDs; netdev and
+# netstack: getifaddrs, the interfaces' names), only if the
 # program uses them. Other modules are named by the programs that use
 # them (-lprobe). Found ahead of picolibc's own libc.a
 # (-L$TOOLCHAIN/lib first), outside the sysroot, so ld takes its paths as
@@ -107,7 +108,7 @@ write_if_changed "$TOOLCHAIN/lib/libc.so" <<EOF
 /* QOS's C library for programs: made by tools/make_toolchain.sh */
 GROUP ( $OUTPUT/libqosrt.a $OUTPUT/libposix.a $OUTPUT/libssp_nonshared.a $OUTPUT/picolibc/usr/lib/libc.a
 	AS_NEEDED ( $OUTPUT/libchannels.so $OUTPUT/libfs.so $OUTPUT/libuserenv.so $OUTPUT/libthreads.so
-		$OUTPUT/libnetsockets.so $OUTPUT/librandomness.so ) )
+		$OUTPUT/libnetsockets.so $OUTPUT/librandomness.so $OUTPUT/libnetdev.so $OUTPUT/libnetstack.so ) )
 EOF
 
 for driver in gcc g++; do

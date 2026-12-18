@@ -25,8 +25,7 @@
 #     /data/elinks, not $HOME/.config/elinks: $HOME is QOS's root.
 #     ELINKS_CONFDIR or -config-dir choose another; without a data
 #     partition it runs without one, as with -no-home;
-#   - no ifaddrs (only 127.x counts as local), no pixel size in struct
-#     winsize, no utime (QOS keeps no times).
+#   - no pixel size in struct winsize, no utime (QOS keeps no times).
 #
 # The master instance (other ELinks started meanwhile attach to it over a
 # Unix socket) isn't there: each one runs by itself, as with -no-connect.
