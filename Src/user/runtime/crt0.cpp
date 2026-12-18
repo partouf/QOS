@@ -26,7 +26,9 @@
 // streams.
 // Constructors may call module exports: imports are bound before the
 // program starts.
+#include "qos/abi/syscall.h"
 #include "qos/runtime/program.h"
+#include "qos/runtime/system_call.h"
 #include "qos/runtime/thread_storage.h"
 
 #include <cstdint>
@@ -169,6 +171,11 @@ Arguments arguments()
 	const auto *block = crt0::detail::argument_block;
 	return block != nullptr ? Arguments{reinterpret_cast<const arguments::Argument *>(block->list), block->count}
 				: Arguments{};
+}
+
+std::uint32_t program_number()
+{
+	return system_call(syscall::PROGRAM);
 }
 
 std::uint32_t parent()

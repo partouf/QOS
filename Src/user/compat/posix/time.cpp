@@ -1,5 +1,5 @@
-// The time (<sys/time.h>, <time.h>) on QKernel's clocks (the system call
-// CLOCK, qos/kernel/clock.h): gettimeofday, clock_gettime, clock_getres,
+// The time (<sys/time.h>, <time.h>) on QKernel's clocks (the runtime's
+// qos/runtime/clock.h): gettimeofday, clock_gettime, clock_getres,
 // nanosleep and times (under picolibc's clock()). picolibc's time() is
 // built on gettimeofday.
 #include <errno.h>
@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include "qos/abi/syscall.h"
+#include "qos/runtime/clock.h"
 #include "qos/runtime/system_call.h"
 
 #include <cstdint>
@@ -20,11 +21,16 @@ constexpr std::int64_t NANOSECONDS_PER_MICROSECOND = 1000;
 constexpr std::uint32_t MICROSECONDS_PER_SECOND = 1000000;
 constexpr std::int64_t REST_MICROSECONDS_MAX = 100000;	// the longest rest QKernel gives in one
 
-// Nanoseconds of the clock into time; false if the kernel refuses
+// Nanoseconds of the clock (the runtime's) into time; false if the kernel
+// refuses
 bool read_clock(const std::uint32_t clock, std::int64_t &time)
 {
-	return qos::runtime::system_call(qos::syscall::CLOCK, clock, reinterpret_cast<std::uintptr_t>(&time))
-		== 0;
+	const auto now = clock == qos::syscall::UTC_CLOCK ? qos::runtime::clock::utc() : qos::runtime::clock::monotonic();
+	if (!now) {
+		return false;
+	}
+	time = now->count();
+	return true;
 }
 
 // The monotonic clock when the program started (its constructors run):

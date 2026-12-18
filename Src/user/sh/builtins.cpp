@@ -2,18 +2,17 @@
 #include "programs.h"
 #include "status.h"
 
+#include "qos/runtime/clock.h"
 #include "qos/runtime/environment.h"
 #include "qos/runtime/paths.h"
 #include "qos/runtime/print.h"
 #include "qos/runtime/program.h"
 #include "qos/runtime/stream.h"
-
-#include <stdlib.h>
-#include <sys/utsname.h>
-#include <time.h>
-#include <unistd.h>
+#include "qos/runtime/system.h"
 
 #include <array>
+#include <charconv>
+#include <chrono>
 #include <string>
 #include <utility>
 
@@ -31,10 +30,10 @@ Result exit(const std::span<const std::string_view> arguments)
 	if (arguments.empty()) {
 		return Result{Outcome::EXIT, status::last()};
 	}
-	const std::string text{arguments.front()};
-	char *end = nullptr;
-	const auto code = strtoul(text.c_str(), &end, 10);
-	if (arguments.size() > 1 || text.empty() || *end != '\0') {
+	const auto text = arguments.front();
+	std::uint32_t code = 0;
+	const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), code);
+	if (arguments.size() > 1 || text.empty() || error != std::errc{} || end != text.data() + text.size()) {
 		qos::runtime::println(qos::runtime::stream::err(), "sh: exit: usage: exit [n]");
 		return done(status::USAGE);
 	}
@@ -135,11 +134,7 @@ Result pwd(const std::span<const std::string_view> arguments)
 // release, -v its version, -m the machine, -a all of them
 Result uname(const std::span<const std::string_view> arguments)
 {
-	struct utsname names;
-	if (::uname(&names) != 0) {
-		qos::runtime::println(qos::runtime::stream::err(), "sh: uname: the system's names can't be read");
-		return done(status::FAILURE);
-	}
+	const auto names = qos::runtime::system::names();
 	std::string wanted;	// the letters asked for, in uname's order
 	for (const auto argument : arguments) {
 		if (argument.size() < 2 || argument.front() != '-'
@@ -151,8 +146,8 @@ Result uname(const std::span<const std::string_view> arguments)
 	}
 	const bool all = wanted.find('a') != std::string::npos;
 	const auto is_asked = [&](const char letter) { return all || wanted.find(letter) != std::string::npos; };
-	const std::pair<char, const char *> fields[] = {
-		{'s', names.sysname}, {'n', names.nodename}, {'r', names.release}, {'v', names.version}, {'m', names.machine}};
+	const std::pair<char, const std::string &> fields[] = {
+		{'s', names.system}, {'n', names.host}, {'r', names.release}, {'v', names.version}, {'m', names.machine}};
 	std::string line;
 	for (const auto &[letter, text] : fields) {
 		if (is_asked(letter) || (wanted.empty() && letter == 's')) {
@@ -180,12 +175,11 @@ Result fail(std::span<const std::string_view>)
 // hostname: the host's name (etc/hostname, libposix's uname)
 Result hostname(const std::span<const std::string_view> arguments)
 {
-	struct utsname names;
-	if (!arguments.empty() || ::uname(&names) != 0) {
+	if (!arguments.empty()) {
 		qos::runtime::println(qos::runtime::stream::err(), "sh: hostname: usage: hostname");
 		return done(status::USAGE);
 	}
-	qos::runtime::println("{}", std::string_view{names.nodename});
+	qos::runtime::println("{}", qos::runtime::system::names().host);
 	return done(status::SUCCESS);
 }
 
@@ -205,14 +199,18 @@ Result id(const std::span<const std::string_view> arguments)
 // uptime: the time (UTC) and how long since QOS started
 Result uptime(const std::span<const std::string_view> arguments)
 {
-	struct timespec now;
-	struct timespec since;
-	if (!arguments.empty() || clock_gettime(CLOCK_REALTIME, &now) != 0 || clock_gettime(CLOCK_MONOTONIC, &since) != 0) {
+	if (!arguments.empty()) {
 		qos::runtime::println(qos::runtime::stream::err(), "sh: uptime: usage: uptime");
 		return done(status::USAGE);
 	}
-	const auto day_seconds = static_cast<std::uint64_t>(now.tv_sec) % 86400;
-	const auto up = static_cast<std::uint64_t>(since.tv_sec);
+	const auto now = qos::runtime::clock::utc();
+	const auto since = qos::runtime::clock::monotonic();
+	if (!now || !since) {
+		qos::runtime::println(qos::runtime::stream::err(), "sh: uptime: the clock can't be read");
+		return done(status::FAILURE);
+	}
+	const auto day_seconds = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::seconds>(*now).count()) % 86400;
+	const auto up = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::seconds>(*since).count());
 	qos::runtime::println("{:02}:{:02}:{:02} UTC, up {}d {:02}:{:02}:{:02}", day_seconds / 3600, day_seconds / 60 % 60,
 		day_seconds % 60, up / 86400, up / 3600 % 24, up / 60 % 60, up % 60);
 	return done(status::SUCCESS);

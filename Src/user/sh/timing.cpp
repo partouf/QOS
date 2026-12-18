@@ -4,8 +4,8 @@
 #include "qos/runtime/print.h"
 #include "qos/runtime/stream.h"
 
-#include <time.h>
-#include <unistd.h>
+#include "qos/runtime/clock.h"
+#include "qos/runtime/program.h"
 
 namespace sh::timing::detail {
 
@@ -24,9 +24,8 @@ std::uint64_t counted;		// the programs'
 
 Moment now()
 {
-	timespec time;
-	clock_gettime(CLOCK_MONOTONIC, &time);
-	return {time.tv_sec * std::int64_t{1000000000} + time.tv_nsec, __builtin_ia32_rdtsc()};
+	const auto time = qos::runtime::clock::monotonic();
+	return {time ? time->count() : 0, __builtin_ia32_rdtsc()};
 }
 
 // A program's CPU time so far, 0 if QKernel no longer knows it
@@ -50,7 +49,7 @@ void start()
 	detail::is_started = true;
 	detail::has_programs = false;
 	detail::counted = 0;
-	detail::own_before = detail::cycles_of(static_cast<std::uint32_t>(getpid()));
+	detail::own_before = detail::cycles_of(qos::runtime::program_number());
 	detail::began = detail::now();
 }
 
@@ -72,7 +71,7 @@ void report()
 	constexpr double NANOSECONDS_PER_SECOND = 1e9;
 	const auto ended = detail::now();
 	const auto cycles = detail::has_programs ? detail::counted
-		: detail::cycles_of(static_cast<std::uint32_t>(getpid())) - detail::own_before;
+		: detail::cycles_of(qos::runtime::program_number()) - detail::own_before;
 	const auto real = static_cast<double>(ended.nanoseconds - detail::began.nanoseconds) / NANOSECONDS_PER_SECOND;
 	const auto cpu = real * static_cast<double>(cycles) / static_cast<double>(ended.cycles - detail::began.cycles);
 	detail::is_started = false;

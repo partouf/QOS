@@ -268,7 +268,7 @@ int sched_get_priority_max(int)
 
 pid_t getpid()
 {
-	return static_cast<pid_t>(qos::runtime::system_call(qos::syscall::PROGRAM));
+	return static_cast<pid_t>(qos::runtime::program_number());
 }
 
 uid_t getuid()

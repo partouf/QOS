@@ -100,6 +100,10 @@ Arguments arguments();
 // The path the program was started as ("bin/ls")
 std::string_view program_name();
 
+// This program's number (1, 2, ... never reused: the system call
+// PROGRAM; libposix's getpid)
+std::uint32_t program_number();
+
 // The number of the program that started this one (the system call RUN),
 // 0 if none did (a module did, as at boot)
 std::uint32_t parent();

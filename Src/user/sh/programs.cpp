@@ -10,8 +10,6 @@
 #include "qos/runtime/programs.h"
 #include "qos/runtime/stream.h"
 
-#include <unistd.h>
-
 #include <cstdint>
 #include <utility>
 
@@ -132,7 +130,8 @@ public:
 	std::string make()
 	{
 		static std::uint32_t made = 0;
-		auto path = std::string{fs::STREAMS} + '/' + std::to_string(getpid()) + '-' + std::to_string(++made);
+		auto path = std::string{fs::STREAMS} + '/' + std::to_string(qos::runtime::program_number()) + '-'
+			+ std::to_string(++made);
 		if (!fs::create(path)) {
 			return {};
 		}
