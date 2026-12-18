@@ -2,8 +2,8 @@
 // What libposix keeps per thread (threads.cpp; Docs/Threads.md), and which
 // thread runs: a thread-local pointer to its record (GS, the runtime's
 // thread_storage.h), set by the thread first thing (become()); none in the
-// main thread. The table holds the records of the threads libpthread
-// started, for join and the reaper.
+// main thread. libpthread keeps the records of the threads it started
+// (Src/user/compat/pthread/thread_table.h).
 #include <pthread.h>
 
 #include <cstddef>
@@ -24,8 +24,6 @@ struct Record {
 	char name[16];			// pthread_setname_np's (Linux's limit, with the '\0')
 };
 
-constexpr std::uint32_t MAX_RECORDS = 64;	// as QKernel's threads (qos/kernel/threads.h)
-
 // The record of the calling thread
 Record &current();
 
@@ -35,19 +33,5 @@ void become(Record &record);
 
 // The main thread's record
 Record &main_thread();
-
-// Put record into the table before its thread starts; false if the table
-// is full
-bool add(Record &record);
-
-// Take it out again (its thread has ended, or never started)
-void remove(Record &record);
-
-// Whether thread names a record in the table (or the main thread's)
-bool is_known(pthread_t thread);
-
-// Every record in the table, through visit(record) (the table's lock held:
-// visit may not add or remove)
-void for_each(void (*visit)(Record &record, void *argument), void *argument);
 
 } // namespace qos::posix::thread_records

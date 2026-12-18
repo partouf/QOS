@@ -610,7 +610,7 @@ sequenceDiagram
     participant T as new thread
     participant J as pthread_join / reaper
     P->>P: calloc Record, calloc Record, threads::allocate_stack (256KB)
-    P->>P: thread_records::add (range, before it runs)
+    P->>P: thread_table::add (before it runs), its TLS block at the stack's top
     P->>K: threads::start(thread_main, record, stack top, placement)
     K-->>P: kernel id (stored atomically in the record)
     K->>T: thread_main(record)

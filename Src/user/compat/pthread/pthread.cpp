@@ -8,6 +8,7 @@
 // word that is changed atomically and waited on in the kernel only when it
 // must (libposix's waiting.h).
 #include "../posix/thread_records.h"
+#include "thread_table.h"
 #include "../posix/waiting.h"
 
 #include "qos/modules/threads.h"
@@ -108,7 +109,7 @@ void run_key_destructors(thread_records::Record &self)
 
 void free_record(thread_records::Record &record)
 {
-	thread_records::remove(record);
+	thread_table::remove(record);
 	if (record.stack_top != 0) {
 		(void)::threads::release_stack(record.stack_top);
 	}
@@ -129,10 +130,10 @@ bool join_kernel_thread(thread_records::Record &record, const bool wait)
 void reap_detached()
 {
 	struct Ended {
-		thread_records::Record *records[thread_records::MAX_RECORDS];
+		thread_records::Record *records[thread_table::MAX_THREADS];
 		std::uint32_t count;
 	} ended{};
-	thread_records::for_each([](thread_records::Record &record, void *argument) {
+	thread_table::for_each([](thread_records::Record &record, void *argument) {
 		auto &list = *static_cast<Ended *>(argument);
 		if (atomic(record.is_detached).load(std::memory_order_acquire) != 0 && join_kernel_thread(record, false)) {
 			list.records[list.count++] = &record;
@@ -210,6 +211,7 @@ bool wait_until(const std::uint32_t &word, const std::uint32_t expected, const c
 namespace detail = qos::pthread::detail;
 namespace records = qos::posix::thread_records;
 namespace waiting = qos::posix::waiting;
+namespace thread_table = qos::pthread::thread_table;
 
 // Threads
 
@@ -233,7 +235,7 @@ int pthread_create(pthread_t *thread, const pthread_attr_t *attributes, void *(*
 	record->stack_top = stack_top;
 	record->thread_pointer = block.thread_pointer;
 	record->is_detached = chosen.detach_state == PTHREAD_CREATE_DETACHED ? 1 : 0;
-	if (!records::add(*record)) {
+	if (!thread_table::add(*record)) {
 		(void)::threads::release_stack(stack_top);
 		free(record);
 		return EAGAIN;
@@ -256,7 +258,7 @@ int pthread_join(const pthread_t thread, void **result)
 	if (thread == pthread_self()) {
 		return EDEADLK;
 	}
-	if (!records::is_known(thread) || thread == detail::handle_of(records::main_thread())) {
+	if (!thread_table::is_known(thread) || thread == detail::handle_of(records::main_thread())) {
 		return ESRCH;
 	}
 	auto &record = detail::record_of(thread);
@@ -281,7 +283,7 @@ int pthread_join(const pthread_t thread, void **result)
 
 int pthread_detach(const pthread_t thread)
 {
-	if (!records::is_known(thread)) {
+	if (!thread_table::is_known(thread)) {
 		return ESRCH;
 	}
 	auto &record = detail::record_of(thread);
@@ -320,12 +322,12 @@ void pthread_exit(void *result)
 	detail::run_key_destructors(self);
 	if (&self == &records::main_thread()) {
 		struct Left {
-			records::Record *records[records::MAX_RECORDS];
+			records::Record *records[thread_table::MAX_THREADS];
 			std::uint32_t count;
 		} left{};
 		for (;;) {
 			left.count = 0;
-			records::for_each([](records::Record &record, void *argument) {
+			thread_table::for_each([](records::Record &record, void *argument) {
 				auto &list = *static_cast<Left *>(argument);
 				list.records[list.count++] = &record;
 			}, &left);
@@ -701,7 +703,7 @@ int pthread_key_create(pthread_key_t *key, void (*destructor)(void *))
 		detail::keys[i] = {true, destructor};
 		// a key used before (and deleted) starts out empty in every thread
 		records::main_thread().values[i] = nullptr;
-		records::for_each([](records::Record &record, void *argument) {
+		thread_table::for_each([](records::Record &record, void *argument) {
 			record.values[*static_cast<pthread_key_t *>(argument)] = nullptr;
 		}, &i);
 		*key = i;
@@ -771,7 +773,7 @@ int pthread_barrier_wait(pthread_barrier_t *barrier)
 
 int pthread_getschedparam(const pthread_t thread, int *__restrict policy, struct sched_param *__restrict parameters)
 {
-	if (!records::is_known(thread)) {
+	if (!thread_table::is_known(thread)) {
 		return ESRCH;
 	}
 	*policy = SCHED_OTHER;
@@ -781,7 +783,7 @@ int pthread_getschedparam(const pthread_t thread, int *__restrict policy, struct
 
 int pthread_setschedparam(const pthread_t thread, const int policy, const struct sched_param *parameters)
 {
-	if (!records::is_known(thread)) {
+	if (!thread_table::is_known(thread)) {
 		return ESRCH;
 	}
 	return policy == SCHED_OTHER && parameters->sched_priority == 0 ? 0 : EPERM;
@@ -789,7 +791,7 @@ int pthread_setschedparam(const pthread_t thread, const int policy, const struct
 
 int pthread_setname_np(const pthread_t thread, const char *name)
 {
-	if (!records::is_known(thread)) {
+	if (!thread_table::is_known(thread)) {
 		return ESRCH;
 	}
 	auto &record = detail::record_of(thread);
@@ -803,7 +805,7 @@ int pthread_setname_np(const pthread_t thread, const char *name)
 
 int pthread_getname_np(const pthread_t thread, char *name, const size_t size)
 {
-	if (!records::is_known(thread)) {
+	if (!thread_table::is_known(thread)) {
 		return ESRCH;
 	}
 	const auto &record = detail::record_of(thread);

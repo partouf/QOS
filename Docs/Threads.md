@@ -101,15 +101,16 @@ Through the code, with diagrams: `ThreadsWalkthrough.md`.
   specs turn it into `-lpthread`) or CMake's `find_package(Threads)` and
   `Threads::Threads` (the toolchain file tells FindThreads where
   `pthread_create` is, since its link checks can't link). What the C
-  library needs in every program stays in libposix: the thread table
-  (`thread_records.cpp`), waiting and the lock on a word (`waiting.cpp`),
+  library needs in every program stays in libposix: each thread's record
+  and which one runs (`thread_records.cpp`), waiting and the lock on a word (`waiting.cpp`),
   picolibc's locks and `errno` (`libc_locks.cpp`). Ports that call
   pthread functions need it too (`sshd`: libssh's mutexes).
   `pthread_create` takes the stack from the kernel (`threads::allocate_stack`,
   256KB by default, at most `threads::MAX_STACK`, 4MB less a page;
   given back with `release_stack` when the thread is joined or reaped)
   and mallocs a record, puts the thread's block of thread-local storage
-  at the top of its stack (below), the record into a table of 64 (for
+  at the top of its stack (below), the record into libpthread's table of
+  64 (`thread_table.cpp`: for
   join and the reaper) and calls `threads::start`
   (placement from `pthread_attr_setplacement_np`, default `HEAVY`,
   `RARELY`, `START_ANYWAY`). The thread's first act is to point `GS` at
