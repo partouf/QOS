@@ -1,0 +1,232 @@
+# 64-bit: setting up long mode
+
+Draft plan, nothing built.
+
+**Decided** (2026-12-18, the user): QKernel and every module become 64-bit code. A
+kernel that stays 32-bit code and only switches the CPU into long mode (as Mac OS X
+10.5/10.6 did) was set aside: in long mode every interrupt gate must lead to 64-bit
+code anyway, 32-bit code can't reach memory above 4GB, and 64-bit programs would
+have to live below 4GB.
+
+The core of this document is what the processor needs to run 64-bit code: the
+checks, the control registers and MSRs, the page tables, the descriptors, and what
+64-bit mode then gives (registers, opcodes, memory) and takes away. Then what that
+means for QOS's own setup code, the steps, and the choices still open.
+
+## The modes
+
+Long mode (Intel: IA-32e mode) is on when `EFER.LMA` = 1. The CPU sets `LMA` itself
+when paging is switched on (`CR0.PG`) with `EFER.LME` = 1 and `CR4.PAE` = 1. Within
+long mode, **the code segment decides** what runs:
+
+| `CS` descriptor | Mode | Registers | Addresses |
+|---|---|---|---|
+| `L` = 1, `D` = 0 | 64-bit mode | `RAX`..`R15`, `RIP`, `XMM0`..`XMM15` | 64-bit (48 used, canonical) |
+| `L` = 0, `D` = 1 | compatibility mode | the 32-bit ones, as in protected mode | 32-bit, the low 4GB |
+
+So 64-bit registers and opcodes exist only in a code segment with `L` = 1, and that
+segment works only once `LMA` = 1. A 32-bit program keeps running unchanged in a
+compatibility-mode segment; the kernel and the interrupt handlers must be 64-bit
+(below).
+
+## Step by step: from protected mode into 64-bit mode
+
+Interrupts off throughout (`CLI`; NMIs can't be stopped, they need a valid IDT
+quickly). The code doing the switch must be identity-mapped: it runs at the same
+address before and after paging goes on.
+
+1. **Check the CPU**: `CPUID` `0x80000000` must give at least `0x80000001`; leaf
+   `0x80000001` `EDX` bit 29 (`LM`, `cpuid::EXT_EDX_LM`, already defined) and leaf 1
+   `EDX` bit 6 (`PAE`). Bit 20 (`NX`) as now. Leaf `0x80000008`: `EAX[7:0]` the
+   physical address bits (`MAXPHYADDR`), `EAX[15:8]` the linear ones (48).
+   Without `LM`: stop with a line on the screen (or boot a 32-bit kernel, a choice).
+2. **Page tables, four levels** (each a 4KB page of 512 8-byte entries):
+   `CR3` -> **PML4** -> **PDPT** -> page directory -> page table.
+   - linear address = | sign (16) | PML4 (9) | PDPT (9) | directory (9) | table (9) | offset (12) |
+   - every level's entry: `PRESENT` (bit 0), `WRITABLE` (1), `USER` (2), the frame
+     from bit 12 up to `MAXPHYADDR`, `NO_EXECUTE` (63, only with `EFER.NXE`). The
+     CPU combines the levels: a page is writable or user only if every level above
+     it says so too. (In legacy PAE the four PDPT entries may have only `PRESENT`
+     and the caching bits; long mode needs `WRITABLE`/`USER` there.)
+   - `PS` (bit 7) in a directory entry maps 2MB at once, in a PDPT entry 1GB (if
+     `CPUID 0x80000001 EDX` bit 26): handy for the first identity mapping.
+   - at first: identity-map the low memory the switch runs in (QOS: the first 4MB,
+     QKernel at 1MB), and whatever the kernel touches next.
+3. **`CR4.PAE`** = 1 (bit 5). `CR4.PGE` (7) optional, as now.
+4. **`CR3`** = the PML4's physical address. Written from 32-bit code it is 32 bits:
+   the first PML4 must lie below 4GB (later ones too, while a 32-bit `MOV CR3` exists).
+5. **`EFER`** (MSR `0xC0000080`): `LME` (bit 8) = 1, `NXE` (11) as now. `SCE` (0,
+   `SYSCALL`) stays 0: QOS enters through `INT`.
+6. **`CR0.PG`** = 1 (with `PE` and `WP`, as now). The CPU sets `EFER.LMA`: long mode,
+   still in compatibility mode because `CS` is the old 32-bit segment.
+7. **A GDT with a 64-bit code segment**: `L` (bit 53 of the descriptor) = 1, `D`
+   (54) = 0, `P`, `S` = 1, code type, DPL 0. Base and limit are ignored in 64-bit
+   mode.
+8. **Far jump** to that segment (`JMP 0x08:entry64`, or `PUSH`/`RETF`): now in 64-bit
+   mode. From here the code is `BITS 64`.
+9. **Data segments**: `DS`, `ES`, `SS` have no base or limit in 64-bit mode; load them
+   with a flat data selector, or 0 (a null `SS` is allowed at CPL 0, and the CPU
+   loads a null `SS` itself on an interrupt that changes privilege). Then a 64-bit
+   `RSP`, 16-byte aligned.
+10. **`LGDT` and `LIDT` again** with 10-byte pseudo-descriptors (16-bit limit, 64-bit
+    base), once the GDT and IDT are where the 64-bit kernel keeps them.
+11. **The IDT, 16 bytes per gate**: offset in three parts (16 + 16 + 32 bits), the
+    target selector must be a 64-bit code segment, an `IST` field (bits 32..34: 0 =
+    the normal stack, 1..7 = a stack from the TSS). On every interrupt the CPU pushes
+    `SS`, `RSP`, `RFLAGS`, `CS`, `RIP` (+ error code), always, also from ring 0, after
+    aligning `RSP` to 16. The handler returns with `IRETQ` (`REX.W` + `IRET`).
+12. **The TSS in its 64-bit format**: `RSP0`..`RSP2` (no `SS0`), `IST1`..`IST7`, the I/O
+    map base (= its size: no bitmap, as now); its GDT descriptor is 16 bytes (type 9,
+    the base's upper 32 bits in the second half). `LTR` as now. No hardware task
+    switching exists in long mode (QOS uses none).
+
+From real mode (an AP after `SIPI`) the same order works with `PE` and `PG` set in
+one `MOV CR0`, or through protected mode first as `ap_start.asm` does now.
+
+## What 64-bit mode gives
+
+- **Registers**: `RAX`, `RBX`, `RCX`, `RDX`, `RSI`, `RDI`, `RBP`, `RSP`, `R8`..`R15`, 64
+  bits; their low bytes `SIL`, `DIL`, `SPL`, `BPL`, `R8B`..; `RIP`. `XMM8`..`XMM15`
+  (SSE2 is always there in long mode).
+- **Opcodes**: the `REX` prefix (`0x40`..`0x4F`): `W` for 64-bit operands, `R`/`X`/`B`
+  for the upper registers. The default operand size stays 32 bits; **a 32-bit write
+  zeroes the upper half** of the register, an 8/16-bit write doesn't. `MOVSXD`.
+  `RIP`-relative addressing (`[rel x]`): position-independent code without a GOT
+  base register. `PUSH`/`POP` and near calls move 8 bytes. `MOV` with a 64-bit
+  immediate (`MOVABS`). `CMPXCHG16B` (if `CPUID 1 ECX` bit 13). `SWAPGS`,
+  `SYSCALL`/`SYSRET` (not used here).
+- **Memory**: 48-bit linear addresses, **canonical** (bits 63..47 all equal: the low
+  half `0`..`0x00007FFF'FFFFFFFF`, the high half `0xFFFF8000'00000000`..); a
+  non-canonical address raises `#GP` (`#SS` through `RSP`), not `#PF`. Physical up
+  to `MAXPHYADDR` (52 at most). Segmentation is gone except `FS`/`GS` bases.
+- **`FS`/`GS` bases** as MSRs: `FS_BASE` `0xC0000100`, `GS_BASE` `0xC0000101`,
+  `KERNEL_GS_BASE` `0xC0000102` (what `SWAPGS` swaps with). Loading a selector into
+  `FS`/`GS` in 64-bit mode sets only the low 32 bits of the base from the descriptor.
+  `RDFSBASE`/`WRFSBASE` only with `CR4.FSGSBASE` (bit 16) and the CPU feature; the
+  E-350 doesn't have them: `WRMSR`.
+
+## What 64-bit mode takes away
+
+- **Opcodes**: `PUSHA`/`POPA`, `PUSH`/`POP` of `CS`, `DS`, `ES`, `SS`, `LDS`/`LES`,
+  `BOUND`, `INTO`, `AAA`/`AAS`/`AAM`/`AAD`/`DAA`/`DAS`, `SALC`, the one-byte `INC`/`DEC`
+  (`0x40`..`0x4F` are `REX` now), `ARPL` (`0x63` is `MOVSXD`), far `JMP`/`CALL` with
+  an immediate `ptr16:32`, `JCXZ` with 16-bit addresses. All still work in
+  compatibility mode.
+- **Segmentation**: limits and bases of `CS`, `DS`, `ES`, `SS` are ignored: the
+  expand-down stack segment `0x10` checks nothing any more (its overflow check below
+  `0x90000` would need a guard page). Call gates are 16 bytes and task gates are gone.
+- **v8086 mode** (QOS uses none; `Docs/Graphics.md` lists it as an option for setting
+  a video mode: in long mode that option is gone).
+
+### Where QOS used them
+
+Every hand-written use of an instruction that 64-bit mode removes (or that has no
+32-bit operand form there: `PUSHFD`/`POPFD`, `IRETD`, `PUSH r32`) was checked:
+
+- **Stays 32- or 16-bit code, unchanged**: the boot sector (`boot.asm`,
+  `boot_legacy.asm`), stage 1 (`corefile.asm` with `A20.inc`, `mem.inc`, `drive.inc`,
+  `coregdt.inc`), stage 2 (`corestg2.asm`, `bios.inc`), the real-mode far jump in
+  `ap_start.asm`, QKernel's 32-bit entry in `qkernel.asm`.
+- **Width-neutral now**: the four places that read EFLAGS (`qos/interrupts.h`,
+  `apic.cpp`, `cpu.cpp`, `forwarded_calls.cpp`): `pushf; pop` into a `std::uintptr_t`,
+  which the assembler makes `PUSHFD` in 32-bit code and `PUSHFQ` in 64-bit code.
+- **A 64-bit branch** next to the 32-bit code, chosen by what the code is assembled
+  as (NASM `%if __?BITS?__ == 64`, C++ `#if defined(__x86_64__)`): `syscall.inc`,
+  `irq.inc`, `usermode.inc`, `tasks::detail::switch_stack`,
+  `stacks::call_on_stack`. The 64-bit branches save `RAX`..`R15` instead of `PUSHAD`,
+  leave `DS`/`ES` alone, return with `IRETQ`, take System V arguments, keep `RSP`
+  16-byte aligned at each call, and describe their frames in their comments. They
+  assemble (`nasm -f elf64`, `g++ -m64`) but have never run.
+- **What must follow them**, not yet done (C++ that only a 64-bit build finds):
+  `qos::syscall::Frame` (the 64-bit stub's layout), the first frame of a new task
+  in `tasks.cpp` (`R15`..`R12`, `RBX`, `RBP`, `RFLAGS`; its words are already
+  `std::uintptr_t`, as are the saved stack pointers `Task::esp`, `return_esp`,
+  `scheduler_esp`, `cpu::Cpu::return_esp`), and `idt.inc`'s
+  exception stubs, shared with stage 2, which use 32-bit registers (`MOV EAX, ESP`)
+  that assemble in 64-bit mode but truncate.
+
+## The FPU and SSE
+
+- `CR0.MP`, `NE`, `CR4.OSFXSR`, `OSXMMEXCPT`: as now (`fpu.cpp`).
+- `FXSAVE`/`FXRSTOR` from 64-bit code save `XMM0`..`XMM7` and a 32-bit instruction
+  pointer; `FXSAVE64`/`FXRSTOR64` (`REX.W`) all 16 XMM registers and the 64-bit
+  pointers. A 64-bit program's state needs the `64` forms.
+- AVX would need `CR4.OSXSAVE` and `XCR0`, and `XSAVE`: not on the E-350, not needed.
+- The 64-bit System V ABI assumes SSE for `float` and `double` and for copying
+  structs, and a 128-byte **red zone** below `RSP`: ring 0 code needs
+  `-mgeneral-regs-only` (QOS's no-SSE rule) and `-mno-red-zone` (an interrupt in ring
+  0 pushes onto the same stack, into the red zone).
+
+## The rest of the machine
+
+Unchanged: the local APIC and I/O APIC (memory-mapped), HPET, the PIT, the PIC, port
+I/O, PCI configuration, `CPUID`, `RDTSC`, `RDMSR`/`WRMSR`, `LSL` (`processor_number`
+reads the limit of selector `0x40`: still works), MTRRs and PAT. `INT 0x80`/`0x81`
+gates keep DPL 3.
+
+## What this means for QOS's setup code
+
+| Now | In long mode |
+|---|---|
+| Stage 2 jumps to QKernel in protected mode, `EAX` = `BootInfo` | QKernel's entry (`qkernel.asm`) starts `BITS 32`, builds the first tables, steps 1..9, then `kernel_main` in 64-bit mode; or stage 2 does it (11 sectors at most) |
+| `paging::init` turns paging on from C++ (`paging.cpp`, inline asm: `CR4`, `CR3`, `CR0`) | paging is on before any C++ runs: `init` builds the kernel's real tables and only loads `CR3` |
+| `ap_start.asm`: real -> protected, `CR4` and `EFER` from the parameter block, `CR3`, `CR0.PG`, `CALL [entry]` | the block's `EFER` gets `LME`; after `CR0.PG` a far jump to a 64-bit segment, `BITS 64`, 64-bit `RSP`, `CALL` |
+| PAE: `CR3` -> a 32-byte PDPT of 4 entries; directories seen as one flat array; recursive mapping in the top 8MB | a PML4 per space, the PDPT a page of its own; recursive mapping through one PML4 slot (all four levels reachable); `paging::Entry` keeps its format |
+| `QOS_PAE=0` classic paging | impossible in long mode |
+| GDT (`gdt.h`): 32-bit code and data, expand-down stack `0x10`, TSS `0x30`, thread base `0x38`, processor `0x40` | plus a 64-bit kernel code segment and a 64-bit user code segment; the TSS descriptor two slots; the 32-bit user segments stay for 32-bit programs |
+| TSS: `SS0:ESP0` per processor and per task on a shared core | `RSP0`; `IST1` for `#DF` and NMI (a known stack) |
+| IDT: 8-byte gates; stubs in `idt.inc`, `irq.inc`, `syscall.inc`, `usermode.inc` (`IRETD`) | 16-byte gates; stubs `BITS 64`, save `RAX`..`R15`, `IRETQ`; the exception line prints `RIP` |
+| Entering ring 3: `IRETD` with `0x1B`, `0x2B` | `IRETQ` with the 32-bit user code segment (a 32-bit program, compatibility mode) or the 64-bit one |
+| Thread base: GDT entry `0x38`, loaded into `GS` | 32-bit programs: the same; 64-bit programs: `FS_BASE` by `WRMSR` on each switch |
+| `fpu`: `FXSAVE`/`FXRSTOR` | the `64` forms for 64-bit programs |
+| `CR0.WP`, `EFER.NXE`, `CR4.OSFXSR`/`OSXMMEXCPT`, `CR4.PCE` (`perf`) | the same |
+
+The code side (compiling QKernel and modules for x86-64: `-m64 -mno-red-zone
+-mgeneral-regs-only`, ELF64 modules with `R_X86_64_*` relocations, the export ABI's
+32-bit words, `QOS_C_CALL`, the ABI structs with pointers in them such as
+`qos/abi/run.h`) follows from the decision and is listed in the steps below.
+
+## Steps
+
+Each step boots and runs the existing programs and tests.
+
+1. **The switch alone**: QKernel's entry checks `LM`, builds an identity-mapped PML4
+   for the low 4MB, enters long mode, prints a line from 64-bit code, halts. A small
+   64-bit `kernel_main` that only does that. Proves steps 1..9 on QEMU, Bochs and the
+   E-350.
+2. **Descriptors**: the 64-bit GDT, TSS (`RSP0`, `IST1`), IDT with 64-bit stubs; an
+   exception in the kernel prints its line with `RIP` and the registers.
+3. **The kernel compiled for x86-64** (flags, `QOS_C_CALL`, atomic64, the asm sites)
+   up to the frames, the heap and four-level paging: the kernel's own memory.
+4. **Modules**: ELF64 loading, the export ABI for 32-bit callers; every module
+   loads and `init`s.
+5. **APs** into 64-bit mode (`ap_start.asm`), `tasks`, `threads`.
+6. **32-bit programs** in compatibility mode: system calls, module calls, exceptions
+   ending a program, the FPU, shared libraries, the thread base. Then the test disk
+   and the E-350.
+7. **64-bit programs**: a 64-bit user code segment, `FS_BASE`, `FXSAVE64`, the ELF64
+   loader for programs, `x86_64-qos-g++` with picolibc, `libqosrt`, `libposix`; first
+   `data/test/hello64`, then `frametest` with more than 4GB of its own.
+
+Tests on each step: `./run.sh --headless` with `SMP=2` and 6 cores, `-m 6144`, under
+KVM (descriptors), Bochs once for the switch (it names what it refuses).
+
+## Open choices
+
+- **Who switches**: QKernel's own 32-bit entry, or stage 2.
+- **Without `LM`**: halt with a line, or keep a 32-bit kernel to fall back on (and
+  every kernel change in both; `QOS_PAE=0` lives only there).
+- **32-bit programs**: keep them in compatibility mode (ports, `bin/linux`, Zig
+  unchanged), or 64-bit programs only once they work.
+- **Memory layout**: the kernel at 1MB and `0xE0000000` as now (32-bit programs see
+  the same space; 64-bit programs have that hole), or a higher half
+  (`0xFFFFFFFF'80000000`, `-mcmodel=kernel`: 32-bit programs could get the full 4GB,
+  64-bit ones the whole lower half).
+- **The recursive mapping**: one PML4 slot, or none (the kernel maps the frames it
+  needs, or all physical memory in the high half, as Linux does).
+- **`IST`**: stacks of their own for `#DF`, NMI and `#MC`, or none (as now: a fault on
+  a bad kernel stack then becomes a triple fault).
+- **System call registers for 64-bit programs**: the 32-bit ones widened (`RAX`,
+  `RBX`, `RCX`, `RDX`), or the System V argument registers (`RDI`, `RSI`, `RDX`, ...).
+- **Export names** with `std::size_t` (mangled `j` on i686, `m` on x86-64), and the
+  export ABI's word (32-bit for 32-bit callers, 64-bit for 64-bit ones).

@@ -110,6 +110,19 @@ QOS_CALL void free(const Stack &stack)
 QOS_CALL void call_on_stack(const std::uintptr_t top, void (*function)())
 {
 	// Keep the old ESP on the new stack, call, then take it back
+#if defined(__x86_64__)
+	// twice: RSP 16-byte aligned at the call, as the System V ABI wants
+	asm volatile(
+		"mov rcx, rsp\n\t"
+		"mov rsp, %0\n\t"
+		"push rcx\n\t"
+		"push rcx\n\t"
+		"call %1\n\t"
+		"pop rsp"
+		:
+		: "r"(top), "r"(function)
+		: "rax", "rcx", "rdx", "rsi", "rdi", "r8", "r9", "r10", "r11", "memory", "cc");
+#else
 	asm volatile(
 		"mov ecx, esp\n\t"
 		"mov esp, %0\n\t"
@@ -119,6 +132,7 @@ QOS_CALL void call_on_stack(const std::uintptr_t top, void (*function)())
 		:
 		: "r"(top), "r"(function)
 		: "eax", "ecx", "edx", "memory", "cc");
+#endif
 }
 
 } // namespace qos::stacks

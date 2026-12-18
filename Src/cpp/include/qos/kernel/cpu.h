@@ -76,7 +76,7 @@ struct Cpu {
 	gdt::Table gdt;
 
 	// qos::usermode's
-	std::uint32_t return_esp;	// where EXIT returns to (the kernel's ESP inside enter_user), 0 when no program runs here
+	std::uintptr_t return_esp;	// where EXIT returns to (the kernel's ESP inside enter_user), 0 when no program runs here
 	stacks::Stack kernel_stack;	// for system calls from ring 3
 	std::uint32_t thread_base;	// the running thread's (SET_THREAD_BASE), as in gdt's THREAD_DATA
 

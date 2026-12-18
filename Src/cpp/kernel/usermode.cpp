@@ -10,8 +10,8 @@
 #include <cstdint>
 
 extern "C" {
-QOS_CALL std::uint32_t enter_user(std::uintptr_t entry, std::uintptr_t user_stack, std::uint32_t *return_esp);
-[[noreturn]] QOS_CALL void exit_to_kernel(std::uint32_t code, std::uint32_t return_esp);
+QOS_CALL std::uint32_t enter_user(std::uintptr_t entry, std::uintptr_t user_stack, std::uintptr_t *return_esp);
+[[noreturn]] QOS_CALL void exit_to_kernel(std::uint32_t code, std::uintptr_t return_esp);
 }
 
 // Internal to this file
@@ -55,7 +55,7 @@ QOS_CALL std::uint32_t run(const paging::Space space, const std::uintptr_t entry
 	return code;
 }
 
-QOS_CALL std::uint32_t swap_return(const std::uint32_t new_return_esp)
+QOS_CALL std::uintptr_t swap_return(const std::uintptr_t new_return_esp)
 {
 	auto &slot = cpu::here().return_esp;
 	const auto old = slot;

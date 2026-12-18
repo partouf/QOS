@@ -159,8 +159,8 @@ QOS_CALL std::uint32_t call(const Work work, void *const argument)
 QOS_CALL void serve_until(bool (*const is_done)(void *argument), void *const argument)
 {
 	constexpr std::uint32_t EFLAGS_IF = 1u << 9;
-	std::uint32_t flags;
-	asm volatile("pushfd; pop %0" : "=r"(flags));
+	std::uintptr_t flags;
+	asm volatile("pushf; pop %0" : "=r"(flags));
 	bool is_output_left = false;
 	auto last_call = clock::monotonic() - detail::SERVER_LOOKS;
 	for (;;) {

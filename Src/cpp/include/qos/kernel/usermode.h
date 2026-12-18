@@ -32,7 +32,7 @@ QOS_CALL bool prepare(std::uint32_t cpu);
 
 // Where EXIT returns to on this processor, replaced by return_esp (for
 // qos::tasks, switching programs on a shared core); the one before
-QOS_CALL std::uint32_t swap_return(std::uint32_t return_esp);
+QOS_CALL std::uintptr_t swap_return(std::uintptr_t return_esp);
 
 // The running thread's GS and the base behind gdt::THREAD_DATA
 // (SET_THREAD_BASE). QKernel itself uses neither, so they stay as they are

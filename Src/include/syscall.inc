@@ -16,6 +16,13 @@
 ; and return with IRET. The handler's changes to the frame (EAX: the
 ; return value) end up in the caller's registers. qos::symbols::init
 ; (Src/cpp/kernel/symbols.cpp) installs vector 0x81.
+;
+; Assembled as 64-bit code (long mode, Docs/LongMode.md) PUSHAD, PUSH DS/ES
+; and IRETD don't exist: the stub saves RAX..R15 itself, leaves DS and ES
+; alone (64-bit code ignores them, a 32-bit program keeps its own) and
+; returns with IRETQ. Its frame, from RSP up: R15 .. R8, RDI, RSI, RBP,
+; RBX, RDX, RCX, RAX, then the CPU's RIP, CS, RFLAGS, RSP, SS (15 + 5
+; quadwords: RSP stays 16-byte aligned for the call).
 ;---------------------------------
 
 GLOBAL SYSCALL_ENTRY
@@ -27,6 +34,44 @@ EXTERN module_call_handler
 
 ; SYSCALL_STUB handler: the common entry code, calling handler
 %macro SYSCALL_STUB 1
+%if __?BITS?__ == 64
+	PUSH RAX
+	PUSH RCX
+	PUSH RDX
+	PUSH RBX
+	PUSH RBP
+	PUSH RSI
+	PUSH RDI
+	PUSH R8
+	PUSH R9
+	PUSH R10
+	PUSH R11
+	PUSH R12
+	PUSH R13
+	PUSH R14
+	PUSH R15
+
+	CLD				; a program's DF: the kernel's string instructions go up
+	MOV RDI, RSP			; qos::syscall::Frame *
+	CALL %1
+
+	POP R15
+	POP R14
+	POP R13
+	POP R12
+	POP R11
+	POP R10
+	POP R9
+	POP R8
+	POP RDI
+	POP RSI
+	POP RBP
+	POP RBX
+	POP RDX
+	POP RCX
+	POP RAX
+	IRETQ
+%else
 	PUSHAD				; EAX, ECX, EDX, EBX, ESP, EBP, ESI, EDI
 	PUSH DS
 	PUSH ES
@@ -43,6 +88,7 @@ EXTERN module_call_handler
 	POP DS
 	POPAD
 	IRETD
+%endif
 %endmacro
 
 SYSCALL_ENTRY:

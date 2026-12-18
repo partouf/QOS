@@ -38,9 +38,9 @@ struct Task {
 	void *argument;
 	stacks::Stack base;	// where function runs
 	stacks::Stack kernel;	// system calls from ring 3 (TSS esp0)
-	std::uint32_t esp;	// saved by switch_stack
+	std::uintptr_t esp;	// saved by switch_stack
 	std::uint32_t cr3;
-	std::uint32_t return_esp;	// usermode's (0: not in ring 3)
+	std::uintptr_t return_esp;	// usermode's (0: not in ring 3)
 	program::Program *program;	// program::current while it runs
 	usermode::ThreadData thread_data;	// its GS
 	threads::Thread *thread;	// threads::current_id's while it runs (nullptr: a program's first thread)
@@ -59,17 +59,38 @@ struct qos::tasks::SharedCore {
 	Task tasks[MAX_TASKS];
 	std::uint32_t current;	// index of the running task, NONE in the scheduler (only on the core)
 	std::uint32_t last;	// the one that ran last (round robin)
-	std::uint32_t scheduler_esp;
+	std::uintptr_t scheduler_esp;
 };
 
 namespace qos::tasks::detail {
 
 // Saves EFLAGS and the callee-saved registers on this stack and ESP in
 // *save, then continues on the stack next (pushed the same way, or a new
-// task's first frame): returns there. Interrupts off. (regparm: save in
-// EAX, next in EDX.)
-[[gnu::naked]] QOS_CALL void switch_stack(std::uint32_t *, std::uint32_t)
+// task's first frame): returns there. Interrupts off. (32-bit, regparm:
+// save in EAX, next in EDX; 64-bit, System V: RDI, RSI, and the frame
+// R15 R14 R13 R12 RBX RBP RFLAGS for the first frame add() builds.)
+[[gnu::naked]] QOS_CALL void switch_stack(std::uintptr_t *, std::uintptr_t)
 {
+#if defined(__x86_64__)
+	asm volatile(
+		"pushfq\n\t"
+		"push rbp\n\t"
+		"push rbx\n\t"
+		"push r12\n\t"
+		"push r13\n\t"
+		"push r14\n\t"
+		"push r15\n\t"
+		"mov [rdi], rsp\n\t"
+		"mov rsp, rsi\n\t"
+		"pop r15\n\t"
+		"pop r14\n\t"
+		"pop r13\n\t"
+		"pop r12\n\t"
+		"pop rbx\n\t"
+		"pop rbp\n\t"
+		"popfq\n\t"
+		"ret");
+#else
 	asm volatile(
 		"pushfd\n\t"
 		"push ebp\n\t"
@@ -84,6 +105,7 @@ namespace qos::tasks::detail {
 		"pop ebp\n\t"
 		"popfd\n\t"
 		"ret");
+#endif
 }
 
 std::uint32_t read_cr3()
@@ -284,13 +306,13 @@ QOS_CALL bool add(cpu::Cpu &target, const cpu::WorkFunction function, void *argu
 	}
 	// its first frame, as switch_stack pops it: EDI ESI EBX EBP EFLAGS, then
 	// task_start as the return address (and a return address for it, never used)
-	auto *frame = reinterpret_cast<std::uint32_t *>(base.top) - 7;
+	auto *frame = reinterpret_cast<std::uintptr_t *>(base.top) - 7;
 	frame[0] = 0;
 	frame[1] = 0;
 	frame[2] = 0;
 	frame[3] = 0;
 	frame[4] = FIRST_EFLAGS;
-	frame[5] = reinterpret_cast<std::uint32_t>(&task_start);
+	frame[5] = reinterpret_cast<std::uintptr_t>(&task_start);
 	frame[6] = 0;
 	{
 		const SpinLock::Hold hold{target.wait_lock};
@@ -298,7 +320,7 @@ QOS_CALL bool add(cpu::Cpu &target, const cpu::WorkFunction function, void *argu
 		task->argument = argument;
 		task->base = base;
 		task->kernel = kernel;
-		task->esp = reinterpret_cast<std::uint32_t>(frame);
+		task->esp = reinterpret_cast<std::uintptr_t>(frame);
 		task->cr3 = read_cr3();	// the kernel's address space (the BSP's now)
 		task->return_esp = 0;
 		task->program = nullptr;

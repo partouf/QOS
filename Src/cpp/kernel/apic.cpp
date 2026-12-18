@@ -185,8 +185,8 @@ QOS_CALL void nap(const std::uint32_t microseconds)
 		asm volatile("pause");
 		return;
 	}
-	std::uint32_t flags;
-	asm volatile("pushfd; pop %0" : "=r"(flags));
+	std::uintptr_t flags;
+	asm volatile("pushf; pop %0" : "=r"(flags));
 	asm volatile("cli" : : : "memory");
 	lapic_write(LAPIC_TIMER_DIVIDE, TIMER_DIVIDE_BY_16);
 	lapic_write(LAPIC_LVT_TIMER, WAKE_VECTOR);	// one-shot, unmasked

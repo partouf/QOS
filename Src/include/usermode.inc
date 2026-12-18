@@ -22,6 +22,12 @@
 ;     Switches back to the stack enter_user saved and returns from
 ;     enter_user with EAX = code and the kernel's EFLAGS again. Called on the kernel stack of the
 ;     system call (SS is the kernel stack segment there already).
+;
+; Assembled as 64-bit code (long mode, Docs/LongMode.md) PUSHFD, POPFD and
+; IRETD don't exist: PUSHFQ, POPFQ, IRETQ; the arguments come in RDI, RSI,
+; RDX (System V), the callee-saved registers are RBX, RBP, R12..R15, and
+; *return_esp holds a 64-bit RSP. The program is entered through the
+; 32-bit user code segment (compatibility mode: a 32-bit program).
 ;---------------------------------
 
 GLOBAL enter_user
@@ -32,6 +38,41 @@ GLOBAL exit_to_kernel
 %define USERMODE_EFLAGS		0x00000202	; bit 1 is always 1; IF = 1: interrupts (timer, keyboard) while a program runs
 
 enter_user:
+%if __?BITS?__ == 64
+	PUSHFQ
+	CLI				; nothing between here and ring 3
+	PUSH RBP
+	PUSH RBX
+	PUSH R12
+	PUSH R13
+	PUSH R14
+	PUSH R15
+	MOV [RDX], RSP			; exit_to_kernel comes back here
+
+	MOV CX, USERMODE_USER_DATA
+	MOV DS, CX
+	MOV ES, CX
+	MOV FS, CX
+
+	PUSH QWORD USERMODE_USER_DATA	; SS
+	PUSH RSI			; RSP
+	PUSH QWORD USERMODE_EFLAGS	; RFLAGS
+	PUSH QWORD USERMODE_USER_CODE	; CS
+	PUSH RDI			; RIP
+	IRETQ				; CS has RPL 3: to ring 3, with SS:RSP from the frame
+
+exit_to_kernel:
+	MOV RSP, RSI
+	POP R15
+	POP R14
+	POP R13
+	POP R12
+	POP RBX
+	POP RBP
+	POPFQ				; the kernel's interrupt flag again
+	MOV EAX, EDI			; the code
+	RET				; out of enter_user
+%else
 	PUSHFD
 	CLI				; nothing between here and ring 3
 	PUSH EBP
@@ -60,6 +101,7 @@ exit_to_kernel:
 	POP EBP
 	POPFD				; the kernel's interrupt flag again
 	RET				; out of enter_user, EAX = code
+%endif
 ;---------------------------------
 
 

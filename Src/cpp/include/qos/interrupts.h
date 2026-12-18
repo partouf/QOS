@@ -16,7 +16,7 @@ namespace qos::interrupts {
 
 class Off {
 public:
-	Off() { asm volatile("pushfd; pop %0; cli" : "=r"(flags_) : : "memory"); }
+	Off() { asm volatile("pushf; pop %0; cli" : "=r"(flags_) : : "memory"); }
 	~Off()
 	{
 		if ((flags_ & IF) != 0) {
@@ -28,7 +28,7 @@ public:
 
 private:
 	static constexpr std::uint32_t IF = 1u << 9;
-	std::uint32_t flags_;
+	std::uintptr_t flags_;	// pushf pushes 4 bytes in 32-bit code, 8 in 64-bit
 };
 
 } // namespace qos::interrupts

@@ -207,8 +207,8 @@ QOS_CALL void serve(Cpu &self)
 
 QOS_CALL std::uint32_t run_on_all(const WorkFunction function, void *argument)
 {
-	std::uint32_t flags;
-	asm volatile("pushfd; pop %0" : "=r"(flags));
+	std::uintptr_t flags;
+	asm volatile("pushf; pop %0" : "=r"(flags));
 	// the lock taken with interrupts off, but waited for with them on: a
 	// caller waiting with them off couldn't take the other caller's IPI
 	for (;;) {
