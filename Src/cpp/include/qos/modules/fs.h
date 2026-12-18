@@ -28,9 +28,11 @@ namespace fs {
 enum class Type : std::uint32_t {
 	REGULAR = 1,	// a file
 	DIRECTORY = 2,
-	LINK = 3,	// a name for another path (fs::target); only in layers:
-			// the disk's file systems have none. fs doesn't follow
-			// links (libposix does: open, stat)
+	LINK = 3,	// a name for another path (fs::target): in layers
+			// (proc/self/exe), and those of LINKS_FILE (below). fs
+			// follows the latter on a path (etc/ssl/x), not the
+			// layers' ones; the last link of a path libposix follows
+			// (open, stat)
 	DEVICE = 4,	// not stored: reading and writing do what it is (/dev/
 			// null, zero, urandom); offsets don't matter; size 0,
 			// fs::size gives NO_SIZE. Only in layers
@@ -353,7 +355,20 @@ struct RemovableDisk {
 // fs::target(path, out) -> the length of the target of the link at path
 // (the path it names: "/bin/ls"), which is copied into out (only
 // out.size() bytes of it if it is longer, no '\0'); NO_SIZE if path isn't
-// a link (on the disk nothing is)
+// a link (on the disk's file systems nothing is)
 std::uint32_t target(std::string_view path, std::span<char> out);
+
+// Links for every program, where the disk has nothing (Docs/FsLayers.md,
+// "Links"): a line each in LINKS_FILE, the link's path and its target, both
+// from the root ("etc/ssl data/etc/ssl"). fs follows them in a path, the
+// last one where a call acts on what the path leads to (read, write,
+// entry, ...); fs::status and fs::target give the link itself. The program
+// ln writes the file.
+constexpr std::string_view LINKS_FILE = "etc/links.conf";
+
+// fs::reload_links() -> how many links there are now, read again from
+// LINKS_FILE (read at fs's start too); lines that can't be a link are said
+// on the screen and left out
+std::uint32_t reload_links();
 
 } // namespace fs

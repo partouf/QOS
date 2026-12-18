@@ -55,18 +55,6 @@
  	SSL_set_fd((SSL *)socket->ssl, socket->fd);
  #else
  	SSL_set_fd((SSL *)socket->ssl, ssl_sock_fd);
---- a/src/network/ssl/ssl.c
-+++ b/src/network/ssl/ssl.c
-@@ -175,6 +175,9 @@
- 	ssl_set_private_paths(context);
- #endif
- 	SSL_CTX_set_default_verify_paths(context);
-+#ifdef __QOS__	/* QOS's root can't hold /etc/ssl/: the CA bundle where QOS's ports look (curl) */
-+	SSL_CTX_load_verify_locations(context, "/etc/cacert.pem", NULL);
-+#endif
- 	socket_SSL_ex_data_idx = SSL_get_ex_new_index(0, NULL,
- 						      NULL,
- 						      socket_SSL_ex_data_dup,
 --- a/src/osdep/osdep.c
 +++ b/src/osdep/osdep.c
 @@ -245,10 +245,13 @@

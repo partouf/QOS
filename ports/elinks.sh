@@ -10,18 +10,18 @@
 # pipes don't lead back), IPv6, SFTP and the mouse (xterm reports, which
 # channels doesn't send).
 #
+# Certificates are checked (as ELinks does by default) where OpenSSL looks,
+# /etc/ssl/cert.pem: a link to the data partition, as QOS's etc can't hold
+# a directory (Docs/FsLayers.md, "Links"): the CA bundle as
+# data/etc/ssl/cert.pem and ln -s /data/etc/ssl /etc/ssl. Without it, HTTPS
+# says "SSL error" unless -eval 'set connection.ssl.cert_verify = 0'.
+#
 # ports/elinks/qos.patch:
 #   - names are looked up in the program itself (NO_ASYNC_LOOKUP): ELinks
 #     would look them up in a copy made by fork, answering through a pipe;
 #   - TLS over a descriptor BIO: QOS's OpenSSL is built without sockets
 #     (no-sock), so SSL_set_fd isn't there; BIO_new_fd reads and writes the
 #     socket with read and write;
-#   - certificates are checked (as ELinks does by default) against
-#     /etc/cacert.pem, where the curl port looks too: OpenSSL's own place,
-#     /etc/ssl/, can't be made in QOS's root (directories don't nest).
-#     Not on the image: put a CA bundle there (qosfs put, probe.py --put);
-#     without one, HTTPS says "SSL error" unless
-#     -eval 'set connection.ssl.cert_verify = 0';
 #   - its directory (history, cookies, bookmarks, elinks.conf) is
 #     /data/elinks, not $HOME/.config/elinks: $HOME is QOS's root.
 #     ELINKS_CONFDIR or -config-dir choose another; without a data

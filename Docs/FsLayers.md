@@ -3,7 +3,8 @@
 Status: milestones 1 to 3 done (2026-12-08): the mount table, the memory
 layer (`/tmp`), the device layer (`/dev`), the program layer
 (`/proc/self/exe`), libposix mounting all three, `data/test/tmptest`,
-`data/test/devtest` and `data/test/proctest`. Later: `dev/tty`, shared layers,
+`data/test/devtest` and `data/test/proctest`. Links for every program from
+`etc/links.conf` (2026-12-18, "Links" below). Later: `dev/tty`, shared layers,
 `maps`.
 
 ## Why
@@ -72,7 +73,8 @@ Inside `Src/modules/fs/`:
 | devices | `device_layer.cpp/.h` | `null`, `zero`, `urandom`, `random`, and those modules add, such as `fb0` (`/dev`) |
 | streams | `stream_layer.cpp/.h` | between programs (`streams`), below |
 | the program | `program_layer.cpp/.h` | the program's own, as links: `self/exe`, later `maps` (`/proc`) |
-| the exports | `fs_module.cpp` | look the path up in the mounts, then ask the layer or the disk |
+| links | `links.cpp/.h` | the links of `etc/links.conf`, for every program, followed on a path before the mounts are looked at (below) |
+| the exports | `fs_module.cpp` | follow the links on the path, look it up in the mounts, then ask the layer or the disk |
 
 The exports stay as they are (paths, offsets, buffers: the export ABI); added
 are `mount`, `unmount`, `mount_point`, `target`, and for modules only
@@ -151,9 +153,10 @@ So far one: `exe`, the program's file (`/bin/ls`). Nothing can be written.
 
 **Links** are a type of their own, `fs::Type::LINK`: `fs::status` reports
 one (its size is the target's length) and `fs::target(path, out)` gives
-its target. `fs` itself never follows a link (`fs::read` on one gives
-`NO_SIZE`); following is POSIX's part. The disk's file systems (the QOS
-format, FAT) have no links: `fs::target` on them always fails.
+its target. `fs` itself never follows a layer's link (`fs::read` on one
+gives `NO_SIZE`); following is POSIX's part. The disk's file systems (the
+QOS format, FAT) have no links; those of `etc/links.conf` are `fs`'s own
+(below), and `fs` follows them.
 
 In libposix: `readlink` gives a link's target, `EINVAL` for anything else
 that exists, `ENOENT` for nothing, as POSIX says; `open`, `stat` (and so
@@ -200,6 +203,63 @@ Not there: opening one by path in libposix (`ENXIO`), and the pipes of Linux
 programs (`Docs/LinuxPrograms.md`).
 `channels` learns of ended programs at the next call to any of its exports:
 until then an ended program's end is still counted.
+
+### Links (`etc/links.conf`)
+
+Names for other paths, the same for every program, where the disk has
+nothing: `etc/ssl` for `data/etc/ssl`, so that OpenSSL's `/etc/ssl/cert.pem`
+(a directory the QOS volume can't hold under `etc`) is a file on the data
+partition. Not a layer that is mounted: a table in `fs` (`links.cpp`),
+`fs::LINKS_FILE` read at `fs`'s start and again at `fs::reload_links()`.
+The program `ln` writes the file and then asks for that (`ln -s TARGET LINK`,
+`ln -d LINK`, `ln` lists them; `UserPrograms.md`).
+
+The file: a line each, the link's path and its target, both from the root
+(a leading `/` is allowed), `#` for comments:
+
+    etc/ssl data/etc/ssl
+
+- **Where a link can be:** where the disk has nothing (a link never hides a
+  file or a directory), in one of the disk's directories (or the root), not
+  under a mount point of every program (`data`, `streams`). So a link never
+  lies inside another one. A line that breaks this is said on the screen
+  (`etc/links.conf line 3: ...`) and left out; `ln` checks that `fs` took
+  it, and otherwise puts the file back.
+- **The target** may be anywhere, also under a mount point, and need not
+  exist (a dangling link: what follows it finds nothing).
+- **Following:** every export follows a link in the middle of a path
+  (`etc/ssl/cert.pem` is `data/etc/ssl/cert.pem`), at most `HOPS_LIMIT` (8)
+  links for one path. At the end of a path too where the call acts on what
+  the path leads to: `read`, `write`, `size`, `create`, `make_directory`,
+  `truncate`, `set_flags`, `space`, `entry` (a directory's listing). Not
+  where it acts on the name: `status` gives the link (`Type::LINK`, its size
+  the target's length), `target` its target (`/data/etc/ssl`), `remove` and
+  `rename` don't touch it (they find nothing on the disk; links are
+  `etc/links.conf`'s). So libposix sees a link as it sees `proc/self/exe`:
+  `lstat` the link, `stat` and `open` follow it, `readlink` its target; QOS's
+  own programs read through it without knowing. `ls` lists a link it is
+  given that leads to a directory as that directory (not with `-l` or `-d`),
+  as GNU `ls` does.
+- **Listing:** a directory's entries are the disk's, then its links, then
+  (the root) the program's mount points.
+- **Mount points first:** a program's own mount point wins over a link of the
+  same name (`tmp`, `proc`, `dev` are per program).
+- **Cost:** while there are no links, one atomic load per call. With links,
+  for each hop a look at the caller's mounts and through the table, under
+  its lock (`qos::SpinLock`), copying the followed path out; a reload builds
+  the new table outside the lock and swaps it.
+- **Who may change them:** whoever may write `etc/links.conf` (its group,
+  `Docs/FileSys.txt`); `fs::reload_links` is open to every program (it only
+  reads the file again). Because a link never hides anything on the disk, a
+  link can't take the place of `etc/passwd` or a program.
+
+Checked (2026-12-18, QEMU): `ln -s /data/etc/ssl /etc/ssl`; `cat
+/etc/ssl/note.txt` reads the data partition's file, also after a restart
+(read at the start); `ls /etc/ssl`, `ls -l /etc` (`ssl -> /data/etc/ssl`);
+refused: a name that exists, a directory that doesn't; `ln -d`. ELinks
+finds OpenSSL's default `/etc/ssl/cert.pem` through it (HTTPS with the
+certificate checked). `tmptest`, `proctest` and
+`devtest` pass with a link there.
 
 ## How libposix uses it
 

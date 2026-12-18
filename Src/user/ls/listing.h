@@ -21,6 +21,9 @@ struct Item {
 
 bool is_directory(const Item &item);
 
+// Whether item is a link that leads to a directory (followed as stat does)
+bool leads_to_directory(const Item &item);
+
 // What name names, taken from the working directory (realpath: "." and
 // ".." worked out; a link is the link, not what it leads to); nullopt if
 // nothing

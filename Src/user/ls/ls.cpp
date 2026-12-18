@@ -2,7 +2,8 @@
 // taken from the working directory (the environment group's). Without a
 // name the working directory. Files named are listed first, then each
 // directory named, under "NAME:" when there is more than one name (or
-// -R), a blank line between them. One name a line, sorted by name
+// -R), a blank line between them; a link named that leads to a directory
+// is listed as that directory, except with -l or -d. One name a line, sorted by name
 // (listing.h, output.h for what each option does). QOS keeps no times, so
 // there is no -t. "ls -lR /" lists the whole disk, as mods/startup does at
 // boot. A name that doesn't exist: "ls: no such file or directory: NAME"
@@ -68,7 +69,8 @@ int main()
 		if (!item) {
 			qos::runtime::println(qos::runtime::stream::err(), "ls: no such file or directory: {}", name);
 			status = 1;
-		} else if (ls::listing::is_directory(*item) && !options->lists_directories) {
+		} else if ((ls::listing::is_directory(*item) || (!options->is_long && ls::listing::leads_to_directory(*item)))
+			&& !options->lists_directories) {	// as GNU ls: a link named leads to its directory, but not with -l
 			directories.push_back(std::move(*item));
 		} else {
 			files.push_back(std::move(*item));

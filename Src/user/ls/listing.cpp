@@ -2,6 +2,7 @@
 
 #include <limits.h>
 #include <stdlib.h>
+#include <sys/stat.h>
 
 #include <algorithm>
 
@@ -47,6 +48,12 @@ namespace ls::listing {
 bool is_directory(const Item &item)
 {
 	return item.entry.type == fs::Type::DIRECTORY;
+}
+
+bool leads_to_directory(const Item &item)
+{
+	struct stat status;
+	return item.entry.type == fs::Type::LINK && stat(("/" + item.path).c_str(), &status) == 0 && S_ISDIR(status.st_mode);
 }
 
 std::optional<Item> find(const std::string_view name)

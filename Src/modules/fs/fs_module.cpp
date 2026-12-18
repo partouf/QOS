@@ -1,8 +1,9 @@
 // The ring 0 module fs: files for programs (interface: qos/modules/fs.h).
 // QKernel loads it from the file fs, after the module ata it imports from.
 //
-// The exports, and nothing else: every export first looks the path up in
-// the calling program's mounts (mounts.cpp, Docs/FsLayers.md); under a
+// The exports, and nothing else: every export first follows the links on
+// the path (links.cpp), then looks it up in the calling program's mounts
+// (mounts.cpp, Docs/FsLayers.md); under a
 // mount point its layer answers (layer.h; memory_layer.cpp,
 // program_layer.cpp, device_layer.cpp, stream_layer.cpp), anywhere else the disk (disk.cpp:
 // the QOS file system QOS booted from, from an ATA disk or from memory,
@@ -13,6 +14,7 @@
 #include "device_layer.h"
 #include "disk.h"
 #include "layer.h"
+#include "links.h"
 #include "mounts.h"
 #include "removable_layer.h"
 #include "stream_layer.h"
@@ -22,6 +24,7 @@
 #include "qos/modules/fs.h"
 #include "qos/modules/programs.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <span>
 #include <string_view>
@@ -33,7 +36,11 @@ std::uint32_t init(const qos::module_api::Environment &environment)
 	if (!disk::attach(environment)) {
 		return 1;
 	}
-	return mounts::mount_for_everyone(STREAMS, layers::stream_layer()) ? 0 : 1;
+	if (!mounts::mount_for_everyone(STREAMS, layers::stream_layer())) {
+		return 1;
+	}
+	links::reload();
+	return 0;
 }
 
 // The name of the stream at path ("streams/NAME"); empty if it can't be one
@@ -100,13 +107,17 @@ bool fs::exists(const std::string_view path)
 
 // What path names, as an Entry (false if nothing): the root, a directory or
 // a file
-bool fs::status(const std::string_view path, const std::span<char> out)
+bool fs::status(const std::string_view given, const std::span<char> out)
 {
 	if (out.size() != sizeof(Entry)) {
 		return false;
 	}
+	const links::Followed followed{given, links::Last::KEEP};
+	const auto path = followed.path();
 	Entry result{};
-	if (const auto mounted = mounts::of_caller(path)) {
+	if (const auto link_target = links::target(path)) {
+		result = links::entry_of(path, *link_target);
+	} else if (const auto mounted = mounts::of_caller(path)) {
 		if (!mounted->layer->status(mounted->program, mounted->relative, result)) {
 			return false;
 		}
@@ -119,8 +130,10 @@ bool fs::status(const std::string_view path, const std::span<char> out)
 	return detail::put(result, out);
 }
 
-std::uint32_t fs::size(const std::string_view path)
+std::uint32_t fs::size(const std::string_view given)
 {
+	const links::Followed followed{given, links::Last::FOLLOW};
+	const auto path = followed.path();
 	if (const auto mounted = mounts::of_caller(path)) {
 		Entry entry;
 		return mounted->layer->status(mounted->program, mounted->relative, entry) && entry.type == Type::REGULAR
@@ -129,16 +142,20 @@ std::uint32_t fs::size(const std::string_view path)
 	return disk::size(path);
 }
 
-std::uint32_t fs::read(const std::string_view path, const std::uint32_t offset, const std::span<char> buffer)
+std::uint32_t fs::read(const std::string_view given, const std::uint32_t offset, const std::span<char> buffer)
 {
+	const links::Followed followed{given, links::Last::FOLLOW};
+	const auto path = followed.path();
 	if (const auto mounted = mounts::of_caller(path)) {
 		return mounted->layer->read(mounted->program, mounted->relative, offset, buffer);
 	}
 	return disk::read(path, offset, buffer);
 }
 
-std::uint32_t fs::write(const std::string_view path, const std::uint32_t offset, const std::span<const char> data)
+std::uint32_t fs::write(const std::string_view given, const std::uint32_t offset, const std::span<const char> data)
 {
+	const links::Followed followed{given, links::Last::FOLLOW};
+	const auto path = followed.path();
 	if (!detail::may_change(path)) {
 		return NO_SIZE;
 	}
@@ -148,8 +165,10 @@ std::uint32_t fs::write(const std::string_view path, const std::uint32_t offset,
 	return disk::write(path, offset, data);
 }
 
-bool fs::create(const std::string_view path)
+bool fs::create(const std::string_view given)
 {
+	const links::Followed followed{given, links::Last::FOLLOW};
+	const auto path = followed.path();
 	if (!detail::may_change_directory_of(path)) {
 		return false;
 	}
@@ -159,8 +178,10 @@ bool fs::create(const std::string_view path)
 	return disk::create(path, detail::caller_group());
 }
 
-bool fs::make_directory(const std::string_view path)
+bool fs::make_directory(const std::string_view given)
 {
+	const links::Followed followed{given, links::Last::FOLLOW};
+	const auto path = followed.path();
 	if (!detail::may_change_directory_of(path)) {
 		return false;
 	}
@@ -170,8 +191,10 @@ bool fs::make_directory(const std::string_view path)
 	return disk::make_directory(path);
 }
 
-bool fs::truncate(const std::string_view path, const std::uint32_t size)
+bool fs::truncate(const std::string_view given, const std::uint32_t size)
 {
+	const links::Followed followed{given, links::Last::FOLLOW};
+	const auto path = followed.path();
 	if (!detail::may_change(path)) {
 		return false;
 	}
@@ -181,8 +204,10 @@ bool fs::truncate(const std::string_view path, const std::uint32_t size)
 	return disk::truncate(path, size);
 }
 
-bool fs::remove(const std::string_view path)
+bool fs::remove(const std::string_view given)
 {
+	const links::Followed followed{given, links::Last::KEEP};
+	const auto path = followed.path();
 	if (!detail::may_change(path) || !detail::may_change_directory_of(path)) {
 		return false;
 	}
@@ -193,8 +218,12 @@ bool fs::remove(const std::string_view path)
 }
 
 // Within one layer, or within the disk; not from one to the other
-bool fs::rename(const std::string_view from, const std::string_view to)
+bool fs::rename(const std::string_view given_from, const std::string_view given_to)
 {
+	const links::Followed followed_from{given_from, links::Last::KEEP};
+	const links::Followed followed_to{given_to, links::Last::KEEP};
+	const auto from = followed_from.path();
+	const auto to = followed_to.path();
 	if (!detail::may_change(from) || !detail::may_change(to) || !detail::may_change_directory_of(from)
 		|| !detail::may_change_directory_of(to)) {
 		return false;
@@ -210,8 +239,10 @@ bool fs::rename(const std::string_view from, const std::string_view to)
 
 // A directory's entries: of a layer under a mount point, else of the disk;
 // the root lists the caller's mount points after the disk's entries
-bool fs::entry(const std::string_view directory, const std::uint32_t index, const std::span<char> out)
+bool fs::entry(const std::string_view given, const std::uint32_t index, const std::span<char> out)
 {
+	const links::Followed followed{given, links::Last::FOLLOW};
+	const auto directory = followed.path();
 	Entry result{};
 	if (const auto mounted = mounts::of_caller(directory)) {
 		return mounted->layer->entry(mounted->program, mounted->relative, index, result)
@@ -220,19 +251,32 @@ bool fs::entry(const std::string_view directory, const std::uint32_t index, cons
 	if (disk::entry(directory, index, result)) {
 		return detail::put(result, out);
 	}
-	if (!directory.empty()) {
-		return false;
-	}
-	std::uint32_t disk_entries = 0;	// past the disk's: how many it has
+	std::uint32_t disk_entries = 0;	// past the disk's: how many it has, then its links
 	while (disk::entry(directory, disk_entries, result)) {
 		++disk_entries;
 	}
-	return index >= disk_entries && mounts::point_entry(programs::current(), index - disk_entries, result)
+	if (index < disk_entries) {
+		return false;	// gone meanwhile
+	}
+	if (links::entry(directory, index - disk_entries, result)) {
+		return detail::put(result, out);
+	}
+	if (!directory.empty()) {
+		return false;
+	}
+	std::uint32_t link_entries = 0;
+	while (links::entry(directory, link_entries, result)) {
+		++link_entries;
+	}
+	return index >= disk_entries + link_entries
+		&& mounts::point_entry(programs::current(), index - disk_entries - link_entries, result)
 		&& detail::put(result, out);
 }
 
-bool fs::set_flags(const std::string_view path, const std::uint32_t flags)
+bool fs::set_flags(const std::string_view given, const std::uint32_t flags)
 {
+	const links::Followed followed{given, links::Last::FOLLOW};
+	const auto path = followed.path();
 	if ((flags & ~(EXECUTABLE | MODULE)) != 0 || !detail::may_change(path) || !detail::may_set(flags)) {
 		return false;
 	}
@@ -243,8 +287,10 @@ bool fs::set_flags(const std::string_view path, const std::uint32_t flags)
 }
 
 // The volume path is on: a mount point's layer, else the disk's root
-bool fs::space(const std::string_view path, const std::span<char> out)
+bool fs::space(const std::string_view given, const std::span<char> out)
 {
+	const links::Followed followed{given, links::Last::FOLLOW};
+	const auto path = followed.path();
 	Space space{};
 	if (const auto mounted = mounts::of_caller(path)) {
 		return mounted->layer->space(mounted->program, space) && detail::put(space, out);
@@ -273,9 +319,15 @@ bool fs::mount(const std::string_view point, const std::uint32_t layer)
 	return done;
 }
 
-// Links are only in layers: on the disk nothing is one
-std::uint32_t fs::target(const std::string_view path, const std::span<char> out)
+// The links of LINKS_FILE, then those of the layers: on the disk nothing is one
+std::uint32_t fs::target(const std::string_view given, const std::span<char> out)
 {
+	const links::Followed followed{given, links::Last::KEEP};
+	const auto path = followed.path();
+	if (const auto link_target = links::target(path)) {
+		memcpy(out.data(), link_target->data(), std::min(out.size(), link_target->size()));
+		return static_cast<std::uint32_t>(link_target->size());
+	}
 	const auto mounted = mounts::of_caller(path);
 	return mounted ? mounted->layer->target(mounted->program, mounted->relative, out) : NO_SIZE;
 }
@@ -314,6 +366,13 @@ bool fs::add_disk(const std::span<const char> bytes)
 	return layers::add_disk(disk);
 }
 
+std::uint32_t fs::reload_links()
+{
+	const auto count = links::reload();
+	call_log::call("reload_links", LINKS_FILE, {}, "done");
+	return count;
+}
+
 bool fs::unmount(const std::string_view point)
 {
 	mounts::forget_ended();
@@ -345,6 +404,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<fs::unmount>("unmount"),
 	qos::module_api::export_function<fs::inherit>("inherit", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<fs::target>("target"),
+	qos::module_api::export_function<fs::reload_links>("reload_links"),
 	qos::module_api::export_function<fs::add_device>("add_device", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<static_cast<bool (*)(std::span<const char>)>(fs::add_disk)>("add_disk",
 		qos::module_api::MODULES_ONLY),
