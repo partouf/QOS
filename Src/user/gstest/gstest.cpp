@@ -1,9 +1,11 @@
 // gstest: a GS base per thread (the system call SET_THREAD_BASE,
 // Docs/Threads.md): kept in calls and across switches on a shared core,
 // each thread its own on one core and on several, none at the start of a
-// thread or program (so not the one that ran there before), and threads
-// that don't use it aren't touched. Prints each check; the exit code is the
-// number that failed.
+// thread (so not the one that ran there before), and threads that don't
+// use it aren't touched. The main thread's is its thread-local storage
+// (the runtime's, qos/runtime/thread_storage.h), so it only checks that;
+// the threads here have none and use GS themselves. Prints each check; the
+// exit code is the number that failed.
 #include "qos/modules/threads.h"
 #include "qos/runtime/print.h"
 #include "qos/runtime/stream.h"
@@ -129,6 +131,30 @@ void starts_without(std::uintptr_t)
 	threads::exit(is_base_0() ? 0 : 1);
 }
 
+// Without a base at its start, then one of its own, kept in a system call,
+// then another at once without loading GS again: how many of
+// those were wrong
+void sets_bases(std::uintptr_t)
+{
+	std::uint32_t wrong = is_base_0() ? 0 : 1;
+	use(blocks[0], 7);
+	wrong += is_at(blocks[0]) ? 0 : 1;
+	yield(0);	// a system call
+	wrong += is_at(blocks[0]) ? 0 : 1;
+	blocks[1] = Block{&blocks[1], 8};
+	static_cast<void>(set_base(&blocks[1]));
+	wrong += is_at(blocks[1]) ? 0 : 1;
+	threads::exit(wrong);
+}
+
+// The main thread's GS: its block of thread-local storage, which points
+// at itself
+bool has_thread_storage()
+{
+	const auto self = word_at_gs(0);
+	return read_gs() == THREAD_DATA && self != 0 && *reinterpret_cast<const std::uint32_t *>(self) == self;
+}
+
 void reads_a_lot(const std::uintptr_t index)
 {
 	use(blocks[index], 200 + index);
@@ -163,14 +189,9 @@ std::uint32_t join(const std::uint32_t thread)
 int main()
 {
 	namespace t = gstest::detail;
-	t::check("a program starts without a base", t::is_base_0());
-
-	t::use(t::blocks[0], 7);
-	t::check("the main thread's base", t::is_at(t::blocks[0]));
-	t::check("kept in calls (the last line was one)", t::is_at(t::blocks[0]));
-	t::blocks[1] = t::Block{&t::blocks[1], 8};
-	static_cast<void>(t::set_base(&t::blocks[1]));
-	t::check("another base at once, GS not loaded again", t::is_at(t::blocks[1]));
+	t::check("the main thread has its thread-local storage", t::has_thread_storage());
+	t::check("a thread starts without, sets one, keeps it in calls, sets another",
+		t::join(t::start(t::sets_bases, 0, threads::Work::LIGHT)) == 0);
 
 	// Four on the shared core, in turns: three with a base, one without
 	const std::uint32_t shared[] = {t::start(t::keeps_its_own, 2, threads::Work::LIGHT), t::start(t::has_none, 0, threads::Work::LIGHT),
@@ -180,7 +201,7 @@ int main()
 	t::check("a second thread's", t::join(shared[2]) == 0);
 	t::check("a third thread's", t::join(shared[3]) == 0);
 	t::check("a new thread there starts without", t::join(t::start(t::starts_without, 0, threads::Work::LIGHT)) == 0);
-	t::check("the main thread's is still there", t::is_at(t::blocks[1]));
+	t::check("the main thread's is still there", t::has_thread_storage());
 
 	// At the same time on cores of their own, if there are any
 	const auto first = t::start(t::reads_a_lot, 5, threads::Work::HEAVY);
@@ -195,7 +216,7 @@ int main()
 		t::join(second);
 		qos::runtime::println("gstest: no two cores free, not tried on cores of their own");
 	}
-	t::check("the main thread's is still there at the end", t::is_at(t::blocks[1]));
+	t::check("the main thread's is still there at the end", t::has_thread_storage());
 	qos::runtime::println("gstest: {} failed", t::failed);
 	return static_cast<int>(t::failed);
 }

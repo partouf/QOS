@@ -21,6 +21,12 @@
  *
  * .note.qos says that the file is a QOS program (PT_NOTE).
  *
+ * Thread-local storage (thread_local, __thread; i386 variant II):
+ * .tdata and .tbss are the template of each thread's block, in the data
+ * segment and described by PT_TLS (QKernel ignores it). The runtime makes
+ * a block per thread from it and points GS at it (thread_storage.cpp);
+ * the compiler reaches a variable as gs:[offset].
+ *
  * Unwind tables, for programs with exceptions (the port libstdcxx,
  * Docs/UserPrograms.md): .eh_frame (how to undo each function's frame),
  * .eh_frame_hdr (a sorted index into it, made by ld --eh-frame-hdr, found
@@ -40,6 +46,7 @@ PHDRS
 	dynamic PT_DYNAMIC;
 	eh_frame_hdr PT_GNU_EH_FRAME;
 	note   PT_NOTE;
+	tls    PT_TLS;
 }
 
 SECTIONS
@@ -103,6 +110,16 @@ SECTIONS
 	} :rodata
 
 	. = ALIGN(4096);
+	.tdata : {
+		__tdata_start = .;
+		*(.tdata .tdata.*)
+		__tdata_end = .;
+	} :data :tls
+	.tbss : {
+		*(.tbss .tbss.*)
+		__tbss_end = .;
+	} :data :tls
+	__tls_align = MAX(ALIGNOF(.tdata), ALIGNOF(.tbss));
 	.data : { *(.data .data.*) } :data
 	.bss : { *(.bss .bss.* COMMON) } :data
 

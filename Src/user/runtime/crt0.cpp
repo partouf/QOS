@@ -27,6 +27,7 @@
 // Constructors may call module exports: imports are bound before the
 // program starts.
 #include "qos/runtime/program.h"
+#include "qos/runtime/thread_storage.h"
 
 #include <cstdint>
 #include <cstdlib>
@@ -115,9 +116,14 @@ namespace qos::runtime::stack_protector {
 void start(const qos::arguments::Block &block);	// stack_protector.cpp
 }
 
-// Unprotected itself: the canary changes while it runs
+// Unprotected itself: the canary changes while it runs. The main thread's
+// block of thread-local storage first (errno, the C library's locks), on
+// this frame, which lasts as long as the program
 extern "C" [[noreturn, gnu::no_stack_protector]] void _start(const qos::arguments::Block *block)
 {
+	auto *const thread_block = static_cast<char *>(__builtin_alloca(qos::runtime::thread_storage::size()));
+	qos::runtime::thread_storage::use(qos::runtime::thread_storage::make(
+		reinterpret_cast<std::uintptr_t>(thread_block) + qos::runtime::thread_storage::size()).thread_pointer);
 	qos::runtime::stack_protector::start(*block);
 	qos::runtime::crt0::detail::argument_block = block;
 	qos::runtime::crt0::detail::userenv_group = userenv::join(block->parent);

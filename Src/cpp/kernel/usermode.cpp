@@ -39,14 +39,15 @@ QOS_CALL bool prepare(const std::uint32_t cpu)
 	return true;
 }
 
-QOS_CALL std::uint32_t run(const paging::Space space, const std::uintptr_t entry, const std::uintptr_t user_stack_top)
+QOS_CALL std::uint32_t run(const paging::Space space, const std::uintptr_t entry, const std::uintptr_t user_stack_top,
+	const ThreadData thread_data)
 {
 	auto &self = cpu::here();
 	if (self.kernel_stack.top == 0) {
 		return syscall::ERROR;	// prepare() wasn't called for this processor
 	}
 	paging::activate(space);
-	set_thread_data(NO_THREAD_DATA);	// not what ran here before
+	set_thread_data(thread_data);	// NO_THREAD_DATA: not what ran here before
 	fpu::clean();
 	const auto code = enter_user(entry, user_stack_top, &self.return_esp);
 	paging::activate(paging::kernel_space());

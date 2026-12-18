@@ -315,16 +315,35 @@ std::uint32_t run_call(const std::uint32_t request_pointer, const std::uint32_t 
 	return static_cast<std::uint32_t>(started.result);
 }
 
-std::uint32_t copy_call(const std::uint32_t entry, const std::uint32_t stack, const std::uint32_t sharing)
+// COPY_PROGRAM's arguments, and the caller's GS and its base, which only
+// its own core has
+struct CopyRequest {
+	std::uint32_t entry;
+	std::uint32_t stack;
+	std::uint32_t sharing;
+	qos::usermode::ThreadData thread_data;
+};
+
+// On the boot processor, as the caller
+QOS_CALL std::uint32_t copy_on_boot_processor(void *argument)
 {
+	const auto &request = *static_cast<const CopyRequest *>(argument);
 	const auto *caller = qos::program::current();
-	if (caller == nullptr || sharing > static_cast<std::uint32_t>(qos::run::Sharing::ONLY)
-		|| !qos::paging::user_readable(entry, 1)) {
+	if (caller == nullptr || request.sharing > static_cast<std::uint32_t>(qos::run::Sharing::ONLY)
+		|| !qos::paging::user_readable(request.entry, 1)) {
 		return qos::run::NO_COPY + static_cast<std::uint32_t>(qos::run::Result::INVALID);
 	}
-	const auto started = qos::programs::start_copy(*caller, entry, stack, static_cast<::programs::Sharing>(sharing));
+	const auto started = qos::programs::start_copy(*caller, request.entry, request.stack, request.thread_data,
+		static_cast<::programs::Sharing>(request.sharing));
 	return started.result == qos::run::Result::STARTED ? started.number
 		: qos::run::NO_COPY + static_cast<std::uint32_t>(started.result);
+}
+
+// On the caller's core (stays_on_caller): the copy starts with its GS and base
+std::uint32_t copy_call(const std::uint32_t entry, const std::uint32_t stack, const std::uint32_t sharing)
+{
+	CopyRequest request{entry, stack, sharing, qos::usermode::thread_data()};
+	return qos::forwarded_calls::call(copy_on_boot_processor, &request);
 }
 
 // STATUS: a program's state, and its exit code once it ended
@@ -390,7 +409,8 @@ QOS_CALL void init()
 QOS_CALL bool stays_on_caller(const std::uint32_t number)
 {
 	return number == EXIT || number == YIELD || number == EVENT_WAIT || number == PROGRAM || number == CLOCK
-		|| number == PROTECT_PAGES || number == UNMAP_PAGES || number == LINUX_ENTRY || number == SET_THREAD_BASE;
+		|| number == PROTECT_PAGES || number == UNMAP_PAGES || number == LINUX_ENTRY || number == SET_THREAD_BASE
+		|| number == COPY_PROGRAM;
 }
 
 QOS_CALL std::uint32_t carry_out(const std::uint32_t number, const std::uint32_t ebx, const std::uint32_t ecx,

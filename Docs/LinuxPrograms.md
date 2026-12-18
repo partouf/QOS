@@ -39,7 +39,7 @@ keeps those registers.
 |---|---|
 | files (`files.cpp`) | `open`, `openat`, `read`, `write`, `readv`, `writev`, `close`, `lseek`, `_llseek`, `statx`, `access`, `faccessat`, `readlink`, `readlinkat`, `ioctl` (a terminal's modes and size: `TCGETS`, `TCSETS`, `TIOCGWINSZ`), `mkdir`, `rename`, `unlink`, `rmdir` and their `*at` forms, `chmod`, `chown` (to root, whose all are), `truncate`, `utimensat` (QOS keeps no times), `fcntl`, `dup`, `dup2`, `dup3`, `pipe`, `pipe2` (within the program), `fsync` |
 | directories (`directories.cpp`) | `getdents64`, `getcwd`, `chdir`, `fchdir`; `openat` and the like relative to an open one |
-| memory (`memory.cpp`) | `mmap2` (new memory, or `/dev/fb0`: no files, no chosen address, nothing executable), `munmap`, `mprotect`, `set_thread_area` (through QKernel's `SET_THREAD_BASE`, `Docs/Threads.md`, choice 6) |
+| memory (`memory.cpp`) | `mmap2` (new memory, or `/dev/fb0`: no files, no chosen address, nothing executable), `munmap`, `mprotect`, `set_thread_area` (through QKernel's `SET_THREAD_BASE`, `Docs/Threads.md`, choice 6; `GS` is shared: the program's TLS and `bin/linux`'s own, its `errno` and the C library's locks. Each system call switches to `bin/linux`'s first (`enter_own`) and back last (`leave_to_program`), a signal handler the other way round, with `SET_THREAD_BASE` only when the base differs: for a program with TLS, two more calls per system call) |
 | the program (`process.cpp`) | `exit`, `exit_group`, `getpid`, `gettid`, `uname`, `clock_gettime`, `clock_nanosleep` (also the 64-bit ones), `gettimeofday`, `getrandom`, `ugetrlimit`, `getrusage`, the user and group (0) |
 | copies and signals (`children.cpp`) | `fork`, `vfork`, `clone` and `clone3` (not for threads), `waitpid`, `wait4`, `kill`, `tkill`, `tgkill`, `rt_sigaction`, `rt_sigsuspend` |
 | the screen (`framebuffer.cpp`, `raw_keys.cpp`; `LinuxGraphics.md`) | `/dev/fb0`: its `ioctl`s, `write`, `mmap2`; key codes from `/dev/tty` |
@@ -109,7 +109,7 @@ A copy is QOS's (`Docs/StartingPrograms.md`, "Copies of a program"), through
 libposix's `fork`; `bin/linux` is copied along with the program in it. Added
 here:
 
-- `GS` and its base are set again, and `clone` may give the copy another
+- `GS` and its base are the program's again, and `clone` may give the copy another
   stack. `CLONE_VM` with `CLONE_VFORK` (glibc's `posix_spawn` and `system`)
   gets a copy too: what it writes, the original doesn't see, so not why its
   `exec` failed.

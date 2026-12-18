@@ -1,5 +1,6 @@
 // The Linux system calls about the program and the machine (process.h)
 #include "process.h"
+#include "memory.h"
 #include "translation.h"
 
 #include <algorithm>
@@ -145,7 +146,9 @@ Delivered deliver(const std::uint32_t signal)
 	// the signal's number is in them
 	alignas(16) std::uint32_t information[32] = {signal};
 	alignas(16) std::uint32_t context[256] = {};
+	memory::leave_to_program();	// the handler is the program's code
 	reinterpret_cast<detail::Handler *>(handler)(static_cast<int>(signal), information, context);
+	memory::enter_own();
 	return Delivered::IS_HANDLED;
 }
 

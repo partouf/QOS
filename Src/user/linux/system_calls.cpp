@@ -196,9 +196,9 @@ bool rests(const std::uint32_t number)
 		|| number == PSELECT6 || number == PSELECT6_TIME64;
 }
 
-} // namespace linux_layer::system_calls::detail
-
-extern "C" [[gnu::used]] std::int32_t linux_system_call(const linux_layer::system_calls::Registers &registers)
+// The system call, carried out with this layer's own GS (a function of its
+// own: nothing of it may run before enter_own)
+[[gnu::noinline]] std::int32_t carry_out(const Registers &registers)
 {
 	namespace calls = linux_layer::system_calls::detail;
 	namespace children = linux_layer::children;
@@ -320,4 +320,14 @@ extern "C" [[gnu::used]] std::int32_t linux_system_call(const linux_layer::syste
 	case calls::RSEQ: return -linux_layer::translation::linux_error(ENOSYS);	// C libraries do without
 	default: return calls::not_there(number);
 	}
+}
+
+} // namespace linux_layer::system_calls::detail
+
+extern "C" [[gnu::used]] std::int32_t linux_system_call(const linux_layer::system_calls::Registers &registers)
+{
+	linux_layer::memory::enter_own();
+	const auto result = linux_layer::system_calls::detail::carry_out(registers);
+	linux_layer::memory::leave_to_program();
+	return result;
 }

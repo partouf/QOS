@@ -6,6 +6,7 @@
 
 #include "qos/runtime/pages.h"
 #include "qos/runtime/system_call.h"
+#include "qos/runtime/thread_storage.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -21,7 +22,35 @@ struct Range {
 };
 std::vector<Range> maps;	// what map() gave and unmap() didn't take back
 
-std::uint32_t thread_base;	// the last set_thread_area's
+// GS and the base behind it: the program's (set_thread_area's base, the
+// GS it had when it last called), this layer's own (its thread-local
+// storage) and the base set now
+constexpr std::uint32_t USER_DATA = 0x2B;	// GS at a program's start
+std::uint32_t program_gs = USER_DATA;
+std::uint32_t program_base = 0;
+std::uint32_t own_gs = USER_DATA;
+std::uintptr_t own_base = 0;
+std::uint32_t base_now = 0;
+
+std::uint32_t read_gs()
+{
+	std::uint32_t gs;
+	asm volatile("mov %0, gs" : "=r"(gs));
+	return gs & 0xFFFF;
+}
+
+void load_gs(const std::uint32_t gs)
+{
+	asm volatile("mov gs, %0" : : "r"(gs) : "memory");
+}
+
+void set_base(const std::uint32_t base)
+{
+	if (base_now != base) {
+		qos::runtime::system_call(qos::syscall::SET_THREAD_BASE, base);
+		base_now = base;
+	}
+}
 
 constexpr std::uintptr_t whole_pages(const std::uintptr_t length)
 {
@@ -111,33 +140,35 @@ std::int32_t set_thread_area(UserDescriptor &descriptor)
 {
 	constexpr std::uint32_t ANY_ENTRY = 0xFFFFFFFF;
 	constexpr std::uint32_t SELECTOR_SHIFT = 3;
-	static std::uint32_t entry = ANY_ENTRY;	// the same for every thread
+	const std::uint32_t entry = detail::read_gs() >> SELECTOR_SHIFT;	// this layer's: the same selector
 	if (descriptor.entry_number != ANY_ENTRY && descriptor.entry_number != entry) {
 		return -EINVAL;
 	}
-	entry = qos::runtime::system_call(qos::syscall::SET_THREAD_BASE, descriptor.base) >> SELECTOR_SHIFT;
 	descriptor.entry_number = entry;
-	detail::thread_base = descriptor.base;
+	detail::program_base = descriptor.base;	// from the system call's end on
 	return 0;
 }
 
-ThreadArea thread_area()
+void enter_own()
 {
-	std::uint32_t gs;
-	asm volatile("mov %0, gs" : "=r"(gs));
-	return {gs & 0xFFFF, detail::thread_base};
+	detail::program_gs = detail::read_gs();
+	detail::set_base(detail::own_base);
+	detail::load_gs(detail::own_gs);
 }
 
-void restore_thread_area(const ThreadArea area)
+void leave_to_program()
 {
-	qos::runtime::system_call(qos::syscall::SET_THREAD_BASE, area.base);
-	asm volatile("mov gs, %0" : : "r"(area.gs) : "memory");
+	detail::set_base(detail::program_base);
+	detail::load_gs(detail::program_gs);
 }
 
 void forget_thread_area()
 {
-	detail::thread_base = 0;
-	qos::runtime::system_call(qos::syscall::SET_THREAD_BASE, 0);
+	detail::own_gs = detail::read_gs();
+	detail::own_base = qos::runtime::thread_storage::current();
+	detail::base_now = detail::own_base;
+	detail::program_gs = detail::USER_DATA;
+	detail::program_base = 0;
 }
 
 } // namespace linux_layer::memory

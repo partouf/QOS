@@ -252,6 +252,22 @@ bool may_change_pages(const std::uintptr_t address, const std::uint32_t count)
 	return true;
 }
 
+// Run program in ring 3 from entry, with GS and its base thread_data
+std::uint32_t run_with(Program &program, const std::uintptr_t entry, const std::uintptr_t user_stack_top,
+	const usermode::ThreadData thread_data)
+{
+	{
+		const SpinLock::Hold hold{running_lock};
+		running_here() = &program;
+		start_counting(&program);
+	}
+	const auto code = usermode::run(program.space, entry, user_stack_top, thread_data);
+	const SpinLock::Hold hold{running_lock};
+	stop_counting(running_here());
+	running_here() = nullptr;
+	return code;
+}
+
 } // namespace qos::program::detail
 
 using namespace qos::program::detail;
@@ -446,21 +462,12 @@ QOS_CALL std::uint64_t cycles_of(const Program &program)
 
 QOS_CALL std::uint32_t run(Program &program)
 {
-	return run_from(program, program.entry, program.stack_top);
+	return run_with(program, program.entry, program.stack_top, program.thread_data);
 }
 
 QOS_CALL std::uint32_t run_from(Program &program, const std::uintptr_t entry, const std::uintptr_t user_stack_top)
 {
-	{
-		const SpinLock::Hold hold{running_lock};
-		running_here() = &program;
-		start_counting(&program);
-	}
-	const auto code = usermode::run(program.space, entry, user_stack_top);
-	const SpinLock::Hold hold{running_lock};
-	stop_counting(running_here());
-	running_here() = nullptr;
-	return code;
+	return run_with(program, entry, user_stack_top, usermode::NO_THREAD_DATA);
 }
 
 QOS_CALL limits::Result limit(const std::uint32_t number, const limits::Resource resource,

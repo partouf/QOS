@@ -412,7 +412,7 @@ QOS_CALL Started start(const ::programs::IfNoFreeCore if_no_free_core, const std
 }
 
 QOS_CALL Started start_copy(const program::Program &original, const std::uintptr_t entry_point, const std::uintptr_t stack,
-	const ::programs::Sharing sharing)
+	const usermode::ThreadData thread_data, const ::programs::Sharing sharing)
 {
 	using namespace run_detail;
 	const auto *original_entry = running_entry(original.number);
@@ -456,6 +456,7 @@ QOS_CALL Started start_copy(const program::Program &original, const std::uintptr
 	case program::NotCopied::HAS_THREADS: return give_up(run::Result::INVALID);
 	case program::NotCopied::NO_MEMORY: return give_up(run::Result::NO_MEMORY);
 	}
+	copy.thread_data = thread_data;
 	const auto inherit_mounts = symbols::find_export<::fs::inherit>();
 	if (!connect_channels(name, copy, {.parent = original.number}) || inherit_mounts == nullptr
 		|| !inherit_mounts(copy.number, original.number)) {

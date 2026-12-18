@@ -11,6 +11,7 @@
 #include "../posix/waiting.h"
 
 #include "qos/modules/threads.h"
+#include "qos/runtime/thread_storage.h"
 
 #include <errno.h>
 #include <pthread.h>
@@ -30,6 +31,7 @@ namespace thread_records = qos::posix::thread_records;
 namespace waiting = qos::posix::waiting;
 
 constexpr std::size_t DEFAULT_STACK_BYTES = 256 * 1024;
+constexpr std::uintptr_t STACK_ALIGNMENT = 16;	// threads::start's
 constexpr std::int64_t NANOSECONDS_PER_SECOND = 1000000000;
 constexpr std::int64_t NANOSECONDS_PER_MICROSECOND = 1000;
 constexpr std::uint32_t LONGEST_WAIT_MICROSECONDS = 0xFFFFFFF0;	// below wait_while's 0 = no limit, as uint32
@@ -141,11 +143,15 @@ void reap_detached()
 	}
 }
 
-// Where a thread starts (threads::start's entry): its function, then
-// pthread_exit with what it returned
+// Where a thread starts (threads::start's entry): its block of
+// thread-local storage and its record before anything else (errno, the C
+// library's locks), then its function, then pthread_exit with what it
+// returned
 void thread_main(const std::uintptr_t argument)
 {
 	auto &self = *reinterpret_cast<thread_records::Record *>(argument);
+	qos::runtime::thread_storage::use(self.thread_pointer);
+	thread_records::become(self);
 	pthread_exit(self.start(self.argument));
 }
 
@@ -222,18 +228,19 @@ int pthread_create(pthread_t *thread, const pthread_attr_t *attributes, void *(*
 	}
 	record->start = start;
 	record->argument = argument;
+	// its block of thread-local storage at the top of its stack, the stack below it
+	const auto block = qos::runtime::thread_storage::make(stack_top);
 	record->stack_top = stack_top;
-	record->stack_low = stack_top - chosen.stack_size;
-	record->stack_high = stack_top;
+	record->thread_pointer = block.thread_pointer;
 	record->is_detached = chosen.detach_state == PTHREAD_CREATE_DETACHED ? 1 : 0;
 	if (!records::add(*record)) {
 		(void)::threads::release_stack(stack_top);
 		free(record);
 		return EAGAIN;
 	}
+	const auto stack = block.low / detail::STACK_ALIGNMENT * detail::STACK_ALIGNMENT;
 	const auto id = ::threads::start(reinterpret_cast<std::uintptr_t>(&detail::thread_main),
-		reinterpret_cast<std::uintptr_t>(record), record->stack_high, chosen.work, chosen.shared_memory,
-		chosen.if_unmet);
+		reinterpret_cast<std::uintptr_t>(record), stack, chosen.work, chosen.shared_memory, chosen.if_unmet);
 	if (id == ::threads::FAILED) {
 		detail::free_record(*record);
 		return EAGAIN;

@@ -70,7 +70,6 @@ std::int32_t clone(const system_calls::Registers &registers, const std::uint64_t
 		return -translation::linux_error(ENOSYS);
 	}
 	files::prepare_for_copy();
-	const auto thread_area = memory::thread_area();
 	const auto program = fork();
 	if (program == 0) {
 		detail::signalling.clear();	// the original's
@@ -83,11 +82,11 @@ std::int32_t clone(const system_calls::Registers &registers, const std::uint64_t
 		}
 		return translation::result_of(program);
 	}
-	memory::restore_thread_area(thread_area);	// a program starts without
 	if ((flags & detail::TELL_COPY) != 0) {
 		*copy_id = getpid();
 	}
 	if (stack != 0) {
+		memory::leave_to_program();	// as the system call's end would
 		detail::go_on(registers, stack);
 	}
 	return 0;

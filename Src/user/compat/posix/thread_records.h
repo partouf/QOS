@@ -1,10 +1,9 @@
 #pragma once
 // What libposix keeps per thread (threads.cpp; Docs/Threads.md), and which
-// thread runs: found from the stack pointer, without a kernel call (errno
-// and pthread_self are asked often). A thread libposix started runs on a
-// stack it asked the kernel for (threads::allocate_stack), whose range is
-// in a table; a stack pointer in no range is the main thread's (its stack
-// is the program's, below qos::program::STACK_TOP).
+// thread runs: a thread-local pointer to its record (GS, the runtime's
+// thread_storage.h), set by the thread first thing (become()); none in the
+// main thread. The table holds the records of the threads libpthread
+// started, for join and the reaper.
 #include <pthread.h>
 
 #include <cstddef>
@@ -18,8 +17,7 @@ struct Record {
 	void *result;			// pthread_exit's, for pthread_join
 	std::uint32_t kernel_id;	// threads::start's (MAIN for the main thread)
 	std::uintptr_t stack_top;	// threads::allocate_stack's; 0 for the main thread
-	std::uintptr_t stack_low;
-	std::uintptr_t stack_high;
+	std::uintptr_t thread_pointer;	// its block of thread-local storage (at the stack's top)
 	std::uint32_t is_detached;	// atomic
 	std::uint32_t has_exited;	// atomic: pthread_exit ran (its stack still in use until the kernel says it ended)
 	int error;			// its errno (the main thread uses the global one)
@@ -32,12 +30,15 @@ constexpr std::uint32_t MAX_RECORDS = 64;	// as QKernel's threads (qos/kernel/th
 // The record of the calling thread
 Record &current();
 
+// record is the calling thread's from now on: its first act, after
+// thread_storage::use()
+void become(Record &record);
+
 // The main thread's record
 Record &main_thread();
 
-// Put record (its stack range set) into the table before its thread
-// starts, so the thread finds itself from its first instruction; false if
-// the table is full
+// Put record into the table before its thread starts; false if the table
+// is full
 bool add(Record &record);
 
 // Take it out again (its thread has ended, or never started)

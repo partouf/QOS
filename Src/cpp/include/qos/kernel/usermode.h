@@ -9,7 +9,8 @@
 // allocates, so the boot processor calls it, before the program runs there.
 // run() activates the program's address space on the processor that calls
 // it, remembers where the kernel is and IRETs to
-// entry in ring 3 (CS 0x1B, SS/DS/ES/FS/GS 0x2B, interrupts disabled). The
+// entry in ring 3 (CS 0x1B, SS/DS/ES/FS 0x2B, GS and its base as given,
+// interrupts disabled). The
 // program ends with the EXIT system call, which makes run() return its
 // exit code, after switching back to the kernel's address space. entry
 // and the user stack must be in pages of space mapped with
@@ -28,9 +29,6 @@ namespace qos::usermode {
 // can't be allocated
 QOS_CALL bool prepare(std::uint32_t cpu);
 
-// Run code in ring 3 on this processor until it calls EXIT; returns the
-// exit code (or qos::syscall::ERROR if prepare() wasn't called for it)
-QOS_CALL std::uint32_t run(paging::Space space, std::uintptr_t entry, std::uintptr_t user_stack_top);
 
 // Where EXIT returns to on this processor, replaced by return_esp (for
 // qos::tasks, switching programs on a shared core); the one before
@@ -39,7 +37,7 @@ QOS_CALL std::uint32_t swap_return(std::uint32_t return_esp);
 // The running thread's GS and the base behind gdt::THREAD_DATA
 // (SET_THREAD_BASE). QKernel itself uses neither, so they stay as they are
 // in system calls, module calls and interrupts; qos::tasks keeps them when
-// it switches. run() starts with USER_DATA and base 0.
+// it switches. run() starts with what it is given.
 struct ThreadData {
 	std::uint32_t gs;
 	std::uint32_t base;
@@ -47,6 +45,13 @@ struct ThreadData {
 constexpr ThreadData NO_THREAD_DATA{gdt::USER_DATA | gdt::RPL_USER, 0};
 QOS_CALL ThreadData thread_data();
 QOS_CALL void set_thread_data(ThreadData data);
+
+// Run code in ring 3 on this processor until it calls EXIT, with GS and
+// its base thread_data (NO_THREAD_DATA: none, not what ran here before);
+// returns the exit code (or qos::syscall::ERROR if prepare() wasn't called
+// for it)
+QOS_CALL std::uint32_t run(paging::Space space, std::uintptr_t entry, std::uintptr_t user_stack_top,
+	ThreadData thread_data);
 
 // SET_THREAD_BASE: base for the running thread from now on (at once, if its
 // GS holds the selector already) -> the selector for GS

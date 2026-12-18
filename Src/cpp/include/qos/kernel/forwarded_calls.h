@@ -30,7 +30,9 @@ namespace qos::syscall {
 QOS_CALL std::uint32_t carry_out(std::uint32_t number, std::uint32_t ebx, std::uint32_t ecx, std::uint32_t edx);
 
 // Whether call number runs on the caller's core: EXIT, YIELD, EVENT_WAIT
-// (they end the program there or wait), PROGRAM and CLOCK (they only read)
+// (they end the program there or wait), PROGRAM and CLOCK (they only
+// read), ... (syscall.h); COPY_PROGRAM reads the caller's GS there and
+// hands the copy over itself (call())
 QOS_CALL bool stays_on_caller(std::uint32_t number);
 
 } // namespace qos::syscall

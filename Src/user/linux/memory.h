@@ -26,18 +26,20 @@ struct UserDescriptor {
 };
 
 // set_thread_area: the program loads entry_number * 8 + 3 into GS itself.
-// QOS has one such entry per thread; its limit is always 4GB.
+// QOS has one such entry per thread; its limit is always 4GB. The base is
+// set as the system call ends (leave_to_program).
 std::int32_t set_thread_area(UserDescriptor &descriptor);
 
-// GS and the base behind it, for a copy of the program (children.cpp)
-struct ThreadArea {
-	std::uint32_t gs;
-	std::uint32_t base;
-};
-ThreadArea thread_area();
-void restore_thread_area(ThreadArea area);
+// GS and its base switch between the program's and this layer's own (its
+// thread-local storage: errno, the C library's locks) wherever one hands
+// over to the other: enter_own() first thing in each system call, before
+// anything refers to a thread-local variable, leave_to_program() last
+// (system_calls.cpp), and around a signal handler the other way round
+// (process.cpp)
+void enter_own();
+void leave_to_program();
 
-// None: at the start of a program
+// None for the program: at its start, with this layer's own GS
 void forget_thread_area();
 
 } // namespace linux_layer::memory

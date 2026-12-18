@@ -9,7 +9,8 @@
 ;                                       std::uint32_t *return_esp); ; ECX
 ;     Saves the kernel's EFLAGS (its interrupt flag) and callee-saved
 ;     registers on its stack and that ESP in *return_esp, loads the user
-;     data segments and IRETs to entry in ring 3 with ESP = user_stack and
+;     data segments but GS (usermode::run set it: the program's start
+;     value, usermode::set_thread_data) and IRETs to entry in ring 3 with ESP = user_stack and
 ;     interrupts enabled (an interrupt switches to the TSS's kernel stack;
 ;     system calls and module calls are interrupt gates, so they run with
 ;     interrupts off).
@@ -43,7 +44,6 @@ enter_user:
 	MOV DS, CX
 	MOV ES, CX
 	MOV FS, CX
-	MOV GS, CX
 
 	PUSH DWORD USERMODE_USER_DATA	; SS
 	PUSH EDX			; ESP

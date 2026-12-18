@@ -50,7 +50,7 @@ the BSP only halted.
 | `PROTECT_PAGES`, `UNMAP_PAGES` | caller's core | changes the rights of pages that core has in its TLB; refused for a program with threads (no TLB shootdown) |
 | `LOOKUP`, `GROW_HEAP`, `MAP_PAGES`, `LIMITS`, `SET_CLOCK`, the other `EVENT_*` calls, `DEBUG_*` | BSP | kernel work |
 | `RUN` (new) | BSP | loads a program: `qos::programs::start`, which already works only there |
-| `COPY_PROGRAM` | BSP | copies the caller's memory, which waits meanwhile ("Copies of a program") |
+| `COPY_PROGRAM` | BSP, after the caller's core | reads the caller's `GS` and its base on its core (only that core has them), then copies the caller's memory on the BSP (`forwarded_calls::call`), the caller waiting ("Copies of a program") |
 | `STATUS` (new) | BSP | reads QKernel's list of programs |
 | `END` (new) | BSP | marks programs in QKernel's list; each ends on its own core |
 
@@ -173,9 +173,12 @@ Programs use `qos::runtime::copy` (`qos/runtime/programs.h`) or libposix's
 `fork`.
 
 The call takes an address and a stack pointer, and the copy starts there
-with the registers of any program's start. What has to survive, the runtime
-keeps on the stack (`Src/user/runtime/copy_program.cpp`: the registers a
-function must keep, the x87 and SSE), so QKernel copies no registers.
+with the registers of any program's start, except `GS` and its base: the
+caller's, so its thread-local storage (`Docs/Threads.md`, "Native TLS"), at
+the same address in the copy's memory, is there from the copy's first
+instruction. What else has to survive, the runtime keeps on the stack
+(`Src/user/runtime/copy_program.cpp`: the registers a function must keep,
+the x87 and SSE).
 
 | In the copy | |
 |---|---|
@@ -185,7 +188,8 @@ function must keep, the x87 and SSE), so QKernel copies no registers.
 | mounts of `fs` | the same points; `/tmp` has the same files for both, until the last of them ends (`fs::inherit`); `/proc/self` is the copy's own |
 | environment, working directory | the original's group (`userenv::join`) |
 | CPU time | from 0 |
-| **not there** | threads (a program that has any is refused), sockets, event subscriptions, `GS`'s base |
+| `GS` and its base | the caller's |
+| **not there** | threads (a program that has any is refused), sockets, event subscriptions |
 
 It runs on a shared core if `sharing` allows one, else on its own.
 

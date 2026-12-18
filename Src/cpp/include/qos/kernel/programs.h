@@ -7,6 +7,7 @@
 #include "qos/abi/limits.h"
 #include "qos/abi/run.h"
 #include "qos/modules/programs.h"
+#include "qos/kernel/usermode.h"
 
 #include <cstdint>
 #include <span>
@@ -73,11 +74,12 @@ QOS_CALL Started start(::programs::IfNoFreeCore if_no_free_core, std::string_vie
 	std::span<const std::string_view> arguments, const Redirect &redirect);
 
 // Start a copy of the running program original (COPY_PROGRAM,
-// qos/abi/syscall.h; program::copy) at entry_point with that stack pointer,
+// qos/abi/syscall.h; program::copy) at entry_point with that stack pointer
+// and GS and its base thread_data (the caller's, as its core had them),
 // where sharing allows. On the boot processor as original, which waits.
 // Tries once.
 QOS_CALL Started start_copy(const program::Program &original, std::uintptr_t entry_point, std::uintptr_t stack,
-	::programs::Sharing sharing);
+	usermode::ThreadData thread_data, ::programs::Sharing sharing);
 
 // The program with this number (run()'s): RUNNING, ENDED and its exit
 // code (kept as long as its place in the list is, INFO_PLACES places),

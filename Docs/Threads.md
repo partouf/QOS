@@ -107,12 +107,14 @@ Through the code, with diagrams: `ThreadsWalkthrough.md`.
   `pthread_create` takes the stack from the kernel (`threads::allocate_stack`,
   256KB by default, at most `threads::MAX_STACK`, 4MB less a page;
   given back with `release_stack` when the thread is joined or reaped)
-  and mallocs a record,
-  puts its stack range into a table of 64 and calls `threads::start`
+  and mallocs a record, puts the thread's block of thread-local storage
+  at the top of its stack (below), the record into a table of 64 (for
+  join and the reaper) and calls `threads::start`
   (placement from `pthread_attr_setplacement_np`, default `HEAVY`,
-  `RARELY`, `START_ANYWAY`). Which thread runs is found from ESP in that
-  table, no kernel call (the main thread: in none), so `pthread_self` and
-  `errno` cost a scan of 64 words. Mutexes (normal, recursive,
+  `RARELY`, `START_ANYWAY`). The thread's first act is to point `GS` at
+  its block and its thread-local record pointer at its record; which
+  thread runs is that pointer (none: the main thread), so `pthread_self`
+  and `errno` cost one load, no kernel call. Mutexes (normal, recursive,
   error-checking), conditions (a sequence word), read-write locks, once,
   barriers and semaphores are words changed atomically, waited on with
   `wait_while` only when contended. Detached threads are reaped
@@ -134,6 +136,26 @@ Through the code, with diagrams: `ThreadsWalkthrough.md`.
   (`./ports.sh NAME` after picolibc changes; `nm LIB | grep ' U errno$'`
   finds one that isn't). Every program now imports the module `threads`
   (`libthreads.so` in the C library's link group).
+- **Native TLS** in programs (choice 6B, without the loader: programs are
+  static), so `thread_local`, `__thread` and libposix's record pointer
+  work in gcc builds: `user.ld` gathers `.tdata` and `.tbss` (`PT_TLS`,
+  which QKernel ignores); the runtime (`thread_storage.cpp`,
+  `qos/runtime/thread_storage.h`) makes a thread's block from them (i386
+  variant II: the variables just below the thread pointer, which points
+  at itself) and points `GS` at it (`SET_THREAD_BASE`, then `GS` loaded).
+  `crt0` makes the main thread's first thing, on its own frame;
+  `pthread_create` at the top of the new stack; a copy of the program
+  (`fork`) starts with its original's `GS` and base (`COPY_PROGRAM`). A thread started
+  with the bare `threads::start` has none and faults on its first
+  thread-local variable (`errno`, the C library's locks) unless it makes
+  and uses one itself (`data/test/copytest`'s thread does). Shared
+  libraries still can't have TLS (the linker refuses `PT_TLS`). `bin/linux`
+  shares `GS` with its Linux program (`Docs/LinuxPrograms.md`). So far the
+  only thread-local variable in every program is libposix's record pointer
+  (a block of 8 bytes). `data/test/tlstest` checks a 66KB block: zeroed and
+  initialised variables, one aligned to 64, one from another file, a copy
+  per POSIX thread from the template, objects made and destroyed per
+  thread, a `threads::start` thread with its own block, and `fork`.
 - **Emulated TLS** (`Src/user/runtime/emutls.cpp`, clang builds): a
   variable gets an index on first use; each thread an array of its copies
   under one pthread key (libpthread's functions referred to weakly:
@@ -383,16 +405,16 @@ LDT per program; `%gs:0` holds the address).
 
 - Least work; `thread_local` in C++ keeps not working with gcc.
 
-**The `GS` part of B is built** (for Linux programs, `Docs/LinuxPrograms.md`;
-QOS's own programs still use none of it): the system call `SET_THREAD_BASE`
+**B is built**, without the loader's part (`Built` above, "Native TLS"),
+and its `GS` part serves Linux programs too (`Docs/LinuxPrograms.md`): the system call `SET_THREAD_BASE`
 sets the calling thread's base in its processor's GDT (one per processor,
 `gdt::THREAD_DATA`) and returns the selector for `GS`. The entry stubs needn't
 save `GS`: QKernel and the modules never use it, so it stays as it is through
 calls and interrupts. Only a switch between tasks on a shared core changes
 it, and `tasks::run_task`/`switch_out` keep it with its base, next to the x87
 state (`usermode::thread_data`). A program or thread starts with base 0
-(`usermode::run`). `data/test/gstest` tests it on shared cores and cores of
-their own.
+(`usermode::run`), and the runtime gives it its block. `data/test/gstest`
+tests it on shared cores and cores of their own.
 
 ## Choice 7: what ends what
 

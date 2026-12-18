@@ -505,7 +505,7 @@ flowchart TB
         TH["pthread.cpp<br/>pthread_create / join / exit,<br/>mutex, cond, rwlock, once,<br/>keys, barrier, semaphores"]
     end
     subgraph libposix
-        TR["thread_records.cpp<br/>Record per thread,<br/>current() from ESP"]
+        TR["thread_records.cpp<br/>Record per thread,<br/>current(): a thread_local pointer"]
         WT["waiting.cpp<br/>wait_while / wake on a word,<br/>lock / unlock (Drepper)"]
         LL["libc_locks.cpp<br/>__retarget_lock_*,<br/>__lock___libc_recursive_mutex,<br/>__qos_errno"]
     end
@@ -528,23 +528,24 @@ flowchart TB
 ### Which thread is running: no kernel call
 
 `errno` is read and written all the time, so finding the thread must be
-cheap. Every thread libpthread starts runs on a stack it asked the kernel for,
-and that stack's range is in a table of 64 (`thread_records.cpp`):
+cheap. Each thread has a block of thread-local storage that `GS` points at
+(the runtime's `thread_storage.cpp`), and in it a pointer to its record
+(`thread_records.cpp`), which the compiler reads as `gs:[-4]`:
 
 ```mermaid
 flowchart LR
-    Q(["current()"]) --> ESP[read ESP]
-    ESP --> SCAN{"in one of the<br/>64 stack ranges?"}
-    SCAN -- yes --> REC["that thread's Record"]
-    SCAN -- no --> MAIN["the main thread's Record<br/>(its stack is the program's,<br/>below STACK_TOP)"]
+    Q(["current()"]) --> TL["thread_local Record *<br/>(gs:[offset])"]
+    TL --> SET{"set?"}
+    SET -- yes --> REC["that thread's Record"]
+    SET -- "no (nullptr)" --> MAIN["the main thread's Record"]
     REC --> E1["errno: record.error"]
     MAIN --> E2["errno: the global errno<br/>(old ports use it directly)"]
 ```
 
-An entry is written low and record first, `high` last (release), and
-cleared `high` first; a reader loads `high` (acquire) before the rest.
-A thread only ever matches its own entry, which `pthread_create` wrote
-before starting it.
+`pthread_create` makes the block at the top of the new thread's stack;
+the thread's first act (`thread_main`) is `thread_storage::use` (its `GS`)
+and `thread_records::become` (the pointer). Nothing before them may touch
+a thread-local variable.
 
 ### A mutex: one word
 

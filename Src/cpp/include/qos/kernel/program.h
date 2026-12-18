@@ -47,6 +47,7 @@
 #include "qos/kernel/paging.h"
 #include "qos/kernel/program_identity.h"
 #include "qos/kernel/symbols.h"
+#include "qos/kernel/usermode.h"
 
 #include <cstdint>
 #include <span>
@@ -148,6 +149,9 @@ struct Program {
 	std::uint64_t thread_stacks = 0;
 	std::uintptr_t linux_entry = 0;	// where its INT 0x80s with Linux's numbers go (LINUX_ENTRY), 0: nowhere
 	std::uintptr_t heap_start = HEAP_START;	// the heap is [heap_start, heap_end): load() picks it
+	// GS and its base at its start: none, or for a copy its original's
+	// (COPY_PROGRAM: the copy's memory has the same addresses)
+	usermode::ThreadData thread_data = usermode::NO_THREAD_DATA;
 };
 
 // Why load() failed, as far as it says more than "not valid"
@@ -206,7 +210,8 @@ QOS_CALL NotCopied copy(const Program &original, std::uintptr_t entry, std::uint
 QOS_CALL std::uint32_t run(Program &program);
 
 // The same from entry with ESP = user_stack_top (one of its threads,
-// qos/kernel/threads.h): until that flow calls EXIT (or faults)
+// qos/kernel/threads.h, which starts without GS's base): until that flow
+// calls EXIT (or faults)
 QOS_CALL std::uint32_t run_from(Program &program, std::uintptr_t entry, std::uintptr_t user_stack_top);
 
 // The program run() is running (also during its system calls and module

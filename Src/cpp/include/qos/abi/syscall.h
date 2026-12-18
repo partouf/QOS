@@ -12,7 +12,9 @@
 // except the calls that act on the caller's own core or only read: EXIT,
 // YIELD and EVENT_WAIT (they wait or end the program there), PROGRAM and
 // CLOCK (they only read), LINUX_ENTRY (it only keeps the address), SET_THREAD_BASE (that core's GDT), PROTECT_PAGES and
-// UNMAP_PAGES (that core's TLB must forget the old rights or pages). Docs/StartingPrograms.md.
+// UNMAP_PAGES (that core's TLB must forget the old rights or pages);
+// COPY_PROGRAM reads the caller's GS there and hands the rest over.
+// Docs/StartingPrograms.md.
 //
 //   EXIT         EBX = exit code: end the calling program; the kernel's
 //                qos::usermode::run() returns the code. With no program
@@ -91,11 +93,12 @@
 //                copy of the caller: its memory as it is now, the same
 //                libraries, heap, limits, group, standard streams (with their
 //                positions) and mounts of fs, LINUX_ENTRY; it starts at
-//                that address with that stack (every other register as at a
+//                that address with that stack and the caller's GS and its
+//                base (SET_THREAD_BASE; every other register as at a
 //                program's start: the caller keeps what it needs on the
 //                stack). Not copied: what modules keep for a program by its
-//                number (sockets, the mailbox with its subscriptions), GS's
-//                base, CPU time. Else qos::run::NO_COPY plus a
+//                number (sockets, the mailbox with its subscriptions), CPU
+//                time. Else qos::run::NO_COPY plus a
 //                qos::run::Result: OVER_LIMIT, NO_MEMORY (also over the
 //                limits DATA or ADDRESS_SPACE), NO_CORE, LIST_FULL, INVALID
 //                (the caller has threads), ...; checked before anything is
