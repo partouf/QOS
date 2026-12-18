@@ -1,0 +1,121 @@
+--- a/src/network/dns.c
++++ b/src/network/dns.c
+@@ -42,7 +42,7 @@
+ #include "util/memory.h"
+ #include "util/time.h"
+ 
+-#ifdef WIN32
++#if defined(WIN32) || defined(__QOS__)	/* a copy made by fork can't write back through a pipe */
+ #define NO_ASYNC_LOOKUP
+ #endif
+ 
+--- a/src/network/socket.c
++++ b/src/network/socket.c
+@@ -425,12 +425,17 @@
+ }
+ #endif /* CONFIG_IPV6 */
+ 
++#ifndef IN_LOOPBACKNET
++#define IN_LOOPBACKNET 127
++#endif
++
+ static inline int
+ check_if_local_address4(struct sockaddr_in *addr)
+ {
+ 	ELOG
+-	struct ifaddrs *ifaddrs;
+ 	int local = (ntohl(addr->sin_addr.s_addr) >> 24) == IN_LOOPBACKNET;
++#if HAVE_GETIFADDRS
++	struct ifaddrs *ifaddrs;
+ 
+ 	if (!local && !getifaddrs(&ifaddrs)) {
+ 		struct ifaddrs *ifa;
+@@ -451,6 +456,7 @@
+ 
+ 		freeifaddrs(ifaddrs);
+ 	}
++#endif
+ 
+ 	return local;
+ }
+--- a/src/network/ssl/socket.c
++++ b/src/network/ssl/socket.c
+@@ -490,7 +490,13 @@
+ 
+ #ifdef USE_OPENSSL
+ 
+-#ifndef WIN32
++#if defined(OPENSSL_NO_SOCK)	/* QOS's OpenSSL: no socket BIO, a descriptor's does the same */
++	{
++		BIO *bio = BIO_new_fd(socket->fd, BIO_NOCLOSE);
++
++		SSL_set_bio((SSL *)socket->ssl, bio, bio);
++	}
++#elif !defined(WIN32)
+ 	SSL_set_fd((SSL *)socket->ssl, socket->fd);
+ #else
+ 	SSL_set_fd((SSL *)socket->ssl, ssl_sock_fd);
+--- a/src/network/ssl/ssl.c
++++ b/src/network/ssl/ssl.c
+@@ -175,6 +175,9 @@
+ 	ssl_set_private_paths(context);
+ #endif
+ 	SSL_CTX_set_default_verify_paths(context);
++#ifdef __QOS__	/* QOS's root can't hold /etc/ssl/: the CA bundle where QOS's ports look (curl) */
++	SSL_CTX_load_verify_locations(context, "/etc/cacert.pem", NULL);
++#endif
+ 	socket_SSL_ex_data_idx = SSL_get_ex_new_index(0, NULL,
+ 						      NULL,
+ 						      socket_SSL_ex_data_dup,
+--- a/src/osdep/osdep.c
++++ b/src/osdep/osdep.c
+@@ -245,10 +245,13 @@
+ 		*x = ws.ws_col;
+ 		*y = ws.ws_row;
+ 
++#ifndef __QOS__	/* QOS's struct winsize has rows and columns only */
+ 		if (ws.ws_col && ws.ws_row && ws.ws_xpixel && ws.ws_ypixel) {
+ 			*cw = ws.ws_xpixel / ws.ws_col;
+ 			*ch = ws.ws_ypixel / ws.ws_row;
+-		} else {
++		} else
++#endif
++		{
+ 			*cw = 8;
+ 			*ch = 16;
+ 		}
+--- a/src/session/download.c
++++ b/src/session/download.c
+@@ -667,6 +667,7 @@
+ 		}
+ 	}
+ 
++#ifndef __QOS__	/* QOS keeps no times */
+ 	if (file_download->remotetime
+ 	    && get_opt_bool("document.download.set_original_time",
+ 	                    file_download->ses)) {
+@@ -675,6 +676,7 @@
+ 		foo.actime = foo.modtime = file_download->remotetime;
+ 		utime(file_download->file, &foo);
+ 	}
++#endif
+ 
+ 	/* abort_download_and_beep allows term==NULL.  */
+ 	abort_download_and_beep(file_download, term);
+--- a/src/config/home.c
++++ b/src/config/home.c
+@@ -235,6 +235,14 @@
+ 	}
+ 	elinks_confdir = getenv("ELINKS_CONFDIR");
+ 	pa = get_cmd_opt_str("config-dir");
++#ifdef __QOS__
++	/* $HOME is the root of QOS's own volume, whose directories don't
++	 * nest: the data partition instead, or no directory at all */
++	if ((!elinks_confdir || !*elinks_confdir) && (!pa || !*pa)) {
++		xdg_config_home = test_confdir(NULL, "/data/elinks", NULL);
++		goto end;
++	}
++#endif
+ 
+ 	if (elinks_confdir && *elinks_confdir && (!pa || !*pa)) {
+ 		xdg_config_home = test_confdir(NULL, elinks_confdir, NULL);
