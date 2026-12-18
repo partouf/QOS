@@ -1,12 +1,12 @@
 # sshd needs libssh (./ports.sh libssh, after openssl and zlib: libssh.a
 # and its headers in the sysroot); without it the program only says so
-# (no_libssh.cpp)
+# (no_libssh.cpp). WITH_SERVER: libssh/sftp.h declares its SFTP server only then
 find_library(SSH_LIBRARY NAMES libssh.a ssh)
 find_path(SSH_INCLUDE_DIR libssh/libssh.h)
 if(SSH_LIBRARY AND SSH_INCLUDE_DIR)
 	add_executable(sshd sshd.cpp authorized_keys.cpp commands.cpp host_key.cpp logins.cpp relay.cpp sessions.cpp starting.cpp)
 	target_include_directories(sshd PRIVATE "${SSH_INCLUDE_DIR}")
-	target_compile_definitions(sshd PRIVATE LIBSSH_STATIC=1)
+	target_compile_definitions(sshd PRIVATE LIBSSH_STATIC=1 WITH_SERVER=1)
 	# libssh guards its state with pthread mutexes (libpthread)
 	find_package(Threads REQUIRED)
 	target_link_libraries(sshd PRIVATE "${SSH_LIBRARY}" crypto z Threads::Threads)

@@ -8,9 +8,12 @@
 
 #include <libssh/callbacks.h>
 #include <libssh/server.h>
+#include <libssh/sftp.h>
+#include <libssh/sftpserver.h>
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 
 namespace sshd::sessions::detail {
@@ -30,6 +33,8 @@ struct Session {
 	std::optional<std::string> command;	// an exec request not carried out yet
 	bool wants_shell = false;	// a shell request not answered yet
 	std::optional<logins::Window> window;	// the client asked for a terminal
+	sftp_session sftp = nullptr;	// the subsystem "sftp" (scp, sftp), served by libssh
+	bool has_sftp_data = false;	// it got some since the loop last looked
 	ssh_channel_callbacks_struct channel_callbacks{};
 };
 
@@ -94,6 +99,50 @@ int on_env(ssh_session, ssh_channel, const char *, const char *, void *)
 	return 0;
 }
 
+// The bytes at the start of data that make whole SFTP packets (each a
+// big-endian length, then that many bytes)
+std::uint32_t whole_packets_length(const std::span<const std::uint8_t> data)
+{
+	constexpr std::uint32_t LENGTH_BYTES = 4;
+	std::uint32_t whole = 0;
+	while (data.size() - whole >= LENGTH_BYTES) {
+		const auto at = data.subspan(whole, LENGTH_BYTES);
+		const std::uint32_t packet = std::uint32_t{at[0]} << 24 | std::uint32_t{at[1]} << 16
+			| std::uint32_t{at[2]} << 8 | at[3];
+		if (packet > data.size() - whole - LENGTH_BYTES) {
+			break;
+		}
+		whole += LENGTH_BYTES + packet;
+	}
+	return whole;
+}
+
+// From the subsystem "sftp" on, the channel's data goes to libssh's SFTP
+// server, which carries out each request with the POSIX calls (libposix).
+// Only whole packets: given a piece of one at the end, libssh's callback
+// fails after it carried out the others, and gets them all again (what a
+// data callback doesn't take stays for the next call).
+int on_sftp_data(const ssh_session ssh, const ssh_channel channel, void *data, const std::uint32_t length,
+	const int is_stderr, void *userdata)
+{
+	auto &session = of(userdata);
+	session.has_sftp_data = true;
+	const auto whole = whole_packets_length({static_cast<const std::uint8_t *>(data), length});
+	return whole == 0 ? 0 : sftp_channel_default_data_callback(ssh, channel, data, whole, is_stderr, &session.sftp);
+}
+
+int on_subsystem(const ssh_session ssh, const ssh_channel channel, const char *name, void *userdata)
+{
+	auto &session = of(userdata);
+	if (session.command || session.wants_shell
+		|| sftp_channel_default_subsystem_request(ssh, channel, name, &session.sftp) != SSH_OK) {
+		return SSH_ERROR;
+	}
+	session.channel_callbacks.channel_data_function = on_sftp_data;
+	qos::runtime::println("sshd: {}: sftp", session.user);
+	return SSH_OK;
+}
+
 // A session channel, once logged in (one per connection); nullptr refuses it
 ssh_channel on_channel_open(const ssh_session ssh, void *userdata)
 {
@@ -112,6 +161,7 @@ ssh_channel on_channel_open(const ssh_session ssh, void *userdata)
 	callbacks.channel_pty_request_function = on_pty;
 	callbacks.channel_pty_window_change_function = on_window_change;
 	callbacks.channel_env_request_function = on_env;
+	callbacks.channel_subsystem_request_function = on_subsystem;
 	ssh_callbacks_init(&callbacks);
 	ssh_set_channel_callbacks(session.channel, &callbacks);
 	return session.channel;
@@ -137,6 +187,14 @@ void answer(Session &session)
 	const auto status = is_login ? logins::run(client, *session.window) : commands::run(client, command);
 	qos::runtime::println("sshd: {}: {} -> {}", session.user, is_login ? "logged out" : command.empty() ? "sh" : command, status);
 	finish(session.channel, status);
+}
+
+// One channel, one request: the client leaves now
+void let_leave(const Session &session)
+{
+	for (int goodbyes = 0; goodbyes < POLLS_TO_LEAVE && ssh_is_connected(session.ssh) != 0
+			&& ssh_event_dopoll(session.event, POLL_MILLISECONDS) != SSH_ERROR; ++goodbyes) {
+	}
 }
 
 } // namespace sshd::sessions::detail
@@ -167,17 +225,29 @@ void serve(const ssh_session ssh, const std::string_view allowed_keys)
 			|| ssh_event_dopoll(event, detail::POLL_MILLISECONDS) == SSH_ERROR) {
 			break;
 		}
+		if (session.sftp != nullptr) {
+			if (ssh_channel_is_open(session.channel) == 0 || ssh_channel_is_eof(session.channel) != 0) {
+				qos::runtime::println("sshd: {}: sftp ended", session.user);
+				detail::finish(session.channel, 0);
+				detail::let_leave(session);
+				break;
+			}
+			// a transfer is no idle client
+			if (session.has_sftp_data) {
+				session.has_sftp_data = false;
+				polls = 0;
+			}
+			continue;
+		}
 		if (session.command || session.wants_shell) {
 			detail::answer(session);
-			// one channel, one request: the client leaves now
-			for (int goodbyes = 0; goodbyes < detail::POLLS_TO_LEAVE && ssh_is_connected(ssh) != 0
-					&& ssh_event_dopoll(event, detail::POLL_MILLISECONDS) != SSH_ERROR; ++goodbyes) {
-			}
+			detail::let_leave(session);
 			break;
 		}
 	}
 	ssh_event_remove_session(event, ssh);
 	ssh_event_free(event);
+	sftp_server_free(session.sftp);
 	if (session.channel != nullptr) {
 		ssh_channel_free(session.channel);
 	}
