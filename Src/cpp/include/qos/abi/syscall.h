@@ -68,8 +68,9 @@
 //                the stack (bin/linux, Docs/LinuxPrograms.md)
 //   SET_THREAD_BASE EBX = address -> EAX = a selector: once the calling
 //                thread has loaded it into GS, gs:[n] is address + n, for
-//                this thread only. 0 at the start of each thread. (Linux's
-//                set_thread_area.)
+//                this thread only. 0 at the start of each thread, unless
+//                threads::start was given one (qos/modules/threads.h).
+//                (Linux's set_thread_area.)
 //   PROGRAM      -> EAX = the calling program's number (1, 2, ...; never
 //                reused: qos/modules/programs.h), the C library's getpid
 //   YIELD        EBX = microseconds -> EAX = 0. With 0: give the core to

@@ -189,7 +189,7 @@ void divides_by_0_sse(std::uintptr_t)
 std::uint32_t start(void (*entry)(std::uintptr_t), const std::uintptr_t argument, const threads::Work work)
 {
 	return threads::start(reinterpret_cast<std::uintptr_t>(entry), reinterpret_cast<void *>(argument),
-		reinterpret_cast<std::uintptr_t>(stacks[next_stack++ % STACKS] + STACK_BYTES), static_cast<std::uint32_t>(work),
+		reinterpret_cast<std::uintptr_t>(stacks[next_stack++ % STACKS] + STACK_BYTES), 0, static_cast<std::uint32_t>(work),
 		static_cast<std::uint32_t>(threads::SharedMemory::RARELY), static_cast<std::uint32_t>(threads::IfUnmet::FAIL));
 }
 

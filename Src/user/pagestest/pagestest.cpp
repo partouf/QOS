@@ -76,7 +76,7 @@ void tries_to_protect(const std::uintptr_t address)
 std::uint32_t result_of(void (*entry)(std::uintptr_t), const std::uintptr_t address)
 {
 	const auto thread = threads::start(reinterpret_cast<std::uintptr_t>(entry), reinterpret_cast<void *>(address),
-		reinterpret_cast<std::uintptr_t>(stack + sizeof(stack)), static_cast<std::uint32_t>(threads::Work::LIGHT),
+		reinterpret_cast<std::uintptr_t>(stack + sizeof(stack)), 0, static_cast<std::uint32_t>(threads::Work::LIGHT),
 		static_cast<std::uint32_t>(threads::SharedMemory::RARELY), static_cast<std::uint32_t>(threads::IfUnmet::START_ANYWAY));
 	std::uint32_t value = 0;
 	return thread != threads::FAILED && threads::join(thread, std::span<char>{reinterpret_cast<char *>(&value), sizeof(value)})

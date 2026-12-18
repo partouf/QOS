@@ -1,8 +1,8 @@
 // gstest: a GS base per thread (the system call SET_THREAD_BASE,
 // Docs/Threads.md): kept in calls and across switches on a shared core,
 // each thread its own on one core and on several, none at the start of a
-// thread (so not the one that ran there before), and threads that don't
-// use it aren't touched. The main thread's is its thread-local storage
+// thread (so not the one that ran there before) unless threads::start gave
+// it one, and threads that don't use it aren't touched. The main thread's is its thread-local storage
 // (the runtime's, qos/runtime/thread_storage.h), so it only checks that;
 // the threads here have none and use GS themselves. Prints each check; the
 // exit code is the number that failed.
@@ -172,10 +172,19 @@ void reads_a_lot(const std::uintptr_t index)
 	threads::exit(wrong + wrong_in_turns(blocks[index]));
 }
 
-std::uint32_t start(void (*entry)(std::uintptr_t), const std::uintptr_t argument, const threads::Work work)
+// Given a base by threads::start: on it from its first instruction, and keeps it
+void starts_with_it(const std::uintptr_t index)
+{
+	const bool was_at = is_at(blocks[index]);
+	threads::exit((was_at ? 0 : 1000) + wrong_in_turns(blocks[index]));
+}
+
+std::uint32_t start(void (*entry)(std::uintptr_t), const std::uintptr_t argument, const threads::Work work,
+	const Block *base = nullptr)
 {
 	return threads::start(reinterpret_cast<std::uintptr_t>(entry), reinterpret_cast<void *>(argument),
-		reinterpret_cast<std::uintptr_t>(stacks[next_stack++ % STACKS] + STACK_BYTES), static_cast<std::uint32_t>(work),
+		reinterpret_cast<std::uintptr_t>(stacks[next_stack++ % STACKS] + STACK_BYTES), reinterpret_cast<std::uintptr_t>(base),
+		static_cast<std::uint32_t>(work),
 		static_cast<std::uint32_t>(threads::SharedMemory::RARELY), static_cast<std::uint32_t>(threads::IfUnmet::FAIL));
 }
 
@@ -204,6 +213,10 @@ int main()
 	t::check("a second thread's", t::join(shared[2]) == 0);
 	t::check("a third thread's", t::join(shared[3]) == 0);
 	t::check("a new thread there starts without", t::join(t::start(t::starts_without, t::NO_ARGUMENT, threads::Work::LIGHT)) == 0);
+	t::blocks[7] = t::Block{&t::blocks[7], 107};
+	t::check("one given a base by start has it from its start, and keeps it",
+		t::join(t::start(t::starts_with_it, 7, threads::Work::LIGHT, &t::blocks[7])) == 0);
+	t::check("the next one there starts without again", t::join(t::start(t::starts_without, t::NO_ARGUMENT, threads::Work::LIGHT)) == 0);
 	t::check("the main thread's is still there", t::has_thread_storage());
 
 	// At the same time on cores of their own, if there are any
@@ -214,6 +227,9 @@ int main()
 		t::check("and on a third", t::join(second) == 0);
 		t::check("they ran at the same time", t::most_running.load() == 2);
 		t::check("a new thread on such a core starts without", t::join(t::start(t::starts_without, t::NO_ARGUMENT, threads::Work::HEAVY)) == 0);
+		t::blocks[8] = t::Block{&t::blocks[8], 108};
+		t::check("one given a base there has it from its start",
+			t::join(t::start(t::starts_with_it, 8, threads::Work::HEAVY, &t::blocks[8])) == 0);
 	} else {
 		t::join(first);
 		t::join(second);

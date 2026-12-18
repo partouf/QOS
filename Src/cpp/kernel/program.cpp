@@ -465,9 +465,12 @@ QOS_CALL std::uint32_t run(Program &program)
 	return run_with(program, program.entry, program.stack_top, program.thread_data);
 }
 
-QOS_CALL std::uint32_t run_from(Program &program, const std::uintptr_t entry, const std::uintptr_t user_stack_top)
+QOS_CALL std::uint32_t run_from(Program &program, const std::uintptr_t entry, const std::uintptr_t user_stack_top,
+	const std::uintptr_t thread_base)
 {
-	return run_with(program, entry, user_stack_top, usermode::NO_THREAD_DATA);
+	const auto thread_data = thread_base == 0 ? usermode::NO_THREAD_DATA
+		: usermode::ThreadData{gdt::THREAD_DATA | gdt::RPL_USER, static_cast<std::uint32_t>(thread_base)};
+	return run_with(program, entry, user_stack_top, thread_data);
 }
 
 QOS_CALL limits::Result limit(const std::uint32_t number, const limits::Resource resource,

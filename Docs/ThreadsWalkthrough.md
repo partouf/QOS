@@ -13,21 +13,24 @@ function names are the stable part.
 
 | Export | What it does | Where it runs |
 |---|---|---|
-| `start(entry, argument, stack_top, work, shared_memory, if_unmet)` | starts `entry(argument)` in ring 3 on the program's stack; its id, or `FAILED` (also for a `nullptr` argument) | the caller's core asks, the boot processor places and starts |
+| `start(entry, argument, stack_top, thread_pointer, work, shared_memory, if_unmet)` | starts `entry(argument)` in ring 3 on the program's stack, with `GS` on its block of thread-local storage (`thread_pointer`; 0: none); its id, or `FAILED` (also for a `nullptr` argument) | the caller's core asks, the boot processor places and starts |
 | `exit(value)` | ends the calling thread (a returning thread function comes here with 0) | the caller's core |
 | `join(thread, exit_value)` | waits for a thread to end, its exit value, frees its slot | the caller's core, waiting without using it |
 | `self()` | the calling thread's id, `MAIN` (0) in the first thread | the caller's core |
 | `allocate_stack(size)`, `release_stack(top)` | a stack in a 4MB slot of the program's thread stack area, never-mapped pages below it (an overflow faults), and the slot given back (its pages kept for the next stack: `Kernel.md`, "Thread stacks") | the boot processor (it maps the pages) |
 
+Programs start one through the runtime (`qos/runtime/threads.h`), which
+takes C++'s types (a function, the placement's enums, the block) and gives
+the id or nothing; the export itself takes numbers, as every export does:
+
 ```cpp
 void work(void *argument) { ... }	// returning ends the thread with 0; argument: not nullptr
 const auto stack_top = threads::allocate_stack(65536);	// 0: none
-const auto thread = threads::start(reinterpret_cast<std::uintptr_t>(&work), argument, stack_top,
-	static_cast<std::uint32_t>(threads::Work::HEAVY),
-	static_cast<std::uint32_t>(threads::SharedMemory::RARELY),
-	static_cast<std::uint32_t>(threads::IfUnmet::WAIT));
+const auto block = qos::runtime::thread_storage::make(stack_top);	// its thread-local storage at the top
+const auto thread = qos::runtime::threads::start(&work, argument, block,
+	{.work = threads::Work::HEAVY, .if_unmet = threads::IfUnmet::WAIT});
 std::uint32_t exit_value;
-threads::join(thread, std::span<char>{reinterpret_cast<char *>(&exit_value), sizeof(exit_value)});
+threads::join(*thread, std::span<char>{reinterpret_cast<char *>(&exit_value), sizeof(exit_value)});
 threads::release_stack(stack_top);	// the thread has left it
 ```
 
@@ -543,10 +546,10 @@ flowchart LR
 `errno` needs no record: it is a `thread_local int` of its own in the
 same block (`libc_locks.cpp`), and `__qos_errno()` returns its address.
 
-`pthread_create` makes the block at the top of the new thread's stack;
-the thread's first act (`thread_main`) is `thread_storage::use` (its `GS`)
-and `thread_records::become` (the pointer). Nothing before them may touch
-a thread-local variable.
+`pthread_create` makes the block at the top of the new thread's stack and
+gives its thread pointer to `threads::start`: the thread starts with `GS`
+on it. Its first act (`thread_main`) is `thread_records::become` (the
+pointer); nothing before that may use the C library's locks.
 
 ### A mutex: one word
 
@@ -611,9 +614,9 @@ sequenceDiagram
     participant J as pthread_join / reaper
     P->>P: calloc Record, calloc Record, threads::allocate_stack (256KB)
     P->>P: thread_table::add (before it runs), its TLS block at the stack's top
-    P->>K: threads::start(thread_main, record, stack top, placement)
+    P->>K: threads::start(thread_main, record, stack top, TLS block, placement)
     K-->>P: kernel id (stored atomically in the record)
-    K->>T: thread_main(record)
+    K->>T: thread_main(record), GS on its TLS block
     T->>T: result = start(argument)
     T->>T: pthread_exit: key destructors, threads::exit(0)
     J->>K: threads::join (or try_join for a detached one)

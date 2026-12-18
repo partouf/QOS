@@ -36,6 +36,7 @@ struct Thread {
 	std::uintptr_t entry;
 	std::uintptr_t argument;
 	std::uintptr_t user_stack_top;
+	std::uintptr_t thread_base;	// GS's base from its first instruction (0: none)
 	std::uint32_t cpu;	// the core it runs on
 	std::uint32_t exit_value;	// once ENDED
 	tasks::Waiter *joiner;	// the join() waiting for it, nullptr if none
@@ -46,6 +47,7 @@ struct Request {
 	std::uintptr_t entry;
 	std::uintptr_t argument;
 	std::uintptr_t stack_top;
+	std::uintptr_t thread_base;
 	::threads::Work work;
 	::threads::SharedMemory shared_memory;
 	::threads::IfUnmet if_unmet;

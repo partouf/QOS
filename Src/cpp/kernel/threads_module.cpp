@@ -15,14 +15,15 @@
 #include <span>
 
 std::uint32_t threads::start(const std::uintptr_t entry, void *const argument, const std::uintptr_t stack_top,
-	const std::uint32_t work, const std::uint32_t shared_memory, const std::uint32_t if_unmet)
+	const std::uintptr_t thread_pointer, const std::uint32_t work, const std::uint32_t shared_memory,
+	const std::uint32_t if_unmet)
 {
 	if (argument == nullptr || work > static_cast<std::uint32_t>(Work::HEAVY)
 		|| shared_memory > static_cast<std::uint32_t>(SharedMemory::OFTEN) || if_unmet > static_cast<std::uint32_t>(IfUnmet::FAIL)) {
 		return FAILED;
 	}
 	return qos::threads::start(qos::threads::Request{entry, reinterpret_cast<std::uintptr_t>(argument), stack_top,
-		static_cast<Work>(work), static_cast<SharedMemory>(shared_memory), static_cast<IfUnmet>(if_unmet)});
+		thread_pointer, static_cast<Work>(work), static_cast<SharedMemory>(shared_memory), static_cast<IfUnmet>(if_unmet)});
 }
 
 static_assert(threads::MAX_STACK == qos::program::MAX_THREAD_STACK);

@@ -210,9 +210,11 @@ QOS_CALL NotCopied copy(const Program &original, std::uintptr_t entry, std::uint
 QOS_CALL std::uint32_t run(Program &program);
 
 // The same from entry with ESP = user_stack_top (one of its threads,
-// qos/kernel/threads.h, which starts without GS's base): until that flow
-// calls EXIT (or faults)
-QOS_CALL std::uint32_t run_from(Program &program, std::uintptr_t entry, std::uintptr_t user_stack_top);
+// qos/kernel/threads.h) and thread_base as GS's base (THREAD_DATA in GS,
+// as after SET_THREAD_BASE; 0: none, GS the plain data selector): until
+// that flow calls EXIT (or faults)
+QOS_CALL std::uint32_t run_from(Program &program, std::uintptr_t entry, std::uintptr_t user_stack_top,
+	std::uintptr_t thread_base);
 
 // The program run() is running (also during its system calls and module
 // calls), nullptr if none; on the boot processor, the program whose system

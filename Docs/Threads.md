@@ -150,18 +150,26 @@ Through the code, with diagrams: `ThreadsWalkthrough.md`.
   variant II: the variables just below the thread pointer, which points
   at itself) and points `GS` at it (`SET_THREAD_BASE`, then `GS` loaded).
   `crt0` makes the main thread's first thing, on its own frame;
-  `pthread_create` at the top of the new stack; a copy of the program
-  (`fork`) starts with its original's `GS` and base (`COPY_PROGRAM`). A thread started
-  with the bare `threads::start` has none and faults on its first
+  `pthread_create` at the top of the new stack, and gives its thread
+  pointer to `threads::start` (through the runtime's `qos::runtime::threads::start`,
+  `qos/runtime/threads.h`: the entry a function, the placement the
+  module's enums, the block, the id or nothing), which starts the thread with `GS` on it
+  already (QKernel sets the base and loads `GS` as `SET_THREAD_BASE` would,
+  before the thread's first instruction): no system call in the thread,
+  and no moment in which it runs without. A copy of the program (`fork`)
+  starts with its original's `GS` and base (`COPY_PROGRAM`). A thread
+  started without one (`thread_pointer` 0) has none and faults on its first
   thread-local variable (`errno`, the C library's locks) unless it makes
-  and uses one itself (`data/test/copytest`'s thread does). Shared
+  and uses one itself. Shared
   libraries still can't have TLS (the linker refuses `PT_TLS`). `bin/linux`
   shares `GS` with its Linux program (`Docs/LinuxPrograms.md`). So far the
   only thread-local variable in every program is libposix's record pointer
   (a block of 8 bytes). `data/test/tlstest` checks a 66KB block: zeroed and
   initialised variables, one aligned to 64, one from another file, a copy
   per POSIX thread from the template, objects made and destroyed per
-  thread, a `threads::start` thread with its own block, and `fork`.
+  thread, a `threads::start` thread given a block, and `fork`;
+  `data/test/gstest` that a thread given a base starts on it, on a shared
+  core and on one of its own, and the next one there starts without.
 - **Emulated TLS** (`Src/user/runtime/emutls.cpp`, clang builds): a
   variable gets an index on first use; each thread an array of its copies
   under one pthread key (libpthread's functions referred to weakly:

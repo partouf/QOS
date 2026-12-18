@@ -46,7 +46,7 @@ void check(const std::string_view what, const bool ok)
 std::uint32_t start(void (*entry)(std::uintptr_t), const std::uintptr_t argument, const threads::Work work,
 	const threads::SharedMemory shared_memory, const threads::IfUnmet if_unmet, const std::uintptr_t top = stack_top())
 {
-	return threads::start(reinterpret_cast<std::uintptr_t>(entry), reinterpret_cast<void *>(argument), top,
+	return threads::start(reinterpret_cast<std::uintptr_t>(entry), reinterpret_cast<void *>(argument), top, 0,
 		static_cast<std::uint32_t>(work), static_cast<std::uint32_t>(shared_memory), static_cast<std::uint32_t>(if_unmet));
 }
 
@@ -118,7 +118,7 @@ void yields_then_exits(const std::uintptr_t value)
 void starts_and_joins(std::uintptr_t)
 {
 	const auto inner = threads::start(reinterpret_cast<std::uintptr_t>(&yields_then_exits), reinterpret_cast<void *>(5),
-		stack_top(), static_cast<std::uint32_t>(threads::Work::LIGHT), static_cast<std::uint32_t>(threads::SharedMemory::OFTEN),
+		stack_top(), 0, static_cast<std::uint32_t>(threads::Work::LIGHT), static_cast<std::uint32_t>(threads::SharedMemory::OFTEN),
 		static_cast<std::uint32_t>(threads::IfUnmet::FAIL));
 	threads::exit(inner == threads::FAILED ? NO_ROOM : join(inner));
 }
@@ -257,7 +257,7 @@ int main()
 	t::check("stack outside the program refused", t::start(t::count, t::NO_ARGUMENT, threads::Work::LIGHT, threads::SharedMemory::RARELY,
 		threads::IfUnmet::START_ANYWAY, 0xC0000000) == threads::FAILED);
 	t::check("bad Work refused", threads::start(reinterpret_cast<std::uintptr_t>(&t::count),
-		reinterpret_cast<void *>(t::NO_ARGUMENT), t::stack_top(), 7, 0, 0) == threads::FAILED);
+		reinterpret_cast<void *>(t::NO_ARGUMENT), t::stack_top(), 0, 7, 0, 0) == threads::FAILED);
 	t::check("a nullptr argument refused", t::start(t::count, 0, threads::Work::LIGHT, threads::SharedMemory::RARELY,
 		threads::IfUnmet::START_ANYWAY) == threads::FAILED);
 

@@ -12,6 +12,7 @@
 #include "qos/runtime/stream.h"
 #include "qos/runtime/system_call.h"
 #include "qos/runtime/thread_storage.h"
+#include "qos/runtime/threads.h"
 
 #include <cstdint>
 #include <cstdlib>
@@ -82,9 +83,8 @@ rlim_t current_of(const int resource)
 
 // A thread started here (argument: its block of thread-local storage, as
 // every thread that calls into the runtime or the C library needs)
-void copies_itself(const std::uintptr_t thread_pointer)
+void copies_itself(void *)
 {
-	qos::runtime::thread_storage::use(thread_pointer);
 	const auto copy = qos::runtime::copy(qos::run::Sharing::ALLOWED);
 	if (copy && *copy == 0) {
 		_exit(0);
@@ -184,13 +184,11 @@ int main()
 
 	// Threads
 	const auto block = qos::runtime::thread_storage::make(reinterpret_cast<std::uintptr_t>(t::stack + sizeof(t::stack)));
-	const auto thread = threads::start(reinterpret_cast<std::uintptr_t>(&t::copies_itself),
-		reinterpret_cast<void *>(block.thread_pointer),
-		block.low / 16 * 16, static_cast<std::uint32_t>(threads::Work::LIGHT),
-		static_cast<std::uint32_t>(threads::SharedMemory::RARELY), static_cast<std::uint32_t>(threads::IfUnmet::START_ANYWAY));
+	const auto thread = qos::runtime::threads::start(&t::copies_itself, reinterpret_cast<void *>(block.thread_pointer),
+		block, {.work = threads::Work::LIGHT});
 	std::uint32_t answer = 0;
-	t::check("refused with threads", thread != threads::FAILED
-		&& threads::join(thread, std::span<char>{reinterpret_cast<char *>(&answer), sizeof(answer)})
+	t::check("refused with threads", thread
+		&& threads::join(*thread, std::span<char>{reinterpret_cast<char *>(&answer), sizeof(answer)})
 		&& answer == static_cast<std::uint32_t>(Result::INVALID));
 	t::check("allowed once they ended", t::in_copy([] { return 4; }) == 4);
 

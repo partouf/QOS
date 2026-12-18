@@ -4,7 +4,7 @@
 // from another file, in the main thread, in POSIX threads (each its own,
 // from the template, not from the thread that started it), objects with a
 // constructor and a destructor per thread, a thread started with
-// threads::start that makes its own block, and a copy of the program
+// threads::start given a block made for it, and a copy of the program
 // (fork). Prints each check; the exit code is the number that failed.
 #include "elsewhere.h"
 
@@ -12,6 +12,7 @@
 #include "qos/runtime/print.h"
 #include "qos/runtime/stream.h"
 #include "qos/runtime/thread_storage.h"
+#include "qos/runtime/threads.h"
 
 #include <errno.h>
 #include <pthread.h>
@@ -135,12 +136,13 @@ void *in_thread(void *argument)
 	return nullptr;
 }
 
-// A thread of threads::start, with a block it makes itself (argument: its
-// thread pointer); no C library in it: its errno would be the main thread's
-void in_native_thread(const std::uintptr_t thread_pointer)
+// A thread of threads::start, with a block made for it, which start gave it
+// (argument: its thread pointer, to compare); no C library in it: its errno
+// would be the main thread's
+void in_native_thread(void *const thread_pointer)
 {
-	qos::runtime::thread_storage::use(thread_pointer);
-	const bool is_fresh = answer == 42 && tlstest::elsewhere::value == 7 && big[BIG_BYTES - 1] == 0
+	const bool is_fresh = qos::runtime::thread_storage::current() == reinterpret_cast<std::uintptr_t>(thread_pointer)
+		&& answer == 42 && tlstest::elsewhere::value == 7 && big[BIG_BYTES - 1] == 0
 		&& is_aligned(aligned, ALIGNMENT);
 	answer = 77;
 	threads::exit(is_fresh && answer == 77 ? 0 : 1);
@@ -188,16 +190,14 @@ int main()
 			&& t::constructed.load() == t::THREADS);
 	t::check("destroyed at each thread's end", t::destroyed.load() == t::THREADS);
 
-	// A thread of threads::start with a block it makes itself
+	// A thread of threads::start given a block made for it (the runtime's start)
 	const auto block = qos::runtime::thread_storage::make(
 		reinterpret_cast<std::uintptr_t>(t::native_stack + sizeof(t::native_stack)));
-	const auto native = threads::start(reinterpret_cast<std::uintptr_t>(&t::in_native_thread),
-		reinterpret_cast<void *>(block.thread_pointer),
-		block.low / t::STACK_ALIGNMENT * t::STACK_ALIGNMENT, static_cast<std::uint32_t>(threads::Work::LIGHT),
-		static_cast<std::uint32_t>(threads::SharedMemory::RARELY), static_cast<std::uint32_t>(threads::IfUnmet::START_ANYWAY));
+	const auto native = qos::runtime::threads::start(&t::in_native_thread, reinterpret_cast<void *>(block.thread_pointer),
+		block, {.work = threads::Work::LIGHT});
 	std::uint32_t native_result = 1;
-	t::check("a thread of threads::start with a block of its own", native != threads::FAILED
-		&& threads::join(native, std::span<char>{reinterpret_cast<char *>(&native_result), sizeof(native_result)})
+	t::check("a thread of threads::start with a block of its own", native
+		&& threads::join(*native, std::span<char>{reinterpret_cast<char *>(&native_result), sizeof(native_result)})
 		&& native_result == 0 && t::answer == 1);
 
 	// A copy: the same values, at the same addresses

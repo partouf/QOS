@@ -13,6 +13,7 @@
 
 #include "qos/modules/threads.h"
 #include "qos/runtime/thread_storage.h"
+#include "qos/runtime/threads.h"
 
 #include <errno.h>
 #include <pthread.h>
@@ -32,7 +33,6 @@ namespace thread_records = qos::posix::thread_records;
 namespace waiting = qos::posix::waiting;
 
 constexpr std::size_t DEFAULT_STACK_BYTES = 256 * 1024;
-constexpr std::uintptr_t STACK_ALIGNMENT = 16;	// threads::start's
 constexpr std::int64_t NANOSECONDS_PER_SECOND = 1000000000;
 constexpr std::int64_t NANOSECONDS_PER_MICROSECOND = 1000;
 constexpr std::uint32_t LONGEST_WAIT_MICROSECONDS = 0xFFFFFFF0;	// below wait_while's 0 = no limit, as uint32
@@ -144,14 +144,13 @@ void reap_detached()
 	}
 }
 
-// Where a thread starts (threads::start's entry): its block of
-// thread-local storage and its record before anything else (errno, the C
-// library's locks), then its function, then pthread_exit with what it
-// returned
+// Where a thread starts (threads::start's entry, its block of thread-local
+// storage in use from the start): its record before anything else (errno,
+// the C library's locks), then its function, then pthread_exit with what
+// it returned
 void thread_main(void *const argument)
 {
 	auto &self = *static_cast<thread_records::Record *>(argument);
-	qos::runtime::thread_storage::use(self.thread_pointer);
 	thread_records::become(self);
 	pthread_exit(self.start(self.argument));
 }
@@ -240,15 +239,15 @@ int pthread_create(pthread_t *thread, const pthread_attr_t *attributes, void *(*
 		free(record);
 		return EAGAIN;
 	}
-	const auto stack = block.low / detail::STACK_ALIGNMENT * detail::STACK_ALIGNMENT;
-	const auto id = ::threads::start(reinterpret_cast<std::uintptr_t>(&detail::thread_main),
-		record, stack, chosen.work, chosen.shared_memory, chosen.if_unmet);
-	if (id == ::threads::FAILED) {
+	const auto id = qos::runtime::threads::start(&detail::thread_main, record, block,
+		{static_cast<::threads::Work>(chosen.work), static_cast<::threads::SharedMemory>(chosen.shared_memory),
+			static_cast<::threads::IfUnmet>(chosen.if_unmet)});
+	if (!id) {
 		detail::free_record(*record);
 		return EAGAIN;
 	}
 	// only pthread_join and the reaper read it (the thread itself never does)
-	std::atomic_ref<std::uint32_t>{record->kernel_id}.store(id, std::memory_order_release);
+	std::atomic_ref<std::uint32_t>{record->kernel_id}.store(*id, std::memory_order_release);
 	*thread = detail::handle_of(*record);
 	return 0;
 }

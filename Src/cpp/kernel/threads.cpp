@@ -176,7 +176,7 @@ QOS_CALL void run_thread(void *argument)
 	std::uint32_t exit_value = usermode::ENDED_BY + usermode::SIGNAL_KILL;
 	if (!is_ending(program)) {	// asked after this: the IPI comes as it enters ring 3 (interrupts on there)
 		auto *const before = swap_running(&thread);
-		exit_value = program::run_from(program, thread.entry, thread.user_stack_top);
+		exit_value = program::run_from(program, thread.entry, thread.user_stack_top, thread.thread_base);
 		swap_running(before);
 	}
 	const SpinLock::Hold hold{table_lock};
@@ -234,6 +234,7 @@ QOS_CALL std::uint32_t place_and_start(void *argument)
 	thread->entry = request.entry;
 	thread->argument = request.argument;
 	thread->user_stack_top = first_frame;
+	thread->thread_base = request.thread_base;
 	thread->cpu = place.core->number;
 	const auto id = thread->id;	// before it is handed over: the slot may be joined and reused after
 	const bool prepared = usermode::prepare(place.core->number);

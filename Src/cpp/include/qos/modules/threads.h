@@ -3,15 +3,17 @@
 // kernel side qos/kernel/threads.h): threads in programs (Docs/Threads.md).
 // Plain C++: it needs nothing from QOS. Open to programs: link against
 // Output/libthreads.so (target_link_libraries(NAME PRIVATE threads)).
+// Programs start a thread through the runtime, qos::runtime::threads::start
+// (qos/runtime/threads.h), which takes C++'s types for what start() below
+// takes as numbers:
 //
 //   void work(void *argument) { ... }	// returning ends the thread with 0; argument: not nullptr
 //   const auto stack_top = threads::allocate_stack(65536);	// 0: none
-//   const auto thread = threads::start(reinterpret_cast<std::uintptr_t>(&work), argument, stack_top,
-//       static_cast<std::uint32_t>(threads::Work::HEAVY),
-//       static_cast<std::uint32_t>(threads::SharedMemory::RARELY),
-//       static_cast<std::uint32_t>(threads::IfUnmet::WAIT));
+//   const auto block = qos::runtime::thread_storage::make(stack_top);	// its thread-local storage
+//   const auto thread = qos::runtime::threads::start(&work, argument, block,
+//       {.work = threads::Work::HEAVY, .if_unmet = threads::IfUnmet::WAIT});	// nothing: not started
 //   std::uint32_t exit_value;
-//   threads::join(thread, std::span<char>{reinterpret_cast<char *>(&exit_value), sizeof(exit_value)});
+//   threads::join(*thread, std::span<char>{reinterpret_cast<char *>(&exit_value), sizeof(exit_value)});
 //   threads::release_stack(stack_top);	// after the join: the thread has left it
 //
 // A thread runs in ring 3 like the program's first one (its main thread),
@@ -61,16 +63,19 @@ enum class IfUnmet : std::uint32_t {
 	FAIL = 2,	// return FAILED
 };
 
-// threads::start(entry, argument, stack_top, work, shared_memory, if_unmet)
-// -> the new thread's id, FAILED if none started: a thread of the calling
-// program that runs entry(argument) (entry: the address of a
-// `void entry(void *)` in the program; argument: not nullptr, refused; the
-// kernel only hands it on)
-// on the stack below stack_top (the program's writable memory, 16-byte
-// aligned; the kernel writes the first 20 bytes below it). work,
-// shared_memory, if_unmet: a Work, SharedMemory and IfUnmet as numbers.
-// Also FAILED when the table of threads is full or no core has room.
-std::uint32_t start(std::uintptr_t entry, void *argument, std::uintptr_t stack_top,
+// threads::start(entry, argument, stack_top, thread_pointer, work,
+// shared_memory, if_unmet) -> the new thread's id, FAILED if none started:
+// a thread of the calling program that runs entry(argument) (entry: the
+// address of a `void entry(void *)` in the program; argument: not nullptr,
+// refused; the kernel only hands it on) on the stack below stack_top (the
+// program's writable memory, 16-byte aligned; the kernel writes the first
+// 20 bytes below it), with thread_pointer as GS's base from its first
+// instruction on (its block of thread-local storage,
+// qos/runtime/thread_storage.h: as if it had called SET_THREAD_BASE and
+// loaded GS; 0: none, as the system call's 0). work, shared_memory,
+// if_unmet: a Work, SharedMemory and IfUnmet as numbers. Also FAILED when
+// the table of threads is full or no core has room.
+std::uint32_t start(std::uintptr_t entry, void *argument, std::uintptr_t stack_top, std::uintptr_t thread_pointer,
 	std::uint32_t work, std::uint32_t shared_memory, std::uint32_t if_unmet);
 
 // threads::allocate_stack(size) -> the top of a new stack for a thread of

@@ -5,10 +5,11 @@
 // template), i386 variant II as gcc and clang reach it: GS's base is the
 // thread pointer, which points at itself, and the variables lie just below
 // it (gs:[negative offset]). crt0 makes the main thread's; whoever starts
-// another thread makes one for it (libpthread does) and the thread uses it
-// first thing, before it touches a thread-local variable: errno and the C
-// library's locks are found through one. A thread without one faults on
-// its first.
+// another thread makes one for it (libpthread does) and gives its thread
+// pointer to threads::start, which starts the thread on it; a thread started
+// without one can still use() it, first thing, before it touches a
+// thread-local variable: errno and the C library's locks are found through
+// one. A thread without one faults on its first.
 
 #include <cstdint>
 
