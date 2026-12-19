@@ -8,12 +8,16 @@
 #					   Output/ports/fbdoom64-e350)
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
+# QOS's compiler (gcc next to CXX, else gcc 16.2), with the build machine's
+# glibc; C17, as it was written for (in C23 its boolean's false is a keyword)
+gxx=${CXX:-/opt/compiler-explorer/gcc-16.2.0/bin/g++}
+gcc=${gxx%g++}gcc
 if [ "${QOS_64:-0}" = 1 ]; then
 	to=${1:-$here/../../Output/ports/fbdoom64}
-	compiler="gcc"
+	compiler="$gcc -std=gnu17"
 else
 	to=${1:-$here/../../Output/ports/fbdoom}
-	compiler="gcc -m32"
+	compiler="$gcc -std=gnu17 -m32"
 fi
 case "${QOS_CPU:-}" in
 "") ;;

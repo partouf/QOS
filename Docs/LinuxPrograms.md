@@ -201,7 +201,14 @@ there: `fork` and waiting).
 
 A program made by others: Ubuntu's 32-bit BusyBox (`apt-get download
 busybox-static:i386`, unpacked with `dpkg-deb -x`, 272 tools in one static
-file; for the 64-bit image `busybox-static` of amd64, `Output/ports/busybox64`). Tried: `ls`, `cat`, `cp`, `mv`, `rm`, `mkdir`, `touch`, `find`, `grep`,
+file; for the 64-bit image `busybox-static` of amd64, `Output/ports/busybox64`).
+For the E-350 BusyBox 1.36.1 is built here (`QOS_64=1 QOS_CPU=e350
+ports/busybox/build.sh`: its default configuration without `tc`, static,
+gcc 16.2, `-march=btver1`), reading in pieces of 64KB as Ubuntu's: with the
+default 4KB `md5sum` took 0.89 s of CPU time for 33MB instead of 0.38 s,
+each read being a system call through `bin/linux`. Against Ubuntu's on the
+E-350: `md5sum` 0.37 s against 0.39 s, `sha256sum` 0.95 s against 0.94 s,
+`gzip` 0.82 s against 0.96 s. Tried: `ls`, `cat`, `cp`, `mv`, `rm`, `mkdir`, `touch`, `find`, `grep`,
 `sed`, `awk`, `sort`, `wc`, `head`, `md5sum`, `cmp`, `tar`, `stat`, `du`, `date`,
 `uname`, `id`, `seq`, `sleep`, `gzip`, `dd`, and `sh -c` with its own tools, `>` and
 `>>`; scripts with subshells, programs one after the other, in a loop with `>`,
