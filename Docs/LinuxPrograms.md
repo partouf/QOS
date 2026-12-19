@@ -280,9 +280,14 @@ program mapped itself, and not once it has threads (no TLB shootdown).
 `Src/user/linux/sockets.cpp`: Linux's socket calls (x86_64's own numbers;
 i386's `socketcall` and its direct calls 359-373, `sendmmsg`, `recvmmsg`) on
 libposix's sockets, whose constants and `sockaddr_in` are Linux's: IPv4,
-TCP and UDP (`PosixSockets.md`); IPv6, `AF_UNIX` and netlink sockets fail
-with `EAFNOSUPPORT` (glibc's `getaddrinfo` copes). Translated: `msghdr` and
-`mmsghdr` (Linux's `size_t` lengths; no control data), the timevals of
+TCP and UDP (`PosixSockets.md`), and `AF_UNIX` streams (libposix's local
+sockets on `fs`'s: `connect` at once, without `begin_connect`); IPv6 and
+netlink sockets fail with `EAFNOSUPPORT` (glibc's `getaddrinfo` copes).
+Translated: `msghdr` and `mmsghdr` (Linux's `size_t` lengths), their
+control data (`SCM_RIGHTS` only, anything else `EINVAL`: Linux's `cmsghdr`
+has a `size_t` length, so in 64-bit its data starts at 16 where libposix's
+starts at 12 + padding; descriptors that don't fit are closed and
+`MSG_CTRUNC` set; `MSG_CMSG_CLOEXEC` marks them), the timevals of
 `SO_RCVTIMEO`/`SO_SNDTIMEO` (i386's 32-bit ones and `_NEW` 64-bit ones),
 `SOCK_CLOEXEC`. A call that waits (connect, accept, receiving, sending, and
 `read`/`write`/`readv`/`writev` on a socket) is tried without waiting under
@@ -292,7 +297,9 @@ handshake runs without the lock between libposix's `begin_connect` and
 `end_connect` (`compat/posix/sockets.h`). `poll`/`select` hold the lock only
 for looking (`compat/posix/readiness.h`), no longer for the wait. Tried:
 BusyBox `wget` (an HTTP download, checked), `nslookup` (UDP) and `nc -l`
-(accept), 32-bit in QEMU and 64-bit on the E-350. Not yet: a signal ends no
+(accept), 32-bit in QEMU and 64-bit on the E-350; `data/test/linux_unix`
+(`Src/user/unixtest/unixtest.c` built for Linux: a memfd and a socket
+passed between two programs, `SharedMemory.md`), 32- and 64-bit. Not yet: a signal ends no
 wait (`EINTR`), `epoll`, `ioctl`'s `FIONBIO`/`FIONREAD`.
 
 ## Not there yet

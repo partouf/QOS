@@ -83,6 +83,8 @@ if [ "$QOS_64" = 1 ]; then
 	mcopy -o -i "$TEST_DISK@@$DATA" Output/x86_64/linux_fbtest ::/test/linux_fb
 	"${CXX%g++}gcc" -O1 -static -w -o Output/x86_64/linux_memfdtest Src/user/memfdtest/memfdtest.c
 	mcopy -o -i "$TEST_DISK@@$DATA" Output/x86_64/linux_memfdtest ::/test/linux_memfd
+	"${CXX%g++}gcc" -O1 -static -w -o Output/x86_64/linux_unixtest Src/user/unixtest/unixtest.c
+	mcopy -o -i "$TEST_DISK@@$DATA" Output/x86_64/linux_unixtest ::/test/linux_unix
 	python3 -I tools/fat_mark_executable.py "$TEST_DISK@@$DATA" test bin
 	echo "make_test_disk: $TEST_DISK: QOS from $IMAGE, the test programs in data/test"
 	exit 0
@@ -105,5 +107,7 @@ mcopy -o -i "$TEST_DISK@@$DATA" Output/linux_forktest ::/test/linux_fork
 mcopy -o -i "$TEST_DISK@@$DATA" Output/linux_fbtest ::/test/linux_fb
 "${CXX%g++}gcc" -m32 -O1 -static -w -o Output/linux_memfdtest Src/user/memfdtest/memfdtest.c
 mcopy -o -i "$TEST_DISK@@$DATA" Output/linux_memfdtest ::/test/linux_memfd
+"${CXX%g++}gcc" -m32 -O1 -static -w -o Output/linux_unixtest Src/user/unixtest/unixtest.c
+mcopy -o -i "$TEST_DISK@@$DATA" Output/linux_unixtest ::/test/linux_unix
 python3 -I tools/fat_mark_executable.py "$TEST_DISK@@$DATA" test bin
 echo "make_test_disk: $TEST_DISK: QOS from Output/qos.img, the test programs in data/test"

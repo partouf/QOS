@@ -272,7 +272,8 @@ exports, no libposix.
   listener whose sender closed its own, refusals, a plain receive
   dropping): 27 checks, in 32- and 64-bit.
 - **libposix's `AF_UNIX`** and `socketpair`, with `SCM_RIGHTS`, are on top
-  of these (`PosixSockets.md`). **Not yet:** `bin/linux`'s.
+  of these (`PosixSockets.md`), and `bin/linux` translates Linux's
+  `AF_UNIX` streams and `SCM_RIGHTS` onto them (`LinuxPrograms.md`).
 
 ### Links (`etc/links.conf`)
 

@@ -125,8 +125,12 @@ made with it in view; it doesn't replace that decision.
   also built for Linux (`data/test/linux_memfd`, `make_test_disk.sh`):
   passes on Linux itself, natively and through `bin/linux`, in 32- and
   64-bit, two and six processors.
-- Not built yet: tokens in `fs`'s local sockets (`SCM_RIGHTS`, the sockets
-  session's), the Wayland server's pools and keymap.
+- `SCM_RIGHTS` in `bin/linux` (`Src/user/linux/sockets.cpp`): Linux's
+  control data translated to libposix's and back (`LinuxPrograms.md`,
+  "Sockets"); `data/test/linux_unix` passes a memfd and a socket between
+  two Linux programs, 32- and 64-bit. The `fs` side and libposix's
+  `AF_UNIX` are the sockets session's (`FsLayers.md`, `PosixSockets.md`).
+- Not built yet: the Wayland server's pools and keymap.
 
 ## The calls, sketched
 
