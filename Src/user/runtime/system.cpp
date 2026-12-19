@@ -55,7 +55,12 @@ namespace qos::runtime::system {
 
 Names names()
 {
+	// the program's own width is the system's: each image runs only its own
+#if defined(__x86_64__)
+	return {"QOS", detail::host_name(), "0", "QOS", "x86_64"};
+#else
 	return {"QOS", detail::host_name(), "0", "QOS", "i686"};
+#endif
 }
 
 } // namespace qos::runtime::system

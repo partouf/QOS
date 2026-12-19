@@ -15,7 +15,7 @@ struct Names {
 	std::string host;	// etc/hostname's
 	std::string release;	// "0"
 	std::string version;	// "QOS"
-	std::string machine;	// "i686"
+	std::string machine;	// "i686", "x86_64" in the 64-bit image
 };
 
 [[nodiscard]] Names names();
