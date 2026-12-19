@@ -96,7 +96,29 @@ if [ "$QOS_64" = 1 ]; then
 	mcopy -o -i "$TEST_DISK@@$DATA" Output/x86_64/linux_memfdtest ::/test/linux_memfd
 	"${CXX%g++}gcc" -O1 -static -w -o Output/x86_64/linux_unixtest Src/user/unixtest/unixtest.c
 	mcopy -o -i "$TEST_DISK@@$DATA" Output/x86_64/linux_unixtest ::/test/linux_unix
-	python3 -I tools/fat_mark_executable.py "$TEST_DISK@@$DATA" test bin
+	# a dynamic one: the build machine's libwayland-client against QOS's
+	# Wayland server; its loader and libraries (ldd's) into linux/, where
+	# bin/linux looks (Docs/LinuxPrograms.md, "Dynamic programs"). Needs
+	# libwayland-dev and wayland-scanner, else left out.
+	if command -v wayland-scanner > /dev/null && [ -f /usr/include/wayland-client.h ]; then
+		generated=Output/x86_64/generated/wayland
+		mkdir -p "$generated"
+		wayland-scanner client-header third_party/wayland/xdg-shell.xml "$generated/xdg-shell-client-protocol.h"
+		wayland-scanner private-code third_party/wayland/xdg-shell.xml "$generated/xdg-shell-protocol.c"
+		"${CXX%g++}gcc" -O1 -w -I"$generated" -o Output/x86_64/linux_wayland Src/user/linux/tests/wayland.c \
+			"$generated/xdg-shell-protocol.c" -lwayland-client
+		mcopy -o -i "$TEST_DISK@@$DATA" Output/x86_64/linux_wayland ::/test/linux_wayland
+		for directory in /linux /linux/lib64 /linux/lib /linux/lib/x86_64-linux-gnu; do
+			mmd -i "$TEST_DISK@@$DATA" "::$directory" 2> /dev/null || true
+		done
+		ldd Output/x86_64/linux_wayland | while read -r name arrow file rest; do
+			case $name in
+			/lib64/*) mcopy -o -i "$TEST_DISK@@$DATA" "$name" "::/linux$name" ;;
+			*.so*) [ "$arrow" = "=>" ] && mcopy -o -i "$TEST_DISK@@$DATA" "$(readlink -f "$file")" "::/linux/lib/x86_64-linux-gnu/$name" ;;
+			esac
+		done
+	fi
+	python3 -I tools/fat_mark_executable.py "$TEST_DISK@@$DATA" test bin linux/lib64
 	echo "make_test_disk: $TEST_DISK: QOS from $IMAGE, the test programs in data/test"
 	exit 0
 fi

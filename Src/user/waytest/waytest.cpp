@@ -6,8 +6,10 @@
 // shared memory shown (its token passed beside the bytes), the pool grown
 // and a second picture from the new part, the keymap (when the server has
 // one), and that a request to an object that isn't there ends the
-// connection with wl_display's error. Prints each check; the exit code is
-// the number that failed.
+// connection with wl_display's error. Then, where the test disk has it
+// (64-bit), the Linux client data/test/linux_wayland
+// (Src/user/linux/tests/wayland.c) through bin/linux, against the same
+// server. Prints each check; the exit code is the number that failed.
 #include "protocol.h"
 #include "wire.h"
 
@@ -34,8 +36,11 @@ namespace protocol = wayland::protocol;
 namespace wire = wayland::wire;
 
 constexpr std::string_view SERVER = "data/bin/wayland";
-constexpr std::string_view SERVER_SECONDS = "4";
-constexpr std::string_view SOCKET_NAME = "wayland-0";
+constexpr std::string_view SERVER_SECONDS = "20";	// at most: ended when the checks are done
+constexpr std::string_view LINUX = "bin/linux";
+constexpr std::string_view LINUX_CLIENT = "/data/test/linux_wayland";
+constexpr std::uint32_t LINUX_CLIENT_MS = 15000;	// loading its libraries from the data partition included
+constexpr std::string_view SOCKET_NAME = "/run/wayland-0";	// the server's (Src/user/wayland/connections.h)
 constexpr std::uint32_t CONNECT_TRIES = 100;
 constexpr std::uint32_t CONNECT_REST = 20000;	// microseconds
 constexpr std::uint32_t WAIT_MS = 2000;		// for an answer
@@ -274,10 +279,27 @@ void pause(const std::uint32_t milliseconds)
 	}
 }
 
-bool has_keymap_file()
+// The program's exit code once it ended; nullopt if it didn't within milliseconds
+std::optional<std::uint32_t> wait_for(const std::uint32_t program, const std::uint32_t milliseconds)
 {
-	return qos::runtime::stream::File{KEYMAP_PATH, qos::runtime::stream::File::Mode::READ}.is_open();
+	for (std::uint32_t waited = 0; waited < milliseconds; waited += CONNECT_REST / 1000) {
+		const auto status = qos::runtime::status(program);
+		if (status.status == qos::run::Status::ENDED) {
+			return status.exit_code;
+		}
+		if (status.status == qos::run::Status::NO_PROGRAM) {
+			return std::nullopt;
+		}
+		pause(CONNECT_REST / 1000);
+	}
+	return std::nullopt;
 }
+
+bool has_file(const std::string_view path)
+{
+	return qos::runtime::stream::File{path, qos::runtime::stream::File::Mode::READ}.is_open();
+}
+
 
 } // namespace waytest::detail
 
@@ -423,7 +445,7 @@ int main()
 				&& qos::runtime::map_shared_pages(detail::KEYMAP_AT, passed.pages, passed.number) == qos::runtime::SharedMapping::MAPPED
 				&& std::string_view{reinterpret_cast<const char *>(detail::KEYMAP_AT), size}.starts_with(start);
 		}));
-	if (detail::has_keymap_file()) {
+	if (detail::has_file(detail::KEYMAP_PATH)) {
 		detail::check("the keymap, in shared memory", has_keymap && is_keymap_readable);
 	} else {
 		detail::check("no keymap (the server has none)", !has_keymap);
@@ -444,6 +466,15 @@ int main()
 	detail::check("an unknown object: the error", error_code == static_cast<std::uint32_t>(protocol::wl_display::Error::INVALID_OBJECT));
 	detail::check("then the end", connection.is_ended());
 	static_cast<void>(fs::close_socket(*stream));
+
+	if (detail::has_file(detail::LINUX_CLIENT)) {
+		const auto client = qos::runtime::run(detail::LINUX, {detail::LINUX_CLIENT}, qos::run::Sharing::ONLY);
+		const auto exit_code = client ? detail::wait_for(*client, detail::LINUX_CLIENT_MS) : std::nullopt;
+		detail::check("the Linux client (linux_wayland): none failed", exit_code == 0u);
+	}
+	if (server) {
+		static_cast<void>(qos::runtime::end(*server));
+	}
 	qos::runtime::println("waytest: {} failed", detail::failed);
 	return static_cast<int>(detail::failed);
 }

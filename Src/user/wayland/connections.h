@@ -22,8 +22,10 @@
 
 namespace wayland::daemon {
 
-// The usual WAYLAND_DISPLAY
-constexpr std::string_view SOCKET_NAME = "wayland-0";
+// The name in fs, which a Linux client's libwayland makes of
+// $XDG_RUNTIME_DIR/$WAYLAND_DISPLAY with /run and wayland-0 (libposix takes
+// an AF_UNIX path as the name; no file is made)
+constexpr std::string_view SOCKET_NAME = "/run/wayland-0";
 
 // What one client's handles stand for: the things that came with its
 // bytes and aren't used yet, and those for it that aren't sent yet. One
