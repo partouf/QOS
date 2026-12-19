@@ -418,7 +418,8 @@ hides long mode: the 64-bit image then says so and halts).
      programs are at `0x400000`). The tests `linux_syscall`, `linux_glibc`,
      `linux_dup`, `linux_fork`, `linux_exec`, `linux_fb` pass; BusyBox
      (Ubuntu's amd64 `busybox-static`), fbdoom, ffmpeg and mplayer built
-     64-bit (`Docs/LinuxGraphics.md`).
+     64-bit (`Docs/LinuxGraphics.md`); on the E-350 all four run (fbdoom and
+     mplayer from its console).
 
    Still to do: the network tests (`socktest`, `tcptest`, `dnstest`, UDP: they
    need their peers on the host), programs above 4GB (the user range and the

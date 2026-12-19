@@ -92,7 +92,8 @@ ports/fbdoom/build.sh` (`Output/ports/fbdoom64/fbdoom`), and
 (`ffmpeg64`, `mplayer64`). mplayer needs `--enable-runtime-cpudetection`
 there: otherwise its `configure` builds for this machine (`-march=native`),
 with AVX, which QOS doesn't switch on and the E-350 hasn't. In QEMU: ffmpeg
-and mplayer play `mandel.avi`, Doom's `-timedemo demo1` runs to its end.
+and mplayer play `mandel.avi`, Doom's `-timedemo demo1` runs to its end; on
+the E-350 Doom and mplayer work from its console.
 Over the whole width (`-vf scale=1280:720`; `-fs` only centres it here) 3 s of
 it take 3.3 s of CPU time instead of 1.75: about all the E-350 has.
 
