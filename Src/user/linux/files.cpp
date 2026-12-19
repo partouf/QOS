@@ -39,6 +39,19 @@ std::string working;	// the working directory, absolute
 // Where QOS has the file a Linux program calls path, with the directory
 // descriptor it gave. All paths go through here: so far every program sees
 // QOS's own files.
+// Linux's directories of system libraries, which are in LINUX_ROOT: QOS's
+// own lib/ holds QOS's (files.h)
+std::string in_linux_root(std::string place)
+{
+	constexpr std::string_view SYSTEM[] = {"/lib", "/lib64", "/usr/lib", "/usr/lib64"};
+	for (const auto directory : SYSTEM) {
+		if (place.starts_with(directory) && (place.size() == directory.size() || place[directory.size()] == '/')) {
+			return std::string{LINUX_ROOT} + place;
+		}
+	}
+	return place;
+}
+
 std::string place_of(const std::uint32_t directory, const char *path)
 {
 	if (path == "/proc/self/exe"sv) {
@@ -46,9 +59,9 @@ std::string place_of(const std::uint32_t directory, const char *path)
 	}
 	const int descriptor = translation::directory(directory);
 	if (path[0] != '\0' && path[0] != '/' && descriptor == AT_FDCWD) {
-		return working + (working == "/" ? "" : "/") + path;
+		return in_linux_root(working + (working == "/" ? "" : "/") + path);
 	}
-	return directories::resolve(descriptor, path);
+	return in_linux_root(directories::resolve(descriptor, path));
 }
 
 // QOS's files have no inode numbers, but programs tell files apart by them
@@ -305,6 +318,14 @@ std::int32_t write_to(const std::uint32_t descriptor, const void *from, const st
 		display::show();	// such programs write a whole picture at once
 	}
 	return detail::unless_broken(written);
+}
+
+std::int32_t read_at(const std::uint32_t descriptor, void *into, const std::uintptr_t size, const std::int64_t offset)
+{
+	if (offset < 0) {
+		return -EINVAL;
+	}
+	return translation::result_of(pread(static_cast<int>(descriptor), into, size, static_cast<off_t>(offset)));
 }
 
 std::int32_t write_parts(const std::uint32_t descriptor, const void *parts, const std::uint32_t count)

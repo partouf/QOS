@@ -6,9 +6,12 @@ a 32-bit one in the 32-bit image, a 64-bit (x86_64) one in the 64-bit image
 itself: QKernel refuses to run such a file and says why (`LINUX_PROGRAM`), so
 `mplayer film.avi` is `linux /data/bin/mplayer film.avi`, also in a
 pipeline and over `ssh`. A file that doesn't say it is for Linux
-(`qos/kernel/program_identity.h`) still needs `linux` in front. So far: static
+(`qos/kernel/program_identity.h`) still needs `linux` in front. Static
 programs at a fixed address, also with glibc: BusyBox, Doom, ffmpeg and
-mplayer run (`Src/user/linux/tests/`).
+mplayer run (`Src/user/linux/tests/`); and dynamic ones, position-independent
+with Linux's dynamic loader and shared libraries: in the 64-bit image the
+build machine's own programs (Ubuntu's `bash`, `ls`, `tar`, ..., below,
+"Dynamic programs").
 
 `linux` is an ordinary QOS program (`Src/user/linux/`), and the Linux program
 runs inside it, in its address space, with its rights. Nothing protects the
@@ -66,15 +69,15 @@ it as a 32-bit one; glibc and musl don't use it).
 
 | | |
 |---|---|
-| files (`files.cpp`) | `open`, `openat`, `read`, `write`, `readv`, `writev`, `close`, `lseek`, `_llseek`, `statx`, `access`, `faccessat`, `readlink`, `readlinkat`, `ioctl` (a terminal's modes and size: `TCGETS`, `TCSETS`, `TIOCGWINSZ`), `mkdir`, `rename`, `unlink`, `rmdir` and their `*at` forms, `chmod`, `chown` (to root, whose all are), `truncate`, `utimensat` (QOS keeps no times), `fcntl`, `dup`, `dup2`, `dup3`, `pipe`, `pipe2` (libposix's: shared with copies, so BusyBox's `sh` runs `a | b` itself), `fsync` |
+| files (`files.cpp`) | `open`, `openat`, `creat`, `read`, `pread64`, `fadvise64` (advice: 0), `write`, `readv`, `writev`, `close`, `lseek`, `_llseek`, `statx`, `access`, `faccessat`, `readlink`, `readlinkat`, `ioctl` (a terminal's modes and size: `TCGETS`, `TCSETS`, `TIOCGWINSZ`), `mkdir`, `rename`, `unlink`, `rmdir` and their `*at` forms, `chmod`, `chown` (to root, whose all are), `truncate`, `utimensat` (QOS keeps no times), `fcntl`, `dup`, `dup2`, `dup3`, `pipe`, `pipe2` (libposix's: shared with copies, so BusyBox's `sh` runs `a | b` itself), `fsync` |
 | directories (`directories.cpp`) | `getdents64`, `getcwd`, `chdir`, `fchdir`; `openat` and the like relative to an open one |
-| memory (`memory.cpp`) | `mmap2` (new memory, or `/dev/fb0`: no files, no chosen address, nothing executable), `munmap`, `mprotect`, `set_thread_area` (through QKernel's `SET_THREAD_BASE`, `Docs/Threads.md`, choice 6; `GS` is shared: the program's TLS and `bin/linux`'s own, its `errno` and the C library's locks. Each system call switches to `bin/linux`'s first (`enter_own`) and back last (`leave_to_program`), a signal handler the other way round, with `SET_THREAD_BASE` only when the base differs: for a program with TLS, two more calls per system call) |
-| the program (`process.cpp`) | `exit`, `exit_group`, `getpid`, `gettid`, `uname` (the machine QOS's own: `i686` or `x86_64`), `time`, `clock_gettime`, `clock_nanosleep` (also the 64-bit ones), `gettimeofday`, `getrandom`, `ugetrlimit` (`getrlimit`), `prlimit64` (reading only), `getrusage`, the user and group (0) |
+| memory (`memory.cpp`) | `mmap2` and `mmap` (new memory in the heap; or in the pages below it for a file's contents, a chosen address or code, below; or `/dev/fb0`), `munmap`, `mprotect`, `arch_prctl` in 64-bit, `set_thread_area` (through QKernel's `SET_THREAD_BASE`, `Docs/Threads.md`, choice 6; `GS` is shared: the program's TLS and `bin/linux`'s own, its `errno` and the C library's locks. Each system call switches to `bin/linux`'s first (`enter_own`) and back last (`leave_to_program`), a signal handler the other way round, with `SET_THREAD_BASE` only when the base differs: for a program with TLS, two more calls per system call) |
+| the program (`process.cpp`) | `sysinfo` (memory: the module `memory`'s frames), `sched_getaffinity` (one processor), `sigaltstack` (accepted; handlers run on the program's stack), `exit`, `exit_group`, `getpid`, `gettid`, `uname` (the machine QOS's own: `i686` or `x86_64`), `time`, `clock_gettime`, `clock_nanosleep` (also the 64-bit ones), `gettimeofday`, `getrandom`, `ugetrlimit` (`getrlimit`), `prlimit64` (reading only), `getrusage`, the user and group (0) |
 | copies and signals (`children.cpp`) | `fork`, `vfork`, `clone` and `clone3` (not for threads), `waitpid`, `wait4`, `kill`, `tkill`, `tgkill`, `rt_sigaction`, `rt_sigsuspend` |
 | the screen (`framebuffer.cpp`, `raw_keys.cpp`; `LinuxGraphics.md`) | `/dev/fb0`: its `ioctl`s, `write`, `mmap2`; key codes from `/dev/tty` |
 | sound (`sound.cpp`; `Sound.md`) | `/dev/dsp`: its `ioctl`s, `write` |
 | waiting (`waiting.cpp`) | `pselect6`, also the 64-bit one; `poll`, `ppoll` |
-| answered, nothing to do | `set_tid_address`, `set_robust_list` (for threads), `rt_sigprocmask`, `setpgid`, `prctl` (the thread's name), `rseq` (`ENOSYS`: C libraries do without) |
+| answered, nothing to do | `getpeername` (`ENOTSOCK`: nothing here is a socket), `set_tid_address`, `set_robust_list` (for threads), `rt_sigprocmask`, `setpgid`, `prctl` (the thread's name), `rseq` (`ENOSYS`: C libraries do without) |
 
 `translation.cpp` goes between Linux's numbers and those of QOS's C library,
 which has newlib's: errors above 34 (`ENOSYS` is 38 there, 88 here), some of
@@ -156,12 +159,59 @@ here:
 
 At most 8 programs of one family run at a time (`RLIMIT_NPROC`).
 
+## Dynamic programs
+
+A position-independent program (`ET_DYN`) gets its place where there is
+room in the pages below the heap (`elf_file.cpp`), and so does its
+interpreter (`PT_INTERP`, Linux's dynamic loader: `ld-linux-x86-64.so.2`);
+the program starts at the loader's entry, with `AT_BASE` (the loader's
+place), `AT_PHDR` and `AT_ENTRY` (the program's). The loader does the rest
+itself: it opens the shared libraries and maps them with `mmap`.
+
+So `mmap` (`memory.cpp`) takes the pages below the heap (QKernel's
+`MAP_PAGES`, up to `0x10000000`, `bin/linux`'s own image there left alone)
+for what needs them: a file's contents (read into the pages: a private copy;
+`MAP_SHARED` only read-only, as nothing goes back to the file), a chosen
+address (`MAP_FIXED`: what was there of the program's is given back first;
+`MAP_FIXED_NOREPLACE`), or code (`PROT_EXEC`, read-only then). `PROT_NONE`
+is read-only (QOS has no pages without rights). Plain new memory still
+comes from the heap. A library's pages are its own in each program: no
+sharing between programs as QOS's own `lib/` has.
+
+The libraries: Linux's directories of them, `/lib`, `/lib64`, `/usr/lib`
+and `/usr/lib64`, are those in `/data/linux` for a Linux program
+(`files::LINUX_ROOT`, `files.cpp`); QOS's own `lib/` holds QOS's. A
+program of the build machine runs once its loader and libraries are there,
+as on that machine: `/data/linux/lib64/ld-linux-x86-64.so.2` and what
+`ldd PROGRAM` lists in `/data/linux/lib/x86_64-linux-gnu`. Onto the E-350
+(directories with BusyBox, files with `probe.py`):
+
+```
+ssh e350 'busybox mkdir -p /data/linux/lib64 /data/linux/lib/x86_64-linux-gnu /data/linux/usr/bin'
+tools/probe.py HOST --put /lib64/ld-linux-x86-64.so.2 data/linux/lib64/ld-linux-x86-64.so.2 --executable
+tools/probe.py HOST --put /lib/x86_64-linux-gnu/libc.so.6 data/linux/lib/x86_64-linux-gnu/libc.so.6
+tools/probe.py HOST --put /usr/bin/bash data/linux/usr/bin/bash --executable
+```
+
+No `/etc/ld.so.cache` (QOS's `etc/` hasn't one): the loader looks in its
+default directories. Its choice of code by the processor (glibc's ifuncs)
+looks at what the system switched on: QOS switches no AVX on, so none is
+used, also on a processor that has it.
+
+Tried (2026-12-19), Ubuntu 24.04's programs and libraries (glibc 2.39)
+unchanged: in QEMU `true`, `echo`, `cat`, `ls -l` (libselinux, PCRE2),
+`sha256sum` (libcrypto), `grep`, `sed`, `sort`, `wc`, `find`, `gzip` (its
+output unpacks to the file), `bash` with a loop, a pipe, `$(...)` and
+programs started by `exec`; on the E-350 the same and `tar` (an archive
+made and listed). What they ask for that isn't there: `statfs`, `socket`,
+`mincore`, `openat2`; they do without.
+
 ## The parts
 
 | File | What |
 |---|---|
 | `execution.cpp` | running a file, at the start and by `exec` |
-| `elf_file.cpp` | checking the file; the segments into pages at their own addresses, with their protection |
+| `elf_file.cpp` | checking the file; the segments into pages, at their own addresses or (position-independent) where there is room, with their protection; the interpreter |
 | `initial_stack.cpp` | the stack as Linux's `execve` makes it, and the jump |
 | `system_calls.cpp` | the entry and the calls |
 
@@ -177,10 +227,9 @@ program mapped itself, and not once it has threads (no TLB shootdown).
 ## Not there yet
 
 - Removing a directory (the module `fs` can't).
-- Sockets (`socketcall`), `/proc/meminfo` and the like, files in memory
-  (`mmap2` of a file).
-- Position-independent programs, shared libraries, threads, signals from
-  another program.
+- Sockets (`socketcall`, `socket`), `/proc/meminfo` and the like, `statfs`;
+  writing a mapped file back (`MAP_SHARED` with `PROT_WRITE`).
+- Threads, signals from another program.
 
 ## Testing
 

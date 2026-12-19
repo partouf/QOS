@@ -9,8 +9,10 @@
 #include "qos/runtime/thread_storage.h"
 
 #include <algorithm>
+#include <bitset>
 #include <cerrno>
 #include <sys/mman.h>
+#include <unistd.h>
 #include <utility>
 #include <vector>
 
@@ -61,6 +63,7 @@ constexpr std::uintptr_t whole_pages(const std::uintptr_t length)
 	return (length + qos::runtime::PAGE_SIZE - 1) & ~(qos::runtime::PAGE_SIZE - 1);
 }
 
+
 // [start, end) out of the list: what is left of a range on either side stays
 void forget(const std::uintptr_t start, const std::uintptr_t end)
 {
@@ -76,17 +79,149 @@ void forget(const std::uintptr_t start, const std::uintptr_t end)
 	maps = std::move(left);
 }
 
+// The pages below the heap taken for the Linux program, by number; and
+// this layer's own there (its image: user.ld ends it with .bss, after which
+// only the empty .ctors comes)
+std::bitset<PAGES_END / qos::runtime::PAGE_SIZE> taken;
+extern "C" char __code_start[];
+extern "C" char __ctors_end[];
+constexpr std::uintptr_t LOWEST = 0x400000;	// what free_pages hands out starts here
+
+bool is_own(const std::uintptr_t page)
+{
+	return page >= (reinterpret_cast<std::uintptr_t>(__code_start) & ~(qos::runtime::PAGE_SIZE - 1))
+		&& page < whole_pages(reinterpret_cast<std::uintptr_t>(__ctors_end));
+}
+
+// function(first page's address, count) for each run of taken pages in
+// [start, end)
+template <typename Function>
+void for_taken(const std::uintptr_t start, const std::uintptr_t end, const Function function)
+{
+	const auto last = std::min(end, PAGES_END) / qos::runtime::PAGE_SIZE;
+	for (auto page = start / qos::runtime::PAGE_SIZE; page < last;) {
+		if (!taken[page]) {
+			++page;
+			continue;
+		}
+		const auto first = page;
+		while (page < last && taken[page]) {
+			++page;
+		}
+		function(first * qos::runtime::PAGE_SIZE, static_cast<std::uint32_t>(page - first));
+	}
+}
+
+qos::syscall::Protection protection_of(const std::uint32_t protection)
+{
+	return (protection & PROT_EXEC) != 0 ? qos::syscall::Protection::EXECUTABLE
+		: (protection & PROT_WRITE) != 0 ? qos::syscall::Protection::WRITABLE : qos::syscall::Protection::READ_ONLY;
+}
+
+// A mapping in the pages below the heap: at address (MAP_FIXED) or where
+// there is room, length bytes of the file at offset in it (descriptor -1:
+// none), with protection
+std::intptr_t map_pages(const std::uintptr_t address, const std::uintptr_t length, const std::uint32_t protection,
+	const std::uint32_t flags, const std::int32_t descriptor, const std::uint64_t offset)
+{
+	constexpr std::uint32_t FIXED_NOREPLACE = 0x100000;	// MAP_FIXED_NOREPLACE
+	const auto bytes = whole_pages(length);
+	const auto count = static_cast<std::uint32_t>(bytes / qos::runtime::PAGE_SIZE);
+	const bool is_fixed = (flags & (MAP_FIXED | FIXED_NOREPLACE)) != 0;
+	auto start = address;
+	if (is_fixed) {
+		if (address % qos::runtime::PAGE_SIZE != 0 || address + bytes > PAGES_END || address + bytes < address) {
+			return -EINVAL;
+		}
+		for (auto page = address; page < address + bytes; page += qos::runtime::PAGE_SIZE) {
+			if (is_own(page) || ((flags & FIXED_NOREPLACE) != 0 && taken[page / qos::runtime::PAGE_SIZE])) {
+				return (flags & FIXED_NOREPLACE) != 0 ? -EEXIST : -ENOMEM;
+			}
+		}
+		give_back_pages(address, count);
+		forget(address, address + bytes);
+	} else {
+		start = free_pages(count);
+		if (start == 0) {
+			return -ENOMEM;
+		}
+	}
+	if (!take_pages(start, count)) {
+		return -ENOMEM;
+	}
+	if (descriptor != -1) {
+		auto *const into = reinterpret_cast<char *>(start);
+		for (std::uintptr_t done = 0; done < length;) {
+			const auto read = pread(descriptor, into + done, length - done, static_cast<off_t>(offset + done));
+			if (read < 0) {
+				give_back_pages(start, count);
+				return -translation::linux_error(errno);
+			}
+			if (read == 0) {
+				break;	// the file ends: the rest stays 0
+			}
+			done += static_cast<std::uintptr_t>(read);
+		}
+	}
+	if (protection_of(protection) != qos::syscall::Protection::WRITABLE
+		&& !qos::runtime::protect_pages(start, count, protection_of(protection))) {
+		give_back_pages(start, count);
+		return -EACCES;
+	}
+	return static_cast<std::intptr_t>(start);
+}
+
 } // namespace linux_layer::memory::detail
 
 namespace linux_layer::memory {
 
-std::intptr_t map(const std::uintptr_t length, const std::uint32_t protection, const std::uint32_t flags,
-	const std::uint32_t descriptor)
+bool take_pages(const std::uintptr_t start, const std::uint32_t count)
 {
-	if ((protection & PROT_EXEC) != 0) {
+	if (start + std::uintptr_t{count} * qos::runtime::PAGE_SIZE > PAGES_END || !qos::runtime::map_pages(start, count)) {
+		return false;
+	}
+	for (std::uint32_t i = 0; i < count; ++i) {
+		detail::taken.set(start / qos::runtime::PAGE_SIZE + i);
+	}
+	return true;
+}
+
+std::uintptr_t free_pages(const std::uint32_t count)
+{
+	std::uint32_t run = 0;
+	for (auto page = detail::LOWEST / qos::runtime::PAGE_SIZE; page < PAGES_END / qos::runtime::PAGE_SIZE; ++page) {
+		const bool is_free = !detail::taken[page] && !detail::is_own(page * qos::runtime::PAGE_SIZE);
+		run = is_free ? run + 1 : 0;
+		if (run == count) {
+			return (page + 1 - count) * qos::runtime::PAGE_SIZE;
+		}
+	}
+	return 0;
+}
+
+void give_back_pages(const std::uintptr_t start, const std::uint32_t count)
+{
+	detail::for_taken(start, start + std::uintptr_t{count} * qos::runtime::PAGE_SIZE,
+		[](const std::uintptr_t first, const std::uint32_t pages) {
+			if (qos::runtime::unmap_pages(first, pages)) {
+				for (std::uint32_t i = 0; i < pages; ++i) {
+					detail::taken.reset(first / qos::runtime::PAGE_SIZE + i);
+				}
+			}
+		});
+}
+
+std::intptr_t map(const std::uintptr_t address, const std::uintptr_t length, const std::uint32_t protection,
+	const std::uint32_t flags, const std::int32_t descriptor, const std::uint64_t offset)
+{
+	constexpr std::uint32_t FIXED_NOREPLACE = 0x100000;	// MAP_FIXED_NOREPLACE
+	if (length == 0) {
+		return -EINVAL;
+	}
+	if ((protection & PROT_WRITE) != 0 && (protection & PROT_EXEC) != 0) {
 		return -EACCES;
 	}
-	const bool is_screen = (flags & MAP_ANONYMOUS) == 0 && files::is_framebuffer(static_cast<int>(descriptor));
+	const bool is_screen = (flags & MAP_ANONYMOUS) == 0 && files::is_framebuffer(descriptor);
 	if (is_screen) {
 		const auto address = framebuffer::map(length);
 		if (address < 0 && address > -4096) {
@@ -98,19 +233,34 @@ std::intptr_t map(const std::uintptr_t length, const std::uint32_t protection, c
 		}
 		return address;
 	}
+	const bool is_file = (flags & MAP_ANONYMOUS) == 0;
+	if (is_file && (flags & MAP_SHARED) != 0 && (protection & PROT_WRITE) != 0) {
+		return -ENODEV;	// written back to the file: not on QOS
+	}
+	if (is_file || (flags & (MAP_FIXED | FIXED_NOREPLACE)) != 0 || (protection & PROT_EXEC) != 0) {
+		return detail::map_pages(address, length, protection, flags, is_file ? descriptor : -1, offset);
+	}
 	// Linux's flags have the values of QOS's C library
-	void *memory = mmap(nullptr, length, static_cast<int>(protection), static_cast<int>(flags), static_cast<int>(descriptor), 0);
+	void *memory = mmap(nullptr, length, static_cast<int>(protection), static_cast<int>(flags), -1, 0);
 	if (memory == MAP_FAILED) {
 		return -translation::linux_error(errno);
 	}
-	const auto address = reinterpret_cast<std::uintptr_t>(memory);
-	detail::maps.push_back({address, address + detail::whole_pages(length)});
-	return static_cast<std::intptr_t>(address);
+	const auto start = reinterpret_cast<std::uintptr_t>(memory);
+	detail::maps.push_back({start, start + detail::whole_pages(length)});
+	return static_cast<std::intptr_t>(start);
 }
 
-std::int32_t unmap(const std::uintptr_t address, const std::uint32_t length)
+std::int32_t unmap(const std::uintptr_t address, const std::uintptr_t length)
 {
 	if (framebuffer::is_kept(address)) {
+		return 0;
+	}
+	if (address < PAGES_END) {
+		if (address % qos::runtime::PAGE_SIZE != 0) {
+			return -EINVAL;
+		}
+		give_back_pages(address, static_cast<std::uint32_t>(detail::whole_pages(length) / qos::runtime::PAGE_SIZE));
+		detail::forget(address, address + detail::whole_pages(length));
 		return 0;
 	}
 	const auto result = translation::result_of(munmap(reinterpret_cast<void *>(address), length));
@@ -124,9 +274,12 @@ void unmap_all()
 {
 	framebuffer::forget_all();
 	for (const auto &range : detail::maps) {
-		munmap(reinterpret_cast<void *>(range.start), range.end - range.start);
+		if (range.start >= PAGES_END) {
+			munmap(reinterpret_cast<void *>(range.start), range.end - range.start);
+		}
 	}
 	detail::maps.clear();
+	give_back_pages(0, PAGES_END / qos::runtime::PAGE_SIZE);
 }
 
 std::int32_t protect(const std::uintptr_t address, const std::uint32_t length, const std::uint32_t protection)
@@ -134,8 +287,7 @@ std::int32_t protect(const std::uintptr_t address, const std::uint32_t length, c
 	if ((protection & PROT_WRITE) != 0 && (protection & PROT_EXEC) != 0) {
 		return -EACCES;
 	}
-	const auto wanted = (protection & PROT_EXEC) != 0 ? qos::syscall::Protection::EXECUTABLE
-		: (protection & PROT_WRITE) != 0 ? qos::syscall::Protection::WRITABLE : qos::syscall::Protection::READ_ONLY;
+	const auto wanted = detail::protection_of(protection);
 	const auto pages = length / qos::runtime::PAGE_SIZE + (length % qos::runtime::PAGE_SIZE != 0 ? 1 : 0);
 	return length == 0 || qos::runtime::protect_pages(address, pages, wanted) ? 0 : -EACCES;
 }

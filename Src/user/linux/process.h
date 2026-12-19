@@ -45,6 +45,15 @@ struct SignalAction {
 };
 std::int32_t signal_action(std::uint32_t signal, const SignalAction *action, SignalAction *before);
 
+// sigaltstack: accepted, but a handler always runs on the program's stack
+// (it is called from a system call, children.h): the one before is none
+struct SignalStack {
+	std::uintptr_t base;
+	std::int32_t flags;
+	std::uintptr_t size;
+};
+std::int32_t alternate_stack(SignalStack *before);
+
 // What the program does with signal: its handler called (IS_HANDLED),
 // nothing, or still to be done: what the signal does by itself
 enum class Delivered : std::uint8_t { IS_HANDLED, IS_IGNORED, BY_DEFAULT };
@@ -63,6 +72,23 @@ std::int32_t system_name(SystemName &into);	// uname
 std::int32_t control(std::uint32_t option);
 
 std::int32_t random(void *into, std::uint32_t length);	// getrandom
+
+// Linux's struct sysinfo: the time since QOS started, its memory (the
+// module memory's frames), one process; no load or swap
+struct SystemInfo {
+	std::intptr_t uptime;
+	std::uintptr_t loads[3];
+	std::uintptr_t total_memory, free_memory, shared_memory, buffer_memory, total_swap, free_swap;
+	std::uint16_t processes, reserved;
+	std::uintptr_t total_high, free_high;
+	std::uint32_t memory_unit;
+	char rest[20 - 2 * sizeof(std::uintptr_t) - sizeof(std::uint32_t)];
+};
+std::int32_t system_info(SystemInfo &into);	// sysinfo
+
+// sched_getaffinity: one processor (a program runs on one core), the
+// first; its mask a word long
+std::int32_t affinity(std::uintptr_t size, void *mask);
 
 struct Limit {
 	std::uintptr_t current, maximum;

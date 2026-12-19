@@ -122,6 +122,7 @@ enum Number : std::uint32_t {
 	RT_SIGACTION = 13,
 	RT_SIGPROCMASK = 14,
 	IOCTL = 16,
+	PREAD64 = 17,
 	READV = 19,
 	WRITEV = 20,
 	ACCESS = 21,
@@ -131,6 +132,9 @@ enum Number : std::uint32_t {
 	NANOSLEEP = 35,
 	GETPID = 39,
 	SENDFILE = 40,
+	GETPEERNAME = 52,
+	CREAT = 85,
+	SIGALTSTACK = 131,
 	CLONE = 56,
 	FORK = 57,
 	VFORK = 58,
@@ -160,8 +164,11 @@ enum Number : std::uint32_t {
 	GETTIMEOFDAY = 96,
 	GETRLIMIT = 97,
 	GETRUSAGE = 98,
+	SYSINFO = 99,
 	GETUID = 102,
 	TIME = 201,
+	SCHED_GETAFFINITY = 204,
+	FADVISE64 = 221,
 	GETGID = 104,
 	GETEUID = 107,
 	GETEGID = 108,
@@ -251,6 +258,7 @@ enum Number : std::uint32_t {
 	WRITEV = 146,
 	NANOSLEEP = 162,
 	POLL = 168,
+	PREAD64 = 180,
 	TIME = 13,
 	PRCTL = 172,
 	RT_SIGACTION = 174,
@@ -282,6 +290,12 @@ enum Number : std::uint32_t {
 	CLOCK_NANOSLEEP = 267,
 	TGKILL = 270,
 	PRLIMIT64 = 340,
+	CREAT = 8,
+	SIGALTSTACK = 186,
+	FADVISE64_64 = 272,
+	SYSINFO = 116,
+	SCHED_GETAFFINITY = 242,
+	GETPEERNAME = 368,
 	OPENAT = 295,
 	MKDIRAT = 296,
 	FCHOWNAT = 298,
@@ -312,6 +326,7 @@ enum Number : std::uint32_t {
 constexpr std::uint32_t WORKING_DIRECTORY = 0xFFFFFF9C;	// AT_FDCWD, for the calls without a directory
 constexpr std::uint32_t REMOVE_DIRECTORY = 0x200;	// AT_REMOVEDIR
 constexpr std::uint32_t NOT_FOLLOWING = 0x100;	// AT_SYMLINK_NOFOLLOW
+constexpr std::uint32_t CREATE_WRITE_TRUNCATE = 0x241;	// creat's: O_CREAT | O_WRONLY | O_TRUNC
 constexpr std::uint32_t EMPTY_PATH = 0x1000;	// AT_EMPTY_PATH
 
 std::int32_t not_there(const std::uint32_t number)
@@ -377,11 +392,17 @@ bool rests(const std::uint32_t number)
 		return linux_layer::execution::run(to<const char>(a), to<const char *const>(b), to<const char *const>(c));
 
 	case calls::READ: return files::read_from(a, to<void>(b), c);
+#if defined(__x86_64__)
+	case calls::PREAD64: return files::read_at(a, to<void>(b), c, static_cast<std::int64_t>(d));
+#else
+	case calls::PREAD64: return files::read_at(a, to<void>(b), c, static_cast<std::int64_t>(std::uint64_t{e} << 32 | d));
+#endif
 	case calls::WRITE: return files::write_to(a, to<const void>(b), c);
 	case calls::READV: return result_of(readv(static_cast<int>(a), to<const iovec>(b), static_cast<int>(c)));
 	case calls::WRITEV: return files::write_parts(a, to<const void>(b), c);
 	case calls::OPEN: return files::open_at(calls::WORKING_DIRECTORY, to<const char>(a), b, c);
 	case calls::OPENAT: return files::open_at(a, to<const char>(b), c, d);
+	case calls::CREAT: return files::open_at(calls::WORKING_DIRECTORY, to<const char>(a), calls::CREATE_WRITE_TRUNCATE, b);
 	case calls::CLOSE: return files::close_one(a);
 #if defined(__x86_64__)
 	case calls::LSEEK: return files::seek(a, static_cast<std::int64_t>(b), c);
@@ -449,16 +470,18 @@ bool rests(const std::uint32_t number)
 	case calls::UMASK: return static_cast<std::int32_t>(umask(a));
 #if defined(__x86_64__)
 	case calls::SENDFILE: return -EINVAL;	// not for these files: programs then read and write
+	case calls::FADVISE64: return 0;	// advice on reading: there is nothing to do with it
 #else
+	case calls::FADVISE64_64: return 0;
 	case calls::SENDFILE64: return -EINVAL;	// not for these files: programs then read and write
 #endif
 	case calls::IOCTL: return files::device_control(a, b, to<void>(c));
 
 	case calls::BRK: return 0;	// refused as Linux refuses it: the end stays where it is. C libraries then use mmap
 #if defined(__x86_64__)
-	case calls::MMAP: return memory::map(b, c, d, e);	// the offset in bytes: no files, so none
+	case calls::MMAP: return memory::map(a, b, c, d, static_cast<std::int32_t>(e), f);
 #else
-	case calls::MMAP2: return memory::map(b, c, d, e);
+	case calls::MMAP2: return memory::map(a, b, c, d, static_cast<std::int32_t>(e), std::uint64_t{f} * 4096);	// f in pages
 #endif
 	case calls::MUNMAP: return memory::unmap(a, b);
 	case calls::MPROTECT: return memory::protect(a, b, c);
@@ -521,11 +544,15 @@ bool rests(const std::uint32_t number)
 	case calls::PPOLL_TIME64: return linux_layer::waiting::poll(to<pollfd>(a), b, to<const process::Time64>(c));
 #endif
 	case calls::TIME: return process::seconds(to<std::intptr_t>(a));
+	case calls::SYSINFO: return process::system_info(*to<process::SystemInfo>(a));
+	case calls::SCHED_GETAFFINITY: return process::affinity(b, to<void>(c));
+	case calls::GETPEERNAME: return -linux_layer::translation::linux_error(ENOTSOCK);	// no descriptor is a socket here
 	case calls::GETRUSAGE: return process::usage(static_cast<std::int32_t>(a), to<process::Usage>(b));
 	case calls::GETTIMEOFDAY: return process::time_of_day(to<process::Time>(a));
 	case calls::RT_SIGACTION: return process::signal_action(a, to<const process::SignalAction>(b), to<process::SignalAction>(c));
 	case calls::RT_SIGSUSPEND: return children::wait_for_signal();
 	case calls::RT_SIGPROCMASK: return 0;	// no signal comes
+	case calls::SIGALTSTACK: return process::alternate_stack(to<process::SignalStack>(b));
 	case calls::UNAME: return process::system_name(*to<process::SystemName>(a));
 	case calls::PRCTL: return process::control(a);
 	case calls::GETRANDOM: return process::random(to<void>(a), b);

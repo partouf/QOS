@@ -5,8 +5,14 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 namespace linux_layer::files {
+
+// Where Linux's directories of system libraries are for the programs:
+// /lib, /lib64, /usr/lib and /usr/lib64 are those in it (a dynamic
+// program's loader, /lib64/ld-linux-x86-64.so.2, and the libraries it loads)
+constexpr std::string_view LINUX_ROOT = "/data/linux";
 
 // Before the first program starts: its working directory is the one this
 // program has now. From then on that is the Linux program's own, as on
@@ -15,7 +21,8 @@ namespace linux_layer::files {
 void take_working_directory();
 const std::string &working_directory();
 
-// Where path is, for a program with that working directory (absolute)
+// Where path is, for a program with that working directory (absolute; in
+// LINUX_ROOT for the directories of system libraries)
 std::string place_of(const char *path);
 
 // The program's own path (absolute), which /proc/self/exe names (not bin/linux)
@@ -36,6 +43,7 @@ std::int32_t read_from(std::uint32_t descriptor, void *into, std::uint32_t size)
 // share one
 std::int32_t write_to(std::uint32_t descriptor, const void *from, std::uint32_t size);
 std::int32_t write_parts(std::uint32_t descriptor, const void *parts, std::uint32_t count);	// writev
+std::int32_t read_at(std::uint32_t descriptor, void *into, std::uintptr_t size, std::int64_t offset);	// pread64
 
 // Before the program is copied: the files that stand at their ends noted
 void prepare_for_copy();

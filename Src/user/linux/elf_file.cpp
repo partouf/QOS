@@ -1,9 +1,11 @@
-// A static Linux program's file, loaded at the addresses it asks for
+// A Linux program's file, loaded (elf_file.h)
 #include "elf_file.h"
+#include "files.h"
+#include "memory.h"
 
 #include "qos/runtime/pages.h"
 
-#include <bitset>
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 
@@ -12,6 +14,8 @@ namespace linux_layer::elf_file::detail {
 using namespace std::literals;
 
 constexpr std::uint16_t TYPE_EXEC = 2;
+constexpr std::uint16_t TYPE_DYN = 3;
+constexpr std::uint32_t MAX_INTERPRETER_PATH = 256;
 #if defined(__x86_64__)
 constexpr std::uint16_t MACHINE = 62;	// EM_X86_64
 constexpr char CLASS = 2;	// ELFCLASS64
@@ -52,60 +56,7 @@ bool read_at(std::FILE *file, const std::uintptr_t offset, void *into, const std
 }
 
 constexpr std::uintptr_t page_of(const std::uintptr_t address) { return address & ~(qos::runtime::PAGE_SIZE - 1); }
-
-std::uint32_t pages_of(const ProgramHeader &segment)
-{
-	const auto end = segment.address + segment.memory_size;
-	return static_cast<std::uint32_t>((end - page_of(segment.address) + qos::runtime::PAGE_SIZE - 1) / qos::runtime::PAGE_SIZE);
-}
-
-// The pages mapped for the Linux program, by number
-constexpr std::uintptr_t PAGES_END = 0x10000000;	// MAP_PAGES' range
-std::bitset<PAGES_END / qos::runtime::PAGE_SIZE> mapped;
-
-// function(first page's address, count) for each run of pages in [start, end)
-// that are mapped, or aren't; false as soon as it says so
-template <typename Function>
-bool for_runs(const std::uintptr_t start, const std::uintptr_t end, const bool are_mapped, const Function function)
-{
-	const auto last = end / qos::runtime::PAGE_SIZE;
-	for (auto page = start / qos::runtime::PAGE_SIZE; page < last;) {
-		if (mapped[page] != are_mapped) {
-			++page;
-			continue;
-		}
-		const auto first = page;
-		while (page < last && mapped[page] == are_mapped) {
-			++page;
-		}
-		if (!function(first * qos::runtime::PAGE_SIZE, static_cast<std::uint32_t>(page - first))) {
-			return false;
-		}
-	}
-	return true;
-}
-
-// The pages of the program before given back
-bool clear()
-{
-	if (!for_runs(0, PAGES_END, true, qos::runtime::unmap_pages)) {
-		return false;
-	}
-	mapped.reset();
-	return true;
-}
-
-// The pages from start on there, zeroed and writable
-bool make_room(const std::uintptr_t start, const std::uint32_t count)
-{
-	if (!qos::runtime::map_pages(start, count)) {
-		return false;
-	}
-	for (std::uint32_t i = 0; i < count; ++i) {
-		mapped.set(start / qos::runtime::PAGE_SIZE + i);
-	}
-	return true;
-}
+constexpr std::uintptr_t page_up(const std::uintptr_t address) { return page_of(address + qos::runtime::PAGE_SIZE - 1); }
 
 // Whether a note segment is QOS's (its sizes and type before the owner)
 bool is_qos_note(std::FILE *file, const ProgramHeader &segment)
@@ -126,6 +77,80 @@ bool holds(const ProgramHeader &segment, const std::uintptr_t offset, const std:
 	return offset >= segment.offset && offset - segment.offset + size <= segment.file_size;
 }
 
+// The pages its PT_LOAD segments span: [first, end), as linked
+struct Extent {
+	std::uintptr_t first = ~std::uintptr_t{0};
+	std::uintptr_t end = 0;
+};
+Extent extent_of(const Program &program)
+{
+	Extent extent;
+	for (const auto &segment : program.headers) {
+		if (segment.type == PT_LOAD && segment.memory_size != 0) {
+			extent.first = std::min(extent.first, page_of(segment.address));
+			extent.end = std::max(extent.end, page_up(segment.address + segment.memory_size));
+		}
+	}
+	return extent;
+}
+
+// What placing an object gave: where it went (its addresses + base), its
+// entry and where its program headers are in memory
+struct Placed {
+	std::uintptr_t base;
+	std::uintptr_t entry;
+	std::uintptr_t program_headers;
+};
+
+// The object's segments into pages: a static one's where it says, a
+// position-independent one's where there is room; the pages it spans taken
+// at once (gaps between segments too), each segment read in, then given
+// its protection
+std::expected<Placed, std::string_view> place_object(Program &program)
+{
+	using namespace std::literals;
+	const auto extent = extent_of(program);
+	if (extent.end <= extent.first) {
+		return std::unexpected{"no segment to load"sv};
+	}
+	const auto count = static_cast<std::uint32_t>((extent.end - extent.first) / qos::runtime::PAGE_SIZE);
+	std::uintptr_t base = 0;
+	if (program.is_position_independent) {
+		const auto start = memory::free_pages(count);
+		if (start == 0) {
+			return std::unexpected{"no room for it"sv};
+		}
+		base = start - extent.first;
+	}
+	if (!memory::take_pages(base + extent.first, count)) {
+		return std::unexpected{"no room for it at its addresses"sv};
+	}
+	const auto headers_size = program.headers.size() * sizeof(ProgramHeader);
+	Placed placed{.base = base, .entry = base + program.entry, .program_headers = 0};
+	for (const auto &segment : program.headers) {
+		if (segment.type != PT_LOAD || segment.memory_size == 0) {
+			continue;
+		}
+		if (!read_at(program.file.get(), segment.offset, reinterpret_cast<void *>(base + segment.address), segment.file_size)) {
+			return std::unexpected{"can't be read"sv};
+		}
+		if (holds(segment, program.headers_offset, headers_size)) {
+			placed.program_headers = base + segment.address + (program.headers_offset - segment.offset);
+		}
+	}
+	for (const auto &segment : program.headers) {
+		if (segment.type == PT_LOAD && segment.memory_size != 0 && protection_of(segment) != qos::syscall::Protection::WRITABLE) {
+			const auto start = page_of(base + segment.address);
+			const auto pages = static_cast<std::uint32_t>((page_up(base + segment.address + segment.memory_size) - start)
+				/ qos::runtime::PAGE_SIZE);
+			if (!qos::runtime::protect_pages(start, pages, protection_of(segment))) {
+				return std::unexpected{"its pages can't be protected"sv};
+			}
+		}
+	}
+	return placed;
+}
+
 } // namespace linux_layer::elf_file::detail
 
 namespace linux_layer::elf_file {
@@ -133,7 +158,8 @@ namespace linux_layer::elf_file {
 std::expected<Program, std::string_view> open(const char *path)
 {
 	using namespace std::literals;
-	Program program{.file{std::fopen(path, "rb")}, .entry = 0, .headers_offset = 0, .headers = {}, .is_qos = false};
+	Program program{.file{std::fopen(path, "rb")}, .entry = 0, .headers_offset = 0, .headers = {}, .is_qos = false,
+		.is_position_independent = false, .interpreter = {}};
 	if (program.file == nullptr) {
 		return std::unexpected{"can't be opened"sv};
 	}
@@ -157,16 +183,24 @@ std::expected<Program, std::string_view> open(const char *path)
 	if (program.is_qos) {
 		return program;
 	}
-	if (header.type != detail::TYPE_EXEC) {
-		return std::unexpected{"position-independent: not supported yet"sv};
+	if (header.type != detail::TYPE_EXEC && header.type != detail::TYPE_DYN) {
+		return std::unexpected{"not a program"sv};
 	}
+	program.is_position_independent = header.type == detail::TYPE_DYN;
 	for (const auto &segment : program.headers) {
 		if (segment.type == detail::PT_INTERP) {
-			return std::unexpected{"needs shared libraries: not supported yet"sv};
+			if (segment.file_size < 2 || segment.file_size > detail::MAX_INTERPRETER_PATH) {
+				return std::unexpected{"its interpreter's path is no path"sv};
+			}
+			program.interpreter.resize(segment.file_size);
+			if (!detail::read_at(program.file.get(), segment.offset, program.interpreter.data(), segment.file_size)) {
+				return std::unexpected{"can't be read"sv};
+			}
+			program.interpreter.resize(program.interpreter.find('\0'));	// it ends with one
 		}
 		if (segment.type == detail::PT_LOAD && (segment.file_size > segment.memory_size
 			    || segment.address + segment.memory_size < segment.address
-			    || segment.address + segment.memory_size > detail::PAGES_END)) {
+			    || segment.address + segment.memory_size > memory::PAGES_END)) {
 			return std::unexpected{"no room for it at its addresses"sv};
 		}
 	}
@@ -176,29 +210,32 @@ std::expected<Program, std::string_view> open(const char *path)
 std::expected<Image, std::string_view> place(Program &program)
 {
 	using namespace std::literals;
-	if (!detail::clear()) {
-		return std::unexpected{"the program before can't be cleared"sv};
+	memory::give_back_pages(0, memory::PAGES_END / qos::runtime::PAGE_SIZE);	// the program before's
+	std::expected<Program, std::string_view> interpreter = std::unexpected{""sv};
+	if (!program.interpreter.empty()) {
+		interpreter = open(files::place_of(program.interpreter.c_str()).c_str());
+		if (!interpreter) {
+			return std::unexpected{"its interpreter can't be run"sv};
+		}
+		if (interpreter->is_qos || !interpreter->is_position_independent || !interpreter->interpreter.empty()) {
+			return std::unexpected{"its interpreter is no dynamic loader"sv};
+		}
 	}
-	const auto headers_size = static_cast<std::uint32_t>(program.headers.size() * sizeof(ProgramHeader));
-	Image image{.entry = program.entry, .program_headers = 0,
-		.program_header_count = static_cast<std::uint32_t>(program.headers.size())};
-	for (const auto &segment : program.headers) {
-		if (segment.type != detail::PT_LOAD || segment.memory_size == 0) {
-			continue;
+	const auto placed = detail::place_object(program);
+	if (!placed) {
+		memory::give_back_pages(0, memory::PAGES_END / qos::runtime::PAGE_SIZE);
+		return std::unexpected{placed.error()};
+	}
+	Image image{.entry = placed->entry, .program_entry = placed->entry, .program_headers = placed->program_headers,
+		.program_header_count = static_cast<std::uint32_t>(program.headers.size()), .interpreter_base = 0};
+	if (interpreter) {
+		const auto loader = detail::place_object(*interpreter);
+		if (!loader) {
+			memory::give_back_pages(0, memory::PAGES_END / qos::runtime::PAGE_SIZE);
+			return std::unexpected{loader.error()};
 		}
-		const auto start = detail::page_of(segment.address);
-		if (!detail::make_room(start, detail::pages_of(segment))) {
-			return std::unexpected{"no room for it at its addresses"sv};
-		}
-		if (!detail::read_at(program.file.get(), segment.offset, reinterpret_cast<void *>(segment.address), segment.file_size)) {
-			return std::unexpected{"can't be read"sv};
-		}
-		if (!qos::runtime::protect_pages(start, detail::pages_of(segment), detail::protection_of(segment))) {
-			return std::unexpected{"its pages can't be protected"sv};
-		}
-		if (detail::holds(segment, program.headers_offset, headers_size)) {
-			image.program_headers = segment.address + (program.headers_offset - segment.offset);
-		}
+		image.entry = loader->entry;
+		image.interpreter_base = loader->base;
 	}
 	return image;
 }

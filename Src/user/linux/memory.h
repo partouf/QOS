@@ -6,16 +6,29 @@
 
 namespace linux_layer::memory {
 
-// mmap2: new memory; no files yet (ENODEV), no chosen address (EINVAL) and
-// nothing executable (EACCES)
-std::intptr_t map(std::uintptr_t length, std::uint32_t protection, std::uint32_t flags, std::uint32_t descriptor);
-std::int32_t unmap(std::uintptr_t address, std::uint32_t length);
+// The pages below the heap (QKernel's MAP_PAGES range, up to PAGES_END):
+// the Linux program's segments and its interpreter's (elf_file.cpp), and
+// what mmap puts there; never this layer's own, which lie there too
+constexpr std::uintptr_t PAGES_END = 0x10000000;
+bool take_pages(std::uintptr_t start, std::uint32_t count);	// zeroed and writable; all or none
+std::uintptr_t free_pages(std::uint32_t count);	// where count pages in a row are free; 0: nowhere
+void give_back_pages(std::uintptr_t start, std::uint32_t count);	// those of them taken
+
+// mmap (mmap2: offset in pages, made bytes by the caller). New memory in
+// the heap, unless it needs the pages below it: a file's contents (read
+// into them: a private copy; MAP_SHARED only read-only), a chosen
+// address (MAP_FIXED: what was there of the program's goes first), or
+// code (PROT_EXEC; never writable as well); /dev/fb0 as framebuffer.h says
+std::intptr_t map(std::uintptr_t address, std::uintptr_t length, std::uint32_t protection, std::uint32_t flags,
+	std::int32_t descriptor, std::uint64_t offset);
+std::int32_t unmap(std::uintptr_t address, std::uintptr_t length);
 
 // All of it, for the next program (exec)
 void unmap_all();
 
-// mprotect, of the program's own segments only (elf_file.cpp mapped them):
-// QKernel refuses all other pages, this program's too
+// mprotect, of the pages below the heap only (elf_file.cpp's and mmap's
+// there): QKernel refuses all other pages, this program's too. PROT_NONE
+// is read only (QOS has no pages without rights).
 std::int32_t protect(std::uintptr_t address, std::uint32_t length, std::uint32_t protection);
 
 #if defined(__x86_64__)

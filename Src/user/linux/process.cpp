@@ -6,11 +6,14 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstdio>
+#include <cstring>
 #include <ctime>
 #include <iterator>
 #include <sys/resource.h>
 #include <sys/utsname.h>
 #include <unistd.h>
+
+#include "qos/modules/memory.h"
 
 namespace linux_layer::process::detail {
 
@@ -150,6 +153,15 @@ std::int32_t signal_action(const std::uint32_t signal, const SignalAction *const
 	return 0;
 }
 
+std::int32_t alternate_stack(SignalStack *const before)
+{
+	constexpr std::int32_t DISABLED = 2;	// SS_DISABLE
+	if (before != nullptr) {
+		*before = SignalStack{.base = 0, .flags = DISABLED, .size = 0};
+	}
+	return 0;
+}
+
 Delivered deliver(const std::uint32_t signal)
 {
 	constexpr std::uint32_t ONCE = 0x80000000;	// SA_RESETHAND
@@ -209,6 +221,31 @@ std::int32_t random(void *into, const std::uint32_t length)
 		done += part;
 	}
 	return static_cast<std::int32_t>(length);
+}
+
+std::int32_t system_info(SystemInfo &into)
+{
+	static_assert(sizeof(SystemInfo) == (sizeof(std::uintptr_t) == 8 ? 112 : 64));
+	constexpr std::uint32_t FRAME = 4096;
+	timespec now;
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	into = SystemInfo{};
+	into.uptime = static_cast<std::intptr_t>(now.tv_sec);
+	into.total_memory = std::uintptr_t{::memory::usable_frames()} * FRAME;
+	into.free_memory = std::uintptr_t{::memory::free_frames()} * FRAME;
+	into.processes = 1;
+	into.memory_unit = 1;
+	return 0;
+}
+
+std::int32_t affinity(const std::uintptr_t size, void *const mask)
+{
+	if (size < sizeof(std::uintptr_t) || size % sizeof(std::uintptr_t) != 0) {
+		return -EINVAL;
+	}
+	const std::uintptr_t first = 1;
+	std::memcpy(mask, &first, sizeof(first));
+	return static_cast<std::int32_t>(sizeof(first));
 }
 
 std::int32_t limit(const std::uint32_t resource, Limit &into)
