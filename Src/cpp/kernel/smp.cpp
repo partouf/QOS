@@ -151,7 +151,16 @@ QOS_CALL void start_application_processors()
 	const auto bsp_apic_id = apic::info().lapic_id;
 	memcpy(reinterpret_cast<void *>(TRAMPOLINE), ap_start_code, static_cast<std::size_t>(ap_start_code_end - ap_start_code));
 	auto &parameters = block();
-	asm volatile("sgdt %0" : "=m"(parameters) : : "memory");	// limit and base, as LGDT wants them
+	// SGDT writes 6 bytes in 32-bit code, 10 in 64-bit code: through a copy,
+	// so it never spills into the block's next fields. The GDT is below 4GB
+	// (the trampoline loads it with a 32-bit base).
+	struct [[gnu::packed]] {
+		std::uint16_t limit;
+		std::uintptr_t base;
+	} gdtr;
+	asm volatile("sgdt %0" : "=m"(gdtr));
+	parameters.gdtr_limit = gdtr.limit;
+	parameters.gdtr_base = static_cast<std::uint32_t>(gdtr.base);
 	parameters.cr3 = paging::read_cr3();
 	parameters.cr4 = paging::cr4_bits();
 	parameters.efer = paging::efer_bits();

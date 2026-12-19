@@ -65,7 +65,12 @@ std::uint64_t gpu_address(const cards::Found &card)
 
 void flush(const cards::Found &card)
 {
-	asm volatile("lock add dword ptr [esp], 0" : : : "memory", "cc");	// out of the processor's write buffers first
+	// out of the processor's write buffers first
+#if defined(__x86_64__)
+	asm volatile("lock add dword ptr [rsp], 0" : : : "memory", "cc");
+#else
+	asm volatile("lock add dword ptr [esp], 0" : : : "memory", "cc");
+#endif
 	card.registers.write(registers::FLUSH_WRITES, 1);
 	static_cast<void>(card.registers.read(registers::FLUSH_WRITES));	// the write has arrived once this has answered
 }

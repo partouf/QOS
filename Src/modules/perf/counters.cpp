@@ -42,7 +42,7 @@ Info found{};
 
 void set_cr4_pce()
 {
-	std::uint32_t cr4;
+	std::uintptr_t cr4;	// control registers are 64 bits in 64-bit code
 	asm volatile("mov %0, cr4" : "=r"(cr4));
 	asm volatile("mov cr4, %0" : : "r"(cr4 | CR4_PCE));
 }

@@ -77,7 +77,11 @@ void sync(const std::uintptr_t address, const std::uint32_t size)
 	for (auto line = address & ~(LINE - 1); line < address + size; line += LINE) {
 		asm volatile("clflush byte ptr [%0]" : : "r"(line) : "memory");
 	}
+#if defined(__x86_64__)
+	asm volatile("lock add dword ptr [rsp], 0" : : : "memory", "cc");
+#else
 	asm volatile("lock add dword ptr [esp], 0" : : : "memory", "cc");
+#endif
 }
 
 std::uint8_t Controller::read8(const std::uint32_t offset) const

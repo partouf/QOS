@@ -229,7 +229,7 @@ struct PageCounts {
 };
 QOS_CALL PageCounts count_user_pages(Space space, std::uintptr_t start, std::uintptr_t end);
 
-std::uint32_t read_cr0();
-std::uint32_t read_cr3();
+std::uintptr_t read_cr0();
+std::uintptr_t read_cr3();
 
 } // namespace qos::paging

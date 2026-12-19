@@ -8,6 +8,20 @@ kernel that stays 32-bit code and only switches the CPU into long mode (as Mac O
 code anyway, 32-bit code can't reach memory above 4GB, and 64-bit programs would
 have to live below 4GB.
 
+**Decided** (2026-12-19, the user):
+
+- **Two images, 32-bit and 64-bit**, built from the same sources (as `QOS_PAE=0` is
+  a build of its own now); a machine gets the one it can run. The 64-bit image on a
+  CPU without long mode doesn't boot (QKernel's entry halts with a line). No
+  fallback inside one image. `QOS_PAE=0` stays a 32-bit build.
+- **The memory layout stays**: QKernel at 1MB, the kernel area at `0xE0000000`, the
+  identity-mapped low 4MB. The kernel is small, so the low half is no problem;
+  64-bit programs get the space around it (below `0xE0000000` and above 4GB).
+- **QKernel's own entry switches** (left to Claude, the reasons): stage 2 stays
+  the same for both images, so they differ only in QKernel and the modules; the
+  switch for the boot processor and for the APs (`ap_start.asm`) is then in one
+  place, QKernel; stage 2 has little room left in its 11 sectors.
+
 The core of this document is what the processor needs to run 64-bit code: the
 checks, the control registers and MSRs, the page tables, the descriptors, and what
 64-bit mode then gives (registers, opcodes, memory) and takes away. Then what that
@@ -39,7 +53,7 @@ address before and after paging goes on.
    `0x80000001` `EDX` bit 29 (`LM`, `cpuid::EXT_EDX_LM`, already defined) and leaf 1
    `EDX` bit 6 (`PAE`). Bit 20 (`NX`) as now. Leaf `0x80000008`: `EAX[7:0]` the
    physical address bits (`MAXPHYADDR`), `EAX[15:8]` the linear ones (48).
-   Without `LM`: stop with a line on the screen (or boot a 32-bit kernel, a choice).
+   Without `LM`: stop with a line on the screen (the 32-bit image is for that machine).
 2. **Page tables, four levels** (each a 4KB page of 512 8-byte entries):
    `CR3` -> **PML4** -> **PDPT** -> page directory -> page table.
    - linear address = | sign (16) | PML4 (9) | PDPT (9) | directory (9) | table (9) | offset (12) |
@@ -120,30 +134,45 @@ one `MOV CR0`, or through protected mode first as `ap_start.asm` does now.
 
 ### Where QOS used them
 
-Every hand-written use of an instruction that 64-bit mode removes (or that has no
-32-bit operand form there: `PUSHFD`/`POPFD`, `IRETD`, `PUSH r32`) was checked:
+Two kinds of asm need a 64-bit form: instructions that 64-bit mode removes
+(`PUSHAD`, `PUSH DS`, `PUSHFD`, `IRETD`, `PUSH r32`), found by name, and
+instructions that remain but take 64-bit operands there, found only by assembling
+QKernel and the modules' asm with `-m64` (all of it assembles now):
+
+- **Control registers** (`MOV` to and from `CR0`, `CR2`, `CR3`, `CR4`) take only 64-bit
+  registers.
+- **`LGDT`, `LIDT`, `SGDT`** read or write 10 bytes (a 64-bit base), not 6.
+- **`RETF`** without `Q` pops a 4-byte `EIP` and `CS`; `[ESP]` addresses through a
+  truncated stack pointer. Both assemble in 64-bit mode and go wrong when run.
+
+What was done:
 
 - **Stays 32- or 16-bit code, unchanged**: the boot sector (`boot.asm`,
   `boot_legacy.asm`), stage 1 (`corefile.asm` with `A20.inc`, `mem.inc`, `drive.inc`,
   `coregdt.inc`), stage 2 (`corestg2.asm`, `bios.inc`), the real-mode far jump in
   `ap_start.asm`, QKernel's 32-bit entry in `qkernel.asm`.
-- **Width-neutral now**: the four places that read EFLAGS (`qos/interrupts.h`,
-  `apic.cpp`, `cpu.cpp`, `forwarded_calls.cpp`): `pushf; pop` into a `std::uintptr_t`,
-  which the assembler makes `PUSHFD` in 32-bit code and `PUSHFQ` in 64-bit code.
+- **Width-neutral** (the same code, through a `std::uintptr_t`): the EFLAGS readers
+  (`qos/interrupts.h`, `apic.cpp`, `cpu.cpp`, `forwarded_calls.cpp`: `pushf; pop`,
+  `PUSHFD` in 32-bit code and `PUSHFQ` in 64-bit code); the control registers
+  (`paging::read_cr0`/`read_cr3`, `tasks.cpp`'s `read_cr3`/`write_cr3` and
+  `Task::cr3`, `fpu::init`, `CR2` in `idt.cpp`, `perf`'s `CR4`, `probe::control`); the
+  descriptor-table pointers (`idt.cpp`'s `Descriptor`, `gdt.cpp`'s `Gdtr`, `probe`'s
+  `LIDT`: a packed `std::uint16_t` limit + `std::uintptr_t` base, 6 or 10 bytes);
+  `SGDT` in `smp.cpp` into such a copy, then into the AP block's 32-bit fields (it
+  would otherwise write 10 bytes into the block).
 - **A 64-bit branch** next to the 32-bit code, chosen by what the code is assembled
   as (NASM `%if __?BITS?__ == 64`, C++ `#if defined(__x86_64__)`): `syscall.inc`,
-  `irq.inc`, `usermode.inc`, `tasks::detail::switch_stack`,
-  `stacks::call_on_stack`. The 64-bit branches save `RAX`..`R15` instead of `PUSHAD`,
-  leave `DS`/`ES` alone, return with `IRETQ`, take System V arguments, keep `RSP`
-  16-byte aligned at each call, and describe their frames in their comments. They
-  assemble (`nasm -f elf64`, `g++ -m64`) but have never run.
-- **What must follow them**, not yet done (C++ that only a 64-bit build finds):
-  `qos::syscall::Frame` (the 64-bit stub's layout), the first frame of a new task
-  in `tasks.cpp` (`R15`..`R12`, `RBX`, `RBP`, `RFLAGS`; its words are already
-  `std::uintptr_t`, as are the saved stack pointers `Task::esp`, `return_esp`,
-  `scheduler_esp`, `cpu::Cpu::return_esp`), and `idt.inc`'s
-  exception stubs, shared with stage 2, which use 32-bit registers (`MOV EAX, ESP`)
-  that assemble in 64-bit mode but truncate.
+  `irq.inc`, `usermode.inc`, `tasks::detail::switch_stack`, `stacks::call_on_stack`,
+  `gdt::load` (`RETFQ`), the fences in `hdaudio` and `radeon` (`[RSP]`), and
+  `paging::init` (in 64-bit code paging is on already: it only loads `CR3`). The
+  64-bit branches save `RAX`..`R15` instead of `PUSHAD`, leave `DS`/`ES` alone,
+  return with `IRETQ`, take System V arguments, keep `RSP` 16-byte aligned at each
+  call, and describe their frames in their comments. They have never run.
+- **What must follow them**, not yet done (C++, not asm): `qos::syscall::Frame` (the
+  64-bit stub's layout), the first frame of a new task in `tasks.cpp` (`R15`..`R12`,
+  `RBX`, `RBP`, `RFLAGS`; its words are already `std::uintptr_t`, as are the saved
+  stack pointers), and `idt.inc`'s exception stubs, shared with stage 2, which use
+  32-bit registers (`MOV EAX, ESP`) that assemble in 64-bit mode but truncate.
 
 ## The FPU and SSE
 
@@ -168,7 +197,7 @@ gates keep DPL 3.
 
 | Now | In long mode |
 |---|---|
-| Stage 2 jumps to QKernel in protected mode, `EAX` = `BootInfo` | QKernel's entry (`qkernel.asm`) starts `BITS 32`, builds the first tables, steps 1..9, then `kernel_main` in 64-bit mode; or stage 2 does it (11 sectors at most) |
+| Stage 2 jumps to QKernel in protected mode, `EAX` = `BootInfo` | QKernel's entry (`qkernel.asm`) starts `BITS 32`, builds the first tables, steps 1..9, then `kernel_main` in 64-bit mode (decided: not stage 2) |
 | `paging::init` turns paging on from C++ (`paging.cpp`, inline asm: `CR4`, `CR3`, `CR0`) | paging is on before any C++ runs: `init` builds the kernel's real tables and only loads `CR3` |
 | `ap_start.asm`: real -> protected, `CR4` and `EFER` from the parameter block, `CR3`, `CR0.PG`, `CALL [entry]` | the block's `EFER` gets `LME`; after `CR0.PG` a far jump to a 64-bit segment, `BITS 64`, 64-bit `RSP`, `CALL` |
 | PAE: `CR3` -> a 32-byte PDPT of 4 entries; directories seen as one flat array; recursive mapping in the top 8MB | a PML4 per space, the PDPT a page of its own; recursive mapping through one PML4 slot (all four levels reachable); `paging::Entry` keeps its format |
@@ -213,15 +242,8 @@ KVM (descriptors), Bochs once for the switch (it names what it refuses).
 
 ## Open choices
 
-- **Who switches**: QKernel's own 32-bit entry, or stage 2.
-- **Without `LM`**: halt with a line, or keep a 32-bit kernel to fall back on (and
-  every kernel change in both; `QOS_PAE=0` lives only there).
 - **32-bit programs**: keep them in compatibility mode (ports, `bin/linux`, Zig
   unchanged), or 64-bit programs only once they work.
-- **Memory layout**: the kernel at 1MB and `0xE0000000` as now (32-bit programs see
-  the same space; 64-bit programs have that hole), or a higher half
-  (`0xFFFFFFFF'80000000`, `-mcmodel=kernel`: 32-bit programs could get the full 4GB,
-  64-bit ones the whole lower half).
 - **The recursive mapping**: one PML4 slot, or none (the kernel maps the frames it
   needs, or all physical memory in the high half, as Linux does).
 - **`IST`**: stacks of their own for `#DF`, NMI and `#MC`, or none (as now: a fault on

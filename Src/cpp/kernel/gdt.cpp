@@ -30,7 +30,7 @@ constexpr std::uint64_t descriptor(const std::uint32_t base, const std::uint32_t
 
 struct [[gnu::packed]] Gdtr {
 	std::uint16_t limit;
-	std::uint32_t base;
+	std::uintptr_t base;	// LGDT reads 6 bytes in 32-bit code, 10 in 64-bit code
 };
 
 } // namespace qos::gdt::detail
@@ -67,7 +67,11 @@ QOS_CALL void load(Table &table)
 		// CS can only be reloaded by a far jump/return: push CS:EIP, retf
 		"push %1\n\t"
 		"push offset 1f\n\t"
+#if defined(__x86_64__)
+		"retfq\n"	// a plain retf pops 4-byte EIP and CS
+#else
 		"retf\n"
+#endif
 		"1:\n\t"
 		"mov ds, %2\n\t"
 		"mov es, %2\n\t"

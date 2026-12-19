@@ -36,7 +36,7 @@ static_assert(sizeof(Gate) == 8);
 // Operand of LIDT
 struct [[gnu::packed]] Descriptor {
 	std::uint16_t limit;
-	std::uint32_t base;
+	std::uintptr_t base;	// LIDT reads 6 bytes in 32-bit code, 10 in 64-bit code
 };
 
 alignas(8) std::array<Gate, IDT_ENTRIES> gates;
@@ -117,7 +117,7 @@ QOS_C_CALL void isr_handler(const qos::idt::Frame *frame)
 
 	if (frame->vector == VECTOR_PAGE_FAULT) {
 		// the linear address that couldn't be translated
-		std::uint32_t cr2;
+		std::uintptr_t cr2;
 		asm volatile("mov %0, cr2" : "=r"(cr2));
 		vga_print("  CR2 "sv);
 		vga_printhex(cr2, 8);

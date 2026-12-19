@@ -38,13 +38,13 @@ namespace qos::fpu {
 QOS_CALL void init()
 {
 	const auto cpu = cpuid::detect();
-	std::uint32_t cr0;
+	std::uintptr_t cr0;	// control registers are 64 bits in 64-bit code
 	asm volatile("mov %0, cr0" : "=r"(cr0));
 	cr0 = (cr0 & ~(CR0_EM | CR0_TS)) | CR0_MP | CR0_NE;
 	asm volatile("mov cr0, %0" : : "r"(cr0) : "memory");
 	has_fxsr = cpu.has_edx(cpuid::EDX_FXSR);
 	if (has_fxsr) {
-		std::uint32_t cr4;
+		std::uintptr_t cr4;
 		asm volatile("mov %0, cr4" : "=r"(cr4));
 		cr4 |= CR4_OSFXSR | (cpu.has_edx(cpuid::EDX_SSE) ? CR4_OSXMMEXCPT : 0);
 		asm volatile("mov cr4, %0" : : "r"(cr4) : "memory");

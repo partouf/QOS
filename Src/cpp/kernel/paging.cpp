@@ -465,16 +465,16 @@ QOS_CALL bool no_execute()
 	return is_no_execute_on;
 }
 
-std::uint32_t read_cr0()
+std::uintptr_t read_cr0()
 {
-	std::uint32_t value;
+	std::uintptr_t value;
 	asm volatile("mov %0, cr0" : "=r"(value));
 	return value;
 }
 
-std::uint32_t read_cr3()
+std::uintptr_t read_cr3()
 {
-	std::uint32_t value;
+	std::uintptr_t value;
 	asm volatile("mov %0, cr3" : "=r"(value));
 	return value;
 }
@@ -525,6 +525,12 @@ QOS_CALL void init()
 	}
 	// the other entries stay 0: everything else is not present
 
+#if defined(__x86_64__)
+	// paging (with PAE, long mode and CR0.WP) is on since QKernel's entry,
+	// which can't run 64-bit code without it (Docs/LongMode.md): only the
+	// kernel's own tables to take over
+	activate(kernel_space());
+#else
 	asm volatile(
 		"mov eax, cr4\n\t"
 		"or eax, %1\n\t"
@@ -536,6 +542,7 @@ QOS_CALL void init()
 		:
 		: "r"(kernel_space()), "r"(cr4_bits()), "i"(CR0_PG | CR0_WP)
 		: "eax", "memory");
+#endif
 }
 
 } // namespace qos::paging

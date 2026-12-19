@@ -51,7 +51,7 @@ void msr_write(const std::uint32_t index, const std::uint64_t value)
 
 std::uint32_t control(const std::uint32_t number)
 {
-	std::uint32_t value = 0;
+	std::uintptr_t value = 0;	// control registers are 64 bits in 64-bit code
 	switch (number) {
 	case 0: asm volatile("mov %0, cr0" : "=r"(value)); break;
 	case 2: asm volatile("mov %0, cr2" : "=r"(value)); break;
@@ -59,7 +59,7 @@ std::uint32_t control(const std::uint32_t number)
 	case 4: asm volatile("mov %0, cr4" : "=r"(value)); break;
 	default: break;
 	}
-	return value;
+	return static_cast<std::uint32_t>(value);
 }
 
 void restart()
@@ -73,7 +73,7 @@ void restart()
 	// a triple fault: no interrupt table, then an interrupt
 	const struct [[gnu::packed]] {
 		std::uint16_t limit;
-		std::uint32_t base;
+		std::uintptr_t base;	// LIDT reads 6 bytes in 32-bit code, 10 in 64-bit code
 	} empty{0, 0};
 	asm volatile("lidt %0; int3" : : "m"(empty));
 	for (;;) {

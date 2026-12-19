@@ -39,7 +39,7 @@ struct Task {
 	stacks::Stack base;	// where function runs
 	stacks::Stack kernel;	// system calls from ring 3 (TSS esp0)
 	std::uintptr_t esp;	// saved by switch_stack
-	std::uint32_t cr3;
+	std::uintptr_t cr3;
 	std::uintptr_t return_esp;	// usermode's (0: not in ring 3)
 	program::Program *program;	// program::current while it runs
 	usermode::ThreadData thread_data;	// its GS
@@ -108,14 +108,14 @@ namespace qos::tasks::detail {
 #endif
 }
 
-std::uint32_t read_cr3()
+std::uintptr_t read_cr3()
 {
-	std::uint32_t value;
+	std::uintptr_t value;
 	asm volatile("mov %0, cr3" : "=r"(value));
 	return value;
 }
 
-void write_cr3(const std::uint32_t value)
+void write_cr3(const std::uintptr_t value)
 {
 	asm volatile("mov cr3, %0" : : "r"(value) : "memory");
 }
