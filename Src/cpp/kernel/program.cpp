@@ -8,6 +8,7 @@
 #include "qos/kernel/randomness.h"
 #include "qos/kernel/frames.h"
 #include "qos/kernel/linker.h"
+#include "qos/kernel/shared_pages.h"
 #include "qos/memory.h"
 #include "qos/spinlock.h"
 #include "qos/string.h"
@@ -380,8 +381,8 @@ QOS_CALL NotCopied copy(const Program &original, const std::uintptr_t entry, con
 	if (space == 0) {
 		return NotCopied::NO_MEMORY;
 	}
-	if (!paging::copy_user_pages(space)) {
-		paging::destroy_space(space);
+	if (!paging::copy_user_pages(space) || !shared_pages::copy(original.number, last_number + 1)) {
+		paging::destroy_space(space);	// leaves the shared blocks' frames: SHARED
 		return NotCopied::NO_MEMORY;
 	}
 	linker::retain(original.libraries, original.library_count);
@@ -561,9 +562,20 @@ QOS_CALL bool map_pages(const std::uintptr_t address, const std::uint32_t count)
 	return true;
 }
 
+QOS_CALL shared_pages::Mapped map_shared_pages(const std::uintptr_t address, const std::uint32_t count,
+	const std::uint32_t token)
+{
+	const auto *program = running_here();
+	if (program == nullptr || !is_room_for_pages(address, count)) {
+		return shared_pages::Mapped::REFUSED;
+	}
+	return shared_pages::map(program->number, address, count, token);
+}
+
 QOS_CALL bool protect_pages(const std::uintptr_t address, const std::uint32_t count, const syscall::Protection protection)
 {
-	if (protection > syscall::Protection::EXECUTABLE || !may_change_pages(address, count)) {
+	if (protection > syscall::Protection::EXECUTABLE || !may_change_pages(address, count)
+		|| !shared_pages::may_protect(running_here()->number, address, count, protection)) {
 		return false;
 	}
 	const auto end = address + count * paging::PAGE_SIZE;
@@ -571,7 +583,8 @@ QOS_CALL bool protect_pages(const std::uintptr_t address, const std::uint32_t co
 		| (protection == syscall::Protection::WRITABLE ? paging::WRITABLE : 0)
 		| (protection == syscall::Protection::EXECUTABLE ? 0 : paging::NO_EXECUTE);
 	for (std::uintptr_t page = address; page < end; page += paging::PAGE_SIZE) {
-		paging::map(page, paging::frame_at(page), flags);	// its page table exists: can't fail
+		const auto shared = paging::has_flags(page, paging::SHARED) ? paging::SHARED : 0;
+		paging::map(page, paging::frame_at(page), flags | shared);	// its page table exists: can't fail
 	}
 	return true;
 }
@@ -580,6 +593,9 @@ QOS_CALL bool unmap_pages(const std::uintptr_t address, const std::uint32_t coun
 {
 	if (!may_change_pages(address, count)) {
 		return false;
+	}
+	if (shared_pages::has_shared(address, count)) {	// exactly one mapping of a shared block, or nothing
+		return shared_pages::unmap(running_here()->number, address, count);
 	}
 	unmap_and_free(address, address + count * paging::PAGE_SIZE);
 	return true;
@@ -640,6 +656,7 @@ QOS_CALL void end(const Program &program, const std::uint32_t exit_code)
 
 QOS_CALL void free_memory(const Program &program)
 {
+	shared_pages::release(program.number);	// the shared blocks' pages: the last mapping frees them
 	paging::destroy_space(program.space);	// not the libraries' SHARED pages:
 	linker::release(program.libraries, program.library_count);	// their last user frees them
 }

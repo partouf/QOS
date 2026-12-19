@@ -46,6 +46,7 @@
 #include "qos/abi/syscall.h"
 #include "qos/kernel/paging.h"
 #include "qos/kernel/program_identity.h"
+#include "qos/kernel/shared_pages.h"
 #include "qos/kernel/symbols.h"
 #include "qos/kernel/usermode.h"
 
@@ -252,13 +253,18 @@ QOS_CALL std::uintptr_t grow_heap(std::uint32_t pages);
 // qos/abi/syscall.h): zeroed, writable, not executable; all or none. On the
 // boot processor as the program.
 QOS_CALL bool map_pages(std::uintptr_t address, std::uint32_t count);
+// The same range with the block of token instead (MAP_PAGES with a token,
+// qos/kernel/shared_pages.h)
+QOS_CALL shared_pages::Mapped map_shared_pages(std::uintptr_t address, std::uint32_t count, std::uint32_t token);
 // Their protection from now on (PROTECT_PAGES), on the program's own
 // processor: its TLB is the one that must forget the old one. False, with
 // nothing changed, if one isn't from map_pages or the program has threads.
 QOS_CALL bool protect_pages(std::uintptr_t address, std::uint32_t count, syscall::Protection protection);
+// Shared pages: never EXECUTABLE, WRITABLE only with a writable token.
 // Unmap them and free their frames (UNMAP_PAGES), likewise on the program's
 // own processor: it forgets each page before its frame is anyone else's.
-// False, with nothing changed, in the same cases.
+// False, with nothing changed, in the same cases. Shared pages: only a
+// whole mapping, whose frames go with the block's last mapping.
 QOS_CALL bool unmap_pages(std::uintptr_t address, std::uint32_t count);
 // A stack of size bytes (rounded up to pages, at most MAX_THREAD_STACK)
 // for a thread of the running program, in a free slot of the thread stack

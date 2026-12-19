@@ -1,6 +1,7 @@
 # Shared memory between programs
 
-Plan (2026-12-19), nothing built: options, the user decides. Pages that two
+Plan (2026-12-19), its kernel part built (below, "Built"); the choices
+were the user's. Pages that two
 programs (or one program twice) map at the same time, both seeing every
 write. Related: `Wayland.md` (its users first: `wl_shm` and the keymap),
 `FsLayers.md` ("Local sockets": handing over a handle is missing),
@@ -72,6 +73,39 @@ made with it in view; it doesn't replace that decision.
 - **A waiting entry counts against the ring's room**, as in Linux: its size
   (about 12 bytes) as bytes; a sender that fills the ring waits as for
   bytes. No limit of its own.
+
+## Built (2026-12-19): the kernel part
+
+- `qos/kernel/shared_pages.h`, `Src/cpp/kernel/shared_pages.cpp`: the
+  records (blocks, tokens, mappings) on the kernel heap, under a lock of
+  their own; tokens from `randomness::fill`. `TOKEN` (24) and `MAP_PAGES`'
+  token in `syscall.cpp` (`CLAIMED` = 3 its own answer), `UNMAP_PAGES` and
+  `PROTECT_PAGES` of shared pages in `program.cpp` (whole mappings only;
+  never executable, writable only with a writable token; `SHARED` kept),
+  `COPY_PROGRAM` counts the copy's mappings (`shared_pages::copy`), a
+  program's end drops its mappings and the blocks it never mapped
+  (`shared_pages::release`, before `destroy_space`).
+- Pages are `USER | SHARED | BY_PROGRAM | NO_EXECUTE`, mapped and zeroed
+  outside the lock; a map under way counts as a mapping, so the block can't
+  go meanwhile; on an AP, `UNMAP_PAGES` unmaps the pages before the count
+  drops, so their frames are freed only after.
+- Programs: `qos::runtime::make_token`, `derive_token`, `map_shared_pages`
+  (`qos/runtime/pages.h`); `unmap_pages` and `protect_pages` as before.
+- Accounting: `MAP_PAGES`' pages count against no limit today (only the
+  heap's against `DATA`); a block's pages are its creator's in the same
+  way, so nothing new is counted.
+- Test: `data/test/shmtest` (`TEST_PROGRAMS`): refusals (unknown token, the
+  wrong size, pages taken, a part unmapped, executable, writable through a
+  read-only token, deriving from a derived one), a second mapping in one
+  program, tokens handed to another program (itself as `reader`), claimed,
+  writes seen both ways, growing (a second mapping follows), a copy
+  (`COPY_PROGRAM`) sharing it, the token gone after the last unmap, a
+  block's frames taken once and all given back (counted once no other
+  program takes frames). Passed in 32- and 64-bit, two and six
+  processors, 6GB, classic paging.
+- Not built yet: tokens in `fs`'s local sockets (`SCM_RIGHTS`), libposix
+  and `bin/linux` (`memfd_create`, `mmap(MAP_SHARED)`), the Wayland
+  server's pools and keymap.
 
 ## The calls, sketched
 

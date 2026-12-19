@@ -47,11 +47,25 @@
 //                programs::GROUP_DAEMONS, ERROR for a negative time or a
 //                pointer outside the caller's memory (the C library's
 //                clock_settime, settimeofday)
-//   MAP_PAGES    EBX = address (of a page), ECX = pages -> EAX = 0: that
-//                many new zeroed pages from there, writable, not executable;
-//                ERROR if one is taken already, they don't all lie between
-//                0x400000 and 0x10000000 (below the heap) or memory runs
-//                out (then none is mapped). The program's until it exits.
+//   MAP_PAGES    EBX = address (of a page), ECX = pages, EDX = 0 -> EAX =
+//                0: that many new zeroed pages from there, writable, not
+//                executable; ERROR if one is taken already, they don't all
+//                lie between 0x400000 and 0x10000000 (below the heap) or
+//                memory runs out (then none is mapped). The program's until
+//                it exits.
+//                EDX = a token (TOKEN): memory shared between programs
+//                (qos/kernel/shared_pages.h, Docs/SharedMemory.md), its
+//                pages never executable, writable only with a writable
+//                token. The first program to map a token claims it (only
+//                it maps with it after). A token's block without pages
+//                gets these, new and zeroed; one with pages is mapped whole
+//                (pages: its size); at the address where the caller mapped
+//                it already, more pages extend that mapping (with a
+//                writable token: the block grows). -> 0, CLAIMED if another
+//                program claimed the token, ERROR as above, for an unknown
+//                token or the wrong size. Its frames go with the block's
+//                last mapping (UNMAP_PAGES of a whole mapping, a program's
+//                end).
 //   PROTECT_PAGES EBX = address (of a page), ECX = pages, EDX = a
 //                Protection -> EAX = 0: pages MAP_PAGES made are now
 //                READ_ONLY, WRITABLE or EXECUTABLE (and read only: never
@@ -61,6 +75,15 @@
 //   UNMAP_PAGES  EBX = address (of a page), ECX = pages -> EAX = 0: pages
 //                MAP_PAGES made are gone and their memory is free again;
 //                ERROR as for PROTECT_PAGES (then all are still there).
+//                Shared pages only as one whole mapping.
+//   TOKEN        EBX = 0 -> EAX = a token (MIN_TOKEN..MAX_TOKEN, random)
+//                for a new block without pages, writable, the caller's;
+//                EBX = such a token, ECX = a Protection (READ_ONLY or
+//                WRITABLE) -> a new token for the same block with that
+//                right, to give to another program (only from the
+//                creator's token, by the program that holds it). ERROR if
+//                not, or out of memory. A token never mapped goes with its
+//                block; a block never mapped with its creator.
 //   LINUX_ENTRY  EBX = address (0: none, as at the start) -> EAX = 0: from
 //                now on an INT 0x80 of the program with a number below
 //                FIRST goes there, as if the program had called it: all
@@ -201,6 +224,7 @@ enum Number : std::uint32_t {
 	SET_THREAD_BASE = FIRST + 21,
 	UNMAP_PAGES = FIRST + 22,
 	COPY_PROGRAM = FIRST + 23,
+	TOKEN = FIRST + 24,
 
 	DEBUG_FIRST = 0xDEB00000,	// debug calls from here on
 	DEBUG_PRINT = DEBUG_FIRST,
@@ -216,6 +240,9 @@ constexpr std::uint32_t MONOTONIC_CLOCK = 1;
 // SET_CLOCK's answers besides 0 and ERROR
 constexpr std::uint32_t RTC_NOT_SET = 1;
 constexpr std::uint32_t NOT_ALLOWED = 2;
+
+// MAP_PAGES' answer besides 0 and ERROR: another program claimed the token
+constexpr std::uint32_t CLAIMED = 3;
 
 // PROTECT_PAGES' third argument; all are readable
 enum class Protection : std::uint32_t {

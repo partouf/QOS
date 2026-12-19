@@ -386,6 +386,34 @@ std::uint32_t copy_call(const std::uint32_t entry, const std::uint32_t stack, co
 	return qos::forwarded_calls::call(copy_on_boot_processor, &request);
 }
 
+// MAP_PAGES: private pages, or a shared block's (a token)
+std::uint32_t map_pages_call(const std::uint32_t address, const std::uint32_t count, const std::uint32_t token)
+{
+	if (token == 0) {
+		return qos::program::map_pages(address, count) ? 0 : qos::syscall::ERROR;
+	}
+	switch (qos::program::map_shared_pages(address, count, token)) {
+	case qos::shared_pages::Mapped::MAPPED:
+		return 0;
+	case qos::shared_pages::Mapped::CLAIMED:
+		return qos::syscall::CLAIMED;
+	default:
+		return qos::syscall::ERROR;
+	}
+}
+
+// TOKEN: a new one (0), or one derived from token
+std::uint32_t token_call(const std::uint32_t token, const std::uint32_t right)
+{
+	const auto *program = qos::program::current();
+	if (program == nullptr) {
+		return qos::syscall::ERROR;
+	}
+	const auto made = token == 0 ? qos::shared_pages::make_token(program->number)
+		: qos::shared_pages::derive_token(program->number, token, static_cast<qos::syscall::Protection>(right));
+	return made != qos::shared_pages::NO_TOKEN ? made : qos::syscall::ERROR;
+}
+
 // STATUS: a program's state, and its exit code once it ended
 std::uint32_t status_call(const std::uint32_t number, const std::uint32_t exit_code_pointer)
 {
@@ -526,7 +554,9 @@ QOS_CALL std::uintptr_t carry_out(const std::uintptr_t number, const std::uintpt
 	case SET_CLOCK:
 		return set_clock_call(first);
 	case MAP_PAGES:
-		return qos::program::map_pages(first, second) ? 0 : ERROR;
+		return map_pages_call(first, second, third);
+	case TOKEN:
+		return token_call(first, second);
 	case PROTECT_PAGES:
 		return qos::program::protect_pages(first, second, static_cast<Protection>(third)) ? 0 : ERROR;
 	case SET_THREAD_BASE:
