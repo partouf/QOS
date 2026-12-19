@@ -31,6 +31,16 @@ have to live below 4GB.
   programs: exports have the names and argument words a 64-bit build gives them
   (`std::size_t` mangled `m`, 64-bit words), the same for the module and the
   program; nothing translates between 32- and 64-bit callers.
+- **Programs cross into the kernel with the normal 64-bit convention** (the user,
+  2026-12-19). System calls (`INT 0x80`): the number in `RAX`, the arguments in
+  `RDI`, `RSI`, `RDX` (then `RCX`, `R8`, `R9`), the result in `RAX`. Module calls
+  (`INT 0x81`): the trampoline stays `mov eax, <Id>; int 0x81; ret` and leaves
+  the arguments where a System V call put them; the kernel takes them from the
+  saved `RDI`..`R9` and the program's stack above the return address, by the
+  export's signature as the convention places them (a span or string_view, two
+  words, goes onto the stack whole when only one register is left, and a later
+  word may still take that register). In the kernel itself `QOS_CALL` and
+  `QOS_C_CALL` are System V already (step 2).
 
 The core of this document is what the processor needs to run 64-bit code: the
 checks, the control registers and MSRs, the page tables, the descriptors, and what
@@ -335,5 +345,3 @@ KVM (descriptors), and the E-350.
 
 - **`IST`**: stacks of their own for `#DF`, NMI and `#MC`, or none (as now: a fault on
   a bad kernel stack then becomes a triple fault).
-- **System call registers for 64-bit programs**: the 32-bit ones widened (`RAX`,
-  `RBX`, `RCX`, `RDX`), or the System V argument registers (`RDI`, `RSI`, `RDX`, ...).
