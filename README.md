@@ -21,8 +21,10 @@ CSM of a UEFI firmware).
 - **Storage**: IDE and SATA (AHCI) disks, MBR and GPT partitions, QOS's
   own file system, FAT16 and FAT32.
 - **Network**: drivers for the Intel e1000, the Realtek RTL8139 and the
-  RTL8168/8169 family; an IPv4 stack with ARP, UDP and TCP; BSD sockets
-  for programs; a network terminal (telnet).
+  RTL8168/8169 family (interrupts as messages, MSI, where the card has
+  them); an IPv4 stack with ARP, UDP and TCP; BSD sockets for programs,
+  QOS's own and Linux programs (through `bin/linux`); a network terminal
+  (telnet).
 - **Hardware**: PCI, ACPI tables, temperature sensors of AMD processors,
   performance counters (Intel and AMD).
 - **Programs**: hosted C++ with QOS's own runtime and picolibc as the C

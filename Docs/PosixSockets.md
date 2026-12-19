@@ -8,7 +8,40 @@ small servers and clients) runs on QOS's network stack. Built (steps 1 to
 **libposix** (`Src/user/compat/posix/`, `Output/libposix.a`), picolibc's OS layer.
 QOS's own socket API stays `netsockets` (`qos/modules/netsockets.h`: typed
 handles, `std::expected`); the POSIX layer is a translation on top of it,
-never the other way round.
+never the other way round. Linux programs get the same sockets through
+`bin/linux` (`LinuxPrograms.md`, "Sockets").
+
+## What works, and the limits (2026-12-19)
+
+Usable: TCP and UDP over IPv4, as client and server, blocking and
+non-blocking, with `poll`/`select`, names through `etc/hosts` and DNS
+(`etc/resolv.conf`). A waiting call uses no processor time: it is woken
+when its socket changes (`Tcp.md`, "Waiting and interrupts"). Tried with
+QOS's own programs (`probed`, `sshd`, curl, nginx, ELinks) and with BusyBox
+`wget`, `nslookup` and `nc -l` as Linux programs, 32- and 64-bit.
+
+Limits, as built:
+
+- **Fixed tables**: 35 descriptors per program (files and sockets
+  together, `descriptors.cpp`); for the whole machine 32 UDP sockets and 64
+  streams (`netsockets`), 32 UDP bindings and 16 listeners (`netstack`), 32
+  TCP connections (`max_connections`, `etc/tcp.conf`).
+- **A socket belongs to the program that opened it** (`netsockets` checks
+  the caller's number): a copy made by `fork` (`COPY_PROGRAM`) can't use
+  its parent's sockets. Not tried.
+- **`connect` waits for the handshake** also on a non-blocking socket (no
+  `EINPROGRESS`), at most `connect_timeout` (75 s); the program's own
+  timeout is `SO_SNDTIMEO` only.
+- **Not there**: IPv6 (the headers declare it; `socket` says
+  `EAFNOSUPPORT`), `AF_UNIX` and `socketpair`, raw and ICMP sockets,
+  multicast, `SCM_RIGHTS`, out-of-band data, `ioctl`'s `FIONREAD`/`FIONBIO`,
+  the interface list through netlink or `SIOCGIFCONF` (`getifaddrs` works
+  in QOS's programs).
+- **Linux programs besides** (`LinuxPrograms.md`): no `epoll`; a signal
+  ends no wait (`EINTR`); `MSG_WAITALL` may give less; glibc reads
+  `/etc/services` and `/etc/protocols`, which QOS has none of (a service
+  by name fails: by number it works), and TLS wants the CA certificates
+  where Linux keeps them (a link in `etc/links.conf`, `TextBrowser.md`).
 
 ## What programs get
 

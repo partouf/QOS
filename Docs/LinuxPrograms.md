@@ -11,7 +11,8 @@ programs at a fixed address, also with glibc: BusyBox, Doom, ffmpeg and
 mplayer run (`Src/user/linux/tests/`); and dynamic ones, position-independent
 with Linux's dynamic loader and shared libraries: in the 64-bit image the
 build machine's own programs (Ubuntu's `bash`, `ls`, `tar`, ..., below,
-"Dynamic programs").
+"Dynamic programs"). They have threads and sockets (TCP and UDP over IPv4,
+below, "Sockets"; the limits in `PosixSockets.md`).
 
 `linux` is an ordinary QOS program (`Src/user/linux/`), and the Linux program
 runs inside it, in its address space, with its rights. Nothing protects the
