@@ -15,9 +15,18 @@
 // From NASM (qkernel.asm):
 //   MOV EAX, <BootInfo pointer>
 //   CALL kernel_main	; kernel_main(const BootInfo *)
+//
+// In 64-bit code (QKernel in the 64-bit image, Docs/LongMode.md) the
+// System V convention, which already passes arguments in registers:
+// RDI, RSI, RDX, RCX, R8, R9, the result in RAX; RBX, RBP, R12..R15 preserved.
+#if defined(__x86_64__)
+#define QOS_C_CALL extern "C" QOS_EXPORT
+#define QOS_CALL
+#else
 #define QOS_C_CALL extern "C" QOS_EXPORT __attribute__((regparm(3)))
 
 #define QOS_CALL __attribute__((regparm(3)))
+#endif
 
 // Emit a NASM comment into the generated assembly (tools/cpp2asm.sh).
 // Works at file scope and inside functions; the text must be a string literal.

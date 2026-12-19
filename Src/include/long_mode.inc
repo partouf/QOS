@@ -13,8 +13,7 @@
 ;      pages (QKernel, its stack, the BootInfo, the screen)
 ;   3. CR4.PAE, CR3, EFER.LME, CR0.PG (+ WP): long mode, still 32-bit code
 ;   4. a GDT with a 64-bit code segment, a far jump into it: 64-bit code
-;
-; So far it then prints a line and halts (step 1 of the plan).
+;   5. kernel_main(const qos::BootInfo *) in RDI (System V)
 ;---------------------------------
 
 %define LONG_MODE_CODE		0x08	; long_mode_gdt
@@ -92,8 +91,11 @@ SECTION .entry
 BITS 32
 
 enter_long_mode:
+	; the BootInfo in ESI: CPUID overwrites EBX (and EBP would address it
+	; through SS, stage 1's expand-down stack segment, from 0x90000 up)
+	MOV ESI, EBX
 	; the screen line after stage 2's last
-	MOV EAX, [EBX + BOOT_INFO_VGA_CURSOR]
+	MOV EAX, [ESI + BOOT_INFO_VGA_CURSOR]
 	ADD EAX, EARLY_COLUMNS - 1
 	XOR EDX, EDX
 	MOV ECX, EARLY_COLUMNS
@@ -159,7 +161,10 @@ in_long_mode:
 	SHR R8, 32
 	CMP R8D, 0x01234567
 	JNE .registers_wrong
-	EARLY_PRINT long_mode_line, long_mode_line_length
+
+	; 5. (the upper halves are undefined after the switch: MOV EDI clears it)
+	MOV EDI, ESI
+	CALL kernel_main
 	JMP .halt
 .registers_wrong:
 	EARLY_PRINT registers_wrong_line, registers_wrong_line_length
@@ -172,8 +177,6 @@ in_long_mode:
 SECTION .rodata
 no_long_mode_line:	DB "QKernel: this processor has no long mode (64-bit): it takes the 32-bit image"
 no_long_mode_line_length equ $ - no_long_mode_line
-long_mode_line:		DB "QKernel: in long mode, 64-bit code and registers"
-long_mode_line_length equ $ - long_mode_line
 registers_wrong_line:	DB "QKernel: in long mode, but the 64-bit registers are wrong"
 registers_wrong_line_length equ $ - registers_wrong_line
 

@@ -53,8 +53,21 @@ ISR_STUBS:
 ;        [ESP+8] EIP, [ESP+12] CS, [ESP+16] EFLAGS
 ; (qos::idt::Frame in C++; SS and DS both have base 0, so ESP is
 ; a valid pointer for C++)
+;
+; Assembled as 64-bit code (QKernel in the 64-bit image, Docs/LongMode.md)
+; the stubs push the same bytes, as quadwords (PUSH BYTE sign-extends), and
+; the CPU's part is RIP, CS, RFLAGS, RSP, SS, always: the frame is
+; qos::idt::Frame's 64-bit form, passed in RDI (System V); DS and ES mean
+; nothing to 64-bit code.
 ;---------------------------------
 ISR_COMMON:
+%if __?BITS?__ == 64
+	CLI
+	CLD				; a program's DF: the kernel's string instructions go up
+	MOV RDI, RSP			; const Frame *frame
+	AND RSP, -16			; the call's alignment (the frame is 7 quadwords)
+	CALL isr_handler		; prints and halts, never returns
+%else
 	CLI
 	CLD				; a program's DF: the kernel's string instructions go up
 	MOV AX, IDT_DATA_SELECTOR	; DS may be what faulted
@@ -63,6 +76,7 @@ ISR_COMMON:
 
 	MOV EAX, ESP			; const Frame *frame
 	CALL isr_handler		; prints and halts, never returns
+%endif
 ;---------------------------------
 
 

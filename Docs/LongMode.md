@@ -1,6 +1,6 @@
 # 64-bit: setting up long mode
 
-Plan, being built step by step (Steps below): step 1 is done.
+Plan, being built step by step (Steps below): steps 1 and 2 are done.
 
 **Decided** (2026-12-18, the user): QKernel and every module become 64-bit code. A
 kernel that stays 32-bit code and only switches the CPU into long mode (as Mac OS X
@@ -233,8 +233,23 @@ builds QKernel as `Output/qkernel64.*` into `Output/qos64.img` (made from
    mode (64-bit): it takes the 32-bit image" and halts. Both seen in QEMU (KVM,
    `-cpu host`; the second with `qemu-system-i386`). Not yet on the E-350 (that
    takes the whole machine for a boot that only halts) or Bochs (not installed).
-2. **Descriptors**: the 64-bit GDT, TSS (`RSP0`, `IST1`), IDT with 64-bit stubs; an
-   exception in the kernel prints its line with `RIP` and the registers.
+2. **Descriptors** (done): the first C++ in the 64-bit image. Until
+   `kernel_main.cpp` builds for it, a bring-up `kernel_main`
+   (`Src/cpp/long_mode/bring_up.cpp`, only that build compiles the folder) runs what
+   is 64-bit already, in `kernel_main.cpp`'s order; the entry calls it with the
+   `BootInfo` in `RDI`. `QOS_CALL`/`QOS_C_CALL` are the System V convention in 64-bit
+   code (`qos/qos.h`). The GDT keeps every selector, with `KERNEL_CODE` a 64-bit
+   segment and the 16-byte TSS descriptor at `0x48` (`gdt.h`: `ENTRIES`, the 64-bit
+   `Tss` with `RSP0` and `IST1`..`IST7`, not used yet); the IDT has 16-byte gates
+   (`idt.cpp`), `idt.inc`'s stubs push the same bytes as quadwords and
+   `ISR_COMMON` passes the 64-bit `qos::idt::Frame` (`RIP`, `CS`, `RFLAGS`, `RSP`,
+   `SS`) in `RDI`; the exception line prints 16 digits for `RIP` and `CR2`. Seen in
+   QEMU: "GDT + TSS 0x48 (64-bit), IDT with 64-bit gates", and a temporary `#UD`
+   and `#PF` (`AT 0008:00000000001003C7`, `CR2 0000000040000000`). The 32-bit
+   image is byte-identical (QKernel, stage 2, the modules). Found on the way: the
+   entry kept the `BootInfo` in `EBX`, which `CPUID` overwrites (now `ESI`; not
+   `EBP`, which addresses through `SS`, stage 1's expand-down segment from
+   `0x90000`).
 3. **The kernel compiled for x86-64** (flags, `QOS_C_CALL`, atomic64, the asm sites)
    up to the frames, the heap and four-level paging: the kernel's own memory.
 4. **Modules**: ELF64 loading, the export ABI for 32-bit callers; every module

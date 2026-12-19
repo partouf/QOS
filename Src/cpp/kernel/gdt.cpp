@@ -12,8 +12,9 @@ constexpr std::uint8_t ACCESS_KERNEL_STACK = 0b1001'0110;	// present, ring 0, da
 constexpr std::uint8_t ACCESS_KERNEL_DATA = 0b1001'0010;	// present, ring 0, data, read/write
 constexpr std::uint8_t ACCESS_USER_CODE = 0b1111'1010;		// present, ring 3, code, execute/read
 constexpr std::uint8_t ACCESS_USER_DATA = 0b1111'0010;		// present, ring 3, data, read/write
-constexpr std::uint8_t ACCESS_TSS = 0b1000'1001;		// present, ring 0, system, 32-bit TSS (available)
+constexpr std::uint8_t ACCESS_TSS = 0b1000'1001;		// present, ring 0, system, TSS (available; 32- or 64-bit by the mode)
 constexpr std::uint8_t FLAGS_4K_32 = 0b1100;			// G = 4KB units, D/B = 32-bit
+constexpr std::uint8_t FLAGS_4K_64 = 0b1010;			// G = 4KB units, L = 64-bit code (D/B 0)
 constexpr std::uint8_t FLAGS_BYTE = 0b0000;			// G = bytes
 
 // One 8-byte descriptor from its parts (limit: 20 bits, in units of G)
@@ -42,14 +43,24 @@ namespace qos::gdt {
 QOS_CALL void prepare(Table &table, const std::uint32_t processor)
 {
 	table = Table{};
-	table.tss.ss0 = KERNEL_STACK;
+#if !defined(__x86_64__)
+	table.tss.ss0 = KERNEL_STACK;	// (64-bit: no SS0, the CPU loads a null SS)
+#endif
 	table.tss.iomap_base = sizeof(Tss);	// no I/O permission bitmap
+#if defined(__x86_64__)
+	table.entries[KERNEL_CODE / 8] = descriptor(0, 0xFFFFF, ACCESS_KERNEL_CODE, FLAGS_4K_64);
+#else
 	table.entries[KERNEL_CODE / 8] = descriptor(0, 0xFFFFF, ACCESS_KERNEL_CODE, FLAGS_4K_32);
+#endif
 	table.entries[KERNEL_STACK / 8] = descriptor(0, 0x0008F, ACCESS_KERNEL_STACK, FLAGS_4K_32);	// bottom 0x90000
 	table.entries[USER_CODE / 8] = descriptor(0, 0xFFFFF, ACCESS_USER_CODE, FLAGS_4K_32);
 	table.entries[KERNEL_DATA / 8] = descriptor(0, 0xFFFFF, ACCESS_KERNEL_DATA, FLAGS_4K_32);
 	table.entries[USER_DATA / 8] = descriptor(0, 0xFFFFF, ACCESS_USER_DATA, FLAGS_4K_32);
-	table.entries[TSS / 8] = descriptor(reinterpret_cast<std::uintptr_t>(&table.tss), sizeof(Tss) - 1, ACCESS_TSS, FLAGS_BYTE);
+	const auto tss = reinterpret_cast<std::uintptr_t>(&table.tss);
+	table.entries[TSS / 8] = descriptor(static_cast<std::uint32_t>(tss), sizeof(Tss) - 1, ACCESS_TSS, FLAGS_BYTE);
+#if defined(__x86_64__)
+	table.entries[TSS / 8 + 1] = tss >> 32;	// a system descriptor's second half: the base's top 32 bits
+#endif
 	set_thread_base(table, 0);
 	table.entries[PROCESSOR / 8] = descriptor(0, processor, ACCESS_KERNEL_DATA, FLAGS_BYTE);	// never loaded
 }

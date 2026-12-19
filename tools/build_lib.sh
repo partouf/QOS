@@ -99,7 +99,7 @@ check_includes() {
 check_layering() {
 	QOS_INCLUDE=Src/cpp/include/qos
 	check_includes Src/user -- kernel/ boot/ storage/ net/
-	check_includes Src/cpp/kernel -- runtime/ boot/ net/
+	check_includes Src/cpp/kernel Src/cpp/long_mode -- runtime/ boot/ net/
 	check_includes Src/cpp/stage2 -- kernel/ runtime/ net/
 	check_includes Src/cpp/common Src/cpp/module Src/modules -- kernel/ runtime/ boot/
 	check_includes $QOS_INCLUDE/*.h $QOS_INCLUDE/abi $QOS_INCLUDE/storage $QOS_INCLUDE/net -- kernel/ runtime/ boot/
@@ -238,10 +238,10 @@ driver_words() {
 MODULE_LIBSTDCXX=$($CXX -m32 -print-file-name=libstdc++.a)
 
 # has_floating_point NAME: whether Output/NAME.lst has an SSE or x87
-# instruction (the registers xmm0-7 or st(i), or an x87 mnemonic, after the tab
+# instruction (the registers xmm0-15 or st(i), or an x87 mnemonic, after the tab
 # objdump puts before it: an address or operand can read "fadd" too)
 has_floating_point() {
-	grep -qP '\b(xmm[0-7]|st\([0-7]\))|\tf(ld|ild|st|stp|istp|isttp|mul|div|divr|add|sub|subr|cos|sin|sqrt|xch|ucom|ucomi|ucomip|com|comp|ldz|ld1|chs|abs|nstcw|ldcw|wait|nclex|xsave|xrstor)\b' "Output/$1.lst"
+	grep -qP '\b(xmm([0-9]|1[0-5])\b|st\([0-7]\))|\tf(ld|ild|st|stp|istp|isttp|mul|div|divr|add|sub|subr|cos|sin|sqrt|xch|ucom|ucomi|ucomip|com|comp|ldz|ld1|chs|abs|nstcw|ldcw|wait|nclex|xsave|xrstor)\b' "Output/$1.lst"
 }
 
 link_module() {
@@ -293,9 +293,17 @@ sectors() {
 # randomness, keyboard and threads) from its objects
 build_kernel() {
 	if [ "$QOS_64" = 1 ]; then
-		# Step 1 of Docs/LongMode.md: only the entry, which switches into long mode
+		# Built step by step (Docs/LongMode.md, Steps): the entry, which
+		# switches into long mode, and what is 64-bit already, run by the
+		# bring-up kernel_main (Src/cpp/long_mode)
 		NASM_FORMAT=elf64 NASM_DEFINES=-DQOS_64 LD_EMULATION=elf_x86_64 COMPILE_FLAGS="$QOS_KERNEL64_FLAGS" \
-			link_program qkernel64 Src/Root/qkernel.asm Src/Root/qkernel.ld
+			link_program qkernel64 Src/Root/qkernel.asm Src/Root/qkernel.ld Src/cpp/long_mode \
+			Src/cpp/common/vga.cpp Src/cpp/common/uart.cpp Src/cpp/common/memory.cpp Src/cpp/common/string.cpp \
+			Src/cpp/common/idt.cpp Src/cpp/kernel/gdt.cpp
+		if has_floating_point qkernel64; then
+			echo "error: QKernel uses floating point or SSE (Output/qkernel64.lst)" >&2
+			exit 1
+		fi
 		return
 	fi
 	$NASM $INC Src/Root/ap_start.asm -o Output/ap_start.bin	# embedded by qkernel.asm

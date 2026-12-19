@@ -31,10 +31,32 @@ constexpr std::uint16_t KERNEL_STACK = 0x10;
 constexpr std::uint16_t USER_CODE = 0x18;
 constexpr std::uint16_t KERNEL_DATA = 0x20;
 constexpr std::uint16_t USER_DATA = 0x28;
-constexpr std::uint16_t TSS = 0x30;
 constexpr std::uint16_t THREAD_DATA = 0x38;
 constexpr std::uint16_t PROCESSOR = 0x40;
 constexpr std::uint16_t RPL_USER = 3;
+
+#if defined(__x86_64__)
+// The 64-bit image (Docs/LongMode.md): the same selectors, KERNEL_CODE a
+// 64-bit segment (L), USER_CODE still 32-bit (a 32-bit program runs in
+// compatibility mode), the TSS's descriptor 16 bytes, at the end.
+constexpr std::uint16_t TSS = 0x48;
+constexpr std::uint32_t ENTRIES = TSS / 8 + 2;
+
+// 64-bit TSS: only RSP0 matters here (no hardware task switching in long
+// mode); iomap_base = sizeof(Tss) means "no I/O permission bitmap".
+struct [[gnu::packed]] Tss {
+	std::uint32_t reserved0;
+	std::uint64_t rsp0, rsp1, rsp2;
+	std::uint64_t reserved1;
+	std::uint64_t ist[7];		// stacks of their own for chosen vectors (the gate's IST field)
+	std::uint64_t reserved2;
+	std::uint16_t reserved3;
+	std::uint16_t iomap_base;
+};
+static_assert(sizeof(Tss) == 104);
+#else
+constexpr std::uint16_t TSS = 0x30;
+constexpr std::uint32_t ENTRIES = PROCESSOR / 8 + 1;
 
 // 32-bit TSS. Only SS0/ESP0 matter here (no hardware task switching);
 // iomap_base = sizeof(Tss) means "no I/O permission bitmap".
@@ -51,11 +73,12 @@ struct [[gnu::packed]] Tss {
 	std::uint16_t iomap_base;
 };
 static_assert(sizeof(Tss) == 104);
+#endif
 
 // Stays where it is once loaded, and writable: the CPU itself writes to it
 // (accessed bits in the descriptors, the TSS descriptor's busy bit)
 struct Table {
-	alignas(8) std::uint64_t entries[PROCESSOR / 8 + 1];
+	alignas(8) std::uint64_t entries[ENTRIES];
 	Tss tss;
 };
 
@@ -83,6 +106,10 @@ inline std::uint32_t processor_number()
 }
 
 // The kernel stack (top) a processor switches to when ring 3 is interrupted
+#if defined(__x86_64__)
+inline void set_kernel_stack(Table &table, const std::uintptr_t top) { table.tss.rsp0 = top; }
+#else
 inline void set_kernel_stack(Table &table, const std::uintptr_t top) { table.tss.esp0 = top; }
+#endif
 
 } // namespace qos::gdt

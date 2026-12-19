@@ -1,7 +1,8 @@
 #pragma once
 
-// Protected mode IDT with all 256 vectors. init() installs one 32bit
-// interrupt gate per CPU exception (0..31); every exception prints its
+// Protected mode IDT with all 256 vectors (in 64-bit code, QKernel in the
+// 64-bit image: long mode's, 16-byte gates). init() installs one interrupt
+// gate per CPU exception (0..31); every exception prints its
 // vector, name, error code and CS:EIP and halts. Other gates are empty
 // until set_gate() installs them: an INT to an empty (all zero, invalid
 // type) gate raises #GP with error code vector * 8 + 2.
@@ -25,6 +26,18 @@
 namespace qos::idt {
 
 // Stack frame built by the stub and the CPU, lowest address first
+#if defined(__x86_64__)
+// (64-bit code: the stub pushes quadwords, the CPU always pushes RSP and SS)
+struct Frame {
+	std::uint64_t vector;
+	std::uint64_t error;	// 0 for exceptions without an error code
+	std::uint64_t rip;
+	std::uint64_t cs;
+	std::uint64_t rflags;
+	std::uint64_t rsp;
+	std::uint64_t ss;
+};
+#else
 struct Frame {
 	std::uint32_t vector;
 	std::uint32_t error;	// 0 for exceptions without an error code
@@ -32,6 +45,7 @@ struct Frame {
 	std::uint32_t cs;
 	std::uint32_t eflags;
 };
+#endif
 
 // Build the exception gates and load the IDT register
 QOS_CALL void init();
@@ -55,7 +69,7 @@ struct ExceptionHooks {
 };
 QOS_CALL void set_exception_hooks(const ExceptionHooks &hooks);
 
-// Install a 32-bit interrupt gate (interrupts disabled on entry) for
+// Install an interrupt gate (interrupts disabled on entry) for
 // vector. dpl is the lowest privilege allowed to raise it with INT:
 // 0 for exceptions and IRQs, 3 for system calls from ring 3.
 QOS_CALL void set_gate(std::uint8_t vector, const void *handler, std::uint8_t dpl);

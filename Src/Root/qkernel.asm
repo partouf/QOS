@@ -45,6 +45,11 @@ END:					; kernel_main is done: wait for interrupts (the
 
 %ifdef QOS_64
 %include	"long_mode.inc"
+
+SECTION .text
+BITS 64
+
+%include	"idt.inc"
 %else
 ; The AP startup trampoline (Src/Root/ap_start.asm, assembled first by
 ; build_kernel in tools/build_lib.sh): qos::smp copies it to 0x8000
