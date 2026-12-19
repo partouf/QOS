@@ -389,9 +389,27 @@ hides long mode: the 64-bit image then says so and halts).
      (`keytest`, `typing`), the network (`dnstest`, `tcptest`, `socktest`,
      `udpsend`, `udpecho`), `fattest` (on `tools/make_fat16.sh`'s images).
 
-   Still to do: the ports for 64-bit (`./ports.sh` with `x86_64-qos-g++`),
-   the network tests, programs above 4GB (the user range and the system calls'
-   32-bit addresses), the E-350.
+   - The ports: `QOS_64=1 ./ports.sh NAME` builds into the 64-bit sysroot
+     (`Output/x86_64/picolibc`), in `Output/ports/build64`, onto
+     `Output/qos64.img`; recipes with their own build get `QOS_ARCH`, `QOS_CC`,
+     `QOS_CXX` and `QOS_WIDTH_FLAGS` (OpenSSL: the target `qos-x86_64` in
+     `ports/openssl.conf`, `SIXTY_FOUR_BIT_LONG`; libbacktrace: ELF64 and 8-byte
+     sizes). `cmake/qos-toolchain.cmake` takes `QOS_ARCH`/`QOS_OUTPUT` from the
+     environment too, keeps them in the cache and hands them to CMake's
+     try-compile projects (else its compiler checks read the 32-bit sysroot's
+     include directory as the compiler's own, and the 64-bit one came in as
+     `-isystem` ahead of libstdc++'s). All 15 ports build 64-bit;
+     `libcrypto.so` is 3.5MB loaded (the limit: 4MB). With them the startup
+     sequence is whole: `probed` (Lua over TCP: `tools/probe.py`, module calls
+     with buffers), `sshd`, `lua`, `ftasklist`; `exctest`, `tracetest`, `cctest`
+     (HTTP and HTTPS from a server on the host), `ssltest`, `zexample`,
+     `pcre2test` pass. `cctest` without a server ends with a page fault in the
+     32-bit image too (a jump into the heap after its failed GETs): not this
+     work's.
+
+   Still to do: the network tests (`socktest`, `tcptest`, `dnstest`, UDP: they
+   need their peers on the host), programs above 4GB (the user range and the
+   system calls' 32-bit addresses), the E-350.
 
 Tests on each step: `./run.sh --headless` with `SMP=2` and 6 cores, `-m 6144`, under
 KVM (descriptors), and the E-350.

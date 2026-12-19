@@ -22,17 +22,32 @@
 
 set(CMAKE_SYSTEM_NAME QOS)	# cmake/Platform/QOS.cmake
 # QOS_ARCH=x86_64 (with QOS_OUTPUT .../Output/x86_64): the 64-bit image's
-# programs (Docs/LongMode.md), with x86_64-qos-gcc and x86_64-qos-g++
+# programs (Docs/LongMode.md), with x86_64-qos-gcc and x86_64-qos-g++. Both
+# as -D options or in the environment (ports.sh hands its recipes theirs);
+# kept in the cache, so a configure ninja starts again keeps them.
 if(NOT QOS_ARCH)
-	set(QOS_ARCH i686)
+	if(DEFINED ENV{QOS_ARCH})
+		set(QOS_ARCH "$ENV{QOS_ARCH}")
+	else()
+		set(QOS_ARCH i686)
+	endif()
 endif()
+set(QOS_ARCH "${QOS_ARCH}" CACHE STRING "QOS's architecture for programs: i686, or x86_64 (the 64-bit image)")
 set(CMAKE_SYSTEM_PROCESSOR ${QOS_ARCH})
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}")
 
 get_filename_component(QOS_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 if(NOT QOS_OUTPUT)
-	set(QOS_OUTPUT "${QOS_ROOT}/Output")
+	if(DEFINED ENV{QOS_OUTPUT})
+		set(QOS_OUTPUT "$ENV{QOS_OUTPUT}")
+	else()
+		set(QOS_OUTPUT "${QOS_ROOT}/Output")
+	endif()
 endif()
+set(QOS_OUTPUT "${QOS_OUTPUT}" CACHE PATH "QOS's Output/ (Output/x86_64 for the 64-bit image)")
+# ... and the projects CMake makes to try the compiler (its include
+# directories among them) read this file with them too
+list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES QOS_ARCH QOS_OUTPUT)
 set(QOS_TOOLCHAIN "${QOS_OUTPUT}/toolchain/bin")
 if(NOT EXISTS "${QOS_TOOLCHAIN}/${QOS_ARCH}-qos-g++")
 	execute_process(COMMAND env QOS_OUTPUT=${QOS_OUTPUT} QOS_ARCH=${QOS_ARCH} "${QOS_ROOT}/tools/make_toolchain.sh"

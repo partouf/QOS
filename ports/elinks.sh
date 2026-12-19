@@ -49,16 +49,16 @@ port_build_custom() {
 	fi
 	cat > cross.txt <<CROSS || return 1
 [binaries]
-c = '$QOS_ROOT/Output/toolchain/bin/i686-qos-gcc'
-cpp = '$QOS_ROOT/Output/toolchain/bin/i686-qos-g++'
+c = '$QOS_CC'
+cpp = '$QOS_CXX'
 ar = 'ar'
 strip = 'strip'
 pkg-config = 'false'
 
 [host_machine]
 system = 'qos'
-cpu_family = 'x86'
-cpu = 'i686'
+cpu_family = '$([ "$QOS_ARCH" = x86_64 ] && echo x86_64 || echo x86)'
+cpu = '$QOS_ARCH'
 endian = 'little'
 
 [properties]

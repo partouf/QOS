@@ -49,12 +49,15 @@ port_build_custom() {
 #define SIZEOF_LONG 4
 #define SIZEOF_VOID_P 4
 EOF
+	if [ "$QOS_ARCH" = x86_64 ]; then	# (the 64-bit image's: 8-byte longs and pointers, ELF64 files)
+		sed -i 's/^#define SIZEOF_LONG 4$/#define SIZEOF_LONG 8/; s/^#define SIZEOF_VOID_P 4$/#define SIZEOF_VOID_P 8/; s/^#define BACKTRACE_ELF_SIZE 32$/#define BACKTRACE_ELF_SIZE 64/' config.h
+	fi
 	sed -e 's/@BACKTRACE_SUPPORTED@/1/' -e 's/@BACKTRACE_USES_MALLOC@/1/' \
 		-e 's/@BACKTRACE_SUPPORTS_THREADS@/0/' -e 's/@BACKTRACE_SUPPORTS_DATA@/1/' \
 		"$source/backtrace-supported.h.in" > backtrace-supported.h
 	objects=""
 	for name in $LIBBACKTRACE_SOURCES; do
-		"$QOS_GCC" -m32 -march=i686 -Os -mpreferred-stack-boundary=2 -fno-pic -fstack-protector-strong -mstack-protector-guard=global \
+		"$QOS_GCC" $QOS_WIDTH_FLAGS -Os -fno-pic -fstack-protector-strong -mstack-protector-guard=global \
 			-fcf-protection=none -ffunction-sections -fdata-sections -funwind-tables --sysroot="$QOS_SYSROOT" \
 			-I. -I"$source" -I"$PORT_SOURCE_DIR/include" \
 			-I"$QOS_ROOT/Src/user/runtime/include" -I"$QOS_ROOT/Src/user/compat/posix/include" \

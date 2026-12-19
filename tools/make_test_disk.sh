@@ -15,8 +15,8 @@
 # ./build.sh NAME of a test program runs it again when Output/test.img is
 # there. Needs a full build first; mkfs.fat and mtools as make_data_disk.sh.
 # QOS_64=1: Output/test64.img, from the 64-bit image (Output/qos64.img) and
-# its test programs (Output/x86_64), without the Linux programs and the
-# ports' (Docs/LongMode.md).
+# its test programs and ports (Output/x86_64), without the Linux programs
+# (Docs/LongMode.md).
 set -e
 cd "$(dirname "$0")/.."
 . tools/build_lib.sh
@@ -31,17 +31,12 @@ for program in $DATA_PROGRAMS $TEST_PROGRAMS; do
 	path=$(program_file "$program")
 	mcopy -o -i "$TEST_DISK@@$DATA" "$OUT/$program.prt" "::/${path#data/}"
 done
-if [ "$QOS_64" = 1 ]; then	# no 64-bit ports or Linux programs yet
-	python3 -I tools/fat_mark_executable.py "$TEST_DISK@@$DATA" test bin
-	echo "make_test_disk: $TEST_DISK: QOS from $IMAGE, the test programs in data/test"
-	exit 0
-fi
 for recipe in ports/*.sh; do
 	for pair in $(sed -n 's/^PORT_PROGRAMS="\(.*\)"/\1/p' "$recipe"); do
 		path=${pair#*:}
 		name=${path##*/}
 		case $path in
-		test/* | data/*) [ -f "Output/$name.prt" ] && mcopy -o -i "$TEST_DISK@@$DATA" "Output/$name.prt" "::/${path#data/}" ;;
+		test/* | data/*) [ -f "$OUT/$name.prt" ] && mcopy -o -i "$TEST_DISK@@$DATA" "$OUT/$name.prt" "::/${path#data/}" ;;
 		esac
 	done
 done
@@ -71,6 +66,11 @@ for recipe in ports/*.sh; do
 		fi
 	done
 done
+if [ "$QOS_64" = 1 ]; then	# bin/linux and its Linux programs are the 32-bit image's
+	python3 -I tools/fat_mark_executable.py "$TEST_DISK@@$DATA" test bin
+	echo "make_test_disk: $TEST_DISK: QOS from $IMAGE, the test programs in data/test"
+	exit 0
+fi
 # Linux programs for bin/linux (Src/user/linux/tests), built for this machine
 for linux_test in sysinfo int80; do
 	"${CXX%g++}gcc" -m32 -O1 -static -no-pie -nostdlib -ffreestanding -fno-stack-protector -fcf-protection=none \

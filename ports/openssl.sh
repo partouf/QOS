@@ -18,9 +18,9 @@ PORT_SOURCE=openssl-3.6.5
 PORT_LIBRARIES="libcrypto.so libssl.so"
 
 port_build_custom() {
-	QOS_LIBGCC=$("$QOS_GCC" -m32 -print-libgcc-file-name)
+	QOS_LIBGCC=$("$QOS_GCC" $QOS_WIDTH_FLAGS -print-libgcc-file-name)
 	export QOS_LIBGCC
-	perl "$PORT_SOURCE_DIR/Configure" --config="$QOS_ROOT/ports/openssl.conf" qos-i686 \
+	perl "$PORT_SOURCE_DIR/Configure" --config="$QOS_ROOT/ports/openssl.conf" "qos-$QOS_ARCH" \
 		no-asm no-threads no-dso no-module no-sock no-async no-afalgeng no-ktls no-engine \
 		no-ui-console no-secure-memory no-tests no-apps no-docs \
 		--prefix="$PORT_PREFIX" --libdir=lib --openssldir=/etc/ssl \

@@ -37,7 +37,7 @@ port_build_custom() {
 		patch -d "$PORT_SOURCE_DIR" -p1 < "$QOS_ROOT/ports/nginx/qos.patch" || return 1
 	fi
 	prefix=/data/web
-	( cd "$PORT_SOURCE_DIR" && ./configure --crossbuild=QOS:1:i686 --with-cc="$QOS_ROOT/Output/toolchain/bin/i686-qos-gcc" --with-cc-opt=-D_GNU_SOURCE \
+	( cd "$PORT_SOURCE_DIR" && ./configure --crossbuild="QOS:1:$QOS_ARCH" --with-cc="$QOS_CC" --with-cc-opt=-D_GNU_SOURCE \
 		--prefix=$prefix --sbin-path=/data/bin/nginx --pid-path=$prefix/nginx.pid --error-log-path=stderr \
 		--http-log-path=$prefix/access.log --with-poll_module --with-select_module \
 		--with-http_ssl_module --with-pcre --with-ld-opt="-lnetsockets -lrandomness" \

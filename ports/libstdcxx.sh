@@ -46,18 +46,18 @@ QOS_OWN_MEMBERS="new_op.o new_opa.o new_opant.o new_opnt.o new_opv.o new_opva.o 
 del_op.o del_opa.o del_opant.o del_opnt.o del_ops.o del_opsa.o del_opv.o del_opva.o del_opvant.o del_opvnt.o \
 del_opvs.o del_opvsa.o new_handler.o functexcept.o $QOS_FILESYSTEM_MEMBERS"
 
-PROGRAM_FLAGS="-m32 -march=i686 -Os -mpreferred-stack-boundary=2 -fno-asynchronous-unwind-tables -fno-pic \
+PROGRAM_FLAGS="$QOS_WIDTH_FLAGS -Os -fno-asynchronous-unwind-tables -fno-pic \
 -fstack-protector-strong -mstack-protector-guard=global -fcf-protection=none -ffunction-sections -fdata-sections"
 
 # configure_libstdcxx FLAGS OPTION...: configure libstdc++ in the current
 # directory, for QOS, compiled with FLAGS
 configure_libstdcxx() {
 	flags="$1 --sysroot=$QOS_SYSROOT"; shift
-	"$PORT_SOURCE_DIR/libstdc++-v3/configure" --host=i686-pc-elf --build=x86_64-pc-linux-gnu \
+	"$PORT_SOURCE_DIR/libstdc++-v3/configure" --host="$QOS_ARCH-pc-elf" --build=x86_64-pc-linux-gnu \
 		--prefix="$PORT_BUILD_DIR/install" --disable-shared --enable-static --disable-multilib --with-newlib \
 		--disable-libstdcxx-pch --disable-threads --disable-nls \
 		--enable-clocale=generic --disable-libstdcxx-backtrace \
-		--with-target-subdir=i686-pc-elf gcc_cv_target_thread_file=single \
+		--with-target-subdir="$QOS_ARCH-pc-elf" gcc_cv_target_thread_file=single \
 		CC="$QOS_GCC" CXX="${QOS_GCC%gcc}g++" CFLAGS="$flags" CXXFLAGS="$flags" "$@"
 }
 

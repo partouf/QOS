@@ -54,7 +54,16 @@ cd "$(dirname "$0")"
 . tools/build_lib.sh
 
 PORTS_DOWNLOADS=${PORTS_DOWNLOADS:-Output/ports/downloads}
-SYSROOT=Output/picolibc
+# QOS_64=1: for the 64-bit image (Docs/LongMode.md): its sysroot
+# (Output/x86_64/picolibc), its own build directories (Output/ports/build64),
+# Output/qos64.img; the sources are unpacked once for both
+SYSROOT=$OUT/picolibc
+if [ "$QOS_64" = 1 ]; then PORT_BUILDS=Output/ports/build64; PORT_LOGS=Output/ports/x86_64; else PORT_BUILDS=Output/ports/build; PORT_LOGS=Output/ports; fi
+# What recipes with their own build use: QOS's compilers of this width, and
+# the flags for building with the plain gcc
+QOS_CC=$ROOT/$OUT/toolchain/bin/$QOS_ARCH-qos-gcc
+QOS_CXX=$ROOT/$OUT/toolchain/bin/$QOS_ARCH-qos-g++
+if [ "$QOS_64" = 1 ]; then QOS_WIDTH_FLAGS="-m64 -march=x86-64"; else QOS_WIDTH_FLAGS="-m32 -march=i686 -mpreferred-stack-boundary=2"; fi
 
 usage() {
 	sed -n '2,/^set -e/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
@@ -85,32 +94,35 @@ port_build() {
 	if [ ! -d "Output/ports/src/$PORT_SOURCE" ]; then
 		tar -xf "$archive" -C Output/ports/src	# .tar.gz or .tar.xz: tar sees which
 	fi
-	log="Output/ports/$1.log"
-	CXX=$CXX tools/make_toolchain.sh > /dev/null || exit 1	# QOS's compilers, which the CMake toolchain uses
+	mkdir -p "$PORT_LOGS"
+	log="$PORT_LOGS/$1.log"
+	make_toolchain	# QOS's compilers, which the CMake toolchain uses
 	# CMake keeps the compilers and flags it was first configured with: anew
 	# when the toolchain changed since (ninja then compiles everything again)
-	cache="Output/ports/build/$1/CMakeCache.txt"
-	if [ -f "$cache" ] && { [ cmake/qos-toolchain.cmake -nt "$cache" ] || [ Output/toolchain/qos.specs -nt "$cache" ]; }; then
+	cache="$PORT_BUILDS/$1/CMakeCache.txt"
+	if [ -f "$cache" ] && { [ cmake/qos-toolchain.cmake -nt "$cache" ] || [ "$OUT/toolchain/qos.specs" -nt "$cache" ]; }; then
 		rm "$cache"
 	fi
 	if command -v port_build_custom > /dev/null; then
-		mkdir -p "Output/ports/build/$1"
+		mkdir -p "$PORT_BUILDS/$1"
 		# shellcheck disable=SC2030,SC2031
-		( PORT_SOURCE_DIR="$ROOT/Output/ports/src/$PORT_SOURCE" PORT_BUILD_DIR="$ROOT/Output/ports/build/$1" \
+		( PORT_SOURCE_DIR="$ROOT/Output/ports/src/$PORT_SOURCE" PORT_BUILD_DIR="$ROOT/$PORT_BUILDS/$1" \
 			PORT_PREFIX="$ROOT/$SYSROOT/usr" QOS_GCC="${CXX%g++}gcc" QOS_SYSROOT="$ROOT/$SYSROOT" QOS_ROOT="$ROOT" \
-			JOBS=$(nproc 2> /dev/null || echo 4)
-			export PORT_SOURCE_DIR PORT_BUILD_DIR PORT_PREFIX QOS_GCC QOS_SYSROOT QOS_ROOT JOBS
+			QOS_OUTPUT="$ROOT/$OUT" JOBS=$(nproc 2> /dev/null || echo 4)
+			export PORT_SOURCE_DIR PORT_BUILD_DIR PORT_PREFIX QOS_GCC QOS_SYSROOT QOS_ROOT QOS_OUTPUT JOBS \
+				QOS_ARCH QOS_CC QOS_CXX QOS_WIDTH_FLAGS
 			cd "$PORT_BUILD_DIR" && port_build_custom ) > "$log" 2>&1 \
 			|| { tail -30 "$log" >&2; echo "error: $1 failed, see $log" >&2; exit 1; }
 		echo "  installed into $SYSROOT/usr (log: $log)"
 		return
 	fi
 	# shellcheck disable=SC2086
-	{ $CMAKE -S "Output/ports/src/$PORT_SOURCE" -B "Output/ports/build/$1" -G Ninja \
+	{ $CMAKE -S "Output/ports/src/$PORT_SOURCE" -B "$PORT_BUILDS/$1" -G Ninja \
 		-DCMAKE_TOOLCHAIN_FILE="$ROOT/cmake/qos-toolchain.cmake" -DCMAKE_BUILD_TYPE=Release \
+		-DQOS_OUTPUT="$ROOT/$OUT" -DQOS_ARCH=$QOS_ARCH \
 		-DCMAKE_INSTALL_PREFIX="$ROOT/$SYSROOT/usr" $PORT_OPTIONS \
-		&& $CMAKE --build "Output/ports/build/$1" ${PORT_TARGETS:+--target $PORT_TARGETS} \
-		&& $CMAKE --install "Output/ports/build/$1"; } > "$log" 2>&1 \
+		&& $CMAKE --build "$PORT_BUILDS/$1" ${PORT_TARGETS:+--target $PORT_TARGETS} \
+		&& $CMAKE --install "$PORT_BUILDS/$1"; } > "$log" 2>&1 \
 		|| { tail -30 "$log" >&2; echo "error: $1 failed, see $log" >&2; exit 1; }
 	echo "  installed into $SYSROOT/usr (log: $log)"
 }
@@ -122,16 +134,16 @@ port_put_programs() {
 		path=${pair#*:}
 		case $path in */*) ;; *) path="bin/$path" ;; esac	# a NAME alone goes to bin/
 		name=${path##*/}
-		executable=$(find "Output/ports/build/$1" -type f -name "$target" | head -1)
+		executable=$(find "$PORT_BUILDS/$1" -type f -name "$target" | head -1)
 		if [ -z "$executable" ]; then
 			echo "error: $1 built no $target" >&2
 			exit 1
 		fi
-		cp "$executable" "Output/$name.elf"
+		cp "$executable" "$OUT/$name.elf"
 		store_elf "$name"
 		case $path in
 		test/* | data/*) echo "  $path: on the test disk (tools/make_test_disk.sh)" ;;	# never on the QOS volume
-		*) echo "  $path:"; image_put Output/qos.img "$path" "$name" -x -g 4 --grow ;;
+		*) echo "  $path:"; image_put "$IMAGE" "$path" "$name" -x -g 4 --grow ;;
 		esac
 	done
 }
@@ -157,8 +169,8 @@ done
 for name in $names; do
 	[ -f "ports/$name.sh" ] || { echo "error: no port $name (ports/$name.sh)" >&2; exit 1; }
 done
-for file in "$SYSROOT/usr/lib/libc.a" Output/libqosrt.a Output/libposix.a Output/qos.img; do
-	[ -f "$file" ] || { echo "error: no $file: run ./compile.sh once first" >&2; exit 1; }
+for file in "$SYSROOT/usr/lib/libc.a" "$OUT/libqosrt.a" "$OUT/libposix.a" "$IMAGE"; do
+	[ -f "$file" ] || { echo "error: no $file: run ./compile.sh once first (QOS_64=1: QOS_64=1 ./build.sh programs)" >&2; exit 1; }
 done
 
 for name in $names; do

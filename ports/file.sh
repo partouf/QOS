@@ -33,8 +33,8 @@ port_build_custom() {
 	# shellcheck disable=SC2086
 	( cd "$host" && "$PORT_SOURCE_DIR/configure" $options --disable-zlib && make -j"$JOBS" ) \
 		&& cp "$host/magic/magic.mgc" "$PORT_SOURCE_DIR/magic.mgc" \
-		&& "$PORT_SOURCE_DIR/configure" $options --enable-zlib --host=i686-pc-elf \
-			CC="$QOS_ROOT/Output/toolchain/bin/i686-qos-gcc" CFLAGS="-Os -DFILE_BYTES_MAX=1048576" \
+		&& "$PORT_SOURCE_DIR/configure" $options --enable-zlib --host="$QOS_ARCH-pc-elf" \
+			CC="$QOS_CC" CFLAGS="-Os -DFILE_BYTES_MAX=1048576" \
 		&& make -C src clean \
 		&& make -C src -j"$JOBS" pkgdatadir=/data/share	# the program looks for /data/share/magic.mgc
 }
