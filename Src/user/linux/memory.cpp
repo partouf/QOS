@@ -2,6 +2,7 @@
 #include "memory.h"
 #include "files.h"
 #include "framebuffer.h"
+#include "../compat/posix/shared_memory.h"
 #include "threads.h"
 #include "translation.h"
 
@@ -79,6 +80,9 @@ void forget(const std::uintptr_t start, const std::uintptr_t end)
 // this layer's own there (its image: user.ld ends it with .bss, after which
 // only the empty .ctors comes)
 std::bitset<PAGES_END / qos::runtime::PAGE_SIZE> taken;
+// and those placed for libposix's shared memory (memfd_create's maps): not
+// the program's, which give_back_pages never touches
+std::bitset<PAGES_END / qos::runtime::PAGE_SIZE> placed;
 extern "C" char __code_start[];
 extern "C" char __ctors_end[];
 constexpr std::uintptr_t LOWEST = 0x400000;	// what free_pages hands out starts here
@@ -186,13 +190,30 @@ std::uintptr_t free_pages(const std::uint32_t count)
 {
 	std::uint32_t run = 0;
 	for (auto page = detail::LOWEST / qos::runtime::PAGE_SIZE; page < PAGES_END / qos::runtime::PAGE_SIZE; ++page) {
-		const bool is_free = !detail::taken[page] && !detail::is_own(page * qos::runtime::PAGE_SIZE);
+		const bool is_free = !detail::taken[page] && !detail::placed[page] && !detail::is_own(page * qos::runtime::PAGE_SIZE);
 		run = is_free ? run + 1 : 0;
 		if (run == count) {
 			return (page + 1 - count) * qos::runtime::PAGE_SIZE;
 		}
 	}
 	return 0;
+}
+
+void place_shared_memory()
+{
+	qos::posix::shared_memory::set_placement(
+		[](const std::uint32_t count) {
+			const auto start = free_pages(count);
+			for (std::uint32_t i = 0; start != 0 && i < count; ++i) {
+				detail::placed.set(start / qos::runtime::PAGE_SIZE + i);
+			}
+			return start;
+		},
+		[](const std::uintptr_t start, const std::uint32_t count) {
+			for (std::uint32_t i = 0; i < count; ++i) {
+				detail::placed.reset(start / qos::runtime::PAGE_SIZE + i);
+			}
+		});
 }
 
 void give_back_pages(const std::uintptr_t start, const std::uint32_t count)
@@ -230,6 +251,12 @@ std::intptr_t map(const std::uintptr_t address, const std::uintptr_t length, con
 		return address;
 	}
 	const bool is_file = (flags & MAP_ANONYMOUS) == 0;
+	if (is_file && files::is_memory(descriptor)) {
+		void *memory = mmap(nullptr, length, static_cast<int>(protection), static_cast<int>(flags), descriptor,
+			static_cast<off_t>(offset));
+		return memory != MAP_FAILED ? static_cast<std::intptr_t>(reinterpret_cast<std::uintptr_t>(memory))
+			: -translation::linux_error(errno);
+	}
 	if (is_file && (flags & MAP_SHARED) != 0 && (protection & PROT_WRITE) != 0) {
 		return -ENODEV;	// written back to the file: not on QOS
 	}
@@ -252,6 +279,9 @@ std::int32_t unmap(const std::uintptr_t address, const std::uintptr_t length)
 		return 0;
 	}
 	if (address < PAGES_END) {
+		if (munmap(reinterpret_cast<void *>(address), length) == 0) {	// libposix's shared memory, if it is
+			return 0;
+		}
 		if (address % qos::runtime::PAGE_SIZE != 0) {
 			return -EINVAL;
 		}

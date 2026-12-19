@@ -13,6 +13,9 @@ constexpr std::uintptr_t PAGES_END = 0x10000000;
 bool take_pages(std::uintptr_t start, std::uint32_t count);	// zeroed and writable; all or none
 std::uintptr_t free_pages(std::uint32_t count);	// where count pages in a row are free; 0: nowhere
 void give_back_pages(std::uintptr_t start, std::uint32_t count);	// those of them taken
+// libposix's shared memory (memfd_create) placed in that range by this
+// layer, beside the program's pages; once, before the program starts
+void place_shared_memory();
 
 // mmap (mmap2: offset in pages, made bytes by the caller). New memory in
 // the heap, unless it needs the pages below it: a file's contents (read

@@ -36,6 +36,7 @@ void close_for_exec();
 // opened here (a standard stream as this program got it)
 std::string path_behind(int descriptor);
 bool is_framebuffer(int descriptor);	// /dev/fb0
+bool is_memory(int descriptor);	// memfd_create's (libposix)
 
 std::int32_t open_at(std::uint32_t directory, const char *path, std::uint32_t flags, std::uint32_t mode);
 std::int32_t read_from(std::uint32_t descriptor, void *into, std::uint32_t size);
@@ -45,6 +46,7 @@ std::int32_t read_from(std::uint32_t descriptor, void *into, std::uint32_t size)
 std::int32_t write_to(std::uint32_t descriptor, const void *from, std::uint32_t size);
 std::int32_t write_parts(std::uint32_t descriptor, const void *parts, std::uint32_t count);	// writev
 std::int32_t read_at(std::uint32_t descriptor, void *into, std::uintptr_t size, std::int64_t offset);	// pread64
+std::int32_t write_at(std::uint32_t descriptor, const void *from, std::uintptr_t size, std::int64_t offset);	// pwrite64
 
 // Before the program is copied: the files that stand at their ends noted
 void prepare_for_copy();
@@ -65,7 +67,9 @@ std::int32_t touch_at(std::uint32_t directory, const char *path);	// utimensat: 
 std::int32_t truncate(const char *path, std::uint64_t size);
 std::int32_t truncate(std::uint32_t descriptor, std::uint64_t size);
 std::int32_t control(std::uint32_t descriptor, std::uint32_t command, std::uint32_t argument);	// fcntl64
-std::int32_t make_pipe(std::int32_t *ends, std::uint32_t flags);	// pipe2: within the program, reading an empty one is EAGAIN
+std::int32_t make_pipe(std::int32_t *ends, std::uint32_t flags);
+// memfd_create: memory shared with the programs it is passed to (libposix's)
+std::int32_t make_memory(const char *name, std::uint32_t flags);	// pipe2: within the program, reading an empty one is EAGAIN
 std::int32_t working_directory(char *into, std::uint32_t size);	// getcwd
 std::int32_t change_directory(const char *path);
 std::int32_t change_directory(std::uint32_t descriptor);	// fchdir

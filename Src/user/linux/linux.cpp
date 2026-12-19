@@ -6,6 +6,7 @@
 // 126 if FILE can't be run, 127 if there is no such file.
 #include "execution.h"
 #include "files.h"
+#include "memory.h"
 #include "threads.h"
 
 #include "qos/runtime/print.h"
@@ -32,6 +33,7 @@ int main(int argc, char **argv)
 		environment.emplace_back(*variable);
 	}
 	linux_layer::files::take_working_directory();
+	linux_layer::memory::place_shared_memory();
 	linux_layer::threads::lock();	// as in a system call: the program's start lets it go
 	const auto error = linux_layer::execution::run(linux_layer::files::place_of(argv[1]), {argv + 1, argv + argc}, environment);
 	// it doesn't come back, unless the file can't be run

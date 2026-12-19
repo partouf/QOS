@@ -2,6 +2,7 @@
 #include "files.h"
 #include "directories.h"
 #include "framebuffer.h"
+#include "../compat/posix/shared_memory.h"
 #include "process.h"
 #include "raw_keys.h"
 #include "sound.h"
@@ -20,6 +21,7 @@
 #include <string>
 #include <string_view>
 #include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/uio.h>
 #include <termios.h>
@@ -255,6 +257,11 @@ void close_for_exec()
 	}
 }
 
+bool is_memory(const int descriptor)
+{
+	return qos::posix::descriptors::operations_of(descriptor) == &qos::posix::shared_memory::OPERATIONS;
+}
+
 bool is_framebuffer(const int descriptor)
 {
 	return path_behind(descriptor) == framebuffer::PATH;
@@ -354,6 +361,14 @@ std::int32_t read_at(const std::uint32_t descriptor, void *into, const std::uint
 		return -EINVAL;
 	}
 	return translation::result_of(pread(static_cast<int>(descriptor), into, size, static_cast<off_t>(offset)));
+}
+
+std::int32_t write_at(const std::uint32_t descriptor, const void *from, const std::uintptr_t size, const std::int64_t offset)
+{
+	if (offset < 0) {
+		return -EINVAL;
+	}
+	return detail::unless_broken(pwrite(static_cast<int>(descriptor), from, size, static_cast<off_t>(offset)));
 }
 
 std::int32_t write_parts(const std::uint32_t descriptor, const void *parts, const std::uint32_t count)
@@ -508,6 +523,20 @@ std::int32_t make_pipe(std::int32_t *ends, const std::uint32_t flags)
 		detail::mark(own[i], (translation::open_flags(flags) & O_CLOEXEC) != 0);
 	}
 	return 0;
+}
+
+std::int32_t make_memory(const char *name, const std::uint32_t flags)
+{
+	constexpr std::uint32_t CLOSE_ON_EXEC = 1;	// MFD_CLOEXEC; MFD_ALLOW_SEALING (2) accepted, nothing more
+	if ((flags & ~std::uint32_t{3}) != 0) {
+		return -EINVAL;
+	}
+	const int own = memfd_create(name, flags & CLOSE_ON_EXEC);
+	if (own < 0) {
+		return -translation::linux_error(errno);
+	}
+	detail::mark(own, (flags & CLOSE_ON_EXEC) != 0);
+	return own;
 }
 
 std::int32_t working_directory(char *into, const std::uint32_t size)

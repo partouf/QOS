@@ -103,9 +103,29 @@ made with it in view; it doesn't replace that decision.
   block's frames taken once and all given back (counted once no other
   program takes frames). Passed in 32- and 64-bit, two and six
   processors, 6GB, classic paging.
-- Not built yet: tokens in `fs`'s local sockets (`SCM_RIGHTS`), libposix
-  and `bin/linux` (`memfd_create`, `mmap(MAP_SHARED)`), the Wayland
-  server's pools and keymap.
+- libposix (`Src/user/compat/posix/shared_memory.{h,cpp}`): `memfd_create`
+  is a descriptor kind holding a token. The descriptor keeps the block
+  mapped where only it uses it (its home), so `read`, `write`, `pread`,
+  `pwrite`, `lseek`, `fstat` and `ftruncate` work without a map of the
+  program's; growing maps the block whole at a new home with the new size
+  (the old home's following pages may be someone else's), so maps made
+  before keep the old size. `mmap(MAP_SHARED)` maps the block once more
+  (read-only without `PROT_WRITE`); `MAP_PRIVATE` with `PROT_WRITE` is a
+  copy of the program's own; `munmap` of the address `mmap` gave. Where:
+  a placement (`shared_memory::set_placement`), by default after the
+  program's image (`__ctors_end`) below `0x10000000`. For `SCM_RIGHTS`:
+  `token_for_another(fd)` derives a token (and says the block's pages),
+  `adopt(token, pages)` makes a descriptor for one received. Only the
+  creator derives: a received memfd can't be passed on.
+- `bin/linux`: `memfd_create` (356, 64-bit 319) through libposix, `mmap`
+  and `munmap` of such a descriptor too, placed among the program's pages
+  by its own map of them (`placed`, beside `taken`: never given back by
+  `give_back_pages`); `pwrite64` was missing and is there now.
+- Test: `data/test/memfdtest` (`Src/user/memfdtest/memfdtest.c`), plain C,
+  also built for Linux (`data/test/linux_memfd`, `make_test_disk.sh`):
+  passes on Linux itself, natively and through `bin/linux` (32-bit).
+- Not built yet: tokens in `fs`'s local sockets (`SCM_RIGHTS`, the sockets
+  session's), the Wayland server's pools and keymap.
 
 ## The calls, sketched
 

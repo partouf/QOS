@@ -1,11 +1,12 @@
 // mmap and munmap for anonymous memory (MAP_ANONYMOUS, private or shared:
-// a program has no one to share with), from the heap: whole pages,
-// page-aligned, zeroed. QOS maps no files into memory (a descriptor is
-// ENODEV) and takes no address (MAP_FIXED: EINVAL); the protection isn't
+// fork's copy gets its own), from the heap: whole pages, page-aligned,
+// zeroed; a memfd_create descriptor's is shared_memory.h's. QOS maps no
+// files into memory (another descriptor is ENODEV) and takes no address (MAP_FIXED: EINVAL); the protection isn't
 // enforced (the heap is read and write). munmap may give back a map in
 // pieces (Zig's page allocator shrinks a map from its end): the memory
 // goes back to the heap once all of it is unmapped.
 #include "descriptors.h"
+#include "shared_memory.h"
 
 #include <errno.h>
 #include <stdlib.h>
@@ -35,9 +36,12 @@ std::size_t whole_pages(const std::size_t length)
 
 } // namespace qos::posix::memory_maps::detail
 
-void *mmap(void *, const size_t length, int, const int flags, const int fd, const off_t)
+void *mmap(void *, const size_t length, const int protection, const int flags, const int fd, const off_t offset)
 {
 	namespace detail = qos::posix::memory_maps::detail;
+	if ((flags & MAP_ANONYMOUS) == 0 && qos::posix::descriptors::operations_of(fd) == &qos::posix::shared_memory::OPERATIONS) {
+		return qos::posix::shared_memory::map(fd, length, protection, flags, offset);
+	}
 	if ((flags & MAP_ANONYMOUS) == 0 || fd != -1) {
 		errno = (flags & MAP_ANONYMOUS) == 0 ? ENODEV : EINVAL;
 		return MAP_FAILED;
@@ -64,6 +68,9 @@ int munmap(void *address, const size_t length)
 {
 	namespace detail = qos::posix::memory_maps::detail;
 	const auto start = reinterpret_cast<std::uintptr_t>(address);
+	if (qos::posix::shared_memory::unmap(start)) {
+		return 0;
+	}
 	if (length == 0 || start % detail::PAGE_SIZE != 0 || detail::maps == nullptr) {
 		return qos::posix::descriptors::failed(EINVAL);
 	}

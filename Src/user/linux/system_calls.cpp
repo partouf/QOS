@@ -125,6 +125,7 @@ enum Number : std::uint32_t {
 	RT_SIGPROCMASK = 14,
 	IOCTL = 16,
 	PREAD64 = 17,
+	PWRITE64 = 18,
 	READV = 19,
 	WRITEV = 20,
 	MADVISE = 28,
@@ -232,6 +233,7 @@ enum Number : std::uint32_t {
 	PRLIMIT64 = 302,
 	RENAMEAT2 = 316,
 	GETRANDOM = 318,
+	MEMFD_CREATE = 319,
 	STATX = 332,
 	RSEQ = 334,
 	CLONE3 = 435,
@@ -286,6 +288,7 @@ enum Number : std::uint32_t {
 	NANOSLEEP = 162,
 	POLL = 168,
 	PREAD64 = 180,
+	PWRITE64 = 181,
 	TIME = 13,
 	PRCTL = 172,
 	RT_SIGACTION = 174,
@@ -365,6 +368,7 @@ enum Number : std::uint32_t {
 	PIPE2 = 331,
 	RENAMEAT2 = 353,
 	GETRANDOM = 355,
+	MEMFD_CREATE = 356,
 	STATX = 383,
 	RSEQ = 386,
 	CLOCK_GETTIME64 = 403,
@@ -467,8 +471,11 @@ bool rests(const std::uint32_t number)
 	case calls::READ: return sockets::is_socket(a) ? sockets::read(a, to<void>(b), c) : files::read_from(a, to<void>(b), c);
 #if defined(__x86_64__)
 	case calls::PREAD64: return files::read_at(a, to<void>(b), c, static_cast<std::int64_t>(d));
+	case calls::PWRITE64: return files::write_at(a, to<const void>(b), c, static_cast<std::int64_t>(d));
 #else
 	case calls::PREAD64: return files::read_at(a, to<void>(b), c, static_cast<std::int64_t>(std::uint64_t{e} << 32 | d));
+	case calls::PWRITE64:
+		return files::write_at(a, to<const void>(b), c, static_cast<std::int64_t>(std::uint64_t{e} << 32 | d));
 #endif
 	case calls::WRITE: return sockets::is_socket(a) ? sockets::write(a, to<const void>(b), c) : files::write_to(a, to<const void>(b), c);
 	case calls::READV:
@@ -519,6 +526,7 @@ bool rests(const std::uint32_t number)
 #endif
 	case calls::PIPE: return files::make_pipe(to<std::int32_t>(a), 0);
 	case calls::PIPE2: return files::make_pipe(to<std::int32_t>(a), b);
+	case calls::MEMFD_CREATE: return files::make_memory(to<const char>(a), b);
 	case calls::TRUNCATE: return files::truncate(to<const char>(a), std::uint64_t{b});
 	case calls::FTRUNCATE: return files::truncate(a, std::uint64_t{b});
 #if defined(__x86_64__)

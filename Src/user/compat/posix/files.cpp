@@ -11,6 +11,7 @@
 // ("/etc/x" is "etc/x"), a relative path is taken from the working
 // directory.
 #include "files.h"
+#include "shared_memory.h"
 #include "paths.h"
 #include "terminal.h"
 
@@ -412,6 +413,9 @@ int ftruncate(const int fd, const off_t length)
 {
 	namespace detail = qos::posix::files::detail;
 	namespace descriptors = qos::posix::descriptors;
+	if (descriptors::operations_of(fd) == &qos::posix::shared_memory::OPERATIONS) {
+		return qos::posix::shared_memory::resize(fd, length);
+	}
 	if (descriptors::operations_of(fd) != &qos::posix::files::FILE_OPERATIONS) {
 		return descriptors::failed(descriptors::operations_of(fd) == nullptr ? EBADF : EINVAL);
 	}
