@@ -1,6 +1,7 @@
 // Shared libraries for programs (see qos/kernel/linker.h)
 #include "qos/kernel/linker.h"
 #include "qos/kernel/frames.h"
+#include "qos/kernel/heap.h"
 #include "qos/kernel/paging.h"
 #include "qos/kernel/randomness.h"
 #include "qos/kernel/symbols.h"
@@ -26,8 +27,6 @@ constexpr std::uint32_t MAX_PATH = 64;
 constexpr std::uint32_t MAX_PLACES = 32;	// library paths that have a place
 constexpr std::uint32_t FIRST_SHIFT_PAGES = 0x4000;	// 64MB
 constexpr std::uint32_t GAP_PAGES = 0x100;	// 1MB
-static_assert(MAX_PLACES * linker::MAX_LIBRARY_PAGES * paging::PAGE_SIZE + (FIRST_SHIFT_PAGES + MAX_PLACES * GAP_PAGES)
-	* std::uint64_t{paging::PAGE_SIZE} <= program::LIBRARY_END - program::LIBRARY_START);
 constexpr std::uintptr_t PAGE_MASK = paging::PAGE_SIZE - 1;
 
 // ---- The places: shared by every program, under places_lock ----
@@ -42,7 +41,8 @@ enum class State : std::uint8_t {
 // A library path: where it goes (the same address in every program; base
 // and size are set once, with the first load), and its snapshot: the
 // program headers it was loaded with, and per page of its extent a frame
-// (snapshots[]): a code or read-only page itself (shared), or a
+// (snapshot, on the kernel heap, made with its address and kept for the
+// boot, as the size is): a code or read-only page itself (shared), or a
 // writable page's contents before relocation (its template). Only the link
 // that holds it LOADING writes the snapshot; RESIDENT, nobody does.
 struct Place {
@@ -50,6 +50,7 @@ struct Place {
 	std::uint32_t path_length;
 	std::uintptr_t base;
 	std::uint32_t size;	// 0: no address yet
+	frames::Frame *snapshot;	// size / PAGE_SIZE entries; nullptr: none yet
 	State state;
 	std::uint32_t users;
 	elf::ProgramHeader headers[program::MAX_PROGRAM_HEADERS];
@@ -62,7 +63,6 @@ SpinLock places_lock;	// places[], place_count, next_base; held only for short u
 Place places[MAX_PLACES];
 std::uint32_t place_count;
 std::uintptr_t next_base = 0;	// 0: no library placed since boot
-Frame snapshots[MAX_PLACES][MAX_LIBRARY_PAGES];
 
 enum class Claim { RESIDENT, MAKE, FAILED };
 
@@ -133,7 +133,11 @@ bool assign_address(const std::uint32_t index, const std::uint64_t size)
 // caller's alone)
 void free_snapshot(const std::uint32_t index)
 {
-	for (auto &entry : snapshots[index]) {
+	auto &place = places[index];
+	if (place.snapshot == nullptr) {
+		return;
+	}
+	for (auto &entry : std::span{place.snapshot, place.size / paging::PAGE_SIZE}) {
 		if (entry != Frame::NONE) {
 			frames::free(entry);
 			entry = Frame::NONE;
@@ -218,7 +222,25 @@ std::uint32_t elf_hash(const std::string_view name)
 
 Frame &snapshot_of(const std::uint32_t place, const std::uintptr_t base, const std::uintptr_t page)
 {
-	return snapshots[place][(page - base) / paging::PAGE_SIZE];
+	return places[place].snapshot[(page - base) / paging::PAGE_SIZE];
+}
+
+// Give a (LOADING) place with an address its table of snapshot frames,
+// all NONE, the first time; false if the heap runs out
+bool has_snapshot_table(Place &place)
+{
+	if (place.snapshot == nullptr) {
+		const auto pages = place.size / paging::PAGE_SIZE;
+		auto *const table = static_cast<Frame *>(heap::allocate(pages * sizeof(Frame)));
+		if (table == nullptr) {
+			return false;
+		}
+		for (auto &entry : std::span{table, pages}) {
+			entry = Frame::NONE;
+		}
+		place.snapshot = table;
+	}
+	return true;
 }
 
 // Copy the page at page (in the active space) into a new frame: the
@@ -657,7 +679,7 @@ bool Link::read_headers(const std::string_view path, const std::uint32_t place)
 		const auto end = page_up(std::uint64_t{a.vaddr} + a.memsz);
 		extent = end > extent ? end : extent;
 	}
-	return extent != 0 && extent <= std::uint64_t{MAX_LIBRARY_PAGES} * paging::PAGE_SIZE && assign_address(place, extent);
+	return extent != 0 && assign_address(place, extent) && has_snapshot_table(loading);
 }
 
 // Load the library at path into the active space as the next object: from

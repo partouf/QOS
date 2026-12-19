@@ -21,8 +21,8 @@
 //     relocated there. When the last of them ends (release), the snapshot
 //     goes; the next program reads the file again. Relocations into
 //     read-only pages, and segments both writable and executable, are
-//     refused (the shared pages are the same in every program). At most
-//     MAX_LIBRARY_PAGES pages (4MB) per library.
+//     refused (the shared pages are the same in every program). A library
+//     may be as large as the room left in the library area.
 //   - How: position-independent ELF (ET_DYN, linked with QOS's toolchain:
 //     -shared, a sysv DT_HASH, -z now), every PT_LOAD on pages of its own;
 //     code read + execute, everything else NO_EXECUTE, read-only data and
@@ -60,8 +60,6 @@
 namespace qos::linker {
 
 constexpr std::string_view LIBRARY_DIRECTORY = "lib/";
-
-constexpr std::uint32_t MAX_LIBRARY_PAGES = 1024;
 
 // What link() found: the libraries, in the order their constructors run,
 // and which places (library paths) the program now holds

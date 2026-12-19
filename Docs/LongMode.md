@@ -399,7 +399,7 @@ hides long mode: the 64-bit image then says so and halts).
      try-compile projects (else its compiler checks read the 32-bit sysroot's
      include directory as the compiler's own, and the 64-bit one came in as
      `-isystem` ahead of libstdc++'s). All 15 ports build 64-bit;
-     `libcrypto.so` is 3.5MB loaded (the limit: 4MB). With them the startup
+     `libcrypto.so` is 3.5MB loaded (there was a 4MB limit per library, a fixed table in QKernel's `.bss`: gone, the table is on the kernel heap now). With them the startup
      sequence is whole: `probed` (Lua over TCP: `tools/probe.py`, module calls
      with buffers), `sshd`, `lua`, `ftasklist`; `exctest`, `tracetest`, `cctest`
      (HTTP and HTTPS from a server on the host), `ssltest`, `zexample`,
