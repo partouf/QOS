@@ -297,10 +297,15 @@ QOS_CALL std::uintptr_t return_with_zero_to(const Id id)
 }
 #endif
 
+QOS_CALL bool can_register(const module_api::ModuleInfo &info)
+{
+	return find_module(info.name.view()) == nullptr && module_count != MAX_MODULES
+		&& symbol_count + info.export_count <= MAX_SYMBOLS;
+}
+
 QOS_CALL bool register_module(const module_api::ModuleInfo &info, const std::uintptr_t base, const std::uint32_t size)
 {
-	if (find_module(info.name.view()) != nullptr || module_count == MAX_MODULES
-		|| symbol_count + info.export_count > MAX_SYMBOLS) {
+	if (!can_register(info)) {
 		return false;
 	}
 	registered_modules[module_count++] = RegisteredModule{&info, base, size, symbol_count};

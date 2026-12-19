@@ -134,6 +134,12 @@ Install install_module(const std::span<const char> image, qos::symbols::Unresolv
 	}
 	qos::module::construct(module);
 	const auto *info = qos::module::describe(module);
+	if (info != nullptr && !qos::symbols::can_register(*info)) {
+		vga_print(info->name.view());
+		vga_println(": no room for its exports, or its name is taken"sv);
+		qos::module::unload(module);
+		return Install::REFUSED;
+	}
 	if (info == nullptr || (info->init != nullptr && info->init(module_environment) != 0)
 		|| !qos::symbols::register_module(*info, module.base, module.size)) {
 		qos::module::unload(module);

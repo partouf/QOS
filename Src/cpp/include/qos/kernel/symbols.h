@@ -117,7 +117,9 @@ namespace qos::symbols {
 using Id = std::uint32_t;
 constexpr Id NONE = 0xFFFFFFFF;
 
-constexpr std::uint32_t MAX_SYMBOLS = 256;
+// As many as the trampoline page holds (one each), less the 8 bytes at its
+// end (RETURN_WITH_ZERO in 64-bit)
+constexpr std::uint32_t MAX_SYMBOLS = (4096 - 8) / syscall::TRAMPOLINE_SIZE;
 // _ZN <length><module> <length><export> E <parameters>
 constexpr std::uint32_t MAX_MANGLED_NAME =
 	3 + 2 + module_api::MAX_MODULE_NAME + 2 + module_api::MAX_EXPORT_NAME + 1 + module_api::MAX_PARAMETERS;
@@ -166,6 +168,11 @@ struct Unresolved {
 // every full mangled name unique. base and size say where a loaded module
 // is (0 for QKernel's own modules), for listing (module()).
 QOS_CALL bool register_module(const module_api::ModuleInfo &info, std::uintptr_t base = 0, std::uint32_t size = 0);
+
+// Whether register_module would take info now: asked before a module's init
+// runs, since what init starts (a background function, a mailbox) can't be
+// undone when the module is unloaded again
+QOS_CALL bool can_register(const module_api::ModuleInfo &info);
 
 // Id of the export with this mangled name (_ZN7testmod3addEjj), NONE if
 // there is none
