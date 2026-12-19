@@ -646,12 +646,16 @@ PROGRAMS="ls motd echo lsmod cat ln lsacpi lspci ifconfig logger nettermd partit
 # on the QOS volume: for what the system can do without, bin has few places.
 # tools/make_test_disk.sh puts them there; onto a machine with
 # tools/probe.py HOST --put Output/NAME.prt data/bin/NAME --executable.
-DATA_PROGRAMS="audioctl videoctl photos"
+DATA_PROGRAMS="audioctl videoctl photos wayland"
+# Files the data programs read, FROM:PATH pairs (PATH on the data
+# partition, as programs find it under data/): tools/make_test_disk.sh puts
+# them there; onto a machine with tools/probe.py HOST --put FROM data/PATH.
+DATA_SHARE="third_party/xkb/keymap.xkb:share/wayland/keymap.xkb"
 # The test programs: built as the others, but never on the QOS volume:
 # tools/make_test_disk.sh puts them into test/ on the FAT32 data partition
 # of a test disk (Output/test.img), where programs find them as
 # data/test/NAME. To add one: its name here, then ./build.sh NAME.
-TEST_PROGRAMS="hello pathtest bsptest frametest evtest fstest heaptest fattest stdiotest rlimtest tcptest socktest perftest yieldtest keytest jsontest exctest tracetest tmptest proctest duptest forktest spawntest copytest streamtest devtest ssltest runtest grouptest envtest primes udpsend udpecho dnstest threadtest gstest fputest pagestest pthreadtest tlstest cctest typing shmtest memfdtest unixtest"
+TEST_PROGRAMS="hello pathtest bsptest frametest evtest fstest heaptest fattest stdiotest rlimtest tcptest socktest perftest yieldtest keytest jsontest exctest tracetest tmptest proctest duptest forktest spawntest copytest streamtest devtest ssltest runtest grouptest envtest primes udpsend udpecho dnstest threadtest gstest fputest pagestest pthreadtest tlstest cctest typing localsock waytest shmtest memfdtest unixtest"
 # The programs of PROGRAMS in sbin/, out of sh's PATH (/bin): the daemons,
 # started at boot (mods/startup), and ntpdate (setting the clock needs
 # group 2 or lower: run it from probed)

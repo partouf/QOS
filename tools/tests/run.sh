@@ -5,7 +5,12 @@
 # Each test prints "NAME: N checks, M failed" and exits with M.
 #
 #   tools/tests/run.sh            every test
-#   tools/tests/run.sh tcp ...    only those (netstack tcp tcp_connection telnet syslog names sockets partitions thermal key_sequences grid monocypher dns report_descriptor hotkeys config disk_interface)
+#   tools/tests/run.sh tcp ...    only those (netstack tcp tcp_connection telnet syslog names sockets partitions thermal key_sequences grid monocypher dns report_descriptor hotkeys config disk_interface wayland)
+#
+# Not among them, named to run: wayland_libwayland (the Wayland protocol code
+# against the build machine's libwayland-client) and wayland_server (the
+# Wayland server's core against libwayland-client programs); both need
+# libwayland-dev, wayland_server its wayland-scanner too.
 #
 # HOST_CXX=path for another compiler (default gcc 16.2 from
 # /opt/compiler-explorer, HOST_CC its C compiler, HOST_LIB its run-time
@@ -23,7 +28,8 @@ C_FLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all"
 MUSL=third_party/musl/src/network
 NETSTACK=Src/modules/netstack
 CONFIG=Src/cpp/config/config_reader.cpp
-TESTS="netstack tcp tcp_connection telnet syslog names sockets partitions thermal key_sequences grid monocypher dns report_descriptor hotkeys config disk_interface"
+TESTS="netstack tcp tcp_connection telnet syslog names sockets partitions thermal key_sequences grid monocypher dns report_descriptor hotkeys config disk_interface wayland"
+WAYLAND=Src/user/wayland/protocol
 ATA=Src/modules/ata
 
 # sources_of NAME: the test and the files it tests
@@ -52,6 +58,10 @@ sources_of() {
 	config) echo "tools/tests/config_test.cpp Src/modules/startup/display_settings.cpp Src/modules/hotkeys/settings.cpp
 		$NETSTACK/settings_file.cpp $NETSTACK/tcp_settings.cpp $NETSTACK/ipv4.cpp $NETSTACK/checksum.cpp $CONFIG" ;;
 	report_descriptor) echo "tools/tests/report_descriptor_test.cpp Src/modules/usb/report_descriptor.cpp" ;;
+	wayland) echo "tools/tests/wayland_test.cpp $WAYLAND/wire.cpp Output/tests/generated/wayland/protocol.cpp" ;;
+	wayland_libwayland) echo "tools/tests/wayland_libwayland_test.cpp $WAYLAND/wire.cpp Output/tests/generated/wayland/protocol.cpp" ;;
+	wayland_server) echo "tools/tests/wayland_server_test.cpp $WAYLAND/wire.cpp Output/tests/generated/wayland/protocol.cpp
+		$(ls Src/user/wayland/server/*.cpp)" ;;
 	*) echo "error: no host test $1 (one of: $TESTS)" >&2; exit 1 ;;
 	esac
 }
@@ -60,6 +70,7 @@ sources_of() {
 c_sources_of() {
 	case $1 in
 	dns) echo "$MUSL/lookup_name.c $MUSL/res_mkquery.c $MUSL/dns_parse.c $MUSL/dn_expand.c tools/tests/dns_stubs.c" ;;
+	wayland_server) echo "Output/tests/generated/wayland/xdg-shell-protocol.c" ;;
 	esac
 }
 
@@ -87,12 +98,36 @@ includes_of() {
 	hotkeys) echo "-ISrc/modules/hotkeys -ISrc/cpp/include" ;;
 	report_descriptor | disk_interface) echo "-ISrc/modules/usb" ;;
 	key_sequences) echo "-ISrc/modules/channels -ISrc/cpp/include" ;;
+	wayland | wayland_libwayland) echo "-I$WAYLAND -IOutput/tests/generated/wayland" ;;
+	wayland_server) echo "-I$WAYLAND -ISrc/user/wayland/server -IOutput/tests/generated/wayland -ISrc/cpp/include" ;;
+	esac
+}
+
+# libraries_of NAME: the build machine's libraries it links
+libraries_of() {
+	case $1 in
+	wayland_libwayland | wayland_server) echo "-lwayland-client" ;;
+	esac
+}
+
+# generate NAME: what its sources need generated first
+generate() {
+	case $1 in
+	wayland | wayland_libwayland | wayland_server)
+		mkdir -p Output/tests/generated/wayland
+		python3 tools/wayland_protocol.py Output/tests/generated/wayland/protocol.h Output/tests/generated/wayland/protocol.cpp \
+			third_party/wayland/wayland.xml third_party/wayland/xdg-shell.xml
+		if [ "$1" = wayland_server ]; then
+			wayland-scanner client-header third_party/wayland/xdg-shell.xml Output/tests/generated/wayland/xdg-shell-client-protocol.h
+			wayland-scanner private-code third_party/wayland/xdg-shell.xml Output/tests/generated/wayland/xdg-shell-protocol.c
+		fi ;;
 	esac
 }
 
 mkdir -p Output/tests
 failed=0
 for name in ${*:-$TESTS}; do
+	generate "$name"
 	sources=$(sources_of "$name")
 	c_objects=""
 	for c_source in $(c_sources_of "$name"); do
@@ -102,7 +137,7 @@ for name in ${*:-$TESTS}; do
 		c_objects="$c_objects $c_object"
 	done
 	# shellcheck disable=SC2046,SC2086
-	"$HOST_CXX" $FLAGS $(includes_of "$name") $sources $c_objects -o "Output/tests/$name" -Wl,-rpath,"$HOST_LIB"
+	"$HOST_CXX" $FLAGS $(includes_of "$name") $sources $c_objects -o "Output/tests/$name" -Wl,-rpath,"$HOST_LIB" $(libraries_of "$name")
 	"Output/tests/$name" || failed=1
 done
 exit $failed
