@@ -27,7 +27,12 @@
 #                    a screenshot to FILE (.png if ImageMagick's convert is
 #                    installed, otherwise .ppm), print the CPU registers, quit
 #                    KEYS="h i shift-a ret" types those keys (QEMU sendkey
-#                    names) after the wait, before the screenshot
+#                    names) after the wait, before the screenshot.
+#                    KEYS_AFTER=PATTERN: instead of the wait, as soon as a
+#                    line of the serial log matches PATTERN (grep -E; its
+#                    disk log shows a program's file calls), $WAIT seconds
+#                    at most; SCREEN_AFTER=PATTERN the same before the
+#                    screenshot (after the keys)
 #   --gdb            start paused and wait for gdb on tcp::1234
 #                      gdb: set architecture i386
 #                           target remote :1234
@@ -175,12 +180,30 @@ fi
 
 # headless: drive the QEMU monitor over stdin
 ppm="${headless%.*}.ppm"
+log="${serial:-serial.log}"
+# until_logged PATTERN: until a line of the serial log matches, $WAIT
+# seconds at most (polled)
+until_logged() {
+	local tries=$((WAIT * 5))
+	while [ $tries -gt 0 ] && ! tr -d '\r' < "$log" 2>/dev/null | grep -aqE "$1"; do
+		sleep 0.2
+		tries=$((tries - 1))
+	done
+}
+: > "$log"	# so that until_logged sees only this run's lines
 {
-	sleep "$WAIT"
+	if [ -n "$KEYS_AFTER" ]; then
+		until_logged "$KEYS_AFTER"
+	else
+		sleep "$WAIT"
+	fi
 	for key in $KEYS; do		# KEYS="h i ret": typed through the monitor
 		echo "sendkey $key"
 		sleep 0.1
 	done
+	if [ -n "$SCREEN_AFTER" ]; then
+		until_logged "$SCREEN_AFTER"
+	fi
 	[ -n "$KEYS" ] && sleep 0.5
 	echo "screendump $ppm"
 	echo "info registers"
