@@ -29,9 +29,10 @@ fi
 MKFS_FAT=${MKFS_FAT:-$(command -v mkfs.fat || echo /usr/sbin/mkfs.fat)}
 export MTOOLS_SKIP_CHECK=1	# the image has no real geometry
 
-image_sectors=$(( $(stat -c %s Output/qos.img) / 512 ))
+QOS_IMAGE=${QOS_IMAGE:-Output/qos.img}	# the QOS volume to put first (QOS_IMAGE=Output/qos64.img: the 64-bit image)
+image_sectors=$(( $(stat -c %s "$QOS_IMAGE") / 512 ))
 if [ "$image_sectors" -gt "$START" ]; then
-	echo "make_data_disk: Output/qos.img ($image_sectors sectors) is bigger than the QOS file system's reach" >&2
+	echo "make_data_disk: $QOS_IMAGE ($image_sectors sectors) is bigger than the QOS file system's reach" >&2
 	exit 1
 fi
 if [ ! -f "$DISK" ] || [ -n "$FRESH" ]; then
@@ -45,7 +46,7 @@ if [ ! -f "$DISK" ] || [ -n "$FRESH" ]; then
 fi
 # The disk's signature before the image's empty one replaces it
 signature=$(od -A n -t x4 -j 440 -N 4 "$DISK" | tr -d ' ')
-dd if=Output/qos.img of="$DISK" conv=notrunc status=none
+dd if="$QOS_IMAGE" of="$DISK" conv=notrunc status=none
 # Signature and entries (the image leaves them empty). CHS fields "past
 # 1024 cylinders": LBA only.
 python3 -I - "$DISK" "$signature" "$START" $((DATA_MB * 2048)) <<'PYTHON'
@@ -62,4 +63,4 @@ with open(path, "r+b") as disk:
     disk.write(entry(0x00, 0x0C, start, sectors))	# the data: FAT32 with LBA
     disk.write(bytes(32))
 PYTHON
-echo "make_data_disk: $DISK has QOS from Output/qos.img"
+echo "make_data_disk: $DISK has QOS from $QOS_IMAGE"

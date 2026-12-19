@@ -282,6 +282,20 @@ namespace qos::symbols {
 // Mangled names are unique within a module (module::describe checks
 // export name + parameters), so with a unique module name every full
 // mangled name is unique too: only the module name has to be compared.
+#if defined(__x86_64__)
+QOS_CALL std::uintptr_t return_with_zero_to(const Id id)
+{
+	constexpr std::uint32_t AT = RETURN_WITH_ZERO - TRAMPOLINES;
+	constexpr std::uint32_t LENGTH = 7;	// 31 FF (xor edi, edi), E9 rel32 (jmp)
+	const auto distance = static_cast<std::uint32_t>(trampoline_address(id) - (RETURN_WITH_ZERO + LENGTH));
+	const std::uint8_t code[LENGTH] = {0x31, 0xFF, 0xE9, static_cast<std::uint8_t>(distance),
+		static_cast<std::uint8_t>(distance >> 8), static_cast<std::uint8_t>(distance >> 16),
+		static_cast<std::uint8_t>(distance >> 24)};
+	memcpy(&trampoline_page.bytes[AT], code, LENGTH);
+	return RETURN_WITH_ZERO;
+}
+#endif
+
 QOS_CALL bool register_module(const module_api::ModuleInfo &info, const std::uintptr_t base, const std::uint32_t size)
 {
 	if (find_module(info.name.view()) != nullptr || module_count == MAX_MODULES

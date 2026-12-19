@@ -70,6 +70,10 @@ for name in "$@"; do
 done
 
 for part in $parts; do
+	if [ "$QOS_64" = 1 ] && case " $ONLY_32_BIT " in *" $part "*) true ;; *) false ;; esac; then
+		echo "$part: only in the 32-bit image"
+		continue
+	fi
 	if [ "$part" = kernel ]; then
 		echo QKernel
 		before=""
@@ -100,13 +104,13 @@ for part in $parts; do
 	elif [ -d "Src/user/libraries/$part" ]; then
 		echo "Library $part"
 		build_library "$part"
-		put_libraries "Output/libraries/lib$part.so"
+		put_libraries "$OUT/libraries/lib$part.so"
 	elif [ -d "Src/user/$part" ]; then
 		echo "Program $part"
 		build_program "$part"
 		if ! is_on_data_partition "$part"; then
 			put_part "$(program_file "$part")" "$part" -x -g 4
-		elif [ -f Output/test.img ] && [ "$QOS_64" != 1 ]; then	# (no 64-bit test disk yet)
+		elif { [ "$QOS_64" != 1 ] && [ -f Output/test.img ]; } || { [ "$QOS_64" = 1 ] && [ -f Output/test64.img ]; }; then
 			TESTS_CHANGED=1
 		fi
 	else

@@ -139,6 +139,17 @@ constexpr std::uintptr_t trampoline_address(const Id id)
 
 static_assert(trampoline_address(3) == 0xDFF00018);
 
+#if defined(__x86_64__)
+// Where a thread of a 64-bit program goes when its function returns: at the
+// trampoline page's end, xor edi, edi; jmp <the trampoline of id>, so it
+// calls that export (threads::exit) with 0, as the 32-bit stack frame does
+// (System V passes the argument in RDI, which the function left as it was)
+constexpr std::uintptr_t RETURN_WITH_ZERO = TRAMPOLINES + 4096 - 8;
+static_assert(MAX_SYMBOLS * TRAMPOLINE_SIZE <= 4096 - 8, "room for the stub");
+// Write it for id (the same bytes again when it is there); its address
+QOS_CALL std::uintptr_t return_with_zero_to(Id id);
+#endif
+
 // An import that no module exports: its mangled name, cut off at
 // MAX_MANGLED_NAME (for messages)
 struct Unresolved {

@@ -83,10 +83,14 @@ std::uint32_t result_of(void (*entry)(std::uintptr_t), const std::uintptr_t addr
 		? value : threads::FAILED;
 }
 
-std::uint32_t call_with_direction_set(const std::uint32_t number, const std::uint32_t a, const std::uint32_t b, const std::uint32_t c)
+std::uintptr_t call_with_direction_set(const std::uintptr_t number, const std::uintptr_t a, const std::uintptr_t b, const std::uintptr_t c)
 {
-	std::uint32_t result;
+	std::uintptr_t result;
+#if defined(__x86_64__)	// (the 64-bit image's registers: RDI, RSI, RDX)
+	asm volatile("std\n\tint 0x80\n\tcld" : "=a"(result) : "a"(number), "D"(a), "S"(b), "d"(c) : "memory", "cc");
+#else
 	asm volatile("std\n\tint 0x80\n\tcld" : "=a"(result) : "a"(number), "b"(a), "c"(b), "d"(c) : "memory", "cc");
+#endif
 	return result;
 }
 

@@ -334,7 +334,11 @@ Started load_and_start(cpu::Cpu &core, const std::string_view name, const progra
 			print_line(name, ": a Linux program"sv);
 			return failed(run::Result::LINUX_PROGRAM);
 		case program::Identity::OTHER_PROCESSOR:
+#if defined(__x86_64__)
+			print_line(name, ": a program for another processor (not x86-64)"sv);
+#else
 			print_line(name, ": a program for another processor (not 32-bit x86)"sv);
+#endif
 			return failed(run::Result::OTHER_PROCESSOR);
 		case program::Identity::UNKNOWN:
 			print_line(name, ": not a QOS program (no QOS note)"sv);

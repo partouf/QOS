@@ -39,7 +39,7 @@ void rest()
 // A page's mark: at its start, its middle and its end
 struct Mark {
 	std::uint32_t owner;
-	std::uint32_t address;
+	std::uintptr_t address;
 	std::uint32_t round;
 
 	friend bool operator==(const Mark &, const Mark &) = default;

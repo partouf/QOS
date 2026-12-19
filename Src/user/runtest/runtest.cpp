@@ -166,8 +166,13 @@ void check_identities()
 		refusal_of(std::string{echo}.replace(system_calls, 1, "\x40"sv)) == qos::run::Result::OTHER_SYSTEM_CALLS);
 	check("with glibc's note: LINUX_PROGRAM",
 		refusal_of(std::string{echo}.replace(owner, 8, "GNU\0\0\0\0\0"sv)) == qos::run::Result::LINUX_PROGRAM);
+#if defined(__x86_64__)	// (the 64-bit image: a 32-bit x86 is the other one)
+	check("for a 32-bit x86: OTHER_PROCESSOR",	// e_machine
+		refusal_of(std::string{echo}.replace(18, 2, "\x03\0"sv)) == qos::run::Result::OTHER_PROCESSOR);
+#else
 	check("for an x86-64: OTHER_PROCESSOR",	// e_machine
 		refusal_of(std::string{echo}.replace(18, 2, "\x3e\0"sv)) == qos::run::Result::OTHER_PROCESSOR);
+#endif
 }
 
 void check_written_program()

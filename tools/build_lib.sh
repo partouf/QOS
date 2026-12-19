@@ -623,6 +623,9 @@ DATA_PROGRAMS="audioctl videoctl photos"
 # of a test disk (Output/test.img), where programs find them as
 # data/test/NAME. To add one: its name here, then ./build.sh NAME.
 TEST_PROGRAMS="hello bsptest frametest evtest fstest heaptest fattest stdiotest rlimtest tcptest socktest perftest yieldtest keytest jsontest exctest tracetest tmptest proctest duptest forktest spawntest copytest streamtest devtest ssltest runtest grouptest envtest primes udpsend udpecho dnstest threadtest gstest fputest pagestest pthreadtest tlstest cctest typing"
+# Parts only the 32-bit image has (Docs/LongMode.md): bin/linux runs 32-bit
+# Linux programs; QOS_64=1 ./build.sh leaves them out
+ONLY_32_BIT="linux"
 # The programs of PROGRAMS in sbin/, out of sh's PATH (/bin): the daemons,
 # started at boot (mods/startup), and ntpdate (setting the clock needs
 # group 2 or lower: run it from probed)
@@ -678,12 +681,12 @@ build_data() {
 # exactly as long as its files (the QOS format allows 65535 sectors)
 FREE_SECTORS=2048
 keep_room() {
-	free=$("$QOSFS" Output/qos.img info | sed -n 's/^free *\([0-9]*\) sectors.*/\1/p')
-	sectors=$(( $(wc -c < Output/qos.img) / 512 ))
+	free=$("$QOSFS" "$IMAGE" info | sed -n 's/^free *\([0-9]*\) sectors.*/\1/p')
+	sectors=$(( $(wc -c < "$IMAGE") / 512 ))
 	if [ -n "$free" ] && [ "$free" -lt "$FREE_SECTORS" ]; then
 		target=$((sectors + FREE_SECTORS - free))
 		[ "$target" -gt 65535 ] && target=65535
-		truncate -s $((target * 512)) Output/qos.img
+		truncate -s $((target * 512)) "$IMAGE"
 	fi
 }
 
@@ -692,10 +695,10 @@ keep_room() {
 # installs them, compile.sh every one installed in the programs' sysroot
 # (Output/picolibc/usr/lib/*.so), since it makes the images anew.
 put_libraries() {
-	"$QOSFS" Output/qos.img ls lib > /dev/null 2>&1 || qosfs_run Output/qos.img mkdir lib
+	"$QOSFS" "$IMAGE" ls lib > /dev/null 2>&1 || qosfs_run "$IMAGE" mkdir lib
 	for library in "$@"; do
 		echo "  lib/${library##*/}:"
-		qosfs_run Output/qos.img put -g 4 --grow "$library" "lib/${library##*/}"
+		qosfs_run "$IMAGE" put -g 4 --grow "$library" "lib/${library##*/}"
 	done
 	keep_room
 }

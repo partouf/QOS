@@ -361,15 +361,37 @@ hides long mode: the 64-bit image then says so and halts).
      the runtime's `copy_here` (fork) in its 64-bit form.
    - The linker: `RELA` tables, `R_X86_64_RELATIVE`, `_64`, `GLOB_DAT`,
      `JUMP_SLOT`, `COPY`; constructor lists of 8-byte entries.
-   - Seen in QEMU: `bin/hello`, built 64-bit and started once by a temporary
-     line in `kernel_main`, ran on CPU 1: its global constructor's import
-     (`testmod::add`), the root directory through `fs`, its output stream,
-     "bin/hello exited with 0x000224E1". The 32-bit image is unchanged (all
-     files byte-identical but `tracetest`'s debug information, which records the
-     edited headers' lines).
+   - A thread's first frame (`threads.cpp`) in 8-byte words, returning into a
+     stub at the trampoline page's end (`symbols::RETURN_WITH_ZERO`: `xor edi,
+     edi; jmp` to `threads::exit`'s trampoline), so a thread whose function
+     returns still ends with 0, as `qos/modules/threads.h` promises.
+   - Every program and `lib/libsyslog.so` built 64-bit (`QOS_64=1 ./build.sh
+     programs`); `bin/linux` is 32-bit only (`ONLY_32_BIT` in
+     `tools/build_lib.sh`, left out). The startup sequence runs in the 64-bit
+     image: `motd`, `ls`, `lspci` exit with 0, the shell takes commands (`ls`,
+     `tasklist`: programs starting programs, the shared core), `nettermd` runs;
+     `probed`, `sshd`, `lua`, `ftasklist` wait for their ports.
+   - The 64-bit test disk: `QOS_64=1 tools/make_test_disk.sh` makes
+     `Output/test64.img` from `Output/qos64.img` and `Output/x86_64`'s test
+     programs (`make_data_disk.sh` takes `QOS_IMAGE`; no Linux or port programs).
+     Run one after another (`sh -c`): `evtest`, `threadtest` (31 checks),
+     `tlstest`, `pthreadtest`, `fputest`, `copytest`, `runtest`, `streamtest`,
+     `stdiotest`, `jsontest`, `gstest`, `pagestest`, `yieldtest`, `proctest`,
+     `envtest`, `tmptest`, `devtest`, `grouptest`, `fstest`, `rlimtest`,
+     `forktest`, `spawntest`, `duptest`, `bsptest`: none fails. `frametest 1000 4`
+     with 6GB: every page its own, the high frames used up, the memory free again
+     (42). Three tests had 32-bit assumptions of their own, now per width:
+     `pagestest` made a system call with the 32-bit registers, `runtest` tests
+     "another processor" with x86-64's machine number, `fputest`'s main thread
+     expected `XMM0`..`7` to survive its own calls (in 64-bit code any call may
+     change them: the main thread checks the x87 and `MXCSR` there). Not run:
+     what needs a port (`exctest`, `ssltest`, `tracetest`, `cctest`), keys
+     (`keytest`, `typing`), the network (`dnstest`, `tcptest`, `socktest`,
+     `udpsend`, `udpecho`), `fattest` (on `tools/make_fat16.sh`'s images).
 
-   Still to do: every program built 64-bit and the startup sequence run, the
-   test disk, `frametest` with more than 4GB of its own, the ports, the E-350.
+   Still to do: the ports for 64-bit (`./ports.sh` with `x86_64-qos-g++`),
+   the network tests, programs above 4GB (the user range and the system calls'
+   32-bit addresses), the E-350.
 
 Tests on each step: `./run.sh --headless` with `SMP=2` and 6 cores, `-m 6144`, under
 KVM (descriptors), and the E-350.

@@ -71,7 +71,7 @@ sockaddr *as_sockaddr(sockaddr_in &address)
 
 void set_timeout(const int fd, const int option, const long ms)
 {
-	timeval time{.tv_sec = ms / 1000, .tv_usec = ms % 1000 * 1000};
+	timeval time{.tv_sec = ms / 1000, .tv_usec = static_cast<suseconds_t>(ms % 1000 * 1000)};
 	setsockopt(fd, SOL_SOCKET, option, &time, sizeof(time));
 }
 

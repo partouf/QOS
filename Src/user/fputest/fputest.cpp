@@ -230,7 +230,14 @@ int main()
 		t::join(second);
 		qos::runtime::println("fputest: no two cores free, not tried on cores of their own");
 	}
+#if defined(__x86_64__)
+	// a 64-bit program's own code uses XMM0..7 between (System V: any call may
+	// change them, println does): what calls keep, the x87's and MXCSR
+	t::check("the main thread's are still there", t::top_of_x87() == 7
+		&& (!t::has_sse || t::read_mxcsr() == (t::DEFAULT_MXCSR | t::ROUND_DOWN)));
+#else
 	t::check("the main thread's are still there", t::holds(7));
+#endif
 	qos::runtime::println("fputest: {} failed", t::failed);
 	return static_cast<int>(t::failed);
 }

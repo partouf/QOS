@@ -23,7 +23,16 @@ constexpr std::uint32_t REST_MICROSECONDS = 1000;	// between looks while waiting
 // Below the thread's stack top: the return address (threads::exit's
 // trampoline), the argument (16-byte aligned, as the i386 System V ABI
 // wants it at a call) and the exit value threads::exit then reads
+// The thread's first frame: as if its function had been called from
+// threads::exit's trampoline with the argument (32-bit: return address,
+// argument, 0 as exit's argument; 64-bit: return address 8 above a 16-byte
+// boundary, the argument, which usermode's entry also puts into RDI, and a
+// return into the stub that calls exit with 0)
+#if defined(__x86_64__)
+constexpr std::uint32_t FIRST_FRAME_BYTES = 24;
+#else
 constexpr std::uint32_t FIRST_FRAME_BYTES = 20;
+#endif
 
 constinit Thread table[MAX_THREADS] = {};
 constinit SpinLock table_lock;	// the slots' states and ids, Program::is_ending against new threads
@@ -193,11 +202,16 @@ QOS_CALL void run_thread(void *argument)
 }
 
 // The trampoline of threads::exit: where a returning thread function goes
+// (64-bit: the stub before it that calls it with 0)
 std::uintptr_t exit_trampoline()
 {
 	static constexpr auto NAME = module_api::mangled_name<::threads::exit>();
 	const auto id = symbols::lookup(NAME.view());
+#if defined(__x86_64__)
+	return id != symbols::NONE ? symbols::return_with_zero_to(id) : 0;
+#else
 	return id != symbols::NONE ? symbols::trampoline_address(id) : 0;
+#endif
 }
 
 // On the boot processor, as the calling program (forwarded_calls::call,
@@ -228,9 +242,15 @@ QOS_CALL std::uint32_t place_and_start(void *argument)
 		free_slot(*thread);
 		return request.if_unmet == ::threads::IfUnmet::START_ANYWAY ? ::threads::FAILED : UNMET;
 	}
+#if defined(__x86_64__)
+	poke<std::uintptr_t>(first_frame, trampoline);
+	poke<std::uintptr_t>(first_frame + 8, request.argument);
+	poke<std::uintptr_t>(first_frame + 16, 0);
+#else
 	poke<std::uint32_t>(first_frame, static_cast<std::uint32_t>(trampoline));
 	poke<std::uint32_t>(first_frame + 4, static_cast<std::uint32_t>(request.argument));
 	poke<std::uint32_t>(first_frame + 8, 0);
+#endif
 	thread->entry = request.entry;
 	thread->argument = request.argument;
 	thread->user_stack_top = first_frame;
