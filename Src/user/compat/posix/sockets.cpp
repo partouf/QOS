@@ -30,6 +30,7 @@
 #include <unistd.h>
 
 #include "descriptors.h"
+#include "local_sockets.h"
 #include "sockets.h"
 #include "socket_addresses.h"
 #include "socket_errors.h"
@@ -507,24 +508,24 @@ short socket_readiness(const descriptors::OpenFile file, const short events)
 }
 
 // The netsockets socket, stream or listener whose change may make it ready
-bool socket_wait_on(const descriptors::OpenFile file, const short events, ::sockets::WaitFor &target)
+descriptors::WaitThrough socket_wait_on(const descriptors::OpenFile file, const short events, ::sockets::WaitFor &target)
 {
 	const auto &socket = sockets[descriptors::index_of(file)];
 	const std::uint32_t wanted = ((events & POLLIN) != 0 ? ::sockets::READABLE : 0)
 		| ((events & POLLOUT) != 0 ? ::sockets::WRITABLE : 0);
 	if (socket.type == Type::DATAGRAM && socket.datagram != netsockets::Socket::NONE) {
 		target = {::sockets::Kind::DATAGRAM, static_cast<std::uint32_t>(socket.datagram), wanted, 0};
-		return true;
+		return descriptors::WaitThrough::NETSOCKETS;
 	}
 	if (socket.stage == Stage::LISTENING) {
 		target = {::sockets::Kind::LISTENER, static_cast<std::uint32_t>(socket.listener), ::sockets::READABLE, 0};
-		return true;
+		return descriptors::WaitThrough::NETSOCKETS;
 	}
 	if (socket.stage == Stage::CONNECTED) {
 		target = {::sockets::Kind::STREAM, static_cast<std::uint32_t>(socket.stream), wanted, 0};
-		return true;
+		return descriptors::WaitThrough::NETSOCKETS;
 	}
-	return false;
+	return descriptors::WaitThrough::NOTHING;
 }
 
 constinit const descriptors::Operations OPERATIONS{
@@ -608,6 +609,9 @@ int socket(const int domain, const int type, const int protocol)
 {
 	namespace detail = qos::posix::sockets::detail;
 	namespace descriptors = qos::posix::descriptors;
+	if (domain == AF_UNIX) {
+		return qos::posix::local_sockets::socket(type, protocol);
+	}
 	if (domain != AF_INET) {
 		return descriptors::failed(EAFNOSUPPORT);
 	}
@@ -632,6 +636,9 @@ int socket(const int domain, const int type, const int protocol)
 
 int bind(const int fd, const struct sockaddr *address, const socklen_t length)
 {
+	if (qos::posix::local_sockets::is_local(fd)) {
+		return qos::posix::local_sockets::bind(fd, address, length);
+	}
 	namespace detail = qos::posix::sockets::detail;
 	namespace descriptors = qos::posix::descriptors;
 	auto *socket = detail::socket_of(fd);
@@ -734,6 +741,9 @@ int end_connect(const int fd, const std::expected<netsockets::StreamInfo, netsoc
 
 int connect(const int fd, const struct sockaddr *address, const socklen_t length)
 {
+	if (qos::posix::local_sockets::is_local(fd)) {
+		return qos::posix::local_sockets::connect(fd, address, length);
+	}
 	namespace sockets = qos::posix::sockets;
 	namespace descriptors = qos::posix::descriptors;
 	const auto setup = sockets::begin_connect(fd, address, length);
@@ -750,6 +760,9 @@ int connect(const int fd, const struct sockaddr *address, const socklen_t length
 
 int listen(const int fd, const int backlog)
 {
+	if (qos::posix::local_sockets::is_local(fd)) {
+		return qos::posix::local_sockets::listen(fd);
+	}
 	namespace detail = qos::posix::sockets::detail;
 	namespace descriptors = qos::posix::descriptors;
 	auto *socket = detail::socket_of(fd);
@@ -790,6 +803,9 @@ int listen(const int fd, const int backlog)
 
 int accept4(const int fd, struct sockaddr *__restrict address, socklen_t *__restrict length, const int flags)
 {
+	if (qos::posix::local_sockets::is_local(fd)) {
+		return qos::posix::local_sockets::accept(fd, address, length, flags);
+	}
 	namespace detail = qos::posix::sockets::detail;
 	namespace descriptors = qos::posix::descriptors;
 	auto *socket = detail::socket_of(fd);
@@ -838,17 +854,26 @@ int accept(const int fd, struct sockaddr *__restrict address, socklen_t *__restr
 
 ssize_t send(const int fd, const void *data, const size_t size, const int flags)
 {
+	if (qos::posix::local_sockets::is_local(fd)) {
+		return qos::posix::local_sockets::send(fd, std::span{static_cast<const std::byte *>(data), size}, flags);
+	}
 	return qos::posix::sockets::detail::send(qos::posix::descriptors::open_file_of(fd), std::span{static_cast<const std::byte *>(data), size}, flags, nullptr, 0);
 }
 
 ssize_t sendto(const int fd, const void *data, const size_t size, const int flags, const struct sockaddr *to,
 	const socklen_t to_length)
 {
+	if (qos::posix::local_sockets::is_local(fd)) {
+		return qos::posix::local_sockets::send(fd, std::span{static_cast<const std::byte *>(data), size}, flags);
+	}
 	return qos::posix::sockets::detail::send(qos::posix::descriptors::open_file_of(fd), std::span{static_cast<const std::byte *>(data), size}, flags, to, to_length);
 }
 
 ssize_t recv(const int fd, void *buffer, const size_t size, const int flags)
 {
+	if (qos::posix::local_sockets::is_local(fd)) {
+		return qos::posix::local_sockets::receive(fd, std::span{static_cast<std::byte *>(buffer), size}, flags);
+	}
 	return qos::posix::sockets::detail::receive(qos::posix::descriptors::open_file_of(fd), std::span{static_cast<std::byte *>(buffer), size}, flags, nullptr,
 		nullptr);
 }
@@ -856,14 +881,21 @@ ssize_t recv(const int fd, void *buffer, const size_t size, const int flags)
 ssize_t recvfrom(const int fd, void *__restrict buffer, const size_t size, const int flags, struct sockaddr *__restrict from,
 	socklen_t *__restrict from_length)
 {
+	if (qos::posix::local_sockets::is_local(fd)) {
+		return qos::posix::local_sockets::receive(fd, std::span{static_cast<std::byte *>(buffer), size}, flags);
+	}
 	return qos::posix::sockets::detail::receive(qos::posix::descriptors::open_file_of(fd), std::span{static_cast<std::byte *>(buffer), size}, flags, from,
 		from_length);
 }
 
 // The message's buffers gathered into one and sent as one (a datagram
-// stays one datagram); no control data (msg_controllen is ignored)
+// stays one datagram); no control data (msg_controllen is ignored) but on
+// local sockets (SCM_RIGHTS: local_sockets.cpp)
 ssize_t sendmsg(const int fd, const struct msghdr *message, const int flags)
 {
+	if (qos::posix::local_sockets::is_local(fd)) {
+		return qos::posix::local_sockets::sendmsg(fd, message, flags);
+	}
 	namespace descriptors = qos::posix::descriptors;
 	if (message == nullptr || message->msg_iovlen < 0 || (message->msg_iovlen > 0 && message->msg_iov == nullptr)) {
 		return descriptors::failed(message == nullptr ? EFAULT : EINVAL);
@@ -878,10 +910,13 @@ ssize_t sendmsg(const int fd, const struct msghdr *message, const int flags)
 }
 
 // Received into one buffer as long as the message's, then spread over its
-// buffers; no control data (msg_controllen 0), msg_flags MSG_TRUNC if a
-// datagram didn't fit
+// buffers; no control data (msg_controllen 0) but on local sockets,
+// msg_flags MSG_TRUNC if a datagram didn't fit
 ssize_t recvmsg(const int fd, struct msghdr *message, const int flags)
 {
+	if (qos::posix::local_sockets::is_local(fd)) {
+		return qos::posix::local_sockets::recvmsg(fd, message, flags);
+	}
 	namespace descriptors = qos::posix::descriptors;
 	if (message == nullptr || message->msg_iovlen < 0 || (message->msg_iovlen > 0 && message->msg_iov == nullptr)) {
 		return descriptors::failed(message == nullptr ? EFAULT : EINVAL);
@@ -909,14 +944,20 @@ ssize_t recvmsg(const int fd, struct msghdr *message, const int flags)
 	return (flags & MSG_TRUNC) != 0 ? received : static_cast<ssize_t>(kept);
 }
 
-// QOS has no local sockets (AF_UNIX)
-int socketpair(int, int, int, int[2])
+// Local ones only (AF_UNIX streams)
+int socketpair(const int domain, const int type, const int protocol, int fds[2])
 {
-	return qos::posix::descriptors::failed(EOPNOTSUPP);
+	if (domain != AF_UNIX) {
+		return qos::posix::descriptors::failed(EOPNOTSUPP);
+	}
+	return qos::posix::local_sockets::socketpair(type, protocol, fds);
 }
 
 int shutdown(const int fd, const int how)
 {
+	if (qos::posix::local_sockets::is_local(fd)) {
+		return qos::posix::local_sockets::shutdown(fd, how);
+	}
 	namespace detail = qos::posix::sockets::detail;
 	namespace descriptors = qos::posix::descriptors;
 	auto *socket = detail::socket_of(fd);
@@ -946,6 +987,9 @@ int shutdown(const int fd, const int how)
 
 int getsockname(const int fd, struct sockaddr *__restrict address, socklen_t *__restrict length)
 {
+	if (qos::posix::local_sockets::is_local(fd)) {
+		return qos::posix::local_sockets::getsockname(fd, address, length);
+	}
 	namespace detail = qos::posix::sockets::detail;
 	namespace descriptors = qos::posix::descriptors;
 	auto *socket = detail::socket_of(fd);
@@ -961,6 +1005,9 @@ int getsockname(const int fd, struct sockaddr *__restrict address, socklen_t *__
 
 int getpeername(const int fd, struct sockaddr *__restrict address, socklen_t *__restrict length)
 {
+	if (qos::posix::local_sockets::is_local(fd)) {
+		return qos::posix::local_sockets::getpeername(fd, address, length);
+	}
 	namespace detail = qos::posix::sockets::detail;
 	namespace descriptors = qos::posix::descriptors;
 	auto *socket = detail::socket_of(fd);
@@ -979,6 +1026,9 @@ int getpeername(const int fd, struct sockaddr *__restrict address, socklen_t *__
 
 int setsockopt(const int fd, const int level, const int name, const void *value, const socklen_t length)
 {
+	if (qos::posix::local_sockets::is_local(fd)) {
+		return qos::posix::local_sockets::setsockopt(fd, level, name, value, length);
+	}
 	namespace detail = qos::posix::sockets::detail;
 	namespace descriptors = qos::posix::descriptors;
 	auto *socket = detail::socket_of(fd);
@@ -1028,6 +1078,9 @@ int setsockopt(const int fd, const int level, const int name, const void *value,
 
 int getsockopt(const int fd, const int level, const int name, void *__restrict value, socklen_t *__restrict length)
 {
+	if (qos::posix::local_sockets::is_local(fd)) {
+		return qos::posix::local_sockets::getsockopt(fd, level, name, value, length);
+	}
 	namespace detail = qos::posix::sockets::detail;
 	namespace descriptors = qos::posix::descriptors;
 	auto *socket = detail::socket_of(fd);

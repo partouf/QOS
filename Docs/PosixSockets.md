@@ -28,6 +28,35 @@ when its socket changes (`Tcp.md`, "Waiting and interrupts"). Tried with
 QOS's own programs (`probed`, `sshd`, curl, nginx, ELinks) and with BusyBox
 `wget`, `nslookup` and `nc -l` as Linux programs, 32- and 64-bit.
 
+Local sockets (`AF_UNIX` streams, `socketpair`) too: `local_sockets.cpp`,
+a kind of its own on `fs`'s local sockets (`FsLayers.md`, "Local
+sockets"), which `sockets.cpp`'s calls hand a local descriptor to.
+- **Names:** a path is a name in `fs`, no file is made (`unlink` of it
+  finds nothing, which programs ignore); an abstract name (a leading
+  `'\0'`) is a name as well. `bind` takes it in `fs` at once
+  (`EADDRINUSE` there, as Linux), `listen` lets `accept` take what comes;
+  connecting to a name nobody has: `ENOENT` (a path), `ECONNREFUSED`
+  (abstract). `socketpair` listens on a name of its own
+  (`"\0socketpair N"`), connects, accepts and lets the name go again.
+- **`SCM_RIGHTS`** (`sendmsg`/`recvmsg`): a memfd passes as a token for
+  the receiver with its block's size (`shared_memory.h`; only its creator
+  can pass it on), a connected local socket as its stream, a listening one
+  as its listener (`fs::Passed`); each arrives as a new descriptor, with
+  the first byte of the `sendmsg` that carried it. As many as the control
+  buffer holds; the rest are dropped (`MSG_CTRUNC`). Other descriptors:
+  `EINVAL`.
+- **Waiting:** as for network sockets: `fs::wait_sockets`, also in `poll`
+  (with network sockets in the same `poll`, the wait is `netsockets`', the
+  local ones asked again after a rest).
+- **Not there:** datagrams (`SOCK_DGRAM`, `SOCK_SEQPACKET`), `MSG_PEEK`
+  (`fs` can't look without taking), `MSG_WAITALL` (a receive stops at
+  passed things), a half close (`shutdown(SHUT_WR)` only stops this side),
+  `SO_PEERCRED`.
+- **Tested** by `data/test/unixtest` (plain C, the same results on Linux:
+  `socketpair`, a path's name taken, nobody listening, `fork` and a client
+  passing a memfd it filled and a socket it then writes over, `poll`,
+  `fstat` and `mmap` of the received memfd): 15 checks, 32- and 64-bit.
+
 Limits, as built:
 
 - **Fixed tables**: 35 descriptors per program (files and sockets
@@ -41,10 +70,8 @@ Limits, as built:
   `EINPROGRESS`), at most `connect_timeout` (75 s); the program's own
   timeout is `SO_SNDTIMEO` only.
 - **Not there**: IPv6 (the headers declare it; `socket` says
-  `EAFNOSUPPORT`), `AF_UNIX` and `socketpair` (the native local sockets
-  they would sit on are there: `fs::listen`, `FsLayers.md`, "Local
-  sockets"), raw and ICMP sockets,
-  multicast, `SCM_RIGHTS`, out-of-band data, `ioctl`'s `FIONREAD`/`FIONBIO`,
+  `EAFNOSUPPORT`), raw and ICMP sockets,
+  multicast, out-of-band data, `ioctl`'s `FIONREAD`/`FIONBIO`,
   the interface list through netlink or `SIOCGIFCONF` (`getifaddrs` works
   in QOS's programs).
 - **Linux programs besides** (`LinuxPrograms.md`): no `epoll`; a signal
@@ -99,8 +126,9 @@ Limits, as built:
   `getaddrinfo` returns only IPv4 for `AF_UNSPEC` and `EAI_FAMILY` for
   `AF_INET6`, and `inet_pton`/`inet_ntop` do handle the IPv6 text form
   (pure code, and programs format addresses with them).
-- **Left out at first:** `AF_UNIX`, raw sockets, the control data of `sendmsg`
-  and `recvmsg`, `SO_LINGER`, out-of-band data, signals (`SIGPIPE`: a write to
+- **Left out at first:** `AF_UNIX` (there since 2026-12-19, above), raw
+  sockets, the control data of `sendmsg` and `recvmsg` (`SCM_RIGHTS` on
+  local sockets since then), `SO_LINGER`, out-of-band data, signals (`SIGPIPE`: a write to
   a closed connection fails with `EPIPE`, as with `MSG_NOSIGNAL`).
 
 ## The design
@@ -209,7 +237,8 @@ it waits between rounds on its sockets (`Operations::wait_on`, the
 netsockets socket, stream or listener behind one; `netsockets::wait`: woken
 when one changes, `Docs/Tcp.md`, "Waiting and interrupts"), with other
 kinds among them (a console, a pipe) at most a rest's length, and without
-sockets it rests as before (`readiness.h` splits it in two, what is ready
+sockets it rests as before (local sockets: `wait_on` says whose wait,
+`descriptors::WaitThrough`, and `fs::wait_sockets` is theirs; `readiness.h` splits it in two, what is ready
 and what to wait on, and the wait, for `bin/linux`'s lock). Before:
 resting 200 µs, later up to 5 ms,
 between rounds (the system call `YIELD` with a time: the core naps, or on a

@@ -463,12 +463,37 @@ std::uint32_t fs::accept(const ::sockets::Listener listener, const std::span<cha
 
 std::uint32_t fs::send(const ::sockets::Stream stream, const std::span<const std::byte> data)
 {
-	return local_sockets::send(programs::current(), stream, data);
+	return local_sockets::send(programs::current(), stream, data, {});
 }
 
 std::uint32_t fs::receive(const ::sockets::Stream stream, const std::span<std::byte> buffer)
 {
-	return local_sockets::receive(programs::current(), stream, buffer);
+	std::uint32_t dropped = 0;
+	return local_sockets::receive(programs::current(), stream, buffer, {}, dropped);
+}
+
+std::uint32_t fs::send_passing(const ::sockets::Stream stream, const std::span<const std::byte> data, const std::span<const char> passed)
+{
+	if (passed.size() % sizeof(Passed) != 0) {
+		return NOT_PASSED;
+	}
+	std::vector<Passed> copy(passed.size() / sizeof(Passed));	// the caller's buffer need not be aligned
+	memcpy(copy.data(), passed.data(), passed.size());
+	return local_sockets::send(programs::current(), stream, data, copy);
+}
+
+std::uint32_t fs::receive_passing(const ::sockets::Stream stream, const std::span<std::byte> buffer, const std::span<char> passed,
+	const std::span<char> count)
+{
+	std::uint32_t riding = 0;
+	if (passed.size() % sizeof(Passed) != 0 || count.size() != sizeof(riding)) {
+		return NO_SIZE;
+	}
+	std::vector<Passed> taken(passed.size() / sizeof(Passed));
+	const auto result = local_sockets::receive(programs::current(), stream, buffer, taken, riding);
+	memcpy(passed.data(), taken.data(), std::min<std::size_t>(riding, taken.size()) * sizeof(Passed));
+	memcpy(count.data(), &riding, sizeof(riding));
+	return result;
 }
 
 bool fs::close_socket(const ::sockets::Stream stream)
@@ -528,8 +553,10 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::string_view, std::span<char>)>(fs::open_socket)>(
 		"open_socket"),
 	qos::module_api::export_function<static_cast<std::uint32_t (*)(::sockets::Listener, std::span<char>)>(fs::accept)>("accept"),
-	qos::module_api::export_function<fs::send>("send"),
-	qos::module_api::export_function<fs::receive>("receive"),
+	qos::module_api::export_function<static_cast<std::uint32_t (*)(::sockets::Stream, std::span<const std::byte>)>(fs::send)>("send"),
+	qos::module_api::export_function<static_cast<std::uint32_t (*)(::sockets::Stream, std::span<std::byte>)>(fs::receive)>("receive"),
+	qos::module_api::export_function<fs::send_passing>("send_passing"),
+	qos::module_api::export_function<fs::receive_passing>("receive_passing"),
 	qos::module_api::export_function<fs::close_socket>("close_socket"),
 	qos::module_api::export_function<fs::close_listener>("close_listener"),
 	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::span<char>, std::uint32_t)>(fs::wait_sockets)>(

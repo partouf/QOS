@@ -243,6 +243,23 @@ exports, no libposix.
   `programs::TOPIC`), so the other side sees the end within a tick also
   while it waits. A handle carries a generation: a closed one never reaches
   a later stream.
+- **Passing things** (as `SCM_RIGHTS`; `Docs/SharedMemory.md`):
+  `fs::send_passing`/`fs::receive_passing` (the inline overloads
+  `fs::send(stream, data, passed)`, `fs::receive(stream, buffer, passed,
+  count)`) carry `fs::Passed` entries beside the bytes: a memory token with
+  its block's size in pages (a plain number: QKernel checks it when it is
+  mapped, it isn't a reference), or one of the sender's own streams or
+  listeners. They ride on the first byte of their send (`NOT_YET` unless
+  all of them and one byte fit; each takes `PASSED_ROOM`, 16 bytes, of the
+  ring's room) and come out with it: a receive stops before a byte that
+  carries some, so they stay in order with the bytes; a plain `receive`
+  drops them. A stream or listener on its way counts as one of its
+  holders (the sender may close its own at once) and becomes the
+  receiver's hold, under the same number; unreceived when the receiving
+  side closes, it is let go of. Refused (`NOT_PASSED`): one the sender
+  doesn't hold, a stream of the same connection. Not collected: a circle
+  of streams each only held by being on its way in the next stays until
+  one is closed by a program that holds it.
 - **No fixed tables:** streams, listeners, holds and waiting flows are
   vectors that grow outside the lock (nothing is allocated or freed under
   it: the boot processor takes it too); a stream's entry and its rings stay
@@ -250,9 +267,12 @@ exports, no libposix.
 - **Tested** by `data/test/localsock` (two programs: listen, a taken and an
   empty name, nobody listening, a wait running out, a million bytes there
   and back in pieces that don't fit the ring, 15 ms in QEMU, the end, a
-  client that ends without closing, the name free again): 17 checks.
-- **Not yet:** libposix's `AF_UNIX` and `socketpair`, and `bin/linux`'s, on
-  top of these; handing a handle to another program.
+  client that ends without closing, the name free again; passing: a memory
+  block written by one program and read by the other, a stream and a
+  listener whose sender closed its own, refusals, a plain receive
+  dropping): 27 checks, in 32- and 64-bit.
+- **libposix's `AF_UNIX`** and `socketpair`, with `SCM_RIGHTS`, are on top
+  of these (`PosixSockets.md`). **Not yet:** `bin/linux`'s.
 
 ### Links (`etc/links.conf`)
 

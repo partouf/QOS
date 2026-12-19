@@ -4,10 +4,12 @@
 // client, with a word that says what that does:
 //   echo     sends BYTES numbered bytes and checks that all come back
 //   vanish   sends one byte and ends without closing
+//   pass     passes a memory token, a stream and a listener of its own
 // Prints each check; the exit code is the number that failed.
 #include "qos/modules/fs.h"
 #include "qos/modules/sockets.h"
 #include "qos/runtime/clock.h"
+#include "qos/runtime/pages.h"
 #include "qos/runtime/print.h"
 #include "qos/runtime/program.h"
 #include "qos/runtime/programs.h"
@@ -28,6 +30,10 @@ using namespace std::literals;
 constexpr auto NAME = "localsock test"sv;
 constexpr std::uint32_t BYTES = 1000000;	// many times round each ring
 constexpr std::uint32_t PIECE = 7000;	// not a divisor of the ring
+constexpr auto SIDE_NAME = "localsock side"sv;	// the "pass" client's own listener
+constexpr std::uintptr_t SHARED_AT = 0x0C000000;	// the passed block, in either program
+constexpr std::uint32_t SHARED_PAGES = 2;
+constexpr std::uint32_t SHARED_WORDS = SHARED_PAGES * qos::runtime::PAGE_SIZE / sizeof(std::uint32_t);
 
 std::uint32_t failed;
 
@@ -39,6 +45,8 @@ void check(const std::string_view what, const bool ok)
 }
 
 constexpr std::byte byte_at(const std::uint32_t at) { return static_cast<std::byte>(at * 7 + at / 251); }
+
+constexpr std::uint32_t word_at(const std::uint32_t at) { return at * 3 + 1; }
 
 // Milliseconds since QKernel started
 std::uint64_t now_ms()
@@ -125,6 +133,150 @@ int vanish_client()
 	}
 	const std::byte one[] = {std::byte{42}};
 	return fs::send(stream, one) == 1 ? 0 : 21;	// and no close: its end closes it
+}
+
+// send until taken whole (it fits the ring); false if it can't be
+bool send_all(const sockets::Stream stream, const std::span<const std::byte> data, const std::span<const fs::Passed> passed)
+{
+	for (std::uint32_t rounds = 0; rounds < 100; ++rounds) {
+		const auto taken = fs::send(stream, data, passed);
+		if (taken == data.size()) {
+			return true;
+		}
+		if (taken != fs::NOT_YET) {
+			return false;
+		}
+		sockets::WaitFor room[] = {waiting_on(stream, sockets::WRITABLE)};
+		static_cast<void>(fs::wait_sockets(room, 2000));
+	}
+	return false;
+}
+
+// The client "pass": a block of its own (read-only for the server) and one
+// end of a stream it made to itself on "AB", its listener on "C", a token
+// on "D" (for a plain receive, which drops it), then "hello" over the
+// passed stream; it keeps its block until the server closes
+int pass_client()
+{
+	const auto token = qos::runtime::make_token();
+	if (token == 0 || qos::runtime::map_shared_pages(SHARED_AT, SHARED_PAGES, token) != qos::runtime::SharedMapping::MAPPED) {
+		return 30;
+	}
+	auto *const words = reinterpret_cast<std::uint32_t *>(SHARED_AT);
+	for (std::uint32_t i = 0; i < SHARED_WORDS; ++i) {
+		words[i] = word_at(i);
+	}
+	const auto reader = qos::runtime::derive_token(token, qos::syscall::Protection::READ_ONLY);
+	sockets::Listener side_listener{};
+	sockets::Stream side_client{};
+	fs::Accepted side_server{};
+	sockets::Stream stream{};
+	if (reader == 0 || fs::listen(SIDE_NAME, side_listener) != 0 || fs::open_socket(SIDE_NAME, side_client) != 0
+		|| fs::accept(side_listener, side_server) != 0 || fs::open_socket(NAME, stream) != 0) {
+		return 31;
+	}
+	const std::byte ab[] = {std::byte{'A'}, std::byte{'B'}};
+	const std::byte c[] = {std::byte{'C'}};
+	const std::byte d[] = {std::byte{'D'}};
+	const fs::Passed itself[] = {{fs::PassedKind::STREAM, static_cast<std::uint32_t>(stream), 0}};
+	const fs::Passed not_held[] = {{fs::PassedKind::STREAM, static_cast<std::uint32_t>(side_server.stream) ^ 0x80000000u, 0}};
+	if (fs::send(stream, ab, itself) != fs::NOT_PASSED || fs::send(stream, ab, not_held) != fs::NOT_PASSED) {
+		return 32;
+	}
+	const fs::Passed first[] = {{fs::PassedKind::MEMORY, reader, SHARED_PAGES},
+		{fs::PassedKind::STREAM, static_cast<std::uint32_t>(side_server.stream), 0}};
+	const fs::Passed second[] = {{fs::PassedKind::LISTENER, static_cast<std::uint32_t>(side_listener), 0}};
+	const fs::Passed third[] = {{fs::PassedKind::MEMORY, reader, SHARED_PAGES}};
+	if (!send_all(stream, ab, first) || !send_all(stream, c, second) || !send_all(stream, d, third)) {
+		return 33;
+	}
+	// on their way: they live without the client's own holds
+	if (!fs::close_socket(side_server.stream) || !fs::close_listener(side_listener)) {
+		return 34;
+	}
+	const std::byte hello[] = {std::byte{'h'}, std::byte{'i'}};
+	if (!send_all(side_client, hello, {})) {
+		return 35;
+	}
+	std::byte buffer[4];
+	for (std::uint32_t rounds = 0; rounds < 100; ++rounds) {
+		const auto count = fs::receive(stream, buffer);
+		if (count == 0) {
+			return 0;	// the server closed: done with the block
+		}
+		if (count != fs::NOT_YET) {
+			return 36;
+		}
+		sockets::WaitFor end[] = {waiting_on(stream, sockets::READABLE)};
+		static_cast<void>(fs::wait_sockets(end, 2000));
+	}
+	return 37;
+}
+
+// A receive with passed things, waited for; NO_SIZE if nothing came in 2 s
+std::uint32_t receive_passed(const sockets::Stream stream, const std::span<std::byte> buffer, const std::span<fs::Passed> passed,
+	std::uint32_t &count)
+{
+	for (std::uint32_t rounds = 0; rounds < 100; ++rounds) {
+		const auto taken = fs::receive(stream, buffer, passed, count);
+		if (taken != fs::NOT_YET) {
+			return taken;
+		}
+		sockets::WaitFor some[] = {waiting_on(stream, sockets::READABLE)};
+		static_cast<void>(fs::wait_sockets(some, 2000));
+	}
+	return fs::NO_SIZE;
+}
+
+// The server's side of "pass"
+void take_passed(const sockets::Stream stream)
+{
+	std::byte buffer[16];
+	fs::Passed passed[4]{};
+	std::uint32_t count = 0;
+	const auto taken = receive_passed(stream, buffer, passed, count);
+	check("bytes with things passed: they stop at the next", taken == 2 && buffer[0] == std::byte{'A'} && buffer[1] == std::byte{'B'});
+	check("a memory token and a stream came with them", count == 2 && passed[0].kind == fs::PassedKind::MEMORY
+		&& passed[0].pages == SHARED_PAGES && passed[1].kind == fs::PassedKind::STREAM);
+	check("the passed block mapped, its contents there", [&] {
+		if (qos::runtime::map_shared_pages(SHARED_AT, passed[0].pages, passed[0].number) != qos::runtime::SharedMapping::MAPPED) {
+			return false;
+		}
+		const auto *const words = reinterpret_cast<const std::uint32_t *>(SHARED_AT);
+		for (std::uint32_t i = 0; i < SHARED_WORDS; ++i) {
+			if (words[i] != word_at(i)) {
+				return false;
+			}
+		}
+		return qos::runtime::unmap_pages(SHARED_AT, SHARED_PAGES);
+	}());
+	const auto side = static_cast<sockets::Stream>(passed[1].number);
+	std::uint32_t none = 0;
+	const auto hello = receive_passed(side, buffer, {}, none);
+	check("the passed stream works, its sender's own hold closed", hello == 2 && buffer[0] == std::byte{'h'} && none == 0);
+	const auto c = receive_passed(stream, buffer, passed, count);
+	check("a listener came with the next byte", c == 1 && buffer[0] == std::byte{'C'} && count == 1
+		&& passed[0].kind == fs::PassedKind::LISTENER);
+	fs::Accepted nobody{};
+	const auto side_listener = static_cast<sockets::Listener>(passed[0].number);
+	check("the passed listener is the receiver's", fs::accept(side_listener, nobody) == fs::NOT_YET);
+	sockets::Listener again{};
+	check("its name still taken", fs::listen(SIDE_NAME, again) == static_cast<std::uint32_t>(fs::SocketError::NAME_TAKEN) + 1);
+	check("a plain receive drops what is passed", [&] {
+		for (std::uint32_t rounds = 0; rounds < 100; ++rounds) {
+			const auto taken = fs::receive(stream, buffer);
+			if (taken != fs::NOT_YET) {
+				return taken == 1 && buffer[0] == std::byte{'D'};
+			}
+			sockets::WaitFor some[] = {waiting_on(stream, sockets::READABLE)};
+			static_cast<void>(fs::wait_sockets(some, 2000));
+		}
+		return false;
+	}());
+	check("close the passed listener and stream", fs::close_listener(side_listener) && fs::close_socket(side));
+	check("the name is free once the passed listener is closed", [&] {
+		return fs::listen(SIDE_NAME, again) == 0 && fs::close_listener(again);
+	}());
 }
 
 // The server's side of "echo": what comes, back; whether all went and then the end came
@@ -231,6 +383,15 @@ int server()
 		check("accept the vanishing client", false);
 	}
 
+	const auto passing = start("pass");
+	if (accept_from(listener, passing, accepted)) {
+		take_passed(accepted.stream);
+		static_cast<void>(fs::close_socket(accepted.stream));
+		check("the passing client", exit_code_of(passing) == 0);
+	} else {
+		check("accept the passing client", false);
+	}
+
 	check("close the listener", fs::close_listener(listener));
 	check("the name is free again", fs::open_socket(NAME, stream) == static_cast<std::uint32_t>(fs::SocketError::NO_LISTENER) + 1);
 	check("a closed listener", fs::accept(listener, accepted) == static_cast<std::uint32_t>(fs::SocketError::NOT_YOURS) + 1);
@@ -249,6 +410,9 @@ int main()
 	}
 	if (!arguments.empty() && arguments[0] == "vanish") {
 		return detail::vanish_client();
+	}
+	if (!arguments.empty() && arguments[0] == "pass") {
+		return detail::pass_client();
 	}
 	return detail::server();
 }

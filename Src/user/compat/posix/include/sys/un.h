@@ -1,6 +1,6 @@
-// QOS: <sys/un.h> (picolibc has none): the address of a local socket.
-// QOS has no local sockets (socket(AF_UNIX, ...) fails); the structure is
-// for code that names it all the same.
+// QOS: <sys/un.h> (picolibc has none): the address of a local socket
+// (AF_UNIX streams, on fs's local sockets: a path is a name there, no file
+// is made; an abstract name starts with '\0').
 #ifndef QOS_SYS_UN_H
 #define QOS_SYS_UN_H
 

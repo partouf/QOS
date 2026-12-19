@@ -28,11 +28,19 @@ constexpr std::uint32_t CLIENT = 0;	// the side that connected
 constexpr std::uint32_t SERVER = 1;	// the side accept gave
 constexpr std::uint32_t NOT_WAITING = 0xFFFFFFFF;	// Connection::listener once accepted
 
-// The bytes on their way to one side
+// A thing passed, on its way: it rides on the byte after at bytes received
+struct InFlight {
+	std::uint32_t at;
+	Passed thing;
+};
+
+// The bytes on their way to one side, and the things passed with them
 struct Ring {
 	char *bytes;
 	std::uint32_t first;
 	std::uint32_t used;
+	std::uint32_t taken;	// bytes received so far (wrapping): what InFlight::at counts
+	std::vector<InFlight> passed;	// oldest first
 };
 
 // A stream between two sides; kept once made, its rings with it, for the
@@ -164,6 +172,12 @@ Held *held(const std::uint32_t program, const What what, const std::uint32_t num
 	return found != holds.end() ? &*found : nullptr;
 }
 
+// What still fits into ring: its bytes and its passed things share the room
+std::uint32_t room_in(const Ring &ring)
+{
+	return SOCKET_BUFFER - ring.used - static_cast<std::uint32_t>(ring.passed.size()) * PASSED_ROOM;
+}
+
 void wake(const What what, const std::uint32_t number)
 {
 	for (const auto &entry : waiting) {
@@ -173,11 +187,18 @@ void wake(const What what, const std::uint32_t number)
 	}
 }
 
-// One side of a stream let go of for good: the other side sees the end;
-// with both gone the entry is free for the next stream
+void drop_passed(Ring &ring);
+
+// One side of a stream let go of for good: the other side sees the end,
+// what was passed to it is let go of; with both gone the entry is free for
+// the next stream
 void close_side(Connection &connection, const std::uint32_t index, const std::uint32_t side)
 {
+	if (connection.is_closed[side]) {
+		return;
+	}
 	connection.is_closed[side] = true;
+	drop_passed(connection.rings[side]);
 	wake(What::STREAM, stream_number(index, connection.generation, 1 - side));
 	wake(What::STREAM, stream_number(index, connection.generation, side));
 	if (connection.is_closed[CLIENT] && connection.is_closed[SERVER]) {
@@ -202,23 +223,79 @@ void close_listener(ListenerEntry &listener, const std::uint32_t index)
 	listener.generation = next_generation(listener.generation);
 }
 
+// count of a stream's or listener's holders gone
+void let_go(const What what, const std::uint32_t number, const std::uint32_t count)
+{
+	if (what == What::STREAM) {
+		std::uint32_t side = 0;
+		if (auto *const connection = connection_of(number, side)) {
+			connection->holders[side] -= count;
+			if (connection->holders[side] == 0) {
+				close_side(*connection, number >> 1 & INDEX_MASK, side);
+			}
+		}
+	} else if (auto *const listener = listener_of(number)) {
+		listener->holders -= count;
+		if (listener->holders == 0) {
+			close_listener(*listener, number & INDEX_MASK);
+		}
+	}
+}
+
 // count of entry's holds given back
 void release(Held &entry, const std::uint32_t count)
 {
 	entry.count -= count;
-	if (entry.what == What::STREAM) {
-		std::uint32_t side = 0;
-		if (auto *const connection = connection_of(entry.number, side)) {
-			connection->holders[side] -= count;
-			if (connection->holders[side] == 0) {
-				close_side(*connection, entry.number >> 1 & INDEX_MASK, side);
-			}
-		}
-	} else if (auto *const listener = listener_of(entry.number)) {
-		listener->holders -= count;
-		if (listener->holders == 0) {
-			close_listener(*listener, entry.number & INDEX_MASK);
-		}
+	let_go(entry.what, entry.number, count);
+}
+
+// A thing on its way that won't arrive: a stream or listener loses the
+// hold it had on its way (a memory token is no reference)
+void let_go_in_flight(const Passed &thing)
+{
+	if (thing.kind == PassedKind::STREAM) {
+		let_go(What::STREAM, thing.number, 1);
+	} else if (thing.kind == PassedKind::LISTENER) {
+		let_go(What::LISTENER, thing.number, 1);
+	}
+}
+
+// Taken out one at a time: letting go may close other streams, whose
+// passed things go the same way (never this ring's: a stream doesn't pass
+// over its own connection)
+void drop_passed(Ring &ring)
+{
+	while (!ring.passed.empty()) {
+		const auto entry = ring.passed.front();
+		ring.passed.erase(ring.passed.begin());
+		let_go_in_flight(entry.thing);
+	}
+}
+
+// Whether program may pass thing over the stream with entry index
+bool is_passable(const std::uint32_t program, const Passed &thing, const std::uint32_t index)
+{
+	std::uint32_t side = 0;
+	switch (thing.kind) {
+	case PassedKind::MEMORY:
+		return true;
+	case PassedKind::STREAM:
+		return connection_of(thing.number, side) != nullptr && (thing.number >> 1 & INDEX_MASK) != index
+			&& held(program, What::STREAM, thing.number) != nullptr;
+	case PassedKind::LISTENER:
+		return listener_of(thing.number) != nullptr && held(program, What::LISTENER, thing.number) != nullptr;
+	}
+	return false;
+}
+
+// One hold more for program (a passed stream or listener arrived: the hold
+// it had on its way becomes program's); holds has room for one
+void hold_arrived(const std::uint32_t program, const What what, const std::uint32_t number)
+{
+	if (auto *const entry = held(program, what, number)) {
+		++entry->count;
+	} else {
+		holds.push_back({program, what, number, 1});
 	}
 }
 
@@ -238,7 +315,7 @@ std::uint32_t ready_events(const std::uint32_t program, const ::sockets::WaitFor
 		}
 		const bool is_ended = connection->is_closed[1 - side];
 		const bool is_readable = connection->rings[side].used != 0 || is_ended;
-		const bool is_writable = connection->rings[1 - side].used < SOCKET_BUFFER || is_ended;
+		const bool is_writable = room_in(connection->rings[1 - side]) != 0 || is_ended;
 		return ((is_readable ? ::sockets::READABLE : 0) | (is_writable ? ::sockets::WRITABLE : 0)) & thing.events;
 	}
 	if (thing.kind == ::sockets::Kind::LISTENER) {
@@ -384,6 +461,7 @@ std::uint32_t open(const std::uint32_t program, const std::string_view name, ::s
 				for (auto &ring : connection->rings) {
 					ring.first = 0;
 					ring.used = 0;
+					ring.taken = 0;	// passed is empty: dropped when its side closed
 				}
 				connection->is_used = true;
 				connection->holders[detail::CLIENT] = 1;
@@ -461,57 +539,120 @@ std::uint32_t accept(const std::uint32_t program, const ::sockets::Listener list
 	}
 }
 
-std::uint32_t send(const std::uint32_t program, const ::sockets::Stream stream, const std::span<const std::byte> data)
+std::uint32_t send(const std::uint32_t program, const ::sockets::Stream stream, const std::span<const std::byte> data,
+	const std::span<const Passed> passed)
 {
 	namespace detail = fs::local_sockets::detail;
 	const auto number = static_cast<std::uint32_t>(stream);
-	const qos::SpinLock::Hold hold{detail::lock};
-	std::uint32_t side = 0;
-	auto *const connection = detail::connection_of(number, side);
-	if (connection == nullptr || detail::held(program, detail::What::STREAM, number) == nullptr
-		|| connection->is_closed[1 - side]) {
-		return NO_SIZE;
+	for (;;) {
+		detail::Ring *growing = nullptr;	// its passed must have room first
+		{
+			const qos::SpinLock::Hold hold{detail::lock};
+			std::uint32_t side = 0;
+			auto *const connection = detail::connection_of(number, side);
+			if (connection == nullptr || detail::held(program, detail::What::STREAM, number) == nullptr
+				|| connection->is_closed[1 - side]) {
+				return NO_SIZE;
+			}
+			if (data.empty()) {
+				return 0;
+			}
+			auto &ring = connection->rings[1 - side];
+			auto room = detail::room_in(ring);
+			const auto index = number >> 1 & detail::INDEX_MASK;
+			if (!std::ranges::all_of(passed, [&](const Passed &thing) { return detail::is_passable(program, thing, index); })) {
+				return NOT_PASSED;
+			}
+			const auto passed_room = passed.size() * PASSED_ROOM;
+			if (room == 0 || room < passed_room + 1) {
+				return NOT_YET;
+			}
+			if (!detail::has_room(ring.passed, passed.size())) {
+				growing = &ring;
+			} else {
+				for (const auto &thing : passed) {
+					ring.passed.push_back({ring.taken + ring.used, thing});
+					std::uint32_t passed_side = 0;
+					if (thing.kind == PassedKind::STREAM) {
+						++detail::connection_of(thing.number, passed_side)->holders[passed_side];
+					} else if (thing.kind == PassedKind::LISTENER) {
+						++detail::listener_of(thing.number)->holders;
+					}
+				}
+				room -= static_cast<std::uint32_t>(passed_room);
+				const auto count = static_cast<std::uint32_t>(std::min<std::size_t>(data.size(), room));
+				const auto at = (ring.first + ring.used) % SOCKET_BUFFER;
+				const auto until_end = std::min(count, SOCKET_BUFFER - at);
+				memcpy(ring.bytes + at, data.data(), until_end);
+				memcpy(ring.bytes, data.data() + until_end, count - until_end);
+				ring.used += count;
+				detail::wake(detail::What::STREAM, number ^ 1);	// the other side: something to receive
+				return count;
+			}
+		}
+		detail::make_room(growing->passed, passed.size());	// connections are never freed: growing stays valid
 	}
-	if (data.empty()) {
-		return 0;
-	}
-	auto &ring = connection->rings[1 - side];
-	const auto room = SOCKET_BUFFER - ring.used;
-	if (room == 0) {
-		return NOT_YET;
-	}
-	const auto count = static_cast<std::uint32_t>(std::min<std::size_t>(data.size(), room));
-	const auto at = (ring.first + ring.used) % SOCKET_BUFFER;
-	const auto until_end = std::min(count, SOCKET_BUFFER - at);
-	memcpy(ring.bytes + at, data.data(), until_end);
-	memcpy(ring.bytes, data.data() + until_end, count - until_end);
-	ring.used += count;
-	detail::wake(detail::What::STREAM, number ^ 1);	// the other side: something to receive
-	return count;
 }
 
-std::uint32_t receive(const std::uint32_t program, const ::sockets::Stream stream, const std::span<std::byte> buffer)
+std::uint32_t receive(const std::uint32_t program, const ::sockets::Stream stream, const std::span<std::byte> buffer,
+	const std::span<Passed> passed, std::uint32_t &count)
 {
 	namespace detail = fs::local_sockets::detail;
 	const auto number = static_cast<std::uint32_t>(stream);
-	const qos::SpinLock::Hold hold{detail::lock};
-	std::uint32_t side = 0;
-	auto *const connection = detail::connection_of(number, side);
-	if (connection == nullptr || detail::held(program, detail::What::STREAM, number) == nullptr) {
-		return NO_SIZE;
+	count = 0;
+	for (;;) {
+		std::size_t arriving = 0;	// holds needed for the streams and listeners that arrive
+		{
+			const qos::SpinLock::Hold hold{detail::lock};
+			std::uint32_t side = 0;
+			auto *const connection = detail::connection_of(number, side);
+			if (connection == nullptr || detail::held(program, detail::What::STREAM, number) == nullptr) {
+				return NO_SIZE;
+			}
+			auto &ring = connection->rings[side];
+			if (ring.used == 0) {
+				return connection->is_closed[1 - side] || buffer.empty() ? 0 : NOT_YET;
+			}
+			if (buffer.empty()) {
+				return 0;
+			}
+			std::size_t riding = 0;	// on the next byte
+			arriving = 0;
+			while (riding < ring.passed.size() && ring.passed[riding].at == ring.taken) {
+				const auto kind = ring.passed[riding].thing.kind;
+				arriving += riding < passed.size() && kind != PassedKind::MEMORY ? 1 : 0;
+				++riding;
+			}
+			if (detail::has_room(detail::holds, arriving)) {
+				for (std::size_t i = 0; i < riding; ++i) {
+					const auto entry = ring.passed.front();
+					ring.passed.erase(ring.passed.begin());
+					if (i >= passed.size()) {
+						detail::let_go_in_flight(entry.thing);
+						continue;
+					}
+					passed[i] = entry.thing;
+					if (entry.thing.kind == PassedKind::STREAM) {
+						detail::hold_arrived(program, detail::What::STREAM, entry.thing.number);
+					} else if (entry.thing.kind == PassedKind::LISTENER) {
+						detail::hold_arrived(program, detail::What::LISTENER, entry.thing.number);
+					}
+				}
+				count = static_cast<std::uint32_t>(riding);
+				const auto until_next = ring.passed.empty() ? ring.used : std::min(ring.used, ring.passed.front().at - ring.taken);
+				const auto taken = static_cast<std::uint32_t>(std::min<std::size_t>(buffer.size(), until_next));
+				const auto until_end = std::min(taken, SOCKET_BUFFER - ring.first);
+				memcpy(buffer.data(), ring.bytes + ring.first, until_end);
+				memcpy(buffer.data() + until_end, ring.bytes, taken - until_end);
+				ring.first = (ring.first + taken) % SOCKET_BUFFER;
+				ring.used -= taken;
+				ring.taken += taken;
+				detail::wake(detail::What::STREAM, number ^ 1);	// the other side: room to send
+				return taken;
+			}
+		}
+		detail::make_room(detail::holds, arriving);
 	}
-	auto &ring = connection->rings[side];
-	if (ring.used == 0) {
-		return connection->is_closed[1 - side] || buffer.empty() ? 0 : NOT_YET;
-	}
-	const auto count = static_cast<std::uint32_t>(std::min<std::size_t>(buffer.size(), ring.used));
-	const auto until_end = std::min(count, SOCKET_BUFFER - ring.first);
-	memcpy(buffer.data(), ring.bytes + ring.first, until_end);
-	memcpy(buffer.data() + until_end, ring.bytes, count - until_end);
-	ring.first = (ring.first + count) % SOCKET_BUFFER;
-	ring.used -= count;
-	detail::wake(detail::What::STREAM, number ^ 1);	// the other side: room to send
-	return count;
 }
 
 bool close(const std::uint32_t program, const ::sockets::Stream stream)

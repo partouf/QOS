@@ -421,7 +421,8 @@ std::uint32_t reload_links();
 // (fs::inherit: COPY_PROGRAM) shares them, each closing its own. A handle
 // closed (or its program ended) is gone for good: its number never
 // reaches a later one. The other side then receives what is left and then
-// the end (0), and send gives NO_SIZE.
+// the end (0), and send gives NO_SIZE. Memory tokens, streams and
+// listeners pass over a stream too (fs::send_passing, below).
 //
 //   sockets::Listener listener;	// fs::listen("display", listener) == 0
 //   fs::Accepted accepted;		// fs::accept(listener, accepted) == 0: accepted.stream
@@ -485,6 +486,67 @@ std::uint32_t send(sockets::Stream stream, std::span<const std::byte> data);
 // at the end (the other side closed and all it sent is read), NOT_YET if
 // nothing is there now, NO_SIZE if stream isn't the caller's
 std::uint32_t receive(sockets::Stream stream, std::span<std::byte> buffer);
+
+// Passing things over a stream besides bytes (as SCM_RIGHTS): memory
+// tokens (TOKEN, MAP_PAGES with a token: qos/abi/syscall.h) and the
+// sender's own local streams and listeners. They ride on the first byte of
+// the send that carries them and come out with it, in order with the
+// bytes: a receive stops before a byte that carries some, and takes them
+// with it. A plain fs::receive drops what it meets.
+// - A memory token is carried as the number it is, with the size the
+//   sender gives (MAP_PAGES maps a block whole, so the receiver needs it):
+//   QKernel checks both when it is mapped. It isn't a reference: the block
+//   lives while it is mapped.
+// - A stream or listener is held while on its way (the sender may close
+//   its own at once) and the receiver holds it then, under the same
+//   number. Unreceived when the receiving side is closed, it is let go of.
+//   A stream can't be passed over its own connection; a circle through
+//   several (each only held by being on its way in the next) stays until
+//   one of them is closed by a program that still holds it.
+// Each takes PASSED_ROOM bytes of the ring's room.
+enum class PassedKind : std::uint32_t {
+	MEMORY = 0,
+	STREAM = 1,
+	LISTENER = 2,
+};
+
+struct Passed {
+	PassedKind kind;
+	std::uint32_t number;	// the token, or the Stream's or Listener's number
+	std::uint32_t pages;	// a memory token: its block's size, as the sender says (0 for the others)
+};
+static_assert(sizeof(Passed) == 12);
+
+constexpr std::uint32_t PASSED_ROOM = 16;
+
+// What fs::send with passed things returns when one of them isn't the
+// sender's to pass (a stream or listener it doesn't hold, a stream of the
+// same connection, a kind unknown): nothing was sent
+constexpr std::uint32_t NOT_PASSED = 0xFFFFFFFD;
+
+// fs::send_passing(stream, data, passed) -> as fs::send, with passed (whole
+// Passed entries) riding on data's first byte: NOT_YET unless there is room
+// for all of them and one byte, 0 if data is empty (nothing passes),
+// NOT_PASSED. Call the overload below.
+std::uint32_t send_passing(sockets::Stream stream, std::span<const std::byte> data, std::span<const char> passed);
+
+inline std::uint32_t send(const sockets::Stream stream, const std::span<const std::byte> data, const std::span<const Passed> passed)
+{
+	return fs::send_passing(stream, data, std::span<const char>{reinterpret_cast<const char *>(passed.data()), passed.size_bytes()});
+}
+
+// fs::receive_passing(stream, buffer, passed, count) -> as fs::receive; the
+// things riding on the first byte it gives go into passed (whole Passed
+// entries), and count (a std::uint32_t) is how many there were: more than
+// fit means the rest were dropped. Call the overload below.
+std::uint32_t receive_passing(sockets::Stream stream, std::span<std::byte> buffer, std::span<char> passed, std::span<char> count);
+
+inline std::uint32_t receive(const sockets::Stream stream, const std::span<std::byte> buffer, const std::span<Passed> passed,
+	std::uint32_t &count)
+{
+	return fs::receive_passing(stream, buffer, std::span<char>{reinterpret_cast<char *>(passed.data()), passed.size_bytes()},
+		std::span<char>{reinterpret_cast<char *>(&count), sizeof(count)});
+}
 
 // Whether it was the caller's: it is gone for the caller (for a copy that
 // shares it, still there)

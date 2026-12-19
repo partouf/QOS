@@ -16,6 +16,7 @@
 #include <sys/types.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <span>
 
 namespace qos::posix::descriptors {
@@ -31,6 +32,13 @@ enum class OpenFile : int {
 };
 constexpr std::size_t index_of(const OpenFile file) { return static_cast<std::size_t>(file); }
 
+// Whose wait sees a change of what Operations::wait_on names
+enum class WaitThrough : std::uint8_t {
+	NOTHING,	// nothing tells: poll asks again after a rest
+	NETSOCKETS,	// netsockets::wait
+	FS,		// fs::wait_sockets (local sockets)
+};
+
 // What one kind does; seek nullptr: not seekable (ESPIPE)
 struct Operations {
 	ssize_t (*read)(OpenFile file, std::span<char> into);
@@ -42,9 +50,8 @@ struct Operations {
 	short (*readiness)(OpenFile file, short events);	// poll's revents now, without waiting
 	bool (*is_terminal)(OpenFile file);	// nullptr: never one
 	// What to wait on until readiness may change (poll: readiness.h), for
-	// events: false if nothing tells (nullptr: never; poll then asks again
-	// after a rest)
-	bool (*wait_on)(OpenFile file, short events, ::sockets::WaitFor &target);
+	// events, and whose wait that is (nullptr: NOTHING)
+	WaitThrough (*wait_on)(OpenFile file, short events, ::sockets::WaitFor &target);
 };
 
 // The lowest free descriptor, leading to a new open file of that kind; -1

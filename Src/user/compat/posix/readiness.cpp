@@ -1,7 +1,8 @@
 // poll and select over the descriptor table: each kind says whether a
 // descriptor is ready now, without waiting (descriptors::Operations::
 // readiness); waiting is asking again until something is or the time is
-// up. Between rounds it waits on the sockets among them (netsockets::wait:
+// up. Between rounds it waits on the sockets among them (netsockets::wait,
+// or fs::wait_sockets for local ones:
 // woken when one changes, the core free meanwhile); while other kinds are
 // among them too (a console, a pipe), which nothing wakes, at most a rest's
 // length, and without sockets a rest (the system call YIELD with a time:
@@ -16,6 +17,7 @@
 #include "descriptors.h"
 #include "readiness.h"
 #include "qos/abi/syscall.h"
+#include "qos/modules/fs.h"
 #include "qos/runtime/system_call.h"
 
 #include <array>
@@ -74,8 +76,12 @@ Targets targets_of(const pollfd *fds, const nfds_t count)
 		const auto file = descriptors::open_file_of(fds[i].fd);
 		const auto *operations = descriptors::operations_of(file);
 		::sockets::WaitFor target{};
-		if (operations != nullptr && operations->wait_on != nullptr && operations->wait_on(file, fds[i].events, target)) {
+		const auto through = operations != nullptr && operations->wait_on != nullptr
+			? operations->wait_on(file, fds[i].events, target) : descriptors::WaitThrough::NOTHING;
+		if (through == descriptors::WaitThrough::NETSOCKETS) {
 			targets.sockets.push_back(target);
+		} else if (through == descriptors::WaitThrough::FS) {
+			targets.local.push_back(target);
 		} else {
 			targets.has_others = true;
 		}
@@ -88,17 +94,22 @@ void wait_once(Targets &targets, const std::int64_t waited_ms, const std::int64_
 	namespace detail = qos::posix::readiness::detail;
 	constexpr std::int64_t LONGEST_MS = 0x7FFFFFFF;
 	const auto rest = static_cast<std::int64_t>(detail::rest_after(waited_ms));	// microseconds
-	if (targets.sockets.empty()) {
+	if (targets.sockets.empty() && targets.local.empty()) {
 		const auto microseconds = left_ms >= 0 && left_ms * 1000 < rest ? left_ms * 1000 : rest;
 		qos::runtime::system_call(qos::syscall::YIELD, static_cast<std::uint32_t>(microseconds));
 		return;
 	}
 	auto limit = left_ms < 0 || left_ms > LONGEST_MS ? LONGEST_MS : left_ms;
-	if (targets.has_others) {
+	if (targets.has_others || (!targets.sockets.empty() && !targets.local.empty())) {
 		const auto rest_ms = (rest + 999) / 1000;
 		limit = limit < rest_ms ? limit : rest_ms;
 	}
-	static_cast<void>(netsockets::wait(targets.sockets, static_cast<std::uint32_t>(limit < 1 ? 1 : limit)));
+	const auto limit_ms = static_cast<std::uint32_t>(limit < 1 ? 1 : limit);
+	if (!targets.sockets.empty()) {
+		static_cast<void>(netsockets::wait(targets.sockets, limit_ms));
+	} else {
+		static_cast<void>(fs::wait_sockets(targets.local, limit_ms));
+	}
 }
 
 } // namespace qos::posix::readiness

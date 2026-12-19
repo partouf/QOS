@@ -74,14 +74,15 @@ struct linger {
 #define MSG_OOB 0x1
 #define MSG_PEEK 0x2
 #define MSG_DONTROUTE 0x4
+#define MSG_CTRUNC 0x8	// recvmsg: control data cut (descriptors dropped)
 #define MSG_TRUNC 0x20
 #define MSG_DONTWAIT 0x40
 #define MSG_WAITALL 0x100
 #define MSG_NOSIGNAL 0x4000	// what QOS does anyway: no SIGPIPE
 
-// sendmsg and recvmsg: several buffers in one message; no control data
-// (msg_controllen is taken as 0, recvmsg returns none: the cmsg macros
-// below find nothing; SCM_RIGHTS can't pass descriptors between programs)
+// sendmsg and recvmsg: several buffers in one message; control data only
+// on local sockets (AF_UNIX): SCM_RIGHTS passes memfds and local sockets
+// to another program (elsewhere msg_controllen is taken as 0)
 struct cmsghdr {
 	socklen_t cmsg_len;
 	int cmsg_level;

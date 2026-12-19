@@ -30,7 +30,7 @@ Reference documentation, read the part you work on:
 | `Docs/Fat16.md` | the plan for a minimal FAT16 in the module `fs`, with the format and references |
 | `Docs/Fat32.md` | FAT32 in the module `fs`, next to FAT16: what differs, the shared entry code, the test images (`tools/make_fat32.sh`) and results |
 | `Docs/Tcp.md` | TCP in `netstack`: the design (a pure state machine, receiving never sends, `step()`, slots, `etc/tcp.conf`, sockets, telnet for `netterm`), its tests and what changed while building it |
-| `Docs/PosixSockets.md` | BSD sockets for programs in libposix, on top of `netsockets` (Linux programs through `bin/linux`): the design, waiting, what works and its limits |
+| `Docs/PosixSockets.md` | BSD sockets for programs in libposix, on top of `netsockets` (Linux programs through `bin/linux`), and `AF_UNIX` with `SCM_RIGHTS` on `fs`'s local sockets: the design, waiting, what works and its limits |
 | `Docs/Partitions.md` | reading MBR and GPT partition tables in `ata`, the partition exports and raw access, their tests (the formats: `Docs/references/MbrAndGpt.md`) |
 | `Docs/PartitionedDisk.md` | QOS and a FAT32 data partition on one disk: built, the data partition mounted at `data` with QOS still at sector 0 (`tools/make_data_disk.sh`, `Output/disk.img`); draft, booting from a partition (each boot stage), updating only QOS's partition, moving the E-350, open questions |
 | `Docs/StartingPrograms.md` | system calls carried out on the boot processor (how an AP hands a call over, which calls stay on the caller's core and why), and the calls `RUN` and `STATUS` for starting programs from programs (waiting is the caller's), copies of a program (`COPY_PROGRAM`, `fork`) |
