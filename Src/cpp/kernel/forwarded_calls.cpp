@@ -182,6 +182,7 @@ QOS_CALL void serve_until(bool (*const is_done)(void *argument), void *const arg
 				last_call = clock::monotonic();
 			}
 		}
+		static_cast<void>(tick_functions::take_background_asked());	// it runs now
 		tick_functions::run_background();
 		// the log to COM1, while there is nothing else to do (a call
 		// always goes first), and after a call a look for the next one;
@@ -190,7 +191,8 @@ QOS_CALL void serve_until(bool (*const is_done)(void *argument), void *const arg
 		do {
 			is_output_left = serial_port::send_some();
 			asm volatile("pause");
-		} while ((is_output_left || clock::monotonic() - last_call < detail::SERVER_LOOKS) && !detail::is_any_waiting() && apic::ticks() == tick);
+		} while ((is_output_left || clock::monotonic() - last_call < detail::SERVER_LOOKS) && !detail::is_any_waiting()
+			&& !tick_functions::take_background_asked() && apic::ticks() == tick);
 	}
 	if ((flags & EFLAGS_IF) != 0) {
 		asm volatile("sti" : : : "memory");

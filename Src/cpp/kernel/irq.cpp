@@ -2,6 +2,7 @@
 #include "qos/kernel/irq.h"
 #include "qos/kernel/apic.h"
 #include "qos/kernel/cpu.h"
+#include "qos/kernel/device_interrupts.h"
 #include "qos/kernel/keyboard.h"
 #include "qos/idt.h"
 #include "qos/kernel/pic.h"
@@ -20,7 +21,7 @@ namespace qos::irq::detail {
 
 constexpr std::uint32_t IRQ_STUB_SIZE = 12;	// must match irq.inc
 constexpr std::uint8_t FIRST_VECTOR = 0x20;	// IRQ_STUBS[0]
-constexpr std::uint8_t STUB_COUNT = 56;		// 0x20-0x57, must match irq.inc
+constexpr std::uint8_t STUB_COUNT = 88;		// 0x20-0x77, must match irq.inc
 constexpr std::uint8_t ATTR_ERROR = 0x4F;	// white on red, as an exception
 
 // An interrupt nobody expects: say which, and stop
@@ -94,6 +95,10 @@ QOS_C_CALL void irq_handler(const std::uint32_t vector, const std::uint32_t cs)
 		qos::apic::eoi();
 		return;
 	default:
+		if (qos::device_interrupts::is_device_vector(vector)) {
+			qos::device_interrupts::handle(static_cast<std::uint8_t>(vector));
+			return;
+		}
 		halt_unexpected(vector);
 	}
 }

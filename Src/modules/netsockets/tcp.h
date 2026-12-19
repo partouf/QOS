@@ -3,10 +3,12 @@
 // opened them, as datagrams.h; their table is streams.h. netstack resets
 // an ended program's streams itself too, in its next step.
 #include "qos/modules/netsockets.h"
+#include "qos/modules/netstack.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <span>
 
 namespace netsockets::tcp {
@@ -24,6 +26,10 @@ std::expected<std::uint32_t, StreamError> read(Stream stream, std::span<std::byt
 bool close(Stream stream);
 bool abort(Stream stream);
 bool close(Listener listener);
+// netstack's connection or listener behind the caller's stream or
+// listener; nothing if it isn't one
+std::optional<netstack::Connection> connection_of(Stream stream);
+std::optional<netstack::Listener> listener_of(Listener listener);
 
 // Every stream and listener of program reset or closed (it ended)
 void close_all(std::uint32_t program);

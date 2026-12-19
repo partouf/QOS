@@ -93,10 +93,10 @@ QOS_CALL void wait(Waiter &waiter);
 
 // The same for at most microseconds: true if woken, false if the time ran
 // out first (then the waking side may still wake it: the caller takes it
-// back under its lock). It rests in steps of at most a millisecond
-// (tasks::rest: a shared core runs the others; a core alone naps until
-// wake()'s IPI or the step's end), so a wake is seen at once on a core
-// alone and within a step on a shared one.
+// back under its lock). It rests for the time left (tasks::rest, at most
+// 0.1 s at a time: a shared core runs the others; a core alone naps), and
+// wake() ends the rest: on a core alone its IPI, on a shared one the task
+// is due at once.
 QOS_CALL bool wait_for(Waiter &waiter, std::uint32_t microseconds);
 
 // Wake the flow that waits (or will wait) on waiter; from any core

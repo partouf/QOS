@@ -10,6 +10,7 @@
 #include "memory.h"
 #include "process.h"
 #include "raw_keys.h"
+#include "sockets.h"
 #include "waiting.h"
 #include "threads.h"
 #include "translation.h"
@@ -134,7 +135,24 @@ enum Number : std::uint32_t {
 	NANOSLEEP = 35,
 	GETPID = 39,
 	SENDFILE = 40,
+	SOCKET = 41,
+	CONNECT = 42,
+	ACCEPT = 43,
+	SENDTO = 44,
+	RECVFROM = 45,
+	SENDMSG = 46,
+	RECVMSG = 47,
+	SHUTDOWN = 48,
+	BIND = 49,
+	LISTEN = 50,
+	GETSOCKNAME = 51,
 	GETPEERNAME = 52,
+	SOCKETPAIR = 53,
+	SETSOCKOPT = 54,
+	GETSOCKOPT = 55,
+	ACCEPT4 = 288,
+	RECVMMSG = 299,
+	SENDMMSG = 307,
 	CREAT = 85,
 	SIGALTSTACK = 131,
 	CLONE = 56,
@@ -314,7 +332,24 @@ enum Number : std::uint32_t {
 	FADVISE64_64 = 272,
 	SYSINFO = 116,
 	SCHED_GETAFFINITY = 242,
+	SOCKETCALL = 102,
+	RECVMMSG = 337,
+	SENDMMSG = 345,
+	SOCKET = 359,
+	SOCKETPAIR = 360,
+	BIND = 361,
+	CONNECT = 362,
+	LISTEN = 363,
+	ACCEPT4 = 364,
+	GETSOCKOPT = 365,
+	SETSOCKOPT = 366,
+	GETSOCKNAME = 367,
 	GETPEERNAME = 368,
+	SENDTO = 369,
+	SENDMSG = 370,
+	RECVFROM = 371,
+	RECVMSG = 372,
+	SHUTDOWN = 373,
 	OPENAT = 295,
 	MKDIRAT = 296,
 	FCHOWNAT = 298,
@@ -410,6 +445,7 @@ bool rests(const std::uint32_t number)
 	namespace files = linux_layer::files;
 	namespace memory = linux_layer::memory;
 	namespace process = linux_layer::process;
+	namespace sockets = linux_layer::sockets;
 	using calls::to;
 	using linux_layer::translation::result_of;
 	// Linux's names for the arguments: the first in EBX, then ECX, EDX, ESI,
@@ -428,15 +464,17 @@ bool rests(const std::uint32_t number)
 	case calls::EXECVE:
 		return linux_layer::execution::run(to<const char>(a), to<const char *const>(b), to<const char *const>(c));
 
-	case calls::READ: return files::read_from(a, to<void>(b), c);
+	case calls::READ: return sockets::is_socket(a) ? sockets::read(a, to<void>(b), c) : files::read_from(a, to<void>(b), c);
 #if defined(__x86_64__)
 	case calls::PREAD64: return files::read_at(a, to<void>(b), c, static_cast<std::int64_t>(d));
 #else
 	case calls::PREAD64: return files::read_at(a, to<void>(b), c, static_cast<std::int64_t>(std::uint64_t{e} << 32 | d));
 #endif
-	case calls::WRITE: return files::write_to(a, to<const void>(b), c);
-	case calls::READV: return result_of(readv(static_cast<int>(a), to<const iovec>(b), static_cast<int>(c)));
-	case calls::WRITEV: return files::write_parts(a, to<const void>(b), c);
+	case calls::WRITE: return sockets::is_socket(a) ? sockets::write(a, to<const void>(b), c) : files::write_to(a, to<const void>(b), c);
+	case calls::READV:
+		return sockets::is_socket(a) ? sockets::read_parts(a, to<const void>(b), c)
+			: result_of(readv(static_cast<int>(a), to<const iovec>(b), static_cast<int>(c)));
+	case calls::WRITEV: return sockets::is_socket(a) ? sockets::write_parts(a, to<const void>(b), c) : files::write_parts(a, to<const void>(b), c);
 	case calls::OPEN: return files::open_at(calls::WORKING_DIRECTORY, to<const char>(a), b, c);
 	case calls::OPENAT: return files::open_at(a, to<const char>(b), c, d);
 	case calls::CREAT: return files::open_at(calls::WORKING_DIRECTORY, to<const char>(a), calls::CREATE_WRITE_TRUNCATE, b);
@@ -598,25 +636,14 @@ bool rests(const std::uint32_t number)
 		const linux_layer::threads::Unlocked unlocked;
 		return process::sleep(a, b, *to<const process::Time>(c));
 	}
-	case calls::PSELECT6: {
-		const linux_layer::threads::Unlocked unlocked;
+	case calls::PSELECT6:	// these let go of the lock themselves, only while they wait
 		return linux_layer::waiting::select(static_cast<std::int32_t>(a), to<calls::Descriptors>(b), to<calls::Descriptors>(c),
 			to<calls::Descriptors>(d), to<const process::Time>(e));
-	}
-	case calls::POLL: {
-		const linux_layer::threads::Unlocked unlocked;
-		return linux_layer::waiting::poll(to<pollfd>(a), b, static_cast<std::int32_t>(c));
-	}
+	case calls::POLL: return linux_layer::waiting::poll(to<pollfd>(a), b, static_cast<std::int32_t>(c));
 #if defined(__x86_64__)
-	case calls::PPOLL: {
-		const linux_layer::threads::Unlocked unlocked;
-		return linux_layer::waiting::poll(to<pollfd>(a), b, to<const process::Time>(c));
-	}
+	case calls::PPOLL: return linux_layer::waiting::poll(to<pollfd>(a), b, to<const process::Time>(c));
 #else
-	case calls::PPOLL_TIME64: {
-		const linux_layer::threads::Unlocked unlocked;
-		return linux_layer::waiting::poll(to<pollfd>(a), b, to<const process::Time64>(c));
-	}
+	case calls::PPOLL_TIME64: return linux_layer::waiting::poll(to<pollfd>(a), b, to<const process::Time64>(c));
 #endif
 	case calls::TIME: return process::seconds(to<std::intptr_t>(a));
 	case calls::FUTEX: return linux_layer::waiting::futex(to<const std::uint32_t>(a), b, c, to<const process::Time>(d));
@@ -625,7 +652,28 @@ bool rests(const std::uint32_t number)
 #endif
 	case calls::SYSINFO: return process::system_info(*to<process::SystemInfo>(a));
 	case calls::SCHED_GETAFFINITY: return process::affinity(b, to<void>(c));
-	case calls::GETPEERNAME: return -linux_layer::translation::linux_error(ENOTSOCK);	// no descriptor is a socket here
+	case calls::SOCKET: return sockets::open(a, b, c);
+	case calls::SOCKETPAIR: return sockets::pair(a, b, c, to<std::int32_t>(d));
+	case calls::BIND: return sockets::bind(a, to<const void>(b), c);
+	case calls::CONNECT: return sockets::connect(a, to<const void>(b), c);
+	case calls::LISTEN: return sockets::listen(a, b);
+	case calls::ACCEPT4: return sockets::accept(a, to<void>(b), to<std::uint32_t>(c), d);
+	case calls::GETSOCKOPT: return sockets::get_option(a, b, c, to<void>(d), to<std::uint32_t>(e));
+	case calls::SETSOCKOPT: return sockets::set_option(a, b, c, to<const void>(d), e);
+	case calls::GETSOCKNAME: return sockets::own_name(a, to<void>(b), to<std::uint32_t>(c));
+	case calls::GETPEERNAME: return sockets::peer_name(a, to<void>(b), to<std::uint32_t>(c));
+	case calls::SENDTO: return sockets::send_to(a, to<const void>(b), c, d, to<const void>(e), f);
+	case calls::RECVFROM: return sockets::receive_from(a, to<void>(b), c, d, to<void>(e), to<std::uint32_t>(f));
+	case calls::SENDMSG: return sockets::send_message(a, to<const void>(b), c);
+	case calls::RECVMSG: return sockets::receive_message(a, to<void>(b), c);
+	case calls::SENDMMSG: return sockets::send_messages(a, to<void>(b), c, d);
+	case calls::RECVMMSG: return sockets::receive_messages(a, to<void>(b), c, d);
+	case calls::SHUTDOWN: return sockets::shut_down(a, b);
+#if defined(__x86_64__)
+	case calls::ACCEPT: return sockets::accept(a, to<void>(b), to<std::uint32_t>(c), 0);
+#else
+	case calls::SOCKETCALL: return sockets::socket_call(a, to<const std::uintptr_t>(b));
+#endif
 	case calls::GETRUSAGE: return process::usage(static_cast<std::int32_t>(a), to<process::Usage>(b));
 	case calls::GETTIMEOFDAY: return process::time_of_day(to<process::Time>(a));
 	case calls::RT_SIGACTION: return process::signal_action(a, to<const process::SignalAction>(b), to<process::SignalAction>(c));

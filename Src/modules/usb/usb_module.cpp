@@ -103,7 +103,7 @@ std::uint32_t init(const qos::module_api::Environment &)
 	if (controller_count + ehci_count == 0) {
 		return 0;	// none is fine too
 	}
-	if (controller_count != 0 && !uptime::every_tick(reinterpret_cast<std::uintptr_t>(&tick), 0)) {
+	if (controller_count != 0 && !uptime::every_tick(&tick, 0)) {
 		debug::print("usb: no tick for polling: keyboards stay silent\n");
 	}
 	qos::TextLine line;

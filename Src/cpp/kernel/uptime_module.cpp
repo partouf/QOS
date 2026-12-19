@@ -38,8 +38,10 @@ namespace uptime::detail {
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<uptime::milliseconds>("milliseconds", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<uptime::nap>("nap", qos::module_api::MODULES_ONLY),
-	qos::module_api::export_function<uptime::every_tick>("every_tick", qos::module_api::MODULES_ONLY),
-	qos::module_api::export_function<uptime::in_background>("in_background", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<static_cast<bool (*)(std::uintptr_t, std::uintptr_t)>(uptime::every_tick)>("every_tick",
+		qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<static_cast<bool (*)(std::uintptr_t, std::uintptr_t)>(uptime::in_background)>(
+		"in_background", qos::module_api::MODULES_ONLY),
 };
 
 constexpr qos::module_api::ModuleInfo INFO{

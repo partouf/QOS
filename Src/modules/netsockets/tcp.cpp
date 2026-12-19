@@ -215,4 +215,14 @@ void close_all(const std::uint32_t program)
 	}
 }
 
+std::optional<netstack::Connection> connection_of(const Stream stream)
+{
+	return detail::find(stream);
+}
+
+std::optional<netstack::Listener> listener_of(const Listener listener)
+{
+	return detail::find(listener);
+}
+
 } // namespace netsockets::tcp

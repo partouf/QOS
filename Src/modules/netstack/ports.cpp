@@ -1,5 +1,6 @@
 // The bound ports and their queues (see ports.h)
 #include "ports.h"
+#include "waiters.h"
 
 #include "qos/memory.h"
 
@@ -110,6 +111,7 @@ bool Ports::unbind(const Binding binding)
 		entry->waiting = 0;
 	}
 	delete[] ring;
+	waiters::changed(waiters::of(binding));	// a flow waiting on it gives up
 	return true;
 }
 
@@ -160,7 +162,15 @@ bool Ports::deliver(const Interface &interface, const udp::Datagram &datagram)
 	slot.size = static_cast<std::uint32_t>(datagram.payload.size());
 	memcpy(slot.payload, datagram.payload.data(), datagram.payload.size());
 	++target->waiting;
+	waiters::changed(waiters::of(netstack::ports::detail::binding_of(static_cast<std::uint32_t>(target - entries_), target->generation)));
 	return true;
+}
+
+bool Ports::can_take(const Binding binding) const
+{
+	const qos::SpinLock::Hold hold{lock_};
+	const auto *entry = entry_of(binding);
+	return entry == nullptr || entry->waiting != 0;
 }
 
 std::optional<TakenDatagram> Ports::take(const Binding binding, const std::span<std::byte> out)

@@ -36,4 +36,10 @@ QOS_CALL bool add_background(Function function, std::uintptr_t argument);
 // Every background function, once: forwarded_calls::serve_until
 QOS_CALL void run_background();
 
+// The background functions wanted before the next tick (a device's
+// interrupt: device_interrupts::handle), from any processor, also in an
+// interrupt; whether they were, taken back (serve_until)
+QOS_CALL void ask_for_background();
+QOS_CALL bool take_background_asked();
+
 } // namespace qos::tick_functions

@@ -182,7 +182,7 @@ bool start(const qos::module_api::Environment &environment)
 			detail::partitions.read(number, *detail::drives[number], detail::cache);
 		}
 	}
-	return uptime::in_background(reinterpret_cast<std::uintptr_t>(&detail::flush_late_writes), 0);	// no disks is fine too
+	return uptime::in_background(&detail::flush_late_writes, 0);	// no disks is fine too
 }
 
 std::uint64_t sectors(const Disk disk)

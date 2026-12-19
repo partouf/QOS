@@ -47,7 +47,17 @@ struct WordWaiter {
 	tasks::Waiter *waiter;		// nullptr: a free slot
 };
 constinit WordWaiter word_waiters[MAX_WORD_WAITERS] = {};
-constinit SpinLock word_lock;	// word_waiters; the word's compare in wait_while (taken after table_lock, never before)
+// Flows a module wakes (prepare_wake, wait_for_wake, wake): one each at
+// most, the waiter in the slot (it outlives the module calls between
+// prepare_wake and wait_for_wake); a slot is freed only by its own flow
+struct FlowWaiter {
+	program::Program *program;	// nullptr: a free slot
+	std::uint32_t program_number;	// with thread: who wake() names
+	std::uint32_t thread;		// threads::current_id(): MAIN in a program's first thread
+	tasks::Waiter waiter;
+};
+constinit FlowWaiter flow_waiters[MAX_WORD_WAITERS] = {};
+constinit SpinLock word_lock;	// word_waiters, flow_waiters; the word's compare in wait_while (taken after table_lock, never before)
 
 std::atomic_ref<State> state_of(Thread &thread)
 {
@@ -57,6 +67,17 @@ std::atomic_ref<State> state_of(Thread &thread)
 bool is_ending(const program::Program &program)
 {
 	return __atomic_load_n(&program.is_ending, __ATOMIC_ACQUIRE) != 0;
+}
+
+// The calling flow's slot in flow_waiters, nullptr if it has none (word_lock held)
+FlowWaiter *own_flow_slot(const program::Program &program, const std::uint32_t thread)
+{
+	for (auto &slot : flow_waiters) {
+		if (slot.program == &program && slot.thread == thread) {
+			return &slot;
+		}
+	}
+	return nullptr;
 }
 
 // What the program asked for, and where it was asked (the boot processor
@@ -415,6 +436,85 @@ QOS_CALL std::uint32_t wake_waiting(const std::uintptr_t address, const std::uin
 	return woken;
 }
 
+QOS_CALL bool prepare_wake()
+{
+	auto *program = program::caller();
+	if (program == nullptr) {
+		return false;	// the kernel's own work: nothing to block
+	}
+	const auto thread = current_id();
+	const SpinLock::Hold hold{detail::word_lock};
+	if (detail::is_ending(*program)) {
+		return false;
+	}
+	auto *slot = detail::own_flow_slot(*program, thread);
+	for (auto &candidate : detail::flow_waiters) {
+		if (slot != nullptr) {
+			break;
+		}
+		if (candidate.program == nullptr) {
+			slot = &candidate;
+		}
+	}
+	if (slot == nullptr) {
+		return false;
+	}
+	*slot = detail::FlowWaiter{program, program->number, thread, {}};
+	tasks::prepare(slot->waiter);	// a wake() from now on counts, also one before wait_for_wake
+	return true;
+}
+
+QOS_CALL ::threads::WaitResult wait_for_wake(const std::uint32_t timeout_microseconds)
+{
+	auto *program = program::caller();
+	if (program == nullptr) {
+		return ::threads::WaitResult::FAILED;
+	}
+	detail::FlowWaiter *slot = nullptr;
+	{
+		const SpinLock::Hold hold{detail::word_lock};
+		slot = detail::own_flow_slot(*program, current_id());
+	}
+	if (slot == nullptr) {
+		return ::threads::WaitResult::FAILED;
+	}
+	// the slot stays this flow's (only it frees it): its waiter outside the lock
+	bool is_woken = true;
+	if (timeout_microseconds == 0) {
+		tasks::wait(slot->waiter);
+	} else {
+		is_woken = tasks::wait_for(slot->waiter, timeout_microseconds);
+	}
+	const SpinLock::Hold hold{detail::word_lock};
+	*slot = detail::FlowWaiter{};	// a wake() after this finds nothing
+	return is_woken ? ::threads::WaitResult::WOKEN : ::threads::WaitResult::TIMED_OUT;
+}
+
+QOS_CALL void cancel_wake()
+{
+	auto *program = program::caller();
+	if (program == nullptr) {
+		return;
+	}
+	const auto thread = current_id();
+	const SpinLock::Hold hold{detail::word_lock};
+	if (auto *slot = detail::own_flow_slot(*program, thread)) {
+		*slot = detail::FlowWaiter{};
+	}
+}
+
+QOS_CALL bool wake(const std::uint32_t program_number, const std::uint32_t thread)
+{
+	const SpinLock::Hold hold{detail::word_lock};
+	for (auto &slot : detail::flow_waiters) {
+		if (slot.program != nullptr && slot.program_number == program_number && slot.thread == thread) {
+			tasks::wake(slot.waiter);
+			return true;
+		}
+	}
+	return false;
+}
+
 QOS_CALL std::uint32_t current_id()
 {
 	const auto *self = cpu::current();
@@ -463,6 +563,11 @@ QOS_CALL void ask_to_end(program::Program &program)
 		if (slot.waiter != nullptr && slot.program == &program) {
 			tasks::wake(*slot.waiter);
 			slot = detail::WordWaiter{};
+		}
+	}
+	for (auto &slot : detail::flow_waiters) {
+		if (slot.program == &program) {
+			tasks::wake(slot.waiter);	// its own flow frees the slot, on its way out of the call
 		}
 	}
 }

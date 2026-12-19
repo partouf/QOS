@@ -7,7 +7,10 @@
 //
 // A frame is what goes over the wire without the preamble and the checksum
 // (the card adds and checks that): destination MAC, source MAC, EtherType,
-// payload. Receiving polls: no interrupts or events yet. There is no delete
+// payload. Receiving polls (netstack reads the device); a card that sends
+// an interrupt for what it receives (MSI: qos/modules/interrupts.h) makes
+// the boot processor read it at once, one without is read at every tick
+// and by whoever waits (is_polled). There is no delete
 // through this interface, so it has no virtual destructor.
 //
 // No offloading: a driver keeps the card's IP/UDP/TCP checksum offloading
@@ -39,6 +42,10 @@ class NetworkDevice {
 public:
 	virtual MacAddress mac_address() const = 0;
 	virtual bool is_link_up() const = 0;
+
+	// Whether it has no interrupt for what it receives: then whoever waits
+	// for the network reads it too, in short rests
+	virtual bool is_polled() const = 0;
 
 	// Hand one frame (HEADER_SIZE to MAX_FRAME bytes) to the card; false
 	// if it can't take it now (its queue is full) or the frame is too big

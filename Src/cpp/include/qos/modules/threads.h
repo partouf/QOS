@@ -126,6 +126,27 @@ std::uint32_t wait_while(std::uintptr_t address, std::uint32_t expected, std::ui
 // address (0xFFFFFFFF: all); how many were woken
 std::uint32_t wake_waiting(std::uintptr_t address, std::uint32_t count);
 
+// Being woken by a module (modules only): a module that makes the calling
+// flow wait for something it notices itself (netstack: a socket's data)
+// names the flow by programs::current() and self(), and does
+//   if (!threads::prepare_wake()) { ...rest instead (the kernel's own work, the program ending, no room) }
+//   record (program, thread) where the noticing side finds it
+//   look once more: if it's there, cancel_wake(); else wait_for_wake(timeout)
+//   take the record back
+// while the noticing side, on any core (also in the boot processor's
+// background work), calls wake(program, thread). A wake() after
+// prepare_wake() counts, also one before wait_for_wake(); one for a flow
+// that doesn't wait (any more) does nothing (numbers and thread ids are
+// never reused). The program's end wakes it too. The flow waits without
+// using its core (a shared core runs the others).
+// wait_for_wake(timeout_microseconds, 0: no limit) -> a WaitResult as a
+// number (WOKEN, TIMED_OUT, FAILED: no prepare_wake()); it ends the wait
+// either way.
+bool prepare_wake();
+std::uint32_t wait_for_wake(std::uint32_t timeout_microseconds);
+void cancel_wake();
+bool wake(std::uint32_t program, std::uint32_t thread);
+
 // Wait until thread (one of the calling program's) has ended, its exit
 // value into exit_value (4 bytes), and free its slot; false if there is no
 // such thread (or joined already), it is the calling thread, another join()

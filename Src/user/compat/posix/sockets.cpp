@@ -30,6 +30,7 @@
 #include <unistd.h>
 
 #include "descriptors.h"
+#include "sockets.h"
 #include "socket_addresses.h"
 #include "socket_errors.h"
 #include "qos/modules/netsockets.h"
@@ -505,6 +506,27 @@ short socket_readiness(const descriptors::OpenFile file, const short events)
 	return socket.type == Type::DATAGRAM ? datagram_readiness(socket, events) : stream_readiness(socket, events);
 }
 
+// The netsockets socket, stream or listener whose change may make it ready
+bool socket_wait_on(const descriptors::OpenFile file, const short events, netsockets::WaitFor &target)
+{
+	const auto &socket = sockets[descriptors::index_of(file)];
+	const std::uint32_t wanted = ((events & POLLIN) != 0 ? netsockets::WAIT_READABLE : 0)
+		| ((events & POLLOUT) != 0 ? netsockets::WAIT_WRITABLE : 0);
+	if (socket.type == Type::DATAGRAM && socket.datagram != netsockets::Socket::NONE) {
+		target = {netsockets::WaitKind::SOCKET, static_cast<std::uint32_t>(socket.datagram), wanted, 0};
+		return true;
+	}
+	if (socket.stage == Stage::LISTENING) {
+		target = {netsockets::WaitKind::LISTENER, static_cast<std::uint32_t>(socket.listener), netsockets::WAIT_READABLE, 0};
+		return true;
+	}
+	if (socket.stage == Stage::CONNECTED) {
+		target = {netsockets::WaitKind::STREAM, static_cast<std::uint32_t>(socket.stream), wanted, 0};
+		return true;
+	}
+	return false;
+}
+
 constinit const descriptors::Operations OPERATIONS{
 	.read = socket_read,
 	.write = socket_write,
@@ -514,6 +536,7 @@ constinit const descriptors::Operations OPERATIONS{
 	.access_mode = socket_access_mode,
 	.readiness = socket_readiness,
 	.is_terminal = nullptr,
+	.wait_on = socket_wait_on,
 };
 
 // An int option's value (length checked): nothing with errno EINVAL/EFAULT
@@ -634,27 +657,32 @@ int bind(const int fd, const struct sockaddr *address, const socklen_t length)
 	return 0;
 }
 
-int connect(const int fd, const struct sockaddr *address, const socklen_t length)
+namespace qos::posix::sockets {
+
+std::expected<std::optional<netsockets::ConnectSetup>, int> begin_connect(const int fd, const struct sockaddr *address,
+	const socklen_t length)
 {
 	namespace detail = qos::posix::sockets::detail;
-	namespace descriptors = qos::posix::descriptors;
 	auto *socket = detail::socket_of(fd);
 	if (socket == nullptr) {
-		return -1;
+		return std::unexpected{errno};
 	}
 	if (socket->type == detail::Type::DATAGRAM) {
 		// a new remote (or none, AF_UNSPEC) replaces the old: a new handle on the same local port
 		const bool is_disconnect = qos::posix::socket_addresses::is_unspecified(address, length);
 		const auto endpoint = qos::posix::socket_addresses::endpoint_of(address, length);
 		if (!is_disconnect && !endpoint) {
-			return descriptors::failed(endpoint.error());
+			return std::unexpected{endpoint.error()};
 		}
 		detail::close_handles(*socket);
 		socket->has_pending_datagram = false;
 		socket->remote = {};
 		socket->stage = detail::Stage::CREATED;
 		if (is_disconnect) {
-			return socket->local.port == 0 ? 0 : (detail::open_datagram(*socket) == 0 ? 0 : descriptors::failed(EADDRINUSE));
+			if (socket->local.port != 0 && detail::open_datagram(*socket) != 0) {
+				return std::unexpected{EADDRINUSE};
+			}
+			return std::nullopt;
 		}
 		const auto port = detail::open_on_port(socket->local, [&](const std::uint16_t port) {
 			socket->datagram = netsockets::open_client(
@@ -662,33 +690,62 @@ int connect(const int fd, const struct sockaddr *address, const socklen_t length
 			return socket->datagram != netsockets::Socket::NONE;
 		});
 		if (!port) {
-			return descriptors::failed(EADDRINUSE);
+			return std::unexpected{EADDRINUSE};
 		}
 		socket->local.port = *port;
 		socket->remote = *endpoint;
 		socket->stage = detail::Stage::DATAGRAM_CONNECTED;
-		return 0;
+		return std::nullopt;
 	}
 	const auto endpoint = qos::posix::socket_addresses::endpoint_of(address, length);
 	if (!endpoint) {
-		return descriptors::failed(endpoint.error());
+		return std::unexpected{endpoint.error()};
 	}
 	if (socket->stage == detail::Stage::LISTENING) {
-		return descriptors::failed(EINVAL);
+		return std::unexpected{EINVAL};
 	}
 	if (socket->stage != detail::Stage::CREATED && socket->stage != detail::Stage::BOUND) {
-		return descriptors::failed(EISCONN);
+		return std::unexpected{EISCONN};
 	}
-	// blocking also with O_NONBLOCK: it is then done at once rather than "in progress"
-	const auto info = netsockets::connect({.remote = *endpoint, .local = socket->local, .timeout_ms = socket->send_timeout_ms});
+	return netsockets::ConnectSetup{.remote = *endpoint, .local = socket->local, .timeout_ms = socket->send_timeout_ms};
+}
+
+int end_connect(const int fd, const std::expected<netsockets::StreamInfo, netsockets::StreamError> &info)
+{
+	namespace detail = qos::posix::sockets::detail;
+	auto *socket = detail::socket_of(fd);
+	if (socket == nullptr || (socket->stage != detail::Stage::CREATED && socket->stage != detail::Stage::BOUND)) {
+		if (info) {
+			static_cast<void>(netsockets::abort_stream(info->stream));	// closed (or connected) meanwhile
+		}
+		return socket == nullptr ? errno : EISCONN;
+	}
 	if (!info) {
-		return descriptors::failed(qos::posix::socket_errors::of_connect(info.error()));
+		return qos::posix::socket_errors::of_connect(info.error());
 	}
 	socket->stream = info->stream;
 	socket->local = info->local;
 	socket->remote = info->remote;
 	socket->stage = detail::Stage::CONNECTED;
 	return 0;
+}
+
+} // namespace qos::posix::sockets
+
+int connect(const int fd, const struct sockaddr *address, const socklen_t length)
+{
+	namespace sockets = qos::posix::sockets;
+	namespace descriptors = qos::posix::descriptors;
+	const auto setup = sockets::begin_connect(fd, address, length);
+	if (!setup) {
+		return descriptors::failed(setup.error());
+	}
+	if (!*setup) {
+		return 0;	// a datagram socket: done
+	}
+	// blocking also with O_NONBLOCK: it is then done at once rather than "in progress"
+	const int error = sockets::end_connect(fd, netsockets::connect(**setup));
+	return error == 0 ? 0 : descriptors::failed(error);
 }
 
 int listen(const int fd, const int backlog)

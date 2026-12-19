@@ -139,4 +139,10 @@ void close_all(const std::uint32_t program)
 	}
 }
 
+std::optional<netstack::Binding> binding_of(const Socket socket)
+{
+	const auto found = detail::sockets->find(socket, programs::current());
+	return found ? std::optional{found->binding} : std::nullopt;
+}
+
 } // namespace netsockets::datagrams

@@ -362,7 +362,7 @@ build_kernel() {
 		import_library "$kernel_module" $kernel_objs
 	done
 }
-KERNEL_MODULES="events debug programs modules acpi memory uptime cpus randomness keyboard threads"
+KERNEL_MODULES="events debug programs modules acpi memory uptime cpus randomness keyboard threads interrupts"
 
 # For a module that reads a file in etc/ (qos/config_file.h): it imports fs and debug
 CONFIG_FILE="Src/cpp/config/config_file.cpp Src/cpp/config/config_reader.cpp"
@@ -391,10 +391,10 @@ build_module() {
 	userenv) LINK_EXTRA="$imports $OUT/libevents.so $OUT/libprograms.so" link_module userenv Src/modules/userenv ;;
 	pci) link_module pci Src/modules/pci ;;
 	netdev) link_module netdev Src/modules/netdev ;;
-	e1000) LINK_EXTRA="$imports $OUT/libpci.so $OUT/libnetdev.so" link_module e1000 Src/modules/e1000 ;;
-	r8169) LINK_EXTRA="$imports $OUT/libpci.so $OUT/libnetdev.so $OUT/libuptime.so" link_module r8169 Src/modules/r8169 ;;
+	e1000) LINK_EXTRA="$imports $OUT/libpci.so $OUT/libnetdev.so $OUT/libinterrupts.so" link_module e1000 Src/modules/e1000 ;;
+	r8169) LINK_EXTRA="$imports $OUT/libpci.so $OUT/libnetdev.so $OUT/libuptime.so $OUT/libinterrupts.so" link_module r8169 Src/modules/r8169 ;;
 	rtl8139) LINK_EXTRA="$imports $OUT/libpci.so $OUT/libnetdev.so $OUT/libuptime.so" link_module rtl8139 Src/modules/rtl8139 ;;
-	netstack) LINK_EXTRA="$imports $OUT/libnetdev.so $OUT/libuptime.so $OUT/libfs.so $OUT/libevents.so $OUT/libprograms.so $OUT/librandomness.so" \
+	netstack) LINK_EXTRA="$imports $OUT/libnetdev.so $OUT/libuptime.so $OUT/libfs.so $OUT/libevents.so $OUT/libprograms.so $OUT/librandomness.so $OUT/libthreads.so" \
 		link_module netstack Src/modules/netstack $CONFIG_FILE ;;
 	netsockets) LINK_EXTRA="$imports $OUT/libnetstack.so $OUT/libevents.so $OUT/libprograms.so" \
 		link_module netsockets Src/modules/netsockets $NETSTACK_CALLS ;;

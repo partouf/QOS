@@ -1,10 +1,12 @@
 // poll and select over the descriptor table: each kind says whether a
 // descriptor is ready now, without waiting (descriptors::Operations::
 // readiness); waiting is asking again until something is or the time is
-// up, resting between rounds (the system call YIELD with a time: the core
-// naps, or on a shared core, Docs/Cooperative.md, the other programs run).
-// For sockets every round also does the network stack's work (each
-// netsockets call does).
+// up. Between rounds it waits on the sockets among them (netsockets::wait:
+// woken when one changes, the core free meanwhile); while other kinds are
+// among them too (a console, a pipe), which nothing wakes, at most a rest's
+// length, and without sockets a rest (the system call YIELD with a time:
+// the core naps, or on a shared core, Docs/Cooperative.md, the other
+// programs run).
 #include <errno.h>
 #include <poll.h>
 #include <sys/select.h>
@@ -12,6 +14,7 @@
 #include <time.h>
 
 #include "descriptors.h"
+#include "readiness.h"
 #include "qos/abi/syscall.h"
 #include "qos/runtime/system_call.h"
 
@@ -34,7 +37,10 @@ std::int64_t now_ms()
 	return static_cast<std::int64_t>(time.tv_sec) * 1000 + time.tv_nsec / 1000000;
 }
 
-// The descriptors ready now (revents set): how many
+} // namespace qos::posix::readiness::detail
+
+namespace qos::posix::readiness {
+
 int ready_now(pollfd *fds, const nfds_t count)
 {
 	namespace descriptors = qos::posix::descriptors;
@@ -57,23 +63,63 @@ int ready_now(pollfd *fds, const nfds_t count)
 	return ready;
 }
 
-} // namespace qos::posix::readiness::detail
+Targets targets_of(const pollfd *fds, const nfds_t count)
+{
+	namespace descriptors = qos::posix::descriptors;
+	Targets targets;
+	for (nfds_t i = 0; i < count; ++i) {
+		if (fds[i].fd < 0) {
+			continue;
+		}
+		const auto file = descriptors::open_file_of(fds[i].fd);
+		const auto *operations = descriptors::operations_of(file);
+		netsockets::WaitFor target{};
+		if (operations != nullptr && operations->wait_on != nullptr && operations->wait_on(file, fds[i].events, target)) {
+			targets.sockets.push_back(target);
+		} else {
+			targets.has_others = true;
+		}
+	}
+	return targets;
+}
+
+void wait_once(Targets &targets, const std::int64_t waited_ms, const std::int64_t left_ms)
+{
+	namespace detail = qos::posix::readiness::detail;
+	constexpr std::int64_t LONGEST_MS = 0x7FFFFFFF;
+	const auto rest = static_cast<std::int64_t>(detail::rest_after(waited_ms));	// microseconds
+	if (targets.sockets.empty()) {
+		const auto microseconds = left_ms >= 0 && left_ms * 1000 < rest ? left_ms * 1000 : rest;
+		qos::runtime::system_call(qos::syscall::YIELD, static_cast<std::uint32_t>(microseconds));
+		return;
+	}
+	auto limit = left_ms < 0 || left_ms > LONGEST_MS ? LONGEST_MS : left_ms;
+	if (targets.has_others) {
+		const auto rest_ms = (rest + 999) / 1000;
+		limit = limit < rest_ms ? limit : rest_ms;
+	}
+	static_cast<void>(netsockets::wait(targets.sockets, static_cast<std::uint32_t>(limit < 1 ? 1 : limit)));
+}
+
+} // namespace qos::posix::readiness
 
 int poll(struct pollfd fds[], const nfds_t count, const int timeout_ms)
 {
 	namespace detail = qos::posix::readiness::detail;
+	namespace readiness = qos::posix::readiness;
 	namespace descriptors = qos::posix::descriptors;
 	if (fds == nullptr && count != 0) {
 		return descriptors::failed(EFAULT);
 	}
 	const auto start = detail::now_ms();
 	for (;;) {
-		const int ready = detail::ready_now(fds, count);
+		const int ready = readiness::ready_now(fds, count);
 		const auto waited = detail::now_ms() - start;
 		if (ready != 0 || timeout_ms == 0 || (timeout_ms > 0 && waited >= timeout_ms)) {
 			return ready;
 		}
-		qos::runtime::system_call(qos::syscall::YIELD, detail::rest_after(waited));
+		auto targets = readiness::targets_of(fds, count);
+		readiness::wait_once(targets, waited, timeout_ms < 0 ? -1 : timeout_ms - waited);
 	}
 }
 

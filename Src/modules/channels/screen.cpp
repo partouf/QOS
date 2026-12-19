@@ -330,7 +330,7 @@ Size size()
 
 bool init()
 {
-	return uptime::in_background(reinterpret_cast<std::uintptr_t>(&detail::draw_waiting), 0);
+	return uptime::in_background(&detail::draw_waiting, 0);
 }
 
 bool use_picture(const Picture &picture)

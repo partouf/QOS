@@ -61,7 +61,7 @@ network that loses, duplicates and reorders segments.
 
 ## Receiving, sending and polling (the rules)
 
-The stack has no threads and no network interrupts: whoever waits, polls. Between two steps that found nothing a waiting loop rests (`polling::rest()`: `uptime::nap`, 200 µs while there is traffic, up to 5 ms after a second without, halted rather than spinning), so a frame is seen up to that much later.
+**Since 2026-12-19** (below, "Waiting and interrupts"): the boot processor steps the stack in its background work, at once after a card's interrupt (MSI) and at every tick, and a waiting loop waits to be woken instead of polling. Before that: the stack has no threads and no network interrupts: whoever waits, polls. Between two steps that found nothing a waiting loop rests (`polling::rest()`: `uptime::nap`, 200 µs while there is traffic, up to 5 ms after a second without, halted rather than spinning), so a frame is seen up to that much later; that is still how a wait goes while a card has no interrupt.
 TCP adds sending in reply to receiving, which the current code can't take
 as it is: `link::send_ipv4` waits for ARP by polling the card itself, so a
 reply sent from the receive path would poll inside polling, taking a
@@ -400,7 +400,8 @@ and why:
   (0: none); `mods/startup` runs `nettermd 2323 6 23`.
 
 Known limits: no SACK, so a sender learns of one gap per round trip; no
-timestamps or keep-alive; time only advances while something polls.
+timestamps or keep-alive; time only advances while something polls (since
+2026-12-19 the boot processor does, at every tick).
 
 ## Large windows (2026-12-16)
 
@@ -435,3 +436,42 @@ E-350 11.8 MB/s in each of five runs, which is what 100 Mbit/s carries (with
 a buffer of 64KB between 3.0 and 11.6); QEMU 115 MB/s. A connection takes its
 buffers from the kernel heap when its SYN comes: with 32 connections at
 most 33MB.
+
+## Waiting and interrupts (2026-12-19)
+
+Decided by the user: a card's interrupt goes to the boot processor, which
+does the stack's work; a waiting flow is named by its program's number and
+its thread id (the first thread: `MAIN`), and woken by whoever notices.
+
+- **QKernel**: `threads::prepare_wake`, `wait_for_wake`, `cancel_wake`,
+  `wake(program, thread)` (modules only, `qos/modules/threads.h`): a slot
+  per waiting flow, under the lock of `wait_while`, woken by the program's
+  end too. `tasks::wait_for` rests the whole time left (a wake ends it: a
+  task's `is_woken`), no longer steps of 1 ms. Devices' interrupts:
+  vectors 0x58-0x77 (`qos/kernel/device_interrupts.h`, QKernel's module
+  `interrupts`: `attach` gives a vector and the MSI message for the boot
+  processor); after the handler the boot processor runs its background
+  work at once (`tick_functions::ask_for_background`). `pci::enable_msi`
+  writes a device's MSI capability.
+- **netstack**: `waiters.h`: who waits on which binding, connection or
+  listener; `after_change` (a segment, a timer that fired, a close), a
+  finished handshake (its listener) and a delivered datagram wake them.
+  `stack::step()` is done by one processor at a time (a step asked for
+  meanwhile is done by the one stepping); the boot processor steps in its
+  background work (`uptime::in_background`). Every blocking loop waits
+  through `waiters::wait`; while a card is polled (`NetworkDevice::is_polled`:
+  no MSI) a wait ends after the old rest, and the flow steps itself.
+  `netstack::wait` / `netsockets::wait`: several at once (libposix's
+  `poll`).
+- **Drivers**: `e1000` (QEMU's `e1000e`, the 82574L) and `r8169` (the
+  E-350's RTL8168E-VL) take MSI and only acknowledge in the handler; the
+  r8169 leaves its overrun bits out of the mask (they stay set until the
+  restart) and acknowledges also when it finds its ring empty (an event
+  left set lets no further message out). QEMU's `e1000` and `rtl8139` stay
+  polled.
+- **Measured**, round trips to `probed` on one connection: QEMU `e1000e`
+  0.23 ms (polled `e1000`: 0.38 ms; with the tick alone 10 ms); 4 MB in
+  0.2 s. The E-350: 2.0 ms, as before; a ping takes as long (the router's:
+  0.25 ms), and with MSI switched off 2.6-11.7 ms: the interrupt works, and
+  some 1.8 ms lie in the card or its PHY (left as the firmware set it up),
+  under either way of waiting. Not looked into yet.

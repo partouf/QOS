@@ -25,6 +25,7 @@
 #include "qos/modules/debug.h"
 #include "qos/modules/memory.h"
 #include "qos/modules/netdev.h"
+#include "qos/modules/interrupts.h"
 #include "qos/modules/pci.h"
 
 #include <cstddef>
@@ -48,6 +49,8 @@ constexpr std::uint16_t DEVICE_IDS[] = {
 constexpr std::uint32_t CTRL = 0x0000;
 constexpr std::uint32_t STATUS = 0x0008;
 constexpr std::uint32_t ICR = 0x00C0;	// interrupt cause (reading clears it)
+constexpr std::uint32_t ITR = 0x00C4;	// interrupt throttling: the least time between two, in 256 ns
+constexpr std::uint32_t IMS = 0x00D0;	// interrupt mask set
 constexpr std::uint32_t IMC = 0x00D8;	// interrupt mask clear
 constexpr std::uint32_t RCTL = 0x0100;
 constexpr std::uint32_t TCTL = 0x0400;
@@ -86,6 +89,13 @@ constexpr std::uint32_t TCTL_COLD = 0x40 << 12;	// collision distance (full dupl
 constexpr std::uint32_t TIPG_DEFAULT = 10 | 8 << 10 | 6 << 20;	// the manual's values for copper
 // RAH
 constexpr std::uint32_t RAH_VALID = 1u << 31;
+// ICR, IMS: what interrupts (a frame received, the ring nearly or quite full, the link)
+constexpr std::uint32_t INTERRUPT_LINK = 1u << 2;		// LSC
+constexpr std::uint32_t INTERRUPT_RING_LOW = 1u << 4;		// RXDMT0
+constexpr std::uint32_t INTERRUPT_OVERRUN = 1u << 6;		// RXO
+constexpr std::uint32_t INTERRUPT_RECEIVED = 1u << 7;		// RXT0
+constexpr std::uint32_t RECEIVE_INTERRUPTS = INTERRUPT_LINK | INTERRUPT_RING_LOW | INTERRUPT_OVERRUN | INTERRUPT_RECEIVED;
+constexpr std::uint32_t THROTTLE = 390;	// 100 us: at most 10000 a second
 
 // Descriptors (legacy format)
 struct ReceiveDescriptor {
@@ -168,6 +178,20 @@ public:
 		write(RAH, high | RAH_VALID);
 		return start_receiving() && start_sending();
 	}
+
+	// Its interrupt (sent as a message: pci::enable_msi) for what it receives
+	void enable_interrupts()
+	{
+		write(ITR, THROTTLE);
+		write(IMS, RECEIVE_INTERRUPTS);
+		__atomic_store_n(&has_interrupts_, true, __ATOMIC_RELEASE);
+	}
+
+	bool is_polled() const override { return !__atomic_load_n(&has_interrupts_, __ATOMIC_ACQUIRE); }
+
+	// In the interrupt: reading the cause acknowledges it (netstack reads
+	// the frames in the boot processor's background work, right after)
+	void acknowledge() { static_cast<void>(read(ICR)); }
 
 	qos::net::MacAddress mac_address() const override { return mac_; }
 
@@ -281,6 +305,7 @@ private:
 
 	std::uintptr_t registers_ = 0;
 	qos::net::MacAddress mac_{};
+	bool has_interrupts_ = false;	// only atomically
 	ReceiveDescriptor *receive_ring_ = nullptr;
 	std::uintptr_t receive_buffers_[DESCRIPTORS]{};
 	std::uint32_t receive_next_ = 0;	// the next descriptor the card fills
@@ -309,9 +334,31 @@ bool is_supported(const pci::Device &device)
 	return false;
 }
 
-// "e1000 card 0: 52:54:00:12:34:56 on PCI 00:03.0, link up"
+// A card's interrupt (interrupts::attach): on the boot processor, interrupts off
+void on_interrupt(const std::uintptr_t card)
+{
+	reinterpret_cast<E1000 *>(card)->acknowledge();
+}
+
+// Its interrupt as a message (MSI), if the card has them (QEMU's e1000e,
+// not its e1000: that one is polled, netstack at every tick); whether
+bool take_interrupt(E1000 &card, const std::uint32_t index)
+{
+	interrupts::Message message{};
+	if (!interrupts::attach(on_interrupt, reinterpret_cast<std::uintptr_t>(&card), message)) {
+		return false;
+	}
+	if (!pci::enable_msi(index, message.address, message.data)) {
+		static_cast<void>(interrupts::detach(message.vector));
+		return false;
+	}
+	card.enable_interrupts();
+	return true;
+}
+
+// "e1000 card 0: 52:54:00:12:34:56 on PCI 00:03.0, link up, MSI"
 void print_found(const std::uint32_t number, const pci::Device &device, const qos::net::MacAddress &mac,
-	const bool is_link_up)
+	const bool is_link_up, const bool has_interrupt)
 {
 	constexpr char DIGITS[] = "0123456789ABCDEF";
 	char line[] = "e1000 card __: __:__:__:__:__:__ on PCI __:__._";
@@ -327,7 +374,8 @@ void print_found(const std::uint32_t number, const pci::Device &device, const qo
 	line[44] = DIGITS[device.slot & 0xF];
 	line[46] = DIGITS[device.function];
 	debug::print(std::string_view{line, sizeof(line) - 1});
-	debug::print(is_link_up ? std::string_view{", link up\n"} : std::string_view{", no link\n"});
+	debug::print(is_link_up ? std::string_view{", link up"} : std::string_view{", no link"});
+	debug::print(has_interrupt ? std::string_view{", MSI\n"} : std::string_view{", polled\n"});
 }
 
 void find_cards()
@@ -353,7 +401,8 @@ void find_cards()
 			delete found;	// what its rings took stays on the heap: rare (no memory)
 			continue;
 		}
-		print_found(cards->size(), device, found->mac_address(), found->is_link_up());
+		const bool has_interrupt = take_interrupt(*found, index);
+		print_found(cards->size(), device, found->mac_address(), found->is_link_up(), has_interrupt);
 		if (!netdev::add("e1000", cards->size(), reinterpret_cast<std::uintptr_t>(static_cast<qos::net::NetworkDevice *>(found)))) {
 			debug::print("e1000: a card not registered with netdev (its table is full): not usable\n");
 		}

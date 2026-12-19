@@ -46,6 +46,7 @@ struct Task {
 	threads::Thread *thread;	// threads::current_id's while it runs (nullptr: a program's first thread)
 	bool finished;		// its function returned (set on its own stack, read by the scheduler)
 	std::int64_t rests_until;	// rest(): not its turn before this time (clock::monotonic); 0: at once
+	std::uint32_t is_woken;		// wake() during a rest (wait_for): its turn at once (only atomically)
 	bool has_floating_point;	// floating_point saved (else it hasn't run yet: usermode::run starts it with clean ones)
 	fpu::State floating_point;
 };
@@ -155,7 +156,7 @@ std::uint32_t next_due(SharedCore &core, const std::int64_t now, std::int64_t &r
 		if (state_of(task).load(std::memory_order_acquire) != TaskState::READY) {
 			continue;
 		}
-		if (task.rests_until <= now) {
+		if (task.rests_until <= now || __atomic_load_n(&task.is_woken, __ATOMIC_ACQUIRE) != 0) {
 			return index;
 		}
 		rest_end = rest_end == 0 || task.rests_until < rest_end ? task.rests_until : rest_end;
@@ -170,6 +171,7 @@ void run_task(SharedCore &core, cpu::Cpu &self, const std::uint32_t index)
 	core.current = index;
 	core.last = index;
 	task.rests_until = 0;
+	__atomic_store_n(&task.is_woken, 0u, __ATOMIC_RELEASE);
 	gdt::set_kernel_stack(self.gdt, task.kernel.top);
 	write_cr3(task.cr3);
 	usermode::swap_return(task.return_esp);
@@ -335,6 +337,7 @@ QOS_CALL bool add(cpu::Cpu &target, const cpu::WorkFunction function, void *argu
 		task->has_floating_point = false;
 		task->finished = false;
 		task->rests_until = 0;
+		task->is_woken = 0;
 		state_of(*task).store(TaskState::READY, std::memory_order_release);
 	}
 	apic::send_ipi(target.apic_id, apic::WAKE_VECTOR);	// if it is idle in serve_shared
@@ -412,7 +415,6 @@ QOS_CALL void wait(Waiter &waiter)
 
 QOS_CALL bool wait_for(Waiter &waiter, const std::uint32_t microseconds)
 {
-	constexpr std::uint32_t STEP_MICROSECONDS = 1000;
 	auto &self = cpu::get(waiter.cpu);
 	const auto deadline = clock::monotonic() + std::int64_t{microseconds} * NANOSECONDS_PER_MICROSECOND;
 	for (;;) {
@@ -427,8 +429,9 @@ QOS_CALL bool wait_for(Waiter &waiter, const std::uint32_t microseconds)
 		if (left <= 0) {
 			return false;
 		}
-		constexpr std::int64_t STEP_NANOSECONDS = STEP_MICROSECONDS * NANOSECONDS_PER_MICROSECOND;
-		rest(left >= STEP_NANOSECONDS ? STEP_MICROSECONDS
+		// the whole time left (as far as a rest goes): wake() cuts it short
+		constexpr std::int64_t LONGEST_NANOSECONDS = std::int64_t{LONGEST_REST} * NANOSECONDS_PER_MICROSECOND;
+		rest(left >= LONGEST_NANOSECONDS ? LONGEST_REST
 			: static_cast<std::uint32_t>(left) / static_cast<std::uint32_t>(NANOSECONDS_PER_MICROSECOND) + 1);
 	}
 }
@@ -443,6 +446,8 @@ QOS_CALL void wake(Waiter &waiter)
 		waiter.woken = true;
 		if (task != NONE && state_of(core.tasks->tasks[task]).load(std::memory_order_acquire) == TaskState::BLOCKED) {
 			state_of(core.tasks->tasks[task]).store(TaskState::READY, std::memory_order_release);
+		} else if (task != NONE) {
+			__atomic_store_n(&core.tasks->tasks[task].is_woken, 1u, __ATOMIC_RELEASE);	// resting in wait_for: not until the rest's end
 		}
 	}
 	apic::send_ipi(core.apic_id, apic::WAKE_VECTOR);	// a halted core (shared or not) looks again

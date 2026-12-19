@@ -25,14 +25,23 @@ std::uint32_t milliseconds();
 // when calling it.
 void nap(std::uint32_t microseconds);
 
+// A module's function that the boot processor runs (every_tick,
+// in_background): exports take numbers, so its address goes as one
+// (the overloads below)
+using Function = void (*)(std::uintptr_t argument);
+
 // uptime::every_tick(function, argument) -> whether function(argument) now
 // runs on every timer tick of the boot processor (100 per second), for
 // good: a driver without interrupts polls its device there. function is
-// the address of a `void function(std::uintptr_t argument)` in ring 0 (a
-// module's: exports take numbers, so the address as one). It runs inside
+// a Function's address. It runs inside
 // the timer interrupt, interrupts off: short, never waiting (no nap), and
 // only taking locks with qos::SpinLock::Hold. At most 8 in all.
 [[nodiscard]] bool every_tick(std::uintptr_t function, std::uintptr_t argument);
+
+[[nodiscard]] inline bool every_tick(const Function function, const std::uintptr_t argument)
+{
+	return uptime::every_tick(reinterpret_cast<std::uintptr_t>(function), argument);
+}
 
 // uptime::in_background(function, argument) -> whether function(argument)
 // now runs on the boot processor between the system calls it carries out,
@@ -42,5 +51,10 @@ void nap(std::uint32_t microseconds);
 // lock: take locks only with try_lock, and come back at the next tick if
 // one is taken. At most 8 in all (apart from every_tick's).
 [[nodiscard]] bool in_background(std::uintptr_t function, std::uintptr_t argument);
+
+[[nodiscard]] inline bool in_background(const Function function, const std::uintptr_t argument)
+{
+	return uptime::in_background(reinterpret_cast<std::uintptr_t>(function), argument);
+}
 
 } // namespace uptime

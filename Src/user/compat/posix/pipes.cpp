@@ -336,6 +336,7 @@ constinit const descriptors::Operations READ_END_OPERATIONS{
 	.access_mode = detail::read_end_mode,
 	.readiness = detail::pipe_readiness,
 	.is_terminal = nullptr,
+	.wait_on = nullptr,
 };
 
 constinit const descriptors::Operations WRITE_END_OPERATIONS{
@@ -347,6 +348,7 @@ constinit const descriptors::Operations WRITE_END_OPERATIONS{
 	.access_mode = detail::write_end_mode,
 	.readiness = detail::pipe_readiness,
 	.is_terminal = nullptr,
+	.wait_on = nullptr,
 };
 
 std::string share(const descriptors::OpenFile file)

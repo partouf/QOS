@@ -163,9 +163,9 @@ bool unbind(Binding binding);
 // datagram the binding received,
 // copied into buffer, with info (exactly sizeof(ReceivedInfo) bytes) saying
 // how much and from where. Waits up to timeout_ms for one (0: only what is
-// there), reading the interfaces' devices meanwhile (there are no
-// interrupts yet: what arrives while nobody reads waits in the card, a few
-// dozen frames). Call the overload below.
+// there) without using its core: woken when one arrives (the boot
+// processor reads the cards, at once after a card's interrupt, else at
+// every tick). Call the overload below.
 [[nodiscard]] ReceiveResult receive_udp(Binding binding, std::span<std::byte> buffer, std::span<char> info, std::uint32_t timeout_ms);
 
 [[nodiscard]] inline ReceiveResult receive_udp(const Binding binding, const std::span<std::byte> buffer, ReceivedInfo &info,
@@ -178,9 +178,11 @@ bool unbind(Binding binding);
 // endpoints. A listener on a local endpoint takes connections (tcp_accept
 // hands out each finished handshake); tcp_connect opens one. A
 // connection's number holds its slot and a generation, so the number of a
-// closed connection never reaches the next one in its slot. Every call
-// that waits does the stack's work meanwhile (reading the devices, sending
-// what is due, the timers); with nobody calling, nothing moves. Every
+// closed connection never reaches the next one in its slot. The stack's
+// work (reading the devices, sending what is due, the timers) is done by
+// the boot processor's background work (at once after a card's interrupt,
+// else at every tick) and by every call; a call that waits is woken when
+// its connection or listener changes. Every
 // number TCP tunes is in etc/tcp.conf (tcp_settings shows them). The
 // program that opens a connection or listener owns it: when it ends, its
 // connections are reset and its listeners closed. Modules only (netsockets
@@ -322,6 +324,38 @@ bool tcp_abort(Connection connection);
 [[nodiscard]] inline bool tcp_settings(TcpSettingsInfo &info)
 {
 	return netstack::tcp_settings(std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)});
+}
+
+// Waiting for several at once (netsockets' wait: a program's poll). Each
+// WaitFor names a binding, a connection or a listener and what for; wait()
+// sets its ready to the events it has (all it asked for if the number is
+// no longer valid: the next call says why).
+enum class WaitKind : std::uint32_t {
+	BINDING = 0,
+	CONNECTION = 1,
+	LISTENER = 2,
+};
+
+constexpr std::uint32_t WAIT_READABLE = 1u << 0;	// a datagram, data or the peer's end; a connection to accept
+constexpr std::uint32_t WAIT_WRITABLE = 1u << 1;	// room to send (a binding always), or the connection's end
+
+struct WaitFor {
+	WaitKind kind;
+	std::uint32_t number;	// the Binding's, Connection's or Listener's
+	std::uint32_t events;	// WAIT_READABLE, WAIT_WRITABLE
+	std::uint32_t ready;	// set by wait()
+};
+static_assert(sizeof(WaitFor) == 16);
+
+// netstack::wait(things, timeout_ms) -> how many of things are ready (their
+// ready set), 0 if timeout_ms passed first (0: only a look). The caller
+// waits without using its core (woken when one of them changes; a shared
+// core runs the others meanwhile). Modules only. Call the overload below.
+[[nodiscard]] std::uint32_t wait(std::span<char> things, std::uint32_t timeout_ms);
+
+[[nodiscard]] inline std::uint32_t wait(const std::span<WaitFor> things, const std::uint32_t timeout_ms)
+{
+	return netstack::wait(std::span<char>{reinterpret_cast<char *>(things.data()), things.size_bytes()}, timeout_ms);
 }
 
 } // namespace netstack

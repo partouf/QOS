@@ -75,7 +75,7 @@ std::uint32_t init(const qos::module_api::Environment &)
 	mailbox = events::new_mailbox();
 	return mailbox != events::NONE
 		&& events::subscribe(mailbox, events::find_topic(keyboard::SPECIAL_TOPIC), events::ANY) != events::NONE
-		&& uptime::in_background(reinterpret_cast<std::uintptr_t>(&take_keys), 0) ? 0 : 1;
+		&& uptime::in_background(&take_keys, 0) ? 0 : 1;
 }
 
 } // namespace hotkeys::detail

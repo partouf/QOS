@@ -9,6 +9,8 @@
 // their own state, indexed by the open file; this table only hands out
 // numbers and dispatches, so a program that never makes a socket doesn't
 // link the socket code (or its module, netsockets).
+#include "qos/modules/netsockets.h"
+
 #include <stdio.h>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -39,6 +41,10 @@ struct Operations {
 	int (*access_mode)(OpenFile file);	// F_GETFL's O_RDONLY, O_WRONLY or O_RDWR (and O_APPEND)
 	short (*readiness)(OpenFile file, short events);	// poll's revents now, without waiting
 	bool (*is_terminal)(OpenFile file);	// nullptr: never one
+	// What to wait on until readiness may change (poll: readiness.h), for
+	// events: false if nothing tells (nullptr: never; poll then asks again
+	// after a rest)
+	bool (*wait_on)(OpenFile file, short events, netsockets::WaitFor &target);
 };
 
 // The lowest free descriptor, leading to a new open file of that kind; -1

@@ -3,12 +3,15 @@
 #include "threads.h"
 #include "translation.h"
 
+#include "../compat/posix/readiness.h"
 #include "../compat/posix/waiting.h"
 
 #include <algorithm>
 #include <cerrno>
 #include <ctime>
+#include <fcntl.h>
 #include <sys/select.h>
+#include <vector>
 
 namespace linux_layer::waiting::detail {
 
@@ -19,30 +22,28 @@ bool has(const Descriptors &set, const std::int32_t descriptor)
 	return (set.bits[descriptor / WORD_BITS] >> descriptor % WORD_BITS & 1) != 0;
 }
 
-// QOS's set has room for fewer descriptors: it has fewer
-fd_set *to_own(const Descriptors *set, const std::int32_t count, fd_set &own)
+std::int64_t now_ms()
 {
-	if (set == nullptr) {
-		return nullptr;
-	}
-	FD_ZERO(&own);
-	for (std::int32_t descriptor = 0; descriptor < count; ++descriptor) {
-		if (has(*set, descriptor)) {
-			FD_SET(descriptor, &own);
-		}
-	}
-	return &own;
+	timespec time{};
+	clock_gettime(CLOCK_MONOTONIC, &time);
+	return std::int64_t{time.tv_sec} * 1000 + time.tv_nsec / 1000000;
 }
 
-void from_own(const fd_set &own, const std::int32_t count, Descriptors *set)
+// poll with the lock around the system calls held for libposix's tables
+// and let go only while it waits (readiness.h): milliseconds below 0, for good
+std::int32_t poll_locked(pollfd *const descriptors, const std::uint32_t count, const std::int32_t milliseconds)
 {
-	if (set == nullptr) {
-		return;
-	}
-	for (std::int32_t descriptor = 0; descriptor < count; ++descriptor) {
-		const auto bit = 1u << descriptor % WORD_BITS;
-		auto &word = set->bits[descriptor / WORD_BITS];
-		word = FD_ISSET(descriptor, &own) ? word | bit : word & ~bit;
+	namespace readiness = qos::posix::readiness;
+	const auto start = now_ms();
+	for (;;) {
+		const auto ready = readiness::ready_now(descriptors, count);
+		const auto waited = now_ms() - start;
+		if (ready != 0 || milliseconds == 0 || (milliseconds > 0 && waited >= milliseconds)) {
+			return ready;
+		}
+		auto targets = readiness::targets_of(descriptors, count);
+		const threads::Unlocked unlocked;
+		readiness::wait_once(targets, waited, milliseconds < 0 ? -1 : milliseconds - waited);
 	}
 }
 
@@ -58,30 +59,62 @@ std::int32_t select(const std::int32_t count, Descriptors *const reads, Descript
 	if (count < 0 || count > MOST) {
 		return -EINVAL;
 	}
-	const auto used = std::min<std::int32_t>(count, FD_SETSIZE);
-	fd_set own_reads;
-	fd_set own_writes;
-	fd_set own_exceptions;
-	timeval time{};
+	constexpr std::int64_t LONGEST_MS = 0x7FFFFFFF;
+	// as poll: readable is POLLIN (or an error or the end: a read wouldn't
+	// wait either), writable POLLOUT (or an error); nothing is exceptional
+	std::vector<pollfd> asked;
+	for (std::int32_t descriptor = 0; descriptor < count; ++descriptor) {
+		const bool is_read = reads != nullptr && detail::has(*reads, descriptor);
+		const bool is_written = writes != nullptr && detail::has(*writes, descriptor);
+		const bool is_exceptional = exceptions != nullptr && detail::has(*exceptions, descriptor);
+		if (!is_read && !is_written && !is_exceptional) {
+			continue;
+		}
+		if (fcntl(descriptor, F_GETFL) < 0) {
+			return -translation::linux_error(EBADF);
+		}
+		asked.push_back({.fd = descriptor, .events = static_cast<short>((is_read ? POLLIN : 0) | (is_written ? POLLOUT : 0)),
+			.revents = 0});
+	}
+	std::int32_t milliseconds = -1;
 	if (timeout != nullptr) {
-		time.tv_sec = static_cast<time_t>(timeout->seconds);
-		time.tv_usec = static_cast<suseconds_t>((timeout->nanoseconds + 999) / 1000);
+		if (timeout->seconds < 0 || timeout->nanoseconds < 0) {
+			return -EINVAL;
+		}
+		const auto ms = std::int64_t{timeout->seconds} * 1000 + (std::int64_t{timeout->nanoseconds} + 999999) / 1000000;
+		milliseconds = static_cast<std::int32_t>(std::min(ms, LONGEST_MS));
 	}
-	const auto ready = ::select(used, detail::to_own(reads, used, own_reads), detail::to_own(writes, used, own_writes),
-		detail::to_own(exceptions, used, own_exceptions), timeout != nullptr ? &time : nullptr);
-	if (ready < 0) {
-		return -translation::linux_error(errno);
+	detail::poll_locked(asked.data(), static_cast<std::uint32_t>(asked.size()), milliseconds);
+	for (auto *set : {reads, writes, exceptions}) {
+		if (set != nullptr) {
+			*set = Descriptors{};
+		}
 	}
-	detail::from_own(own_reads, used, reads);
-	detail::from_own(own_writes, used, writes);
-	detail::from_own(own_exceptions, used, exceptions);
+	std::int32_t ready = 0;
+	for (const auto &entry : asked) {
+		const auto bit = 1u << entry.fd % detail::WORD_BITS;
+		const bool is_readable = reads != nullptr && (entry.events & POLLIN) != 0
+			&& (entry.revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL)) != 0;
+		const bool is_writable = writes != nullptr && (entry.events & POLLOUT) != 0
+			&& (entry.revents & (POLLOUT | POLLERR | POLLNVAL)) != 0;
+		if (is_readable) {
+			reads->bits[entry.fd / detail::WORD_BITS] |= bit;
+			++ready;
+		}
+		if (is_writable) {
+			writes->bits[entry.fd / detail::WORD_BITS] |= bit;
+			++ready;
+		}
+	}
 	return ready;
 }
 
 std::int32_t poll(pollfd *const descriptors, const std::uint32_t count, const std::int32_t milliseconds)
 {
-	const auto ready = ::poll(descriptors, count, milliseconds < 0 ? -1 : milliseconds);
-	return ready < 0 ? -translation::linux_error(errno) : ready;
+	if (descriptors == nullptr && count != 0) {
+		return -translation::linux_error(EFAULT);
+	}
+	return detail::poll_locked(descriptors, count, milliseconds);
 }
 
 template <typename Time>

@@ -100,4 +100,16 @@ constexpr std::uint32_t COMMAND_MEMORY = 1u << 1;
 constexpr std::uint32_t COMMAND_BUS_MASTER = 1u << 2;	// the device may read and write memory itself (DMA)
 constexpr std::uint32_t COMMAND_NO_INTERRUPTS = 1u << 10;	// no legacy (INTx) interrupts
 
+// pci::enable_msi(device, address_low, address_high, data) -> whether the
+// device-th device has message-signalled interrupts: from now on its
+// interrupt is a write of data to the address (interrupts::attach gives
+// both), its legacy (INTx) interrupt is off. The device's own interrupt
+// mask is the driver's. Modules only. Call the overload below.
+bool enable_msi(std::uint32_t device, std::uint32_t address_low, std::uint32_t address_high, std::uint32_t data);
+
+inline bool enable_msi(const std::uint32_t device, const std::uint64_t address, const std::uint32_t data)
+{
+	return pci::enable_msi(device, static_cast<std::uint32_t>(address), static_cast<std::uint32_t>(address >> 32), data);
+}
+
 } // namespace pci

@@ -13,6 +13,8 @@
 #include "qos/modules/netstack.h"
 #include "qos/modules/programs.h"
 #include "qos/modules/randomness.h"
+#include "qos/modules/uptime.h"
+#include "qos/spinlock.h"
 
 #include <x86gprintrin.h>	// __rdtsc
 
@@ -30,6 +32,19 @@ Ports *ports;
 TcpTable *tcp;
 EchoReplies *echo_replies;
 std::uint32_t programs_mailbox = events::NONE;	// programs::TOPIC: an ended program's connections go
+
+// One processor steps at a time; a step asked for meanwhile is done by the
+// one stepping, before it lets go (step())
+qos::SpinLock stepping;
+std::uint32_t is_step_wanted = 0;	// only atomically
+
+// The boot processor's background work (uptime::in_background), at least
+// at every tick: the stack moves on (frames read, TCP's timers, waiting
+// flows woken) also while nobody calls it
+void step_in_background(std::uintptr_t)
+{
+	netstack::stack::step();
+}
 
 // The secret of the initial sequence numbers (RFC 6528): from QKernel's
 // module randomness (Docs/Random.md), the time stamp counter if it has no
@@ -66,11 +81,19 @@ void start()
 		debug::print("netstack: not told when programs end: their connections stay open\n");
 	}
 	link::set_ipv4_receiver(detail::receive_ipv4);
+	if (!uptime::in_background(detail::step_in_background, 0)) {
+		debug::print("netstack: no background step: the stack moves only while a program calls it\n");
+	}
 }
 
 void step()
 {
-	polling::step(*detail::interfaces, *detail::tcp, *detail::echo_replies, detail::programs_mailbox);
+	__atomic_store_n(&detail::is_step_wanted, 1u, __ATOMIC_RELEASE);
+	while (__atomic_load_n(&detail::is_step_wanted, __ATOMIC_ACQUIRE) != 0 && detail::stepping.try_lock()) {
+		__atomic_store_n(&detail::is_step_wanted, 0u, __ATOMIC_RELEASE);
+		polling::step(*detail::interfaces, *detail::tcp, *detail::echo_replies, detail::programs_mailbox);
+		detail::stepping.unlock();
+	}
 }
 
 Interfaces &interfaces()

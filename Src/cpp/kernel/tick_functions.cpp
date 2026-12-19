@@ -18,6 +18,7 @@ struct Entries {
 
 Entries in_interrupt;
 Entries in_background;
+std::uint32_t is_background_asked = 0;	// only atomically
 qos::SpinLock adding;
 
 bool add(Entries &list, const Function function, const std::uintptr_t argument)
@@ -62,6 +63,16 @@ QOS_CALL bool add_background(const Function function, const std::uintptr_t argum
 QOS_CALL void run_background()
 {
 	detail::run(detail::in_background);
+}
+
+QOS_CALL void ask_for_background()
+{
+	__atomic_store_n(&detail::is_background_asked, 1u, __ATOMIC_RELEASE);
+}
+
+QOS_CALL bool take_background_asked()
+{
+	return __atomic_exchange_n(&detail::is_background_asked, 0u, __ATOMIC_ACQ_REL) != 0;
 }
 
 } // namespace qos::tick_functions

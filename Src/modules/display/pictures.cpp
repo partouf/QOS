@@ -254,7 +254,7 @@ namespace display::pictures {
 
 bool init()
 {
-	return uptime::in_background(reinterpret_cast<std::uintptr_t>(&detail::show_all), 0);
+	return uptime::in_background(&detail::show_all, 0);
 }
 
 void show()

@@ -100,6 +100,26 @@ std::uint32_t threads::wake_waiting(const std::uintptr_t address, const std::uin
 	return qos::threads::wake_waiting(address, count);
 }
 
+bool threads::prepare_wake()
+{
+	return qos::threads::prepare_wake();
+}
+
+std::uint32_t threads::wait_for_wake(const std::uint32_t timeout_microseconds)
+{
+	return static_cast<std::uint32_t>(qos::threads::wait_for_wake(timeout_microseconds));
+}
+
+void threads::cancel_wake()
+{
+	qos::threads::cancel_wake();
+}
+
+bool threads::wake(const std::uint32_t program, const std::uint32_t thread)
+{
+	return qos::threads::wake(program, thread);
+}
+
 namespace threads::detail {
 
 constexpr qos::module_api::Export EXPORTS[] = {
@@ -110,6 +130,10 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<threads::try_join>("try_join"),
 	qos::module_api::export_function<threads::wait_while>("wait_while"),
 	qos::module_api::export_function<threads::wake_waiting>("wake_waiting"),
+	qos::module_api::export_function<threads::prepare_wake>("prepare_wake", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<threads::wait_for_wake>("wait_for_wake", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<threads::cancel_wake>("cancel_wake", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<threads::wake>("wake", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<threads::allocate_stack>("allocate_stack"),
 	qos::module_api::export_function<threads::release_stack>("release_stack"),
 };

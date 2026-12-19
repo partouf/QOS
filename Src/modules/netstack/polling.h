@@ -7,9 +7,11 @@
 // frame to whoever it is for and only changes state; then run TCP's timers
 // if one is due; then send what TCP has to send (each connection's
 // segments, the queued resets) and the answers to pings. Connections of programs that ended are
-// reset first. Every waiting loop calls it (receiving, the TCP exports,
-// netterm through them): the stack has no threads and no network
-// interrupts, so whoever waits, polls.
+// reset first. The boot processor's background work calls it (stack.cpp:
+// at once after a card's interrupt, else at every tick), and every waiting
+// loop first (receiving, the TCP exports, netterm through them); a waiting
+// flow is then woken by whoever steps (waiters.h), or, while a card has no
+// interrupt, looks itself after a rest.
 
 #include "echo_replies.h"
 #include "interface.h"
@@ -31,5 +33,8 @@ void note_traffic();
 // come any moment, longer the longer nothing came for this loop or at all:
 // how late a frame that arrives meanwhile is seen.
 void rest(std::uint32_t start);
+
+// How long rest(start) would rest: microseconds
+std::uint32_t rest_length(std::uint32_t start);
 
 } // namespace netstack::polling

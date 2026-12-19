@@ -7,6 +7,7 @@
 #include "routing.h"
 #include "stack.h"
 #include "tcp_settings.h"
+#include "waiters.h"
 
 #include "qos/modules/netstack.h"
 #include "qos/modules/programs.h"
@@ -50,10 +51,10 @@ std::expected<ConnectionInfo, TcpError> accept(const Listener listener, const st
 		if (*accepted) {
 			return **accepted;
 		}
-		if (uptime::milliseconds() - start >= timeout_ms) {
+		const waiters::Object objects[] = {waiters::of(listener)};
+		if (!waiters::wait(objects, start, timeout_ms, [&] { return stack::tcp().can_accept(listener); })) {
 			return std::unexpected{TcpError::TIMED_OUT};
 		}
-		polling::rest(start);
 	}
 }
 
@@ -96,7 +97,12 @@ std::expected<ConnectionInfo, TcpError> connect(const ConnectSetup &setup)
 		if (status->state != tcp::State::SYN_SENT && status->state != tcp::State::SYN_RECEIVED) {
 			return *opened;
 		}
-		polling::rest(start);
+		// the handshake's own timeout (connect_timeout) ends it as CLOSED
+		const waiters::Object objects[] = {waiters::of(connection)};
+		static_cast<void>(waiters::wait(objects, start, 0xFFFFFFFF, [&] {
+			const auto now = stack::tcp().status(connection);
+			return !now || (now->state != tcp::State::SYN_SENT && now->state != tcp::State::SYN_RECEIVED);
+		}));
 	}
 }
 
@@ -114,10 +120,13 @@ std::expected<std::uint32_t, TcpError> send(const Connection connection, const s
 			stack::step();	// out it goes
 			return *taken;
 		}
-		if (uptime::milliseconds() - start >= timeout_ms) {
+		const waiters::Object objects[] = {waiters::of(connection)};
+		if (!waiters::wait(objects, start, timeout_ms, [&] {
+			const auto now = stack::tcp().status(connection);
+			return !now || now->writable > 0 || now->state == tcp::State::CLOSED;
+		})) {
 			return std::unexpected{TcpError::TIMED_OUT};
 		}
-		polling::rest(start);
 	}
 }
 
@@ -142,10 +151,13 @@ std::expected<std::uint32_t, TcpError> receive(const Connection connection, cons
 		if (status && status->has_peer_closed && status->readable == 0) {
 			return 0;	// the end
 		}
-		if (uptime::milliseconds() - start >= timeout_ms) {
+		const waiters::Object objects[] = {waiters::of(connection)};
+		if (!waiters::wait(objects, start, timeout_ms, [&] {
+			const auto now = stack::tcp().status(connection);
+			return !now || now->readable > 0 || now->has_peer_closed || now->state == tcp::State::CLOSED;
+		})) {
 			return std::unexpected{TcpError::TIMED_OUT};
 		}
-		polling::rest(start);
 	}
 }
 

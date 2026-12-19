@@ -4,6 +4,7 @@
 // and written through config.cpp. This file holds the exports.
 #include "config.h"
 #include "devices.h"
+#include "msi.h"
 
 #include "qos/memory.h"
 #include "qos/modules/pci.h"
@@ -61,6 +62,13 @@ void pci::write(const std::uint32_t bus, const std::uint32_t slot, const std::ui
 	}
 }
 
+bool pci::enable_msi(const std::uint32_t device, const std::uint32_t address_low, const std::uint32_t address_high,
+	const std::uint32_t data)
+{
+	const auto *found = devices::find(device);
+	return found != nullptr && msi::enable(found->device, std::uint64_t{address_high} << 32 | address_low, data);
+}
+
 namespace pci::detail {
 
 constexpr qos::module_api::Export EXPORTS[] = {
@@ -69,6 +77,8 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::uint32_t, std::span<char>)>(pci::bar)>("bar"),
 	qos::module_api::export_function<pci::read>("read", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<pci::write>("write", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t)>(
+		pci::enable_msi)>("enable_msi", qos::module_api::MODULES_ONLY),
 };
 
 } // namespace pci::detail

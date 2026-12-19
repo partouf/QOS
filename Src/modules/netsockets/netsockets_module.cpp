@@ -7,6 +7,7 @@
 #include "datagrams.h"
 #include "ended.h"
 #include "tcp.h"
+#include "waiting.h"
 
 #include "qos/memory.h"
 #include "qos/modules/netsockets.h"
@@ -17,6 +18,7 @@
 #include <expected>
 #include <optional>
 #include <span>
+#include <vector>
 
 namespace netsockets::detail {
 
@@ -182,6 +184,19 @@ bool netsockets::close_listener(const Listener listener)
 	return tcp::close(listener);
 }
 
+std::uint32_t netsockets::wait(const std::span<char> things, const std::uint32_t timeout_ms)
+{
+	ended::close_sockets();
+	if (things.size() % sizeof(WaitFor) != 0) {
+		return 0;
+	}
+	std::vector<WaitFor> copy(things.size() / sizeof(WaitFor));	// the caller's buffer need not be aligned
+	memcpy(copy.data(), things.data(), things.size());
+	const auto count = waiting::wait(copy, timeout_ms);
+	memcpy(things.data(), copy.data(), things.size());
+	return count;
+}
+
 namespace netsockets::detail {
 
 constexpr qos::module_api::Export EXPORTS[] = {
@@ -206,6 +221,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<netsockets::close_stream>("close_stream"),
 	qos::module_api::export_function<netsockets::abort_stream>("abort_stream"),
 	qos::module_api::export_function<netsockets::close_listener>("close_listener"),
+	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::span<char>, std::uint32_t)>(netsockets::wait)>("wait"),
 };
 
 } // namespace netsockets::detail

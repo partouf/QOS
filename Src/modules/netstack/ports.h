@@ -69,6 +69,8 @@ public:
 	// out (as much as fits); nothing if none is waiting (or it isn't a
 	// binding)
 	[[nodiscard]] std::optional<TakenDatagram> take(Binding binding, std::span<std::byte> out);
+	// Whether take() would give something now, or the binding is gone
+	[[nodiscard]] bool can_take(Binding binding) const;
 
 private:
 	struct Slot {

@@ -73,6 +73,13 @@ QOS_CALL bool try_join(std::uint32_t id, std::uint32_t &exit_value);
 QOS_CALL ::threads::WaitResult wait_while(std::uintptr_t address, std::uint32_t expected,
 	std::uint32_t timeout_microseconds);
 QOS_CALL std::uint32_t wake_waiting(std::uintptr_t address, std::uint32_t count);
+// Waits a module ends (::threads::prepare_wake, wait_for_wake, cancel_wake,
+// wake): one slot per waiting flow, named by its program's number and its
+// thread id (both never reused: a wake for a flow that ended finds nothing)
+QOS_CALL bool prepare_wake();
+QOS_CALL ::threads::WaitResult wait_for_wake(std::uint32_t timeout_microseconds);
+QOS_CALL void cancel_wake();
+QOS_CALL bool wake(std::uint32_t program_number, std::uint32_t thread);
 
 // Ask every flow of the program to end (END, or its main thread ended):
 // Program::is_ending set, so no thread starts after this; its join()s and

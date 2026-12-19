@@ -1,0 +1,16 @@
+#pragma once
+
+// Waiting for several bindings, connections and listeners at once (the
+// export wait: netsockets' wait, a program's poll), through waiters.h
+
+#include "qos/modules/netstack.h"
+
+#include <cstdint>
+#include <span>
+
+namespace netstack::readiness {
+
+// Each thing's ready set; how many have any, 0 if timeout_ms passed first
+std::uint32_t wait(std::span<WaitFor> things, std::uint32_t timeout_ms);
+
+} // namespace netstack::readiness

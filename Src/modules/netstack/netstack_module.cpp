@@ -35,6 +35,7 @@
 //     route and handed to the link
 #include "bindings.h"
 #include "connections.h"
+#include "readiness.h"
 #include "stack.h"
 
 #include "qos/memory.h"
@@ -48,6 +49,7 @@
 #include <span>
 #include <string_view>
 #include <type_traits>
+#include <vector>
 
 namespace netstack::detail {
 
@@ -217,6 +219,18 @@ bool netstack::tcp_settings(const std::span<char> out)
 	return detail::put(std::optional{connections::settings()}, out);
 }
 
+std::uint32_t netstack::wait(const std::span<char> things, const std::uint32_t timeout_ms)
+{
+	if (things.size() % sizeof(WaitFor) != 0) {
+		return 0;
+	}
+	std::vector<WaitFor> copy(things.size() / sizeof(WaitFor));	// the caller's buffer need not be aligned
+	memcpy(copy.data(), things.data(), things.size());
+	const auto count = readiness::wait(copy, timeout_ms);
+	memcpy(things.data(), copy.data(), things.size());
+	return count;
+}
+
 namespace netstack::detail {
 
 constexpr qos::module_api::Export EXPORTS[] = {
@@ -246,6 +260,8 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<netstack::tcp_close>("tcp_close", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<netstack::tcp_abort>("tcp_abort", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<static_cast<bool (*)(std::span<char>)>(netstack::tcp_settings)>("tcp_settings"),
+	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::span<char>, std::uint32_t)>(netstack::wait)>("wait",
+		qos::module_api::MODULES_ONLY),
 };
 
 } // namespace netstack::detail

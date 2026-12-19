@@ -1,6 +1,7 @@
 // Waiting for a datagram (see receiving.h)
 #include "receiving.h"
 #include "polling.h"
+#include "waiters.h"
 #include "qos/modules/uptime.h"
 
 #include <cstddef>
@@ -22,10 +23,10 @@ std::expected<TakenDatagram, ReceiveResult> wait_for_datagram(Ports &ports, void
 		if (const auto datagram = ports.take(binding, out)) {
 			return *datagram;
 		}
-		if (uptime::milliseconds() - start >= timeout_ms) {
+		const waiters::Object objects[] = {waiters::of(binding)};
+		if (!waiters::wait(objects, start, timeout_ms, [&] { return ports.can_take(binding); })) {
 			return std::unexpected(ReceiveResult::TIMED_OUT);
 		}
-		polling::rest(start);	// nothing arrived
 	}
 }
 

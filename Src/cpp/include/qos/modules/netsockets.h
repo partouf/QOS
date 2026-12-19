@@ -234,4 +234,37 @@ bool close_stream(Stream stream);
 bool abort_stream(Stream stream);
 bool close_listener(Listener listener);
 
+// Waiting for several at once (a program's poll): each WaitFor names one of
+// the caller's sockets, streams or listeners and what for; wait() sets its
+// ready to the events it has (all it asked for if it isn't the caller's
+// any more: the next call on it says why).
+enum class WaitKind : std::uint32_t {
+	SOCKET = 0,
+	STREAM = 1,
+	LISTENER = 2,
+};
+
+constexpr std::uint32_t WAIT_READABLE = 1u << 0;	// a datagram, data or the stream's end; a stream to accept
+constexpr std::uint32_t WAIT_WRITABLE = 1u << 1;	// room to write (a socket always), or the stream's end
+
+struct WaitFor {
+	WaitKind kind;
+	std::uint32_t handle;	// the Socket's, Stream's or Listener's number
+	std::uint32_t events;	// WAIT_READABLE, WAIT_WRITABLE
+	std::uint32_t ready;	// set by wait()
+};
+static_assert(sizeof(WaitFor) == 16);
+
+// netsockets::wait(things, timeout_ms) -> how many of things are ready
+// (their ready set), 0 if timeout_ms passed first (0: only a look). The
+// caller waits without using its core: it is woken when one of them
+// changes (a shared core runs the others meanwhile). Call the overload
+// below.
+[[nodiscard]] std::uint32_t wait(std::span<char> things, std::uint32_t timeout_ms);
+
+[[nodiscard]] inline std::uint32_t wait(const std::span<WaitFor> things, const std::uint32_t timeout_ms)
+{
+	return netsockets::wait(std::span<char>{reinterpret_cast<char *>(things.data()), things.size_bytes()}, timeout_ms);
+}
+
 } // namespace netsockets

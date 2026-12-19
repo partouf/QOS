@@ -1,10 +1,10 @@
 #pragma once
 
-// Waiting for a datagram on a binding: with no interrupts yet, the waiter
-// does the stack's work itself (polling::step: every interface; a binding
-// to any address takes datagrams from each), which delivers every frame
-// that arrived to whoever it is for, until its own queue has one or the
-// time is up.
+// Waiting for a datagram on a binding: the waiter does the stack's work
+// first (polling::step: every interface; a binding to any address takes
+// datagrams from each), which delivers every frame that arrived to whoever
+// it is for; then, until its own queue has one or the time is up, it waits
+// to be woken (waiters.h).
 
 #include "ports.h"
 #include "qos/modules/netstack.h"

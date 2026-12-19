@@ -274,10 +274,30 @@ the system calls `MAP_PAGES`, `PROTECT_PAGES` and `UNMAP_PAGES` (`qos/abi/syscal
 `qos/runtime/pages.h`): never writable and executable at once, only the pages a
 program mapped itself, and not once it has threads (no TLB shootdown).
 
+## Sockets (2026-12-19)
+
+`Src/user/linux/sockets.cpp`: Linux's socket calls (x86_64's own numbers;
+i386's `socketcall` and its direct calls 359-373, `sendmmsg`, `recvmmsg`) on
+libposix's sockets, whose constants and `sockaddr_in` are Linux's: IPv4,
+TCP and UDP (`PosixSockets.md`); IPv6, `AF_UNIX` and netlink sockets fail
+with `EAFNOSUPPORT` (glibc's `getaddrinfo` copes). Translated: `msghdr` and
+`mmsghdr` (Linux's `size_t` lengths; no control data), the timevals of
+`SO_RCVTIMEO`/`SO_SNDTIMEO` (i386's 32-bit ones and `_NEW` 64-bit ones),
+`SOCK_CLOEXEC`. A call that waits (connect, accept, receiving, sending, and
+`read`/`write`/`readv`/`writev` on a socket) is tried without waiting under
+the lock around the system calls, then waited for on the socket without it
+(`netsockets::wait`), so the program's other threads go on; `connect`'s
+handshake runs without the lock between libposix's `begin_connect` and
+`end_connect` (`compat/posix/sockets.h`). `poll`/`select` hold the lock only
+for looking (`compat/posix/readiness.h`), no longer for the wait. Tried:
+BusyBox `wget` (an HTTP download, checked), `nslookup` (UDP) and `nc -l`
+(accept), 32-bit in QEMU and 64-bit on the E-350. Not yet: a signal ends no
+wait (`EINTR`), `epoll`, `ioctl`'s `FIONBIO`/`FIONREAD`.
+
 ## Not there yet
 
 - Removing a directory (the module `fs` can't).
-- Sockets (`socketcall`, `socket`), `/proc/meminfo` and the like, `statfs`;
+- `/proc/meminfo` and the like, `statfs`;
   writing a mapped file back (`MAP_SHARED` with `PROT_WRITE`).
 - Signals from another program.
 

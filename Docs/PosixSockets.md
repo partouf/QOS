@@ -161,7 +161,14 @@ taken and one to an address that isn't this host's both give
 
 Each kind answers "ready now?" without waiting
 (`descriptors::Operations::readiness`); `poll` asks every descriptor and, if
-none is ready, asks again until one is or the time is up, resting 200 µs, later up to 5 ms,
+none is ready, asks again until one is or the time is up. **Since 2026-12-19**
+it waits between rounds on its sockets (`Operations::wait_on`, the
+netsockets socket, stream or listener behind one; `netsockets::wait`: woken
+when one changes, `Docs/Tcp.md`, "Waiting and interrupts"), with other
+kinds among them (a console, a pipe) at most a rest's length, and without
+sockets it rests as before (`readiness.h` splits it in two, what is ready
+and what to wait on, and the wait, for `bin/linux`'s lock). Before:
+resting 200 µs, later up to 5 ms,
 between rounds (the system call `YIELD` with a time: the core naps, or on a
 shared core the other programs run, `Docs/Cooperative.md`; it spun before,
 taking the whole core); every round's zero-timeout `netsockets` calls also do

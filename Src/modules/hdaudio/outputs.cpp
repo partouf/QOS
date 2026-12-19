@@ -184,7 +184,7 @@ bool init()
 			detail::chosen = i;
 		}
 	}
-	return detail::count == 0 || uptime::in_background(reinterpret_cast<std::uintptr_t>(&detail::look_after_all), 0);
+	return detail::count == 0 || uptime::in_background(&detail::look_after_all, 0);
 }
 
 bool describe(const std::uint32_t index, Output &output)

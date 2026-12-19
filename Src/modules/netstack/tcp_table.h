@@ -78,6 +78,9 @@ public:
 	// The oldest finished handshake, out of the listener's queue: nothing
 	// if none is waiting
 	[[nodiscard]] std::expected<std::optional<ConnectionInfo>, TcpError> accept(Listener listener);
+	// Whether accept() would give something now: a connection, or that the
+	// listener is gone (taking nothing)
+	[[nodiscard]] bool can_accept(Listener listener);
 
 	// Where a connection's segments go, found before (outside every lock)
 	struct Path {

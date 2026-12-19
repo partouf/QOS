@@ -2,6 +2,7 @@
 // runs in a module call, so with interrupts off: the slot locks are taken
 // with SpinLock::Hold all the same.
 #include "tcp_table.h"
+#include "waiters.h"
 #include "checksum.h"
 #include "ethernet.h"
 #include "link.h"
@@ -291,6 +292,7 @@ void TcpTable::after_change(const std::uint32_t index, const std::uint32_t now)
 			if (is_listening && listener.queue_count < MAX_BACKLOG) {
 				listener.queue[(listener.queue_start + listener.queue_count++) % MAX_BACKLOG] = handle_of(index);
 				slot.is_queued = true;
+				waiters::changed(waiters::of(static_cast<Listener>(detail::number_of(slot.listener, listener.generation))));
 			} else {
 				connection.abort();	// its listener is gone
 				slot.listener = NO_LISTENER;
@@ -392,6 +394,7 @@ bool TcpTable::unlisten(const Listener listener, const std::uint32_t now)
 		entry->is_used = false;
 		entry->queue_count = 0;
 	}
+	waiters::changed(waiters::of(listener));	// an accept() waiting on it gives up
 	// the finished handshakes nobody accepted are reset; the half-open ones
 	// find their listener gone when they finish
 	for (std::uint32_t i = 0; i < count; ++i) {
@@ -408,6 +411,13 @@ bool TcpTable::unlisten(const Listener listener, const std::uint32_t now)
 		});
 	}
 	return true;
+}
+
+bool TcpTable::can_accept(const Listener listener)
+{
+	const qos::SpinLock::Hold hold{lock_};
+	const auto *entry = listener_of_held(listener);
+	return entry == nullptr || entry->queue_count != 0;
 }
 
 std::expected<std::optional<ConnectionInfo>, TcpError> TcpTable::accept(const Listener listener)
@@ -586,6 +596,7 @@ bool TcpTable::close(const Connection connection, const std::uint32_t now)
 		slot.is_held = false;
 		slot.has_output = true;
 		after_change(index, now);
+		waiters::changed(waiters::of(connection));	// another flow waiting on it gives up
 		return true;
 	});
 }
@@ -600,6 +611,7 @@ bool TcpTable::abort(const Connection connection, const std::uint32_t now)
 		slot.is_held = false;
 		slot.has_output = true;
 		after_change(index, now);
+		waiters::changed(waiters::of(connection));	// another flow waiting on it gives up
 		return true;
 	});
 }
@@ -668,6 +680,7 @@ void TcpTable::receive(Interface &interface, const tcp::Segment &segment, const 
 			slot.connection.on_segment(segment, now);
 			slot.has_output = true;
 			after_change(*index, now);
+			waiters::changed(waiters::of(handle_of(*index)));
 			return;
 		}
 		if (index) {
@@ -864,11 +877,15 @@ void TcpTable::run_timers(const std::uint32_t now)
 			}
 		}
 		const auto deadline = slot.connection.deadline(now);
-		if (deadline && detail::is_due(*deadline, now)) {
+		const bool is_due = deadline && detail::is_due(*deadline, now);
+		if (is_due) {
 			slot.connection.on_time(now);
 			slot.has_output = true;
 		}
 		after_change(i, now);
+		if (is_due) {
+			waiters::changed(waiters::of(handle_of(i)));	// sent again, or given up
+		}
 	}
 }
 

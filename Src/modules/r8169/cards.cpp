@@ -8,7 +8,8 @@
 // their pre-init (§7.1 step 8), the chip is reset and started with the
 // essential registers of §7.3 (rings, RX/TX config, the RX gate). Left out:
 // ASPM and CLKREQ, the per-chip EPHY tables, EEE, jumbo frames, offloads,
-// DASH, interrupts (the stack polls) and all PHY work: the PHY is left as
+// DASH and all PHY work (its interrupt is a message, MSI, for what it
+// receives; the stack reads the ring itself): the PHY is left as
 // the firmware left it (autonegotiating), without the vendor patch some
 // chips want (§11), so on those the link may not come up.
 //
@@ -24,6 +25,7 @@
 #include "qos/modules/debug.h"
 #include "qos/modules/memory.h"
 #include "qos/modules/netdev.h"
+#include "qos/modules/interrupts.h"
 #include "qos/modules/pci.h"
 #include "qos/modules/uptime.h"
 
@@ -52,6 +54,10 @@ constexpr std::uint32_t TX_POLL = 0x38;		// 8 bits: the doorbell
 constexpr std::uint32_t INTERRUPT_MASK = 0x3C;	// 16 bits
 constexpr std::uint32_t INTERRUPT_STATUS = 0x3E;	// 16 bits, cleared by writing the bits back
 constexpr std::uint16_t RX_OVERRUN = 1u << 4 | 1u << 6;	// §4.4: no free descriptor, the FIFO full
+// What interrupts (the mask): a frame received, a receive error, the link.
+// Not the overrun bits: they stay set until the restart (recover_from_overrun
+// looks at them), and a bit that stays set lets no further message out.
+constexpr std::uint16_t RECEIVE_EVENTS = 1u << 0 | 1u << 1 | 1u << 5;
 constexpr std::uint32_t TX_CONFIG = 0x40;
 constexpr std::uint32_t RX_CONFIG = 0x44;
 constexpr std::uint32_t CONFIG_LOCK = 0x50;	// 8 bits
@@ -240,6 +246,24 @@ public:
 
 	bool is_link_up() const override { return (read8(PHY_STATUS) & PHY_LINK) != 0; }
 
+	bool is_polled() const override { return !__atomic_load_n(&has_interrupts_, __ATOMIC_ACQUIRE); }
+
+	// Its interrupt (sent as a message: pci::enable_msi) for what it receives
+	void enable_interrupts()
+	{
+		__atomic_store_n(&has_interrupts_, true, __ATOMIC_RELEASE);
+		write16(INTERRUPT_MASK, RECEIVE_EVENTS);
+	}
+
+	// In the interrupt: its events written back acknowledge them (netstack
+	// reads the frames in the boot processor's background work, right after)
+	void acknowledge() const
+	{
+		if (const auto events = static_cast<std::uint16_t>(read16(INTERRUPT_STATUS) & RECEIVE_EVENTS); events != 0) {
+			write16(INTERRUPT_STATUS, events);
+		}
+	}
+
 	bool send(const std::span<const std::byte> frame) override
 	{
 		if (frame.size() < qos::net::HEADER_SIZE || frame.size() > qos::net::MAX_FRAME) {
@@ -274,7 +298,15 @@ public:
 		const qos::SpinLock::Hold hold{receive_lock_};
 		for (;;) {
 			barrier();
-			const auto status = receive_ring_[receive_next_].options1;
+			auto status = receive_ring_[receive_next_].options1;
+			if ((status & OWNED_BY_NIC) != 0 && __atomic_load_n(&has_interrupts_, __ATOMIC_ACQUIRE)) {
+				// empty: its events acknowledged here too (one left set lets no
+				// further message out: a lost one would stop them for good),
+				// then a look again for a frame that came in between
+				acknowledge();
+				barrier();
+				status = receive_ring_[receive_next_].options1;
+			}
 			if ((status & OWNED_BY_NIC) != 0) {
 				recover_from_overrun();
 				return 0;
@@ -476,6 +508,9 @@ private:
 			write32(MISC, read32(MISC) & ~MISC_RX_GATE);	// receive again
 		}
 		write16(INTERRUPT_STATUS, 0xFFFF);
+		if (__atomic_load_n(&has_interrupts_, __ATOMIC_ACQUIRE)) {
+			write16(INTERRUPT_MASK, RECEIVE_EVENTS);	// again after a restart: the reset cleared it
+		}
 	}
 
 	// The ring (its frames follow each other) and the buffers for its
@@ -534,6 +569,7 @@ private:
 		descriptor.options1 = OWNED_BY_NIC | (index == RECEIVE_DESCRIPTORS - 1 ? END_OF_RING : 0) | BUFFER_SIZE;
 	}
 
+	bool has_interrupts_ = false;	// only atomically
 	std::uintptr_t registers_;
 	const Chip &chip_;
 	qos::net::MacAddress mac_{};
@@ -616,9 +652,31 @@ void print_found(const std::uint32_t number, const pci::Device &device, const st
 	append_hex(line, device.function, 1);
 	if (card != nullptr) {
 		line += card->is_link_up() ? ", link up" : ", no link";
+		line += card->is_polled() ? ", polled" : ", MSI";
 	}
 	line += '\n';
 	debug::print(line);
+}
+
+// A card's interrupt (interrupts::attach): on the boot processor, interrupts off
+void on_interrupt(const std::uintptr_t card)
+{
+	reinterpret_cast<const Card *>(card)->acknowledge();
+}
+
+// Its interrupt as a message (MSI), if the card has them; whether
+bool take_interrupt(Card &card, const std::uint32_t index)
+{
+	interrupts::Message message{};
+	if (!interrupts::attach(on_interrupt, reinterpret_cast<std::uintptr_t>(&card), message)) {
+		return false;
+	}
+	if (!pci::enable_msi(index, message.address, message.data)) {
+		static_cast<void>(interrupts::detach(message.vector));
+		return false;
+	}
+	card.enable_interrupts();
+	return true;
 }
 
 void find_cards()
@@ -657,6 +715,9 @@ void find_cards()
 			debug::print("r8169: the chip didn't start\n");
 			delete card;	// what its rings took stays on the heap
 			continue;
+		}
+		if (!take_interrupt(*card, index)) {
+			debug::print("r8169: no MSI: the card is polled\n");
 		}
 		print_found(cards->size(), device, xid, card);
 		if (!netdev::add("r8169", cards->size(), reinterpret_cast<std::uintptr_t>(static_cast<qos::net::NetworkDevice *>(card)))) {

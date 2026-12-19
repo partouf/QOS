@@ -1,5 +1,6 @@
 // QKernel main, called by qkernel.asm with the BootInfo from stage 2
 #include "qos/qos.h"
+#include "qos/kernel/device_interrupts.h"
 #include "qos/kernel/forwarded_calls.h"
 #include "qos/kernel/acpi.h"
 #include "qos/kernel/apic.h"
@@ -498,6 +499,9 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	}
 	if (!qos::threads::register_exports()) {
 		vga_println("threads: exports not registered"sv);
+	}
+	if (!qos::device_interrupts::register_exports()) {
+		vga_println("interrupts: exports not registered"sv);
 	}
 	install_modules();
 	qos::screen::attach_terminals();	// the module channels' terminals take the screen

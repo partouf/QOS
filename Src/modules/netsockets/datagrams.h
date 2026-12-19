@@ -5,10 +5,12 @@
 // (programs::current(); programs::NONE for a module): only it can use or
 // close it. Their table is sockets.h.
 #include "qos/modules/netsockets.h"
+#include "qos/modules/netstack.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <span>
 
 namespace netsockets::datagrams {
@@ -23,6 +25,8 @@ SendResult send(Socket socket, std::span<const std::byte> message);
 SendResult send_to(Socket socket, const Destination &destination, std::span<const std::byte> message);
 std::expected<Received, ReceiveError> receive(Socket socket, std::span<std::byte> buffer, std::uint32_t timeout_ms);
 bool close(Socket socket);
+// netstack's binding behind the caller's socket; nothing if it isn't one
+std::optional<netstack::Binding> binding_of(Socket socket);
 
 // Every socket of program closed (it ended)
 void close_all(std::uint32_t program);

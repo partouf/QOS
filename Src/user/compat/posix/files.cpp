@@ -283,6 +283,7 @@ constinit const descriptors::Operations STANDARD_OPERATIONS{
 	.access_mode = detail::standard_access_mode,
 	.readiness = detail::standard_readiness,
 	.is_terminal = detail::is_terminal,
+	.wait_on = nullptr,
 };
 
 constinit const descriptors::Operations FILE_OPERATIONS{
@@ -294,6 +295,7 @@ constinit const descriptors::Operations FILE_OPERATIONS{
 	.access_mode = detail::file_access_mode,
 	.readiness = detail::file_readiness,
 	.is_terminal = nullptr,
+	.wait_on = nullptr,
 };
 
 Place place_of(const descriptors::OpenFile number)

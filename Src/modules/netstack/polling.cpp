@@ -6,6 +6,7 @@
 #include "qos/modules/uptime.h"
 
 #include <cstdint>
+#include <iterator>
 
 namespace netstack::polling {
 
@@ -52,7 +53,7 @@ void note_traffic()
 	__atomic_store_n(&detail::last_traffic, uptime::milliseconds(), __ATOMIC_RELEASE);
 }
 
-void rest(const std::uint32_t start)
+std::uint32_t rest_length(const std::uint32_t start)
 {
 	const auto last_traffic = __atomic_load_n(&detail::last_traffic, __ATOMIC_ACQUIRE);	// before the time: never later
 	const auto now = uptime::milliseconds();
@@ -61,10 +62,15 @@ void rest(const std::uint32_t start)
 	const auto quiet_for = waited > since_traffic ? waited : since_traffic;
 	for (const auto &rest : detail::RESTS) {
 		if (quiet_for >= rest.quiet_for) {
-			uptime::nap(rest.microseconds);
-			return;
+			return rest.microseconds;
 		}
 	}
+	return detail::RESTS[std::size(detail::RESTS) - 1].microseconds;
+}
+
+void rest(const std::uint32_t start)
+{
+	uptime::nap(rest_length(start));
 }
 
 } // namespace netstack::polling

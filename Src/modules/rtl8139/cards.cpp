@@ -139,6 +139,8 @@ public:
 
 	qos::net::MacAddress mac_address() const override { return mac_; }
 
+	bool is_polled() const override { return true; }	// no interrupts here
+
 	bool is_link_up() const override { return (read8(MEDIA_STATUS) & MEDIA_LINK_FAIL) == 0; }
 
 	bool send(const std::span<const std::byte> frame) override
