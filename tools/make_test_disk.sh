@@ -15,8 +15,8 @@
 # ./build.sh NAME of a test program runs it again when Output/test.img is
 # there. Needs a full build first; mkfs.fat and mtools as make_data_disk.sh.
 # QOS_64=1: Output/test64.img, from the 64-bit image (Output/qos64.img) and
-# its test programs and ports (Output/x86_64), without the Linux programs
-# (Docs/LongMode.md).
+# its test programs and ports (Output/x86_64), the Linux test programs
+# built for x86_64 (Docs/LongMode.md).
 set -e
 cd "$(dirname "$0")/.."
 . tools/build_lib.sh
@@ -66,12 +66,26 @@ for recipe in ports/*.sh; do
 		fi
 	done
 done
-if [ "$QOS_64" = 1 ]; then	# bin/linux and its Linux programs are the 32-bit image's
+# Linux programs for bin/linux (Src/user/linux/tests), built for this
+# machine: of the image's width (bin/linux runs only those)
+if [ "$QOS_64" = 1 ]; then
+	"${CXX%g++}gcc" -O1 -static -no-pie -nostdlib -ffreestanding -fno-stack-protector -fcf-protection=none -mno-red-zone \
+		-o Output/x86_64/linux_syscall Src/user/linux/tests/syscall.c
+	mcopy -o -i "$TEST_DISK@@$DATA" Output/x86_64/linux_syscall ::/test/linux_syscall
+	for linux_test in glibc exec; do	# with glibc
+		"${CXX%g++}gcc" -O1 -static -w -o "Output/x86_64/linux_$linux_test" "Src/user/linux/tests/$linux_test.c"
+		mcopy -o -i "$TEST_DISK@@$DATA" "Output/x86_64/linux_$linux_test" "::/test/linux_$linux_test"
+	done
+	"${CXX%g++}gcc" -O1 -static -w -o Output/x86_64/linux_duptest Src/user/duptest/duptest.c
+	mcopy -o -i "$TEST_DISK@@$DATA" Output/x86_64/linux_duptest ::/test/linux_dup
+	"${CXX%g++}gcc" -O1 -static -w -o Output/x86_64/linux_forktest Src/user/forktest/forktest.c
+	mcopy -o -i "$TEST_DISK@@$DATA" Output/x86_64/linux_forktest ::/test/linux_fork
+	"${CXX%g++}gcc" -O2 -static -w -o Output/x86_64/linux_fbtest Src/user/fbtest/fbtest.c
+	mcopy -o -i "$TEST_DISK@@$DATA" Output/x86_64/linux_fbtest ::/test/linux_fb
 	python3 -I tools/fat_mark_executable.py "$TEST_DISK@@$DATA" test bin
 	echo "make_test_disk: $TEST_DISK: QOS from $IMAGE, the test programs in data/test"
 	exit 0
 fi
-# Linux programs for bin/linux (Src/user/linux/tests), built for this machine
 for linux_test in sysinfo int80; do
 	"${CXX%g++}gcc" -m32 -O1 -static -no-pie -nostdlib -ffreestanding -fno-stack-protector -fcf-protection=none \
 		-o "Output/linux_$linux_test" "Src/user/linux/tests/$linux_test.c"

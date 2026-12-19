@@ -74,6 +74,29 @@ std::int32_t select(const std::int32_t count, Descriptors *const reads, Descript
 	return ready;
 }
 
+std::int32_t poll(pollfd *const descriptors, const std::uint32_t count, const std::int32_t milliseconds)
+{
+	const auto ready = ::poll(descriptors, count, milliseconds < 0 ? -1 : milliseconds);
+	return ready < 0 ? -translation::linux_error(errno) : ready;
+}
+
+template <typename Time>
+std::int32_t poll(pollfd *const descriptors, const std::uint32_t count, const Time *const timeout)
+{
+	constexpr std::int64_t MOST = 0x7FFFFFFF;	// milliseconds poll takes
+	if (timeout == nullptr) {
+		return waiting::poll(descriptors, count, -1);
+	}
+	if (timeout->seconds < 0 || timeout->nanoseconds < 0) {
+		return -EINVAL;
+	}
+	const auto milliseconds = std::int64_t{timeout->seconds} * 1000 + (std::int64_t{timeout->nanoseconds} + 999999) / 1000000;
+	return waiting::poll(descriptors, count, static_cast<std::int32_t>(std::min(milliseconds, MOST)));
+}
+
+template std::int32_t poll(pollfd *, std::uint32_t, const process::Time32 *);
+template std::int32_t poll(pollfd *, std::uint32_t, const process::Time64 *);
+
 template std::int32_t select(std::int32_t, Descriptors *, Descriptors *, Descriptors *, const process::Time32 *);
 template std::int32_t select(std::int32_t, Descriptors *, Descriptors *, Descriptors *, const process::Time64 *);
 

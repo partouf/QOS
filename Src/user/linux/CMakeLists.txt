@@ -3,3 +3,8 @@ add_executable(linux linux.cpp execution.cpp children.cpp elf_file.cpp initial_s
 target_link_libraries(linux PRIVATE display hdaudio programs)
 # a POSIX program: errno allowed (Src/user/CMakeLists.txt)
 set_property(TARGET linux PROPERTY QOS_POSIX ON)
+# In the 64-bit image the Linux program is at 0x400000, where QOS's start:
+# this one above it, below the heap (Docs/LinuxPrograms.md)
+if(QOS_ARCH STREQUAL "x86_64")
+	target_link_options(linux PRIVATE "-Wl,-Ttext-segment=0x8000000")
+endif()

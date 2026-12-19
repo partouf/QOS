@@ -65,7 +65,12 @@
 //                now on an INT 0x80 of the program with a number below
 //                FIRST goes there, as if the program had called it: all
 //                registers as they were, the address behind the INT 0x80 on
-//                the stack (bin/linux, Docs/LinuxPrograms.md)
+//                the stack (bin/linux, Docs/LinuxPrograms.md). In the
+//                64-bit image the same for a SYSCALL instruction (how
+//                x86_64 Linux programs make their calls; QKernel's entry for
+//                it builds an INT 0x80's frame, Src/include/syscall.inc):
+//                the address behind it at [RSP], the program's RSP at
+//                [RSP + 8], below its red zone (128 bytes).
 //   SET_THREAD_BASE EBX = address -> EAX = a selector: once the calling
 //                thread has loaded it into GS, gs:[n] is address + n, for
 //                this thread only. 0 at the start of each thread, unless
@@ -159,9 +164,10 @@ namespace qos::syscall {
 
 constexpr std::uint8_t VECTOR = 0x80;
 
-// QOS's numbers start here. Below lie Linux's (i386: 0 to some 470, growing),
-// kept free so that the number says whose call an INT 0x80 is: they go to
-// the program's LINUX_ENTRY; without one they are unknown numbers.
+// QOS's numbers start here. Below lie Linux's (i386 and x86_64: 0 to some
+// 470, growing), kept free so that the number says whose call an INT 0x80
+// (or a SYSCALL) is: they go to the program's LINUX_ENTRY; without one they
+// are unknown numbers.
 constexpr std::uint32_t FIRST = 0x10000;
 
 // The version of the system calls, which every program carries in its note

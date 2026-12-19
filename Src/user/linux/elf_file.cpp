@@ -12,7 +12,15 @@ namespace linux_layer::elf_file::detail {
 using namespace std::literals;
 
 constexpr std::uint16_t TYPE_EXEC = 2;
-constexpr std::uint16_t MACHINE_386 = 3;
+#if defined(__x86_64__)
+constexpr std::uint16_t MACHINE = 62;	// EM_X86_64
+constexpr char CLASS = 2;	// ELFCLASS64
+constexpr std::string_view NOT_FOR_THIS = "not a 64-bit x86 program";
+#else
+constexpr std::uint16_t MACHINE = 3;	// EM_386
+constexpr char CLASS = 1;	// ELFCLASS32
+constexpr std::string_view NOT_FOR_THIS = "not a 32-bit x86 program";
+#endif
 constexpr std::uint32_t PT_LOAD = 1;
 constexpr std::uint32_t PT_INTERP = 3;
 constexpr std::uint32_t PT_NOTE = 4;
@@ -25,9 +33,9 @@ struct Header {
 	std::uint16_t type;
 	std::uint16_t machine;
 	std::uint32_t version;
-	std::uint32_t entry;
-	std::uint32_t program_headers;	// file offset
-	std::uint32_t section_headers;
+	std::uintptr_t entry;
+	std::uintptr_t program_headers;	// file offset
+	std::uintptr_t section_headers;
 	std::uint32_t flags;
 	std::uint16_t header_size;
 	std::uint16_t program_header_size;
@@ -36,9 +44,9 @@ struct Header {
 	std::uint16_t section_header_count;
 	std::uint16_t section_names;
 };
-static_assert(sizeof(Header) == 52);
+static_assert(sizeof(Header) == (sizeof(std::uintptr_t) == 8 ? 64 : 52));
 
-bool read_at(std::FILE *file, const std::uint32_t offset, void *into, const std::uint32_t size)
+bool read_at(std::FILE *file, const std::uintptr_t offset, void *into, const std::uintptr_t size)
 {
 	return std::fseek(file, static_cast<long>(offset), SEEK_SET) == 0 && std::fread(into, 1, size, file) == size;
 }
@@ -48,7 +56,7 @@ constexpr std::uintptr_t page_of(const std::uintptr_t address) { return address 
 std::uint32_t pages_of(const ProgramHeader &segment)
 {
 	const auto end = segment.address + segment.memory_size;
-	return (end - page_of(segment.address) + qos::runtime::PAGE_SIZE - 1) / qos::runtime::PAGE_SIZE;
+	return static_cast<std::uint32_t>((end - page_of(segment.address) + qos::runtime::PAGE_SIZE - 1) / qos::runtime::PAGE_SIZE);
 }
 
 // The pages mapped for the Linux program, by number
@@ -113,7 +121,7 @@ qos::syscall::Protection protection_of(const ProgramHeader &segment)
 		: (segment.flags & PF_W) != 0 ? qos::syscall::Protection::WRITABLE : qos::syscall::Protection::READ_ONLY;
 }
 
-bool holds(const ProgramHeader &segment, const std::uint32_t offset, const std::uint32_t size)
+bool holds(const ProgramHeader &segment, const std::uintptr_t offset, const std::uintptr_t size)
 {
 	return offset >= segment.offset && offset - segment.offset + size <= segment.file_size;
 }
@@ -131,15 +139,16 @@ std::expected<Program, std::string_view> open(const char *path)
 	}
 	detail::Header header;
 	if (!detail::read_at(program.file.get(), 0, &header, sizeof(header))
-		|| std::memcmp(header.ident, "\x7f" "ELF\1\1", 6) != 0 || header.machine != detail::MACHINE_386
+		|| std::memcmp(header.ident, "\x7f" "ELF", 4) != 0 || header.ident[4] != detail::CLASS || header.ident[5] != 1
+		|| header.machine != detail::MACHINE
 		|| header.program_header_size != sizeof(ProgramHeader) || header.program_header_count > detail::MAX_PROGRAM_HEADERS) {
-		return std::unexpected{"not a 32-bit x86 program"sv};
+		return std::unexpected{detail::NOT_FOR_THIS};
 	}
 	program.entry = header.entry;
 	program.headers_offset = header.program_headers;
 	program.headers.resize(header.program_header_count);
 	if (!detail::read_at(program.file.get(), header.program_headers, program.headers.data(),
-		    static_cast<std::uint32_t>(program.headers.size() * sizeof(ProgramHeader)))) {
+		    program.headers.size() * sizeof(ProgramHeader))) {
 		return std::unexpected{"can't be read"sv};
 	}
 	for (const auto &segment : program.headers) {

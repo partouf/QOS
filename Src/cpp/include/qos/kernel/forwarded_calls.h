@@ -35,6 +35,14 @@ QOS_CALL std::uintptr_t carry_out(std::uintptr_t number, std::uintptr_t first, s
 // hands the copy over itself (call())
 QOS_CALL bool stays_on_caller(std::uint32_t number);
 
+#if defined(__x86_64__)
+// This core's SYSCALL instruction (EFER.SCE, STAR, LSTAR, FMASK and
+// KERNEL_GS_BASE = tss, its TSS: Src/include/syscall.inc): Linux
+// programs' system calls, which go on as an INT 0x80 does. Each core, once
+// it has its GDT.
+QOS_CALL void prepare_core(std::uintptr_t tss);
+#endif
+
 } // namespace qos::syscall
 
 namespace qos::forwarded_calls {

@@ -363,6 +363,9 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 
 	qos::gdt::prepare(qos::cpu::get(0).gdt, 0);
 	qos::gdt::load(qos::cpu::get(0).gdt);
+#if defined(__x86_64__)
+	qos::syscall::prepare_core(reinterpret_cast<std::uintptr_t>(&qos::cpu::get(0).gdt.tss));
+#endif
 	qos::idt::init();
 	qos::fpu::init();
 	qos::pic::init();	// IRQs to 0x20-0x2F, all masked (Docs/APIC.md, milestone 2)

@@ -19,9 +19,14 @@ constexpr std::uint32_t SIGNALS = 64;
 constexpr std::uint32_t DEFAULT = 0;	// SIG_DFL
 constexpr std::uint32_t IGNORE = 1;	// SIG_IGN
 SignalAction actions[SIGNALS];	// [signal - 1]
+#if defined(__x86_64__)
+using Handler = void(int signal, void *information, void *context);
+#else
 using Handler = void [[gnu::cdecl, gnu::regparm(0)]] (int signal, void *information, void *context);
+#endif
 
-constexpr std::uint32_t NO_LIMIT = 0xFFFFFFFF;	// Linux's RLIM_INFINITY
+constexpr std::uintptr_t NO_LIMIT = ~std::uintptr_t{0};	// Linux's RLIM_INFINITY
+constexpr std::uint64_t NO_LIMIT_64 = ~std::uint64_t{0};
 
 template <typename Time>
 std::int32_t clock_time(const std::uint32_t linux_clock, Time &into)
@@ -61,9 +66,14 @@ std::int32_t sleep(const std::uint32_t linux_clock, const std::uint32_t flags, c
 	return translation::result_of(nanosleep(&time, nullptr));
 }
 
-std::uint32_t limit_of(const rlim_t limit)
+std::uintptr_t limit_of(const rlim_t limit)
 {
-	return limit >= NO_LIMIT || limit == RLIM_INFINITY ? NO_LIMIT : static_cast<std::uint32_t>(limit);
+	return limit >= NO_LIMIT || limit == RLIM_INFINITY ? NO_LIMIT : static_cast<std::uintptr_t>(limit);
+}
+
+std::uint64_t limit_64_of(const rlim_t limit)
+{
+	return limit == RLIM_INFINITY ? NO_LIMIT_64 : static_cast<std::uint64_t>(limit);
 }
 
 // Linux's number for a resource; -1 for one QOS hasn't
@@ -89,7 +99,7 @@ std::int32_t sleep(const std::uint32_t clock, const std::uint32_t flags, const T
 	return detail::sleep(clock, flags, wanted);
 }
 
-std::int32_t time_of_day(Time32 *into)
+std::int32_t time_of_day(Time *into)
 {
 	constexpr std::uint32_t REALTIME = 0;
 	if (into == nullptr) {
@@ -100,16 +110,25 @@ std::int32_t time_of_day(Time32 *into)
 	return result;
 }
 
+std::intptr_t seconds(std::intptr_t *const into)
+{
+	const auto now = static_cast<std::intptr_t>(std::time(nullptr));
+	if (into != nullptr) {
+		*into = now;
+	}
+	return now;
+}
+
 std::int32_t usage(const std::int32_t whose, Usage *const into)
 {
 	struct rusage own;
 	if (getrusage(whose, &own) != 0) {
 		return -translation::linux_error(errno);
 	}
-	static_assert(sizeof(Usage) == 72);
+	static_assert(sizeof(Usage) == 18 * sizeof(std::intptr_t));
 	*into = Usage{};
-	into->seconds = static_cast<std::int32_t>(own.ru_utime.tv_sec);
-	into->microseconds = static_cast<std::int32_t>(own.ru_utime.tv_usec);
+	into->seconds = static_cast<std::intptr_t>(own.ru_utime.tv_sec);
+	into->microseconds = static_cast<std::intptr_t>(own.ru_utime.tv_usec);
 	return 0;
 }
 
@@ -167,7 +186,8 @@ std::int32_t system_name(SystemName &into)
 	}
 	// Linux's name and a version of it: programs look whether theirs is new
 	// enough. That it is QOS stands in the version.
-	into = SystemName{.system = "Linux", .node = {}, .release = "6.1.0-qos", .version = {}, .machine = "i686", .domain = "(none)"};
+	into = SystemName{.system = "Linux", .node = {}, .release = "6.1.0-qos", .version = {}, .machine = {}, .domain = "(none)"};
+	std::snprintf(into.machine, sizeof(into.machine), "%s", own.machine);	// QOS's: the program's width
 	std::snprintf(into.node, sizeof(into.node), "%s", own.nodename);
 	std::snprintf(into.version, sizeof(into.version), "bin/linux on %s %s", own.sysname, own.release);
 	return 0;
@@ -199,6 +219,25 @@ std::int32_t limit(const std::uint32_t resource, Limit &into)
 		return -EINVAL;
 	}
 	into = Limit{detail::limit_of(limit.rlim_cur), detail::limit_of(limit.rlim_max)};
+	return 0;
+}
+
+std::int32_t limit(const std::int32_t program, const std::uint32_t resource, const Limit64 *const wanted, Limit64 *const into)
+{
+	const int own = detail::resource_of(resource);
+	rlimit limit;
+	if ((program != 0 && program != getpid()) || own == -1) {
+		return program != 0 && program != getpid() ? -translation::linux_error(ESRCH) : -EINVAL;
+	}
+	if (wanted != nullptr) {
+		return -EPERM;
+	}
+	if (into != nullptr) {
+		if (getrlimit(own, &limit) != 0) {
+			return -EINVAL;
+		}
+		*into = Limit64{detail::limit_64_of(limit.rlim_cur), detail::limit_64_of(limit.rlim_max)};
+	}
 	return 0;
 }
 

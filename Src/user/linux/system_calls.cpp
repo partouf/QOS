@@ -23,6 +23,50 @@
 #include <sys/uio.h>
 #include <unistd.h>
 
+#if defined(__x86_64__)
+// A system call keeps the program's x87 and SSE registers, which this
+// program's code (built for x86_64) uses: kept with FXSAVE64. Registers
+// lies at RBP + 8, the address to go back to and the program's RSP behind
+// it (QKernel put them there).
+asm(R"(
+	.globl linux_system_call_entry
+	.type linux_system_call_entry, @function
+linux_system_call_entry:
+	pushfq
+	push r9
+	push r8
+	push r10
+	push rdx
+	push rsi
+	push rdi
+	push rax
+	push rbp
+	mov rbp, rsp
+	sub rsp, 512
+	and rsp, -16
+	fxsave64 [rsp]
+	lea rdi, [rbp + 8]
+	cld
+	call linux_system_call
+	fxrstor64 [rsp]
+	mov rsp, rbp
+	pop rbp
+	mov [rsp], rax
+	pop rax
+	pop rdi
+	pop rsi
+	pop rdx
+	pop r10
+	pop r8
+	pop r9
+	popfq
+	pushfq
+	pop r11
+	mov rcx, [rsp]
+	mov rsp, [rsp + 8]
+	jmp rcx
+)");
+#else
 // No x87 or SSE instruction may run in here: a system call keeps the
 // program's floating point registers (this program is built for an i686)
 asm(R"(
@@ -55,9 +99,111 @@ linux_system_call_entry:
 	popfd
 	ret
 )");
+#endif
 
 namespace linux_layer::system_calls::detail {
 
+#if defined(__x86_64__)
+// Linux's numbers (x86_64: arch/x86/entry/syscalls/syscall_64.tbl)
+enum Number : std::uint32_t {
+	READ = 0,
+	WRITE = 1,
+	OPEN = 2,
+	CLOSE = 3,
+	STAT = 4,
+	FSTAT = 5,
+	LSTAT = 6,
+	POLL = 7,
+	LSEEK = 8,
+	MMAP = 9,
+	MPROTECT = 10,
+	MUNMAP = 11,
+	BRK = 12,
+	RT_SIGACTION = 13,
+	RT_SIGPROCMASK = 14,
+	IOCTL = 16,
+	READV = 19,
+	WRITEV = 20,
+	ACCESS = 21,
+	PIPE = 22,
+	DUP = 32,
+	DUP2 = 33,
+	NANOSLEEP = 35,
+	GETPID = 39,
+	SENDFILE = 40,
+	CLONE = 56,
+	FORK = 57,
+	VFORK = 58,
+	EXECVE = 59,
+	EXIT = 60,
+	WAIT4 = 61,
+	KILL = 62,
+	UNAME = 63,
+	FCNTL = 72,
+	FSYNC = 74,
+	TRUNCATE = 76,
+	FTRUNCATE = 77,
+	GETCWD = 79,
+	CHDIR = 80,
+	FCHDIR = 81,
+	RENAME = 82,
+	MKDIR = 83,
+	RMDIR = 84,
+	UNLINK = 87,
+	READLINK = 89,
+	CHMOD = 90,
+	FCHMOD = 91,
+	CHOWN = 92,
+	FCHOWN = 93,
+	LCHOWN = 94,
+	UMASK = 95,
+	GETTIMEOFDAY = 96,
+	GETRLIMIT = 97,
+	GETRUSAGE = 98,
+	GETUID = 102,
+	TIME = 201,
+	GETGID = 104,
+	GETEUID = 107,
+	GETEGID = 108,
+	SETPGID = 109,
+	GETPPID = 110,
+	GETPGRP = 111,
+	GETGROUPS = 115,
+	RT_SIGSUSPEND = 130,
+	PRCTL = 157,
+	ARCH_PRCTL = 158,
+	GETTID = 186,
+	TKILL = 200,
+	GETDENTS64 = 217,
+	SET_TID_ADDRESS = 218,
+	CLOCK_GETTIME = 228,
+	CLOCK_NANOSLEEP = 230,
+	EXIT_GROUP = 231,
+	TGKILL = 234,
+	OPENAT = 257,
+	MKDIRAT = 258,
+	FCHOWNAT = 260,
+	NEWFSTATAT = 262,
+	UNLINKAT = 263,
+	RENAMEAT = 264,
+	READLINKAT = 267,
+	FCHMODAT = 268,
+	FACCESSAT = 269,
+	PSELECT6 = 270,
+	PPOLL = 271,
+	SET_ROBUST_LIST = 273,
+	UTIMENSAT = 280,
+	DUP3 = 292,
+	PIPE2 = 293,
+	PRLIMIT64 = 302,
+	RENAMEAT2 = 316,
+	GETRANDOM = 318,
+	STATX = 332,
+	RSEQ = 334,
+	CLONE3 = 435,
+	NUMBERS = 512,	// none from here on
+};
+#else
 // Linux's numbers (i386: arch/x86/entry/syscalls/syscall_32.tbl)
 enum Number : std::uint32_t {
 	EXIT = 1,
@@ -104,6 +250,8 @@ enum Number : std::uint32_t {
 	READV = 145,
 	WRITEV = 146,
 	NANOSLEEP = 162,
+	POLL = 168,
+	TIME = 13,
 	PRCTL = 172,
 	RT_SIGACTION = 174,
 	RT_SIGPROCMASK = 175,
@@ -133,6 +281,7 @@ enum Number : std::uint32_t {
 	CLOCK_GETTIME = 265,
 	CLOCK_NANOSLEEP = 267,
 	TGKILL = 270,
+	PRLIMIT64 = 340,
 	OPENAT = 295,
 	MKDIRAT = 296,
 	FCHOWNAT = 298,
@@ -154,12 +303,16 @@ enum Number : std::uint32_t {
 	CLOCK_NANOSLEEP64 = 407,
 	UTIMENSAT64 = 412,
 	PSELECT6_TIME64 = 413,
+	PPOLL_TIME64 = 414,
 	CLONE3 = 435,
 	NUMBERS = 512,	// none from here on
 };
+#endif
 
 constexpr std::uint32_t WORKING_DIRECTORY = 0xFFFFFF9C;	// AT_FDCWD, for the calls without a directory
 constexpr std::uint32_t REMOVE_DIRECTORY = 0x200;	// AT_REMOVEDIR
+constexpr std::uint32_t NOT_FOLLOWING = 0x100;	// AT_SYMLINK_NOFOLLOW
+constexpr std::uint32_t EMPTY_PATH = 0x1000;	// AT_EMPTY_PATH
 
 std::int32_t not_there(const std::uint32_t number)
 {
@@ -182,7 +335,7 @@ std::int32_t change_owner(const std::uint32_t user, const std::uint32_t group)
 
 // An argument that is an address, as what it leads to
 template <typename T>
-T *to(const std::uint32_t argument)
+T *to(const std::uintptr_t argument)
 {
 	return reinterpret_cast<T *>(argument);
 }
@@ -192,13 +345,17 @@ using waiting::Descriptors;
 // Whether the program rests in this call: what it drew is complete
 bool rests(const std::uint32_t number)
 {
+#if defined(__x86_64__)
+	return number == NANOSLEEP || number == CLOCK_NANOSLEEP || number == PSELECT6 || number == POLL || number == PPOLL;
+#else
 	return number == NANOSLEEP || number == CLOCK_NANOSLEEP || number == CLOCK_NANOSLEEP64
-		|| number == PSELECT6 || number == PSELECT6_TIME64;
+		|| number == PSELECT6 || number == PSELECT6_TIME64 || number == POLL || number == PPOLL_TIME64;
+#endif
 }
 
 // The system call, carried out with this layer's own GS (a function of its
 // own: nothing of it may run before enter_own)
-[[gnu::noinline]] std::int32_t carry_out(const Registers &registers)
+[[gnu::noinline]] std::intptr_t carry_out(const Registers &registers)
 {
 	namespace calls = linux_layer::system_calls::detail;
 	namespace children = linux_layer::children;
@@ -208,7 +365,7 @@ bool rests(const std::uint32_t number)
 	using calls::to;
 	using linux_layer::translation::result_of;
 	// Linux's names for the arguments: the first in EBX, then ECX, EDX, ESI,
-	// EDI and EBP
+	// EDI and EBP; in a 64-bit program RDI, RSI, RDX, R10, R8 and R9
 	const auto [number, a, b, c, d, e, f, flags] = registers;
 	linux_layer::framebuffer::look(calls::rests(number));
 	switch (number) {
@@ -226,8 +383,12 @@ bool rests(const std::uint32_t number)
 	case calls::OPEN: return files::open_at(calls::WORKING_DIRECTORY, to<const char>(a), b, c);
 	case calls::OPENAT: return files::open_at(a, to<const char>(b), c, d);
 	case calls::CLOSE: return files::close_one(a);
+#if defined(__x86_64__)
+	case calls::LSEEK: return files::seek(a, static_cast<std::int64_t>(b), c);
+#else
 	case calls::LSEEK: return files::seek(a, static_cast<std::int32_t>(b), c);
 	case calls::LLSEEK: return files::seek_far(a, b, c, to<std::int64_t>(d), e);
+#endif
 	case calls::ACCESS: return files::access_at(calls::WORKING_DIRECTORY, to<const char>(a), b);
 	case calls::FACCESSAT: return files::access_at(a, to<const char>(b), c);
 	case calls::READLINK: return files::read_link_at(calls::WORKING_DIRECTORY, to<const char>(a), to<char>(b), c);
@@ -237,6 +398,12 @@ bool rests(const std::uint32_t number)
 	case calls::CHDIR: return files::change_directory(to<const char>(a));
 	case calls::FCHDIR: return files::change_directory(a);
 	case calls::STATX: return files::status_at(a, to<const char>(b), c, *to<files::Statx>(e));
+#if defined(__x86_64__)
+	case calls::STAT: return files::status_at(calls::WORKING_DIRECTORY, to<const char>(a), 0, *to<files::Stat>(b));
+	case calls::LSTAT: return files::status_at(calls::WORKING_DIRECTORY, to<const char>(a), calls::NOT_FOLLOWING, *to<files::Stat>(b));
+	case calls::FSTAT: return files::status_at(a, "", calls::EMPTY_PATH, *to<files::Stat>(b));
+	case calls::NEWFSTATAT: return files::status_at(a, to<const char>(b), d, *to<files::Stat>(c));
+#endif
 	case calls::MKDIR: return files::make_directory_at(calls::WORKING_DIRECTORY, to<const char>(a), b);
 	case calls::MKDIRAT: return files::make_directory_at(a, to<const char>(b), c);
 	case calls::RENAME: return files::rename_at(calls::WORKING_DIRECTORY, to<const char>(a), calls::WORKING_DIRECTORY, to<const char>(b));
@@ -248,32 +415,58 @@ bool rests(const std::uint32_t number)
 	case calls::CHMOD: return files::change_mode_at(calls::WORKING_DIRECTORY, to<const char>(a), b);
 	case calls::FCHMODAT: return files::change_mode_at(a, to<const char>(b), c);
 	case calls::FCHMOD: return result_of(fchmod(static_cast<int>(a), b));
+#if defined(__x86_64__)
+	case calls::UTIMENSAT: return files::touch_at(a, to<const char>(b));
+#else
 	case calls::UTIMENSAT:
 	case calls::UTIMENSAT64: return files::touch_at(a, to<const char>(b));
+#endif
 	case calls::PIPE: return files::make_pipe(to<std::int32_t>(a), 0);
 	case calls::PIPE2: return files::make_pipe(to<std::int32_t>(a), b);
 	case calls::TRUNCATE: return files::truncate(to<const char>(a), std::uint64_t{b});
 	case calls::FTRUNCATE: return files::truncate(a, std::uint64_t{b});
+#if defined(__x86_64__)
+	case calls::CHOWN:
+	case calls::LCHOWN:
+	case calls::FCHOWN: return calls::change_owner(b, c);
+#else
 	case calls::TRUNCATE64: return files::truncate(to<const char>(a), std::uint64_t{c} << 32 | b);
 	case calls::FTRUNCATE64: return files::truncate(a, std::uint64_t{c} << 32 | b);
 	case calls::CHOWN32:
 	case calls::LCHOWN32:
 	case calls::FCHOWN32: return calls::change_owner(b, c);
+#endif
 	case calls::FCHOWNAT: return calls::change_owner(c, d);
 	case calls::FSYNC: return result_of(fsync(static_cast<int>(a)));
+#if defined(__x86_64__)
+	case calls::FCNTL: return files::control(a, b, c);
+#else
 	case calls::FCNTL64: return files::control(a, b, c);
+#endif
 	case calls::DUP: return files::duplicate(a);
 	case calls::DUP2: return files::duplicate_to(a, b, false);
 	case calls::DUP3: return a != b ? files::duplicate_to(a, b, c != 0) : -EINVAL;	// its only flag: O_CLOEXEC
 	case calls::UMASK: return static_cast<std::int32_t>(umask(a));
+#if defined(__x86_64__)
+	case calls::SENDFILE: return -EINVAL;	// not for these files: programs then read and write
+#else
 	case calls::SENDFILE64: return -EINVAL;	// not for these files: programs then read and write
+#endif
 	case calls::IOCTL: return files::device_control(a, b, to<void>(c));
 
 	case calls::BRK: return 0;	// refused as Linux refuses it: the end stays where it is. C libraries then use mmap
+#if defined(__x86_64__)
+	case calls::MMAP: return memory::map(b, c, d, e);	// the offset in bytes: no files, so none
+#else
 	case calls::MMAP2: return memory::map(b, c, d, e);
+#endif
 	case calls::MUNMAP: return memory::unmap(a, b);
 	case calls::MPROTECT: return memory::protect(a, b, c);
+#if defined(__x86_64__)
+	case calls::ARCH_PRCTL: return memory::control_thread_base(a, b);
+#else
 	case calls::SET_THREAD_AREA: return memory::set_thread_area(*to<memory::UserDescriptor>(a));
+#endif
 
 	case calls::GETPID:
 	case calls::GETTID:
@@ -281,9 +474,15 @@ bool rests(const std::uint32_t number)
 		return getpid();
 	case calls::FORK:
 	case calls::VFORK: return children::copy(registers);
+#if defined(__x86_64__)
+	case calls::CLONE: return children::clone(registers, a, b, to<std::int32_t>(c), to<std::int32_t>(d));	// then the thread area
+#else
 	case calls::CLONE: return children::clone(registers, a, b, to<std::int32_t>(c), to<std::int32_t>(e));
+#endif
 	case calls::CLONE3: return children::clone3(registers, *to<const children::CloneArguments>(a), b);
+#if !defined(__x86_64__)
 	case calls::WAITPID:
+#endif
 	case calls::WAIT4: return children::wait_for(static_cast<std::int32_t>(a), to<std::int32_t>(b), c);
 	case calls::KILL:
 	case calls::TKILL: return children::send_signal(static_cast<std::int32_t>(a), b);
@@ -291,31 +490,51 @@ bool rests(const std::uint32_t number)
 	case calls::SETPGID: return 0;	// no process groups: each program is its own
 	case calls::GETPGRP: return getpid();
 	case calls::GETPPID: return getppid();
+#if defined(__x86_64__)
+	case calls::GETGROUPS:	// in none besides its own
+	case calls::GETUID:
+	case calls::GETGID:
+	case calls::GETEUID:
+	case calls::GETEGID: return 0;	// QOS has no users: root
+#else
 	case calls::GETGROUPS32:	// in none besides its own
 	case calls::GETUID32:
 	case calls::GETGID32:
 	case calls::GETEUID32:
 	case calls::GETEGID32: return 0;	// QOS has no users: root
-	case calls::CLOCK_GETTIME: return process::clock_time(a, *to<process::Time32>(b));
 	case calls::CLOCK_GETTIME64: return process::clock_time(a, *to<process::Time64>(b));
-	case calls::NANOSLEEP: return process::sleep(0, 0, *to<const process::Time32>(a));
-	case calls::CLOCK_NANOSLEEP: return process::sleep(a, b, *to<const process::Time32>(c));
 	case calls::CLOCK_NANOSLEEP64: return process::sleep(a, b, *to<const process::Time64>(c));
-	case calls::PSELECT6:
-		return linux_layer::waiting::select(static_cast<std::int32_t>(a), to<calls::Descriptors>(b), to<calls::Descriptors>(c),
-			to<calls::Descriptors>(d), to<const process::Time32>(e));
 	case calls::PSELECT6_TIME64:
 		return linux_layer::waiting::select(static_cast<std::int32_t>(a), to<calls::Descriptors>(b), to<calls::Descriptors>(c),
 			to<calls::Descriptors>(d), to<const process::Time64>(e));
+#endif
+	case calls::CLOCK_GETTIME: return process::clock_time(a, *to<process::Time>(b));
+	case calls::NANOSLEEP: return process::sleep(0, 0, *to<const process::Time>(a));
+	case calls::CLOCK_NANOSLEEP: return process::sleep(a, b, *to<const process::Time>(c));
+	case calls::PSELECT6:
+		return linux_layer::waiting::select(static_cast<std::int32_t>(a), to<calls::Descriptors>(b), to<calls::Descriptors>(c),
+			to<calls::Descriptors>(d), to<const process::Time>(e));
+	case calls::POLL: return linux_layer::waiting::poll(to<pollfd>(a), b, static_cast<std::int32_t>(c));
+#if defined(__x86_64__)
+	case calls::PPOLL: return linux_layer::waiting::poll(to<pollfd>(a), b, to<const process::Time>(c));
+#else
+	case calls::PPOLL_TIME64: return linux_layer::waiting::poll(to<pollfd>(a), b, to<const process::Time64>(c));
+#endif
+	case calls::TIME: return process::seconds(to<std::intptr_t>(a));
 	case calls::GETRUSAGE: return process::usage(static_cast<std::int32_t>(a), to<process::Usage>(b));
-	case calls::GETTIMEOFDAY: return process::time_of_day(to<process::Time32>(a));
+	case calls::GETTIMEOFDAY: return process::time_of_day(to<process::Time>(a));
 	case calls::RT_SIGACTION: return process::signal_action(a, to<const process::SignalAction>(b), to<process::SignalAction>(c));
 	case calls::RT_SIGSUSPEND: return children::wait_for_signal();
 	case calls::RT_SIGPROCMASK: return 0;	// no signal comes
 	case calls::UNAME: return process::system_name(*to<process::SystemName>(a));
 	case calls::PRCTL: return process::control(a);
 	case calls::GETRANDOM: return process::random(to<void>(a), b);
+#if defined(__x86_64__)
+	case calls::GETRLIMIT: return process::limit(a, *to<process::Limit>(b));
+#else
 	case calls::UGETRLIMIT: return process::limit(a, *to<process::Limit>(b));
+#endif
+	case calls::PRLIMIT64: return process::limit(static_cast<std::int32_t>(a), b, to<const process::Limit64>(c), to<process::Limit64>(d));
 	case calls::SET_ROBUST_LIST: return 0;	// for the locks of a thread that dies: there is one thread
 	case calls::RSEQ: return -linux_layer::translation::linux_error(ENOSYS);	// C libraries do without
 	default: return calls::not_there(number);
@@ -324,7 +543,7 @@ bool rests(const std::uint32_t number)
 
 } // namespace linux_layer::system_calls::detail
 
-extern "C" [[gnu::used]] std::int32_t linux_system_call(const linux_layer::system_calls::Registers &registers)
+extern "C" [[gnu::used]] std::intptr_t linux_system_call(const linux_layer::system_calls::Registers &registers)
 {
 	linux_layer::memory::enter_own();
 	const auto result = linux_layer::system_calls::detail::carry_out(registers);

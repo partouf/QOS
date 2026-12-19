@@ -83,6 +83,16 @@ mplayer -really-quiet -vo fbdev -geometry 50%:50% /data/test/mandel.avi
 ```
 
 That clip takes 4.4 s of CPU time on the E-350 (ffmpeg: 5.4 s).
+
+For the 64-bit image (whose `bin/linux` runs x86_64 Linux programs,
+`LinuxPrograms.md`) the same programs are built 64-bit: `QOS_64=1
+ports/fbdoom/build.sh` (`Output/ports/fbdoom64/fbdoom`), and
+`Output/ports/gfxstudy/build64.sh`, which copies the 32-bit trees to
+`src64/` and configures them with `ffconf64.sh` and `mpconf64.sh`
+(`ffmpeg64`, `mplayer64`). mplayer needs `--enable-runtime-cpudetection`
+there: otherwise its `configure` builds for this machine (`-march=native`),
+with AVX, which QOS doesn't switch on and the E-350 hasn't. In QEMU: ffmpeg
+and mplayer play `mandel.avi`, Doom's `-timedemo demo1` runs to its end.
 Over the whole width (`-vf scale=1280:720`; `-fs` only centres it here) 3 s of
 it take 3.3 s of CPU time instead of 1.75: about all the E-350 has.
 

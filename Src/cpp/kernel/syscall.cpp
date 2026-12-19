@@ -11,7 +11,9 @@
 #include "qos/kernel/apic.h"
 #include "qos/kernel/clock.h"
 #include "qos/kernel/cpu.h"
+#include "qos/cpuid.h"
 #include "qos/idt.h"
+#include "qos/kernel/gdt.h"
 #include "qos/memory.h"
 #include "qos/kernel/paging.h"
 #include "qos/kernel/program.h"
@@ -25,6 +27,9 @@
 #include <string_view>
 
 extern "C" char SYSCALL_ENTRY[];	// syscall.inc
+#if defined(__x86_64__)
+extern "C" char SYSCALL_INSTRUCTION_ENTRY[];	// syscall.inc
+#endif
 
 // Internal to this file
 namespace qos::syscall::detail {
@@ -385,8 +390,24 @@ std::uint32_t linux_entry_call(const std::uint32_t address)
 bool pass_to_linux_entry(qos::syscall::Frame &frame)
 {
 #if defined(__x86_64__)
-	static_cast<void>(frame);
-	return false;	// Linux programs (bin/linux) only in the 32-bit image (Docs/LongMode.md)
+	// The entry finds the address to go back to at [RSP], the caller's RSP
+	// at [RSP + 8]: below the caller's red zone (128 bytes the System V ABI
+	// lets a function use below RSP, which a SYSCALL leaves alone)
+	constexpr std::uint64_t RED_ZONE = 128;
+	constexpr std::uint64_t ALIGNMENT = 16;
+	const auto *program = qos::program::current();
+	if (frame.rax >= qos::syscall::FIRST || program == nullptr || program->linux_entry == 0 || frame.user_rsp < RED_ZONE + 2 * ALIGNMENT) {
+		return false;
+	}
+	const std::uint64_t words[2] = {frame.rip, frame.user_rsp};
+	const auto top = ((frame.user_rsp - RED_ZONE) & ~(ALIGNMENT - 1)) - sizeof(words);
+	if (!qos::paging::user_writable(top, sizeof(words))) {
+		return false;
+	}
+	memcpy(reinterpret_cast<void *>(top), words, sizeof(words));
+	frame.user_rsp = top;
+	frame.rip = program->linux_entry;	// no such code there: the program faults, not QKernel
+	return true;
 #else
 	const auto *program = qos::program::current();
 	if (frame.eax >= qos::syscall::FIRST || program == nullptr || program->linux_entry == 0
@@ -410,6 +431,25 @@ QOS_CALL void init()
 {
 	idt::set_gate(VECTOR, SYSCALL_ENTRY, DPL_USER);
 }
+
+#if defined(__x86_64__)
+QOS_CALL void prepare_core(const std::uintptr_t tss)
+{
+	constexpr std::uint32_t MSR_STAR = 0xC0000081;
+	constexpr std::uint32_t MSR_LSTAR = 0xC0000082;
+	constexpr std::uint32_t MSR_FMASK = 0xC0000084;
+	constexpr std::uint32_t MSR_KERNEL_GS_BASE = 0xC0000102;
+	constexpr std::uint64_t EFER_SCE = 1;
+	constexpr std::uint64_t STAR_CODE_SHIFT = 32;	// SYSCALL's CS, its SS the next selector (KERNEL_STACK); no SYSRET
+	// cleared at the entry: TF, IF, DF, NT, AC
+	constexpr std::uint64_t CLEARED_FLAGS = 0x100 | 0x200 | 0x400 | 0x4000 | 0x40000;
+	cpuid::write_msr(MSR_KERNEL_GS_BASE, tss);
+	cpuid::write_msr(MSR_STAR, std::uint64_t{gdt::KERNEL_CODE} << STAR_CODE_SHIFT);
+	cpuid::write_msr(MSR_LSTAR, reinterpret_cast<std::uintptr_t>(SYSCALL_INSTRUCTION_ENTRY));
+	cpuid::write_msr(MSR_FMASK, CLEARED_FLAGS);
+	cpuid::write_msr(cpuid::MSR_EFER, cpuid::read_msr(cpuid::MSR_EFER) | EFER_SCE);
+}
+#endif
 
 QOS_CALL bool stays_on_caller(const std::uint32_t number)
 {

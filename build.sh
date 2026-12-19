@@ -70,10 +70,6 @@ for name in "$@"; do
 done
 
 for part in $parts; do
-	if [ "$QOS_64" = 1 ] && case " $ONLY_32_BIT " in *" $part "*) true ;; *) false ;; esac; then
-		echo "$part: only in the 32-bit image"
-		continue
-	fi
 	if [ "$part" = kernel ]; then
 		echo QKernel
 		before=""

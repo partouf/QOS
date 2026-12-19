@@ -43,7 +43,7 @@ void prepare_for_copy();
 std::int32_t close_one(std::uint32_t descriptor);
 std::int32_t duplicate(std::uint32_t descriptor);	// dup
 std::int32_t duplicate_to(std::uint32_t descriptor, std::uint32_t target, bool closes_on_exec);	// dup2, dup3
-std::int32_t seek(std::uint32_t descriptor, std::int32_t offset, std::uint32_t whence);
+std::int64_t seek(std::uint32_t descriptor, std::int64_t offset, std::uint32_t whence);
 std::int32_t seek_far(std::uint32_t descriptor, std::uint32_t offset_high, std::uint32_t offset_low, std::int64_t *result,
 	std::uint32_t whence);	// _llseek
 std::int32_t read_link_at(std::uint32_t directory, const char *path, char *into, std::uint32_t size);
@@ -79,5 +79,22 @@ struct Statx {
 };
 static_assert(sizeof(Statx) == 256);
 std::int32_t status_at(std::uint32_t directory, const char *path, std::uint32_t flags, Statx &into);
+
+#if defined(__x86_64__)
+// Linux's struct stat of a 64-bit program (stat, fstat, lstat,
+// newfstatat): what statx gives, in its places
+struct Stat {
+	std::uint64_t device, inode, links;
+	std::uint32_t mode, user, group, reserved_1;
+	std::uint64_t represented_device;
+	std::int64_t size, block_size, blocks;
+	struct Time {
+		std::int64_t seconds, nanoseconds;
+	} accessed, modified, changed;
+	std::int64_t reserved_2[3];
+};
+static_assert(sizeof(Stat) == 144);
+std::int32_t status_at(std::uint32_t directory, const char *path, std::uint32_t flags, Stat &into);
+#endif
 
 } // namespace linux_layer::files

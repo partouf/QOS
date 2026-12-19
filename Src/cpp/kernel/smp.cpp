@@ -1,5 +1,6 @@
 // Starting the other processors (see qos/kernel/smp.h, Docs/SMP.md)
 #include "qos/kernel/smp.h"
+#include "qos/kernel/forwarded_calls.h"
 #include "qos/kernel/acpi.h"
 #include "qos/kernel/apic.h"
 #include "qos/kernel/cpu.h"
@@ -81,6 +82,9 @@ ApStartBlock &block()
 	idt::load();
 	auto &entry = cpu::get(number);
 	gdt::load(entry.gdt);	// until here the boot processor's
+#if defined(__x86_64__)
+	syscall::prepare_core(reinterpret_cast<std::uintptr_t>(&entry.gdt.tss));
+#endif
 	apic::enable();
 	fpu::init();
 	paging::init_attributes();

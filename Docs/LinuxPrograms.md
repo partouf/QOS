@@ -1,6 +1,8 @@
 # Running Linux programs
 
-`bin/linux FILE [ARGUMENT...]` runs a 32-bit x86 Linux program. `sh` starts it by
+`bin/linux FILE [ARGUMENT...]` runs an x86 Linux program of the image's width:
+a 32-bit one in the 32-bit image, a 64-bit (x86_64) one in the 64-bit image
+(`Docs/LongMode.md`: each image runs only programs of its own width). `sh` starts it by
 itself: QKernel refuses to run such a file and says why (`LINUX_PROGRAM`), so
 `mplayer film.avi` is `linux /data/bin/mplayer film.avi`, also in a
 pipeline and over `ssh`. A file that doesn't say it is for Linux
@@ -33,6 +35,33 @@ address behind the `INT 0x80` on its stack. One trap more than through
 It runs on the Linux program's stack, and may use no x87 or SSE: a system call
 keeps those registers.
 
+### In the 64-bit image
+
+An x86_64 Linux program has no `AT_SYSINFO`: glibc and musl make every call
+with the `SYSCALL` instruction (`RAX` the number, `RDI`, `RSI`, `RDX`, `R10`,
+`R8`, `R9` the arguments; the result in `RAX`; `RCX` and `R11` changed, all
+other registers kept). QKernel's entry for it (`Src/include/syscall.inc`, set
+up per core by `syscall::prepare_core`: `EFER.SCE`, `LSTAR`, `FMASK`, and
+`KERNEL_GS_BASE` pointing at the core's TSS, whose `RSP0` is the kernel stack)
+builds the frame an `INT 0x80` has and goes on as that: the same
+`LINUX_ENTRY`. It puts the address to go back to at `[RSP]` and the program's
+`RSP` at `[RSP + 8]`, below the program's red zone (the 128 bytes below `RSP`
+a function may use without moving it, which a `SYSCALL` leaves alone). The
+entry (`system_calls.cpp`) keeps the x87 and SSE registers with `FXSAVE64`,
+since this program's own code uses them, and goes back with `RCX` = the
+address and `R11` = the flags, as Linux does. Two privilege changes more per
+call than `AT_SYSINFO` in the 32-bit image.
+
+What else differs: the call numbers (`syscall_64.tbl`) and the structures with
+`long`s and pointers in them (`stat`, `rusage`, `sigaction`, `rlimit`, the
+framebuffer's `fb_fix_screeninfo`); `mmap`'s offset in bytes; `arch_prctl`
+(`ARCH_SET_FS`, `ARCH_GET_FS`) instead of `set_thread_area`: FS's base,
+QOS's and Linux's thread-local storage alike, switched with `SET_THREAD_BASE`
+as GS is in 32-bit; `clone`'s arguments in another order. `stat`, `fstat`,
+`lstat` and `newfstatat` (x86_64's `struct stat`) come from `statx`.
+`int $0x80` in a 64-bit program is taken as a 64-bit call (Linux would take
+it as a 32-bit one; glibc and musl don't use it).
+
 ## The calls
 
 | | |
@@ -40,11 +69,11 @@ keeps those registers.
 | files (`files.cpp`) | `open`, `openat`, `read`, `write`, `readv`, `writev`, `close`, `lseek`, `_llseek`, `statx`, `access`, `faccessat`, `readlink`, `readlinkat`, `ioctl` (a terminal's modes and size: `TCGETS`, `TCSETS`, `TIOCGWINSZ`), `mkdir`, `rename`, `unlink`, `rmdir` and their `*at` forms, `chmod`, `chown` (to root, whose all are), `truncate`, `utimensat` (QOS keeps no times), `fcntl`, `dup`, `dup2`, `dup3`, `pipe`, `pipe2` (libposix's: shared with copies, so BusyBox's `sh` runs `a | b` itself), `fsync` |
 | directories (`directories.cpp`) | `getdents64`, `getcwd`, `chdir`, `fchdir`; `openat` and the like relative to an open one |
 | memory (`memory.cpp`) | `mmap2` (new memory, or `/dev/fb0`: no files, no chosen address, nothing executable), `munmap`, `mprotect`, `set_thread_area` (through QKernel's `SET_THREAD_BASE`, `Docs/Threads.md`, choice 6; `GS` is shared: the program's TLS and `bin/linux`'s own, its `errno` and the C library's locks. Each system call switches to `bin/linux`'s first (`enter_own`) and back last (`leave_to_program`), a signal handler the other way round, with `SET_THREAD_BASE` only when the base differs: for a program with TLS, two more calls per system call) |
-| the program (`process.cpp`) | `exit`, `exit_group`, `getpid`, `gettid`, `uname`, `clock_gettime`, `clock_nanosleep` (also the 64-bit ones), `gettimeofday`, `getrandom`, `ugetrlimit`, `getrusage`, the user and group (0) |
+| the program (`process.cpp`) | `exit`, `exit_group`, `getpid`, `gettid`, `uname` (the machine QOS's own: `i686` or `x86_64`), `time`, `clock_gettime`, `clock_nanosleep` (also the 64-bit ones), `gettimeofday`, `getrandom`, `ugetrlimit` (`getrlimit`), `prlimit64` (reading only), `getrusage`, the user and group (0) |
 | copies and signals (`children.cpp`) | `fork`, `vfork`, `clone` and `clone3` (not for threads), `waitpid`, `wait4`, `kill`, `tkill`, `tgkill`, `rt_sigaction`, `rt_sigsuspend` |
 | the screen (`framebuffer.cpp`, `raw_keys.cpp`; `LinuxGraphics.md`) | `/dev/fb0`: its `ioctl`s, `write`, `mmap2`; key codes from `/dev/tty` |
 | sound (`sound.cpp`; `Sound.md`) | `/dev/dsp`: its `ioctl`s, `write` |
-| waiting (`waiting.cpp`) | `pselect6`, also the 64-bit one |
+| waiting (`waiting.cpp`) | `pselect6`, also the 64-bit one; `poll`, `ppoll` |
 | answered, nothing to do | `set_tid_address`, `set_robust_list` (for threads), `rt_sigprocmask`, `setpgid`, `prctl` (the thread's name), `rseq` (`ENOSYS`: C libraries do without) |
 
 `translation.cpp` goes between Linux's numbers and those of QOS's C library,
@@ -137,7 +166,10 @@ At most 8 programs of one family run at a time (`RLIMIT_NPROC`).
 | `system_calls.cpp` | the entry and the calls |
 
 Memory: `linux` is at `0x400000`, a static Linux program usually at
-`0x08048000`, the heap from `0x10000000`. For the pages in between QKernel has
+`0x08048000`, the heap from `0x10000000`. In the 64-bit image a static
+x86_64 Linux program is at `0x400000`, so `linux` is linked at `0x8000000`
+(`-Wl,-Ttext-segment`, which `Src/user/user.ld` takes; `Src/user/linux/CMakeLists.txt`):
+the Linux program has the 124MB below it. For the pages in between QKernel has
 the system calls `MAP_PAGES`, `PROTECT_PAGES` and `UNMAP_PAGES` (`qos/abi/syscall.h`,
 `qos/runtime/pages.h`): never writable and executable at once, only the pages a
 program mapped itself, and not once it has threads (no TLB shootdown).
@@ -153,7 +185,11 @@ program mapped itself, and not once it has threads (no TLB shootdown).
 ## Testing
 
 `tools/make_test_disk.sh` builds these programs with this machine's compiler and
-puts them on the test disk: `linux /data/test/linux_sysinfo a b` (every call
+puts them on the test disk. For the 64-bit one (`QOS_64=1`), x86_64 builds:
+`linux /data/test/linux_syscall a b` (every call a `SYSCALL`; checks that a
+call keeps the other registers, the red zone and `XMM0`, `brk`, `mmap`,
+`arch_prctl`), and `linux_glibc`, `linux_exec`, `linux_dup`, `linux_fork`,
+`linux_fb`. For the 32-bit one: `linux /data/test/linux_sysinfo a b` (every call
 through `AT_SYSINFO`) and `linux /data/test/linux_int80` (every call an
 `INT 0x80`; also `brk` and `mmap2`). Both check what they do and exit with 42.
 `linux_glibc` is a static glibc program that checks files, errors, time,
@@ -165,7 +201,7 @@ there: `fork` and waiting).
 
 A program made by others: Ubuntu's 32-bit BusyBox (`apt-get download
 busybox-static:i386`, unpacked with `dpkg-deb -x`, 272 tools in one static
-file). Tried: `ls`, `cat`, `cp`, `mv`, `rm`, `mkdir`, `touch`, `find`, `grep`,
+file; for the 64-bit image `busybox-static` of amd64, `Output/ports/busybox64`). Tried: `ls`, `cat`, `cp`, `mv`, `rm`, `mkdir`, `touch`, `find`, `grep`,
 `sed`, `awk`, `sort`, `wc`, `head`, `md5sum`, `cmp`, `tar`, `stat`, `du`, `date`,
 `uname`, `id`, `seq`, `sleep`, `gzip`, `dd`, and `sh -c` with its own tools, `>` and
 `>>`; scripts with subshells, programs one after the other, in a loop with `>`,

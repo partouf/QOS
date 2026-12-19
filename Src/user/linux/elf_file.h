@@ -18,6 +18,21 @@ struct Image {
 	std::uint32_t program_header_count;
 };
 
+// A program of this one's width: ELF64 for x86_64 in the 64-bit image,
+// ELF32 for i386 in the 32-bit one
+#if defined(__x86_64__)
+struct ProgramHeader {
+	std::uint32_t type;
+	std::uint32_t flags;
+	std::uint64_t offset;
+	std::uint64_t address;
+	std::uint64_t physical;
+	std::uint64_t file_size;
+	std::uint64_t memory_size;
+	std::uint64_t alignment;
+};
+static_assert(sizeof(ProgramHeader) == 56);
+#else
 struct ProgramHeader {
 	std::uint32_t type;
 	std::uint32_t offset;
@@ -29,6 +44,7 @@ struct ProgramHeader {
 	std::uint32_t alignment;
 };
 static_assert(sizeof(ProgramHeader) == 32);
+#endif
 
 struct Close {
 	void operator()(std::FILE *file) const { std::fclose(file); }
@@ -37,8 +53,8 @@ struct Close {
 // A program's file, open and checked: nothing of it is in memory yet
 struct Program {
 	std::unique_ptr<std::FILE, Close> file;
-	std::uint32_t entry;
-	std::uint32_t headers_offset;
+	std::uintptr_t entry;
+	std::uintptr_t headers_offset;
 	std::vector<ProgramHeader> headers;
 	bool is_qos;	// it has QOS's note (qos/abi/program_note.h): not one to load here
 };

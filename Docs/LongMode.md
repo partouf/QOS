@@ -27,7 +27,8 @@ have to live below 4GB.
   Physical memory is never mapped as a whole (no direct map).
 - **The 64-bit image runs only 64-bit programs** (the user, 2026-12-19): every
   program is rebuilt for it; 32-bit programs (the ports, `bin/linux`'s 32-bit Linux
-  programs, Zig's `x86-qos`) run on the 32-bit image. So no compatibility mode for
+  programs, Zig's `x86-qos`) run on the 32-bit image. `bin/linux` in the 64-bit
+  image runs x86_64 Linux programs. So no compatibility mode for
   programs: exports have the names and argument words a 64-bit build gives them
   (`std::size_t` mangled `m`, 64-bit words), the same for the module and the
   program; nothing translates between 32- and 64-bit callers.
@@ -366,8 +367,7 @@ hides long mode: the 64-bit image then says so and halts).
      edi; jmp` to `threads::exit`'s trampoline), so a thread whose function
      returns still ends with 0, as `qos/modules/threads.h` promises.
    - Every program and `lib/libsyslog.so` built 64-bit (`QOS_64=1 ./build.sh
-     programs`); `bin/linux` is 32-bit only (`ONLY_32_BIT` in
-     `tools/build_lib.sh`, left out). The startup sequence runs in the 64-bit
+     programs`); `bin/linux` was left out at first (below). The startup sequence runs in the 64-bit
      image: `motd`, `ls`, `lspci` exit with 0, the shell takes commands (`ls`,
      `tasklist`: programs starting programs, the shared core), `nettermd` runs;
      `probed`, `sshd`, `lua`, `ftasklist` wait for their ports.
@@ -407,9 +407,22 @@ hides long mode: the 64-bit image then says so and halts).
      32-bit image too (a jump into the heap after its failed GETs): not this
      work's.
 
+   - The E-350 runs the 64-bit image (2026-12-19), with `uname` saying
+     `x86_64` (the runtime's machine name follows the program's width).
+   - `bin/linux` for x86_64 Linux programs (`Docs/LinuxPrograms.md`, "In the
+     64-bit image"): they make their calls with `SYSCALL`, so QKernel takes
+     that instruction too (`EFER.SCE`, `LSTAR`, a per-core `KERNEL_GS_BASE`
+     to reach the TSS's `RSP0`) and passes Linux's calls on to the program's
+     `LINUX_ENTRY`, as it does `INT 0x80`s in the 32-bit image; QOS's own calls
+     stay `INT 0x80`. `bin/linux` is linked at `0x8000000` (x86_64 Linux
+     programs are at `0x400000`). The tests `linux_syscall`, `linux_glibc`,
+     `linux_dup`, `linux_fork`, `linux_exec`, `linux_fb` pass; BusyBox
+     (Ubuntu's amd64 `busybox-static`), fbdoom, ffmpeg and mplayer built
+     64-bit (`Docs/LinuxGraphics.md`).
+
    Still to do: the network tests (`socktest`, `tcptest`, `dnstest`, UDP: they
    need their peers on the host), programs above 4GB (the user range and the
-   system calls' 32-bit addresses), the E-350.
+   system calls' 32-bit addresses).
 
 Tests on each step: `./run.sh --headless` with `SMP=2` and 6 cores, `-m 6144`, under
 KVM (descriptors), and the E-350.

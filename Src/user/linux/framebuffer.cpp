@@ -40,18 +40,19 @@ static_assert(sizeof(Variable) == 160);
 // struct fb_fix_screeninfo
 struct Fixed {
 	char name[16];
-	std::uint32_t memory_address;	// physical: no program's business
+	std::uintptr_t memory_address;	// physical: no program's business
 	std::uint32_t memory_size;
 	std::uint32_t type, type_aux;	// 0: one pixel after the other
 	std::uint32_t visual;
 	std::uint16_t x_step, y_step, y_wrap;	// how far it can be moved at a time; 0: it can't
 	std::uint32_t row_bytes;
-	std::uint32_t registers_address, registers_size;
+	std::uintptr_t registers_address;
+	std::uint32_t registers_size;
 	std::uint32_t accelerator;
 	std::uint16_t capabilities;
 	std::uint16_t reserved[2];
 };
-static_assert(sizeof(Fixed) == 68);
+static_assert(sizeof(Fixed) == (sizeof(std::uintptr_t) == 8 ? 80 : 68));
 constexpr std::uint32_t TRUE_COLOUR = 2;
 
 std::uintptr_t mapped = 0;	// 0: it isn't
@@ -119,7 +120,7 @@ std::int32_t pan(const Variable &wanted, const display::Info &info)
 
 namespace linux_layer::framebuffer {
 
-std::int32_t map(const std::uint32_t length)
+std::intptr_t map(const std::uintptr_t length)
 {
 	display::Info info;
 	if (!display::info(info)) {
@@ -131,7 +132,7 @@ std::int32_t map(const std::uint32_t length)
 	}
 	if (detail::mapped != 0) {
 		++detail::mappings;
-		return static_cast<std::int32_t>(detail::mapped);
+		return static_cast<std::intptr_t>(detail::mapped);
 	}
 	void *const memory = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 	if (memory == MAP_FAILED) {
@@ -140,7 +141,7 @@ std::int32_t map(const std::uint32_t length)
 	detail::mapped = reinterpret_cast<std::uintptr_t>(memory);
 	detail::mappings = 1;
 	detail::shown_at = 0;
-	return static_cast<std::int32_t>(detail::mapped);
+	return static_cast<std::intptr_t>(detail::mapped);
 }
 
 bool is_kept(const std::uintptr_t address)

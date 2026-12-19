@@ -1,4 +1,5 @@
-// The Linux system calls for memory, and for the segment behind GS
+// The Linux system calls for memory, and for the thread base (the segment
+// behind GS in a 32-bit program, FS's base in a 64-bit one)
 #pragma once
 
 #include <cstdint>
@@ -7,7 +8,7 @@ namespace linux_layer::memory {
 
 // mmap2: new memory; no files yet (ENODEV), no chosen address (EINVAL) and
 // nothing executable (EACCES)
-std::int32_t map(std::uint32_t length, std::uint32_t protection, std::uint32_t flags, std::uint32_t descriptor);
+std::intptr_t map(std::uintptr_t length, std::uint32_t protection, std::uint32_t flags, std::uint32_t descriptor);
 std::int32_t unmap(std::uintptr_t address, std::uint32_t length);
 
 // All of it, for the next program (exec)
@@ -17,6 +18,11 @@ void unmap_all();
 // QKernel refuses all other pages, this program's too
 std::int32_t protect(std::uintptr_t address, std::uint32_t length, std::uint32_t protection);
 
+#if defined(__x86_64__)
+// arch_prctl: ARCH_SET_FS and ARCH_GET_FS (its thread-local storage, set as
+// the system call ends: leave_to_program); else EINVAL
+std::int32_t control_thread_base(std::uint32_t code, std::uintptr_t address);
+#else
 // Linux's struct user_desc: a segment for GS (thread-local storage)
 struct UserDescriptor {
 	std::uint32_t entry_number;	// in the GDT; ANY_ENTRY: a free one, filled in
@@ -29,8 +35,10 @@ struct UserDescriptor {
 // QOS has one such entry per thread; its limit is always 4GB. The base is
 // set as the system call ends (leave_to_program).
 std::int32_t set_thread_area(UserDescriptor &descriptor);
+#endif
 
-// GS and its base switch between the program's and this layer's own (its
+// GS (in 64-bit only FS's base) and its base switch between the
+// program's and this layer's own (its
 // thread-local storage: errno, the C library's locks) wherever one hands
 // over to the other: enter_own() first thing in each system call, before
 // anything refers to a thread-local variable, leave_to_program() last

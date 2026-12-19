@@ -333,7 +333,7 @@ std::int32_t duplicate_to(const std::uint32_t descriptor, const std::uint32_t ta
 	return descriptor == target ? translation::result_of(copy) : detail::copied(static_cast<int>(descriptor), copy, closes_on_exec);
 }
 
-std::int32_t seek(const std::uint32_t descriptor, const std::int32_t offset, const std::uint32_t whence)
+std::int64_t seek(const std::uint32_t descriptor, const std::int64_t offset, const std::uint32_t whence)
 {
 	if (directories::is_open(static_cast<int>(descriptor))) {
 		return whence == SEEK_SET ? directories::seek(static_cast<int>(descriptor), offset) : -EINVAL;
@@ -341,7 +341,8 @@ std::int32_t seek(const std::uint32_t descriptor, const std::int32_t offset, con
 	if (offset != 0 || whence != SEEK_CUR) {
 		detail::stop_following(static_cast<int>(descriptor));
 	}
-	return translation::result_of(lseek(static_cast<int>(descriptor), offset, static_cast<int>(whence)));
+	const std::int64_t position = lseek(static_cast<int>(descriptor), static_cast<off_t>(offset), static_cast<int>(whence));
+	return position == -1 ? -translation::linux_error(errno) : position;
 }
 
 std::int32_t seek_far(const std::uint32_t descriptor, const std::uint32_t offset_high, const std::uint32_t offset_low,
@@ -546,6 +547,30 @@ std::int32_t status_at(const std::uint32_t directory, const char *path, const st
 	into.modified = {status.st_mtim.tv_sec, static_cast<std::uint32_t>(status.st_mtim.tv_nsec), 0};
 	return 0;
 }
+#if defined(__x86_64__)
+std::int32_t status_at(const std::uint32_t directory, const char *path, const std::uint32_t flags, Stat &into)
+{
+	Statx status;
+	if (const auto result = status_at(directory, path, flags, status); result != 0) {
+		return result;
+	}
+	into = Stat{};
+	into.inode = status.inode;
+	into.links = status.links;
+	into.mode = status.mode;
+	into.user = status.user;
+	into.group = status.group;
+	into.size = static_cast<std::int64_t>(status.size);
+	into.block_size = status.block_size;
+	into.blocks = static_cast<std::int64_t>(status.blocks);
+	into.accessed = {status.accessed.seconds, status.accessed.nanoseconds};
+	into.modified = {status.modified.seconds, status.modified.nanoseconds};
+	into.changed = {status.changed.seconds, status.changed.nanoseconds};
+	return 0;
+}
+static_assert(offsetof(Stat, mode) == 24 && offsetof(Stat, size) == 48 && offsetof(Stat, accessed) == 72);
+#endif
+
 static_assert(S_IFREG == 0100000 && S_IFDIR == 0040000 && S_IFCHR == 0020000 && S_IFLNK == 0120000, "as Linux's");
 static_assert(offsetof(Statx, mode) == 28 && offsetof(Statx, size) == 40 && offsetof(Statx, accessed) == 64
 	&& offsetof(Statx, modified) == 112 && offsetof(Statx, on_device_major) == 136);

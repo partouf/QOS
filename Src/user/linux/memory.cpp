@@ -24,13 +24,24 @@ std::vector<Range> maps;	// what map() gave and unmap() didn't take back
 
 // GS and the base behind it: the program's (set_thread_area's base, the
 // GS it had when it last called), this layer's own (its thread-local
-// storage) and the base set now
+// storage) and the base set now. In 64-bit only the bases (FS's: QOS's and
+// Linux's thread-local storage alike), set by SET_THREAD_BASE.
+std::uintptr_t program_base = 0;
+std::uintptr_t own_base = 0;
+std::uintptr_t base_now = 0;
+
+void set_base(const std::uintptr_t base)
+{
+	if (base_now != base) {
+		qos::runtime::system_call(qos::syscall::SET_THREAD_BASE, base);
+		base_now = base;
+	}
+}
+
+#if !defined(__x86_64__)
 constexpr std::uint32_t USER_DATA = 0x2B;	// GS at a program's start
 std::uint32_t program_gs = USER_DATA;
-std::uint32_t program_base = 0;
 std::uint32_t own_gs = USER_DATA;
-std::uintptr_t own_base = 0;
-std::uint32_t base_now = 0;
 
 std::uint32_t read_gs()
 {
@@ -43,14 +54,7 @@ void load_gs(const std::uint32_t gs)
 {
 	asm volatile("mov gs, %0" : : "r"(gs) : "memory");
 }
-
-void set_base(const std::uint32_t base)
-{
-	if (base_now != base) {
-		qos::runtime::system_call(qos::syscall::SET_THREAD_BASE, base);
-		base_now = base;
-	}
-}
+#endif
 
 constexpr std::uintptr_t whole_pages(const std::uintptr_t length)
 {
@@ -76,7 +80,7 @@ void forget(const std::uintptr_t start, const std::uintptr_t end)
 
 namespace linux_layer::memory {
 
-std::int32_t map(const std::uint32_t length, const std::uint32_t protection, const std::uint32_t flags,
+std::intptr_t map(const std::uintptr_t length, const std::uint32_t protection, const std::uint32_t flags,
 	const std::uint32_t descriptor)
 {
 	if ((protection & PROT_EXEC) != 0) {
@@ -88,7 +92,7 @@ std::int32_t map(const std::uint32_t length, const std::uint32_t protection, con
 		if (address < 0 && address > -4096) {
 			return address;
 		}
-		const auto start = static_cast<std::uint32_t>(address);
+		const auto start = static_cast<std::uintptr_t>(address);
 		if (!std::ranges::contains(detail::maps, start, &detail::Range::start)) {	// else mapped already
 			detail::maps.push_back({start, start + detail::whole_pages(length)});
 		}
@@ -101,7 +105,7 @@ std::int32_t map(const std::uint32_t length, const std::uint32_t protection, con
 	}
 	const auto address = reinterpret_cast<std::uintptr_t>(memory);
 	detail::maps.push_back({address, address + detail::whole_pages(length)});
-	return static_cast<std::int32_t>(address);
+	return static_cast<std::intptr_t>(address);
 }
 
 std::int32_t unmap(const std::uintptr_t address, const std::uint32_t length)
@@ -136,6 +140,40 @@ std::int32_t protect(const std::uintptr_t address, const std::uint32_t length, c
 	return length == 0 || qos::runtime::protect_pages(address, pages, wanted) ? 0 : -EACCES;
 }
 
+#if defined(__x86_64__)
+std::int32_t control_thread_base(const std::uint32_t code, const std::uintptr_t address)
+{
+	constexpr std::uint32_t SET_FS = 0x1002;
+	constexpr std::uint32_t GET_FS = 0x1003;
+	switch (code) {
+	case SET_FS:
+		detail::program_base = address;	// from the system call's end on
+		return 0;
+	case GET_FS:
+		*reinterpret_cast<std::uintptr_t *>(address) = detail::program_base;
+		return 0;
+	default:
+		return -EINVAL;
+	}
+}
+
+void enter_own()
+{
+	detail::set_base(detail::own_base);
+}
+
+void leave_to_program()
+{
+	detail::set_base(detail::program_base);
+}
+
+void forget_thread_area()
+{
+	detail::own_base = qos::runtime::thread_storage::current();
+	detail::base_now = detail::own_base;
+	detail::program_base = 0;
+}
+#else
 std::int32_t set_thread_area(UserDescriptor &descriptor)
 {
 	constexpr std::uint32_t ANY_ENTRY = 0xFFFFFFFF;
@@ -170,5 +208,7 @@ void forget_thread_area()
 	detail::program_gs = detail::USER_DATA;
 	detail::program_base = 0;
 }
+
+#endif
 
 } // namespace linux_layer::memory

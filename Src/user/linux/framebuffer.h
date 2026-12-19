@@ -20,7 +20,7 @@ std::int32_t control(std::uint32_t request, void *argument);
 // draws in. Until FBIOPAN_DISPLAY nobody tells when a picture is done, so what is in it goes to
 // the screen at the program's system calls (look), not between them. Mapped
 // again (mplayer does), it is the same memory.
-std::int32_t map(std::uint32_t length);
+std::intptr_t map(std::uintptr_t length);
 // One mapping at address fewer: whether another one still is the same memory,
 // which must stay then
 bool is_kept(std::uintptr_t address);

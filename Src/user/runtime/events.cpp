@@ -30,12 +30,13 @@ Topic::~Topic()
 
 Topic Topic::create(const std::string_view name, const std::uint32_t flags)
 {
-	return Topic{system_call(syscall::EVENT_CREATE, reinterpret_cast<std::uintptr_t>(name.data()), name.size(), flags)};
+	return Topic{static_cast<std::uint32_t>(
+		system_call(syscall::EVENT_CREATE, reinterpret_cast<std::uintptr_t>(name.data()), name.size(), flags))};
 }
 
 Topic Topic::find(const std::string_view name)
 {
-	return Topic{system_call(syscall::EVENT_FIND, reinterpret_cast<std::uintptr_t>(name.data()), name.size())};
+	return Topic{static_cast<std::uint32_t>(system_call(syscall::EVENT_FIND, reinterpret_cast<std::uintptr_t>(name.data()), name.size()))};
 }
 
 bool Topic::subscribe(const std::uint32_t key)

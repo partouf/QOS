@@ -29,7 +29,7 @@ constexpr std::uint64_t TELL_COPY = 0x1000000;		// CLONE_CHILD_SETTID
 // the address to go back to (system_calls.cpp)
 struct Frame {
 	system_calls::Registers registers;
-	std::uint32_t back_to;
+	std::uintptr_t back_to;
 };
 
 // The copy goes on from its system call on the stack that ends at top
@@ -37,6 +37,20 @@ struct Frame {
 {
 	auto *const frame = reinterpret_cast<Frame *>(top) - 1;
 	std::memcpy(frame, &registers, sizeof(Frame));
+#if defined(__x86_64__)
+	frame->registers.rax = 0;	// what clone gives there
+	asm volatile("mov rsp, %0\n\t"	// RSP is top once all is taken
+		"pop rax\n\t"
+		"pop rdi\n\t"
+		"pop rsi\n\t"
+		"pop rdx\n\t"
+		"pop r10\n\t"
+		"pop r8\n\t"
+		"pop r9\n\t"
+		"popfq\n\t"
+		"pop rcx\n\t"
+		"jmp rcx" : : "r"(frame) : "memory");
+#else
 	frame->registers.eax = 0;	// what clone gives there
 	asm volatile("mov esp, %0\n\t"
 		"pop eax\n\t"
@@ -48,6 +62,7 @@ struct Frame {
 		"pop ebp\n\t"
 		"popfd\n\t"
 		"ret" : : "r"(frame) : "memory");
+#endif
 	__builtin_unreachable();
 }
 

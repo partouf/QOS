@@ -94,6 +94,36 @@ EXTERN module_call_handler
 SYSCALL_ENTRY:
 	SYSCALL_STUB syscall_handler
 
+%if __?BITS?__ == 64
+;---------------------------------
+; The SYSCALL instruction (64-bit only: Linux programs make their system
+; calls with it, bin/linux takes them; qos::syscall::prepare_core points
+; LSTAR here). The CPU arrives in ring 0 with RCX = the caller's RIP, R11
+; = its RFLAGS, IF clear (FMASK), and RSP still the caller's: the kernel
+; stack comes from this core's TSS, reached through KERNEL_GS_BASE (SWAPGS):
+; its RSP0, and RSP2 (no ring 2) to keep the caller's RSP for a moment.
+; It builds the frame an INT 0x80 from ring 3 has, and goes on as that.
+;---------------------------------
+GLOBAL SYSCALL_INSTRUCTION_ENTRY
+
+%define TSS_RSP0		4
+%define TSS_RSP2		20
+%define SYSCALL_USER_CODE	0x1B	; gdt::USER_CODE | 3
+%define SYSCALL_USER_DATA	0x2B	; gdt::USER_DATA | 3
+
+SYSCALL_INSTRUCTION_ENTRY:
+	SWAPGS
+	MOV [GS:TSS_RSP2], RSP
+	MOV RSP, [GS:TSS_RSP0]
+	PUSH SYSCALL_USER_DATA		; SS
+	PUSH QWORD [GS:TSS_RSP2]	; RSP
+	PUSH R11			; RFLAGS
+	PUSH SYSCALL_USER_CODE		; CS
+	PUSH RCX			; RIP
+	SWAPGS
+	SYSCALL_STUB syscall_handler
+%endif
+
 MODULE_CALL_ENTRY:
 	SYSCALL_STUB module_call_handler
 ;---------------------------------

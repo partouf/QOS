@@ -12,6 +12,12 @@ struct Time32 {
 struct Time64 {
 	std::int64_t seconds, nanoseconds;
 };
+// The program's own struct timespec (and timeval): its width's
+#if defined(__x86_64__)
+using Time = Time64;
+#else
+using Time = Time32;
+#endif
 std::int32_t clock_time(std::uint32_t clock, Time32 &into);	// clock_gettime
 std::int32_t clock_time(std::uint32_t clock, Time64 &into);	// clock_gettime64
 
@@ -20,12 +26,13 @@ std::int32_t clock_time(std::uint32_t clock, Time64 &into);	// clock_gettime64
 std::int32_t sleep(std::uint32_t clock, std::uint32_t flags, const Time32 &wanted);
 std::int32_t sleep(std::uint32_t clock, std::uint32_t flags, const Time64 &wanted);
 
-std::int32_t time_of_day(Time32 *into);	// gettimeofday: microseconds in nanoseconds' place
+std::int32_t time_of_day(Time *into);	// gettimeofday: microseconds in nanoseconds' place
+std::intptr_t seconds(std::intptr_t *into);	// time: since 1970, also into if it isn't nullptr
 
 // getrusage: the time the program ran; the rest isn't counted
 struct Usage {
-	std::int32_t seconds, microseconds;	// its own time
-	std::int32_t others[16];		// the system's, and what else Linux counts
+	std::intptr_t seconds, microseconds;	// its own time
+	std::intptr_t others[16];		// the system's, and what else Linux counts
 };
 std::int32_t usage(std::int32_t whose, Usage *into);
 
@@ -33,7 +40,7 @@ std::int32_t usage(std::int32_t whose, Usage *into);
 // only for one the program sends itself (children::send_signal), and
 // SIGCHLD's in rt_sigsuspend (children::wait_for_signal)
 struct SignalAction {
-	std::uint32_t handler, flags, restorer;
+	std::uintptr_t handler, flags, restorer;
 	std::uint32_t mask[2];
 };
 std::int32_t signal_action(std::uint32_t signal, const SignalAction *action, SignalAction *before);
@@ -58,8 +65,14 @@ std::int32_t control(std::uint32_t option);
 std::int32_t random(void *into, std::uint32_t length);	// getrandom
 
 struct Limit {
-	std::uint32_t current, maximum;
+	std::uintptr_t current, maximum;
 };
-std::int32_t limit(std::uint32_t resource, Limit &into);	// ugetrlimit
+std::int32_t limit(std::uint32_t resource, Limit &into);	// ugetrlimit, getrlimit
+
+// prlimit64: the program's own (0 or its number); a new limit is refused
+struct Limit64 {
+	std::uint64_t current, maximum;
+};
+std::int32_t limit(std::int32_t program, std::uint32_t resource, const Limit64 *wanted, Limit64 *into);
 
 } // namespace linux_layer::process

@@ -623,9 +623,6 @@ DATA_PROGRAMS="audioctl videoctl photos"
 # of a test disk (Output/test.img), where programs find them as
 # data/test/NAME. To add one: its name here, then ./build.sh NAME.
 TEST_PROGRAMS="hello bsptest frametest evtest fstest heaptest fattest stdiotest rlimtest tcptest socktest perftest yieldtest keytest jsontest exctest tracetest tmptest proctest duptest forktest spawntest copytest streamtest devtest ssltest runtest grouptest envtest primes udpsend udpecho dnstest threadtest gstest fputest pagestest pthreadtest tlstest cctest typing"
-# Parts only the 32-bit image has (Docs/LongMode.md): bin/linux runs 32-bit
-# Linux programs; QOS_64=1 ./build.sh leaves them out
-ONLY_32_BIT="linux"
 # The programs of PROGRAMS in sbin/, out of sh's PATH (/bin): the daemons,
 # started at boot (mods/startup), and ntpdate (setting the clock needs
 # group 2 or lower: run it from probed)

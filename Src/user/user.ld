@@ -8,7 +8,9 @@
  *   code      .text           read + execute
  *   rodata    .rodata         read only
  *   data      .data + .bss    read + write (.bss zeroed by the loader)
- * Programs start at 0x400000, the start of the user range (qos/kernel/paging.h).
+ * Programs start at 0x400000, the start of the user range (qos/kernel/paging.h),
+ * or where -Wl,-Ttext-segment=ADDRESS says (bin/linux in the
+ * 64-bit image: x86_64 Linux programs are at 0x400000).
  *
  * Calls to module exports (linked against a module's import library,
  * compile.sh) go through the PLT (in .text) and a GOT slot with an
@@ -51,7 +53,7 @@ PHDRS
 
 SECTIONS
 {
-	. = 0x400000;
+	. = SEGMENT_START("text-segment", 0x400000);
 	.text : {
 		__code_start = .;
 		*(.text .text.*)

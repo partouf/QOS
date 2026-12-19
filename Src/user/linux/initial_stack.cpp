@@ -44,7 +44,7 @@ bool has_sse()
 	return __get_cpuid(1, &eax, &ebx, &ecx, &edx) != 0 && (edx & bit_SSE) != 0;
 }
 
-std::uint32_t word(const void *pointer) { return reinterpret_cast<std::uintptr_t>(pointer); }
+std::uintptr_t word(const void *pointer) { return reinterpret_cast<std::uintptr_t>(pointer); }
 
 } // namespace linux_layer::initial_stack::detail
 
@@ -56,7 +56,7 @@ namespace linux_layer::initial_stack {
 	// its INT 0x80s go to the same entry (they fail if this does)
 	qos::runtime::system_call(qos::syscall::LINUX_ENTRY, reinterpret_cast<std::uintptr_t>(&linux_system_call_entry));
 	static_cast<void>(getentropy(detail::random_bytes, sizeof(detail::random_bytes)));
-	static std::vector<std::uint32_t> words;	// not given back: this function doesn't return
+	static std::vector<std::uintptr_t> words;	// not given back: this function doesn't return
 	words.clear();
 	words.push_back(arguments.size());
 	for (const auto &argument : arguments) {
@@ -67,10 +67,13 @@ namespace linux_layer::initial_stack {
 		words.push_back(detail::word(variable.c_str()));
 	}
 	words.push_back(0);
-	const std::uint32_t auxiliary[] = {
+	// a 64-bit program makes its calls with SYSCALL: no AT_SYSINFO
+	const std::uintptr_t auxiliary[] = {
+#if !defined(__x86_64__)
 		detail::AT_SYSINFO, reinterpret_cast<std::uintptr_t>(&linux_system_call_entry),
+#endif
 		detail::AT_PHDR, image.program_headers,
-		detail::AT_PHENT, 32,
+		detail::AT_PHENT, sizeof(elf_file::ProgramHeader),
 		detail::AT_PHNUM, image.program_header_count,
 		detail::AT_PAGESZ, qos::runtime::PAGE_SIZE,
 		detail::AT_BASE, 0,
@@ -91,7 +94,11 @@ namespace linux_layer::initial_stack {
 	// The first time this is below what main() uses: from then on there
 	static std::uintptr_t top = 0;
 	if (top == 0) {
+#if defined(__x86_64__)
+		asm volatile("mov %0, rsp" : "=r"(top));
+#else
 		asm volatile("mov %0, esp" : "=r"(top));
+#endif
 	}
 
 	// Copied to a 16-byte aligned place below it; the registers 0, as Linux
@@ -104,6 +111,34 @@ namespace linux_layer::initial_stack {
 	}
 	const auto *from = words.data();
 	const auto bytes = words.size() * sizeof(words[0]);
+#if defined(__x86_64__)
+	// RDX 0 too; no GS to set (FS's base is 0: forget_thread_area)
+	register const std::uintptr_t entry asm("r11") = image.entry;
+	asm volatile("fninit\n\t"
+		"mov rsp, rdx\n\t"
+		"sub rsp, rcx\n\t"
+		"and rsp, -16\n\t"
+		"mov rdi, rsp\n\t"
+		"shr rcx, 3\n\t"
+		"cld\n\t"
+		"rep movsq\n\t"
+		"xor eax, eax\n\t"
+		"xor ebx, ebx\n\t"
+		"xor ecx, ecx\n\t"
+		"xor edx, edx\n\t"
+		"xor esi, esi\n\t"
+		"xor edi, edi\n\t"
+		"xor ebp, ebp\n\t"
+		"xor r8d, r8d\n\t"
+		"xor r9d, r9d\n\t"
+		"xor r10d, r10d\n\t"
+		"xor r12d, r12d\n\t"
+		"xor r13d, r13d\n\t"
+		"xor r14d, r14d\n\t"
+		"xor r15d, r15d\n\t"
+		"jmp r11"
+		: : "r"(entry), "c"(bytes), "S"(from), "d"(top) : "memory");
+#else
 	asm volatile("fninit\n\t"
 		"mov gs, ebx\n\t"
 		"mov esp, edx\n\t"
@@ -122,6 +157,7 @@ namespace linux_layer::initial_stack {
 		"xor ebp, ebp\n\t"
 		"ret"
 		: : "a"(image.entry), "c"(bytes), "S"(from), "d"(top), "b"(detail::USER_DATA) : "memory");
+#endif
 	__builtin_unreachable();
 }
 
