@@ -25,6 +25,12 @@ have to live below 4GB.
   PML4's last entry points to the PML4, so every table of the active space is
   visible at fixed addresses, as the PAE kernel's recursive directories are now.
   Physical memory is never mapped as a whole (no direct map).
+- **The 64-bit image runs only 64-bit programs** (the user, 2026-12-19): every
+  program is rebuilt for it; 32-bit programs (the ports, `bin/linux`'s 32-bit Linux
+  programs, Zig's `x86-qos`) run on the 32-bit image. So no compatibility mode for
+  programs: exports have the names and argument words a 64-bit build gives them
+  (`std::size_t` mangled `m`, 64-bit words), the same for the module and the
+  program; nothing translates between 32- and 64-bit callers.
 
 The core of this document is what the processor needs to run 64-bit code: the
 checks, the control registers and MSRs, the page tables, the descriptors, and what
@@ -43,9 +49,9 @@ long mode, **the code segment decides** what runs:
 | `L` = 0, `D` = 1 | compatibility mode | the 32-bit ones, as in protected mode | 32-bit, the low 4GB |
 
 So 64-bit registers and opcodes exist only in a code segment with `L` = 1, and that
-segment works only once `LMA` = 1. A 32-bit program keeps running unchanged in a
-compatibility-mode segment; the kernel and the interrupt handlers must be 64-bit
-(below).
+segment works only once `LMA` = 1. A 32-bit program could go on running in a
+compatibility-mode segment, but the 64-bit image runs only 64-bit programs
+(decided above); the kernel and the interrupt handlers must be 64-bit (below).
 
 ## Step by step: from protected mode into 64-bit mode
 
@@ -209,9 +215,9 @@ gates keep DPL 3.
 | GDT (`gdt.h`): 32-bit code and data, expand-down stack `0x10`, TSS `0x30`, thread base `0x38`, processor `0x40` | plus a 64-bit kernel code segment and a 64-bit user code segment; the TSS descriptor two slots; the 32-bit user segments stay for 32-bit programs |
 | TSS: `SS0:ESP0` per processor and per task on a shared core | `RSP0`; `IST1` for `#DF` and NMI (a known stack) |
 | IDT: 8-byte gates; stubs in `idt.inc`, `irq.inc`, `syscall.inc`, `usermode.inc` (`IRETD`) | 16-byte gates; stubs `BITS 64`, save `RAX`..`R15`, `IRETQ`; the exception line prints `RIP` |
-| Entering ring 3: `IRETD` with `0x1B`, `0x2B` | `IRETQ` with the 32-bit user code segment (a 32-bit program, compatibility mode) or the 64-bit one |
-| Thread base: GDT entry `0x38`, loaded into `GS` | 32-bit programs: the same; 64-bit programs: `FS_BASE` by `WRMSR` on each switch |
-| `fpu`: `FXSAVE`/`FXRSTOR` | the `64` forms for 64-bit programs |
+| Entering ring 3: `IRETD` with `0x1B`, `0x2B` | `IRETQ` with a 64-bit user code segment (only 64-bit programs) |
+| Thread base: GDT entry `0x38`, loaded into `GS` | `FS_BASE` by `WRMSR` on each switch |
+| `fpu`: `FXSAVE`/`FXRSTOR` | the `64` forms |
 | `CR0.WP`, `EFER.NXE`, `CR4.OSFXSR`/`OSXMMEXCPT`, `CR4.PCE` (`perf`) | the same |
 
 The code side (compiling QKernel and modules for x86-64: `-m64 -mno-red-zone
@@ -274,26 +280,23 @@ builds QKernel as `Output/qkernel64.*` into `Output/qos64.img` (made from
    recursive slot, the space freed with every frame back (three times), heap
    blocks allocated and freed. The 32-bit image is byte-identical; the classic
    (`QOS_PAE=0`) build still builds.
-4. **Modules**: ELF64 loading, the export ABI for 32-bit callers; every module
-   loads and `init`s.
-5. **APs** into 64-bit mode (`ap_start.asm`), `tasks`, `threads`.
-6. **32-bit programs** in compatibility mode: system calls, module calls, exceptions
-   ending a program, the FPU, shared libraries, the thread base. Then the test disk
-   and the E-350.
-7. **64-bit programs**: a 64-bit user code segment, `FS_BASE`, `FXSAVE64`, the ELF64
-   loader for programs, `x86_64-qos-g++` with picolibc, `libqosrt`, `libposix`; first
-   `data/test/hello64`, then `frametest` with more than 4GB of its own.
+4. **Interrupts, time and the other processors**: the PIC, the IRQ stubs, the
+   APIC and its timer, the clock, the keyboard, then the APs into 64-bit mode
+   (`ap_start.asm`), `tasks`, `threads`.
+5. **Modules**: ELF64 loading (`R_X86_64_*`), the export ABI in 64-bit words, the
+   module runtime and every module built 64-bit; every module loads and `init`s.
+6. **64-bit programs**: `USER_CODE` a 64-bit segment, system calls and module
+   calls, exceptions ending a program, `FS_BASE` for the thread base, `FXSAVE64`,
+   the ELF64 loader for programs and libraries, `x86_64-qos-g++` with picolibc,
+   `libqosrt`, `libposix`; first `data/test/hello64`, then the programs, the test
+   disk, `frametest` with more than 4GB of its own, and the E-350.
 
 Tests on each step: `./run.sh --headless` with `SMP=2` and 6 cores, `-m 6144`, under
 KVM (descriptors), Bochs once for the switch (it names what it refuses).
 
 ## Open choices
 
-- **32-bit programs**: keep them in compatibility mode (ports, `bin/linux`, Zig
-  unchanged), or 64-bit programs only once they work.
 - **`IST`**: stacks of their own for `#DF`, NMI and `#MC`, or none (as now: a fault on
   a bad kernel stack then becomes a triple fault).
 - **System call registers for 64-bit programs**: the 32-bit ones widened (`RAX`,
   `RBX`, `RCX`, `RDX`), or the System V argument registers (`RDI`, `RSI`, `RDX`, ...).
-- **Export names** with `std::size_t` (mangled `j` on i686, `m` on x86-64), and the
-  export ABI's word (32-bit for 32-bit callers, 64-bit for 64-bit ones).

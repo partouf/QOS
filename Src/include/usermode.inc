@@ -26,8 +26,8 @@
 ; Assembled as 64-bit code (long mode, Docs/LongMode.md) PUSHFD, POPFD and
 ; IRETD don't exist: PUSHFQ, POPFQ, IRETQ; the arguments come in RDI, RSI,
 ; RDX (System V), the callee-saved registers are RBX, RBP, R12..R15, and
-; *return_esp holds a 64-bit RSP. The program is entered through the
-; 32-bit user code segment (compatibility mode: a 32-bit program).
+; *return_esp holds a 64-bit RSP. USER_CODE is a 64-bit segment there:
+; the 64-bit image runs only 64-bit programs.
 ;---------------------------------
 
 GLOBAL enter_user

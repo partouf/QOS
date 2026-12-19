@@ -36,9 +36,9 @@ constexpr std::uint16_t PROCESSOR = 0x40;
 constexpr std::uint16_t RPL_USER = 3;
 
 #if defined(__x86_64__)
-// The 64-bit image (Docs/LongMode.md): the same selectors, KERNEL_CODE a
-// 64-bit segment (L), USER_CODE still 32-bit (a 32-bit program runs in
-// compatibility mode), the TSS's descriptor 16 bytes, at the end.
+// The 64-bit image (Docs/LongMode.md): the same selectors, KERNEL_CODE and
+// USER_CODE 64-bit segments (L: that image runs only 64-bit programs), the
+// TSS's descriptor 16 bytes, at the end.
 constexpr std::uint16_t TSS = 0x48;
 constexpr std::uint32_t ENTRIES = TSS / 8 + 2;
 
