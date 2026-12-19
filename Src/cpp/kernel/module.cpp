@@ -80,12 +80,13 @@ void make_read_only(const std::uintptr_t start, const std::uintptr_t end)
 	}
 }
 
-// Apply one relocation table. R_386_RELATIVE: word += base. R_386_JUMP_SLOT
-// / R_386_GLOB_DAT of an undefined symbol (an import from another module):
-// word = the address of that module's exported function, a direct call in
-// ring 0. Anything else refuses the module.
-bool apply_relocations(const std::uintptr_t base, const std::uint32_t size, const std::uint32_t table, const std::uint32_t table_size,
-	const std::uint32_t symtab, const std::uint32_t strtab, const std::uint32_t strsz, symbols::Unresolved &unresolved)
+// Apply one relocation table. R_386_RELATIVE: word += base (x86-64's
+// R_X86_64_RELATIVE: word = base + addend). R_386_JUMP_SLOT / R_386_GLOB_DAT
+// (the same on x86-64) of an undefined symbol (an import from another
+// module): word = the address of that module's exported function, a direct
+// call in ring 0. Anything else refuses the module.
+bool apply_relocations(const std::uintptr_t base, const std::uint32_t size, const elf::Address table, const elf::Address table_size,
+	const elf::Address symtab, const elf::Address strtab, const elf::Address strsz, symbols::Unresolved &unresolved)
 {
 	if (table_size == 0) {
 		return true;
@@ -96,22 +97,44 @@ bool apply_relocations(const std::uintptr_t base, const std::uint32_t size, cons
 	const auto *relocations = reinterpret_cast<const elf::Relocation *>(base + table);
 	for (std::uint32_t i = 0; i < table_size / sizeof(elf::Relocation); ++i) {
 		const auto &r = relocations[i];
+#if defined(__x86_64__)
+		if (r.offset % sizeof(std::uintptr_t) != 0 || r.offset > size || r.offset + sizeof(std::uintptr_t) > size) {
+			return false;
+		}
+#else
 		if (r.offset % 4 != 0 || std::uint64_t{r.offset} + 4 > size) {
 			return false;
 		}
-		auto &word = *reinterpret_cast<std::uint32_t *>(base + r.offset);
-		const std::uint32_t type = r.info & 0xFF;
-		if (type == elf::R_386_RELATIVE && (r.info >> 8) == 0) {
+#endif
+		auto &word = *reinterpret_cast<std::uintptr_t *>(base + r.offset);
+#if defined(__x86_64__)
+		const auto type = elf::relocation_type(r);
+		const auto symbol_index = elf::relocation_symbol(r);
+		if (type == elf::R_X86_64_RELATIVE && symbol_index == 0) {
+			word = base + static_cast<std::uintptr_t>(r.addend);
+			continue;
+		}
+		if (type != elf::R_X86_64_JUMP_SLOT && type != elf::R_X86_64_GLOB_DAT) {
+			return false;
+		}
+		const std::uint64_t entry = std::uint64_t{symtab} + std::uint64_t{symbol_index} * sizeof(elf::Symbol);
+		if (symbol_index == 0 || entry + sizeof(elf::Symbol) > size) {
+			return false;
+		}
+#else
+		const std::uint32_t type = elf::relocation_type(r);
+		if (type == elf::R_386_RELATIVE && elf::relocation_symbol(r) == 0) {
 			word += base;
 			continue;
 		}
 		if (type != elf::R_386_JUMP_SLOT && type != elf::R_386_GLOB_DAT) {
 			return false;
 		}
-		const std::uint64_t entry = std::uint64_t{symtab} + std::uint64_t{r.info >> 8} * sizeof(elf::Symbol);
-		if ((r.info >> 8) == 0 || entry + sizeof(elf::Symbol) > size) {
+		const std::uint64_t entry = std::uint64_t{symtab} + std::uint64_t{elf::relocation_symbol(r)} * sizeof(elf::Symbol);
+		if (elf::relocation_symbol(r) == 0 || entry + sizeof(elf::Symbol) > size) {
 			return false;
 		}
+#endif
 		const auto &symbol = *reinterpret_cast<const elf::Symbol *>(base + static_cast<std::uintptr_t>(entry));
 		if (symbol.section != elf::SHN_UNDEF || symbol.name >= strsz || std::uint64_t{strtab} + strsz > size) {
 			return false;
@@ -125,7 +148,7 @@ bool apply_relocations(const std::uintptr_t base, const std::uint32_t size, cons
 			memcpy(unresolved.name, name, unresolved.length);
 			return false;
 		}
-		word = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(symbols::function(id)));	// (32-bit ELF only: Docs/LongMode.md, step 5)
+		word = reinterpret_cast<std::uintptr_t>(symbols::function(id));
 	}
 	return true;
 }
@@ -141,15 +164,15 @@ bool relocate(const std::uintptr_t base, const std::uint32_t size, const elf::Pr
 	}
 	const auto *entry = reinterpret_cast<const elf::Dynamic *>(base + dynamic.vaddr);
 	const auto count = dynamic.memsz / sizeof(elf::Dynamic);
-	std::uint32_t rel = 0, rel_size = 0, rel_entry = sizeof(elf::Relocation);
-	std::uint32_t jmprel = 0, jmprel_size = 0, plt_type = elf::DT_REL;
-	std::uint32_t symtab = 0, syment = sizeof(elf::Symbol), strtab = 0, strsz = 0;
+	elf::Address rel = 0, rel_size = 0, rel_entry = sizeof(elf::Relocation);
+	elf::Address jmprel = 0, jmprel_size = 0, plt_type = elf::DT_RELOCATIONS;
+	elf::Address symtab = 0, syment = sizeof(elf::Symbol), strtab = 0, strsz = 0;
 	for (std::uint32_t i = 0; i < count && entry[i].tag != elf::DT_NULL; ++i) {
 		const auto value = entry[i].value;
 		switch (entry[i].tag) {
-		case elf::DT_REL: rel = value; break;
-		case elf::DT_RELSZ: rel_size = value; break;
-		case elf::DT_RELENT: rel_entry = value; break;
+		case elf::DT_RELOCATIONS: rel = value; break;
+		case elf::DT_RELOCATIONS_SIZE: rel_size = value; break;
+		case elf::DT_RELOCATIONS_ENTRY: rel_entry = value; break;
 		case elf::DT_JMPREL: jmprel = value; break;
 		case elf::DT_PLTRELSZ: jmprel_size = value; break;
 		case elf::DT_PLTREL: plt_type = value; break;
@@ -161,13 +184,13 @@ bool relocate(const std::uintptr_t base, const std::uint32_t size, const elf::Pr
 		case elf::DT_INIT_ARRAY:
 		case elf::DT_PREINIT_ARRAY:
 		case elf::DT_TEXTREL:
-		case elf::DT_RELA:
+		case elf::DT_OTHER_RELOCATIONS:
 			return false;
 		default:
 			break;	// DT_NEEDED (the mangled names say which module), DT_HASH, ...
 		}
 	}
-	if (rel_entry != sizeof(elf::Relocation) || syment != sizeof(elf::Symbol) || plt_type != elf::DT_REL) {
+	if (rel_entry != sizeof(elf::Relocation) || syment != sizeof(elf::Symbol) || plt_type != elf::DT_RELOCATIONS) {
 		return false;
 	}
 	return apply_relocations(base, size, rel, rel_size, symtab, strtab, strsz, unresolved)

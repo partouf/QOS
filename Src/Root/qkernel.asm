@@ -53,7 +53,7 @@ GLOBAL ap_start_code, ap_start_code_end
 SECTION .rodata
 ap_start_code:
 %ifdef QOS_64
-	INCBIN	"Output/ap_start64.bin"
+	INCBIN	"Output/x86_64/ap_start.bin"
 %else
 	INCBIN	"Output/ap_start.bin"
 %endif

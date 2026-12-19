@@ -17,9 +17,9 @@ STRIP=${STRIP:-strip}
 # loader needs, about half the size)
 store_elf() {
 	if [ -n "$STRIP_PARTS" ]; then
-		$STRIP --strip-all "Output/$1.elf" -o "Output/$1.prt"
+		$STRIP --strip-all "$OUT/$1.elf" -o "$OUT/$1.prt"
 	else
-		cp "Output/$1.elf" "Output/$1.prt"
+		cp "$OUT/$1.elf" "$OUT/$1.prt"
 	fi
 }
 NM=${NM:-nm}
@@ -27,17 +27,29 @@ CXXFILT=${CXXFILT:-c++filt}
 INC="-iSrc/include/"
 . tools/cxxflags.sh
 
-# QOS_64=1: the 64-bit image (Docs/LongMode.md), Output/qos64.img with
-# QKernel built as Output/qkernel64.*, next to the 32-bit Output/qos.img.
-# Built step by step: so far only QKernel (./build.sh kernel).
+# QOS_64=1: the 64-bit image (Docs/LongMode.md), Output/qos64.img, next to
+# the 32-bit Output/qos.img. Its parts are built into Output/x86_64 ($OUT)
+# under the same names as the 32-bit ones in Output. Built step by step: so
+# far QKernel and the modules (./build.sh kernel, ./build.sh modules).
 QOS_64=${QOS_64:-0}
 if [ "$QOS_64" = 1 ]; then
 	IMAGE=Output/qos64.img
-	KERNEL=qkernel64
+	OUT=Output/x86_64
+	NASM_OBJECT=elf64
+	NASM_DEFINES=-DQOS_64
+	LD_EMULATION=elf_x86_64
+	MODULE_FLAGS=$QOS_MODULE64_FLAGS
+	MODULE_WIDTH=-m64
 else
 	IMAGE=Output/qos.img
-	KERNEL=qkernel
+	OUT=Output
+	NASM_OBJECT=elf32
+	NASM_DEFINES=
+	LD_EMULATION=elf_i386
+	MODULE_FLAGS=$QOS_MODULE_FLAGS
+	MODULE_WIDTH=-m32
 fi
+mkdir -p "$OUT/obj"
 
 mkdir -p Output/obj
 
@@ -99,7 +111,7 @@ check_includes() {
 check_layering() {
 	QOS_INCLUDE=Src/cpp/include/qos
 	check_includes Src/user -- kernel/ boot/ storage/ net/
-	check_includes Src/cpp/kernel Src/cpp/long_mode -- runtime/ boot/ net/
+	check_includes Src/cpp/kernel -- runtime/ boot/ net/
 	check_includes Src/cpp/stage2 -- kernel/ runtime/ net/
 	check_includes Src/cpp/common Src/cpp/module Src/modules -- kernel/ runtime/ boot/
 	check_includes $QOS_INCLUDE/*.h $QOS_INCLUDE/abi $QOS_INCLUDE/storage $QOS_INCLUDE/net -- kernel/ runtime/ boot/
@@ -121,16 +133,16 @@ check_layering() {
 # LD_EMULATION=elf_x86_64 (NASM_DEFINES: -D options for the entry code).
 link_program() {
 	name=$1; entry=$2; script=$3; shift 3
-	mkdir -p "Output/obj/$name"
+	mkdir -p "$OUT/obj/$name"
 	objs=""
 	if [ "$entry" != "-" ]; then
-		objs="Output/obj/$name/entry.o"
-		$NASM -f "${NASM_FORMAT:-elf32}" $NASM_DEFINES $INC "$entry" -o "Output/obj/$name/entry.o"
+		objs="$OUT/obj/$name/entry.o"
+		$NASM -f "$NASM_OBJECT" $NASM_DEFINES $INC "$entry" -o "$OUT/obj/$name/entry.o"
 	fi
 	for source in "$@"; do
 		if [ -d "$source" ]; then sources="$source/*.cpp"; else sources="$source"; fi
 		for src in $sources; do
-			obj="Output/obj/$name/$(basename "${src%.cpp}").o"
+			obj="$OUT/obj/$name/$(basename "${src%.cpp}").o"
 			# shellcheck disable=SC2086
 			$CXX -c ${COMPILE_FLAGS:-$QOS_FLAGS} $COMPILE_EXTRA $CXXFLAGS "$src" -o "$obj"
 			# shellcheck disable=SC2086
@@ -139,11 +151,11 @@ link_program() {
 		done
 	done
 	# shellcheck disable=SC2086
-	$LD -m "${LD_EMULATION:-elf_i386}" -T "$script" -Map "Output/$name.map" \
-		--gc-sections --print-gc-sections -o "Output/$name.elf" $objs $LINK_EXTRA 2> "Output/$name.gc" ||
-		{ cat "Output/$name.gc" >&2; exit 1; }
-	$OBJCOPY -O binary "Output/$name.elf" "Output/$name.prt"
-	$OBJDUMP -d -M intel -C "Output/$name.elf" > "Output/$name.lst"
+	$LD -m "$LD_EMULATION" -T "$script" -Map "$OUT/$name.map" \
+		--gc-sections --print-gc-sections -o "$OUT/$name.elf" $objs $LINK_EXTRA 2> "$OUT/$name.gc" ||
+		{ cat "$OUT/$name.gc" >&2; exit 1; }
+	$OBJCOPY -O binary "$OUT/$name.elf" "$OUT/$name.prt"
+	$OBJDUMP -d -M intel -C "$OUT/$name.elf" > "$OUT/$name.lst"
 }
 
 # import_library NAME OBJECT...
@@ -165,18 +177,18 @@ link_program() {
 import_library() {
 	name=$1; shift
 	objs="$*"
-	mkdir -p "Output/obj/$name"
+	mkdir -p "$OUT/obj/$name"
 	# shellcheck disable=SC2086
 	wanted=$($NM --defined-only $objs | awk '{print $3}' | grep '^_ZN3qos10module_api6detail8FunctionI' |
 		$CXXFILT | sed -n 's/^qos::module_api::detail::Function<&\([^,]*\), [^(]*(\*)(\(.*\))>::invoke(.*$/\1(\2)/p' |
 		grep "^$name::" | sort -u)
 	exports=""
-	: > "Output/obj/$name/imports.asm"
+	: > "$OUT/obj/$name/imports.asm"
 	# shellcheck disable=SC2086
 	for symbol in $($NM --defined-only $objs | awk '$2 == "T" {print $3}' | sort -u); do
 		if echo "$wanted" | grep -qxF -- "$($CXXFILT "$symbol")"; then
 			exports="$exports $symbol"
-			printf 'global %s:function\n%s:\n\tud2\n' "$symbol" "$symbol" >> "Output/obj/$name/imports.asm"
+			printf 'global %s:function\n%s:\n\tud2\n' "$symbol" "$symbol" >> "$OUT/obj/$name/imports.asm"
 		fi
 	done
 	if [ "$(echo "$wanted" | grep -c .)" != "$(echo $exports | wc -w)" ]; then
@@ -184,11 +196,11 @@ import_library() {
 		echo "$wanted" >&2
 		exit 1
 	fi
-	$NASM -f elf32 "Output/obj/$name/imports.asm" -o "Output/obj/$name/imports.o"
-	$LD -m elf_i386 -shared -soname "$name" -o "Output/lib$name.so" "Output/obj/$name/imports.o"
+	$NASM -f "$NASM_OBJECT" "$OUT/obj/$name/imports.asm" -o "$OUT/obj/$name/imports.o"
+	$LD -m "$LD_EMULATION" -shared -soname "$name" -o "$OUT/lib$name.so" "$OUT/obj/$name/imports.o"
 	# by its soname too, for linking a program whose libraries import it
-	mkdir -p Output/imports
-	ln -sf "../lib$name.so" "Output/imports/$name"
+	mkdir -p $OUT/imports
+	ln -sf "../lib$name.so" "$OUT/imports/$name"
 	echo "  $name exports: $exports"
 }
 
@@ -235,18 +247,18 @@ driver_words() {
 # list.o; std::unordered_map, whose load factor is a float), which ring 0
 # must never run (SSE is off, and a module call doesn't save the program's
 # FPU state): link_module refuses a module with any such instruction.
-MODULE_LIBSTDCXX=$($CXX -m32 -print-file-name=libstdc++.a)
+MODULE_LIBSTDCXX=$($CXX $MODULE_WIDTH -print-file-name=libstdc++.a)
 
-# has_floating_point NAME: whether Output/NAME.lst has an SSE or x87
+# has_floating_point NAME: whether $OUT/NAME.lst has an SSE or x87
 # instruction (the registers xmm0-15 or st(i), or an x87 mnemonic, after the tab
 # objdump puts before it: an address or operand can read "fadd" too)
 has_floating_point() {
-	grep -qP '\b(xmm([0-9]|1[0-5])\b|st\([0-7]\))|\tf(ld|ild|st|stp|istp|isttp|mul|div|divr|add|sub|subr|cos|sin|sqrt|xch|ucom|ucomi|ucomip|com|comp|ldz|ld1|chs|abs|nstcw|ldcw|wait|nclex|xsave|xrstor)\b' "Output/$1.lst"
+	grep -qP '\b(xmm([0-9]|1[0-5])\b|st\([0-7]\))|\tf(ld|ild|st|stp|istp|isttp|mul|div|divr|add|sub|subr|cos|sin|sqrt|xch|ucom|ucomi|ucomip|com|comp|ldz|ld1|chs|abs|nstcw|ldcw|wait|nclex|xsave|xrstor)\b' "$OUT/$1.lst"
 }
 
 link_module() {
 	name=$1; shift
-	mkdir -p "Output/obj/$name"
+	mkdir -p "$OUT/obj/$name"
 	objs=""
 	sources=""
 	for source in "$@"; do
@@ -255,24 +267,24 @@ link_module() {
 	build_picolibc	# its headers
 	for src in $sources Src/cpp/common/memory.cpp Src/cpp/common/string.cpp Src/cpp/common/cxxabi.cpp \
 		Src/cpp/common/spinlock.cpp Src/cpp/module/*.cpp; do
-		obj="Output/obj/$name/$(basename "${src%.cpp}").o"
+		obj="$OUT/obj/$name/$(basename "${src%.cpp}").o"
 		# shellcheck disable=SC2086
-		$CXX -c $QOS_MODULE_FLAGS -fPIE $CXXFLAGS "$src" -o "$obj"
+		$CXX -c $MODULE_FLAGS -fPIE $CXXFLAGS "$src" -o "$obj"
 		# shellcheck disable=SC2086
-		record_compile "$src" "$obj" $QOS_MODULE_FLAGS -fPIE $CXXFLAGS
+		record_compile "$src" "$obj" $MODULE_FLAGS -fPIE $CXXFLAGS
 		objs="$objs $obj"
 	done
 	# through the compiler driver, for the link-time optimisation (-flto in
 	# QOS_MODULE_FLAGS: the driver runs GCC's plugin); ld's own options as -Wl,
 	# shellcheck disable=SC2086
-	$CXX $QOS_MODULE_FLAGS -fPIE $CXXFLAGS -nostdlib -pie -Wl,--no-dynamic-linker -Wl,--build-id=none \
-		-Wl,-z,separate-code -Wl,-z,noexecstack -Wl,-e,qos_module -Wl,-Map,"Output/$name.map" \
-		-Wl,--gc-sections -Wl,--print-gc-sections -o "Output/$name.elf" $objs $(driver_words $LINK_EXTRA) \
-		Output/libmemory.so Output/libdebug.so "$MODULE_LIBSTDCXX" 2> "Output/$name.gc" ||
-		{ cat "Output/$name.gc" >&2; exit 1; }
-	$OBJDUMP -d -M intel -C "Output/$name.elf" > "Output/$name.lst"
+	$CXX $MODULE_FLAGS -fPIE $CXXFLAGS -nostdlib -pie -Wl,--no-dynamic-linker -Wl,--build-id=none \
+		-Wl,-z,separate-code -Wl,-z,noexecstack -Wl,-e,qos_module -Wl,-Map,"$OUT/$name.map" \
+		-Wl,--gc-sections -Wl,--print-gc-sections -o "$OUT/$name.elf" $objs $(driver_words $LINK_EXTRA) \
+		$OUT/libmemory.so $OUT/libdebug.so "$MODULE_LIBSTDCXX" 2> "$OUT/$name.gc" ||
+		{ cat "$OUT/$name.gc" >&2; exit 1; }
+	$OBJDUMP -d -M intel -C "$OUT/$name.elf" > "$OUT/$name.lst"
 	if has_floating_point "$name"; then
-		echo "error: module $name uses floating point or SSE (Output/$name.lst), which ring 0 can't" >&2
+		echo "error: module $name uses floating point or SSE ($OUT/$name.lst), which ring 0 can't" >&2
 		exit 1
 	fi
 	store_elf "$name"
@@ -293,19 +305,19 @@ sectors() {
 # randomness, keyboard and threads) from its objects
 build_kernel() {
 	if [ "$QOS_64" = 1 ]; then
-		# Built step by step (Docs/LongMode.md, Steps): all of QKernel but
-		# kernel_main.cpp; the bring-up kernel_main (Src/cpp/long_mode) runs
-		# what is 64-bit already, the rest the link drops (--gc-sections)
-		$NASM $INC -DQOS_64 Src/Root/ap_start.asm -o Output/ap_start64.bin	# embedded by qkernel.asm
-		# shellcheck disable=SC2046
-		NASM_FORMAT=elf64 NASM_DEFINES=-DQOS_64 LD_EMULATION=elf_x86_64 COMPILE_FLAGS="$QOS_KERNEL64_FLAGS" \
-			link_program qkernel64 Src/Root/qkernel.asm Src/Root/qkernel.ld Src/cpp/long_mode Src/cpp/common \
-			$(ls Src/cpp/kernel/*.cpp | grep -v '/kernel_main\.cpp$')
-		awk '/^[0-9a-f]+ </ { in_fpu = /<qos::fpu::/ } !in_fpu' Output/qkernel64.lst > Output/qkernel64_rest.lst
-		if has_floating_point qkernel64_rest; then
-			echo "error: QKernel uses floating point or SSE outside qos::fpu (Output/qkernel64_rest.lst)" >&2
+		$NASM $INC $NASM_DEFINES Src/Root/ap_start.asm -o "$OUT/ap_start.bin"	# embedded by qkernel.asm
+		COMPILE_FLAGS="$QOS_KERNEL64_FLAGS" \
+			link_program qkernel Src/Root/qkernel.asm Src/Root/qkernel.ld Src/cpp/common Src/cpp/kernel
+		awk '/^[0-9a-f]+ </ { in_fpu = /<qos::fpu::/ } !in_fpu' "$OUT/qkernel.lst" > "$OUT/qkernel_rest.lst"
+		if has_floating_point qkernel_rest; then
+			echo "error: QKernel uses floating point or SSE outside qos::fpu ($OUT/qkernel_rest.lst)" >&2
 			exit 1
 		fi
+		kernel_objs=$objs
+		for kernel_module in $KERNEL_MODULES; do
+			# shellcheck disable=SC2086
+			import_library "$kernel_module" $kernel_objs
+		done
 		return
 	fi
 	$NASM $INC Src/Root/ap_start.asm -o Output/ap_start.bin	# embedded by qkernel.asm
@@ -343,35 +355,35 @@ build_module() {
 	case $1 in
 	testmod) link_module testmod Src/modules/testmod ;;
 	serial) link_module serial Src/modules/serial ;;
-	ata) LINK_EXTRA="$imports Output/libevents.so Output/libpci.so Output/libuptime.so Output/libprograms.so" \
+	ata) LINK_EXTRA="$imports $OUT/libevents.so $OUT/libpci.so $OUT/libuptime.so $OUT/libprograms.so" \
 		link_module ata Src/modules/ata Src/cpp/common/text_line.cpp Src/cpp/common/guid.cpp ;;
-	fs) LINK_EXTRA="$imports Output/libata.so Output/libevents.so Output/libdebug.so Output/libprograms.so Output/librandomness.so Output/libuptime.so" \
+	fs) LINK_EXTRA="$imports $OUT/libata.so $OUT/libevents.so $OUT/libdebug.so $OUT/libprograms.so $OUT/librandomness.so $OUT/libuptime.so" \
 		link_module fs Src/modules/fs $PARTITION_TABLE $CONFIG_FILE Src/cpp/common/qos_fs.cpp Src/cpp/common/text_line.cpp ;;
-	channels) LINK_EXTRA="$imports Output/libfs.so Output/libevents.so Output/libdebug.so Output/libprograms.so Output/libuptime.so" \
+	channels) LINK_EXTRA="$imports $OUT/libfs.so $OUT/libevents.so $OUT/libdebug.so $OUT/libprograms.so $OUT/libuptime.so" \
 		link_module channels Src/modules/channels ;;
-	userenv) LINK_EXTRA="$imports Output/libevents.so Output/libprograms.so" link_module userenv Src/modules/userenv ;;
+	userenv) LINK_EXTRA="$imports $OUT/libevents.so $OUT/libprograms.so" link_module userenv Src/modules/userenv ;;
 	pci) link_module pci Src/modules/pci ;;
 	netdev) link_module netdev Src/modules/netdev ;;
-	e1000) LINK_EXTRA="$imports Output/libpci.so Output/libnetdev.so" link_module e1000 Src/modules/e1000 ;;
-	r8169) LINK_EXTRA="$imports Output/libpci.so Output/libnetdev.so Output/libuptime.so" link_module r8169 Src/modules/r8169 ;;
-	rtl8139) LINK_EXTRA="$imports Output/libpci.so Output/libnetdev.so Output/libuptime.so" link_module rtl8139 Src/modules/rtl8139 ;;
-	netstack) LINK_EXTRA="$imports Output/libnetdev.so Output/libuptime.so Output/libfs.so Output/libevents.so Output/libprograms.so Output/librandomness.so" \
+	e1000) LINK_EXTRA="$imports $OUT/libpci.so $OUT/libnetdev.so" link_module e1000 Src/modules/e1000 ;;
+	r8169) LINK_EXTRA="$imports $OUT/libpci.so $OUT/libnetdev.so $OUT/libuptime.so" link_module r8169 Src/modules/r8169 ;;
+	rtl8139) LINK_EXTRA="$imports $OUT/libpci.so $OUT/libnetdev.so $OUT/libuptime.so" link_module rtl8139 Src/modules/rtl8139 ;;
+	netstack) LINK_EXTRA="$imports $OUT/libnetdev.so $OUT/libuptime.so $OUT/libfs.so $OUT/libevents.so $OUT/libprograms.so $OUT/librandomness.so" \
 		link_module netstack Src/modules/netstack $CONFIG_FILE ;;
-	netsockets) LINK_EXTRA="$imports Output/libnetstack.so Output/libevents.so Output/libprograms.so" \
+	netsockets) LINK_EXTRA="$imports $OUT/libnetstack.so $OUT/libevents.so $OUT/libprograms.so" \
 		link_module netsockets Src/modules/netsockets $NETSTACK_CALLS ;;
-	netterm) LINK_EXTRA="$imports Output/libchannels.so Output/libnetstack.so" link_module netterm Src/modules/netterm $NETSTACK_CALLS ;;
-	thermal) LINK_EXTRA="$imports Output/libpci.so" link_module thermal Src/modules/thermal Src/cpp/common/text_line.cpp ;;
-	probe) LINK_EXTRA="$imports Output/libata.so Output/libdebug.so" link_module probe Src/modules/probe ;;
-	perf) LINK_EXTRA="$imports Output/libcpus.so Output/libdebug.so" link_module perf Src/modules/perf Src/cpp/common/text_line.cpp ;;
-	hdaudio) LINK_EXTRA="$imports Output/libpci.so Output/libdebug.so Output/libuptime.so Output/libprograms.so" link_module hdaudio Src/modules/hdaudio Src/cpp/common/text_line.cpp ;;
-	display) LINK_EXTRA="$imports Output/libchannels.so Output/libfs.so Output/libprograms.so Output/libuptime.so" link_module display Src/modules/display ;;
-	bochsvga) LINK_EXTRA="$imports Output/libpci.so Output/libchannels.so" link_module bochsvga Src/modules/bochsvga ;;
-	radeon) LINK_EXTRA="$imports Output/libpci.so Output/libdebug.so Output/libuptime.so Output/libchannels.so" link_module radeon Src/modules/radeon Src/cpp/common/text_line.cpp ;;
-	usb) LINK_EXTRA="$imports Output/libfs.so Output/libpci.so Output/libuptime.so Output/libkeyboard.so Output/libdebug.so" \
+	netterm) LINK_EXTRA="$imports $OUT/libchannels.so $OUT/libnetstack.so" link_module netterm Src/modules/netterm $NETSTACK_CALLS ;;
+	thermal) LINK_EXTRA="$imports $OUT/libpci.so" link_module thermal Src/modules/thermal Src/cpp/common/text_line.cpp ;;
+	probe) LINK_EXTRA="$imports $OUT/libata.so $OUT/libdebug.so" link_module probe Src/modules/probe ;;
+	perf) LINK_EXTRA="$imports $OUT/libcpus.so $OUT/libdebug.so" link_module perf Src/modules/perf Src/cpp/common/text_line.cpp ;;
+	hdaudio) LINK_EXTRA="$imports $OUT/libpci.so $OUT/libdebug.so $OUT/libuptime.so $OUT/libprograms.so" link_module hdaudio Src/modules/hdaudio Src/cpp/common/text_line.cpp ;;
+	display) LINK_EXTRA="$imports $OUT/libchannels.so $OUT/libfs.so $OUT/libprograms.so $OUT/libuptime.so" link_module display Src/modules/display ;;
+	bochsvga) LINK_EXTRA="$imports $OUT/libpci.so $OUT/libchannels.so" link_module bochsvga Src/modules/bochsvga ;;
+	radeon) LINK_EXTRA="$imports $OUT/libpci.so $OUT/libdebug.so $OUT/libuptime.so $OUT/libchannels.so" link_module radeon Src/modules/radeon Src/cpp/common/text_line.cpp ;;
+	usb) LINK_EXTRA="$imports $OUT/libfs.so $OUT/libpci.so $OUT/libuptime.so $OUT/libkeyboard.so $OUT/libdebug.so" \
 		link_module usb Src/modules/usb Src/cpp/common/text_line.cpp ;;
-	hotkeys) LINK_EXTRA="$imports Output/libkeyboard.so Output/libevents.so Output/libfs.so Output/libuptime.so Output/libdebug.so Output/libchannels.so Output/libhdaudio.so" \
+	hotkeys) LINK_EXTRA="$imports $OUT/libkeyboard.so $OUT/libevents.so $OUT/libfs.so $OUT/libuptime.so $OUT/libdebug.so $OUT/libchannels.so $OUT/libhdaudio.so" \
 		link_module hotkeys Src/modules/hotkeys $CONFIG_FILE Src/cpp/common/text_line.cpp ;;
-	startup) LINK_EXTRA="$imports Output/libprograms.so Output/libchannels.so Output/libcpus.so Output/libfs.so Output/libradeon.so Output/libbochsvga.so Output/libdisplay.so Output/libhdaudio.so Output/libdebug.so" link_module startup Src/modules/startup $CONFIG_FILE ;;
+	startup) LINK_EXTRA="$imports $OUT/libprograms.so $OUT/libchannels.so $OUT/libcpus.so $OUT/libfs.so $OUT/libradeon.so $OUT/libbochsvga.so $OUT/libdisplay.so $OUT/libhdaudio.so $OUT/libdebug.so" link_module startup Src/modules/startup $CONFIG_FILE ;;
 	*) echo "error: no module $1 (add it to build_module and MODULES in tools/build_lib.sh)" >&2; exit 1 ;;
 	esac
 }
@@ -688,7 +700,7 @@ put_libraries() {
 # and a failure stops the build (sh has no pipefail)
 image_put() {
 	put_image=$1; put_path=$2; put_part=$3; shift 3
-	qosfs_run "$put_image" put "$@" "Output/$put_part.prt" "$put_path"
+	qosfs_run "$put_image" put "$@" "$OUT/$put_part.prt" "$put_path"
 }
 # qosfs_run IMAGE COMMAND...
 qosfs_run() {

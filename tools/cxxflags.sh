@@ -57,6 +57,9 @@ QOS_KERNEL64_FLAGS="$(echo "$QOS_FLAGS" | sed 's/-m32 -march=i686/-m64 -march=x8
 # without the plugin still works. Stage 2 and QKernel stay without.
 QOS_LTO_FLAGS="-flto=auto -ffat-lto-objects"
 QOS_MODULE_FLAGS="$QOS_COMMON_FLAGS $QOS_LTO_FLAGS --sysroot=$ROOT/Output/picolibc -I$ROOT/Src/user/runtime/include -I$ROOT/third_party/libstdc++"
+# The modules of the 64-bit image: as QKernel's there (picolibc's headers
+# take the width from the compiler, libstdc++'s c++config.h from gcc's own)
+QOS_MODULE64_FLAGS="$(echo "$QOS_MODULE_FLAGS" | sed 's/-m32 -march=i686/-m64 -march=x86-64 -mno-red-zone -mgeneral-regs-only/; s/-mpreferred-stack-boundary=2//') -DQOS_64"
 
 # User programs: hosted, so the hosted standard headers (<string>,
 # <vector>, ...) are allowed. Their C library is picolibc

@@ -310,7 +310,8 @@ void export_enum_must_be_declared_in_the_module_namespace();
 //                     -> basic_string_view, char_traits, char_traits<char>,
 //                        basic_string_view<char, char_traits<char>>
 //   std::span<char>   St4span I c Lj4294967295E E (dynamic extent, size_t =
-//                     unsigned int) -> span, span<char, ...>
+//                     unsigned int; in 64-bit code Lm18446744073709551615E,
+//                     size_t = unsigned long) -> span, span<char, ...>
 //   std::span<const char>  St4span I Kc Lj4294967295E E
 //                     -> span, const char, span<const char, ...>
 //   std::span<std::byte>  St4span I St4byte Lj4294967295E E
@@ -338,7 +339,8 @@ enum class Candidate : std::uint8_t {
 	ENUMERATION,		// with its name
 	VOID_POINTER,
 };
-constexpr std::string_view DYNAMIC_EXTENT = "Lj4294967295E";
+// std::dynamic_extent as g++ writes it: (std::size_t) -1 with std::size_t's code
+constexpr std::string_view DYNAMIC_EXTENT = sizeof(std::size_t) == 8 ? "Lm18446744073709551615E" : "Lj4294967295E";
 
 // A candidate: its kind, and for an enum its name
 struct CandidateKey {

@@ -87,7 +87,11 @@ void print_cpu()
 	vga_print(", NX "sv);
 	print_yesno(cpu.has_ext_edx(qos::cpuid::EXT_EDX_NX));
 	vga_print("; paging "sv);
+#if defined(__x86_64__)
+	vga_print(qos::paging::no_execute() ? "4 levels (long mode) with NX"sv : "4 levels (long mode) without NX"sv);
+#else
 	vga_print(qos::paging::PAE ? (qos::paging::no_execute() ? "PAE with NX"sv : "PAE without NX"sv) : "classic"sv);
+#endif
 	vga_putchar('\n');
 }
 
@@ -297,6 +301,11 @@ void print_clock()
 // ring 0 call), if a module exports it
 void run_startup()
 {
+#if defined(__x86_64__)
+	// the 64-bit image's programs come with Docs/LongMode.md, step 6
+	vga_println("No programs in the 64-bit image yet: startup::run not called"sv);
+	return;
+#endif
 	const auto run = qos::symbols::find_export<startup::run>();
 	if (run == nullptr) {
 		vga_println("No startup::run (mods/startup): no programs to run"sv);

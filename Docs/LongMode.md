@@ -1,6 +1,6 @@
 # 64-bit: setting up long mode
 
-Plan, being built step by step (Steps below): steps 1 to 4 are done.
+Plan, being built step by step (Steps below): steps 1 to 5 are done.
 
 **Decided** (2026-12-18, the user): QKernel and every module become 64-bit code. A
 kernel that stays 32-bit code and only switches the CPU into long mode (as Mac OS X
@@ -232,11 +232,14 @@ The code side (compiling QKernel and modules for x86-64: `-m64 -mno-red-zone
 
 Each step boots and runs the existing programs and tests.
 
-The 64-bit image is built next to the 32-bit one: `QOS_64=1 ./build.sh kernel`
-builds QKernel as `Output/qkernel64.*` into `Output/qos64.img` (made from
-`Output/qos.img` the first time; the rest of it is still the 32-bit image's), and
-`QOS_64=1 ./run.sh` boots that image in `qemu-system-x86_64` (`qemu-system-i386`,
-`run.sh`'s default, hides long mode: the 64-bit image then says so and halts).
+The 64-bit image is built next to the 32-bit one: `QOS_64=1 ./build.sh kernel
+modules` (or single modules) builds its parts into `Output/x86_64` (`$OUT` in
+`tools/build_lib.sh`: the same file names as the 32-bit ones in `Output`; the
+width's NASM format, `ld` emulation, flags and GCC `libstdc++.a` are chosen there
+once) and puts them into `Output/qos64.img` (made from `Output/qos.img` the first
+time; its programs are still the 32-bit image's, not run), and `QOS_64=1 ./run.sh`
+boots that image in `qemu-system-x86_64` (`qemu-system-i386`, `run.sh`'s default,
+hides long mode: the 64-bit image then says so and halts).
 
 1. **The switch alone** (done): QKernel's entry (`qkernel.asm` with `-DQOS_64`,
    `Src/include/long_mode.inc`) checks `LM`, builds an identity-mapped PML4 for the
@@ -247,10 +250,10 @@ builds QKernel as `Output/qkernel64.*` into `Output/qos64.img` (made from
    `-cpu host`; the second with `qemu-system-i386`). Not yet on the E-350 (that
    takes the whole machine for a boot that only halts) or Bochs (not installed).
 2. **Descriptors** (done): the first C++ in the 64-bit image. Until
-   `kernel_main.cpp` builds for it, a bring-up `kernel_main`
-   (`Src/cpp/long_mode/bring_up.cpp`, only that build compiles the folder) runs what
-   is 64-bit already, in `kernel_main.cpp`'s order; the entry calls it with the
-   `BootInfo` in `RDI`. `QOS_CALL`/`QOS_C_CALL` are the System V convention in 64-bit
+   `kernel_main.cpp` built for it (step 5), a bring-up `kernel_main`
+   (`Src/cpp/long_mode/bring_up.cpp`, removed since) ran what was 64-bit already,
+   in `kernel_main.cpp`'s order; the entry calls `kernel_main` with the `BootInfo`
+   in `RDI`. `QOS_CALL`/`QOS_C_CALL` are the System V convention in 64-bit
    code (`qos/qos.h`). The GDT keeps every selector, with `KERNEL_CODE` a 64-bit
    segment and the 16-byte TSS descriptor at `0x48` (`gdt.h`: `ENTRIES`, the 64-bit
    `Tss` with `RSP0` and `IST1`..`IST7`, not used yet); the IDT has 16-byte gates
@@ -302,8 +305,23 @@ builds QKernel as `Output/qkernel64.*` into `Output/qos64.img` (made from
    right UTC; a temporary test: `cpu::run_on_all` on 6 cores, two kernel tasks on a
    shared core taking turns (`BABABA`) and ending. The 32-bit image: all 139 files
    byte-identical.
-5. **Modules**: ELF64 loading (`R_X86_64_*`), the export ABI in 64-bit words, the
-   module runtime and every module built 64-bit; every module loads and `init`s.
+5. **Modules** (done). The 64-bit image runs `kernel_main.cpp` itself now (the
+   bring-up `kernel_main` is gone); only `run_startup` says "No programs in the
+   64-bit image yet" instead of starting them. `qos/kernel/elf.h` has the 64-bit
+   format under the same names (`Header`, `ProgramHeader`, `Dynamic`, `Symbol`,
+   `Relocation` with its addend; `elf::Address`, `CLASS`, `MACHINE`,
+   `DT_RELOCATIONS`, `relocation_type`/`relocation_symbol`), so `module.cpp` loads
+   ELF64 PIEs: `DT_RELA` (and refuses `DT_REL`), `R_X86_64_RELATIVE` (word = base +
+   addend), `R_X86_64_JUMP_SLOT`/`GLOB_DAT` to the imported export. Modules are
+   built with `QOS_MODULE64_FLAGS` (`tools/cxxflags.sh`: `-m64 -mno-red-zone
+   -mgeneral-regs-only`), linked with GCC's 64-bit `libstdc++.a`. The export names
+   are what g++ writes in 64-bit code: the mangler's `DYNAMIC_EXTENT` is
+   `Lm18446744073709551615E` there (`std::size_t` is `m`), and `testmod`'s checks
+   compare with g++'s names of both widths (taken from `nm`). Seen in QEMU (2 and 6
+   processors, 128MB and 6GB): all 24 modules load and register their exports,
+   `ata` and `fs` read the disk (and `fs` the other modules from it), `e1000`'s
+   link is up and `netstack` configured, `perf` counts on 6 of 6 cores. The 32-bit
+   image is byte-identical (all 139 files).
 6. **64-bit programs**: `USER_CODE` a 64-bit segment, system calls and module
    calls, exceptions ending a program, `FS_BASE` for the thread base, `FXSAVE64`,
    the ELF64 loader for programs and libraries, `x86_64-qos-g++` with picolibc,

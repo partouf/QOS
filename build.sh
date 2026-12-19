@@ -34,11 +34,11 @@ if [ ! -f Output/qos.img ]; then
 	exit 1
 fi
 if [ "$QOS_64" = 1 ]; then
-	# the 64-bit image, built step by step: QKernel only so far, the rest
-	# still the 32-bit image's (Docs/LongMode.md)
+	# the 64-bit image, built step by step: QKernel and the modules so far,
+	# the rest still the 32-bit image's (Docs/LongMode.md)
 	for part in "$@"; do
-		if [ "$part" != kernel ]; then
-			echo "error: QOS_64=1 builds only the kernel so far" >&2
+		if [ "$part" != kernel ] && [ "$part" != modules ] && [ ! -d "Src/modules/$part" ]; then
+			echo "error: QOS_64=1 builds only the kernel and the modules so far" >&2
 			exit 1
 		fi
 	done
@@ -57,10 +57,10 @@ put_part() {
 	image_put "$IMAGE" "$put_path" "$put_name" "$@" --grow
 }
 
-# exports_of NAME: the symbols of Output/libNAME.so (empty if none yet)
+# exports_of NAME: the symbols of $OUT/libNAME.so (empty if none yet)
 exports_of() {
-	if [ -f "Output/lib$1.so" ]; then
-		$NM -D --defined-only "Output/lib$1.so" | awk '{print $3}' | sort
+	if [ -f "$OUT/lib$1.so" ]; then
+		$NM -D --defined-only "$OUT/lib$1.so" | awk '{print $3}' | sort
 	fi
 }
 CHANGED_EXPORTS=""
@@ -84,13 +84,13 @@ for part in $parts; do
 		after=""
 		for kernel_module in $KERNEL_MODULES; do after="$after$(exports_of "$kernel_module")"; done
 		[ "$before" = "$after" ] || CHANGED_EXPORTS="$CHANGED_EXPORTS $KERNEL_MODULES"
-		size=$(wc -c < "Output/$KERNEL.prt")
+		size=$(wc -c < "$OUT/qkernel.prt")
 		if [ "$size" -gt 1048576 ]; then	# as compile.sh: it must fit below the boot files
 			echo "error: QKernel is $size bytes, it must fit below the boot files (1MB)" >&2
 			exit 1
 		fi
 		# A core file: --force. Stage 2 finds it by name, so it may move.
-		put_part QKernel "$KERNEL" --force
+		put_part QKernel qkernel --force
 	elif [ "$part" = data ]; then
 		echo Data files
 		build_data
