@@ -102,9 +102,9 @@ done
 
 cd "$(dirname "$0")"
 if [ "$QOS_64" = 1 ]; then
-	IMG=${IMG:-Output/qos64.img}
+	IMG=${IMG:-Output/qos64${QOS_CPU:+-$QOS_CPU}.img}
 else
-	IMG=${IMG:-Output/qos.img}
+	IMG=${IMG:-Output/qos${QOS_CPU:+-$QOS_CPU}.img}
 fi
 
 if [ $build -eq 1 ]; then

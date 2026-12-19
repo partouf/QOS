@@ -59,11 +59,15 @@ PORTS_DOWNLOADS=${PORTS_DOWNLOADS:-Output/ports/downloads}
 # Output/qos64.img; the sources are unpacked once for both
 SYSROOT=$OUT/picolibc
 if [ "$QOS_64" = 1 ]; then PORT_BUILDS=Output/ports/build64; PORT_LOGS=Output/ports/x86_64; else PORT_BUILDS=Output/ports/build; PORT_LOGS=Output/ports; fi
+# QOS_CPU=e350: for that processor only (tools/build_lib.sh), in build
+# directories of their own
+if [ -n "$QOS_CPU" ]; then PORT_BUILDS=$PORT_BUILDS-$QOS_CPU; PORT_LOGS=Output/ports/$QOS_ARCH-$QOS_CPU; fi
 # What recipes with their own build use: QOS's compilers of this width, and
 # the flags for building with the plain gcc
 QOS_CC=$ROOT/$OUT/toolchain/bin/$QOS_ARCH-qos-gcc
 QOS_CXX=$ROOT/$OUT/toolchain/bin/$QOS_ARCH-qos-g++
 if [ "$QOS_64" = 1 ]; then QOS_WIDTH_FLAGS="-m64 -march=x86-64"; else QOS_WIDTH_FLAGS="-m32 -march=i686 -mpreferred-stack-boundary=2"; fi
+if [ -n "$CPU_FLAGS" ]; then QOS_WIDTH_FLAGS=$(echo "$QOS_WIDTH_FLAGS" | sed "s/-march=[a-z0-9-]*/$CPU_FLAGS/"); fi
 
 usage() {
 	sed -n '2,/^set -e/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'

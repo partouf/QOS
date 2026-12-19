@@ -20,7 +20,6 @@
 set -e
 cd "$(dirname "$0")/.."
 . tools/build_lib.sh
-if [ "$QOS_64" = 1 ]; then TEST_DISK=Output/test64.img; else TEST_DISK=Output/test.img; fi
 DATA=$((65536 * 512))	# where make_data_disk.sh puts the data partition
 export MTOOLS_SKIP_CHECK=1
 DISK=$TEST_DISK QOS_IMAGE=$IMAGE tools/make_data_disk.sh

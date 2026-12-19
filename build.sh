@@ -36,7 +36,12 @@ fi
 if [ "$QOS_64" = 1 ]; then
 	# the 64-bit image (Docs/LongMode.md), made from the 32-bit one the first
 	# time: what isn't rebuilt yet is still the 32-bit image's
-	[ -f "$IMAGE" ] || cp Output/qos.img "$IMAGE"
+	[ -f "$GENERIC_IMAGE" ] || cp Output/qos.img "$GENERIC_IMAGE"
+fi
+if [ -n "$QOS_CPU" ] && [ ! -f "$IMAGE" ]; then
+	# one processor's image (QOS_CPU, tools/build_lib.sh): from the width's,
+	# whose programs ./build.sh programs then replaces
+	cp "$GENERIC_IMAGE" "$IMAGE"
 fi
 
 # A partial build doesn't replace Output/compile_commands.json
@@ -106,7 +111,7 @@ for part in $parts; do
 		build_program "$part"
 		if ! is_on_data_partition "$part"; then
 			put_part "$(program_file "$part")" "$part" -x -g 4
-		elif { [ "$QOS_64" != 1 ] && [ -f Output/test.img ]; } || { [ "$QOS_64" = 1 ] && [ -f Output/test64.img ]; }; then
+		elif [ -f "$TEST_DISK" ]; then
 			TESTS_CHANGED=1
 		fi
 	else

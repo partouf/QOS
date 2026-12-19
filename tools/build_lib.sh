@@ -53,6 +53,29 @@ else
 	QOS_ARCH=i686
 	PICOLIBC_CODE="'-m32', '-march=i686', '-mpreferred-stack-boundary=2'"
 fi
+# QOS_CPU=e350: the programs and their libraries (picolibc, libposix, the
+# runtime, lib/*.so, the ports) built for that processor only, the AMD
+# E-350 (Bobcat: up to SSSE3 and SSE4a, POPCNT, LZCNT; -march=btver1), not
+# for any x86 of the width. QKernel and the modules stay as they are (no
+# SSE in ring 0). Into a directory and an image of their own, next to the
+# width's (Output/x86_64-e350, Output/qos64-e350.img; Output/i686-e350,
+# Output/qos-e350.img), made from the width's image the first time.
+QOS_CPU=${QOS_CPU:-}
+GENERIC_IMAGE=$IMAGE
+case "$QOS_CPU" in
+"") CPU_FLAGS= ;;
+e350) CPU_FLAGS="-march=btver1 -mtune=btver1" ;;
+*) echo "error: QOS_CPU=$QOS_CPU: known is e350" >&2; exit 1 ;;
+esac
+if [ -n "$QOS_CPU" ]; then
+	OUT=Output/$QOS_ARCH-$QOS_CPU
+	IMAGE=${IMAGE%.img}-$QOS_CPU.img
+	PICOLIBC_CODE=$(echo "$PICOLIBC_CODE" | sed "s/'-march=[a-z0-9-]*'/'-march=btver1', '-mtune=btver1'/")
+fi
+export QOS_CPU
+# its test disk (tools/make_test_disk.sh): Output/test.img, test64.img,
+# test64-e350.img
+TEST_DISK=Output/test${IMAGE#Output/qos}
 mkdir -p "$OUT/obj"
 
 mkdir -p Output/obj
@@ -518,7 +541,7 @@ build_program_libraries() {
 QOS_PROGRAM_CXX=$ROOT/$OUT/toolchain/bin/$QOS_ARCH-qos-g++
 make_toolchain() {
 	[ -n "$TOOLCHAIN_MADE" ] && return
-	CXX=$CXX QOS_OUTPUT=$ROOT/$OUT QOS_ARCH=$QOS_ARCH tools/make_toolchain.sh > /dev/null || exit 1
+	CXX=$CXX QOS_OUTPUT=$ROOT/$OUT QOS_ARCH=$QOS_ARCH QOS_CPU_FLAGS="$CPU_FLAGS" tools/make_toolchain.sh > /dev/null || exit 1
 	TOOLCHAIN_MADE=1
 }
 

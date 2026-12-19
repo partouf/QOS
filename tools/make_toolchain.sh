@@ -19,6 +19,8 @@
 # QOS_ARCH=x86_64 makes x86_64-qos-gcc and x86_64-qos-g++ instead, for the
 # 64-bit image's programs (Docs/LongMode.md; its QOS_OUTPUT is
 # Output/x86_64): 64-bit code, the ABI's own stack alignment.
+# QOS_CPU_FLAGS (-march=... -mtune=...) instead of the width's own: code
+# for one processor (QOS_CPU in tools/build_lib.sh).
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUTPUT=${QOS_OUTPUT:-$ROOT/Output}
@@ -30,12 +32,12 @@ mkdir -p "$TOOLCHAIN/bin"
 QOS_ARCH=${QOS_ARCH:-i686}
 if [ "$QOS_ARCH" = x86_64 ]; then
 	WIDTH=-m64
-	WIDTH_FLAGS="%{!m64:-m64} -march=x86-64 -mtune=generic"
+	WIDTH_FLAGS="%{!m64:-m64} ${QOS_CPU_FLAGS:--march=x86-64 -mtune=generic}"
 	EMULATION=elf_x86_64
 	BITS=64
 else
 	WIDTH=-m32
-	WIDTH_FLAGS="%{!m32:-m32} -march=i686 -mtune=i686 -mpreferred-stack-boundary=2"
+	WIDTH_FLAGS="%{!m32:-m32} ${QOS_CPU_FLAGS:--march=i686 -mtune=i686} -mpreferred-stack-boundary=2"
 	EMULATION=elf_i386
 	BITS=32
 fi
