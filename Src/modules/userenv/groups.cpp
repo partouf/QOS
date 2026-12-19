@@ -25,7 +25,10 @@ struct Group {
 
 // What a new group starts with
 constexpr std::string_view INITIAL_CWD = "/";
-constexpr std::string_view INITIAL_PATH = "/bin:/data/bin";	// absolute: still right after a cd; the second on the data partition
+// absolute: still right after a cd; the second on the data partition, the
+// third the Linux programs installed there (vim, bash: Docs/LinuxPrograms.md),
+// last so that QOS's own programs of the same name come first
+constexpr std::string_view INITIAL_PATH = "/bin:/data/bin:/data/linux/usr/bin";
 constexpr std::string_view INITIAL_HOME = "/";
 constexpr std::string_view INITIAL_SHELL = "/bin/sh";
 
