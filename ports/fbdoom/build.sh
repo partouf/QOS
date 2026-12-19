@@ -2,8 +2,10 @@
 # Doom for bin/linux, with sound (Docs/LinuxGraphics.md): fbDOOM, with the music
 # and the OPL2 emulator of Chocolate Doom, which it came from, and
 # i_sound_oss.c (effects and music to /dev/dsp). A static Linux program, 32-bit
-# (QOS_64=1: 64-bit, for the 64-bit image's bin/linux):
-#   ports/fbdoom/build.sh [DIRECTORY]	-> DIRECTORY/fbdoom (Output/ports/fbdoom, Output/ports/fbdoom64)
+# (QOS_64=1: 64-bit, for the 64-bit image's bin/linux; QOS_CPU=e350 as well:
+# for the E-350 only, -march=btver1, as QOS_CPU in tools/build_lib.sh):
+#   ports/fbdoom/build.sh [DIRECTORY]	-> DIRECTORY/fbdoom (Output/ports/fbdoom, Output/ports/fbdoom64,
+#					   Output/ports/fbdoom64-e350)
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 if [ "${QOS_64:-0}" = 1 ]; then
@@ -13,6 +15,11 @@ else
 	to=${1:-$here/../../Output/ports/fbdoom}
 	compiler="gcc -m32"
 fi
+case "${QOS_CPU:-}" in
+"") ;;
+e350) to=${1:-$to-e350}; compiler="$compiler -march=btver1 -mtune=btver1" ;;
+*) echo "QOS_CPU=$QOS_CPU: known is e350" >&2; exit 1 ;;
+esac
 mkdir -p "$to"
 cd "$to"
 if [ ! -d fbDOOM ]; then

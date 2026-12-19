@@ -94,6 +94,16 @@ there: otherwise its `configure` builds for this machine (`-march=native`),
 with AVX, which QOS doesn't switch on and the E-350 hasn't. In QEMU: ffmpeg
 and mplayer play `mandel.avi`, Doom's `-timedemo demo1` runs to its end; on
 the E-350 Doom and mplayer work from its console.
+
+For the E-350 only (`QOS_CPU=e350`, as for QOS's own programs, `Build.md`:
+`-march=btver1 -mtune=btver1`): `QOS_64=1 QOS_CPU=e350 ports/fbdoom/build.sh`
+(`Output/ports/fbdoom64-e350`) and `QOS_CPU=e350 Output/ports/gfxstudy/build64.sh`
+(`src64-e350/`, `ffmpeg64-e350`, `mplayer64-e350`; mplayer's own
+`-march=x86-64` comes before it, so it wins). The E-350 runs these since
+2026-12-19. Measured there with `sh`'s `time`, three runs each, the same
+every time: ffmpeg decoding `mandel.avi` (`-f null -`) 1.072 s of CPU time
+instead of 1.100 s, mplayer (`-vo null -nosound`) 1.204 s instead of
+1.223 s: 2.5% and 1.6% less.
 Over the whole width (`-vf scale=1280:720`; `-fs` only centres it here) 3 s of
 it take 3.3 s of CPU time instead of 1.75: about all the E-350 has.
 
