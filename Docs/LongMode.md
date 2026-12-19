@@ -248,7 +248,7 @@ hides long mode: the 64-bit image then says so and halts).
    COM1, then halts. Without `LM` it prints "QKernel: this processor has no long
    mode (64-bit): it takes the 32-bit image" and halts. Both seen in QEMU (KVM,
    `-cpu host`; the second with `qemu-system-i386`). Not yet on the E-350 (that
-   takes the whole machine for a boot that only halts) or Bochs (not installed).
+   takes the whole machine for a boot that only halts).
 2. **Descriptors** (done): the first C++ in the 64-bit image. Until
    `kernel_main.cpp` built for it (step 5), a bring-up `kernel_main`
    (`Src/cpp/long_mode/bring_up.cpp`, removed since) ran what was 64-bit already,
@@ -329,7 +329,7 @@ hides long mode: the 64-bit image then says so and halts).
    disk, `frametest` with more than 4GB of its own, and the E-350.
 
 Tests on each step: `./run.sh --headless` with `SMP=2` and 6 cores, `-m 6144`, under
-KVM (descriptors), Bochs once for the switch (it names what it refuses).
+KVM (descriptors), and the E-350.
 
 ## Open choices
 
