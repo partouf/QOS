@@ -12,6 +12,7 @@ std::uint32_t lookup_export(const std::string_view name)
 	return system_call(syscall::LOOKUP, reinterpret_cast<std::uintptr_t>(name.data()), name.size());
 }
 
+#if !defined(__x86_64__)	// (64-bit programs call the trampolines themselves)
 namespace detail {
 
 // Called as stub(id, args...): takes the Id off the stack so the
@@ -30,5 +31,6 @@ namespace detail {
 }
 
 } // namespace detail
+#endif
 
 } // namespace qos::runtime

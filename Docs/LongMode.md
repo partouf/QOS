@@ -1,6 +1,6 @@
 # 64-bit: setting up long mode
 
-Plan, being built step by step (Steps below): steps 1 to 5 are done.
+Plan, being built step by step (Steps below): steps 1 to 5 are done, 6 is in progress.
 
 **Decided** (2026-12-18, the user): QKernel and every module become 64-bit code. A
 kernel that stays 32-bit code and only switches the CPU into long mode (as Mac OS X
@@ -332,11 +332,44 @@ hides long mode: the 64-bit image then says so and halts).
    `ata` and `fs` read the disk (and `fs` the other modules from it), `e1000`'s
    link is up and `netstack` configured, `perf` counts on 6 of 6 cores. The 32-bit
    image is byte-identical (all 139 files).
-6. **64-bit programs**: `USER_CODE` a 64-bit segment, system calls and module
-   calls, exceptions ending a program, `FS_BASE` for the thread base, `FXSAVE64`,
-   the ELF64 loader for programs and libraries, `x86_64-qos-g++` with picolibc,
-   `libqosrt`, `libposix`; first `data/test/hello64`, then the programs, the test
-   disk, `frametest` with more than 4GB of its own, and the E-350.
+6. **64-bit programs** (in progress). Done so far:
+   - The toolchain: `tools/make_toolchain.sh` with `QOS_ARCH=x86_64` makes
+     `x86_64-qos-gcc`/`-g++` (64-bit code, the ABI's stack alignment, `-m
+     elf_x86_64`), `cmake/qos-toolchain.cmake` takes `QOS_ARCH` too; `QOS_64=1
+     ./build.sh NAME` builds picolibc, `libposix.a`, `libqosrt.a`,
+     `libpthread.a`, `libssp_nonshared.a` and the program into `Output/x86_64`
+     (its own CMake build there). `Src/user/user.ld` takes its format from `ld -m`
+     and has `.rela.dyn`.
+   - System calls: the runtime's `system_call` takes and returns
+     `std::uintptr_t` (RAX; RDI, RSI, RDX); the kernel reads the frame through
+     `syscall::number_or_result`, `argument`, `user_stack` (`qos/abi/syscall.h`,
+     the 64-bit `Frame` as `syscall.inc` pushes it); `carry_out` and the
+     forwarding slot carry `std::uintptr_t`. The calls behind `carry_out` still
+     take 32-bit addresses: enough while programs live below 4GB (the user range
+     ends at `0xE0000000`), to widen for programs above 4GB.
+   - Module calls: the kernel collects a 64-bit call's words from `RDI`..`R9` and
+     the stack as System V placed them, by the export's signature
+     (`symbols.cpp`, `collect_words`), and refuses a buffer size above 32 bits
+     (`check_arguments` would cut it). The trampoline page's place is in
+     `qos/abi/syscall.h` (`TRAMPOLINES`, `trampoline_address`): a 64-bit
+     program's `qos::runtime::call` calls the export's trampoline with the
+     export's own type.
+   - Starting: `write_arguments` lays out `_start(block)`'s frame with 8-byte
+     words, 16-byte aligned as after a call; `enter_user` loads `RDI` from it
+     (threads too) and no longer loads `FS`. The thread base is the `FS_BASE`
+     MSR (`usermode::set_thread_data`); the FPU state `FXSAVE64`/`FXRSTOR64`;
+     the runtime's `copy_here` (fork) in its 64-bit form.
+   - The linker: `RELA` tables, `R_X86_64_RELATIVE`, `_64`, `GLOB_DAT`,
+     `JUMP_SLOT`, `COPY`; constructor lists of 8-byte entries.
+   - Seen in QEMU: `bin/hello`, built 64-bit and started once by a temporary
+     line in `kernel_main`, ran on CPU 1: its global constructor's import
+     (`testmod::add`), the root directory through `fs`, its output stream,
+     "bin/hello exited with 0x000224E1". The 32-bit image is unchanged (all
+     files byte-identical but `tracetest`'s debug information, which records the
+     edited headers' lines).
+
+   Still to do: every program built 64-bit and the startup sequence run, the
+   test disk, `frametest` with more than 4GB of its own, the ports, the E-350.
 
 Tests on each step: `./run.sh --headless` with `SMP=2` and 6 cores, `-m 6144`, under
 KVM (descriptors), and the E-350.

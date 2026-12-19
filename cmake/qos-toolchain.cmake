@@ -21,7 +21,12 @@
 # qosfs's part (Output/qosfs/qosfs IMAGE put -x FILE bin/NAME).
 
 set(CMAKE_SYSTEM_NAME QOS)	# cmake/Platform/QOS.cmake
-set(CMAKE_SYSTEM_PROCESSOR i686)
+# QOS_ARCH=x86_64 (with QOS_OUTPUT .../Output/x86_64): the 64-bit image's
+# programs (Docs/LongMode.md), with x86_64-qos-gcc and x86_64-qos-g++
+if(NOT QOS_ARCH)
+	set(QOS_ARCH i686)
+endif()
+set(CMAKE_SYSTEM_PROCESSOR ${QOS_ARCH})
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}")
 
 get_filename_component(QOS_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
@@ -29,16 +34,16 @@ if(NOT QOS_OUTPUT)
 	set(QOS_OUTPUT "${QOS_ROOT}/Output")
 endif()
 set(QOS_TOOLCHAIN "${QOS_OUTPUT}/toolchain/bin")
-if(NOT EXISTS "${QOS_TOOLCHAIN}/i686-qos-g++")
-	execute_process(COMMAND env QOS_OUTPUT=${QOS_OUTPUT} "${QOS_ROOT}/tools/make_toolchain.sh"
+if(NOT EXISTS "${QOS_TOOLCHAIN}/${QOS_ARCH}-qos-g++")
+	execute_process(COMMAND env QOS_OUTPUT=${QOS_OUTPUT} QOS_ARCH=${QOS_ARCH} "${QOS_ROOT}/tools/make_toolchain.sh"
 		OUTPUT_QUIET COMMAND_ERROR_IS_FATAL ANY)
 endif()
 # -DCMAKE_CXX_COMPILER=/-DCMAKE_C_COMPILER= choose others
 if(NOT CMAKE_C_COMPILER)
-	set(CMAKE_C_COMPILER "${QOS_TOOLCHAIN}/i686-qos-gcc")
+	set(CMAKE_C_COMPILER "${QOS_TOOLCHAIN}/${QOS_ARCH}-qos-gcc")
 endif()
 if(NOT CMAKE_CXX_COMPILER)
-	set(CMAKE_CXX_COMPILER "${QOS_TOOLCHAIN}/i686-qos-g++")
+	set(CMAKE_CXX_COMPILER "${QOS_TOOLCHAIN}/${QOS_ARCH}-qos-g++")
 endif()
 find_program(CMAKE_LINKER NAMES ld REQUIRED)
 find_program(CMAKE_OBJDUMP NAMES objdump REQUIRED)

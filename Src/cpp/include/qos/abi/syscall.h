@@ -218,6 +218,27 @@ enum class Protection : std::uint32_t {
 	EXECUTABLE = 2,
 };
 
+// Where a program finds the trampoline of a module export (LOOKUP's Id): one
+// page of TRAMPOLINE_SIZE-byte stubs (mov eax, Id; int 0x81; ret), mapped
+// read-only in every program (written by qos::symbols, qos/kernel/symbols.h)
+constexpr std::uintptr_t TRAMPOLINES = 0xDFF00000;
+constexpr std::uint32_t TRAMPOLINE_SIZE = 8;
+constexpr std::uint32_t TRAMPOLINE_COUNT = 4096 / TRAMPOLINE_SIZE;
+constexpr std::uintptr_t trampoline_address(const std::uint32_t id)
+{
+	return TRAMPOLINES + id * TRAMPOLINE_SIZE;
+}
+
+#if defined(__x86_64__)
+// Stack frame built by SYSCALL_ENTRY (64-bit, Src/include/syscall.inc) and
+// the CPU, lowest address first
+struct Frame {
+	std::uint64_t r15, r14, r13, r12, r11, r10, r9, r8;
+	std::uint64_t rdi, rsi, rbp, rbx, rdx, rcx, rax;
+	std::uint64_t rip, cs, rflags;
+	std::uint64_t user_rsp, user_ss;	// always, in 64-bit mode
+};
+#else
 // Stack frame built by SYSCALL_ENTRY and the CPU, lowest address first
 struct Frame {
 	std::uint32_t es, ds;
@@ -225,6 +246,66 @@ struct Frame {
 	std::uint32_t eip, cs, eflags;
 	std::uint32_t user_esp, user_ss;	// only when called from ring 3
 };
+#endif
+
+// A frame's parts by their role. The call's number on entry and its result
+// on return: EAX (64-bit: RAX); a module call's Id
+constexpr std::uintptr_t &number_or_result(Frame &frame)
+{
+#if defined(__x86_64__)
+	return frame.rax;
+#else
+	return frame.eax;
+#endif
+}
+constexpr std::uintptr_t number_or_result(const Frame &frame)
+{
+#if defined(__x86_64__)
+	return frame.rax;
+#else
+	return frame.eax;
+#endif
+}
+
+// A system call's arguments 0, 1, 2: EBX, ECX, EDX (64-bit: RDI, RSI, RDX,
+// as a System V call has them, Docs/LongMode.md)
+constexpr std::uintptr_t argument(const Frame &frame, const std::uint32_t index)
+{
+#if defined(__x86_64__)
+	return index == 0 ? frame.rdi : index == 1 ? frame.rsi : frame.rdx;
+#else
+	return index == 0 ? frame.ebx : index == 1 ? frame.ecx : frame.edx;
+#endif
+}
+
+// The caller's stack pointer in ring 3
+constexpr std::uintptr_t &user_stack(Frame &frame)
+{
+#if defined(__x86_64__)
+	return frame.user_rsp;
+#else
+	return frame.user_esp;
+#endif
+}
+constexpr std::uintptr_t user_stack(const Frame &frame)
+{
+#if defined(__x86_64__)
+	return frame.user_rsp;
+#else
+	return frame.user_esp;
+#endif
+}
+
+#if defined(__x86_64__)
+// A System V call's integer argument registers 0..5 (RDI, RSI, RDX, RCX,
+// R8, R9): where a module call's first words are
+constexpr std::uint32_t REGISTER_WORDS = 6;
+constexpr std::uintptr_t register_word(const Frame &frame, const std::uint32_t index)
+{
+	const std::uint64_t words[REGISTER_WORDS] = {frame.rdi, frame.rsi, frame.rdx, frame.rcx, frame.r8, frame.r9};
+	return words[index];
+}
+#endif
 
 // Install the INT 0x80 gate (DPL 3)
 QOS_CALL void init();

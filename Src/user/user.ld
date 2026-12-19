@@ -12,7 +12,7 @@
  *
  * Calls to module exports (linked against a module's import library,
  * compile.sh) go through the PLT (in .text) and a GOT slot with an
- * R_386_JUMP_SLOT relocation. The loader writes the symbol's trampoline
+ * R_386_JUMP_SLOT relocation (R_X86_64_JUMP_SLOT in a 64-bit program). The loader writes the symbol's trampoline
  * address into each slot before it makes the read-only segments
  * read-only, so the GOT and everything the loader reads (.dynamic,
  * .dynsym, .dynstr, .rel.*) live in the rodata segment: once the program
@@ -21,11 +21,11 @@
  *
  * .note.qos says that the file is a QOS program (PT_NOTE).
  *
- * Thread-local storage (thread_local, __thread; i386 variant II):
+ * Thread-local storage (thread_local, __thread; variant II):
  * .tdata and .tbss are the template of each thread's block, in the data
  * segment and described by PT_TLS (QKernel ignores it). The runtime makes
  * a block per thread from it and points GS at it (thread_storage.cpp);
- * the compiler reaches a variable as gs:[offset].
+ * the compiler reaches a variable as gs:[offset] (64-bit: FS, fs:[offset]).
  *
  * Unwind tables, for programs with exceptions (the port libstdcxx,
  * Docs/UserPrograms.md): .eh_frame (how to undo each function's frame),
@@ -34,8 +34,8 @@
  * .gcc_except_table (where the catch blocks and cleanups are), all
  * read-only. Code built without exceptions has almost none.
  */
-OUTPUT_FORMAT(elf32-i386)
-OUTPUT_ARCH(i386)
+/* elf32-i386, or elf64-x86-64 for the 64-bit image (Docs/LongMode.md):
+   from ld -m (the compilers' specs, tools/make_toolchain.sh) */
 ENTRY(_start)
 
 PHDRS
@@ -73,6 +73,7 @@ SECTIONS
 	.dynstr : { *(.dynstr) } :rodata
 	.hash : { *(.hash) } :rodata
 	.rel.dyn : { *(.rel.dyn .rel.plt) } :rodata
+	.rela.dyn : { *(.rela.dyn .rela.plt) } :rodata	/* 64-bit: relocations with an addend */
 	.dynamic : { *(.dynamic) } :rodata :dynamic
 	.got : { *(.got) *(.got.plt) } :rodata
 	.gcc_except_table : { *(.gcc_except_table .gcc_except_table.*) } :rodata

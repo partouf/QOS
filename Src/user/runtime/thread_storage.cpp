@@ -29,10 +29,12 @@ std::uintptr_t variables_size()
 	return round_up(static_cast<std::uintptr_t>(__tbss_end - __tdata_start), alignment());
 }
 
+#if !defined(__x86_64__)
 void load_gs(const std::uint32_t selector)
 {
 	asm volatile("mov gs, %0" : : "r"(selector) : "memory");
 }
+#endif
 
 } // namespace qos::runtime::thread_storage::detail
 
@@ -57,7 +59,11 @@ Block make(const std::uintptr_t top)
 
 void use(const std::uintptr_t thread_pointer)
 {
+#if defined(__x86_64__)
+	system_call(syscall::SET_THREAD_BASE, thread_pointer);	// FS_BASE: the compiler's fs:[offset] reach it
+#else
 	detail::load_gs(system_call(syscall::SET_THREAD_BASE, thread_pointer));
+#endif
 }
 
 std::uintptr_t current()

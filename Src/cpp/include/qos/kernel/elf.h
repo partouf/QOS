@@ -199,7 +199,9 @@ constexpr std::uint32_t R_386_RELATIVE = 8;	// word += load base
 constexpr std::uint32_t R_386_IRELATIVE = 42;	// word = a resolver's result (GNU ifunc: refused, it would run code)
 // x86-64's (the same numbers as i386's for these four, but on 8-byte words,
 // with the addend in the relocation)
+constexpr std::uint32_t R_X86_64_NONE = 0;
 constexpr std::uint32_t R_X86_64_64 = 1;		// word = address of the symbol + addend
+constexpr std::uint32_t R_X86_64_COPY = 5;		// copy the symbol's bytes (a library's variable) here
 constexpr std::uint32_t R_X86_64_GLOB_DAT = 6;	// word = address of the symbol
 constexpr std::uint32_t R_X86_64_JUMP_SLOT = 7;	// GOT slot of a PLT entry = address of the symbol
 constexpr std::uint32_t R_X86_64_RELATIVE = 8;	// word = load base + addend

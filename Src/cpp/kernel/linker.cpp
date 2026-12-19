@@ -433,7 +433,7 @@ bool Link::parse_dynamic(Object &object, const elf::ProgramHeader &dynamic, cons
 	}
 	std::uint32_t symbol_size = sizeof(elf::Symbol);
 	std::uint32_t relocation_size = sizeof(elf::Relocation);
-	std::uint32_t plt_type = elf::DT_REL;
+	std::uint32_t plt_type = elf::DT_RELOCATIONS;
 	const auto *entries = reinterpret_cast<const elf::Dynamic *>(object.base + dynamic.vaddr);
 	for (std::uint32_t i = 0; i < dynamic.memsz / sizeof(elf::Dynamic) && entries[i].tag != elf::DT_NULL; ++i) {
 		const auto value = entries[i].value;
@@ -449,9 +449,9 @@ bool Link::parse_dynamic(Object &object, const elf::ProgramHeader &dynamic, cons
 		case elf::DT_SYMENT: symbol_size = value; break;
 		case elf::DT_STRTAB: object.strtab = value; break;
 		case elf::DT_STRSZ: object.strsz = value; break;
-		case elf::DT_REL: object.rel = value; break;
-		case elf::DT_RELSZ: object.rel_size = value; break;
-		case elf::DT_RELENT: relocation_size = value; break;
+		case elf::DT_RELOCATIONS: object.rel = value; break;
+		case elf::DT_RELOCATIONS_SIZE: object.rel_size = value; break;
+		case elf::DT_RELOCATIONS_ENTRY: relocation_size = value; break;
 		case elf::DT_JMPREL: object.jmprel = value; break;
 		case elf::DT_PLTRELSZ: object.jmprel_size = value; break;
 		case elf::DT_PLTREL: plt_type = value; break;
@@ -464,7 +464,7 @@ bool Link::parse_dynamic(Object &object, const elf::ProgramHeader &dynamic, cons
 				return false;	// only a program may have one
 			}
 			break;
-		case elf::DT_RELA:
+		case elf::DT_OTHER_RELOCATIONS:
 		case elf::DT_TEXTREL:
 		case elf::DT_INIT:	// code that would have to run: nothing runs it
 		case elf::DT_FINI:
@@ -473,9 +473,9 @@ bool Link::parse_dynamic(Object &object, const elf::ProgramHeader &dynamic, cons
 			break;	// DT_SONAME, DT_FLAGS, DT_RELCOUNT, DT_PLTGOT, ...
 		}
 	}
-	if (symbol_size != sizeof(elf::Symbol) || relocation_size != sizeof(elf::Relocation) || plt_type != elf::DT_REL
+	if (symbol_size != sizeof(elf::Symbol) || relocation_size != sizeof(elf::Relocation) || plt_type != elf::DT_RELOCATIONS
 		|| (object.strtab != 0 && !inside(object, object.base + object.strtab, object.strsz))
-		|| object.init_size % 4 != 0 || object.fini_size % 4 != 0
+		|| object.init_size % sizeof(std::uintptr_t) != 0 || object.fini_size % sizeof(std::uintptr_t) != 0
 		|| (object.init_size != 0 && !inside(object, object.base + object.init_array, object.init_size))
 		|| (object.fini_size != 0 && !inside(object, object.base + object.fini_array, object.fini_size))) {
 		return false;
@@ -738,6 +738,60 @@ bool Link::relocate_table(const std::uint32_t index, const std::uint32_t table, 
 		return false;
 	}
 	const auto *relocations = reinterpret_cast<const elf::Relocation *>(object.base + table);
+#if defined(__x86_64__)
+	// x86-64: the same kinds on 8-byte words, the addend in the relocation
+	for (std::uint32_t i = 0; i < size / sizeof(elf::Relocation); ++i) {
+		const auto &relocation = relocations[i];
+		const auto type = elf::relocation_type(relocation);
+		const auto symbol_index = elf::relocation_symbol(relocation);
+		const std::uintptr_t where = object.base + relocation.offset;
+		constexpr std::uint32_t WORD = sizeof(std::uintptr_t);
+		if (type == elf::R_X86_64_NONE) {
+			continue;
+		}
+		if (type == elf::R_X86_64_RELATIVE) {
+			if (symbol_index != 0 || where % WORD != 0 || !may_write(index, where, WORD)) {
+				return false;
+			}
+			*reinterpret_cast<std::uintptr_t *>(where) = object.base + static_cast<std::uintptr_t>(relocation.addend);
+			continue;
+		}
+		if ((type != elf::R_X86_64_64 && type != elf::R_X86_64_GLOB_DAT && type != elf::R_X86_64_JUMP_SLOT
+			    && type != elf::R_X86_64_COPY)
+			|| symbol_index == 0 || symbol_index >= object.symbol_count) {
+			return false;	// ifunc (R_X86_64_IRELATIVE), TLS, ...: refused
+		}
+		const auto &symbol = symbol_at(object, symbol_index);
+		const auto name = name_at(object, symbol.name);
+		if (name.empty()) {
+			return false;
+		}
+		std::uintptr_t address = 0;
+		std::uint32_t defined_in = 0;
+		if (type == elf::R_X86_64_COPY) {
+			// the program's copy of a library's variable, with its first value
+			if (index != 0 || !resolve(index, name, true, address, defined_in) || !may_write(index, where, symbol.size)
+				|| !inside(objects_[defined_in], address, symbol.size)) {
+				name_failure(failure_.import, name);
+				return false;
+			}
+			memcpy(reinterpret_cast<void *>(where), reinterpret_cast<const void *>(address), symbol.size);
+			continue;
+		}
+		if (where % WORD != 0 || !may_write(index, where, WORD)) {
+			return false;
+		}
+		if (!resolve(index, name, false, address, defined_in)) {
+			if ((symbol.info >> 4) != elf::STB_WEAK) {
+				name_failure(failure_.import, name);
+				return false;
+			}
+			address = 0;	// an undefined weak symbol
+		}
+		*reinterpret_cast<std::uintptr_t *>(where) =
+			type == elf::R_X86_64_64 ? address + static_cast<std::uintptr_t>(relocation.addend) : address;
+	}
+#else
 	for (std::uint32_t i = 0; i < size / sizeof(elf::Relocation); ++i) {
 		const auto &relocation = relocations[i];
 		const std::uint32_t type = relocation.info & 0xFF;
@@ -788,6 +842,7 @@ bool Link::relocate_table(const std::uint32_t index, const std::uint32_t table, 
 		auto &word = *reinterpret_cast<std::uint32_t *>(where);
 		word = type == elf::R_386_32 ? word + address : address;
 	}
+#endif
 	return true;
 }
 

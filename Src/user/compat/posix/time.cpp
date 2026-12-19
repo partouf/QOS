@@ -151,7 +151,7 @@ int clock_settime(const clockid_t which, const struct timespec *time)
 		return -1;
 	}
 	const std::int64_t nanoseconds = time->tv_sec * detail::NANOSECONDS_PER_SECOND + time->tv_nsec;
-	const auto result = qos::runtime::system_call(qos::syscall::SET_CLOCK, reinterpret_cast<std::uint32_t>(&nanoseconds));
+	const auto result = qos::runtime::system_call(qos::syscall::SET_CLOCK, reinterpret_cast<std::uintptr_t>(&nanoseconds));
 	if (result == qos::syscall::NOT_ALLOWED) {
 		errno = EPERM;
 		return -1;

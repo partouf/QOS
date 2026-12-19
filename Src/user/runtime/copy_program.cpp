@@ -16,9 +16,37 @@ namespace qos::runtime::copying {
 
 // COPY_PROGRAM with sharing: its answer, and 0 in the copy, which starts
 // behind the call with the registers a function must keep, from the stack
-// (the same address in its own memory)
+// (the same address in its own memory). The call's arguments: where to
+// resume, the stack there, the sharing (32-bit: EBX, ECX, EDX; 64-bit: RDI,
+// RSI, RDX, the sharing coming in EDI)
 [[gnu::naked, gnu::noinline]] std::uint32_t copy_here(std::uint32_t)
 {
+#if defined(__x86_64__)
+	asm volatile(
+		"push rbp\n\t"
+		"push rbx\n\t"
+		"push r12\n\t"
+		"push r13\n\t"
+		"push r14\n\t"
+		"push r15\n\t"
+		"mov edx, edi\n\t"
+		"mov eax, %0\n\t"
+		"lea rdi, [rip + 1f]\n\t"
+		"mov rsi, rsp\n\t"
+		"int 0x80\n\t"
+		"jmp 2f\n"
+		"1:\n\t"
+		"xor eax, eax\n"
+		"2:\n\t"
+		"pop r15\n\t"
+		"pop r14\n\t"
+		"pop r13\n\t"
+		"pop r12\n\t"
+		"pop rbx\n\t"
+		"pop rbp\n\t"
+		"ret"
+		: : "i"(syscall::COPY_PROGRAM));
+#else
 	asm volatile(
 		"push ebp\n\t"
 		"push ebx\n\t"
@@ -39,6 +67,7 @@ namespace qos::runtime::copying {
 		"pop ebp\n\t"
 		"ret"
 		: : "i"(syscall::COPY_PROGRAM));
+#endif
 }
 
 bool has_fxsr()

@@ -6,10 +6,14 @@
 
 namespace qos::runtime {
 
-std::uint32_t system_call(const std::uint32_t number, const std::uint32_t a, const std::uint32_t b, const std::uint32_t c)
+std::uintptr_t system_call(const std::uintptr_t number, const std::uintptr_t a, const std::uintptr_t b, const std::uintptr_t c)
 {
-	std::uint32_t result;
+	std::uintptr_t result;
+#if defined(__x86_64__)
+	asm volatile("int 0x80" : "=a"(result) : "a"(number), "D"(a), "S"(b), "d"(c) : "memory");
+#else
 	asm volatile("int 0x80" : "=a"(result) : "a"(number), "b"(a), "c"(b), "d"(c) : "memory");
+#endif
 	return result;
 }
 

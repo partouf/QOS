@@ -25,9 +25,9 @@
 
 namespace qos::syscall {
 
-// Carry out call number here, with its arguments (syscall.cpp): EAX's
-// result
-QOS_CALL std::uint32_t carry_out(std::uint32_t number, std::uint32_t ebx, std::uint32_t ecx, std::uint32_t edx);
+// Carry out call number here, with its arguments (syscall.cpp; the frame's
+// syscall::argument 0, 1, 2): the result for EAX (RAX)
+QOS_CALL std::uintptr_t carry_out(std::uintptr_t number, std::uintptr_t first, std::uintptr_t second, std::uintptr_t third);
 
 // Whether call number runs on the caller's core: EXIT, YIELD, EVENT_WAIT
 // (they end the program there or wait), PROGRAM and CLOCK (they only

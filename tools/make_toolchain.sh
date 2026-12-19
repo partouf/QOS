@@ -16,6 +16,9 @@
 # libraries come from a QOS build (./compile.sh, or ./build.sh programs).
 # The compiler: CXX (gcc next to it), else QOS_GCC_ROOT's. A file is only
 # written when it changes, so its time says when the toolchain last did.
+# QOS_ARCH=x86_64 makes x86_64-qos-gcc and x86_64-qos-g++ instead, for the
+# 64-bit image's programs (Docs/LongMode.md; its QOS_OUTPUT is
+# Output/x86_64): 64-bit code, the ABI's own stack alignment.
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUTPUT=${QOS_OUTPUT:-$ROOT/Output}
@@ -24,7 +27,19 @@ GXX=${CXX:-$GCC_ROOT/bin/g++}
 GCC=${GXX%g++}gcc
 TOOLCHAIN=$OUTPUT/toolchain
 mkdir -p "$TOOLCHAIN/bin"
-LIBGCC=$("$GCC" -m32 -print-libgcc-file-name)
+QOS_ARCH=${QOS_ARCH:-i686}
+if [ "$QOS_ARCH" = x86_64 ]; then
+	WIDTH=-m64
+	WIDTH_FLAGS="%{!m64:-m64} -march=x86-64 -mtune=generic"
+	EMULATION=elf_x86_64
+	BITS=64
+else
+	WIDTH=-m32
+	WIDTH_FLAGS="%{!m32:-m32} -march=i686 -mtune=i686 -mpreferred-stack-boundary=2"
+	EMULATION=elf_i386
+	BITS=32
+fi
+LIBGCC=$("$GCC" $WIDTH -print-libgcc-file-name)
 
 # write_if_changed FILE: stdin into FILE, unless it holds that already
 write_if_changed() {
@@ -45,10 +60,10 @@ write_if_changed() {
 #   link, startfile, lib, libgcc, endfile: the link (gcc's own for
 #              Linux replaced: no crt1.o, glibc, dynamic linker)
 write_if_changed "$TOOLCHAIN/qos.specs" <<EOF
-# QOS programs (32-bit, ring 3) with gcc: made by tools/make_toolchain.sh
+# QOS programs ($BITS-bit, ring 3) with gcc: made by tools/make_toolchain.sh
 
 *self_spec:
-+ %{!m32:-m32} -march=i686 -mtune=i686 -mpreferred-stack-boundary=2 %{!masm=*:-masm=intel} -fno-builtin -fno-asynchronous-unwind-tables %{!fpic:%{!fPIC:%{!shared:-fno-pic}}} %{shared:-fPIC} -fstack-protector-strong -mstack-protector-guard=global -fcf-protection=none -fno-ident --param=min-pagesize=0 -ffunction-sections -fdata-sections %{!fno-lto:-flto=auto -ffat-lto-objects} %{!shared:-no-pie} %{!-sysroot=*:--sysroot=$OUTPUT/picolibc} -L$OUTPUT
++ $WIDTH_FLAGS %{!masm=*:-masm=intel} -fno-builtin -fno-asynchronous-unwind-tables %{!fpic:%{!fPIC:%{!shared:-fno-pic}}} %{shared:-fPIC} -fstack-protector-strong -mstack-protector-guard=global -fcf-protection=none -fno-ident --param=min-pagesize=0 -ffunction-sections -fdata-sections %{!fno-lto:-flto=auto -ffat-lto-objects} %{!shared:-no-pie} %{!-sysroot=*:--sysroot=$OUTPUT/picolibc} -L$OUTPUT
 
 *cpp:
 + -U__linux -U__linux__ -U__gnu_linux__ -Ulinux -U__unix -U__unix__ -Uunix -D__QOS__=1 -isystem $ROOT/Src/user/runtime/include -isystem $ROOT/Src/user/compat/posix/include -isystem $ROOT/Src/user/compat/picolibc/include -isystem $ROOT/Src/user/compat/gnu/include -isystem $ROOT/third_party/libstdc++ -isystem $ROOT/Src/cpp/include -isystem $ROOT/third_party/fmt/include
@@ -57,7 +72,7 @@ write_if_changed "$TOOLCHAIN/qos.specs" <<EOF
 + %{!fexceptions:-fno-exceptions} %{!frtti:-fno-rtti} -fno-threadsafe-statics %{!std=*:-std=c++26}
 
 *link:
--m elf_i386 --build-id=none --hash-style=sysv -z now --eh-frame-hdr %{shared:-shared -z relro -z separate-code -z noexecstack;:-T $ROOT/Src/user/user.ld --gc-sections --no-dynamic-linker -u _start} -rpath-link $OUTPUT/imports -L$TOOLCHAIN/lib -L$OUTPUT/picolibc/usr/lib --as-needed
+-m $EMULATION --build-id=none --hash-style=sysv -z now --eh-frame-hdr %{shared:-shared -z relro -z separate-code -z noexecstack;:-T $ROOT/Src/user/user.ld --gc-sections --no-dynamic-linker -u _start} -rpath-link $OUTPUT/imports -L$TOOLCHAIN/lib -L$OUTPUT/picolibc/usr/lib --as-needed
 
 *startfile:
 
@@ -113,12 +128,12 @@ EOF
 
 for driver in gcc g++; do
 	if [ $driver = gcc ]; then compiler=$GCC; else compiler=$GXX; fi
-	write_if_changed "$TOOLCHAIN/bin/i686-qos-$driver" <<EOF
+	write_if_changed "$TOOLCHAIN/bin/$QOS_ARCH-qos-$driver" <<EOF
 #!/bin/sh
 # QOS's compiler (tools/make_toolchain.sh): $driver with qos.specs
 exec "$ROOT/tools/qos-driver.sh" "$compiler" "-specs=$TOOLCHAIN/qos.specs" "$OUTPUT" "\$@"
 EOF
-	chmod +x "$TOOLCHAIN/bin/i686-qos-$driver"
+	chmod +x "$TOOLCHAIN/bin/$QOS_ARCH-qos-$driver"
 done
 
 # Clang with LLVM's QOS target (i686-pc-qos), if QOS_CLANG_DIR names the
@@ -134,7 +149,7 @@ done
 # can't read gcc's LTO objects (the libraries' fat objects link through
 # their code); -fPIC for shared libraries is the caller's.
 GXX_INCLUDE=$GCC_ROOT/include/c++/$("$GCC" -dumpversion)
-if [ -n "$QOS_CLANG_DIR" ]; then
+if [ -n "$QOS_CLANG_DIR" ] && [ "$QOS_ARCH" = i686 ]; then
 	ln -sf "$ROOT/Src/user/user.ld" "$OUTPUT/picolibc/usr/lib/user.ld"
 	ln -sf "$LIBGCC" "$TOOLCHAIN/lib/libgcc.a"
 	for driver in clang clang++; do

@@ -124,15 +124,17 @@ constexpr std::uint32_t MAX_MANGLED_NAME =
 constexpr std::uint8_t CALL_VECTOR = 0x81;
 
 // The trampoline page, mapped read-only for ring 3 in every program's address
-// space (in the user range, just below the program stacks)
-constexpr std::uintptr_t TRAMPOLINES = 0xDFF00000;
-constexpr std::uint32_t TRAMPOLINE_SIZE = 8;
-static_assert(MAX_SYMBOLS * TRAMPOLINE_SIZE <= 4096, "all trampolines in one page");
+// space (in the user range, just below the program stacks; programs know it
+// from qos/abi/syscall.h)
+constexpr std::uintptr_t TRAMPOLINES = syscall::TRAMPOLINES;
+constexpr std::uint32_t TRAMPOLINE_SIZE = syscall::TRAMPOLINE_SIZE;
+static_assert(MAX_SYMBOLS * TRAMPOLINE_SIZE <= 4096 && MAX_SYMBOLS <= syscall::TRAMPOLINE_COUNT,
+	"all trampolines in one page");
 
 // Where a program calls symbol id
 constexpr std::uintptr_t trampoline_address(const Id id)
 {
-	return TRAMPOLINES + id * TRAMPOLINE_SIZE;
+	return syscall::trampoline_address(id);
 }
 
 static_assert(trampoline_address(3) == 0xDFF00018);

@@ -384,6 +384,10 @@ std::uint32_t linux_entry_call(const std::uint32_t address)
 // there, as after a CALL. False if it isn't one, or its stack has no room.
 bool pass_to_linux_entry(qos::syscall::Frame &frame)
 {
+#if defined(__x86_64__)
+	static_cast<void>(frame);
+	return false;	// Linux programs (bin/linux) only in the 32-bit image (Docs/LongMode.md)
+#else
 	const auto *program = qos::program::current();
 	if (frame.eax >= qos::syscall::FIRST || program == nullptr || program->linux_entry == 0
 		|| !qos::paging::user_writable(frame.user_esp - sizeof(frame.eip), sizeof(frame.eip))) {
@@ -393,6 +397,7 @@ bool pass_to_linux_entry(qos::syscall::Frame &frame)
 	memcpy(reinterpret_cast<void *>(frame.user_esp), &frame.eip, sizeof(frame.eip));
 	frame.eip = program->linux_entry;	// no such code there: the program faults, not QKernel
 	return true;
+#endif
 }
 
 } // namespace qos::syscall::detail
@@ -413,69 +418,69 @@ QOS_CALL bool stays_on_caller(const std::uint32_t number)
 		|| number == COPY_PROGRAM;
 }
 
-QOS_CALL std::uint32_t carry_out(const std::uint32_t number, const std::uint32_t ebx, const std::uint32_t ecx,
-	const std::uint32_t edx)
+QOS_CALL std::uintptr_t carry_out(const std::uintptr_t number, const std::uintptr_t first, const std::uintptr_t second,
+	const std::uintptr_t third)
 {
 	switch (number) {
 	case EXIT:
-		return exit(ebx);
+		return exit(first);
 	case LOOKUP:
-		return lookup(ebx, ecx);
+		return lookup(first, second);
 	case GROW_HEAP: {
-		const auto address = qos::program::grow_heap(ebx);
+		const auto address = qos::program::grow_heap(first);
 		return address != 0 ? address : ERROR;
 	}
 	case EVENT_CREATE:
-		return event_create_topic(ebx, ecx, edx);
+		return event_create_topic(first, second, third);
 	case EVENT_FIND:
-		return event_find_topic(ebx, ecx);
+		return event_find_topic(first, second);
 	case EVENT_SUBSCRIBE:
-		return event_subscribe(ebx, ecx);
+		return event_subscribe(first, second);
 	case EVENT_UNSUBSCRIBE:
-		return event_unsubscribe(ebx);
+		return event_unsubscribe(first);
 	case EVENT_PUBLISH:
-		return event_publish(ebx);
+		return event_publish(first);
 	case EVENT_WAIT:
-		return event_wait(ebx);
+		return event_wait(first);
 	case EVENT_RECEIVE:
-		return event_receive(ebx);
+		return event_receive(first);
 	case LIMITS:
-		return limits_call(ebx);
+		return limits_call(first);
 	case CLOCK:
-		return clock_call(ebx, ecx);
+		return clock_call(first, second);
 	case SET_CLOCK:
-		return set_clock_call(ebx);
+		return set_clock_call(first);
 	case MAP_PAGES:
-		return qos::program::map_pages(ebx, ecx) ? 0 : ERROR;
+		return qos::program::map_pages(first, second) ? 0 : ERROR;
 	case PROTECT_PAGES:
-		return qos::program::protect_pages(ebx, ecx, static_cast<Protection>(edx)) ? 0 : ERROR;
+		return qos::program::protect_pages(first, second, static_cast<Protection>(third)) ? 0 : ERROR;
 	case SET_THREAD_BASE:
-		return qos::program::current() != nullptr ? qos::usermode::set_thread_base(ebx) : ERROR;
+		return qos::program::current() != nullptr ? qos::usermode::set_thread_base(first) : ERROR;
 	case UNMAP_PAGES:
-		return qos::program::unmap_pages(ebx, ecx) ? 0 : ERROR;
+		return qos::program::unmap_pages(first, second) ? 0 : ERROR;
 	case LINUX_ENTRY:
-		return linux_entry_call(ebx);
+		return linux_entry_call(first);
 	case PROGRAM:
 		return program_call();
 	case YIELD:
-		if (ebx == 0) {
+		if (first == 0) {
 			qos::tasks::yield();
 		} else {
-			qos::tasks::rest(ebx);
+			qos::tasks::rest(first);
 		}
 		return 0;
 	case RUN:
-		return run_call(ebx, ecx);
+		return run_call(first, second);
 	case COPY_PROGRAM:
-		return copy_call(ebx, ecx, edx);
+		return copy_call(first, second, third);
 	case STATUS:
-		return status_call(ebx, ecx);
+		return status_call(first, second);
 	case END: {
 		const auto *caller = qos::program::current();
-		return static_cast<std::uint32_t>(qos::programs::end(caller != nullptr ? caller->number : ::programs::NONE, ebx));
+		return static_cast<std::uint32_t>(qos::programs::end(caller != nullptr ? caller->number : ::programs::NONE, first));
 	}
 	case DEBUG_PRINT:
-		return debug_print(ebx, ecx);
+		return debug_print(first, second);
 	case DEBUG_SYMBOLS:
 		qos::symbols::print();
 		return qos::symbols::count();
@@ -498,8 +503,10 @@ QOS_C_CALL void syscall_handler(qos::syscall::Frame *frame)
 	}
 	const auto *self = qos::cpu::current();
 	const bool is_boot_processor = self == nullptr || self->number == 0;
-	if (is_boot_processor || qos::program::current() == nullptr || qos::syscall::stays_on_caller(frame->eax)) {
-		frame->eax = qos::syscall::carry_out(frame->eax, frame->ebx, frame->ecx, frame->edx);
+	if (is_boot_processor || qos::program::current() == nullptr
+		|| qos::syscall::stays_on_caller(qos::syscall::number_or_result(*frame))) {
+		qos::syscall::number_or_result(*frame) = qos::syscall::carry_out(qos::syscall::number_or_result(*frame),
+			qos::syscall::argument(*frame, 0), qos::syscall::argument(*frame, 1), qos::syscall::argument(*frame, 2));
 	} else {
 		qos::forwarded_calls::forward(*frame);
 	}

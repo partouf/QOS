@@ -55,7 +55,11 @@ QOS_CALL void init()
 QOS_CALL void save(State &state)
 {
 	if (has_fxsr) {
+#if defined(__x86_64__)
+		asm volatile("fxsave64 %0" : "=m"(state));	// XMM8..15 and the 64-bit pointers too
+#else
 		asm volatile("fxsave %0" : "=m"(state));
+#endif
 	} else {
 		asm volatile("fnsave %0" : "=m"(state));
 	}
@@ -65,7 +69,11 @@ QOS_CALL void restore(const State &state)
 {
 	asm volatile("fnclex");
 	if (has_fxsr) {
+#if defined(__x86_64__)
+		asm volatile("fxrstor64 %0" : : "m"(state));
+#else
 		asm volatile("fxrstor %0" : : "m"(state));
+#endif
 	} else {
 		asm volatile("frstor %0" : : "m"(state));
 	}

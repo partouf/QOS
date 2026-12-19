@@ -40,6 +40,8 @@ if [ "$QOS_64" = 1 ]; then
 	LD_EMULATION=elf_x86_64
 	MODULE_FLAGS=$QOS_MODULE64_FLAGS
 	MODULE_WIDTH=-m64
+	QOS_ARCH=x86_64
+	PICOLIBC_CODE="'-m64', '-march=x86-64'"
 else
 	IMAGE=Output/qos.img
 	OUT=Output
@@ -48,6 +50,8 @@ else
 	LD_EMULATION=elf_i386
 	MODULE_FLAGS=$QOS_MODULE_FLAGS
 	MODULE_WIDTH=-m32
+	QOS_ARCH=i686
+	PICOLIBC_CODE="'-m32', '-march=i686', '-mpreferred-stack-boundary=2'"
 fi
 mkdir -p "$OUT/obj"
 
@@ -424,12 +428,12 @@ PICOLIBC_OPTIONS="-Dmultilib=false -Dtests=false -Dpicocrt=false -Dsemihost=fals
 	-Dposix-console=false -Dstdio-exit-flush=true -Dio-long-long=true -Dfast-bufio=true -Dfstat-bufsiz=true
 	-Dmb-capable=true"
 build_picolibc() {
-	if [ -f Output/picolibc/usr/lib/libc.a ] && [ -z "$(find third_party/picolibc \
-		-newer Output/picolibc/usr/lib/libc.a -print -quit)" ] \
-		&& [ "$(cat Output/picolibc-options 2> /dev/null)" = "$PICOLIBC_OPTIONS" ]; then
+	if [ -f $OUT/picolibc/usr/lib/libc.a ] && [ -z "$(find third_party/picolibc \
+		-newer $OUT/picolibc/usr/lib/libc.a -print -quit)" ] \
+		&& [ "$(cat $OUT/picolibc-options 2> /dev/null)" = "$PICOLIBC_OPTIONS" ]; then
 		return
 	fi
-	echo "picolibc (Output/picolibc)"
+	echo "picolibc ($OUT/picolibc)"
 	if [ -z "$MESON" ]; then
 		if command -v meson > /dev/null; then
 			MESON=meson
@@ -441,31 +445,31 @@ build_picolibc() {
 		fi
 	fi
 	mkdir -p Output
-	cat > Output/picolibc-cross.txt <<CROSS
+	cat > $OUT/picolibc-cross.txt <<CROSS
 [binaries]
-c = ['${CXX%g++}gcc', '-m32', '-march=i686', '-mpreferred-stack-boundary=2', '-fno-asynchronous-unwind-tables',
+c = ['${CXX%g++}gcc', $PICOLIBC_CODE, '-fno-asynchronous-unwind-tables',
 	'-fno-pic', '-fstack-protector-strong', '-mstack-protector-guard=global', '-fcf-protection=none', '-fno-ident', '--param=min-pagesize=0', '-nostdlib']
 ar = '$AR'
 strip = 'strip'
 
 [host_machine]
 system = 'none'
-cpu_family = 'x86'
-cpu = 'i686'
+cpu_family = '$([ "$QOS_ARCH" = x86_64 ] && echo x86_64 || echo x86)'
+cpu = '$QOS_ARCH'
 endian = 'little'
 
 [properties]
 skip_sanity_check = true
 CROSS
 	picolibc_wipe=""
-	[ -d Output/picolibc-build/meson-private ] && picolibc_wipe=--wipe	# configured before: anew
+	[ -d $OUT/picolibc-build/meson-private ] && picolibc_wipe=--wipe	# configured before: anew
 	# shellcheck disable=SC2086
-	{ $MESON setup $picolibc_wipe Output/picolibc-build third_party/picolibc --cross-file Output/picolibc-cross.txt \
-		--prefix "$ROOT/Output/picolibc/usr" $PICOLIBC_OPTIONS \
-		&& $MESON compile -C Output/picolibc-build && $MESON install -C Output/picolibc-build; } \
-		> Output/picolibc.log 2>&1 || { tail -30 Output/picolibc.log >&2; exit 1; }
-	touch Output/picolibc/usr/lib/libc.a	# newer than its sources (install keeps the times)
-	printf '%s' "$PICOLIBC_OPTIONS" > Output/picolibc-options
+	{ $MESON setup $picolibc_wipe $OUT/picolibc-build third_party/picolibc --cross-file $OUT/picolibc-cross.txt \
+		--prefix "$ROOT/$OUT/picolibc/usr" $PICOLIBC_OPTIONS \
+		&& $MESON compile -C $OUT/picolibc-build && $MESON install -C $OUT/picolibc-build; } \
+		> $OUT/picolibc.log 2>&1 || { tail -30 $OUT/picolibc.log >&2; exit 1; }
+	touch $OUT/picolibc/usr/lib/libc.a	# newer than its sources (install keeps the times)
+	printf '%s' "$PICOLIBC_OPTIONS" > $OUT/picolibc-options
 }
 
 # build_program_libraries: picolibc (build_picolibc), then the static
@@ -488,16 +492,16 @@ CROSS
 build_program_libraries() {
 	build_picolibc
 	make_toolchain
-	if [ -z "$POSIX_LIBRARY_REBUILD" ] && [ -f Output/libposix.a ] && [ -f Output/libqosrt.a ] \
+	if [ -z "$POSIX_LIBRARY_REBUILD" ] && [ -f $OUT/libposix.a ] && [ -f $OUT/libqosrt.a ] \
 		&& [ -z "$(find Src/user/compat Src/user/runtime Src/cpp/include \
-		third_party/libstdc++ third_party/musl Output/picolibc/usr/lib/libc.a Output/toolchain/qos.specs \
-		-newer Output/libposix.a -print -quit)" ] \
+		third_party/libstdc++ third_party/musl $OUT/picolibc/usr/lib/libc.a $OUT/toolchain/qos.specs \
+		-newer $OUT/libposix.a -print -quit)" ] \
 		&& [ -z "$(find Src/user/compat Src/user/runtime Src/cpp/include Src/cpp/interfaces/netsockets.cpp \
-		third_party/libstdc++ Output/picolibc/usr/lib/libc.a Output/toolchain/qos.specs \
-		-newer Output/libqosrt.a -print -quit)" ] && [ -f Output/libpthread.a ] \
-		&& [ -z "$(find Src/user/compat Src/cpp/include Output/picolibc/usr/lib/libc.a Output/toolchain/qos.specs \
-		-newer Output/libpthread.a -print -quit)" ] && [ -f Output/libssp_nonshared.a ] \
-		&& [ -z "$(find Src/user/compat/ssp Output/toolchain/qos.specs -newer Output/libssp_nonshared.a -print -quit)" ]; then
+		third_party/libstdc++ $OUT/picolibc/usr/lib/libc.a $OUT/toolchain/qos.specs \
+		-newer $OUT/libqosrt.a -print -quit)" ] && [ -f $OUT/libpthread.a ] \
+		&& [ -z "$(find Src/user/compat Src/cpp/include $OUT/picolibc/usr/lib/libc.a $OUT/toolchain/qos.specs \
+		-newer $OUT/libpthread.a -print -quit)" ] && [ -f $OUT/libssp_nonshared.a ] \
+		&& [ -z "$(find Src/user/compat/ssp $OUT/toolchain/qos.specs -newer $OUT/libssp_nonshared.a -print -quit)" ]; then
 		return
 	fi
 	static_library posix Src/user/compat/posix/*.cpp third_party/musl/src/network/*.c
@@ -511,25 +515,25 @@ build_program_libraries() {
 # i686-qos-gcc and i686-qos-g++ (tools/make_toolchain.sh, with this run's
 # $CXX), which build the programs' libraries and, through CMake, the
 # programs; once per run
-QOS_PROGRAM_CXX=$ROOT/Output/toolchain/bin/i686-qos-g++
+QOS_PROGRAM_CXX=$ROOT/$OUT/toolchain/bin/$QOS_ARCH-qos-g++
 make_toolchain() {
 	[ -n "$TOOLCHAIN_MADE" ] && return
-	CXX=$CXX tools/make_toolchain.sh > /dev/null || exit 1
+	CXX=$CXX QOS_OUTPUT=$ROOT/$OUT QOS_ARCH=$QOS_ARCH tools/make_toolchain.sh > /dev/null || exit 1
 	TOOLCHAIN_MADE=1
 }
 
 # static_library NAME SOURCE...: Output/libNAME.a of the sources, compiled
 # as program code (-Os, QOS_WARNINGS); a .c file is musl's (third_party/musl:
 # C with its own glue header, MUSL_FLAGS)
-QOS_PROGRAM_CC=$ROOT/Output/toolchain/bin/i686-qos-gcc
+QOS_PROGRAM_CC=$ROOT/$OUT/toolchain/bin/$QOS_ARCH-qos-gcc
 MUSL_FLAGS="-std=gnu99 -D_GNU_SOURCE -include third_party/musl/qos/musl_qos.h -Ithird_party/musl/qos"
 static_library() {
 	library=$1; shift
-	mkdir -p "Output/obj/$library"
+	mkdir -p "$OUT/obj/$library"
 	library_objs=""
 	for src in "$@"; do
 		if [ "${src%.c}" != "$src" ]; then
-			obj="Output/obj/$library/$(basename "${src%.c}").o"
+			obj="$OUT/obj/$library/$(basename "${src%.c}").o"
 			# shellcheck disable=SC2086
 			"$QOS_PROGRAM_CC" -c -Os $MUSL_FLAGS "$src" -o "$obj"
 			# shellcheck disable=SC2086
@@ -537,7 +541,7 @@ static_library() {
 			library_objs="$library_objs $obj"
 			continue
 		fi
-		obj="Output/obj/$library/$(basename "${src%.cpp}").o"
+		obj="$OUT/obj/$library/$(basename "${src%.cpp}").o"
 		# The start file (crt0) is no LTO object, as a C start file isn't: it
 		# calls main as C does, with argc and argv, whether the program takes
 		# them or not, which C++ code may not (and LTO would compare the two
@@ -553,9 +557,9 @@ static_library() {
 		record_compile_with "$QOS_PROGRAM_CXX" "$src" "$obj" -Os $QOS_WARNINGS $start_file $CXXFLAGS
 		library_objs="$library_objs $obj"
 	done
-	printf '!<arch>\n' > "Output/lib$library.a"	# an empty archive (no stale members)
+	printf '!<arch>\n' > "$OUT/lib$library.a"	# an empty archive (no stale members)
 	# shellcheck disable=SC2086
-	$AR rcs "Output/lib$library.a" $library_objs
+	$AR rcs "$OUT/lib$library.a" $library_objs
 }
 
 # configure_programs: the CMake build of the programs in Output/cmake
@@ -570,13 +574,14 @@ configure_programs() {
 	[ -n "$PROGRAMS_CONFIGURED" ] && return
 	# The toolchain's flags only count in a new build (CMake caches them)
 	make_toolchain
-	if [ -f Output/cmake/CMakeCache.txt ] && { [ cmake/qos-toolchain.cmake -nt Output/cmake/CMakeCache.txt ] \
-		|| [ Output/toolchain/qos.specs -nt Output/cmake/CMakeCache.txt ]; }; then
-		[ -f Output/cmake/build.ninja ] && ninja -C Output/cmake -t clean > /dev/null 2>&1
-		rm Output/cmake/CMakeCache.txt
+	if [ -f $OUT/cmake/CMakeCache.txt ] && { [ cmake/qos-toolchain.cmake -nt $OUT/cmake/CMakeCache.txt ] \
+		|| [ $OUT/toolchain/qos.specs -nt $OUT/cmake/CMakeCache.txt ]; }; then
+		[ -f $OUT/cmake/build.ninja ] && ninja -C $OUT/cmake -t clean > /dev/null 2>&1
+		rm $OUT/cmake/CMakeCache.txt
 	fi
-	$CMAKE -S Src/user -B Output/cmake -G Ninja -DCMAKE_EXPORT_COMPILE_COMMANDS=ON > Output/cmake.log 2>&1 ||
-		{ cat Output/cmake.log >&2; exit 1; }
+	$CMAKE -S Src/user -B $OUT/cmake -G Ninja -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DQOS_OUTPUT="$ROOT/$OUT" \
+		-DQOS_ARCH=$QOS_ARCH > $OUT/cmake.log 2>&1 ||
+		{ cat $OUT/cmake.log >&2; exit 1; }
 	PROGRAMS_CONFIGURED=1
 }
 
@@ -585,7 +590,7 @@ configure_programs() {
 # (one entry per line would be nicer, but JSON is JSON: each entry gets
 # its comma)
 cmake_compile_commands() {
-	sed '1d;$d' Output/cmake/compile_commands.json | sed '$ s/^}$/},/' >> "$COMPILE_DB"
+	sed '1d;$d' $OUT/cmake/compile_commands.json | sed '$ s/^}$/},/' >> "$COMPILE_DB"
 }
 
 # build_program NAME: the program in Src/user/NAME (its CMakeLists.txt),
@@ -596,10 +601,10 @@ cmake_compile_commands() {
 build_program() {
 	build_program_libraries
 	configure_programs
-	$CMAKE --build Output/cmake --target "$1" -- --quiet || exit 1
-	cp "Output/cmake/$1/$1" "Output/$1.elf"
-	cp "Output/cmake/$1/$1.map" "Output/$1.map"
-	$OBJDUMP -d -M intel -C "Output/$1.elf" > "Output/$1.lst"
+	$CMAKE --build $OUT/cmake --target "$1" -- --quiet || exit 1
+	cp "$OUT/cmake/$1/$1" "$OUT/$1.elf"
+	cp "$OUT/cmake/$1/$1.map" "$OUT/$1.map"
+	$OBJDUMP -d -M intel -C "$OUT/$1.elf" > "$OUT/$1.lst"
 	store_elf "$1"
 }
 
@@ -653,9 +658,9 @@ LIBRARIES="syslog"
 build_library() {
 	build_program_libraries
 	configure_programs
-	$CMAKE --build Output/cmake --target "$1" -- --quiet || exit 1
-	mkdir -p Output/libraries
-	cp "Output/cmake/libraries/$1/lib$1.so" "Output/libraries/lib$1.so"
+	$CMAKE --build $OUT/cmake --target "$1" -- --quiet || exit 1
+	mkdir -p $OUT/libraries
+	cp "$OUT/cmake/libraries/$1/lib$1.so" "$OUT/libraries/lib$1.so"
 }
 
 # The data files: Src/NAME as etc/NAME, stored as they are. primesN.txt:

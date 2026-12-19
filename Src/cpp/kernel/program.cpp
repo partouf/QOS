@@ -112,10 +112,19 @@ void write_arguments(const std::string_view name, const std::span<const std::str
 	at -= sizeof(block);
 	memcpy(reinterpret_cast<void *>(at), &block, sizeof(block));
 	const auto block_address = at;
+#if defined(__x86_64__)
+	// as after a call: the return address 8 above a 16-byte boundary (the
+	// ABI's alignment); usermode's entry puts the parameter into RDI too
+	at = (at - sizeof(std::uintptr_t)) & ~std::uintptr_t{15};
+	poke<std::uintptr_t>(at, block_address);	// _start's parameter
+	at -= sizeof(std::uintptr_t);
+	poke<std::uintptr_t>(at, 0);			// its "return address"
+#else
 	at -= 4;
 	poke<std::uint32_t>(at, block_address);	// _start's parameter
 	at -= 4;
 	poke<std::uint32_t>(at, 0);			// its "return address"
+#endif
 	stack_top = at;
 }
 

@@ -1,5 +1,6 @@
 // Running code in ring 3 (see qos/kernel/usermode.h)
 #include "qos/kernel/usermode.h"
+#include "qos/cpuid.h"
 #include "qos/kernel/program.h"
 #include "qos/kernel/cpu.h"
 #include "qos/kernel/fpu.h"
@@ -63,6 +64,29 @@ QOS_CALL std::uintptr_t swap_return(const std::uintptr_t new_return_esp)
 	return old;
 }
 
+#if defined(__x86_64__)
+// 64-bit programs reach their thread's storage through FS, whose base is the
+// FS_BASE MSR (a segment's base counts for nothing in 64-bit mode); QKernel
+// never loads FS, which would set the base anew. gs stays 0.
+constexpr std::uint32_t MSR_FS_BASE = 0xC0000100;
+
+QOS_CALL ThreadData thread_data()
+{
+	return {0, cpu::here().thread_base};
+}
+
+QOS_CALL void set_thread_data(const ThreadData data)
+{
+	cpu::here().thread_base = data.base;
+	cpuid::write_msr(MSR_FS_BASE, data.base);
+}
+
+QOS_CALL std::uint32_t set_thread_base(const std::uint32_t base)
+{
+	set_thread_data({0, base});
+	return 0;	// nothing to load: the base is FS's already
+}
+#else
 QOS_CALL ThreadData thread_data()
 {
 	std::uint32_t gs;
@@ -83,6 +107,7 @@ QOS_CALL std::uint32_t set_thread_base(const std::uint32_t base)
 	set_thread_data({thread_data().gs, base});
 	return gdt::THREAD_DATA | gdt::RPL_USER;
 }
+#endif
 
 bool running()
 {

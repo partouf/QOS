@@ -30,8 +30,8 @@ enum class SlotState : std::uint32_t {
 
 struct Slot {
 	SlotState state;	// only read and written atomically
-	std::uint32_t number;
-	std::uint32_t ebx, ecx, edx;
+	std::uintptr_t number;
+	std::uintptr_t first, second, third;	// the arguments (syscall::argument)
 	std::uint32_t result;
 	Work work;		// nullptr: system call number; else work(argument) (call())
 	void *argument;
@@ -93,7 +93,7 @@ void carry_out(Slot &slot)
 	paging::activate(slot.caller->space);
 	auto *const previous = program::act_for(slot.caller);
 	slot.result = slot.work != nullptr ? slot.work(slot.argument)
-		: syscall::carry_out(slot.number, slot.ebx, slot.ecx, slot.edx);
+		: syscall::carry_out(slot.number, slot.first, slot.second, slot.third);
 	program::act_for(previous);
 	paging::activate(previous_space);
 	const auto apic_id = slot.caller_apic_id;	// the slot is the caller's again after the store
@@ -135,13 +135,13 @@ namespace qos::forwarded_calls {
 QOS_CALL void forward(syscall::Frame &frame)
 {
 	auto &slot = detail::claim();
-	slot.number = frame.eax;
-	slot.ebx = frame.ebx;
-	slot.ecx = frame.ecx;
-	slot.edx = frame.edx;
+	slot.number = syscall::number_or_result(frame);
+	slot.first = syscall::argument(frame, 0);
+	slot.second = syscall::argument(frame, 1);
+	slot.third = syscall::argument(frame, 2);
 	slot.work = nullptr;
 	slot.argument = nullptr;
-	frame.eax = detail::hand_over(slot);
+	syscall::number_or_result(frame) = detail::hand_over(slot);
 }
 
 QOS_CALL std::uint32_t call(const Work work, void *const argument)

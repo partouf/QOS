@@ -34,14 +34,8 @@ if [ ! -f Output/qos.img ]; then
 	exit 1
 fi
 if [ "$QOS_64" = 1 ]; then
-	# the 64-bit image, built step by step: QKernel and the modules so far,
-	# the rest still the 32-bit image's (Docs/LongMode.md)
-	for part in "$@"; do
-		if [ "$part" != kernel ] && [ "$part" != modules ] && [ ! -d "Src/modules/$part" ]; then
-			echo "error: QOS_64=1 builds only the kernel and the modules so far" >&2
-			exit 1
-		fi
-	done
+	# the 64-bit image (Docs/LongMode.md), made from the 32-bit one the first
+	# time: what isn't rebuilt yet is still the 32-bit image's
 	[ -f "$IMAGE" ] || cp Output/qos.img "$IMAGE"
 fi
 
@@ -112,7 +106,7 @@ for part in $parts; do
 		build_program "$part"
 		if ! is_on_data_partition "$part"; then
 			put_part "$(program_file "$part")" "$part" -x -g 4
-		elif [ -f Output/test.img ]; then
+		elif [ -f Output/test.img ] && [ "$QOS_64" != 1 ]; then	# (no 64-bit test disk yet)
 			TESTS_CHANGED=1
 		fi
 	else

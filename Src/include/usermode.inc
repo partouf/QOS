@@ -13,7 +13,8 @@
 ;     value, usermode::set_thread_data) and IRETs to entry in ring 3 with ESP = user_stack and
 ;     interrupts enabled (an interrupt switches to the TSS's kernel stack;
 ;     system calls and module calls are interrupt gates, so they run with
-;     interrupts off).
+;     interrupts off). In 64-bit code also RDI = the word above the
+;     "return address" at user_stack (the entry's argument).
 ;     Returns (with the exit code in EAX) only when the program calls
 ;     exit_to_kernel through the EXIT system call.
 ;
@@ -51,14 +52,14 @@ enter_user:
 
 	MOV CX, USERMODE_USER_DATA
 	MOV DS, CX
-	MOV ES, CX
-	MOV FS, CX
+	MOV ES, CX			; not FS: that would reset FS_BASE, the thread's base
 
 	PUSH QWORD USERMODE_USER_DATA	; SS
 	PUSH RSI			; RSP
 	PUSH QWORD USERMODE_EFLAGS	; RFLAGS
 	PUSH QWORD USERMODE_USER_CODE	; CS
 	PUSH RDI			; RIP
+	MOV RDI, [RSI + 8]		; the entry's argument, also in RDI (System V): the block, a thread's argument
 	IRETQ				; CS has RPL 3: to ring 3, with SS:RSP from the frame
 
 exit_to_kernel:
