@@ -27,11 +27,12 @@ struct TerminalInput {
 	std::string typed;	// what read gives: lines ended with Enter, or raw bytes
 	std::uint32_t modes = DEFAULT_MODES;
 	qos::channels::keys::Modes key_modes{};	// what the output side switched (DECCKM: not yet)
-	// raw mode: the last key pressed, for the CHAR event that follows it
-	// (KEY_DOWN and CHAR come apart)
+	// the last key pressed, for the CHAR event that follows it (KEY_DOWN and
+	// CHAR come apart): kept in both modes, since the mode can change
+	// between the two (a program switching to raw as a key is typed)
 	std::uint32_t last_key = 0;
 	std::uint32_t last_modifiers = 0;
-	bool last_key_sent = true;	// its bytes are in already: the CHAR after it is dropped
+	bool last_key_sent = true;	// its bytes are in already (or it was typed): the CHAR after it is dropped
 };
 
 TerminalInput *inputs[TERMINALS];	// made by init()
@@ -118,9 +119,15 @@ void take_keys()
 		if (event.key >= TERMINALS || !connections::has_reader(event.key)) {
 			continue;
 		}
-		if ((inputs[event.key]->modes & MODE_CANONICAL) == 0) {
+		auto &input = *inputs[event.key];
+		if ((input.modes & MODE_CANONICAL) == 0) {
 			raw_key(event.key, event);
-		} else if (event.kind == keyboard::CHAR) {
+		} else if (event.kind == keyboard::KEY_DOWN) {
+			input.last_key = keyboard::key_of(event.data[0]);
+			input.last_modifiers = keyboard::modifiers(event.data[1]);
+			input.last_key_sent = false;	// its CHAR types it
+		} else if (event.kind == keyboard::CHAR && !input.last_key_sent) {
+			input.last_key_sent = true;
 			type(event.key, keyboard::character(event.data[0]));
 		}
 	}
@@ -187,7 +194,6 @@ void set_mode(const std::uint32_t terminal, const std::uint32_t modes)
 		input.typing.clear();
 	}
 	input.modes = modes & DEFAULT_MODES;
-	input.last_key_sent = true;
 }
 
 void reset_modes(const bool (&reset)[TERMINALS])
