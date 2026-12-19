@@ -53,6 +53,16 @@ termios console_settings()
 	settings.c_lflag = ((modes & channels::MODE_CANONICAL) != 0 ? ICANON : 0) | ((modes & channels::MODE_ECHO) != 0 ? ECHO : 0);
 	settings.c_iflag = (modes & channels::MODE_CR_TO_NL) != 0 ? ICRNL : 0;
 	settings.c_oflag = (modes & channels::MODE_NL_TO_CRNL) != 0 ? OPOST | ONLCR : 0;
+	// the control characters a terminal starts with: Backspace's DEL (what
+	// channels sends for it) is the erase character, editors take it from here
+	settings.c_cc[VERASE] = 0x7F;
+	settings.c_cc[VINTR] = 0x03;	// ^C
+	settings.c_cc[VQUIT] = 0x1C;	// ^\ (backslash)
+	settings.c_cc[VKILL] = 0x15;	// ^U
+	settings.c_cc[VEOF] = 0x04;	// ^D
+	settings.c_cc[VSTART] = 0x11;	// ^Q
+	settings.c_cc[VSTOP] = 0x13;	// ^S
+	settings.c_cc[VSUSP] = 0x1A;	// ^Z
 	settings.c_cc[VMIN] = minimum;
 	settings.c_cc[VTIME] = tenths;
 	return settings;

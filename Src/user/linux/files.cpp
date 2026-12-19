@@ -175,6 +175,26 @@ constexpr std::uint32_t PROCESSED_OUTPUT = 0x1;	// output: OPOST
 constexpr std::uint32_t NEWLINE_RETURNS = 0x4;	// output: ONLCR
 constexpr std::uint32_t MOST_TIME = 5;		// characters: VTIME, VMIN
 constexpr std::uint32_t LEAST_COUNT = 6;
+// The control characters' places in Linux's c_cc (QOS's C library has others)
+constexpr std::uint32_t INTERRUPT = 0, QUIT = 1, ERASE = 2, KILL_LINE = 3, END_OF_FILE = 4, START = 8, STOP = 9,
+	SUSPEND = 10, REPRINT = 12, WORD_ERASE = 14, LITERAL_NEXT = 15;
+
+// Linux's c_cc from QOS's (the erase character above all: Backspace's DEL,
+// which vim takes from here); those QOS's C library hasn't, as Linux starts
+void put_characters(Terminal &terminal, const termios &own)
+{
+	terminal.characters[INTERRUPT] = own.c_cc[VINTR];
+	terminal.characters[QUIT] = own.c_cc[VQUIT];
+	terminal.characters[ERASE] = own.c_cc[VERASE];
+	terminal.characters[KILL_LINE] = own.c_cc[VKILL];
+	terminal.characters[END_OF_FILE] = own.c_cc[VEOF];
+	terminal.characters[START] = own.c_cc[VSTART];
+	terminal.characters[STOP] = own.c_cc[VSTOP];
+	terminal.characters[SUSPEND] = own.c_cc[VSUSP];
+	terminal.characters[REPRINT] = 0x12;	// ^R
+	terminal.characters[WORD_ERASE] = 0x17;	// ^W
+	terminal.characters[LITERAL_NEXT] = 0x16;	// ^V
+}
 
 Terminal terminal_of(const int descriptor)
 {
@@ -188,6 +208,7 @@ Terminal terminal_of(const int descriptor)
 	terminal.input = (own.c_iflag & ICRNL) != 0 ? RETURN_IS_NEWLINE : 0;
 	terminal.output = ((own.c_oflag & OPOST) != 0 ? PROCESSED_OUTPUT : 0) | ((own.c_oflag & ONLCR) != 0 ? NEWLINE_RETURNS : 0);
 	terminal.local = SIGNALS | ((own.c_lflag & ICANON) != 0 ? LINE_AT_A_TIME : 0) | ((own.c_lflag & ECHO) != 0 ? WITH_ECHO : 0);
+	put_characters(terminal, own);
 	terminal.characters[MOST_TIME] = own.c_cc[VTIME];
 	terminal.characters[LEAST_COUNT] = own.c_cc[VMIN];
 	return terminal;

@@ -13,6 +13,7 @@
 #include <sys/random.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <termios.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -106,6 +107,9 @@ int main(int argc, char **argv)
 		&& memcmp(random, zero, 16) != 0 && memcmp(random + 584, zero, 16) != 0);
 	struct rlimit limit;
 	check("the stack's limit", getrlimit(RLIMIT_STACK, &limit) == 0 && limit.rlim_cur >= 65536);
+	struct termios terminal;
+	check("the terminal's erase character is DEL (Backspace)", !isatty(0) || (tcgetattr(0, &terminal) == 0
+		&& terminal.c_cc[VERASE] == 0x7F && terminal.c_cc[VINTR] == 0x03 && terminal.c_cc[VEOF] == 0x04));
 
 	char *memory = malloc(3000000);
 	check("malloc of 3MB", memory && (memset(memory, 1, 3000000), memory[2999999] == 1));
