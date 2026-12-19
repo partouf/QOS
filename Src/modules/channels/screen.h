@@ -1,8 +1,8 @@
 #pragma once
 // The module channels' screen: one terminal is shown (QKernel hands the
 // screen over with take once the modules are there), as VGA text or in a
-// picture (canvas.h), wrapping at its columns: its newest lines_per_screen rows,
-// or earlier ones while the view is scrolled back. Its state has a lock of
+// picture (canvas.h): its grid's cells, or rows of its scrollback while the
+// view is scrolled back. Its state has a lock of
 // its own, taken after a terminal's.
 
 #include "terminals.h"
@@ -12,11 +12,9 @@
 
 namespace channels::screen {
 
-// Text just added to terminal index (its lock held): drawn too if that
-// terminal is shown and not scrolled back; drawn anew from its lines
-// unless the text was only appended at the end (is_appended: '\f', '\r'
-// and escape sequences move the cursor and replace what is there)
-void show_written(std::uint32_t index, const terminals::Terminal &terminal, std::string_view text, bool is_appended);
+// Terminal index was written to (its lock held): drawn anew if it is shown
+// and not scrolled back (only the cells that changed reach the screen)
+void show_written(std::uint32_t index, const terminals::Terminal &terminal);
 
 // Show terminal index (drawn anew); false before take() or past the last
 bool show(std::uint32_t index);

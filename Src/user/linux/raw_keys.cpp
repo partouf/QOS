@@ -132,7 +132,7 @@ void leave()
 	if (modes == channels::NO_MODES) {
 		return;
 	}
-	static_cast<void>(channels::set_mode(channels::IN, 0));	// also an unfinished line can be read then
+	static_cast<void>(channels::set_mode(channels::IN, modes & channels::MODE_NL_TO_CRNL));	// also an unfinished line can be read then
 	char typed[64];
 	while (channels::read_within(channels::IN, std::span<char>{typed}, 0) != 0) {
 	}

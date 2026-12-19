@@ -50,18 +50,22 @@ std::uint32_t write(Channel channel, std::span<const char> data);
 // From a terminal or a stream of fs it waits until there is something.
 std::uint32_t read(Channel channel, std::span<char> data);
 
-// A terminal's input modes (termios' ICANON, ECHO, ICRNL), per terminal,
-// all on by default and again when the program that reads it ends.
+// A terminal's modes (termios' ICANON, ECHO, ICRNL; and for its output
+// OPOST with ONLCR), per terminal, all on by default and again when the
+// program that reads it ends.
 // MODE_CANONICAL: read() gives whole lines, typed with echo and Backspace;
 // without it (raw mode) every key is bytes at once, as an xterm sends them
 // (Docs/Ncurses.md, "The key sequences": arrows ESC [ A, F1 ESC O P,
 // Ctrl+C 0x03, ...), and read() gives what is there, at least one byte.
 // MODE_ECHO: in raw mode, printable bytes are echoed too. MODE_CR_TO_NL: Enter's '\r'
-// arrives as '\n'.
+// arrives as '\n'. MODE_NL_TO_CRNL: a '\n' the program writes starts the
+// line too (without it, as in a full-screen program's raw output, only the
+// next row, the column kept).
 constexpr std::uint32_t MODE_CANONICAL = 1u << 0;
 constexpr std::uint32_t MODE_ECHO = 1u << 1;
 constexpr std::uint32_t MODE_CR_TO_NL = 1u << 2;
-constexpr std::uint32_t DEFAULT_MODES = MODE_CANONICAL | MODE_ECHO | MODE_CR_TO_NL;
+constexpr std::uint32_t MODE_NL_TO_CRNL = 1u << 3;
+constexpr std::uint32_t DEFAULT_MODES = MODE_CANONICAL | MODE_ECHO | MODE_CR_TO_NL | MODE_NL_TO_CRNL;
 constexpr std::uint32_t NO_MODES = 0xFFFFFFFF;	// mode(), available(): not a terminal
 
 // channels::set_mode(channel, modes) -> whether the terminal the calling

@@ -5,7 +5,7 @@
 # Each test prints "NAME: N checks, M failed" and exits with M.
 #
 #   tools/tests/run.sh            every test
-#   tools/tests/run.sh tcp ...    only those (netstack tcp tcp_connection telnet syslog names sockets partitions thermal key_sequences escape_sequences monocypher dns report_descriptor hotkeys config disk_interface)
+#   tools/tests/run.sh tcp ...    only those (netstack tcp tcp_connection telnet syslog names sockets partitions thermal key_sequences grid monocypher dns report_descriptor hotkeys config disk_interface)
 #
 # HOST_CXX=path for another compiler (default gcc 16.2 from
 # /opt/compiler-explorer, HOST_CC its C compiler, HOST_LIB its run-time
@@ -23,7 +23,7 @@ C_FLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all"
 MUSL=third_party/musl/src/network
 NETSTACK=Src/modules/netstack
 CONFIG=Src/cpp/config/config_reader.cpp
-TESTS="netstack tcp tcp_connection telnet syslog names sockets partitions thermal key_sequences escape_sequences monocypher dns report_descriptor hotkeys config disk_interface"
+TESTS="netstack tcp tcp_connection telnet syslog names sockets partitions thermal key_sequences grid monocypher dns report_descriptor hotkeys config disk_interface"
 ATA=Src/modules/ata
 
 # sources_of NAME: the test and the files it tests
@@ -44,7 +44,7 @@ sources_of() {
 	partitions) echo "tools/tests/partitions_test.cpp $ATA/partition_table.cpp $ATA/mbr.cpp $ATA/gpt.cpp $ATA/crc32.cpp" ;;
 	thermal) echo "tools/tests/thermal_test.cpp Src/modules/thermal/amd_temperature.cpp" ;;
 	key_sequences) echo "tools/tests/key_sequences_test.cpp Src/modules/channels/key_sequences.cpp" ;;
-	escape_sequences) echo "tools/tests/escape_sequences_test.cpp Src/modules/channels/escape_sequences.cpp" ;;
+	grid) echo "tools/tests/grid_test.cpp Src/modules/channels/grid.cpp" ;;
 	monocypher) echo "tools/tests/monocypher_test.cpp third_party/monocypher/src/monocypher.c" ;;
 	dns) echo "tools/tests/dns_test.cpp" ;;
 	disk_interface) echo "tools/tests/disk_interface_test.cpp Src/modules/usb/disk_interface.cpp" ;;

@@ -31,6 +31,9 @@ constexpr std::string_view INITIAL_CWD = "/";
 constexpr std::string_view INITIAL_PATH = "/bin:/data/bin:/data/linux/usr/bin";
 constexpr std::string_view INITIAL_HOME = "/";
 constexpr std::string_view INITIAL_SHELL = "/bin/sh";
+// channels' terminals are xterms (Src/modules/channels/grid.h); sshd gives
+// its sessions the client's
+constexpr std::string_view INITIAL_TERM = "xterm";
 
 struct Member {
 	std::uint32_t program;
@@ -136,6 +139,7 @@ std::uint32_t join(const std::uint32_t program, const std::uint32_t parent)
 		made.variables.emplace("PATH", detail::INITIAL_PATH);
 		made.variables.emplace("HOME", detail::INITIAL_HOME);
 		made.variables.emplace("SHELL", detail::INITIAL_SHELL);
+		made.variables.emplace("TERM", detail::INITIAL_TERM);
 	}
 	detail::state->members.push_back(detail::Member{program, group});
 	return group;

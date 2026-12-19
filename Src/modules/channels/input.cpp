@@ -26,7 +26,6 @@ struct TerminalInput {
 	std::string typing;	// canonical: the line being typed
 	std::string typed;	// what read gives: lines ended with Enter, or raw bytes
 	std::uint32_t modes = DEFAULT_MODES;
-	qos::channels::keys::Modes key_modes{};	// what the output side switched (DECCKM: not yet)
 	// the last key pressed, for the CHAR event that follows it (KEY_DOWN and
 	// CHAR come apart): kept in both modes, since the mode can change
 	// between the two (a program switching to raw as a key is typed)
@@ -53,7 +52,7 @@ void type(const std::uint32_t index, const char c)
 	} else if (c == '\b') {
 		if (!input.typing.empty()) {
 			input.typing.pop_back();
-			terminals::output(index, "\b");
+			terminals::output(index, "\b \b");	// back, blank, back
 		}
 	} else if ((c >= ' ' && c <= '~') || c == '\t') {
 		if (input.typing.size() < MAX_TYPING) {
@@ -91,6 +90,12 @@ bool is_kept_by_qos(const std::uint32_t key, const std::uint32_t modifiers)
 			&& (key == keyboard::key::PAGE_UP || key == keyboard::key::PAGE_DOWN));
 }
 
+// What the output side switched for the keys (DECCKM: arrows, Home, End as ESC O x)
+qos::channels::keys::Modes key_modes_of(const std::uint32_t index)
+{
+	return {.application_cursor = terminals::is_application_cursor(index)};
+}
+
 // A key event for a terminal in raw mode: its bytes, as an xterm sends them.
 // A KEY_DOWN whose key sends bytes by itself (arrows, Enter, Ctrl+letter)
 // sends them; one that types a character waits for the CHAR after it
@@ -102,11 +107,11 @@ void raw_key(const std::uint32_t index, const events::Event &event)
 		input.last_key = keyboard::key_of(event.data[0]);
 		input.last_modifiers = keyboard::modifiers(event.data[1]);
 		input.last_key_sent = is_kept_by_qos(input.last_key, input.last_modifiers)
-			|| qos::channels::keys::sequence(input.last_key, input.last_modifiers, 0, input.key_modes, bytes);
+			|| qos::channels::keys::sequence(input.last_key, input.last_modifiers, 0, key_modes_of(index), bytes);
 	} else if (event.kind == keyboard::CHAR && !input.last_key_sent) {
 		input.last_key_sent = true;
 		qos::channels::keys::sequence(input.last_key, input.last_modifiers, keyboard::character(event.data[0]),
-			input.key_modes, bytes);
+			key_modes_of(index), bytes);
 	}
 	add_raw(index, bytes);
 }
@@ -194,6 +199,7 @@ void set_mode(const std::uint32_t terminal, const std::uint32_t modes)
 		input.typing.clear();
 	}
 	input.modes = modes & DEFAULT_MODES;
+	terminals::set_newline_returns(terminal, (modes & MODE_NL_TO_CRNL) != 0);	// the output side's
 }
 
 void reset_modes(const bool (&reset)[TERMINALS])
@@ -202,7 +208,7 @@ void reset_modes(const bool (&reset)[TERMINALS])
 	for (std::uint32_t terminal = 0; terminal < TERMINALS; ++terminal) {
 		if (reset[terminal] && detail::inputs[terminal] != nullptr) {
 			detail::inputs[terminal]->modes = DEFAULT_MODES;
-			detail::inputs[terminal]->key_modes = {};
+			terminals::set_newline_returns(terminal, true);
 		}
 	}
 }

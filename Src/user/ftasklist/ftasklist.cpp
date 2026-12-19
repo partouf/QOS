@@ -6,7 +6,7 @@
 // equivalents, which VGA text mode shows. Redrawn in place as FTXUI does:
 // the terminal cleared once ('\f'), then each page over the last one,
 // after Screen::ResetPosition (back to the first row: "\r", cursor up;
-// channels' terminals follow it, Src/modules/channels/escape_sequences.h).
+// channels' terminals follow it, Src/modules/channels/grid.h).
 // The programs are a tree: each under the one that started it (RUN,
 // posix_spawn) or that it is a copy of (fork), by its command: for a Linux
 // program what it runs since its last exec. One that ended stays for

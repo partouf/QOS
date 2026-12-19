@@ -131,7 +131,7 @@ bool Input::next_line(std::string &line, const History &history)
 	if (!is_terminal()) {
 		return detail::read_line(line);
 	}
-	static_cast<void>(channels::set_mode(channels::IN, channels::MODE_CR_TO_NL));
+	static_cast<void>(channels::set_mode(channels::IN, channels::MODE_CR_TO_NL | (modes_ & channels::MODE_NL_TO_CRNL)));
 	const bool more = detail::edit_line(line, history);
 	static_cast<void>(channels::set_mode(channels::IN, modes_));
 	return more;

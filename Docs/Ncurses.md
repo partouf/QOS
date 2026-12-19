@@ -109,7 +109,15 @@ it is a pure part (input bytes, a grid out): in its own file in
 
 #### Which terminal emulator
 
-QOS has none yet. Over telnet the client's own terminal (xterm, PuTTY,
+**Decided (2026-12-19): our own**, in `channels`: what the build machine's
+`xterm` terminfo entry promises (`TERM=xterm`, the keys being xterm's
+already), so full-screen programs such as vim work on the console.
+**Built** the same day: `Src/modules/channels/grid.h` (each terminal a grid
+of VGA cells, scrollback for Shift+PageUp; DECCKM switches the keys to
+`ESC O x`; `MODE_NL_TO_CRNL` for `ONLCR`), host tests
+`tools/tests/grid_test.cpp`.
+
+QOS had none yet. Over telnet the client's own terminal (xterm, PuTTY,
 Windows Terminal) does the work, since `netterm` passes the output
 through raw; on the local screen it must be written or ported:
 

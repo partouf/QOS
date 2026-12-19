@@ -171,6 +171,8 @@ constexpr std::uint32_t SIGNALS = 0x1;		// local: ISIG
 constexpr std::uint32_t LINE_AT_A_TIME = 0x2;	// ICANON
 constexpr std::uint32_t WITH_ECHO = 0x8;	// ECHO
 constexpr std::uint32_t RETURN_IS_NEWLINE = 0x100;	// input: ICRNL
+constexpr std::uint32_t PROCESSED_OUTPUT = 0x1;	// output: OPOST
+constexpr std::uint32_t NEWLINE_RETURNS = 0x4;	// output: ONLCR
 constexpr std::uint32_t MOST_TIME = 5;		// characters: VTIME, VMIN
 constexpr std::uint32_t LEAST_COUNT = 6;
 
@@ -180,9 +182,11 @@ Terminal terminal_of(const int descriptor)
 	termios own{};
 	if (tcgetattr(descriptor, &own) != 0) {
 		terminal.local = SIGNALS | LINE_AT_A_TIME | WITH_ECHO;	// an output: as a terminal starts
+		terminal.output = PROCESSED_OUTPUT | NEWLINE_RETURNS;
 		return terminal;
 	}
 	terminal.input = (own.c_iflag & ICRNL) != 0 ? RETURN_IS_NEWLINE : 0;
+	terminal.output = ((own.c_oflag & OPOST) != 0 ? PROCESSED_OUTPUT : 0) | ((own.c_oflag & ONLCR) != 0 ? NEWLINE_RETURNS : 0);
 	terminal.local = SIGNALS | ((own.c_lflag & ICANON) != 0 ? LINE_AT_A_TIME : 0) | ((own.c_lflag & ECHO) != 0 ? WITH_ECHO : 0);
 	terminal.characters[MOST_TIME] = own.c_cc[VTIME];
 	terminal.characters[LEAST_COUNT] = own.c_cc[VMIN];
@@ -197,6 +201,8 @@ std::int32_t set_terminal(const int descriptor, const Terminal &wanted)
 	}
 	const auto set = [](tcflag_t &flags, const tcflag_t flag, const bool is_on) { flags = is_on ? flags | flag : flags & ~flag; };
 	set(own.c_iflag, ICRNL, (wanted.input & RETURN_IS_NEWLINE) != 0);
+	set(own.c_oflag, OPOST, (wanted.output & PROCESSED_OUTPUT) != 0);
+	set(own.c_oflag, ONLCR, (wanted.output & NEWLINE_RETURNS) != 0);
 	set(own.c_lflag, ICANON, (wanted.local & LINE_AT_A_TIME) != 0);
 	set(own.c_lflag, ECHO, (wanted.local & WITH_ECHO) != 0);
 	own.c_cc[VTIME] = wanted.characters[MOST_TIME];

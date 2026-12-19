@@ -52,6 +52,7 @@ termios console_settings()
 	termios settings{};
 	settings.c_lflag = ((modes & channels::MODE_CANONICAL) != 0 ? ICANON : 0) | ((modes & channels::MODE_ECHO) != 0 ? ECHO : 0);
 	settings.c_iflag = (modes & channels::MODE_CR_TO_NL) != 0 ? ICRNL : 0;
+	settings.c_oflag = (modes & channels::MODE_NL_TO_CRNL) != 0 ? OPOST | ONLCR : 0;
 	settings.c_cc[VMIN] = minimum;
 	settings.c_cc[VTIME] = tenths;
 	return settings;
@@ -106,8 +107,10 @@ int tcsetattr(const int fd, int, const struct termios *settings)
 	if (settings == nullptr) {
 		return qos::posix::descriptors::failed(EFAULT);
 	}
+	const bool newline_returns = (settings->c_oflag & OPOST) != 0 && (settings->c_oflag & ONLCR) != 0;
 	const std::uint32_t modes = ((settings->c_lflag & ICANON) != 0 ? channels::MODE_CANONICAL : 0)
-		| ((settings->c_lflag & ECHO) != 0 ? channels::MODE_ECHO : 0) | ((settings->c_iflag & ICRNL) != 0 ? channels::MODE_CR_TO_NL : 0);
+		| ((settings->c_lflag & ECHO) != 0 ? channels::MODE_ECHO : 0) | ((settings->c_iflag & ICRNL) != 0 ? channels::MODE_CR_TO_NL : 0)
+		| (newline_returns ? channels::MODE_NL_TO_CRNL : 0);
 	static_cast<void>(channels::set_mode(channels::IN, modes));	// false: input isn't a terminal (a file): nothing to set
 	detail::minimum = settings->c_cc[VMIN];
 	detail::tenths = settings->c_cc[VTIME];

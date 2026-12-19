@@ -13,19 +13,13 @@
 
 namespace channels::screen::detail {
 
-constexpr std::uint16_t ATTRIBUTE = 0x0700;	// light grey on black
-constexpr std::uint16_t BLANK = ATTRIBUTE | ' ';
-constexpr std::uint32_t TAB_WIDTH = 8;
 constexpr std::uint16_t CRTC_INDEX = 0x3D4;
 constexpr std::uint16_t CRTC_DATA = 0x3D5;
 
-// Which terminal it shows, where that one's next character goes and where
-// its unfinished line starts (for '\r'); all under screen_lock
+// Which terminal it shows; under screen_lock
 qos::SpinLock screen_lock;	// taken after a terminal's lock
 bool has_screen;	// take() was called
 std::uint32_t shown;
-std::uint32_t cursor;	// row * columns + column
-std::uint32_t line_start;
 
 // The cells as they should be, and as they are drawn: only those that
 // differ are drawn (nothing on it is ever blanked first, which flickered,
@@ -93,115 +87,29 @@ void show_cells(const std::uint32_t cursor_at, const std::uint32_t lines_per_scr
 	set_hardware_cursor(cursor_at);
 }
 
-void scroll_screen(const std::uint32_t lines_per_screen)
-{
-	for (std::uint32_t i = 0; i < (lines_per_screen - 1) * columns; ++i) {
-		cell(i) = cell(i + columns);
-	}
-	for (std::uint32_t i = (lines_per_screen - 1) * columns; i < lines_per_screen * columns; ++i) {
-		cell(i) = BLANK;
-	}
-	cursor -= columns;
-	line_start = line_start >= columns ? line_start - columns : 0;
-}
-
-void put_cell(const std::uint16_t value, const std::uint32_t lines_per_screen)
-{
-	cell(cursor++) = value;
-	if (cursor >= lines_per_screen * columns) {
-		scroll_screen(lines_per_screen);
-	}
-}
-
-// One character onto the screen, as terminals::write keeps it in the text
-void paint(const char c, const std::uint32_t lines_per_screen)
-{
-	switch (c) {
-	case '\n':
-		// a line that just filled its last row is already on the next one
-		if (cursor % columns != 0 || cursor == line_start) {
-			cursor += columns - cursor % columns;
-			if (cursor >= lines_per_screen * columns) {
-				scroll_screen(lines_per_screen);
-			}
-		}
-		line_start = cursor;
-		break;
-	case '\r':
-		while (cursor > line_start) {
-			cell(--cursor) = BLANK;
-		}
-		break;
-	case '\b':
-		if (cursor > line_start) {
-			cell(--cursor) = BLANK;
-		}
-		break;
-	case '\t':
-		do {
-			put_cell(BLANK, lines_per_screen);
-		} while ((cursor - line_start) % TAB_WIDTH != 0);
-		break;
-	default:
-		put_cell(static_cast<std::uint16_t>(ATTRIBUTE | static_cast<unsigned char>(c)), lines_per_screen);
-		break;
-	}
-}
-
-// The cells text at the start of a line takes
-std::uint32_t width_of(const std::string_view text)
-{
-	std::uint32_t width = 0;
-	for (const char c : text) {
-		width = c == '\t' ? (width / TAB_WIDTH + 1) * TAB_WIDTH : width + 1;
-	}
-	return width;
-}
-
-// The rows a line takes on the screen
-std::uint32_t rows_of(const std::string &line)
-{
-	const auto width = width_of(line);
-	return width == 0 ? 1 : (width + columns - 1) / columns;
-}
-
-// Draw the terminal anew: the lines that fill the screen up to the last one
-// in view (the newest, unless scrolled back); screen_lock held
+// Draw the terminal anew from its grid, or from its scrollback and grid
+// while the view is scrolled back; screen_lock held
 void redraw(const terminals::Terminal &terminal)
 {
-	const auto lines_per_screen = terminal.lines_per_screen;
-	for (std::uint32_t i = 0; i < lines_per_screen * columns; ++i) {
-		cell(i) = BLANK;
-	}
-	cursor = 0;
-	line_start = 0;
-	const std::size_t end = terminal.lines.size() - terminal.scrolled_back;
-	std::size_t first = end;
-	std::uint32_t rows = 0;
-	while (first > 0 && rows + rows_of(terminal.lines[first - 1]) <= lines_per_screen) {
-		rows += rows_of(terminal.lines[--first]);
-	}
-	if (first == end && end > 0) {
-		first = end - 1;	// one line longer than the screen: its end
-	}
-	const auto cursor_line = terminal.lines.size() - 1 - terminal.cursor_line_back;
-	std::uint32_t terminals_cursor = 0;	// where the terminal's is: not always at the end
-	for (std::size_t i = first; i < end; ++i) {
-		const std::string_view line{terminal.lines[i]};
-		for (const char c : line) {
-			paint(c, lines_per_screen);
-		}
-		if (i == cursor_line) {
-			const auto column = terminal.cursor_column;
-			terminals_cursor = column == line.size() ? cursor
-				: column < line.size() ? line_start + width_of(line.substr(0, column)) : cursor + (column - line.size());
-		}
-		if (i + 1 < end) {
-			paint('\n', lines_per_screen);
+	const auto &grid = terminal.grid;
+	const auto rows = grid.rows();
+	const auto shown_columns = grid.columns() < columns ? grid.columns() : columns;
+	const auto back = terminal.scrolled_back;
+	for (std::uint32_t row = 0; row < rows; ++row) {
+		// the row of the view: from the scrollback for the first `back` rows
+		const bool is_scrollback = row < back;
+		const auto &kept = is_scrollback ? terminal.scrollback[terminal.scrollback.size() - back + row] : std::vector<grid::Cell>{};
+		for (std::uint32_t column = 0; column < columns; ++column) {
+			grid::Cell value = grid::BLANK;
+			if (column < shown_columns) {
+				value = is_scrollback ? (column < kept.size() ? kept[column] : grid::BLANK) : grid.cell(column, row - back);
+			}
+			cell(row * columns + column) = value;
 		}
 	}
 	// while scrolled back, or hidden (CSI ?25 l), the cursor is off the screen
-	show_cells(terminal.scrolled_back == 0 && terminal.is_cursor_shown ? terminals_cursor : lines_per_screen * columns, lines_per_screen);
+	const bool shows_cursor = back == 0 && grid.is_cursor_shown();
+	show_cells(shows_cursor ? grid.cursor_row() * columns + grid.cursor_column() : rows * columns, rows);
 }
 
 // The boot processor's loop: what waits to be drawn, a part at a time, so
@@ -249,21 +157,11 @@ void draw_waiting(std::uintptr_t)
 	}
 }
 
-// Every terminal's rows as the screen has them; their locks are taken, so
-// the screen's must not be held
-void set_lines(const std::uint32_t lines)
-{
-	for (std::uint32_t index = 0; index < TERMINALS; ++index) {
-		auto &terminal = *terminals::get(index);
-		const qos::SpinLock::Hold hold{terminal.lock};
-		terminal.lines_per_screen = lines;
-	}
-}
-
-// The canvas is another one: all of the terminal shown drawn on it
+// The canvas is another one: every terminal as large, the one shown drawn
+// on it
 void start_anew()
 {
-	set_lines(canvas::rows());
+	terminals::resize_all(canvas::columns(), canvas::rows());
 	std::uint32_t index;
 	{
 		const qos::SpinLock::Hold hold{screen_lock};
@@ -279,21 +177,13 @@ void start_anew()
 
 namespace channels::screen {
 
-void show_written(const std::uint32_t index, const terminals::Terminal &terminal, const std::string_view text,
-	const bool is_appended)
+void show_written(const std::uint32_t index, const terminals::Terminal &terminal)
 {
 	const qos::SpinLock::Hold screen{detail::screen_lock};
 	if (!detail::has_screen || detail::shown != index || terminal.scrolled_back != 0) {
 		return;
 	}
-	if (!is_appended) {
-		detail::redraw(terminal);	// the cursor moved or text was replaced: drawn from its lines
-		return;
-	}
-	for (const char c : text) {
-		detail::paint(c, terminal.lines_per_screen);
-	}
-	detail::show_cells(terminal.is_cursor_shown ? detail::cursor : terminal.lines_per_screen * detail::columns, terminal.lines_per_screen);
+	detail::redraw(terminal);	// only the cells that differ reach the screen
 }
 
 bool show(const std::uint32_t index)
@@ -335,7 +225,7 @@ void scroll(const std::int32_t lines)
 	}
 	auto &terminal = *terminals::get(index);
 	const qos::SpinLock::Hold hold{terminal.lock};
-	const auto most = terminal.lines.size() - 1;	// the oldest line at the bottom
+	const auto most = terminal.scrollback.size();	// the oldest row at the top
 	const std::int64_t back = static_cast<std::int64_t>(terminal.scrolled_back) + lines;
 	terminal.scrolled_back = back < 0 ? 0 : (static_cast<std::size_t>(back) > most ? most : static_cast<std::size_t>(back));
 	const qos::SpinLock::Hold screen{detail::screen_lock};
@@ -352,28 +242,14 @@ void take(const std::uint32_t screen_cursor)
 	if (detail::has_screen) {
 		return;
 	}
-	// every row up to the cursor's a line (trailing blanks dropped); the
-	// cursor's row, up to it, the unfinished one
-	terminal.lines.clear();
-	for (std::uint32_t i = 0; i < terminals::SCREEN_LINES * detail::columns; ++i) {
+	// what QKernel's screen shows becomes terminal 0's, its cursor too
+	std::vector<grid::Cell> shown(terminals::SCREEN_LINES * detail::columns);
+	for (std::uint32_t i = 0; i < shown.size(); ++i) {
 		detail::cells[i] = reinterpret_cast<const volatile std::uint16_t *>(0xB8000)[i];
 		detail::drawn[i] = detail::cells[i];
+		shown[i] = detail::cells[i];
 	}
-	const auto cursor_row = screen_cursor / detail::columns < terminals::SCREEN_LINES
-		? screen_cursor / detail::columns : terminals::SCREEN_LINES - 1;
-	for (std::uint32_t row = 0; row <= cursor_row; ++row) {
-		std::string line;
-		const auto end = row == cursor_row ? screen_cursor % detail::columns : detail::columns;
-		for (std::uint32_t column = 0; column < end; ++column) {
-			line.push_back(static_cast<char>(detail::cell(row * detail::columns + column) & 0xFF));
-		}
-		while (row != cursor_row && !line.empty() && line.back() == ' ') {
-			line.pop_back();
-		}
-		terminal.lines.push_back(std::move(line));
-	}
-	detail::cursor = cursor_row * detail::columns + screen_cursor % detail::columns;
-	detail::line_start = cursor_row * detail::columns;
+	terminal.grid.load(shown, screen_cursor);
 	detail::shown = 0;
 	detail::has_screen = true;
 }

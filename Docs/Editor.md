@@ -80,10 +80,27 @@ over the child's standard input and output. On QOS:
 - Still open from `Neovim.md`: `$HOME` (swap files in a root that can't nest
   directories), `$VIMRUNTIME`.
 
+## Done (2026-12-19): vim, an xterm in channels
+
+The build machine's own vim 9.1 runs through `bin/linux` (A3, dynamic
+programs, `LinuxPrograms.md`), on the console too: each terminal in
+`channels` is now a grid of cells with an xterm's emulator
+(`Src/modules/channels/grid.cpp`: what the `xterm` terminfo entry promises,
+colours, scroll regions, insert and delete, the alternate screen, the
+cursor report; host tests `tools/tests/grid_test.cpp`), `TERM=xterm` for
+every environment (`userenv`), the terminfo entry in
+`/data/linux/usr/share/terminfo/x/xterm`, and a terminal mode for the
+output's `\n` (`MODE_NL_TO_CRNL`, termios' `OPOST`/`ONLCR`, which vim
+switches off). Checked on the host: vim in a pseudo-terminal with keys as
+`channels` sends them (typing, Backspace, Delete, Home, End, arrows,
+`x`, `A`), its output through the grid, the screen as vim's own state.
+
+The rest of this section is from before.
+
 ## What every full-screen editor wants from the terminal
 
-The terminal in `channels` interprets cursor movement, position and erase
-(`escape_sequences.h`) and swallows the rest. BusyBox `vi` and kilo get by
+The terminal in `channels` interpreted cursor movement, position and erase
+(`escape_sequences.h`, since replaced by `grid.h`) and swallowed the rest. BusyBox `vi` and kilo get by
 with that. ncurses programs (A2, B2, B4) and Neovim adapt to what the
 terminfo entry promises, and look better or redraw less with more of it:
 
