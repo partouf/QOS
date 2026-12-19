@@ -40,7 +40,10 @@ constexpr std::uint16_t RPL_USER = 3;
 // USER_CODE 64-bit segments (L: that image runs only 64-bit programs), the
 // TSS's descriptor 16 bytes, at the end.
 constexpr std::uint16_t TSS = 0x48;
-constexpr std::uint32_t ENTRIES = TSS / 8 + 2;
+// 32-bit kernel code, only for the APs' way through protected mode into long
+// mode (Src/Root/ap_start.asm)
+constexpr std::uint16_t KERNEL_CODE_32 = 0x58;
+constexpr std::uint32_t ENTRIES = KERNEL_CODE_32 / 8 + 1;
 
 // 64-bit TSS: only RSP0 matters here (no hardware task switching in long
 // mode); iomap_base = sizeof(Tss) means "no I/O permission bitmap".

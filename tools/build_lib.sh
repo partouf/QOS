@@ -293,17 +293,17 @@ sectors() {
 # randomness, keyboard and threads) from its objects
 build_kernel() {
 	if [ "$QOS_64" = 1 ]; then
-		# Built step by step (Docs/LongMode.md, Steps): the entry, which
-		# switches into long mode, and what is 64-bit already, run by the
-		# bring-up kernel_main (Src/cpp/long_mode)
+		# Built step by step (Docs/LongMode.md, Steps): all of QKernel but
+		# kernel_main.cpp; the bring-up kernel_main (Src/cpp/long_mode) runs
+		# what is 64-bit already, the rest the link drops (--gc-sections)
+		$NASM $INC -DQOS_64 Src/Root/ap_start.asm -o Output/ap_start64.bin	# embedded by qkernel.asm
+		# shellcheck disable=SC2046
 		NASM_FORMAT=elf64 NASM_DEFINES=-DQOS_64 LD_EMULATION=elf_x86_64 COMPILE_FLAGS="$QOS_KERNEL64_FLAGS" \
-			link_program qkernel64 Src/Root/qkernel.asm Src/Root/qkernel.ld Src/cpp/long_mode \
-			Src/cpp/common/vga.cpp Src/cpp/common/uart.cpp Src/cpp/common/memory.cpp Src/cpp/common/string.cpp \
-			Src/cpp/common/idt.cpp Src/cpp/common/cpuid.cpp Src/cpp/common/spinlock.cpp \
-			Src/cpp/kernel/gdt.cpp Src/cpp/kernel/paging.cpp Src/cpp/kernel/frames.cpp Src/cpp/kernel/heap.cpp \
-			Src/cpp/kernel/device_memory.cpp
-		if has_floating_point qkernel64; then
-			echo "error: QKernel uses floating point or SSE (Output/qkernel64.lst)" >&2
+			link_program qkernel64 Src/Root/qkernel.asm Src/Root/qkernel.ld Src/cpp/long_mode Src/cpp/common \
+			$(ls Src/cpp/kernel/*.cpp | grep -v '/kernel_main\.cpp$')
+		awk '/^[0-9a-f]+ </ { in_fpu = /<qos::fpu::/ } !in_fpu' Output/qkernel64.lst > Output/qkernel64_rest.lst
+		if has_floating_point qkernel64_rest; then
+			echo "error: QKernel uses floating point or SSE outside qos::fpu (Output/qkernel64_rest.lst)" >&2
 			exit 1
 		fi
 		return

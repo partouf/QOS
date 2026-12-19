@@ -847,8 +847,10 @@ void Link::list_in_order(const std::uint32_t index, Linked &linked)
 	if (index != 0) {
 		linked.places[linked.count] = static_cast<std::uint8_t>(object.place);
 		linked.libraries[linked.count++] = arguments::Library{
-			object.init_size != 0 ? object.base + object.init_array : 0, object.init_size / 4,
-			object.fini_size != 0 ? object.base + object.fini_array : 0, object.fini_size / 4};
+			object.init_size != 0 ? object.base + object.init_array : 0,
+			static_cast<std::uint32_t>(object.init_size / sizeof(std::uintptr_t)),
+			object.fini_size != 0 ? object.base + object.fini_array : 0,
+			static_cast<std::uint32_t>(object.fini_size / sizeof(std::uintptr_t))};
 	}
 }
 

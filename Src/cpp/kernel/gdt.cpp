@@ -54,6 +54,7 @@ QOS_CALL void prepare(Table &table, const std::uint32_t processor)
 #endif
 	table.entries[KERNEL_STACK / 8] = descriptor(0, 0x0008F, ACCESS_KERNEL_STACK, FLAGS_4K_32);	// bottom 0x90000
 #if defined(__x86_64__)
+	table.entries[KERNEL_CODE_32 / 8] = descriptor(0, 0xFFFFF, ACCESS_KERNEL_CODE, FLAGS_4K_32);
 	table.entries[USER_CODE / 8] = descriptor(0, 0xFFFFF, ACCESS_USER_CODE, FLAGS_4K_64);
 #else
 	table.entries[USER_CODE / 8] = descriptor(0, 0xFFFFF, ACCESS_USER_CODE, FLAGS_4K_32);

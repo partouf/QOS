@@ -45,21 +45,24 @@ END:					; kernel_main is done: wait for interrupts (the
 
 %ifdef QOS_64
 %include	"long_mode.inc"
+%endif
 
-SECTION .text
-BITS 64
-
-%include	"idt.inc"
-%else
 ; The AP startup trampoline (Src/Root/ap_start.asm, assembled first by
 ; build_kernel in tools/build_lib.sh): qos::smp copies it to 0x8000
 GLOBAL ap_start_code, ap_start_code_end
 SECTION .rodata
 ap_start_code:
+%ifdef QOS_64
+	INCBIN	"Output/ap_start64.bin"
+%else
 	INCBIN	"Output/ap_start.bin"
+%endif
 ap_start_code_end:
 
 SECTION .text
+%ifdef QOS_64
+BITS 64					; the stubs in their 64-bit forms
+%endif
 
 %include	"idt.inc"
 
@@ -68,7 +71,6 @@ SECTION .text
 %include	"syscall.inc"
 
 %include	"usermode.inc"
-%endif
 
 
 

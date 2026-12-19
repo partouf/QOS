@@ -42,12 +42,12 @@ static_assert(sizeof(Argument) == 8);
 // One shared library's constructors and destructors: arrays of function
 // addresses
 struct Library {
-	std::uint32_t init_array;	// address of void (*)()[init_count]
+	std::uintptr_t init_array;	// address of void (*)()[init_count]
 	std::uint32_t init_count;
-	std::uint32_t fini_array;	// address of void (*)()[fini_count], run back to front
+	std::uintptr_t fini_array;	// address of void (*)()[fini_count], run back to front
 	std::uint32_t fini_count;
 };
-static_assert(sizeof(Library) == 16);
+static_assert(sizeof(Library) == (sizeof(void *) == 8 ? 32 : 16));
 
 struct Block {
 	Argument name;		// the path the program was started as, "bin/ls"

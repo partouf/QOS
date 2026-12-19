@@ -153,7 +153,7 @@ struct Info {
 		return {name, name_length < sizeof(name) ? name_length : sizeof(name)};
 	}
 };
-static_assert(sizeof(Info) == 92);
+static_assert(sizeof(Info) == (sizeof(void *) == 8 ? 96 : 92));	// cycles aligned to 8 in 64-bit code
 
 // programs::info(index, out) -> fills an Info (out exactly sizeof(Info)
 // bytes) for place index in QKernel's list (0, 1, ...: not the program

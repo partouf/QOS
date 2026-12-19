@@ -125,7 +125,7 @@ bool apply_relocations(const std::uintptr_t base, const std::uint32_t size, cons
 			memcpy(unresolved.name, name, unresolved.length);
 			return false;
 		}
-		word = reinterpret_cast<std::uint32_t>(symbols::function(id));
+		word = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(symbols::function(id)));	// (32-bit ELF only: Docs/LongMode.md, step 5)
 	}
 	return true;
 }

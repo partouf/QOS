@@ -304,16 +304,22 @@ QOS_CALL bool add(cpu::Cpu &target, const cpu::WorkFunction function, void *argu
 		state_of(*task).store(TaskState::FREE, std::memory_order_release);
 		return false;
 	}
-	// its first frame, as switch_stack pops it: EDI ESI EBX EBP EFLAGS, then
-	// task_start as the return address (and a return address for it, never used)
-	auto *frame = reinterpret_cast<std::uintptr_t *>(base.top) - 7;
-	frame[0] = 0;
-	frame[1] = 0;
-	frame[2] = 0;
-	frame[3] = 0;
-	frame[4] = FIRST_EFLAGS;
-	frame[5] = reinterpret_cast<std::uintptr_t>(&task_start);
-	frame[6] = 0;
+	// its first frame, as switch_stack pops it: EDI ESI EBX EBP EFLAGS (64-bit:
+	// R15 R14 R13 R12 RBX RBP RFLAGS, so RSP is 16-byte aligned plus the
+	// return address at task_start, as the ABI wants), then task_start as the
+	// return address (and a return address for it, never used)
+#if defined(__x86_64__)
+	constexpr std::uint32_t REGISTERS = 6;
+#else
+	constexpr std::uint32_t REGISTERS = 4;
+#endif
+	auto *frame = reinterpret_cast<std::uintptr_t *>(base.top) - (REGISTERS + 3);
+	for (std::uint32_t i = 0; i < REGISTERS; ++i) {
+		frame[i] = 0;
+	}
+	frame[REGISTERS] = FIRST_EFLAGS;
+	frame[REGISTERS + 1] = reinterpret_cast<std::uintptr_t>(&task_start);
+	frame[REGISTERS + 2] = 0;
 	{
 		const SpinLock::Hold hold{target.wait_lock};
 		task->function = function;

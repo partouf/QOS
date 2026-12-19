@@ -13,6 +13,12 @@
 ; say how far an AP got if it doesn't arrive.
 ;
 ; Embedded in QKernel by qkernel.asm (incbin of Output/ap_start.bin).
+;
+; In the 64-bit image (-DQOS_64, Output/ap_start64.bin, Docs/LongMode.md)
+; KERNEL_CODE is a 64-bit segment: protected mode uses KERNEL_CODE_32, EFER
+; from the block has LME too, so turning paging on activates long mode, and
+; a far jump into KERNEL_CODE reaches ap_main(cpu) in 64-bit code (the
+; argument in RDI).
 ;------------------------
 BITS 16
 ORG 0x8000
@@ -30,6 +36,11 @@ ORG 0x8000
 %define MSR_EFER		0xC0000080
 
 %define KERNEL_CODE		0x08	; QKernel's GDT (Src/cpp/kernel/gdt.cpp)
+%ifdef QOS_64
+%define KERNEL_CODE_32		0x58	; gdt::KERNEL_CODE_32: for protected mode on the way
+%else
+%define KERNEL_CODE_32		KERNEL_CODE
+%endif
 %define KERNEL_STACK		0x10
 %define KERNEL_DATA		0x20
 %define CR0_PE			0x00000001
@@ -47,7 +58,7 @@ ap_start:
 	MOV EAX, CR0
 	OR EAX, CR0_PE
 	MOV CR0, EAX
-	JMP DWORD KERNEL_CODE:protected_mode	; 32-bit offset: the code segment's base is 0
+	JMP DWORD KERNEL_CODE_32:protected_mode	; 32-bit offset: the code segment's base is 0
 
 BITS 32
 protected_mode:
@@ -78,11 +89,22 @@ protected_mode:
 	OR EAX, CR0_PG_WP
 	MOV CR0, EAX
 	MOV BYTE [BLOCK_PROGRESS], 3		; paging on
+%ifdef QOS_64
+	JMP KERNEL_CODE:long_mode		; EFER.LMA since paging is on: into 64-bit code
 
+BITS 64
+long_mode:
+	MOV ESP, [BLOCK_STACK_TOP]		; (32-bit loads clear the upper halves)
+	MOV EDI, [BLOCK_CPU]
+	MOV BYTE [BLOCK_PROGRESS], 4		; calling ap_main
+	MOV EAX, [BLOCK_ENTRY]
+	CALL RAX				; ap_main(cpu) doesn't return
+%else
 	MOV ESP, [BLOCK_STACK_TOP]
 	MOV EAX, [BLOCK_CPU]
 	MOV BYTE [BLOCK_PROGRESS], 4		; calling ap_main
 	CALL [BLOCK_ENTRY]			; ap_main(cpu) doesn't return
+%endif
 halt:
 	CLI
 	HLT

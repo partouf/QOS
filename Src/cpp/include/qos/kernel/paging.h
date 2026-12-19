@@ -175,7 +175,7 @@ QOS_CALL bool can_combine_writes();
 
 // What another processor sets before it turns paging on (the AP start
 // block, qos/kernel/smp.h): the CR4 bits (CR4_PAE or 0), and the EFER bits
-// (cpuid::EFER_NXE or 0)
+// (cpuid::EFER_NXE or 0; in long mode LME too)
 QOS_CALL std::uint32_t cr4_bits();
 QOS_CALL std::uint32_t efer_bits();
 

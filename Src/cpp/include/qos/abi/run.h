@@ -43,7 +43,7 @@ struct Request {
 	std::uint32_t group;		// the group it runs in: the caller's or a higher number (less privilege), or CALLERS_GROUP
 	std::uint32_t terminal;		// the terminal (0-7) the streams named by no file lead to, or CALLERS_STREAMS; only for groups 0 to 2 (a terminal's input is what is typed there), or a remote one the caller made (channels::open_remote)
 };
-static_assert(sizeof(Request) == 56);
+static_assert(sizeof(Request) == (sizeof(void *) == 8 ? 96 : 56));	// 64-bit: 8-byte pointers, aligned
 
 // END's answer (qos/abi/syscall.h)
 enum class EndResult : std::uint32_t {

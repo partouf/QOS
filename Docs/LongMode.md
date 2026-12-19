@@ -1,6 +1,6 @@
 # 64-bit: setting up long mode
 
-Plan, being built step by step (Steps below): steps 1 to 3 are done.
+Plan, being built step by step (Steps below): steps 1 to 4 are done.
 
 **Decided** (2026-12-18, the user): QKernel and every module become 64-bit code. A
 kernel that stays 32-bit code and only switches the CPU into long mode (as Mac OS X
@@ -178,11 +178,14 @@ What was done:
   64-bit branches save `RAX`..`R15` instead of `PUSHAD`, leave `DS`/`ES` alone,
   return with `IRETQ`, take System V arguments, keep `RSP` 16-byte aligned at each
   call, and describe their frames in their comments. They have never run.
+- **A constraint letter whose meaning changes**: `"A"` is `EDX:EAX` in 32-bit code
+  but `RAX` or `RDX` in 64-bit code, so `atomic64`'s `CMPXCHG8B` assembled and
+  returned wrong values (the clock said 1970); found by running it, not by the
+  assembler. In 64-bit code `atomic64` is `std::atomic_ref` (one `MOV`, one
+  `XCHG`). No other inline asm uses `"A"`.
 - **What must follow them**, not yet done (C++, not asm): `qos::syscall::Frame` (the
-  64-bit stub's layout), the first frame of a new task in `tasks.cpp` (`R15`..`R12`,
-  `RBX`, `RBP`, `RFLAGS`; its words are already `std::uintptr_t`, as are the saved
-  stack pointers), and `idt.inc`'s exception stubs, shared with stage 2, which use
-  32-bit registers (`MOV EAX, ESP`) that assemble in 64-bit mode but truncate.
+  64-bit stub's layout), for step 6. Done since: the first frame of a new task
+  (`tasks.cpp`, `R15`..`R12`, `RBX`, `RBP`, `RFLAGS`), `idt.inc`'s exception stubs.
 
 ## The FPU and SSE
 
@@ -280,9 +283,25 @@ builds QKernel as `Output/qkernel64.*` into `Output/qos64.img` (made from
    recursive slot, the space freed with every frame back (three times), heap
    blocks allocated and freed. The 32-bit image is byte-identical; the classic
    (`QOS_PAE=0`) build still builds.
-4. **Interrupts, time and the other processors**: the PIC, the IRQ stubs, the
-   APIC and its timer, the clock, the keyboard, then the APs into 64-bit mode
-   (`ap_start.asm`), `tasks`, `threads`.
+4. **Interrupts, time and the other processors** (done). All of QKernel but
+   `kernel_main.cpp` now builds for the 64-bit image; the bring-up `kernel_main`
+   calls what is 64-bit already, the link drops the rest. For that: the export
+   ABI's word is `module_api::Word` (`std::uintptr_t`: 32 bits in the 32-bit image,
+   64 in the 64-bit one; results may be a `Word`), `abi/arguments.h`'s `Library`
+   holds `std::uintptr_t` addresses, the size checks of `programs::Info` and
+   `run::Request` have a value per width, `qkernel.asm` takes every stub in its
+   64-bit form. The PIC, the IRQ stubs, the FPU, the clock, the APIC and its timer
+   (interrupts on), the keyboard: as in the 32-bit kernel. The APs: the GDT has a
+   32-bit kernel code segment `KERNEL_CODE_32` (`0x58`) for their way through
+   protected mode, `paging::efer_bits()` has `LME`, so the trampoline
+   (`Output/ap_start64.bin`) is in long mode once paging is on, far-jumps into
+   `KERNEL_CODE` and calls `ap_main(cpu)` with it in `RDI`; a new task's first
+   frame has the 64-bit registers. Seen in QEMU (2 and 6 processors): "APIC:
+   enabled, self-test ok", "timer: 100 Hz", "keyboard: IRQ 1 on vector 0x41", "CPUs:
+   0x06 of 0x06 started" with every core's line, the timer line after 0.3 s with the
+   right UTC; a temporary test: `cpu::run_on_all` on 6 cores, two kernel tasks on a
+   shared core taking turns (`BABABA`) and ending. The 32-bit image: all 139 files
+   byte-identical.
 5. **Modules**: ELF64 loading (`R_X86_64_*`), the export ABI in 64-bit words, the
    module runtime and every module built 64-bit; every module loads and `init`s.
 6. **64-bit programs**: `USER_CODE` a 64-bit segment, system calls and module

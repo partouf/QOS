@@ -531,7 +531,8 @@ QOS_CALL void init_attributes()
 
 QOS_CALL std::uint32_t efer_bits()
 {
-	return is_no_execute_on ? cpuid::EFER_NXE : 0;
+	constexpr std::uint32_t EFER_LME = 1u << 8;	// long mode, active once paging is on
+	return (is_no_execute_on ? cpuid::EFER_NXE : 0) | (LONG_MODE ? EFER_LME : 0);
 }
 
 QOS_CALL bool no_execute()

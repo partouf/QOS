@@ -4,6 +4,7 @@
 // (QKernel, Src/cpp/kernel/atomic64.cpp), with cmpxchg8b. Not std::atomic or
 // __atomic_load_n: for an i686 the compiler makes those with fild and fistp,
 // and the x87's registers are the running program's (qos/kernel/fpu.h).
+// In 64-bit code (the 64-bit image) one ordinary load or store does it.
 
 #include "qos/qos.h"
 

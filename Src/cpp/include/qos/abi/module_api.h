@@ -116,7 +116,7 @@ constexpr std::uint32_t MAX_WORDS = 8;
 // What each argument word is, so the kernel can check it before the export runs
 enum class Arg : std::uint8_t {
 	NONE = 0,	// unused: the signature ends here
-	VALUE,		// any 32-bit value, passed as is
+	VALUE,		// any value of a Word, passed as is
 	IN_BUFFER,	// a buffer the export reads (std::span<const char>,
 			// std::span<const std::byte>): its pointer into the
 			// caller's user memory, then...
@@ -134,9 +134,13 @@ struct Signature {
 	std::uint8_t count;	// argument words used
 };
 
-// What the kernel calls: the checked copy of the arguments, one 32-bit word
+// An argument word: 32 bits in 32-bit code, 64 in the 64-bit image (whose
+// programs and modules are all 64-bit, Docs/LongMode.md)
+using Word = std::uintptr_t;
+
+// What the kernel calls: the checked copy of the arguments, one Word
 // each (Signature::count of them), returns the export's result (0 for void)
-using Invoker = std::uint32_t (*)(const std::uint32_t *words);
+using Invoker = Word (*)(const Word *words);
 
 // The address of the exported function itself, for callers in ring 0
 // (other modules, the kernel), which call it directly with the System V
@@ -353,7 +357,7 @@ struct Parameter {
 		"std::span<std::byte> or std::span<const std::byte>");
 	static constexpr std::uint32_t WORDS = 1;
 	static constexpr Arg KINDS[] = {Arg::VALUE};
-	static T read(const std::uint32_t *words) { return static_cast<T>(words[0]); }
+	static T read(const Word *words) { return static_cast<T>(words[0]); }
 };
 
 // An enum (a handle such as netsockets::Socket, a closed set): one word
@@ -363,7 +367,7 @@ struct Parameter<T> {
 	static_assert(sizeof(T) <= 4, "export parameters: an enum of at most 32 bits");
 	static constexpr std::uint32_t WORDS = 1;
 	static constexpr Arg KINDS[] = {Arg::VALUE};
-	static T read(const std::uint32_t *words) { return static_cast<T>(words[0]); }
+	static T read(const Word *words) { return static_cast<T>(words[0]); }
 };
 
 // A pointer the export only hands on (a thread's argument), never follows:
@@ -372,7 +376,7 @@ template <>
 struct Parameter<void *> {
 	static constexpr std::uint32_t WORDS = 1;
 	static constexpr Arg KINDS[] = {Arg::VALUE};
-	static void *read(const std::uint32_t *words) { return reinterpret_cast<void *>(words[0]); }
+	static void *read(const Word *words) { return reinterpret_cast<void *>(words[0]); }
 };
 
 // In the System V convention a std::string_view by value is two stack
@@ -381,7 +385,7 @@ template <>
 struct Parameter<std::string_view> {
 	static constexpr std::uint32_t WORDS = 2;
 	static constexpr Arg KINDS[] = {Arg::TEXT_SIZE, Arg::TEXT};
-	static std::string_view read(const std::uint32_t *words)
+	static std::string_view read(const Word *words)
 	{
 		return {reinterpret_cast<const char *>(words[1]), words[0]};
 	}
@@ -395,7 +399,7 @@ template <typename Element>
 struct Parameter<std::span<Element>> {
 	static constexpr std::uint32_t WORDS = 2;
 	static constexpr Arg KINDS[] = {Arg::OUT_BUFFER, Arg::OUT_SIZE};
-	static std::span<Element> read(const std::uint32_t *words)
+	static std::span<Element> read(const Word *words)
 	{
 		return {reinterpret_cast<Element *>(words[0]), words[1]};
 	}
@@ -409,7 +413,7 @@ template <typename Element>
 struct Parameter<std::span<const Element>> {
 	static constexpr std::uint32_t WORDS = 2;
 	static constexpr Arg KINDS[] = {Arg::IN_BUFFER, Arg::IN_SIZE};
-	static std::span<const Element> read(const std::uint32_t *words)
+	static std::span<const Element> read(const Word *words)
 	{
 		return {reinterpret_cast<const Element *>(words[0]), words[1]};
 	}
@@ -421,7 +425,7 @@ consteval bool valid_result()
 	if constexpr (std::is_void_v<Result>) {
 		return true;
 	} else {
-		return (std::is_integral_v<Result> || std::is_enum_v<Result>) && sizeof(Result) <= 4;
+		return (std::is_integral_v<Result> || std::is_enum_v<Result>) && sizeof(Result) <= sizeof(Word);
 	}
 }
 
@@ -430,7 +434,7 @@ struct Function;
 
 template <auto F, typename Result, typename... Parameters>
 struct Function<F, Result (*)(Parameters...)> {
-	static_assert(valid_result<Result>(), "export results: void, or an integer or enum of at most 32 bits");
+	static_assert(valid_result<Result>(), "export results: void, or an integer or enum of at most a Word");
 
 	static_assert((!std::is_reference_v<Parameters> && ...), "export parameters are passed by value");
 
@@ -599,20 +603,20 @@ struct Function<F, Result (*)(Parameters...)> {
 	}
 
 	template <std::size_t... I>
-	static std::uint32_t call(const std::uint32_t *words, std::index_sequence<I...>)
+	static Word call(const Word *words, std::index_sequence<I...>)
 	{
 		constexpr auto at = offsets();
 		if constexpr (std::is_void_v<Result>) {
 			F(Parameter<std::remove_cvref_t<Parameters>>::read(words + at.at[I])...);
 			return 0;
 		} else {
-			return static_cast<std::uint32_t>(F(Parameter<std::remove_cvref_t<Parameters>>::read(words + at.at[I])...));
+			return static_cast<Word>(F(Parameter<std::remove_cvref_t<Parameters>>::read(words + at.at[I])...));
 		}
 	}
 
 	static const void *address() { return reinterpret_cast<const void *>(F); }
 
-	static std::uint32_t invoke(const std::uint32_t *words)
+	static Word invoke(const Word *words)
 	{
 		return call(words, std::index_sequence_for<Parameters...>{});
 	}

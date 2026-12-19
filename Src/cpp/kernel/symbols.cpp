@@ -62,7 +62,7 @@ TrampolinePage trampoline_page;
 // IN_BUFFER + IN_SIZE and TEXT_SIZE + TEXT (a std::string_view) must lie
 // in the caller's user pages, OUT_BUFFER + OUT_SIZE (a std::span<char>) in
 // pages the caller may write
-bool check_arguments(const module_api::Signature &signature, const std::uint32_t *words)
+bool check_arguments(const module_api::Signature &signature, const module_api::Word *words)
 {
 	for (std::uint32_t i = 0; i < signature.count; ++i) {
 		if (signature.kinds[i] == module_api::Arg::IN_BUFFER
@@ -123,9 +123,9 @@ std::uint32_t module_call(const qos::syscall::Frame &frame)
 	// The arguments start just above the trampoline's return address. They
 	// are copied first: from here on only the copy is checked and used.
 	const auto &signature = item->signature;
-	const std::uintptr_t arguments = frame.user_esp + 4;
-	std::uint32_t words[module_api::MAX_WORDS];
-	if (!qos::paging::user_readable(arguments, signature.count * 4)) {
+	const std::uintptr_t arguments = frame.user_esp + sizeof(std::uintptr_t);
+	module_api::Word words[module_api::MAX_WORDS];
+	if (!qos::paging::user_readable(arguments, signature.count * sizeof(module_api::Word))) {
 		return qos::syscall::ERROR;
 	}
 	memcpy(words, reinterpret_cast<const void *>(arguments), signature.count * sizeof(words[0]));
