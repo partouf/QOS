@@ -15,7 +15,15 @@ never the other way round. Linux programs get the same sockets through
 
 Usable: TCP and UDP over IPv4, as client and server, blocking and
 non-blocking, with `poll`/`select`, names through `etc/hosts` and DNS
-(`etc/resolv.conf`). A waiting call uses no processor time: it is woken
+(`etc/resolv.conf`). A program that doesn't want libposix calls the module
+`netsockets` itself (`qos/modules/netsockets.h`, open to programs, typed
+handles and `std::expected`; `Modules.md`): `open_client`/`open_server`,
+`send`/`send_to`/`receive` for UDP, `listen`/`accept`/`connect`,
+`write`/`read`/`close_stream` for TCP, `wait` for several at once; QOS's
+own users of it: `tcptest`, `udpecho`, `udpsend`, `logger` and the library
+`syslog`. What it lacks against libposix: names (no resolver: addresses
+only), and the descriptor (no `read`/`write`/`poll` mixing sockets with
+files). A waiting call uses no processor time: it is woken
 when its socket changes (`Tcp.md`, "Waiting and interrupts"). Tried with
 QOS's own programs (`probed`, `sshd`, curl, nginx, ELinks) and with BusyBox
 `wget`, `nslookup` and `nc -l` as Linux programs, 32- and 64-bit.
