@@ -123,7 +123,8 @@ made with it in view; it doesn't replace that decision.
   `give_back_pages`); `pwrite64` was missing and is there now.
 - Test: `data/test/memfdtest` (`Src/user/memfdtest/memfdtest.c`), plain C,
   also built for Linux (`data/test/linux_memfd`, `make_test_disk.sh`):
-  passes on Linux itself, natively and through `bin/linux` (32-bit).
+  passes on Linux itself, natively and through `bin/linux`, in 32- and
+  64-bit, two and six processors.
 - Not built yet: tokens in `fs`'s local sockets (`SCM_RIGHTS`, the sockets
   session's), the Wayland server's pools and keymap.
 
