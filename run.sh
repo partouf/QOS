@@ -46,11 +46,17 @@
 # SMP=8 SMP_TOPOLOGY=sockets=1,cores=4,threads=2 for 4 cores with
 # Hyper-Threading (bin/lscpu shows what QOS finds).
 # Boot another image with IMG=path ./run.sh ...
+# QOS_64=1 boots the 64-bit image (Output/qos64.img, Docs/LongMode.md) in
+# qemu-system-x86_64: qemu-system-i386 hides long mode from the guest.
 # FAT=path attaches a FAT16 image as IDE primary slave (ata disk 1), e.g.
 # FAT=Output/fat16.img (tools/make_fat16.sh, Docs/Fat16.md); not with --scratch.
 set -e
 
-QEMU=${QEMU:-qemu-system-i386}
+if [ "$QOS_64" = 1 ]; then
+	QEMU=${QEMU:-qemu-system-x86_64}
+else
+	QEMU=${QEMU:-qemu-system-i386}
+fi
 WAIT=${WAIT:-3}
 SMP=${SMP:-6}
 # never more than QOS runs on (cpu::MAX_CPUS in qos/kernel/cpu.h) nor than
@@ -95,7 +101,11 @@ done
 [ -n "$serial" ] && serial=$(realpath -m "$serial")
 
 cd "$(dirname "$0")"
-IMG=${IMG:-Output/qos.img}
+if [ "$QOS_64" = 1 ]; then
+	IMG=${IMG:-Output/qos64.img}
+else
+	IMG=${IMG:-Output/qos.img}
+fi
 
 if [ $build -eq 1 ]; then
 	./compile.sh

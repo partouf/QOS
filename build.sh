@@ -33,6 +33,17 @@ if [ ! -f Output/qos.img ]; then
 	echo "error: no Output/qos.img: run ./compile.sh once first" >&2
 	exit 1
 fi
+if [ "$QOS_64" = 1 ]; then
+	# the 64-bit image, built step by step: QKernel only so far, the rest
+	# still the 32-bit image's (Docs/LongMode.md)
+	for part in "$@"; do
+		if [ "$part" != kernel ]; then
+			echo "error: QOS_64=1 builds only the kernel so far" >&2
+			exit 1
+		fi
+	done
+	[ -f "$IMAGE" ] || cp Output/qos.img "$IMAGE"
+fi
 
 # A partial build doesn't replace Output/compile_commands.json
 COMPILE_DB=Output/obj/build_sh_commands.part
@@ -43,7 +54,7 @@ check_layering
 put_part() {
 	echo "  $1:"
 	put_path=$1; put_name=$2; shift 2
-	image_put Output/qos.img "$put_path" "$put_name" "$@" --grow
+	image_put "$IMAGE" "$put_path" "$put_name" "$@" --grow
 }
 
 # exports_of NAME: the symbols of Output/libNAME.so (empty if none yet)
@@ -73,13 +84,13 @@ for part in $parts; do
 		after=""
 		for kernel_module in $KERNEL_MODULES; do after="$after$(exports_of "$kernel_module")"; done
 		[ "$before" = "$after" ] || CHANGED_EXPORTS="$CHANGED_EXPORTS $KERNEL_MODULES"
-		size=$(wc -c < Output/qkernel.prt)
+		size=$(wc -c < "Output/$KERNEL.prt")
 		if [ "$size" -gt 1048576 ]; then	# as compile.sh: it must fit below the boot files
 			echo "error: QKernel is $size bytes, it must fit below the boot files (1MB)" >&2
 			exit 1
 		fi
 		# A core file: --force. Stage 2 finds it by name, so it may move.
-		put_part QKernel qkernel --force
+		put_part QKernel "$KERNEL" --force
 	elif [ "$part" = data ]; then
 		echo Data files
 		build_data
@@ -111,7 +122,7 @@ for part in $parts; do
 done
 
 echo Check
-qosfs_run Output/qos.img check
+qosfs_run "$IMAGE" check
 if [ -n "$TESTS_CHANGED" ]; then
 	echo "Test disk"
 	tools/make_test_disk.sh

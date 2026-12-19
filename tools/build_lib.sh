@@ -27,6 +27,18 @@ CXXFILT=${CXXFILT:-c++filt}
 INC="-iSrc/include/"
 . tools/cxxflags.sh
 
+# QOS_64=1: the 64-bit image (Docs/LongMode.md), Output/qos64.img with
+# QKernel built as Output/qkernel64.*, next to the 32-bit Output/qos.img.
+# Built step by step: so far only QKernel (./build.sh kernel).
+QOS_64=${QOS_64:-0}
+if [ "$QOS_64" = 1 ]; then
+	IMAGE=Output/qos64.img
+	KERNEL=qkernel64
+else
+	IMAGE=Output/qos.img
+	KERNEL=qkernel
+fi
+
 mkdir -p Output/obj
 
 # tools/qosfs writes the directories and files into the image. It isn't
@@ -105,14 +117,15 @@ check_layering() {
 # objects built now are linked, so stale objects are harmless. Extra ld
 # arguments (libraries, options) can be passed in LINK_EXTRA, extra
 # compiler arguments in COMPILE_EXTRA, other compiler flags than
-# $QOS_FLAGS in COMPILE_FLAGS.
+# $QOS_FLAGS in COMPILE_FLAGS, 64-bit objects with NASM_FORMAT=elf64,
+# LD_EMULATION=elf_x86_64 (NASM_DEFINES: -D options for the entry code).
 link_program() {
 	name=$1; entry=$2; script=$3; shift 3
 	mkdir -p "Output/obj/$name"
 	objs=""
 	if [ "$entry" != "-" ]; then
 		objs="Output/obj/$name/entry.o"
-		$NASM -f elf32 $INC "$entry" -o "Output/obj/$name/entry.o"
+		$NASM -f "${NASM_FORMAT:-elf32}" $NASM_DEFINES $INC "$entry" -o "Output/obj/$name/entry.o"
 	fi
 	for source in "$@"; do
 		if [ -d "$source" ]; then sources="$source/*.cpp"; else sources="$source"; fi
@@ -126,7 +139,7 @@ link_program() {
 		done
 	done
 	# shellcheck disable=SC2086
-	$LD -m elf_i386 -T "$script" -Map "Output/$name.map" \
+	$LD -m "${LD_EMULATION:-elf_i386}" -T "$script" -Map "Output/$name.map" \
 		--gc-sections --print-gc-sections -o "Output/$name.elf" $objs $LINK_EXTRA 2> "Output/$name.gc" ||
 		{ cat "Output/$name.gc" >&2; exit 1; }
 	$OBJCOPY -O binary "Output/$name.elf" "Output/$name.prt"
@@ -279,6 +292,12 @@ sectors() {
 # (events, debug, programs, modules, acpi, memory, uptime, cpus,
 # randomness, keyboard and threads) from its objects
 build_kernel() {
+	if [ "$QOS_64" = 1 ]; then
+		# Step 1 of Docs/LongMode.md: only the entry, which switches into long mode
+		NASM_FORMAT=elf64 NASM_DEFINES=-DQOS_64 LD_EMULATION=elf_x86_64 COMPILE_FLAGS="$QOS_KERNEL64_FLAGS" \
+			link_program qkernel64 Src/Root/qkernel.asm Src/Root/qkernel.ld
+		return
+	fi
 	$NASM $INC Src/Root/ap_start.asm -o Output/ap_start.bin	# embedded by qkernel.asm
 	link_program qkernel Src/Root/qkernel.asm Src/Root/qkernel.ld Src/cpp/common Src/cpp/kernel
 	# the x87's and SSE's registers are the running program's: only qos::fpu,

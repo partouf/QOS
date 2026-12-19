@@ -5,7 +5,8 @@
 ; link address (qkernel.ld), and entered in 32bit protected mode with
 ; the GDT from stage 1, interrupts disabled and EAX = const BootInfo *.
 ; .text, .rodata and .data run where they are loaded; .bss is cleared
-; here.
+; here. In the 64-bit image (QOS_64, Docs/LongMode.md) the entry then
+; switches into long mode (long_mode.inc).
 ;---------------------------------
 BITS 32
 
@@ -29,6 +30,9 @@ _start:
 	XOR EAX, EAX
 	REP STOSB
 
+%ifdef QOS_64
+	JMP enter_long_mode		; EBX = const BootInfo *
+%else
 	MOV EAX, EBX
 	CALL kernel_main		; kernel_main(const qos::BootInfo *)
 
@@ -36,8 +40,12 @@ END:					; kernel_main is done: wait for interrupts (the
 	STI				; timer, the keyboard), forever
 	HLT
 	JMP END
+%endif
 
 
+%ifdef QOS_64
+%include	"long_mode.inc"
+%else
 ; The AP startup trampoline (Src/Root/ap_start.asm, assembled first by
 ; build_kernel in tools/build_lib.sh): qos::smp copies it to 0x8000
 GLOBAL ap_start_code, ap_start_code_end
@@ -55,6 +63,7 @@ SECTION .text
 %include	"syscall.inc"
 
 %include	"usermode.inc"
+%endif
 
 
 

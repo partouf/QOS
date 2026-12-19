@@ -37,6 +37,12 @@ QOS_PAE=${QOS_PAE:-1}
 QOS_FLAGS="-ffreestanding $QOS_COMMON_FLAGS"
 [ "$QOS_PAE" = 1 ] && QOS_FLAGS="$QOS_FLAGS -DQOS_PAE"
 
+# QKernel in the 64-bit image (QOS_64=1, Docs/LongMode.md): x86-64 with
+# PAE always (long mode is PAE), no red zone (an interrupt in ring 0 pushes
+# onto the same stack), no SSE registers (ring 0 has no floating point),
+# and the ABI's 16-byte stack alignment.
+QOS_KERNEL64_FLAGS="$(echo "$QOS_FLAGS" | sed 's/-m32 -march=i686/-m64 -march=x86-64 -mno-red-zone -mgeneral-regs-only/; s/-mpreferred-stack-boundary=2//; s/-DQOS_PAE//') -DQOS_PAE -DQOS_64"
+
 # Modules: hosted, so the C++ library's containers and strings compile
 # (std::string, std::vector: <string> and <vector> refuse -ffreestanding).
 # The C headers are picolibc's, as for programs (the sysroot; nothing of

@@ -15,8 +15,7 @@
  * Symbols for the kernel (qos/kernel/kernel_layout.h): __text_start/__text_end,
  * __rodata_start/__rodata_end, __data_start, __bss_start/__bss_end.
  */
-OUTPUT_FORMAT(elf32-i386)
-OUTPUT_ARCH(i386)
+/* elf32-i386, or elf64-x86-64 for the 64-bit image: from ld -m (build_lib.sh) */
 ENTRY(_start)
 
 PHDRS

@@ -1,6 +1,6 @@
 # 64-bit: setting up long mode
 
-Draft plan, nothing built.
+Plan, being built step by step (Steps below): step 1 is done.
 
 **Decided** (2026-12-18, the user): QKernel and every module become 64-bit code. A
 kernel that stays 32-bit code and only switches the CPU into long mode (as Mac OS X
@@ -219,10 +219,20 @@ The code side (compiling QKernel and modules for x86-64: `-m64 -mno-red-zone
 
 Each step boots and runs the existing programs and tests.
 
-1. **The switch alone**: QKernel's entry checks `LM`, builds an identity-mapped PML4
-   for the low 4MB, enters long mode, prints a line from 64-bit code, halts. A small
-   64-bit `kernel_main` that only does that. Proves steps 1..9 on QEMU, Bochs and the
-   E-350.
+The 64-bit image is built next to the 32-bit one: `QOS_64=1 ./build.sh kernel`
+builds QKernel as `Output/qkernel64.*` into `Output/qos64.img` (made from
+`Output/qos.img` the first time; the rest of it is still the 32-bit image's), and
+`QOS_64=1 ./run.sh` boots that image in `qemu-system-x86_64` (`qemu-system-i386`,
+`run.sh`'s default, hides long mode: the 64-bit image then says so and halts).
+
+1. **The switch alone** (done): QKernel's entry (`qkernel.asm` with `-DQOS_64`,
+   `Src/include/long_mode.inc`) checks `LM`, builds an identity-mapped PML4 for the
+   low 4MB (two 2MB pages), enters long mode, checks a 64-bit register through `R8`
+   and prints "QKernel: in long mode, 64-bit code and registers" on the screen and
+   COM1, then halts. Without `LM` it prints "QKernel: this processor has no long
+   mode (64-bit): it takes the 32-bit image" and halts. Both seen in QEMU (KVM,
+   `-cpu host`; the second with `qemu-system-i386`). Not yet on the E-350 (that
+   takes the whole machine for a boot that only halts) or Bochs (not installed).
 2. **Descriptors**: the 64-bit GDT, TSS (`RSP0`, `IST1`), IDT with 64-bit stubs; an
    exception in the kernel prints its line with `RIP` and the registers.
 3. **The kernel compiled for x86-64** (flags, `QOS_C_CALL`, atomic64, the asm sites)
