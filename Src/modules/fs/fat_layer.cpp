@@ -19,7 +19,7 @@ public:
 
 	void serve(fat::Volume &volume) { volume_ = &volume; }
 
-	bool status(std::uint32_t, const std::string_view path, Entry &entry) override
+	bool status(std::uint32_t, const std::string_view path, Listed &entry) override
 	{
 		return fat_files::status(*volume_, path, entry);
 	}
@@ -69,7 +69,7 @@ public:
 		return done;
 	}
 
-	bool entry(std::uint32_t, const std::string_view directory, const std::uint32_t index, Entry &entry) override
+	bool entry(std::uint32_t, const std::string_view directory, const std::uint32_t index, Listed &entry) override
 	{
 		return fat_files::entry(*volume_, directory, index, entry);
 	}

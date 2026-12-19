@@ -1,10 +1,13 @@
 // The C++ runtime of modules, linked into every one (link_module in
 // tools/build_lib.sh): operator new and delete on the kernel heap (QKernel's
 // module memory, qos/modules/memory.h), so modules use std::string,
-// std::vector and the like; and the std::__throw_* functions libstdc++'s
-// headers call instead of throwing (modules are built without
-// exceptions): each says what went wrong (debug::print) and stops the
-// processor with ud2, which QKernel reports as #UD. So does a failed new.
+// std::vector and the like; static objects with destructors (__cxa_atexit,
+// __dso_handle: QKernel runs the module's constructors when it loads it and
+// its destructors when it unloads it, qos/kernel/module.h); and the
+// std::__throw_* functions libstdc++'s headers call instead of throwing
+// (modules are built without exceptions): each says what went wrong
+// (debug::print) and stops the processor with ud2, which QKernel reports as
+// #UD. So does a failed new.
 #include "qos/modules/debug.h"
 #include "qos/modules/memory.h"
 
@@ -158,3 +161,44 @@ void __throw_future_error(int) { detail::fail("std::future_error"sv); }
 void __throw_bad_function_call() { detail::fail("std::bad_function_call"sv); }
 
 } // namespace std
+
+// Static objects' destructors: the constructors record them with
+// __cxa_atexit; the module's destructor array runs them, the last first
+namespace qos::module_runtime::detail {
+
+struct ExitFunction {
+	void (*function)(void *);
+	void *argument;
+	ExitFunction *next;
+};
+constinit ExitFunction *exit_functions = nullptr;	// the last recorded first
+
+[[gnu::destructor]] void run_exit_functions()
+{
+	while (exit_functions != nullptr) {
+		auto *const done = exit_functions;
+		exit_functions = done->next;
+		done->function(done->argument);
+		delete done;
+	}
+}
+
+} // namespace qos::module_runtime::detail
+
+extern "C" {
+
+// This module's handle (each module has its own: the runtime is linked into each)
+[[gnu::visibility("hidden")]] void *__dso_handle = &__dso_handle;
+
+int __cxa_atexit(void (*function)(void *), void *argument, void *)
+{
+	namespace detail = qos::module_runtime::detail;
+	auto *const recorded = new (std::nothrow) detail::ExitFunction{function, argument, detail::exit_functions};
+	if (recorded == nullptr) {
+		return -1;
+	}
+	detail::exit_functions = recorded;
+	return 0;
+}
+
+}

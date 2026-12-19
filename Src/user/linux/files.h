@@ -10,8 +10,9 @@
 namespace linux_layer::files {
 
 // Where Linux's directories of system libraries are for the programs:
-// /lib, /lib64, /usr/lib and /usr/lib64 are those in it (a dynamic
-// program's loader, /lib64/ld-linux-x86-64.so.2, and the libraries it loads)
+// /lib, /lib64, /usr/lib, /usr/lib64 and /usr/share are those in it (a
+// dynamic program's loader, /lib64/ld-linux-x86-64.so.2, the libraries it
+// loads, terminfo, programs' data)
 constexpr std::string_view LINUX_ROOT = "/data/linux";
 
 // Before the first program starts: its working directory is the one this

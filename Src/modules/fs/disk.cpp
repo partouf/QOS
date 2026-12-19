@@ -138,7 +138,7 @@ bool is_boot_disk(const ata::Disk disk, const std::uint32_t sectors)
 	return qos_fs->open("QKernel", kernel);
 }
 
-bool qos_fs_status(const std::string_view path, Entry &result)
+bool qos_fs_status(const std::string_view path, Listed &result)
 {
 	qos::storage::FileSystem::File file;
 	if (!path.empty() && qos_fs->open(path, file)) {	// "": the root
@@ -154,7 +154,7 @@ bool qos_fs_status(const std::string_view path, Entry &result)
 	return true;
 }
 
-bool qos_fs_entry(const std::string_view directory, const std::uint32_t index, Entry &result)
+bool qos_fs_entry(const std::string_view directory, const std::uint32_t index, Listed &result)
 {
 	std::string_view name;
 	std::uint32_t size = 0;
@@ -248,7 +248,7 @@ bool space(Space &space)
 	return true;
 }
 
-bool status(const std::string_view path, Entry &result)
+bool status(const std::string_view path, Listed &result)
 {
 	return detail::fat_volume != nullptr ? fat_files::status(*detail::fat_volume, path, result)
 		: detail::qos_fs_status(path, result);
@@ -256,7 +256,7 @@ bool status(const std::string_view path, Entry &result)
 
 std::uint32_t size(const std::string_view path)
 {
-	Entry entry;
+	Listed entry;
 	return disk::status(path, entry) && entry.type == Type::REGULAR ? entry.size : NO_SIZE;
 }
 
@@ -339,7 +339,7 @@ bool rename(const std::string_view from, const std::string_view to)
 
 bool set_flags(const std::string_view path, const std::uint32_t flags)
 {
-	Entry entry;
+	Listed entry;
 	if (!disk::status(path, entry) || entry.type != Type::REGULAR) {
 		return false;
 	}
@@ -353,7 +353,7 @@ bool set_flags(const std::string_view path, const std::uint32_t flags)
 	return done;
 }
 
-bool entry(const std::string_view directory, const std::uint32_t index, Entry &result)
+bool entry(const std::string_view directory, const std::uint32_t index, Listed &result)
 {
 	return detail::fat_volume != nullptr ? fat_files::entry(*detail::fat_volume, directory, index, result)
 		: detail::qos_fs_entry(directory, index, result);

@@ -33,7 +33,7 @@ class MemoryLayer final : public Layer {
 public:
 	constexpr MemoryLayer() = default;
 
-	bool status(const std::uint32_t program, const std::string_view path, Entry &entry) override
+	bool status(const std::uint32_t program, const std::string_view path, Listed &entry) override
 	{
 		if (path.empty()) {
 			entry = entry_named({}, Type::DIRECTORY, NO_SIZE);
@@ -146,7 +146,7 @@ public:
 	}
 
 	bool entry(const std::uint32_t program, const std::string_view directory, const std::uint32_t index,
-		Entry &entry) override
+		Listed &entry) override
 	{
 		if (!directory.empty()) {
 			return false;

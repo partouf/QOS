@@ -129,7 +129,7 @@ class StreamLayer final : public layers::Layer {
 public:
 	constexpr StreamLayer() = default;
 
-	bool status(const std::uint32_t program, const std::string_view path, Entry &entry) override
+	bool status(const std::uint32_t program, const std::string_view path, Listed &entry) override
 	{
 		if (path.empty()) {
 			entry = layers::entry_named({}, Type::DIRECTORY, NO_SIZE);
@@ -230,7 +230,7 @@ public:
 		return true;
 	}
 
-	bool entry(const std::uint32_t program, const std::string_view directory, std::uint32_t index, Entry &entry) override
+	bool entry(const std::uint32_t program, const std::string_view directory, std::uint32_t index, Listed &entry) override
 	{
 		if (!directory.empty()) {
 			return false;

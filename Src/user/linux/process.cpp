@@ -1,6 +1,7 @@
 // The Linux system calls about the program and the machine (process.h)
 #include "process.h"
 #include "memory.h"
+#include "threads.h"
 #include "translation.h"
 
 #include <algorithm>
@@ -162,6 +163,11 @@ std::int32_t alternate_stack(SignalStack *const before)
 	return 0;
 }
 
+bool has_handler(const std::uint32_t signal)
+{
+	return signal >= 1 && signal <= detail::SIGNALS && detail::actions[signal - 1].handler > detail::IGNORE;
+}
+
 Delivered deliver(const std::uint32_t signal)
 {
 	constexpr std::uint32_t ONCE = 0x80000000;	// SA_RESETHAND
@@ -177,9 +183,13 @@ Delivered deliver(const std::uint32_t signal)
 	// the signal's number is in them
 	alignas(16) std::uint32_t information[32] = {signal};
 	alignas(16) std::uint32_t context[256] = {};
-	memory::leave_to_program();	// the handler is the program's code
+	// the handler is the program's code, and makes system calls of its own:
+	// the lock around them (threads.h) is let go meanwhile
+	threads::unlock();
+	memory::leave_to_program();
 	reinterpret_cast<detail::Handler *>(handler)(static_cast<int>(signal), information, context);
 	memory::enter_own();
+	threads::lock();
 	return Delivered::IS_HANDLED;
 }
 

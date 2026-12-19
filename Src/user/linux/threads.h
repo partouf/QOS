@@ -1,0 +1,104 @@
+// The Linux program's threads, on QOS's (libpthread, QKernel's module
+// threads): clone with CLONE_THREAD starts one; and what belongs to each:
+// its thread bases (memory.h), its Linux thread id, the word to clear at
+// its end, the signals queued for it. With them the lock around the system
+// calls, POSIX timers and rt_sigtimedwait, which glibc's timers with a
+// thread (SIGEV_THREAD) wait in.
+#pragma once
+
+#include "process.h"
+#include "system_calls.h"
+
+#include <cstdint>
+
+namespace linux_layer::threads {
+
+constexpr std::uint32_t MOST = 64;	// threads at a time, the first included
+
+struct Thread {
+	bool is_used;
+	std::uint32_t kernel_id;	// ::threads::self() in it (threads::MAIN for the first)
+	std::int32_t id;		// Linux's: the program's number for the first
+	std::uintptr_t own_base;	// this layer's thread-local storage in it
+	std::uintptr_t program_base;	// the program's (CLONE_SETTLS, arch_prctl, set_thread_area)
+	std::uintptr_t base_now;	// the one set (SET_THREAD_BASE)
+#if !defined(__x86_64__)
+	std::uint32_t program_gs;	// GS as it last called
+	std::uint32_t own_gs;
+#endif
+	std::int32_t *clear_at_end;	// CLONE_CHILD_CLEARTID, set_tid_address: 0 there and a futex wake
+	std::uint32_t signal_count;	// one more for each signal queued for it (what rt_sigtimedwait waits on)
+};
+
+// The calling thread's (the first while no other was started: then without
+// asking the kernel)
+Thread &current();
+Thread *with_id(std::int32_t id);	// nullptr: no thread of the program has it
+
+// The lock every system call runs under (this layer's tables aren't for
+// more threads at once). A call that waits lets it go meanwhile (Unlocked).
+void lock();
+void unlock();
+class Unlocked {
+public:
+	Unlocked() { unlock(); }
+	~Unlocked() { lock(); }
+	Unlocked(const Unlocked &) = delete;
+	Unlocked &operator=(const Unlocked &) = delete;
+};
+
+// clone (and clone3) with CLONE_THREAD: a thread that goes on from the
+// system call as the caller would, with 0, on the stack that ends at stack,
+// with tls as its thread base (CLONE_SETTLS); its id, or an error
+std::int32_t start(const system_calls::Registers &registers, std::uint64_t flags, std::uintptr_t stack,
+	std::int32_t *parent_id, std::int32_t *child_id, std::uintptr_t tls);
+
+// exit in a thread that isn't the first: it ends, after clearing and waking
+// its clear_at_end; the program goes on. In the first: false (the program ends).
+bool end_current();
+
+// A signal for thread (tgkill and the timers): queued, and the thread woken
+// if it waits for one
+void queue(Thread &thread, std::uint32_t signal, std::int32_t code, std::int32_t timer, std::uintptr_t value);
+
+// Linux's siginfo_t: what is in it here
+struct SignalInformation {
+	std::int32_t signal, error, code;
+#if defined(__x86_64__)
+	std::int32_t padding;
+#endif
+	std::int32_t timer;	// si_tid (SI_TIMER) / si_pid
+	std::int32_t overrun;	// si_overrun / si_uid
+	std::uintptr_t value;	// si_value
+	char rest[128 - 3 * sizeof(std::int32_t) - (sizeof(std::uintptr_t) == 8 ? 4 : 0) - 2 * sizeof(std::int32_t)
+		- sizeof(std::uintptr_t)];
+};
+static_assert(sizeof(SignalInformation) == 128);
+
+// rt_sigtimedwait: a signal of set queued for the calling thread, waited
+// for (timeout nullptr: for good); its number, or EAGAIN when the time is up
+template <typename Time>
+std::int32_t wait_for_signal(const std::uint64_t *set, SignalInformation *into, const Time *timeout);
+
+// At the end of a system call: the timers that have expired fire, and a
+// signal queued for the calling thread that has a handler goes to it
+void deliver_pending();
+
+// POSIX timers (timer_create, timer_settime, timer_gettime,
+// timer_getoverrun, timer_delete): on the clock asked for; expiring, they
+// queue their signal for the thread asked for (SIGEV_THREAD_ID) or the
+// first. SIGEV_NONE: none.
+struct SignalEvent {
+	std::uintptr_t value;
+	std::int32_t signal, notify;
+	std::int32_t thread;	// SIGEV_THREAD_ID's
+};
+struct TimerSetting {
+	process::Time interval, value;
+};
+std::int32_t create_timer(std::uint32_t clock, const SignalEvent *event, std::int32_t *id);
+std::int32_t set_timer(std::int32_t id, std::uint32_t flags, const TimerSetting &setting, TimerSetting *before);
+std::int32_t get_timer(std::int32_t id, TimerSetting &into);
+std::int32_t delete_timer(std::int32_t id);
+
+} // namespace linux_layer::threads

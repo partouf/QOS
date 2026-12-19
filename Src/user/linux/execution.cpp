@@ -5,6 +5,7 @@
 #include "initial_stack.h"
 #include "memory.h"
 #include "process.h"
+#include "threads.h"
 
 #include "qos/modules/programs.h"
 #include "qos/runtime/print.h"
@@ -170,6 +171,7 @@ std::int32_t run(std::string path, std::vector<std::string> arguments, std::vect
 		command += ' ' + own_arguments[i];
 	}
 	programs::set_command(command);
+	threads::unlock();	// the system call doesn't end: the new program begins
 	initial_stack::enter(*image, own_path, own_arguments, own_environment);
 }
 

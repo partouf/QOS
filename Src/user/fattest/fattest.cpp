@@ -91,8 +91,9 @@ bool entry_is(const std::string_view directory, const std::uint32_t index, const
 	const fs::Type type)
 {
 	fs::Entry entry;
-	return fs::entry(directory, index, entry) && entry.type == type
-		&& std::string_view{entry.name, entry.name_length} == name;
+	std::string entry_name;
+	return fs::entry(directory, index, entry, entry_name) && entry.type == type
+		&& entry_name == name;
 }
 
 void test_pattern()
@@ -139,12 +140,14 @@ void test_names()
 	check("empty.txt reads nothing", fs::read("empty.txt"sv, 0, std::span<char>{buffer, 16}) == 0);
 
 	fs::Entry entry;
+
+	std::string entry_name;
 	check("status hello.txt: name in lower case",
-		fs::status("hello.txt"sv, entry) && std::string_view{entry.name, entry.name_length} == "hello.txt"sv
+		fs::status("hello.txt"sv, entry, entry_name) && entry_name == "hello.txt"sv
 		&& entry.type == fs::Type::REGULAR && entry.size == 17);
 	check("status of a long name gives the long name",
-		fs::status("ALONGF~1.TXT"sv, entry)
-		&& std::string_view{entry.name, entry.name_length} == "A long file name.txt"sv);
+		fs::status("ALONGF~1.TXT"sv, entry, entry_name)
+		&& entry_name == "A long file name.txt"sv);
 }
 
 void test_directories()
@@ -153,19 +156,20 @@ void test_directories()
 	check("docs/deeper/note.txt", reads_as("docs/deeper/note.txt"sv, "two levels down\n"sv));
 	check("DOCS/Deeper/NOTE.TXT", reads_as("DOCS/Deeper/NOTE.TXT"sv, "two levels down\n"sv));
 	fs::Entry entry;
-	check("docs is a directory", fs::status("docs"sv, entry) && entry.type == fs::Type::DIRECTORY);
-	check("the root is a directory", fs::status(""sv, entry) && entry.type == fs::Type::DIRECTORY);
+	std::string entry_name;
+	check("docs is a directory", fs::status("docs"sv, entry, entry_name) && entry.type == fs::Type::DIRECTORY);
+	check("the root is a directory", fs::status(""sv, entry, entry_name) && entry.type == fs::Type::DIRECTORY);
 	check("docs has no size", fs::size("docs"sv) == fs::NO_SIZE);
 	check("docs can't be read", fs::read("docs"sv, 0, std::span<char>{buffer, 16}) == fs::NO_SIZE);
 	check("docs: entry 0 is deeper", entry_is("docs"sv, 0, "deeper"sv, fs::Type::DIRECTORY));
 	check("docs: entry 1 is readme.txt", entry_is("docs"sv, 1, "readme.txt"sv, fs::Type::REGULAR));
-	check("docs: no entry 2 (no . and ..)", !fs::entry("docs"sv, 2, entry));
-	check("a file has no entries", !fs::entry("hello.txt"sv, 0, entry));
+	check("docs: no entry 2 (no . and ..)", !fs::entry("docs"sv, 2, entry, entry_name));
+	check("a file has no entries", !fs::entry("hello.txt"sv, 0, entry, entry_name));
 
 	bool has_long_name = false;
 	bool has_upper = false;
-	for (std::uint32_t index = 0; fs::entry(""sv, index, entry); ++index) {
-		const std::string_view name{entry.name, entry.name_length};
+	for (std::uint32_t index = 0; fs::entry(""sv, index, entry, entry_name); ++index) {
+		const std::string_view name{entry_name};
 		has_long_name = has_long_name || name == "A long file name.txt"sv;
 		has_upper = has_upper || name == "UPPER.TXT"sv;
 	}
@@ -261,8 +265,9 @@ void test_writing()
 std::uint32_t entry_count(const std::string_view directory)
 {
 	fs::Entry entry;
+	std::string entry_name;
 	std::uint32_t count = 0;
-	while (fs::entry(directory, count, entry)) {
+	while (fs::entry(directory, count, entry, entry_name)) {
 		++count;
 	}
 	return count;
@@ -284,17 +289,18 @@ void test_create_remove()
 	check("create a long name's 8.3 name", !fs::create("alongf~1.txt"sv));
 	// names that don't fit 8.3: a long name and an alias (NAME~N.EXT)
 	fs::Entry made;
+	std::string made_name;
 	// names compare without case on FAT: "New.txt" is new.txt, which exists
 	check("another case of a name: refused", !fs::create("New.txt"sv));
-	check("mixed case: a long name", fs::create("Mixed.txt"sv) && fs::status("MIXED.TXT"sv, made)
-		&& std::string_view{made.name, made.name_length} == "Mixed.txt"sv && fs::exists("MIXED~1.TXT"sv));
+	check("mixed case: a long name", fs::create("Mixed.txt"sv) && fs::status("MIXED.TXT"sv, made, made_name)
+		&& made_name == "Mixed.txt"sv && fs::exists("MIXED~1.TXT"sv));
 	check("too long for 8.3: long names", fs::create("toolongname.txt"sv) && fs::create("name.text"sv)
 		&& fs::exists("TOOLON~1.TXT"sv) && fs::exists("NAME~1.TEX"sv));
 	check("two dots: a long name", fs::create("a.b.c"sv) && fs::exists("a.b.c"sv));
 	check("a space: a long name", fs::create("sp ace.txt"sv) && fs::exists("sp ace.txt"sv));
 	check("a 40-character name (4 parts)", fs::create("a name of forty characters, to the end.x"sv)
-		&& fs::status("A NAME OF FORTY CHARACTERS, TO THE END.X"sv, made)
-		&& std::string_view{made.name, made.name_length} == "a name of forty characters, to the end.x"sv);
+		&& fs::status("A NAME OF FORTY CHARACTERS, TO THE END.X"sv, made, made_name)
+		&& made_name == "a name of forty characters, to the end.x"sv);
 	check("the long names removed", fs::remove("Mixed.txt"sv) && fs::remove("toolongname.txt"sv) && fs::remove("name.text"sv)
 		&& fs::remove("a.b.c"sv) && fs::remove("sp ace.txt"sv) && fs::remove("a name of forty characters, to the end.x"sv)
 		&& !fs::exists("MIXED~1.TXT"sv));
@@ -302,8 +308,9 @@ void test_create_remove()
 	check("an empty extension refused", !fs::create("noext."sv));
 	check("no such directory", !fs::create("nodir/x.txt"sv));
 	fs::Entry entry;
-	check("each part in its own case", fs::create("docs/new2.TXT"sv) && fs::status("docs/new2.TXT"sv, entry)
-		&& std::string_view{entry.name, entry.name_length} == "new2.TXT"sv);
+	std::string entry_name;
+	check("each part in its own case", fs::create("docs/new2.TXT"sv) && fs::status("docs/new2.TXT"sv, entry, entry_name)
+		&& entry_name == "new2.TXT"sv);
 
 	// docs/deeper: ".", "..", note.txt, then 70 more: past the 64 slots of a 2KB cluster
 	bool created = true;
@@ -379,10 +386,11 @@ bool parse(const std::string_view text, std::uint32_t &value)
 void test_rename()
 {
 	fs::Entry entry;
+	std::string entry_name;
 	check("rename: make r1.txt", fs::create("r1.txt"sv) && write_text("r1.txt"sv, 0, "rename me\n"sv) == 10);
 	check("rename it", fs::rename("r1.txt"sv, "r2.txt"sv) && !fs::exists("r1.txt"sv) && reads_as("r2.txt"sv, "rename me\n"sv));
-	check("another case", fs::rename("r2.txt"sv, "R2.TXT"sv) && fs::status("r2.txt"sv, entry)
-		&& std::string_view{entry.name, entry.name_length} == "R2.TXT"sv && reads_as("R2.TXT"sv, "rename me\n"sv));
+	check("another case", fs::rename("r2.txt"sv, "R2.TXT"sv) && fs::status("r2.txt"sv, entry, entry_name)
+		&& entry_name == "R2.TXT"sv && reads_as("R2.TXT"sv, "rename me\n"sv));
 	check("move into docs", fs::rename("R2.TXT"sv, "docs/moved.txt"sv) && !fs::exists("R2.TXT"sv)
 		&& reads_as("docs/moved.txt"sv, "rename me\n"sv));
 	check("rename over a file: replaced", fs::create("docs/target.txt"sv) && write_text("docs/target.txt"sv, 0, "old\n"sv) == 4
@@ -403,16 +411,17 @@ void test_rename()
 void test_executable()
 {
 	fs::Entry entry;
-	check("executable: a new file isn't", fs::create("prog"sv) && fs::status("prog"sv, entry)
+	std::string entry_name;
+	check("executable: a new file isn't", fs::create("prog"sv) && fs::status("prog"sv, entry, entry_name)
 		&& (entry.flags & fs::EXECUTABLE) == 0);
-	check("set_flags marks it", fs::set_flags("prog"sv, fs::EXECUTABLE) && fs::status("prog"sv, entry)
-		&& (entry.flags & fs::EXECUTABLE) != 0 && std::string_view{entry.name, entry.name_length} == "prog"sv
+	check("set_flags marks it", fs::set_flags("prog"sv, fs::EXECUTABLE) && fs::status("prog"sv, entry, entry_name)
+		&& (entry.flags & fs::EXECUTABLE) != 0 && entry_name == "prog"sv
 		&& fs::exists("PROG~1.QX"sv));
 	check("renamed, it stays executable", fs::rename("prog"sv, "a longer program name"sv)
-		&& fs::status("a longer program name"sv, entry) && (entry.flags & fs::EXECUTABLE) != 0);
+		&& fs::status("a longer program name"sv, entry, entry_name) && (entry.flags & fs::EXECUTABLE) != 0);
 	check("set_flags unmarks it", fs::set_flags("a longer program name"sv, 0)
-		&& fs::status("a longer program name"sv, entry) && (entry.flags & fs::EXECUTABLE) == 0);
-	check("notes.qx isn't executable", fs::create("notes.qx"sv) && fs::status("notes.qx"sv, entry)
+		&& fs::status("a longer program name"sv, entry, entry_name) && (entry.flags & fs::EXECUTABLE) == 0);
+	check("notes.qx isn't executable", fs::create("notes.qx"sv) && fs::status("notes.qx"sv, entry, entry_name)
 		&& (entry.flags & fs::EXECUTABLE) == 0);
 	check("remove them", fs::remove("a longer program name"sv) && fs::remove("notes.qx"sv));
 }
@@ -426,7 +435,8 @@ std::string in(const std::string_view base, const std::string_view name)
 bool is_empty_directory(const std::string_view path)
 {
 	fs::Entry entry;
-	return fs::status(path, entry) && entry.type == fs::Type::DIRECTORY && !fs::entry(path, 0, entry);
+	std::string entry_name;
+	return fs::status(path, entry, entry_name) && entry.type == fs::Type::DIRECTORY && !fs::entry(path, 0, entry, entry_name);
 }
 
 // The checks every volume passes
@@ -463,14 +473,15 @@ void test_fat_directories(const std::string_view base)
 	}
 	std::uint32_t listed = 0;
 	fs::Entry entry;
-	while (fs::entry(sub, listed, entry)) {
+	std::string entry_name;
+	while (fs::entry(sub, listed, entry, entry_name)) {
 		++listed;
 	}
 	check("it grows past its first cluster", all_made && listed == 41
 		&& fs::exists(sub + "/FILE NUMBER 39.TXT") && fs::exists(sub + "/deep.txt"));
 	bool is_listed = false;
-	for (std::uint32_t i = 0; fs::entry(base, i, entry); ++i) {
-		is_listed = is_listed || (std::string_view{entry.name, entry.name_length} == "A new directory with a long name"sv
+	for (std::uint32_t i = 0; fs::entry(base, i, entry, entry_name); ++i) {
+		is_listed = is_listed || (entry_name == "A new directory with a long name"sv
 			&& entry.type == fs::Type::DIRECTORY);
 	}
 	check("the parent lists the long name", is_listed);
@@ -484,8 +495,9 @@ void test_qos_directories()
 	check("14 characters", fs::make_directory("fourteen.chars"sv) && is_empty_directory("fourteen.chars"sv));
 	bool is_listed = false;
 	fs::Entry entry;
-	for (std::uint32_t i = 0; fs::entry(""sv, i, entry); ++i) {
-		is_listed = is_listed || (std::string_view{entry.name, entry.name_length} == "mkdir.tst"sv
+	std::string entry_name;
+	for (std::uint32_t i = 0; fs::entry(""sv, i, entry, entry_name); ++i) {
+		is_listed = is_listed || (entry_name == "mkdir.tst"sv
 			&& entry.type == fs::Type::DIRECTORY);
 	}
 	check("the root lists it", is_listed);

@@ -21,6 +21,9 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#if __STDC_HOSTED__
+#include <string>	// the overloads with a whole name: modules and programs (QKernel is freestanding)
+#endif
 
 namespace fs {
 
@@ -183,11 +186,12 @@ static_assert(sizeof(Space) == 24);
 	return fs::space(path, std::span<char>{reinterpret_cast<char *>(&space), sizeof(space)});
 }
 
-// fs::mount_point(index, out) -> the caller's mount point index (from 0:
-// its own, then the ones of every program, as the root lists them after
-// the disk's entries) as a directory Entry (out exactly sizeof(Entry));
-// false past the last. Call the overload below.
-[[nodiscard]] bool mount_point(std::uint32_t index, std::span<char> out);
+// fs::mount_point(index, out, name) -> the caller's mount point index
+// (from 0: its own, then the ones of every program, as the root lists them
+// after the disk's entries) as a directory Entry (out exactly
+// sizeof(Entry)), its name into name as fs::entry does; false past the
+// last. Call an overload below.
+[[nodiscard]] bool mount_point(std::uint32_t index, std::span<char> out, std::span<char> name);
 
 // Where the root's file system is (fs::root)
 enum class RootKind : std::uint32_t {
@@ -240,47 +244,65 @@ constexpr std::uint32_t GROUP_UNKNOWN = 0xFFFFFFFF;	// unused so far
 // file has.
 [[nodiscard]] bool set_flags(std::string_view path, std::uint32_t flags);
 
-// One entry of a directory, as fs::entry fills it
+// One entry of a directory, as fs::entry fills it. Its name comes apart,
+// as long as it is (fs::entry's name)
 struct Entry {
 	Type type;
 	std::uint32_t size;		// in bytes; NO_SIZE for a directory
 	std::uint32_t flags;		// EXECUTABLE, CORE, MODULE
-	std::uint32_t name_length;	// the whole name's length; name holds at
+	std::uint32_t name_length;	// the whole name's length
 	std::uint32_t group;		// its owning group (programs::GROUP_SYSTEM ...; see below)
-	char name[44];			// most 44 characters of it (64 bytes in all)
 };
-static_assert(sizeof(Entry) == 64);
+static_assert(sizeof(Entry) == 20);
 
-// fs::entry(directory, index, entry) -> whether directory ("" is the root)
-// has an entry index; if so, it is written into entry, which must be
-// exactly sizeof(Entry) bytes. Entries are numbered from 0 and keep their
-// order. False past the last entry or if there's no such directory.
-// (Exported with a byte span, which the kernel checks the program may
-// write; call it through the overload below.)
-[[nodiscard]] bool entry(std::string_view directory, std::uint32_t index, std::span<char> entry);
+// fs::entry(directory, index, entry, name) -> whether directory ("" is the
+// root) has an entry index; if so, it is written into entry, which must be
+// exactly sizeof(Entry) bytes, and its name into name, as much of it as
+// fits (entry's name_length is the whole name's length: with less room,
+// ask again with that much; the overloads with a std::string do).
+// Entries are numbered from 0 and keep their order. False past the last
+// entry or if there's no such directory. (Exported with byte spans, which
+// the kernel checks the program may write; call it through an overload
+// below.)
+[[nodiscard]] bool entry(std::string_view directory, std::uint32_t index, std::span<char> entry, std::span<char> name);
 
 [[nodiscard]] inline bool entry(const std::string_view directory, const std::uint32_t index, Entry &entry)
 {
-	return fs::entry(directory, index, std::span<char>{reinterpret_cast<char *>(&entry), sizeof(entry)});
+	return fs::entry(directory, index, std::span<char>{reinterpret_cast<char *>(&entry), sizeof(entry)}, {});
 }
 
-// fs::status(path, entry) -> whether path names something ("" is the root
-// directory); if so, entry is filled as by fs::entry: type, size, flags
-// and the last part of the path as name. entry must be exactly
-// sizeof(Entry) bytes. It looks the path up on the disk: ask once and keep
-// the entry, for all that is needed of it. (Exported with a byte span; call
-// it through the overload below.)
-[[nodiscard]] bool status(std::string_view path, std::span<char> entry);
+#if __STDC_HOSTED__
+// The same with the whole name (Src/cpp/interfaces/fs.cpp)
+[[nodiscard]] bool entry(std::string_view directory, std::uint32_t index, Entry &entry, std::string &name);
+#endif
+
+// fs::status(path, entry, name) -> whether path names something ("" is the
+// root directory); if so, entry is filled as by fs::entry: type, size,
+// flags, and the last part of the path as its name (into name as there).
+// entry must be exactly sizeof(Entry) bytes. It looks the path up on the
+// disk: ask once and keep the entry, for all that is needed of it.
+// (Exported with byte spans; call it through an overload below.)
+[[nodiscard]] bool status(std::string_view path, std::span<char> entry, std::span<char> name);
 
 [[nodiscard]] inline bool status(const std::string_view path, Entry &entry)
 {
-	return fs::status(path, std::span<char>{reinterpret_cast<char *>(&entry), sizeof(entry)});
+	return fs::status(path, std::span<char>{reinterpret_cast<char *>(&entry), sizeof(entry)}, {});
 }
+
+#if __STDC_HOSTED__
+// The same with the whole name (Src/cpp/interfaces/fs.cpp)
+[[nodiscard]] bool status(std::string_view path, Entry &entry, std::string &name);
+#endif
 
 [[nodiscard]] inline bool mount_point(const std::uint32_t index, Entry &entry)
 {
-	return fs::mount_point(index, std::span<char>{reinterpret_cast<char *>(&entry), sizeof(entry)});
+	return fs::mount_point(index, std::span<char>{reinterpret_cast<char *>(&entry), sizeof(entry)}, {});
 }
+
+#if __STDC_HOSTED__
+// The same with the whole name (Src/cpp/interfaces/fs.cpp)
+[[nodiscard]] bool mount_point(std::uint32_t index, Entry &entry, std::string &name);
+#endif
 
 // ---- Layers (Docs/FsLayers.md) ----
 //

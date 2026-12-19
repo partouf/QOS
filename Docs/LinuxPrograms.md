@@ -98,8 +98,8 @@ Directories: Linux opens one as a file and lists it by its descriptor;
 libposix can't open one. So `bin/linux` keeps what each open directory stands
 for, with a descriptor of libposix's on `/dev/null` as its number. The entries
 are listed once, at the first `getdents64` (again after a rewind), so files
-removed meanwhile don't make it skip others. Names come from `fs::entry`: at
-most 44 characters.
+removed meanwhile don't make it skip others. Names come from `fs::entry`,
+as long as they are.
 
 `mprotect` works on the program's own segments (glibc locks its tables of
 addresses with it once they are filled in: RELRO, and ends the program if that
@@ -159,6 +159,47 @@ here:
 
 At most 8 programs of one family run at a time (`RLIMIT_NPROC`).
 
+## Threads
+
+A Linux program's threads are QOS's (`threads.cpp`): `clone` or `clone3`
+with `CLONE_THREAD` starts one through libpthread (`pthread_create`, so it
+has `bin/linux`'s own thread-local storage too), which goes on from the
+system call as the caller would, with 0, on the stack it was given, with
+`CLONE_SETTLS`'s base (in a 32-bit program the base of the `struct user_desc`
+it points to). Each thread has a record: its Linux id (`gettid`; the first
+thread's is the program's number), its thread bases (the program's and
+`bin/linux`'s own, switched at each system call as before, now per thread),
+the word `CLONE_CHILD_CLEARTID` or `set_tid_address` named, cleared and
+woken when it ends (`pthread_join` waits on it). A thread's `exit` ends that
+thread only; `exit_group` the program.
+
+- **One lock** around the system calls (`bin/linux`'s tables aren't for
+  more threads at once), let go while a call waits: `futex`, the sleeps,
+  `poll`, `ppoll`, `pselect6`, `rt_sigtimedwait`, a signal handler.
+- **`futex`**: `FUTEX_WAIT`, `FUTEX_WAIT_BITSET`, `FUTEX_WAKE`,
+  `FUTEX_WAKE_BITSET` on libposix's waits on a word (QKernel's module
+  `threads`).
+- **Signals to a thread**: `tgkill` and `tkill` to another thread of the
+  program queue the signal for it; `rt_sigtimedwait` takes one (waiting until
+  one comes or the time is up); at the end of each system call one queued for
+  the calling thread goes to its handler, if the program set one (else it
+  stays queued, as a blocked one would).
+- **POSIX timers** (`timer_create`, `timer_settime`, `timer_gettime`,
+  `timer_getoverrun`, `timer_delete`): on the clock asked for, queueing their
+  signal for the thread `SIGEV_THREAD_ID` names, or the first. glibc's timers
+  with a thread (`SIGEV_THREAD`) work so: its helper thread waits in
+  `rt_sigtimedwait` and starts a thread for the function (vim's regex
+  timeout).
+- **`mprotect`** of the heap's pages (glibc's thread stacks and their guard
+  pages) is accepted without effect: those pages stay readable and writable
+  (QKernel changes rights only on pages a program mapped itself, and not
+  once it has threads).
+- `sigaltstack` is accepted; handlers run on the program's stack.
+
+`data/test/linux_threads` (`Src/user/linux/tests/threads.c`) tests it:
+threads, joins, a mutex, thread-local values, `gettid`, a condition
+variable, a timer with `SIGEV_THREAD`; in both images.
+
 ## Dynamic programs
 
 A position-independent program (`ET_DYN`) gets its place where there is
@@ -206,6 +247,11 @@ programs started by `exec`; on the E-350 the same and `tar` (an archive
 made and listed). What they ask for that isn't there: `statfs`, `socket`,
 `mincore`, `openat2`; they do without.
 
+vim 9.1 (Ubuntu's `vim`, with Python 3.12 linked in) runs on the E-350 with
+its libraries and `vim-runtime` in `/data/linux` (unpacked there with the
+build machine's `gzip` and `tar --no-same-owner`): `defaults.vim`, its
+timer thread, editing and writing a file.
+
 ## The parts
 
 | File | What |
@@ -229,7 +275,7 @@ program mapped itself, and not once it has threads (no TLB shootdown).
 - Removing a directory (the module `fs` can't).
 - Sockets (`socketcall`, `socket`), `/proc/meminfo` and the like, `statfs`;
   writing a mapped file back (`MAP_SHARED` with `PROT_WRITE`).
-- Threads, signals from another program.
+- Signals from another program.
 
 ## Testing
 

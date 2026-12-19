@@ -33,6 +33,7 @@
 
 #include <cstdint>
 #include <span>
+#include <string>
 #include <string_view>
 
 namespace qos::runtime::stream {
@@ -95,12 +96,10 @@ public:
 		OVERWRITE,	// from the start, over what is there (the size
 				// doesn't shrink: fs can't truncate yet)
 	};
-	static constexpr std::uint32_t MAX_PATH = 64;
-
 	File(std::string_view path, Mode mode);
 	~File();
 
-	// Whether the file exists (and the path fits)
+	// Whether the file exists
 	bool is_open() const;
 	// Where the next byte is read or written
 	std::uint32_t position() const;
@@ -109,8 +108,7 @@ private:
 	std::uint32_t write_out(std::span<const char> data) override;
 	std::uint32_t read_in(std::span<char> data) override;
 
-	char path_[MAX_PATH];
-	std::uint32_t path_length_ = 0;
+	std::string path_;
 	std::uint32_t offset_ = 0;
 	Mode mode_;
 	bool open_ = false;

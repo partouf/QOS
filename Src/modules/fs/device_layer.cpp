@@ -76,7 +76,7 @@ class DeviceLayer final : public Layer {
 public:
 	constexpr DeviceLayer() = default;
 
-	bool status(std::uint32_t, const std::string_view path, Entry &entry) override
+	bool status(std::uint32_t, const std::string_view path, Listed &entry) override
 	{
 		if (path.empty()) {
 			entry = entry_named({}, Type::DIRECTORY, NO_SIZE);
@@ -120,7 +120,7 @@ public:
 	bool remove(std::uint32_t, std::string_view) override { return false; }
 	bool rename(std::uint32_t, std::string_view, std::string_view) override { return false; }
 
-	bool entry(std::uint32_t, const std::string_view directory, const std::uint32_t index, Entry &entry) override
+	bool entry(std::uint32_t, const std::string_view directory, const std::uint32_t index, Listed &entry) override
 	{
 		if (!directory.empty() || index >= std::size(DEVICES) + count_of_added()) {
 			return false;

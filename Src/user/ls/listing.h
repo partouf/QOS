@@ -31,8 +31,7 @@ std::optional<Item> find(std::string_view name);
 
 // The entries of the directory item, as options say which (names starting
 // with '.' only with -a or -A; . and .. with -a), in their order (sorted:
-// sort()). A name longer than fs::Entry holds is shown cut short (the
-// module fs gives no more of it).
+// sort()).
 std::vector<Item> read(const Item &directory, const options::Options &options);
 
 // items in the order options say (-S, -U, -r)

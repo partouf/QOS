@@ -10,6 +10,7 @@
 #include "qos/string.h"
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -23,7 +24,6 @@ constexpr std::uint32_t MAX_NEEDED = 16;	// DT_NEEDED names of one object
 using frames::Frame;
 
 constexpr std::uint32_t MAX_RANGES = 8;	// PT_LOADs of one object
-constexpr std::uint32_t MAX_PATH = 64;
 constexpr std::uint32_t MAX_PLACES = 32;	// library paths that have a place
 constexpr std::uint32_t FIRST_SHIFT_PAGES = 0x4000;	// 64MB
 constexpr std::uint32_t GAP_PAGES = 0x100;	// 1MB
@@ -46,7 +46,7 @@ enum class State : std::uint8_t {
 // writable page's contents before relocation (its template). Only the link
 // that holds it LOADING writes the snapshot; RESIDENT, nobody does.
 struct Place {
-	char path[MAX_PATH];
+	char *path;	// on the kernel heap, as long as it is; kept for the boot as the place is
 	std::uint32_t path_length;
 	std::uintptr_t base;
 	std::uint32_t size;	// 0: no address yet
@@ -71,37 +71,52 @@ enum class Claim { RESIDENT, MAKE, FAILED };
 // FAILED (the table is full). Waits while another link loads or frees it.
 Claim claim_place(const std::string_view path, std::uint32_t &index)
 {
-	for (;;) {
-		{
-			const SpinLock::Hold hold{places_lock};
-			std::uint32_t i = 0;
-			while (i < place_count && places[i].path_view() != path) {
-				++i;
-			}
-			if (i == place_count) {
-				if (place_count == MAX_PLACES) {
-					return Claim::FAILED;
-				}
-				auto &place = places[place_count++];
-				memcpy(place.path, path.data(), path.size());
-				place.path_length = path.size();
-				place.state = State::UNUSED;
-			}
-			index = i;
-			switch (places[i].state) {
-			case State::RESIDENT:
-				++places[i].users;
-				return Claim::RESIDENT;
-			case State::UNUSED:
-				places[i].state = State::LOADING;
-				return Claim::MAKE;
-			case State::LOADING:
-			case State::FREEING:
-				break;	// another link's: wait for it
-			}
+	// a copy for a new place, made before the lock (given back if the path has one)
+	auto *const copy = static_cast<char *>(heap::allocate(static_cast<std::uint32_t>(path.size())));
+	if (copy == nullptr) {
+		return Claim::FAILED;
+	}
+	memcpy(copy, path.data(), path.size());
+	bool is_copy_used = false;
+	// the claim, or nothing while another link loads or frees the place
+	const auto try_claim = [&]() -> std::optional<Claim> {
+		const SpinLock::Hold hold{places_lock};
+		std::uint32_t i = 0;
+		while (i < place_count && places[i].path_view() != path) {
+			++i;
 		}
+		if (i == place_count) {
+			if (place_count == MAX_PLACES) {
+				return Claim::FAILED;
+			}
+			auto &place = places[place_count++];
+			place.path = copy;
+			place.path_length = static_cast<std::uint32_t>(path.size());
+			place.state = State::UNUSED;
+			is_copy_used = true;
+		}
+		index = i;
+		switch (places[i].state) {
+		case State::RESIDENT:
+			++places[i].users;
+			return Claim::RESIDENT;
+		case State::UNUSED:
+			places[i].state = State::LOADING;
+			return Claim::MAKE;
+		case State::LOADING:
+		case State::FREEING:
+			break;	// another link's: wait for it
+		}
+		return std::nullopt;
+	};
+	std::optional<Claim> claim;
+	while (!(claim = try_claim())) {
 		asm volatile("pause");
 	}
+	if (!is_copy_used) {
+		heap::free(copy);
+	}
+	return *claim;
 }
 
 // Give a place it makes its address (the first time) for size bytes;
@@ -686,7 +701,7 @@ bool Link::read_headers(const std::string_view path, const std::uint32_t place)
 // its snapshot if programs use it, else from its file (making the snapshot)
 bool Link::load_library(const std::string_view path, std::uint32_t &index)
 {
-	if (object_count_ == MAX_OBJECTS || path.size() > MAX_PATH) {
+	if (object_count_ == MAX_OBJECTS) {
 		return false;
 	}
 	std::uint32_t place;
@@ -724,21 +739,25 @@ bool Link::load_needed()
 			if (name.find(".so"sv) == std::string_view::npos) {
 				continue;	// a module's import library: its exports are bound by name
 			}
-			char path[MAX_PATH];
-			if (LIBRARY_DIRECTORY.size() + name.size() > sizeof(path)) {
+			// lib/NAME, on the heap for as long as this needs it
+			const auto length = static_cast<std::uint32_t>(LIBRARY_DIRECTORY.size() + name.size());
+			auto *const path = static_cast<char *>(heap::allocate(length));
+			if (path == nullptr) {
 				name_failure(failure_.library, name);
 				return false;
 			}
 			memcpy(path, LIBRARY_DIRECTORY.data(), LIBRARY_DIRECTORY.size());
 			memcpy(path + LIBRARY_DIRECTORY.size(), name.data(), name.size());
-			const std::string_view path_view{path, LIBRARY_DIRECTORY.size() + name.size()};
+			const std::string_view path_view{path, length};
 			std::uint32_t found = 0;
 			for (std::uint32_t j = 1; j < object_count_ && found == 0; ++j) {
 				if (places[objects_[j].place].path_view() == path_view) {
 					found = j;
 				}
 			}
-			if (found == 0 && !load_library(path_view, found)) {
+			const bool is_there = found != 0 || load_library(path_view, found);	// its place keeps a copy
+			heap::free(path);
+			if (!is_there) {
 				return false;
 			}
 			if (found != i && objects_[i].needed_count < MAX_NEEDED) {

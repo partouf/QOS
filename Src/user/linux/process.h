@@ -54,6 +54,8 @@ struct SignalStack {
 };
 std::int32_t alternate_stack(SignalStack *before);
 
+bool has_handler(std::uint32_t signal);	// one of the program's, not SIG_DFL or SIG_IGN
+
 // What the program does with signal: its handler called (IS_HANDLED),
 // nothing, or still to be done: what the signal does by itself
 enum class Delivered : std::uint8_t { IS_HANDLED, IS_IGNORED, BY_DEFAULT };

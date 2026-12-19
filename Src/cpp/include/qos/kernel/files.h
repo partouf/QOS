@@ -21,7 +21,8 @@ QOS_CALL bool available();
 
 // What fs::status / fs::entry fill in; false if not (or no fs)
 QOS_CALL bool status(std::string_view path, ::fs::Entry &entry);
-QOS_CALL bool entry(std::string_view directory, std::uint32_t index, ::fs::Entry &entry);
+// entry's name into name, as much as fits (entry.name_length: the whole name's length)
+QOS_CALL bool entry(std::string_view directory, std::uint32_t index, ::fs::Entry &entry, std::span<char> name);
 
 // Up to buffer.size() bytes of the file at path from offset into buffer;
 // how many (fewer at its end), ::fs::NO_SIZE if there is no such file or

@@ -20,6 +20,7 @@
 #include "stream_layer.h"
 
 #include "qos/memory.h"
+#include <algorithm>
 #include "qos/abi/module_api.h"
 #include "qos/modules/fs.h"
 #include "qos/modules/programs.h"
@@ -52,6 +53,10 @@ std::string_view stream_at(const std::string_view path)
 
 // A struct into a program's buffer (which need not be aligned); false if
 // the buffer isn't one
+// listed as an Entry into out (exactly its size), its name into name as
+// far as it reaches
+bool put_listed(const Listed &listed, std::span<char> out, std::span<char> name);
+
 template <typename Struct>
 bool put(const Struct &value, const std::span<char> out)
 {
@@ -59,6 +64,16 @@ bool put(const Struct &value, const std::span<char> out)
 		return false;
 	}
 	memcpy(out.data(), &value, sizeof(value));
+	return true;
+}
+
+bool put_listed(const Listed &listed, const std::span<char> out, const std::span<char> name)
+{
+	const Entry entry{listed.type, listed.size, listed.flags, static_cast<std::uint32_t>(listed.name.size()), listed.group};
+	if (!put(entry, out)) {
+		return false;
+	}
+	memcpy(name.data(), listed.name.data(), std::min(name.size(), listed.name.size()));
 	return true;
 }
 // The calling program's group (programs::group: GROUP_SYSTEM for the
@@ -107,14 +122,14 @@ bool fs::exists(const std::string_view path)
 
 // What path names, as an Entry (false if nothing): the root, a directory or
 // a file
-bool fs::status(const std::string_view given, const std::span<char> out)
+bool fs::status(const std::string_view given, const std::span<char> out, const std::span<char> name)
 {
 	if (out.size() != sizeof(Entry)) {
 		return false;
 	}
 	const links::Followed followed{given, links::Last::KEEP};
 	const auto path = followed.path();
-	Entry result{};
+	Listed result;
 	if (const auto link_target = links::target(path)) {
 		result = links::entry_of(path, *link_target);
 	} else if (const auto mounted = mounts::of_caller(path)) {
@@ -127,7 +142,7 @@ bool fs::status(const std::string_view given, const std::span<char> out)
 	} else if (!disk::status(path, result)) {
 		return false;
 	}
-	return detail::put(result, out);
+	return detail::put_listed(result, out, name);
 }
 
 std::uint32_t fs::size(const std::string_view given)
@@ -135,7 +150,7 @@ std::uint32_t fs::size(const std::string_view given)
 	const links::Followed followed{given, links::Last::FOLLOW};
 	const auto path = followed.path();
 	if (const auto mounted = mounts::of_caller(path)) {
-		Entry entry;
+		Listed entry;
 		return mounted->layer->status(mounted->program, mounted->relative, entry) && entry.type == Type::REGULAR
 			? entry.size : NO_SIZE;
 	}
@@ -239,17 +254,17 @@ bool fs::rename(const std::string_view given_from, const std::string_view given_
 
 // A directory's entries: of a layer under a mount point, else of the disk;
 // the root lists the caller's mount points after the disk's entries
-bool fs::entry(const std::string_view given, const std::uint32_t index, const std::span<char> out)
+bool fs::entry(const std::string_view given, const std::uint32_t index, const std::span<char> out, const std::span<char> name)
 {
 	const links::Followed followed{given, links::Last::FOLLOW};
 	const auto directory = followed.path();
-	Entry result{};
+	Listed result;
 	if (const auto mounted = mounts::of_caller(directory)) {
 		return mounted->layer->entry(mounted->program, mounted->relative, index, result)
-			&& detail::put(result, out);
+			&& detail::put_listed(result, out, name);
 	}
 	if (disk::entry(directory, index, result)) {
-		return detail::put(result, out);
+		return detail::put_listed(result, out, name);
 	}
 	std::uint32_t disk_entries = 0;	// past the disk's: how many it has, then its links
 	while (disk::entry(directory, disk_entries, result)) {
@@ -259,7 +274,7 @@ bool fs::entry(const std::string_view given, const std::uint32_t index, const st
 		return false;	// gone meanwhile
 	}
 	if (links::entry(directory, index - disk_entries, result)) {
-		return detail::put(result, out);
+		return detail::put_listed(result, out, name);
 	}
 	if (!directory.empty()) {
 		return false;
@@ -270,7 +285,7 @@ bool fs::entry(const std::string_view given, const std::uint32_t index, const st
 	}
 	return index >= disk_entries + link_entries
 		&& mounts::point_entry(programs::current(), index - disk_entries - link_entries, result)
-		&& detail::put(result, out);
+		&& detail::put_listed(result, out, name);
 }
 
 bool fs::set_flags(const std::string_view given, const std::uint32_t flags)
@@ -295,15 +310,15 @@ bool fs::space(const std::string_view given, const std::span<char> out)
 	if (const auto mounted = mounts::of_caller(path)) {
 		return mounted->layer->space(mounted->program, space) && detail::put(space, out);
 	}
-	Entry entry;
+	Listed entry;
 	return disk::status(path, entry) && disk::space(space) && detail::put(space, out);
 }
 
-bool fs::mount_point(const std::uint32_t index, const std::span<char> out)
+bool fs::mount_point(const std::uint32_t index, const std::span<char> out, const std::span<char> name)
 {
 	mounts::forget_ended();
-	Entry entry{};
-	return mounts::point_entry(programs::current(), index, entry) && detail::put(entry, out);
+	Listed entry;
+	return mounts::point_entry(programs::current(), index, entry) && detail::put_listed(entry, out, name);
 }
 
 bool fs::root(const std::span<char> out)
@@ -406,11 +421,11 @@ namespace fs::detail {
 
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<fs::exists>("exists"),
-	qos::module_api::export_function<static_cast<bool (*)(std::string_view, std::span<char>)>(fs::status)>("status"),
+	qos::module_api::export_function<static_cast<bool (*)(std::string_view, std::span<char>, std::span<char>)>(fs::status)>("status"),
 	qos::module_api::export_function<fs::size>("size"),
 	qos::module_api::export_function<fs::read>("read"),
 	qos::module_api::export_function<fs::write>("write"),
-	qos::module_api::export_function<static_cast<bool (*)(std::string_view, std::uint32_t, std::span<char>)>(fs::entry)>("entry"),
+	qos::module_api::export_function<static_cast<bool (*)(std::string_view, std::uint32_t, std::span<char>, std::span<char>)>(fs::entry)>("entry"),
 	qos::module_api::export_function<fs::create>("create"),
 	qos::module_api::export_function<fs::make_directory>("make_directory"),
 	qos::module_api::export_function<fs::remove>("remove"),
@@ -419,7 +434,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<fs::set_flags>("set_flags"),
 	qos::module_api::export_function<static_cast<bool (*)(std::span<char>)>(fs::root)>("root"),
 	qos::module_api::export_function<static_cast<bool (*)(std::string_view, std::span<char>)>(fs::space)>("space"),
-	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>)>(fs::mount_point)>(
+	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>, std::span<char>)>(fs::mount_point)>(
 		"mount_point"),
 	qos::module_api::export_function<static_cast<bool (*)(std::string_view, std::uint32_t)>(fs::mount)>("mount"),
 	qos::module_api::export_function<fs::unmount>("unmount"),

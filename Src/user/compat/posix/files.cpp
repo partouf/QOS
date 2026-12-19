@@ -18,6 +18,8 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <limits.h>
@@ -40,7 +42,6 @@ namespace qos::posix::files::detail {
 
 namespace descriptors = qos::posix::descriptors;
 
-constexpr std::size_t PATH_LENGTH_MAX = 64;
 // st_blksize of a file, the size of stdio's buffer for it (picolibc's
 // fstat-bufsiz): every fs::write flushes the disk, so few big ones
 constexpr blksize_t FILE_BLOCK_SIZE = 16384;
@@ -51,8 +52,10 @@ struct File {
 	bool append;	// every write at the end
 	bool is_device;	// fs::Type::DEVICE (/dev/null): no size, no end to seek to
 	std::uint32_t position;
-	std::uint32_t path_length;
-	char path[PATH_LENGTH_MAX];
+	// as long as it is, on the heap (malloc: the table is zeroed .bss, used
+	// before any constructor runs); given back when the record is used again
+	char *path;
+	std::size_t path_length;
 
 	std::string_view path_view() const { return {path, path_length}; }
 };
@@ -317,9 +320,6 @@ int open(const char *path, const int flags, ...)
 	if (name.empty()) {
 		return descriptors::failed(ENOENT);
 	}
-	if (name.size() > detail::PATH_LENGTH_MAX) {
-		return descriptors::failed(ENAMETOOLONG);
-	}
 	const int access = flags & O_ACCMODE;
 	const bool can_write = access == O_WRONLY || access == O_RDWR;
 	if (entry && entry->type == fs::Type::DIRECTORY) {
@@ -356,15 +356,20 @@ int open(const char *path, const int flags, ...)
 		descriptors::release(fd);
 		return descriptors::failed(qos::posix::paths::why_not_made(name));
 	}
+	auto *const path_copy = static_cast<char *>(malloc(name.size() == 0 ? 1 : name.size()));
+	if (path_copy == nullptr) {
+		descriptors::release(fd);
+		return descriptors::failed(ENOMEM);
+	}
+	memcpy(path_copy, name.data(), name.size());
 	auto &file = detail::file_of(descriptors::open_file_of(fd));
+	free(file.path);	// the record's last path
 	file = {};
 	file.can_read = access == O_RDONLY || access == O_RDWR;
 	file.can_write = can_write;
 	file.append = (flags & O_APPEND) != 0;
 	file.is_device = is_device;
-	for (std::size_t i = 0; i < name.size(); ++i) {
-		file.path[i] = name[i];
-	}
+	file.path = path_copy;
 	file.path_length = name.size();
 	descriptors::set_nonblocking(descriptors::open_file_of(fd), (flags & O_NONBLOCK) != 0);
 	return fd;

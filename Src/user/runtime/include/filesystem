@@ -35,6 +35,7 @@
 #include <cstdint>
 #include <iterator>
 #include <span>
+#include <string>
 #include <string_view>
 
 namespace fs {
@@ -236,8 +237,6 @@ public:
 	friend bool operator==(const directory_iterator &a, const directory_iterator &b) noexcept;
 
 private:
-	static constexpr std::size_t MAX_PATH = 64;
-
 	// Entry index_: "directory/name", or just "name" in the root
 	void fetch_entry();
 	void become_end();
@@ -247,8 +246,7 @@ private:
 	std::string_view directory_;
 	std::uint32_t index_ = 0;
 	bool at_end_ = true;
-	char path_text_[MAX_PATH];
-	std::size_t path_length_ = 0;
+	std::string path_text_;	// the entry's path, which it refers to
 	directory_entry entry_;
 };
 

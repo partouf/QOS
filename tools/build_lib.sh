@@ -519,7 +519,7 @@ build_program_libraries() {
 		&& [ -z "$(find Src/user/compat Src/user/runtime Src/cpp/include \
 		third_party/libstdc++ third_party/musl $OUT/picolibc/usr/lib/libc.a $OUT/toolchain/qos.specs \
 		-newer $OUT/libposix.a -print -quit)" ] \
-		&& [ -z "$(find Src/user/compat Src/user/runtime Src/cpp/include Src/cpp/interfaces/netsockets.cpp \
+		&& [ -z "$(find Src/user/compat Src/user/runtime Src/cpp/include Src/cpp/interfaces/netsockets.cpp Src/cpp/interfaces/fs.cpp \
 		third_party/libstdc++ $OUT/picolibc/usr/lib/libc.a $OUT/toolchain/qos.specs \
 		-newer $OUT/libqosrt.a -print -quit)" ] && [ -f $OUT/libpthread.a ] \
 		&& [ -z "$(find Src/user/compat Src/cpp/include $OUT/picolibc/usr/lib/libc.a $OUT/toolchain/qos.specs \
@@ -528,7 +528,7 @@ build_program_libraries() {
 		return
 	fi
 	static_library posix Src/user/compat/posix/*.cpp third_party/musl/src/network/*.c
-	static_library qosrt Src/user/runtime/*.cpp Src/cpp/interfaces/netsockets.cpp
+	static_library qosrt Src/user/runtime/*.cpp Src/cpp/interfaces/netsockets.cpp Src/cpp/interfaces/fs.cpp
 	static_library pthread Src/user/compat/pthread/*.cpp
 	CXXFLAGS="$CXXFLAGS -fPIC" static_library ssp_nonshared Src/user/compat/ssp/*.cpp
 	POSIX_LIBRARY_REBUILD=""
@@ -645,7 +645,7 @@ DATA_PROGRAMS="audioctl videoctl photos"
 # tools/make_test_disk.sh puts them into test/ on the FAT32 data partition
 # of a test disk (Output/test.img), where programs find them as
 # data/test/NAME. To add one: its name here, then ./build.sh NAME.
-TEST_PROGRAMS="hello bsptest frametest evtest fstest heaptest fattest stdiotest rlimtest tcptest socktest perftest yieldtest keytest jsontest exctest tracetest tmptest proctest duptest forktest spawntest copytest streamtest devtest ssltest runtest grouptest envtest primes udpsend udpecho dnstest threadtest gstest fputest pagestest pthreadtest tlstest cctest typing"
+TEST_PROGRAMS="hello pathtest bsptest frametest evtest fstest heaptest fattest stdiotest rlimtest tcptest socktest perftest yieldtest keytest jsontest exctest tracetest tmptest proctest duptest forktest spawntest copytest streamtest devtest ssltest runtest grouptest envtest primes udpsend udpecho dnstest threadtest gstest fputest pagestest pthreadtest tlstest cctest typing"
 # The programs of PROGRAMS in sbin/, out of sh's PATH (/bin): the daemons,
 # started at boot (mods/startup), and ntpdate (setting the clock needs
 # group 2 or lower: run it from probed)

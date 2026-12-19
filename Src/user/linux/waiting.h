@@ -1,4 +1,4 @@
-// Waiting for descriptors: pselect6, poll, ppoll
+// Waiting for descriptors: pselect6, poll, ppoll; and futex
 #pragma once
 
 #include "process.h"
@@ -31,5 +31,17 @@ std::int32_t poll(pollfd *descriptors, std::uint32_t count, const Time *timeout)
 
 extern template std::int32_t poll(pollfd *, std::uint32_t, const process::Time32 *);
 extern template std::int32_t poll(pollfd *, std::uint32_t, const process::Time64 *);
+
+// futex: FUTEX_WAIT and FUTEX_WAIT_BITSET (the bits not looked at) through
+// libposix's waits on a word (QKernel's module threads): EAGAIN if the word
+// no longer holds value, ETIMEDOUT, or 0 when woken; FUTEX_WAKE and
+// FUTEX_WAKE_BITSET wake up to value of those waiting (the number woken
+// isn't known here: value is given back). Other operations ENOSYS. Waits
+// without the lock around the system calls (threads.h).
+template <typename Time>
+std::int32_t futex(const std::uint32_t *word, std::uint32_t operation, std::uint32_t value, const Time *timeout);
+
+extern template std::int32_t futex(const std::uint32_t *, std::uint32_t, std::uint32_t, const process::Time32 *);
+extern template std::int32_t futex(const std::uint32_t *, std::uint32_t, std::uint32_t, const process::Time64 *);
 
 } // namespace linux_layer::waiting

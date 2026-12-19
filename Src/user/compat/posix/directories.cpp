@@ -17,11 +17,10 @@
 
 #include <cstddef>
 #include <cstring>
+#include <span>
 #include <string_view>
 
 namespace qos::posix::directories::detail {
-
-constexpr std::size_t MAX_PATH = sizeof(DIR::buf);
 
 std::string_view path_of(const DIR &directory)
 {
@@ -41,10 +40,6 @@ DIR *opendir(const char *path)
 		return nullptr;
 	}
 	const auto name = qos::posix::paths::fs_path(path);
-	if (name.size() > detail::MAX_PATH) {
-		errno = ENAMETOOLONG;
-		return nullptr;
-	}
 	if (!name.empty()) {
 		fs::Entry entry;
 		const bool exists = fs::status(name, entry);
@@ -53,7 +48,9 @@ DIR *opendir(const char *path)
 			return nullptr;
 		}
 	}
-	auto *directory = static_cast<DIR *>(calloc(1, sizeof(DIR)));
+	// its path in buf, DIR's last member: room behind it for a longer one
+	const auto beyond = name.size() > sizeof(DIR::buf) ? name.size() - sizeof(DIR::buf) : 0;
+	auto *directory = static_cast<DIR *>(calloc(1, sizeof(DIR) + beyond));
 	if (directory == nullptr) {
 		errno = ENOMEM;
 		return nullptr;
@@ -72,13 +69,14 @@ struct dirent *readdir(DIR *directory)
 		return nullptr;
 	}
 	fs::Entry entry;
-	if (!fs::entry(detail::path_of(*directory), static_cast<std::uint32_t>(directory->offset), entry)) {
+	auto &result = directory->dirent;
+	// the name into d_name, as far as the C library's struct dirent has room (NAME_MAX)
+	if (!fs::entry(detail::path_of(*directory), static_cast<std::uint32_t>(directory->offset),
+		    std::span<char>{reinterpret_cast<char *>(&entry), sizeof(entry)},
+		    std::span<char>{result.d_name, sizeof(result.d_name) - 1})) {
 		return nullptr;	// the end (errno unchanged)
 	}
-	auto &result = directory->dirent;
-	const std::size_t length = entry.name_length < sizeof(entry.name) ? entry.name_length : sizeof(entry.name);
-	const std::size_t fits = length < sizeof(result.d_name) - 1 ? length : sizeof(result.d_name) - 1;
-	std::memcpy(result.d_name, entry.name, fits);
+	const std::size_t fits = entry.name_length < sizeof(result.d_name) - 1 ? entry.name_length : sizeof(result.d_name) - 1;
 	result.d_name[fits] = '\0';
 	result.d_type = entry.type == fs::Type::DIRECTORY ? DT_DIR : DT_REG;
 	result.d_ino = directory->offset + 1;

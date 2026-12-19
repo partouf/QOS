@@ -14,6 +14,7 @@
 #include "qos/cpuid.h"
 #include "qos/idt.h"
 #include "qos/kernel/gdt.h"
+#include "qos/kernel/heap.h"
 #include "qos/memory.h"
 #include "qos/kernel/paging.h"
 #include "qos/kernel/program.h"
@@ -219,17 +220,49 @@ std::uint32_t event_wait(const std::uint32_t timeout)
 // RUN's texts, copied out of the caller before anything is loaded (the
 // loader switches to the new program's space, where the caller's pointers
 // mean nothing). Carried out on the boot processor only, one call at a
-// time: one set is enough.
+// time: one set is enough. The arguments have the room the new program's
+// stack has for them; the path and the files come onto the heap, as long
+// as they are (HeapText).
 struct RunTexts {
-	char path[qos::run::MAX_PATH];
 	char arguments[qos::run::MAX_ARGUMENTS];
-	char streams[3][qos::run::MAX_PATH];
 	std::string_view argument_views[qos::arguments::MAX_COUNT];
 };
 constinit RunTexts run_texts = {};
 
+// Bytes on the kernel heap for a call, given back at its end
+class HeapText {
+public:
+	HeapText() = default;
+	~HeapText() { qos::heap::free(bytes_); }
+	HeapText(const HeapText &) = delete;
+	HeapText &operator=(const HeapText &) = delete;
+
+	// room for size bytes; false if the heap has none
+	bool make(const std::uint32_t size)
+	{
+		bytes_ = static_cast<char *>(qos::heap::allocate(size));
+		size_ = size;
+		return bytes_ != nullptr;
+	}
+	std::span<char> span() const { return {bytes_, size_}; }
+
+private:
+	char *bytes_ = nullptr;
+	std::uint32_t size_ = 0;
+};
+
 // length bytes at pointer from the caller into into; false if they aren't
 // its memory or don't fit
+bool copy_from_caller(const char *pointer, const std::uint32_t length, std::span<char> into, std::string_view &copied);
+
+// The same onto the heap, as long as it is; false if it isn't the caller's
+// memory or the heap has no room
+bool copy_from_caller(const char *pointer, const std::uint32_t length, HeapText &into, std::string_view &copied)
+{
+	return (length == 0 || qos::paging::user_readable(reinterpret_cast<std::uintptr_t>(pointer), length)) && into.make(length)
+		&& copy_from_caller(pointer, length, into.span(), copied);
+}
+
 bool copy_from_caller(const char *pointer, const std::uint32_t length, std::span<char> into, std::string_view &copied)
 {
 	if (length > into.size() || (length != 0 && !qos::paging::user_readable(reinterpret_cast<std::uintptr_t>(pointer), length))) {
@@ -286,11 +319,13 @@ std::uint32_t run_call(const std::uint32_t request_pointer, const std::uint32_t 
 	std::string_view path;
 	std::string_view packed_arguments;
 	std::string_view streams[3];
-	const bool copied = copy_from_caller(request.path, request.path_length, run_texts.path, path)
+	HeapText path_text;
+	HeapText stream_texts[3];
+	const bool copied = copy_from_caller(request.path, request.path_length, path_text, path)
 		&& copy_from_caller(request.arguments, request.arguments_length, run_texts.arguments, packed_arguments)
-		&& copy_from_caller(request.in, request.in_length, run_texts.streams[0], streams[0])
-		&& copy_from_caller(request.out, request.out_length, run_texts.streams[1], streams[1])
-		&& copy_from_caller(request.err, request.err_length, run_texts.streams[2], streams[2]);
+		&& copy_from_caller(request.in, request.in_length, stream_texts[0], streams[0])
+		&& copy_from_caller(request.out, request.out_length, stream_texts[1], streams[1])
+		&& copy_from_caller(request.err, request.err_length, stream_texts[2], streams[2]);
 	const auto arguments = unpack_arguments(packed_arguments);
 	if (copied && arguments.empty() && !packed_arguments.empty() && packed_arguments.back() == '\0') {
 		return static_cast<std::uint32_t>(Result::ARGUMENTS_TOO_BIG);	// more than qos::arguments::MAX_COUNT

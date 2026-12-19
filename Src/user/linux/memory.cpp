@@ -2,6 +2,7 @@
 #include "memory.h"
 #include "files.h"
 #include "framebuffer.h"
+#include "threads.h"
 #include "translation.h"
 
 #include "qos/runtime/pages.h"
@@ -28,22 +29,17 @@ std::vector<Range> maps;	// what map() gave and unmap() didn't take back
 // GS it had when it last called), this layer's own (its thread-local
 // storage) and the base set now. In 64-bit only the bases (FS's: QOS's and
 // Linux's thread-local storage alike), set by SET_THREAD_BASE.
-std::uintptr_t program_base = 0;
-std::uintptr_t own_base = 0;
-std::uintptr_t base_now = 0;
-
-void set_base(const std::uintptr_t base)
+// (each thread's, in its record: threads.h)
+void set_base(threads::Thread &thread, const std::uintptr_t base)
 {
-	if (base_now != base) {
+	if (thread.base_now != base) {
 		qos::runtime::system_call(qos::syscall::SET_THREAD_BASE, base);
-		base_now = base;
+		thread.base_now = base;
 	}
 }
 
 #if !defined(__x86_64__)
 constexpr std::uint32_t USER_DATA = 0x2B;	// GS at a program's start
-std::uint32_t program_gs = USER_DATA;
-std::uint32_t own_gs = USER_DATA;
 
 std::uint32_t read_gs()
 {
@@ -287,6 +283,12 @@ std::int32_t protect(const std::uintptr_t address, const std::uint32_t length, c
 	if ((protection & PROT_WRITE) != 0 && (protection & PROT_EXEC) != 0) {
 		return -EACCES;
 	}
+	if (address >= PAGES_END) {
+		// the heap's (libposix's mmap): always readable and writable, which
+		// QKernel doesn't change; glibc asks for its threads' stacks (their
+		// guard pages: not kept)
+		return (protection & PROT_EXEC) != 0 ? -EACCES : 0;
+	}
 	const auto wanted = detail::protection_of(protection);
 	const auto pages = length / qos::runtime::PAGE_SIZE + (length % qos::runtime::PAGE_SIZE != 0 ? 1 : 0);
 	return length == 0 || qos::runtime::protect_pages(address, pages, wanted) ? 0 : -EACCES;
@@ -299,10 +301,10 @@ std::int32_t control_thread_base(const std::uint32_t code, const std::uintptr_t 
 	constexpr std::uint32_t GET_FS = 0x1003;
 	switch (code) {
 	case SET_FS:
-		detail::program_base = address;	// from the system call's end on
+		threads::current().program_base = address;	// from the system call's end on
 		return 0;
 	case GET_FS:
-		*reinterpret_cast<std::uintptr_t *>(address) = detail::program_base;
+		*reinterpret_cast<std::uintptr_t *>(address) = threads::current().program_base;
 		return 0;
 	default:
 		return -EINVAL;
@@ -311,19 +313,22 @@ std::int32_t control_thread_base(const std::uint32_t code, const std::uintptr_t 
 
 void enter_own()
 {
-	detail::set_base(detail::own_base);
+	auto &thread = threads::current();
+	detail::set_base(thread, thread.own_base);
 }
 
 void leave_to_program()
 {
-	detail::set_base(detail::program_base);
+	auto &thread = threads::current();
+	detail::set_base(thread, thread.program_base);
 }
 
 void forget_thread_area()
 {
-	detail::own_base = qos::runtime::thread_storage::current();
-	detail::base_now = detail::own_base;
-	detail::program_base = 0;
+	auto &thread = threads::current();
+	thread.own_base = qos::runtime::thread_storage::current();
+	thread.base_now = thread.own_base;
+	thread.program_base = 0;
 }
 #else
 std::int32_t set_thread_area(UserDescriptor &descriptor)
@@ -335,30 +340,33 @@ std::int32_t set_thread_area(UserDescriptor &descriptor)
 		return -EINVAL;
 	}
 	descriptor.entry_number = entry;
-	detail::program_base = descriptor.base;	// from the system call's end on
+	threads::current().program_base = descriptor.base;	// from the system call's end on
 	return 0;
 }
 
 void enter_own()
 {
-	detail::program_gs = detail::read_gs();
-	detail::set_base(detail::own_base);
-	detail::load_gs(detail::own_gs);
+	auto &thread = threads::current();
+	thread.program_gs = detail::read_gs();
+	detail::set_base(thread, thread.own_base);
+	detail::load_gs(thread.own_gs);
 }
 
 void leave_to_program()
 {
-	detail::set_base(detail::program_base);
-	detail::load_gs(detail::program_gs);
+	auto &thread = threads::current();
+	detail::set_base(thread, thread.program_base);
+	detail::load_gs(thread.program_gs);
 }
 
 void forget_thread_area()
 {
-	detail::own_gs = detail::read_gs();
-	detail::own_base = qos::runtime::thread_storage::current();
-	detail::base_now = detail::own_base;
-	detail::program_gs = detail::USER_DATA;
-	detail::program_base = 0;
+	auto &thread = threads::current();
+	thread.own_gs = detail::read_gs();
+	thread.own_base = qos::runtime::thread_storage::current();
+	thread.base_now = thread.own_base;
+	thread.program_gs = detail::USER_DATA;
+	thread.program_base = 0;
 }
 
 #endif

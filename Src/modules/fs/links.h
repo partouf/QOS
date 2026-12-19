@@ -13,6 +13,7 @@
 // never lie inside other links; a program's mount point wins over a link of
 // the same name. A target may be anywhere, also under a mount point, and
 // need not exist.
+#include "listed.h"
 #include "qos/modules/fs.h"
 
 #include <cstdint>
@@ -56,10 +57,10 @@ std::uint32_t reload();
 std::optional<std::string> target(std::string_view path);
 
 // The entry of the link at path, whose target is target (target() gave it)
-Entry entry_of(std::string_view path, std::string_view target);
+Listed entry_of(std::string_view path, std::string_view target);
 
 // The link with this index (from 0) in directory, as a directory entry;
 // false past the last
-bool entry(std::string_view directory, std::uint32_t index, Entry &entry);
+bool entry(std::string_view directory, std::uint32_t index, Listed &entry);
 
 } // namespace fs::links

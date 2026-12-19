@@ -156,10 +156,7 @@ directory_iterator &directory_iterator::operator=(const directory_iterator &othe
 	directory_ = other.directory_;
 	index_ = other.index_;
 	at_end_ = other.at_end_;
-	path_length_ = other.path_length_;
-	for (std::size_t i = 0; i < path_length_; ++i) {
-		path_text_[i] = other.path_text_[i];
-	}
+	path_text_ = other.path_text_;
 	entry_ = other.entry_;
 	point_entry();
 	return *this;
@@ -192,27 +189,17 @@ void directory_iterator::fetch_entry()
 	if (at_end_) {
 		return;
 	}
-	std::size_t prefix = 0;
-	if (!directory_.empty()) {
-		if (directory_.size() + 1 >= MAX_PATH) {
-			become_end();
-			return;
-		}
-		for (const char c : directory_) {
-			path_text_[prefix++] = c;
-		}
-		path_text_[prefix++] = '/';
-	}
 	::fs::Entry entry;
-	if (!::fs::entry(::qos::runtime::paths::fs_path(directory_), index_, entry) || entry.name_length > sizeof(entry.name)
-		|| entry.name_length > MAX_PATH - prefix) {
-		become_end();	// the end (or a name too long)
+	std::string name;
+	if (!::fs::entry(::qos::runtime::paths::fs_path(directory_), index_, entry, name)) {
+		become_end();
 		return;
 	}
-	for (std::size_t i = 0; i < entry.name_length; ++i) {
-		path_text_[prefix + i] = entry.name[i];
+	path_text_.assign(directory_);
+	if (!directory_.empty()) {
+		path_text_ += '/';
 	}
-	path_length_ = prefix + entry.name_length;
+	path_text_ += name;
 	point_entry();
 	entry_.cache(entry);
 }
@@ -220,14 +207,14 @@ void directory_iterator::fetch_entry()
 void directory_iterator::become_end()
 {
 	at_end_ = true;
-	path_length_ = 0;
+	path_text_.clear();
 	entry_ = directory_entry{};
 	point_entry();
 }
 
 void directory_iterator::point_entry()
 {
-	entry_.path_ = path{std::string_view{path_text_, path_length_}};
+	entry_.path_ = path{std::string_view{path_text_}};
 }
 
 directory_iterator begin(directory_iterator it) noexcept

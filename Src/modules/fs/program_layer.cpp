@@ -53,7 +53,7 @@ class ProgramLayer final : public Layer {
 public:
 	constexpr ProgramLayer() = default;
 
-	bool status(const std::uint32_t program, const std::string_view path, Entry &entry) override
+	bool status(const std::uint32_t program, const std::string_view path, Listed &entry) override
 	{
 		if (path.empty() || path == SELF) {
 			entry = entry_named(path.empty() ? std::string_view{} : SELF, Type::DIRECTORY, NO_SIZE);
@@ -79,7 +79,7 @@ public:
 	bool rename(std::uint32_t, std::string_view, std::string_view) override { return false; }
 
 	bool entry(const std::uint32_t program, const std::string_view directory, const std::uint32_t index,
-		Entry &entry) override
+		Listed &entry) override
 	{
 		if (directory.empty()) {
 			if (index != 0) {

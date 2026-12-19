@@ -153,11 +153,18 @@ bool apply_relocations(const std::uintptr_t base, const std::uint32_t size, cons
 	return true;
 }
 
+// Where a module's constructors and destructors are (relocate finds them)
+struct Arrays {
+	elf::Address constructors = 0, constructors_size = 0;
+	elf::Address destructors = 0, destructors_size = 0;
+};
+
 // Apply the module's relocations; false if it isn't acceptable. Imports
-// (DT_NEEDED, DT_JMPREL) are bound to registered exports; initialisers and
+// (DT_NEEDED, DT_JMPREL) are bound to registered exports; the constructor
+// and destructor arrays are noted in arrays; DT_INIT, DT_FINI, preinit and
 // text relocations are refused.
 bool relocate(const std::uintptr_t base, const std::uint32_t size, const elf::ProgramHeader &dynamic,
-	symbols::Unresolved &unresolved)
+	symbols::Unresolved &unresolved, Arrays &arrays)
 {
 	if (std::uint64_t{dynamic.vaddr} + dynamic.memsz > size) {
 		return false;
@@ -180,8 +187,12 @@ bool relocate(const std::uintptr_t base, const std::uint32_t size, const elf::Pr
 		case elf::DT_SYMENT: syment = value; break;
 		case elf::DT_STRTAB: strtab = value; break;
 		case elf::DT_STRSZ: strsz = value; break;
+		case elf::DT_INIT_ARRAY: arrays.constructors = value; break;
+		case elf::DT_INIT_ARRAYSZ: arrays.constructors_size = value; break;
+		case elf::DT_FINI_ARRAY: arrays.destructors = value; break;
+		case elf::DT_FINI_ARRAYSZ: arrays.destructors_size = value; break;
 		case elf::DT_INIT:
-		case elf::DT_INIT_ARRAY:
+		case elf::DT_FINI:
 		case elf::DT_PREINIT_ARRAY:
 		case elf::DT_TEXTREL:
 		case elf::DT_OTHER_RELOCATIONS:
@@ -198,7 +209,7 @@ bool relocate(const std::uintptr_t base, const std::uint32_t size, const elf::Pr
 }
 
 bool load_at(const std::uint8_t *image, const std::uint32_t size, const elf::Header &header,
-	const std::uintptr_t base, const std::uint32_t reserved, symbols::Unresolved &unresolved)
+	const std::uintptr_t base, const std::uint32_t reserved, symbols::Unresolved &unresolved, Arrays &arrays)
 {
 	const auto *headers = reinterpret_cast<const elf::ProgramHeader *>(image + header.phoff);
 	const elf::ProgramHeader *dynamic = nullptr;
@@ -219,7 +230,14 @@ bool load_at(const std::uint8_t *image, const std::uint32_t size, const elf::Hea
 		memcpy(reinterpret_cast<void *>(base + segment.vaddr), image + segment.offset, segment.filesz);
 	}
 
-	if (dynamic != nullptr && !relocate(base, reserved, *dynamic, unresolved)) {
+	if (dynamic != nullptr && !relocate(base, reserved, *dynamic, unresolved, arrays)) {
+		return false;
+	}
+	// the arrays inside the module, whole words
+	const auto fits = [reserved](const elf::Address start, const elf::Address bytes) {
+		return bytes % sizeof(std::uintptr_t) == 0 && std::uint64_t{start} + bytes <= reserved;
+	};
+	if (!fits(arrays.constructors, arrays.constructors_size) || !fits(arrays.destructors, arrays.destructors_size)) {
 		return false;
 	}
 
@@ -329,13 +347,26 @@ QOS_CALL bool load(const void *image, const std::uint32_t size, Module &module, 
 	}
 
 	const auto base = next_base;
-	if (!load_at(bytes, size, header, base, static_cast<std::uint32_t>(reserved), unresolved)) {
+	Arrays arrays;
+	if (!load_at(bytes, size, header, base, static_cast<std::uint32_t>(reserved), unresolved, arrays)) {
 		unmap_and_free(base, base + reserved);
 		return false;
 	}
 	next_base += reserved;
-	module = Module{base, static_cast<std::uint32_t>(reserved), base + header.entry};
+	module = Module{base, static_cast<std::uint32_t>(reserved), base + header.entry,
+		base + arrays.constructors, static_cast<std::uint32_t>(arrays.constructors_size / sizeof(std::uintptr_t)),
+		base + arrays.destructors, static_cast<std::uint32_t>(arrays.destructors_size / sizeof(std::uintptr_t)), false};
 	return true;
+}
+
+QOS_CALL void construct(Module &module)
+{
+	using Function = void();
+	const auto *functions = reinterpret_cast<const std::uintptr_t *>(module.constructors);
+	for (std::uint32_t i = 0; i < module.constructor_count; ++i) {
+		reinterpret_cast<Function *>(functions[i])();	// relocated: absolute addresses in the module
+	}
+	module.is_constructed = true;
 }
 
 QOS_CALL const module_api::ModuleInfo *describe(const Module &module)
@@ -371,6 +402,13 @@ QOS_CALL const module_api::ModuleInfo *describe(const Module &module)
 
 QOS_CALL void unload(const Module &module)
 {
+	if (module.is_constructed) {
+		using Function = void();
+		const auto *functions = reinterpret_cast<const std::uintptr_t *>(module.destructors);
+		for (std::uint32_t i = module.destructor_count; i-- != 0;) {
+			reinterpret_cast<Function *>(functions[i])();
+		}
+	}
 	unmap_and_free(module.base, module.base + module.size);
 }
 

@@ -102,13 +102,8 @@ bool Stream::flush()
 
 File::File(const std::string_view path, const Mode mode) : Stream{Buffering::FULL}, mode_{mode}
 {
-	const auto resolved = paths::fs_path(path);	// from the working directory
-	if (resolved.size() > MAX_PATH) {
-		return;
-	}
-	memcpy(path_, resolved.data(), resolved.size());
-	path_length_ = static_cast<std::uint32_t>(resolved.size());
-	const auto size = fs::size(std::string_view{path_, path_length_});
+	path_ = paths::fs_path(path);	// from the working directory
+	const auto size = fs::size(path_);
 	open_ = size != fs::NO_SIZE;
 	offset_ = open_ && mode == Mode::APPEND ? size : 0;
 }
@@ -118,7 +113,7 @@ std::uint32_t File::write_out(const std::span<const char> data)
 	if (!open_ || mode_ == Mode::READ) {
 		return 0;
 	}
-	const auto written = fs::write(std::string_view{path_, path_length_}, offset_, data);
+	const auto written = fs::write(path_, offset_, data);
 	if (written == fs::NO_SIZE) {
 		return 0;
 	}
@@ -131,7 +126,7 @@ std::uint32_t File::read_in(const std::span<char> data)
 	if (!open_) {
 		return 0;
 	}
-	const auto count = fs::read(std::string_view{path_, path_length_}, offset_, data);
+	const auto count = fs::read(path_, offset_, data);
 	if (count == fs::NO_SIZE) {
 		note_failure();
 		return 0;

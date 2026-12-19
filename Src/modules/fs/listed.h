@@ -1,0 +1,19 @@
+#pragma once
+// An entry with its name, as the layers and the disk give it; the exports
+// hand on its fields as an Entry and the name apart (fs_module.cpp)
+#include "qos/modules/fs.h"
+
+#include <cstdint>
+#include <string>
+
+namespace fs {
+
+struct Listed {
+	Type type{};
+	std::uint32_t size = 0;
+	std::uint32_t flags = 0;
+	std::uint32_t group = 0;
+	std::string name;	// as long as it is
+};
+
+} // namespace fs

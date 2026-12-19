@@ -12,12 +12,29 @@ namespace linux_layer::children {
 // no memory)
 std::int32_t copy(const system_calls::Registers &registers);
 
-// clone with flags, for a process: CLONE_VM only with CLONE_VFORK (as glibc's
-// posix_spawn and system: the copy has the memory, but what it writes the
-// original doesn't see, so not why its exec failed); threads are ENOSYS.
-// stack: where the copy goes on, 0: on its copy of this one.
+// clone with flags: a thread with CLONE_THREAD (threads.h); else a process:
+// CLONE_VM only with CLONE_VFORK (as glibc's posix_spawn and system: the
+// copy has the memory, but what it writes the original doesn't see, so not
+// why its exec failed). stack: where the copy goes on, 0: on its copy of
+// this one. tls: a thread's base (CLONE_SETTLS).
 std::int32_t clone(const system_calls::Registers &registers, std::uint64_t flags, std::uintptr_t stack, std::int32_t *original_id,
-	std::int32_t *copy_id);
+	std::int32_t *copy_id, std::uintptr_t tls);
+
+// What the entry of the system calls leaves on the stack: the registers, and
+// the address to go back to (system_calls.cpp)
+struct Frame {
+	system_calls::Registers registers;
+	std::uintptr_t back_to;
+};
+
+// Go on from the system call of frame, with 0 as its result, on the stack
+// that ends at top (a copy, a thread)
+[[noreturn]] void go_on(const Frame &frame, std::uintptr_t top);
+
+// The base CLONE_SETTLS gives a thread: thread_area itself in a 64-bit
+// program, the base of the struct user_desc it points to in a 32-bit one
+// (clone and clone3 alike)
+std::uintptr_t thread_base_of(std::uint64_t flags, std::uintptr_t thread_area);
 
 // Linux's struct clone_args (its first eight fields)
 struct CloneArguments {

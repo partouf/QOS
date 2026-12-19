@@ -66,7 +66,7 @@ After this, the interface headers are declarations only again, and the rest of t
 
 ## 6. Ownership and global state — (a)
 
-**Where.** There are no global constructors in modules, so global tables are pointers filled by `new` in `init()`: `pci` (`std::vector<Found> *devices`, `pci_module.cpp:214`), `netsockets_module.cpp:168-169` and `netstack_module.cpp:182-184`. The drivers keep `std::vector<Card *>` with `new Card`. `fs` uses aligned storage plus placement `new` (`fs_module.cpp:113,217,226`). `partition_map.cpp:95-99` and `tcp_table.cpp:120` use raw `new[]`. Two manual `try_lock`/`unlock` pairs remain: `interface.cpp:126-134` and `tcp_table.cpp:836-841`.
+**Where.** Modules had no global constructors then (QKernel runs them since 2026-12-19, `Modules.md`), so global tables are pointers filled by `new` in `init()`: `pci` (`std::vector<Found> *devices`, `pci_module.cpp:214`), `netsockets_module.cpp:168-169` and `netstack_module.cpp:182-184`. The drivers keep `std::vector<Card *>` with `new Card`. `fs` uses aligned storage plus placement `new` (`fs_module.cpp:113,217,226`). `partition_map.cpp:95-99` and `tcp_table.cpp:120` use raw `new[]`. Two manual `try_lock`/`unlock` pairs remain: `interface.cpp:126-134` and `tcp_table.cpp:836-841`.
 
 **Change.**
 - Add one `qos::Global<T>` template: union storage, a `constexpr` constructor, a trivial destructor and `emplace()`. It replaces both the `T *` + `new` pattern and the aligned-storage pattern, and `(*detail::devices)[i]` becomes `devices->at(i)`.

@@ -39,11 +39,12 @@ std::string working;	// the working directory, absolute
 // Where QOS has the file a Linux program calls path, with the directory
 // descriptor it gave. All paths go through here: so far every program sees
 // QOS's own files.
-// Linux's directories of system libraries, which are in LINUX_ROOT: QOS's
-// own lib/ holds QOS's (files.h)
+// Linux's directories of system libraries and of what programs share
+// (/usr/share: terminfo, an editor's runtime files), which are in
+// LINUX_ROOT: QOS's own lib/ holds QOS's (files.h)
 std::string in_linux_root(std::string place)
 {
-	constexpr std::string_view SYSTEM[] = {"/lib", "/lib64", "/usr/lib", "/usr/lib64"};
+	constexpr std::string_view SYSTEM[] = {"/lib", "/lib64", "/usr/lib", "/usr/lib64", "/usr/share"};
 	for (const auto directory : SYSTEM) {
 		if (place.starts_with(directory) && (place.size() == directory.size() || place[directory.size()] == '/')) {
 			return std::string{LINUX_ROOT} + place;
@@ -558,7 +559,11 @@ std::int32_t status_at(const std::uint32_t directory, const char *path, const st
 	into.links = static_cast<std::uint32_t>(status.st_nlink);
 	into.user = static_cast<std::uint32_t>(status.st_uid);
 	into.group = static_cast<std::uint32_t>(status.st_gid);
-	into.mode = static_cast<std::uint16_t>(status.st_mode);	// Linux's values
+	// Linux's values. QOS's C library gives files and directories no write
+	// bits; here every file is root's, who may write it (QOS itself says no
+	// where it may not): editors take a file without them for read-only
+	const bool is_writable_kind = S_ISREG(status.st_mode) || S_ISDIR(status.st_mode);
+	into.mode = static_cast<std::uint16_t>(status.st_mode | (is_writable_kind ? S_IWUSR : 0));
 	into.inode = place.empty() ? detail::inode_of(descriptor) : detail::inode_of(place.c_str());
 	into.size = static_cast<std::uint64_t>(status.st_size);
 	constexpr std::uint32_t STATUS_BLOCK = 512;	// statx's unit, whatever the file system's; libposix leaves st_blocks 0

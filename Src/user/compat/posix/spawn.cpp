@@ -344,9 +344,6 @@ int spawn(pid_t *pid, const std::string_view path, const posix_spawn_file_action
 		return ELOOP;
 	}
 	const std::string &program = followed->path;
-	if (program.size() > run::MAX_PATH) {
-		return ENAMETOOLONG;
-	}
 	std::vector<std::string_view> arguments;
 	for (std::size_t i = 1; argv != nullptr && argv[0] != nullptr && argv[i] != nullptr; ++i) {
 		arguments.emplace_back(argv[i]);

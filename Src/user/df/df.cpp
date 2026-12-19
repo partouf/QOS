@@ -75,8 +75,8 @@ int main()
 	qos::runtime::println("{:<12} {:<8} {:>8} {:>8} {:>8} {:>5}", "Mounted on", "Type", "Size", "Used", "Free", "Use%");
 	bool all = detail::print_volume("", "/");
 	fs::Entry point;
-	for (std::uint32_t index = 0; fs::mount_point(index, point); ++index) {
-		const std::string_view name{point.name, point.name_length < sizeof(point.name) ? point.name_length : sizeof(point.name)};
+	std::string name;
+	for (std::uint32_t index = 0; fs::mount_point(index, point, name); ++index) {
 		all = detail::print_volume(name, name) && all;
 	}
 	return all ? 0 : 1;

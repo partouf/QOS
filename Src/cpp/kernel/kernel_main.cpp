@@ -131,6 +131,7 @@ Install install_module(const std::span<const char> image, qos::symbols::Unresolv
 	if (image.empty() || !qos::module::load(image.data(), image.size(), module, unresolved)) {
 		return unresolved.length != 0 ? Install::UNRESOLVED : Install::REFUSED;
 	}
+	qos::module::construct(module);
 	const auto *info = qos::module::describe(module);
 	if (info == nullptr || (info->init != nullptr && info->init(module_environment) != 0)
 		|| !qos::symbols::register_module(*info, module.base, module.size)) {
@@ -149,7 +150,7 @@ Install install_module(const std::span<const char> image, qos::symbols::Unresolv
 // A module file to install: its path; where its image comes from: memory
 // (what stage 2 loaded) or the disk (through the module fs)
 struct ModuleFile {
-	char path[sizeof(qos::BootFile::path)];
+	char *path;	// on the kernel heap, as long as it is (set_path); given back once the modules are in
 	std::uint32_t path_length;
 	const qos::BootFile *loaded;	// nullptr: read it from the disk
 	bool pending;
@@ -221,7 +222,10 @@ void install_in_rounds(ModuleFile *modules, const std::uint32_t count)
 
 bool set_path(ModuleFile &file, const std::string_view directory, const std::string_view name)
 {
-	if (directory.size() + name.size() > sizeof(file.path)) {
+	qos::heap::free(file.path);
+	file.path = static_cast<char *>(qos::heap::allocate(static_cast<std::uint32_t>(directory.size() + name.size())));
+	file.path_length = 0;
+	if (file.path == nullptr) {
 		return false;
 	}
 	memcpy(file.path, directory.data(), directory.size());
@@ -234,46 +238,84 @@ bool set_path(ModuleFile &file, const std::string_view directory, const std::str
 // takes to read the disk), then every other file of mods/ on the disk
 // marked a module (fs::MODULE: the QOS format's ATTR_MODULE, FAT's SYSTEM),
 // through fs
+// A list of room module files, none set yet; nullptr if the heap has no room
+ModuleFile *make_list(const std::uint32_t room)
+{
+	auto *const files = static_cast<ModuleFile *>(qos::heap::allocate(room * static_cast<std::uint32_t>(sizeof(ModuleFile))));
+	for (std::uint32_t i = 0; files != nullptr && i < room; ++i) {
+		files[i] = ModuleFile{};
+	}
+	return files;
+}
+
+void give_back(ModuleFile *files, const std::uint32_t room)
+{
+	for (std::uint32_t i = 0; files != nullptr && i < room; ++i) {
+		qos::heap::free(files[i].path);
+	}
+	qos::heap::free(files);
+}
+
 void install_modules()
 {
 	constexpr std::string_view MODULES_DIRECTORY = "mods/";
-	constexpr std::uint32_t MAX_MODULES = 48;
-	ModuleFile modules[MAX_MODULES];
-	std::uint32_t count = 0;
-	for (std::uint32_t i = 0; i < boot_info.file_count && count < MAX_MODULES; ++i) {
+	// those stage 2 loaded: room for each of its files
+	auto *const loaded = make_list(boot_info.file_count);
+	if (loaded == nullptr) {
+		vga_println("No memory for the list of modules: none installed"sv);
+		return;
+	}
+	std::uint32_t loaded_count = 0;
+	for (std::uint32_t i = 0; i < boot_info.file_count; ++i) {
 		const auto path = boot_info.files[i].path_view();
 		if (path.starts_with(MODULES_DIRECTORY)) {
-			auto &file = modules[count++];
+			auto &file = loaded[loaded_count++];
 			set_path(file, path, ""sv);
 			file.loaded = &boot_info.files[i];
 			file.pending = true;
 		}
 	}
-	install_in_rounds(modules, count);
+	install_in_rounds(loaded, loaded_count);
 	if (!qos::files::available()) {
 		vga_println("No fs (mods/fs): no modules or programs from the disk"sv);
+		give_back(loaded, boot_info.file_count);
 		return;
 	}
 
-	const auto loaded_count = count;
+	// then mods/ on the disk, now that fs is in: room for each of its entries
 	::fs::Entry entry;
-	for (std::uint32_t index = 0; count < MAX_MODULES && qos::files::entry("mods"sv, index, entry); ++index) {
-		const auto name = std::string_view{entry.name, entry.name_length < sizeof(entry.name) ? entry.name_length : sizeof(entry.name)};
-		auto &file = modules[count];
-		if (entry.type != ::fs::Type::REGULAR || (entry.flags & ::fs::MODULE) == 0 || !set_path(file, MODULES_DIRECTORY, name)) {
+	std::uint32_t room = 0;
+	while (qos::files::entry("mods"sv, room, entry, {})) {
+		++room;
+	}
+	auto *const modules = make_list(room);
+	std::uint32_t count = 0;
+	for (std::uint32_t index = 0; modules != nullptr && count < room && qos::files::entry("mods"sv, index, entry, {}); ++index) {
+		// its name, as long as it is
+		const auto length = entry.name_length;
+		auto *const name_bytes = static_cast<char *>(qos::heap::allocate(length));
+		if (name_bytes == nullptr || !qos::files::entry("mods"sv, index, entry, {name_bytes, length})) {
+			qos::heap::free(name_bytes);
 			continue;
 		}
+		const std::string_view name{name_bytes, length < entry.name_length ? length : entry.name_length};
+		auto &file = modules[count];
+		const bool is_module = entry.type == ::fs::Type::REGULAR && (entry.flags & ::fs::MODULE) != 0
+			&& set_path(file, MODULES_DIRECTORY, name);
 		// ring 0 code only from the system's and the modules' groups: a file a
 		// program of another group made there isn't loaded
-		if (entry.group > ::programs::GROUP_MODULES) {
+		if (is_module && entry.group > ::programs::GROUP_MODULES) {
 			vga_print("mods/"sv);
 			vga_print(name);
 			vga_println(": not of group 0 or 1, not loaded"sv);
+		}
+		qos::heap::free(name_bytes);
+		if (!is_module || entry.group > ::programs::GROUP_MODULES) {
 			continue;
 		}
 		bool already = false;
 		for (std::uint32_t i = 0; i < loaded_count; ++i) {
-			already = already || modules[i].path_view() == file.path_view();
+			already = already || loaded[i].path_view() == file.path_view();
 		}
 		if (!already) {
 			file.loaded = nullptr;
@@ -281,7 +323,9 @@ void install_modules()
 			++count;
 		}
 	}
-	install_in_rounds(modules + loaded_count, count - loaded_count);
+	install_in_rounds(modules, count);
+	give_back(modules, room);
+	give_back(loaded, boot_info.file_count);
 }
 
 // The timer's ticks and the clocks, once the boot sequence is started

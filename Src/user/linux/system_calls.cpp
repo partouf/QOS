@@ -11,6 +11,7 @@
 #include "process.h"
 #include "raw_keys.h"
 #include "waiting.h"
+#include "threads.h"
 #include "translation.h"
 
 #include "qos/runtime/print.h"
@@ -125,6 +126,7 @@ enum Number : std::uint32_t {
 	PREAD64 = 17,
 	READV = 19,
 	WRITEV = 20,
+	MADVISE = 28,
 	ACCESS = 21,
 	PIPE = 22,
 	DUP = 32,
@@ -167,6 +169,13 @@ enum Number : std::uint32_t {
 	SYSINFO = 99,
 	GETUID = 102,
 	TIME = 201,
+	FUTEX = 202,
+	RT_SIGTIMEDWAIT = 128,
+	TIMER_CREATE = 222,
+	TIMER_SETTIME = 223,
+	TIMER_GETTIME = 224,
+	TIMER_GETOVERRUN = 225,
+	TIMER_DELETE = 226,
 	SCHED_GETAFFINITY = 204,
 	FADVISE64 = 221,
 	GETGID = 104,
@@ -290,6 +299,16 @@ enum Number : std::uint32_t {
 	CLOCK_NANOSLEEP = 267,
 	TGKILL = 270,
 	PRLIMIT64 = 340,
+	MADVISE = 219,
+	FUTEX = 240,
+	FUTEX_TIME64 = 422,
+	RT_SIGTIMEDWAIT = 177,
+	RT_SIGTIMEDWAIT_TIME64 = 421,
+	TIMER_CREATE = 259,
+	TIMER_SETTIME = 260,
+	TIMER_GETTIME = 261,
+	TIMER_GETOVERRUN = 262,
+	TIMER_DELETE = 263,
 	CREAT = 8,
 	SIGALTSTACK = 186,
 	FADVISE64_64 = 272,
@@ -357,6 +376,20 @@ T *to(const std::uintptr_t argument)
 
 using waiting::Descriptors;
 
+// tkill, tgkill: to another thread of the program it is queued (threads.h);
+// to the calling one, or one that isn't the program's, as kill
+std::int32_t signal_thread(const std::int32_t thread, const std::uint32_t signal)
+{
+	auto *target = linux_layer::threads::with_id(thread);
+	if (target != nullptr && target != &linux_layer::threads::current()) {
+		if (signal != 0) {
+			linux_layer::threads::queue(*target, signal, -6, getpid(), 0);	// SI_TKILL
+		}
+		return 0;
+	}
+	return linux_layer::children::send_signal(target != nullptr ? getpid() : thread, signal);
+}
+
 // Whether the program rests in this call: what it drew is complete
 bool rests(const std::uint32_t number)
 {
@@ -385,6 +418,10 @@ bool rests(const std::uint32_t number)
 	linux_layer::framebuffer::look(calls::rests(number));
 	switch (number) {
 	case calls::EXIT:
+		if (linux_layer::threads::end_current()) {
+			__builtin_unreachable();	// it doesn't come back
+		}
+		[[fallthrough]];	// the first thread's: the program's
 	case calls::EXIT_GROUP:
 		linux_layer::raw_keys::leave();
 		qos::runtime::exit(a & 0xFF);
@@ -484,6 +521,7 @@ bool rests(const std::uint32_t number)
 	case calls::MMAP2: return memory::map(a, b, c, d, static_cast<std::int32_t>(e), std::uint64_t{f} * 4096);	// f in pages
 #endif
 	case calls::MUNMAP: return memory::unmap(a, b);
+	case calls::MADVISE: return 0;	// advice on memory: nothing to do with it
 	case calls::MPROTECT: return memory::protect(a, b, c);
 #if defined(__x86_64__)
 	case calls::ARCH_PRCTL: return memory::control_thread_base(a, b);
@@ -492,24 +530,44 @@ bool rests(const std::uint32_t number)
 #endif
 
 	case calls::GETPID:
-	case calls::GETTID:
-	case calls::SET_TID_ADDRESS:	// the address is for a thread's end: there is one thread, the program
 		return getpid();
+	case calls::GETTID:
+		return linux_layer::threads::current().id;
+	case calls::SET_TID_ADDRESS:	// cleared at the thread's end
+		linux_layer::threads::current().clear_at_end = to<std::int32_t>(a);
+		return linux_layer::threads::current().id;
 	case calls::FORK:
 	case calls::VFORK: return children::copy(registers);
 #if defined(__x86_64__)
-	case calls::CLONE: return children::clone(registers, a, b, to<std::int32_t>(c), to<std::int32_t>(d));	// then the thread area
+	case calls::CLONE: return children::clone(registers, a, b, to<std::int32_t>(c), to<std::int32_t>(d), children::thread_base_of(a, e));
 #else
-	case calls::CLONE: return children::clone(registers, a, b, to<std::int32_t>(c), to<std::int32_t>(e));
+	case calls::CLONE: return children::clone(registers, a, b, to<std::int32_t>(c), to<std::int32_t>(e), children::thread_base_of(a, d));
 #endif
 	case calls::CLONE3: return children::clone3(registers, *to<const children::CloneArguments>(a), b);
 #if !defined(__x86_64__)
 	case calls::WAITPID:
 #endif
 	case calls::WAIT4: return children::wait_for(static_cast<std::int32_t>(a), to<std::int32_t>(b), c);
-	case calls::KILL:
-	case calls::TKILL: return children::send_signal(static_cast<std::int32_t>(a), b);
-	case calls::TGKILL: return children::send_signal(static_cast<std::int32_t>(b), c);
+	case calls::KILL: return children::send_signal(static_cast<std::int32_t>(a), b);
+	case calls::TKILL: return calls::signal_thread(static_cast<std::int32_t>(a), b);
+	case calls::TGKILL: return calls::signal_thread(static_cast<std::int32_t>(b), c);
+	case calls::RT_SIGTIMEDWAIT:
+		return linux_layer::threads::wait_for_signal(to<const std::uint64_t>(a), to<linux_layer::threads::SignalInformation>(b),
+			to<const process::Time>(c));
+#if !defined(__x86_64__)
+	case calls::RT_SIGTIMEDWAIT_TIME64:
+		return linux_layer::threads::wait_for_signal(to<const std::uint64_t>(a), to<linux_layer::threads::SignalInformation>(b),
+			to<const process::Time64>(c));
+#endif
+	case calls::TIMER_CREATE:
+		return linux_layer::threads::create_timer(a, to<const linux_layer::threads::SignalEvent>(b), to<std::int32_t>(c));
+	case calls::TIMER_SETTIME:
+		return linux_layer::threads::set_timer(static_cast<std::int32_t>(a), b, *to<const linux_layer::threads::TimerSetting>(c),
+			to<linux_layer::threads::TimerSetting>(d));
+	case calls::TIMER_GETTIME:
+		return linux_layer::threads::get_timer(static_cast<std::int32_t>(a), *to<linux_layer::threads::TimerSetting>(b));
+	case calls::TIMER_GETOVERRUN: return 0;
+	case calls::TIMER_DELETE: return linux_layer::threads::delete_timer(static_cast<std::int32_t>(a));
 	case calls::SETPGID: return 0;	// no process groups: each program is its own
 	case calls::GETPGRP: return getpid();
 	case calls::GETPPID: return getppid();
@@ -532,18 +590,39 @@ bool rests(const std::uint32_t number)
 			to<calls::Descriptors>(d), to<const process::Time64>(e));
 #endif
 	case calls::CLOCK_GETTIME: return process::clock_time(a, *to<process::Time>(b));
-	case calls::NANOSLEEP: return process::sleep(0, 0, *to<const process::Time>(a));
-	case calls::CLOCK_NANOSLEEP: return process::sleep(a, b, *to<const process::Time>(c));
-	case calls::PSELECT6:
+	case calls::NANOSLEEP: {
+		const linux_layer::threads::Unlocked unlocked;
+		return process::sleep(0, 0, *to<const process::Time>(a));
+	}
+	case calls::CLOCK_NANOSLEEP: {
+		const linux_layer::threads::Unlocked unlocked;
+		return process::sleep(a, b, *to<const process::Time>(c));
+	}
+	case calls::PSELECT6: {
+		const linux_layer::threads::Unlocked unlocked;
 		return linux_layer::waiting::select(static_cast<std::int32_t>(a), to<calls::Descriptors>(b), to<calls::Descriptors>(c),
 			to<calls::Descriptors>(d), to<const process::Time>(e));
-	case calls::POLL: return linux_layer::waiting::poll(to<pollfd>(a), b, static_cast<std::int32_t>(c));
+	}
+	case calls::POLL: {
+		const linux_layer::threads::Unlocked unlocked;
+		return linux_layer::waiting::poll(to<pollfd>(a), b, static_cast<std::int32_t>(c));
+	}
 #if defined(__x86_64__)
-	case calls::PPOLL: return linux_layer::waiting::poll(to<pollfd>(a), b, to<const process::Time>(c));
+	case calls::PPOLL: {
+		const linux_layer::threads::Unlocked unlocked;
+		return linux_layer::waiting::poll(to<pollfd>(a), b, to<const process::Time>(c));
+	}
 #else
-	case calls::PPOLL_TIME64: return linux_layer::waiting::poll(to<pollfd>(a), b, to<const process::Time64>(c));
+	case calls::PPOLL_TIME64: {
+		const linux_layer::threads::Unlocked unlocked;
+		return linux_layer::waiting::poll(to<pollfd>(a), b, to<const process::Time64>(c));
+	}
 #endif
 	case calls::TIME: return process::seconds(to<std::intptr_t>(a));
+	case calls::FUTEX: return linux_layer::waiting::futex(to<const std::uint32_t>(a), b, c, to<const process::Time>(d));
+#if !defined(__x86_64__)
+	case calls::FUTEX_TIME64: return linux_layer::waiting::futex(to<const std::uint32_t>(a), b, c, to<const process::Time64>(d));
+#endif
 	case calls::SYSINFO: return process::system_info(*to<process::SystemInfo>(a));
 	case calls::SCHED_GETAFFINITY: return process::affinity(b, to<void>(c));
 	case calls::GETPEERNAME: return -linux_layer::translation::linux_error(ENOTSOCK);	// no descriptor is a socket here
@@ -573,7 +652,10 @@ bool rests(const std::uint32_t number)
 extern "C" [[gnu::used]] std::intptr_t linux_system_call(const linux_layer::system_calls::Registers &registers)
 {
 	linux_layer::memory::enter_own();
+	linux_layer::threads::lock();
 	const auto result = linux_layer::system_calls::detail::carry_out(registers);
+	linux_layer::threads::deliver_pending();
+	linux_layer::threads::unlock();
 	linux_layer::memory::leave_to_program();
 	return result;
 }

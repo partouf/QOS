@@ -42,6 +42,14 @@ struct Module {
 	std::uintptr_t base;	// where it was placed
 	std::uint32_t size;	// bytes reserved from base (whole pages)
 	std::uintptr_t entry;
+	// its static objects' constructors and destructors (DT_INIT_ARRAY,
+	// DT_FINI_ARRAY: the module runtime's __cxa_atexit records the
+	// destructors of what the constructors made, and runs them from there)
+	std::uintptr_t constructors;
+	std::uint32_t constructor_count;
+	std::uintptr_t destructors;
+	std::uint32_t destructor_count;
+	bool is_constructed;	// construct() ran: unload() runs the destructors
 };
 
 // False if the image isn't an acceptable module, an import isn't
@@ -50,6 +58,10 @@ QOS_CALL bool load(const void *image, std::uint32_t size, Module &module, symbol
 // Call the module's qos_module() and check the ModuleInfo it returns;
 // nullptr if anything in it is wrong
 QOS_CALL const module_api::ModuleInfo *describe(const Module &module);
+// Run its constructors, in order, once: after load(), before describe()
+// and its init()
+QOS_CALL void construct(Module &module);
+// Its destructors in reverse order (if construct() ran), then its memory freed
 QOS_CALL void unload(const Module &module);
 
 } // namespace qos::module

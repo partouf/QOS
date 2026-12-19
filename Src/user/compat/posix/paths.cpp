@@ -48,8 +48,9 @@ std::string_view mount_of(const std::string_view path)
 {
 	const auto first = path.substr(0, path.find('/'));
 	fs::Entry entry;
-	for (std::uint32_t index = 0; fs::mount_point(index, entry); ++index) {
-		if (std::string_view{entry.name, entry.name_length < sizeof(entry.name) ? entry.name_length : sizeof(entry.name)} == first) {
+	std::string name;
+	for (std::uint32_t index = 0; fs::mount_point(index, entry, name); ++index) {
+		if (name == first) {
 			return first;
 		}
 	}

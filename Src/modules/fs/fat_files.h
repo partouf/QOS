@@ -10,6 +10,7 @@
 #include "fat_volume.h"
 
 #include "qos/modules/ata.h"
+#include "listed.h"
 #include "qos/modules/fs.h"
 
 #include <cstdint>
@@ -44,10 +45,10 @@ private:
 void print_opened(std::string_view purpose, ata::Disk disk, const fat::Volume &volume);
 
 // The exports' work on volume, paths from its root ("" the root)
-bool status(fat::Volume &volume, std::string_view path, Entry &result);
+bool status(fat::Volume &volume, std::string_view path, Listed &result);
 std::uint32_t read(fat::Volume &volume, std::string_view path, std::uint32_t offset, std::span<char> buffer);
 std::uint32_t write(fat::Volume &volume, std::string_view path, std::uint32_t offset, std::span<const char> data);
-bool entry(fat::Volume &volume, std::string_view directory, std::uint32_t index, Entry &result);
+bool entry(fat::Volume &volume, std::string_view directory, std::uint32_t index, Listed &result);
 // A file's Entry::flags (EXECUTABLE, MODULE: fat::Volume::set_flags)
 bool set_flags(fat::Volume &volume, std::string_view path, std::uint32_t flags);
 bool truncate(fat::Volume &volume, std::string_view path, std::uint32_t size);

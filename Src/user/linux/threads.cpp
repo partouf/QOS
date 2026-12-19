@@ -1,0 +1,400 @@
+// The Linux program's threads (threads.h)
+#include "threads.h"
+#include "children.h"
+#include "memory.h"
+#include "translation.h"
+
+#include "../compat/posix/waiting.h"
+#include "qos/modules/threads.h"
+#include "qos/runtime/thread_storage.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cerrno>
+#include <ctime>
+#include <pthread.h>
+#include <unistd.h>
+#include <vector>
+
+namespace linux_layer::threads::detail {
+
+namespace waiting = qos::posix::waiting;
+
+Thread table[MOST];
+std::atomic<bool> has_others{false};	// a thread was ever started: current() asks the kernel from then on
+pthread_mutex_t calls_lock = PTHREAD_MUTEX_INITIALIZER;
+
+// A signal queued for a thread
+struct Pending {
+	std::uint32_t signal;
+	std::int32_t code;
+	std::int32_t timer;
+	std::uintptr_t value;
+};
+std::vector<Pending> pending[MOST];	// by the thread's place in table
+
+constexpr std::int32_t BY_TIMER = -2;	// si_code SI_TIMER
+// sigev_notify: SIGEV_SIGNAL, SIGEV_NONE, SIGEV_THREAD_ID
+constexpr std::int32_t NOTIFY_SIGNAL = 0, NOTIFY_NONE = 1, NOTIFY_THREAD = 4;
+constexpr std::uint32_t ALARM = 14;	// SIGALRM: a timer's without a sigevent
+constexpr std::uint32_t ABSOLUTE = 1;	// TIMER_ABSTIME
+constexpr std::int64_t SECOND = 1000000000;
+
+struct Timer {
+	bool is_used;
+	clockid_t clock;
+	SignalEvent event;
+	std::int64_t expiry;	// on its clock, nanoseconds; 0: not armed
+	std::int64_t interval;
+	std::int32_t overrun;
+};
+constexpr std::uint32_t MOST_TIMERS = 32;
+Timer timers[MOST_TIMERS];
+
+Thread &first()
+{
+	auto &thread = table[0];
+	if (!thread.is_used) {
+		thread.is_used = true;
+		thread.kernel_id = ::threads::MAIN;
+		thread.id = getpid();
+	}
+	return thread;
+}
+
+std::uint32_t place_of(const Thread &thread)
+{
+	return static_cast<std::uint32_t>(&thread - table);
+}
+
+std::int64_t now(const clockid_t clock)
+{
+	timespec time;
+	clock_gettime(clock, &time);
+	return std::int64_t{time.tv_sec} * SECOND + time.tv_nsec;
+}
+
+std::int64_t nanoseconds_of(const process::Time &time)
+{
+	return std::int64_t{time.seconds} * SECOND + time.nanoseconds;
+}
+
+process::Time time_of(const std::int64_t nanoseconds)
+{
+	return {static_cast<decltype(process::Time::seconds)>(nanoseconds / SECOND),
+		static_cast<decltype(process::Time::nanoseconds)>(nanoseconds % SECOND)};
+}
+
+Timer *timer_of(const std::int32_t id)
+{
+	return id >= 0 && static_cast<std::uint32_t>(id) < MOST_TIMERS && timers[id].is_used ? &timers[id] : nullptr;
+}
+
+// The timers whose time has come queue their signal (the lock held)
+void fire_expired()
+{
+	for (std::uint32_t id = 0; id < MOST_TIMERS; ++id) {
+		auto &timer = timers[id];
+		if (!timer.is_used || timer.expiry == 0) {
+			continue;
+		}
+		const auto at = now(timer.clock);
+		if (timer.expiry > at) {
+			continue;
+		}
+		if (timer.interval != 0) {
+			const auto missed = (at - timer.expiry) / timer.interval;
+			timer.overrun = static_cast<std::int32_t>(std::min<std::int64_t>(missed, 0x7FFFFFFF));
+			timer.expiry += (missed + 1) * timer.interval;
+		} else {
+			timer.expiry = 0;
+		}
+		if (timer.event.notify == NOTIFY_NONE) {
+			continue;
+		}
+		auto *target = timer.event.notify == NOTIFY_THREAD ? with_id(timer.event.thread) : &first();
+		if (target != nullptr) {
+			queue(*target, static_cast<std::uint32_t>(timer.event.signal), BY_TIMER, static_cast<std::int32_t>(id),
+				timer.event.value);
+		}
+	}
+}
+
+// Nanoseconds until the first armed timer expires; -1: none is
+std::int64_t until_next_timer()
+{
+	std::int64_t soonest = -1;
+	for (const auto &timer : timers) {
+		if (timer.is_used && timer.expiry != 0) {
+			const auto left = std::max<std::int64_t>(timer.expiry - now(timer.clock), 0);
+			soonest = soonest < 0 ? left : std::min(soonest, left);
+		}
+	}
+	return soonest;
+}
+
+bool is_in(const std::uint64_t *set, const std::uint32_t signal)
+{
+	return signal >= 1 && signal <= 64 && (*set >> (signal - 1) & 1) != 0;
+}
+
+// Where a started thread begins (libpthread's thread, this layer's
+// thread-local storage in use): it is the program's from here on
+struct Start {
+	Thread *thread;
+	children::Frame frame;
+	std::uintptr_t stack;
+	std::int32_t *child_id;
+};
+
+void *begin(void *argument)
+{
+	const auto start = *static_cast<Start *>(argument);
+	delete static_cast<Start *>(argument);
+	auto &thread = *start.thread;
+	thread.kernel_id = ::threads::self();
+	thread.own_base = qos::runtime::thread_storage::current();
+	thread.base_now = thread.own_base;
+#if !defined(__x86_64__)
+	thread.own_gs = thread.program_gs = first().program_gs;	// the same selector: each thread's own base
+#endif
+	if (start.child_id != nullptr) {
+		*start.child_id = thread.id;	// CLONE_CHILD_SETTID
+	}
+	memory::leave_to_program();
+	children::go_on(start.frame, start.stack);
+}
+
+} // namespace linux_layer::threads::detail
+
+namespace linux_layer::threads {
+
+Thread &current()
+{
+	if (!detail::has_others.load(std::memory_order_acquire)) {
+		return detail::first();
+	}
+	const auto kernel_id = ::threads::self();
+	for (auto &thread : detail::table) {
+		if (thread.is_used && thread.kernel_id == kernel_id) {
+			return thread;
+		}
+	}
+	return detail::first();	// can't be: every thread that calls has its record
+}
+
+Thread *with_id(const std::int32_t id)
+{
+	detail::first();
+	for (auto &thread : detail::table) {
+		if (thread.is_used && thread.id == id) {
+			return &thread;
+		}
+	}
+	return nullptr;
+}
+
+void lock()
+{
+	pthread_mutex_lock(&detail::calls_lock);
+}
+
+void unlock()
+{
+	pthread_mutex_unlock(&detail::calls_lock);
+}
+
+std::int32_t start(const system_calls::Registers &registers, const std::uint64_t flags, const std::uintptr_t stack,
+	std::int32_t *const parent_id, std::int32_t *const child_id, const std::uintptr_t tls)
+{
+	constexpr std::uint64_t SETTLS = 0x80000;		// CLONE_SETTLS
+	constexpr std::uint64_t PARENT_SETTID = 0x100000;	// CLONE_PARENT_SETTID
+	constexpr std::uint64_t CHILD_CLEARTID = 0x200000;	// CLONE_CHILD_CLEARTID
+	constexpr std::uint64_t CHILD_SETTID = 0x1000000;	// CLONE_CHILD_SETTID
+	if (stack == 0) {
+		return -EINVAL;	// a thread needs a stack of its own
+	}
+	auto &caller = current();
+	const auto free = std::ranges::find(detail::table, false, &Thread::is_used);
+	if (free == std::end(detail::table)) {
+		return -translation::linux_error(EAGAIN);
+	}
+	auto &thread = *free;
+	thread = Thread{};
+	thread.is_used = true;
+	thread.kernel_id = ::threads::FAILED;	// until it says (begin)
+	thread.id = getpid() * static_cast<std::int32_t>(MOST) * 4 + static_cast<std::int32_t>(detail::place_of(thread));
+	thread.program_base = (flags & SETTLS) != 0 ? tls : caller.program_base;
+	thread.clear_at_end = (flags & CHILD_CLEARTID) != 0 ? child_id : nullptr;
+	detail::pending[detail::place_of(thread)].clear();
+	auto *start = new detail::Start{&thread, *reinterpret_cast<const children::Frame *>(&registers), stack,
+		(flags & CHILD_SETTID) != 0 ? child_id : nullptr};
+	detail::has_others.store(true, std::memory_order_release);
+	pthread_attr_t attributes;
+	pthread_attr_init(&attributes);
+	pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
+	pthread_t handle;
+	if (pthread_create(&handle, &attributes, &detail::begin, start) != 0) {
+		delete start;
+		thread.is_used = false;
+		return -translation::linux_error(EAGAIN);
+	}
+	if ((flags & PARENT_SETTID) != 0 && parent_id != nullptr) {
+		*parent_id = thread.id;
+	}
+	return thread.id;
+}
+
+bool end_current()
+{
+	auto &thread = current();
+	if (&thread == &detail::first()) {
+		return false;
+	}
+	if (thread.clear_at_end != nullptr) {
+		std::atomic_ref<std::int32_t>{*thread.clear_at_end}.store(0, std::memory_order_release);
+		detail::waiting::wake(*reinterpret_cast<const std::uint32_t *>(thread.clear_at_end), detail::waiting::ALL);
+	}
+	detail::pending[detail::place_of(thread)].clear();
+	thread.is_used = false;
+	unlock();
+	pthread_exit(nullptr);
+}
+
+void queue(Thread &thread, const std::uint32_t signal, const std::int32_t code, const std::int32_t timer,
+	const std::uintptr_t value)
+{
+	detail::pending[detail::place_of(thread)].push_back({signal, code, timer, value});
+	std::atomic_ref<std::uint32_t>{thread.signal_count}.fetch_add(1, std::memory_order_release);
+	detail::waiting::wake(thread.signal_count, detail::waiting::ALL);
+}
+
+template <typename Time>
+std::int32_t wait_for_signal(const std::uint64_t *set, SignalInformation *into, const Time *timeout)
+{
+	constexpr clockid_t CLOCK = CLOCK_MONOTONIC;
+	constexpr std::uint32_t LONGEST = 0xFFFFFFF0;	// microseconds wait_while takes
+	auto &thread = current();
+	auto &queued = detail::pending[detail::place_of(thread)];
+	const auto end = timeout != nullptr
+		? detail::now(CLOCK) + std::int64_t{timeout->seconds} * detail::SECOND + timeout->nanoseconds : -1;
+	for (;;) {
+		detail::fire_expired();
+		const auto found = std::ranges::find_if(queued, [set](const detail::Pending &signal) {
+			return detail::is_in(set, signal.signal);
+		});
+		if (found != queued.end()) {
+			const auto signal = *found;
+			queued.erase(found);
+			if (into != nullptr) {
+				*into = SignalInformation{};
+				into->signal = static_cast<std::int32_t>(signal.signal);
+				into->code = signal.code;
+				into->timer = signal.timer;
+				into->overrun = signal.code == detail::BY_TIMER ? detail::timers[signal.timer].overrun : 0;
+				into->value = signal.value;
+			}
+			return static_cast<std::int32_t>(signal.signal);
+		}
+		auto wait = detail::until_next_timer();
+		if (end >= 0) {
+			const auto left = end - detail::now(CLOCK);
+			if (left <= 0) {
+				return -translation::linux_error(EAGAIN);
+			}
+			wait = wait < 0 ? left : std::min(wait, left);
+		}
+		// 0 is no limit for wait_while: at least a microsecond when there is one
+		const auto microseconds = wait < 0 ? 0 : static_cast<std::uint32_t>(std::clamp<std::int64_t>(wait / 1000, 1, LONGEST));
+		const auto seen = std::atomic_ref<std::uint32_t>{thread.signal_count}.load(std::memory_order_acquire);
+		const Unlocked unlocked;
+		detail::waiting::wait_while(thread.signal_count, seen, microseconds);
+	}
+}
+
+template std::int32_t wait_for_signal(const std::uint64_t *, SignalInformation *, const process::Time32 *);
+template std::int32_t wait_for_signal(const std::uint64_t *, SignalInformation *, const process::Time64 *);
+
+void deliver_pending()
+{
+	if (!std::ranges::any_of(detail::timers, &detail::Timer::is_used)
+		&& detail::pending[detail::place_of(current())].empty()) {
+		return;
+	}
+	detail::fire_expired();
+	auto &queued = detail::pending[detail::place_of(current())];
+	for (auto signal = queued.begin(); signal != queued.end();) {
+		if (!process::has_handler(signal->signal)) {
+			++signal;	// left for rt_sigtimedwait (as a blocked one would be)
+			continue;
+		}
+		const auto number = signal->signal;
+		queued.erase(signal);
+		process::deliver(number);	// without the lock meanwhile
+		signal = queued.begin();
+	}
+}
+
+std::int32_t create_timer(const std::uint32_t clock, const SignalEvent *event, std::int32_t *id)
+{
+	clockid_t own;
+	if (!translation::clock(clock, own)) {
+		return -EINVAL;
+	}
+	const auto free = std::ranges::find(detail::timers, false, &detail::Timer::is_used);
+	if (free == std::end(detail::timers)) {
+		return -translation::linux_error(EAGAIN);
+	}
+	const auto number = static_cast<std::int32_t>(free - detail::timers);
+	*free = detail::Timer{.is_used = true, .clock = own,
+		.event = event != nullptr ? *event
+			: SignalEvent{static_cast<std::uintptr_t>(number), static_cast<std::int32_t>(detail::ALARM), detail::NOTIFY_SIGNAL, 0},
+		.expiry = 0, .interval = 0, .overrun = 0};
+	*id = number;
+	return 0;
+}
+
+std::int32_t set_timer(const std::int32_t id, const std::uint32_t flags, const TimerSetting &setting, TimerSetting *before)
+{
+	auto *timer = detail::timer_of(id);
+	if (timer == nullptr) {
+		return -EINVAL;
+	}
+	if (before != nullptr) {
+		get_timer(id, *before);
+	}
+	const auto value = detail::nanoseconds_of(setting.value);
+	timer->interval = detail::nanoseconds_of(setting.interval);
+	timer->expiry = value == 0 ? 0 : (flags & detail::ABSOLUTE) != 0 ? value : detail::now(timer->clock) + value;
+	timer->expiry = timer->expiry == 0 && value != 0 ? 1 : timer->expiry;	// 0 means not armed
+	timer->overrun = 0;
+	// whoever waits for a signal reckons with it from now on
+	auto *target = timer->event.notify == detail::NOTIFY_THREAD ? with_id(timer->event.thread) : &detail::first();
+	if (target != nullptr) {
+		detail::waiting::wake(target->signal_count, detail::waiting::ALL);
+	}
+	return 0;
+}
+
+std::int32_t get_timer(const std::int32_t id, TimerSetting &into)
+{
+	const auto *timer = detail::timer_of(id);
+	if (timer == nullptr) {
+		return -EINVAL;
+	}
+	const auto left = timer->expiry == 0 ? 0 : std::max<std::int64_t>(timer->expiry - detail::now(timer->clock), 1);
+	into = TimerSetting{detail::time_of(timer->interval), detail::time_of(left)};
+	return 0;
+}
+
+std::int32_t delete_timer(const std::int32_t id)
+{
+	auto *timer = detail::timer_of(id);
+	if (timer == nullptr) {
+		return -EINVAL;
+	}
+	timer->is_used = false;
+	return 0;
+}
+
+} // namespace linux_layer::threads

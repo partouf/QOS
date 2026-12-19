@@ -15,7 +15,7 @@ namespace fs::fat_files::detail {
 
 // A FAT entry as an fs::Entry. FAT has no "executable": QOS marks it in
 // the short name's extension (fat::EXECUTABLE_EXTENSION, Docs/Fat32.md).
-Entry entry_of(const fat::Found &found)
+Listed entry_of(const fat::Found &found)
 {
 	if (found.is_directory()) {
 		auto directory = layers::entry_named(found.name_view(), Type::DIRECTORY, NO_SIZE);
@@ -72,7 +72,7 @@ void print_opened(const std::string_view purpose, const ata::Disk disk, const fa
 	debug::print(line.view());
 }
 
-bool status(fat::Volume &volume, const std::string_view path, Entry &result)
+bool status(fat::Volume &volume, const std::string_view path, Listed &result)
 {
 	fat::Found found;
 	bool is_root = false;
@@ -112,7 +112,7 @@ bool truncate(fat::Volume &volume, const std::string_view path, const std::uint3
 	return volume.truncate(path, size);
 }
 
-bool entry(fat::Volume &volume, const std::string_view directory, const std::uint32_t index, Entry &result)
+bool entry(fat::Volume &volume, const std::string_view directory, const std::uint32_t index, Listed &result)
 {
 	std::uint32_t cluster;
 	fat::Found found;

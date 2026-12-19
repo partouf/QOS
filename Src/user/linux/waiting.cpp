@@ -1,9 +1,13 @@
 // Waiting for descriptors (waiting.h), with libposix's select
 #include "waiting.h"
+#include "threads.h"
 #include "translation.h"
+
+#include "../compat/posix/waiting.h"
 
 #include <algorithm>
 #include <cerrno>
+#include <ctime>
 #include <sys/select.h>
 
 namespace linux_layer::waiting::detail {
@@ -93,6 +97,53 @@ std::int32_t poll(pollfd *const descriptors, const std::uint32_t count, const Ti
 	const auto milliseconds = std::int64_t{timeout->seconds} * 1000 + (std::int64_t{timeout->nanoseconds} + 999999) / 1000000;
 	return waiting::poll(descriptors, count, static_cast<std::int32_t>(std::min(milliseconds, MOST)));
 }
+
+template <typename Time>
+std::int32_t futex(const std::uint32_t *const word, const std::uint32_t operation, const std::uint32_t value,
+	const Time *const timeout)
+{
+	constexpr std::uint32_t COMMAND = 0x7F;	// without FUTEX_PRIVATE_FLAG and FUTEX_CLOCK_REALTIME
+	constexpr std::uint32_t REALTIME = 0x100;	// FUTEX_CLOCK_REALTIME
+	constexpr std::uint32_t WAIT = 0, WAKE = 1, WAIT_BITSET = 9, WAKE_BITSET = 10;
+	constexpr std::int64_t SECOND = 1000000000;
+	constexpr std::int64_t LONGEST = 0xFFFFFFF0;	// microseconds wait_while takes
+	switch (operation & COMMAND) {
+	case WAKE:
+	case WAKE_BITSET:
+		qos::posix::waiting::wake(*word, value);
+		return static_cast<std::int32_t>(std::min<std::uint32_t>(value, 0x7FFFFFFF));
+	case WAIT:
+	case WAIT_BITSET: {
+		std::uint32_t microseconds = 0;	// no limit
+		if (timeout != nullptr) {
+			// FUTEX_WAIT's timeout is relative, FUTEX_WAIT_BITSET's an end on
+			// the clock the flag names
+			auto left = std::int64_t{timeout->seconds} * SECOND + timeout->nanoseconds;
+			if ((operation & COMMAND) == WAIT_BITSET) {
+				timespec now;
+				clock_gettime((operation & REALTIME) != 0 ? CLOCK_REALTIME : CLOCK_MONOTONIC, &now);
+				left -= std::int64_t{now.tv_sec} * SECOND + now.tv_nsec;
+			}
+			if (left <= 0) {
+				return -translation::linux_error(ETIMEDOUT);
+			}
+			microseconds = static_cast<std::uint32_t>(std::clamp<std::int64_t>((left + 999) / 1000, 1, LONGEST));
+		}
+		const threads::Unlocked unlocked;
+		switch (qos::posix::waiting::wait_while(*word, value, microseconds)) {
+		case qos::posix::waiting::Result::CHANGED: return -translation::linux_error(EAGAIN);
+		case qos::posix::waiting::Result::TIMED_OUT: return -translation::linux_error(ETIMEDOUT);
+		case qos::posix::waiting::Result::WOKEN: return 0;
+		}
+		return 0;
+	}
+	default:
+		return -translation::linux_error(ENOSYS);
+	}
+}
+
+template std::int32_t futex(const std::uint32_t *, std::uint32_t, std::uint32_t, const process::Time32 *);
+template std::int32_t futex(const std::uint32_t *, std::uint32_t, std::uint32_t, const process::Time64 *);
 
 template std::int32_t poll(pollfd *, std::uint32_t, const process::Time32 *);
 template std::int32_t poll(pollfd *, std::uint32_t, const process::Time64 *);

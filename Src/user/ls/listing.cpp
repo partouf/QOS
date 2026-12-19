@@ -1,17 +1,13 @@
 #include "listing.h"
 
-#include <limits.h>
 #include <stdlib.h>
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <cstdlib>
+#include <memory>
 
 namespace ls::listing::detail {
-
-std::string_view name_of(const fs::Entry &entry)
-{
-	return {entry.name, entry.name_length < sizeof(entry.name) ? entry.name_length : sizeof(entry.name)};
-}
 
 std::string joined(const std::string_view directory, const std::string_view name)
 {
@@ -58,11 +54,12 @@ bool leads_to_directory(const Item &item)
 
 std::optional<Item> find(const std::string_view name)
 {
-	char resolved[PATH_MAX];
-	if (realpath(std::string{name}.c_str(), resolved) == nullptr) {
+	// as long as it is (realpath with nullptr: on the heap)
+	const std::unique_ptr<char, decltype(&std::free)> resolved{realpath(std::string{name}.c_str(), nullptr), &std::free};
+	if (resolved == nullptr) {
 		return std::nullopt;
 	}
-	Item item{std::string{name}, std::string{resolved + 1}, {}};	// without the root's '/'
+	Item item{std::string{name}, std::string{resolved.get() + 1}, {}};	// without the root's '/'
 	if (!fs::status(item.path, item.entry)) {
 		return std::nullopt;
 	}
@@ -80,12 +77,12 @@ std::vector<Item> read(const Item &directory, const options::Options &options)
 		}
 	}
 	fs::Entry entry;
-	for (std::uint32_t index = 0; fs::entry(directory.path, index, entry); ++index) {
-		const auto name = detail::name_of(entry);
+	std::string name;
+	for (std::uint32_t index = 0; fs::entry(directory.path, index, entry, name); ++index) {
 		if (name.starts_with('.') && !options.shows_hidden) {
 			continue;
 		}
-		items.push_back(Item{std::string{name}, detail::joined(directory.path, name), entry});
+		items.push_back(Item{name, detail::joined(directory.path, name), entry});
 	}
 	return items;
 }

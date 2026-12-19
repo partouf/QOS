@@ -3,6 +3,7 @@
 #include "files.h"
 #include "memory.h"
 #include "process.h"
+#include "threads.h"
 #include "translation.h"
 
 #include "qos/runtime/program.h"
@@ -25,18 +26,16 @@ constexpr std::uint64_t IS_THREAD = 0x10000;		// CLONE_THREAD
 constexpr std::uint64_t TELL_ORIGINAL = 0x100000;	// CLONE_PARENT_SETTID
 constexpr std::uint64_t TELL_COPY = 0x1000000;		// CLONE_CHILD_SETTID
 
-// What the entry of the system calls leaves on the stack: the registers, and
-// the address to go back to (system_calls.cpp)
-struct Frame {
-	system_calls::Registers registers;
-	std::uintptr_t back_to;
-};
+std::vector<std::int32_t> signalling;	// copies whose SIGCHLD is still to come
 
-// The copy goes on from its system call on the stack that ends at top
-[[noreturn]] void go_on(const system_calls::Registers &registers, const std::uintptr_t top)
+} // namespace linux_layer::children::detail
+
+namespace linux_layer::children {
+
+void go_on(const Frame &from, const std::uintptr_t top)
 {
 	auto *const frame = reinterpret_cast<Frame *>(top) - 1;
-	std::memcpy(frame, &registers, sizeof(Frame));
+	std::memcpy(frame, &from, sizeof(Frame));
 #if defined(__x86_64__)
 	frame->registers.rax = 0;	// what clone gives there
 	asm volatile("mov rsp, %0\n\t"	// RSP is top once all is taken
@@ -66,22 +65,18 @@ struct Frame {
 	__builtin_unreachable();
 }
 
-std::vector<std::int32_t> signalling;	// copies whose SIGCHLD is still to come
-
-} // namespace linux_layer::children::detail
-
-namespace linux_layer::children {
-
 std::int32_t copy(const system_calls::Registers &registers)
 {
-	return clone(registers, 0, 0, nullptr, nullptr);
+	return clone(registers, 0, 0, nullptr, nullptr, 0);
 }
 
 std::int32_t clone(const system_calls::Registers &registers, const std::uint64_t flags, const std::uintptr_t stack,
-	std::int32_t *const original_id, std::int32_t *const copy_id)
+	std::int32_t *const original_id, std::int32_t *const copy_id, const std::uintptr_t tls)
 {
-	if ((flags & detail::IS_THREAD) != 0
-		|| ((flags & detail::SHARES_MEMORY) != 0 && (flags & detail::ORIGINAL_WAITS) == 0)) {
+	if ((flags & detail::IS_THREAD) != 0) {
+		return threads::start(registers, flags, stack, original_id, copy_id, tls);
+	}
+	if ((flags & detail::SHARES_MEMORY) != 0 && (flags & detail::ORIGINAL_WAITS) == 0) {
 		return -translation::linux_error(ENOSYS);
 	}
 	files::prepare_for_copy();
@@ -101,10 +96,24 @@ std::int32_t clone(const system_calls::Registers &registers, const std::uint64_t
 		*copy_id = getpid();
 	}
 	if (stack != 0) {
-		memory::leave_to_program();	// as the system call's end would
-		detail::go_on(registers, stack);
+		threads::unlock();	// as the system call's end would
+		memory::leave_to_program();
+		go_on(*reinterpret_cast<const Frame *>(&registers), stack);
 	}
 	return 0;
+}
+
+std::uintptr_t thread_base_of(const std::uint64_t flags, const std::uintptr_t thread_area)
+{
+	constexpr std::uint64_t SETTLS = 0x80000;	// CLONE_SETTLS
+	if ((flags & SETTLS) == 0 || thread_area == 0) {
+		return 0;
+	}
+#if defined(__x86_64__)
+	return thread_area;	// FS's base itself
+#else
+	return reinterpret_cast<const memory::UserDescriptor *>(thread_area)->base;	// a struct user_desc
+#endif
 }
 
 std::int32_t clone3(const system_calls::Registers &registers, const CloneArguments &arguments, const std::uint32_t size)
@@ -114,7 +123,8 @@ std::int32_t clone3(const system_calls::Registers &registers, const CloneArgumen
 	}
 	return clone(registers, arguments.flags, static_cast<std::uintptr_t>(arguments.stack + arguments.stack_size),
 		reinterpret_cast<std::int32_t *>(static_cast<std::uintptr_t>(arguments.original_id)),
-		reinterpret_cast<std::int32_t *>(static_cast<std::uintptr_t>(arguments.copy_id)));
+		reinterpret_cast<std::int32_t *>(static_cast<std::uintptr_t>(arguments.copy_id)), thread_base_of(arguments.flags,
+			static_cast<std::uintptr_t>(arguments.thread_area)));
 }
 
 std::int32_t wait_for(const std::int32_t program, std::int32_t *const status, const std::uint32_t options)

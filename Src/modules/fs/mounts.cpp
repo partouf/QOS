@@ -304,7 +304,7 @@ bool inherit(const std::uint32_t program, const std::uint32_t from)
 	return true;
 }
 
-bool point_entry(const std::uint32_t program, const std::uint32_t index, Entry &entry)
+bool point_entry(const std::uint32_t program, const std::uint32_t index, Listed &entry)
 {
 	if (detail::mounted.load(std::memory_order_relaxed) == 0) {
 		return false;

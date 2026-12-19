@@ -81,7 +81,7 @@ std::string_view why_not_a_link(const std::string_view path, const std::vector<L
 	if (mounts::find(programs::NONE, path)) {
 		return "under a mount point of every program";
 	}
-	Entry entry;
+	Listed entry;
 	if (disk::status(path, entry)) {
 		return "the disk has something there";
 	}
@@ -210,12 +210,12 @@ std::optional<std::string> target(const std::string_view path)
 	return std::nullopt;
 }
 
-Entry entry_of(const std::string_view path, const std::string_view target)
+Listed entry_of(const std::string_view path, const std::string_view target)
 {
 	return layers::entry_named(detail::name_in(path), Type::LINK, static_cast<std::uint32_t>(target.size()));
 }
 
-bool entry(const std::string_view directory, std::uint32_t index, Entry &entry)
+bool entry(const std::string_view directory, std::uint32_t index, Listed &entry)
 {
 	if (detail::count.load(std::memory_order_acquire) == 0) {
 		return false;

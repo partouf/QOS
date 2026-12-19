@@ -73,10 +73,9 @@ void make_list(Directory &directory)
 	directory.entries = {{".", DIRECTORY}, {"..", DIRECTORY}};
 	const auto path = std::string_view{directory.path}.substr(1);	// as fs takes it
 	fs::Entry entry;
-	for (std::uint32_t index = 0; fs::entry(path, index, entry); ++index) {
-		// fs gives at most sizeof(entry.name) characters of a name
-		directory.entries.push_back({std::string{entry.name, std::min<std::size_t>(entry.name_length, sizeof(entry.name))},
-			type_of(entry.type)});
+	std::string name;
+	for (std::uint32_t index = 0; fs::entry(path, index, entry, name); ++index) {
+		directory.entries.push_back({name, type_of(entry.type)});
 	}
 	directory.is_listed = true;
 }

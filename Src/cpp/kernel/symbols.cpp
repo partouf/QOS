@@ -61,7 +61,8 @@ TrampolinePage trampoline_page;
 // Check the copied argument words against the signature: every
 // IN_BUFFER + IN_SIZE and TEXT_SIZE + TEXT (a std::string_view) must lie
 // in the caller's user pages, OUT_BUFFER + OUT_SIZE (a std::span<char>) in
-// pages the caller may write
+// pages the caller may write. An empty one (size 0) refers to no memory:
+// nothing to check, whatever its address (nullptr)
 bool check_arguments(const module_api::Signature &signature, const module_api::Word *words)
 {
 	for (std::uint32_t i = 0; i < signature.count; ++i) {
@@ -73,15 +74,15 @@ bool check_arguments(const module_api::Signature &signature, const module_api::W
 			return false;
 		}
 #endif
-		if (signature.kinds[i] == module_api::Arg::IN_BUFFER
+		if (signature.kinds[i] == module_api::Arg::IN_BUFFER && words[i + 1] != 0
 			&& !qos::paging::user_readable(words[i], words[i + 1])) {
 			return false;
 		}
-		if (signature.kinds[i] == module_api::Arg::TEXT_SIZE
+		if (signature.kinds[i] == module_api::Arg::TEXT_SIZE && words[i] != 0
 			&& !qos::paging::user_readable(words[i + 1], words[i])) {
 			return false;
 		}
-		if (signature.kinds[i] == module_api::Arg::OUT_BUFFER
+		if (signature.kinds[i] == module_api::Arg::OUT_BUFFER && words[i + 1] != 0
 			&& !qos::paging::user_writable(words[i], words[i + 1])) {
 			return false;
 		}

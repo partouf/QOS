@@ -58,7 +58,6 @@ constexpr std::uint32_t NO_COPY = 0x80000000;
 constexpr std::uint32_t CALLERS_GROUP = 0xFFFFFFFF;	// Request::group: the caller's
 constexpr std::uint32_t CALLERS_STREAMS = 0xFFFFFFFF;	// Request::terminal: none, the caller's streams
 
-constexpr std::uint32_t MAX_PATH = 64;		// path and each file
 // bytes of arguments: most of the loader's room (qos::arguments::MAX_BYTES,
 // which the name, the lists and the block share with them)
 constexpr std::uint32_t MAX_ARGUMENTS = 3072;

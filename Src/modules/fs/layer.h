@@ -4,17 +4,19 @@
 // it ("" is the mount point itself) and the program whose mount it is. A
 // layer keeps what it holds per program and drops it in forget().
 // Results as the exports of the same name give them (qos/modules/fs.h).
+#include "listed.h"
 #include "qos/modules/fs.h"
 
 #include <cstdint>
 #include <span>
+#include <string>
 #include <string_view>
 
 namespace fs::layers {
 
 class Layer {
 public:
-	virtual bool status(std::uint32_t program, std::string_view path, Entry &entry) = 0;
+	virtual bool status(std::uint32_t program, std::string_view path, Listed &entry) = 0;
 	virtual std::uint32_t read(std::uint32_t program, std::string_view path, std::uint32_t offset,
 		std::span<char> buffer) = 0;
 	virtual std::uint32_t write(std::uint32_t program, std::string_view path, std::uint32_t offset,
@@ -28,7 +30,7 @@ public:
 	virtual bool remove(std::uint32_t program, std::string_view path) = 0;
 	// Both paths in this layer, for the same program
 	virtual bool rename(std::uint32_t program, std::string_view from, std::string_view to) = 0;
-	virtual bool entry(std::uint32_t program, std::string_view directory, std::uint32_t index, Entry &entry) = 0;
+	virtual bool entry(std::uint32_t program, std::string_view directory, std::uint32_t index, Listed &entry) = 0;
 	// A link's target into out (fs::target); NO_SIZE if path isn't a link
 	virtual std::uint32_t target(std::uint32_t program, std::string_view path, std::span<char> out) = 0;
 	// Its kind, size and free room as the program sees it (fs::space)
@@ -50,8 +52,8 @@ protected:
 // files are changeable by every program; the disk's entries set their own
 constexpr std::uint32_t GROUP_LOWEST_OF_LAYERS = 9;
 
-// An Entry for name (cut to Entry::name's size, name_length the whole)
-Entry entry_named(std::string_view name, Type type, std::uint32_t size);
+// An entry for name
+Listed entry_named(std::string_view name, Type type, std::uint32_t size);
 
 // For layers that keep no flags: whether the file at path is a regular one
 // with these flags already

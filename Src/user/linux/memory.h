@@ -26,9 +26,11 @@ std::int32_t unmap(std::uintptr_t address, std::uintptr_t length);
 // All of it, for the next program (exec)
 void unmap_all();
 
-// mprotect, of the pages below the heap only (elf_file.cpp's and mmap's
-// there): QKernel refuses all other pages, this program's too. PROT_NONE
-// is read only (QOS has no pages without rights).
+// mprotect, of the pages below the heap (elf_file.cpp's and mmap's there;
+// not once the program has threads: QKernel then refuses, as there is no
+// TLB shootdown). PROT_NONE is read only (QOS has no pages without rights).
+// The heap's pages stay readable and writable: anything but PROT_EXEC is
+// accepted for them (glibc's thread stacks ask; a guard page isn't kept).
 std::int32_t protect(std::uintptr_t address, std::uint32_t length, std::uint32_t protection);
 
 #if defined(__x86_64__)

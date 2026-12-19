@@ -5,6 +5,7 @@
 // holds a FAT volume (FAT16 or FAT32, Docs/Fat16.md, Docs/Fat32.md), that
 // volume instead: a test of FAT as QOS's file system (stage 2 still loads
 // QKernel, pci, ata and fs from the QosFs on the boot disk).
+#include "listed.h"
 #include "qos/modules/fs.h"
 #include "qos/abi/module_api.h"
 
@@ -23,7 +24,7 @@ Root root();
 bool space(Space &space);
 
 // What path names (the root, a directory or a file); false if nothing
-bool status(std::string_view path, Entry &result);
+bool status(std::string_view path, Listed &result);
 std::uint32_t size(std::string_view path);	// NO_SIZE if not a file
 // Bytes done, NO_SIZE if it failed
 std::uint32_t read(std::string_view path, std::uint32_t offset, std::span<char> buffer);
@@ -39,6 +40,6 @@ bool rename(std::string_view from, std::string_view to);
 bool set_flags(std::string_view path, std::uint32_t flags);
 // Entry index of a directory: its files; the root also lists QOS's
 // directories after its files (QOS directories hang off the root only)
-bool entry(std::string_view directory, std::uint32_t index, Entry &result);
+bool entry(std::string_view directory, std::uint32_t index, Listed &result);
 
 } // namespace fs::disk

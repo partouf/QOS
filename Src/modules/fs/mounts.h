@@ -7,6 +7,7 @@
 // held for it.
 #include "layer.h"
 
+#include "listed.h"
 #include "qos/modules/fs.h"
 
 #include <cstdint>
@@ -63,7 +64,7 @@ bool inherit(std::uint32_t program, std::uint32_t from);
 // The program's mount point index (from 0), as a directory entry for the
 // root's listing: its own, then the ones of every program; false past the
 // last
-bool point_entry(std::uint32_t program, std::uint32_t index, Entry &entry);
+bool point_entry(std::uint32_t program, std::uint32_t index, Listed &entry);
 
 // The mounts of programs that ended forgotten, and the stream ends they held
 // given back (called at every export)

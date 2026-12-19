@@ -18,10 +18,7 @@
 
 namespace channels::files {
 
-constexpr std::uint32_t MAX_PATH = 64;
-
 // A new entry for path at offset, held once; nothing if the table is full
-// or the path too long
 std::optional<std::uint32_t> open(std::string_view path, std::uint32_t offset);
 // The same for a stream, of which the caller has connected this end
 std::optional<std::uint32_t> open_stream(std::string_view path, fs::StreamEnd end);

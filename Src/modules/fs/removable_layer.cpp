@@ -115,7 +115,7 @@ public:
 
 	std::string_view name() const { return disk_.name; }
 
-	bool status(std::uint32_t, const std::string_view path, Entry &entry) override
+	bool status(std::uint32_t, const std::string_view path, Listed &entry) override
 	{
 		if (path.empty()) {	// there, whatever is in it
 			entry = entry_named({}, Type::DIRECTORY, NO_SIZE);
@@ -132,7 +132,7 @@ public:
 		return use.volume() != nullptr ? fat_files::read(*use.volume(), path, offset, buffer) : NO_SIZE;
 	}
 
-	bool entry(std::uint32_t, const std::string_view directory, const std::uint32_t index, Entry &entry) override
+	bool entry(std::uint32_t, const std::string_view directory, const std::uint32_t index, Listed &entry) override
 	{
 		const Use use{*this};
 		return use.volume() != nullptr && fat_files::entry(*use.volume(), directory, index, entry);

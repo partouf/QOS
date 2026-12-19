@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
 
 namespace channels::files::detail {
@@ -13,30 +14,25 @@ namespace channels::files::detail {
 constexpr std::uint32_t FILES = 96;	// as many as connections: each may have its own
 
 struct OpenFile {
-	char path[MAX_PATH];
-	std::uint32_t path_length;
+	std::string path;	// as long as it is
 	std::uint32_t offset;
 	std::uint32_t users;	// 0: a free entry
 	bool is_stream;
 	fs::StreamEnd end;	// of the stream
 };
 
-// No member initialisers: zero, in .bss
 OpenFile files[FILES];
 qos::SpinLock lock;
 
 std::optional<std::uint32_t> add(const std::string_view path, const std::uint32_t offset, const bool is_stream,
 	const fs::StreamEnd end)
 {
-	if (path.size() > MAX_PATH) {
-		return std::nullopt;
-	}
+	std::string copy{path};	// made before the lock: the heap isn't asked under it
 	const qos::SpinLock::Hold hold{lock};
 	for (std::uint32_t file = 0; file < FILES; ++file) {
 		auto &entry = files[file];
 		if (entry.users == 0) {
-			memcpy(entry.path, path.data(), path.size());
-			entry.path_length = path.size();
+			entry.path.swap(copy);	// the one before goes with copy, after the lock
 			entry.offset = offset;
 			entry.users = 1;
 			entry.is_stream = is_stream;
@@ -74,22 +70,23 @@ void hold(const std::uint32_t file)
 
 void release(const std::uint32_t file)
 {
-	detail::OpenFile gone;
+	std::string path;
+	fs::StreamEnd end;
 	{
 		const qos::SpinLock::Hold hold{detail::lock};
 		auto &entry = detail::files[file];
 		if (--entry.users != 0 || !entry.is_stream) {
 			return;
 		}
-		gone = entry;	// another file may take its place now
+		path.swap(entry.path);	// another file may take its place now
+		end = entry.end;
 	}
-	fs::disconnect({gone.path, gone.path_length}, static_cast<std::uint32_t>(gone.end));
+	fs::disconnect(path, static_cast<std::uint32_t>(end));
 }
 
 std::string_view path(const std::uint32_t file)
 {
-	const auto &entry = detail::files[file];
-	return {entry.path, entry.path_length};
+	return detail::files[file].path;
 }
 
 std::uint32_t reserve(const std::uint32_t file, const std::uint32_t count)
