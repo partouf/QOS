@@ -20,6 +20,8 @@
 //   if (netstack::receive_udp(binding, buffer, info, 1000) == netstack::ReceiveResult::RECEIVED) { ... }
 //   netstack::unbind(binding);
 
+#include "qos/modules/sockets.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -28,23 +30,13 @@
 
 namespace netstack {
 
-struct Address {
-	std::uint8_t octets[4];
-
-	friend constexpr bool operator==(const Address &, const Address &) = default;
-};
-
-struct Endpoint {
-	Address address;
-	std::uint16_t port;
-};
-static_assert(sizeof(Endpoint) == 6);
+// The shared address types and handles (qos/modules/sockets.h), as netstack names them
+using Address = sockets::Address;
+using Endpoint = sockets::Endpoint;
 
 // A local UDP port bound on an interface: what datagrams are sent from and
 // received on
-enum class Binding : std::uint32_t {
-	NONE = 0xFFFFFFFF,
-};
+using Binding = sockets::Datagram;
 
 struct BindSetup {
 	Endpoint local;		// address 0.0.0.0: any (every address of every interface); port 0: a free one (49152 and up)
@@ -188,13 +180,9 @@ bool unbind(Binding binding);
 // connections are reset and its listeners closed. Modules only (netsockets
 // gives programs stream sockets on top), except tcp_settings.
 
-enum class Connection : std::uint32_t {
-	NONE = 0xFFFFFFFF,
-};
+using Connection = sockets::Stream;
 
-enum class Listener : std::uint32_t {
-	NONE = 0xFFFFFFFF,
-};
+using Listener = sockets::Listener;
 
 enum class TcpError : std::uint32_t {
 	TIMED_OUT,		// the wait ran out (nothing happened yet: try again)
@@ -326,34 +314,16 @@ bool tcp_abort(Connection connection);
 	return netstack::tcp_settings(std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)});
 }
 
-// Waiting for several at once (netsockets' wait: a program's poll). Each
-// WaitFor names a binding, a connection or a listener and what for; wait()
-// sets its ready to the events it has (all it asked for if the number is
-// no longer valid: the next call says why).
-enum class WaitKind : std::uint32_t {
-	BINDING = 0,
-	CONNECTION = 1,
-	LISTENER = 2,
-};
-
-constexpr std::uint32_t WAIT_READABLE = 1u << 0;	// a datagram, data or the peer's end; a connection to accept
-constexpr std::uint32_t WAIT_WRITABLE = 1u << 1;	// room to send (a binding always), or the connection's end
-
-struct WaitFor {
-	WaitKind kind;
-	std::uint32_t number;	// the Binding's, Connection's or Listener's
-	std::uint32_t events;	// WAIT_READABLE, WAIT_WRITABLE
-	std::uint32_t ready;	// set by wait()
-};
-static_assert(sizeof(WaitFor) == 16);
-
+// Waiting for several at once (netsockets' wait: a program's poll): each
+// sockets::WaitFor names a binding (Kind::DATAGRAM), a connection
+// (STREAM) or a listener and what for (qos/modules/sockets.h).
 // netstack::wait(things, timeout_ms) -> how many of things are ready (their
 // ready set), 0 if timeout_ms passed first (0: only a look). The caller
 // waits without using its core (woken when one of them changes; a shared
 // core runs the others meanwhile). Modules only. Call the overload below.
 [[nodiscard]] std::uint32_t wait(std::span<char> things, std::uint32_t timeout_ms);
 
-[[nodiscard]] inline std::uint32_t wait(const std::span<WaitFor> things, const std::uint32_t timeout_ms)
+[[nodiscard]] inline std::uint32_t wait(const std::span<sockets::WaitFor> things, const std::uint32_t timeout_ms)
 {
 	return netstack::wait(std::span<char>{reinterpret_cast<char *>(things.data()), things.size_bytes()}, timeout_ms);
 }

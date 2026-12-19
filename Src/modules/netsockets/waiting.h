@@ -11,6 +11,6 @@
 namespace netsockets::waiting {
 
 // Each thing's ready set; how many have any, 0 if timeout_ms passed first
-std::uint32_t wait(std::span<WaitFor> things, std::uint32_t timeout_ms);
+std::uint32_t wait(std::span<::sockets::WaitFor> things, std::uint32_t timeout_ms);
 
 } // namespace netsockets::waiting

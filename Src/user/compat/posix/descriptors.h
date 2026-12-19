@@ -44,7 +44,7 @@ struct Operations {
 	// What to wait on until readiness may change (poll: readiness.h), for
 	// events: false if nothing tells (nullptr: never; poll then asks again
 	// after a rest)
-	bool (*wait_on)(OpenFile file, short events, netsockets::WaitFor &target);
+	bool (*wait_on)(OpenFile file, short events, ::sockets::WaitFor &target);
 };
 
 // The lowest free descriptor, leading to a new open file of that kind; -1

@@ -507,21 +507,21 @@ short socket_readiness(const descriptors::OpenFile file, const short events)
 }
 
 // The netsockets socket, stream or listener whose change may make it ready
-bool socket_wait_on(const descriptors::OpenFile file, const short events, netsockets::WaitFor &target)
+bool socket_wait_on(const descriptors::OpenFile file, const short events, ::sockets::WaitFor &target)
 {
 	const auto &socket = sockets[descriptors::index_of(file)];
-	const std::uint32_t wanted = ((events & POLLIN) != 0 ? netsockets::WAIT_READABLE : 0)
-		| ((events & POLLOUT) != 0 ? netsockets::WAIT_WRITABLE : 0);
+	const std::uint32_t wanted = ((events & POLLIN) != 0 ? ::sockets::READABLE : 0)
+		| ((events & POLLOUT) != 0 ? ::sockets::WRITABLE : 0);
 	if (socket.type == Type::DATAGRAM && socket.datagram != netsockets::Socket::NONE) {
-		target = {netsockets::WaitKind::SOCKET, static_cast<std::uint32_t>(socket.datagram), wanted, 0};
+		target = {::sockets::Kind::DATAGRAM, static_cast<std::uint32_t>(socket.datagram), wanted, 0};
 		return true;
 	}
 	if (socket.stage == Stage::LISTENING) {
-		target = {netsockets::WaitKind::LISTENER, static_cast<std::uint32_t>(socket.listener), netsockets::WAIT_READABLE, 0};
+		target = {::sockets::Kind::LISTENER, static_cast<std::uint32_t>(socket.listener), ::sockets::READABLE, 0};
 		return true;
 	}
 	if (socket.stage == Stage::CONNECTED) {
-		target = {netsockets::WaitKind::STREAM, static_cast<std::uint32_t>(socket.stream), wanted, 0};
+		target = {::sockets::Kind::STREAM, static_cast<std::uint32_t>(socket.stream), wanted, 0};
 		return true;
 	}
 	return false;

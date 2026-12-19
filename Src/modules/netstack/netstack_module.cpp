@@ -221,10 +221,10 @@ bool netstack::tcp_settings(const std::span<char> out)
 
 std::uint32_t netstack::wait(const std::span<char> things, const std::uint32_t timeout_ms)
 {
-	if (things.size() % sizeof(WaitFor) != 0) {
+	if (things.size() % sizeof(sockets::WaitFor) != 0) {
 		return 0;
 	}
-	std::vector<WaitFor> copy(things.size() / sizeof(WaitFor));	// the caller's buffer need not be aligned
+	std::vector<sockets::WaitFor> copy(things.size() / sizeof(sockets::WaitFor));	// the caller's buffer need not be aligned
 	memcpy(copy.data(), things.data(), things.size());
 	const auto count = readiness::wait(copy, timeout_ms);
 	memcpy(things.data(), copy.data(), things.size());

@@ -16,7 +16,7 @@ int ready_now(pollfd *fds, nfds_t count);
 
 // What poll waits on until one of fds may be ready
 struct Targets {
-	std::vector<netsockets::WaitFor> sockets;	// woken when one changes
+	std::vector<::sockets::WaitFor> sockets;	// woken when one changes
 	bool has_others = false;	// others (a console, a pipe) are only asked again, after a rest
 };
 Targets targets_of(const pollfd *fds, nfds_t count);

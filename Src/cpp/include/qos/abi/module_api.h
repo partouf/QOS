@@ -295,8 +295,9 @@ consteval std::string_view namespace_of(const std::string_view qualified)
 }
 
 // Not constexpr: calling it in a constant expression is the compile error
-// for an enum parameter declared outside the module's namespace (its
-// mangled name would need the whole path)
+// for an enum parameter declared neither in the module's namespace nor in
+// one other namespace of one level (its mangled name would need the whole
+// path)
 void export_enum_must_be_declared_in_the_module_namespace();
 
 // Class types in a mangled name: the first time written out, after that a
@@ -336,13 +337,14 @@ enum class Candidate : std::uint8_t {
 	CONST_BYTE,
 	SPAN_BYTE,
 	SPAN_CONST_BYTE,
-	ENUMERATION,		// with its name
+	ENUMERATION,		// with its qualified name
+	NAMESPACE,		// another one than the module's (an enum's), with its name
 	VOID_POINTER,
 };
 // std::dynamic_extent as g++ writes it: (std::size_t) -1 with std::size_t's code
 constexpr std::string_view DYNAMIC_EXTENT = sizeof(std::size_t) == 8 ? "Lm18446744073709551615E" : "Lj4294967295E";
 
-// A candidate: its kind, and for an enum its name
+// A candidate: its kind, and for an enum or a namespace its name
 struct CandidateKey {
 	Candidate kind = Candidate::MODULE;
 	std::string_view name = {};
@@ -355,7 +357,7 @@ template <typename T>
 struct Parameter {
 	static_assert(!builtin_code<T>().empty(),
 		"export parameters: bool, char or an integer type of at most 32 bits, an enum of at most 32 bits "
-		"in the module's namespace, void *, std::string_view, std::span<char>, std::span<const char>, "
+		"in the module's namespace or a shared one (qos/modules/sockets.h), void *, std::string_view, std::span<char>, std::span<const char>, "
 		"std::span<std::byte> or std::span<const std::byte>");
 	static constexpr std::uint32_t WORDS = 1;
 	static constexpr Arg KINDS[] = {Arg::VALUE};
@@ -540,14 +542,23 @@ struct Function<F, Result (*)(Parameters...)> {
 				append("E");
 			});
 		};
-		// An enum of the module: N S_ <its name> E (S_: the module's namespace)
+		// An enum of the module: N S_ <its name> E (S_: the module's
+		// namespace); one of a namespace several modules share (sockets:
+		// qos/modules/sockets.h): N <namespace, or its substitution> <its
+		// name> E. Only one level: "sockets::Stream", not "a::b::Stream".
 		const auto enumeration = [&](const std::string_view qualified) {
-			if (namespace_of(qualified) != namespace_of(function_name<F>())) {
+			const auto space = namespace_of(qualified);
+			if (space.empty() || space.find("::") != std::string_view::npos) {
 				export_enum_must_be_declared_in_the_module_namespace();
 			}
-			const auto unqualified = qualified.substr(namespace_of(qualified).size() + 2);
-			name({Candidate::ENUMERATION, unqualified}, [&] {
-				append("NS_");
+			const auto unqualified = qualified.substr(space.size() + 2);
+			name({Candidate::ENUMERATION, qualified}, [&] {
+				append("N");
+				if (space == namespace_of(function_name<F>())) {
+					append("S_");
+				} else {
+					name({Candidate::NAMESPACE, space}, [&] { source_name(space); });
+				}
 				source_name(unqualified);
 				append("E");
 			});

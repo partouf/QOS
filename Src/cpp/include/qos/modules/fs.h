@@ -18,6 +18,8 @@
 // be deeper ("docs/deeper/note.txt") and are compared without regard to
 // case, and fs::write grows a file by clusters.
 
+#include "qos/modules/sockets.h"
+
 #include <cstdint>
 #include <span>
 #include <string_view>
@@ -405,5 +407,99 @@ constexpr std::string_view LINKS_FILE = "etc/links.conf";
 // LINKS_FILE (read at fs's start too); lines that can't be a link are said
 // on the screen and left out
 std::uint32_t reload_links();
+
+// Local sockets: two-way byte streams between any two programs on this
+// machine, no network involved (Src/modules/fs/local_sockets.cpp), with
+// the shared handles (qos/modules/sockets.h). A program listens on a name
+// (fs::listen); another connects to it (fs::open_socket) and the first
+// accepts the stream (fs::accept), learning which program and group is at
+// the other end: whom it serves is its own choice. Each direction holds up
+// to SOCKET_BUFFER bytes. No call waits: send, receive and accept say
+// NOT_YET when nothing can be done now, and fs::wait_sockets waits for
+// several at once, woken when one changes (the caller's core is free
+// meanwhile). Handles are the calling program's; a copy of it
+// (fs::inherit: COPY_PROGRAM) shares them, each closing its own. A handle
+// closed (or its program ended) is gone for good: its number never
+// reaches a later one. The other side then receives what is left and then
+// the end (0), and send gives NO_SIZE.
+//
+//   sockets::Listener listener;	// fs::listen("display", listener) == 0
+//   fs::Accepted accepted;		// fs::accept(listener, accepted) == 0: accepted.stream
+//   sockets::Stream stream;		// fs::open_socket("display", stream) == 0
+//   fs::send(stream, bytes); fs::receive(stream, buffer);
+constexpr std::uint32_t SOCKET_BUFFER = 64 * 1024;
+
+// Why listen, open_socket or accept failed (as the export returns it: + 1)
+enum class SocketError : std::uint32_t {
+	BAD_NAME,		// empty
+	NAME_TAKEN,		// another listener has it
+	NO_LISTENER,		// nobody listens on that name
+	NOT_YOURS,		// not one of the caller's listeners
+	NO_MEMORY,
+};
+
+// What accept gives: the new stream, and who is at its other end
+struct Accepted {
+	sockets::Stream stream;
+	std::uint32_t program;	// its number (programs::current())
+	std::uint32_t group;	// the group it runs in (programs::group)
+};
+static_assert(sizeof(Accepted) == 12);
+
+// fs::listen(name, listener) -> 0 with the new listener (exactly its
+// size), else a SocketError + 1. Names are any text, apart from files' and
+// streams' names. Call the overload below.
+[[nodiscard]] std::uint32_t listen(std::string_view name, std::span<char> listener);
+
+[[nodiscard]] inline std::uint32_t listen(const std::string_view name, sockets::Listener &listener)
+{
+	return fs::listen(name, std::span<char>{reinterpret_cast<char *>(&listener), sizeof(listener)});
+}
+
+// fs::open_socket(name, stream) -> 0 with the new stream, connected to the
+// listener of that name, else a SocketError + 1. The other side's accept
+// takes it; what is sent before that waits for it.
+[[nodiscard]] std::uint32_t open_socket(std::string_view name, std::span<char> stream);
+
+[[nodiscard]] inline std::uint32_t open_socket(const std::string_view name, sockets::Stream &stream)
+{
+	return fs::open_socket(name, std::span<char>{reinterpret_cast<char *>(&stream), sizeof(stream)});
+}
+
+// fs::accept(listener, accepted) -> 0 with the oldest stream that came
+// (exactly sizeof(Accepted) bytes), NOT_YET if none is waiting, else a
+// SocketError + 1
+[[nodiscard]] std::uint32_t accept(sockets::Listener listener, std::span<char> accepted);
+
+[[nodiscard]] inline std::uint32_t accept(const sockets::Listener listener, Accepted &accepted)
+{
+	return fs::accept(listener, std::span<char>{reinterpret_cast<char *>(&accepted), sizeof(accepted)});
+}
+
+// fs::send(stream, data) -> how many bytes were taken (as many as there is
+// room for), NOT_YET if there is none now, NO_SIZE if stream isn't the
+// caller's or the other side has closed
+std::uint32_t send(sockets::Stream stream, std::span<const std::byte> data);
+
+// fs::receive(stream, buffer) -> how many bytes came (the oldest first), 0
+// at the end (the other side closed and all it sent is read), NOT_YET if
+// nothing is there now, NO_SIZE if stream isn't the caller's
+std::uint32_t receive(sockets::Stream stream, std::span<std::byte> buffer);
+
+// Whether it was the caller's: it is gone for the caller (for a copy that
+// shares it, still there)
+bool close_socket(sockets::Stream stream);
+bool close_listener(sockets::Listener listener);
+
+// fs::wait_sockets(things, timeout_ms) -> how many of things (the caller's
+// streams and listeners: sockets::WaitFor) are ready (their ready set), 0
+// if timeout_ms passed first (0: only a look; sockets::NO_TIME_LIMIT: no
+// limit). Call the overload below.
+[[nodiscard]] std::uint32_t wait_sockets(std::span<char> things, std::uint32_t timeout_ms);
+
+[[nodiscard]] inline std::uint32_t wait_sockets(const std::span<sockets::WaitFor> things, const std::uint32_t timeout_ms)
+{
+	return fs::wait_sockets(std::span<char>{reinterpret_cast<char *>(things.data()), things.size_bytes()}, timeout_ms);
+}
 
 } // namespace fs

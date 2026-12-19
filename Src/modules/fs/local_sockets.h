@@ -1,0 +1,47 @@
+#pragma once
+// Local sockets (local_sockets.cpp, interface in qos/modules/fs.h): two-way
+// byte streams between programs on this machine, listened for by name.
+//
+// - Tables without a fixed size: streams and listeners (each kept once
+//   made, reused, a generation in every handle), the holds (which program
+//   holds which handle, how often: a copy of a program shares its
+//   original's) and the waiting flows. One lock, held to look up and change
+//   them and to copy bytes; nothing is allocated or freed while it is held
+//   (a table grows beforehand, outside it), since the boot processor takes
+//   it too.
+// - Waiting: a flow records itself on what it waits for and is woken
+//   (threads::wake) by whoever changes that: sending, receiving, closing,
+//   connecting, a program's end.
+// - Ended programs: their holds go back in the boot processor's background
+//   work (a mailbox on programs::TOPIC), so the other side sees the end
+//   within a tick, also while it waits.
+
+#include "qos/modules/fs.h"
+#include "qos/modules/sockets.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string_view>
+
+namespace fs::local_sockets {
+
+// The mailbox and the background work; false if either is missing (then
+// an ended program's handles stay until the other side closes)
+bool start();
+
+// As the exports (fs.h), for program
+std::uint32_t listen(std::uint32_t program, std::string_view name, ::sockets::Listener &listener);
+std::uint32_t open(std::uint32_t program, std::string_view name, ::sockets::Stream &stream);
+std::uint32_t accept(std::uint32_t program, ::sockets::Listener listener, Accepted &accepted);
+std::uint32_t send(std::uint32_t program, ::sockets::Stream stream, std::span<const std::byte> data);
+std::uint32_t receive(std::uint32_t program, ::sockets::Stream stream, std::span<std::byte> buffer);
+bool close(std::uint32_t program, ::sockets::Stream stream);
+bool close(std::uint32_t program, ::sockets::Listener listener);
+std::uint32_t wait(std::uint32_t program, std::span<::sockets::WaitFor> things, std::uint32_t timeout_ms);
+
+// A copy of a program holds what its original holds (fs::inherit); false
+// if there is no memory for it
+bool inherit(std::uint32_t program, std::uint32_t from);
+
+} // namespace fs::local_sockets

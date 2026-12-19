@@ -15,6 +15,7 @@
 #include "disk.h"
 #include "layer.h"
 #include "links.h"
+#include "local_sockets.h"
 #include "mounts.h"
 #include "removable_layer.h"
 #include "stream_layer.h"
@@ -23,12 +24,14 @@
 #include <algorithm>
 #include "qos/abi/module_api.h"
 #include "qos/modules/fs.h"
+#include "qos/modules/debug.h"
 #include "qos/modules/programs.h"
 
 #include <algorithm>
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <vector>
 
 namespace fs::detail {
 
@@ -41,6 +44,9 @@ std::uint32_t init(const qos::module_api::Environment &environment)
 		return 1;
 	}
 	links::reload();
+	if (!local_sockets::start()) {
+		debug::print("fs: local sockets don't see programs end: their handles stay until the other side closes\n");
+	}
 	return 0;
 }
 
@@ -357,7 +363,7 @@ bool fs::inherit(const std::uint32_t program, const std::uint32_t from)
 		streams::forget_holds(program);
 		return false;
 	}
-	return true;
+	return local_sockets::inherit(program, from);
 }
 
 bool fs::connect(const std::string_view path, const std::uint32_t end)
@@ -419,6 +425,76 @@ bool fs::unmount(const std::string_view point)
 
 namespace fs::detail {
 
+// A handle or struct into the caller's buffer (which need not be aligned)
+// when result is 0; result, or SocketError::BAD_NAME + 1 if the buffer isn't one
+template <typename Value>
+std::uint32_t given_back(const std::uint32_t result, const Value &value, const std::span<char> out)
+{
+	if (result == 0) {
+		memcpy(out.data(), &value, sizeof(value));
+	}
+	return result;
+}
+
+constexpr std::uint32_t WRONG_BUFFER = static_cast<std::uint32_t>(SocketError::BAD_NAME) + 1;
+
+} // namespace fs::detail
+
+std::uint32_t fs::listen(const std::string_view name, const std::span<char> listener)
+{
+	::sockets::Listener made{};
+	return listener.size() != sizeof(made) ? detail::WRONG_BUFFER
+		: detail::given_back(local_sockets::listen(programs::current(), name, made), made, listener);
+}
+
+std::uint32_t fs::open_socket(const std::string_view name, const std::span<char> stream)
+{
+	::sockets::Stream made{};
+	return stream.size() != sizeof(made) ? detail::WRONG_BUFFER
+		: detail::given_back(local_sockets::open(programs::current(), name, made), made, stream);
+}
+
+std::uint32_t fs::accept(const ::sockets::Listener listener, const std::span<char> accepted)
+{
+	Accepted taken{};
+	return accepted.size() != sizeof(taken) ? detail::WRONG_BUFFER
+		: detail::given_back(local_sockets::accept(programs::current(), listener, taken), taken, accepted);
+}
+
+std::uint32_t fs::send(const ::sockets::Stream stream, const std::span<const std::byte> data)
+{
+	return local_sockets::send(programs::current(), stream, data);
+}
+
+std::uint32_t fs::receive(const ::sockets::Stream stream, const std::span<std::byte> buffer)
+{
+	return local_sockets::receive(programs::current(), stream, buffer);
+}
+
+bool fs::close_socket(const ::sockets::Stream stream)
+{
+	return local_sockets::close(programs::current(), stream);
+}
+
+bool fs::close_listener(const ::sockets::Listener listener)
+{
+	return local_sockets::close(programs::current(), listener);
+}
+
+std::uint32_t fs::wait_sockets(const std::span<char> things, const std::uint32_t timeout_ms)
+{
+	if (things.size() % sizeof(::sockets::WaitFor) != 0) {
+		return NO_SIZE;
+	}
+	std::vector<::sockets::WaitFor> copy(things.size() / sizeof(::sockets::WaitFor));	// the caller's buffer need not be aligned
+	memcpy(copy.data(), things.data(), things.size());
+	const auto count = local_sockets::wait(programs::current(), copy, timeout_ms);
+	memcpy(things.data(), copy.data(), things.size());
+	return count;
+}
+
+namespace fs::detail {
+
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<fs::exists>("exists"),
 	qos::module_api::export_function<static_cast<bool (*)(std::string_view, std::span<char>, std::span<char>)>(fs::status)>("status"),
@@ -448,6 +524,16 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<fs::disconnect>("disconnect", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<fs::hold>("hold"),
 	qos::module_api::export_function<fs::let_go>("let_go"),
+	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::string_view, std::span<char>)>(fs::listen)>("listen"),
+	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::string_view, std::span<char>)>(fs::open_socket)>(
+		"open_socket"),
+	qos::module_api::export_function<static_cast<std::uint32_t (*)(::sockets::Listener, std::span<char>)>(fs::accept)>("accept"),
+	qos::module_api::export_function<fs::send>("send"),
+	qos::module_api::export_function<fs::receive>("receive"),
+	qos::module_api::export_function<fs::close_socket>("close_socket"),
+	qos::module_api::export_function<fs::close_listener>("close_listener"),
+	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::span<char>, std::uint32_t)>(fs::wait_sockets)>(
+		"wait_sockets"),
 };
 
 } // namespace fs::detail

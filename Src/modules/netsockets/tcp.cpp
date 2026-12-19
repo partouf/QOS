@@ -61,16 +61,6 @@ std::uint32_t number_of(const Listener listener)
 	return static_cast<std::uint32_t>(listener);
 }
 
-std::uint32_t number_of(const netstack::Connection connection)
-{
-	return static_cast<std::uint32_t>(connection);
-}
-
-std::uint32_t number_of(const netstack::Listener listener)
-{
-	return static_cast<std::uint32_t>(listener);
-}
-
 // netstack's connection or listener behind the caller's stream or listener
 std::optional<netstack::Connection> find(const Stream stream)
 {

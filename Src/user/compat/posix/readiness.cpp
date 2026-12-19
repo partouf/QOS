@@ -73,7 +73,7 @@ Targets targets_of(const pollfd *fds, const nfds_t count)
 		}
 		const auto file = descriptors::open_file_of(fds[i].fd);
 		const auto *operations = descriptors::operations_of(file);
-		netsockets::WaitFor target{};
+		::sockets::WaitFor target{};
 		if (operations != nullptr && operations->wait_on != nullptr && operations->wait_on(file, fds[i].events, target)) {
 			targets.sockets.push_back(target);
 		} else {

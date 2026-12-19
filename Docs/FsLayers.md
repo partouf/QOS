@@ -213,6 +213,47 @@ Not there: opening one by path in libposix (`ENXIO`).
 `channels` learns of ended programs at the next call to any of its exports:
 until then an ended program's end is still counted.
 
+### Local sockets (2026-12-19)
+
+Two-way byte streams between any two programs on the machine, no network
+involved (`local_sockets.cpp/.h`; the interface in `qos/modules/fs.h`, the
+handles and the wait's `WaitFor` shared with `netstack` and `netsockets` in
+`qos/modules/sockets.h`). Native: a program uses them through `fs`'s
+exports, no libposix.
+
+- **The calls:** `fs::listen(name)` gives a `sockets::Listener` (names are
+  any text, apart from files and streams; `NAME_TAKEN` if another listener
+  has it); `fs::open_socket(name)` a `sockets::Stream` to it
+  (`NO_LISTENER`); `fs::accept(listener)` the oldest stream that came, with
+  the program and group at its other end (`fs::Accepted`): who may use a
+  service is the server's choice. `fs::send`/`fs::receive` move bytes
+  (`SOCKET_BUFFER`, 64KB, per direction; what is sent before `accept`
+  waits for it); `close_socket`, `close_listener`.
+- **Nothing waits but the wait:** `send`, `receive` and `accept` return at
+  once (`NOT_YET`, as `fs::read`/`write` on a stream);
+  `fs::wait_sockets(things, timeout_ms)` waits for several streams and
+  listeners: the flow records itself and is woken (`threads::wake`) by
+  sending, receiving, closing, connecting or a program's end; its core is
+  free meanwhile.
+- **The end:** a side closed (by `close_socket`, or its program's end)
+  gives the other side what is left and then 0, and its `send` gives
+  `NO_SIZE`. Handles are their program's; a copy of it (`fs::inherit`)
+  shares them, counted, each closing its own. An ended program's handles go
+  back in the boot processor's background work (a mailbox on
+  `programs::TOPIC`), so the other side sees the end within a tick also
+  while it waits. A handle carries a generation: a closed one never reaches
+  a later stream.
+- **No fixed tables:** streams, listeners, holds and waiting flows are
+  vectors that grow outside the lock (nothing is allocated or freed under
+  it: the boot processor takes it too); a stream's entry and its rings stay
+  for the next one.
+- **Tested** by `data/test/localsock` (two programs: listen, a taken and an
+  empty name, nobody listening, a wait running out, a million bytes there
+  and back in pieces that don't fit the ring, 15 ms in QEMU, the end, a
+  client that ends without closing, the name free again): 17 checks.
+- **Not yet:** libposix's `AF_UNIX` and `socketpair`, and `bin/linux`'s, on
+  top of these; handing a handle to another program.
+
 ### Links (`etc/links.conf`)
 
 Names for other paths, the same for every program, where the disk has

@@ -12,42 +12,42 @@
 
 namespace netstack::readiness::detail {
 
-constexpr std::uint32_t ALL = WAIT_READABLE | WAIT_WRITABLE;
+constexpr std::uint32_t ALL = sockets::READABLE | sockets::WRITABLE;
 
-waiters::Object object_of(const WaitFor &thing)
+waiters::Object object_of(const sockets::WaitFor &thing)
 {
 	switch (thing.kind) {
-	case WaitKind::BINDING: return waiters::of(static_cast<Binding>(thing.number));
-	case WaitKind::CONNECTION: return waiters::of(static_cast<Connection>(thing.number));
-	case WaitKind::LISTENER: break;
+	case sockets::Kind::DATAGRAM: return waiters::of(static_cast<Binding>(thing.handle));
+	case sockets::Kind::STREAM: return waiters::of(static_cast<Connection>(thing.handle));
+	case sockets::Kind::LISTENER: break;
 	}
-	return waiters::of(static_cast<Listener>(thing.number));
+	return waiters::of(static_cast<Listener>(thing.handle));
 }
 
 // What thing has of what it asks for now (an unknown kind: all of it)
-std::uint32_t ready_events(const WaitFor &thing)
+std::uint32_t ready_events(const sockets::WaitFor &thing)
 {
 	std::uint32_t ready = ALL;
 	switch (thing.kind) {
-	case WaitKind::BINDING:
-		ready = (stack::ports().can_take(static_cast<Binding>(thing.number)) ? WAIT_READABLE : 0) | WAIT_WRITABLE;
+	case sockets::Kind::DATAGRAM:
+		ready = (stack::ports().can_take(static_cast<Binding>(thing.handle)) ? sockets::READABLE : 0) | sockets::WRITABLE;
 		break;
-	case WaitKind::CONNECTION:
-		if (const auto status = stack::tcp().status(static_cast<Connection>(thing.number))) {
+	case sockets::Kind::STREAM:
+		if (const auto status = stack::tcp().status(static_cast<Connection>(thing.handle))) {
 			const bool has_ended = status->state == tcp::State::CLOSED;
-			ready = (status->readable > 0 || status->has_peer_closed || has_ended ? WAIT_READABLE : 0)
-				| (status->writable > 0 || has_ended ? WAIT_WRITABLE : 0);
+			ready = (status->readable > 0 || status->has_peer_closed || has_ended ? sockets::READABLE : 0)
+				| (status->writable > 0 || has_ended ? sockets::WRITABLE : 0);
 		}
 		break;
-	case WaitKind::LISTENER:
-		ready = stack::tcp().can_accept(static_cast<Listener>(thing.number)) ? WAIT_READABLE : 0;
+	case sockets::Kind::LISTENER:
+		ready = stack::tcp().can_accept(static_cast<Listener>(thing.handle)) ? sockets::READABLE : 0;
 		break;
 	}
 	return ready & thing.events;
 }
 
 // Every thing's ready; how many have any
-std::uint32_t look(const std::span<WaitFor> things)
+std::uint32_t look(const std::span<sockets::WaitFor> things)
 {
 	std::uint32_t count = 0;
 	for (auto &thing : things) {
@@ -61,7 +61,7 @@ std::uint32_t look(const std::span<WaitFor> things)
 
 namespace netstack::readiness {
 
-std::uint32_t wait(const std::span<WaitFor> things, const std::uint32_t timeout_ms)
+std::uint32_t wait(const std::span<sockets::WaitFor> things, const std::uint32_t timeout_ms)
 {
 	namespace detail = netstack::readiness::detail;
 	std::vector<waiters::Object> objects;

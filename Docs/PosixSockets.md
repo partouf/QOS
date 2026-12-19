@@ -41,7 +41,9 @@ Limits, as built:
   `EINPROGRESS`), at most `connect_timeout` (75 s); the program's own
   timeout is `SO_SNDTIMEO` only.
 - **Not there**: IPv6 (the headers declare it; `socket` says
-  `EAFNOSUPPORT`), `AF_UNIX` and `socketpair`, raw and ICMP sockets,
+  `EAFNOSUPPORT`), `AF_UNIX` and `socketpair` (the native local sockets
+  they would sit on are there: `fs::listen`, `FsLayers.md`, "Local
+  sockets"), raw and ICMP sockets,
   multicast, `SCM_RIGHTS`, out-of-band data, `ioctl`'s `FIONREAD`/`FIONBIO`,
   the interface list through netlink or `SIOCGIFCONF` (`getifaddrs` works
   in QOS's programs).

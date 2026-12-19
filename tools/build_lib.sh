@@ -117,7 +117,8 @@ record_compile_with() {
 #   qos/boot/     stage 2 only
 #   qos/kernel/   QKernel only
 #   qos/runtime/     user programs only
-#   qos/modules/  the modules' interfaces, plain C++ (modules and programs)
+#   qos/modules/  the modules' interfaces, plain C++ (modules and programs):
+#                 of qos/ only each other (sockets.h, what several share)
 # check_includes DIRS -- FORBIDDEN...: fail if a file under DIRS includes a
 # header from one of the FORBIDDEN directories
 check_includes() {
@@ -144,7 +145,12 @@ check_layering() {
 	check_includes $QOS_INCLUDE/*.h $QOS_INCLUDE/abi $QOS_INCLUDE/storage $QOS_INCLUDE/net -- kernel/ runtime/ boot/
 	check_includes $QOS_INCLUDE/kernel -- runtime/ boot/
 	check_includes $QOS_INCLUDE/runtime -- kernel/ boot/ storage/
-	check_includes $QOS_INCLUDE/modules -- ""
+	found=$(grep -rnE '#include "qos/' $QOS_INCLUDE/modules | grep -vE '#include "qos/modules/' || true)
+	if [ -n "$found" ]; then
+		echo "error: layering: the modules' interfaces may only include each other of qos/:" >&2
+		echo "$found" >&2
+		exit 1
+	fi
 }
 
 # link_program NAME ENTRY.asm|- SCRIPT.ld SOURCE...
@@ -384,7 +390,7 @@ build_module() {
 	serial) link_module serial Src/modules/serial ;;
 	ata) LINK_EXTRA="$imports $OUT/libevents.so $OUT/libpci.so $OUT/libuptime.so $OUT/libprograms.so" \
 		link_module ata Src/modules/ata Src/cpp/common/text_line.cpp Src/cpp/common/guid.cpp ;;
-	fs) LINK_EXTRA="$imports $OUT/libata.so $OUT/libevents.so $OUT/libdebug.so $OUT/libprograms.so $OUT/librandomness.so $OUT/libuptime.so" \
+	fs) LINK_EXTRA="$imports $OUT/libata.so $OUT/libevents.so $OUT/libdebug.so $OUT/libprograms.so $OUT/librandomness.so $OUT/libuptime.so $OUT/libthreads.so" \
 		link_module fs Src/modules/fs $PARTITION_TABLE $CONFIG_FILE Src/cpp/common/qos_fs.cpp Src/cpp/common/text_line.cpp ;;
 	channels) LINK_EXTRA="$imports $OUT/libfs.so $OUT/libevents.so $OUT/libdebug.so $OUT/libprograms.so $OUT/libuptime.so" \
 		link_module channels Src/modules/channels ;;
