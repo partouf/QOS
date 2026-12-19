@@ -1,6 +1,6 @@
 # 64-bit: setting up long mode
 
-Plan, being built step by step (Steps below): steps 1 and 2 are done.
+Plan, being built step by step (Steps below): steps 1 to 3 are done.
 
 **Decided** (2026-12-18, the user): QKernel and every module become 64-bit code. A
 kernel that stays 32-bit code and only switches the CPU into long mode (as Mac OS X
@@ -21,6 +21,10 @@ have to live below 4GB.
   the same for both images, so they differ only in QKernel and the modules; the
   switch for the boot processor and for the APs (`ap_start.asm`) is then in one
   place, QKernel; stage 2 has little room left in its 11 sectors.
+- **The page tables through one recursive PML4 slot** (the user, 2026-12-19): the
+  PML4's last entry points to the PML4, so every table of the active space is
+  visible at fixed addresses, as the PAE kernel's recursive directories are now.
+  Physical memory is never mapped as a whole (no direct map).
 
 The core of this document is what the processor needs to run 64-bit code: the
 checks, the control registers and MSRs, the page tables, the descriptors, and what
@@ -250,8 +254,26 @@ builds QKernel as `Output/qkernel64.*` into `Output/qos64.img` (made from
    entry kept the `BootInfo` in `EBX`, which `CPUID` overwrites (now `ESI`; not
    `EBP`, which addresses through `SS`, stage 1's expand-down segment from
    `0x90000`).
-3. **The kernel compiled for x86-64** (flags, `QOS_C_CALL`, atomic64, the asm sites)
-   up to the frames, the heap and four-level paging: the kernel's own memory.
+3. **The kernel's own memory** (done): `paging`, `frames`, `heap` and
+   `device_memory` in the 64-bit image (`qos/kernel/paging.h`: `LONG_MODE`). The
+   PAE layout with a PML4 above it: each space has a PML4 (entry 0 its PDPT,
+   `RECURSIVE_SLOT` 511 itself) and a whole-page PDPT whose entries 0..3 are the
+   low 4GB's directories; the upper levels allow `WRITABLE`/`USER`, the directories
+   and tables decide. Through the recursive slot the tables appear from
+   `PAGE_TABLES` (`0xFFFFFF80'00000000`), the directories from `PAGE_DIRECTORY`
+   (`0xFFFFFFFF'C0000000`, the low 4GB's four first: the same flat array as with
+   PAE), the PDPTs from `PAGE_DIRECTORY_POINTERS`, the PML4 at `PAGE_MAP`; no
+   directory entry is recursive, so all of the low 4GB is usable. `paging::init`
+   builds the kernel's tables and only loads `CR3` (paging is on since the entry);
+   `create_space`/`destroy_space` make and free the PML4 and PDPT; a table entry is
+   stored at once (no halves). For now `map` and the rest cover the low 4GB (the
+   flat directory array; `is_covered`); above it comes with 64-bit programs. Seen
+   in QEMU, 128MB and 6GB: "paging in 4 levels", the memory line, and a temporary
+   test: a space made, a user page mapped (also to frame `0x100000`, above 4GB),
+   written and read, checked through `frame_at`, `user_writable` and the
+   recursive slot, the space freed with every frame back (three times), heap
+   blocks allocated and freed. The 32-bit image is byte-identical; the classic
+   (`QOS_PAE=0`) build still builds.
 4. **Modules**: ELF64 loading, the export ABI for 32-bit callers; every module
    loads and `init`s.
 5. **APs** into 64-bit mode (`ap_start.asm`), `tasks`, `threads`.
@@ -269,8 +291,6 @@ KVM (descriptors), Bochs once for the switch (it names what it refuses).
 
 - **32-bit programs**: keep them in compatibility mode (ports, `bin/linux`, Zig
   unchanged), or 64-bit programs only once they work.
-- **The recursive mapping**: one PML4 slot, or none (the kernel maps the frames it
-  needs, or all physical memory in the high half, as Linux does).
 - **`IST`**: stacks of their own for `#DF`, NMI and `#MC`, or none (as now: a fault on
   a bad kernel stack then becomes a triple fault).
 - **System call registers for 64-bit programs**: the 32-bit ones widened (`RAX`,

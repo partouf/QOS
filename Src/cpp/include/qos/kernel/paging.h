@@ -32,6 +32,18 @@
 // at PAGE_DIRECTORY, wherever they are in physical memory. That top part
 // can't be mapped.
 //
+// Long mode (QKernel in the 64-bit image, Docs/LongMode.md): PAE's tables
+// with a fourth level above them, the PML4, and a PDPT of a whole page:
+//   linear address = | sign (16) | PML4 (9) | PDPT (9) | directory (9) | table (9) | offset (12) |
+//   CR3 -> PML4: entry 0 covers the low 512GB with the space's PDPT, whose
+//          entries 0..3 are the low 4GB's four directories, as with PAE
+// The recursive mapping is the PML4's last entry, pointing to the PML4
+// itself (no directory entry is recursive, all of the low 4GB is usable):
+// every table of the active space is then visible from PAGE_TABLES on, and
+// since the low 4GB's directories are the first four, the same flat array
+// of DIRECTORY_ENTRIES as with PAE is at PAGE_DIRECTORY. Physical memory is
+// never mapped as a whole.
+//
 // Several processors (no lock needed): map/unmap/frame_at work on the
 // active space of the processor that calls them. A program's space is
 // changed by one processor at a time: the boot processor while it loads
@@ -50,6 +62,12 @@
 #include <cstdint>
 
 namespace qos::paging {
+
+#if defined(__x86_64__)
+constexpr bool LONG_MODE = true;
+#else
+constexpr bool LONG_MODE = false;
+#endif
 
 #ifdef QOS_PAE
 constexpr bool PAE = true;
@@ -117,10 +135,24 @@ constexpr std::uintptr_t USER_START = KERNEL_LOW_END;
 constexpr std::uintptr_t USER_END = KERNEL_AREA_START;
 
 // Where the recursive mapping makes the tables visible
+#if defined(__x86_64__)
+constexpr std::uint32_t PML4_ENTRIES = 512;
+constexpr std::uint32_t RECURSIVE_SLOT = PML4_ENTRIES - 1;	// the PML4's entry that points to the PML4
+constexpr std::uint32_t RECURSIVE_FIRST = DIRECTORY_ENTRIES;	// no directory entry of the low 4GB is
+constexpr std::uintptr_t PAGE_TABLES = 0xFFFFFF8000000000;		// page table i at + i * PAGE_SIZE
+constexpr std::uintptr_t PAGE_DIRECTORY = 0xFFFFFFFFC0000000;		// directory entries, the low 4GB's first
+constexpr std::uintptr_t PAGE_DIRECTORY_POINTERS = 0xFFFFFFFFFFE00000;	// PDPT entries, the low 512GB's first
+constexpr std::uintptr_t PAGE_MAP = 0xFFFFFFFFFFFFF000;		// the PML4's entries
+static_assert(PAGE_TABLES == 0xFFFF000000000000 + (std::uintptr_t{RECURSIVE_SLOT} << 39)
+	&& PAGE_DIRECTORY == PAGE_TABLES + (std::uintptr_t{RECURSIVE_SLOT} << 30)
+	&& PAGE_DIRECTORY_POINTERS == PAGE_DIRECTORY + (std::uintptr_t{RECURSIVE_SLOT} << 21)
+	&& PAGE_MAP == PAGE_DIRECTORY_POINTERS + (std::uintptr_t{RECURSIVE_SLOT} << 12));
+#else
 constexpr std::uint32_t RECURSIVE_FIRST = DIRECTORY_ENTRIES - DIRECTORIES;	// the directories' entries
 constexpr std::uintptr_t PAGE_TABLES = 0u - DIRECTORY_ENTRIES * PAGE_SIZE;	// page table i at + i * PAGE_SIZE
 constexpr std::uintptr_t PAGE_DIRECTORY = PAGE_TABLES + RECURSIVE_FIRST * PAGE_SIZE;	// all directories
 static_assert(PAGE_TABLES == (PAE ? 0xFF800000 : 0xFFC00000) && PAGE_DIRECTORY == (PAE ? 0xFFFFC000 : 0xFFFFF000));
+#endif
 
 // Control register bits
 constexpr std::uint32_t CR0_WP = 1u << 16;	// enforce read-only pages in ring 0 too
@@ -184,7 +216,8 @@ QOS_CALL bool user_readable(std::uintptr_t address, std::uint32_t length);
 QOS_CALL bool user_writable(std::uintptr_t address, std::uint32_t length);
 
 // An address space: what CR3 holds, the physical address of its page
-// directory (with PAE: of its PDPT, always a low frame: CR3 has 32 bits).
+// directory (with PAE: of its PDPT, always a low frame: CR3 has 32 bits;
+// in long mode: of its PML4, a low frame too).
 // map/unmap/frame_at work on the
 // active one.
 using Space = std::uintptr_t;
@@ -216,7 +249,7 @@ QOS_CALL bool copy_user_pages(Space copy);
 QOS_CALL void activate(Space space);
 
 // Free every user page (except SHARED ones), the user page tables and the
-// directories (and PDPT) themselves. Must not be the active space.
+// directories (and PDPT, and PML4) themselves. Must not be the active space.
 QOS_CALL void destroy_space(Space space);
 
 // The user pages mapped in space within [start, end): its own, and SHARED

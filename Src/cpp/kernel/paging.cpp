@@ -24,14 +24,21 @@ static_assert(KERNEL_LOW_END % TABLE_COVERS == 0 && (KERNEL_AREA_END - KERNEL_AR
 Table kernel_directories[DIRECTORIES];	// the kernel's space
 Table low_tables[LOW_TABLES];
 Table kernel_area_tables[KERNEL_AREA_TABLES];	// static: shared by every address space
+#if defined(__x86_64__)
+// In long mode a page each: CR3 points to the PML4, whose entry 0 is the
+// PDPT (entries 0..3: the directories) and RECURSIVE_SLOT the PML4 itself
+Table kernel_pdpt;
+Table kernel_pml4;
+#else
 // With PAE, CR3 points here: one entry per directory (only PRESENT and the
 // address: the other bits are reserved there)
 alignas(32) std::uint64_t kernel_pdpt[4];
+#endif
 
 constexpr std::uintptr_t ADDRESS_MASK = ~std::uintptr_t{PAGE_SIZE - 1};
-// CR3's address: the directory's (a page), or with PAE the PDPT's (32 bytes
-// aligned: the kernel's is in .bss)
-constexpr std::uintptr_t CR3_ADDRESS_MASK = PAE ? ~std::uintptr_t{31} : ADDRESS_MASK;
+// CR3's address: the directory's (a page), with PAE the PDPT's (32 bytes
+// aligned: the kernel's is in .bss), in long mode the PML4's (a page)
+constexpr std::uintptr_t CR3_ADDRESS_MASK = PAE && !LONG_MODE ? ~std::uintptr_t{31} : ADDRESS_MASK;
 constexpr Entry ENTRY_NO_EXECUTE = PAE ? static_cast<Entry>(1ull << 63) : 0;
 
 bool is_no_execute_on;	// EFER.NXE set: init()
@@ -58,11 +65,12 @@ Entry make_entry(const Frame frame, const std::uint32_t flags)
 }
 
 // Store an entry the CPU (another processor's page walk too) may read
-// meanwhile: with PAE in two halves, the one with PRESENT last when it is
-// set and first when it is cleared
+// meanwhile: with PAE in 32-bit code in two halves, the one with PRESENT
+// last when it is set and first when it is cleared (64-bit code stores it
+// at once)
 void store(Entry &slot, const Entry value)
 {
-	if constexpr (PAE) {
+	if constexpr (sizeof(Entry) > sizeof(std::uintptr_t)) {
 		auto *words = reinterpret_cast<volatile std::uint32_t *>(&slot);
 		const auto low = static_cast<std::uint32_t>(value);
 		const auto high = static_cast<std::uint32_t>(static_cast<std::uint64_t>(value) >> 32);
@@ -121,6 +129,13 @@ bool user_pages_have(const std::uintptr_t address, const std::uint32_t length, c
 // A frame of a table in QKernel (linear = physical)
 Frame frame_of(const void *const table) { return frames::frame_at(reinterpret_cast<std::uintptr_t>(table)); }
 
+// Whether the directory index is one of the low 4GB's, which the flat
+// directory array covers (always in 32-bit code)
+bool is_covered(const std::uint32_t index)
+{
+	return !LONG_MODE || index < DIRECTORY_ENTRIES;
+}
+
 // A zeroed low frame, mapped at SCRATCH_PAGE as Entry[ENTRIES]; NONE if none is left
 Frame new_table_at_scratch()
 {
@@ -138,6 +153,44 @@ Frame new_table_at_scratch()
 	}
 	return frame;
 }
+
+#if defined(__x86_64__)
+// The top of a new space in long mode, over its directories: a PDPT
+// (entries 0..3 the directories) and the PML4 (entry 0 the PDPT,
+// RECURSIVE_SLOT itself). The upper levels allow everything (WRITABLE,
+// USER): the directories' and tables' entries decide. Frees the
+// directories if a frame is missing; 0 then.
+Space finish_space(const Frame (&directories)[DIRECTORIES])
+{
+	const auto free_all = [&](const Frame pdpt) {
+		unmap(SCRATCH_PAGE);
+		for (const auto frame : directories) {
+			frames::free(frame);
+		}
+		if (pdpt != Frame::NONE) {
+			frames::free(pdpt);
+		}
+		return Space{0};
+	};
+	const auto pdpt = new_table_at_scratch();
+	if (pdpt == Frame::NONE) {
+		return free_all(Frame::NONE);
+	}
+	auto *entries = reinterpret_cast<Entry *>(SCRATCH_PAGE);
+	for (std::uint32_t k = 0; k < DIRECTORIES; ++k) {
+		entries[k] = make_entry(directories[k], WRITABLE | USER);
+	}
+	unmap(SCRATCH_PAGE);
+	const auto pml4 = new_table_at_scratch();
+	if (pml4 == Frame::NONE) {
+		return free_all(pdpt);
+	}
+	entries[0] = make_entry(pdpt, WRITABLE | USER);
+	entries[RECURSIVE_SLOT] = make_entry(pml4, WRITABLE | NO_EXECUTE);
+	unmap(SCRATCH_PAGE);
+	return frames::low_address(pml4);
+}
+#endif
 
 } // namespace qos::paging::detail
 
@@ -203,7 +256,7 @@ QOS_CALL void unmap(const std::uintptr_t page)
 QOS_CALL bool is_mapped(const std::uintptr_t address)
 {
 	const auto d = directory_index(address);
-	return (directory()[d] & PRESENT) != 0 && (table(d)[table_index(address)] & PRESENT) != 0;
+	return is_covered(d) && (directory()[d] & PRESENT) != 0 && (table(d)[table_index(address)] & PRESENT) != 0;
 }
 
 QOS_CALL Frame frame_at(const std::uintptr_t address)
@@ -223,7 +276,11 @@ QOS_CALL bool user_writable(const std::uintptr_t address, const std::uint32_t le
 
 Space kernel_space()
 {
+#if defined(__x86_64__)
+	return reinterpret_cast<std::uintptr_t>(&kernel_pml4);
+#else
 	return PAE ? reinterpret_cast<std::uintptr_t>(&kernel_pdpt) : reinterpret_cast<std::uintptr_t>(&kernel_directories[0]);
+#endif
 }
 
 Space active_space()
@@ -260,6 +317,9 @@ QOS_CALL Space create_space()
 		}
 		unmap(SCRATCH_PAGE);
 	}
+#if defined(__x86_64__)
+	return finish_space(directories);
+#else
 	// the recursive entries, once all directories exist
 	if (!map(SCRATCH_PAGE, directories[DIRECTORIES - 1], WRITABLE | NO_EXECUTE)) {
 		for (const auto frame : directories) {
@@ -290,6 +350,7 @@ QOS_CALL Space create_space()
 	}
 	unmap(SCRATCH_PAGE);
 	return frames::low_address(pdpt);
+#endif
 }
 
 QOS_CALL PageCounts count_user_pages(const Space space, const std::uintptr_t start, const std::uintptr_t end)
@@ -420,16 +481,29 @@ QOS_CALL void destroy_space(const Space space)
 		frames::free(frame_of(directory()[d]));
 	}
 	Frame directories[DIRECTORIES];
+#if defined(__x86_64__)
+	const auto *pdpt_entries = reinterpret_cast<const Entry *>(PAGE_DIRECTORY_POINTERS);
+	for (std::uint32_t k = 0; k < DIRECTORIES; ++k) {
+		directories[k] = frame_of(pdpt_entries[k]);
+	}
+	const auto pdpt = frame_of(reinterpret_cast<const Entry *>(PAGE_MAP)[0]);
+#else
 	for (std::uint32_t k = 0; k < DIRECTORIES; ++k) {
 		directories[k] = frame_of(directory()[RECURSIVE_FIRST + k]);
 	}
+#endif
 	activate(previous);
 	for (const auto frame : directories) {
 		frames::free(frame);
 	}
+#if defined(__x86_64__)
+	frames::free(pdpt);
+	frames::free(frames::frame_at(space));	// the PML4
+#else
 	if constexpr (PAE) {
 		frames::free(frames::frame_at(space));	// the PDPT
 	}
+#endif
 }
 
 QOS_CALL std::uint32_t cr4_bits()
@@ -490,7 +564,8 @@ QOS_CALL void init()
 		}
 	}
 
-	// Paging is still off here, so the tables' addresses are physical.
+	// Paging is still off here (in long mode on, with the entry's identity
+	// mapping of the low 4MB), so the tables' addresses are physical.
 	const auto read_only_start = reinterpret_cast<std::uintptr_t>(__text_start);
 	const auto read_only_end = reinterpret_cast<std::uintptr_t>(__rodata_end);
 	const auto data_start = reinterpret_cast<std::uintptr_t>(__rodata_start);	// not code
@@ -518,11 +593,21 @@ QOS_CALL void init()
 		directory_entry(directory_index(KERNEL_AREA_START) + i) =
 			make_entry(frame_of(&kernel_area_tables[i]), WRITABLE);
 	}
+#if defined(__x86_64__)
+	// the PDPT over the directories, the PML4 over the PDPT, and the PML4's
+	// RECURSIVE_SLOT pointing to itself (recursive mapping)
+	for (std::uint32_t k = 0; k < DIRECTORIES; ++k) {
+		kernel_pdpt.entries[k] = make_entry(frame_of(&kernel_directories[k]), WRITABLE | USER);
+	}
+	kernel_pml4.entries[0] = make_entry(frame_of(&kernel_pdpt), WRITABLE | USER);
+	kernel_pml4.entries[RECURSIVE_SLOT] = make_entry(frame_of(&kernel_pml4), WRITABLE | NO_EXECUTE);
+#else
 	// the last entries point to the directories themselves (recursive mapping)
 	for (std::uint32_t k = 0; k < DIRECTORIES; ++k) {
 		directory_entry(RECURSIVE_FIRST + k) = make_entry(frame_of(&kernel_directories[k]), WRITABLE);
 		kernel_pdpt[k] = reinterpret_cast<std::uintptr_t>(&kernel_directories[k]) | PRESENT;
 	}
+#endif
 	// the other entries stay 0: everything else is not present
 
 #if defined(__x86_64__)

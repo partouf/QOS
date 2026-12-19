@@ -299,7 +299,9 @@ build_kernel() {
 		NASM_FORMAT=elf64 NASM_DEFINES=-DQOS_64 LD_EMULATION=elf_x86_64 COMPILE_FLAGS="$QOS_KERNEL64_FLAGS" \
 			link_program qkernel64 Src/Root/qkernel.asm Src/Root/qkernel.ld Src/cpp/long_mode \
 			Src/cpp/common/vga.cpp Src/cpp/common/uart.cpp Src/cpp/common/memory.cpp Src/cpp/common/string.cpp \
-			Src/cpp/common/idt.cpp Src/cpp/kernel/gdt.cpp
+			Src/cpp/common/idt.cpp Src/cpp/common/cpuid.cpp Src/cpp/common/spinlock.cpp \
+			Src/cpp/kernel/gdt.cpp Src/cpp/kernel/paging.cpp Src/cpp/kernel/frames.cpp Src/cpp/kernel/heap.cpp \
+			Src/cpp/kernel/device_memory.cpp
 		if has_floating_point qkernel64; then
 			echo "error: QKernel uses floating point or SSE (Output/qkernel64.lst)" >&2
 			exit 1
