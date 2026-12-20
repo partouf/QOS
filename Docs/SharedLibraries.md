@@ -2,7 +2,7 @@
 
 How a program in ring 3 uses shared libraries (`lib/*.so`): how they are built, how QKernel loads and links them when it loads the program, how one copy of their code is shared by every program that uses them, and how their constructors run. QKernel links but never runs a library's code: that is the program's own `_start`.
 
-Code: `Src/cpp/kernel/linker.cpp`, `qos/kernel/linker.h` (the linker), `Src/cpp/kernel/program.cpp`, `qos/kernel/program.h` (the loader that calls it), `qos/abi/arguments.h` (what the program is told), `Src/user/runtime/crt0.cpp` (the constructors), `cmake/qos-toolchain.cmake`, `cmake/Platform/QOS.cmake`, `tools/make_toolchain.sh`, `tools/qos-driver.sh` (the build). Summaries also in `Kernel.md` (Programs) and `Build.md` (programs with CMake, ports).
+Code: `Src/cpp/kernel/loading/linker.cpp`, `qos/kernel/linker.h` (the linker), `Src/cpp/kernel/programs/program.cpp`, `qos/kernel/program.h` (the loader that calls it), `qos/abi/arguments.h` (what the program is told), `Src/user/runtime/crt0.cpp` (the constructors), `cmake/qos-toolchain.cmake`, `cmake/Platform/QOS.cmake`, `tools/make_toolchain.sh`, `tools/qos-driver.sh` (the build). Summaries also in `Kernel.md` (Programs) and `Build.md` (programs with CMake, ports).
 
 ## Which libraries there are
 

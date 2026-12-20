@@ -1,7 +1,7 @@
 #pragma once
 
 // Functions of modules that run on every timer tick of the boot processor
-// (QKernel, Src/cpp/kernel/tick_functions.cpp): a driver without
+// (QKernel, Src/cpp/kernel/time/tick_functions.cpp): a driver without
 // interrupts of its own polls its device there (the module usb). They run
 // in the timer interrupt (apic::handle_timer), with interrupts off, 100
 // times a second, in the order they were added; they stay for good.

@@ -76,7 +76,7 @@ made with it in view; it doesn't replace that decision.
 
 ## Built (2026-12-19): the kernel part
 
-- `qos/kernel/shared_pages.h`, `Src/cpp/kernel/shared_pages.cpp`: the
+- `qos/kernel/shared_pages.h`, `Src/cpp/kernel/memory/shared_pages.cpp`: the
   records (blocks, tokens, mappings) on the kernel heap, under a lock of
   their own; tokens from `randomness::fill`. `TOKEN` (24) and `MAP_PAGES`'
   token in `syscall.cpp` (`CLAIMED` = 3 its own answer), `UNMAP_PAGES` and

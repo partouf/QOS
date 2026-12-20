@@ -1,5 +1,5 @@
 #pragma once
-// The interface of QKernel's module threads (Src/cpp/kernel/threads_module.cpp,
+// The interface of QKernel's module threads (Src/cpp/kernel/modules/threads_module.cpp,
 // kernel side qos/kernel/threads.h): threads in programs (Docs/Threads.md).
 // Plain C++: it needs nothing from QOS. Open to programs: link against
 // Output/libthreads.so (target_link_libraries(NAME PRIVATE threads)).

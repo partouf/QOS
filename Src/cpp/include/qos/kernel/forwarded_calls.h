@@ -1,5 +1,5 @@
 #pragma once
-// System calls carried out on the boot processor (Src/cpp/kernel/forwarded_calls.cpp,
+// System calls carried out on the boot processor (Src/cpp/kernel/syscalls/forwarded_calls.cpp,
 // Docs/StartingPrograms.md): a program's INT 0x80 on its AP is handed over
 // to the boot processor, which does the kernel's work, and the AP rests
 // until the answer comes (on a shared core the other programs run

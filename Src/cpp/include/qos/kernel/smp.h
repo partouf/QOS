@@ -1,6 +1,6 @@
 #pragma once
 
-// Starting the other processors (QKernel, Src/cpp/kernel/smp.cpp; the plan
+// Starting the other processors (QKernel, Src/cpp/kernel/processors/smp.cpp; the plan
 // is Docs/SMP.md). Every enabled processor the MADT lists besides the boot
 // processor (BSP) gets an entry in the qos::cpu table and is woken (INIT,
 // STARTUP, STARTUP), runs the trampoline Src/Root/ap_start.asm into

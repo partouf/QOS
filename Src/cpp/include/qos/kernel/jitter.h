@@ -1,6 +1,6 @@
 #pragma once
 // Noise from the TSC's jitter against the HPET (QKernel only,
-// Src/cpp/kernel/jitter.cpp, Docs/Random.md): two clocks from different
+// Src/cpp/kernel/randomness/jitter.cpp, Docs/Random.md): two clocks from different
 // crystals, the lowest bits of the TSC cycles across a span of HPET ticks
 // wandering with their phase noise. SAMPLES samples, checked for health
 // (NIST SP 800-90B's repetition count and adaptive proportion tests),

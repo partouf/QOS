@@ -1,6 +1,6 @@
 #pragma once
 
-// The interface of QKernel's module memory (Src/cpp/kernel/memory_module.cpp):
+// The interface of QKernel's module memory (Src/cpp/kernel/modules/memory_module.cpp):
 // the kernel heap for modules (QKernel's side: qos/kernel/heap.h), and
 // devices' memory mapped for them (qos/kernel/device_memory.h). Plain
 // C++: it needs nothing from QOS. For modules only; every module links

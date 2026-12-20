@@ -1,6 +1,6 @@
 #pragma once
 
-// Hardware interrupts (QKernel, Src/cpp/kernel/irq.cpp; entry stubs in
+// Hardware interrupts (QKernel, Src/cpp/kernel/interrupts/irq.cpp; entry stubs in
 // Src/include/irq.inc). Every hardware interrupt vector arrives in
 // irq_handler(vector, cs), which returns to the interrupted code (except
 // END_VECTOR's, which may end the ring 3 program it interrupted). See

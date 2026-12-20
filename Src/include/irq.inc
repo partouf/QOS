@@ -8,7 +8,7 @@
 ; every register and DS/ES, loads the kernel data segments, calls
 ;   QOS_C_CALL void irq_handler(std::uint32_t vector, std::uint32_t cs)
 ; (cs: the interrupted code's segment, so its ring)
-; (Src/cpp/kernel/irq.cpp), restores everything and returns with IRET,
+; (Src/cpp/kernel/interrupts/irq.cpp), restores everything and returns with IRET,
 ; so the interrupted code (kernel or ring 3) carries on unchanged.
 ;
 ; qos::irq::init points vectors 0x20-0x77 (0x20-0x2F: the 8259, remapped by

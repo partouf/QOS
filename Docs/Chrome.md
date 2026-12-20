@@ -94,7 +94,7 @@ What happens to a Linux thread on QOS: `clone`/`clone3` with
 `CLONE_THREAD` becomes `pthread_create` with the default attributes
 (`Src/user/linux/threads.cpp`), `HEAVY` and `START_ANYWAY`: a free core of
 its own if there is one, else a task on the least busy shared core
-(`place_anywhere`, `Src/cpp/kernel/threads.cpp`). QKernel's tables of
+(`place_anywhere`, `Src/cpp/kernel/processors/threads.cpp`). QKernel's tables of
 threads, waiters, tasks and programs, libpthread's and `bin/linux`'s
 thread tables grow since 2026-12-20 (`Threads.md`; `data/test/manythreads`:
 100 threads waiting at once on one shared core). What stays fixed:

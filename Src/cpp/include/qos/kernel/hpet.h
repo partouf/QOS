@@ -1,6 +1,6 @@
 #pragma once
 // The HPET, the high precision event timer (QKernel only,
-// Src/cpp/kernel/hpet.cpp): its own crystal (14.318 MHz on most PCs, 100 MHz
+// Src/cpp/kernel/time/hpet.cpp): its own crystal (14.318 MHz on most PCs, 100 MHz
 // in QEMU), found through the ACPI table HPET. For now only its main
 // counter, as the second clock of the jitter harvest (Docs/Random.md);
 // its timers' interrupts are unused.

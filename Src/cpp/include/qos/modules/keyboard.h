@@ -1,6 +1,6 @@
 #pragma once
 
-// The keyboard's events (QKernel's driver, Src/cpp/kernel/keyboard.cpp):
+// The keyboard's events (QKernel's driver, Src/cpp/kernel/devices/keyboard.cpp):
 // what a program or module finds on the topic TOPIC. Plain C++: it needs
 // nothing from QOS. Open to programs:
 //
@@ -61,7 +61,7 @@ constexpr std::uint32_t tick(const std::uint64_t data1) { return static_cast<std
 // PS/2 one (the module usb's) went down or up (a keyboard::key code); the
 // topic gets it as from the PS/2 keyboard (KEY_DOWN with REPEAT if it is
 // held already, CHAR, the terminal keys), without a scan code. Modules only
-// (QKernel's module keyboard, Src/cpp/kernel/keyboard_module.cpp; link
+// (QKernel's module keyboard, Src/cpp/kernel/modules/keyboard_module.cpp; link
 // against Output/libkeyboard.so).
 void key_changed(std::uint32_t key, bool released);
 

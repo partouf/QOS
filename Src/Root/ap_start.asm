@@ -3,7 +3,7 @@
 ;
 ; An application processor (AP) woken with INIT and STARTUP (vector 0x08)
 ; starts here in real mode at 0x0800:0000 = linear 0x8000. QKernel copies
-; this flat binary to 0x8000 (qos::smp, Src/cpp/kernel/smp.cpp) and fills
+; this flat binary to 0x8000 (qos::smp, Src/cpp/kernel/processors/smp.cpp) and fills
 ; in the parameter block at BLOCK before each wake-up; the APs start one
 ; after another, so one block is enough.
 ;
@@ -35,7 +35,7 @@ ORG 0x8000
 %define BLOCK_EFER		BLOCK + 32
 %define MSR_EFER		0xC0000080
 
-%define KERNEL_CODE		0x08	; QKernel's GDT (Src/cpp/kernel/gdt.cpp)
+%define KERNEL_CODE		0x08	; QKernel's GDT (Src/cpp/kernel/processors/gdt.cpp)
 %ifdef QOS_64
 %define KERNEL_CODE_32		0x58	; gdt::KERNEL_CODE_32: for protected mode on the way
 %else

@@ -2,7 +2,7 @@
 %define _USERMODE_INC_
 
 ;---------------------------------
-; Entering ring 3 and coming back (QKernel), used by Src/cpp/kernel/usermode.cpp
+; Entering ring 3 and coming back (QKernel), used by Src/cpp/kernel/programs/usermode.cpp
 ;
 ;   QOS_C_CALL std::uint32_t enter_user(std::uintptr_t entry,       ; EAX
 ;                                       std::uintptr_t user_stack,  ; EDX

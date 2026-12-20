@@ -1,6 +1,6 @@
 #pragma once
 
-// Memory shared between programs (QKernel, Src/cpp/kernel/shared_pages.cpp;
+// Memory shared between programs (QKernel, Src/cpp/kernel/memory/shared_pages.cpp;
 // Docs/SharedMemory.md): blocks of pages that several programs map, known
 // by tokens. The system calls TOKEN and MAP_PAGES with a token
 // (qos/abi/syscall.h) come here through qos::program.

@@ -1,6 +1,6 @@
 #pragma once
 
-// Whose program an ELF file is (QKernel, Src/cpp/kernel/program_identity.cpp),
+// Whose program an ELF file is (QKernel, Src/cpp/kernel/programs/program_identity.cpp),
 // by what it says itself: program::load() runs QOS's, and names the others.
 //
 // A Linux program says so in one of three ways: its dynamic loader

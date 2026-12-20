@@ -1,6 +1,6 @@
 #pragma once
 
-// The interface of QKernel's module debug (Src/cpp/kernel/debug_module.cpp):
+// The interface of QKernel's module debug (Src/cpp/kernel/modules/debug_module.cpp):
 // output for testing modules, as DEBUG_PRINT is for programs. Plain C++:
 // it needs nothing from QOS. For modules only; QKernel registers it before
 // it loads any module, and a module links against Output/libdebug.so.

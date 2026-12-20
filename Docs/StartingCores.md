@@ -2,7 +2,7 @@
 
 This explains what milestone 1 of `Docs/SMP.md` does, without assuming
 you know anything about processors, interrupts or boot code. The code is
-in `Src/cpp/kernel/smp.cpp` (the kernel side) and `Src/Root/ap_start.asm`
+in `Src/cpp/kernel/processors/smp.cpp` (the kernel side) and `Src/Root/ap_start.asm`
 (what a woken core runs first).
 
 ## 1. A computer with several cores

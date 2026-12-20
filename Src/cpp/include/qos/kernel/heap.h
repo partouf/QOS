@@ -1,6 +1,6 @@
 #pragma once
 
-// The kernel heap (QKernel, Src/cpp/kernel/heap.cpp): memory for QKernel
+// The kernel heap (QKernel, Src/cpp/kernel/memory/heap.cpp): memory for QKernel
 // and, through QKernel's module memory (qos/modules/memory.h), for the
 // modules (their operator new: std::string, std::vector, ...). It lies in
 // [paging::KERNEL_HEAP_START, KERNEL_HEAP_END) of the kernel area, which
@@ -35,7 +35,7 @@ QOS_CALL void free(void *block);
 QOS_CALL std::uint32_t used();
 QOS_CALL std::uint32_t mapped();
 
-// Register the module memory's exports (Src/cpp/kernel/memory_module.cpp)
+// Register the module memory's exports (Src/cpp/kernel/modules/memory_module.cpp)
 QOS_CALL bool register_exports();
 
 } // namespace qos::heap

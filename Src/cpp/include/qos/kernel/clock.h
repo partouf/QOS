@@ -1,6 +1,6 @@
 #pragma once
 
-// Time (QKernel, Src/cpp/kernel/clock.cpp): two clocks in nanoseconds.
+// Time (QKernel, Src/cpp/kernel/time/clock.cpp): two clocks in nanoseconds.
 //
 //   monotonic(): since init(), never jumps; for intervals and (later)
 //                timers and deadlines

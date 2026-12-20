@@ -1,6 +1,6 @@
 #pragma once
 
-// The local APIC and the I/O APIC (QKernel, Src/cpp/kernel/apic.cpp); the
+// The local APIC and the I/O APIC (QKernel, Src/cpp/kernel/interrupts/apic.cpp); the
 // plan is Docs/APIC.md. init() finds both, maps their registers and reads
 // what they are; enable() switches the local APIC on with its spurious and
 // error vectors (milestone 3); self_test() takes one interrupt through it.

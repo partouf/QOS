@@ -2,7 +2,7 @@
 
 // The kernel's registry of exported symbols, how user programs call them,
 // and the trampolines they call through. The module side is in
-// qos/abi/module_api.h. Implemented (Src/cpp/kernel/symbols.cpp): the
+// qos/abi/module_api.h. Implemented (Src/cpp/kernel/loading/symbols.cpp): the
 // registry (register_module, lookup, find), the trampoline page, calls
 // through INT 0x81 with argument checks, and the LOOKUP system call
 // (syscall.cpp). Programs import exports like functions of a shared

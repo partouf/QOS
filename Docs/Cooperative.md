@@ -108,7 +108,7 @@ Each ends in something visible and leaves the system working.
    task, `yield`, the run queue; `usermode::run`/`EXIT` per task. Test: two
    programs that print and call `YIELD` in turns on one shared core
    (`SMP=2`).
-   *Done:* `qos::tasks` (`Src/cpp/kernel/tasks.cpp`, `qos/kernel/tasks.h`).
+   *Done:* `qos::tasks` (`Src/cpp/kernel/processors/tasks.cpp`, `qos/kernel/tasks.h`).
    `cpu::share` hands the AP `tasks::serve_shared`, its scheduler, for
    good (the core is never claimed again); `programs::run` puts a program
    with `ALLOWED` or `ONLY` on the shared core with the fewest tasks

@@ -8,9 +8,9 @@ visible at boot, and leaves the system working if we stop there.
 
 Status: milestones 1-3 done (2026-12-06), programs on the APs may grow their
 heap: the APs start and reach `ap_main`, "CPUs: 0x04 of 0x04 started"
-(`qos::smp`, `Src/cpp/kernel/smp.cpp`, the trampoline
+(`qos::smp`, `Src/cpp/kernel/processors/smp.cpp`, the trampoline
 `Src/Root/ap_start.asm`); every core finds its own entry in the table
-`qos::cpu` (`Src/cpp/kernel/cpu.cpp`), one boot line per core. `./run.sh`
+`qos::cpu` (`Src/cpp/kernel/processors/cpu.cpp`), one boot line per core. `./run.sh`
 starts QEMU with 6 processors by default (`SMP=1 ./run.sh` for one).
 
 ## Where QOS stood before this plan
@@ -108,7 +108,7 @@ scheduling per core.
       that ends the whole QEMU: the progress byte only helps for one that
       hangs.
 2. **Knowing which core** (milestone 2)
-    - `qos::cpu` (`Src/cpp/kernel/cpu.cpp`, `qos/kernel/cpu.h`): a
+    - `qos::cpu` (`Src/cpp/kernel/processors/cpu.cpp`, `qos/kernel/cpu.h`): a
       `Cpu` per processor (number, APIC ID, started, stack,
       later more), number 0 = the BSP.
     - `cpu::current()`: the entry of the core that calls it, found through
@@ -154,7 +154,7 @@ scheduling per core.
       takes it). Tested with a shared counter on 4 cores (temporary): exact
       with the lock, about three quarters of the increments lost without. The
       screen lock `qos::screen::Line` (`qos/kernel/screen.h`,
-      `Src/cpp/kernel/screen.cpp`): held for a whole line, re-entrant on the
+      `Src/cpp/kernel/devices/screen.cpp`): held for a whole line, re-entrant on the
       processor that holds it (owner = its number, plus a depth), interrupts
       off while held; used by `print_status`, `cpu::print_table`, the "didn't
       start" line. `screen::take_for_halt_line`/`release_after_halt_line` for
@@ -342,7 +342,7 @@ flowchart LR
 
 ### start_processor in detail
 
-`start_processor(apic_id)` (`Src/cpp/kernel/smp.cpp`) wakes one AP.
+`start_processor(apic_id)` (`Src/cpp/kernel/processors/smp.cpp`) wakes one AP.
 The caller (`start_application_processors`) has already copied the
 trampoline to `0x8000` and put the GDTR and CR3 into the block; it prints
 the "didn't start" line when this returns false.

@@ -53,7 +53,7 @@ protocol (UAS), exFAT.
 
 ## How the keyboard worked before the module `usb`
 
-QKernel's `qos::keyboard` (`Src/cpp/kernel/keyboard.cpp`, `Docs/Kernel.md`)
+QKernel's `qos::keyboard` (`Src/cpp/kernel/devices/keyboard.cpp`, `Docs/Kernel.md`)
 reads PS/2 set 1 codes from port `0x60` on IRQ 1. On the E-350 the keyboard is
 a USB keyboard, and that worked only because the BIOS emulates an 8042: its
 USB driver runs in SMM, owns the controllers and traps ports `0x60`/`0x64`

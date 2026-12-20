@@ -1,6 +1,6 @@
 #pragma once
 
-// Where a processor sits in the machine (QKernel, Src/cpp/kernel/topology.cpp;
+// Where a processor sits in the machine (QKernel, Src/cpp/kernel/processors/topology.cpp;
 // Docs/Threads.md, choice 8): which processors are SMT siblings of one core
 // (Hyper-Threading), which share an L2 or an L3 cache, which package they
 // are on, and on hybrid processors whether a core is a P- or an E-core.

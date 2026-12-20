@@ -1,7 +1,7 @@
 #pragma once
 
 // COM1 shared by several processors and by the module serial (QKernel,
-// Src/cpp/kernel/serial_port.cpp; Docs/SMP.md, milestone 3). One lock,
+// Src/cpp/kernel/devices/serial_port.cpp; Docs/SMP.md, milestone 3). One lock,
 // lock(), for everything sent to the port: QKernel's copy of the screen
 // output and mods/serial, which gets it through
 // module_api::Environment::serial_port_lock.

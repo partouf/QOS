@@ -1,6 +1,6 @@
 #pragma once
 
-// The two 8259 PICs (QKernel, Src/cpp/kernel/pic.cpp). QOS takes hardware
+// The two 8259 PICs (QKernel, Src/cpp/kernel/interrupts/pic.cpp). QOS takes hardware
 // interrupts through the APIC (Docs/APIC.md), so the 8259 is only moved out
 // of the way: init() remaps it so IRQ 0-7 land on vectors 0x20-0x27 and
 // IRQ 8-15 on 0x28-0x2F (the BIOS mapping put IRQ 0-7 on 8-15, on top of

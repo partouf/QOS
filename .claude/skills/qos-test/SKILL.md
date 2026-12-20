@@ -35,6 +35,6 @@ description: Test a change to QOS (kernel, module, program, boot code) by buildi
 ## When it crashes
 
 - A white-on-red `EXCEPTION <vector> <name> ERR <code> AT <cs>:<eip>` line: look the address up in `Output/<part>.lst` (`qkernel`, `corestg2`, a program or module name; modules are relocated: subtract the base address the boot printed, "fs at 0xE0812000"). `AT 001B:...` is ring 3. A page fault also prints CR2; error code bits: 0 = protection, 1 = write, 2 = user, 4 = instruction fetch.
-- `UNEXPECTED IRQ, vector 0x..`: an interrupt without a handler (`Src/cpp/kernel/irq.cpp`).
+- `UNEXPECTED IRQ, vector 0x..`: an interrupt without a handler (`Src/cpp/kernel/interrupts/irq.cpp`).
 - A triple fault (QEMU stops): run with `--gdb` and in gdb `set architecture i386`, `target remote :1234`, `symbol-file Output/qkernel.elf`, `hbreak kernel_main`, `c`. Under TCG (no KVM, QEMU by hand) `-d int -D qemu.log` logs every exception (`check_exception`); TCG doesn't check segment limits, so test GDT changes under KVM.
 - More: `Docs/Running.md`.

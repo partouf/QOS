@@ -8,7 +8,7 @@
 //
 // Where they are carried out: on the boot processor, which does the
 // kernel's work (the call is handed over from the program's processor,
-// which rests until the answer comes: Src/cpp/kernel/forwarded_calls.cpp),
+// which rests until the answer comes: Src/cpp/kernel/syscalls/forwarded_calls.cpp),
 // except the calls that act on the caller's own core or only read: EXIT,
 // YIELD and EVENT_WAIT (they wait or end the program there), PROGRAM and
 // CLOCK (they only read), LINUX_ENTRY (it only keeps the address), SET_THREAD_BASE (that core's GDT), PROTECT_PAGES and

@@ -1,6 +1,6 @@
 #pragma once
 
-// The interface of QKernel's module programs (Src/cpp/kernel/programs_module.cpp,
+// The interface of QKernel's module programs (Src/cpp/kernel/modules/programs_module.cpp,
 // kernel side qos/kernel/programs.h): what modules need to know about the
 // programs they serve. Plain C++: it needs nothing from QOS. For modules
 // only; QKernel registers it before it loads any module, and a module links

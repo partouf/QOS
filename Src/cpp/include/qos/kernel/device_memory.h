@@ -2,7 +2,7 @@
 
 // Devices' memory (registers in the physical address space, such as a PCI
 // device's BARs) mapped into the kernel area for modules: QKernel's side
-// of memory::map_device (qos/modules/memory.h), Src/cpp/kernel/device_memory.cpp.
+// of memory::map_device (qos/modules/memory.h), Src/cpp/kernel/memory/device_memory.cpp.
 //
 // Mappings go one after another into DEVICE_AREA_START..DEVICE_AREA_END
 // (qos/kernel/paging.h, 32MB), uncached, writable, not executable, and stay

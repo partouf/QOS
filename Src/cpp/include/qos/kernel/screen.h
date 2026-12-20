@@ -1,6 +1,6 @@
 #pragma once
 
-// The screen shared by several processors (QKernel, Src/cpp/kernel/screen.cpp;
+// The screen shared by several processors (QKernel, Src/cpp/kernel/devices/screen.cpp;
 // Docs/SMP.md, milestone 3). vga_print and the others (qos/vga.h, shared
 // with stage 2) have no lock of their own: code that prints while other
 // processors may print too holds a Line for the whole line, so no other

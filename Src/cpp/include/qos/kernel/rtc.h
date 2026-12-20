@@ -1,6 +1,6 @@
 #pragma once
 
-// The real-time clock (QKernel, Src/cpp/kernel/rtc.cpp): the battery-backed
+// The real-time clock (QKernel, Src/cpp/kernel/time/rtc.cpp): the battery-backed
 // clock in the CMOS (ports 0x70/0x71). Read once at boot by qos::clock,
 // written when the time is set (clock::set_utc); it counts whole
 // seconds and is taken to be UTC (as Linux does; QEMU's default -rtc

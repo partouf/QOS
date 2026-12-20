@@ -1,6 +1,6 @@
 #pragma once
 
-// The 8254 programmable interval timer (QKernel, Src/cpp/kernel/pit.cpp),
+// The 8254 programmable interval timer (QKernel, Src/cpp/kernel/time/pit.cpp),
 // only as a stopwatch of known speed: channel 2 (the speaker's, with its
 // gate and output on port 0x61, so it can be started and read without an
 // interrupt) counts down once at FREQUENCY. The LAPIC timer's speed isn't

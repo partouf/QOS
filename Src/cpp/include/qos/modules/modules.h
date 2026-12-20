@@ -1,6 +1,6 @@
 #pragma once
 
-// The interface of QKernel's module modules (Src/cpp/kernel/modules_module.cpp,
+// The interface of QKernel's module modules (Src/cpp/kernel/modules/modules_module.cpp,
 // kernel side qos/kernel/modules.h): the registered modules and their
 // exports, for listing (bin/lsmod). Plain C++: it needs nothing from QOS.
 // Open to programs (link against Output/libmodules.so) and modules.

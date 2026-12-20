@@ -1,5 +1,5 @@
 #pragma once
-// The interface of QKernel's module cpus (Src/cpp/kernel/cpus_module.cpp,
+// The interface of QKernel's module cpus (Src/cpp/kernel/modules/cpus_module.cpp,
 // kernel side qos/kernel/cpu.h): the processors, for modules that must set
 // up every one of them (the module perf: each core has its own counters and
 // its own CR4), and which processors are shared by programs

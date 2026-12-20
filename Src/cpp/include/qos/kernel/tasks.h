@@ -1,6 +1,6 @@
 #pragma once
 // Tasks: several programs on one shared core, switched cooperatively
-// (QKernel, Src/cpp/kernel/tasks.cpp; Docs/Cooperative.md). A shared core
+// (QKernel, Src/cpp/kernel/processors/tasks.cpp; Docs/Cooperative.md). A shared core
 // (cpu::share) runs serve_shared() for good: it picks the next task round
 // robin and switches to it; a task runs until it yields (the system call
 // YIELD) or its program ends. A core that isn't shared never comes here.
@@ -21,7 +21,7 @@
 namespace qos::tasks {
 
 namespace detail {
-struct Task;	// a task of a shared core (Src/cpp/kernel/tasks.cpp)
+struct Task;	// a task of a shared core (Src/cpp/kernel/processors/tasks.cpp)
 }
 
 // Memory for the tasks of a core about to be shared (cpu::share); false if

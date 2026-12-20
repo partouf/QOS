@@ -1,6 +1,6 @@
 #pragma once
 
-// ACPI, as far as QKernel needs it (Src/cpp/kernel/acpi.cpp): the MADT
+// ACPI, as far as QKernel needs it (Src/cpp/kernel/devices/acpi.cpp): the MADT
 // ("APIC" table), which says where the local APIC and the I/O APICs are,
 // which processors there are and how ISA IRQs map to the I/O APIC's inputs
 // (GSIs). See Docs/APIC.md.

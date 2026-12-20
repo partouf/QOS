@@ -72,7 +72,7 @@ on every HPET read: usable, but it says nothing about real hardware.
 
 | Part | Does |
 |---|---|
-| HPET access (`Src/cpp/kernel/hpet.cpp`) | find it (the ACPI table `HPET`), map its registers, start its main counter if stopped (the E-350's BIOS leaves it stopped), read the counter (32 bits there: it wraps every 300 s) |
+| HPET access (`Src/cpp/kernel/time/hpet.cpp`) | find it (the ACPI table `HPET`), map its registers, start its main counter if stopped (the E-350's BIOS leaves it stopped), read the counter (32 bits there: it wraps every 300 s) |
 | harvest (`jitter.cpp`) | 4096 samples, each the TSC cycles across 64 HPET ticks, in parts of 256 with interrupts off; the health checks (below); a check that the HPET still counts; the samples wiped after |
 | conditioning (`jitter.cpp`) | BLAKE2b (Monocypher's `crypto_blake2b`) of the samples into 32 bytes |
 | generator (`randomness.cpp`) | ChaCha20 (Monocypher's `crypto_chacha20_ietf`), one key under one lock, nonce 0; a request in parts of 4KB, each first replacing the key with its keystream's first 32 bytes (fast key erasure: backtracking resistance) and giving the following blocks |

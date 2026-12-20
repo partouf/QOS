@@ -1,6 +1,6 @@
 #pragma once
 
-// Shared libraries for programs (QKernel, Src/cpp/kernel/linker.cpp): the
+// Shared libraries for programs (QKernel, Src/cpp/kernel/loading/linker.cpp): the
 // dynamic linking of a program that program::load() has mapped. QKernel
 // loads, maps and relocates; it never runs any of it (no .init code, no
 // ifunc resolvers): the program's _start runs the libraries' init arrays

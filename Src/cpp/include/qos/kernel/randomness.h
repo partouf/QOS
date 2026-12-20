@@ -1,5 +1,5 @@
 #pragma once
-// QKernel's side of the module randomness (Src/cpp/kernel/randomness.cpp;
+// QKernel's side of the module randomness (Src/cpp/kernel/randomness/randomness.cpp;
 // interface qos/modules/randomness.h, Docs/Random.md): the generator,
 // ChaCha20 with fast key erasure (each request replaces the key by fresh
 // keystream first), seeded by BLAKE2b over the jitter harvest

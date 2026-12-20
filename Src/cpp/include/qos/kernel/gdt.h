@@ -1,6 +1,6 @@
 #pragma once
 
-// QKernel's own GDT and TSS (Src/cpp/kernel/gdt.cpp), one of each per
+// QKernel's own GDT and TSS (Src/cpp/kernel/processors/gdt.cpp), one of each per
 // processor (in its cpu::Cpu): each needs its own ESP0, and a TSS in use is
 // marked busy. The selectors are the same on all of them.
 //

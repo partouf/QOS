@@ -1,7 +1,7 @@
 #pragma once
 
 // Which processor (core) runs this code: a table of the cores QKernel
-// started (QKernel, Src/cpp/kernel/cpu.cpp; Docs/SMP.md, milestone 2).
+// started (QKernel, Src/cpp/kernel/processors/cpu.cpp; Docs/SMP.md, milestone 2).
 // Entry 0 is the boot processor (BSP); qos::smp adds one entry per
 // application processor (AP) before waking it, and the AP marks itself
 // running once it has found that the entry is its own (its APIC ID).
@@ -29,7 +29,7 @@ namespace qos::program {
 struct Program;		// qos/kernel/program.h
 }
 namespace qos::tasks {
-struct SharedCore;	// Src/cpp/kernel/tasks.cpp
+struct SharedCore;	// Src/cpp/kernel/processors/tasks.cpp
 }
 namespace qos::threads {
 struct Thread;		// qos/kernel/threads.h

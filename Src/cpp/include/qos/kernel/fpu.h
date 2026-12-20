@@ -1,7 +1,7 @@
 #pragma once
 
 // The floating point registers of programs: the x87's and, if the processor
-// has it, SSE's (QKernel, Src/cpp/kernel/fpu.cpp). QKernel and the modules
+// has it, SSE's (QKernel, Src/cpp/kernel/processors/fpu.cpp). QKernel and the modules
 // use neither (the build checks both), so system calls, module calls
 // and interrupts leave them alone: only qos::tasks, switching between tasks
 // on a shared core, saves and restores them, and usermode::run starts each

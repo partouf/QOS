@@ -149,16 +149,16 @@ unless overridden.
 Each milestone in order; each is tested before the next starts.
 
 1. **Find and describe** (milestone 1)
-    - `Src/cpp/kernel/acpi.cpp`, `qos/kernel/acpi.h`: find the RSDP (EBDA
+    - `Src/cpp/kernel/devices/acpi.cpp`, `qos/kernel/acpi.h`: find the RSDP (EBDA
       first 1KB, then `0xE0000`-`0xFFFFF`, 16-byte steps, checksum), walk the
       RSDT, find the MADT by signature and check its checksum; fill a fixed
       `acpi::Madt` (LAPIC address, `PCAT_COMPAT`, up to 256 processors, up to
       4 I/O APICs, up to 16 overrides).
     - `qos/cpuid.h`: `rdmsr` / `wrmsr` helpers, `MSR_APIC_BASE`, the APIC bits.
-    - `Src/cpp/kernel/apic.cpp`, `qos/kernel/apic.h`: map both pages, read the LAPIC
+    - `Src/cpp/kernel/interrupts/apic.cpp`, `qos/kernel/apic.h`: map both pages, read the LAPIC
       version and the I/O APIC's input count; print the boot line.
 2. **8259 out of the way** (milestone 2)
-    - `Src/cpp/kernel/pic.cpp`, `qos/kernel/pic.h`: remap to 0x20-0x2F and
+    - `Src/cpp/kernel/interrupts/pic.cpp`, `qos/kernel/pic.h`: remap to 0x20-0x2F and
       mask all.
     - IDT stubs for 0x20-0x2F: a spurious IRQ 7 / 15 is ignored, anything else
       prints the exception-style line (it should never come).

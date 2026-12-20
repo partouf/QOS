@@ -1,6 +1,6 @@
 #pragma once
 
-// QKernel's module modules, kernel side (Src/cpp/kernel/modules_module.cpp,
+// QKernel's module modules, kernel side (Src/cpp/kernel/modules/modules_module.cpp,
 // interface qos/modules/modules.h)
 
 #include "qos/qos.h"

@@ -1,7 +1,7 @@
 #pragma once
 
 // Devices' interrupts for modules (QKernel's module interrupts,
-// qos/modules/interrupts.h; Src/cpp/kernel/device_interrupts.cpp): the
+// qos/modules/interrupts.h; Src/cpp/kernel/interrupts/device_interrupts.cpp): the
 // vectors FIRST_VECTOR .. FIRST_VECTOR + COUNT - 1, each given to one
 // handler, a module's function. A device sends its interrupt as a message
 // (MSI: an address and a value it writes, which the local APIC takes as

@@ -5,7 +5,7 @@
 ; System call entry (INT 0x80) and module call entry (INT 0x81),
 ; QKernel only
 ;
-; qos::syscall::init (Src/cpp/kernel/syscall.cpp) points IDT vector 0x80
+; qos::syscall::init (Src/cpp/kernel/syscalls/syscall.cpp) points IDT vector 0x80
 ; here, with DPL 3 so ring 3 may use INT 0x80. The CPU arrives with
 ; interrupts disabled (interrupt gate); from ring 3 it has already
 ; switched to the kernel stack from the TSS.
@@ -15,7 +15,7 @@
 ;   QOS_C_CALL void module_call_handler(qos::syscall::Frame *frame)
 ; and return with IRET. The handler's changes to the frame (EAX: the
 ; return value) end up in the caller's registers. qos::symbols::init
-; (Src/cpp/kernel/symbols.cpp) installs vector 0x81.
+; (Src/cpp/kernel/loading/symbols.cpp) installs vector 0x81.
 ;
 ; Assembled as 64-bit code (long mode, Docs/LongMode.md) PUSHAD, PUSH DS/ES
 ; and IRETD don't exist: the stub saves RAX..R15 itself, leaves DS and ES

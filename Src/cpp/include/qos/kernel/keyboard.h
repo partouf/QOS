@@ -1,6 +1,6 @@
 #pragma once
 
-// The PS/2 keyboard (QKernel, Src/cpp/kernel/keyboard.cpp), through the
+// The PS/2 keyboard (QKernel, Src/cpp/kernel/devices/keyboard.cpp), through the
 // 8042 controller as the BIOS left it (scan code set 1, translated): IRQ 1
 // through the I/O APIC (Docs/APIC.md, milestone 5). Every key is published
 // on the event topic keyboard::TOPIC (qos/modules/keyboard.h): KEY_DOWN,

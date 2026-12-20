@@ -1,6 +1,6 @@
 #pragma once
 
-// The interface of QKernel's module uptime (Src/cpp/kernel/uptime_module.cpp,
+// The interface of QKernel's module uptime (Src/cpp/kernel/modules/uptime_module.cpp,
 // kernel side qos/kernel/clock.h): the monotonic clock for modules
 // (timeouts; programs have the system call CLOCK). Plain C++: it needs
 // nothing from QOS. Modules only. (Not "clock": that is the C library's
