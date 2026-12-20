@@ -66,6 +66,9 @@ std::int32_t change_mode_at(std::uint32_t directory, const char *path, std::uint
 std::int32_t touch_at(std::uint32_t directory, const char *path);	// utimensat: QOS keeps no times; path nullptr: directory's file itself
 std::int32_t truncate(const char *path, std::uint64_t size);
 std::int32_t truncate(std::uint32_t descriptor, std::uint64_t size);
+// fallocate: mode 0 only (the file at least offset + length long; QOS's
+// files have no holes to fill)
+std::int32_t allocate(std::uint32_t descriptor, std::uint32_t mode, std::int64_t offset, std::int64_t length);
 std::int32_t control(std::uint32_t descriptor, std::uint32_t command, std::uint32_t argument);	// fcntl64
 std::int32_t make_pipe(std::int32_t *ends, std::uint32_t flags);
 // memfd_create: memory shared with the programs it is passed to (libposix's)

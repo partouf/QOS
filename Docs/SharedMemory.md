@@ -106,7 +106,8 @@ made with it in view; it doesn't replace that decision.
 - libposix (`Src/user/compat/posix/shared_memory.{h,cpp}`): `memfd_create`
   is a descriptor kind holding a token. The descriptor keeps the block
   mapped where only it uses it (its home), so `read`, `write`, `pread`,
-  `pwrite`, `lseek`, `fstat` and `ftruncate` work without a map of the
+  `pwrite`, `lseek`, `fstat` and `ftruncate` (and `bin/linux`'s
+  `fallocate`, mode 0 only, which grows it) work without a map of the
   program's; growing maps the block whole at a new home with the new size
   (the old home's following pages may be someone else's), so maps made
   before keep the old size. `mmap(MAP_SHARED)` maps the block once more

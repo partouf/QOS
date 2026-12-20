@@ -17,7 +17,8 @@ placement of several pictures; part 4 c is this route), `Graphics.md`,
   when it goes wrong.
 - **The transport is `netsockets`**: Wayland's byte stream over a TCP stream,
   the server waiting on all its clients and its listener with
-  `netsockets::wait`.
+  `netsockets::wait`. Replaced (2026-12-19) by `fs`'s local sockets, with
+  handles beside the bytes ("The transport" below).
 - **Buffers (`wl_shm`) go through the stream, or through a module in
   between**; a new kind of page or frame shared between programs only if
   neither works.
@@ -131,21 +132,44 @@ The daemon, `data/bin/wayland [SECONDS]` (`DATA_PROGRAMS`, for trying out;
   (with a keymap on the test disk; without, that none comes), and an
   unknown object answered with wl_display's error and the end: all pass, in
   32-bit and 64-bit.
-- Not yet: Linux clients (`AF_UNIX` and `SCM_RIGHTS` in `bin/linux`, in
-  other work), `wl_subcompositor`,
-  `wl_data_device_manager`, pings.
+- **A Linux client** (2026-12-20): libwayland-client finds the server with
+  `XDG_RUNTIME_DIR=/run` and `WAYLAND_DISPLAY=wayland-0` (`bin/linux`'s
+  `AF_UNIX` and `SCM_RIGHTS` on `fs`'s local sockets, `PosixSockets.md`).
+  `data/test/linux_wayland` (`Src/user/linux/tests/wayland.c`, the build
+  machine's libwayland-client, dynamic; `tools/make_test_disk.sh` builds it
+  for the 64-bit test disk when libwayland-dev and wayland-scanner are there,
+  and puts its loader and libraries into `linux/`): a window, a picture from
+  a memfd pool, the keymap mapped from its descriptor. `waytest` runs it
+  after its own checks, then ends the server. All pass in 64-bit (rerun
+  2026-12-20).
+- **`weston-simple-shm`** (2026-12-20, 64-bit, QEMU): Weston 14.0.1's
+  `clients/simple-shm.c` alone, built against the build machine's
+  libwayland-client with a Linux build's configuration
+  (`Output/ports/weston/build.sh`, not in the tree), runs through
+  `bin/linux` and draws its window over the whole screen, animated. It
+  needed `fallocate` in `bin/linux` (Weston's `os_create_anonymous_file`
+  calls `posix_fallocate` on its memfd). Started through `probed`
+  (`Output/ports/weston/drive.sh`): the shell can't start it, it has no way
+  to set `XDG_RUNTIME_DIR` and `WAYLAND_DISPLAY` and runs one program at a
+  time, so the server (on another terminal) and a client can't run from it
+  together.
+- Not yet: `foot`, `sbin` and `startup`, a way for the shell to start
+  clients (the variables, the server running beside it), pings (`xdg_wm_base.ping`), `wl_subcompositor`,
+  `wl_data_device_manager`, `zxdg_decoration_manager_v1`, popups (dismissed
+  at once), scale and transforms other than 1 and normal, a pointer; not
+  tried on the E-350.
 
 ## What Wayland asks for, and what QOS has
 
 | Wayland needs | Linux gives it with | QOS |
 |---|---|---|
-| a two-way byte stream per client, found by name | a UNIX socket at `$XDG_RUNTIME_DIR/wayland-0` | `netsockets` TCP streams, **but no loopback**: two programs on one machine can't reach each other over 127.0.0.1 or the card's own address (below) |
+| a two-way byte stream per client, found by name | a UNIX socket at `$XDG_RUNTIME_DIR/wayland-0` | `fs`'s local sockets, `/run/wayland-0`; `AF_UNIX` in libposix and `bin/linux` (since 2026-12-19; `netsockets` has no loopback, below) |
 | passing a pool, a keymap along with a message | `SCM_RIGHTS` (file descriptors) | `fs::Passed` beside the bytes of a local socket (since 2026-12-19) |
 | memory the client draws in and the server reads (`wl_shm_pool`) | `memfd` + `mmap(MAP_SHARED)` in both | blocks of shared memory with tokens (`SharedMemory.md`, since 2026-12-19); `bin/linux`'s `memfd_create` and `MAP_SHARED` of it |
 | the screen | DRM/KMS | the module `display`: one full-screen picture per program, copied in (`display::write`, at most 256KB per call), shown while that program's terminal is on the screen |
 | keys | evdev / libinput, an XKB keymap | the keyboard topic (`qos/modules/keyboard.h`): HID usages, modifiers, repeats |
-| one loop waiting on everything | `epoll` | `netsockets::wait` for the sockets; keys on an event mailbox |
-| clients | libwayland-client | Linux programs through `bin/linux`; native ones on our own client side |
+| one loop waiting on everything | `epoll` | `fs::wait_sockets` for the sockets; keys on an event mailbox |
+| clients | libwayland-client | Linux programs through `bin/linux` (libwayland-client works, `linux_wayland`); native ones on our own client side (`waytest`'s) |
 
 ## Open choices
 
@@ -153,7 +177,8 @@ Status (2026-12-19): 1 was answered by `fs`'s local sockets instead. 3 and
 4 by shared memory with tokens passed beside the bytes (`SharedMemory.md`,
 whose narrowed points the user confirmed; the server is built on them,
 above), not by the options listed here, which stay as they were weighed. 2
-is open (`AF_UNIX` in `bin/linux` is being built in other work).
+by neither option: `AF_UNIX` in `bin/linux` on `fs`'s local sockets, so
+libwayland-client connects to the path as on Linux (2026-12-20).
 
 ### 1. Loopback
 
@@ -327,6 +352,12 @@ From the card to the program (`qos/modules/channels.h`, `qos/modules/display.h`,
   after each wait, with a short timeout while keys can come.
 
 ## Steps
+
+Status (2026-12-20): 1 not needed (local sockets instead); 2, 3 and 4 done
+(no pings yet, not started by `startup`); 5 done up to its milestone
+(libwayland-client works; `weston-simple-shm` runs); 6 done in the server
+(seat, keyboard, keymap; no focus key; `foot` not tried); 7 and 8 not
+started.
 
 1. Loopback (1), in other work; tested there with a TCP stream between two
    programs (BusyBox `nc`: today 127.0.0.1 is refused, 10.0.2.15 has no

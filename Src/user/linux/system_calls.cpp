@@ -228,6 +228,7 @@ enum Number : std::uint32_t {
 	PPOLL = 271,
 	SET_ROBUST_LIST = 273,
 	UTIMENSAT = 280,
+	FALLOCATE = 285,
 	DUP3 = 292,
 	PIPE2 = 293,
 	PRLIMIT64 = 302,
@@ -364,6 +365,7 @@ enum Number : std::uint32_t {
 	FACCESSAT = 307,
 	SET_ROBUST_LIST = 311,
 	UTIMENSAT = 320,
+	FALLOCATE = 324,
 	DUP3 = 330,
 	PIPE2 = 331,
 	RENAMEAT2 = 353,
@@ -530,12 +532,15 @@ bool rests(const std::uint32_t number)
 	case calls::TRUNCATE: return files::truncate(to<const char>(a), std::uint64_t{b});
 	case calls::FTRUNCATE: return files::truncate(a, std::uint64_t{b});
 #if defined(__x86_64__)
+	case calls::FALLOCATE: return files::allocate(a, b, static_cast<std::int64_t>(c), static_cast<std::int64_t>(d));
 	case calls::CHOWN:
 	case calls::LCHOWN:
 	case calls::FCHOWN: return calls::change_owner(b, c);
 #else
 	case calls::TRUNCATE64: return files::truncate(to<const char>(a), std::uint64_t{c} << 32 | b);
 	case calls::FTRUNCATE64: return files::truncate(a, std::uint64_t{c} << 32 | b);
+	case calls::FALLOCATE:
+		return files::allocate(a, b, static_cast<std::int64_t>(std::uint64_t{d} << 32 | c), static_cast<std::int64_t>(std::uint64_t{f} << 32 | e));
 	case calls::CHOWN32:
 	case calls::LCHOWN32:
 	case calls::FCHOWN32: return calls::change_owner(b, c);

@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
+#include <limits>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -482,6 +483,22 @@ std::int32_t truncate(const char *path, const std::uint64_t size)
 std::int32_t truncate(const std::uint32_t descriptor, const std::uint64_t size)
 {
 	return translation::result_of(ftruncate(static_cast<int>(descriptor), static_cast<off_t>(size)));
+}
+
+std::int32_t allocate(const std::uint32_t descriptor, const std::uint32_t mode, const std::int64_t offset, const std::int64_t length)
+{
+	if (mode != 0) {
+		return -EOPNOTSUPP;
+	}
+	if (offset < 0 || length <= 0 || length > std::numeric_limits<std::int64_t>::max() - offset) {
+		return -EINVAL;
+	}
+	struct stat status;
+	if (fstat(static_cast<int>(descriptor), &status) != 0) {
+		return translation::result_of(-1);
+	}
+	const auto end = offset + length;
+	return end <= status.st_size ? 0 : truncate(descriptor, static_cast<std::uint64_t>(end));
 }
 
 std::int32_t control(const std::uint32_t descriptor, const std::uint32_t command, const std::uint32_t argument)
