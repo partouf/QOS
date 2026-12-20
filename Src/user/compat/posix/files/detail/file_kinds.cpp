@@ -136,8 +136,13 @@ ssize_t file_write(const descriptors::OpenFile number, const std::span<const cha
 	return written;
 }
 
-int file_close(descriptors::OpenFile)
+int file_close(const descriptors::OpenFile number)
 {
+	auto &file = file_of(number);
+	if (file.is_unlinked) {	// unlinked while open: now it goes
+		static_cast<void>(fs::remove(file.path_view()));
+		file.is_unlinked = false;
+	}
 	return 0;
 }
 

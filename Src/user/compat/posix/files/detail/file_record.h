@@ -33,8 +33,12 @@ struct File {
 	// before any constructor runs); given back when the record is used again
 	char *path;
 	std::size_t path_length;
+	// unlinked while open: path is a hidden name it was moved to, removed
+	// with the last close (move_open_away)
+	bool is_unlinked;
 
 	std::string_view path_view() const;
+	void set_path(std::string_view name);	// without memory it keeps the old one
 };
 
 extern PerFile<File> files;	// by open file
@@ -42,6 +46,12 @@ extern PerFile<File> files;	// by open file
 File &file_of(const descriptors::OpenFile file);
 qos::runtime::stream::Stream &stream_of(const descriptors::OpenFile file);
 std::string fs_path(const char *path);
+
+// unlink of a file that is still open: as on Unix, it lives on, nameless,
+// until its last close. Moved to a hidden name in its directory (".u" and a
+// number: short enough for every volume), every open file of it following;
+// whether one was open (else unlink removes it)
+bool move_open_away(std::string_view name);
 // stat's fields for the entry at path (as fs takes it): its times from
 // fs::modified, the same for st_mtime, st_atime and st_ctime (fs keeps one)
 int fill_status(const fs::Entry &entry, std::string_view path, struct stat *status);

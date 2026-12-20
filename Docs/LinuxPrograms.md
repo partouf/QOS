@@ -362,6 +362,13 @@ wait (`EINTR`), `epoll`, `ioctl`'s `FIONBIO`/`FIONREAD`.
   answers `EAGAIN` when nothing was typed (Claude Code drains it on exit).
 - **`/dev/fd/N`, `/proc/self/fd/N`, `/dev/stdin|stdout|stderr`:** open
   (a copy of the descriptor), `stat`, `access`, `readlink` (bash's `<(...)`).
+- **Inode numbers** of what has no path (pipes, sockets, eventfds) come from
+  its open file, shared by its copies: before, they came from the
+  descriptor's number, and bash's two `<(...)` pipes (each made at 3, then
+  moved) had the same one, so `diff` took them for one file.
+- **A file unlinked while open** lives on until its last close (libposix:
+  moved to a hidden `.u` name in its directory, removed by the last
+  `close`), as the temporary files of `diff`, `sort` and `tmpfile()` need.
 - **Calls added:** `sched_yield`, `sched_getscheduler`/`getparam`/
   `setscheduler`/`setparam`, `sched_get_priority_min`/`max` (ordinary
   scheduling only); `setsid`, `getsid`, `getpgid` (each program its own

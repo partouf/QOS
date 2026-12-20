@@ -169,7 +169,7 @@ int unlink(const char *path)
 		return qos::posix::descriptors::failed(EFAULT);
 	}
 	const auto name = detail::fs_path(path);
-	if (fs::remove(name)) {
+	if (detail::move_open_away(name) || fs::remove(name)) {
 		return 0;
 	}
 	return qos::posix::descriptors::failed(fs::exists(name) ? EACCES : ENOENT);	// there, but not the caller's to remove

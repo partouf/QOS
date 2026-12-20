@@ -142,10 +142,19 @@ void mark(const int descriptor, const bool closes_on_exec)
 	}
 }
 
+// What has no path (a pipe, a socket, an eventfd): one for its open file,
+// which every copy of the descriptor shares and no other open file has
+// (above the paths' numbers: those stay below 2^31)
 std::uint64_t inode_of(const int descriptor)
 {
 	const auto found = std::ranges::find(opened, descriptor, &Opened::descriptor);
-	return found != opened.end() ? found->inode : static_cast<std::uint64_t>(descriptor) + 1;
+	if (found != opened.end()) {
+		return found->inode;
+	}
+	const auto file = qos::posix::descriptors::open_file_of(descriptor);
+	constexpr std::uint64_t WITHOUT_PATH = std::uint64_t{1} << 31;
+	return file != qos::posix::descriptors::OpenFile::NONE ? WITHOUT_PATH + qos::posix::descriptors::index_of(file)
+		: static_cast<std::uint64_t>(descriptor) + 1;
 }
 
 // To the end, if the file is one that stays there (prepare_for_copy)

@@ -36,6 +36,50 @@ namespace descriptors = qos::posix::descriptors;
 
 constinit PerFile<File> files;
 
+void File::set_path(const std::string_view name)
+{
+	auto *const copy = static_cast<char *>(malloc(name.empty() ? 1 : name.size()));
+	if (copy == nullptr) {
+		return;
+	}
+	memcpy(copy, name.data(), name.size());
+	free(path);
+	path = copy;
+	path_length = name.size();
+}
+
+bool move_open_away(const std::string_view name)
+{
+	static std::uint32_t moved = 0;
+	const int files_count = descriptors::limit() + descriptors::STANDARD_COUNT;
+	std::string hidden;
+	for (int number = descriptors::STANDARD_COUNT; number < files_count; ++number) {
+		const auto file = static_cast<descriptors::OpenFile>(number);
+		if (!files.has(descriptors::index_of(file)) || descriptors::operations_of(file) != &FILE_OPERATIONS) {
+			continue;
+		}
+		auto &record = files[descriptors::index_of(file)];
+		if (record.path_view() != name) {
+			continue;
+		}
+		if (hidden.empty()) {
+			const auto slash = name.rfind('/');
+			const auto directory = slash == std::string_view::npos ? std::string_view{} : name.substr(0, slash + 1);
+			do {
+				char suffix[16];
+				snprintf(suffix, sizeof(suffix), ".u%x", ++moved);
+				hidden = std::string{directory} + suffix;
+			} while (fs::exists(hidden));
+			if (!fs::rename(name, hidden)) {
+				return false;	// unlink then tries to remove it
+			}
+		}
+		record.set_path(hidden);
+		record.is_unlinked = true;
+	}
+	return !hidden.empty();
+}
+
 std::string_view File::path_view() const
 {
 	return {path, path_length};
