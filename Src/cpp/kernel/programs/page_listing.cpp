@@ -75,7 +75,9 @@ void fill_areas(const program::Program &program, Area (&areas)[AREA_COUNT])
 		{qkernel_start, qkernel_end, "QKernel"sv},
 		{qkernel_end, paging::KERNEL_LOW_END, "low memory"sv},
 #endif
-		{paging::USER_START, program.heap_start, "program (image, MAP_PAGES)"sv},
+		// (a far program's heap is above 4GB: all of the low range is its own)
+		{paging::USER_START, program.heap_start < program::THREAD_STACKS_START ? program.heap_start : program::THREAD_STACKS_START,
+			"program (image, MAP_PAGES)"sv},
 		{program.heap_start, program.heap_end, "heap"sv},
 		{program.heap_end, program::THREAD_STACKS_START, "heap (room)"sv},
 		{program::THREAD_STACKS_START, program::THREAD_STACKS_END, "thread stacks"sv},

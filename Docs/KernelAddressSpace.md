@@ -249,6 +249,9 @@ Meltdown-like leaks.
 
 ## `bin/linux`'s own layout
 
+Chosen (2026-12-20): L1, far away, by its link address, as PIC, at
+`0x7F0000000000` ("bin/linux far away as built", below).
+
 Either kernel option leaves `bin/linux`'s image (`0x8000000`) and its heap
 (`0x10000000`..) in the Linux program's way. Options:
 
@@ -264,6 +267,34 @@ Either kernel option leaves `bin/linux`'s image (`0x8000000`) and its heap
   server) instead of a function call.
 - **L3, leave it:** Linux programs within `0x400000`..`0x8000000`, as now;
   Claude Code's build doesn't run.
+
+### `bin/linux` far away as built (2026-12-20)
+
+- **QKernel, a general rule:** a program whose image lies above 4GB (only
+  `bin/linux` is linked there) gets its heap right after its image (plus the
+  random shift), as big as the low heap area (`Program::heap_limit`); it may
+  map its own pages (`MAP_PAGES`) in all of the low range below the
+  threads' stacks and above 4GB outside its heap's area (`program.cpp`:
+  `is_far`, `is_room_for_pages`). The loader takes segments above 4GB
+  (`in_user_range`); the program linker keeps a program's table addresses
+  in words (`linker::detail::Object`).
+- **`bin/linux`:** linked at `0x7F0000000000` as position-independent code
+  with the program libraries built so (`build_pic_libraries`,
+  `tools/build_lib.sh`: picolibc in `Output/x86_64/picolibc-pic-build`,
+  `libposix_pic.a`, `libqosrt_pic.a`, `libpthread_pic.a`,
+  `linux-libraries.ld`); `-Wl,--no-relax` (ld would make GOT loads 32-bit
+  immediates). Its Linux program: `0x10000` to `0xC0000000`, and above 4GB
+  up to `0x7F0000000000` (`memory::PAGES_END`, `HIGH_END`).
+- **Found on the way:** a system call handed over to the boot processor
+  brought its result back in 32 bits (`forwarded_calls`): `GROW_HEAP`'s
+  address above 4GB was cut off. Now a word.
+- **Run:** the Linux tests, the dynamic musl program, the program at
+  `0x200000`, `threadtest`, `rlimtest` (QEMU). Claude Code's musl build
+  (375MB from `0x200000`) loads and runs its start (`--version`, QEMU with
+  AHCI, 2GB) and ends with "could not reserve address space for its
+  JavaScript heap" (1343MB, then less, to 64MB), after `close_range` (436)
+  and `mremap` (25), which `bin/linux` hasn't: the next step (anonymous
+  reservations above 4GB, `mremap`).
 
 ## Open questions
 

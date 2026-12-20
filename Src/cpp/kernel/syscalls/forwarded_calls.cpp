@@ -32,7 +32,7 @@ struct Slot {
 	SlotState state;	// only read and written atomically
 	std::uintptr_t number;
 	std::uintptr_t first, second, third;	// the arguments (syscall::argument)
-	std::uint32_t result;
+	std::uintptr_t result;	// a word: GROW_HEAP's address may lie above 4GB
 	Work work;		// nullptr: system call number; else work(argument) (call())
 	void *argument;
 	program::Program *caller;
@@ -105,7 +105,7 @@ void carry_out(Slot &slot)
 
 // The filled slot to the boot processor, as the running program; rest
 // until it is done; its result (the slot is free again)
-std::uint32_t hand_over(Slot &slot)
+std::uintptr_t hand_over(Slot &slot)
 {
 	slot.caller = program::caller();
 	slot.caller_apic_id = cpu::current()->apic_id;
@@ -153,7 +153,7 @@ QOS_CALL std::uint32_t call(const Work work, void *const argument)
 	auto &slot = detail::claim();
 	slot.work = work;
 	slot.argument = argument;
-	return detail::hand_over(slot);
+	return static_cast<std::uint32_t>(detail::hand_over(slot));	// work's result
 }
 
 QOS_CALL void serve_until(bool (*const is_done)(void *argument), void *const argument)

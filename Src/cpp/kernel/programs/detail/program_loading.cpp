@@ -25,7 +25,24 @@ namespace qos::program::detail {
 
 bool in_user_range(const std::uint64_t start, const std::uint64_t end)
 {
+#if defined(__x86_64__)
+	if (start >= paging::HIGH_USER_START) {	// a far program (program.cpp, is_far)
+		return end <= paging::HIGH_USER_END && start <= end;
+	}
+#endif
 	return start >= paging::USER_START && end <= paging::USER_END && start <= end;
+}
+
+std::uintptr_t image_end(const elf::ProgramHeader *const headers, const std::uint32_t count)
+{
+	std::uint64_t end = 0;
+	for (std::uint32_t i = 0; i < count; ++i) {
+		const std::uint64_t segment_end = std::uint64_t{headers[i].vaddr} + headers[i].memsz;
+		if (headers[i].type == elf::PT_LOAD && headers[i].memsz != 0 && segment_end > end) {
+			end = segment_end;
+		}
+	}
+	return static_cast<std::uintptr_t>((end + paging::PAGE_SIZE - 1) & ~std::uint64_t{paging::PAGE_SIZE - 1});
 }
 
 bool valid_header(const elf::Header &header, const std::uint32_t size)

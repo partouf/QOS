@@ -10,11 +10,17 @@ namespace linux_layer::memory {
 // heap (up to PAGES_END), and in a 64-bit program above 4GB (HIGH_START to
 // HIGH_END, where free_pages looks first): the Linux program's segments and
 // its interpreter's (elf_file.cpp), and what mmap puts there; never this
-// layer's own, which lie below the heap too
-constexpr std::uintptr_t PAGES_END = 0x10000000;
+// layer's own. In the 32-bit image this layer lies below the heap too; in
+// the 64-bit one far away, at 0x7F0000000000 with its heap after it
+// (CMakeLists.txt, Docs/KernelAddressSpace.md): the Linux program has the
+// low range up to the threads' stacks (QKernel's program::THREAD_STACKS_START,
+// for a program whose heap is above 4GB) and above 4GB what lies below it.
 #if defined(__x86_64__)
+constexpr std::uintptr_t PAGES_END = 0xC0000000;
 constexpr std::uintptr_t HIGH_START = 0x100000000;	// qos/kernel/paging.h's HIGH_USER_START
-constexpr std::uintptr_t HIGH_END = 0x0000800000000000;
+constexpr std::uintptr_t HIGH_END = 0x7F0000000000;	// where this layer is linked
+#else
+constexpr std::uintptr_t PAGES_END = 0x10000000;
 #endif
 // Whether [start, start + bytes) lies in one of those ranges
 bool is_page_area(std::uintptr_t start, std::uint64_t bytes);

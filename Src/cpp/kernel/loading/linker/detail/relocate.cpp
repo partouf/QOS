@@ -98,7 +98,7 @@ bool Link::resolve(const std::uint32_t from, const std::string_view name, const 
 }
 
 // Apply one relocation table of objects_[index]
-bool Link::relocate_table(const std::uint32_t index, const std::uint32_t table, const std::uint32_t size)
+bool Link::relocate_table(const std::uint32_t index, const std::uintptr_t table, const std::uint32_t size)
 {
 	const auto &object = objects_[index];
 	if (size == 0) {

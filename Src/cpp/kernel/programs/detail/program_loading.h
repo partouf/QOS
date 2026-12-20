@@ -13,6 +13,10 @@
 namespace qos::program::detail {
 
 bool in_user_range(const std::uint64_t start, const std::uint64_t end);
+
+// The end of the program's highest segment, a page's (0 if none); before
+// load_into, which checks the segments
+std::uintptr_t image_end(const elf::ProgramHeader *headers, std::uint32_t count);
 bool valid_header(const elf::Header &header, const std::uint32_t size);
 std::uint32_t execute_flags(const elf::ProgramHeader &segment);
 std::uint64_t arguments_size(const std::string_view name, const std::span<const std::string_view> arguments,

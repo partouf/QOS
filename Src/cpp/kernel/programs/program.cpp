@@ -39,17 +39,29 @@ void unmap_and_free(const std::uintptr_t start, const std::uintptr_t end)
 	}
 }
 
-// Whether count pages from address, a page's, lie where a program may map
-// its own (map_pages): below the heap, or (64-bit) above 4GB
-bool is_room_for_pages(const std::uintptr_t address, const std::uint32_t count)
+// Whether program's heap lies above 4GB, after its image there (load())
+bool is_far(const Program &program)
+{
+	return program.heap_start >= HEAP_END;
+}
+
+// Whether count pages from address, a page's, lie where program may map
+// its own (map_pages): below the heap area (for a far program, whose heap
+// is above 4GB, all of the low range below the threads' stacks), or
+// (64-bit) above 4GB, outside its heap's area
+bool is_room_for_pages(const Program &program, const std::uintptr_t address, const std::uint32_t count)
 {
 	const auto is_in = [address, count](const std::uintptr_t start, const std::uintptr_t end) {
 		return address >= start && address < end && count <= (end - address) / paging::PAGE_SIZE;
 	};
+	const auto low_end = is_far(program) ? THREAD_STACKS_START : HEAP_START;
 #if defined(__x86_64__)
-	const bool is_placed = is_in(paging::USER_START, HEAP_START) || is_in(paging::HIGH_USER_START, paging::HIGH_USER_END);
+	const std::uint64_t end = std::uint64_t{address} + std::uint64_t{count} * paging::PAGE_SIZE;
+	const bool is_in_heap_area = address < program.heap_limit && end > program.heap_start;
+	const bool is_placed = is_in(paging::USER_START, low_end)
+		|| (is_in(paging::HIGH_USER_START, paging::HIGH_USER_END) && !is_in_heap_area);
 #else
-	const bool is_placed = is_in(paging::USER_START, HEAP_START);
+	const bool is_placed = is_in(paging::USER_START, low_end);
 #endif
 	return address % paging::PAGE_SIZE == 0 && count != 0 && is_placed;
 }
@@ -131,7 +143,7 @@ void start_counting(Program *program)
 bool may_change_pages(const std::uintptr_t address, const std::uint32_t count)
 {
 	const auto *program = running_here();
-	if (program == nullptr || threads::has_threads(*program) || !is_room_for_pages(address, count)) {
+	if (program == nullptr || threads::has_threads(*program) || !is_room_for_pages(*program, address, count)) {
 		return false;
 	}
 	const auto end = address + count * paging::PAGE_SIZE;
@@ -212,7 +224,11 @@ QOS_CALL bool load(const Files &files, const std::string_view path, const std::s
 	// mapped), the first argument 16-byte steps below that, the heap's start
 	const auto stack_end = STACK_TOP - randomness::below(STACK_SHIFT_PAGES + 1) * paging::PAGE_SIZE;
 	std::uintptr_t stack_top = stack_end - randomness::below(paging::PAGE_SIZE / 16) * 16;
-	const auto heap_start = HEAP_START + randomness::below(HEAP_SHIFT_PAGES + 1) * paging::PAGE_SIZE;
+	// (a program whose image is above 4GB, 64-bit: bin/linux, has its heap
+	// right after it, so that the low range is free for what it maps itself)
+	const auto image_end = detail::image_end(headers, header.phnum);
+	const auto heap_base = image_end > paging::USER_END ? image_end : HEAP_START;
+	const auto heap_start = heap_base + randomness::below(HEAP_SHIFT_PAGES + 1) * paging::PAGE_SIZE;
 	linker::Linked linked;
 	linked.count = 0;	// set by link(): what the program holds
 	bool loaded = detail::load_into(files, path, size, headers, header, stack_end, linked, failure);
@@ -232,6 +248,7 @@ QOS_CALL bool load(const Files &files, const std::string_view path, const std::s
 
 	program = Program{space, header.entry, stack_top, heap_start, ++detail::last_number};
 	program.heap_start = heap_start;
+	program.heap_limit = heap_base == HEAP_START ? HEAP_END : heap_start + (HEAP_END - HEAP_START);
 	program.parent = parent;
 	program.group = group;
 	program.library_count = linked.count;
@@ -405,7 +422,7 @@ QOS_CALL std::uintptr_t grow_heap(const std::uint32_t pages)
 		const SpinLock::Hold hold{detail::running_lock};	// another processor may set it
 		data_limit = program->limits.data.current;
 	}
-	if (end > HEAP_END || end - program->heap_start > data_limit) {
+	if (end > program->heap_limit || end - program->heap_start > data_limit) {
 		return 0;
 	}
 	for (std::uintptr_t page = start; page < end; page += paging::PAGE_SIZE) {
@@ -425,7 +442,8 @@ QOS_CALL std::uintptr_t grow_heap(const std::uint32_t pages)
 
 QOS_CALL bool map_pages(const std::uintptr_t address, const std::uint32_t count)
 {
-	if (detail::running_here() == nullptr || !detail::is_room_for_pages(address, count) || count > frames::free_count()) {
+	const auto *program = detail::running_here();
+	if (program == nullptr || !detail::is_room_for_pages(*program, address, count) || count > frames::free_count()) {
 		return false;
 	}
 	const auto end = address + count * paging::PAGE_SIZE;
@@ -445,7 +463,7 @@ QOS_CALL shared_pages::Mapped map_shared_pages(const std::uintptr_t address, con
 	const std::uint32_t token)
 {
 	const auto *program = detail::running_here();
-	if (program == nullptr || !detail::is_room_for_pages(address, count)) {
+	if (program == nullptr || !detail::is_room_for_pages(*program, address, count)) {
 		return shared_pages::Mapped::REFUSED;
 	}
 	return shared_pages::map(program->number, address, count, token);

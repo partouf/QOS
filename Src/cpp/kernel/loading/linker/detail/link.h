@@ -47,9 +47,10 @@ struct Object {
 	Range ranges[MAX_RANGES];
 	std::uint32_t range_count;
 	Range relro;
-	std::uint32_t symtab, strtab, strsz, hash, symbol_count;
-	std::uint32_t rel, rel_size, jmprel, jmprel_size;
-	std::uint32_t init_array, init_size, fini_array, fini_size;
+	// its tables: offsets from base (a library), or addresses (the program,
+	// base 0: in the 64-bit image bin/linux is far above 4GB)
+	std::uintptr_t symtab, strtab, hash, rel, jmprel, init_array, fini_array;
+	std::uint32_t strsz, symbol_count, rel_size, jmprel_size, init_size, fini_size;
 	std::uint32_t needed_names[MAX_NEEDED];	// DT_NEEDED: offsets in strtab
 	std::uint32_t needed_name_count;
 	std::uint8_t needed[MAX_NEEDED];	// the libraries among them: objects_[]
@@ -88,7 +89,7 @@ private:
 	bool read_headers(std::string_view path, std::uint32_t place);
 	bool load_library(std::string_view path, std::uint32_t &index);
 	bool load_needed();
-	bool relocate_table(std::uint32_t index, std::uint32_t table, std::uint32_t size);
+	bool relocate_table(std::uint32_t index, std::uintptr_t table, std::uint32_t size);
 	bool relocate_all();
 	void share_snapshots();
 	void list_in_order(std::uint32_t index, Linked &linked);

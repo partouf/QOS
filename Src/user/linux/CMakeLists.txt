@@ -4,12 +4,29 @@ add_executable(linux linux.cpp execution.cpp children.cpp elf_file.cpp initial_s
 # its own headers by their path from this folder ("detail/terminal_settings.h")
 target_include_directories(linux PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
 # its threads are libpthread's (threads.cpp)
-find_package(Threads REQUIRED)
-target_link_libraries(linux PRIVATE display hdaudio memory programs threads Threads::Threads)
+target_link_libraries(linux PRIVATE display hdaudio memory programs threads)
+if(NOT QOS_ARCH STREQUAL "x86_64")	# 64-bit: linux-libraries.ld has them (below)
+	find_package(Threads REQUIRED)
+	target_link_libraries(linux PRIVATE Threads::Threads)
+endif()
 # a POSIX program: errno allowed (Src/user/CMakeLists.txt)
 set_property(TARGET linux PROPERTY QOS_POSIX ON)
-# In the 64-bit image the Linux program is at 0x400000, where QOS's start:
-# this one above it, below the heap (Docs/LinuxPrograms.md)
+# In the 64-bit image far away, at 0x7F0000000000, near the top of the
+# lower half, with its heap after it (QKernel: a program above 4GB gets
+# its heap there), so that the Linux program has the low addresses
+# (Docs/KernelAddressSpace.md, "bin/linux's own layout"): position-
+# independent code, its own and the libraries' (build_pic_libraries in
+# tools/build_lib.sh: linux-libraries.ld instead of the toolchain's -lc,
+# hence -nodefaultlibs, and libgcc named again, by its path)
 if(QOS_ARCH STREQUAL "x86_64")
-	target_link_options(linux PRIVATE "-Wl,-Ttext-segment=0x8000000")
+	execute_process(COMMAND ${CMAKE_CXX_COMPILER} -print-libgcc-file-name OUTPUT_VARIABLE linux_libgcc
+		OUTPUT_STRIP_TRAILING_WHITESPACE)
+	target_compile_options(linux PRIVATE -fPIC)
+	# (-fPIC: LTO compiles at the link too; --no-relax: ld would turn GOT loads
+	# into 32-bit immediates, which can't hold an address up there)
+	target_link_options(linux PRIVATE -fPIC "-Wl,-Ttext-segment=0x7F0000000000" -Wl,--no-relax -nodefaultlibs)
+	target_link_libraries(linux PRIVATE "${QOS_OUTPUT}/linux-libraries.ld" "${linux_libgcc}")
+	set_property(TARGET linux APPEND PROPERTY LINK_DEPENDS "${QOS_OUTPUT}/linux-libraries.ld"
+		"${QOS_OUTPUT}/libqosrt_pic.a" "${QOS_OUTPUT}/libposix_pic.a" "${QOS_OUTPUT}/libpthread_pic.a"
+		"${QOS_OUTPUT}/picolibc-pic-build/libc.a")
 endif()

@@ -512,6 +512,18 @@ PICOLIBC_OPTIONS="-Dmultilib=false -Dtests=false -Dpicocrt=false -Dsemihost=fals
 	-Dsingle-thread=false -Dstdio-locking=true -Dthread-local-storage=false -Derrno-function=__qos_errno
 	-Dposix-console=false -Dstdio-exit-flush=true -Dio-long-long=true -Dfast-bufio=true -Dfstat-bufsiz=true
 	-Dmb-capable=true"
+# find_meson: MESON as given, else meson, else uvx meson
+find_meson() {
+	[ -n "$MESON" ] && return
+	if command -v meson > /dev/null; then
+		MESON=meson
+	elif command -v uvx > /dev/null; then
+		MESON="uvx meson"
+	else
+		echo "error: picolibc needs Meson (MESON=path, or install meson or uv)" >&2
+		exit 1
+	fi
+}
 build_picolibc() {
 	if [ -f $OUT/picolibc/usr/lib/libc.a ] && [ -z "$(find third_party/picolibc \
 		-newer $OUT/picolibc/usr/lib/libc.a -print -quit)" ] \
@@ -519,16 +531,7 @@ build_picolibc() {
 		return
 	fi
 	echo "picolibc ($OUT/picolibc)"
-	if [ -z "$MESON" ]; then
-		if command -v meson > /dev/null; then
-			MESON=meson
-		elif command -v uvx > /dev/null; then
-			MESON="uvx meson"
-		else
-			echo "error: picolibc needs Meson (MESON=path, or install meson or uv)" >&2
-			exit 1
-		fi
-	fi
+	find_meson
 	mkdir -p Output
 	cat > $OUT/picolibc-cross.txt <<CROSS
 [binaries]
@@ -557,6 +560,55 @@ CROSS
 	printf '%s' "$PICOLIBC_OPTIONS" > $OUT/picolibc-options
 }
 
+# build_picolibc_pic: in the 64-bit build, picolibc once more as
+# position-independent code (-fPIC), for bin/linux, which runs far above
+# 4GB (Docs/KernelAddressSpace.md, "bin/linux's own layout"): only its
+# libc.a, in Output/x86_64/picolibc-pic-build (the headers are the
+# sysroot's). When missing, older than its sources or built with other
+# options, as build_picolibc.
+build_picolibc_pic() {
+	pic_build=$OUT/picolibc-pic-build
+	if [ -f $pic_build/libc.a ] && [ -z "$(find third_party/picolibc -newer $pic_build/libc.a -print -quit)" ] \
+		&& [ "$(cat $OUT/picolibc-pic-options 2> /dev/null)" = "$PICOLIBC_OPTIONS" ]; then
+		return
+	fi
+	echo "picolibc, position-independent ($pic_build)"
+	find_meson
+	sed "s/'-fno-pic'/'-fPIC'/" $OUT/picolibc-cross.txt > $OUT/picolibc-pic-cross.txt
+	picolibc_wipe=""
+	[ -d $pic_build/meson-private ] && picolibc_wipe=--wipe
+	# shellcheck disable=SC2086
+	{ $MESON setup $picolibc_wipe $pic_build third_party/picolibc --cross-file $OUT/picolibc-pic-cross.txt \
+		--prefix "$ROOT/$pic_build/install" $PICOLIBC_OPTIONS && $MESON compile -C $pic_build; } \
+		> $OUT/picolibc-pic.log 2>&1 || { tail -30 $OUT/picolibc-pic.log >&2; exit 1; }
+	touch $pic_build/libc.a
+	printf '%s' "$PICOLIBC_OPTIONS" > $OUT/picolibc-pic-options
+}
+
+# build_pic_libraries: in the 64-bit build, the libraries of programs as
+# position-independent code for bin/linux (linked at 0x7F0000000000, far
+# from the Linux program's addresses): picolibc (build_picolibc_pic),
+# Output/x86_64/libposix_pic.a, libqosrt_pic.a and libpthread_pic.a, and
+# Output/x86_64/linux-libraries.ld, which names them as the toolchain's
+# lib/libc.so names the others (bin/linux links it with -nodefaultlibs:
+# Src/user/linux/CMakeLists.txt). Compiled again only what changed.
+build_pic_libraries() {
+	[ "$QOS_ARCH" = x86_64 ] || return 0
+	build_picolibc_pic
+	saved_cxxflags=$CXXFLAGS; saved_musl_flags=$MUSL_FLAGS
+	CXXFLAGS="$saved_cxxflags -fPIC -iquote $ROOT/Src/user/compat/posix"; MUSL_FLAGS="$saved_musl_flags -fPIC"
+	static_library posix_pic Src/user/compat/posix third_party/musl/src/network/*.c
+	CXXFLAGS="$saved_cxxflags -fPIC"
+	static_library qosrt_pic Src/user/runtime Src/cpp/interfaces/netsockets.cpp Src/cpp/interfaces/fs.cpp
+	static_library pthread_pic Src/user/compat/pthread
+	CXXFLAGS=$saved_cxxflags; MUSL_FLAGS=$saved_musl_flags
+	sed "s|/libqosrt.a|/libqosrt_pic.a|; s|/libposix.a|/libposix_pic.a|; s|/picolibc/usr/lib/libc.a|/picolibc-pic-build/libc.a $ROOT/$OUT/libpthread_pic.a|; s|made by tools/make_toolchain.sh|position-independent, for bin/linux: made by build_pic_libraries (tools/build_lib.sh)|" \
+		$OUT/toolchain/lib/libc.so > $OUT/linux-libraries.ld.new
+	cmp -s $OUT/linux-libraries.ld.new $OUT/linux-libraries.ld || mv $OUT/linux-libraries.ld.new $OUT/linux-libraries.ld
+	[ -f $OUT/linux-libraries.ld.new ] && rm $OUT/linux-libraries.ld.new
+	return 0
+}
+
 # build_program_libraries: picolibc (build_picolibc), then the static
 # libraries of programs, made from their own objects in Output/obj/posix
 # and Output/obj/qosrt:
@@ -577,6 +629,7 @@ CROSS
 build_program_libraries() {
 	build_picolibc
 	make_toolchain
+	build_pic_libraries
 	if [ -z "$POSIX_LIBRARY_REBUILD" ] && [ -f $OUT/libposix.a ] && [ -f $OUT/libqosrt.a ] \
 		&& [ -z "$(find Src/user/compat Src/user/runtime Src/cpp/include \
 		third_party/libstdc++ third_party/musl $OUT/picolibc/usr/lib/libc.a $OUT/toolchain/qos.specs \

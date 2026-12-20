@@ -150,6 +150,10 @@ struct Program {
 	std::uint64_t thread_stacks = 0;
 	std::uintptr_t linux_entry = 0;	// where its INT 0x80s with Linux's numbers go (LINUX_ENTRY), 0: nowhere
 	std::uintptr_t heap_start = HEAP_START;	// the heap is [heap_start, heap_end): load() picks it
+	// How far the heap may grow: HEAP_END, or for a program whose image is
+	// above 4GB (64-bit: bin/linux, far from its Linux program's addresses)
+	// as far as that area is big, after its image (load(), is_far)
+	std::uintptr_t heap_limit = HEAP_END;
 	// GS and its base at its start: none, or for a copy its original's
 	// (COPY_PROGRAM: the copy's memory has the same addresses)
 	usermode::ThreadData thread_data = usermode::NO_THREAD_DATA;
