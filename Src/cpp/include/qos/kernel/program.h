@@ -10,7 +10,7 @@
 //   }
 //
 // load() reads a 32-bit i386 ELF executable through Files (the disk,
-// run_program.cpp) a piece at a time: the ELF header, the program headers
+// programs/detail/starting.cpp's DiskFiles) a piece at a time: the ELF header, the program headers
 // (at most MAX_PROGRAM_HEADERS), then each segment straight into its
 // pages, so no buffer holds the whole file and its size is not limited.
 // The shared libraries it needs are loaded and linked the same way

@@ -51,7 +51,7 @@ flowchart TB
         PRG["program.cpp<br/>run_from, current program,<br/>CPU time per core"]
         USR["usermode.cpp + usermode.inc<br/>enter_user, exit, end_if_asked"]
         IRQ["irq.inc + irq.cpp<br/>END_VECTOR with the interrupted CS"]
-        RUN["run_program.cpp<br/>a program's end calls end_all"]
+        RUN["programs/detail/starting.cpp<br/>a program's end calls end_all"]
     end
     P --> T --> MOD --> THR
     THR --> FWD
@@ -127,7 +127,7 @@ classDiagram
   own (that core's stack and its `usermode` kernel stack). Nothing is kept
   twice.
 - **The main thread has no slot.** It is the program's first flow, run by
-  `run_program.cpp` as before; `self()` gives it `MAIN`.
+  `run_on_this_core` (`programs/detail/starting.cpp`) as before; `self()` gives it `MAIN`.
 
 The states of a slot:
 
@@ -441,7 +441,7 @@ flowchart TD
 ### `end_all`, and where a thread can be when it is asked to end
 
 [`end_all`](../Src/cpp/kernel/processors/threads.cpp#L325), called from
-[`run_on_this_core`](../Src/cpp/kernel/programs/run_program.cpp#L117) on the main
+[`run_on_this_core`](../Src/cpp/kernel/programs/detail/starting.cpp#L63) on the main
 thread's core, before `program::end`:
 
 1. Under the table lock: `is_ending = 1` (no thread starts after this:

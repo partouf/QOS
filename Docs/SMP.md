@@ -217,7 +217,7 @@ scheduling per core.
       and 2 (`typing` on 3), a 4th program "no free processor to run on",
       `SMP=1`: none runs. `channels` has a table lock since (connections are
       only changed before their program runs and after it ended). `fs` is safe since (`QosFs`: a sector buffer per operation, a write lock; see `Modules.md`).
-    - `WAIT`: `claim_idle_waiting()` (`run_program.cpp`) waits on the BSP,
+    - `WAIT`: `claim_idle_waiting()` (`programs/detail/starting.cpp`) waits on the BSP,
       carrying out the programs' system calls meanwhile until an AP is free;
       an AP that becomes free wakes the BSP with an IPI on `apic::WAKE_VECTOR`
       (was `WORK_VECTOR`: it wakes either way now), so it doesn't wait for the
