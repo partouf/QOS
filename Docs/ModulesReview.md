@@ -46,7 +46,7 @@ After this, the interface headers are declarations only again, and the rest of t
 
 **Change.**
 - Inside modules (a): return `std::optional<T>` / `std::expected<T, Refusal>`. `fs` already has `fat::Refusal`. A `Lookup` result could be a variant of root and found entry.
-- At the boundary: **results may already be enums** (`valid_result`, `module_api.h:351`), and return types are not part of the mangled name. So the raw declarations can return `SendResult`, `ReceiveResult`, ... today instead of `uint32_t` plus a cast (b).
+- At the boundary: **results may already be enums** (`valid_result`, `qos/abi/detail/module_api_function.h`), and return types are not part of the mangled name. So the raw declarations can return `SendResult`, `ReceiveResult`, ... today instead of `uint32_t` plus a cast (b).
 - One error convention for all modules: `0` = success, else `Error + 1`, as `netstack`/`netsockets` do. Give `fs` and `ata` an error enum, and the typed layer returns `std::expected`. The `result - 1` decode is written 9 times (`netstack.h:313…369`, `netsockets.h:154…293`). Make it one template. `qos/modules/` may include nothing from `qos/`, so this needs one allowed, template-only `qos/modules/export.h` in `check_includes`, or it disappears with 1.2 (error as the result, value by reference).
 
 ## 4. `bool` parameters, flag words, closed sets as integers — (a)(b)
