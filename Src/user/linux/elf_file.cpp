@@ -143,7 +143,7 @@ std::expected<Placed, std::string_view> place_object(Program &program)
 			const auto start = page_of(base + segment.address);
 			const auto pages = static_cast<std::uint32_t>((page_up(base + segment.address + segment.memory_size) - start)
 				/ qos::runtime::PAGE_SIZE);
-			if (!qos::runtime::protect_pages(start, pages, protection_of(segment))) {
+			if (!memory::set_rights(start, pages, protection_of(segment))) {
 				return std::unexpected{"its pages can't be protected"sv};
 			}
 		}

@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <bitset>
 #include <cerrno>
+#include <cstring>
 #include <sys/mman.h>
 #include <unistd.h>
 #include <utility>
@@ -25,6 +26,42 @@ struct Range {
 	std::uintptr_t end;
 };
 std::vector<Range> maps;	// what map() gave and unmap() didn't take back
+
+// The rights set on taken pages other than WRITABLE, which they have when
+// taken (set_rights; give_back_pages forgets them)
+struct Rights {
+	std::uintptr_t start;
+	std::uintptr_t end;
+	qos::syscall::Protection protection;
+};
+std::vector<Rights> rights;
+
+// [start, end) gets protection in the record (WRITABLE: out of it)
+void note_rights(const std::uintptr_t start, const std::uintptr_t end, const qos::syscall::Protection protection)
+{
+	std::vector<Rights> left;
+	for (const auto &range : rights) {
+		if (range.start < std::min(start, range.end)) {
+			left.push_back({range.start, std::min(start, range.end), range.protection});
+		}
+		if (std::max(end, range.start) < range.end) {
+			left.push_back({std::max(end, range.start), range.end, range.protection});
+		}
+	}
+	if (protection != qos::syscall::Protection::WRITABLE) {
+		left.push_back({start, end, protection});
+	}
+	rights = std::move(left);
+}
+
+// The rights of the page at address, as set_rights set them
+qos::syscall::Protection rights_at(const std::uintptr_t address)
+{
+	const auto in = std::ranges::find_if(rights, [address](const Rights &range) {
+		return range.start <= address && address < range.end;
+	});
+	return in != rights.end() ? in->protection : qos::syscall::Protection::WRITABLE;
+}
 
 // GS and the base behind it: the program's (set_thread_area's base, the
 // GS it had when it last called), this layer's own (its thread-local
@@ -178,6 +215,51 @@ bool is_own(const std::uintptr_t page)
 		&& page < whole_pages(reinterpret_cast<std::uintptr_t>(__ctors_end));
 }
 
+// Whether [start, end), pages, lie in the page area with nothing there:
+// no pages taken or placed, no reservation, none of this layer's own
+bool is_free(const std::uintptr_t start, const std::uintptr_t end)
+{
+	if (!is_page_area(start, end - start)) {
+		return false;
+	}
+#if defined(__x86_64__)
+	if (is_high(start)) {
+		return !overlaps(high_taken, start, end) && !overlaps(high_placed, start, end) && !overlaps(high_reserved, start, end);
+	}
+#endif
+	for (auto page = start; page < end; page += qos::runtime::PAGE_SIZE) {
+		const auto index = page / qos::runtime::PAGE_SIZE;
+		if (taken[index] || placed[index] || is_own(page)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+// Whether all of [start, end), pages, are taken (a mapping in the page area)
+bool is_taken(const std::uintptr_t start, const std::uintptr_t end)
+{
+#if defined(__x86_64__)
+	if (is_high(start)) {
+		auto at = start;
+		while (at < end) {
+			const auto in = std::ranges::find_if(high_taken, [at](const Range &range) { return range.start <= at && at < range.end; });
+			if (in == high_taken.end()) {
+				return false;
+			}
+			at = in->end;
+		}
+		return true;
+	}
+#endif
+	for (auto page = start; page < end; page += qos::runtime::PAGE_SIZE) {
+		if (page >= PAGES_END || !taken[page / qos::runtime::PAGE_SIZE]) {
+			return false;
+		}
+	}
+	return true;
+}
+
 // function(first page's address, count) for each run of taken pages in
 // [start, end)
 template <typename Function>
@@ -254,7 +336,7 @@ std::intptr_t map_pages(const std::uintptr_t address, const std::uintptr_t lengt
 		}
 	}
 	if (protection_of(protection) != qos::syscall::Protection::WRITABLE
-		&& !qos::runtime::protect_pages(start, count, protection_of(protection))) {
+		&& !set_rights(start, count, protection_of(protection))) {
 		give_back_pages(start, count);
 		return -EACCES;
 	}
@@ -299,7 +381,7 @@ std::int32_t protect_taken(const std::uintptr_t start, const std::uintptr_t end)
 		const auto first = std::max(start, range.start);
 		const auto last = std::min(end, range.end);
 		if (first < last) {
-			static_cast<void>(qos::runtime::protect_pages(first, static_cast<std::uint32_t>((last - first) / qos::runtime::PAGE_SIZE),
+			static_cast<void>(set_rights(first, static_cast<std::uint32_t>((last - first) / qos::runtime::PAGE_SIZE),
 				qos::syscall::Protection::READ_ONLY));
 		}
 	}
@@ -395,8 +477,18 @@ void place_shared_memory()
 		});
 }
 
+bool set_rights(const std::uintptr_t start, const std::uint32_t count, const qos::syscall::Protection protection)
+{
+	if (!qos::runtime::protect_pages(start, count, protection)) {
+		return false;
+	}
+	detail::note_rights(start, start + std::uintptr_t{count} * qos::runtime::PAGE_SIZE, protection);
+	return true;
+}
+
 void give_back_pages(const std::uintptr_t start, const std::uint32_t count)
 {
+	detail::note_rights(start, start + std::uintptr_t{count} * qos::runtime::PAGE_SIZE, qos::syscall::Protection::WRITABLE);
 #if defined(__x86_64__)
 	if (detail::is_high(start)) {
 		const auto end = start + std::uintptr_t{count} * qos::runtime::PAGE_SIZE;
@@ -465,11 +557,15 @@ std::intptr_t map(const std::uintptr_t address, const std::uintptr_t length, con
 	if (is_file && (flags & MAP_SHARED) != 0 && (protection & PROT_WRITE) != 0) {
 		return -ENODEV;	// written back to the file: not on QOS
 	}
+	// an address asked for without MAP_FIXED (a hint) is taken where it is
+	// free, as Linux takes it (JavaScriptCore's heap: at a place of its own)
+	const bool is_hint_free = !is_file && address != 0 && (flags & (MAP_FIXED | FIXED_NOREPLACE)) == 0
+		&& address % qos::runtime::PAGE_SIZE == 0 && detail::is_free(address, address + detail::whole_pages(length));
 #if defined(__x86_64__)
 	if (!is_file && (protection & (PROT_READ | PROT_WRITE | PROT_EXEC)) == 0 && (flags & (MAP_FIXED | FIXED_NOREPLACE)) == 0) {
 		// a reservation: address space only
 		const auto bytes = detail::whole_pages(length);
-		const auto start = detail::free_high(bytes);
+		const auto start = is_hint_free ? address : detail::free_high(bytes);
 		if (start == 0) {
 			return -ENOMEM;
 		}
@@ -479,6 +575,9 @@ std::intptr_t map(const std::uintptr_t address, const std::uintptr_t length, con
 #endif
 	if (is_file || (flags & (MAP_FIXED | FIXED_NOREPLACE)) != 0 || (protection & PROT_EXEC) != 0) {
 		return detail::map_pages(address, length, protection, flags, is_file ? descriptor : -1, offset);
+	}
+	if (is_hint_free) {
+		return detail::map_pages(address, length, protection, flags | FIXED_NOREPLACE, -1, 0);
 	}
 	// Linux's flags have the values of QOS's C library
 	void *memory = mmap(nullptr, length, static_cast<int>(protection), static_cast<int>(flags), -1, 0);
@@ -514,6 +613,80 @@ std::int32_t unmap(const std::uintptr_t address, const std::uintptr_t length)
 		detail::forget(address, address + detail::whole_pages(length));
 	}
 	return result;
+}
+
+std::intptr_t remap(const std::uintptr_t address, const std::uintptr_t old_length, const std::uintptr_t new_length,
+	const std::uint32_t flags, const std::uintptr_t new_address)
+{
+	constexpr std::uint32_t MAY_MOVE = 1;		// MREMAP_MAYMOVE
+	constexpr std::uint32_t FIXED = 2;		// MREMAP_FIXED
+	constexpr std::uint32_t DONT_UNMAP = 4;		// MREMAP_DONTUNMAP
+	constexpr auto PAGE = qos::runtime::PAGE_SIZE;
+	const auto old_bytes = detail::whole_pages(old_length);
+	const auto new_bytes = detail::whole_pages(new_length);
+	const bool may_move = (flags & MAY_MOVE) != 0;
+	const bool is_fixed = (flags & FIXED) != 0;
+	const bool keeps_old = (flags & DONT_UNMAP) != 0;
+	if (address % PAGE != 0 || new_bytes == 0 || (flags & ~(MAY_MOVE | FIXED | DONT_UNMAP)) != 0
+		|| ((is_fixed || keeps_old) && !may_move) || (keeps_old && old_bytes != new_bytes)
+		|| (is_fixed && (new_address % PAGE != 0 || (new_address < address + old_bytes && address < new_address + new_bytes)))) {
+		return -EINVAL;
+	}
+	const bool is_placed_range = address < PAGES_END || detail::is_high(address);
+	if (is_placed_range ? !detail::is_taken(address, address + old_bytes)
+			    : !std::ranges::any_of(detail::maps, [address, old_bytes](const detail::Range &range) {
+				      return range.start <= address && address + old_bytes <= range.end;
+			      })) {
+		return -EFAULT;	// no mapping there (or not all of it)
+	}
+	if (!is_fixed && !keeps_old && new_bytes <= old_bytes) {	// in place
+		if (new_bytes < old_bytes) {
+			if (const auto result = unmap(address + new_bytes, old_bytes - new_bytes); result != 0) {
+				return result;
+			}
+		}
+		return static_cast<std::intptr_t>(address);
+	}
+	if (!may_move) {
+		return -ENOMEM;
+	}
+	// new pages: at new_address, or beside the old ones' kind (the pages
+	// this layer places, or the heap's)
+	const bool is_placed = is_placed_range;
+	const auto count = static_cast<std::uint32_t>(new_bytes / PAGE);
+	std::uintptr_t target = 0;
+	if (is_fixed || is_placed) {
+		if (is_fixed) {
+			if (!is_page_area(new_address, new_bytes)) {
+				return -EINVAL;
+			}
+			static_cast<void>(unmap(new_address, new_bytes));	// what was there goes, a reservation too
+			target = new_address;
+		} else {
+			target = free_pages(count);
+		}
+		if (target == 0 || !take_pages(target, count)) {
+			return -ENOMEM;
+		}
+	} else {
+		void *memory = mmap(nullptr, new_bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+		if (memory == MAP_FAILED) {
+			return -translation::linux_error(errno);
+		}
+		target = reinterpret_cast<std::uintptr_t>(memory);
+		detail::maps.push_back({target, target + new_bytes});
+	}
+	memcpy(reinterpret_cast<void *>(target), reinterpret_cast<const void *>(address), std::min(old_bytes, new_bytes));
+	// the old pages' rights (their first page's), where they can be set
+	const auto protection = is_placed ? detail::rights_at(address) : qos::syscall::Protection::WRITABLE;
+	if (protection != qos::syscall::Protection::WRITABLE && (is_fixed || is_placed) && !set_rights(target, count, protection)) {
+		static_cast<void>(unmap(target, new_bytes));
+		return -EACCES;
+	}
+	if (!keeps_old) {
+		static_cast<void>(unmap(address, old_bytes));
+	}
+	return static_cast<std::intptr_t>(target);
 }
 
 void unmap_all()
@@ -563,7 +736,13 @@ std::int32_t protect(const std::uintptr_t address, const std::uint32_t length, c
 		}
 	}
 #endif
-	return length == 0 || qos::runtime::protect_pages(address, pages, wanted) ? 0 : -EACCES;
+	if (length == 0) {
+		return 0;
+	}
+	if (address < PAGES_END || detail::is_high(address)) {
+		return set_rights(address, pages, wanted) ? 0 : -EACCES;	// kept for remap
+	}
+	return qos::runtime::protect_pages(address, pages, wanted) ? 0 : -EACCES;
 }
 
 #if defined(__x86_64__)

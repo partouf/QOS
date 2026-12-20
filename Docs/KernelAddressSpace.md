@@ -295,6 +295,11 @@ Either kernel option leaves `bin/linux`'s image (`0x8000000`) and its heap
   JavaScript heap" (1343MB, then less, to 64MB), after `close_range` (436)
   and `mremap` (25), which `bin/linux` hasn't: the next step (anonymous
   reservations above 4GB, `mremap`).
+- **Then (same day):** `bin/linux` has `mremap` and takes an `mmap` hint
+  where it is free, as Linux does (Bun asks for its 1GB JavaScript heap
+  at a place of its own; given its heap's memory instead it went astray).
+  Claude Code now gets through its start to Bun's banner and stops at
+  "failed to create the event loop: errno 38": `epoll_create1` (291).
 
 ## Open questions
 

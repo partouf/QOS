@@ -2,6 +2,8 @@
 // behind GS in a 32-bit program, FS's base in a 64-bit one)
 #pragma once
 
+#include "qos/abi/syscall.h"
+
 #include <cstdint>
 
 namespace linux_layer::memory {
@@ -28,6 +30,10 @@ bool take_pages(std::uintptr_t start, std::uint32_t count);	// zeroed and writab
 std::uintptr_t free_pages(std::uint32_t count);	// where count pages in a row are free; 0: nowhere
 void give_back_pages(std::uintptr_t start, std::uint32_t count);	// those of them taken
 void give_back_all();	// every page taken for the program (an exec)
+// Rights for count pages from start, a page's, all from take_pages
+// (QKernel's PROTECT_PAGES), kept so that remap gives moved pages the same;
+// false if refused
+bool set_rights(std::uintptr_t start, std::uint32_t count, qos::syscall::Protection protection);
 // libposix's shared memory (memfd_create) placed in that range by this
 // layer, beside the program's pages; once, before the program starts
 void place_shared_memory();
@@ -40,6 +46,17 @@ void place_shared_memory();
 std::intptr_t map(std::uintptr_t address, std::uintptr_t length, std::uint32_t protection, std::uint32_t flags,
 	std::int32_t descriptor, std::uint64_t offset);
 std::int32_t unmap(std::uintptr_t address, std::uintptr_t length);
+
+// mremap: the mapping at address (old_length bytes) made new_length long,
+// in place where it shrinks or stays as long (unless MREMAP_MAYMOVE with
+// MREMAP_FIXED or MREMAP_DONTUNMAP), else (MREMAP_MAYMOVE) moved: QOS moves
+// no pages, so new ones are taken where there is room or at new_address
+// (MREMAP_FIXED: what was there goes first), what was in the old ones
+// copied in, with their rights; the old ones then go, unless
+// MREMAP_DONTUNMAP (they stay as they are, as a file's mapping does on
+// Linux). Growing in place: ENOMEM.
+std::intptr_t remap(std::uintptr_t address, std::uintptr_t old_length, std::uintptr_t new_length, std::uint32_t flags,
+	std::uintptr_t new_address);
 
 // All of it, for the next program (exec)
 void unmap_all();

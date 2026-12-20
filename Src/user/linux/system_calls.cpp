@@ -297,6 +297,7 @@ bool rests(const std::uint32_t number)
 	case calls::MMAP2: return memory::map(a, b, c, d, static_cast<std::int32_t>(e), std::uint64_t{f} * 4096);	// f in pages
 #endif
 	case calls::MUNMAP: return memory::unmap(a, b);
+	case calls::MREMAP: return memory::remap(a, b, c, d, e);
 	case calls::MADVISE: return 0;	// advice on memory: nothing to do with it
 	case calls::MPROTECT: return memory::protect(a, b, c);
 #if defined(__x86_64__)
