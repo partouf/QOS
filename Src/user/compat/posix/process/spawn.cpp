@@ -17,6 +17,7 @@
 // Attributes: a program on QOS starts with nothing ignored or masked and is
 // its own process group, so those flags ask for what is there anyway, or
 // (another group, scheduling) are ENOTSUP. argv[0] is always the path.
+#include "process/detail/spawn_plan.h"
 #include "process/children.h"
 #include "console.h"
 #include "descriptors.h"
@@ -60,26 +61,6 @@ struct __posix_spawnattr {
 	sigset_t mask;
 };
 
-namespace qos::posix::spawn::detail {
-
-enum class Kind {
-	OPEN,
-	DUPLICATE,
-	CLOSE,
-	CHANGE_DIRECTORY,
-};
-
-struct Action {
-	Kind kind;
-	int fd;			// OPEN, CLOSE; DUPLICATE: from
-	int target;		// DUPLICATE
-	std::string path;	// OPEN, CHANGE_DIRECTORY
-	int flags;		// OPEN
-	mode_t mode;
-};
-
-} // namespace qos::posix::spawn::detail
-
 struct __posix_spawn_file_actions {
 	std::vector<qos::posix::spawn::detail::Action> list;
 };
@@ -91,161 +72,6 @@ using descriptors::OpenFile;
 constexpr std::uint32_t REST_MICROSECONDS = 100;
 
 constinit std::uint32_t lock = 0;	// one at a time: userenv::offer is for the next program started
-
-// What the new program's descriptors lead to: this program's open files
-struct Table {
-	std::array<OpenFile, descriptors::DESCRIPTOR_COUNT> leads_to;
-	std::array<bool, descriptors::DESCRIPTOR_COUNT> is_made;	// by a file action
-	std::string directory;	// CHANGE_DIRECTORY's, "" if none
-	std::vector<int> opened;	// descriptors of this program's for OPEN, closed again at the end
-
-	Table()
-	{
-		for (int fd = 0; fd < descriptors::DESCRIPTOR_COUNT; ++fd) {
-			leads_to[static_cast<std::size_t>(fd)] = descriptors::open_file_of(fd);
-		}
-		is_made.fill(false);
-	}
-	~Table()
-	{
-		for (const int fd : opened) {
-			close(fd);
-		}
-	}
-	Table(const Table &) = delete;
-	Table &operator=(const Table &) = delete;
-
-	static bool is_valid(const int fd) { return fd >= 0 && fd < descriptors::DESCRIPTOR_COUNT; }
-	void set(const int fd, const OpenFile file)
-	{
-		leads_to[static_cast<std::size_t>(fd)] = file;
-		is_made[static_cast<std::size_t>(fd)] = file != OpenFile::NONE;
-	}
-	OpenFile of(const int fd) const { return is_valid(fd) ? leads_to[static_cast<std::size_t>(fd)] : OpenFile::NONE; }
-	// path as the new program means it, after CHANGE_DIRECTORY
-	std::string in_directory(const std::string_view path) const
-	{
-		return directory.empty() || path.starts_with('/') ? std::string{path} : directory + '/' + std::string{path};
-	}
-};
-
-// The errors below are errno values, 0 for none, as posix_spawn returns them
-
-int carry_out(const Action &action, Table &table)
-{
-	switch (action.kind) {
-	case Kind::OPEN: {
-		const int fd = open(table.in_directory(action.path).c_str(), action.flags, action.mode);
-		if (fd < 0) {
-			return errno;
-		}
-		table.opened.push_back(fd);
-		table.set(action.fd, descriptors::open_file_of(fd));
-		return 0;
-	}
-	case Kind::DUPLICATE:
-		if (table.of(action.fd) == OpenFile::NONE) {
-			return EBADF;
-		}
-		if (action.fd != action.target) {
-			table.set(action.target, table.of(action.fd));
-		}
-		return 0;
-	case Kind::CLOSE:
-		table.set(action.fd, OpenFile::NONE);	// one that isn't open: no error, as glibc
-		return 0;
-	case Kind::CHANGE_DIRECTORY: {
-		const auto directory = table.in_directory(action.path);
-		struct stat status;
-		if (stat(directory.c_str(), &status) != 0) {
-			return errno;
-		}
-		if (!S_ISDIR(status.st_mode)) {
-			return ENOTDIR;
-		}
-		table.directory = '/' + paths::fs_path(directory);
-		return 0;
-	}
-	}
-	return EINVAL;
-}
-
-// Where an output file is written from: RUN has one answer for both outputs
-enum class Start {
-	ANY,	// an empty file
-	BEGINNING,
-	END,
-};
-
-// What RUN gets: a path for each standard stream, "" for the caller's
-struct Places {
-	std::array<std::string, channels::COUNT> paths;
-	std::vector<OpenFile> pipes;	// the ends among them
-	Start outputs = Start::ANY;
-};
-
-// The new program's standard stream fd led to a file
-int place_file(const int fd, const OpenFile file, Places &places)
-{
-	const auto place = files::place_of(file);
-	if (place.is_device) {
-		if (place.path != channels::NULL_DEVICE) {
-			return ENOTSUP;
-		}
-		places.paths[static_cast<std::size_t>(fd)] = channels::NULL_DEVICE;
-		return 0;
-	}
-	if (place.path.starts_with("tmp/") || place.path.starts_with("proc/")) {
-		return ENOTSUP;	// this program's own: not there for the other
-	}
-	if (fd == STDIN_FILENO) {
-		if (place.position != 0) {
-			return ENOTSUP;
-		}
-	} else {
-		const auto size = fs::size(place.path);
-		const auto start = size == 0 ? Start::ANY : place.is_appending || place.position == size ? Start::END : Start::BEGINNING;
-		if ((start == Start::BEGINNING && place.position != 0)
-			|| (start != Start::ANY && places.outputs != Start::ANY && start != places.outputs)) {
-			return ENOTSUP;
-		}
-		if (fd == STDERR_FILENO && places.paths[STDOUT_FILENO] == place.path) {
-			return ENOTSUP;
-		}
-		places.outputs = start == Start::ANY ? places.outputs : start;
-	}
-	places.paths[static_cast<std::size_t>(fd)] = place.path;
-	return 0;
-}
-
-int place_stream(const int fd, const OpenFile file, Places &places)
-{
-	const auto *operations = descriptors::operations_of(file);
-	if (operations == nullptr) {	// closed: nothing to read, and what is written goes nowhere
-		places.paths[static_cast<std::size_t>(fd)] = channels::NULL_DEVICE;
-		return 0;
-	}
-	if (operations == &files::STANDARD_OPERATIONS) {
-		const auto own = static_cast<channels::Channel>(descriptors::index_of(file));
-		const auto wanted = static_cast<channels::Channel>(fd);
-		const auto terminal = channels::terminal_of(own);
-		return own == wanted || (terminal != channels::NOT_A_TERMINAL && terminal == channels::terminal_of(wanted)) ? 0 : ENOTSUP;
-	}
-	if (operations == &files::FILE_OPERATIONS) {
-		return place_file(fd, file, places);
-	}
-	const bool is_input = fd == STDIN_FILENO;
-	if (operations == (is_input ? &pipes::READ_END_OPERATIONS : &pipes::WRITE_END_OPERATIONS)) {
-		auto path = pipes::share(file);
-		if (path.empty()) {
-			return EAGAIN;
-		}
-		places.pipes.push_back(file);
-		places.paths[static_cast<std::size_t>(fd)] = std::move(path);
-		return 0;
-	}
-	return ENOTSUP;
-}
 
 int error_of(const run::Result result)
 {
