@@ -80,6 +80,8 @@ void attach(xhci::Controller &controller, const Position &position, const std::u
 		start_disk(*device, *disk);
 	} else if (found) {
 		start_keyboard(*device, *found, find_others(*device, length, *found));
+	} else {
+		log_configuration(*device, length);
 	}
 }
 

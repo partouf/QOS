@@ -36,6 +36,22 @@ void log_device(const UsbDevice &device, const std::string_view what)
 	debug::log(line.view());
 }
 
+void log_configuration(const UsbDevice &device, const std::uint32_t length)
+{
+	constexpr std::string_view DIGITS = "0123456789ABCDEF";
+	constexpr std::uint32_t PER_LINE = 16;
+	const std::span bytes{reinterpret_cast<const std::uint8_t *>(device.buffer), std::min(length, BUFFER_BYTES)};
+	for (std::uint32_t at = 0; at < bytes.size(); at += PER_LINE) {
+		qos::TextLine line;
+		line.add("configuration +").add_number(at).add(":");
+		for (const auto byte : bytes.subspan(at, std::min<std::size_t>(PER_LINE, bytes.size() - at))) {
+			const char hex[] = {' ', DIGITS[byte >> 4], DIGITS[byte & 0xF]};
+			line.add({hex, sizeof(hex)});
+		}
+		log_device(device, line.view());
+	}
+}
+
 void wait_milliseconds(const std::uint32_t milliseconds)
 {
 	const auto start = uptime::milliseconds();

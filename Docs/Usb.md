@@ -261,6 +261,10 @@ used here for the protocol facts only.
   there. The keyboard itself lights up on the front USB 3 port (up to
   900 mA) but not on a USB 2 port (500 mA). So for the LCD: the adapter, and
   for the lit keyboard without it, the front port.
+  With the adapter (found 2026-12-20) the LCD lights up and c229
+  enumerates on the hub's port 2, next to c228 on port 1. QOS sees it only
+  at the boot: `usb` has no hot-plug, so after plugging the adapter in,
+  restart.
 
 | What | How |
 |---|---|
@@ -274,10 +278,40 @@ used here for the protocol facts only.
 | G/M keys | interrupt IN **0x83**, input report 2: byte 1 = G1-G8, byte 2 bits 0-3 = G9-G12, bits 4-7 = M1, M2, M3, MR (lg4l masks bit 6 of byte 3, "always on") |
 | Init | lg4l: feature report 4 `02 00 00 00`, GET_REPORT 6, report 4 `02 80 00 FF`, then defaults. libg19: none, just claims every interface. Whether c229 needs it: unknown, try without first |
 
-A frame is 154 KB. If c229 is a full-speed device (likely, since the hub is
-high-speed but nothing says the LCD is), bulk tops out around 1 MB/s, so
-**about 6-7 frames per second** at most. That's fine for text and status
-screens, but not for video. Its speed shows in the enumeration.
+### Its descriptors (on the E-350, 2026-12-20)
+
+c229 is a **high-speed** device (480 Mbit/s), on the E-350 at the ASMedia
+xHCI's root port 4, G19 hub port 2 (route `0x00000002`). Its configuration
+descriptor, 57 bytes, as `usb` logs it at the boot (the module logs the
+configuration of every device none of its drivers takes, as "usb: ... slot
+N: configuration +0: ..."):
+
+```
+09 02 39 00 02 01 04 C0 00 09 04 00 00 02 FF 00
+00 05 07 05 81 03 02 00 07 07 05 02 02 00 02 01
+09 04 01 00 01 03 00 00 06 09 21 11 01 21 01 22
+61 00 07 05 83 03 07 00 07
+```
+
+| Descriptor | Fields |
+|---|---|
+| Configuration | 57 bytes in all, 2 interfaces, value 1, string 4, attributes `0xC0` (self-powered: the adapter), MaxPower 0 |
+| Interface 0 | alternate 0, 2 endpoints, class `0xFF` (vendor), subclass 0, protocol 0, string 5: **the LCD** |
+| Endpoint `0x81` | interrupt IN, 512 bytes, interval 7 (2^6 microframes: 8 ms): the LCD keys |
+| Endpoint `0x02` | bulk OUT, 512 bytes: the frames |
+| Interface 1 | alternate 0, 1 endpoint, class 3 (HID), subclass 0 (no boot protocol), protocol 0, string 6: **G-keys, M-keys, backlight** |
+| HID | HID 1.11, country 33 (US), one report descriptor of 97 bytes (`0x61`) |
+| Endpoint `0x83` | interrupt IN, 7 bytes, interval 7 (8 ms): the G/M keys |
+
+This agrees with the table above: frames on bulk `0x02`, the LCD keys on
+`0x81` and brightness on interface 0 (wIndex 0), the G/M keys on `0x83`
+and the feature reports on interface 1 (wIndex 1). Interface 1 has no boot
+protocol, so its key reports follow its report descriptor (97 bytes, not
+read yet), as with the keyboard's special keys (`report_descriptor.cpp`).
+
+A frame is 154 KB. At high speed the bus is no longer the limit (a few ms
+of bulk per frame at a realistic 30-40 MB/s); how fast the panel takes
+frames is unknown until tried.
 
 ### What QOS needs for it
 
@@ -314,6 +348,8 @@ control requests.
 
 ## Open questions
 
-- c229's speed (sets the frame rate) and its interfaces and endpoints
-  (`lsusb -v -d 046d:c229`).
+- How many frames a second the panel takes (the bus allows far more than
+  a static screen needs).
+- Interface 1's report descriptor (97 bytes): where the G/M keys are in its
+  reports.
 - Whether c229 needs lg4l's report-4 initialisation before frames show.

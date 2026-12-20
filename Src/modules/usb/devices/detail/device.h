@@ -54,6 +54,9 @@ struct UsbDevice {
 };
 
 void log_device(const UsbDevice &device, const std::string_view what);
+// The configuration descriptor in its buffer, in hex, 16 bytes a line: for
+// a device that nothing here drives
+void log_configuration(const UsbDevice &device, const std::uint32_t length);
 void wait_milliseconds(const std::uint32_t milliseconds);
 volatile std::uint32_t *context(const std::uintptr_t base, const std::uint32_t index, const std::uint32_t size);
 volatile std::uint32_t *input_entry(const UsbDevice &device, const std::uint32_t index);
