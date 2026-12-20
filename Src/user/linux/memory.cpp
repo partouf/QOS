@@ -93,6 +93,10 @@ constexpr std::uintptr_t LOWEST = 0x400000;	// what free_pages hands out below t
 // there
 std::vector<Range> high_taken;
 std::vector<Range> high_placed;
+// Address space reserved without memory (mmap PROT_NONE, anonymous): no
+// pages until mprotect gives part of it access (take_missing), as Chrome's
+// allocators reserve tens of GB up front
+std::vector<Range> high_reserved;
 
 bool is_high(const std::uintptr_t address)
 {
@@ -135,7 +139,7 @@ std::uintptr_t free_high(const std::uintptr_t bytes)
 			return 0;
 		}
 		std::uintptr_t past = 0;	// the end of what is in the way, 0 if nothing is
-		for (const auto *ranges : {&high_taken, &high_placed}) {
+		for (const auto *ranges : {&high_taken, &high_placed, &high_reserved}) {
 			for (const auto &range : *ranges) {
 				if (range.start < end && candidate < range.end) {
 					past = std::max(past, range.end);
@@ -147,6 +151,19 @@ std::uintptr_t free_high(const std::uintptr_t bytes)
 		}
 		candidate = past;
 	}
+}
+// Whether [start, end) lies inside reservations
+bool is_reserved(const std::uintptr_t start, const std::uintptr_t end)
+{
+	auto at = start;
+	while (at < end) {
+		const auto found = std::ranges::find_if(high_reserved, [at](const Range &range) { return range.start <= at && at < range.end; });
+		if (found == high_reserved.end()) {
+			return false;
+		}
+		at = found->end;
+	}
+	return true;
 }
 #else
 bool is_high(const std::uintptr_t)
@@ -243,6 +260,52 @@ std::intptr_t map_pages(const std::uintptr_t address, const std::uintptr_t lengt
 	}
 	return static_cast<std::intptr_t>(start);
 }
+
+#if defined(__x86_64__)
+// The pages of [start, end) not taken yet: taken now (zeroed, writable);
+// false if memory runs out (what was taken here stays, as on Linux a
+// partial commit). had_some: whether some were taken before.
+bool take_missing(const std::uintptr_t start, const std::uintptr_t end, bool &had_some)
+{
+	had_some = false;
+	auto at = start;
+	while (at < end) {
+		const auto in = std::ranges::find_if(high_taken, [at](const Range &range) { return range.start <= at && at < range.end; });
+		if (in != high_taken.end()) {
+			had_some = true;
+			at = std::min(in->end, end);
+			continue;
+		}
+		auto gap_end = end;
+		for (const auto &range : high_taken) {
+			if (range.start > at && range.start < gap_end) {
+				gap_end = range.start;
+			}
+		}
+		if (!take_pages(at, static_cast<std::uint32_t>((gap_end - at) / qos::runtime::PAGE_SIZE))) {
+			return false;
+		}
+		at = gap_end;
+	}
+	return true;
+}
+
+// PROT_NONE on a reservation's pages: those it has made read only (what is
+// in them kept). With threads QKernel changes no rights (no TLB
+// shootdown): then they stay as they are.
+std::int32_t protect_taken(const std::uintptr_t start, const std::uintptr_t end)
+{
+	for (const auto &range : high_taken) {
+		const auto first = std::max(start, range.start);
+		const auto last = std::min(end, range.end);
+		if (first < last) {
+			static_cast<void>(qos::runtime::protect_pages(first, static_cast<std::uint32_t>((last - first) / qos::runtime::PAGE_SIZE),
+				qos::syscall::Protection::READ_ONLY));
+		}
+	}
+	return 0;
+}
+#endif
 
 } // namespace linux_layer::memory::detail
 
@@ -402,6 +465,18 @@ std::intptr_t map(const std::uintptr_t address, const std::uintptr_t length, con
 	if (is_file && (flags & MAP_SHARED) != 0 && (protection & PROT_WRITE) != 0) {
 		return -ENODEV;	// written back to the file: not on QOS
 	}
+#if defined(__x86_64__)
+	if (!is_file && (protection & (PROT_READ | PROT_WRITE | PROT_EXEC)) == 0 && (flags & (MAP_FIXED | FIXED_NOREPLACE)) == 0) {
+		// a reservation: address space only
+		const auto bytes = detail::whole_pages(length);
+		const auto start = detail::free_high(bytes);
+		if (start == 0) {
+			return -ENOMEM;
+		}
+		detail::add(detail::high_reserved, start, start + bytes);
+		return static_cast<std::intptr_t>(start);
+	}
+#endif
 	if (is_file || (flags & (MAP_FIXED | FIXED_NOREPLACE)) != 0 || (protection & PROT_EXEC) != 0) {
 		return detail::map_pages(address, length, protection, flags, is_file ? descriptor : -1, offset);
 	}
@@ -429,6 +504,9 @@ std::int32_t unmap(const std::uintptr_t address, const std::uintptr_t length)
 		}
 		give_back_pages(address, static_cast<std::uint32_t>(detail::whole_pages(length) / qos::runtime::PAGE_SIZE));
 		detail::forget(address, address + detail::whole_pages(length));
+#if defined(__x86_64__)
+		detail::remove(detail::high_reserved, address, address + detail::whole_pages(length));
+#endif
 		return 0;
 	}
 	const auto result = translation::result_of(munmap(reinterpret_cast<void *>(address), length));
@@ -448,6 +526,9 @@ void unmap_all()
 	}
 	detail::maps.clear();
 	give_back_all();
+#if defined(__x86_64__)
+	detail::high_reserved.clear();
+#endif
 }
 
 std::int32_t protect(const std::uintptr_t address, const std::uint32_t length, const std::uint32_t protection)
@@ -463,6 +544,25 @@ std::int32_t protect(const std::uintptr_t address, const std::uint32_t length, c
 	}
 	const auto wanted = detail::protection_of(protection);
 	const auto pages = length / qos::runtime::PAGE_SIZE + (length % qos::runtime::PAGE_SIZE != 0 ? 1 : 0);
+#if defined(__x86_64__)
+	const auto end = address + std::uintptr_t{pages} * qos::runtime::PAGE_SIZE;
+	if (length != 0 && detail::is_reserved(address, end)) {
+		// access given to a reservation's pages: those it has no pages for
+		// yet get new ones (writable: MAP_PAGES alone, also with threads);
+		// PROT_NONE takes access back from those it has (read only: QOS has
+		// no pages without), keeping what is in them, as Linux does
+		if ((protection & (PROT_READ | PROT_WRITE | PROT_EXEC)) == 0) {
+			return detail::protect_taken(address, end);
+		}
+		bool had_some = false;
+		if (!detail::take_missing(address, end, had_some)) {
+			return -ENOMEM;
+		}
+		if (wanted == qos::syscall::Protection::WRITABLE && !had_some) {
+			return 0;	// all new: writable already
+		}
+	}
+#endif
 	return length == 0 || qos::runtime::protect_pages(address, pages, wanted) ? 0 : -EACCES;
 }
 

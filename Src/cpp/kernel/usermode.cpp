@@ -81,7 +81,7 @@ QOS_CALL void set_thread_data(const ThreadData data)
 	cpuid::write_msr(MSR_FS_BASE, data.base);
 }
 
-QOS_CALL std::uint32_t set_thread_base(const std::uint32_t base)
+QOS_CALL std::uint32_t set_thread_base(const std::uintptr_t base)
 {
 	set_thread_data({0, base});
 	return 0;	// nothing to load: the base is FS's already
@@ -102,7 +102,7 @@ QOS_CALL void set_thread_data(const ThreadData data)
 	asm volatile("mov gs, %0" : : "r"(data.gs) : "memory");	// after the base: loading it reads the entry
 }
 
-QOS_CALL std::uint32_t set_thread_base(const std::uint32_t base)
+QOS_CALL std::uint32_t set_thread_base(const std::uintptr_t base)
 {
 	set_thread_data({thread_data().gs, base});
 	return gdt::THREAD_DATA | gdt::RPL_USER;

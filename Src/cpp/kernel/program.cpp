@@ -488,7 +488,7 @@ QOS_CALL std::uint32_t run_from(Program &program, const std::uintptr_t entry, co
 	const std::uintptr_t thread_base)
 {
 	const auto thread_data = thread_base == 0 ? usermode::NO_THREAD_DATA
-		: usermode::ThreadData{gdt::THREAD_DATA | gdt::RPL_USER, static_cast<std::uint32_t>(thread_base)};
+		: usermode::ThreadData{gdt::THREAD_DATA | gdt::RPL_USER, thread_base};
 	return run_with(program, entry, user_stack_top, thread_data);
 }
 

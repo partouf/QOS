@@ -40,7 +40,7 @@ QOS_CALL std::uintptr_t swap_return(std::uintptr_t return_esp);
 // it switches. run() starts with what it is given.
 struct ThreadData {
 	std::uint32_t gs;
-	std::uint32_t base;
+	std::uintptr_t base;	// in 64-bit code FS's, anywhere in the program's range (above 4GB too)
 };
 constexpr ThreadData NO_THREAD_DATA{gdt::USER_DATA | gdt::RPL_USER, 0};
 QOS_CALL ThreadData thread_data();
@@ -55,7 +55,7 @@ QOS_CALL std::uint32_t run(paging::Space space, std::uintptr_t entry, std::uintp
 
 // SET_THREAD_BASE: base for the running thread from now on (at once, if its
 // GS holds the selector already) -> the selector for GS
-QOS_CALL std::uint32_t set_thread_base(std::uint32_t base);
+QOS_CALL std::uint32_t set_thread_base(std::uintptr_t base);
 
 // Is a ring 3 program running on this processor (that EXIT can return from)?
 bool running();

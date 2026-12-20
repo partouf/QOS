@@ -78,7 +78,7 @@ struct Cpu {
 	// qos::usermode's
 	std::uintptr_t return_esp;	// where EXIT returns to (the kernel's ESP inside enter_user), 0 when no program runs here
 	stacks::Stack kernel_stack;	// for system calls from ring 3
-	std::uint32_t thread_base;	// the running thread's (SET_THREAD_BASE), as in gdt's THREAD_DATA
+	std::uintptr_t thread_base;	// the running thread's (SET_THREAD_BASE), as in gdt's THREAD_DATA
 
 	// qos::program's, under its running_lock
 	program::Program *running_program;	// the one run() is running here, nullptr if none

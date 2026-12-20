@@ -159,6 +159,24 @@ needs that much reserved, the terabyte reservations it does without. On
 QOS every anonymous `mmap` is memory taken at once (libposix's heap), so
 the reservations, not the addresses, stop it now.
 
+Reservations in `bin/linux` (2026-12-20): an anonymous `PROT_NONE` `mmap`
+in a 64-bit program only reserves address space above 4GB (no pages, no
+memory); `mprotect` giving part of it access maps the pages it lacks
+(`MAP_PAGES`, zeroed and writable: also in a program with threads; read
+only or code needs `PROTECT_PAGES`, which QKernel refuses once a program
+has threads); `mprotect` to `PROT_NONE` makes what it has read only (kept,
+as on Linux), `munmap` gives back pages and reservation. glibc's thread
+stacks come that way too (reserved, then made writable). On the way: a
+thread's base (FS, `usermode::ThreadData`, `cpu::Cpu::thread_base`) was
+kept in 32 bits, which cut a TLS block above 4GB.
+
+With them Chrome gets past its reservations and prints its log
+(`--disable-breakpad --disable-crash-reporter` don't keep Crashpad from
+starting in this build): `bin/linux` has no `statfs` (system call 137),
+and Crashpad's `socketpair` (`SOCK_SEQPACKET`) fails with `EINVAL`, after
+which Chrome crashes on purpose (offset `0x6069F62`). Next in its way:
+`SOCK_SEQPACKET`, then the system calls above (`epoll`, `eventfd`, ...).
+
 ## What it would take, in layers
 
 Each is an option with its cost; which and in what order is open.
