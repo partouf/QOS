@@ -22,4 +22,9 @@ std::uint32_t debug_symbols()
 	return system_call(syscall::DEBUG_SYMBOLS);
 }
 
+bool debug_pages(const std::uint32_t number)
+{
+	return system_call(syscall::DEBUG_PAGES, number) != syscall::ERROR;
+}
+
 } // namespace qos::runtime

@@ -250,6 +250,27 @@ constexpr DirectoryRange USER_RANGES[] = {{USER_START / TABLE_COVERS, USER_END /
 constexpr DirectoryRange USER_RANGES[] = {{USER_START / TABLE_COVERS, USER_END / TABLE_COVERS}};
 #endif
 
+// The directory indices for_each_page walks: all of the low 4GB but
+// the recursive mapping, and in long mode the user range above it
+#if defined(__x86_64__)
+constexpr DirectoryRange PAGE_RANGES[] = {{0, DIRECTORY_ENTRIES}, {HIGH_FIRST, HIGH_END}};
+#else
+constexpr DirectoryRange PAGE_RANGES[] = {{0, RECURSIVE_FIRST}};
+#endif
+
+// In a directory entry: it maps a whole table's worth of memory itself (a
+// large page; QOS's own tables have none, the CPU's format allows them)
+constexpr Entry LARGE_PAGE = 1u << 7;
+// The CPU sets these itself: not part of a page's flags
+constexpr Entry ACCESSED_AND_DIRTY = (1u << 5) | (1u << 6);
+
+// The flags map() would be given for entry (NO_EXECUTE from the NX bit)
+std::uint32_t flags_of(const Entry entry)
+{
+	const auto flags = static_cast<std::uint32_t>(entry & ~ADDRESS_MASK & ~ACCESSED_AND_DIRTY) & ~NO_EXECUTE;
+	return (entry & ENTRY_NO_EXECUTE) != 0 ? flags | NO_EXECUTE : flags;
+}
+
 // visit(d) for each user page table of the active space
 template <typename Visit>
 void for_each_user_table(const Visit visit)
@@ -532,6 +553,35 @@ QOS_CALL PageCounts count_user_pages(const Space space, const std::uintptr_t sta
 		activate(previous);
 	}
 	return counts;
+}
+
+QOS_CALL void for_each_page(const Space space, const VisitPage visit, void *const context)
+{
+	const Space previous = active_space();
+	if (space != previous) {
+		activate(space);
+	}
+	for (const auto &range : PAGE_RANGES) {
+		for (auto d = next_table(range.first, range.end); d < range.end; d = next_table(d + 1, range.end)) {
+			const auto directory_entry = directory()[d];
+			if ((directory_entry & LARGE_PAGE) != 0) {	// one entry for a whole table's pages
+				for (std::uint32_t t = 0; t < ENTRIES; ++t) {
+					visit(covered_from(d) + std::uintptr_t{t} * PAGE_SIZE, frames::after(frame_of(directory_entry), t),
+						flags_of(directory_entry & ~LARGE_PAGE), context);
+				}
+				continue;
+			}
+			for (std::uint32_t t = 0; t < ENTRIES; ++t) {
+				const auto entry = table(d)[t];
+				if ((entry & PRESENT) != 0) {
+					visit(covered_from(d) + std::uintptr_t{t} * PAGE_SIZE, frame_of(entry), flags_of(entry), context);
+				}
+			}
+		}
+	}
+	if (space != previous) {
+		activate(previous);
+	}
 }
 
 QOS_CALL UserPages count_user_pages()

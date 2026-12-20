@@ -104,6 +104,14 @@ QOS_CALL std::uint32_t parent_of(std::uint32_t number);
 // Its program::Program::family; ::programs::NONE if none runs with that number
 QOS_CALL std::uint32_t family_of(std::uint32_t number);
 
+// DEBUG_PAGES: the address space of the running program with this number
+// (0: the caller) on QKernel's output, as runs of pages (same flags, next
+// to each other, in one part of the layout: QKernel, its image, heap,
+// thread stacks, libraries, stack, the kernel area's parts, above 4GB),
+// each with its frames; false if none runs with that number. On the boot
+// processor (it activates the program's space for the walk).
+QOS_CALL bool print_pages(std::uint32_t number);
+
 // Create the topic programs::TOPIC and register the exports as the module
 // "programs"; after events, before any module is loaded
 QOS_CALL bool register_exports();

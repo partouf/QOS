@@ -20,4 +20,9 @@ namespace qos::runtime {
 // For testing only, see DEBUG_SYMBOLS in qos/abi/syscall.h
 std::uint32_t debug_symbols();
 
+// For debugging only, see DEBUG_PAGES in qos/abi/syscall.h: the address
+// space of the program with this number (0: this one) on QKernel's output
+// (terminal 0, the serial port); false if none runs with that number
+bool debug_pages(std::uint32_t number = 0);
+
 } // namespace qos::runtime

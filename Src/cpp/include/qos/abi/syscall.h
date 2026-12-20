@@ -175,6 +175,13 @@
 //                Output for testing only.
 //   DEBUG_SYMBOLS  -> EAX = number of symbols. Prints every registered
 //                module and its exports (Id and mangled name).
+//   DEBUG_PAGES  EBX = a program's number (0: the caller) -> EAX = 0 and
+//                its address space printed on QKernel's output (screen and
+//                serial port), as runs of pages: from, to, how many, user
+//                or kernel, rights, flags (by-program, shared, caching),
+//                their frames, and the part of the layout they are in
+//                (qos::programs::print_pages); ERROR if none runs with that
+//                number. Any program's: only for debugging.
 //
 // Pointers from programs are checked with paging::user_readable (the
 // range lies in the caller's user pages) before the kernel reads them.
@@ -229,6 +236,7 @@ enum Number : std::uint32_t {
 	DEBUG_FIRST = 0xDEB00000,	// debug calls from here on
 	DEBUG_PRINT = DEBUG_FIRST,
 	DEBUG_SYMBOLS,
+	DEBUG_PAGES,
 };
 
 constexpr std::uint32_t ERROR = 0xFFFFFFFF;	// -1

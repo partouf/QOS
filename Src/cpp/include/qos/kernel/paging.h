@@ -280,6 +280,15 @@ struct PageCounts {
 };
 QOS_CALL PageCounts count_user_pages(Space space, std::uintptr_t start, std::uintptr_t end);
 
+// visit(page, frame, flags, context) for each present page in space,
+// lowest address first: the kernel's part and the program's, not the
+// recursive mapping. flags as map() takes them (NO_EXECUTE from the NX bit;
+// the accessed and dirty bits the CPU sets left out). Only reads; space is
+// activated for the walk (the active space again after), so visit may not
+// rely on what only the active space maps.
+using VisitPage = void (*)(std::uintptr_t page, frames::Frame frame, std::uint32_t flags, void *context);
+QOS_CALL void for_each_page(Space space, VisitPage visit, void *context);
+
 std::uintptr_t read_cr0();
 std::uintptr_t read_cr3();
 

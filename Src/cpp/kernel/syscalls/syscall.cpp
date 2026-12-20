@@ -155,6 +155,8 @@ QOS_CALL std::uintptr_t carry_out(const std::uintptr_t number, const std::uintpt
 	case DEBUG_SYMBOLS:
 		qos::symbols::print();
 		return qos::symbols::count();
+	case DEBUG_PAGES:
+		return qos::programs::print_pages(first) ? 0 : ERROR;
 	default:
 		return ERROR;
 	}
