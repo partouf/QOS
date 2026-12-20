@@ -16,12 +16,12 @@
 #include "links.h"
 #include "local_sockets.h"
 #include "mounts.h"
+#include "permissions.h"
 #include "layers/removable_layer.h"
 #include "layers/stream_layer.h"
 
-#include "qos/memory.h"
-#include <algorithm>
 #include "qos/abi/module_api.h"
+#include "qos/memory.h"
 #include "qos/modules/fs.h"
 #include "qos/modules/debug.h"
 #include "qos/modules/programs.h"
@@ -58,10 +58,6 @@ std::string_view stream_at(const std::string_view path)
 
 // A struct into a program's buffer (which need not be aligned); false if
 // the buffer isn't one
-// listed as an Entry into out (exactly its size), its name into name as
-// far as it reaches
-bool put_listed(const Listed &listed, std::span<char> out, std::span<char> name);
-
 template <typename Struct>
 bool put(const Struct &value, const std::span<char> out)
 {
@@ -72,6 +68,8 @@ bool put(const Struct &value, const std::span<char> out)
 	return true;
 }
 
+// listed as an Entry into out (exactly its size), its name into name as
+// far as it reaches
 bool put_listed(const Listed &listed, const std::span<char> out, const std::span<char> name)
 {
 	const Entry entry{listed.type, listed.size, listed.flags, static_cast<std::uint32_t>(listed.name.size()), listed.group};
@@ -80,41 +78,6 @@ bool put_listed(const Listed &listed, const std::span<char> out, const std::span
 	}
 	memcpy(name.data(), listed.name.data(), std::min(name.size(), listed.name.size()));
 	return true;
-}
-// The calling program's group (programs::group: GROUP_SYSTEM for the
-// kernel and modules on their own)
-std::uint32_t caller_group()
-{
-	return programs::group(programs::current());
-}
-
-// Whether the caller may change what is at path: nothing (it would be
-// made), or a file of the caller's group or one of a higher number (fs.h)
-bool may_change(const std::string_view path)
-{
-	Entry entry;
-	return !fs::status(path, entry) || entry.group >= caller_group();
-}
-
-// Whether the caller may add, remove or rename entries in the directory
-// that holds path: one of its group or a higher number (fs.h). Under a
-// mount point the layer decides (tmp is the program's own).
-bool may_change_directory_of(const std::string_view path)
-{
-	if (mounts::of_caller(path)) {
-		return true;
-	}
-	const auto slash = path.rfind('/');
-	const auto directory = slash == std::string_view::npos ? std::string_view{} : path.substr(0, slash);
-	Entry entry;
-	return fs::status(directory, entry) && entry.type == Type::DIRECTORY && entry.group >= caller_group();
-}
-
-// Only the system's and the modules' groups mark a file as a module
-// (QKernel loads only those of groups 0 and 1 anyway)
-bool may_set(const std::uint32_t flags)
-{
-	return (flags & MODULE) == 0 || caller_group() <= programs::GROUP_MODULES;
 }
 
 } // namespace fs::detail
@@ -176,7 +139,7 @@ std::uint32_t fs::write(const std::string_view given, const std::uint32_t offset
 {
 	const links::Followed followed{given, links::Last::FOLLOW};
 	const auto path = followed.path();
-	if (!detail::may_change(path)) {
+	if (!permissions::may_change(path)) {
 		return NO_SIZE;
 	}
 	if (const auto mounted = mounts::of_caller(path)) {
@@ -189,20 +152,20 @@ bool fs::create(const std::string_view given)
 {
 	const links::Followed followed{given, links::Last::FOLLOW};
 	const auto path = followed.path();
-	if (!detail::may_change_directory_of(path)) {
+	if (!permissions::may_change_directory_of(path)) {
 		return false;
 	}
 	if (const auto mounted = mounts::of_caller(path)) {
 		return mounted->layer->create(mounted->program, mounted->relative);
 	}
-	return disk::create(path, detail::caller_group());
+	return disk::create(path, permissions::caller_group());
 }
 
 bool fs::make_directory(const std::string_view given)
 {
 	const links::Followed followed{given, links::Last::FOLLOW};
 	const auto path = followed.path();
-	if (!detail::may_change_directory_of(path)) {
+	if (!permissions::may_change_directory_of(path)) {
 		return false;
 	}
 	if (const auto mounted = mounts::of_caller(path)) {
@@ -215,7 +178,7 @@ bool fs::truncate(const std::string_view given, const std::uint32_t size)
 {
 	const links::Followed followed{given, links::Last::FOLLOW};
 	const auto path = followed.path();
-	if (!detail::may_change(path)) {
+	if (!permissions::may_change(path)) {
 		return false;
 	}
 	if (const auto mounted = mounts::of_caller(path)) {
@@ -228,7 +191,7 @@ bool fs::remove(const std::string_view given)
 {
 	const links::Followed followed{given, links::Last::KEEP};
 	const auto path = followed.path();
-	if (!detail::may_change(path) || !detail::may_change_directory_of(path)) {
+	if (!permissions::may_change(path) || !permissions::may_change_directory_of(path)) {
 		return false;
 	}
 	if (const auto mounted = mounts::of_caller(path)) {
@@ -244,8 +207,8 @@ bool fs::rename(const std::string_view given_from, const std::string_view given_
 	const links::Followed followed_to{given_to, links::Last::KEEP};
 	const auto from = followed_from.path();
 	const auto to = followed_to.path();
-	if (!detail::may_change(from) || !detail::may_change(to) || !detail::may_change_directory_of(from)
-		|| !detail::may_change_directory_of(to)) {
+	if (!permissions::may_change(from) || !permissions::may_change(to) || !permissions::may_change_directory_of(from)
+		|| !permissions::may_change_directory_of(to)) {
 		return false;
 	}
 	const auto mounted_from = mounts::of_caller(from);
@@ -297,7 +260,7 @@ bool fs::set_flags(const std::string_view given, const std::uint32_t flags)
 {
 	const links::Followed followed{given, links::Last::FOLLOW};
 	const auto path = followed.path();
-	if ((flags & ~(EXECUTABLE | MODULE)) != 0 || !detail::may_change(path) || !detail::may_set(flags)) {
+	if ((flags & ~(EXECUTABLE | MODULE)) != 0 || !permissions::may_change(path) || !permissions::may_set(flags)) {
 		return false;
 	}
 	if (const auto mounted = mounts::of_caller(path)) {
