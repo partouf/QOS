@@ -63,8 +63,8 @@ QOS_CALL void set_command(std::string_view command);
 // WAIT: wait, interrupts on, until one is free); without any AP: ERROR. Prints "Running ... on
 // CPU ...", or why it couldn't run; the AP prints "... exited with ..."
 // when it ends, announces programs::ENDED and is free again; the boot
-// processor frees the program's memory at its next run() (frames and page
-// tables have no lock yet, so only it touches them). The program's
+// processor frees the program's memory at its next run() (page tables have
+// no lock, so only it touches them). The program's
 // number, or syscall::ERROR if it didn't start. Only on the boot processor
 // (ERROR elsewhere, e.g. from a program's module call).
 QOS_CALL std::uint32_t run(::programs::IfNoFreeCore if_no_free_core, std::string_view name,

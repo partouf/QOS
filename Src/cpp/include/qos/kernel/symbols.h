@@ -6,7 +6,7 @@
 // registry (register_module, lookup, find), the trampoline page, calls
 // through INT 0x81 with argument checks, and the LOOKUP system call
 // (syscall.cpp). Programs import exports like functions of a shared
-// library: compile.sh links them against each module's import library
+// library: they are linked against each module's import library
 // (Output/lib<module>.so), and qos::program::load binds every import to
 // its symbol's trampoline. qos::runtime::lookup / call are for looking a
 // symbol up at run time.

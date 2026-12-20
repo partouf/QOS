@@ -26,7 +26,7 @@
 // print with qos::runtime::print (qos/runtime/print.h).
 //
 // User programs only (compiled hosted, with third_party/fmt/include on the
-// include path, see compile.sh).
+// include path, see tools/make_toolchain.sh).
 
 #define FMT_HEADER_ONLY
 #define FMT_USE_LOCALE 0

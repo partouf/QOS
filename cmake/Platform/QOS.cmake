@@ -15,7 +15,7 @@ set(CMAKE_DL_LIBS "")
 # at most 12 characters
 set(CMAKE_PLATFORM_NO_VERSIONED_SONAME 1)
 foreach(language C CXX)
-	# the link is ld itself (the toolchain's rules): its option, not gcc's -Wl,
+	# the link goes through the compiler (the toolchain's rules): gcc's -Wl,
 	set(CMAKE_SHARED_LIBRARY_SONAME_${language}_FLAG "-Wl,-soname,")
 	set(CMAKE_SHARED_LIBRARY_CREATE_${language}_FLAGS "")
 	set(CMAKE_SHARED_LIBRARY_RUNTIME_${language}_FLAG "")

@@ -94,7 +94,7 @@ public:
 		READ,		// from the start; writing fails
 		APPEND,		// writes go to the end
 		OVERWRITE,	// from the start, over what is there (the size
-				// doesn't shrink: fs can't truncate yet)
+				// doesn't shrink)
 	};
 	File(std::string_view path, Mode mode);
 	~File();

@@ -93,7 +93,7 @@ std::uint32_t read_within(Channel channel, std::span<char> data, std::uint32_t m
 // channels::connect_file(program, channel, path, append) -> whether that
 // program's channel now leads to the file at path: OUT and ERR write from
 // its end (append) or from its start, over what is there (the size doesn't
-// shrink: fs can't truncate yet); IN reads from its start (append doesn't
+// shrink); IN reads from its start (append doesn't
 // apply). Or to a stream of the caller's family (fs::STREAMS): IN reads it,
 // OUT and ERR write to it. Or to NULL_DEVICE, in every program's place (its
 // own mounts don't matter): IN is at its end, what OUT and ERR write goes

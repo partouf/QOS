@@ -110,8 +110,8 @@ std::atomic_ref<ProgramState> state_of(ProgramEntry &entry)
 }
 
 // What the AP runs: the program until it exits, then everything about its
-// end but its memory (frames and page tables have no lock yet: the boot
-// processor frees that). The AP is free again when this returns.
+// end but its memory (page tables have no lock: the boot processor frees
+// that). The AP is free again when this returns.
 QOS_CALL void run_on_this_core(void *argument)
 {
 	auto &entry = *static_cast<ProgramEntry *>(argument);

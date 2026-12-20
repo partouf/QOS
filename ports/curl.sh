@@ -6,9 +6,8 @@
 # /etc/cacert.pem (etc/cacert.pem, not on the image: put a CA bundle there,
 # or use -k). Every protocol curl has is built; HTTP and HTTPS are the
 # tested ones. On libposix's sockets
-# (Docs/PosixSockets.md). No wakeup pair (CURL_DISABLE_SOCKETPAIR): QOS has
-# no pipe or socketpair, and curl's fallback, a TCP connection over
-# 127.0.0.1, needs a loopback device; only curl_multi_wakeup goes with it.
+# (Docs/PosixSockets.md). No wakeup pair (CURL_DISABLE_SOCKETPAIR): only
+# curl_multi_wakeup goes with it.
 # --programs: the curl tool as bin/curl.
 PORT_VERSION=8.23.0
 PORT_URL=https://curl.se/download/curl-8.23.0.tar.gz

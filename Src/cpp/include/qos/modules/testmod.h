@@ -12,7 +12,7 @@
 // testmod::add(std::uint32_t, std::uint32_t) is _ZN7testmod3addEjj.
 //
 // User programs: the declarations are what a program calls. Linked
-// against the import library Output/libtestmod.so (compile.sh), they
+// against the import library Output/libtestmod.so, they
 // become imports (undefined _ZN7testmod3addEjj with a PLT entry), which
 // QKernel binds to the symbol's trampoline when it loads the program.
 //
