@@ -470,7 +470,8 @@ build_module() {
 	radeon) LINK_EXTRA="$imports $OUT/libpci.so $OUT/libdebug.so $OUT/libuptime.so $OUT/libchannels.so" link_module radeon Src/modules/radeon Src/cpp/common/text_line.cpp ;;
 	usb) LINK_EXTRA="$imports $OUT/libfs.so $OUT/libpci.so $OUT/libuptime.so $OUT/libkeyboard.so $OUT/libdebug.so" \
 		link_module usb Src/modules/usb Src/cpp/common/text_line.cpp ;;
-	g19) LINK_EXTRA="$imports $OUT/libusb.so $OUT/libfs.so $OUT/libdebug.so" link_module g19 Src/modules/g19 ;;
+	g19) LINK_EXTRA="$imports $OUT/libusb.so $OUT/libfs.so $OUT/libdebug.so $OUT/libevents.so" \
+		link_module g19 Src/modules/g19 ;;
 	hotkeys) LINK_EXTRA="$imports $OUT/libkeyboard.so $OUT/libevents.so $OUT/libfs.so $OUT/libuptime.so $OUT/libdebug.so $OUT/libchannels.so $OUT/libhdaudio.so" \
 		link_module hotkeys Src/modules/hotkeys $CONFIG_FILE Src/cpp/common/text_line.cpp ;;
 	startup) LINK_EXTRA="$imports $OUT/libprograms.so $OUT/libchannels.so $OUT/libcpus.so $OUT/libfs.so $OUT/libradeon.so $OUT/libbochsvga.so $OUT/libdisplay.so $OUT/libhdaudio.so $OUT/libdebug.so" link_module startup Src/modules/startup $CONFIG_FILE ;;
@@ -775,7 +776,7 @@ build_program() {
 # volume, the one that is flashed. To add one: its name here, then
 # ./build.sh NAME (QKernel reads programs from the disk through the module
 # fs). bin holds 25 files at most (the ports' programs included).
-PROGRAMS="ls motd echo lsmod cat ln lsacpi lspci ifconfig logger nettermd partitions temperature probed tasklist ftasklist hashsum df sh sshd smartctl lscpu ntpdate linux smb wayland"
+PROGRAMS="ls motd echo lsmod cat ln lsacpi lspci ifconfig logger nettermd partitions temperature probed tasklist ftasklist hashsum df sh sshd smartctl lscpu ntpdate linux smb wayland g19d"
 # Programs for data/bin on the FAT32 data partition (in $PATH as bin is), not
 # on the QOS volume: for what the system can do without, bin has few places.
 # tools/make_test_disk.sh puts them there; onto a machine with
@@ -793,7 +794,7 @@ TEST_PROGRAMS="hello pathtest bsptest frametest evtest fstest heaptest fattest s
 # The programs of PROGRAMS in sbin/, out of sh's PATH (/bin): the daemons,
 # started at boot (mods/startup), and ntpdate (setting the clock needs
 # group 2 or lower: run it from probed)
-DAEMON_PROGRAMS="probed nettermd sshd ntpdate wayland"
+DAEMON_PROGRAMS="probed nettermd sshd ntpdate wayland g19d"
 # program_file NAME: its file (bin/NAME on the QOS volume, a daemon
 # sbin/NAME; on the data partition data/bin/NAME, or of a test program
 # test/NAME)

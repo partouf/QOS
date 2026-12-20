@@ -37,6 +37,7 @@ void transfer_done(xhci::Controller &controller, const xhci::Trb &event)
 {
 	keyboards::transfer_done(controller, event);	// each only looks at its own
 	special_keys::transfer_done(controller, event);
+	devices::transfer_done(controller, event);
 }
 
 // Every timer tick: each controller's events (keyboard reports among them),
@@ -151,6 +152,11 @@ bool usb::bulk_out(const Claimed device, const std::uint8_t endpoint, const std:
 	return devices::bulk_out(device, endpoint, data);
 }
 
+bool usb::listen(const Claimed device, const std::uint8_t endpoint, const std::uintptr_t handler, const std::uintptr_t argument)
+{
+	return devices::listen(device, endpoint, reinterpret_cast<ReportHandler>(handler), argument);
+}
+
 namespace usb::detail {
 
 constexpr qos::module_api::Export EXPORTS[] = {
@@ -160,6 +166,8 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<usb::claim>("claim", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<usb::control_out>("control_out", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<usb::bulk_out>("bulk_out", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<static_cast<bool (*)(usb::Claimed, std::uint8_t, std::uintptr_t, std::uintptr_t)>(usb::listen)>("listen",
+		qos::module_api::MODULES_ONLY),
 };
 
 } // namespace usb::detail

@@ -70,12 +70,13 @@ std::uint32_t controllers();
 // module that drives it. Claimed{0}: none. A claimed device's calls run on
 // the caller's core and rest (uptime::nap) while a transfer goes on; one at
 // a time per device: a second call rests until the first is done. Modules
-// only. Devices on xHCI controllers; its interrupt endpoints not yet.
+// only. Devices on xHCI controllers.
 enum class Claimed : std::uint32_t {};
 
 // usb::claim(vendor, product) -> the first device of those ids that is
 // configured but driven by nothing and not claimed yet: its first bulk OUT
-// and IN endpoints configured, its configuration set. For good
+// and IN endpoints configured, its configuration set (its interrupt
+// endpoints: listen). For good
 [[nodiscard]] Claimed claim(std::uint16_t vendor, std::uint16_t product);
 
 // usb::control_out(device, request_type, request, value, index, data) ->
@@ -89,5 +90,22 @@ constexpr std::uint32_t CONTROL_MOST = 2048;
 // the device's bulk OUT endpoint (its address, such as 0x02), waited for:
 // copied into DMA memory and sent 64KB at a time
 [[nodiscard]] bool bulk_out(Claimed device, std::uint8_t endpoint, std::span<const std::byte> data);
+
+// A claimer's function for reports: handler(argument, report). Called on
+// whichever processor takes in the controller's events (its timer tick, or
+// one waiting for a transfer), with interrupts off and usb's event lock
+// held: short, no waiting, no usb calls; publishing an event is fine.
+using ReportHandler = void (*)(std::uintptr_t argument, std::span<const std::byte> report);
+
+// usb::listen(device, endpoint, handler, argument) -> whether every report
+// of the device's interrupt IN endpoint (its address, such as 0x81) goes
+// to handler from now on, until the endpoint fails (at most 4 a device;
+// reports up to 512 bytes). The handler's address as a number: call the
+// overload below.
+[[nodiscard]] bool listen(Claimed device, std::uint8_t endpoint, std::uintptr_t handler, std::uintptr_t argument);
+[[nodiscard]] inline bool listen(const Claimed device, const std::uint8_t endpoint, const ReportHandler handler, const std::uintptr_t argument)
+{
+	return usb::listen(device, endpoint, reinterpret_cast<std::uintptr_t>(handler), argument);
+}
 
 } // namespace usb

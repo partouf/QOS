@@ -5,8 +5,10 @@
 
 #include "bulk.h"
 #include "standard.h"
+#include "xhci_registers.h"
 
 #include "qos/spinlock.h"
+#include "qos/modules/debug.h"
 #include "qos/modules/memory.h"
 #include "qos/modules/uptime.h"
 #include "qos/text_line.h"
@@ -29,11 +31,26 @@ struct Claim {
 	std::uintptr_t buffer;	// DMA, BulkDevice::MOST_BYTES
 	std::uint32_t buffer_physical;
 	std::atomic<bool> is_busy;
+	std::uint32_t listened;	// interrupt IN endpoints handed to listen: their rings and report rooms
+};
+
+// An interrupt IN endpoint whose reports go to a function of the claimer
+struct Listener {
+	xhci::Controller *controller;
+	std::uint32_t slot;
+	std::uint32_t dci;
+	xhci::ProducerRing *ring;
+	const volatile std::uint8_t *buffer;
+	std::uint32_t buffer_physical;
+	std::uint32_t length;
+	ReportHandler handler;
+	std::uintptr_t argument;
 };
 
 std::vector<UsbDevice *> *unclaimed;	// made by the first keep_unclaimed
 std::vector<Claim *> *claims;
-qos::SpinLock claims_lock;	// both lists
+std::vector<Listener> *listeners;
+qos::SpinLock claims_lock;	// the three lists
 
 // The configuration (read again into the device's buffer): the first bulk
 // OUT and bulk IN endpoints of the interfaces' first settings
@@ -72,6 +89,34 @@ BulkEndpoints find_bulk(UsbDevice &device)
 		}
 	}
 	return found;
+}
+
+// The endpoint of that address in the first settings of the configuration
+// (read again into the device's buffer)
+std::optional<standard::EndpointDescriptor> find_endpoint(UsbDevice &device, const std::uint8_t address)
+{
+	const auto length = read_configuration(device);
+	const auto *bytes = reinterpret_cast<const std::uint8_t *>(device.buffer);
+	bool is_first_setting = false;
+	for (std::uint32_t at = 0; at + 2 <= length && bytes[at] >= 2 && at + bytes[at] <= length; at += bytes[at]) {
+		const auto type = bytes[at + 1];
+		if (type == standard::DESCRIPTOR_INTERFACE && bytes[at] >= sizeof(standard::InterfaceDescriptor)) {
+			is_first_setting = bytes[at + 3] == 0;
+		} else if (type == standard::DESCRIPTOR_ENDPOINT && is_first_setting && bytes[at] >= sizeof(standard::EndpointDescriptor)
+			&& bytes[at + 2] == address) {
+			standard::EndpointDescriptor endpoint;
+			memcpy(&endpoint, bytes + at, sizeof(endpoint));
+			return endpoint;
+		}
+	}
+	return std::nullopt;
+}
+
+void ask_for_report(const Listener &listener)
+{
+	listener.ring->push(xhci::Trb{listener.buffer_physical, 0, listener.length,
+		xhci::trb_type(xhci::TRB_NORMAL) | xhci::TRB_COMPLETION | xhci::TRB_SHORT_PACKET});
+	listener.controller->ring_doorbell(listener.slot, listener.dci);
 }
 
 Claim *claim_of(const Claimed claimed)
@@ -131,7 +176,7 @@ Claimed claim(const std::uint16_t vendor, const std::uint16_t product)
 		device = *found;
 		detail::unclaimed->erase(found);
 	}
-	auto *claim = new detail::Claim{device, nullptr, 0, 0, 0, false};
+	auto *claim = new detail::Claim{device, nullptr, 0, 0, 0, false, 0};
 	const auto endpoints = detail::find_bulk(*device);
 	if (endpoints.out) {
 		claim->buffer = memory::allocate_dma(BulkDevice::MOST_BYTES);
@@ -193,6 +238,73 @@ bool bulk_out(const Claimed claimed, const std::uint8_t endpoint, const std::spa
 		done += piece;
 	}
 	return true;
+}
+
+bool listen(const Claimed claimed, const std::uint8_t endpoint, const ReportHandler handler, const std::uintptr_t argument)
+{
+	auto *claim = detail::claim_of(claimed);
+	if (claim == nullptr || handler == nullptr || (endpoint & standard::ENDPOINT_IN) == 0) {
+		return false;
+	}
+	const detail::Turn turn{*claim};
+	auto &device = *claim->device;
+	const auto found = detail::find_endpoint(device, endpoint);
+	if (!found || (found->attributes & 3) != standard::TRANSFER_INTERRUPT || (found->max_packet & 0x7FF) > detail::REPORT_ROOM
+		|| claim->listened == detail::MOST_ENDPOINTS) {
+		return false;
+	}
+	const auto which = claim->listened;
+	auto &ring = device.interrupt_rings[which];
+	if ((which != 0 && !ring.start()) || !detail::configure_interrupt_in(device, *found, ring)) {	// the first was started with the device
+		detail::log_device(device, "an interrupt endpoint that can't be configured");
+		return false;
+	}
+	++claim->listened;
+	const auto offset = detail::REPORT_OFFSET + which * detail::REPORT_ROOM;
+	const detail::Listener listener{device.controller, device.slot, xhci::dci_of(endpoint), &ring,
+		reinterpret_cast<const volatile std::uint8_t *>(device.buffer + offset), device.buffer_physical + offset,
+		static_cast<std::uint32_t>(found->max_packet & 0x7FF), handler, argument};
+	{
+		const qos::SpinLock::Hold hold{detail::claims_lock};
+		if (detail::listeners == nullptr) {
+			detail::listeners = new std::vector<detail::Listener>{};
+		}
+		detail::listeners->push_back(listener);
+	}
+	detail::ask_for_report(listener);
+	return true;
+}
+
+void transfer_done(xhci::Controller &controller, const xhci::Trb &event)
+{
+	std::optional<detail::Listener> found;
+	{
+		const qos::SpinLock::Hold hold{detail::claims_lock};
+		if (detail::listeners == nullptr) {
+			return;
+		}
+		const auto listener = std::ranges::find_if(*detail::listeners, [&](const detail::Listener &one) {
+			return one.controller == &controller && one.slot == xhci::slot_of(event.control) && one.dci == xhci::endpoint_of(event.control);
+		});
+		if (listener == detail::listeners->end()) {
+			return;
+		}
+		found = *listener;
+	}
+	const auto code = xhci::completion_of(event.status);
+	if (code != xhci::COMPLETION_SUCCESS && code != xhci::COMPLETION_SHORT_PACKET) {
+		qos::TextLine line;
+		debug::log(line.add("usb: claimed device in slot ").add_number(found->slot).add(": interrupt transfer failed, completion code ")
+			.add_number(code).add("\n").view());
+		return;	// a halted endpoint: no more reports asked for
+	}
+	std::byte report[detail::REPORT_ROOM];
+	const auto received = found->length - std::min(found->length, xhci::residual_of(event.status));
+	for (std::uint32_t i = 0; i < received; ++i) {
+		report[i] = static_cast<std::byte>(found->buffer[i]);
+	}
+	found->handler(found->argument, std::span<const std::byte>{report, received});
+	detail::ask_for_report(*found);
 }
 
 } // namespace usb::devices

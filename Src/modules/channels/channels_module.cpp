@@ -337,7 +337,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<channels::inherit>("inherit", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::show>("show", detail::DAEMONS_AND_UP),
 	qos::module_api::export_function<channels::scroll>("scroll", qos::module_api::MODULES_ONLY),
-	qos::module_api::export_function<channels::shown>("shown", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<channels::shown>("shown", detail::DAEMONS_AND_UP),
 	qos::module_api::export_function<channels::terminal_of>("terminal_of"),
 	qos::module_api::export_function<static_cast<bool (*)(channels::Channel, std::span<char>)>(channels::size)>("size"),
 	qos::module_api::export_function<channels::watch>("watch", qos::module_api::MODULES_ONLY),

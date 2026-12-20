@@ -1,6 +1,7 @@
 // The ring 0 module g19 (interface qos/modules/g19.h): the G19's LCD as the
 // device fb1; the panel itself is panel.cpp's. This file holds the exports
 // and init.
+#include "keys.h"
 #include "panel.h"
 
 #include "qos/modules/debug.h"
@@ -32,6 +33,9 @@ std::uint32_t init(const qos::module_api::Environment &)
 	}
 	is_started = panel::start(lcd) && fs::add_device("fb1", reinterpret_cast<std::uintptr_t>(&write_device));
 	debug::print(is_started ? "g19: the LCD is /dev/fb1\n" : "g19: no /dev/fb1\n");
+	if (is_started && !keys::start(lcd)) {
+		debug::print("g19: no keys\n");
+	}
 	return 0;
 }
 

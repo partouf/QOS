@@ -322,6 +322,24 @@ bool configure_bulk(UsbDevice &device, const standard::EndpointDescriptor &out, 
 	return configured.code == xhci::COMPLETION_SUCCESS && request(device, 0, standard::SET_CONFIGURATION, configuration, 0);
 }
 
+bool configure_interrupt_in(UsbDevice &device, const standard::EndpointDescriptor &endpoint, const xhci::ProducerRing &ring)
+{
+	const auto dci = xhci::dci_of(endpoint.address);
+	clear_input(device);
+	input_entry(device, 0)[1] = 1u << 0 | 1u << dci;
+	memcpy(const_cast<std::uint32_t *>(input_entry(device, 1)), reinterpret_cast<const void *>(device.output), 16);
+	auto *slot = input_entry(device, 1);
+	const auto last_dci = std::max(slot[0] >> 27, dci);
+	slot[0] = (slot[0] & ~(0x1Fu << 27)) | last_dci << 27;
+	slot[3] = 0;
+	const std::uint32_t max_packet = endpoint.max_packet & 0x7FF;
+	fill_endpoint(device, dci, xhci::ENDPOINT_INTERRUPT_IN, max_packet, interval_of(device.speed, endpoint.interval),
+		ring.dequeue_pointer(), max_packet);
+	const auto configured = device.controller->command(xhci::Trb{device.input_physical, 0, 0,
+		xhci::trb_type(xhci::TRB_CONFIGURE_ENDPOINT) | xhci::trb_slot(device.slot)});
+	return configured.code == xhci::COMPLETION_SUCCESS;
+}
+
 BulkDevice *make_bulk(UsbDevice &device, const std::uint8_t out, const std::uint8_t in, const std::uint32_t max_packet)
 {
 	return new XhciBulk{device, out, in, max_packet};

@@ -35,6 +35,9 @@ bool start_keyboard(UsbDevice &device, const Found &found, std::vector<Found> ot
 // given (bulk_rings[0] and [1] started for them), then SET_CONFIGURATION
 bool configure_bulk(UsbDevice &device, const standard::EndpointDescriptor &out, const std::optional<standard::EndpointDescriptor> &in,
 	std::uint8_t configuration);
+// Configure Endpoint adding an interrupt IN endpoint on ring (started),
+// the configuration already set
+bool configure_interrupt_in(UsbDevice &device, const standard::EndpointDescriptor &endpoint, const xhci::ProducerRing &ring);
 // The configured bulk endpoints (in 0: none) as a BulkDevice, for good;
 // max_packet that of the endpoint the transfers go out on
 BulkDevice *make_bulk(UsbDevice &device, std::uint8_t out, std::uint8_t in, std::uint32_t max_packet);

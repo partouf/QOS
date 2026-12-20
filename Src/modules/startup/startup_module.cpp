@@ -51,7 +51,7 @@ std::uint32_t startup::run()
 	programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/motd"sv, {}, {.terminal = 1});
 	programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/ls"sv, {"-lR"sv, "/"sv}, {.terminal = 2});	// the whole disk
 	programs::run(programs::IfNoFreeCore::WAIT, "bin/lspci"sv, {}, {.terminal = 5});	// a processor once motd or ls is done
-	// the shell, shown (Lua is bin/lua from it, and on terminal 6); a
+	// the shell, shown (Lua is bin/lua from it); a
 	// processor once motd or ls is done; without bin/sh terminal 0 stays
 	if (programs::run(programs::IfNoFreeCore::WAIT, "bin/sh"sv, {}, {.terminal = 4, .sharing = programs::Sharing::ALLOWED}) != programs::FAILED) {
 		static_cast<void>(channels::show(static_cast<channels::Terminal>(4)));
@@ -60,8 +60,11 @@ std::uint32_t startup::run()
 	// (Alt+F4); clients find it through XDG_RUNTIME_DIR and WAYLAND_DISPLAY
 	// (userenv). Without a picture to draw in (VGA text) it ends at once.
 	programs::run(programs::IfNoFreeCore::WAIT, "sbin/wayland"sv, {}, {.terminal = 3, .sharing = programs::Sharing::ALLOWED});
-	// Lua on terminal 6, served over UDP port 2323 (nc -u ADDRESS 2323) and telnet (telnet ADDRESS)
-	programs::run(programs::IfNoFreeCore::WAIT, "bin/lua"sv, {"-i"sv}, {.terminal = 6, .sharing = programs::Sharing::ALLOWED});
+	// the G19's LCD and keys (Docs/G19Daemon.md): a film it plays shows on
+	// its terminal, 6 (Alt+F7); without a G19 it ends at once. Terminal 6 is
+	// served over UDP port 2323 (nc -u ADDRESS 2323) and telnet (telnet ADDRESS)
+	programs::run(programs::IfNoFreeCore::WAIT, "sbin/g19d"sv, {}, {.terminal = 6, .sharing = programs::Sharing::ALLOWED,
+		.group = programs::GROUP_DAEMONS});
 	programs::run(programs::IfNoFreeCore::WAIT, "sbin/nettermd"sv, {"2323"sv, "6"sv, "23"sv},
 		{.sharing = programs::Sharing::ALLOWED, .group = programs::GROUP_DAEMONS});
 	// SSH on port 22 (ssh ADDRESS COMMAND), in SSHD_GROUP: its lines on terminal 0

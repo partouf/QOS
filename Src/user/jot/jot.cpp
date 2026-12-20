@@ -6,12 +6,15 @@
 //   jot -c 00FF00 -s 2 green
 // -c RRGGBB: the letters' colour (white otherwise), -b RRGGBB the background's
 // (black); -s N: letters N times as large (1 to 5; each dot of the font a
-// block of N by N pixels).
+// block of N by N pixels). -d: the lines go to g19d's text mode instead
+// (sbin/g19d, the local socket "g19d"), which keeps them and draws them
+// itself; colours and size are its own then.
 #include "qos/modules/channels.h"
 #include "qos/modules/fs.h"
 #include "qos/modules/g19.h"
 #include "qos/runtime/print.h"
 #include "qos/runtime/program.h"
+#include "qos/runtime/programs.h"
 #include "qos/runtime/stream.h"
 
 #include <charconv>
@@ -25,6 +28,8 @@
 namespace jot::detail {
 
 constexpr std::uint32_t LARGEST = 5;
+constexpr std::string_view DAEMON = "g19d";	// its local socket
+constexpr std::uint32_t REST = 1000;	// microseconds, while its socket is full
 constexpr std::uint16_t WHITE = 0xFFFF;
 constexpr std::uint16_t BLACK = 0x0000;
 
@@ -120,6 +125,34 @@ std::vector<std::uint16_t> draw(const Font &font, const std::vector<std::string>
 	return picture;
 }
 
+// lines to g19d's text mode: 0, or 1 if it doesn't listen
+int send_to_daemon(const std::vector<std::string> &lines)
+{
+	sockets::Stream stream;
+	if (fs::open_socket(DAEMON, stream) != 0) {
+		qos::runtime::println(qos::runtime::stream::err(), "jot: g19d doesn't run (no local socket {})", DAEMON);
+		return 1;
+	}
+	std::string text;
+	for (const auto &line : lines) {
+		text += line + '\n';
+	}
+	std::span<const std::byte> left{reinterpret_cast<const std::byte *>(text.data()), text.size()};
+	while (!left.empty()) {
+		const auto sent = fs::send(stream, left);
+		if (sent == fs::NO_SIZE) {
+			break;
+		}
+		if (sent == fs::NOT_YET) {
+			qos::runtime::rest(REST);
+			continue;
+		}
+		left = left.subspan(sent);
+	}
+	fs::close_socket(stream);
+	return 0;
+}
+
 } // namespace jot::detail
 
 int main()
@@ -128,11 +161,14 @@ int main()
 	std::uint16_t ink = detail::WHITE;
 	std::uint16_t paper = detail::BLACK;
 	std::uint32_t scale = 1;
+	bool is_to_daemon = false;
 	std::vector<std::string> lines;
 	const auto arguments = qos::runtime::arguments();
 	for (std::uint32_t i = 0; i < arguments.size(); ++i) {
 		const std::string_view argument = arguments[i];
-		if (argument == "-s" && i + 1 < arguments.size()) {
+		if (argument == "-d") {
+			is_to_daemon = true;
+		} else if (argument == "-s" && i + 1 < arguments.size()) {
 			const auto size = arguments[++i];
 			const auto [end, error] = std::from_chars(size.data(), size.data() + size.size(), scale);
 			if (error != std::errc{} || end != size.data() + size.size() || scale < 1 || scale > detail::LARGEST) {
@@ -152,6 +188,9 @@ int main()
 	}
 	if (lines.empty()) {
 		lines = detail::standard_input_lines();
+	}
+	if (is_to_daemon) {
+		return detail::send_to_daemon(lines);
 	}
 	const auto font = detail::read_font();
 	if (!font) {

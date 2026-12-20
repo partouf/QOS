@@ -6,6 +6,9 @@
 // one at a time (a second rests until the first is done), and rest
 // meanwhile.
 
+#include "controller.h"
+#include "rings.h"
+
 #include "qos/modules/usb.h"
 
 #include <cstddef>
@@ -31,5 +34,13 @@ bool control_out(Claimed claimed, std::uint8_t request_type, std::uint8_t reques
 
 // data out on its bulk OUT endpoint, in transfers of BulkDevice::MOST_BYTES
 bool bulk_out(Claimed claimed, std::uint8_t endpoint, std::span<const std::byte> data);
+
+// Reports of an interrupt IN endpoint to handler(argument, report), until
+// the endpoint fails
+bool listen(Claimed claimed, std::uint8_t endpoint, ReportHandler handler, std::uintptr_t argument);
+
+// A transfer event of the controller, if it is a listened endpoint's
+// (called with the controller's events lock held)
+void transfer_done(xhci::Controller &controller, const xhci::Trb &event);
 
 } // namespace usb::devices

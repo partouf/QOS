@@ -256,7 +256,8 @@ bool close_remote(Terminal terminal);
 
 // channels::shown() -> the terminal on the screen (0 before take_screen);
 // QKernel's keyboard driver gives it as the key of every keyboard event.
-// Modules only.
+// Modules, and programs of groups 0 to 2 (as show: to bring back the one
+// that was there).
 Terminal shown();
 
 // channels::scroll(lines): the shown terminal's view lines further back

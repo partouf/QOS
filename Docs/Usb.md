@@ -340,7 +340,7 @@ control requests.
 - `bin/linux` knows `fb1` too (its ioctls, mapping): ffmpeg plays on it,
   `ffmpeg -re -i FILE -s 320x240 -pix_fmt rgb565le -f fbdev /dev/fb1`, at
   25 frames a second on the E-350.
-- Still open: the keys.
+- The keys: events on `g19.keys` (`usb::listen`, the layout in `G19Daemon.md`); `sbin/g19d` uses them (`G19Daemon.md`).
 
 ### Options for how programs use it
 

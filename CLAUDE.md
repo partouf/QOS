@@ -55,6 +55,7 @@ Reference documentation, read the part you work on:
 | `Docs/LinuxPrograms.md` | `bin/linux`: running Linux programs of the image's width (a layer in ring 3): system calls through `AT_SYSINFO`, in 64-bit through `SYSCALL` (QKernel passes them on), loading, dynamic programs (the build machine's own, with Linux's loader and libraries in `/data/linux`), sockets, what isn't there yet |
 | `Docs/LinuxGraphics.md` | Linux programs that draw without X: built, `/dev/fb0` written and mapped (Doom runs, ffmpeg and mplayer play video: the module `display`, `bin/linux`); to do, mpv, SDL2, in order of difficulty |
 | `Docs/Usb.md` | investigation: a native USB keyboard (xHCI/OHCI/EHCI, BIOS handoff, hubs, HID boot protocol, polling or MSI, the E-350's G19 on the ASMedia xHCI) and the Logitech G19's LCD (046d:c229: the frame format, brightness, keys) |
+| `Docs/G19Daemon.md` | `sbin/g19d`, the daemon of the G19's LCD and keys: a text mode (lines from the local socket `g19d`, `jot -d`) and a media menu (folders and films chosen with the LCD keys, played with mplayer on the main screen, terminal 6); the keys' layout, the choices made |
 | `Docs/APIC.md`, `Docs/OpenWork.md`, `Docs/FileSys.txt` | the APIC plan, open work, the file system format |
 
 Skills (`.claude/skills/`): load the one that covers the work before starting on it. **The design is the user's:** no fundamental change (to the kernel above all) without a new choice by the user (skill `qos-kernel`).
