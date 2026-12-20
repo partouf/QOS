@@ -12,6 +12,7 @@
 //   usb::Device device;
 //   for (std::uint32_t index = 0; usb::device(index, device); ++index) { ... }
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 
@@ -64,5 +65,29 @@ std::uint32_t count();
 
 // usb::controllers() -> how many xHCI and EHCI controllers run
 std::uint32_t controllers();
+
+// A device that none of usb's own drivers takes (the G19's LCD), for a
+// module that drives it. Claimed{0}: none. A claimed device's calls run on
+// the caller's core and rest (uptime::nap) while a transfer goes on; one at
+// a time per device: a second call rests until the first is done. Modules
+// only. Devices on xHCI controllers; its interrupt endpoints not yet.
+enum class Claimed : std::uint32_t {};
+
+// usb::claim(vendor, product) -> the first device of those ids that is
+// configured but driven by nothing and not claimed yet: its first bulk OUT
+// and IN endpoints configured, its configuration set. For good
+[[nodiscard]] Claimed claim(std::uint16_t vendor, std::uint16_t product);
+
+// usb::control_out(device, request_type, request, value, index, data) ->
+// whether the device took a control request from the host, with data (at
+// most CONTROL_MOST bytes; may be empty)
+constexpr std::uint32_t CONTROL_MOST = 2048;
+[[nodiscard]] bool control_out(Claimed device, std::uint8_t request_type, std::uint8_t request, std::uint16_t value, std::uint16_t index,
+	std::span<const std::byte> data);
+
+// usb::bulk_out(device, endpoint, data) -> whether all of data went out on
+// the device's bulk OUT endpoint (its address, such as 0x02), waited for:
+// copied into DMA memory and sent 64KB at a time
+[[nodiscard]] bool bulk_out(Claimed device, std::uint8_t endpoint, std::span<const std::byte> data);
 
 } // namespace usb

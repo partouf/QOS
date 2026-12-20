@@ -2,6 +2,7 @@
 // (functions.cpp)
 #pragma once
 
+#include "bulk.h"
 #include "devices/detail/device.h"
 #include "disk_interface.h"
 #include "standard.h"
@@ -30,6 +31,13 @@ bool configure(UsbDevice &device, const Found &found, const std::span<const Foun
 	const std::uint32_t think_time);
 void start_special_keys(UsbDevice &device, const Found &found, const std::uint32_t which);
 bool start_keyboard(UsbDevice &device, const Found &found, std::vector<Found> others);
+// Configure Endpoint with a bulk OUT endpoint, and a bulk IN one if in is
+// given (bulk_rings[0] and [1] started for them), then SET_CONFIGURATION
+bool configure_bulk(UsbDevice &device, const standard::EndpointDescriptor &out, const std::optional<standard::EndpointDescriptor> &in,
+	std::uint8_t configuration);
+// The configured bulk endpoints (in 0: none) as a BulkDevice, for good;
+// max_packet that of the endpoint the transfers go out on
+BulkDevice *make_bulk(UsbDevice &device, std::uint8_t out, std::uint8_t in, std::uint32_t max_packet);
 void start_disk(UsbDevice &device, const DiskInterface &found);
 
 } // namespace usb::devices::detail

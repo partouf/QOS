@@ -211,7 +211,7 @@ public:
 	bool recover() override
 	{
 		const bool is_out_ready = make_ready(out_, device_.bulk_rings[0]);
-		return make_ready(in_, device_.bulk_rings[1]) && is_out_ready;
+		return (in_ == 0 || make_ready(in_, device_.bulk_rings[1])) && is_out_ready;
 	}
 
 	bool request(const std::uint8_t type, const std::uint8_t request, const std::uint16_t value, const std::uint16_t index) override
@@ -297,33 +297,44 @@ private:
 	std::uint32_t max_packet_;
 };
 
+bool configure_bulk(UsbDevice &device, const standard::EndpointDescriptor &out, const std::optional<standard::EndpointDescriptor> &in,
+	const std::uint8_t configuration)
+{
+	if (!device.bulk_rings[0].start() || (in && !device.bulk_rings[1].start())) {
+		log_device(device, "no DMA memory");
+		return false;
+	}
+	constexpr std::uint32_t AVERAGE = 4096;
+	const auto out_dci = xhci::dci_of(out.address);
+	const auto in_dci = in ? xhci::dci_of(in->address) : 0u;
+	clear_input(device);
+	input_entry(device, 0)[1] = 1u << 0 | 1u << out_dci | (in ? 1u << in_dci : 0u);
+	memcpy(const_cast<std::uint32_t *>(input_entry(device, 1)), reinterpret_cast<const void *>(device.output), 16);
+	auto *slot = input_entry(device, 1);
+	slot[0] = (slot[0] & ~(0x1Fu << 27)) | std::max(out_dci, in_dci) << 27;
+	slot[3] = 0;
+	fill_endpoint(device, out_dci, xhci::ENDPOINT_BULK_OUT, out.max_packet & 0x7FF, 0, device.bulk_rings[0].dequeue_pointer(), AVERAGE);
+	if (in) {
+		fill_endpoint(device, in_dci, xhci::ENDPOINT_BULK_IN, in->max_packet & 0x7FF, 0, device.bulk_rings[1].dequeue_pointer(), AVERAGE);
+	}
+	const auto configured = device.controller->command(xhci::Trb{device.input_physical, 0, 0,
+		xhci::trb_type(xhci::TRB_CONFIGURE_ENDPOINT) | xhci::trb_slot(device.slot)});
+	return configured.code == xhci::COMPLETION_SUCCESS && request(device, 0, standard::SET_CONFIGURATION, configuration, 0);
+}
+
+BulkDevice *make_bulk(UsbDevice &device, const std::uint8_t out, const std::uint8_t in, const std::uint32_t max_packet)
+{
+	return new XhciBulk{device, out, in, max_packet};
+}
+
 // A disk's endpoints configured, and it handed to storage.cpp
 void start_disk(UsbDevice &device, const DiskInterface &found)
 {
-	if (!device.bulk_rings[0].start() || !device.bulk_rings[1].start()) {
-		log_device(device, "no DMA memory");
-		return;
-	}
-	const auto out = xhci::dci_of(found.out.address);
-	const auto in = xhci::dci_of(found.in.address);
-	const std::uint32_t max_packet = found.in.max_packet & 0x7FF;
-	constexpr std::uint32_t AVERAGE = 4096;
-	clear_input(device);
-	input_entry(device, 0)[1] = 1u << 0 | 1u << out | 1u << in;
-	memcpy(const_cast<std::uint32_t *>(input_entry(device, 1)), reinterpret_cast<const void *>(device.output), 16);
-	auto *slot = input_entry(device, 1);
-	slot[0] = (slot[0] & ~(0x1Fu << 27)) | std::max(out, in) << 27;
-	slot[3] = 0;
-	fill_endpoint(device, out, xhci::ENDPOINT_BULK_OUT, found.out.max_packet & 0x7FF, 0, device.bulk_rings[0].dequeue_pointer(), AVERAGE);
-	fill_endpoint(device, in, xhci::ENDPOINT_BULK_IN, max_packet, 0, device.bulk_rings[1].dequeue_pointer(), AVERAGE);
-	const auto configured = device.controller->command(xhci::Trb{device.input_physical, 0, 0,
-		xhci::trb_type(xhci::TRB_CONFIGURE_ENDPOINT) | xhci::trb_slot(device.slot)});
-	if (configured.code != xhci::COMPLETION_SUCCESS
-		|| !request(device, 0, standard::SET_CONFIGURATION, found.configuration, 0)) {
+	if (!configure_bulk(device, found.out, found.in, found.configuration)) {
 		log_device(device, "a disk that can't be configured");
 		return;
 	}
-	if (storage::add(*new XhciBulk{device, found.out.address, found.in.address, max_packet}, found.number)) {
+	if (storage::add(*make_bulk(device, found.out.address, found.in.address, found.in.max_packet & 0x7FF), found.number)) {
 		device.info.flags |= DISK;
 	}
 }

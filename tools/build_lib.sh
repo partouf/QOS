@@ -438,7 +438,7 @@ PARTITION_TABLE="Src/modules/ata/partition_table.cpp Src/modules/ata/mbr.cpp Src
 # The modules (Src/modules/NAME, file mods/NAME), in build order: a module
 # after those whose import libraries it links against. To add one: a case
 # in build_module and its name here.
-MODULES="testmod serial pci ata fs channels userenv netdev e1000 r8169 rtl8139 netstack netsockets netterm thermal probe perf usb radeon bochsvga display hdaudio hotkeys startup"
+MODULES="testmod serial pci ata fs channels userenv netdev e1000 r8169 rtl8139 netstack netsockets netterm thermal probe perf usb g19 radeon bochsvga display hdaudio hotkeys startup"
 build_module() {
 	imports="-z now --hash-style=sysv --as-needed"
 	case $1 in
@@ -470,6 +470,7 @@ build_module() {
 	radeon) LINK_EXTRA="$imports $OUT/libpci.so $OUT/libdebug.so $OUT/libuptime.so $OUT/libchannels.so" link_module radeon Src/modules/radeon Src/cpp/common/text_line.cpp ;;
 	usb) LINK_EXTRA="$imports $OUT/libfs.so $OUT/libpci.so $OUT/libuptime.so $OUT/libkeyboard.so $OUT/libdebug.so" \
 		link_module usb Src/modules/usb Src/cpp/common/text_line.cpp ;;
+	g19) LINK_EXTRA="$imports $OUT/libusb.so $OUT/libfs.so $OUT/libdebug.so" link_module g19 Src/modules/g19 ;;
 	hotkeys) LINK_EXTRA="$imports $OUT/libkeyboard.so $OUT/libevents.so $OUT/libfs.so $OUT/libuptime.so $OUT/libdebug.so $OUT/libchannels.so $OUT/libhdaudio.so" \
 		link_module hotkeys Src/modules/hotkeys $CONFIG_FILE Src/cpp/common/text_line.cpp ;;
 	startup) LINK_EXTRA="$imports $OUT/libprograms.so $OUT/libchannels.so $OUT/libcpus.so $OUT/libfs.so $OUT/libradeon.so $OUT/libbochsvga.so $OUT/libdisplay.so $OUT/libhdaudio.so $OUT/libdebug.so" link_module startup Src/modules/startup $CONFIG_FILE ;;

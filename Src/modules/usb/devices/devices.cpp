@@ -1,6 +1,7 @@
 // The devices on the controllers (see devices.h); a device's setup and
 // control transfers, what its interfaces become and hubs are in detail/
 #include "devices/devices.h"
+#include "devices/claims.h"
 #include "devices/detail/device.h"
 #include "devices/detail/functions.h"
 #include "devices/detail/hubs.h"
@@ -82,6 +83,7 @@ void attach(xhci::Controller &controller, const Position &position, const std::u
 		start_keyboard(*device, *found, find_others(*device, length, *found));
 	} else {
 		log_configuration(*device, length);
+		keep_unclaimed(*device);
 	}
 }
 

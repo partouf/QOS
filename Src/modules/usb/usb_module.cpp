@@ -2,6 +2,7 @@
 // controller.cpp's, the devices on them devices.cpp's, boot keyboards
 // keyboards.cpp's, their special keys special_keys.cpp's. This file holds the exports, init and the tick.
 #include "controller.h"
+#include "devices/claims.h"
 #include "devices/devices.h"
 #include "ehci.h"
 #include "keyboards.h"
@@ -134,12 +135,31 @@ std::uint32_t usb::controllers()
 	return detail::controller_count + detail::ehci_count;
 }
 
+usb::Claimed usb::claim(const std::uint16_t vendor, const std::uint16_t product)
+{
+	return devices::claim(vendor, product);
+}
+
+bool usb::control_out(const Claimed device, const std::uint8_t request_type, const std::uint8_t request, const std::uint16_t value,
+	const std::uint16_t index, const std::span<const std::byte> data)
+{
+	return devices::control_out(device, request_type, request, value, index, data);
+}
+
+bool usb::bulk_out(const Claimed device, const std::uint8_t endpoint, const std::span<const std::byte> data)
+{
+	return devices::bulk_out(device, endpoint, data);
+}
+
 namespace usb::detail {
 
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>)>(usb::device)>("device"),
 	qos::module_api::export_function<usb::count>("count"),
 	qos::module_api::export_function<usb::controllers>("controllers"),
+	qos::module_api::export_function<usb::claim>("claim", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<usb::control_out>("control_out", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<usb::bulk_out>("bulk_out", qos::module_api::MODULES_ONLY),
 };
 
 } // namespace usb::detail

@@ -12,7 +12,8 @@ software repeat, polled from the boot processor's timer tick
 on the E-350 (2026-12-09): the G19's hub (05e3:0607, high speed, root
 port 4) and its keyboard (046d:c228, low speed, hub port 1, through the
 hub's TT) enumerate, typing works. Not yet: hot-plug (port changes are only logged), USB 3
-hubs, OHCI, MSI, the LCD.
+hubs, OHCI, MSI. The LCD: the module `g19` (2026-12-20, below and
+`Docs/Modules.md`) makes it `/dev/fb1`; its keys not yet.
 
 **Special keys** (volume, play, ...): not in the boot keyboard's reports, so
 from the HID interfaces next to it, at most three. Their reports have no fixed
@@ -323,6 +324,22 @@ keys. So the LCD comes after (or together with) the USB keyboard stack, not
 before. With the stack there, the G19 part is small: one device to
 recognise, a 512-byte header, a transpose, one bulk transfer, three
 control requests.
+
+### Decided (2026-12-20)
+
+- **A module provides a framebuffer device** (`/dev/fb1`), the way
+  `display` provides `/dev/fb0`: no daemon. The pixel work (the
+  conversion, the transpose to column-major) is done on the writing
+  program's core, as `display::show` does for `fb0`; the module then queues
+  the frame as one bulk transfer, and the xHCI moves it by DMA. No loop on
+  the boot processor beyond what `usb` already polls.
+- **No ownership rules:** whoever writes gets the panel. Two programs
+  writing at once give a mixed picture, and that is accepted.
+- Built: a module of its own, `g19`, on new `usb` exports for modules
+  (`claim`, `control_out`, `bulk_out`), offering RGB565 (`Docs/Modules.md`).
+- Still open: `bin/linux`'s framebuffer support (today `fb0` only, by path)
+  becoming a table, so its ioctls and mapped-picture copies cover `fb1`;
+  the keys.
 
 ### Options for how programs use it
 
