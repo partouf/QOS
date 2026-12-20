@@ -1,6 +1,6 @@
 // An EHCI controller (see ehci.h)
 #include "ehci.h"
-#include "devices.h"
+#include "devices/devices.h"
 #include "disk_interface.h"
 #include "ehci_device.h"
 #include "ehci_registers.h"

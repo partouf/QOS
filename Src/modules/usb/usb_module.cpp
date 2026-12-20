@@ -2,7 +2,7 @@
 // controller.cpp's, the devices on them devices.cpp's, boot keyboards
 // keyboards.cpp's, their special keys special_keys.cpp's. This file holds the exports, init and the tick.
 #include "controller.h"
-#include "devices.h"
+#include "devices/devices.h"
 #include "ehci.h"
 #include "keyboards.h"
 #include "special_keys.h"
