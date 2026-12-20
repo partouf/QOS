@@ -13,9 +13,9 @@
 // flow is then woken by whoever steps (waiters.h), or, while a card has no
 // interrupt, looks itself after a rest.
 
-#include "echo_replies.h"
-#include "interface.h"
-#include "tcp_table.h"
+#include "ip/echo_replies.h"
+#include "link/interface.h"
+#include "tcp/tcp_table.h"
 
 #include <cstdint>
 

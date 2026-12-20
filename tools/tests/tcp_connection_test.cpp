@@ -3,11 +3,11 @@
 // duplicates, delays and reorders segments, every segment written as a
 // real IPv4 packet and read back (checksums included). The time advances
 // a millisecond per round (tools/tests/run.sh).
-#include "checksum.h"
-#include "ipv4.h"
-#include "tcp_connection.h"
-#include "tcp_segment.h"
-#include "tcp_settings.h"
+#include "ip/checksum.h"
+#include "ip/ipv4.h"
+#include "tcp/tcp_connection.h"
+#include "tcp/tcp_segment.h"
+#include "tcp/tcp_settings.h"
 
 #include <array>
 #include <cstddef>

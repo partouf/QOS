@@ -4,7 +4,7 @@
 #include "display_settings.h"
 #include "settings.h"
 #include "settings_file.h"
-#include "tcp_settings.h"
+#include "tcp/tcp_settings.h"
 
 #include "qos/config_reader.h"
 

@@ -1,13 +1,13 @@
 // Host test of the netstack protocol layer (Src/modules/netstack): built
 // with the host compiler, the module's files unchanged (tools/tests/run.sh).
-#include "arp.h"
-#include "checksum.h"
-#include "ethernet.h"
-#include "icmp.h"
-#include "ipv4.h"
-#include "neighbours.h"
+#include "link/arp.h"
+#include "ip/checksum.h"
+#include "link/ethernet.h"
+#include "ip/icmp.h"
+#include "ip/ipv4.h"
+#include "link/neighbours.h"
 #include "settings_file.h"
-#include "udp.h"
+#include "ip/udp.h"
 
 #include <array>
 #include <cstddef>

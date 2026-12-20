@@ -7,11 +7,11 @@
 // builds its segments in tcp_table and hands them to the link itself
 // (never waiting).
 
-#include "ethernet.h"
-#include "interface.h"
-#include "ipv4.h"
-#include "routing.h"
-#include "udp.h"
+#include "link/ethernet.h"
+#include "link/interface.h"
+#include "ip/ipv4.h"
+#include "ip/routing.h"
+#include "ip/udp.h"
 #include "qos/modules/netstack.h"
 
 #include <cstddef>

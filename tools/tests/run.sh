@@ -35,13 +35,13 @@ ATA=Src/modules/ata
 # sources_of NAME: the test and the files it tests
 sources_of() {
 	case $1 in
-	netstack) echo "tools/tests/netstack_test.cpp $NETSTACK/arp.cpp $NETSTACK/checksum.cpp $NETSTACK/ethernet.cpp
-		$NETSTACK/icmp.cpp $NETSTACK/ipv4.cpp $NETSTACK/neighbours.cpp $NETSTACK/settings_file.cpp $NETSTACK/udp.cpp $CONFIG" ;;
-	tcp) echo "tools/tests/tcp_test.cpp $NETSTACK/checksum.cpp $NETSTACK/ipv4.cpp $NETSTACK/tcp_segment.cpp
-		$NETSTACK/tcp_timer.cpp $NETSTACK/byte_ring.cpp $NETSTACK/tcp_settings.cpp $CONFIG" ;;
-	tcp_connection) echo "tools/tests/tcp_connection_test.cpp $NETSTACK/tcp_connection.cpp $NETSTACK/checksum.cpp
-		$NETSTACK/ipv4.cpp $NETSTACK/tcp_segment.cpp $NETSTACK/tcp_timer.cpp $NETSTACK/byte_ring.cpp
-		$NETSTACK/tcp_settings.cpp $CONFIG" ;;
+	netstack) echo "tools/tests/netstack_test.cpp $NETSTACK/link/arp.cpp $NETSTACK/ip/checksum.cpp $NETSTACK/link/ethernet.cpp
+		$NETSTACK/ip/icmp.cpp $NETSTACK/ip/ipv4.cpp $NETSTACK/link/neighbours.cpp $NETSTACK/settings_file.cpp $NETSTACK/ip/udp.cpp $CONFIG" ;;
+	tcp) echo "tools/tests/tcp_test.cpp $NETSTACK/ip/checksum.cpp $NETSTACK/ip/ipv4.cpp $NETSTACK/tcp/tcp_segment.cpp
+		$NETSTACK/tcp/tcp_timer.cpp $NETSTACK/tcp/byte_ring.cpp $NETSTACK/tcp/tcp_settings.cpp $CONFIG" ;;
+	tcp_connection) echo "tools/tests/tcp_connection_test.cpp $NETSTACK/tcp/tcp_connection.cpp $NETSTACK/ip/checksum.cpp
+		$NETSTACK/ip/ipv4.cpp $NETSTACK/tcp/tcp_segment.cpp $NETSTACK/tcp/tcp_timer.cpp $NETSTACK/tcp/byte_ring.cpp
+		$NETSTACK/tcp/tcp_settings.cpp $CONFIG" ;;
 	telnet) echo "tools/tests/telnet_test.cpp Src/modules/netterm/telnet.cpp" ;;
 	syslog) echo "tools/tests/syslog_test.cpp Src/user/libraries/syslog/message.cpp" ;;
 	names) echo "tools/tests/names_test.cpp Src/user/compat/posix/address_text.cpp Src/user/compat/posix/hosts_file.cpp
@@ -56,7 +56,7 @@ sources_of() {
 	disk_interface) echo "tools/tests/disk_interface_test.cpp Src/modules/usb/disk_interface.cpp" ;;
 	hotkeys) echo "tools/tests/hotkeys_test.cpp Src/modules/hotkeys/settings.cpp $CONFIG" ;;
 	config) echo "tools/tests/config_test.cpp Src/modules/startup/display_settings.cpp Src/modules/hotkeys/settings.cpp
-		$NETSTACK/settings_file.cpp $NETSTACK/tcp_settings.cpp $NETSTACK/ipv4.cpp $NETSTACK/checksum.cpp $CONFIG" ;;
+		$NETSTACK/settings_file.cpp $NETSTACK/tcp/tcp_settings.cpp $NETSTACK/ip/ipv4.cpp $NETSTACK/ip/checksum.cpp $CONFIG" ;;
 	report_descriptor) echo "tools/tests/report_descriptor_test.cpp Src/modules/usb/report_descriptor.cpp" ;;
 	wayland) echo "tools/tests/wayland_test.cpp $WAYLAND/wire.cpp Output/tests/generated/wayland/protocol.cpp" ;;
 	wayland_libwayland) echo "tools/tests/wayland_libwayland_test.cpp $WAYLAND/wire.cpp Output/tests/generated/wayland/protocol.cpp" ;;

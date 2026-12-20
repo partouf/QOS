@@ -2,10 +2,10 @@
 // The stack's state (stack.cpp): its interfaces, bindings and TCP table,
 // made and configured by start(), and step(), the stack's work (polling.h),
 // which every waiting loop calls.
-#include "interface.h"
-#include "ipv4.h"
-#include "ports.h"
-#include "tcp_table.h"
+#include "link/interface.h"
+#include "ip/ipv4.h"
+#include "calls/ports.h"
+#include "tcp/tcp_table.h"
 
 #include "qos/modules/netstack.h"
 

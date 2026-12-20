@@ -2,10 +2,10 @@
 #include "stack.h"
 
 #include "configuration.h"
-#include "conversions.h"
+#include "calls/conversions.h"
 #include "deliver.h"
-#include "echo_replies.h"
-#include "link.h"
+#include "ip/echo_replies.h"
+#include "link/link.h"
 #include "polling.h"
 
 #include "qos/modules/debug.h"

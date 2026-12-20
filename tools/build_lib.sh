@@ -354,13 +354,15 @@ link_module() {
 	compiles="$OUT/obj/$name/compiles"	# SOURCE OBJECT per line, compiled side by side
 	objects_of "$name" "$@" Src/cpp/common/memory.cpp Src/cpp/common/string.cpp Src/cpp/common/cxxabi.cpp \
 		Src/cpp/common/spinlock.cpp Src/cpp/module > "$compiles"
+	# the module's own headers by their path from its folder ("tcp/tcp_table.h")
+	module_include="-iquote $ROOT/Src/modules/$name"
 	while read -r src obj; do
 		# shellcheck disable=SC2086
-		record_compile "$src" "$obj" $MODULE_FLAGS -fPIE $CXXFLAGS
+		record_compile "$src" "$obj" $MODULE_FLAGS $module_include -fPIE $CXXFLAGS
 		objs="$objs $obj"
 	done < "$compiles"
 	# shellcheck disable=SC2086
-	compile_side_by_side "$CXX" "$compiles" $MODULE_FLAGS -fPIE $CXXFLAGS
+	compile_side_by_side "$CXX" "$compiles" $MODULE_FLAGS $module_include -fPIE $CXXFLAGS
 	# through the compiler driver, for the link-time optimisation (-flto in
 	# QOS_MODULE_FLAGS: the driver runs GCC's plugin); ld's own options as -Wl,
 	# shellcheck disable=SC2086

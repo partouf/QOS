@@ -2,9 +2,9 @@
 // the module netdev (interface: qos/modules/netstack.h). This file is only the
 // exports: it copies the callers' structs in and out and calls the
 // layers, each in files of its own (each file's header says what it holds).
-#include "bindings.h"
-#include "connections.h"
-#include "readiness.h"
+#include "calls/bindings.h"
+#include "calls/connections.h"
+#include "calls/readiness.h"
 #include "stack.h"
 
 #include "qos/memory.h"

@@ -10,7 +10,7 @@
 // This file only reads the text (qos/config_reader.h); applying it is the
 // module's.
 
-#include "ipv4.h"
+#include "ip/ipv4.h"
 #include "qos/config_reader.h"
 
 #include <cstdint>

@@ -12,10 +12,10 @@
 // for other hosts, broken ones) is dropped. Receiving never sends (Docs/Tcp.md, "Receiving,
 // sending and polling"): it only changes state.
 
-#include "echo_replies.h"
-#include "interface.h"
-#include "ports.h"
-#include "tcp_table.h"
+#include "ip/echo_replies.h"
+#include "link/interface.h"
+#include "calls/ports.h"
+#include "tcp/tcp_table.h"
 #include "qos/net/network_device.h"
 
 #include <cstddef>

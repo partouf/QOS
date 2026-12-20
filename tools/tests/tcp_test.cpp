@@ -2,13 +2,13 @@
 // sequence numbers, the carrying checksum, segments against real captured
 // ones, the RTO estimator, the byte ring and the settings reader
 // (tools/tests/run.sh).
-#include "byte_ring.h"
-#include "checksum.h"
-#include "ipv4.h"
-#include "tcp_segment.h"
-#include "tcp_sequence.h"
-#include "tcp_settings.h"
-#include "tcp_timer.h"
+#include "tcp/byte_ring.h"
+#include "ip/checksum.h"
+#include "ip/ipv4.h"
+#include "tcp/tcp_segment.h"
+#include "tcp/tcp_sequence.h"
+#include "tcp/tcp_settings.h"
+#include "tcp/tcp_timer.h"
 
 #include <array>
 #include <cstddef>

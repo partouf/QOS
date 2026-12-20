@@ -1,10 +1,10 @@
 // The receive path above the link (see deliver.h)
 #include "deliver.h"
-#include "icmp.h"
-#include "ipv4.h"
+#include "ip/icmp.h"
+#include "ip/ipv4.h"
 #include "polling.h"
-#include "tcp_segment.h"
-#include "udp.h"
+#include "tcp/tcp_segment.h"
+#include "ip/udp.h"
 #include "qos/modules/uptime.h"
 
 #include <cstddef>

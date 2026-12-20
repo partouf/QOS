@@ -6,8 +6,8 @@
 // the boot shows one line per entry (or what is wrong with a line). No
 // file: no interfaces.
 
-#include "interface.h"
-#include "tcp_settings.h"
+#include "link/interface.h"
+#include "tcp/tcp_settings.h"
 
 #include <string_view>
 
