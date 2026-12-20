@@ -1,7 +1,7 @@
 // Links in the disk's path space (links.h)
 #include "links.h"
 #include "disk.h"
-#include "layer.h"
+#include "layers/layer.h"
 #include "mounts.h"
 
 #include "qos/config_file.h"

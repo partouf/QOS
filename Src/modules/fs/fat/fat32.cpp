@@ -1,5 +1,5 @@
 // FAT32: checking a volume and working on it (see fat32.h, Docs/Fat32.md)
-#include "fat32.h"
+#include "fat/fat32.h"
 #include "qos/memory.h"
 
 #include <algorithm>

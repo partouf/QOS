@@ -3,8 +3,8 @@
 // partition, mounted at data for every program (mounts::mount_for_everyone).
 // The same files for every program; executable as QOS marks it in the
 // alias (fat::EXECUTABLE_EXTENSION, intentionally off-spec).
-#include "fat_volume.h"
-#include "layer.h"
+#include "fat/fat_volume.h"
+#include "layers/layer.h"
 
 namespace fs::layers {
 

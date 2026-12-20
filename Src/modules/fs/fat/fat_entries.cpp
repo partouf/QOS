@@ -1,5 +1,5 @@
 // What FAT16 and FAT32 share (see fat_entries.h)
-#include "fat_entries.h"
+#include "fat/fat_entries.h"
 #include "qos/memory.h"
 
 namespace fs::fat::detail {

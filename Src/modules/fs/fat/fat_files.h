@@ -5,9 +5,9 @@
 // (fat_layer.h) and for the test mode, a FAT disk serving every path
 // (disk.cpp).
 #include "block_devices.h"
-#include "fat16.h"
-#include "fat32.h"
-#include "fat_volume.h"
+#include "fat/fat16.h"
+#include "fat/fat32.h"
+#include "fat/fat_volume.h"
 
 #include "qos/modules/ata.h"
 #include "listed.h"

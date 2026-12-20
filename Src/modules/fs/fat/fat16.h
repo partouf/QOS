@@ -12,8 +12,8 @@
 // All sector numbers in a Volume are the device's (the volume's first
 // sector already added), all cluster numbers the FAT's (data from 2).
 
-#include "fat_caches.h"
-#include "fat_volume.h"
+#include "fat/fat_caches.h"
+#include "fat/fat_volume.h"
 #include "qos/spinlock.h"
 #include "qos/storage/block_device.h"
 

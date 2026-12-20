@@ -1,7 +1,7 @@
 // FAT volumes as the module fs serves them (fat_files.h)
-#include "fat_files.h"
+#include "fat/fat_files.h"
 
-#include "layer.h"
+#include "layers/layer.h"
 
 #include "qos/text_line.h"
 #include "qos/modules/ata.h"

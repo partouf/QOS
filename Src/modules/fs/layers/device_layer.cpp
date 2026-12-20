@@ -3,7 +3,7 @@
 // random alike (as on Linux since 5.6, once seeded), come from QKernel's
 // module randomness (Docs/Random.md): a ChaCha20 generator seeded from the
 // TSC's jitter against the HPET and RDSEED/RDRAND where there are.
-#include "device_layer.h"
+#include "layers/device_layer.h"
 
 #include "qos/memory.h"
 #include "qos/spinlock.h"

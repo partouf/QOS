@@ -1,9 +1,9 @@
 // A FAT volume as a layer of the module fs (fat_layer.h)
-#include "fat_layer.h"
+#include "layers/fat_layer.h"
 
 #include "call_log.h"
-#include "fat_files.h"
-#include "layer.h"
+#include "fat/fat_files.h"
+#include "layers/layer.h"
 
 #include "qos/modules/fs.h"
 

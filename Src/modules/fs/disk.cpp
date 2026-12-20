@@ -6,10 +6,10 @@
 
 #include "block_devices.h"
 #include "call_log.h"
-#include "fat_files.h"
-#include "fat_layer.h"
+#include "fat/fat_files.h"
+#include "layers/fat_layer.h"
 #include "mounts.h"
-#include "layer.h"
+#include "layers/layer.h"
 
 #include "qos/text_line.h"
 #include "qos/modules/ata.h"

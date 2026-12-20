@@ -6,7 +6,7 @@
 // (holds) the layer gives back when the program ends (forget_holds, from
 // mounts' look at programs that ended). Whether the program that made a
 // stream still runs is asked when it matters (has_name).
-#include "stream_layer.h"
+#include "layers/stream_layer.h"
 #include "mounts.h"
 
 #include "qos/memory.h"

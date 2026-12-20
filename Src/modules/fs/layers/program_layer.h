@@ -4,7 +4,7 @@
 // POSIX programs. A map per program of name to target, made when it
 // mounts the layer: "exe" -> its file ("/bin/ls"). Seen as the directory
 // self holding the links: proc/self/exe. Nothing can be written.
-#include "layer.h"
+#include "layers/layer.h"
 
 namespace fs::layers {
 

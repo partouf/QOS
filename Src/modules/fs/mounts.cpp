@@ -5,11 +5,11 @@
 // mailbox for programs::TOPIC is made at the first mount (fs is loaded
 // before programs run).
 #include "mounts.h"
-#include "stream_layer.h"
+#include "layers/stream_layer.h"
 
-#include "device_layer.h"
-#include "memory_layer.h"
-#include "program_layer.h"
+#include "layers/device_layer.h"
+#include "layers/memory_layer.h"
+#include "layers/program_layer.h"
 
 #include "qos/memory.h"
 #include "qos/spinlock.h"

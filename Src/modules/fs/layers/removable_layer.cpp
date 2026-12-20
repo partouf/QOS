@@ -1,10 +1,10 @@
 // Disks whose medium comes and goes (removable_layer.h)
-#include "removable_layer.h"
+#include "layers/removable_layer.h"
 
-#include "fat16.h"
-#include "fat32.h"
-#include "fat_files.h"
-#include "layer.h"
+#include "fat/fat16.h"
+#include "fat/fat32.h"
+#include "fat/fat_files.h"
+#include "layers/layer.h"
 #include "mounts.h"
 
 #include "../ata/partition_table.h"

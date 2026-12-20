@@ -5,7 +5,7 @@
 // costs one check. A program's mounts are forgotten when it ends
 // (programs::TOPIC, ENDED: forget_ended()), and its layers drop what they
 // held for it.
-#include "layer.h"
+#include "layers/layer.h"
 
 #include "listed.h"
 #include "qos/modules/fs.h"

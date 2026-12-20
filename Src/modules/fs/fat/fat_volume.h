@@ -8,7 +8,7 @@
 // are "a/b/c" from the volume's root, compared without regard to case,
 // with the long or the 8.3 name of each part.
 
-#include "fat_entries.h"
+#include "fat/fat_entries.h"
 
 #include <cstdint>
 #include <string_view>

@@ -3,7 +3,7 @@
 // files in memory, each program's own, gone when its mount is. Files only,
 // no directories inside; at most fs::MEMORY_LIMIT bytes per program and
 // TOTAL_LIMIT for all programs together (the kernel heap is 32MB).
-#include "layer.h"
+#include "layers/layer.h"
 
 #include <cstdint>
 

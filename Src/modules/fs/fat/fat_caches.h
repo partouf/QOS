@@ -15,7 +15,7 @@
 // caller looked up or walked before a change finished is not kept after it
 // (forget_all and update_entry start a new one; a remember made with an
 // older one is dropped).
-#include "fat_entries.h"
+#include "fat/fat_entries.h"
 #include "qos/spinlock.h"
 
 #include <cstdint>

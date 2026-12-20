@@ -10,14 +10,14 @@
 // module isn't installed (QKernel loads its other modules and the
 // programs through fs).
 #include "call_log.h"
-#include "device_layer.h"
+#include "layers/device_layer.h"
 #include "disk.h"
-#include "layer.h"
+#include "layers/layer.h"
 #include "links.h"
 #include "local_sockets.h"
 #include "mounts.h"
-#include "removable_layer.h"
-#include "stream_layer.h"
+#include "layers/removable_layer.h"
+#include "layers/stream_layer.h"
 
 #include "qos/memory.h"
 #include <algorithm>
