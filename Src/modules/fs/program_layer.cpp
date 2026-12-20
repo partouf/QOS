@@ -30,7 +30,8 @@ struct Link {
 // The path of a running program ("bin/ls"), empty if it isn't one
 std::string path_of(const std::uint32_t program)
 {
-	for (std::uint32_t index = 0; index < programs::INFO_PLACES; ++index) {
+	const auto places = programs::places();
+	for (std::uint32_t index = 0; index < places; ++index) {
 		programs::Info info{};
 		if (programs::info(index, info) && info.number == program && info.state == programs::INFO_RUNNING) {
 			return std::string{info.name_view()};

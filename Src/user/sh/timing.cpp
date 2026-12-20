@@ -32,7 +32,8 @@ Moment now()
 std::uint64_t cycles_of(const std::uint32_t program)
 {
 	::programs::Info info;
-	for (std::uint32_t place = 0; place < ::programs::INFO_PLACES; ++place) {
+	const auto places = ::programs::places();
+	for (std::uint32_t place = 0; place < places; ++place) {
 		if (::programs::info(place, info) && info.number == program) {
 			return info.cycles;
 		}

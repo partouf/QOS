@@ -98,8 +98,8 @@ enum class Result : std::uint32_t {
 // code -> EAX = a Status: RUNNING, ENDED (exit code written) or NO_PROGRAM.
 // Answers at once: there is no waiting in the kernel. The exit code belongs
 // to the program's entry in QKernel's list and is there as long as the
-// entry is: once the entry is reused for a new program (64 places, the
-// oldest finished first), the number is NO_PROGRAM.
+// entry is: once the entry is reused for a new program (the oldest
+// finished first, before the list grows), the number is NO_PROGRAM.
 enum class Status : std::uint32_t { RUNNING, ENDED, NO_PROGRAM };
 ```
 
@@ -154,7 +154,8 @@ went away.
 
 ## What runs: commands and origins
 
-`programs::info(index)` lists the programs (64 places, `INFO_PLACES`; an
+`programs::info(index)` lists the programs (`programs::places()` places
+now: the list grows as more programs run or wait to be freed at once; an
 ended one keeps its place until it is needed), `programs::origin(number)` says
 what one is: its command (path and arguments, at most 128 characters,
 printable), the program that started it, and whether it is a copy that still

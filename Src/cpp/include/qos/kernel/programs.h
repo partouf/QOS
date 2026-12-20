@@ -49,6 +49,8 @@ struct Started {
 // What place index of the list of programs holds; false if none (or past
 // the end)
 QOS_CALL bool describe(std::uint32_t index, ::programs::Info &info);
+// Places in the list now (describe's indices are below it; it only grows)
+QOS_CALL std::uint32_t places();
 
 // programs::origin and programs::set_command (of the running program)
 QOS_CALL bool origin_of(std::uint32_t number, ::programs::Origin &origin);
@@ -82,8 +84,8 @@ QOS_CALL Started start_copy(const program::Program &original, std::uintptr_t ent
 	usermode::ThreadData thread_data, ::programs::Sharing sharing);
 
 // The program with this number (run()'s): RUNNING, ENDED and its exit
-// code (kept as long as its place in the list is, INFO_PLACES places),
-// or NO_PROGRAM
+// code (kept as long as its place in the list is: until it is the oldest
+// finished one and a new program needs the place), or NO_PROGRAM
 QOS_CALL run::Status status(std::uint32_t number, std::uint32_t &exit_code);
 
 // The group the running program with this number runs in; GROUP_LOWEST if

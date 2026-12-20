@@ -3,6 +3,7 @@
 #include "qos/kernel/apic.h"
 #include "qos/kernel/cpu.h"
 #include "qos/kernel/forwarded_calls.h"
+#include "qos/kernel/growing_table.h"
 #include "qos/kernel/paging.h"
 #include "qos/kernel/program.h"
 #include "qos/kernel/symbols.h"
@@ -34,30 +35,53 @@ constexpr std::uint32_t FIRST_FRAME_BYTES = 24;
 constexpr std::uint32_t FIRST_FRAME_BYTES = 20;
 #endif
 
-constinit Thread table[MAX_THREADS] = {};
+// Every thread's slot (qos/kernel/growing_table.h: as many as were in use
+// at once, free ones reused)
+constinit GrowingTable<Thread> table;
 constinit SpinLock table_lock;	// the slots' states and ids, Program::is_ending against new threads
 std::uint32_t last_id;
 
 // Flows waiting in wait_while(): every thread and each program's main
 // thread wait at most once at a time
-constexpr std::uint32_t MAX_WORD_WAITERS = MAX_THREADS + 16;
 struct WordWaiter {
 	program::Program *program;	// the address is in its space
 	std::uintptr_t address;
 	tasks::Waiter *waiter;		// nullptr: a free slot
 };
-constinit WordWaiter word_waiters[MAX_WORD_WAITERS] = {};
+constinit GrowingTable<WordWaiter> word_waiters;
 // Flows a module wakes (prepare_wake, wait_for_wake, wake): one each at
 // most, the waiter in the slot (it outlives the module calls between
-// prepare_wake and wait_for_wake); a slot is freed only by its own flow
+// prepare_wake and wait_for_wake); a slot is freed by its own flow, or when
+// its program has ended (end_all)
 struct FlowWaiter {
 	program::Program *program;	// nullptr: a free slot
 	std::uint32_t program_number;	// with thread: who wake() names
 	std::uint32_t thread;		// threads::current_id(): MAIN in a program's first thread
 	tasks::Waiter waiter;
 };
-constinit FlowWaiter flow_waiters[MAX_WORD_WAITERS] = {};
+constinit GrowingTable<FlowWaiter> flow_waiters;
 constinit SpinLock word_lock;	// word_waiters, flow_waiters; the word's compare in wait_while (taken after table_lock, never before)
+
+// A free slot of table (is_free), a new one appended if there is none;
+// nullptr if the heap is full. Called and returns with lock held; let go
+// while the heap is asked.
+template <typename Item, typename IsFree>
+Item *free_or_new(GrowingTable<Item> &table, SpinLock &lock, const IsFree is_free)
+{
+	for (auto &item : table) {
+		if (is_free(item)) {
+			return &item;
+		}
+	}
+	lock.unlock();
+	auto *made = table.make();
+	lock.lock();
+	if (made == nullptr) {
+		return nullptr;
+	}
+	table.append(*made);	// free (Item{}): taken now, or by the next to look
+	return &made->item;
+}
 
 std::atomic_ref<State> state_of(Thread &thread)
 {
@@ -107,15 +131,15 @@ std::uint32_t nearness(const cpu::Cpu &candidate, const cpu::Cpu &near)
 	return a.core_id() == b.core_id() ? 3 : is_same(a.l2_id(), b.l2_id()) ? 2 : is_same(a.l3_id(), b.l3_id()) ? 1 : 0;
 }
 
-// The shared core with the fewest tasks and room for one more (only that
-// one, if given); nullptr if none
+// The shared core with the fewest tasks (only that one, if given); nullptr
+// if none
 cpu::Cpu *least_busy_shared(const cpu::Cpu *only)
 {
 	cpu::Cpu *best = nullptr;
 	for (std::uint32_t i = 1; i < cpu::count(); ++i) {
 		auto &core = cpu::get(i);
 		if ((only == nullptr || &core == only) && core.shared && core.state == cpu::State::RUNNING
-			&& tasks::count(core) < tasks::MAX_TASKS && (best == nullptr || tasks::count(core) < tasks::count(*best))) {
+			&& (best == nullptr || tasks::count(core) < tasks::count(*best))) {
 			best = &core;
 		}
 	}
@@ -170,24 +194,31 @@ Place place_anywhere(const Request &request)
 	return Place{cpu::claim_idle(::programs::Sharing::OWN_CORE), false};
 }
 
+// Whether program runs as many threads as its RLIMIT_NTHR allows, its
+// first included (table_lock held)
+bool is_at_limit(const program::Program &program)
+{
+	std::uint64_t running = 1;
+	for (const auto &thread : table) {
+		running += thread.program == &program && (thread.state == State::STARTING || thread.state == State::RUNNING) ? 1 : 0;
+	}
+	return running >= program.limits.threads.current;
+}
+
 // A free slot taken for program (STARTING, with the next id), nullptr if
-// the table is full or the program is ending
+// the heap is full, the program is ending or at its thread limit
 Thread *take_slot(program::Program &program)
 {
 	const SpinLock::Hold hold{table_lock};
-	if (is_ending(program)) {
+	auto *thread = free_or_new(table, table_lock, [](const Thread &candidate) { return candidate.state == State::FREE; });
+	if (thread == nullptr || is_ending(program) || is_at_limit(program)) {
 		return nullptr;
 	}
-	for (auto &thread : table) {
-		if (thread.state == State::FREE) {
-			thread = Thread{};
-			thread.state = State::STARTING;
-			thread.id = ++last_id;
-			thread.program = &program;
-			return &thread;
-		}
-	}
-	return nullptr;
+	*thread = Thread{};
+	thread->state = State::STARTING;
+	thread->id = ++last_id;
+	thread->program = &program;
+	return thread;
 }
 
 void free_slot(Thread &thread)
@@ -382,20 +413,13 @@ QOS_CALL ::threads::WaitResult wait_while(const std::uintptr_t address, const st
 	detail::WordWaiter *slot = nullptr;
 	{
 		const SpinLock::Hold hold{detail::word_lock};
-		if (detail::is_ending(*program)) {
+		slot = detail::free_or_new(detail::word_waiters, detail::word_lock,
+			[](const detail::WordWaiter &candidate) { return candidate.waiter == nullptr; });
+		if (slot == nullptr || detail::is_ending(*program)) {
 			return ::threads::WaitResult::FAILED;
 		}
 		if (*reinterpret_cast<const volatile std::uint32_t *>(address) != expected) {
 			return ::threads::WaitResult::CHANGED;
-		}
-		for (auto &candidate : detail::word_waiters) {
-			if (candidate.waiter == nullptr) {
-				slot = &candidate;
-				break;
-			}
-		}
-		if (slot == nullptr) {
-			return ::threads::WaitResult::FAILED;
 		}
 		tasks::prepare(waiter);
 		*slot = detail::WordWaiter{program, address, &waiter};	// wake_waiting (or end_all) wakes it and frees the slot
@@ -444,19 +468,12 @@ QOS_CALL bool prepare_wake()
 	}
 	const auto thread = current_id();
 	const SpinLock::Hold hold{detail::word_lock};
-	if (detail::is_ending(*program)) {
-		return false;
-	}
 	auto *slot = detail::own_flow_slot(*program, thread);
-	for (auto &candidate : detail::flow_waiters) {
-		if (slot != nullptr) {
-			break;
-		}
-		if (candidate.program == nullptr) {
-			slot = &candidate;
-		}
-	}
 	if (slot == nullptr) {
+		slot = detail::free_or_new(detail::flow_waiters, detail::word_lock,
+			[](const detail::FlowWaiter &candidate) { return candidate.program == nullptr; });
+	}
+	if (slot == nullptr || detail::is_ending(*program)) {
 		return false;
 	}
 	*slot = detail::FlowWaiter{program, program->number, thread, {}};
@@ -589,6 +606,14 @@ QOS_CALL void end_all(program::Program &program)
 				for (auto &thread : detail::table) {
 					if (thread.state != State::FREE && thread.program == &program) {
 						thread = Thread{};
+					}
+				}
+				// a flow that ended between prepare_wake and wait_for_wake
+				// left its slot: no flow of the program is left to free it
+				const SpinLock::Hold words{detail::word_lock};
+				for (auto &slot : detail::flow_waiters) {
+					if (slot.program == &program) {
+						slot = detail::FlowWaiter{};
 					}
 				}
 				return;

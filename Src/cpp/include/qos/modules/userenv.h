@@ -44,12 +44,9 @@ constexpr std::uint32_t MAX_VARIABLES = 256;
 
 // userenv::join(parent) -> the group the calling program is in from now
 // on: the one parent offers (below), else parent's, if parent is the
-// program that started it and is in one;
-// else a new group of its own. The
+// program that started it and is in one; else a new group of its own. The
 // group it is in already if it joined before; NONE if parent isn't its
-// starter (nor NONE) or memory runs out. A new group starts in "/" with
-// PATH=/bin:/data/bin:/data/linux/usr/bin, HOME=/, SHELL=/bin/sh and
-// TERM=xterm (what channels' terminals are).
+// starter (nor NONE) or memory runs out.
 Group join(std::uint32_t parent);
 
 // For starting one program with variables of its own (posix_spawn): the

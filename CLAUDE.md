@@ -45,6 +45,7 @@ Reference documentation, read the part you work on:
 | `Docs/Sound.md` | sound: the module `hdaudio` (HD Audio controllers, samples of 16 bits, stereo, 48 kHz), HDMI sound through the module `radeon`, `/dev/dsp` for Linux programs (mplayer plays with sound), recording it in QEMU |
 | `Docs/Editor.md` | plan: a full-screen editor (BusyBox `vi` through `bin/linux` tried: `poll` and write bits missing; static Linux builds, native vim/nano with ncurses, Neovim's UI through `uv_spawn`), what the terminal in `channels` lacks |
 | `Docs/Compositor.md` | plan: several programs' pictures on one screen, side by side (no overlap): how a program says where without coordinates, no room, terminals, where the pixels live, focus, `/dev/fb0` |
+| `Docs/Chrome.md` | investigation: Google Chrome with a window as a Linux program and Wayland client: the Wayland globals it binds, the system calls `bin/linux` lacks (`epoll`, `eventfd`, ...), `SOCK_SEQPACKET`, `/proc`, its threads against QKernel's limits |
 | `Docs/Wayland.md` | plan: a Wayland server on QOS's own interfaces (no libposix): what is missing (a transport between programs with handles, shared memory, a pointer), the options for each, the steps |
 | `Docs/TextBrowser.md` | ELinks, a text web browser (`data/bin/elinks`, the port `elinks`): using it (HTTPS needs `/etc/ssl/cert.pem`, through a link), its patch and why, what was checked, what is missing (colours, line drawing) |
 | `Docs/Ncurses.md` | investigation: what ncurses needs (a terminal emulator in `channels`, raw keyboard input, termios in libposix, the port), text mode and semi-graphical (colours, line drawing) |
@@ -64,6 +65,8 @@ Skills (`.claude/skills/`): load the one that covers the work before starting on
 Tools: `nasm` is not on `PATH` (default `/opt/compiler-explorer/nasm-2.16.01/bin/nasm`); `g++` is gcc 16.2 from `/opt/compiler-explorer/gcc-16.2.0`; programs are built with QOS's own compiler, `Output/toolchain/bin/i686-qos-g++` (the host gcc with a specs file, `tools/make_toolchain.sh`), through CMake and Ninja (`cmake/`, in `Output/cmake`), their C library picolibc with Meson (`MESON=`, else `meson`, else `uvx meson`). The host tool `qosfs` (`tools/qosfs/`, written separately: change it only when the on-disk format changes, as for the module flag and the owning group: `put -x`/`-m`/`-g GROUP`, `chmod +x|-x|+m|-m`, `chgrp GROUP`; the build gives modules group 1, everything else 4) is not built by the scripts: `cmake -S tools/qosfs -B Output/qosfs -G Ninja && cmake --build Output/qosfs` (again after `./clean.sh`), or `QOSFS=path`. Override tools with `NASM=`, `CXX=`, `LD=`, ...
 
 ### Which build (follow this after every change)
+
+**A change to comments only (in any file, headers that everything includes too) needs no build at all:** not of the file's part, not of what includes it. The table below is for changes the compiler sees.
 
 **Never rebuild the whole image (`./compile.sh`) when only modules (`mods/startup` included), programs, QKernel or data files changed:** not for a change, not for a test run, not to get a fresh image or to undo a test. Use `./build.sh PART`, and for a fresh image the reference copy (step 3). `./compile.sh` is only for the "anything else" row; `TEST_BUILD=1 ./compile.sh` only when that row applies and test code must be in the reference image.
 

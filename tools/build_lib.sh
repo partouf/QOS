@@ -708,12 +708,12 @@ build_program() {
 # volume, the one that is flashed. To add one: its name here, then
 # ./build.sh NAME (QKernel reads programs from the disk through the module
 # fs). bin holds 25 files at most (with the ports' lua and minigzip).
-PROGRAMS="ls motd echo lsmod cat ln lsacpi lspci ifconfig logger nettermd partitions temperature probed tasklist ftasklist hashsum df sh sshd smartctl lscpu ntpdate linux smb"
+PROGRAMS="ls motd echo lsmod cat ln lsacpi lspci ifconfig logger nettermd partitions temperature probed tasklist ftasklist hashsum df sh sshd smartctl lscpu ntpdate linux smb wayland"
 # Programs for data/bin on the FAT32 data partition (in $PATH as bin is), not
 # on the QOS volume: for what the system can do without, bin has few places.
 # tools/make_test_disk.sh puts them there; onto a machine with
 # tools/probe.py HOST --put Output/NAME.prt data/bin/NAME --executable.
-DATA_PROGRAMS="audioctl videoctl photos wayland"
+DATA_PROGRAMS="audioctl videoctl photos"
 # Files the data programs read, FROM:PATH pairs (PATH on the data
 # partition, as programs find it under data/): tools/make_test_disk.sh puts
 # them there; onto a machine with tools/probe.py HOST --put FROM data/PATH.
@@ -722,11 +722,11 @@ DATA_SHARE="third_party/xkb/keymap.xkb:share/wayland/keymap.xkb"
 # tools/make_test_disk.sh puts them into test/ on the FAT32 data partition
 # of a test disk (Output/test.img), where programs find them as
 # data/test/NAME. To add one: its name here, then ./build.sh NAME.
-TEST_PROGRAMS="hello pathtest bsptest frametest evtest fstest heaptest fattest stdiotest rlimtest tcptest socktest perftest yieldtest keytest jsontest exctest tracetest tmptest proctest duptest forktest spawntest copytest streamtest devtest ssltest runtest grouptest envtest primes udpsend udpecho dnstest threadtest gstest fputest pagestest pthreadtest tlstest cctest typing localsock waytest shmtest memfdtest unixtest"
+TEST_PROGRAMS="hello pathtest bsptest frametest evtest fstest heaptest fattest stdiotest rlimtest tcptest socktest perftest yieldtest keytest jsontest exctest tracetest tmptest proctest duptest forktest spawntest copytest streamtest devtest ssltest runtest grouptest envtest primes udpsend udpecho dnstest threadtest gstest fputest pagestest pthreadtest tlstest cctest typing localsock waytest shmtest memfdtest unixtest manythreads"
 # The programs of PROGRAMS in sbin/, out of sh's PATH (/bin): the daemons,
 # started at boot (mods/startup), and ntpdate (setting the clock needs
 # group 2 or lower: run it from probed)
-DAEMON_PROGRAMS="probed nettermd sshd ntpdate"
+DAEMON_PROGRAMS="probed nettermd sshd ntpdate wayland"
 # program_file NAME: its file (bin/NAME on the QOS volume, a daemon
 # sbin/NAME; on the data partition data/bin/NAME, or of a test program
 # test/NAME)

@@ -11,10 +11,8 @@
 
 namespace qos::pthread::thread_table {
 
-constexpr std::uint32_t MAX_THREADS = 64;	// as QKernel's threads (qos/kernel/threads.h)
-
-// Put record into the table before its thread starts; false if the table
-// is full
+// Put record into the table before its thread starts (it grows as needed);
+// false if there is no memory for it
 bool add(posix::thread_records::Record &record);
 
 // Take it out again (its thread has ended, or never started)
@@ -26,5 +24,27 @@ bool is_known(pthread_t thread);
 // Every record in the table, through visit(record) (the table's lock held:
 // visit may not add or remove)
 void for_each(void (*visit)(posix::thread_records::Record &record, void *argument), void *argument);
+
+// Records gathered in for_each, to act on after it (it holds the lock): a
+// list that grows (malloc: libpthread is for C programs too)
+class List {
+public:
+	List() = default;
+	List(const List &) = delete;
+	List &operator=(const List &) = delete;
+	~List();
+
+	// false if there is no memory for one more (it isn't in the list)
+	bool push(posix::thread_records::Record &record);
+	void pop();	// the last one pushed out again
+	std::uint32_t size() const;
+	posix::thread_records::Record &operator[](std::uint32_t index) const;
+	void clear();
+
+private:
+	posix::thread_records::Record **items_ = nullptr;
+	std::uint32_t count_ = 0;
+	std::uint32_t capacity_ = 0;
+};
 
 } // namespace qos::pthread::thread_table

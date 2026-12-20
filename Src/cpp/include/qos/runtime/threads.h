@@ -37,7 +37,7 @@ struct Placement {
 // A thread that runs entry(argument) on the stack below stack_top (16-byte
 // aligned), with thread_pointer as its block of thread-local storage from
 // its first instruction (0: none); its id, or nothing if it didn't start
-// (argument nullptr, the table of threads full, no core as placement asks)
+// (argument nullptr, no memory for it, no core as placement asks)
 [[nodiscard]] std::optional<std::uint32_t> start(Entry entry, void *argument, std::uintptr_t stack_top,
 	std::uintptr_t thread_pointer, const Placement &placement = {});
 

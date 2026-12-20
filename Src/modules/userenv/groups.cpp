@@ -34,6 +34,10 @@ constexpr std::string_view INITIAL_SHELL = "/bin/sh";
 // channels' terminals are xterms (Src/modules/channels/grid.h); sshd gives
 // its sessions the client's
 constexpr std::string_view INITIAL_TERM = "xterm";
+// where Wayland clients find the server (sbin/wayland, started at boot:
+// $XDG_RUNTIME_DIR/$WAYLAND_DISPLAY, Docs/Wayland.md)
+constexpr std::string_view INITIAL_XDG_RUNTIME_DIR = "/run";
+constexpr std::string_view INITIAL_WAYLAND_DISPLAY = "wayland-0";
 
 struct Member {
 	std::uint32_t program;
@@ -140,6 +144,8 @@ std::uint32_t join(const std::uint32_t program, const std::uint32_t parent)
 		made.variables.emplace("HOME", detail::INITIAL_HOME);
 		made.variables.emplace("SHELL", detail::INITIAL_SHELL);
 		made.variables.emplace("TERM", detail::INITIAL_TERM);
+		made.variables.emplace("XDG_RUNTIME_DIR", detail::INITIAL_XDG_RUNTIME_DIR);
+		made.variables.emplace("WAYLAND_DISPLAY", detail::INITIAL_WAYLAND_DISPLAY);
 	}
 	detail::state->members.push_back(detail::Member{program, group});
 	return group;

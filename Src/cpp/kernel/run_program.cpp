@@ -6,6 +6,7 @@
 #include "qos/kernel/programs.h"
 #include "qos/kernel/files.h"
 #include "qos/kernel/forwarded_calls.h"
+#include "qos/kernel/growing_table.h"
 #include "qos/kernel/cpu.h"
 #include "qos/kernel/program.h"
 #include "qos/kernel/screen.h"
@@ -77,8 +78,8 @@ bool connect_channels(const std::string_view name, const program::Program &progr
 // ended (the AP is free again, the boot processor hasn't freed the
 // memory yet) or finished (only the number, name and exit code are left;
 // the entry is reused for a new program when there is no free one, oldest
-// first)
-constexpr std::uint32_t PROGRAMS = 64;
+// first, and a new entry made only when every one runs or waits to be
+// freed: qos/kernel/growing_table.h, added to only on the boot processor)
 constexpr std::uint32_t MAX_NAME = 48;
 
 enum class ProgramState : std::uint8_t {
@@ -99,10 +100,10 @@ struct ProgramEntry {
 	std::uint32_t exit_code;
 	std::uint32_t started;	// order of start (oldest finished entry is reused first)
 	ProgramState state;	// only read and written atomically
+	program::Usage usage;	// its CPU time
 };
 
-constinit ProgramEntry entries[PROGRAMS] = {};
-program::Usage usages[PROGRAMS];	// entries[i]'s CPU time (.bss: zeroed, no file space)
+constinit GrowingTable<ProgramEntry> entries;
 std::uint32_t starts;
 
 std::atomic_ref<ProgramState> state_of(ProgramEntry &entry)
@@ -140,8 +141,8 @@ void free_ended_programs()
 	}
 }
 
-// An entry for a new program: a free one, else the oldest finished one;
-// nullptr if all run or wait to be freed
+// An entry for a new program: a free one, else the oldest finished one,
+// else a new one; nullptr if the heap is full. On the boot processor.
 ProgramEntry *take_entry()
 {
 	ProgramEntry *oldest = nullptr;
@@ -154,7 +155,15 @@ ProgramEntry *take_entry()
 			oldest = &entry;
 		}
 	}
-	return oldest;
+	if (oldest != nullptr) {
+		return oldest;
+	}
+	auto *made = entries.make();
+	if (made == nullptr) {
+		return nullptr;
+	}
+	entries.append(*made);	// FREE: readers on other cores skip it
+	return &made->item;
 }
 
 bool is_on_boot_processor()
@@ -183,13 +192,13 @@ public:
 	}
 };
 
-// The shared core with the fewest tasks and room for one more, nullptr if none
+// The shared core with the fewest tasks, nullptr if none
 cpu::Cpu *least_busy_shared()
 {
 	cpu::Cpu *best = nullptr;
 	for (std::uint32_t i = 1; i < cpu::count(); ++i) {
 		auto &core = cpu::get(i);
-		if (core.shared && core.state == cpu::State::RUNNING && tasks::count(core) < tasks::MAX_TASKS
+		if (core.shared && core.state == cpu::State::RUNNING
 			&& (best == nullptr || tasks::count(core) < tasks::count(*best))) {
 			best = &core;
 		}
@@ -254,9 +263,8 @@ Started start_in(ProgramEntry &entry, cpu::Cpu &core, const std::string_view nam
 	// a finished entry being reused: nobody reads it while it is filled
 	state_of(entry).store(ProgramState::FREE, std::memory_order_release);
 	entry.program = program;
-	auto &usage = usages[&entry - entries];
-	usage = program::Usage{};
-	entry.program.usage = &usage;
+	entry.usage = program::Usage{};
+	entry.program.usage = &entry.usage;
 	entry.name_length = name.size() < MAX_NAME ? name.size() : MAX_NAME;
 	memcpy(entry.name, name.data(), entry.name_length);
 	entry.command_length = 0;
@@ -502,16 +510,17 @@ ProgramEntry *running(const std::uint32_t number)
 }
 
 // Whether ancestor started number, or one of the programs it was started
-// from (as far as they still run: the chain ends at one that doesn't)
+// from (as far as they still run: the chain ends at one that doesn't; it
+// ends anyway, a parent's number is always below its child's)
 bool is_started_from(const std::uint32_t number, const std::uint32_t ancestor)
 {
 	auto *entry = running(number);
-	for (std::uint32_t depth = 0; entry != nullptr && depth < PROGRAMS; ++depth) {
+	while (entry != nullptr) {
 		const auto parent = entry->program.parent;
 		if (parent == ancestor) {
 			return true;
 		}
-		entry = parent == ::programs::NONE ? nullptr : running(parent);
+		entry = parent == ::programs::NONE || parent >= entry->program.number ? nullptr : running(parent);
 	}
 	return false;
 }
@@ -599,13 +608,18 @@ QOS_CALL void set_command(const std::string_view command)
 	}
 }
 
+QOS_CALL std::uint32_t places()
+{
+	return run_detail::entries.size();
+}
+
 QOS_CALL bool describe(const std::uint32_t index, ::programs::Info &info)
 {
-	static_assert(run_detail::PROGRAMS == ::programs::INFO_PLACES);
-	if (index >= run_detail::PROGRAMS) {
+	auto *found = run_detail::entries.at(index);
+	if (found == nullptr) {
 		return false;
 	}
-	auto &entry = run_detail::entries[index];
+	auto &entry = *found;
 	const auto state = run_detail::state_of(entry).load(std::memory_order_acquire);
 	if (state == run_detail::ProgramState::FREE) {
 		return false;

@@ -11,6 +11,9 @@
 #ifndef RLIMIT_NPROC
 #define RLIMIT_NPROC 7	/* running programs of one family: fork */
 #endif
+#ifndef RLIMIT_NTHR
+#define RLIMIT_NTHR 8	/* threads a program runs at once (NetBSD's name) */
+#endif
 
 _BEGIN_STD_C
 

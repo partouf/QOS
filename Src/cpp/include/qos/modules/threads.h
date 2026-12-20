@@ -28,8 +28,8 @@
 //   thread is ended (at once in ring 3, through an IPI to its core; on its
 //   way out of a call it is in; a join() it waits in gives up), and the
 //   program ends once all of them have.
-// Until join() collects it, an ended thread keeps its slot (MAX_THREADS in
-// all, every program's together); the program's end frees what it left.
+// Until join() collects it, an ended thread keeps its slot (as many as
+// the kernel heap holds); the program's end frees what it left.
 #include <cstdint>
 #include <span>
 

@@ -20,7 +20,9 @@
 
 namespace qos::tasks {
 
-constexpr std::uint32_t MAX_TASKS = 32;	// per shared core (programs and threads)
+namespace detail {
+struct Task;	// a task of a shared core (Src/cpp/kernel/tasks.cpp)
+}
 
 // Memory for the tasks of a core about to be shared (cpu::share); false if
 // there is none
@@ -32,7 +34,8 @@ QOS_CALL void serve_shared(void *core);
 
 // Add function(argument) as a new task on the shared core (it starts at the
 // core's next switch: a yield there, or now if the core is idle); false if
-// the core has MAX_TASKS or there are no stacks for it. On the BSP.
+// there is no memory for it or no stacks (a shared core holds as many tasks
+// as the kernel heap allows). On the BSP.
 QOS_CALL bool add(cpu::Cpu &core, cpu::WorkFunction function, void *argument);
 
 // Free the stacks of tasks that ended (on the BSP: memory is freed there;
@@ -78,10 +81,9 @@ QOS_CALL void rest(std::uint32_t microseconds);
 // and the waiting side doesn't leave while it is registered.
 struct Waiter {
 	std::uint32_t cpu;	// the core it waits on
-	std::uint32_t task;	// its task there; NONE: the core waits as a whole
+	detail::Task *task;	// its task there; nullptr: the core waits as a whole
 	bool woken;		// under that core's cpu::Cpu::wait_lock
 };
-constexpr std::uint32_t NONE = 0xFFFFFFFF;
 
 // Fill in waiter for the flow that calls it (not woken yet); before it is
 // made known to the waking side. Not on the boot processor.

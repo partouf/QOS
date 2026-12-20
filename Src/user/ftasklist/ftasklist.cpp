@@ -89,7 +89,8 @@ struct Program {
 std::vector<Program> known_programs(const Sample &previous, Sample &now, const std::int64_t up)
 {
 	std::vector<Program> found;
-	for (std::uint32_t index = 0; index < programs::INFO_PLACES; ++index) {
+	const auto places = programs::places();
+	for (std::uint32_t index = 0; index < places; ++index) {
 		Program program{};
 		if (!programs::info(index, program.info) || !programs::origin(program.info.number, program.origin)) {
 			continue;

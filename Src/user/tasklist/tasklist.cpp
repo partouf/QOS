@@ -62,7 +62,8 @@ double cycles_per_second()
 std::vector<programs::Info> known_programs()
 {
 	std::vector<programs::Info> found;
-	for (std::uint32_t index = 0; index < programs::INFO_PLACES; ++index) {
+	const auto places = programs::places();
+	for (std::uint32_t index = 0; index < places; ++index) {
 		programs::Info info{};
 		if (programs::info(index, info)) {
 			found.push_back(info);

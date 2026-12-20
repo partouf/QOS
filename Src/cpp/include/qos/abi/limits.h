@@ -13,7 +13,8 @@
 // program already running, as in POSIX). A program that copies itself
 // (COPY_PROGRAM) is checked against PROGRAMS, and its memory, which the copy
 // takes as much of again, against DATA and ADDRESS_SPACE; the copy gets its
-// limits. The others are only kept and reported.
+// limits. A new thread (threads::start) is checked against THREADS. The
+// others are only kept and reported.
 
 #include <cstdint>
 
@@ -42,6 +43,9 @@ struct Limits {
 	// the same first one, itself included) with which one of them may still
 	// make a copy of itself
 	Limit programs{8, 16};
+	// RLIMIT_NTHR (NetBSD's name; Linux counts threads in RLIMIT_NPROC):
+	// threads a program runs at once, its first included
+	Limit threads{UNLIMITED, UNLIMITED};
 };
 
 constexpr Limits DEFAULTS{};
@@ -56,7 +60,8 @@ enum Resource : std::uint32_t {
 	OPEN_FILES = 5,
 	ADDRESS_SPACE = 6,
 	PROGRAMS = 7,
-	RESOURCE_COUNT = 8,
+	THREADS = 8,
+	RESOURCE_COUNT = 9,
 };
 
 // What the system call LIMITS reads and writes (prlimit's arguments)

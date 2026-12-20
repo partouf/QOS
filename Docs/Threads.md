@@ -63,7 +63,8 @@ Through the code, with diagrams: `ThreadsWalkthrough.md`.
   caller first (`RARELY`: another L3, another L2, a sibling) or nearest
   first (`OFTEN`: a sibling, the same L2, the same L3; nothing else
   counts as met). `START_ANYWAY` then takes any core with room.
-- **The thread** (`qos/kernel/threads.h`): a slot in a table of 64 (id,
+- **The thread** (`qos/kernel/threads.h`): a slot in a table that grows
+  (`qos/kernel/growing_table.h`, since 2026-12-20; 64 before) (id,
   program, entry, argument, stack, core, state, exit value); its stacks,
   registers and x87 state are those of its task or its core, so nothing
   is kept twice. Its first frame (written by the BSP below `stack_top`):
@@ -92,8 +93,8 @@ Through the code, with diagrams: `ThreadsWalkthrough.md`.
   free core), `EVENT_WAIT`, forwarded system calls.
 - **Waiting on a word** (choice 4A; `threads::wait_while(address,
   expected, timeout)` and `wake_waiting(address, count)`, Linux's futex):
-  a table of waiters keyed by program and address (80: every thread and
-  each program's main thread at once), the word compared under the same
+  a table of waiters keyed by program and address (it grows: every thread
+  and each program's main thread at once), the word compared under the same
   lock `wake_waiting` takes, the wait a `tasks::Waiter` (`wait_for` with a
   timeout: rests in steps of at most 1 ms). `ask_to_end` (`END`, or the
   main thread's end) wakes them. `try_join` is `join` without waiting.
@@ -111,8 +112,8 @@ Through the code, with diagrams: `ThreadsWalkthrough.md`.
   256KB by default, at most `threads::MAX_STACK`, 4MB less a page;
   given back with `release_stack` when the thread is joined or reaped)
   and mallocs a record, puts the thread's block of thread-local storage
-  at the top of its stack (below), the record into libpthread's table of
-  64 (`thread_table.cpp`: for
+  at the top of its stack (below), the record into libpthread's table
+  (`thread_table.cpp`, it grows with `realloc`: for
   join and the reaper) and calls `threads::start`
   (placement from `pthread_attr_setplacement_np`, default `HEAVY`,
   `RARELY`, `START_ANYWAY`). The thread's first act is to point `GS` at
@@ -176,8 +177,9 @@ Through the code, with diagrams: `ThreadsWalkthrough.md`.
   without it, one array for the one thread), freed at the thread's end after its
   `thread_local` destructors (`__cxa_thread_atexit`; the main thread's run
   at exit).
-- **`MAX_TASKS`** is 32 per shared core (was 8): threads are tasks there
-  too.
+- **A shared core's tasks** are a table that grows (was `MAX_TASKS`, 8,
+  then 32 with threads; no limit since 2026-12-20): threads are tasks
+  there too.
 - **CPU time**: counted per core (`program.cpp`), so a program running
   on several cores at once adds each core's share.
 - **Tests**: `data/test/pthreadtest` (only POSIX calls: a counter under
@@ -203,7 +205,7 @@ Through the code, with diagrams: `ThreadsWalkthrough.md`.
 |---|---|
 | A program | one address space, one flow of control, one user stack (1MB below `STACK_TOP`, `qos/kernel/program.h`), one `program::Program` (space, heap end, number, group, limits, libraries, CPU time) |
 | Where it runs | an AP of its own (`OWN_CORE`), or as a task on a shared core (`ALLOWED`/`ONLY`, `Docs/Cooperative.md`); never on the BSP |
-| Switching | only on shared cores, and only cooperatively (`tasks::yield`, `tasks::rest`); per task: a base stack, a kernel stack (`TSS.esp0`), callee-saved registers, ESP, EFLAGS, CR3, where `EXIT` returns, `program::current`, the x87 state; at most `MAX_TASKS` (8 then, 32 since threads) per shared core |
+| Switching | only on shared cores, and only cooperatively (`tasks::yield`, `tasks::rest`); per task: a base stack, a kernel stack (`TSS.esp0`), callee-saved registers, ESP, EFLAGS, CR3, where `EXIT` returns, `program::current`, the x87 state; at most `MAX_TASKS` (8 then, 32 since threads, no fixed number since 2026-12-20) per shared core |
 | Timer | the LAPIC timer ticks only on the BSP; the APs get no timer interrupt, so nothing preempts a program |
 | System calls | carried out on the BSP (`forwarded_calls`: 16 slots, "as many as programs can run at once, each with one call"); a slot names the calling `Program`; the caller's core rests until its slot is done |
 | Identity | `program::current()` (per core) is the program; modules see the program's number (`fs`' mounts, `channels`' streams, `netsockets`, `events`' mailbox: one per program) |
@@ -270,8 +272,7 @@ switch, with the CR3 load skipped: it's the same space).
   active on one core only, no TLB shootdown, no cross-core races in the
   program's kernel state.
 - A program on a core of its own would get a scheduler on that core; a
-  program on a shared core adds its threads to that core's tasks (they
-  count against `MAX_TASKS`).
+  program on a shared core adds its threads to that core's tasks.
 - No parallelism: threads overlap waits, not computation.
 
 **B. On any core the program may use.** A thread is placed like a
@@ -658,7 +659,7 @@ Questions each shape raises:
   already do): `channels`' streams (two threads writing one terminal),
   `fs`' descriptor and mount tables, `netsockets`' sockets (two threads
   on one socket), `events`' single mailbox per program.
-- **`tasks`**: `MAX_TASKS`, the task table, `free_ended`; the CR3 reload
+- **`tasks`**: the task table, `free_ended`; the CR3 reload
   skipped for a sibling.
 - **Kernel stack room**: the stack area is 8MB; a task takes a guard page,
   2 pages of base stack and 4 of kernel stack (28KB), so a few hundred
@@ -723,8 +724,16 @@ These go together without contradicting each other; others are possible.
 - With SMT, is a sibling "a core" for `OWN_CORE`, or does `OWN_CORE`
   mean a whole physical core?
 
-- 64 threads run at most, every program's together (`MAX_THREADS`): also a
-  limit per program (`RLIMIT_NPROC`-like in `qos/abi/limits.h`)?
+- QKernel's tables have no fixed size (since 2026-12-20: threads, waiters,
+  tasks, programs; `qos/kernel/growing_table.h`). A program's threads are
+  limited by its `RLIMIT_NTHR` (`qos/abi/limits.h` `THREADS`, NetBSD's
+  name: the threads it runs at once, its first included; unlimited by
+  default; `threads::start` refuses one more, `pthread_create` gives
+  `EAGAIN`; `data/test/rlimtest`). What stays fixed: a
+  program's thread stacks (`threads::MAX_STACKS`, 64 slots of 4MB in
+  `0xC0000000`..`0xD0000000`, `qos/kernel/program.h`), the kernel's stack
+  area (`qos/kernel/stacks.h`: 8MB, 28KB a task) and its list of freed
+  stack slots (`FREED_SLOTS`, 64).
 - Should the BSP's single queue for system calls stay, when one program
   can have several calls outstanding at once?
 - `fork`: refused for a program with threads (`Docs/StartingPrograms.md`,

@@ -160,7 +160,10 @@ static_assert(sizeof(Info) == (sizeof(void *) == 8 ? 96 : 92));	// cycles aligne
 // numbers); false past the last place, or for a place that holds none
 // (keep going: places are reused). Open to programs. Call the overload below.
 [[nodiscard]] bool info(std::uint32_t index, std::span<char> out);
-constexpr std::uint32_t INFO_PLACES = 64;	// places in the list: index < INFO_PLACES
+// programs::places() -> the places in the list now: info's indices are
+// below it (the list grows as more programs run at once, never shrinks).
+// Open to programs.
+[[nodiscard]] std::uint32_t places();
 
 // programs::origin(program, out) -> what the program with that number is and
 // where it came from, as long as it is in the list (also once it ended):

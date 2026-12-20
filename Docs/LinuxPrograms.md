@@ -158,7 +158,10 @@ here:
   program is ended by any signal that would end one by itself (0, `SIGCHLD`,
   `SIGSTOP` and the like do nothing).
 
-At most 8 programs of one family run at a time (`RLIMIT_NPROC`).
+At most 8 programs of one family run at a time (`RLIMIT_NPROC`). Threads
+have no limit of their own on Linux (they count in `RLIMIT_NPROC`); on QOS
+a program's `RLIMIT_NTHR` (unlimited unless its starter or a QOS program
+lowers it) refuses one more with `EAGAIN`.
 
 ## Threads
 
@@ -167,8 +170,10 @@ with `CLONE_THREAD` starts one through libpthread (`pthread_create`, so it
 has `bin/linux`'s own thread-local storage too), which goes on from the
 system call as the caller would, with 0, on the stack it was given, with
 `CLONE_SETTLS`'s base (in a 32-bit program the base of the `struct user_desc`
-it points to). Each thread has a record: its Linux id (`gettid`; the first
-thread's is the program's number), its thread bases (the program's and
+it points to). Each thread has a record (a node of a list that grows,
+with the signals queued for it): its Linux id (`gettid`; the first
+thread's is the program's number, the others count up from `0x40000000`,
+above every program number), its thread bases (the program's and
 `bin/linux`'s own, switched at each system call as before, now per thread),
 the word `CLONE_CHILD_CLEARTID` or `set_tid_address` named, cleared and
 woken when it ends (`pthread_join` waits on it). A thread's `exit` ends that

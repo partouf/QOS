@@ -208,7 +208,7 @@ scheduling per core.
       (`program::free_memory`) is freed by the BSP at its next `run`, so
       frames and page tables are still only touched by the BSP (no program
       grows its heap yet: that would allocate frames on its AP). A program
-      list of 16 entries keeps name, CPU, state and exit code; a finished
+      list (16 entries then; now it grows) keeps name, CPU, state and exit code; a finished
       entry keeps its exit code until reused. Program output takes a
       `screen::Line` (`debug::print`, the `DEBUG_PRINT` system call; `out()`
       is buffered by line), and so do QKernel's lines that can come while

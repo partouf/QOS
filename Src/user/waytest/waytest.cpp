@@ -1,7 +1,8 @@
-// waytest: the Wayland server (data/bin/wayland, Docs/Wayland.md) from a
-// client's side on QOS: starts it, connects to its local socket and speaks
-// the protocol with the same protocol code (Src/user/wayland/protocol), no
-// libwayland, no POSIX. Checks the globals, the output's mode, a window
+// waytest: the Wayland server (sbin/wayland, Docs/Wayland.md) from a
+// client's side on QOS: the one running (startup's), else one it starts
+// and ends; connects to its local socket and speaks the protocol with
+// the same protocol code (Src/user/wayland/protocol), no libwayland, no
+// POSIX. Checks the globals, the output's mode, a window
 // configured to the whole screen and acknowledged, a picture in a pool of
 // shared memory shown (its token passed beside the bytes), the pool grown
 // and a second picture from the new part, the keymap (when the server has
@@ -35,7 +36,7 @@ namespace waytest::detail {
 namespace protocol = wayland::protocol;
 namespace wire = wayland::wire;
 
-constexpr std::string_view SERVER = "data/bin/wayland";
+constexpr std::string_view SERVER = "sbin/wayland";	// started here only when none runs (startup starts it)
 constexpr std::string_view SERVER_SECONDS = "20";	// at most: ended when the checks are done
 constexpr std::string_view LINUX = "bin/linux";
 constexpr std::string_view LINUX_CLIENT = "/data/test/linux_wayland";
@@ -191,9 +192,9 @@ private:
 	bool is_ended_ = false;
 };
 
-std::optional<sockets::Stream> connect()
+std::optional<sockets::Stream> connect(const std::uint32_t tries)
 {
-	for (std::uint32_t i = 0; i < CONNECT_TRIES; ++i) {
+	for (std::uint32_t i = 0; i < tries; ++i) {
 		sockets::Stream stream = sockets::Stream::NONE;
 		if (fs::open_socket(SOCKET_NAME, stream) == 0) {
 			return stream;
@@ -309,9 +310,18 @@ int main()
 	namespace protocol = wayland::protocol;
 	namespace wire = wayland::wire;
 
-	const auto server = qos::runtime::run(detail::SERVER, {detail::SERVER_SECONDS}, qos::run::Sharing::ALLOWED);
-	detail::check("the server started", server.has_value());
-	const auto stream = detail::connect();
+	// the one running (startup's), else one of its own, ended at the end
+	auto stream = detail::connect(1);
+	std::optional<std::uint32_t> server;
+	if (stream) {
+		qos::runtime::println("waytest: a server was running");
+	} else {
+		if (const auto started = qos::runtime::run(detail::SERVER, {detail::SERVER_SECONDS}, qos::run::Sharing::ALLOWED)) {
+			server = *started;
+		}
+		detail::check("the server started", server.has_value());
+		stream = detail::connect(detail::CONNECT_TRIES);
+	}
 	detail::check("connected", stream.has_value());
 	if (!stream) {
 		return static_cast<int>(detail::failed);

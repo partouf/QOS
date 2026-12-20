@@ -13,6 +13,11 @@
 
 #include <cstdint>
 
+std::uint32_t programs::places()
+{
+	return qos::programs::places();
+}
+
 bool programs::info(const std::uint32_t index, const std::span<char> out)
 {
 	Info found;
@@ -86,6 +91,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<programs::parent>("parent", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<programs::family>("family", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>)>(programs::info)>("info"),
+	qos::module_api::export_function<programs::places>("places"),
 	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>)>(programs::origin)>("origin"),
 	qos::module_api::export_function<programs::set_command>("set_command"),
 	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::uint32_t, std::string_view,

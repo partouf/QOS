@@ -74,7 +74,7 @@ enum class Result : std::uint32_t {
 	NO_LIBRARY,		// a shared library it needs isn't there
 	UNRESOLVED_IMPORT,	// an import no module exports
 	NO_CORE,		// no processor (or place on a shared one) for it now
-	LIST_FULL,		// QKernel's list of programs
+	LIST_FULL,		// no memory for an entry in QKernel's list of programs
 	NO_MEMORY,
 	STREAMS,		// a named file couldn't be connected, or the caller's streams not taken over
 	NOT_FOR_QOS,		// an ELF program without QOS's note (qos/abi/program_note.h): another system's, or built before there was one

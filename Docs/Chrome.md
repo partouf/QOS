@@ -1,0 +1,135 @@
+# Chrome on QOS
+
+Investigation (2026-12-20): what Google Chrome, with a window, needs to run
+on QOS as a Linux program (`bin/linux`, `LinuxPrograms.md`) and a client of
+QOS's Wayland server (`Wayland.md`). Measured on the build machine, not on
+QOS: Chrome 154.0.8037.97 (`/opt/google/chrome/chrome`) with
+`--ozone-platform=wayland --no-sandbox`, against Weston 14.0.1 built with
+only its headless backend and the kiosk shell (`Output/ports/weston/build`,
+no `wl_seat`, no `zwp_linux_dmabuf`), traced with `strace -f` and
+`WAYLAND_DEBUG=1` (`Output/ports/chrome/`, not in the tree).
+
+## The program
+
+- `chrome` is 294MB, with 87 shared libraries (glib, gio, nss, cups, dbus,
+  atk, X11 and xcb, cairo, pango, harfbuzz, fontconfig, freetype, gbm,
+  drm, udev, alsa, gnutls, krb5, ...): 437MB in `/opt/google/chrome` alone.
+  All would go into `/data/linux` as the other dynamic programs' do.
+- It re-executes itself (`/proc/self/exe`) for its other processes:
+  zygotes, renderers, utilities (the network service), the GPU process;
+  `chrome_crashpad_handler` beside it (left out with `--disable-breakpad`
+  `--disable-crash-reporter`).
+- Pictures through `wl_shm` when the server offers no `zwp_linux_dmabuf`:
+  it drew its window that way against headless Weston, rendering in
+  software. Fonts through fontconfig (`/etc/fonts`, font files).
+
+## Wayland
+
+Chrome bound `wl_compositor` (4 and 5), `wl_subcompositor` 1, `wl_shm` 1,
+`xdg_wm_base` 5, `wl_output` (3 and 4), `wl_data_device_manager` 3,
+`wp_viewporter` 1, `wp_presentation` 1, `wp_single_pixel_buffer_manager_v1`
+1, `zxdg_output_manager_v1` 2, `zwp_pointer_constraints_v1` 1,
+`zwp_relative_pointer_manager_v1` 1. Its requests: surfaces, regions,
+pools grown with `resize`, buffers, damage, frame callbacks,
+`wp_presentation.feedback` per frame, a subsurface (`set_position`,
+`set_desync`), viewports, xdg toplevels with title, app id, min/max size
+and window geometry, `ack_configure`. It ran without a seat.
+
+What QOS's server has of that: `wl_compositor`, `wl_shm`, `xdg_wm_base`,
+`wl_output` (`Wayland.md`, "Built"). Missing: `wl_subcompositor`,
+`wl_data_device_manager`, `wp_viewporter`, `wp_presentation`,
+`wp_single_pixel_buffer_manager_v1`, `zxdg_output_manager_v1`, the pointer
+protocols. Which of them Chrome refuses to start without was not measured
+here (Weston offers them all); `wl_subcompositor` it used for a surface of
+its window.
+
+## System calls
+
+Of the 118 kinds of system call the windowed run made, `bin/linux` (64-bit
+table, `Src/user/linux/system_calls.cpp`) has no entry for these (count in
+the run):
+
+| call | count | what for |
+|---|---|---|
+| `epoll_wait`, `epoll_ctl`, `epoll_create1` | 51316, 982, 111 | every thread's message loop (libevent, Mojo) |
+| `eventfd2` | 153 | waking those loops |
+| `fdatasync` | 354 | the profile's databases (SQLite, LevelDB) |
+| `fstatfs`, `statfs` | 265, 37 | file systems, shared memory checks |
+| `setpriority`, `getpriority`, `sched_yield`, `sched_get*` | 258, 8, 69, 4 | thread priorities |
+| `faccessat2` | 125 | file checks |
+| `restart_syscall`, `rt_sigreturn` | 55, 28 | signals |
+| `inotify_init`, `inotify_add_watch` | 2, 46 | watching files (`/etc/resolv.conf`, ...) |
+| `capset` | 31 | dropping capabilities |
+| `mremap` | 25 | growing mappings |
+| `symlink`, `flock` | 19, 6 | the profile's lock |
+| `getresuid`, `getresgid`, `setsid`, `pkey_alloc`, `landlock_create_ruleset` | few | sandbox and checks (answered with errors on Linux too) |
+
+Beyond the table:
+
+- **`AF_UNIX` with `SOCK_SEQPACKET`**: 50 `socketpair`s of that kind (Mojo's
+  channels between processes), next to 88 streams; libposix's local
+  sockets are streams only (`local_sockets.cpp`). File descriptors passed
+  with `SCM_RIGHTS`: about 1200 messages (that exists, `PosixSockets.md`).
+- **Shared memory**: 312 `memfd_create("shared-memory-region")` and more,
+  passed between processes (exists, `SharedMemory.md`).
+- **`/proc`**: `/proc/N/task/N/status` (1160 opens), `/proc/N/task`,
+  `/proc/self/fd/N`, `/proc/N/stat`, `/proc/N/status`, `/proc/self/maps`,
+  `/proc/self/cmdline`, `/proc/stat`, `/proc/N/statm`, `/proc/N/clear_refs`;
+  QOS's `/proc/self` has `exe` only (`FsLayers.md`).
+- **Copies**: `fork` (zygote) and `clone` with `CLONE_VFORK`, then `execve`
+  of `/proc/self/exe`; `bin/linux` has both (`LinuxPrograms.md`, "fork").
+
+## Threads and processes
+
+The deciding numbers. Tasks alive at once (threads and processes, from the
+trace):
+
+| run | peak | after 18 s |
+|---|---|---|
+| default switches | about 300 | about 200 |
+| `--no-zygote --disable-gpu --in-process-gpu --disable-extensions --disable-background-networking --disable-component-update --disable-sync --renderer-process-limit=1`, features off | about 120 | about 60, in 8 processes (4 renderers, 4 utilities) |
+| also `--single-process` | crashed (SIGSEGV) | |
+
+What happens to a Linux thread on QOS: `clone`/`clone3` with
+`CLONE_THREAD` becomes `pthread_create` with the default attributes
+(`Src/user/linux/threads.cpp`), `HEAVY` and `START_ANYWAY`: a free core of
+its own if there is one, else a task on the least busy shared core
+(`place_anywhere`, `Src/cpp/kernel/threads.cpp`). QKernel's tables of
+threads, waiters, tasks and programs, libpthread's and `bin/linux`'s
+thread tables grow since 2026-12-20 (`Threads.md`; `data/test/manythreads`:
+100 threads waiting at once on one shared core). What stays fixed:
+
+- 64 thread stacks per program from `threads::allocate_stack`, which
+  libpthread (so `bin/linux`) takes each thread's from: 4MB slots in
+  `0xC0000000`..`0xD0000000` (`qos/kernel/program.h`);
+- the kernel's stack area (`qos/kernel/stacks.h`, 8MB): 28KB for each
+  task of a shared core, so about 290 tasks in all;
+- 64 freed kernel stack slots kept for reuse (`FREED_SLOTS`).
+
+With its default switches Chrome has about 200 threads alive at once (a
+few tens per process). Not measured: how its threads run as tasks
+sharing one core.
+
+## What it would take, in layers
+
+Each is an option with its cost; which and in what order is open.
+
+1. **Threads and tasks**: the fixed areas above (thread stacks per
+   program, the kernel's stack area): a layout decision (`qos-kernel`).
+2. **`bin/linux`**: `epoll` and `eventfd` (on `fs::wait_sockets` and the
+   files' readiness), the rest of the table (most are small or answered
+   with an error), `SOCK_SEQPACKET` on `fs`'s local sockets (message
+   boundaries kept), the `/proc` files above.
+3. **The Wayland server**: `wl_subcompositor` (placing subsurfaces in a
+   window), and the globals Chrome turns out to need of the rest; then a
+   pointer (`wl_seat` with `wl_pointer`) to use it.
+4. **The libraries and files**: the 87 libraries and Chrome's 437MB in
+   `/data/linux`, fontconfig's configuration and fonts, a profile directory
+   (`--user-data-dir`) on the data partition.
+5. **Memory and speed**: not measured. Every process maps the 294MB
+   program; on the E-350 (4GB, two cores) a browser of 8 processes is near
+   its limits.
+
+A smaller step towards the same: Chrome's `--headless` (no window) needs
+the same system calls (102 kinds; the missing ones a subset of the above)
+and threads (164 processes and threads made in a short run), but no Wayland.

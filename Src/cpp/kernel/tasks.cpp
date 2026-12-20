@@ -4,6 +4,7 @@
 #include "qos/kernel/clock.h"
 #include "qos/kernel/fpu.h"
 #include "qos/kernel/gdt.h"
+#include "qos/kernel/growing_table.h"
 #include "qos/kernel/heap.h"
 #include "qos/kernel/program.h"
 #include "qos/kernel/stacks.h"
@@ -54,12 +55,14 @@ struct Task {
 } // namespace qos::tasks::detail
 
 // A shared core's tasks; their states change under its cpu::Cpu::wait_lock
-// (add() on the BSP, the scheduler, wake())
+// (add() on the BSP, the scheduler, wake()). The table grows as tasks are
+// added (qos/kernel/growing_table.h): the scheduler walks it without the
+// lock, and a Waiter keeps a pointer to its task.
 struct qos::tasks::SharedCore {
 	using Task = detail::Task;
-	Task tasks[MAX_TASKS];
-	std::uint32_t current;	// index of the running task, NONE in the scheduler (only on the core)
-	std::uint32_t last;	// the one that ran last (round robin)
+	GrowingTable<Task> tasks;
+	Task *current;	// the running task, nullptr in the scheduler (only on the core)
+	Task *last;	// the one that ran last (round robin)
 	std::uintptr_t scheduler_esp;
 };
 
@@ -136,7 +139,7 @@ SharedCore &this_core()
 [[noreturn]] void task_start()
 {
 	auto &core = this_core();
-	auto &task = core.tasks[core.current];
+	auto &task = *core.current;
 	task.function(task.argument);
 	task.finished = true;	// ENDED only once the scheduler runs on its own stack again
 	switch_stack(&task.esp, core.scheduler_esp);
@@ -145,31 +148,34 @@ SharedCore &this_core()
 	}
 }
 
-// The next ready task after last (round robin) whose rest is over, NONE if
-// none. rest_end then: when the first rest ends, 0 if no task rests
-std::uint32_t next_due(SharedCore &core, const std::int64_t now, std::int64_t &rest_end)
+// The next ready task after last (round robin, once round the table)
+// whose rest is over, nullptr if none. rest_end then: when the first rest
+// ends, 0 if no task rests
+Task *next_due(SharedCore &core, const std::int64_t now, std::int64_t &rest_end)
 {
 	rest_end = 0;
-	for (std::uint32_t step = 1; step <= MAX_TASKS; ++step) {
-		const auto index = (core.last + step) % MAX_TASKS;
-		auto &task = core.tasks[index];
-		if (state_of(task).load(std::memory_order_acquire) != TaskState::READY) {
-			continue;
+	auto *const first = core.tasks.after(core.last);
+	auto *task = first;
+	while (task != nullptr) {
+		if (state_of(*task).load(std::memory_order_acquire) == TaskState::READY) {
+			if (task->rests_until <= now || __atomic_load_n(&task->is_woken, __ATOMIC_ACQUIRE) != 0) {
+				return task;
+			}
+			rest_end = rest_end == 0 || task->rests_until < rest_end ? task->rests_until : rest_end;
 		}
-		if (task.rests_until <= now || __atomic_load_n(&task.is_woken, __ATOMIC_ACQUIRE) != 0) {
-			return index;
+		task = core.tasks.after(task);
+		if (task == first) {
+			break;
 		}
-		rest_end = rest_end == 0 || task.rests_until < rest_end ? task.rests_until : rest_end;
 	}
-	return NONE;
+	return nullptr;
 }
 
-// Continue task index until it yields or ends (on the scheduler's stack)
-void run_task(SharedCore &core, cpu::Cpu &self, const std::uint32_t index)
+// Continue task until it yields or ends (on the scheduler's stack)
+void run_task(SharedCore &core, cpu::Cpu &self, Task &task)
 {
-	auto &task = core.tasks[index];
-	core.current = index;
-	core.last = index;
+	core.current = &task;
+	core.last = &task;
 	task.rests_until = 0;
 	__atomic_store_n(&task.is_woken, 0u, __ATOMIC_RELEASE);
 	gdt::set_kernel_stack(self.gdt, task.kernel.top);
@@ -182,7 +188,7 @@ void run_task(SharedCore &core, cpu::Cpu &self, const std::uint32_t index)
 		fpu::restore(task.floating_point);
 	}
 	switch_stack(&core.scheduler_esp, task.esp);
-	core.current = NONE;
+	core.current = nullptr;
 	if (task.finished) {
 		state_of(task).store(TaskState::ENDED, std::memory_order_release);
 	}
@@ -192,7 +198,7 @@ void run_task(SharedCore &core, cpu::Cpu &self, const std::uint32_t index)
 // task's turn again (run_task restores the rest)
 void switch_out(SharedCore &core)
 {
-	auto &task = core.tasks[core.current];
+	auto &task = *core.current;
 	task.cr3 = read_cr3();
 	task.return_esp = usermode::swap_return(0);
 	task.program = program::swap_running(nullptr);
@@ -207,8 +213,8 @@ void switch_out(SharedCore &core)
 // task added meanwhile gets its turn the next round)
 bool has_another_ready(SharedCore &core)
 {
-	for (std::uint32_t i = 0; i < MAX_TASKS; ++i) {
-		if (i != core.current && state_of(core.tasks[i]).load(std::memory_order_acquire) == TaskState::READY) {
+	for (auto &task : core.tasks) {
+		if (&task != core.current && state_of(task).load(std::memory_order_acquire) == TaskState::READY) {
 			return true;
 		}
 	}
@@ -234,7 +240,7 @@ void nap_until(SharedCore &core, const std::int64_t rest_end, const std::int64_t
 SharedCore *shared_core_here()
 {
 	const auto *self = cpu::current();
-	if (self == nullptr || self->tasks == nullptr || self->tasks->current == NONE) {
+	if (self == nullptr || self->tasks == nullptr || self->tasks->current == nullptr) {
 		return nullptr;
 	}
 	return self->tasks;
@@ -253,7 +259,6 @@ QOS_CALL bool prepare_shared(cpu::Cpu &core)
 		return false;
 	}
 	core.tasks = new (memory) SharedCore{};
-	core.tasks->current = NONE;
 	return true;
 }
 
@@ -261,14 +266,14 @@ QOS_CALL void serve_shared(void *argument)
 {
 	auto &self = *static_cast<cpu::Cpu *>(argument);
 	auto &core = *self.tasks;
-	core.current = NONE;
+	core.current = nullptr;
 	for (;;) {
 		asm volatile("cli" : : : "memory");
 		const auto now = clock::monotonic();
 		std::int64_t rest_end = 0;
-		const auto index = next_due(core, now, rest_end);
-		if (index != NONE) {
-			run_task(core, self, index);
+		auto *const task = next_due(core, now, rest_end);
+		if (task != nullptr) {
+			run_task(core, self, *task);
 		} else if (rest_end != 0) {
 			nap_until(core, rest_end, now);
 		} else {
@@ -291,10 +296,19 @@ QOS_CALL bool add(cpu::Cpu &target, const cpu::WorkFunction function, void *argu
 				break;
 			}
 		}
-		if (task == nullptr) {
+		if (task != nullptr) {
+			task->state = TaskState::TAKEN;
+		}
+	}
+	if (task == nullptr) {	// all in use: one more (FREE until it is taken, so the scheduler skips it)
+		auto *made = core.tasks.make();
+		if (made == nullptr) {
 			return false;
 		}
-		task->state = TaskState::TAKEN;
+		made->item.state = TaskState::TAKEN;
+		const SpinLock::Hold hold{target.wait_lock};
+		core.tasks.append(*made);
+		task = &made->item;
 	}
 	stacks::Stack base{};
 	stacks::Stack kernel{};
@@ -387,7 +401,7 @@ QOS_CALL void prepare(Waiter &waiter)
 	const auto *self = cpu::current();
 	auto *core = shared_core_here();
 	waiter.cpu = self != nullptr ? self->number : 0;
-	waiter.task = core != nullptr ? core->current : NONE;
+	waiter.task = core != nullptr ? core->current : nullptr;
 	waiter.woken = false;
 }
 
@@ -401,11 +415,11 @@ QOS_CALL void wait(Waiter &waiter)
 			if (waiter.woken) {
 				return;
 			}
-			if (waiter.task != NONE) {
-				state_of(self.tasks->tasks[waiter.task]).store(TaskState::BLOCKED, std::memory_order_release);
+			if (waiter.task != nullptr) {
+				state_of(*waiter.task).store(TaskState::BLOCKED, std::memory_order_release);
 			}
 		}
-		if (waiter.task != NONE) {
+		if (waiter.task != nullptr) {
 			switch_out(*self.tasks);	// back once wake() made it READY and its turn came
 		} else {
 			cpu::halt();	// alone on this core: until an interrupt (wake()'s IPI); sti takes effect after hlt began
@@ -439,15 +453,15 @@ QOS_CALL bool wait_for(Waiter &waiter, const std::uint32_t microseconds)
 QOS_CALL void wake(Waiter &waiter)
 {
 	const auto cpu = waiter.cpu;	// the waiter may be gone once woken is set and the lock released
-	const auto task = waiter.task;
+	auto *const task = waiter.task;	// the task stays (a shared core's tasks are never freed)
 	auto &core = cpu::get(cpu);
 	{
 		const SpinLock::Hold hold{core.wait_lock};
 		waiter.woken = true;
-		if (task != NONE && state_of(core.tasks->tasks[task]).load(std::memory_order_acquire) == TaskState::BLOCKED) {
-			state_of(core.tasks->tasks[task]).store(TaskState::READY, std::memory_order_release);
-		} else if (task != NONE) {
-			__atomic_store_n(&core.tasks->tasks[task].is_woken, 1u, __ATOMIC_RELEASE);	// resting in wait_for: not until the rest's end
+		if (task != nullptr && state_of(*task).load(std::memory_order_acquire) == TaskState::BLOCKED) {
+			state_of(*task).store(TaskState::READY, std::memory_order_release);
+		} else if (task != nullptr) {
+			__atomic_store_n(&task->is_woken, 1u, __ATOMIC_RELEASE);	// resting in wait_for: not until the rest's end
 		}
 	}
 	apic::send_ipi(core.apic_id, apic::WAKE_VECTOR);	// a halted core (shared or not) looks again
@@ -460,7 +474,7 @@ QOS_CALL void rest(const std::uint32_t microseconds)
 		apic::nap(microseconds);	// alone (or not shared): halted, as before
 		return;
 	}
-	core->tasks[core->current].rests_until = clock::monotonic()
+	core->current->rests_until = clock::monotonic()
 		+ std::int64_t{microseconds < LONGEST_REST ? microseconds : LONGEST_REST} * NANOSECONDS_PER_MICROSECOND;
 	switch_out(*core);
 }

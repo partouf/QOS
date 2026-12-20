@@ -9,6 +9,7 @@
 #include <cerrno>
 #include <charconv>
 #include <cstdlib>
+#include <pthread.h>
 #include <sys/resource.h>
 
 #include "qos/abi/limits.h"
@@ -51,6 +52,7 @@ void test_defaults()
 	check("RLIMIT_NOFILE", has_limit(RLIMIT_NOFILE, defaults.open_files));
 	check("RLIMIT_AS", has_limit(RLIMIT_AS, defaults.address_space));
 	check("RLIMIT_NPROC", has_limit(RLIMIT_NPROC, defaults.programs));
+	check("RLIMIT_NTHR", has_limit(RLIMIT_NTHR, defaults.threads));
 	check("RLIM_INFINITY for no limit", defaults.cpu.current == RLIM_INFINITY);
 }
 
@@ -100,6 +102,41 @@ void test_heap()
 	std::free(small);
 }
 
+void *wait_for_release(void *argument)
+{
+	auto *release = static_cast<pthread_mutex_t *>(argument);
+	pthread_mutex_lock(release);
+	pthread_mutex_unlock(release);
+	return nullptr;
+}
+
+// RLIMIT_NTHR 3: the first thread and two more run, a third is refused
+// (EAGAIN); once one ended there is room again
+void test_threads()
+{
+	constexpr rlim_t THREADS = 3;
+	const struct rlimit three{THREADS, RLIM_INFINITY};
+	check("RLIMIT_NTHR to 3", setrlimit(RLIMIT_NTHR, &three) == 0);
+	pthread_mutex_t release = PTHREAD_MUTEX_INITIALIZER;
+	pthread_mutex_lock(&release);
+	pthread_t first;
+	pthread_t second;
+	pthread_t third;
+	const bool two_started = pthread_create(&first, nullptr, wait_for_release, &release) == 0
+		&& pthread_create(&second, nullptr, wait_for_release, &release) == 0;
+	check("two threads beside the first", two_started);
+	check("a third refused: EAGAIN", pthread_create(&third, nullptr, wait_for_release, &release) == EAGAIN);
+	pthread_mutex_unlock(&release);
+	if (two_started) {
+		pthread_join(first, nullptr);
+		pthread_join(second, nullptr);
+	}
+	check("room again once they ended", pthread_create(&third, nullptr, wait_for_release, &release) == 0
+		&& pthread_join(third, nullptr) == 0);
+	const struct rlimit unlimited{RLIM_INFINITY, RLIM_INFINITY};
+	check("RLIMIT_NTHR back", setrlimit(RLIMIT_NTHR, &unlimited) == 0);
+}
+
 void test_other(const std::string_view number_text)
 {
 	pid_t number = 0;
@@ -117,6 +154,7 @@ int main()
 	rlimtest::detail::test_errors();
 	rlimtest::detail::test_setting();
 	rlimtest::detail::test_heap();
+	rlimtest::detail::test_threads();
 	const auto arguments = qos::runtime::arguments();
 	if (arguments.size() == 1) {
 		rlimtest::detail::test_other(arguments[0]);

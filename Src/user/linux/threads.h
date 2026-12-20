@@ -13,12 +13,14 @@
 
 namespace linux_layer::threads {
 
-constexpr std::uint32_t MOST = 64;	// threads at a time, the first included
+// The others' ids: above every program number (a pid), one more for each
+// thread started, never reused in the program
+constexpr std::int32_t FIRST_THREAD_ID = 0x40000000;
 
 struct Thread {
 	bool is_used;
 	std::uint32_t kernel_id;	// ::threads::self() in it (threads::MAIN for the first)
-	std::int32_t id;		// Linux's: the program's number for the first
+	std::int32_t id;		// Linux's: the program's number for the first, FIRST_THREAD_ID and up for the others
 	std::uintptr_t own_base;	// this layer's thread-local storage in it
 	std::uintptr_t program_base;	// the program's (CLONE_SETTLS, arch_prctl, set_thread_area)
 	std::uintptr_t base_now;	// the one set (SET_THREAD_BASE)

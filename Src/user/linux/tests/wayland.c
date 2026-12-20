@@ -1,6 +1,6 @@
 // A Linux Wayland client for bin/linux: the build machine's libwayland-client
 // (dynamic, its libraries in /data/linux) against QOS's Wayland server
-// (data/bin/wayland, Docs/Wayland.md), as any Linux client reaches it: an
+// (sbin/wayland, Docs/Wayland.md), as any Linux client reaches it: an
 // AF_UNIX socket at $XDG_RUNTIME_DIR/$WAYLAND_DISPLAY, the pool a memfd and
 // the keymap a descriptor, both passed with SCM_RIGHTS. A window configured
 // and acknowledged, a picture from the pool shown (released, frame done),

@@ -18,16 +18,15 @@
 
 namespace qos::threads {
 
-constexpr std::uint32_t MAX_THREADS = 64;	// in all, every program's together
-
 enum class State : std::uint8_t {
-	FREE,		// the slot is unused (zero: the table starts out so)
+	FREE,		// the slot is unused (zero: a new slot starts out so)
 	STARTING,	// the boot processor is placing it
 	RUNNING,	// handed to its core (it may not have begun yet)
 	ENDED,		// it ended: exit_value is set, until join() or its program's end frees the slot
 };
 
-// A thread's own state. All zero is a free slot, so the table is in .bss.
+// A thread's own state. All zero is a free slot. The slots are a table that
+// grows (qos/kernel/growing_table.h): no limit but the kernel heap.
 struct Thread {
 	State state;		// changed under the table's lock (ENDED by its core, atomically)
 	std::uint32_t id;	// 1, 2, ... in start order, never reused; 0 in a free slot

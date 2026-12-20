@@ -214,6 +214,8 @@ limits::Limit &limit_of(limits::Limits &limits, const limits::Resource resource)
 		return limits.open_files;
 	case limits::PROGRAMS:
 		return limits.programs;
+	case limits::THREADS:
+		return limits.threads;
 	default:
 		return limits.address_space;
 	}

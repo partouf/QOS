@@ -52,8 +52,10 @@ later a native client), nothing from QOS or POSIX:
 
 ## Built: a draft of the server (2026-12-19)
 
-The daemon, `data/bin/wayland [SECONDS]` (`DATA_PROGRAMS`, for trying out;
-`sbin` and `startup` later), `Src/user/wayland/`:
+The daemon, `sbin/wayland [SECONDS]` (`DAEMON_PROGRAMS`; without SECONDS
+it doesn't end), `Src/user/wayland/`; `startup` starts it at boot on
+terminal 3 (Alt+F4), where its desktop is (since 2026-12-20; before, it was
+`data/bin/wayland`, started by hand):
 
 - **The core**, `server/`, plain C++ (no QOS, no POSIX), around three seams
   (`seams.h`): `Screen` (put a row of pixels, present), `Handles` (a pool's
@@ -148,13 +150,13 @@ The daemon, `data/bin/wayland [SECONDS]` (`DATA_PROGRAMS`, for trying out;
   (`Output/ports/weston/build.sh`, not in the tree), runs through
   `bin/linux` and draws its window over the whole screen, animated. It
   needed `fallocate` in `bin/linux` (Weston's `os_create_anonymous_file`
-  calls `posix_fallocate` on its memfd). Started through `probed`
-  (`Output/ports/weston/drive.sh`): the shell can't start it, it has no way
-  to set `XDG_RUNTIME_DIR` and `WAYLAND_DISPLAY` and runs one program at a
-  time, so the server (on another terminal) and a client can't run from it
-  together.
-- Not yet: `foot`, `sbin` and `startup`, a way for the shell to start
-  clients (the variables, the server running beside it), pings (`xdg_wm_base.ping`), `wl_subcompositor`,
+  calls `posix_fallocate` on its memfd). First started through `probed`
+  (`Output/ports/weston/drive.sh`); since the server runs from boot and
+  every environment group starts with `XDG_RUNTIME_DIR=/run` and
+  `WAYLAND_DISPLAY=wayland-0` (`userenv`, as a Linux login session sets
+  the first), typed into the shell: its window is on Alt+F4. `waytest`
+  uses the server that runs (it starts and ends one only when none does).
+- Not yet: `foot`, pings (`xdg_wm_base.ping`), `wl_subcompositor`,
   `wl_data_device_manager`, `zxdg_decoration_manager_v1`, popups (dismissed
   at once), scale and transforms other than 1 and normal, a pointer; not
   tried on the E-350.
@@ -354,7 +356,7 @@ From the card to the program (`qos/modules/channels.h`, `qos/modules/display.h`,
 ## Steps
 
 Status (2026-12-20): 1 not needed (local sockets instead); 2, 3 and 4 done
-(no pings yet, not started by `startup`); 5 done up to its milestone
+(no pings yet; started by `startup`); 5 done up to its milestone
 (libwayland-client works; `weston-simple-shm` runs); 6 done in the server
 (seat, keyboard, keymap; no focus key; `foot` not tried); 7 and 8 not
 started.

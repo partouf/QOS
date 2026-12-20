@@ -63,6 +63,10 @@ std::uint32_t startup::run()
 	if (programs::run(programs::IfNoFreeCore::WAIT, "bin/sh"sv, {}, {.terminal = 4, .sharing = programs::Sharing::ALLOWED}) != programs::FAILED) {
 		static_cast<void>(channels::show(static_cast<channels::Terminal>(4)));
 	}
+	// the Wayland server (Docs/Wayland.md), its desktop on terminal 3
+	// (Alt+F4); clients find it through XDG_RUNTIME_DIR and WAYLAND_DISPLAY
+	// (userenv). Without a picture to draw in (VGA text) it ends at once.
+	programs::run(programs::IfNoFreeCore::WAIT, "sbin/wayland"sv, {}, {.terminal = 3, .sharing = programs::Sharing::ALLOWED});
 	// Lua on terminal 6, served over UDP port 2323 (nc -u ADDRESS 2323) and telnet (telnet ADDRESS)
 	programs::run(programs::IfNoFreeCore::WAIT, "bin/lua"sv, {"-i"sv}, {.terminal = 6, .sharing = programs::Sharing::ALLOWED});
 	programs::run(programs::IfNoFreeCore::WAIT, "sbin/nettermd"sv, {"2323"sv, "6"sv, "23"sv},

@@ -113,10 +113,14 @@ classDiagram
   `cpu` the core it runs on; `joiner` the `join` waiting for it;
   `is_ending` is read and written atomically; `Usage` holds only the
   cycles summed; `threads_ended` is where `end_all` waits; a `Waiter`'s
-  `task` is `NONE` when the core waits as a whole.
-- **The table** (`threads.cpp`: `table[MAX_THREADS]`, 64, every
-  program's together) is in `.bss`: all zero is a free slot, so it needs no
-  constructor (QKernel has none).
+  `task` (a pointer to its task) is `nullptr` when the core waits as a
+  whole.
+- **The table** (`threads.cpp`: `GrowingTable<Thread>`,
+  `qos/kernel/growing_table.h`, every program's together) has no fixed
+  size: a slot is a block of its own on the kernel heap, made when no slot
+  is free and never moved or freed (cores keep pointers to it); all zero is
+  a free slot. The waiters' tables and a shared core's tasks are the same
+  kind.
 - **A thread keeps no stacks or registers of its own.** It runs either as
   a task on a shared core (the task has the base stack, the kernel stack,
   the saved registers and the x87 state) or as the work of a core of its
@@ -682,6 +686,7 @@ and twice in a row from `sh`.
   at once.
 - **Detaching is libposix's**: the kernel keeps an unjoined thread's slot
   until `try_join` (libpthread's reaper) or the program's end.
-- **A shared core holds at most `MAX_TASKS` (32)**, threads included.
+- **A shared core holds as many tasks as the kernel heap and the kernel's
+  stack area allow** (28KB of stacks a task, `qos/kernel/stacks.h`).
 - **Visibility**: `tasklist`, `ftasklist`, `probed` and the exception line
   don't show threads yet.

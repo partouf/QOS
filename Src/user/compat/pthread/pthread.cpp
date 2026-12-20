@@ -129,18 +129,18 @@ bool join_kernel_thread(thread_records::Record &record, const bool wait)
 // for_each holds the table's lock
 void reap_detached()
 {
-	struct Ended {
-		thread_records::Record *records[thread_table::MAX_THREADS];
-		std::uint32_t count;
-	} ended{};
+	thread_table::List ended;
 	thread_table::for_each([](thread_records::Record &record, void *argument) {
-		auto &list = *static_cast<Ended *>(argument);
-		if (atomic(record.is_detached).load(std::memory_order_acquire) != 0 && join_kernel_thread(record, false)) {
-			list.records[list.count++] = &record;
+		auto &list = *static_cast<thread_table::List *>(argument);
+		// in the list first: once joined, the kernel forgets the thread (no
+		// memory for the list: it is reaped another time)
+		if (atomic(record.is_detached).load(std::memory_order_acquire) != 0 && list.push(record)
+			&& !join_kernel_thread(record, false)) {
+			list.pop();
 		}
 	}, &ended);
-	for (std::uint32_t i = 0; i < ended.count; ++i) {
-		free_record(*ended.records[i]);
+	for (std::uint32_t i = 0; i < ended.size(); ++i) {
+		free_record(ended[i]);
 	}
 }
 
@@ -320,22 +320,18 @@ void pthread_exit(void *result)
 	self.result = result;
 	detail::run_key_destructors(self);
 	if (&self == &records::main_thread()) {
-		struct Left {
-			records::Record *records[thread_table::MAX_THREADS];
-			std::uint32_t count;
-		} left{};
+		thread_table::List left;
 		for (;;) {
-			left.count = 0;
+			left.clear();
 			thread_table::for_each([](records::Record &record, void *argument) {
-				auto &list = *static_cast<Left *>(argument);
-				list.records[list.count++] = &record;
+				static_cast<void>(static_cast<thread_table::List *>(argument)->push(record));	// no memory: the next round
 			}, &left);
-			if (left.count == 0) {
+			if (left.size() == 0) {
 				break;
 			}
-			for (std::uint32_t i = 0; i < left.count; ++i) {
-				detail::join_kernel_thread(*left.records[i], true);
-				detail::free_record(*left.records[i]);
+			for (std::uint32_t i = 0; i < left.size(); ++i) {
+				detail::join_kernel_thread(left[i], true);
+				detail::free_record(left[i]);
 			}
 		}
 		exit(0);

@@ -12,6 +12,7 @@
 #include <atomic>
 #include <cerrno>
 #include <ctime>
+#include <new>
 #include <pthread.h>
 #include <unistd.h>
 #include <vector>
@@ -20,7 +21,6 @@ namespace linux_layer::threads::detail {
 
 namespace waiting = qos::posix::waiting;
 
-Thread table[MOST];
 std::atomic<bool> has_others{false};	// a thread was ever started: current() asks the kernel from then on
 pthread_mutex_t calls_lock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -31,7 +31,55 @@ struct Pending {
 	std::int32_t timer;
 	std::uintptr_t value;
 };
-std::vector<Pending> pending[MOST];	// by the thread's place in table
+
+// A thread's record and the signals queued for it. The first thread's node
+// heads a list that only grows (a node is reused once its thread ended),
+// so a record never moves: current() walks the list without the lock,
+// start() adds to it under the lock (the new node published last).
+struct Node {
+	Thread thread;	// first: a Thread is its Node
+	std::vector<Pending> pending;
+	Node *next;
+};
+Node first_node;
+std::int32_t last_id = FIRST_THREAD_ID;	// the last thread's id
+
+Node *next_of(const Node &node)
+{
+	return __atomic_load_n(&node.next, __ATOMIC_ACQUIRE);
+}
+
+Node &node_of(Thread &thread)
+{
+	return *reinterpret_cast<Node *>(&thread);
+}
+
+std::vector<Pending> &pending_of(Thread &thread)
+{
+	return node_of(thread).pending;
+}
+
+// A node whose thread ended, else a new one at the end of the list;
+// nullptr if there is no memory (under the lock)
+Node *free_node()
+{
+	auto *node = &first_node;
+	for (;;) {
+		auto *next = next_of(*node);
+		if (node != &first_node && !node->thread.is_used) {
+			return node;
+		}
+		if (next == nullptr) {
+			break;
+		}
+		node = next;
+	}
+	auto *made = new (std::nothrow) Node{};
+	if (made != nullptr) {
+		__atomic_store_n(&node->next, made, __ATOMIC_RELEASE);
+	}
+	return made;
+}
 
 constexpr std::int32_t BY_TIMER = -2;	// si_code SI_TIMER
 // sigev_notify: SIGEV_SIGNAL, SIGEV_NONE, SIGEV_THREAD_ID
@@ -53,18 +101,13 @@ Timer timers[MOST_TIMERS];
 
 Thread &first()
 {
-	auto &thread = table[0];
+	auto &thread = first_node.thread;
 	if (!thread.is_used) {
 		thread.is_used = true;
 		thread.kernel_id = ::threads::MAIN;
 		thread.id = getpid();
 	}
 	return thread;
-}
-
-std::uint32_t place_of(const Thread &thread)
-{
-	return static_cast<std::uint32_t>(&thread - table);
 }
 
 std::int64_t now(const clockid_t clock)
@@ -175,9 +218,9 @@ Thread &current()
 		return detail::first();
 	}
 	const auto kernel_id = ::threads::self();
-	for (auto &thread : detail::table) {
-		if (thread.is_used && thread.kernel_id == kernel_id) {
-			return thread;
+	for (auto *node = &detail::first_node; node != nullptr; node = detail::next_of(*node)) {
+		if (node->thread.is_used && node->thread.kernel_id == kernel_id) {
+			return node->thread;
 		}
 	}
 	return detail::first();	// can't be: every thread that calls has its record
@@ -186,9 +229,9 @@ Thread &current()
 Thread *with_id(const std::int32_t id)
 {
 	detail::first();
-	for (auto &thread : detail::table) {
-		if (thread.is_used && thread.id == id) {
-			return &thread;
+	for (auto *node = &detail::first_node; node != nullptr; node = detail::next_of(*node)) {
+		if (node->thread.is_used && node->thread.id == id) {
+			return &node->thread;
 		}
 	}
 	return nullptr;
@@ -215,18 +258,19 @@ std::int32_t start(const system_calls::Registers &registers, const std::uint64_t
 		return -EINVAL;	// a thread needs a stack of its own
 	}
 	auto &caller = current();
-	const auto free = std::ranges::find(detail::table, false, &Thread::is_used);
-	if (free == std::end(detail::table)) {
+	detail::first();
+	auto *node = detail::free_node();
+	if (node == nullptr) {
 		return -translation::linux_error(EAGAIN);
 	}
-	auto &thread = *free;
+	auto &thread = node->thread;
 	thread = Thread{};
 	thread.is_used = true;
 	thread.kernel_id = ::threads::FAILED;	// until it says (begin)
-	thread.id = getpid() * static_cast<std::int32_t>(MOST) * 4 + static_cast<std::int32_t>(detail::place_of(thread));
+	thread.id = ++detail::last_id;
 	thread.program_base = (flags & SETTLS) != 0 ? tls : caller.program_base;
 	thread.clear_at_end = (flags & CHILD_CLEARTID) != 0 ? child_id : nullptr;
-	detail::pending[detail::place_of(thread)].clear();
+	node->pending.clear();
 	auto *start = new detail::Start{&thread, *reinterpret_cast<const children::Frame *>(&registers), stack,
 		(flags & CHILD_SETTID) != 0 ? child_id : nullptr};
 	detail::has_others.store(true, std::memory_order_release);
@@ -255,7 +299,7 @@ bool end_current()
 		std::atomic_ref<std::int32_t>{*thread.clear_at_end}.store(0, std::memory_order_release);
 		detail::waiting::wake(*reinterpret_cast<const std::uint32_t *>(thread.clear_at_end), detail::waiting::ALL);
 	}
-	detail::pending[detail::place_of(thread)].clear();
+	detail::pending_of(thread).clear();
 	thread.is_used = false;
 	unlock();
 	pthread_exit(nullptr);
@@ -264,7 +308,7 @@ bool end_current()
 void queue(Thread &thread, const std::uint32_t signal, const std::int32_t code, const std::int32_t timer,
 	const std::uintptr_t value)
 {
-	detail::pending[detail::place_of(thread)].push_back({signal, code, timer, value});
+	detail::pending_of(thread).push_back({signal, code, timer, value});
 	std::atomic_ref<std::uint32_t>{thread.signal_count}.fetch_add(1, std::memory_order_release);
 	detail::waiting::wake(thread.signal_count, detail::waiting::ALL);
 }
@@ -275,7 +319,7 @@ std::int32_t wait_for_signal(const std::uint64_t *set, SignalInformation *into, 
 	constexpr clockid_t CLOCK = CLOCK_MONOTONIC;
 	constexpr std::uint32_t LONGEST = 0xFFFFFFF0;	// microseconds wait_while takes
 	auto &thread = current();
-	auto &queued = detail::pending[detail::place_of(thread)];
+	auto &queued = detail::pending_of(thread);
 	const auto end = timeout != nullptr
 		? detail::now(CLOCK) + std::int64_t{timeout->seconds} * detail::SECOND + timeout->nanoseconds : -1;
 	for (;;) {
@@ -318,11 +362,11 @@ template std::int32_t wait_for_signal(const std::uint64_t *, SignalInformation *
 void deliver_pending()
 {
 	if (!std::ranges::any_of(detail::timers, &detail::Timer::is_used)
-		&& detail::pending[detail::place_of(current())].empty()) {
+		&& detail::pending_of(current()).empty()) {
 		return;
 	}
 	detail::fire_expired();
-	auto &queued = detail::pending[detail::place_of(current())];
+	auto &queued = detail::pending_of(current());
 	for (auto signal = queued.begin(); signal != queued.end();) {
 		if (!process::has_handler(signal->signal)) {
 			++signal;	// left for rt_sigtimedwait (as a blocked one would be)
