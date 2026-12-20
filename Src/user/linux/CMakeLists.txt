@@ -1,6 +1,6 @@
 add_executable(linux linux.cpp execution.cpp children.cpp elf_file.cpp initial_stack.cpp system_calls.cpp sockets.cpp threads.cpp translation.cpp files.cpp memory.cpp
 	directories.cpp framebuffer.cpp process.cpp raw_keys.cpp sound.cpp waiting.cpp
-	detail/file_system_kinds.cpp detail/terminal_settings.cpp)
+	detail/file_system_kinds.cpp detail/socket_messages.cpp detail/terminal_settings.cpp)
 # its own headers by their path from this folder ("detail/terminal_settings.h")
 target_include_directories(linux PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
 # its threads are libpthread's (threads.cpp)
