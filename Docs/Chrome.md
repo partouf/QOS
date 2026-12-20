@@ -177,26 +177,57 @@ and Crashpad's `socketpair` (`SOCK_SEQPACKET`) fails with `EINVAL`, after
 which Chrome crashes on purpose (offset `0x6069F62`). Next in its way:
 `SOCK_SEQPACKET`, then the system calls above (`epoll`, `eventfd`, ...).
 
-## What it would take, in layers
+## What is missing (2026-12-20)
 
-Each is an option with its cost; which and in what order is open.
+In the order Chrome would most likely meet them. Only the first is seen on
+QOS; the others are from the build machine's trace and QOS's code.
 
-1. **Threads and tasks**: the fixed areas above (thread stacks per
-   program, the kernel's stack area): a layout decision (`qos-kernel`).
-2. **`bin/linux`**: `epoll` and `eventfd` (on `fs::wait_sockets` and the
-   files' readiness), the rest of the table (most are small or answered
-   with an error), `SOCK_SEQPACKET` on `fs`'s local sockets (message
-   boundaries kept), the `/proc` files above.
-3. **The Wayland server**: `wl_subcompositor` (placing subsurfaces in a
-   window), and the globals Chrome turns out to need of the rest; then a
-   pointer (`wl_seat` with `wl_pointer`) to use it.
-4. **The libraries and files**: the 87 libraries and Chrome's 437MB in
-   `/data/linux`, fontconfig's configuration and fonts, a profile directory
-   (`--user-data-dir`) on the data partition.
-5. **Memory and speed**: not measured. Every process maps the 294MB
-   program; on the E-350 (4GB, two cores) a browser of 8 processes is near
-   its limits.
+1. **`SO_PASSCRED`** (where it stops now): `SOCK_SEQPACKET` is there since
+   2026-12-20 (`PosixSockets.md`), and Crashpad's `socketpair` works;
+   its next `setsockopt` fails with `ENOPROTOOPT` (`socket.cc:45`), most
+   likely `SO_PASSCRED`, the sender's credentials with each message
+   (`SCM_CREDENTIALS`), and Chrome crashes on purpose. Work on Chrome
+   stops here (the user, 2026-12-20).
+2. **System calls `bin/linux` lacks** (counts from the trace): `epoll`
+   (about 51,000 waits: every thread's message loop) and `eventfd2` (153);
+   `fdatasync` (354); `setpriority`/`getpriority`, `sched_yield`,
+   `sched_get*`; `faccessat2`; `inotify`; `mremap`; `capset`, `flock`,
+   `symlink`; `rt_sigreturn`, `restart_syscall`; and a few more
+   (`getresuid`/`getresgid`, `setsid`, `pkey_alloc`,
+   `landlock_create_ruleset`). `statfs`/`fstatfs` are there since
+   2026-12-20 (logged: the first two calls are libselinux's).
+3. **`fork` in a program with threads:** QKernel refuses it
+   (`StartingPrograms.md`). Chrome's browser process starts its zygotes and
+   its network process by `fork` with its threads running (4 of 37 forks
+   in a run), each followed at once by `execve`. A kernel choice.
+4. **Limits still fixed:**
+   - file descriptors: libposix's table, 35 (3 + `FOPEN_MAX`,
+     `RLIMIT_NOFILE`); Chrome's processes reach numbers above 200;
+   - `RLIMIT_NPROC` 8 per family; Chrome runs 8 processes or more;
+   - 64 thread stack slots per program (`threads::MAX_STACKS`); whether
+     libpthread still takes one per Linux thread, now that its stack comes
+     from a reservation, isn't checked;
+   - the kernel's stack area (8MB, 28KB a task on a shared core: about 290
+     tasks).
+   The descriptor table can grow as the thread tables do; the stack areas
+   are a layout choice.
+5. **Rights of pages in a program with threads:** `PROTECT_PAGES` is
+   refused then (no TLB shootdown), so a reservation's pages can be made
+   writable but not read only or code. V8's JIT changes code pages between
+   writable and executable. A kernel choice.
+6. **`/proc`:** `/proc/N/task/N/status`, `/proc/N/stat`, `/proc/self/fd`,
+   `/proc/self/maps`, `/proc/self/cmdline`, `/proc/stat` and more; QOS's
+   `/proc/self` has `exe` only (`FsLayers.md`).
+7. **The Wayland server:** `wl_subcompositor` (it used a subsurface),
+   `wl_data_device_manager`, `wp_viewporter`, `wp_presentation`,
+   `zxdg_output_manager_v1`, single-pixel buffers, the pointer protocols;
+   which it can't start without isn't measured.
 
-A smaller step towards the same: Chrome's `--headless` (no window) needs
-the same system calls (102 kinds; the missing ones a subset of the above)
-and threads (164 processes and threads made in a short run), but no Wayland.
+Not known yet: how its threads run as tasks sharing one core, its memory
+(the 294MB program and each process's), how long loading takes on the
+E-350.
+
+Done on the way (2026-12-20): growing tables for threads, tasks and
+programs (`Threads.md`), `RLIMIT_NTHR`, programs above 4GB
+(`LongMode.md`), reservations without memory in `bin/linux` (above),
+`statfs`/`fstatfs`, `fallocate`.

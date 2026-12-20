@@ -12,6 +12,13 @@
 // - No MSG_PEEK (fs can't look without taking), no MSG_WAITALL (a receive
 //   stops at passed things), no half close (as netsockets: shutdown only
 //   stops this side).
+// - SOCK_SEQPACKET on fs's streams: each message a 4-byte length and its
+//   bytes, passed things with the length's first byte. A send is one whole
+//   message (once begun it is finished, also without blocking: EAGAIN only
+//   while nothing went out); a receive one whole message (what doesn't fit
+//   is dropped: MSG_TRUNC). That a socket is one travels with it when it is
+//   passed (fs::Passed::pages, which fs leaves alone for streams and
+//   listeners: PACKETS).
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -34,6 +41,7 @@
 #include <cstdint>
 #include <cstring>
 #include <expected>
+#include <limits>
 #include <span>
 #include <string>
 #include <string_view>
@@ -61,7 +69,13 @@ struct LocalSocket {
 	std::uint32_t send_timeout_ms = 0;
 	bool is_read_shut = false;
 	bool is_write_shut = false;
+	bool is_packets = false;	// SOCK_SEQPACKET (accept gives its own to what it takes)
 };
+
+// fs::Passed::pages of a passed stream or listener that is SOCK_SEQPACKET
+constexpr std::uint32_t PACKETS = 1;
+// A message's length before its bytes
+using PacketLength = std::uint32_t;
 
 std::array<LocalSocket, descriptors::DESCRIPTOR_COUNT> sockets;	// by open file
 
@@ -200,11 +214,12 @@ std::expected<fs::Passed, int> passed_of(const int fd)
 	}
 	if (operations == &OPERATIONS) {
 		const auto &socket = socket_at(descriptors::open_file_of(fd));
+		const auto kind = socket.is_packets ? PACKETS : 0;
 		if (socket.stage == Stage::CONNECTED) {
-			return fs::Passed{fs::PassedKind::STREAM, static_cast<std::uint32_t>(socket.stream), 0};
+			return fs::Passed{fs::PassedKind::STREAM, static_cast<std::uint32_t>(socket.stream), kind};
 		}
 		if (socket.listener != ::sockets::Listener::NONE) {
-			return fs::Passed{fs::PassedKind::LISTENER, static_cast<std::uint32_t>(socket.listener), 0};
+			return fs::Passed{fs::PassedKind::LISTENER, static_cast<std::uint32_t>(socket.listener), kind};
 		}
 	}
 	return std::unexpected{EINVAL};
@@ -213,15 +228,124 @@ std::expected<fs::Passed, int> passed_of(const int fd)
 // A received thing as a new descriptor; -1 if it can't be one
 int descriptor_of(const fs::Passed &thing)
 {
+	int fd = -1;
 	switch (thing.kind) {
 	case fs::PassedKind::MEMORY:
 		return qos::posix::shared_memory::adopt(thing.number, thing.pages);
 	case fs::PassedKind::STREAM:
-		return adopt(static_cast<::sockets::Stream>(thing.number), ::sockets::Listener::NONE, 0);
+		fd = adopt(static_cast<::sockets::Stream>(thing.number), ::sockets::Listener::NONE, 0);
+		break;
 	case fs::PassedKind::LISTENER:
-		return adopt(::sockets::Stream::NONE, static_cast<::sockets::Listener>(thing.number), 0);
+		fd = adopt(::sockets::Stream::NONE, static_cast<::sockets::Listener>(thing.number), 0);
+		break;
 	}
-	return -1;
+	if (fd >= 0) {
+		socket_at(descriptors::open_file_of(fd)).is_packets = thing.pages == PACKETS;
+	}
+	return fd;
+}
+
+// One whole message of a SOCK_SEQPACKET socket: its length, then its bytes,
+// passed things with the length. Once something went out the rest goes too
+// (waiting for room without a limit): a message is never cut.
+ssize_t send_packet(LocalSocket &socket, const bool is_nonblocking, const std::span<const std::byte> data,
+	const std::span<const fs::Passed> passed)
+{
+	if (data.size() > std::numeric_limits<PacketLength>::max()) {
+		return descriptors::failed(EMSGSIZE);
+	}
+	std::vector<std::byte> message(sizeof(PacketLength) + data.size());
+	const auto length = static_cast<PacketLength>(data.size());
+	std::memcpy(message.data(), &length, sizeof(length));
+	std::memcpy(message.data() + sizeof(length), data.data(), data.size());
+	std::size_t sent = 0;
+	while (sent < message.size()) {
+		const auto rest = std::span<const std::byte>{message}.subspan(sent);
+		const auto taken = sent == 0 && !passed.empty() ? fs::send(socket.stream, rest, passed) : fs::send(socket.stream, rest);
+		if (taken == fs::NOT_YET) {
+			if (sent == 0 && (is_nonblocking || !wait_for(::sockets::Kind::STREAM, static_cast<std::uint32_t>(socket.stream),
+				::sockets::WRITABLE, socket.send_timeout_ms))) {
+				return descriptors::failed(EAGAIN);
+			}
+			if (sent != 0) {
+				static_cast<void>(wait_for(::sockets::Kind::STREAM, static_cast<std::uint32_t>(socket.stream), ::sockets::WRITABLE, 0));
+			}
+			continue;
+		}
+		if (taken == fs::NOT_PASSED) {
+			return descriptors::failed(EINVAL);
+		}
+		if (taken == fs::NO_SIZE) {
+			return descriptors::failed(EPIPE);
+		}
+		sent += taken;
+	}
+	return static_cast<ssize_t>(data.size());
+}
+
+// Exactly into.size() bytes of the stream (waiting without a limit: the
+// rest of a message that began); false if it ended first
+bool receive_exactly(const ::sockets::Stream stream, std::span<std::byte> into)
+{
+	while (!into.empty()) {
+		std::uint32_t none = 0;
+		const auto taken = fs::receive(stream, into, {}, none);
+		if (taken == fs::NOT_YET) {
+			static_cast<void>(wait_for(::sockets::Kind::STREAM, static_cast<std::uint32_t>(stream), ::sockets::READABLE, 0));
+			continue;
+		}
+		if (taken == fs::NO_SIZE || taken == 0) {
+			return false;
+		}
+		into = into.subspan(taken);
+	}
+	return true;
+}
+
+// One whole message of a SOCK_SEQPACKET socket into into, what doesn't fit
+// dropped (is_cut); passed things are the length's. 0: the end.
+ssize_t receive_packet(LocalSocket &socket, const bool is_nonblocking, const std::span<std::byte> into,
+	const std::span<fs::Passed> passed, std::uint32_t &count, bool &is_cut)
+{
+	is_cut = false;
+	std::array<std::byte, sizeof(PacketLength)> header{};
+	std::size_t got = 0;
+	while (got == 0) {
+		const auto taken = fs::receive(socket.stream, header, passed, count);
+		if (taken == fs::NOT_YET) {
+			if (is_nonblocking || !wait_for(::sockets::Kind::STREAM, static_cast<std::uint32_t>(socket.stream), ::sockets::READABLE,
+				socket.receive_timeout_ms)) {
+				return descriptors::failed(EAGAIN);
+			}
+			continue;
+		}
+		if (taken == fs::NO_SIZE) {
+			return descriptors::failed(ENOTCONN);
+		}
+		if (taken == 0) {
+			return 0;
+		}
+		got = taken;
+	}
+	if (!receive_exactly(socket.stream, std::span{header}.subspan(got))) {
+		return descriptors::failed(ECONNRESET);
+	}
+	PacketLength length = 0;
+	std::memcpy(&length, header.data(), sizeof(length));
+	const auto kept = std::min<std::size_t>(length, into.size());
+	if (!receive_exactly(socket.stream, into.first(kept))) {
+		return descriptors::failed(ECONNRESET);
+	}
+	std::array<std::byte, 512> dropped;
+	for (auto left = length - kept; left != 0;) {
+		const auto part = std::min<std::size_t>(left, dropped.size());
+		if (!receive_exactly(socket.stream, std::span{dropped}.first(part))) {
+			return descriptors::failed(ECONNRESET);
+		}
+		left -= part;
+	}
+	is_cut = kept < length;
+	return static_cast<ssize_t>(kept);
 }
 
 ssize_t send_passing(const descriptors::OpenFile file, const std::span<const std::byte> data, const int flags,
@@ -238,6 +362,9 @@ ssize_t send_passing(const descriptors::OpenFile file, const std::span<const std
 		return descriptors::failed(ENOTCONN);
 	}
 	const bool is_nonblocking = detail::is_nonblocking(file, flags);
+	if (socket->is_packets) {
+		return send_packet(*socket, is_nonblocking, data, passed);
+	}
 	std::size_t sent = 0;
 	bool has_passed = passed.empty();
 	while (sent < data.size()) {
@@ -262,11 +389,13 @@ ssize_t send_passing(const descriptors::OpenFile file, const std::span<const std
 	return static_cast<ssize_t>(sent);
 }
 
-// count: how many things came (more than passed holds: the rest dropped)
+// count: how many things came (more than passed holds: the rest dropped);
+// is_cut: a message of a SOCK_SEQPACKET socket was longer than into
 ssize_t receive_passing(const descriptors::OpenFile file, const std::span<std::byte> into, const int flags,
-	const std::span<fs::Passed> passed, std::uint32_t &count)
+	const std::span<fs::Passed> passed, std::uint32_t &count, bool &is_cut)
 {
 	count = 0;
+	is_cut = false;
 	auto *socket = socket_of(file);
 	if (socket == nullptr) {
 		return -1;
@@ -281,6 +410,9 @@ ssize_t receive_passing(const descriptors::OpenFile file, const std::span<std::b
 		return descriptors::failed(ENOTCONN);
 	}
 	const bool is_nonblocking = detail::is_nonblocking(file, flags);
+	if (socket->is_packets) {
+		return receive_packet(*socket, is_nonblocking, into, passed, count, is_cut);
+	}
 	for (;;) {
 		const auto taken = fs::receive(socket->stream, into, passed, count);
 		if (taken == fs::NOT_YET) {
@@ -301,7 +433,8 @@ ssize_t receive_passing(const descriptors::OpenFile file, const std::span<std::b
 ssize_t local_read(const descriptors::OpenFile file, const std::span<char> into)
 {
 	std::uint32_t count = 0;
-	return receive_passing(file, std::as_writable_bytes(into), 0, {}, count);
+	bool is_cut = false;
+	return receive_passing(file, std::as_writable_bytes(into), 0, {}, count, is_cut);
 }
 
 ssize_t local_write(const descriptors::OpenFile file, const std::span<const char> from)
@@ -415,8 +548,8 @@ bool is_local(const int fd)
 int socket(const int type, const int protocol)
 {
 	const int kind = type & ~(SOCK_NONBLOCK | SOCK_CLOEXEC);
-	if (kind != SOCK_STREAM) {
-		return descriptors::failed(kind == SOCK_DGRAM ? EPROTONOSUPPORT : EINVAL);	// streams only
+	if (kind != SOCK_STREAM && kind != SOCK_SEQPACKET) {
+		return descriptors::failed(kind == SOCK_DGRAM ? EPROTONOSUPPORT : EINVAL);	// streams and packets only
 	}
 	if (protocol != 0) {
 		return descriptors::failed(EPROTONOSUPPORT);
@@ -427,6 +560,7 @@ int socket(const int type, const int protocol)
 	}
 	const auto file = descriptors::open_file_of(fd);
 	detail::socket_at(file) = {};
+	detail::socket_at(file).is_packets = kind == SOCK_SEQPACKET;
 	descriptors::set_nonblocking(file, (type & SOCK_NONBLOCK) != 0);
 	return fd;
 }
@@ -439,8 +573,8 @@ int socketpair(const int type, const int protocol, int fds[2])
 		return descriptors::failed(EFAULT);
 	}
 	const int kind = type & ~(SOCK_NONBLOCK | SOCK_CLOEXEC);
-	if (kind != SOCK_STREAM || protocol != 0) {
-		return descriptors::failed(kind == SOCK_STREAM || kind == SOCK_DGRAM ? EPROTONOSUPPORT : EINVAL);
+	if ((kind != SOCK_STREAM && kind != SOCK_SEQPACKET) || protocol != 0) {
+		return descriptors::failed(kind == SOCK_STREAM || kind == SOCK_SEQPACKET || kind == SOCK_DGRAM ? EPROTONOSUPPORT : EINVAL);
 	}
 	::sockets::Listener listener{};
 	std::string name;
@@ -478,6 +612,8 @@ int socketpair(const int type, const int protocol, int fds[2])
 		static_cast<void>(::close(first));
 		return -1;
 	}
+	detail::socket_at(descriptors::open_file_of(first)).is_packets = kind == SOCK_SEQPACKET;
+	detail::socket_at(descriptors::open_file_of(second)).is_packets = kind == SOCK_SEQPACKET;
 	fds[0] = first;
 	fds[1] = second;
 	return 0;
@@ -578,7 +714,11 @@ int accept(const int fd, struct sockaddr *address, socklen_t *length, const int 
 			return descriptors::failed(EAGAIN);
 		}
 	}
+	const bool is_packets = socket->is_packets;
 	const int accepted_fd = detail::adopt(accepted.stream, ::sockets::Listener::NONE, flags);
+	if (accepted_fd >= 0) {
+		detail::socket_at(descriptors::open_file_of(accepted_fd)).is_packets = is_packets;
+	}
 	if (accepted_fd >= 0 && address != nullptr && length != nullptr) {
 		const sockaddr_un unnamed{.sun_family = AF_UNIX, .sun_path = {}};	// the client has no name
 		std::memcpy(address, &unnamed, std::min<std::size_t>(*length, sizeof(sa_family_t)));
@@ -595,7 +735,8 @@ ssize_t send(const int fd, const std::span<const std::byte> data, const int flag
 ssize_t receive(const int fd, const std::span<std::byte> into, const int flags)
 {
 	std::uint32_t count = 0;
-	return detail::receive_passing(descriptors::open_file_of(fd), into, flags, {}, count);
+	bool is_cut = false;
+	return detail::receive_passing(descriptors::open_file_of(fd), into, flags, {}, count, is_cut);
 }
 
 // The buffers gathered into one; SCM_RIGHTS's descriptors passed with its
@@ -646,7 +787,8 @@ ssize_t recvmsg(const int fd, struct msghdr *message, const int flags)
 	std::vector<std::byte> buffer(size);
 	std::vector<fs::Passed> passed(room);
 	std::uint32_t count = 0;
-	const auto received = detail::receive_passing(descriptors::open_file_of(fd), buffer, flags, passed, count);
+	bool is_cut = false;
+	const auto received = detail::receive_passing(descriptors::open_file_of(fd), buffer, flags, passed, count, is_cut);
 	if (received < 0) {
 		return received;
 	}
@@ -656,7 +798,7 @@ ssize_t recvmsg(const int fd, struct msghdr *message, const int flags)
 		std::memcpy(message->msg_iov[i].iov_base, buffer.data() + at, part);
 		at += part;
 	}
-	message->msg_flags = count > room ? MSG_CTRUNC : 0;
+	message->msg_flags = (count > room ? MSG_CTRUNC : 0) | (is_cut ? MSG_TRUNC : 0);
 	std::vector<int> fds;
 	for (std::size_t i = 0; i < std::min<std::size_t>(count, room); ++i) {
 		const int passed_fd = detail::descriptor_of(passed[i]);
@@ -773,7 +915,7 @@ int getsockopt(const int fd, const int level, const int name, void *value, sockl
 	int number = 0;
 	switch (name) {
 	case SO_TYPE:
-		number = SOCK_STREAM;
+		number = socket->is_packets ? SOCK_SEQPACKET : SOCK_STREAM;
 		break;
 	case SO_ERROR:
 		number = 0;

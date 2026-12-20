@@ -513,7 +513,7 @@ enum class PassedKind : std::uint32_t {
 struct Passed {
 	PassedKind kind;
 	std::uint32_t number;	// the token, or the Stream's or Listener's number
-	std::uint32_t pages;	// a memory token: its block's size, as the sender says (0 for the others)
+	std::uint32_t pages;	// a memory token: its block's size, as the sender says; for the others what the sender puts there (libposix: 1 for SOCK_SEQPACKET), fs leaves it alone
 };
 static_assert(sizeof(Passed) == 12);
 

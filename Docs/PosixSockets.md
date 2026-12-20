@@ -45,6 +45,18 @@ sockets"), which `sockets.cpp`'s calls hand a local descriptor to.
   the first byte of the `sendmsg` that carried it. As many as the control
   buffer holds; the rest are dropped (`MSG_CTRUNC`). Other descriptors:
   `EINVAL`.
+- **`SOCK_SEQPACKET`** (2026-12-20; `socket`, `socketpair`, and what
+  `accept` takes from such a listener): messages kept whole on `fs`'s
+  streams, each sent as a 4-byte length and its bytes, passed things with
+  the length's first byte. A send is one whole message (once begun it is
+  finished, also without blocking: `EAGAIN` only while nothing went out);
+  a receive one whole message, what doesn't fit dropped (`MSG_TRUNC` in
+  `recvmsg`). Passed on (`SCM_RIGHTS`) it stays one: libposix puts that in
+  `fs::Passed::pages`, which `fs` leaves alone for streams and listeners.
+  `SO_TYPE` says which. Both ends must be libposix's (a QOS program, or a
+  Linux one through `bin/linux`). `data/test/unixtest` and `linux_unix`
+  check it, and the same checks pass on Linux. Not there: `SO_PASSCRED`
+  and `SCM_CREDENTIALS` (`ENOPROTOOPT`).
 - **Waiting:** as for network sockets: `fs::wait_sockets`, also in `poll`
   (with network sockets in the same `poll`, the wait is `netsockets`', the
   local ones asked again after a rest).

@@ -1,5 +1,6 @@
 /* unixtest: local sockets (AF_UNIX streams) between two programs, and
-   SCM_RIGHTS passing a memfd and a socket. Plain C: built as a QOS program
+   SCM_RIGHTS passing a memfd and a socket; SOCK_SEQPACKET (whole messages,
+   cut ones, one passed). Plain C: built as a QOS program
    (libposix) and for Linux, to run there and with bin/linux; the results
    must be the same. Prints with write. Exits with 42 if all is well. */
 #define _GNU_SOURCE
@@ -156,6 +157,54 @@ int main(void)
 	close(stream);
 	close(listener);
 	unlink(PATH);
+
+	/* SOCK_SEQPACKET: whole messages, cut ones, one passed */
+	check("socketpair: packets", socketpair(AF_UNIX, SOCK_SEQPACKET, 0, pair) == 0);
+	int type = 0;
+	socklen_t type_length = sizeof(type);
+	check("SO_TYPE: SOCK_SEQPACKET", getsockopt(pair[0], SOL_SOCKET, SO_TYPE, &type, &type_length) == 0 && type == SOCK_SEQPACKET);
+	check("two messages stay two", write(pair[0], "one", 3) == 3 && write(pair[0], "second", 6) == 6
+		&& read(pair[1], buffer, sizeof(buffer)) == 3 && memcmp(buffer, "one", 3) == 0
+		&& read(pair[1], buffer, sizeof(buffer)) == 6 && memcmp(buffer, "second", 6) == 0);
+	char small[4];
+	struct iovec into = {.iov_base = small, .iov_len = sizeof(small)};
+	struct msghdr cut = {.msg_iov = &into, .msg_iovlen = 1};
+	check("a message too long: cut, MSG_TRUNC", write(pair[0], "0123456789", 10) == 10 && recvmsg(pair[1], &cut, 0) == 4
+		&& memcmp(small, "0123", 4) == 0 && (cut.msg_flags & MSG_TRUNC) != 0);
+	check("and the next one whole", write(pair[0], "x", 1) == 1 && read(pair[1], buffer, sizeof(buffer)) == 1 && buffer[0] == 'x');
+	int inner[2];
+	const int has_inner = socketpair(AF_UNIX, SOCK_SEQPACKET, 0, inner) == 0;
+	char tag = 'P';
+	struct iovec tag_part = {.iov_base = &tag, .iov_len = 1};
+	union {
+		char buffer[CMSG_SPACE(sizeof(int))];
+		struct cmsghdr align;
+	} one_control;
+	memset(&one_control, 0, sizeof(one_control));
+	struct msghdr out = {.msg_iov = &tag_part, .msg_iovlen = 1, .msg_control = one_control.buffer, .msg_controllen = sizeof(one_control.buffer)};
+	struct cmsghdr *out_header = CMSG_FIRSTHDR(&out);
+	out_header->cmsg_level = SOL_SOCKET;
+	out_header->cmsg_type = SCM_RIGHTS;
+	out_header->cmsg_len = CMSG_LEN(sizeof(int));
+	memcpy(CMSG_DATA(out_header), &inner[1], sizeof(int));
+	check("a packet socket passed", has_inner && sendmsg(pair[0], &out, 0) == 1);
+	close(inner[1]);
+	memset(&one_control, 0, sizeof(one_control));
+	struct msghdr in = {.msg_iov = &tag_part, .msg_iovlen = 1, .msg_control = one_control.buffer, .msg_controllen = sizeof(one_control.buffer)};
+	int received = -1;
+	if (recvmsg(pair[1], &in, 0) == 1 && CMSG_FIRSTHDR(&in) != NULL)
+		memcpy(&received, CMSG_DATA(CMSG_FIRSTHDR(&in)), sizeof(int));
+	type = 0;
+	type_length = sizeof(type);
+	check("received: still SOCK_SEQPACKET", received >= 0 && getsockopt(received, SOL_SOCKET, SO_TYPE, &type, &type_length) == 0
+		&& type == SOCK_SEQPACKET);
+	check("and its messages stay whole", received >= 0 && write(inner[0], "ab", 2) == 2 && write(inner[0], "cde", 3) == 3
+		&& read(received, buffer, sizeof(buffer)) == 2 && read(received, buffer, sizeof(buffer)) == 3 && memcmp(buffer, "cde", 3) == 0);
+	close(inner[0]);
+	check("the end after the other side closed", received >= 0 && read(received, buffer, sizeof(buffer)) == 0);
+	close(received);
+	close(pair[0]);
+	close(pair[1]);
 	write(1, failed ? "unixtest: FAILED\n" : "unixtest: all passed\n", failed ? 17 : 21);
 	return failed ? 1 : 42;
 }
