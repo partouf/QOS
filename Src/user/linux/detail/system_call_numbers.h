@@ -142,6 +142,7 @@ enum Number : std::uint32_t {
 	STATX = 332,
 	RSEQ = 334,
 	CLONE3 = 435,
+	FACCESSAT2 = 439,
 	NUMBERS = 512,	// none from here on
 };
 #else
@@ -284,6 +285,7 @@ enum Number : std::uint32_t {
 	PSELECT6_TIME64 = 413,
 	PPOLL_TIME64 = 414,
 	CLONE3 = 435,
+	FACCESSAT2 = 439,
 	NUMBERS = 512,	// none from here on
 };
 #endif

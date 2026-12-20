@@ -219,6 +219,9 @@ bool rests(const std::uint32_t number)
 #endif
 	case calls::ACCESS: return files::access_at(calls::WORKING_DIRECTORY, to<const char>(a), b);
 	case calls::FACCESSAT: return files::access_at(a, to<const char>(b), c);
+	// its flags (AT_EACCESS, AT_SYMLINK_NOFOLLOW) change nothing: one user, the
+	// rights are the file's own
+	case calls::FACCESSAT2: return files::access_at(a, to<const char>(b), c);
 	case calls::READLINK: return files::read_link_at(calls::WORKING_DIRECTORY, to<const char>(a), to<char>(b), c);
 	case calls::READLINKAT: return files::read_link_at(a, to<const char>(b), to<char>(c), d);
 	case calls::GETDENTS64: return linux_layer::directories::list(static_cast<int>(a), to<char>(b), c);

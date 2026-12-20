@@ -70,7 +70,7 @@ it as a 32-bit one; glibc and musl don't use it).
 
 | | |
 |---|---|
-| files (`files.cpp`) | `open`, `openat`, `creat`, `read`, `pread64`, `fadvise64` (advice: 0), `write`, `readv`, `writev`, `close`, `lseek`, `_llseek`, `statx`, `access`, `faccessat`, `readlink`, `readlinkat`, `ioctl` (a terminal's modes and size: `TCGETS`, `TCSETS`, `TIOCGWINSZ`), `mkdir`, `rename`, `unlink`, `rmdir` and their `*at` forms, `chmod`, `chown` (to root, whose all are), `truncate`, `utimensat` (QOS keeps no times), `fcntl`, `dup`, `dup2`, `dup3`, `pipe`, `pipe2` (libposix's: shared with copies, so BusyBox's `sh` runs `a | b` itself), `fsync`, `fallocate` (mode 0), in 64-bit `statfs` and `fstatfs` (from `fs::space`, Linux's magic numbers: FAT `msdos`, `/tmp` `tmpfs`, `/proc` `proc`, `/dev` `devtmpfs`, QOS's own format `0x514F53`; a memfd `tmpfs`, a socket `sockfs`; each call said on standard error, with the path or descriptor and the answer: Chrome's are libselinux asking for `/sys/fs/selinux` and `/selinux`) |
+| files (`files.cpp`) | `open`, `openat`, `creat`, `read`, `pread64`, `fadvise64` (advice: 0), `write`, `readv`, `writev`, `close`, `lseek`, `_llseek`, `statx`, `access`, `faccessat`, `faccessat2` (its flags ignored), `readlink`, `readlinkat`, `ioctl` (a terminal's modes and size: `TCGETS`, `TCSETS`, `TIOCGWINSZ`), `mkdir`, `rename`, `unlink`, `rmdir` and their `*at` forms, `chmod`, `chown` (to root, whose all are), `truncate`, `utimensat` (QOS keeps no times), `fcntl`, `dup`, `dup2`, `dup3`, `pipe`, `pipe2` (libposix's: shared with copies, so BusyBox's `sh` runs `a | b` itself), `fsync`, `fallocate` (mode 0), in 64-bit `statfs` and `fstatfs` (from `fs::space`, Linux's magic numbers: FAT `msdos`, `/tmp` `tmpfs`, `/proc` `proc`, `/dev` `devtmpfs`, QOS's own format `0x514F53`; a memfd `tmpfs`, a socket `sockfs`; each call said on standard error, with the path or descriptor and the answer: Chrome's are libselinux asking for `/sys/fs/selinux` and `/selinux`) |
 | directories (`directories.cpp`) | `getdents64`, `getcwd`, `chdir`, `fchdir`; `openat` and the like relative to an open one |
 | memory (`memory.cpp`) | `mmap2` and `mmap` (new memory in the heap; or in the pages below it for a file's contents, a chosen address or code, below; an address asked for without `MAP_FIXED` taken where it is free, as Linux does; or `/dev/fb0`), `munmap`, `mprotect`, `mremap` (in place where it shrinks; moved with `MREMAP_MAYMOVE`, also `MREMAP_FIXED` and `MREMAP_DONTUNMAP`: QOS moves no pages, so new ones are taken and what was in the old ones copied, with their rights, which `set_rights` keeps; growing in place: `ENOMEM`; Bun moves its own code so), `arch_prctl` in 64-bit, `set_thread_area` (through QKernel's `SET_THREAD_BASE`, `Docs/Threads.md`, choice 6; `GS` is shared: the program's TLS and `bin/linux`'s own, its `errno` and the C library's locks. Each system call switches to `bin/linux`'s first (`enter_own`) and back last (`leave_to_program`), a signal handler the other way round, with `SET_THREAD_BASE` only when the base differs: for a program with TLS, two more calls per system call) |
 | the program (`process.cpp`) | `sysinfo` (memory: the module `memory`'s frames), `sched_getaffinity` (one processor), `sigaltstack` (accepted; handlers run on the program's stack), `exit`, `exit_group`, `getpid`, `gettid`, `uname` (the machine QOS's own: `i686` or `x86_64`), `time`, `clock_gettime`, `clock_nanosleep` (also the 64-bit ones), `gettimeofday`, `getrandom`, `ugetrlimit` (`getrlimit`), `prlimit64` (reading only), `getrusage`, the user and group (0) |
@@ -258,6 +258,13 @@ output unpacks to the file), `bash` with a loop, a pipe, `$(...)` and
 programs started by `exec`; on the E-350 the same and `tar` (an archive
 made and listed). What they ask for that isn't there: `statfs`, `socket`,
 `mincore`, `openat2`; they do without.
+
+Ubuntu's `ldd` (a bash script: glibc's loader run with
+`LD_TRACE_LOADED_OBJECTS=1`) runs unchanged with `bash` and its `libtinfo`
+in `/data/linux` (2026-12-20, QEMU): `bash /data/linux/usr/bin/ldd PROGRAM`
+lists the libraries and their addresses (no `linux-vdso.so.1`: there is
+none). Its first line, `#!/bin/bash`, isn't found (`/bin` isn't one of the
+directories in `/data/linux`), so it is started through `bash`.
 
 vim 9.1 (Ubuntu's `vim`, with Python 3.12 linked in) runs on the E-350 with
 its libraries and `vim-runtime` in `/data/linux` (unpacked there with the
