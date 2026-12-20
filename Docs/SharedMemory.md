@@ -368,7 +368,7 @@ to it: same addresses, old contents in place.
 
 ### 8. Handing a token over a local socket (`SCM_RIGHTS`)
 
-`fs`'s local sockets carry bytes only (`Src/modules/fs/local_sockets.cpp`).
+`fs`'s local sockets carry bytes only (`Src/modules/fs/local_sockets/`).
 `fs` knows both ends: `Connection` keeps the client's program and group,
 `accept` hands them to the server, the holds list knows who holds the
 server's side.

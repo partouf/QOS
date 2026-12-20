@@ -408,7 +408,7 @@ constexpr std::string_view LINKS_FILE = "etc/links.conf";
 std::uint32_t reload_links();
 
 // Local sockets: two-way byte streams between any two programs on this
-// machine, no network involved (Src/modules/fs/local_sockets.cpp), with
+// machine, no network involved (Src/modules/fs/local_sockets/), with
 // the shared handles (qos/modules/sockets.h). A program listens on a name
 // (fs::listen); another connects to it (fs::open_socket) and the first
 // accepts the stream (fs::accept), learning which program and group is at

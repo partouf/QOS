@@ -14,7 +14,7 @@
 #include "disk.h"
 #include "layers/layer.h"
 #include "links.h"
-#include "local_sockets.h"
+#include "local_sockets/local_sockets.h"
 #include "mounts.h"
 #include "permissions.h"
 #include "layers/removable_layer.h"
