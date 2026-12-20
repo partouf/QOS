@@ -44,8 +44,9 @@ std::int32_t poll_locked(pollfd *const descriptors, const std::uint32_t count, c
 		if (ready != 0 || milliseconds == 0 || (milliseconds > 0 && waited >= milliseconds)) {
 			return ready;
 		}
-		if (children::note_ended()) {
-			return -EINTR;
+		static_cast<void>(children::note_ended());
+		if (threads::has_deliverable()) {
+			return -EINTR;	// a handler to run (the end of the call does)
 		}
 		std::int64_t left = milliseconds < 0 ? -1 : milliseconds - waited;
 		if (children::has_running()) {

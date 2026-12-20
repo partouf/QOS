@@ -240,9 +240,9 @@ constexpr std::uint32_t GROUP_UNKNOWN = 0xFFFFFFFF;	// unused so far
 // disk becomes one that may be run, a module one QKernel may load. On the
 // QOS format its entry's attributes change. On FAT MODULE is the attribute
 // SYSTEM, and EXECUTABLE is kept in the short name (alias), intentionally
-// off-spec (Docs/Fat32.md, "Executable files"). The layers under mount
-// points that keep no flags (tmp, proc, dev) succeed only for the flags a
-// file has.
+// off-spec (Docs/Fat32.md, "Executable files"); /tmp keeps them per file.
+// The layers under mount points that keep no flags (proc, dev) succeed only
+// for the flags a file has.
 [[nodiscard]] bool set_flags(std::string_view path, std::uint32_t flags);
 
 // One entry of a directory, as fs::entry fills it. Its name comes apart,

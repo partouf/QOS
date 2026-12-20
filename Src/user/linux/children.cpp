@@ -152,7 +152,7 @@ bool note_ended()
 		return false;
 	}
 	for (std::size_t i = 0; i < count; ++i) {
-		threads::queue(threads::current(), CHILD_ENDED, 0, 0, 0);
+		threads::queue(threads::receiver_of(CHILD_ENDED), CHILD_ENDED, 0, 0, 0);
 	}
 	return true;
 }
@@ -165,11 +165,14 @@ bool has_running()
 std::int32_t wait_for_signal()
 {
 	constexpr std::uint32_t BETWEEN_LOOKS = 500;	// microseconds
-	while (!note_ended()) {
+	for (;;) {
+		static_cast<void>(note_ended());
+		if (threads::has_deliverable()) {
+			return -translation::linux_error(EINTR);	// its handler runs at the end of the call
+		}
 		const threads::Unlocked unlocked;
 		qos::runtime::rest(BETWEEN_LOOKS);
 	}
-	return -translation::linux_error(EINTR);	// its handler runs at the end of the call
 }
 
 std::int32_t send_signal(const std::int32_t program, const std::uint32_t signal)
@@ -183,6 +186,10 @@ std::int32_t send_signal(const std::int32_t program, const std::uint32_t signal)
 		return -EINVAL;
 	}
 	if (program == getpid()) {
+		if (signal != 0 && (threads::current().blocked & threads::bit_of(signal)) != 0) {
+			threads::queue(threads::current(), signal, 0, getpid(), 0);	// blocked: once it isn't
+			return 0;
+		}
 		if (signal != 0 && process::deliver(signal) == process::Delivered::BY_DEFAULT && !std::ranges::contains(WITHOUT_END, signal)) {
 			qos::runtime::exit(ENDED_BY + signal);
 		}

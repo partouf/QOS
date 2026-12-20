@@ -135,6 +135,17 @@ bool start(const std::string_view which)
 	return true;
 }
 
+bool is_on()
+{
+	return detail::which != detail::Which::NOTHING;
+}
+
+void waits_for_lock(const std::int32_t waiter, const std::int32_t holder, const std::uintptr_t call)
+{
+	qos::runtime::print(qos::runtime::stream::err(), "linux: [{}] waits for the lock: [{}] holds it, in call {}\n", waiter, holder,
+		call);
+}
+
 void before(const system_calls::Registers &registers)
 {
 	const auto [number, a, b, c, d, e, f, flags] = registers;

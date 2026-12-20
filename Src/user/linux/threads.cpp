@@ -2,6 +2,7 @@
 #include "threads.h"
 #include "children.h"
 #include "memory.h"
+#include "tracing.h"
 #include "translation.h"
 
 #include "../compat/posix/threads/waiting.h"
@@ -25,6 +26,9 @@ namespace waiting = qos::posix::waiting;
 
 std::atomic<bool> has_others{false};	// a thread was ever started: current() asks the kernel from then on
 pthread_mutex_t calls_lock = PTHREAD_MUTEX_INITIALIZER;
+// who holds it, and in which call (the trace names them when a thread waits long)
+std::int32_t lock_holder = 0;
+std::uintptr_t holder_call = 0;
 
 // A signal queued for a thread
 struct Pending {
@@ -297,7 +301,29 @@ Thread *with_id(const std::int32_t id)
 
 void lock()
 {
-	pthread_mutex_lock(&detail::calls_lock);
+	constexpr std::int64_t TOLD_AFTER = 2 * detail::SECOND;
+	if (pthread_mutex_trylock(&detail::calls_lock) != 0) {
+		if (!tracing::is_on()) {
+			pthread_mutex_lock(&detail::calls_lock);
+		} else {
+			// traced: say who keeps it, once, if that takes long
+			const auto start = detail::now();
+			bool is_told = false;
+			while (pthread_mutex_trylock(&detail::calls_lock) != 0) {
+				if (!is_told && detail::now() - start >= TOLD_AFTER) {
+					tracing::waits_for_lock(current().id, detail::lock_holder, detail::holder_call);
+					is_told = true;
+				}
+				qos::runtime::rest(1000);
+			}
+		}
+	}
+	detail::lock_holder = current().id;
+}
+
+void note_call(const std::uintptr_t number)
+{
+	detail::holder_call = number;
 }
 
 void unlock()
@@ -417,6 +443,49 @@ std::int32_t wait_for_signal(const std::uint64_t *set, SignalInformation *into, 
 template std::int32_t wait_for_signal(const std::uint64_t *, SignalInformation *, const process::Time32 *);
 template std::int32_t wait_for_signal(const std::uint64_t *, SignalInformation *, const process::Time64 *);
 
+std::int32_t signal_mask(const std::uint32_t how, const std::uint64_t *const set, std::uint64_t *const before,
+	const std::uintptr_t size)
+{
+	constexpr std::uint32_t BLOCK = 0, UNBLOCK = 1, SET = 2;
+	constexpr std::uint64_t NEVER_BLOCKED = bit_of(9) | bit_of(19);	// SIGKILL, SIGSTOP
+	if (size != sizeof(std::uint64_t)) {
+		return -EINVAL;
+	}
+	auto &thread = current();
+	const auto was = thread.blocked;
+	if (set != nullptr) {
+		switch (how) {
+		case BLOCK: thread.blocked |= *set; break;
+		case UNBLOCK: thread.blocked &= ~*set; break;
+		case SET: thread.blocked = *set; break;
+		default: return -EINVAL;
+		}
+		thread.blocked &= ~NEVER_BLOCKED;
+	}
+	if (before != nullptr) {
+		*before = was;
+	}
+	return 0;
+}
+
+Thread &receiver_of(const std::uint32_t signal)
+{
+	for (auto *node = &detail::first_node; node != nullptr; node = detail::next_of(*node)) {
+		if (node->thread.is_used && (node->thread.blocked & bit_of(signal)) == 0) {
+			return node->thread;
+		}
+	}
+	return detail::first_node.thread;
+}
+
+bool has_deliverable()
+{
+	const auto &thread = current();
+	return std::ranges::any_of(detail::pending_of(current()), [&thread](const detail::Pending &signal) {
+		return (thread.blocked & bit_of(signal.signal)) == 0 && process::has_handler(signal.signal);
+	});
+}
+
 void deliver_pending()
 {
 	if (!std::ranges::any_of(detail::timers, &detail::Timer::is_used)
@@ -426,8 +495,8 @@ void deliver_pending()
 	detail::fire_expired();
 	auto &queued = detail::pending_of(current());
 	for (auto signal = queued.begin(); signal != queued.end();) {
-		if (!process::has_handler(signal->signal)) {
-			++signal;	// left for rt_sigtimedwait (as a blocked one would be)
+		if (!process::has_handler(signal->signal) || (current().blocked & bit_of(signal->signal)) != 0) {
+			++signal;	// blocked, or left for rt_sigtimedwait: it stays queued
 			continue;
 		}
 		const auto number = signal->signal;

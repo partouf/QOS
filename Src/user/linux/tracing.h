@@ -26,6 +26,13 @@ bool start(std::string_view which);
 // As a call starts (system_calls.cpp, under the lock): its line, if traced
 void before(const system_calls::Registers &registers);
 
+// Whether anything is traced
+bool is_on();
+
+// A thread that has waited long for the lock around the calls: the line
+// names who holds it and in which call
+void waits_for_lock(std::int32_t waiter, std::int32_t holder, std::uintptr_t call);
+
 // After a call (system_calls.cpp, under the lock): its line, if traced
 void after(const system_calls::Registers &registers, std::intptr_t result);
 

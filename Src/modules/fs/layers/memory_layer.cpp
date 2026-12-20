@@ -25,6 +25,7 @@ struct File {
 	std::vector<char> data;
 	bool is_directory = false;
 	std::uint32_t modified = 0;	// seconds since 1970 (UTC): made, last written or truncated
+	std::uint32_t flags = 0;	// EXECUTABLE, MODULE (chmod +x of a script in /tmp)
 };
 
 // A path in the layer: parts of 1 to MEMORY_NAME_LIMIT bytes each, by /
@@ -74,6 +75,7 @@ Listed listed(const File &file)
 	auto entry = entry_named(last_part(file.name), type_of(file),
 		file.is_directory ? NO_SIZE : static_cast<std::uint32_t>(file.data.size()));
 	entry.modified = file.modified;
+	entry.flags = file.flags;
 	return entry;
 }
 
@@ -235,7 +237,16 @@ public:
 
 	bool set_flags(const std::uint32_t program, const std::string_view path, const std::uint32_t flags) override
 	{
-		return same_flags(*this, program, path, flags);	// keeps none
+		if ((flags & ~(EXECUTABLE | MODULE)) != 0) {
+			return false;
+		}
+		const qos::SpinLock::Hold hold{lock_};
+		auto *file = find(program, path);
+		if (file == nullptr || file->is_directory) {
+			return false;
+		}
+		file->flags = flags;
+		return true;
 	}
 
 	bool space(const std::uint32_t program, Space &space) override

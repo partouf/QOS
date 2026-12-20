@@ -120,6 +120,8 @@ it ends, and no other program sees it, except its copies (`fork`):
 - Files and directories (since 2026-12-20: `mkdir`, an empty one removed
   with `rmdir`, renamed with what is in it); each part of a name up to 255
   bytes, not the disk's 12 characters.
+- Each file keeps its time (last written) and its flags (`chmod +x`:
+  `EXECUTABLE`, also `MODULE`), so a script written to `/tmp` can be run.
 - The data is on the kernel heap (modules' `operator new`), so it is
   limited per program: `MEMORY_LIMIT` bytes in all (1MB to start); a write
   past it fails as a full disk would.

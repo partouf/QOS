@@ -87,6 +87,13 @@ static void on_timer(union sigval value)
 	expired = value.sival_int;
 }
 
+static volatile int usr1_seen = 0;
+static void on_usr1(int signal)
+{
+	(void)signal;
+	++usr1_seen;
+}
+
 /* reads a byte from the pipe's end it is given, waiting for it */
 static void *reads_pipe(void *argument)
 {
@@ -171,6 +178,21 @@ int main(void)
 	const int written = piped && getpid() > 0 && write(ends[1], "*", 1) == 1;
 	check("a write while another thread waits in read on the pipe", written && pthread_join(reader, &read_result) == 0
 		&& read_result == (void *)1);
+	/* signal masks: a blocked signal waits, and comes once unblocked */
+	struct sigaction usr1 = {0};
+	usr1.sa_handler = on_usr1;
+	sigaction(SIGUSR1, &usr1, NULL);
+	sigset_t only_usr1, before;
+	sigemptyset(&only_usr1);
+	sigaddset(&only_usr1, SIGUSR1);
+	sigprocmask(SIG_BLOCK, &only_usr1, &before);
+	kill(getpid(), SIGUSR1);
+	const int while_blocked = usr1_seen;
+	sigset_t now;
+	sigprocmask(SIG_BLOCK, NULL, &now);
+	sigprocmask(SIG_SETMASK, &before, NULL);
+	check("a blocked signal waits, and comes once unblocked", while_blocked == 0 && sigismember(&now, SIGUSR1)
+		&& usr1_seen == 1);
 	printf("%d failed\n", failed);
 	return failed == 0 ? 42 : 1;
 }

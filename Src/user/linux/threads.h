@@ -30,6 +30,7 @@ struct Thread {
 #endif
 	std::int32_t *clear_at_end;	// CLONE_CHILD_CLEARTID, set_tid_address: 0 there and a futex wake
 	std::uint32_t signal_count;	// one more for each signal queued for it (what rt_sigtimedwait waits on)
+	std::uint64_t blocked = 0;	// its signal mask: bit signal - 1 (rt_sigprocmask, and a handler's while it runs)
 	std::uint64_t looked_at = 0;	// the TSC when before_call last read the time
 	std::int64_t turn_since = 0;	// since when it has had its core (nanoseconds, monotonic; 0: not yet)
 };
@@ -37,6 +38,18 @@ struct Thread {
 // The calling thread's (the first while no other was started: then without
 // asking the kernel)
 Thread &current();
+
+// Signal masks, as Linux keeps them per thread: rt_sigprocmask (how:
+// SIG_BLOCK, SIG_UNBLOCK, SIG_SETMASK; size 8; SIGKILL and SIGSTOP never
+// blocked). A blocked signal stays queued until it isn't.
+std::int32_t signal_mask(std::uint32_t how, const std::uint64_t *set, std::uint64_t *before, std::uintptr_t size);
+constexpr std::uint64_t bit_of(const std::uint32_t signal) { return std::uint64_t{1} << (signal - 1); }
+// For a signal to the whole program (SIGCHLD): the first thread that
+// doesn't block it, the first thread if all do
+Thread &receiver_of(std::uint32_t signal);
+// Whether the calling thread has a queued signal that is not blocked and
+// has a handler: a wait ends with EINTR for it
+bool has_deliverable();
 Thread *with_id(std::int32_t id);	// nullptr: no thread of the program has it
 
 // A system call as a point to give a shared core away (Docs/Cooperative.md):
@@ -59,6 +72,9 @@ void become_only(const Thread &caller);
 // more threads at once). A call that waits lets it go meanwhile (Unlocked).
 void lock();
 void unlock();
+// The call the lock's holder carries out (for the trace)
+void note_call(std::uintptr_t number);
+
 class Unlocked {
 public:
 	Unlocked() { unlock(); }

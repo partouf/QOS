@@ -45,8 +45,9 @@ std::int32_t clone3(const system_calls::Registers &registers, const CloneArgumen
 std::int32_t wait_for(std::int32_t program, std::int32_t *status, std::uint32_t options);	// wait4
 
 // Whether a copy has ended since the last look, and the program has a
-// handler for SIGCHLD: then it is queued for the calling thread (once for
-// each), and a wait (poll, epoll_wait, select) ends with EINTR, as on Linux.
+// handler for SIGCHLD: then it is queued (once for each) for a thread that
+// doesn't block it (threads::receiver_of), whose wait (poll, epoll_wait,
+// select) then ends with EINTR (threads::has_deliverable), as on Linux.
 // Without a handler it is dropped (SIG_DFL and SIG_IGN do nothing with it).
 // The lock held.
 bool note_ended();

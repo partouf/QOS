@@ -224,6 +224,14 @@ Delivered deliver(const std::uint32_t signal)
 	// the signal's number is in them
 	alignas(16) std::uint32_t information[32] = {signal};
 	alignas(16) std::uint32_t context[256] = {};
+	// while it runs, its own signal (unless SA_NODEFER) and its sa_mask are
+	// blocked in the thread, as on Linux: no handler runs inside itself
+	constexpr std::uint32_t NOT_DEFERRED = 0x40000000;	// SA_NODEFER
+	auto &thread = threads::current();
+	const auto blocked_before = thread.blocked;
+	std::uint64_t mask = 0;
+	std::memcpy(&mask, action.mask, sizeof(mask));
+	thread.blocked |= mask | ((action.flags & NOT_DEFERRED) != 0 ? 0 : threads::bit_of(signal));
 	// the handler is the program's code, and makes system calls of its own:
 	// the lock around them (threads.h) is let go meanwhile
 	threads::unlock();
@@ -231,6 +239,7 @@ Delivered deliver(const std::uint32_t signal)
 	reinterpret_cast<detail::Handler *>(handler)(static_cast<int>(signal), information, context);
 	memory::enter_own();
 	threads::lock();
+	threads::current().blocked = blocked_before;
 	return Delivered::IS_HANDLED;
 }
 

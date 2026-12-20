@@ -456,7 +456,7 @@ bool rests(const std::uint32_t number)
 	case calls::GETTIMEOFDAY: return process::time_of_day(to<process::Time>(a));
 	case calls::RT_SIGACTION: return process::signal_action(a, to<const process::SignalAction>(b), to<process::SignalAction>(c));
 	case calls::RT_SIGSUSPEND: return children::wait_for_signal();
-	case calls::RT_SIGPROCMASK: return 0;	// no signal comes
+	case calls::RT_SIGPROCMASK: return linux_layer::threads::signal_mask(a, to<const std::uint64_t>(b), to<std::uint64_t>(c), d);
 	case calls::SIGALTSTACK: return process::alternate_stack(to<process::SignalStack>(b));
 	case calls::UNAME: return process::system_name(*to<process::SystemName>(a));
 	case calls::PRCTL: return process::control(a);
@@ -480,6 +480,10 @@ extern "C" [[gnu::used]] std::intptr_t linux_system_call(const linux_layer::syst
 	linux_layer::memory::enter_own();
 	const auto started = linux_layer::threads::before_call();	// a turn for the others on a shared core
 	linux_layer::threads::lock();
+	{
+		const auto [number, a, b, c, d, e, f, flags] = registers;
+		linux_layer::threads::note_call(number);
+	}
 	linux_layer::tracing::before(registers);
 	const auto result = linux_layer::system_calls::detail::carry_out(registers);
 	linux_layer::tracing::after(registers, result);

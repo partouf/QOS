@@ -350,6 +350,12 @@ wait (`EINTR`), `epoll`, `ioctl`'s `FIONBIO`/`FIONREAD`.
   waiting in `read` on a pipe kept every other thread out, also the one
   that would write to it (Node signals its threads through pipes: Claude
   Code hung).
+- **Signal masks** per thread (`rt_sigprocmask`): a blocked signal stays
+  queued until it isn't; during a handler its signal and `sa_mask` are
+  blocked (unless `SA_NODEFER`); a signal to the whole program (`SIGCHLD`)
+  goes to a thread that doesn't block it. Without them libuv's signal lock
+  (a pipe: one byte taken to lock) deadlocked when `SIGCHLD` came into a
+  handler that held it.
 - **`SIGCHLD`** comes while the program waits in `poll`, `epoll_wait`,
   `select` or `sigsuspend` (`children::note_ended`, looked at every 10 ms
   while children run): the wait ends with `EINTR`, the handler runs.
@@ -400,7 +406,8 @@ in 64-bit). A call that doesn't return (`exit_group`) has no line.
 Every line names its thread (`[id]`: the program's number for the first);
 `read` and `write` show their first 48 bytes; with `all` or numbers a line
 also as each call starts (`[id] > N(...)`), so the last line of a thread
-that hangs names the call it waits in. `tracing.cpp`, no rebuild needed.
+that hangs names the call it waits in; a thread that waits more than 2 s for
+the lock around the calls says who holds it, in which call. `tracing.cpp`, no rebuild needed.
 
 ## Testing
 
