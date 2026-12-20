@@ -2,7 +2,7 @@
 
 Two parts: how system calls reach the boot processor
 (`Src/cpp/kernel/syscalls/forwarded_calls.cpp`), and the calls `RUN` and `STATUS`
-on top of that (`Src/cpp/kernel/syscalls/syscall.cpp`, `run_program.cpp`).
+on top of that (`Src/cpp/kernel/syscalls/detail/program_calls.cpp`, `run_program.cpp`).
 Tested by `data/test/runtest` (`Docs/UserPrograms.md`).
 
 ## The rule

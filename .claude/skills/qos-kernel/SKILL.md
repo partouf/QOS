@@ -63,7 +63,7 @@ For every function you write or change, know: which processor runs it, with inte
 First ask whether it has to be one: an export of a module is the usual way to offer something to programs. A new system call that the user didn't ask for is a choice to put to them.
 
 1. Number (from `syscall::FIRST` on; below are Linux's), arguments and results in `qos/abi/syscall.h`, described there. Inputs and outputs separate: a request struct is only read, results go through pointers of their own.
-2. The case in `syscall::carry_out` (`Src/cpp/kernel/syscalls/syscall.cpp`), which checks and converts; the work goes into the subsystem it belongs to.
+2. The case in `syscall::carry_out` (`Src/cpp/kernel/syscalls/syscall.cpp`), and its handler in `syscalls/detail/` (the file of its area, `event_calls.cpp`, `program_calls.cpp`, ...; declared in `calls.h`), which checks and converts; the work goes into the subsystem it belongs to.
 3. Only with a reason: `stays_on_caller`.
 4. The wrapper for programs in `qos/runtime/` and `Src/user/runtime/`.
 5. A new call leaves `syscall::VERSION` alone. Changing one so that existing programs break is a choice for the user; it takes raising `syscall::VERSION` and the same number in `Src/user/user.ld` (the note in every program, `qos/abi/program_note.h`; QKernel refuses others), and rebuilding every program, the ports too.
