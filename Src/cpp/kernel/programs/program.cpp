@@ -18,24 +18,9 @@
 
 #include <cstdint>
 #include <span>
+#include "detail/program_loading.h"
 
 namespace qos::program::detail {
-
-bool in_user_range(const std::uint64_t start, const std::uint64_t end)
-{
-	return start >= paging::USER_START && end <= paging::USER_END && start <= end;
-}
-
-bool valid_header(const elf::Header &header, const std::uint32_t size)
-{
-	return elf::check_header(header, size, elf::TYPE_EXEC) && in_user_range(header.entry, header.entry + 1ull);
-}
-
-// Code segments are executable, everything else isn't
-std::uint32_t execute_flags(const elf::ProgramHeader &segment)
-{
-	return (segment.flags & elf::PF_X) != 0 ? 0 : paging::NO_EXECUTE;
-}
 
 // Held to change cpu::Cpu::running_program (its own processor) or to reach
 // the program there from another processor (limit()), and around a
@@ -69,118 +54,6 @@ bool is_room_for_pages(const std::uintptr_t address, const std::uint32_t count)
 	return address % paging::PAGE_SIZE == 0 && count != 0 && is_placed;
 }
 
-// Bytes the name, arguments, libraries and their description take on the stack
-std::uint64_t arguments_size(const std::string_view name, const std::span<const std::string_view> arguments,
-	const std::uint32_t libraries)
-{
-	std::uint64_t texts = name.size() + 1;
-	for (const auto argument : arguments) {
-		texts += argument.size() + 1;
-	}
-	texts = (texts + 15) & ~std::uint64_t{15};
-	return texts + arguments.size() * sizeof(qos::arguments::Argument) + libraries * sizeof(qos::arguments::Library)
-		+ sizeof(qos::arguments::Block) + 8;
-}
-
-// Write name, arguments and libraries below stack_top (16-byte aligned;
-// layout: qos/abi/arguments.h); stack_top becomes the program's initial ESP. The
-// stack is mapped and the program's space active; arguments_size() was
-// checked.
-void write_arguments(const std::string_view name, const std::span<const std::string_view> arguments,
-	const std::uint32_t parent, const std::uint32_t group, const linker::Linked &linked, std::uintptr_t &stack_top)
-{
-	std::uintptr_t at = stack_top;
-	const auto put = [&at](const std::string_view text) {
-		at -= text.size() + 1;
-		memcpy(reinterpret_cast<void *>(at), text.data(), text.size());
-		poke<char>(at + text.size(), '\0');
-		return qos::arguments::Argument{static_cast<std::uint32_t>(text.size()), static_cast<std::uint32_t>(at)};
-	};
-	qos::arguments::Block block{};
-	block.name = put(name);
-	qos::arguments::Argument list[qos::arguments::MAX_COUNT];
-	for (std::uint32_t i = 0; i < arguments.size(); ++i) {
-		list[i] = put(arguments[i]);
-	}
-	at &= ~std::uintptr_t{15};
-	at -= arguments.size() * sizeof(qos::arguments::Argument);
-	memcpy(reinterpret_cast<void *>(at), list, arguments.size() * sizeof(qos::arguments::Argument));
-	block.count = arguments.size();
-	block.list = at;
-	at -= linked.count * sizeof(qos::arguments::Library);
-	memcpy(reinterpret_cast<void *>(at), linked.libraries, linked.count * sizeof(qos::arguments::Library));
-	block.library_count = linked.count;
-	block.libraries = at;
-	block.parent = parent;
-	block.group = group;
-	if (!qos::randomness::fill(std::span{reinterpret_cast<char *>(block.random), sizeof(block.random)})) {
-		memset(block.random, 0, sizeof(block.random));
-	}
-	at -= sizeof(block);
-	memcpy(reinterpret_cast<void *>(at), &block, sizeof(block));
-	const auto block_address = at;
-#if defined(__x86_64__)
-	// as after a call: the return address 8 above a 16-byte boundary (the
-	// ABI's alignment); usermode's entry puts the parameter into RDI too
-	at = (at - sizeof(std::uintptr_t)) & ~std::uintptr_t{15};
-	poke<std::uintptr_t>(at, block_address);	// _start's parameter
-	at -= sizeof(std::uintptr_t);
-	poke<std::uintptr_t>(at, 0);			// its "return address"
-#else
-	at -= 4;
-	poke<std::uint32_t>(at, block_address);	// _start's parameter
-	at -= 4;
-	poke<std::uint32_t>(at, 0);			// its "return address"
-#endif
-	stack_top = at;
-}
-
-// Everything except creating the space; runs with the program's space active
-bool load_into(const Files &files, const std::string_view path, const std::uint32_t size,
-	const elf::ProgramHeader *headers, const elf::Header &header, const std::uintptr_t stack_end,
-	linker::Linked &linked, Failure &failure)
-{
-	for (std::uint32_t i = 0; i < header.phnum; ++i) {
-		const auto &segment = headers[i];
-		if (segment.type != elf::PT_LOAD || segment.memsz == 0) {
-			continue;
-		}
-		const std::uint64_t end = std::uint64_t{segment.vaddr} + segment.memsz;
-		if (segment.filesz > segment.memsz
-			|| std::uint64_t{segment.offset} + segment.filesz > size
-			|| !in_user_range(segment.vaddr, end)
-			|| (segment.vaddr < HEAP_END && end > HEAP_START)	// in the heap area
-			|| (segment.vaddr < THREAD_STACKS_END && end > THREAD_STACKS_START)	// in the threads' stacks
-			|| (segment.vaddr < LIBRARY_END && end > LIBRARY_START)	// in the libraries' area
-			|| !map_user_pages(segment.vaddr, end, execute_flags(segment))) {
-			return false;
-		}
-		// straight into its pages (mapped writable until the end of the load)
-		if (segment.filesz > 0 && !files.read(path, segment.offset,
-			    std::span<char>{reinterpret_cast<char *>(segment.vaddr), segment.filesz})) {
-			failure.read_failed = true;
-			return false;
-		}
-	}
-
-	// the libraries, and the imports, which are written into the GOT, in a
-	// read-only segment
-	if (!linker::link(files, headers, header.phnum, linked, failure)) {
-		return false;
-	}
-
-	// only now drop write access: the copies and imports above needed it
-	for (std::uint32_t i = 0; i < header.phnum; ++i) {
-		const auto &segment = headers[i];
-		if (segment.type == elf::PT_LOAD && (segment.flags & elf::PF_W) == 0) {
-			make_user_read_only(segment.vaddr, std::uint64_t{segment.vaddr} + segment.memsz);
-		}
-	}
-
-	// after the segments: one that covers TRAMPOLINES makes this fail
-	return map_user_pages(stack_end - STACK_PAGES * paging::PAGE_SIZE, stack_end, paging::NO_EXECUTE)
-		&& symbols::map_trampolines();
-}
 
 Program *&running_here()
 {
@@ -288,8 +161,6 @@ std::uint32_t run_with(Program &program, const std::uintptr_t entry, const std::
 
 } // namespace qos::program::detail
 
-using namespace qos::program::detail;
-
 namespace qos::program {
 
 QOS_CALL bool load(const Files &files, const std::string_view path, const std::span<const std::string_view> arguments,
@@ -300,7 +171,7 @@ QOS_CALL bool load(const Files &files, const std::string_view path, const std::s
 	failure.read_failed = false;
 	failure.identity = Identity::QOS;
 	failure.arguments_too_big = arguments.size() > qos::arguments::MAX_COUNT
-		|| arguments_size(path, arguments, 0) > qos::arguments::MAX_BYTES;
+		|| detail::arguments_size(path, arguments, 0) > qos::arguments::MAX_BYTES;
 	std::uint32_t size;
 	if (failure.arguments_too_big || !files.size(path, size) || size < sizeof(elf::Header)) {
 		return false;
@@ -315,7 +186,7 @@ QOS_CALL bool load(const Files &files, const std::string_view path, const std::s
 		return false;
 	}
 	// Linux's programs are mostly position-independent (type DYN)
-	if ((!valid_header(header, size) && !elf::check_header(header, size, elf::TYPE_DYN))
+	if ((!detail::valid_header(header, size) && !elf::check_header(header, size, elf::TYPE_DYN))
 		|| header.phnum > MAX_PROGRAM_HEADERS) {
 		return false;
 	}
@@ -344,13 +215,13 @@ QOS_CALL bool load(const Files &files, const std::string_view path, const std::s
 	const auto heap_start = HEAP_START + randomness::below(HEAP_SHIFT_PAGES + 1) * paging::PAGE_SIZE;
 	linker::Linked linked;
 	linked.count = 0;	// set by link(): what the program holds
-	bool loaded = load_into(files, path, size, headers, header, stack_end, linked, failure);
-	if (loaded && arguments_size(path, arguments, linked.count) > qos::arguments::MAX_BYTES) {
+	bool loaded = detail::load_into(files, path, size, headers, header, stack_end, linked, failure);
+	if (loaded && detail::arguments_size(path, arguments, linked.count) > qos::arguments::MAX_BYTES) {
 		failure.arguments_too_big = true;
 		loaded = false;
 	}
 	if (loaded) {
-		write_arguments(path, arguments, parent, group, linked, stack_top);
+		detail::write_arguments(path, arguments, parent, group, linked, stack_top);
 	}
 	paging::activate(previous);
 	if (!loaded) {
@@ -359,7 +230,7 @@ QOS_CALL bool load(const Files &files, const std::string_view path, const std::s
 		return false;
 	}
 
-	program = Program{space, header.entry, stack_top, heap_start, ++last_number};
+	program = Program{space, header.entry, stack_top, heap_start, ++detail::last_number};
 	program.heap_start = heap_start;
 	program.parent = parent;
 	program.group = group;
@@ -375,7 +246,7 @@ QOS_CALL NotCopied copy(const Program &original, const std::uintptr_t entry, con
 	}
 	limits::Limits limits;
 	{
-		const SpinLock::Hold hold{running_lock};	// another program may set them
+		const SpinLock::Hold hold{detail::running_lock};	// another program may set them
 		limits = original.limits;
 	}
 	constexpr std::uint32_t TABLES = paging::USER_END / paging::TABLE_COVERS + paging::DIRECTORIES + 1;	// at most
@@ -389,7 +260,7 @@ QOS_CALL NotCopied copy(const Program &original, const std::uintptr_t entry, con
 	if (space == 0) {
 		return NotCopied::NO_MEMORY;
 	}
-	if (!paging::copy_user_pages(space) || !shared_pages::copy(original.number, last_number + 1)) {
+	if (!paging::copy_user_pages(space) || !shared_pages::copy(original.number, detail::last_number + 1)) {
 		paging::destroy_space(space);	// leaves the shared blocks' frames: SHARED
 		return NotCopied::NO_MEMORY;
 	}
@@ -398,7 +269,7 @@ QOS_CALL NotCopied copy(const Program &original, const std::uintptr_t entry, con
 	copy.space = space;
 	copy.entry = entry;
 	copy.stack_top = stack;
-	copy.number = ++last_number;
+	copy.number = ++detail::last_number;
 	copy.parent = original.number;
 	copy.limits = limits;
 	copy.is_ending = 0;
@@ -434,18 +305,18 @@ QOS_CALL void make_user_read_only(const std::uintptr_t start, const std::uint64_
 
 QOS_CALL const Program *current()
 {
-	return running_here();
+	return detail::running_here();
 }
 
 QOS_CALL Program *caller()
 {
-	return running_here();
+	return detail::running_here();
 }
 
 QOS_CALL Program *act_for(Program *const program)
 {
-	const SpinLock::Hold hold{running_lock};
-	auto &slot = running_here();
+	const SpinLock::Hold hold{detail::running_lock};
+	auto &slot = detail::running_here();
 	auto *const old = slot;
 	slot = program;
 	return old;
@@ -453,18 +324,18 @@ QOS_CALL Program *act_for(Program *const program)
 
 QOS_CALL Program *swap_running(Program *const program)
 {
-	const SpinLock::Hold hold{running_lock};
-	auto &slot = running_here();
+	const SpinLock::Hold hold{detail::running_lock};
+	auto &slot = detail::running_here();
 	auto *const old = slot;
-	stop_counting(old);
+	detail::stop_counting(old);
 	slot = program;
-	start_counting(program);
+	detail::start_counting(program);
 	return old;
 }
 
 QOS_CALL std::uint64_t cycles_of(const Program &program)
 {
-	const SpinLock::Hold hold{running_lock};
+	const SpinLock::Hold hold{detail::running_lock};
 	if (program.usage == nullptr) {
 		return 0;
 	}
@@ -472,7 +343,7 @@ QOS_CALL std::uint64_t cycles_of(const Program &program)
 	for (std::uint32_t i = 0; i < cpu::count(); ++i) {
 		const auto &core = cpu::get(i);
 		if (core.counted_program == &program) {
-			total += share_since(core);
+			total += detail::share_since(core);
 		}
 	}
 	return total;
@@ -480,7 +351,7 @@ QOS_CALL std::uint64_t cycles_of(const Program &program)
 
 QOS_CALL std::uint32_t run(Program &program)
 {
-	return run_with(program, program.entry, program.stack_top, program.thread_data);
+	return detail::run_with(program, program.entry, program.stack_top, program.thread_data);
 }
 
 QOS_CALL std::uint32_t run_from(Program &program, const std::uintptr_t entry, const std::uintptr_t user_stack_top,
@@ -488,7 +359,7 @@ QOS_CALL std::uint32_t run_from(Program &program, const std::uintptr_t entry, co
 {
 	const auto thread_data = thread_base == 0 ? usermode::NO_THREAD_DATA
 		: usermode::ThreadData{gdt::THREAD_DATA | gdt::RPL_USER, thread_base};
-	return run_with(program, entry, user_stack_top, thread_data);
+	return detail::run_with(program, entry, user_stack_top, thread_data);
 }
 
 QOS_CALL limits::Result limit(const std::uint32_t number, const limits::Resource resource,
@@ -497,12 +368,12 @@ QOS_CALL limits::Result limit(const std::uint32_t number, const limits::Resource
 	if (resource >= limits::RESOURCE_COUNT) {
 		return limits::BAD_RESOURCE;
 	}
-	const SpinLock::Hold hold{running_lock};
-	auto *program = running_program(number);
+	const SpinLock::Hold hold{detail::running_lock};
+	auto *program = detail::running_program(number);
 	if (program == nullptr) {
 		return limits::NO_SUCH_PROGRAM;
 	}
-	auto &limit = limit_of(program->limits, resource);
+	auto &limit = detail::limit_of(program->limits, resource);
 	old_limit = limit;
 	if (new_limit == nullptr) {
 		return limits::OK;
@@ -523,7 +394,7 @@ QOS_CALL limits::Result limit(const std::uint32_t number, const limits::Resource
 // own lock.
 QOS_CALL std::uintptr_t grow_heap(const std::uint32_t pages)
 {
-	auto *program = running_here();
+	auto *program = detail::running_here();
 	if (program == nullptr || pages > frames::free_count()) {	// refused before taking any
 		return 0;
 	}
@@ -531,7 +402,7 @@ QOS_CALL std::uintptr_t grow_heap(const std::uint32_t pages)
 	const std::uint64_t end = std::uint64_t{start} + std::uint64_t{pages} * paging::PAGE_SIZE;
 	std::uint64_t data_limit;
 	{
-		const SpinLock::Hold hold{running_lock};	// another processor may set it
+		const SpinLock::Hold hold{detail::running_lock};	// another processor may set it
 		data_limit = program->limits.data.current;
 	}
 	if (end > HEAP_END || end - program->heap_start > data_limit) {
@@ -543,7 +414,7 @@ QOS_CALL std::uintptr_t grow_heap(const std::uint32_t pages)
 			if (frame != frames::Frame::NONE) {
 				frames::free(frame);
 			}
-			unmap_and_free(start, page);
+			detail::unmap_and_free(start, page);
 			return 0;
 		}
 		memset(reinterpret_cast<void *>(page), 0, paging::PAGE_SIZE);
@@ -554,7 +425,7 @@ QOS_CALL std::uintptr_t grow_heap(const std::uint32_t pages)
 
 QOS_CALL bool map_pages(const std::uintptr_t address, const std::uint32_t count)
 {
-	if (running_here() == nullptr || !is_room_for_pages(address, count) || count > frames::free_count()) {
+	if (detail::running_here() == nullptr || !detail::is_room_for_pages(address, count) || count > frames::free_count()) {
 		return false;
 	}
 	const auto end = address + count * paging::PAGE_SIZE;
@@ -564,7 +435,7 @@ QOS_CALL bool map_pages(const std::uintptr_t address, const std::uint32_t count)
 		}
 	}
 	if (!map_user_pages(address, end, paging::NO_EXECUTE | paging::BY_PROGRAM)) {
-		unmap_and_free(address, end);
+		detail::unmap_and_free(address, end);
 		return false;
 	}
 	return true;
@@ -573,8 +444,8 @@ QOS_CALL bool map_pages(const std::uintptr_t address, const std::uint32_t count)
 QOS_CALL shared_pages::Mapped map_shared_pages(const std::uintptr_t address, const std::uint32_t count,
 	const std::uint32_t token)
 {
-	const auto *program = running_here();
-	if (program == nullptr || !is_room_for_pages(address, count)) {
+	const auto *program = detail::running_here();
+	if (program == nullptr || !detail::is_room_for_pages(address, count)) {
 		return shared_pages::Mapped::REFUSED;
 	}
 	return shared_pages::map(program->number, address, count, token);
@@ -582,8 +453,8 @@ QOS_CALL shared_pages::Mapped map_shared_pages(const std::uintptr_t address, con
 
 QOS_CALL bool protect_pages(const std::uintptr_t address, const std::uint32_t count, const syscall::Protection protection)
 {
-	if (protection > syscall::Protection::EXECUTABLE || !may_change_pages(address, count)
-		|| !shared_pages::may_protect(running_here()->number, address, count, protection)) {
+	if (protection > syscall::Protection::EXECUTABLE || !detail::may_change_pages(address, count)
+		|| !shared_pages::may_protect(detail::running_here()->number, address, count, protection)) {
 		return false;
 	}
 	const auto end = address + count * paging::PAGE_SIZE;
@@ -599,19 +470,19 @@ QOS_CALL bool protect_pages(const std::uintptr_t address, const std::uint32_t co
 
 QOS_CALL bool unmap_pages(const std::uintptr_t address, const std::uint32_t count)
 {
-	if (!may_change_pages(address, count)) {
+	if (!detail::may_change_pages(address, count)) {
 		return false;
 	}
 	if (shared_pages::has_shared(address, count)) {	// exactly one mapping of a shared block, or nothing
-		return shared_pages::unmap(running_here()->number, address, count);
+		return shared_pages::unmap(detail::running_here()->number, address, count);
 	}
-	unmap_and_free(address, address + count * paging::PAGE_SIZE);
+	detail::unmap_and_free(address, address + count * paging::PAGE_SIZE);
 	return true;
 }
 
 QOS_CALL std::uintptr_t allocate_thread_stack(const std::uint32_t size)
 {
-	auto *program = running_here();
+	auto *program = detail::running_here();
 	if (program == nullptr || size == 0 || size > MAX_THREAD_STACK) {
 		return 0;
 	}
@@ -643,7 +514,7 @@ QOS_CALL std::uintptr_t allocate_thread_stack(const std::uint32_t size)
 
 QOS_CALL bool release_thread_stack(const std::uintptr_t top)
 {
-	auto *program = running_here();
+	auto *program = detail::running_here();
 	if (program == nullptr || top <= THREAD_STACKS_START || top > THREAD_STACKS_END
 		|| (top - THREAD_STACKS_START) % THREAD_STACK_SLOT != 0) {
 		return false;
@@ -676,3 +547,4 @@ QOS_CALL void unload(const Program &program)
 }
 
 } // namespace qos::program
+
