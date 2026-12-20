@@ -164,6 +164,43 @@ check_layering() {
 # compiler arguments in COMPILE_EXTRA, other compiler flags than
 # $QOS_FLAGS in COMPILE_FLAGS, 64-bit objects with NASM_FORMAT=elf64,
 # LD_EMULATION=elf_x86_64 (NASM_DEFINES: -D options for the entry code).
+# compile_side_by_side COMPILER LIST FLAGS...: compile the SOURCE OBJECT
+# lines of LIST with COMPILER and FLAGS, as many at once as there are
+# processors; only what is out of date (is_object_stale), all of them when
+# the compiler or flags differ from the last time (LIST.flags)
+compile_side_by_side() {
+	compiler=$1; list=$2; shift 2
+	[ -s "$list" ] || return 0
+	flags="$compiler $*"
+	case $compiler in	# QOS's compiler: its options in the specs file count too
+	"$ROOT/$OUT/toolchain/"*) flags="$flags $(cksum < "$OUT/toolchain/qos.specs")" ;;
+	esac
+	if [ "$(cat "$list.flags" 2>/dev/null)" = "$flags" ]; then
+		while read -r src obj; do
+			if is_object_stale "$src" "$obj"; then echo "$src $obj"; fi
+		done < "$list" > "$list.stale"
+	else
+		cp "$list" "$list.stale"
+		rm -f "$list.flags"	# written again only once all of them compiled
+	fi
+	if [ -s "$list.stale" ]; then
+		# -MD: OBJECT's .d, the files it was made of, for is_object_stale
+		# shellcheck disable=SC2016
+		COMPILER="$compiler" COMPILE_ARGUMENTS="$*" \
+			xargs -P "$(nproc)" -n 2 sh -c '$COMPILER -c -MD $COMPILE_ARGUMENTS "$0" -o "$1"' < "$list.stale" || exit 1
+	fi
+	echo "$flags" > "$list.flags"
+}
+
+# is_object_stale SOURCE OBJECT: OBJECT, its .d or its .d's files (the
+# source and every header) missing, or one of them newer than OBJECT
+is_object_stale() {
+	deps="${2%.o}.d"
+	[ -f "$2" ] && [ -f "$deps" ] && [ "$deps" -nt "$1" ] || return 0
+	# shellcheck disable=SC2046
+	[ -n "$(find $(sed 's/^[^:]*://; s/\\$//' "$deps") -newer "$2" -print -quit 2>&1)" ]
+}
+
 link_program() {
 	name=$1; entry=$2; script=$3; shift 3
 	mkdir -p "$OUT/obj/$name"
@@ -172,17 +209,20 @@ link_program() {
 		objs="$OUT/obj/$name/entry.o"
 		$NASM -f "$NASM_OBJECT" $NASM_DEFINES $INC "$entry" -o "$OUT/obj/$name/entry.o"
 	fi
+	compiles="$OUT/obj/$name/compiles"	# SOURCE OBJECT per line, compiled side by side
+	: > "$compiles"
 	for source in "$@"; do
 		if [ -d "$source" ]; then sources="$source/*.cpp"; else sources="$source"; fi
 		for src in $sources; do
 			obj="$OUT/obj/$name/$(basename "${src%.cpp}").o"
-			# shellcheck disable=SC2086
-			$CXX -c ${COMPILE_FLAGS:-$QOS_FLAGS} $COMPILE_EXTRA $CXXFLAGS "$src" -o "$obj"
+			echo "$src $obj" >> "$compiles"
 			# shellcheck disable=SC2086
 			record_compile "$src" "$obj" ${COMPILE_FLAGS:-$QOS_FLAGS} $COMPILE_EXTRA $CXXFLAGS
 			objs="$objs $obj"
 		done
 	done
+	# shellcheck disable=SC2086
+	compile_side_by_side "$CXX" "$compiles" ${COMPILE_FLAGS:-$QOS_FLAGS} $COMPILE_EXTRA $CXXFLAGS
 	# shellcheck disable=SC2086
 	$LD -m "$LD_EMULATION" -T "$script" -Map "$OUT/$name.map" \
 		--gc-sections --print-gc-sections -o "$OUT/$name.elf" $objs $LINK_EXTRA 2> "$OUT/$name.gc" ||
@@ -215,15 +255,18 @@ import_library() {
 	wanted=$($NM --defined-only $objs | awk '{print $3}' | grep '^_ZN3qos10module_api6detail8FunctionI' |
 		$CXXFILT | sed -n 's/^qos::module_api::detail::Function<&\([^,]*\), [^(]*(\*)(\(.*\))>::invoke(.*$/\1(\2)/p' |
 		grep "^$name::" | sort -u)
-	exports=""
-	: > "$OUT/obj/$name/imports.asm"
+	# the defined functions, mangled and demangled side by side (one c++filt for all)
 	# shellcheck disable=SC2086
-	for symbol in $($NM --defined-only $objs | awk '$2 == "T" {print $3}' | sort -u); do
-		if echo "$wanted" | grep -qxF -- "$($CXXFILT "$symbol")"; then
-			exports="$exports $symbol"
-			printf 'global %s:function\n%s:\n\tud2\n' "$symbol" "$symbol" >> "$OUT/obj/$name/imports.asm"
-		fi
+	$NM --defined-only $objs | awk '$2 == "T" {print $3}' | sort -u > "$OUT/obj/$name/defined"
+	$CXXFILT < "$OUT/obj/$name/defined" | paste "$OUT/obj/$name/defined" - > "$OUT/obj/$name/defined.demangled"
+	echo "$wanted" > "$OUT/obj/$name/wanted"
+	exports=$(awk -F '\t' 'NR == FNR { wanted[$0] = 1; next } $2 in wanted { print $1 }' \
+		"$OUT/obj/$name/wanted" "$OUT/obj/$name/defined.demangled")
+	: > "$OUT/obj/$name/imports.asm"
+	for symbol in $exports; do
+		printf 'global %s:function\n%s:\n\tud2\n' "$symbol" "$symbol" >> "$OUT/obj/$name/imports.asm"
 	done
+	exports=$(echo $exports)
 	if [ "$(echo "$wanted" | grep -c .)" != "$(echo $exports | wc -w)" ]; then
 		echo "error: $name exports functions it doesn't define:" >&2
 		echo "$wanted" >&2
@@ -298,15 +341,18 @@ link_module() {
 		if [ -d "$source" ]; then sources="$sources $source/*.cpp"; else sources="$sources $source"; fi
 	done
 	build_picolibc	# its headers
+	compiles="$OUT/obj/$name/compiles"	# SOURCE OBJECT per line, compiled side by side
+	: > "$compiles"
 	for src in $sources Src/cpp/common/memory.cpp Src/cpp/common/string.cpp Src/cpp/common/cxxabi.cpp \
 		Src/cpp/common/spinlock.cpp Src/cpp/module/*.cpp; do
 		obj="$OUT/obj/$name/$(basename "${src%.cpp}").o"
-		# shellcheck disable=SC2086
-		$CXX -c $MODULE_FLAGS -fPIE $CXXFLAGS "$src" -o "$obj"
+		echo "$src $obj" >> "$compiles"
 		# shellcheck disable=SC2086
 		record_compile "$src" "$obj" $MODULE_FLAGS -fPIE $CXXFLAGS
 		objs="$objs $obj"
 	done
+	# shellcheck disable=SC2086
+	compile_side_by_side "$CXX" "$compiles" $MODULE_FLAGS -fPIE $CXXFLAGS
 	# through the compiler driver, for the link-time optimisation (-flto in
 	# QOS_MODULE_FLAGS: the driver runs GCC's plugin); ld's own options as -Wl,
 	# shellcheck disable=SC2086
@@ -560,11 +606,15 @@ static_library() {
 	library=$1; shift
 	mkdir -p "$OUT/obj/$library"
 	library_objs=""
+	# SOURCE OBJECT per line, compiled side by side: musl's C, C++, start files
+	c_compiles="$OUT/obj/$library/compiles.c"
+	cxx_compiles="$OUT/obj/$library/compiles.cxx"
+	start_compiles="$OUT/obj/$library/compiles.start"
+	: > "$c_compiles"; : > "$cxx_compiles"; : > "$start_compiles"
 	for src in "$@"; do
 		if [ "${src%.c}" != "$src" ]; then
 			obj="$OUT/obj/$library/$(basename "${src%.c}").o"
-			# shellcheck disable=SC2086
-			"$QOS_PROGRAM_CC" -c -Os $MUSL_FLAGS "$src" -o "$obj"
+			echo "$src $obj" >> "$c_compiles"
 			# shellcheck disable=SC2086
 			record_compile_with "$QOS_PROGRAM_CC" "$src" "$obj" -Os $MUSL_FLAGS
 			library_objs="$library_objs $obj"
@@ -580,15 +630,32 @@ static_library() {
 		case "$(basename "$src")" in
 		crt0.cpp | stack_protector.cpp) start_file="-fno-lto" ;;
 		esac
-		# shellcheck disable=SC2086
-		"$QOS_PROGRAM_CXX" -c -Os $QOS_WARNINGS $start_file $CXXFLAGS "$src" -o "$obj"
+		if [ -n "$start_file" ]; then
+			echo "$src $obj" >> "$start_compiles"
+		else
+			echo "$src $obj" >> "$cxx_compiles"
+		fi
 		# shellcheck disable=SC2086
 		record_compile_with "$QOS_PROGRAM_CXX" "$src" "$obj" -Os $QOS_WARNINGS $start_file $CXXFLAGS
 		library_objs="$library_objs $obj"
 	done
+	# shellcheck disable=SC2086
+	compile_side_by_side "$QOS_PROGRAM_CC" "$c_compiles" -Os $MUSL_FLAGS
+	# shellcheck disable=SC2086
+	compile_side_by_side "$QOS_PROGRAM_CXX" "$cxx_compiles" -Os $QOS_WARNINGS $CXXFLAGS
+	# shellcheck disable=SC2086
+	compile_side_by_side "$QOS_PROGRAM_CXX" "$start_compiles" -Os $QOS_WARNINGS -fno-lto $CXXFLAGS
+	# written again only when a member or the list of members changed, so
+	# what links it isn't linked again for nothing
+	# shellcheck disable=SC2086
+	if [ -f "$OUT/lib$library.a" ] && [ "$(cat "$OUT/obj/$library/members" 2>/dev/null)" = "$library_objs" ] \
+		&& [ -z "$(find $library_objs -newer "$OUT/lib$library.a" -print -quit)" ]; then
+		return
+	fi
 	printf '!<arch>\n' > "$OUT/lib$library.a"	# an empty archive (no stale members)
 	# shellcheck disable=SC2086
 	$AR rcs "$OUT/lib$library.a" $library_objs
+	echo "$library_objs" > "$OUT/obj/$library/members"
 }
 
 # configure_programs: the CMake build of the programs in Output/cmake
