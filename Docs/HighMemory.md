@@ -26,7 +26,7 @@ programs at once, not bigger ones.
   to has to be low, as CR3 has 32 bits; the others are few (6MB for a program of 3GB).
 - **high**, above it, only for what the processor alone reaches, through page
   tables: programs' pages (`allocate`: `map_user_pages`, `grow_heap`, `copy_user_pages`)
-  and libraries' (`linker.cpp`). No device reads or writes a program's pages itself:
+  and libraries' (`loading/linker/`). No device reads or writes a program's pages itself:
   the disk, the network cards, sound and USB all copy. Whoever changes that has to
   think of this.
 
