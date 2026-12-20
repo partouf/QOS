@@ -158,16 +158,16 @@ check_layering() {
 # under Output/obj/NAME/ as the file under the directory (memory/paging.cpp:
 # memory/paging.o, that directory made); a .cpp file: by its own name.
 objects_of() {
-	part=$1; shift
-	for source in "$@"; do
-		if [ -d "$source" ]; then
-			find "$source" -name '*.cpp' | LC_ALL=C sort | while read -r src; do
-				relative=${src#"$source"/}
-				case $relative in */*) mkdir -p "$OUT/obj/$part/${relative%/*}" ;; esac
-				echo "$src $OUT/obj/$part/${relative%.cpp}.o"
+	objects_part=$1; shift
+	for objects_source in "$@"; do
+		if [ -d "$objects_source" ]; then
+			find "$objects_source" -name '*.cpp' | LC_ALL=C sort | while read -r objects_src; do
+				objects_relative=${objects_src#"$objects_source"/}
+				case $objects_relative in */*) mkdir -p "$OUT/obj/$objects_part/${objects_relative%/*}" ;; esac
+				echo "$objects_src $OUT/obj/$objects_part/${objects_relative%.cpp}.o"
 			done
 		else
-			echo "$source $OUT/obj/$part/$(basename "${source%.cpp}").o"
+			echo "$objects_source $OUT/obj/$objects_part/$(basename "${objects_source%.cpp}").o"
 		fi
 	done
 }
