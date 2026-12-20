@@ -8,7 +8,7 @@
 
 namespace qos::vga::detail {
 
-constexpr std::uintptr_t VGA_TEXT_BASE = 0xB8000;
+constexpr std::uintptr_t VGA_TEXT_BASE = qos::low_memory(0xB8000);
 constexpr std::uint32_t VGA_COLS = 80;
 constexpr std::uint32_t VGA_ROWS = 25;
 
@@ -18,8 +18,8 @@ constexpr std::uint8_t CRTC_CURSOR_HIGH = 0x0E;
 constexpr std::uint8_t CRTC_CURSOR_LOW = 0x0F;
 
 // BIOS data area, page 0 cursor position
-constexpr std::uintptr_t BDA_CURSOR_COL = 0x450;
-constexpr std::uintptr_t BDA_CURSOR_ROW = 0x451;
+constexpr std::uintptr_t BDA_CURSOR_COL = qos::low_memory(0x450);
+constexpr std::uintptr_t BDA_CURSOR_ROW = qos::low_memory(0x451);
 
 volatile std::uint16_t &vga_cell(const std::uint32_t index)
 {

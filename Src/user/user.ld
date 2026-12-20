@@ -8,8 +8,8 @@
  *   code      .text           read + execute
  *   rodata    .rodata         read only
  *   data      .data + .bss    read + write (.bss zeroed by the loader)
- * Programs start at 0x400000, the start of the user range (qos/kernel/paging.h),
- * or where -Wl,-Ttext-segment=ADDRESS says (bin/linux in the
+ * Programs start at 0x400000, the start of the user range in the 32-bit
+ * image (qos/kernel/paging.h: 64-bit programs may use from 0x10000), or where -Wl,-Ttext-segment=ADDRESS says (bin/linux in the
  * 64-bit image: x86_64 Linux programs are at 0x400000).
  *
  * Calls to module exports (linked against a module's import library)

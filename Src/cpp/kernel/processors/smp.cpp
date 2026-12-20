@@ -7,6 +7,7 @@
 #include "qos/kernel/fpu.h"
 #include "qos/kernel/gdt.h"
 #include "qos/kernel/paging.h"
+#include "qos/memory.h"
 #include "qos/kernel/screen.h"
 #include "qos/kernel/pit.h"
 #include "qos/kernel/stacks.h"
@@ -29,7 +30,7 @@ constexpr std::uintptr_t TRAMPOLINE = 0x8000;	// where the APs start: STARTUP ve
 constexpr std::uint8_t STARTUP_VECTOR = TRAMPOLINE >> 12;
 constexpr std::uintptr_t BLOCK = 0x8F00;		// the parameter block (ap_start.asm: BLOCK)
 constexpr std::uint32_t AP_STACK_PAGES = 4;
-constexpr std::uintptr_t BSP_STACK_TOP = 0x9FC00;	// qkernel.asm: KERNEL_STACK_TOP
+constexpr std::uintptr_t BSP_STACK_TOP = low_memory(0x9FC00);	// qkernel.asm: KERNEL_STACK_TOP
 
 // What the trampoline reads (ap_start.asm: BLOCK_*), filled in by the BSP
 // before each wake-up
@@ -38,9 +39,9 @@ struct [[gnu::packed]] ApStartBlock {
 	std::uint32_t gdtr_base;
 	std::uint16_t unused;
 	std::uint32_t cr3;
-	std::uint32_t stack_top;
+	std::uint32_t stack_top;	// (64-bit: sign-extended, the kernel area in the top 2GB)
 	std::uint32_t cpu;
-	std::uint32_t entry;		// ap_main
+	std::uint32_t entry;		// ap_main (64-bit: sign-extended, the top 2GB)
 	std::uint32_t progress;		// written by the AP: 1 real mode, 2 protected mode, 3 paging, 4 ap_main
 	std::uint32_t cr4;		// ORed into CR4 before paging: paging::cr4_bits() (PAE)
 	std::uint32_t efer;		// ORed into EFER before paging, if not 0: paging::efer_bits() (NXE)
@@ -119,9 +120,9 @@ bool start_processor(const std::uint8_t apic_id)
 		return false;
 	}
 	auto &parameters = block();
-	parameters.stack_top = stack.top;
+	parameters.stack_top = static_cast<std::uint32_t>(stack.top);
 	parameters.cpu = entry->number;
-	parameters.entry = reinterpret_cast<std::uintptr_t>(&ap_main);
+	parameters.entry = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(&ap_main));
 	parameters.progress = 0;
 
 	apic::send_init(apic_id);
@@ -155,15 +156,16 @@ QOS_CALL void start_application_processors()
 	memcpy(reinterpret_cast<void *>(TRAMPOLINE), ap_start_code, static_cast<std::size_t>(ap_start_code_end - ap_start_code));
 	auto &parameters = block();
 	// SGDT writes 6 bytes in 32-bit code, 10 in 64-bit code: through a copy,
-	// so it never spills into the block's next fields. The GDT is below 4GB
-	// (the trampoline loads it with a 32-bit base).
+	// so it never spills into the block's next fields. The trampoline loads
+	// it with paging off: its physical address (the boot processor's, in
+	// QKernel's .bss: cpu.cpp), below 4GB.
 	struct [[gnu::packed]] {
 		std::uint16_t limit;
 		std::uintptr_t base;
 	} gdtr;
 	asm volatile("sgdt %0" : "=m"(gdtr));
 	parameters.gdtr_limit = gdtr.limit;
-	parameters.gdtr_base = static_cast<std::uint32_t>(gdtr.base);
+	parameters.gdtr_base = static_cast<std::uint32_t>(gdtr.base - paging::KERNEL_BASE);
 	parameters.cr3 = paging::read_cr3();
 	parameters.cr4 = paging::cr4_bits();
 	parameters.efer = paging::efer_bits();

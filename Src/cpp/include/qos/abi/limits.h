@@ -38,7 +38,12 @@ struct Limits {
 	Limit stack{1024 * 1024, 8 * 1024 * 1024};
 	Limit core{0, 0};	// RLIMIT_CORE: no core dumps
 	Limit open_files{35, 35};	// RLIMIT_NOFILE: libposix's table (3 + FOPEN_MAX)
-	Limit address_space{0xDFC00000, 0xDFC00000};	// RLIMIT_AS: the user range (qos::paging::USER_START to USER_END)
+	// RLIMIT_AS: the user range (qos::paging::USER_START to USER_END)
+#if defined(__x86_64__)
+	Limit address_space{0xDFFF0000, 0xDFFF0000};
+#else
+	Limit address_space{0xDFC00000, 0xDFC00000};
+#endif
 	// RLIMIT_NPROC: running programs of one family (those that descend from
 	// the same first one, itself included) with which one of them may still
 	// make a copy of itself

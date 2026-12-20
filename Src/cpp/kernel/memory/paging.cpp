@@ -28,6 +28,21 @@ Table kernel_area_tables[KERNEL_AREA_TABLES];	// static: shared by every address
 // PDPT (entries 0..3: the directories) and RECURSIVE_SLOT the PML4 itself
 Table kernel_pdpt;
 Table kernel_pml4;
+// The top 2GB, where QKernel runs: its PDPT (PML4 entry KERNEL_SLOT) and
+// the directory over its first 4MB (that PDPT's entry KERNEL_DIRECTORY),
+// whose entries are low_tables again: the low 4MB at KERNEL_BASE too. Every
+// space shares them (finish_space copies the PML4 entry).
+Table kernel_high_pdpt;
+Table kernel_high_directory;
+// The directory over the kernel area (that PDPT's entry KERNEL_AREA_DIRECTORY)
+Table kernel_area_directory;
+constexpr std::uint32_t KERNEL_SLOT = (KERNEL_BASE >> 39) % ENTRIES;
+constexpr std::uint32_t KERNEL_DIRECTORY = (KERNEL_BASE >> 30) % ENTRIES;
+constexpr std::uint32_t KERNEL_AREA_DIRECTORY = (KERNEL_AREA_START >> 30) % ENTRIES;
+static_assert(KERNEL_AREA_DIRECTORY == 511 && (KERNEL_AREA_END - 1) >> 30 == KERNEL_AREA_START >> 30);
+static_assert(KERNEL_SLOT == 511 && KERNEL_DIRECTORY == 510 && KERNEL_SLOT != RECURSIVE_SLOT
+	&& KERNEL_BASE % (std::uintptr_t{1} << 30) == 0);
+static_assert(qos::LOW_MEMORY == KERNEL_BASE, "qos/memory.h sees low memory where QKernel runs");
 #else
 // With PAE, CR3 points here: one entry per directory (only PRESENT and the
 // address: the other bits are reserved there)
@@ -42,9 +57,18 @@ constexpr Entry ENTRY_NO_EXECUTE = PAE ? static_cast<Entry>(1ull << 63) : 0;
 
 bool is_no_execute_on;	// EFER.NXE set: init()
 
-// Valid for an address in the low 4GB or (long mode) the lower half: below
-// HIGH_USER_END, so it fits 32 bits (2^26 directories of 2MB)
-std::uint32_t directory_index(const std::uintptr_t address) { return static_cast<std::uint32_t>(address / TABLE_COVERS); }
+// Valid for an address in the low 4GB or (long mode) the lower half and the
+// top 2GB: of its canonical 48 bits, so it fits 32 bits (2^27 directories of
+// 2MB; the upper half's after the lower half's)
+std::uint32_t directory_index(const std::uintptr_t address)
+{
+#if defined(__x86_64__)
+	constexpr std::uintptr_t CANONICAL_BITS = (std::uintptr_t{1} << 48) - 1;
+	return static_cast<std::uint32_t>((address & CANONICAL_BITS) / TABLE_COVERS);
+#else
+	return address / TABLE_COVERS;
+#endif
+}
 std::uint32_t table_index(const std::uintptr_t address) { return (address / PAGE_SIZE) % ENTRIES; }
 
 using frames::Frame;
@@ -96,7 +120,18 @@ Entry *table(const std::uint32_t index)
 }
 
 // The address the page table at directory index d covers from
-std::uintptr_t covered_from(const std::uint32_t d) { return std::uintptr_t{d} * TABLE_COVERS; }
+// (long mode: sign-extended from bit 47, the upper half's indices come
+// after the lower half's)
+std::uintptr_t covered_from(const std::uint32_t d)
+{
+	const auto address = std::uintptr_t{d} * TABLE_COVERS;
+#if defined(__x86_64__)
+	constexpr std::uintptr_t UPPER_HALF = std::uintptr_t{1} << 47;
+	return address >= UPPER_HALF ? address | ~(2 * UPPER_HALF - 1) : address;
+#else
+	return address;
+#endif
+}
 
 #if defined(__x86_64__)
 // Above the directories, in long mode: the PML4's entries (one per 512GB)
@@ -107,6 +142,9 @@ constexpr std::uint32_t DIRECTORIES_PER_MAP_ENTRY = ENTRIES * ENTRIES;	// direct
 constexpr std::uint32_t HIGH_FIRST = HIGH_USER_START / TABLE_COVERS;	// the first directory index above 4GB
 constexpr std::uint32_t HIGH_END = HIGH_USER_END / TABLE_COVERS;
 static_assert(HIGH_FIRST == DIRECTORY_ENTRIES && HIGH_END % DIRECTORIES_PER_MAP_ENTRY == 0);
+// The top 2GB's directory indices, where QKernel runs (for_each_page)
+constexpr std::uint32_t KERNEL_FIRST = (KERNEL_BASE & 0x0000FFFFFFFFFFFF) / TABLE_COVERS;
+constexpr std::uint32_t KERNEL_END = KERNEL_FIRST + (std::uintptr_t{1} << 31) / TABLE_COVERS;
 Entry *map_entries() { return reinterpret_cast<Entry *>(PAGE_MAP); }
 Entry *pointer_entries() { return reinterpret_cast<Entry *>(PAGE_DIRECTORY_POINTERS); }
 #endif
@@ -117,7 +155,7 @@ Entry *pointer_entries() { return reinterpret_cast<Entry *>(PAGE_DIRECTORY_POINT
 bool is_indexable(const std::uintptr_t page)
 {
 #if defined(__x86_64__)
-	return page < HIGH_USER_END;
+	return page < HIGH_USER_END || page >= KERNEL_BASE;
 #else
 	static_cast<void>(page);
 	return true;
@@ -131,7 +169,7 @@ bool has_directory(const std::uint32_t d)
 {
 #if defined(__x86_64__)
 	if (d >= DIRECTORY_ENTRIES) {
-		return d < HIGH_END && (map_entries()[d / DIRECTORIES_PER_MAP_ENTRY] & PRESENT) != 0
+		return (d < HIGH_END || (d >= KERNEL_FIRST && d < KERNEL_END)) && (map_entries()[d / DIRECTORIES_PER_MAP_ENTRY] & PRESENT) != 0
 			&& (pointer_entries()[d / ENTRIES] & PRESENT) != 0;
 	}
 #endif
@@ -156,9 +194,15 @@ void invalidate(const std::uintptr_t address)
 }
 
 // Directory entries that belong to the kernel's part of every space (the
-// recursive ones are each space's own)
+// recursive ones are each space's own). In long mode not the low 4MB: QKernel
+// sees it at KERNEL_BASE (PML4 entry KERNEL_SLOT, every space's), so only
+// the kernel's own space has it at its own addresses too (the APs' start,
+// the boot's reads of the BIOS's data); in programs' spaces it is free.
 bool is_kernel_entry(const std::uint32_t index)
 {
+	if constexpr (LONG_MODE) {
+		return false;	// the kernel area is in the top 2GB too
+	}
 	return index < directory_index(KERNEL_LOW_END)
 		|| (index >= directory_index(KERNEL_AREA_START) && index < directory_index(KERNEL_AREA_END));
 }
@@ -251,9 +295,10 @@ constexpr DirectoryRange USER_RANGES[] = {{USER_START / TABLE_COVERS, USER_END /
 #endif
 
 // The directory indices for_each_page walks: all of the low 4GB but
-// the recursive mapping, and in long mode the user range above it
+// the recursive mapping, and in long mode the user range above it and the
+// top 2GB
 #if defined(__x86_64__)
-constexpr DirectoryRange PAGE_RANGES[] = {{0, DIRECTORY_ENTRIES}, {HIGH_FIRST, HIGH_END}};
+constexpr DirectoryRange PAGE_RANGES[] = {{0, DIRECTORY_ENTRIES}, {HIGH_FIRST, HIGH_END}, {KERNEL_FIRST, KERNEL_END}};
 #else
 constexpr DirectoryRange PAGE_RANGES[] = {{0, RECURSIVE_FIRST}};
 #endif
@@ -282,8 +327,8 @@ void for_each_user_table(const Visit visit)
 	}
 }
 
-// A frame of a table in QKernel (linear = physical)
-Frame frame_of(const void *const table) { return frames::frame_at(reinterpret_cast<std::uintptr_t>(table)); }
+// A frame of a table in QKernel's image
+Frame frame_of(const void *const table) { return image_frame(table); }
 
 // A zeroed low frame, mapped at SCRATCH_PAGE as Entry[ENTRIES]; NONE if none is left
 Frame new_table_at_scratch()
@@ -336,6 +381,7 @@ Space finish_space(const Frame (&directories)[DIRECTORIES])
 	}
 	entries[0] = make_entry(pdpt, WRITABLE | USER);
 	entries[RECURSIVE_SLOT] = make_entry(pml4, WRITABLE | NO_EXECUTE);
+	entries[KERNEL_SLOT] = kernel_pml4.entries[KERNEL_SLOT];
 	unmap(SCRATCH_PAGE);
 	return frames::low_address(pml4);
 }
@@ -354,8 +400,8 @@ QOS_CALL bool map(const std::uintptr_t page, const Frame frame, const std::uint3
 	}
 	const auto d = directory_index(page);
 #if defined(__x86_64__)
-	if (d >= DIRECTORY_ENTRIES && ((flags & USER) == 0 || !make_directory(d))) {
-		return false;	// above 4GB only programs' pages
+	if (d >= DIRECTORY_ENTRIES && d < KERNEL_FIRST && ((flags & USER) == 0 || !make_directory(d))) {
+		return false;	// above 4GB only programs' pages, and the top 2GB's kernel ones
 	}
 #endif
 	if (!has_directory(d)) {
@@ -442,10 +488,15 @@ QOS_CALL bool user_writable(const std::uintptr_t address, const std::uint32_t le
 	return user_pages_have(address, length, PRESENT | USER | WRITABLE);
 }
 
+QOS_CALL Frame image_frame(const void *const address)
+{
+	return frames::frame_at(reinterpret_cast<std::uintptr_t>(address) - KERNEL_BASE);
+}
+
 Space kernel_space()
 {
 #if defined(__x86_64__)
-	return reinterpret_cast<std::uintptr_t>(&kernel_pml4);
+	return frames::low_address(image_frame(&kernel_pml4));
 #else
 	return PAE ? reinterpret_cast<std::uintptr_t>(&kernel_pdpt) : reinterpret_cast<std::uintptr_t>(&kernel_directories[0]);
 #endif
@@ -775,12 +826,13 @@ QOS_CALL void init()
 		}
 	}
 
-	// Paging is still off here (in long mode on, with the entry's identity
-	// mapping of the low 4MB), so the tables' addresses are physical.
-	const auto read_only_start = reinterpret_cast<std::uintptr_t>(__text_start);
-	const auto read_only_end = reinterpret_cast<std::uintptr_t>(__rodata_end);
-	const auto data_start = reinterpret_cast<std::uintptr_t>(__rodata_start);	// not code
-	const auto data_end = reinterpret_cast<std::uintptr_t>(__bss_end);
+	// Paging is still off here (in long mode on, with the entry's tables:
+	// the low 4MB at its own addresses and at KERNEL_BASE). QKernel's pages
+	// by their physical addresses:
+	const auto read_only_start = reinterpret_cast<std::uintptr_t>(__text_start) - KERNEL_BASE;
+	const auto read_only_end = reinterpret_cast<std::uintptr_t>(__rodata_end) - KERNEL_BASE;
+	const auto data_start = reinterpret_cast<std::uintptr_t>(__rodata_start) - KERNEL_BASE;	// not code
+	const auto data_end = reinterpret_cast<std::uintptr_t>(__bss_end) - KERNEL_BASE;
 	const auto directory_entry = [](const std::uint32_t index) -> Entry & {
 		return kernel_directories[index / ENTRIES].entries[index % ENTRIES];
 	};
@@ -800,9 +852,16 @@ QOS_CALL void init()
 	}
 	// the kernel area's page tables exist from the start, so their
 	// directory entries never change and can be copied into every space
+	// (long mode: they are in the directory of the top 2GB's last GB, which
+	// every space shares, below)
 	for (std::uint32_t i = 0; i < KERNEL_AREA_TABLES; ++i) {
+#if defined(__x86_64__)
+		kernel_area_directory.entries[(KERNEL_AREA_START / TABLE_COVERS) % ENTRIES + i] =
+			make_entry(frame_of(&kernel_area_tables[i]), WRITABLE);
+#else
 		directory_entry(directory_index(KERNEL_AREA_START) + i) =
 			make_entry(frame_of(&kernel_area_tables[i]), WRITABLE);
+#endif
 	}
 #if defined(__x86_64__)
 	// the PDPT over the directories, the PML4 over the PDPT, and the PML4's
@@ -812,6 +871,13 @@ QOS_CALL void init()
 	}
 	kernel_pml4.entries[0] = make_entry(frame_of(&kernel_pdpt), WRITABLE | USER);
 	kernel_pml4.entries[RECURSIVE_SLOT] = make_entry(frame_of(&kernel_pml4), WRITABLE | NO_EXECUTE);
+	// the low 4MB again at KERNEL_BASE, where QKernel runs: the same tables
+	for (std::uint32_t t = 0; t < LOW_TABLES; ++t) {
+		kernel_high_directory.entries[t] = make_entry(frame_of(&low_tables[t]), WRITABLE);
+	}
+	kernel_high_pdpt.entries[KERNEL_DIRECTORY] = make_entry(frame_of(&kernel_high_directory), WRITABLE);
+	kernel_high_pdpt.entries[KERNEL_AREA_DIRECTORY] = make_entry(frame_of(&kernel_area_directory), WRITABLE);
+	kernel_pml4.entries[KERNEL_SLOT] = make_entry(frame_of(&kernel_high_pdpt), WRITABLE);
 #else
 	// the last entries point to the directories themselves (recursive mapping)
 	for (std::uint32_t k = 0; k < DIRECTORIES; ++k) {

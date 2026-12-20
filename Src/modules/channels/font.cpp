@@ -5,6 +5,7 @@
 
 #include "qos/interrupts.h"
 #include "qos/io.h"
+#include "qos/memory.h"
 
 #include <cstdint>
 #include <iterator>
@@ -59,7 +60,7 @@ void load()
 	for (std::uint32_t i = 0; i < std::size(detail::TO_FONT); ++i) {
 		before[i] = detail::exchange(detail::TO_FONT[i].which, detail::TO_FONT[i].value);
 	}
-	const auto *plane = reinterpret_cast<const volatile std::uint8_t *>(0xA0000);
+	const auto *plane = reinterpret_cast<const volatile std::uint8_t *>(qos::low_memory(0xA0000));
 	for (auto &character : detail::rows) {
 		for (auto &row : character) {
 			row = *plane++;

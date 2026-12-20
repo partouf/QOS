@@ -297,7 +297,7 @@ QOS_CALL bool map_trampolines()
 	if (paging::is_mapped(TRAMPOLINES)) {
 		return false;
 	}
-	return paging::map(TRAMPOLINES, frames::frame_at(reinterpret_cast<std::uintptr_t>(&detail::trampoline_page)),
+	return paging::map(TRAMPOLINES, paging::image_frame(&detail::trampoline_page),
 		paging::USER | paging::SHARED);
 }
 

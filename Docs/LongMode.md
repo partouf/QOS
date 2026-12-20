@@ -17,6 +17,8 @@ have to live below 4GB.
 - **The memory layout stays**: QKernel at 1MB, the kernel area at `0xE0000000`, the
   identity-mapped low 4MB. The kernel is small, so the low half is no problem;
   64-bit programs get the space around it (below `0xE0000000` and above 4GB).
+  Changed since (2026-12-20, `KernelAddressSpace.md`): QKernel runs in the top
+  2GB, the low 4MB is seen there too and is no longer in programs' spaces.
 - **QKernel's own entry switches** (left to Claude, the reasons): stage 2 stays
   the same for both images, so they differ only in QKernel and the modules; the
   switch for the boot processor and for the APs (`ap_start.asm`) is then in one
@@ -254,7 +256,8 @@ hides long mode: the 64-bit image then says so and halts).
 
 1. **The switch alone** (done): QKernel's entry (`qkernel.asm` with `-DQOS_64`,
    `Src/include/long_mode.inc`) checks `LM`, builds an identity-mapped PML4 for the
-   low 4MB (two 2MB pages), enters long mode, checks a 64-bit register through `R8`
+   low 4MB (two 2MB pages; since 2026-12-20 also at `KERNEL_BASE`, the top 2GB,
+   where it jumps after the switch: `KernelAddressSpace.md`), enters long mode, checks a 64-bit register through `R8`
    and prints "QKernel: in long mode, 64-bit code and registers" on the screen and
    COM1, then halts. Without `LM` it prints "QKernel: this processor has no long
    mode (64-bit): it takes the 32-bit image" and halts. Both seen in QEMU (KVM,
@@ -280,11 +283,11 @@ hides long mode: the 64-bit image then says so and halts).
 3. **The kernel's own memory** (done): `paging`, `frames`, `heap` and
    `device_memory` in the 64-bit image (`qos/kernel/paging.h`: `LONG_MODE`). The
    PAE layout with a PML4 above it: each space has a PML4 (entry 0 its PDPT,
-   `RECURSIVE_SLOT` 511 itself) and a whole-page PDPT whose entries 0..3 are the
+   `RECURSIVE_SLOT` 510 itself; 511 is QKernel's, `KernelAddressSpace.md`) and a whole-page PDPT whose entries 0..3 are the
    low 4GB's directories; the upper levels allow `WRITABLE`/`USER`, the directories
    and tables decide. Through the recursive slot the tables appear from
-   `PAGE_TABLES` (`0xFFFFFF80'00000000`), the directories from `PAGE_DIRECTORY`
-   (`0xFFFFFFFF'C0000000`, the low 4GB's four first: the same flat array as with
+   `PAGE_TABLES` (`0xFFFFFF00'00000000`), the directories from `PAGE_DIRECTORY`
+   (`0xFFFFFF7F'80000000`, the low 4GB's four first: the same flat array as with
    PAE), the PDPTs from `PAGE_DIRECTORY_POINTERS`, the PML4 at `PAGE_MAP`; no
    directory entry is recursive, so all of the low 4GB is usable. `paging::init`
    builds the kernel's tables and only loads `CR3` (paging is on since the entry);

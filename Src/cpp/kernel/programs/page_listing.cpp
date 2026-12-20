@@ -24,7 +24,7 @@ struct Area {
 };
 
 #if defined(__x86_64__)
-constexpr std::uint32_t AREA_COUNT = 20;
+constexpr std::uint32_t AREA_COUNT = 23;
 #else
 constexpr std::uint32_t AREA_COUNT = 19;
 #endif
@@ -60,12 +60,21 @@ std::uintptr_t page_end(const char *const address)
 // low 4GB (and above 4GB in long mode)
 void fill_areas(const program::Program &program, Area (&areas)[AREA_COUNT])
 {
-	const auto qkernel_start = reinterpret_cast<std::uintptr_t>(__text_start);
-	const auto qkernel_end = page_end(__bss_end);
+	// QKernel where it was loaded: the low 4MB is seen there and (long
+	// mode) at paging::KERNEL_BASE, where QKernel runs
+	const auto qkernel_start = reinterpret_cast<std::uintptr_t>(__text_start) - paging::KERNEL_BASE;
+	const auto qkernel_end = page_end(__bss_end) - paging::KERNEL_BASE;
 	const Area layout[AREA_COUNT] = {
+#if defined(__x86_64__)
+		// the low 4MB is only the kernel's own space's: programs' from USER_START
+		{0, paging::USER_START, "below the programs' range (null pointers)"sv},
+		{paging::USER_START, paging::USER_START, ""sv},
+		{paging::USER_START, paging::USER_START, ""sv},
+#else
 		{0, qkernel_start, "low memory (BIOS, video, AP start)"sv},
 		{qkernel_start, qkernel_end, "QKernel"sv},
 		{qkernel_end, paging::KERNEL_LOW_END, "low memory"sv},
+#endif
 		{paging::USER_START, program.heap_start, "program (image, MAP_PAGES)"sv},
 		{program.heap_start, program.heap_end, "heap"sv},
 		{program.heap_end, program::THREAD_STACKS_START, "heap (room)"sv},
@@ -80,10 +89,13 @@ void fill_areas(const program::Program &program, Area (&areas)[AREA_COUNT])
 		{paging::RAM_DISK_START, paging::RAM_DISK_END, "RAM disk"sv},
 		{paging::DEVICE_AREA_START, paging::DEVICE_AREA_END, "device memory"sv},
 #if defined(__x86_64__)
-		{paging::KERNEL_AREA_END, paging::HIGH_USER_START, "above the kernel area"sv},
+		{paging::USER_END, paging::HIGH_USER_START, "above the programs' range"sv},
 		{paging::HIGH_USER_START, paging::HIGH_USER_END, "program above 4GB (MAP_PAGES, Linux loader)"sv},
-		{paging::HIGH_USER_END, ~std::uintptr_t{0}, "upper half"sv},
-		{~std::uintptr_t{0}, ~std::uintptr_t{0}, ""sv},
+		{paging::HIGH_USER_END, paging::KERNEL_BASE, "upper half"sv},
+		{paging::KERNEL_BASE, paging::KERNEL_BASE + qkernel_start, "top 2GB: low memory (BIOS, video, AP start)"sv},
+		{paging::KERNEL_BASE + qkernel_start, paging::KERNEL_BASE + qkernel_end, "top 2GB: QKernel"sv},
+		{paging::KERNEL_BASE + qkernel_end, paging::KERNEL_BASE + paging::KERNEL_LOW_END, "top 2GB: low memory"sv},
+		{paging::KERNEL_BASE + paging::KERNEL_LOW_END, ~std::uintptr_t{0}, "top 2GB"sv},
 #else
 		{paging::KERNEL_AREA_END, paging::PAGE_TABLES, "above the kernel area"sv},
 		{paging::PAGE_TABLES, ~std::uintptr_t{0}, "page tables (recursive)"sv},

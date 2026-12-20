@@ -171,7 +171,9 @@ QOS_CALL void init(const BootInfo &info)
 	}
 
 	low.mark_used(0, LOW_MEMORY);
-	low.mark_used(reinterpret_cast<std::uintptr_t>(__text_start), reinterpret_cast<std::uintptr_t>(__bss_end));
+	// QKernel where stage 2 loaded it (it runs at paging::KERNEL_BASE + that)
+	low.mark_used(reinterpret_cast<std::uintptr_t>(__text_start) - paging::KERNEL_BASE,
+		reinterpret_cast<std::uintptr_t>(__bss_end) - paging::KERNEL_BASE);
 	// the files stage 2 loaded (programs, modules)
 	for (std::uint32_t i = 0; i < info.file_count && i < BootInfo::FILES_MAX; ++i) {
 		low.mark_used(info.files[i].address, std::uint64_t{info.files[i].address} + info.files[i].size);

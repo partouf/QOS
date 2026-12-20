@@ -94,10 +94,10 @@ protected_mode:
 
 BITS 64
 long_mode:
-	MOV ESP, [BLOCK_STACK_TOP]		; (32-bit loads clear the upper halves)
-	MOV EDI, [BLOCK_CPU]
+	MOVSXD RSP, DWORD [BLOCK_STACK_TOP]	; the kernel area, in the top 2GB: sign-extended
+	MOV EDI, [BLOCK_CPU]			; (32-bit loads clear the upper halves)
 	MOV BYTE [BLOCK_PROGRESS], 4		; calling ap_main
-	MOV EAX, [BLOCK_ENTRY]
+	MOVSXD RAX, DWORD [BLOCK_ENTRY]		; QKernel's top 2GB: sign-extended
 	CALL RAX				; ap_main(cpu) doesn't return
 %else
 	MOV ESP, [BLOCK_STACK_TOP]

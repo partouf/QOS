@@ -150,7 +150,9 @@ It starts at `0x8000` in 16-bit real mode:
    addresses are translated exactly as for QKernel. Write progress 3.
 6. Load the stack pointer from the note, put the CPU number where a C++
    function expects its first argument, write progress 4, and **call
-   `ap_main`**.
+   `ap_main`**. (In the 64-bit image QKernel runs in the top 2GB: the note
+   holds `ap_main`'s address in 32 bits, which the trampoline sign-extends,
+   and the GDT's physical address, as paging is still off when it loads it.)
 
 ### On the AP: `ap_main(cpu)`, in C++
 

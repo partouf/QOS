@@ -118,27 +118,43 @@ constexpr std::uint32_t BY_PROGRAM = 1u << 11;
 // 4MB (kernel, low memory, video), the kernel area and the recursive entry.
 // Their page tables exist from init() on and never change, so copying the
 // directory entries into a new directory is enough to share them. Programs
-// use [USER_START, USER_END).
+// use [USER_START, USER_END). In long mode the kernel's part is in the top
+// 2GB instead (PML4 entry 511, which every space shares): the low 4MB at
+// KERNEL_BASE, the kernel area at KERNEL_AREA_TOP + the 32-bit image's
+// addresses (sign-extended 32-bit numbers, as QKernel's own addresses), so
+// nothing of the kernel is below it (Docs/KernelAddressSpace.md).
+#if defined(__x86_64__)
+constexpr std::uintptr_t KERNEL_AREA_TOP = 0xFFFFFFFF00000000;
+#else
+constexpr std::uintptr_t KERNEL_AREA_TOP = 0;
+#endif
 constexpr std::uintptr_t KERNEL_LOW_END = 0x00400000;		// first page table
-constexpr std::uintptr_t KERNEL_AREA_START = 0xE0000000;	// static page tables (112MB): stacks, modules,
-constexpr std::uintptr_t KERNEL_AREA_END = 0xE7000000;		// scratch page, heap, RAM disk, device memory
-constexpr std::uintptr_t MODULE_AREA_START = 0xE0800000;	// ring 0 modules (qos/kernel/module.h)
-constexpr std::uintptr_t SCRATCH_PAGE = 0xE0FFF000;			// temporary kernel window
+constexpr std::uintptr_t KERNEL_AREA_START = KERNEL_AREA_TOP + 0xE0000000;	// static page tables (112MB): stacks, modules,
+constexpr std::uintptr_t KERNEL_AREA_END = KERNEL_AREA_TOP + 0xE7000000;		// scratch page, heap, RAM disk, device memory
+constexpr std::uintptr_t MODULE_AREA_START = KERNEL_AREA_TOP + 0xE0800000;	// ring 0 modules (qos/kernel/module.h)
+constexpr std::uintptr_t SCRATCH_PAGE = KERNEL_AREA_TOP + 0xE0FFF000;			// temporary kernel window
 constexpr std::uintptr_t LAPIC_PAGE = SCRATCH_PAGE - 0x1000;		// the local APIC's registers (qos/kernel/apic.h)
 constexpr std::uintptr_t IO_APIC_PAGE = SCRATCH_PAGE - 0x2000;		// the I/O APIC's registers
 constexpr std::uintptr_t MODULE_AREA_END = IO_APIC_PAGE;
 // The kernel heap (qos/kernel/heap.h): QKernel's and the modules' memory
 constexpr std::uintptr_t KERNEL_HEAP_START = SCRATCH_PAGE + 0x1000;
-constexpr std::uintptr_t KERNEL_HEAP_END = 0xE3000000;
+constexpr std::uintptr_t KERNEL_HEAP_END = KERNEL_AREA_TOP + 0xE3000000;
 // The boot disk in memory (BootInfo::ram_disk_*), at most 32MB (65535
 // sectors, the most a disk has)
 constexpr std::uintptr_t RAM_DISK_START = KERNEL_HEAP_END;
-constexpr std::uintptr_t RAM_DISK_END = 0xE5000000;
+constexpr std::uintptr_t RAM_DISK_END = KERNEL_AREA_TOP + 0xE5000000;
 // Devices' registers mapped for modules (qos/kernel/device_memory.h)
 constexpr std::uintptr_t DEVICE_AREA_START = RAM_DISK_END;
 constexpr std::uintptr_t DEVICE_AREA_END = KERNEL_AREA_END;
+#if defined(__x86_64__)
+// In long mode the low 4MB is only in the kernel's own space (QKernel sees
+// it at KERNEL_BASE): programs have it, but for the first 64KB, which stay
+// unmapped so that a null pointer faults (as Linux's mmap_min_addr)
+constexpr std::uintptr_t USER_START = 0x10000;
+#else
 constexpr std::uintptr_t USER_START = KERNEL_LOW_END;
-constexpr std::uintptr_t USER_END = KERNEL_AREA_START;
+#endif
+constexpr std::uintptr_t USER_END = 0xE0000000;	// where the kernel area is in the 32-bit image
 #if defined(__x86_64__)
 // In long mode programs have the space above 4GB as well, to the end of the
 // lower half of the canonical addresses (PML4 entries 0..255; entry 0's
@@ -147,18 +163,34 @@ constexpr std::uintptr_t HIGH_USER_START = 0x100000000;
 constexpr std::uintptr_t HIGH_USER_END = 0x0000800000000000;
 #endif
 
+// Where QKernel runs: at KERNEL_BASE + where stage 2 loaded it, the low
+// 4MB seen there too (qkernel.ld, the entry code: the same number). In
+// long mode the top 2GB (Docs/KernelAddressSpace.md); in 32-bit code 0,
+// at its own addresses.
+#if defined(__x86_64__)
+constexpr std::uintptr_t KERNEL_BASE = 0xFFFFFFFF80000000;
+#else
+constexpr std::uintptr_t KERNEL_BASE = 0;
+#endif
+
+// The frame of an address in QKernel's image (__text_start to __bss_end:
+// its code, data and the tables in its .bss)
+QOS_CALL frames::Frame image_frame(const void *address);
+
 // Whether [address, address + length) lies in one user range
 QOS_CALL bool is_user_range(std::uintptr_t address, std::uint64_t length);
 
 // Where the recursive mapping makes the tables visible
 #if defined(__x86_64__)
 constexpr std::uint32_t PML4_ENTRIES = 512;
-constexpr std::uint32_t RECURSIVE_SLOT = PML4_ENTRIES - 1;	// the PML4's entry that points to the PML4
+// the PML4's entry that points to the PML4: the one below the last, which
+// is the top 2GB's (QKernel's, Docs/KernelAddressSpace.md)
+constexpr std::uint32_t RECURSIVE_SLOT = PML4_ENTRIES - 2;
 constexpr std::uint32_t RECURSIVE_FIRST = DIRECTORY_ENTRIES;	// no directory entry of the low 4GB is
-constexpr std::uintptr_t PAGE_TABLES = 0xFFFFFF8000000000;		// page table i at + i * PAGE_SIZE
-constexpr std::uintptr_t PAGE_DIRECTORY = 0xFFFFFFFFC0000000;		// directory entries, the low 4GB's first
-constexpr std::uintptr_t PAGE_DIRECTORY_POINTERS = 0xFFFFFFFFFFE00000;	// PDPT entries, the low 512GB's first
-constexpr std::uintptr_t PAGE_MAP = 0xFFFFFFFFFFFFF000;		// the PML4's entries
+constexpr std::uintptr_t PAGE_TABLES = 0xFFFFFF0000000000;		// page table i at + i * PAGE_SIZE
+constexpr std::uintptr_t PAGE_DIRECTORY = 0xFFFFFF7F80000000;		// directory entries, the low 4GB's first
+constexpr std::uintptr_t PAGE_DIRECTORY_POINTERS = 0xFFFFFF7FBFC00000;	// PDPT entries, the low 512GB's first
+constexpr std::uintptr_t PAGE_MAP = 0xFFFFFF7FBFDFE000;		// the PML4's entries
 static_assert(PAGE_TABLES == 0xFFFF000000000000 + (std::uintptr_t{RECURSIVE_SLOT} << 39)
 	&& PAGE_DIRECTORY == PAGE_TABLES + (std::uintptr_t{RECURSIVE_SLOT} << 30)
 	&& PAGE_DIRECTORY_POINTERS == PAGE_DIRECTORY + (std::uintptr_t{RECURSIVE_SLOT} << 21)

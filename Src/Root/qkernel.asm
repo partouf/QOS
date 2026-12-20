@@ -1,12 +1,13 @@
 ;---------------------------------
 ; QKernel: entry code
 ;
-; Loaded by stage 2 (Src/cpp/stage2/stage2_main.cpp) to 0x100000, its
-; link address (qkernel.ld), and entered in 32bit protected mode with
-; the GDT from stage 1, interrupts disabled and EAX = const BootInfo *.
-; .text, .rodata and .data run where they are loaded; .bss is cleared
-; here. In the 64-bit image (QOS_64, Docs/LongMode.md) the entry then
-; switches into long mode (long_mode.inc).
+; Loaded by stage 2 (Src/cpp/stage2/stage2_main.cpp) to 0x100000 and
+; entered in 32bit protected mode with the GDT from stage 1, interrupts
+; disabled and EAX = const BootInfo *. This code (.entry) runs where it is
+; loaded; the rest at KERNEL_BASE + where it is loaded (qkernel.ld): in
+; the 32-bit image the same, in the 64-bit image (QOS_64, Docs/LongMode.md)
+; the top 2GB, which the entry maps before it goes there, on its way into
+; long mode (long_mode.inc). .bss is cleared here.
 ;---------------------------------
 BITS 32
 
@@ -16,6 +17,15 @@ EXTERN __bss_start, __bss_end		; qkernel.ld
 
 %define KERNEL_STACK_TOP	0x0009FC00	; same stack area as stage 2, below the EBDA
 
+; Where QKernel runs: qkernel.ld (build_kernel's --defsym) and
+; qos/kernel/paging.h (KERNEL_BASE) have the same number. Before paging the
+; entry reaches QKernel's symbols at their load addresses, symbol - KERNEL_BASE.
+%ifdef QOS_64
+%define KERNEL_BASE		0xFFFFFFFF80000000
+%else
+%define KERNEL_BASE		0
+%endif
+
 
 SECTION .entry				; placed first in .text by qkernel.ld
 
@@ -24,8 +34,8 @@ _start:
 	MOV EBX, EAX			; keep the BootInfo pointer
 
 	CLD
-	MOV EDI, __bss_start
-	MOV ECX, __bss_end
+	MOV EDI, __bss_start - KERNEL_BASE
+	MOV ECX, __bss_end - KERNEL_BASE
 	SUB ECX, EDI
 	XOR EAX, EAX
 	REP STOSB

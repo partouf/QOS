@@ -277,7 +277,9 @@ Memory: `linux` is at `0x400000`, a static Linux program usually at
 `0x08048000`, the heap from `0x10000000`. In the 64-bit image a static
 x86_64 Linux program is at `0x400000`, so `linux` is linked at `0x8000000`
 (`-Wl,-Ttext-segment`, which `Src/user/user.ld` takes; `Src/user/linux/CMakeLists.txt`):
-the Linux program has the 124MB below it. For the pages in between QKernel has
+the Linux program has the 124MB below it, and since QKernel left the low 4MB
+(2026-12-20, `KernelAddressSpace.md`) also what lies below `0x400000` from
+`0x10000` on: a program linked at `0x200000` (lld's default) loads. For the pages in between QKernel has
 the system calls `MAP_PAGES`, `PROTECT_PAGES` and `UNMAP_PAGES` (`qos/abi/syscall.h`,
 `qos/runtime/pages.h`): never writable and executable at once, only the pages a
 program mapped itself, and not once it has threads (no TLB shootdown).

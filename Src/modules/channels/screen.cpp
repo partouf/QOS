@@ -3,6 +3,7 @@
 #include "canvas.h"
 #include "qos/interrupts.h"
 #include "qos/io.h"
+#include "qos/memory.h"
 #include "qos/spinlock.h"
 #include "qos/modules/uptime.h"
 
@@ -245,7 +246,7 @@ void take(const std::uint32_t screen_cursor)
 	// what QKernel's screen shows becomes terminal 0's, its cursor too
 	std::vector<grid::Cell> shown(terminals::SCREEN_LINES * detail::columns);
 	for (std::uint32_t i = 0; i < shown.size(); ++i) {
-		detail::cells[i] = reinterpret_cast<const volatile std::uint16_t *>(0xB8000)[i];
+		detail::cells[i] = reinterpret_cast<const volatile std::uint16_t *>(qos::low_memory(0xB8000))[i];
 		detail::drawn[i] = detail::cells[i];
 		shown[i] = detail::cells[i];
 	}

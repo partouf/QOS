@@ -1,7 +1,8 @@
 #pragma once
 
 // For user programs (Src/user/): pages at an address of the program's
-// choosing, between 0x400000 and 0x10000000, and what may be done with them
+// choosing, between 0x400000 (64-bit: 0x10000) and 0x10000000, and what may
+// be done with them
 // (the system calls MAP_PAGES, PROTECT_PAGES, UNMAP_PAGES and TOKEN,
 // qos/abi/syscall.h), also shared with other programs. For
 // code the program loads itself; ordinary memory is malloc's or new's.

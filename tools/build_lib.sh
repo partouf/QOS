@@ -394,7 +394,8 @@ sectors() {
 build_kernel() {
 	if [ "$QOS_64" = 1 ]; then
 		$NASM $INC $NASM_DEFINES Src/Root/ap_start.asm -o "$OUT/ap_start.bin"	# embedded by qkernel.asm
-		COMPILE_FLAGS="$QOS_KERNEL64_FLAGS" \
+		# QKernel runs in the top 2GB (qkernel.ld, Docs/KernelAddressSpace.md)
+		COMPILE_FLAGS="$QOS_KERNEL64_FLAGS" LINK_EXTRA="--defsym=KERNEL_BASE=0xFFFFFFFF80000000" \
 			link_program qkernel Src/Root/qkernel.asm Src/Root/qkernel.ld Src/cpp/common Src/cpp/kernel
 		awk '/^[0-9a-f]+ </ { in_fpu = /<qos::fpu::/ } !in_fpu' "$OUT/qkernel.lst" > "$OUT/qkernel_rest.lst"
 		if has_floating_point qkernel_rest; then
@@ -409,7 +410,7 @@ build_kernel() {
 		return
 	fi
 	$NASM $INC Src/Root/ap_start.asm -o Output/ap_start.bin	# embedded by qkernel.asm
-	link_program qkernel Src/Root/qkernel.asm Src/Root/qkernel.ld Src/cpp/common Src/cpp/kernel
+	LINK_EXTRA="--defsym=KERNEL_BASE=0" link_program qkernel Src/Root/qkernel.asm Src/Root/qkernel.ld Src/cpp/common Src/cpp/kernel
 	# the x87's and SSE's registers are the running program's: only qos::fpu,
 	# which saves them, may touch them (a 64-bit atomic does: qos/kernel/atomic64.h)
 	awk '/^[0-9a-f]+ </ { in_fpu = /<qos::fpu::/ } !in_fpu' Output/qkernel.lst > Output/qkernel_rest.lst

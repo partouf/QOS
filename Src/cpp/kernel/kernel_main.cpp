@@ -120,8 +120,8 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	detail::module_environment = qos::module_api::Environment{detail::boot_info.files, detail::boot_info.file_count, &qos::serial_port::lock(),
 		detail::map_ram_disk(detail::boot_info), detail::boot_info.ram_disk_sectors};
 
-	vga_print("QKernel at 0x"sv);
-	vga_printhex(reinterpret_cast<std::uintptr_t>(__text_start), 8);
+	vga_print("QKernel at 0x"sv);	// where it was loaded (it runs at paging::KERNEL_BASE + that)
+	vga_printhex(static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(__text_start) - qos::paging::KERNEL_BASE), 8);
 	vga_print(", boot drive 0x"sv);
 	vga_printhex(detail::boot_info.boot_drive, 2);
 	vga_putchar('\n');
@@ -129,9 +129,9 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	vga_print("GDT + TSS 0x"sv);
 	vga_printhex(qos::gdt::TSS, 2);
 	vga_print("; paging on, read-only 0x"sv);
-	vga_printhex(reinterpret_cast<std::uintptr_t>(__text_start), 8);
+	vga_printhex(static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(__text_start) - qos::paging::KERNEL_BASE), 8);
 	vga_print("..0x"sv);
-	vga_printhex(reinterpret_cast<std::uintptr_t>(__rodata_end), 8);
+	vga_printhex(static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(__rodata_end) - qos::paging::KERNEL_BASE), 8);
 	vga_putchar('\n');
 	detail::print_memory(detail::boot_info);
 	qos::clock::init();	// before the APs start: they only read it

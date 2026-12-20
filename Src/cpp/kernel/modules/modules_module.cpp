@@ -23,7 +23,7 @@ bool modules::module(const std::uint32_t index, const std::span<char> out)
 	Module result{};
 	result.index = index;
 	result.registry_flags = view.base == 0 ? QKERNEL : 0;
-	result.base = view.base;
+	result.base = static_cast<std::uint32_t>(view.base);	// the top 2GB in long mode: sign-extended
 	result.size = view.size;
 	result.first_export = view.first;
 	result.export_count = view.info->export_count;

@@ -1,7 +1,7 @@
 # The kernel's place in a program's address space
 
-Plan (2026-12-20), nothing built; the options and what each costs, for the
-user to choose. Why it came up: Linux programs whose addresses collide with
+Plan (2026-12-20); the options and what each costs. Chosen and built: K1,
+QKernel in the upper half in the 64-bit image (below, "K1 as built"). Why it came up: Linux programs whose addresses collide with
 QKernel and `bin/linux` (Claude Code's musl build). Related: `Kernel.md`
 (paging, address spaces, system calls), `LongMode.md` (the 64-bit setup),
 `LinuxPrograms.md` ("Memory", "Dynamic programs"), `StartingCores.md` (the
@@ -177,6 +177,39 @@ Each step boots and is tested before the next (64-bit image, `QOS_64=1`:
 
 Claude Code still won't run after K1 alone: `bin/linux`'s image and heap
 are in its way (below, L1-L3).
+
+#### K1 as built (2026-12-20)
+
+Steps 1 to 5 as above, in QEMU (KVM, 64-bit image):
+
+- QKernel runs at `0xFFFFFFFF80100170` on (`Output/x86_64/qkernel.lst`);
+  the boot lines still give where it was loaded ("QKernel at 0x00100000",
+  "read-only 0x00100000..").
+- Programs' spaces hold 4MB less of the kernel (`data/bin/pages`: 0x0B31
+  kernel pages instead of 0x0F31); a write to address 0 now faults as not
+  present (error code 6) instead of a protection fault (7).
+- Run: `pages`, `threadtest`, `rlimtest`, the Linux tests (`linux_syscall`,
+  `linux_glibc`), a dynamic musl program with a library of its own (its
+  loader above 4GB), a static musl program linked at `0x200000`; the shell
+  with typed commands, in the framebuffer and in VGA text mode (`-vga
+  cirrus`: `channels` through `qos::low_memory`); `SMP=2`; `-m 6144`.
+  `threadtest`'s "a thread left spinning in ring 3" fails when the test
+  programs started with it hold every free core (a HEAVY thread with
+  `IfUnmet::FAIL`); alone it passes.
+- Found on the way: `frames` reserved QKernel's frames by its link
+  addresses, so they were handed out and zeroed (now by its load address).
+- Then the kernel area too (asked for after the first dump, 2026-12-20): at
+  `0xFFFFFFFF'E0000000` (`paging::KERNEL_AREA_TOP` + the 32-bit image's
+  addresses), its 56 static page tables under a directory of their own in
+  PML4 entry 511 (the PDPT's entry 511, next to QKernel's 510). `map()`
+  takes kernel pages there; directory indices are taken of the canonical
+  48 bits. The APs' stack top is sign-extended like `ap_main`'s address;
+  `modules::Module::base` stays 32 bits (only shown: `lsmod`, `probed`), the
+  low half of the sign-extended address. `USER_END` stays `0xE0000000`.
+  Programs' spaces now hold nothing of the kernel in the lower half
+  (`memlayout.new.md`). Same tests, same results.
+- Not done: the E-350 (step 7); the 32-bit image (built and run only in
+  64-bit).
 
 ### K2. A CR3 switch on every entry (as Linux's KPTI)
 

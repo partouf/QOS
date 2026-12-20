@@ -9,11 +9,18 @@
 ;
 ;   1. CPUID: long mode there, or a line on the screen and a halt (that
 ;      machine takes the 32-bit image)
-;   2. the first page tables: the low 4MB identity-mapped with two 2MB
-;      pages (QKernel, its stack, the BootInfo, the screen)
+;   2. the first page tables: the low 4MB with two 2MB pages (QKernel, its
+;      stack, the BootInfo, the screen), twice: at its own addresses (this
+;      code) and at KERNEL_BASE (where the rest of QKernel runs)
 ;   3. CR4.PAE, CR3, EFER.LME, CR0.PG (+ WP): long mode, still 32-bit code
-;   4. a GDT with a 64-bit code segment, a far jump into it: 64-bit code
-;   5. kernel_main(const qos::BootInfo *) in RDI (System V)
+;   4. a GDT with a 64-bit code segment, a far jump into it: 64-bit code,
+;      then a jump to the top 2GB, the stack moved there too
+;   5. kernel_main(const qos::BootInfo *) in RDI (System V), the BootInfo
+;      seen at KERNEL_BASE as well
+;
+; Until paging is on, QKernel's symbols are reached at their load
+; addresses (symbol - KERNEL_BASE); this code uses those throughout: the
+; low 4MB stays mapped 1:1 until paging::init.
 ;---------------------------------
 
 %define LONG_MODE_CODE		0x08	; long_mode_gdt
@@ -28,6 +35,8 @@
 %define EFER_LME		(1 << 8)
 %define PAGE_PRESENT_WRITABLE	0x003
 %define PAGE_LARGE		0x080	; in a directory entry: a 2MB page
+%define HIGH_PML4_ENTRY		511	; KERNEL_BASE's entries: the PML4's last,
+%define HIGH_PDPT_ENTRY		510	; and the one below its PDPT's last
 
 %define BOOT_INFO_VGA_CURSOR	12	; qos::BootInfo::vga_cursor
 %define EARLY_VGA		0xB8000
@@ -53,12 +62,17 @@
 %endmacro
 
 ; EARLY_PRINT text, length: one line on the screen (at early_cursor) and
-; COM1, before QKernel's own screen code runs. Addresses below 4GB, so it
-; assembles as 32- or 64-bit code; uses EAX, EBX, ECX, EDX, ESI, EDI.
+; COM1, before QKernel's own screen code runs. 32-bit code reaches the
+; text and early_cursor at their load addresses, 64-bit code (in the top
+; 2GB by then) where it runs, RIP-relative; uses EAX, EBX, ECX, EDX, ESI, EDI.
 %macro EARLY_PRINT 2
-	MOV ESI, %1
+%if __?BITS?__ == 64
+	LEA RSI, [REL %1]
+%else
+	MOV ESI, %1 - KERNEL_BASE
+%endif
 	MOV ECX, %2
-	MOV EDI, [early_cursor]
+	EARLY_CURSOR_LOAD EDI
 %%char:
 	MOV BL, [ESI]
 	MOV BH, EARLY_ATTRIBUTE
@@ -83,7 +97,24 @@
 	JB %%on_screen
 	MOV EAX, EARLY_COLUMNS * (EARLY_ROWS - 1)	; no scrolling: the last line again
 %%on_screen:
-	MOV [early_cursor], EAX
+	EARLY_CURSOR_STORE EAX
+%endmacro
+
+; EARLY_CURSOR_LOAD register: register = early_cursor;
+; EARLY_CURSOR_STORE register: early_cursor = register (as EARLY_PRINT)
+%macro EARLY_CURSOR_LOAD 1
+%if __?BITS?__ == 64
+	MOV %1, [REL early_cursor]
+%else
+	MOV %1, [early_cursor - KERNEL_BASE]
+%endif
+%endmacro
+%macro EARLY_CURSOR_STORE 1
+%if __?BITS?__ == 64
+	MOV [REL early_cursor], %1
+%else
+	MOV [early_cursor - KERNEL_BASE], %1
+%endif
 %endmacro
 
 
@@ -101,7 +132,7 @@ enter_long_mode:
 	MOV ECX, EARLY_COLUMNS
 	DIV ECX
 	IMUL EAX, EAX, EARLY_COLUMNS
-	MOV [early_cursor], EAX
+	MOV [early_cursor - KERNEL_BASE], EAX
 
 	; 1. long mode there?
 	MOV EAX, CPUID_EXTENDED_MAX
@@ -113,18 +144,21 @@ enter_long_mode:
 	TEST EDX, CPUID_EXT_EDX_LM
 	JZ .no_long_mode
 
-	; 2. PML4[0] -> PDPT, PDPT[0] -> directory, directory[0, 1]: 0MB and 2MB
-	; (.bss: the other entries are 0, not present)
-	MOV DWORD [boot_pml4], boot_pdpt + PAGE_PRESENT_WRITABLE
-	MOV DWORD [boot_pdpt], boot_directory + PAGE_PRESENT_WRITABLE
-	MOV DWORD [boot_directory], 0x000000 + PAGE_LARGE + PAGE_PRESENT_WRITABLE
-	MOV DWORD [boot_directory + 8], 0x200000 + PAGE_LARGE + PAGE_PRESENT_WRITABLE
+	; 2. PML4[0] -> PDPT, PDPT[0] -> directory, directory[0, 1]: 0MB and 2MB;
+	; the same directory under PML4[511] -> high PDPT, its [510]: the top
+	; 2GB's first 4MB (.bss: the other entries are 0, not present)
+	MOV DWORD [boot_pml4 - KERNEL_BASE], boot_pdpt - KERNEL_BASE + PAGE_PRESENT_WRITABLE
+	MOV DWORD [boot_pdpt - KERNEL_BASE], boot_directory - KERNEL_BASE + PAGE_PRESENT_WRITABLE
+	MOV DWORD [boot_pml4 - KERNEL_BASE + HIGH_PML4_ENTRY * 8], boot_high_pdpt - KERNEL_BASE + PAGE_PRESENT_WRITABLE
+	MOV DWORD [boot_high_pdpt - KERNEL_BASE + HIGH_PDPT_ENTRY * 8], boot_directory - KERNEL_BASE + PAGE_PRESENT_WRITABLE
+	MOV DWORD [boot_directory - KERNEL_BASE], 0x000000 + PAGE_LARGE + PAGE_PRESENT_WRITABLE
+	MOV DWORD [boot_directory - KERNEL_BASE + 8], 0x200000 + PAGE_LARGE + PAGE_PRESENT_WRITABLE
 
 	; 3. PAE, the tables, long mode enabled, paging on: long mode is active
 	MOV EAX, CR4
 	OR EAX, CR4_PAE
 	MOV CR4, EAX
-	MOV EAX, boot_pml4
+	MOV EAX, boot_pml4 - KERNEL_BASE
 	MOV CR3, EAX
 	MOV ECX, MSR_EFER
 	RDMSR
@@ -135,7 +169,7 @@ enter_long_mode:
 	MOV CR0, EAX			; EFER.LMA = 1: compatibility mode
 
 	; 4. into 64-bit code
-	LGDT [long_mode_gdtr]
+	LGDT [long_mode_gdtr - KERNEL_BASE]
 	JMP LONG_MODE_CODE:in_long_mode
 
 .no_long_mode:
@@ -153,7 +187,13 @@ in_long_mode:
 	MOV FS, AX
 	MOV GS, AX
 	MOV SS, AX
-	MOV RSP, KERNEL_STACK_TOP
+	; to the top 2GB: an absolute jump (this code is at its load address)
+	MOV RAX, in_high_half
+	JMP RAX
+
+SECTION .text
+in_high_half:
+	MOV RSP, KERNEL_BASE + KERNEL_STACK_TOP
 
 	; 64-bit registers and operands: a constant through R8, its top half
 	MOV RAX, 0x0123456789ABCDEF
@@ -164,6 +204,8 @@ in_long_mode:
 
 	; 5. (the upper halves are undefined after the switch: MOV EDI clears it)
 	MOV EDI, ESI
+	MOV RAX, KERNEL_BASE
+	ADD RDI, RAX
 	CALL kernel_main
 	JMP .halt
 .registers_wrong:
@@ -189,12 +231,13 @@ long_mode_gdt:
 long_mode_gdt_end:
 long_mode_gdtr:
 	DW long_mode_gdt_end - long_mode_gdt - 1
-	DQ long_mode_gdt		; read as 6 bytes by the 32-bit LGDT, 10 by a 64-bit one
+	DQ long_mode_gdt - KERNEL_BASE	; read as 6 bytes by the 32-bit LGDT, 10 by a 64-bit one
 
 SECTION .bss.long_mode nobits alloc write align=4096
 boot_pml4:		RESB 4096
 boot_pdpt:		RESB 4096
 boot_directory:		RESB 4096
+boot_high_pdpt:		RESB 4096
 
 SECTION .bss
 early_cursor:		RESD 1		; the next screen cell of EARLY_PRINT

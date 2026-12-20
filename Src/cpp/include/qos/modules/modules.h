@@ -33,7 +33,7 @@ constexpr std::uint32_t QKERNEL = 1u << 0;	// part of QKernel itself (no address
 struct Module {
 	std::uint32_t index;
 	std::uint32_t registry_flags;	// QKERNEL
-	std::uint32_t base;		// where it was loaded; 0 for QKernel's own
+	std::uint32_t base;		// where it was loaded (64-bit image: sign-extended, the top 2GB); 0 for QKernel's own
 	std::uint32_t size;		// bytes reserved there (whole pages)
 	std::uint32_t first_export;	// the Id of its first export
 	std::uint32_t export_count;

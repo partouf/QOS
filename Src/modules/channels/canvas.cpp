@@ -10,7 +10,7 @@
 
 namespace channels::canvas::detail {
 
-constexpr std::uintptr_t VGA_TEXT = 0xB8000;
+constexpr std::uintptr_t VGA_TEXT = qos::low_memory(0xB8000);
 
 Picture picture;	// pixels 0: VGA text. No member initialisers: zero, in .bss
 

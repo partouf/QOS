@@ -13,6 +13,22 @@
 //   qos::poke<std::uint16_t>(0xB8000, 0x0741); // one word
 namespace qos {
 
+// Where the first 4MB of physical memory (the BIOS's data, video memory,
+// QKernel) is seen in ring 0: in long mode where QKernel runs, the top 2GB
+// (qos/kernel/paging.h: KERNEL_BASE, Docs/KernelAddressSpace.md); in
+// 32-bit code (stage 2 too) at its own addresses
+#if defined(__x86_64__)
+constexpr std::uintptr_t LOW_MEMORY = 0xFFFFFFFF80000000;
+#else
+constexpr std::uintptr_t LOW_MEMORY = 0;
+#endif
+
+// The address of a physical address in the first 4MB
+constexpr std::uintptr_t low_memory(const std::uintptr_t physical)
+{
+	return LOW_MEMORY + physical;
+}
+
 template <typename T = std::uint8_t>
 inline volatile T &memory_loc(const std::uintptr_t addr)
 {
