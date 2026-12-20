@@ -337,9 +337,10 @@ control requests.
   writing at once give a mixed picture, and that is accepted.
 - Built: a module of its own, `g19`, on new `usb` exports for modules
   (`claim`, `control_out`, `bulk_out`), offering RGB565 (`Docs/Modules.md`).
-- Still open: `bin/linux`'s framebuffer support (today `fb0` only, by path)
-  becoming a table, so its ioctls and mapped-picture copies cover `fb1`;
-  the keys.
+- `bin/linux` knows `fb1` too (its ioctls, mapping): ffmpeg plays on it,
+  `ffmpeg -re -i FILE -s 320x240 -pix_fmt rgb565le -f fbdev /dev/fb1`, at
+  25 frames a second on the E-350.
+- Still open: the keys.
 
 ### Options for how programs use it
 

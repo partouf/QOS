@@ -44,6 +44,7 @@
 #include "qos/modules/programs.h"
 
 #include <cstdint>
+#include <cstring>
 #include <span>
 #include <string_view>
 
@@ -292,6 +293,17 @@ void channels::console_write(const std::string_view text)
 	terminals::write(0, text);
 }
 
+std::uint32_t channels::font_rows(const std::uint8_t character, const std::span<char> into)
+{
+	static_assert(FONT_WIDTH == font::WIDTH && FONT_MOST_ROWS == font::MOST_ROWS);
+	const auto rows = font::height();
+	if (rows == 0 || into.size() < rows) {
+		return 0;
+	}
+	memcpy(into.data(), font::rows_of(character), rows);
+	return rows;
+}
+
 bool channels::watch(const Terminal terminal)
 {
 	return terminals::watch(detail::index_of(terminal));
@@ -350,6 +362,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<channels::is_flipping>("is_flipping", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::leave_picture>("leave_picture", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::console_write>("console_write", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<channels::font_rows>("font_rows"),
 };
 
 } // namespace channels::detail

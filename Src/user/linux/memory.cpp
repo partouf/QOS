@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <bitset>
+#include <optional>
 #include <cerrno>
 #include <cstring>
 #include <sys/mman.h>
@@ -627,9 +628,9 @@ std::intptr_t map(const std::uintptr_t address, const std::uintptr_t length, con
 	if ((protection & PROT_WRITE) != 0 && (protection & PROT_EXEC) != 0) {
 		return -EACCES;
 	}
-	const bool is_screen = (flags & MAP_ANONYMOUS) == 0 && files::is_framebuffer(descriptor);
-	if (is_screen) {
-		const auto address = framebuffer::map(length);
+	const auto screen = (flags & MAP_ANONYMOUS) == 0 ? files::framebuffer_of(descriptor) : std::nullopt;
+	if (screen) {
+		const auto address = framebuffer::map(*screen, length);
 		if (address < 0 && address > -4096) {
 			return address;
 		}

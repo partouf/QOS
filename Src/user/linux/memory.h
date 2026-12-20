@@ -42,7 +42,7 @@ void place_shared_memory();
 // the heap, unless it needs the pages below it: a file's contents (read
 // into them: a private copy; MAP_SHARED only read-only), a chosen
 // address (MAP_FIXED: what was there of the program's goes first), or
-// code (PROT_EXEC; never writable as well); /dev/fb0 as framebuffer.h says
+// code (PROT_EXEC; never writable as well); /dev/fb0 and fb1 as framebuffer.h says
 std::intptr_t map(std::uintptr_t address, std::uintptr_t length, std::uint32_t protection, std::uint32_t flags,
 	std::int32_t descriptor, std::uint64_t offset);
 std::int32_t unmap(std::uintptr_t address, std::uintptr_t length);

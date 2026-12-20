@@ -41,6 +41,11 @@ program -> write /dev/fb0 -> fs (device "fb0") -> display -> channels -> the car
   of it is copied each time. A program that draws and makes no system call
   isn't shown; pages shared with the module would do that too, but need
   QKernel.
+- **`/dev/fb1`**, the G19's LCD (the module `g19`, `Docs/Usb.md`): the same
+  for it, a table of two screens in `framebuffer.cpp`: 320x240, 16 bits a
+  pixel (RGB565, red at bit 11), its own mapping; a mapped picture goes to
+  it as one write of its device file, which sends a frame. ffmpeg plays on
+  it (`-s 320x240 -pix_fmt rgb565le -f fbdev /dev/fb1`), 25 frames a second.
 - **Keys** (`raw_keys.cpp`): `/dev/tty`, and the console's "medium raw" mode
   (`KDSKBMODE`): Linux's key codes for press and release, from QOS's keyboard
   events. What was typed is dropped at the end, else the shell gets it.

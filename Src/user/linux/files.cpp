@@ -11,7 +11,6 @@
 #include "translation.h"
 #include "waiting.h"
 
-#include "qos/modules/display.h"
 #include "qos/modules/fs.h"
 #include "qos/runtime/pages.h"
 #include "qos/runtime/print.h"
@@ -270,9 +269,9 @@ bool is_memory(const int descriptor)
 	return qos::posix::descriptors::operations_of(descriptor) == &qos::posix::shared_memory::OPERATIONS;
 }
 
-bool is_framebuffer(const int descriptor)
+std::optional<framebuffer::Screen> framebuffer_of(const int descriptor)
 {
-	return path_behind(descriptor) == framebuffer::PATH;
+	return framebuffer::screen_of(path_behind(descriptor));
 }
 
 std::string path_behind(const int descriptor)
@@ -369,7 +368,7 @@ std::int32_t write_to(const std::uint32_t descriptor, const void *from, const st
 	auto written = waiting::unlocked_while_waiting(own, POLLOUT, 0, false, [own, from, size] {
 		return write(own, from, size);
 	});
-	if (is_framebuffer(static_cast<int>(descriptor))) {
+	if (const auto screen = framebuffer_of(static_cast<int>(descriptor))) {
 		// the module display takes a part at a time; on Linux it is one write
 		while (written > 0 && static_cast<std::uint32_t>(written) < size) {
 			const auto more = write(static_cast<int>(descriptor), static_cast<const char *>(from) + written, size - written);
@@ -378,7 +377,7 @@ std::int32_t write_to(const std::uint32_t descriptor, const void *from, const st
 			}
 			written += more;
 		}
-		display::show();	// such programs write a whole picture at once
+		framebuffer::written(*screen);
 	}
 	return detail::unless_broken(written);
 }
@@ -658,8 +657,8 @@ std::int32_t change_directory(const std::uint32_t descriptor)
 
 std::int32_t device_control(const std::uint32_t descriptor, const std::uint32_t request, void *argument)
 {
-	if (is_framebuffer(static_cast<int>(descriptor))) {
-		return framebuffer::control(request, argument);
+	if (const auto screen = framebuffer_of(static_cast<int>(descriptor))) {
+		return framebuffer::control(*screen, request, argument);
 	}
 	if (path_behind(static_cast<int>(descriptor)) == sound::PATH) {
 		return sound::control(request, argument);

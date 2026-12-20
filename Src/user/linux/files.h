@@ -3,7 +3,10 @@
 // that leads nowhere faults, as it would in the program itself: no EFAULT.
 #pragma once
 
+#include "framebuffer.h"
+
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -35,7 +38,7 @@ void close_for_exec();
 // The path of the file that descriptor leads to; empty if it isn't one
 // opened here (a standard stream as this program got it)
 std::string path_behind(int descriptor);
-bool is_framebuffer(int descriptor);	// /dev/fb0
+std::optional<framebuffer::Screen> framebuffer_of(int descriptor);	// /dev/fb0 or /dev/fb1
 bool is_memory(int descriptor);	// memfd_create's (libposix)
 
 std::int32_t open_at(std::uint32_t directory, const char *path, std::uint32_t flags, std::uint32_t mode);

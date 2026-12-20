@@ -274,4 +274,13 @@ void scroll(std::int32_t lines);
 void take_screen(std::uint32_t cursor);
 void console_write(std::string_view text);
 
+// channels::font_rows(character, into) -> how many rows the screen's font
+// has (16 usually; 0 if it has none: not read from the VGA at the boot),
+// and character's rows put into into, a byte each, the leftmost pixel in
+// bit 7 (into: at least FONT_MOST_ROWS bytes). The font is 8 pixels wide,
+// CP437, as the BIOS left it. For programs that draw letters themselves.
+constexpr std::uint32_t FONT_WIDTH = 8;
+constexpr std::uint32_t FONT_MOST_ROWS = 32;
+std::uint32_t font_rows(std::uint8_t character, std::span<char> into);
+
 } // namespace channels
