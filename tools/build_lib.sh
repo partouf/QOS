@@ -152,9 +152,29 @@ check_layering() {
 	fi
 }
 
+# objects_of NAME SOURCE...: "FILE OBJECT" per line for the .cpp files of
+# the SOURCEs, in the order a shell glob gives (C collation). A directory:
+# its files and its subdirectories' files, each object at the same path
+# under Output/obj/NAME/ as the file under the directory (memory/paging.cpp:
+# memory/paging.o, that directory made); a .cpp file: by its own name.
+objects_of() {
+	part=$1; shift
+	for source in "$@"; do
+		if [ -d "$source" ]; then
+			find "$source" -name '*.cpp' | LC_ALL=C sort | while read -r src; do
+				relative=${src#"$source"/}
+				case $relative in */*) mkdir -p "$OUT/obj/$part/${relative%/*}" ;; esac
+				echo "$src $OUT/obj/$part/${relative%.cpp}.o"
+			done
+		else
+			echo "$source $OUT/obj/$part/$(basename "${source%.cpp}").o"
+		fi
+	done
+}
+
 # link_program NAME ENTRY.asm|- SCRIPT.ld SOURCE...
-# Compiles every .cpp in the source dirs (or a SOURCE that is a .cpp file)
-# to Output/obj/NAME/, assembles
+# Compiles every .cpp in the source dirs and their subdirectories (or a
+# SOURCE that is a .cpp file) to Output/obj/NAME/ (objects_of), assembles
 # the entry code (none with -), links with the script and writes Output/NAME.elf,
 # .map (link map), .lst (disassembly), .gc (sections --gc-sections
 # removed because nothing uses them) and .prt (flat binary). Only the
@@ -209,17 +229,12 @@ link_program() {
 		$NASM -f "$NASM_OBJECT" $NASM_DEFINES $INC "$entry" -o "$OUT/obj/$name/entry.o"
 	fi
 	compiles="$OUT/obj/$name/compiles"	# SOURCE OBJECT per line, compiled side by side
-	: > "$compiles"
-	for source in "$@"; do
-		if [ -d "$source" ]; then sources="$source/*.cpp"; else sources="$source"; fi
-		for src in $sources; do
-			obj="$OUT/obj/$name/$(basename "${src%.cpp}").o"
-			echo "$src $obj" >> "$compiles"
-			# shellcheck disable=SC2086
-			record_compile "$src" "$obj" ${COMPILE_FLAGS:-$QOS_FLAGS} $COMPILE_EXTRA $CXXFLAGS
-			objs="$objs $obj"
-		done
-	done
+	objects_of "$name" "$@" > "$compiles"
+	while read -r src obj; do
+		# shellcheck disable=SC2086
+		record_compile "$src" "$obj" ${COMPILE_FLAGS:-$QOS_FLAGS} $COMPILE_EXTRA $CXXFLAGS
+		objs="$objs $obj"
+	done < "$compiles"
 	# shellcheck disable=SC2086
 	compile_side_by_side "$CXX" "$compiles" ${COMPILE_FLAGS:-$QOS_FLAGS} $COMPILE_EXTRA $CXXFLAGS
 	# shellcheck disable=SC2086
@@ -335,21 +350,15 @@ link_module() {
 	name=$1; shift
 	mkdir -p "$OUT/obj/$name"
 	objs=""
-	sources=""
-	for source in "$@"; do
-		if [ -d "$source" ]; then sources="$sources $source/*.cpp"; else sources="$sources $source"; fi
-	done
 	build_picolibc	# its headers
 	compiles="$OUT/obj/$name/compiles"	# SOURCE OBJECT per line, compiled side by side
-	: > "$compiles"
-	for src in $sources Src/cpp/common/memory.cpp Src/cpp/common/string.cpp Src/cpp/common/cxxabi.cpp \
-		Src/cpp/common/spinlock.cpp Src/cpp/module/*.cpp; do
-		obj="$OUT/obj/$name/$(basename "${src%.cpp}").o"
-		echo "$src $obj" >> "$compiles"
+	objects_of "$name" "$@" Src/cpp/common/memory.cpp Src/cpp/common/string.cpp Src/cpp/common/cxxabi.cpp \
+		Src/cpp/common/spinlock.cpp Src/cpp/module > "$compiles"
+	while read -r src obj; do
 		# shellcheck disable=SC2086
 		record_compile "$src" "$obj" $MODULE_FLAGS -fPIE $CXXFLAGS
 		objs="$objs $obj"
-	done
+	done < "$compiles"
 	# shellcheck disable=SC2086
 	compile_side_by_side "$CXX" "$compiles" $MODULE_FLAGS -fPIE $CXXFLAGS
 	# through the compiler driver, for the link-time optimisation (-flto in
@@ -577,10 +586,10 @@ build_program_libraries() {
 		&& [ -z "$(find Src/user/compat/ssp $OUT/toolchain/qos.specs -newer $OUT/libssp_nonshared.a -print -quit)" ]; then
 		return
 	fi
-	static_library posix Src/user/compat/posix/*.cpp third_party/musl/src/network/*.c
-	static_library qosrt Src/user/runtime/*.cpp Src/cpp/interfaces/netsockets.cpp Src/cpp/interfaces/fs.cpp
-	static_library pthread Src/user/compat/pthread/*.cpp
-	CXXFLAGS="$CXXFLAGS -fPIC" static_library ssp_nonshared Src/user/compat/ssp/*.cpp
+	static_library posix Src/user/compat/posix third_party/musl/src/network/*.c
+	static_library qosrt Src/user/runtime Src/cpp/interfaces/netsockets.cpp Src/cpp/interfaces/fs.cpp
+	static_library pthread Src/user/compat/pthread
+	CXXFLAGS="$CXXFLAGS -fPIC" static_library ssp_nonshared Src/user/compat/ssp
 	POSIX_LIBRARY_REBUILD=""
 }
 
@@ -609,33 +618,35 @@ static_library() {
 	cxx_compiles="$OUT/obj/$library/compiles.cxx"
 	start_compiles="$OUT/obj/$library/compiles.start"
 	: > "$c_compiles"; : > "$cxx_compiles"; : > "$start_compiles"
-	for src in "$@"; do
-		if [ "${src%.c}" != "$src" ]; then
-			obj="$OUT/obj/$library/$(basename "${src%.c}").o"
-			echo "$src $obj" >> "$c_compiles"
+	for source in "$@"; do
+		if [ "${source%.c}" != "$source" ]; then
+			obj="$OUT/obj/$library/$(basename "${source%.c}").o"
+			echo "$source $obj" >> "$c_compiles"
 			# shellcheck disable=SC2086
-			record_compile_with "$QOS_PROGRAM_CC" "$src" "$obj" -Os $MUSL_FLAGS
+			record_compile_with "$QOS_PROGRAM_CC" "$source" "$obj" -Os $MUSL_FLAGS
 			library_objs="$library_objs $obj"
 			continue
 		fi
-		obj="$OUT/obj/$library/$(basename "${src%.cpp}").o"
-		# The start file (crt0) is no LTO object, as a C start file isn't: it
-		# calls main as C does, with argc and argv, whether the program takes
-		# them or not, which C++ code may not (and LTO would compare the two
-		# forms of main)
-		start_file=""
-		# (and the stack protector's failure, called from code made after LTO)
-		case "$(basename "$src")" in
-		crt0.cpp | stack_protector.cpp) start_file="-fno-lto" ;;
-		esac
-		if [ -n "$start_file" ]; then
-			echo "$src $obj" >> "$start_compiles"
-		else
-			echo "$src $obj" >> "$cxx_compiles"
-		fi
-		# shellcheck disable=SC2086
-		record_compile_with "$QOS_PROGRAM_CXX" "$src" "$obj" -Os $QOS_WARNINGS $start_file $CXXFLAGS
-		library_objs="$library_objs $obj"
+		objects_of "$library" "$source" > "$OUT/obj/$library/objects"
+		while read -r src obj; do
+			# The start file (crt0) is no LTO object, as a C start file isn't: it
+			# calls main as C does, with argc and argv, whether the program takes
+			# them or not, which C++ code may not (and LTO would compare the two
+			# forms of main)
+			start_file=""
+			# (and the stack protector's failure, called from code made after LTO)
+			case "$(basename "$src")" in
+			crt0.cpp | stack_protector.cpp) start_file="-fno-lto" ;;
+			esac
+			if [ -n "$start_file" ]; then
+				echo "$src $obj" >> "$start_compiles"
+			else
+				echo "$src $obj" >> "$cxx_compiles"
+			fi
+			# shellcheck disable=SC2086
+			record_compile_with "$QOS_PROGRAM_CXX" "$src" "$obj" -Os $QOS_WARNINGS $start_file $CXXFLAGS
+			library_objs="$library_objs $obj"
+		done < "$OUT/obj/$library/objects"
 	done
 	# shellcheck disable=SC2086
 	compile_side_by_side "$QOS_PROGRAM_CC" "$c_compiles" -Os $MUSL_FLAGS
