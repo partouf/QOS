@@ -147,8 +147,11 @@ Limits, as built:
 
 ### One descriptor table, several kinds
 
-`descriptors.cpp` owns the table (3 standard streams plus `FOPEN_MAX`, 35 in
-all, `qos::limits` `open_files`): it hands out the lowest free number, keeps
+`descriptors.cpp` owns the table, as long as `RLIMIT_NOFILE` allows (1024 by
+default, up to 1048576 with `setrlimit`; 35 fixed until 2026-12-20): it and
+every kind's table by open file are `PerFile` tables (`per_file.h`), made in
+blocks of 128 as numbers are used, records that never move, read without a
+lock (Node with its epoll, eventfds, pipes and sockets ran out of 35). It hands out the lowest free number, keeps
 `O_NONBLOCK` for every descriptor, and dispatches `read`, `write`, `close`,
 `lseek`, `isatty`, `fstat`, `fcntl` (and `poll`'s question) to the
 descriptor's kind, a table of function pointers (`descriptors::Operations`).
@@ -328,12 +331,15 @@ A program that looks names up therefore uses sockets and `getentropy`:
 QOS's C library brings their modules' import libraries (`netsockets`,
 `randomness`) `--as-needed` (`tools/make_toolchain.sh`).
 
-`localhost` needs **127.0.0.1 to work**: `netstack` has no loopback
-interface yet. Either a loopback interface (a `NetworkDevice` that hands
-its frames back, registered in `netdev` as `loopback 0` and configured
-`127.0.0.1/8` in `etc/network.conf`), or `localhost` resolving to the first
-interface's address until then. The loopback device is the clean answer and
-small.
+`localhost` is 127.0.0.1, `netstack`'s loopback device (since 2026-12-20,
+`Src/modules/netstack/link/loopback.h`): a `NetworkDevice` whose frames come
+back, registered in `netdev` as `loopback 0` and configured `127.0.0.1/8` in
+`etc/network.conf`; routing, ARP and TCP work over it without a case of
+their own. A connection to the machine's own network address doesn't go
+through it yet. `connect` waits for the handshake also with `O_NONBLOCK`
+(there is no asynchronous connect in `netstack`/`netsockets` yet): a
+program that connects to its own listener with a full backlog waits until
+the connect timeout.
 
 ## What it needs from the modules
 

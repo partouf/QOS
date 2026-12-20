@@ -1,5 +1,6 @@
-// The memory layer (memory_layer.h): every program's files in one list,
-// told apart by program, under one lock of the layer's own. The list is
+// The memory layer (memory_layer.h): every program's files and
+// directories in one list, told apart by program, under one lock of the
+// layer's own; an entry's name is its path in the layer ("a/b/c"). The list is
 // made at the first create (a program that mounts
 // nothing costs nothing). A write that would pass the
 // program's or the total limit writes what fits, as a full disk does.
@@ -7,6 +8,7 @@
 
 #include "qos/memory.h"
 #include "qos/spinlock.h"
+#include "qos/modules/uptime.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -19,14 +21,60 @@ namespace fs::layers::memory::detail {
 
 struct File {
 	std::uint32_t program;
-	std::string name;
+	std::string name;	// its path in the layer
 	std::vector<char> data;
+	bool is_directory = false;
+	std::uint32_t modified = 0;	// seconds since 1970 (UTC): made, last written or truncated
 };
 
-// A file's name: one part, 1 to MEMORY_NAME_LIMIT bytes
-bool is_file_name(const std::string_view name)
+// A path in the layer: parts of 1 to MEMORY_NAME_LIMIT bytes each, by /
+bool is_path(const std::string_view path)
 {
-	return !name.empty() && name.size() <= MEMORY_NAME_LIMIT && name.find('/') == std::string_view::npos;
+	if (path.empty()) {
+		return false;
+	}
+	for (std::string_view rest = path; !rest.empty();) {
+		const auto slash = rest.find('/');
+		const auto part = rest.substr(0, slash);
+		if (part.empty() || part.size() > MEMORY_NAME_LIMIT) {
+			return false;
+		}
+		rest = slash == std::string_view::npos ? std::string_view{} : rest.substr(slash + 1);
+		if (slash != std::string_view::npos && rest.empty()) {
+			return false;	// a / at the end
+		}
+	}
+	return true;
+}
+
+// The directory path is in ("" for the layer's own), and its last part
+std::string_view parent_of(const std::string_view path)
+{
+	const auto slash = path.rfind('/');
+	return slash == std::string_view::npos ? std::string_view{} : path.substr(0, slash);
+}
+std::string_view last_part(const std::string_view path)
+{
+	return path.substr(path.rfind('/') + 1);	// (npos + 1: 0)
+}
+
+// Whether path lies in directory, at any depth
+bool is_below(const std::string_view path, const std::string_view directory)
+{
+	return path.size() > directory.size() && path.starts_with(directory) && path[directory.size()] == '/';
+}
+
+Type type_of(const File &file)
+{
+	return file.is_directory ? Type::DIRECTORY : Type::REGULAR;
+}
+
+Listed listed(const File &file)
+{
+	auto entry = entry_named(last_part(file.name), type_of(file),
+		file.is_directory ? NO_SIZE : static_cast<std::uint32_t>(file.data.size()));
+	entry.modified = file.modified;
+	return entry;
 }
 
 class MemoryLayer final : public Layer {
@@ -44,7 +92,7 @@ public:
 		if (file == nullptr) {
 			return false;
 		}
-		entry = entry_named(file->name, Type::REGULAR, static_cast<std::uint32_t>(file->data.size()));
+		entry = listed(*file);
 		return true;
 	}
 
@@ -53,7 +101,7 @@ public:
 	{
 		const qos::SpinLock::Hold hold{lock_};
 		const auto *file = find(program, path);
-		if (file == nullptr) {
+		if (file == nullptr || file->is_directory) {
 			return NO_SIZE;
 		}
 		if (offset >= file->data.size()) {
@@ -67,9 +115,10 @@ public:
 	std::uint32_t write(const std::uint32_t program, const std::string_view path, const std::uint32_t offset,
 		const std::span<const char> data) override
 	{
+		const auto now = uptime::utc_seconds();
 		const qos::SpinLock::Hold hold{lock_};
 		auto *file = find(program, path);
-		if (file == nullptr || offset > file->data.size()) {
+		if (file == nullptr || file->is_directory || offset > file->data.size()) {
 			return NO_SIZE;
 		}
 		const std::size_t end = std::size_t{offset} + data.size();
@@ -81,84 +130,93 @@ public:
 			file->data.resize(offset + count);
 		}
 		memcpy(file->data.data() + offset, data.data(), count);
+		file->modified = now;
 		return static_cast<std::uint32_t>(count);
 	}
 
-	// files only, no directories inside (Docs/FsLayers.md)
-	bool make_directory(std::uint32_t, std::string_view) override { return false; }
+	bool make_directory(const std::uint32_t program, const std::string_view path) override
+	{
+		return add(program, path, true);
+	}
 
 	bool create(const std::uint32_t program, const std::string_view path) override
 	{
-		if (!is_file_name(path)) {
-			return false;
-		}
-		const qos::SpinLock::Hold hold{lock_};
-		if (files_ == nullptr) {
-			files_ = new std::vector<File>;
-		}
-		if (find(program, path) != nullptr) {
-			return false;
-		}
-		files_->push_back(File{program, std::string{path}, {}});
-		return true;
+		return add(program, path, false);
 	}
 
 	bool truncate(const std::uint32_t program, const std::string_view path, const std::uint32_t size) override
 	{
+		const auto now = uptime::utc_seconds();
 		const qos::SpinLock::Hold hold{lock_};
 		auto *file = find(program, path);
-		if (file == nullptr || size > file->data.size()) {
+		if (file == nullptr || file->is_directory || size > file->data.size()) {
 			return false;
 		}
 		total_ -= static_cast<std::uint32_t>(file->data.size() - size);
 		file->data.resize(size);
+		file->modified = now;
 		return true;
 	}
 
+	// a directory only when nothing is in it (rmdir)
 	bool remove(const std::uint32_t program, const std::string_view path) override
 	{
 		const qos::SpinLock::Hold hold{lock_};
 		auto *file = find(program, path);
-		if (file == nullptr) {
+		if (file == nullptr || (file->is_directory && has_inside(program, path))) {
 			return false;
 		}
 		erase(*file);
 		return true;
 	}
 
+	// A file over a file, a directory (with what is in it) over an empty
+	// one or none; never into itself
 	bool rename(const std::uint32_t program, const std::string_view from, const std::string_view to) override
 	{
-		if (!is_file_name(to)) {
+		if (!is_path(to)) {
 			return false;
 		}
 		const qos::SpinLock::Hold hold{lock_};
-		if (find(program, from) == nullptr) {
+		const auto *moved = find(program, from);
+		if (moved == nullptr || !is_directory(program, parent_of(to)) || is_below(to, from)) {
 			return false;
 		}
 		if (from == to) {
 			return true;
 		}
-		if (auto *replaced = find(program, to); replaced != nullptr) {
-			erase(*replaced);	// moves the files after it in the list
+		const bool moves_directory = moved->is_directory;
+		if (const auto *replaced = find(program, to); replaced != nullptr) {
+			if (replaced->is_directory != moves_directory || (moves_directory && has_inside(program, to))) {
+				return false;
+			}
+			erase(*find(program, to));	// moves the entries after it in the list
 		}
-		find(program, from)->name = to;
+		const std::string old_name{from};
+		for (auto &file : *files_) {
+			if (file.program != program) {
+				continue;
+			}
+			if (file.name == old_name) {
+				file.name = to;
+			} else if (moves_directory && is_below(file.name, old_name)) {
+				file.name = std::string{to} + file.name.substr(old_name.size());
+			}
+		}
 		return true;
 	}
 
 	bool entry(const std::uint32_t program, const std::string_view directory, const std::uint32_t index,
 		Listed &entry) override
 	{
-		if (!directory.empty()) {
-			return false;
-		}
 		const qos::SpinLock::Hold hold{lock_};
-		if (files_ == nullptr) {
+		if (files_ == nullptr || !is_directory(program, directory)) {
 			return false;
 		}
 		std::uint32_t seen = 0;
 		for (const auto &file : *files_) {
-			if (file.program == program && seen++ == index) {
-				entry = entry_named(file.name, Type::REGULAR, static_cast<std::uint32_t>(file.data.size()));
+			if (file.program == program && parent_of(file.name) == directory && seen++ == index) {
+				entry = listed(file);
 				return true;
 			}
 		}
@@ -167,7 +225,7 @@ public:
 
 	std::uint32_t target(std::uint32_t, std::string_view, std::span<char>) override
 	{
-		return NO_SIZE;	// files only
+		return NO_SIZE;	// no links
 	}
 
 	bool attach(std::uint32_t) override
@@ -203,6 +261,42 @@ public:
 	}
 
 private:
+	// A new file or directory at path, in a directory there is
+	bool add(const std::uint32_t program, const std::string_view path, const bool is_directory_wanted)
+	{
+		if (!is_path(path)) {
+			return false;
+		}
+		const auto now = uptime::utc_seconds();
+		const qos::SpinLock::Hold hold{lock_};
+		if (files_ == nullptr) {
+			files_ = new std::vector<File>;
+		}
+		if (find(program, path) != nullptr || !is_directory(program, parent_of(path))) {
+			return false;
+		}
+		files_->push_back(File{program, std::string{path}, {}, is_directory_wanted, now});
+		return true;
+	}
+
+	// The lock is held: whether path is a directory ("": the layer's own)
+	bool is_directory(const std::uint32_t program, const std::string_view path)
+	{
+		if (path.empty()) {
+			return true;
+		}
+		const auto *file = find(program, path);
+		return file != nullptr && file->is_directory;
+	}
+
+	// The lock is held: whether anything lies in the directory at path
+	bool has_inside(const std::uint32_t program, const std::string_view path) const
+	{
+		return files_ != nullptr && std::ranges::any_of(*files_, [program, path](const File &file) {
+			return file.program == program && parent_of(file.name) == path;
+		});
+	}
+
 	// The lock is held
 	File *find(const std::uint32_t program, const std::string_view name)
 	{

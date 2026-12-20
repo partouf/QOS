@@ -15,6 +15,7 @@
 #include "sockets.h"
 #include "waiting.h"
 #include "threads.h"
+#include "tracing.h"
 #include "translation.h"
 
 #include "qos/runtime/print.h"
@@ -367,6 +368,10 @@ bool rests(const std::uint32_t number)
 	case calls::TIMER_DELETE: return linux_layer::threads::delete_timer(static_cast<std::int32_t>(a));
 	case calls::SETPGID: return 0;	// no process groups: each program is its own
 	case calls::GETPGRP: return getpid();
+	// sessions as process groups: each program its own, led by itself
+	case calls::SETSID: return getpid();
+	case calls::GETPGID:
+	case calls::GETSID: return a == 0 ? getpid() : static_cast<std::int32_t>(a);
 	case calls::GETPPID: return getppid();
 #if defined(__x86_64__)
 	case calls::GETGROUPS:	// in none besides its own
@@ -381,12 +386,18 @@ bool rests(const std::uint32_t number)
 	case calls::GETEUID32:
 	case calls::GETEGID32: return 0;	// QOS has no users: root
 	case calls::CLOCK_GETTIME64: return process::clock_time(a, *to<process::Time64>(b));
+	case calls::CLOCK_GETRES_TIME64: return process::clock_resolution(a, to<process::Time64>(b));
 	case calls::CLOCK_NANOSLEEP64: return process::sleep(a, b, *to<const process::Time64>(c));
 	case calls::PSELECT6_TIME64:
 		return linux_layer::waiting::select(static_cast<std::int32_t>(a), to<calls::Descriptors>(b), to<calls::Descriptors>(c),
 			to<calls::Descriptors>(d), to<const process::Time64>(e));
 #endif
 	case calls::CLOCK_GETTIME: return process::clock_time(a, *to<process::Time>(b));
+	case calls::CLOCK_GETRES: return process::clock_resolution(a, to<process::Time>(b));
+	case calls::CAPGET: return process::capabilities(to<const std::uint32_t>(a), to<std::uint32_t>(b));
+	// not there, and known to be asked for: Linux's answer without one, without a message each time
+	case calls::IO_URING_SETUP: return -ENOSYS;	// libuv: then epoll
+	case calls::INOTIFY_INIT1: return -ENOSYS;	// no file watching (Node's fs.watch)
 	case calls::NANOSLEEP: {
 		const linux_layer::threads::Unlocked unlocked;
 		return process::sleep(0, 0, *to<const process::Time>(a));
@@ -411,6 +422,14 @@ bool rests(const std::uint32_t number)
 #endif
 	case calls::SYSINFO: return process::system_info(*to<process::SystemInfo>(a));
 	case calls::SCHED_GETAFFINITY: return process::affinity(b, to<void>(c));
+	case calls::SCHED_YIELD: return process::give_way();
+	case calls::SCHED_GETSCHEDULER: return process::scheduling_policy(static_cast<std::int32_t>(a));
+	case calls::SCHED_GETPARAM: return process::scheduling_priority(static_cast<std::int32_t>(a), to<std::int32_t>(b));
+	case calls::SCHED_SETSCHEDULER:
+		return process::set_scheduling(static_cast<std::int32_t>(a), static_cast<std::int32_t>(b), to<const std::int32_t>(c));
+	case calls::SCHED_SETPARAM: return process::set_scheduling(static_cast<std::int32_t>(a), -1, to<const std::int32_t>(b));
+	case calls::SCHED_GET_PRIORITY_MAX: return process::priority_limit(static_cast<std::int32_t>(a), true);
+	case calls::SCHED_GET_PRIORITY_MIN: return process::priority_limit(static_cast<std::int32_t>(a), false);
 	case calls::SOCKET: return sockets::open(a, b, c);
 	case calls::SOCKETPAIR: return sockets::pair(a, b, c, to<std::int32_t>(d));
 	case calls::BIND: return sockets::bind(a, to<const void>(b), c);
@@ -459,10 +478,14 @@ bool rests(const std::uint32_t number)
 extern "C" [[gnu::used]] std::intptr_t linux_system_call(const linux_layer::system_calls::Registers &registers)
 {
 	linux_layer::memory::enter_own();
+	const auto started = linux_layer::threads::before_call();	// a turn for the others on a shared core
 	linux_layer::threads::lock();
+	linux_layer::tracing::before(registers);
 	const auto result = linux_layer::system_calls::detail::carry_out(registers);
+	linux_layer::tracing::after(registers, result);
 	linux_layer::threads::deliver_pending();
 	linux_layer::threads::unlock();
+	linux_layer::threads::after_call(started);
 	linux_layer::memory::leave_to_program();
 	return result;
 }

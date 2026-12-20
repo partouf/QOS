@@ -76,6 +76,17 @@ bool is_started_from(const std::uint32_t number, const std::uint32_t ancestor)
 	return false;
 }
 
+bool may_end(const std::uint32_t caller, const std::uint32_t number)
+{
+	if (is_started_from(number, caller)) {
+		return true;
+	}
+	const auto *ender = running_entry(caller);
+	const auto *ended = running_entry(number);
+	return ender != nullptr && ended != nullptr && ender->program.group <= ::programs::GROUP_DAEMONS
+		&& ended->program.group >= ender->program.group;
+}
+
 void add_to_command(ProgramEntry &entry, const std::string_view text)
 {
 	for (const char c : text) {

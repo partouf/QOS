@@ -21,6 +21,15 @@ using Time = Time32;
 std::int32_t clock_time(std::uint32_t clock, Time32 &into);	// clock_gettime
 std::int32_t clock_time(std::uint32_t clock, Time64 &into);	// clock_gettime64
 
+// clock_getres: every clock counts nanoseconds (QOS's from the TSC); into
+// may be nullptr (only whether the clock exists)
+std::int32_t clock_resolution(std::uint32_t clock, Time32 *into);
+std::int32_t clock_resolution(std::uint32_t clock, Time64 *into);	// clock_getres_time64
+
+// capget: no capabilities (a QOS program has none of Linux's), for the
+// version header names (its 32-bit words: 3 for version 1, 6 for 2 and 3)
+std::int32_t capabilities(const std::uint32_t *header, std::uint32_t *data);
+
 // clock_nanosleep (and nanosleep): for wanted, or with ABSOLUTE until then;
 // always to the end, as no signal comes
 std::int32_t sleep(std::uint32_t clock, std::uint32_t flags, const Time32 &wanted);
@@ -87,6 +96,20 @@ struct SystemInfo {
 	char rest[20 - 2 * sizeof(std::uintptr_t) - sizeof(std::uint32_t)];
 };
 std::int32_t system_info(SystemInfo &into);	// sysinfo
+
+// sched_yield: the core to the next program on it, where it is shared
+// (QOS's YIELD 0), else back at once; without the lock meanwhile
+std::int32_t give_way();
+
+// Scheduling, as QOS has it: every thread runs as SCHED_OTHER (0) with
+// priority 0, which may be set again; another policy (real time: FIFO, RR,
+// DEADLINE) EPERM, as for a program without the right. id: 0 the caller,
+// the program's number, or one of its threads' ids; ESRCH for another.
+std::int32_t scheduling_policy(std::int32_t id);	// sched_getscheduler
+std::int32_t scheduling_priority(std::int32_t id, std::int32_t *priority);	// sched_getparam: struct sched_param
+// sched_setscheduler (policy), sched_setparam (policy -1: the one it has)
+std::int32_t set_scheduling(std::int32_t id, std::int32_t policy, const std::int32_t *priority);
+std::int32_t priority_limit(std::int32_t policy, bool is_most);	// sched_get_priority_max, _min
 
 // sched_getaffinity: one processor (a program runs on one core), the
 // first; its mask a word long

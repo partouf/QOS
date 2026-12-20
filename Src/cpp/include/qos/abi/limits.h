@@ -37,7 +37,7 @@ struct Limits {
 	// maximum)
 	Limit stack{1024 * 1024, 8 * 1024 * 1024};
 	Limit core{0, 0};	// RLIMIT_CORE: no core dumps
-	Limit open_files{35, 35};	// RLIMIT_NOFILE: libposix's table (3 + FOPEN_MAX)
+	Limit open_files{1024, 1048576};	// RLIMIT_NOFILE: as Linux's defaults (libposix's tables grow to it: per_file.h)
 	// RLIMIT_AS: the user range (qos::paging::USER_START to USER_END)
 #if defined(__x86_64__)
 	Limit address_space{0xDFFF0000, 0xDFFF0000};
@@ -47,7 +47,7 @@ struct Limits {
 	// RLIMIT_NPROC: running programs of one family (those that descend from
 	// the same first one, itself included) with which one of them may still
 	// make a copy of itself
-	Limit programs{8, 16};
+	Limit programs{64, 256};
 	// RLIMIT_NTHR (NetBSD's name; Linux counts threads in RLIMIT_NPROC):
 	// threads a program runs at once, its first included
 	Limit threads{UNLIMITED, UNLIMITED};

@@ -86,7 +86,7 @@ void fill_areas(const program::Program &program, Area (&areas)[AREA_COUNT])
 		{program::STACK_TOP, paging::USER_END, "trampolines"sv},
 		{paging::KERNEL_AREA_START, paging::MODULE_AREA_START, "kernel stacks"sv},
 		{paging::MODULE_AREA_START, paging::MODULE_AREA_END, "modules"sv},
-		{paging::MODULE_AREA_END, paging::KERNEL_HEAP_START, "APIC registers, scratch page"sv},
+		{paging::MODULE_AREA_END, paging::SCRATCH_PAGE + paging::PAGE_SIZE, "APIC registers, scratch page"sv},
 		{paging::KERNEL_HEAP_START, paging::KERNEL_HEAP_END, "kernel heap"sv},
 		{paging::RAM_DISK_START, paging::RAM_DISK_END, "RAM disk"sv},
 		{paging::DEVICE_AREA_START, paging::DEVICE_AREA_END, "device memory"sv},

@@ -201,7 +201,6 @@ QOS_CALL void make_user_read_only(std::uintptr_t start, std::uint64_t end);
 // Why a program has no copy
 enum class NotCopied : std::uint8_t {
 	COPIED,
-	HAS_THREADS,	// their stacks and places in the program would be there, but not they
 	NO_MEMORY,	// not enough free frames, or as much memory again is over its limits DATA or ADDRESS_SPACE
 };
 

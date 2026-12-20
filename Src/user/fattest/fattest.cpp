@@ -26,8 +26,9 @@
 //                           directory: "data", the data partition; without
 //                           it the root): on FAT any depth, a long name, a
 //                           directory growing past its first cluster; on
-//                           the QOS format only in the root. Directories
-//                           can't be removed yet: on a scratch image
+//                           the QOS format only in the root; on FAT an
+//                           empty one removed (rmdir), on the QOS format
+//                           not: on a scratch image
 //
 // Boot with a FAT disk: FAT=Output/qos_fat16.img ./run.sh (or
 // qos_fat32.img; then fs serves every file from it), and run it from
@@ -332,7 +333,7 @@ void test_create_remove()
 	check("remove it again", !fs::remove("UPPER.TXT"sv));
 	check("remove a long name", fs::remove("A long file name.txt"sv) && !fs::exists("ALONGF~1.TXT"sv)
 		&& !fs::exists("A long file name.txt"sv));
-	check("remove a directory refused", !fs::remove("docs"sv) && fs::exists("docs/readme.txt"sv));
+	check("remove a directory with a file in it refused", !fs::remove("docs"sv) && fs::exists("docs/readme.txt"sv));
 	check("remove what isn't there", !fs::remove("nope.txt"sv));
 	check("create in a deleted slot", fs::create("upper.txt"sv) && write_text("upper.txt"sv, 0, "again\n"sv) == 6
 		&& reads_as("UPPER.TXT"sv, "again\n"sv));
@@ -485,12 +486,16 @@ void test_fat_directories(const std::string_view base)
 			&& entry.type == fs::Type::DIRECTORY);
 	}
 	check("the parent lists the long name", is_listed);
+	check("removed with a file in it: refused", !fs::remove(long_name) && fs::exists(long_name + "/x.txt"));
+	check("removed once empty (rmdir)", fs::remove(long_name + "/x.txt") && fs::remove(long_name) && !fs::exists(long_name));
 }
 
 // The QOS format: directories hang off the root only
 void test_qos_directories()
 {
 	check("not under a directory", !fs::make_directory("mkdir.tst/sub"sv));
+	check("a directory not removed, also empty", fs::make_directory("rmdir.tst"sv) && !fs::remove("rmdir.tst"sv)
+		&& fs::exists("rmdir.tst"sv));
 	check("a name of 15 characters: refused", !fs::make_directory("fifteen.charact"sv));
 	check("14 characters", fs::make_directory("fourteen.chars"sv) && is_empty_directory("fourteen.chars"sv));
 	bool is_listed = false;

@@ -2,8 +2,8 @@
 // Docs/Ui.md), redrawn every SECONDS (default 2) for good. FTXUI lays out
 // the page (a title bar, a gauge per core, a table of programs with
 // borders) into its own grid of cells; the grid goes to the terminal as
-// text, FTXUI's box and block characters (Unicode) as their CP437
-// equivalents, which VGA text mode shows. Redrawn in place as FTXUI does:
+// text, in UTF-8 (channels shows the box and block characters with its
+// font's: Src/modules/channels/unicode.h). Redrawn in place as FTXUI does:
 // the terminal cleared once ('\f'), then each page over the last one,
 // after Screen::ResetPosition (back to the first row: "\r", cursor up;
 // channels' terminals follow it, Src/modules/channels/grid.h).
@@ -235,52 +235,14 @@ ftxui::Element page(const Page size, const Sample &previous, Sample &now)
 	});
 }
 
-// ---- Cells to text, until QOS takes cells ----
+// ---- Cells to text ----
 
-// FTXUI's characters as CP437 bytes: ASCII as it is, the box and block
-// characters it draws with as their CP437 equivalents (rounded corners as
-// plain ones), anything else as '?'
-char cp437_of(const std::string_view character)
+// A cell's character as UTF-8, as FTXUI has it (the terminal takes UTF-8:
+// channels shows the box and block characters with the font's own); an
+// empty one, the second half of a wide character, as a space
+std::string_view text_of(const std::string &character)
 {
-	if (character.empty()) {
-		return ' ';
-	}
-	if (character.size() == 1) {
-		return static_cast<unsigned char>(character[0]) < 0x80 ? character[0] : '?';
-	}
-	if (character.size() != 3) {
-		return '?';
-	}
-	const std::uint32_t point = (static_cast<std::uint32_t>(character[0] & 0x0F) << 12)
-		| (static_cast<std::uint32_t>(character[1] & 0x3F) << 6) | static_cast<std::uint32_t>(character[2] & 0x3F);
-	switch (point) {
-	case 0x2500: case 0x2501: case 0x254C: case 0x2504: return '\xC4';	// ─ ━ ╌ ┄
-	case 0x2502: case 0x2503: case 0x254E: case 0x2506: return '\xB3';	// │ ┃ ╎ ┆
-	case 0x250C: case 0x256D: case 0x250F: return '\xDA';	// ┌ ╭ ┏
-	case 0x2510: case 0x256E: case 0x2513: return '\xBF';	// ┐ ╮ ┓
-	case 0x2514: case 0x2570: case 0x2517: return '\xC0';	// └ ╰ ┗
-	case 0x2518: case 0x256F: case 0x251B: return '\xD9';	// ┘ ╯ ┛
-	case 0x251C: case 0x2523: return '\xC3';	// ├
-	case 0x2524: case 0x252B: return '\xB4';	// ┤
-	case 0x252C: case 0x2533: return '\xC2';	// ┬
-	case 0x2534: case 0x253B: return '\xC1';	// ┴
-	case 0x253C: case 0x254B: return '\xC5';	// ┼
-	case 0x2550: return '\xCD';	// ═
-	case 0x2551: return '\xBA';	// ║
-	case 0x2554: return '\xC9';	// ╔
-	case 0x2557: return '\xBB';	// ╗
-	case 0x255A: return '\xC8';	// ╚
-	case 0x255D: return '\xBC';	// ╝
-	case 0x2588: case 0x2589: case 0x258A: case 0x258B: return '\xDB';	// █ and most of one
-	case 0x258C: case 0x258D: return '\xDD';	// ▌ about half
-	case 0x258E: case 0x258F: return ' ';	// a sliver: nothing
-	case 0x2580: return '\xDF';	// ▀
-	case 0x2584: return '\xDC';	// ▄
-	case 0x2591: return '\xB0';	// ░
-	case 0x2592: return '\xB1';	// ▒
-	case 0x2593: return '\xB2';	// ▓
-	default: return '?';
-	}
+	return character.empty() ? std::string_view{" "} : std::string_view{character};
 }
 
 // The page as text, every cell of every row (a shorter row would leave
@@ -295,7 +257,7 @@ std::string as_text(const ftxui::Screen &screen)
 			text += "\r\n";
 		}
 		for (int x = 0; x < screen.dimx(); ++x) {
-			text += cp437_of(screen.CellAt(x, y).character);
+			text += text_of(screen.CellAt(x, y).character);
 		}
 	}
 	return text;

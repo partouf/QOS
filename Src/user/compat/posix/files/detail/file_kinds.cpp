@@ -176,10 +176,11 @@ off_t file_seek(const descriptors::OpenFile number, const off_t offset, const in
 int file_status(const descriptors::OpenFile number, struct stat *status)
 {
 	fs::Entry entry;
-	if (!fs::status(file_of(number).path_view(), entry)) {
+	const auto path = file_of(number).path_view();
+	if (!fs::status(path, entry)) {
 		return descriptors::failed(ENOENT);
 	}
-	return fill_status(entry, status);
+	return fill_status(entry, path, status);
 }
 
 int file_access_mode(const descriptors::OpenFile number)

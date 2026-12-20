@@ -49,7 +49,7 @@ static_assert(sizeof(Request) == (sizeof(void *) == 8 ? 96 : 56));	// 64-bit: 8-
 enum class EndResult : std::uint32_t {
 	ENDING,		// it and the programs started from it end at their next call into the kernel
 	NO_PROGRAM,	// none runs with that number
-	NOT_ALLOWED,	// the caller didn't start it, nor any program it was started from
+	NOT_ALLOWED,	// the caller didn't start it, nor any program it was started from, and isn't a daemon (groups 0 to 2) of its group or a more privileged one
 };
 
 // COPY_PROGRAM's answer if there is no copy: this plus the Result

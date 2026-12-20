@@ -157,8 +157,8 @@ int spawn(pid_t *pid, const std::string_view path, const posix_spawn_file_action
 			}
 		}
 	}
-	for (int fd = descriptors::STANDARD_COUNT; fd < descriptors::DESCRIPTOR_COUNT; ++fd) {
-		if (table.is_made[static_cast<std::size_t>(fd)]) {
+	for (std::size_t fd = descriptors::STANDARD_COUNT; fd < table.is_made.size(); ++fd) {
+		if (table.is_made[fd]) {
 			return ENOTSUP;
 		}
 	}

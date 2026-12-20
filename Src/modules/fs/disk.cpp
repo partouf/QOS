@@ -324,7 +324,13 @@ bool truncate(const std::string_view path, const std::uint32_t size)
 
 bool remove(const std::string_view path)
 {
-	const bool done = detail::fat_volume != nullptr ? detail::fat_volume->remove(path) : detail::qos_fs->remove(path);
+	// FAT removes an empty directory as well (rmdir); QOS's own volume only
+	// files (its QosFs::remove would take a directory's entry out with what
+	// is in it)
+	Listed found;
+	const bool is_directory_on_qos = detail::fat_volume == nullptr && status(path, found) && found.type == Type::DIRECTORY;
+	const bool done = detail::fat_volume != nullptr ? detail::fat_volume->remove(path)
+		: !is_directory_on_qos && detail::qos_fs->remove(path);
 	call_log::call("remove", path, {}, done ? "done" : "failed");
 	return done;
 }

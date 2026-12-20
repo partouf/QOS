@@ -18,7 +18,7 @@
 
 namespace netstack::tcp_table::detail {
 
-constexpr std::uint32_t INDEX_BITS = 8;	// max_connections fits
+constexpr std::uint32_t INDEX_BITS = 16;	// TcpTable::MAX_SLOTS
 constexpr std::uint32_t INDEX_MASK = (1u << INDEX_BITS) - 1;
 constexpr std::uint32_t GENERATIONS = 1u << (32 - INDEX_BITS);	// the top value would make NONE
 constexpr std::uint32_t MIN_BUFFER = 512;
@@ -117,13 +117,26 @@ void TcpTable::start(const tcp::TcpSettings &settings, const std::uint64_t secre
 {
 	settings_ = settings;
 	secret_ = secret;
-	slot_count_ = settings.max_connections;
-	slots_ = new Slot[slot_count_];
+}
+
+bool TcpTable::grow_held()
+{
+	const auto made = slot_count_.load(std::memory_order_relaxed);
+	if (made >= settings_.max_connections || made >= MAX_SLOTS) {
+		return false;
+	}
+	auto *block = new (std::nothrow) Slot[SLOT_BLOCK];
+	if (block == nullptr) {
+		return false;
+	}
+	blocks_[made / SLOT_BLOCK] = block;
+	slot_count_.store(made + SLOT_BLOCK, std::memory_order_release);
+	return true;
 }
 
 Connection TcpTable::handle_of(const std::uint32_t index) const
 {
-	return static_cast<Connection>(netstack::tcp_table::detail::number_of(index, slots_[index].generation));
+	return static_cast<Connection>(netstack::tcp_table::detail::number_of(index, slot_at(index).generation));
 }
 
 std::uint32_t TcpTable::buffer_size(const std::uint32_t requested, const std::uint32_t standard) const
@@ -148,8 +161,8 @@ tcp::SequenceNumber TcpTable::initial_sequence(const tcp::Endpoint &local, const
 
 std::optional<std::uint32_t> TcpTable::find_slot_held(const tcp::Endpoint &local, const tcp::Endpoint &remote) const
 {
-	for (std::uint32_t i = 0; i < slot_count_; ++i) {
-		const auto &slot = slots_[i];
+	for (std::uint32_t i = 0; i < slots_made(); ++i) {
+		const auto &slot = slot_at(i);
 		if (slot.use == Use::LIVE && slot.local == local && slot.remote == remote) {
 			return i;
 		}
@@ -182,8 +195,8 @@ bool TcpTable::is_port_taken_held(const std::optional<ipv4::Address> address, co
 			return true;
 		}
 	}
-	for (std::uint32_t i = 0; i < slot_count_; ++i) {
-		const auto &slot = slots_[i];
+	for (std::uint32_t i = 0; i < slots_made(); ++i) {
+		const auto &slot = slot_at(i);
 		if (slot.use != Use::FREE && slot.local.port == port && (!address || slot.local.address == *address)) {
 			return true;
 		}
@@ -195,17 +208,20 @@ std::optional<std::uint32_t> TcpTable::take_slot_held(const tcp::Endpoint &local
 {
 	namespace detail = netstack::tcp_table::detail;
 	std::optional<std::uint32_t> chosen;
-	for (std::uint32_t i = 0; i < slot_count_ && !chosen; ++i) {
-		if (slots_[i].use == Use::FREE) {
+	for (std::uint32_t i = 0; i < slots_made() && !chosen; ++i) {
+		if (slot_at(i).use == Use::FREE) {
 			chosen = i;
 		}
 	}
+	if (const auto first_new = slot_count_.load(std::memory_order_relaxed); !chosen && grow_held()) {
+		chosen = first_new;	// the new block's first
+	}
 	if (!chosen) {
-		// every slot is used: the one longest in TIME-WAIT makes room
-		for (std::uint32_t i = 0; i < slot_count_; ++i) {
-			const auto &slot = slots_[i];
+		// every slot there may be is used: the one longest in TIME-WAIT makes room
+		for (std::uint32_t i = 0; i < slots_made(); ++i) {
+			const auto &slot = slot_at(i);
 			if (slot.use == Use::LIVE && slot.is_time_wait
-				&& (!chosen || static_cast<std::int32_t>(slot.time_wait_since - slots_[*chosen].time_wait_since) < 0)) {
+				&& (!chosen || static_cast<std::int32_t>(slot.time_wait_since - slot_at(*chosen).time_wait_since) < 0)) {
 				chosen = i;
 			}
 		}
@@ -213,7 +229,7 @@ std::optional<std::uint32_t> TcpTable::take_slot_held(const tcp::Endpoint &local
 	if (!chosen) {
 		return std::nullopt;
 	}
-	auto &slot = slots_[*chosen];
+	auto &slot = slot_at(*chosen);
 	slot.use = Use::OPENING;
 	slot.generation = detail::next_generation(slot.generation);
 	slot.local = local;
@@ -257,7 +273,7 @@ void TcpTable::note_deadline_held(const std::optional<std::uint32_t> deadline, c
 
 bool TcpTable::is_current_held(const std::uint32_t index, const std::uint32_t generation) const
 {
-	return slots_[index].use == Use::LIVE && slots_[index].generation == generation;
+	return slot_at(index).use == Use::LIVE && slot_at(index).generation == generation;
 }
 
 // The slots' part: a slot's lock held
@@ -266,12 +282,29 @@ void TcpTable::release_memory(Slot &slot)
 {
 	delete[] slot.memory;
 	slot.memory = nullptr;
+	delete[] slot.grown_receive;
+	slot.grown_receive = nullptr;
+}
+
+void TcpTable::grow_receive(Slot &slot)
+{
+	if (!slot.connection.wants_larger_receive_ring()) {
+		return;
+	}
+	const auto size = slot.connection.next_receive_ring_size();
+	auto *bigger = new (std::nothrow_t{}) std::byte[size];
+	if (bigger == nullptr) {
+		return;	// it goes on with the ring it has
+	}
+	slot.connection.grow_receive_ring(std::span{bigger, size});
+	delete[] slot.grown_receive;	// the ring before, if it had grown already
+	slot.grown_receive = bigger;
 }
 
 void TcpTable::after_change(const std::uint32_t index, const std::uint32_t now)
 {
 	namespace detail = netstack::tcp_table::detail;
-	auto &slot = slots_[index];
+	auto &slot = slot_at(index);
 	auto &connection = slot.connection;
 	const auto events = connection.take_events();
 	if (events.has(tcp::Event::ASK_NEIGHBOUR)) {
@@ -329,10 +362,10 @@ bool TcpTable::with_slot(const Connection connection, const Action &action)
 	namespace detail = netstack::tcp_table::detail;
 	const auto number = static_cast<std::uint32_t>(connection);
 	const auto index = detail::index_of(number);
-	if (connection == Connection::NONE || index >= slot_count_) {
+	if (connection == Connection::NONE || index >= slots_made()) {
 		return false;
 	}
-	auto &slot = slots_[index];
+	auto &slot = slot_at(index);
 	const qos::SpinLock::Hold slot_hold{slot.lock};
 	{
 		const qos::SpinLock::Hold hold{lock_};
@@ -442,8 +475,8 @@ std::expected<std::optional<ConnectionInfo>, TcpError> TcpTable::accept(const Li
 			if (!is_current_held(index, detail::generation_of(number))) {
 				continue;	// closed while it waited
 			}
-			slots_[index].is_queued = false;
-			slots_[index].listener = NO_LISTENER;
+			slot_at(index).is_queued = false;
+			slot_at(index).listener = NO_LISTENER;
 		}
 		std::optional<ConnectionInfo> info;
 		with_slot(taken, [&](Slot &slot, std::uint32_t) {
@@ -473,7 +506,7 @@ std::expected<ConnectionInfo, TcpError> TcpTable::connect(const ConnectRequest &
 		if (local.port == tcp::Port{0}) {
 			local.port = tcp::Port{port_allocator::next([&](const std::uint16_t port) {
 				return is_port_taken_held(local.address, tcp::Port{port});
-			}, slot_count_ + MAX_LISTENERS + 1, start)};
+			}, slots_made() + MAX_LISTENERS + 1, start)};
 			if (local.port == tcp::Port{0}) {
 				return std::unexpected(TcpError::NO_ROOM);
 			}
@@ -486,9 +519,10 @@ std::expected<ConnectionInfo, TcpError> TcpTable::connect(const ConnectRequest &
 		}
 		index = *taken;
 	}
-	auto &slot = slots_[index];
+	auto &slot = slot_at(index);
 	const auto send_size = buffer_size(request.send_buffer, settings_.send_buffer);
-	const auto receive_size = buffer_size(request.receive_buffer, settings_.receive_buffer);
+	const auto receive_most = buffer_size(request.receive_buffer, settings_.receive_buffer);
+	const auto receive_size = receive_most < FIRST_RECEIVE_RING ? receive_most : FIRST_RECEIVE_RING;
 	auto *memory = new (std::nothrow_t{}) std::byte[send_size + receive_size];
 	const qos::SpinLock::Hold slot_hold{slot.lock};
 	if (memory == nullptr) {
@@ -505,7 +539,7 @@ std::expected<ConnectionInfo, TcpError> TcpTable::connect(const ConnectRequest &
 		settings.connect_timeout = request.timeout;
 	}
 	slot.connection.connect(settings, local, request.remote, initial_sequence(local, request.remote, now),
-		std::span{memory, send_size}, std::span{memory + send_size, receive_size}, now);
+		std::span{memory, send_size}, std::span{memory + send_size, receive_size}, now, receive_most);
 	slot.path = request.path;
 	slot.has_mac = true;
 	slot.owner = request.owner;
@@ -632,8 +666,8 @@ void TcpTable::abort_owned_by(const std::uint32_t owner, const std::uint32_t now
 	for (std::uint32_t i = 0; i < count; ++i) {
 		unlisten(owned[i], now);
 	}
-	for (std::uint32_t i = 0; i < slot_count_; ++i) {
-		auto &slot = slots_[i];
+	for (std::uint32_t i = 0; i < slots_made(); ++i) {
+		auto &slot = slot_at(i);
 		const qos::SpinLock::Hold slot_hold{slot.lock};
 		bool is_live = false;
 		{
@@ -660,11 +694,11 @@ void TcpTable::receive(Interface &interface, const tcp::Segment &segment, const 
 		const qos::SpinLock::Hold hold{lock_};
 		index = find_slot_held(segment.destination, segment.source);
 		if (index) {
-			generation = slots_[*index].generation;
+			generation = slot_at(*index).generation;
 		}
 	}
 	if (index) {
-		auto &slot = slots_[*index];
+		auto &slot = slot_at(*index);
 		const qos::SpinLock::Hold slot_hold{slot.lock};
 		bool is_current = false;
 		{
@@ -678,6 +712,7 @@ void TcpTable::receive(Interface &interface, const tcp::Segment &segment, const 
 		}
 		if (is_current) {
 			slot.connection.on_segment(segment, now);
+			grow_receive(slot);
 			slot.has_output = true;
 			after_change(*index, now);
 			waiters::changed(waiters::of(handle_of(*index)));
@@ -705,6 +740,7 @@ void TcpTable::open_passive(Interface &interface, const tcp::Segment &syn, const
 	std::uint32_t index = 0;
 	std::uint32_t send_size = 0;
 	std::uint32_t receive_size = 0;
+	std::uint32_t receive_most = 0;
 	std::uint32_t owner = 0;
 	{
 		const qos::SpinLock::Hold hold{lock_};
@@ -719,13 +755,14 @@ void TcpTable::open_passive(Interface &interface, const tcp::Segment &syn, const
 		}
 		index = *taken;
 		++listener.half_open;
-		slots_[index].listener = listener_index;
-		slots_[index].listener_generation = listener.generation;
+		slot_at(index).listener = listener_index;
+		slot_at(index).listener_generation = listener.generation;
 		send_size = listener.send_buffer;
-		receive_size = listener.receive_buffer;
+		receive_most = listener.receive_buffer;
+		receive_size = receive_most < FIRST_RECEIVE_RING ? receive_most : FIRST_RECEIVE_RING;
 		owner = listener.owner;
 	}
-	auto &slot = slots_[index];
+	auto &slot = slot_at(index);
 	auto *memory = new (std::nothrow_t{}) std::byte[send_size + receive_size];
 	const qos::SpinLock::Hold slot_hold{slot.lock};
 	if (memory == nullptr) {
@@ -739,7 +776,7 @@ void TcpTable::open_passive(Interface &interface, const tcp::Segment &syn, const
 	}
 	slot.memory = memory;
 	slot.connection.accept(settings_, syn, initial_sequence(syn.destination, syn.source, now),
-		std::span{memory, send_size}, std::span{memory + send_size, receive_size}, now);
+		std::span{memory, send_size}, std::span{memory + send_size, receive_size}, now, receive_most);
 	const auto next_hop = interface.next_hop(syn.source.address).value_or(syn.source.address);
 	slot.path = Path{.interface = &interface, .source = syn.destination.address, .next_hop = next_hop};
 	const auto mac = link::known_neighbour(interface, next_hop);	// learned from the SYN's own frame, usually
@@ -761,7 +798,7 @@ void TcpTable::open_passive(Interface &interface, const tcp::Segment &syn, const
 bool TcpTable::flush_slot(const std::uint32_t index, const std::uint32_t now)
 {
 	namespace detail = netstack::tcp_table::detail;
-	auto &slot = slots_[index];
+	auto &slot = slot_at(index);
 	for (;;) {
 		std::array<std::byte, qos::net::MAX_FRAME> frame;
 		std::uint32_t size = 0;
@@ -845,8 +882,8 @@ void TcpTable::flush_resets()
 
 void TcpTable::flush(const std::uint32_t now)
 {
-	for (std::uint32_t i = 0; i < slot_count_; ++i) {
-		auto &slot = slots_[i];
+	for (std::uint32_t i = 0; i < slots_made(); ++i) {
+		auto &slot = slot_at(i);
 		if (!slot.has_output.load() || !slot.flush_lock.try_lock()) {
 			continue;	// nothing, or another processor sends its segments
 		}
@@ -867,8 +904,8 @@ void TcpTable::run_timers(const std::uint32_t now)
 		}
 		earliest_deadline_.reset();
 	}
-	for (std::uint32_t i = 0; i < slot_count_; ++i) {
-		auto &slot = slots_[i];
+	for (std::uint32_t i = 0; i < slots_made(); ++i) {
+		auto &slot = slot_at(i);
 		const qos::SpinLock::Hold slot_hold{slot.lock};
 		{
 			const qos::SpinLock::Hold hold{lock_};

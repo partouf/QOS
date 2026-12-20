@@ -1,6 +1,6 @@
 // copytest: what is QOS's own about a copy of a program (the system call
 // COPY_PROGRAM, qos::runtime::copy; forktest has what every fork does): the
-// limits, refused before anything is copied, with threads, pages of
+// limits, refused before anything is copied, made by a thread, pages of
 // MAP_PAGES, and that all of its memory comes back. Prints each check; the
 // exit code is the number that failed.
 #include "qos/modules/memory.h"
@@ -187,10 +187,9 @@ int main()
 	const auto thread = qos::runtime::threads::start(&t::copies_itself, reinterpret_cast<void *>(block.thread_pointer),
 		block, {.work = threads::Work::LIGHT});
 	std::uint32_t answer = 0;
-	t::check("refused with threads", thread
-		&& threads::join(*thread, std::span<char>{reinterpret_cast<char *>(&answer), sizeof(answer)})
-		&& answer == static_cast<std::uint32_t>(Result::INVALID));
-	t::check("allowed once they ended", t::in_copy([] { return 4; }) == 4);
+	t::check("made by a thread, which alone goes on in it", thread
+		&& threads::join(*thread, std::span<char>{reinterpret_cast<char *>(&answer), sizeof(answer)}) && answer == 0);
+	t::check("and once they ended", t::in_copy([] { return 4; }) == 4);
 
 	// All of it comes back
 	t::in_copy([] { return 0; });

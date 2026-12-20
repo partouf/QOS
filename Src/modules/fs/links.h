@@ -1,18 +1,19 @@
 #pragma once
-// Links in the disk's path space (Docs/FsLayers.md, "Links"): a name on the
-// QOS volume, where nothing is, for another path ("etc/ssl" for
-// "data/etc/ssl"), the same for every program. Read from fs::LINKS_FILE at
+// Links in fs's path space (Docs/FsLayers.md, "Links"): a name where
+// nothing is, for another path ("etc/ssl" for "data/etc/ssl", or under a
+// mount point "data/linux/usr/bin/grep" for "data/bin/busybox"), the same
+// for every program: a table, not on any volume. Read from fs::LINKS_FILE at
 // init and at fs::reload_links (the program ln writes the file, then asks);
 // kept in one table under a lock of its own, replaced whole at a reload.
 //
 // fs follows a link in the middle of a path always ("etc/ssl/cert.pem" is
 // "data/etc/ssl/cert.pem"), and at its end where the export acts on what the
 // path leads to (read, write, a directory's entries, ...); fs::status and
-// fs::target give the link itself. A link is only where the disk has nothing
-// (it never hides a file) and its directory is one of the disk's, so links
-// never lie inside other links; a program's mount point wins over a link of
-// the same name. A target may be anywhere, also under a mount point, and
-// need not exist.
+// fs::target give the link itself. Links are followed before the mount
+// points are looked at. A link is only where nothing is (it never hides a
+// file: on the disk, or under a mount point of every program in its layer)
+// and in a directory that is there, so links never lie inside other links.
+// A target may be anywhere, also under a mount point, and need not exist.
 #include "listed.h"
 #include "qos/modules/fs.h"
 

@@ -66,6 +66,17 @@ void remove(posix::thread_records::Record &record)
 	}
 }
 
+void keep_only(posix::thread_records::Record &record)
+{
+	__atomic_store_n(&detail::lock, 0u, __ATOMIC_RELEASE);
+	const waiting::Hold hold{detail::lock};
+	for (std::uint32_t i = 0; i < detail::capacity; ++i) {
+		if (detail::records[i] != &record) {
+			detail::records[i] = nullptr;
+		}
+	}
+}
+
 bool is_known(const pthread_t thread)
 {
 	if (thread == reinterpret_cast<pthread_t>(&posix::thread_records::main_thread())) {

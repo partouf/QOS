@@ -244,7 +244,7 @@ long sysconf(const int name)
 	case _SC_PAGESIZE:
 		return 4096;
 	case _SC_OPEN_MAX:
-		return qos::posix::descriptors::DESCRIPTOR_COUNT;
+		return qos::posix::descriptors::limit();
 	case _SC_CLK_TCK:
 		return CLOCKS_PER_SEC;
 	case _SC_NPROCESSORS_CONF:

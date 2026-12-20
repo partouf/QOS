@@ -463,10 +463,7 @@ bool Volume::create(const std::string_view path)
 	fat::split_path(path, parent, name);
 	fat::DirEntry entry{};
 	entry.attributes = fat::ATTR_ARCHIVE;
-	// modules can't read the clock yet: the earliest valid date, 1980-01-01 0:00
-	entry.written_date = fat::EARLIEST_DATE;
-	entry.created_date = fat::EARLIEST_DATE;
-	entry.accessed_date = fat::EARLIEST_DATE;
+	fat::stamp_made(entry);
 	const qos::SpinLock::HoldKeepingInterrupts hold{write_lock_};
 	const fat::Lookups::ForgetAtEnd forget{lookups_};	// a directory changes
 	fat::Found found;
@@ -524,12 +521,20 @@ bool Volume::remove(const std::string_view path)
 	const fat::Lookups::ForgetAtEnd forget{lookups_};	// a directory changes
 	fat::Found file;
 	bool is_root = false;
-	if (!lookup(path, file, is_root) || is_root || file.is_directory()) {
+	// a directory only when empty, as rmdir
+	if (!lookup(path, file, is_root) || is_root || (file.is_directory() && !is_empty(file.first_cluster()))) {
 		return false;
 	}
 	// the entry and its long name's parts first, then its clusters: cut
 	// short, at most clusters stay taken that no file owns
 	return delete_entry(file) && free_chain(file.first_cluster());
+}
+
+bool Volume::is_empty(const std::uint32_t directory)
+{
+	detail::DirectoryCursor cursor{*this, directory};
+	fat::Found found;
+	return !cursor.next_shown(found) && !cursor.failed();
 }
 
 bool Volume::delete_entry(const fat::Found &file, const bool keep_entry)
@@ -970,9 +975,10 @@ bool Volume::update_entry(const fat::Found &file, const std::uint32_t size, cons
 	entry.size = size;
 	entry.first_cluster = static_cast<std::uint16_t>(first_cluster);
 	entry.first_cluster_high = static_cast<std::uint16_t>(first_cluster >> 16);
+	fat::stamp_written(entry);
 	memcpy(work.bytes + file.entry_offset, &entry, sizeof(entry));
 	const bool written = device_->write(file.entry_sector, 1, work.bytes);
-	lookups_.update_entry(file.entry_sector, file.entry_offset, size, first_cluster, entry.first_cluster_high);
+	lookups_.update_entry(file.entry_sector, file.entry_offset, entry, first_cluster);
 	return written;
 }
 

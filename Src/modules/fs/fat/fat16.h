@@ -180,6 +180,9 @@ private:
 	bool delete_entry(const fat::Found &file, bool keep_entry = false);
 	// Free the chain from cluster on. Under write_lock_.
 	bool free_chain(std::uint32_t cluster);
+	// Whether the directory that starts at that cluster holds nothing but
+	// . and .. (false too if it can't be read)
+	bool is_empty(std::uint32_t directory);
 	// Set cluster's entry in every copy of the FAT
 	bool set_cluster(std::uint32_t cluster, std::uint16_t value);
 	// A free cluster, searched from free_hint_ on (and around); 0 if the

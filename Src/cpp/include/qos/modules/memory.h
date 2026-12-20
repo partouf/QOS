@@ -49,7 +49,7 @@ std::uintptr_t map_combining(std::uint32_t address_low, std::uint32_t address_hi
 // such run of frames
 std::uintptr_t allocate_dma(std::uint32_t size);
 
-// memory::physical(address) -> the physical address the kernel-area
+// memory::physical(address) -> the physical address the kernel-area or heap
 // address maps to (for a device that reads or writes memory itself, DMA:
 // a block from allocate keeps its frames for good, but only a page at a
 // time is contiguous); 0 if it isn't mapped

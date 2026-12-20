@@ -72,22 +72,29 @@ bool has_odd_part(const std::string_view path)
 	}
 }
 
+// What is at path without links: under a mount point of every program
+// (data) the layer's, else the disk's
+bool status_without_links(const std::string_view path, Listed &entry)
+{
+	if (const auto mounted = mounts::find(programs::NONE, path)) {
+		return mounted->layer->status(mounted->holder, mounted->relative, entry);
+	}
+	return disk::status(path, entry);
+}
+
 // Why path can't be a link (empty if it can): links.h
 std::string_view why_not_a_link(const std::string_view path, const std::vector<Link> &before)
 {
 	if (path.empty() || path.size() > PATH_LIMIT || has_odd_part(path)) {
 		return "not a path for a link";
 	}
-	if (mounts::find(programs::NONE, path)) {
-		return "under a mount point of every program";
-	}
 	Listed entry;
-	if (disk::status(path, entry)) {
-		return "the disk has something there";
+	if (status_without_links(path, entry)) {
+		return "something is there";
 	}
 	const auto directory = directory_of(path);
-	if (!directory.empty() && !(disk::status(directory, entry) && entry.type == Type::DIRECTORY)) {
-		return "its directory isn't one of the disk's";
+	if (!directory.empty() && !(status_without_links(directory, entry) && entry.type == Type::DIRECTORY)) {
+		return "its directory isn't there";
 	}
 	for (const auto &link : before) {
 		if (link.path == path) {
@@ -162,10 +169,8 @@ Followed::Followed(const std::string_view path, const Last last) : path_{path}
 	if (detail::count.load(std::memory_order_acquire) == 0) {
 		return;
 	}
+	// links come first, before the mount points (data/x may be a link too)
 	for (std::uint32_t hops = 0; hops < HOPS_LIMIT; ++hops) {
-		if (mounts::of_caller(path_)) {	// a mount point wins (and links lie only outside them)
-			return;
-		}
 		auto followed = detail::one_hop(path_, last);
 		if (!followed) {
 			return;
@@ -198,7 +203,7 @@ std::uint32_t reload()
 
 std::optional<std::string> target(const std::string_view path)
 {
-	if (detail::count.load(std::memory_order_acquire) == 0 || mounts::of_caller(path)) {
+	if (detail::count.load(std::memory_order_acquire) == 0) {
 		return std::nullopt;
 	}
 	const qos::SpinLock::Hold hold{detail::lock};

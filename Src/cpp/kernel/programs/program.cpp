@@ -258,9 +258,6 @@ QOS_CALL bool load(const Files &files, const std::string_view path, const std::s
 
 QOS_CALL NotCopied copy(const Program &original, const std::uintptr_t entry, const std::uintptr_t stack, Program &copy)
 {
-	if (threads::has_threads(original)) {
-		return NotCopied::HAS_THREADS;
-	}
 	limits::Limits limits;
 	{
 		const SpinLock::Hold hold{detail::running_lock};	// another program may set them
@@ -292,6 +289,15 @@ QOS_CALL NotCopied copy(const Program &original, const std::uintptr_t entry, con
 	copy.is_ending = 0;
 	copy.usage = nullptr;
 	copy.threads_ended = nullptr;
+	// Only the calling thread goes on in the copy, as with POSIX's fork (the
+	// others' memory is copied as it was, what they were doing isn't): of
+	// the threads' stack slots it keeps only its own, if its stack is in
+	// one; the others' pages stay, free for new stacks
+	copy.thread_stacks = 0;
+	if (stack > THREAD_STACKS_START && stack <= THREAD_STACKS_END) {
+		const auto bit = std::uint64_t{1} << ((stack - 1 - THREAD_STACKS_START) / THREAD_STACK_SLOT);
+		copy.thread_stacks = original.thread_stacks & bit;
+	}
 	return NotCopied::COPIED;
 }
 

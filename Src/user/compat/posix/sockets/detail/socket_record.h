@@ -3,6 +3,7 @@
 #pragma once
 
 #include "descriptors.h"
+#include "per_file.h"
 #include "qos/modules/netsockets.h"
 
 #include <array>
@@ -54,6 +55,11 @@ struct Socket {
 	bool broadcast = false;
 	bool keep_alive = false;
 	bool no_delay = false;
+	// TCP_KEEPIDLE, TCP_KEEPINTVL, TCP_KEEPCNT (Linux's defaults): kept, as
+	// keep_alive, not used: netstack sends no keep-alive probes
+	int keep_idle_seconds = 7200;
+	int keep_interval_seconds = 75;
+	int keep_count = 9;
 	int receive_buffer = DEFAULT_BUFFER_SIZE;
 	int send_buffer = DEFAULT_BUFFER_SIZE;
 	// taken in ahead of the call that wants it (a readiness test, MSG_PEEK)
@@ -64,7 +70,7 @@ struct Socket {
 	std::optional<netsockets::StreamInfo> pending_accept;
 };
 
-extern std::array<Socket, descriptors::DESCRIPTOR_COUNT> sockets;	// by open file
+extern PerFile<Socket> sockets;	// by open file
 
 extern const descriptors::Operations OPERATIONS;
 

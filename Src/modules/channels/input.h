@@ -32,10 +32,14 @@ std::uint32_t available(std::uint32_t terminal);
 // The terminal's modes; set_mode leaving MODE_CANONICAL hands what is typed
 // so far to read
 std::uint32_t mode(std::uint32_t terminal);
-void set_mode(std::uint32_t terminal, std::uint32_t modes);
+// by: the program that sets them
+void set_mode(std::uint32_t terminal, std::uint32_t modes, std::uint32_t by);
 
-// Back to DEFAULT_MODES for each terminal t with reset[t] (its reader ended)
-void reset_modes(const bool (&reset)[TERMINALS]);
+// Back to DEFAULT_MODES on each terminal whose modes program set, as it
+// ended (a raw mode it left behind, perhaps by crashing). Not for the
+// programs it started that read the same terminal: their end leaves its
+// modes alone (Claude Code's raw mode stays as its commands end)
+void reset_modes_of(std::uint32_t program);
 
 // Text from elsewhere (netterm): whole lines, or in raw mode the bytes
 // (a client's "\r\n" or "\r\0" as one '\r'), never echoed

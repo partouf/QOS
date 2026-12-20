@@ -88,10 +88,9 @@ public:
 	// meanwhile)
 	void remember(std::string_view path, const Found &found, std::uint32_t generation);
 
-	// The entry at sector and offset has a new size and first cluster
-	// (a write, a truncate): put into what is kept
-	void update_entry(std::uint32_t sector, std::uint32_t offset, std::uint32_t size, std::uint32_t first_cluster,
-		std::uint16_t first_cluster_high);
+	// The entry at sector and offset is now entry (a write, a truncate: its
+	// size, first cluster and times): put into what is kept
+	void update_entry(std::uint32_t sector, std::uint32_t offset, const DirEntry &entry, std::uint32_t first_cluster);
 
 	// A directory changed (an entry made, deleted, renamed or rewritten)
 	void forget_all();

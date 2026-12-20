@@ -333,6 +333,8 @@ def main():
 		help="write DISK_IMAGE's data partition and then its sector 0 onto --disk, and restart")
 	parser.add_argument("--put", nargs=2, metavar=("FILE", "PATH"), help="copy FILE to PATH on the machine")
 	parser.add_argument("--executable", action="store_true", help="with --put: PATH is a program")
+	parser.add_argument("--end", type=int, metavar="NUMBER",
+		help="end the program NUMBER (tasklist's NUM) and the programs started from it")
 	arguments = parser.parse_args()
 	if arguments.flash:
 		refusal = check_network_conf(arguments.flash, arguments.target)
@@ -358,6 +360,9 @@ def main():
 				if ok and arguments.executable:
 					marked, why = request(connection, "LUA", (PUT_EXECUTABLE % lua_string(arguments.put[1])).encode())
 					ok, answer = marked, answer if marked else why
+			elif arguments.end is not None:
+				ok, answer = request(connection, "LUA",
+					f"local done, why = qos.kill({arguments.end}) return done or error(why, 0)".encode())
 			else:
 				if arguments.code is not None:
 					code = arguments.code

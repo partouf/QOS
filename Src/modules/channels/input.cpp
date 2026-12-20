@@ -6,6 +6,7 @@
 #include "qos/memory.h"
 #include "qos/spinlock.h"
 #include "qos/modules/events.h"
+#include "qos/modules/programs.h"
 #include "qos/modules/keyboard.h"
 #include "qos/modules/uptime.h"
 
@@ -26,6 +27,7 @@ struct TerminalInput {
 	std::string typing;	// canonical: the line being typed
 	std::string typed;	// what read gives: lines ended with Enter, or raw bytes
 	std::uint32_t modes = DEFAULT_MODES;
+	std::uint32_t modes_by = programs::NONE;	// who set them, NONE: nobody (the defaults)
 	// the last key pressed, for the CHAR event that follows it (KEY_DOWN and
 	// CHAR come apart): kept in both modes, since the mode can change
 	// between the two (a program switching to raw as a key is typed)
@@ -190,7 +192,7 @@ std::uint32_t mode(const std::uint32_t terminal)
 	return detail::inputs[terminal]->modes;
 }
 
-void set_mode(const std::uint32_t terminal, const std::uint32_t modes)
+void set_mode(const std::uint32_t terminal, const std::uint32_t modes, const std::uint32_t by)
 {
 	auto &input = *detail::inputs[terminal];
 	const qos::SpinLock::Hold hold{detail::input_lock};
@@ -199,15 +201,18 @@ void set_mode(const std::uint32_t terminal, const std::uint32_t modes)
 		input.typing.clear();
 	}
 	input.modes = modes & DEFAULT_MODES;
+	input.modes_by = by;
 	terminals::set_newline_returns(terminal, (modes & MODE_NL_TO_CRNL) != 0);	// the output side's
 }
 
-void reset_modes(const bool (&reset)[TERMINALS])
+void reset_modes_of(const std::uint32_t program)
 {
 	const qos::SpinLock::Hold hold{detail::input_lock};
 	for (std::uint32_t terminal = 0; terminal < TERMINALS; ++terminal) {
-		if (reset[terminal] && detail::inputs[terminal] != nullptr) {
-			detail::inputs[terminal]->modes = DEFAULT_MODES;
+		auto *input = detail::inputs[terminal];
+		if (input != nullptr && input->modes_by == program) {
+			input->modes = DEFAULT_MODES;
+			input->modes_by = programs::NONE;
 			terminals::set_newline_returns(terminal, true);
 		}
 	}

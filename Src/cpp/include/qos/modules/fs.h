@@ -136,8 +136,8 @@ std::uint32_t write(std::string_view path, std::uint32_t offset, std::span<const
 // core file. What libposix's O_TRUNC and ftruncate use.
 [[nodiscard]] bool truncate(std::string_view path, std::uint32_t size);
 
-// fs::remove(path) -> whether the file at path (not a directory, not a
-// core file) was deleted.
+// fs::remove(path) -> whether the file at path (not a core file), or the
+// empty directory there on a FAT volume (not on QOS's own), was deleted.
 bool remove(std::string_view path);
 
 // fs::rename(from, to) -> whether the file at from (not a directory, not a
@@ -294,6 +294,12 @@ static_assert(sizeof(Entry) == 20);
 // The same with the whole name (Src/cpp/interfaces/fs.cpp)
 [[nodiscard]] bool status(std::string_view path, Entry &entry, std::string &name);
 #endif
+
+// fs::modified(path) -> when what path names (a link followed) was last
+// written: seconds since 1970-01-01 UTC; 0 if nothing is there or its
+// place keeps no times (QOS's own volume, the devices). FAT keeps them to
+// the 2 seconds (in UTC: QOS has no time zone), /tmp to the second.
+std::uint32_t modified(std::string_view path);
 
 [[nodiscard]] inline bool mount_point(const std::uint32_t index, Entry &entry)
 {

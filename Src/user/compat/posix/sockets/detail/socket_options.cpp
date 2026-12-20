@@ -95,4 +95,17 @@ bool *flag_option(Socket &socket, const int level, const int name)
 	return level == IPPROTO_TCP && name == TCP_NODELAY ? &socket.no_delay : nullptr;
 }
 
+int *number_option(Socket &socket, const int level, const int name)
+{
+	if (level != IPPROTO_TCP) {
+		return nullptr;
+	}
+	switch (name) {
+	case TCP_KEEPIDLE: return &socket.keep_idle_seconds;
+	case TCP_KEEPINTVL: return &socket.keep_interval_seconds;
+	case TCP_KEEPCNT: return &socket.keep_count;
+	default: return nullptr;
+	}
+}
+
 } // namespace qos::posix::sockets::detail

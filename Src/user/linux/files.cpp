@@ -9,6 +9,7 @@
 #include "sockets.h"
 #include "sound.h"
 #include "translation.h"
+#include "waiting.h"
 
 #include "qos/modules/display.h"
 #include "qos/modules/fs.h"
@@ -22,8 +23,11 @@
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
+#include <optional>
+#include <charconv>
 #include <fcntl.h>
 #include <limits>
+#include <poll.h>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -64,6 +68,35 @@ std::string in_linux_root(std::string place)
 	return place;
 }
 
+// The descriptor a path names itself, as Linux's /proc gives them:
+// /dev/fd/N and /proc/self/fd/N (bash's <(...) hands those to the program
+// it starts), /dev/stdin, /dev/stdout, /dev/stderr. Nothing for any other path.
+std::optional<int> descriptor_named(const char *path)
+{
+	const std::string_view name{path};
+	if (name == "/dev/stdin"sv) {
+		return 0;
+	}
+	if (name == "/dev/stdout"sv) {
+		return 1;
+	}
+	if (name == "/dev/stderr"sv) {
+		return 2;
+	}
+	for (const auto prefix : {"/dev/fd/"sv, "/proc/self/fd/"sv}) {
+		if (!name.starts_with(prefix)) {
+			continue;
+		}
+		const auto digits = name.substr(prefix.size());
+		int number = 0;
+		const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), number);
+		if (error == std::errc{} && end == digits.data() + digits.size() && !digits.empty() && number >= 0) {
+			return number;
+		}
+	}
+	return std::nullopt;
+}
+
 std::string place_of(const std::uint32_t directory, const char *path)
 {
 	if (path == "/proc/self/exe"sv) {
@@ -94,6 +127,9 @@ struct Opened {
 	std::uint64_t inode;
 	std::string path;	// empty: unknown
 	bool follows_end;	// prepare_for_copy found it at its end
+	// /dev/tty opened with O_NONBLOCK: a copy of the standard input, which
+	// shares its open file (and with it whether it waits), so it is kept here
+	bool is_nonblocking_terminal = false;
 };
 std::vector<Opened> opened;
 std::vector<int> closed_by_exec;	// libposix doesn't keep the mark: a QOS program starts no other in its place
@@ -150,6 +186,12 @@ void forget(const int descriptor)
 	mark(descriptor, false);
 }
 
+bool is_nonblocking_terminal(const int descriptor)
+{
+	const auto found = std::ranges::find(opened, descriptor, &Opened::descriptor);
+	return found != opened.end() && found->is_nonblocking_terminal;
+}
+
 // What is kept of descriptor, for its new copy too (-1: there is none);
 // the copy, or minus the error
 std::int32_t copied(const int descriptor, const int copy, const bool closes_on_exec = false)
@@ -157,7 +199,7 @@ std::int32_t copied(const int descriptor, const int copy, const bool closes_on_e
 	if (copy != -1) {
 		const auto found = std::ranges::find(opened, descriptor, &Opened::descriptor);
 		opened.push_back({copy, inode_of(descriptor), found != opened.end() ? std::string{found->path} : std::string{},
-			found != opened.end() && found->follows_end});
+			found != opened.end() && found->follows_end, found != opened.end() && found->is_nonblocking_terminal});
 		mark(copy, closes_on_exec);
 		directories::copy(descriptor, copy);
 	}
@@ -237,14 +279,20 @@ std::string path_behind(const int descriptor)
 
 std::int32_t open_at(const std::uint32_t directory, const char *path, const std::uint32_t flags, const std::uint32_t mode)
 {
-	const auto place = detail::place_of(directory, path);
 	const int own_flags = translation::open_flags(flags);
+	if (const auto named = detail::descriptor_named(path)) {	// open again: a copy, as for a pipe on Linux
+		if (fcntl(*named, F_GETFD) == -1) {
+			return -ENOENT;
+		}
+		return detail::copied(*named, dup(*named), (own_flags & O_CLOEXEC) != 0);
+	}
+	const auto place = detail::place_of(directory, path);
 	if (place == "/dev/tty") {	// the program's terminal: its input again
 		const int descriptor = isatty(STDIN_FILENO) != 0 ? dup(STDIN_FILENO) : -1;
 		if (descriptor == -1) {
 			return -translation::linux_error(ENXIO);
 		}
-		detail::opened.push_back({descriptor, detail::inode_of(place.c_str()), place, false});
+		detail::opened.push_back({descriptor, detail::inode_of(place.c_str()), place, false, (own_flags & O_NONBLOCK) != 0});
 		return descriptor;
 	}
 	if (place == sound::PATH) {	// only its number is the C library's
@@ -280,8 +328,19 @@ std::int32_t read_from(const std::uint32_t descriptor, void *into, const std::ui
 	if (raw_keys::is_on() && isatty(static_cast<int>(descriptor)) != 0) {
 		return raw_keys::read(into, size);
 	}
-	return directories::is_open(static_cast<int>(descriptor)) ? -EISDIR
-		: translation::result_of(read(static_cast<int>(descriptor), into, size));
+	if (detail::is_nonblocking_terminal(static_cast<int>(descriptor)) && size != 0) {
+		pollfd typed{.fd = static_cast<int>(descriptor), .events = POLLIN, .revents = 0};
+		if (poll(&typed, 1, 0) == 0) {
+			return -EAGAIN;	// as Linux's: nothing typed, and it doesn't wait
+		}
+	}
+	if (directories::is_open(static_cast<int>(descriptor))) {
+		return -EISDIR;
+	}
+	const int own = static_cast<int>(descriptor);
+	return translation::result_of(waiting::unlocked_while_waiting(own, POLLIN, 0, false, [own, into, size] {
+		return read(own, into, size);
+	}));
 }
 
 void prepare_for_copy()
@@ -302,7 +361,10 @@ std::int32_t write_to(const std::uint32_t descriptor, const void *from, const st
 		return sound::write(from, size);
 	}
 	detail::follow_end(static_cast<int>(descriptor));
-	auto written = write(static_cast<int>(descriptor), from, size);
+	const int own = static_cast<int>(descriptor);
+	auto written = waiting::unlocked_while_waiting(own, POLLOUT, 0, false, [own, from, size] {
+		return write(own, from, size);
+	});
 	if (is_framebuffer(static_cast<int>(descriptor))) {
 		// the module display takes a part at a time; on Linux it is one write
 		while (written > 0 && static_cast<std::uint32_t>(written) < size) {
@@ -352,8 +414,8 @@ std::int32_t close_range(const std::uint32_t first, const std::uint32_t last, co
 	if ((flags & ~(UNSHARE | CLOSE_ON_EXEC)) != 0 || first > last) {
 		return -EINVAL;
 	}
-	constexpr auto COUNT = static_cast<std::uint32_t>(qos::posix::descriptors::DESCRIPTOR_COUNT);
-	for (auto descriptor = first; descriptor <= last && descriptor < COUNT; ++descriptor) {
+	const auto count = static_cast<std::uint32_t>(qos::posix::descriptors::limit());
+	for (auto descriptor = first; descriptor <= last && descriptor < count; ++descriptor) {
 		if (qos::posix::descriptors::operations_of(static_cast<int>(descriptor)) == nullptr) {
 			continue;
 		}
@@ -414,6 +476,14 @@ std::int32_t seek_far(const std::uint32_t descriptor, const std::uint32_t offset
 
 std::int32_t read_link_at(const std::uint32_t directory, const char *path, char *into, const std::uint32_t size)
 {
+	if (const auto named = detail::descriptor_named(path); named && std::string_view{path}.starts_with("/proc/self/fd/")) {
+		if (fcntl(*named, F_GETFD) == -1) {
+			return -ENOENT;
+		}
+		const auto behind = path_behind(*named);	// Linux's names: the path, or pipe:[N] for what has none
+		const auto target = !behind.empty() ? behind : "pipe:[" + std::to_string(*named) + "]";
+		return static_cast<std::int32_t>(target.copy(into, size));
+	}
 	const auto place = detail::place_of(directory, path);
 	if (place == detail::program && path != detail::program) {	// /proc/self/exe
 		return static_cast<std::int32_t>(place.copy(into, size));
@@ -423,6 +493,9 @@ std::int32_t read_link_at(const std::uint32_t directory, const char *path, char 
 
 std::int32_t access_at(const std::uint32_t directory, const char *path, const std::uint32_t mode)
 {
+	if (const auto named = detail::descriptor_named(path)) {
+		return fcntl(*named, F_GETFD) == -1 ? -ENOENT : 0;
+	}
 	return translation::result_of(faccessat(translation::directory(directory), detail::place_of(directory, path).c_str(),
 		static_cast<int>(mode), 0));
 }
@@ -499,9 +572,15 @@ std::int32_t control(const std::uint32_t descriptor, const std::uint32_t command
 		return 0;
 	case 3: {
 		const int flags = fcntl(own, F_GETFL);
-		return flags == -1 ? translation::result_of(-1) : static_cast<std::int32_t>(translation::linux_open_flags(flags));
+		const int seen = detail::is_nonblocking_terminal(own) ? flags | O_NONBLOCK : flags;
+		return flags == -1 ? translation::result_of(-1) : static_cast<std::int32_t>(translation::linux_open_flags(seen));
 	}
 	case 4:
+		if (const auto tty = std::ranges::find(detail::opened, own, &detail::Opened::descriptor);
+			tty != detail::opened.end() && tty->path == "/dev/tty") {
+			tty->is_nonblocking_terminal = (translation::open_flags(argument) & O_NONBLOCK) != 0;
+			return 0;	// its own: the standard input's open file stays as it is
+		}
 		if (isatty(own) != 0) {
 			raw_keys::set_waiting((translation::open_flags(argument) & O_NONBLOCK) == 0);
 		}
@@ -581,6 +660,25 @@ std::int32_t device_control(const std::uint32_t descriptor, const std::uint32_t 
 	if (path_behind(static_cast<int>(descriptor)) == sound::PATH) {
 		return sound::control(request, argument);
 	}
+	// for every kind of descriptor (libuv: its stdio a pipe or socket)
+	constexpr std::uint32_t FIONBIO = 0x5421;	// *argument (int): O_NONBLOCK on or off
+	constexpr std::uint32_t FIONCLEX = 0x5450;	// close-on-exec off
+	constexpr std::uint32_t FIOCLEX = 0x5451;	// and on
+	constexpr std::uint32_t LINUX_NONBLOCK = 0x800;	// O_NONBLOCK's value on Linux
+	switch (request) {
+	case FIONBIO: {
+		const auto flags = control(descriptor, 3, 0);	// F_GETFL, F_SETFL with Linux's flags
+		if (flags < 0) {
+			return flags;
+		}
+		const bool is_on = *static_cast<const int *>(argument) != 0;
+		return control(descriptor, 4, is_on ? (static_cast<std::uint32_t>(flags) | LINUX_NONBLOCK)
+			: (static_cast<std::uint32_t>(flags) & ~LINUX_NONBLOCK));
+	}
+	case FIOCLEX: return control(descriptor, 2, FD_CLOEXEC);
+	case FIONCLEX: return control(descriptor, 2, 0);
+	default: break;
+	}
 	if (isatty(static_cast<int>(descriptor)) == 0) {
 		return -ENOTTY;
 	}
@@ -602,10 +700,13 @@ std::int32_t status_at(const std::uint32_t directory, const char *path, const st
 {
 	struct stat status;
 	const int descriptor = translation::directory(directory);
-	// the directory itself, by its descriptor, or what path names
-	const auto place = path[0] == '\0' && directories::is_open(descriptor) ? directories::path_of(descriptor)
+	// the directory itself, by its descriptor, what path names, or the
+	// descriptor it names (/dev/fd/N: fstat)
+	const auto named = detail::descriptor_named(path);
+	const auto place = named ? std::string{} : path[0] == '\0' && directories::is_open(descriptor) ? directories::path_of(descriptor)
 		: detail::place_of(directory, path);
-	if (fstatat(descriptor, place.c_str(), &status, translation::at_flags(flags)) != 0) {
+	const int got = named ? fstat(*named, &status) : fstatat(descriptor, place.c_str(), &status, translation::at_flags(flags));
+	if (got != 0) {
 		return -translation::linux_error(errno);
 	}
 	into = Statx{};
@@ -619,7 +720,7 @@ std::int32_t status_at(const std::uint32_t directory, const char *path, const st
 	// where it may not): editors take a file without them for read-only
 	const bool is_writable_kind = S_ISREG(status.st_mode) || S_ISDIR(status.st_mode);
 	into.mode = static_cast<std::uint16_t>(status.st_mode | (is_writable_kind ? S_IWUSR : 0));
-	into.inode = place.empty() ? detail::inode_of(descriptor) : detail::inode_of(place.c_str());
+	into.inode = named ? detail::inode_of(*named) : place.empty() ? detail::inode_of(descriptor) : detail::inode_of(place.c_str());
 	into.size = static_cast<std::uint64_t>(status.st_size);
 	constexpr std::uint32_t STATUS_BLOCK = 512;	// statx's unit, whatever the file system's; libposix leaves st_blocks 0
 	into.blocks = S_ISREG(status.st_mode) ? (into.size + STATUS_BLOCK - 1) / STATUS_BLOCK : 0;

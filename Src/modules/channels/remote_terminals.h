@@ -34,7 +34,8 @@ std::uint32_t write(std::uint32_t terminal, std::span<const char> data);	// BROK
 std::uint32_t read(std::uint32_t terminal, std::span<char> data, std::uint32_t milliseconds);	// 0: closed, or its end typed
 std::uint32_t available(std::uint32_t terminal);
 std::uint32_t mode(std::uint32_t terminal);
-void set_mode(std::uint32_t terminal, std::uint32_t modes);
+void set_mode(std::uint32_t terminal, std::uint32_t modes, std::uint32_t by);
+void reset_modes_of(std::uint32_t program);	// as input::reset_modes_of
 Size size(std::uint32_t terminal);
 
 } // namespace channels::remote_terminals

@@ -1,7 +1,9 @@
 /* Threads, for testing QOS's bin/linux: glibc's pthreads (clone3 with
    CLONE_THREAD, futex), thread-local storage, gettid, a condition variable,
    and a POSIX timer that notifies through a thread (SIGEV_THREAD, as vim's
-   regexp timeout: glibc's helper thread waits in rt_sigtimedwait). Exits
+   regexp timeout: glibc's helper thread waits in rt_sigtimedwait), and
+   fork from a program with threads: only the calling thread goes on in
+   the copy. Exits
    with 42 if all is well, on Linux as well. Built for Linux
    (tools/make_test_disk.sh): gcc -O1 -static -pthread */
 #include <pthread.h>
@@ -9,10 +11,36 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/syscall.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
 enum { THREADS = 4, ROUNDS = 100000 };
+
+/* fork from a thread that isn't the first: the copy has only it */
+static void *forks(void *argument)
+{
+	(void)argument;
+	const pid_t copy = fork();
+	if (copy == 0) {
+		_exit(7);
+	}
+	int status = 0;
+	const int ok = copy > 0 && waitpid(copy, &status, 0) == copy && WIFEXITED(status) && WEXITSTATUS(status) == 7;
+	return (void *)(long)ok;
+}
+
+static volatile int keeps_running = 1;
+
+static void *runs(void *argument)
+{
+	(void)argument;
+	while (keeps_running) {
+		const struct timespec moment = {0, 1000 * 1000};
+		nanosleep(&moment, NULL);
+	}
+	return NULL;
+}
 
 static int failed;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -57,6 +85,13 @@ static volatile int expired;
 static void on_timer(union sigval value)
 {
 	expired = value.sival_int;
+}
+
+/* reads a byte from the pipe's end it is given, waiting for it */
+static void *reads_pipe(void *argument)
+{
+	char byte = 0;
+	return read(*(int *)argument, &byte, 1) == 1 && byte == '*' ? (void *)1 : NULL;
 }
 
 int main(void)
@@ -110,6 +145,32 @@ int main(void)
 		check("the timer's function ran in a thread", expired == 7);
 		check("timer_delete", timer_delete(timer) == 0);
 	}
+	pthread_t forker;
+	void *forked = NULL;
+	check("fork in a thread: the copy exits with 7", pthread_create(&forker, NULL, forks, NULL) == 0
+		&& pthread_join(forker, &forked) == 0 && forked == (void *)1);
+	pthread_t runner;
+	pthread_create(&runner, NULL, runs, NULL);
+	const pid_t copy = fork();
+	if (copy == 0) {
+		_exit(5);	/* the runner isn't in the copy */
+	}
+	int status = 0;
+	check("fork beside a running thread", copy > 0 && waitpid(copy, &status, 0) == copy && WIFEXITED(status)
+		&& WEXITSTATUS(status) == 5);
+	keeps_running = 0;
+	pthread_join(runner, NULL);
+	/* a thread waiting in read on a pipe: the others still make their
+	 * calls, the write that wakes it included (Node signals its threads so) */
+	int ends[2];
+	pthread_t reader;
+	void *read_result = NULL;
+	const int piped = pipe(ends) == 0 && pthread_create(&reader, NULL, reads_pipe, &ends[0]) == 0;
+	const struct timespec moment = {0, 100000000};
+	nanosleep(&moment, NULL);	/* the reader is waiting by now */
+	const int written = piped && getpid() > 0 && write(ends[1], "*", 1) == 1;
+	check("a write while another thread waits in read on the pipe", written && pthread_join(reader, &read_result) == 0
+		&& read_result == (void *)1);
 	printf("%d failed\n", failed);
 	return failed == 0 ? 42 : 1;
 }

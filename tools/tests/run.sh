@@ -50,7 +50,7 @@ sources_of() {
 	partitions) echo "tools/tests/partitions_test.cpp $ATA/partition_table.cpp $ATA/mbr.cpp $ATA/gpt.cpp $ATA/crc32.cpp" ;;
 	thermal) echo "tools/tests/thermal_test.cpp Src/modules/thermal/amd_temperature.cpp" ;;
 	key_sequences) echo "tools/tests/key_sequences_test.cpp Src/modules/channels/key_sequences.cpp" ;;
-	grid) echo "tools/tests/grid_test.cpp Src/modules/channels/grid.cpp" ;;
+	grid) echo "tools/tests/grid_test.cpp Src/modules/channels/grid.cpp Src/modules/channels/unicode.cpp" ;;
 	monocypher) echo "tools/tests/monocypher_test.cpp third_party/monocypher/src/monocypher.c" ;;
 	dns) echo "tools/tests/dns_test.cpp" ;;
 	disk_interface) echo "tools/tests/disk_interface_test.cpp Src/modules/usb/disk_interface.cpp" ;;

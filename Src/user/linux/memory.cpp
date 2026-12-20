@@ -54,6 +54,33 @@ void note_rights(const std::uintptr_t start, const std::uintptr_t end, const qos
 	rights = std::move(left);
 }
 
+// Whether none of [start, end) has rights other than WRITABLE recorded
+bool is_writable(const std::uintptr_t start, const std::uintptr_t end)
+{
+	return std::ranges::none_of(rights, [start, end](const Rights &range) { return range.start < end && start < range.end; });
+}
+
+// Whether the rights wanted are no more than [start, end) has: what a
+// change QKernel refuses (with threads: PROTECT_PAGES) may leave as it is
+bool has_at_least(const std::uintptr_t start, const std::uintptr_t end, const qos::syscall::Protection wanted)
+{
+	if (wanted == qos::syscall::Protection::READ_ONLY) {
+		return true;	// every page can be read
+	}
+	if (wanted == qos::syscall::Protection::WRITABLE) {
+		return is_writable(start, end);
+	}
+	auto at = start;
+	while (at < end) {
+		const auto in = std::ranges::find_if(rights, [at](const Rights &range) { return range.start <= at && at < range.end; });
+		if (in == rights.end() || in->protection != wanted) {
+			return false;
+		}
+		at = in->end;
+	}
+	return true;
+}
+
 // The rights of the page at address, as set_rights set them
 qos::syscall::Protection rights_at(const std::uintptr_t address)
 {
@@ -113,6 +140,12 @@ void forget(const std::uintptr_t start, const std::uintptr_t end)
 	maps = std::move(left);
 }
 
+// Pages QKernel didn't take back (UNMAP_PAGES with threads: no TLB
+// shootdown), all writable: free for the program as if given back, zeroed
+// when taken again (take_pages), so no frame goes anywhere while another
+// core may still have the page in its TLB
+std::vector<Range> high_kept;
+
 // The pages below the heap taken for the Linux program, by number; and
 // this layer's own there (its image: user.ld ends it with .bss, after which
 // only the empty .ctors comes)
@@ -120,6 +153,7 @@ std::bitset<PAGES_END / qos::runtime::PAGE_SIZE> taken;
 // and those placed for libposix's shared memory (memfd_create's maps): not
 // the program's, which give_back_pages never touches
 std::bitset<PAGES_END / qos::runtime::PAGE_SIZE> placed;
+std::bitset<PAGES_END / qos::runtime::PAGE_SIZE> kept;	// as high_kept below the heap
 extern "C" char __code_start[];
 extern "C" char __ctors_end[];
 constexpr std::uintptr_t LOWEST = 0x400000;	// what free_pages hands out below the heap starts here
@@ -335,8 +369,11 @@ std::intptr_t map_pages(const std::uintptr_t address, const std::uintptr_t lengt
 			done += static_cast<std::uintptr_t>(read);
 		}
 	}
+	// (refused, with threads: read only is left writable, as protect does;
+	// executable can't be)
 	if (protection_of(protection) != qos::syscall::Protection::WRITABLE
-		&& !set_rights(start, count, protection_of(protection))) {
+		&& !set_rights(start, count, protection_of(protection))
+		&& protection_of(protection) != qos::syscall::Protection::READ_ONLY) {
 		give_back_pages(start, count);
 		return -EACCES;
 	}
@@ -411,21 +448,59 @@ bool take_pages(const std::uintptr_t start, const std::uint32_t count)
 	if (!is_page_area(start, bytes)) {
 		return false;
 	}
+	constexpr auto PAGE = qos::runtime::PAGE_SIZE;
+	const auto end = start + bytes;
+	// kept pages again (zeroed), the others new from QKernel
+	const auto take = [](const std::uintptr_t first, const std::uintptr_t last, const bool is_kept) {
+		if (is_kept) {
+			memset(reinterpret_cast<void *>(first), 0, last - first);
+			return true;
+		}
+		return qos::runtime::map_pages(first, static_cast<std::uint32_t>((last - first) / PAGE));
+	};
 #if defined(__x86_64__)
 	if (detail::is_high(start)) {
-		if (detail::overlaps(detail::high_taken, start, start + bytes) || detail::overlaps(detail::high_placed, start, start + bytes)
-			|| !qos::runtime::map_pages(start, count)) {
+		if (detail::overlaps(detail::high_taken, start, end) || detail::overlaps(detail::high_placed, start, end)) {
 			return false;
 		}
-		detail::add(detail::high_taken, start, start + bytes);
+		for (auto at = start; at < end;) {
+			const auto in = std::ranges::find_if(detail::high_kept, [at](const detail::Range &range) {
+				return range.start <= at && at < range.end;
+			});
+			auto last = end;
+			if (in != detail::high_kept.end()) {
+				last = std::min(in->end, end);
+			} else {
+				for (const auto &range : detail::high_kept) {
+					if (range.start > at && range.start < last) {
+						last = range.start;
+					}
+				}
+			}
+			if (!take(at, last, in != detail::high_kept.end())) {
+				return false;
+			}
+			detail::remove(detail::high_kept, at, last);
+			detail::add(detail::high_taken, at, last);
+			at = last;
+		}
 		return true;
 	}
 #endif
-	if (!qos::runtime::map_pages(start, count)) {
-		return false;
-	}
-	for (std::uint32_t i = 0; i < count; ++i) {
-		detail::taken.set(start / qos::runtime::PAGE_SIZE + i);
+	for (auto at = start; at < end;) {
+		const bool is_kept = detail::kept[at / PAGE];
+		auto last = at + PAGE;
+		while (last < end && detail::kept[last / PAGE] == is_kept) {
+			last += PAGE;
+		}
+		if (!take(at, last, is_kept)) {
+			return false;
+		}
+		for (auto page = at; page < last; page += PAGE) {
+			detail::kept.reset(page / PAGE);
+			detail::taken.set(page / PAGE);
+		}
+		at = last;
 	}
 	return true;
 }
@@ -488,7 +563,15 @@ bool set_rights(const std::uintptr_t start, const std::uint32_t count, const qos
 
 void give_back_pages(const std::uintptr_t start, const std::uint32_t count)
 {
-	detail::note_rights(start, start + std::uintptr_t{count} * qos::runtime::PAGE_SIZE, qos::syscall::Protection::WRITABLE);
+	// QKernel takes them back, or (with threads) refuses: then writable ones
+	// are kept (detail::kept), others stay as they are
+	const auto give_back = [](const std::uintptr_t first, const std::uintptr_t last) {
+		if (qos::runtime::unmap_pages(first, static_cast<std::uint32_t>((last - first) / qos::runtime::PAGE_SIZE))) {
+			detail::note_rights(first, last, qos::syscall::Protection::WRITABLE);
+			return true;
+		}
+		return false;
+	};
 #if defined(__x86_64__)
 	if (detail::is_high(start)) {
 		const auto end = start + std::uintptr_t{count} * qos::runtime::PAGE_SIZE;
@@ -496,20 +579,29 @@ void give_back_pages(const std::uintptr_t start, const std::uint32_t count)
 		for (const auto &range : taken) {
 			const auto first = std::max(start, range.start);
 			const auto last = std::min(end, range.end);
-			if (first < last
-				&& qos::runtime::unmap_pages(first, static_cast<std::uint32_t>((last - first) / qos::runtime::PAGE_SIZE))) {
+			if (first >= last) {
+				continue;
+			}
+			if (give_back(first, last)) {
 				detail::remove(detail::high_taken, first, last);
+			} else if (detail::is_writable(first, last)) {
+				detail::remove(detail::high_taken, first, last);
+				detail::add(detail::high_kept, first, last);
 			}
 		}
 		return;
 	}
 #endif
 	detail::for_taken(start, start + std::uintptr_t{count} * qos::runtime::PAGE_SIZE,
-		[](const std::uintptr_t first, const std::uint32_t pages) {
-			if (qos::runtime::unmap_pages(first, pages)) {
-				for (std::uint32_t i = 0; i < pages; ++i) {
-					detail::taken.reset(first / qos::runtime::PAGE_SIZE + i);
-				}
+		[&give_back](const std::uintptr_t first, const std::uint32_t pages) {
+			const auto last = first + std::uintptr_t{pages} * qos::runtime::PAGE_SIZE;
+			const bool is_given = give_back(first, last);
+			if (!is_given && !detail::is_writable(first, last)) {
+				return;
+			}
+			for (std::uint32_t i = 0; i < pages; ++i) {
+				detail::taken.reset(first / qos::runtime::PAGE_SIZE + i);
+				detail::kept.set(first / qos::runtime::PAGE_SIZE + i, !is_given);
 			}
 		});
 }
@@ -779,7 +871,14 @@ std::int32_t protect(const std::uintptr_t address, const std::uint32_t length, c
 		return 0;
 	}
 	if (address < PAGES_END || detail::is_high(address)) {
-		return set_rights(address, pages, wanted) ? 0 : -EACCES;	// kept for remap
+		if (set_rights(address, pages, wanted)) {	// kept for remap
+			return 0;
+		}
+		// refused (with threads: no TLB shootdown): no more rights than the
+		// pages have is left as it is, as if done (the program's own
+		// protection, of its own memory); more (executable) can't be
+		const auto end = address + std::uintptr_t{pages} * qos::runtime::PAGE_SIZE;
+		return detail::has_at_least(address, end, wanted) ? 0 : -EACCES;
 	}
 	return qos::runtime::protect_pages(address, pages, wanted) ? 0 : -EACCES;
 }

@@ -93,6 +93,16 @@ std::uint32_t ByteRing::read(const std::span<std::byte> out)
 	return count;
 }
 
+void ByteRing::move_to(const std::span<std::byte> bigger)
+{
+	const auto capacity_before = capacity();
+	for (std::uint32_t i = 0; i < capacity_before; ++i) {
+		bigger[i] = buffer_[(start_ + i) % capacity_before];
+	}
+	buffer_ = bigger;
+	start_ = 0;
+}
+
 void ByteRing::clear()
 {
 	start_ = 0;

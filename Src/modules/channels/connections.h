@@ -16,6 +16,7 @@
 
 #include <cstdint>
 #include <string_view>
+#include <vector>
 
 namespace channels::connections {
 
@@ -45,7 +46,7 @@ bool init();
 // Forget the connections of programs that ended; lost_reader[t] is set for
 // each terminal t whose reader (a TERMINAL IN) went with them; their remote
 // terminals are closed
-void forget_ended(bool (&lost_reader)[remote_terminals::ALL_TERMINALS]);
+void forget_ended(std::vector<std::uint32_t> &ended);
 
 // program's connection for channel, nullptr if none
 Connection *find(std::uint32_t program, std::uint32_t channel);

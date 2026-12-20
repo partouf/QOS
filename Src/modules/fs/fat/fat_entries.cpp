@@ -1,6 +1,7 @@
 // What FAT16 and FAT32 share (see fat_entries.h)
 #include "fat/fat_entries.h"
 #include "qos/memory.h"
+#include "qos/modules/uptime.h"
 
 namespace fs::fat::detail {
 
@@ -327,15 +328,75 @@ void split_path(const std::string_view path, std::string_view &parent, std::stri
 	name = slash == std::string_view::npos ? path : path.substr(slash + 1);
 }
 
+Stamp stamp_of(const std::uint32_t utc_seconds)
+{
+	constexpr std::uint32_t SECONDS_PER_DAY = 86400;
+	constexpr std::int64_t DAYS_TO_1980 = 3652;	// 1970-01-01 to 1980-01-01
+	const std::int64_t days = utc_seconds / SECONDS_PER_DAY;
+	if (days < DAYS_TO_1980) {
+		return {EARLIEST_DATE, 0};
+	}
+	const std::uint32_t second_of_day = utc_seconds % SECONDS_PER_DAY;
+	// Howard Hinnant's civil_from_days
+	const std::int64_t z = days + 719468;
+	const std::int64_t era = z / 146097;
+	const std::int64_t day_of_era = z - era * 146097;
+	const std::int64_t year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36524 - day_of_era / 146096) / 365;
+	const std::int64_t day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+	const std::int64_t shifted_month = (5 * day_of_year + 2) / 153;
+	const auto day = static_cast<std::uint32_t>(day_of_year - (153 * shifted_month + 2) / 5 + 1);
+	const auto month = static_cast<std::uint32_t>(shifted_month < 10 ? shifted_month + 3 : shifted_month - 9);
+	const auto year = static_cast<std::uint32_t>(year_of_era + era * 400 + (month <= 2 ? 1 : 0));
+	if (year > 2107) {
+		return {static_cast<std::uint16_t>((127u << 9) | (12u << 5) | 31u), static_cast<std::uint16_t>((23u << 11) | (59u << 5) | 29u)};
+	}
+	const auto hours = second_of_day / 3600;
+	const auto minutes = second_of_day / 60 % 60;
+	const auto seconds = second_of_day % 60;
+	return {static_cast<std::uint16_t>((year - 1980) << 9 | month << 5 | day),
+		static_cast<std::uint16_t>(hours << 11 | minutes << 5 | seconds / 2)};
+}
+
+std::uint32_t seconds_of(const std::uint16_t date, const std::uint16_t time)
+{
+	const std::int64_t year = 1980 + (date >> 9);
+	const std::uint32_t month = date >> 5 & 0xF;
+	const std::uint32_t day = date & 0x1F;
+	if (month < 1 || month > 12 || day < 1) {
+		return 0;
+	}
+	// Howard Hinnant's days_from_civil
+	const std::int64_t y = year - (month <= 2 ? 1 : 0);
+	const std::int64_t era = y / 400;
+	const std::int64_t year_of_era = y - era * 400;
+	const std::int64_t day_of_year = (153 * (month > 2 ? month - 3 : month + 9) + 2) / 5 + day - 1;
+	const std::int64_t day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+	const std::int64_t days = era * 146097 + day_of_era - 719468;
+	const std::uint32_t second_of_day = (time >> 11) * 3600 + (time >> 5 & 0x3F) * 60 + (time & 0x1F) * 2;
+	return static_cast<std::uint32_t>(days * 86400 + second_of_day);
+}
+
+void stamp_made(DirEntry &entry)
+{
+	const auto now = stamp_of(uptime::utc_seconds());
+	entry.created_date = entry.written_date = entry.accessed_date = now.date;
+	entry.created_time = entry.written_time = now.time;
+	entry.created_tenths = 0;
+}
+
+void stamp_written(DirEntry &entry)
+{
+	const auto now = stamp_of(uptime::utc_seconds());
+	entry.written_date = entry.accessed_date = now.date;
+	entry.written_time = now.time;
+}
+
 DirEntry new_directory_entry(const std::uint32_t cluster)
 {
 	DirEntry entry{};
 	memset(entry.name, ' ', sizeof(entry.name));
 	entry.attributes = ATTR_DIRECTORY;
-	// modules can't read the clock yet: the earliest valid date, 1980-01-01 0:00
-	entry.written_date = EARLIEST_DATE;
-	entry.created_date = EARLIEST_DATE;
-	entry.accessed_date = EARLIEST_DATE;
+	stamp_made(entry);
 	entry.first_cluster = static_cast<std::uint16_t>(cluster & 0xFFFF);
 	entry.first_cluster_high = static_cast<std::uint16_t>(cluster >> 16);
 	return entry;

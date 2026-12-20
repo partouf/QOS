@@ -104,16 +104,14 @@ void Lookups::remember(const std::string_view path, const Found &found, const st
 	memcpy(&slot->found, &found, sizeof(found));
 }
 
-void Lookups::update_entry(const std::uint32_t sector, const std::uint32_t offset, const std::uint32_t size,
-	const std::uint32_t first_cluster, const std::uint16_t first_cluster_high)
+void Lookups::update_entry(const std::uint32_t sector, const std::uint32_t offset, const DirEntry &updated,
+	const std::uint32_t first_cluster)
 {
 	const qos::SpinLock::HoldKeepingInterrupts hold{lock_};
 	for (auto &entry : entries_) {
 		auto &found = entry.found;
 		if (entry.path_length != 0 && found.entry_sector == sector && found.entry_offset == offset) {
-			found.entry.size = size;
-			found.entry.first_cluster = static_cast<std::uint16_t>(first_cluster);
-			found.entry.first_cluster_high = first_cluster_high;
+			found.entry = updated;
 			found.cluster = first_cluster;
 		}
 	}

@@ -68,17 +68,12 @@ namespace channels::streams {
 
 void forget_ended()
 {
-	bool lost_reader[remote_terminals::ALL_TERMINALS] = {};
-	connections::forget_ended(lost_reader);
-	bool shown[TERMINALS];
-	for (std::uint32_t terminal = 0; terminal < remote_terminals::ALL_TERMINALS; ++terminal) {
-		if (terminal < TERMINALS) {
-			shown[terminal] = lost_reader[terminal];
-		} else if (lost_reader[terminal]) {
-			remote_terminals::set_mode(terminal, DEFAULT_MODES);
-		}
+	std::vector<std::uint32_t> ended;
+	connections::forget_ended(ended);
+	for (const auto program : ended) {
+		input::reset_modes_of(program);
+		remote_terminals::reset_modes_of(program);
 	}
-	input::reset_modes(shown);
 }
 
 std::uint32_t write(const std::uint32_t channel, const std::span<const char> data)

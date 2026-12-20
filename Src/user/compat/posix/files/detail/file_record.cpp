@@ -34,7 +34,7 @@ namespace qos::posix::files::detail {
 
 namespace descriptors = qos::posix::descriptors;
 
-constinit File files[descriptors::DESCRIPTOR_COUNT];
+constinit PerFile<File> files;
 
 std::string_view File::path_view() const
 {
@@ -63,7 +63,7 @@ std::string fs_path(const char *path)
 	return qos::posix::paths::fs_path(path);
 }
 
-int fill_status(const fs::Entry &entry, struct stat *status)
+int fill_status(const fs::Entry &entry, const std::string_view path, struct stat *status)
 {
 	*status = {};
 	const bool is_directory = entry.type == fs::Type::DIRECTORY;
@@ -83,6 +83,12 @@ int fill_status(const fs::Entry &entry, struct stat *status)
 	status->st_size = entry.size == fs::NO_SIZE ? 0 : entry.size;
 	status->st_nlink = 1;
 	status->st_blksize = is_directory ? 0 : FILE_BLOCK_SIZE;
+	if (entry.type == fs::Type::REGULAR || is_directory) {
+		const auto modified = static_cast<time_t>(fs::modified(path));
+		status->st_mtim.tv_sec = modified;
+		status->st_atim.tv_sec = modified;
+		status->st_ctim.tv_sec = modified;
+	}
 	return 0;
 }
 

@@ -54,6 +54,11 @@ public:
 
 	void clear();
 
+	// Everything into bigger (at least capacity() bytes): what it holds and
+	// what was placed after its end, in the same order from bigger's start;
+	// the old buffer isn't used any more
+	void move_to(std::span<std::byte> bigger);
+
 private:
 	void copy_in(std::uint32_t offset, std::span<const std::byte> bytes);	// offset after its end
 

@@ -204,7 +204,7 @@ QOS; the others are from the build machine's trace and QOS's code.
 4. **Limits still fixed:**
    - file descriptors: libposix's table, 35 (3 + `FOPEN_MAX`,
      `RLIMIT_NOFILE`); Chrome's processes reach numbers above 200;
-   - `RLIMIT_NPROC` 8 per family; Chrome runs 8 processes or more;
+   - `RLIMIT_NPROC` 64 per family (was 8 when this was written); Chrome runs 8 processes or more;
    - 64 thread stack slots per program (`threads::MAX_STACKS`); whether
      libpthread still takes one per Linux thread, now that its stack comes
      from a reservation, isn't checked;

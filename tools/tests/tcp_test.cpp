@@ -298,6 +298,19 @@ void test_ring()
 	check(ring.read(std::span{joined}.first(2)) == 2 && ring.write(bytes({3, 4})) == 2, "ring: emptied, the gap filled");
 	ring.extend(4);
 	check(ring.read(joined) == 6 && joined[0] == std::byte{3} && joined[5] == std::byte{8}, "ring: what was placed is there");
+	// growing: what it holds wraps the end, a piece placed after a gap; all of
+	// it in order in the bigger buffer
+	ring.clear();
+	check(ring.write(bytes({1, 2, 3, 4, 5, 6})) == 6 && ring.read(std::span{joined}.first(5)) == 5
+		&& ring.write(bytes({7, 8, 9})) == 3 && ring.place(1, bytes({11, 12})), "ring: before growing (wrapped, a placed piece)");
+	std::array<std::byte, 16> bigger{};
+	ring.move_to(bigger);
+	check(ring.capacity() == 16 && ring.size() == 4 && ring.free() == 12, "ring: grown, what it held");
+	check(ring.write(bytes({10})) == 1, "ring: the gap filled after growing");
+	ring.extend(2);
+	std::array<std::byte, 16> grown{};
+	check(ring.read(grown) == 7 && grown[0] == std::byte{6} && grown[3] == std::byte{9} && grown[4] == std::byte{10}
+		&& grown[6] == std::byte{12}, "ring: in order after growing, the placed piece kept");
 	netstack::ByteRing none;
 	check(none.capacity() == 0 && none.write(bytes({1})) == 0 && none.peek(0, all) == 0, "ring: without a buffer");
 }

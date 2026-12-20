@@ -113,4 +113,26 @@ int lua_status(lua_State *lua)
 	}
 }
 
+// Lua: qos.kill(number) -> "ending" (it and the programs started from it
+// end at their next call into the kernel), or nil and "no program" / "not
+// allowed" (the system call END: probed is a daemon, so it may end any
+// program of its group or a less privileged one)
+int lua_kill(lua_State *lua)
+{
+	switch (qos::runtime::end(lua_state::checked_word(lua, 1))) {
+	case qos::run::EndResult::ENDING:
+		lua_pushliteral(lua, "ending");
+		return 1;
+	case qos::run::EndResult::NO_PROGRAM:
+		lua_pushnil(lua);
+		lua_pushliteral(lua, "no program");
+		return 2;
+	case qos::run::EndResult::NOT_ALLOWED:
+		break;
+	}
+	lua_pushnil(lua);
+	lua_pushliteral(lua, "not allowed");
+	return 2;
+}
+
 } // namespace probed::programs

@@ -34,8 +34,8 @@ struct Action {
 
 // What the new program's descriptors lead to: this program's open files
 struct Table {
-	std::array<descriptors::OpenFile, descriptors::DESCRIPTOR_COUNT> leads_to;
-	std::array<bool, descriptors::DESCRIPTOR_COUNT> is_made;	// by a file action
+	std::vector<descriptors::OpenFile> leads_to;	// descriptors::limit() of them
+	std::vector<bool> is_made;	// by a file action
 	std::string directory;	// CHANGE_DIRECTORY's, "" if none
 	std::vector<int> opened;	// descriptors of this program's for OPEN, closed again at the end
 

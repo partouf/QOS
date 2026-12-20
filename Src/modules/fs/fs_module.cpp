@@ -113,6 +113,17 @@ bool fs::status(const std::string_view given, const std::span<char> out, const s
 	return detail::put_listed(result, out, name);
 }
 
+std::uint32_t fs::modified(const std::string_view given)
+{
+	const links::Followed followed{given, links::Last::FOLLOW};
+	const auto path = followed.path();
+	Listed result;
+	if (const auto mounted = mounts::of_caller(path)) {
+		return mounted->layer->status(mounted->program, mounted->relative, result) ? result.modified : 0;
+	}
+	return disk::status(path, result) ? result.modified : 0;
+}
+
 std::uint32_t fs::size(const std::string_view given)
 {
 	const links::Followed followed{given, links::Last::FOLLOW};
@@ -220,22 +231,24 @@ bool fs::rename(const std::string_view given_from, const std::string_view given_
 	return disk::rename(from, to);
 }
 
-// A directory's entries: of a layer under a mount point, else of the disk;
-// the root lists the caller's mount points after the disk's entries
+// A directory's entries: its own (of a layer under a mount point, else of
+// the disk), then its links; the root lists the caller's mount points after
+// those
 bool fs::entry(const std::string_view given, const std::uint32_t index, const std::span<char> out, const std::span<char> name)
 {
 	const links::Followed followed{given, links::Last::FOLLOW};
 	const auto directory = followed.path();
+	const auto mounted = mounts::of_caller(directory);
+	const auto own_entry = [&mounted, directory](const std::uint32_t at, Listed &entry) {
+		return mounted ? mounted->layer->entry(mounted->program, mounted->relative, at, entry)
+			: disk::entry(directory, at, entry);
+	};
 	Listed result;
-	if (const auto mounted = mounts::of_caller(directory)) {
-		return mounted->layer->entry(mounted->program, mounted->relative, index, result)
-			&& detail::put_listed(result, out, name);
-	}
-	if (disk::entry(directory, index, result)) {
+	if (own_entry(index, result)) {
 		return detail::put_listed(result, out, name);
 	}
-	std::uint32_t disk_entries = 0;	// past the disk's: how many it has, then its links
-	while (disk::entry(directory, disk_entries, result)) {
+	std::uint32_t disk_entries = 0;	// past its own: how many it has, then its links
+	while (own_entry(disk_entries, result)) {
 		++disk_entries;
 	}
 	if (index < disk_entries) {
@@ -485,6 +498,7 @@ namespace fs::detail {
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<fs::exists>("exists"),
 	qos::module_api::export_function<static_cast<bool (*)(std::string_view, std::span<char>, std::span<char>)>(fs::status)>("status"),
+	qos::module_api::export_function<fs::modified>("modified"),
 	qos::module_api::export_function<fs::size>("size"),
 	qos::module_api::export_function<fs::read>("read"),
 	qos::module_api::export_function<fs::write>("write"),

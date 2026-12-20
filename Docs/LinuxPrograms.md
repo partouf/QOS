@@ -70,7 +70,7 @@ it as a 32-bit one; glibc and musl don't use it).
 
 | | |
 |---|---|
-| files (`files.cpp`) | `open`, `openat`, `creat`, `read`, `pread64`, `fadvise64` (advice: 0), `write`, `readv`, `writev`, `close`, `lseek`, `_llseek`, `statx`, `access`, `faccessat`, `faccessat2` (its flags ignored), `readlink`, `readlinkat`, `ioctl` (a terminal's modes and size: `TCGETS`, `TCSETS`, `TIOCGWINSZ`), `mkdir`, `rename`, `unlink`, `rmdir` and their `*at` forms, `chmod`, `chown` (to root, whose all are), `truncate`, `utimensat` (QOS keeps no times), `fcntl`, `dup`, `dup2`, `dup3`, `pipe`, `pipe2` (libposix's: shared with copies, so BusyBox's `sh` runs `a | b` itself), `fsync`, `fallocate` (mode 0), in 64-bit `statfs` and `fstatfs` (from `fs::space`, Linux's magic numbers: FAT `msdos`, `/tmp` `tmpfs`, `/proc` `proc`, `/dev` `devtmpfs`, QOS's own format `0x514F53`; a memfd `tmpfs`, a socket `sockfs`; each call said on standard error, with the path or descriptor and the answer: Chrome's are libselinux asking for `/sys/fs/selinux` and `/selinux`) |
+| files (`files.cpp`) | `open`, `openat`, `creat`, `read`, `pread64`, `fadvise64` (advice: 0), `write`, `readv`, `writev`, `close`, `lseek`, `_llseek`, `statx`, `access`, `faccessat`, `faccessat2` (its flags ignored), `readlink`, `readlinkat`, `ioctl` (a terminal's modes and size: `TCGETS`, `TCSETS`, `TIOCGWINSZ`; on any descriptor `FIONBIO`, `FIOCLEX`, `FIONCLEX`, as libuv sets its stdio), `mkdir`, `rename`, `unlink`, `rmdir` and their `*at` forms, `chmod`, `chown` (to root, whose all are), `truncate`, `utimensat` (QOS keeps no times), `fcntl`, `dup`, `dup2`, `dup3`, `pipe`, `pipe2` (libposix's: shared with copies, so BusyBox's `sh` runs `a | b` itself), `fsync`, `fallocate` (mode 0), in 64-bit `statfs` and `fstatfs` (from `fs::space`, Linux's magic numbers: FAT `msdos`, `/tmp` `tmpfs`, `/proc` `proc`, `/dev` `devtmpfs`, QOS's own format `0x514F53`; a memfd `tmpfs`, a socket `sockfs`; each call said on standard error, with the path or descriptor and the answer: Chrome's are libselinux asking for `/sys/fs/selinux` and `/selinux`) |
 | directories (`directories.cpp`) | `getdents64`, `getcwd`, `chdir`, `fchdir`; `openat` and the like relative to an open one |
 | memory (`memory.cpp`) | `mmap2` and `mmap` (new memory in the heap; or in the pages below it for a file's contents, a chosen address or code, below; an address asked for without `MAP_FIXED` taken where it is free, as Linux does; or `/dev/fb0`), `munmap`, `mprotect`, `mremap` (in place where it shrinks; moved with `MREMAP_MAYMOVE`, also `MREMAP_FIXED` and `MREMAP_DONTUNMAP`: QOS moves no pages, so new ones are taken and what was in the old ones copied, with their rights, which `set_rights` keeps; growing in place: `ENOMEM`; Bun moves its own code so), `mincore` (`ENOMEM` below the user range and for pages not taken; 0 for reservations without memory), `msync` (nothing to write back), `arch_prctl` in 64-bit, `set_thread_area` (through QKernel's `SET_THREAD_BASE`, `Docs/Threads.md`, choice 6; `GS` is shared: the program's TLS and `bin/linux`'s own, its `errno` and the C library's locks. Each system call switches to `bin/linux`'s first (`enter_own`) and back last (`leave_to_program`), a signal handler the other way round, with `SET_THREAD_BASE` only when the base differs: for a program with TLS, two more calls per system call) |
 | the program (`process.cpp`) | `sysinfo` (memory: the module `memory`'s frames), `sched_getaffinity` (one processor), `sigaltstack` (accepted; handlers run on the program's stack), `exit`, `exit_group`, `getpid`, `gettid`, `uname` (the machine QOS's own: `i686` or `x86_64`), `time`, `clock_gettime`, `clock_nanosleep` (also the 64-bit ones), `gettimeofday`, `getrandom`, `ugetrlimit` (`getrlimit`), `prlimit64` (reading only), `getrusage`, the user and group (0) |
@@ -159,7 +159,7 @@ here:
   program is ended by any signal that would end one by itself (0, `SIGCHLD`,
   `SIGSTOP` and the like do nothing).
 
-At most 8 programs of one family run at a time (`RLIMIT_NPROC`). Threads
+At most 64 programs of one family run at a time (`RLIMIT_NPROC`; up to 256 with `setrlimit`). Threads
 have no limit of their own on Linux (they count in `RLIMIT_NPROC`); on QOS
 a program's `RLIMIT_NTHR` (unlimited unless its starter or a QOS program
 lowers it) refuses one more with `EAGAIN`.
@@ -280,6 +280,7 @@ timer thread, editing and writing a file.
 | `elf_file.cpp` | checking the file; the segments into pages, at their own addresses or (position-independent) where there is room, with their protection; the interpreter |
 | `initial_stack.cpp` | the stack as Linux's `execve` makes it, and the jump |
 | `system_calls.cpp` | the entry and the calls |
+| `tracing.cpp` | `--trace`, `LINUX_TRACE`: a line per system call (below, "Tracing") |
 
 Memory: `linux` is at `0x400000`, a static Linux program usually at
 `0x08048000`, the heap from `0x10000000`. In the 64-bit image `linux` is far
@@ -326,10 +327,73 @@ wait (`EINTR`), `epoll`, `ioctl`'s `FIONBIO`/`FIONREAD`.
 
 ## Not there yet
 
-- Removing a directory (the module `fs` can't).
+- Removing a directory on QOS's own volume (on the FAT32 data partition an empty one goes, `rmdir`, since 2026-12-20).
 - `/proc/meminfo` and the like, `statfs`;
   writing a mapped file back (`MAP_SHARED` with `PROT_WRITE`).
-- Signals from another program.
+- Signals from another program: only `END` reaches one (`kill` of
+  another process ends it, if it is one the caller started); a child
+  can't signal its parent (`( kill -INT $$ ) &`: `EPERM`).
+- A QOS program started from a Linux program (`/bin/ls` from bash) gets
+  neither the program's in-program pipes nor its `/tmp`: its output is
+  lost. The `claude` script puts Ubuntu's programs (`/data/linux/usr/bin`)
+  first in `PATH`; the real fix hands pipes over as fs streams and `/tmp`
+  with `fs::inherit`.
+- `mknod` with `S_IFIFO` (`mkfifo`).
+
+## Waiting, terminals, children (2026-12-20)
+
+- **Never waiting under the lock:** `read` and `write` (pipes, eventfds,
+  terminals, streams) and the socket calls go through
+  `waiting::unlocked_while_waiting`: tried non-blocking, and while that
+  says `EAGAIN` on a descriptor the program didn't make non-blocking, the
+  lock around the system calls is let go while it waits. Before, a thread
+  waiting in `read` on a pipe kept every other thread out, also the one
+  that would write to it (Node signals its threads through pipes: Claude
+  Code hung).
+- **`SIGCHLD`** comes while the program waits in `poll`, `epoll_wait`,
+  `select` or `sigsuspend` (`children::note_ended`, looked at every 10 ms
+  while children run): the wait ends with `EINTR`, the handler runs.
+  libuv learns of its children's ends that way.
+- **The terminal's modes** belong to the program that set them
+  (`channels`): a child that inherits the terminal and ends no longer
+  puts a raw terminal back into line mode.
+- **`/dev/tty`** is a copy of the standard input; opened with `O_NONBLOCK`
+  (or set so with `fcntl`), `bin/linux` keeps that for it alone and
+  answers `EAGAIN` when nothing was typed (Claude Code drains it on exit).
+- **`/dev/fd/N`, `/proc/self/fd/N`, `/dev/stdin|stdout|stderr`:** open
+  (a copy of the descriptor), `stat`, `access`, `readlink` (bash's `<(...)`).
+- **Calls added:** `sched_yield`, `sched_getscheduler`/`getparam`/
+  `setscheduler`/`setparam`, `sched_get_priority_min`/`max` (ordinary
+  scheduling only); `setsid`, `getsid`, `getpgid` (each program its own
+  session and group); `capget` (no capabilities); `clock_getres` (1 ns);
+  `io_uring_setup` and `inotify_init1` answer `ENOSYS` without a message.
+
+## Pages with threads
+
+QKernel refuses `PROTECT_PAGES` and `UNMAP_PAGES` in a program with
+threads (no TLB shootdown: another core could keep the old rights or a
+freed frame). `memory.cpp` then does what is safe: `mprotect` (and `mmap`
+with `MAP_FIXED`) asking for no more rights than the pages have (read only
+or `PROT_NONE` on writable pages) succeeds and leaves them as they are,
+the program's own protection of its own memory; `munmap` keeps writable
+pages it can't give back (`kept`), free for the program, zeroed when
+taken again, so no frame goes anywhere. What can't be pretended: making
+pages executable (`EACCES`). Until QKernel has a shootdown (`OpenWork.md`).
+
+## Tracing
+
+`linux --trace[=WHICH] FILE ...`, or `LINUX_TRACE=WHICH` in the environment
+(kept by the program's copies and `exec`): every system call of the Linux
+program that `WHICH` names gets a line once it returns, as strace prints
+them, on QOS's error stream (not the program's descriptor 2): its number,
+its six argument registers in hex, the result (an error as `-N`). `WHICH`:
+`all` (also without `=`), `failed` (only calls that return an error), or
+call numbers separated by commas (`9,10,11`: `mmap`, `mprotect`, `munmap`
+in 64-bit). A call that doesn't return (`exit_group`) has no line.
+Every line names its thread (`[id]`: the program's number for the first);
+`read` and `write` show their first 48 bytes; with `all` or numbers a line
+also as each call starts (`[id] > N(...)`), so the last line of a thread
+that hangs names the call it waits in. `tracing.cpp`, no rebuild needed.
 
 ## Testing
 
@@ -348,6 +412,18 @@ times and checks what stays and what doesn't. The same files run on Linux
 itself: `Output/linux_sysinfo a b`, `Output/linux_int80`,
 `Output/linux_glibc`, `Output/linux_exec`, `Output/linux_forktest` (`linux_fork`
 there: `fork` and waiting).
+
+Node.js (2026-12-20): the official build of Node 24.15 (glibc, dynamic; its
+libraries `libstdc++`, `libgcc_s`, `libdl`, `libpthread`, `libm`, `libc`
+in `/data/linux/lib/x86_64-linux-gnu`, as `ldd` lists them) runs with
+`--jitless`, in QEMU and on the E-350: `linux /data/node/node --jitless
+SCRIPT`. Without it V8 makes its JIT's pages executable while its threads
+run, which QKernel refuses (no TLB shootdown, `OpenWork.md`); the other
+rights it takes away are left as they are (below, "Pages with threads").
+Claude Code 2.1.112, the last one published as JavaScript (`cli.js` of
+the npm package `@anthropic-ai/claude-code`; later ones are Bun
+executables, whose x64 build needs SSE4, which the E-350 lacks) prints
+its version: `linux /data/node/node --jitless /data/cc/cli.js --version`.
 
 A program made by others: Ubuntu's 32-bit BusyBox (`apt-get download
 busybox-static:i386`, unpacked with `dpkg-deb -x`, 272 tools in one static

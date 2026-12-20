@@ -18,6 +18,12 @@ bool add(posix::thread_records::Record &record);
 // Take it out again (its thread has ended, or never started)
 void remove(posix::thread_records::Record &record);
 
+// In a copy of the program (fork): record is the only thread's, the
+// others' are out of the table (only the calling thread goes on in a
+// copy). The table's lock may have been held by another thread when the
+// copy was made: it is let go first.
+void keep_only(posix::thread_records::Record &record);
+
 // Whether thread names a record in the table (or the main thread's)
 bool is_known(pthread_t thread);
 

@@ -24,6 +24,8 @@
 // byte, its colours in the high one. Pure: bytes in, cells out; host
 // tests: tools/tests/grid_test.cpp.
 
+#include "unicode.h"
+
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -126,6 +128,7 @@ private:
 	bool is_reverse_ = false;
 	bool is_hidden_ = false;
 	bool is_line_drawing_ = false;	// G0 is the VT100 special graphics
+	unicode::Utf8Reader utf_8_;	// a character whose bytes came in more than one write
 	bool is_auto_wrap_ = true;
 	bool is_insert_ = false;
 	bool is_cursor_shown_ = true;

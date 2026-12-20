@@ -7,11 +7,13 @@
 #include <fcntl.h>
 #include <stdarg.h>
 #include <sys/file.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include "files/files.h"
 #include "threads/waiting.h"
+#include "per_file.h"
 #include "qos/abi/limits.h"
 
 #include <array>
@@ -20,30 +22,27 @@
 
 namespace qos::posix::descriptors::detail {
 
-static_assert(qos::limits::DEFAULTS.open_files.current == DESCRIPTOR_COUNT);
-
 struct Entry {
 	const Operations *operations;	// nullptr: free
 	int descriptors;		// how many lead to it; 0 with operations: being closed
 	bool is_nonblocking;
-	std::uint32_t uses = 0;		// reads and writes through read and write (uses_of)
+	std::uint32_t uses;		// reads and writes through read and write (uses_of)
 };
 
-constinit Entry open_files[DESCRIPTOR_COUNT] = {
-	{&qos::posix::files::STANDARD_OPERATIONS, 1, false},
-	{&qos::posix::files::STANDARD_OPERATIONS, 1, false},
-	{&qos::posix::files::STANDARD_OPERATIONS, 1, false},
-};
+Entry first_entry(const std::size_t file)
+{
+	return file < STANDARD_COUNT ? Entry{&qos::posix::files::STANDARD_OPERATIONS, 1, false, 0} : Entry{};
+}
+
+constinit PerFile<Entry> open_files{first_entry};
 
 // By descriptor
-constinit std::array<OpenFile, DESCRIPTOR_COUNT> leads_to = [] {
-	std::array<OpenFile, DESCRIPTOR_COUNT> all;
-	all.fill(OpenFile::NONE);
-	for (int fd = 0; fd < STANDARD_COUNT; ++fd) {
-		all[static_cast<std::size_t>(fd)] = static_cast<OpenFile>(fd);
-	}
-	return all;
-}();
+OpenFile first_lead(const std::size_t fd)
+{
+	return fd < STANDARD_COUNT ? static_cast<OpenFile>(fd) : OpenFile::NONE;
+}
+
+constinit PerFile<OpenFile> leads_to{first_lead};
 
 // Around changes of the two (threads that open and close at the same
 // time), never around what a kind does
@@ -56,18 +55,26 @@ public:
 	Lock &operator=(const Lock &) = delete;
 };
 
+// Whether fd may lead somewhere: its table entry was ever made (one that
+// wasn't leads nowhere, without asking for the limit on every call)
 bool is_valid(const int fd)
 {
-	return fd >= 0 && fd < DESCRIPTOR_COUNT;
+	return fd >= 0 && leads_to.has(static_cast<std::size_t>(fd));
 }
 
 OpenFile &slot_of(const int fd) { return leads_to[static_cast<std::size_t>(fd)]; }
 
-// The lowest free descriptor from first on, -1 if none (Lock held)
+// The lowest free descriptor from first on below the limit, -1 if none,
+// -2 without memory for the table (Lock held)
 int free_descriptor(const int first)
 {
-	for (int fd = first; fd < DESCRIPTOR_COUNT; ++fd) {
-		if (slot_of(fd) == OpenFile::NONE) {
+	const int most = limit();
+	for (int fd = first; fd < most; ++fd) {
+		const auto *slot = leads_to.at(static_cast<std::size_t>(fd));
+		if (slot == nullptr) {
+			return -2;
+		}
+		if (*slot == OpenFile::NONE) {
 			return fd;
 		}
 	}
@@ -93,12 +100,12 @@ int duplicate(const int fd, const int first)
 	if (!is_valid(fd) || slot_of(fd) == OpenFile::NONE) {
 		return failed(EBADF);
 	}
-	if (first < 0 || first >= DESCRIPTOR_COUNT) {
+	if (first < 0 || first >= limit()) {
 		return failed(EINVAL);
 	}
 	const int copy = free_descriptor(first);
-	if (copy == -1) {
-		return failed(EMFILE);
+	if (copy < 0) {
+		return failed(copy == -1 ? EMFILE : ENOMEM);
 	}
 	slot_of(copy) = slot_of(fd);
 	++open_files[index_of(slot_of(fd))].descriptors;
@@ -115,17 +122,33 @@ int failed(const int error)
 	return -1;
 }
 
+int limit()
+{
+	rlimit allowed{};
+	if (getrlimit(RLIMIT_NOFILE, &allowed) != 0 || allowed.rlim_cur > PerFile<int>::CAPACITY - STANDARD_COUNT) {
+		return static_cast<int>(PerFile<int>::CAPACITY - STANDARD_COUNT);
+	}
+	return static_cast<int>(allowed.rlim_cur);
+}
+
 int allocate(const Operations &operations)
 {
 	const detail::Lock lock;
 	const int fd = detail::free_descriptor(0);
-	if (fd != -1) {
-		for (int file = STANDARD_COUNT; file < DESCRIPTOR_COUNT; ++file) {
-			if (detail::open_files[file].operations == nullptr) {
-				detail::open_files[file] = {&operations, 1, false};
-				detail::slot_of(fd) = static_cast<OpenFile>(file);
-				return fd;
-			}
+	if (fd < 0) {
+		return failed(fd == -1 ? EMFILE : ENOMEM);
+	}
+	// an open file for each descriptor at most: one is free below this
+	const int files = limit() + STANDARD_COUNT;
+	for (int file = STANDARD_COUNT; file < files; ++file) {
+		auto *entry = detail::open_files.at(static_cast<std::size_t>(file));
+		if (entry == nullptr) {
+			return failed(ENOMEM);
+		}
+		if (entry->operations == nullptr) {
+			*entry = {&operations, 1, false, 0};
+			detail::slot_of(fd) = static_cast<OpenFile>(file);
+			return fd;
 		}
 	}
 	return failed(EMFILE);
@@ -302,8 +325,11 @@ int dup2(const int fd, const int target)
 	{
 		const detail::Lock lock;
 		const auto file = descriptors::open_file_of(fd);
-		if (file == descriptors::OpenFile::NONE || !detail::is_valid(target)) {
+		if (file == descriptors::OpenFile::NONE || target < 0 || target >= descriptors::limit()) {
 			return descriptors::failed(EBADF);
+		}
+		if (detail::leads_to.at(static_cast<std::size_t>(target)) == nullptr) {
+			return descriptors::failed(ENOMEM);
 		}
 		if (fd == target) {
 			return target;

@@ -1,7 +1,7 @@
 #pragma once
 // The memory layer of the module fs (fs::Layer::MEMORY, Docs/FsLayers.md):
-// files in memory, each program's own, gone when its mount is. Files only,
-// no directories inside; at most fs::MEMORY_LIMIT bytes per program and
+// files and directories in memory, each program's own, gone when its mount
+// is (a directory removed only when empty); at most fs::MEMORY_LIMIT bytes per program and
 // TOTAL_LIMIT for all programs together (the kernel heap is 32MB).
 #include "layers/layer.h"
 

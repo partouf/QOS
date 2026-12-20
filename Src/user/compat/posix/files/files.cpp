@@ -159,7 +159,7 @@ int stat(const char *path, struct stat *status)
 	if (!followed->entry) {
 		return qos::posix::descriptors::failed(ENOENT);
 	}
-	return detail::fill_status(*followed->entry, status);
+	return detail::fill_status(*followed->entry, followed->path, status);
 }
 
 int unlink(const char *path)
@@ -234,10 +234,11 @@ int lstat(const char *path, struct stat *status)
 		return qos::posix::descriptors::failed(EFAULT);
 	}
 	fs::Entry entry;
-	if (!fs::status(detail::fs_path(path), entry)) {
+	const auto place = detail::fs_path(path);
+	if (!fs::status(place, entry)) {
 		return qos::posix::descriptors::failed(ENOENT);
 	}
-	return detail::fill_status(entry, status);
+	return detail::fill_status(entry, place, status);
 }
 
 // A link's target (fs::target): links are in fs's layers (proc/self/exe);
@@ -343,11 +344,24 @@ int rename(const char *from, const char *to)
 	if (!fs::status(source, from_entry)) {
 		return qos::posix::descriptors::failed(ENOENT);
 	}
-	if (from_entry.type != fs::Type::REGULAR) {
-		return qos::posix::descriptors::failed(from_entry.type == fs::Type::DIRECTORY ? EISDIR : ENOENT);
+	const bool moves_directory = from_entry.type == fs::Type::DIRECTORY;
+	if (!moves_directory && from_entry.type != fs::Type::REGULAR) {
+		return qos::posix::descriptors::failed(ENOENT);
 	}
-	if (fs::Entry to_entry; fs::status(target, to_entry) && to_entry.type == fs::Type::DIRECTORY) {
-		return qos::posix::descriptors::failed(EISDIR);
+	// a file over a file, a directory over an empty one (or nothing there)
+	if (fs::Entry to_entry; fs::status(target, to_entry)) {
+		const bool is_directory_there = to_entry.type == fs::Type::DIRECTORY;
+		if (!moves_directory && is_directory_there) {
+			return qos::posix::descriptors::failed(EISDIR);
+		}
+		if (moves_directory && !is_directory_there) {
+			return qos::posix::descriptors::failed(ENOTDIR);
+		}
+		fs::Entry first;
+		std::string name;
+		if (moves_directory && source != target && fs::entry(target, 0, first, name)) {
+			return qos::posix::descriptors::failed(ENOTEMPTY);
+		}
 	}
 	if (qos::posix::paths::are_on_different_volumes(source, target)) {
 		return qos::posix::descriptors::failed(EXDEV);
@@ -355,7 +369,11 @@ int rename(const char *from, const char *to)
 	if (fs::rename(source, target)) {
 		return 0;
 	}
-	// the source isn't the program's to change, or the target can't be made there
+	// the source isn't the program's to change, or the target can't be made
+	// there (a directory: only the memory layer, /tmp, renames one)
+	if (moves_directory) {
+		return qos::posix::descriptors::failed(EXDEV);
+	}
 	const bool may_take = from_entry.group >= qos::runtime::group();
 	return qos::posix::descriptors::failed(may_take ? qos::posix::paths::why_not_made(target) : EACCES);
 }

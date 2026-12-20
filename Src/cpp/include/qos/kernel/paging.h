@@ -136,12 +136,22 @@ constexpr std::uintptr_t SCRATCH_PAGE = KERNEL_AREA_TOP + 0xE0FFF000;			// tempo
 constexpr std::uintptr_t LAPIC_PAGE = SCRATCH_PAGE - 0x1000;		// the local APIC's registers (qos/kernel/apic.h)
 constexpr std::uintptr_t IO_APIC_PAGE = SCRATCH_PAGE - 0x2000;		// the I/O APIC's registers
 constexpr std::uintptr_t MODULE_AREA_END = IO_APIC_PAGE;
-// The kernel heap (qos/kernel/heap.h): QKernel's and the modules' memory
+// The kernel heap (qos/kernel/heap.h): QKernel's and the modules' memory.
+// In 32-bit code 32MB of the kernel area (its page tables static, as the
+// kernel area's). In long mode the top 2GB's first GB above the low 4MB,
+// 1020MB: its page tables are made as it grows (map()), in the directory
+// under PML4 entry 511 that every space shares, so they need no copying
+// (2026-12-20: 32MB held only about 26 TCP connections' 1MB receive rings).
+#if defined(__x86_64__)
+constexpr std::uintptr_t KERNEL_HEAP_START = 0xFFFFFFFF80400000;	// KERNEL_BASE + KERNEL_LOW_END (below)
+constexpr std::uintptr_t KERNEL_HEAP_END = 0xFFFFFFFFC0000000;		// the end of that GB
+#else
 constexpr std::uintptr_t KERNEL_HEAP_START = SCRATCH_PAGE + 0x1000;
 constexpr std::uintptr_t KERNEL_HEAP_END = KERNEL_AREA_TOP + 0xE3000000;
+#endif
 // The boot disk in memory (BootInfo::ram_disk_*), at most 32MB (65535
 // sectors, the most a disk has)
-constexpr std::uintptr_t RAM_DISK_START = KERNEL_HEAP_END;
+constexpr std::uintptr_t RAM_DISK_START = KERNEL_AREA_TOP + 0xE3000000;
 constexpr std::uintptr_t RAM_DISK_END = KERNEL_AREA_TOP + 0xE5000000;
 // Devices' registers mapped for modules (qos/kernel/device_memory.h)
 constexpr std::uintptr_t DEVICE_AREA_START = RAM_DISK_END;
@@ -169,6 +179,7 @@ constexpr std::uintptr_t HIGH_USER_END = 0x0000800000000000;
 // at its own addresses.
 #if defined(__x86_64__)
 constexpr std::uintptr_t KERNEL_BASE = 0xFFFFFFFF80000000;
+static_assert(KERNEL_HEAP_START == KERNEL_BASE + KERNEL_LOW_END && KERNEL_HEAP_END == KERNEL_BASE + (std::uintptr_t{1} << 30));
 #else
 constexpr std::uintptr_t KERNEL_BASE = 0;
 #endif

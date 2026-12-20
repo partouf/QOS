@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <cstring>
 #include <span>
+#include <string>
 #include <string_view>
 
 namespace qos::posix::directories::detail {
@@ -128,17 +129,35 @@ int mkdir(const char *path, mode_t)
 	return 0;
 }
 
-// fs can't remove directories yet: one that exists is ENOTSUP
+// An empty directory away (fs::remove: on a FAT volume, the data
+// partition; QOS's own volume keeps its directories: EACCES)
 int rmdir(const char *path)
 {
 	if (path == nullptr) {
 		errno = EFAULT;
 		return -1;
 	}
+	const auto where = qos::posix::paths::fs_path(path);
 	fs::Entry entry;
-	const bool exists = fs::status(qos::posix::paths::fs_path(path), entry);
-	errno = !exists ? ENOENT : entry.type == fs::Type::DIRECTORY ? ENOTSUP : ENOTDIR;
-	return -1;
+	if (!fs::status(where, entry)) {
+		errno = ENOENT;
+		return -1;
+	}
+	if (entry.type != fs::Type::DIRECTORY) {
+		errno = ENOTDIR;
+		return -1;
+	}
+	fs::Entry first;
+	std::string name;
+	if (fs::entry(where, 0, first, name)) {
+		errno = ENOTEMPTY;
+		return -1;
+	}
+	if (!fs::remove(where)) {
+		errno = EACCES;
+		return -1;
+	}
+	return 0;
 }
 
 // A new directory whose name is template's with its last six X replaced

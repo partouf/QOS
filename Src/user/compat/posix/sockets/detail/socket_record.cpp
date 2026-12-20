@@ -33,7 +33,7 @@ namespace qos::posix::sockets::detail {
 
 namespace descriptors = qos::posix::descriptors;
 
-constinit std::array<Socket, descriptors::DESCRIPTOR_COUNT> sockets{};
+constinit PerFile<Socket> sockets;
 
 // The socket file, or nullptr with errno EBADF (not open) or ENOTSOCK
 Socket *socket_of(const descriptors::OpenFile file)

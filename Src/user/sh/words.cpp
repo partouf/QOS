@@ -14,6 +14,12 @@ bool is_name_part(const char c)
 	return is_name_start(c) || (c >= '0' && c <= '9');
 }
 
+// ?, #, *, @, 0 .. 9: one character each
+bool is_special(const char c)
+{
+	return c == '?' || c == '#' || c == '*' || c == '@' || (c >= '0' && c <= '9');
+}
+
 // The variable at command[at] (just after its '$'): its name, and in end
 // the index after it ("NAME" or "{NAME}"); an empty name if there is none
 std::string_view variable_at(const std::string_view command, const std::size_t at, std::size_t &end)
@@ -21,8 +27,8 @@ std::string_view variable_at(const std::string_view command, const std::size_t a
 	const bool braced = at < command.size() && command[at] == '{';
 	const std::size_t start = braced ? at + 1 : at;
 	std::size_t stop = start;
-	if (stop < command.size() && command[stop] == '?') {
-		++stop;	// the special parameter ?
+	if (stop < command.size() && is_special(command[stop])) {
+		++stop;	// a special parameter, or a script's argument
 	} else if (stop < command.size() && is_name_start(command[stop])) {
 		while (stop < command.size() && is_name_part(command[stop])) {
 			++stop;
@@ -216,6 +222,20 @@ bool split(const std::string_view text, Command &command, const Lookup lookup, s
 			std::size_t end = 0;
 			const auto name = detail::variable_at(text, i + 1, end);
 			const auto value = name.empty() ? std::nullopt : lookup(name);
+			if (value && name == "@") {
+				// "$@": each argument a word ("a$@b" with x y: "ax" "yb")
+				std::string_view rest{*value};
+				for (auto zero = rest.find('\0'); zero != std::string_view::npos; zero = rest.find('\0')) {
+					word += rest.substr(0, zero);
+					in_word = true;
+					end_word();
+					rest.remove_prefix(zero + 1);
+				}
+				word += rest;
+				in_word = in_word || !rest.empty();
+				i = end - 1;
+				continue;
+			}
 			if (value) {
 				word += *value;
 				i = end - 1;

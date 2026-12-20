@@ -1,10 +1,10 @@
 // Sockets for Linux programs (sockets.h)
 #include "sockets.h"
+#include "waiting.h"
 #include "files.h"
 #include "threads.h"
 #include "translation.h"
 
-#include "../compat/posix/readiness.h"
 #include "../compat/posix/sockets/sockets.h"
 
 #include <cerrno>
@@ -51,13 +51,6 @@ std::intptr_t result_of(const std::intptr_t returned)
 	return returned < 0 ? -translation::linux_error(errno) : returned;
 }
 
-std::int64_t now_ms()
-{
-	timespec time{};
-	clock_gettime(CLOCK_MONOTONIC, &time);
-	return std::int64_t{time.tv_sec} * 1000 + time.tv_nsec / 1000000;
-}
-
 // SO_RCVTIMEO's or SO_SNDTIMEO's time: milliseconds, 0 for good
 std::int64_t timeout_of(const int descriptor, const int option)
 {
@@ -69,45 +62,15 @@ std::int64_t timeout_of(const int descriptor, const int option)
 	return std::int64_t{time.tv_sec} * 1000 + (std::int64_t{time.tv_usec} + 999) / 1000;
 }
 
-// call() (a libposix call returning a size or -1) without waiting: the
-// descriptor non-blocking for the time of it, under the lock. While it says
-// EAGAIN on a descriptor the program didn't make non-blocking (nor the
-// call: MSG_DONTWAIT), wait for events on it without the lock, at most the
-// socket's timeout_option's time.
+// call() (a libposix call returning a size or -1) as Linux does it, never
+// waiting under the lock (waiting::unlocked_while_waiting), at most the
+// socket's timeout_option's time
 template <typename Call>
 std::intptr_t waiting(const int descriptor, const short events, const int timeout_option, const bool is_nonblocking_call,
 	const Call &call)
 {
-	namespace readiness = qos::posix::readiness;
-	const int flags = fcntl(descriptor, F_GETFL);
-	if (flags < 0) {
-		return result_of(call());	// not open: the call says so
-	}
-	const bool may_wait = (flags & O_NONBLOCK) == 0 && !is_nonblocking_call;
-	const auto timeout_ms = may_wait ? timeout_of(descriptor, timeout_option) : 0;
-	const auto start = now_ms();
-	for (;;) {
-		if (may_wait) {
-			fcntl(descriptor, F_SETFL, flags | O_NONBLOCK);
-		}
-		const std::intptr_t returned = call();
-		const int error = errno;
-		if (may_wait) {
-			fcntl(descriptor, F_SETFL, flags);
-		}
-		errno = error;
-		if (returned >= 0 || error != EAGAIN || !may_wait) {
-			return result_of(returned);
-		}
-		const auto waited = now_ms() - start;
-		if (timeout_ms > 0 && waited >= timeout_ms) {
-			return result_of(returned);	// EAGAIN, as Linux says it
-		}
-		const pollfd asked{.fd = descriptor, .events = events, .revents = 0};
-		auto targets = readiness::targets_of(&asked, 1);
-		const threads::Unlocked unlocked;	// libposix isn't touched while it waits
-		readiness::wait_once(targets, waited, timeout_ms > 0 ? timeout_ms - waited : -1);
-	}
+	return result_of(linux_layer::waiting::unlocked_while_waiting(descriptor, events, timeout_of(descriptor, timeout_option),
+		is_nonblocking_call, call));
 }
 
 // After a new descriptor: SOCK_CLOEXEC as bin/linux keeps it (fcntl F_SETFD)
@@ -320,6 +283,15 @@ std::int32_t set_option(const std::uint32_t descriptor, const std::uint32_t leve
 	timeval time{};
 	if (level == SOL_SOCKET && detail::time_option(static_cast<int>(name), value, length, own_name, time)) {
 		return translation::result_of(setsockopt(static_cast<int>(descriptor), SOL_SOCKET, own_name, &time, sizeof(time)));
+	}
+	// IP_RECVERR (full ICMP error reports in the error queue): accepted on
+	// a socket, nothing more, as QOS passes no ICMP errors to sockets;
+	// glibc's resolver gives up on a socket that refuses it (EAI_AGAIN)
+	constexpr std::uint32_t LEVEL_IP = 0, RECEIVE_ERRORS = 11;	// IPPROTO_IP, IP_RECVERR
+	if (level == LEVEL_IP && name == RECEIVE_ERRORS) {
+		int type = 0;
+		socklen_t size = sizeof(type);
+		return translation::result_of(getsockopt(static_cast<int>(descriptor), SOL_SOCKET, SO_TYPE, &type, &size));
 	}
 	return translation::result_of(setsockopt(static_cast<int>(descriptor), static_cast<int>(level), static_cast<int>(name), value,
 		length));

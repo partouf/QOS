@@ -30,12 +30,30 @@ struct Thread {
 #endif
 	std::int32_t *clear_at_end;	// CLONE_CHILD_CLEARTID, set_tid_address: 0 there and a futex wake
 	std::uint32_t signal_count;	// one more for each signal queued for it (what rt_sigtimedwait waits on)
+	std::uint64_t looked_at = 0;	// the TSC when before_call last read the time
+	std::int64_t turn_since = 0;	// since when it has had its core (nanoseconds, monotonic; 0: not yet)
 };
 
 // The calling thread's (the first while no other was started: then without
 // asking the kernel)
 Thread &current();
 Thread *with_id(std::int32_t id);	// nullptr: no thread of the program has it
+
+// A system call as a point to give a shared core away (Docs/Cooperative.md):
+// a thread that has had its core for 10 ms since it last rested gives it
+// away once (YIELD 0, back at once where the core isn't shared), so that the
+// other programs on it get turns while a Linux program computes. Before the
+// call, without the lock; the time is read only about once per million TSC
+// cycles. The TSC now, for after_call.
+std::uint64_t before_call();
+// After it: a call that took that long waited, so its turn starts again
+void after_call(std::uint64_t started);
+
+// In a copy of the program (fork), first thing: caller, the record of the
+// thread that made the copy (taken before), is the only thread's from now
+// on, as the first; the others' records are free again (only the calling
+// thread goes on in a copy)
+void become_only(const Thread &caller);
 
 // The lock every system call runs under (this layer's tables aren't for
 // more threads at once). A call that waits lets it go meanwhile (Unlocked).

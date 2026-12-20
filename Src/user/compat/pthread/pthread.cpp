@@ -812,9 +812,65 @@ int pthread_getname_np(const pthread_t thread, char *name, const size_t size)
 	return 0;
 }
 
-int pthread_atfork(void (*)(), void (*)(), void (*)())
+// pthread_atfork's handlers, in the order given (fork: libposix's
+// process/fork.cpp calls them through the two functions below)
+namespace qos::pthread::fork_handlers {
+
+struct Handlers {
+	void (*prepare)();
+	void (*parent)();
+	void (*child)();
+};
+constinit Handlers *given = nullptr;	// malloc'd (libpthread is for C programs too)
+constinit std::uint32_t count = 0;
+constinit std::uint32_t capacity = 0;
+
+} // namespace qos::pthread::fork_handlers
+
+int pthread_atfork(void (*prepare)(), void (*parent)(), void (*child)())
 {
+	namespace handlers = qos::pthread::fork_handlers;
+	if (handlers::count == handlers::capacity) {
+		const auto more = handlers::capacity == 0 ? 4 : handlers::capacity * 2;
+		auto *larger = static_cast<handlers::Handlers *>(realloc(handlers::given, more * sizeof(handlers::Handlers)));
+		if (larger == nullptr) {
+			return ENOMEM;
+		}
+		handlers::given = larger;
+		handlers::capacity = more;
+	}
+	handlers::given[handlers::count++] = {prepare, parent, child};
 	return 0;
+}
+
+// Before fork makes a copy: the prepare handlers, the last given first
+extern "C" void qos_pthread_before_fork()
+{
+	namespace handlers = qos::pthread::fork_handlers;
+	for (auto i = handlers::count; i-- > 0;) {
+		if (handlers::given[i].prepare != nullptr) {
+			handlers::given[i].prepare();
+		}
+	}
+}
+
+// After it, in the original (also when it failed) or in the copy: there
+// the calling thread is the only one (its record in the table alone, with
+// the copy's thread id); then the parent or child handlers, in order
+extern "C" void qos_pthread_after_fork(const int is_copy)
+{
+	namespace handlers = qos::pthread::fork_handlers;
+	if (is_copy != 0) {
+		auto &record = qos::posix::thread_records::current();
+		record.kernel_id = threads::MAIN;
+		qos::pthread::thread_table::keep_only(record);
+	}
+	for (std::uint32_t i = 0; i < handlers::count; ++i) {
+		const auto handler = is_copy != 0 ? handlers::given[i].child : handlers::given[i].parent;
+		if (handler != nullptr) {
+			handler();
+		}
+	}
 }
 
 int pthread_sigmask(const int how, const sigset_t *__restrict set, sigset_t *__restrict old)

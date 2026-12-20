@@ -8,8 +8,8 @@
 //                           directory, kept from the root
 //   ln -d LINK              the link LINK gone
 //
-// A link can only be where nothing is, in one of the disk's directories:
-// what fs refuses, ln puts back as it was. Exits with 0, 1 if nothing was
+// A link can only be where nothing is, in a directory that is there (also
+// under data): what fs refuses, ln puts back as it was. Exits with 0, 1 if nothing was
 // changed, 2 for wrong arguments.
 #include "links_file.h"
 
@@ -122,7 +122,7 @@ int add(const std::string_view text, const std::string_view target_given, const 
 	}
 	if (!is_link(link)) {
 		qos::runtime::println(qos::runtime::stream::err(),
-			"ln: fs refused /{} (its directory must be one of the disk's): left as it was", link);
+			"ln: fs refused /{} (something is there, or its directory isn't): left as it was", link);
 		static_cast<void>(change(text, text));
 		return UNCHANGED;
 	}

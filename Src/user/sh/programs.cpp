@@ -10,8 +10,10 @@
 #include "qos/runtime/programs.h"
 #include "qos/runtime/stream.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <utility>
+#include <vector>
 
 namespace sh::programs::detail {
 
@@ -142,13 +144,41 @@ private:
 	std::vector<std::string> paths_;
 };
 
-// The program at path started; a Linux program, as QKernel says it is, by
+// The interpreter a script at path names on its first line ("#!/bin/sh":
+// bin/sh, as QOS runs it); empty if path isn't one
+std::string interpreter_of(const std::string_view path)
+{
+	char start[128];
+	const auto got = fs::read(path, 0, start);
+	const std::string_view text{start, got == fs::NO_SIZE ? 0 : got};
+	if (!text.starts_with("#!")) {
+		return {};
+	}
+	auto line = text.substr(2, text.find('\n') - 2);
+	line.remove_prefix(std::min(line.find_first_not_of(" \t"), line.size()));
+	line = line.substr(0, line.find_first_of(" \t\r"));
+	return qos::runtime::paths::fs_path(line);
+}
+
+// The program at path started; a script by its interpreter (its path
+// first, then its arguments); a Linux program, as QKernel says it is, by
 // bin/linux: its full path, then its arguments. Its number; nullopt, with a
 // message, if it can't be started (why: the status for that).
 std::optional<std::uint32_t> start(const std::string_view path, const std::span<const std::string_view> arguments,
 	const qos::runtime::Streams &streams, std::uint32_t &why)
 {
 	constexpr std::string_view LINUX = "bin/linux";
+	if (const auto interpreter = interpreter_of(path); !interpreter.empty()) {
+		if (!interpreter_of(interpreter).empty()) {
+			qos::runtime::println(qos::runtime::stream::err(), "sh: /{}: its interpreter /{} is a script", path, interpreter);
+			why = status::NOT_EXECUTABLE;
+			return std::nullopt;
+		}
+		const auto full_path = '/' + std::string{path};
+		std::vector<std::string_view> for_it{full_path};
+		for_it.insert(for_it.end(), arguments.begin(), arguments.end());
+		return start(interpreter, for_it, streams, why);
+	}
 	auto started = qos::runtime::run(path, arguments, qos::run::Sharing::ONLY, streams);
 	auto refused = path;
 	if (!started && started.error() == qos::run::Result::LINUX_PROGRAM) {

@@ -17,6 +17,12 @@ namespace uptime {
 // (it wraps after 49 days: compare differences, as above)
 std::uint32_t milliseconds();
 
+// uptime::utc_seconds() -> the wall-clock time, seconds since 1970-01-01
+// 00:00:00 UTC (POSIX time: the RTC's at boot, or what was set since;
+// enough until 2106), for what a module stamps with it (FAT's file times);
+// 0 if QKernel doesn't know the time (the RTC couldn't be read)
+std::uint32_t utc_seconds();
+
 // uptime::nap(microseconds): rest this processor about that long (at most
 // 0.1 s), or less if an interrupt comes, for a module waiting on something
 // that may take a while (a network packet): halted rather than spinning.

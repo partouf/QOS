@@ -5,6 +5,7 @@
 #include "calls/bindings.h"
 #include "calls/connections.h"
 #include "calls/readiness.h"
+#include "link/loopback.h"
 #include "stack.h"
 
 #include "qos/memory.h"
@@ -24,6 +25,7 @@ namespace netstack::detail {
 
 std::uint32_t init(const qos::module_api::Environment &)
 {
+	static_cast<void>(loopback::add());	// without it, only 127.0.0.1 is missing (and its line in the boot says so)
 	stack::start();
 	return 0;
 }

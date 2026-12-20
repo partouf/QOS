@@ -64,6 +64,7 @@ constexpr luaL_Reg QOS_FUNCTIONS[] = {
 	{"run", programs::lua_run},
 	{"show", hardware::lua_show},
 	{"status", programs::lua_status},
+	{"kill", programs::lua_kill},
 	{"modules", exports::lua_modules},
 	{"exports", exports::lua_exports},
 	{"port_read", hardware::lua_port_read},

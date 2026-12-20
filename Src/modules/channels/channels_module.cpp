@@ -94,9 +94,9 @@ bool channels::set_mode(const Channel channel, const std::uint32_t modes)
 		return false;
 	}
 	if (remote_terminals::is_remote(connection->terminal)) {
-		remote_terminals::set_mode(connection->terminal, modes);
+		remote_terminals::set_mode(connection->terminal, modes, programs::current());
 	} else {
-		input::set_mode(connection->terminal, modes);
+		input::set_mode(connection->terminal, modes, programs::current());
 	}
 	return true;
 }

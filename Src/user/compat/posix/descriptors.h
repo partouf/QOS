@@ -22,7 +22,11 @@
 namespace qos::posix::descriptors {
 
 constexpr int STANDARD_COUNT = 3;	// 0, 1, 2
-constexpr int DESCRIPTOR_COUNT = STANDARD_COUNT + FOPEN_MAX;
+
+// How many descriptors the program may have: RLIMIT_NOFILE's current value
+// (the tables grow as they are used, per_file.h). Open files are numbered
+// below limit() + STANDARD_COUNT.
+int limit();
 
 // An open file's number: what the kinds get and index their state with. A
 // type of its own, as it isn't the program's number once there are copies.
@@ -55,7 +59,8 @@ struct Operations {
 };
 
 // The lowest free descriptor, leading to a new open file of that kind; -1
-// (errno EMFILE) if there is none
+// (errno EMFILE) if there is none below limit(), ENOMEM if there is no
+// memory for the tables
 int allocate(const Operations &operations);
 
 // The descriptor free again, and its open file with it (only one that

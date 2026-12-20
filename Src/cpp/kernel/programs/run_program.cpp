@@ -110,7 +110,6 @@ QOS_CALL Started start_copy(const program::Program &original, const std::uintptr
 	program::Program copy;
 	switch (program::copy(original, entry_point, stack, copy)) {
 	case program::NotCopied::COPIED: break;
-	case program::NotCopied::HAS_THREADS: return give_up(run::Result::INVALID);
 	case program::NotCopied::NO_MEMORY: return give_up(run::Result::NO_MEMORY);
 	}
 	copy.thread_data = thread_data;
@@ -141,7 +140,7 @@ QOS_CALL run::EndResult end(const std::uint32_t caller, const std::uint32_t numb
 	if (detail::running_entry(number) == nullptr) {
 		return run::EndResult::NO_PROGRAM;
 	}
-	if (caller == ::programs::NONE || !detail::is_started_from(number, caller)) {
+	if (caller == ::programs::NONE || !detail::may_end(caller, number)) {
 		return run::EndResult::NOT_ALLOWED;
 	}
 	for (auto &entry : detail::entries) {

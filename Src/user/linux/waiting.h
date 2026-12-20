@@ -1,4 +1,6 @@
-// Waiting for descriptors: pselect6, poll, ppoll, epoll_wait; and futex
+// Waiting for descriptors: pselect6, poll, ppoll, epoll_wait; and futex;
+// and any call that may wait on one (read, write, send, ...) without the
+// lock (threads.h) while it waits
 #pragma once
 
 #include "process.h"
@@ -7,6 +9,48 @@
 #include <poll.h>
 
 namespace linux_layer::waiting {
+
+// One try at a call that may wait on descriptor (Waiting below)
+class Attempt {
+public:
+	// is_nonblocking_call: the call itself doesn't wait (MSG_DONTWAIT)
+	Attempt(int descriptor, bool is_nonblocking_call);
+
+	// Around the call: the descriptor non-blocking for its time, if it may wait
+	void begin() const;
+	// After it: whether returned (a size, or -1 with errno) is the answer,
+	// rather than EAGAIN on a descriptor that should have waited
+	bool is_done(std::intptr_t returned) const;
+	// Until events on the descriptor, without the lock; false once
+	// timeout_ms (0: for good) has passed since the first try (errno EAGAIN)
+	bool wait(short events, std::int64_t timeout_ms) const;
+
+private:
+	int descriptor_;
+	int flags_;	// F_GETFL's, -1: not open
+	bool may_wait_;
+	std::int64_t start_ms_;
+};
+
+// call() (a libposix call on descriptor: a size, or -1 with errno) as Linux
+// does it, but never waiting under the lock: tried non-blocking, and while
+// that says EAGAIN on a descriptor the program didn't make non-blocking,
+// events waited for without the lock, then tried again. Else a thread
+// waiting in a read of a pipe would keep the program's other threads out
+// of every call, the one that writes to it included.
+template <typename Call>
+std::intptr_t unlocked_while_waiting(const int descriptor, const short events, const std::int64_t timeout_ms,
+	const bool is_nonblocking_call, const Call &call)
+{
+	const Attempt attempt{descriptor, is_nonblocking_call};
+	for (;;) {
+		attempt.begin();
+		const std::intptr_t returned = call();
+		if (attempt.is_done(returned) || !attempt.wait(events, timeout_ms)) {
+			return returned;
+		}
+	}
+}
 
 // Linux's fd_set: 1024 descriptors, a bit each
 struct Descriptors {

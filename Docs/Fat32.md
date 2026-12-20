@@ -54,8 +54,10 @@ then marked the end of its chain in the FAT, then the entry goes into
 the parent (`place`, as for a file: 8.3 where the name fits, else a long
 name and an alias; `ATTR_DIRECTORY`, size 0); if that fails the cluster
 is freed again. Cut short, at most a cluster stays taken that no entry
-owns. It grows like any directory, by clusters of zeros. Not yet:
-removing or renaming a directory (`remove` and `rename` refuse them).
+owns. It grows like any directory, by clusters of zeros. `remove` takes
+an empty directory too (2026-12-20, `rmdir`: nothing in it but `.` and
+`..`, `Volume::is_empty`), as a file: its entry deleted, its clusters
+freed; FAT16 the same. Not yet: renaming a directory (`rename` refuses it).
 
 Checked (2026-12-09, QEMU, `data/test/fattest directories data` on the
 data partition of `Output/test.img`, FAT32 with clusters of 512 bytes):
@@ -162,8 +164,20 @@ group 0 or 1 (`Docs/FileSys.txt`). Before, every module on a FAT volume was
 group 9 and QKernel loaded none (since commit `1bead7e`), so QOS no longer
 booted with `FAT=`.
 
+## File times (2026-12-20)
+
+A new entry gets the current time as created, written and accessed; a
+write or a change of size (`update_entry`) sets written and accessed. In
+UTC: QOS has no time zone (Linux mounts FAT with `tz=UTC` for the same
+reason). `fs::modified(path)` gives the written time as seconds since 1970
+(libposix's `st_mtime`, `st_atime` and `st_ctime`); the time comes from
+QKernel's `uptime::utc_seconds()`. Not yet: a directory's time when
+entries are added or removed (`.` and `..` keep their creation time).
+Before, every entry got 1980-01-01 and `stat` gave 1970: Claude Code's
+`/resume` and cleanup go by these times.
+
 ## Not yet
 
 - Serving FAT next to the QOS volume: done for the boot disk's data partition, mounted at `data` (`Docs/PartitionedDisk.md`); the test mode (a FAT disk serving every path instead of the QOS volume) stays for these images. Naming more volumes: still open (`Docs/Partitions.md`). Until then a FAT32 partition on another disk (a copy of a real one included) replaces QOS's files, and QOS can only boot from it if it holds `mods/`.
 - Keeping FSInfo's free count right instead of setting it to unknown (counting the free clusters when opening, and writing FSInfo with every change: one more sector per allocation).
-- Removing and renaming directories (`rmdir`), times; the backup boot sector is never written (nothing changes the boot sector).
+- Renaming directories, times; the backup boot sector is never written (nothing changes the boot sector).

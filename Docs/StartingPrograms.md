@@ -141,7 +141,16 @@ Waiting is the caller's own: it asks `STATUS` again, resting in between
 `END` (`EBX` = a program's number, answer a `qos::run::EndResult`; in programs
 `qos::runtime::end(number)`, libposix's `kill(pid, signal)`): allowed for a
 program that started it, or started one of the programs it was started from
-(`Program::parent`, as far as those still run), else `NOT_ALLOWED`;
+(`Program::parent`, as far as those still run), and for a privileged program
+(groups 0 to 2: the system, modules, the daemons that `startup` starts) when
+the program runs in the caller's group or a less privileged one; else
+`NOT_ALLOWED` (`detail::may_end`, `Src/cpp/kernel/programs/detail/program_table.cpp`).
+A program's group is its starter's (or less privileged), never its file's, so
+everything `sh` starts runs in group 4 and can end only what it started: a
+program that hangs is ended through a daemon, `sbin/probed`
+(`qos.kill(number)`, `tools/probe.py HOST --end NUMBER`, the number as
+`tasklist` shows it). A program waiting inside a module call (`sh` reading
+the keyboard) ends when that call returns;
 `NO_PROGRAM` if none runs with that number. On the boot processor it marks the
 program and every running program started from it, at any depth
 (`Program::is_ending`, `qos::programs::end`), and answers `ENDING` at once.
@@ -197,7 +206,7 @@ It runs on a shared core if `sharing` allows one, else on its own.
 
 Checked before anything is copied (`qos/abi/limits.h`):
 
-- `PROGRAMS` (`RLIMIT_NPROC`, 8, at most 16): how many programs of one
+- `PROGRAMS` (`RLIMIT_NPROC`, 64, at most 256): how many programs of one
   family may run, the family being all that descend from the same first
   one, through `RUN` or copies. Else `OVER_LIMIT`. Only copying is checked;
   `RUN` isn't.

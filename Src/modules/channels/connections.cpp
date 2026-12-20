@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <string_view>
+#include <vector>
 
 namespace channels::connections::detail {
 
@@ -66,7 +67,7 @@ bool init()
 		&& events::subscribe(detail::ended_mailbox, events::find_topic(programs::TOPIC), events::ANY) != events::NONE;
 }
 
-void forget_ended(bool (&lost_reader)[remote_terminals::ALL_TERMINALS])
+void forget_ended(std::vector<std::uint32_t> &ended)
 {
 	events::Event event{};
 	while (events::receive(detail::ended_mailbox, event)) {
@@ -74,12 +75,10 @@ void forget_ended(bool (&lost_reader)[remote_terminals::ALL_TERMINALS])
 			continue;	// LOST: a program's connections stay until the table is full
 		}
 		remote_terminals::owner_ended(event.key);
+		ended.push_back(event.key);
 		const qos::SpinLock::Hold hold{detail::table_lock};
 		for (auto &connection : detail::connections) {
 			if (connection.kind != Kind::NONE && connection.program == event.key) {
-				if (connection.kind == Kind::TERMINAL && connection.channel == IN_INDEX) {
-					lost_reader[connection.terminal] = true;
-				}
 				detail::clear_held(connection);
 			}
 		}

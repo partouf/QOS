@@ -134,15 +134,26 @@ std::string Grid::take_replies()
 void Grid::feed(const char byte)
 {
 	switch (state_) {
-	case State::TEXT:
-		if (byte == detail::ESC) {
+	case State::TEXT: {
+		const auto step = utf_8_.feed(static_cast<std::uint8_t>(byte));
+		for (std::uint32_t i = 0; i < step.stray_count; ++i) {
+			print(step.stray[i]);	// not UTF-8: the font's character of that number
+		}
+		if (!step.character) {
+			return;
+		}
+		const auto character = *step.character;
+		if (character == detail::ESC) {
 			state_ = State::ESCAPE;
-		} else if (static_cast<unsigned char>(byte) < 0x20 || byte == 0x7F) {
-			control(byte);
+		} else if (character < 0x20 || character == 0x7F) {
+			control(static_cast<char>(character));
+		} else if (character < 0x80) {
+			print(static_cast<unsigned char>(character));
 		} else {
-			print(static_cast<unsigned char>(byte));
+			print(unicode::glyph_of(character).value_or('?'));
 		}
 		return;
+	}
 	case State::ESCAPE:
 		if (byte == '[') {
 			state_ = State::CONTROL;

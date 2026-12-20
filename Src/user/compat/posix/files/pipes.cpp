@@ -25,6 +25,7 @@
 // Closing a held end gives it back (fs::let_go), and so does the end of
 // the program, however it ends: the other side then sees the end, or EPIPE.
 #include "files/pipes.h"
+#include "per_file.h"
 
 #include "qos/modules/channels.h"
 #include "qos/modules/fs.h"
@@ -39,6 +40,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <new>
 #include <span>
 #include <string>
 #include <string_view>
@@ -55,7 +57,7 @@ struct Pipe {
 	bool has_writer;
 	std::size_t first;	// of the bytes in it, in data (a ring)
 	std::size_t count;
-	char data[PIPE_SIZE];
+	char *data;	// PIPE_SIZE bytes, made with the first pipe in this record (kept for the next)
 	// once shared:
 	std::uint32_t number;	// its stream's: path_of; 0: not shared
 	pid_t maker;		// the program that shared it, not a copy of that
@@ -65,11 +67,12 @@ struct Pipe {
 	bool holds_writer;
 };
 
-// At most one pipe per two descriptors
-constinit Pipe pipes[descriptors::DESCRIPTOR_COUNT / 2];
+// The pipes, used or free again; pipe_count of them were ever made
+constinit PerFile<Pipe> pipes;
+constinit std::size_t pipe_count = 0;
 
 // Which pipe each open file of this kind is an end of
-constinit int pipe_of[descriptors::DESCRIPTOR_COUNT];
+constinit PerFile<int> pipe_of;
 
 constinit std::uint32_t last_number = 0;
 
@@ -232,7 +235,7 @@ short shared_read_readiness(Pipe &pipe, const short events)
 		return static_cast<short>(events & POLLIN);
 	}
 	pipe.first = 0;
-	const auto got = read_stream(pipe, path, pipe.data);
+	const auto got = read_stream(pipe, path, std::span{pipe.data, PIPE_SIZE});
 	if (got == fs::NOT_YET) {
 		return 0;
 	}
@@ -358,7 +361,8 @@ std::string share(const descriptors::OpenFile file)
 
 bool prepare_for_copy()
 {
-	for (auto &pipe : detail::pipes) {
+	for (std::size_t i = 0; i < detail::pipe_count; ++i) {
+		auto &pipe = detail::pipes[i];
 		if (!pipe.is_used) {
 			continue;
 		}
@@ -392,11 +396,15 @@ int pipe2(int fds[2], const int flags)
 	if ((flags & ~(O_NONBLOCK | O_CLOEXEC)) != 0) {
 		return descriptors::failed(EINVAL);
 	}
-	const auto free = std::find_if(std::begin(detail::pipes), std::end(detail::pipes),
-		[](const detail::Pipe &pipe) { return !pipe.is_used; });
-	if (free == std::end(detail::pipes)) {
+	std::size_t index = 0;
+	while (index < detail::pipe_count && detail::pipes[index].is_used) {
+		++index;
+	}
+	auto *const free = detail::pipes.at(index);
+	if (free == nullptr || (free->data == nullptr && (free->data = new (std::nothrow) char[detail::PIPE_SIZE]) == nullptr)) {
 		return descriptors::failed(ENFILE);
 	}
+	detail::pipe_count = std::max(detail::pipe_count, index + 1);
 	const int read_end = descriptors::allocate(qos::posix::pipes::READ_END_OPERATIONS);
 	if (read_end < 0) {
 		return -1;
@@ -414,9 +422,8 @@ int pipe2(int fds[2], const int flags)
 	free->number = 0;
 	free->holds_reader = false;
 	free->holds_writer = false;
-	const int index = static_cast<int>(free - std::begin(detail::pipes));
-	detail::pipe_of[descriptors::index_of(descriptors::open_file_of(read_end))] = index;
-	detail::pipe_of[descriptors::index_of(descriptors::open_file_of(write_end))] = index;
+	detail::pipe_of[descriptors::index_of(descriptors::open_file_of(read_end))] = static_cast<int>(index);
+	detail::pipe_of[descriptors::index_of(descriptors::open_file_of(write_end))] = static_cast<int>(index);
 	descriptors::set_nonblocking(descriptors::open_file_of(read_end), (flags & O_NONBLOCK) != 0);
 	descriptors::set_nonblocking(descriptors::open_file_of(write_end), (flags & O_NONBLOCK) != 0);
 	fds[0] = read_end;

@@ -18,6 +18,16 @@ std::uint32_t uptime::milliseconds()
 		qos::divide::u64_by_u32(static_cast<std::uint64_t>(qos::clock::monotonic()), NANOSECONDS_PER_MILLISECOND));	// no libgcc in QKernel
 }
 
+std::uint32_t uptime::utc_seconds()
+{
+	constexpr std::uint32_t NANOSECONDS_PER_SECOND = 1000000000;
+	const auto now = qos::clock::utc();
+	if (!qos::clock::has_utc() || now < 0) {
+		return 0;
+	}
+	return static_cast<std::uint32_t>(qos::divide::u64_by_u32(static_cast<std::uint64_t>(now), NANOSECONDS_PER_SECOND));
+}
+
 void uptime::nap(const std::uint32_t microseconds)
 {
 	qos::tasks::rest(microseconds);
@@ -38,6 +48,7 @@ namespace uptime::detail {
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<uptime::milliseconds>("milliseconds", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<uptime::nap>("nap", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<uptime::utc_seconds>("utc_seconds", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<static_cast<bool (*)(std::uintptr_t, std::uintptr_t)>(uptime::every_tick)>("every_tick",
 		qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<static_cast<bool (*)(std::uintptr_t, std::uintptr_t)>(uptime::in_background)>(

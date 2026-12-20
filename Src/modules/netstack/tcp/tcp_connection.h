@@ -121,15 +121,27 @@ public:
 	Connection() = default;
 
 	// Open actively: SYN-SENT, the SYN goes out with the next next_segment.
-	// The buffers become the rings.
+	// The buffers become the rings. receive_most: how large the receive
+	// ring may grow (grow_receive_ring; 0: it stays receive_buffer's size),
+	// for the window scale the SYN offers.
 	void connect(const TcpSettings &settings, const Endpoint &local, const Endpoint &remote, SequenceNumber initial,
-		std::span<std::byte> send_buffer, std::span<std::byte> receive_buffer, std::uint32_t now);
+		std::span<std::byte> send_buffer, std::span<std::byte> receive_buffer, std::uint32_t now, std::uint32_t receive_most = 0);
 
 	// Open passively from a SYN that reached a listener: SYN-RECEIVED, the
 	// SYN-ACK goes out with the next next_segment; false (and nothing
 	// changed) if syn is no SYN (or has ACK, RST or FIN)
 	bool accept(const TcpSettings &settings, const Segment &syn, SequenceNumber initial, std::span<std::byte> send_buffer,
-		std::span<std::byte> receive_buffer, std::uint32_t now);
+		std::span<std::byte> receive_buffer, std::uint32_t now, std::uint32_t receive_most = 0);
+
+	// Whether the receive ring wants to be larger: more than half of it holds
+	// what the program hasn't read (data comes faster than it is taken), and
+	// it is below receive_most. Its next size then (twice, at most that).
+	[[nodiscard]] bool wants_larger_receive_ring() const;
+	[[nodiscard]] std::uint32_t next_receive_ring_size() const;
+	// The receive ring moved into bigger (what it holds kept, out-of-order
+	// pieces too): the window can open further; the old buffer is the
+	// caller's again
+	void grow_receive_ring(std::span<std::byte> bigger);
 
 	// A segment for this connection (its endpoints are this connection's)
 	void on_segment(const Segment &segment, std::uint32_t now);
@@ -186,7 +198,7 @@ public:
 
 private:
 	void open(const TcpSettings &settings, const Endpoint &local, const Endpoint &remote, SequenceNumber initial,
-		std::span<std::byte> send_buffer, std::span<std::byte> receive_buffer, std::uint32_t now);
+		std::span<std::byte> send_buffer, std::span<std::byte> receive_buffer, std::uint32_t now, std::uint32_t receive_most);
 	void on_segment_in_syn_sent(const Segment &segment, std::uint32_t now);
 	bool is_acceptable(const Segment &segment) const;
 	void on_reset(const Segment &segment);
@@ -274,6 +286,7 @@ private:
 	SequenceNumber next_receive_;		// RCV.NXT
 	SequenceNumber advertised_edge_;	// RCV.NXT + RCV.WND as last advertised
 	ByteRing receive_ring_;
+	std::uint32_t receive_most_ = 0;	// how large receive_ring_ may grow
 	bool has_fin_ = false;
 	// what came after a gap, in the receive ring's free room: [start, end),
 	// in order, apart from each other

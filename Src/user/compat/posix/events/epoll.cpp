@@ -6,6 +6,7 @@
 
 #include "events/epoll.h"
 #include "descriptors.h"
+#include "per_file.h"
 #include "readiness.h"
 
 #include <errno.h>
@@ -37,7 +38,7 @@ struct Interest {
 };
 
 // The descriptors each epoll open file watches
-constinit std::vector<Interest> watched[descriptors::DESCRIPTOR_COUNT] = {};
+constinit PerFile<std::vector<Interest>> watched;
 
 int epoll_close(const descriptors::OpenFile file)
 {

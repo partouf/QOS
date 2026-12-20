@@ -490,6 +490,17 @@ int setsockopt(const int fd, const int level, const int name, const void *value,
 		*flag = *number != 0;
 		return 0;
 	}
+	if (auto *kept = detail::number_option(*socket, level, name)) {
+		const auto number = detail::int_option(value, length);
+		if (!number) {
+			return -1;
+		}
+		if (*number < 1) {
+			return descriptors::failed(EINVAL);
+		}
+		*kept = *number;
+		return 0;
+	}
 	if (level != SOL_SOCKET) {
 		return descriptors::failed(ENOPROTOOPT);
 	}
@@ -537,6 +548,9 @@ int getsockopt(const int fd, const int level, const int name, void *__restrict v
 	if (const auto *flag = detail::flag_option(*socket, level, name)) {
 		const int number = *flag ? 1 : 0;
 		return detail::give_option(&number, sizeof(number), value, length);
+	}
+	if (const auto *kept = detail::number_option(*socket, level, name)) {
+		return detail::give_option(kept, sizeof(*kept), value, length);
 	}
 	if (level != SOL_SOCKET) {
 		return descriptors::failed(ENOPROTOOPT);

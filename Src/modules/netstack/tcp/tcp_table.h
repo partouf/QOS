@@ -3,7 +3,8 @@
 // TCP's connections and listeners, the glue between the state machine
 // (tcp_connection.h) and the stack (Docs/Tcp.md, "Glue"):
 //
-// - Fixed slots (max_connections of etc/tcp.conf, made by start, never
+// - Slots, made in blocks as connections need them, up to max_connections
+//   of etc/tcp.conf (by default 65536: as many as there are ports; never
 //   freed): a connection's number holds its slot and a generation, so the
 //   number of a closed connection never reaches the next one. A slot's two
 //   rings (send_buffer + receive_buffer bytes, kernel heap) are taken when
@@ -25,7 +26,8 @@
 //   never waits for ARP: a
 //   connection keeps its next hop's MAC; without it the segment is dropped,
 //   an ARP request goes out, and the retransmission timer tries again.
-// - A SYN when every slot is used takes over the oldest TIME-WAIT slot,
+// - A new connection takes a free slot, else a new block's, and only at
+//   max_connections the oldest TIME-WAIT slot; a SYN finding none of those
 //   else it is answered with a reset; a SYN for a listener whose backlog
 //   (finished and half-open handshakes) is full is dropped silently.
 // - Owners: each connection and listener keeps the program that made it;
@@ -152,7 +154,8 @@ private:
 		tcp::Connection connection;
 		Path path;
 		bool has_mac = false;
-		std::byte *memory = nullptr;
+		std::byte *memory = nullptr;	// the send ring and the first receive ring
+		std::byte *grown_receive = nullptr;	// the receive ring once it grew (grow_receive)
 		std::uint32_t owner = 0;
 		bool is_held = false;			// an application has its number
 		bool must_ask_neighbour = false;
@@ -203,6 +206,12 @@ private:
 	// Under the slot's lock
 	void after_change(std::uint32_t index, std::uint32_t now);
 	void release_memory(Slot &slot);
+	// The slot's receive ring twice as large, if its connection wants that
+	// (data comes faster than its program reads); kept as it is without memory
+	void grow_receive(Slot &slot);
+	// A new connection's first receive ring: at most FIRST_RECEIVE_RING, it
+	// grows towards the receive_buffer asked for as it fills
+	static constexpr std::uint32_t FIRST_RECEIVE_RING = 65536;
 
 	void open_passive(Interface &interface, const tcp::Segment &syn, std::uint32_t listener, std::uint32_t now);
 	bool flush_slot(std::uint32_t index, std::uint32_t now);
@@ -214,8 +223,25 @@ private:
 
 	tcp::TcpSettings settings_;
 	std::uint64_t secret_ = 0;
-	Slot *slots_ = nullptr;
-	std::uint32_t slot_count_ = 0;
+	// The slots, made a block at a time as connections need them (never
+	// moved or freed: a slot's lock and references stay good), up to
+	// settings_.max_connections (all ports by default). slot_count_ is
+	// published after its block, so a loop over the slots without the
+	// table lock sees only made ones.
+	static constexpr std::uint32_t SLOT_BLOCK = 64;
+	static constexpr std::uint32_t MAX_SLOTS = 65536;	// a connection's number holds the slot in 16 bits
+	Slot *blocks_[MAX_SLOTS / SLOT_BLOCK] = {};
+	std::atomic<std::uint32_t> slot_count_{0};
+
+	Slot &slot_at(const std::uint32_t index) const { return blocks_[index / SLOT_BLOCK][index % SLOT_BLOCK]; }
+	// the slots that may be used: made, and below max_connections
+	[[nodiscard]] std::uint32_t slots_made() const
+	{
+		const auto made = slot_count_.load(std::memory_order_acquire);
+		return made < settings_.max_connections ? made : settings_.max_connections;
+	}
+	// One more block of free slots (the table lock held); false at the limit or without memory
+	bool grow_held();
 	ListenerEntry listeners_[MAX_LISTENERS]{};
 	std::array<PendingReset, MAX_PENDING_RESETS> resets_{};
 	std::uint32_t reset_count_ = 0;

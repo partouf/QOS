@@ -33,7 +33,7 @@ namespace qos::posix::local_sockets::detail {
 
 namespace descriptors = qos::posix::descriptors;
 
-std::array<LocalSocket, descriptors::DESCRIPTOR_COUNT> sockets;
+constinit PerFile<LocalSocket> sockets;
 
 LocalSocket &socket_at(const descriptors::OpenFile file)
 {

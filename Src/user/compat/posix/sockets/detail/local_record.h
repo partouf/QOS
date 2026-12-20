@@ -3,6 +3,7 @@
 #pragma once
 
 #include "descriptors.h"
+#include "per_file.h"
 #include "qos/modules/fs.h"
 #include "qos/modules/sockets.h"
 
@@ -47,7 +48,7 @@ constexpr std::uint32_t PACKETS = 1;
 // A message's length before its bytes
 using PacketLength = std::uint32_t;
 
-extern std::array<LocalSocket, descriptors::DESCRIPTOR_COUNT> sockets;	// by open file
+extern PerFile<LocalSocket> sockets;	// by open file
 
 constexpr std::size_t PATH_OFFSET = offsetof(sockaddr_un, sun_path);
 

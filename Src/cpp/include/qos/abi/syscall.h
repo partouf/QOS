@@ -129,14 +129,17 @@
 //                program's start: the caller keeps what it needs on the
 //                stack). Not copied: what modules keep for a program by its
 //                number (sockets, the mailbox with its subscriptions), CPU
-//                time. Else qos::run::NO_COPY plus a
-//                qos::run::Result: OVER_LIMIT, NO_MEMORY (also over the
-//                limits DATA or ADDRESS_SPACE), NO_CORE, LIST_FULL, INVALID
-//                (the caller has threads), ...; checked before anything is
+//                time. Only the calling thread goes on in the copy, as with
+//                POSIX's fork (the others' memory is copied as it is). Else
+//                qos::run::NO_COPY plus a qos::run::Result: OVER_LIMIT,
+//                NO_MEMORY (also over the limits DATA or ADDRESS_SPACE),
+//                NO_CORE, LIST_FULL, ...; checked before anything is
 //                copied. In programs: qos::runtime::copy (programs.h).
 //   END          EBX = a program's number -> EAX = a qos::run::EndResult:
 //                ENDING if the caller started it (or one of its
-//                starters): it and every program started from it end at
+//                starters), or the caller runs in groups 0 to 2 (the
+//                daemons: probed) and it in the caller's group or a less
+//                privileged one: it and every program started from it end at
 //                their next system call or module call, as if killed
 //                (exit code 128 + 9); NO_PROGRAM, NOT_ALLOWED. A program
 //                that never calls the kernel (a loop of its own) isn't

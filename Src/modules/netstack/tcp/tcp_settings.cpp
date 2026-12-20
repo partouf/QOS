@@ -30,7 +30,7 @@ constexpr SettingDescription DESCRIPTIONS[] = {
 	{"receive_buffer", &TcpSettings::receive_buffer, 512, 4194304},
 	{"zero_window_probe", &TcpSettings::zero_window_probe, 10, 600000},
 	{"time_wait", &TcpSettings::time_wait, 0, 600000},
-	{"max_connections", &TcpSettings::max_connections, 1, 255},	// a connection's number holds the slot in 8 bits
+	{"max_connections", &TcpSettings::max_connections, 1, 65536},	// a connection's number holds the slot in 16 bits
 	{"default_backlog", &TcpSettings::default_backlog, 1, 64},	// a listener's queue
 };
 constexpr std::uint32_t SETTING_COUNT = sizeof(DESCRIPTIONS) / sizeof(DESCRIPTIONS[0]);

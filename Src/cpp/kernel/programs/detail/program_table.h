@@ -62,6 +62,12 @@ ProgramEntry *running_entry(std::uint32_t number);
 // ends anyway, a parent's number is always below its child's)
 bool is_started_from(std::uint32_t number, std::uint32_t ancestor);
 
+// Whether caller may end number (END): it started it (or one of the
+// programs it was started from), or caller is privileged (groups 0 to 2:
+// the system, modules, the daemons) and number's group is caller's or a
+// less privileged one: a daemon such as probed ends what hangs
+bool may_end(std::uint32_t caller, std::uint32_t number);
+
 // text at the end of entry's command, as far as it fits: printable, for
 // whoever shows it on a terminal
 void add_to_command(ProgramEntry &entry, std::string_view text);

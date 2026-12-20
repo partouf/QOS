@@ -2,6 +2,7 @@
 #include "shared_memory.h"
 
 #include "qos/runtime/pages.h"
+#include "per_file.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -33,7 +34,7 @@ struct Memory {
 	std::uint64_t size;	// as ftruncate set it (bytes)
 	std::uint64_t position;
 };
-Memory memories[descriptors::DESCRIPTOR_COUNT];
+constinit PerFile<Memory> memories;
 
 Memory &memory_of(const descriptors::OpenFile file) { return memories[descriptors::index_of(file)]; }
 

@@ -45,6 +45,29 @@ static_assert(offsetof(DirEntry, size) == 28);
 constexpr std::uint32_t ENTRIES_PER_SECTOR = SECTOR_SIZE / sizeof(DirEntry);
 constexpr std::uint16_t EARLIEST_DATE = (1 << 5) | 1;	// 1980-01-01: month 1, day 1
 
+// FAT's dates and times are local time; QOS has no time zone, so they are
+// UTC here (as Linux mounts FAT with tz=UTC). A time to the 2 seconds, from
+// 1980 to 2107.
+struct Stamp {
+	std::uint16_t date;	// year - 1980 15-9, month 8-5, day 4-0
+	std::uint16_t time;	// hours 15-11, minutes 10-5, seconds / 2 4-0
+};
+
+// seconds since 1970 (UTC) as FAT's; before 1980 (or 0: no time known)
+// the earliest, 1980-01-01 0:00
+Stamp stamp_of(std::uint32_t utc_seconds);
+
+// FAT's date and time as seconds since 1970; 0 for a date that isn't one
+// (0: an entry written without one)
+std::uint32_t seconds_of(std::uint16_t date, std::uint16_t time);
+
+// The entry made now: created, written and accessed at the current time
+// (uptime::utc_seconds)
+void stamp_made(DirEntry &entry);
+
+// The entry's file was written now (its size or contents): written and accessed
+void stamp_written(DirEntry &entry);
+
 // DirEntry::attributes
 constexpr std::uint8_t ATTR_READ_ONLY = 0x01;
 constexpr std::uint8_t ATTR_HIDDEN = 0x02;

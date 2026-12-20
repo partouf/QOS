@@ -38,7 +38,7 @@ struct TcpSettings {
 	std::uint32_t receive_buffer = 1048576;		// per connection; above 65535 with window scaling, if the peer does it too
 	std::uint32_t zero_window_probe = 200;		// first probe of a zero window, then doubling up to max_rto
 	std::uint32_t time_wait = 60000;		// 2MSL (also how long FIN-WAIT-2 waits for the peer's FIN)
-	std::uint32_t max_connections = 32;		// slots, made when netstack starts
+	std::uint32_t max_connections = 65536;	// at most (all ports); slots are made as connections need them
 	std::uint32_t default_backlog = 8;		// finished handshakes a listener keeps until accepted
 
 	friend constexpr bool operator==(const TcpSettings &, const TcpSettings &) = default;

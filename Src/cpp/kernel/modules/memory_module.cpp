@@ -64,7 +64,9 @@ std::uintptr_t memory::allocate_dma(const std::uint32_t size)
 
 std::uint32_t memory::physical(const std::uintptr_t address)
 {
-	if (address < qos::paging::KERNEL_AREA_START || address >= qos::paging::KERNEL_AREA_END) {
+	const bool is_kernel_area = address >= qos::paging::KERNEL_AREA_START && address < qos::paging::KERNEL_AREA_END;
+	const bool is_heap = address >= qos::paging::KERNEL_HEAP_START && address < qos::paging::KERNEL_HEAP_END;
+	if (!is_kernel_area && !is_heap) {
 		return 0;
 	}
 	const auto frame = qos::frames::low_address(qos::paging::frame_at(address));	// a high one: 0, no device could use it

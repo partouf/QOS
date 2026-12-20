@@ -44,6 +44,18 @@ std::int32_t clone3(const system_calls::Registers &registers, const CloneArgumen
 
 std::int32_t wait_for(std::int32_t program, std::int32_t *status, std::uint32_t options);	// wait4
 
+// Whether a copy has ended since the last look, and the program has a
+// handler for SIGCHLD: then it is queued for the calling thread (once for
+// each), and a wait (poll, epoll_wait, select) ends with EINTR, as on Linux.
+// Without a handler it is dropped (SIG_DFL and SIG_IGN do nothing with it).
+// The lock held.
+bool note_ended();
+
+// Whether copies whose end is still to be noted run: waits look every
+// LOOK_MILLISECONDS then (QOS tells nobody of a program's end)
+bool has_running();
+constexpr std::int32_t LOOK_MILLISECONDS = 10;
+
 // rt_sigsuspend: until a copy ends, whose SIGCHLD the program's handler then
 // gets (once for each); the only signal that can come
 std::int32_t wait_for_signal();

@@ -117,8 +117,9 @@ it ends, and no other program sees it, except its copies (`fork`):
 `fs::inherit` gives those the same files, gone when the last one ends
 (`Mount::holder` in `mounts.cpp`).
 
-- Files only, no directories inside (`tmp/a`, not `tmp/a/b`); names up to
-  255 bytes, not the disk's 12 characters.
+- Files and directories (since 2026-12-20: `mkdir`, an empty one removed
+  with `rmdir`, renamed with what is in it); each part of a name up to 255
+  bytes, not the disk's 12 characters.
 - The data is on the kernel heap (modules' `operator new`), so it is
   limited per program: `MEMORY_LIMIT` bytes in all (1MB to start); a write
   past it fails as a full disk would.
@@ -290,10 +291,11 @@ The file: a line each, the link's path and its target, both from the root
 
     etc/ssl data/etc/ssl
 
-- **Where a link can be:** where the disk has nothing (a link never hides a
-  file or a directory), in one of the disk's directories (or the root), not
-  under a mount point of every program (`data`, `streams`). So a link never
-  lies inside another one. A line that breaks this is said on the screen
+- **Where a link can be:** where nothing is (a link never hides a file or a
+  directory), in a directory that is there (or the root): on the disk, or
+  under a mount point of every program in its layer (since 2026-12-20:
+  `data/linux/usr/bin/grep` for `data/bin/busybox`). So a link never lies
+  inside another one. A line that breaks this is said on the screen
   (`etc/links.conf line 3: ...`) and left out; `ln` checks that `fs` took
   it, and otherwise puts the file back.
 - **The target** may be anywhere, also under a mount point, and need not
@@ -311,10 +313,12 @@ The file: a line each, the link's path and its target, both from the root
   own programs read through it without knowing. `ls` lists a link it is
   given that leads to a directory as that directory (not with `-l` or `-d`),
   as GNU `ls` does.
-- **Listing:** a directory's entries are the disk's, then its links, then
-  (the root) the program's mount points.
-- **Mount points first:** a program's own mount point wins over a link of the
-  same name (`tmp`, `proc`, `dev` are per program).
+- **Listing:** a directory's entries are its own (the disk's, or under a
+  mount point the layer's), then its links, then (the root) the program's
+  mount points.
+- **Links first:** links are followed before the mount points are looked at
+  (2026-12-20; before, a program's own mount point won over a link of the
+  same name and links lay only outside mounts).
 - **Cost:** while there are no links, one atomic load per call. With links,
   for each hop a look at the caller's mounts and through the table, under
   its lock (`qos::SpinLock`), copying the followed path out; a reload builds

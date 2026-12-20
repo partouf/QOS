@@ -72,7 +72,8 @@ std::optional<Header> reset_for(const Segment &segment)
 
 void Connection::open(const TcpSettings &settings, const Endpoint &local, const Endpoint &remote,
 	const SequenceNumber initial, const std::span<std::byte> send_buffer, const std::span<std::byte> receive_buffer,
-	const std::uint32_t now)
+	const std::uint32_t now,
+	const std::uint32_t receive_most)
 {
 	namespace detail = netstack::tcp::detail;
 	*this = Connection{};
@@ -85,6 +86,7 @@ void Connection::open(const TcpSettings &settings, const Endpoint &local, const 
 	highest_sent_ = initial;
 	send_ring_ = ByteRing{send_buffer};
 	receive_ring_ = ByteRing{receive_buffer};
+	receive_most_ = receive_most > receive_buffer.size() ? receive_most : static_cast<std::uint32_t>(receive_buffer.size());
 	send_mss_ = detail::smaller(settings.default_peer_mss, settings.mss);
 	rto_ = RtoEstimator{{.initial = settings.initial_rto, .min = settings.min_rto, .max = settings.max_rto}};
 	persist_interval_ = settings.zero_window_probe;
@@ -94,26 +96,28 @@ void Connection::open(const TcpSettings &settings, const Endpoint &local, const 
 
 void Connection::connect(const TcpSettings &settings, const Endpoint &local, const Endpoint &remote,
 	const SequenceNumber initial, const std::span<std::byte> send_buffer, const std::span<std::byte> receive_buffer,
-	const std::uint32_t now)
+	const std::uint32_t now,
+	const std::uint32_t receive_most)
 {
-	open(settings, local, remote, initial, send_buffer, receive_buffer, now);
+	open(settings, local, remote, initial, send_buffer, receive_buffer, now, receive_most);
 	state_ = State::SYN_SENT;
 }
 
 bool Connection::accept(const TcpSettings &settings, const Segment &syn, const SequenceNumber initial,
-	const std::span<std::byte> send_buffer, const std::span<std::byte> receive_buffer, const std::uint32_t now)
+	const std::span<std::byte> send_buffer, const std::span<std::byte> receive_buffer, const std::uint32_t now,
+	const std::uint32_t receive_most)
 {
 	namespace detail = netstack::tcp::detail;
 	const auto &flags = syn.header.flags;
 	if (!flags.has(Flag::SYN) || flags.has(Flag::ACK) || flags.has(Flag::RST) || flags.has(Flag::FIN)) {
 		return false;
 	}
-	open(settings, syn.destination, syn.source, initial, send_buffer, receive_buffer, now);
+	open(settings, syn.destination, syn.source, initial, send_buffer, receive_buffer, now, receive_most);
 	state_ = State::SYN_RECEIVED;
 	offers_scale_ = syn.header.window_scale.has_value();
 	if (offers_scale_) {
 		send_scale_ = *syn.header.window_scale;
-		receive_scale_ = detail::scale_for(receive_ring_.capacity());
+		receive_scale_ = detail::scale_for(receive_most_);
 	}
 	next_receive_ = syn.header.sequence + 1;
 	advertised_edge_ = next_receive_;
@@ -220,6 +224,23 @@ void Connection::acknowledge_now()
 	immediate_acks_[immediate_ack_count_++] = next_receive_;
 }
 
+bool Connection::wants_larger_receive_ring() const
+{
+	return receive_ring_.capacity() < receive_most_ && receive_ring_.size() > receive_ring_.capacity() / 2;
+}
+
+std::uint32_t Connection::next_receive_ring_size() const
+{
+	const auto doubled = receive_ring_.capacity() * 2;
+	return doubled < receive_most_ ? doubled : receive_most_;
+}
+
+void Connection::grow_receive_ring(const std::span<std::byte> bigger)
+{
+	receive_ring_.move_to(bigger);
+	must_acknowledge_ = true;	// the window can open: the peer may be waiting for it
+}
+
 void Connection::start_retransmit_timer(const std::uint32_t now)
 {
 	retransmit_deadline_ = now + rto_.rto();
@@ -316,7 +337,7 @@ std::optional<Outgoing> Connection::choose_segment(const std::uint32_t now)
 			advertised_edge_ = next_receive_ + window;
 		}
 		if (offers_scale_) {
-			header.window_scale = detail::scale_for(receive_ring_.capacity());
+			header.window_scale = detail::scale_for(receive_most_);
 		}
 		header.mss = static_cast<std::uint16_t>(settings_.mss);
 		next_send_ = initial_send_ + 1;
@@ -530,7 +551,7 @@ void Connection::on_segment_in_syn_sent(const Segment &segment, const std::uint3
 	offers_scale_ = header.window_scale.has_value();
 	if (offers_scale_) {
 		send_scale_ = *header.window_scale;
-		receive_scale_ = detail::scale_for(receive_ring_.capacity());
+		receive_scale_ = detail::scale_for(receive_most_);
 	}
 	next_receive_ = header.sequence + 1;
 	advertised_edge_ = next_receive_ + detail::smaller(receive_ring_.free(), detail::MAX_WINDOW);

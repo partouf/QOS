@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include "qos/modules/memory.h"
+#include "qos/runtime/programs.h"
 
 namespace linux_layer::process::detail {
 
@@ -45,6 +46,20 @@ std::int32_t clock_time(const std::uint32_t linux_clock, Time &into)
 	}
 	into.seconds = now.tv_sec;
 	into.nanoseconds = now.tv_nsec;
+	return 0;
+}
+
+template <typename Time>
+std::int32_t clock_resolution(const std::uint32_t linux_clock, Time *into)
+{
+	clockid_t clock;
+	if (!translation::clock(linux_clock, clock)) {
+		return -EINVAL;
+	}
+	if (into != nullptr) {
+		into->seconds = 0;
+		into->nanoseconds = 1;
+	}
 	return 0;
 }
 
@@ -87,12 +102,38 @@ int resource_of(const std::uint32_t linux_resource)
 	return linux_resource < std::size(RESOURCES) ? RESOURCES[linux_resource] : -1;
 }
 
+constexpr std::int32_t OTHER = 0, FIFO = 1, ROUND_ROBIN = 2, BATCH = 3, IDLE = 5;	// SCHED_*
+
+bool is_own(const std::int32_t id)
+{
+	return id == 0 || id == getpid() || threads::with_id(id) != nullptr;
+}
+
+bool is_real_time(const std::int32_t policy)
+{
+	return policy == FIFO || policy == ROUND_ROBIN;
+}
+
 } // namespace linux_layer::process::detail
 
 namespace linux_layer::process {
 
 std::int32_t clock_time(const std::uint32_t clock, Time32 &into) { return detail::clock_time(clock, into); }
 std::int32_t clock_time(const std::uint32_t clock, Time64 &into) { return detail::clock_time(clock, into); }
+std::int32_t clock_resolution(const std::uint32_t clock, Time32 *into) { return detail::clock_resolution(clock, into); }
+std::int32_t clock_resolution(const std::uint32_t clock, Time64 *into) { return detail::clock_resolution(clock, into); }
+
+std::int32_t capabilities(const std::uint32_t *header, std::uint32_t *data)
+{
+	constexpr std::uint32_t VERSION_1 = 0x19980330;	// _LINUX_CAPABILITY_VERSION_1: one set of three words
+	if (header == nullptr) {
+		return -EFAULT;
+	}
+	if (data != nullptr) {
+		std::memset(data, 0, (header[0] == VERSION_1 ? 3 : 6) * sizeof(std::uint32_t));
+	}
+	return 0;
+}
 
 std::int32_t sleep(const std::uint32_t clock, const std::uint32_t flags, const Time32 &wanted)
 {
@@ -246,6 +287,47 @@ std::int32_t system_info(SystemInfo &into)
 	into.processes = 1;
 	into.memory_unit = 1;
 	return 0;
+}
+
+std::int32_t give_way()
+{
+	const threads::Unlocked unlocked;
+	qos::runtime::rest(0);
+	return 0;
+}
+
+std::int32_t scheduling_policy(const std::int32_t id)
+{
+	return detail::is_own(id) ? detail::OTHER : -ESRCH;
+}
+
+std::int32_t scheduling_priority(const std::int32_t id, std::int32_t *const priority)
+{
+	if (!detail::is_own(id)) {
+		return -ESRCH;
+	}
+	*priority = 0;
+	return 0;
+}
+
+std::int32_t set_scheduling(const std::int32_t id, const std::int32_t policy, const std::int32_t *const priority)
+{
+	if (!detail::is_own(id)) {
+		return -ESRCH;
+	}
+	const bool is_ordinary = policy == -1 || policy == detail::OTHER || policy == detail::BATCH || policy == detail::IDLE;
+	if (!is_ordinary) {
+		return detail::is_real_time(policy) ? -EPERM : -EINVAL;
+	}
+	return *priority == 0 ? 0 : -EINVAL;
+}
+
+std::int32_t priority_limit(const std::int32_t policy, const bool is_most)
+{
+	if (detail::is_real_time(policy)) {
+		return is_most ? 99 : 1;
+	}
+	return policy == detail::OTHER || policy == detail::BATCH || policy == detail::IDLE ? 0 : -EINVAL;
 }
 
 std::int32_t affinity(const std::uintptr_t size, void *const mask)

@@ -147,7 +147,7 @@ send_buffer          16384    # per connection, at most 4194304
 receive_buffer       1048576
 zero_window_probe    200      # first probe of a zero window, then doubling up to max_rto
 time_wait            60000    # 2MSL
-max_connections      32       # slots, made when netstack starts
+max_connections      65536    # at most (all ports); slots are made as connections need them
 default_backlog      8        # finished handshakes a listener keeps until accepted
 ```
 
@@ -242,7 +242,7 @@ results, `std::byte` spans).
      lock is taken, never the other way round; moving a connection into a
      listener's accept queue goes slot → table. Never a lock held while
      polling or sending (rule 5).
-   - `max_connections` slots. A SYN when all are used takes over the oldest TIME-WAIT slot,
+   - Slots made in blocks of 64 as connections need them, up to `max_connections` (all 65536 ports by default; 32 fixed slots until 2026-12-20). Only at that limit does a new connection take over the oldest TIME-WAIT slot,
      else is answered with RST; a SYN for a listener whose backlog is full is
      dropped silently (the client retries).
    - Listeners: a local address or any, a port, a backlog of finished
@@ -297,9 +297,19 @@ results, `std::byte` spans).
 - **Locks:** per slot for its state and rings; the table lock only for
   lookups; one drainer per interface instead of every waiter fighting over
   the card.
-- **Memory:** with the defaults 32 slots × 32KB of rings at most (1MB of
-  kernel heap), rings
-  only while a connection needs them. `netstack` (76KB now) stays well under
+- **Memory:** a slot is small; its rings (16KB to send, 64KB growing to 1MB
+  to receive with the defaults) are taken only while its connection is
+  open. 65536 slots at most by default (as many as there are ports), made
+  in blocks of 64 as connections need them (32 fixed slots until
+  2026-12-20: Claude Code's Node with its open connections, and short
+  `qtalk` connections in TIME-WAIT, used them up; with 1MB receive rings
+  taken at once, the 32MB kernel heap held only about 26).
+  A connection's receive ring starts at 64KB (`TcpTable::FIRST_RECEIVE_RING`)
+  and doubles, up to `receive_buffer`, whenever more than half of it holds
+  what the program hasn't read (`grow_receive`, after each segment:
+  `ByteRing::move_to` keeps the unread bytes and the out-of-order pieces);
+  the window scale the SYN offers is the one for `receive_buffer`. Tested:
+  5MB over loopback in 246 ms, the ring growing from 64KB to 1MB. `netstack` (91KB now) stays well under
   the modules' 128KB limit.
 
 ## Testing

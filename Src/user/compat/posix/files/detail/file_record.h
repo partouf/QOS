@@ -3,6 +3,7 @@
 #pragma once
 
 #include "descriptors.h"
+#include "per_file.h"
 
 #include "qos/modules/fs.h"
 #include "qos/runtime/stream.h"
@@ -36,11 +37,13 @@ struct File {
 	std::string_view path_view() const;
 };
 
-extern File files[descriptors::DESCRIPTOR_COUNT];	// by open file; .bss
+extern PerFile<File> files;	// by open file
 
 File &file_of(const descriptors::OpenFile file);
 qos::runtime::stream::Stream &stream_of(const descriptors::OpenFile file);
 std::string fs_path(const char *path);
-int fill_status(const fs::Entry &entry, struct stat *status);
+// stat's fields for the entry at path (as fs takes it): its times from
+// fs::modified, the same for st_mtime, st_atime and st_ctime (fs keeps one)
+int fill_status(const fs::Entry &entry, std::string_view path, struct stat *status);
 
 } // namespace qos::posix::files::detail

@@ -86,17 +86,13 @@ int mkdirat(const int dirfd, const char *path, const mode_t mode)
 	return mkdir(path, mode);
 }
 
-// A directory can't be removed yet (fs::remove refuses them): AT_REMOVEDIR
-// is ENOTSUP
+// AT_REMOVEDIR: rmdir's
 int unlinkat(const int dirfd, const char *path, const int flags)
 {
 	if (!qos::posix::at_functions::detail::is_usable(dirfd, path)) {
 		return -1;
 	}
-	if ((flags & AT_REMOVEDIR) != 0) {
-		return qos::posix::descriptors::failed(ENOTSUP);
-	}
-	return unlink(path);
+	return (flags & AT_REMOVEDIR) != 0 ? rmdir(path) : unlink(path);
 }
 
 // No picolibc header declares it (POSIX has it in <stdio.h>): C linkage here

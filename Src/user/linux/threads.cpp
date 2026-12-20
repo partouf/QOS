@@ -6,6 +6,8 @@
 
 #include "../compat/posix/threads/waiting.h"
 #include "qos/modules/threads.h"
+#include "qos/runtime/clock.h"
+#include "qos/runtime/programs.h"
 #include "qos/runtime/thread_storage.h"
 
 #include <algorithm>
@@ -210,7 +212,63 @@ void *begin(void *argument)
 
 } // namespace linux_layer::threads::detail
 
+namespace linux_layer::threads::detail {
+
+constexpr std::uint64_t LOOK_CYCLES = 1000000;	// TSC cycles between two reads of the time
+constexpr std::int64_t TURN_NANOSECONDS = 10000000;	// 10 ms
+
+std::int64_t now()
+{
+	const auto time = qos::runtime::clock::monotonic();
+	return time.has_value() ? time->count() : 0;
+}
+
+} // namespace linux_layer::threads::detail
+
 namespace linux_layer::threads {
+
+void become_only(const Thread &caller)
+{
+	const Thread kept = caller;	// (caller may be the first's record)
+	for (auto *node = &detail::first_node; node != nullptr; node = detail::next_of(*node)) {
+		node->thread.is_used = false;
+		node->pending.clear();
+	}
+	auto &first = detail::first_node.thread;
+	first = kept;
+	first.is_used = true;
+	first.kernel_id = ::threads::MAIN;	// the copy's only flow
+	first.id = getpid();
+	detail::has_others.store(false, std::memory_order_release);
+}
+
+std::uint64_t before_call()
+{
+	auto &thread = current();
+	const auto cycles = __builtin_ia32_rdtsc();
+	if (cycles - thread.looked_at < detail::LOOK_CYCLES) {
+		return cycles;
+	}
+	thread.looked_at = cycles;
+	const auto time = detail::now();
+	if (thread.turn_since == 0) {
+		thread.turn_since = time;
+	} else if (time - thread.turn_since >= detail::TURN_NANOSECONDS) {
+		qos::runtime::rest(0);
+		thread.turn_since = detail::now();
+	}
+	return cycles;
+}
+
+void after_call(const std::uint64_t started)
+{
+	const auto cycles = __builtin_ia32_rdtsc();
+	if (cycles - started >= detail::LOOK_CYCLES) {
+		auto &thread = current();
+		thread.turn_since = detail::now();
+		thread.looked_at = cycles;
+	}
+}
 
 Thread &current()
 {

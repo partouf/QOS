@@ -1,6 +1,8 @@
 // QOS: <netinet/tcp.h> (Docs/PosixSockets.md): TCP's socket options, with
-// Linux's values. TCP_NODELAY is accepted (QOS sends at once anyway); the
-// others getsockopt/setsockopt refuse with ENOPROTOOPT.
+// Linux's values. TCP_NODELAY is accepted (QOS sends at once anyway);
+// TCP_KEEPIDLE, TCP_KEEPINTVL and TCP_KEEPCNT are kept (getsockopt gives them
+// back), as SO_KEEPALIVE, without effect: netstack sends no keep-alive
+// probes; the others getsockopt/setsockopt refuse with ENOPROTOOPT.
 #ifndef QOS_NETINET_TCP_H
 #define QOS_NETINET_TCP_H
 

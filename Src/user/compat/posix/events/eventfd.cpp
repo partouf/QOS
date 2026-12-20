@@ -3,6 +3,7 @@
 #include <sys/eventfd.h>
 
 #include "descriptors.h"
+#include "per_file.h"
 
 #include <errno.h>
 #include <poll.h>
@@ -23,7 +24,7 @@ struct Counter {
 	std::uint64_t count;
 	bool is_semaphore;	// EFD_SEMAPHORE: a read takes 1
 };
-constinit Counter counters[descriptors::DESCRIPTOR_COUNT] = {};
+constinit PerFile<Counter> counters;
 
 Counter &of(const descriptors::OpenFile file)
 {

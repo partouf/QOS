@@ -21,4 +21,8 @@ std::uint32_t milliseconds_of(const timeval &time);
 timeval timeval_of(const std::uint32_t ms);
 bool *flag_option(Socket &socket, const int level, const int name);
 
+// The socket's number an option sets (IPPROTO_TCP: keep-alive's times and
+// count, at least 1), nullptr if it isn't one
+int *number_option(Socket &socket, int level, int name);
+
 } // namespace qos::posix::sockets::detail

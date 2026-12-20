@@ -20,9 +20,11 @@ Listed entry_of(const fat::Found &found)
 	if (found.is_directory()) {
 		auto directory = layers::entry_named(found.name_view(), Type::DIRECTORY, NO_SIZE);
 		directory.group = fat::GROUP_DEFAULT;
+		directory.modified = fat::seconds_of(found.entry.written_date, found.entry.written_time);
 		return directory;
 	}
 	auto result = layers::entry_named(found.name_view(), Type::REGULAR, found.entry.size);
+	result.modified = fat::seconds_of(found.entry.written_date, found.entry.written_time);
 	result.flags = (fat::is_executable(found.entry) ? EXECUTABLE : 0) | (fat::is_module(found.entry) ? MODULE : 0);
 	result.group = fat::group_of(found.entry);	// FAT keeps none: the default, or an executable's (fat_entries.h)
 	return result;

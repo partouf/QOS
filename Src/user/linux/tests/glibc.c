@@ -88,6 +88,53 @@ int main(int argc, char **argv)
 	check("opendir of nothing: ENOENT", opendir("/nosuch") == NULL && errno == ENOENT);
 	check("opendir of a file: ENOTDIR", opendir(path) == NULL && errno == ENOTDIR);
 
+	/* rmdir: on the data partition (FAT32) where there is one, and in /tmp
+	   (on QOS the memory layer) */
+	const char *places[] = {access("/data/test", W_OK) == 0 ? "/data/test" : "/tmp", "/tmp"};
+	for (int place = 0; place < 2; ++place) {
+		char directory_path[200], inside[240], what[300];
+		snprintf(directory_path, sizeof(directory_path), "%s/rmdir-%d", places[place], (int)getpid());
+		snprintf(inside, sizeof(inside), "%s/x", directory_path);
+#define CHECK_IN(text, ok) (snprintf(what, sizeof(what), "%s, in %s", text, places[place]), check(what, ok))
+		CHECK_IN("mkdir", mkdir(directory_path, 0755) == 0);
+		const int made = open(inside, O_WRONLY | O_CREAT, 0600);
+		close(made);
+		CHECK_IN("rmdir of one with a file: ENOTEMPTY", made >= 0 && rmdir(directory_path) < 0 && errno == ENOTEMPTY);
+		CHECK_IN("rmdir of a file: ENOTDIR", rmdir(inside) < 0 && errno == ENOTDIR);
+		CHECK_IN("emptied", unlink(inside) == 0);
+		CHECK_IN("rmdir", rmdir(directory_path) == 0);
+		CHECK_IN("gone", stat(directory_path, &status) < 0 && errno == ENOENT);
+		CHECK_IN("unlinkat AT_REMOVEDIR", mkdir(directory_path, 0755) == 0
+			&& unlinkat(AT_FDCWD, directory_path, AT_REMOVEDIR) == 0 && stat(directory_path, &status) < 0);
+	}
+
+	/* directories in /tmp: nested, listed, renamed with what is in them */
+	char top[100], nested[140], file_in[180], moved[100], moved_file[180];
+	snprintf(top, sizeof(top), "/tmp/tree-%d", (int)getpid());
+	snprintf(nested, sizeof(nested), "%s/b", top);
+	snprintf(file_in, sizeof(file_in), "%s/f", nested);
+	snprintf(moved, sizeof(moved), "/tmp/moved-%d", (int)getpid());
+	snprintf(moved_file, sizeof(moved_file), "%s/b/f", moved);
+	check("/tmp: nested directories", mkdir(top, 0755) == 0 && mkdir(nested, 0755) == 0);
+	const int nested_file = open(file_in, O_WRONLY | O_CREAT, 0600);
+	check("/tmp: a file in one", nested_file >= 0 && write(nested_file, "abc", 3) == 3);
+	close(nested_file);
+	DIR *listing = opendir(nested);
+	struct dirent *listed_entry;
+	int has_f = 0;
+	while (listing != NULL && (listed_entry = readdir(listing)) != NULL) {
+		has_f += strcmp(listed_entry->d_name, "f") == 0;
+	}
+	if (listing != NULL) {
+		closedir(listing);
+	}
+	check("/tmp: listed", has_f == 1);
+	check("/tmp: a directory renamed with what is in it", rename(top, moved) == 0 && stat(moved_file, &status) == 0
+		&& status.st_size == 3 && stat(top, &status) < 0);
+	snprintf(nested, sizeof(nested), "%s/b", moved);
+	check("/tmp: taken apart", rmdir(moved) < 0 && errno == ENOTEMPTY && unlink(moved_file) == 0 && rmdir(nested) == 0
+		&& rmdir(moved) == 0);
+
 	const ssize_t length = readlink("/proc/self/exe", name, sizeof(name) - 1);
 	name[length > 0 ? length : 0] = '\0';
 	const char *base = strrchr(argv[0], '/');

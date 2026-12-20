@@ -80,8 +80,10 @@ std::int32_t clone(const system_calls::Registers &registers, const std::uint64_t
 		return -translation::linux_error(ENOSYS);
 	}
 	files::prepare_for_copy();
+	const auto &caller = threads::current();	// the thread that goes on in the copy
 	const auto program = fork();
 	if (program == 0) {
+		threads::become_only(caller);
 		detail::signalling.clear();	// the original's
 	} else if (program != -1) {
 		detail::signalling.push_back(program);
@@ -140,23 +142,34 @@ std::int32_t wait_for(const std::int32_t program, std::int32_t *const status, co
 	return translation::result_of(ended);
 }
 
-std::int32_t wait_for_signal()
+bool note_ended()
 {
 	constexpr std::uint32_t CHILD_ENDED = 17;	// SIGCHLD
-	constexpr std::uint32_t BETWEEN_LOOKS = 500;	// microseconds
-	for (;;) {
-		const auto ended = std::ranges::find_if(detail::signalling, [](const std::int32_t program) {
-			return qos::runtime::status(static_cast<std::uint32_t>(program)).status != qos::run::Status::RUNNING;
-		});
-		if (ended == detail::signalling.end()) {
-			qos::runtime::rest(BETWEEN_LOOKS);
-			continue;
-		}
-		detail::signalling.erase(ended);
-		if (process::deliver(CHILD_ENDED) == process::Delivered::IS_HANDLED) {
-			return -translation::linux_error(EINTR);
-		}
+	const auto count = std::erase_if(detail::signalling, [](const std::int32_t program) {
+		return qos::runtime::status(static_cast<std::uint32_t>(program)).status != qos::run::Status::RUNNING;
+	});
+	if (count == 0 || !process::has_handler(CHILD_ENDED)) {
+		return false;
 	}
+	for (std::size_t i = 0; i < count; ++i) {
+		threads::queue(threads::current(), CHILD_ENDED, 0, 0, 0);
+	}
+	return true;
+}
+
+bool has_running()
+{
+	return !detail::signalling.empty();
+}
+
+std::int32_t wait_for_signal()
+{
+	constexpr std::uint32_t BETWEEN_LOOKS = 500;	// microseconds
+	while (!note_ended()) {
+		const threads::Unlocked unlocked;
+		qos::runtime::rest(BETWEEN_LOOKS);
+	}
+	return -translation::linux_error(EINTR);	// its handler runs at the end of the call
 }
 
 std::int32_t send_signal(const std::int32_t program, const std::uint32_t signal)

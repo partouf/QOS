@@ -101,7 +101,7 @@ void run_checks()
 	check("into a directory that isn't there: ENOENT", rename("/tmp/moved.txt", "/nosuch/moved.txt") == -1 && errno == ENOENT);
 	check("remove", remove("/tmp/moved.txt") == 0 && remove("/tmp/a name longer than the disk's twelve characters") == 0
 		&& names_in("/tmp").empty());
-	check("no directories inside", !fs::create("tmp/sub/file"));
+	check("not into a directory that isn't there", !fs::create("tmp/sub/file"));
 	check("the same layer twice is refused", !fs::mount("other", fs::Layer::MEMORY));
 
 	const std::string block(64 * 1024, 'm');

@@ -9,7 +9,7 @@
 namespace sh::words {
 
 // The value of the variable called name; nullopt to leave "$name" as it
-// was written
+// was written. For @, the words separated by '\0': each its own word
 using Lookup = std::optional<std::string> (*)(std::string_view name);
 
 // text without the blanks around it

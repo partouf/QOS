@@ -38,12 +38,11 @@ namespace qos::posix::spawn::detail {
 
 using descriptors::OpenFile;
 
-Table::Table()
+Table::Table() : leads_to(static_cast<std::size_t>(descriptors::limit())), is_made(leads_to.size(), false)
 {
-	for (int fd = 0; fd < descriptors::DESCRIPTOR_COUNT; ++fd) {
-		leads_to[static_cast<std::size_t>(fd)] = descriptors::open_file_of(fd);
+	for (std::size_t fd = 0; fd < leads_to.size(); ++fd) {
+		leads_to[fd] = descriptors::open_file_of(static_cast<int>(fd));
 	}
-	is_made.fill(false);
 }
 
 Table::~Table()
@@ -55,7 +54,7 @@ Table::~Table()
 
 bool Table::is_valid(const int fd)
 {
-	return fd >= 0 && fd < descriptors::DESCRIPTOR_COUNT;
+	return fd >= 0 && fd < descriptors::limit();
 }
 
 void Table::set(const int fd, const OpenFile file)

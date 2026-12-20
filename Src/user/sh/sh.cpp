@@ -12,7 +12,11 @@
 // waits (sh::programs). Programs joined with '|' run at the same time, what
 // one writes the next one reads; "< FILE", "> FILE", ">> FILE", "2> FILE"
 // and "2>> FILE" lead a stream to a file. $? is the last command's status (sh::status).
-// "sh -c COMMANDS" carries out those lines and ends with the last status.
+// "sh -c COMMANDS" carries out those lines and ends with the last status;
+// "sh FILE [ARGUMENTS]" the lines of the script FILE, its arguments $1 ..
+// $9 ($0 the script, $# how many, $* and $@ all), as does a file whose
+// first line is "#!/bin/sh" run by name (sh::programs). A line starting
+// with '#' is a comment.
 // "exit [n]" ends the shell with n, the end of the input or "exit" alone
 // with $?.
 #include "builtins.h"
@@ -23,6 +27,8 @@
 #include "variables.h"
 #include "words.h"
 
+#include "qos/modules/fs.h"
+#include "qos/runtime/paths.h"
 #include "qos/runtime/print.h"
 #include "qos/runtime/program.h"
 #include "qos/runtime/stream.h"
@@ -41,7 +47,7 @@ namespace sh::detail {
 std::optional<std::uint32_t> execute_line(const std::string_view line, History &history)
 {
 	const auto command = words::trimmed(line);
-	if (command.empty()) {
+	if (command.empty() || command.front() == '#') {
 		return std::nullopt;
 	}
 	history.add(std::string{command});
@@ -69,6 +75,35 @@ std::uint32_t execute_text(std::string_view text)
 	return status::last();
 }
 
+// The whole file at path (from the working directory); nullopt if it can't be read
+std::optional<std::string> file_text(const std::string_view path)
+{
+	const auto place = qos::runtime::paths::fs_path(path);
+	fs::Entry entry;
+	if (!fs::status(place, entry) || entry.type != fs::Type::REGULAR) {
+		return std::nullopt;
+	}
+	std::string text(entry.size, '\0');
+	const auto got = fs::read(place, 0, text);
+	if (got == fs::NO_SIZE) {
+		return std::nullopt;
+	}
+	text.resize(got);
+	return text;
+}
+
+// sh FILE ARGUMENTS: the script's lines, its arguments for $1 ..
+std::uint32_t execute_script(const std::span<const std::string_view> path_and_arguments)
+{
+	const auto text = file_text(path_and_arguments[0]);
+	if (!text) {
+		qos::runtime::println(qos::runtime::stream::err(), "sh: {}: can't be read", path_and_arguments[0]);
+		return status::NOT_FOUND;
+	}
+	variables::set_arguments(path_and_arguments);
+	return execute_text(*text);
+}
+
 } // namespace sh::detail
 
 int main()
@@ -80,8 +115,11 @@ int main()
 		return static_cast<int>(builtin != nullptr ? builtin->run(std::span{arguments}.subspan(2)).status : sh::status::NOT_FOUND);
 	}
 	if (!arguments.empty()) {
-		if (arguments.size() != 2 || arguments[0] != "-c"sv) {
-			qos::runtime::println(qos::runtime::stream::err(), "usage: sh [-c COMMANDS]");
+		if (arguments[0] != "-c"sv) {
+			return static_cast<int>(sh::detail::execute_script(arguments));
+		}
+		if (arguments.size() != 2) {
+			qos::runtime::println(qos::runtime::stream::err(), "usage: sh [-c COMMANDS | FILE [ARGUMENTS]]");
 			return sh::status::USAGE;
 		}
 		return static_cast<int>(sh::detail::execute_text(arguments[1]));

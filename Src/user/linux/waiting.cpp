@@ -1,5 +1,6 @@
 // Waiting for descriptors (waiting.h), with libposix's select
 #include "waiting.h"
+#include "children.h"
 #include "threads.h"
 #include "translation.h"
 
@@ -31,7 +32,8 @@ std::int64_t now_ms()
 }
 
 // poll with the lock around the system calls held for libposix's tables
-// and let go only while it waits (readiness.h): milliseconds below 0, for good
+// and let go only while it waits (readiness.h): milliseconds below 0, for
+// good. -EINTR when a copy's end brings a SIGCHLD (children::note_ended)
 std::int32_t poll_locked(pollfd *const descriptors, const std::uint32_t count, const std::int32_t milliseconds)
 {
 	namespace readiness = qos::posix::readiness;
@@ -42,13 +44,62 @@ std::int32_t poll_locked(pollfd *const descriptors, const std::uint32_t count, c
 		if (ready != 0 || milliseconds == 0 || (milliseconds > 0 && waited >= milliseconds)) {
 			return ready;
 		}
+		if (children::note_ended()) {
+			return -EINTR;
+		}
+		std::int64_t left = milliseconds < 0 ? -1 : milliseconds - waited;
+		if (children::has_running()) {
+			left = left < 0 ? children::LOOK_MILLISECONDS : std::min<std::int64_t>(left, children::LOOK_MILLISECONDS);
+		}
 		auto targets = readiness::targets_of(descriptors, count);
 		const threads::Unlocked unlocked;
-		readiness::wait_once(targets, waited, milliseconds < 0 ? -1 : milliseconds - waited);
+		readiness::wait_once(targets, waited, left);
 	}
 }
 
 } // namespace linux_layer::waiting::detail
+
+namespace linux_layer::waiting {
+
+Attempt::Attempt(const int descriptor, const bool is_nonblocking_call)
+	: descriptor_(descriptor), flags_(fcntl(descriptor, F_GETFL)), start_ms_(detail::now_ms())
+{
+	may_wait_ = flags_ >= 0 && (flags_ & O_NONBLOCK) == 0 && !is_nonblocking_call;
+}
+
+void Attempt::begin() const
+{
+	if (may_wait_) {
+		fcntl(descriptor_, F_SETFL, flags_ | O_NONBLOCK);
+	}
+}
+
+bool Attempt::is_done(const std::intptr_t returned) const
+{
+	const int error = errno;
+	if (may_wait_) {
+		fcntl(descriptor_, F_SETFL, flags_);
+	}
+	errno = error;
+	return returned >= 0 || error != EAGAIN || !may_wait_;
+}
+
+bool Attempt::wait(const short events, const std::int64_t timeout_ms) const
+{
+	namespace readiness = qos::posix::readiness;
+	const auto waited = detail::now_ms() - start_ms_;
+	if (timeout_ms > 0 && waited >= timeout_ms) {
+		errno = EAGAIN;	// as Linux says it
+		return false;
+	}
+	const pollfd asked{.fd = descriptor_, .events = events, .revents = 0};
+	auto targets = readiness::targets_of(&asked, 1);
+	const threads::Unlocked unlocked;	// libposix isn't touched while it waits
+	readiness::wait_once(targets, waited, timeout_ms > 0 ? timeout_ms - waited : -1);
+	return true;
+}
+
+} // namespace linux_layer::waiting
 
 namespace linux_layer::waiting {
 
@@ -85,7 +136,9 @@ std::int32_t select(const std::int32_t count, Descriptors *const reads, Descript
 		const auto ms = std::int64_t{timeout->seconds} * 1000 + (std::int64_t{timeout->nanoseconds} + 999999) / 1000000;
 		milliseconds = static_cast<std::int32_t>(std::min(ms, LONGEST_MS));
 	}
-	detail::poll_locked(asked.data(), static_cast<std::uint32_t>(asked.size()), milliseconds);
+	if (detail::poll_locked(asked.data(), static_cast<std::uint32_t>(asked.size()), milliseconds) == -EINTR) {
+		return -EINTR;
+	}
 	for (auto *set : {reads, writes, exceptions}) {
 		if (set != nullptr) {
 			*set = Descriptors{};
@@ -143,8 +196,9 @@ std::int32_t epoll_wait(const std::int32_t epoll, void *const events, const std:
 	if (const int error = epolls::prepare(epoll, descriptors, watches); error != 0) {
 		return -translation::linux_error(error);
 	}
-	if (detail::poll_locked(descriptors.data(), static_cast<std::uint32_t>(descriptors.size()), milliseconds) <= 0) {
-		return 0;	// the time is up
+	const auto ready = detail::poll_locked(descriptors.data(), static_cast<std::uint32_t>(descriptors.size()), milliseconds);
+	if (ready <= 0) {
+		return ready;	// the time is up (0), or -EINTR
 	}
 	return epolls::report(epoll, descriptors, watches, static_cast<epoll_event *>(events), most);
 }
