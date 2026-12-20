@@ -30,7 +30,7 @@ struct KindOf {
 };
 
 KindOf kind_of(const fs::VolumeKind kind);
-std::int32_t describe_file_system(const std::string &place, const std::string_view asked, FileSystemStatus &into);
+std::int32_t describe_file_system(const std::string &place, FileSystemStatus &into);
 
 } // namespace linux_layer::files::detail
 

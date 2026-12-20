@@ -236,12 +236,11 @@ std::string place_of(const char *path) { return detail::place_of(detail::WORKING
 
 std::int32_t file_system_of(const char *path, FileSystemStatus &into)
 {
-	return detail::describe_file_system(detail::place_of(detail::WORKING_DIRECTORY, path), std::string{"statfs "} + path, into);
+	return detail::describe_file_system(detail::place_of(detail::WORKING_DIRECTORY, path), into);
 }
 
 std::int32_t file_system_of(const std::uint32_t descriptor, FileSystemStatus &into)
 {
-	const auto asked = "fstatfs " + std::to_string(descriptor);
 	if (is_memory(static_cast<int>(descriptor)) || sockets::is_socket(descriptor)) {
 		const bool is_memory_file = is_memory(static_cast<int>(descriptor));
 		into = FileSystemStatus{};
@@ -249,14 +248,10 @@ std::int32_t file_system_of(const std::uint32_t descriptor, FileSystemStatus &in
 		into.block_size = qos::runtime::PAGE_SIZE;
 		into.fragment_size = qos::runtime::PAGE_SIZE;
 		into.name_length = detail::LONG_NAME_LENGTH;
-		qos::runtime::println(qos::runtime::stream::err(), "linux: {}: {}", asked, is_memory_file ? "a memfd: tmpfs" : "a socket: sockfs");
 		return 0;
 	}
-	const auto place = path_behind(static_cast<int>(descriptor));
-	if (place.empty()) {
-		qos::runtime::println(qos::runtime::stream::err(), "linux: {}: its path isn't known: the root's", asked);
-	}
-	return detail::describe_file_system(place.empty() ? std::string{"/"} : place, asked, into);
+	const auto place = path_behind(static_cast<int>(descriptor));	// unknown: the root's
+	return detail::describe_file_system(place.empty() ? std::string{"/"} : place, into);
 }
 #endif
 

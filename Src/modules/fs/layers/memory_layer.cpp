@@ -311,6 +311,9 @@ private:
 	// The lock is held
 	std::uint32_t used_by(const std::uint32_t program) const
 	{
+		if (files_ == nullptr) {
+			return 0;	// nothing was ever made (statfs of /tmp first thing)
+		}
 		std::size_t used = 0;
 		for (const auto &file : *files_) {
 			used += file.program == program ? file.data.size() : 0;

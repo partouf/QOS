@@ -53,13 +53,14 @@ KindOf kind_of(const fs::VolumeKind kind)
 	}
 }
 
-// into for the volume place is on; the line on standard error says what
-// was asked (asked) and the answer
-std::int32_t describe_file_system(const std::string &place, const std::string_view asked, FileSystemStatus &into)
+// into for the volume place is on; ENOENT where there is none (libselinux
+// asks for /sys/fs/selinux and /selinux: no line for it, as on Linux)
+std::int32_t describe_file_system(const std::string &place, FileSystemStatus &into)
 {
 	fs::Space space{};
-	if (!fs::space(place, space) || space.kind == fs::VolumeKind::EMPTY) {
-		qos::runtime::println(qos::runtime::stream::err(), "linux: {} ({}): no such file system", asked, place);
+	std::string_view path{place};	// as fs takes it: from the root, without the leading /
+	path.remove_prefix(std::min(path.find_first_not_of('/'), path.size()));
+	if (!fs::space(path, space) || space.kind == fs::VolumeKind::EMPTY) {
 		return -ENOENT;
 	}
 	const auto kind = kind_of(space.kind);
@@ -71,8 +72,6 @@ std::int32_t describe_file_system(const std::string &place, const std::string_vi
 	into.blocks_free = space.free;
 	into.blocks_available = space.free;
 	into.name_length = kind.name_length;
-	qos::runtime::println(qos::runtime::stream::err(), "linux: {} ({}): {}, {} of {} blocks of {} free", asked, place, kind.name,
-		space.free, space.total, space.unit);
 	return 0;
 }
 
