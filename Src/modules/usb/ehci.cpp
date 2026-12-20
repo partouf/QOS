@@ -6,7 +6,7 @@
 #include "ehci_registers.h"
 #include "rings.h"
 #include "standard.h"
-#include "storage.h"
+#include "storage/storage.h"
 
 #include "qos/modules/debug.h"
 #include "qos/modules/memory.h"

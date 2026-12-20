@@ -11,7 +11,7 @@
 #include "special_keys.h"
 #include "report_descriptor.h"
 #include "standard.h"
-#include "storage.h"
+#include "storage/storage.h"
 #include "xhci_registers.h"
 
 #include "qos/spinlock.h"
