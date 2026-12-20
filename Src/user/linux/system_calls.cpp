@@ -706,7 +706,7 @@ bool rests(const std::uint32_t number)
 	case calls::UGETRLIMIT: return process::limit(a, *to<process::Limit>(b));
 #endif
 	case calls::PRLIMIT64: return process::limit(static_cast<std::int32_t>(a), b, to<const process::Limit64>(c), to<process::Limit64>(d));
-	case calls::SET_ROBUST_LIST: return 0;	// for the locks of a thread that dies: there is one thread
+	case calls::SET_ROBUST_LIST: return 0;	// for the locks of a thread that dies: not kept
 	case calls::RSEQ: return -linux_layer::translation::linux_error(ENOSYS);	// C libraries do without
 	default: return calls::not_there(number);
 	}

@@ -1,6 +1,5 @@
-// The start of every user program (linked in from Src/user/runtime, see
-// compile.sh): what crt1.o, crti.o and crtbegin.o do for a hosted C++
-// program, cut down to what QOS programs need.
+// The start of every user program: what crt1.o, crti.o and crtbegin.o do
+// for a hosted C++ program, cut down to what QOS programs need.
 //
 // QKernel enters _start in ring 3 after binding its imports, with the
 // stack as if _start(block) had been called: the program's name and

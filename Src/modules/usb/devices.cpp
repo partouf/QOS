@@ -65,7 +65,7 @@ struct UsbDevice {
 	Device info;
 };
 
-std::vector<const Device *> *attached;	// made by the first list(): no global constructors
+std::vector<const Device *> *attached;	// made by the first list()
 qos::SpinLock attached_lock;
 
 void log_device(const UsbDevice &device, const std::string_view what)

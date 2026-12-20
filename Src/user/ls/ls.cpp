@@ -5,8 +5,8 @@
 // -R), a blank line between them; a link named that leads to a directory
 // is listed as that directory, except with -l or -d. One name a line, sorted by name
 // (listing.h, output.h for what each option does). QOS keeps no times, so
-// there is no -t. "ls -lR /" lists the whole disk, as mods/startup does at
-// boot. A name that doesn't exist: "ls: no such file or directory: NAME"
+// there is no -t. "ls -lR /" lists the whole disk. A name that doesn't
+// exist: "ls: no such file or directory: NAME"
 // on the standard error. Exits with 0, 1 if a name doesn't exist, 2 for an
 // unknown option.
 #include "listing.h"

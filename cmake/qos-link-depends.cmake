@@ -3,8 +3,8 @@
 # and shared library of the build gets QOS_LINK_DEPENDS (the runtime,
 # libposix, the C library, the modules' import libraries) as LINK_DEPENDS,
 # so it is linked again when one of them changes. Src/user does that
-# itself; the ports' own CMake files (Lua's, zlib's, curl's) don't, and
-# their programs kept a libposix from before.
+# itself; the ports' own CMake files don't, and without this their
+# programs would keep a stale libposix.
 include_guard(GLOBAL)
 
 function(qos_add_link_depends directory)

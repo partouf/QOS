@@ -107,7 +107,7 @@ struct Name {
 };
 
 // Layout version of ModuleInfo / Export, checked by the loader
-constexpr std::uint32_t VERSION = 7;	// 7: Export::flags' group limit
+constexpr std::uint32_t VERSION = 7;
 constexpr std::uint32_t MAGIC = 0x444F4D51;	// "QMOD" in memory
 
 // The most argument words an export can take (a span or string_view takes two)

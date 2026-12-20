@@ -8,7 +8,6 @@
 #include <cstdint>
 #include <span>
 
-// Internal to this file
 namespace qos::serial_port::detail {
 
 constexpr std::uint32_t LOG_SIZE = 65536;	// a power of two: positions wrap with a mask

@@ -47,7 +47,7 @@ constexpr std::uint8_t HOST_BRIDGE_SUBCLASS = 0x00;
 constexpr std::uint8_t LAYOUT_DEVICE = 0;
 constexpr std::uint8_t LAYOUT_BRIDGE = 1;
 
-std::vector<Found> *found_devices;	// made by scan(): no global constructors in a module
+std::vector<Found> *found_devices;	// made by scan()
 
 // The word at offset after all ones were written there (the old value back
 // afterwards is the caller's)

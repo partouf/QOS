@@ -6,7 +6,7 @@
 // them ("Path" finds "PATH").
 //
 // environ is a copy of the group's variables (picolibc's environ, for main's
-// envp, Zig's start code and the programs that walk it), taken again when
+// envp and the programs that walk it), taken again when
 // the group's variables have changed: at every getenv, and after each
 // change made here. A copy is never freed, so what getenv returned stays
 // valid (POSIX lets a later call overwrite it; programs keep it anyway).

@@ -45,7 +45,6 @@ bool picture_size(PictureSize &size);
 // What fits on it
 Size size();
 
-// When the module starts
 bool init();
 
 } // namespace channels::screen

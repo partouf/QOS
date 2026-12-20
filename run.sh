@@ -45,8 +45,7 @@
 # RDSEED and RDRAND among them, which getentropy needs); CPU=model for
 # another, e.g. CPU=qemu32 (QEMU's default: no NX, no RDSEED or RDRAND).
 # -no-reboot is always set: a triple fault stops QEMU instead of rebooting.
-# QEMU gets SMP processors (default 6, Docs/SMP.md: the boot starts three
-# programs that never end, lua twice and nettermd): SMP=1 ./run.sh for one.
+# QEMU gets SMP processors (default 6, Docs/SMP.md): SMP=1 ./run.sh for one.
 # SMP_TOPOLOGY gives them a layout (QEMU's -smp keys), e.g.
 # SMP=8 SMP_TOPOLOGY=sockets=1,cores=4,threads=2 for 4 cores with
 # Hyper-Threading (bin/lscpu shows what QOS finds).

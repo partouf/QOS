@@ -4,7 +4,6 @@
 
 #include <cstdint>
 
-// Internal to this file
 namespace qos::pit::detail {
 
 constexpr std::uint16_t CHANNEL_2 = 0x42;

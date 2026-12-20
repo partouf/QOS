@@ -175,7 +175,7 @@ int sigprocmask(const int how, const sigset_t *__restrict set, sigset_t *__restr
 	}
 }
 
-// No command processor: programs can't start programs yet
+// No command processor
 int system(const char *command)
 {
 	if (command == nullptr) {

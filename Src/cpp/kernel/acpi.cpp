@@ -5,7 +5,6 @@
 
 #include <cstdint>
 
-// Internal to this file
 namespace qos::acpi::detail {
 
 // The header every ACPI table starts with

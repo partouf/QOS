@@ -19,7 +19,7 @@ namespace qos::posix::paths::detail {
 bool is_mounted = false;
 
 // Docs/FsLayers.md: /tmp, files in memory, the program's own; /proc, the
-// program itself (proc/self/exe); /dev, the devices (null, zero, urandom)
+// program itself (proc/self/exe); /dev, the devices
 void mount_layers()
 {
 	is_mounted = true;

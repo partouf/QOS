@@ -4,8 +4,7 @@
 // The exports, and nothing else: every export first follows the links on
 // the path (links.cpp), then looks it up in the calling program's mounts
 // (mounts.cpp, Docs/FsLayers.md); under a
-// mount point its layer answers (layer.h; memory_layer.cpp,
-// program_layer.cpp, device_layer.cpp, stream_layer.cpp), anywhere else the disk (disk.cpp:
+// mount point its layer answers (layer.h, the *_layer.cpp files), anywhere else the disk (disk.cpp:
 // the QOS file system QOS booted from, from an ATA disk or from memory,
 // or a FAT volume on another disk). Without a disk init() fails and the
 // module isn't installed (QKernel loads its other modules and the

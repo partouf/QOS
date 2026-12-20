@@ -28,7 +28,7 @@ std::uint32_t count();
 // How busy a processor has been: cpus::usage(cpu, out) fills a Usage (out
 // exactly sizeof(Usage) bytes); false past count() - 1. Two readings
 // apart: busy = 1 - (halted difference) / (tsc difference). Open to
-// programs (bin/tasklist). Call the overload below.
+// programs. Call the overload below.
 struct Usage {
 	std::uint64_t halted_cycles;	// TSC cycles it spent halted (idle) since it started
 	std::uint64_t tsc;		// the TSC when it was read (the same on every core)
@@ -47,8 +47,8 @@ static_assert(sizeof(Usage) == 16);
 // Processors with the same core are SMT siblings (Hyper-Threading: they
 // share one core's execution units and its L1 and L2); the same l2 or l3:
 // they share that cache; the same package: one chip. The IDs are only for
-// comparing: they needn't count from 0 or be consecutive. Open to programs
-// (bin/lscpu). Call the overload below.
+// comparing: they needn't count from 0 or be consecutive. Open to programs.
+// Call the overload below.
 constexpr std::uint32_t TOPOLOGY_NONE = 0xFFFFFFFF;	// l2/l3: none, or not known (cache_known says which)
 
 enum class CoreType : std::uint8_t {

@@ -7,7 +7,6 @@
 #include <cstdint>
 #include <string_view>
 
-// Internal to this file
 namespace qos::events::detail {
 
 // An Id is a slot index (low 8 bits) plus the slot's generation, which

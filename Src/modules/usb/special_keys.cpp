@@ -32,7 +32,7 @@ struct Source {
 	std::uint32_t repeat_at = 0;	// uptime::milliseconds
 };
 
-std::vector<Source> *sources;	// made by the first add: no global constructors
+std::vector<Source> *sources;	// made by the first add
 
 void ask_for_report(const Source &source)
 {

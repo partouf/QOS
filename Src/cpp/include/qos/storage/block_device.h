@@ -2,9 +2,8 @@
 
 // A device that reads fixed-size blocks by linear block number (LBA).
 //
-// The first implementation calls the BIOS (qos::bios::Disk); protected mode
-// drivers (floppy controller, IDE, ...) can implement the same interface
-// later without changing the code that uses it. There is no delete through
+// Implemented by the BIOS (qos::bios::Disk) and by protected mode drivers,
+// so the code that uses it works on any of them. There is no delete through
 // this interface, so it has no virtual destructor.
 
 #include <cstdint>

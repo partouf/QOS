@@ -6,7 +6,6 @@
 
 #include <cstdint>
 
-// Internal to this file
 namespace qos::heap::detail {
 
 constexpr std::uint32_t ALIGNMENT = 16;

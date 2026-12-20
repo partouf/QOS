@@ -2,7 +2,7 @@
 // the terminals they lead to (interface: qos/modules/channels.h). QKernel
 // loads it from the file channels, after fs (it imports from it).
 //
-// Six parts, each in a file of its own:
+// Its parts, each in a file of its own:
 //
 //   streams       a program's channels written to and read from, wherever
 //                 they lead
@@ -10,7 +10,7 @@
 //                 or the default: OUT and ERR to terminal 0, IN nothing);
 //                 forgets a program's connections at the next call after
 //                 it ended (programs::TOPIC)
-//   terminals     each terminal's text (its last 500 lines), and the copy
+//   terminals     each terminal's text (with its scrollback), and the copy
 //                 netterm takes of what is written
 //   remote_terminals  terminals made by programs, for elsewhere (sshd)
 //   screen        the terminal shown, drawn as VGA text or into a picture

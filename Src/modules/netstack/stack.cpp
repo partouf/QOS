@@ -26,7 +26,7 @@
 
 namespace netstack::stack::detail {
 
-// Made by start() (no global constructors in a module)
+// Made by start()
 Interfaces *interfaces;
 Ports *ports;
 TcpTable *tcp;

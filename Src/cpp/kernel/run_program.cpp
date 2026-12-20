@@ -1,6 +1,5 @@
 // Running a program from the disk (through the module fs), with arguments and redirected
-// standard streams (see qos/kernel/programs.h): what kernel_main and the
-// export programs::run (the module startup) use
+// standard streams (see qos/kernel/programs.h)
 #include "qos/kernel/tasks.h"
 #include "qos/kernel/apic.h"
 #include "qos/kernel/programs.h"
@@ -25,7 +24,6 @@
 
 using namespace std::literals;
 
-// Internal to this file
 namespace qos::programs::run_detail {
 
 // One line of pieces, whole: programs on other processors print meanwhile

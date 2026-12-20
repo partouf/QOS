@@ -9,8 +9,8 @@
 // it, so the 8259 answers with its lowest-priority input without marking it
 // in service); is_spurious() tells those from real ones.
 //
-// Stage 2 still needs the BIOS mapping (bios_interrupt); QKernel no longer
-// calls the BIOS, so remapping in QKernel is safe.
+// Stage 2 needs the BIOS mapping (bios_interrupt); QKernel doesn't call
+// the BIOS, so remapping in QKernel is safe.
 
 #include "qos/qos.h"
 

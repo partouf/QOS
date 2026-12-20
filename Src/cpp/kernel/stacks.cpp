@@ -6,7 +6,6 @@
 
 #include <cstdint>
 
-// Internal to this file
 namespace qos::stacks::detail {
 
 struct FreedSlot {

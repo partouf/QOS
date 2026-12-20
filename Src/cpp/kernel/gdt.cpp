@@ -3,7 +3,6 @@
 
 #include <cstdint>
 
-// Internal to this file
 namespace qos::gdt::detail {
 
 // Access byte: P(1) DPL(2) S(1) Type(4); flags: G(1) D/B(1) 0 AVL(1)

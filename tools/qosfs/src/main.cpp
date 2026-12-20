@@ -1,5 +1,5 @@
-// qosfs: reads and writes QOS file system images (Output/qos.img,
-// Output/floppy.img, Output/scratch.img, ...) on the build machine.
+// qosfs: reads and writes QOS file system images (Output/qos.img, ...) on
+// the build machine.
 // The format is described in format.h and Docs/FileSys.txt.
 
 #include "commands.h"

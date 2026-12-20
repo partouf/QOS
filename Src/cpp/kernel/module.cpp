@@ -10,7 +10,6 @@
 
 #include <cstdint>
 
-// Internal to this file
 namespace qos::module::detail {
 
 std::uintptr_t next_base = paging::MODULE_AREA_START;	// constant-initialised

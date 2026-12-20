@@ -5,7 +5,6 @@
 #include <cstdint>
 #include <string_view>
 
-// Internal to this file
 namespace fs::fat16::detail {
 
 struct Sector {

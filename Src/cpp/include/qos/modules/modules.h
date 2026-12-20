@@ -6,8 +6,7 @@
 // Open to programs (link against Output/libmodules.so) and modules.
 //
 // Modules are numbered 0, 1, ... in the order they were registered
-// (QKernel's own events, debug, programs and modules first, then the loaded
-// ones); an export is listed by its Id. Modules are never removed and Ids
+// (QKernel's own first, then the loaded ones); an export is listed by its Id. Modules are never removed and Ids
 // never change, so a number stays valid. A module's exports have the Ids
 // first_export .. first_export + export_count - 1.
 //

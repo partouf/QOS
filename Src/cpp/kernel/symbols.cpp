@@ -16,7 +16,6 @@
 
 extern "C" char MODULE_CALL_ENTRY[];	// syscall.inc
 
-// Internal to this file
 namespace qos::symbols::detail {
 
 constexpr std::uint32_t MAX_MODULES = 48;

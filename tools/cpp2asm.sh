@@ -7,7 +7,7 @@
 #   default: every Src/cpp/*/*.cpp
 #   output:  Output/asm/<name>.raw.s  g++ output as-is
 #            Output/asm/<name>.s      after tools/asmfilter.sh
-#   (the filtered file is NASM syntax, as once %included by corestg2.asm)
+#   (the filtered file is NASM syntax)
 #
 # Override the compiler with CXX=..., add flags with CXXFLAGS=...
 set -e

@@ -1,8 +1,7 @@
 #pragma once
 
 // The interface of the ring 0 module fs (Src/modules/fs/): files, the QOS
-// way rather than POSIX. Built up function by function. Plain C++: it
-// needs nothing from QOS.
+// way rather than POSIX. Plain C++: it needs nothing from QOS.
 //
 // The module includes this header and defines the functions declared
 // here; programs call them like any function (imports bound by QKernel,
@@ -311,7 +310,7 @@ static_assert(sizeof(Entry) == 20);
 // A program can mount layers: parts of its path space served from
 // something else than the disk. Mounts are its own (other programs don't
 // see them) and end with it. Under a mount point every function above asks
-// the layer; everywhere else the disk, as before. The root's listing
+// the layer; everywhere else the disk. The root's listing
 // (fs::entry("", ...)) shows the caller's mount points as directories,
 // after the disk's entries.
 

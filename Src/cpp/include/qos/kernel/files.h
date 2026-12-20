@@ -1,8 +1,8 @@
 #pragma once
 
 // Files on the disk for QKernel itself, through the module fs (QKernel,
-// Src/cpp/kernel/files.cpp). Stage 2 only loads QKernel, mods/ata and
-// mods/fs; once those two are installed, QKernel reads everything else
+// Src/cpp/kernel/files.cpp). Stage 2 only loads QKernel and the modules
+// that reach the disk; once those are installed, QKernel reads everything else
 // through fs: the other modules (install_modules, whole, through a
 // buffer) and programs (programs::run, a piece at a time: read). Boot
 // processor only.

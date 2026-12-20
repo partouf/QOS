@@ -30,7 +30,7 @@ public:
 
 	// Records that `name` uses sectors first..first+count-1 and reports
 	// overlaps, once per pair; two core files overlapping is only a note
-	// (LNK_BootSct_, left over from 2004, covers QCore and part of QCore2).
+	// (LNK_BootSct_ covers QCore and part of QCore2).
 	void claim(std::uint32_t first, std::uint32_t count, const std::string &name, bool core)
 	{
 		for (std::uint32_t s = first; s < first + count && s <= MAX_SECTOR; ++s) {

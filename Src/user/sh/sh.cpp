@@ -6,8 +6,7 @@
 // is split into words when its turn comes, replacing $NAME with the
 // variable's value (sh::variables: ? the last status, PWD the working
 // directory, the others the environment's), and carried out
-// (sh::commands): a builtin (sh::builtins: cd, clear, command -v, exit, false,
-// help, hostname, id, pwd, true, uname, uptime, which), or else a program's name, looked for in $PATH
+// (sh::commands): a builtin (sh::builtins), or else a program's name, looked for in $PATH
 // ("ls"), or path ("./ls" in /bin, "/bin/ls": taken from the working
 // directory) and its arguments, run on a shared core while the shell
 // waits (sh::programs). Programs joined with '|' run at the same time, what

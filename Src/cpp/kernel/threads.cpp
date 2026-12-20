@@ -21,9 +21,6 @@ namespace qos::threads::detail {
 
 constexpr std::uint32_t UNMET = 0xFFFFFFFE;	// placement: what was asked for isn't free now
 constexpr std::uint32_t REST_MICROSECONDS = 1000;	// between looks while waiting
-// Below the thread's stack top: the return address (threads::exit's
-// trampoline), the argument (16-byte aligned, as the i386 System V ABI
-// wants it at a call) and the exit value threads::exit then reads
 // The thread's first frame: as if its function had been called from
 // threads::exit's trampoline with the argument (32-bit: return address,
 // argument, 0 as exit's argument; 64-bit: return address 8 above a 16-byte

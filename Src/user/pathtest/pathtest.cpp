@@ -1,7 +1,7 @@
 // pathtest: long paths and names on the data partition (FAT32, long
-// names): a directory and a file whose path is far longer than the old
-// limits (64 bytes in libposix, the runtime and channels; 44 for a name in
-// fs::Entry), made, written, read back, found in listings (readdir,
+// names): a directory and a file with long names and a long path (no
+// fixed-size buffer on the way may cut them), made, written, read back,
+// found in listings (readdir,
 // fs::entry, std::filesystem), the file removed again. Exits with the number of checks
 // that failed.
 #include "qos/modules/fs.h"

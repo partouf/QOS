@@ -5,7 +5,6 @@
 
 #include <cstdint>
 
-// Internal to this file
 namespace qos::bios::disk::detail {
 
 constexpr std::uint8_t INT_DISK = 0x13;

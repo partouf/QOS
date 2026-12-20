@@ -8,7 +8,6 @@
 
 namespace qos::runtime {
 
-// The system call underneath (qos/runtime/heap.h)
 void *grow_heap(const std::uint32_t pages)
 {
 	const auto address = system_call(syscall::GROW_HEAP, pages);

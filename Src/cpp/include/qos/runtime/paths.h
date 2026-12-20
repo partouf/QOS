@@ -4,9 +4,7 @@
 // without a leading '/': "etc/motd.txt"). A relative path is taken from
 // the working directory, the environment group's (module userenv,
 // qos::runtime::userenv_group()), which the program shares with its
-// starter and the programs it starts. In Src/user/runtime/paths.cpp; the
-// runtime's streams (qos::runtime::stream::File) and <filesystem> use it,
-// and so does libposix.
+// starter and the programs it starts. In Src/user/runtime/paths.cpp.
 //
 //   const auto path = qos::runtime::paths::fs_path("../etc/hosts");	// in /bin: "etc/hosts"
 

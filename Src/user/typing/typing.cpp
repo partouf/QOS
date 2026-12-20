@@ -2,8 +2,8 @@
 // Shows a sentence, you type it (Backspace corrects, Enter or the last
 // character ends it), and it says how many characters were wrong and how
 // fast you typed, from the timer ticks in the events. Three sentences,
-// then a summary; Esc stops. Started at boot (mods/startup): without a key
-// in the first 30 seconds it ends, so a boot nobody watches goes on.
+// then a summary; Esc stops. Without a key in the first 30 seconds it
+// ends, so it doesn't wait for good when nobody watches.
 // Exits with 0, or 1 if there is no keyboard topic or no terminal (its
 // output to a file, as under sbin/sshd).
 #include "qos/modules/channels.h"
@@ -17,7 +17,6 @@
 
 using namespace std::literals;
 
-// Internal to this file
 namespace typing::detail {
 
 constexpr std::string_view SENTENCES[] = {

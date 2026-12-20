@@ -3,7 +3,7 @@
 
 ;------------------------
 ; QOS filesystem: on-disk structures (see Docs/FileSys.txt).
-; The C++ equivalents are in Src/cpp/include/qos/fs.h; keep both in sync.
+; The C++ equivalents are in Src/cpp/include/qos/storage/fs.h; keep both in sync.
 ;
 ; Sector numbers (SECTOR_BOOT, SECTOR_VDIR, SECTOR_ROOT) are in
 ; globals.inc. Field offsets: FS_FILE_ENTRY.sector etc., sizes:
@@ -45,7 +45,7 @@ struc FS_FILE_ENTRY
 	.name:			resb FS_NAME_LENGTH
 	.attributes:		resb 1
 	.sector:		resw 1		; first sector of the file
-	.group:			resb 1		; the owning group: 0 system (the core files: FS_FILE leaves it 0) ... 9 (was the span)
+	.group:			resb 1		; the owning group: 0 system (the core files: FS_FILE leaves it 0) ... 9
 	.size:			resd 1		; size in bytes
 endstruc
 

@@ -6,10 +6,9 @@
 // END_VECTOR's, which may end the ring 3 program it interrupted). See
 // Docs/APIC.md for the vectors.
 //
-// So far (milestone 2) only the 8259's vectors 0x20-0x2F are installed: the
-// 8259 is masked, so only a spurious IRQ 7 / 15 can arrive, which is
-// counted and ignored; anything else on those vectors prints a red
-// "UNEXPECTED IRQ" line and halts. Interrupts are still off (IF = 0).
+// The 8259 is masked, so on its vectors 0x20-0x2F only a spurious IRQ 7 /
+// 15 can arrive, which is counted and ignored; a vector nobody handles
+// prints a red "UNEXPECTED IRQ" line and halts.
 
 #include "qos/qos.h"
 

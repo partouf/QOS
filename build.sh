@@ -7,7 +7,7 @@
 #   ./build.sh kernel         QKernel (and the import libraries of its modules)
 #   ./build.sh modules        every module      ./build.sh programs   every program
 #                             (test programs too)
-#   ./build.sh data           the files in etc (Src/motd.txt, Src/fstest.dat)
+#   ./build.sh data           the files in etc (DATA_FILES in tools/build_lib.sh)
 #
 # Each part is built as compile.sh builds it and put into Output/qos.img
 # (made longer if needed) with qosfs, in place if it fits, otherwise in

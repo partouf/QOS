@@ -2,7 +2,6 @@
 // The bytes a key sends in a terminal's raw mode, as an xterm sends them
 // (Docs/Ncurses.md, "The key sequences"): plain C++ on the logical key
 // codes of qos/modules/keyboard.h, so tools/tests builds it for the host.
-// Not used yet: the module channels gets raw mode later.
 //
 //   std::string bytes;
 //   if (qos::channels::keys::sequence(keyboard::key::UP, 0, 0, {}, bytes)) {

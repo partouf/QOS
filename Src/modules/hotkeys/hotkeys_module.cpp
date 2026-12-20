@@ -27,7 +27,7 @@ namespace hotkeys::detail {
 
 constexpr std::string_view PATH = "etc/hotkeys.conf";
 
-std::vector<settings::Hotkey> *known;	// made by init: no global constructors
+std::vector<settings::Hotkey> *known;	// made by init
 constinit qos::SpinLock lock;		// known
 std::uint32_t mailbox;
 

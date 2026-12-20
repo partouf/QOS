@@ -136,7 +136,7 @@ ssize_t recvfrom(int fd, void *__restrict buffer, size_t size, int flags, struct
 int shutdown(int fd, int how);
 ssize_t sendmsg(int fd, const struct msghdr *message, int flags);
 ssize_t recvmsg(int fd, struct msghdr *message, int flags);
-// QOS has no local sockets: EOPNOTSUPP
+// Local sockets only (AF_UNIX); another domain is EOPNOTSUPP
 int socketpair(int domain, int type, int protocol, int fds[2]);
 int getsockname(int fd, struct sockaddr *__restrict address, socklen_t *__restrict length);
 int getpeername(int fd, struct sockaddr *__restrict address, socklen_t *__restrict length);

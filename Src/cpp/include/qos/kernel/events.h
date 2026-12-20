@@ -25,7 +25,7 @@
 // (qos::SpinLock::Hold, interrupts off) while it works on them, which is
 // only memory work.
 //
-// Fixed tables (the kernel has no heap): TOPICS topics, MAILBOXES mailboxes
+// Fixed tables: TOPICS topics, MAILBOXES mailboxes
 // of MAILBOX_SIZE events, SUBSCRIPTIONS subscriptions. Ids carry a
 // generation, so an Id of something that is gone stays invalid when its
 // slot is used again.

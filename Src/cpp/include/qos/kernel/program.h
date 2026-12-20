@@ -98,7 +98,7 @@ static_assert(STACK_TOP - limits::DEFAULTS.stack.maximum >= HEAP_END, "the large
 static_assert(limits::DEFAULTS.data.current == HEAP_END - HEAP_START);
 static_assert(limits::DEFAULTS.address_space.current == paging::USER_END - paging::USER_START);
 
-constexpr std::uint32_t MAX_PROGRAM_HEADERS = 16;	// user.ld makes 6
+constexpr std::uint32_t MAX_PROGRAM_HEADERS = 16;
 
 // Where load() reads the program and its libraries from
 class Files {
@@ -118,7 +118,7 @@ protected:
 // meanwhile; while it runs, each core's share since it began there is added
 // on reading (cycles_of). Kept outside Program in a zeroed table of the
 // caller's (programs::run's): Program has defaults, so its table is in
-// .data, which the 64KB of QKernel's file can't spare.
+// .data, which QKernel's file can't spare.
 struct Usage {
 	std::uint64_t cycles;
 };

@@ -316,7 +316,7 @@ private:
 	qos::SpinLock send_lock_;
 };
 
-// The cards, made by init() (no global constructors in a module); the
+// The cards, made by init(); the
 // list doesn't change after that, so reading it needs no lock
 std::vector<E1000 *> *cards;
 

@@ -42,21 +42,21 @@ StartBoot:
 	; 0000:7Cxx, which ORG 0x7C00 assumes, then DS and ES to 0
 	JMP 0x0000:StartBootNormalized
 StartBootNormalized:
-	CLI			; Disable interrupts
+	CLI
 		XOR AX, AX
 		MOV DS, AX
 		MOV ES, AX
 		MOV AX, 0x9000		; Put stack at 0x90000
 		MOV SS, AX		; StackSegment = 9000 and
 		MOV SP, 0		; StackPointer = 0000 => Stack = 90000
-	STI			; Enable interrupts
+	STI
 
 	MOV [BOOTDRV],DL	; Store bootdrive (set by bios in DL)
 
 
 LoadRoot:
-	MOV SI, MSG_LOAD	; Set SI to the LoadMessage
-	CALL PRINTLN		; Show the Message
+	MOV SI, MSG_LOAD
+	CALL PRINTLN
 
 	MOV DX, SEGMENT_STAGE1
 	MOV DS, DX
@@ -183,7 +183,7 @@ LOADCOREJUMP:
 ; 0x7F, sectors 1-65535, its whole reach; a FAT32 data partition after
 ; it), and updates of QOS keep them (tools/probe.py --flash writes from
 ; sector 1). The boot itself doesn't read the table: QOS's file system
-; starts at sector 0, as always. Src/boot_legacy.asm is the layout before.
+; starts at sector 0. Src/boot_legacy.asm: the same code without this layout.
 times 440-($-$$)	DB 0
 DD 0			; the disk signature: the disk's
 DW 0

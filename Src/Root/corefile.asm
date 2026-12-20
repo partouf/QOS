@@ -126,7 +126,7 @@ STG2_LOADED:
 	GDT_INSTALL:
 		CLI
 	GDT_INSTALL_BEGIN:
-		LGDT [GDTR]	; load general description table
+		LGDT [GDTR]
 
 		MOV AX, 8
 

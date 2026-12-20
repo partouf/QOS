@@ -73,7 +73,7 @@ struct [[gnu::packed]] FileEntry {
 	char name[NAME_LENGTH];
 	std::uint8_t attributes;
 	std::uint16_t sector;			// first sector of the file
-	std::uint8_t group;			// the owning group (GROUP_SYSTEM ...; was the span)
+	std::uint8_t group;			// the owning group (GROUP_SYSTEM ...)
 	std::uint32_t size;			// in bytes
 
 	// the name without its zero padding

@@ -1,6 +1,5 @@
 #pragma once
-// A table without a fixed size, for QKernel's lists of threads, tasks,
-// waiters and programs: each entry is a block of its own on the kernel heap
+// A table without a fixed size, for QKernel's lists: each entry is a block of its own on the kernel heap
 // (qos/kernel/heap.h), on a list. Entries are never moved or freed, so a
 // pointer to one stays valid for good (other cores keep them); a free entry
 // is reused by its owner (it says what free means), and a new one is made

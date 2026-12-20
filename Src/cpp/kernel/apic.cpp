@@ -12,7 +12,6 @@
 #include <cstdint>
 #include <string_view>
 
-// Internal to this file
 namespace qos::apic::detail {
 
 constexpr std::uint32_t MMIO = paging::WRITABLE | paging::CACHE_DISABLE | paging::WRITE_THROUGH | paging::NO_EXECUTE;

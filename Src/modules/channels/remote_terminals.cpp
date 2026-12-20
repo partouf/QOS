@@ -37,7 +37,7 @@ struct Remote {
 	qos::SpinLock lock;	// the last one taken: it is never held while taking another
 };
 
-Remote *remotes[REMOTE_TERMINALS];	// made by init: no global constructors
+Remote *remotes[REMOTE_TERMINALS];	// made by init
 
 Remote &at(const std::uint32_t terminal) { return *remotes[terminal - TERMINALS]; }
 

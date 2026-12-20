@@ -45,11 +45,9 @@ CMOS_COPYTOMEMORY_BEGIN:
 	MOV CX, 7Fh	; loop 0 till 127
 
 	CMOS_COPYTOMEMORY_FOR:
-		; read from cmos
 		MOV AL, CL
 		OUT 0x70, AL
 		IN AL, 0x71
-		; write to mem
 		sTOSB
 
 		DEC CX

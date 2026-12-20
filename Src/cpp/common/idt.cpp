@@ -11,7 +11,6 @@ using namespace std::literals;
 // idt.inc: EXCEPTIONS stubs of ISR_STUB_SIZE bytes each
 extern "C" char ISR_STUBS[];
 
-// Internal to this file
 namespace qos::idt::detail {
 
 constexpr std::uint32_t IDT_ENTRIES = 256;	// every vector; unused gates are empty (#GP)

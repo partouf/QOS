@@ -208,7 +208,7 @@ int main()
 	const auto nested = t::start(t::starts_and_joins, t::NO_ARGUMENT, threads::Work::LIGHT, threads::SharedMemory::RARELY,
 		threads::IfUnmet::FAIL);
 	const auto nested_value = nested != threads::FAILED ? t::join(nested) : threads::FAILED;
-	if (nested_value == t::NO_ROOM) {	// run from sh, the shared core may hold MAX_TASKS already
+	if (nested_value == t::NO_ROOM) {	// run from sh, the shared core may have no room for another task
 		qos::runtime::println("threadtest: a thread on a shared core joins one beside it: no room for it there");
 	} else {
 		t::check("a thread on a shared core joins one beside it", nested_value == 5);

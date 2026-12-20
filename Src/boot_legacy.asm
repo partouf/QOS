@@ -1,6 +1,5 @@
-; The legacy boot sector, kept as it was before sector 0 got the MBR's
-; layout (boot.asm): the same code, padded to 510 bytes, no disk signature
-; and no partition table. Not built (compile.sh assembles boot.asm).
+; The legacy boot sector: boot.asm's code without the MBR's layout,
+; padded to 510 bytes, no disk signature and no partition table. Not built (compile.sh assembles boot.asm).
 ;
 
 
@@ -46,21 +45,21 @@ StartBoot:
 	; 0000:7Cxx, which ORG 0x7C00 assumes, then DS and ES to 0
 	JMP 0x0000:StartBootNormalized
 StartBootNormalized:
-	CLI			; Disable interrupts
+	CLI
 		XOR AX, AX
 		MOV DS, AX
 		MOV ES, AX
 		MOV AX, 0x9000		; Put stack at 0x90000
 		MOV SS, AX		; StackSegment = 9000 and
 		MOV SP, 0		; StackPointer = 0000 => Stack = 90000
-	STI			; Enable interrupts
+	STI
 
 	MOV [BOOTDRV],DL	; Store bootdrive (set by bios in DL)
 
 
 LoadRoot:
-	MOV SI, MSG_LOAD	; Set SI to the LoadMessage
-	CALL PRINTLN		; Show the Message
+	MOV SI, MSG_LOAD
+	CALL PRINTLN
 
 	MOV DX, SEGMENT_STAGE1
 	MOV DS, DX

@@ -2,11 +2,10 @@
 #pragma once
 
 // QOS's <filesystem> for user programs: the familiar std::filesystem
-// interface on top of the ring 0 module fs (qos/modules/fs.h), built up
-// function by function. Programs are compiled with Src/user/runtime/include ahead
-// of the system headers (compile.sh), so #include <filesystem> finds this
-// file; libstdc++'s own <filesystem> would need POSIX underneath (and
-// refuses to compile freestanding anyway).
+// interface on top of the ring 0 module fs (qos/modules/fs.h). Programs are
+// compiled with Src/user/runtime/include ahead of the system headers, so
+// #include <filesystem> finds this file; libstdc++'s own <filesystem>
+// would need POSIX underneath (and refuses to compile freestanding anyway).
 //
 // The functions wrap fs:: exports (Src/user/runtime/filesystem.cpp, in
 // the runtime library): the module's symbols stay in its own namespace
@@ -25,10 +24,6 @@
 //   - Permissions: QOS knows "executable" (and nothing about writing
 //     yet). A file is r--r--r--, an executable one r-xr-xr-x, a directory
 //     r-xr-xr-x (fs::entry and fs::status report the executable flag).
-//
-// So far: path (construct, native(), string_view(), empty()), file_type,
-// file_status, status(), exists(), is_regular_file(), is_directory(),
-// file_size(), directory_entry, directory_iterator.
 
 #include <compare>
 #include <cstddef>
@@ -154,7 +149,6 @@ constexpr bool is_directory(const file_status s) noexcept { return s.type() == f
 
 file_status status(const path &p);
 
-// Whether the file exists
 bool exists(const path &p);
 
 bool is_regular_file(const path &p);

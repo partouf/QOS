@@ -13,7 +13,7 @@
 
 namespace netsockets::tcp {
 
-void start();	// makes the table (in init: no global constructors in a module)
+void start();	// makes the table (in init)
 
 // netstack's reason, or NO_ROOM if the table of streams is full
 std::expected<Listener, StreamError> listen(const ListenSetup &setup);

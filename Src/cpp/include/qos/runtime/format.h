@@ -13,10 +13,8 @@
 //     Src/user/runtime/fmt_support.cpp) prints "fmt: <message>" and ends
 //     the program with ERROR, instead of fprintf(stderr) and abort()
 //   - FMT_BUILTIN_TYPES 0 and FMT_OPTIMIZE_SIZE 2: only what a program
-//     formats is compiled in; floating-point formatting (about 22KB) only
-//     comes along in programs that format a float or double. Without them
-//     a program that uses {fmt} grows by about 45KB, with them by about
-//     8.5KB (a QOS file can be at most 64KB).
+//     formats is compiled in; floating-point formatting only comes along
+//     in programs that format a float or double.
 //
 // With FMT_BUILTIN_TYPES 0, {fmt} refuses a C string that isn't a literal
 // (a char * or const char * variable: "formatting of non-void pointers is

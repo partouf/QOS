@@ -24,7 +24,7 @@ SECTIONS
 
 	/*
 	 * Explicit load addresses: without AT(), ld picks and aligns the
-	 * load address of .data itself, which left a gap after .rodata.
+	 * load address of .data itself, leaving a gap after .rodata.
 	 */
 	.rodata 0x2000 : AT(LOADADDR(.text) + SIZEOF(.text)) {
 		*(.rodata .rodata.*)

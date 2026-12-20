@@ -37,7 +37,6 @@ struct Terminal {
 	std::string watched_output;
 };
 
-// Make the terminals
 bool init();
 
 // Terminal index, nullptr past the last (or before init)

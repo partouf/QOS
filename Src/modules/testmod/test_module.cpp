@@ -1,4 +1,4 @@
-// A first ring 0 module: self-contained, uses nothing from the kernel.
+// A test ring 0 module: self-contained, uses nothing from the kernel.
 // QKernel loads it from the file testmod into the module area and calls
 // its entry point qos_module(), which returns the module's ModuleInfo
 // (qos/abi/module_api.h). Its interface, shared with user programs, is

@@ -4,7 +4,6 @@
 #include <atomic>
 #include <cstdint>
 
-// Internal to this file
 namespace qos::spinlock::detail {
 
 constexpr std::uint32_t FREE = 0;

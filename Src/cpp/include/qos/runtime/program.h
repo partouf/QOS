@@ -109,7 +109,7 @@ std::uint32_t program_number();
 std::uint32_t parent();
 
 // The group the program runs in (0 the most privileged ... 9; programs
-// started at boot 4, sshd's 5): the files fs lets it change are those of
+// started at boot 4): the files fs lets it change are those of
 // its group and higher numbers (Docs/FileSys.txt)
 std::uint32_t group();
 

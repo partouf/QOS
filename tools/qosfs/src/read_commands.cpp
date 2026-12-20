@@ -1,4 +1,4 @@
-// The commands that only read: ls, cat, get, info.
+// The commands that only read.
 
 #include "commands.h"
 

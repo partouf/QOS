@@ -100,11 +100,7 @@ EOF
 # a linker script naming the parts, as a group (they use each other): the
 # runtime (crt0 with _start, operator new, streams), libposix (the POSIX
 # calls under picolibc), picolibc, and the modules that the runtime and
-# libposix call (channels: the terminal; fs: files; threads: every lock of
-# libposix and picolibc waits through it; netsockets: the sockets, and
-# getaddrinfo's DNS; randomness: getentropy, DNS query IDs; netdev and
-# netstack: getifaddrs, the interfaces' names), only if the
-# program uses them. Other modules are named by the programs that use
+# libposix call (AS_NEEDED below), only if the program uses them. Other modules are named by the programs that use
 # them (-lprobe). Found ahead of picolibc's own libc.a
 # (-L$TOOLCHAIN/lib first), outside the sysroot, so ld takes its paths as
 # they are.

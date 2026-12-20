@@ -46,7 +46,7 @@ std::optional<int> port_of(const std::string_view text)
 	return value;
 }
 
-// Each client has three pipes or a terminal, and a program has 35 descriptors
+// Each client has three pipes or a terminal, and a program has few descriptors
 constexpr int MOST_CLIENTS = 6;
 constinit std::atomic<int> clients = 0;
 

@@ -32,7 +32,6 @@ extern "C" char SYSCALL_ENTRY[];	// syscall.inc
 extern "C" char SYSCALL_INSTRUCTION_ENTRY[];	// syscall.inc
 #endif
 
-// Internal to this file
 namespace qos::syscall::detail {
 
 constexpr std::uint8_t DPL_USER = 3;

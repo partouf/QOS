@@ -15,7 +15,7 @@
 
 namespace netsockets::datagrams {
 
-void start();	// makes the table (in init: no global constructors in a module)
+void start();	// makes the table (in init)
 
 // The caller's new socket; Socket::NONE if netstack or the table refuses
 Socket open_client(const ClientSetup &setup);

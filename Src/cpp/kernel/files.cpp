@@ -9,7 +9,6 @@
 
 using namespace std::literals;
 
-// Internal to this file
 namespace qos::files::detail {
 
 // The exports of the module fs QKernel calls (the byte-span forms: the

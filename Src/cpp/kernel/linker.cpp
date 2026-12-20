@@ -16,7 +16,6 @@
 
 using namespace std::literals;
 
-// Internal to this file
 namespace qos::linker::detail {
 
 constexpr std::uint32_t MAX_OBJECTS = 1 + arguments::MAX_LIBRARIES;	// the program and its libraries

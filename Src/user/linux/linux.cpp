@@ -1,4 +1,4 @@
-// linux FILE [ARGUMENT...]: runs a static 32-bit Linux program
+// linux FILE [ARGUMENT...]: runs a Linux program of this program's width
 // (Docs/LinuxPrograms.md). The program gets a place in this program's
 // address space (elf_file.h), a stack as Linux makes it (initial_stack.h)
 // with the address of the entry point for its system calls

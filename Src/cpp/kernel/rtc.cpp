@@ -9,7 +9,6 @@
 
 using namespace std::literals;
 
-// Internal to this file
 namespace qos::rtc::detail {
 
 constexpr std::uint16_t CMOS_INDEX = 0x70;

@@ -15,7 +15,6 @@
 
 using namespace std::literals;
 
-// Internal to this file
 namespace qos::stage2::detail {
 
 qos::BootInfo boot_info;	// in .bss, not on the stack: QKernel resets ESP

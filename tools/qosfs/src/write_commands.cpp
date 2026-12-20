@@ -1,5 +1,4 @@
-// The commands that change an image: put, rm, chmod, mkdir, rmdir, and
-// format, which makes a new one.
+// The commands that change an image, and format, which makes a new one.
 
 #include "commands.h"
 

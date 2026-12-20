@@ -118,7 +118,7 @@ void follow_end(const int descriptor)
 	}
 }
 
-// It was moved on purpose: no longer
+// It was moved on purpose: it no longer follows the end
 void stop_following(const int descriptor)
 {
 	const auto found = std::ranges::find(opened, descriptor, &Opened::descriptor);

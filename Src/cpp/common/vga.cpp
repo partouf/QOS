@@ -6,7 +6,6 @@
 
 #include <cstdint>
 
-// Internal to this file
 namespace qos::vga::detail {
 
 constexpr std::uintptr_t VGA_TEXT_BASE = 0xB8000;

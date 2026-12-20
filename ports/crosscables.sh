@@ -17,9 +17,6 @@
 # (BUILD_JUMPKNOTS) and, as OpenSSL here has no socket code
 # (OPENSSL_NO_SOCK), gives OpenSSL the socket as a file descriptor BIO
 # instead of SSL_set_fd, and skips ENGINE_cleanup (OPENSSL_NO_ENGINE).
-# Since fd9a9d0 upstream has Jumpknots' fix for TLS 1.3, found here
-# (github.com/partouf/Crosscables/pull/7: receive took SSL_ERROR_WANT_READ
-# for a broken connection).
 PORT_VERSION=fd9a9d0
 PORT_URL=https://github.com/partouf/crosscables/archive/fd9a9d0ffd8903917f2f05a4e4f21795c20ff7e0.tar.gz
 PORT_SHA256=1c01b26d10494c6c9df684fa9e4efc46008814f6b6eaea0f44e74d3ca0a947fa

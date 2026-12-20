@@ -4,7 +4,6 @@
 
 #include <cstdint>
 
-// Internal to this file
 namespace qos::storage::ata_disk::detail {
 
 // Command register offsets from Channel::base

@@ -1,5 +1,5 @@
 /*
- * Layout of a user program (linked by compile.sh)
+ * Layout of a user program
  *
  * QKernel loads the ELF file into a new address space (qos::program::load):
  * every PT_LOAD segment at its address, with the permissions of its flags.
@@ -12,8 +12,8 @@
  * or where -Wl,-Ttext-segment=ADDRESS says (bin/linux in the
  * 64-bit image: x86_64 Linux programs are at 0x400000).
  *
- * Calls to module exports (linked against a module's import library,
- * compile.sh) go through the PLT (in .text) and a GOT slot with an
+ * Calls to module exports (linked against a module's import library)
+ * go through the PLT (in .text) and a GOT slot with an
  * R_386_JUMP_SLOT relocation (R_X86_64_JUMP_SLOT in a 64-bit program). The loader writes the symbol's trampoline
  * address into each slot before it makes the read-only segments
  * read-only, so the GOT and everything the loader reads (.dynamic,

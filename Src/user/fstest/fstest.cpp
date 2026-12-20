@@ -5,9 +5,8 @@
 // Then fs::create and fs::remove, and fs::rename. Prints every check that fails and a
 // summary; exits with the number of failures.
 //
-// Needs the disk (run.sh --ide; booted from a floppy, the files are the
-// read-only boot files) and a fresh image (./compile.sh): it changes the
-// file for good, so a second run finds it already written.
+// Needs a fresh image: it changes the file for good, so a second run finds
+// it already written.
 #include "qos/modules/fs.h"
 #include "qos/runtime/stream.h"
 

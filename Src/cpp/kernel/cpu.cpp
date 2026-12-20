@@ -13,7 +13,6 @@
 #include <new>
 #include <string_view>
 
-// Internal to this file
 namespace qos::cpu::detail {
 
 constexpr std::uint32_t EFLAGS_IF = 1u << 9;

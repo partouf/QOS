@@ -59,7 +59,7 @@ std::uint32_t physical(std::uintptr_t address);
 // those that were free when QKernel started (the RAM there is to use);
 // free_low_frames() -> of the free ones, those below 4GB: devices, page
 // tables and the kernel only get these, programs the others first.
-// Open to programs (bin/tasklist).
+// Open to programs.
 std::uint32_t free_frames();
 std::uint32_t free_low_frames();
 std::uint32_t usable_frames();

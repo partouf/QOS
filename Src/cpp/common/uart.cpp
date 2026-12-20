@@ -4,7 +4,6 @@
 
 #include <cstdint>
 
-// Internal to this file
 namespace qos::uart::detail {
 
 constexpr std::uint16_t PORT = 0x3F8;	// COM1

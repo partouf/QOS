@@ -12,7 +12,6 @@
 
 using namespace std::literals;
 
-// Internal to this file
 namespace qos::screen::detail {
 
 constexpr std::uint32_t NO_OWNER = 0xFFFFFFFF;

@@ -14,7 +14,6 @@
 
 using namespace std::literals;
 
-// Internal to this file
 namespace qos::clock::detail {
 
 constexpr std::uint16_t CALIBRATION_PIT_COUNT = 0xFFFF;	// the longest countdown: about 55 ms

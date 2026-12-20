@@ -545,7 +545,7 @@ private:
 	}
 
 	// The receive ring is empty (receive_lock_ held). If it was full in the
-	// meantime the chip has stopped receiving for good (an 8168E, 2026-12-16):
+	// meantime the chip has stopped receiving for good (seen on an 8168E):
 	// reset and started again. What it still had to send is lost, as on a wire.
 	void recover_from_overrun()
 	{
@@ -583,7 +583,7 @@ private:
 	qos::SpinLock send_lock_;
 };
 
-// The cards, made by init() (no global constructors in a module); the
+// The cards, made by init(); the
 // list doesn't change after that
 std::vector<Card *> *cards;
 

@@ -65,8 +65,6 @@ std::uintmax_t file_size(const path &p)
 	return size == ::fs::NO_SIZE ? static_cast<std::uintmax_t>(-1) : size;
 }
 
-// directory_entry
-
 directory_entry::directory_entry(const filesystem::path &p) : path_{p}
 {
 }
@@ -138,8 +136,6 @@ void directory_entry::cache(const ::fs::Entry &entry) noexcept
 	cached_size_ = entry.size == ::fs::NO_SIZE ? static_cast<std::uintmax_t>(-1) : entry.size;
 	cached_perms_ = qos_detail::permissions_of(entry);
 }
-
-// directory_iterator
 
 directory_iterator::directory_iterator(const path &directory) : directory_{directory.native()}, at_end_{false}
 {

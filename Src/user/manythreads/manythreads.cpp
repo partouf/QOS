@@ -1,5 +1,5 @@
-// manythreads: more threads at once than QKernel's tables once held (64
-// threads, 32 tasks per shared core; now they grow, Docs/Threads.md).
+// manythreads: many threads at once, more than QKernel's tables hold at
+// first (they grow, Docs/Threads.md).
 // Starts THREADS threads as tasks on the shared core (LIGHT), each on a
 // stack of this program's, each waiting on one word (threads::wait_while)
 // until all have started; then wakes them and joins every one. Prints each

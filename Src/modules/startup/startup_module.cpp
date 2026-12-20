@@ -2,17 +2,10 @@
 // on a free processor, after the screen is set up (display.cpp:
 // etc/display.conf) (interface qos/modules/startup.h). Ring 0 code that
 // calls programs::run, an export of QKernel's module programs: each program
-// on a terminal of its own (the module channels): motd 1, ls 2,
-// sh 4 (the shell, shown at the end), lspci 5, and lua on 6,
-// which sbin/nettermd serves over UDP port 2323 and telnet port 23 (the
-// module netterm), and bin/ftasklist on 7 (the last: Alt+F8; bin/tasklist,
-// the plain one, isn't started), and sbin/sshd (SSH on port 22, in group
-// 5, one below the users': SSHD_GROUP; its lines on terminal 0). Before them sbin/probed (Lua over TCP port
-// 7070, for investigating the machine) and bin/ftasklist, so both have a
-// processor at once. The first AP is shared (SHARED_AP, Docs/Cooperative.md):
-// probed, ftasklist, sh, lua, nettermd and sshd allow sharing and go there, and
-// the programs sh starts run only there (Sharing::ONLY); the others take
-// a core of their own, so on a machine with one AP (two cores, the E-350)
+// on a terminal of its own (the module channels). The first AP is shared
+// (SHARED_AP, Docs/Cooperative.md): the programs that allow sharing go
+// there, and the programs sh starts run only there (Sharing::ONLY); the
+// others take a core of their own, so on a machine with one AP (two cores)
 // they don't run.
 #include "display.h"
 

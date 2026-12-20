@@ -7,7 +7,6 @@
 
 #include <cstdint>
 
-// Internal to this file
 namespace qos::paging::detail {
 
 // Each table is exactly one page and must start on a page boundary.

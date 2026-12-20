@@ -1,6 +1,5 @@
 // The program layer (program_layer.h): every program's links in one list,
-// under a lock of the layer's own, made at the first mount (a module runs
-// no global constructors). attach() asks QKernel's module programs for the
+// under a lock of the layer's own, made at the first mount. attach() asks QKernel's module programs for the
 // program's path (programs::info) before it takes the lock.
 #include "program_layer.h"
 

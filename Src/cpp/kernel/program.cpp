@@ -19,7 +19,6 @@
 #include <cstdint>
 #include <span>
 
-// Internal to this file
 namespace qos::program::detail {
 
 bool in_user_range(const std::uint64_t start, const std::uint64_t end)

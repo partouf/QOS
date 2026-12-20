@@ -60,9 +60,6 @@ QOS_CALL std::uint32_t set_thread_base(std::uintptr_t base);
 // Is a ring 3 program running on this processor (that EXIT can return from)?
 bool running();
 
-// End the running program: run() returns code. From the EXIT system call,
-// and from a call or a fault that ends the program (end_faulting, a refused
-// module call).
 // The running program ended with ENDED_BY + SIGNAL_KILL if END asked for
 // it (program::Program::is_ending) and the call came from ring 3 (cs, the
 // caller's code segment: never in the middle of the kernel's or a
@@ -71,6 +68,9 @@ bool running();
 // ring 3), on the program's own core.
 QOS_CALL void end_if_asked(std::uint32_t cs);
 
+// End the running program: run() returns code. From the EXIT system call,
+// and from a call or a fault that ends the program (end_faulting, a refused
+// module call).
 [[noreturn]] QOS_CALL void exit(std::uint32_t code);
 
 // The exit code of a program ended by something it did: 128 and the signal

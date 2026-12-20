@@ -16,7 +16,6 @@
 extern "C" char IRQ_STUBS[];		// irq.inc: one stub per vector from FIRST_VECTOR
 extern "C" char IRQ_STUB_SPURIOUS[];	// irq.inc: apic::SPURIOUS_VECTOR
 
-// Internal to this file
 namespace qos::irq::detail {
 
 constexpr std::uint32_t IRQ_STUB_SIZE = 12;	// must match irq.inc

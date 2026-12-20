@@ -172,8 +172,7 @@
 // programs are meant to use:
 //
 //   DEBUG_PRINT  EBX = pointer, ECX = length -> EAX = length printed.
-//                Output for testing only; how programs really print is
-//                still to be designed.
+//                Output for testing only.
 //   DEBUG_SYMBOLS  -> EAX = number of symbols. Prints every registered
 //                module and its exports (Id and mangled name).
 //
@@ -188,10 +187,10 @@ namespace qos::syscall {
 
 constexpr std::uint8_t VECTOR = 0x80;
 
-// QOS's numbers start here. Below lie Linux's (i386 and x86_64: 0 to some
-// 470, growing), kept free so that the number says whose call an INT 0x80
-// (or a SYSCALL) is: they go to the program's LINUX_ENTRY; without one they
-// are unknown numbers.
+// QOS's numbers start here. Below lie Linux's (i386 and x86_64), kept
+// free so that the number says whose call an INT 0x80 (or a SYSCALL) is:
+// they go to the program's LINUX_ENTRY; without one they are unknown
+// numbers.
 constexpr std::uint32_t FIRST = 0x10000;
 
 // The version of the system calls, which every program carries in its note

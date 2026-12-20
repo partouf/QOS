@@ -29,9 +29,8 @@ namespace qos::syscall {
 // syscall::argument 0, 1, 2): the result for EAX (RAX)
 QOS_CALL std::uintptr_t carry_out(std::uintptr_t number, std::uintptr_t first, std::uintptr_t second, std::uintptr_t third);
 
-// Whether call number runs on the caller's core: EXIT, YIELD, EVENT_WAIT
-// (they end the program there or wait), PROGRAM and CLOCK (they only
-// read), ... (syscall.h); COPY_PROGRAM reads the caller's GS there and
+// Whether call number runs on the caller's core (calls that end the
+// program there, wait or only read: the list is in syscall.cpp); COPY_PROGRAM reads the caller's GS there and
 // hands the copy over itself (call())
 QOS_CALL bool stays_on_caller(std::uint32_t number);
 

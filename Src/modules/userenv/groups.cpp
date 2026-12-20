@@ -26,7 +26,7 @@ struct Group {
 // What a new group starts with
 constexpr std::string_view INITIAL_CWD = "/";
 // absolute: still right after a cd; the second on the data partition, the
-// third the Linux programs installed there (vim, bash: Docs/LinuxPrograms.md),
+// third the Linux programs installed there (Docs/LinuxPrograms.md),
 // last so that QOS's own programs of the same name come first
 constexpr std::string_view INITIAL_PATH = "/bin:/data/bin:/data/linux/usr/bin";
 constexpr std::string_view INITIAL_HOME = "/";
@@ -51,7 +51,7 @@ struct State {
 	std::uint32_t last_group = NONE;
 };
 
-// No global constructors in a module: made in init()
+// Made in init()
 alignas(State) unsigned char state_space[sizeof(State)];
 State *state;
 qos::SpinLock lock;	// state

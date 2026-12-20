@@ -15,7 +15,7 @@ std::string working_directory();
 // A POSIX path as fs takes it (qos::runtime::paths::fs_path: from the
 // working directory, "." and ".." worked out). The first call mounts the layers every POSIX program gets
 // (Docs/FsLayers.md): tmp in memory, proc (the program: proc/self/exe),
-// dev (devices: null, zero, urandom, random).
+// dev (the devices).
 std::string fs_path(std::string_view path);
 
 // Why making path (a file or a directory, as fs takes it) failed: ENOENT

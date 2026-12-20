@@ -42,8 +42,6 @@ GDT_STATIC_TABLE:
 	DB 11001111b	; G(1), D/B(1), 0(1), AVL(1), limit bit 16..19
 	DB 0		; base -> bit 24..31
 
-;	dd	0x0000ffff
-;	dd	0x00cf9a00
 
 ; GDT 2 (selector 0x10)
 ; Stack Segment (R/W Data Segment Expand down)

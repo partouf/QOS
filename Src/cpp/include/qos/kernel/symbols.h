@@ -31,7 +31,7 @@
 //     A changed function gets a new name next to the old one
 //     (testmod::add2), or new parameters (an overload).
 //
-// What happens when a module is loaded (qos::module::load, extended)
+// What happens when a module is loaded (qos::module::load)
 //   1. The module is placed and relocated (a PIE; R_386_RELATIVE, and its
 //      imports bound to registered exports), code / rodata / RELRO made
 //      read-only.

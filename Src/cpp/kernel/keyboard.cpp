@@ -9,7 +9,6 @@
 
 #include <cstdint>
 
-// Internal to this file
 namespace qos::keyboard::detail {
 
 constexpr std::uint16_t DATA = 0x60;
@@ -165,7 +164,7 @@ void key_changed(const std::uint32_t logical, const bool released, const std::ui
 	if (logical < sizeof(PLAIN)) {
 		c = shift ? SHIFTED[logical] : PLAIN[logical];
 	} else if (logical == key::KEYPAD_ASTERISK) {
-		c = '*';	// as before: the one keypad key with a character (no NumLock yet)
+		c = '*';	// the one keypad key with a character (no NumLock yet)
 	}
 	if (c != 0) {
 		publish(::keyboard::CHAR, static_cast<std::uint8_t>(c));

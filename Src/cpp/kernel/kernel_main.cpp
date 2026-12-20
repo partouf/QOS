@@ -46,7 +46,6 @@
 
 using namespace std::literals;
 
-// Internal to this file
 namespace qos::kernel::detail {
 
 constexpr std::uint32_t TIMER_HZ = 100;
@@ -241,8 +240,8 @@ bool set_path(ModuleFile &file, const std::string_view directory, const std::str
 	return true;
 }
 
-// First the modules stage 2 loaded (mods/pci, mods/ata and mods/fs: what it
-// takes to read the disk), then every other file of mods/ on the disk
+// First the modules stage 2 loaded (what it takes to read the disk), then
+// every other file of mods/ on the disk
 // marked a module (fs::MODULE: the QOS format's ATTR_MODULE, FAT's SYSTEM),
 // through fs
 // A list of room module files, none set yet; nullptr if the heap has no room
@@ -450,8 +449,8 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	qos::apic::print_status();
 	if (qos::apic::enable()) {	// Docs/APIC.md, milestone 3
 		vga_println(qos::apic::self_test() ? "APIC: enabled, self-test ok"sv : "APIC: enabled, self-test FAILED"sv);
-		// Docs/APIC.md, milestone 4: interrupts on in the kernel from here
-		// (programs still run with them off); the handler only counts
+		// Docs/APIC.md, milestone 4: interrupts on in the kernel from here;
+		// the handler only counts
 		if (qos::apic::start_timer(TIMER_HZ)) {
 			asm volatile("sti");
 			vga_print("timer: 100 Hz, LAPIC count 0x"sv);

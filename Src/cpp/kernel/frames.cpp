@@ -9,7 +9,6 @@
 
 #include <cstdint>
 
-// Internal to this file
 namespace qos::frames::detail {
 
 constexpr std::uint64_t FOUR_GB = 0x100000000ull;	// where low memory ends

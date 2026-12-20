@@ -1,8 +1,8 @@
 #pragma once
 // The time for user programs, on QKernel's clocks (the system call CLOCK,
 // qos/abi/syscall.h): both count nanoseconds (with the TSC; without one
-// they step by the timer's 10 ms). libposix's clock_gettime,
-// gettimeofday, nanosleep and times read them through here.
+// they step by the timer's 10 ms). libposix's time functions read them
+// through here.
 //
 //   const auto now = qos::runtime::clock::monotonic();	// nullopt if the kernel refuses
 

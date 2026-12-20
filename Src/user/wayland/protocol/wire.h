@@ -6,8 +6,8 @@
 // header included, in the upper 16 bits and the opcode in the lower) and its
 // arguments, each a whole number of 32-bit words in the machine's byte order.
 // File descriptors don't travel in the bytes: here they are Handles, taken in
-// order from a list beside the bytes (how that list travels is still open,
-// Docs/Wayland.md). Plain C++: it includes nothing from QOS.
+// order from a list beside the bytes (how that list travels is the
+// transport's). Plain C++: it includes nothing from QOS.
 //
 // What each message carries comes from the generated tables
 // (protocol.h, tools/wayland_protocol.py): decode() checks a message against

@@ -1,38 +1,7 @@
 // The ring 0 module netstack: IPv4, UDP and TCP over the network devices of
 // the module netdev (interface: qos/modules/netstack.h). This file is only the
 // exports: it copies the callers' structs in and out and calls the
-// layers, each in files of its own:
-//
-//   bindings: UDP for the callers (bind, send, receive)
-//   connections: TCP for the callers (listen, accept, connect, send,
-//     receive, close), waiting by stepping
-//   stack: the stack's state, step(), what the interfaces are set to
-//   conversions: the interface's addresses and endpoints as the stack's
-//   protocols (bytes in, bytes out; tested on the host): byte_order.h,
-//     checksum, ipv4, udp, ethernet, arp, neighbours; TCP's tcp_sequence.h,
-//     tcp_segment, tcp_timer, byte_ring and the state machine
-//     tcp_connection
-//   settings_file: the text of etc/network.conf, line by line (host-tested)
-//   tcp_settings: TCP's numbers and the text of etc/tcp.conf (host-tested)
-//   configuration: those files read and applied when the module starts
-//   interface: a device with its addresses, gateway and neighbours; the
-//     table of them
-//   routing: which interface, source address and next hop a packet takes
-//   link: Ethernet frames and ARP on an interface's device; received IPv4
-//     goes up to deliver
-//   deliver: a received IPv4 packet, as a UDP datagram to its binding, as a
-//     TCP segment to the TCP table, a ping to the answers that wait
-//     (receiving never sends)
-//   icmp: the echo, ping's question and answer (host-tested); echo_replies:
-//     the answers step() sends
-//   ports: the bindings (local address or any, port, maybe a remote) and
-//     what each received; port_allocator: free ports, from a random start
-//   tcp_table: TCP's slots, listeners, resets to send, timers, owners
-//   polling: step(), the stack's work: drain the devices, TCP's timers and
-//     output; every waiting loop calls it
-//   receiving: waiting for a datagram (stepping)
-//   transmit: the IPv4 part of sending; a UDP datagram assembled along a
-//     route and handed to the link
+// layers, each in files of its own (each file's header says what it holds).
 #include "bindings.h"
 #include "connections.h"
 #include "readiness.h"

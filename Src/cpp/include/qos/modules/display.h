@@ -43,8 +43,7 @@ std::uint32_t write(std::uint32_t offset, std::span<const char> pixels);
 // display::show(): what the calling program wrote is a whole picture: onto
 // the screen with it, now. A program that calls this has its changes shown
 // only so, never half of one picture and half of the next. Where the card
-// has two pictures (the modules radeon and bochsvga) the screen changes
-// between two of its frames; show() only waits (resting) if the one before
+// has two pictures the screen changes between two of its frames; show() only waits (resting) if the one before
 // isn't on the screen yet, so at most once per frame of the screen.
 void show();
 

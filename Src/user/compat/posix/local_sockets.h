@@ -1,7 +1,7 @@
 #pragma once
 // Local sockets (AF_UNIX, <sys/un.h>): a kind of the descriptor table
 // (descriptors.h) on fs's local sockets (qos/modules/fs.h). sockets.cpp's
-// calls hand a local socket's descriptor here. Streams only (SOCK_STREAM);
+// calls hand a local socket's descriptor here. SOCK_STREAM and SOCK_SEQPACKET;
 // a path is a name in fs, no file is made (abstract names, a leading
 // '\0', as well); SCM_RIGHTS passes memfds (shared_memory.h) and local
 // sockets.

@@ -23,7 +23,6 @@
 extern "C" const char ap_start_code[];		// qkernel.asm: Src/Root/ap_start.asm
 extern "C" const char ap_start_code_end[];
 
-// Internal to this file
 namespace qos::smp::detail {
 
 constexpr std::uintptr_t TRAMPOLINE = 0x8000;	// where the APs start: STARTUP vector 0x08

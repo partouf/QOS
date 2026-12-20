@@ -1,5 +1,5 @@
 #pragma once
-// Small text files and copying text out (names.cpp, host_name.cpp)
+// Small text files and copying text out, for the rest of libposix
 
 #include <cstddef>
 #include <string>

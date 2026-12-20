@@ -5,7 +5,7 @@
 # Each test prints "NAME: N checks, M failed" and exits with M.
 #
 #   tools/tests/run.sh            every test
-#   tools/tests/run.sh tcp ...    only those (netstack tcp tcp_connection telnet syslog names sockets partitions thermal key_sequences grid monocypher dns report_descriptor hotkeys config disk_interface wayland)
+#   tools/tests/run.sh tcp ...    only those (the names: TESTS below)
 #
 # Not among them, named to run: wayland_libwayland (the Wayland protocol code
 # against the build machine's libwayland-client) and wayland_server (the

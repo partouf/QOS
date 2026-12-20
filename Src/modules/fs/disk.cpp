@@ -35,8 +35,7 @@ fat::Volume *fat_volume = nullptr;	// test_volume's, or none
 // the QOS file system, mounted at DATA_POINT for every program
 constinit fat_files::OpenedVolume data_volume;
 constexpr std::string_view DATA_POINT = "data";
-// The QosFs, made by attach() (its constructor isn't constexpr: nothing
-// runs global constructors in a module)
+// The QosFs, made by attach()
 alignas(qos::storage::QosFs) unsigned char qos_fs_storage[sizeof(qos::storage::QosFs)];
 qos::storage::QosFs *qos_fs;
 

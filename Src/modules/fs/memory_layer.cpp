@@ -1,7 +1,7 @@
 // The memory layer (memory_layer.h): every program's files in one list,
 // told apart by program, under one lock of the layer's own. The list is
-// made at the first create (a module runs no global constructors, and a
-// program that mounts nothing costs nothing). A write that would pass the
+// made at the first create (a program that mounts
+// nothing costs nothing). A write that would pass the
 // program's or the total limit writes what fits, as a full disk does.
 #include "memory_layer.h"
 

@@ -65,7 +65,7 @@ struct FileEntry {
 	std::string name;
 	std::uint8_t attributes = 0;
 	std::uint16_t sector = 0;	// first sector
-	std::uint8_t group = GROUP_USERS;	// the owning group (was the span, then reserved: 0); new files: users
+	std::uint8_t group = GROUP_USERS;	// the owning group; new files: users
 	std::uint32_t size = 0;		// bytes
 
 	bool core() const { return attributes == ATTR_CORE; }

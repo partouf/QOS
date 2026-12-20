@@ -4,7 +4,6 @@
 // plan is Docs/APIC.md. init() finds both, maps their registers and reads
 // what they are; enable() switches the local APIC on with its spurious and
 // error vectors (milestone 3); self_test() takes one interrupt through it.
-// The I/O APIC isn't configured yet.
 //
 //   if (qos::apic::init() == qos::apic::Status::READY) {
 //       qos::apic::print_status();	// "APIC 0xFEE00000 v0x14, I/O APIC ..."

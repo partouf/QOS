@@ -16,7 +16,6 @@
 #include <cstdint>
 #include <new>
 
-// Internal to this file
 namespace qos::tasks::detail {
 
 constexpr std::uint32_t BASE_STACK_PAGES = 2;
@@ -471,7 +470,7 @@ QOS_CALL void rest(const std::uint32_t microseconds)
 {
 	auto *core = shared_core_here();
 	if (core == nullptr || !has_another_ready(*core)) {
-		apic::nap(microseconds);	// alone (or not shared): halted, as before
+		apic::nap(microseconds);	// alone (or not shared): halted
 		return;
 	}
 	core->current->rests_until = clock::monotonic()

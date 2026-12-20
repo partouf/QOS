@@ -8,7 +8,6 @@
 #include <new>
 #include <string_view>
 
-// Internal to this file
 namespace fs::fat32::detail {
 
 struct Sector {

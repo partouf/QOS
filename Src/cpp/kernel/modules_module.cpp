@@ -1,8 +1,7 @@
 // QKernel's module modules: the registered modules and their exports, for
-// listing (interface qos/modules/modules.h). Open to programs: the first
-// QKernel exports that programs call (through INT 0x81, with the usual
-// checks of their buffers). compile.sh makes its import library
-// Output/libmodules.so from QKernel's objects.
+// listing (interface qos/modules/modules.h). Open to programs (through
+// INT 0x81, with the usual checks of their buffers). compile.sh makes its
+// import library Output/libmodules.so from QKernel's objects.
 #include "qos/kernel/modules.h"
 #include "qos/memory.h"
 #include "qos/abi/module_api.h"

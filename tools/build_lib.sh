@@ -29,8 +29,7 @@ INC="-iSrc/include/"
 
 # QOS_64=1: the 64-bit image (Docs/LongMode.md), Output/qos64.img, next to
 # the 32-bit Output/qos.img. Its parts are built into Output/x86_64 ($OUT)
-# under the same names as the 32-bit ones in Output. Built step by step: so
-# far QKernel and the modules (./build.sh kernel, ./build.sh modules).
+# under the same names as the 32-bit ones in Output.
 QOS_64=${QOS_64:-0}
 if [ "$QOS_64" = 1 ]; then
 	IMAGE=Output/qos64.img
@@ -111,8 +110,8 @@ record_compile_with() {
 }
 
 # The headers in Src/cpp/include/qos/ are divided by who may use them:
-#   qos/          the basics (qos.h, memory.h, string.h, io.h, cpuid.h, vga.h, uart.h, idt.h)
-#   qos/abi/      contracts between two sides (boot_info, arguments, syscall, module_api)
+#   qos/          the basics
+#   qos/abi/      contracts between two sides
 #   qos/storage/  disks and file systems (stage 2 and modules)
 #   qos/boot/     stage 2 only
 #   qos/kernel/   QKernel only
@@ -233,7 +232,7 @@ link_program() {
 
 # import_library NAME OBJECT...
 # Writes the import library Output/libNAME.so (soname NAME) of the exports
-# in the objects (a module's, or QKernel's: the module events), which
+# in the objects (a module's, or QKernel's: its own modules), which
 # programs and modules link against: a stub shared library that only defines
 # the exported symbols (each one a ud2), so ld turns a program's calls to
 # them into PLT calls with R_386_JUMP_SLOT relocations that QKernel
@@ -380,8 +379,7 @@ sectors() {
 }
 
 # The QKernel part: link it, then the import libraries of its own modules
-# (events, debug, programs, modules, acpi, memory, uptime, cpus,
-# randomness, keyboard and threads) from its objects
+# (KERNEL_MODULES) from its objects
 build_kernel() {
 	if [ "$QOS_64" = 1 ]; then
 		$NASM $INC $NASM_DEFINES Src/Root/ap_start.asm -o "$OUT/ap_start.bin"	# embedded by qkernel.asm
@@ -707,7 +705,7 @@ build_program() {
 # The programs (Src/user/NAME, file bin/NAME, executable) on the QOS
 # volume, the one that is flashed. To add one: its name here, then
 # ./build.sh NAME (QKernel reads programs from the disk through the module
-# fs). bin holds 25 files at most (with the ports' lua and minigzip).
+# fs). bin holds 25 files at most (the ports' programs included).
 PROGRAMS="ls motd echo lsmod cat ln lsacpi lspci ifconfig logger nettermd partitions temperature probed tasklist ftasklist hashsum df sh sshd smartctl lscpu ntpdate linux smb wayland"
 # Programs for data/bin on the FAT32 data partition (in $PATH as bin is), not
 # on the QOS volume: for what the system can do without, bin has few places.
@@ -764,8 +762,8 @@ build_library() {
 }
 
 # The data files: Src/NAME as etc/NAME, stored as they are. primesN.txt:
-# one byte each, so each has a sector that bin/primes can write its result
-# into (QOS can't create files yet)
+# one byte each, so each has a sector that primes can write its result
+# into
 DATA_FILES="motd.txt fstest.dat primes1.txt primes2.txt primes3.txt primes4.txt network.conf display.conf hotkeys.conf tcp.conf hosts resolv.conf hostname passwd group links.conf"
 build_data() {
 	for data_file in $DATA_FILES; do

@@ -71,7 +71,7 @@ build_unwinder() {
 	echo '#define USED_FOR_TARGET' > config/tconfig.h
 	echo '#define DWARF_REG_TO_UNWIND_COLUMN(REGNO) (REGNO)' > config/tm.h
 	: > config/libgcc_tm.h; : > config/auto-target.h
-	rm -f config/elf.h	# once an empty stand-in; <elf.h> is QOS's now (Src/user/compat/gnu/include), which <link.h> needs
+	rm -f config/elf.h	# no stand-in: <elf.h> is QOS's (Src/user/compat/gnu/include), which <link.h> needs
 	echo '#include "no-unwind.h"' > config/md-unwind-def.h
 	echo '#include "no-unwind.h"' > config/md-unwind-support.h
 	echo '#include "gthr-single.h"' > config/gthr-default.h

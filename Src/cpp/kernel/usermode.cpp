@@ -15,7 +15,6 @@ QOS_CALL std::uint32_t enter_user(std::uintptr_t entry, std::uintptr_t user_stac
 [[noreturn]] QOS_CALL void exit_to_kernel(std::uint32_t code, std::uintptr_t return_esp);
 }
 
-// Internal to this file
 namespace qos::usermode::detail {
 
 constexpr std::uint32_t KERNEL_STACK_PAGES = 4;
