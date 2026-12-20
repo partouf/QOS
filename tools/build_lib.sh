@@ -588,7 +588,8 @@ build_program_libraries() {
 		&& [ -z "$(find Src/user/compat/ssp $OUT/toolchain/qos.specs -newer $OUT/libssp_nonshared.a -print -quit)" ]; then
 		return
 	fi
-	static_library posix Src/user/compat/posix third_party/musl/src/network/*.c
+	# its own headers by their path from its folder ("files/paths.h")
+	CXXFLAGS="$CXXFLAGS -iquote $ROOT/Src/user/compat/posix" static_library posix Src/user/compat/posix third_party/musl/src/network/*.c
 	static_library qosrt Src/user/runtime Src/cpp/interfaces/netsockets.cpp Src/cpp/interfaces/fs.cpp
 	static_library pthread Src/user/compat/pthread
 	CXXFLAGS="$CXXFLAGS -fPIC" static_library ssp_nonshared Src/user/compat/ssp

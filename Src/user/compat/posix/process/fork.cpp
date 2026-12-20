@@ -13,9 +13,9 @@
 #include <sched.h>
 #include <unistd.h>
 
-#include "children.h"
+#include "process/children.h"
 #include "console.h"
-#include "pipes.h"
+#include "files/pipes.h"
 #include "qos/runtime/programs.h"
 
 #include <cstdint>

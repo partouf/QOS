@@ -2,7 +2,7 @@
 // addresses, as glibc and the BSDs have it. One entry for each IPv4 address
 // of each interface (netdev's devices, with netstack's settings), one with
 // ifa_addr NULL for an interface without an address. No loopback, no
-// AF_PACKET entries. (libposix, Src/user/compat/posix/interfaces.cpp)
+// AF_PACKET entries. (libposix, Src/user/compat/posix/sockets/interfaces.cpp)
 #ifndef QOS_IFADDRS_H
 #define QOS_IFADDRS_H
 

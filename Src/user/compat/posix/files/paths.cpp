@@ -2,7 +2,7 @@
 // mounted at its first path call, not at start: a program that never
 // names a path (most of QOS's own) mounts nothing. A mount that fails
 // (fs full) leaves the path on the disk, as before.
-#include "paths.h"
+#include "files/paths.h"
 
 #include "qos/modules/fs.h"
 #include "qos/runtime/paths.h"

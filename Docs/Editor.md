@@ -21,7 +21,7 @@ which has `vi`, `less`, `more`, `ed`) on a copy of the test disk
   `vi: poll: Function not implemented` and edits go astray. `bin/linux` has
   only `pselect6` (`waiting.cpp`).
 - **Every file opens `[Readonly]`**: libposix's `fill_status`
-  (`Src/user/compat/posix/files.cpp`) gives a regular file only read bits
+  (`Src/user/compat/posix/files/files.cpp`) gives a regular file only read bits
   (`S_IRUSR | S_IRGRP | S_IROTH`, plus x), so `st_mode & 0222` is 0, and
   BusyBox, as most editors, takes that for a read-only file. `access(W_OK)`
   succeeds (it only checks `X_OK`). The same file would look read-only to

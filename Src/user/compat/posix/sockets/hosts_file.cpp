@@ -1,5 +1,5 @@
 // The hosts file (see hosts_file.h)
-#include "hosts_file.h"
+#include "sockets/hosts_file.h"
 
 #include <cstddef>
 #include <optional>

@@ -7,9 +7,9 @@
 // in every program) holds what POSIX keeps per thread. Every lock is a
 // word that is changed atomically and waited on in the kernel only when it
 // must (libposix's waiting.h).
-#include "../posix/thread_records.h"
+#include "../posix/threads/thread_records.h"
 #include "thread_table.h"
-#include "../posix/waiting.h"
+#include "../posix/threads/waiting.h"
 
 #include "qos/modules/threads.h"
 #include "qos/runtime/thread_storage.h"

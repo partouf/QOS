@@ -4,7 +4,7 @@
 #include "memory.h"
 #include "translation.h"
 
-#include "../compat/posix/waiting.h"
+#include "../compat/posix/threads/waiting.h"
 #include "qos/modules/threads.h"
 #include "qos/runtime/thread_storage.h"
 

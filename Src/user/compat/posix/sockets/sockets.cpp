@@ -30,10 +30,10 @@
 #include <unistd.h>
 
 #include "descriptors.h"
-#include "local_sockets.h"
-#include "sockets.h"
-#include "socket_addresses.h"
-#include "socket_errors.h"
+#include "sockets/local_sockets.h"
+#include "sockets/sockets.h"
+#include "sockets/socket_addresses.h"
+#include "sockets/socket_errors.h"
 #include "qos/modules/netsockets.h"
 
 #include <algorithm>

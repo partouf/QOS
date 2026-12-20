@@ -38,7 +38,7 @@ either (see the end).
   `ICANON | ECHO`, `tcsetattr` refuses every other setting (EINVAL),
   `ioctl(TIOCGWINSZ)` says 80x25. `isatty` is true for 0..2.
 - `poll`/`select` on fd 0 always say "ready" (`standard_readiness`,
-  `Src/user/compat/posix/files.cpp`): the channel can't say whether a read would
+  `Src/user/compat/posix/files/files.cpp`): the channel can't say whether a read would
   wait.
 - `write(1, ...)` goes into the runtime's `out()` stream, **buffered by
   line**: output without a newline stays in the program until the next

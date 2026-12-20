@@ -209,7 +209,7 @@ In QEMU (KVM) a small program's `fork` takes about 0.9 ms, one with 8MB of
 heap 2.7 ms, and it is waited for about 1 ms later. On the E-350 a small program's
 `fork` takes 1.3 ms (2026-12-16).
 
-libposix (`Src/user/compat/posix/fork.cpp`): `fork`. Open files come along
+libposix (`Src/user/compat/posix/process/fork.cpp`): `fork`. Open files come along
 in the copy's memory, each with a position of its own from then on. Pipes
 connect the two, as on Linux: before the copy is made every pipe becomes a
 stream of `fs` (as for `posix_spawn`, below) and the ends the original has
@@ -228,7 +228,7 @@ programs started with `fork` and with `posix_spawn`. No `SIGCHLD`.
 
 ## `posix_spawn`
 
-libposix's `posix_spawn` and `posix_spawnp` (`Src/user/compat/posix/spawn.cpp`)
+libposix's `posix_spawn` and `posix_spawnp` (`Src/user/compat/posix/process/spawn.cpp`)
 are `RUN`, on a shared core if one will take it. The file actions (`addopen`,
 `adddup2`, `addclose`, `addchdir`) are worked out in the caller first, then
 each standard stream of the new program is one of these:

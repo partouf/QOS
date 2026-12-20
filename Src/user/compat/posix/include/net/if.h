@@ -2,7 +2,7 @@
 // flags getifaddrs gives them (Linux's values). An interface is a network
 // device of the module netdev, named after its driver and number
 // ("e1000_0"); its index is its place in netdev's list, from 1
-// (libposix, Src/user/compat/posix/interfaces.cpp)
+// (libposix, Src/user/compat/posix/sockets/interfaces.cpp)
 #ifndef QOS_NET_IF_H
 #define QOS_NET_IF_H
 

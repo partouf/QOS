@@ -5,7 +5,7 @@
 #include "translation.h"
 
 #include "../compat/posix/readiness.h"
-#include "../compat/posix/sockets.h"
+#include "../compat/posix/sockets/sockets.h"
 
 #include <cerrno>
 #include <cstddef>

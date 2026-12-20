@@ -43,7 +43,7 @@
 extern "C" int main_with_arguments(int argc, char **argv, char **envp) __asm__("main");
 extern "C" char **environ;	// picolibc's
 
-// libposix's (Src/user/compat/posix/environment.h): environ from the
+// libposix's (Src/user/compat/posix/process/environment.h): environ from the
 // environment group. libposix is in every program's link (libc.so).
 namespace qos::posix::environment {
 void load();

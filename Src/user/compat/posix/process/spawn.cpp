@@ -17,13 +17,13 @@
 // Attributes: a program on QOS starts with nothing ignored or masked and is
 // its own process group, so those flags ask for what is there anyway, or
 // (another group, scheduling) are ENOTSUP. argv[0] is always the path.
-#include "children.h"
+#include "process/children.h"
 #include "console.h"
 #include "descriptors.h"
-#include "files.h"
-#include "paths.h"
-#include "pipes.h"
-#include "waiting.h"
+#include "files/files.h"
+#include "files/paths.h"
+#include "files/pipes.h"
+#include "threads/waiting.h"
 
 #include "qos/modules/channels.h"
 #include "qos/modules/fs.h"

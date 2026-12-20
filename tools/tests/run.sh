@@ -44,9 +44,9 @@ sources_of() {
 		$NETSTACK/tcp/tcp_settings.cpp $CONFIG" ;;
 	telnet) echo "tools/tests/telnet_test.cpp Src/modules/netterm/telnet.cpp" ;;
 	syslog) echo "tools/tests/syslog_test.cpp Src/user/libraries/syslog/message.cpp" ;;
-	names) echo "tools/tests/names_test.cpp Src/user/compat/posix/address_text.cpp Src/user/compat/posix/hosts_file.cpp
-		Src/user/compat/posix/services.cpp" ;;
-	sockets) echo "tools/tests/sockets_test.cpp Src/user/compat/posix/socket_addresses.cpp Src/user/compat/posix/socket_errors.cpp" ;;
+	names) echo "tools/tests/names_test.cpp Src/user/compat/posix/sockets/address_text.cpp Src/user/compat/posix/sockets/hosts_file.cpp
+		Src/user/compat/posix/sockets/services.cpp" ;;
+	sockets) echo "tools/tests/sockets_test.cpp Src/user/compat/posix/sockets/socket_addresses.cpp Src/user/compat/posix/sockets/socket_errors.cpp" ;;
 	partitions) echo "tools/tests/partitions_test.cpp $ATA/partition_table.cpp $ATA/mbr.cpp $ATA/gpt.cpp $ATA/crc32.cpp" ;;
 	thermal) echo "tools/tests/thermal_test.cpp Src/modules/thermal/amd_temperature.cpp" ;;
 	key_sequences) echo "tools/tests/key_sequences_test.cpp Src/modules/channels/key_sequences.cpp" ;;

@@ -1,8 +1,8 @@
 // The programs this one started and may wait for (children.h): waitpid,
 // wait, wait3. Waiting is asking how they are (the system call STATUS),
 // resting in between. No SIGCHLD.
-#include "children.h"
-#include "waiting.h"
+#include "process/children.h"
+#include "threads/waiting.h"
 #include "qos/runtime/programs.h"
 
 #include <errno.h>

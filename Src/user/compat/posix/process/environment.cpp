@@ -11,7 +11,7 @@
 // change made here. A copy is never freed, so what getenv returned stays
 // valid (POSIX lets a later call overwrite it; programs keep it anyway).
 // putenv copies the string: changing it later doesn't change the variable.
-#include "environment.h"
+#include "process/environment.h"
 
 #include "qos/modules/userenv.h"
 #include "qos/runtime/program.h"

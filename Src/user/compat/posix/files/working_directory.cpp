@@ -5,7 +5,7 @@
 // makes a path absolute and plain ("." and ".." worked out, no "//"),
 // checking that it exists.
 #include "descriptors.h"
-#include "paths.h"
+#include "files/paths.h"
 
 #include <errno.h>
 #include <limits.h>

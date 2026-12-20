@@ -1,7 +1,7 @@
 // The threads libpthread started (thread_table.h)
 #include "thread_table.h"
 
-#include "../posix/waiting.h"
+#include "../posix/threads/waiting.h"
 
 #include <cstdlib>
 

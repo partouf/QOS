@@ -24,7 +24,7 @@
 // (fs::inherit), so the two talk through it as through a Linux pipe.
 // Closing a held end gives it back (fs::let_go), and so does the end of
 // the program, however it ends: the other side then sees the end, or EPIPE.
-#include "pipes.h"
+#include "files/pipes.h"
 
 #include "qos/modules/channels.h"
 #include "qos/modules/fs.h"

@@ -29,7 +29,7 @@
 #include <unistd.h>
 
 #include "descriptors.h"
-#include "local_sockets.h"
+#include "sockets/local_sockets.h"
 #include "shared_memory.h"
 #include "qos/modules/fs.h"
 #include "qos/modules/sockets.h"

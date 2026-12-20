@@ -3,7 +3,7 @@
 // its buf holds the directory's path (count bytes, as fs takes it: no
 // leading or trailing '/') and offset the next entry's index. A DIR is on
 // the heap until closedir.
-#include "paths.h"
+#include "files/paths.h"
 
 #include <dirent.h>
 #include <errno.h>

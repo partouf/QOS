@@ -5,8 +5,8 @@
 // and the static __lock___libc_recursive_mutex) and errno per thread.
 // Defining all of them here keeps picolibc's dummies (misc/lock.c) out of
 // the link.
-#include "thread_records.h"
-#include "waiting.h"
+#include "threads/thread_records.h"
+#include "threads/waiting.h"
 
 #include <stdlib.h>
 #include <sys/lock.h>

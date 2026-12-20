@@ -3,7 +3,7 @@
 // (libposix's thread_records.h), for pthread_join and the like to check a
 // pthread_t, and for what goes over all of them (reaping detached threads,
 // pthread_exit in the main thread, pthread_key_delete)
-#include "../posix/thread_records.h"
+#include "../posix/threads/thread_records.h"
 
 #include <pthread.h>
 

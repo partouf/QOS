@@ -1,5 +1,5 @@
 // netsockets' results as errno values (see socket_errors.h)
-#include "socket_errors.h"
+#include "sockets/socket_errors.h"
 
 #include <errno.h>
 

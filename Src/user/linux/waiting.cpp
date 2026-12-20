@@ -4,7 +4,7 @@
 #include "translation.h"
 
 #include "../compat/posix/readiness.h"
-#include "../compat/posix/waiting.h"
+#include "../compat/posix/threads/waiting.h"
 
 #include <algorithm>
 #include <cerrno>

@@ -1,6 +1,6 @@
 # FAT32
 
-FAT32 in the module `fs`, next to FAT16 (`Docs/Fat16.md`) and kept apart from it: `Src/modules/fs/fat32.h` and `fat32.cpp` (namespace `fs::fat32`) are FAT32 only, `fat16.h`/`fat16.cpp` FAT16 only. What the two share is format-independent and lives once, in `fat_entries.h`/`fat_entries.cpp` (namespace `fs::fat`): the 32-byte directory entry, long names (VFAT), 8.3 names, and `EntryCollector`, which turns a directory's slots into the entries `fs` shows. `fs` uses either kind through `fat::Volume` (`fat_volume.h`). The reference is Microsoft's FAT specification (fatgen103).
+FAT32 in the module `fs`, next to FAT16 (`Docs/Fat16.md`) and kept apart from it: `Src/modules/fs/fat/fat32.h` and `fat32.cpp` (namespace `fs::fat32`) are FAT32 only, `fat16.h`/`fat16.cpp` FAT16 only. What the two share is format-independent and lives once, in `fat_entries.h`/`fat_entries.cpp` (namespace `fs::fat`): the 32-byte directory entry, long names (VFAT), 8.3 names, and `EntryCollector`, which turns a directory's slots into the entries `fs` shows. `fs` uses either kind through `fat::Volume` (`fat_volume.h`). The reference is Microsoft's FAT specification (fatgen103).
 
 ## What makes it FAT32
 

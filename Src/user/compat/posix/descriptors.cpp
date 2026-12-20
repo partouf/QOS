@@ -10,8 +10,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include "files.h"
-#include "waiting.h"
+#include "files/files.h"
+#include "threads/waiting.h"
 #include "qos/abi/limits.h"
 
 #include <array>

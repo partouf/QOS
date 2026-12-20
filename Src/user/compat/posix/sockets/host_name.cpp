@@ -6,7 +6,7 @@
 #include <sys/utsname.h>
 #include <unistd.h>
 
-#include "text_files.h"
+#include "files/text_files.h"
 
 #include "qos/runtime/system.h"
 

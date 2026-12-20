@@ -10,9 +10,9 @@
 // heap). Paths as fs takes them (paths.h): a leading '/' is dropped
 // ("/etc/x" is "etc/x"), a relative path is taken from the working
 // directory.
-#include "files.h"
+#include "files/files.h"
 #include "shared_memory.h"
-#include "paths.h"
+#include "files/paths.h"
 #include "terminal.h"
 
 #include <errno.h>

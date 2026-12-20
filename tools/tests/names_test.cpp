@@ -2,9 +2,9 @@
 // address_text, hosts_file, services; tools/tests/run.sh). The address
 // conversions are compared with the host C library's (glibc: Linux's
 // behaviour, which QOS copies).
-#include "address_text.h"
-#include "hosts_file.h"
-#include "services.h"
+#include "sockets/address_text.h"
+#include "sockets/hosts_file.h"
+#include "sockets/services.h"
 
 #include <arpa/inet.h>
 

@@ -73,7 +73,7 @@ flowchart TB
 | `Src/cpp/kernel/programs/program.cpp` | `run_from()` (a program from any entry point), CPU time per core |
 | `Src/include/irq.inc`, `Src/cpp/kernel/interrupts/irq.cpp` | `END_VECTOR`, and the interrupted CS handed to `irq_handler` |
 | `Src/user/compat/pthread/pthread.cpp` | libpthread (`-lpthread`): POSIX threads, locks and semaphores on the module (Walk 6) |
-| `Src/user/compat/posix/thread_records.cpp`, `waiting.cpp`, `libc_locks.cpp` | libposix, in every program: which thread runs, waiting on a word, picolibc's locks and `errno` |
+| `Src/user/compat/posix/threads/thread_records.cpp`, `waiting.cpp`, `libc_locks.cpp` | libposix, in every program: which thread runs, waiting on a word, picolibc's locks and `errno` |
 | `Src/user/threadtest/`, `Src/user/pthreadtest/` | the test programs (`data/test/threadtest`: the module directly; `data/test/pthreadtest`: POSIX only) |
 
 ## The data

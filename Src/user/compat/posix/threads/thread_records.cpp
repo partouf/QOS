@@ -1,5 +1,5 @@
 // What libposix keeps per thread (see thread_records.h)
-#include "thread_records.h"
+#include "threads/thread_records.h"
 
 namespace qos::posix::thread_records {
 

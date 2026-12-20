@@ -11,10 +11,10 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-#include "address_text.h"
-#include "hosts_file.h"
-#include "services.h"
-#include "text_files.h"
+#include "sockets/address_text.h"
+#include "sockets/hosts_file.h"
+#include "sockets/services.h"
+#include "files/text_files.h"
 
 #include <algorithm>
 #include <array>

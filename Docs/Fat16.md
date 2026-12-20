@@ -14,7 +14,7 @@ deleting files (`fs::create`, `fs::remove`); since then also renaming,
 directories, long names and FAT32 (`Docs/Fat32.md`). The test images
 (`tools/make_fat16.sh`, among them `Output/qos_fat16.img` with QOS's own
 `mods/`, `bin/` and `etc/`), `FAT=` in `run.sh`, the structures
-(`Src/modules/fs/fat16.h`), finding a volume, and every export of `fs` served
+(`Src/modules/fs/fat/fat16.h`), finding a volume, and every export of `fs` served
 from it when there is one: `FAT=Output/qos_fat16.img ./run.sh` loads
 `testmod`, `serial`, `channels`, `startup`, `motd`, `ls` and `typing` from
 FAT, and `motd` writes its counter into `etc/motd.txt` there. Decisions: 1 as
@@ -65,7 +65,7 @@ Before this, `fs` served one `QosFs` (`qos/storage/qos_fs.h`, in
 calls some of its own functions (`file_entry`, `vdir_entry`,
 `is_directory`) besides the `FileSystem` interface.
 
-- **The FAT code lives in the module only**: `Src/modules/fs/fat16.h`,
+- **The FAT code lives in the module only**: `Src/modules/fs/fat/fat16.h`,
   `fat16.cpp` (namespace `fs::fat16`: its boot sector, layout, 16-bit FAT,
   the fixed root), next to FAT32's `fat32.h`, `fat32.cpp`
   (`Docs/Fat32.md`); what both share, the directory entries, long and 8.3

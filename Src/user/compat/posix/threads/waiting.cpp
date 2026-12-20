@@ -1,5 +1,5 @@
 // Waiting between a program's threads (see waiting.h)
-#include "waiting.h"
+#include "threads/waiting.h"
 
 #include "qos/modules/threads.h"
 
