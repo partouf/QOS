@@ -1,6 +1,6 @@
 #pragma once
 // Threads in programs (Docs/Threads.md), QKernel's side of its module
-// threads (qos/modules/threads.h; Src/cpp/kernel/processors/threads.cpp). A thread is
+// threads (qos/modules/threads.h; Src/cpp/kernel/processors/threads/). A thread is
 // another flow of control of a program, in its address space: it runs as
 // a task on a shared core (qos/kernel/tasks.h) or as the work of a core of
 // its own (cpu::run_on), so its stacks, saved registers and x87 state are

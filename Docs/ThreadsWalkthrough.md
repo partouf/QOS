@@ -67,7 +67,7 @@ flowchart TB
 | `Src/cpp/include/qos/modules/threads.h` | the interface for programs: the exports, `Work`, `SharedMemory`, `IfUnmet`, `FAILED`, `MAIN` |
 | `Src/cpp/kernel/modules/threads_module.cpp` | the exports only: checks the numbers, turns them into enums, copies the exit value out |
 | `Src/cpp/include/qos/kernel/threads.h` | `Thread`, `State`, `Request`, the kernel functions |
-| `Src/cpp/kernel/processors/threads.cpp` | everything else: the table, placement, starting, running, joining, ending |
+| `Src/cpp/kernel/processors/threads/` | everything else: `threads.cpp` starting, running, joining, waiting, ending; `detail/thread_table` the table and the waiters; `detail/placement` placement |
 | `Src/cpp/kernel/processors/tasks.cpp` | shared cores; `Waiter` and `BLOCKED` for waiting |
 | `Src/cpp/kernel/syscalls/forwarded_calls.cpp` | `call()`: kernel work from a module call done on the boot processor |
 | `Src/cpp/kernel/programs/program.cpp` | `run_from()` (a program from any entry point), CPU time per core |
@@ -176,7 +176,7 @@ Step by step:
 
 1. **The export** ([`threads::start`](../Src/cpp/kernel/modules/threads_module.cpp#L15))
    rejects numbers outside the enums and builds a `Request`.
-2. **The caller's side** ([`qos::threads::start`](../Src/cpp/kernel/processors/threads.cpp#L254))
+2. **The caller's side** ([`qos::threads::start`](../Src/cpp/kernel/processors/threads/threads.cpp#L183))
    notes the caller's core (placement is relative to it) and hands
    `place_and_start` to the boot processor with
    [`forwarded_calls::call`](../Src/cpp/kernel/syscalls/forwarded_calls.cpp#L117).
@@ -186,17 +186,17 @@ Step by step:
    slots as forwarded system calls; the BSP carries the work out with the
    caller's address space active and the caller as `program::current()`,
    so `place_and_start` can check and write the caller's stack.
-3. **On the BSP** ([`place_and_start`](../Src/cpp/kernel/processors/threads.cpp#L198)):
+3. **On the BSP** ([`place_and_start`](../Src/cpp/kernel/processors/threads/threads.cpp#L81)):
    - checks: `stack_top` 16-byte aligned and the 20 bytes below it
      writable by the program, `entry` readable, the exit trampoline found;
-   - [`take_slot`](../Src/cpp/kernel/processors/threads.cpp#L137): a free slot,
+   - [`take_slot`](../Src/cpp/kernel/processors/threads/detail/thread_table.cpp#L47): a free slot,
      `STARTING`, the next id, under the table lock, refused if the
      program is ending (so `end_all` never misses a thread being started);
    - placement (the next section);
    - the first frame, then the hand-over:
      [`tasks::add`](../Src/cpp/kernel/processors/tasks.cpp) for a shared core,
      [`cpu::run_on`](../Src/cpp/kernel/processors/cpu.cpp#L162) for a claimed one.
-4. **On the target core** ([`run_thread`](../Src/cpp/kernel/processors/threads.cpp#L164)):
+4. **On the target core** ([`run_thread`](../Src/cpp/kernel/processors/threads/threads.cpp#L42)):
    sets this core's running thread (`swap_running`), then
    [`program::run_from`](../Src/cpp/kernel/programs/program.cpp#L373), which sets
    the running program, starts counting its CPU time and enters ring 3
@@ -227,10 +227,10 @@ is mapped in every program.
 ## Walk 2: placement
 
 The program answers three questions; the kernel picks the place
-([`place_as_asked`](../Src/cpp/kernel/processors/threads.cpp#L111),
-[`claim_core`](../Src/cpp/kernel/processors/threads.cpp#L90),
-[`least_busy_shared`](../Src/cpp/kernel/processors/threads.cpp#L74),
-[`place_anywhere`](../Src/cpp/kernel/processors/threads.cpp#L122)):
+([`place_as_asked`](../Src/cpp/kernel/processors/threads/detail/placement.cpp#L62),
+[`claim_core`](../Src/cpp/kernel/processors/threads/detail/placement.cpp#L43),
+[`least_busy_shared`](../Src/cpp/kernel/processors/threads/detail/placement.cpp#L27),
+[`place_anywhere`](../Src/cpp/kernel/processors/threads/detail/placement.cpp#L71)):
 
 ```mermaid
 flowchart TD
@@ -258,7 +258,7 @@ flowchart TD
     A --> OK
 ```
 
-- **Nearness** ([`nearness`](../Src/cpp/kernel/processors/threads.cpp#L65)) compares
+- **Nearness** ([`nearness`](../Src/cpp/kernel/processors/threads/detail/placement.cpp#L18)) compares
   the cores' `topology::Place`: same `core_id` (SMT siblings) 3, same L2
   2, same L3 1, else 0. An unknown cache id (`topology::NONE`) never
   counts as shared.
@@ -402,7 +402,7 @@ sequenceDiagram
 
 ### `join` itself
 
-[`join`](../Src/cpp/kernel/processors/threads.cpp#L274):
+[`join`](../Src/cpp/kernel/processors/threads/threads.cpp#L203):
 
 ```mermaid
 flowchart TD
@@ -440,7 +440,7 @@ flowchart TD
 
 ### `end_all`, and where a thread can be when it is asked to end
 
-[`end_all`](../Src/cpp/kernel/processors/threads.cpp#L325), called from
+[`end_all`](../Src/cpp/kernel/processors/threads/threads.cpp#L401), called from
 [`run_on_this_core`](../Src/cpp/kernel/programs/detail/starting.cpp#L63) on the main
 thread's core, before `program::end`:
 
@@ -581,7 +581,7 @@ its value is 0.
 
 ### In the kernel: waiting on a word
 
-[`wait_while`](../Src/cpp/kernel/processors/threads.cpp) compares the word **under
+[`wait_while`](../Src/cpp/kernel/processors/threads/threads.cpp) compares the word **under
 the same lock** `wake_waiting` takes (`word_lock`), and registers a
 `Waiter` there before letting go, so the usual race (the word changes and
 the wake comes between the program's read and its wait) can't lose a
