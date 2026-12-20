@@ -15,7 +15,7 @@
 ;   QOS_C_CALL void module_call_handler(qos::syscall::Frame *frame)
 ; and return with IRET. The handler's changes to the frame (EAX: the
 ; return value) end up in the caller's registers. qos::symbols::init
-; (Src/cpp/kernel/loading/symbols.cpp) installs vector 0x81.
+; (Src/cpp/kernel/loading/symbols/) installs vector 0x81.
 ;
 ; Assembled as 64-bit code (long mode, Docs/LongMode.md) PUSHAD, PUSH DS/ES
 ; and IRETD don't exist: the stub saves RAX..R15 itself, leaves DS and ES
