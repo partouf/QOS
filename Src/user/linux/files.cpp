@@ -33,6 +33,8 @@
 #include <termios.h>
 #include <unistd.h>
 #include <vector>
+#include "detail/file_system_kinds.h"
+#include "detail/terminal_settings.h"
 
 // POSIX has it in <stdio.h>, the C library's doesn't declare it
 extern "C" int renameat(int from_directory, const char *from, int to_directory, const char *to);
@@ -164,81 +166,6 @@ std::int32_t copied(const int descriptor, const int copy, const bool closes_on_e
 constexpr std::uint32_t WORKING_DIRECTORY = 0xFFFFFF9C;	// Linux's AT_FDCWD
 constexpr std::uint32_t BASIC_STATUS = 0x7FF;	// statx's mask: type, mode, links, owner, times, inode, size, blocks
 
-// Linux's struct termios, as ioctl(TCGETS) fills it
-struct Terminal {
-	std::uint32_t input, output, control, local;
-	std::uint8_t line;
-	std::uint8_t characters[19];
-};
-constexpr std::uint32_t TCGETS = 0x5401;
-constexpr std::uint32_t TCSETS = 0x5402;	// and TCSETSW
-constexpr std::uint32_t TCSETSF = 0x5404;
-constexpr std::uint32_t TIOCGWINSZ_OF_LINUX = 0x5413;
-// Its bits that QOS's terminals have too
-constexpr std::uint32_t SIGNALS = 0x1;		// local: ISIG
-constexpr std::uint32_t LINE_AT_A_TIME = 0x2;	// ICANON
-constexpr std::uint32_t WITH_ECHO = 0x8;	// ECHO
-constexpr std::uint32_t RETURN_IS_NEWLINE = 0x100;	// input: ICRNL
-constexpr std::uint32_t PROCESSED_OUTPUT = 0x1;	// output: OPOST
-constexpr std::uint32_t NEWLINE_RETURNS = 0x4;	// output: ONLCR
-constexpr std::uint32_t MOST_TIME = 5;		// characters: VTIME, VMIN
-constexpr std::uint32_t LEAST_COUNT = 6;
-// The control characters' places in Linux's c_cc (QOS's C library has others)
-constexpr std::uint32_t INTERRUPT = 0, QUIT = 1, ERASE = 2, KILL_LINE = 3, END_OF_FILE = 4, START = 8, STOP = 9,
-	SUSPEND = 10, REPRINT = 12, WORD_ERASE = 14, LITERAL_NEXT = 15;
-
-// Linux's c_cc from QOS's (the erase character above all: Backspace's DEL,
-// which vim takes from here); those QOS's C library hasn't, as Linux starts
-void put_characters(Terminal &terminal, const termios &own)
-{
-	terminal.characters[INTERRUPT] = own.c_cc[VINTR];
-	terminal.characters[QUIT] = own.c_cc[VQUIT];
-	terminal.characters[ERASE] = own.c_cc[VERASE];
-	terminal.characters[KILL_LINE] = own.c_cc[VKILL];
-	terminal.characters[END_OF_FILE] = own.c_cc[VEOF];
-	terminal.characters[START] = own.c_cc[VSTART];
-	terminal.characters[STOP] = own.c_cc[VSTOP];
-	terminal.characters[SUSPEND] = own.c_cc[VSUSP];
-	terminal.characters[REPRINT] = 0x12;	// ^R
-	terminal.characters[WORD_ERASE] = 0x17;	// ^W
-	terminal.characters[LITERAL_NEXT] = 0x16;	// ^V
-}
-
-Terminal terminal_of(const int descriptor)
-{
-	Terminal terminal{};
-	termios own{};
-	if (tcgetattr(descriptor, &own) != 0) {
-		terminal.local = SIGNALS | LINE_AT_A_TIME | WITH_ECHO;	// an output: as a terminal starts
-		terminal.output = PROCESSED_OUTPUT | NEWLINE_RETURNS;
-		return terminal;
-	}
-	terminal.input = (own.c_iflag & ICRNL) != 0 ? RETURN_IS_NEWLINE : 0;
-	terminal.output = ((own.c_oflag & OPOST) != 0 ? PROCESSED_OUTPUT : 0) | ((own.c_oflag & ONLCR) != 0 ? NEWLINE_RETURNS : 0);
-	terminal.local = SIGNALS | ((own.c_lflag & ICANON) != 0 ? LINE_AT_A_TIME : 0) | ((own.c_lflag & ECHO) != 0 ? WITH_ECHO : 0);
-	put_characters(terminal, own);
-	terminal.characters[MOST_TIME] = own.c_cc[VTIME];
-	terminal.characters[LEAST_COUNT] = own.c_cc[VMIN];
-	return terminal;
-}
-
-std::int32_t set_terminal(const int descriptor, const Terminal &wanted)
-{
-	termios own{};
-	if (tcgetattr(descriptor, &own) != 0) {
-		return -translation::linux_error(errno);
-	}
-	const auto set = [](tcflag_t &flags, const tcflag_t flag, const bool is_on) { flags = is_on ? flags | flag : flags & ~flag; };
-	set(own.c_iflag, ICRNL, (wanted.input & RETURN_IS_NEWLINE) != 0);
-	set(own.c_oflag, OPOST, (wanted.output & PROCESSED_OUTPUT) != 0);
-	set(own.c_oflag, ONLCR, (wanted.output & NEWLINE_RETURNS) != 0);
-	set(own.c_lflag, ICANON, (wanted.local & LINE_AT_A_TIME) != 0);
-	set(own.c_lflag, ECHO, (wanted.local & WITH_ECHO) != 0);
-	own.c_cc[VTIME] = wanted.characters[MOST_TIME];
-	own.c_cc[VMIN] = wanted.characters[LEAST_COUNT];
-	return translation::result_of(tcsetattr(descriptor, TCSANOW, &own));
-}
-
 } // namespace linux_layer::files::detail
 
 namespace linux_layer::files {
@@ -254,59 +181,6 @@ const std::string &working_directory() { return detail::working; }
 std::string place_of(const char *path) { return detail::place_of(detail::WORKING_DIRECTORY, path); }
 
 #if defined(__x86_64__)
-namespace detail {
-
-// Linux's magic numbers (linux/magic.h)
-constexpr std::int64_t MSDOS_MAGIC = 0x4D44;
-constexpr std::int64_t TMPFS_MAGIC = 0x01021994;
-constexpr std::int64_t PROC_MAGIC = 0x9FA0;
-constexpr std::int64_t SOCKFS_MAGIC = 0x534F434B;
-constexpr std::uint32_t QOS_NAME_LENGTH = 12;
-constexpr std::uint32_t LONG_NAME_LENGTH = 255;
-
-struct KindOf {
-	std::int64_t type;
-	std::string_view name;
-	std::uint32_t name_length;
-};
-
-KindOf kind_of(const fs::VolumeKind kind)
-{
-	using namespace std::literals;
-	switch (kind) {
-	case fs::VolumeKind::QOS: return {FILE_SYSTEM_QOS, "qos"sv, QOS_NAME_LENGTH};
-	case fs::VolumeKind::FAT16:
-	case fs::VolumeKind::FAT32: return {MSDOS_MAGIC, "msdos"sv, LONG_NAME_LENGTH};
-	case fs::VolumeKind::MEMORY: return {TMPFS_MAGIC, "tmpfs"sv, LONG_NAME_LENGTH};
-	case fs::VolumeKind::PROGRAM: return {PROC_MAGIC, "proc"sv, LONG_NAME_LENGTH};
-	default: return {TMPFS_MAGIC, "devtmpfs"sv, LONG_NAME_LENGTH};	// the devices
-	}
-}
-
-// into for the volume place is on; the line on standard error says what
-// was asked (asked) and the answer
-std::int32_t describe_file_system(const std::string &place, const std::string_view asked, FileSystemStatus &into)
-{
-	fs::Space space{};
-	if (!fs::space(place, space) || space.kind == fs::VolumeKind::EMPTY) {
-		qos::runtime::println(qos::runtime::stream::err(), "linux: {} ({}): no such file system", asked, place);
-		return -ENOENT;
-	}
-	const auto kind = kind_of(space.kind);
-	into = FileSystemStatus{};
-	into.type = kind.type;
-	into.block_size = space.unit;
-	into.fragment_size = space.unit;
-	into.blocks = space.total;
-	into.blocks_free = space.free;
-	into.blocks_available = space.free;
-	into.name_length = kind.name_length;
-	qos::runtime::println(qos::runtime::stream::err(), "linux: {} ({}): {}, {} of {} blocks of {} free", asked, place, kind.name,
-		space.free, space.total, space.unit);
-	return 0;
-}
-
-} // namespace detail
 
 std::int32_t file_system_of(const char *path, FileSystemStatus &into)
 {
