@@ -6,13 +6,22 @@
 
 namespace linux_layer::memory {
 
-// The pages below the heap (QKernel's MAP_PAGES range, up to PAGES_END):
-// the Linux program's segments and its interpreter's (elf_file.cpp), and
-// what mmap puts there; never this layer's own, which lie there too
+// The pages a program maps itself (QKernel's MAP_PAGES ranges): below the
+// heap (up to PAGES_END), and in a 64-bit program above 4GB (HIGH_START to
+// HIGH_END, where free_pages looks first): the Linux program's segments and
+// its interpreter's (elf_file.cpp), and what mmap puts there; never this
+// layer's own, which lie below the heap too
 constexpr std::uintptr_t PAGES_END = 0x10000000;
+#if defined(__x86_64__)
+constexpr std::uintptr_t HIGH_START = 0x100000000;	// qos/kernel/paging.h's HIGH_USER_START
+constexpr std::uintptr_t HIGH_END = 0x0000800000000000;
+#endif
+// Whether [start, start + bytes) lies in one of those ranges
+bool is_page_area(std::uintptr_t start, std::uint64_t bytes);
 bool take_pages(std::uintptr_t start, std::uint32_t count);	// zeroed and writable; all or none
 std::uintptr_t free_pages(std::uint32_t count);	// where count pages in a row are free; 0: nowhere
 void give_back_pages(std::uintptr_t start, std::uint32_t count);	// those of them taken
+void give_back_all();	// every page taken for the program (an exec)
 // libposix's shared memory (memfd_create) placed in that range by this
 // layer, beside the program's pages; once, before the program starts
 void place_shared_memory();

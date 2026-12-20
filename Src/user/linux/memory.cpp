@@ -57,7 +57,7 @@ void load_gs(const std::uint32_t gs)
 
 constexpr std::uintptr_t whole_pages(const std::uintptr_t length)
 {
-	return (length + qos::runtime::PAGE_SIZE - 1) & ~(qos::runtime::PAGE_SIZE - 1);
+	return (length + qos::runtime::PAGE_SIZE - 1) & ~std::uintptr_t{qos::runtime::PAGE_SIZE - 1};
 }
 
 
@@ -85,11 +85,79 @@ std::bitset<PAGES_END / qos::runtime::PAGE_SIZE> taken;
 std::bitset<PAGES_END / qos::runtime::PAGE_SIZE> placed;
 extern "C" char __code_start[];
 extern "C" char __ctors_end[];
-constexpr std::uintptr_t LOWEST = 0x400000;	// what free_pages hands out starts here
+constexpr std::uintptr_t LOWEST = 0x400000;	// what free_pages hands out below the heap starts here
+
+#if defined(__x86_64__)
+// Above 4GB the same as sorted lists of ranges (a bitmap of that much would
+// be too large): the program's pages, and libposix's shared memory placed
+// there
+std::vector<Range> high_taken;
+std::vector<Range> high_placed;
+
+bool is_high(const std::uintptr_t address)
+{
+	return address >= HIGH_START;
+}
+
+bool overlaps(const std::vector<Range> &ranges, const std::uintptr_t start, const std::uintptr_t end)
+{
+	return std::ranges::any_of(ranges, [start, end](const Range &range) { return range.start < end && start < range.end; });
+}
+
+void add(std::vector<Range> &ranges, const std::uintptr_t start, const std::uintptr_t end)
+{
+	const auto place = std::ranges::find_if(ranges, [start](const Range &range) { return range.start > start; });
+	ranges.insert(place, {start, end});
+}
+
+// [start, end) out of ranges: what is left of one on either side stays
+void remove(std::vector<Range> &ranges, const std::uintptr_t start, const std::uintptr_t end)
+{
+	std::vector<Range> left;
+	for (const auto &range : ranges) {
+		if (range.start < std::min(start, range.end)) {
+			left.push_back({range.start, std::min(start, range.end)});
+		}
+		if (std::max(end, range.start) < range.end) {
+			left.push_back({std::max(end, range.start), range.end});
+		}
+	}
+	ranges = std::move(left);
+}
+
+// The first free place of bytes above 4GB, 0 if none
+std::uintptr_t free_high(const std::uintptr_t bytes)
+{
+	auto candidate = HIGH_START;
+	for (;;) {
+		const auto end = candidate + bytes;
+		if (end > HIGH_END || end < candidate) {
+			return 0;
+		}
+		std::uintptr_t past = 0;	// the end of what is in the way, 0 if nothing is
+		for (const auto *ranges : {&high_taken, &high_placed}) {
+			for (const auto &range : *ranges) {
+				if (range.start < end && candidate < range.end) {
+					past = std::max(past, range.end);
+				}
+			}
+		}
+		if (past == 0) {
+			return candidate;
+		}
+		candidate = past;
+	}
+}
+#else
+bool is_high(const std::uintptr_t)
+{
+	return false;
+}
+#endif
 
 bool is_own(const std::uintptr_t page)
 {
-	return page >= (reinterpret_cast<std::uintptr_t>(__code_start) & ~(qos::runtime::PAGE_SIZE - 1))
+	return page >= (reinterpret_cast<std::uintptr_t>(__code_start) & ~std::uintptr_t{qos::runtime::PAGE_SIZE - 1})
 		&& page < whole_pages(reinterpret_cast<std::uintptr_t>(__ctors_end));
 }
 
@@ -130,10 +198,15 @@ std::intptr_t map_pages(const std::uintptr_t address, const std::uintptr_t lengt
 	const bool is_fixed = (flags & (MAP_FIXED | FIXED_NOREPLACE)) != 0;
 	auto start = address;
 	if (is_fixed) {
-		if (address % qos::runtime::PAGE_SIZE != 0 || address + bytes > PAGES_END || address + bytes < address) {
+		if (address % qos::runtime::PAGE_SIZE != 0 || !is_page_area(address, bytes)) {
 			return -EINVAL;
 		}
-		for (auto page = address; page < address + bytes; page += qos::runtime::PAGE_SIZE) {
+#if defined(__x86_64__)
+		if (is_high(address) && (flags & FIXED_NOREPLACE) != 0 && overlaps(high_taken, address, address + bytes)) {
+			return -EEXIST;
+		}
+#endif
+		for (auto page = address; !is_high(address) && page < address + bytes; page += qos::runtime::PAGE_SIZE) {
 			if (is_own(page) || ((flags & FIXED_NOREPLACE) != 0 && taken[page / qos::runtime::PAGE_SIZE])) {
 				return (flags & FIXED_NOREPLACE) != 0 ? -EEXIST : -ENOMEM;
 			}
@@ -175,9 +248,35 @@ std::intptr_t map_pages(const std::uintptr_t address, const std::uintptr_t lengt
 
 namespace linux_layer::memory {
 
+bool is_page_area(const std::uintptr_t start, const std::uint64_t bytes)
+{
+	const auto is_in = [start, bytes](const std::uintptr_t first, const std::uintptr_t end) {
+		return start >= first && start <= end && bytes <= end - start;
+	};
+#if defined(__x86_64__)
+	return is_in(0, PAGES_END) || is_in(HIGH_START, HIGH_END);
+#else
+	return is_in(0, PAGES_END);
+#endif
+}
+
 bool take_pages(const std::uintptr_t start, const std::uint32_t count)
 {
-	if (start + std::uintptr_t{count} * qos::runtime::PAGE_SIZE > PAGES_END || !qos::runtime::map_pages(start, count)) {
+	const auto bytes = std::uintptr_t{count} * qos::runtime::PAGE_SIZE;
+	if (!is_page_area(start, bytes)) {
+		return false;
+	}
+#if defined(__x86_64__)
+	if (detail::is_high(start)) {
+		if (detail::overlaps(detail::high_taken, start, start + bytes) || detail::overlaps(detail::high_placed, start, start + bytes)
+			|| !qos::runtime::map_pages(start, count)) {
+			return false;
+		}
+		detail::add(detail::high_taken, start, start + bytes);
+		return true;
+	}
+#endif
+	if (!qos::runtime::map_pages(start, count)) {
 		return false;
 	}
 	for (std::uint32_t i = 0; i < count; ++i) {
@@ -188,6 +287,11 @@ bool take_pages(const std::uintptr_t start, const std::uint32_t count)
 
 std::uintptr_t free_pages(const std::uint32_t count)
 {
+#if defined(__x86_64__)
+	if (const auto high = detail::free_high(std::uintptr_t{count} * qos::runtime::PAGE_SIZE); high != 0) {
+		return high;
+	}
+#endif
 	std::uint32_t run = 0;
 	for (auto page = detail::LOWEST / qos::runtime::PAGE_SIZE; page < PAGES_END / qos::runtime::PAGE_SIZE; ++page) {
 		const bool is_free = !detail::taken[page] && !detail::placed[page] && !detail::is_own(page * qos::runtime::PAGE_SIZE);
@@ -204,12 +308,24 @@ void place_shared_memory()
 	qos::posix::shared_memory::set_placement(
 		[](const std::uint32_t count) {
 			const auto start = free_pages(count);
+#if defined(__x86_64__)
+			if (detail::is_high(start)) {
+				detail::add(detail::high_placed, start, start + std::uintptr_t{count} * qos::runtime::PAGE_SIZE);
+				return start;
+			}
+#endif
 			for (std::uint32_t i = 0; start != 0 && i < count; ++i) {
 				detail::placed.set(start / qos::runtime::PAGE_SIZE + i);
 			}
 			return start;
 		},
 		[](const std::uintptr_t start, const std::uint32_t count) {
+#if defined(__x86_64__)
+			if (detail::is_high(start)) {
+				detail::remove(detail::high_placed, start, start + std::uintptr_t{count} * qos::runtime::PAGE_SIZE);
+				return;
+			}
+#endif
 			for (std::uint32_t i = 0; i < count; ++i) {
 				detail::placed.reset(start / qos::runtime::PAGE_SIZE + i);
 			}
@@ -218,6 +334,21 @@ void place_shared_memory()
 
 void give_back_pages(const std::uintptr_t start, const std::uint32_t count)
 {
+#if defined(__x86_64__)
+	if (detail::is_high(start)) {
+		const auto end = start + std::uintptr_t{count} * qos::runtime::PAGE_SIZE;
+		const auto taken = detail::high_taken;	// a copy: removed from while walked
+		for (const auto &range : taken) {
+			const auto first = std::max(start, range.start);
+			const auto last = std::min(end, range.end);
+			if (first < last
+				&& qos::runtime::unmap_pages(first, static_cast<std::uint32_t>((last - first) / qos::runtime::PAGE_SIZE))) {
+				detail::remove(detail::high_taken, first, last);
+			}
+		}
+		return;
+	}
+#endif
 	detail::for_taken(start, start + std::uintptr_t{count} * qos::runtime::PAGE_SIZE,
 		[](const std::uintptr_t first, const std::uint32_t pages) {
 			if (qos::runtime::unmap_pages(first, pages)) {
@@ -226,6 +357,17 @@ void give_back_pages(const std::uintptr_t start, const std::uint32_t count)
 				}
 			}
 		});
+}
+
+void give_back_all()
+{
+	give_back_pages(0, PAGES_END / qos::runtime::PAGE_SIZE);
+#if defined(__x86_64__)
+	const auto taken = detail::high_taken;
+	for (const auto &range : taken) {
+		give_back_pages(range.start, static_cast<std::uint32_t>((range.end - range.start) / qos::runtime::PAGE_SIZE));
+	}
+#endif
 }
 
 std::intptr_t map(const std::uintptr_t address, const std::uintptr_t length, const std::uint32_t protection,
@@ -278,7 +420,7 @@ std::int32_t unmap(const std::uintptr_t address, const std::uintptr_t length)
 	if (framebuffer::is_kept(address)) {
 		return 0;
 	}
-	if (address < PAGES_END) {
+	if (address < PAGES_END || detail::is_high(address)) {
 		if (munmap(reinterpret_cast<void *>(address), length) == 0) {	// libposix's shared memory, if it is
 			return 0;
 		}
@@ -300,12 +442,12 @@ void unmap_all()
 {
 	framebuffer::forget_all();
 	for (const auto &range : detail::maps) {
-		if (range.start >= PAGES_END) {
+		if (range.start >= PAGES_END && !detail::is_high(range.start)) {
 			munmap(reinterpret_cast<void *>(range.start), range.end - range.start);
 		}
 	}
 	detail::maps.clear();
-	give_back_pages(0, PAGES_END / qos::runtime::PAGE_SIZE);
+	give_back_all();
 }
 
 std::int32_t protect(const std::uintptr_t address, const std::uint32_t length, const std::uint32_t protection)
@@ -313,7 +455,7 @@ std::int32_t protect(const std::uintptr_t address, const std::uint32_t length, c
 	if ((protection & PROT_WRITE) != 0 && (protection & PROT_EXEC) != 0) {
 		return -EACCES;
 	}
-	if (address >= PAGES_END) {
+	if (address >= PAGES_END && !detail::is_high(address)) {
 		// the heap's (libposix's mmap): always readable and writable, which
 		// QKernel doesn't change; glibc asks for its threads' stacks (their
 		// guard pages: not kept)

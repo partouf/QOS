@@ -56,11 +56,18 @@ void unmap_and_free(const std::uintptr_t start, const std::uintptr_t end)
 }
 
 // Whether count pages from address, a page's, lie where a program may map
-// its own (map_pages)
+// its own (map_pages): below the heap, or (64-bit) above 4GB
 bool is_room_for_pages(const std::uintptr_t address, const std::uint32_t count)
 {
-	return address % paging::PAGE_SIZE == 0 && address >= paging::USER_START && address < HEAP_START
-		&& count != 0 && count <= (HEAP_START - address) / paging::PAGE_SIZE;
+	const auto is_in = [address, count](const std::uintptr_t start, const std::uintptr_t end) {
+		return address >= start && address < end && count <= (end - address) / paging::PAGE_SIZE;
+	};
+#if defined(__x86_64__)
+	const bool is_placed = is_in(paging::USER_START, HEAP_START) || is_in(paging::HIGH_USER_START, paging::HIGH_USER_END);
+#else
+	const bool is_placed = is_in(paging::USER_START, HEAP_START);
+#endif
+	return address % paging::PAGE_SIZE == 0 && count != 0 && is_placed;
 }
 
 // Bytes the name, arguments, libraries and their description take on the stack
@@ -403,7 +410,7 @@ QOS_CALL NotCopied copy(const Program &original, const std::uintptr_t entry, con
 
 QOS_CALL bool map_user_pages(const std::uintptr_t start, const std::uint64_t end, const std::uint32_t flags)
 {
-	for (std::uintptr_t page = start & ~(paging::PAGE_SIZE - 1); page < end; page += paging::PAGE_SIZE) {
+	for (std::uintptr_t page = start & ~std::uintptr_t{paging::PAGE_SIZE - 1}; page < end; page += paging::PAGE_SIZE) {
 		if (paging::is_mapped(page)) {
 			continue;
 		}
@@ -421,7 +428,7 @@ QOS_CALL bool map_user_pages(const std::uintptr_t start, const std::uint64_t end
 
 QOS_CALL void make_user_read_only(const std::uintptr_t start, const std::uint64_t end)
 {
-	for (std::uintptr_t page = start & ~(paging::PAGE_SIZE - 1); page < end; page += paging::PAGE_SIZE) {
+	for (std::uintptr_t page = start & ~std::uintptr_t{paging::PAGE_SIZE - 1}; page < end; page += paging::PAGE_SIZE) {
 		paging::make_read_only(page);
 	}
 }

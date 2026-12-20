@@ -110,6 +110,55 @@ With its default switches Chrome has about 200 threads alive at once (a
 few tens per process). Not measured: how its threads run as tasks
 sharing one core.
 
+## Memory: where a program's pages may go (2026-12-20)
+
+Tried on QOS (64-bit, QEMU, 4GB): Chrome and its libraries on a 1GB data
+partition (`/data/linux/chrome`, `/data/linux/lib/...`), started through
+`bin/linux`: refused at once, "no room for it at its addresses" (exit
+126). Its segments span 0x11b88464 bytes (284MB, position-independent).
+
+What QOS gives a program's address space (`qos/kernel/program.h`,
+`qos/abi/syscall.h`; the user range `0x400000`..`0xE0000000` in both
+images):
+
+- **Pages a program maps** (`MAP_PAGES`, `PROTECT_PAGES`, `UNMAP_PAGES`):
+  only in `0x400000`..`0x10000000` (`HEAP_START`; `is_room_for_pages`,
+  `program.cpp`), 252MB. The only pages that can become executable besides
+  the program's and libraries'. The range comes from the first use (commit
+  `99d49dd`): a static 32-bit Linux program loaded at its own addresses
+  (`0x08048000`); no other reason is recorded. `bin/linux` puts the Linux
+  program, its loader, its libraries and `mmap` of files or code there,
+  tracked by bitmaps the size of that range (`PAGES_END`, `memory.cpp`).
+- **The heap** (`GROW_HEAP`): `0x10000000`..`0xC0000000`, grown at its end
+  only. `bin/linux`'s anonymous `mmap` is libposix's: `aligned_alloc` from
+  the heap, zeroed at once, so every byte asked for is memory taken.
+- **Nothing without memory behind it:** no reserved addresses, no pages
+  without rights (`PROT_NONE` is read-only, mapped), no pages mapped on
+  first touch.
+- **Above 4GB:** decided for 64-bit programs (`LongMode.md`, 2026-12-19:
+  "the space around it, below `0xE0000000` and above 4GB"), not built (the
+  calls behind `carry_out` still take 32-bit addresses).
+
+What Chrome asks of an address space (the build machine's trace): its
+image (284MB), then about 3TB reserved without access (`mmap`, `PROT_NONE`,
+anonymous): two of 1,413,119MB (`MAP_NORESERVE`), six of 32GB, four of
+16GB, five of 4GB, and smaller ones; by their sizes (not checked in
+Chromium's source) V8's sandbox and pointer-compression cages and
+PartitionAlloc's pools. Not tried: what Chrome does when one of them fails.
+
+So for Chrome the place of its pages matters little; what it needs is
+address space beyond 4GB and reservations that take no memory until used.
+
+Since 2026-12-20 a 64-bit program has the space above 4GB (`LongMode.md`)
+and `bin/linux` puts the Linux program there: Chrome loads (at
+`0x100000000`) and runs, then crashes on purpose (`IMMEDIATE_CRASH`,
+`int3` at offset `0xB850E00`) with nothing printed. On the build machine
+Chrome with its address space limited (`ulimit -v`) does the same below
+somewhere between 64GB and 96GB, and starts (headless) from 96GB on: it
+needs that much reserved, the terabyte reservations it does without. On
+QOS every anonymous `mmap` is memory taken at once (libposix's heap), so
+the reservations, not the addresses, stop it now.
+
 ## What it would take, in layers
 
 Each is an option with its cost; which and in what order is open.

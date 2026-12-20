@@ -216,7 +216,9 @@ place), `AT_PHDR` and `AT_ENTRY` (the program's). The loader does the rest
 itself: it opens the shared libraries and maps them with `mmap`.
 
 So `mmap` (`memory.cpp`) takes the pages below the heap (QKernel's
-`MAP_PAGES`, up to `0x10000000`, `bin/linux`'s own image there left alone)
+`MAP_PAGES`, up to `0x10000000`, `bin/linux`'s own image there left alone),
+in 64-bit above 4GB first (to `0x800000000000`, `LongMode.md`; there the
+program and its loader go too)
 for what needs them: a file's contents (read into the pages: a private copy;
 `MAP_SHARED` only read-only, as nothing goes back to the file), a chosen
 address (`MAP_FIXED`: what was there of the program's is given back first;

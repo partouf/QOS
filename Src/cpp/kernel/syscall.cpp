@@ -45,7 +45,7 @@ std::uint32_t exit(const std::uint32_t code)
 	qos::usermode::exit(code);		// back into usermode::run(), doesn't return
 }
 
-std::uint32_t lookup(const std::uint32_t pointer, const std::uint32_t length)
+std::uint32_t lookup(const std::uintptr_t pointer, const std::uint32_t length)
 {
 	// Copied first, so the program can't change it while it is compared
 	char name[qos::symbols::MAX_MANGLED_NAME];
@@ -62,7 +62,7 @@ std::uint32_t lookup(const std::uint32_t pointer, const std::uint32_t length)
 // A topic name from the program, copied into name (so the program can't
 // change it while it is used); its length, or ERROR if it isn't readable
 // or too long
-std::uint32_t copy_topic_name(const std::uint32_t pointer, const std::uint32_t length,
+std::uint32_t copy_topic_name(const std::uintptr_t pointer, const std::uint32_t length,
 	char (&name)[qos::events::MAX_TOPIC_NAME])
 {
 	if (length > sizeof(name) || !qos::paging::user_readable(pointer, length)) {
@@ -73,7 +73,7 @@ std::uint32_t copy_topic_name(const std::uint32_t pointer, const std::uint32_t l
 }
 
 // flags: only MERGE (MODULES_ONLY means nothing for a program's topic)
-std::uint32_t event_create_topic(const std::uint32_t pointer, const std::uint32_t length, const std::uint32_t flags)
+std::uint32_t event_create_topic(const std::uintptr_t pointer, const std::uint32_t length, const std::uint32_t flags)
 {
 	char name[qos::events::MAX_TOPIC_NAME];
 	const auto *program = qos::program::current();
@@ -84,7 +84,7 @@ std::uint32_t event_create_topic(const std::uint32_t pointer, const std::uint32_
 	return qos::events::create_topic(std::string_view{name, length}, program->number, flags);
 }
 
-std::uint32_t event_find_topic(const std::uint32_t pointer, const std::uint32_t length)
+std::uint32_t event_find_topic(const std::uintptr_t pointer, const std::uint32_t length)
 {
 	char name[qos::events::MAX_TOPIC_NAME];
 	if (qos::program::current() == nullptr || copy_topic_name(pointer, length, name) == qos::syscall::ERROR) {
@@ -112,7 +112,7 @@ std::uint32_t event_unsubscribe(const std::uint32_t subscription)
 		: qos::syscall::ERROR;
 }
 
-std::uint32_t event_publish(const std::uint32_t pointer)
+std::uint32_t event_publish(const std::uintptr_t pointer)
 {
 	const auto *program = qos::program::current();
 	qos::events::Event event;
@@ -124,7 +124,7 @@ std::uint32_t event_publish(const std::uint32_t pointer)
 }
 
 // prlimit: the request is read from the caller, old_limit written back
-std::uint32_t limits_call(const std::uint32_t pointer)
+std::uint32_t limits_call(const std::uintptr_t pointer)
 {
 	qos::limits::Request request;
 	if (!qos::paging::user_writable(pointer, sizeof(request))) {
@@ -140,7 +140,7 @@ std::uint32_t limits_call(const std::uint32_t pointer)
 }
 
 // gettimeofday, clock_gettime: one of the clocks into the caller's int64
-std::uint32_t clock_call(const std::uint32_t which, const std::uint32_t pointer)
+std::uint32_t clock_call(const std::uint32_t which, const std::uintptr_t pointer)
 {
 	if ((which != qos::syscall::UTC_CLOCK && which != qos::syscall::MONOTONIC_CLOCK)
 		|| !qos::paging::user_writable(pointer, sizeof(std::int64_t))) {
@@ -153,7 +153,7 @@ std::uint32_t clock_call(const std::uint32_t which, const std::uint32_t pointer)
 
 // clock_settime, settimeofday: the UTC clock (and the RTC) to the
 // caller's int64, for the system's groups and the daemons only
-std::uint32_t set_clock_call(const std::uint32_t pointer)
+std::uint32_t set_clock_call(const std::uintptr_t pointer)
 {
 	const auto *caller = qos::program::current();
 	if (caller != nullptr && caller->group > ::programs::GROUP_DAEMONS) {
@@ -177,7 +177,7 @@ std::uint32_t program_call()
 	return program != nullptr ? program->number : qos::syscall::ERROR;
 }
 
-std::uint32_t event_receive(const std::uint32_t pointer)
+std::uint32_t event_receive(const std::uintptr_t pointer)
 {
 	const auto *program = qos::program::current();
 	qos::events::Event event;
@@ -306,7 +306,7 @@ bool may_lead_to_terminal(const qos::program::Program &caller, const std::uint32
 }
 
 // RUN: start a program as the caller asks, with its limits and streams
-std::uint32_t run_call(const std::uint32_t request_pointer, const std::uint32_t number_pointer)
+std::uint32_t run_call(const std::uintptr_t request_pointer, const std::uintptr_t number_pointer)
 {
 	using qos::run::Result;
 	const auto *caller = qos::program::current();
@@ -358,8 +358,8 @@ std::uint32_t run_call(const std::uint32_t request_pointer, const std::uint32_t 
 // COPY_PROGRAM's arguments, and the caller's GS and its base, which only
 // its own core has
 struct CopyRequest {
-	std::uint32_t entry;
-	std::uint32_t stack;
+	std::uintptr_t entry;
+	std::uintptr_t stack;
 	std::uint32_t sharing;
 	qos::usermode::ThreadData thread_data;
 };
@@ -380,14 +380,14 @@ QOS_CALL std::uint32_t copy_on_boot_processor(void *argument)
 }
 
 // On the caller's core (stays_on_caller): the copy starts with its GS and base
-std::uint32_t copy_call(const std::uint32_t entry, const std::uint32_t stack, const std::uint32_t sharing)
+std::uint32_t copy_call(const std::uintptr_t entry, const std::uintptr_t stack, const std::uint32_t sharing)
 {
 	CopyRequest request{entry, stack, sharing, qos::usermode::thread_data()};
 	return qos::forwarded_calls::call(copy_on_boot_processor, &request);
 }
 
 // MAP_PAGES: private pages, or a shared block's (a token)
-std::uint32_t map_pages_call(const std::uint32_t address, const std::uint32_t count, const std::uint32_t token)
+std::uint32_t map_pages_call(const std::uintptr_t address, const std::uint32_t count, const std::uint32_t token)
 {
 	if (token == 0) {
 		return qos::program::map_pages(address, count) ? 0 : qos::syscall::ERROR;
@@ -415,7 +415,7 @@ std::uint32_t token_call(const std::uint32_t token, const std::uint32_t right)
 }
 
 // STATUS: a program's state, and its exit code once it ended
-std::uint32_t status_call(const std::uint32_t number, const std::uint32_t exit_code_pointer)
+std::uint32_t status_call(const std::uint32_t number, const std::uintptr_t exit_code_pointer)
 {
 	if (!qos::paging::user_writable(exit_code_pointer, sizeof(std::uint32_t))) {
 		return qos::syscall::ERROR;
@@ -428,7 +428,7 @@ std::uint32_t status_call(const std::uint32_t number, const std::uint32_t exit_c
 	return static_cast<std::uint32_t>(status);
 }
 
-std::uint32_t debug_print(const std::uint32_t pointer, const std::uint32_t length)
+std::uint32_t debug_print(const std::uintptr_t pointer, const std::uint32_t length)
 {
 	if (!qos::paging::user_readable(pointer, length)) {
 		return qos::syscall::ERROR;
@@ -438,7 +438,7 @@ std::uint32_t debug_print(const std::uint32_t pointer, const std::uint32_t lengt
 	return length;
 }
 
-std::uint32_t linux_entry_call(const std::uint32_t address)
+std::uint32_t linux_entry_call(const std::uintptr_t address)
 {
 	auto *program = qos::program::caller();
 	if (program == nullptr) {

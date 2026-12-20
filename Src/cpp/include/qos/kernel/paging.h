@@ -43,6 +43,12 @@
 // since the low 4GB's directories are the first four, the same flat array
 // of DIRECTORY_ENTRIES as with PAE is at PAGE_DIRECTORY. Physical memory is
 // never mapped as a whole.
+//   The flat array goes on past the low 4GB: directory_index(address) is
+// address / 2MB for the whole lower half, its entries at PAGE_DIRECTORY and
+// its tables at PAGE_TABLES as below 4GB, but a directory above 4GB exists
+// only once the PML4 and PDPT entries over it do. Programs get that space
+// too (HIGH_USER_START..HIGH_USER_END, Docs/LongMode.md): map() makes those
+// entries for a user page there, and every lookup checks them first.
 //
 // Several processors (no lock needed): map/unmap/frame_at work on the
 // active space of the processor that calls them. A program's space is
@@ -133,6 +139,16 @@ constexpr std::uintptr_t DEVICE_AREA_START = RAM_DISK_END;
 constexpr std::uintptr_t DEVICE_AREA_END = KERNEL_AREA_END;
 constexpr std::uintptr_t USER_START = KERNEL_LOW_END;
 constexpr std::uintptr_t USER_END = KERNEL_AREA_START;
+#if defined(__x86_64__)
+// In long mode programs have the space above 4GB as well, to the end of the
+// lower half of the canonical addresses (PML4 entries 0..255; entry 0's
+// PDPT from its fifth entry on): a second user range
+constexpr std::uintptr_t HIGH_USER_START = 0x100000000;
+constexpr std::uintptr_t HIGH_USER_END = 0x0000800000000000;
+#endif
+
+// Whether [address, address + length) lies in one user range
+QOS_CALL bool is_user_range(std::uintptr_t address, std::uint64_t length);
 
 // Where the recursive mapping makes the tables visible
 #if defined(__x86_64__)
@@ -183,8 +199,10 @@ QOS_CALL std::uint32_t efer_bits();
 QOS_CALL bool no_execute();
 
 // Map the page containing virtual address page to frame, with flags (PRESENT
-// is added). Creates the page table with a frame from qos::frames when needed. False if no frame is
-// left or page is in the recursive mapping (from PAGE_TABLES on).
+// is added). Creates the page table with a frame from qos::frames when needed (above
+// 4GB, in long mode, also the PDPT and directory over it, for a USER page
+// only). False if no frame is left, page is in the recursive mapping (from
+// PAGE_TABLES on), or above 4GB outside HIGH_USER_START..HIGH_USER_END.
 QOS_CALL bool map(std::uintptr_t page, frames::Frame frame, std::uint32_t flags);
 
 // Take write access from the page containing virtual address page, if it

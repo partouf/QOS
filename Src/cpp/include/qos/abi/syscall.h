@@ -50,7 +50,8 @@
 //   MAP_PAGES    EBX = address (of a page), ECX = pages, EDX = 0 -> EAX =
 //                0: that many new zeroed pages from there, writable, not
 //                executable; ERROR if one is taken already, they don't all
-//                lie between 0x400000 and 0x10000000 (below the heap) or
+//                lie between 0x400000 and 0x10000000 (below the heap), or
+//                in a 64-bit program between 4GB and 0x800000000000, or
 //                memory runs out (then none is mapped). The program's until
 //                it exits.
 //                EDX = a token (TOKEN): memory shared between programs

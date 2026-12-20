@@ -632,7 +632,12 @@ QOS_CALL bool describe(const std::uint32_t index, ::programs::Info &info)
 	info.cycles = program::cycles_of(entry.program);
 	info.heap_bytes = entry.program.heap_end - entry.program.heap_start;
 	if (state == run_detail::ProgramState::RUNNING) {	// an ended one's space may be freed any moment
-		const auto all = paging::count_user_pages(entry.program.space, 0, paging::KERNEL_AREA_START);
+		auto all = paging::count_user_pages(entry.program.space, 0, paging::KERNEL_AREA_START);
+#if defined(__x86_64__)
+		const auto high = paging::count_user_pages(entry.program.space, paging::HIGH_USER_START, paging::HIGH_USER_END);
+		all.own += high.own;
+		all.shared += high.shared;
+#endif
 		const auto stack = paging::count_user_pages(entry.program.space, program::LIBRARY_END, program::STACK_TOP);
 		info.memory_bytes = all.own * paging::PAGE_SIZE;
 		info.shared_bytes = all.shared * paging::PAGE_SIZE;

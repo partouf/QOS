@@ -43,7 +43,9 @@ constexpr Entry ENTRY_NO_EXECUTE = PAE ? static_cast<Entry>(1ull << 63) : 0;
 
 bool is_no_execute_on;	// EFER.NXE set: init()
 
-std::uint32_t directory_index(const std::uintptr_t address) { return address / TABLE_COVERS; }
+// Valid for an address in the low 4GB or (long mode) the lower half: below
+// HIGH_USER_END, so it fits 32 bits (2^26 directories of 2MB)
+std::uint32_t directory_index(const std::uintptr_t address) { return static_cast<std::uint32_t>(address / TABLE_COVERS); }
 std::uint32_t table_index(const std::uintptr_t address) { return (address / PAGE_SIZE) % ENTRIES; }
 
 using frames::Frame;
@@ -91,7 +93,61 @@ void store(Entry &slot, const Entry value)
 Entry *directory() { return reinterpret_cast<Entry *>(PAGE_DIRECTORY); }
 Entry *table(const std::uint32_t index)
 {
-	return reinterpret_cast<Entry *>(PAGE_TABLES + index * PAGE_SIZE);
+	return reinterpret_cast<Entry *>(PAGE_TABLES + std::uintptr_t{index} * PAGE_SIZE);
+}
+
+// The address the page table at directory index d covers from
+std::uintptr_t covered_from(const std::uint32_t d) { return std::uintptr_t{d} * TABLE_COVERS; }
+
+#if defined(__x86_64__)
+// Above the directories, in long mode: the PML4's entries (one per 512GB)
+// and every PDPT's entries one after another (one per 1GB), through the
+// recursive slot; a PDPT's entries are there only while the PML4's entry
+// over it is present
+constexpr std::uint32_t DIRECTORIES_PER_MAP_ENTRY = ENTRIES * ENTRIES;	// directory indices per PML4 entry
+constexpr std::uint32_t HIGH_FIRST = HIGH_USER_START / TABLE_COVERS;	// the first directory index above 4GB
+constexpr std::uint32_t HIGH_END = HIGH_USER_END / TABLE_COVERS;
+static_assert(HIGH_FIRST == DIRECTORY_ENTRIES && HIGH_END % DIRECTORIES_PER_MAP_ENTRY == 0);
+Entry *map_entries() { return reinterpret_cast<Entry *>(PAGE_MAP); }
+Entry *pointer_entries() { return reinterpret_cast<Entry *>(PAGE_DIRECTORY_POINTERS); }
+#endif
+
+// Whether page lies where a directory index is meaningful: below
+// HIGH_USER_END in long mode (no wrap-around of directory_index), anywhere
+// in 32-bit code
+bool is_indexable(const std::uintptr_t page)
+{
+#if defined(__x86_64__)
+	return page < HIGH_USER_END;
+#else
+	static_cast<void>(page);
+	return true;
+#endif
+}
+
+// Whether directory entry d can be read in the active space: the low 4GB's
+// always (but the recursive part in 32-bit code), above it once the PML4
+// and PDPT entries over it are present
+bool has_directory(const std::uint32_t d)
+{
+#if defined(__x86_64__)
+	if (d >= DIRECTORY_ENTRIES) {
+		return d < HIGH_END && (map_entries()[d / DIRECTORIES_PER_MAP_ENTRY] & PRESENT) != 0
+			&& (pointer_entries()[d / ENTRIES] & PRESENT) != 0;
+	}
+#endif
+	return d < RECURSIVE_FIRST;
+}
+
+// Whether page's page table exists in the active space; its directory
+// index into d
+bool has_table(const std::uintptr_t page, std::uint32_t &d)
+{
+	if (!is_indexable(page)) {
+		return false;
+	}
+	d = directory_index(page);
+	return has_directory(d) && (directory()[d] & PRESENT) != 0;
 }
 
 // Forget the cached translation (TLB entry) of one page (invlpg: 486+)
@@ -112,13 +168,13 @@ bool is_kernel_entry(const std::uint32_t index)
 // in every page's directory and table entry
 bool user_pages_have(const std::uintptr_t address, const std::uint32_t length, const std::uint32_t flags)
 {
-	const std::uint64_t end = std::uint64_t{address} + length;
-	if (address < USER_START || end > USER_END) {
+	if (!is_user_range(address, length)) {
 		return false;
 	}
+	const std::uint64_t end = std::uint64_t{address} + length;
 	for (std::uint64_t page = address & ADDRESS_MASK; page < end; page += PAGE_SIZE) {
 		const auto d = directory_index(static_cast<std::uintptr_t>(page));
-		if ((directory()[d] & flags) != flags
+		if (!has_directory(d) || (directory()[d] & flags) != flags
 			|| (table(d)[table_index(static_cast<std::uintptr_t>(page))] & flags) != flags) {
 			return false;
 		}
@@ -126,15 +182,88 @@ bool user_pages_have(const std::uintptr_t address, const std::uint32_t length, c
 	return true;
 }
 
+#if defined(__x86_64__)
+// A new zeroed table at the level above, for slot, which is seen afterwards
+// at its recursive address entries; false if no frame is left
+bool make_level(Entry &slot, Entry *const entries)
+{
+	const auto frame = frames::allocate_low();
+	if (frame == frames::Frame::NONE) {
+		return false;
+	}
+	store(slot, make_entry(frame, WRITABLE | USER));	// the levels below decide
+	invalidate(reinterpret_cast<std::uintptr_t>(entries));	// its recursive address is new
+	for (std::uint32_t i = 0; i < ENTRIES; ++i) {
+		entries[i] = 0;
+	}
+	return true;
+}
+
+// Directory d above 4GB, with the PML4 and PDPT entries over it made as
+// needed; false if no frame is left
+bool make_directory(const std::uint32_t d)
+{
+	const auto map_index = d / DIRECTORIES_PER_MAP_ENTRY;
+	if ((map_entries()[map_index] & PRESENT) == 0
+		&& !make_level(map_entries()[map_index], &pointer_entries()[map_index * ENTRIES])) {
+		return false;
+	}
+	const auto pointer_index = d / ENTRIES;
+	return (pointer_entries()[pointer_index] & PRESENT) != 0
+		|| make_level(pointer_entries()[pointer_index], &directory()[pointer_index * ENTRIES]);
+}
+#endif
+
+// The next directory index from d on, below end, whose page table exists in
+// the active space; end if none. A missing PML4 or PDPT entry (long mode,
+// above 4GB) is skipped as a whole: 512GB or 1GB at a time.
+std::uint32_t next_table(std::uint32_t d, const std::uint32_t end)
+{
+	while (d < end) {
+#if defined(__x86_64__)
+		if (d >= DIRECTORY_ENTRIES) {
+			if ((map_entries()[d / DIRECTORIES_PER_MAP_ENTRY] & PRESENT) == 0) {
+				d = (d / DIRECTORIES_PER_MAP_ENTRY + 1) * DIRECTORIES_PER_MAP_ENTRY;
+				continue;
+			}
+			if ((pointer_entries()[d / ENTRIES] & PRESENT) == 0) {
+				d = (d / ENTRIES + 1) * ENTRIES;
+				continue;
+			}
+		}
+#endif
+		if (has_directory(d) && (directory()[d] & PRESENT) != 0) {
+			return d;
+		}
+		++d;
+	}
+	return end;
+}
+
+// The user ranges as directory indices: the low one, and above 4GB (long mode)
+struct DirectoryRange {
+	std::uint32_t first;
+	std::uint32_t end;
+};
+#if defined(__x86_64__)
+constexpr DirectoryRange USER_RANGES[] = {{USER_START / TABLE_COVERS, USER_END / TABLE_COVERS}, {HIGH_FIRST, HIGH_END}};
+#else
+constexpr DirectoryRange USER_RANGES[] = {{USER_START / TABLE_COVERS, USER_END / TABLE_COVERS}};
+#endif
+
+// visit(d) for each user page table of the active space
+template <typename Visit>
+void for_each_user_table(const Visit visit)
+{
+	for (const auto &range : USER_RANGES) {
+		for (auto d = next_table(range.first, range.end); d < range.end; d = next_table(d + 1, range.end)) {
+			visit(d);
+		}
+	}
+}
+
 // A frame of a table in QKernel (linear = physical)
 Frame frame_of(const void *const table) { return frames::frame_at(reinterpret_cast<std::uintptr_t>(table)); }
-
-// Whether the directory index is one of the low 4GB's, which the flat
-// directory array covers (always in 32-bit code)
-bool is_covered(const std::uint32_t index)
-{
-	return !LONG_MODE || index < DIRECTORY_ENTRIES;
-}
 
 // A zeroed low frame, mapped at SCRATCH_PAGE as Entry[ENTRIES]; NONE if none is left
 Frame new_table_at_scratch()
@@ -200,8 +329,16 @@ namespace qos::paging {
 
 QOS_CALL bool map(const std::uintptr_t page, const Frame frame, const std::uint32_t flags)
 {
+	if (!is_indexable(page)) {
+		return false;
+	}
 	const auto d = directory_index(page);
-	if (d >= RECURSIVE_FIRST) {
+#if defined(__x86_64__)
+	if (d >= DIRECTORY_ENTRIES && ((flags & USER) == 0 || !make_directory(d))) {
+		return false;	// above 4GB only programs' pages
+	}
+#endif
+	if (!has_directory(d)) {
 		return false;
 	}
 
@@ -225,8 +362,8 @@ QOS_CALL bool map(const std::uintptr_t page, const Frame frame, const std::uint3
 
 QOS_CALL void make_read_only(const std::uintptr_t page)
 {
-	const auto d = directory_index(page);
-	if (d >= RECURSIVE_FIRST || (directory()[d] & PRESENT) == 0) {
+	std::uint32_t d = 0;
+	if (!has_table(page, d)) {
 		return;
 	}
 	auto &entry = table(d)[table_index(page)];
@@ -238,15 +375,14 @@ QOS_CALL void make_read_only(const std::uintptr_t page)
 
 QOS_CALL bool has_flags(const std::uintptr_t page, const std::uint32_t flags)
 {
-	const auto d = directory_index(page);
-	return d < RECURSIVE_FIRST && (directory()[d] & PRESENT) != 0
-		&& (table(d)[table_index(page)] & (flags | PRESENT)) == (flags | PRESENT);
+	std::uint32_t d = 0;
+	return has_table(page, d) && (table(d)[table_index(page)] & (flags | PRESENT)) == (flags | PRESENT);
 }
 
 QOS_CALL void unmap(const std::uintptr_t page)
 {
-	const auto d = directory_index(page);
-	if (d >= RECURSIVE_FIRST || (directory()[d] & PRESENT) == 0) {
+	std::uint32_t d = 0;
+	if (!has_table(page, d)) {
 		return;
 	}
 	store(table(d)[table_index(page)], 0);
@@ -255,13 +391,25 @@ QOS_CALL void unmap(const std::uintptr_t page)
 
 QOS_CALL bool is_mapped(const std::uintptr_t address)
 {
-	const auto d = directory_index(address);
-	return is_covered(d) && (directory()[d] & PRESENT) != 0 && (table(d)[table_index(address)] & PRESENT) != 0;
+	std::uint32_t d = 0;
+	return has_table(address, d) && (table(d)[table_index(address)] & PRESENT) != 0;
 }
 
 QOS_CALL Frame frame_at(const std::uintptr_t address)
 {
 	return is_mapped(address) ? frame_of(table(directory_index(address))[table_index(address)]) : Frame::NONE;
+}
+
+QOS_CALL bool is_user_range(const std::uintptr_t address, const std::uint64_t length)
+{
+	const auto is_in = [address, length](const std::uintptr_t start, const std::uintptr_t end) {
+		return address >= start && address <= end && length <= end - address;
+	};
+#if defined(__x86_64__)
+	return is_in(USER_START, USER_END) || is_in(HIGH_USER_START, HIGH_USER_END);
+#else
+	return is_in(USER_START, USER_END);
+#endif
 }
 
 QOS_CALL bool user_readable(const std::uintptr_t address, const std::uint32_t length)
@@ -360,22 +508,26 @@ QOS_CALL PageCounts count_user_pages(const Space space, const std::uintptr_t sta
 	if (space != previous) {
 		activate(space);
 	}
-	std::uint64_t page = start & ADDRESS_MASK;
-	while (page < end) {
-		const auto d = directory_index(static_cast<std::uintptr_t>(page));
-		if (d >= RECURSIVE_FIRST || is_kernel_entry(d) || (directory()[d] & PRESENT) == 0) {
-			page = (std::uint64_t{d} + 1) * TABLE_COVERS;	// the whole table's range: nothing of the user's
+	for (const auto &range : USER_RANGES) {
+		// the part of [start, end) in this range, by tables
+		if (start >= covered_from(range.end) || end <= covered_from(range.first)) {
 			continue;
 		}
-		const auto entry = table(d)[(page % TABLE_COVERS) / PAGE_SIZE];
-		if ((entry & PRESENT) != 0) {
-			if ((entry & SHARED) != 0) {
-				++counts.shared;
-			} else {
-				++counts.own;
+		const auto first = start / TABLE_COVERS > range.first ? directory_index(start) : range.first;
+		const auto last_end = end > covered_from(range.end) ? range.end : directory_index(end + TABLE_COVERS - 1);
+		for (auto d = next_table(first, last_end); d < last_end; d = next_table(d + 1, last_end)) {
+			if (is_kernel_entry(d)) {
+				continue;
+			}
+			for (std::uint32_t t = 0; t < ENTRIES; ++t) {
+				const auto page = covered_from(d) + std::uintptr_t{t} * PAGE_SIZE;
+				const auto entry = table(d)[t];
+				if (page < (start & ADDRESS_MASK) || page >= end || (entry & PRESENT) == 0) {
+					continue;
+				}
+				++((entry & SHARED) != 0 ? counts.shared : counts.own);
 			}
 		}
-		page += PAGE_SIZE;
 	}
 	if (space != previous) {
 		activate(previous);
@@ -386,17 +538,14 @@ QOS_CALL PageCounts count_user_pages(const Space space, const std::uintptr_t sta
 QOS_CALL UserPages count_user_pages()
 {
 	UserPages pages{0, 0};
-	for (std::uint32_t d = directory_index(USER_START); d < directory_index(USER_END); ++d) {
-		if ((directory()[d] & PRESENT) == 0) {
-			continue;
-		}
+	for_each_user_table([&pages](const std::uint32_t d) {
 		for (std::uint32_t t = 0; t < ENTRIES; ++t) {
 			const auto entry = table(d)[t];
 			if ((entry & PRESENT) != 0) {
 				++((entry & SHARED) != 0 ? pages.shared : pages.own);
 			}
 		}
-	}
+	});
 	return pages;
 }
 
@@ -429,16 +578,14 @@ QOS_CALL bool copy_user_pages(const Space copy)
 		count = 0;
 		return all;
 	};
-	for (std::uint32_t d = directory_index(USER_START); d < directory_index(USER_END); ++d) {
-		if ((directory()[d] & PRESENT) == 0) {
-			continue;
-		}
-		for (std::uint32_t t = 0; t < ENTRIES; ++t) {
+	bool is_copied = true;
+	for_each_user_table([&](const std::uint32_t d) {
+		for (std::uint32_t t = 0; t < ENTRIES && is_copied; ++t) {
 			const auto entry = table(d)[t];
 			if ((entry & PRESENT) == 0) {
 				continue;
 			}
-			const auto page = d * TABLE_COVERS + t * PAGE_SIZE;
+			const auto page = covered_from(d) + std::uintptr_t{t} * PAGE_SIZE;
 			const auto flags = (static_cast<std::uint32_t>(entry) & (WRITABLE | USER | SHARED | BY_PROGRAM))
 				| ((entry & ENTRY_NO_EXECUTE) != 0 ? NO_EXECUTE : 0);
 			auto frame = frame_of(entry);
@@ -446,18 +593,19 @@ QOS_CALL bool copy_user_pages(const Space copy)
 				frame = frames::allocate();
 				if (frame == Frame::NONE) {
 					map_copied();
-					return false;
+					is_copied = false;
+					return;
 				}
 				map(SCRATCH_PAGE, frame, WRITABLE | NO_EXECUTE);	// its table is there: can't fail
 				memcpy(reinterpret_cast<void *>(SCRATCH_PAGE), reinterpret_cast<const void *>(page), PAGE_SIZE);
 			}
 			copied[count++] = {page, frame, flags};
 			if (count == AT_ONCE && !map_copied()) {
-				return false;
+				is_copied = false;
 			}
 		}
-	}
-	return map_copied();
+	});
+	return is_copied && map_copied();
 }
 
 QOS_CALL void destroy_space(const Space space)
@@ -469,17 +617,30 @@ QOS_CALL void destroy_space(const Space space)
 
 	// walk it through its own recursive mapping
 	activate(space);
-	for (std::uint32_t d = 0; d < RECURSIVE_FIRST; ++d) {
-		if (is_kernel_entry(d) || (directory()[d] & PRESENT) == 0) {
-			continue;
-		}
+	for_each_user_table([](const std::uint32_t d) {
 		for (std::uint32_t t = 0; t < ENTRIES; ++t) {
 			if ((table(d)[t] & (PRESENT | SHARED)) == PRESENT) {
 				frames::free(frame_of(table(d)[t]));
 			}
 		}
 		frames::free(frame_of(directory()[d]));
+	});
+#if defined(__x86_64__)
+	// above 4GB: the directories, and the PDPTs of PML4 entries but the first
+	for (std::uint32_t m = 0; m < HIGH_END / DIRECTORIES_PER_MAP_ENTRY; ++m) {
+		if ((map_entries()[m] & PRESENT) == 0) {
+			continue;
+		}
+		for (std::uint32_t p = m == 0 ? DIRECTORIES : 0; p < ENTRIES; ++p) {
+			if ((pointer_entries()[m * ENTRIES + p] & PRESENT) != 0) {
+				frames::free(frame_of(pointer_entries()[m * ENTRIES + p]));
+			}
+		}
+		if (m != 0) {
+			frames::free(frame_of(map_entries()[m]));
+		}
 	}
+#endif
 	Frame directories[DIRECTORIES];
 #if defined(__x86_64__)
 	const auto *pdpt_entries = reinterpret_cast<const Entry *>(PAGE_DIRECTORY_POINTERS);

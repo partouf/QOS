@@ -55,7 +55,7 @@ bool read_at(std::FILE *file, const std::uintptr_t offset, void *into, const std
 	return std::fseek(file, static_cast<long>(offset), SEEK_SET) == 0 && std::fread(into, 1, size, file) == size;
 }
 
-constexpr std::uintptr_t page_of(const std::uintptr_t address) { return address & ~(qos::runtime::PAGE_SIZE - 1); }
+constexpr std::uintptr_t page_of(const std::uintptr_t address) { return address & ~std::uintptr_t{qos::runtime::PAGE_SIZE - 1}; }
 constexpr std::uintptr_t page_up(const std::uintptr_t address) { return page_of(address + qos::runtime::PAGE_SIZE - 1); }
 
 // Whether a note segment is QOS's (its sizes and type before the owner)
@@ -198,9 +198,11 @@ std::expected<Program, std::string_view> open(const char *path)
 			}
 			program.interpreter.resize(program.interpreter.find('\0'));	// it ends with one
 		}
+		// a position-independent one goes where there is room (place_object),
+		// one at fixed addresses must have them in a range of pages it may map
 		if (segment.type == detail::PT_LOAD && (segment.file_size > segment.memory_size
 			    || segment.address + segment.memory_size < segment.address
-			    || segment.address + segment.memory_size > memory::PAGES_END)) {
+			    || (!program.is_position_independent && !memory::is_page_area(segment.address, segment.memory_size)))) {
 			return std::unexpected{"no room for it at its addresses"sv};
 		}
 	}
@@ -210,7 +212,7 @@ std::expected<Program, std::string_view> open(const char *path)
 std::expected<Image, std::string_view> place(Program &program)
 {
 	using namespace std::literals;
-	memory::give_back_pages(0, memory::PAGES_END / qos::runtime::PAGE_SIZE);	// the program before's
+	memory::give_back_all();	// the program before's
 	std::expected<Program, std::string_view> interpreter = std::unexpected{""sv};
 	if (!program.interpreter.empty()) {
 		interpreter = open(files::place_of(program.interpreter.c_str()).c_str());
@@ -223,7 +225,7 @@ std::expected<Image, std::string_view> place(Program &program)
 	}
 	const auto placed = detail::place_object(program);
 	if (!placed) {
-		memory::give_back_pages(0, memory::PAGES_END / qos::runtime::PAGE_SIZE);
+		memory::give_back_all();
 		return std::unexpected{placed.error()};
 	}
 	Image image{.entry = placed->entry, .program_entry = placed->entry, .program_headers = placed->program_headers,
@@ -231,7 +233,7 @@ std::expected<Image, std::string_view> place(Program &program)
 	if (interpreter) {
 		const auto loader = detail::place_object(*interpreter);
 		if (!loader) {
-			memory::give_back_pages(0, memory::PAGES_END / qos::runtime::PAGE_SIZE);
+			memory::give_back_all();
 			return std::unexpected{loader.error()};
 		}
 		image.entry = loader->entry;

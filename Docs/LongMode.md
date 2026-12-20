@@ -347,7 +347,8 @@ hides long mode: the 64-bit image then says so and halts).
      the 64-bit `Frame` as `syscall.inc` pushes it); `carry_out` and the
      forwarding slot carry `std::uintptr_t`. The calls behind `carry_out` still
      take 32-bit addresses: enough while programs live below 4GB (the user range
-     ends at `0xE0000000`), to widen for programs above 4GB.
+     ends at `0xE0000000`), to widen for programs above 4GB. Widened
+     (2026-12-20): the system calls' pointers are `std::uintptr_t`.
    - Module calls: the kernel collects a 64-bit call's words from `RDI`..`R9` and
      the stack as System V placed them, by the export's signature
      (`symbols.cpp`, `collect_words`), and refuses a buffer size above 32 bits
@@ -422,8 +423,32 @@ hides long mode: the 64-bit image then says so and halts).
      mplayer from its console).
 
    Still to do: the network tests (`socktest`, `tcptest`, `dnstest`, UDP: they
-   need their peers on the host), programs above 4GB (the user range and the
-   system calls' 32-bit addresses).
+   need their peers on the host).
+
+   **Programs above 4GB** (2026-12-20): a second user range,
+   `paging::HIGH_USER_START` (4GB) to `HIGH_USER_END` (`0x800000000000`, the
+   lower half's end: PML4 entries 0..255). The flat directory array of the
+   recursive mapping goes on past the low 4GB (`directory_index` = address /
+   2MB), but a directory there exists only once the PML4 and PDPT entries
+   over it do: `map()` makes them for a `USER` page (low frames, as every
+   table), and every lookup (`has_table`, `user_readable`/`user_writable`,
+   `is_mapped`, ...) checks them first; an address past `HIGH_USER_END` is
+   refused before it could wrap round in `directory_index`. The walks
+   (`count_user_pages`, `copy_user_pages`, `destroy_space`) skip a missing
+   PML4 or PDPT entry 512GB or 1GB at a time; `destroy_space` also frees
+   those directories and PDPTs. `MAP_PAGES`, `PROTECT_PAGES` and
+   `UNMAP_PAGES` accept the range (`is_room_for_pages`); the heap, the stack,
+   the libraries and the programs' own segments stay below 4GB. Two masks
+   that cut addresses to 32 bits were found on the way (`~(PAGE_SIZE - 1)`
+   with a 32-bit `PAGE_SIZE`: `program.cpp`, and in `bin/linux`).
+   `bin/linux` places a Linux program, its loader, its libraries, its file
+   and code `mmap`s and libposix's shared memory there first (sorted lists of
+   ranges above 4GB beside the bitmaps below the heap). Tested:
+   `data/test/highmemtest` (pages at 4GB, 1TB and below the end, code run
+   there, a system call and a module call writing there, refusals past the
+   end and non-canonical, a copy has them, copies' frames given back),
+   `pagestest`, `forktest`, `frametest` (6GB), `waytest` with its Linux
+   client (libwayland, loader and libraries above 4GB).
 
 Tests on each step: `./run.sh --headless` with `SMP=2` and 6 cores, `-m 6144`, under
 KVM (descriptors), and the E-350.
