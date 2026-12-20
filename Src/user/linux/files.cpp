@@ -5,11 +5,16 @@
 #include "../compat/posix/shared_memory.h"
 #include "process.h"
 #include "raw_keys.h"
+#include "sockets.h"
 #include "sound.h"
 #include "translation.h"
 
 #include "qos/modules/display.h"
+#include "qos/modules/fs.h"
+#include "qos/runtime/pages.h"
+#include "qos/runtime/print.h"
 #include "qos/runtime/program.h"
+#include "qos/runtime/stream.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -247,6 +252,87 @@ void take_working_directory()
 const std::string &working_directory() { return detail::working; }
 
 std::string place_of(const char *path) { return detail::place_of(detail::WORKING_DIRECTORY, path); }
+
+#if defined(__x86_64__)
+namespace detail {
+
+// Linux's magic numbers (linux/magic.h)
+constexpr std::int64_t MSDOS_MAGIC = 0x4D44;
+constexpr std::int64_t TMPFS_MAGIC = 0x01021994;
+constexpr std::int64_t PROC_MAGIC = 0x9FA0;
+constexpr std::int64_t SOCKFS_MAGIC = 0x534F434B;
+constexpr std::uint32_t QOS_NAME_LENGTH = 12;
+constexpr std::uint32_t LONG_NAME_LENGTH = 255;
+
+struct KindOf {
+	std::int64_t type;
+	std::string_view name;
+	std::uint32_t name_length;
+};
+
+KindOf kind_of(const fs::VolumeKind kind)
+{
+	using namespace std::literals;
+	switch (kind) {
+	case fs::VolumeKind::QOS: return {FILE_SYSTEM_QOS, "qos"sv, QOS_NAME_LENGTH};
+	case fs::VolumeKind::FAT16:
+	case fs::VolumeKind::FAT32: return {MSDOS_MAGIC, "msdos"sv, LONG_NAME_LENGTH};
+	case fs::VolumeKind::MEMORY: return {TMPFS_MAGIC, "tmpfs"sv, LONG_NAME_LENGTH};
+	case fs::VolumeKind::PROGRAM: return {PROC_MAGIC, "proc"sv, LONG_NAME_LENGTH};
+	default: return {TMPFS_MAGIC, "devtmpfs"sv, LONG_NAME_LENGTH};	// the devices
+	}
+}
+
+// into for the volume place is on; the line on standard error says what
+// was asked (asked) and the answer
+std::int32_t describe_file_system(const std::string &place, const std::string_view asked, FileSystemStatus &into)
+{
+	fs::Space space{};
+	if (!fs::space(place, space) || space.kind == fs::VolumeKind::EMPTY) {
+		qos::runtime::println(qos::runtime::stream::err(), "linux: {} ({}): no such file system", asked, place);
+		return -ENOENT;
+	}
+	const auto kind = kind_of(space.kind);
+	into = FileSystemStatus{};
+	into.type = kind.type;
+	into.block_size = space.unit;
+	into.fragment_size = space.unit;
+	into.blocks = space.total;
+	into.blocks_free = space.free;
+	into.blocks_available = space.free;
+	into.name_length = kind.name_length;
+	qos::runtime::println(qos::runtime::stream::err(), "linux: {} ({}): {}, {} of {} blocks of {} free", asked, place, kind.name,
+		space.free, space.total, space.unit);
+	return 0;
+}
+
+} // namespace detail
+
+std::int32_t file_system_of(const char *path, FileSystemStatus &into)
+{
+	return detail::describe_file_system(detail::place_of(detail::WORKING_DIRECTORY, path), std::string{"statfs "} + path, into);
+}
+
+std::int32_t file_system_of(const std::uint32_t descriptor, FileSystemStatus &into)
+{
+	const auto asked = "fstatfs " + std::to_string(descriptor);
+	if (is_memory(static_cast<int>(descriptor)) || sockets::is_socket(descriptor)) {
+		const bool is_memory_file = is_memory(static_cast<int>(descriptor));
+		into = FileSystemStatus{};
+		into.type = is_memory_file ? detail::TMPFS_MAGIC : detail::SOCKFS_MAGIC;
+		into.block_size = qos::runtime::PAGE_SIZE;
+		into.fragment_size = qos::runtime::PAGE_SIZE;
+		into.name_length = detail::LONG_NAME_LENGTH;
+		qos::runtime::println(qos::runtime::stream::err(), "linux: {}: {}", asked, is_memory_file ? "a memfd: tmpfs" : "a socket: sockfs");
+		return 0;
+	}
+	const auto place = path_behind(static_cast<int>(descriptor));
+	if (place.empty()) {
+		qos::runtime::println(qos::runtime::stream::err(), "linux: {}: its path isn't known: the root's", asked);
+	}
+	return detail::describe_file_system(place.empty() ? std::string{"/"} : place, asked, into);
+}
+#endif
 
 void set_program(const std::string &path) { detail::program = path; }
 

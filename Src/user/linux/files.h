@@ -111,6 +111,22 @@ struct Stat {
 };
 static_assert(sizeof(Stat) == 144);
 std::int32_t status_at(std::uint32_t directory, const char *path, std::uint32_t flags, Stat &into);
+
+// Linux's struct statfs of a 64-bit program (statfs, fstatfs): the file
+// system a path or descriptor is on, from fs::space (its kind, unit, size
+// and free room), with Linux's magic number for the kind (QOS's own format
+// has none: FILE_SYSTEM_QOS). Each call is said on standard error (what
+// was asked about, what it is), to see why a program asks.
+struct FileSystemStatus {
+	std::int64_t type, block_size;
+	std::uint64_t blocks, blocks_free, blocks_available, files, files_free;
+	std::int32_t id[2];
+	std::int64_t name_length, fragment_size, flags, spare[4];
+};
+static_assert(sizeof(FileSystemStatus) == 120);
+constexpr std::int64_t FILE_SYSTEM_QOS = 0x514F53;	// "QOS"
+std::int32_t file_system_of(const char *path, FileSystemStatus &into);
+std::int32_t file_system_of(std::uint32_t descriptor, FileSystemStatus &into);
 #endif
 
 } // namespace linux_layer::files

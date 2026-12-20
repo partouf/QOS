@@ -229,6 +229,8 @@ enum Number : std::uint32_t {
 	SET_ROBUST_LIST = 273,
 	UTIMENSAT = 280,
 	FALLOCATE = 285,
+	STATFS = 137,
+	FSTATFS = 138,
 	DUP3 = 292,
 	PIPE2 = 293,
 	PRLIMIT64 = 302,
@@ -533,6 +535,8 @@ bool rests(const std::uint32_t number)
 	case calls::FTRUNCATE: return files::truncate(a, std::uint64_t{b});
 #if defined(__x86_64__)
 	case calls::FALLOCATE: return files::allocate(a, b, static_cast<std::int64_t>(c), static_cast<std::int64_t>(d));
+	case calls::STATFS: return files::file_system_of(to<const char>(a), *to<files::FileSystemStatus>(b));
+	case calls::FSTATFS: return files::file_system_of(static_cast<std::uint32_t>(a), *to<files::FileSystemStatus>(b));
 	case calls::CHOWN:
 	case calls::LCHOWN:
 	case calls::FCHOWN: return calls::change_owner(b, c);
