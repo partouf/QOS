@@ -137,7 +137,7 @@ std::vector<Range> high_reserved;
 
 bool is_high(const std::uintptr_t address)
 {
-	return address >= HIGH_START;
+	return address >= HIGH_START && address < HIGH_END;	// not this layer's own, far above
 }
 
 bool overlaps(const std::vector<Range> &ranges, const std::uintptr_t start, const std::uintptr_t end)
@@ -613,6 +613,45 @@ std::int32_t unmap(const std::uintptr_t address, const std::uintptr_t length)
 		detail::forget(address, address + detail::whole_pages(length));
 	}
 	return result;
+}
+
+std::int32_t residence(const std::uintptr_t address, const std::uintptr_t length, unsigned char *const into)
+{
+#if defined(__x86_64__)
+	constexpr std::uintptr_t LOWEST_MAPPED = 0x10000;	// qos/kernel/paging.h's USER_START
+#else
+	constexpr std::uintptr_t LOWEST_MAPPED = 0x400000;
+#endif
+	constexpr auto PAGE = qos::runtime::PAGE_SIZE;
+	if (address % PAGE != 0) {
+		return -EINVAL;
+	}
+	const auto end = address + detail::whole_pages(length);
+	if (end < address) {
+		return -ENOMEM;
+	}
+	for (auto page = address; page < end; page += PAGE) {
+		const bool is_placed = page < PAGES_END || detail::is_high(page);
+		const bool is_in_heap = std::ranges::any_of(detail::maps, [page](const detail::Range &range) {
+			return range.start <= page && page < range.end;
+		});
+		bool is_there = true;
+		if (page < LOWEST_MAPPED) {
+			return -ENOMEM;
+		}
+		if (is_placed && !is_in_heap && !detail::is_taken(page, page + PAGE)) {
+#if defined(__x86_64__)
+			if (!detail::is_reserved(page, page + PAGE)) {
+				return -ENOMEM;
+			}
+			is_there = false;	// reserved, no memory yet
+#else
+			return -ENOMEM;
+#endif
+		}
+		into[(page - address) / PAGE] = is_there ? 1 : 0;
+	}
+	return 0;
 }
 
 std::intptr_t remap(const std::uintptr_t address, const std::uintptr_t old_length, const std::uintptr_t new_length,

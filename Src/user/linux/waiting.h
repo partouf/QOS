@@ -1,4 +1,4 @@
-// Waiting for descriptors: pselect6, poll, ppoll; and futex
+// Waiting for descriptors: pselect6, poll, ppoll, epoll_wait; and futex
 #pragma once
 
 #include "process.h"
@@ -31,6 +31,14 @@ std::int32_t poll(pollfd *descriptors, std::uint32_t count, const Time *timeout)
 
 extern template std::int32_t poll(pollfd *, std::uint32_t, const process::Time32 *);
 extern template std::int32_t poll(pollfd *, std::uint32_t, const process::Time64 *);
+
+// epoll_wait and epoll_pwait (the signal mask isn't looked at), on
+// libposix's epoll (Src/user/compat/posix/events/epoll.h): events is
+// Linux's epoll_event, most at least 1; milliseconds below 0: for good
+std::int32_t epoll_wait(std::int32_t epoll, void *events, std::int32_t most, std::int32_t milliseconds);
+
+// epoll_pwait2: timeout nullptr for good
+std::int32_t epoll_wait(std::int32_t epoll, void *events, std::int32_t most, const process::Time64 *timeout);
 
 // futex: FUTEX_WAIT and FUTEX_WAIT_BITSET (the bits not looked at) through
 // libposix's waits on a word (QKernel's module threads): EAGAIN if the word

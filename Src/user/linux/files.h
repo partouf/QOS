@@ -52,6 +52,10 @@ std::int32_t write_at(std::uint32_t descriptor, const void *from, std::uintptr_t
 void prepare_for_copy();
 
 std::int32_t close_one(std::uint32_t descriptor);
+// close_range: the open descriptors from first to last closed, or with
+// CLOSE_RANGE_CLOEXEC marked close-on-exec; CLOSE_RANGE_UNSHARE changes
+// nothing (no other program shares this table)
+std::int32_t close_range(std::uint32_t first, std::uint32_t last, std::uint32_t flags);
 std::int32_t duplicate(std::uint32_t descriptor);	// dup
 std::int32_t duplicate_to(std::uint32_t descriptor, std::uint32_t target, bool closes_on_exec);	// dup2, dup3
 std::int64_t seek(std::uint32_t descriptor, std::int64_t offset, std::uint32_t whence);

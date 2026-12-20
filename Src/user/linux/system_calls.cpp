@@ -5,6 +5,7 @@
 #include "detail/system_call_numbers.h"
 #include "children.h"
 #include "directories.h"
+#include "events.h"
 #include "execution.h"
 #include "files.h"
 #include "framebuffer.h"
@@ -171,6 +172,7 @@ bool rests(const std::uint32_t number)
 {
 	namespace calls = linux_layer::system_calls::detail;
 	namespace children = linux_layer::children;
+	namespace events = linux_layer::events;
 	namespace files = linux_layer::files;
 	namespace memory = linux_layer::memory;
 	namespace process = linux_layer::process;
@@ -301,6 +303,21 @@ bool rests(const std::uint32_t number)
 #endif
 	case calls::MUNMAP: return memory::unmap(a, b);
 	case calls::MREMAP: return memory::remap(a, b, c, d, e);
+	case calls::MINCORE: return memory::residence(a, b, to<unsigned char>(c));
+	case calls::MSYNC: return 0;	// nothing goes back to a file (MAP_SHARED and writable: refused)
+	case calls::EPOLL_CREATE: return static_cast<std::int32_t>(a) > 0 ? events::create_epoll(0) : -EINVAL;
+	case calls::EPOLL_CREATE1: return events::create_epoll(a);
+	case calls::EPOLL_CTL: return events::control_epoll(static_cast<std::int32_t>(a), b, static_cast<std::int32_t>(c), to<void>(d));
+	case calls::EVENTFD: return events::create_counter(a, 0);
+	case calls::EVENTFD2: return events::create_counter(a, b);
+	case calls::CLOSE_RANGE: return files::close_range(a, b, c);
+	case calls::EPOLL_WAIT:	// these let go of the lock themselves, only while they wait
+	case calls::EPOLL_PWAIT:	// (its signal mask isn't looked at)
+		return linux_layer::waiting::epoll_wait(static_cast<std::int32_t>(a), to<void>(b), static_cast<std::int32_t>(c),
+			static_cast<std::int32_t>(d));
+	case calls::EPOLL_PWAIT2:
+		return linux_layer::waiting::epoll_wait(static_cast<std::int32_t>(a), to<void>(b), static_cast<std::int32_t>(c),
+			to<const process::Time64>(d));
 	case calls::MADVISE: return 0;	// advice on memory: nothing to do with it
 	case calls::MPROTECT: return memory::protect(a, b, c);
 #if defined(__x86_64__)

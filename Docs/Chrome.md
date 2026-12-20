@@ -189,7 +189,8 @@ QOS; the others are from the build machine's trace and QOS's code.
    (`SCM_CREDENTIALS`), and Chrome crashes on purpose. Work on Chrome
    stops here (the user, 2026-12-20).
 2. **System calls `bin/linux` lacks** (counts from the trace): `epoll`
-   (about 51,000 waits: every thread's message loop) and `eventfd2` (153);
+   (about 51,000 waits: every thread's message loop) and `eventfd2` (153)
+   (both there since 2026-12-20, `LinuxPrograms.md`: poll underneath);
    `fdatasync` (354); `setpriority`/`getpriority`, `sched_yield`,
    `sched_get*`; `faccessat2`; `inotify`; `mremap`; `capset`, `flock`,
    `symlink`; `rt_sigreturn`, `restart_syscall`; and a few more

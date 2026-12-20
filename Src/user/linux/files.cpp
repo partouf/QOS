@@ -2,6 +2,7 @@
 #include "files.h"
 #include "directories.h"
 #include "framebuffer.h"
+#include "../compat/posix/descriptors.h"
 #include "../compat/posix/shared_memory.h"
 #include "process.h"
 #include "raw_keys.h"
@@ -342,6 +343,27 @@ std::int32_t close_one(const std::uint32_t descriptor)
 {
 	detail::forget(static_cast<int>(descriptor));
 	return translation::result_of(close(static_cast<int>(descriptor)));
+}
+
+std::int32_t close_range(const std::uint32_t first, const std::uint32_t last, const std::uint32_t flags)
+{
+	constexpr std::uint32_t UNSHARE = 2;		// CLOSE_RANGE_UNSHARE
+	constexpr std::uint32_t CLOSE_ON_EXEC = 4;	// CLOSE_RANGE_CLOEXEC
+	if ((flags & ~(UNSHARE | CLOSE_ON_EXEC)) != 0 || first > last) {
+		return -EINVAL;
+	}
+	constexpr auto COUNT = static_cast<std::uint32_t>(qos::posix::descriptors::DESCRIPTOR_COUNT);
+	for (auto descriptor = first; descriptor <= last && descriptor < COUNT; ++descriptor) {
+		if (qos::posix::descriptors::operations_of(static_cast<int>(descriptor)) == nullptr) {
+			continue;
+		}
+		if ((flags & CLOSE_ON_EXEC) != 0) {
+			static_cast<void>(control(descriptor, F_SETFD, FD_CLOEXEC));
+		} else {
+			static_cast<void>(close_one(descriptor));
+		}
+	}
+	return 0;
 }
 
 std::int32_t duplicate(const std::uint32_t descriptor)

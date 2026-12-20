@@ -3,6 +3,7 @@
 #include "threads.h"
 #include "translation.h"
 
+#include "../compat/posix/events/epoll.h"
 #include "../compat/posix/readiness.h"
 #include "../compat/posix/threads/waiting.h"
 
@@ -129,6 +130,36 @@ std::int32_t poll(pollfd *const descriptors, const std::uint32_t count, const Ti
 	}
 	const auto milliseconds = std::int64_t{timeout->seconds} * 1000 + (std::int64_t{timeout->nanoseconds} + 999999) / 1000000;
 	return waiting::poll(descriptors, count, static_cast<std::int32_t>(std::min(milliseconds, MOST)));
+}
+
+std::int32_t epoll_wait(const std::int32_t epoll, void *const events, const std::int32_t most, const std::int32_t milliseconds)
+{
+	namespace epolls = qos::posix::epoll;
+	if (most <= 0) {
+		return -EINVAL;
+	}
+	std::vector<pollfd> descriptors;
+	std::vector<epolls::Watch> watches;
+	if (const int error = epolls::prepare(epoll, descriptors, watches); error != 0) {
+		return -translation::linux_error(error);
+	}
+	if (detail::poll_locked(descriptors.data(), static_cast<std::uint32_t>(descriptors.size()), milliseconds) <= 0) {
+		return 0;	// the time is up
+	}
+	return epolls::report(epoll, descriptors, watches, static_cast<epoll_event *>(events), most);
+}
+
+std::int32_t epoll_wait(const std::int32_t epoll, void *const events, const std::int32_t most, const process::Time64 *const timeout)
+{
+	constexpr std::int64_t MOST = 0x7FFFFFFF;
+	if (timeout == nullptr) {
+		return waiting::epoll_wait(epoll, events, most, -1);
+	}
+	if (timeout->seconds < 0 || timeout->nanoseconds < 0) {
+		return -EINVAL;
+	}
+	const auto milliseconds = std::int64_t{timeout->seconds} * 1000 + (std::int64_t{timeout->nanoseconds} + 999999) / 1000000;
+	return waiting::epoll_wait(epoll, events, most, static_cast<std::int32_t>(std::min(milliseconds, MOST)));
 }
 
 template <typename Time>

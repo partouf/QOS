@@ -58,6 +58,13 @@ std::int32_t unmap(std::uintptr_t address, std::uintptr_t length);
 std::intptr_t remap(std::uintptr_t address, std::uintptr_t old_length, std::uintptr_t new_length, std::uint32_t flags,
 	std::uintptr_t new_address);
 
+// mincore: a byte per page of [address, address + length) into into, 1
+// if it is there; ENOMEM if one isn't mapped at all: below the user range
+// (QOS's: 64KB in a 64-bit program), or in the pages this layer places and
+// not taken. Reserved pages without memory: 0; the heap's and what this
+// layer doesn't place (the stack, the libraries): 1.
+std::int32_t residence(std::uintptr_t address, std::uintptr_t length, unsigned char *into);
+
 // All of it, for the next program (exec)
 void unmap_all();
 

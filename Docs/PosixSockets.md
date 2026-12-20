@@ -86,7 +86,7 @@ Limits, as built:
   multicast, out-of-band data, `ioctl`'s `FIONREAD`/`FIONBIO`,
   the interface list through netlink or `SIOCGIFCONF` (`getifaddrs` works
   in QOS's programs).
-- **Linux programs besides** (`LinuxPrograms.md`): no `epoll`; a signal
+- **Linux programs besides** (`LinuxPrograms.md`): `epoll` since 2026-12-20 (poll underneath); a signal
   ends no wait (`EINTR`); `MSG_WAITALL` may give less; glibc reads
   `/etc/services` and `/etc/protocols`, which QOS has none of (a service
   by name fails: by number it works), and TLS wants the CA certificates

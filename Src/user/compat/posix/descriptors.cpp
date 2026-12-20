@@ -26,6 +26,7 @@ struct Entry {
 	const Operations *operations;	// nullptr: free
 	int descriptors;		// how many lead to it; 0 with operations: being closed
 	bool is_nonblocking;
+	std::uint32_t uses = 0;		// reads and writes through read and write (uses_of)
 };
 
 constinit Entry open_files[DESCRIPTOR_COUNT] = {
@@ -152,6 +153,11 @@ const Operations *operations_of(const int fd)
 	return operations_of(open_file_of(fd));
 }
 
+std::uint32_t uses_of(const OpenFile file)
+{
+	return file != OpenFile::NONE ? detail::open_files[index_of(file)].uses : 0;
+}
+
 bool is_nonblocking(const OpenFile file)
 {
 	return file != OpenFile::NONE && detail::open_files[index_of(file)].is_nonblocking;
@@ -174,6 +180,7 @@ ssize_t read(const int fd, void *data, const size_t count)
 	if (operations == nullptr) {
 		return descriptors::failed(EBADF);
 	}
+	++descriptors::detail::open_files[descriptors::index_of(file)].uses;
 	return operations->read(file, std::span<char>{static_cast<char *>(data), count});
 }
 
@@ -185,6 +192,7 @@ ssize_t write(const int fd, const void *data, const size_t count)
 	if (operations == nullptr) {
 		return descriptors::failed(EBADF);
 	}
+	++descriptors::detail::open_files[descriptors::index_of(file)].uses;
 	return operations->write(file, std::span<const char>{static_cast<const char *>(data), count});
 }
 

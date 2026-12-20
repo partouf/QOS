@@ -300,6 +300,10 @@ Either kernel option leaves `bin/linux`'s image (`0x8000000`) and its heap
   at a place of its own; given its heap's memory instead it went astray).
   Claude Code now gets through its start to Bun's banner and stops at
   "failed to create the event loop: errno 38": `epoll_create1` (291).
+- **Then:** epoll and eventfd (libposix's, `bin/linux`'s calls),
+  `close_range`, `mincore` (Bun asks it whether the lowest pages are
+  unmapped), `msync`: `claude --version` prints "2.1.353 (Claude Code)"
+  and exits with 0 (QEMU, AHCI, 4GB).
 
 ## Open questions
 

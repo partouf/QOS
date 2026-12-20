@@ -69,6 +69,11 @@ OpenFile open_file_of(int fd);
 const Operations *operations_of(OpenFile file);
 const Operations *operations_of(int fd);
 
+// How many reads and writes went to it through read and write (readv,
+// writev) since it was opened, wrapping around: epoll's EPOLLET takes one
+// after a report as the program having taken what was there
+std::uint32_t uses_of(OpenFile file);
+
 // O_NONBLOCK, kept here for every kind (fcntl F_SETFL, SOCK_NONBLOCK)
 bool is_nonblocking(OpenFile file);
 void set_nonblocking(OpenFile file, bool is_nonblocking);

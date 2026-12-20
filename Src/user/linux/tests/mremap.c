@@ -1,9 +1,10 @@
-/* mremap for bin/linux (Src/user/linux/memory.cpp, remap): shrinking in
-   place, moving memory with what is in it, and code moved as Bun moves its
-   own (MREMAP_DONTUNMAP to a place of the kernel's choosing, then
-   MREMAP_FIXED onto a reservation) and called there. Built for the build
-   machine and put on the test disk (tools/make_test_disk.sh); exits with 42
-   if all is well, on Linux too. */
+/* mremap and mincore for bin/linux (Src/user/linux/memory.cpp: remap,
+   residence): shrinking in place, moving memory with what is in it, code
+   moved as Bun moves its own (MREMAP_DONTUNMAP to a place of the kernel's
+   choosing, then MREMAP_FIXED onto a reservation) and called there, and
+   mincore of memory there and of the lowest page. Built for the build
+   machine and put on the test disk (tools/make_test_disk.sh); exits with
+   42 if all is well, on Linux too. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <stdio.h>
@@ -35,6 +36,9 @@ int main(void)
 	check("grown, moved", moved != MAP_FAILED);
 	check("what was in it moved too", moved != MAP_FAILED && moved[0] == 'q' && moved[page - 1] == 'q');
 	check("the rest new", moved != MAP_FAILED && moved[8 * page - 1] == 0);
+	unsigned char resident[8] = {0};
+	check("mincore: there", mincore(moved, 8 * page, resident) == 0 && resident[0] == 1 && resident[7] == 1);
+	check("mincore of the lowest page: ENOMEM (not mapped)", mincore(NULL, page, resident) < 0 && errno == ENOMEM);
 	check("no moving without MREMAP_MAYMOVE: EINVAL", mremap(moved, 8 * page, 8 * page, MREMAP_FIXED, memory) == MAP_FAILED
 		&& errno == EINVAL);
 

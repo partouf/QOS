@@ -82,7 +82,7 @@ if [ "$QOS_64" = 1 ]; then
 	"${CXX%g++}gcc" -O1 -static -no-pie -nostdlib -ffreestanding -fno-stack-protector -fcf-protection=none -mno-red-zone \
 		-o Output/x86_64/linux_syscall Src/user/linux/tests/syscall.c
 	mcopy -o -i "$TEST_DISK@@$DATA" Output/x86_64/linux_syscall ::/test/linux_syscall
-	for linux_test in glibc exec threads mremap; do	# with glibc
+	for linux_test in glibc exec threads mremap epoll; do	# with glibc
 		"${CXX%g++}gcc" -O1 -static -pthread -w -o "Output/x86_64/linux_$linux_test" "Src/user/linux/tests/$linux_test.c"
 		mcopy -o -i "$TEST_DISK@@$DATA" "Output/x86_64/linux_$linux_test" "::/test/linux_$linux_test"
 	done
