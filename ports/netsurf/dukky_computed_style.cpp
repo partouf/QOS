@@ -689,13 +689,16 @@ static void serialize(Text &out, duk_context *ctx, dom_node *node, const Propert
 	if (page == nullptr || node == nullptr) {
 		return;
 	}
-	/* what the DOM says now */
+	/* what the DOM says now; lengths at the viewport's size now (scripts
+	 * may run before the page is laid out) */
 	html_flush_rebox(page);
+	html_get_dimensions(page);
 	css_select_results *owned = nullptr;
 	const css_computed_style *style = box_computed_style(page, node, &owned);
 	if (style != nullptr) {
 		Element e{page, node, style, box_for_node(node)};
-		if (e.box != nullptr && e.box->style != style) {
+		/* the box's sizes once the page was laid out */
+		if (e.box != nullptr && (e.box->style != style || !page->had_initial_layout)) {
 			e.box = nullptr;
 		}
 		property.serialize(out, e);

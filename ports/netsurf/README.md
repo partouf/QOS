@@ -46,6 +46,15 @@ Duktape. Not yet a `ports.sh` recipe: built by hand in
   and `URLSearchParams` (`dukky_url.cpp` on `dukky_url_parser.cpp`, the
   URL Standard's parsing with CTRE's patterns, plain C++ that
   `tests/url_host_test.cpp` builds on the build machine).
+- `dukky_inline_style.cpp`: `HTMLElement.style` (it was an empty object):
+  a CSSStyleDeclaration over the `style` attribute, which holds the
+  declarations (each access parses it, each change writes it back, and
+  the page is restyled); the interface's members and the properties by
+  name through a Proxy (`in` is true for about 190 CSS properties named
+  there); `el.style = text` is nsgenbind's PutForwards to `cssText`.
+  Shorthands aren't expanded (`margin` doesn't give `margin-left`) and
+  values aren't checked (libcss ignores what it can't use);
+  `tests/inline_style_test.html`.
 - `dukky_serialize.cpp`: HTML serialization (the HTML Standard's
   "serializing HTML fragments") for `Element.innerHTML`'s getter (it
   returned "") and `outerHTML` (getter, and a setter that parses through

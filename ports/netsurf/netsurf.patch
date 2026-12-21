@@ -141,7 +141,7 @@
  };
  
  /**
-@@ -1305,13 +1307,105 @@
+@@ -1305,13 +1307,124 @@
  			free(ctx);
  			return;
  		}
@@ -201,6 +201,25 @@
 +	 * selection left it there) */
 +	nscss_forget_node_data(n);
 +	results = box_get_style(c, parent_style, root_style, n);
++	/* (and none left behind, on the node or the ancestors libcss looked
++	 * at that have no box: NetSurf's own selection, when the box tree is
++	 * built, expects none) */
++	for (dom_node *at = dom_node_ref(n); at != NULL;) {
++		dom_node *up = NULL;
++		dom_node_type at_type;
++		if (dom_node_get_node_type(at, &at_type) != DOM_NO_ERR ||
++				at_type != DOM_ELEMENT_NODE ||
++				box_for_node(at) != NULL) {
++			dom_node_unref(at);
++			break;
++		}
++		nscss_forget_node_data(at);
++		if (dom_node_get_parent_node(at, &up) != DOM_NO_ERR) {
++			up = NULL;
++		}
++		dom_node_unref(at);
++		at = up;
++	}
 +	if (parent_owned != NULL) {
 +		css_select_results_destroy(parent_owned);
 +	}
@@ -248,7 +267,7 @@
  /* exported function documented in html/box_construct.h */
  nserror
  dom_to_box(dom_node *n,
-@@ -1341,6 +1435,7 @@
+@@ -1341,6 +1454,7 @@
  	ctx->root_box = NULL;
  	ctx->cb = cb;
  	ctx->bctx = c->bctx;
@@ -2303,7 +2322,7 @@
  duk_ret_t dukky_create_object(duk_context *ctx, const char *name, int args);
  duk_bool_t dukky_push_node_stacked(duk_context *ctx);
  duk_bool_t dukky_push_node(duk_context *ctx, struct dom_node *node);
-@@ -57,4 +59,83 @@
+@@ -57,4 +59,85 @@
  /* Log the current stack frame if possible */
  void dukky_log_stack_frame(duk_context *ctx, const char * reason);
  
@@ -2373,6 +2392,8 @@
 +
 +/* QOS: HTMLElement.dataset (dukky_dataset.cpp), this the element */
 +duk_ret_t dukky_dataset_push(duk_context *ctx, struct dom_node *element);
++/* QOS: HTMLElement.style (dukky_inline_style.cpp) */
++duk_ret_t dukky_inline_style_push(duk_context *ctx, struct dom_node *element);
 +/* QOS: the HTML of the node's children, or of the node with them (outer) */
 +duk_ret_t dukky_push_html(duk_context *ctx, struct dom_node *node, bool outer);
 +
@@ -2720,16 +2741,24 @@
 +%}
 --- a/content/handlers/javascript/duktape/HTMLElement.bnd
 +++ b/content/handlers/javascript/duktape/HTMLElement.bnd
-@@ -160,3 +160,9 @@
- 	}
- 	return 1;
- %}
+@@ -154,9 +154,12 @@
+ 
+ getter HTMLElement::style()
+ %{
+-	/* Minimal implementation to avoid infinite-loop in Modernizr (c.f. #2413) */
+-	if (dukky_create_object(ctx, PROTO_NAME(CSSSTYLEDECLARATION), 0) != DUK_EXEC_SUCCESS) {
+-		return 0;
+-	}
+-	return 1;
++	/* QOS: a declaration over the style attribute (dukky_inline_style.cpp) */
++	return dukky_inline_style_push(ctx, ((node_private_t *)priv)->node);
++%}
 +
 +/* QOS: dataset, a DOMStringMap over the data-* attributes (dukky_dataset.cpp) */
 +getter HTMLElement::dataset()
 +%{
 +	return dukky_dataset_push(ctx, ((node_private_t *)priv)->node);
-+%}
+ %}
 --- a/content/handlers/javascript/duktape/HTMLSelectElement.bnd
 +++ b/content/handlers/javascript/duktape/HTMLSelectElement.bnd
 @@ -24,3 +24,40 @@
@@ -2780,7 +2809,7 @@
  $(S_JAVASCRIPT_BINDING): $(BINDINGS)
  
 -S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.c
-+S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.cpp duktape/dukky_nodes.cpp duktape/dukky_selectors.cpp duktape/dukky_xhr.cpp duktape/dukky_encoding.cpp duktape/dukky_dataset.cpp duktape/dukky_globals.cpp duktape/dukky_computed_style.cpp duktape/dukky_serialize.cpp duktape/dukky_css.cpp duktape/dukky_crypto.cpp duktape/dukky_custom_elements.cpp duktape/dukky_media.cpp duktape/dukky_url.cpp duktape/dukky_url_parser.cpp
++S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.cpp duktape/dukky_nodes.cpp duktape/dukky_selectors.cpp duktape/dukky_xhr.cpp duktape/dukky_encoding.cpp duktape/dukky_dataset.cpp duktape/dukky_globals.cpp duktape/dukky_computed_style.cpp duktape/dukky_serialize.cpp duktape/dukky_inline_style.cpp duktape/dukky_css.cpp duktape/dukky_crypto.cpp duktape/dukky_custom_elements.cpp duktape/dukky_media.cpp duktape/dukky_url.cpp duktape/dukky_url_parser.cpp
  
  CFLAGS += -DDUK_OPT_HAVE_CUSTOM_H
 --- a/content/handlers/javascript/duktape/Navigator.bnd
