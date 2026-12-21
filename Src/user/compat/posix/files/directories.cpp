@@ -234,3 +234,9 @@ int scandir(const char *path, struct dirent ***list, int (*filter)(const struct 
 	*list = entries;
 	return count;
 }
+
+// scandir's comparison by name, in the locale's collating order
+int alphasort(const struct dirent **a, const struct dirent **b)
+{
+	return strcoll((*a)->d_name, (*b)->d_name);
+}
