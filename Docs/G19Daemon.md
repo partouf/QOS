@@ -29,9 +29,12 @@ The user said to go ahead with the suggested option of each choice:
    usages 0x3A-0x45): ignored.
 3. Text mode: the local socket `g19d`; lines end with `\n`, the last 500
    kept; `jot -d LINE...` sends there.
-4. The menu key switches modes; text mode first.
+4. The menu key switches modes; text mode first. A third mode came later,
+   **sound**: what `audioctl` shows, the volume and mute (`hdaudio`), with a
+   bar; only shown (the keyboard's special keys and `audioctl` change them,
+   the user's choice), redrawn when they change. Menu goes text, media, sound, text, also while a film plays.
 5. The menu starts at `data/movies` (or the daemon's argument), folders first,
-   then the films by extension, sorted by name; 15 rows (a title, 14
+   then the films by extension (`.avi`, `.divx`, `.mp4`, `.mkv`, ...), sorted by name; 15 rows (a title, 14
    entries).
 6. A film plays on the main screen: mplayer (`-vo fbdev`) through
    `bin/linux`, on g19d's terminal, 6 (Alt+F7), which `channels::show`
@@ -39,9 +42,25 @@ The user said to go ahead with the suggested option of each choice:
    says which to bring back). The film as large as fits on the screen, its
    shape kept (`-vf dsize=W:H:0,scale=0:0 -sws 1`, the size from
    `display::info`): on the E-350 a film of 624x352 becomes 1280x722, which
-   mplayer scales at some 36 pictures a second. The LCD says "Playing".
+   mplayer scales at some 36 pictures a second. With `-framedrop`: when
+   others take the shared core's time (a copy over SMB), pictures it is
+   late with are skipped and the sound stays in step (`videoctl vsync off`
+   didn't help there). The LCD says "Playing".
 7. The back key ends mplayer (`qos::runtime::end`); the rest from the
-   keyboard. While it plays the menu key still switches: the media mode is
+   keyboard. **OK zooms** in and out: zoomed, the film covers the screen
+   and what sticks out is cut off (`-vf dsize=W:H:1,scale=0:0,crop=W:H`),
+   which takes the black borders some rips have inside the picture away.
+   mplayer can't change its filters while it plays, so `g19d` asks where it
+   is and starts it again there (`-ss`): mplayer reads commands from a
+   stream (`-input file=/streams/g19d-commands-N`; libposix opens a stream
+   by its path as a Linux named pipe, `FsLayers.md`) and answers on another
+   that is its standard output (`streams/g19d-answers-N`, `-msglevel
+   global=4`: `-really-quiet` silences the answers too); its error output
+   and input stay on terminal 6, so `display` still ties its picture to
+   that terminal (the first of out, err, in that is one) and the keyboard
+   still reaches it. A number for each start: the streams of the mplayer
+   before stay until `fs` has seen it end. The zoom stays for the next
+   film. While it plays the menu key still switches: the media mode is
    the page about the film then, the text mode as always; when the film
    ends, the mode stays as it was.
 8. `sbin/g19d` in group 2, on the shared core, started by `mods/startup` on

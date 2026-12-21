@@ -10,8 +10,8 @@
 namespace g19d::media::detail {
 
 // What mplayer plays here (by extension, case ignored)
-constexpr std::array<std::string_view, 12> FILMS = {
-	"avi", "mp4", "mkv", "mpg", "mpeg", "mov", "webm", "wmv", "flv", "m4v", "ogv", "ts",
+constexpr std::array<std::string_view, 13> FILMS = {
+	"avi", "divx", "mp4", "mkv", "mpg", "mpeg", "mov", "webm", "wmv", "flv", "m4v", "ogv", "ts",
 };
 
 std::string lower(std::string_view text)
