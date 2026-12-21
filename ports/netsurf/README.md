@@ -215,8 +215,10 @@ directory `src/NAME` against `pristine/NAME`, unpacked from the tarball).
   built at once (`dom_to_box_now`), then the page is laid out again. What
   pointed into the old tree goes first: each node's box and libcss data,
   focus, drags, the selection, the form controls' boxes (text fields keep
-  their text areas, and what was typed in them); objects are fetched
-  again (from the cache); iframes keep their windows and documents while
+  their text areas, and what was typed in them); the objects (images,
+  backgrounds) go on with the new boxes of their elements, fetched once
+  (a fetch again on every rebuild queued thousands and held up the
+  page's own requests); iframes keep their windows and documents while
   the page has the same ones, else they are made again. Not yet:
   framesets; a script that reads sizes doesn't get the new layout first.
 - libdom: setting an existing `class` attribute changes the element's

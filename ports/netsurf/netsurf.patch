@@ -397,7 +397,7 @@
  static bool fire_dom_event(dom_event *event, dom_node *target)
  {
  	dom_exception exc;
-@@ -213,6 +231,338 @@
+@@ -213,6 +231,342 @@
   * \param c        HTML content to complete conversion of
   * \param success  Whether box tree construction was successful
   */
@@ -595,10 +595,14 @@
 +
 +	html_forget_node_boxes(html);
 +	htmlc->reboxing = true;
++	htmlc->rebox_old_objects = old_objects;
 +	rebox_succeeded = false;
 +	if (dom_to_box_now(html, htmlc, html_rebox_done) != NSERROR_OK) {
 +		rebox_succeeded = false;
 +	}
++	/* (what the new tree didn't take over) */
++	old_objects = htmlc->rebox_old_objects;
++	htmlc->rebox_old_objects = NULL;
 +	htmlc->reboxing = false;
 +
 +	if (rebox_succeeded) {
@@ -736,7 +740,7 @@
  static void html_box_convert_done(html_content *c, bool success)
  {
  	nserror err;
-@@ -278,6 +628,12 @@
+@@ -278,6 +632,12 @@
  	html_proceed_to_done(c);
  
  	dom_node_unref(html);
@@ -749,7 +753,7 @@
  }
  
  /* Documented in html_internal.h */
-@@ -303,7 +659,8 @@
+@@ -303,7 +663,8 @@
  }
  
  
@@ -759,7 +763,7 @@
  {
  	css_fixed device_dpi = nscss_screen_dpi;
  	unsigned f_size;
-@@ -381,6 +738,7 @@
+@@ -381,6 +742,7 @@
  	 * object, but with its target set to the Document object (and
  	 * the currentTarget set to the Window object)
  	 */
@@ -767,7 +771,7 @@
  	if (htmlc->jsthread != NULL) {
  		js_fire_event(htmlc->jsthread, "load", htmlc->document, NULL);
  	}
-@@ -897,6 +1255,17 @@
+@@ -897,6 +1259,17 @@
  	/* fire a simple event that bubbles named DOMContentLoaded at
  	 * the Document.
  	 */
@@ -785,7 +789,7 @@
  
  	/* get encoding */
  	if (htmlc->encoding == NULL) {
-@@ -1206,6 +1575,17 @@
+@@ -1206,6 +1579,17 @@
  
  	NSLOG(netsurf, INFO, "content %p", c);
  
@@ -813,6 +817,15 @@
  	bool already_started;
  	bool parser_inserted;
  	bool force_async;
+@@ -99,6 +100,8 @@
+ 	/** Bitmap of acceptable content types */
+ 	content_type permitted_types;
+ 	bool background;  /**< This object is a background image. */
++	/** QOS: counted in the page's active fetches (until done or failed) */
++	bool in_flight;
+ };
+ 
+ 
 --- a/content/handlers/html/layout.c
 +++ b/content/handlers/html/layout.c
 @@ -2710,6 +2710,18 @@
@@ -999,7 +1012,11 @@
  }
  
  /**
-@@ -197,8 +235,24 @@
+@@ -194,11 +232,28 @@
+ 		break;
+ 
+ 	case CONTENT_MSG_DONE:
++		o->in_flight = false;
  		c->base.active--;
  		NSLOG(netsurf, INFO, "%d fetches active", c->base.active);
  
@@ -1024,7 +1041,15 @@
  		if (c->base.status != CONTENT_STATUS_LOADING &&
  				box->flags & REPLACE_DIM) {
  			union content_msg_data data;
-@@ -684,6 +738,22 @@
+@@ -226,6 +281,7 @@
+ 
+ 		o->content = NULL;
+ 
++		o->in_flight = false;
+ 		c->base.active--;
+ 		NSLOG(netsurf, INFO, "%d fetches active", c->base.active);
+ 
+@@ -684,6 +740,26 @@
  
  
  /* exported interface documented in html/object.h */
@@ -1033,6 +1058,10 @@
 +{
 +	while (object != NULL) {
 +		struct content_html_object *next = object->next;
++		/* (one still fetching no longer counts for the page) */
++		if (object->in_flight) {
++			((html_content *) object->parent)->base.active--;
++		}
 +		if (object->content != NULL) {
 +			if (content_get_type(object->content) == CONTENT_HTML) {
 +				guit->misc->schedule(-1, html_object_refresh, object);
@@ -1047,6 +1076,48 @@
  nserror html_object_free_objects(html_content *html)
  {
  	while (html->object_list != NULL) {
+@@ -722,6 +798,33 @@
+ 	if (c->aborted)
+ 		return true;
+ 
++	/* QOS: a rebuild of the box tree: the old tree's object for this
++	 * element and URL goes on with the new box (no fetch again) */
++	if (box != NULL && box->node != NULL) {
++		struct content_html_object **link = &c->rebox_old_objects;
++		for (object = c->rebox_old_objects; object != NULL;
++				link = &object->next, object = object->next) {
++			if (object->content == NULL || object->box == NULL ||
++					object->box->node != box->node ||
++					object->background != background ||
++					object->permitted_types != permitted_types ||
++					!nsurl_compare(hlcache_handle_get_url(object->content),
++							url, NSURL_COMPLETE)) {
++				continue;
++			}
++			*link = object->next;
++			object->box = box;
++			object->next = c->object_list;
++			c->object_list = object;
++			c->num_objects++;
++			if (content_get_status(object->content) == CONTENT_STATUS_READY ||
++			    content_get_status(object->content) == CONTENT_STATUS_DONE) {
++				html_object_done(box, object->content, background);
++			}
++			return true;
++		}
++	}
++
+ 	child.charset = c->encoding;
+ 	child.quirks = c->base.quirks;
+ 
+@@ -763,6 +866,7 @@
+ 
+ 	c->num_objects++;
+ 	if (box != NULL) {
++		object->in_flight = true;
+ 		c->base.active++;
+ 		NSLOG(netsurf, INFO, "%d fetches active", c->base.active);
+ 	}
 --- a/content/handlers/html/object.h
 +++ b/content/handlers/html/object.h
 @@ -83,4 +83,22 @@
@@ -1084,7 +1155,7 @@
  	bool conversion_begun; /**< Whether or not the conversion has begun */
  
  	/** Document tree */
-@@ -136,6 +139,18 @@
+@@ -136,6 +139,21 @@
  	 * is in progress.
  	 */
  	void *box_conversion_context;
@@ -1094,6 +1165,9 @@
 +	bool rebox_wanted;
 +	/** QOS: the box tree is being rebuilt (that changes nothing) */
 +	bool reboxing;
++	/** QOS: the old box tree's objects, while a rebuild makes the new
++	 * one: html_fetch_object takes them over (no fetch again) */
++	struct content_html_object *rebox_old_objects;
 +	/** QOS: a layout of the page is scheduled (an object came in) */
 +	bool relayout_scheduled;
 +	/** QOS: <object> elements whose resource can't be shown, which show
@@ -1103,7 +1177,7 @@
  	/** Box tree, or NULL. */
  	struct box *layout;
  	/** Document background colour. */
-@@ -281,6 +296,37 @@
+@@ -281,6 +299,37 @@
   */
  nserror html_script_free(html_content *htmlc);
  
