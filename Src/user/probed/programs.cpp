@@ -4,6 +4,7 @@
 
 #include "qos/modules/modules.h"
 #include "qos/modules/channels.h"
+#include "qos/modules/fs.h"
 #include "qos/modules/probe.h"
 #include "qos/runtime/module_call.h"
 #include "qos/runtime/print.h"
@@ -40,11 +41,25 @@ std::string_view field_text(lua_State *lua, const int index, const char *name)
 	return {text, length};
 }
 
+// A file a program's output goes to, ready as a shell's > makes it: made
+// if it isn't there, emptied unless appended to; false if neither works
+bool prepare_output(const std::string_view path, const bool append)
+{
+	if (path.empty() || path == channels::NULL_DEVICE || path.starts_with(fs::STREAMS)) {
+		return true;
+	}
+	fs::Entry entry;
+	if (!fs::status(path, entry)) {
+		return fs::create(path);
+	}
+	return append || fs::truncate(path, 0);
+}
+
 // Lua: qos.run(path [, {arguments...} [, {sharing = "allowed"|"own"|"only",
 // in = FILE, out = FILE, err = FILE, append = BOOLEAN, group = N, terminal = N}]]) -> the program's
 // number, or nil and why not (the system call RUN: it tries once). Where it
 // runs: ALLOWED unless said; its streams: probed's (terminal 7) unless
-// files are named.
+// files are named (out and err made, or emptied unless append, as by sh's >).
 int lua_run(lua_State *lua)
 {
 	const std::string_view path = luaL_checkstring(lua, 1);
@@ -82,6 +97,13 @@ int lua_run(lua_State *lua)
 			streams.terminal = static_cast<std::uint32_t>(lua_tointeger(lua, -1));
 		}
 		lua_pop(lua, 1);
+	}
+	for (const auto output : {streams.out, streams.err}) {
+		if (!prepare_output(output, append)) {
+			lua_pushnil(lua);
+			lua_pushfstring(lua, "%s can't be made or emptied", std::string{output}.c_str());
+			return 2;
+		}
 	}
 	const auto started = qos::runtime::run(path, arguments, sharing, streams, group);
 	if (!started) {
