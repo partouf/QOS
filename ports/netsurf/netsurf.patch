@@ -1922,7 +1922,7 @@
  getter Document::cookie()
  %{
  	char *cookie_str;
-@@ -580,3 +649,65 @@
+@@ -580,3 +649,78 @@
  setter Document::onwaiting();
  getter Document::onwheel();
  setter Document::onwheel();
@@ -1987,6 +1987,19 @@
 +getter Document::children()
 +%{
 +	return dukky_push_children(ctx, ((node_private_t *)priv)->node);
++%}
++
++/* QOS: focus (dukky_focus.cpp) */
++getter Document::activeElement()
++%{
++	return dukky_active_element(ctx, ((node_private_t *)priv)->node);
++%}
++
++method Document::hasFocus()
++%{
++	/* (one window: it has the focus) */
++	duk_push_boolean(ctx, true);
++	return 1;
 +%}
 --- a/content/handlers/javascript/duktape/DocumentFragment.bnd
 +++ b/content/handlers/javascript/duktape/DocumentFragment.bnd
@@ -2443,7 +2456,7 @@
  duk_ret_t dukky_create_object(duk_context *ctx, const char *name, int args);
  duk_bool_t dukky_push_node_stacked(duk_context *ctx);
  duk_bool_t dukky_push_node(duk_context *ctx, struct dom_node *node);
-@@ -57,4 +59,125 @@
+@@ -57,4 +59,129 @@
  /* Log the current stack frame if possible */
  void dukky_log_stack_frame(duk_context *ctx, const char * reason);
  
@@ -2522,6 +2535,10 @@
 +duk_ret_t dukky_custom_event_constructor(duk_context *ctx);
 +duk_ret_t dukky_custom_event_detail(duk_context *ctx);
 +duk_ret_t dukky_custom_event_init(duk_context *ctx, struct dom_event *event);
++/* QOS: focus (dukky_focus.cpp) */
++duk_ret_t dukky_focus_element(duk_context *ctx, struct dom_node *node);
++duk_ret_t dukky_blur_element(duk_context *ctx, struct dom_node *node);
++duk_ret_t dukky_active_element(duk_context *ctx, struct dom_node *document);
 +/* QOS: FormData (dukky_form_data.cpp) */
 +bool dukky_is_form_data(duk_context *ctx, duk_idx_t idx);
 +char *dukky_form_data_multipart(duk_context *ctx, duk_idx_t idx, const char *boundary, size_t *length);
@@ -2988,7 +3005,7 @@
 +%}
 --- a/content/handlers/javascript/duktape/HTMLElement.bnd
 +++ b/content/handlers/javascript/duktape/HTMLElement.bnd
-@@ -154,9 +154,39 @@
+@@ -154,9 +154,50 @@
  
  getter HTMLElement::style()
  %{
@@ -3032,6 +3049,17 @@
 +getter HTMLElement::offsetHeight()
 +%{
 +	return dukky_geometry_push(ctx, ((node_private_t *)priv)->node, DUKKY_OFFSET_HEIGHT);
++%}
++
++/* QOS: focus (dukky_focus.cpp) */
++method HTMLElement::focus()
++%{
++	return dukky_focus_element(ctx, ((node_private_t *)priv)->node);
++%}
++
++method HTMLElement::blur()
++%{
++	return dukky_blur_element(ctx, ((node_private_t *)priv)->node);
  %}
 --- a/content/handlers/javascript/duktape/HTMLInputElement.bnd
 +++ b/content/handlers/javascript/duktape/HTMLInputElement.bnd
@@ -3123,7 +3151,7 @@
  $(S_JAVASCRIPT_BINDING): $(BINDINGS)
  
 -S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.c
-+S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.cpp duktape/dukky_nodes.cpp duktape/dukky_selectors.cpp duktape/dukky_xhr.cpp duktape/dukky_encoding.cpp duktape/dukky_dataset.cpp duktape/dukky_globals.cpp duktape/dukky_computed_style.cpp duktape/dukky_serialize.cpp duktape/dukky_inline_style.cpp duktape/dukky_geometry.cpp duktape/dukky_form_data.cpp duktape/dukky_abort.cpp duktape/dukky_events.cpp duktape/dukky_css.cpp duktape/dukky_crypto.cpp duktape/dukky_custom_elements.cpp duktape/dukky_media.cpp duktape/dukky_url.cpp duktape/dukky_url_parser.cpp
++S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.cpp duktape/dukky_nodes.cpp duktape/dukky_selectors.cpp duktape/dukky_xhr.cpp duktape/dukky_encoding.cpp duktape/dukky_dataset.cpp duktape/dukky_globals.cpp duktape/dukky_computed_style.cpp duktape/dukky_serialize.cpp duktape/dukky_inline_style.cpp duktape/dukky_geometry.cpp duktape/dukky_form_data.cpp duktape/dukky_abort.cpp duktape/dukky_events.cpp duktape/dukky_focus.cpp duktape/dukky_css.cpp duktape/dukky_crypto.cpp duktape/dukky_custom_elements.cpp duktape/dukky_media.cpp duktape/dukky_url.cpp duktape/dukky_url_parser.cpp
  
  CFLAGS += -DDUK_OPT_HAVE_CUSTOM_H
 --- a/content/handlers/javascript/duktape/Navigator.bnd
@@ -3312,7 +3340,7 @@
  getter Window::console()
  %{
  	duk_push_this(ctx);
-@@ -721,3 +727,50 @@
+@@ -721,3 +727,61 @@
  setter Window::onwaiting();
  getter Window::onwheel();
  setter Window::onwheel();
@@ -3362,6 +3390,17 @@
 +method Window::scrollBy()
 +%{
 +	return dukky_window_scroll(ctx, true);
++%}
++
++/* QOS: focus: one window, which has it */
++method Window::focus()
++%{
++	return 0;
++%}
++
++method Window::blur()
++%{
++	return 0;
 +%}
 --- a/content/handlers/javascript/duktape/XMLHttpRequest.bnd
 +++ b/content/handlers/javascript/duktape/XMLHttpRequest.bnd

@@ -169,6 +169,11 @@ directory `src/NAME` against `pristine/NAME`, unpacked from the tarball).
   be constructed), `CustomEvent.detail` and `initCustomEvent`
   (`dukky_events.cpp`, `CustomEvent.bnd`); libdom: `preventDefault` on an
   event that isn't cancelable does nothing; `tests/event_constructor_test.html`.
+- Focus for scripts (`dukky_focus.cpp`): `focus()` and `blur()` on
+  elements and the window, `document.activeElement`, `hasFocus()`; only
+  focusable elements take focus; blur, focusout, focus and focusin fire as
+  it moves. Not yet: NetSurf's caret in a text field follows it;
+  `tests/focus_test.html`.
 - The console shows an error with its stack, as browsers' do.
 - `document.createComment` (it was left off); a document's
   `ownerDocument` is null (it was undefined).

@@ -1,0 +1,27 @@
+<!doctype html><meta charset=utf-8>
+<input id=a><input id=b><div id=plain>p</div><div id=t tabindex=-1>t</div><button id=off disabled>x</button>
+<script>
+var r = [], failed = 0, log = [];
+function check(name, got, want) { var ok = got === want; if (!ok) failed++; r.push((ok ? 'ok ' : 'FAIL ') + name + ' = ' + JSON.stringify(got) + (ok ? '' : ' want ' + JSON.stringify(want))); }
+var a = document.getElementById('a'), b = document.getElementById('b');
+['focus', 'blur', 'focusin', 'focusout'].forEach(function (type) {
+  [a, b].forEach(function (el) { el.addEventListener(type, function () { log.push(el.id + ':' + type); }); });
+});
+check('initial', document.activeElement, document.body);
+a.focus();
+check('focused a', document.activeElement, a);
+b.focus();
+check('moved to b', document.activeElement, b);
+check('events', log.join(','), 'a:focus,a:focusin,a:blur,a:focusout,b:focus,b:focusin');
+b.blur();
+check('blurred', document.activeElement, document.body);
+document.getElementById('plain').focus();
+check('not focusable', document.activeElement, document.body);
+var t = document.getElementById('t'); t.focus();
+check('tabindex', document.activeElement, t);
+document.getElementById('off').focus();
+check('disabled', document.activeElement, t);
+check('hasFocus', document.hasFocus(), true);
+console.log('FO ' + (r.length - failed) + '/' + r.length);
+r.forEach(function (x) { console.log('FO ' + x); });
+</script>
