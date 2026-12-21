@@ -1,0 +1,10 @@
+<!doctype html><meta charset=utf-8>
+<div id=d class=a></div>
+<script>
+var d = document.getElementById('d'), r = [];
+r.push(d.classList.toggle('b', undefined) === true && d.className === 'a b');
+r.push(d.classList.toggle('b', undefined) === false && d.className === 'a');
+r.push(d.classList.toggle('c', 'yes') === true && d.classList.contains('c'));
+r.push(d.classList.toggle('c', 0) === false && !d.classList.contains('c'));
+console.log('WIDL ' + r.join(','));
+</script>

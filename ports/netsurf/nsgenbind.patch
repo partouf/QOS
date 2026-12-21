@@ -254,7 +254,40 @@
                  outputf(outc,
                          "\treturn 0;\n");
          }
-@@ -1300,7 +1437,7 @@
+@@ -1229,14 +1366,11 @@
+                 break;
+ 
+         case WEBIDL_TYPE_BOOL:
++                /* QOS: WebIDL converts any value (ToBoolean) */
+                 outputf(outc,
+ 			"\t\tif (!duk_is_boolean(ctx, %d)) {\n"
+-			"\t\t\tif (duk_is_number(ctx, %d)) {\n"
+-			"\t\t\t\tduk_to_boolean(ctx, %d);\n"
+-			"\t\t\t} else {\n"
+-			"\t\t\t\treturn duk_error(ctx, DUK_ERR_ERROR, %s_error_fmt_bool_type, %d, \"%s\");\n"
+-			"\t\t\t}\n"
+-			"\t\t}\n", argidx, argidx, argidx, DLPFX, argidx, argumente->name);
++			"\t\t\tduk_to_boolean(ctx, %d);\n"
++			"\t\t}\n", argidx, argidx);
+                 break;
+ 
+         case WEBIDL_TYPE_FLOAT:
+@@ -1244,11 +1378,12 @@
+         case WEBIDL_TYPE_SHORT:
+         case WEBIDL_TYPE_LONG:
+         case WEBIDL_TYPE_LONGLONG:
++                /* QOS: WebIDL converts any value (ToNumber) */
+                 outputf(outc,
+                         "\t\tif (!duk_is_number(ctx, %d)) {\n"
+-                        "\t\t\treturn duk_error(ctx, DUK_ERR_ERROR, %s_error_fmt_number_type, %d, \"%s\");\n"
++                        "\t\t\tduk_to_number(ctx, %d);\n"
+                         "\t\t}\n",
+-                        argidx, DLPFX, argidx, argumente->name);
++                        argidx, argidx);
+                 break;
+ 
+ 
+@@ -1300,7 +1435,7 @@
          overloade = operatione->overloadv;
  
          outputf(outc,
@@ -263,7 +296,27 @@
                  DLPFX, interfacee->class_name, operatione->name);
          outputf(outc,
                  "{\n");
-@@ -1377,10 +1514,12 @@
+@@ -1313,7 +1448,18 @@
+ 
+         outputf(outc,
+                 "\t/* ensure the parameters are present */\n"
+-                "\tduk_idx_t %s_argc = duk_get_top(ctx);\n\t", DLPFX);
++                "\tduk_idx_t %s_argc = duk_get_top(ctx);\n", DLPFX);
++        if (overloade->optionalc > 0) {
++                /* QOS: WebIDL: an optional argument given as undefined is
++                 * one not given (its default applies) */
++                outputf(outc,
++                        "\twhile (%s_argc > %d && duk_is_undefined(ctx, %s_argc - 1)) {\n"
++                        "\t\t%s_argc--;\n"
++                        "\t}\n"
++                        "\tduk_set_top(ctx, %s_argc);\n",
++                        DLPFX, fixedargc, DLPFX, DLPFX, DLPFX);
++        }
++        outputf(outc, "\t");
+ 
+         if (fixedargc > 0) {
+                 outputf(outc,
+@@ -1377,10 +1523,12 @@
                  WARN(WARNING_UNIMPLEMENTED,
                       "Unimplemented: method %s::%s();",
                       interfacee->name, operatione->name);
@@ -277,7 +330,7 @@
                  }
  
                  outputf(outc,
-@@ -1427,7 +1566,7 @@
+@@ -1427,7 +1575,7 @@
  {
          /* getter definition */
          outputf(outc,
@@ -286,7 +339,7 @@
                  DLPFX, interfacee->class_name, atributee->name);
          outputf(outc,
                  "{\n");
-@@ -1469,10 +1608,12 @@
+@@ -1469,10 +1617,12 @@
               interfacee->name,
               atributee->name,
               type_str);
@@ -300,7 +353,7 @@
          }
  
          outputf(outc,
-@@ -1532,7 +1673,7 @@
+@@ -1532,7 +1682,7 @@
  
         /* setter definition */
          outputf(outc,
@@ -309,7 +362,7 @@
                  DLPFX, interfacee->class_name, atributee->name);
          outputf(outc,
                  "{\n");
-@@ -1573,9 +1714,11 @@
+@@ -1573,9 +1723,11 @@
                       interfacee->name,
                       atributee->name,
                       type_str);

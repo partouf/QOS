@@ -192,6 +192,7 @@ const char *duk_require_string(duk_context *ctx, duk_idx_t idx);
 const char *duk_require_lstring(duk_context *ctx, duk_idx_t idx, duk_size_t *out_len);
 duk_bool_t duk_opt_boolean(duk_context *ctx, duk_idx_t idx, duk_bool_t def_value);
 duk_bool_t duk_to_boolean(duk_context *ctx, duk_idx_t idx);
+duk_double_t duk_to_number(duk_context *ctx, duk_idx_t idx);
 duk_int_t duk_to_int(duk_context *ctx, duk_idx_t idx);
 duk_uint_t duk_to_uint(duk_context *ctx, duk_idx_t idx);
 duk_uint32_t duk_to_uint32(duk_context *ctx, duk_idx_t idx);

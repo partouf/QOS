@@ -29,7 +29,16 @@ Duktape. Not yet a `ports.sh` recipe: built by hand in
   over a `DOMStringMap` (`DOMStringMap.bnd`).
 - `dukky_globals.cpp`: what a page's global object gets that isn't a
   WebIDL interface, before `polyfill.js`: `CSS` (`dukky_css.cpp`: `escape`,
-  `supports`), `crypto` (`dukky_crypto.cpp`: `getRandomValues`,
+  `supports`), `getComputedStyle` (`dukky_computed_style.cpp`: a live,
+  read-only declaration whose values are worked out when read, through a
+  Proxy: a laid-out element's sizes, margins, paddings and border widths
+  from its box, as browsers give them, else the computed values, from
+  `box_computed_style` (the box's style, or selected when the element
+  has no box); a pending rebuild of the box tree is done first
+  (`html_flush_rebox`); about 70 properties, longhands and `overflow`;
+  a pseudo-element, not supported yet, and a disconnected element get the
+  empty declaration; `tests/computed_style_test.html`), `crypto`
+  (`dukky_crypto.cpp`: `getRandomValues`,
   `randomUUID`), `customElements` (`dukky_custom_elements.cpp`: the
   registry only, NetSurf doesn't upgrade elements), `matchMedia` and
   `MediaQueryList` (`dukky_media.cpp`: libcss matches the query against
@@ -110,6 +119,12 @@ directory `src/NAME` against `pristine/NAME`, unpacked from the tarball).
 - Events: every listener a target has (upstream kept one per type: its
   list was walked at the wrong stack slot), capture and bubbling listeners
   on the same node, an error in one reported without stopping the rest.
+- nsgenbind: arguments are converted as WebIDL says: an optional one
+  given as `undefined` is one not given, a `boolean` takes any value
+  (ToBoolean), a number any value (ToNumber); the bindings threw (Monaco's
+  `classList.toggle(name, undefined)`). `DOMTokenList.toggle` as the DOM
+  Standard has it: NetSurf added present tokens and removed missing ones,
+  took a missing `force` as given and returned nothing.
 - nsgenbind: what NetSurf doesn't implement is left off, members and
   whole interfaces, so pages' feature tests see it is missing; methods are
   writable and configurable and attributes configurable, as WebIDL says;

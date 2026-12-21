@@ -141,7 +141,7 @@
  };
  
  /**
-@@ -1305,13 +1307,43 @@
+@@ -1305,13 +1307,105 @@
  			free(ctx);
  			return;
  		}
@@ -153,6 +153,68 @@
  }
  
  
++/* QOS: exported function documented in html/box_construct.h */
++const css_computed_style *
++box_computed_style(html_content *c, dom_node *n, css_select_results **owned)
++{
++	void *data = NULL;
++	dom_node *parent = NULL;
++	dom_element *root = NULL;
++	dom_node_type type;
++	const css_computed_style *parent_style = NULL;
++	const css_computed_style *root_style = NULL;
++	css_select_results *parent_owned = NULL;
++	css_select_results *root_owned = NULL;
++	css_select_results *results;
++
++	*owned = NULL;
++
++	/* the box's, when it has one */
++	if (dom_node_get_user_data(n, corestring_dom___ns_key_box_node_data,
++			&data) == DOM_NO_ERR && data != NULL &&
++			((struct box *) data)->style != NULL) {
++		return ((struct box *) data)->style;
++	}
++	if (c->select_ctx == NULL) {
++		return NULL;
++	}
++
++	/* else selected, with its parent's and the root's */
++	if (dom_node_get_parent_node(n, &parent) == DOM_NO_ERR &&
++			parent != NULL) {
++		if (dom_node_get_node_type(parent, &type) == DOM_NO_ERR &&
++				type == DOM_ELEMENT_NODE) {
++			parent_style = box_computed_style(c, parent,
++					&parent_owned);
++		}
++		dom_node_unref(parent);
++	}
++	if (dom_document_get_document_element(c->document, &root) ==
++			DOM_NO_ERR && root != NULL) {
++		if ((dom_node *) root != n) {
++			root_style = box_computed_style(c, (dom_node *) root,
++					&root_owned);
++		}
++		dom_node_unref(root);
++	}
++	/* (libcss keeps data on a node it selected for: the page's own
++	 * selection left it there) */
++	nscss_forget_node_data(n);
++	results = box_get_style(c, parent_style, root_style, n);
++	if (parent_owned != NULL) {
++		css_select_results_destroy(parent_owned);
++	}
++	if (root_owned != NULL) {
++		css_select_results_destroy(root_owned);
++	}
++	if (results == NULL) {
++		return NULL;
++	}
++	*owned = results;
++	return results->styles[CSS_PSEUDO_ELEMENT_NONE];
++}
++
++
 +/* QOS: exported function documented in html/box_construct.h */
 +nserror dom_to_box_now(dom_node *n, html_content *c, box_construct_complete_cb cb)
 +{
@@ -186,7 +248,7 @@
  /* exported function documented in html/box_construct.h */
  nserror
  dom_to_box(dom_node *n,
-@@ -1341,6 +1373,7 @@
+@@ -1341,6 +1435,7 @@
  	ctx->root_box = NULL;
  	ctx->cb = cb;
  	ctx->bctx = c->bctx;
@@ -196,7 +258,7 @@
  
 --- a/content/handlers/html/box_construct.h
 +++ b/content/handlers/html/box_construct.h
-@@ -110,4 +110,11 @@
+@@ -110,4 +110,22 @@
   */
  bool box_extract_link(const struct html_content *content, const struct dom_string *dsrel, struct nsurl *base, struct nsurl **result);
  
@@ -206,6 +268,17 @@
 + */
 +nserror dom_to_box_now(struct dom_node *n, struct html_content *c,
 +		box_construct_complete_cb cb);
++
++/**
++ * QOS: the computed style of an element (getComputedStyle): its box's, or,
++ * when it has none (display: none, or not boxed yet), selected, with its
++ * parent's and the root's. NULL if there is none yet (no style sheets).
++ *
++ * \param owned  set to the selection results to destroy
++ *		 (css_select_results_destroy) when they were made, else NULL
++ */
++const struct css_computed_style *box_computed_style(struct html_content *c,
++		struct dom_node *n, struct css_select_results **owned);
 +
  #endif
 --- a/content/handlers/html/box.h
@@ -297,7 +370,7 @@
  static bool fire_dom_event(dom_event *event, dom_node *target)
  {
  	dom_exception exc;
-@@ -213,6 +230,287 @@
+@@ -213,6 +230,302 @@
   * \param c        HTML content to complete conversion of
   * \param success  Whether box tree construction was successful
   */
@@ -360,6 +433,16 @@
 +}
 +
 +static void html_destroy_iframe(struct content_html_iframe *iframe);
++
++/* Whether the box tree can be rebuilt now */
++static bool html_can_rebox(const html_content *htmlc)
++{
++	return htmlc->layout != NULL && htmlc->box_conversion_context == NULL &&
++			(htmlc->base.status == CONTENT_STATUS_READY ||
++			 htmlc->base.status == CONTENT_STATUS_DONE) &&
++			!htmlc->base.locked && !htmlc->reflowing &&
++			htmlc->frameset == NULL;
++}
 +
 +/* The box the new tree made for a node, or NULL */
 +static struct box *html_rebox_box_of(dom_node *node)
@@ -451,11 +534,7 @@
 +	union html_selection_owner no_selection = { .none = true };
 +
 +	htmlc->rebox_scheduled = false;
-+	if (htmlc->layout == NULL || htmlc->box_conversion_context != NULL ||
-+	    (htmlc->base.status != CONTENT_STATUS_READY &&
-+	     htmlc->base.status != CONTENT_STATUS_DONE) ||
-+	    htmlc->base.locked || htmlc->reflowing ||
-+	    htmlc->frameset != NULL) {
++	if (!html_can_rebox(htmlc)) {
 +		return;
 +	}
 +	if (dom_document_get_document_element(htmlc->document,
@@ -563,6 +642,15 @@
 +}
 +
 +/* exported in private.h */
++void html_flush_rebox(html_content *htmlc)
++{
++	if (htmlc->rebox_scheduled && !htmlc->reboxing && html_can_rebox(htmlc)) {
++		guit->misc->schedule(-1, html_rebox, htmlc);
++		html_rebox(htmlc);
++	}
++}
++
++/* exported in private.h */
 +void html_schedule_rebox(html_content *htmlc)
 +{
 +	if (htmlc->reboxing) {
@@ -585,7 +673,7 @@
  static void html_box_convert_done(html_content *c, bool success)
  {
  	nserror err;
-@@ -278,6 +576,12 @@
+@@ -278,6 +591,12 @@
  	html_proceed_to_done(c);
  
  	dom_node_unref(html);
@@ -598,7 +686,7 @@
  }
  
  /* Documented in html_internal.h */
-@@ -303,7 +607,8 @@
+@@ -303,7 +622,8 @@
  }
  
  
@@ -608,7 +696,7 @@
  {
  	css_fixed device_dpi = nscss_screen_dpi;
  	unsigned f_size;
-@@ -381,6 +686,7 @@
+@@ -381,6 +701,7 @@
  	 * object, but with its target set to the Document object (and
  	 * the currentTarget set to the Window object)
  	 */
@@ -616,7 +704,7 @@
  	if (htmlc->jsthread != NULL) {
  		js_fire_event(htmlc->jsthread, "load", htmlc->document, NULL);
  	}
-@@ -897,6 +1203,17 @@
+@@ -897,6 +1218,17 @@
  	/* fire a simple event that bubbles named DOMContentLoaded at
  	 * the Document.
  	 */
@@ -634,7 +722,7 @@
  
  	/* get encoding */
  	if (htmlc->encoding == NULL) {
-@@ -1206,6 +1523,17 @@
+@@ -1206,6 +1538,17 @@
  
  	NSLOG(netsurf, INFO, "content %p", c);
  
@@ -952,7 +1040,7 @@
  	/** Box tree, or NULL. */
  	struct box *layout;
  	/** Document background colour. */
-@@ -281,6 +296,28 @@
+@@ -281,6 +296,32 @@
   */
  nserror html_script_free(html_content *htmlc);
  
@@ -973,6 +1061,10 @@
 +/* QOS: the DOM changed: the box tree is rebuilt and laid out again soon
 + * (changes until then go with it) */
 +void html_schedule_rebox(html_content *htmlc);
++
++/* QOS: a scheduled rebuild of the box tree, now (when it can be done):
++ * before a script reads styles or sizes */
++void html_flush_rebox(html_content *htmlc);
 +
 +/* QOS: an object came in after the page was laid out (after a rebuild of
 + * its box tree): the page is laid out and drawn again soon */
@@ -1835,6 +1927,69 @@
 +%{
 +	dom_node_unref(priv->element);
 +%}
+--- a/content/handlers/javascript/duktape/DOMTokenList.bnd
++++ b/content/handlers/javascript/duktape/DOMTokenList.bnd
+@@ -126,13 +126,27 @@
+ 
+ method DOMTokenList::toggle()
+ %{
++	/* QOS: as the DOM Standard says: without force, present tokens go
++	 * and others are added (NetSurf had it the other way round, and took
++	 * the default pushed for a missing force as given); the result is
++	 * whether the token is there now */
+ 	dom_exception exc;
+ 	dom_string *value;
+ 	duk_size_t slen;
+ 	const char *s = duk_require_lstring(ctx, 0, &slen);
+-	bool toggle_set = duk_get_top(ctx) > 1;
+-	bool toggle = duk_opt_boolean(ctx, 1, 0);
++	bool force_given = dukky_argc > 1;
++	bool force = force_given && duk_to_boolean(ctx, 1);
+ 	bool present;
++	bool result;
++
++	if (slen == 0) {
++		return duk_error(ctx, DUK_ERR_SYNTAX_ERROR, "SyntaxError: the token is empty");
++	}
++	for (duk_size_t i = 0; i < slen; i++) {
++		if (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\f' || s[i] == '\r') {
++			return duk_error(ctx, DUK_ERR_ERROR, "InvalidCharacterError: the token has white space");
++		}
++	}
+ 
+ 	exc = dom_string_create_interned((const uint8_t *)s, slen, &value);
+ 	if (exc != DOM_NO_ERR) return 0;
+@@ -143,21 +157,15 @@
+ 		return 0;
+ 	}
+ 
+-	/* Decision matrix is based on present, toggle_set, and toggle */
+-	if (toggle_set) {
+-		if (toggle) {
+-			exc = dom_tokenlist_add(priv->tokens, value);
+-		} else {
+-			exc = dom_tokenlist_remove(priv->tokens, value);
+-		}
+-	} else {
+-		if (present) {
+-			exc = dom_tokenlist_add(priv->tokens, value);
+-		} else {
+-			exc = dom_tokenlist_remove(priv->tokens, value);
+-		}
++	result = force_given ? force : !present;
++	if (result && !present) {
++		exc = dom_tokenlist_add(priv->tokens, value);
++	} else if (!result && present) {
++		exc = dom_tokenlist_remove(priv->tokens, value);
+ 	}
+ 	dom_string_unref(value);
++	if (exc != DOM_NO_ERR) return 0;
+ 
+-	return 0;
++	duk_push_boolean(ctx, result);
++	return 1;
+ %}
+\ No newline at end of file
 --- a/content/handlers/javascript/duktape/dukky.c
 +++ b/content/handlers/javascript/duktape/dukky.c
 @@ -464,10 +464,20 @@
@@ -2120,7 +2275,7 @@
  duk_ret_t dukky_create_object(duk_context *ctx, const char *name, int args);
  duk_bool_t dukky_push_node_stacked(duk_context *ctx);
  duk_bool_t dukky_push_node(duk_context *ctx, struct dom_node *node);
-@@ -57,4 +59,80 @@
+@@ -57,4 +59,81 @@
  /* Log the current stack frame if possible */
  void dukky_log_stack_frame(duk_context *ctx, const char * reason);
  
@@ -2194,6 +2349,7 @@
 +/* QOS: the global object's non-WebIDL objects (dukky_globals.cpp), before
 + * polyfill.js */
 +void dukky_qos_globals(duk_context *ctx);
++void dukky_computed_style_install(duk_context *ctx);
 +void dukky_css_install(duk_context *ctx);
 +void dukky_crypto_install(duk_context *ctx);
 +void dukky_custom_elements_install(duk_context *ctx);
@@ -2520,7 +2676,7 @@
  $(S_JAVASCRIPT_BINDING): $(BINDINGS)
  
 -S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.c
-+S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.cpp duktape/dukky_nodes.cpp duktape/dukky_selectors.cpp duktape/dukky_xhr.cpp duktape/dukky_encoding.cpp duktape/dukky_dataset.cpp duktape/dukky_globals.cpp duktape/dukky_css.cpp duktape/dukky_crypto.cpp duktape/dukky_custom_elements.cpp duktape/dukky_media.cpp duktape/dukky_url.cpp duktape/dukky_url_parser.cpp
++S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.cpp duktape/dukky_nodes.cpp duktape/dukky_selectors.cpp duktape/dukky_xhr.cpp duktape/dukky_encoding.cpp duktape/dukky_dataset.cpp duktape/dukky_globals.cpp duktape/dukky_computed_style.cpp duktape/dukky_css.cpp duktape/dukky_crypto.cpp duktape/dukky_custom_elements.cpp duktape/dukky_media.cpp duktape/dukky_url.cpp duktape/dukky_url_parser.cpp
  
  CFLAGS += -DDUK_OPT_HAVE_CUSTOM_H
 --- a/content/handlers/javascript/duktape/Navigator.bnd

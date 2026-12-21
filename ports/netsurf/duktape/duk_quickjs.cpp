@@ -1566,6 +1566,11 @@ static double to_number(duk_context *ctx, duk_idx_t idx)
 	return number;
 }
 
+duk_double_t duk_to_number(duk_context *ctx, duk_idx_t idx)
+{
+	return to_number(ctx, idx);
+}
+
 duk_int_t duk_to_int(duk_context *ctx, duk_idx_t idx)
 {
 	return clamp_int(to_number(ctx, idx));

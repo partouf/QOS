@@ -1,0 +1,59 @@
+<!doctype html><meta charset=utf-8>
+<style>
+ body { margin: 0; font: 16px sans-serif; color: rgb(10, 20, 30); }
+ #box { width: 200px; height: 50px; padding: 5px 10px; border: 2px solid red; margin: 0 auto 7px 3px;
+        box-sizing: border-box; background: #0f0; position: relative; z-index: 3; float: left; opacity: 0.5; }
+ #hidden { display: none; width: 50%; font-size: 2em; line-height: 1.5; }
+ .wide { width: 300px !important; }
+ span.text { font-weight: bold; text-decoration: underline; }
+</style>
+<div id=box></div><div id=hidden></div><p><span class=text>t</span></p>
+<script>
+var results = [], failed = 0;
+function check(name, got, want) {
+  var ok = got === want; if (!ok) failed++;
+  results.push((ok ? 'ok ' : 'FAIL ') + name + ' = ' + JSON.stringify(got) + (ok ? '' : ' (want ' + JSON.stringify(want) + ')'));
+}
+window.addEventListener('load', function () {
+  setTimeout(function () {
+    var box = document.getElementById('box'), cs = getComputedStyle(box);
+    check('width', cs.width, '200px');
+    check('height', cs.height, '50px');
+    check('padding-left', cs.paddingLeft, '10px');
+    check('border-top-width', cs['border-top-width'], '2px');
+    check('border-top-style', cs.getPropertyValue('border-top-style'), 'solid');
+    check('border-top-color', cs.borderTopColor, 'rgb(255, 0, 0)');
+    check('margin-left', cs.marginLeft, '3px');
+    check('margin-bottom', cs.marginBottom, '7px');
+    check('background-color', cs.backgroundColor, 'rgb(0, 255, 0)');
+    check('color (inherited)', cs.color, 'rgb(10, 20, 30)');
+    check('display (float)', cs.display, 'block');
+    check('position', cs.position, 'relative');
+    check('cssFloat', cs.cssFloat, 'left');
+    check('z-index', cs.zIndex, '3');
+    check('opacity', cs.opacity, '0.5');
+    check('box-sizing', cs.boxSizing, 'border-box');
+    check('font-size', cs.fontSize, '16px');
+    check('unknown', cs.getPropertyValue('no-such-thing'), '');
+    check('length > 0', cs.length > 0, true);
+    check('item(0)', cs.item(0), 'align-content');
+    var hidden = getComputedStyle(document.getElementById('hidden'));
+    check('hidden display', hidden.display, 'none');
+    check('hidden width', hidden.width, '50%');
+    check('hidden font-size', hidden.fontSize, '32px');
+    check('hidden line-height', hidden.lineHeight, '48px');
+    var span = getComputedStyle(document.querySelector('span.text'));
+    check('span font-weight', span.fontWeight, '700');
+    check('span text-decoration-line', span.textDecorationLine, 'underline');
+    check('span width (inline)', span.width, 'auto');
+    box.className = 'wide';
+    check('live after class change', cs.width, '300px');
+    check('pseudo', getComputedStyle(box, '::before').width, '');
+    check('detached', getComputedStyle(document.createElement('div')).display, '');
+    var threw = false; try { getComputedStyle({}); } catch (e) { threw = e instanceof TypeError; }
+    check('not an element', threw, true);
+    console.log('CSTEST ' + (results.length - failed) + '/' + results.length + ' passed');
+    results.forEach(function (r) { console.log('CSTEST ' + r); });
+  }, 200);
+});
+</script>
