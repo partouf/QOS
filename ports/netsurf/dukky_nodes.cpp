@@ -8,6 +8,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+/* NetSurf's and its libraries' headers are C */
+extern "C" {
 #include <dom/dom.h>
 
 #include "utils/log.h"
@@ -16,6 +18,7 @@
 #include "duktape/binding.h"
 #include "duktape/private.h"
 #include "javascript/duktape/dukky.h"
+}
 
 /* A DOM error as a JavaScript one */
 static duk_ret_t throw_dom(duk_context *ctx, dom_exception err)
@@ -56,7 +59,7 @@ static dom_node *node_argument(duk_context *ctx, duk_idx_t idx)
 		return NULL;
 	}
 	duk_get_prop_string(ctx, idx, dukky_magic_string_private);
-	priv = duk_get_pointer(ctx, -1);
+	priv = static_cast<node_private_t *>(duk_get_pointer(ctx, -1));
 	duk_pop(ctx);
 	return priv != NULL ? priv->node : NULL;
 }

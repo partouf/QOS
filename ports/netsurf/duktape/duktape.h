@@ -1,6 +1,6 @@
 /* NetSurf's JavaScript on QuickJS: the part of Duktape's API (2.x) that
  * NetSurf's dukky.c, its bindings and nsgenbind's generated code use, so
- * that they build unchanged. The implementation, duk_quickjs.c, keeps
+ * that they build unchanged. The implementation, duk_quickjs.cpp (C++), keeps
  * Duktape's value stack per thread on top of QuickJS's values. Replaces
  * content/handlers/javascript/duktape/duktape.h (ports/netsurf.sh). */
 #ifndef DUKTAPE_H_INCLUDED

@@ -1,5 +1,5 @@
 /* NetSurf's JavaScript on QuickJS: Duktape's API (duktape.h) on top of
- * QuickJS. Replaces content/handlers/javascript/duktape/duktape.c
+ * QuickJS. Replaces content/handlers/javascript/duktape/duktape.c as duktape.cpp
  * (ports/netsurf.sh).
  *
  * How Duktape's model maps onto QuickJS:
@@ -138,7 +138,7 @@ static JSClassID thread_class;
 
 static struct duk_heap *heap_of_runtime(JSRuntime *runtime)
 {
-	return JS_GetRuntimeOpaque(runtime);
+	return static_cast<struct duk_heap *>(JS_GetRuntimeOpaque(runtime));
 }
 
 static void fatal(struct duk_hthread *thread, const char *message)
@@ -177,7 +177,7 @@ static void push(struct duk_hthread *thread, JSValue value)
 {
 	if (thread->top == thread->size) {
 		duk_idx_t size = thread->size == 0 ? 64 : thread->size * 2;
-		JSValue *values = realloc(thread->values, (size_t)size * sizeof(*values));
+		JSValue *values = static_cast<JSValue *>(realloc(thread->values, (size_t)size * sizeof(*values)));
 		if (values == NULL) {
 			JS_FreeValue(thread->js, value);
 			fatal(thread, "out of memory for the value stack");
@@ -230,7 +230,7 @@ static const char *hand_out(struct duk_hthread *thread, JSValueConst string, duk
 	if (text == NULL) {
 		throw_pending(thread);
 	}
-	handed = malloc(sizeof(*handed));
+	handed = static_cast<struct handed_string *>(malloc(sizeof(*handed)));
 	if (handed == NULL) {
 		JS_FreeCString(thread->js, text);
 		fatal(thread, "out of memory");
@@ -270,8 +270,8 @@ static struct hidden_key *hidden_key(struct duk_hthread *thread, const char *nam
 			return key;
 		}
 	}
-	key = calloc(1, sizeof(*key));
-	if (key == NULL || (key->name = malloc(length + 1)) == NULL) {
+	key = static_cast<struct hidden_key *>(calloc(1, sizeof(*key)));
+	if (key == NULL || (key->name = static_cast<char *>(malloc(length + 1))) == NULL) {
 		fatal(thread, "out of memory");
 	}
 	memcpy(key->name, name, length);
@@ -339,9 +339,9 @@ static void note_hidden_pointer(struct duk_hthread *thread, JSValueConst object,
 	if (JS_GetClassID(object) != object_class || !is_pointer(value)) {
 		return;
 	}
-	extra = JS_GetOpaque(object, object_class);
+	extra = static_cast<struct object_extra *>(JS_GetOpaque(object, object_class));
 	if (extra == NULL) {
-		extra = calloc(1, sizeof(*extra));
+		extra = static_cast<struct object_extra *>(calloc(1, sizeof(*extra)));
 		if (extra == NULL) {
 			fatal(thread, "out of memory");
 		}
@@ -353,7 +353,8 @@ static void note_hidden_pointer(struct duk_hthread *thread, JSValueConst object,
 			return;
 		}
 	}
-	struct hidden_pointer *grown = realloc(extra->hidden, (size_t)(extra->hidden_count + 1) * sizeof(*grown));
+	struct hidden_pointer *grown = static_cast<struct hidden_pointer *>(
+		realloc(extra->hidden, (size_t)(extra->hidden_count + 1) * sizeof(*grown)));
 	if (grown == NULL) {
 		fatal(thread, "out of memory");
 	}
@@ -378,13 +379,13 @@ static bool is_hidden_atom(struct duk_heap *heap, JSAtom atom)
 
 static void object_finalizer(JSRuntime *runtime, JSValueConst object)
 {
-	struct object_extra *extra = JS_GetOpaque(object, object_class);
+	struct object_extra *extra = static_cast<struct object_extra *>(JS_GetOpaque(object, object_class));
 	struct duk_heap *heap = heap_of_runtime(runtime);
 	if (extra == NULL) {
 		return;
 	}
 	if (extra->finalizer != NULL && heap != NULL) {
-		struct pending_finalizer *pending = malloc(sizeof(*pending));
+		struct pending_finalizer *pending = static_cast<struct pending_finalizer *>(malloc(sizeof(*pending)));
 		if (pending != NULL) {
 			pending->finalizer = extra->finalizer;
 			pending->hidden = extra->hidden;
@@ -401,7 +402,7 @@ static void object_finalizer(JSRuntime *runtime, JSValueConst object)
 
 static void thread_finalizer(JSRuntime *runtime, JSValueConst object)
 {
-	struct duk_hthread *thread = JS_GetOpaque(object, thread_class);
+	struct duk_hthread *thread = static_cast<struct duk_hthread *>(JS_GetOpaque(object, thread_class));
 	(void)runtime;
 	if (thread != NULL) {
 		thread->is_dead = true;
@@ -410,9 +411,9 @@ static void thread_finalizer(JSRuntime *runtime, JSValueConst object)
 
 static void register_classes(JSRuntime *runtime)
 {
-	static const JSClassDef object_def = {.class_name = "Object", .finalizer = object_finalizer};
-	static const JSClassDef pointer_def = {.class_name = "Pointer"};
-	static const JSClassDef thread_def = {.class_name = "Thread", .finalizer = thread_finalizer};
+	static const JSClassDef object_def = {.class_name = "Object", .finalizer = object_finalizer, .gc_mark = nullptr, .call = nullptr, .exotic = nullptr};
+	static const JSClassDef pointer_def = {.class_name = "Pointer", .finalizer = nullptr, .gc_mark = nullptr, .call = nullptr, .exotic = nullptr};
+	static const JSClassDef thread_def = {.class_name = "Thread", .finalizer = thread_finalizer, .gc_mark = nullptr, .call = nullptr, .exotic = nullptr};
 	if (object_class == 0) {
 		JS_NewClassID(runtime, &object_class);
 		JS_NewClassID(runtime, &pointer_class);
@@ -515,8 +516,8 @@ static JSValue closure_call(JSContext *js, JSValueConst this_value, int argc, JS
 	 * QuickJS calls a C function through a built-in (Function.prototype.call,
 	 * Reflect.apply, ...) in the built-in's realm, here the heap's, whose
 	 * global object isn't the page's */
-	struct duk_hthread *thread = JS_GetContextOpaque(js);
-	struct c_function *c = opaque;
+	struct duk_hthread *thread = static_cast<struct duk_hthread *>(JS_GetContextOpaque(js));
+	struct c_function *c = static_cast<struct c_function *>(opaque);
 	if (thread->heap->running != NULL) {
 		thread = thread->heap->running;
 	}
@@ -611,7 +612,7 @@ static void begin_top_level(struct duk_hthread *thread)
 /* An exception nothing caught, as NetSurf reports one (dukky.c) */
 static void report_uncaught(JSContext *js, JSValue error)
 {
-	struct duk_hthread *thread = JS_GetContextOpaque(js);
+	struct duk_hthread *thread = static_cast<struct duk_hthread *>(JS_GetContextOpaque(js));
 	push(thread, error);
 	dukky_report_uncaught(thread);
 	duk_pop(thread);
@@ -619,7 +620,7 @@ static void report_uncaught(JSContext *js, JSValue error)
 
 static void track_rejection(JSContext *js, JSValueConst promise, JSValueConst reason, bool is_handled, void *opaque)
 {
-	struct duk_heap *heap = opaque;
+	struct duk_heap *heap = static_cast<struct duk_heap *>(opaque);
 	if (is_handled) {
 		for (struct rejection **at = &heap->rejections; *at != NULL; at = &(*at)->next) {
 			struct rejection *rejection = *at;
@@ -633,7 +634,7 @@ static void track_rejection(JSContext *js, JSValueConst promise, JSValueConst re
 		}
 		return;
 	}
-	struct rejection *rejection = malloc(sizeof *rejection);
+	struct rejection *rejection = static_cast<struct rejection *>(malloc(sizeof *rejection));
 	if (rejection == NULL) {
 		return;
 	}
@@ -681,7 +682,7 @@ static void end_top_level(struct duk_hthread *thread)
 #ifndef DUKTAPE_ON_QUICKJS_NO_TIMEOUT
 static int interrupt(JSContext *js, void *opaque)
 {
-	struct duk_heap *heap = opaque;
+	struct duk_heap *heap = static_cast<struct duk_heap *>(opaque);
 	(void)js;
 	return dukky_check_timeout(heap->memory.udata) ? 1 : 0;
 }
@@ -691,7 +692,7 @@ static int interrupt(JSContext *js, void *opaque)
 
 static struct duk_hthread *new_thread(struct duk_heap *heap, JSContext *js)
 {
-	struct duk_hthread *thread = calloc(1, sizeof(*thread));
+	struct duk_hthread *thread = static_cast<struct duk_hthread *>(calloc(1, sizeof(*thread)));
 	if (thread == NULL) {
 		return NULL;
 	}
@@ -718,7 +719,7 @@ static void free_thread(struct duk_hthread *thread)
 duk_context *duk_create_heap(duk_alloc_function alloc_func, duk_realloc_function realloc_func,
 	duk_free_function free_func, void *heap_udata, duk_fatal_function fatal_handler)
 {
-	struct duk_heap *heap = calloc(1, sizeof(*heap));
+	struct duk_heap *heap = static_cast<struct duk_heap *>(calloc(1, sizeof(*heap)));
 	JSContext *js;
 	if (heap == NULL) {
 		return NULL;
@@ -840,7 +841,7 @@ duk_idx_t duk_push_thread(duk_context *ctx)
 
 duk_context *duk_require_context(duk_context *ctx, duk_idx_t idx)
 {
-	struct duk_hthread *thread = JS_GetOpaque(value_at(ctx, idx), thread_class);
+	struct duk_hthread *thread = static_cast<struct duk_hthread *>(JS_GetOpaque(value_at(ctx, idx), thread_class));
 	if (thread == NULL) {
 		duk_error(ctx, DUK_ERR_TYPE_ERROR, "not a thread");
 	}
@@ -1063,7 +1064,7 @@ static const char *push_vsprintf(duk_context *ctx, const char *fmt, va_list args
 	va_copy(copy, args);
 	length = vsnprintf(NULL, 0, fmt, copy);
 	va_end(copy);
-	text = malloc((size_t)(length < 0 ? 0 : length) + 1);
+	text = static_cast<char *>(malloc((size_t)(length < 0 ? 0 : length) + 1));
 	if (text == NULL) {
 		fatal(ctx, "out of memory");
 	}
@@ -1102,7 +1103,7 @@ duk_idx_t duk_push_array(duk_context *ctx)
 
 duk_idx_t duk_push_c_function(duk_context *ctx, duk_c_function func, duk_idx_t nargs)
 {
-	struct c_function *c = malloc(sizeof(*c));
+	struct c_function *c = static_cast<struct c_function *>(malloc(sizeof(*c)));
 	JSValue function;
 	if (c == NULL) {
 		fatal(ctx, "out of memory");
@@ -1147,7 +1148,7 @@ static void *buffer_memory(JSRuntime *runtime, void *opaque, void *pointer, size
 
 void *duk_push_buffer(duk_context *ctx, duk_size_t size, duk_bool_t dynamic)
 {
-	uint8_t *memory = calloc(1, size == 0 ? 1 : size);
+	uint8_t *memory = static_cast<uint8_t *>(calloc(1, size == 0 ? 1 : size));
 	JSValue buffer;
 	(void)dynamic;
 	if (memory == NULL) {
@@ -1593,7 +1594,7 @@ static JSValue joined(duk_context *ctx, JSValueConst *values, duk_idx_t count)
 			free(text);
 			return JS_EXCEPTION;
 		}
-		grown = realloc(text, length + part_length + 1);
+		grown = static_cast<char *>(realloc(text, length + part_length + 1));
 		if (grown == NULL) {
 			JS_FreeCString(ctx->js, part_text);
 			free(text);
@@ -1876,9 +1877,9 @@ void duk_set_finalizer(duk_context *ctx, duk_idx_t idx)
 	duk_c_function function = (duk_c_function)(uintptr_t)pointer_of(held);
 	JS_FreeValue(ctx->js, held);
 	if (JS_GetClassID(object) == object_class && function != NULL) {
-		struct object_extra *extra = JS_GetOpaque(object, object_class);
+		struct object_extra *extra = static_cast<struct object_extra *>(JS_GetOpaque(object, object_class));
 		if (extra == NULL) {
-			extra = calloc(1, sizeof(*extra));
+			extra = static_cast<struct object_extra *>(calloc(1, sizeof(*extra)));
 			if (extra == NULL) {
 				fatal(ctx, "out of memory");
 			}
@@ -1999,7 +2000,7 @@ duk_int_t duk_safe_call(duk_context *ctx, duk_safe_call_function func, void *uda
 		/* the last returned values, padded or cut to nrets, where the frame began */
 		duk_idx_t available = ctx->top - frame;
 		duk_idx_t keep = returned < available ? returned : available;
-		JSValue *results = calloc((size_t)(nrets > 0 ? nrets : 1), sizeof(JSValue));
+		JSValue *results = static_cast<JSValue *>(calloc((size_t)(nrets > 0 ? nrets : 1), sizeof(JSValue)));
 		if (results == NULL) {
 			fatal(ctx, "out of memory");
 		}
@@ -2022,7 +2023,7 @@ static char *source_copy(duk_context *ctx, const char *prefix, const char *src, 
 {
 	size_t prefix_length = strlen(prefix);
 	size_t suffix_length = strlen(suffix);
-	char *text = malloc(prefix_length + len + suffix_length + 1);
+	char *text = static_cast<char *>(malloc(prefix_length + len + suffix_length + 1));
 	if (text == NULL) {
 		fatal(ctx, "out of memory");
 	}

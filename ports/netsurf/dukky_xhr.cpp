@@ -15,6 +15,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* NetSurf's and its libraries' headers are C (libcss's with restrict) */
+#define restrict __restrict
+extern "C" {
 #include <dom/dom.h>
 #include <nsutils/time.h>
 #include <libwapcaplet/libwapcaplet.h>
@@ -31,6 +34,8 @@
 #include "duktape/binding.h"
 #include "duktape/private.h"
 #include "javascript/duktape/dukky.h"
+}
+#undef restrict
 
 /* The objects with a request in flight, kept from the garbage collector */
 #define XHR_MAP MAGIC(XHR_MAP)
@@ -132,7 +137,7 @@ static bool headers_combine(struct headers *headers, const char *name, size_t na
 		struct header *header = &headers->items[i];
 		if (strlen(header->name) == name_length && strncasecmp(header->name, name, name_length) == 0) {
 			size_t old_length = strlen(header->value);
-			char *combined = realloc(header->value, old_length + 2 + value_length + 1);
+			char *combined = static_cast<char *>(realloc(header->value, old_length + 2 + value_length + 1));
 			if (combined == NULL) {
 				return false;
 			}
@@ -143,7 +148,7 @@ static bool headers_combine(struct headers *headers, const char *name, size_t na
 			return true;
 		}
 	}
-	struct header *items = realloc(headers->items, (headers->count + 1) * sizeof *items);
+	struct header *items = static_cast<struct header *>(realloc(headers->items, (headers->count + 1) * sizeof *items));
 	if (items == NULL) {
 		return false;
 	}
@@ -195,7 +200,7 @@ static bool is_token(const char *text, size_t length)
 
 struct dukky_xhr *dukky_xhr_create(void)
 {
-	return calloc(1, sizeof(struct dukky_xhr));
+	return static_cast<struct dukky_xhr *>(calloc(1, sizeof(struct dukky_xhr)));
 }
 
 static void timeout_fired(void *p);
@@ -423,7 +428,7 @@ static void network_error(struct dukky_xhr *xhr, const char *event)
 
 static void timeout_fired(void *p)
 {
-	struct dukky_xhr *xhr = p;
+	struct dukky_xhr *xhr = static_cast<struct dukky_xhr *>(p);
 	xhr->has_timer = false;
 	if (xhr->is_sending) {
 		network_error(xhr, "timeout");
@@ -432,7 +437,7 @@ static void timeout_fired(void *p)
 
 static void failure_reported(void *p)
 {
-	struct dukky_xhr *xhr = p;
+	struct dukky_xhr *xhr = static_cast<struct dukky_xhr *>(p);
 	xhr->has_failure = false;
 	if (xhr->is_sending) {
 		network_error(xhr, "error");
@@ -450,7 +455,7 @@ static void header_line(struct dukky_xhr *xhr, const char *line, size_t length)
 	}
 	if (length > 5 && strncmp(line, "HTTP/", 5) == 0) {
 		headers_clear(&xhr->response_headers);
-		const char *at = memchr(line, ' ', length);
+		const char *at = static_cast<const char *>(memchr(line, ' ', length));
 		long status = 0;
 		const char *text = "";
 		size_t text_length = 0;
@@ -479,7 +484,7 @@ static void header_line(struct dukky_xhr *xhr, const char *line, size_t length)
 			line++;
 			length--;
 		}
-		char *longer = realloc(last->value, old_length + 1 + length + 1);
+		char *longer = static_cast<char *>(realloc(last->value, old_length + 1 + length + 1));
 		if (longer != NULL) {
 			longer[old_length] = ' ';
 			memcpy(longer + old_length + 1, line, length);
@@ -488,7 +493,7 @@ static void header_line(struct dukky_xhr *xhr, const char *line, size_t length)
 		}
 		return;
 	}
-	const char *colon = memchr(line, ':', length);
+	const char *colon = static_cast<const char *>(memchr(line, ':', length));
 	if (colon == NULL) {
 		return;
 	}
@@ -546,7 +551,7 @@ static bool append_data(struct dukky_xhr *xhr, const uint8_t *data, size_t lengt
 		while (capacity < xhr->length + length) {
 			capacity *= 2;
 		}
-		uint8_t *grown = realloc(xhr->data, capacity);
+		uint8_t *grown = static_cast<uint8_t *>(realloc(xhr->data, capacity));
 		if (grown == NULL) {
 			return false;
 		}
@@ -642,7 +647,7 @@ static bool start_fetch(struct dukky_xhr *xhr, nsurl *url)
 	for (size_t i = 0; i < xhr->request_headers.count; i++) {
 		const struct header *header = &xhr->request_headers.items[i];
 		size_t length = strlen(header->name) + 2 + strlen(header->value) + 1;
-		lines[i] = malloc(length);
+		lines[i] = static_cast<char *>(malloc(length));
 		if (lines[i] == NULL) {
 			for (size_t j = 0; j < i; j++) {
 				free(lines[j]);
@@ -719,7 +724,7 @@ static void redirect(struct dukky_xhr *xhr, const char *target)
 
 static void fetch_message(const fetch_msg *msg, void *p)
 {
-	struct dukky_xhr *xhr = p;
+	struct dukky_xhr *xhr = static_cast<struct dukky_xhr *>(p);
 	duk_context *ctx;
 
 	switch (msg->type) {
@@ -814,7 +819,7 @@ static window_private_t *window_of(duk_context *ctx)
 	window_private_t *window;
 	duk_push_global_object(ctx);
 	duk_get_prop_string(ctx, -1, PRIVATE_MAGIC);
-	window = duk_get_pointer(ctx, -1);
+	window = static_cast<window_private_t *>(duk_get_pointer(ctx, -1));
 	duk_pop_2(ctx);
 	return window;
 }
@@ -976,7 +981,7 @@ static duk_ret_t take_body(duk_context *ctx, struct dukky_xhr *xhr, bool *is_tex
 	if (duk_get_top(ctx) < 1 || duk_is_undefined(ctx, 0) || duk_is_null(ctx, 0)) {
 		return 0;
 	}
-	bytes = duk_get_buffer_data(ctx, 0, &length);
+	bytes = static_cast<const char *>(duk_get_buffer_data(ctx, 0, &length));
 	if (bytes == NULL) {
 		bytes = duk_safe_to_lstring(ctx, 0, &length);
 		*is_text = true;
@@ -1124,7 +1129,7 @@ duk_ret_t dukky_xhr_get_all_response_headers(duk_context *ctx, struct dukky_xhr 
 		duk_push_string(ctx, "");
 		return 1;
 	}
-	sorted = malloc(count * sizeof *sorted);
+	sorted = static_cast<struct header *>(malloc(count * sizeof *sorted));
 	if (sorted == NULL) {
 		return duk_error(ctx, DUK_ERR_RANGE_ERROR, "out of memory");
 	}
@@ -1133,7 +1138,7 @@ duk_ret_t dukky_xhr_get_all_response_headers(duk_context *ctx, struct dukky_xhr 
 	for (size_t i = 0; i < count; i++) {
 		length += strlen(sorted[i].name) + 2 + strlen(sorted[i].value) + 2;
 	}
-	text = malloc(length + 1);
+	text = static_cast<char *>(malloc(length + 1));
 	if (text == NULL) {
 		free(sorted);
 		return duk_error(ctx, DUK_ERR_RANGE_ERROR, "out of memory");

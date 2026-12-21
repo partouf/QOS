@@ -441,7 +441,7 @@ function qosCanConstruct(Class, ...argument) {
 })(globalThis);
 
 /* crypto.getRandomValues and crypto.randomUUID, from the system's random
- * numbers (duk_quickjs.c's __qos_fill_random); no crypto.subtle */
+ * numbers (duk_quickjs.cpp's __qos_fill_random); no crypto.subtle */
 (function (global) {
   'use strict';
   const fill = global.__qos_fill_random;
@@ -572,7 +572,7 @@ function qosCanConstruct(Class, ...argument) {
 })(globalThis);
 
 /* The prototype of the static NodeLists of querySelectorAll, which are
- * arrays (dukky_selectors.c): a NodeList whose length, items and iteration
+ * arrays (dukky_selectors.cpp): a NodeList whose length, items and iteration
  * are the array's */
 (function (global) {
   var proto = Object.create(global.NodeList ? global.NodeList.prototype : Object.prototype);

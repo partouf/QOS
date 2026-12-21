@@ -357,7 +357,7 @@
 --- a/content/handlers/javascript/duktape/CharacterData.bnd
 +++ b/content/handlers/javascript/duktape/CharacterData.bnd
 @@ -0,0 +1,62 @@
-+/* CharacterData binding: QOS's ParentNode and ChildNode members (dukky_nodes.c)
++/* CharacterData binding: QOS's ParentNode and ChildNode members (dukky_nodes.cpp)
 + */
 +
 +method CharacterData::before()
@@ -494,7 +494,7 @@
 +%}
 +
 +
-+/* QOS: ParentNode and ChildNode (dukky_nodes.c) */
++/* QOS: ParentNode and ChildNode (dukky_nodes.cpp) */
 +
 +method Document::append()
 +%{
@@ -521,7 +521,7 @@
 +	return dukky_push_child_element_count(ctx, ((node_private_t *)priv)->node);
 +%}
 +
-+/* QOS: selectors (dukky_selectors.c) */
++/* QOS: selectors (dukky_selectors.cpp) */
 +method Document::querySelector()
 +%{
 +	return dukky_selectors_query(ctx, ((node_private_t *)priv)->node, false);
@@ -539,7 +539,7 @@
 --- a/content/handlers/javascript/duktape/DocumentFragment.bnd
 +++ b/content/handlers/javascript/duktape/DocumentFragment.bnd
 @@ -0,0 +1,38 @@
-+/* DocumentFragment binding: QOS's ParentNode and ChildNode members (dukky_nodes.c)
++/* DocumentFragment binding: QOS's ParentNode and ChildNode members (dukky_nodes.cpp)
 + */
 +
 +method DocumentFragment::append()
@@ -567,7 +567,7 @@
 +	return dukky_push_child_element_count(ctx, ((node_private_t *)priv)->node);
 +%}
 +
-+/* QOS: selectors (dukky_selectors.c) */
++/* QOS: selectors (dukky_selectors.cpp) */
 +method DocumentFragment::querySelector()
 +%{
 +	return dukky_selectors_query(ctx, ((node_private_t *)priv)->node, false);
@@ -580,7 +580,7 @@
 --- a/content/handlers/javascript/duktape/DocumentType.bnd
 +++ b/content/handlers/javascript/duktape/DocumentType.bnd
 @@ -0,0 +1,22 @@
-+/* DocumentType binding: QOS's ParentNode and ChildNode members (dukky_nodes.c)
++/* DocumentType binding: QOS's ParentNode and ChildNode members (dukky_nodes.cpp)
 + */
 +
 +method DocumentType::before()
@@ -868,7 +868,7 @@
  
 +
 +/* QOS: the DOM's ParentNode and ChildNode operations and element-only
-+ * child and sibling getters, for several bindings (dukky_nodes.c); the
++ * child and sibling getters, for several bindings (dukky_nodes.cpp); the
 + * operations take their arguments from index 0 on */
 +duk_ret_t dukky_parent_append(duk_context *ctx, struct dom_node *parent);
 +duk_ret_t dukky_parent_prepend(duk_context *ctx, struct dom_node *parent);
@@ -880,7 +880,7 @@
 +duk_ret_t dukky_push_last_element_child(duk_context *ctx, struct dom_node *parent);
 +duk_ret_t dukky_push_child_element_count(duk_context *ctx, struct dom_node *parent);
 +duk_ret_t dukky_push_element_sibling(duk_context *ctx, struct dom_node *node, bool is_next);
-+/* QOS: selectors (dukky_selectors.c); the selectors are argument 0 */
++/* QOS: selectors (dukky_selectors.cpp); the selectors are argument 0 */
 +duk_ret_t dukky_selectors_query(duk_context *ctx, struct dom_node *root, bool is_all);
 +duk_ret_t dukky_selectors_matches(duk_context *ctx, struct dom_node *element);
 +duk_ret_t dukky_selectors_closest(duk_context *ctx, struct dom_node *element);
@@ -893,7 +893,7 @@
 + * reported */
 +duk_int_t dukky_pcall_method(duk_context *ctx, duk_idx_t nargs);
 +
-+/* QOS: XMLHttpRequest (dukky_xhr.c) */
++/* QOS: XMLHttpRequest (dukky_xhr.cpp) */
 +struct dukky_xhr;
 +struct dukky_xhr *dukky_xhr_create(void);
 +void dukky_xhr_destroy(struct dukky_xhr *xhr);
@@ -957,7 +957,7 @@
  	return 1;
  %}
 +
-+/* QOS: ParentNode and ChildNode (dukky_nodes.c) */
++/* QOS: ParentNode and ChildNode (dukky_nodes.cpp) */
 +
 +method Element::append()
 +%{
@@ -989,7 +989,7 @@
 +	return dukky_child_remove(ctx, ((node_private_t *)priv)->node);
 +%}
 +
-+/* QOS: selectors (dukky_selectors.c) */
++/* QOS: selectors (dukky_selectors.cpp) */
 +method Element::querySelector()
 +%{
 +	return dukky_selectors_query(ctx, ((node_private_t *)priv)->node, false);
@@ -1183,7 +1183,7 @@
  $(S_JAVASCRIPT_BINDING): $(BINDINGS)
  
 -S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.c
-+S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.c duktape/dukky_nodes.c duktape/dukky_selectors.c duktape/dukky_xhr.c
++S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.cpp duktape/dukky_nodes.cpp duktape/dukky_selectors.cpp duktape/dukky_xhr.cpp
  
  CFLAGS += -DDUK_OPT_HAVE_CUSTOM_H
 --- a/content/handlers/javascript/duktape/Navigator.bnd
@@ -1274,7 +1274,7 @@
 +++ b/content/handlers/javascript/duktape/XMLHttpRequest.bnd
 @@ -0,0 +1,112 @@
 +/* XMLHttpRequest binding: QOS: the XMLHttpRequest Standard's object on
-+ * NetSurf's fetchers (dukky_xhr.c); the event handlers (onload, ...) are
++ * NetSurf's fetchers (dukky_xhr.cpp); the event handlers (onload, ...) are
 + * plain properties, which dukky_xhr.c calls */
 +
 +class XMLHttpRequest {

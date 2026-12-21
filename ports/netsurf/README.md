@@ -14,13 +14,14 @@ Duktape. Not yet a `ports.sh` recipe: built by hand in
 - `qos_surface.c`: libnsfb's surface `qos` (copied to
   `src/surface/qos.c`), on `qos_screen.cpp` (the module `display` and the
   keyboard; built to `Output/ports/netsurf/obj/qos_screen.o`).
-- `duktape/duktape.h`, `duktape/duk_quickjs.c`: the part of Duktape's API
+- `duktape/duktape.h`, `duktape/duk_quickjs.cpp`: the part of Duktape's API
   that NetSurf uses, on QuickJS (copied over NetSurf's
-  `content/handlers/javascript/duktape/duktape.{h,c}`).
-- `dukky_nodes.c`, `dukky_selectors.c`: DOM operations and selectors in C
+  `content/handlers/javascript/duktape/duktape.h` and, as `duktape.cpp`,
+  `duktape.c`).
+- `dukky_nodes.cpp`, `dukky_selectors.cpp`: DOM operations and selectors
   (copied to the same directory; `netsurf.patch` adds them to its
   Makefile).
-- `dukky_xhr.c`: XMLHttpRequest (https://xhr.spec.whatwg.org/) on
+- `dukky_xhr.cpp`: XMLHttpRequest (https://xhr.spec.whatwg.org/) on
   NetSurf's fetchers, without CORS (copied there too; `XMLHttpRequest.bnd`
   and `WebIDL/xhr.idl` come with `netsurf.patch`).
 - `polyfill-qos.js`: web APIs in JavaScript, appended to NetSurf's
@@ -48,6 +49,13 @@ Duktape. Not yet a `ports.sh` recipe: built by hand in
    after make chose what to compile), then `strip -o nsfb.stripped nsfb`.
    `build_all.sh` rebuilds the libraries and NetSurf from scratch (after
    flags change).
+
+Our native files are C++ (`CXXFLAGS` in `env.sh`: C++26, no exceptions or
+RTTI, since the shim leaves frames with longjmp as Duktape's errors do);
+they include NetSurf's and the libraries' C headers in `extern "C"`.
+libdom's headers had `namespace` as a parameter name (`libdom.patch`:
+`ns_uri`). `quickjs.h` goes into `prefix/include` itself: NetSurf's
+dependency step for C++ doesn't see `CXXFLAGS`.
 
 Everything is `-O3` (`env.sh`; QuickJS by hand: `-O3 -fno-lto -D_GNU_SOURCE`,
 quickjs.c takes about half a minute) on the toolchain's `-march=btver1`;

@@ -14,6 +14,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* NetSurf's and its libraries' headers are C */
+extern "C" {
 #include <dom/dom.h>
 #include <libwapcaplet/libwapcaplet.h>
 
@@ -23,14 +25,17 @@
 #include "duktape/binding.h"
 #include "duktape/private.h"
 #include "javascript/duktape/dukky.h"
+}
 
 /* libdom's own: a live collection of the elements below root that
  * is_in_collection accepts (src/html/html_collection.h) */
 struct dom_node_internal;
+extern "C" {
 typedef bool (*is_in_collection_function)(struct dom_node_internal *node, void *context);
 dom_exception _dom_html_collection_create(struct dom_html_document *document,
 		struct dom_node_internal *root, is_in_collection_function is_in_collection,
 		void *context, struct dom_html_collection **collection);
+}
 
 enum combinator {
 	COMBINATOR_NONE,
@@ -90,7 +95,7 @@ struct simple {
 	lwc_string *class_name;
 	const char *value;
 	size_t value_length;
-	enum attribute_operator operator;
+	enum attribute_operator comparison;
 	bool is_caseless;
 	enum pseudo pseudo;
 	long a, b; /* an+b */
@@ -148,7 +153,7 @@ static bool keep(void ***items, size_t *count, size_t *capacity, void *item)
 {
 	if (*count == *capacity) {
 		size_t capacity_next = *capacity != 0 ? *capacity * 2 : 16;
-		void **grown = realloc(*items, capacity_next * sizeof **items);
+		void **grown = static_cast<void **>(realloc(*items, capacity_next * sizeof **items));
 		if (grown == NULL) {
 			return false;
 		}
@@ -238,7 +243,7 @@ static bool buffer_add(struct buffer *buffer, const char *bytes, size_t length)
 		while (capacity < buffer->length + length) {
 			capacity *= 2;
 		}
-		char *grown = realloc(buffer->data, capacity);
+		char *grown = static_cast<char *>(realloc(buffer->data, capacity));
 		if (grown == NULL) {
 			return false;
 		}
@@ -376,7 +381,7 @@ static bool read_escape(struct parser *parser, struct buffer *buffer)
 /* The identifier at the parser, decoded, in the arena; NULL if there is none */
 static const char *read_identifier(struct parser *parser, size_t *length)
 {
-	struct buffer buffer = {0};
+	struct buffer buffer = {};
 	const char *identifier = NULL;
 	if (!is_identifier_start(parser)) {
 		return NULL;
@@ -392,7 +397,7 @@ static const char *read_identifier(struct parser *parser, size_t *length)
 		}
 	}
 	if (is_ok) {
-		char *copy = arena_allocate(parser->arena, buffer.length + 1);
+		char *copy = static_cast<char *>(arena_allocate(parser->arena, buffer.length + 1));
 		if (copy != NULL) {
 			memcpy(copy, buffer.data, buffer.length);
 			*length = buffer.length;
@@ -407,7 +412,7 @@ static const char *read_identifier(struct parser *parser, size_t *length)
 
 static const char *read_string(struct parser *parser, size_t *length)
 {
-	struct buffer buffer = {0};
+	struct buffer buffer = {};
 	const char *string = NULL;
 	char quote = parser->text[parser->at++];
 	bool is_ok = true;
@@ -426,7 +431,7 @@ static const char *read_string(struct parser *parser, size_t *length)
 	}
 	if (is_ok && !is_end(parser)) {
 		parser->at++;
-		char *copy = arena_allocate(parser->arena, buffer.length + 1);
+		char *copy = static_cast<char *>(arena_allocate(parser->arena, buffer.length + 1));
 		if (copy != NULL) {
 			memcpy(copy, buffer.data, buffer.length);
 			*length = buffer.length;
@@ -472,19 +477,19 @@ static bool parse_attribute(struct parser *parser, struct simple *simple)
 	char c = peek(parser);
 	if (c == ']') {
 		parser->at++;
-		simple->operator = ATTRIBUTE_EXISTS;
+		simple->comparison = ATTRIBUTE_EXISTS;
 		return simple->name != NULL;
 	}
 	if (c == '=') {
-		simple->operator = ATTRIBUTE_EQUALS;
+		simple->comparison = ATTRIBUTE_EQUALS;
 		parser->at++;
 	} else if (peek_at(parser, 1) == '=') {
 		switch (c) {
-		case '~': simple->operator = ATTRIBUTE_WORD; break;
-		case '|': simple->operator = ATTRIBUTE_DASH; break;
-		case '^': simple->operator = ATTRIBUTE_PREFIX; break;
-		case '$': simple->operator = ATTRIBUTE_SUFFIX; break;
-		case '*': simple->operator = ATTRIBUTE_CONTAINS; break;
+		case '~': simple->comparison = ATTRIBUTE_WORD; break;
+		case '|': simple->comparison = ATTRIBUTE_DASH; break;
+		case '^': simple->comparison = ATTRIBUTE_PREFIX; break;
+		case '$': simple->comparison = ATTRIBUTE_SUFFIX; break;
+		case '*': simple->comparison = ATTRIBUTE_CONTAINS; break;
 		default: return false;
 		}
 		parser->at += 2;
@@ -754,7 +759,7 @@ static bool parse_compound(struct parser *parser, struct compound *compound)
 		return false; /* namespaces */
 	}
 	for (;;) {
-		struct simple simple = {0};
+		struct simple simple = {};
 		bool is_simple = true;
 		size_t length = 0;
 		char c = peek(parser);
@@ -791,7 +796,8 @@ static bool parse_compound(struct parser *parser, struct compound *compound)
 		}
 		has_any = true;
 		if (is_simple) {
-			compound->simples = arena_grow(parser->arena, compound->simples, compound->simple_count, sizeof simple);
+			compound->simples = static_cast<struct simple *>(
+				arena_grow(parser->arena, compound->simples, compound->simple_count, sizeof simple));
 			if (compound->simples == NULL) {
 				return false;
 			}
@@ -813,12 +819,13 @@ static enum combinator combinator_of(char c)
 
 static bool add_compound(struct parser *parser, struct complex *complex, enum combinator left)
 {
-	struct compound compound = {0};
+	struct compound compound = {};
 	compound.left = left;
 	if (!parse_compound(parser, &compound)) {
 		return false;
 	}
-	complex->compounds = arena_grow(parser->arena, complex->compounds, complex->count, sizeof compound);
+	complex->compounds = static_cast<struct compound *>(
+		arena_grow(parser->arena, complex->compounds, complex->count, sizeof compound));
 	if (complex->compounds == NULL) {
 		return false;
 	}
@@ -865,16 +872,17 @@ static bool parse_complex(struct parser *parser, struct complex *complex, bool i
 /* Selectors separated by commas, up to the end or a ")" (left there) */
 static struct selector_list *parse_list(struct parser *parser, bool is_relative)
 {
-	struct selector_list *list = arena_allocate(parser->arena, sizeof *list);
+	struct selector_list *list = static_cast<struct selector_list *>(arena_allocate(parser->arena, sizeof *list));
 	if (list == NULL) {
 		return NULL;
 	}
 	for (;;) {
-		struct complex complex = {0};
+		struct complex complex = {};
 		if (!parse_complex(parser, &complex, is_relative)) {
 			return NULL;
 		}
-		list->items = arena_grow(parser->arena, list->items, list->count, sizeof complex);
+		list->items = static_cast<struct complex *>(
+			arena_grow(parser->arena, list->items, list->count, sizeof complex));
 		if (list->items == NULL) {
 			return NULL;
 		}
@@ -1059,7 +1067,7 @@ static bool is_value_match(const struct simple *simple, const char *value, size_
 	const char *wanted = simple->value;
 	size_t wanted_length = simple->value_length;
 	bool is_caseless = simple->is_caseless;
-	switch (simple->operator) {
+	switch (simple->comparison) {
 	case ATTRIBUTE_EXISTS:
 		return true;
 	case ATTRIBUTE_EQUALS:
@@ -1454,7 +1462,7 @@ static void context_for(struct match_context *context, dom_node *root)
 
 duk_ret_t dukky_selectors_query(duk_context *ctx, struct dom_node *root, bool is_all)
 {
-	struct arena arena = {0};
+	struct arena arena = {};
 	struct selector_list *list = selectors_argument(ctx, &arena);
 	struct match_context context;
 	context_for(&context, root);
@@ -1496,7 +1504,7 @@ duk_ret_t dukky_selectors_query(duk_context *ctx, struct dom_node *root, bool is
 
 duk_ret_t dukky_selectors_matches(duk_context *ctx, struct dom_node *element)
 {
-	struct arena arena = {0};
+	struct arena arena = {};
 	struct selector_list *list = selectors_argument(ctx, &arena);
 	struct match_context context = {element};
 	bool is_match = matches_list(list, element, &context);
@@ -1507,7 +1515,7 @@ duk_ret_t dukky_selectors_matches(duk_context *ctx, struct dom_node *element)
 
 duk_ret_t dukky_selectors_closest(duk_context *ctx, struct dom_node *element)
 {
-	struct arena arena = {0};
+	struct arena arena = {};
 	struct selector_list *list = selectors_argument(ctx, &arena);
 	struct match_context context = {element};
 	dom_node *at = dom_node_ref(element);
@@ -1562,7 +1570,8 @@ static struct class_names *class_names_of(const char *text, size_t length)
 			at++;
 		}
 	}
-	struct class_names *names = calloc(1, sizeof *names + count * sizeof *names->names);
+	struct class_names *names = static_cast<struct class_names *>(
+		calloc(1, sizeof *names + count * sizeof *names->names));
 	if (names == NULL) {
 		lwc_string_unref(interned);
 		return NULL;
@@ -1587,7 +1596,7 @@ static struct class_names *class_names_of(const char *text, size_t length)
 
 static bool has_class_names(struct dom_node_internal *node, void *context)
 {
-	const struct class_names *names = context;
+	const struct class_names *names = static_cast<const struct class_names *>(context);
 	if (names->count == 0) {
 		return false;
 	}
