@@ -141,6 +141,13 @@ directory `src/NAME` against `pristine/NAME`, unpacked from the tarball).
 - `insertAdjacentElement`, `insertAdjacentText` (added to `WebIDL/dom.idl`)
   and `insertAdjacentHTML` (`dukky_nodes.cpp`), as the DOM Standard and
   DOM Parsing have them; `tests/insert_adjacent_test.html`.
+- `ParentNode.children` on elements, documents and fragments (it was left
+  off): a live HTMLCollection of the element children (`dukky_selectors.cpp`);
+  lists give `undefined` past their end (`generics.js`: it was `null`);
+  `tests/children_test.html`. `HTMLInputElement.type` can be set (jQuery
+  sets it while it loads).
+- libdom: setting `textContent` to "" leaves no children (it left an
+  empty text node: jQuery's parsed HTML started with one).
 - The console shows an error with its stack, as browsers' do.
 - `document.createComment` (it was left off); a document's
   `ownerDocument` is null (it was undefined).

@@ -511,7 +511,19 @@
  				(dom_event_target *) e, &success);
 --- a/src/core/node.c
 +++ b/src/core/node.c
-@@ -2457,8 +2457,9 @@
+@@ -1506,6 +1506,11 @@
+ 		dom_node_unref(r);
+ 	}
+ 
++	/* QOS: the empty string replaces the children with nothing (DOM
++	 * Standard: string replace all), not with an empty text node */
++	if (content == NULL || dom_string_byte_length(content) == 0)
++		return DOM_NO_ERR;
++
+ 	doc = node->owner;
+ 	assert(doc != NULL);
+ 
+@@ -2457,8 +2462,9 @@
  	ntargets_allocated = 0;
  	ntargets = 0;
  
@@ -523,7 +535,7 @@
  		struct listener_entry *le = target->eti.listeners;
  		bool target_has_listener = false;
  
-@@ -2541,7 +2542,7 @@
+@@ -2541,7 +2547,7 @@
  	/* Bubbling phase */
  	evt->phase = DOM_BUBBLING_PHASE;
  

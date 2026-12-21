@@ -1699,3 +1699,57 @@ duk_ret_t dukky_selectors_by_class_name(duk_context *ctx, struct dom_node *root)
 	}
 	return 1;
 }
+
+/* ParentNode.children: the element children, a live HTMLCollection (the
+ * same each time, kept on the node's object) */
+static bool is_element_child(struct dom_node_internal *node, void *root)
+{
+	dom_node_type type = DOM_ELEMENT_NODE;
+	dom_node *parent = NULL;
+	if (dom_node_get_node_type((dom_node *)node, &type) != DOM_NO_ERR || type != DOM_ELEMENT_NODE ||
+			dom_node_get_parent_node((dom_node *)node, &parent) != DOM_NO_ERR || parent == NULL) {
+		return false;
+	}
+	dom_node_unref(parent);
+	return parent == root;
+}
+
+#define CHILDREN_MAGIC MAGIC(PARENT_NODE_CHILDREN)
+duk_ret_t dukky_push_children(duk_context *ctx, struct dom_node *root)
+{
+	duk_push_this(ctx);
+	duk_get_prop_string(ctx, -1, CHILDREN_MAGIC);
+	if (duk_is_object(ctx, -1)) {
+		return 1;
+	}
+	duk_pop(ctx);
+	dom_document *document = NULL;
+	dom_node_type type = DOM_ELEMENT_NODE;
+	dom_node_get_node_type(root, &type);
+	if (type == DOM_DOCUMENT_NODE) {
+		document = (dom_document *)dom_node_ref(root);
+	} else if (dom_node_get_owner_document(root, &document) != DOM_NO_ERR) {
+		document = NULL;
+	}
+	if (document == NULL) {
+		return duk_error(ctx, DUK_ERR_ERROR, "the node has no document");
+	}
+	struct dom_html_collection *collection = NULL;
+	dom_exception err = _dom_html_collection_create((struct dom_html_document *)document,
+		(struct dom_node_internal *)root, is_element_child, root, &collection);
+	dom_node_unref(document);
+	if (err != DOM_NO_ERR) {
+		return duk_error(ctx, DUK_ERR_RANGE_ERROR, "out of memory");
+	}
+	dukky_push_generics(ctx, "makeListProxy");
+	duk_push_pointer(ctx, collection);
+	dukky_create_object(ctx, PROTO_NAME(HTMLCOLLECTION), 1);
+	dom_html_collection_unref(collection);
+	if (dukky_pcall(ctx, 1, false) != 0) {
+		NSLOG(dukky, DEBUG, "Unable to construct the collection");
+		return 0;
+	}
+	duk_dup(ctx, -1);
+	duk_put_prop_string(ctx, -3, CHILDREN_MAGIC);
+	return 1;
+}

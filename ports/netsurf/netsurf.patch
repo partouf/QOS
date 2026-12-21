@@ -1858,7 +1858,7 @@
  getter Document::cookie()
  %{
  	char *cookie_str;
-@@ -580,3 +649,59 @@
+@@ -580,3 +649,65 @@
  setter Document::onwaiting();
  getter Document::onwheel();
  setter Document::onwheel();
@@ -1918,9 +1918,15 @@
 +%{
 +	return dukky_selectors_by_class_name(ctx, ((node_private_t *)priv)->node);
 +%}
++
++/* QOS: ParentNode.children (it was left off) */
++getter Document::children()
++%{
++	return dukky_push_children(ctx, ((node_private_t *)priv)->node);
++%}
 --- a/content/handlers/javascript/duktape/DocumentFragment.bnd
 +++ b/content/handlers/javascript/duktape/DocumentFragment.bnd
-@@ -0,0 +1,38 @@
+@@ -0,0 +1,44 @@
 +/* DocumentFragment binding: QOS's ParentNode and ChildNode members (dukky_nodes.cpp)
 + */
 +
@@ -1958,6 +1964,12 @@
 +method DocumentFragment::querySelectorAll()
 +%{
 +	return dukky_selectors_query(ctx, ((node_private_t *)priv)->node, true);
++%}
++
++/* QOS: ParentNode.children (it was left off) */
++getter DocumentFragment::children()
++%{
++	return dukky_push_children(ctx, ((node_private_t *)priv)->node);
 +%}
 --- a/content/handlers/javascript/duktape/DocumentType.bnd
 +++ b/content/handlers/javascript/duktape/DocumentType.bnd
@@ -2363,7 +2375,7 @@
  duk_ret_t dukky_create_object(duk_context *ctx, const char *name, int args);
  duk_bool_t dukky_push_node_stacked(duk_context *ctx);
  duk_bool_t dukky_push_node(duk_context *ctx, struct dom_node *node);
-@@ -57,4 +59,93 @@
+@@ -57,4 +59,95 @@
  /* Log the current stack frame if possible */
  void dukky_log_stack_frame(duk_context *ctx, const char * reason);
  
@@ -2437,6 +2449,8 @@
 + * (dukky_nodes.cpp): where at 0, what at 1 */
 +enum dukky_adjacent { DUKKY_ADJACENT_ELEMENT, DUKKY_ADJACENT_TEXT, DUKKY_ADJACENT_HTML };
 +duk_ret_t dukky_insert_adjacent(duk_context *ctx, struct dom_node *element, enum dukky_adjacent kind);
++/* QOS: ParentNode.children (dukky_selectors.cpp) */
++duk_ret_t dukky_push_children(duk_context *ctx, struct dom_node *root);
 +/* QOS: HTMLTemplateElement.content (dukky_nodes.cpp) */
 +duk_ret_t dukky_template_content_push(duk_context *ctx, struct dom_node *element);
 +/* QOS: requestAnimationFrame, cancelAnimationFrame (dukky_globals.cpp) */
@@ -2564,7 +2578,7 @@
  %}
  
  setter Element::innerHTML()
-@@ -573,3 +660,78 @@
+@@ -573,3 +660,84 @@
  	}
  	return 1;
  %}
@@ -2643,6 +2657,12 @@
 +%{
 +	return dukky_insert_adjacent(ctx, priv->parent.node, DUKKY_ADJACENT_HTML);
 +%}
++
++/* QOS: ParentNode.children (it was left off) */
++getter Element::children()
++%{
++	return dukky_push_children(ctx, ((node_private_t *)priv)->node);
++%}
 --- a/content/handlers/javascript/duktape/EventTarget.bnd
 +++ b/content/handlers/javascript/duktape/EventTarget.bnd
 @@ -46,13 +46,15 @@
@@ -2684,7 +2704,7 @@
  			/* ... listeners callback candidate candidatecallback */
 --- a/content/handlers/javascript/duktape/generics.js
 +++ b/content/handlers/javascript/duktape/generics.js
-@@ -7,20 +7,41 @@
+@@ -7,20 +7,42 @@
   * object which is used by the rest of the bindings.
   */
  
@@ -2720,7 +2740,8 @@
 -		if (typeof key == 'number') {
 -		    return target.item(key);
 +		if (indexOf(key) >= 0) {
-+		    return target.item(indexOf(key));
++		    /* QOS: past the end it isn't there (item() gives null) */
++		    return indexOf(key) < target.length ? target.item(indexOf(key)) : undefined;
 +		} else if (key === Symbol.iterator) {
 +		    /* QOS: for (... of list), [...list] */
 +		    return function* () {
@@ -2731,7 +2752,7 @@
  		} else {
  		    return target[key];
  		}
-@@ -31,15 +52,15 @@
+@@ -31,15 +53,16 @@
      makeNodeMapProxy: function(inner) {
  	return new Proxy(inner, {
  	    has: function(target, key) {
@@ -2747,11 +2768,12 @@
 -		if (typeof key == 'number') {
 -		    return target.item(key);
 +		if (indexOf(key) >= 0) {
-+		    return target.item(indexOf(key));
++		    /* QOS: past the end it isn't there (item() gives null) */
++		    return indexOf(key) < target.length ? target.item(indexOf(key)) : undefined;
  		} else {
  		    var attr = target.getNamedItem(key);
  		    if (attr) {
-@@ -127,3 +148,4 @@
+@@ -127,3 +150,4 @@
  	return Formatter.apply(result);
      }
  };
@@ -2825,6 +2847,36 @@
 +%{
 +	return dukky_dataset_push(ctx, ((node_private_t *)priv)->node);
  %}
+--- a/content/handlers/javascript/duktape/HTMLInputElement.bnd
++++ b/content/handlers/javascript/duktape/HTMLInputElement.bnd
+@@ -62,3 +62,27 @@
+ setter HTMLInputElement::size();
+ 
+ getter HTMLInputElement::type();
++
++/* QOS: sets the type attribute, as the HTML Standard says (it was read
++ * only: jQuery sets it while it loads) */
++setter HTMLInputElement::type()
++%{
++	duk_size_t length;
++	const char *text = duk_safe_to_lstring(ctx, 0, &length);
++	dom_string *name;
++	dom_string *value;
++	dom_exception exc;
++
++	exc = dom_string_create((const uint8_t *)"type", 4, &name);
++	if (exc != DOM_NO_ERR) return 0;
++	exc = dom_string_create((const uint8_t *)text, length, &value);
++	if (exc != DOM_NO_ERR) {
++		dom_string_unref(name);
++		return 0;
++	}
++	exc = dom_element_set_attribute(((node_private_t *)priv)->node,
++			name, value);
++	dom_string_unref(name);
++	dom_string_unref(value);
++	return 0;
++%}
 --- a/content/handlers/javascript/duktape/HTMLSelectElement.bnd
 +++ b/content/handlers/javascript/duktape/HTMLSelectElement.bnd
 @@ -24,3 +24,40 @@

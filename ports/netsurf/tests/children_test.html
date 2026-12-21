@@ -1,0 +1,14 @@
+<!doctype html><meta charset=utf-8>
+<div id=d>text<b>1</b><!--c--><i>2</i></div>
+<script>
+var d = document.getElementById('d'), c = d.children, r = [];
+r.push(c.length === 2 && c[0].tagName === 'B' && c[1].tagName === 'I');
+r.push(d.children === c);
+d.appendChild(document.createElement('u'));
+r.push(c.length === 3 && c[2].tagName === 'U');
+r.push(document.children.length === 1 && document.children[0] === document.documentElement);
+var f = document.createDocumentFragment(); f.appendChild(document.createElement('p')); f.appendChild(document.createTextNode('t'));
+r.push(f.children.length === 1);
+r.push(c[5] === undefined);
+console.log('CH ' + r.join(','));
+</script>
