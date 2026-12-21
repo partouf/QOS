@@ -25,11 +25,10 @@
 // Closing a held end gives it back (fs::let_go), and so does the end of
 // the program, however it ends: the other side then sees the end, or EPIPE.
 #include "files/pipes.h"
+#include "files/detail/stream_io.h"
 #include "per_file.h"
 
-#include "qos/modules/channels.h"
 #include "qos/modules/fs.h"
-#include "qos/runtime/programs.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -49,7 +48,6 @@ namespace qos::posix::pipes::detail {
 
 constexpr std::size_t PIPE_SIZE = 4096;
 static_assert(PIPE_SIZE <= fs::STREAM_PIECE);	// share: the buffer goes into the new stream in one piece
-constexpr std::uint32_t REST_MICROSECONDS = 100;	// between two looks at a shared pipe, as channels
 
 struct Pipe {
 	bool is_used;
@@ -103,55 +101,6 @@ std::size_t take(Pipe &pipe, const std::span<char> into)
 	return count;
 }
 
-// What fs::read gives, with the programs that ended meanwhile counted out:
-// channels does that at any call
-std::uint32_t read_stream(const Pipe &pipe, const std::string &path, const std::span<char> into)
-{
-	static_cast<void>(channels::terminal_of(channels::IN));
-	const auto got = fs::read(path, 0, into);
-	if (got == fs::NO_SIZE) {
-		return 0;
-	}
-	// the started writers ended, but this program can still write
-	return got == 0 && !into.empty() && pipe.has_writer ? fs::NOT_YET : got;
-}
-
-ssize_t read_shared(Pipe &pipe, const std::span<char> into, const bool waits)
-{
-	const auto path = path_of(pipe);
-	for (;;) {
-		const auto got = read_stream(pipe, path, into);
-		if (got != fs::NOT_YET) {
-			return static_cast<ssize_t>(got);
-		}
-		if (!waits) {
-			return descriptors::failed(EAGAIN);
-		}
-		qos::runtime::rest(REST_MICROSECONDS);
-	}
-}
-
-ssize_t write_shared(const Pipe &pipe, const std::span<const char> from, const bool waits)
-{
-	const auto path = path_of(pipe);
-	std::size_t done = 0;
-	while (done < from.size()) {
-		static_cast<void>(channels::terminal_of(channels::IN));	// counts out who ended
-		const auto written = fs::write(path, 0, from.subspan(done));
-		if (written == fs::NO_SIZE) {
-			return done != 0 ? static_cast<ssize_t>(done) : descriptors::failed(EPIPE);
-		}
-		if (written != fs::NOT_YET) {
-			done += written;
-		} else if (waits) {
-			qos::runtime::rest(REST_MICROSECONDS);
-		} else {
-			return done != 0 ? static_cast<ssize_t>(done) : descriptors::failed(EAGAIN);
-		}
-	}
-	return static_cast<ssize_t>(done);
-}
-
 ssize_t pipe_read(const descriptors::OpenFile file, const std::span<char> into)
 {
 	auto &pipe = of(file);
@@ -162,7 +111,7 @@ ssize_t pipe_read(const descriptors::OpenFile file, const std::span<char> into)
 		return static_cast<ssize_t>(take(pipe, into));
 	}
 	if (pipe.number != 0) {
-		return read_shared(pipe, into, !descriptors::is_nonblocking(file));
+		return stream_io::read(path_of(pipe), into, pipe.has_writer, !descriptors::is_nonblocking(file));
 	}
 	return pipe.has_writer ? descriptors::failed(EAGAIN) : 0;
 }
@@ -171,7 +120,7 @@ ssize_t pipe_write(const descriptors::OpenFile file, const std::span<const char>
 {
 	auto &pipe = of(file);
 	if (pipe.number != 0) {
-		return write_shared(pipe, from, !descriptors::is_nonblocking(file));
+		return stream_io::write(path_of(pipe), from, !descriptors::is_nonblocking(file));
 	}
 	if (!pipe.has_reader) {
 		return descriptors::failed(EPIPE);
@@ -224,42 +173,17 @@ int pipe_status(descriptors::OpenFile, struct stat *status)
 	return 0;
 }
 
-// Whether there is something, or the end, is asked by reading into the
-// buffer, but only once fs says the stream is empty: a program started
-// with this end may be the one to read what is in it
-short shared_read_readiness(Pipe &pipe, const short events)
-{
-	const auto path = path_of(pipe);
-	fs::Entry entry;
-	if (pipe.count != 0 || (fs::status(path, entry) && entry.size != 0)) {
-		return static_cast<short>(events & POLLIN);
-	}
-	pipe.first = 0;
-	const auto got = read_stream(pipe, path, std::span{pipe.data, PIPE_SIZE});
-	if (got == fs::NOT_YET) {
-		return 0;
-	}
-	pipe.count = got;
-	return static_cast<short>(got != 0 ? events & POLLIN : POLLHUP);
-}
-
-short shared_write_readiness(const Pipe &pipe, const short events)
-{
-	const auto path = path_of(pipe);
-	static_cast<void>(channels::terminal_of(channels::IN));	// counts out who ended
-	fs::Entry entry;
-	const std::span<const char> nothing{pipe.data, 0};	// a module call takes no null pointer
-	if (fs::write(path, 0, nothing) == fs::NO_SIZE || !fs::status(path, entry)) {
-		return POLLERR;
-	}
-	return static_cast<short>(fs::STREAM_SIZE - entry.size >= fs::STREAM_PIECE ? events & POLLOUT : 0);
-}
-
 short pipe_readiness(const descriptors::OpenFile file, const short events)
 {
 	auto &pipe = of(file);
 	if (pipe.number != 0) {
-		return is_read_end(file) ? shared_read_readiness(pipe, events) : shared_write_readiness(pipe, events);
+		if (!is_read_end(file)) {
+			return stream_io::write_readiness(path_of(pipe), events);
+		}
+		if (pipe.count == 0) {
+			pipe.first = 0;	// what is read ahead goes into the buffer
+		}
+		return stream_io::read_readiness(path_of(pipe), std::span{pipe.data, PIPE_SIZE}, pipe.count, pipe.has_writer, events);
 	}
 	short ready = 0;
 	if ((events & POLLIN) != 0 && pipe.count > 0) {

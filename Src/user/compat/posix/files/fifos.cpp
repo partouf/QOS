@@ -1,11 +1,10 @@
 // Streams opened by their path (see fifos.h). Reading and writing wait as a
-// shared pipe's do (pipes.cpp), unless the descriptor is non-blocking.
+// shared pipe's do (stream_io.h), unless the descriptor is non-blocking.
 #include "files/fifos.h"
+#include "files/detail/stream_io.h"
 #include "per_file.h"
 
-#include "qos/modules/channels.h"
 #include "qos/modules/fs.h"
-#include "qos/runtime/programs.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -22,7 +21,6 @@
 
 namespace qos::posix::fifos::detail {
 
-constexpr std::uint32_t REST_MICROSECONDS = 100;	// between two looks, as channels and pipes.cpp
 constexpr std::size_t LOOK_AHEAD = 512;	// what a readiness question may read ahead
 
 constexpr auto READER = static_cast<std::uint32_t>(fs::StreamEnd::READER);
@@ -49,18 +47,6 @@ std::string_view path_of(const Fifo &fifo)
 	return {fifo.path, fifo.path_length};
 }
 
-// What fs::read gives, with the programs that ended meanwhile counted out
-// (channels does that at any call); 0: no writer left, and the stream empty
-std::uint32_t read_stream(const Fifo &fifo, const std::span<char> into)
-{
-	static_cast<void>(channels::terminal_of(channels::IN));
-	const auto got = fs::read(path_of(fifo), 0, into);
-	if (got == fs::NO_SIZE) {
-		return 0;
-	}
-	return got == 0 && !into.empty() && fifo.holds_writer ? fs::NOT_YET : got;
-}
-
 std::size_t take_ahead(Fifo &fifo, const std::span<char> into)
 {
 	const auto count = std::min(into.size(), fifo.ahead_count);
@@ -82,16 +68,7 @@ ssize_t fifo_read(const descriptors::OpenFile file, const std::span<char> into)
 	if (fifo.ahead_count != 0) {
 		return static_cast<ssize_t>(take_ahead(fifo, into));
 	}
-	for (;;) {
-		const auto got = read_stream(fifo, into);
-		if (got != fs::NOT_YET) {
-			return static_cast<ssize_t>(got);
-		}
-		if (descriptors::is_nonblocking(file)) {
-			return descriptors::failed(EAGAIN);
-		}
-		qos::runtime::rest(REST_MICROSECONDS);
-	}
+	return stream_io::read(path_of(fifo), into, fifo.holds_writer, !descriptors::is_nonblocking(file));
 }
 
 ssize_t fifo_write(const descriptors::OpenFile file, const std::span<const char> from)
@@ -100,22 +77,7 @@ ssize_t fifo_write(const descriptors::OpenFile file, const std::span<const char>
 	if (!fifo.holds_writer) {
 		return descriptors::failed(EBADF);
 	}
-	std::size_t done = 0;
-	while (done < from.size()) {
-		static_cast<void>(channels::terminal_of(channels::IN));	// counts out who ended
-		const auto written = fs::write(path_of(fifo), 0, from.subspan(done));
-		if (written == fs::NO_SIZE) {
-			return done != 0 ? static_cast<ssize_t>(done) : descriptors::failed(EPIPE);
-		}
-		if (written != fs::NOT_YET) {
-			done += written;
-		} else if (!descriptors::is_nonblocking(file)) {
-			qos::runtime::rest(REST_MICROSECONDS);
-		} else {
-			return done != 0 ? static_cast<ssize_t>(done) : descriptors::failed(EAGAIN);
-		}
-	}
-	return static_cast<ssize_t>(done);
+	return stream_io::write(path_of(fifo), from, !descriptors::is_nonblocking(file));
 }
 
 int fifo_close(const descriptors::OpenFile file)
@@ -141,37 +103,17 @@ int fifo_status(descriptors::OpenFile, struct stat *status)
 	return 0;
 }
 
-// Whether there is something, or the end: fs's count of the bytes in it,
-// and when that is 0 a read ahead, which also learns of the end
+// The bytes read ahead go into a buffer made the first time
 short read_readiness(Fifo &fifo, const short events)
 {
-	fs::Entry entry;
-	if (fifo.ahead_count != 0 || (fs::status(path_of(fifo), entry) && entry.size != 0)) {
-		return static_cast<short>(events & POLLIN);
-	}
 	if (fifo.ahead == nullptr) {
 		fifo.ahead = static_cast<char *>(malloc(LOOK_AHEAD));
 		if (fifo.ahead == nullptr) {
 			return 0;
 		}
 	}
-	const auto got = read_stream(fifo, std::span{fifo.ahead, LOOK_AHEAD});
-	if (got == fs::NOT_YET) {
-		return 0;
-	}
-	fifo.ahead_count = got;
-	return static_cast<short>(got != 0 ? events & POLLIN : POLLHUP);
-}
-
-short write_readiness(const Fifo &fifo, const short events)
-{
-	static_cast<void>(channels::terminal_of(channels::IN));	// counts out who ended
-	fs::Entry entry;
-	const char none = 0;
-	if (fs::write(path_of(fifo), 0, std::span<const char>{&none, 0}) == fs::NO_SIZE || !fs::status(path_of(fifo), entry)) {
-		return POLLERR;
-	}
-	return static_cast<short>(fs::STREAM_SIZE - entry.size >= fs::STREAM_PIECE ? events & POLLOUT : 0);
+	return stream_io::read_readiness(path_of(fifo), std::span{fifo.ahead, LOOK_AHEAD}, fifo.ahead_count, fifo.holds_writer,
+		events);
 }
 
 short fifo_readiness(const descriptors::OpenFile file, const short events)
@@ -182,7 +124,7 @@ short fifo_readiness(const descriptors::OpenFile file, const short events)
 		ready |= read_readiness(fifo, events);
 	}
 	if (fifo.holds_writer && (events & POLLOUT) != 0) {
-		ready |= write_readiness(fifo, events);
+		ready |= stream_io::write_readiness(path_of(fifo), events);
 	}
 	return ready;
 }
