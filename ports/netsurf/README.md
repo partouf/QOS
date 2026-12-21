@@ -55,6 +55,9 @@ Duktape. Not yet a `ports.sh` recipe: built by hand in
   Shorthands aren't expanded (`margin` doesn't give `margin-left`) and
   values aren't checked (libcss ignores what it can't use);
   `tests/inline_style_test.html`.
+- `innerHTML`'s setter keeps what comes before the `<html>` hubbub makes
+  (a comment, text) and then the body's children (it took the first
+  child for the html element: HTML starting with a comment set nothing).
 - `dukky_serialize.cpp`: HTML serialization (the HTML Standard's
   "serializing HTML fragments") for `Element.innerHTML`'s getter (it
   returned "") and `outerHTML` (getter, and a setter that parses through

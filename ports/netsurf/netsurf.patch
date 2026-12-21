@@ -2693,7 +2693,99 @@
  %}
  
  setter Element::innerHTML()
-@@ -573,3 +660,145 @@
+@@ -489,37 +576,63 @@
+ 		if (exc != DOM_NO_ERR) goto out;
+ 	}
+ 
+-	/* 2. the first child in the fragment will be an HTML element
+-	 * because that's how hubbub works, walk through that to the body
+-	 * element hubbub will have created, we want to migrate that element's
+-	 * children into ourself.
+-	 */
++	/* 2. QOS: the fragment's nodes in order: those before the html
++	 * element hubbub made (a comment, text) as they are, then the body's
++	 * children (it took the first child for the html element: a leading
++	 * comment left the element empty) */
+ 	exc = dom_node_get_first_child(fragment, &html);
+ 	if (exc != DOM_NO_ERR) goto out;
+-
+-	/* We can then ask that HTML element to give us its body */
+-	exc = dom_element_get_elements_by_tag_name(html, corestring_dom_BODY, &bodies);
+-	if (exc != DOM_NO_ERR) goto out;
+-
+-	/* And now we can get the body which will be the zeroth body */
+-	exc = dom_nodelist_item(bodies, 0, &body);
+-	if (exc != DOM_NO_ERR) goto out;
+-
+-	/* 3. Migrate the children */
+-	exc = dom_node_get_first_child(body, &child);
+-	if (exc != DOM_NO_ERR) goto out;
+-	while (child != NULL) {
+-		struct dom_node *cref;
+-		exc = dom_node_remove_child(body, child, &cref);
+-		if (exc != DOM_NO_ERR) goto out;
+-		dom_node_unref(cref);
+-		exc = dom_node_append_child(priv->parent.node, child, &cref);
+-		if (exc != DOM_NO_ERR) goto out;
+-		dom_node_unref(cref);
+-		dom_node_unref(child);
+-		child = NULL;
+-		exc = dom_node_get_first_child(body, &child);
++	while (html != NULL) {
++		struct dom_node *next = NULL, *cref;
++		dom_node_type type;
++		exc = dom_node_get_next_sibling(html, &next);
+ 		if (exc != DOM_NO_ERR) goto out;
++		exc = dom_node_get_node_type(html, &type);
++		if (exc == DOM_NO_ERR && type == DOM_ELEMENT_NODE) {
++			/* the body's children */
++			exc = dom_element_get_elements_by_tag_name(html, corestring_dom_BODY, &bodies);
++			if (exc == DOM_NO_ERR) {
++				exc = dom_nodelist_item(bodies, 0, &body);
++			}
++			if (exc == DOM_NO_ERR && body != NULL) {
++				exc = dom_node_get_first_child(body, &child);
++				while (exc == DOM_NO_ERR && child != NULL) {
++					exc = dom_node_remove_child(body, child, &cref);
++					if (exc == DOM_NO_ERR) {
++						dom_node_unref(cref);
++						exc = dom_node_append_child(priv->parent.node, child, &cref);
++						if (exc == DOM_NO_ERR) dom_node_unref(cref);
++					}
++					dom_node_unref(child);
++					child = NULL;
++					if (exc == DOM_NO_ERR)
++						exc = dom_node_get_first_child(body, &child);
++				}
++			}
++			if (bodies != NULL) {
++				dom_nodelist_unref(bodies);
++				bodies = NULL;
++			}
++			if (body != NULL) {
++				dom_node_unref(body);
++				body = NULL;
++			}
++		} else if (exc == DOM_NO_ERR) {
++			/* as it is */
++			exc = dom_node_remove_child(fragment, html, &cref);
++			if (exc == DOM_NO_ERR) {
++				dom_node_unref(cref);
++				exc = dom_node_append_child(priv->parent.node, html, &cref);
++				if (exc == DOM_NO_ERR) dom_node_unref(cref);
++			}
++		}
++		dom_node_unref(html);
++		html = next;
++		if (exc != DOM_NO_ERR) {
++			if (next != NULL) dom_node_unref(next);
++			html = NULL;
++			goto out;
++		}
+ 	}
+ out:
+ 	if (parser != NULL) {
+@@ -573,3 +686,145 @@
  	}
  	return 1;
  %}
