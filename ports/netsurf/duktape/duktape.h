@@ -166,10 +166,13 @@ duk_bool_t duk_is_null(duk_context *ctx, duk_idx_t idx);
 duk_bool_t duk_is_boolean(duk_context *ctx, duk_idx_t idx);
 duk_bool_t duk_is_number(duk_context *ctx, duk_idx_t idx);
 duk_bool_t duk_is_string(duk_context *ctx, duk_idx_t idx);
+const char *duk_get_lstring(duk_context *ctx, duk_idx_t idx, duk_size_t *out_len);
 duk_bool_t duk_is_object(duk_context *ctx, duk_idx_t idx);
 duk_bool_t duk_is_function(duk_context *ctx, duk_idx_t idx);
 void *duk_get_buffer_data(duk_context *ctx, duk_idx_t idx, duk_size_t *out_size);
 void duk_json_decode(duk_context *ctx, duk_idx_t idx);
+/* [... target handler] -> [... proxy] (Duktape 2's; flags: 0) */
+duk_idx_t duk_push_proxy(duk_context *ctx, duk_uint_t proxy_flags);
 duk_bool_t duk_is_array(duk_context *ctx, duk_idx_t idx);
 duk_bool_t duk_get_boolean(duk_context *ctx, duk_idx_t idx);
 duk_int_t duk_get_int(duk_context *ctx, duk_idx_t idx);
@@ -216,6 +219,7 @@ void duk_set_finalizer(duk_context *ctx, duk_idx_t idx);
 
 /* Calls, compiling, errors */
 void duk_call(duk_context *ctx, duk_idx_t nargs);
+void duk_call_method(duk_context *ctx, duk_idx_t nargs);
 duk_int_t duk_pcall(duk_context *ctx, duk_idx_t nargs);
 duk_int_t duk_pcall_method(duk_context *ctx, duk_idx_t nargs);
 duk_int_t duk_safe_call(duk_context *ctx, duk_safe_call_function func, void *udata, duk_idx_t nargs,

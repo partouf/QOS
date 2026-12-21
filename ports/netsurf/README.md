@@ -24,6 +24,8 @@ Duktape. Not yet a `ports.sh` recipe: built by hand in
 - `dukky_encoding.cpp`: TextDecoder and TextEncoder (Encoding Standard,
   UTF-8; `WebIDL/encoding.idl` and their `.bnd` files come with
   `netsurf.patch`).
+- `dukky_dataset.cpp`: `HTMLElement.dataset`, a Proxy with native traps
+  over a `DOMStringMap` (`DOMStringMap.bnd`).
 - `dukky_xhr.cpp`: XMLHttpRequest (https://xhr.spec.whatwg.org/) on
   NetSurf's fetchers, without CORS (copied there too; `XMLHttpRequest.bnd`
   and `WebIDL/xhr.idl` come with `netsurf.patch`).

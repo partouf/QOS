@@ -1,0 +1,27 @@
+<!doctype html><meta charset=utf-8><h1 id=x data-foo-bar="1" data-bs-toggle="tab" class=c>no</h1>
+<script>
+var out = [];
+try {
+  var h = document.getElementById('x');
+  var a = h.attributes;
+  var names = [];
+  for (var i = 0; i < a.length; i++) names.push(a[i].name + '=' + a[i].value);
+  out.push(names.join(' '));
+  out.push(a[0] instanceof Attr, a[0] instanceof Node, a[0].ownerElement === h, a[0].localName);
+  out.push(JSON.stringify(Object.keys(h.dataset)), h.dataset.fooBar, h.dataset.bsToggle, 'fooBar' in h.dataset, 'nope' in h.dataset);
+  h.dataset.newThing = 5;
+  out.push(h.getAttribute('data-new-thing'));
+  delete h.dataset.fooBar;
+  out.push(h.hasAttribute('data-foo-bar'), JSON.stringify({...h.dataset}));
+  var ds = h.dataset, threw = 'no';
+  out.push(ds === h.dataset, ds instanceof DOMStringMap, typeof ds.hasOwnProperty, ds.nothing);
+  try { ds['foo-bar'] = 1; } catch (e) { threw = e.name; }
+  out.push(threw);
+  ds.Foo = 'x';
+  out.push(h.getAttribute('data--foo'), Object.keys(ds).join(','), ds.Foo);
+  Object.defineProperty(ds, 'viaDefine', {value: 7});
+  var sym = Symbol('s'); ds[sym] = 3;
+  out.push(h.getAttribute('data-via-define'), ds[sym], delete ds.missing, 'viaDefine' in ds, Object.getOwnPropertyDescriptor(ds, 'viaDefine').value);
+} catch (e) { out.push('ERROR ' + e + ' ' + e.stack); }
+console.log('ATTRDONE ' + out.join(' | '));
+</script>

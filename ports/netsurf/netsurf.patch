@@ -602,6 +602,26 @@
 +%{
 +	return dukky_child_remove(ctx, ((node_private_t *)priv)->node);
 +%}
+--- a/content/handlers/javascript/duktape/DOMStringMap.bnd
++++ b/content/handlers/javascript/duktape/DOMStringMap.bnd
+@@ -0,0 +1,17 @@
++/* DOMStringMap binding: QOS: HTMLElement.dataset's target, holding the
++ * element (dukky_dataset.cpp makes the Proxy around it) */
++
++class DOMStringMap {
++	private struct dom_node *element;
++};
++
++init DOMStringMap(struct dom_node *element)
++%{
++	priv->element = element;
++	dom_node_ref(element);
++%}
++
++fini DOMStringMap()
++%{
++	dom_node_unref(priv->element);
++%}
 --- a/content/handlers/javascript/duktape/dukky.c
 +++ b/content/handlers/javascript/duktape/dukky.c
 @@ -464,10 +464,20 @@
@@ -866,7 +886,7 @@
  duk_ret_t dukky_create_object(duk_context *ctx, const char *name, int args);
  duk_bool_t dukky_push_node_stacked(duk_context *ctx);
  duk_bool_t dukky_push_node(duk_context *ctx, struct dom_node *node);
-@@ -57,4 +59,68 @@
+@@ -57,4 +59,71 @@
  /* Log the current stack frame if possible */
  void dukky_log_stack_frame(duk_context *ctx, const char * reason);
  
@@ -933,6 +953,9 @@
 +duk_ret_t dukky_encoding_encoder_constructor(duk_context *ctx);
 +duk_ret_t dukky_encoding_encoder_encode(duk_context *ctx);
 +duk_ret_t dukky_encoding_encoder_encode_into(duk_context *ctx);
++
++/* QOS: HTMLElement.dataset (dukky_dataset.cpp), this the element */
++duk_ret_t dukky_dataset_push(duk_context *ctx, struct dom_node *element);
 +
  #endif
 --- a/content/handlers/javascript/duktape/Element.bnd
@@ -1192,6 +1215,18 @@
 +	dom_node_unref(node);
 +	return 1;
 +%}
+--- a/content/handlers/javascript/duktape/HTMLElement.bnd
++++ b/content/handlers/javascript/duktape/HTMLElement.bnd
+@@ -160,3 +160,9 @@
+ 	}
+ 	return 1;
+ %}
++
++/* QOS: dataset, a DOMStringMap over the data-* attributes (dukky_dataset.cpp) */
++getter HTMLElement::dataset()
++%{
++	return dukky_dataset_push(ctx, ((node_private_t *)priv)->node);
++%}
 --- a/content/handlers/javascript/duktape/Makefile
 +++ b/content/handlers/javascript/duktape/Makefile
 @@ -55,6 +55,6 @@
@@ -1199,7 +1234,7 @@
  $(S_JAVASCRIPT_BINDING): $(BINDINGS)
  
 -S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.c
-+S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.cpp duktape/dukky_nodes.cpp duktape/dukky_selectors.cpp duktape/dukky_xhr.cpp duktape/dukky_encoding.cpp
++S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.cpp duktape/dukky_nodes.cpp duktape/dukky_selectors.cpp duktape/dukky_xhr.cpp duktape/dukky_encoding.cpp duktape/dukky_dataset.cpp
  
  CFLAGS += -DDUK_OPT_HAVE_CUSTOM_H
 --- a/content/handlers/javascript/duktape/Navigator.bnd
@@ -1252,7 +1287,7 @@
  
  	preface	%{
  /* DukTape JavaScript bindings for NetSurf browser
-@@ -64,6 +66,13 @@
+@@ -64,6 +66,14 @@
  #include "DOMSettableTokenList.bnd"
  #include "NamedNodeMap.bnd"
  #include "Element.bnd"
@@ -1263,10 +1298,11 @@
 +#include "XMLHttpRequest.bnd"
 +#include "TextDecoder.bnd"
 +#include "TextEncoder.bnd"
++#include "DOMStringMap.bnd"
  #include "HTMLCollection.bnd"
  #include "Location.bnd"
  #include "Navigator.bnd"
-@@ -193,6 +202,7 @@
+@@ -193,6 +203,7 @@
  init CharacterData(struct dom_node_character_data *character_data::node);
  init DocumentFragment(struct dom_document *document::node);
  init DocumentType(struct dom_document *document::node);

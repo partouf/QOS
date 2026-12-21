@@ -1260,6 +1260,15 @@ duk_bool_t duk_is_string(duk_context *ctx, duk_idx_t idx)
 	return JS_IsString(value_at(ctx, idx));
 }
 
+duk_idx_t duk_push_proxy(duk_context *ctx, duk_uint_t proxy_flags)
+{
+	(void)proxy_flags;
+	JSValue proxy = checked(ctx, JS_NewProxy(ctx->js, value_at(ctx, -2), value_at(ctx, -1)));
+	duk_pop_2(ctx);
+	push(ctx, proxy);
+	return duk_get_top(ctx) - 1;
+}
+
 duk_bool_t duk_is_function(duk_context *ctx, duk_idx_t idx)
 {
 	return JS_IsFunction(ctx->js, value_at(ctx, idx));
@@ -1415,6 +1424,18 @@ const char *duk_get_string(duk_context *ctx, duk_idx_t idx)
 {
 	JSValueConst value = value_at(ctx, idx);
 	return JS_IsString(value) ? hand_out(ctx, value, NULL) : NULL;
+}
+
+const char *duk_get_lstring(duk_context *ctx, duk_idx_t idx, duk_size_t *out_len)
+{
+	JSValueConst value = value_at(ctx, idx);
+	if (!JS_IsString(value)) {
+		if (out_len != NULL) {
+			*out_len = 0;
+		}
+		return NULL;
+	}
+	return hand_out(ctx, value, out_len);
 }
 
 void *duk_get_pointer(duk_context *ctx, duk_idx_t idx)
@@ -1970,6 +1991,11 @@ static void call(duk_context *ctx, duk_idx_t nargs, bool has_this)
 void duk_call(duk_context *ctx, duk_idx_t nargs)
 {
 	call(ctx, nargs, false);
+}
+
+void duk_call_method(duk_context *ctx, duk_idx_t nargs)
+{
+	call(ctx, nargs, true);
 }
 
 /* Protected calls: the exception, if any, is the result */
