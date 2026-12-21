@@ -10,7 +10,10 @@ cp libutf8proc.a $P/lib/
 # libnspsl's table as it ships: remaking it downloads the list again and
 # needs Perl's IDNA::Punycode
 (cd $S/libnspsl-release-0.1.7 && $NSMAKE -B -o src/psl.inc -o public_suffix_list.dat install)
-for d in libwapcaplet-release-0.4.3 libparserutils-release-0.2.5 libhubbub-release-0.3.8 libnsutils-release-0.1.1 libnsbmp-release-0.1.7 libnsgif-release-1.0.0 libcss-release-0.9.2 libnsfb-release-0.2.2; do
+# libparserutils with its own decoders (ISO-8859-x, Windows code pages,
+# UTF-16): the toolchain's iconv only does UTF-8 (pages: BadEncoding)
+(cd $S/libparserutils-release-0.2.5 && CFLAGS="$CFLAGS -DWITHOUT_ICONV_FILTER" $NSMAKE -B install)
+for d in libwapcaplet-release-0.4.3 libhubbub-release-0.3.8 libnsutils-release-0.1.1 libnsbmp-release-0.1.7 libnsgif-release-1.0.0 libcss-release-0.9.2 libnsfb-release-0.2.2; do
 	(cd $S/$d && $NSMAKE -B install)
 done
 (cd $S/libdom-release-0.4.2 && $NSMAKE -B WITH_EXPAT_BINDING=no install)

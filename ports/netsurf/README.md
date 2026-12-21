@@ -64,7 +64,9 @@ Duktape. Not yet a `ports.sh` recipe: built by hand in
 3. nsgenbind for the build machine (patched; `LDFLAGS= CFLAGS= $NSMAKE
    CC=$BUILD_CC PREFIX=$N/host install`), the buildsystem, then the
    libraries in dependency order with `$NSMAKE install` (libdom with
-   `WITH_EXPAT_BINDING=no`).
+   `WITH_EXPAT_BINDING=no`, libparserutils with `-DWITHOUT_ICONV_FILTER` in
+   `CFLAGS`: its own decoders for ISO-8859-x, the Windows code pages and
+   UTF-16, as the toolchain's iconv does only UTF-8).
 4. NetSurf: `$NSMAKE $NS_OPTIONS` in its directory (again if nsgenbind ran
    after make chose what to compile), then `strip -o nsfb.stripped nsfb`.
    `build_all.sh` rebuilds the libraries and NetSurf from scratch (after
