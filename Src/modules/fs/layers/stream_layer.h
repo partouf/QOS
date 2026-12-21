@@ -21,7 +21,9 @@ Layer &stream_layer();
 
 namespace fs::streams {
 
-// fs::connect and fs::disconnect, with the stream's name
+// fs::connect and fs::disconnect, with the stream's name. program: the one
+// that connects (starts the program the end goes to); once the name is
+// removed, only to an end it holds (hold)
 bool connect(std::uint32_t program, std::string_view name, StreamEnd end);
 void disconnect(std::string_view name, StreamEnd end);
 

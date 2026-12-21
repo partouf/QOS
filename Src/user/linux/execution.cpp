@@ -71,7 +71,9 @@ std::int32_t run_qos_program(const std::string &path, const std::vector<std::str
 {
 	constexpr std::uint32_t BETWEEN_LOOKS = 1000;	// microseconds
 	const std::vector<std::string_view> words{arguments.begin() + (arguments.empty() ? 0 : 1), arguments.end()};	// without its name
-	const std::string streams[] = {from_root(files::path_behind(0)), from_root(files::path_behind(1)), from_root(files::path_behind(2))};
+	std::vector<qos::posix::descriptors::OpenFile> handed;	// pipes' ends, given to it
+	const std::string streams[] = {from_root(files::stream_for_program(0, handed)),
+		from_root(files::stream_for_program(1, handed)), from_root(files::stream_for_program(2, handed))};
 	// QOS's working directory is the environment group's: the program's
 	// while it runs, then as it was
 	char before[1024];
@@ -79,6 +81,7 @@ std::int32_t run_qos_program(const std::string &path, const std::vector<std::str
 	static_cast<void>(chdir(files::working_directory().c_str()));
 	const auto started = qos::runtime::run(from_root(path), std::span<const std::string_view>{words}, qos::run::Sharing::ALLOWED,
 		{.in = streams[0], .out = streams[1], .err = streams[2], .append = true});
+	files::hand_back(handed, started.has_value());
 	auto state = started ? qos::runtime::status(*started) : qos::runtime::ProgramStatus{qos::run::Status::NO_PROGRAM, 0};
 	while (state.status == qos::run::Status::RUNNING) {
 		qos::runtime::rest(BETWEEN_LOOKS);

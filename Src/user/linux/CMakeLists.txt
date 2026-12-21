@@ -3,6 +3,9 @@ add_executable(linux linux.cpp execution.cpp children.cpp elf_file.cpp initial_s
 	detail/file_system_kinds.cpp detail/socket_messages.cpp detail/terminal_settings.cpp)
 # its own headers by their path from this folder ("detail/terminal_settings.h")
 target_include_directories(linux PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
+# libposix's own headers, which include each other by their path from its
+# folder ("descriptors.h"): files.cpp hands pipes on (files/pipes.h)
+target_include_directories(linux PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../compat/posix")
 # its threads are libpthread's (threads.cpp)
 target_link_libraries(linux PRIVATE display hdaudio memory programs threads)
 if(NOT QOS_ARCH STREQUAL "x86_64")	# 64-bit: linux-libraries.ld has them (below)

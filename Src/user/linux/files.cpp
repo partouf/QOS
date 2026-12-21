@@ -4,6 +4,8 @@
 #include "framebuffer.h"
 #include "../compat/posix/descriptors.h"
 #include "../compat/posix/shared_memory.h"
+#include "files/directory_descriptors.h"
+#include "files/pipes.h"
 #include "process.h"
 #include "raw_keys.h"
 #include "virtual_consoles.h"
@@ -281,6 +283,30 @@ std::string path_behind(const int descriptor)
 	return found != detail::opened.end() ? found->path : std::string{};
 }
 
+std::string stream_for_program(const int descriptor, std::vector<qos::posix::descriptors::OpenFile> &handed)
+{
+	namespace descriptors = qos::posix::descriptors;
+	namespace pipes = qos::posix::pipes;
+	const auto file = descriptors::open_file_of(descriptor);
+	const auto *operations = descriptors::operations_of(file);
+	const auto *wanted = descriptor == STDIN_FILENO ? &pipes::READ_END_OPERATIONS : &pipes::WRITE_END_OPERATIONS;
+	if (operations != wanted) {
+		return path_behind(descriptor);
+	}
+	auto path = pipes::share(file);	// empty without room for a stream: the program's own then
+	if (!path.empty()) {
+		handed.push_back(file);
+	}
+	return path;
+}
+
+void hand_back(const std::vector<qos::posix::descriptors::OpenFile> &handed, const bool started)
+{
+	for (const auto file : handed) {
+		qos::posix::pipes::shared(file, started);
+	}
+}
+
 std::int32_t open_at(const std::uint32_t directory, const char *path, const std::uint32_t flags, const std::uint32_t mode)
 {
 	const int own_flags = translation::open_flags(flags);
@@ -311,7 +337,12 @@ std::int32_t open_at(const std::uint32_t directory, const char *path, const std:
 		return descriptor;
 	}
 	if ((own_flags & O_DIRECTORY) == 0) {
-		const int descriptor = openat(translation::directory(directory), place.c_str(), own_flags, static_cast<int>(mode));
+		int descriptor = openat(translation::directory(directory), place.c_str(), own_flags, static_cast<int>(mode));
+		if (qos::posix::directory_descriptors::path_of(descriptor)) {	// libposix's: listed here instead (directories.h)
+			close(descriptor);
+			descriptor = -1;
+			errno = EISDIR;
+		}
 		if (descriptor != -1) {
 			detail::opened.push_back({descriptor, detail::inode_of(place.c_str()), place, false});
 			detail::mark(descriptor, (own_flags & O_CLOEXEC) != 0);

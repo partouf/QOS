@@ -72,7 +72,10 @@ enum class StreamEnd : std::uint32_t {
 	WRITER = 1,
 };
 // fs::connect(path, end) -> whether path is a stream of the calling
-// program's family, which has one more such end now.
+// program's family, which has one more such end now. Once its name is
+// removed, only an end the calling program holds (fs::hold) can still be
+// led on to a program it starts: a copy (fork) hands its end of a pipe
+// on as exec would, also after the maker let go of the name.
 // fs::disconnect(path, end): one fewer. They change memory only. For the
 // module channels; modules only. (end: a StreamEnd as a number.)
 [[nodiscard]] bool connect(std::string_view path, std::uint32_t end);

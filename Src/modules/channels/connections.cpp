@@ -56,6 +56,12 @@ Connection *find_or_claim_held(const std::uint32_t program, const std::uint32_t 
 	return nullptr;
 }
 
+// Whether path names a stream (fs::STREAMS), there or not
+bool is_in_streams(const std::string_view path)
+{
+	return path.starts_with(fs::STREAMS) && (path.size() == fs::STREAMS.size() || path[fs::STREAMS.size()] == '/');
+}
+
 } // namespace channels::connections::detail
 
 namespace channels::connections {
@@ -158,6 +164,9 @@ bool connect_file(const std::uint32_t program, const std::uint32_t channel, cons
 	}
 	const auto end = channel == IN_INDEX ? fs::StreamEnd::READER : fs::StreamEnd::WRITER;
 	const bool is_stream = fs::connect(path, static_cast<std::uint32_t>(end));
+	if (!is_stream && detail::is_in_streams(path)) {
+		return false;	// gone, or not the starter's to lead on: the start fails (never read as a file)
+	}
 	const auto size = is_stream ? 0 : fs::size(path);
 	if (size == fs::NO_SIZE) {
 		return false;

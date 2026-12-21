@@ -129,9 +129,15 @@ the program gets the error:
 - **A QOS program** can't take `bin/linux`'s place: it is started with `RUN`,
   waited for, and its exit code passed on. It has another number, and gets the
   arguments, the working directory (QOS's shared one, set back afterwards) and
-  the files that 0 to 2 lead to, by name, written at their ends; not the
-  environment or other open files. A file in `/tmp` or `/dev` can't be passed
-  on: those are each program's own.
+  the files that 0 to 2 lead to, by name, written at their ends, and the ends
+  of pipes they lead to (libposix's shared stream, as `posix_spawn` hands one
+  on); not the environment or other open files. A file in `/tmp` or `/dev`
+  can't be passed on: those are each program's own. GNU `tar -z` runs `gzip`
+  that way (`/bin/sh -c gzip`, QOS's `sh`): until 2026-12-21 the pipe wasn't
+  handed on, so `gzip` read the terminal and `tar` waited (with more than a
+  stream holds, it wrote forever). The copy's end goes on also when the maker
+  already let go of the stream's name (`fs::connect` takes an end the starter
+  holds); a stream that can't be connected fails the start (`channels`).
 
 `bin/linux` itself lives on through it: what a program broke in its memory is
 still broken for the next. Whether a file is marked executable isn't checked
@@ -333,11 +339,10 @@ wait (`EINTR`), `epoll`, `ioctl`'s `FIONBIO`/`FIONREAD`.
 - Signals from another program: only `END` reaches one (`kill` of
   another process ends it, if it is one the caller started); a child
   can't signal its parent (`( kill -INT $$ ) &`: `EPERM`).
-- A QOS program started from a Linux program (`/bin/ls` from bash) gets
-  neither the program's in-program pipes nor its `/tmp`: its output is
-  lost. The `claude` script puts Ubuntu's programs (`/data/linux/usr/bin`)
-  first in `PATH`; the real fix hands pipes over as fs streams and `/tmp`
-  with `fs::inherit`.
+- A QOS program started from a Linux program (`/bin/ls` from bash) gets its
+  pipes as fs streams (above), but not its `/tmp`. The `claude` script puts
+  Ubuntu's programs (`/data/linux/usr/bin`) first in `PATH`; `/tmp` would
+  go with `fs::inherit`.
 - `mknod` with `S_IFIFO` (`mkfifo`).
 
 ## Waiting, terminals, children (2026-12-20)

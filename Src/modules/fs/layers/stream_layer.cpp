@@ -277,7 +277,13 @@ bool connect(const std::uint32_t program, const std::string_view name, const Str
 {
 	const qos::SpinLock::Hold hold{detail::lock};
 	auto *const stream = detail::find_for(program, name);
-	if (stream == nullptr || !detail::has_name(*stream)) {
+	if (stream == nullptr) {
+		return false;
+	}
+	// Without its name, only an end the program holds itself goes on to the
+	// program it starts (as exec keeps a descriptor): a copy of the maker that
+	// starts one with its end of a pipe the maker already let go of
+	if (!detail::has_name(*stream) && detail::held_by(program, detail::index_of(*stream), end) == nullptr) {
 		return false;
 	}
 	auto &ends = stream->of(end);
