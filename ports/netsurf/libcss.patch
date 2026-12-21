@@ -1,0 +1,211 @@
+--- a/include/libcss/select.h
++++ b/include/libcss/select.h
+@@ -230,6 +230,20 @@
+ 		const css_unit_ctx *unit_ctx,
+ 		lwc_string *font_family,
+ 		css_select_font_faces_results **result);
++/**
++ * QOS: whether a media query list (as for matchMedia) matches media
++ *
++ * \param unit_ctx  Unit conversion context
++ * \param media     The media to match
++ * \param query     The media query list's text (UTF-8); empty matches
++ * \param length    Its length in bytes
++ * \param matches   Receives whether it matches; an invalid list doesn't
++ * \return CSS_OK on success, appropriate error otherwise.
++ */
++css_error css_select_media_query_matches(
++		const css_unit_ctx *unit_ctx, const css_media *media,
++		const uint8_t *query, size_t length, bool *matches);
++
+ css_error css_select_font_faces_results_destroy(
+ 		css_select_font_faces_results *results);
+ 
+--- a/src/parse/mq.c
++++ b/src/parse/mq.c
+@@ -335,8 +335,8 @@
+ 
+ 	if (value_or_name->type == CSS_TOKEN_NUMBER &&
+ 			tokenIsChar(parserutils_vector_peek(vector, *ctx), '/')) {
+-		/* ratio */
+-		error = mq_parse_ratio(vector, ctx, token, &ratio);
++		/* ratio (QOS: of the value, not of the operator's token) */
++		error = mq_parse_ratio(vector, ctx, value_or_name, &ratio);
+ 		if (error != CSS_OK) {
+ 			return error;
+ 		}
+@@ -380,10 +380,11 @@
+ 
+ 		consumeWhitespace(vector, ctx);
+ 
+-		if (value_or_name->type == CSS_TOKEN_NUMBER &&
++		if (value2->type == CSS_TOKEN_NUMBER &&
+ 				tokenIsChar(parserutils_vector_peek(vector, *ctx), '/')) {
+-			/* ratio */
+-			error = mq_parse_ratio(vector, ctx, token, &ratio2);
++			/* ratio (QOS: value2's; it was the first value's type and
++			 * the operator's token) */
++			error = mq_parse_ratio(vector, ctx, value2, &ratio2);
+ 			if (error != CSS_OK) {
+ 				return error;
+ 			}
+@@ -399,15 +400,16 @@
+ 		return error;
+ 	}
+ 	if (name_first) {
+-		/* Invert operator */
++		/* Mirror operator: name < value is value > name (QOS: it was
++		 * negated, name < value became value >= name) */
+ 		if (op == CSS_MQ_FEATURE_OP_LT) {
+-			op = CSS_MQ_FEATURE_OP_GTE;
+-		} else if (op == CSS_MQ_FEATURE_OP_LTE) {
+ 			op = CSS_MQ_FEATURE_OP_GT;
++		} else if (op == CSS_MQ_FEATURE_OP_LTE) {
++			op = CSS_MQ_FEATURE_OP_GTE;
+ 		} else if (op == CSS_MQ_FEATURE_OP_GT) {
+-			op = CSS_MQ_FEATURE_OP_LTE;
+-		} else if (op == CSS_MQ_FEATURE_OP_GTE) {
+ 			op = CSS_MQ_FEATURE_OP_LT;
++		} else if (op == CSS_MQ_FEATURE_OP_GTE) {
++			op = CSS_MQ_FEATURE_OP_LTE;
+ 		}
+ 	}
+ 	result->op = op;
+@@ -415,8 +417,10 @@
+ 		result->value.type = CSS_MQ_VALUE_TYPE_RATIO;
+ 		result->value.data.num_or_ratio = ratio;
+ 	} else {
+-		/* num/dim/ident */
+-		error = mq_populate_value(&result->value, name_or_value);
++		/* num/dim/ident (QOS: name first, the value comes after the
++		 * operator; it was the name) */
++		error = mq_populate_value(&result->value,
++				name_first ? value_or_name : name_or_value);
+ 		if (error != CSS_OK) {
+ 			css__mq_feature_destroy(result);
+ 			return error;
+@@ -426,7 +430,8 @@
+ 		result->op2 = op2;
+ 		if (value2_is_ratio) {
+ 			result->value2.type = CSS_MQ_VALUE_TYPE_RATIO;
+-			result->value2.data.num_or_ratio = ratio;
++			/* QOS: the second ratio (it was the first) */
++			result->value2.data.num_or_ratio = ratio2;
+ 		} else {
+ 			/* num/dim/ident */
+ 			error = mq_populate_value(&result->value2, value2);
+@@ -1046,8 +1051,11 @@
+ 
+ 	consumeWhitespace(vector, ctx);
+ 
+-	token = parserutils_vector_iterate(vector, ctx);
+-	if (token != NULL) {
++	/* QOS: a ',' ends the query, the list goes on (it was taken, and the
++	 * list became "not all") */
++	token = parserutils_vector_peek(vector, *ctx);
++	if (token != NULL && tokenIsChar(token, ',') == false) {
++		token = parserutils_vector_iterate(vector, ctx);
+ 		if (token->type != CSS_TOKEN_IDENT ||
+ 				lwc_string_caseless_isequal(token->idata,
+ 					strings[AND], &match) != lwc_error_ok ||
+--- a/src/select/mq.h
++++ b/src/select/mq.h
+@@ -13,6 +13,8 @@
+ #include "select/strings.h"
+ #include "select/unit.h"
+ 
++#include <strings.h>
++
+ static inline bool mq_match_feature_range_length_op1(
+ 		css_mq_feature_op op,
+ 		const css_mq_value *value,
+@@ -154,6 +156,31 @@
+ 		return false;
+ 	}
+ 
++	if (lwc_string_length(feat->name) == 11 &&
++			strncasecmp(lwc_string_data(feat->name), "orientation", 11) == 0) {
++		/* QOS: portrait when the height is at least the width */
++		const char *wanted;
++		bool is_portrait = media->height >= media->width;
++		if (feat->op == CSS_MQ_FEATURE_OP_BOOL) {
++			return true;
++		}
++		if (feat->op != CSS_MQ_FEATURE_OP_EQ ||
++				feat->value.type != CSS_MQ_VALUE_TYPE_IDENT ||
++				feat->value.data.ident == NULL) {
++			return false;
++		}
++		wanted = lwc_string_data(feat->value.data.ident);
++		if (lwc_string_length(feat->value.data.ident) == 8 &&
++				strncasecmp(wanted, "portrait", 8) == 0) {
++			return is_portrait;
++		}
++		if (lwc_string_length(feat->value.data.ident) == 9 &&
++				strncasecmp(wanted, "landscape", 9) == 0) {
++			return !is_portrait;
++		}
++		return false;
++	}
++
+ 	/* TODO: Look at other feature names. */
+ 
+ 	return false;
+--- a/src/select/select.c
++++ b/src/select/select.c
+@@ -27,6 +27,8 @@
+ #include "select/unit.h"
+ #include "utils/parserutilserror.h"
+ #include "utils/utils.h"
++#include "parse/mq.h"
++#include "parse/propstrings.h"
+ 
+ /* Define this to enable verbose messages when matching selector chains */
+ #undef DEBUG_CHAIN_MATCHING
+@@ -2959,3 +2961,46 @@
+ }
+ #endif
+ 
++/* QOS: exported, documented in libcss/select.h */
++css_error css_select_media_query_matches(
++		const css_unit_ctx *unit_ctx, const css_media *media,
++		const uint8_t *query, size_t length, bool *matches)
++{
++	css_mq_query *list = NULL;
++	lwc_string **strings = NULL;
++	css_select_strings str;
++	css_error error;
++
++	if (unit_ctx == NULL || media == NULL ||
++			matches == NULL || (query == NULL && length != 0)) {
++		return CSS_BADPARM;
++	}
++
++	/* An empty media query list is "all" */
++	if (length == 0) {
++		*matches = true;
++		return CSS_OK;
++	}
++
++	error = css__propstrings_get(&strings);
++	if (error != CSS_OK) {
++		return error;
++	}
++	memset(&str, 0, sizeof(str));
++	error = css_select_strings_intern(&str);
++	if (error != CSS_OK) {
++		css_select_strings_unref(&str);
++		css__propstrings_unref();
++		return error;
++	}
++	error = css_parse_media_query(strings, query, length, &list);
++	if (error == CSS_OK) {
++		*matches = mq__list_match(list, unit_ctx, media, &str);
++		if (list != NULL) {
++			css__mq_query_destroy(list);
++		}
++	}
++	css_select_strings_unref(&str);
++	css__propstrings_unref();
++	return error;
++}

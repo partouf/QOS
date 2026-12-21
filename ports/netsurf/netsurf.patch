@@ -99,7 +99,17 @@
  static bool fire_dom_event(dom_event *event, dom_node *target)
  {
  	dom_exception exc;
-@@ -381,6 +395,7 @@
+@@ -303,7 +317,8 @@
+ }
+ 
+ 
+-static void html_get_dimensions(html_content *htmlc)
++/* QOS: exported in private.h (matchMedia asks it) */
++void html_get_dimensions(html_content *htmlc)
+ {
+ 	css_fixed device_dpi = nscss_screen_dpi;
+ 	unsigned f_size;
+@@ -381,6 +396,7 @@
  	 * object, but with its target set to the Document object (and
  	 * the currentTarget set to the Window object)
  	 */
@@ -107,7 +117,7 @@
  	if (htmlc->jsthread != NULL) {
  		js_fire_event(htmlc->jsthread, "load", htmlc->document, NULL);
  	}
-@@ -897,6 +912,17 @@
+@@ -897,6 +913,17 @@
  	/* fire a simple event that bubbles named DOMContentLoaded at
  	 * the Document.
  	 */
@@ -147,7 +157,7 @@
  	bool conversion_begun; /**< Whether or not the conversion has begun */
  
  	/** Document tree */
-@@ -281,6 +284,16 @@
+@@ -281,6 +284,20 @@
   */
  nserror html_script_free(html_content *htmlc);
  
@@ -160,6 +170,10 @@
 +/* QOS: document.readyState becomes state (a constant), then
 + * readystatechange is fired at the document */
 +void html_set_ready_state(html_content *htmlc, const char *state);
++
++/* QOS: the page's media and units get the viewport's size from its
++ * browser window (matchMedia, dukky_media.cpp) */
++void html_get_dimensions(html_content *htmlc);
 +
  
  /**
@@ -896,7 +910,7 @@
  duk_ret_t dukky_create_object(duk_context *ctx, const char *name, int args);
  duk_bool_t dukky_push_node_stacked(duk_context *ctx);
  duk_bool_t dukky_push_node(duk_context *ctx, struct dom_node *node);
-@@ -57,4 +59,78 @@
+@@ -57,4 +59,79 @@
  /* Log the current stack frame if possible */
  void dukky_log_stack_frame(duk_context *ctx, const char * reason);
  
@@ -973,6 +987,7 @@
 +void dukky_css_install(duk_context *ctx);
 +void dukky_crypto_install(duk_context *ctx);
 +void dukky_custom_elements_install(duk_context *ctx);
++void dukky_media_install(duk_context *ctx);
 +
  #endif
 --- a/content/handlers/javascript/duktape/Element.bnd
@@ -1251,7 +1266,7 @@
  $(S_JAVASCRIPT_BINDING): $(BINDINGS)
  
 -S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.c
-+S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.cpp duktape/dukky_nodes.cpp duktape/dukky_selectors.cpp duktape/dukky_xhr.cpp duktape/dukky_encoding.cpp duktape/dukky_dataset.cpp duktape/dukky_globals.cpp duktape/dukky_css.cpp duktape/dukky_crypto.cpp duktape/dukky_custom_elements.cpp
++S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.cpp duktape/dukky_nodes.cpp duktape/dukky_selectors.cpp duktape/dukky_xhr.cpp duktape/dukky_encoding.cpp duktape/dukky_dataset.cpp duktape/dukky_globals.cpp duktape/dukky_css.cpp duktape/dukky_crypto.cpp duktape/dukky_custom_elements.cpp duktape/dukky_media.cpp
  
  CFLAGS += -DDUK_OPT_HAVE_CUSTOM_H
 --- a/content/handlers/javascript/duktape/Navigator.bnd

@@ -1,0 +1,11 @@
+<!doctype html><meta charset=utf-8><h1 id=x>no</h1>
+<script>
+var queries = ['(width < 100px)', '(width <= 100px)', '(width > 5000px)', '(width >= 5000px)', '(5000px < width)', '(100px > width)', '(height > 100000px)', '(width > 100px)', '(width >= 100px)', '(width>=100px)', '(100px < width)', '(100px <= width)', '(width < 5000px)', '(width <= 5000px)', '(5000px > width)', '(5000px >= width)', 'screen, print', 'print, screen', 'print,screen', 'print, all', '(max-width: 10px), screen', '(min-width: 100px)', '(max-width: 100px)', '(min-width: 100000px)', '(width >= 100px)', '(100px <= width <= 5000px)',
+  'screen', 'print', 'not print', 'only screen', 'all', '', 'print, screen', 'screen and (max-width: 100px)', 'screen and (min-width: 100px)',
+  '(orientation: landscape)', '(orientation: portrait)', 'garbage(', '(min-width: 30em)'];
+var out = queries.map(function (q) { return JSON.stringify(q) + '=' + matchMedia(q).matches; });
+var m = matchMedia('(min-width: 1px)');
+var threw = 'no'; try { new MediaQueryList(); } catch (e) { threw = e.name; }
+out.push(m.media, m instanceof MediaQueryList, m.onchange, typeof m.addListener, threw, m.matches === m.matches);
+console.log('MEDIADONE ' + out.join(' | '));
+</script>

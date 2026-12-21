@@ -9,7 +9,8 @@ Duktape. Not yet a `ports.sh` recipe: built by hand in
 
 - `env.sh`: what every step uses (`source ports/netsurf/env.sh`): the
   compilers, `$NSMAKE`, `$NS_OPTIONS`, the flags.
-- `netsurf.patch`, `libdom.patch`, `libnsfb.patch`, `nsgenbind.patch`: the
+- `netsurf.patch`, `libdom.patch`, `libcss.patch`, `libnsfb.patch`,
+  `nsgenbind.patch`: the
   changes to the release tarballs (`patch -p1` in each source directory).
 - `qos_surface.c`: libnsfb's surface `qos` (copied to
   `src/surface/qos.c`), on `qos_screen.cpp` (the module `display` and the
@@ -30,7 +31,9 @@ Duktape. Not yet a `ports.sh` recipe: built by hand in
   WebIDL interface, before `polyfill.js`: `CSS` (`dukky_css.cpp`: `escape`,
   `supports`), `crypto` (`dukky_crypto.cpp`: `getRandomValues`,
   `randomUUID`), `customElements` (`dukky_custom_elements.cpp`: the
-  registry only, NetSurf doesn't upgrade elements).
+  registry only, NetSurf doesn't upgrade elements), `matchMedia` and
+  `MediaQueryList` (`dukky_media.cpp`: libcss matches the query against
+  the page's media at the viewport's size when `matches` is read).
 - `dukky_xhr.cpp`: XMLHttpRequest (https://xhr.spec.whatwg.org/) on
   NetSurf's fetchers, without CORS (copied there too; `XMLHttpRequest.bnd`
   and `WebIDL/xhr.idl` come with `netsurf.patch`).
@@ -96,6 +99,11 @@ the link is without LTO.
 - XMLHttpRequest: the interface (WebIDL/xhr.idl), its binding, a real
   constructor; curl's fetcher takes another method than GET or POST as
   `:method NAME` in the request's headers.
+- libcss: `css_select_media_query_matches` (for `matchMedia`); media
+  queries with the name first (`(width >= 100px)`) had the name as their
+  value and a negated operator, a `,` after a media type made the whole
+  list "not all" (`print, screen`), ratios came from the wrong tokens;
+  `orientation` matches (portrait: height at least the width).
 - libdom: live collections that don't count their root or run past it;
   an event's target gets its listeners called once (it was on the capture
   and bubbling paths too), events that don't bubble don't.
