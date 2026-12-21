@@ -1,6 +1,58 @@
 --- a/src/duk-libdom-interface.c
 +++ b/src/duk-libdom-interface.c
-@@ -755,7 +755,13 @@
+@@ -242,6 +242,8 @@
+                 "\tduk_push_c_function(ctx, %s_%s_%s, DUK_VARARGS);\n",
+                 DLPFX, class_name, method);
+         output_dump_stack(outc);
++        /* QOS: as WebIDL says, writable and configurable: pages wrap
++         * methods (XMLHttpRequest.prototype.send, addEventListener) */
+         outputf(outc,
+                 "\tduk_def_prop(ctx, -3,\n");
+         outputf(outc,
+@@ -249,11 +251,15 @@
+         outputf(outc,
+                 "\t\t     DUK_DEFPROP_HAVE_WRITABLE |\n");
+         outputf(outc,
++                "\t\t     DUK_DEFPROP_WRITABLE |\n");
++        outputf(outc,
+                 "\t\t     DUK_DEFPROP_HAVE_ENUMERABLE |\n");
+         outputf(outc,
+                 "\t\t     DUK_DEFPROP_ENUMERABLE |\n");
+         outputf(outc,
+-                "\t\t     DUK_DEFPROP_HAVE_CONFIGURABLE);\n");
++                "\t\t     DUK_DEFPROP_HAVE_CONFIGURABLE |\n");
++        outputf(outc,
++                "\t\t     DUK_DEFPROP_CONFIGURABLE);\n");
+         outputf(outc,
+                 "\tduk_pop(ctx);\n\n");
+ 
+@@ -285,10 +291,11 @@
+                 "\tduk_def_prop(ctx, -4, DUK_DEFPROP_HAVE_GETTER |\n");
+         outputf(outc,
+                 "\t\tDUK_DEFPROP_HAVE_SETTER |\n");
++        /* QOS: configurable, as WebIDL says */
+         outputf(outc,
+                 "\t\tDUK_DEFPROP_HAVE_ENUMERABLE | DUK_DEFPROP_ENUMERABLE |\n");
+         outputf(outc,
+-                "\t\tDUK_DEFPROP_HAVE_CONFIGURABLE);\n");
++                "\t\tDUK_DEFPROP_HAVE_CONFIGURABLE | DUK_DEFPROP_CONFIGURABLE);\n");
+         outputf(outc,
+                 "\tduk_pop(ctx);\n\n");
+ 
+@@ -316,10 +323,11 @@
+         output_dump_stack(outc);
+         outputf(outc,
+                 "\tduk_def_prop(ctx, -3, DUK_DEFPROP_HAVE_GETTER |\n");
++        /* QOS: configurable, as WebIDL says */
+         outputf(outc,
+                 "\t\tDUK_DEFPROP_HAVE_ENUMERABLE | DUK_DEFPROP_ENUMERABLE |\n");
+         outputf(outc,
+-                "\t\tDUK_DEFPROP_HAVE_CONFIGURABLE);\n");
++                "\t\tDUK_DEFPROP_HAVE_CONFIGURABLE | DUK_DEFPROP_CONFIGURABLE);\n");
+         outputf(outc,
+                 "\tduk_pop(ctx);\n\n");
+ 
+@@ -755,7 +763,13 @@
                          struct ir_operation_entry *operatione)
  {
  
@@ -15,7 +67,7 @@
                  /* normal method on prototype */
                  output_add_method(outc,
                                    interfacee->class_name,
-@@ -798,8 +804,18 @@
+@@ -798,8 +812,18 @@
                             struct ir_entry *interfacee,
                             struct ir_attribute_entry *attributee)
  {
@@ -36,7 +88,7 @@
                  return output_populate_ro_property(outc,
                                                     interfacee->class_name,
                                                     attributee->name);
-@@ -879,6 +895,45 @@
+@@ -879,6 +903,45 @@
  }
  
  
@@ -82,7 +134,7 @@
  static int
  output_global_create_prototype(struct opctx *outc,
                                 struct ir *ir,
-@@ -899,6 +954,15 @@
+@@ -899,6 +962,15 @@
                                  continue;
                          }
  
@@ -98,7 +150,7 @@
                          if (entry == interfacee) {
                                  outputf(outc,
                                          "\tduk_dup(ctx, 0);\n");
-@@ -999,7 +1063,7 @@
+@@ -999,7 +1071,7 @@
  
          /* overloaded method definition */
          outputf(outc,
@@ -107,7 +159,7 @@
                  DLPFX, interfacee->class_name, operatione->name);
          outputf(outc,
                  "{\n");
-@@ -1021,6 +1085,12 @@
+@@ -1021,6 +1093,12 @@
                  WARN(WARNING_UNIMPLEMENTED,
                       "Unimplemented: method %s::%s();",
                       interfacee->name, operatione->name);
@@ -120,7 +172,7 @@
                  outputf(outc,
                          "\treturn 0;\n");
          }
-@@ -1044,7 +1114,7 @@
+@@ -1044,7 +1122,7 @@
  
          /* overloaded method definition */
          outputf(outc,
@@ -129,7 +181,7 @@
                  DLPFX, interfacee->class_name, operatione->name);
          outputf(outc,
                  "{\n");
-@@ -1064,6 +1134,12 @@
+@@ -1064,6 +1142,12 @@
                  WARN(WARNING_UNIMPLEMENTED,
                       "Unimplemented: method %s::%s();",
                       interfacee->name, operatione->name);
@@ -142,7 +194,7 @@
                  outputf(outc,
                          "\treturn 0;\n");
          }
-@@ -1300,7 +1376,7 @@
+@@ -1300,7 +1384,7 @@
          overloade = operatione->overloadv;
  
          outputf(outc,
@@ -151,7 +203,7 @@
                  DLPFX, interfacee->class_name, operatione->name);
          outputf(outc,
                  "{\n");
-@@ -1377,10 +1453,12 @@
+@@ -1377,10 +1461,12 @@
                  WARN(WARNING_UNIMPLEMENTED,
                       "Unimplemented: method %s::%s();",
                       interfacee->name, operatione->name);
@@ -165,7 +217,7 @@
                  }
  
                  outputf(outc,
-@@ -1427,7 +1505,7 @@
+@@ -1427,7 +1513,7 @@
  {
          /* getter definition */
          outputf(outc,
@@ -174,7 +226,7 @@
                  DLPFX, interfacee->class_name, atributee->name);
          outputf(outc,
                  "{\n");
-@@ -1469,10 +1547,12 @@
+@@ -1469,10 +1555,12 @@
               interfacee->name,
               atributee->name,
               type_str);
@@ -188,7 +240,7 @@
          }
  
          outputf(outc,
-@@ -1532,7 +1612,7 @@
+@@ -1532,7 +1620,7 @@
  
         /* setter definition */
          outputf(outc,
@@ -197,7 +249,7 @@
                  DLPFX, interfacee->class_name, atributee->name);
          outputf(outc,
                  "{\n");
-@@ -1573,9 +1653,11 @@
+@@ -1573,9 +1661,11 @@
                       interfacee->name,
                       atributee->name,
                       type_str);

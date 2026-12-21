@@ -1,3 +1,81 @@
+--- a/content/fetchers/curl.c
++++ b/content/fetchers/curl.c
+@@ -255,6 +255,7 @@
+ 	nsurl *url;		/**< URL of this fetch. */
+ 	lwc_string *host;	/**< The hostname of this fetch. */
+ 	struct curl_slist *headers;	/**< List of request headers. */
++	char *method;		/**< QOS: the method if not GET or POST, or 0 */
+ 	char *location;		/**< Response Location header, or 0. */
+ 	unsigned long content_length;	/**< Response Content-Length, or 0. */
+ 	char *cookie_string;	/**< Cookie string for this fetch */
+@@ -442,6 +443,7 @@
+ 	fetch->only_2xx = false;
+ 	fetch->downgrade_tls = false;
+ 	fetch->headers = NULL;
++	fetch->method = NULL;
+ 	fetch->url = NULL;
+ 	fetch->host = NULL;
+ 	fetch->location = NULL;
+@@ -548,8 +550,17 @@
+ 		APPEND(fetch->headers, "DNT: 1");
+ 	}
+ 
+-	/* And add any headers specified by the caller */
++	/* And add any headers specified by the caller; QOS: ":method NAME"
++	 * (no header's name starts with ':') is the request's method */
+ 	for (i = 0; headers[i] != NULL; i++) {
++		if (strncmp(headers[i], ":method ", 8) == 0) {
++			free(fetch->method);
++			fetch->method = strdup(headers[i] + 8);
++			if (fetch->method == NULL) {
++				goto failed;
++			}
++			continue;
++		}
+ 		APPEND(fetch->headers, headers[i]);
+ 	}
+ 
+@@ -564,6 +575,7 @@
+ 	nsurl_unref(fetch->url);
+ 	fetch_curl_free_postdata(fetch->postdata);
+ 	curl_slist_free_all(fetch->headers);
++	free(fetch->method);
+ 	free(fetch);
+ 	return NULL;
+ }
+@@ -1142,6 +1154,10 @@
+ 		return code;					\
+ 	}
+ 
++	/* QOS: handles are reused: a method of the last fetch goes */
++	SETOPT(CURLOPT_NOBODY, 0L);
++	SETOPT(CURLOPT_CUSTOMREQUEST, NULL);
++
+ 	switch (f->postdata->type) {
+ 	case FETCH_POSTDATA_NONE:
+ 		SETOPT(CURLOPT_POSTFIELDS, NULL);
+@@ -1166,6 +1182,13 @@
+ 		SETOPT(NSCURL_POSTDATA_CURLOPT, f->curl_postdata);
+ 		break;
+ 	}
++
++	/* QOS: another method than GET or POST (fetch_curl_setup) */
++	if (f->method != NULL && strcmp(f->method, "HEAD") == 0) {
++		SETOPT(CURLOPT_NOBODY, 1L);
++	} else if (f->method != NULL) {
++		SETOPT(CURLOPT_CUSTOMREQUEST, f->method);
++	}
+ 	return code;
+ }
+ 
+@@ -1452,6 +1475,7 @@
+ 	free(f->location);
+ 	free(f->cookie_string);
+ 	free(f->realm);
++	free(f->method);
+ 	if (f->headers) {
+ 		curl_slist_free_all(f->headers);
+ 	}
 --- a/content/handlers/html/html.c
 +++ b/content/handlers/html/html.c
 @@ -94,6 +94,20 @@
@@ -548,7 +626,21 @@
  	case DOM_NOTATION_NODE:
  	case DOM_ENTITY_REFERENCE_NODE:
  	case DOM_ENTITY_NODE:
-@@ -864,6 +874,12 @@
+@@ -527,7 +537,12 @@
+ dukky_inject_not_ctr(duk_context *ctx, int idx, const char *name)
+ {
+ 	/* ... p[idx] ... proto */
+-	duk_push_c_function(ctx, dukky_bad_constructor, 0);
++	/* QOS: the interfaces that can be constructed */
++	if (strcmp(name, "XMLHttpRequest") == 0) {
++		duk_push_c_function(ctx, dukky_xhr_constructor, 0);
++	} else {
++		duk_push_c_function(ctx, dukky_bad_constructor, 0);
++	}
+ 	/* ... p[idx] ... proto cons */
+ 	duk_insert(ctx, -2);
+ 	/* ... p[idx] ... cons proto */
+@@ -864,6 +879,12 @@
  	/* ..., errobj */
  }
  
@@ -561,7 +653,7 @@
  static void dukky_reset_start_time(duk_context *ctx)
  {
  	duk_memory_functions funcs;
-@@ -1285,8 +1301,9 @@
+@@ -1285,8 +1306,9 @@
  		flags = (event_listener_flags)duk_get_int(ctx, -1);
  		duk_pop(ctx);
  		/* ... copy handler callback */
@@ -572,7 +664,7 @@
  			duk_pop_2(ctx);
  			/* ... copy */
  			continue;
-@@ -1298,31 +1315,11 @@
+@@ -1298,31 +1320,11 @@
  		/* ... copy handler callback node event */
  		dukky_reset_start_time(ctx);
  		if (duk_pcall_method(ctx, 1) != 0) {
@@ -608,7 +700,7 @@
  			/* ... copy */
  			continue;
  		}
-@@ -1341,6 +1338,17 @@
+@@ -1341,6 +1343,17 @@
  	dom_string_unref(name);
  }
  
@@ -626,7 +718,7 @@
  void dukky_register_event_listener_for(duk_context *ctx,
  				       struct dom_element *ele,
  				       dom_string *name,
-@@ -1385,12 +1393,21 @@
+@@ -1385,12 +1398,21 @@
  		return;
  	}
  
@@ -650,27 +742,25 @@
  	if (exc != DOM_NO_ERR) {
  		NSLOG(dukky, DEBUG,
  		      "Unable to register listener for %p.%*s", ele,
-@@ -1564,6 +1581,52 @@
+@@ -1564,6 +1586,62 @@
  	dukky_leave_thread(thread);
  }
  
-+/* QOS: the listeners added to the Window with addEventListener for type,
-+ * each called with the event on top of the stack, in the order they were
-+ * added (those added or removed meanwhile as when the call began) */
-+static void dukky_call_window_listeners(duk_context *ctx, const char *type)
++/* QOS: exported in dukky.h */
++void dukky_call_object_listeners(duk_context *ctx, duk_idx_t target, const char *type)
 +{
 +	/* ... event */
 +	duk_idx_t event = duk_get_top(ctx) - 1;
-+	duk_push_global_object(ctx);
-+	duk_get_prop_string(ctx, -1, EVENT_LISTENER_JS_MAGIC);
++	target = duk_normalize_index(ctx, target);
++	duk_get_prop_string(ctx, target, EVENT_LISTENER_JS_MAGIC);
 +	if (!duk_is_object(ctx, -1)) {
-+		duk_pop_2(ctx);
++		duk_pop(ctx);
 +		return;
 +	}
 +	duk_get_prop_string(ctx, -1, type);
-+	/* ... event window listeners list */
++	/* ... event listeners list */
 +	if (!duk_is_array(ctx, -1)) {
-+		duk_pop_3(ctx);
++		duk_pop_2(ctx);
 +		return;
 +	}
 +	duk_size_t count = duk_get_length(ctx, -1);
@@ -679,31 +769,43 @@
 +		duk_get_prop_index(ctx, -2, i);
 +		duk_put_prop_index(ctx, -2, i);
 +	}
-+	/* ... event window listeners list copy */
++	/* ... event listeners list copy */
 +	for (duk_size_t i = 0; i < count; i++) {
 +		duk_get_prop_index(ctx, -1, i);
-+		/* ... copy [callback, flags] */
-+		if (duk_is_object(ctx, -1)) {
++		/* ... copy [callback, flags, removed?] */
++		if (duk_is_object(ctx, -1) && !duk_get_prop_index(ctx, -1, 2)) {
++			duk_pop(ctx);
 +			duk_get_prop_index(ctx, -1, 0);
-+			duk_push_global_object(ctx);
++			duk_dup(ctx, target);
 +			duk_dup(ctx, event);
-+			/* ... copy entry callback window event */
-+			dukky_reset_start_time(ctx);
-+			if (duk_pcall_method(ctx, 1) != 0) {
-+				dukky_dump_error(ctx);
-+			}
++			/* ... copy entry callback target event */
++			dukky_pcall_method(ctx, 1);
++			duk_pop(ctx);
++		} else if (duk_is_object(ctx, -1)) {
 +			duk_pop(ctx);
 +		}
 +		duk_pop(ctx);
 +	}
-+	duk_pop_n(ctx, 4);
++	duk_pop_3(ctx);
 +	/* ... event */
++}
++
++/* QOS: exported in dukky.h */
++duk_int_t dukky_pcall_method(duk_context *ctx, duk_idx_t nargs)
++{
++	duk_int_t ret;
++	dukky_reset_start_time(ctx);
++	ret = duk_pcall_method(ctx, nargs);
++	if (ret != 0) {
++		dukky_dump_error(ctx);
++	}
++	return ret;
 +}
 +
  bool js_fire_event(jsthread *thread, const char *type, struct dom_document *doc, struct dom_node *target)
  {
  	dom_exception exc;
-@@ -1582,9 +1645,6 @@
+@@ -1582,9 +1660,6 @@
  		/* Swallow non-Window-targetted events quietly */
  		return true;
  
@@ -713,7 +815,7 @@
  
  	/* Okay, we're processing load, targetted at Window, do the single
  	 * thing which gets us there, which is to find the appropriate event
-@@ -1593,14 +1653,32 @@
+@@ -1593,14 +1668,33 @@
  	 * we swallow the event silently
  	 */
  
@@ -735,9 +837,10 @@
  	}
  	dukky_enter_thread(thread);
 +	/* QOS: the listeners added to the Window first, for any event */
++	duk_push_global_object(CTX);
 +	dukky_push_event(CTX, evt);
-+	dukky_call_window_listeners(CTX, type);
-+	duk_pop(CTX);
++	dukky_call_object_listeners(CTX, -2, type);
++	duk_pop_2(CTX);
 +	if (strcmp(type, "load") != 0) {
 +		/* only load has a handler (onload) here */
 +		js_event_cleanup(thread, evt);
@@ -759,7 +862,7 @@
  duk_ret_t dukky_create_object(duk_context *ctx, const char *name, int args);
  duk_bool_t dukky_push_node_stacked(duk_context *ctx);
  duk_bool_t dukky_push_node(duk_context *ctx, struct dom_node *node);
-@@ -57,4 +59,24 @@
+@@ -57,4 +59,56 @@
  /* Log the current stack frame if possible */
  void dukky_log_stack_frame(duk_context *ctx, const char * reason);
  
@@ -782,6 +885,38 @@
 +duk_ret_t dukky_selectors_matches(duk_context *ctx, struct dom_node *element);
 +duk_ret_t dukky_selectors_closest(duk_context *ctx, struct dom_node *element);
 +duk_ret_t dukky_selectors_by_class_name(duk_context *ctx, struct dom_node *root);
++
++/* QOS: calls the listeners added to the object at target for type with
++ * the event on top of the stack (this: the object) */
++void dukky_call_object_listeners(duk_context *ctx, duk_idx_t target, const char *type);
++/* QOS: duk_pcall_method with the script's time started over, an error
++ * reported */
++duk_int_t dukky_pcall_method(duk_context *ctx, duk_idx_t nargs);
++
++/* QOS: XMLHttpRequest (dukky_xhr.c) */
++struct dukky_xhr;
++struct dukky_xhr *dukky_xhr_create(void);
++void dukky_xhr_destroy(struct dukky_xhr *xhr);
++duk_ret_t dukky_xhr_constructor(duk_context *ctx);
++duk_ret_t dukky_xhr_ready_state(duk_context *ctx, struct dukky_xhr *xhr);
++duk_ret_t dukky_xhr_open(duk_context *ctx, struct dukky_xhr *xhr);
++duk_ret_t dukky_xhr_set_request_header(duk_context *ctx, struct dukky_xhr *xhr);
++duk_ret_t dukky_xhr_timeout(duk_context *ctx, struct dukky_xhr *xhr);
++duk_ret_t dukky_xhr_set_timeout(duk_context *ctx, struct dukky_xhr *xhr);
++duk_ret_t dukky_xhr_with_credentials(duk_context *ctx, struct dukky_xhr *xhr);
++duk_ret_t dukky_xhr_set_with_credentials(duk_context *ctx, struct dukky_xhr *xhr);
++duk_ret_t dukky_xhr_send(duk_context *ctx, struct dukky_xhr *xhr);
++duk_ret_t dukky_xhr_abort(duk_context *ctx, struct dukky_xhr *xhr);
++duk_ret_t dukky_xhr_response_url(duk_context *ctx, struct dukky_xhr *xhr);
++duk_ret_t dukky_xhr_status(duk_context *ctx, struct dukky_xhr *xhr);
++duk_ret_t dukky_xhr_status_text(duk_context *ctx, struct dukky_xhr *xhr);
++duk_ret_t dukky_xhr_get_response_header(duk_context *ctx, struct dukky_xhr *xhr);
++duk_ret_t dukky_xhr_get_all_response_headers(duk_context *ctx, struct dukky_xhr *xhr);
++duk_ret_t dukky_xhr_override_mime_type(duk_context *ctx, struct dukky_xhr *xhr);
++duk_ret_t dukky_xhr_response_type(duk_context *ctx, struct dukky_xhr *xhr);
++duk_ret_t dukky_xhr_set_response_type(duk_context *ctx, struct dukky_xhr *xhr);
++duk_ret_t dukky_xhr_response(duk_context *ctx, struct dukky_xhr *xhr);
++duk_ret_t dukky_xhr_response_text(duk_context *ctx, struct dukky_xhr *xhr);
 +
  #endif
 --- a/content/handlers/javascript/duktape/Element.bnd
@@ -1048,7 +1183,7 @@
  $(S_JAVASCRIPT_BINDING): $(BINDINGS)
  
 -S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.c
-+S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.c duktape/dukky_nodes.c duktape/dukky_selectors.c
++S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.c duktape/dukky_nodes.c duktape/dukky_selectors.c duktape/dukky_xhr.c
  
  CFLAGS += -DDUK_OPT_HAVE_CUSTOM_H
 --- a/content/handlers/javascript/duktape/Navigator.bnd
@@ -1092,7 +1227,15 @@
  method Navigator::taintEnabled()
 --- a/content/handlers/javascript/duktape/netsurf.bnd
 +++ b/content/handlers/javascript/duktape/netsurf.bnd
-@@ -64,6 +64,10 @@
+@@ -16,6 +16,7 @@
+ 	webidl "uievents.idl";
+ 	webidl "urlutils.idl";
+ 	webidl "console.idl";
++	webidl "xhr.idl";
+ 
+ 	preface	%{
+ /* DukTape JavaScript bindings for NetSurf browser
+@@ -64,6 +65,11 @@
  #include "DOMSettableTokenList.bnd"
  #include "NamedNodeMap.bnd"
  #include "Element.bnd"
@@ -1100,10 +1243,11 @@
 +#include "CharacterData.bnd"
 +#include "DocumentType.bnd"
 +#include "Attr.bnd"
++#include "XMLHttpRequest.bnd"
  #include "HTMLCollection.bnd"
  #include "Location.bnd"
  #include "Navigator.bnd"
-@@ -193,6 +197,7 @@
+@@ -193,6 +199,7 @@
  init CharacterData(struct dom_node_character_data *character_data::node);
  init DocumentFragment(struct dom_document *document::node);
  init DocumentType(struct dom_document *document::node);
@@ -1126,6 +1270,121 @@
  getter Window::console()
  %{
  	duk_push_this(ctx);
+--- a/content/handlers/javascript/duktape/XMLHttpRequest.bnd
++++ b/content/handlers/javascript/duktape/XMLHttpRequest.bnd
+@@ -0,0 +1,112 @@
++/* XMLHttpRequest binding: QOS: the XMLHttpRequest Standard's object on
++ * NetSurf's fetchers (dukky_xhr.c); the event handlers (onload, ...) are
++ * plain properties, which dukky_xhr.c calls */
++
++class XMLHttpRequest {
++	private struct dukky_xhr *xhr;
++};
++
++init XMLHttpRequest()
++%{
++	priv->xhr = dukky_xhr_create();
++%}
++
++fini XMLHttpRequest()
++%{
++	dukky_xhr_destroy(priv->xhr);
++%}
++
++getter XMLHttpRequest::readyState()
++%{
++	return dukky_xhr_ready_state(ctx, priv->xhr);
++%}
++
++method XMLHttpRequest::open()
++%{
++	return dukky_xhr_open(ctx, priv->xhr);
++%}
++
++method XMLHttpRequest::setRequestHeader()
++%{
++	return dukky_xhr_set_request_header(ctx, priv->xhr);
++%}
++
++getter XMLHttpRequest::timeout()
++%{
++	return dukky_xhr_timeout(ctx, priv->xhr);
++%}
++
++setter XMLHttpRequest::timeout()
++%{
++	return dukky_xhr_set_timeout(ctx, priv->xhr);
++%}
++
++getter XMLHttpRequest::withCredentials()
++%{
++	return dukky_xhr_with_credentials(ctx, priv->xhr);
++%}
++
++setter XMLHttpRequest::withCredentials()
++%{
++	return dukky_xhr_set_with_credentials(ctx, priv->xhr);
++%}
++
++method XMLHttpRequest::send()
++%{
++	return dukky_xhr_send(ctx, priv->xhr);
++%}
++
++method XMLHttpRequest::abort()
++%{
++	return dukky_xhr_abort(ctx, priv->xhr);
++%}
++
++getter XMLHttpRequest::responseURL()
++%{
++	return dukky_xhr_response_url(ctx, priv->xhr);
++%}
++
++getter XMLHttpRequest::status()
++%{
++	return dukky_xhr_status(ctx, priv->xhr);
++%}
++
++getter XMLHttpRequest::statusText()
++%{
++	return dukky_xhr_status_text(ctx, priv->xhr);
++%}
++
++method XMLHttpRequest::getResponseHeader()
++%{
++	return dukky_xhr_get_response_header(ctx, priv->xhr);
++%}
++
++method XMLHttpRequest::getAllResponseHeaders()
++%{
++	return dukky_xhr_get_all_response_headers(ctx, priv->xhr);
++%}
++
++method XMLHttpRequest::overrideMimeType()
++%{
++	return dukky_xhr_override_mime_type(ctx, priv->xhr);
++%}
++
++getter XMLHttpRequest::responseType()
++%{
++	return dukky_xhr_response_type(ctx, priv->xhr);
++%}
++
++setter XMLHttpRequest::responseType()
++%{
++	return dukky_xhr_set_response_type(ctx, priv->xhr);
++%}
++
++getter XMLHttpRequest::response()
++%{
++	return dukky_xhr_response(ctx, priv->xhr);
++%}
++
++getter XMLHttpRequest::responseText()
++%{
++	return dukky_xhr_response_text(ctx, priv->xhr);
++%}
 --- a/content/handlers/javascript/WebIDL/dom.idl
 +++ b/content/handlers/javascript/WebIDL/dom.idl
 @@ -49,8 +49,8 @@
@@ -1148,6 +1407,73 @@
    readonly attribute DOMString? namespaceURI;
    readonly attribute DOMString? prefix;
    readonly attribute DOMString localName;
+--- a/content/handlers/javascript/WebIDL/xhr.idl
++++ b/content/handlers/javascript/WebIDL/xhr.idl
+@@ -0,0 +1,64 @@
++// QOS: the XMLHttpRequest Standard's IDL (https://xhr.spec.whatwg.org/),
++// in the WebIDL dialect nsgenbind reads (void, [Constructor]); FormData,
++// ProgressEvent and the bodies NetSurf has no interface for are not here
++
++[Exposed=(Window,DedicatedWorker,SharedWorker)]
++interface XMLHttpRequestEventTarget : EventTarget {
++  // event handlers
++  attribute EventHandler onloadstart;
++  attribute EventHandler onprogress;
++  attribute EventHandler onabort;
++  attribute EventHandler onerror;
++  attribute EventHandler onload;
++  attribute EventHandler ontimeout;
++  attribute EventHandler onloadend;
++};
++
++[Exposed=(Window,DedicatedWorker,SharedWorker)]
++interface XMLHttpRequestUpload : XMLHttpRequestEventTarget {
++};
++
++enum XMLHttpRequestResponseType {
++  "",
++  "arraybuffer",
++  "blob",
++  "document",
++  "json",
++  "text"
++};
++
++[Constructor,
++ Exposed=(Window,DedicatedWorker,SharedWorker)]
++interface XMLHttpRequest : XMLHttpRequestEventTarget {
++  // event handler
++  attribute EventHandler onreadystatechange;
++
++  // states
++  const unsigned short UNSENT = 0;
++  const unsigned short OPENED = 1;
++  const unsigned short HEADERS_RECEIVED = 2;
++  const unsigned short LOADING = 3;
++  const unsigned short DONE = 4;
++  readonly attribute unsigned short readyState;
++
++  // request
++  void open(ByteString method, USVString url, optional boolean async = true, optional USVString? username = null, optional USVString? password = null);
++  void setRequestHeader(ByteString name, ByteString value);
++           attribute unsigned long timeout;
++           attribute boolean withCredentials;
++  [SameObject] readonly attribute XMLHttpRequestUpload upload;
++  void send(optional any body = null);
++  void abort();
++
++  // response
++  readonly attribute USVString responseURL;
++  readonly attribute unsigned short status;
++  readonly attribute ByteString statusText;
++  ByteString? getResponseHeader(ByteString name);
++  ByteString getAllResponseHeaders();
++  void overrideMimeType(DOMString mime);
++           attribute XMLHttpRequestResponseType responseType;
++  readonly attribute any response;
++  readonly attribute USVString responseText;
++  [Exposed=Window] readonly attribute Document? responseXML;
++};
 --- a/frontends/framebuffer/gui.c
 +++ b/frontends/framebuffer/gui.c
 @@ -470,6 +470,7 @@
@@ -1198,9 +1524,3 @@
  
  	framebuffer_set_cursor(&pointer_image);
  
-Binary files a/frontends/framebuffer/res/de/Messages and b/frontends/framebuffer/res/de/Messages differ
-Binary files a/frontends/framebuffer/res/en/Messages and b/frontends/framebuffer/res/en/Messages differ
-Binary files a/frontends/framebuffer/res/fr/Messages and b/frontends/framebuffer/res/fr/Messages differ
-Binary files a/frontends/framebuffer/res/it/Messages and b/frontends/framebuffer/res/it/Messages differ
-Binary files a/frontends/framebuffer/res/nl/Messages and b/frontends/framebuffer/res/nl/Messages differ
-Binary files a/frontends/framebuffer/res/zh_CN/Messages and b/frontends/framebuffer/res/zh_CN/Messages differ

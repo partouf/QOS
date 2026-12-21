@@ -20,8 +20,19 @@ Duktape. Not yet a `ports.sh` recipe: built by hand in
 - `dukky_nodes.c`, `dukky_selectors.c`: DOM operations and selectors in C
   (copied to the same directory; `netsurf.patch` adds them to its
   Makefile).
+- `dukky_xhr.c`: XMLHttpRequest (https://xhr.spec.whatwg.org/) on
+  NetSurf's fetchers, without CORS (copied there too; `XMLHttpRequest.bnd`
+  and `WebIDL/xhr.idl` come with `netsurf.patch`).
 - `polyfill-qos.js`: web APIs in JavaScript, appended to NetSurf's
-  `polyfill.js`.
+  `polyfill.js`; then JakeChampion's fetch polyfill: whatwg-fetch 3.6.20
+  (https://registry.npmjs.org/whatwg-fetch/-/whatwg-fetch-3.6.20.tgz,
+  sha256 a5c77df8df7e140794763c4558954d50f04b5ff7fa80b0a0eec6b95f15b021af,
+  MIT), its `dist/fetch.umd.js` with `whatwg-fetch.patch` (text decoded as
+  UTF-8: without Blob it reads bodies as ArrayBuffers).
+- `tests/`: selectors (`make_test.py`, `check.js`), XMLHttpRequest and
+  fetch (`server.py PORT` serves `xhr_test.html` and `fetch_test.html`;
+  in QEMU the page is `http://10.0.2.2:PORT/...`), TextDecoder against
+  Node's (`node textcodec_test.js polyfill-qos.js`).
 
 ## Steps
 
@@ -54,7 +65,12 @@ Duktape. Not yet a `ports.sh` recipe: built by hand in
   list was walked at the wrong stack slot), capture and bubbling listeners
   on the same node, an error in one reported without stopping the rest.
 - nsgenbind: what NetSurf doesn't implement is left off, members and
-  whole interfaces, so pages' feature tests see it is missing.
+  whole interfaces, so pages' feature tests see it is missing; methods are
+  writable and configurable and attributes configurable, as WebIDL says
+  (pages wrap them: Sentry wraps XMLHttpRequest's open and send).
+- XMLHttpRequest: the interface (WebIDL/xhr.idl), its binding, a real
+  constructor; curl's fetcher takes another method than GET or POST as
+  `:method NAME` in the request's headers.
 - libdom: live collections that don't count their root or run past it;
   an event's target gets its listeners called once (it was on the capture
   and bubbling paths too), events that don't bubble don't.

@@ -1,0 +1,39 @@
+<!doctype html><meta charset=utf-8><h1 id=x>no</h1>
+<script>
+var results = [];
+function note(name, got, wanted) {
+  var g = JSON.stringify(got), w = JSON.stringify(wanted);
+  results.push((g === w ? 'ok ' : 'FAIL ') + name + (g === w ? '' : ' got ' + g + ' wanted ' + w));
+}
+(async function () {
+  try {
+    note('present', [typeof fetch, typeof Headers, typeof Request, typeof Response], ['function', 'function', 'function', 'function']);
+    var r = await fetch('echo?x=1', {headers: {Accept: 'application/json', 'X-A': 'b'}});
+    var j = await r.json();
+    note('get', [r.ok, r.status, r.statusText, r.headers.get('x-echo'), j.method, j.headers.accept, j.headers['x-a'], r.url.replace(/^http:\/\/[^/]*/, '')], [true, 200, 'OK', 'yes', 'GET', 'application/json', 'b', '/echo?x=1']);
+    r = await fetch('echo', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({source: 'int main() {}', options: {}})});
+    j = await r.json();
+    note('post', [j.method, JSON.parse(j.body).source, j.headers['content-type']], ['POST', 'int main() {}', 'application/json']);
+    r = await fetch('utf8');
+    note('text', await r.text(), 'h\u00e9llo \u2713');
+    r = await fetch('status404');
+    note('404', [r.ok, r.status, await r.text()], [false, 404, 'nope']);
+    r = await fetch('bytes');
+    var bytes = new Uint8Array(await r.arrayBuffer());
+    note('bytes', [bytes.length, bytes[0], bytes[254]], [255, 1, 255]);
+    r = await fetch('echo', {method: 'DELETE'});
+    note('delete', (await r.json()).method, 'DELETE');
+    var failed = 'no';
+    try { await fetch('http://127.0.0.1:1/'); } catch (e) { failed = e.name + ': ' + e.message; }
+    note('network error', failed, 'TypeError: Network request failed');
+    var h = new Headers({'Content-Type': 'text/plain'}); h.append('X-Y', '1'); h.append('x-y', '2');
+    note('headers', [h.get('content-type'), h.get('X-Y'), [...h].length], ['text/plain', '1, 2', 2]);
+  } catch (e) {
+    results.push('FAIL threw ' + e + ' ' + e.stack);
+  }
+  var failures = results.filter(function (r) { return r.indexOf('FAIL') === 0; });
+  failures.forEach(function (r) { console.log('FETCHFAIL ' + r); });
+  console.log('FETCHDONE passed ' + (results.length - failures.length) + ' failed ' + failures.length);
+  document.getElementById('x').textContent = 'passed ' + (results.length - failures.length) + ' failed ' + failures.length;
+})();
+</script>

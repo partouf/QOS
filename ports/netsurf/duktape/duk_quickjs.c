@@ -1259,6 +1259,58 @@ duk_bool_t duk_is_string(duk_context *ctx, duk_idx_t idx)
 	return JS_IsString(value_at(ctx, idx));
 }
 
+duk_bool_t duk_is_function(duk_context *ctx, duk_idx_t idx)
+{
+	return JS_IsFunction(ctx->js, value_at(ctx, idx));
+}
+
+/* The bytes of an ArrayBuffer or a typed array, NULL for anything else */
+void *duk_get_buffer_data(duk_context *ctx, duk_idx_t idx, duk_size_t *out_size)
+{
+	static uint8_t empty[1];
+	JSValueConst value = value_at(ctx, idx);
+	size_t size = 0;
+	size_t offset = 0;
+	size_t length = 0;
+	size_t element = 0;
+	uint8_t *data;
+	JSValue buffer;
+	if (out_size != NULL) {
+		*out_size = 0;
+	}
+	if (!JS_IsObject(value)) {
+		return NULL;
+	}
+	data = JS_GetArrayBuffer(ctx->js, &size, value);
+	if (data == NULL && !JS_HasException(ctx->js)) {
+		return empty;	/* an ArrayBuffer of no bytes */
+	}
+	if (data == NULL) {
+		JS_FreeValue(ctx->js, JS_GetException(ctx->js));
+		buffer = JS_GetTypedArrayBuffer(ctx->js, value, &offset, &length, &element);
+		if (JS_IsException(buffer)) {
+			JS_FreeValue(ctx->js, JS_GetException(ctx->js));
+			return NULL;
+		}
+		/* the typed array holds its buffer */
+		data = JS_GetArrayBuffer(ctx->js, &size, buffer);
+		JS_FreeValue(ctx->js, buffer);
+		if (data == NULL) {
+			if (JS_HasException(ctx->js)) {
+				JS_FreeValue(ctx->js, JS_GetException(ctx->js));
+				return NULL;
+			}
+			return empty;
+		}
+		data += offset;
+		size = length;
+	}
+	if (out_size != NULL) {
+		*out_size = size;
+	}
+	return data;
+}
+
 duk_bool_t duk_is_object(duk_context *ctx, duk_idx_t idx)
 {
 	return JS_IsObject(value_at(ctx, idx));
@@ -2048,4 +2100,19 @@ duk_ret_t duk_generic_error(duk_context *ctx, const char *fmt, ...)
 	va_end(args);
 	throw_code(ctx->js, DUK_ERR_ERROR, message);
 	throw_pending(ctx);
+}
+
+/* The JSON text at idx becomes its value; a SyntaxError if it isn't JSON */
+void duk_json_decode(duk_context *ctx, duk_idx_t idx)
+{
+	duk_idx_t slot = require_slot(ctx, idx);
+	size_t length = 0;
+	const char *text = JS_ToCStringLen(ctx->js, &length, ctx->values[slot]);
+	JSValue parsed;
+	if (text == NULL) {
+		throw_pending(ctx);
+	}
+	parsed = JS_ParseJSON(ctx->js, text, length, "<json>");
+	JS_FreeCString(ctx->js, text);
+	replace_slot(ctx, slot, checked(ctx, parsed));
 }

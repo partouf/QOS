@@ -1,0 +1,14 @@
+--- a/dist/fetch.umd.js
++++ b/dist/fetch.umd.js
+@@ -207,6 +207,11 @@
+ 
+   function readArrayBufferAsText(buf) {
+     var view = new Uint8Array(buf);
++    // QOS: the body is text in UTF-8, not a byte per character (NetSurf has
++    // no Blob, so the body comes as an ArrayBuffer)
++    if (typeof TextDecoder !== 'undefined') {
++      return new TextDecoder('utf-8').decode(view)
++    }
+     var chars = new Array(view.length);
+ 
+     for (var i = 0; i < view.length; i++) {
