@@ -46,6 +46,12 @@ Duktape. Not yet a `ports.sh` recipe: built by hand in
    `WITH_EXPAT_BINDING=no`).
 4. NetSurf: `$NSMAKE $NS_OPTIONS` in its directory (again if nsgenbind ran
    after make chose what to compile), then `strip -o nsfb.stripped nsfb`.
+   `build_all.sh` rebuilds the libraries and NetSurf from scratch (after
+   flags change).
+
+Everything is `-O3` (`env.sh`; QuickJS by hand: `-O3 -fno-lto -D_GNU_SOURCE`,
+quickjs.c takes about half a minute) on the toolchain's `-march=btver1`;
+the link is without LTO.
 
 ## What the patches do
 
