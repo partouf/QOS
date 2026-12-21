@@ -1,0 +1,17 @@
+<!doctype html><meta charset=utf-8>
+<style>.box { width: 200px; height: 60px; margin: 8px; } .red { background: red } .green { background: green }</style>
+<h1 id=gone>THIS HEADING SHOULD DISAPPEAR</h1>
+<p id=text>old text</p>
+<div id=recolour class="box red"></div>
+<input id=field value="typed before">
+<script>
+setTimeout(function () {
+  document.getElementById('text').textContent = 'NEW TEXT FROM A SCRIPT';
+  var box = document.createElement('div');
+  box.className = 'box'; box.style.background = 'yellow'; box.textContent = 'ADDED BY SCRIPT';
+  document.body.appendChild(box);
+  document.getElementById('gone').remove();
+  document.getElementById('recolour').className = 'box green';
+  console.log('DYNDONE changed');
+}, 1000);
+</script>

@@ -93,8 +93,9 @@ struct hidden_key {
 };
 
 /* A C string handed out to C code, freed two top-level calls later */
+/* (freed through the runtime: the context it came from may be gone by then,
+   a thread's or, in duk_destroy_heap, all of them) */
 struct handed_string {
-	JSContext *js;
 	const char *text;
 	struct handed_string *next;
 };
@@ -234,7 +235,6 @@ static const char *hand_out(struct duk_hthread *thread, JSValueConst string, duk
 		JS_FreeCString(thread->js, text);
 		fatal(thread, "out of memory");
 	}
-	handed->js = thread->js;
 	handed->text = text;
 	handed->next = thread->heap->strings[0];
 	thread->heap->strings[0] = handed;
@@ -244,11 +244,11 @@ static const char *hand_out(struct duk_hthread *thread, JSValueConst string, duk
 	return text;
 }
 
-static void free_strings(struct handed_string *strings)
+static void free_strings(JSRuntime *runtime, struct handed_string *strings)
 {
 	while (strings != NULL) {
 		struct handed_string *next = strings->next;
-		JS_FreeCString(strings->js, strings->text);
+		JS_FreeCStringRT(runtime, strings->text);
 		free(strings);
 		strings = next;
 	}
@@ -634,7 +634,7 @@ static void begin_top_level(struct duk_hthread *thread)
 	if (heap->depth != 0) {
 		return;
 	}
-	free_strings(heap->strings[1]);
+	free_strings(heap->runtime, heap->strings[1]);
 	heap->strings[1] = heap->strings[0];
 	heap->strings[0] = NULL;
 }
@@ -819,8 +819,8 @@ void duk_destroy_heap(duk_context *ctx)
 		key = next;
 	}
 	heap->hidden_keys = NULL;
-	free_strings(heap->strings[0]);
-	free_strings(heap->strings[1]);
+	free_strings(heap->runtime, heap->strings[0]);
+	free_strings(heap->runtime, heap->strings[1]);
 	if (last != NULL) {
 		free_thread(last);
 	}

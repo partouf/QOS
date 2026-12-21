@@ -90,6 +90,9 @@ Everything is `-O3` (`env.sh`; QuickJS by hand: `-O3 -fno-lto -D_GNU_SOURCE`,
 quickjs.c takes about half a minute) on the toolchain's `-march=btver1`;
 the link is without LTO.
 
+`mkpatch.sh NAME OUT` makes a patch again from a changed tree (the
+directory `src/NAME` against `pristine/NAME`, unpacked from the tarball).
+
 ## What the patches do
 
 - The framebuffer frontend: the surface chosen by name (upstream picked
@@ -128,3 +131,17 @@ the link is without LTO.
 - libdom: live collections that don't count their root or run past it;
   an event's target gets its listeners called once (it was on the capture
   and bubbling paths too), events that don't bubble don't.
+- What the page shows follows its DOM: NetSurf boxed the DOM once, when
+  the page was parsed, so nothing scripts changed afterwards was laid out
+  or drawn. Now every change (libdom's `DOMSubtreeModified`) schedules a
+  rebuild of the whole box tree 50 ms later (`html_rebox`, in `html.c`):
+  built at once (`dom_to_box_now`), then the page is laid out again. What
+  pointed into the old tree goes first: each node's box and libcss data,
+  focus, drags, the selection, the form controls' boxes (text fields keep
+  their text areas, and what was typed in them); objects are fetched
+  again (from the cache); iframes keep their windows and documents while
+  the page has the same ones, else they are made again. Not yet:
+  framesets; a script that reads sizes doesn't get the new layout first.
+- libdom: setting an existing `class` attribute changes the element's
+  classes (they were parsed only when the attribute was made, so
+  `className = ...` didn't restyle).

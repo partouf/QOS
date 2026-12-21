@@ -76,9 +76,165 @@
  	if (f->headers) {
  		curl_slist_free_all(f->headers);
  	}
+--- a/content/handlers/css/select.c
++++ b/content/handlers/css/select.c
+@@ -1749,6 +1749,21 @@
+ 	return CSS_OK;
+ }
+ 
++/* QOS: exported, documented in css/select.h */
++void nscss_forget_node_data(struct dom_node *node)
++{
++	void *data = NULL;
++	void *old = NULL;
++	if (dom_node_get_user_data(node, corestring_dom___ns_key_libcss_node_data, &data) != DOM_NO_ERR ||
++			data == NULL) {
++		return;
++	}
++	dom_node_set_user_data(node, corestring_dom___ns_key_libcss_node_data, NULL, NULL, &old);
++	if (css_libcss_node_data_handler(&selection_handler, CSS_NODE_DELETED, NULL, node, NULL, data) != CSS_OK) {
++		NSLOG(netsurf, INFO, "Failed to delete libcss_node_data.");
++	}
++}
++
+ css_error get_libcss_node_data(void *pw, void *node, void **libcss_node_data)
+ {
+ 	dom_node *n = node;
+--- a/content/handlers/css/select.h
++++ b/content/handlers/css/select.h
+@@ -59,4 +59,10 @@
+ 
+ css_error node_is_visited(void *pw, void *node, bool *match);
+ 
++/**
++ * QOS: the node's libcss data goes (the box tree is rebuilt: the node is
++ * selected for again)
++ */
++void nscss_forget_node_data(struct dom_node *node);
++
+ #endif
+--- a/content/handlers/html/box_construct.c
++++ b/content/handlers/html/box_construct.c
+@@ -61,6 +61,8 @@
+ 	box_construct_complete_cb cb;	/**< Callback to invoke on completion */
+ 
+ 	int *bctx;			/**< talloc context */
++
++	bool synchronous;		/**< QOS: all of it now, no yielding */
+ };
+ 
+ /**
+@@ -1305,13 +1307,43 @@
+ 			free(ctx);
+ 			return;
+ 		}
+-	} while (++num_processed < max_processed_before_yield);
++	} while (ctx->synchronous || ++num_processed < max_processed_before_yield);
+ 
+ 	/* More work to do: schedule a continuation */
+ 	guit->misc->schedule(0, (void *)convert_xml_to_box, ctx);
+ }
+ 
+ 
++/* QOS: exported function documented in html/box_construct.h */
++nserror dom_to_box_now(dom_node *n, html_content *c, box_construct_complete_cb cb)
++{
++	struct box_construct_ctx *ctx;
++
++	if (c->bctx == NULL) {
++		c->bctx = talloc_zero(0, int);
++		if (c->bctx == NULL) {
++			return NSERROR_NOMEM;
++		}
++	}
++
++	ctx = malloc(sizeof(*ctx));
++	if (ctx == NULL) {
++		return NSERROR_NOMEM;
++	}
++
++	ctx->content = c;
++	ctx->n = dom_node_ref(n);
++	ctx->root_box = NULL;
++	ctx->cb = cb;
++	ctx->bctx = c->bctx;
++	ctx->synchronous = true;
++
++	/* converts all of it, calls cb and frees ctx */
++	convert_xml_to_box(ctx);
++	return NSERROR_OK;
++}
++
++
+ /* exported function documented in html/box_construct.h */
+ nserror
+ dom_to_box(dom_node *n,
+@@ -1341,6 +1373,7 @@
+ 	ctx->root_box = NULL;
+ 	ctx->cb = cb;
+ 	ctx->bctx = c->bctx;
++	ctx->synchronous = false;
+ 
+ 	*box_conversion_context = ctx;
+ 
+--- a/content/handlers/html/box_construct.h
++++ b/content/handlers/html/box_construct.h
+@@ -110,4 +110,11 @@
+  */
+ bool box_extract_link(const struct html_content *content, const struct dom_string *dsrel, struct nsurl *base, struct nsurl **result);
+ 
++/**
++ * QOS: dom_to_box, all of it before it returns (no scheduled steps): for
++ * rebuilding the box tree of a page whose DOM changed
++ */
++nserror dom_to_box_now(struct dom_node *n, struct html_content *c,
++		box_construct_complete_cb cb);
++
+ #endif
+--- a/content/handlers/html/box_textarea.c
++++ b/content/handlers/html/box_textarea.c
+@@ -279,6 +279,12 @@
+ 			gadget->type == GADGET_TEXTBOX ||
+ 			gadget->type == GADGET_PASSWORD);
+ 
++	/* QOS: a rebuilt box tree (the DOM changed): the control keeps its
++	 * text area, and what was typed into it */
++	if (gadget->data.text.ta != NULL) {
++		return true;
++	}
++
+ 	if (gadget->type == GADGET_TEXTAREA) {
+ 		dom_html_text_area_element *textarea =
+ 				(dom_html_text_area_element *) node;
+--- a/content/handlers/html/dom_event.c
++++ b/content/handlers/html/dom_event.c
+@@ -711,6 +711,9 @@
+ 	dom_exception exc;
+ 	html_content *htmlc = pw;
+ 
++	/* QOS: what the page shows follows its DOM */
++	html_schedule_rebox(htmlc);
++
+ 	exc = dom_event_get_target(evt, &node);
+ 	if ((exc == DOM_NO_ERR) && (node != NULL)) {
+ 		if (htmlc->title == (dom_node *)node) {
 --- a/content/handlers/html/html.c
 +++ b/content/handlers/html/html.c
-@@ -94,6 +94,20 @@
+@@ -64,10 +64,13 @@
+ #include "html/object.h"
+ #include "html/html_save.h"
+ #include "html/interaction.h"
++#include "desktop/browser_private.h"
++#include "desktop/frames.h"
+ #include "html/box.h"
+ #include "html/box_construct.h"
+ #include "html/box_inspect.h"
+ #include "html/form_internal.h"
++#include "css/select.h"
+ #include "html/imagemap.h"
+ #include "html/layout.h"
+ #include "html/textselection.h"
+@@ -94,6 +97,20 @@
   * \param[in] target  the event target
   * \return true on success
   */
@@ -99,7 +255,285 @@
  static bool fire_dom_event(dom_event *event, dom_node *target)
  {
  	dom_exception exc;
-@@ -303,7 +317,8 @@
+@@ -213,6 +230,264 @@
+  * \param c        HTML content to complete conversion of
+  * \param success  Whether box tree construction was successful
+  */
++/* -- QOS: rebuilding the box tree when the DOM changes ----------------------
++ *
++ * NetSurf boxed a page's DOM once, when it was parsed: what scripts changed
++ * afterwards was never laid out or drawn. Now a change schedules a rebuild
++ * of the whole box tree (built at once, not in steps, so the old tree stays
++ * whole until the new one replaces it), then the page is laid out again.
++ * What pointed into the old tree is let go first: each node's box, the form
++ * controls' boxes (construction gives them their new ones), focus, drags,
++ * the selection; the old tree's objects go with it (the new tree fetches
++ * its own, from the cache). The iframes' windows move to the new boxes of
++ * their nodes, with their documents, as long as the page has the same
++ * iframes; when it has others, they are made again. Not yet: framesets. */
++
++/* After a change, the rebuild waits this long, for the changes with it */
++#define REBOX_DELAY_MS 50
++
++static bool rebox_succeeded;
++
++static void html_rebox_done(html_content *c, bool success)
++{
++	rebox_succeeded = success;
++}
++
++/* Every node's pointer to its box goes, and libcss's data on it */
++static void html_forget_node_boxes(dom_node *root)
++{
++	dom_node *node = dom_node_ref(root);
++	while (node != NULL) {
++		void *old = NULL;
++		dom_node *next = NULL;
++		dom_node_set_user_data(node, corestring_dom___ns_key_box_node_data,
++				NULL, NULL, &old);
++		nscss_forget_node_data(node);
++		/* the next node in tree order */
++		if (dom_node_get_first_child(node, &next) == DOM_NO_ERR && next != NULL) {
++			dom_node_unref(node);
++			node = next;
++			continue;
++		}
++		while (node != NULL) {
++			dom_node *parent = NULL;
++			if (node == root) {
++				dom_node_unref(node);
++				node = NULL;
++				break;
++			}
++			if (dom_node_get_next_sibling(node, &next) == DOM_NO_ERR && next != NULL) {
++				dom_node_unref(node);
++				node = next;
++				break;
++			}
++			dom_node_get_parent_node(node, &parent);
++			dom_node_unref(node);
++			node = parent;
++		}
++	}
++}
++
++static void html_destroy_iframe(struct content_html_iframe *iframe);
++
++/* The box the new tree made for a node, or NULL */
++static struct box *html_rebox_box_of(dom_node *node)
++{
++	void *box = NULL;
++	if (node == NULL || dom_node_get_user_data(node,
++			corestring_dom___ns_key_box_node_data, &box) != DOM_NO_ERR) {
++		return NULL;
++	}
++	return box;
++}
++
++/* Whether the new tree has the same iframes (descriptors) as the old one: the
++ * same nodes, with the same URLs */
++static bool html_rebox_same_iframes(struct content_html_iframe *old_list,
++		struct content_html_iframe *new_list)
++{
++	unsigned int old_count = 0;
++	unsigned int new_count = 0;
++	for (struct content_html_iframe *f = old_list; f != NULL; f = f->next) {
++		old_count++;
++	}
++	for (struct content_html_iframe *f = new_list; f != NULL; f = f->next) {
++		new_count++;
++	}
++	if (old_count != new_count) {
++		return false;
++	}
++	for (struct content_html_iframe *old = old_list; old != NULL; old = old->next) {
++		struct box *box = html_rebox_box_of(old->box->node);
++		struct content_html_iframe *match = NULL;
++		for (struct content_html_iframe *f = new_list; f != NULL; f = f->next) {
++			if (f->box == box) {
++				match = f;
++				break;
++			}
++		}
++		if (match == NULL || match->url == NULL || old->url == NULL ||
++				!nsurl_compare(match->url, old->url, NSURL_COMPLETE)) {
++			return false;
++		}
++	}
++	return true;
++}
++
++/* The iframes' windows go from the old boxes to the new boxes of their nodes */
++static void html_rebox_move_iframes(struct content_html_iframe *old_list)
++{
++	for (struct content_html_iframe *old = old_list; old != NULL; old = old->next) {
++		struct browser_window *window = old->box->iframe;
++		struct box *box = html_rebox_box_of(old->box->node);
++		if (window == NULL || box == NULL) {
++			continue;
++		}
++		old->box->iframe = NULL;
++		box->iframe = window;
++		window->box = box;
++	}
++}
++
++/* The iframes' windows where their boxes are now laid out */
++static void html_rebox_place_iframes(struct browser_window *bw)
++{
++	for (int index = 0; index < bw->iframe_count; index++) {
++		struct browser_window *window = &bw->iframes[index];
++		struct rect rect;
++		if (window->box == NULL) {
++			continue;
++		}
++		box_bounds(window->box, &rect);
++		browser_window_set_position(window, rect.x0, rect.y0);
++		browser_window_set_dimensions(window, rect.x1 - rect.x0,
++				rect.y1 - rect.y0);
++	}
++}
++
++static void html_rebox(void *p)
++{
++	html_content *htmlc = p;
++	dom_node *html = NULL;
++	int *old_bctx;
++	struct box *old_layout;
++	struct content_html_object *old_objects;
++	unsigned int old_count;
++	struct content_html_iframe *old_iframes;
++	bool same_iframes = true;
++	union html_drag_owner no_drag = { .no_owner = true };
++	union html_focus_owner self_focus = { .self = true };
++	union html_selection_owner no_selection = { .none = true };
++
++	htmlc->rebox_scheduled = false;
++	if (htmlc->layout == NULL || htmlc->box_conversion_context != NULL ||
++	    (htmlc->base.status != CONTENT_STATUS_READY &&
++	     htmlc->base.status != CONTENT_STATUS_DONE) ||
++	    htmlc->base.locked || htmlc->reflowing ||
++	    htmlc->frameset != NULL) {
++		return;
++	}
++	if (dom_document_get_document_element(htmlc->document,
++			(void *) &html) != DOM_NO_ERR || html == NULL) {
++		return;
++	}
++	NSLOG(netsurf, INFO, "rebuilding the box tree (content %p)", htmlc);
++
++	html_set_drag_type(htmlc, HTML_DRAG_NONE, no_drag, NULL);
++	html_set_focus(htmlc, HTML_FOCUS_SELF, self_focus, true, 0, 0, 0, NULL);
++	html_set_selection(htmlc, HTML_SELECTION_NONE, no_selection, true);
++	if (htmlc->sel != NULL) {
++		selection_clear(htmlc->sel, false);
++	}
++	for (struct form *f = htmlc->forms; f != NULL; f = f->prev) {
++		for (struct form_control *control = f->controls; control != NULL;
++				control = control->next) {
++			control->box = NULL;
++		}
++	}
++
++	old_bctx = htmlc->bctx;
++	old_layout = htmlc->layout;
++	old_objects = htmlc->object_list;
++	old_count = htmlc->num_objects;
++	old_iframes = htmlc->iframe;
++	htmlc->iframe = NULL;
++	htmlc->bctx = NULL;
++	htmlc->object_list = NULL;
++	htmlc->num_objects = 0;
++
++	html_forget_node_boxes(html);
++	htmlc->reboxing = true;
++	rebox_succeeded = false;
++	if (dom_to_box_now(html, htmlc, html_rebox_done) != NSERROR_OK) {
++		rebox_succeeded = false;
++	}
++	htmlc->reboxing = false;
++
++	if (rebox_succeeded) {
++		same_iframes = html_rebox_same_iframes(old_iframes, htmlc->iframe);
++		if (same_iframes) {
++			html_rebox_move_iframes(old_iframes);
++		} else if (htmlc->bw != NULL) {
++			/* (while the old boxes still exist: it unlinks them) */
++			browser_window_destroy_iframes(htmlc->bw);
++		}
++		if (old_iframes != NULL) {
++			html_destroy_iframe(old_iframes);
++		}
++		html_object_free_list(old_objects);
++		talloc_free(old_bctx);
++	} else {
++		/* the old tree stays */
++		NSLOG(netsurf, WARNING, "the box tree couldn't be rebuilt");
++		html_forget_node_boxes(html);
++		html_object_free_list(htmlc->object_list);
++		if (htmlc->iframe != NULL) {
++			html_destroy_iframe(htmlc->iframe);
++		}
++		htmlc->iframe = old_iframes;
++		if (htmlc->bctx != NULL) {
++			talloc_free(htmlc->bctx);
++		}
++		htmlc->bctx = old_bctx;
++		htmlc->layout = old_layout;
++		htmlc->object_list = old_objects;
++		htmlc->num_objects = old_count;
++	}
++	dom_node_unref(html);
++
++	content__reformat(&htmlc->base, false, htmlc->base.available_width,
++			htmlc->base.available_height);
++
++	if (htmlc->bw != NULL) {
++		if (same_iframes) {
++			html_rebox_place_iframes(htmlc->bw);
++		} else {
++			browser_window_create_iframes(htmlc->bw);
++		}
++	}
++}
++
++/* exported in private.h */
++void html_schedule_rebox(html_content *htmlc)
++{
++	if (htmlc->reboxing) {
++		return;
++	}
++	if (htmlc->layout == NULL) {
++		/* not boxed yet: the first conversion takes the change along,
++		 * unless it is running (then it may miss it) */
++		if (htmlc->box_conversion_context != NULL) {
++			htmlc->rebox_wanted = true;
++		}
++		return;
++	}
++	if (!htmlc->rebox_scheduled) {
++		htmlc->rebox_scheduled = true;
++		guit->misc->schedule(REBOX_DELAY_MS, html_rebox, htmlc);
++	}
++}
++
+ static void html_box_convert_done(html_content *c, bool success)
+ {
+ 	nserror err;
+@@ -278,6 +553,12 @@
+ 	html_proceed_to_done(c);
+ 
+ 	dom_node_unref(html);
++
++	/* QOS: the DOM changed while it was converted */
++	if (c->rebox_wanted) {
++		c->rebox_wanted = false;
++		html_schedule_rebox(c);
++	}
+ }
+ 
+ /* Documented in html_internal.h */
+@@ -303,7 +584,8 @@
  }
  
  
@@ -109,7 +543,7 @@
  {
  	css_fixed device_dpi = nscss_screen_dpi;
  	unsigned f_size;
-@@ -381,6 +396,7 @@
+@@ -381,6 +663,7 @@
  	 * object, but with its target set to the Document object (and
  	 * the currentTarget set to the Window object)
  	 */
@@ -117,7 +551,7 @@
  	if (htmlc->jsthread != NULL) {
  		js_fire_event(htmlc->jsthread, "load", htmlc->document, NULL);
  	}
-@@ -897,6 +913,17 @@
+@@ -897,6 +1180,17 @@
  	/* fire a simple event that bubbles named DOMContentLoaded at
  	 * the Document.
  	 */
@@ -135,6 +569,19 @@
  
  	/* get encoding */
  	if (htmlc->encoding == NULL) {
+@@ -1206,6 +1500,12 @@
+ 
+ 	NSLOG(netsurf, INFO, "content %p", c);
+ 
++	/* QOS: a rebuild of the box tree that hasn't run yet */
++	if (html->rebox_scheduled) {
++		guit->misc->schedule(-1, html_rebox, html);
++		html->rebox_scheduled = false;
++	}
++
+ 	/* If we're still converting a layout, cancel it */
+ 	if (html->box_conversion_context != NULL) {
+ 		if (cancel_dom_to_box(html->box_conversion_context) != NSERROR_OK) {
 --- a/content/handlers/html/html.h
 +++ b/content/handlers/html/html.h
 @@ -78,6 +78,7 @@
@@ -145,6 +592,44 @@
  	bool already_started;
  	bool parser_inserted;
  	bool force_async;
+--- a/content/handlers/html/object.c
++++ b/content/handlers/html/object.c
+@@ -684,6 +684,22 @@
+ 
+ 
+ /* exported interface documented in html/object.h */
++/* QOS: exported interface documented in html/object.h */
++void html_object_free_list(struct content_html_object *object)
++{
++	while (object != NULL) {
++		struct content_html_object *next = object->next;
++		if (object->content != NULL) {
++			if (content_get_type(object->content) == CONTENT_HTML) {
++				guit->misc->schedule(-1, html_object_refresh, object);
++			}
++			hlcache_handle_release(object->content);
++		}
++		free(object);
++		object = next;
++	}
++}
++
+ nserror html_object_free_objects(html_content *html)
+ {
+ 	while (html->object_list != NULL) {
+--- a/content/handlers/html/object.h
++++ b/content/handlers/html/object.h
+@@ -83,4 +83,10 @@
+  */
+ nserror html_object_abort_objects(struct html_content *html);
+ 
++/**
++ * QOS: release the objects of a list (and free its entries): those of a box
++ * tree that was replaced
++ */
++void html_object_free_list(struct content_html_object *list);
++
+ #endif
 --- a/content/handlers/html/private.h
 +++ b/content/handlers/html/private.h
 @@ -95,6 +95,9 @@
@@ -157,7 +642,20 @@
  	bool conversion_begun; /**< Whether or not the conversion has begun */
  
  	/** Document tree */
-@@ -281,6 +284,20 @@
+@@ -136,6 +139,12 @@
+ 	 * is in progress.
+ 	 */
+ 	void *box_conversion_context;
++	/** QOS: a rebuild of the box tree is scheduled (the DOM changed) */
++	bool rebox_scheduled;
++	/** QOS: the DOM changed while the first conversion ran */
++	bool rebox_wanted;
++	/** QOS: the box tree is being rebuilt (that changes nothing) */
++	bool reboxing;
+ 	/** Box tree, or NULL. */
+ 	struct box *layout;
+ 	/** Document background colour. */
+@@ -281,6 +290,24 @@
   */
  nserror html_script_free(html_content *htmlc);
  
@@ -174,6 +672,10 @@
 +/* QOS: the page's media and units get the viewport's size from its
 + * browser window (matchMedia, dukky_media.cpp) */
 +void html_get_dimensions(html_content *htmlc);
++
++/* QOS: the DOM changed: the box tree is rebuilt and laid out again soon
++ * (changes until then go with it) */
++void html_schedule_rebox(html_content *htmlc);
 +
  
  /**

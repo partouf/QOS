@@ -1,0 +1,9 @@
+<!doctype html><p id=t>parent</p><iframe src="iframe_child.html"></iframe>
+<script>
+setTimeout(function () {
+  var f = document.createElement('iframe'); f.src = 'iframe_child.html';
+  document.body.appendChild(f);
+  console.log('IFDONE appended');
+}, 1500);
+setTimeout(function () { console.log('IFDONE alive'); }, 4000);
+</script>
