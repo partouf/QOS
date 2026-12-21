@@ -46,6 +46,10 @@ Duktape. Not yet a `ports.sh` recipe: built by hand in
   and `URLSearchParams` (`dukky_url.cpp` on `dukky_url_parser.cpp`, the
   URL Standard's parsing with CTRE's patterns, plain C++ that
   `tests/url_host_test.cpp` builds on the build machine).
+- `dukky_serialize.cpp`: HTML serialization (the HTML Standard's
+  "serializing HTML fragments") for `Element.innerHTML`'s getter (it
+  returned "") and `outerHTML` (getter, and a setter that parses through
+  a holder element's `innerHTML`); `tests/serialize_test.html`.
 - `dukky_xhr.cpp`: XMLHttpRequest (https://xhr.spec.whatwg.org/) on
   NetSurf's fetchers, without CORS (copied there too; `XMLHttpRequest.bnd`
   and `WebIDL/xhr.idl` come with `netsurf.patch`).
@@ -119,6 +123,8 @@ directory `src/NAME` against `pristine/NAME`, unpacked from the tarball).
 - Events: every listener a target has (upstream kept one per type: its
   list was walked at the wrong stack slot), capture and bubbling listeners
   on the same node, an error in one reported without stopping the rest.
+- `document.createComment` (it was left off); a document's
+  `ownerDocument` is null (it was undefined).
 - nsgenbind: arguments are converted as WebIDL says: an optional one
   given as `undefined` is one not given, a `boolean` takes any value
   (ToBoolean), a number any value (ToNumber); the bindings threw (Monaco's

@@ -1,0 +1,19 @@
+<!doctype html><meta charset=utf-8>
+<div id=a class="x &quot;y&quot;" data-t="a&amp;b">one &amp; two &lt;3&gt; <br><img src="p.png" alt=""><!--note--><script>if (1 < 2 && 3 > 2) {}</script><style>a > b {}</style><b>bold</b>&nbsp;</div>
+<div id=host><p id=old>old</p></div>
+<script>
+var r = [], failed = 0;
+function check(name, got, want) { var ok = got === want; if (!ok) failed++; r.push((ok ? 'ok ' : 'FAIL ') + name + ' = ' + JSON.stringify(got) + (ok ? '' : ' want ' + JSON.stringify(want))); }
+var a = document.getElementById('a');
+check('innerHTML', a.innerHTML, 'one &amp; two &lt;3&gt; <br><img src="p.png" alt=""><!--note--><script>if (1 < 2 && 3 > 2) {}<\/script><style>a > b {}</style><b>bold</b>&nbsp;');
+check('outerHTML start', a.outerHTML.slice(0, 53), '<div id="a" class="x &quot;y&quot;" data-t="a&amp;b">');
+var d = document.createElement('div'); d.innerHTML = '<span title="t">x &amp; y</span><i>z</i>';
+check('round trip', d.innerHTML, '<span title="t">x &amp; y</span><i>z</i>');
+var old = document.getElementById('old'); old.outerHTML = '<em id=new1>n</em><em id=new2>m</em>';
+check('outerHTML set', document.getElementById('host').innerHTML, '<em id="new1">n</em><em id="new2">m</em>');
+check('old detached', old.parentNode, null);
+var threw = ''; try { document.documentElement.outerHTML = '<p>'; } catch (e) { threw = String(e.message).split(':')[0]; }
+check('document element', threw, 'NoModificationAllowedError');
+console.log('SER ' + (r.length - failed) + '/' + r.length);
+r.forEach(function (x) { console.log('SER ' + x); });
+</script>
