@@ -43,9 +43,18 @@ Duktape. Not yet a `ports.sh` recipe: built by hand in
   screen, the CA bundle and JavaScript on by default.
 - Scripts: `document.currentScript`, `document.URL`, `tagName`,
   `navigator.language`, `self`, the ParentNode/ChildNode operations,
-  `CharacterData.data`, selectors, HTMLCollection's members; list indexing
-  with string keys (QuickJS's proxies), the right prototypes for fragments,
-  doctypes and processing instructions.
+  `CharacterData.data`, selectors, HTMLCollection's members, `Attr` (a
+  `Node`, as in the DOM Standard now); list indexing with string keys
+  (QuickJS's proxies), the right prototypes for fragments, doctypes and
+  processing instructions.
+- The page's life: `document.readyState` with `readystatechange`,
+  `DOMContentLoaded` (upstream never fires it), listeners added to the
+  Window called (upstream: only `onload`).
+- Events: every listener a target has (upstream kept one per type: its
+  list was walked at the wrong stack slot), capture and bubbling listeners
+  on the same node, an error in one reported without stopping the rest.
 - nsgenbind: what NetSurf doesn't implement is left off, members and
   whole interfaces, so pages' feature tests see it is missing.
-- libdom: live collections that don't count their root or run past it.
+- libdom: live collections that don't count their root or run past it;
+  an event's target gets its listeners called once (it was on the capture
+  and bubbling paths too), events that don't bubble don't.

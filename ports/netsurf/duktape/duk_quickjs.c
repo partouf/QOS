@@ -111,6 +111,17 @@ struct duk_heap {
 	struct hidden_key *hidden_keys;
 	struct handed_string *strings[2];	/* this top-level call's, the one before's */
 	int depth;			/* calls in progress */
+	struct rejection *rejections;	/* not handled yet */
+	struct duk_hthread *running;	/* whose call into JavaScript runs */
+};
+
+/* A promise rejected with no handler: reported when the top-level call ends
+ * if it still has none then */
+struct rejection {
+	struct rejection *next;
+	JSContext *js;
+	JSValue promise;
+	JSValue reason;
 };
 
 /* A C function's closure data */
@@ -500,8 +511,15 @@ static JSValue call_c(struct duk_hthread *thread, duk_c_function function, duk_i
 static JSValue closure_call(JSContext *js, JSValueConst this_value, int argc, JSValueConst *argv,
 	int magic, void *opaque)
 {
+	/* As in Duktape, the thread whose call runs, not the function's realm:
+	 * QuickJS calls a C function through a built-in (Function.prototype.call,
+	 * Reflect.apply, ...) in the built-in's realm, here the heap's, whose
+	 * global object isn't the page's */
 	struct duk_hthread *thread = JS_GetContextOpaque(js);
 	struct c_function *c = opaque;
+	if (thread->heap->running != NULL) {
+		thread = thread->heap->running;
+	}
 	JSValue prototype;
 	JSValue object;
 	JSValue result;
@@ -590,6 +608,50 @@ static void begin_top_level(struct duk_hthread *thread)
 	heap->strings[0] = NULL;
 }
 
+/* An exception nothing caught, as NetSurf reports one (dukky.c) */
+static void report_uncaught(JSContext *js, JSValue error)
+{
+	struct duk_hthread *thread = JS_GetContextOpaque(js);
+	push(thread, error);
+	dukky_report_uncaught(thread);
+	duk_pop(thread);
+}
+
+static void track_rejection(JSContext *js, JSValueConst promise, JSValueConst reason, bool is_handled, void *opaque)
+{
+	struct duk_heap *heap = opaque;
+	if (is_handled) {
+		for (struct rejection **at = &heap->rejections; *at != NULL; at = &(*at)->next) {
+			struct rejection *rejection = *at;
+			if (JS_VALUE_GET_PTR(rejection->promise) == JS_VALUE_GET_PTR(promise)) {
+				*at = rejection->next;
+				JS_FreeValue(rejection->js, rejection->promise);
+				JS_FreeValue(rejection->js, rejection->reason);
+				free(rejection);
+				return;
+			}
+		}
+		return;
+	}
+	struct rejection *rejection = malloc(sizeof *rejection);
+	if (rejection == NULL) {
+		return;
+	}
+	*rejection = (struct rejection){heap->rejections, js, JS_DupValue(js, promise), JS_DupValue(js, reason)};
+	heap->rejections = rejection;
+}
+
+static void report_rejections(struct duk_heap *heap)
+{
+	while (heap->rejections != NULL) {
+		struct rejection *rejection = heap->rejections;
+		heap->rejections = rejection->next;
+		JS_FreeValue(rejection->js, rejection->promise);
+		report_uncaught(rejection->js, rejection->reason);
+		free(rejection);
+	}
+}
+
 static void end_top_level(struct duk_hthread *thread)
 {
 	struct duk_heap *heap = thread->heap;
@@ -598,19 +660,29 @@ static void end_top_level(struct duk_hthread *thread)
 		return;
 	}
 	heap->depth++;
-	while (JS_ExecutePendingJob(heap->runtime, &job_context) != 0) {
-		JS_FreeValue(job_context, JS_GetException(job_context));
+	struct duk_hthread *outer = heap->running;
+	heap->running = thread;	/* the jobs it made, most likely */
+	for (;;) {
+		int ran = JS_ExecutePendingJob(heap->runtime, &job_context);
+		if (ran < 0) {
+			report_uncaught(job_context, JS_GetException(job_context));
+		} else if (ran == 0 && heap->rejections != NULL) {
+			report_rejections(heap);
+		} else if (ran == 0) {
+			break;
+		}
 	}
+	heap->running = outer;
 	heap->depth--;
 	run_pending_finalizers(heap->main);
 	free_dead_threads(heap);
 }
 
 #ifndef DUKTAPE_ON_QUICKJS_NO_TIMEOUT
-static int interrupt(JSRuntime *runtime, void *opaque)
+static int interrupt(JSContext *js, void *opaque)
 {
 	struct duk_heap *heap = opaque;
-	(void)runtime;
+	(void)js;
 	return dukky_check_timeout(heap->memory.udata) ? 1 : 0;
 }
 #endif
@@ -663,6 +735,7 @@ duk_context *duk_create_heap(duk_alloc_function alloc_func, duk_realloc_function
 #ifndef DUKTAPE_ON_QUICKJS_NO_TIMEOUT
 	JS_SetInterruptHandler(heap->runtime, interrupt, heap);
 #endif
+	JS_SetHostPromiseRejectionTracker(heap->runtime, track_rejection, heap);
 	js = JS_NewContext(heap->runtime);
 	if (js == NULL || (heap->main = new_thread(heap, js)) == NULL) {
 		if (js != NULL) {
@@ -681,6 +754,13 @@ void duk_destroy_heap(duk_context *ctx)
 	struct hidden_key *key;
 	JSContext *js;
 	struct duk_hthread *last;
+	while (heap->rejections != NULL) {
+		struct rejection *rejection = heap->rejections;
+		heap->rejections = rejection->next;
+		JS_FreeValue(rejection->js, rejection->promise);
+		JS_FreeValue(rejection->js, rejection->reason);
+		free(rejection);
+	}
 	run_pending_finalizers(heap->main);
 	while (heap->threads != NULL) {
 		struct duk_hthread *thread = heap->threads;
@@ -1177,6 +1257,16 @@ duk_bool_t duk_is_number(duk_context *ctx, duk_idx_t idx)
 duk_bool_t duk_is_string(duk_context *ctx, duk_idx_t idx)
 {
 	return JS_IsString(value_at(ctx, idx));
+}
+
+duk_bool_t duk_is_object(duk_context *ctx, duk_idx_t idx)
+{
+	return JS_IsObject(value_at(ctx, idx));
+}
+
+duk_bool_t duk_is_array(duk_context *ctx, duk_idx_t idx)
+{
+	return JS_IsArray(value_at(ctx, idx));
 }
 
 duk_bool_t duk_get_boolean(duk_context *ctx, duk_idx_t idx)
@@ -1753,10 +1843,16 @@ void duk_set_finalizer(duk_context *ctx, duk_idx_t idx)
 static JSValue call_slot(duk_context *ctx, duk_idx_t func_slot, JSValueConst this_value, int nargs)
 {
 	JSValueConst function = ctx->values[func_slot];
+	struct duk_hthread *outer = ctx->heap->running;
+	JSValue result;
+	ctx->heap->running = ctx;
 	if (JS_VALUE_GET_TAG(function) == JS_TAG_FUNCTION_BYTECODE) {
-		return JS_EvalFunction(ctx->js, JS_DupValue(ctx->js, function));
+		result = JS_EvalFunction(ctx->js, JS_DupValue(ctx->js, function));
+	} else {
+		result = JS_Call(ctx->js, function, this_value, nargs, &ctx->values[ctx->top - nargs]);
 	}
-	return JS_Call(ctx->js, function, this_value, nargs, &ctx->values[ctx->top - nargs]);
+	ctx->heap->running = outer;
+	return result;
 }
 
 /* A call; an error goes on to the caller's catch point */

@@ -105,6 +105,11 @@ typedef struct duk_memory_functions {
  * scripts run, true ends the script */
 extern duk_bool_t dukky_check_timeout(void *udata);
 
+/* NetSurf's report of an exception nothing caught (dukky.c), the error on
+ * top of the stack: one thrown in a promise's job, or a promise rejected
+ * with no handler when the top-level call ends */
+extern void dukky_report_uncaught(duk_context *ctx);
+
 /* Heaps and threads */
 duk_context *duk_create_heap(duk_alloc_function alloc_func, duk_realloc_function realloc_func,
 	duk_free_function free_func, void *heap_udata, duk_fatal_function fatal_handler);
@@ -160,6 +165,8 @@ duk_bool_t duk_is_null(duk_context *ctx, duk_idx_t idx);
 duk_bool_t duk_is_boolean(duk_context *ctx, duk_idx_t idx);
 duk_bool_t duk_is_number(duk_context *ctx, duk_idx_t idx);
 duk_bool_t duk_is_string(duk_context *ctx, duk_idx_t idx);
+duk_bool_t duk_is_object(duk_context *ctx, duk_idx_t idx);
+duk_bool_t duk_is_array(duk_context *ctx, duk_idx_t idx);
 duk_bool_t duk_get_boolean(duk_context *ctx, duk_idx_t idx);
 duk_int_t duk_get_int(duk_context *ctx, duk_idx_t idx);
 duk_uint_t duk_get_uint(duk_context *ctx, duk_idx_t idx);
