@@ -79,6 +79,7 @@ struct Mapping {
 	std::uint32_t virtual_height;	// as the program set it; 0: the screen's
 	std::uint32_t first_row;	// of those, the first on the screen
 	bool says_when;		// the program moves it (PAN): then that alone shows a picture
+	bool was_complete;	// the last one shown was taken as the program rested
 };
 
 Mapping mappings[SCREENS];
@@ -249,20 +250,24 @@ void forget_all()
 	}
 }
 
-void look(const bool is_complete)
+void look(const Rest rest)
 {
-	constexpr std::int64_t AT_LEAST = 15000000;	// between two, in nanoseconds: at most 66 a second
-	constexpr std::int64_t IF_UNSURE = 50000000;
+	constexpr std::int64_t IF_UNSURE = 50000000;	// nanoseconds
 	for (std::size_t i = 0; i < detail::SCREENS; ++i) {
 		auto &mapping = detail::mappings[i];
 		if (mapping.address == 0 || mapping.says_when) {
 			continue;
 		}
+		// a short rest after one taken while it drew at once too: links2 reads
+		// a key (one taken), waits for nothing (libevent), draws, then rests long
 		const auto now = detail::now();
-		if (now - mapping.shown_at < (is_complete ? AT_LEAST : IF_UNSURE)) {
+		const bool is_complete = rest != Rest::NONE;
+		const bool is_due = rest == Rest::LONG || (is_complete && !mapping.was_complete);
+		if (!is_due && now - mapping.shown_at < (is_complete ? LONG_REST : IF_UNSURE)) {
 			continue;
 		}
 		mapping.shown_at = now;
+		mapping.was_complete = is_complete;
 		const auto screen = static_cast<Screen>(i);
 		if (const auto layout = detail::layout_of(screen)) {
 			detail::show(screen, *layout);
@@ -272,7 +277,7 @@ void look(const bool is_complete)
 
 std::int32_t control(const Screen screen, const std::uint32_t request, void *const argument)
 {
-	look(true);	// ffmpeg asks before every picture: the one before is done
+	look(Rest::SHORT);	// ffmpeg asks before every picture: the one before is done
 	const auto layout = detail::layout_of(screen);
 	if (!layout) {
 		return -ENODEV;

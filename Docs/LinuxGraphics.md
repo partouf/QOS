@@ -35,10 +35,12 @@ program -> write /dev/fb0 -> fs (device "fb0") -> display -> channels -> the car
   screens. mplayer draws in one half and says with `FBIOPAN_DISPLAY` that it
   is done; from the first time on only that shows a picture. Other programs
   don't tell when a picture is done. For them `bin/linux` looks at the system calls
-  (`framebuffer::look`): what is in that memory goes to the screen when the
-  program rests (`nanosleep`, `pselect6`) or asks for the screen's size
-  (ffmpeg does before each picture), and at other calls if 50 ms went by. All
-  of it is copied each time. A program that draws and makes no system call
+  (`framebuffer::look`): what is in that memory goes to the screen before
+  the program rests for 15 ms or more, or with no timeout (`nanosleep`,
+  `pselect6`, `poll`, `epoll_wait`, ...: it waits for the next key, the next
+  frame), at a shorter rest or when it asks for the screen's size (ffmpeg
+  does before each picture) if 15 ms went by or the last copy was taken while
+  it drew, and at other calls if 50 ms went by. All of it is copied each time. A program that draws and makes no system call
   isn't shown; pages shared with the module would do that too, but need
   QKernel.
 - **`/dev/fb1`**, the G19's LCD (the module `g19`, `Docs/Usb.md`): the same
@@ -46,9 +48,18 @@ program -> write /dev/fb0 -> fs (device "fb0") -> display -> channels -> the car
   pixel (RGB565, red at bit 11), its own mapping; a mapped picture goes to
   it as one write of its device file, which sends a frame. ffmpeg plays on
   it (`-s 320x240 -pix_fmt rgb565le -f fbdev /dev/fb1`), 25 frames a second.
+- **Virtual consoles** (`virtual_consoles.cpp`): the `VT_` ioctls a program
+  that takes the screen asks first (links2 `-g`). QOS's terminals keep a
+  program's picture and show it again when switched back to, so a
+  `VT_PROCESS` mode is kept but never signalled, and `VT_WAITACTIVE` returns
+  at once.
 - **Keys** (`raw_keys.cpp`): `/dev/tty`, and the console's "medium raw" mode
   (`KDSKBMODE`): Linux's key codes for press and release, from QOS's keyboard
   events. What was typed is dropped at the end, else the shell gets it.
+
+**links2 `-g`** (2026-12-21, the E-350): Ubuntu's `links2`, dynamic, in
+`/data/linux/usr/bin`, browses in graphics on `/dev/fb0`
+(`links2 -g -driver fb URL`; keys from the terminal, no mouse: no gpm).
 
 `data/test/linux_fb` (`Src/user/fbtest`) is a small test. Doom:
 github.com/maximevince/fbDOOM, built by `ports/fbdoom/build.sh` with sound

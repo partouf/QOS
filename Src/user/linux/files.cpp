@@ -6,6 +6,7 @@
 #include "../compat/posix/shared_memory.h"
 #include "process.h"
 #include "raw_keys.h"
+#include "virtual_consoles.h"
 #include "sockets.h"
 #include "sound.h"
 #include "translation.h"
@@ -687,6 +688,9 @@ std::int32_t device_control(const std::uint32_t descriptor, const std::uint32_t 
 	}
 	if (request >= detail::TCSETS && request <= detail::TCSETSF) {
 		return detail::set_terminal(static_cast<int>(descriptor), *static_cast<const detail::Terminal *>(argument));
+	}
+	if (virtual_consoles::is_request(request)) {
+		return virtual_consoles::control(request, argument);
 	}
 	if (request != detail::TCGETS && request != detail::TIOCGWINSZ_OF_LINUX) {
 		return raw_keys::control(request, argument);

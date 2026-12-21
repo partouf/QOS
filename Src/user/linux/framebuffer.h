@@ -38,9 +38,18 @@ std::intptr_t map(Screen screen, std::uintptr_t length);
 bool is_kept(std::uintptr_t address);
 void forget_all();	// exec
 
-// At every system call: the mapped pictures onto their screens, if the last
-// time is a while ago; with is_complete, as when the program is about to
-// rest or to begin the next picture, sooner
-void look(bool is_complete);
+// Whether and how long a system call rests: what the program drew before it
+// is complete then
+enum class Rest : std::uint8_t {
+	NONE,	// it doesn't rest
+	SHORT,	// less than LONG_REST, or not at all (a timeout of 0)
+	LONG,	// LONG_REST or more, or until something comes
+};
+constexpr std::int64_t LONG_REST = 15000000;	// nanoseconds
+
+// At every system call: the mapped pictures onto their screens. Before a
+// long rest at once; else if the last time is a while ago (less long before
+// a short rest, as when the program begins the next picture)
+void look(Rest rest);
 
 } // namespace linux_layer::framebuffer

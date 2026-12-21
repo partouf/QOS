@@ -156,15 +156,49 @@ std::int32_t signal_thread(const std::int32_t thread, const std::uint32_t signal
 	return linux_layer::children::send_signal(target != nullptr ? getpid() : thread, signal);
 }
 
-// Whether the program rests in this call: what it drew is complete
-bool rests(const std::uint32_t number)
+// How long a timeout is
+template <typename Time>
+linux_layer::framebuffer::Rest rest_for(const Time *const timeout)
 {
+	namespace framebuffer = linux_layer::framebuffer;
+	if (timeout == nullptr) {
+		return framebuffer::Rest::LONG;
+	}
+	const auto nanoseconds = static_cast<std::int64_t>(timeout->seconds) * 1000000000 + timeout->nanoseconds;
+	return nanoseconds >= framebuffer::LONG_REST ? framebuffer::Rest::LONG : framebuffer::Rest::SHORT;
+}
+linux_layer::framebuffer::Rest rest_for(const std::int32_t milliseconds)
+{
+	namespace framebuffer = linux_layer::framebuffer;
+	return milliseconds < 0 || std::int64_t{milliseconds} * 1000000 >= framebuffer::LONG_REST ? framebuffer::Rest::LONG
+		: framebuffer::Rest::SHORT;
+}
+
+// Whether the program rests in this call, and how long: what it drew is complete
+linux_layer::framebuffer::Rest rest_of(const Registers &registers)
+{
+	namespace process = linux_layer::process;
+	constexpr std::uintptr_t AT_A_TIME = 1;	// clock_nanosleep's TIMER_ABSTIME
+	const auto [number, a, b, c, d, e, f, flags] = registers;
+	switch (number) {
+	case NANOSLEEP: return rest_for(to<const process::Time>(a));
+	case CLOCK_NANOSLEEP:
+		return (b & AT_A_TIME) != 0 ? linux_layer::framebuffer::Rest::LONG : rest_for(to<const process::Time>(c));
+	case PSELECT6: return rest_for(to<const process::Time>(e));
+	case POLL: return rest_for(static_cast<std::int32_t>(c));
+	case EPOLL_WAIT:
+	case EPOLL_PWAIT: return rest_for(static_cast<std::int32_t>(d));
+	case EPOLL_PWAIT2: return rest_for(to<const process::Time64>(d));
 #if defined(__x86_64__)
-	return number == NANOSLEEP || number == CLOCK_NANOSLEEP || number == PSELECT6 || number == POLL || number == PPOLL;
+	case PPOLL: return rest_for(to<const process::Time>(c));
 #else
-	return number == NANOSLEEP || number == CLOCK_NANOSLEEP || number == CLOCK_NANOSLEEP64
-		|| number == PSELECT6 || number == PSELECT6_TIME64 || number == POLL || number == PPOLL_TIME64;
+	case CLOCK_NANOSLEEP64:
+		return (b & AT_A_TIME) != 0 ? linux_layer::framebuffer::Rest::LONG : rest_for(to<const process::Time64>(c));
+	case PSELECT6_TIME64: return rest_for(to<const process::Time64>(e));
+	case PPOLL_TIME64: return rest_for(to<const process::Time64>(c));
 #endif
+	default: return linux_layer::framebuffer::Rest::NONE;
+	}
 }
 
 // The system call, carried out with this layer's own GS (a function of its
@@ -183,7 +217,7 @@ bool rests(const std::uint32_t number)
 	// Linux's names for the arguments: the first in EBX, then ECX, EDX, ESI,
 	// EDI and EBP; in a 64-bit program RDI, RSI, RDX, R10, R8 and R9
 	const auto [number, a, b, c, d, e, f, flags] = registers;
-	linux_layer::framebuffer::look(calls::rests(number));
+	linux_layer::framebuffer::look(calls::rest_of(registers));
 	switch (number) {
 	case calls::EXIT:
 		if (linux_layer::threads::end_current()) {
