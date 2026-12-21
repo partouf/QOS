@@ -1,0 +1,26 @@
+<!doctype html><meta charset=utf-8><h1 id=x>no</h1>
+<script>
+function reference(value) {
+  var text = String(value), result = '';
+  for (var i = 0; i < text.length; i++) {
+    var code = text.charCodeAt(i);
+    if (code === 0) result += '\uFFFD';
+    else if ((code >= 0x1 && code <= 0x1f) || code === 0x7f || (i === 0 && code >= 0x30 && code <= 0x39) || (i === 1 && code >= 0x30 && code <= 0x39 && text.charCodeAt(0) === 0x2d)) result += '\\' + code.toString(16) + ' ';
+    else if (i === 0 && code === 0x2d && text.length === 1) result += '\\' + text.charAt(i);
+    else if (code >= 0x80 || code === 0x2d || code === 0x5f || (code >= 0x30 && code <= 0x39) || (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a)) result += text.charAt(i);
+    else result += '\\' + text.charAt(i);
+  }
+  return result;
+}
+var cases = ['', 'a', '-', '--', '-1', '1a', '0', 'a b', 'a.b#c', '\u0000x', '\u0001\u001f\u007f', 'h\u00e9llo', '\u2713\ud83d\ude00', 'a\\b', '_x-y', 'a"b\'c', 123, null, undefined];
+var seed = 3; function rand() { return (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff; }
+var pool = 'ab-_09 .#:\u0000\u0001\u007f\u00e9\u2713\\"';
+for (var n = 0; n < 500; n++) { var s = ''; var len = Math.floor(rand() * 8); for (var i = 0; i < len; i++) s += pool.charAt(Math.floor(rand() * pool.length)); cases.push(s); }
+var failures = [];
+cases.forEach(function (c) { var got = CSS.escape(c), wanted = reference(c); if (got !== wanted) failures.push(JSON.stringify(c) + ' got ' + JSON.stringify(got) + ' wanted ' + JSON.stringify(wanted)); });
+var threw = 'no'; try { CSS.escape(); } catch (e) { threw = e.name; }
+if (threw !== 'TypeError') failures.push('no argument: ' + threw);
+if (CSS.supports('display', 'flex') !== false) failures.push('supports');
+failures.slice(0, 10).forEach(function (f) { console.log('CSSFAIL ' + f); });
+console.log('CSSDONE cases ' + cases.length + ' failed ' + failures.length);
+</script>

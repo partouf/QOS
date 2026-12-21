@@ -664,7 +664,17 @@
  	/* ... p[idx] ... proto cons */
  	duk_insert(ctx, -2);
  	/* ... p[idx] ... cons proto */
-@@ -864,6 +883,12 @@
+@@ -695,6 +714,9 @@
+ 	duk_push_object(CTX);
+ 	duk_put_global_string(CTX, EVENT_MAGIC);
+ 
++	/* QOS: the global object's objects that aren't interfaces */
++	dukky_qos_globals(CTX);
++
+ 	/* Now load the polyfills */
+ 	/* ... */
+ 	duk_push_string(CTX, "polyfill.js");
+@@ -864,6 +886,12 @@
  	/* ..., errobj */
  }
  
@@ -677,7 +687,7 @@
  static void dukky_reset_start_time(duk_context *ctx)
  {
  	duk_memory_functions funcs;
-@@ -1285,8 +1310,9 @@
+@@ -1285,8 +1313,9 @@
  		flags = (event_listener_flags)duk_get_int(ctx, -1);
  		duk_pop(ctx);
  		/* ... copy handler callback */
@@ -688,7 +698,7 @@
  			duk_pop_2(ctx);
  			/* ... copy */
  			continue;
-@@ -1298,31 +1324,11 @@
+@@ -1298,31 +1327,11 @@
  		/* ... copy handler callback node event */
  		dukky_reset_start_time(ctx);
  		if (duk_pcall_method(ctx, 1) != 0) {
@@ -724,7 +734,7 @@
  			/* ... copy */
  			continue;
  		}
-@@ -1341,6 +1347,17 @@
+@@ -1341,6 +1350,17 @@
  	dom_string_unref(name);
  }
  
@@ -742,7 +752,7 @@
  void dukky_register_event_listener_for(duk_context *ctx,
  				       struct dom_element *ele,
  				       dom_string *name,
-@@ -1385,12 +1402,21 @@
+@@ -1385,12 +1405,21 @@
  		return;
  	}
  
@@ -766,7 +776,7 @@
  	if (exc != DOM_NO_ERR) {
  		NSLOG(dukky, DEBUG,
  		      "Unable to register listener for %p.%*s", ele,
-@@ -1564,6 +1590,62 @@
+@@ -1564,6 +1593,62 @@
  	dukky_leave_thread(thread);
  }
  
@@ -829,7 +839,7 @@
  bool js_fire_event(jsthread *thread, const char *type, struct dom_document *doc, struct dom_node *target)
  {
  	dom_exception exc;
-@@ -1582,9 +1664,6 @@
+@@ -1582,9 +1667,6 @@
  		/* Swallow non-Window-targetted events quietly */
  		return true;
  
@@ -839,7 +849,7 @@
  
  	/* Okay, we're processing load, targetted at Window, do the single
  	 * thing which gets us there, which is to find the appropriate event
-@@ -1593,14 +1672,33 @@
+@@ -1593,14 +1675,33 @@
  	 * we swallow the event silently
  	 */
  
@@ -886,7 +896,7 @@
  duk_ret_t dukky_create_object(duk_context *ctx, const char *name, int args);
  duk_bool_t dukky_push_node_stacked(duk_context *ctx);
  duk_bool_t dukky_push_node(duk_context *ctx, struct dom_node *node);
-@@ -57,4 +59,71 @@
+@@ -57,4 +59,77 @@
  /* Log the current stack frame if possible */
  void dukky_log_stack_frame(duk_context *ctx, const char * reason);
  
@@ -956,6 +966,12 @@
 +
 +/* QOS: HTMLElement.dataset (dukky_dataset.cpp), this the element */
 +duk_ret_t dukky_dataset_push(duk_context *ctx, struct dom_node *element);
++
++/* QOS: the global object's non-WebIDL objects (dukky_globals.cpp), before
++ * polyfill.js */
++void dukky_qos_globals(duk_context *ctx);
++void dukky_css_install(duk_context *ctx);
++void dukky_crypto_install(duk_context *ctx);
 +
  #endif
 --- a/content/handlers/javascript/duktape/Element.bnd
@@ -1234,7 +1250,7 @@
  $(S_JAVASCRIPT_BINDING): $(BINDINGS)
  
 -S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.c
-+S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.cpp duktape/dukky_nodes.cpp duktape/dukky_selectors.cpp duktape/dukky_xhr.cpp duktape/dukky_encoding.cpp duktape/dukky_dataset.cpp
++S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.cpp duktape/dukky_nodes.cpp duktape/dukky_selectors.cpp duktape/dukky_xhr.cpp duktape/dukky_encoding.cpp duktape/dukky_dataset.cpp duktape/dukky_globals.cpp duktape/dukky_css.cpp duktape/dukky_crypto.cpp
  
  CFLAGS += -DDUK_OPT_HAVE_CUSTOM_H
 --- a/content/handlers/javascript/duktape/Navigator.bnd

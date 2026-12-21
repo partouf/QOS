@@ -26,6 +26,10 @@ Duktape. Not yet a `ports.sh` recipe: built by hand in
   `netsurf.patch`).
 - `dukky_dataset.cpp`: `HTMLElement.dataset`, a Proxy with native traps
   over a `DOMStringMap` (`DOMStringMap.bnd`).
+- `dukky_globals.cpp`: what a page's global object gets that isn't a
+  WebIDL interface, before `polyfill.js`: `CSS` (`dukky_css.cpp`: `escape`,
+  `supports`), `crypto` (`dukky_crypto.cpp`: `getRandomValues`,
+  `randomUUID`).
 - `dukky_xhr.cpp`: XMLHttpRequest (https://xhr.spec.whatwg.org/) on
   NetSurf's fetchers, without CORS (copied there too; `XMLHttpRequest.bnd`
   and `WebIDL/xhr.idl` come with `netsurf.patch`).

@@ -440,80 +440,6 @@ function qosCanConstruct(Class, ...argument) {
   global.customElements = new CustomElementRegistry();
 })(globalThis);
 
-/* crypto.getRandomValues and crypto.randomUUID, from the system's random
- * numbers (duk_quickjs.cpp's __qos_fill_random); no crypto.subtle */
-(function (global) {
-  'use strict';
-  const fill = global.__qos_fill_random;
-  delete global.__qos_fill_random;
-  if (typeof fill !== 'function' || (typeof global.crypto === 'object' && global.crypto !== null)) {
-    return;
-  }
-  const INTEGER_ARRAYS = [Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array,
-    Uint32Array, BigInt64Array, BigUint64Array];
-  class Crypto {
-    getRandomValues(array) {
-      if (!INTEGER_ARRAYS.some(type => array instanceof type)) {
-        throw new TypeError('getRandomValues: an integer typed array is needed');
-      }
-      if (array.byteLength > 65536) {
-        throw new RangeError('getRandomValues: at most 65536 bytes');
-      }
-      return fill(array);
-    }
-    randomUUID() {
-      const bytes = fill(new Uint8Array(16));
-      bytes[6] = (bytes[6] & 0x0f) | 0x40;
-      bytes[8] = (bytes[8] & 0x3f) | 0x80;
-      const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
-      return hex.slice(0, 8) + '-' + hex.slice(8, 12) + '-' + hex.slice(12, 16) + '-' + hex.slice(16, 20) + '-' + hex.slice(20);
-    }
-  }
-  global.Crypto = Crypto;
-  global.crypto = new Crypto();
-})(globalThis);
-
-/* CSS.escape (CSSOM, "serialize an identifier") and CSS.supports, which
- * answers no: NetSurf doesn't tell what its CSS engine supports */
-(function (global) {
-  'use strict';
-  const existing = typeof global.CSS === 'object' && global.CSS !== null ? global.CSS : {};
-  if (typeof existing.escape === 'function') {
-    return;
-  }
-  existing.escape = function escape(value) {
-    if (arguments.length === 0) {
-      throw new TypeError('CSS.escape: an argument is needed');
-    }
-    const text = String(value);
-    let result = '';
-    for (let i = 0; i < text.length; i++) {
-      const code = text.charCodeAt(i);
-      if (code === 0) {
-        result += '\uFFFD';
-      } else if ((code >= 0x1 && code <= 0x1f) || code === 0x7f
-          || (i === 0 && code >= 0x30 && code <= 0x39)
-          || (i === 1 && code >= 0x30 && code <= 0x39 && text.charCodeAt(0) === 0x2d)) {
-        result += '\\' + code.toString(16) + ' ';
-      } else if (i === 0 && code === 0x2d && text.length === 1) {
-        result += '\\' + text.charAt(i);
-      } else if (code >= 0x80 || code === 0x2d || code === 0x5f || (code >= 0x30 && code <= 0x39)
-          || (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a)) {
-        result += text.charAt(i);
-      } else {
-        result += '\\' + text.charAt(i);
-      }
-    }
-    return result;
-  };
-  if (typeof existing.supports !== 'function') {
-    existing.supports = function supports() {
-      return false;
-    };
-  }
-  global.CSS = existing;
-})(globalThis);
-
 /* matchMedia: (min|max)-(width|height) in px from the window's size when
  * NetSurf gives one, "screen" and "all"; everything else doesn't match.
  * Listeners are kept but never called (the answers don't change). */
@@ -569,22 +495,4 @@ function qosCanConstruct(Class, ...argument) {
   global.matchMedia = function matchMedia(query) {
     return new MediaQueryList(String(query));
   };
-})(globalThis);
-
-/* The prototype of the static NodeLists of querySelectorAll, which are
- * arrays (dukky_selectors.cpp): a NodeList whose length, items and iteration
- * are the array's */
-(function (global) {
-  var proto = Object.create(global.NodeList ? global.NodeList.prototype : Object.prototype);
-  for (var name of ['forEach', 'entries', 'keys', 'values', Symbol.iterator]) {
-    Object.defineProperty(proto, name, { value: Array.prototype[name], writable: true, configurable: true });
-  }
-  Object.defineProperty(proto, 'item', {
-    value: function item(index) {
-      var node = this[index >>> 0];
-      return node === undefined ? null : node;
-    },
-    writable: true, configurable: true,
-  });
-  Object.defineProperty(global, '__qosStaticNodeList', { value: proto });
 })(globalThis);

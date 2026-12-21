@@ -14,6 +14,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <initializer_list>
+
 /* NetSurf's and its libraries' headers are C */
 extern "C" {
 #include <dom/dom.h>
@@ -26,6 +28,9 @@ extern "C" {
 #include "duktape/private.h"
 #include "javascript/duktape/dukky.h"
 }
+
+/* On the global object: the prototype of the static NodeLists */
+#define STATIC_NODE_LIST_MAGIC MAGIC(STATIC_NODE_LIST)
 
 /* libdom's own: a live collection of the elements below root that
  * is_in_collection accepts (src/html/html_collection.h) */
@@ -1460,6 +1465,59 @@ static void context_for(struct match_context *context, dom_node *root)
 	}
 }
 
+/* The static NodeList's item(index): the array's element, or null */
+static duk_ret_t static_node_list_item(duk_context *ctx)
+{
+	duk_uarridx_t index = duk_to_uint32(ctx, 0);
+	duk_push_this(ctx);
+	if (!duk_get_prop_index(ctx, -1, index)) {
+		duk_pop(ctx);
+		duk_push_null(ctx);
+	}
+	return 1;
+}
+
+/* The prototype of querySelectorAll's static NodeLists, which are arrays:
+ * a NodeList whose length, items and iteration are the array's (item,
+ * and the page's own Array methods); made once per global object */
+static void push_static_node_list_prototype(duk_context *ctx)
+{
+	duk_push_global_object(ctx);
+	duk_get_prop_string(ctx, -1, STATIC_NODE_LIST_MAGIC);
+	if (duk_is_object(ctx, -1)) {
+		duk_remove(ctx, -2);
+		return;
+	}
+	duk_pop(ctx);
+	/* ... global */
+	duk_push_object(ctx);
+	duk_get_global_string(ctx, PROTO_MAGIC);
+	duk_get_prop_string(ctx, -1, PROTO_NAME(NODELIST));
+	duk_remove(ctx, -2);
+	duk_set_prototype(ctx, -2);
+	/* ... global prototype */
+	duk_get_global_string(ctx, "Array");
+	duk_get_prop_string(ctx, -1, "prototype");
+	duk_remove(ctx, -2);
+	/* ... global prototype Array.prototype */
+	for (const char *name : {"forEach", "entries", "keys", "values"}) {
+		duk_get_prop_string(ctx, -1, name);
+		duk_put_prop_string(ctx, -3, name);
+	}
+	/* [Symbol.iterator]: values */
+	duk_get_global_string(ctx, "Symbol");
+	duk_get_prop_string(ctx, -1, "iterator");
+	duk_remove(ctx, -2);
+	duk_get_prop_string(ctx, -2, "values");
+	duk_put_prop(ctx, -4);
+	duk_pop(ctx);
+	duk_push_c_function(ctx, static_node_list_item, 1);
+	duk_put_prop_string(ctx, -2, "item");
+	duk_dup(ctx, -1);
+	duk_put_prop_string(ctx, -3, STATIC_NODE_LIST_MAGIC);
+	duk_remove(ctx, -2);
+}
+
 duk_ret_t dukky_selectors_query(duk_context *ctx, struct dom_node *root, bool is_all)
 {
 	struct arena arena = {};
@@ -1485,12 +1543,9 @@ duk_ret_t dukky_selectors_query(duk_context *ctx, struct dom_node *root, bool is
 	}
 	arena_free(&arena);
 	if (is_all) {
-		/* a static NodeList: the polyfill's prototype (polyfill-qos.js) */
-		if (duk_get_global_string(ctx, "__qosStaticNodeList")) {
-			duk_set_prototype(ctx, -2);
-		} else {
-			duk_pop(ctx);
-		}
+		/* a static NodeList */
+		push_static_node_list_prototype(ctx);
+		duk_set_prototype(ctx, -2);
 		return 1;
 	}
 	if (node == NULL) {

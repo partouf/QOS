@@ -1,0 +1,19 @@
+<!doctype html><meta charset=utf-8><h1 id=x>no</h1>
+<script>
+var out = [];
+function threw(fn) { try { fn(); return 'no'; } catch (e) { return e.name; } }
+try {
+  var a = new Uint8Array(64), r = crypto.getRandomValues(a);
+  out.push(r === a, a.some(function (b) { return b !== 0; }));
+  var u = new Uint32Array(4); crypto.getRandomValues(u); out.push(u.some(function (v) { return v !== 0; }));
+  var part = new Uint8Array(8), view = new Uint8Array(part.buffer, 2, 4); crypto.getRandomValues(view);
+  out.push(part[0] === 0 && part[1] === 0 && part[6] === 0 && part[7] === 0);
+  out.push(threw(function () { crypto.getRandomValues(new Float32Array(2)); }), threw(function () { crypto.getRandomValues(new DataView(new ArrayBuffer(4))); }),
+    threw(function () { crypto.getRandomValues(new ArrayBuffer(4)); }), threw(function () { crypto.getRandomValues(new Uint8Array(65537)); }),
+    threw(function () { crypto.getRandomValues(new Uint8Array(65536)); }), threw(function () { crypto.getRandomValues(); }));
+  var id = crypto.randomUUID();
+  out.push(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id), id !== crypto.randomUUID());
+  out.push(crypto instanceof Crypto, threw(function () { new Crypto(); }), typeof crypto.subtle);
+} catch (e) { out.push('ERROR ' + e + ' ' + e.stack); }
+console.log('CRYPTODONE ' + out.join(' | '));
+</script>

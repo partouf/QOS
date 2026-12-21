@@ -22,10 +22,7 @@
  *  - duk_set_global_object makes the object the context's global object
  *    (JS_SetGlobalObject, ports/quickjs/qos.patch), with what the context's
  *    own global object had and it lacks (the built-ins: Map, Promise, ...);
- *  - pending jobs (promises) run after each top-level call;
- *  - the global object gets __qos_fill_random(typed array), random bytes
- *    for the polyfill's crypto.getRandomValues (ports/netsurf/polyfill-qos.js,
- *    which takes it away again).
+ *  - pending jobs (promises) run after each top-level call.
  * Strings handed out to C (duk_get_string, duk_to_string, ...) live until
  * the top-level call after next (Duktape: while the value is reachable). */
 #include "duktape.h"
@@ -848,33 +845,6 @@ duk_context *duk_require_context(duk_context *ctx, duk_idx_t idx)
 	return thread;
 }
 
-/* __qos_fill_random(view): the bytes of a typed array (or DataView) from the
- * system's random numbers (QOS: QKernel's module randomness); the view */
-static JSValue fill_random(JSContext *js, JSValueConst this_value, int argc, JSValueConst *argv)
-{
-	size_t offset = 0;
-	size_t length = 0;
-	size_t element = 0;
-	size_t size = 0;
-	JSValue buffer;
-	uint8_t *bytes;
-	(void)this_value;
-	if (argc < 1) {
-		return JS_ThrowTypeError(js, "a typed array is needed");
-	}
-	buffer = JS_GetTypedArrayBuffer(js, argv[0], &offset, &length, &element);
-	if (JS_IsException(buffer)) {
-		return buffer;
-	}
-	bytes = JS_GetArrayBuffer(js, &size, buffer);
-	JS_FreeValue(js, buffer);
-	if (bytes == NULL || offset + length > size) {
-		return JS_ThrowTypeError(js, "a typed array is needed");
-	}
-	arc4random_buf(bytes + offset, length);
-	return JS_DupValue(js, argv[0]);
-}
-
 /* The object on the top becomes the global object; it gets what the
  * context's own global object has and it lacks (the built-ins) */
 void duk_set_global_object(duk_context *ctx)
@@ -904,8 +874,6 @@ void duk_set_global_object(duk_context *ctx)
 		JS_FreePropertyEnum(ctx->js, names, count);
 	}
 	JS_SetPropertyStr(ctx->js, object, "globalThis", JS_DupValue(ctx->js, object));
-	JS_DefinePropertyValueStr(ctx->js, object, "__qos_fill_random",
-		JS_NewCFunction(ctx->js, fill_random, "__qos_fill_random", 1), JS_PROP_CONFIGURABLE);
 	JS_SetGlobalObject(ctx->js, object);
 	JS_FreeValue(ctx->js, own_global);
 	JS_FreeValue(ctx->js, ctx->global);
@@ -1267,6 +1235,14 @@ duk_idx_t duk_push_proxy(duk_context *ctx, duk_uint_t proxy_flags)
 	duk_pop_2(ctx);
 	push(ctx, proxy);
 	return duk_get_top(ctx) - 1;
+}
+
+/* value at idx1 instanceof the constructor at idx2 (an error if that isn't
+ * one) */
+duk_bool_t duk_instanceof(duk_context *ctx, duk_idx_t idx1, duk_idx_t idx2)
+{
+	int result = JS_IsInstanceOf(ctx->js, value_at(ctx, idx1), value_at(ctx, idx2));
+	return checked_int(ctx, result) > 0;
 }
 
 duk_bool_t duk_is_function(duk_context *ctx, duk_idx_t idx)
