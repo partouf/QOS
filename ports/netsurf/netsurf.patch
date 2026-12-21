@@ -688,7 +688,18 @@
  	/* Now load the polyfills */
  	/* ... */
  	duk_push_string(CTX, "polyfill.js");
-@@ -864,6 +886,12 @@
+@@ -839,7 +861,9 @@
+ 
+ duk_bool_t dukky_check_timeout(void *udata)
+ {
+-#define JS_EXEC_TIMEOUT_MS 10000 /* 10 seconds */
++/* QOS: 60 seconds (it was 10): pages' big scripts (Compiler Explorer's
++ * editor registering its languages) take longer on slow machines */
++#define JS_EXEC_TIMEOUT_MS 60000
+ 	jsheap *heap = (jsheap *) udata;
+ 	uint64_t now;
+ 
+@@ -864,6 +888,12 @@
  	/* ..., errobj */
  }
  
@@ -701,7 +712,7 @@
  static void dukky_reset_start_time(duk_context *ctx)
  {
  	duk_memory_functions funcs;
-@@ -1285,8 +1313,9 @@
+@@ -1285,8 +1315,9 @@
  		flags = (event_listener_flags)duk_get_int(ctx, -1);
  		duk_pop(ctx);
  		/* ... copy handler callback */
@@ -712,7 +723,7 @@
  			duk_pop_2(ctx);
  			/* ... copy */
  			continue;
-@@ -1298,31 +1327,11 @@
+@@ -1298,31 +1329,11 @@
  		/* ... copy handler callback node event */
  		dukky_reset_start_time(ctx);
  		if (duk_pcall_method(ctx, 1) != 0) {
@@ -748,7 +759,7 @@
  			/* ... copy */
  			continue;
  		}
-@@ -1341,6 +1350,17 @@
+@@ -1341,6 +1352,17 @@
  	dom_string_unref(name);
  }
  
@@ -766,7 +777,7 @@
  void dukky_register_event_listener_for(duk_context *ctx,
  				       struct dom_element *ele,
  				       dom_string *name,
-@@ -1385,12 +1405,21 @@
+@@ -1385,12 +1407,21 @@
  		return;
  	}
  
@@ -790,7 +801,7 @@
  	if (exc != DOM_NO_ERR) {
  		NSLOG(dukky, DEBUG,
  		      "Unable to register listener for %p.%*s", ele,
-@@ -1564,6 +1593,62 @@
+@@ -1564,6 +1595,62 @@
  	dukky_leave_thread(thread);
  }
  
@@ -853,7 +864,7 @@
  bool js_fire_event(jsthread *thread, const char *type, struct dom_document *doc, struct dom_node *target)
  {
  	dom_exception exc;
-@@ -1582,9 +1667,6 @@
+@@ -1582,9 +1669,6 @@
  		/* Swallow non-Window-targetted events quietly */
  		return true;
  
@@ -863,7 +874,7 @@
  
  	/* Okay, we're processing load, targetted at Window, do the single
  	 * thing which gets us there, which is to find the appropriate event
-@@ -1593,14 +1675,33 @@
+@@ -1593,14 +1677,33 @@
  	 * we swallow the event silently
  	 */
  
@@ -1259,6 +1270,49 @@
 +getter HTMLElement::dataset()
 +%{
 +	return dukky_dataset_push(ctx, ((node_private_t *)priv)->node);
++%}
+--- a/content/handlers/javascript/duktape/HTMLSelectElement.bnd
++++ b/content/handlers/javascript/duktape/HTMLSelectElement.bnd
+@@ -24,3 +24,40 @@
+ getter HTMLSelectElement::value();
+ setter HTMLSelectElement::value();
+ 
++
++/* QOS: options and selectedIndex (jQuery's .val() on a select uses them) */
++getter HTMLSelectElement::options()
++%{
++	dom_html_options_collection *options = NULL;
++	if (dom_html_select_element_get_options((dom_html_select_element *)((node_private_t *)priv)->node,
++			&options) != DOM_NO_ERR || options == NULL) {
++		return 0;
++	}
++	dukky_push_generics(ctx, "makeListProxy");
++	/* an options collection is an HTMLCollection first */
++	duk_push_pointer(ctx, options);
++	dukky_create_object(ctx, PROTO_NAME(HTMLOPTIONSCOLLECTION), 1);
++	dom_html_options_collection_unref(options);
++	if (dukky_pcall(ctx, 1, false) != 0) {
++		return 0;
++	}
++	return 1;
++%}
++
++getter HTMLSelectElement::selectedIndex()
++%{
++	int32_t index = -1;
++	if (dom_html_select_element_get_selected_index((dom_html_select_element *)((node_private_t *)priv)->node,
++			&index) != DOM_NO_ERR) {
++		return 0;
++	}
++	duk_push_int(ctx, index);
++	return 1;
++%}
++
++setter HTMLSelectElement::selectedIndex()
++%{
++	dom_html_select_element_set_selected_index((dom_html_select_element *)((node_private_t *)priv)->node,
++		(int32_t)duk_to_int(ctx, 0));
++	return 0;
 +%}
 --- a/content/handlers/javascript/duktape/Makefile
 +++ b/content/handlers/javascript/duktape/Makefile

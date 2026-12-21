@@ -1,0 +1,22 @@
+<!doctype html><meta charset=utf-8>
+<select id=m multiple><option selected>x</option><option>y</option></select>
+<select id=s><option value=a>A</option><option value=b selected>B</option><option>C</option></select>
+<script>
+var out = [];
+try {
+  var s = document.getElementById('s'), o = s.options;
+  out.push(o.length, o[0].value, o.item(2).value, s.selectedIndex, o[1].selected, o instanceof HTMLOptionsCollection, o instanceof HTMLCollection);
+  s.selectedIndex = 2; out.push(s.selectedIndex, o[2].selected, o[1].selected, s.value);
+  /* jQuery's valHooks.select.set, as in Compiler Explorer's bundle */
+  var values = ['a'], i = o.length, found = false;
+  while (i--) { var n = o[i]; if ((n.selected = values.indexOf(n.value) > -1)) found = true; }
+  if (!found) s.selectedIndex = -1;
+  out.push(s.selectedIndex, s.value);
+  var extra = document.createElement('option'); extra.value = 'd'; s.appendChild(extra);
+  out.push(o.length, s.options.length);
+  s.selectedIndex = -1; out.push(s.selectedIndex, o[0].selected);
+  var m = document.getElementById('m'); m.options[1].selected = true;
+  out.push(m.options[0].selected, m.options[1].selected);
+} catch (e) { out.push('ERROR ' + e + ' ' + e.stack); }
+console.log('SELECTDONE ' + out.join(' | '));
+</script>

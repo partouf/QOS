@@ -118,6 +118,11 @@ the link is without LTO.
   value and a negated operator, a `,` after a media type made the whole
   list "not all" (`print, screen`), ratios came from the wrong tokens;
   `orientation` matches (portrait: height at least the width).
+- Scripts may run 60 seconds at a stretch (NetSurf: 10), which big pages
+  need on slow machines (Compiler Explorer's editor on the E-350).
+- `HTMLSelectElement.options` and `selectedIndex`; in libdom, an option
+  selected in a select without `multiple` unselects the others, and
+  `selectedIndex = -1` selects none (it selected a NULL option).
 - libdom: live collections that don't count their root or run past it;
   an event's target gets its listeners called once (it was on the capture
   and bubbling paths too), events that don't bubble don't.

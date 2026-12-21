@@ -568,3 +568,163 @@
  			n = n->next;
  		} else {
  			/* No children and siblings */
+--- a/src/html/html_option_element.c
++++ b/src/html/html_option_element.c
+@@ -7,6 +7,7 @@
+ 
+ #include <assert.h>
+ #include <stdlib.h>
++#include <strings.h>
+ 
+ #include <dom/dom.h>
+ #include <dom/html/html_option_element.h>
+@@ -14,6 +15,7 @@
+ 
+ #include "html/html_document.h"
+ #include "html/html_option_element.h"
++#include "html/html_select_element.h"
+ 
+ #include "core/node.h"
+ #include "core/attr.h"
+@@ -356,11 +358,45 @@
+  * \param selected  The status
+  * \return DOM_NO_ERR on success, appropriate dom_exception on failure.
+  */
++/* QOS: the select of an option (its parent, or its optgroup's), or NULL */
++static dom_node_internal *_dom_html_option_element_select(dom_html_option_element *ele)
++{
++	dom_node_internal *at = ((dom_node_internal *) ele)->parent;
++	for (int depth = 0; at != NULL && depth < 2; depth++, at = at->parent) {
++		if (at->type == DOM_ELEMENT_NODE && at->name != NULL &&
++				dom_string_byte_length(at->name) == 6 &&
++				strncasecmp(dom_string_data(at->name), "select", 6) == 0) {
++			return at;
++		}
++	}
++	return NULL;
++}
++
+ dom_exception dom_html_option_element_set_selected(dom_html_option_element *ele,
+ 		bool selected)
+ {
+-	return dom_html_element_set_bool_property(&ele->base, "selected",
++	dom_exception err;
++	dom_node_internal *select;
++	bool multiple = false;
++
++	err = dom_html_element_set_bool_property(&ele->base, "selected",
+ 			SLEN("selected"), selected);
++	if (err != DOM_NO_ERR || !selected) {
++		return err;
++	}
++	/* QOS: as HTML says, in a select without multiple, an option selected
++	 * unselects the others */
++	select = _dom_html_option_element_select(ele);
++	if (select == NULL) {
++		return DOM_NO_ERR;
++	}
++	err = dom_html_select_element_get_multiple(
++			(dom_html_select_element *) select, &multiple);
++	if (err != DOM_NO_ERR || multiple) {
++		return err;
++	}
++	return _dom_html_select_element_select_only(
++			(dom_html_select_element *) select, (dom_node *) ele);
+ }
+ 
+ /**
+--- a/src/html/html_select_element.c
++++ b/src/html/html_select_element.c
+@@ -13,6 +13,7 @@
+ 
+ #include "html/html_document.h"
+ #include "html/html_select_element.h"
++#include "html/html_option_element.h"
+ 
+ #include "core/node.h"
+ #include "utils/utils.h"
+@@ -265,9 +266,16 @@
+ 		dom_html_select_element *ele, int32_t index)
+ {
+ 	dom_exception err;
+-	dom_node *option;
++	dom_node *option = NULL;
+ 	dom_html_options_collection *col;
+ 
++	/* QOS: as HTML says, every option unselected, then the one at index,
++	 * if there is one (-1 selects none; it was the option NULL, selected) */
++	err = _dom_html_select_element_select_only(ele, NULL);
++	if (err != DOM_NO_ERR || index < 0) {
++		return err;
++	}
++
+ 	err = _dom_html_select_element_make_collection(ele, &col);
+ 	if (err != DOM_NO_ERR) {
+ 		return err;
+@@ -275,22 +283,45 @@
+ 
+ 	err = dom_html_options_collection_item(col,
+ 			index, &option);
+-	if (err != DOM_NO_ERR) {
+-		dom_html_options_collection_unref(col);
+-		return err;
++	if (err == DOM_NO_ERR && option != NULL) {
++		err = dom_html_element_set_bool_property(
++				&((dom_html_option_element *) option)->base,
++				"selected", SLEN("selected"), true);
++		dom_node_unref(option);
+ 	}
+ 
+-	err = dom_html_option_element_set_selected(
+-			(dom_html_option_element *) option, true);
++	dom_html_options_collection_unref(col);
++	return err;
++}
+ 
+-	dom_node_unref(option);
++/* QOS: exported in html/html_select_element.h */
++dom_exception _dom_html_select_element_select_only(
++		dom_html_select_element *ele, dom_node *keep)
++{
++	dom_exception err;
++	dom_html_options_collection *col;
++	uint32_t count = 0;
+ 
+-	dom_html_options_collection_unref(col);
++	err = _dom_html_select_element_make_collection(ele, &col);
+ 	if (err != DOM_NO_ERR) {
+ 		return err;
+ 	}
+-
+-	return DOM_NO_ERR;
++	err = dom_html_options_collection_get_length(col, &count);
++	for (uint32_t i = 0; err == DOM_NO_ERR && i < count; i++) {
++		dom_node *option = NULL;
++		err = dom_html_options_collection_item(col, i, &option);
++		if (err != DOM_NO_ERR || option == NULL) {
++			break;
++		}
++		if (option != keep) {
++			err = dom_html_element_set_bool_property(
++					&((dom_html_option_element *) option)->base,
++					"selected", SLEN("selected"), false);
++		}
++		dom_node_unref(option);
++	}
++	dom_html_options_collection_unref(col);
++	return err;
+ }
+ 
+ /**
+--- a/src/html/html_select_element.h
++++ b/src/html/html_select_element.h
+@@ -67,5 +67,9 @@
+ 				(dom_html_select_element *) (o), \
+ 				(dom_html_select_element *) (n))
+ 
++/* QOS: every option of ele unselected but keep (NULL: all) */
++dom_exception _dom_html_select_element_select_only(
++		dom_html_select_element *ele, struct dom_node *keep);
++
+ #endif
+ 
