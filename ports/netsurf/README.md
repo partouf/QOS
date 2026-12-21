@@ -165,6 +165,10 @@ directory `src/NAME` against `pristine/NAME`, unpacked from the tarball).
   NetSurf's EventTarget, aborting fires `abort` once; `abort()`,
   `timeout()`, `throwIfAborted`); `tests/form_abort_test.html` (served by
   `tests/server.py`). The shim gets `duk_throw`.
+- `new Event(type, init)` and `new CustomEvent(type, init)` (they couldn't
+  be constructed), `CustomEvent.detail` and `initCustomEvent`
+  (`dukky_events.cpp`, `CustomEvent.bnd`); libdom: `preventDefault` on an
+  event that isn't cancelable does nothing; `tests/event_constructor_test.html`.
 - The console shows an error with its stack, as browsers' do.
 - `document.createComment` (it was left off); a document's
   `ownerDocument` is null (it was undefined).

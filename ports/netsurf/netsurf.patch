@@ -1822,6 +1822,21 @@
  	dukky_push_generics(ctx, "consoleFormatter");
  	duk_insert(ctx, 0);
  	if (dukky_pcall(ctx, duk_get_top(ctx) - 1, false)) {
+--- a/content/handlers/javascript/duktape/CustomEvent.bnd
++++ b/content/handlers/javascript/duktape/CustomEvent.bnd
+@@ -0,0 +1,12 @@
++/* CustomEvent binding: QOS: detail and initCustomEvent (dukky_events.cpp;
++ * the constructor is in dukky_inject_not_ctr's table) */
++
++getter CustomEvent::detail()
++%{
++	return dukky_custom_event_detail(ctx);
++%}
++
++method CustomEvent::initCustomEvent()
++%{
++	return dukky_custom_event_init(ctx, ((event_private_t *)priv)->evt);
++%}
 --- a/content/handlers/javascript/duktape/Document.bnd
 +++ b/content/handlers/javascript/duktape/Document.bnd
 @@ -90,6 +90,27 @@
@@ -2163,7 +2178,7 @@
  	case DOM_NOTATION_NODE:
  	case DOM_ENTITY_REFERENCE_NODE:
  	case DOM_ENTITY_NODE:
-@@ -527,7 +541,16 @@
+@@ -527,7 +541,20 @@
  dukky_inject_not_ctr(duk_context *ctx, int idx, const char *name)
  {
  	/* ... p[idx] ... proto */
@@ -2175,13 +2190,17 @@
 +		duk_push_c_function(ctx, dukky_encoding_decoder_constructor, DUK_VARARGS);
 +	} else if (strcmp(name, "TextEncoder") == 0) {
 +		duk_push_c_function(ctx, dukky_encoding_encoder_constructor, 0);
++	} else if (strcmp(name, "Event") == 0) {
++		duk_push_c_function(ctx, dukky_event_constructor, DUK_VARARGS);
++	} else if (strcmp(name, "CustomEvent") == 0) {
++		duk_push_c_function(ctx, dukky_custom_event_constructor, DUK_VARARGS);
 +	} else {
 +		duk_push_c_function(ctx, dukky_bad_constructor, 0);
 +	}
  	/* ... p[idx] ... proto cons */
  	duk_insert(ctx, -2);
  	/* ... p[idx] ... cons proto */
-@@ -695,6 +718,9 @@
+@@ -695,6 +722,9 @@
  	duk_push_object(CTX);
  	duk_put_global_string(CTX, EVENT_MAGIC);
  
@@ -2191,7 +2210,7 @@
  	/* Now load the polyfills */
  	/* ... */
  	duk_push_string(CTX, "polyfill.js");
-@@ -839,7 +865,9 @@
+@@ -839,7 +869,9 @@
  
  duk_bool_t dukky_check_timeout(void *udata)
  {
@@ -2202,7 +2221,7 @@
  	jsheap *heap = (jsheap *) udata;
  	uint64_t now;
  
-@@ -864,6 +892,12 @@
+@@ -864,6 +896,12 @@
  	/* ..., errobj */
  }
  
@@ -2215,7 +2234,7 @@
  static void dukky_reset_start_time(duk_context *ctx)
  {
  	duk_memory_functions funcs;
-@@ -1285,8 +1319,9 @@
+@@ -1285,8 +1323,9 @@
  		flags = (event_listener_flags)duk_get_int(ctx, -1);
  		duk_pop(ctx);
  		/* ... copy handler callback */
@@ -2226,7 +2245,7 @@
  			duk_pop_2(ctx);
  			/* ... copy */
  			continue;
-@@ -1298,31 +1333,11 @@
+@@ -1298,31 +1337,11 @@
  		/* ... copy handler callback node event */
  		dukky_reset_start_time(ctx);
  		if (duk_pcall_method(ctx, 1) != 0) {
@@ -2262,7 +2281,7 @@
  			/* ... copy */
  			continue;
  		}
-@@ -1341,6 +1356,17 @@
+@@ -1341,6 +1360,17 @@
  	dom_string_unref(name);
  }
  
@@ -2280,7 +2299,7 @@
  void dukky_register_event_listener_for(duk_context *ctx,
  				       struct dom_element *ele,
  				       dom_string *name,
-@@ -1385,12 +1411,21 @@
+@@ -1385,12 +1415,21 @@
  		return;
  	}
  
@@ -2304,7 +2323,7 @@
  	if (exc != DOM_NO_ERR) {
  		NSLOG(dukky, DEBUG,
  		      "Unable to register listener for %p.%*s", ele,
-@@ -1564,6 +1599,62 @@
+@@ -1564,6 +1603,62 @@
  	dukky_leave_thread(thread);
  }
  
@@ -2367,7 +2386,7 @@
  bool js_fire_event(jsthread *thread, const char *type, struct dom_document *doc, struct dom_node *target)
  {
  	dom_exception exc;
-@@ -1582,9 +1673,6 @@
+@@ -1582,9 +1677,6 @@
  		/* Swallow non-Window-targetted events quietly */
  		return true;
  
@@ -2377,7 +2396,7 @@
  
  	/* Okay, we're processing load, targetted at Window, do the single
  	 * thing which gets us there, which is to find the appropriate event
-@@ -1593,14 +1681,33 @@
+@@ -1593,14 +1685,33 @@
  	 * we swallow the event silently
  	 */
  
@@ -2424,7 +2443,7 @@
  duk_ret_t dukky_create_object(duk_context *ctx, const char *name, int args);
  duk_bool_t dukky_push_node_stacked(duk_context *ctx);
  duk_bool_t dukky_push_node(duk_context *ctx, struct dom_node *node);
-@@ -57,4 +59,120 @@
+@@ -57,4 +59,125 @@
  /* Log the current stack frame if possible */
  void dukky_log_stack_frame(duk_context *ctx, const char * reason);
  
@@ -2498,6 +2517,11 @@
 + * (dukky_nodes.cpp): where at 0, what at 1 */
 +enum dukky_adjacent { DUKKY_ADJACENT_ELEMENT, DUKKY_ADJACENT_TEXT, DUKKY_ADJACENT_HTML };
 +duk_ret_t dukky_insert_adjacent(duk_context *ctx, struct dom_node *element, enum dukky_adjacent kind);
++/* QOS: Event and CustomEvent (dukky_events.cpp) */
++duk_ret_t dukky_event_constructor(duk_context *ctx);
++duk_ret_t dukky_custom_event_constructor(duk_context *ctx);
++duk_ret_t dukky_custom_event_detail(duk_context *ctx);
++duk_ret_t dukky_custom_event_init(duk_context *ctx, struct dom_event *event);
 +/* QOS: FormData (dukky_form_data.cpp) */
 +bool dukky_is_form_data(duk_context *ctx, duk_idx_t idx);
 +char *dukky_form_data_multipart(duk_context *ctx, duk_idx_t idx, const char *boundary, size_t *length);
@@ -3099,7 +3123,7 @@
  $(S_JAVASCRIPT_BINDING): $(BINDINGS)
  
 -S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.c
-+S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.cpp duktape/dukky_nodes.cpp duktape/dukky_selectors.cpp duktape/dukky_xhr.cpp duktape/dukky_encoding.cpp duktape/dukky_dataset.cpp duktape/dukky_globals.cpp duktape/dukky_computed_style.cpp duktape/dukky_serialize.cpp duktape/dukky_inline_style.cpp duktape/dukky_geometry.cpp duktape/dukky_form_data.cpp duktape/dukky_abort.cpp duktape/dukky_css.cpp duktape/dukky_crypto.cpp duktape/dukky_custom_elements.cpp duktape/dukky_media.cpp duktape/dukky_url.cpp duktape/dukky_url_parser.cpp
++S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.cpp duktape/dukky_nodes.cpp duktape/dukky_selectors.cpp duktape/dukky_xhr.cpp duktape/dukky_encoding.cpp duktape/dukky_dataset.cpp duktape/dukky_globals.cpp duktape/dukky_computed_style.cpp duktape/dukky_serialize.cpp duktape/dukky_inline_style.cpp duktape/dukky_geometry.cpp duktape/dukky_form_data.cpp duktape/dukky_abort.cpp duktape/dukky_events.cpp duktape/dukky_css.cpp duktape/dukky_crypto.cpp duktape/dukky_custom_elements.cpp duktape/dukky_media.cpp duktape/dukky_url.cpp duktape/dukky_url_parser.cpp
  
  CFLAGS += -DDUK_OPT_HAVE_CUSTOM_H
 --- a/content/handlers/javascript/duktape/Navigator.bnd
@@ -3168,7 +3192,15 @@
  #include "HTMLCollection.bnd"
  #include "Location.bnd"
  #include "Navigator.bnd"
-@@ -102,6 +113,7 @@
+@@ -72,6 +83,7 @@
+ /* events */
+ 
+ #include "Event.bnd"
++#include "CustomEvent.bnd"
+ #include "KeyboardEvent.bnd"
+ 
+ init MutationEvent(struct dom_mutation_event *evt::evt);
+@@ -102,6 +114,7 @@
  
  /* html elements */
  #include "HTMLElement.bnd"
@@ -3176,7 +3208,7 @@
  
  /* specialisations of html_element */
  #include "HTMLAnchorElement.bnd"
-@@ -193,6 +205,7 @@
+@@ -193,6 +206,7 @@
  init CharacterData(struct dom_node_character_data *character_data::node);
  init DocumentFragment(struct dom_document *document::node);
  init DocumentType(struct dom_document *document::node);

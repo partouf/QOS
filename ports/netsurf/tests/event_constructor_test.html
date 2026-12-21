@@ -1,0 +1,30 @@
+<!doctype html><meta charset=utf-8>
+<div id=d></div>
+<script>
+try {
+var r = [], failed = 0;
+function check(name, got, want) { var ok = got === want; if (!ok) failed++; r.push((ok ? 'ok ' : 'FAIL ') + name + ' = ' + JSON.stringify(got) + (ok ? '' : ' want ' + JSON.stringify(want))); }
+var d = document.getElementById('d'), got = null;
+var e = new Event('ping', { bubbles: true, cancelable: true });
+check('type', e.type, 'ping');
+check('flags', e.bubbles && e.cancelable, true);
+check('instanceof', e instanceof Event, true);
+d.addEventListener('ping', function (ev) { got = ev; ev.preventDefault(); });
+check('dispatch result', d.dispatchEvent(e), false);
+check('listener got it', got === e && e.defaultPrevented, true);
+var bubbled = false; document.body.addEventListener('ping', function () { bubbled = true; });
+d.dispatchEvent(new Event('ping', { bubbles: true }));
+check('bubbles', bubbled, true);
+var c = new CustomEvent('hello', { detail: { n: 7 } });
+check('custom', c instanceof CustomEvent && c instanceof Event && c.detail.n === 7, true);
+check('custom default detail', new CustomEvent('x').detail, null);
+var c2 = new CustomEvent('y'); c2.initCustomEvent('z', false, false, 'd');
+check('initCustomEvent', c2.type + ':' + c2.detail, 'z:d');
+var t1 = ''; try { Event('x'); } catch (x) { t1 = x.name; }
+check('without new', t1, 'TypeError');
+var t2 = ''; try { new Event(); } catch (x) { t2 = x.name; }
+check('without type', t2, 'TypeError');
+console.log('EV ' + (r.length - failed) + '/' + r.length);
+r.forEach(function (x) { console.log('EV ' + x); });
+} catch (e) { console.log('EV threw', e); }
+</script>

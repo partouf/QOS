@@ -544,6 +544,19 @@
  		dom_node_internal *node =
  			(dom_node_internal *) targets[targetnr];
  		err = _dom_event_target_dispatch(targets[targetnr],
+--- a/src/events/event.c
++++ b/src/events/event.c
+@@ -235,7 +235,9 @@
+  */
+ dom_exception _dom_event_prevent_default(dom_event *evt)
+ {
+-	evt->prevent_default = true;
++	/* QOS: only a cancelable event is cancelled (DOM Standard) */
++	if (evt->cancelable)
++		evt->prevent_default = true;
+ 	return DOM_NO_ERR;
+ }
+ 
 --- a/src/html/html_collection.c
 +++ b/src/html/html_collection.c
 @@ -120,14 +120,14 @@
