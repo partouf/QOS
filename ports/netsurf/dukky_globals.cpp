@@ -63,6 +63,7 @@ void dukky_animation_frames_install(duk_context *ctx)
 void dukky_qos_globals(duk_context *ctx)
 {
 	dukky_animation_frames_install(ctx);
+	dukky_geometry_install(ctx);
 	dukky_computed_style_install(ctx);
 	dukky_css_install(ctx);
 	dukky_crypto_install(ctx);

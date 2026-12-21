@@ -225,6 +225,7 @@ void duk_set_finalizer(duk_context *ctx, duk_idx_t idx);
 /* Calls, compiling, errors */
 void duk_call(duk_context *ctx, duk_idx_t nargs);
 void duk_call_method(duk_context *ctx, duk_idx_t nargs);
+void duk_new(duk_context *ctx, duk_idx_t nargs);
 duk_int_t duk_pcall(duk_context *ctx, duk_idx_t nargs);
 duk_int_t duk_pcall_method(duk_context *ctx, duk_idx_t nargs);
 duk_int_t duk_safe_call(duk_context *ctx, duk_safe_call_function func, void *udata, duk_idx_t nargs,

@@ -354,7 +354,15 @@
  		if (htmlc->title == (dom_node *)node) {
 --- a/content/handlers/html/html.c
 +++ b/content/handlers/html/html.c
-@@ -64,10 +64,13 @@
+@@ -47,6 +47,7 @@
+ #include "netsurf/keypress.h"
+ #include "netsurf/layout.h"
+ #include "netsurf/misc.h"
++#include "netsurf/window.h"
+ #include "content/hlcache.h"
+ #include "content/content_factory.h"
+ #include "content/textsearch.h"
+@@ -64,10 +65,13 @@
  #include "html/object.h"
  #include "html/html_save.h"
  #include "html/interaction.h"
@@ -368,7 +376,7 @@
  #include "html/imagemap.h"
  #include "html/layout.h"
  #include "html/textselection.h"
-@@ -94,6 +97,20 @@
+@@ -94,6 +98,20 @@
   * \param[in] target  the event target
   * \return true on success
   */
@@ -389,7 +397,7 @@
  static bool fire_dom_event(dom_event *event, dom_node *target)
  {
  	dom_exception exc;
-@@ -213,6 +230,302 @@
+@@ -213,6 +231,338 @@
   * \param c        HTML content to complete conversion of
   * \param success  Whether box tree construction was successful
   */
@@ -660,6 +668,42 @@
 +	}
 +}
 +
++/* QOS: exported in private.h */
++void html_get_scroll(const html_content *htmlc, int *x, int *y)
++{
++	struct browser_window *bw = htmlc->bw;
++	*x = *y = 0;
++	if (bw == NULL) {
++		return;
++	}
++	if (bw->window != NULL) {
++		guit->window->get_scroll(bw->window, x, y);
++	} else {
++		*x = scrollbar_get_offset(bw->scroll_x);
++		*y = scrollbar_get_offset(bw->scroll_y);
++	}
++}
++
++/* QOS: exported in private.h */
++void html_set_scroll(html_content *htmlc, int x, int y)
++{
++	struct browser_window *bw = htmlc->bw;
++	if (bw == NULL) {
++		return;
++	}
++	if (x < 0) x = 0;
++	if (y < 0) y = 0;
++	if (bw->window != NULL) {
++		struct rect rect = { .x0 = x, .y0 = y, .x1 = x, .y1 = y };
++		guit->window->set_scroll(bw->window, &rect);
++	} else {
++		if (bw->scroll_x != NULL)
++			scrollbar_set(bw->scroll_x, x, false);
++		if (bw->scroll_y != NULL)
++			scrollbar_set(bw->scroll_y, y, false);
++	}
++}
++
 +/* exported in private.h */
 +void html_flush_rebox(html_content *htmlc)
 +{
@@ -692,7 +736,7 @@
  static void html_box_convert_done(html_content *c, bool success)
  {
  	nserror err;
-@@ -278,6 +591,12 @@
+@@ -278,6 +628,12 @@
  	html_proceed_to_done(c);
  
  	dom_node_unref(html);
@@ -705,7 +749,7 @@
  }
  
  /* Documented in html_internal.h */
-@@ -303,7 +622,8 @@
+@@ -303,7 +659,8 @@
  }
  
  
@@ -715,7 +759,7 @@
  {
  	css_fixed device_dpi = nscss_screen_dpi;
  	unsigned f_size;
-@@ -381,6 +701,7 @@
+@@ -381,6 +738,7 @@
  	 * object, but with its target set to the Document object (and
  	 * the currentTarget set to the Window object)
  	 */
@@ -723,7 +767,7 @@
  	if (htmlc->jsthread != NULL) {
  		js_fire_event(htmlc->jsthread, "load", htmlc->document, NULL);
  	}
-@@ -897,6 +1218,17 @@
+@@ -897,6 +1255,17 @@
  	/* fire a simple event that bubbles named DOMContentLoaded at
  	 * the Document.
  	 */
@@ -741,7 +785,7 @@
  
  	/* get encoding */
  	if (htmlc->encoding == NULL) {
-@@ -1206,6 +1538,17 @@
+@@ -1206,6 +1575,17 @@
  
  	NSLOG(netsurf, INFO, "content %p", c);
  
@@ -1059,7 +1103,7 @@
  	/** Box tree, or NULL. */
  	struct box *layout;
  	/** Document background colour. */
-@@ -281,6 +296,32 @@
+@@ -281,6 +296,37 @@
   */
  nserror html_script_free(html_content *htmlc);
  
@@ -1084,6 +1128,11 @@
 +/* QOS: a scheduled rebuild of the box tree, now (when it can be done):
 + * before a script reads styles or sizes */
 +void html_flush_rebox(html_content *htmlc);
++
++/* QOS: the scroll position of the window showing the page (scripts:
++ * scrollX, scrollTo, the root element's scrollTop) */
++void html_get_scroll(const html_content *htmlc, int *x, int *y);
++void html_set_scroll(html_content *htmlc, int x, int y);
 +
 +/* QOS: an object came in after the page was laid out (after a rebuild of
 + * its box tree): the page is laid out and drawn again soon */
@@ -2375,7 +2424,7 @@
  duk_ret_t dukky_create_object(duk_context *ctx, const char *name, int args);
  duk_bool_t dukky_push_node_stacked(duk_context *ctx);
  duk_bool_t dukky_push_node(duk_context *ctx, struct dom_node *node);
-@@ -57,4 +59,95 @@
+@@ -57,4 +59,112 @@
  /* Log the current stack frame if possible */
  void dukky_log_stack_frame(duk_context *ctx, const char * reason);
  
@@ -2449,6 +2498,23 @@
 + * (dukky_nodes.cpp): where at 0, what at 1 */
 +enum dukky_adjacent { DUKKY_ADJACENT_ELEMENT, DUKKY_ADJACENT_TEXT, DUKKY_ADJACENT_HTML };
 +duk_ret_t dukky_insert_adjacent(duk_context *ctx, struct dom_node *element, enum dukky_adjacent kind);
++/* QOS: geometry (CSSOM View, dukky_geometry.cpp) */
++enum dukky_geometry {
++	DUKKY_OFFSET_PARENT, DUKKY_OFFSET_TOP, DUKKY_OFFSET_LEFT, DUKKY_OFFSET_WIDTH,
++	DUKKY_OFFSET_HEIGHT, DUKKY_CLIENT_TOP, DUKKY_CLIENT_LEFT, DUKKY_CLIENT_WIDTH,
++	DUKKY_CLIENT_HEIGHT, DUKKY_SCROLL_WIDTH, DUKKY_SCROLL_HEIGHT, DUKKY_SCROLL_TOP,
++	DUKKY_SCROLL_LEFT
++};
++enum dukky_window_geometry {
++	DUKKY_INNER_WIDTH, DUKKY_INNER_HEIGHT, DUKKY_SCROLL_X, DUKKY_SCROLL_Y,
++	DUKKY_DEVICE_PIXEL_RATIO
++};
++duk_ret_t dukky_geometry_push(duk_context *ctx, struct dom_node *node, enum dukky_geometry which);
++duk_ret_t dukky_geometry_set_scroll(duk_context *ctx, struct dom_node *node, bool top);
++duk_ret_t dukky_geometry_rects(duk_context *ctx, struct dom_node *node, bool bounding);
++duk_ret_t dukky_window_geometry(duk_context *ctx, enum dukky_window_geometry which);
++duk_ret_t dukky_window_scroll(duk_context *ctx, bool by);
++void dukky_geometry_install(duk_context *ctx);
 +/* QOS: ParentNode.children (dukky_selectors.cpp) */
 +duk_ret_t dukky_push_children(duk_context *ctx, struct dom_node *root);
 +/* QOS: HTMLTemplateElement.content (dukky_nodes.cpp) */
@@ -2578,7 +2644,7 @@
  %}
  
  setter Element::innerHTML()
-@@ -573,3 +660,84 @@
+@@ -573,3 +660,145 @@
  	}
  	return 1;
  %}
@@ -2662,6 +2728,67 @@
 +getter Element::children()
 +%{
 +	return dukky_push_children(ctx, ((node_private_t *)priv)->node);
++%}
++
++/* QOS: geometry (CSSOM View, dukky_geometry.cpp) */
++method Element::getClientRects()
++%{
++	return dukky_geometry_rects(ctx, ((node_private_t *)priv)->node, false);
++%}
++
++method Element::getBoundingClientRect()
++%{
++	return dukky_geometry_rects(ctx, ((node_private_t *)priv)->node, true);
++%}
++
++getter Element::scrollTop()
++%{
++	return dukky_geometry_push(ctx, ((node_private_t *)priv)->node, DUKKY_SCROLL_TOP);
++%}
++
++getter Element::scrollLeft()
++%{
++	return dukky_geometry_push(ctx, ((node_private_t *)priv)->node, DUKKY_SCROLL_LEFT);
++%}
++
++getter Element::scrollWidth()
++%{
++	return dukky_geometry_push(ctx, ((node_private_t *)priv)->node, DUKKY_SCROLL_WIDTH);
++%}
++
++getter Element::scrollHeight()
++%{
++	return dukky_geometry_push(ctx, ((node_private_t *)priv)->node, DUKKY_SCROLL_HEIGHT);
++%}
++
++getter Element::clientTop()
++%{
++	return dukky_geometry_push(ctx, ((node_private_t *)priv)->node, DUKKY_CLIENT_TOP);
++%}
++
++getter Element::clientLeft()
++%{
++	return dukky_geometry_push(ctx, ((node_private_t *)priv)->node, DUKKY_CLIENT_LEFT);
++%}
++
++getter Element::clientWidth()
++%{
++	return dukky_geometry_push(ctx, ((node_private_t *)priv)->node, DUKKY_CLIENT_WIDTH);
++%}
++
++getter Element::clientHeight()
++%{
++	return dukky_geometry_push(ctx, ((node_private_t *)priv)->node, DUKKY_CLIENT_HEIGHT);
++%}
++
++setter Element::scrollTop()
++%{
++	return dukky_geometry_set_scroll(ctx, ((node_private_t *)priv)->node, true);
++%}
++
++setter Element::scrollLeft()
++%{
++	return dukky_geometry_set_scroll(ctx, ((node_private_t *)priv)->node, false);
 +%}
 --- a/content/handlers/javascript/duktape/EventTarget.bnd
 +++ b/content/handlers/javascript/duktape/EventTarget.bnd
@@ -2829,7 +2956,7 @@
 +%}
 --- a/content/handlers/javascript/duktape/HTMLElement.bnd
 +++ b/content/handlers/javascript/duktape/HTMLElement.bnd
-@@ -154,9 +154,12 @@
+@@ -154,9 +154,39 @@
  
  getter HTMLElement::style()
  %{
@@ -2846,6 +2973,33 @@
 +getter HTMLElement::dataset()
 +%{
 +	return dukky_dataset_push(ctx, ((node_private_t *)priv)->node);
++%}
++
++/* QOS: geometry (CSSOM View, dukky_geometry.cpp) */
++
++getter HTMLElement::offsetParent()
++%{
++	return dukky_geometry_push(ctx, ((node_private_t *)priv)->node, DUKKY_OFFSET_PARENT);
++%}
++
++getter HTMLElement::offsetTop()
++%{
++	return dukky_geometry_push(ctx, ((node_private_t *)priv)->node, DUKKY_OFFSET_TOP);
++%}
++
++getter HTMLElement::offsetLeft()
++%{
++	return dukky_geometry_push(ctx, ((node_private_t *)priv)->node, DUKKY_OFFSET_LEFT);
++%}
++
++getter HTMLElement::offsetWidth()
++%{
++	return dukky_geometry_push(ctx, ((node_private_t *)priv)->node, DUKKY_OFFSET_WIDTH);
++%}
++
++getter HTMLElement::offsetHeight()
++%{
++	return dukky_geometry_push(ctx, ((node_private_t *)priv)->node, DUKKY_OFFSET_HEIGHT);
  %}
 --- a/content/handlers/javascript/duktape/HTMLInputElement.bnd
 +++ b/content/handlers/javascript/duktape/HTMLInputElement.bnd
@@ -2937,7 +3091,7 @@
  $(S_JAVASCRIPT_BINDING): $(BINDINGS)
  
 -S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.c
-+S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.cpp duktape/dukky_nodes.cpp duktape/dukky_selectors.cpp duktape/dukky_xhr.cpp duktape/dukky_encoding.cpp duktape/dukky_dataset.cpp duktape/dukky_globals.cpp duktape/dukky_computed_style.cpp duktape/dukky_serialize.cpp duktape/dukky_inline_style.cpp duktape/dukky_css.cpp duktape/dukky_crypto.cpp duktape/dukky_custom_elements.cpp duktape/dukky_media.cpp duktape/dukky_url.cpp duktape/dukky_url_parser.cpp
++S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.cpp duktape/dukky_nodes.cpp duktape/dukky_selectors.cpp duktape/dukky_xhr.cpp duktape/dukky_encoding.cpp duktape/dukky_dataset.cpp duktape/dukky_globals.cpp duktape/dukky_computed_style.cpp duktape/dukky_serialize.cpp duktape/dukky_inline_style.cpp duktape/dukky_geometry.cpp duktape/dukky_css.cpp duktape/dukky_crypto.cpp duktape/dukky_custom_elements.cpp duktape/dukky_media.cpp duktape/dukky_url.cpp duktape/dukky_url_parser.cpp
  
  CFLAGS += -DDUK_OPT_HAVE_CUSTOM_H
 --- a/content/handlers/javascript/duktape/Navigator.bnd
@@ -2981,16 +3135,17 @@
  method Navigator::taintEnabled()
 --- a/content/handlers/javascript/duktape/netsurf.bnd
 +++ b/content/handlers/javascript/duktape/netsurf.bnd
-@@ -16,6 +16,8 @@
+@@ -16,6 +16,9 @@
  	webidl "uievents.idl";
  	webidl "urlutils.idl";
  	webidl "console.idl";
 +	webidl "xhr.idl";
 +	webidl "encoding.idl";
++	webidl "cssom-view.idl";
  
  	preface	%{
  /* DukTape JavaScript bindings for NetSurf browser
-@@ -64,6 +66,14 @@
+@@ -64,6 +67,14 @@
  #include "DOMSettableTokenList.bnd"
  #include "NamedNodeMap.bnd"
  #include "Element.bnd"
@@ -3005,7 +3160,7 @@
  #include "HTMLCollection.bnd"
  #include "Location.bnd"
  #include "Navigator.bnd"
-@@ -102,6 +112,7 @@
+@@ -102,6 +113,7 @@
  
  /* html elements */
  #include "HTMLElement.bnd"
@@ -3013,7 +3168,7 @@
  
  /* specialisations of html_element */
  #include "HTMLAnchorElement.bnd"
-@@ -193,6 +204,7 @@
+@@ -193,6 +205,7 @@
  init CharacterData(struct dom_node_character_data *character_data::node);
  init DocumentFragment(struct dom_document *document::node);
  init DocumentType(struct dom_document *document::node);
@@ -3117,6 +3272,57 @@
  getter Window::console()
  %{
  	duk_push_this(ctx);
+@@ -721,3 +727,50 @@
+ setter Window::onwaiting();
+ getter Window::onwheel();
+ setter Window::onwheel();
++
++/* QOS: geometry (CSSOM View, dukky_geometry.cpp) */
++
++getter Window::innerWidth()
++%{
++	return dukky_window_geometry(ctx, DUKKY_INNER_WIDTH);
++%}
++
++getter Window::innerHeight()
++%{
++	return dukky_window_geometry(ctx, DUKKY_INNER_HEIGHT);
++%}
++
++getter Window::scrollX()
++%{
++	return dukky_window_geometry(ctx, DUKKY_SCROLL_X);
++%}
++
++getter Window::pageXOffset()
++%{
++	return dukky_window_geometry(ctx, DUKKY_SCROLL_X);
++%}
++
++getter Window::scrollY()
++%{
++	return dukky_window_geometry(ctx, DUKKY_SCROLL_Y);
++%}
++
++getter Window::pageYOffset()
++%{
++	return dukky_window_geometry(ctx, DUKKY_SCROLL_Y);
++%}
++
++getter Window::devicePixelRatio()
++%{
++	return dukky_window_geometry(ctx, DUKKY_DEVICE_PIXEL_RATIO);
++%}
++
++method Window::scrollTo()
++%{
++	return dukky_window_scroll(ctx, false);
++%}
++
++method Window::scrollBy()
++%{
++	return dukky_window_scroll(ctx, true);
++%}
 --- a/content/handlers/javascript/duktape/XMLHttpRequest.bnd
 +++ b/content/handlers/javascript/duktape/XMLHttpRequest.bnd
 @@ -0,0 +1,112 @@
@@ -3232,6 +3438,45 @@
 +%{
 +	return dukky_xhr_response_text(ctx, priv->xhr);
 +%}
+--- a/content/handlers/javascript/WebIDL/cssom-view.idl
++++ b/content/handlers/javascript/WebIDL/cssom-view.idl
+@@ -0,0 +1,36 @@
++// QOS: the parts of CSSOM View (https://drafts.csswg.org/cssom-view/) that
++// NetSurf implements (dukky_geometry.cpp); rects are DOMRect objects
++// (made natively, so typed object here)
++
++partial interface Window {
++  readonly attribute long innerWidth;
++  readonly attribute long innerHeight;
++  readonly attribute double scrollX;
++  readonly attribute double pageXOffset;
++  readonly attribute double scrollY;
++  readonly attribute double pageYOffset;
++  readonly attribute double devicePixelRatio;
++  void scrollTo(unrestricted double x, unrestricted double y);
++  void scrollBy(unrestricted double x, unrestricted double y);
++};
++
++partial interface Element {
++  object getClientRects();
++  object getBoundingClientRect();
++  attribute unrestricted double scrollTop;
++  attribute unrestricted double scrollLeft;
++  readonly attribute long scrollWidth;
++  readonly attribute long scrollHeight;
++  readonly attribute long clientTop;
++  readonly attribute long clientLeft;
++  readonly attribute long clientWidth;
++  readonly attribute long clientHeight;
++};
++
++partial interface HTMLElement {
++  readonly attribute Element? offsetParent;
++  readonly attribute long offsetTop;
++  readonly attribute long offsetLeft;
++  readonly attribute long offsetWidth;
++  readonly attribute long offsetHeight;
++};
 --- a/content/handlers/javascript/WebIDL/dom.idl
 +++ b/content/handlers/javascript/WebIDL/dom.idl
 @@ -49,8 +49,8 @@
@@ -3470,7 +3715,20 @@
  
  	if (nsoption_charp(cookie_file) == NULL ||
  	    nsoption_charp(cookie_jar) == NULL) {
-@@ -2231,6 +2239,10 @@
+@@ -1890,8 +1898,10 @@
+ {
+ 	struct browser_widget_s *bwidget = fbtk_get_userpw(g->browser);
+ 
+-	*sx = bwidget->scrollx;
+-	*sy = bwidget->scrolly;
++	/* QOS: with a scroll that is queued (it is done at the next redraw):
++	 * a script's scrollTo is seen at once */
++	*sx = bwidget->scrollx + (bwidget->pan_required ? bwidget->panx : 0);
++	*sy = bwidget->scrolly + (bwidget->pan_required ? bwidget->pany : 0);
+ 
+ 	return true;
+ }
+@@ -2231,6 +2241,10 @@
  		die("NetSurf failed to initialise");
  	}
  
@@ -3481,7 +3739,7 @@
  	/* Override, since we have no support for non-core SELECT menu */
  	nsoption_set_bool(core_select_menu, true);
  
-@@ -2240,6 +2252,7 @@
+@@ -2240,6 +2254,7 @@
  	nsfb = framebuffer_initialise(fename, fewidth, feheight, febpp);
  	if (nsfb == NULL)
  		die("Unable to initialise framebuffer");

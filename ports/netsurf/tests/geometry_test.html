@@ -1,0 +1,41 @@
+<!doctype html><meta charset=utf-8>
+<style>
+ body { margin: 0; }
+ #outer { position: relative; left: 20px; top: 30px; width: 300px; padding: 5px; border: 3px solid black; }
+ #inner { width: 100px; height: 40px; padding: 2px 4px; border: 1px solid red; margin-left: 10px; }
+ #gone { display: none; }
+ #tall { height: 3000px; }
+</style>
+<div id=outer><div id=inner></div></div><div id=gone>x</div><div id=tall></div>
+<script>
+var r = [], failed = 0;
+function check(name, got, want) { var ok = got === want; if (!ok) failed++; r.push((ok ? 'ok ' : 'FAIL ') + name + ' = ' + JSON.stringify(got) + (ok ? '' : ' want ' + JSON.stringify(want))); }
+window.addEventListener('load', function () { setTimeout(function () {
+  var outer = document.getElementById('outer'), inner = document.getElementById('inner'), gone = document.getElementById('gone');
+  check('offsetWidth', inner.offsetWidth, 110);
+  check('offsetHeight', inner.offsetHeight, 46);
+  check('offsetParent', inner.offsetParent, outer);
+  check('offsetLeft', inner.offsetLeft, 15);
+  check('offsetTop', inner.offsetTop, 5);
+  check('outer offsetParent', outer.offsetParent, document.body);
+  check('outer offsetLeft', outer.offsetLeft, 20);
+  check('clientWidth', inner.clientWidth, 108);
+  check('clientTop', inner.clientTop, 1);
+  var b = inner.getBoundingClientRect();
+  check('rect', [b.x, b.y, b.width, b.height, b.right, b.bottom].join(','), '38,38,110,46,148,84');
+  check('rects', inner.getClientRects().length, 1);
+  check('DOMRect', b instanceof DOMRect, true);
+  check('gone width', gone.offsetWidth, 0);
+  check('gone rects', gone.getClientRects().length, 0);
+  check('gone parent', gone.offsetParent, null);
+  check('innerWidth > 0', window.innerWidth > 0, true);
+  window.scrollTo(0, 100);
+  check('scrollY', window.scrollY, 100);
+  check('rect scrolled', inner.getBoundingClientRect().y, -62);
+  check('root scrollTop', document.documentElement.scrollTop, 100);
+  var nr = new DOMRect(1, 2, 3, 4);
+  check('new DOMRect', [nr.left, nr.top, nr.right, nr.bottom].join(','), '1,2,4,6');
+  console.log('GEO ' + (r.length - failed) + '/' + r.length);
+  r.forEach(function (x) { console.log('GEO ' + x); });
+}, 100); });
+</script>

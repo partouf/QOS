@@ -2025,6 +2025,30 @@ void duk_call(duk_context *ctx, duk_idx_t nargs)
 	call(ctx, nargs, false);
 }
 
+/* new constructor(args): the constructor below its nargs arguments */
+void duk_new(duk_context *ctx, duk_idx_t nargs)
+{
+	duk_idx_t func_slot = ctx->top - nargs - 1;
+	JSValue result;
+	if (func_slot < ctx->bottom) {
+		duk_error(ctx, DUK_ERR_RANGE_ERROR, "calling with more arguments than the frame has");
+	}
+	begin_top_level(ctx);
+	ctx->heap->depth++;
+	struct duk_hthread *outer = ctx->heap->running;
+	ctx->heap->running = ctx;
+	result = JS_CallConstructor(ctx->js, ctx->values[func_slot], nargs, &ctx->values[ctx->top - nargs]);
+	ctx->heap->running = outer;
+	ctx->heap->depth--;
+	pop_to(ctx, func_slot);
+	if (JS_IsException(result)) {
+		end_top_level(ctx);
+		throw_pending(ctx);
+	}
+	push(ctx, result);
+	end_top_level(ctx);
+}
+
 void duk_call_method(duk_context *ctx, duk_idx_t nargs)
 {
 	call(ctx, nargs, true);

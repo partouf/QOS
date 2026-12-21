@@ -148,6 +148,15 @@ directory `src/NAME` against `pristine/NAME`, unpacked from the tarball).
   sets it while it loads).
 - libdom: setting `textContent` to "" leaves no children (it left an
   empty text node: jQuery's parsed HTML started with one).
+- Geometry (CSSOM View; `WebIDL/cssom-view.idl`, `dukky_geometry.cpp`):
+  the offset, client and scroll sizes, `offsetParent`, `scrollTop` and
+  `scrollLeft` (settable), `getBoundingClientRect` and `getClientRects`
+  (DOMRect, made there), the window's `innerWidth`/`innerHeight`,
+  `scrollX`/`scrollY`, `devicePixelRatio`, `scrollTo`, `scrollBy`. From the
+  laid-out boxes after a pending rebuild of the box tree; an element
+  without a box has 0 sizes and no rects; an inline has one rect over its
+  lines. The framebuffer frontend's `get_scroll` counts a queued scroll
+  (a script's `scrollTo` is seen at once); `tests/geometry_test.html`.
 - The console shows an error with its stack, as browsers' do.
 - `document.createComment` (it was left off); a document's
   `ownerDocument` is null (it was undefined).
