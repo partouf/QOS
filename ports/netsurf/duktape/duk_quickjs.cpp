@@ -55,6 +55,7 @@ struct duk_hthread {
 	duk_idx_t top;
 	duk_idx_t bottom;	/* of the current frame */
 	JSValue this_value;	/* of the current C call */
+	bool is_constructing;	/* the current C call is new's */
 	JSValue global;		/* duk_push_global_object's */
 	struct catchpoint *catchpoint;
 	bool is_dead;		/* its thread object is gone: freed at the next safe point */
@@ -125,6 +126,7 @@ struct rejection {
 struct c_function {
 	duk_c_function function;
 	duk_idx_t nargs;
+	void *self;	/* the function object (its identity only) */
 };
 
 static JSClassID object_class;
@@ -502,6 +504,31 @@ static JSValue call_c(struct duk_hthread *thread, duk_c_function function, duk_i
 	return result;
 }
 
+/* Whether this_value is new.target of a construction of c's function: the
+ * function, or a constructor that inherits from it (a class extending it).
+ * QuickJS hands a constructed C closure new.target as this, nothing else
+ * tells; a static method called on a constructor (URL.parse()) has another
+ * function as this. A Proxy ends the walk (its trap would run). */
+static bool is_new_target_of(JSContext *js, JSValueConst this_value, const struct c_function *c)
+{
+	if (!JS_IsFunction(js, this_value) || !JS_IsConstructor(js, this_value)) {
+		return false;
+	}
+	bool is_it = false;
+	JSValue at = JS_DupValue(js, this_value);
+	while (JS_IsObject(at) && !JS_IsProxy(at)) {
+		if (JS_VALUE_GET_PTR(at) == c->self) {
+			is_it = true;
+			break;
+		}
+		JSValue next = JS_GetPrototype(js, at);
+		JS_FreeValue(js, at);
+		at = next;
+	}
+	JS_FreeValue(js, at);
+	return is_it;
+}
+
 /* A C function called, or constructed with new: QuickJS hands a constructed
  * C closure its new.target as this. As Duktape, new gives the function a new
  * object (its prototype the function's prototype property) as this, and
@@ -522,8 +549,12 @@ static JSValue closure_call(JSContext *js, JSValueConst this_value, int argc, JS
 	JSValue object;
 	JSValue result;
 	(void)magic;
-	if (!JS_IsFunction(js, this_value) || !JS_IsConstructor(js, this_value)) {
-		return call_c(thread, c->function, c->nargs, this_value, argc, argv);
+	bool was_constructing = thread->is_constructing;
+	if (!is_new_target_of(js, this_value, c)) {
+		thread->is_constructing = false;
+		result = call_c(thread, c->function, c->nargs, this_value, argc, argv);
+		thread->is_constructing = was_constructing;
+		return result;
 	}
 	prototype = JS_GetPropertyStr(js, this_value, "prototype");
 	if (JS_IsException(prototype)) {
@@ -534,7 +565,9 @@ static JSValue closure_call(JSContext *js, JSValueConst this_value, int argc, JS
 	if (JS_IsException(object)) {
 		return object;
 	}
+	thread->is_constructing = true;
 	result = call_c(thread, c->function, c->nargs, object, argc, argv);
+	thread->is_constructing = was_constructing;
 	if (JS_IsException(result) || JS_IsObject(result)) {
 		JS_FreeValue(js, object);
 		return result;
@@ -1085,6 +1118,7 @@ duk_idx_t duk_push_c_function(duk_context *ctx, duk_c_function func, duk_idx_t n
 		throw_pending(ctx);
 	}
 	JS_SetConstructorBit(ctx->js, function, true);	/* as Duktape's */
+	c->self = JS_VALUE_GET_PTR(function);
 	push(ctx, function);
 	/* duk_set_finalizer needs the C function back */
 	struct hidden_key *key = hidden_key(ctx, "\xFF" "c_function", 11);
@@ -1254,6 +1288,12 @@ duk_idx_t duk_push_promise(duk_context *ctx)
 	push(ctx, functions[0]);
 	push(ctx, functions[1]);
 	return duk_get_top(ctx) - 3;
+}
+
+/* Whether the C function running was called with new */
+duk_bool_t duk_is_constructor_call(duk_context *ctx)
+{
+	return ctx->is_constructing;
 }
 
 duk_bool_t duk_is_function(duk_context *ctx, duk_idx_t idx)

@@ -169,6 +169,7 @@ duk_bool_t duk_is_string(duk_context *ctx, duk_idx_t idx);
 const char *duk_get_lstring(duk_context *ctx, duk_idx_t idx, duk_size_t *out_len);
 duk_bool_t duk_is_object(duk_context *ctx, duk_idx_t idx);
 duk_bool_t duk_is_function(duk_context *ctx, duk_idx_t idx);
+duk_bool_t duk_is_constructor_call(duk_context *ctx);
 duk_bool_t duk_instanceof(duk_context *ctx, duk_idx_t idx1, duk_idx_t idx2);
 /* QOS (not Duktape's): [...] -> [... promise resolve reject] */
 duk_idx_t duk_push_promise(duk_context *ctx);

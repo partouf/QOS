@@ -33,12 +33,15 @@ Duktape. Not yet a `ports.sh` recipe: built by hand in
   `randomUUID`), `customElements` (`dukky_custom_elements.cpp`: the
   registry only, NetSurf doesn't upgrade elements), `matchMedia` and
   `MediaQueryList` (`dukky_media.cpp`: libcss matches the query against
-  the page's media at the viewport's size when `matches` is read).
+  the page's media at the viewport's size when `matches` is read), `URL`
+  and `URLSearchParams` (`dukky_url.cpp` on `dukky_url_parser.cpp`, the
+  URL Standard's parsing with CTRE's patterns, plain C++ that
+  `tests/url_host_test.cpp` builds on the build machine).
 - `dukky_xhr.cpp`: XMLHttpRequest (https://xhr.spec.whatwg.org/) on
   NetSurf's fetchers, without CORS (copied there too; `XMLHttpRequest.bnd`
   and `WebIDL/xhr.idl` come with `netsurf.patch`).
-- `polyfill-qos.js`: web APIs in JavaScript, appended to NetSurf's
-  `polyfill.js`; then JakeChampion's fetch polyfill: whatwg-fetch 3.6.20
+- JakeChampion's fetch polyfill, appended to NetSurf's `polyfill.js` (the
+  only JavaScript of ours; everything else is native): whatwg-fetch 3.6.20
   (https://registry.npmjs.org/whatwg-fetch/-/whatwg-fetch-3.6.20.tgz,
   sha256 a5c77df8df7e140794763c4558954d50f04b5ff7fa80b0a0eec6b95f15b021af,
   MIT), its `dist/fetch.umd.js` with `whatwg-fetch.patch` (text decoded as
@@ -46,7 +49,11 @@ Duktape. Not yet a `ports.sh` recipe: built by hand in
 - `tests/`: selectors (`make_test.py`, `check.js`), XMLHttpRequest and
   fetch (`server.py PORT` serves `xhr_test.html` and `fetch_test.html`;
   in QEMU the page is `http://10.0.2.2:PORT/...`), TextDecoder and
-  TextEncoder against Node's (`node codec_test.js > codec_test.html`).
+  TextEncoder against Node's (`node codec_test.js > codec_test.html`), URL
+  against the web-platform-tests' data (wpt/url/resources: urltestdata.json,
+  setters_tests.json): on the build machine `url_test.py` with
+  `url_host_test.cpp` built, in NetSurf `url_page.py DIR > url_test.html`.
+  What fails is UTS #46's mapping of non-ASCII domains, which isn't here.
 
 ## Steps
 
@@ -69,6 +76,13 @@ they include NetSurf's and the libraries' C headers in `extern "C"`.
 libdom's headers had `namespace` as a parameter name (`libdom.patch`:
 `ns_uri`). `quickjs.h` goes into `prefix/include` itself: NetSurf's
 dependency step for C++ doesn't see `CXXFLAGS`.
+
+CTRE (Compile Time Regular Expressions, 3.11.0,
+https://github.com/hanickadot/compile-time-regular-expressions/archive/refs/tags/v3.11.0.tar.gz,
+sha256 7d4b30d0bdd8864a47cceb2ab8e7c4d1846f0ec62383f8c45122435d32f19530,
+Apache-2.0 with LLVM exceptions): its `single-header/ctre.hpp` into
+`prefix/include`. The link takes the toolchain's `libstdc++.a`
+(`-lstdc++`: the URL parser's std::string, std::vector).
 
 Everything is `-O3` (`env.sh`; QuickJS by hand: `-O3 -fno-lto -D_GNU_SOURCE`,
 quickjs.c takes about half a minute) on the toolchain's `-march=btver1`;
