@@ -1922,7 +1922,7 @@
  getter Document::cookie()
  %{
  	char *cookie_str;
-@@ -580,3 +649,78 @@
+@@ -580,3 +649,86 @@
  setter Document::onwaiting();
  getter Document::onwheel();
  setter Document::onwheel();
@@ -1999,6 +1999,14 @@
 +%{
 +	/* (one window: it has the focus) */
 +	duk_push_boolean(ctx, true);
++	return 1;
++%}
++
++/* QOS: the document's window: the global object (one document a window;
++ * it was left off: jQuery's offset() reads defaultView.pageYOffset) */
++getter Document::defaultView()
++%{
++	duk_push_global_object(ctx);
 +	return 1;
 +%}
 --- a/content/handlers/javascript/duktape/DocumentFragment.bnd

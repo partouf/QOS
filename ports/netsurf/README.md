@@ -178,6 +178,7 @@ directory `src/NAME` against `pristine/NAME`, unpacked from the tarball).
   it moves. Not yet: NetSurf's caret in a text field follows it;
   `tests/focus_test.html`.
 - The console shows an error with its stack, as browsers' do.
+- `document.defaultView`, the window (it was left off).
 - `document.createComment` (it was left off); a document's
   `ownerDocument` is null (it was undefined).
 - nsgenbind: arguments are converted as WebIDL says: an optional one
