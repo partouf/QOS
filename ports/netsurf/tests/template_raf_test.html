@@ -1,0 +1,20 @@
+<!doctype html><meta charset=utf-8>
+<template id=t><p class=x>in template</p></template>
+<script>
+var r = [];
+var t = document.createElement('template');
+t.innerHTML = '<span id=s>hi</span>';
+r.push(t instanceof HTMLTemplateElement);
+r.push(t.content.firstChild && t.content.firstChild.id === 's');
+r.push(t.content === t.content);
+r.push(t.content.nodeType === 11);
+var parsed = document.getElementById('t');
+r.push(parsed.content.firstChild && parsed.content.firstChild.className === 'x');
+var cancelled = true;
+var id = requestAnimationFrame(function () { cancelled = false; });
+cancelAnimationFrame(id);
+requestAnimationFrame(function (time) {
+  r.push(typeof time === 'number' && time > 0);
+  setTimeout(function () { r.push(cancelled); console.log('TR ' + r.join(',')); }, 50);
+});
+</script>

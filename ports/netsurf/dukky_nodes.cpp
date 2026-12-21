@@ -7,6 +7,8 @@
  * from index 0 on: nodes, or anything else as the text of a text node. */
 #include <stdbool.h>
 #include <stdint.h>
+#include <string.h>
+#include <strings.h>
 
 /* NetSurf's and its libraries' headers are C */
 extern "C" {
@@ -361,4 +363,238 @@ duk_ret_t dukky_push_child_element_count(duk_context *ctx, dom_node *parent)
 duk_ret_t dukky_push_element_sibling(duk_context *ctx, dom_node *node, bool is_next)
 {
 	return push_node_or_null(ctx, element_sibling(node, is_next));
+}
+
+/* HTMLTemplateElement.content: the template's contents, a DocumentFragment
+ * (the same each time, kept on the element's object). NetSurf's parser
+ * puts a template's contents in as its children: they move into the
+ * fragment when it is read. */
+#define TEMPLATE_CONTENT_MAGIC MAGIC(TEMPLATE_CONTENT)
+duk_ret_t dukky_template_content_push(duk_context *ctx, dom_node *element)
+{
+	duk_push_this(ctx);
+	duk_get_prop_string(ctx, -1, TEMPLATE_CONTENT_MAGIC);
+	if (!duk_is_object(ctx, -1)) {
+		duk_pop(ctx);
+		dom_document *document = nullptr;
+		dom_document_fragment *fragment = nullptr;
+		if (dom_node_get_owner_document(element, &document) != DOM_NO_ERR || document == nullptr) {
+			return duk_error(ctx, DUK_ERR_ERROR, "the template has no document");
+		}
+		dom_exception err = dom_document_create_document_fragment(document, &fragment);
+		dom_node_unref(document);
+		if (err != DOM_NO_ERR || fragment == nullptr) {
+			return duk_error(ctx, DUK_ERR_RANGE_ERROR, "out of memory");
+		}
+		dukky_push_node(ctx, reinterpret_cast<dom_node *>(fragment));
+		dom_node_unref(fragment);
+		duk_dup(ctx, -1);
+		duk_put_prop_string(ctx, -3, TEMPLATE_CONTENT_MAGIC);
+	}
+	duk_get_prop_string(ctx, -1, PRIVATE_MAGIC);
+	auto priv = static_cast<node_private_t *>(duk_get_pointer(ctx, -1));
+	duk_pop(ctx);
+	if (priv != nullptr) {
+		dom_node *child = nullptr;
+		while (dom_node_get_first_child(element, &child) == DOM_NO_ERR && child != nullptr) {
+			dom_node *moved = nullptr;
+			dom_exception err = dom_node_append_child(priv->node, child, &moved);
+			dom_node_unref(child);
+			if (moved != nullptr) {
+				dom_node_unref(moved);
+			}
+			if (err != DOM_NO_ERR) {
+				break;
+			}
+		}
+	}
+	return 1;
+}
+
+/* insertAdjacentElement, insertAdjacentText (DOM Standard), insertAdjacentHTML
+ * (DOM Parsing): where (at 0) as beforebegin, afterbegin, beforeend or
+ * afterend (ASCII case-insensitive, else a SyntaxError); the nodes go in
+ * in order */
+namespace adjacent {
+
+enum class Where { BEFORE_BEGIN, AFTER_BEGIN, BEFORE_END, AFTER_END, INVALID };
+
+static Where where_of(const char *text, size_t length)
+{
+	static const struct {
+		const char *name;
+		Where where;
+	} names[] = {
+		{"beforebegin", Where::BEFORE_BEGIN},
+		{"afterbegin", Where::AFTER_BEGIN},
+		{"beforeend", Where::BEFORE_END},
+		{"afterend", Where::AFTER_END},
+	};
+	for (const auto &name : names) {
+		if (strlen(name.name) == length && strncasecmp(name.name, text, length) == 0) {
+			return name.where;
+		}
+	}
+	return Where::INVALID;
+}
+
+/* Where the nodes go: into parent before reference (NULL: at the end);
+ * false when there's no parent (before or after an element without one) */
+static bool place_of(dom_node *element, Where where, dom_node **parent, dom_node **reference)
+{
+	*parent = nullptr;
+	*reference = nullptr;
+	switch (where) {
+	case Where::BEFORE_BEGIN:
+		dom_node_get_parent_node(element, parent);
+		*reference = *parent != nullptr ? dom_node_ref(element) : nullptr;
+		break;
+	case Where::AFTER_BEGIN:
+		*parent = dom_node_ref(element);
+		dom_node_get_first_child(element, reference);
+		break;
+	case Where::BEFORE_END:
+		*parent = dom_node_ref(element);
+		break;
+	case Where::AFTER_END:
+		dom_node_get_parent_node(element, parent);
+		if (*parent != nullptr) {
+			dom_node_get_next_sibling(element, reference);
+		}
+		break;
+	case Where::INVALID:
+		break;
+	}
+	return *parent != nullptr;
+}
+
+static dom_exception insert(dom_node *parent, dom_node *node, dom_node *reference)
+{
+	dom_node *inserted = nullptr;
+	dom_exception err = dom_node_insert_before(parent, node, reference, &inserted);
+	if (inserted != nullptr) {
+		dom_node_unref(inserted);
+	}
+	return err;
+}
+
+static void release(dom_node *parent, dom_node *reference)
+{
+	if (parent != nullptr) {
+		dom_node_unref(parent);
+	}
+	if (reference != nullptr) {
+		dom_node_unref(reference);
+	}
+}
+
+static bool is_document(dom_node *node)
+{
+	dom_node_type type = DOM_ELEMENT_NODE;
+	return node != nullptr && dom_node_get_node_type(node, &type) == DOM_NO_ERR && type == DOM_DOCUMENT_NODE;
+}
+
+}
+
+duk_ret_t dukky_insert_adjacent(duk_context *ctx, dom_node *element, enum dukky_adjacent kind)
+{
+	duk_size_t length = 0;
+	const char *where_text = duk_to_lstring(ctx, 0, &length);
+	adjacent::Where where = adjacent::where_of(where_text, length);
+	if (where == adjacent::Where::INVALID) {
+		return duk_error(ctx, DUK_ERR_SYNTAX_ERROR, "SyntaxError: '%s' is no position",
+			duk_safe_to_string(ctx, 0));
+	}
+	dom_node *node = nullptr;
+	if (kind == DUKKY_ADJACENT_ELEMENT) {
+		duk_get_global_string(ctx, "Element");
+		bool is_element = duk_is_object(ctx, 1) && duk_instanceof(ctx, 1, -1);
+		duk_pop(ctx);
+		if (!is_element) {
+			return duk_error(ctx, DUK_ERR_TYPE_ERROR,
+				"insertAdjacentElement: parameter 2 is not of type 'Element'");
+		}
+		duk_get_prop_string(ctx, 1, PRIVATE_MAGIC);
+		auto priv = static_cast<node_private_t *>(duk_get_pointer(ctx, -1));
+		duk_pop(ctx);
+		node = priv != nullptr ? priv->node : nullptr;
+	}
+
+	dom_node *parent = nullptr;
+	dom_node *reference = nullptr;
+	bool has_place = adjacent::place_of(element, where, &parent, &reference);
+	if (!has_place || (kind == DUKKY_ADJACENT_HTML && adjacent::is_document(parent) &&
+				(where == adjacent::Where::BEFORE_BEGIN || where == adjacent::Where::AFTER_END))) {
+		adjacent::release(parent, reference);
+		if (kind == DUKKY_ADJACENT_HTML) {
+			return duk_error(ctx, DUK_ERR_ERROR,
+				"NoModificationAllowedError: there is no parent to insert into");
+		}
+		if (kind == DUKKY_ADJACENT_ELEMENT) {
+			duk_push_null(ctx);
+			return 1;
+		}
+		return 0;
+	}
+
+	dom_exception err = DOM_NO_ERR;
+	if (kind == DUKKY_ADJACENT_ELEMENT) {
+		err = adjacent::insert(parent, node, reference);
+	} else {
+		dom_document *document = nullptr;
+		if (dom_node_get_owner_document(element, &document) != DOM_NO_ERR || document == nullptr) {
+			adjacent::release(parent, reference);
+			return duk_error(ctx, DUK_ERR_ERROR, "the element has no document");
+		}
+		duk_size_t data_length = 0;
+		const char *data = duk_to_lstring(ctx, 1, &data_length);
+		dom_string *text = nullptr;
+		if (dom_string_create(reinterpret_cast<const uint8_t *>(data), data_length, &text) != DOM_NO_ERR) {
+			dom_node_unref(document);
+			adjacent::release(parent, reference);
+			return duk_error(ctx, DUK_ERR_RANGE_ERROR, "out of memory");
+		}
+		if (kind == DUKKY_ADJACENT_TEXT) {
+			dom_text *text_node = nullptr;
+			err = dom_document_create_text_node(document, text, &text_node);
+			if (err == DOM_NO_ERR && text_node != nullptr) {
+				err = adjacent::insert(parent, reinterpret_cast<dom_node *>(text_node), reference);
+				dom_node_unref(text_node);
+			}
+		} else {
+			/* parsed through a holder element's innerHTML */
+			dom_string *div = nullptr;
+			dom_element *holder = nullptr;
+			err = dom_string_create(reinterpret_cast<const uint8_t *>("div"), 3, &div);
+			if (err == DOM_NO_ERR) {
+				err = dom_document_create_element(document, div, &holder);
+				dom_string_unref(div);
+			}
+			if (err == DOM_NO_ERR && holder != nullptr) {
+				dukky_push_node(ctx, reinterpret_cast<dom_node *>(holder));
+				duk_dup(ctx, 1);
+				duk_put_prop_string(ctx, -2, "innerHTML");
+				duk_pop(ctx);
+				dom_node *child = nullptr;
+				while (err == DOM_NO_ERR && dom_node_get_first_child(holder, &child) == DOM_NO_ERR &&
+						child != nullptr) {
+					err = adjacent::insert(parent, child, reference);
+					dom_node_unref(child);
+					child = nullptr;
+				}
+				dom_node_unref(holder);
+			}
+		}
+		dom_string_unref(text);
+		dom_node_unref(document);
+	}
+	adjacent::release(parent, reference);
+	if (err == DOM_HIERARCHY_REQUEST_ERR) {
+		return duk_error(ctx, DUK_ERR_ERROR, "HierarchyRequestError: the node can't go there");
+	}
+	if (kind == DUKKY_ADJACENT_ELEMENT) {
+		duk_dup(ctx, 1);
+		return 1;
+	}
+	return 0;
 }

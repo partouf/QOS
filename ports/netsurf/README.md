@@ -132,6 +132,16 @@ directory `src/NAME` against `pristine/NAME`, unpacked from the tarball).
 - Events: every listener a target has (upstream kept one per type: its
   list was walked at the wrong stack slot), capture and bubbling listeners
   on the same node, an error in one reported without stopping the rest.
+- `HTMLTemplateElement` for `<template>` (it was an unknown element) with
+  `content`, a DocumentFragment (the same each time; NetSurf's parser puts
+  a template's contents in as children, they move into it when read);
+  `requestAnimationFrame` and `cancelAnimationFrame` (`dukky_globals.cpp`:
+  about 16 ms later through `setTimeout`, with `Date.now()`);
+  `tests/template_raf_test.html`.
+- `insertAdjacentElement`, `insertAdjacentText` (added to `WebIDL/dom.idl`)
+  and `insertAdjacentHTML` (`dukky_nodes.cpp`), as the DOM Standard and
+  DOM Parsing have them; `tests/insert_adjacent_test.html`.
+- The console shows an error with its stack, as browsers' do.
 - `document.createComment` (it was left off); a document's
   `ownerDocument` is null (it was undefined).
 - nsgenbind: arguments are converted as WebIDL says: an optional one

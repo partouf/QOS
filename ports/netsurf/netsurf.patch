@@ -1743,6 +1743,36 @@
 +	dom_string_unref(data);
 +	return 0;
 +%}
+--- a/content/handlers/javascript/duktape/Console.bnd
++++ b/content/handlers/javascript/duktape/Console.bnd
+@@ -21,6 +21,27 @@
+ write_log_entry(duk_context *ctx, unsigned int group, browser_window_console_flags flags)
+ {
+ 	/* objs... */
++	for (int i = 0; i < duk_get_top(ctx); ++i) {
++		/* QOS: an error with its stack, as browsers' consoles show it */
++		bool is_error = false;
++		if (duk_is_object(ctx, i)) {
++			duk_get_global_string(ctx, "Error");
++			is_error = duk_instanceof(ctx, i, -1);
++			duk_pop(ctx);
++		}
++		if (is_error) {
++			duk_get_prop_string(ctx, i, "stack");
++			if (duk_is_string(ctx, -1)) {
++				duk_dup(ctx, i);
++				(void)duk_safe_to_string(ctx, -1);
++				duk_push_string(ctx, "\n");
++				duk_dup(ctx, -3);
++				duk_concat(ctx, 3);
++				duk_replace(ctx, i);
++			}
++			duk_pop(ctx);
++		}
++	}
+ 	dukky_push_generics(ctx, "consoleFormatter");
+ 	duk_insert(ctx, 0);
+ 	if (dukky_pcall(ctx, duk_get_top(ctx) - 1, false)) {
 --- a/content/handlers/javascript/duktape/Document.bnd
 +++ b/content/handlers/javascript/duktape/Document.bnd
 @@ -90,6 +90,27 @@
@@ -2039,7 +2069,18 @@
 \ No newline at end of file
 --- a/content/handlers/javascript/duktape/dukky.c
 +++ b/content/handlers/javascript/duktape/dukky.c
-@@ -464,10 +464,20 @@
+@@ -383,6 +383,10 @@
+ 	case DOM_HTML_ELEMENT_TYPE_CANVAS:
+ 		SET_HTML_CLASS(CANVAS)
+ 		break;
++	case DOM_HTML_ELEMENT_TYPE_TEMPLATE:
++		/* QOS: (it was an HTMLUnknownElement) */
++		SET_HTML_CLASS(TEMPLATE)
++		break;
+ 	case DOM_HTML_ELEMENT_TYPE__COUNT:
+ 		assert(type != DOM_HTML_ELEMENT_TYPE__COUNT);
+ 		/* fallthrough */
+@@ -464,10 +468,20 @@
  	case DOM_DOCUMENT_NODE:
  		duk_push_string(ctx, PROTO_NAME(DOCUMENT));
  		break;
@@ -2061,7 +2102,7 @@
  	case DOM_NOTATION_NODE:
  	case DOM_ENTITY_REFERENCE_NODE:
  	case DOM_ENTITY_NODE:
-@@ -527,7 +537,16 @@
+@@ -527,7 +541,16 @@
  dukky_inject_not_ctr(duk_context *ctx, int idx, const char *name)
  {
  	/* ... p[idx] ... proto */
@@ -2079,7 +2120,7 @@
  	/* ... p[idx] ... proto cons */
  	duk_insert(ctx, -2);
  	/* ... p[idx] ... cons proto */
-@@ -695,6 +714,9 @@
+@@ -695,6 +718,9 @@
  	duk_push_object(CTX);
  	duk_put_global_string(CTX, EVENT_MAGIC);
  
@@ -2089,7 +2130,7 @@
  	/* Now load the polyfills */
  	/* ... */
  	duk_push_string(CTX, "polyfill.js");
-@@ -839,7 +861,9 @@
+@@ -839,7 +865,9 @@
  
  duk_bool_t dukky_check_timeout(void *udata)
  {
@@ -2100,7 +2141,7 @@
  	jsheap *heap = (jsheap *) udata;
  	uint64_t now;
  
-@@ -864,6 +888,12 @@
+@@ -864,6 +892,12 @@
  	/* ..., errobj */
  }
  
@@ -2113,7 +2154,7 @@
  static void dukky_reset_start_time(duk_context *ctx)
  {
  	duk_memory_functions funcs;
-@@ -1285,8 +1315,9 @@
+@@ -1285,8 +1319,9 @@
  		flags = (event_listener_flags)duk_get_int(ctx, -1);
  		duk_pop(ctx);
  		/* ... copy handler callback */
@@ -2124,7 +2165,7 @@
  			duk_pop_2(ctx);
  			/* ... copy */
  			continue;
-@@ -1298,31 +1329,11 @@
+@@ -1298,31 +1333,11 @@
  		/* ... copy handler callback node event */
  		dukky_reset_start_time(ctx);
  		if (duk_pcall_method(ctx, 1) != 0) {
@@ -2160,7 +2201,7 @@
  			/* ... copy */
  			continue;
  		}
-@@ -1341,6 +1352,17 @@
+@@ -1341,6 +1356,17 @@
  	dom_string_unref(name);
  }
  
@@ -2178,7 +2219,7 @@
  void dukky_register_event_listener_for(duk_context *ctx,
  				       struct dom_element *ele,
  				       dom_string *name,
-@@ -1385,12 +1407,21 @@
+@@ -1385,12 +1411,21 @@
  		return;
  	}
  
@@ -2202,7 +2243,7 @@
  	if (exc != DOM_NO_ERR) {
  		NSLOG(dukky, DEBUG,
  		      "Unable to register listener for %p.%*s", ele,
-@@ -1564,6 +1595,62 @@
+@@ -1564,6 +1599,62 @@
  	dukky_leave_thread(thread);
  }
  
@@ -2265,7 +2306,7 @@
  bool js_fire_event(jsthread *thread, const char *type, struct dom_document *doc, struct dom_node *target)
  {
  	dom_exception exc;
-@@ -1582,9 +1669,6 @@
+@@ -1582,9 +1673,6 @@
  		/* Swallow non-Window-targetted events quietly */
  		return true;
  
@@ -2275,7 +2316,7 @@
  
  	/* Okay, we're processing load, targetted at Window, do the single
  	 * thing which gets us there, which is to find the appropriate event
-@@ -1593,14 +1677,33 @@
+@@ -1593,14 +1681,33 @@
  	 * we swallow the event silently
  	 */
  
@@ -2322,7 +2363,7 @@
  duk_ret_t dukky_create_object(duk_context *ctx, const char *name, int args);
  duk_bool_t dukky_push_node_stacked(duk_context *ctx);
  duk_bool_t dukky_push_node(duk_context *ctx, struct dom_node *node);
-@@ -57,4 +59,85 @@
+@@ -57,4 +59,93 @@
  /* Log the current stack frame if possible */
  void dukky_log_stack_frame(duk_context *ctx, const char * reason);
  
@@ -2392,6 +2433,14 @@
 +
 +/* QOS: HTMLElement.dataset (dukky_dataset.cpp), this the element */
 +duk_ret_t dukky_dataset_push(duk_context *ctx, struct dom_node *element);
++/* QOS: insertAdjacentElement, insertAdjacentText, insertAdjacentHTML
++ * (dukky_nodes.cpp): where at 0, what at 1 */
++enum dukky_adjacent { DUKKY_ADJACENT_ELEMENT, DUKKY_ADJACENT_TEXT, DUKKY_ADJACENT_HTML };
++duk_ret_t dukky_insert_adjacent(duk_context *ctx, struct dom_node *element, enum dukky_adjacent kind);
++/* QOS: HTMLTemplateElement.content (dukky_nodes.cpp) */
++duk_ret_t dukky_template_content_push(duk_context *ctx, struct dom_node *element);
++/* QOS: requestAnimationFrame, cancelAnimationFrame (dukky_globals.cpp) */
++void dukky_animation_frames_install(duk_context *ctx);
 +/* QOS: HTMLElement.style (dukky_inline_style.cpp) */
 +duk_ret_t dukky_inline_style_push(duk_context *ctx, struct dom_node *element);
 +/* QOS: the HTML of the node's children, or of the node with them (outer) */
@@ -2515,7 +2564,7 @@
  %}
  
  setter Element::innerHTML()
-@@ -573,3 +660,61 @@
+@@ -573,3 +660,78 @@
  	}
  	return 1;
  %}
@@ -2576,6 +2625,23 @@
 +method Element::getElementsByClassName()
 +%{
 +	return dukky_selectors_by_class_name(ctx, ((node_private_t *)priv)->node);
++%}
++
++/* QOS: insertAdjacentElement, insertAdjacentText (DOM Standard) and
++ * insertAdjacentHTML (DOM Parsing) (dukky_nodes.cpp) */
++method Element::insertAdjacentElement()
++%{
++	return dukky_insert_adjacent(ctx, priv->parent.node, DUKKY_ADJACENT_ELEMENT);
++%}
++
++method Element::insertAdjacentText()
++%{
++	return dukky_insert_adjacent(ctx, priv->parent.node, DUKKY_ADJACENT_TEXT);
++%}
++
++method Element::insertAdjacentHTML()
++%{
++	return dukky_insert_adjacent(ctx, priv->parent.node, DUKKY_ADJACENT_HTML);
 +%}
 --- a/content/handlers/javascript/duktape/EventTarget.bnd
 +++ b/content/handlers/javascript/duktape/EventTarget.bnd
@@ -2802,6 +2868,16 @@
 +		(int32_t)duk_to_int(ctx, 0));
 +	return 0;
 +%}
+--- a/content/handlers/javascript/duktape/HTMLTemplateElement.bnd
++++ b/content/handlers/javascript/duktape/HTMLTemplateElement.bnd
+@@ -0,0 +1,7 @@
++/* HTMLTemplateElement binding: QOS: content, the template's contents as a
++ * DocumentFragment (dukky_nodes.cpp) */
++
++getter HTMLTemplateElement::content()
++%{
++	return dukky_template_content_push(ctx, ((node_private_t *)priv)->node);
++%}
 --- a/content/handlers/javascript/duktape/Makefile
 +++ b/content/handlers/javascript/duktape/Makefile
 @@ -55,6 +55,6 @@
@@ -2877,7 +2953,15 @@
  #include "HTMLCollection.bnd"
  #include "Location.bnd"
  #include "Navigator.bnd"
-@@ -193,6 +203,7 @@
+@@ -102,6 +112,7 @@
+ 
+ /* html elements */
+ #include "HTMLElement.bnd"
++#include "HTMLTemplateElement.bnd"
+ 
+ /* specialisations of html_element */
+ #include "HTMLAnchorElement.bnd"
+@@ -193,6 +204,7 @@
  init CharacterData(struct dom_node_character_data *character_data::node);
  init DocumentFragment(struct dom_document *document::node);
  init DocumentType(struct dom_document *document::node);
@@ -3109,7 +3193,17 @@
    boolean dispatchEvent(Event event);
  };
  
-@@ -325,7 +325,7 @@
+@@ -311,6 +311,9 @@
+   HTMLCollection getElementsByTagName(DOMString localName);
+   HTMLCollection getElementsByTagNameNS(DOMString? namespace, DOMString localName);
+   HTMLCollection getElementsByClassName(DOMString classNames);
++
++  Element? insertAdjacentElement(DOMString where, Element element); // legacy
++  void insertAdjacentText(DOMString where, DOMString data); // legacy
+ };
+ [Exposed=Window]
+ interface NamedNodeMap {
+@@ -325,7 +328,7 @@
  };
  
  [Exposed=Window]
