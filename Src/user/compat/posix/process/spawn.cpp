@@ -23,7 +23,7 @@
 #include "descriptors.h"
 #include "files/files.h"
 #include "files/paths.h"
-#include "files/pipes.h"
+#include "files/pipe_ends.h"
 #include "threads/waiting.h"
 
 #include "qos/modules/channels.h"
@@ -185,9 +185,7 @@ int spawn(pid_t *pid, const std::string_view path, const posix_spawn_file_action
 	if (error == 0) {
 		error = start(program, arguments, environment, table.directory, places, number);
 	}
-	for (const auto file : places.pipes) {
-		pipes::shared(file, error == 0);
-	}
+	pipe_ends::hand_back(places.pipes, error == 0);
 	if (error != 0) {
 		return error;
 	}

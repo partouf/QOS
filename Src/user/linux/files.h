@@ -5,6 +5,7 @@
 
 #include "framebuffer.h"
 #include "../compat/posix/descriptors.h"
+#include "../compat/posix/files/pipe_ends.h"
 
 #include <cstdint>
 #include <optional>
@@ -43,11 +44,10 @@ std::string path_behind(int descriptor);
 
 // What a QOS program started in this one's place (exec) gets as its standard
 // stream for descriptor (0 to 2): the path of the file it leads to, or the
-// stream a pipe's end goes through (fs::STREAMS; the end goes in handed, for
-// hand_back after the start); empty: this program's own stream
-std::string stream_for_program(int descriptor, std::vector<qos::posix::descriptors::OpenFile> &handed);
-// After that start: whether the program got the pipes' ends (started)
-void hand_back(const std::vector<qos::posix::descriptors::OpenFile> &handed, bool started);
+// stream a pipe's end or a named pipe goes through (pipe_ends.h: a pipe's
+// end goes into handed, for pipe_ends::hand_back after the start); an
+// empty path: this program's own stream
+qos::posix::pipe_ends::Placed stream_for_program(int descriptor, std::vector<qos::posix::descriptors::OpenFile> &handed);
 std::optional<framebuffer::Screen> framebuffer_of(int descriptor);	// /dev/fb0 or /dev/fb1
 bool is_memory(int descriptor);	// memfd_create's (libposix)
 

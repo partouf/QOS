@@ -6,7 +6,7 @@
 #include "descriptors.h"
 #include "files/files.h"
 #include "files/paths.h"
-#include "files/pipes.h"
+#include "files/pipe_ends.h"
 #include "threads/waiting.h"
 
 #include "qos/modules/channels.h"
@@ -164,17 +164,14 @@ int place_stream(const int fd, const OpenFile file, Places &places)
 	if (operations == &files::FILE_OPERATIONS) {
 		return place_file(fd, file, places);
 	}
-	const bool is_input = fd == STDIN_FILENO;
-	if (operations == (is_input ? &pipes::READ_END_OPERATIONS : &pipes::WRITE_END_OPERATIONS)) {
-		auto path = pipes::share(file);
-		if (path.empty()) {
-			return EAGAIN;
-		}
-		places.pipes.push_back(file);
-		places.paths[static_cast<std::size_t>(fd)] = std::move(path);
-		return 0;
+	auto placed = pipe_ends::place(fd, file, places.pipes);
+	if (!placed) {
+		return ENOTSUP;
 	}
-	return ENOTSUP;
+	if (placed->error == 0) {
+		places.paths[static_cast<std::size_t>(fd)] = std::move(placed->path);
+	}
+	return placed->error;
 }
 
 

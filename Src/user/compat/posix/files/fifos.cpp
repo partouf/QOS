@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -182,6 +183,13 @@ int open(const std::string_view path, const int access, const int flags)
 	detail::of(descriptors::open_file_of(fd)) = {path_copy, path.size(), holds_reader, holds_writer, nullptr, 0};
 	descriptors::set_nonblocking(descriptors::open_file_of(fd), (flags & O_NONBLOCK) != 0);
 	return fd;
+}
+
+std::optional<std::string_view> path_holding(const descriptors::OpenFile file, const fs::StreamEnd end)
+{
+	const auto &fifo = detail::of(file);
+	const bool holds = end == fs::StreamEnd::READER ? fifo.holds_reader : fifo.holds_writer;
+	return holds ? std::optional{detail::path_of(fifo)} : std::nullopt;
 }
 
 } // namespace qos::posix::fifos

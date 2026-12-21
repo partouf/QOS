@@ -130,8 +130,9 @@ the program gets the error:
   waited for, and its exit code passed on. It has another number, and gets the
   arguments, the working directory (QOS's shared one, set back afterwards) and
   the files that 0 to 2 lead to, by name, written at their ends, and the ends
-  of pipes they lead to (libposix's shared stream, as `posix_spawn` hands one
-  on); not the environment or other open files. A file in `/tmp` or `/dev`
+  of pipes and named pipes they lead to (the same as `posix_spawn`:
+  libposix's `files/pipe_ends.h`; a pipe's end of the wrong direction, or no
+  room in fs for another stream, fails the `exec`); not the environment or other open files. A file in `/tmp` or `/dev`
   can't be passed on: those are each program's own. GNU `tar -z` runs `gzip`
   that way (`/bin/sh -c gzip`, QOS's `sh`): until 2026-12-21 the pipe wasn't
   handed on, so `gzip` read the terminal and `tar` waited (with more than a

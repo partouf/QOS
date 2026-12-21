@@ -5,7 +5,7 @@
 #include "../compat/posix/descriptors.h"
 #include "../compat/posix/shared_memory.h"
 #include "files/directory_descriptors.h"
-#include "files/pipes.h"
+#include "files/pipe_ends.h"
 #include "process.h"
 #include "raw_keys.h"
 #include "virtual_consoles.h"
@@ -283,28 +283,11 @@ std::string path_behind(const int descriptor)
 	return found != detail::opened.end() ? found->path : std::string{};
 }
 
-std::string stream_for_program(const int descriptor, std::vector<qos::posix::descriptors::OpenFile> &handed)
+qos::posix::pipe_ends::Placed stream_for_program(const int descriptor, std::vector<qos::posix::descriptors::OpenFile> &handed)
 {
-	namespace descriptors = qos::posix::descriptors;
-	namespace pipes = qos::posix::pipes;
-	const auto file = descriptors::open_file_of(descriptor);
-	const auto *operations = descriptors::operations_of(file);
-	const auto *wanted = descriptor == STDIN_FILENO ? &pipes::READ_END_OPERATIONS : &pipes::WRITE_END_OPERATIONS;
-	if (operations != wanted) {
-		return path_behind(descriptor);
-	}
-	auto path = pipes::share(file);	// empty without room for a stream: the program's own then
-	if (!path.empty()) {
-		handed.push_back(file);
-	}
-	return path;
-}
-
-void hand_back(const std::vector<qos::posix::descriptors::OpenFile> &handed, const bool started)
-{
-	for (const auto file : handed) {
-		qos::posix::pipes::shared(file, started);
-	}
+	const auto file = qos::posix::descriptors::open_file_of(descriptor);
+	auto placed = qos::posix::pipe_ends::place(descriptor, file, handed);
+	return placed ? std::move(*placed) : qos::posix::pipe_ends::Placed{0, path_behind(descriptor)};
 }
 
 std::int32_t open_at(const std::uint32_t directory, const char *path, const std::uint32_t flags, const std::uint32_t mode)
