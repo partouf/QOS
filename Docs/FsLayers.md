@@ -206,6 +206,14 @@ bytes, offsets don't matter. `data/test/streamtest` tests it.
   end goes uncounted in between). A table of `fs::MOST_HOLDS` (64) places,
   a place for each program, stream and end, with a count.
 
+libposix opens a stream by its path as a Linux program opens a named pipe
+(`files/fifos.cpp`; mplayer's `-input file=`, `G19Daemon.md`): the ends it
+was opened for are held (`O_RDONLY` the reader, `O_WRONLY` the writer,
+`O_RDWR` both, as Linux has it) and given back when it is closed; reading
+and writing wait unless the descriptor is non-blocking, `poll` and
+`select` see it, `fstat` says `S_IFIFO`. Making one by path (`mkfifo`) is
+`fs::create`'s alone.
+
 libposix's `pipe` becomes one when an end goes to a program started with
 `posix_spawn`, or before a `fork` (then the ends are held, so both copies
 have them: `Docs/StartingPrograms.md`); `fs::status` gives how much is in

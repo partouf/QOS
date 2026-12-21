@@ -11,6 +11,7 @@
 // ("/etc/x" is "etc/x"), a relative path is taken from the working
 // directory.
 #include "files/directory_descriptors.h"
+#include "files/fifos.h"
 #include "files/files.h"
 #include "shared_memory.h"
 #include "files/paths.h"
@@ -126,8 +127,11 @@ int open(const char *path, const int flags, ...)
 	if ((flags & O_DIRECTORY) != 0) {
 		return descriptors::failed(entry ? ENOTDIR : ENOENT);
 	}
-	if ((entry && entry->type == fs::Type::STREAM) || qos::posix::paths::is_in_streams(name)) {
-		return descriptors::failed(ENXIO);	// only as a standard stream (channels::connect_file)
+	if (entry && entry->type == fs::Type::STREAM) {
+		return qos::posix::fifos::open(name, access, flags);	// as a named pipe
+	}
+	if (qos::posix::paths::is_in_streams(name)) {
+		return descriptors::failed(ENXIO);	// made by fs::create only (no mkfifo)
 	}
 	const bool is_device = entry && entry->type == fs::Type::DEVICE;	// /dev/null: never made, never truncated
 	const bool exists = is_device || (entry && entry->type == fs::Type::REGULAR);
