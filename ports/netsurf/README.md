@@ -157,6 +157,14 @@ directory `src/NAME` against `pristine/NAME`, unpacked from the tarball).
   without a box has 0 sizes and no rects; an inline has one rect over its
   lines. The framebuffer frontend's `get_scroll` counts a queued scroll
   (a script's `scrollTo` is seen at once); `tests/geometry_test.html`.
+- `FormData` (`dukky_form_data.cpp`: the entries on the object, string
+  values only, no Blob or File here; `new FormData(form)` isn't
+  supported) and `XMLHttpRequest.send` of one as `multipart/form-data`;
+  a `URLSearchParams` body is sent as `application/x-www-form-urlencoded`.
+  `AbortController` and `AbortSignal` (`dukky_abort.cpp`: a signal is
+  NetSurf's EventTarget, aborting fires `abort` once; `abort()`,
+  `timeout()`, `throwIfAborted`); `tests/form_abort_test.html` (served by
+  `tests/server.py`). The shim gets `duk_throw`.
 - The console shows an error with its stack, as browsers' do.
 - `document.createComment` (it was left off); a document's
   `ownerDocument` is null (it was undefined).

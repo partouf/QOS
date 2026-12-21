@@ -2424,7 +2424,7 @@
  duk_ret_t dukky_create_object(duk_context *ctx, const char *name, int args);
  duk_bool_t dukky_push_node_stacked(duk_context *ctx);
  duk_bool_t dukky_push_node(duk_context *ctx, struct dom_node *node);
-@@ -57,4 +59,112 @@
+@@ -57,4 +59,120 @@
  /* Log the current stack frame if possible */
  void dukky_log_stack_frame(duk_context *ctx, const char * reason);
  
@@ -2498,6 +2498,14 @@
 + * (dukky_nodes.cpp): where at 0, what at 1 */
 +enum dukky_adjacent { DUKKY_ADJACENT_ELEMENT, DUKKY_ADJACENT_TEXT, DUKKY_ADJACENT_HTML };
 +duk_ret_t dukky_insert_adjacent(duk_context *ctx, struct dom_node *element, enum dukky_adjacent kind);
++/* QOS: FormData (dukky_form_data.cpp) */
++bool dukky_is_form_data(duk_context *ctx, duk_idx_t idx);
++char *dukky_form_data_multipart(duk_context *ctx, duk_idx_t idx, const char *boundary, size_t *length);
++void dukky_form_data_install(duk_context *ctx);
++/* QOS: AbortController, AbortSignal (dukky_abort.cpp) */
++void dukky_abort_install(duk_context *ctx);
++/* QOS: an event at an object that isn't a node (dukky_xhr.cpp) */
++void dukky_fire_object_event(duk_context *ctx, duk_idx_t idx, const char *type);
 +/* QOS: geometry (CSSOM View, dukky_geometry.cpp) */
 +enum dukky_geometry {
 +	DUKKY_OFFSET_PARENT, DUKKY_OFFSET_TOP, DUKKY_OFFSET_LEFT, DUKKY_OFFSET_WIDTH,
@@ -3091,7 +3099,7 @@
  $(S_JAVASCRIPT_BINDING): $(BINDINGS)
  
 -S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.c
-+S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.cpp duktape/dukky_nodes.cpp duktape/dukky_selectors.cpp duktape/dukky_xhr.cpp duktape/dukky_encoding.cpp duktape/dukky_dataset.cpp duktape/dukky_globals.cpp duktape/dukky_computed_style.cpp duktape/dukky_serialize.cpp duktape/dukky_inline_style.cpp duktape/dukky_geometry.cpp duktape/dukky_css.cpp duktape/dukky_crypto.cpp duktape/dukky_custom_elements.cpp duktape/dukky_media.cpp duktape/dukky_url.cpp duktape/dukky_url_parser.cpp
++S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.cpp duktape/dukky_nodes.cpp duktape/dukky_selectors.cpp duktape/dukky_xhr.cpp duktape/dukky_encoding.cpp duktape/dukky_dataset.cpp duktape/dukky_globals.cpp duktape/dukky_computed_style.cpp duktape/dukky_serialize.cpp duktape/dukky_inline_style.cpp duktape/dukky_geometry.cpp duktape/dukky_form_data.cpp duktape/dukky_abort.cpp duktape/dukky_css.cpp duktape/dukky_crypto.cpp duktape/dukky_custom_elements.cpp duktape/dukky_media.cpp duktape/dukky_url.cpp duktape/dukky_url_parser.cpp
  
  CFLAGS += -DDUK_OPT_HAVE_CUSTOM_H
 --- a/content/handlers/javascript/duktape/Navigator.bnd

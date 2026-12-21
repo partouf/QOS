@@ -2212,6 +2212,15 @@ duk_ret_t duk_error(duk_context *ctx, duk_errcode_t err_code, const char *fmt, .
 	throw_pending(ctx);
 }
 
+/* Throws the value on top of the stack */
+duk_ret_t duk_throw(duk_context *ctx)
+{
+	duk_idx_t slot = require_slot(ctx, -1);
+	JS_Throw(ctx->js, JS_DupValue(ctx->js, ctx->values[slot]));
+	pop_to(ctx, slot);
+	throw_pending(ctx);
+}
+
 duk_ret_t duk_generic_error(duk_context *ctx, const char *fmt, ...)
 {
 	va_list args;

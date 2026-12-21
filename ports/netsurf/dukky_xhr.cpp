@@ -382,6 +382,13 @@ static void fire(duk_context *ctx, duk_idx_t idx, const char *type, bool is_prog
 	dom_event_unref(event);
 }
 
+/* An event named type at the object at idx that isn't a node (its on...
+ * handler, then its listeners): AbortSignal's abort (dukky_abort.cpp) */
+void dukky_fire_object_event(duk_context *ctx, duk_idx_t idx, const char *type)
+{
+	fire(ctx, idx, type, false, 0, 0);
+}
+
 /* -- The request's steps (asynchronous, from the fetcher) ----------------- */
 
 /* The context to call in, or NULL if the page is gone */
@@ -971,14 +978,42 @@ duk_ret_t dukky_xhr_set_with_credentials(duk_context *ctx, struct dukky_xhr *xhr
 	return 0;
 }
 
-/* The body of send(): a string, or the bytes of a buffer */
-static duk_ret_t take_body(duk_context *ctx, struct dukky_xhr *xhr, bool *is_text)
+/* The body of send(): a string, the bytes of a buffer, a FormData
+ * (multipart/form-data) or a URLSearchParams (form-urlencoded); its
+ * Content-Type, when the body gives one, into content_type */
+static duk_ret_t take_body(duk_context *ctx, struct dukky_xhr *xhr, bool *is_text, char *content_type,
+		size_t content_type_size)
 {
 	duk_size_t length = 0;
 	const char *bytes;
 	*is_text = false;
+	content_type[0] = '\0';
 	if (duk_get_top(ctx) < 1 || duk_is_undefined(ctx, 0) || duk_is_null(ctx, 0)) {
 		return 0;
+	}
+	if (dukky_is_form_data(ctx, 0)) {
+		/* a boundary the values are unlikely to hold */
+		char boundary[48];
+		snprintf(boundary, sizeof boundary, "----NetSurfFormBoundary%08x%08x",
+			(unsigned)rand(), (unsigned)rand());
+		size_t body_length = 0;
+		xhr->body = dukky_form_data_multipart(ctx, 0, boundary, &body_length);
+		if (xhr->body == NULL) {
+			return duk_error(ctx, DUK_ERR_RANGE_ERROR, "out of memory");
+		}
+		if (memchr(xhr->body, '\0', body_length) != NULL) {
+			free(xhr->body);
+			xhr->body = NULL;
+			return duk_error(ctx, DUK_ERR_ERROR, "NotSupportedError: a body can't hold a NUL byte here");
+		}
+		snprintf(content_type, content_type_size, "multipart/form-data; boundary=%s", boundary);
+		return 0;
+	}
+	duk_get_global_string(ctx, "URLSearchParams");
+	bool is_search_params = duk_is_object(ctx, 0) && duk_is_function(ctx, -1) && duk_instanceof(ctx, 0, -1);
+	duk_pop(ctx);
+	if (is_search_params) {
+		snprintf(content_type, content_type_size, "application/x-www-form-urlencoded;charset=UTF-8");
 	}
 	bytes = static_cast<const char *>(duk_get_buffer_data(ctx, 0, &length));
 	if (bytes == NULL) {
@@ -991,6 +1026,9 @@ static duk_ret_t take_body(duk_context *ctx, struct dukky_xhr *xhr, bool *is_tex
 	xhr->body = strndup(bytes, length);
 	if (xhr->body == NULL) {
 		return duk_error(ctx, DUK_ERR_RANGE_ERROR, "out of memory");
+	}
+	if (*is_text && content_type[0] == '\0') {
+		snprintf(content_type, content_type_size, "text/plain;charset=UTF-8");
 	}
 	return 0;
 }
@@ -1007,10 +1045,10 @@ duk_ret_t dukky_xhr_send(duk_context *ctx, struct dukky_xhr *xhr)
 	free(xhr->body);
 	xhr->body = NULL;
 	if (strcmp(xhr->method, "GET") != 0 && strcmp(xhr->method, "HEAD") != 0) {
-		take_body(ctx, xhr, &is_text);
-		if (is_text && headers_get(&xhr->request_headers, "Content-Type") == NULL) {
-			static const char content_type[] = "text/plain;charset=UTF-8";
-			headers_combine(&xhr->request_headers, "Content-Type", 12, content_type, sizeof content_type - 1);
+		char content_type[96];
+		take_body(ctx, xhr, &is_text, content_type, sizeof content_type);
+		if (content_type[0] != '\0' && headers_get(&xhr->request_headers, "Content-Type") == NULL) {
+			headers_combine(&xhr->request_headers, "Content-Type", 12, content_type, strlen(content_type));
 		}
 	}
 	xhr->ctx = ctx;

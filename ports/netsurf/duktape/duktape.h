@@ -238,6 +238,7 @@ __attribute__((noreturn, format(printf, 3, 4)))
 duk_ret_t duk_error(duk_context *ctx, duk_errcode_t err_code, const char *fmt, ...);
 __attribute__((noreturn, format(printf, 2, 3)))
 duk_ret_t duk_generic_error(duk_context *ctx, const char *fmt, ...);
+__attribute__((noreturn)) duk_ret_t duk_throw(duk_context *ctx);
 
 #ifdef __cplusplus
 }
