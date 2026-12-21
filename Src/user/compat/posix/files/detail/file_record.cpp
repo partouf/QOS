@@ -107,9 +107,24 @@ std::string fs_path(const char *path)
 	return qos::posix::paths::fs_path(path);
 }
 
+// QOS's files have no inode numbers, but programs tell files apart by them
+// (tar: is this the archive itself?). So one from the absolute path
+// (FNV-1a, never 0, below 2^31: the same as bin/linux's statx gives)
+ino_t inode_of(const std::string_view path)
+{
+	std::uint64_t hash = 0xCBF29CE484222325;
+	const auto mix = [&hash](const char c) { hash = (hash ^ static_cast<std::uint8_t>(c)) * 0x100000001B3; };
+	mix('/');
+	for (const char c : path) {
+		mix(c);
+	}
+	return static_cast<ino_t>((hash & 0x7FFFFFFF) + 1);
+}
+
 int fill_status(const fs::Entry &entry, const std::string_view path, struct stat *status)
 {
 	*status = {};
+	status->st_ino = inode_of(path);
 	const bool is_directory = entry.type == fs::Type::DIRECTORY;
 	const bool is_executable = is_directory || (entry.flags & fs::EXECUTABLE) != 0;
 	status->st_mode = (is_directory ? S_IFDIR : S_IFREG) | S_IRUSR | S_IRGRP | S_IROTH

@@ -1,8 +1,11 @@
 // Directories (<dirent.h>) on the module fs (fs::entry: entry 0, 1, ... of
 // a directory, by its path; "" is the root). picolibc defines DIR; here
 // its buf holds the directory's path (count bytes, as fs takes it: no
-// leading or trailing '/') and offset the next entry's index. A DIR is on
+// leading or trailing '/'), offset the next entry's index and fd a
+// directory descriptor (directory_descriptors.h) or -1. A DIR is on
 // the heap until closedir.
+#include "descriptors.h"
+#include "files/directory_descriptors.h"
 #include "files/paths.h"
 
 #include <dirent.h>
@@ -92,11 +95,44 @@ void rewinddir(DIR *directory)
 	}
 }
 
+// A DIR's fd: the directory descriptor it was made from (fdopendir), or
+// one made the first time dirfd asks; closedir closes it
+DIR *fdopendir(const int fd)
+{
+	namespace descriptors = qos::posix::descriptors;
+	const auto path = qos::posix::directory_descriptors::path_of(fd);
+	if (!path) {
+		errno = descriptors::operations_of(fd) == nullptr ? EBADF : ENOTDIR;
+		return nullptr;
+	}
+	DIR *directory = opendir(("/" + std::string{*path}).c_str());
+	if (directory != nullptr) {
+		directory->fd = fd;
+	}
+	return directory;
+}
+
+int dirfd(DIR *directory)
+{
+	namespace detail = qos::posix::directories::detail;
+	if (directory == nullptr) {
+		errno = EINVAL;
+		return -1;
+	}
+	if (directory->fd < 0) {
+		directory->fd = qos::posix::directory_descriptors::open(detail::path_of(*directory));
+	}
+	return directory->fd;
+}
+
 int closedir(DIR *directory)
 {
 	if (directory == nullptr) {
 		errno = EBADF;
 		return -1;
+	}
+	if (directory->fd >= 0) {
+		close(directory->fd);
 	}
 	free(directory);
 	return 0;

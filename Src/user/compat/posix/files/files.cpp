@@ -10,6 +10,7 @@
 // heap). Paths as fs takes them (paths.h): a leading '/' is dropped
 // ("/etc/x" is "etc/x"), a relative path is taken from the working
 // directory.
+#include "files/directory_descriptors.h"
 #include "files/files.h"
 #include "shared_memory.h"
 #include "files/paths.h"
@@ -35,6 +36,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -67,6 +69,11 @@ constinit const descriptors::Operations FILE_OPERATIONS{
 	.wait_on = nullptr,
 };
 
+bool is_root_owner(const uid_t user, const gid_t group)
+{
+	return (user == 0 || user == static_cast<uid_t>(-1)) && (group == 0 || group == static_cast<gid_t>(-1));
+}
+
 Place place_of(const descriptors::OpenFile number)
 {
 	const auto &file = detail::file_of(number);
@@ -74,6 +81,25 @@ Place place_of(const descriptors::OpenFile number)
 }
 
 } // namespace qos::posix::files
+
+namespace qos::posix::files::detail {
+
+// The path of an open file or directory, as POSIX calls take it (absolute);
+// nothing with errno for other kinds (EINVAL) and what isn't open (EBADF)
+std::optional<std::string> posix_path_of(const int fd)
+{
+	const auto *operations = descriptors::operations_of(fd);
+	if (operations == &FILE_OPERATIONS) {
+		return "/" + std::string{file_of(descriptors::open_file_of(fd)).path_view()};
+	}
+	if (const auto directory = directory_descriptors::path_of(fd)) {
+		return "/" + std::string{*directory};
+	}
+	errno = operations == nullptr ? EBADF : EINVAL;
+	return std::nullopt;
+}
+
+} // namespace qos::posix::files::detail
 
 int open(const char *path, const int flags, ...)
 {
@@ -88,13 +114,17 @@ int open(const char *path, const int flags, ...)
 	}
 	const std::string_view name = followed->path;
 	const auto &entry = followed->entry;	// nothing if there is no such file
+	const int access = flags & O_ACCMODE;
+	const bool can_write = access == O_WRONLY || access == O_RDWR;
+	const bool is_root = name.empty() && path[0] != '\0';	// "/" and the like: fs's ""
+	if (is_root || (entry && entry->type == fs::Type::DIRECTORY)) {	// a directory descriptor: read only
+		return can_write ? descriptors::failed(EISDIR) : qos::posix::directory_descriptors::open(name);
+	}
 	if (name.empty()) {
 		return descriptors::failed(ENOENT);
 	}
-	const int access = flags & O_ACCMODE;
-	const bool can_write = access == O_WRONLY || access == O_RDWR;
-	if (entry && entry->type == fs::Type::DIRECTORY) {
-		return descriptors::failed(EISDIR);
+	if ((flags & O_DIRECTORY) != 0) {
+		return descriptors::failed(entry ? ENOTDIR : ENOENT);
 	}
 	if ((entry && entry->type == fs::Type::STREAM) || qos::posix::paths::is_in_streams(name)) {
 		return descriptors::failed(ENXIO);	// only as a standard stream (channels::connect_file)
@@ -319,16 +349,11 @@ int statvfs(const char *__restrict path, struct statvfs *__restrict status)
 	return 0;
 }
 
-// statvfs of an open file's path (other kinds: EINVAL)
+// statvfs of an open file's or directory's path (other kinds: EINVAL)
 int fstatvfs(const int fd, struct statvfs *status)
 {
-	namespace descriptors = qos::posix::descriptors;
-	const auto *operations = descriptors::operations_of(fd);
-	if (operations != &qos::posix::files::FILE_OPERATIONS) {
-		return descriptors::failed(operations == nullptr ? EBADF : EINVAL);
-	}
-	const std::string path{qos::posix::files::detail::file_of(descriptors::open_file_of(fd)).path_view()};
-	return statvfs(path.c_str(), status);
+	const auto path = qos::posix::files::detail::posix_path_of(fd);
+	return path ? statvfs(path->c_str(), status) : -1;
 }
 
 // On fs::rename: the entry moves, the data stays. Not for directories.
@@ -390,13 +415,19 @@ mode_t umask(const mode_t mask)
 
 // Files have an owning group that follows the program that made them, no
 // owner to give away: EPERM
-int chown(const char *path, uid_t, gid_t)
+// Every file is root's (stat's st_uid and st_gid 0, as getuid): to root,
+// or -1 (unchanged), there is nothing to do; any other owner EPERM
+int chown(const char *path, const uid_t user, const gid_t group)
 {
 	namespace descriptors = qos::posix::descriptors;
 	if (path == nullptr) {
 		return descriptors::failed(EFAULT);
 	}
-	return descriptors::failed(fs::exists(qos::posix::files::detail::fs_path(path)) ? EPERM : ENOENT);
+	const auto name = qos::posix::files::detail::fs_path(path);
+	if (!name.empty() && !fs::exists(name)) {	// "": the root
+		return descriptors::failed(ENOENT);
+	}
+	return qos::posix::files::is_root_owner(user, group) ? 0 : descriptors::failed(EPERM);
 }
 
 int lchown(const char *path, const uid_t user, const gid_t group)
@@ -437,4 +468,12 @@ long pathconf(const char *path, const int name)
 	default:
 		return descriptors::failed(EINVAL);
 	}
+}
+
+// pathconf of an open file's or directory's path (other kinds: EINVAL), for the port
+// libarchive (tar asks for transfer sizes and holes: EINVAL, it does without)
+long fpathconf(const int fd, const int name)
+{
+	const auto path = qos::posix::files::detail::posix_path_of(fd);
+	return path ? pathconf(path->c_str(), name) : -1;
 }

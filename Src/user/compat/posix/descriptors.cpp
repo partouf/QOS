@@ -55,14 +55,24 @@ public:
 	Lock &operator=(const Lock &) = delete;
 };
 
-// Whether fd may lead somewhere: its table entry was ever made (one that
-// wasn't leads nowhere, without asking for the limit on every call)
+// Whether fd may lead somewhere: a standard one, or its table entry was
+// ever made (one that wasn't leads nowhere, without asking for the limit on
+// every call). The standard ones lead to their streams from the start, also
+// before anything made their block (fstat(1) as a program's first call).
 bool is_valid(const int fd)
 {
-	return fd >= 0 && leads_to.has(static_cast<std::size_t>(fd));
+	return fd >= 0 && (fd < STANDARD_COUNT || leads_to.has(static_cast<std::size_t>(fd)));
 }
 
 OpenFile &slot_of(const int fd) { return leads_to[static_cast<std::size_t>(fd)]; }
+
+// Where a valid fd leads; NONE if it isn't valid, or its block (a standard
+// one's, made here the first time) can't be made
+OpenFile lead_of(const int fd)
+{
+	const auto *slot = is_valid(fd) ? leads_to.at(static_cast<std::size_t>(fd)) : nullptr;
+	return slot != nullptr ? *slot : OpenFile::NONE;
+}
 
 // The lowest free descriptor from first on below the limit, -1 if none,
 // -2 without memory for the table (Lock held)
@@ -97,7 +107,7 @@ int end(const OpenFile file)
 int duplicate(const int fd, const int first)
 {
 	const Lock lock;
-	if (!is_valid(fd) || slot_of(fd) == OpenFile::NONE) {
+	if (lead_of(fd) == OpenFile::NONE) {
 		return failed(EBADF);
 	}
 	if (first < 0 || first >= limit()) {
@@ -163,7 +173,7 @@ void release(const int fd)
 
 OpenFile open_file_of(const int fd)
 {
-	return detail::is_valid(fd) ? detail::slot_of(fd) : OpenFile::NONE;
+	return detail::lead_of(fd);
 }
 
 const Operations *operations_of(const OpenFile file)
@@ -360,10 +370,14 @@ int flock(int, int)
 
 // QOS's files have an owning group, but no owner to change (fs::Entry::group
 // follows the program that made the file)
-int fchown(const int fd, uid_t, gid_t)
+// As chown (files.cpp): to root there is nothing to do
+int fchown(const int fd, const uid_t user, const gid_t group)
 {
 	namespace descriptors = qos::posix::descriptors;
-	return descriptors::failed(descriptors::operations_of(fd) == nullptr ? EBADF : EPERM);
+	if (descriptors::operations_of(fd) == nullptr) {
+		return descriptors::failed(EBADF);
+	}
+	return qos::posix::files::is_root_owner(user, group) ? 0 : descriptors::failed(EPERM);
 }
 
 int dup(const int fd)

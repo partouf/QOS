@@ -5,6 +5,7 @@
 // makes a path absolute and plain ("." and ".." worked out, no "//"),
 // checking that it exists.
 #include "descriptors.h"
+#include "files/directory_descriptors.h"
 #include "files/paths.h"
 
 #include <errno.h>
@@ -62,10 +63,16 @@ int chdir(const char *path)
 	return qos::posix::descriptors::failed(ENOTSUP);
 }
 
-// No directory descriptors: any open descriptor is ENOTDIR
+// chdir to a directory descriptor's directory (directory_descriptors.h);
+// any other open descriptor is ENOTDIR
 int fchdir(const int fd)
 {
-	return qos::posix::descriptors::failed(qos::posix::descriptors::operations_of(fd) == nullptr ? EBADF : ENOTDIR);
+	namespace descriptors = qos::posix::descriptors;
+	const auto path = qos::posix::directory_descriptors::path_of(fd);
+	if (!path) {
+		return descriptors::failed(descriptors::operations_of(fd) == nullptr ? EBADF : ENOTDIR);
+	}
+	return chdir(("/" + std::string{*path}).c_str());
 }
 
 char *realpath(const char *__restrict path, char *__restrict resolved)

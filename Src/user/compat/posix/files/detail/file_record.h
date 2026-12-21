@@ -53,7 +53,8 @@ std::string fs_path(const char *path);
 // whether one was open (else unlink removes it)
 bool move_open_away(std::string_view name);
 // stat's fields for the entry at path (as fs takes it): its times from
-// fs::modified, the same for st_mtime, st_atime and st_ctime (fs keeps one)
+// fs::modified, the same for st_mtime, st_atime and st_ctime (fs keeps one);
+// st_ino from the path (file_record.cpp, inode_of)
 int fill_status(const fs::Entry &entry, std::string_view path, struct stat *status);
 
 } // namespace qos::posix::files::detail
