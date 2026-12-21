@@ -23,6 +23,10 @@
       The boot code in sector 0 must already be the disk's. Needs a QOS with
       probe::disk_write_boot running.
 
+  tools/probe.py HOST[:PORT] --pull IMAGE --disk N --model TEXT --sectors N
+      the first N sectors of disk N (QOS's part, sector 0 on) into the file
+      IMAGE, after a flush: the machine's QOS as it is now, the files put
+      there since its last flash included (tools/flash_parts.sh)
   tools/probe.py HOST[:PORT] --put FILE PATH
       FILE to the file PATH on the machine (data/film.avi), in pieces, so
       of any size; read back and compared. --executable: a program
@@ -41,11 +45,8 @@ import sys
 DEFAULT_PORT = 7070
 CHUNK_SECTORS = 64	# 32KB per disk_write
 
-FLASH = r"""
-local disk, expected_model = %d, %s
-local image = qos.data
-assert(image and #image %% 512 == 0, "qos.data isn't whole sectors")
--- ata::model by its prefix: its parameters' types (so its mangled name) differ between builds
+# Lua: disk and expected_model set before it; model gets the disk's
+MODEL_CHECK = r"""-- ata::model by its prefix: its parameters' types (so its mangled name) differ between builds
 local function export_named(prefix)
 	for index, _ in ipairs(qos.modules()) do
 		for _, export in ipairs(qos.exports(index - 1)) do
@@ -59,7 +60,13 @@ end
 local _, model = qos.call(export_named("_ZN3ata5model"), disk, qos.out(64))
 model = model:gsub("%%z.*", "")
 assert(model:find(expected_model, 1, true), "disk " .. disk .. " is '" .. model .. "', not " .. expected_model)
--- ata never writes sector 0: its boot code (bytes 0-439) and 55 AA must be
+"""
+
+FLASH = r"""
+local disk, expected_model = %d, %s
+local image = qos.data
+assert(image and #image %% 512 == 0, "qos.data isn't whole sectors")
+""" + MODEL_CHECK + r"""-- ata never writes sector 0: its boot code (bytes 0-439) and 55 AA must be
 -- the same already; the disk signature and the partition table (440-509)
 -- are the disk's and stay
 local sector_0 = qos.disk_read(disk, 0, 1)
@@ -92,20 +99,7 @@ local disk, expected_model, last = %d, %s, %d
 local sector_0 = qos.data
 assert(sector_0 and #sector_0 == 512, "qos.data isn't sector 0")
 assert(qos.disk_write_boot, "this QOS can't write sector 0: --flash a newer one first")
-local function export_named(prefix)
-	for index, _ in ipairs(qos.modules()) do
-		for _, export in ipairs(qos.exports(index - 1)) do
-			if export.name:sub(1, #prefix) == prefix then
-				return export.name
-			end
-		end
-	end
-	error("no export " .. prefix .. "...")
-end
-local _, model = qos.call(export_named("_ZN3ata5model"), disk, qos.out(64))
-model = model:gsub("%%z.*", "")
-assert(model:find(expected_model, 1, true), "disk " .. disk .. " is '" .. model .. "', not " .. expected_model)
-assert(qos.disk_read(disk, last, 1), "the partition's last sector, " .. last .. ", can't be read: past the disk's end?")
+""" + MODEL_CHECK + r"""assert(qos.disk_read(disk, last, 1), "the partition's last sector, " .. last .. ", can't be read: past the disk's end?")
 local old = qos.disk_read(disk, 0, 1)
 assert(old:sub(1, 440) == sector_0:sub(1, 440) and old:sub(511, 512) == sector_0:sub(511, 512),
 	"the boot code differs from the disk's: --flash QOS first; nothing written")
@@ -201,6 +195,40 @@ def write_data_partition(connection, disk_image, disk, model):
 		return ok, answer
 	return ok, (f"{used} sectors of the data partition ({count} sectors from {start}) and sector 0 written to disk "
 		f"{disk}, read back ({sent} sent, the others zeros); restarting\n").encode()
+
+
+# QOS's part of the disk as it is now, after a flush: a request a piece
+PULL_CHECK = r"""
+local disk, expected_model = %d, %s
+""" + MODEL_CHECK + r"""
+assert(qos.disk_flush(disk), "flush failed")
+return model
+"""
+PULL_PIECE = r"""
+local bytes = qos.disk_read(%d, %d, %d)
+assert(bytes, "sectors can't be read")
+return bytes
+"""
+PULL_SECTORS = 512	# 256KB a request
+
+
+def pull_image(connection, path, disk, model, sectors):
+	"""sectors 0 to sectors - 1 of the disk into the file path (an image as
+	--flash takes it); (whether it worked, the answer)"""
+	ok, answer = request(connection, "LUA", (PULL_CHECK % (disk, lua_string(model))).encode())
+	if not ok:
+		return ok, answer
+	found = answer.decode(errors="replace").strip()
+	with open(path, "wb") as file:
+		for first in range(0, sectors, PULL_SECTORS):
+			count = min(PULL_SECTORS, sectors - first)
+			ok, answer = request(connection, "LUA", (PULL_PIECE % (disk, first, count)).encode())
+			if not ok:
+				return ok, answer
+			if len(answer) != count * 512 + 1:	# an answer's result ends its line
+				return False, f"sectors {first} to {first + count - 1}: {len(answer) - 1} bytes came\n".encode()
+			file.write(answer[:-1])
+	return True, f"{sectors} sectors of disk {disk} ({found}) in {path}\n".encode()
 
 
 PUT_PIECE = r"""
@@ -331,6 +359,8 @@ def main():
 	parser.add_argument("--model", help="text the disk's model must contain")
 	parser.add_argument("--data-partition", metavar="DISK_IMAGE",
 		help="write DISK_IMAGE's data partition and then its sector 0 onto --disk, and restart")
+	parser.add_argument("--pull", metavar="IMAGE", help="read --sectors of --disk into IMAGE")
+	parser.add_argument("--sectors", type=int, help="with --pull: how many, from sector 0")
 	parser.add_argument("--put", nargs=2, metavar=("FILE", "PATH"), help="copy FILE to PATH on the machine")
 	parser.add_argument("--executable", action="store_true", help="with --put: PATH is a program")
 	parser.add_argument("--end", type=int, metavar="NUMBER",
@@ -355,6 +385,10 @@ def main():
 				if arguments.disk is None or not arguments.model:
 					parser.error("--data-partition needs --disk and --model")
 				ok, answer = write_data_partition(connection, arguments.data_partition, arguments.disk, arguments.model)
+			elif arguments.pull:
+				if arguments.disk is None or not arguments.model or not arguments.sectors:
+					parser.error("--pull needs --disk, --model and --sectors")
+				ok, answer = pull_image(connection, arguments.pull, arguments.disk, arguments.model, arguments.sectors)
 			elif arguments.put:
 				ok, answer = put_file(connection, *arguments.put)
 				if ok and arguments.executable:

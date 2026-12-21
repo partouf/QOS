@@ -95,6 +95,10 @@ table has two entries:
 - **Updating QOS:** only partition 1 is written: `tools/probe.py --flash`
   writes the volume through `ata::write_partition` instead of from the
   disk's sector 1, so the FAT32 data stays.
+  To change some parts of a machine without losing the files put there
+  since its last flash, `tools/flash_parts.sh PART...` reads QOS's part
+  back from it first (`probe.py --pull`), puts the built parts into that
+  copy and flashes it (the E-350 by default).
 
 ## Getting the E-350 there
 
