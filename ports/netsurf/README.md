@@ -21,6 +21,9 @@ Duktape. Not yet a `ports.sh` recipe: built by hand in
 - `dukky_nodes.cpp`, `dukky_selectors.cpp`: DOM operations and selectors
   (copied to the same directory; `netsurf.patch` adds them to its
   Makefile).
+- `dukky_encoding.cpp`: TextDecoder and TextEncoder (Encoding Standard,
+  UTF-8; `WebIDL/encoding.idl` and their `.bnd` files come with
+  `netsurf.patch`).
 - `dukky_xhr.cpp`: XMLHttpRequest (https://xhr.spec.whatwg.org/) on
   NetSurf's fetchers, without CORS (copied there too; `XMLHttpRequest.bnd`
   and `WebIDL/xhr.idl` come with `netsurf.patch`).
@@ -32,8 +35,8 @@ Duktape. Not yet a `ports.sh` recipe: built by hand in
   UTF-8: without Blob it reads bodies as ArrayBuffers).
 - `tests/`: selectors (`make_test.py`, `check.js`), XMLHttpRequest and
   fetch (`server.py PORT` serves `xhr_test.html` and `fetch_test.html`;
-  in QEMU the page is `http://10.0.2.2:PORT/...`), TextDecoder against
-  Node's (`node textcodec_test.js polyfill-qos.js`).
+  in QEMU the page is `http://10.0.2.2:PORT/...`), TextDecoder and
+  TextEncoder against Node's (`node codec_test.js > codec_test.html`).
 
 ## Steps
 
@@ -80,7 +83,8 @@ the link is without LTO.
   on the same node, an error in one reported without stopping the rest.
 - nsgenbind: what NetSurf doesn't implement is left off, members and
   whole interfaces, so pages' feature tests see it is missing; methods are
-  writable and configurable and attributes configurable, as WebIDL says
+  writable and configurable and attributes configurable, as WebIDL says;
+  interface objects carry their constants and inherit from their parents'
   (pages wrap them: Sentry wraps XMLHttpRequest's open and send).
 - XMLHttpRequest: the interface (WebIDL/xhr.idl), its binding, a real
   constructor; curl's fetcher takes another method than GET or POST as

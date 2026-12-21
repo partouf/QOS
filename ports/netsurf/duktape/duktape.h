@@ -88,6 +88,7 @@ typedef struct duk_memory_functions {
 
 #define DUK_GC_COMPACT (1U << 0)
 
+#define DUK_BUFOBJ_UINT8ARRAY 3
 #define DUK_BUFOBJ_UINT8CLAMPEDARRAY 4
 
 #define DUK_DEFPROP_WRITABLE (1U << 0)

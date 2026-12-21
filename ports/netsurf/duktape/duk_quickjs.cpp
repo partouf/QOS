@@ -1167,11 +1167,11 @@ void duk_push_buffer_object(duk_context *ctx, duk_idx_t idx_buffer, duk_size_t b
 	duk_size_t byte_length, duk_uint_t flags)
 {
 	JSValue arguments[3];
-	(void)flags;	/* NetSurf asks for a Uint8ClampedArray only */
+	JSTypedArrayEnum type = flags == DUK_BUFOBJ_UINT8ARRAY ? JS_TYPED_ARRAY_UINT8 : JS_TYPED_ARRAY_UINT8C;
 	arguments[0] = value_at(ctx, idx_buffer);
 	arguments[1] = JS_NewInt64(ctx->js, (int64_t)byte_offset);
 	arguments[2] = JS_NewInt64(ctx->js, (int64_t)byte_length);
-	push(ctx, checked(ctx, JS_NewTypedArray(ctx->js, 3, arguments, JS_TYPED_ARRAY_UINT8C)));
+	push(ctx, checked(ctx, JS_NewTypedArray(ctx->js, 3, arguments, type)));
 }
 
 static JSValue new_error(duk_context *ctx, duk_errcode_t code, const char *message)
@@ -1265,7 +1265,41 @@ duk_bool_t duk_is_function(duk_context *ctx, duk_idx_t idx)
 	return JS_IsFunction(ctx->js, value_at(ctx, idx));
 }
 
-/* The bytes of an ArrayBuffer or a typed array, NULL for anything else */
+/* A DataView's bytes, from its buffer, byteOffset and byteLength */
+static void *data_view_bytes(duk_context *ctx, JSValueConst view, duk_size_t *out_size)
+{
+	static uint8_t empty[1];
+	JSValue buffer = JS_GetPropertyStr(ctx->js, view, "buffer");
+	JSValue offset_value = JS_GetPropertyStr(ctx->js, view, "byteOffset");
+	JSValue length_value = JS_GetPropertyStr(ctx->js, view, "byteLength");
+	int64_t offset = 0;
+	int64_t length = 0;
+	size_t size = 0;
+	uint8_t *data = NULL;
+	if (JS_ToInt64(ctx->js, &offset, offset_value) == 0 && JS_ToInt64(ctx->js, &length, length_value) == 0) {
+		data = JS_GetArrayBuffer(ctx->js, &size, buffer);
+	}
+	if (JS_HasException(ctx->js)) {
+		JS_FreeValue(ctx->js, JS_GetException(ctx->js));
+		data = NULL;
+	} else if (data == NULL) {
+		data = empty;
+	} else if (offset >= 0 && length >= 0 && (size_t)(offset + length) <= size) {
+		data += offset;
+		if (out_size != NULL) {
+			*out_size = (duk_size_t)length;
+		}
+	} else {
+		data = NULL;
+	}
+	JS_FreeValue(ctx->js, buffer);
+	JS_FreeValue(ctx->js, offset_value);
+	JS_FreeValue(ctx->js, length_value);
+	return data;
+}
+
+/* The bytes of an ArrayBuffer, a typed array or a DataView, NULL for
+ * anything else */
 void *duk_get_buffer_data(duk_context *ctx, duk_idx_t idx, duk_size_t *out_size)
 {
 	static uint8_t empty[1];
@@ -1285,6 +1319,10 @@ void *duk_get_buffer_data(duk_context *ctx, duk_idx_t idx, duk_size_t *out_size)
 	data = JS_GetArrayBuffer(ctx->js, &size, value);
 	if (data == NULL && !JS_HasException(ctx->js)) {
 		return empty;	/* an ArrayBuffer of no bytes */
+	}
+	if (data == NULL && JS_IsDataView(value)) {
+		JS_FreeValue(ctx->js, JS_GetException(ctx->js));
+		return data_view_bytes(ctx, value, out_size);
 	}
 	if (data == NULL) {
 		JS_FreeValue(ctx->js, JS_GetException(ctx->js));

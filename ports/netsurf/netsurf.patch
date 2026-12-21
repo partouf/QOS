@@ -626,7 +626,7 @@
  	case DOM_NOTATION_NODE:
  	case DOM_ENTITY_REFERENCE_NODE:
  	case DOM_ENTITY_NODE:
-@@ -527,7 +537,12 @@
+@@ -527,7 +537,16 @@
  dukky_inject_not_ctr(duk_context *ctx, int idx, const char *name)
  {
  	/* ... p[idx] ... proto */
@@ -634,13 +634,17 @@
 +	/* QOS: the interfaces that can be constructed */
 +	if (strcmp(name, "XMLHttpRequest") == 0) {
 +		duk_push_c_function(ctx, dukky_xhr_constructor, 0);
++	} else if (strcmp(name, "TextDecoder") == 0) {
++		duk_push_c_function(ctx, dukky_encoding_decoder_constructor, DUK_VARARGS);
++	} else if (strcmp(name, "TextEncoder") == 0) {
++		duk_push_c_function(ctx, dukky_encoding_encoder_constructor, 0);
 +	} else {
 +		duk_push_c_function(ctx, dukky_bad_constructor, 0);
 +	}
  	/* ... p[idx] ... proto cons */
  	duk_insert(ctx, -2);
  	/* ... p[idx] ... cons proto */
-@@ -864,6 +879,12 @@
+@@ -864,6 +883,12 @@
  	/* ..., errobj */
  }
  
@@ -653,7 +657,7 @@
  static void dukky_reset_start_time(duk_context *ctx)
  {
  	duk_memory_functions funcs;
-@@ -1285,8 +1306,9 @@
+@@ -1285,8 +1310,9 @@
  		flags = (event_listener_flags)duk_get_int(ctx, -1);
  		duk_pop(ctx);
  		/* ... copy handler callback */
@@ -664,7 +668,7 @@
  			duk_pop_2(ctx);
  			/* ... copy */
  			continue;
-@@ -1298,31 +1320,11 @@
+@@ -1298,31 +1324,11 @@
  		/* ... copy handler callback node event */
  		dukky_reset_start_time(ctx);
  		if (duk_pcall_method(ctx, 1) != 0) {
@@ -700,7 +704,7 @@
  			/* ... copy */
  			continue;
  		}
-@@ -1341,6 +1343,17 @@
+@@ -1341,6 +1347,17 @@
  	dom_string_unref(name);
  }
  
@@ -718,7 +722,7 @@
  void dukky_register_event_listener_for(duk_context *ctx,
  				       struct dom_element *ele,
  				       dom_string *name,
-@@ -1385,12 +1398,21 @@
+@@ -1385,12 +1402,21 @@
  		return;
  	}
  
@@ -742,7 +746,7 @@
  	if (exc != DOM_NO_ERR) {
  		NSLOG(dukky, DEBUG,
  		      "Unable to register listener for %p.%*s", ele,
-@@ -1564,6 +1586,62 @@
+@@ -1564,6 +1590,62 @@
  	dukky_leave_thread(thread);
  }
  
@@ -805,7 +809,7 @@
  bool js_fire_event(jsthread *thread, const char *type, struct dom_document *doc, struct dom_node *target)
  {
  	dom_exception exc;
-@@ -1582,9 +1660,6 @@
+@@ -1582,9 +1664,6 @@
  		/* Swallow non-Window-targetted events quietly */
  		return true;
  
@@ -815,7 +819,7 @@
  
  	/* Okay, we're processing load, targetted at Window, do the single
  	 * thing which gets us there, which is to find the appropriate event
-@@ -1593,14 +1668,33 @@
+@@ -1593,14 +1672,33 @@
  	 * we swallow the event silently
  	 */
  
@@ -862,7 +866,7 @@
  duk_ret_t dukky_create_object(duk_context *ctx, const char *name, int args);
  duk_bool_t dukky_push_node_stacked(duk_context *ctx);
  duk_bool_t dukky_push_node(duk_context *ctx, struct dom_node *node);
-@@ -57,4 +59,56 @@
+@@ -57,4 +59,68 @@
  /* Log the current stack frame if possible */
  void dukky_log_stack_frame(duk_context *ctx, const char * reason);
  
@@ -917,6 +921,18 @@
 +duk_ret_t dukky_xhr_set_response_type(duk_context *ctx, struct dukky_xhr *xhr);
 +duk_ret_t dukky_xhr_response(duk_context *ctx, struct dukky_xhr *xhr);
 +duk_ret_t dukky_xhr_response_text(duk_context *ctx, struct dukky_xhr *xhr);
++
++/* QOS: TextDecoder and TextEncoder (dukky_encoding.cpp) */
++void *dukky_encoding_decoder_create(void);
++void dukky_encoding_decoder_destroy(void *decoder);
++duk_ret_t dukky_encoding_decoder_constructor(duk_context *ctx);
++duk_ret_t dukky_encoding_decoder_fatal(duk_context *ctx, void *decoder);
++duk_ret_t dukky_encoding_decoder_ignore_bom(duk_context *ctx, void *decoder);
++duk_ret_t dukky_encoding_decoder_decode(duk_context *ctx, void *decoder);
++duk_ret_t dukky_encoding_name(duk_context *ctx);
++duk_ret_t dukky_encoding_encoder_constructor(duk_context *ctx);
++duk_ret_t dukky_encoding_encoder_encode(duk_context *ctx);
++duk_ret_t dukky_encoding_encoder_encode_into(duk_context *ctx);
 +
  #endif
 --- a/content/handlers/javascript/duktape/Element.bnd
@@ -1183,7 +1199,7 @@
  $(S_JAVASCRIPT_BINDING): $(BINDINGS)
  
 -S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.c
-+S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.cpp duktape/dukky_nodes.cpp duktape/dukky_selectors.cpp duktape/dukky_xhr.cpp
++S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.cpp duktape/dukky_nodes.cpp duktape/dukky_selectors.cpp duktape/dukky_xhr.cpp duktape/dukky_encoding.cpp
  
  CFLAGS += -DDUK_OPT_HAVE_CUSTOM_H
 --- a/content/handlers/javascript/duktape/Navigator.bnd
@@ -1227,15 +1243,16 @@
  method Navigator::taintEnabled()
 --- a/content/handlers/javascript/duktape/netsurf.bnd
 +++ b/content/handlers/javascript/duktape/netsurf.bnd
-@@ -16,6 +16,7 @@
+@@ -16,6 +16,8 @@
  	webidl "uievents.idl";
  	webidl "urlutils.idl";
  	webidl "console.idl";
 +	webidl "xhr.idl";
++	webidl "encoding.idl";
  
  	preface	%{
  /* DukTape JavaScript bindings for NetSurf browser
-@@ -64,6 +65,11 @@
+@@ -64,6 +66,13 @@
  #include "DOMSettableTokenList.bnd"
  #include "NamedNodeMap.bnd"
  #include "Element.bnd"
@@ -1244,10 +1261,12 @@
 +#include "DocumentType.bnd"
 +#include "Attr.bnd"
 +#include "XMLHttpRequest.bnd"
++#include "TextDecoder.bnd"
++#include "TextEncoder.bnd"
  #include "HTMLCollection.bnd"
  #include "Location.bnd"
  #include "Navigator.bnd"
-@@ -193,6 +199,7 @@
+@@ -193,6 +202,7 @@
  init CharacterData(struct dom_node_character_data *character_data::node);
  init DocumentFragment(struct dom_document *document::node);
  init DocumentType(struct dom_document *document::node);
@@ -1255,6 +1274,72 @@
  
  init PropertyNodeList(struct dom_nodelist *nodes);
  init RadioNodeList(struct dom_nodelist *nodes);
+--- a/content/handlers/javascript/duktape/TextDecoder.bnd
++++ b/content/handlers/javascript/duktape/TextDecoder.bnd
+@@ -0,0 +1,35 @@
++/* TextDecoder binding: QOS: the Encoding Standard's, UTF-8 (dukky_encoding.cpp) */
++
++class TextDecoder {
++	private void *decoder;
++};
++
++init TextDecoder()
++%{
++	priv->decoder = dukky_encoding_decoder_create();
++%}
++
++fini TextDecoder()
++%{
++	dukky_encoding_decoder_destroy(priv->decoder);
++%}
++
++getter TextDecoder::encoding()
++%{
++	return dukky_encoding_name(ctx);
++%}
++
++getter TextDecoder::fatal()
++%{
++	return dukky_encoding_decoder_fatal(ctx, priv->decoder);
++%}
++
++getter TextDecoder::ignoreBOM()
++%{
++	return dukky_encoding_decoder_ignore_bom(ctx, priv->decoder);
++%}
++
++method TextDecoder::decode()
++%{
++	return dukky_encoding_decoder_decode(ctx, priv->decoder);
++%}
+--- a/content/handlers/javascript/duktape/TextEncoder.bnd
++++ b/content/handlers/javascript/duktape/TextEncoder.bnd
+@@ -0,0 +1,25 @@
++/* TextEncoder binding: QOS: the Encoding Standard's, UTF-8 (dukky_encoding.cpp) */
++
++class TextEncoder {
++	private int unused;
++};
++
++init TextEncoder()
++%{
++	priv->unused = 0;
++%}
++
++getter TextEncoder::encoding()
++%{
++	return dukky_encoding_name(ctx);
++%}
++
++method TextEncoder::encode()
++%{
++	return dukky_encoding_encoder_encode(ctx);
++%}
++
++method TextEncoder::encodeInto()
++%{
++	return dukky_encoding_encoder_encode_into(ctx);
++%}
 --- a/content/handlers/javascript/duktape/Window.bnd
 +++ b/content/handlers/javascript/duktape/Window.bnd
 @@ -424,6 +424,12 @@
@@ -1407,6 +1492,42 @@
    readonly attribute DOMString? namespaceURI;
    readonly attribute DOMString? prefix;
    readonly attribute DOMString localName;
+--- a/content/handlers/javascript/WebIDL/encoding.idl
++++ b/content/handlers/javascript/WebIDL/encoding.idl
+@@ -0,0 +1,33 @@
++// QOS: the Encoding Standard's TextDecoder and TextEncoder
++// (https://encoding.spec.whatwg.org/), in the WebIDL dialect nsgenbind reads
++
++dictionary TextDecoderOptions {
++  boolean fatal = false;
++  boolean ignoreBOM = false;
++};
++
++dictionary TextDecodeOptions {
++  boolean stream = false;
++};
++
++[Constructor(optional DOMString label = "utf-8", optional TextDecoderOptions options),
++ Exposed=(Window,Worker)]
++interface TextDecoder {
++  readonly attribute DOMString encoding;
++  readonly attribute boolean fatal;
++  readonly attribute boolean ignoreBOM;
++  USVString decode(optional BufferSource input, optional TextDecodeOptions options);
++};
++
++dictionary TextEncoderEncodeIntoResult {
++  unsigned long long read;
++  unsigned long long written;
++};
++
++[Constructor,
++ Exposed=(Window,Worker)]
++interface TextEncoder {
++  readonly attribute DOMString encoding;
++  [NewObject] Uint8Array encode(optional USVString input = "");
++  TextEncoderEncodeIntoResult encodeInto(USVString source, Uint8Array destination);
++};
 --- a/content/handlers/javascript/WebIDL/xhr.idl
 +++ b/content/handlers/javascript/WebIDL/xhr.idl
 @@ -0,0 +1,64 @@
