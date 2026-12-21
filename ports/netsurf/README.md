@@ -145,3 +145,32 @@ directory `src/NAME` against `pristine/NAME`, unpacked from the tarball).
 - libdom: setting an existing `class` attribute changes the element's
   classes (they were parsed only when the attribute was made, so
   `className = ...` didn't restyle).
+- Acid2 renders as its reference (http://acid2.acidtests.org/#top; the
+  only differences are 16 pixels of the eyes' anti-aliasing, off by one).
+  What it took:
+  - A CSS pixel is a pixel of the screen: the framebuffer frontend never
+    set the dpi, so NetSurf's 90 made every length 6% short.
+  - `<object>` falls back to its contents when its resource can't be
+    shown: a failed fetch, a type NetSurf can't handle, an HTTP error
+    status (the page remembers the element and its box tree is rebuilt;
+    llcache now keeps the response's status, `content_get_http_code`).
+  - Objects that come in after the page was laid out (after a rebuild)
+    get the page laid out and drawn again.
+  - `position: fixed`: the viewport is the containing block, and drawing
+    moves the box by the scroll position (its ancestors are never skipped
+    as out of view, `HAS_FIXED`). `background-attachment: fixed`: the
+    viewport is the background's origin and area. Not yet: mouse clicks
+    on a fixed box of a scrolled page, and redrawing it when scrolling
+    copies pixels.
+  - Painting order (CSS 2.1 Appendix E): the backgrounds and borders of
+    in-flow blocks, then floats, then inline content, then positioned
+    boxes, each float and positioned box painted whole (NetSurf painted
+    in tree order; it has no `z-index`, so positioned boxes stay in tree
+    order). Printing keeps the old single pass.
+  - Line boxes: the strut (CSS 2.1 10.8) and a baseline: a line with an
+    image or an inline-block on it has the block's line height around the
+    baseline, and the image's bottom sits on it (NetSurf put images at
+    the top of the line and gave image-only lines no line height).
+  - libcss: a relatively positioned box with only `bottom` (or `right`)
+    took the other side's unit as px (`bottom: -1em` moved it 1px): the
+    `_bits` getter gives the type only.

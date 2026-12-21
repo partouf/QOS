@@ -108,6 +108,76 @@
  		if (token->type != CSS_TOKEN_IDENT ||
  				lwc_string_caseless_isequal(token->idata,
  					strings[AND], &match) != lwc_error_ok ||
+--- a/src/select/computed.c
++++ b/src/select/computed.c
+@@ -472,8 +472,14 @@
+ 			*unit = CSS_UNIT_PX;
+ 		} else if (top == CSS_TOP_AUTO) {
+ 			/* Top is auto => -bottom */
+-			*length = -style->i.bottom;
+-			*unit = (css_unit) (bottom >> 2);
++			/* QOS: the unit from the full value: the _bits
++			 * getter gives the type only (it was px, so
++			 * "bottom: -1em" moved the box 1px) */
++			css_fixed other_length = 0;
++			css_unit other_unit = CSS_UNIT_PX;
++			get_bottom(style, &other_length, &other_unit);
++			*length = -other_length;
++			*unit = other_unit;
+ 		}
+ 
+ 		top = CSS_TOP_SET;
+@@ -502,8 +508,14 @@
+ 			*unit = CSS_UNIT_PX;
+ 		} else if (right == CSS_RIGHT_AUTO) {
+ 			/* Right is auto => -left */
+-			*length = -style->i.left;
+-			*unit = (css_unit) (left >> 2);
++			/* QOS: the unit from the full value: the _bits
++			 * getter gives the type only (it was px, so
++			 * "left: -1em" moved the box 1px) */
++			css_fixed other_length = 0;
++			css_unit other_unit = CSS_UNIT_PX;
++			get_left(style, &other_length, &other_unit);
++			*length = -other_length;
++			*unit = other_unit;
+ 		} else {
+ 			/** \todo Consider containing block's direction
+ 			 * if overconstrained */
+@@ -536,8 +548,14 @@
+ 		} else if (bottom == CSS_BOTTOM_AUTO ||
+ 				(top & 0x3) != CSS_TOP_AUTO) {
+ 			/* Bottom is auto or top is not auto => -top */
+-			*length = -style->i.top;
+-			*unit = (css_unit) (top >> 2);
++			/* QOS: the unit from the full value: the _bits
++			 * getter gives the type only (it was px, so
++			 * "top: -1em" moved the box 1px) */
++			css_fixed other_length = 0;
++			css_unit other_unit = CSS_UNIT_PX;
++			get_top(style, &other_length, &other_unit);
++			*length = -other_length;
++			*unit = other_unit;
+ 		}
+ 
+ 		bottom = CSS_BOTTOM_SET;
+@@ -566,8 +584,14 @@
+ 			*unit = CSS_UNIT_PX;
+ 		} else if (left == CSS_LEFT_AUTO) {
+ 			/* Left is auto => -right */
+-			*length = -style->i.right;
+-			*unit = (css_unit) (right >> 2);
++			/* QOS: the unit from the full value: the _bits
++			 * getter gives the type only (it was px, so
++			 * "right: -1em" moved the box 1px) */
++			css_fixed other_length = 0;
++			css_unit other_unit = CSS_UNIT_PX;
++			get_right(style, &other_length, &other_unit);
++			*length = -other_length;
++			*unit = other_unit;
+ 		} else {
+ 			/** \todo Consider containing block's direction
+ 			 * if overconstrained */
 --- a/src/select/mq.h
 +++ b/src/select/mq.h
 @@ -13,6 +13,8 @@

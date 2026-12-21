@@ -1,3 +1,20 @@
+--- a/content/content.c
++++ b/content/content.c
+@@ -1205,6 +1205,14 @@
+ }
+ 
+ 
++/* QOS: exported interface documented in netsurf/content.h */
++long content_get_http_code(hlcache_handle *h)
++{
++	struct content *c = hlcache_handle_get_content(h);
++	return c != NULL ? llcache_handle_get_http_code(c->llcache) : 0;
++}
++
++
+ /* exported interface documented in content/content.h */
+ const uint8_t *content_get_source_data(hlcache_handle *h, size_t *size)
+ {
 --- a/content/fetchers/curl.c
 +++ b/content/fetchers/curl.c
 @@ -255,6 +255,7 @@
@@ -191,6 +208,31 @@
 +		box_construct_complete_cb cb);
 +
  #endif
+--- a/content/handlers/html/box.h
++++ b/content/handlers/html/box.h
+@@ -88,7 +88,8 @@
+ 	REPLACE_DIM = 1 << 9,	/* replaced element has given dimensions */
+ 	IFRAME      = 1 << 10,	/* box contains an iframe */
+ 	CONVERT_CHILDREN = 1 << 11,  /* wanted children converting */
+-	IS_REPLACED = 1 << 12	/* box is a replaced element */
++	IS_REPLACED = 1 << 12,	/* box is a replaced element */
++	HAS_FIXED   = 1 << 13	/* QOS: box or a descendant is position: fixed */
+ } box_flags;
+ 
+ 
+--- a/content/handlers/html/box_special.c
++++ b/content/handlers/html/box_special.c
+@@ -1418,6 +1418,10 @@
+ 			box_is_root(n)) == CSS_DISPLAY_NONE)
+ 		return true;
+ 
++	/* QOS: its resource couldn't be shown: its contents instead */
++	if (html_object_is_fallback(content, n))
++		return true;
++
+ 	if (box_get_attribute(n, "usemap", content->bctx, &box->usemap) ==
+ 			false)
+ 		return false;
 --- a/content/handlers/html/box_textarea.c
 +++ b/content/handlers/html/box_textarea.c
 @@ -279,6 +279,12 @@
@@ -255,7 +297,7 @@
  static bool fire_dom_event(dom_event *event, dom_node *target)
  {
  	dom_exception exc;
-@@ -213,6 +230,264 @@
+@@ -213,6 +230,287 @@
   * \param c        HTML content to complete conversion of
   * \param success  Whether box tree construction was successful
   */
@@ -497,6 +539,29 @@
 +	}
 +}
 +
++static void html_relayout(void *p)
++{
++	html_content *htmlc = p;
++
++	htmlc->relayout_scheduled = false;
++	if (htmlc->layout == NULL || htmlc->base.locked || htmlc->reflowing ||
++	    (htmlc->base.status != CONTENT_STATUS_READY &&
++	     htmlc->base.status != CONTENT_STATUS_DONE)) {
++		return;
++	}
++	content__reformat(&htmlc->base, false, htmlc->base.available_width,
++			htmlc->base.available_height);
++}
++
++/* exported in private.h */
++void html_schedule_relayout(html_content *htmlc)
++{
++	if (!htmlc->relayout_scheduled) {
++		htmlc->relayout_scheduled = true;
++		guit->misc->schedule(REBOX_DELAY_MS, html_relayout, htmlc);
++	}
++}
++
 +/* exported in private.h */
 +void html_schedule_rebox(html_content *htmlc)
 +{
@@ -520,7 +585,7 @@
  static void html_box_convert_done(html_content *c, bool success)
  {
  	nserror err;
-@@ -278,6 +553,12 @@
+@@ -278,6 +576,12 @@
  	html_proceed_to_done(c);
  
  	dom_node_unref(html);
@@ -533,7 +598,7 @@
  }
  
  /* Documented in html_internal.h */
-@@ -303,7 +584,8 @@
+@@ -303,7 +607,8 @@
  }
  
  
@@ -543,7 +608,7 @@
  {
  	css_fixed device_dpi = nscss_screen_dpi;
  	unsigned f_size;
-@@ -381,6 +663,7 @@
+@@ -381,6 +686,7 @@
  	 * object, but with its target set to the Document object (and
  	 * the currentTarget set to the Window object)
  	 */
@@ -551,7 +616,7 @@
  	if (htmlc->jsthread != NULL) {
  		js_fire_event(htmlc->jsthread, "load", htmlc->document, NULL);
  	}
-@@ -897,6 +1180,17 @@
+@@ -897,6 +1203,17 @@
  	/* fire a simple event that bubbles named DOMContentLoaded at
  	 * the Document.
  	 */
@@ -569,7 +634,7 @@
  
  	/* get encoding */
  	if (htmlc->encoding == NULL) {
-@@ -1206,6 +1500,12 @@
+@@ -1206,6 +1523,17 @@
  
  	NSLOG(netsurf, INFO, "content %p", c);
  
@@ -577,6 +642,11 @@
 +	if (html->rebox_scheduled) {
 +		guit->misc->schedule(-1, html_rebox, html);
 +		html->rebox_scheduled = false;
++	}
++	html_object_free_fallbacks(html);
++	if (html->relayout_scheduled) {
++		guit->misc->schedule(-1, html_relayout, html);
++		html->relayout_scheduled = false;
 +	}
 +
  	/* If we're still converting a layout, cancel it */
@@ -592,9 +662,218 @@
  	bool already_started;
  	bool parser_inserted;
  	bool force_async;
+--- a/content/handlers/html/layout.c
++++ b/content/handlers/html/layout.c
+@@ -2710,6 +2710,18 @@
+ }
+ 
+ 
++/* QOS: whether an inline box is aligned on the baseline (vertical-align
++ * baseline, the initial value) */
++static bool layout_is_baseline_aligned(struct box *box)
++{
++	css_fixed value = 0;
++	css_unit unit = CSS_UNIT_PX;
++	return box->style == NULL ||
++			css_computed_vertical_align(box->style, &value, &unit) ==
++					CSS_VERTICAL_ALIGN_BASELINE;
++}
++
++
+ /**
+  * Position a line of boxes in inline formatting context.
+  *
+@@ -3361,6 +3373,13 @@
+ 		break;
+ 	}
+ 
++	/* QOS: the line's baseline (CSS 2.1 10.8): the largest ascent of what
++	 * is on it, text and the strut 0.75 of their line height (as NetSurf
++	 * places text), a replaced inline or inline-block aligned on the
++	 * baseline its margin box (its bottom on the baseline) */
++	int ascent = 0, descent = 0;
++	bool has_content = false;
++
+ 	for (d = first; d != b; d = d->next) {
+ 		d->flags &= ~NEW_LINE;
+ 
+@@ -3388,6 +3407,14 @@
+ 				/* text */
+ 				used_height = d->height;
+ 			}
++			if (d->type == BOX_TEXT) {
++				int text_ascent = d->height * 3 / 4;
++				has_content = true;
++				if (ascent < text_ascent)
++					ascent = text_ascent;
++				if (descent < d->height - text_ascent)
++					descent = d->height - text_ascent;
++			}
+ 		} else if ((d->type == BOX_INLINE) ||
+ 				d->type == BOX_INLINE_BLOCK) {
+ 			/* replaced inlines and inline-blocks */
+@@ -3400,9 +3427,25 @@
+ 					d->margin[BOTTOM];
+ 			if (used_height < h)
+ 				used_height = h;
++			has_content = true;
++			if (layout_is_baseline_aligned(d) && ascent < h)
++				ascent = h;
+ 		}
+ 	}
+ 
++	/* QOS: the strut, on lines with something on them: the block's
++	 * line height about the baseline */
++	if (has_content) {
++		int strut = line_height(&content->unit_len_ctx,
++				first->parent->parent->style);
++		if (ascent < strut * 3 / 4)
++			ascent = strut * 3 / 4;
++		if (descent < strut - strut * 3 / 4)
++			descent = strut - strut * 3 / 4;
++		if (used_height < ascent + descent)
++			used_height = ascent + descent;
++	}
++
+ 	first->flags |= NEW_LINE;
+ 
+ 	assert(b != first || (move_y && 0 < used_height && (left || right)));
+@@ -3430,9 +3473,27 @@
+ 				break;
+ 			default:
+ 			case CSS_VERTICAL_ALIGN_BASELINE:
+-				d->y += 0.75 * (used_height - d->height);
++				/* QOS: on the line's baseline */
++				if (has_content)
++					d->y += ascent - d->height * 3 / 4;
++				else
++					d->y += 0.75 * (used_height - d->height);
+ 				break;
+ 			}
++		} else if (has_content && layout_is_baseline_aligned(d) &&
++				((d->type == BOX_INLINE && lh__box_is_replace(d)) ||
++				 (d->type == BOX_INLINE_BLOCK &&
++				  css_computed_position(d->style) !=
++						CSS_POSITION_ABSOLUTE &&
++				  css_computed_position(d->style) !=
++						CSS_POSITION_FIXED))) {
++			/* QOS: a replaced inline or inline-block: its margin
++			 * box's bottom on the baseline */
++			d->y += ascent - (d->margin[TOP] + d->border[TOP].width +
++					d->padding[TOP] + d->height +
++					d->padding[BOTTOM] +
++					d->border[BOTTOM].width +
++					d->margin[BOTTOM]);
+ 		}
+ 	}
+ 
+@@ -4976,6 +5037,29 @@
+ 				c->type == BOX_INLINE_BLOCK ||
+ 				c->type == BOX_FLEX ||
+ 				c->type == BOX_INLINE_FLEX) &&
++				css_computed_position(c->style) ==
++						CSS_POSITION_FIXED) {
++			/* QOS: the containing block of a fixed box is the
++			 * viewport (CSS 2.1 10.1), laid out here as at the
++			 * document's origin; drawing moves it by the scroll
++			 * position (redraw.c), so it stays in view */
++			struct box viewport = {
++				.type = BOX_BLOCK,
++				.width = content->base.available_width,
++				.height = content->base.available_height,
++			};
++			int px, py;
++			box_coords(box, &px, &py);
++			if (!layout_absolute(c, &viewport, px, py, content))
++				return false;
++			for (struct box *a = c; a != NULL; a = a->parent)
++				a->flags |= HAS_FIXED;
++			if (!layout_position_absolute(c, c, 0, 0, content))
++				return false;
++		} else if ((c->type == BOX_BLOCK || c->type == BOX_TABLE ||
++				c->type == BOX_INLINE_BLOCK ||
++				c->type == BOX_FLEX ||
++				c->type == BOX_INLINE_FLEX) &&
+ 				(css_computed_position(c->style) ==
+ 						CSS_POSITION_ABSOLUTE ||
+ 				 css_computed_position(c->style) ==
 --- a/content/handlers/html/object.c
 +++ b/content/handlers/html/object.c
-@@ -684,6 +684,22 @@
+@@ -80,8 +80,46 @@
+ static void
+ html_object_failed(struct box *box, html_content *content, bool background)
+ {
+-	/* Nothing to do */
+-	return;
++	/* QOS: an <object> shows its contents instead (HTML: "fallback
++	 * content"), after the box tree is rebuilt */
++	struct dom_node **grown;
++
++	if (background || box == NULL || box->node == NULL ||
++			box->object_params == NULL ||
++			html_object_is_fallback(content, box->node)) {
++		return;
++	}
++	grown = realloc(content->object_fallbacks,
++			(content->object_fallback_count + 1) * sizeof(*grown));
++	if (grown == NULL) {
++		return;
++	}
++	content->object_fallbacks = grown;
++	content->object_fallbacks[content->object_fallback_count++] =
++			dom_node_ref(box->node);
++	html_schedule_rebox(content);
++}
++
++/* QOS: exported interface documented in html/object.h */
++bool html_object_is_fallback(html_content *htmlc, struct dom_node *node)
++{
++	for (unsigned int i = 0; i < htmlc->object_fallback_count; i++) {
++		if (htmlc->object_fallbacks[i] == node) {
++			return true;
++		}
++	}
++	return false;
++}
++
++/* QOS: exported interface documented in html/object.h */
++void html_object_free_fallbacks(html_content *htmlc)
++{
++	for (unsigned int i = 0; i < htmlc->object_fallback_count; i++) {
++		dom_node_unref(htmlc->object_fallbacks[i]);
++	}
++	free(htmlc->object_fallbacks);
++	htmlc->object_fallbacks = NULL;
++	htmlc->object_fallback_count = 0;
+ }
+ 
+ /**
+@@ -197,8 +235,24 @@
+ 		c->base.active--;
+ 		NSLOG(netsurf, INFO, "%d fetches active", c->base.active);
+ 
++		/* QOS: an HTTP error's page isn't the object (HTML: an
++		 * <object> falls back on a 4xx or 5xx status) */
++		if (!o->background && box->object_params != NULL &&
++				content_get_http_code(object) >= 400) {
++			html_object_failed(box, c, o->background);
++			break;
++		}
++
+ 		html_object_done(box, object, o->background);
+ 
++		/* QOS: what came in after the page was laid out (after a
++		 * rebuild of its box tree) is laid out and drawn too */
++		if (c->base.status != CONTENT_STATUS_LOADING &&
++				(o->background || !(box->flags & REPLACE_DIM))) {
++			html_schedule_relayout(c);
++			break;
++		}
++
+ 		if (c->base.status != CONTENT_STATUS_LOADING &&
+ 				box->flags & REPLACE_DIM) {
+ 			union content_msg_data data;
+@@ -684,6 +738,22 @@
  
  
  /* exported interface documented in html/object.h */
@@ -619,7 +898,7 @@
  	while (html->object_list != NULL) {
 --- a/content/handlers/html/object.h
 +++ b/content/handlers/html/object.h
-@@ -83,4 +83,10 @@
+@@ -83,4 +83,22 @@
   */
  nserror html_object_abort_objects(struct html_content *html);
  
@@ -628,6 +907,18 @@
 + * tree that was replaced
 + */
 +void html_object_free_list(struct content_html_object *list);
++
++/**
++ * QOS: whether an <object> element shows its contents instead of its
++ * resource (which couldn't be shown: a failed fetch, a type NetSurf can't
++ * handle, an HTTP error)
++ */
++bool html_object_is_fallback(struct html_content *htmlc, struct dom_node *node);
++
++/**
++ * QOS: the references html_object_failed kept go (the page is destroyed)
++ */
++void html_object_free_fallbacks(struct html_content *htmlc);
 +
  #endif
 --- a/content/handlers/html/private.h
@@ -642,7 +933,7 @@
  	bool conversion_begun; /**< Whether or not the conversion has begun */
  
  	/** Document tree */
-@@ -136,6 +139,12 @@
+@@ -136,6 +139,18 @@
  	 * is in progress.
  	 */
  	void *box_conversion_context;
@@ -652,10 +943,16 @@
 +	bool rebox_wanted;
 +	/** QOS: the box tree is being rebuilt (that changes nothing) */
 +	bool reboxing;
++	/** QOS: a layout of the page is scheduled (an object came in) */
++	bool relayout_scheduled;
++	/** QOS: <object> elements whose resource can't be shown, which show
++	 * their contents instead (references held) */
++	struct dom_node **object_fallbacks;
++	unsigned int object_fallback_count;
  	/** Box tree, or NULL. */
  	struct box *layout;
  	/** Document background colour. */
-@@ -281,6 +290,24 @@
+@@ -281,6 +296,28 @@
   */
  nserror html_script_free(html_content *htmlc);
  
@@ -677,9 +974,409 @@
 + * (changes until then go with it) */
 +void html_schedule_rebox(html_content *htmlc);
 +
++/* QOS: an object came in after the page was laid out (after a rebuild of
++ * its box tree): the page is laid out and drawn again soon */
++void html_schedule_relayout(html_content *htmlc);
++
  
  /**
   * Check if any of the scripts loaded were insecure
+--- a/content/handlers/html/redraw.c
++++ b/content/handlers/html/redraw.c
+@@ -44,6 +44,7 @@
+ #include "netsurf/content.h"
+ #include "netsurf/browser_window.h"
+ #include "netsurf/plotters.h"
++#include "netsurf/window.h"
+ #include "netsurf/bitmap.h"
+ #include "netsurf/layout.h"
+ #include "content/content.h"
+@@ -56,6 +57,7 @@
+ #include "desktop/textarea.h"
+ #include "desktop/gui_internal.h"
+ 
++#include "desktop/browser_private.h"
+ #include "html/box.h"
+ #include "html/box_inspect.h"
+ #include "html/box_manipulate.h"
+@@ -573,6 +575,48 @@
+ }
+ 
+ 
++/* QOS: the viewport of the page being drawn, in plot coordinates (where
++ * fixed boxes and fixed backgrounds go), and how far it is scrolled (set by
++ * html_redraw, put back after an iframe's) */
++static struct {
++	int x, y;		/* its top left */
++	int width, height;	/* its size, unscaled */
++	int scroll_x, scroll_y;	/* the scroll position, scaled */
++} html_redraw_viewport;
++
++/* QOS: the scroll position of the window showing the page */
++static void html_redraw_scroll(const html_content *html, int *sx, int *sy)
++{
++	struct browser_window *bw = html->bw;
++	*sx = *sy = 0;
++	if (bw == NULL) {
++		return;
++	}
++	if (bw->window != NULL) {
++		guit->window->get_scroll(bw->window, sx, sy);
++	} else {
++		*sx = scrollbar_get_offset(bw->scroll_x);
++		*sy = scrollbar_get_offset(bw->scroll_y);
++	}
++}
++
++/* QOS: a background's origin and positioning area for
++ * background-attachment: fixed (the viewport's); false if it scrolls */
++static bool html_redraw_fixed_background(const struct box *background,
++		int *x, int *y, int *width, int *height)
++{
++	if (css_computed_background_attachment(background->style) !=
++			CSS_BACKGROUND_ATTACHMENT_FIXED) {
++		return false;
++	}
++	*x = html_redraw_viewport.x;
++	*y = html_redraw_viewport.y;
++	*width = html_redraw_viewport.width;
++	*height = html_redraw_viewport.height;
++	return true;
++}
++
++
+ /**
+  * Plot background images.
+  *
+@@ -623,7 +667,11 @@
+ 	plot_content = (background->background != NULL);
+ 
+ 	if (plot_content) {
+-		if (!box->parent) {
++		if (html_redraw_fixed_background(background, &x, &y, &width,
++				&height)) {
++			/* QOS: background-attachment: fixed: the viewport's
++			 * origin and area (the box only clips it) */
++		} else if (!box->parent) {
+ 			/* Root element, special case:
+ 			 * background origin calc. is based on margin box */
+ 			x -= box->margin[LEFT] * scale;
+@@ -872,6 +920,17 @@
+ 			break;
+ 		}
+ 
++		/* QOS: background-attachment: fixed: the viewport's origin
++		 * and area (the box only clips it) */
++		int fixed_width, fixed_height;
++		if (html_redraw_fixed_background(box, &x, &y, &fixed_width,
++				&fixed_height)) {
++			b.x0 = x;
++			b.y0 = y;
++			b.x1 = x + fixed_width * scale;
++			b.y1 = y + fixed_height * scale;
++		}
++
+ 		/* handle background-position */
+ 		css_computed_background_position(box->style,
+ 				&hpos, &hunit, &vpos, &vunit);
+@@ -1165,6 +1224,87 @@
+ 		colour current_background_color,
+ 		const struct redraw_context *ctx);
+ 
++/* QOS: painting order (CSS 2.1 Appendix E). A stacking context (the root,
++ * and here each positioned box and float, painted whole) is painted in
++ * phases: the backgrounds and borders of its in-flow blocks, then its
++ * floats, then its inline content (text, replaced content, inline-blocks),
++ * then its positioned boxes, in tree order (NetSurf has no z-index). Each
++ * phase walks the tree again; a box painted whole is left out of the
++ * phases of the context it is in. Printing keeps the single pass (it marks
++ * what it printed). */
++enum html_redraw_phase {
++	PAINT_WHOLE,		/* the box is a context: all phases, in order */
++	PAINT_EVERYTHING,	/* one pass in tree order (printing) */
++	PAINT_BLOCKS,
++	PAINT_FLOATS,
++	PAINT_INLINES,
++	PAINT_POSITIONED,
++};
++static enum html_redraw_phase html_redraw_phase = PAINT_WHOLE;
++static struct box *html_redraw_context_root;
++
++/* QOS: the phase in which a box is painted whole, or PAINT_WHOLE if it is
++ * painted piece by piece in the phases of its context */
++static enum html_redraw_phase html_redraw_whole_in(const struct box *box)
++{
++	const struct box *styled = box;
++	if ((box->type == BOX_FLOAT_LEFT || box->type == BOX_FLOAT_RIGHT) &&
++			box->children != NULL) {
++		styled = box->children;
++	}
++	/* a non-replaced inline's contents are its siblings: not whole */
++	if (styled->style != NULL &&
++			css_computed_position(styled->style) != CSS_POSITION_STATIC &&
++			(box->type != BOX_INLINE || box->object != NULL) &&
++			box->type != BOX_TEXT && box->type != BOX_INLINE_END &&
++			box->type != BOX_BR) {
++		return PAINT_POSITIONED;
++	}
++	if (box->type == BOX_FLOAT_LEFT || box->type == BOX_FLOAT_RIGHT) {
++		return PAINT_FLOATS;
++	}
++	if (box->type == BOX_INLINE_BLOCK || box->type == BOX_INLINE_FLEX) {
++		return PAINT_INLINES;
++	}
++	return PAINT_WHOLE;
++}
++
++/* QOS: whether a box's own background and borders are painted now */
++static bool html_redraw_paints_decoration(const struct box *box)
++{
++	switch (html_redraw_phase) {
++	case PAINT_EVERYTHING:
++		return true;
++	case PAINT_BLOCKS:
++		return box == html_redraw_context_root ||
++				box->type == BOX_BLOCK || box->type == BOX_TABLE ||
++				box->type == BOX_TABLE_ROW_GROUP ||
++				box->type == BOX_TABLE_ROW ||
++				box->type == BOX_TABLE_CELL || box->type == BOX_FLEX ||
++				box->type == BOX_FLOAT_LEFT ||
++				box->type == BOX_FLOAT_RIGHT;
++	case PAINT_INLINES:
++		return box != html_redraw_context_root &&
++				!(box->type == BOX_BLOCK || box->type == BOX_TABLE ||
++				box->type == BOX_TABLE_ROW_GROUP ||
++				box->type == BOX_TABLE_ROW ||
++				box->type == BOX_TABLE_CELL || box->type == BOX_FLEX ||
++				box->type == BOX_FLOAT_LEFT ||
++				box->type == BOX_FLOAT_RIGHT);
++	default:
++		return false;
++	}
++}
++
++/* QOS: whether a box's own content (text, replaced content, form controls,
++ * scrollbars, list marker) is painted now */
++static bool html_redraw_paints_content(void)
++{
++	return html_redraw_phase == PAINT_EVERYTHING ||
++			html_redraw_phase == PAINT_INLINES;
++}
++
++
+ /**
+  * Draw the various children of a box.
+  *
+@@ -1253,11 +1393,65 @@
+ 	if (html_redraw_printing && (box->flags & PRINTED))
+ 		return true;
+ 
++	/* QOS: a stacking context: its phases in order */
++	if (html_redraw_phase == PAINT_WHOLE) {
++		static const enum html_redraw_phase order[] = {
++			PAINT_BLOCKS, PAINT_FLOATS, PAINT_INLINES,
++			PAINT_POSITIONED,
++		};
++		struct box *outer_root = html_redraw_context_root;
++		bool ok = true;
++
++		html_redraw_context_root = box;
++		if (html_redraw_printing) {
++			html_redraw_phase = PAINT_EVERYTHING;
++			ok = html_redraw_box(html, box, x_parent, y_parent, clip,
++					scale, current_background_color, ctx);
++		} else {
++			for (size_t i = 0; ok && i < sizeof(order) / sizeof(order[0]); i++) {
++				html_redraw_phase = order[i];
++				ok = html_redraw_box(html, box, x_parent, y_parent,
++						clip, scale,
++						current_background_color, ctx);
++			}
++		}
++		html_redraw_phase = PAINT_WHOLE;
++		html_redraw_context_root = outer_root;
++		return ok;
++	}
++
++	/* QOS: a box painted whole in one phase of its context, left out of
++	 * the others */
++	if (html_redraw_phase != PAINT_EVERYTHING &&
++			box != html_redraw_context_root) {
++		enum html_redraw_phase whole_in = html_redraw_whole_in(box);
++		if (whole_in != PAINT_WHOLE) {
++			enum html_redraw_phase outer_phase = html_redraw_phase;
++			bool ok = true;
++			if (whole_in == outer_phase) {
++				html_redraw_phase = PAINT_WHOLE;
++				ok = html_redraw_box(html, box, x_parent, y_parent,
++						clip, scale,
++						current_background_color, ctx);
++				html_redraw_phase = outer_phase;
++			}
++			return ok;
++		}
++	}
++
+ 	if (box->style != NULL) {
+ 		overflow_x = css_computed_overflow_x(box->style);
+ 		overflow_y = css_computed_overflow_y(box->style);
+ 	}
+ 
++	/* QOS: a fixed box stays in view (it was laid out as if the page
++	 * weren't scrolled) */
++	if (box->style != NULL &&
++			css_computed_position(box->style) == CSS_POSITION_FIXED) {
++		x_parent += html_redraw_viewport.scroll_x / scale;
++		y_parent += html_redraw_viewport.scroll_y / scale;
++	}
++
+ 	/* avoid trivial FP maths */
+ 	if (scale == 1.0) {
+ 		x = x_parent + box->x;
+@@ -1362,9 +1556,11 @@
+ 		}
+ 	}
+ 
+-	/* return if the rectangle is completely outside the clip rectangle */
+-	if (clip->y1 < r.y0 || r.y1 < clip->y0 ||
+-			clip->x1 < r.x0 || r.x1 < clip->x0)
++	/* return if the rectangle is completely outside the clip rectangle
++	 * (QOS: unless a fixed box inside is somewhere else) */
++	if (!(box->flags & HAS_FIXED) &&
++			(clip->y1 < r.y0 || r.y1 < clip->y0 ||
++			clip->x1 < r.x0 || r.x1 < clip->x0))
+ 		return true;
+ 
+ 	/*if the rectangle is under the page bottom but it can fit in a page,
+@@ -1467,7 +1663,8 @@
+ 	/* background colour and image for block level content and replaced
+ 	 * inlines */
+ 
+-	bg_box = html_redraw_find_bg_box(box);
++	bg_box = html_redraw_paints_decoration(box) ?
++			html_redraw_find_bg_box(box) : NULL;
+ 
+ 	/* bg_box == NULL implies that this box should not have
+ 	* its background rendered. Otherwise filter out linebreaks,
+@@ -1524,7 +1721,7 @@
+ 	}
+ 
+ 	/* borders for block level content and replaced inlines */
+-	if (box->style &&
++	if (html_redraw_paints_decoration(box) && box->style &&
+ 	    box->type != BOX_TEXT &&
+ 	    box->type != BOX_INLINE_END &&
+ 	    (box->type != BOX_INLINE || box->object ||
+@@ -1541,7 +1738,8 @@
+ 	}
+ 
+ 	/* backgrounds and borders for non-replaced inlines */
+-	if (box->style && box->type == BOX_INLINE && box->inline_end &&
++	if (html_redraw_paints_decoration(box) &&
++			box->style && box->type == BOX_INLINE && box->inline_end &&
+ 			(html_redraw_box_has_background(box) ||
+ 			border_top || border_right ||
+ 			border_bottom || border_left)) {
+@@ -1640,7 +1838,7 @@
+ 	}
+ 
+ 	/* Debug outlines */
+-	if (html_redraw_debug) {
++	if (html_redraw_debug && html_redraw_paints_decoration(box)) {
+ 		int margin_left, margin_right;
+ 		int margin_top, margin_bottom;
+ 		if (scale == 1.0) {
+@@ -1738,7 +1936,7 @@
+ 	}
+ 
+ 	/* text decoration */
+-	if ((box->type != BOX_TEXT) &&
++	if (html_redraw_paints_content() && (box->type != BOX_TEXT) &&
+ 	    box->style &&
+ 	    css_computed_text_decoration(box->style) !=	CSS_TEXT_DECORATION_NONE) {
+ 		if (!html_redraw_text_decoration(box, x_parent, y_parent,
+@@ -1755,7 +1953,21 @@
+ 		tag_type = DOM_HTML_ELEMENT_TYPE__UNKNOWN;
+ 	}
+ 
+-	if (box->object && width != 0 && height != 0) {
++	/* QOS: a box's own content only in its phase; its children in all */
++	bool has_own_content = (box->object && width != 0 && height != 0) ||
++			(tag_type == DOM_HTML_ELEMENT_TYPE_CANVAS &&
++			 box->node != NULL && box->flags & REPLACE_DIM) ||
++			box->iframe ||
++			(box->gadget && (box->gadget->type == GADGET_CHECKBOX ||
++				box->gadget->type == GADGET_RADIO ||
++				box->gadget->type == GADGET_FILE ||
++				box->gadget->type == GADGET_TEXTAREA ||
++				box->gadget->type == GADGET_PASSWORD ||
++				box->gadget->type == GADGET_TEXTBOX)) ||
++			box->text;
++	if (has_own_content && !html_redraw_paints_content()) {
++		/* painted in another phase */
++	} else if (box->object && width != 0 && height != 0) {
+ 		struct content_redraw_data obj_data;
+ 
+ 		x_scrolled = x - scrollbar_get_offset(box->scroll_x) * scale;
+@@ -1869,19 +2081,26 @@
+ 		if (ctx->plot->clip(ctx, clip) != NSERROR_OK)
+ 			return false;
+ 
+-	/* list marker */
+-	if (box->list_marker) {
+-		if (!html_redraw_box(html, box->list_marker,
++	/* list marker (QOS: with the content, whole) */
++	if (box->list_marker && html_redraw_paints_content()) {
++		enum html_redraw_phase outer_phase = html_redraw_phase;
++		bool ok;
++		if (outer_phase != PAINT_EVERYTHING)
++			html_redraw_phase = PAINT_WHOLE;
++		ok = html_redraw_box(html, box->list_marker,
+ 				x_parent + box->x -
+ 				scrollbar_get_offset(box->scroll_x),
+ 				y_parent + box->y -
+ 				scrollbar_get_offset(box->scroll_y),
+-				clip, scale, current_background_color, ctx))
++				clip, scale, current_background_color, ctx);
++		html_redraw_phase = outer_phase;
++		if (!ok)
+ 			return false;
+ 	}
+ 
+ 	/* scrollbars */
+-	if (((box->style && box->type != BOX_BR &&
++	if (html_redraw_paints_content() &&
++	    ((box->style && box->type != BOX_BR &&
+ 	      box->type != BOX_TABLE && box->type != BOX_INLINE &&
+ 	      (box->gadget == NULL || box->gadget->type != GADGET_TEXTAREA) &&
+ 	      (overflow_x == CSS_OVERFLOW_SCROLL ||
+@@ -1956,6 +2175,18 @@
+ 	box = html->layout;
+ 	assert(box);
+ 
++	/* QOS: where the viewport is (fixed boxes, fixed backgrounds); an
++	 * iframe drawn inside this page sets its own, so it is put back */
++	__typeof__(html_redraw_viewport) outer_viewport = html_redraw_viewport;
++	int sx, sy;
++	html_redraw_scroll(html, &sx, &sy);
++	html_redraw_viewport.scroll_x = sx * data->scale;
++	html_redraw_viewport.scroll_y = sy * data->scale;
++	html_redraw_viewport.x = data->x + html_redraw_viewport.scroll_x;
++	html_redraw_viewport.y = data->y + html_redraw_viewport.scroll_y;
++	html_redraw_viewport.width = html->base.available_width;
++	html_redraw_viewport.height = html->base.available_height;
++
+ 	/* The select menu needs special treating because, when opened, it
+ 	 * reaches beyond its layout box.
+ 	 */
+@@ -1996,6 +2227,7 @@
+ 				data->scale, clip, ctx);
+ 	}
+ 
++	html_redraw_viewport = outer_viewport;
+ 	return result;
+ 
+ }
 --- a/content/handlers/html/script.c
 +++ b/content/handlers/html/script.c
 @@ -55,6 +55,21 @@
@@ -2220,9 +2917,70 @@
 +  readonly attribute USVString responseText;
 +  [Exposed=Window] readonly attribute Document? responseXML;
 +};
+--- a/content/llcache.c
++++ b/content/llcache.c
+@@ -172,6 +172,8 @@
+ 
+ 	nsurl *url;		     /**< Post-redirect URL for object */
+ 
++	long http_code;		     /**< QOS: the response's HTTP status, or 0 */
++
+ 	/** \todo We need a generic dynamic buffer object */
+ 	uint8_t *source_data;	     /**< Source data for object */
+ 	size_t source_len;	     /**< Byte length of source data */
+@@ -3063,6 +3065,11 @@
+ 
+ 	NSLOG(llcache, DEBUG, "Fetch event %d for %p", msg->type, object);
+ 
++	/* QOS: the status, for the users (an <object> falls back on an error) */
++	if (object->fetch.fetch != NULL && fetch_http_code(object->fetch.fetch) != 0) {
++		object->http_code = fetch_http_code(object->fetch.fetch);
++	}
++
+ 	switch (msg->type) {
+ 	case FETCH_HEADER:
+ 		/* Received a fetch header */
+@@ -4190,6 +4197,12 @@
+ 	return handle->object != NULL ? handle->object->url : NULL;
+ }
+ 
++/* QOS: see llcache.h for documentation */
++long llcache_handle_get_http_code(const llcache_handle *handle)
++{
++	return handle->object != NULL ? handle->object->http_code : 0;
++}
++
+ /* See llcache.h for documentation */
+ const uint8_t *llcache_handle_get_source_data(const llcache_handle *handle,
+ 		size_t *size)
+--- a/content/llcache.h
++++ b/content/llcache.h
+@@ -256,6 +256,14 @@
+ nsurl *llcache_handle_get_url(const llcache_handle *handle);
+ 
+ /**
++ * QOS: the HTTP status of the response a handle's object came from
++ *
++ * \param handle  Handle to examine
++ * \return the status, or 0 if none (not HTTP, or no response yet)
++ */
++long llcache_handle_get_http_code(const llcache_handle *handle);
++
++/**
+  * Retrieve source data of a low-level cache object
+  *
+  * \param handle  Handle to retrieve source data from
 --- a/frontends/framebuffer/gui.c
 +++ b/frontends/framebuffer/gui.c
-@@ -470,6 +470,7 @@
+@@ -34,6 +34,7 @@
+ #include "utils/filepath.h"
+ #include "utils/log.h"
+ #include "utils/messages.h"
++#include "netsurf/browser.h"
+ #include "netsurf/browser_window.h"
+ #include "netsurf/keypress.h"
+ #include "desktop/browser_history.h"
+@@ -470,6 +471,7 @@
  {
  	if (type < fetype) {
  		fename = name;
@@ -2230,7 +2988,7 @@
  	}
  }
  
-@@ -490,11 +491,11 @@
+@@ -490,11 +492,11 @@
  
  	fewidth = nsoption_int(window_width);
  	if (fewidth <= 0) {
@@ -2244,7 +3002,7 @@
  	}
  
  	if ((nsoption_charp(homepage_url) != NULL) && 
-@@ -554,11 +555,17 @@
+@@ -554,11 +556,17 @@
   * @param defaults The option table to update.
   * @return error status.
   */
@@ -2262,7 +3020,18 @@
  
  	if (nsoption_charp(cookie_file) == NULL ||
  	    nsoption_charp(cookie_jar) == NULL) {
-@@ -2240,6 +2247,7 @@
+@@ -2231,6 +2239,10 @@
+ 		die("NetSurf failed to initialise");
+ 	}
+ 
++	/* QOS: a CSS pixel is a pixel of the screen (NetSurf's default, 90
++	 * dpi, made 12px text 11 pixels and every length 6% short) */
++	browser_set_dpi(96);
++
+ 	/* Override, since we have no support for non-core SELECT menu */
+ 	nsoption_set_bool(core_select_menu, true);
+ 
+@@ -2240,6 +2252,7 @@
  	nsfb = framebuffer_initialise(fename, fewidth, feheight, febpp);
  	if (nsfb == NULL)
  		die("Unable to initialise framebuffer");
@@ -2270,3 +3039,20 @@
  
  	framebuffer_set_cursor(&pointer_image);
  
+--- a/include/netsurf/content.h
++++ b/include/netsurf/content.h
+@@ -88,6 +88,14 @@
+ 
+ 
+ /**
++ * QOS: the HTTP status of the response a content came from
++ *
++ * \param h  handle to the content
++ * \return the status, or 0 if none (not HTTP)
++ */
++long content_get_http_code(struct hlcache_handle *h);
++
++/**
+  * Retrieve source of content
+  *
+  * \param h Content handle to retrieve source of
