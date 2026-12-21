@@ -1,0 +1,14 @@
+# Building NetSurf for QOS (64-bit, E-350): what every step uses
+QOS_ROOT=${QOS_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}
+N=$QOS_ROOT/Output/ports/netsurf
+S=$N/src
+P=$N/prefix
+TC=$QOS_ROOT/Output/x86_64-e350/toolchain/bin
+export CC=$TC/x86_64-qos-gcc CXX=$TC/x86_64-qos-g++ AR=ar
+export BUILD_CC=/opt/compiler-explorer/gcc-16.2.0/bin/gcc HOST_CC=$BUILD_CC
+export PKG_CONFIG_PATH=$P/lib/pkgconfig PKG_CONFIG_LIBDIR=$P/lib/pkgconfig:$QOS_ROOT/Output/x86_64-e350/picolibc/usr/lib/pkgconfig
+export PATH=$P/bin:$N/host/bin:$PATH
+NSMAKE="make -j12 PREFIX=$P NSSHARED=$P/share/netsurf-buildsystem GBFLAGS=-D GBFLAGS+=-g"
+export CFLAGS="-I$N/prefix/include/quickjs -Wno-error=calloc-transposed-args -Wno-error=unterminated-string-initialization -Wno-error=discarded-qualifiers -Wno-error=incompatible-pointer-types"
+NS_OPTIONS="TARGET=framebuffer NETSURF_FB_FRONTEND=qos NETSURF_USE_JPEG=YES NETSURF_USE_PNG=YES NETSURF_USE_DUKTAPE=YES NETSURF_USE_NSSVG=NO NETSURF_USE_ROSPRITE=NO NETSURF_USE_WEBP=NO NETSURF_USE_JPEGXL=NO NETSURF_USE_NSLOG=NO NETSURF_USE_LIBICONV_PLUG=NO NETSURF_FB_FONTLIB=freetype NETSURF_FB_FONTPATH=/data/share/fonts/dejavu NETSURF_FRAMEBUFFER_RESOURCES=/data/share/netsurf"
+export LDFLAGS="-fno-lto -L$P/lib -Wl,-u,qos_rtns $N/obj/qos_screen.o -ldisplay -lchannels -lquickjs -lpthread"

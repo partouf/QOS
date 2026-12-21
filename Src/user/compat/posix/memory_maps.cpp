@@ -1,8 +1,10 @@
 // mmap and munmap for anonymous memory (MAP_ANONYMOUS, private or shared:
 // fork's copy gets its own), from the heap: whole pages, page-aligned,
-// zeroed; a memfd_create descriptor's is shared_memory.h's. QOS maps no
-// files into memory (another descriptor is ENODEV) and takes no address (MAP_FIXED: EINVAL); the protection isn't
-// enforced (the heap is read and write). munmap may give back a map in
+// zeroed; a memfd_create descriptor's is shared_memory.h's. A file is read
+// into such memory: a copy, so only where nothing written to it has to
+// reach the file (MAP_PRIVATE, or read only; else ENODEV, as for other
+// descriptors). No address is taken (MAP_FIXED: EINVAL); the protection
+// isn't enforced (the heap is read and write). munmap may give back a map in
 // pieces (Zig's page allocator shrinks a map from its end): the memory
 // goes back to the heap once all of it is unmapped.
 #include "descriptors.h"
@@ -12,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <unistd.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -34,6 +37,30 @@ std::size_t whole_pages(const std::size_t length)
 	return (length + PAGE_SIZE - 1) / PAGE_SIZE * PAGE_SIZE;
 }
 
+// Whether a map of the file fd can be a copy of it
+bool is_copy_enough(const int protection, const int flags)
+{
+	return (flags & MAP_PRIVATE) != 0 || (protection & PROT_WRITE) == 0;
+}
+
+// The file's bytes from offset into memory (zeroed), as far as it goes
+bool read_file(const int fd, void *const memory, const std::size_t length, const off_t offset)
+{
+	auto *const bytes = static_cast<char *>(memory);
+	std::size_t done = 0;
+	while (done < length) {
+		const auto got = pread(fd, bytes + done, length - done, offset + static_cast<off_t>(done));
+		if (got < 0) {
+			return false;
+		}
+		if (got == 0) {
+			break;
+		}
+		done += static_cast<std::size_t>(got);
+	}
+	return true;
+}
+
 } // namespace qos::posix::memory_maps::detail
 
 void *mmap(void *, const size_t length, const int protection, const int flags, const int fd, const off_t offset)
@@ -42,8 +69,9 @@ void *mmap(void *, const size_t length, const int protection, const int flags, c
 	if ((flags & MAP_ANONYMOUS) == 0 && qos::posix::descriptors::operations_of(fd) == &qos::posix::shared_memory::OPERATIONS) {
 		return qos::posix::shared_memory::map(fd, length, protection, flags, offset);
 	}
-	if ((flags & MAP_ANONYMOUS) == 0 || fd != -1) {
-		errno = (flags & MAP_ANONYMOUS) == 0 ? ENODEV : EINVAL;
+	const bool is_file = (flags & MAP_ANONYMOUS) == 0;
+	if (is_file ? !detail::is_copy_enough(protection, flags) : fd != -1) {
+		errno = is_file ? ENODEV : EINVAL;
 		return MAP_FAILED;
 	}
 	if (length == 0 || (flags & MAP_FIXED) != 0) {
@@ -59,8 +87,12 @@ void *mmap(void *, const size_t length, const int protection, const int flags, c
 	if (detail::maps == nullptr) {
 		detail::maps = new std::vector<detail::Map>;
 	}
-	detail::maps->push_back({reinterpret_cast<std::uintptr_t>(memory), size, 0});
 	memset(memory, 0, size);
+	if (is_file && !detail::read_file(fd, memory, length, offset)) {
+		free(memory);
+		return MAP_FAILED;	// read's errno
+	}
+	detail::maps->push_back({reinterpret_cast<std::uintptr_t>(memory), size, 0});
 	return memory;
 }
 

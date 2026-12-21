@@ -36,8 +36,8 @@ int __qos_lookup_dns(const char *name, unsigned char (*addresses)[4], int max, c
 
 namespace qos::posix::names::detail {
 
-constexpr const char *HOSTS_PATH = "etc/hosts";
-constexpr const char *RESOLV_CONF_PATH = "etc/resolv.conf";
+constexpr const char *HOSTS_PATH = "/etc/hosts";	// from the root: not the working directory
+constexpr const char *RESOLV_CONF_PATH = "/etc/resolv.conf";
 constexpr std::size_t MAX_ADDRESSES = 16;	// per name
 constexpr std::size_t MAX_NAME = 255;
 constexpr address_text::Ipv4 LOOPBACK{127, 0, 0, 1};

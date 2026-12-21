@@ -1,0 +1,51 @@
+# NetSurf for QOS
+
+NetSurf 3.11 with its framebuffer frontend, as `data/bin/netsurf` (64-bit,
+E-350), with JavaScript on QuickJS-ng 0.18 (`ports/quickjs`) instead of
+Duktape. Not yet a `ports.sh` recipe: built by hand in
+`Output/ports/netsurf`, with the steps below.
+
+## The pieces
+
+- `env.sh`: what every step uses (`source ports/netsurf/env.sh`): the
+  compilers, `$NSMAKE`, `$NS_OPTIONS`, the flags.
+- `netsurf.patch`, `libdom.patch`, `libnsfb.patch`, `nsgenbind.patch`: the
+  changes to the release tarballs (`patch -p1` in each source directory).
+- `qos_surface.c`: libnsfb's surface `qos` (copied to
+  `src/surface/qos.c`), on `qos_screen.cpp` (the module `display` and the
+  keyboard; built to `Output/ports/netsurf/obj/qos_screen.o`).
+- `duktape/duktape.h`, `duktape/duk_quickjs.c`: the part of Duktape's API
+  that NetSurf uses, on QuickJS (copied over NetSurf's
+  `content/handlers/javascript/duktape/duktape.{h,c}`).
+- `dukky_nodes.c`, `dukky_selectors.c`: DOM operations and selectors in C
+  (copied to the same directory; `netsurf.patch` adds them to its
+  Makefile).
+- `polyfill-qos.js`: web APIs in JavaScript, appended to NetSurf's
+  `polyfill.js`.
+
+## Steps
+
+1. QuickJS: unpack `quickjs-ng-0.18.0`, apply `ports/quickjs/qos.patch`,
+   build `libquickjs.a` with the QOS compiler (`-O1 -fno-lto`), put it in
+   `prefix/lib` and `quickjs.h` in `prefix/include/quickjs`.
+2. The ports `libpng`, `libjpeg`, `freetype` (`./ports.sh NAME`).
+3. nsgenbind for the build machine (patched; `LDFLAGS= CFLAGS= $NSMAKE
+   CC=$BUILD_CC PREFIX=$N/host install`), the buildsystem, then the
+   libraries in dependency order with `$NSMAKE install` (libdom with
+   `WITH_EXPAT_BINDING=no`).
+4. NetSurf: `$NSMAKE $NS_OPTIONS` in its directory (again if nsgenbind ran
+   after make chose what to compile), then `strip -o nsfb.stripped nsfb`.
+
+## What the patches do
+
+- The framebuffer frontend: the surface chosen by name (upstream picked
+  the RAM surface by default: a busy loop), the window as big as the
+  screen, the CA bundle and JavaScript on by default.
+- Scripts: `document.currentScript`, `document.URL`, `tagName`,
+  `navigator.language`, `self`, the ParentNode/ChildNode operations,
+  `CharacterData.data`, selectors, HTMLCollection's members; list indexing
+  with string keys (QuickJS's proxies), the right prototypes for fragments,
+  doctypes and processing instructions.
+- nsgenbind: what NetSurf doesn't implement is left off, members and
+  whole interfaces, so pages' feature tests see it is missing.
+- libdom: live collections that don't count their root or run past it.

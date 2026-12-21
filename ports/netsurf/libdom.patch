@@ -1,0 +1,55 @@
+--- a/src/html/html_collection.c
++++ b/src/html/html_collection.c
+@@ -120,14 +120,14 @@
+ 	*len = 0;
+ 
+ 	while (node != NULL) {
+-		if (node->type == DOM_ELEMENT_NODE && 
++		if (node != col->root && node->type == DOM_ELEMENT_NODE && 
+ 		    col->ic(node, col->ctx) == true)
+ 			(*len)++;
+ 
+ 		/* Depth first iterating */
+ 		if (node->first_child != NULL) {
+ 			node = node->first_child;
+-		} else if (node->next != NULL) {
++		} else if (node != col->root && node->next != NULL) {
+ 			node = node->next;
+ 		} else {
+ 			/* No children and siblings */
+@@ -164,7 +164,7 @@
+ 	uint32_t len = 0;
+ 
+ 	while (n != NULL) {
+-		if (n->type == DOM_ELEMENT_NODE && 
++		if (n != col->root && n->type == DOM_ELEMENT_NODE && 
+ 		    col->ic(n, col->ctx) == true)
+ 			len++;
+ 
+@@ -177,7 +177,7 @@
+ 		/* Depth first iterating */
+ 		if (n->first_child != NULL) {
+ 			n = n->first_child;
+-		} else if (n->next != NULL) {
++		} else if (n != col->root && n->next != NULL) {
+ 			n = n->next;
+ 		} else {
+ 			/* No children and siblings */
+@@ -217,7 +217,7 @@
+ 	dom_exception err;
+ 
+ 	while (n != NULL) {
+-		if (n->type == DOM_ELEMENT_NODE &&
++		if (n != col->root && n->type == DOM_ELEMENT_NODE &&
+ 		    col->ic(n, col->ctx) == true) {
+ 			dom_string *id = NULL;
+ 			dom_string *id_name = NULL;
+@@ -259,7 +259,7 @@
+ 		/* Depth first iterating */
+ 		if (n->first_child != NULL) {
+ 			n = n->first_child;
+-		} else if (n->next != NULL) {
++		} else if (n != col->root && n->next != NULL) {
+ 			n = n->next;
+ 		} else {
+ 			/* No children and siblings */

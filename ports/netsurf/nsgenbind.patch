@@ -1,0 +1,240 @@
+--- a/src/duk-libdom-interface.c
++++ b/src/duk-libdom-interface.c
+@@ -755,7 +755,13 @@
+                         struct ir_operation_entry *operatione)
+ {
+ 
+-        if (operatione->name != NULL) {
++        if (operatione->unimplemented) {
++                /* QOS: no code, so not on the prototype: feature tests
++                 * see it is missing */
++                outputf(outc,
++                        "\t/* %s: not implemented, left off */\n\n",
++                        operatione->name != NULL ? operatione->name : "special");
++        } else if (operatione->name != NULL) {
+                 /* normal method on prototype */
+                 output_add_method(outc,
+                                   interfacee->class_name,
+@@ -798,8 +804,18 @@
+                            struct ir_entry *interfacee,
+                            struct ir_attribute_entry *attributee)
+ {
+-    if ((attributee->putforwards == NULL) &&
+-        (attributee->modifier == WEBIDL_TYPE_MODIFIER_READONLY)) {
++    bool is_readonly = (attributee->putforwards == NULL) &&
++        (attributee->modifier == WEBIDL_TYPE_MODIFIER_READONLY);
++        /* QOS: what has no code is left off, so feature tests see it
++         * missing: the whole property without a getter (a setter alone
++         * would answer undefined), else read only without a setter */
++        if (attributee->getter_unimplemented) {
++                outputf(outc,
++                        "\t/* %s: not implemented, left off */\n\n",
++                        attributee->name);
++                return 0;
++        }
++        if (is_readonly || attributee->setter_unimplemented) {
+                 return output_populate_ro_property(outc,
+                                                    interfacee->class_name,
+                                                    attributee->name);
+@@ -879,6 +895,45 @@
+ }
+ 
+ 
++/* QOS: whether entry or an interface it inherits from has a binding class */
++static bool
++is_bound_or_inherits_bound(struct ir *ir, struct ir_entry *entry)
++{
++        while (entry != NULL) {
++                if (entry->class != NULL) {
++                        return true;
++                }
++                entry = entry->inherit_idx != -1 ? ir->entries + entry->inherit_idx : NULL;
++        }
++        return false;
++}
++
++/* QOS: whether NetSurf can have objects of the interface: it, an interface
++ * it inherits from or one that inherits from it has a binding class */
++static bool
++is_implemented(struct ir *ir, struct ir_entry *interfacee)
++{
++        int idx;
++
++        if (is_bound_or_inherits_bound(ir, interfacee)) {
++                return true;
++        }
++        for (idx = 0; idx < ir->entryc; idx++) {
++                struct ir_entry *entry = ir->entries + idx;
++
++                if (entry->type != IR_ENTRY_TYPE_INTERFACE || entry->class == NULL) {
++                        continue;
++                }
++                while (entry->inherit_idx != -1) {
++                        entry = ir->entries + entry->inherit_idx;
++                        if (entry == interfacee) {
++                                return true;
++                        }
++                }
++        }
++        return false;
++}
++
+ static int
+ output_global_create_prototype(struct opctx *outc,
+                                struct ir *ir,
+@@ -899,6 +954,15 @@
+                                 continue;
+                         }
+ 
++                        /* QOS: no interface object for what NetSurf
++                         * doesn't implement, so scripts can tell */
++                        if (!is_implemented(ir, entry)) {
++                                outputf(outc,
++                                        "\t/* %s: not implemented, left off */\n",
++                                        entry->name);
++                                continue;
++                        }
++
+                         if (entry == interfacee) {
+                                 outputf(outc,
+                                         "\tduk_dup(ctx, 0);\n");
+@@ -999,7 +1063,7 @@
+ 
+         /* overloaded method definition */
+         outputf(outc,
+-                "static duk_ret_t %s_%s_%s(duk_context *ctx)\n",
++                "static __attribute__((unused)) duk_ret_t %s_%s_%s(duk_context *ctx)\n",
+                 DLPFX, interfacee->class_name, operatione->name);
+         outputf(outc,
+                 "{\n");
+@@ -1021,6 +1085,12 @@
+                 WARN(WARNING_UNIMPLEMENTED,
+                      "Unimplemented: method %s::%s();",
+                      interfacee->name, operatione->name);
++                operatione->unimplemented = true;
++                if (options->dbglog) {
++                        outputf(outc,
++                                "\tNSLOG(dukky, WARNING, \"Unimplemented: method %s::%s\");\n",
++                                interfacee->name, operatione->name);
++                }
+                 outputf(outc,
+                         "\treturn 0;\n");
+         }
+@@ -1044,7 +1114,7 @@
+ 
+         /* overloaded method definition */
+         outputf(outc,
+-                "static duk_ret_t %s_%s_%s(duk_context *ctx)\n",
++                "static __attribute__((unused)) duk_ret_t %s_%s_%s(duk_context *ctx)\n",
+                 DLPFX, interfacee->class_name, operatione->name);
+         outputf(outc,
+                 "{\n");
+@@ -1064,6 +1134,12 @@
+                 WARN(WARNING_UNIMPLEMENTED,
+                      "Unimplemented: method %s::%s();",
+                      interfacee->name, operatione->name);
++                operatione->unimplemented = true;
++                if (options->dbglog) {
++                        outputf(outc,
++                                "\tNSLOG(dukky, WARNING, \"Unimplemented: method %s::%s\");\n",
++                                interfacee->name, operatione->name);
++                }
+                 outputf(outc,
+                         "\treturn 0;\n");
+         }
+@@ -1300,7 +1376,7 @@
+         overloade = operatione->overloadv;
+ 
+         outputf(outc,
+-                "static duk_ret_t %s_%s_%s(duk_context *ctx)\n",
++                "static __attribute__((unused)) duk_ret_t %s_%s_%s(duk_context *ctx)\n",
+                 DLPFX, interfacee->class_name, operatione->name);
+         outputf(outc,
+                 "{\n");
+@@ -1377,10 +1453,12 @@
+                 WARN(WARNING_UNIMPLEMENTED,
+                      "Unimplemented: method %s::%s();",
+                      interfacee->name, operatione->name);
++                operatione->unimplemented = true;
+ 
+                 if (options->dbglog) {
+                         outputf(outc,
+-                              "\tNSLOG(dukky, WARNING, \"Unimplemented\");\n");
++                                "\tNSLOG(dukky, WARNING, \"Unimplemented: method %s::%s\");\n",
++                                interfacee->name, operatione->name);
+                 }
+ 
+                 outputf(outc,
+@@ -1427,7 +1505,7 @@
+ {
+         /* getter definition */
+         outputf(outc,
+-                "static duk_ret_t %s_%s_%s_getter(duk_context *ctx)\n",
++                "static __attribute__((unused)) duk_ret_t %s_%s_%s_getter(duk_context *ctx)\n",
+                 DLPFX, interfacee->class_name, atributee->name);
+         outputf(outc,
+                 "{\n");
+@@ -1469,10 +1547,12 @@
+              interfacee->name,
+              atributee->name,
+              type_str);
++        atributee->getter_unimplemented = true;
+ 
+         if (options->dbglog) {
+                 outputf(outc,
+-                        "\tNSLOG(dukky, WARNING, \"Unimplemented\");\n" );
++                        "\tNSLOG(dukky, WARNING, \"Unimplemented: getter %s::%s\");\n",
++                        interfacee->name, atributee->name);
+         }
+ 
+         outputf(outc,
+@@ -1532,7 +1612,7 @@
+ 
+        /* setter definition */
+         outputf(outc,
+-                "static duk_ret_t %s_%s_%s_setter(duk_context *ctx)\n",
++                "static __attribute__((unused)) duk_ret_t %s_%s_%s_setter(duk_context *ctx)\n",
+                 DLPFX, interfacee->class_name, atributee->name);
+         outputf(outc,
+                 "{\n");
+@@ -1573,9 +1653,11 @@
+                      interfacee->name,
+                      atributee->name,
+                      type_str);
++                atributee->setter_unimplemented = true;
+                 if (options->dbglog) {
+                         outputf(outc,
+-                               "\tNSLOG(dukky, WARNING, \"Unimplemented\");\n");
++                                "\tNSLOG(dukky, WARNING, \"Unimplemented: setter %s::%s\");\n",
++                                interfacee->name, atributee->name);
+                 }
+ 
+                 /* no implementation so generate default */
+--- a/src/ir.h
++++ b/src/ir.h
+@@ -9,6 +9,8 @@
+ #ifndef nsgenbind_ir_h
+ #define nsgenbind_ir_h
+ 
++#include <stdbool.h>
++
+ struct genbind_node;
+ struct webidl_node;
+ 
+@@ -42,6 +44,7 @@
+         const char *name; /** operation name */
+         struct webidl_node *node; /**< AST operation node */
+         struct genbind_node *method; /**< method from binding */
++        bool unimplemented; /**< no code for it: left off the prototype */
+ 
+         int overloadc; /**< Number of overloads of this operation */
+         struct ir_operation_overload_entry *overloadv;
+@@ -73,6 +76,8 @@
+ 
+         struct genbind_node *getter; /**< getter from binding */
+         struct genbind_node *setter; /**< getter from binding */
++        bool getter_unimplemented; /**< no code for the getter */
++        bool setter_unimplemented; /**< no code for the setter */
+ 
+         char *property_name; /**< the attribute name converted to output
+                               * appropriate value. e.g. generators targetting c

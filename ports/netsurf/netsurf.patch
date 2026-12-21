@@ -1,0 +1,777 @@
+--- a/content/handlers/html/html.h
++++ b/content/handlers/html/html.h
+@@ -78,6 +78,7 @@
+ 	} data;	/**< Script data */
+ 	struct dom_string *mimetype;
+ 	struct dom_string *encoding;
++	struct dom_node *node;	/**< The script element (document.currentScript) */
+ 	bool already_started;
+ 	bool parser_inserted;
+ 	bool force_async;
+--- a/content/handlers/html/private.h
++++ b/content/handlers/html/private.h
+@@ -281,6 +281,12 @@
+  */
+ nserror html_script_free(html_content *htmlc);
+ 
++/**
++ * The script element whose script runs now (document.currentScript), NULL
++ * between scripts
++ */
++extern struct dom_node *html_script_current;
++
+ 
+ /**
+  * Check if any of the scripts loaded were insecure
+--- a/content/handlers/html/script.c
++++ b/content/handlers/html/script.c
+@@ -55,6 +55,21 @@
+ }
+ 
+ 
++/* The script element whose script runs now (document.currentScript) */
++struct dom_node *html_script_current = NULL;
++
++/* Runs a script as its element's (document.currentScript) */
++static void
++run_script(script_handler_t *script_handler, struct jsthread *jsthread,
++	   struct dom_node *node, const uint8_t *data, size_t size,
++	   const char *name)
++{
++	struct dom_node *outer = html_script_current;
++	html_script_current = node;
++	script_handler(jsthread, data, size, name);
++	html_script_current = outer;
++}
++
+ /* exported internal interface documented in html/html_internal.h */
+ nserror html_script_exec(html_content *c, bool allow_defer)
+ {
+@@ -96,8 +111,8 @@
+ 				size_t size;
+ 				data = content_get_source_data(
+ 						s->data.handle, &size );
+-				script_handler(c->jsthread, data, size,
+-					       nsurl_access(hlcache_handle_get_url(s->data.handle)));
++				run_script(script_handler, c->jsthread, s->node, data, size,
++					   nsurl_access(hlcache_handle_get_url(s->data.handle)));
+ 				have_run_something = true;
+ 				/* We have to re-acquire this here since the
+ 				 * c->scripts array may have been reallocated
+@@ -121,6 +136,7 @@
+ /* create new html script entry */
+ static struct html_script *
+ html_process_new_script(html_content *c,
++			dom_node *node,
+ 			dom_string *mimetype,
+ 			enum html_script_type type)
+ {
+@@ -148,6 +164,7 @@
+ 	nscript->type = type;
+ 
+ 	nscript->mimetype = dom_string_ref(mimetype); /* reference mimetype */
++	nscript->node = dom_node_ref(node);
+ 
+ 	return nscript;
+ }
+@@ -323,8 +340,8 @@
+ 			const uint8_t *data;
+ 			size_t size;
+ 			data = content_get_source_data(s->data.handle, &size );
+-			script_handler(parent->jsthread, data, size,
+-				       nsurl_access(hlcache_handle_get_url(s->data.handle)));
++			run_script(script_handler, parent->jsthread, s->node, data, size,
++				   nsurl_access(hlcache_handle_get_url(s->data.handle)));
+ 		}
+ 
+ 		/* continue parse */
+@@ -456,7 +473,7 @@
+ 		}
+ 	}
+ 
+-	nscript = html_process_new_script(c, mimetype, script_type);
++	nscript = html_process_new_script(c, node, mimetype, script_type);
+ 	if (nscript == NULL) {
+ 		nsurl_unref(joined);
+ 		content_broadcast_error(&c->base, NSERROR_NOMEM, NULL);
+@@ -525,7 +542,7 @@
+ 		return DOM_HUBBUB_OK; /* no contents, skip */
+ 	}
+ 
+-	nscript = html_process_new_script(c, mimetype, HTML_SCRIPT_INLINE);
++	nscript = html_process_new_script(c, node, mimetype, HTML_SCRIPT_INLINE);
+ 	if (nscript == NULL) {
+ 		dom_string_unref(script);
+ 
+@@ -547,10 +564,10 @@
+ 	lwc_string_unref(lwcmimetype);
+ 
+ 	if (script_handler != NULL) {
+-		script_handler(c->jsthread,
+-			       (const uint8_t *)dom_string_data(script),
+-			       dom_string_byte_length(script),
+-			       "?inline script?");
++		run_script(script_handler, c->jsthread, node,
++			   (const uint8_t *)dom_string_data(script),
++			   dom_string_byte_length(script),
++			   "?inline script?");
+ 	}
+ 	return DOM_HUBBUB_OK;
+ }
+@@ -640,6 +657,9 @@
+ 		if (html->scripts[i].mimetype != NULL) {
+ 			dom_string_unref(html->scripts[i].mimetype);
+ 		}
++		if (html->scripts[i].node != NULL) {
++			dom_node_unref(html->scripts[i].node);
++		}
+ 
+ 		switch (html->scripts[i].type) {
+ 		case HTML_SCRIPT_INLINE:
+--- a/content/handlers/javascript/duktape/Document.bnd
++++ b/content/handlers/javascript/duktape/Document.bnd
+@@ -360,6 +360,38 @@
+ 	return 1; /* The Proxy(NodeList) wrapper */
+ %}
+ 
++getter Document::URL()
++%{
++	struct html_content *htmlc;
++	dom_exception err;
++
++	err = dom_node_get_user_data(priv->parent.node,
++				     corestring_dom___ns_key_html_content_data,
++				     &htmlc);
++	if ((err != DOM_NO_ERR) || (htmlc == NULL)) {
++		duk_push_string(ctx, "about:blank");
++		return 1;
++	}
++	duk_push_string(ctx, nsurl_access(llcache_handle_get_url(htmlc->base.llcache)));
++	return 1;
++%}
++
++getter Document::documentURI()
++%{
++	struct html_content *htmlc;
++	dom_exception err;
++
++	err = dom_node_get_user_data(priv->parent.node,
++				     corestring_dom___ns_key_html_content_data,
++				     &htmlc);
++	if ((err != DOM_NO_ERR) || (htmlc == NULL)) {
++		duk_push_string(ctx, "about:blank");
++		return 1;
++	}
++	duk_push_string(ctx, nsurl_access(llcache_handle_get_url(htmlc->base.llcache)));
++	return 1;
++%}
++
+ getter Document::cookie()
+ %{
+ 	char *cookie_str;
+@@ -580,3 +612,59 @@
+ setter Document::onwaiting();
+ getter Document::onwheel();
+ setter Document::onwheel();
++
++getter Document::currentScript()
++%{
++	if (html_script_current == NULL) {
++		duk_push_null(ctx);
++		return 1;
++	}
++	if (dukky_push_node(ctx, html_script_current) == false) {
++		return 0;
++	}
++	return 1;
++%}
++
++
++/* QOS: ParentNode and ChildNode (dukky_nodes.c) */
++
++method Document::append()
++%{
++	return dukky_parent_append(ctx, ((node_private_t *)priv)->node);
++%}
++
++method Document::prepend()
++%{
++	return dukky_parent_prepend(ctx, ((node_private_t *)priv)->node);
++%}
++
++getter Document::firstElementChild()
++%{
++	return dukky_push_first_element_child(ctx, ((node_private_t *)priv)->node);
++%}
++
++getter Document::lastElementChild()
++%{
++	return dukky_push_last_element_child(ctx, ((node_private_t *)priv)->node);
++%}
++
++getter Document::childElementCount()
++%{
++	return dukky_push_child_element_count(ctx, ((node_private_t *)priv)->node);
++%}
++
++/* QOS: selectors (dukky_selectors.c) */
++method Document::querySelector()
++%{
++	return dukky_selectors_query(ctx, ((node_private_t *)priv)->node, false);
++%}
++
++method Document::querySelectorAll()
++%{
++	return dukky_selectors_query(ctx, ((node_private_t *)priv)->node, true);
++%}
++
++method Document::getElementsByClassName()
++%{
++	return dukky_selectors_by_class_name(ctx, ((node_private_t *)priv)->node);
++%}
+--- a/content/handlers/javascript/duktape/dukky.c
++++ b/content/handlers/javascript/duktape/dukky.c
+@@ -464,10 +464,18 @@
+ 	case DOM_DOCUMENT_NODE:
+ 		duk_push_string(ctx, PROTO_NAME(DOCUMENT));
+ 		break;
+-	case DOM_ATTRIBUTE_NODE:
++	/* QOS: these have prototypes of their own too (DocumentFragment's
++	 * append, ChildNode on the others) */
+ 	case DOM_PROCESSING_INSTRUCTION_NODE:
++		duk_push_string(ctx, PROTO_NAME(PROCESSINGINSTRUCTION));
++		break;
+ 	case DOM_DOCUMENT_TYPE_NODE:
++		duk_push_string(ctx, PROTO_NAME(DOCUMENTTYPE));
++		break;
+ 	case DOM_DOCUMENT_FRAGMENT_NODE:
++		duk_push_string(ctx, PROTO_NAME(DOCUMENTFRAGMENT));
++		break;
++	case DOM_ATTRIBUTE_NODE:
+ 	case DOM_NOTATION_NODE:
+ 	case DOM_ENTITY_REFERENCE_NODE:
+ 	case DOM_ENTITY_NODE:
+--- a/content/handlers/javascript/duktape/dukky.h
++++ b/content/handlers/javascript/duktape/dukky.h
+@@ -25,6 +25,8 @@
+ #ifndef DUKKY_H
+ #define DUKKY_H
+ 
++#include <stdbool.h>
++
+ duk_ret_t dukky_create_object(duk_context *ctx, const char *name, int args);
+ duk_bool_t dukky_push_node_stacked(duk_context *ctx);
+ duk_bool_t dukky_push_node(duk_context *ctx, struct dom_node *node);
+@@ -57,4 +59,24 @@
+ /* Log the current stack frame if possible */
+ void dukky_log_stack_frame(duk_context *ctx, const char * reason);
+ 
++
++/* QOS: the DOM's ParentNode and ChildNode operations and element-only
++ * child and sibling getters, for several bindings (dukky_nodes.c); the
++ * operations take their arguments from index 0 on */
++duk_ret_t dukky_parent_append(duk_context *ctx, struct dom_node *parent);
++duk_ret_t dukky_parent_prepend(duk_context *ctx, struct dom_node *parent);
++duk_ret_t dukky_child_before(duk_context *ctx, struct dom_node *child);
++duk_ret_t dukky_child_after(duk_context *ctx, struct dom_node *child);
++duk_ret_t dukky_child_replace_with(duk_context *ctx, struct dom_node *child);
++duk_ret_t dukky_child_remove(duk_context *ctx, struct dom_node *child);
++duk_ret_t dukky_push_first_element_child(duk_context *ctx, struct dom_node *parent);
++duk_ret_t dukky_push_last_element_child(duk_context *ctx, struct dom_node *parent);
++duk_ret_t dukky_push_child_element_count(duk_context *ctx, struct dom_node *parent);
++duk_ret_t dukky_push_element_sibling(duk_context *ctx, struct dom_node *node, bool is_next);
++/* QOS: selectors (dukky_selectors.c); the selectors are argument 0 */
++duk_ret_t dukky_selectors_query(duk_context *ctx, struct dom_node *root, bool is_all);
++duk_ret_t dukky_selectors_matches(duk_context *ctx, struct dom_node *element);
++duk_ret_t dukky_selectors_closest(duk_context *ctx, struct dom_node *element);
++duk_ret_t dukky_selectors_by_class_name(duk_context *ctx, struct dom_node *root);
++
+ #endif
+--- a/content/handlers/javascript/duktape/Element.bnd
++++ b/content/handlers/javascript/duktape/Element.bnd
+@@ -220,6 +220,30 @@
+ 	return 1;
+ %}
+ 
++getter Element::tagName ()
++%{
++	dom_string *name = NULL;
++	dom_exception exc;
++
++	exc = dom_node_get_node_name(priv->parent.node, &name);
++	if (exc != DOM_NO_ERR || name == NULL) return 0;
++	duk_push_lstring(ctx, dom_string_data(name), dom_string_byte_length(name));
++	dom_string_unref(name);
++	return 1;
++%}
++
++getter Element::localName ()
++%{
++	dom_string *name = NULL;
++	dom_exception exc;
++
++	exc = dom_node_get_local_name(priv->parent.node, &name);
++	if (exc != DOM_NO_ERR || name == NULL) return 0;
++	duk_push_lstring(ctx, dom_string_data(name), dom_string_byte_length(name));
++	dom_string_unref(name);
++	return 1;
++%}
++
+ getter Element::id ()
+ %{
+ 	dom_string *idstr = NULL;
+@@ -573,3 +597,61 @@
+ 	}
+ 	return 1;
+ %}
++
++/* QOS: ParentNode and ChildNode (dukky_nodes.c) */
++
++method Element::append()
++%{
++	return dukky_parent_append(ctx, ((node_private_t *)priv)->node);
++%}
++
++method Element::prepend()
++%{
++	return dukky_parent_prepend(ctx, ((node_private_t *)priv)->node);
++%}
++
++method Element::before()
++%{
++	return dukky_child_before(ctx, ((node_private_t *)priv)->node);
++%}
++
++method Element::after()
++%{
++	return dukky_child_after(ctx, ((node_private_t *)priv)->node);
++%}
++
++method Element::replaceWith()
++%{
++	return dukky_child_replace_with(ctx, ((node_private_t *)priv)->node);
++%}
++
++method Element::remove()
++%{
++	return dukky_child_remove(ctx, ((node_private_t *)priv)->node);
++%}
++
++/* QOS: selectors (dukky_selectors.c) */
++method Element::querySelector()
++%{
++	return dukky_selectors_query(ctx, ((node_private_t *)priv)->node, false);
++%}
++
++method Element::querySelectorAll()
++%{
++	return dukky_selectors_query(ctx, ((node_private_t *)priv)->node, true);
++%}
++
++method Element::matches()
++%{
++	return dukky_selectors_matches(ctx, ((node_private_t *)priv)->node);
++%}
++
++method Element::closest()
++%{
++	return dukky_selectors_closest(ctx, ((node_private_t *)priv)->node);
++%}
++
++method Element::getElementsByClassName()
++%{
++	return dukky_selectors_by_class_name(ctx, ((node_private_t *)priv)->node);
++%}
+--- a/content/handlers/javascript/duktape/generics.js
++++ b/content/handlers/javascript/duktape/generics.js
+@@ -7,20 +7,41 @@
+  * object which is used by the rest of the bindings.
+  */
+ 
+-var NetSurf = {
++var NetSurf = (function () {
++/* QOS: a proxy's key as a list index, -1 if it isn't one: proxy traps
++ * get property keys as strings ("0"), as the language says (Duktape
++ * gave numbers) */
++function indexOf(key) {
++	if (typeof key == 'number') {
++	    return key;
++	}
++	if (typeof key == 'string' && /^(0|[1-9][0-9]*)$/.test(key)) {
++	    return Number(key);
++	}
++	return -1;
++}
++
++return {
+     /* The make-proxy call for list-type objects */
+     makeListProxy: function(inner) {
+ 	return new Proxy(inner, {
+ 	    has: function(target, key) {
+-		if (typeof key == 'number') {
+-		    return (key >= 0) && (key < target.length);
++		if (indexOf(key) >= 0) {
++		    return indexOf(key) < target.length;
+ 		} else {
+ 		    return key in target;
+ 		}
+ 	    },
+ 	    get: function(target, key) {
+-		if (typeof key == 'number') {
+-		    return target.item(key);
++		if (indexOf(key) >= 0) {
++		    return target.item(indexOf(key));
++		} else if (key === Symbol.iterator) {
++		    /* QOS: for (... of list), [...list] */
++		    return function* () {
++			for (var i = 0; i < target.length; i++) {
++			    yield target.item(i);
++			}
++		    };
+ 		} else {
+ 		    return target[key];
+ 		}
+@@ -31,15 +52,15 @@
+     makeNodeMapProxy: function(inner) {
+ 	return new Proxy(inner, {
+ 	    has: function(target, key) {
+-		if (typeof key == 'number') {
+-		    return (key >= 0) && (key < target.length);
++		if (indexOf(key) >= 0) {
++		    return indexOf(key) < target.length;
+ 		} else {
+ 		    return target.getNamedItem(key) || (key in target);
+ 		}
+ 	    },
+ 	    get: function(target, key) {
+-		if (typeof key == 'number') {
+-		    return target.item(key);
++		if (indexOf(key) >= 0) {
++		    return target.item(indexOf(key));
+ 		} else {
+ 		    var attr = target.getNamedItem(key);
+ 		    if (attr) {
+@@ -127,3 +148,4 @@
+ 	return Formatter.apply(result);
+     }
+ };
++})();
+--- a/content/handlers/javascript/duktape/HTMLCollection.bnd
++++ b/content/handlers/javascript/duktape/HTMLCollection.bnd
+@@ -22,3 +22,46 @@
+ %{
+ 	dom_html_collection_unref(priv->coll);
+ %}
++
++/* QOS: the members (getElementsByClassName makes these, dukky_selectors.c) */
++getter HTMLCollection::length()
++%{
++	uint32_t length = 0;
++	if (dom_html_collection_get_length(priv->coll, &length) != DOM_NO_ERR) {
++		return 0;
++	}
++	duk_push_uint(ctx, (duk_uint_t)length);
++	return 1;
++%}
++
++method HTMLCollection::item()
++%{
++	dom_node *node = NULL;
++	if (dom_html_collection_item(priv->coll, duk_to_uint32(ctx, 0), &node) != DOM_NO_ERR || node == NULL) {
++		duk_push_null(ctx);
++		return 1;
++	}
++	dukky_push_node(ctx, node);
++	dom_node_unref(node);
++	return 1;
++%}
++
++method HTMLCollection::namedItem()
++%{
++	duk_size_t length = 0;
++	const char *text = duk_to_lstring(ctx, 0, &length);
++	dom_string *name = NULL;
++	dom_node *node = NULL;
++	if (dom_string_create((const uint8_t *)text, length, &name) != DOM_NO_ERR) {
++		return duk_error(ctx, DUK_ERR_RANGE_ERROR, "out of memory");
++	}
++	dom_exception err = dom_html_collection_named_item(priv->coll, name, &node);
++	dom_string_unref(name);
++	if (err != DOM_NO_ERR || node == NULL) {
++		duk_push_null(ctx);
++		return 1;
++	}
++	dukky_push_node(ctx, node);
++	dom_node_unref(node);
++	return 1;
++%}
+--- a/content/handlers/javascript/duktape/Makefile
++++ b/content/handlers/javascript/duktape/Makefile
+@@ -55,6 +55,6 @@
+ 
+ $(S_JAVASCRIPT_BINDING): $(BINDINGS)
+ 
+-S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.c
++S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.c duktape/dukky_nodes.c duktape/dukky_selectors.c
+ 
+ CFLAGS += -DDUK_OPT_HAVE_CUSTOM_H
+--- a/content/handlers/javascript/duktape/Navigator.bnd
++++ b/content/handlers/javascript/duktape/Navigator.bnd
+@@ -10,7 +10,36 @@
+ 
+ prologue Navigator()
+ %{
++#include <string.h>
++#include "utils/nsoption.h"
+ #include "utils/useragent.h"
++
++/* The first language of the accept_language option, English without one */
++static void push_language(duk_context *ctx)
++{
++	const char *languages = nsoption_charp(accept_language);
++	size_t length;
++	if (languages == NULL || *languages == '\0') {
++		duk_push_string(ctx, "en");
++		return;
++	}
++	length = strcspn(languages, ",; ");
++	duk_push_lstring(ctx, languages, length);
++}
++%}
++
++getter Navigator::language()
++%{
++	push_language(ctx);
++	return 1;
++%}
++
++getter Navigator::languages()
++%{
++	duk_push_array(ctx);
++	push_language(ctx);
++	duk_put_prop_index(ctx, -2, 0);
++	return 1;
+ %}
+ 
+ method Navigator::taintEnabled()
+--- a/content/handlers/javascript/duktape/netsurf.bnd
++++ b/content/handlers/javascript/duktape/netsurf.bnd
+@@ -64,6 +64,9 @@
+ #include "DOMSettableTokenList.bnd"
+ #include "NamedNodeMap.bnd"
+ #include "Element.bnd"
++#include "DocumentFragment.bnd"
++#include "CharacterData.bnd"
++#include "DocumentType.bnd"
+ #include "HTMLCollection.bnd"
+ #include "Location.bnd"
+ #include "Navigator.bnd"
+--- a/content/handlers/javascript/duktape/Window.bnd
++++ b/content/handlers/javascript/duktape/Window.bnd
+@@ -424,6 +424,12 @@
+ 	return 1;
+ %}
+ 
++getter Window::self()
++%{
++	duk_push_this(ctx);
++	return 1;
++%}
++
+ getter Window::console()
+ %{
+ 	duk_push_this(ctx);
+--- a/content/handlers/javascript/WebIDL/dom.idl
++++ b/content/handlers/javascript/WebIDL/dom.idl
+@@ -49,8 +49,8 @@
+ 
+ [Exposed=(Window,Worker)]
+ interface EventTarget {
+-  void addEventListener(DOMString type, EventListener? callback, optional boolean capture = false);
+-  void removeEventListener(DOMString type, EventListener? callback, optional boolean capture = false);
++  void addEventListener(DOMString type, EventListener? callback, optional any options);
++  void removeEventListener(DOMString type, EventListener? callback, optional any options);
+   boolean dispatchEvent(Event event);
+ };
+ 
+--- a/frontends/framebuffer/gui.c
++++ b/frontends/framebuffer/gui.c
+@@ -470,6 +470,7 @@
+ {
+ 	if (type < fetype) {
+ 		fename = name;
++		fetype = type;
+ 	}
+ }
+ 
+@@ -490,11 +491,11 @@
+ 
+ 	fewidth = nsoption_int(window_width);
+ 	if (fewidth <= 0) {
+-		fewidth = 800;
++		fewidth = 0;	/* QOS: the screen's, from the surface */
+ 	}
+ 	feheight = nsoption_int(window_height);
+ 	if (feheight <= 0) {
+-		feheight = 600;
++		feheight = 0;
+ 	}
+ 
+ 	if ((nsoption_charp(homepage_url) != NULL) && 
+@@ -554,11 +555,17 @@
+  * @param defaults The option table to update.
+  * @return error status.
+  */
++#define NETSURF_QOS_CA_BUNDLE "/data/share/netsurf/ca-bundle.pem"
++
+ static nserror set_defaults(struct nsoption_s *defaults)
+ {
+ 	/* Set defaults for absent option strings */
+ 	nsoption_setnull_charp(cookie_file, strdup("~/.netsurf/Cookies"));
+ 	nsoption_setnull_charp(cookie_jar, strdup("~/.netsurf/Cookies"));
++	/* QOS: the certificates on the data partition, beside the resources */
++	nsoption_setnull_charp(ca_bundle, strdup(NETSURF_QOS_CA_BUNDLE));
++	/* QOS: with JavaScript (Duktape), off in NetSurf's own defaults */
++	nsoption_set_bool(enable_javascript, true);
+ 
+ 	if (nsoption_charp(cookie_file) == NULL ||
+ 	    nsoption_charp(cookie_jar) == NULL) {
+@@ -2240,6 +2247,7 @@
+ 	nsfb = framebuffer_initialise(fename, fewidth, feheight, febpp);
+ 	if (nsfb == NULL)
+ 		die("Unable to initialise framebuffer");
++	nsfb_get_geometry(nsfb, &fewidth, &feheight, NULL);
+ 
+ 	framebuffer_set_cursor(&pointer_image);
+ 
+--- a/content/handlers/javascript/duktape/CharacterData.bnd
++++ b/content/handlers/javascript/duktape/CharacterData.bnd
+@@ -0,0 +1,62 @@
++/* CharacterData binding: QOS's ParentNode and ChildNode members (dukky_nodes.c)
++ */
++
++method CharacterData::before()
++%{
++	return dukky_child_before(ctx, ((node_private_t *)priv)->node);
++%}
++
++method CharacterData::after()
++%{
++	return dukky_child_after(ctx, ((node_private_t *)priv)->node);
++%}
++
++method CharacterData::replaceWith()
++%{
++	return dukky_child_replace_with(ctx, ((node_private_t *)priv)->node);
++%}
++
++method CharacterData::remove()
++%{
++	return dukky_child_remove(ctx, ((node_private_t *)priv)->node);
++%}
++
++getter CharacterData::previousElementSibling()
++%{
++	return dukky_push_element_sibling(ctx, ((node_private_t *)priv)->node, false);
++%}
++
++getter CharacterData::nextElementSibling()
++%{
++	return dukky_push_element_sibling(ctx, ((node_private_t *)priv)->node, true);
++%}
++
++getter CharacterData::data()
++%{
++	dom_string *data = NULL;
++	dom_exception err;
++
++	err = dom_characterdata_get_data((struct dom_characterdata *)((node_private_t *)priv)->node, &data);
++	if (err != DOM_NO_ERR) return 0;
++	if (data == NULL) {
++		duk_push_lstring(ctx, "", 0);
++		return 1;
++	}
++	duk_push_lstring(ctx, dom_string_data(data), dom_string_byte_length(data));
++	dom_string_unref(data);
++	return 1;
++%}
++
++setter CharacterData::data()
++%{
++	dom_string *data;
++	dom_exception err;
++	duk_size_t length;
++	const char *text = duk_safe_to_lstring(ctx, 0, &length);
++
++	err = dom_string_create((const uint8_t *)text, length, &data);
++	if (err != DOM_NO_ERR) return 0;
++	err = dom_characterdata_set_data((struct dom_characterdata *)((node_private_t *)priv)->node, data);
++	dom_string_unref(data);
++	return 0;
++%}
+--- a/content/handlers/javascript/duktape/DocumentFragment.bnd
++++ b/content/handlers/javascript/duktape/DocumentFragment.bnd
+@@ -0,0 +1,38 @@
++/* DocumentFragment binding: QOS's ParentNode and ChildNode members (dukky_nodes.c)
++ */
++
++method DocumentFragment::append()
++%{
++	return dukky_parent_append(ctx, ((node_private_t *)priv)->node);
++%}
++
++method DocumentFragment::prepend()
++%{
++	return dukky_parent_prepend(ctx, ((node_private_t *)priv)->node);
++%}
++
++getter DocumentFragment::firstElementChild()
++%{
++	return dukky_push_first_element_child(ctx, ((node_private_t *)priv)->node);
++%}
++
++getter DocumentFragment::lastElementChild()
++%{
++	return dukky_push_last_element_child(ctx, ((node_private_t *)priv)->node);
++%}
++
++getter DocumentFragment::childElementCount()
++%{
++	return dukky_push_child_element_count(ctx, ((node_private_t *)priv)->node);
++%}
++
++/* QOS: selectors (dukky_selectors.c) */
++method DocumentFragment::querySelector()
++%{
++	return dukky_selectors_query(ctx, ((node_private_t *)priv)->node, false);
++%}
++
++method DocumentFragment::querySelectorAll()
++%{
++	return dukky_selectors_query(ctx, ((node_private_t *)priv)->node, true);
++%}
+--- a/content/handlers/javascript/duktape/DocumentType.bnd
++++ b/content/handlers/javascript/duktape/DocumentType.bnd
+@@ -0,0 +1,22 @@
++/* DocumentType binding: QOS's ParentNode and ChildNode members (dukky_nodes.c)
++ */
++
++method DocumentType::before()
++%{
++	return dukky_child_before(ctx, ((node_private_t *)priv)->node);
++%}
++
++method DocumentType::after()
++%{
++	return dukky_child_after(ctx, ((node_private_t *)priv)->node);
++%}
++
++method DocumentType::replaceWith()
++%{
++	return dukky_child_replace_with(ctx, ((node_private_t *)priv)->node);
++%}
++
++method DocumentType::remove()
++%{
++	return dukky_child_remove(ctx, ((node_private_t *)priv)->node);
++%}

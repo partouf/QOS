@@ -1,0 +1,28 @@
+--- a/quickjs.c	2026-11-01 10:52:03.000000000 +0100
++++ b/quickjs.c	2026-12-21 02:24:54.848726371 +0100
+@@ -7998,6 +7998,15 @@
+     return js_dup(ctx->global_obj);
+ }
+ 
++/* QOS (NetSurf's Duktape API on QuickJS): an object of the caller's as the
++   context's global object, as Duktape's duk_set_global_object */
++void JS_SetGlobalObject(JSContext *ctx, JSValueConst obj)
++{
++    JSValue old = ctx->global_obj;
++    ctx->global_obj = js_dup(obj);
++    JS_FreeValue(ctx, old);
++}
++
+ /* WARNING: obj is freed */
+ JSValue JS_Throw(JSContext *ctx, JSValue obj)
+ {
+--- a/quickjs.h	2026-11-01 10:52:03.000000000 +0100
++++ b/quickjs.h	2026-12-21 02:24:54.850410571 +0100
+@@ -1052,6 +1052,7 @@
+                               const char *input, size_t input_len,
+                               JSEvalOptions *options);
+ JS_EXTERN JSValue JS_GetGlobalObject(JSContext *ctx);
++JS_EXTERN void JS_SetGlobalObject(JSContext *ctx, JSValueConst obj);
+ JS_EXTERN int JS_IsInstanceOf(JSContext *ctx, JSValueConst val, JSValueConst obj);
+ JS_EXTERN int JS_DefineProperty(JSContext *ctx, JSValueConst this_obj,
+                                 JSAtom prop, JSValueConst val,
