@@ -17,6 +17,7 @@
 
 #include <dom/dom.h>
 #include <nsutils/time.h>
+#include <libwapcaplet/libwapcaplet.h>
 
 #include "utils/log.h"
 #include "utils/nsurl.h"
@@ -606,6 +607,24 @@ static void end_of_body(duk_context *ctx, struct dukky_xhr *xhr, duk_idx_t idx)
 
 static void fetch_message(const fetch_msg *msg, void *p);
 
+/* QOS hack: requests to Sentry (sites' error reporting: Compiler
+ * Explorer's) don't go out, they fail as network errors */
+static bool is_blocked(nsurl *url)
+{
+	static const char suffix[] = ".sentry.io";
+	lwc_string *host = nsurl_get_component(url, NSURL_HOST);
+	bool is_blocked = false;
+	if (host != NULL) {
+		const char *name = lwc_string_data(host);
+		size_t length = lwc_string_length(host);
+		is_blocked = (length == sizeof suffix - 2 && strncasecmp(name, suffix + 1, length) == 0) ||
+			(length >= sizeof suffix - 1 &&
+			 strncasecmp(name + length - (sizeof suffix - 1), suffix, sizeof suffix - 1) == 0);
+		lwc_string_unref(host);
+	}
+	return is_blocked;
+}
+
 /* Starts the fetch of url; false if the fetcher refused */
 static bool start_fetch(struct dukky_xhr *xhr, nsurl *url)
 {
@@ -617,7 +636,7 @@ static bool start_fetch(struct dukky_xhr *xhr, nsurl *url)
 	const char *post = NULL;
 	nsurl *referer = NULL;
 
-	if (!fetch_can_fetch(url)) {
+	if (!fetch_can_fetch(url) || is_blocked(url)) {
 		return false;
 	}
 	for (size_t i = 0; i < xhr->request_headers.count; i++) {
