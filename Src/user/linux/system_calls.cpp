@@ -201,6 +201,52 @@ linux_layer::framebuffer::Rest rest_of(const Registers &registers)
 	}
 }
 
+// Whether a path the call takes is a null pointer (EFAULT, as Linux has
+// it; mplayer opens its configuration so without HOME). utimensat's may be
+// null: then it is the descriptor's.
+bool has_null_path(const Registers &registers)
+{
+	const auto [number, a, b, c, d, e, f, flags] = registers;
+	switch (number) {
+	case EXECVE:
+	case OPEN:
+	case CREAT:
+	case ACCESS:
+	case READLINK:
+	case CHDIR:
+	case MKDIR:
+	case UNLINK:
+	case RMDIR:
+	case CHMOD:
+	case MEMFD_CREATE:
+	case TRUNCATE:
+#if defined(__x86_64__)
+	case STAT:
+	case LSTAT:
+	case STATFS:
+#else
+	case TRUNCATE64:
+#endif
+		return a == 0;
+	case RENAME: return a == 0 || b == 0;
+	case OPENAT:
+	case FACCESSAT:
+	case FACCESSAT2:
+	case READLINKAT:
+	case STATX:
+	case MKDIRAT:
+	case UNLINKAT:
+	case FCHMODAT:
+#if defined(__x86_64__)
+	case NEWFSTATAT:
+#endif
+		return b == 0;
+	case RENAMEAT:
+	case RENAMEAT2: return b == 0 || d == 0;
+	default: return false;
+	}
+}
+
 // The system call, carried out with this layer's own GS (a function of its
 // own: nothing of it may run before enter_own)
 [[gnu::noinline]] std::intptr_t carry_out(const Registers &registers)
@@ -218,6 +264,9 @@ linux_layer::framebuffer::Rest rest_of(const Registers &registers)
 	// EDI and EBP; in a 64-bit program RDI, RSI, RDX, R10, R8 and R9
 	const auto [number, a, b, c, d, e, f, flags] = registers;
 	linux_layer::framebuffer::look(calls::rest_of(registers));
+	if (calls::has_null_path(registers)) {
+		return -EFAULT;
+	}
 	switch (number) {
 	case calls::EXIT:
 		if (linux_layer::threads::end_current()) {
