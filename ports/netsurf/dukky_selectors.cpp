@@ -14,6 +14,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <algorithm>
+
 #include <initializer_list>
 
 /* NetSurf's and its libraries' headers are C */
@@ -244,10 +246,7 @@ static void *arena_grow(struct arena *arena, void *items, size_t count, size_t s
 static bool buffer_add(struct buffer *buffer, const char *bytes, size_t length)
 {
 	if (buffer->length + length > buffer->capacity) {
-		size_t capacity = buffer->capacity != 0 ? buffer->capacity : 32;
-		while (capacity < buffer->length + length) {
-			capacity *= 2;
-		}
+		size_t capacity = std::max<size_t>({32, buffer->capacity * 2, buffer->length + length});
 		char *grown = static_cast<char *>(realloc(buffer->data, capacity));
 		if (grown == NULL) {
 			return false;

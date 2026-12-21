@@ -8,6 +8,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <algorithm>
+
 /* NetSurf's and its libraries' headers are C */
 extern "C" {
 #include <dom/dom.h>
@@ -32,10 +34,7 @@ struct Text {
 			return;
 		}
 		if (length + count > capacity) {
-			size_t next = capacity != 0 ? capacity * 2 : 64;
-			while (next < length + count) {
-				next *= 2;
-			}
+			size_t next = std::max<size_t>({64, capacity * 2, length + count});
 			auto grown = static_cast<char *>(realloc(data, next));
 			if (grown == nullptr) {
 				has_failed = true;

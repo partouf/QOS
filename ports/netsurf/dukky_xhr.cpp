@@ -15,6 +15,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <algorithm>
+
 /* NetSurf's and its libraries' headers are C (libcss's with restrict) */
 #define restrict __restrict
 extern "C" {
@@ -547,10 +549,7 @@ static bool headers_received(duk_context *ctx, struct dukky_xhr *xhr, duk_idx_t 
 static bool append_data(struct dukky_xhr *xhr, const uint8_t *data, size_t length)
 {
 	if (xhr->length + length > xhr->capacity) {
-		size_t capacity = xhr->capacity != 0 ? xhr->capacity : 4096;
-		while (capacity < xhr->length + length) {
-			capacity *= 2;
-		}
+		size_t capacity = std::max<size_t>({4096, xhr->capacity * 2, xhr->length + length});
 		uint8_t *grown = static_cast<uint8_t *>(realloc(xhr->data, capacity));
 		if (grown == NULL) {
 			return false;

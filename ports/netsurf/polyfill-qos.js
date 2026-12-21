@@ -388,58 +388,6 @@ function qosCanConstruct(Class, ...argument) {
   }
 })(globalThis);
 
-/* customElements: the registry only. NetSurf's DOM doesn't upgrade elements
- * to the classes defined here, so custom elements stay plain ones. */
-(function (global) {
-  'use strict';
-  if (typeof global.customElements === 'object' && global.customElements !== null) {
-    return;
-  }
-  class CustomElementRegistry {
-    #definitions = new Map();
-    #waiting = new Map();
-    define(name, constructor, options) {
-      name = String(name);
-      if (!/^[a-z][.0-9_a-z\u00b7\u00c0-\uffff]*-[\-.0-9_a-z\u00b7\u00c0-\uffff]*$/.test(name)) {
-        throw new SyntaxError("'" + name + "' is not a valid custom element name");
-      }
-      if (this.#definitions.has(name)) {
-        throw new Error("'" + name + "' has already been defined as a custom element");
-      }
-      this.#definitions.set(name, constructor);
-      const waiting = this.#waiting.get(name);
-      if (waiting !== undefined) {
-        this.#waiting.delete(name);
-        waiting.resolve(constructor);
-      }
-    }
-    get(name) { return this.#definitions.get(String(name)); }
-    getName(constructor) {
-      for (const [name, defined] of this.#definitions) {
-        if (defined === constructor) {
-          return name;
-        }
-      }
-      return null;
-    }
-    whenDefined(name) {
-      name = String(name);
-      if (this.#definitions.has(name)) {
-        return Promise.resolve(this.#definitions.get(name));
-      }
-      if (!this.#waiting.has(name)) {
-        let resolve;
-        const promise = new Promise(r => { resolve = r; });
-        this.#waiting.set(name, { promise, resolve });
-      }
-      return this.#waiting.get(name).promise;
-    }
-    upgrade() {}
-  }
-  global.CustomElementRegistry = CustomElementRegistry;
-  global.customElements = new CustomElementRegistry();
-})(globalThis);
-
 /* matchMedia: (min|max)-(width|height) in px from the window's size when
  * NetSurf gives one, "screen" and "all"; everything else doesn't match.
  * Listeners are kept but never called (the answers don't change). */

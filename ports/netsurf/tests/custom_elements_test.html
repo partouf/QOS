@@ -1,0 +1,24 @@
+<!doctype html><meta charset=utf-8><h1 id=x>no</h1>
+<script>
+var out = [];
+function threw(fn) { try { fn(); return 'no'; } catch (e) { return e.name + (e.message.indexOf('NotSupportedError') === 0 ? ':NotSupported' : ''); } }
+(async function () {
+  try {
+    class A extends HTMLElement {} class B extends HTMLElement {}
+    var pending = customElements.whenDefined('my-a');
+    out.push(customElements.whenDefined('my-a') === pending, customElements.get('my-a'));
+    customElements.define('my-a', A);
+    out.push((await pending) === A, customElements.get('my-a') === A, customElements.getName(A), customElements.getName(B));
+    out.push((await customElements.whenDefined('my-a')) === A);
+    out.push(threw(function () { customElements.define('my-a', B); }), threw(function () { customElements.define('my-b', A); }),
+      threw(function () { customElements.define('my-c', {}); }));
+    out.push(['nohyphen', 'My-el', '1-a', 'font-face', 'annotation-xml', 'my-\u00e9l', 'my-\u{1F600}', 'a-', 'my-el!'].map(function (n) {
+      return n + ':' + threw(function () { customElements.define(n, class extends HTMLElement {}); });
+    }).join(' '));
+    var rejected = 'no';
+    try { await customElements.whenDefined('nohyphen'); } catch (e) { rejected = e.name; }
+    out.push(rejected, customElements instanceof CustomElementRegistry, threw(function () { new CustomElementRegistry(); }), customElements.upgrade(document.body));
+  } catch (e) { out.push('ERROR ' + e + ' ' + e.stack); }
+  console.log('CEDONE ' + out.join(' | '));
+})();
+</script>

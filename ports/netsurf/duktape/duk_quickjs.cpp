@@ -1245,6 +1245,17 @@ duk_bool_t duk_instanceof(duk_context *ctx, duk_idx_t idx1, duk_idx_t idx2)
 	return checked_int(ctx, result) > 0;
 }
 
+/* QOS (not Duktape's): [...] -> [... promise resolve reject] */
+duk_idx_t duk_push_promise(duk_context *ctx)
+{
+	JSValue functions[2];
+	JSValue promise = checked(ctx, JS_NewPromiseCapability(ctx->js, functions));
+	push(ctx, promise);
+	push(ctx, functions[0]);
+	push(ctx, functions[1]);
+	return duk_get_top(ctx) - 3;
+}
+
 duk_bool_t duk_is_function(duk_context *ctx, duk_idx_t idx)
 {
 	return JS_IsFunction(ctx->js, value_at(ctx, idx));

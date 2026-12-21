@@ -15,4 +15,5 @@ void dukky_qos_globals(duk_context *ctx)
 {
 	dukky_css_install(ctx);
 	dukky_crypto_install(ctx);
+	dukky_custom_elements_install(ctx);
 }

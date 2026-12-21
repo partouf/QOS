@@ -170,6 +170,8 @@ const char *duk_get_lstring(duk_context *ctx, duk_idx_t idx, duk_size_t *out_len
 duk_bool_t duk_is_object(duk_context *ctx, duk_idx_t idx);
 duk_bool_t duk_is_function(duk_context *ctx, duk_idx_t idx);
 duk_bool_t duk_instanceof(duk_context *ctx, duk_idx_t idx1, duk_idx_t idx2);
+/* QOS (not Duktape's): [...] -> [... promise resolve reject] */
+duk_idx_t duk_push_promise(duk_context *ctx);
 void *duk_get_buffer_data(duk_context *ctx, duk_idx_t idx, duk_size_t *out_size);
 void duk_json_decode(duk_context *ctx, duk_idx_t idx);
 /* [... target handler] -> [... proxy] (Duktape 2's; flags: 0) */
