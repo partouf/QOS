@@ -85,7 +85,7 @@ Duktape. Not yet a `ports.sh` recipe: built by hand in
 1. QuickJS: unpack `quickjs-ng-0.18.0`, apply `ports/quickjs/qos.patch`,
    build `libquickjs.a` with the QOS compiler (`-O1 -fno-lto`), put it in
    `prefix/lib` and `quickjs.h` in `prefix/include/quickjs`.
-2. The ports `libpng`, `libjpeg`, `freetype`, `expat`, `plutovg` (`./ports.sh NAME`).
+2. The ports `libpng`, `libjpeg`, `brotli`, `freetype` (after `brotli`), `expat`, `plutovg` (`./ports.sh NAME`).
 3. nsgenbind for the build machine (patched; `LDFLAGS= CFLAGS= $NSMAKE
    CC=$BUILD_CC PREFIX=$N/host install`), the buildsystem, then the
    libraries in dependency order with `$NSMAKE install` (libdom with
@@ -331,3 +331,16 @@ directory `src/NAME` against `pristine/NAME`, unpacked from the tarball).
   their most specific argument, `:where()` nothing. libcss had only
   `:not()` of one simple selector and dropped the rest (Font Awesome's
   `:is(.fas, …, .fa)::before`); `tests/selector_list_test.html`.
+- Web fonts (`@font-face`): the fonts of a page's style sheets
+  (`css_stylesheet_font_faces`, libcss) are fetched once per URL into a
+  registry (`desktop/webfonts.c`, `content/handlers/html/webfonts.c`)
+  and the page is laid out again; the framebuffer frontend's font code
+  uses a registered face for the first family of the style that has one
+  (the nearest weight; FreeType from memory, WOFF and WOFF2 too: the port
+  `freetype` with zlib and `brotli`), and its generic faces for
+  characters the web font lacks. Its own widgets' font styles left
+  `families` unset (they were never read). libcss: `content` takes the
+  alternative text after `/` (CSS Generated Content Level 3; left out),
+  and a substituted `font-family` of names only gets the browser's
+  default (the selection's handler, kept for composing). Compiler
+  Explorer's Font Awesome 7 icons show. Not yet: `@supports`.

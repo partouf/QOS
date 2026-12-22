@@ -841,6 +841,27 @@
  	if (gadget->type == GADGET_TEXTAREA) {
  		dom_html_text_area_element *textarea =
  				(dom_html_text_area_element *) node;
+--- a/content/handlers/html/css.c
++++ b/content/handlers/html/css.c
+@@ -43,6 +43,7 @@
+ #include "html/html.h"
+ #include "html/private.h"
+ #include "html/css.h"
++#include "html/webfonts.h"
+ 
+ static nsurl *html_default_stylesheet_url;
+ static nsurl *html_adblock_stylesheet_url;
+@@ -689,6 +690,10 @@
+ 
+ 		if (hsheet->sheet != NULL) {
+ 			sheet = nscss_get_stylesheet(hsheet->sheet);
++			/* QOS: its web fonts (a page's own sheets only) */
++			if (i >= STYLESHEET_START) {
++				html_webfonts_fetch(c, hsheet->sheet);
++			}
+ 		}
+ 
+ 		if (sheet != NULL) {
 --- a/content/handlers/html/dom_event.c
 +++ b/content/handlers/html/dom_event.c
 @@ -711,6 +711,9 @@
@@ -863,7 +884,11 @@
  #include "content/hlcache.h"
  #include "content/content_factory.h"
  #include "content/textsearch.h"
-@@ -64,10 +65,14 @@
+@@ -61,13 +62,18 @@
+ #include "html/private.h"
+ #include "html/dom_event.h"
+ #include "html/css.h"
++#include "html/webfonts.h"
  #include "html/object.h"
  #include "html/html_save.h"
  #include "html/interaction.h"
@@ -878,7 +903,7 @@
  #include "html/imagemap.h"
  #include "html/layout.h"
  #include "html/textselection.h"
-@@ -94,6 +99,20 @@
+@@ -94,6 +100,20 @@
   * \param[in] target  the event target
   * \return true on success
   */
@@ -899,7 +924,7 @@
  static bool fire_dom_event(dom_event *event, dom_node *target)
  {
  	dom_exception exc;
-@@ -213,6 +232,344 @@
+@@ -213,6 +233,344 @@
   * \param c        HTML content to complete conversion of
   * \param success  Whether box tree construction was successful
   */
@@ -1244,7 +1269,7 @@
  static void html_box_convert_done(html_content *c, bool success)
  {
  	nserror err;
-@@ -278,6 +635,12 @@
+@@ -278,6 +636,12 @@
  	html_proceed_to_done(c);
  
  	dom_node_unref(html);
@@ -1257,7 +1282,7 @@
  }
  
  /* Documented in html_internal.h */
-@@ -303,7 +666,8 @@
+@@ -303,7 +667,8 @@
  }
  
  
@@ -1267,7 +1292,7 @@
  {
  	css_fixed device_dpi = nscss_screen_dpi;
  	unsigned f_size;
-@@ -381,6 +745,7 @@
+@@ -381,6 +746,7 @@
  	 * object, but with its target set to the Document object (and
  	 * the currentTarget set to the Window object)
  	 */
@@ -1275,7 +1300,7 @@
  	if (htmlc->jsthread != NULL) {
  		js_fire_event(htmlc->jsthread, "load", htmlc->document, NULL);
  	}
-@@ -897,6 +1262,17 @@
+@@ -897,6 +1263,17 @@
  	/* fire a simple event that bubbles named DOMContentLoaded at
  	 * the Document.
  	 */
@@ -1293,7 +1318,7 @@
  
  	/* get encoding */
  	if (htmlc->encoding == NULL) {
-@@ -1206,6 +1582,17 @@
+@@ -1206,6 +1583,17 @@
  
  	NSLOG(netsurf, INFO, "content %p", c);
  
@@ -1311,6 +1336,14 @@
  	/* If we're still converting a layout, cancel it */
  	if (html->box_conversion_context != NULL) {
  		if (cancel_dom_to_box(html->box_conversion_context) != NSERROR_OK) {
+@@ -1302,6 +1690,7 @@
+ 
+ 	/* Free objects */
+ 	html_object_free_objects(html);
++	html_webfonts_abort(html);	/* QOS */
+ 
+ 	/* free layout */
+ 	html_free_layout(html);
 --- a/content/handlers/html/html.h
 +++ b/content/handlers/html/html.h
 @@ -78,6 +78,7 @@
@@ -1468,6 +1501,16 @@
  				(css_computed_position(c->style) ==
  						CSS_POSITION_ABSOLUTE ||
  				 css_computed_position(c->style) ==
+--- a/content/handlers/html/Makefile
++++ b/content/handlers/html/Makefile
+@@ -7,6 +7,7 @@
+ 	box_special.c		\
+ 	box_textarea.c		\
+ 	css.c			\
++	webfonts.c		\
+ 	css_fetcher.c		\
+ 	dom_event.c		\
+ 	font.c			\
 --- a/content/handlers/html/object.c
 +++ b/content/handlers/html/object.c
 @@ -80,8 +80,46 @@
@@ -1683,8 +1726,13 @@
  #endif
 --- a/content/handlers/html/private.h
 +++ b/content/handlers/html/private.h
-@@ -95,6 +95,9 @@
+@@ -93,8 +93,14 @@
+ typedef struct html_content {
+ 	struct content base;
  
++	/** QOS: its web fonts being fetched (html/webfonts.c) */
++	struct html_webfont_fetch *webfont_fetches;
++
  	dom_hubbub_parser *parser; /**< Parser object handle */
  	bool parse_completed; /**< Whether the parse has been completed */
 +	/** QOS: document.readyState once past "loading": "interactive",
@@ -1693,7 +1741,7 @@
  	bool conversion_begun; /**< Whether or not the conversion has begun */
  
  	/** Document tree */
-@@ -136,6 +139,21 @@
+@@ -136,6 +142,21 @@
  	 * is in progress.
  	 */
  	void *box_conversion_context;
@@ -1715,7 +1763,7 @@
  	/** Box tree, or NULL. */
  	struct box *layout;
  	/** Document background colour. */
-@@ -281,6 +299,37 @@
+@@ -281,6 +302,37 @@
   */
  nserror html_script_free(html_content *htmlc);
  
@@ -2345,6 +2393,239 @@
  
  		switch (html->scripts[i].type) {
  		case HTML_SCRIPT_INLINE:
+--- a/content/handlers/html/webfonts.c
++++ b/content/handlers/html/webfonts.c
+@@ -0,0 +1,207 @@
++/*
++ * QOS: a page's web fonts (content/handlers/html/webfonts.h). For each
++ * @font-face rule, its first src with a format FreeType may read (none
++ * given, WOFF, OpenType/TrueType, one libcss doesn't know such as WOFF2),
++ * fetched through the low-level cache once per URL; what arrives goes
++ * into the registry, and the page is laid out again.
++ */
++
++#include <stdlib.h>
++#include <string.h>
++
++#include <libcss/libcss.h>
++
++#include "utils/log.h"
++#include "utils/nsurl.h"
++#include "content/llcache.h"
++#include "content/hlcache.h"
++#include "content/handlers/css/css.h"
++#include "desktop/webfonts.h"
++#include "desktop/qos_logs.h"
++
++#include "html/private.h"
++#include "html/webfonts.h"
++
++struct html_webfont_fetch {
++	struct html_webfont_fetch *next;
++	struct html_content *html;
++	llcache_handle *handle;
++	nsurl *url;
++	lwc_string *family;
++	int weight;
++	bool is_italic;
++};
++
++/* The URLs whose font arrived (in the registry): not fetched again */
++static nsurl **arrived;
++static size_t arrived_count;
++
++static bool has_arrived(nsurl *url)
++{
++	for (size_t i = 0; i < arrived_count; i++) {
++		if (nsurl_compare(arrived[i], url, NSURL_COMPLETE)) {
++			return true;
++		}
++	}
++	return false;
++}
++
++static void note_arrived(nsurl *url)
++{
++	nsurl **grown = realloc(arrived, (arrived_count + 1) * sizeof(*arrived));
++	if (grown != NULL) {
++		arrived = grown;
++		arrived[arrived_count++] = nsurl_ref(url);
++	}
++}
++
++static int weight_of(uint8_t weight)
++{
++	switch (weight) {
++	case CSS_FONT_WEIGHT_BOLD:
++		return 700;
++	case CSS_FONT_WEIGHT_100: case CSS_FONT_WEIGHT_200: case CSS_FONT_WEIGHT_300:
++	case CSS_FONT_WEIGHT_400: case CSS_FONT_WEIGHT_500: case CSS_FONT_WEIGHT_600:
++	case CSS_FONT_WEIGHT_700: case CSS_FONT_WEIGHT_800: case CSS_FONT_WEIGHT_900:
++		return (weight - CSS_FONT_WEIGHT_100 + 1) * 100;
++	default:
++		return 400;
++	}
++}
++
++/* Unlinks a fetch from its page and frees it */
++static void fetch_finish(struct html_webfont_fetch *fetch)
++{
++	struct html_webfont_fetch **link = &fetch->html->webfont_fetches;
++	while (*link != NULL && *link != fetch) {
++		link = &(*link)->next;
++	}
++	if (*link == fetch) {
++		*link = fetch->next;
++	}
++	llcache_handle_release(fetch->handle);
++	nsurl_unref(fetch->url);
++	lwc_string_unref(fetch->family);
++	free(fetch);
++}
++
++static nserror fetch_callback(llcache_handle *handle, const llcache_event *event, void *pw)
++{
++	struct html_webfont_fetch *fetch = pw;
++	(void) handle;
++
++	switch (event->type) {
++	case LLCACHE_EVENT_DONE: {
++		size_t length = 0;
++		const uint8_t *data = llcache_handle_get_source_data(fetch->handle, &length);
++		if (data != NULL && length > 0 &&
++				webfonts_add(fetch->family, fetch->weight, fetch->is_italic, data, length)) {
++			qos_log_net("web font %s: %s, %d%s, %zu bytes",
++					nsurl_access(fetch->url), lwc_string_data(fetch->family), fetch->weight,
++					fetch->is_italic ? " italic" : "", length);
++			note_arrived(fetch->url);
++			html_schedule_relayout(fetch->html);
++		}
++		fetch_finish(fetch);
++		break;
++	}
++	case LLCACHE_EVENT_ERROR:
++		NSLOG(netsurf, INFO, "web font %s failed", nsurl_access(fetch->url));
++		fetch_finish(fetch);
++		break;
++	default:
++		break;
++	}
++	return NSERROR_OK;
++}
++
++/* Whether a src's format is one FreeType may read */
++static bool is_readable_format(css_font_face_format format)
++{
++	return format == CSS_FONT_FACE_FORMAT_UNSPECIFIED || format == CSS_FONT_FACE_FORMAT_WOFF ||
++		format == CSS_FONT_FACE_FORMAT_OPENTYPE || format == CSS_FONT_FACE_FORMAT_UNKNOWN;
++}
++
++static void font_face_fetch(void *pw, const css_font_face *font_face)
++{
++	struct html_content *c = pw;
++	lwc_string *family = NULL;
++	uint32_t count = 0;
++
++	if (css_font_face_get_font_family(font_face, &family) != CSS_OK || family == NULL ||
++			css_font_face_count_srcs(font_face, &count) != CSS_OK) {
++		return;
++	}
++	for (uint32_t i = 0; i < count; i++) {
++		const css_font_face_src *src = NULL;
++		lwc_string *location = NULL;
++		struct html_webfont_fetch *fetch;
++		nsurl *url = NULL;
++
++		if (css_font_face_get_src(font_face, i, &src) != CSS_OK ||
++				css_font_face_src_location_type(src) != CSS_FONT_FACE_LOCATION_TYPE_URI ||
++				!is_readable_format(css_font_face_src_format(src)) ||
++				css_font_face_src_get_location(src, &location) != CSS_OK || location == NULL ||
++				nsurl_create(lwc_string_data(location), &url) != NSERROR_OK) {
++			continue;
++		}
++		/* there already, or this page fetches it already */
++		bool is_fetched = has_arrived(url);
++		for (fetch = c->webfont_fetches; fetch != NULL && !is_fetched; fetch = fetch->next) {
++			is_fetched = nsurl_compare(fetch->url, url, NSURL_COMPLETE);
++		}
++		if (is_fetched) {
++			nsurl_unref(url);
++			return;
++		}
++		fetch = calloc(1, sizeof(*fetch));
++		if (fetch == NULL) {
++			nsurl_unref(url);
++			return;
++		}
++		fetch->html = c;
++		fetch->url = url;
++		fetch->family = lwc_string_ref(family);
++		fetch->weight = weight_of(css_font_face_font_weight(font_face));
++		fetch->is_italic = css_font_face_font_style(font_face) == CSS_FONT_STYLE_ITALIC ||
++			css_font_face_font_style(font_face) == CSS_FONT_STYLE_OBLIQUE;
++		if (llcache_handle_retrieve(url, 0, content_get_url(&c->base), NULL, fetch_callback, fetch,
++				&fetch->handle) != NSERROR_OK) {
++			nsurl_unref(url);
++			lwc_string_unref(fetch->family);
++			free(fetch);
++			return;
++		}
++		fetch->next = c->webfont_fetches;
++		c->webfont_fetches = fetch;
++		return;	/* the first readable src only */
++	}
++}
++
++/* exported interface documented in html/webfonts.h */
++void html_webfonts_fetch(struct html_content *c, struct hlcache_handle *sheet)
++{
++	css_stylesheet *stylesheet = nscss_get_stylesheet(sheet);
++	struct nscss_import *imports;
++	uint32_t count = 0;
++
++	if (stylesheet != NULL) {
++		css_stylesheet_font_faces(stylesheet, font_face_fetch, c);
++	}
++	imports = nscss_get_imports(sheet, &count);
++	for (uint32_t i = 0; imports != NULL && i < count; i++) {
++		if (imports[i].c != NULL) {
++			html_webfonts_fetch(c, imports[i].c);
++		}
++	}
++}
++
++/* exported interface documented in html/webfonts.h */
++void html_webfonts_abort(struct html_content *c)
++{
++	while (c->webfont_fetches != NULL) {
++		struct html_webfont_fetch *fetch = c->webfont_fetches;
++		llcache_handle_abort(fetch->handle);
++		fetch_finish(fetch);
++	}
++}
+--- a/content/handlers/html/webfonts.h
++++ b/content/handlers/html/webfonts.h
+@@ -0,0 +1,20 @@
++/*
++ * QOS: a page's web fonts: the @font-face rules of its style sheets,
++ * their fonts fetched into the registry (desktop/webfonts.h); the page is
++ * laid out again as each arrives.
++ */
++
++#ifndef NETSURF_HTML_WEBFONTS_H
++#define NETSURF_HTML_WEBFONTS_H
++
++struct html_content;
++struct hlcache_handle;
++
++/* Fetches the fonts of a style sheet's @font-face rules (and of its
++ * imports') that aren't there yet */
++void html_webfonts_fetch(struct html_content *c, struct hlcache_handle *sheet);
++
++/* The page goes: its fetches stop */
++void html_webfonts_abort(struct html_content *c);
++
++#endif
 --- a/content/handlers/javascript/duktape/Attr.bnd
 +++ b/content/handlers/javascript/duktape/Attr.bnd
 @@ -0,0 +1,82 @@
@@ -5082,7 +5363,7 @@
  S_BROWSER := bitmap.c browser.c browser_window.c browser_history.c \
  	download.c frames.c netsurf.c cw_helper.c \
 -	save_complete.c save_text.c selection.c textinput.c gui_factory.c \
-+	save_complete.c save_text.c selection.c textinput.c gui_factory.c qos_logs.cpp qos_js_console.cpp \
++	save_complete.c save_text.c selection.c textinput.c gui_factory.c qos_logs.cpp qos_js_console.cpp webfonts.c \
  	save_pdf.c font_haru.c
  
  S_BROWSER := $(addprefix desktop/,$(S_BROWSER))
@@ -5180,6 +5461,250 @@
 +#endif
 +
 +#endif
+--- a/desktop/webfonts.c
++++ b/desktop/webfonts.c
+@@ -0,0 +1,68 @@
++/*
++ * QOS: web fonts (desktop/webfonts.h)
++ */
++
++#include <stdlib.h>
++#include <string.h>
++
++#include "desktop/webfonts.h"
++
++static struct webfont *webfonts;
++
++static bool is_same_family(lwc_string *a, lwc_string *b)
++{
++	bool is_equal = false;
++	return lwc_string_caseless_isequal(a, b, &is_equal) == lwc_error_ok && is_equal;
++}
++
++/* exported interface documented in desktop/webfonts.h */
++bool webfonts_add(lwc_string *family, int weight, bool is_italic, const uint8_t *data, size_t length)
++{
++	struct webfont *font = calloc(1, sizeof(*font));
++	if (font == NULL) {
++		return false;
++	}
++	font->data = malloc(length);
++	if (font->data == NULL) {
++		free(font);
++		return false;
++	}
++	memcpy(font->data, data, length);
++	font->length = length;
++	font->family = lwc_string_ref(family);
++	font->weight = weight;
++	font->is_italic = is_italic;
++	font->next = webfonts;
++	webfonts = font;
++	return true;
++}
++
++/* exported interface documented in desktop/webfonts.h */
++struct webfont *webfonts_find(lwc_string *family, int weight, bool is_italic)
++{
++	struct webfont *best = NULL;
++	int best_distance = 0;
++	for (struct webfont *font = webfonts; font != NULL; font = font->next) {
++		int distance;
++		if (!is_same_family(font->family, family)) {
++			continue;
++		}
++		distance = abs(font->weight - weight) + (font->is_italic != is_italic ? 1000 : 0);
++		if (best == NULL || distance < best_distance) {
++			best = font;
++			best_distance = distance;
++		}
++	}
++	return best;
++}
++
++/* exported interface documented in desktop/webfonts.h */
++bool webfonts_has_family(lwc_string *family)
++{
++	for (struct webfont *font = webfonts; font != NULL; font = font->next) {
++		if (is_same_family(font->family, family)) {
++			return true;
++		}
++	}
++	return false;
++}
+--- a/desktop/webfonts.h
++++ b/desktop/webfonts.h
+@@ -0,0 +1,38 @@
++/*
++ * QOS: web fonts (CSS Fonts' @font-face): the fonts pages have fetched, by
++ * family, weight and style, for the frontend's font code. The pages fill
++ * it (content/handlers/html/webfonts.c); a font stays for the rest of the
++ * session.
++ */
++
++#ifndef NETSURF_DESKTOP_WEBFONTS_H
++#define NETSURF_DESKTOP_WEBFONTS_H
++
++#include <stdbool.h>
++#include <stddef.h>
++#include <stdint.h>
++
++#include <libwapcaplet/libwapcaplet.h>
++
++struct webfont {
++	struct webfont *next;
++	lwc_string *family;
++	int weight;		/* 100 to 900 */
++	bool is_italic;
++	uint8_t *data;		/* the font file (TrueType, OpenType, WOFF, WOFF2) */
++	size_t length;
++	void *frontend;		/* the frontend's own (its face), NULL at first */
++};
++
++/* Adds a font (data copied); false on memory exhaustion */
++bool webfonts_add(lwc_string *family, int weight, bool is_italic, const uint8_t *data, size_t length);
++
++/* The font of family closest to weight and style (CSS Fonts' matching, in
++ * short: the style first, then the nearest weight), NULL if the family has
++ * none */
++struct webfont *webfonts_find(lwc_string *family, int weight, bool is_italic);
++
++/* Whether a family has any font */
++bool webfonts_has_family(lwc_string *family);
++
++#endif
+--- a/frontends/framebuffer/fbtk/text.c
++++ b/frontends/framebuffer/fbtk/text.c
+@@ -70,6 +70,7 @@
+ 	*padding = (widget->height - *padding - *font_height) / 2;
+ #endif
+ 
++	font_style->families = NULL;	/* QOS: it was left as it was (the font code reads it) */
+ 	font_style->family = PLOT_FONT_FAMILY_SANS_SERIF;
+ 	font_style->size = px_to_pt(*font_height * PLOT_STYLE_SCALE);
+ 	font_style->weight = 400;
+--- a/frontends/framebuffer/font_freetype.c
++++ b/frontends/framebuffer/font_freetype.c
+@@ -34,6 +34,8 @@
+ 
+ #include "framebuffer/gui.h"
+ #include "framebuffer/font.h"
++#include "desktop/webfonts.h"
++#include "desktop/qos_logs.h"
+ #include "framebuffer/findfile.h"
+ 
+ /* glyph cache minimum size */
+@@ -53,6 +55,10 @@
+         char *fontfile; /* path to font */
+         int index; /* index of font */
+         int cidx; /* character map index for unicode */
++        /* QOS: a web font's, in memory (desktop/webfonts.h): NULL for a
++         * font file */
++        const unsigned char *data;
++        long length;
+ } fb_faceid_t;
+ 
+ 
+@@ -88,7 +94,12 @@
+         fb_faceid_t *fb_face = (fb_faceid_t *)face_id;
+         int cidx;
+ 
+-        error = FT_New_Face(library, fb_face->fontfile, fb_face->index, face); 
++        if (fb_face->data != NULL) {
++                /* QOS: a web font */
++                error = FT_New_Memory_Face(library, fb_face->data, fb_face->length, fb_face->index, face);
++        } else {
++                error = FT_New_Face(library, fb_face->fontfile, fb_face->index, face);
++        }
+         if (error) {
+                 NSLOG(netsurf, INFO, "Could not find font (code %d)", error);
+         } else {
+@@ -106,7 +117,7 @@
+                         }
+                 }
+         }
+-        NSLOG(netsurf, INFO, "Loaded face from %s", fb_face->fontfile);
++        NSLOG(netsurf, INFO, "Loaded face from %s", fb_face->fontfile != NULL ? fb_face->fontfile : "a web font");
+ 
+         return error;
+ }
+@@ -342,8 +353,63 @@
+ /**
+  * fill freetype scalar
+  */
++/* QOS: the face of a web font for the style's families (the first that
++ * has one), NULL if none */
++static fb_faceid_t *fb_web_face(const plot_font_style_t *fstyle)
++{
++	bool is_italic = (fstyle->flags & (FONTF_ITALIC | FONTF_OBLIQUE)) != 0;
++
++	for (lwc_string * const *family = fstyle->families; family != NULL && *family != NULL; family++) {
++		struct webfont *font = webfonts_find(*family, fstyle->weight, is_italic);
++		fb_faceid_t *face;
++		FT_Face aface;
++
++		if (font == NULL) {
++			continue;
++		}
++		if (font->frontend != NULL) {
++			return font->frontend;
++		}
++		face = calloc(1, sizeof(*face));
++		if (face == NULL) {
++			return NULL;
++		}
++		face->data = font->data;
++		face->length = (long) font->length;
++		if (FTC_Manager_LookupFace(ft_cmanager, (FTC_FaceID) face, &aface) != 0) {
++			/* not a font FreeType reads: left out from now on */
++			qos_log_net("web font of %s (weight %d) isn't readable by FreeType", lwc_string_data(*family),
++					font->weight);
++			free(face);
++			font->frontend = NULL;
++			continue;
++		}
++		font->frontend = face;
++		qos_log_net("web font of %s (weight %d) in use", lwc_string_data(*family), font->weight);
++		return face;
++	}
++	return NULL;
++}
++
++static void fb_fill_scalar_generic(const plot_font_style_t *fstyle, FTC_Scaler srec);
++
+ static void fb_fill_scalar(const plot_font_style_t *fstyle, FTC_Scaler srec)
+ {
++	/* QOS: a web font, if the style's families have one */
++	fb_faceid_t *web = fb_web_face(fstyle);
++	if (web != NULL) {
++		srec->face_id = (FTC_FaceID) web;
++		srec->width = srec->height = (fstyle->size * 64) / PLOT_STYLE_SCALE;
++		srec->pixel = 0;
++		srec->x_res = srec->y_res = browser_get_dpi();
++		return;
++	}
++	fb_fill_scalar_generic(fstyle, srec);
++}
++
++/* The face of the style's generic family */
++static void fb_fill_scalar_generic(const plot_font_style_t *fstyle, FTC_Scaler srec)
++{
+         int selected_face = FB_FACE_DEFAULT;
+ 
+ 	switch (fstyle->family) {
+@@ -413,6 +479,12 @@
+ 
+         glyph_index = FTC_CMapCache_Lookup(ft_cmap_cache, srec.face_id,
+ 			fb_face->cidx, ucs4);
++        if (glyph_index == 0 && fb_face->data != NULL) {
++                /* QOS: a character the web font hasn't: the generic face's */
++                fb_fill_scalar_generic(fstyle, &srec);
++                fb_face = (fb_faceid_t *)srec.face_id;
++                glyph_index = FTC_CMapCache_Lookup(ft_cmap_cache, srec.face_id, fb_face->cidx, ucs4);
++        }
+ 
+         error = FTC_ImageCache_LookupScaler(ft_image_cache, 
+                                             &srec, 
 --- a/frontends/framebuffer/framebuffer.c
 +++ b/frontends/framebuffer/framebuffer.c
 @@ -27,6 +27,7 @@

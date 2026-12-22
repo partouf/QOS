@@ -590,6 +590,27 @@
  		if (token->type != CSS_TOKEN_IDENT ||
  				lwc_string_caseless_isequal(token->idata,
  					strings[AND], &match) != lwc_error_ok ||
+--- a/src/parse/properties/content.c
++++ b/src/parse/properties/content.c
+@@ -413,6 +413,18 @@
+ 			token = parserutils_vector_iterate(vector, ctx);
+ 		} /* while */
+ 
++		/* QOS: CSS Generated Content Level 3's alternative text, "/"
++		 * and what follows (for screen readers): left out, up to an
++		 * "!important" */
++		consumeWhitespace(vector, ctx);
++		token = parserutils_vector_peek(vector, *ctx);
++		if (token != NULL && tokenIsChar(token, '/')) {
++			while ((token = parserutils_vector_peek(vector, *ctx)) != NULL &&
++					tokenIsChar(token, '!') == false) {
++				parserutils_vector_iterate(vector, ctx);
++			}
++		}
++
+ 		/* Write list terminator */
+ 		css__stylesheet_style_append(result, CONTENT_NORMAL);
+ 	}
 --- a/src/parse/propstrings.c
 +++ b/src/parse/propstrings.c
 @@ -80,6 +80,8 @@
@@ -1424,7 +1445,7 @@
 +}
 --- a/src/select/custom.h
 +++ b/src/select/custom.h
-@@ -0,0 +1,119 @@
+@@ -0,0 +1,123 @@
 +/*
 + * This file is part of LibCSS
 + * Licensed under the MIT License,
@@ -1498,10 +1519,14 @@
 +	css_custom_parse_params params;
 +} css_pending_declaration;
 +
-+/* A partial style's pending declarations, in cascade order */
++/* A partial style's pending declarations, in cascade order; the
++ * selection's handler, which some properties ask for defaults (a
++ * font-family of names only: ua_default_for_property) */
 +typedef struct css_pending_declarations {
 +	uint32_t refcount;
 +	uint32_t count;
++	css_select_handler *handler;
++	void *pw;
 +	css_pending_declaration items[];
 +} css_pending_declarations;
 +
@@ -1722,7 +1747,7 @@
  	}
  
  	/* Invert match, if the detail requests it */
-@@ -2727,6 +2808,322 @@
+@@ -2727,6 +2808,326 @@
  	return error;
  }
  
@@ -1897,6 +1922,8 @@
 +				return CSS_NOMEM;
 +			}
 +			pending->refcount = 1;
++			pending->handler = state->handler;
++			pending->pw = state->pw;
 +			for (uint32_t k = 0; k < state->n_pending; k++) {
 +				css_pending_declaration *item = &pending->items[pending->count];
 +				bool has_ops = false;
@@ -1973,6 +2000,8 @@
 +	state->current_pseudo = CSS_PSEUDO_ELEMENT_NONE;
 +	state->current_origin = CSS_ORIGIN_AUTHOR;
 +	state->unit_ctx = unit_ctx;
++	state->handler = pending->handler;
++	state->pw = pending->pw;
 +
 +	for (uint32_t d = 0; d < pending->count && error == CSS_OK; d++) {
 +		const css_pending_declaration *declaration = &pending->items[d];
@@ -2045,7 +2074,7 @@
  css_error cascade_style(const css_style *style, css_select_state *state)
  {
  	css_style s = *style;
-@@ -2740,7 +3137,13 @@
+@@ -2740,7 +3141,13 @@
  
  		op = getOpcode(opv);
  
@@ -2060,7 +2089,7 @@
  		if (error != CSS_OK)
  			return error;
  	}
-@@ -2845,6 +3248,9 @@
+@@ -2845,6 +3252,9 @@
  		existing->origin = state->current_origin;
  		existing->important = important;
  		existing->explicit_default = explicit_default;
@@ -2070,7 +2099,7 @@
  	}
  
  	return outranks;
-@@ -2959,3 +3365,46 @@
+@@ -2959,3 +3369,46 @@
  }
  #endif
  

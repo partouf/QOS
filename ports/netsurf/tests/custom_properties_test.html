@@ -16,10 +16,13 @@
 .l { --display: inline-block; } .l span { display: var(--display, block); }
 #m { --main: initial; color: var(--main, rgb(4, 5, 6)); }
 #n { color: rgb(9, 9, 9); }
+#o { --f: "Some Font", monospace; font-family: var(--f); }
+/* names only: libcss asks the browser for its default family */
+#q { --g: "No Such Font"; font-family: var(--g); }
 </style>
 <p id=a>a</p><p id=b>b</p><p id=c>c</p><p id=d>d</p><p id=e>e</p><p id=f>f</p>
 <p id=g>g</p><p id=h>h</p><div id=i><span>i</span></div><p id=j>j</p><p id=k>k</p>
-<div class=l><span>l</span></div><p id=m>m</p><p id=n>n</p>
+<div class=l><span>l</span></div><p id=m>m</p><p id=n>n</p><p id=o>o</p><p id=q>q</p>
 <script>
 // (while the page is parsed NetSurf has no author style sheets in its
 // selection yet: a plain rule shows it)
@@ -41,6 +44,8 @@ t('i', cs('#i span', 'fontSize') === '40px');
 t('j', cs('#j', 'color') === 'rgb(10, 20, 30)');
 t('l', cs('.l span', 'display') === 'inline-block');
 t('m', cs('#m', 'color') === 'rgb(4, 5, 6)');
+t('o', cs('#o', 'fontFamily').indexOf('monospace') >= 0);
+t('q', cs('#q', 'fontFamily').indexOf('No Such Font') >= 0);
 console.log('CP ' + r.join(','));
 });
 </script>
