@@ -21,6 +21,24 @@
  css_error css_select_font_faces_results_destroy(
  		css_select_font_faces_results *results);
  
+--- a/include/libcss/stylesheet.h
++++ b/include/libcss/stylesheet.h
+@@ -160,6 +160,15 @@
+ 
+ css_error css_stylesheet_size(css_stylesheet *sheet, size_t *size);
+ 
++/* QOS: a @font-face rule of a stylesheet, as css_stylesheet_font_faces
++ * gives them */
++typedef void (*css_font_face_fn)(void *pw, const css_font_face *font_face);
++
++/* QOS: calls fn for each @font-face rule of the stylesheet (not of its
++ * imports, which are stylesheets of their own), in order, those in @media
++ * blocks too */
++css_error css_stylesheet_font_faces(const css_stylesheet *sheet, css_font_face_fn fn, void *pw);
++
+ #ifdef __cplusplus
+ }
+ #endif
 --- a/src/bytecode/bytecode.h
 +++ b/src/bytecode/bytecode.h
 @@ -84,6 +84,15 @@
@@ -69,7 +87,194 @@
  
  #include <parserutils/utils/stack.h>
  
-@@ -1842,6 +1844,194 @@
+@@ -1278,6 +1280,129 @@
+ 	return CSS_OK;
+ }
+ 
++/* QOS: whether :not()'s argument (from ctx) is one simple selector,
++ * followed by ')' (CSS 2/3's :not(), which libcss always had) */
++static bool qos_is_simple_not(css_language *c, const parserutils_vector *vector, int32_t ctx)
++{
++	const css_token *token = parserutils_vector_peek(vector, ctx);
++	css_error error;
++
++	if (token == NULL) {
++		return false;
++	}
++	if (token->type == CSS_TOKEN_IDENT || tokenIsChar(token, '*') || tokenIsChar(token, '|')) {
++		css_qname qname;
++		error = parseTypeSelector(c, vector, &ctx, &qname);
++	} else {
++		css_selector_detail det;
++		error = parseSpecific(c, vector, &ctx, true, &det);
++		if (error == CSS_OK && (det.type == CSS_SELECTOR_IS_LIST || det.type == CSS_SELECTOR_WHERE_LIST)) {
++			/* a list inside: :not()'s list form (this one goes) */
++			for (css_selector **each = det.value.selectors; each != NULL && *each != NULL; each++) {
++				css__stylesheet_selector_destroy(c->sheet, *each);
++			}
++			free(det.value.selectors);
++			error = CSS_INVALID;
++		}
++	}
++	if (error != CSS_OK) {
++		return false;
++	}
++	consumeWhitespace(vector, &ctx);
++	token = parserutils_vector_peek(vector, ctx);
++	return token != NULL && tokenIsChar(token, ')');
++}
++
++/* QOS: whether a selector chain has a pseudo-element (not allowed in a
++ * selector list's arguments) */
++static bool qos_has_pseudo_element(const css_selector *selector)
++{
++	for (; selector != NULL; selector = selector->combinator) {
++		for (const css_selector_detail *detail = &selector->data; detail != NULL;
++				detail = detail->next ? detail + 1 : NULL) {
++			if (detail->type == CSS_SELECTOR_PSEUDO_ELEMENT) {
++				return true;
++			}
++		}
++	}
++	return false;
++}
++
++/* QOS: the selector list of :is(), :where() or :not() (Selectors Level 4),
++ * up to its ')' (left for the caller); forgiving: an argument that doesn't
++ * parse is left out. A NULL-terminated list, maybe with none. */
++static css_error qos_parse_selector_list(css_language *c, const parserutils_vector *vector, int32_t *ctx,
++		css_selector ***result)
++{
++	css_selector **list = NULL;
++	size_t count = 0;
++	const css_token *token;
++
++	list = calloc(1, sizeof(*list));
++	if (list == NULL) {
++		return CSS_NOMEM;
++	}
++	while (true) {
++		css_selector *selector = NULL;
++		css_error error;
++
++		consumeWhitespace(vector, ctx);
++		token = parserutils_vector_peek(vector, *ctx);
++		if (token == NULL) {
++			break;
++		}
++		if (tokenIsChar(token, ')')) {
++			break;
++		}
++		error = parseSelector(c, vector, ctx, &selector);
++		consumeWhitespace(vector, ctx);
++		token = parserutils_vector_peek(vector, *ctx);
++		if (error == CSS_OK && selector != NULL && !qos_has_pseudo_element(selector) &&
++				token != NULL && (tokenIsChar(token, ',') || tokenIsChar(token, ')'))) {
++			css_selector **grown = realloc(list, (count + 2) * sizeof(*list));
++			if (grown == NULL) {
++				css__stylesheet_selector_destroy(c->sheet, selector);
++				*result = list;
++				return CSS_NOMEM;
++			}
++			list = grown;
++			list[count++] = selector;
++			list[count] = NULL;
++		} else {
++			int depth = 0;
++			if (error == CSS_NOMEM) {
++				if (selector != NULL)
++					css__stylesheet_selector_destroy(c->sheet, selector);
++				*result = list;
++				return error;
++			}
++			if (selector != NULL) {
++				css__stylesheet_selector_destroy(c->sheet, selector);
++			}
++			/* leave the argument out: on to the next ',' or the ')' */
++			while ((token = parserutils_vector_peek(vector, *ctx)) != NULL) {
++				if (depth == 0 && (tokenIsChar(token, ',') || tokenIsChar(token, ')'))) {
++					break;
++				}
++				if (token->type == CSS_TOKEN_FUNCTION || tokenIsChar(token, '(')) {
++					depth++;
++				} else if (tokenIsChar(token, ')')) {
++					depth--;
++				}
++				parserutils_vector_iterate(vector, ctx);
++			}
++		}
++		token = parserutils_vector_peek(vector, *ctx);
++		if (token != NULL && tokenIsChar(token, ',')) {
++			parserutils_vector_iterate(vector, ctx);
++			continue;
++		}
++		break;
++	}
++	*result = list;
++	return CSS_OK;
++}
++
+ css_error parsePseudo(css_language *c, const parserutils_vector *vector,
+ 		int32_t *ctx, bool in_not, css_selector_detail *specific)
+ {
+@@ -1312,6 +1437,8 @@
+ 		{ DISABLED, CSS_SELECTOR_PSEUDO_CLASS },
+ 		{ CHECKED, CSS_SELECTOR_PSEUDO_CLASS },
+ 		{ NOT, CSS_SELECTOR_PSEUDO_CLASS },
++		{ IS, CSS_SELECTOR_PSEUDO_CLASS },
++		{ WHERE, CSS_SELECTOR_PSEUDO_CLASS },
+ 
+ 		{ FIRST_LINE, CSS_SELECTOR_PSEUDO_ELEMENT },
+ 		{ FIRST_LETTER, CSS_SELECTOR_PSEUDO_ELEMENT },
+@@ -1402,6 +1529,15 @@
+ 				return error;
+ 
+ 			value_type = CSS_SELECTOR_DETAIL_VALUE_NTH;
++		} else if (fun_type == IS || fun_type == WHERE ||
++				(fun_type == NOT && !qos_is_simple_not(c, vector, *ctx))) {
++			/* QOS: a selector list (Selectors Level 4) */
++			error = qos_parse_selector_list(c, vector, ctx, &detail_value.selectors);
++			if (error != CSS_OK)
++				return error;
++			type = fun_type == WHERE ? CSS_SELECTOR_WHERE_LIST : CSS_SELECTOR_IS_LIST;
++			value_type = CSS_SELECTOR_DETAIL_VALUE_NTH;
++			negate = fun_type == NOT;
+ 		} else if (fun_type == NOT) {
+ 			/* type_selector | specific */
+ 			token = parserutils_vector_peek(vector, *ctx);
+@@ -1541,7 +1677,8 @@
+ 			tokenIsChar(token, '+') == false &&
+ 			tokenIsChar(token, '>') == false &&
+ 			tokenIsChar(token, '~') == false &&
+-			tokenIsChar(token, ',') == false) {
++			tokenIsChar(token, ',') == false &&
++			tokenIsChar(token, ')') == false) {	/* (QOS: a selector list's end) */
+ 		error = parseAppendSpecific(c, vector, ctx, parent);
+ 		if (error != CSS_OK)
+ 			return error;
+@@ -1739,8 +1876,10 @@
+ 		return error;
+ 	*result = selector;
+ 
++	/* (QOS: a selector in a selector list ends at its ')' too) */
+ 	while ((token = parserutils_vector_peek(vector, *ctx)) != NULL &&
+-			tokenIsChar(token, ',') == false) {
++			tokenIsChar(token, ',') == false &&
++			tokenIsChar(token, ')') == false) {
+ 		css_combinator comb = CSS_COMBINATOR_NONE;
+ 		css_selector *other = NULL;
+ 
+@@ -1757,7 +1896,8 @@
+ 		if (comb == CSS_COMBINATOR_ANCESTOR &&
+ 				((token = parserutils_vector_peek(vector,
+ 					*ctx)) == NULL ||
+-				tokenIsChar(token, ',')))
++				tokenIsChar(token, ',') ||
++				tokenIsChar(token, ')')))
+ 			continue;
+ 
+ 		error = parseSimpleSelector(c, vector, ctx, &other);
+@@ -1842,6 +1982,194 @@
   * Property parsing functions						      *
   ******************************************************************************/
  
@@ -264,7 +469,7 @@
  css_error parseProperty(css_language *c, const css_token *property,
  		const parserutils_vector *vector, int32_t *ctx, css_rule *rule)
  {
-@@ -1852,6 +2042,13 @@
+@@ -1852,6 +2180,13 @@
  	css_style *style = NULL;
  	const css_token *token;
  
@@ -278,7 +483,7 @@
  	/* Find property index */
  	/** \todo improve on this linear search */
  	for (i = FIRST_PROP; i <= LAST_PROP; i++) {
-@@ -1864,6 +2061,19 @@
+@@ -1864,6 +2199,19 @@
  	if (i == LAST_PROP + 1)
  		return CSS_INVALID;
  
@@ -385,6 +590,28 @@
  		if (token->type != CSS_TOKEN_IDENT ||
  				lwc_string_caseless_isequal(token->idata,
  					strings[AND], &match) != lwc_error_ok ||
+--- a/src/parse/propstrings.c
++++ b/src/parse/propstrings.c
+@@ -80,6 +80,8 @@
+ 	SMAP("disabled"),
+ 	SMAP("checked"),
+ 	SMAP("not"),
++	SMAP("is"),
++	SMAP("where"),
+ 
+ 	SMAP("first-line"),
+ 	SMAP("first-letter"),
+--- a/src/parse/propstrings.h
++++ b/src/parse/propstrings.h
+@@ -31,6 +31,8 @@
+ 	ROOT, NTH_CHILD, NTH_LAST_CHILD, NTH_OF_TYPE, NTH_LAST_OF_TYPE,
+ 	LAST_CHILD, FIRST_OF_TYPE, LAST_OF_TYPE, ONLY_CHILD,
+ 	ONLY_OF_TYPE, EMPTY, TARGET, ENABLED, DISABLED, CHECKED, NOT,
++	/* QOS: selector lists (Selectors Level 4) */
++	IS, WHERE,
+ 
+ 	/* Pseudo elements */
+ 	FIRST_LINE, FIRST_LETTER, BEFORE, AFTER,
 --- a/src/select/arena.c
 +++ b/src/select/arena.c
 @@ -9,6 +9,7 @@
@@ -1423,7 +1650,79 @@
  	/* If this is the root element, then we must ensure that all
  	 * length values are absolute, display and float are correctly
  	 * computed, and the default border-{top,right,bottom,left}-color
-@@ -2727,6 +2750,322 @@
+@@ -2479,6 +2502,54 @@
+ 	}
+ }
+ 
++/* QOS: whether a selector chain (its rightmost selector) matches node,
++ * without cascading (for selector lists: :is(), :where(), :not()) */
++static css_error qos_selector_matches(css_select_ctx *ctx, const css_selector *selector,
++		css_select_state *state, void *node, bool *match)
++{
++	const css_selector *s = selector;
++	css_pseudo_element pseudo;
++	bool rejected_by_cache;
++	css_error error;
++
++	*match = false;
++	/* (the rightmost element name: for a rule, the hash has matched it) */
++	if (s->data.qname.name != ctx->str.universal) {
++		error = state->handler->node_has_name(state->pw, node, &s->data.qname, match);
++		if (error != CSS_OK || *match == false) {
++			return error;
++		}
++	}
++	error = match_details(ctx, node, &s->data, state, match, &pseudo);
++	if (error != CSS_OK || *match == false) {
++		return error;
++	}
++	while (s != NULL) {
++		void *next_node = NULL;
++		if (s->data.comb != CSS_COMBINATOR_NONE &&
++				s->combinator->data.qname.name != ctx->str.universal) {
++			error = match_named_combinator(ctx, s->data.comb, s->combinator, state, node, &next_node);
++		} else if (s->data.comb != CSS_COMBINATOR_NONE) {
++			error = match_universal_combinator(ctx, s->data.comb, s->combinator, state, node, false,
++					&rejected_by_cache, &next_node);
++		} else {
++			break;
++		}
++		if (error != CSS_OK) {
++			*match = false;
++			return error;
++		}
++		if (next_node == NULL) {
++			*match = false;
++			return CSS_OK;
++		}
++		s = s->combinator;
++		node = next_node;
++	}
++	*match = true;
++	return CSS_OK;
++}
++
+ css_error match_detail(css_select_ctx *ctx, void *node,
+ 		const css_selector_detail *detail, css_select_state *state,
+ 		bool *match, css_pseudo_element *pseudo_element)
+@@ -2718,6 +2789,16 @@
+ 				match);
+ 		add_node_flags(node, state, CSS_NODE_FLAGS_TAINT_ATTRIBUTE);
+ 		break;
++	case CSS_SELECTOR_IS_LIST:
++	case CSS_SELECTOR_WHERE_LIST:
++		/* QOS: :is(), :where(), :not() with a list: any of them */
++		*match = false;
++		for (css_selector **each = detail->value.selectors;
++				each != NULL && *each != NULL && *match == false &&
++				error == CSS_OK; each++) {
++			error = qos_selector_matches(ctx, *each, state, node, match);
++		}
++		break;
+ 	}
+ 
+ 	/* Invert match, if the detail requests it */
+@@ -2727,6 +2808,322 @@
  	return error;
  }
  
@@ -1746,7 +2045,7 @@
  css_error cascade_style(const css_style *style, css_select_state *state)
  {
  	css_style s = *style;
-@@ -2740,7 +3079,13 @@
+@@ -2740,7 +3137,13 @@
  
  		op = getOpcode(opv);
  
@@ -1761,7 +2060,7 @@
  		if (error != CSS_OK)
  			return error;
  	}
-@@ -2845,6 +3190,9 @@
+@@ -2845,6 +3248,9 @@
  		existing->origin = state->current_origin;
  		existing->important = important;
  		existing->explicit_default = explicit_default;
@@ -1771,7 +2070,7 @@
  	}
  
  	return outranks;
-@@ -2959,3 +3307,46 @@
+@@ -2959,3 +3365,46 @@
  }
  #endif
  
@@ -1901,6 +2200,119 @@
  static inline void advance_bytecode(css_style *style, uint32_t n_bytes)
  {
  	style->used -= (n_bytes / sizeof(css_code_t));
+--- a/src/stylesheet.c
++++ b/src/stylesheet.c
+@@ -834,6 +834,19 @@
+  * \param selector  The selector to destroy
+  * \return CSS_OK on success, appropriate error otherwise
+  */
++/* QOS: a selector list's selectors (CSS_SELECTOR_IS_LIST, _WHERE_LIST) */
++static void qos_destroy_selector_list(css_stylesheet *sheet, css_selector_detail *detail)
++{
++	if ((detail->type == CSS_SELECTOR_IS_LIST || detail->type == CSS_SELECTOR_WHERE_LIST) &&
++			detail->value.selectors != NULL) {
++		for (css_selector **each = detail->value.selectors; *each != NULL; each++) {
++			css__stylesheet_selector_destroy(sheet, *each);
++		}
++		free(detail->value.selectors);
++		detail->value.selectors = NULL;
++	}
++}
++
+ css_error css__stylesheet_selector_destroy(css_stylesheet *sheet,
+ 		css_selector *selector)
+ {
+@@ -854,6 +867,7 @@
+ 			if (detail->qname.ns != NULL)
+ 				lwc_string_unref(detail->qname.ns);
+ 			lwc_string_unref(detail->qname.name);
++			qos_destroy_selector_list(sheet, detail);
+ 
+ 			if (detail->value_type ==
+ 					CSS_SELECTOR_DETAIL_VALUE_STRING &&
+@@ -874,6 +888,7 @@
+ 		if (detail->qname.ns != NULL)
+ 			lwc_string_unref(detail->qname.ns);
+ 		lwc_string_unref(detail->qname.name);
++		qos_destroy_selector_list(sheet, detail);
+ 
+ 		if (detail->value_type == CSS_SELECTOR_DETAIL_VALUE_STRING &&
+ 				detail->value.string != NULL) {
+@@ -998,6 +1013,20 @@
+ 	case CSS_SELECTOR_ELEMENT:
+ 		(*parent)->specificity += CSS_SPECIFICITY_D;
+ 		break;
++	case CSS_SELECTOR_IS_LIST: {
++		/* QOS: :is() and :not(): the most specific argument's;
++		 * :where(): none */
++		uint32_t most = 0;
++		for (css_selector **each = detail->value.selectors; each != NULL && *each != NULL; each++) {
++			if ((*each)->specificity > most) {
++				most = (*each)->specificity;
++			}
++		}
++		(*parent)->specificity += most;
++		break;
++	}
++	case CSS_SELECTOR_WHERE_LIST:
++		break;
+ 	}
+ 
+ 	return CSS_OK;
+@@ -1719,3 +1748,28 @@
+ 
+ 	return bytes;
+ }
++
++/* QOS: a list of rules' @font-face rules, those in @media blocks too */
++static void qos_rule_font_faces(const css_rule *rule, css_font_face_fn fn, void *pw)
++{
++	for (; rule != NULL; rule = rule->next) {
++		if (rule->type == CSS_RULE_FONT_FACE) {
++			const css_rule_font_face *font_face = (const css_rule_font_face *) rule;
++			if (font_face->font_face != NULL) {
++				fn(pw, font_face->font_face);
++			}
++		} else if (rule->type == CSS_RULE_MEDIA) {
++			qos_rule_font_faces(((const css_rule_media *) rule)->first_child, fn, pw);
++		}
++	}
++}
++
++/* QOS: exported interface documented in include/libcss/stylesheet.h */
++css_error css_stylesheet_font_faces(const css_stylesheet *sheet, css_font_face_fn fn, void *pw)
++{
++	if (sheet == NULL || fn == NULL) {
++		return CSS_BADPARM;
++	}
++	qos_rule_font_faces(sheet->rule_list, fn, pw);
++	return CSS_OK;
++}
+--- a/src/stylesheet.h
++++ b/src/stylesheet.h
+@@ -45,7 +45,13 @@
+ 	CSS_SELECTOR_ATTRIBUTE_INCLUDES,
+ 	CSS_SELECTOR_ATTRIBUTE_PREFIX,
+ 	CSS_SELECTOR_ATTRIBUTE_SUFFIX,
+-	CSS_SELECTOR_ATTRIBUTE_SUBSTRING
++	CSS_SELECTOR_ATTRIBUTE_SUBSTRING,
++	/* QOS: :is() (and, negated, :not() with a selector list) and
++	 * :where() (Selectors Level 4): value.selectors, a NULL-terminated
++	 * list of selectors (each the rightmost of its chain); value_type
++	 * CSS_SELECTOR_DETAIL_VALUE_NTH, so the string handling leaves it */
++	CSS_SELECTOR_IS_LIST,
++	CSS_SELECTOR_WHERE_LIST
+ } css_selector_type;
+ 
+ typedef enum css_combinator {
+@@ -63,6 +69,7 @@
+ 
+ typedef union css_selector_detail_value {
+ 	lwc_string *string;		/**< Interned string, or NULL */
++	struct css_selector **selectors;	/**< QOS: of a selector list */
+ 	struct {
+ 		int32_t a;
+ 		int32_t b;
 --- a/src/select/autogenerated_computed.h
 +++ b/src/select/autogenerated_computed.h
 @@ -279,6 +279,11 @@

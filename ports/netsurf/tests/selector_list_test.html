@@ -1,0 +1,36 @@
+<!doctype html><meta charset=utf-8>
+<title>Selector lists</title>
+<style>
+:is(.a, .b) { color: rgb(1, 0, 0); }
+div :is(span.x, em) { color: rgb(2, 0, 0); }
+:where(#w) { color: rgb(3, 0, 0); }
+#w2 { color: rgb(4, 0, 0); } :where(#w2) { color: rgb(9, 9, 9); }
+#i1 { color: rgb(9, 9, 9); } :is(#i1, .nothing) { color: rgb(5, 0, 0); }
+p:not(.n1, .n2) { background-color: rgb(0, 0, 6); }
+.f:is(.bad<<, .f2) { color: rgb(7, 0, 0); }
+:is(.c1 .c2) { color: rgb(8, 0, 0); }
+</style>
+<p class=a id=a>a</p><p class=b id=b>b</p>
+<div><span class=x id=x>x</span><em id=em>em</em></div><span class=x id=x2>x outside</span>
+<p id=w>where</p><p id=w2>where2</p><p id=i1>is-id</p>
+<p class=n1 id=n1>n1</p><p class=n3 id=n3>n3</p>
+<p class="f f2" id=f>forgiving</p>
+<div class=c1><p class=c2 id=c2>c2</p></div><p class=c2 id=c3>c3</p>
+<script>
+window.addEventListener('load', function () {
+var r = [];
+function c(id, p) { return getComputedStyle(document.getElementById(id))[p || 'color']; }
+function t(name, ok) { r.push(ok ? 1 : name); }
+t('is', c('a') === 'rgb(1, 0, 0)' && c('b') === 'rgb(1, 0, 0)');
+t('nested', c('x') === 'rgb(2, 0, 0)' && c('em') === 'rgb(2, 0, 0)' && c('x2') !== 'rgb(2, 0, 0)');
+t('where', c('w') === 'rgb(3, 0, 0)');
+// :where() adds no specificity: #w2 wins over the later :where(#w2)
+t('where-0', c('w2') === 'rgb(4, 0, 0)');
+// :is() has its most specific argument's: the later :is(#i1, ...) wins
+t('is-spec', c('i1') === 'rgb(5, 0, 0)');
+t('not-list', c('n1', 'backgroundColor') !== 'rgb(0, 0, 6)' && c('n3', 'backgroundColor') === 'rgb(0, 0, 6)');
+t('forgiving', c('f') === 'rgb(7, 0, 0)');
+t('complex', c('c2') === 'rgb(8, 0, 0)' && c('c3') !== 'rgb(8, 0, 0)');
+console.log('SL ' + r.join(','));
+});
+</script>

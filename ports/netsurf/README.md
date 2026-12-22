@@ -325,3 +325,9 @@ directory `src/NAME` against `pristine/NAME`, unpacked from the tarball).
   substituted (fallbacks, nesting; one that fails is `unset`), parsed once
   per text; the root, not composed, at the end of selection.
   `tests/custom_properties_test.html`.
+- Selector lists (Selectors Level 4, libcss): `:is()`, `:where()` and
+  `:not()` with a list of selectors, complex ones too, forgiving (an
+  argument that doesn't parse is left out); `:is()` and `:not()` count
+  their most specific argument, `:where()` nothing. libcss had only
+  `:not()` of one simple selector and dropped the rest (Font Awesome's
+  `:is(.fas, …, .fa)::before`); `tests/selector_list_test.html`.
