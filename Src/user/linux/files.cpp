@@ -1,5 +1,6 @@
 // The Linux system calls for files (files.h), with libposix
 #include "files.h"
+#include "perf_events.h"
 #include "directories.h"
 #include "framebuffer.h"
 #include "../compat/posix/descriptors.h"
@@ -677,6 +678,9 @@ std::int32_t device_control(const std::uint32_t descriptor, const std::uint32_t 
 	}
 	if (path_behind(static_cast<int>(descriptor)) == sound::PATH) {
 		return sound::control(request, argument);
+	}
+	if (perf_events::is_event(descriptor)) {
+		return perf_events::control(descriptor, request, argument);
 	}
 	// for every kind of descriptor (libuv: its stdio a pipe or socket)
 	constexpr std::uint32_t FIONBIO = 0x5421;	// *argument (int): O_NONBLOCK on or off

@@ -4,6 +4,7 @@
 #include "qos/abi/syscall.h"
 #include "qos/modules/perf.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string_view>
@@ -50,7 +51,9 @@ PerfCounts operator-(const PerfCounts &after, const PerfCounts &before)
 PerfCounters::PerfCounters() : vendor_{perf::Vendor::NONE}
 {
 	using namespace std::literals;
-	const auto id = lookup_export("_ZN4perf4infoESt4spanIcLj4294967295EE"sv);
+	// perf::info(std::span<char>), mangled with the span's extent, a size_t
+	const auto id = lookup_export(sizeof(std::size_t) == 8 ? "_ZN4perf4infoESt4spanIcLm18446744073709551615EE"sv
+		: "_ZN4perf4infoESt4spanIcLj4294967295EE"sv);
 	perf::Info info{};
 	if (id != syscall::ERROR
 		&& call<bool(std::span<char>)>(id, std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)})) {

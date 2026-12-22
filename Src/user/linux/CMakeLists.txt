@@ -1,5 +1,5 @@
 add_executable(linux linux.cpp execution.cpp children.cpp elf_file.cpp initial_stack.cpp system_calls.cpp sockets.cpp threads.cpp translation.cpp files.cpp memory.cpp
-	directories.cpp events.cpp framebuffer.cpp tracing.cpp process.cpp raw_keys.cpp sound.cpp virtual_consoles.cpp waiting.cpp
+	directories.cpp events.cpp perf_events.cpp framebuffer.cpp tracing.cpp process.cpp raw_keys.cpp sound.cpp virtual_consoles.cpp waiting.cpp
 	detail/file_system_kinds.cpp detail/socket_messages.cpp detail/terminal_settings.cpp)
 # its own headers by their path from this folder ("detail/terminal_settings.h")
 target_include_directories(linux PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
@@ -7,7 +7,7 @@ target_include_directories(linux PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
 # folder ("descriptors.h"): files.cpp hands pipes on (files/pipes.h)
 target_include_directories(linux PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../compat/posix")
 # its threads are libpthread's (threads.cpp)
-target_link_libraries(linux PRIVATE display hdaudio memory programs threads)
+target_link_libraries(linux PRIVATE cpus display hdaudio memory perf programs threads)
 if(NOT QOS_ARCH STREQUAL "x86_64")	# 64-bit: linux-libraries.ld has them (below)
 	find_package(Threads REQUIRED)
 	target_link_libraries(linux PRIVATE Threads::Threads)

@@ -349,6 +349,17 @@ std::int32_t affinity(const std::uintptr_t size, void *const mask)
 	return static_cast<std::int32_t>(sizeof(first));
 }
 
+std::int32_t processor(std::uint32_t *const cpu, std::uint32_t *const node)
+{
+	if (cpu != nullptr) {
+		*cpu = 0;
+	}
+	if (node != nullptr) {
+		*node = 0;
+	}
+	return 0;
+}
+
 std::int32_t limit(const std::uint32_t resource, Limit &into)
 {
 	const int own = detail::resource_of(resource);

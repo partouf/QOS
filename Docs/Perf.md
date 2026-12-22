@@ -22,8 +22,10 @@ system call `CLOCK` 401 instructions and 780 cycles (0.18 µs); the system call
 left the virtual machine then (`cpu::current()`'s local APIC read; KVM
 intercepting `rdpmc`), which only real hardware can show without. Since
 2026-12-16 `cpu::current()` takes the processor's number from its GDT, so
-system calls no longer read the APIC (not measured again here). Next:
-milestone 4, choosing events.
+system calls no longer read the APIC (not measured again here).
+Milestone 4 (2026-12-22): `perf::claim(selection)` and `perf::release`
+(below, "Choosing events", as built) and, on them, `perf_event_open` for
+Linux programs (`bin/linux`, `LinuxPrograms.md`).
 
 ## Decisions for you
 
@@ -226,14 +228,38 @@ system working if we stop there.
           (`Kernel.md`, Time)
     - This answers the question from the time discussion: system call or
       module call, which is faster, and by how much.
-4. **Choosing events**
-    - Export `perf::select(counter, event, unit_mask)` (`MODULES_ONLY` or
-      for programs: decision 2) writes `IA32_PERFEVTSELn` on the calling
-      core (the program's own core) and switches the counter on in
-      `IA32_PERF_GLOBAL_CTRL`.
-    - `perf::read_counter(n)`: `rdpmc` with `n`.
-    - Constants for the architectural events in `qos/modules/perf.h`.
-    - `bin/perftest -e cache-misses` or similar.
+4. **Choosing events** (built, 2026-12-22)
+    - Planned: `perf::select(counter, event, unit_mask)`, writing
+      `IA32_PERFEVTSELn` on the calling core.
+    - Built instead: `perf::claim(selection)`, open to programs. The
+      selection is the event select register's value (event, unit mask,
+      rings, edge, invert, counter mask; AMD's event bits 8-11), the
+      module sets the enable bit itself and never the interrupt. It runs
+      on the caller's core (a module call), so it sets that core's
+      counter. A counter that already counts the same selection is
+      shared (the boot ones too: AMD's 0 and 1, Intel's fixed counters,
+      for both rings); else a free general counter is set from 0 (Intel:
+      its bit in `IA32_PERF_GLOBAL_CTRL`); `NO_COUNTER` when all count
+      something else. It returns rdpmc's number. Counters are never set
+      back to 0 for a claim: whoever reads takes differences.
+    - `perf::release(cpu, counter)` gives one claim of the caller's
+      program back; the module also drops a program's claims when it
+      ends (`programs::TOPIC`). A counter without claims keeps counting
+      until the next claim sets it again.
+    - Who holds what: a table per processor (`claims.cpp`), under one
+      lock; processor numbers from `cpus::current()` (new, QKernel's
+      module `cpus`).
+    - On top: `perf_event_open` in `bin/linux` (`perf_events.cpp`): a
+      Linux program counts itself on its own core; Linux's generic
+      hardware events by Linux's tables, raw events, groups, the task
+      clock. A counter belongs to a core, so the program's events count
+      everything that core runs: on a shared core the other programs'
+      work too.
+    - Not yet: a whole processor or another program (`perf stat
+      COMMAND`: its child runs on another core; reading another core's
+      counter needs a call that runs there), counters saved and
+      restored per program on a shared core, sampling (the overflow
+      interrupt).
 
 ## Testing
 
@@ -242,7 +268,7 @@ system working if we stop there.
 | 1 | "CPU n" from every core, also from the AP that runs `data/test/typing` |
 | 2 | the boot line with `-cpu host`; "perf: no counters" with QEMU's default model and under TCG; boot goes on either way |
 | 3 | `data/test/perftest`: the empty loop costs a few instructions per iteration; instructions per system call are the same in every run (cycles vary) |
-| 4 | a loop over a 64MB buffer has many last-level cache misses, one over 4KB almost none |
+| 4 | a loop over a 64MB buffer has many last-level cache misses, one over 4KB almost none; built: `data/test/linux_perf` (`Src/user/linux/tests/perf.c`, through `bin/linux`) counts a loop's instructions and branches, a group, the task clock, running out, `enable_on_exec`; passes in QEMU (Intel) and on the E-350 (2 general counters free there: the test gives each part's events back, its group counts both rings and so shares the boot counters) |
 
 ## Risks and open questions
 

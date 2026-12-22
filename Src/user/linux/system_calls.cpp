@@ -10,6 +10,7 @@
 #include "files.h"
 #include "framebuffer.h"
 #include "memory.h"
+#include "perf_events.h"
 #include "process.h"
 #include "raw_keys.h"
 #include "sockets.h"
@@ -394,6 +395,9 @@ bool has_null_path(const Registers &registers)
 	case calls::EPOLL_CTL: return events::control_epoll(static_cast<std::int32_t>(a), b, static_cast<std::int32_t>(c), to<void>(d));
 	case calls::EVENTFD: return events::create_counter(a, 0);
 	case calls::EVENTFD2: return events::create_counter(a, b);
+	case calls::PERF_EVENT_OPEN:
+		return perf_events::open(to<const void>(a), static_cast<std::int32_t>(b), static_cast<std::int32_t>(c),
+			static_cast<std::int32_t>(d), e);
 	case calls::CLOSE_RANGE: return files::close_range(a, b, c);
 	case calls::EPOLL_WAIT:	// these let go of the lock themselves, only while they wait
 	case calls::EPOLL_PWAIT:	// (its signal mask isn't looked at)
@@ -505,6 +509,7 @@ bool has_null_path(const Registers &registers)
 #endif
 	case calls::SYSINFO: return process::system_info(*to<process::SystemInfo>(a));
 	case calls::SCHED_GETAFFINITY: return process::affinity(b, to<void>(c));
+	case calls::GETCPU: return process::processor(to<std::uint32_t>(a), to<std::uint32_t>(b));
 	case calls::SCHED_YIELD: return process::give_way();
 	case calls::SCHED_GETSCHEDULER: return process::scheduling_policy(static_cast<std::int32_t>(a));
 	case calls::SCHED_GETPARAM: return process::scheduling_priority(static_cast<std::int32_t>(a), to<std::int32_t>(b));

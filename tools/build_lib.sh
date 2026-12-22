@@ -463,7 +463,7 @@ build_module() {
 	netterm) LINK_EXTRA="$imports $OUT/libchannels.so $OUT/libnetstack.so" link_module netterm Src/modules/netterm $NETSTACK_CALLS ;;
 	thermal) LINK_EXTRA="$imports $OUT/libpci.so" link_module thermal Src/modules/thermal Src/cpp/common/text_line.cpp ;;
 	probe) LINK_EXTRA="$imports $OUT/libata.so $OUT/libdebug.so" link_module probe Src/modules/probe ;;
-	perf) LINK_EXTRA="$imports $OUT/libcpus.so $OUT/libdebug.so" link_module perf Src/modules/perf Src/cpp/common/text_line.cpp ;;
+	perf) LINK_EXTRA="$imports $OUT/libcpus.so $OUT/libdebug.so $OUT/libevents.so $OUT/libprograms.so" link_module perf Src/modules/perf Src/cpp/common/text_line.cpp ;;
 	hdaudio) LINK_EXTRA="$imports $OUT/libpci.so $OUT/libdebug.so $OUT/libuptime.so $OUT/libprograms.so" link_module hdaudio Src/modules/hdaudio Src/cpp/common/text_line.cpp ;;
 	display) LINK_EXTRA="$imports $OUT/libchannels.so $OUT/libfs.so $OUT/libprograms.so $OUT/libuptime.so" link_module display Src/modules/display ;;
 	bochsvga) LINK_EXTRA="$imports $OUT/libpci.so $OUT/libchannels.so" link_module bochsvga Src/modules/bochsvga ;;

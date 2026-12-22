@@ -41,4 +41,42 @@ static_assert(sizeof(Info) == 28);
 	return perf::info(std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)});
 }
 
+// Counting an event of one's choice, on one's own processor (Docs/Perf.md,
+// milestone 4): claim gives a counter of the calling processor that counts
+// it, read with rdpmc; release gives it back (also when the program ends).
+// A counter that already counts the same event is shared: the counters
+// aren't set back to 0, a program takes differences of what it reads.
+//
+//   const auto counter = perf::claim(0xC2 | perf::COUNT_USER);	// AMD: branches retired, in ring 3
+//   if (counter != perf::NO_COUNTER) { ... rdpmc(counter) ... perf::release(cpus::current(), counter); }
+//
+// The selection is the event select register's value (AMD's PerfEvtSel,
+// Intel's IA32_PERFEVTSELx; the event numbers: the vendor's manuals), of
+// these fields only: claim switches the counter on itself, never with an
+// interrupt
+constexpr std::uint64_t EVENT = 0xFF;			// the event's number
+constexpr std::uint64_t UNIT_MASK = 0xFF00;		// which of its kinds
+constexpr std::uint64_t COUNT_USER = 1u << 16;		// in ring 3
+constexpr std::uint64_t COUNT_KERNEL = 1u << 17;	// in rings 0 to 2: one of the two at least
+constexpr std::uint64_t EDGE = 1u << 18;
+constexpr std::uint64_t INVERT = 1u << 23;
+constexpr std::uint64_t COUNTER_MASK = 0xFF000000;
+constexpr std::uint64_t AMD_EVENT_HIGH = 0xFull << 32;	// AMD: the event number's bits 8-11
+// Intel's fixed counters, given by these selections (rings 0 and 3): 0xC0,
+// instructions retired; 0x3C, core cycles; and Linux's pseudo event for
+// reference cycles, which only the fixed counter counts
+constexpr std::uint64_t INTEL_REFERENCE_CYCLES = 0x0300;
+
+constexpr std::uint32_t NO_COUNTER = 0xFFFFFFFF;
+
+// perf::claim(selection) -> rdpmc's number of a counter on the calling
+// processor that counts selection from now on, NO_COUNTER if all are taken
+// for other events, a field isn't one of the above or neither ring is
+// chosen
+std::uint32_t claim(std::uint64_t selection);
+
+// perf::release(cpu, counter) -> whether the calling program had claimed
+// counter (rdpmc's number) on processor cpu; it gives one claim back
+bool release(std::uint32_t cpu, std::uint32_t counter);
+
 } // namespace perf

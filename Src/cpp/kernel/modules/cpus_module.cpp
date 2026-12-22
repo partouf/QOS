@@ -41,6 +41,12 @@ std::uint32_t cpus::count()
 	return running;
 }
 
+std::uint32_t cpus::current()
+{
+	const auto *self = qos::cpu::current();
+	return self != nullptr ? self->number : 0;	// before qos::smp only the boot processor runs
+}
+
 std::uint32_t cpus::run_on_all(const std::uintptr_t function, const std::uintptr_t argument)
 {
 	detail::ModuleCall call{reinterpret_cast<void (*)(std::uintptr_t)>(function), argument};
@@ -90,6 +96,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>)>(cpus::topology)>("topology"),
 	qos::module_api::export_function<cpus::run_on_all>("run_on_all", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<cpus::share>("share", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<cpus::current>("current"),
 };
 
 constexpr qos::module_api::ModuleInfo INFO{

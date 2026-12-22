@@ -20,6 +20,10 @@ namespace cpus {
 // they are numbered 0 (the boot processor) .. count() - 1
 std::uint32_t count();
 
+// cpus::current() -> the number of the processor the call runs on: the
+// caller's (a module's export runs on its caller's processor)
+std::uint32_t current();
+
 // cpus::is_shared(cpu) -> whether processor number cpu is shared by
 // programs that allow sharing (cpus::share); false for one that isn't, the
 // boot processor (it runs no programs) and a number past count() - 1

@@ -11,4 +11,20 @@ namespace perf::counters {
 void start();
 const Info &found();	// vendor NONE: none
 
+// What start() set counting (selections as perf::claim takes them): AMD's
+// general counters 0 and 1, Intel's fixed counters 0 to 2 (rdpmc's number
+// INTEL_FIXED + n)
+constexpr std::uint64_t BOTH_RINGS = COUNT_USER | COUNT_KERNEL;
+constexpr std::uint64_t AMD_CYCLES = 0x76 | BOTH_RINGS;
+constexpr std::uint64_t AMD_INSTRUCTIONS = 0xC0 | BOTH_RINGS;
+constexpr std::uint64_t INTEL_INSTRUCTIONS = 0xC0 | BOTH_RINGS;
+constexpr std::uint64_t INTEL_CYCLES = 0x3C | BOTH_RINGS;
+constexpr std::uint64_t INTEL_REFERENCE = INTEL_REFERENCE_CYCLES | BOTH_RINGS;
+constexpr std::uint32_t INTEL_FIXED = 0x40000000;
+
+// The calling processor's general counter number counter counts selection
+// from 0 on (switched on; Intel: in IA32_PERF_GLOBAL_CTRL too). Interrupts
+// off.
+void count_here(std::uint32_t counter, std::uint64_t selection);
+
 } // namespace perf::counters

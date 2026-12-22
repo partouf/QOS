@@ -115,6 +115,9 @@ std::int32_t priority_limit(std::int32_t policy, bool is_most);	// sched_get_pri
 // first; its mask a word long
 std::int32_t affinity(std::uintptr_t size, void *mask);
 
+// getcpu: that processor, 0, in node 0
+std::int32_t processor(std::uint32_t *cpu, std::uint32_t *node);
+
 struct Limit {
 	std::uintptr_t current, maximum;
 };

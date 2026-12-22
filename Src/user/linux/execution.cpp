@@ -1,5 +1,6 @@
 // Running a file: the first, and exec (execution.h)
 #include "execution.h"
+#include "perf_events.h"
 #include "elf_file.h"
 #include "files.h"
 #include "initial_stack.h"
@@ -167,6 +168,7 @@ std::int32_t run(std::string path, std::vector<std::string> arguments, std::vect
 	own_path = std::move(path);
 	own_arguments = std::move(arguments);
 	own_environment = std::move(environment);
+	perf_events::enable_for_exec();
 	files::close_for_exec();
 	process::forget_handlers();
 	memory::unmap_all();
