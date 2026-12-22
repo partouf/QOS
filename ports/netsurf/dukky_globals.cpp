@@ -79,6 +79,7 @@ void dukky_qos_globals(duk_context *ctx)
 	dukky_intl_install(ctx);
 	dukky_animation_frames_install(ctx);
 	dukky_geometry_install(ctx);
+	dukky_range_install(ctx);
 	dukky_form_data_install(ctx);
 	dukky_abort_install(ctx);
 	dukky_computed_style_install(ctx);

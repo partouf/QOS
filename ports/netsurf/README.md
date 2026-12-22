@@ -353,3 +353,28 @@ directory `src/NAME` against `pristine/NAME`, unpacked from the tarball).
   SVG's own size at the left. `tests/background_size_test.html`, checked
   by pixels with `tests/background_size_check.py`. Not yet: the
   `background` shorthand's `/ size`.
+- Uncaught exceptions are reported to the page (HTML, "report an
+  exception"): `window.onerror(message, filename, lineno, colno, error)`
+  (`true` cancels) and an `ErrorEvent` "error" to the window's listeners,
+  from timers, listeners and scripts alike (`dukky_dump_error`, once: not
+  for an error while reporting one). Before, they were only logged, so
+  pages (and checks made through the JS console) never saw them: Monaco
+  rethrows its caught render errors from a `setTimeout`. `ErrorEvent` can
+  be constructed (`dukky_events.cpp`), `window.dispatchEvent` reaches the
+  window's listeners (it did nothing for a target that isn't a node), and
+  inline scripts are named by the document's URL (was `?inline script?`).
+  `tests/error_report_test.html`.
+- The framebuffer scheduler runs callbacks due together in the order of
+  their times (it added each at the list's front: a page's
+  `setTimeout(f, 10)` ran before its `setTimeout(g, 0)`).
+- DOM `Range` (`dukky_range.cpp`): `new Range()`,
+  `document.createRange()`, its boundary points, attributes,
+  `cloneRange`, `toString`, and `getClientRects`/`getBoundingClientRect`
+  from the text boxes (each text box knows its text node and where its
+  text starts in it, `qos_text_node`/`qos_text_start`; the x measured with
+  the box's font; whitespace collapsed as box construction does). Not a
+  live range; not the methods that change the tree, nor comparing.
+  Monaco reads the cursor's place through it before every paint: the
+  exception (no `createRange`) skipped the rest of its preparation, and
+  the gutter drew new lines with old overlay data ("undefinedundefined",
+  missing colours). `tests/range_test.html`.

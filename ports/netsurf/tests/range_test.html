@@ -1,0 +1,63 @@
+<!doctype html><meta charset=utf-8>
+<title>DOM Range</title>
+<style>
+body { margin: 0; font: 16px sans-serif; }
+pre { font: 16px monospace; margin: 0; }
+</style>
+<pre id=pre>abcdef</pre>
+<p id=p>  hello   world</p>
+<div id=two><span id=s1>ab</span><span id=s2>cd</span></div>
+<script>
+// (geometry after load: laid out by then, as geometry_test)
+window.addEventListener('load', function () { setTimeout(function () {
+var r = [];
+function t(name, ok) { r.push(ok ? 1 : name); }
+function text(id) { return document.getElementById(id).firstChild; }
+function range(node, start, endNode, end) {
+	var g = document.createRange(); g.setStart(node, start); g.setEnd(endNode, end); return g;
+}
+function close(a, b) { return Math.abs(a - b) < 0.5; }
+var g = document.createRange();
+t('initial', g.startContainer === document && g.startOffset === 0 && g.collapsed === true && g instanceof Range);
+var a = text('pre');
+g.setStart(a, 1); g.setEnd(a, 3);
+t('points', g.startContainer === a && g.startOffset === 1 && g.endOffset === 3 && !g.collapsed &&
+	g.commonAncestorContainer === a && String(g) === 'bc');
+// a start after the end moves the end to it
+g.setStart(a, 5);
+t('cross', g.endContainer === a && g.endOffset === 5 && g.collapsed);
+var threw = '';
+try { g.setEnd(a, 7); } catch (e) { threw = e.name; }
+t('index-size', threw === 'IndexSizeError');
+var two = document.getElementById('two');
+var c = range(text('s1'), 1, text('s2'), 1);
+t('to-string', String(c) === 'bc' && c.commonAncestorContainer === two);
+var n = document.createRange(); n.selectNodeContents(two);
+t('contents', String(n) === 'abcd' && n.startContainer === two && n.endOffset === 2);
+n.selectNode(document.getElementById('s2'));
+t('select-node', n.startContainer === two && n.startOffset === 1 && n.endOffset === 2 && String(n) === 'cd');
+// rects: monospace characters in a pre
+var one = range(a, 0, a, 1).getClientRects();
+var bc = range(a, 1, a, 3).getClientRects();
+var w = one.length === 1 ? one[0].width : 0;
+t('pre-rect', one.length === 1 && bc.length === 1 && w > 4 && close(bc[0].width, 2 * w) &&
+	close(bc[0].left, one[0].left + w) && bc[0].height > 10 && close(bc[0].top, one[0].top));
+var pre = document.getElementById('pre').getBoundingClientRect();
+t('pre-place', close(one[0].left, pre.left) && close(one[0].top, pre.top));
+// collapsed whitespace: "world" after "hello " (the data's offsets)
+var pt = text('p');
+var all = range(pt, 0, pt, pt.data.length).getClientRects();
+var hello = range(pt, 2, pt, 8).getClientRects();
+var world = range(pt, 10, pt, 15).getClientRects();
+t('collapsed-ws', all.length === 1 && hello.length === 1 && world.length === 1 &&
+	close(world[0].left, all[0].left + hello[0].width) && close(world[0].left + world[0].width, all[0].right));
+// over two elements: a rect each, and their bounding box
+var cr = c.getClientRects();
+var b = c.getBoundingClientRect();
+t('two-rects', cr.length === 2 && close(b.left, cr[0].left) && close(b.right, cr[1].right) && cr[0].right <= cr[1].left + 0.5);
+// a collapsed range in a text: one rect of width 0 at its place
+var caret = range(a, 2, a, 2).getClientRects();
+t('caret', caret.length === 1 && caret[0].width === 0 && close(caret[0].left, one[0].left + 2 * w));
+console.log('RG ' + r.join(','));
+}, 100); });
+</script>

@@ -1,0 +1,42 @@
+<!doctype html><meta charset=utf-8>
+<title>Reporting uncaught exceptions</title>
+<script>
+// HTML's "report an exception": an exception no script caught, in a timer,
+// an event listener or a script, reaches window.onerror(message, filename,
+// lineno, colno, error) and the window's "error" listeners (ErrorEvent)
+var r = [];
+function t(name, ok) { r.push(ok ? 1 : name); }
+var calls = [];
+var events = [];
+t('ctor', (function () {
+	var e = new ErrorEvent('error', { message: 'm', filename: 'f', lineno: 3, colno: 4, error: 5 });
+	return e instanceof Event && e.type === 'error' && e.message === 'm' && e.filename === 'f' &&
+		e.lineno === 3 && e.colno === 4 && e.error === 5;
+})());
+t('ctor-defaults', (function () {
+	var e = new ErrorEvent('x');
+	return e.message === '' && e.filename === '' && e.lineno === 0 && e.colno === 0 && e.error === null;
+})());
+window.onerror = function (message, filename, lineno, colno, error) {
+	calls.push([message, filename, lineno, colno, error]);
+	return error && error.message === 'handled';
+};
+window.addEventListener('error', function (e) { events.push(e); });
+var thrown = new TypeError('in a timer');
+setTimeout(function () { throw thrown; }, 0);
+setTimeout(function () { throw new Error('handled'); }, 10);
+document.addEventListener('custom', function () { throw new RangeError('in a listener'); });
+setTimeout(function () { document.dispatchEvent(new Event('custom')); }, 20);
+setTimeout(function () {
+	t('timer', calls.length >= 1 && calls[0][4] === thrown && calls[0][0] === 'Uncaught TypeError: in a timer');
+	t('place', calls.length >= 1 && /error_report_test\.html$/.test(calls[0][1]) && calls[0][2] > 0 && calls[0][3] > 0);
+	t('event', events.length >= 1 && events[0] instanceof ErrorEvent && events[0].error === thrown &&
+		events[0].message === calls[0][0] && events[0].cancelable === true);
+	// onerror returning true: the event is cancelled, listeners don't get it
+	t('cancel', calls.length >= 2 && calls[1][4].message === 'handled' &&
+		events.filter(function (e) { return e.error && e.error.message === 'handled'; }).length === 0);
+	t('listener', calls.length >= 3 && calls[2][4] instanceof RangeError);
+	t('once', calls.length === 3 && events.length === 2);
+	console.log('ER ' + r.join(','));
+}, 200);
+</script>

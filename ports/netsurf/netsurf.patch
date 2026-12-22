@@ -642,7 +642,32 @@
  	}
  }
  
-@@ -1305,13 +1532,124 @@
+@@ -1060,6 +1287,7 @@
+ 		}
+ 
+ 		box->type = BOX_TEXT;
++		box->qos_text_node = ctx->n;	/* QOS */
+ 
+ 		box->text = talloc_strdup(ctx->bctx, text);
+ 		free(text);
+@@ -1086,6 +1314,7 @@
+ 			box->length--;
+ 
+ 			memmove(box->text, &box->text[1], box->length);
++			box->qos_text_start = 1;	/* QOS */
+ 
+ 			if (box->prev != NULL)
+ 				box->prev->space = UNKNOWN_WIDTH;
+@@ -1179,6 +1408,8 @@
+ 			}
+ 
+ 			box->type = BOX_TEXT;
++			box->qos_text_node = ctx->n;	/* QOS */
++			box->qos_text_start = current - text;
+ 
+ 			box->text = talloc_strdup(ctx->bctx, current);
+ 			if (box->text == NULL) {
+@@ -1305,13 +1536,124 @@
  			free(ctx);
  			return;
  		}
@@ -768,7 +793,7 @@
  /* exported function documented in html/box_construct.h */
  nserror
  dom_to_box(dom_node *n,
-@@ -1341,6 +1679,7 @@
+@@ -1341,6 +1683,7 @@
  	ctx->root_box = NULL;
  	ctx->cb = cb;
  	ctx->bctx = c->bctx;
@@ -813,6 +838,33 @@
  } box_flags;
  
  
+@@ -369,6 +370,15 @@
+ 	 */
+ 	size_t byte_offset;
+ 
++	/**
++	 * QOS: of a text box: the text node it shows (only compared, not
++	 * referenced: a DOM Range's rects, dukky_range.cpp) and where its
++	 * text starts in that node's rendered text (bytes; whitespace
++	 * collapsed as box_construct_text does, unless white-space: pre)
++	 */
++	struct dom_node *qos_text_node;
++	size_t qos_text_start;
++
+ 
+ 	/**
+ 	 * Link, or NULL.
+--- a/content/handlers/html/box_manipulate.c
++++ b/content/handlers/html/box_manipulate.c
+@@ -124,6 +124,8 @@
+ 	box->min_width = 0;
+ 	box->max_width = UNKNOWN_MAX_WIDTH;
+ 	box->byte_offset = 0;
++	box->qos_text_node = NULL;	/* QOS */
++	box->qos_text_start = 0;
+ 	box->text = NULL;
+ 	box->length = 0;
+ 	box->space = 0;
 --- a/content/handlers/html/box_special.c
 +++ b/content/handlers/html/box_special.c
 @@ -1418,6 +1418,10 @@
@@ -1368,7 +1420,15 @@
  
 --- a/content/handlers/html/layout.c
 +++ b/content/handlers/html/layout.c
-@@ -2710,6 +2710,18 @@
+@@ -2401,6 +2401,7 @@
+ 
+ 	/* Set remaining text in c2 */
+ 	c2->text += used_length;
++	c2->qos_text_start += used_length;	/* QOS */
+ 
+ 	/* Set c2 according to the remaining text */
+ 	c2->width -= new_width + space_width;
+@@ -2710,6 +2711,18 @@
  }
  
  
@@ -1387,7 +1447,7 @@
  /**
   * Position a line of boxes in inline formatting context.
   *
-@@ -3361,6 +3373,13 @@
+@@ -3361,6 +3374,13 @@
  		break;
  	}
  
@@ -1401,7 +1461,7 @@
  	for (d = first; d != b; d = d->next) {
  		d->flags &= ~NEW_LINE;
  
-@@ -3388,6 +3407,14 @@
+@@ -3388,6 +3408,14 @@
  				/* text */
  				used_height = d->height;
  			}
@@ -1416,7 +1476,7 @@
  		} else if ((d->type == BOX_INLINE) ||
  				d->type == BOX_INLINE_BLOCK) {
  			/* replaced inlines and inline-blocks */
-@@ -3400,9 +3427,25 @@
+@@ -3400,9 +3428,25 @@
  					d->margin[BOTTOM];
  			if (used_height < h)
  				used_height = h;
@@ -1442,7 +1502,7 @@
  	first->flags |= NEW_LINE;
  
  	assert(b != first || (move_y && 0 < used_height && (left || right)));
-@@ -3430,9 +3473,27 @@
+@@ -3430,9 +3474,27 @@
  				break;
  			default:
  			case CSS_VERTICAL_ALIGN_BASELINE:
@@ -1471,7 +1531,7 @@
  		}
  	}
  
-@@ -4976,6 +5037,29 @@
+@@ -4976,6 +5038,29 @@
  				c->type == BOX_INLINE_BLOCK ||
  				c->type == BOX_FLEX ||
  				c->type == BOX_INLINE_FLEX) &&
@@ -2497,7 +2557,7 @@
  	if (nscript == NULL) {
  		dom_string_unref(script);
  
-@@ -547,10 +564,10 @@
+@@ -547,10 +564,12 @@
  	lwc_string_unref(lwcmimetype);
  
  	if (script_handler != NULL) {
@@ -2508,11 +2568,13 @@
 +		run_script(script_handler, c->jsthread, node,
 +			   (const uint8_t *)dom_string_data(script),
 +			   dom_string_byte_length(script),
-+			   "?inline script?");
++			   /* QOS: the document's URL (as browsers: in stacks
++			    * and an ErrorEvent's filename) */
++			   nsurl_access(content_get_url(&c->base)));
  	}
  	return DOM_HUBBUB_OK;
  }
-@@ -640,6 +657,9 @@
+@@ -640,6 +659,9 @@
  		if (html->scripts[i].mimetype != NULL) {
  			dom_string_unref(html->scripts[i].mimetype);
  		}
@@ -2972,7 +3034,7 @@
 +%}
 --- a/content/handlers/javascript/duktape/Document.bnd
 +++ b/content/handlers/javascript/duktape/Document.bnd
-@@ -90,6 +90,27 @@
+@@ -90,6 +90,33 @@
  	return 0;
  %}
  
@@ -2997,10 +3059,16 @@
 +	return 1;
 +%}
 +
++/* QOS: a DOM Range (dukky_range.cpp) */
++method Document::createRange()
++%{
++	return dukky_range_create(ctx);
++%}
++
  method Document::createTextNode()
  %{
  	dom_node *newnode;
-@@ -360,6 +381,54 @@
+@@ -360,6 +387,54 @@
  	return 1; /* The Proxy(NodeList) wrapper */
  %}
  
@@ -3055,7 +3123,7 @@
  getter Document::cookie()
  %{
  	char *cookie_str;
-@@ -580,3 +649,91 @@
+@@ -580,3 +655,91 @@
  setter Document::onwaiting();
  getter Document::onwheel();
  setter Document::onwheel();
@@ -3384,7 +3452,7 @@
  	case DOM_NOTATION_NODE:
  	case DOM_ENTITY_REFERENCE_NODE:
  	case DOM_ENTITY_NODE:
-@@ -527,7 +549,20 @@
+@@ -527,7 +549,22 @@
  dukky_inject_not_ctr(duk_context *ctx, int idx, const char *name)
  {
  	/* ... p[idx] ... proto */
@@ -3400,13 +3468,15 @@
 +		duk_push_c_function(ctx, dukky_event_constructor, DUK_VARARGS);
 +	} else if (strcmp(name, "CustomEvent") == 0) {
 +		duk_push_c_function(ctx, dukky_custom_event_constructor, DUK_VARARGS);
++	} else if (strcmp(name, "ErrorEvent") == 0) {
++		duk_push_c_function(ctx, dukky_error_event_constructor, DUK_VARARGS);
 +	} else {
 +		duk_push_c_function(ctx, dukky_bad_constructor, 0);
 +	}
  	/* ... p[idx] ... proto cons */
  	duk_insert(ctx, -2);
  	/* ... p[idx] ... cons proto */
-@@ -695,6 +730,9 @@
+@@ -695,6 +732,9 @@
  	duk_push_object(CTX);
  	duk_put_global_string(CTX, EVENT_MAGIC);
  
@@ -3416,7 +3486,7 @@
  	/* Now load the polyfills */
  	/* ... */
  	duk_push_string(CTX, "polyfill.js");
-@@ -839,7 +877,9 @@
+@@ -839,7 +879,9 @@
  
  duk_bool_t dukky_check_timeout(void *udata)
  {
@@ -3427,7 +3497,150 @@
  	jsheap *heap = (jsheap *) udata;
  	uint64_t now;
  
-@@ -859,11 +899,25 @@
+@@ -853,15 +895,180 @@
+ 			now > (heap->exec_start_time + JS_EXEC_TIMEOUT_MS);
+ }
+ 
++static void dukky_dump_error(duk_context *ctx);
++
++/* QOS: an uncaught exception's place (HTML's "report an exception"): the
++ * script's URL, line and column of the innermost frame of its stack
++ * ("    at name (url:line:column)"); "" and 0 when there is none */
++static void dukky_error_place(const char *stack, duk_context *ctx,
++		unsigned int *line, unsigned int *column)
++{
++	/* (QuickJS's stack: the frames only, from the first line) */
++	const char *at = NULL;
++	const char *end;
++	const char *open;
++	const char *colon2;
++	const char *colon1;
++
++	*line = 0;
++	*column = 0;
++	if (stack != NULL && strncmp(stack, "    at ", 7) == 0) {
++		at = stack;
++	} else if (stack != NULL) {
++		at = strstr(stack, "\n    at ");
++		if (at != NULL) {
++			at += 1;
++		}
++	}
++	if (at == NULL) {
++		duk_push_string(ctx, "");
++		return;
++	}
++	end = strchr(at, '\n');
++	if (end == NULL) {
++		end = at + strlen(at);
++	}
++	open = NULL;
++	for (const char *p = at; p < end; p++) {
++		if (*p == '(') {
++			open = p;
++		}
++	}
++	if (open == NULL || end[-1] != ')') {
++		duk_push_string(ctx, "");
++		return;
++	}
++	end--;
++	colon2 = NULL;
++	colon1 = NULL;
++	for (const char *p = open + 1; p < end; p++) {
++		if (*p == ':') {
++			colon1 = colon2;
++			colon2 = p;
++		}
++	}
++	if (colon1 == NULL) {
++		duk_push_lstring(ctx, open + 1, end - open - 1);
++		return;
++	}
++	*line = (unsigned int) strtoul(colon1 + 1, NULL, 10);
++	*column = (unsigned int) strtoul(colon2 + 1, NULL, 10);
++	duk_push_lstring(ctx, open + 1, colon1 - open - 1);
++}
++
++/* QOS: HTML's "report an exception" on the window: window.onerror(message,
++ * filename, lineno, colno, error) and an ErrorEvent "error" to the
++ * window's listeners. Stack: error -> error */
++static duk_ret_t dukky_report_exception(duk_context *ctx, void *udata)
++{
++	duk_idx_t error = duk_normalize_index(ctx, -1);
++	duk_idx_t message;
++	duk_idx_t filename;
++	unsigned int line;
++	unsigned int column;
++	const char *stack = NULL;
++
++	(void) udata;
++	duk_push_string(ctx, "Uncaught ");
++	duk_dup(ctx, error);
++	duk_safe_to_string(ctx, -1);
++	duk_concat(ctx, 2);
++	message = duk_normalize_index(ctx, -1);
++	if (duk_is_object(ctx, error)) {
++		duk_get_prop_string(ctx, error, "stack");
++		if (duk_is_string(ctx, -1)) {
++			stack = duk_get_string(ctx, -1);
++		}
++	} else {
++		duk_push_undefined(ctx);
++	}
++	dukky_error_place(stack, ctx, &line, &column);
++	filename = duk_normalize_index(ctx, -1);
++
++	/* window.onerror: true from it cancels the event */
++	duk_push_global_object(ctx);
++	duk_get_prop_string(ctx, -1, "onerror");
++	if (duk_is_function(ctx, -1)) {
++		duk_push_global_object(ctx);
++		duk_dup(ctx, message);
++		duk_dup(ctx, filename);
++		duk_push_uint(ctx, line);
++		duk_push_uint(ctx, column);
++		duk_dup(ctx, error);
++		if (duk_pcall_method(ctx, 5) != 0) {
++			dukky_dump_error(ctx);
++		} else if (duk_is_boolean(ctx, -1) && duk_get_boolean(ctx, -1)) {
++			return 0;
++		}
++	}
++	duk_pop_2(ctx);
++
++	/* the listeners */
++	duk_push_global_object(ctx);
++	duk_get_prop_string(ctx, -1, "dispatchEvent");
++	if (!duk_is_function(ctx, -1)) {
++		return 0;
++	}
++	duk_push_global_object(ctx);
++	duk_get_global_string(ctx, "ErrorEvent");
++	duk_push_string(ctx, "error");
++	duk_push_object(ctx);
++	duk_push_boolean(ctx, true);
++	duk_put_prop_string(ctx, -2, "cancelable");
++	duk_dup(ctx, message);
++	duk_put_prop_string(ctx, -2, "message");
++	duk_dup(ctx, filename);
++	duk_put_prop_string(ctx, -2, "filename");
++	duk_push_uint(ctx, line);
++	duk_put_prop_string(ctx, -2, "lineno");
++	duk_push_uint(ctx, column);
++	duk_put_prop_string(ctx, -2, "colno");
++	duk_dup(ctx, error);
++	duk_put_prop_string(ctx, -2, "error");
++	duk_new(ctx, 2);	/* (an error: the safe call's) */
++	if (duk_pcall_method(ctx, 1) != 0) {
++		dukky_dump_error(ctx);
++	}
++	return 0;
++}
++
+ static void dukky_dump_error(duk_context *ctx)
+ {
+ 	/* stack is ..., errobj */
  	duk_dup_top(ctx);
  	/* ..., errobj, errobj */
  	NSLOG(jserrors, WARNING, "Uncaught error in JS: %s", duk_safe_to_stacktrace(ctx, -1));
@@ -3442,18 +3655,30 @@
  	/* ..., errobj, errobj.stackstring */
  	duk_pop(ctx);
  	/* ..., errobj */
- }
- 
++	/* QOS: reported to the page (not again for an error while reporting
++	 * one: only logged) */
++	{
++		static bool is_reporting = false;
++		if (!is_reporting) {
++			is_reporting = true;
++			duk_dup_top(ctx);
++			if (duk_safe_call(ctx, dukky_report_exception, NULL, 1, 1) != 0) {
++				NSLOG(jserrors, WARNING, "reporting an exception failed");
++			}
++			duk_pop(ctx);
++			is_reporting = false;
++		}
++	}
++}
++
 +/* QOS: for the QuickJS shim (duktape.h) */
 +void dukky_report_uncaught(duk_context *ctx)
 +{
 +	dukky_dump_error(ctx);
-+}
-+
+ }
+ 
  static void dukky_reset_start_time(duk_context *ctx)
- {
- 	duk_memory_functions funcs;
-@@ -1083,7 +1137,7 @@
+@@ -1083,7 +1290,7 @@
  	}
  
  	dom_string_unref(onname);
@@ -3462,7 +3687,7 @@
  	dom_string_unref(val);
  }
  
-@@ -1096,7 +1150,7 @@
+@@ -1096,7 +1303,7 @@
  	 */
  	duk_get_prop_string(ctx, -1, HANDLER_MAGIC);
  	/* ... node handlers */
@@ -3471,7 +3696,7 @@
  	/* ... node handlers name */
  	duk_get_prop(ctx, -2);
  	/* ... node handlers handler? */
-@@ -1156,7 +1210,7 @@
+@@ -1156,7 +1363,7 @@
  		NSLOG(dukky, DEBUG, "Unable to find the event name");
  		return;
  	}
@@ -3480,7 +3705,7 @@
  	      dom_string_data(name));
  	exc = dom_event_get_event_phase(evt, &phase);
  	if (exc != DOM_NO_ERR) {
-@@ -1234,7 +1288,7 @@
+@@ -1234,7 +1441,7 @@
  	duk_pop(ctx);
  handle_extras:
  	/* ... */
@@ -3489,7 +3714,7 @@
  	dukky_push_node(ctx, (dom_node *)targ);
  	/* ... type node */
  	if (dukky_event_target_push_listeners(ctx, true)) {
-@@ -1285,8 +1339,9 @@
+@@ -1285,8 +1492,9 @@
  		flags = (event_listener_flags)duk_get_int(ctx, -1);
  		duk_pop(ctx);
  		/* ... copy handler callback */
@@ -3500,7 +3725,7 @@
  			duk_pop_2(ctx);
  			/* ... copy */
  			continue;
-@@ -1298,31 +1353,11 @@
+@@ -1298,31 +1506,11 @@
  		/* ... copy handler callback node event */
  		dukky_reset_start_time(ctx);
  		if (duk_pcall_method(ctx, 1) != 0) {
@@ -3536,7 +3761,7 @@
  			/* ... copy */
  			continue;
  		}
-@@ -1341,6 +1376,17 @@
+@@ -1341,6 +1529,17 @@
  	dom_string_unref(name);
  }
  
@@ -3554,7 +3779,7 @@
  void dukky_register_event_listener_for(duk_context *ctx,
  				       struct dom_element *ele,
  				       dom_string *name,
-@@ -1361,7 +1407,7 @@
+@@ -1361,7 +1560,7 @@
  	/* ... node */
  	duk_get_prop_string(ctx, -1, HANDLER_LISTENER_MAGIC);
  	/* ... node handlers */
@@ -3563,7 +3788,7 @@
  	/* ... node handlers name */
  	if (duk_has_prop(ctx, -2)) {
  		/* ... node handlers */
-@@ -1370,7 +1416,7 @@
+@@ -1370,7 +1569,7 @@
  		return;
  	}
  	/* ... node handlers */
@@ -3572,7 +3797,7 @@
  	/* ... node handlers name */
  	duk_push_boolean(ctx, true);
  	/* ... node handlers name true */
-@@ -1385,19 +1431,28 @@
+@@ -1385,19 +1584,28 @@
  		return;
  	}
  
@@ -3605,7 +3830,7 @@
  	}
  	dom_event_listener_unref(listen);
  }
-@@ -1564,6 +1619,62 @@
+@@ -1564,6 +1772,62 @@
  	dukky_leave_thread(thread);
  }
  
@@ -3668,7 +3893,7 @@
  bool js_fire_event(jsthread *thread, const char *type, struct dom_document *doc, struct dom_node *target)
  {
  	dom_exception exc;
-@@ -1582,9 +1693,6 @@
+@@ -1582,9 +1846,6 @@
  		/* Swallow non-Window-targetted events quietly */
  		return true;
  
@@ -3678,7 +3903,7 @@
  
  	/* Okay, we're processing load, targetted at Window, do the single
  	 * thing which gets us there, which is to find the appropriate event
-@@ -1593,14 +1701,33 @@
+@@ -1593,14 +1854,33 @@
  	 * we swallow the event silently
  	 */
  
@@ -3725,7 +3950,7 @@
  duk_ret_t dukky_create_object(duk_context *ctx, const char *name, int args);
  duk_bool_t dukky_push_node_stacked(duk_context *ctx);
  duk_bool_t dukky_push_node(duk_context *ctx, struct dom_node *node);
-@@ -57,4 +59,151 @@
+@@ -57,4 +59,157 @@
  /* Log the current stack frame if possible */
  void dukky_log_stack_frame(duk_context *ctx, const char * reason);
  
@@ -3817,6 +4042,9 @@
 +duk_ret_t dukky_custom_event_constructor(duk_context *ctx);
 +duk_ret_t dukky_custom_event_detail(duk_context *ctx);
 +duk_ret_t dukky_custom_event_init(duk_context *ctx, struct dom_event *event);
++/* QOS: ErrorEvent (dukky_events.cpp) */
++duk_ret_t dukky_error_event_constructor(duk_context *ctx);
++duk_ret_t dukky_error_event_member(duk_context *ctx, const char *name);
 +/* QOS: focus (dukky_focus.cpp) */
 +duk_ret_t dukky_focus_element(duk_context *ctx, struct dom_node *node);
 +duk_ret_t dukky_blur_element(duk_context *ctx, struct dom_node *node);
@@ -3855,6 +4083,9 @@
 +duk_ret_t dukky_window_geometry(duk_context *ctx, enum dukky_window_geometry which);
 +duk_ret_t dukky_window_scroll(duk_context *ctx, bool by);
 +void dukky_geometry_install(duk_context *ctx);
++/* QOS: DOM Range (dukky_range.cpp): the Range interface; createRange */
++void dukky_range_install(duk_context *ctx);
++duk_ret_t dukky_range_create(duk_context *ctx);
 +/* QOS: ParentNode.children (dukky_selectors.cpp) */
 +duk_ret_t dukky_push_children(duk_context *ctx, struct dom_node *root);
 +/* QOS: HTMLTemplateElement.content (dukky_nodes.cpp) */
@@ -4254,6 +4485,36 @@
 +%{
 +	return dukky_geometry_set_scroll(ctx, ((node_private_t *)priv)->node, false);
 +%}
+--- a/content/handlers/javascript/duktape/ErrorEvent.bnd
++++ b/content/handlers/javascript/duktape/ErrorEvent.bnd
+@@ -0,0 +1,27 @@
++/* ErrorEvent binding: QOS: its members (dukky_events.cpp; the constructor
++ * is in dukky_inject_not_ctr's table) */
++
++getter ErrorEvent::message()
++%{
++	return dukky_error_event_member(ctx, "message");
++%}
++
++getter ErrorEvent::filename()
++%{
++	return dukky_error_event_member(ctx, "filename");
++%}
++
++getter ErrorEvent::lineno()
++%{
++	return dukky_error_event_member(ctx, "lineno");
++%}
++
++getter ErrorEvent::colno()
++%{
++	return dukky_error_event_member(ctx, "colno");
++%}
++
++getter ErrorEvent::error()
++%{
++	return dukky_error_event_member(ctx, "error");
++%}
 --- a/content/handlers/javascript/duktape/Event.bnd
 +++ b/content/handlers/javascript/duktape/Event.bnd
 @@ -37,7 +37,7 @@
@@ -4304,6 +4565,33 @@
  			/* present */
  			duk_pop(ctx);
  			/* ... listeners callback candidate candidatecallback */
+@@ -262,8 +265,24 @@
+ 
+ 	if (dom_event_set_is_trusted(evt, false) != DOM_NO_ERR) return 0;
+ 
+-	/** \todo work out how to dispatch against non-node things */
+-	if (priv->is_node == false) return 0;
++	if (priv->is_node == false) {
++		/* QOS: the window (not a node): its listeners (added in JS);
++		 * the result false when one cancelled the event */
++		dom_string *type = NULL;
++		bool is_prevented = false;
++		if (dom_event_get_type(evt, &type) != DOM_NO_ERR || type == NULL) return 0;
++		duk_push_lstring(ctx, dom_string_data(type), dom_string_byte_length(type));
++		dom_string_unref(type);
++		const char *type_text = duk_get_string(ctx, -1);
++		duk_push_this(ctx);
++		duk_dup(ctx, 0);
++		/* ... type window event */
++		dukky_call_object_listeners(ctx, -2, type_text);
++		duk_pop_3(ctx);
++		dom_event_is_default_prevented(evt, &is_prevented);
++		duk_push_boolean(ctx, !is_prevented);
++		return 1;
++	}
+ 
+ 	bool success;
+ 	/* Event prepared, dispatch against ourselves */
 --- a/content/handlers/javascript/duktape/generics.js
 +++ b/content/handlers/javascript/duktape/generics.js
 @@ -7,20 +7,42 @@
@@ -4597,7 +4885,7 @@
  $(S_JAVASCRIPT_BINDING): $(BINDINGS)
  
 -S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.c
-+S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.cpp duktape/dukky_nodes.cpp duktape/dukky_selectors.cpp duktape/dukky_xhr.cpp duktape/dukky_encoding.cpp duktape/dukky_dataset.cpp duktape/dukky_globals.cpp duktape/dukky_computed_style.cpp duktape/dukky_serialize.cpp duktape/dukky_inline_style.cpp duktape/dukky_geometry.cpp duktape/dukky_form_data.cpp duktape/dukky_abort.cpp duktape/dukky_dom_exception.cpp duktape/dukky_intl.cpp duktape/dukky_intl_collation.cpp duktape/dukky_intl_dates.cpp duktape/dukky_intl_graphemes.cpp duktape/dukky_intl_numbers.cpp duktape/dukky_intl_unicode.cpp duktape/dukky_events.cpp duktape/dukky_focus.cpp duktape/dukky_css.cpp duktape/dukky_crypto.cpp duktape/dukky_custom_elements.cpp duktape/dukky_media.cpp duktape/dukky_url.cpp duktape/dukky_url_parser.cpp
++S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.cpp duktape/dukky_nodes.cpp duktape/dukky_selectors.cpp duktape/dukky_xhr.cpp duktape/dukky_encoding.cpp duktape/dukky_dataset.cpp duktape/dukky_globals.cpp duktape/dukky_computed_style.cpp duktape/dukky_serialize.cpp duktape/dukky_inline_style.cpp duktape/dukky_geometry.cpp duktape/dukky_form_data.cpp duktape/dukky_abort.cpp duktape/dukky_dom_exception.cpp duktape/dukky_intl.cpp duktape/dukky_intl_collation.cpp duktape/dukky_intl_dates.cpp duktape/dukky_intl_graphemes.cpp duktape/dukky_intl_numbers.cpp duktape/dukky_intl_unicode.cpp duktape/dukky_events.cpp duktape/dukky_focus.cpp duktape/dukky_css.cpp duktape/dukky_crypto.cpp duktape/dukky_custom_elements.cpp duktape/dukky_media.cpp duktape/dukky_url.cpp duktape/dukky_url_parser.cpp duktape/dukky_range.cpp
  
  CFLAGS += -DDUK_OPT_HAVE_CUSTOM_H
 --- a/content/handlers/javascript/duktape/Navigator.bnd
@@ -4667,15 +4955,16 @@
  #include "HTMLCollection.bnd"
  #include "Location.bnd"
  #include "Navigator.bnd"
-@@ -72,6 +84,7 @@
+@@ -72,6 +84,8 @@
  /* events */
  
  #include "Event.bnd"
 +#include "CustomEvent.bnd"
++#include "ErrorEvent.bnd"
  #include "KeyboardEvent.bnd"
  
  init MutationEvent(struct dom_mutation_event *evt::evt);
-@@ -102,6 +115,7 @@
+@@ -102,6 +116,7 @@
  
  /* html elements */
  #include "HTMLElement.bnd"
@@ -4683,7 +4972,7 @@
  
  /* specialisations of html_element */
  #include "HTMLAnchorElement.bnd"
-@@ -151,6 +165,8 @@
+@@ -151,6 +166,8 @@
  #include "HTMLTitleElement.bnd"
  
  init HTMLUnknownElement(struct dom_html_element *html_unknown_element::html_element);
@@ -4692,7 +4981,7 @@
  init HTMLDirectoryElement(struct dom_html_element *html_directory_element::html_element);
  init HTMLTemplateElement(struct dom_html_element *html_template_element::html_element);
  init HTMLDialogElement(struct dom_html_element *html_dialog_element::html_element);
-@@ -193,6 +209,7 @@
+@@ -193,6 +210,7 @@
  init CharacterData(struct dom_node_character_data *character_data::node);
  init DocumentFragment(struct dom_document *document::node);
  init DocumentType(struct dom_document *document::node);
@@ -6055,7 +6344,27 @@
  
  /* linked list of scheduled callbacks */
  static struct nscallback *schedule_list = NULL;
-@@ -125,8 +133,26 @@
+@@ -117,16 +125,43 @@
+ 	nscb->callback = callback;
+ 	nscb->p = p;
+ 
+-        /* add to list front */
+-        nscb->next = schedule_list;
+-        schedule_list = nscb;
++	/* QOS: in the order of their times, the same times in the order
++	 * added (the run takes the first due: the earliest; added at the
++	 * front, the callbacks due together ran newest first: a page's
++	 * setTimeout(f, 10) before its setTimeout(g, 0)) */
++	{
++		struct nscallback **place = &schedule_list;
++		while (*place != NULL && !timercmp(&nscb->tv, &(*place)->tv, <)) {
++			place = &(*place)->next;
++		}
++		nscb->next = *place;
++		*place = nscb;
++	}
+ 
+ 	return NSERROR_OK;
  }
  
  /* exported function documented in framebuffer/schedule.h */
@@ -6082,7 +6391,7 @@
  	struct timeval tv;
  	struct timeval nexttime;
  	struct timeval rettime;
-@@ -157,7 +183,21 @@
+@@ -157,7 +192,21 @@
                                  prev_nscb->next = unlnk_nscb->next;
                          }
  
