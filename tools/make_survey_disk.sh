@@ -64,7 +64,10 @@ cp "${QOS_IMAGE:-$IMAGE}" "$volume"
 # the programs put into sbin/, run in groups 1-2: signed as the image's own
 installer_file=$OUT/installer.prt
 dmesg_file=$OUT/dmesg.prt
-if [ "$QOS_RELEASE" = 1 ]; then
+if [ "$QOS_RELEASE" != 1 ]; then
+	ensure_signed "$installer_file"
+	ensure_signed "$dmesg_file"
+else
 	has_signing
 	installer_file=Output/survey_installer.prt
 	dmesg_file=Output/survey_dmesg.prt

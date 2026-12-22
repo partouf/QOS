@@ -61,6 +61,14 @@ sign_part() {
 		exit 1
 	}
 }
+# ensure_signed FILE: FILE validly signed with a key the image trusts, or
+# signed now with the development key: a part built before signing existed
+# (or signed with another key since) doesn't go into an image unsigned
+ensure_signed() {
+	has_signing
+	[ -f "$OUT/trusted_keys.prt" ] || build_trusted_keys
+	"$QOSSIGN" check "$OUT/trusted_keys.prt" "$1" > /dev/null 2>&1 || sign_part "$1"
+}
 # build_trusted_keys: $OUT/trusted_keys.prt, the image's etc/trusted_keys
 # (put with -g 0): the development key and the release key (if there is
 # one), on a release image only the release key
@@ -956,10 +964,14 @@ put_libraries() {
 }
 
 # image_put IMAGE PATH PART [OPTION...]: Output/PART.prt as file PATH of
-# IMAGE (options for qosfs put: -x, --grow, --force); its output indented,
+# IMAGE (options for qosfs put: -x, --grow, --force), a program or module
+# (-x, -m) signed first if it isn't (ensure_signed); its output indented,
 # and a failure stops the build (sh has no pipefail)
 image_put() {
 	put_image=$1; put_path=$2; put_part=$3; shift 3
+	case " $* " in
+	*" -x "*|*" -m "*) ensure_signed "$OUT/$put_part.prt" ;;	# programs and modules
+	esac
 	qosfs_run "$put_image" put "$@" "$OUT/$put_part.prt" "$put_path"
 }
 # qosfs_run IMAGE COMMAND...

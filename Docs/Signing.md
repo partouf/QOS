@@ -176,8 +176,13 @@ Output/qossign`; `tools/build_lib.sh` builds it when it is missing).
   program), and every library for programs as it is put into `lib/`
   (`put_libraries`: QOS's own and the ports', a signed copy in
   `Output/x86_64/libraries/signed/`, the ports' sysroot keeps the
-  originals that programs link). The ports' programs aren't signed: sign
-  one by hand to run it in group 2.
+  originals that programs link). And every program and module is
+  checked again as it goes into an image (`image_put` and
+  `make_survey_disk.sh`: `ensure_signed`): one not validly signed with a
+  key the image trusts (a `.prt` built before signing existed, or signed
+  with another key) is signed then, so no image gets an unsigned one
+  without its code being built again. The ports' programs aren't signed:
+  sign one by hand to run it in group 2.
 - **A release image:** `QOS_RELEASE=1` for its builds (QKernel, `data`
   for the key file; the lists leave out `probe` and `probed`), then
   `tools/sign_release.sh IMAGE`: asks the passphrase once and signs every
