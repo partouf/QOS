@@ -2904,7 +2904,16 @@
 +%}
 --- a/content/handlers/javascript/duktape/CanvasRenderingContext2D.bnd
 +++ b/content/handlers/javascript/duktape/CanvasRenderingContext2D.bnd
-@@ -142,7 +142,7 @@
+@@ -15,6 +15,8 @@
+       private int height;
+       private size_t stride;
+       private dom_event_listener *listener;
++      /* QOS: drawing (dukky_canvas.cpp), made at the first */
++      private struct qos_canvas *qos;
+       prologue %{
+ /* prologue */
+ #include "desktop/gui_internal.h"
+@@ -142,7 +144,7 @@
  					&width_s);
  	if (exc == DOM_NO_ERR && width_s != NULL) {
  		const char *ptr = (const char *)dom_string_data(width_s);
@@ -2913,7 +2922,7 @@
  		char * ended;
  		unsigned long width_n = strtoul(ptr, &ended, 10);
  
-@@ -159,7 +159,7 @@
+@@ -159,7 +161,7 @@
  					&height_s);
  	if (exc == DOM_NO_ERR && height_s != NULL) {
  		const char *ptr = (const char *)dom_string_data(height_s);
@@ -2921,6 +2930,57 @@
 +		const char *endptr = ptr + dom_string_byte_length(height_s);
  		char * ended;
  		unsigned long height_n = strtoul(ptr, &ended, 10);
+ 
+@@ -349,6 +351,7 @@
+ 	assert(canvas != NULL);
+ 	
+ 	priv->canvas = canvas;
++	priv->qos = NULL;	/* QOS: made at the first drawing */
+ 	dom_node_ref(canvas);
+ 	
+ 	exc = dom_event_listener_create(canvas2d__handle_dom_event,
+@@ -397,6 +400,7 @@
+ 		false);
+ 	assert(exc == DOM_NO_ERR);
+ 	dom_event_listener_unref(priv->listener);
++	dukky_canvas_free(priv->qos);	/* QOS */
+ 	dom_node_unref(priv->canvas);
+ %}
+ 
+@@ -498,6 +502,7 @@
+ 
+ 	if (priv->bitmap == NULL)
+ 		return duk_generic_error(ctx, "Canvas in bad state, sorry");
++	dukky_canvas_flush(priv->qos);	/* QOS: what was drawn */
+ 
+ 	duk_push_int(ctx, width);
+ 	duk_push_int(ctx, height);
+@@ -527,9 +532,12 @@
+ 	copyop.dst.width = idpriv->width;
+ 	copyop.dst.height = idpriv->height;
+ 
+-	/* Copying to top/left of our new bitmap */
+-	copyop.dst_x = 0;
+-	copyop.dst_y = 0;
++	/* Copying to top/left of our new bitmap (QOS: the source's x, y
++	 * there: the copy adds dst_x/dst_y to the source rectangle, so 0
++	 * put a rectangle at x, y outside the new bitmap: nothing read but
++	 * from 0, 0) */
++	copyop.dst_x = -x;
++	copyop.dst_y = -y;
+ 
+ 	/* Copying from x,y for width,height */
+ 	copyop.x1 = x;
+@@ -594,8 +602,10 @@
+ 		copyop.y2 = copyop.y1 + duk_to_int(ctx, 6);
+ 	}
+ 
++	dukky_canvas_flush(priv->qos);	/* QOS: what was drawn, first */
+ 	if (canvas2d__copy_bitmap_to_bitmap(&copyop)) {
+ 		guit->bitmap->modified(priv->bitmap);
++		dukky_canvas_bitmap_changed(priv->qos);	/* QOS */
+ 		redraw_node((dom_node *)(priv->canvas));
+ 	}
  
 --- a/content/handlers/javascript/duktape/CharacterData.bnd
 +++ b/content/handlers/javascript/duktape/CharacterData.bnd
@@ -3950,7 +4010,7 @@
  duk_ret_t dukky_create_object(duk_context *ctx, const char *name, int args);
  duk_bool_t dukky_push_node_stacked(duk_context *ctx);
  duk_bool_t dukky_push_node(duk_context *ctx, struct dom_node *node);
-@@ -57,4 +59,157 @@
+@@ -57,4 +59,164 @@
  /* Log the current stack frame if possible */
  void dukky_log_stack_frame(duk_context *ctx, const char * reason);
  
@@ -4085,6 +4145,13 @@
 +void dukky_geometry_install(duk_context *ctx);
 +/* QOS: DOM Range (dukky_range.cpp): the Range interface; createRange */
 +void dukky_range_install(duk_context *ctx);
++/* QOS: the canvas's 2D drawing (dukky_canvas.cpp): the context's methods;
++ * its bitmap written (flush), read again (bitmap_changed); freed with it */
++struct qos_canvas;
++void dukky_canvas_install(duk_context *ctx);
++void dukky_canvas_flush(struct qos_canvas *c);
++void dukky_canvas_bitmap_changed(struct qos_canvas *c);
++void dukky_canvas_free(struct qos_canvas *c);
 +duk_ret_t dukky_range_create(duk_context *ctx);
 +/* QOS: ParentNode.children (dukky_selectors.cpp) */
 +duk_ret_t dukky_push_children(duk_context *ctx, struct dom_node *root);
@@ -4885,7 +4952,7 @@
  $(S_JAVASCRIPT_BINDING): $(BINDINGS)
  
 -S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.c
-+S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.cpp duktape/dukky_nodes.cpp duktape/dukky_selectors.cpp duktape/dukky_xhr.cpp duktape/dukky_encoding.cpp duktape/dukky_dataset.cpp duktape/dukky_globals.cpp duktape/dukky_computed_style.cpp duktape/dukky_serialize.cpp duktape/dukky_inline_style.cpp duktape/dukky_geometry.cpp duktape/dukky_form_data.cpp duktape/dukky_abort.cpp duktape/dukky_dom_exception.cpp duktape/dukky_intl.cpp duktape/dukky_intl_collation.cpp duktape/dukky_intl_dates.cpp duktape/dukky_intl_graphemes.cpp duktape/dukky_intl_numbers.cpp duktape/dukky_intl_unicode.cpp duktape/dukky_events.cpp duktape/dukky_focus.cpp duktape/dukky_css.cpp duktape/dukky_crypto.cpp duktape/dukky_custom_elements.cpp duktape/dukky_media.cpp duktape/dukky_url.cpp duktape/dukky_url_parser.cpp duktape/dukky_range.cpp
++S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.cpp duktape/dukky_nodes.cpp duktape/dukky_selectors.cpp duktape/dukky_xhr.cpp duktape/dukky_encoding.cpp duktape/dukky_dataset.cpp duktape/dukky_globals.cpp duktape/dukky_computed_style.cpp duktape/dukky_serialize.cpp duktape/dukky_inline_style.cpp duktape/dukky_geometry.cpp duktape/dukky_form_data.cpp duktape/dukky_abort.cpp duktape/dukky_dom_exception.cpp duktape/dukky_intl.cpp duktape/dukky_intl_collation.cpp duktape/dukky_intl_dates.cpp duktape/dukky_intl_graphemes.cpp duktape/dukky_intl_numbers.cpp duktape/dukky_intl_unicode.cpp duktape/dukky_events.cpp duktape/dukky_focus.cpp duktape/dukky_css.cpp duktape/dukky_crypto.cpp duktape/dukky_custom_elements.cpp duktape/dukky_media.cpp duktape/dukky_url.cpp duktape/dukky_url_parser.cpp duktape/dukky_range.cpp duktape/dukky_canvas.cpp
  
  CFLAGS += -DDUK_OPT_HAVE_CUSTOM_H
 --- a/content/handlers/javascript/duktape/Navigator.bnd
@@ -5774,6 +5841,76 @@
  	/* We don't assert msglen > 0, if someone wants to log a real empty
  	 * string then we won't stop them.  It does sometimes happen from
  	 * JavaScript for example.
+--- a/desktop/font_files.c
++++ b/desktop/font_files.c
+@@ -0,0 +1,37 @@
++/*
++ * QOS: the font files of the generic families (desktop/font_files.h)
++ */
++
++#include <stdlib.h>
++#include <string.h>
++
++#include "desktop/font_files.h"
++
++/* [family][bold][italic] */
++static char *font_files[FONT_FILES_FAMILY_COUNT][2][2];
++
++void font_files_set(enum font_files_family family, bool is_bold, bool is_italic, const char *path)
++{
++	char *copy = path != NULL ? strdup(path) : NULL;
++	free(font_files[family][is_bold][is_italic]);
++	font_files[family][is_bold][is_italic] = copy;
++}
++
++const char *font_files_get(enum font_files_family family, bool is_bold, bool is_italic)
++{
++	const enum font_files_family families[] = { family, FONT_FILES_SANS_SERIF };
++	for (size_t f = 0; f < sizeof(families) / sizeof(families[0]); f++) {
++		const char *const candidates[] = {
++			font_files[families[f]][is_bold][is_italic],
++			font_files[families[f]][is_bold][false],
++			font_files[families[f]][false][is_italic],
++			font_files[families[f]][false][false],
++		};
++		for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); i++) {
++			if (candidates[i] != NULL) {
++				return candidates[i];
++			}
++		}
++	}
++	return NULL;
++}
+--- a/desktop/font_files.h
++++ b/desktop/font_files.h
+@@ -0,0 +1,27 @@
++/*
++ * QOS: the font files of the generic families (sans-serif, serif,
++ * monospace), by weight and style: what the frontend draws text with, for
++ * code that draws text itself (a canvas's fillText). The frontend sets
++ * them when its fonts are loaded.
++ */
++
++#ifndef NETSURF_DESKTOP_FONT_FILES_H
++#define NETSURF_DESKTOP_FONT_FILES_H
++
++#include <stdbool.h>
++
++enum font_files_family {
++	FONT_FILES_SANS_SERIF,
++	FONT_FILES_SERIF,
++	FONT_FILES_MONOSPACE,
++	FONT_FILES_FAMILY_COUNT
++};
++
++/* Sets a generic family's file (the path copied) */
++void font_files_set(enum font_files_family family, bool is_bold, bool is_italic, const char *path);
++
++/* A generic family's file closest to weight and style (bold, then italic
++ * given up, then the family: sans-serif's), NULL if none was set */
++const char *font_files_get(enum font_files_family family, bool is_bold, bool is_italic);
++
++#endif
 --- a/desktop/Makefile
 +++ b/desktop/Makefile
 @@ -14,7 +14,7 @@
@@ -5781,7 +5918,7 @@
  S_BROWSER := bitmap.c browser.c browser_window.c browser_history.c \
  	download.c frames.c netsurf.c cw_helper.c \
 -	save_complete.c save_text.c selection.c textinput.c gui_factory.c \
-+	save_complete.c save_text.c selection.c textinput.c gui_factory.c qos_logs.cpp qos_js_console.cpp webfonts.c \
++	save_complete.c save_text.c selection.c textinput.c gui_factory.c qos_logs.cpp qos_js_console.cpp webfonts.c font_files.c \
  	save_pdf.c font_haru.c
  
  S_BROWSER := $(addprefix desktop/,$(S_BROWSER))
@@ -6003,16 +6140,17 @@
  	font_style->weight = 400;
 --- a/frontends/framebuffer/font_freetype.c
 +++ b/frontends/framebuffer/font_freetype.c
-@@ -34,6 +34,8 @@
+@@ -34,6 +34,9 @@
  
  #include "framebuffer/gui.h"
  #include "framebuffer/font.h"
 +#include "desktop/webfonts.h"
++#include "desktop/font_files.h"
 +#include "desktop/qos_logs.h"
  #include "framebuffer/findfile.h"
  
  /* glyph cache minimum size */
-@@ -53,6 +55,10 @@
+@@ -53,6 +56,10 @@
          char *fontfile; /* path to font */
          int index; /* index of font */
          int cidx; /* character map index for unicode */
@@ -6023,7 +6161,7 @@
  } fb_faceid_t;
  
  
-@@ -88,7 +94,12 @@
+@@ -88,7 +95,12 @@
          fb_faceid_t *fb_face = (fb_faceid_t *)face_id;
          int cidx;
  
@@ -6037,7 +6175,7 @@
          if (error) {
                  NSLOG(netsurf, INFO, "Could not find font (code %d)", error);
          } else {
-@@ -106,7 +117,7 @@
+@@ -106,7 +118,7 @@
                          }
                  }
          }
@@ -6046,7 +6184,40 @@
  
          return error;
  }
-@@ -342,8 +353,63 @@
+@@ -303,6 +315,32 @@
+ 	}
+ 
+         
++	/* QOS: the generic families' files, for code that draws text
++	 * itself (desktop/font_files.h) */
++	{
++		static const struct {
++			enum fb_face_e face;
++			enum font_files_family family;
++			bool is_bold;
++			bool is_italic;
++		} files[] = {
++			{ FB_FACE_SANS_SERIF, FONT_FILES_SANS_SERIF, false, false },
++			{ FB_FACE_SANS_SERIF_BOLD, FONT_FILES_SANS_SERIF, true, false },
++			{ FB_FACE_SANS_SERIF_ITALIC, FONT_FILES_SANS_SERIF, false, true },
++			{ FB_FACE_SANS_SERIF_ITALIC_BOLD, FONT_FILES_SANS_SERIF, true, true },
++			{ FB_FACE_SERIF, FONT_FILES_SERIF, false, false },
++			{ FB_FACE_SERIF_BOLD, FONT_FILES_SERIF, true, false },
++			{ FB_FACE_MONOSPACE, FONT_FILES_MONOSPACE, false, false },
++			{ FB_FACE_MONOSPACE_BOLD, FONT_FILES_MONOSPACE, true, false },
++		};
++		for (size_t i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
++			if (fb_faces[files[i].face] != NULL && fb_faces[files[i].face]->fontfile != NULL) {
++				font_files_set(files[i].family, files[i].is_bold, files[i].is_italic,
++						fb_faces[files[i].face]->fontfile);
++			}
++		}
++	}
++
+         /* set the default render mode */
+         if (nsoption_bool(fb_font_monochrome) == true)
+                 ft_load_type = FT_LOAD_MONOCHROME; /* faster but less pretty */
+@@ -342,8 +380,63 @@
  /**
   * fill freetype scalar
   */
@@ -6110,7 +6281,7 @@
          int selected_face = FB_FACE_DEFAULT;
  
  	switch (fstyle->family) {
-@@ -413,6 +479,12 @@
+@@ -413,6 +506,12 @@
  
          glyph_index = FTC_CMapCache_Lookup(ft_cmap_cache, srec.face_id,
  			fb_face->cidx, ucs4);

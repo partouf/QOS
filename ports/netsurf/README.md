@@ -378,3 +378,20 @@ directory `src/NAME` against `pristine/NAME`, unpacked from the tarball).
   exception (no `createRange`) skipped the rest of its preparation, and
   the gutter drew new lines with old overlay data ("undefinedundefined",
   missing colours). `tests/range_test.html`.
+- Canvas 2D drawing with PlutoVG (`dukky_canvas.cpp`): the state
+  (`save`/`restore`, styles, `globalAlpha`, `globalCompositeOperation`'s
+  Porter-Duff operators, the line's settings and dashes, `font`,
+  `textAlign`, `textBaseline`), transforms, paths (`moveTo` to
+  `roundRect`; points transformed when added, as the spec has it), `fill`,
+  `stroke`, `clip`, the rectangles, colours in CSS's forms, linear and
+  radial gradients, `fillText`/`strokeText`/`measureText` with the
+  frontend's font files of the generic families (`desktop/font_files.h`,
+  set by the framebuffer's font code), `drawImage` of a canvas or a loaded
+  `img`. NetSurf's context keeps the pixels in a bitmap (RGBA, alpha not
+  premultiplied); the drawing goes to a PlutoVG surface and is copied in
+  (scheduled, and before the bitmap is read). Not yet: patterns, Path2D,
+  shadows, filters, `isPointInPath`, `getTransform`, the blend modes, web
+  fonts in text. Monaco's minimap threw on every paint without it.
+  Fixed on the way: `getImageData` read nothing but from 0, 0 (the copy's
+  offset was 0, not -x, -y). `tests/canvas_test.html` (pixels through
+  `getImageData`).
