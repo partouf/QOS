@@ -344,3 +344,12 @@ directory `src/NAME` against `pristine/NAME`, unpacked from the tarball).
   and a substituted `font-family` of names only gets the browser's
   default (the selection's handler, kept for composing). Compiler
   Explorer's Font Awesome 7 icons show. Not yet: `@supports`.
+- `background-size` (libcss: a new property through its generator,
+  `select_config.py`; NetSurf draws the image at that size: `auto`,
+  `cover`, `contain`, lengths, percentages, a side kept in proportion)
+  and `background-position` in all of CSS 3's forms (one to four values;
+  offsets from the right and bottom edges, `right .75rem center`, as two
+  flags with the lengths). Bootstrap's select chevrons were drawn at the
+  SVG's own size at the left. `tests/background_size_test.html`, checked
+  by pixels with `tests/background_size_check.py`. Not yet: the
+  `background` shorthand's `/ size`.

@@ -1868,7 +1868,87 @@
  /**
   * Plot background images.
   *
-@@ -623,7 +667,11 @@
+@@ -592,6 +636,71 @@
+  * \return true if successful, false otherwise
+  */
+ 
++/* QOS: the size a background image is drawn at (CSS Backgrounds 3's
++ * background-size) in a positioning area of area_width x area_height (CSS
++ * pixels): auto (the image's own, a side kept in proportion), cover,
++ * contain, lengths, percentages of the area */
++static void html_background_size(const css_computed_style *style, const css_unit_ctx *unit_len_ctx,
++		struct hlcache_handle *image, int area_width, int area_height, int *width, int *height)
++{
++	int own_width = content_get_width(image);
++	int own_height = content_get_height(image);
++	css_fixed w = 0, h = 0;
++	css_unit wu = CSS_UNIT_PX, hu = CSS_UNIT_PX;
++	uint8_t type = css_computed_background_size(style, &w, &wu, &h, &hu);
++	int set_width = -1, set_height = -1;
++
++	*width = own_width;
++	*height = own_height;
++	if (type == CSS_BACKGROUND_SIZE_COVER || type == CSS_BACKGROUND_SIZE_CONTAIN) {
++		float x_scale, y_scale, scale;
++		if (own_width <= 0 || own_height <= 0) {
++			*width = area_width;
++			*height = area_height;
++			return;
++		}
++		x_scale = (float) area_width / own_width;
++		y_scale = (float) area_height / own_height;
++		scale = type == CSS_BACKGROUND_SIZE_COVER ? (x_scale > y_scale ? x_scale : y_scale)
++			: (x_scale < y_scale ? x_scale : y_scale);
++		*width = (int) (own_width * scale + 0.5f);
++		*height = (int) (own_height * scale + 0.5f);
++		return;
++	}
++	if (type == CSS_BACKGROUND_SIZE_SET || type == CSS_BACKGROUND_SIZE_SET_WIDTH) {
++		set_width = wu == CSS_UNIT_PCT ? (int) (area_width * FIXTOFLT(w) / 100.f)
++			: FIXTOINT(css_unit_len2device_px(style, unit_len_ctx, w, wu));
++	}
++	if (type == CSS_BACKGROUND_SIZE_SET || type == CSS_BACKGROUND_SIZE_SET_HEIGHT) {
++		set_height = hu == CSS_UNIT_PCT ? (int) (area_height * FIXTOFLT(h) / 100.f)
++			: FIXTOINT(css_unit_len2device_px(style, unit_len_ctx, h, hu));
++	}
++	if (set_width >= 0 && set_height >= 0) {
++		*width = set_width;
++		*height = set_height;
++	} else if (set_width >= 0) {
++		*width = set_width;
++		*height = own_width > 0 ? own_height * set_width / own_width : own_height;
++	} else if (set_height >= 0) {
++		*height = set_height;
++		*width = own_height > 0 ? own_width * set_height / own_height : own_width;
++	}
++}
++
++/* QOS: an image's offset along an axis in the positioning area: a length
++ * or percentage, from the far edge with is_from_end (CSS 3's "right 10px") */
++static int html_background_offset(const css_computed_style *style, const css_unit_ctx *unit_len_ctx,
++		css_fixed position, css_unit unit, int area, int image, bool is_from_end, float scale)
++{
++	float offset;
++	if (unit == CSS_UNIT_PCT) {
++		offset = (area - image) * scale * FIXTOFLT(position) / 100.f;
++	} else {
++		offset = FIXTOFLT(css_unit_len2device_px(style, unit_len_ctx, position, unit)) * scale;
++	}
++	return (int) (is_from_end ? (area - image) * scale - offset : offset);
++}
++
+ static bool html_redraw_background(int x, int y, struct box *box, float scale,
+ 		const struct rect *clip, colour *background_colour,
+ 		struct box *background,
+@@ -606,6 +715,7 @@
+ 	struct box *clip_box = box;
+ 	int ox = x, oy = y;
+ 	int width, height;
++	int image_width = 0, image_height = 0;	/* QOS: background-size */
+ 	css_fixed hpos = 0, vpos = 0;
+ 	css_unit hunit = CSS_UNIT_PX, vunit = CSS_UNIT_PX;
+ 	struct box *parent;
+@@ -623,7 +733,11 @@
  	plot_content = (background->background != NULL);
  
  	if (plot_content) {
@@ -1881,7 +1961,56 @@
  			/* Root element, special case:
  			 * background origin calc. is based on margin box */
  			x -= box->margin[LEFT] * scale;
-@@ -872,6 +920,17 @@
+@@ -664,28 +778,16 @@
+ 			break;
+ 		}
+ 
+-		/* handle background-position */
+-		css_computed_background_position(background->style,
++		/* QOS: background-size, then background-position (from the
++		 * right or bottom edge too) */
++		html_background_size(background->style, unit_len_ctx, background->background, width, height,
++				&image_width, &image_height);
++		uint8_t position = css_computed_background_position(background->style,
+ 				&hpos, &hunit, &vpos, &vunit);
+-		if (hunit == CSS_UNIT_PCT) {
+-			x += (width -
+-				content_get_width(background->background)) *
+-				scale * FIXTOFLT(hpos) / 100.;
+-		} else {
+-			x += (int) (FIXTOFLT(css_unit_len2device_px(
+-					background->style, unit_len_ctx,
+-					hpos, hunit)) * scale);
+-		}
+-
+-		if (vunit == CSS_UNIT_PCT) {
+-			y += (height -
+-				content_get_height(background->background)) *
+-				scale * FIXTOFLT(vpos) / 100.;
+-		} else {
+-			y += (int) (FIXTOFLT(css_unit_len2device_px(
+-					background->style, unit_len_ctx,
+-					vpos, vunit)) * scale);
+-		}
++		x += html_background_offset(background->style, unit_len_ctx, hpos, hunit, width, image_width,
++				(position & CSS_BACKGROUND_POSITION_FROM_RIGHT) != 0, scale);
++		y += html_background_offset(background->style, unit_len_ctx, vpos, vunit, height, image_height,
++				(position & CSS_BACKGROUND_POSITION_FROM_BOTTOM) != 0, scale);
+ 	}
+ 
+ 	/* special case for table rows as their background needs
+@@ -756,8 +858,8 @@
+ 		}
+ 		/* and plot the image */
+ 		if (plot_content) {
+-			width = content_get_width(background->background);
+-			height = content_get_height(background->background);
++			width = image_width;	/* QOS: background-size */
++			height = image_height;
+ 
+ 			/* ensure clip area only as large as required */
+ 			if (!repeat_x) {
+@@ -872,6 +974,17 @@
  			break;
  		}
  
@@ -1899,7 +2028,7 @@
  		/* handle background-position */
  		css_computed_background_position(box->style,
  				&hpos, &hunit, &vpos, &vunit);
-@@ -1165,6 +1224,107 @@
+@@ -1165,6 +1278,107 @@
  		colour current_background_color,
  		const struct redraw_context *ctx);
  
@@ -2007,7 +2136,7 @@
  /**
   * Draw the various children of a box.
   *
-@@ -1199,7 +1359,11 @@
+@@ -1199,7 +1413,11 @@
  					ctx))
  				return false;
  	}
@@ -2020,7 +2149,7 @@
  		if (!html_redraw_box(html, c,
  				x_parent + box->x -
  				scrollbar_get_offset(box->scroll_x),
-@@ -1208,7 +1372,38 @@
+@@ -1208,7 +1426,38 @@
  				clip, scale, current_background_color,
  				ctx))
  			return false;
@@ -2059,7 +2188,7 @@
  	return true;
  }
  
-@@ -1253,11 +1448,65 @@
+@@ -1253,11 +1502,65 @@
  	if (html_redraw_printing && (box->flags & PRINTED))
  		return true;
  
@@ -2125,7 +2254,7 @@
  	/* avoid trivial FP maths */
  	if (scale == 1.0) {
  		x = x_parent + box->x;
-@@ -1362,9 +1611,11 @@
+@@ -1362,9 +1665,11 @@
  		}
  	}
  
@@ -2140,7 +2269,7 @@
  		return true;
  
  	/*if the rectangle is under the page bottom but it can fit in a page,
-@@ -1467,7 +1718,8 @@
+@@ -1467,7 +1772,8 @@
  	/* background colour and image for block level content and replaced
  	 * inlines */
  
@@ -2150,7 +2279,7 @@
  
  	/* bg_box == NULL implies that this box should not have
  	* its background rendered. Otherwise filter out linebreaks,
-@@ -1524,7 +1776,7 @@
+@@ -1524,7 +1830,7 @@
  	}
  
  	/* borders for block level content and replaced inlines */
@@ -2159,7 +2288,7 @@
  	    box->type != BOX_TEXT &&
  	    box->type != BOX_INLINE_END &&
  	    (box->type != BOX_INLINE || box->object ||
-@@ -1541,7 +1793,8 @@
+@@ -1541,7 +1847,8 @@
  	}
  
  	/* backgrounds and borders for non-replaced inlines */
@@ -2169,7 +2298,7 @@
  			(html_redraw_box_has_background(box) ||
  			border_top || border_right ||
  			border_bottom || border_left)) {
-@@ -1640,7 +1893,7 @@
+@@ -1640,7 +1947,7 @@
  	}
  
  	/* Debug outlines */
@@ -2178,7 +2307,7 @@
  		int margin_left, margin_right;
  		int margin_top, margin_bottom;
  		if (scale == 1.0) {
-@@ -1738,7 +1991,7 @@
+@@ -1738,7 +2045,7 @@
  	}
  
  	/* text decoration */
@@ -2187,7 +2316,7 @@
  	    box->style &&
  	    css_computed_text_decoration(box->style) !=	CSS_TEXT_DECORATION_NONE) {
  		if (!html_redraw_text_decoration(box, x_parent, y_parent,
-@@ -1755,7 +2008,21 @@
+@@ -1755,7 +2062,21 @@
  		tag_type = DOM_HTML_ELEMENT_TYPE__UNKNOWN;
  	}
  
@@ -2210,7 +2339,7 @@
  		struct content_redraw_data obj_data;
  
  		x_scrolled = x - scrollbar_get_offset(box->scroll_x) * scale;
-@@ -1862,6 +2129,18 @@
+@@ -1862,6 +2183,18 @@
  		if (!html_redraw_box_children(html, box, x_parent, y_parent, &r,
  				scale, current_background_color, ctx))
  			return false;
@@ -2229,7 +2358,7 @@
  	}
  
  	if (box->type == BOX_BLOCK || box->type == BOX_INLINE_BLOCK ||
-@@ -1869,19 +2148,26 @@
+@@ -1869,19 +2202,26 @@
  		if (ctx->plot->clip(ctx, clip) != NSERROR_OK)
  			return false;
  
@@ -2261,7 +2390,7 @@
  	      box->type != BOX_TABLE && box->type != BOX_INLINE &&
  	      (box->gadget == NULL || box->gadget->type != GADGET_TEXTAREA) &&
  	      (overflow_x == CSS_OVERFLOW_SCROLL ||
-@@ -1956,6 +2242,18 @@
+@@ -1956,6 +2296,18 @@
  	box = html->layout;
  	assert(box);
  
@@ -2280,7 +2409,7 @@
  	/* The select menu needs special treating because, when opened, it
  	 * reaches beyond its layout box.
  	 */
-@@ -1996,6 +2294,7 @@
+@@ -1996,6 +2348,7 @@
  				data->scale, clip, ctx);
  	}
  
