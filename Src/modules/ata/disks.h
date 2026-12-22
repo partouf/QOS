@@ -2,9 +2,12 @@
 // The module ata's disks (disks.cpp): found once, by start(); every read
 // and write goes through one cache of sectors (block_cache.h), every write
 // is published on the topic ata::TOPIC, and each disk's partition table is
-// read once, in start() (partition_map.h). Sector numbers are 64 bits
+// read in start() (partition_map.h), and again after a change
+// (table_changes.h: read_table_again). Sector numbers are 64 bits
 // here (a partition past 2^32 sectors: the drive refuses what it can't
 // reach).
+#include "partition_table.h"
+
 #include "qos/modules/ata.h"
 #include "qos/abi/module_api.h"
 
@@ -39,5 +42,18 @@ bool partition(Disk disk, std::uint32_t index, Partition &partition);
 bool read_partition(Disk disk, std::uint32_t index, std::uint64_t lba, std::uint32_t count, std::span<std::byte> buffer);
 bool write_partition(Disk disk, std::uint32_t index, std::uint64_t lba, std::uint32_t count,
 	std::span<const std::byte> data);
+// Partition number (qos::storage::partition_table::Partition::number) of
+// the disk's table as read; false if there is none
+bool numbered_partition(Disk disk, std::uint32_t number, qos::storage::partition_table::Partition &partition);
+
+// For changing tables and volumes (table_changes.h):
+// whether there is such a disk and it may be written (the memdisk rule)
+bool is_writable(Disk disk);
+// As write(), sector 0 too: a table's sectors
+bool write_table(Disk disk, std::uint64_t lba, std::uint32_t count, std::span<const std::uint8_t> data);
+// The table read again after a change, ata::TABLE_CHANGED published
+void read_table_again(Disk disk);
+// ata::VOLUME_WRITTEN published for sectors first_sector.. of disk
+void volume_written(Disk disk, std::uint64_t first_sector, std::uint64_t sectors);
 
 } // namespace ata::disks

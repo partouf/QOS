@@ -103,6 +103,21 @@ void Collector::clear()
 	flags_ &= ~(ENTRIES_SKIPPED | TRUNCATED);
 }
 
+bool is_empty_mbr(const std::uint8_t *sector0)
+{
+	if (!has_boot_signature(sector0) || detail::is_volume_boot_sector(sector0)) {
+		return false;
+	}
+	mbr::Entry entries[mbr::ENTRIES];
+	mbr::read_entries(sector0, entries);
+	for (const auto &entry : entries) {
+		if (!detail::is_valid_status(entry.status) || entry.is_used()) {
+			return false;
+		}
+	}
+	return true;
+}
+
 Table read(SectorReader &reader, const std::span<Partition> out)
 {
 	Table table{};

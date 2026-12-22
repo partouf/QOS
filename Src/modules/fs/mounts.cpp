@@ -5,6 +5,8 @@
 // mailbox for programs::TOPIC is made at the first mount (fs is loaded
 // before programs run).
 #include "mounts.h"
+
+#include "disk.h"
 #include "layers/stream_layer.h"
 
 #include "layers/device_layer.h"
@@ -22,6 +24,8 @@
 #include <cstdint>
 #include <optional>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace fs::mounts::detail {
 
@@ -40,7 +44,8 @@ struct Mount {
 
 // A mount of every program (mount_for_everyone)
 struct EveryonesMount {
-	layers::Layer *layer = nullptr;	// nullptr: a free slot
+	layers::Layer *layer = nullptr;
+	std::atomic<std::uint32_t> *users = nullptr;	// of one that can be unmounted
 	std::uint32_t point_length = 0;
 	char point[POINT_LIMIT] = {};
 
@@ -49,7 +54,7 @@ struct EveryonesMount {
 
 constinit qos::SpinLock table_lock;	// table and everyones
 constinit Mount table[SLOTS];
-constinit EveryonesMount everyones[FOR_EVERYONE];
+std::vector<EveryonesMount> *everyones = nullptr;	// made at the first mount_for_everyone
 constinit std::atomic<std::uint32_t> mounted{0};
 
 constinit qos::SpinLock mailbox_lock;
@@ -159,39 +164,87 @@ std::optional<Found> find(const std::uint32_t program, const std::string_view pa
 	std::string_view relative;
 	for (const auto &mount : detail::table) {
 		if (mount.program == program && program != programs::NONE && detail::is_under(path, mount.point_view(), relative)) {
-			return Found{mount.layer, relative, mount.holder};
+			return Found{mount.layer, relative, mount.holder, InUse{}};
 		}
 	}
-	for (const auto &mount : detail::everyones) {
-		if (mount.layer != nullptr && detail::is_under(path, mount.point_view(), relative)) {
-			return Found{mount.layer, relative, program};
+	if (detail::everyones == nullptr) {
+		return std::nullopt;
+	}
+	for (const auto &mount : *detail::everyones) {
+		if (detail::is_under(path, mount.point_view(), relative)) {
+			if (mount.users != nullptr) {
+				mount.users->fetch_add(1, std::memory_order_acquire);
+			}
+			return Found{mount.layer, relative, program, InUse{mount.users}};
 		}
 	}
 	return std::nullopt;
 }
 
-bool mount_for_everyone(const std::string_view point, layers::Layer &layer)
+InUse::InUse(std::atomic<std::uint32_t> *const users) : users_{users}
+{
+}
+
+InUse::InUse(InUse &&other) noexcept : users_{other.users_}
+{
+	other.users_ = nullptr;
+}
+
+InUse::~InUse()
+{
+	if (users_ != nullptr) {
+		users_->fetch_sub(1, std::memory_order_release);
+	}
+}
+
+bool mount_for_everyone(const std::string_view point, layers::Layer &layer, std::atomic<std::uint32_t> *const users)
 {
 	if (!detail::is_point(point)) {
 		return false;
 	}
 	const qos::SpinLock::Hold hold{detail::table_lock};
-	detail::EveryonesMount *free = nullptr;
-	for (auto &mount : detail::everyones) {
-		if (mount.layer != nullptr && mount.point_view() == point) {
+	if (detail::everyones == nullptr) {
+		detail::everyones = new std::vector<detail::EveryonesMount>;
+	}
+	for (const auto &mount : *detail::everyones) {
+		if (mount.point_view() == point) {
 			return false;
 		}
-		if (mount.layer == nullptr && free == nullptr) {
-			free = &mount;
+	}
+	detail::EveryonesMount added;
+	added.layer = &layer;
+	added.users = users;
+	added.point_length = static_cast<std::uint32_t>(point.size());
+	memcpy(added.point, point.data(), point.size());
+	detail::everyones->push_back(added);
+	detail::mounted.fetch_add(1, std::memory_order_relaxed);
+	return true;
+}
+
+bool unmount_for_everyone(const std::string_view point, const layers::Layer &layer)
+{
+	std::atomic<std::uint32_t> *users = nullptr;
+	{
+		const qos::SpinLock::Hold hold{detail::table_lock};
+		if (detail::everyones == nullptr) {
+			return false;
+		}
+		auto &mounts = *detail::everyones;
+		for (auto mount = mounts.begin(); mount != mounts.end(); ++mount) {
+			if (mount->point_view() == point && mount->layer == &layer) {
+				users = mount->users;
+				mounts.erase(mount);
+				detail::mounted.fetch_sub(1, std::memory_order_relaxed);
+				break;
+			}
+		}
+		if (users == nullptr) {
+			return false;
 		}
 	}
-	if (free == nullptr) {
-		return false;
+	while (users->load(std::memory_order_acquire) != 0) {
+		__builtin_ia32_pause();
 	}
-	free->layer = &layer;
-	free->point_length = static_cast<std::uint32_t>(point.size());
-	memcpy(free->point, point.data(), point.size());
-	detail::mounted.fetch_add(1, std::memory_order_relaxed);
 	return true;
 }
 
@@ -205,9 +258,11 @@ bool mount(const std::uint32_t program, const std::string_view point, const fs::
 		const qos::SpinLock::Hold hold{detail::table_lock};
 		std::uint32_t mine = 0;
 		detail::Mount *free = nullptr;
-		for (const auto &mount : detail::everyones) {
-			if (mount.layer != nullptr && mount.point_view() == point) {
-				return false;	// every program's
+		if (detail::everyones != nullptr) {
+			for (const auto &mount : *detail::everyones) {
+				if (mount.point_view() == point) {
+					return false;	// every program's
+				}
 			}
 		}
 		for (auto &mount : detail::table) {
@@ -317,8 +372,11 @@ bool point_entry(const std::uint32_t program, const std::uint32_t index, Listed 
 			return true;
 		}
 	}
-	for (const auto &mount : detail::everyones) {
-		if (mount.layer != nullptr && seen++ == index) {
+	if (detail::everyones == nullptr) {
+		return false;
+	}
+	for (const auto &mount : *detail::everyones) {
+		if (seen++ == index) {
 			entry = layers::entry_named(mount.point_view(), Type::DIRECTORY, NO_SIZE);
 			return true;
 		}
@@ -330,11 +388,11 @@ std::optional<Mounted> of_caller(const std::string_view path)
 {
 	forget_ended();
 	const auto program = programs::current();
-	const auto found = find(program, path);
+	auto found = find(program, path);
 	if (!found) {
 		return std::nullopt;
 	}
-	return Mounted{found->layer, found->relative, found->holder};
+	return Mounted{found->layer, found->relative, found->holder, std::move(found->in_use)};
 }
 
 bool watch_endings()
@@ -344,6 +402,7 @@ bool watch_endings()
 
 void forget_ended()
 {
+	disk::take_table_changes();
 	if (detail::ended_mailbox == events::NONE) {
 		return;
 	}

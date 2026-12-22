@@ -244,6 +244,7 @@ bool write_boot(const Disk disk, const std::span<const std::byte> data)
 	const bool done = detail::cache.write(*found, 0, 1, data.data()) && detail::cache.flush(*found);
 	static_cast<void>(events::publish(
 		events::Event{detail::topic, ata::SECTORS_WRITTEN, detail::number_of(disk), 0, {0, 1}}));
+	read_table_again(disk);
 	return done;
 }
 
@@ -289,42 +290,83 @@ std::uint32_t report(const Disk disk, const ata::Report kind, const std::span<st
 
 bool table(const Disk disk, Table &table)
 {
-	const auto *found = detail::partitions.table(detail::number_of(disk));
-	if (found == nullptr) {
+	qos::storage::partition_table::Table found;
+	if (!detail::partitions.table(detail::number_of(disk), found)) {
 		return false;
 	}
 	table = Table{};
-	table.scheme = static_cast<ata::Scheme>(found->scheme);	// the same values (checked above)
-	table.count = found->count;
-	table.flags = found->flags;
-	table.disk_signature = found->disk_signature;
+	table.scheme = static_cast<ata::Scheme>(found.scheme);	// the same values (checked above)
+	table.count = found.count;
+	table.flags = found.flags;
+	table.disk_signature = found.disk_signature;
 	table.disk_sectors = disks::sectors(disk);
-	memcpy(table.disk_guid, found->disk_guid, sizeof(table.disk_guid));
+	memcpy(table.disk_guid, found.disk_guid, sizeof(table.disk_guid));
 	return true;
 }
 
 bool partition(const Disk disk, const std::uint32_t index, Partition &partition)
 {
-	const auto *found = detail::partitions.partition(detail::number_of(disk), index);
-	if (found == nullptr) {
+	qos::storage::partition_table::Partition found;
+	if (!detail::partitions.partition(detail::number_of(disk), index, found)) {
 		return false;
 	}
-	partition = detail::exported(*found);
+	partition = detail::exported(found);
 	return true;
+}
+
+bool numbered_partition(const Disk disk, const std::uint32_t number, qos::storage::partition_table::Partition &partition)
+{
+	return detail::partitions.numbered(detail::number_of(disk), number, partition);
 }
 
 bool read_partition(const Disk disk, const std::uint32_t index, const std::uint64_t lba, const std::uint32_t count,
 	const std::span<std::byte> buffer)
 {
-	const auto *found = detail::partitions.partition(detail::number_of(disk), index);
-	return found != nullptr && detail::fits(*found, lba, count) && disks::read(disk, found->first_sector + lba, count, buffer);
+	qos::storage::partition_table::Partition found;
+	return detail::partitions.partition(detail::number_of(disk), index, found) && detail::fits(found, lba, count)
+		&& disks::read(disk, found.first_sector + lba, count, buffer);
 }
 
 bool write_partition(const Disk disk, const std::uint32_t index, const std::uint64_t lba, const std::uint32_t count,
 	const std::span<const std::byte> data)
 {
-	const auto *found = detail::partitions.partition(detail::number_of(disk), index);
-	return found != nullptr && detail::fits(*found, lba, count) && disks::write(disk, found->first_sector + lba, count, data);
+	qos::storage::partition_table::Partition found;
+	return detail::partitions.partition(detail::number_of(disk), index, found) && detail::fits(found, lba, count)
+		&& disks::write(disk, found.first_sector + lba, count, data);
+}
+
+bool is_writable(const Disk disk)
+{
+	return detail::writable_drive(disk) != nullptr;
+}
+
+bool write_table(const Disk disk, const std::uint64_t lba, const std::uint32_t count, const std::span<const std::uint8_t> data)
+{
+	auto *found = detail::writable_drive(disk);
+	if (found == nullptr || data.size() / 512 < count) {
+		return false;
+	}
+	detail::mark_unflushed(detail::number_of(disk), uptime::milliseconds());
+	const bool done = detail::cache.write(*found, lba, count, data.data());
+	static_cast<void>(events::publish(
+		events::Event{detail::topic, ata::SECTORS_WRITTEN, detail::number_of(disk), 0, {lba, count}}));
+	return done;
+}
+
+void read_table_again(const Disk disk)
+{
+	auto *found = detail::drive(disk);
+	if (found == nullptr) {
+		return;
+	}
+	detail::partitions.read(detail::number_of(disk), *found, detail::cache);
+	static_cast<void>(events::publish(events::Event{detail::topic, ata::TABLE_CHANGED, detail::number_of(disk), 0, {}}));
+}
+
+void volume_written(const Disk disk, const std::uint64_t first_sector, const std::uint64_t sectors)
+{
+	static_cast<void>(events::publish(
+		events::Event{detail::topic, ata::VOLUME_WRITTEN, detail::number_of(disk), 0, {first_sector, sectors}}));
 }
 
 } // namespace ata::disks

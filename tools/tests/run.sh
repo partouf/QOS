@@ -28,7 +28,7 @@ C_FLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all"
 MUSL=third_party/musl/src/network
 NETSTACK=Src/modules/netstack
 CONFIG=Src/cpp/config/config_reader.cpp
-TESTS="netstack tcp tcp_connection telnet syslog malloc names sockets partitions thermal key_sequences grid monocypher dns report_descriptor hotkeys config disk_interface wayland bce_firmware"
+TESTS="netstack tcp tcp_connection telnet syslog malloc names sockets partitions partition_editor thermal key_sequences grid monocypher dns report_descriptor hotkeys config disk_interface wayland bce_firmware mount_lines"
 WAYLAND=Src/user/wayland/protocol
 ATA=Src/modules/ata
 
@@ -49,6 +49,8 @@ sources_of() {
 		Src/user/compat/posix/sockets/services.cpp" ;;
 	sockets) echo "tools/tests/sockets_test.cpp Src/user/compat/posix/sockets/socket_addresses.cpp Src/user/compat/posix/sockets/socket_errors.cpp" ;;
 	partitions) echo "tools/tests/partitions_test.cpp $ATA/partition_table.cpp $ATA/mbr.cpp $ATA/gpt.cpp $ATA/crc32.cpp" ;;
+	partition_editor) echo "tools/tests/partition_editor_test.cpp $ATA/partition_editor.cpp $ATA/partition_table.cpp $ATA/mbr.cpp
+		$ATA/gpt.cpp $ATA/crc32.cpp" ;;
 	thermal) echo "tools/tests/thermal_test.cpp Src/modules/thermal/amd_temperature.cpp" ;;
 	key_sequences) echo "tools/tests/key_sequences_test.cpp Src/modules/channels/key_sequences.cpp" ;;
 	grid) echo "tools/tests/grid_test.cpp Src/modules/channels/grid.cpp Src/modules/channels/unicode.cpp" ;;
@@ -60,6 +62,7 @@ sources_of() {
 		$NETSTACK/settings_file.cpp $NETSTACK/tcp/tcp_settings.cpp $NETSTACK/ip/ipv4.cpp $NETSTACK/ip/checksum.cpp $CONFIG" ;;
 	report_descriptor) echo "tools/tests/report_descriptor_test.cpp Src/modules/usb/report_descriptor.cpp" ;;
 	bce_firmware) echo "tools/tests/bce_firmware_test.cpp Src/modules/bce/firmware_file.cpp" ;;
+	mount_lines) echo "tools/tests/mount_lines_test.cpp Src/modules/fs/mount_lines.cpp Src/cpp/common/guid.cpp $CONFIG" ;;
 	wayland) echo "tools/tests/wayland_test.cpp $WAYLAND/wire.cpp Output/tests/generated/wayland/protocol.cpp" ;;
 	wayland_libwayland) echo "tools/tests/wayland_libwayland_test.cpp $WAYLAND/wire.cpp Output/tests/generated/wayland/protocol.cpp" ;;
 	wayland_server) echo "tools/tests/wayland_server_test.cpp $WAYLAND/wire.cpp Output/tests/generated/wayland/protocol.cpp
@@ -97,11 +100,12 @@ includes_of() {
 	malloc) echo "-Itools/tests" ;;
 	names) echo "-ISrc/user/compat/posix" ;;
 	sockets) echo "-ISrc/user/compat/posix -ISrc/cpp/include" ;;
-	partitions) echo "-I$ATA" ;;
+	partitions | partition_editor) echo "-I$ATA" ;;
 	thermal) echo "-ISrc/modules/thermal" ;;
 	bce_firmware) echo "-ISrc/modules/bce" ;;
 	config) echo "-ISrc/modules/startup -ISrc/modules/hotkeys -I$NETSTACK -ISrc/cpp/include" ;;
 	hotkeys) echo "-ISrc/modules/hotkeys -ISrc/cpp/include" ;;
+	mount_lines) echo "-ISrc/modules/fs -ISrc/cpp/include" ;;
 	report_descriptor | disk_interface) echo "-ISrc/modules/usb" ;;
 	key_sequences) echo "-ISrc/modules/channels -ISrc/cpp/include" ;;
 	wayland | wayland_libwayland) echo "-I$WAYLAND -IOutput/tests/generated/wayland" ;;

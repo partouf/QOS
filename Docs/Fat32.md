@@ -20,7 +20,21 @@ Everything else is as on FAT16, and deliberately the same: the write order (data
 
 ## Finding a volume
 
-`fs` (`find_fat_volume` in `disk.cpp`) goes through every disk but the boot disk, using what `ata` found (`Docs/Partitions.md`): the whole disk if it has no partition table, else each partition, MBR or GPT, in order. At each it tries `fat16::Volume::open`, then `fat32::Volume::open`; the first that opens serves every path from then on, as for FAT16 (`Docs/Fat16.md`, "Serving from it"): `fs: files from FAT32 on disk 1, partition at sector 2048, label QOSGPT32, 82580 clusters of 512 bytes`. A GPT "Microsoft basic data" partition with FAT32 (as Windows and Ubuntu make one) is found like any other.
+`fs` (`find_fat_volume` in `disk.cpp`) goes through every disk but the boot disk, using what `ata` found (`Docs/Partitions.md`): the whole disk if it has no partition table, else each partition, MBR or GPT, in order. At each it tries `fat16::Volume::open`, then `fat32::Volume::open`; the first that opens and has a directory `mods` (QOS's modules: QKernel loads them through `fs`, so no other volume could serve; other FAT partitions are mounted only when named, `Docs/PartitionedDisk.md`, "More volumes") serves every path from then on, as for FAT16 (`Docs/Fat16.md`, "Serving from it"): `fs: files from FAT32 on disk 1, partition at sector 2048, label QOSGPT32, 82580 clusters of 512 bytes`. A GPT "Microsoft basic data" partition with FAT32 (as Windows and Ubuntu make one) is found like any other.
+
+## mkfs
+
+`sbin/mkfs DISK PARTITION [LABEL]` (`Src/user/mkfs/`, `Docs/UserPrograms.md`) makes a new, empty FAT32 volume on a partition, written from the specification (fatgen103), not from another formatter. The layout (`fat32_format.h/.cpp`, plain C++, host-tested):
+
+- Sectors per cluster by the partition's size, as `tools/make_data_disk.sh` chooses: 64 (32KB) from 8GB, 8 (4KB) from 512MB, else 1. Fewer than 65525 clusters is refused (it would be FAT16: about 33MB at least), as are more than 2^32 - 1 sectors (2TB) or 0x0FFFFFF5 clusters.
+- 32 reserved sectors, a few more if needed so the data area starts on a cluster boundary (relative to the partition, which `fdisk` starts on 1MB). The FAT size: an entry for every cluster the volume could have without its FATs, rounded up to sectors, so never too small and at most a few sectors too big. Two FATs, mirrored (`BPB_ExtFlags` 0).
+- The boot sector: `EB 58 90`, OEM name `QOS`, 512 bytes per sector, media `0xF8`, 63 sectors per track and 255 heads, hidden sectors = the partition's first sector, `BPB_RootClus` 2, `BPB_FSInfo` 1, `BPB_BkBootSec` 6, drive `0x80`, extended signature `0x29`, a random volume ID (`randomness`), the label (or `NO NAME`), `FAT32   `, boot code that halts, `55 AA`. FSInfo at 1 (free count: every cluster but the root's, next free 3) with its copy at 7, the boot sector's copy at 6.
+- FAT entries 0 (`0x0FFFFFF8`), 1 (end of chain with the clean and no-error bits) and 2 (the root directory, one cluster, end of chain); the root cluster cleared, with a volume label entry if there is a label (upper case; letters, digits, space and `` !#$%&'()-@^_`{}~ ``, at most 11).
+- The order (`fat32_format::writes`): the FATs cleared, their first sectors, the root cluster, the reserved sectors, FSInfo and the copies, the boot sector last, so a volume cut off midway isn't taken for one.
+
+`mkfs` writes through `ata::write_volume` (groups 0-3, bounded by the partition, refused for the root's and a mounted one), the zeros 1MB a call with the progress in tenths, then `ata::finish_volume` flushes and publishes `VOLUME_WRITTEN`: on the boot disk, `fs` mounts a data partition that wasn't mounted at once (`Docs/Partitions.md`, "Writing tables").
+
+Tests: `tools/tests/fat32_format.sh` (host; needs dosfstools and mtools, else it says so): `mkfs_image` writes the same sectors in the same order into sparse images: 40MB (clusters of 1 sector), 650MB (8), 9GB (64), each clean for `fsck.fat -n`; 30MB refused; a partition of an MBR made by the partition editor, clean for `fsck.fat -n`, its label read by `mlabel`, a file copied there and back with mtools. In QEMU: `mkfs` on a GPT partition of a blank disk and on the bare QOS disk's new MBR partition (`Docs/Partitions.md`, Tests); `fsck.fat -n` clean on the host.
 
 ## Tests
 
@@ -38,7 +52,7 @@ Results (QEMU, `FAT=image ./run.sh`, `data/test/fattest` from a temporary line i
 
 - `qos_fat32.img`: QOS boots with its modules and programs from FAT32; `fattest`: 93 checks, 0 failed (the same as on `qos_fat16.img`). Afterwards `fsck.fat -n` finds the volume consistent (both FATs equal, no lost or shared clusters); its only remark is the free count set to unknown ("Free cluster summary uninitialized"), which `fsck.fat -a` fills in.
 - `qos_fat32_small.img`: `fattest fill fill.bin`: 101888 bytes until full, 8 checks, 0 failed (filled, removed, filled again to the same size); `fsck.fat` agrees it is full.
-- `fat32.img`, `fat32_mbr.img`, `fat32_gpt.img`: found on the whole disk, in the MBR partition and in the GPT partition.
+- `fat32.img`, `fat32_mbr.img`, `fat32_gpt.img`: found on the whole disk, in the MBR partition and in the GPT partition. (Before the test mode needed `mods`; they hold only the test files, so now they aren't taken: mount their partition by name to read them.)
 - FAT16 after the split: `fattest` 93 checks, 0 failed on `qos_fat16.img`, `fattest fill` 8 checks on `qos_fat16_small.img`, `fsck.fat` clean.
 
 Writing goes through the disk log, so `fattest` takes several minutes with the
@@ -178,6 +192,6 @@ Before, every entry got 1980-01-01 and `stat` gave 1970: Claude Code's
 
 ## Not yet
 
-- Serving FAT next to the QOS volume: done for the boot disk's data partition, mounted at `data` (`Docs/PartitionedDisk.md`); the test mode (a FAT disk serving every path instead of the QOS volume) stays for these images. Naming more volumes: still open (`Docs/Partitions.md`). Until then a FAT32 partition on another disk (a copy of a real one included) replaces QOS's files, and QOS can only boot from it if it holds `mods/`.
+- Serving FAT next to the QOS volume: done for the boot disk's data partition, mounted at `data` (`Docs/PartitionedDisk.md`); the test mode (a FAT disk serving every path instead of the QOS volume) stays for these images. More volumes are mounted by name (`etc/mounts.conf`, `sbin/mount`: `Docs/PartitionedDisk.md`, "More volumes"); a FAT partition of another disk replaces QOS's files only if it holds `mods/`.
 - Keeping FSInfo's free count right instead of setting it to unknown (counting the free clusters when opening, and writing FSInfo with every change: one more sector per allocation).
 - Renaming directories, times; the backup boot sector is never written (nothing changes the boot sector).

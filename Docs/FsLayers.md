@@ -86,7 +86,7 @@ are `mount`, `unmount`, `mount_point`, `target`, and for modules only
 
 Not a layer a program mounts: `fs` mounts it itself at boot, at `data`,
 for every program and for the kernel and modules too
-(`mounts::mount_for_everyone`, at most `FOR_EVERYONE` such points; a
+(`mounts::mount_for_everyone`, a list without a fixed size; a
 program can't unmount it or mount another layer there; the root lists it
 after the program's own points). It serves the boot disk's data
 partition, the first FAT partition past the QOS file system's reach

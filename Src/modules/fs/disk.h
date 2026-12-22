@@ -2,8 +2,8 @@
 // The files of the disk (disk.cpp): everything not under one of the
 // caller's mount points. The QOS file system QOS booted from (an ATA disk
 // of the module ata, or the boot disk in memory), or, if another disk
-// holds a FAT volume (FAT16 or FAT32, Docs/Fat16.md, Docs/Fat32.md), that
-// volume instead: a test of FAT as QOS's file system (stage 2 still loads
+// holds a FAT volume (FAT16 or FAT32, Docs/Fat16.md, Docs/Fat32.md) with
+// QOS's modules (a directory mods), that volume instead: a test of FAT as QOS's file system (stage 2 still loads
 // QKernel, pci, ata and fs from the QosFs on the boot disk).
 #include "listed.h"
 #include "qos/modules/fs.h"
@@ -17,6 +17,11 @@ namespace fs::disk {
 
 // Finds the boot disk (and a FAT volume on another); false without one
 bool attach(const qos::module_api::Environment &environment);
+
+// The boot disk's events taken: after its partition table or a volume on
+// it changed, the data partition mounted if there is one now and none was
+// (mounts::forget_ended calls it, at every export)
+void take_table_changes();
 
 // Where the root's file system is (fs::root)
 Root root();

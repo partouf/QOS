@@ -102,23 +102,58 @@ void PartitionMap::read(const std::uint32_t disk, Drive &drive, BlockCache &cach
 		kept->partitions[i] = found[i];
 	}
 	delete[] found;
-	disks_[disk] = kept;
 
 	detail::log_table(disk, table);
 	for (std::uint32_t i = 0; i < table.count; ++i) {
 		detail::log_partition(disk, kept->partitions[i], table.scheme == partition_table::Scheme::GPT);
 	}
+	Disk *replaced = nullptr;
+	{
+		const SpinLock::Hold hold{lock_};
+		replaced = disks_[disk];
+		disks_[disk] = kept;
+	}
+	if (replaced != nullptr) {
+		delete[] replaced->partitions;
+		delete replaced;
+	}
 }
 
-const partition_table::Table *PartitionMap::table(const std::uint32_t disk) const
+bool PartitionMap::table(const std::uint32_t disk, partition_table::Table &table) const
 {
-	return disk < ata::DISKS && disks_[disk] != nullptr ? &disks_[disk]->table : nullptr;
+	const SpinLock::Hold hold{lock_};
+	if (disk >= ata::DISKS || disks_[disk] == nullptr) {
+		return false;
+	}
+	table = disks_[disk]->table;
+	return true;
 }
 
-const partition_table::Partition *PartitionMap::partition(const std::uint32_t disk, const std::uint32_t index) const
+bool PartitionMap::partition(const std::uint32_t disk, const std::uint32_t index,
+	partition_table::Partition &partition) const
 {
-	const auto *found = table(disk);
-	return found != nullptr && index < found->count ? &disks_[disk]->partitions[index] : nullptr;
+	const SpinLock::Hold hold{lock_};
+	if (disk >= ata::DISKS || disks_[disk] == nullptr || index >= disks_[disk]->table.count) {
+		return false;
+	}
+	partition = disks_[disk]->partitions[index];
+	return true;
+}
+
+bool PartitionMap::numbered(const std::uint32_t disk, const std::uint32_t number,
+	partition_table::Partition &partition) const
+{
+	const SpinLock::Hold hold{lock_};
+	if (disk >= ata::DISKS || disks_[disk] == nullptr) {
+		return false;
+	}
+	for (std::uint32_t i = 0; i < disks_[disk]->table.count; ++i) {
+		if (disks_[disk]->partitions[i].number == number) {
+			partition = disks_[disk]->partitions[i];
+			return true;
+		}
+	}
+	return false;
 }
 
 } // namespace qos::storage

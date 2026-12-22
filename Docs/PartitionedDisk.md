@@ -85,6 +85,102 @@ table has two entries:
   files; the plain image boots without `data`; the FAT test mode
   (`FAT=Output/qos_fat32.img`) works as before.
 
+## More volumes, built: named partitions mounted for every program
+
+The data partition is found by itself (above). Every other FAT partition,
+on the boot disk or another, is mounted only when it is named. The user's
+choices, and why:
+
+- **No automatic names:** a partition nothing names isn't mounted at all
+  (no `mnt/ata0p2`): a name that depends on what else is attached, or on
+  the port, would move under the programs using it.
+- **Both ways of naming one:** `etc/mounts.conf`, read by `fs` at boot only
+  (a change counts at the next restart), and `sbin/mount` while QOS runs
+  (gone at the next restart).
+- **Seen by every program**, as `data`: at the top of the path space
+  (`/backup`), not per program.
+- **Only at boot** for the file: a partition made or formatted later
+  (`fdisk`, `mkfs`) or a disk found later isn't mounted by itself; the
+  data partition's own run-time mounting (`Docs/Partitions.md`, "Writing
+  tables") stays.
+
+`etc/mounts.conf` (`fs::MOUNTS_FILE`) is honoured only if the file is of
+group 2 or lower (`qosfs ... chgrp 2 etc/mounts.conf`, or `put -g 2`), as
+only daemons and the system may then change it; else one line says it is
+ignored. A line each, `#` comments (`qos/config_reader.h`): the mount's
+name, the partition, perhaps `read-only`. An example (not one of the
+image's `DATA_FILES`):
+
+```
+# NAME   PARTITION                                         [read-only]
+backup   guid 0FC63DAF-8483-4772-8E79-3D69D8477DE4         # a GPT partition's unique GUID (bin/partitions -v), not its type
+photos   mbr 0x5EED1234 2 read-only                        # an MBR disk's signature (bin/partitions) and the partition's number
+scratch  disk 1 partition 2                                # ata's disk number: depends on the port or position
+```
+
+- The GUID and the MBR signature belong to the disk, so they find it
+  wherever it is attached; `disk N partition M` is for convenience and
+  changes when a disk moves to another port (IDE positions 0-3, AHCI disks
+  from 4 in the order found). A signature that several disks have (copies
+  of one image) is refused (`AMBIGUOUS`), as is a partition of no
+  disk (`NO_SUCH_PARTITION`).
+- Names: 1 to 15 bytes (`mounts::POINT_LIMIT`, as every mount point) of
+  letters, digits, `-` and `_`; not `bin`, `sbin`, `mods`, `etc`, `lib`,
+  `data`, `tmp`, `dev`, `proc`, `streams` (in any case), nor any entry the
+  root has, nor a name mounted already (a removable disk's too).
+- `sbin/mount NAME PARTITION... [read-only]` (`fs::mount_volume`) mounts
+  at once, `sbin/umount NAME` (`fs::unmount_volume`) unmounts; both for
+  groups 0-3 (`up_to_group(programs::GROUP_PRIVILEGED_USERS)`, as `fdisk`
+  and `mkfs`), and `sbin/mount` without arguments, open to every
+  program (`fs::mounted_volume`), lists every mounted partition: `data`,
+  then the others, with its disk, partition, first sector, size, how it
+  came to be mounted (`found`, `mounts.conf`, `mount`), its id and
+  `read-only`.
+- File systems: FAT16 and FAT32 (`fat_files::OpenedVolume`), read and
+  written as `data` is, through a FAT layer of its own each
+  (`layers::FatLayer`; `read-only` refuses every change). A QOS-format
+  volume on another partition isn't mounted (`NO_FILE_SYSTEM`); nor is a
+  partition reaching past sector 2^32 - 1 (`BEYOND_REACH`: `fs` reads
+  through `ata::read`, 32-bit sector numbers), or one holding the root.
+- Each partition is mounted once (`ALREADY_MOUNTED`): `fs` keeps a list of
+  the mounted partitions (`volume_mounts.cpp`, `data` on it too), and
+  claims each one's sectors (`ata::claim`, `Use::MOUNTED`), so `fdisk`
+  and `mkfs` refuse to change it (`MOUNTED`). `data` is found first at
+  boot, so a line naming the data partition is refused; a configured
+  partition on the boot disk is skipped when `data` is looked for.
+- Unmounting: `fs` keeps no files open (every call names its path), so
+  there is nothing to refuse it for. The mount is taken out at once (new
+  calls there fail as for a path that doesn't exist); the calls already in
+  its layer are counted (`mounts::InUse`, from the lookup to the end of the
+  call) and `unmount_for_everyone` waits for them (a FAT layer never
+  rests, so this is short); then the disk is flushed and the claim given
+  back (`ata::release`), and `fdisk`/`mkfs` may change it. `data`, the
+  streams and removable disks can't be unmounted (`STAYS`).
+- The mounts of every program are a list now, not 8 places
+  (`mounts::FOR_EVERYONE` is gone).
+- The FAT test mode (`Docs/Fat32.md`, a FAT volume of another disk serving
+  every path) takes only a volume with a `mods` directory: QKernel loads
+  its modules through `fs`, so no other could have served, and any other
+  FAT partition of another disk is now left alone unless it is named.
+
+Tests (QEMU, `Output/ports/mount/run.sh FILE`: commands through `probed` in a
+chosen group on a copy of `test64.img` with `etc/mounts.conf` put in,
+and two more IDE disks made on the host with `sfdisk` and `mkfs.fat`: a
+GPT with two FAT32 partitions, an MBR with a FAT32 and a FAT16 one):
+the configured GUID and MBR (`read-only`) mounts listed by `sbin/mount`
+and in the root (`bin/ls /`), read by a program of group 4 (`cat`), a file
+written into the GUID one by group 4 (`echo` with its output there) and
+refused in the read-only one; a line with a signature two disks share
+(`AMBIGUOUS`), a missing partition and the name `bin` refused with their
+line; the unlisted partitions not mounted; `mount` in group 4 refused, in
+group 3 done, the same partition twice refused; `fdisk remove` and `mkfs` of a mounted
+partition refused (`MOUNTED`), `umount` in group 4 refused, `umount data`
+refused, after `umount` in group 3 the name gone and `mkfs` and `fdisk type`
+done; `fsck.fat -n` clean on the host afterwards. A `mounts.conf` of group
+4: ignored, with its line. A plain boot, and a bare image whose data
+partition was made and formatted at run time (`data` mounted at once).
+`tools/tests/run.sh mount_lines`: the lines' syntax, ids, names (33 checks).
+
 ## Images, running, updating
 
 - **A partitioned image:** a script (say `tools/make_disk.sh`) makes
@@ -143,12 +239,10 @@ it: 100MB in 32 s on the E-350. (Or with
    from a field in the boot sector written when the disk is made (always
    there; must be rewritten if the partition moves), or both, the field
    as fallback.
-3. **The mount point's name:** `data` for now (one constant,
-   `DATA_POINT` in `disk.cpp`). Later, at the end: mounting by a
-   predictable name per disk and partition, every FAT partition found
-   under `mnt` (for example `mnt/ata0p2`, `mnt/sata1p3`: the disk's kind
-   and number, then the partition's), so a volume's path doesn't depend
-   on what else is attached.
+3. **The mount point's name:** `data` for the data partition (one
+   constant, `DATA_POINT` in `disk.cpp`); every other partition has the
+   name `etc/mounts.conf` or `sbin/mount` gives it, none by itself
+   ("More volumes", above: decided).
 4. **Which FAT32 partition:** the first FAT partition of the boot disk,
    the partition right after QOS's, or one marked some way (a label).
 5. **The first partition's size:** exactly the volume (11MB now, grows

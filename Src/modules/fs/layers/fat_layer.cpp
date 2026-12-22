@@ -8,104 +8,110 @@
 #include "qos/modules/fs.h"
 
 #include <cstdint>
+#include <new>
 #include <span>
+#include <string>
 #include <string_view>
+
+namespace fs::layers {
+
+FatLayer::FatLayer(fat::Volume &volume, const std::string_view point, const bool is_read_only)
+	: volume_{&volume}, call_name_{point}, is_read_only_{is_read_only}
+{
+}
+
+bool FatLayer::status(std::uint32_t, const std::string_view path, Listed &entry)
+{
+	return fat_files::status(*volume_, path, entry);
+}
+
+std::uint32_t FatLayer::read(std::uint32_t, const std::string_view path, const std::uint32_t offset, const std::span<char> buffer)
+{
+	return fat_files::read(*volume_, path, offset, buffer);
+}
+
+std::uint32_t FatLayer::write(std::uint32_t, const std::string_view path, const std::uint32_t offset,
+	const std::span<const char> data)
+{
+	return is_read_only_ ? NO_SIZE : fat_files::write(*volume_, path, offset, data);
+}
+
+bool FatLayer::create(std::uint32_t, const std::string_view path)
+{
+	const bool done = !is_read_only_ && volume_->create(path);
+	log_call("create in ", path, {}, done);
+	return done;
+}
+
+bool FatLayer::make_directory(std::uint32_t, const std::string_view path)
+{
+	const bool done = !is_read_only_ && volume_->make_directory(path);
+	log_call("make_directory in ", path, {}, done);
+	return done;
+}
+
+bool FatLayer::truncate(std::uint32_t, const std::string_view path, const std::uint32_t size)
+{
+	return !is_read_only_ && fat_files::truncate(*volume_, path, size);
+}
+
+bool FatLayer::remove(std::uint32_t, const std::string_view path)
+{
+	const bool done = !is_read_only_ && volume_->remove(path);
+	log_call("remove in ", path, {}, done);
+	return done;
+}
+
+bool FatLayer::rename(std::uint32_t, const std::string_view from, const std::string_view to)
+{
+	const bool done = !is_read_only_ && volume_->rename(from, to);
+	log_call("rename in ", from, to, done);
+	return done;
+}
+
+bool FatLayer::entry(std::uint32_t, const std::string_view directory, const std::uint32_t index, Listed &entry)
+{
+	return fat_files::entry(*volume_, directory, index, entry);
+}
+
+std::uint32_t FatLayer::target(std::uint32_t, std::string_view, std::span<char>)
+{
+	return NO_SIZE;	// FAT has no links
+}
+
+bool FatLayer::space(std::uint32_t, Space &space)
+{
+	return fat_files::space(*volume_, space);
+}
+
+bool FatLayer::set_flags(std::uint32_t program, const std::string_view path, const std::uint32_t flags)
+{
+	const bool done = is_read_only_ ? same_flags(*this, program, path, flags) : fat_files::set_flags(*volume_, path, flags);
+	log_call((flags & EXECUTABLE) != 0 ? "set executable in " : "set not executable in ", path, {}, done);
+	return done;
+}
+
+bool FatLayer::attach(std::uint32_t)
+{
+	return true;
+}
+
+void FatLayer::forget(std::uint32_t)
+{
+}
+
+void FatLayer::log_call(const std::string_view what, const std::string_view path, const std::string_view to, const bool done)
+{
+	std::string call{what};
+	call += call_name_;
+	call_log::call(call, path, to, done ? "done" : "failed");
+}
+
+} // namespace fs::layers
 
 namespace fs::layers::detail {
 
-class FatLayer final : public Layer {
-public:
-	constexpr FatLayer() = default;
-
-	void serve(fat::Volume &volume) { volume_ = &volume; }
-
-	bool status(std::uint32_t, const std::string_view path, Listed &entry) override
-	{
-		return fat_files::status(*volume_, path, entry);
-	}
-
-	std::uint32_t read(std::uint32_t, const std::string_view path, const std::uint32_t offset,
-		const std::span<char> buffer) override
-	{
-		return fat_files::read(*volume_, path, offset, buffer);
-	}
-
-	std::uint32_t write(std::uint32_t, const std::string_view path, const std::uint32_t offset,
-		const std::span<const char> data) override
-	{
-		return fat_files::write(*volume_, path, offset, data);
-	}
-
-	bool create(std::uint32_t, const std::string_view path) override
-	{
-		const bool done = volume_->create(path);
-		call_log::call("create in data", path, {}, done ? "done" : "failed");
-		return done;
-	}
-
-	bool make_directory(std::uint32_t, const std::string_view path) override
-	{
-		const bool done = volume_->make_directory(path);
-		call_log::call("make_directory in data", path, {}, done ? "done" : "failed");
-		return done;
-	}
-
-	bool truncate(std::uint32_t, const std::string_view path, const std::uint32_t size) override
-	{
-		return fat_files::truncate(*volume_, path, size);
-	}
-
-	bool remove(std::uint32_t, const std::string_view path) override
-	{
-		const bool done = volume_->remove(path);
-		call_log::call("remove in data", path, {}, done ? "done" : "failed");
-		return done;
-	}
-
-	bool rename(std::uint32_t, const std::string_view from, const std::string_view to) override
-	{
-		const bool done = volume_->rename(from, to);
-		call_log::call("rename in data", from, to, done ? "done" : "failed");
-		return done;
-	}
-
-	bool entry(std::uint32_t, const std::string_view directory, const std::uint32_t index, Listed &entry) override
-	{
-		return fat_files::entry(*volume_, directory, index, entry);
-	}
-
-	std::uint32_t target(std::uint32_t, std::string_view, std::span<char>) override
-	{
-		return NO_SIZE;	// FAT has no links
-	}
-
-	bool space(std::uint32_t, Space &space) override
-	{
-		return fat_files::space(*volume_, space);
-	}
-
-	bool set_flags(std::uint32_t, const std::string_view path, const std::uint32_t flags) override
-	{
-		const bool done = fat_files::set_flags(*volume_, path, flags);
-		call_log::call((flags & EXECUTABLE) != 0 ? "set executable in data" : "set not executable in data", path, {},
-			done ? "done" : "failed");
-		return done;
-	}
-
-	bool attach(std::uint32_t) override
-	{
-		return volume_ != nullptr;
-	}
-
-	void forget(std::uint32_t) override
-	{
-	}
-
-private:
-	fat::Volume *volume_ = nullptr;
-};
-
-constinit FatLayer layer;
+alignas(FatLayer) unsigned char data_layer_storage[sizeof(FatLayer)];
 
 } // namespace fs::layers::detail
 
@@ -113,8 +119,7 @@ namespace fs::layers {
 
 Layer &fat_layer(fat::Volume &volume)
 {
-	detail::layer.serve(volume);
-	return detail::layer;
+	return *new (detail::data_layer_storage) FatLayer{volume, "data", false};
 }
 
 } // namespace fs::layers

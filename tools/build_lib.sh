@@ -448,10 +448,10 @@ build_module() {
 	case $1 in
 	testmod) link_module testmod Src/modules/testmod ;;
 	serial) link_module serial Src/modules/serial ;;
-	ata) LINK_EXTRA="$imports $OUT/libevents.so $OUT/libpci.so $OUT/libuptime.so $OUT/libprograms.so" \
+	ata) LINK_EXTRA="$imports $OUT/libevents.so $OUT/libpci.so $OUT/libuptime.so $OUT/libprograms.so $OUT/librandomness.so" \
 		link_module ata Src/modules/ata Src/cpp/common/text_line.cpp Src/cpp/common/guid.cpp ;;
 	fs) LINK_EXTRA="$imports $OUT/libata.so $OUT/libevents.so $OUT/libdebug.so $OUT/libprograms.so $OUT/librandomness.so $OUT/libuptime.so $OUT/libthreads.so" \
-		link_module fs Src/modules/fs $PARTITION_TABLE $CONFIG_FILE Src/cpp/common/qos_fs.cpp Src/cpp/common/text_line.cpp ;;
+		link_module fs Src/modules/fs $PARTITION_TABLE $CONFIG_FILE Src/cpp/common/qos_fs.cpp Src/cpp/common/text_line.cpp Src/cpp/common/guid.cpp ;;
 	channels) LINK_EXTRA="$imports $OUT/libfs.so $OUT/libevents.so $OUT/libdebug.so $OUT/libprograms.so $OUT/libuptime.so" \
 		link_module channels Src/modules/channels ;;
 	userenv) LINK_EXTRA="$imports $OUT/libevents.so $OUT/libprograms.so" link_module userenv Src/modules/userenv ;;
@@ -786,7 +786,7 @@ build_program() {
 # volume, the one that is flashed. To add one: its name here, then
 # ./build.sh NAME (QKernel reads programs from the disk through the module
 # fs). bin holds 25 files at most (the ports' programs included).
-PROGRAMS="ls motd echo lsmod cat ln lsacpi lspci ifconfig logger nettermd partitions temperature probed tasklist ftasklist hashsum df sh sshd smartctl lscpu ntpdate linux smb wayland g19d"
+PROGRAMS="ls motd echo lsmod cat ln lsacpi lspci ifconfig logger nettermd partitions temperature probed tasklist ftasklist hashsum df sh sshd smartctl lscpu ntpdate linux smb wayland g19d fdisk mkfs mount umount"
 # Programs for data/bin on the FAT32 data partition (in $PATH as bin is), not
 # on the QOS volume: for what the system can do without, bin has few places.
 # tools/make_test_disk.sh puts them there; onto a machine with
@@ -801,10 +801,13 @@ DATA_SHARE="third_party/xkb/keymap.xkb:share/wayland/keymap.xkb"
 # of a test disk (Output/test.img), where programs find them as
 # data/test/NAME. To add one: its name here, then ./build.sh NAME.
 TEST_PROGRAMS="hello pathtest bsptest frametest evtest fstest heaptest fattest stdiotest rlimtest tcptest socktest perftest yieldtest keytest jsontest exctest tracetest tmptest proctest duptest forktest spawntest copytest streamtest devtest ssltest runtest grouptest envtest primes udpsend udpecho dnstest threadtest gstest fputest pagestest pthreadtest tlstest cctest typing localsock waytest shmtest memfdtest unixtest manythreads highmemtest"
-# The programs of PROGRAMS in sbin/, out of sh's PATH (/bin): the daemons,
-# started at boot (mods/startup), and ntpdate (setting the clock needs
-# group 2 or lower: run it from probed)
-DAEMON_PROGRAMS="probed nettermd sshd ntpdate wayland g19d"
+# The programs of PROGRAMS in sbin/, not bin/: the daemons,
+# started at boot (mods/startup), ntpdate (setting the clock needs
+# group 2 or lower: run it from probed), fdisk and mkfs (changing
+# partition tables and writing volumes need group 3 or lower), mount and
+# umount (group 3 or lower too:
+# Docs/PartitionedDisk.md). sh's initial PATH has /sbin after /bin.
+DAEMON_PROGRAMS="probed nettermd sshd ntpdate wayland g19d fdisk mkfs mount umount"
 # program_file NAME: its file (bin/NAME on the QOS volume, a daemon
 # sbin/NAME; on the data partition data/bin/NAME, or of a test program
 # test/NAME)

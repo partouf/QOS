@@ -35,14 +35,23 @@ constexpr std::uint32_t DISKS = 16;
 enum class Disk : std::uint32_t {};
 constexpr std::uint32_t FIRST_AHCI_DISK = 4;
 
-// The module's event topic (qos/modules/events.h), for modules only: after
-// every write, an event with key = the disk, data[0] = the first sector,
-// data[1] = how many, kind SECTORS_WRITTEN. A MERGE topic: the same write
-// twice in a row arrives once. Published once the data is in the cache
-// (what readers see), not when it is on the medium. Find it with
+// The module's event topic (qos/modules/events.h), for modules only, key =
+// the disk:
+//   - SECTORS_WRITTEN after every write: data[0] = the first sector,
+//     data[1] = how many. Published once the data is in the cache (what
+//     readers see), not when it is on the medium.
+//   - TABLE_CHANGED after the disk's partition table was written (the
+//     table exports below, write_boot) and read again: table() and
+//     partition() already give the new one.
+//   - VOLUME_WRITTEN when a program finished writing a partition
+//     (finish_volume: a new file system, mkfs): data[0] = its first
+//     sector, data[1] = its sectors; on the medium by then.
+// A MERGE topic: the same event twice in a row arrives once. Find it with
 // events::find_topic(ata::TOPIC).
 constexpr std::string_view TOPIC = "ata.sectors";
 constexpr std::uint32_t SECTORS_WRITTEN = 1;
+constexpr std::uint32_t TABLE_CHANGED = 2;
+constexpr std::uint32_t VOLUME_WRITTEN = 3;
 
 // ata::sectors(disk) -> the disk's size in 512-byte sectors, at most
 // 0xFFFFFFFF (what read and write reach; Table::disk_sectors is the whole
@@ -73,8 +82,7 @@ std::uint32_t model(Disk disk, std::span<char> name);
 // table) and flushed. A stopgap for writing a partition table over the network
 // (probe::disk_write_boot, tools/probe.py --data-partition), until QOS
 // is updated per partition (Docs/PartitionedDisk.md): write() refuses
-// sector 0. The partitions found at the start stay as they were until the
-// machine restarts. Modules only.
+// sector 0. The table is read again (TABLE_CHANGED). Modules only.
 [[nodiscard]] bool write_boot(Disk disk, std::span<const std::byte> data);
 
 // ata::flush(disk) -> whether everything written to the disk so far is on
@@ -161,9 +169,9 @@ constexpr std::uint8_t TABLE_PRDT_SAME = 1u << 1;
 constexpr std::uint8_t TABLE_HEADER_SAME = 1u << 2;
 std::uint32_t history(std::span<char> out);
 
-// Partitions. The module reads every disk's partition table when it loads
-// (a table changed later is seen at the next boot): MBR, its logical
-// partitions included, or GPT (Docs/Partitions.md). A disk without a
+// Partitions. The module reads every disk's partition table when it loads,
+// and again when it changed it (the exports for changing tables, below):
+// MBR, its logical partitions included, or GPT (Docs/Partitions.md). A disk without a
 // usable table has SCHEME_NONE and no partitions. Partitions are numbered
 // by index, 0 to Table::count - 1, in table order; Partition::number is the
 // usual one (MBR 1-4, logical from 5; GPT the entry, from 1).
@@ -258,5 +266,140 @@ static_assert(sizeof(Partition) == 104);
 	return ata::write_partition(disk, index, static_cast<std::uint32_t>(lba), static_cast<std::uint32_t>(lba >> 32),
 		count, data);
 }
+
+// Changing partition tables (Docs/Partitions.md): MBR (its four primary
+// entries; logical partitions are kept but can't be changed) and GPT
+// (both copies written, with the protective MBR). Each call loads the
+// disk's table, changes it, writes it, flushes the disk and reads it
+// again: the change is in effect when the call returns (table(),
+// partition(), TABLE_CHANGED on TOPIC). Partitions are named by their
+// number (Partition::number), not their index. An MBR keeps its boot code
+// (QOS's own boot sector) and disk signature; a GPT gets random GUIDs
+// (the module randomness). For programs of groups 0 to 3
+// (programs::GROUP_PRIVILEGED_USERS and up); a program of a higher group
+// number that calls one is ended.
+//
+// Refused, with the Change saying why: a partition outside the disk or the
+// table's usable area (an MBR reaches 2^32 sectors) or overlapping
+// another; a change that would move, retype, remove or overlap the
+// partition of the root's file system (fs::root), of a volume fs has
+// mounted (the data partition) or the sectors of either (fs claims them:
+// ata::claim), or write a table's own sectors over them (a GPT on QOS's
+// disk: sector 0 is fine, its boot code is kept); a disk QOS reads only
+// (booted from memdisk, without allow_writes()).
+enum class Change : std::uint32_t {
+	DONE = 0,
+	NO_DISK = 1,
+	READ_ONLY = 2,		// booted from memdisk, allow_writes() not called for the disk
+	UNREADABLE = 3,		// the table's sectors couldn't be read
+	WRITE_FAILED = 4,	// writing or flushing failed (the table may be half written)
+	NO_TABLE = 5,		// none to change: create one first
+	NO_SUCH_PARTITION = 6,
+	OUT_OF_BOUNDS = 7,	// past the disk or the usable area, or empty
+	OVERLAPS = 8,		// another partition
+	NO_FREE_ENTRY = 9,	// an MBR's four entries, or a GPT's array, full
+	LOGICAL = 10,		// a logical partition, or an extended one holding some
+	BAD_TYPE = 11,		// MBR type 0, 0xEE or an extended type; a zero GPT type
+	BAD_NAME = 12,		// a GPT name longer than 36 characters or not ASCII
+	DISK_TOO_SMALL = 13,	// for a GPT
+	HOLDS_ROOT = 14,	// it would change the root's file system or its partition
+	MOUNTED = 15,		// it would change a mounted volume or its partition
+	NO_RANDOMNESS = 16,	// no random GUID or signature to be had
+	BAD_REQUEST = 17,	// a struct of the wrong size, Scheme::NONE
+};
+
+// ata::create_table(disk, scheme) -> a new empty table on disk (MBR or
+// GPT) in place of the one there; an MBR replacing a GPT clears the GPT's
+// headers. Refused if a partition of the old one holds the root or is
+// mounted.
+[[nodiscard]] Change create_table(Disk disk, Scheme scheme);
+
+// A partition to add (add_partition): MBR fields or GPT fields, as the
+// disk's table is
+struct NewPartition {
+	std::uint64_t first_sector;
+	std::uint64_t sectors;
+	std::uint8_t type_guid[16];	// GPT, as on disk (format_guid)
+	std::uint8_t mbr_type;		// MBR
+	std::uint8_t flags;		// PARTITION_ACTIVE: MBR status 0x80 (the others cleared), GPT attribute bit 2
+	std::uint8_t name_length;	// GPT
+	std::uint8_t reserved;
+	char name[36];			// GPT, ASCII
+};
+static_assert(sizeof(NewPartition) == 72);
+
+// ata::add_partition(disk, partition) -> partition added to disk's table
+// (partition: exactly sizeof(NewPartition) bytes), in the first free entry
+// (MBR 1-4, GPT the first unused). Call the overload.
+[[nodiscard]] Change add_partition(Disk disk, std::span<const char> partition);
+[[nodiscard]] inline Change add_partition(const Disk disk, const NewPartition &partition)
+{
+	return ata::add_partition(disk, std::span<const char>{reinterpret_cast<const char *>(&partition), sizeof(partition)});
+}
+
+// ata::drop_partition(disk, number) -> partition number taken out of the
+// table (its sectors stay as they are)
+[[nodiscard]] Change drop_partition(Disk disk, std::uint32_t number);
+
+// A partition's type (set_type): type_guid on GPT, mbr_type on MBR
+struct PartitionType {
+	std::uint8_t type_guid[16];
+	std::uint8_t mbr_type;
+	std::uint8_t reserved[3];
+};
+static_assert(sizeof(PartitionType) == 20);
+
+// ata::set_type(disk, number, type) -> partition number's type
+// changed (type: exactly sizeof(PartitionType) bytes). Call the overload.
+[[nodiscard]] Change set_type(Disk disk, std::uint32_t number, std::span<const char> type);
+[[nodiscard]] inline Change set_type(const Disk disk, const std::uint32_t number, const PartitionType &type)
+{
+	return ata::set_type(disk, number, std::span<const char>{reinterpret_cast<const char *>(&type), sizeof(type)});
+}
+
+// ata::set_active(disk, number, is_active) -> partition number
+// made active or not: on MBR status 0x80, and making one active clears the
+// others; on GPT attribute bit 2 (legacy BIOS bootable), the others kept
+[[nodiscard]] Change set_active(Disk disk, std::uint32_t number, bool is_active);
+
+// Writing a new file system into a partition (sbin/mkfs): sectors lba.. of
+// partition number, counted from its first sector, bounded by it.
+// ata::write_volume(disk, number, lba, count, data) -> whether count
+// sectors from data (at least count * 512 bytes) were written (as write():
+// a sector into the cache, more straight to the disk). Refused for the
+// root's partition, a mounted one, and as the table changes are for a disk
+// QOS only reads. Groups 0 to 3, as the table changes. Exported with lba
+// in two halves: call the overload.
+[[nodiscard]] Change write_volume(Disk disk, std::uint32_t number, std::uint32_t lba_low, std::uint32_t lba_high,
+	std::uint32_t count, std::span<const std::byte> data);
+[[nodiscard]] inline Change write_volume(const Disk disk, const std::uint32_t number, const std::uint64_t lba,
+	const std::uint32_t count, const std::span<const std::byte> data)
+{
+	return ata::write_volume(disk, number, static_cast<std::uint32_t>(lba), static_cast<std::uint32_t>(lba >> 32),
+		count, data);
+}
+
+// ata::finish_volume(disk, number) -> what was written to partition number
+// put on the medium (the disk flushed) and VOLUME_WRITTEN published, so a
+// file system module can take the new volume at once (fs mounts the boot
+// disk's data partition). Groups 0 to 3.
+[[nodiscard]] Change finish_volume(Disk disk, std::uint32_t number);
+
+// What fs uses of a disk (ata::claim), so no table change or write_volume
+// touches it
+enum class Use : std::uint32_t {
+	ROOT = 0,	// the root's file system
+	MOUNTED = 1,	// a volume mounted (the data partition, those of etc/mounts.conf and sbin/mount)
+};
+
+// ata::claim(disk, first_sector, sectors, use) -> whether sectors
+// first_sector .. first_sector + sectors - 1 of disk are now claimed (until
+// released, or the machine restarts). Modules only.
+[[nodiscard]] bool claim(Disk disk, std::uint32_t first_sector, std::uint32_t sectors, Use use);
+
+// ata::release(disk, first_sector, sectors) -> whether a claim of exactly
+// these sectors was taken back (one, if the same range was claimed more
+// than once): fs unmounting a volume. Modules only.
+[[nodiscard]] bool release(Disk disk, std::uint32_t first_sector, std::uint32_t sectors);
 
 } // namespace ata

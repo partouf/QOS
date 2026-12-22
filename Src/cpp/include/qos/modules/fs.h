@@ -12,8 +12,9 @@
 //
 // The files are those of the first ATA disk (through the module ata);
 // without one the module isn't installed. Paths are "name" (the root) or
-// "directory/name": "bin/ls". If another ATA disk holds a FAT16 volume,
-// every file comes from that one instead (Docs/Fat16.md): paths may then
+// "directory/name": "bin/ls". If another ATA disk holds a FAT volume with
+// QOS's modules (a directory mods), every file comes from that one instead
+// (Docs/Fat16.md, Docs/Fat32.md): paths may then
 // be deeper ("docs/deeper/note.txt") and are compared without regard to
 // case, and fs::write grows a file by clusters.
 
@@ -404,6 +405,88 @@ struct RemovableDisk {
 [[nodiscard]] inline bool add_disk(const RemovableDisk &disk)
 {
 	return fs::add_disk(std::span<const char>{reinterpret_cast<const char *>(&disk), sizeof(disk)});
+}
+
+// ---- Volumes of other partitions (Docs/PartitionedDisk.md, "More volumes") ----
+//
+// Besides the boot disk's data partition (at "data", found by itself), a
+// FAT16 or FAT32 partition of any disk is mounted only when it is named:
+// in MOUNTS_FILE, read when fs starts (only if the file is of group 2 or
+// lower, else it is ignored, said on the screen), or by mount_volume while
+// QOS runs (sbin/mount; not kept across a restart). Every such mount is
+// every program's, at the top of the path space ("backup"), as data is.
+// A line of MOUNTS_FILE, and mount_volume's words, name the mount and then
+// the partition by an id of its own, perhaps "read-only" after it:
+//   backup guid 0FC63DAF-8483-4772-8E79-3D69D8477DE4   the GPT partition's unique GUID (not its type)
+//   photos mbr 0x2C6709B7 2 read-only                    an MBR disk's signature and the partition's number
+//   scratch disk 1 partition 2                           the module ata's disk number (as bin/partitions
+//                                                        shows it; it depends on the port or position)
+// A name: 1 to 15 letters, digits, '-' and '_', not one of the root's
+// entries (bin, sbin, mods, etc, lib, ...) or of the layers (data, tmp,
+// dev, proc, streams). Mounted sectors are claimed (ata::claim): sbin/fdisk
+// and sbin/mkfs refuse to change them (ata::Change::MOUNTED).
+constexpr std::string_view MOUNTS_FILE = "etc/mounts.conf";
+
+enum class MountResult : std::uint32_t {
+	DONE = 0,
+	BAD_LINE = 1,		// not a name and a partition's id as above
+	NAME_TAKEN = 2,		// a root entry or another mount has that name
+	NO_SUCH_PARTITION = 3,
+	AMBIGUOUS = 4,		// several disks have that MBR signature
+	BEYOND_REACH = 5,	// it ends past sector 2^32 - 1 (fs reads the first 2^32 sectors of a disk)
+	HOLDS_ROOT = 6,		// the root's file system is on it
+	ALREADY_MOUNTED = 7,	// it, or a part of it, is mounted already
+	NO_FILE_SYSTEM = 8,	// no FAT16 or FAT32 volume on it
+	NOT_MOUNTED = 9,	// unmount_volume: no such mount
+	STAYS = 10,		// unmount_volume: the data partition, the streams, a removable disk, a layer
+	NO_MEMORY = 11,
+};
+
+// fs::mount_volume(point, partition) -> the partition (its id and perhaps
+// "read-only", the words after the name above) mounted at point for every
+// program, at once. Programs of groups 0 to 3 (programs::GROUP_PRIVILEGED_USERS
+// and up); a program of a higher group number that calls it is ended.
+[[nodiscard]] MountResult mount_volume(std::string_view point, std::string_view partition);
+
+// fs::unmount_volume(point) -> the volume of MOUNTS_FILE or mount_volume at
+// point gone for every program, its claim given back. fs keeps no files
+// open: the calls in it finish first, every later call on a path below it
+// fails as for a path that doesn't exist. Groups 0 to 3, as mount_volume.
+[[nodiscard]] MountResult unmount_volume(std::string_view point);
+
+// How a volume came to be mounted (MountedVolume::origin)
+enum class VolumeOrigin : std::uint32_t {
+	DATA = 0,	// the boot disk's data partition, found by itself
+	CONFIG = 1,	// a line of MOUNTS_FILE
+	COMMAND = 2,	// mount_volume (sbin/mount)
+};
+constexpr std::uint32_t VOLUME_READ_ONLY = 1u << 0;	// MountedVolume::flags
+
+// The same layout in 32- and 64-bit code
+struct MountedVolume {
+	std::uint64_t first_sector;	// of its partition, on the disk
+	std::uint64_t sectors;
+	std::uint32_t disk;		// the module ata's number
+	std::uint32_t partition;	// its number (ata::Partition::number)
+	VolumeOrigin origin;
+	VolumeKind kind;		// FAT16 or FAT32
+	std::uint32_t flags;		// VOLUME_READ_ONLY
+	std::uint32_t name_length;	// of its mount point's name
+	std::uint32_t id_length;	// of its id ("guid ...", "mbr 0x... N", "disk N partition M")
+	std::uint32_t reserved;
+};
+static_assert(sizeof(MountedVolume) == 48);
+
+// fs::mounted_volume(index, out, name, id) -> fills a MountedVolume about
+// the index-th volume mounted on a partition (from 0: data first, if it is
+// there; out exactly sizeof(MountedVolume)), its name and id copied into
+// name and id as far as they reach (lengths in out); false past the last.
+// Open to every program. Call the overload.
+[[nodiscard]] bool mounted_volume(std::uint32_t index, std::span<char> out, std::span<char> name, std::span<char> id);
+[[nodiscard]] inline bool mounted_volume(const std::uint32_t index, MountedVolume &volume, const std::span<char> name,
+	const std::span<char> id)
+{
+	return fs::mounted_volume(index, std::span<char>{reinterpret_cast<char *>(&volume), sizeof(volume)}, name, id);
 }
 
 // fs::target(path, out) -> the length of the target of the link at path

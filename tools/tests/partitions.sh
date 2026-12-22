@@ -3,7 +3,10 @@
 # real tables: disk images made with sfdisk (MBR, logical partitions) and
 # sgdisk (GPT, a hybrid MBR), some of them damaged on purpose, read by
 # partitions_dump and compared with what sfdisk -J reports (expected flags
-# per image: partition_table.h). Needs sfdisk, sgdisk and mkfs.fat; the
+# per image: partition_table.h). Then the table editor (partition_editor.h,
+# through partitions_edit) writes tables, which sgdisk -v and sfdisk -V
+# must find without problems and sfdisk -J must read as the reader does.
+# Needs sfdisk, sgdisk and mkfs.fat; the
 # images go to Output/tests/partition_images. The cases tables can't be made with
 # (EBR loops, overlaps, ...) are in partitions_test.cpp (run.sh).
 #
@@ -20,6 +23,9 @@ mkdir -p "$DIR"
 # shellcheck disable=SC2086
 "$HOST_CXX" $FLAGS -I$ATA tools/tests/partitions_dump.cpp $ATA/partition_table.cpp $ATA/mbr.cpp $ATA/gpt.cpp \
 	$ATA/crc32.cpp -o Output/tests/partitions_dump -Wl,-rpath,"$HOST_LIB"
+# shellcheck disable=SC2086
+"$HOST_CXX" $FLAGS -I$ATA tools/tests/partitions_edit.cpp $ATA/partition_editor.cpp $ATA/partition_table.cpp $ATA/mbr.cpp \
+	$ATA/gpt.cpp $ATA/crc32.cpp -o Output/tests/partitions_edit -Wl,-rpath,"$HOST_LIB"
 
 SIZE=64M
 failed=0
@@ -130,5 +136,74 @@ cp Output/qos.img "$DIR/qos.img"
 check qos none 0
 fresh zeros
 check zeros none 0
+
+# Tables the editor wrote: edit NAME COMMAND ARGS... on NAME.img
+edit() {
+	name=$1; shift
+	Output/tests/partitions_edit "$DIR/$name.img" "$@" || { echo "FAILED: partitions_edit $name $*"; failed=1; }
+}
+# sgdisk_ok NAME: sgdisk -v finds no problems
+sgdisk_ok() {
+	sgdisk -v "$DIR/$1.img" | grep -q "No problems found" || { echo "FAILED: sgdisk -v $1"; sgdisk -v "$DIR/$1.img"; failed=1; }
+}
+# sfdisk_ok NAME: sfdisk -V finds no problems
+sfdisk_ok() {
+	sfdisk -V "$DIR/$1.img" > /dev/null 2>&1 || { echo "FAILED: sfdisk -V $1"; sfdisk -V "$DIR/$1.img"; failed=1; }
+}
+LINUX=0FC63DAF-8483-4772-8E79-3D69D8477DE4
+BASIC_DATA=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7
+
+# A new GPT on a blank disk, two partitions with names
+fresh written_gpt
+edit written_gpt new gpt
+edit written_gpt add 2048 20480 $LINUX first
+edit written_gpt add 22528 40960 $BASIC_DATA "second one"
+sgdisk_ok written_gpt
+check written_gpt "$(sfdisk_json written_gpt)" 0
+
+# sgdisk's GPT changed: partition 2 removed, another in its place, 4's type
+cp "$DIR/gpt.img" "$DIR/written_gpt_changed.img"
+edit written_gpt_changed remove 2
+edit written_gpt_changed add 18432 16384 $BASIC_DATA replaced
+edit written_gpt_changed type 4 $LINUX
+edit written_gpt_changed active 1
+sgdisk_ok written_gpt_changed
+check written_gpt_changed "$(sfdisk_json written_gpt_changed)" 0
+
+# The primary GPT destroyed, restored by a change
+cp "$DIR/gpt_no_primary.img" "$DIR/written_gpt_restored.img"
+edit written_gpt_restored type 3 $LINUX
+sgdisk_ok written_gpt_restored
+check written_gpt_restored "$(sfdisk_json written_gpt_restored)" 0
+
+# A new MBR on a blank disk: an active FAT32 partition and a Linux one
+fresh written_mbr
+edit written_mbr new mbr
+edit written_mbr add 2048 20480 0c "" active
+edit written_mbr add 22528 40960 83
+sfdisk_ok written_mbr
+check written_mbr "$(sfdisk_json written_mbr)" 0
+
+# sfdisk's MBR with logical partitions: entry 4 used for a new primary is
+# refused (the extended partition takes the rest), a type and the active
+# flag changed; the logical partitions stay
+cp "$DIR/mbr.img" "$DIR/written_mbr_logical.img"
+if Output/tests/partitions_edit "$DIR/written_mbr_logical.img" add 120000 100 83 2> /dev/null; then
+	echo "FAILED: written_mbr_logical: a partition over the extended one"; failed=1
+fi
+edit written_mbr_logical type 3 83
+edit written_mbr_logical active 2
+sfdisk_ok written_mbr_logical
+check written_mbr_logical "$(sfdisk_json written_mbr_logical)" 0
+
+# A GPT replaced by an MBR: sgdisk must no longer see a GPT
+cp "$DIR/gpt.img" "$DIR/written_gpt_to_mbr.img"
+edit written_gpt_to_mbr new mbr
+edit written_gpt_to_mbr add 2048 4096 83
+sfdisk_ok written_gpt_to_mbr
+check written_gpt_to_mbr "$(sfdisk_json written_gpt_to_mbr)" 0
+if sgdisk -v "$DIR/written_gpt_to_mbr.img" 2>&1 | grep -q "GPT: present"; then
+	echo "FAILED: written_gpt_to_mbr: a GPT is still found"; failed=1
+fi
 
 exit $failed

@@ -8,9 +8,12 @@
 // be listed (a server's survey, tools/make_survey_disk.sh); allow_writes
 // lifts that for one disk (an installer: sbin/installer).
 //
-// The disks: disks.cpp. This file holds the exports.
+// The disks: disks.cpp; changing partition tables: table_changes.cpp. This
+// file holds the exports.
+#include "claims.h"
 #include "command_history.h"
 #include "disks.h"
+#include "table_changes.h"
 
 #include "qos/memory.h"
 #include "qos/modules/ata.h"
@@ -26,7 +29,19 @@ namespace ata::detail {
 
 std::uint32_t init(const qos::module_api::Environment &environment)
 {
+	claims::start();
 	return disks::start(environment) ? 0 : 1;
+}
+
+// A struct of the exports copied out of the caller's span; false if its size is wrong
+template <typename T>
+bool copied(const std::span<const char> from, T &to)
+{
+	if (from.size() != sizeof(T)) {
+		return false;
+	}
+	memcpy(&to, from.data(), sizeof(T));	// the caller's buffer need not be aligned
+	return true;
 }
 
 // A sector number of two words (an export's argument is at most 32 bits)
@@ -123,7 +138,74 @@ std::uint32_t ata::history(const std::span<char> out)
 	return qos::storage::command_history::copy(out);
 }
 
+ata::Change ata::create_table(const Disk disk, const Scheme scheme)
+{
+	return table_changes::create(disk, scheme);
+}
+
+ata::Change ata::add_partition(const Disk disk, const std::span<const char> partition)
+{
+	NewPartition given;
+	if (!detail::copied(partition, given) || given.name_length > sizeof(given.name)) {
+		return Change::BAD_REQUEST;
+	}
+	qos::storage::partition_editor::NewPartition editable{};
+	editable.first_sector = given.first_sector;
+	editable.sectors = given.sectors;
+	memcpy(editable.type_guid, given.type_guid, sizeof(editable.type_guid));
+	editable.mbr_type = given.mbr_type;
+	editable.is_active = (given.flags & PARTITION_ACTIVE) != 0;
+	editable.name = std::string_view{given.name, given.name_length};	// given outlives the call below
+	return table_changes::add(disk, editable);
+}
+
+ata::Change ata::drop_partition(const Disk disk, const std::uint32_t number)
+{
+	return table_changes::remove(disk, number);
+}
+
+ata::Change ata::set_type(const Disk disk, const std::uint32_t number, const std::span<const char> type)
+{
+	PartitionType given;
+	if (!detail::copied(type, given)) {
+		return Change::BAD_REQUEST;
+	}
+	qos::storage::partition_editor::PartitionType editable{};
+	memcpy(editable.guid, given.type_guid, sizeof(editable.guid));
+	editable.mbr_type = given.mbr_type;
+	return table_changes::set_type(disk, number, editable);
+}
+
+ata::Change ata::set_active(const Disk disk, const std::uint32_t number, const bool is_active)
+{
+	return table_changes::set_active(disk, number, is_active);
+}
+
+ata::Change ata::write_volume(const Disk disk, const std::uint32_t number, const std::uint32_t lba_low,
+	const std::uint32_t lba_high, const std::uint32_t count, const std::span<const std::byte> data)
+{
+	return table_changes::write_volume(disk, number, detail::joined(lba_low, lba_high), count, data);
+}
+
+ata::Change ata::finish_volume(const Disk disk, const std::uint32_t number)
+{
+	return table_changes::finish_volume(disk, number);
+}
+
+bool ata::claim(const Disk disk, const std::uint32_t first_sector, const std::uint32_t sectors, const Use use)
+{
+	return claims::add(disk, first_sector, sectors, use);
+}
+
+bool ata::release(const Disk disk, const std::uint32_t first_sector, const std::uint32_t sectors)
+{
+	return claims::remove(disk, first_sector, sectors);
+}
+
 namespace ata::detail {
+
+// The table changes and write_volume: privileged users and up
+constexpr std::uint32_t PRIVILEGED_USERS_AND_UP = qos::module_api::up_to_group(programs::GROUP_PRIVILEGED_USERS);
 
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<ata::sectors>("sectors"),
@@ -142,6 +224,18 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<static_cast<bool (*)(Disk, std::uint32_t, std::uint32_t, std::uint32_t,
 		std::uint32_t, std::span<const std::byte>)>(ata::write_partition)>("write_partition", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<ata::allow_writes>("allow_writes", qos::module_api::up_to_group(programs::GROUP_DAEMONS)),
+	qos::module_api::export_function<ata::create_table>("create_table", PRIVILEGED_USERS_AND_UP),
+	qos::module_api::export_function<static_cast<ata::Change (*)(Disk, std::span<const char>)>(ata::add_partition)>(
+		"add_partition", PRIVILEGED_USERS_AND_UP),
+	qos::module_api::export_function<ata::drop_partition>("drop_partition", PRIVILEGED_USERS_AND_UP),
+	qos::module_api::export_function<static_cast<ata::Change (*)(Disk, std::uint32_t, std::span<const char>)>(
+		ata::set_type)>("set_type", PRIVILEGED_USERS_AND_UP),
+	qos::module_api::export_function<ata::set_active>("set_active", PRIVILEGED_USERS_AND_UP),
+	qos::module_api::export_function<static_cast<ata::Change (*)(Disk, std::uint32_t, std::uint32_t, std::uint32_t,
+		std::uint32_t, std::span<const std::byte>)>(ata::write_volume)>("write_volume", PRIVILEGED_USERS_AND_UP),
+	qos::module_api::export_function<ata::finish_volume>("finish_volume", PRIVILEGED_USERS_AND_UP),
+	qos::module_api::export_function<ata::claim>("claim", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<ata::release>("release", qos::module_api::MODULES_ONLY),
 };
 
 } // namespace ata::detail

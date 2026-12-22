@@ -1,7 +1,8 @@
 #pragma once
 // Inside the partition table reader (partition_table.h): what its three
-// parts share. partition_table.cpp decides which scheme a disk has,
-// mbr.cpp reads MBRs and EBR chains, gpt.cpp reads GPTs.
+// parts share, and the table editor (partition_editor.h) with them.
+// partition_table.cpp decides which scheme a disk has, mbr.cpp reads MBRs
+// and EBR chains, gpt.cpp reads GPTs.
 
 #include "partition_table.h"
 
@@ -17,6 +18,11 @@ std::uint64_t read_64(const std::uint8_t *at);
 
 // 55 AA at offset 510
 bool has_boot_signature(const std::uint8_t *sector);
+
+// An MBR without partitions (55 AA, four empty entries, no file system
+// from sector 0): read as no table, but the editor adds to it (the QOS
+// boot disk's sector 0, a new MBR)
+bool is_empty_mbr(const std::uint8_t *sector0);
 
 // Takes the partitions a table describes into the caller's room: only
 // those within [first, last] (the disk, or a GPT's usable area) that
@@ -45,7 +51,13 @@ namespace mbr {
 
 constexpr std::uint32_t ENTRIES = 4;
 constexpr std::uint32_t ENTRIES_OFFSET = 0x1BE;
+constexpr std::uint32_t ENTRY_SIZE = 16;
+constexpr std::uint32_t SIGNATURE_OFFSET = 0x1B8;	// the disk signature
 constexpr std::uint8_t TYPE_GPT_PROTECTIVE = 0xEE;
+constexpr std::uint8_t STATUS_ACTIVE = 0x80;
+
+// An extended partition: a container of logical ones (CHS, LBA, Linux)
+bool is_extended(std::uint8_t type);
 
 struct Entry {
 	std::uint8_t status;
@@ -66,6 +78,35 @@ bool read(SectorReader &reader, const std::uint8_t *sector0, Collector &collecto
 } // namespace mbr
 
 namespace gpt {
+
+constexpr std::uint8_t SIGNATURE[8] = {'E', 'F', 'I', ' ', 'P', 'A', 'R', 'T'};
+constexpr std::uint32_t MIN_HEADER_SIZE = 92;
+constexpr std::uint32_t HEADER_CRC_OFFSET = 0x10;
+constexpr std::uint32_t ENTRY_NAME_OFFSET = 0x38;
+constexpr std::uint64_t PRIMARY_LBA = 1;
+
+// What a valid header says
+struct Header {
+	std::uint64_t my_lba;
+	std::uint64_t alternate_lba;
+	std::uint64_t first_usable;
+	std::uint64_t last_usable;
+	std::uint64_t entries_lba;
+	std::uint32_t entry_count;
+	std::uint32_t entry_size;
+	std::uint32_t entries_crc;
+	std::uint8_t disk_guid[16];
+};
+
+// The header in sector lba, if it is a valid GPT header (its CRC right)
+// that says it is there; its entry array isn't checked
+bool read_header(SectorReader &reader, std::uint64_t lba, Header &header);
+// The sectors the header's entry array takes
+std::uint64_t array_sectors(const Header &header);
+// The entry (index from 0) as a Partition
+Partition partition_of(const std::uint8_t *entry, std::uint32_t index);
+// A zero type GUID
+bool is_unused(const std::uint8_t *entry);
 
 // The partitions of a GPT (the primary, else the backup), and the disk's
 // GUID into disk_guid; false if neither is valid

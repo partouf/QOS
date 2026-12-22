@@ -12,14 +12,8 @@
 
 namespace qos::storage::partition_table::mbr::detail {
 
-constexpr std::uint32_t ENTRY_SIZE = 16;
 constexpr std::uint32_t FIRST_LOGICAL = 5;
 constexpr std::uint32_t MAX_EBRS = 128;	// a chain longer than this is taken for a loop
-
-bool is_extended(const std::uint8_t type)
-{
-	return type == 0x05 || type == 0x0F || type == 0x85;	// CHS, LBA, Linux
-}
 
 Partition partition_of(const Entry &entry, const std::uint64_t first_sector, const std::uint32_t number)
 {
@@ -28,7 +22,7 @@ Partition partition_of(const Entry &entry, const std::uint64_t first_sector, con
 	partition.sectors = entry.sectors;
 	partition.number = number;
 	partition.mbr_type = entry.type;
-	partition.flags = entry.status == 0x80 ? ACTIVE : 0;
+	partition.flags = entry.status == STATUS_ACTIVE ? ACTIVE : 0;
 	return partition;
 }
 
@@ -69,10 +63,15 @@ void read_logical(SectorReader &reader, const Entry &extended, Collector &collec
 
 namespace qos::storage::partition_table::mbr {
 
+bool is_extended(const std::uint8_t type)
+{
+	return type == 0x05 || type == 0x0F || type == 0x85;	// CHS, LBA, Linux
+}
+
 void read_entries(const std::uint8_t *sector, Entry (&entries)[ENTRIES])
 {
 	for (std::uint32_t i = 0; i < ENTRIES; ++i) {
-		const auto *at = sector + ENTRIES_OFFSET + i * detail::ENTRY_SIZE;
+		const auto *at = sector + ENTRIES_OFFSET + i * ENTRY_SIZE;
 		entries[i] = Entry{.status = at[0x00], .type = at[0x04], .first_sector = read_32(at + 0x08),
 			.sectors = read_32(at + 0x0C)};
 	}
@@ -91,7 +90,7 @@ bool read(SectorReader &reader, const std::uint8_t *sector0, Collector &collecto
 			continue;
 		}
 		has_used = true;
-		if (detail::is_extended(entry.type)) {
+		if (is_extended(entry.type)) {
 			if (entry.first_sector == 0 || std::uint64_t{entry.first_sector} + entry.sectors - 1 > last) {
 				collector.flag(ENTRIES_SKIPPED);
 				continue;

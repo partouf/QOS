@@ -19,8 +19,11 @@
 #include "permissions.h"
 #include "layers/removable_layer.h"
 #include "layers/stream_layer.h"
+#include "mount_lines.h"
+#include "volume_mounts.h"
 
 #include "qos/abi/module_api.h"
+#include "qos/config_reader.h"
 #include "qos/memory.h"
 #include "qos/modules/fs.h"
 #include "qos/modules/debug.h"
@@ -29,6 +32,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -36,6 +40,7 @@ namespace fs::detail {
 
 std::uint32_t init(const qos::module_api::Environment &environment)
 {
+	volume_mounts::start();
 	if (!disk::attach(environment)) {
 		return 1;
 	}
@@ -43,6 +48,7 @@ std::uint32_t init(const qos::module_api::Environment &environment)
 		return 1;
 	}
 	links::reload();
+	volume_mounts::mount_configured();
 	if (!local_sockets::start()) {
 		debug::print("fs: local sockets don't see programs end: their handles stay until the other side closes\n");
 	}
@@ -388,6 +394,36 @@ bool fs::add_disk(const std::span<const char> bytes)
 	return layers::add_disk(disk);
 }
 
+fs::MountResult fs::mount_volume(const std::string_view point, const std::string_view partition)
+{
+	mounts::forget_ended();
+	std::string line{point};
+	line += ' ';
+	line += partition;
+	qos::config::Reader words{line};
+	if (!words.next_line()) {
+		return MountResult::BAD_LINE;
+	}
+	const auto request = mount_lines::request_of(words);
+	if (!request || request->point != point) {
+		return MountResult::BAD_LINE;
+	}
+	return volume_mounts::mount(*request, VolumeOrigin::COMMAND);
+}
+
+fs::MountResult fs::unmount_volume(const std::string_view point)
+{
+	mounts::forget_ended();
+	return volume_mounts::unmount(point);
+}
+
+bool fs::mounted_volume(const std::uint32_t index, const std::span<char> out, const std::span<char> name,
+	const std::span<char> id)
+{
+	MountedVolume volume;
+	return volume_mounts::listed(index, volume, name, id) && detail::put(volume, out);
+}
+
 std::uint32_t fs::reload_links()
 {
 	const auto count = links::reload();
@@ -544,6 +580,12 @@ constexpr qos::module_api::Export EXPORTS[] = {
 		"wait_sockets"),
 	qos::module_api::export_function<fs::root_sectors>("root_sectors",
 		qos::module_api::up_to_group(programs::GROUP_DAEMONS)),
+	qos::module_api::export_function<fs::mount_volume>("mount_volume",
+		qos::module_api::up_to_group(programs::GROUP_PRIVILEGED_USERS)),
+	qos::module_api::export_function<fs::unmount_volume>("unmount_volume",
+		qos::module_api::up_to_group(programs::GROUP_PRIVILEGED_USERS)),
+	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>, std::span<char>, std::span<char>)>(
+		fs::mounted_volume)>("mounted_volume"),
 };
 
 } // namespace fs::detail

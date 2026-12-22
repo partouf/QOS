@@ -12,29 +12,16 @@
 
 namespace qos::storage::partition_table::gpt::detail {
 
-constexpr std::uint8_t SIGNATURE[8] = {'E', 'F', 'I', ' ', 'P', 'A', 'R', 'T'};
-constexpr std::uint32_t MIN_HEADER_SIZE = 92;
-constexpr std::uint32_t HEADER_CRC_OFFSET = 0x10;
 constexpr std::uint32_t MAX_ENTRIES = 1024;	// 128 is usual; more is taken for damage
-constexpr std::uint32_t ENTRY_NAME_OFFSET = 0x38;
-
-// What a valid header says
-struct Header {
-	std::uint64_t my_lba;
-	std::uint64_t alternate_lba;
-	std::uint64_t first_usable;
-	std::uint64_t last_usable;
-	std::uint64_t entries_lba;
-	std::uint32_t entry_count;
-	std::uint32_t entry_size;
-	std::uint32_t entries_crc;
-	std::uint8_t disk_guid[16];
-};
 
 bool is_valid_entry_size(const std::uint32_t size)
 {
 	return size == 128 || size == 256 || size == 512;	// 128 x 2^n, within one sector
 }
+
+} // namespace qos::storage::partition_table::gpt::detail
+
+namespace qos::storage::partition_table::gpt {
 
 std::uint64_t array_sectors(const Header &header)
 {
@@ -42,7 +29,6 @@ std::uint64_t array_sectors(const Header &header)
 	return (bytes + SECTOR_SIZE - 1) / SECTOR_SIZE;
 }
 
-// The header in sector lba, if it is a valid GPT header that says it is there
 bool read_header(SectorReader &reader, const std::uint64_t lba, Header &header)
 {
 	std::uint8_t sector[SECTOR_SIZE];
@@ -67,8 +53,9 @@ bool read_header(SectorReader &reader, const std::uint64_t lba, Header &header)
 
 	const auto disk_sectors = reader.sectors();
 	return header.my_lba == lba && header.first_usable <= header.last_usable && header.last_usable < disk_sectors
-		&& is_valid_entry_size(header.entry_size) && header.entry_count != 0 && header.entry_count <= MAX_ENTRIES
-		&& header.entries_lba >= 2 && header.entries_lba + array_sectors(header) <= disk_sectors;
+		&& detail::is_valid_entry_size(header.entry_size) && header.entry_count != 0
+		&& header.entry_count <= detail::MAX_ENTRIES && header.entries_lba >= 2
+		&& header.entries_lba + array_sectors(header) <= disk_sectors;
 }
 
 Partition partition_of(const std::uint8_t *entry, const std::uint32_t index)
@@ -101,6 +88,10 @@ bool is_unused(const std::uint8_t *entry)
 	}
 	return true;
 }
+
+} // namespace qos::storage::partition_table::gpt
+
+namespace qos::storage::partition_table::gpt::detail {
 
 // Whether the header's entry array has the CRC it claims; its used
 // entries go into collector meanwhile (if there is one; emptied again if
@@ -142,14 +133,13 @@ namespace qos::storage::partition_table::gpt {
 bool read(SectorReader &reader, Collector &collector, std::uint8_t (&disk_guid)[16])
 {
 	namespace detail = gpt::detail;
-	constexpr std::uint64_t PRIMARY_LBA = 1;
-	detail::Header primary{};
+	Header primary{};
 	const bool is_primary_valid
-		= detail::read_header(reader, PRIMARY_LBA, primary) && detail::read_array(reader, primary, &collector);
+		= read_header(reader, PRIMARY_LBA, primary) && detail::read_array(reader, primary, &collector);
 
 	const std::uint64_t backup_lba = is_primary_valid ? primary.alternate_lba : reader.sectors() - 1;
-	detail::Header backup{};
-	const bool is_backup_valid = detail::read_header(reader, backup_lba, backup)
+	Header backup{};
+	const bool is_backup_valid = read_header(reader, backup_lba, backup)
 		&& detail::read_array(reader, backup, is_primary_valid ? nullptr : &collector);
 
 	if (is_primary_valid) {
