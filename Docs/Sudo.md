@@ -26,7 +26,7 @@ passphrase, and only the right passphrase unlocks it.
 - **The system makes its own key at installation** (`sbin/sudokey`, run by
   the install CD before the installer), with a short random passphrase shown
   once, on a terminal of its own; it can be changed later to a longer one
-  (`sudokey -p`).
+  (`sudokey`, where the key is).
 
 ## Using it
 
@@ -122,13 +122,13 @@ random salt. One unlock takes about 0.6 s in QEMU with KVM (0.4 s for
 `ssh-keygen -y` on the build machine); `ssh-keygen` and libssh read the file
 as any other.
 
-**Changing the passphrase:** `sudokey -p [-k KEYFILE]` asks for the old one
+**Changing the passphrase:** `sudokey [-k KEYFILE]`, where a key is already, asks for the old one
 and the new one twice (at least 10 characters), unlocks the key with the old
 one and writes it again encrypted with the new one, with the same rounds.
 The key pair stays, and so does `etc/sudo_allow`. The key file is of the
 group the key grants (3), so it can be rewritten in that group: a caller of
 less privilege (the console, group 4) has it done through sudo, which
-`sudokey -p` starts itself (`sudo -g 3 -k KEYFILE /sbin/sudokey --store
+`sudokey` starts itself (`sudo -g 3 -k KEYFILE /sbin/sudokey --store
 KEYFILE`, the old passphrase and the new file on sudo's standard input),
 so the passphrases are typed only once, without echo. That the key file
 can be replaced by group 3 grants nothing: only the public keys in
@@ -295,7 +295,7 @@ sudokey, run in group 2: `etc/sudo_key` of group 3, `etc/sudo_allow` of
 group 2 with the public key, the passphrase on terminal 1 (a screenshot)
 and nowhere in `serial.log`; `ssh-keygen -y -P PASSPHRASE -f` reads the key
 on the host (aes256-ctr, bcrypt, 64 rounds); `sudo -g 3 id` with it gives
-`group=3`. `sudokey -p` from group 4 (through sudo): the new passphrase
+`group=3`. `sudokey` (changing) from group 4 (through sudo): the new passphrase
 unlocks it (on QOS and with `ssh-keygen -y`), the old one no more, the
 public key is the same. The install CD
 (`ISO=... INSTALL=1 PAUSE=0 tools/make_survey_disk.sh`) runs sudokey before

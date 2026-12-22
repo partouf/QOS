@@ -84,11 +84,11 @@ bool is_terminal()
 
 std::optional<std::string> ask(const std::string_view prompt, std::string &left_over)
 {
-	qos::runtime::stream::err().write(prompt);
 	if (is_terminal() && left_over.empty()) {
+		qos::runtime::stream::err().write(prompt);	// someone types it: say what
 		return detail::typed();
 	}
-	return detail::read_line(left_over);
+	return detail::read_line(left_over);	// given by a program or a file: nobody to ask
 }
 
 void forget(std::string &passphrase)

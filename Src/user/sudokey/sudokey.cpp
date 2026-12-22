@@ -1,5 +1,6 @@
-// sudokey [-g GROUP] [-t TERMINAL] [-k KEYFILE]: the key sudo signs with,
-// made (Docs/Sudo.md): a new Ed25519 key pair and a random passphrase
+// sudokey [-g GROUP] [-t TERMINAL] [-k KEYFILE]: with a key in KEYFILE
+// already, its passphrase changed (below); without one, the key sudo signs
+// with made (Docs/Sudo.md): a new Ed25519 key pair and a random passphrase
 // (three groups of four characters); the private key, encrypted with it, in
 // KEYFILE (default /etc/sudo_key) of group GROUP, and the public key added
 // to /etc/sudo_allow as one that may grant GROUP (default 3). Only for
@@ -7,7 +8,7 @@
 // CD runs it before the installer. The passphrase is shown only on terminal
 // TERMINAL (default 1), which is brought on the screen; never on terminal 0,
 // whose lines also go to COM1 and the boot log.
-// sudokey -p [-k KEYFILE]: the key's passphrase changed (as ssh-keygen -p):
+// Changing the passphrase (as ssh-keygen -p does):
 // the old one, then the new one twice; the key itself stays, and so does
 // sudo_allow. Who may not rewrite KEYFILE has it rewritten through sudo,
 // unlocked with the old passphrase, in the file's group.
@@ -57,7 +58,6 @@ static_assert(ALPHABET.size() == 32);
 
 enum class Mode {
 	MAKE,
-	CHANGE,
 	STORE,
 };
 
@@ -83,10 +83,6 @@ std::optional<Options> options_of(const qos::runtime::Arguments &arguments)
 	Options options;
 	for (std::uint32_t i = 0; i < arguments.size(); ++i) {
 		const auto option = arguments[i];
-		if (option == "-p") {
-			options.mode = Mode::CHANGE;
-			continue;
-		}
 		if (i + 1 >= arguments.size()) {
 			return std::nullopt;
 		}
@@ -216,22 +212,25 @@ bool add_allowance(const std::string_view line)
 // The passphrase on a terminal of its own, which is shown: nowhere else
 bool show(const std::string &passphrase, const std::uint32_t terminal)
 {
-	auto text = "\nsudo passphrase: " + passphrase + "\n(write it down: it is shown only now; sudokey -p changes it."
+	auto text = "\nsudo passphrase: " + passphrase + "\n(write it down: it is shown only now; sudokey changes it."
 		" Alt+F1: terminal 0)\n";
 	const auto code = run_with_input("bin/cat"sv, {}, text, terminal, qos::run::CALLERS_GROUP);
 	sudo::passphrase::forget(text);
 	return code == 0u && channels::show(static_cast<channels::Terminal>(terminal));
 }
 
+std::uint32_t change(const Options &options);
+
 std::uint32_t make(const Options &options)
 {
-	if (qos::runtime::group() > programs::GROUP_DAEMONS) {
-		say_error("only a daemon (group 2 or lower) makes the key: it adds it to /etc/sudo_allow");
-		return 1;
-	}
+	// a key there already: its passphrase is changed; a new key only where
+	// there is none
 	const auto key_path = qos::runtime::paths::fs_path(options.key);
 	if (fs::exists(key_path)) {
-		say_error("/" + key_path + " is there already (sudokey -p changes its passphrase)");
+		return change(options);
+	}
+	if (qos::runtime::group() > programs::GROUP_DAEMONS) {
+		say_error("only a daemon (group 2 or lower) makes the key: it adds it to /etc/sudo_allow");
 		return 1;
 	}
 	fs::Entry entry{};
@@ -302,8 +301,13 @@ std::uint32_t change(const Options &options)
 		say_error("no key file /" + key_path);
 		return 1;
 	}
+	auto &err = qos::runtime::stream::err();	// where the questions are asked
+	qos::runtime::println(err, "sudokey: changing the passphrase of /{}. You'll type:", key_path);
+	qos::runtime::println(err, "  1. the current passphrase;");
+	qos::runtime::println(err, "  2. a new passphrase, twice: at least {} characters, any you can type (spaces too).", SHORTEST_PASSPHRASE);
+	qos::runtime::println(err, "Nothing is shown while you type; Backspace corrects, Ctrl+C gives up.");
 	std::string left_over;
-	auto old_passphrase = sudo::passphrase::ask("sudokey: passphrase of /" + key_path + ": ", left_over);
+	auto old_passphrase = sudo::passphrase::ask("sudokey: current passphrase: ", left_over);
 	if (!old_passphrase) {
 		return 1;
 	}
@@ -367,15 +371,13 @@ int main()
 	const auto options = detail::options_of(qos::runtime::arguments());
 	if (!options) {
 		qos::runtime::println(qos::runtime::stream::err(),
-			"usage: sudokey [-g GROUP] [-t TERMINAL] [-k KEYFILE] | sudokey -p [-k KEYFILE] | sudokey --store KEYFILE");
+			"usage: sudokey [-g GROUP] [-t TERMINAL] [-k KEYFILE] | sudokey --store KEYFILE");
 		return 2;
 	}
 	ssh_init();
 	switch (options->mode) {
 	case detail::Mode::MAKE:
 		return static_cast<int>(detail::make(*options));
-	case detail::Mode::CHANGE:
-		return static_cast<int>(detail::change(*options));
 	case detail::Mode::STORE:
 		return static_cast<int>(detail::store(*options));
 	}

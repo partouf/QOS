@@ -11,7 +11,9 @@ namespace sudo::passphrase {
 // Whether the standard input is a terminal
 bool is_terminal();
 
-// One passphrase, after prompt on the error stream; nullopt at the end of
+// One passphrase: typed on the terminal, without echo, after prompt on the
+// error stream; or a line of the input that isn't a terminal (given by a
+// program or a file: no prompt, nobody types it); nullopt at the end of
 // the input or on Ctrl+C. Of a non-terminal input, what was read past the
 // line stays in left_over (and is read from there first).
 std::optional<std::string> ask(std::string_view prompt, std::string &left_over);
