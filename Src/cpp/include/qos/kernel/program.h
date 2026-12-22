@@ -118,9 +118,13 @@ protected:
 // meanwhile; while it runs, each core's share since it began there is added
 // on reading (cycles_of). Kept outside Program in a zeroed table of the
 // caller's (programs::run's): Program has defaults, so its table is in
-// .data, which QKernel's file can't spare.
+// .data, which QKernel's file can't spare. Also the processors its threads
+// ran on (a bit per processor number), for counting what they did there
+// (the module perf, data/bin/perfstat).
+constexpr std::uint32_t USAGE_PROCESSORS = 256;	// cpu::APIC_IDS: as many as can run (program.cpp checks)
 struct Usage {
 	std::uint64_t cycles;
+	std::uint8_t processors[USAGE_PROCESSORS / 8];
 };
 
 struct Program {
@@ -241,6 +245,10 @@ QOS_CALL Program *swap_running(Program *program);
 // The program's CPU time in TSC cycles so far (Program::cycles, plus the
 // running share if it is the running program on its core now)
 QOS_CALL std::uint64_t cycles_of(const Program &program);
+
+// Whether one of the program's threads has run on processor number cpu
+// (Usage::processors; false when it isn't counted)
+QOS_CALL bool has_run_on(const Program &program, std::uint32_t cpu);
 
 // Grow the running program's heap by pages: zeroed, USER and writable
 // pages right after its current end, all of them or none. Returns the

@@ -131,7 +131,11 @@ void stop_counting(Program *program)
 
 void start_counting(Program *program)
 {
+	static_assert(USAGE_PROCESSORS >= cpu::APIC_IDS);
 	auto &core = cpu::here();
+	if (program != nullptr && program->usage != nullptr) {
+		program->usage->processors[core.number / 8] |= static_cast<std::uint8_t>(1u << (core.number % 8));
+	}
 	core.counted_program = program;
 	core.halted_then = cpu::halted_cycles(core.number);
 	core.counted_since = cpu::read_tsc();
@@ -354,6 +358,12 @@ QOS_CALL Program *swap_running(Program *const program)
 	slot = program;
 	detail::start_counting(program);
 	return old;
+}
+
+QOS_CALL bool has_run_on(const Program &program, const std::uint32_t cpu)
+{
+	const SpinLock::Hold hold{detail::running_lock};
+	return program.usage != nullptr && cpu < USAGE_PROCESSORS && (program.usage->processors[cpu / 8] & (1u << (cpu % 8))) != 0;
 }
 
 QOS_CALL std::uint64_t cycles_of(const Program &program)

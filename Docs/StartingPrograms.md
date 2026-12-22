@@ -168,7 +168,7 @@ now: the list grows as more programs run or wait to be freed at once; an
 ended one keeps its place until it is needed), `programs::origin(number)` says
 what one is: its command (path and arguments, at most 128 characters,
 printable), the program that started it, and whether it is a copy that still
-runs the same (`fork`). Both are open to every program, so an argument is no
+runs the same (`fork`); `programs::processors(number)` which processors its threads ran on. They are open to every program, so an argument is no
 place for a password. `programs::set_command` changes the caller's own:
 `bin/linux` does at each `exec`.
 

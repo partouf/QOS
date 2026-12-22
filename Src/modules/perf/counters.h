@@ -11,6 +11,11 @@ namespace perf::counters {
 void start();
 const Info &found();	// vendor NONE: none
 
+// Whether processor cpu's counters were set up (cpus::run_on_all may leave
+// out a core that doesn't answer; it may still do it later): until then
+// nothing of it may be claimed or read (rdpmc without CR4.PCE is a #GP)
+bool is_set_up(std::uint32_t cpu);
+
 // What start() set counting (selections as perf::claim takes them): AMD's
 // general counters 0 and 1, Intel's fixed counters 0 to 2 (rdpmc's number
 // INTEL_FIXED + n)

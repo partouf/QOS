@@ -8,9 +8,11 @@
 #include "qos/modules/debug.h"
 #include "qos/modules/perf.h"
 
+#include <atomic>
 #include <cpuid.h>
 #include <cstdint>
 #include <string_view>
+#include <vector>
 
 namespace perf::counters::detail {
 
@@ -42,6 +44,15 @@ constexpr std::uint32_t IA32_PERFEVTSEL0 = 0x186;
 constexpr std::uint32_t IA32_PMC0 = 0xC1;
 
 Info found{};
+std::vector<std::uint8_t> is_core_set_up;	// by processor number: 1 once set_up ran there
+
+void mark_set_up()
+{
+	const auto cpu = cpus::current();
+	if (cpu < is_core_set_up.size()) {
+		std::atomic_ref<std::uint8_t>{is_core_set_up[cpu]}.store(1, std::memory_order_release);
+	}
+}
 
 void set_cr4_pce()
 {
@@ -59,6 +70,7 @@ void set_up_intel(std::uintptr_t)
 	qos::cpuid::write_msr(IA32_FIXED_CTR_CTRL, FIXED_ALL_RINGS);
 	qos::cpuid::write_msr(IA32_PERF_GLOBAL_CTRL, qos::cpuid::read_msr(IA32_PERF_GLOBAL_CTRL) | GLOBAL_FIXED_BITS);
 	set_cr4_pce();
+	mark_set_up();
 }
 
 void set_up_amd(std::uintptr_t)
@@ -66,6 +78,7 @@ void set_up_amd(std::uintptr_t)
 	count_here(0, AMD_CYCLES);
 	count_here(1, AMD_INSTRUCTIONS);
 	set_cr4_pce();
+	mark_set_up();
 }
 
 bool is_vendor(const char (&name)[13])
@@ -165,6 +178,7 @@ void start()
 	}
 	const auto set_up = info.vendor == Vendor::INTEL ? &detail::set_up_intel : &detail::set_up_amd;
 	detail::found = info;	// count_here asks whose they are
+	detail::is_core_set_up.assign(cpus::count(), 0);
 	detail::found.cores = cpus::run_on_all(reinterpret_cast<std::uintptr_t>(set_up), 0);
 	info = detail::found;
 	detail::log_found(info);
@@ -173,6 +187,12 @@ void start()
 const Info &found()
 {
 	return detail::found;
+}
+
+bool is_set_up(const std::uint32_t cpu)
+{
+	return cpu < detail::is_core_set_up.size()
+		&& std::atomic_ref<std::uint8_t>{detail::is_core_set_up[cpu]}.load(std::memory_order_acquire) != 0;
 }
 
 void count_here(const std::uint32_t counter, const std::uint64_t selection)

@@ -79,4 +79,36 @@ std::uint32_t claim(std::uint64_t selection);
 // counter (rdpmc's number) on processor cpu; it gives one claim back
 bool release(std::uint32_t cpu, std::uint32_t counter);
 
+// Counting on every processor, for counting another program: where it will
+// run isn't known before it starts (data/bin/perfstat). Each processor
+// runs the call itself (cpus::run_on_all): a call costs every core an
+// interrupt.
+//
+//   perf::claim_all(selection);	// before the program starts
+//   std::vector<std::uint64_t> before(cpus::count() * selections.size());
+//   perf::read_all(selections, before);	// then again when it ended:
+//   the difference on the processor it ran on (programs::Info::cpu)
+//
+// perf::claim_all(selection) -> on how many processors a counter
+// counts selection for the calling program from now on (as claim, on each)
+std::uint32_t claim_all(std::uint64_t selection);
+
+// perf::read_all(selections, out) -> every processor's counters of
+// these selections that count for the calling program (claimed, or set up
+// at boot): out[cpu * selections + i], NOT_COUNTED where none does; false
+// if out isn't cpus::count() * selections values or a processor didn't
+// answer in time. Call the overload below.
+constexpr std::uint64_t NOT_COUNTED = 0xFFFFFFFFFFFFFFFF;
+[[nodiscard]] bool read_all(std::span<const char> selections, std::span<char> out);
+
+[[nodiscard]] inline bool read_all(const std::span<const std::uint64_t> selections, const std::span<std::uint64_t> out)
+{
+	return perf::read_all(std::span<const char>{reinterpret_cast<const char *>(selections.data()), selections.size_bytes()},
+		std::span<char>{reinterpret_cast<char *>(out.data()), out.size_bytes()});
+}
+
+// perf::release_all(selection) -> on how many processors the calling
+// program gave one claim of selection back
+std::uint32_t release_all(std::uint64_t selection);
+
 } // namespace perf

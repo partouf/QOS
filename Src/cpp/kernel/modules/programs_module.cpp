@@ -2,6 +2,7 @@
 // running one, for modules (interface qos/modules/programs.h). compile.sh makes its import
 // library Output/libprograms.so from QKernel's objects.
 #include "qos/kernel/programs.h"
+#include "qos/kernel/cpu.h"
 #include "qos/kernel/events.h"
 #include "qos/abi/module_api.h"
 #include "qos/modules/programs.h"
@@ -36,6 +37,11 @@ bool programs::origin(const std::uint32_t program, const std::span<char> out)
 	}
 	memcpy(out.data(), &found, sizeof(found));
 	return true;
+}
+
+bool programs::processors(const std::uint32_t program, const std::span<char> out)
+{
+	return out.size() == qos::cpu::count() && qos::programs::processors_of(program, out);
 }
 
 void programs::set_command(const std::string_view command)
@@ -96,6 +102,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<programs::set_command>("set_command"),
 	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::uint32_t, std::string_view,
 		std::span<const char>, std::span<const char>, std::uint32_t)>(programs::run)>("run", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<programs::processors>("processors"),
 };
 
 constexpr qos::module_api::ModuleInfo INFO{

@@ -184,6 +184,13 @@ struct Origin {
 static_assert(sizeof(Origin) == 140);
 [[nodiscard]] bool origin(std::uint32_t program, std::span<char> out);
 
+// programs::processors(program, out) -> the processors the program's threads
+// ran on (its first included), as long as it is in the list (also once it
+// ended): out[cpu] 1 if one did, else 0, for every processor (out exactly
+// cpus::count() bytes); false if out has another size or no program has
+// that number. Open to programs (data/bin/perfstat counts there).
+[[nodiscard]] bool processors(std::uint32_t program, std::span<char> out);
+
 // programs::set_command(command): what the calling program runs from now on,
 // for origin: bin/linux, whose program changes with exec
 void set_command(std::string_view command);

@@ -25,7 +25,8 @@ intercepting `rdpmc`), which only real hardware can show without. Since
 system calls no longer read the APIC (not measured again here).
 Milestone 4 (2026-12-22): `perf::claim(selection)` and `perf::release`
 (below, "Choosing events", as built) and, on them, `perf_event_open` for
-Linux programs (`bin/linux`, `LinuxPrograms.md`).
+Linux programs (`bin/linux`, `LinuxPrograms.md`); and counting another
+program, `data/bin/perfstat` (`perf::claim_all`, `read_all`).
 
 ## Decisions for you
 
@@ -255,11 +256,24 @@ system working if we stop there.
       clock. A counter belongs to a core, so the program's events count
       everything that core runs: on a shared core the other programs'
       work too.
-    - Not yet: a whole processor or another program (`perf stat
-      COMMAND`: its child runs on another core; reading another core's
-      counter needs a call that runs there), counters saved and
-      restored per program on a shared core, sampling (the overflow
-      interrupt).
+    - Another program (built, 2026-12-22): `perf::claim_all`,
+      `read_all` and `release_all` claim and read on every processor
+      at once, each processor running its part through
+      `cpus::run_on_all`, since where a program will run isn't known
+      before it starts. `data/bin/perfstat PROGRAM ...` claims, reads
+      everywhere, starts the program, waits for its end, reads again
+      and prints the difference on the processors its threads ran on,
+      added up and each: QKernel notes them in the program's `Usage`,
+      where a core switching to one of its threads counts its CPU time,
+      and keeps them with the ended program (`programs::processors`).
+      The counts are those processors': on a shared one the other
+      programs' and perfstat's own waiting too, on another core the
+      thread's neighbours' there. A processor `run_on_all` missed at
+      boot is marked as not set up, and is never claimed or read
+      (without `CR4.PCE` a program's `rdpmc` would be a #GP).
+    - Not yet: Linux's `perf stat COMMAND` (`perf_event_open` for a
+      child, `inherit`), counters saved and restored per program on a
+      shared core, sampling (the overflow interrupt).
 
 ## Testing
 
@@ -268,7 +282,7 @@ system working if we stop there.
 | 1 | "CPU n" from every core, also from the AP that runs `data/test/typing` |
 | 2 | the boot line with `-cpu host`; "perf: no counters" with QEMU's default model and under TCG; boot goes on either way |
 | 3 | `data/test/perftest`: the empty loop costs a few instructions per iteration; instructions per system call are the same in every run (cycles vary) |
-| 4 | a loop over a 64MB buffer has many last-level cache misses, one over 4KB almost none; built: `data/test/linux_perf` (`Src/user/linux/tests/perf.c`, through `bin/linux`) counts a loop's instructions and branches, a group, the task clock, running out, `enable_on_exec`; passes in QEMU (Intel) and on the E-350 (2 general counters free there: the test gives each part's events back, its group counts both rings and so shares the boot counters) |
+| 4 | a loop over a 64MB buffer has many last-level cache misses, one over 4KB almost none; built: `data/test/linux_perf` (`Src/user/linux/tests/perf.c`, through `bin/linux`) counts a loop's instructions and branches, a group, the task clock, running out, `enable_on_exec`; passes in QEMU (Intel) and on the E-350 (2 general counters free there: the test gives each part's events back, its group counts both rings and so shares the boot counters); `perfstat data/test/primes 1 2000000`: 751M instructions, 190M branches in QEMU (6 or 2 processors), 779M and 198M on the E-350 in 3.0 s at 0.16 instructions per cycle, its cache events "not counted" (2 counters free) |
 
 ## Risks and open questions
 

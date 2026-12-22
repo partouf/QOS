@@ -200,6 +200,21 @@ QOS_CALL bool origin_of(const std::uint32_t number, ::programs::Origin &origin)
 	return false;
 }
 
+QOS_CALL bool processors_of(const std::uint32_t number, const std::span<char> out)
+{
+	for (auto &entry : detail::entries) {
+		if (detail::state_of(entry).load(std::memory_order_acquire) == detail::ProgramState::FREE
+			|| entry.program.number != number) {
+			continue;
+		}
+		for (std::uint32_t i = 0; i < out.size(); ++i) {
+			out[i] = program::has_run_on(entry.program, i) ? 1 : 0;
+		}
+		return true;
+	}
+	return false;
+}
+
 QOS_CALL void set_command(const std::string_view command)
 {
 	const auto *program = program::current();

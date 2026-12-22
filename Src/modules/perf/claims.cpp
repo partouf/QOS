@@ -10,7 +10,9 @@
 #include "qos/modules/programs.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace perf::claims::detail {
@@ -78,6 +80,100 @@ bool is_in_use(const Counter &counter)
 	return counter.is_kept || !counter.holders.empty();
 }
 
+// A counter of the calling processor for program (claim, and claim_all's
+// function on every core)
+std::uint32_t claim_here(const std::uint64_t selection, const std::uint32_t program)
+{
+	const auto vendor = counters::found().vendor;
+	const auto cpu = cpus::current();
+	if (vendor == Vendor::NONE || !counters::is_set_up(cpu) || !is_valid(selection, vendor)) {
+		return NO_COUNTER;
+	}
+	const qos::SpinLock::Hold hold{lock};
+	forget_ended();
+	if (cpu >= processors.size()) {
+		return NO_COUNTER;
+	}
+	auto &counters = processors[cpu];
+	const auto same = std::ranges::find_if(counters,
+		[selection](const Counter &counter) { return is_in_use(counter) && counter.selection == selection; });
+	if (same != counters.end()) {
+		same->holders.push_back(program);
+		return same->number;
+	}
+	// Intel: event 0 is no event, the reference cycles are only the fixed counter's
+	if (vendor == Vendor::INTEL && (selection & EVENT) == 0) {
+		return NO_COUNTER;
+	}
+	const auto free = std::ranges::find_if(counters, [](const Counter &counter) { return !is_in_use(counter); });
+	if (free == counters.end()) {
+		return NO_COUNTER;
+	}
+	counters::count_here(free->number, selection);
+	free->selection = selection;
+	free->holders.push_back(program);
+	return free->number;
+}
+
+// claim_all's and read_all's work, handed to every core
+// (cpus::run_on_all); on the heap, and kept for good when a core didn't
+// answer in time: that core may still do it later
+struct Job {
+	std::uint32_t program;
+	std::vector<std::uint64_t> selections;
+	std::vector<std::uint64_t> values;	// by core, then by selection
+};
+
+// The value of the counter of this processor that counts selection for
+// program (one set up at boot or one it claimed), NOT_COUNTED if none
+std::uint64_t read_here(const std::vector<Counter> &counters, const std::uint64_t selection, const std::uint32_t program)
+{
+	const auto found = std::ranges::find_if(counters, [selection, program](const Counter &counter) {
+		return counter.selection == selection && (counter.is_kept || std::ranges::contains(counter.holders, program));
+	});
+	return found == counters.end() ? NOT_COUNTED : __builtin_ia32_rdpmc(static_cast<int>(found->number));
+}
+
+// On every core, interrupts off
+void claim_on_each(const std::uintptr_t argument)
+{
+	auto &job = *reinterpret_cast<Job *>(argument);
+	const auto cpu = cpus::current();
+	if (cpu < cpus::count()) {
+		job.values[cpu] = claim_here(job.selections[0], job.program);
+	}
+}
+
+void read_on_each(const std::uintptr_t argument)
+{
+	auto &job = *reinterpret_cast<Job *>(argument);
+	const auto cpu = cpus::current();
+	if (cpu >= cpus::count() || !counters::is_set_up(cpu)) {
+		return;
+	}
+	const qos::SpinLock::Hold hold{lock};
+	if (cpu >= processors.size()) {
+		return;
+	}
+	for (std::size_t i = 0; i < job.selections.size(); ++i) {
+		job.values[cpu * job.selections.size() + i] = read_here(processors[cpu], job.selections[i], job.program);
+	}
+}
+
+using OnEachCore = void (*)(std::uintptr_t);
+
+// Runs function with job on every core: whether every one did (job's values
+// are then complete); else the job must stay, for the core that may still
+// run it later
+bool run_on_every_core(const OnEachCore function, Job &job)
+{
+	if (cpus::run_on_all(reinterpret_cast<std::uintptr_t>(function), reinterpret_cast<std::uintptr_t>(&job)) == cpus::count()) {
+		return true;
+	}
+	debug::print("perf: a core didn't answer in time\n");
+	return false;
+}
+
 } // namespace perf::claims::detail
 
 namespace perf::claims {
@@ -100,36 +196,7 @@ void start()
 
 std::uint32_t claim(const std::uint64_t selection)
 {
-	const auto vendor = counters::found().vendor;
-	const auto cpu = cpus::current();
-	if (vendor == Vendor::NONE || !detail::is_valid(selection, vendor)) {
-		return NO_COUNTER;
-	}
-	const auto program = programs::current();
-	const qos::SpinLock::Hold hold{detail::lock};
-	detail::forget_ended();
-	if (cpu >= detail::processors.size()) {
-		return NO_COUNTER;
-	}
-	auto &counters = detail::processors[cpu];
-	const auto same = std::ranges::find_if(counters,
-		[selection](const detail::Counter &counter) { return detail::is_in_use(counter) && counter.selection == selection; });
-	if (same != counters.end()) {
-		same->holders.push_back(program);
-		return same->number;
-	}
-	// Intel: event 0 is no event, the reference cycles are only the fixed counter's
-	if (vendor == Vendor::INTEL && (selection & EVENT) == 0) {
-		return NO_COUNTER;
-	}
-	const auto free = std::ranges::find_if(counters, [](const detail::Counter &counter) { return !detail::is_in_use(counter); });
-	if (free == counters.end()) {
-		return NO_COUNTER;
-	}
-	counters::count_here(free->number, selection);
-	free->selection = selection;
-	free->holders.push_back(program);
-	return free->number;
+	return detail::claim_here(selection, programs::current());
 }
 
 bool release(const std::uint32_t cpu, const std::uint32_t counter)
@@ -151,6 +218,50 @@ bool release(const std::uint32_t cpu, const std::uint32_t counter)
 	}
 	found->holders.erase(holder);
 	return true;
+}
+
+std::uint32_t claim_all(const std::uint64_t selection)
+{
+	auto *job = new detail::Job{programs::current(), {selection}, std::vector<std::uint64_t>(cpus::count(), NO_COUNTER)};
+	if (!detail::run_on_every_core(detail::claim_on_each, *job)) {
+		return 0;	// what the cores did claim goes when the program ends
+	}
+	const auto claimed = static_cast<std::uint32_t>(std::ranges::count_if(job->values, [](const std::uint64_t counter) { return counter != NO_COUNTER; }));
+	delete job;
+	return claimed;
+}
+
+bool read_all(const std::span<const std::uint64_t> selections, const std::span<std::uint64_t> out)
+{
+	if (selections.empty() || out.size() != selections.size() * cpus::count()) {
+		return false;
+	}
+	auto *job = new detail::Job{programs::current(), {selections.begin(), selections.end()},
+		std::vector<std::uint64_t>(out.size(), NOT_COUNTED)};
+	if (!detail::run_on_every_core(detail::read_on_each, *job)) {
+		return false;
+	}
+	std::ranges::copy(job->values, out.begin());
+	delete job;
+	return true;
+}
+
+std::uint32_t release_all(const std::uint64_t selection)
+{
+	const auto program = programs::current();
+	const qos::SpinLock::Hold hold{detail::lock};
+	detail::forget_ended();
+	std::uint32_t released = 0;
+	for (auto &counters : detail::processors) {
+		const auto found = std::ranges::find_if(counters, [selection, program](const detail::Counter &counter) {
+			return !counter.is_kept && counter.selection == selection && std::ranges::contains(counter.holders, program);
+		});
+		if (found != counters.end()) {
+			found->holders.erase(std::ranges::find(found->holders, program));
+			++released;
+		}
+	}
+	return released;
 }
 
 } // namespace perf::claims
