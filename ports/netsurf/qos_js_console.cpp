@@ -1,7 +1,8 @@
 /*
  * QOS: the remote JavaScript console (desktop/qos_js_console.h). A UDP
  * socket, looked at every POLL_MS by the scheduler (non-blocking: a
- * datagram socket with O_NONBLOCK). What arrives runs wrapped in a function
+ * datagram socket with O_NONBLOCK); a reply goes back in pieces that fit
+ * a datagram. What arrives runs wrapped in a function
  * that catches errors, turns the result into text (an element as its
  * outerHTML, a list or object as JSON) and hands it to __qosConsoleReply.
  */
@@ -29,8 +30,12 @@ bool browser_window_exec(struct browser_window *bw, const char *src, size_t srcl
 namespace qos_js_console::detail {
 
 constexpr int POLL_MS = 100;
-/* the most of a reply that goes into one datagram */
-constexpr std::size_t MAX_REPLY = 60000;
+/* the most of a reply */
+constexpr std::size_t MAX_REPLY = 1000000;
+/* the most of it in one datagram (netstack doesn't fragment: 1472 bytes
+ * of UDP in an Ethernet frame), after the datagram's first byte: '+' if
+ * more follow, '.' in the last */
+constexpr std::size_t PIECE = 1400;
 
 static int socket_fd = -1;
 static struct browser_window *window;
@@ -94,7 +99,15 @@ static void poll(void *)
 			reply.resize(MAX_REPLY);
 		}
 		qos_log_console("result", reply.data(), reply.size());
-		sendto(socket_fd, reply.data(), reply.size(), 0, reinterpret_cast<sockaddr *>(&sender), sender_length);
+		std::size_t sent = 0;
+		do {
+			const std::size_t size = reply.size() - sent < PIECE ? reply.size() - sent : PIECE;
+			char piece[PIECE + 1];
+			piece[0] = sent + size < reply.size() ? '+' : '.';
+			reply.copy(piece + 1, size, sent);
+			sendto(socket_fd, piece, size + 1, 0, reinterpret_cast<sockaddr *>(&sender), sender_length);
+			sent += size;
+		} while (sent < reply.size());
 	}
 	guit->misc->schedule(POLL_MS, poll, nullptr);
 }

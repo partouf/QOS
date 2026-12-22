@@ -1499,7 +1499,7 @@
  		/* handle background-position */
  		css_computed_background_position(box->style,
  				&hpos, &hunit, &vpos, &vunit);
-@@ -1165,6 +1224,87 @@
+@@ -1165,6 +1224,107 @@
  		colour current_background_color,
  		const struct redraw_context *ctx);
  
@@ -1548,6 +1548,26 @@
 +	return PAINT_WHOLE;
 +}
 +
++/* QOS: whether a float is inside a box painted whole in the positioned
++ * phase that isn't its float container (a relatively positioned block,
++ * not a block formatting context: GoldenLayout's panes are floats in
++ * one). That box paints it (html_redraw_inner_floats); painted from its
++ * container, the positioned box's background would cover it. */
++static bool html_redraw_float_is_inside_positioned(const struct box *f)
++{
++	for (const struct box *a = f->parent; a != NULL && a != f->float_container; a = a->parent) {
++		if (html_redraw_whole_in(a) == PAINT_POSITIONED) {
++			return true;
++		}
++	}
++	return false;
++}
++
++static bool html_redraw_inner_floats(const html_content *html,
++		struct box *box, int dx, int dy, const struct rect *clip,
++		float scale, colour current_background_color,
++		const struct redraw_context *ctx);
++
 +/* QOS: whether a box's own background and borders are painted now */
 +static bool html_redraw_paints_decoration(const struct box *box)
 +{
@@ -1587,7 +1607,59 @@
  /**
   * Draw the various children of a box.
   *
-@@ -1253,11 +1393,65 @@
+@@ -1199,7 +1359,11 @@
+ 					ctx))
+ 				return false;
+ 	}
+-	for (c = box->float_children; c; c = c->next_float)
++	for (c = box->float_children; c; c = c->next_float) {
++		/* QOS: one inside a positioned box is painted with it */
++		if (html_redraw_phase != PAINT_EVERYTHING &&
++				html_redraw_float_is_inside_positioned(c))
++			continue;
+ 		if (!html_redraw_box(html, c,
+ 				x_parent + box->x -
+ 				scrollbar_get_offset(box->scroll_x),
+@@ -1208,7 +1372,38 @@
+ 				clip, scale, current_background_color,
+ 				ctx))
+ 			return false;
++	}
++
++	return true;
++}
+ 
++/* QOS: paints the floats under box (painted whole in the positioned phase,
++ * in its floats phase) whose float container is outside it: dx, dy turn
++ * document coordinates (box_coords) into the target's. Boxes painted
++ * whole in the positioned phase paint their own. */
++static bool html_redraw_inner_floats(const html_content *html,
++		struct box *box, int dx, int dy, const struct rect *clip,
++		float scale, colour current_background_color,
++		const struct redraw_context *ctx)
++{
++	for (struct box *c = box->children; c != NULL; c = c->next) {
++		if (c->type == BOX_FLOAT_LEFT || c->type == BOX_FLOAT_RIGHT) {
++			if (html_redraw_float_is_inside_positioned(c)) {
++				int fx, fy;
++				box_coords(c, &fx, &fy);
++				if (!html_redraw_box(html, c, dx + fx - c->x,
++						dy + fy - c->y, clip, scale,
++						current_background_color, ctx))
++					return false;
++			}
++			continue;
++		}
++		if (html_redraw_whole_in(c) == PAINT_POSITIONED)
++			continue;
++		if (!html_redraw_inner_floats(html, c, dx, dy, clip, scale,
++				current_background_color, ctx))
++			return false;
++	}
+ 	return true;
+ }
+ 
+@@ -1253,11 +1448,65 @@
  	if (html_redraw_printing && (box->flags & PRINTED))
  		return true;
  
@@ -1653,7 +1725,7 @@
  	/* avoid trivial FP maths */
  	if (scale == 1.0) {
  		x = x_parent + box->x;
-@@ -1362,9 +1556,11 @@
+@@ -1362,9 +1611,11 @@
  		}
  	}
  
@@ -1668,7 +1740,7 @@
  		return true;
  
  	/*if the rectangle is under the page bottom but it can fit in a page,
-@@ -1467,7 +1663,8 @@
+@@ -1467,7 +1718,8 @@
  	/* background colour and image for block level content and replaced
  	 * inlines */
  
@@ -1678,7 +1750,7 @@
  
  	/* bg_box == NULL implies that this box should not have
  	* its background rendered. Otherwise filter out linebreaks,
-@@ -1524,7 +1721,7 @@
+@@ -1524,7 +1776,7 @@
  	}
  
  	/* borders for block level content and replaced inlines */
@@ -1687,7 +1759,7 @@
  	    box->type != BOX_TEXT &&
  	    box->type != BOX_INLINE_END &&
  	    (box->type != BOX_INLINE || box->object ||
-@@ -1541,7 +1738,8 @@
+@@ -1541,7 +1793,8 @@
  	}
  
  	/* backgrounds and borders for non-replaced inlines */
@@ -1697,7 +1769,7 @@
  			(html_redraw_box_has_background(box) ||
  			border_top || border_right ||
  			border_bottom || border_left)) {
-@@ -1640,7 +1838,7 @@
+@@ -1640,7 +1893,7 @@
  	}
  
  	/* Debug outlines */
@@ -1706,7 +1778,7 @@
  		int margin_left, margin_right;
  		int margin_top, margin_bottom;
  		if (scale == 1.0) {
-@@ -1738,7 +1936,7 @@
+@@ -1738,7 +1991,7 @@
  	}
  
  	/* text decoration */
@@ -1715,7 +1787,7 @@
  	    box->style &&
  	    css_computed_text_decoration(box->style) !=	CSS_TEXT_DECORATION_NONE) {
  		if (!html_redraw_text_decoration(box, x_parent, y_parent,
-@@ -1755,7 +1953,21 @@
+@@ -1755,7 +2008,21 @@
  		tag_type = DOM_HTML_ELEMENT_TYPE__UNKNOWN;
  	}
  
@@ -1738,7 +1810,26 @@
  		struct content_redraw_data obj_data;
  
  		x_scrolled = x - scrollbar_get_offset(box->scroll_x) * scale;
-@@ -1869,19 +2081,26 @@
+@@ -1862,6 +2129,18 @@
+ 		if (!html_redraw_box_children(html, box, x_parent, y_parent, &r,
+ 				scale, current_background_color, ctx))
+ 			return false;
++		/* QOS: a positioned box's floats whose container is outside */
++		if (html_redraw_phase == PAINT_FLOATS &&
++				box == html_redraw_context_root &&
++				html_redraw_whole_in(box) == PAINT_POSITIONED) {
++			int bx, by;
++			box_coords(box, &bx, &by);
++			if (!html_redraw_inner_floats(html, box,
++					x_parent + box->x - bx,
++					y_parent + box->y - by, &r, scale,
++					current_background_color, ctx))
++				return false;
++		}
+ 	}
+ 
+ 	if (box->type == BOX_BLOCK || box->type == BOX_INLINE_BLOCK ||
+@@ -1869,19 +2148,26 @@
  		if (ctx->plot->clip(ctx, clip) != NSERROR_OK)
  			return false;
  
@@ -1770,7 +1861,7 @@
  	      box->type != BOX_TABLE && box->type != BOX_INLINE &&
  	      (box->gadget == NULL || box->gadget->type != GADGET_TEXTAREA) &&
  	      (overflow_x == CSS_OVERFLOW_SCROLL ||
-@@ -1956,6 +2175,18 @@
+@@ -1956,6 +2242,18 @@
  	box = html->layout;
  	assert(box);
  
@@ -1789,7 +1880,7 @@
  	/* The select menu needs special treating because, when opened, it
  	 * reaches beyond its layout box.
  	 */
-@@ -1996,6 +2227,7 @@
+@@ -1996,6 +2294,7 @@
  				data->scale, clip, ctx);
  	}
  
@@ -2872,7 +2963,7 @@
  duk_ret_t dukky_create_object(duk_context *ctx, const char *name, int args);
  duk_bool_t dukky_push_node_stacked(duk_context *ctx);
  duk_bool_t dukky_push_node(duk_context *ctx, struct dom_node *node);
-@@ -57,4 +59,146 @@
+@@ -57,4 +59,151 @@
  /* Log the current stack frame if possible */
  void dukky_log_stack_frame(duk_context *ctx, const char * reason);
  
@@ -2883,6 +2974,10 @@
 +duk_ret_t dukky_parent_append(duk_context *ctx, struct dom_node *parent);
 +duk_ret_t dukky_parent_prepend(duk_context *ctx, struct dom_node *parent);
 +duk_ret_t dukky_parent_replace_children(duk_context *ctx, struct dom_node *parent);
++
++/* QOS: a node's root, its topmost ancestor (no shadow trees); a
++ * reference (dukky_nodes.cpp) */
++struct dom_node *dukky_node_root(struct dom_node *node);
 +
 +/* QOS: throw a DOM error as a DOMException (dukky_nodes.cpp) */
 +duk_ret_t dukky_throw_dom_error(duk_context *ctx, dom_exception err);
@@ -2944,6 +3039,7 @@
 +duk_ret_t dukky_encoding_decoder_ignore_bom(duk_context *ctx, void *decoder);
 +duk_ret_t dukky_encoding_decoder_decode(duk_context *ctx, void *decoder);
 +duk_ret_t dukky_encoding_name(duk_context *ctx);
++duk_ret_t dukky_encoding_decoder_name(duk_context *ctx, void *decoder);
 +duk_ret_t dukky_encoding_encoder_constructor(duk_context *ctx);
 +duk_ret_t dukky_encoding_encoder_encode(duk_context *ctx);
 +duk_ret_t dukky_encoding_encoder_encode_into(duk_context *ctx);
@@ -3862,7 +3958,7 @@
  	dom_string_unref(base);
  	return 1;
  %}
-@@ -66,7 +66,11 @@
+@@ -66,12 +66,35 @@
  	dom_node *doc;
  	exc = dom_node_get_owner_document(priv->node, &doc);
  	if (exc != DOM_NO_ERR) return 0;
@@ -3875,7 +3971,31 @@
  	dukky_push_node(ctx, doc);
  	dom_node_unref(doc);
  	return 1;
-@@ -204,7 +208,7 @@
+ %}
+ 
++getter Node::isConnected()
++%{
++	/* QOS: whether its root is a document */
++	dom_node *root = dukky_node_root(priv->node);
++	dom_node_type type = DOM_NODE_TYPE_COUNT;
++	dom_exception exc = dom_node_get_node_type(root, &type);
++	dom_node_unref(root);
++	duk_push_boolean(ctx, exc == DOM_NO_ERR && type == DOM_DOCUMENT_NODE);
++	return 1;
++%}
++
++method Node::getRootNode()
++%{
++	dom_node *root = dukky_node_root(priv->node);
++	dukky_push_node(ctx, root);
++	dom_node_unref(root);
++	return 1;
++%}
++
+ getter Node::parentNode()
+ %{
+ 	dom_exception exc;
+@@ -204,7 +227,7 @@
  	}
  
  	if (content != NULL) {
@@ -3884,7 +4004,7 @@
  		dom_string_unref(content);
  		return 1;
  	}
-@@ -230,17 +234,28 @@
+@@ -230,17 +253,28 @@
  	dom_exception exc;
  	dom_string *content;
  
@@ -3915,7 +4035,7 @@
  %}
  
  setter Node::textContent()
-@@ -357,7 +372,7 @@
+@@ -357,7 +391,7 @@
  	dom_string_unref(ns);
  	if (exc != DOM_NO_ERR) return 0;
  	if (pfx == NULL) return 0;
@@ -3924,7 +4044,7 @@
  	dom_string_unref(pfx);
  	return 0;
  %}
-@@ -374,7 +389,7 @@
+@@ -374,7 +408,7 @@
  	dom_string_unref(pfx);
  	if (exc != DOM_NO_ERR) return 0;
  	if (ns == NULL) return 0;
@@ -3933,7 +4053,7 @@
  	dom_string_unref(ns);
  	return 0;
  %}
-@@ -398,27 +413,14 @@
+@@ -398,27 +432,14 @@
  
  method Node::insertBefore()
  %{
@@ -3966,7 +4086,7 @@
  	dukky_push_node(ctx, spare);
  	dom_node_unref(spare);
  
-@@ -427,18 +429,14 @@
+@@ -427,18 +448,14 @@
  
  method Node::appendChild()
  %{
@@ -3990,7 +4110,7 @@
  	dukky_push_node(ctx, spare);
  	dom_node_unref(spare);
  
-@@ -447,23 +445,14 @@
+@@ -447,23 +464,14 @@
  
  method Node::replaceChild()
  %{
@@ -4019,7 +4139,7 @@
  	dukky_push_node(ctx, spare);
  	dom_node_unref(spare);
  
-@@ -472,17 +461,13 @@
+@@ -472,17 +480,13 @@
  
  method Node::removeChild()
  %{
@@ -4043,8 +4163,9 @@
  
 --- a/content/handlers/javascript/duktape/TextDecoder.bnd
 +++ b/content/handlers/javascript/duktape/TextDecoder.bnd
-@@ -0,0 +1,35 @@
-+/* TextDecoder binding: QOS: the Encoding Standard's, UTF-8 (dukky_encoding.cpp) */
+@@ -0,0 +1,36 @@
++/* TextDecoder binding: QOS: the Encoding Standard's, UTF-8 and UTF-16
++ * (dukky_encoding.cpp) */
 +
 +class TextDecoder {
 +	private void *decoder;
@@ -4062,7 +4183,7 @@
 +
 +getter TextDecoder::encoding()
 +%{
-+	return dukky_encoding_name(ctx);
++	return dukky_encoding_decoder_name(ctx, priv->decoder);
 +%}
 +
 +getter TextDecoder::fatal()
@@ -4359,7 +4480,28 @@
    [Unscopeable] void append((Node or DOMString)... nodes);
  
    [Unscopeable] Element? query(DOMString relativeSelectors);
-@@ -311,6 +312,9 @@
+@@ -159,6 +160,10 @@
+ };
+ 
+ [Exposed=Window]
++dictionary GetRootNodeOptions {
++  boolean composed = false;
++};
++
+ interface Node : EventTarget {
+   const unsigned short ELEMENT_NODE = 1;
+   const unsigned short ATTRIBUTE_NODE = 2; // historical
+@@ -177,7 +182,9 @@
+ 
+   readonly attribute DOMString? baseURI;
+ 
++  readonly attribute boolean isConnected;
+   readonly attribute Document? ownerDocument;
++  Node getRootNode(optional GetRootNodeOptions options);
+   readonly attribute Node? parentNode;
+   readonly attribute Element? parentElement;
+   boolean hasChildNodes();
+@@ -311,6 +318,9 @@
    HTMLCollection getElementsByTagName(DOMString localName);
    HTMLCollection getElementsByTagNameNS(DOMString? namespace, DOMString localName);
    HTMLCollection getElementsByClassName(DOMString classNames);
@@ -4369,7 +4511,7 @@
  };
  [Exposed=Window]
  interface NamedNodeMap {
-@@ -325,7 +329,7 @@
+@@ -325,7 +335,7 @@
  };
  
  [Exposed=Window]

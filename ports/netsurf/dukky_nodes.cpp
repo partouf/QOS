@@ -90,6 +90,18 @@ static dom_node *node_argument(duk_context *ctx, duk_idx_t idx)
 	return priv != NULL ? priv->node : NULL;
 }
 
+/* A node's root (dukky.h) */
+dom_node *dukky_node_root(dom_node *node)
+{
+	dom_node *root = static_cast<dom_node *>(dom_node_ref(node));
+	dom_node *parent = NULL;
+	while (dom_node_get_parent_node(root, &parent) == DOM_NO_ERR && parent != NULL) {
+		dom_node_unref(root);
+		root = parent;
+	}
+	return root;
+}
+
 /* Argument idx as a node (dukky.h): a TypeError if it isn't one; NULL
  * for null or undefined if is_nullable */
 dom_node *dukky_require_node(duk_context *ctx, duk_idx_t idx, bool is_nullable, const char *method)

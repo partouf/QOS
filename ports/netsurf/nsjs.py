@@ -15,12 +15,18 @@ import sys
 
 
 def run(sock, address, code):
+    """The reply comes in pieces: each datagram's first byte is '+' if more
+    follow, '.' in the last"""
     sock.sendto(code.encode('utf-8'), address)
-    try:
-        reply, _ = sock.recvfrom(65536)
-    except socket.timeout:
-        return '(no answer within the time limit: is NetSurf running with --js_console?)'
-    return reply.decode('utf-8', 'replace')
+    reply = b''
+    while True:
+        try:
+            piece, _ = sock.recvfrom(65536)
+        except socket.timeout:
+            return reply.decode('utf-8', 'replace') + '(no answer within the time limit: is NetSurf running with --js_console?)'
+        reply += piece[1:]
+        if piece[:1] != b'+':
+            return reply.decode('utf-8', 'replace')
 
 
 def main():

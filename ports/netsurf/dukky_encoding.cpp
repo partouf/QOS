@@ -1,8 +1,10 @@
 /* NetSurf on QOS: TextDecoder and TextEncoder (the Encoding Standard,
- * https://encoding.spec.whatwg.org/), UTF-8 only, for TextDecoder.bnd and
- * TextEncoder.bnd (in ports/netsurf). Copied to
- * content/handlers/javascript/duktape by ports/netsurf.sh. A label other
- * than UTF-8's is a RangeError. */
+ * https://encoding.spec.whatwg.org/) for TextDecoder.bnd and
+ * TextEncoder.bnd (in ports/netsurf): TextDecoder decodes UTF-8, UTF-16LE
+ * and UTF-16BE (Monaco builds its HTML as UTF-16 code units), TextEncoder
+ * encodes UTF-8, as the standard has it. Copied to
+ * content/handlers/javascript/duktape by ports/netsurf.sh. A label of
+ * another encoding is a RangeError. */
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -27,9 +29,28 @@ namespace encoding {
 constexpr uint32_t REPLACEMENT = 0xFFFD;
 constexpr uint32_t BYTE_ORDER_MARK = 0xFEFF;
 
-const char *const UTF8_LABELS[] = {
-	"unicode-1-1-utf-8", "unicode11utf8", "unicode20utf8", "utf-8", "utf8", "x-unicode20utf8",
+enum class Encoding { UTF8, UTF16LE, UTF16BE };
+
+struct Label {
+	const char *label;
+	Encoding encoding;
 };
+
+/* The Encoding Standard's labels of the encodings here */
+const Label LABELS[] = {
+	{"unicode-1-1-utf-8", Encoding::UTF8}, {"unicode11utf8", Encoding::UTF8},
+	{"unicode20utf8", Encoding::UTF8}, {"utf-8", Encoding::UTF8}, {"utf8", Encoding::UTF8},
+	{"x-unicode20utf8", Encoding::UTF8},
+	{"unicodefffe", Encoding::UTF16BE}, {"utf-16be", Encoding::UTF16BE},
+	{"csunicode", Encoding::UTF16LE}, {"iso-10646-ucs-2", Encoding::UTF16LE}, {"ucs-2", Encoding::UTF16LE},
+	{"unicode", Encoding::UTF16LE}, {"unicodefeff", Encoding::UTF16LE}, {"utf-16", Encoding::UTF16LE},
+	{"utf-16le", Encoding::UTF16LE},
+};
+
+static const char *name_of(Encoding encoding)
+{
+	return encoding == Encoding::UTF16LE ? "utf-16le" : encoding == Encoding::UTF16BE ? "utf-16be" : "utf-8";
+}
 
 /* Bytes being made, growing on the heap; freed with release() (no
  * destructor: Duktape's errors leave frames with longjmp) */
@@ -171,8 +192,64 @@ struct Utf8Decoder {
 	}
 };
 
+/* The Encoding Standard's shared UTF-16 decoder, a byte at a time */
+struct Utf16Decoder {
+	bool is_big_endian = false;
+	int lead_byte = -1;
+	int lead_surrogate = -1;
+
+	using Result = Utf8Decoder::Result;
+
+	void reset()
+	{
+		lead_byte = -1;
+		lead_surrogate = -1;
+	}
+
+	Result step(uint8_t byte, uint32_t &out)
+	{
+		if (lead_byte < 0) {
+			lead_byte = byte;
+			return Result::CONTINUE;
+		}
+		const uint32_t unit = is_big_endian ? (static_cast<uint32_t>(lead_byte) << 8) + byte
+			: (static_cast<uint32_t>(byte) << 8) + static_cast<uint32_t>(lead_byte);
+		lead_byte = -1;
+		if (lead_surrogate >= 0) {
+			const auto lead = static_cast<uint32_t>(lead_surrogate);
+			lead_surrogate = -1;
+			if (unit >= 0xDC00 && unit <= 0xDFFF) {
+				out = 0x10000 + ((lead - 0xD800) << 10) + (unit - 0xDC00);
+				return Result::CODE_POINT;
+			}
+			/* an error, and this code unit again: keep it as the
+			 * pending byte pair (the caller reads this byte again) */
+			lead_byte = is_big_endian ? static_cast<int>(unit >> 8) : static_cast<int>(unit & 0xFF);
+			return Result::ERROR_AGAIN;
+		}
+		if (unit >= 0xD800 && unit <= 0xDBFF) {
+			lead_surrogate = static_cast<int>(unit);
+			return Result::CONTINUE;
+		}
+		if (unit >= 0xDC00 && unit <= 0xDFFF) {
+			return Result::ERROR;
+		}
+		out = unit;
+		return Result::CODE_POINT;
+	}
+
+	bool is_unfinished()
+	{
+		bool is_open = lead_byte >= 0 || lead_surrogate >= 0;
+		reset();
+		return is_open;
+	}
+};
+
 struct TextDecoder {
+	Encoding encoding = Encoding::UTF8;
 	Utf8Decoder decoder;
+	Utf16Decoder utf16;
 	bool is_fatal = false;
 	bool is_ignoring_bom = false;
 	bool is_not_flushing = false;	/* the last decode() was a stream's */
@@ -217,7 +294,8 @@ static size_t sequence_length(uint8_t byte)
 	return 4;
 }
 
-static bool is_utf8_label(const char *label, size_t length)
+/* The encoding of a label; false if it isn't one here */
+static bool encoding_of_label(const char *label, size_t length, Encoding &encoding)
 {
 	/* ASCII whitespace around it goes, ASCII letters are compared in lower case */
 	auto is_space = [](char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\f' || c == '\r'; };
@@ -228,8 +306,9 @@ static bool is_utf8_label(const char *label, size_t length)
 	while (length > 0 && is_space(label[length - 1])) {
 		length--;
 	}
-	for (const char *name : UTF8_LABELS) {
-		if (strlen(name) == length && strncasecmp(name, label, length) == 0) {
+	for (const Label &each : LABELS) {
+		if (strlen(each.label) == length && strncasecmp(each.label, label, length) == 0) {
+			encoding = each.encoding;
 			return true;
 		}
 	}
@@ -285,11 +364,13 @@ duk_ret_t dukky_encoding_decoder_constructor(duk_context *ctx)
 {
 	bool is_fatal = encoding::option(ctx, 1, "fatal");
 	bool is_ignoring_bom = encoding::option(ctx, 1, "ignoreBOM");
+	encoding::Encoding encoding = encoding::Encoding::UTF8;
 	if (duk_get_top(ctx) >= 1 && !duk_is_undefined(ctx, 0)) {
 		duk_size_t length = 0;
 		const char *label = duk_safe_to_lstring(ctx, 0, &length);
-		if (!encoding::is_utf8_label(label, length)) {
-			return duk_error(ctx, DUK_ERR_RANGE_ERROR, "TextDecoder: '%s' isn't supported (only UTF-8)", label);
+		if (!encoding::encoding_of_label(label, length, encoding)) {
+			return duk_error(ctx, DUK_ERR_RANGE_ERROR,
+				"TextDecoder: '%s' isn't supported (UTF-8 and UTF-16 only)", label);
 		}
 	}
 	if (dukky_create_object(ctx, PROTO_NAME(TEXTDECODER), 0) != DUK_EXEC_SUCCESS) {
@@ -302,6 +383,8 @@ duk_ret_t dukky_encoding_decoder_constructor(duk_context *ctx)
 	}
 	decoder->is_fatal = is_fatal;
 	decoder->is_ignoring_bom = is_ignoring_bom;
+	decoder->encoding = encoding;
+	decoder->utf16.is_big_endian = encoding == encoding::Encoding::UTF16BE;
 	return 1;
 }
 
@@ -323,6 +406,13 @@ duk_ret_t dukky_encoding_name(duk_context *ctx)
 	return 1;
 }
 
+duk_ret_t dukky_encoding_decoder_name(duk_context *ctx, void *decoder)
+{
+	duk_push_string(ctx, encoding::name_of(decoder != nullptr ? encoding::decoder_of(decoder)->encoding
+		: encoding::Encoding::UTF8));
+	return 1;
+}
+
 /* decode(input, options) */
 duk_ret_t dukky_encoding_decoder_decode(duk_context *ctx, void *pointer)
 {
@@ -341,8 +431,10 @@ duk_ret_t dukky_encoding_decoder_decode(duk_context *ctx, void *pointer)
 	}
 	if (!decoder->is_not_flushing) {
 		decoder->decoder.reset();
+		decoder->utf16.reset();
 		decoder->has_bom_been_seen = false;
 	}
+	const bool is_utf16 = decoder->encoding != encoding::Encoding::UTF8;
 	decoder->is_not_flushing = encoding::option(ctx, 1, "stream");
 
 	encoding::Bytes output;
@@ -359,7 +451,7 @@ duk_ret_t dukky_encoding_decoder_decode(duk_context *ctx, void *pointer)
 	};
 	for (size_t at = 0; at < length && !has_error;) {
 		uint32_t code = 0;
-		switch (decoder->decoder.step(input[at], code)) {
+		switch (is_utf16 ? decoder->utf16.step(input[at], code) : decoder->decoder.step(input[at], code)) {
 		case encoding::Utf8Decoder::Result::CODE_POINT:
 			emit(code);
 			at++;
@@ -378,7 +470,8 @@ duk_ret_t dukky_encoding_decoder_decode(duk_context *ctx, void *pointer)
 			break;
 		}
 	}
-	if (!has_error && !decoder->is_not_flushing && decoder->decoder.is_unfinished()) {
+	if (!has_error && !decoder->is_not_flushing &&
+		(is_utf16 ? decoder->utf16.is_unfinished() : decoder->decoder.is_unfinished())) {
 		has_error = decoder->is_fatal;
 		emit(encoding::REPLACEMENT);
 	}
@@ -386,11 +479,13 @@ duk_ret_t dukky_encoding_decoder_decode(duk_context *ctx, void *pointer)
 		bool is_memory = !has_error;
 		output.release();
 		decoder->decoder.reset();
+		decoder->utf16.reset();
 		decoder->is_not_flushing = false;
 		if (is_memory) {
 			return duk_error(ctx, DUK_ERR_RANGE_ERROR, "out of memory");
 		}
-		return duk_error(ctx, DUK_ERR_TYPE_ERROR, "TextDecoder: the data is not valid UTF-8");
+		return duk_error(ctx, DUK_ERR_TYPE_ERROR, "TextDecoder: the data is not valid %s",
+			encoding::name_of(decoder->encoding));
 	}
 	duk_push_lstring(ctx, output.length != 0 ? reinterpret_cast<const char *>(output.data) : "", output.length);
 	output.release();

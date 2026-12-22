@@ -294,3 +294,11 @@ directory `src/NAME` against `pristine/NAME`, unpacked from the tarball).
   GraphemeBreakTest.txt; `make_unicode_tables.py` writes
   `dukky_intl_unicode.cpp` from Debian's unicode-data;
   `tests/intl_test.html`. ICU4C instead: `Docs/OpenWork.md`.
+- Floats inside a relatively positioned box are painted with that box
+  (in its floats phase, `redraw.c`): painted from their float container
+  outside it, the box's background covered them (GoldenLayout's panes are
+  floats in its root).
+- `Node.isConnected` and `getRootNode()` (Monaco drew nothing: it draws
+  only an editor that is connected); `TextDecoder` decodes UTF-16LE and
+  UTF-16BE too (Monaco builds its lines' HTML as UTF-16 code units).
+  The remote console's replies come in pieces that fit a datagram.
