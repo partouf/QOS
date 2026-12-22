@@ -2,7 +2,7 @@
 
 How QOS reads partition tables and gives raw access to a partition. The formats themselves (MBR, EBRs, GPT, the protective and hybrid MBR) are summarised in `Docs/references/MbrAndGpt.md`, after the UEFI specification 2.10 chapter 5 and EDK2's reader.
 
-What exists: every disk's table is read once when the module `ata` starts; the partitions are listed through `ata`'s exports (and `bin/partitions`), and modules can read and write the sectors of one partition, bounded by it. `fs` finds its FAT volumes through these (`Docs/Fat32.md`, `Docs/PartitionedDisk.md`).
+What exists: every disk's table is read once when the module `ata` starts; the partitions are listed through `ata`'s exports (and `bin/partitions`, which also lists the free space between and after them: gaps of 1MB or more, within the area a table leaves for partitions, past sector 0 on MBR and between the GPT's own sectors at both ends), and modules can read and write the sectors of one partition, bounded by it. `fs` finds its FAT volumes through these (`Docs/Fat32.md`, `Docs/PartitionedDisk.md`).
 
 ## The reader
 

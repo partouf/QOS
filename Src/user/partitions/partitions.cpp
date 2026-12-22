@@ -3,7 +3,9 @@
 // type (by name where known), GPT names and GUIDs. "partitions -v" adds
 // each partition's unique GUID and GPT attributes. The partition that holds
 // the root's file system (fs::root: it overlaps its sectors) is marked
-// "holds the root". Exits with 0.
+// "holds the root". The free space between and after the partitions
+// follows, a line per gap of 1MB or more (smaller ones are alignment), as
+// does a disk without a table. Exits with 0.
 #include "qos/guid.h"
 #include "qos/modules/ata.h"
 #include "qos/modules/fs.h"
@@ -11,8 +13,10 @@
 #include "qos/runtime/program.h"
 
 #include <algorithm>
+#include <utility>
 #include <cstdint>
 #include <string_view>
+#include <vector>
 
 using namespace std::literals;
 
@@ -138,6 +142,47 @@ void print_partition(const ata::Table &table, const ata::Partition &partition, c
 	qos::runtime::print("\n");
 }
 
+// Where partitions may lie: past the table at the start, and on GPT
+// before its backup at the end (the GPT reserves 33 sectors each side
+// beyond the protective MBR)
+struct Usable {
+	std::uint64_t first;
+	std::uint64_t end;	// one past the last
+};
+
+Usable usable_area(const ata::Table &table)
+{
+	constexpr std::uint64_t GPT_RESERVED = 34;	// MBR, header and 32 sectors of entries
+	if (table.scheme == ata::Scheme::GPT) {
+		return {GPT_RESERVED, table.disk_sectors > GPT_RESERVED - 1 ? table.disk_sectors - (GPT_RESERVED - 1) : 0};
+	}
+	return {table.scheme == ata::Scheme::NONE ? 0u : 1u, table.disk_sectors};
+}
+
+void print_free(const std::uint64_t first, const std::uint64_t end)
+{
+	constexpr std::uint64_t SMALLEST = 2048;	// 1MB: less is alignment padding
+	if (end <= first || end - first < SMALLEST) {
+		return;
+	}
+	qos::runtime::print("      free start {:10} size {:10} (", first, end - first);
+	print_size(end - first);
+	qos::runtime::print(")\n");
+}
+
+// The gaps between the partitions (in any order) within the usable area
+void print_free_space(const ata::Table &table, std::vector<ata::Partition> partitions)
+{
+	std::ranges::sort(partitions, {}, &ata::Partition::first_sector);
+	const auto area = usable_area(table);
+	auto at = area.first;
+	for (const auto &partition : partitions) {
+		print_free(at, std::min(partition.first_sector, area.end));
+		at = std::max(at, partition.first_sector + partition.sectors);
+	}
+	print_free(at, area.end);
+}
+
 } // namespace partitions::detail
 
 int main()
@@ -170,12 +215,15 @@ int main()
 		}
 		qos::runtime::print("\n");
 		detail::print_flags(table.flags);
+		std::vector<ata::Partition> listed;
 		for (std::uint32_t index = 0; index < table.count; ++index) {
 			ata::Partition partition;
 			if (ata::partition(disk, index, partition)) {
 				detail::print_partition(table, partition, is_verbose, detail::holds_root(number, partition, root));
+				listed.push_back(partition);
 			}
 		}
+		detail::print_free_space(table, std::move(listed));
 	}
 	if (disks == 0) {
 		qos::runtime::println("partitions: no disks");
