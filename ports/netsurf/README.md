@@ -309,3 +309,9 @@ directory `src/NAME` against `pristine/NAME`, unpacked from the tarball).
   framebuffer. Build the two ports first (`QOS_64=1 QOS_CPU=e350
   ./ports.sh expat plutovg`). libsvgtiny is SVG Tiny: no `<style>`, no
   CSS classes.
+- Generated content (CSS 2.1 12.1): `::before` and `::after` with their
+  `content` (strings, escapes, `attr()`, quotes; counters and images in
+  `content` are left off) as the element's first or last content, inline,
+  inline-block or block, on blocks and inlines (NetSurf only made an
+  empty box for a block-level one); `tests/generated_content_test.html`
+  (served by `tests/server.py`).

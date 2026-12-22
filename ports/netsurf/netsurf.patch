@@ -290,7 +290,359 @@
  };
  
  /**
-@@ -1305,13 +1307,124 @@
+@@ -308,49 +310,248 @@
+  * \todo This is currently incomplete. It just does enough to support
+  * the clearfix hack. (http://www.positioniseverything.net/easyclearing.html )
+  */
+-static void
++static void box_text_transform(char *s, unsigned int len, enum css_text_transform_e tt);
++
++/* QOS: whether an element's box has ::before and ::after content: not a
++ * replaced element, and a box that has content of its own (blocks,
++ * inline-blocks, table cells, flex boxes, inlines) */
++static bool box_generates_content(const struct box *box)
++{
++	if ((box->flags & IS_REPLACED) || box->styles == NULL) {
++		return false;
++	}
++	switch (box->type) {
++	case BOX_BLOCK:
++	case BOX_INLINE_BLOCK:
++	case BOX_TABLE_CELL:
++	case BOX_FLEX:
++	case BOX_INLINE_FLEX:
++	case BOX_INLINE:
++		return true;
++	default:
++		return false;
++	}
++}
++
++/* QOS: the text of a pseudo-element's content (CSS 2.1 12.2): strings,
++ * attr(), quotes (the outer level's: no nesting is tracked); counters and
++ * images are left off. talloc'd in bctx, "" if there's none; NULL on
++ * memory exhaustion. */
++static char *box_generated_text(dom_node *n, const css_computed_content_item *item, void *bctx)
++{
++	char *text = talloc_strdup(bctx, "");
++	for (; text != NULL && item != NULL && item->type != CSS_COMPUTED_CONTENT_NONE; item++) {
++		switch (item->type) {
++		case CSS_COMPUTED_CONTENT_STRING:
++			text = talloc_asprintf_append(text, "%.*s", (int) lwc_string_length(item->data.string),
++					lwc_string_data(item->data.string));
++			break;
++		case CSS_COMPUTED_CONTENT_ATTR: {
++			dom_string *name = NULL;
++			dom_string *value = NULL;
++			if (dom_string_create_interned((const uint8_t *) lwc_string_data(item->data.attr),
++					lwc_string_length(item->data.attr), &name) == DOM_NO_ERR) {
++				if (dom_element_get_attribute(n, name, &value) == DOM_NO_ERR && value != NULL) {
++					text = talloc_asprintf_append(text, "%.*s", (int) dom_string_byte_length(value),
++							dom_string_data(value));
++					dom_string_unref(value);
++				}
++				dom_string_unref(name);
++			}
++			break;
++		}
++		case CSS_COMPUTED_CONTENT_OPEN_QUOTE:
++			text = talloc_asprintf_append(text, "%s", "\xe2\x80\x9c");	/* U+201C */
++			break;
++		case CSS_COMPUTED_CONTENT_CLOSE_QUOTE:
++			text = talloc_asprintf_append(text, "%s", "\xe2\x80\x9d");	/* U+201D */
++			break;
++		default:
++			break;
++		}
++	}
++	return text;
++}
++
++/* QOS: a text box of a pseudo-element, its white space handled as a text
++ * node's (normal and nowrap: collapsed, the spaces at its ends turned into
++ * the boxes' spaces); added to container. false on memory exhaustion. */
++static bool box_generated_text_box(struct box *element, const css_computed_style *style, const char *text,
++		struct box *container, void *bctx)
++{
++	struct box *box;
++	char *squashed = NULL;
++	enum css_white_space_e white_space = css_computed_white_space(style);
++	bool is_collapsing = white_space == CSS_WHITE_SPACE_NORMAL || white_space == CSS_WHITE_SPACE_NOWRAP;
++
++	if (is_collapsing) {
++		squashed = squash_whitespace(text);
++		if (squashed == NULL) {
++			return false;
++		}
++		text = squashed;
++	}
++	if (text[0] == '\0' || (is_collapsing && text[0] == ' ' && text[1] == '\0')) {
++		free(squashed);
++		return true;
++	}
++	box = box_create(NULL, (css_computed_style *) style, false, element->href, element->target,
++			element->title, NULL, bctx);
++	if (box == NULL) {
++		free(squashed);
++		return false;
++	}
++	box->type = BOX_TEXT;
++	box->text = talloc_strdup(bctx, text);
++	free(squashed);
++	if (box->text == NULL) {
++		return false;
++	}
++	box->length = strlen(box->text);
++	if (is_collapsing && box->length > 1 && box->text[box->length - 1] == ' ') {
++		box->space = UNKNOWN_WIDTH;
++		box->length--;
++	}
++	if (css_computed_text_transform(style) != CSS_TEXT_TRANSFORM_NONE) {
++		box_text_transform(box->text, box->length, css_computed_text_transform(style));
++	}
++	box_add_child(container, box);
++	if (is_collapsing && box->text[0] == ' ') {
++		/* the space goes to what is before the pseudo-element's
++		 * inline start (inline starts don't draw spaces) */
++		struct box *before = box->prev;
++		while (before != NULL && before->type == BOX_INLINE) {
++			before = before->prev;
++		}
++		box->length--;
++		memmove(box->text, &box->text[1], box->length);
++		if (before != NULL) {
++			before->space = UNKNOWN_WIDTH;
++		}
++	}
++	return true;
++}
++
++/**
++ * QOS: construct the boxes of an element's ::before or ::after (CSS 2.1
++ * 12.1): its content's text with the pseudo-element's style, as the
++ * element's first or last content. In a block-level box: inside it, in a
++ * block of its own or in the inline container its children go on in. In
++ * an inline box: in the inline container after the element's box
++ * (::before) or before its inline end (::after), as an inline (or
++ * inline-block) of its own. A block-level pseudo-element in an inline is
++ * made an inline-block (NetSurf doesn't split inlines around blocks).
++ *
++ * \param n          DOM node of the element
++ * \param content    the document
++ * \param box        the element's box (in the tree already)
++ * \param style      the pseudo-element's style, or NULL
++ * \param container  for an inline box: the inline container its content
++ *                   goes in; NULL for a block-level box
++ * \return false on memory exhaustion
++ */
++static bool
+ box_construct_generate(dom_node *n,
+ 		       html_content *content,
+ 		       struct box *box,
+-		       const css_computed_style *style)
++		       const css_computed_style *style,
++		       struct box *container)
+ {
+-	struct box *gen = NULL;
+-	enum css_display_e computed_display;
+ 	const css_computed_content_item *c_item;
+-
+-	/* Nothing to generate if the parent box is not a block */
+-	if (box->type != BOX_BLOCK)
+-		return;
+-
+-	/* To determine if an element has a pseudo element, we select
+-	 * for it and test to see if the returned style's content
+-	 * property is set to normal. */
+-	if (style == NULL ||
+-			css_computed_content(style, &c_item) ==
+-			CSS_CONTENT_NORMAL) {
+-		/* No pseudo element */
+-		return;
++	enum css_display_e display;
++	struct box *gen;
++	char *text;
++	bool is_block;
++
++	if (style == NULL || (box->flags & IS_REPLACED) ||
++			css_computed_content(style, &c_item) == CSS_CONTENT_NORMAL ||
++			css_computed_content(style, &c_item) == CSS_CONTENT_NONE) {
++		return true;
++	}
++	display = ns_computed_display(style, false);
++	if (display == CSS_DISPLAY_NONE) {
++		return true;
++	}
++	text = box_generated_text(n, c_item, content->bctx);
++	if (text == NULL) {
++		return false;
+ 	}
++	is_block = container == NULL && (display == CSS_DISPLAY_BLOCK || display == CSS_DISPLAY_TABLE ||
++			display == CSS_DISPLAY_LIST_ITEM || display == CSS_DISPLAY_FLEX);
+ 
+-	/* create box for this element */
+-	computed_display = ns_computed_display(style, box_is_root(n));
+-	if (computed_display == CSS_DISPLAY_BLOCK ||
+-			computed_display == CSS_DISPLAY_TABLE) {
+-		/* currently only support block level boxes */
+-
+-		/** \todo Not wise to drop const from the computed style */
+-		gen = box_create(NULL, (css_computed_style *) style,
+-				false, NULL, NULL, NULL, NULL, content->bctx);
++	if (is_block) {
++		/* a block of its own, its text in an inline container */
++		gen = box_create(NULL, (css_computed_style *) style, false, NULL, NULL, NULL, NULL, content->bctx);
+ 		if (gen == NULL) {
+-			return;
++			return false;
++		}
++		gen->type = box_map[display];
++		box_add_child(box, gen);
++		if (text[0] != '\0') {
++			struct box *inner = box_create(NULL, NULL, false, NULL, NULL, NULL, NULL, content->bctx);
++			if (inner == NULL) {
++				return false;
++			}
++			inner->type = BOX_INLINE_CONTAINER;
++			box_add_child(gen, inner);
++			return box_generated_text_box(box, style, text, inner, content->bctx);
+ 		}
++		return true;
++	}
+ 
+-		/* set box type from computed display */
+-		gen->type = box_map[ns_computed_display(
+-				style, box_is_root(n))];
++	if (container == NULL) {
++		/* in a block-level box: the inline container its children
++		 * go on in (its last child, or a new one) */
++		if (box->last != NULL && box->last->type == BOX_INLINE_CONTAINER) {
++			container = box->last;
++		} else {
++			container = box_create(NULL, NULL, false, NULL, NULL, NULL, NULL, content->bctx);
++			if (container == NULL) {
++				return false;
++			}
++			container->type = BOX_INLINE_CONTAINER;
++			box_add_child(box, container);
++		}
++	}
+ 
+-		box_add_child(box, gen);
++	gen = box_create(NULL, (css_computed_style *) style, false, box->href, box->target, box->title, NULL,
++			content->bctx);
++	if (gen == NULL) {
++		return false;
+ 	}
++	if (display == CSS_DISPLAY_INLINE) {
++		/* an inline: its start, the text, its end */
++		struct box *inline_end;
++		gen->type = BOX_INLINE;
++		box_add_child(container, gen);
++		if (!box_generated_text_box(box, style, text, container, content->bctx)) {
++			return false;
++		}
++		inline_end = box_create(NULL, (css_computed_style *) style, false, box->href, box->target, box->title,
++				NULL, content->bctx);
++		if (inline_end == NULL) {
++			return false;
++		}
++		inline_end->type = BOX_INLINE_END;
++		box_add_child(container, inline_end);
++		gen->inline_end = inline_end;
++		inline_end->inline_end = gen;
++		return true;
++	}
++
++	/* an inline-block (any other display), its text inside */
++	gen->type = BOX_INLINE_BLOCK;
++	box_add_child(container, gen);
++	if (text[0] != '\0') {
++		struct box *inner = box_create(NULL, NULL, false, NULL, NULL, NULL, NULL, content->bctx);
++		if (inner == NULL) {
++			return false;
++		}
++		inner->type = BOX_INLINE_CONTAINER;
++		box_add_child(gen, inner);
++		return box_generated_text_box(box, style, text, inner, content->bctx);
++	}
++	return true;
+ }
+ 
+ 
+@@ -617,12 +818,6 @@
+ 		return false;
+ 	}
+ 
+-	/* Handle the :before pseudo element */
+-	if (!(box->flags & IS_REPLACED)) {
+-		box_construct_generate(ctx->n, ctx->content, box,
+-				box->styles->styles[CSS_PSEUDO_ELEMENT_BEFORE]);
+-	}
+-
+ 	if (box->type == BOX_NONE || (ns_computed_display(box->style,
+ 			props.node_is_root) == CSS_DISPLAY_NONE &&
+ 			props.node_is_root == false)) {
+@@ -755,6 +950,14 @@
+ 		}
+ 	}
+ 
++	/* QOS: the ::before pseudo element, now that the box is placed:
++	 * after an inline's box in its container, at the start of a block */
++	if (box_generates_content(box) && !box_construct_generate(ctx->n, ctx->content, box,
++			box->styles->styles[CSS_PSEUDO_ELEMENT_BEFORE],
++			box->type == BOX_INLINE ? props.inline_container : NULL)) {
++		return false;
++	}
++
+ 	return true;
+ }
+ 
+@@ -786,6 +989,30 @@
+ 		if (err != DOM_NO_ERR)
+ 			return;
+ 
++		/* QOS: the ::after pseudo element, before the inline's end
++		 * (an inline end is needed also without children if
++		 * generated content follows the box) */
++		if (box->type == BOX_INLINE && box_generates_content(box)) {
++			struct box *container = props.inline_container;
++			if (container == NULL) {
++				container = box_create(NULL, NULL, false, NULL, NULL, NULL, NULL, content->bctx);
++				if (container == NULL)
++					return;
++				container->type = BOX_INLINE_CONTAINER;
++				box_add_child(props.containing_block, container);
++				props.inline_container = container;
++			}
++			box_construct_generate(n, content, box,
++					box->styles->styles[CSS_PSEUDO_ELEMENT_AFTER], container);
++			if (container->last != box && (box->flags & CONVERT_CHILDREN) == 0) {
++				/* only generated content: it is converted */
++				has_children = true;
++				box->flags |= CONVERT_CHILDREN;
++			} else if (container->last != box) {
++				has_children = true;
++			}
++		}
++
+ 		if (has_children == false ||
+ 				(box->flags & CONVERT_CHILDREN) == 0) {
+ 			/* No children, or didn't want children converted */
+@@ -819,10 +1046,10 @@
+ 			box->inline_end = inline_end;
+ 			inline_end->inline_end = box;
+ 		}
+-	} else if (!(box->flags & IS_REPLACED)) {
++	} else if (box_generates_content(box)) {
+ 		/* Handle the :after pseudo element */
+ 		box_construct_generate(n, content, box,
+-				box->styles->styles[CSS_PSEUDO_ELEMENT_AFTER]);
++				box->styles->styles[CSS_PSEUDO_ELEMENT_AFTER], NULL);
+ 	}
+ }
+ 
+@@ -1305,13 +1532,124 @@
  			free(ctx);
  			return;
  		}
@@ -416,7 +768,7 @@
  /* exported function documented in html/box_construct.h */
  nserror
  dom_to_box(dom_node *n,
-@@ -1341,6 +1454,7 @@
+@@ -1341,6 +1679,7 @@
  	ctx->root_box = NULL;
  	ctx->cb = cb;
  	ctx->bctx = c->bctx;

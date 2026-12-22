@@ -1,0 +1,32 @@
+<!doctype html><meta charset=utf-8>
+<title>Generated content</title>
+<style>
+#a::before { content: "A-before "; color: red }
+#b::after { content: " B-after"; color: blue }
+#c::before { content: "\41\42 "; }
+.icon::before { content: "[icon]"; color: purple }
+span.wrap::after { content: " (after inline)"; color: teal }
+#e::before { content: attr(data-label) ": "; font-weight: bold }
+q { quotes: auto }
+#f::before { content: open-quote; } #f::after { content: close-quote; }
+#g::before { content: "block before"; display: block; background: #fdd }
+#h::after { content: "ib"; display: inline-block; border: 1px solid black; padding: 0 3px; margin-left: 4px }
+#i::before { content: none } #j::before { content: "" ; display: inline-block; width: 10px; height: 10px; background: orange }
+</style>
+<p id=a>static a</p>
+<p id=b>static b</p>
+<p id=c>escapes</p>
+<p>empty span: <span class=icon></span> after it</p>
+<p>inline <span class=wrap>wrapped</span> and on</p>
+<p id=e data-label="Label">attr</p>
+<p id=f>quoted</p>
+<div id=g>after the block</div>
+<p id=h>inline-block after</p>
+<p id=i>none: nothing before</p>
+<p id=j>an empty inline-block before</p>
+<p id=d>dynamic d</p>
+<script>
+var s = document.createElement('style');
+s.textContent = '#d::before { content: "D-before "; color: green }';
+document.head.appendChild(s);
+</script>
