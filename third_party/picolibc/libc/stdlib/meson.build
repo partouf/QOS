@@ -32,21 +32,13 @@
 # ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
 # OF THE POSSIBILITY OF SUCH DAMAGE.
 #
+# QOS: one file, qos-malloc.c, in place of picolibc's malloc (calloc.c,
+# free.c, mallinfo.c, malloc.c, malloc-error.c, malloc-stats.c,
+# malloc-usable-size.c, mallopt.c, memalign.c, posix-memalign.c,
+# pvalloc.c, realloc.c, valloc.c)
 malloc_srcs_stdlib = [
-  'calloc.c',
-  'free.c',
   'getpagesize.c',
-  'mallinfo.c',
-  'malloc.c',
-  'malloc-error.c',
-  'malloc-stats.c',
-  'malloc-usable-size.c',
-  'mallopt.c',
-  'memalign.c',
-  'posix-memalign.c',
-  'pvalloc.c',
-  'realloc.c',
-  'valloc.c',
+  'qos-malloc.c',
 ]
 
 srcs_stdlib = [

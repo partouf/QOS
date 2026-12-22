@@ -28,7 +28,7 @@ C_FLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all"
 MUSL=third_party/musl/src/network
 NETSTACK=Src/modules/netstack
 CONFIG=Src/cpp/config/config_reader.cpp
-TESTS="netstack tcp tcp_connection telnet syslog names sockets partitions thermal key_sequences grid monocypher dns report_descriptor hotkeys config disk_interface wayland"
+TESTS="netstack tcp tcp_connection telnet syslog malloc names sockets partitions thermal key_sequences grid monocypher dns report_descriptor hotkeys config disk_interface wayland"
 WAYLAND=Src/user/wayland/protocol
 ATA=Src/modules/ata
 
@@ -44,6 +44,7 @@ sources_of() {
 		$NETSTACK/tcp/tcp_settings.cpp $CONFIG" ;;
 	telnet) echo "tools/tests/telnet_test.cpp Src/modules/netterm/telnet.cpp" ;;
 	syslog) echo "tools/tests/syslog_test.cpp Src/user/libraries/syslog/message.cpp" ;;
+	malloc) echo "tools/tests/malloc_test.cpp" ;;
 	names) echo "tools/tests/names_test.cpp Src/user/compat/posix/sockets/address_text.cpp Src/user/compat/posix/sockets/hosts_file.cpp
 		Src/user/compat/posix/sockets/services.cpp" ;;
 	sockets) echo "tools/tests/sockets_test.cpp Src/user/compat/posix/sockets/socket_addresses.cpp Src/user/compat/posix/sockets/socket_errors.cpp" ;;
@@ -71,6 +72,7 @@ c_sources_of() {
 	case $1 in
 	dns) echo "$MUSL/lookup_name.c $MUSL/res_mkquery.c $MUSL/dns_parse.c $MUSL/dn_expand.c tools/tests/dns_stubs.c" ;;
 	wayland_server) echo "Output/tests/generated/wayland/xdg-shell-protocol.c" ;;
+	malloc) echo "third_party/picolibc/libc/stdlib/qos-malloc.c" ;;
 	esac
 }
 
@@ -81,6 +83,7 @@ c_flags_of() {
 	case $1 in
 	dns) echo "-std=gnu99 -D_GNU_SOURCE -include third_party/musl/qos/musl_qos.h -include third_party/musl/qos/resolv.h
 		-iquote third_party/musl/qos -I$MUSL" ;;
+	malloc) echo "-std=gnu11 -DQOS_MALLOC_HOST_TEST -Itools/tests" ;;
 	esac
 }
 
@@ -90,6 +93,7 @@ includes_of() {
 	netstack | tcp | tcp_connection) echo "-I$NETSTACK -ISrc/cpp/include" ;;
 	telnet) echo "-ISrc/modules/netterm" ;;
 	syslog) echo "-ISrc/user/libraries/syslog -ISrc/user/libraries/syslog/include -ISrc/cpp/include" ;;
+	malloc) echo "-Itools/tests" ;;
 	names) echo "-ISrc/user/compat/posix" ;;
 	sockets) echo "-ISrc/user/compat/posix -ISrc/cpp/include" ;;
 	partitions) echo "-I$ATA" ;;

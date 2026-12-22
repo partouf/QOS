@@ -23,6 +23,17 @@ documentation. Changed in it:
   of `build_picolibc`), as it builds programs: the canary is the runtime's,
   set by crt0 before any picolibc code runs, and so is `__stack_chk_fail`
   (picolibc's `libc/ssp` versions stay unused).
+- `libc/stdlib/qos-malloc.c` in place of picolibc's malloc (`malloc.c`,
+  `free.c`, `realloc.c`, `memalign.c` and the rest of `malloc_srcs_stdlib`
+  in `libc/stdlib/meson.build`, which are no longer built): picolibc's
+  walks one list of all free blocks in `malloc` and in `free`, so with a
+  large heap (NetSurf's, hundreds of MB) every call took tens of
+  microseconds. QOS's is TLSF, a two-level segregated fit: free blocks in
+  lists by size, a bitmap per level, so each call takes the same few steps
+  whatever the heap holds (0.16 us per `free` and `malloc` with 50000 live
+  blocks, where picolibc's took 73 us). On `sbrk`, under the C library's
+  lock; nothing is given back. Its host test is
+  `tools/tests/malloc_test.cpp`.
 
 `build_picolibc` (tools/build_lib.sh) builds it with Meson into
 `Output/picolibc-build` and installs it as a sysroot,
