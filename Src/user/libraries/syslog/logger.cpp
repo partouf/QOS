@@ -1,6 +1,7 @@
 // The Logger (see syslog/syslog.h): a client socket of netsockets to the
 // server; each message gets the time (UTC, the C library's clock) and the
-// program's number (getpid) and is formatted by message.h.
+// program's number (getpid) and is formatted by message.h; one longer than
+// a datagram goes as several messages, in order, with the same header.
 #include "syslog/syslog.h"
 #include "message.h"
 
@@ -81,10 +82,21 @@ std::expected<Logger, OpenError> Logger::open(const Settings &settings)
 
 netsockets::SendResult Logger::log(const Severity severity, const std::string_view text) const
 {
-	const auto formatted = message::format({.facility = facility_, .severity = severity,
-		.timestamp = logger::detail::now(), .hostname = hostname_, .app_name = app_name_,
-		.process = static_cast<std::uint32_t>(getpid()), .message_id = {}}, text, netsockets::MAX_MESSAGE);
-	return netsockets::send(socket_, std::as_bytes(std::span{formatted}));
+	const message::Header header{.facility = facility_, .severity = severity, .timestamp = logger::detail::now(),
+		.hostname = hostname_, .app_name = app_name_, .process = static_cast<std::uint32_t>(getpid()),
+		.message_id = {}};
+	const auto room = netsockets::MAX_MESSAGE - message::format(header, {}, netsockets::MAX_MESSAGE).size();
+	auto rest = text;
+	do {
+		const auto piece = rest.substr(0, message::piece_length(rest, room));
+		rest.remove_prefix(piece.size());
+		const auto formatted = message::format(header, piece, netsockets::MAX_MESSAGE);
+		const auto result = netsockets::send(socket_, std::as_bytes(std::span{formatted}));
+		if (result != netsockets::SendResult::SENT) {
+			return result;
+		}
+	} while (!rest.empty());
+	return netsockets::SendResult::SENT;
 }
 
 } // namespace syslog

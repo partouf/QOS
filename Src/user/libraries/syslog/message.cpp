@@ -2,6 +2,7 @@
 #include "message.h"
 
 #include <charconv>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -93,6 +94,18 @@ std::string format(const Header &header, const std::string_view message, const s
 		text.append(message.substr(0, room));
 	}
 	return text;
+}
+
+std::size_t piece_length(const std::string_view text, const std::size_t room)
+{
+	if (text.size() <= room) {
+		return text.size();
+	}
+	auto length = room;
+	while (length > 0 && (static_cast<unsigned char>(text[length]) & 0xC0) == 0x80) {
+		length--;
+	}
+	return length > 0 ? length : room;
 }
 
 } // namespace syslog::message

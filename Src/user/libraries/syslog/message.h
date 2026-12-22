@@ -13,6 +13,7 @@
 
 #include "syslog/syslog.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -41,5 +42,10 @@ struct Header {
 };
 
 [[nodiscard]] std::string format(const Header &header, std::string_view message, std::uint32_t max_size);
+
+// How much of text one message carries when room bytes are left after the
+// header: all of it if it fits, else at most room, not cutting a UTF-8
+// character in two
+[[nodiscard]] std::size_t piece_length(std::string_view text, std::size_t room);
 
 } // namespace syslog::message

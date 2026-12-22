@@ -1,8 +1,10 @@
 // Host test of libsyslog's pure parts (Src/user/libraries/syslog; tools/tests/run.sh)
 #include "message.h"
 
+#include <cstddef>
 #include <cstdio>
 #include <string>
+#include <string_view>
 
 namespace {
 
@@ -45,11 +47,34 @@ void test_message()
 	check(cut.size() == 40, "format: whole message cut to max_size");
 }
 
+void test_pieces()
+{
+	namespace message = syslog::message;
+	check(message::piece_length("hello", 10) == 5, "piece: a short text fits whole");
+	check(message::piece_length("hello", 5) == 5, "piece: a text of exactly room fits whole");
+	check(message::piece_length("hello world", 5) == 5, "piece: a long text is cut at room");
+	// "ab" then "é" (C3 A9): room 3 would end inside it
+	check(message::piece_length("ab\xC3\xA9" "cd", 3) == 2, "piece: not inside a two-byte character");
+	check(message::piece_length("ab\xC3\xA9" "cd", 4) == 4, "piece: after a whole two-byte character");
+	// "€" (E2 82 AC) from the start: room 2 can't hold it, it is cut anyway
+	check(message::piece_length("\xE2\x82\xAC", 2) == 2, "piece: a character longer than room is cut");
+	std::string text = std::string(3000, 'x');
+	std::size_t pieces = 0;
+	std::string joined;
+	for (std::string_view rest = text; !rest.empty(); pieces++) {
+		const auto piece = rest.substr(0, message::piece_length(rest, 1400));
+		joined += piece;
+		rest.remove_prefix(piece.size());
+	}
+	check(pieces == 3 && joined == text, "piece: 3000 bytes go as 3 pieces of at most 1400, nothing lost");
+}
+
 } // namespace
 
 int main()
 {
 	test_message();
+	test_pieces();
 	std::printf("syslog: %d checks, %d failed\n", checks, failed);
 	return failed;
 }

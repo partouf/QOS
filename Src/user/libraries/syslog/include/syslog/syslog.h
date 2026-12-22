@@ -74,7 +74,7 @@ public:
 	Logger &operator=(const Logger &) = delete;
 	~Logger();	// closes the socket
 
-	// Send one message (longer ones are cut to fit one datagram)
+	// Send one message (one longer than a datagram goes as several, in order)
 	netsockets::SendResult log(Severity severity, std::string_view message) const;
 
 	netsockets::SendResult error(const std::string_view message) const { return log(Severity::ERROR, message); }
