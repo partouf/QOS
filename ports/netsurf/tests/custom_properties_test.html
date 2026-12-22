@@ -1,0 +1,46 @@
+<!doctype html><meta charset=utf-8>
+<title>Custom properties</title>
+<style>
+:root { --main: rgb(10, 20, 30); --size: 20px; --pad: 3px 4px; }
+#a { color: var(--main); }
+#b { --main: rgb(200, 0, 0); color: var(--main); }
+#c { color: var(--missing, rgb(0, 128, 0)); }
+#d { color: rgb(1, 2, 3); color: var(--missing); }
+#e { --w: 5px; border: var(--w) solid var(--main); }
+#f { padding: var(--pad); }
+#g { --a: var(--b); --b: 7px; margin-left: var(--a); }
+#h { --x: var(--y); --y: var(--x); width: var(--x, 33px); }
+#i { --size: 40px; } #i span { font-size: var(--size); }
+#j { color: var(--main) !important; } #j { color: blue; }
+#k { --fa: "\f031"; } #k::before { content: var(--fa); }
+.l { --display: inline-block; } .l span { display: var(--display, block); }
+#m { --main: initial; color: var(--main, rgb(4, 5, 6)); }
+#n { color: rgb(9, 9, 9); }
+</style>
+<p id=a>a</p><p id=b>b</p><p id=c>c</p><p id=d>d</p><p id=e>e</p><p id=f>f</p>
+<p id=g>g</p><p id=h>h</p><div id=i><span>i</span></div><p id=j>j</p><p id=k>k</p>
+<div class=l><span>l</span></div><p id=m>m</p><p id=n>n</p>
+<script>
+// (while the page is parsed NetSurf has no author style sheets in its
+// selection yet: a plain rule shows it)
+console.log('CP-PARSE #n color=' + getComputedStyle(document.getElementById('n')).color);
+window.addEventListener('load', function () {
+var r = [];
+function cs(sel, prop, pseudo) { return getComputedStyle(document.querySelector(sel), pseudo || null)[prop]; }
+function t(name, ok) { r.push(ok ? 1 : name); }
+t('a', cs('#a', 'color') === 'rgb(10, 20, 30)');
+t('b', cs('#b', 'color') === 'rgb(200, 0, 0)');
+t('c', cs('#c', 'color') === 'rgb(0, 128, 0)');
+// invalid at computed-value time: unset (color inherits: the body's)
+t('d', cs('#d', 'color') === cs('body', 'color'));
+t('e', cs('#e', 'borderTopWidth') === '5px' && cs('#e', 'borderTopStyle') === 'solid' && cs('#e', 'borderTopColor') === 'rgb(10, 20, 30)');
+t('f', cs('#f', 'paddingTop') === '3px' && cs('#f', 'paddingLeft') === '4px');
+t('g', cs('#g', 'marginLeft') === '7px');
+t('h', cs('#h', 'width') === '33px');
+t('i', cs('#i span', 'fontSize') === '40px');
+t('j', cs('#j', 'color') === 'rgb(10, 20, 30)');
+t('l', cs('.l span', 'display') === 'inline-block');
+t('m', cs('#m', 'color') === 'rgb(4, 5, 6)');
+console.log('CP ' + r.join(','));
+});
+</script>

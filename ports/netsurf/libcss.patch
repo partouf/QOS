@@ -21,6 +21,283 @@
  css_error css_select_font_faces_results_destroy(
  		css_select_font_faces_results *results);
  
+--- a/src/bytecode/bytecode.h
++++ b/src/bytecode/bytecode.h
+@@ -84,6 +84,15 @@
+ 	SHAPE_RECT = 0
+ } shape;
+ 
++/* QOS: custom properties (CSS Custom Properties for Cascading Variables
++ * Level 1), kept as text: "--name: value" (QOS_OP_CUSTOM) and a
++ * declaration with var() in its value (QOS_OP_PENDING), each as its OPV
++ * (FLAG_IMPORTANT if it is), then the string numbers of its name and of
++ * its value. Opcodes past the properties': the cascade handles them
++ * itself (select.c). */
++#define QOS_OP_PENDING 0x3fd
++#define QOS_OP_CUSTOM 0x3fe
++
+ static inline css_code_t buildOPV(opcode_t opcode, uint8_t flags, uint16_t value)
+ {
+ 	return (opcode & 0x3ff) | (flags << 10) | ((value & 0x3fff) << 18);
+--- a/src/lex/lex.c
++++ b/src/lex/lex.c
+@@ -636,6 +636,15 @@
+ 			APPEND(lexer, cptr, clen);
+ 
+ 			t->type = CSS_TOKEN_CDC;
++		} else if (c == '\\' || c == '-' || c == '_' || c >= 0x80 ||
++				('a' <= (c | 0x20) && (c | 0x20) <= 'z') ||
++				('0' <= c && c <= '9')) {
++			/* QOS: "--" and a name character: an identifier
++			 * (CSS Syntax 3, custom properties' "--name"); the
++			 * second '-' is in it already */
++			lexer->state = sIDENT;
++			lexer->substate = 0;
++			return IdentOrFunction(lexer, token);
+ 		} else {
+ 			/* Remove the '-' we read above */
+ 			lexer->bytesReadForToken -= 1;
+--- a/src/parse/language.c
++++ b/src/parse/language.c
+@@ -6,7 +6,9 @@
+  */
+ 
+ #include <assert.h>
++#include <stdlib.h>
+ #include <string.h>
++#include <strings.h>
+ 
+ #include <parserutils/utils/stack.h>
+ 
+@@ -1842,6 +1844,194 @@
+  * Property parsing functions						      *
+  ******************************************************************************/
+ 
++/* QOS: appends the text of a token, as CSS (its delimiters back, strings
++ * quoted again); false on memory exhaustion */
++static bool qos_append_token(char **text, size_t *length, size_t *size, const css_token *token)
++{
++	const char *data = (const char *) token->data.data;
++	size_t data_length = token->data.len;
++	const char *prefix = "";
++	const char *suffix = "";
++	bool is_string = false;
++	size_t needed;
++
++	if (token->idata != NULL) {
++		data = lwc_string_data(token->idata);
++		data_length = lwc_string_length(token->idata);
++	}
++	switch (token->type) {
++	case CSS_TOKEN_ATKEYWORD: prefix = "@"; break;
++	case CSS_TOKEN_HASH: prefix = "#"; break;
++	case CSS_TOKEN_FUNCTION: suffix = "("; break;
++	case CSS_TOKEN_STRING: case CSS_TOKEN_INVALID_STRING:
++		prefix = "\""; suffix = "\""; is_string = true; break;
++	case CSS_TOKEN_URI: prefix = "url(\""; suffix = "\")"; is_string = true; break;
++	case CSS_TOKEN_UNICODE_RANGE: prefix = "U+"; break;
++	case CSS_TOKEN_PERCENTAGE: suffix = "%"; break;
++	case CSS_TOKEN_S: data = " "; data_length = 1; break;
++	case CSS_TOKEN_COMMENT: return true;
++	case CSS_TOKEN_CDO: data = "<!--"; data_length = 4; break;
++	case CSS_TOKEN_CDC: data = "-->"; data_length = 3; break;
++	case CSS_TOKEN_INCLUDES: data = "~="; data_length = 2; break;
++	case CSS_TOKEN_DASHMATCH: data = "|="; data_length = 2; break;
++	case CSS_TOKEN_PREFIXMATCH: data = "^="; data_length = 2; break;
++	case CSS_TOKEN_SUFFIXMATCH: data = "$="; data_length = 2; break;
++	case CSS_TOKEN_SUBSTRINGMATCH: data = "*="; data_length = 2; break;
++	default: break;
++	}
++	/* (a string's characters escaped at most: 2 bytes for each, as \" and \\;
++	 * a newline as "\a ", 3) */
++	needed = *length + strlen(prefix) + strlen(suffix) + data_length * 3 + 1;
++	if (needed > *size) {
++		size_t grown = *size * 2 > needed ? *size * 2 : needed;
++		char *bigger = realloc(*text, grown);
++		if (bigger == NULL) {
++			return false;
++		}
++		*text = bigger;
++		*size = grown;
++	}
++	memcpy(*text + *length, prefix, strlen(prefix));
++	*length += strlen(prefix);
++	for (size_t i = 0; i < data_length; i++) {
++		char ch = data[i];
++		if (is_string && (ch == '"' || ch == '\\')) {
++			(*text)[(*length)++] = '\\';
++			(*text)[(*length)++] = ch;
++		} else if (is_string && ch == '\n') {
++			memcpy(*text + *length, "\\a ", 3);
++			*length += 3;
++		} else {
++			(*text)[(*length)++] = ch;
++		}
++	}
++	memcpy(*text + *length, suffix, strlen(suffix));
++	*length += strlen(suffix);
++	(*text)[*length] = '\0';
++	return true;
++}
++
++/* QOS: the rest of a declaration's value as text, without the white space
++ * at its ends and its "!important" (then *important); NULL text on memory
++ * exhaustion */
++static css_error qos_value_text(const parserutils_vector *vector, int32_t *ctx, lwc_string **value, bool *important)
++{
++	const css_token *tokens[1024];
++	const css_token *token;
++	int count = 0;
++	int end;
++	char *text = NULL;
++	size_t length = 0;
++	size_t size = 0;
++	lwc_error lerror;
++
++	*important = false;
++	while ((token = parserutils_vector_iterate(vector, ctx)) != NULL) {
++		if (count == 1024) {
++			return CSS_INVALID;
++		}
++		tokens[count++] = token;
++	}
++	end = count;
++	while (end > 0 && (tokens[end - 1]->type == CSS_TOKEN_S || tokens[end - 1]->type == CSS_TOKEN_COMMENT)) {
++		end--;
++	}
++	/* "!" [white space] "important" at the end */
++	if (end > 0 && tokens[end - 1]->type == CSS_TOKEN_IDENT &&
++			lwc_string_length(tokens[end - 1]->idata) == 9 &&
++			strncasecmp(lwc_string_data(tokens[end - 1]->idata), "important", 9) == 0) {
++		int bang = end - 2;
++		while (bang >= 0 && tokens[bang]->type == CSS_TOKEN_S) {
++			bang--;
++		}
++		if (bang >= 0 && tokenIsChar(tokens[bang], '!')) {
++			*important = true;
++			end = bang;
++			while (end > 0 && tokens[end - 1]->type == CSS_TOKEN_S) {
++				end--;
++			}
++		}
++	}
++	size = 64;
++	text = malloc(size);
++	if (text == NULL) {
++		return CSS_NOMEM;
++	}
++	text[0] = '\0';
++	for (int i = 0; i < end; i++) {
++		if (!qos_append_token(&text, &length, &size, tokens[i])) {
++			free(text);
++			return CSS_NOMEM;
++		}
++	}
++	lerror = lwc_intern_string(text, length, value);
++	free(text);
++	return lerror == lwc_error_ok ? CSS_OK : CSS_NOMEM;
++}
++
++/* QOS: whether a declaration's value has var() in it */
++static bool qos_value_has_var(const parserutils_vector *vector, int32_t ctx)
++{
++	const css_token *token;
++	while ((token = parserutils_vector_iterate(vector, &ctx)) != NULL) {
++		if (token->type == CSS_TOKEN_FUNCTION && token->idata != NULL &&
++				lwc_string_length(token->idata) == 3 &&
++				strncasecmp(lwc_string_data(token->idata), "var", 3) == 0) {
++			return true;
++		}
++	}
++	return false;
++}
++
++/* QOS: a custom property's declaration ("--name: value") or one with
++ * var() in its value, kept as text (QOS_OP_CUSTOM, QOS_OP_PENDING) */
++static css_error qos_parse_as_text(css_language *c, opcode_t op, lwc_string *name,
++		const parserutils_vector *vector, int32_t *ctx, css_rule *rule)
++{
++	css_style *style = NULL;
++	lwc_string *value = NULL;
++	bool important = false;
++	uint32_t name_number;
++	uint32_t value_number;
++	css_error error;
++
++	error = qos_value_text(vector, ctx, &value, &important);
++	if (error != CSS_OK) {
++		return error;
++	}
++	if (op == QOS_OP_PENDING && lwc_string_length(value) == 0) {
++		lwc_string_unref(value);
++		return CSS_INVALID;
++	}
++	error = css__stylesheet_style_create(c->sheet, &style);
++	if (error != CSS_OK) {
++		lwc_string_unref(value);
++		return error;
++	}
++	error = css__stylesheet_string_add(c->sheet, lwc_string_ref(name), &name_number);
++	if (error == CSS_OK) {
++		error = css__stylesheet_string_add(c->sheet, value, &value_number);
++	} else {
++		lwc_string_unref(value);
++	}
++	if (error == CSS_OK) {
++		error = css__stylesheet_style_appendOPV(style, op, important ? FLAG_IMPORTANT : 0, 0);
++	}
++	if (error == CSS_OK) {
++		error = css__stylesheet_style_append(style, name_number);
++	}
++	if (error == CSS_OK) {
++		error = css__stylesheet_style_append(style, value_number);
++	}
++	if (error == CSS_OK) {
++		error = css__stylesheet_rule_append_style(c->sheet, rule, style);
++	}
++	if (error != CSS_OK) {
++		css__stylesheet_style_destroy(style);
++	}
++	return error;
++}
++
+ css_error parseProperty(css_language *c, const css_token *property,
+ 		const parserutils_vector *vector, int32_t *ctx, css_rule *rule)
+ {
+@@ -1852,6 +2042,13 @@
+ 	css_style *style = NULL;
+ 	const css_token *token;
+ 
++	/* QOS: a custom property ("--name") */
++	if (lwc_string_length(property->idata) > 2 &&
++			lwc_string_data(property->idata)[0] == '-' &&
++			lwc_string_data(property->idata)[1] == '-') {
++		return qos_parse_as_text(c, QOS_OP_CUSTOM, property->idata, vector, ctx, rule);
++	}
++
+ 	/* Find property index */
+ 	/** \todo improve on this linear search */
+ 	for (i = FIRST_PROP; i <= LAST_PROP; i++) {
+@@ -1864,6 +2061,19 @@
+ 	if (i == LAST_PROP + 1)
+ 		return CSS_INVALID;
+ 
++	/* QOS: var() in the value: kept as text, substituted when the
++	 * element's custom properties are known (select.c, computed.c) */
++	if (qos_value_has_var(vector, *ctx)) {
++		lwc_string *name = NULL;
++		if (lwc_intern_string(lwc_string_data(property->idata), lwc_string_length(property->idata),
++				&name) != lwc_error_ok) {
++			return CSS_NOMEM;
++		}
++		error = qos_parse_as_text(c, QOS_OP_PENDING, name, vector, ctx, rule);
++		lwc_string_unref(name);
++		return error;
++	}
++
+ 	/* Get handler */
+ 	handler = property_handlers[i - FIRST_PROP];
+ 	assert(handler != NULL);
 --- a/src/parse/mq.c
 +++ b/src/parse/mq.c
 @@ -335,8 +335,8 @@
@@ -108,9 +385,115 @@
  		if (token->type != CSS_TOKEN_IDENT ||
  				lwc_string_caseless_isequal(token->idata,
  					strings[AND], &match) != lwc_error_ok ||
+--- a/src/select/arena.c
++++ b/src/select/arena.c
+@@ -9,6 +9,7 @@
+ #include <string.h>
+ 
+ #include "select/arena.h"
++#include "select/custom.h"
+ #include "select/arena_hash.h"
+ #include "select/computed.h"
+ 
+@@ -141,6 +142,12 @@
+ 		return false;
+ 	}
+ 
++	/* QOS: custom properties */
++	if (!css__custom_equal(a->custom, b->custom) ||
++			!css__pending_equal(a->pending, b->pending)) {
++		return false;
++	}
++
+ 	return true;
+ }
+ 
 --- a/src/select/computed.c
 +++ b/src/select/computed.c
-@@ -472,8 +472,14 @@
+@@ -9,6 +9,7 @@
+ 
+ #include "select/arena.h"
+ #include "select/computed.h"
++#include "select/select.h"
+ #include "select/dispatch.h"
+ #include "select/propget.h"
+ #include "select/propset.h"
+@@ -183,6 +184,10 @@
+ 		free(style->quotes);
+ 	}
+ 
++	/* QOS: custom properties */
++	css__custom_unref(style->custom);
++	css__pending_unref(style->pending);
++
+ 	if (style->i.list_style_image != NULL)
+ 		lwc_string_unref(style->i.list_style_image);
+ 
+@@ -258,6 +263,9 @@
+ 			return error;
+ 		}
+ 	}
++	/* QOS: custom properties */
++	clone->custom = css__custom_ref(orig->custom);
++	clone->pending = css__pending_ref(orig->pending);
+ 
+ 	*clone_out = clone;
+ 	return CSS_OK;
+@@ -285,6 +293,29 @@
+ 	css_computed_style *composed;
+ 	css_error error;
+ 	size_t i;
++	/* QOS: custom properties: the full set, and the child with its
++	 * declarations with var() applied */
++	css_custom_properties *custom = NULL;
++	css_computed_style *applied = NULL;
++
++	error = css__custom_compute(parent != NULL ? parent->custom : NULL, child->custom, &custom);
++	if (error != CSS_OK) {
++		return error;
++	}
++	if (child->pending != NULL) {
++		error = css__computed_style_clone(child, &applied);
++		if (error == CSS_OK) {
++			error = css__select_apply_pending(applied, child->pending, custom, unit_ctx, parent != NULL);
++		}
++		if (error != CSS_OK) {
++			if (applied != NULL) {
++				css_computed_style_destroy(applied);
++			}
++			css__custom_unref(custom);
++			return error;
++		}
++		child = applied;
++	}
+ 
+ 	/* TODO:
+ 	 *   Make this function take a composition context, to allow us
+@@ -293,8 +324,13 @@
+ 	 */
+ 	error = css__computed_style_create(&composed);
+ 	if (error != CSS_OK) {
++		if (applied != NULL) {
++			css_computed_style_destroy(applied);
++		}
++		css__custom_unref(custom);
+ 		return error;
+ 	}
++	composed->custom = custom;
+ 
+ 	/* Iterate through the properties */
+ 	for (i = 0; i < CSS_N_PROPERTIES; i++) {
+@@ -303,6 +339,9 @@
+ 		if (error != CSS_OK)
+ 			break;
+ 	}
++	if (applied != NULL) {
++		css_computed_style_destroy(applied);
++	}
+ 
+ 	/* Finally, compute absolute values for everything */
+ 	error = css__compute_absolute_values(parent, composed, unit_ctx);
+@@ -472,8 +511,14 @@
  			*unit = CSS_UNIT_PX;
  		} else if (top == CSS_TOP_AUTO) {
  			/* Top is auto => -bottom */
@@ -127,7 +510,7 @@
  		}
  
  		top = CSS_TOP_SET;
-@@ -502,8 +508,14 @@
+@@ -502,8 +547,14 @@
  			*unit = CSS_UNIT_PX;
  		} else if (right == CSS_RIGHT_AUTO) {
  			/* Right is auto => -left */
@@ -144,7 +527,7 @@
  		} else {
  			/** \todo Consider containing block's direction
  			 * if overconstrained */
-@@ -536,8 +548,14 @@
+@@ -536,8 +587,14 @@
  		} else if (bottom == CSS_BOTTOM_AUTO ||
  				(top & 0x3) != CSS_TOP_AUTO) {
  			/* Bottom is auto or top is not auto => -top */
@@ -161,7 +544,7 @@
  		}
  
  		bottom = CSS_BOTTOM_SET;
-@@ -566,8 +584,14 @@
+@@ -566,8 +623,14 @@
  			*unit = CSS_UNIT_PX;
  		} else if (left == CSS_LEFT_AUTO) {
  			/* Left is auto => -right */
@@ -178,6 +561,772 @@
  		} else {
  			/** \todo Consider containing block's direction
  			 * if overconstrained */
+--- a/src/select/custom.c
++++ b/src/select/custom.c
+@@ -0,0 +1,631 @@
++/*
++ * This file is part of LibCSS
++ * Licensed under the MIT License,
++ *		  http://www.opensource.org/licenses/mit-license.php
++ */
++
++/* QOS: custom properties and var() (custom.h) */
++
++#include <stdlib.h>
++#include <string.h>
++#include <strings.h>
++
++#include "bytecode/bytecode.h"
++#include "select/custom.h"
++
++/* var() within var() (and custom properties naming each other): beyond
++ * this, a cycle; the result is invalid */
++#define MAX_DEPTH 32
++
++/* The caches of parsed declarations and of longhands: open addressing,
++ * emptied when full */
++#define CACHE_SIZE 4096
++
++/* -- Sets of custom properties ------------------------------------------- */
++
++css_custom_properties *css__custom_ref(css_custom_properties *properties)
++{
++	if (properties != NULL) {
++		properties->refcount++;
++	}
++	return properties;
++}
++
++void css__custom_unref(css_custom_properties *properties)
++{
++	if (properties == NULL || --properties->refcount > 0) {
++		return;
++	}
++	for (uint32_t i = 0; i < properties->count; i++) {
++		lwc_string_unref(properties->items[i].name);
++		lwc_string_unref(properties->items[i].value);
++	}
++	free(properties);
++}
++
++bool css__custom_equal(const css_custom_properties *a, const css_custom_properties *b)
++{
++	if (a == b) {
++		return true;
++	}
++	if (a == NULL || b == NULL || a->count != b->count) {
++		return false;
++	}
++	for (uint32_t i = 0; i < a->count; i++) {
++		if (a->items[i].name != b->items[i].name || a->items[i].value != b->items[i].value) {
++			return false;
++		}
++	}
++	return true;
++}
++
++lwc_string *css__custom_get(const css_custom_properties *properties, lwc_string *name)
++{
++	if (properties == NULL) {
++		return NULL;
++	}
++	for (uint32_t i = 0; i < properties->count; i++) {
++		if (properties->items[i].name == name) {
++			return properties->items[i].value;
++		}
++	}
++	return NULL;
++}
++
++css_custom_properties *css__custom_create(const css_custom_property *items, uint32_t count)
++{
++	css_custom_properties *properties = malloc(sizeof(*properties) + count * sizeof(items[0]));
++	if (properties == NULL) {
++		return NULL;
++	}
++	properties->refcount = 1;
++	properties->count = count;
++	for (uint32_t i = 0; i < count; i++) {
++		properties->items[i].name = lwc_string_ref(items[i].name);
++		properties->items[i].value = lwc_string_ref(items[i].value);
++	}
++	return properties;
++}
++
++/* -- var() ----------------------------------------------------------------- */
++
++/* Text being made */
++typedef struct text_buffer {
++	char *data;
++	size_t length;
++	size_t size;
++	bool has_failed;
++} text_buffer;
++
++/* (GCC's -O3 inlining sees the empty buffer of a caller and warns that the
++ * terminator overflows it: the buffer has grown to fit by then) */
++#pragma GCC diagnostic push
++#pragma GCC diagnostic ignored "-Wstringop-overflow"
++static void text_add(text_buffer *text, const char *data, size_t length)
++{
++	size_t needed = text->length + length + 1;
++	if (text->has_failed) {
++		return;
++	}
++	if (needed > text->size) {
++		size_t size = text->size * 2;
++		char *grown;
++		if (size < needed) {
++			size = needed;
++		}
++		if (size < 64) {
++			size = 64;
++		}
++		grown = realloc(text->data, size);
++		if (grown == NULL) {
++			text->has_failed = true;
++			return;
++		}
++		text->data = grown;
++		text->size = size;
++	}
++	if (length > 0) {
++		memcpy(text->data + text->length, data, length);
++	}
++	text->length += length;
++	text->data[text->length] = '\0';
++}
++#pragma GCC diagnostic pop
++
++static bool is_name_char(char c)
++{
++	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' ||
++		c == '_' || (unsigned char) c >= 0x80;
++}
++
++/* The end of a quoted string that starts at text[at] (a quote) */
++static size_t string_end(const char *text, size_t length, size_t at)
++{
++	char quote = text[at];
++	for (size_t i = at + 1; i < length; i++) {
++		if (text[i] == '\\') {
++			i++;
++		} else if (text[i] == quote) {
++			return i + 1;
++		}
++	}
++	return length;
++}
++
++/* Where the parenthesis that closes the one before text[at] is (length if
++ * none), and the first top-level comma before it (*comma, or none) */
++static size_t closing_parenthesis(const char *text, size_t length, size_t at, size_t *comma)
++{
++	int depth = 0;
++	*comma = length;
++	for (size_t i = at; i < length; i++) {
++		char c = text[i];
++		if (c == '"' || c == '\'') {
++			i = string_end(text, length, i) - 1;
++		} else if (c == '(' || c == '[' || c == '{') {
++			depth++;
++		} else if (c == ')' || c == ']' || c == '}') {
++			if (depth == 0) {
++				return c == ')' ? i : length;
++			}
++			depth--;
++		} else if (c == ',' && depth == 0 && *comma == length) {
++			*comma = i;
++		}
++	}
++	return length;
++}
++
++static bool substitute_into(const char *text, size_t length, const css_custom_properties *properties,
++		int depth, text_buffer *out);
++
++/* The value of the custom property name (length bytes), substituted, into
++ * out; false if there is none */
++static bool substitute_property(const char *name, size_t name_length, const css_custom_properties *properties,
++		int depth, text_buffer *out)
++{
++	if (properties == NULL) {
++		return false;
++	}
++	for (uint32_t i = 0; i < properties->count; i++) {
++		lwc_string *each = properties->items[i].name;
++		if (lwc_string_length(each) == name_length && memcmp(lwc_string_data(each), name, name_length) == 0) {
++			lwc_string *value = properties->items[i].value;
++			return substitute_into(lwc_string_data(value), lwc_string_length(value), properties, depth + 1,
++				out);
++		}
++	}
++	return false;
++}
++
++/* text with its var() substituted, into out; false if one can't be */
++static bool substitute_into(const char *text, size_t length, const css_custom_properties *properties,
++		int depth, text_buffer *out)
++{
++	size_t copied = 0;
++	if (depth > MAX_DEPTH) {
++		return false;
++	}
++	for (size_t i = 0; i < length; i++) {
++		char c = text[i];
++		if (c == '"' || c == '\'') {
++			i = string_end(text, length, i) - 1;
++			continue;
++		}
++		if (i + 4 > length || strncasecmp(text + i, "var(", 4) != 0 || (i > 0 && is_name_char(text[i - 1]))) {
++			continue;
++		}
++		/* var( [ws] --name [ws] [, fallback] ) */
++		size_t at = i + 4;
++		size_t comma;
++		size_t close = closing_parenthesis(text, length, at, &comma);
++		size_t name_start;
++		size_t name_end;
++		if (close == length) {
++			return false;
++		}
++		while (at < close && (text[at] == ' ' || text[at] == '\t' || text[at] == '\n')) {
++			at++;
++		}
++		name_start = at;
++		while (at < close && is_name_char(text[at])) {
++			at++;
++		}
++		name_end = at;
++		if (name_end - name_start < 3 || text[name_start] != '-' || text[name_start + 1] != '-') {
++			return false;
++		}
++		text_add(out, text + copied, i - copied);
++		if (!substitute_property(text + name_start, name_end - name_start, properties, depth, out)) {
++			if (comma == length || comma > close) {
++				return false;
++			}
++			/* the fallback: everything after the comma */
++			if (!substitute_into(text + comma + 1, close - comma - 1, properties, depth + 1, out)) {
++				return false;
++			}
++		}
++		copied = close + 1;
++		i = close;
++	}
++	text_add(out, text + copied, length - copied);
++	return !out->has_failed;
++}
++
++css_error css__custom_substitute(lwc_string *text, const css_custom_properties *properties, lwc_string **result)
++{
++	text_buffer out = { NULL, 0, 0, false };
++	bool is_ok;
++	lwc_error error;
++
++	text_add(&out, "", 0);
++	is_ok = substitute_into(lwc_string_data(text), lwc_string_length(text), properties, 0, &out);
++	if (out.has_failed) {
++		free(out.data);
++		return CSS_NOMEM;
++	}
++	if (!is_ok) {
++		free(out.data);
++		return CSS_INVALID;
++	}
++	error = lwc_intern_string(out.data, out.length, result);
++	free(out.data);
++	return error == lwc_error_ok ? CSS_OK : CSS_NOMEM;
++}
++
++/* Whether value is the CSS-wide keyword keyword */
++static bool is_keyword(lwc_string *value, const char *keyword)
++{
++	return lwc_string_length(value) == strlen(keyword) &&
++		strncasecmp(lwc_string_data(value), keyword, strlen(keyword)) == 0;
++}
++
++css_error css__custom_compute(const css_custom_properties *parent, const css_custom_properties *own,
++		css_custom_properties **result)
++{
++	uint32_t parent_count = parent != NULL ? parent->count : 0;
++	uint32_t own_count = own != NULL ? own->count : 0;
++	css_custom_property *items;
++	css_custom_properties *declared;
++	uint32_t count = 0;
++
++	*result = NULL;
++	if (own_count == 0) {
++		/* nothing of its own: the parent's, as they are */
++		*result = css__custom_ref((css_custom_properties *) parent);
++		return CSS_OK;
++	}
++
++	/* the parent's, then the element's own over them */
++	items = malloc((parent_count + own_count) * sizeof(*items));
++	if (items == NULL) {
++		return CSS_NOMEM;
++	}
++	for (uint32_t i = 0; i < parent_count; i++) {
++		items[count++] = parent->items[i];
++	}
++	for (uint32_t i = 0; i < own_count; i++) {
++		const css_custom_property *each = &own->items[i];
++		uint32_t at = 0;
++		while (at < count && items[at].name != each->name) {
++			at++;
++		}
++		if (is_keyword(each->value, "inherit") || is_keyword(each->value, "unset")) {
++			continue;	/* custom properties inherit */
++		}
++		if (is_keyword(each->value, "initial")) {
++			/* the guaranteed-invalid value: as if not there */
++			if (at < count) {
++				items[at] = items[--count];
++			}
++			continue;
++		}
++		items[at] = *each;
++		if (at == count) {
++			count++;
++		}
++	}
++
++	/* their var(), substituted from the set itself; a property whose
++	 * substitution fails is invalid, as if not there */
++	declared = css__custom_create(items, count);
++	free(items);
++	if (declared == NULL) {
++		return CSS_NOMEM;
++	}
++	items = malloc(count * sizeof(*items) + 1);
++	if (items == NULL) {
++		css__custom_unref(declared);
++		return CSS_NOMEM;
++	}
++	uint32_t valid = 0;
++	for (uint32_t i = 0; i < count; i++) {
++		lwc_string *value = declared->items[i].value;
++		lwc_string *substituted = NULL;
++		css_error error;
++		if (memchr(lwc_string_data(value), '(', lwc_string_length(value)) == NULL) {
++			items[valid].name = declared->items[i].name;
++			items[valid].value = lwc_string_ref(value);
++			valid++;
++			continue;
++		}
++		error = css__custom_substitute(value, declared, &substituted);
++		if (error == CSS_NOMEM) {
++			for (uint32_t j = 0; j < valid; j++) {
++				lwc_string_unref(items[j].value);
++			}
++			free(items);
++			css__custom_unref(declared);
++			return error;
++		}
++		if (error == CSS_OK) {
++			items[valid].name = declared->items[i].name;
++			items[valid].value = substituted;
++			valid++;
++		}
++	}
++	*result = css__custom_create(items, valid);
++	for (uint32_t j = 0; j < valid; j++) {
++		lwc_string_unref(items[j].value);
++	}
++	free(items);
++	css__custom_unref(declared);
++	return *result != NULL || valid == 0 ? CSS_OK : CSS_NOMEM;
++}
++
++/* -- Pending declarations ------------------------------------------------- */
++
++css_pending_declarations *css__pending_ref(css_pending_declarations *pending)
++{
++	if (pending != NULL) {
++		pending->refcount++;
++	}
++	return pending;
++}
++
++void css__pending_unref(css_pending_declarations *pending)
++{
++	if (pending == NULL || --pending->refcount > 0) {
++		return;
++	}
++	for (uint32_t i = 0; i < pending->count; i++) {
++		lwc_string_unref(pending->items[i].name);
++		lwc_string_unref(pending->items[i].value);
++		if (pending->items[i].params.url != NULL) {
++			lwc_string_unref(pending->items[i].params.url);
++		}
++	}
++	free(pending);
++}
++
++bool css__pending_equal(const css_pending_declarations *a, const css_pending_declarations *b)
++{
++	if (a == b) {
++		return true;
++	}
++	if (a == NULL || b == NULL || a->count != b->count) {
++		return false;
++	}
++	for (uint32_t i = 0; i < a->count; i++) {
++		const css_pending_declaration *x = &a->items[i];
++		const css_pending_declaration *y = &b->items[i];
++		if (memcmp(x->ops, y->ops, sizeof(x->ops)) != 0 || x->name != y->name || x->value != y->value ||
++			x->important != y->important || x->params.url != y->params.url ||
++			x->params.resolve != y->params.resolve || x->params.resolve_pw != y->params.resolve_pw) {
++			return false;
++		}
++	}
++	return true;
++}
++
++/* -- Parsing ---------------------------------------------------------------- */
++
++css_error css__custom_params_of(const css_stylesheet *sheet, css_custom_parse_params *params)
++{
++	memset(params, 0, sizeof(*params));
++	if (sheet->url != NULL &&
++		lwc_intern_string(sheet->url, strlen(sheet->url), &params->url) != lwc_error_ok) {
++		return CSS_NOMEM;
++	}
++	params->level = sheet->level;
++	params->allow_quirks = sheet->quirks_allowed;
++	params->resolve = sheet->resolve;
++	params->resolve_pw = sheet->resolve_pw;
++	params->color = sheet->color;
++	params->color_pw = sheet->color_pw;
++	params->font = sheet->font;
++	params->font_pw = sheet->font_pw;
++	return CSS_OK;
++}
++
++/* For parsing without a style sheet's resolver (the longhands): URLs as
++ * they are */
++static css_error resolve_as_is(void *pw, const char *base, lwc_string *rel, lwc_string **abs)
++{
++	(void) pw;
++	(void) base;
++	*abs = lwc_string_ref(rel);
++	return CSS_OK;
++}
++
++typedef struct cache_entry {
++	lwc_string *key;		/* NULL: free */
++	css_stylesheet *sheet;
++} cache_entry;
++
++static cache_entry parsed[CACHE_SIZE];
++static uint32_t parsed_count;
++
++static void cache_empty(void)
++{
++	for (uint32_t i = 0; i < CACHE_SIZE; i++) {
++		if (parsed[i].key != NULL) {
++			lwc_string_unref(parsed[i].key);
++			if (parsed[i].sheet != NULL) {
++				css_stylesheet_destroy(parsed[i].sheet);
++			}
++			parsed[i].key = NULL;
++			parsed[i].sheet = NULL;
++		}
++	}
++	parsed_count = 0;
++}
++
++static uint32_t slot_of(lwc_string *key)
++{
++	uintptr_t value = (uintptr_t) key;
++	return (uint32_t) ((value >> 4) ^ (value >> 13)) % CACHE_SIZE;
++}
++
++/* The sheet parsed from text, made if it isn't cached yet (NULL sheet:
++ * the text doesn't parse) */
++static css_error cache_sheet(lwc_string *key, const char *text, size_t length, const css_custom_parse_params *params,
++		css_stylesheet **sheet)
++{
++	uint32_t slot = slot_of(key);
++	css_stylesheet_params sheet_params;
++	css_error error;
++
++	while (parsed[slot].key != NULL) {
++		if (parsed[slot].key == key) {
++			*sheet = parsed[slot].sheet;
++			return CSS_OK;
++		}
++		slot = (slot + 1) % CACHE_SIZE;
++	}
++	if (parsed_count >= CACHE_SIZE * 3 / 4) {
++		cache_empty();
++		slot = slot_of(key);
++	}
++
++	memset(&sheet_params, 0, sizeof(sheet_params));
++	sheet_params.params_version = CSS_STYLESHEET_PARAMS_VERSION_1;
++	sheet_params.level = params->level;
++	sheet_params.charset = "UTF-8";
++	sheet_params.url = params->url != NULL ? lwc_string_data(params->url) : "";
++	sheet_params.allow_quirks = params->allow_quirks;
++	sheet_params.inline_style = true;
++	sheet_params.resolve = params->resolve != NULL ? params->resolve : resolve_as_is;
++	sheet_params.resolve_pw = params->resolve_pw;
++	sheet_params.color = params->color;
++	sheet_params.color_pw = params->color_pw;
++	sheet_params.font = params->font;
++	sheet_params.font_pw = params->font_pw;
++	*sheet = NULL;
++	error = css_stylesheet_create(&sheet_params, sheet);
++	if (error != CSS_OK) {
++		return error;
++	}
++	error = css_stylesheet_append_data(*sheet, (const uint8_t *) text, length);
++	if (error == CSS_OK || error == CSS_NEEDDATA) {
++		error = css_stylesheet_data_done(*sheet);
++	}
++	if (error != CSS_OK) {
++		css_stylesheet_destroy(*sheet);
++		*sheet = NULL;
++		return error == CSS_NOMEM ? error : CSS_INVALID;
++	}
++	parsed[slot].key = lwc_string_ref(key);
++	parsed[slot].sheet = *sheet;
++	parsed_count++;
++	return CSS_OK;
++}
++
++/* The style of an inline sheet ("name: value"), NULL if it has none */
++static const css_style *style_of(const css_stylesheet *sheet)
++{
++	if (sheet == NULL || sheet->rule_count != 1 || sheet->rule_list == NULL ||
++		sheet->rule_list->type != CSS_RULE_SELECTOR) {
++		return NULL;
++	}
++	return ((const css_rule_selector *) sheet->rule_list)->style;
++}
++
++css_error css__custom_parse(lwc_string *name, lwc_string *value, bool important,
++		const css_custom_parse_params *params, const css_style **style)
++{
++	text_buffer text = { NULL, 0, 0, false };
++	text_buffer key = { NULL, 0, 0, false };
++	lwc_string *key_string = NULL;
++	css_stylesheet *sheet = NULL;
++	css_error error;
++
++	*style = NULL;
++	text_add(&text, lwc_string_data(name), lwc_string_length(name));
++	text_add(&text, ": ", 2);
++	text_add(&text, lwc_string_data(value), lwc_string_length(value));
++	if (important) {
++		text_add(&text, " !important", 11);
++	}
++	/* the key: the URL url()s resolve against, then the text */
++	if (params->url != NULL) {
++		text_add(&key, lwc_string_data(params->url), lwc_string_length(params->url));
++	}
++	text_add(&key, "\n", 1);
++	text_add(&key, text.data, text.length);
++	if (text.has_failed || key.has_failed ||
++		lwc_intern_string(key.data, key.length, &key_string) != lwc_error_ok) {
++		free(text.data);
++		free(key.data);
++		return CSS_NOMEM;
++	}
++	free(key.data);
++	error = cache_sheet(key_string, text.data, text.length, params, &sheet);
++	free(text.data);
++	lwc_string_unref(key_string);
++	if (error != CSS_OK) {
++		return error;
++	}
++	*style = style_of(sheet);
++	return *style != NULL ? CSS_OK : CSS_INVALID;
++}
++
++typedef struct longhand_entry {
++	lwc_string *name;		/* NULL: free */
++	uint32_t ops[CSS_CUSTOM_OP_WORDS];
++} longhand_entry;
++
++static longhand_entry longhands[CACHE_SIZE];
++
++css_error css__custom_longhands(lwc_string *name, uint32_t ops[CSS_CUSTOM_OP_WORDS])
++{
++	uint32_t slot = slot_of(name);
++	css_custom_parse_params params;
++	lwc_string *unset = NULL;
++	const css_style *style = NULL;
++	css_style walk;
++	css_error error;
++
++	while (longhands[slot].name != NULL) {
++		if (longhands[slot].name == name) {
++			memcpy(ops, longhands[slot].ops, sizeof(longhands[slot].ops));
++			return CSS_OK;
++		}
++		slot = (slot + 1) % CACHE_SIZE;
++	}
++
++	memset(ops, 0, CSS_CUSTOM_OP_WORDS * sizeof(uint32_t));
++	memset(&params, 0, sizeof(params));
++	params.level = CSS_LEVEL_DEFAULT;
++	if (lwc_intern_string("unset", 5, &unset) != lwc_error_ok) {
++		return CSS_NOMEM;
++	}
++	error = css__custom_parse(name, unset, false, &params, &style);
++	lwc_string_unref(unset);
++	if (error != CSS_OK) {
++		return error;
++	}
++	/* "unset" only: each longhand is one OPV with a flag value */
++	walk = *style;
++	while (walk.used > 0) {
++		opcode_t op = getOpcode(*walk.bytecode);
++		if (op < CSS_N_PROPERTIES) {
++			ops[op / 32] |= 1u << (op % 32);
++		}
++		walk.bytecode++;
++		walk.used--;
++	}
++	longhands[slot].name = lwc_string_ref(name);
++	memcpy(longhands[slot].ops, ops, sizeof(longhands[slot].ops));
++	return CSS_OK;
++}
+--- a/src/select/custom.h
++++ b/src/select/custom.h
+@@ -0,0 +1,119 @@
++/*
++ * This file is part of LibCSS
++ * Licensed under the MIT License,
++ *		  http://www.opensource.org/licenses/mit-license.php
++ */
++
++/* QOS: custom properties and var() (CSS Custom Properties for Cascading
++ * Variables Level 1).
++ *
++ * The parser keeps "--name: value" and any declaration with var() in its
++ * value as text (QOS_OP_CUSTOM, QOS_OP_PENDING in bytecode.h). Selection
++ * ranks them like any declaration: an element's (or pseudo-element's)
++ * winning custom declarations go into its partial style ("custom"), and a
++ * declaration with var() takes the longhands it would set where it
++ * outranks the others: it goes into the partial style ("pending") with
++ * those longhands. Composing with the parent's style gives the full set of
++ * custom properties (the parent's, then the element's own, var() in them
++ * resolved), substitutes the pending declarations' var() from it, parses
++ * them and applies them to their longhands (a substitution that fails
++ * makes them unset), before the properties are composed as usual. The root
++ * element, which isn't composed, gets this at the end of selection. */
++
++#ifndef css_select_custom_h_
++#define css_select_custom_h_
++
++#include <stdbool.h>
++#include <stdint.h>
++
++#include <libwapcaplet/libwapcaplet.h>
++
++#include <libcss/libcss.h>
++
++#include "stylesheet.h"
++
++/* A custom property: its name ("--x") and its value, as text */
++typedef struct css_custom_property {
++	lwc_string *name;
++	lwc_string *value;
++} css_custom_property;
++
++/* A set of custom properties, by name; not changed once made, shared by
++ * reference count */
++typedef struct css_custom_properties {
++	uint32_t refcount;
++	uint32_t count;
++	css_custom_property items[];
++} css_custom_properties;
++
++/* What a declaration's style sheet parsed it with: a substituted one is
++ * parsed the same way (its url()s resolved against the same URL) */
++typedef struct css_custom_parse_params {
++	lwc_string *url;		/* NULL: none */
++	css_language_level level;
++	bool allow_quirks;
++	css_url_resolution_fn resolve;
++	void *resolve_pw;
++	css_color_resolution_fn color;
++	void *color_pw;
++	css_font_resolution_fn font;
++	void *font_pw;
++} css_custom_parse_params;
++
++#define CSS_CUSTOM_OP_WORDS ((CSS_N_PROPERTIES + 31) / 32)
++
++/* A declaration with var() in its value and the longhands it won */
++typedef struct css_pending_declaration {
++	uint32_t ops[CSS_CUSTOM_OP_WORDS];
++	lwc_string *name;
++	lwc_string *value;
++	bool important;
++	css_custom_parse_params params;
++} css_pending_declaration;
++
++/* A partial style's pending declarations, in cascade order */
++typedef struct css_pending_declarations {
++	uint32_t refcount;
++	uint32_t count;
++	css_pending_declaration items[];
++} css_pending_declarations;
++
++css_custom_properties *css__custom_ref(css_custom_properties *properties);
++void css__custom_unref(css_custom_properties *properties);
++bool css__custom_equal(const css_custom_properties *a, const css_custom_properties *b);
++
++/* The value of a custom property, or NULL */
++lwc_string *css__custom_get(const css_custom_properties *properties, lwc_string *name);
++
++/* A new set of count properties (references taken), NULL on memory
++ * exhaustion */
++css_custom_properties *css__custom_create(const css_custom_property *items, uint32_t count);
++
++/* The full set of an element: its parent's (NULL: none) with its own
++ * declarations (their values may have var() and CSS-wide keywords) over
++ * them, var() resolved; *result NULL if there are none */
++css_error css__custom_compute(const css_custom_properties *parent,
++		const css_custom_properties *own, css_custom_properties **result);
++
++/* text with each var() substituted from properties (and their fallbacks);
++ * CSS_INVALID if one has neither a value nor a fallback */
++css_error css__custom_substitute(lwc_string *text, const css_custom_properties *properties,
++		lwc_string **result);
++
++css_pending_declarations *css__pending_ref(css_pending_declarations *pending);
++void css__pending_unref(css_pending_declarations *pending);
++bool css__pending_equal(const css_pending_declarations *a, const css_pending_declarations *b);
++
++/* The parse parameters of a style sheet (a reference to its URL taken) */
++css_error css__custom_params_of(const css_stylesheet *sheet, css_custom_parse_params *params);
++
++/* "name: value" ("!important" if important) parsed as the style sheet of
++ * params would: the bytecode, owned by a cache (valid until the next
++ * call); CSS_INVALID if it doesn't parse */
++css_error css__custom_parse(lwc_string *name, lwc_string *value, bool important,
++		const css_custom_parse_params *params, const css_style **style);
++
++/* The longhands a property sets (from "name: unset"), as bits */
++css_error css__custom_longhands(lwc_string *name, uint32_t ops[CSS_CUSTOM_OP_WORDS]);
++
++#endif
+--- a/src/select/Makefile
++++ b/src/select/Makefile
+@@ -3,6 +3,6 @@
+ select_generator:
+ 	python3 src/select/select_generator.py
+ 
+-DIR_SOURCES := arena.c computed.c dispatch.c hash.c select.c strings.c font_face.c format_list_style.c unit.c
++DIR_SOURCES := arena.c computed.c dispatch.c hash.c select.c strings.c font_face.c format_list_style.c unit.c custom.c
+ 
+ include $(NSBUILD)/Makefile.subdir
 --- a/src/select/mq.h
 +++ b/src/select/mq.h
 @@ -13,6 +13,8 @@
@@ -232,7 +1381,397 @@
  
  /* Define this to enable verbose messages when matching selector chains */
  #undef DEBUG_CHAIN_MATCHING
-@@ -2959,3 +2961,46 @@
+@@ -122,6 +124,7 @@
+ 		const css_selector_detail *detail, css_select_state *state,
+ 		bool *match, css_pseudo_element *pseudo_element);
+ static css_error cascade_style(const css_style *style, css_select_state *state);
++static css_error qos_finish_custom(css_select_state *state, void *parent, const css_unit_ctx *unit_ctx);
+ 
+ static css_error select_font_faces_from_sheet(
+ 		const css_stylesheet *sheet,
+@@ -1002,6 +1005,21 @@
+ 		css_select_results_destroy(state->results);
+ 	}
+ 
++	/* QOS: custom properties' candidates */
++	for (uint32_t i = 0; i < state->n_custom; i++) {
++		lwc_string_unref(state->custom[i].name);
++		lwc_string_unref(state->custom[i].value);
++	}
++	free(state->custom);
++	for (uint32_t i = 0; i < state->n_pending; i++) {
++		lwc_string_unref(state->pending[i].name);
++		lwc_string_unref(state->pending[i].value);
++		if (state->pending[i].params.url != NULL) {
++			lwc_string_unref(state->pending[i].params.url);
++		}
++	}
++	free(state->pending);
++
+ 	if (state->node_data != NULL) {
+ 		css__destroy_node_data(state->node_data);
+ 	}
+@@ -1471,6 +1489,11 @@
+ 		}
+ 	}
+ 
++	/* QOS: custom properties and declarations with var() */
++	error = qos_finish_custom(&state, parent, unit_ctx);
++	if (error != CSS_OK)
++		goto cleanup;
++
+ 	/* If this is the root element, then we must ensure that all
+ 	 * length values are absolute, display and float are correctly
+ 	 * computed, and the default border-{top,right,bottom,left}-color
+@@ -2727,6 +2750,322 @@
+ 	return error;
+ }
+ 
++/* QOS: a custom declaration ("--name: value") or one with var(): noted
++ * (custom.h); the one with var() takes the longhands where it outranks
++ * what is there */
++static css_error qos_cascade_text(opcode_t op, css_code_t opv, css_style *style, css_select_state *state)
++{
++	uint32_t name_number = *style->bytecode;
++	uint32_t value_number;
++	lwc_string *name = NULL;
++	lwc_string *value = NULL;
++	bool important = isImportant(opv);
++	css_error error;
++
++	advance_bytecode(style, sizeof(name_number));
++	value_number = *style->bytecode;
++	advance_bytecode(style, sizeof(value_number));
++	error = css__stylesheet_string_get(style->sheet, name_number, &name);
++	if (error == CSS_OK) {
++		error = css__stylesheet_string_get(style->sheet, value_number, &value);
++	}
++	if (error != CSS_OK) {
++		return error;
++	}
++
++	if (op == QOS_OP_CUSTOM) {
++		if (state->n_custom == state->custom_size) {
++			uint32_t size = state->custom_size == 0 ? 16 : state->custom_size * 2;
++			qos_custom_candidate *grown = realloc(state->custom, size * sizeof(*grown));
++			if (grown == NULL) {
++				return CSS_NOMEM;
++			}
++			state->custom = grown;
++			state->custom_size = size;
++		}
++		state->custom[state->n_custom++] = (qos_custom_candidate) {
++			.name = lwc_string_ref(name), .value = lwc_string_ref(value),
++			.pseudo = state->current_pseudo, .origin = state->current_origin,
++			.important = important, .specificity = state->current_specificity,
++			.order = state->order,
++		};
++		return CSS_OK;
++	}
++
++	/* a declaration with var(): its longhands, where it outranks */
++	uint32_t ops[CSS_CUSTOM_OP_WORDS];
++	uint32_t index;
++	error = css__custom_longhands(name, ops);
++	if (error == CSS_INVALID) {
++		return CSS_OK;	/* not a property */
++	}
++	if (error != CSS_OK) {
++		return error;
++	}
++	if (state->n_pending == state->pending_size) {
++		uint32_t size = state->pending_size == 0 ? 8 : state->pending_size * 2;
++		qos_pending_candidate *grown;
++		if (size > 0xfffe) {
++			return CSS_OK;	/* (prop_state's pending: 16 bits) */
++		}
++		grown = realloc(state->pending, size * sizeof(*grown));
++		if (grown == NULL) {
++			return CSS_NOMEM;
++		}
++		state->pending = grown;
++		state->pending_size = size;
++	}
++	index = state->n_pending;
++	error = css__custom_params_of(style->sheet, &state->pending[index].params);
++	if (error != CSS_OK) {
++		return error;
++	}
++	state->pending[index].name = lwc_string_ref(name);
++	state->pending[index].value = lwc_string_ref(value);
++	state->pending[index].important = important;
++	state->n_pending++;
++	for (uint32_t i = 0; i < CSS_N_PROPERTIES; i++) {
++		if ((ops[i / 32] >> (i % 32)) & 1) {
++			if (css__outranks_existing(i, important, state, FLAG_VALUE__NONE)) {
++				state->props[i][state->current_pseudo].pending = index + 1;
++			}
++		}
++	}
++	return CSS_OK;
++}
++
++/* QOS: whether a custom declaration outranks another (the cascade's rules,
++ * as css__outranks_existing; the later one at equal rank) */
++static bool qos_custom_outranks(const qos_custom_candidate *new, const qos_custom_candidate *old)
++{
++	if (new->origin != old->origin) {
++		if (new->origin == CSS_ORIGIN_USER && new->important) {
++			return true;
++		}
++		if (old->origin == CSS_ORIGIN_USER && old->important) {
++			return false;
++		}
++		if (new->important != old->important) {
++			return new->important;
++		}
++		return new->origin > old->origin;
++	}
++	if (new->important != old->important) {
++		return new->important;
++	}
++	if (new->specificity != old->specificity) {
++		return new->specificity > old->specificity;
++	}
++	return new->order > old->order;
++}
++
++/* QOS: the custom properties and pending declarations of each style of the
++ * selection (custom.h); the root's resolved at once */
++static css_error qos_finish_custom(css_select_state *state, void *parent, const css_unit_ctx *unit_ctx)
++{
++	for (uint32_t j = 0; j < CSS_PSEUDO_ELEMENT_COUNT; j++) {
++		css_computed_style *style = state->results->styles[j];
++		css_custom_property *own;
++		uint32_t n_own = 0;
++		uint32_t n_pending = 0;
++		css_pending_declarations *pending = NULL;
++		css_error error;
++
++		if (style == NULL) {
++			continue;
++		}
++
++		/* its own custom declarations: the winner of each name */
++		own = malloc((state->n_custom + 1) * sizeof(*own));
++		if (own == NULL) {
++			return CSS_NOMEM;
++		}
++		for (uint32_t i = 0; i < state->n_custom; i++) {
++			const qos_custom_candidate *candidate = &state->custom[i];
++			bool is_beaten = false;
++			if (candidate->pseudo != j) {
++				continue;
++			}
++			for (uint32_t k = 0; k < state->n_custom && !is_beaten; k++) {
++				const qos_custom_candidate *other = &state->custom[k];
++				is_beaten = k != i && other->pseudo == j && other->name == candidate->name &&
++					qos_custom_outranks(other, candidate);
++			}
++			if (!is_beaten) {
++				own[n_own].name = candidate->name;
++				own[n_own].value = candidate->value;
++				n_own++;
++			}
++		}
++		if (n_own > 0) {
++			style->custom = css__custom_create(own, n_own);
++			if (style->custom == NULL) {
++				free(own);
++				return CSS_NOMEM;
++			}
++		}
++		free(own);
++
++		/* the pending declarations that kept longhands */
++		for (uint32_t k = 0; k < state->n_pending; k++) {
++			for (uint32_t i = 0; i < CSS_N_PROPERTIES; i++) {
++				if (state->props[i][j].pending == k + 1) {
++					n_pending++;
++					break;
++				}
++			}
++		}
++		if (n_pending > 0) {
++			pending = calloc(1, sizeof(*pending) + n_pending * sizeof(pending->items[0]));
++			if (pending == NULL) {
++				return CSS_NOMEM;
++			}
++			pending->refcount = 1;
++			for (uint32_t k = 0; k < state->n_pending; k++) {
++				css_pending_declaration *item = &pending->items[pending->count];
++				bool has_ops = false;
++				for (uint32_t i = 0; i < CSS_N_PROPERTIES; i++) {
++					if (state->props[i][j].pending == k + 1) {
++						item->ops[i / 32] |= 1u << (i % 32);
++						has_ops = true;
++					}
++				}
++				if (!has_ops) {
++					continue;
++				}
++				item->name = lwc_string_ref(state->pending[k].name);
++				item->value = lwc_string_ref(state->pending[k].value);
++				item->important = state->pending[k].important;
++				item->params = state->pending[k].params;
++				if (item->params.url != NULL) {
++					lwc_string_ref(item->params.url);
++				}
++				pending->count++;
++			}
++			style->pending = pending;
++		}
++
++		/* the root isn't composed: its custom properties and
++		 * pending declarations resolved now */
++		if (parent == NULL && j == CSS_PSEUDO_ELEMENT_NONE) {
++			css_custom_properties *full = NULL;
++			error = css__custom_compute(NULL, style->custom, &full);
++			if (error != CSS_OK) {
++				return error;
++			}
++			if (style->pending != NULL) {
++				error = css__select_apply_pending(style, style->pending, full, unit_ctx, false);
++				css__pending_unref(style->pending);
++				style->pending = NULL;
++				if (error != CSS_OK) {
++					css__custom_unref(full);
++					return error;
++				}
++			}
++			css__custom_unref(style->custom);
++			style->custom = full;
++		}
++	}
++	return CSS_OK;
++}
++
++css_error css__select_apply_pending(css_computed_style *style,
++		const css_pending_declarations *pending,
++		const css_custom_properties *properties,
++		const css_unit_ctx *unit_ctx, bool has_parent)
++{
++	css_select_state *state;
++	css_computed_style *scratch = NULL;
++	bool applied[CSS_N_PROPERTIES];
++	lwc_string *unset = NULL;
++	css_error error;
++
++	/* (the state is big: on the heap) */
++	state = calloc(1, sizeof(*state));
++	if (state == NULL) {
++		return CSS_NOMEM;
++	}
++	error = css__computed_style_create(&scratch);
++	if (error != CSS_OK || lwc_intern_string("unset", 5, &unset) != lwc_error_ok) {
++		free(state);
++		if (scratch != NULL) {
++			css_computed_style_destroy(scratch);
++		}
++		return error != CSS_OK ? error : CSS_NOMEM;
++	}
++	memset(applied, 0, sizeof(applied));
++	state->current_pseudo = CSS_PSEUDO_ELEMENT_NONE;
++	state->current_origin = CSS_ORIGIN_AUTHOR;
++	state->unit_ctx = unit_ctx;
++
++	for (uint32_t d = 0; d < pending->count && error == CSS_OK; d++) {
++		const css_pending_declaration *declaration = &pending->items[d];
++		lwc_string *value = NULL;
++		const css_style *parsed = NULL;
++		css_style walk;
++
++		/* substituted; if it can't be, or doesn't parse, "unset" */
++		error = css__custom_substitute(declaration->value, properties, &value);
++		if (error == CSS_INVALID) {
++			value = lwc_string_ref(unset);
++			error = CSS_OK;
++		}
++		if (error != CSS_OK) {
++			break;
++		}
++		error = css__custom_parse(declaration->name, value, false, &declaration->params, &parsed);
++		lwc_string_unref(value);
++		if (error == CSS_INVALID) {
++			error = css__custom_parse(declaration->name, unset, false, &declaration->params, &parsed);
++		}
++		if (error != CSS_OK) {
++			break;
++		}
++
++		/* its longhands: those it won into the style, the others
++		 * into a scratch style (to step past their operands) */
++		walk = *parsed;
++		while (walk.used > 0 && error == CSS_OK) {
++			css_code_t opv = *walk.bytecode;
++			opcode_t op = getOpcode(opv);
++			bool is_won;
++
++			advance_bytecode(&walk, sizeof(opv));
++			if (op >= CSS_N_PROPERTIES) {
++				break;
++			}
++			is_won = (declaration->ops[op / 32] >> (op % 32)) & 1;
++			state->computed = is_won ? style : scratch;
++			state->props[op][CSS_PSEUDO_ELEMENT_NONE].set = 0;
++			error = prop_dispatch[op].cascade(opv, &walk, state);
++			if (is_won) {
++				applied[op] = true;
++			}
++		}
++	}
++
++	/* inherit, initial and unset, as the selection's fix-up has them */
++	state->computed = style;
++	for (uint32_t i = 0; i < CSS_N_PROPERTIES && error == CSS_OK; i++) {
++		prop_state *prop = &state->props[i][CSS_PSEUDO_ELEMENT_NONE];
++		if (!applied[i]) {
++			continue;
++		}
++		if (prop->explicit_default == FLAG_VALUE_UNSET) {
++			prop->explicit_default = prop_dispatch[i].inherited ? FLAG_VALUE_INHERIT : FLAG_VALUE_INITIAL;
++		}
++		if (prop->explicit_default == FLAG_VALUE_INITIAL ||
++				(prop->explicit_default == FLAG_VALUE_INHERIT && !has_parent)) {
++			error = set_initial(state, i, CSS_PSEUDO_ELEMENT_NONE, has_parent ? (void *) style : NULL);
++		}
++	}
++
++	lwc_string_unref(unset);
++	css_computed_style_destroy(scratch);
++	free(state);
++	return error;
++}
++
+ css_error cascade_style(const css_style *style, css_select_state *state)
+ {
+ 	css_style s = *style;
+@@ -2740,7 +3079,13 @@
+ 
+ 		op = getOpcode(opv);
+ 
+-		error = prop_dispatch[op].cascade(opv, &s, state);
++		/* QOS: each declaration's place in the cascade */
++		state->order++;
++		if (op == QOS_OP_CUSTOM || op == QOS_OP_PENDING) {
++			error = qos_cascade_text(op, opv, &s, state);
++		} else {
++			error = prop_dispatch[op].cascade(opv, &s, state);
++		}
+ 		if (error != CSS_OK)
+ 			return error;
+ 	}
+@@ -2845,6 +3190,9 @@
+ 		existing->origin = state->current_origin;
+ 		existing->important = important;
+ 		existing->explicit_default = explicit_default;
++		/* QOS: its place, and no pending declaration has it now */
++		existing->order = state->order;
++		existing->pending = 0;
+ 	}
+ 
+ 	return outranks;
+@@ -2959,3 +3307,46 @@
  }
  #endif
  
@@ -279,3 +1818,70 @@
 +	css__propstrings_unref();
 +	return error;
 +}
+--- a/src/select/select.h
++++ b/src/select/select.h
+@@ -14,6 +14,7 @@
+ #include <libcss/select.h>
+ 
+ #include "stylesheet.h"
++#include "select/custom.h"
+ 
+ /**
+  * Item in the reject cache (only class and id types are valid)
+@@ -29,8 +30,30 @@
+ 	                origin           : 2, /* Origin of property in result */
+ 	                important        : 1; /* Importance of property in result */
+ 	enum flag_value explicit_default : 3; /* Property is set to inherit */
++	uint32_t order;			      /* QOS: the place of its declaration in the cascade */
++	uint16_t pending;		      /* QOS: the pending declaration (var()) it is
++					       * set by, + 1; 0: none */
+ } prop_state;
+ 
++/* QOS: a custom property's declaration that applies to the element (custom.h) */
++typedef struct qos_custom_candidate {
++	lwc_string *name;
++	lwc_string *value;
++	css_pseudo_element pseudo;
++	css_origin origin;
++	bool important;
++	uint32_t specificity;
++	uint32_t order;
++} qos_custom_candidate;
++
++/* QOS: a declaration with var() that applies to the element (custom.h) */
++typedef struct qos_pending_candidate {
++	lwc_string *name;
++	lwc_string *value;
++	bool important;
++	css_custom_parse_params params;
++} qos_pending_candidate;
++
+ 
+ typedef enum css_node_flags {
+ 	CSS_NODE_FLAGS_NONE                 = 0,
+@@ -97,8 +120,25 @@
+ 	struct css_node_data *node_data;	/* Data we'll store on node */
+ 
+ 	prop_state props[CSS_N_PROPERTIES][CSS_PSEUDO_ELEMENT_COUNT];
++
++	/* QOS: custom properties (custom.h) */
++	uint32_t order;			/* The current declaration's place */
++	qos_custom_candidate *custom;	/* Custom declarations that apply */
++	uint32_t n_custom;
++	uint32_t custom_size;
++	qos_pending_candidate *pending;	/* Declarations with var() that apply */
++	uint32_t n_pending;
++	uint32_t pending_size;
+ } css_select_state;
+ 
++/* QOS: applies a partial style's pending declarations to it (in place),
++ * their var() substituted from properties (custom.h); has_parent: whether
++ * the element has a parent (inherit resolves at composing) */
++css_error css__select_apply_pending(css_computed_style *style,
++		const struct css_pending_declarations *pending,
++		const struct css_custom_properties *properties,
++		const css_unit_ctx *unit_ctx, bool has_parent);
++
+ static inline void advance_bytecode(css_style *style, uint32_t n_bytes)
+ {
+ 	style->used -= (n_bytes / sizeof(css_code_t));

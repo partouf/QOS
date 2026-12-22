@@ -315,3 +315,13 @@ directory `src/NAME` against `pristine/NAME`, unpacked from the tarball).
   inline-block or block, on blocks and inlines (NetSurf only made an
   empty box for a block-level one); `tests/generated_content_test.html`
   (served by `tests/server.py`).
+- CSS custom properties and `var()` (libcss): `--name` lexes as one
+  identifier; `--name: value` and declarations with `var()` are kept as
+  text (two opcodes, `bytecode.h`); selection ranks them like any
+  declaration, one with `var()` taking the longhands it would set (from
+  `name: unset`); composing with the parent's style gives the element's
+  custom properties (`select/custom.c`: inherited, then its own, `initial`
+  and `inherit`, cycles) and applies the declarations with their `var()`
+  substituted (fallbacks, nesting; one that fails is `unset`), parsed once
+  per text; the root, not composed, at the end of selection.
+  `tests/custom_properties_test.html`.
