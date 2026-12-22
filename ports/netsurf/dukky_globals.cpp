@@ -9,6 +9,17 @@ extern "C" {
 
 #include "javascript/duktape/duktape.h"
 #include "javascript/duktape/dukky.h"
+#include "desktop/qos_js_console.h"
+}
+
+/* __qosConsoleReply(text): the remote JavaScript console's answer
+ * (desktop/qos_js_console.h) */
+static duk_ret_t console_reply(duk_context *ctx)
+{
+	duk_size_t length = 0;
+	const char *text = duk_to_lstring(ctx, 0, &length);
+	qos_js_console_reply(text, length);
+	return 0;
 }
 
 /* requestAnimationFrame: the callback about a frame (16 ms) later,
@@ -62,6 +73,10 @@ void dukky_animation_frames_install(duk_context *ctx)
 
 void dukky_qos_globals(duk_context *ctx)
 {
+	duk_push_c_function(ctx, console_reply, 1);
+	duk_put_global_string(ctx, "__qosConsoleReply");
+	dukky_dom_exception_install(ctx);
+	dukky_intl_install(ctx);
 	dukky_animation_frames_install(ctx);
 	dukky_geometry_install(ctx);
 	dukky_form_data_install(ctx);

@@ -253,3 +253,44 @@ directory `src/NAME` against `pristine/NAME`, unpacked from the tarball).
   - libcss: a relatively positioned box with only `bottom` (or `right`)
     took the other side's unit as px (`bottom: -1em` moved it 1px): the
     `_bits` getter gives the type only.
+- Logs to follow a page while it runs, independent of `-v` and cheap
+  enough to leave on: `--syslog=HOST[:PORT]` streams them to a syslog
+  server (QOS's `libsyslog`, UDP; `qos_logs.cpp`, copied to `desktop/`):
+  `netsurf-console` has the scripts' console messages and uncaught errors,
+  `netsurf-net` every fetch's start, a progress line a second and its end
+  (status, bytes, time), curl's connection events (with
+  `suppress_curl_debug:0` in Choices), and work of the main thread over
+  0.1 s (`busy`: the scheduler's callback, how much of it went into
+  rebuilding the page). Each line starts with the seconds since NetSurf
+  started.
+- A remote JavaScript console (`qos_js_console.cpp`, copied to
+  `desktop/`): with `--js_console=PORT` NetSurf runs each UDP datagram
+  it gets there in the current page and sends the result back (an element
+  as its outerHTML, lists item by item, objects as JSON, an error with its
+  stack); `nsjs.py [-H HOST] [-p PORT] [CODE...]` is the other side (a
+  prompt without CODE). The page gets `__qosConsoleReply` for it.
+- A rebuilt box tree also keeps the objects that failed (an image of a
+  type NetSurf can't show, such as SVG, was fetched again on every
+  rebuild); llcache keeps a response whose fetch had ended when its only
+  user let it go (an image refused for its type was fetched again for
+  each new element).
+- `DOMException` (`dukky_dom_exception.cpp`: the constructor, `name`,
+  `message`, `code`, the legacy constants; it inherits `Error`); the DOM
+  operations throw it (`insertBefore`, `appendChild`, `removeChild` and
+  `replaceChild` did nothing on an error, `insertBefore` also with a null
+  child, which inserts at the end: jQuery's `after` lost the element);
+  `replaceChildren` (`dukky_nodes.cpp`); `SVGElement` for elements in the
+  SVG namespace (`WebIDL/svg.idl`, without the members SVG adds);
+  `textContent` is "" for an element without text (it was undefined) and
+  null for a document; strings with non-ASCII characters were cut short
+  (their length in characters taken as bytes); `tests/replace_children_test.html`.
+- `Intl` for en-US and the time zone UTC (QuickJS-ng has none):
+  `Intl.Collator`, `NumberFormat`, `DateTimeFormat` and `Segmenter` by
+  grapheme clusters (`dukky_intl*.cpp`; what en-US can't honour is a
+  RangeError, the rest is left off). The formatting and comparing are
+  plain C++: `tests/intl_format_test.cpp` checks them against the build
+  machine's ICU (`node tests/make_intl_cases.js`) and
+  `tests/intl_graphemes_test.cpp` the clusters against Unicode's
+  GraphemeBreakTest.txt; `make_unicode_tables.py` writes
+  `dukky_intl_unicode.cpp` from Debian's unicode-data;
+  `tests/intl_test.html`. ICU4C instead: `Docs/OpenWork.md`.

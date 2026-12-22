@@ -15,9 +15,125 @@
  /* exported interface documented in content/content.h */
  const uint8_t *content_get_source_data(hlcache_handle *h, size_t *size)
  {
+--- a/content/fetch.c
++++ b/content/fetch.c
+@@ -50,6 +50,7 @@
+ #include "netsurf/misc.h"
+ #include "desktop/gui_internal.h"
+ 
++#include "desktop/qos_logs.h"
+ #include "content/fetch.h"
+ #include "content/fetchers.h"
+ #include "content/fetchers/resource.h"
+@@ -98,6 +99,11 @@
+ 	void *fetcher_handle;	/**< The handle for the fetcher. */
+ 	bool fetch_is_active;	/**< This fetch is active. */
+ 	fetch_msg_type last_msg;/**< The last message sent for this fetch */
++	unsigned int qos_number;/**< QOS: in the network log */
++	double qos_started;	/**< QOS: when it started (network log) */
++	size_t qos_bytes;	/**< QOS: the body's bytes so far */
++	bool qos_ended;		/**< QOS: its end is in the network log */
++	double qos_progress_at;	/**< QOS: its last progress line */
+ 	struct fetch *r_prev;	/**< Previous active fetch in ::fetch_ring. */
+ 	struct fetch *r_next;	/**< Next active fetch in ::fetch_ring. */
+ };
+@@ -466,6 +472,23 @@
+ 		return NSERROR_NOMEM;
+ 	}
+ 
++	/* QOS: the network log (option net_log): the method, as the fetcher
++	 * will send it (a body: POST; ":method NAME" in the headers) */
++	{
++		static unsigned int number;
++		const char *method = (post_urlenc != NULL || post_multipart != NULL) ?
++				"POST" : "GET";
++		for (int i = 0; headers != NULL && headers[i] != NULL; i++) {
++			if (strncmp(headers[i], ":method ", 8) == 0) {
++				method = headers[i] + 8;
++			}
++		}
++		fetch->qos_number = ++number;
++		fetch->qos_started = qos_log_seconds();
++		qos_log_net("start #%u %s %s", fetch->qos_number, method,
++				nsurl_access(url));
++	}
++
+ 	/* The URL we're fetching must have a scheme */
+ 	scheme = nsurl_get_component(url, NSURL_SCHEME);
+ 	assert(scheme != NULL);
+@@ -547,6 +570,13 @@
+ /* exported interface documented in content/fetch.h */
+ void fetch_free(struct fetch *f)
+ {
++	/* QOS: the network log: one let go before its end */
++	if (!f->qos_ended) {
++		f->qos_ended = true;
++		qos_log_net("end #%u aborted status %ld, %zu bytes, %.3f s",
++				f->qos_number, f->http_code, f->qos_bytes,
++				qos_log_seconds() - f->qos_started);
++	}
+ 	if (f->last_msg < FETCH_MIN_FINISHED_MSG) {
+ 		/* We didn't finish, so tell our user that an error occurred */
+ 		fetch_msg msg;
+@@ -759,6 +789,39 @@
+ 	/* Bump the last_msg to the greatest seen msg */
+ 	if (msg->type > fetch->last_msg)
+ 		fetch->last_msg = msg->type;
++
++	/* QOS: the network log (option net_log) */
++	if (msg->type == FETCH_DATA) {
++		double now = qos_log_seconds();
++		fetch->qos_bytes += msg->data.header_or_data.len;
++		/* a line a second while the body comes in */
++		if (now - fetch->qos_started >= 1.0 &&
++				now - fetch->qos_progress_at >= 1.0) {
++			fetch->qos_progress_at = now;
++			qos_log_net("progress #%u %zu bytes, %.3f s",
++					fetch->qos_number, fetch->qos_bytes,
++					now - fetch->qos_started);
++		}
++	} else if (!fetch->qos_ended && msg->type >= FETCH_MIN_FINISHED_MSG) {
++		const char *how =
++			msg->type == FETCH_FINISHED ? "finished" :
++			msg->type == FETCH_ERROR ? "error" :
++			msg->type == FETCH_REDIRECT ? "redirect" :
++			msg->type == FETCH_NOTMODIFIED ? "not-modified" :
++			msg->type == FETCH_AUTH ? "auth" :
++			msg->type == FETCH_TIMEDOUT ? "timed-out" :
++			msg->type == FETCH_CERT_ERR ? "cert-error" :
++			msg->type == FETCH_SSL_ERR ? "ssl-error" : "ended";
++		bool has_error = msg->type == FETCH_ERROR && msg->data.error != NULL;
++		fetch->qos_ended = true;
++		qos_log_net("end #%u %s status %ld, %zu bytes, %.3f s%s%s",
++				fetch->qos_number, how, fetch->http_code,
++				fetch->qos_bytes,
++				qos_log_seconds() - fetch->qos_started,
++				has_error ? ": " : "",
++				has_error ? msg->data.error : "");
++	}
++
+ 	fetch->callback(msg, fetch->p);
+ }
+ 
 --- a/content/fetchers/curl.c
 +++ b/content/fetchers/curl.c
-@@ -255,6 +255,7 @@
+@@ -31,6 +31,7 @@
+ #include "utils/inet.h"
+ 
+ #include <assert.h>
++#include <stdio.h>
+ #include <errno.h>
+ #include <inttypes.h>
+ #include <stdbool.h>
+@@ -55,6 +56,7 @@
+ #include "netsurf/fetch.h"
+ #include "netsurf/misc.h"
+ #include "desktop/gui_internal.h"
++#include "desktop/qos_logs.h"
+ 
+ #include "content/fetch.h"
+ #include "content/fetchers.h"
+@@ -255,6 +257,7 @@
  	nsurl *url;		/**< URL of this fetch. */
  	lwc_string *host;	/**< The hostname of this fetch. */
  	struct curl_slist *headers;	/**< List of request headers. */
@@ -25,7 +141,7 @@
  	char *location;		/**< Response Location header, or 0. */
  	unsigned long content_length;	/**< Response Content-Length, or 0. */
  	char *cookie_string;	/**< Cookie string for this fetch */
-@@ -442,6 +443,7 @@
+@@ -442,6 +445,7 @@
  	fetch->only_2xx = false;
  	fetch->downgrade_tls = false;
  	fetch->headers = NULL;
@@ -33,7 +149,7 @@
  	fetch->url = NULL;
  	fetch->host = NULL;
  	fetch->location = NULL;
-@@ -548,8 +550,17 @@
+@@ -548,8 +552,17 @@
  		APPEND(fetch->headers, "DNT: 1");
  	}
  
@@ -52,7 +168,7 @@
  		APPEND(fetch->headers, headers[i]);
  	}
  
-@@ -564,6 +575,7 @@
+@@ -564,6 +577,7 @@
  	nsurl_unref(fetch->url);
  	fetch_curl_free_postdata(fetch->postdata);
  	curl_slist_free_all(fetch->headers);
@@ -60,7 +176,7 @@
  	free(fetch);
  	return NULL;
  }
-@@ -1142,6 +1154,10 @@
+@@ -1142,6 +1156,10 @@
  		return code;					\
  	}
  
@@ -71,7 +187,7 @@
  	switch (f->postdata->type) {
  	case FETCH_POSTDATA_NONE:
  		SETOPT(CURLOPT_POSTFIELDS, NULL);
-@@ -1166,6 +1182,13 @@
+@@ -1166,6 +1184,13 @@
  		SETOPT(NSCURL_POSTDATA_CURLOPT, f->curl_postdata);
  		break;
  	}
@@ -85,7 +201,7 @@
  	return code;
  }
  
-@@ -1452,6 +1475,7 @@
+@@ -1452,6 +1477,7 @@
  	free(f->location);
  	free(f->cookie_string);
  	free(f->realm);
@@ -93,6 +209,39 @@
  	if (f->headers) {
  		curl_slist_free_all(f->headers);
  	}
+@@ -1783,8 +1809,31 @@
+ 	static const char s_infotype[CURLINFO_END][3] = {
+ 		"* ", "< ", "> ", "{ ", "} ", "{ ", "} "
+ 	};
++	/* QOS: curl's own lines (connections made, reused, kept and closed)
++	 * go to stderr and the network log without -v, each with its transfer,
++	 * its connection and the fetch's URL; the headers stay with NetSurf's log */
++	if (type == CURLINFO_TEXT) {
++		struct curl_fetch_info *f = NULL;
++		curl_off_t transfer = -1;
++		curl_off_t connection = -1;
++		const char *url;
++		curl_easy_getinfo(handle, CURLINFO_PRIVATE, (char **)&f);
++		curl_easy_getinfo(handle, CURLINFO_XFER_ID, &transfer);
++		curl_easy_getinfo(handle, CURLINFO_CONN_ID, &connection);
++		url = f != NULL && f->url != NULL ? nsurl_access(f->url) : "-";
++		while (size > 0 && (data[size - 1] == '\n' || data[size - 1] == '\r')) {
++			size--;
++		}
++		fprintf(stderr, "%.3f curl [transfer %" CURL_FORMAT_CURL_OFF_T
++			" connection %" CURL_FORMAT_CURL_OFF_T " %s] %.*s\n",
++			qos_log_seconds(), transfer, connection, url,
++			(int)size, data);
++		qos_log_net("curl [transfer %" CURL_FORMAT_CURL_OFF_T
++			" connection %" CURL_FORMAT_CURL_OFF_T " %s] %.*s",
++			transfer, connection, url, (int)size, data);
++		return 0;
++	}
+ 	switch(type) {
+-	case CURLINFO_TEXT:
+ 	case CURLINFO_HEADER_OUT:
+ 	case CURLINFO_HEADER_IN:
+ 		NSLOG(fetch, DEBUG, "%s%.*s", s_infotype[type], (int)size - 1, data);
 --- a/content/handlers/css/select.c
 +++ b/content/handlers/css/select.c
 @@ -1749,6 +1749,21 @@
@@ -362,11 +511,12 @@
  #include "content/hlcache.h"
  #include "content/content_factory.h"
  #include "content/textsearch.h"
-@@ -64,10 +65,13 @@
+@@ -64,10 +65,14 @@
  #include "html/object.h"
  #include "html/html_save.h"
  #include "html/interaction.h"
 +#include "desktop/browser_private.h"
++#include "desktop/qos_logs.h"
 +#include "desktop/frames.h"
  #include "html/box.h"
  #include "html/box_construct.h"
@@ -376,7 +526,7 @@
  #include "html/imagemap.h"
  #include "html/layout.h"
  #include "html/textselection.h"
-@@ -94,6 +98,20 @@
+@@ -94,6 +99,20 @@
   * \param[in] target  the event target
   * \return true on success
   */
@@ -397,7 +547,7 @@
  static bool fire_dom_event(dom_event *event, dom_node *target)
  {
  	dom_exception exc;
-@@ -213,6 +231,342 @@
+@@ -213,6 +232,344 @@
   * \param c        HTML content to complete conversion of
   * \param success  Whether box tree construction was successful
   */
@@ -597,9 +747,11 @@
 +	htmlc->reboxing = true;
 +	htmlc->rebox_old_objects = old_objects;
 +	rebox_succeeded = false;
++	double rebox_started = qos_log_seconds();
 +	if (dom_to_box_now(html, htmlc, html_rebox_done) != NSERROR_OK) {
 +		rebox_succeeded = false;
 +	}
++	qos_log_note_rebox(qos_log_seconds() - rebox_started);
 +	/* (what the new tree didn't take over) */
 +	old_objects = htmlc->rebox_old_objects;
 +	htmlc->rebox_old_objects = NULL;
@@ -740,7 +892,7 @@
  static void html_box_convert_done(html_content *c, bool success)
  {
  	nserror err;
-@@ -278,6 +632,12 @@
+@@ -278,6 +635,12 @@
  	html_proceed_to_done(c);
  
  	dom_node_unref(html);
@@ -753,7 +905,7 @@
  }
  
  /* Documented in html_internal.h */
-@@ -303,7 +663,8 @@
+@@ -303,7 +666,8 @@
  }
  
  
@@ -763,7 +915,7 @@
  {
  	css_fixed device_dpi = nscss_screen_dpi;
  	unsigned f_size;
-@@ -381,6 +742,7 @@
+@@ -381,6 +745,7 @@
  	 * object, but with its target set to the Document object (and
  	 * the currentTarget set to the Window object)
  	 */
@@ -771,7 +923,7 @@
  	if (htmlc->jsthread != NULL) {
  		js_fire_event(htmlc->jsthread, "load", htmlc->document, NULL);
  	}
-@@ -897,6 +1259,17 @@
+@@ -897,6 +1262,17 @@
  	/* fire a simple event that bubbles named DOMContentLoaded at
  	 * the Document.
  	 */
@@ -789,7 +941,7 @@
  
  	/* get encoding */
  	if (htmlc->encoding == NULL) {
-@@ -1206,6 +1579,17 @@
+@@ -1206,6 +1582,17 @@
  
  	NSLOG(netsurf, INFO, "content %p", c);
  
@@ -817,12 +969,15 @@
  	bool already_started;
  	bool parser_inserted;
  	bool force_async;
-@@ -99,6 +100,8 @@
+@@ -99,6 +100,11 @@
  	/** Bitmap of acceptable content types */
  	content_type permitted_types;
  	bool background;  /**< This object is a background image. */
 +	/** QOS: counted in the page's active fetches (until done or failed) */
 +	bool in_flight;
++	/** QOS: the URL fetched, so that a rebuilt box tree finds the object
++	 * again, a failed one (content NULL) included */
++	struct nsurl *url;
  };
  
  
@@ -1049,7 +1204,7 @@
  		c->base.active--;
  		NSLOG(netsurf, INFO, "%d fetches active", c->base.active);
  
-@@ -684,6 +740,26 @@
+@@ -684,6 +740,29 @@
  
  
  /* exported interface documented in html/object.h */
@@ -1068,6 +1223,9 @@
 +			}
 +			hlcache_handle_release(object->content);
 +		}
++		if (object->url != NULL) {
++			nsurl_unref(object->url);
++		}
 +		free(object);
 +		object = next;
 +	}
@@ -1076,7 +1234,17 @@
  nserror html_object_free_objects(html_content *html)
  {
  	while (html->object_list != NULL) {
-@@ -722,6 +798,33 @@
+@@ -699,6 +778,9 @@
+ 		}
+ 
+ 		html->object_list = victim->next;
++		if (victim->url != NULL) {
++			nsurl_unref(victim->url);
++		}
+ 		free(victim);
+ 	}
+ 	return NSERROR_OK;
+@@ -722,6 +804,35 @@
  	if (c->aborted)
  		return true;
  
@@ -1086,12 +1254,13 @@
 +		struct content_html_object **link = &c->rebox_old_objects;
 +		for (object = c->rebox_old_objects; object != NULL;
 +				link = &object->next, object = object->next) {
-+			if (object->content == NULL || object->box == NULL ||
++			/* (a failed one too: its content is NULL, and it
++			 * isn't fetched again) */
++			if (object->url == NULL || object->box == NULL ||
 +					object->box->node != box->node ||
 +					object->background != background ||
 +					object->permitted_types != permitted_types ||
-+					!nsurl_compare(hlcache_handle_get_url(object->content),
-+							url, NSURL_COMPLETE)) {
++					!nsurl_compare(object->url, url, NSURL_COMPLETE)) {
 +				continue;
 +			}
 +			*link = object->next;
@@ -1099,8 +1268,9 @@
 +			object->next = c->object_list;
 +			c->object_list = object;
 +			c->num_objects++;
-+			if (content_get_status(object->content) == CONTENT_STATUS_READY ||
-+			    content_get_status(object->content) == CONTENT_STATUS_DONE) {
++			if (object->content != NULL &&
++			    (content_get_status(object->content) == CONTENT_STATUS_READY ||
++			     content_get_status(object->content) == CONTENT_STATUS_DONE)) {
 +				html_object_done(box, object->content, background);
 +			}
 +			return true;
@@ -1110,7 +1280,23 @@
  	child.charset = c->encoding;
  	child.quirks = c->base.quirks;
  
-@@ -763,6 +866,7 @@
+@@ -742,6 +853,7 @@
+ 	object->box = box;
+ 	object->permitted_types = permitted_types;
+ 	object->background = background;
++	object->url = nsurl_ref(url);
+ 
+ 	error = hlcache_handle_retrieve(url,
+ 					HLCACHE_RETRIEVE_SNIFF_TYPE,
+@@ -753,6 +865,7 @@
+ 					object->permitted_types,
+ 					&object->content);
+ 	if (error != NSERROR_OK) {
++		nsurl_unref(object->url);
+ 		free(object);
+ 		return error != NSERROR_NOMEM;
+ 	}
+@@ -763,6 +876,7 @@
  
  	c->num_objects++;
  	if (box != NULL) {
@@ -1801,6 +1987,26 @@
 +	duk_push_boolean(ctx, true);
 +	return 1;
 +%}
+--- a/content/handlers/javascript/duktape/CanvasRenderingContext2D.bnd
++++ b/content/handlers/javascript/duktape/CanvasRenderingContext2D.bnd
+@@ -142,7 +142,7 @@
+ 					&width_s);
+ 	if (exc == DOM_NO_ERR && width_s != NULL) {
+ 		const char *ptr = (const char *)dom_string_data(width_s);
+-		const char *endptr = ptr + dom_string_length(width_s);
++		const char *endptr = ptr + dom_string_byte_length(width_s);
+ 		char * ended;
+ 		unsigned long width_n = strtoul(ptr, &ended, 10);
+ 
+@@ -159,7 +159,7 @@
+ 					&height_s);
+ 	if (exc == DOM_NO_ERR && height_s != NULL) {
+ 		const char *ptr = (const char *)dom_string_data(height_s);
+-		const char *endptr = ptr + dom_string_length(height_s);
++		const char *endptr = ptr + dom_string_byte_length(height_s);
+ 		char * ended;
+ 		unsigned long height_n = strtoul(ptr, &ended, 10);
+ 
 --- a/content/handlers/javascript/duktape/CharacterData.bnd
 +++ b/content/handlers/javascript/duktape/CharacterData.bnd
 @@ -0,0 +1,62 @@
@@ -1996,7 +2202,7 @@
  getter Document::cookie()
  %{
  	char *cookie_str;
-@@ -580,3 +649,86 @@
+@@ -580,3 +649,91 @@
  setter Document::onwaiting();
  getter Document::onwheel();
  setter Document::onwheel();
@@ -2024,6 +2230,11 @@
 +method Document::prepend()
 +%{
 +	return dukky_parent_prepend(ctx, ((node_private_t *)priv)->node);
++%}
++
++method Document::replaceChildren()
++%{
++	return dukky_parent_replace_children(ctx, ((node_private_t *)priv)->node);
 +%}
 +
 +getter Document::firstElementChild()
@@ -2085,7 +2296,7 @@
 +%}
 --- a/content/handlers/javascript/duktape/DocumentFragment.bnd
 +++ b/content/handlers/javascript/duktape/DocumentFragment.bnd
-@@ -0,0 +1,44 @@
+@@ -0,0 +1,49 @@
 +/* DocumentFragment binding: QOS's ParentNode and ChildNode members (dukky_nodes.cpp)
 + */
 +
@@ -2097,6 +2308,11 @@
 +method DocumentFragment::prepend()
 +%{
 +	return dukky_parent_prepend(ctx, ((node_private_t *)priv)->node);
++%}
++
++method DocumentFragment::replaceChildren()
++%{
++	return dukky_parent_replace_children(ctx, ((node_private_t *)priv)->node);
 +%}
 +
 +getter DocumentFragment::firstElementChild()
@@ -2155,6 +2371,17 @@
 +%{
 +	return dukky_child_remove(ctx, ((node_private_t *)priv)->node);
 +%}
+--- a/content/handlers/javascript/duktape/DOMSettableTokenList.bnd
++++ b/content/handlers/javascript/duktape/DOMSettableTokenList.bnd
+@@ -21,7 +21,7 @@
+ 	exc = dom_tokenlist_get_value(priv->parent.tokens, &value);
+ 	if (exc != DOM_NO_ERR) return 0; /* coerced to undefined */
+ 
+-	duk_push_lstring(ctx, dom_string_data(value), dom_string_length(value));
++	duk_push_lstring(ctx, dom_string_data(value), dom_string_byte_length(value));
+ 	dom_string_unref(value);
+ 
+ 	return 1;
 --- a/content/handlers/javascript/duktape/DOMStringMap.bnd
 +++ b/content/handlers/javascript/duktape/DOMStringMap.bnd
 @@ -0,0 +1,17 @@
@@ -2177,6 +2404,15 @@
 +%}
 --- a/content/handlers/javascript/duktape/DOMTokenList.bnd
 +++ b/content/handlers/javascript/duktape/DOMTokenList.bnd
+@@ -52,7 +52,7 @@
+         return 1;
+     }
+ 
+-    duk_push_lstring(ctx, dom_string_data(value), dom_string_length(value));
++    duk_push_lstring(ctx, dom_string_data(value), dom_string_byte_length(value));
+ 	dom_string_unref(value);
+ 
+ 	return 1;
 @@ -126,13 +126,27 @@
  
  method DOMTokenList::toggle()
@@ -2240,7 +2476,15 @@
 \ No newline at end of file
 --- a/content/handlers/javascript/duktape/dukky.c
 +++ b/content/handlers/javascript/duktape/dukky.c
-@@ -383,6 +383,10 @@
+@@ -36,6 +36,7 @@
+ 
+ #include "javascript/js.h"
+ #include "javascript/content.h"
++#include "desktop/qos_logs.h"
+ 
+ #include "duktape/binding.h"
+ #include "duktape/generics.js.inc"
+@@ -383,6 +384,10 @@
  	case DOM_HTML_ELEMENT_TYPE_CANVAS:
  		SET_HTML_CLASS(CANVAS)
  		break;
@@ -2251,7 +2495,21 @@
  	case DOM_HTML_ELEMENT_TYPE__COUNT:
  		assert(type != DOM_HTML_ELEMENT_TYPE__COUNT);
  		/* fallthrough */
-@@ -464,10 +468,20 @@
+@@ -436,6 +441,13 @@
+ 			break;
+ 		}
+ 
++		if (dom_string_isequal(namespace,
++				dom_namespaces[DOM_NAMESPACE_SVG])) {
++			/* QOS: an SVG element */
++			duk_push_string(ctx, PROTO_NAME(SVGELEMENT));
++			dom_string_unref(namespace);
++			break;
++		}
+ 		if (dom_string_isequal(namespace, corestring_dom_html_namespace) == false) {
+ 			/* definitely not an HTML element of some kind */
+ 			duk_push_string(ctx, PROTO_NAME(ELEMENT));
+@@ -464,10 +476,20 @@
  	case DOM_DOCUMENT_NODE:
  		duk_push_string(ctx, PROTO_NAME(DOCUMENT));
  		break;
@@ -2273,7 +2531,7 @@
  	case DOM_NOTATION_NODE:
  	case DOM_ENTITY_REFERENCE_NODE:
  	case DOM_ENTITY_NODE:
-@@ -527,7 +541,20 @@
+@@ -527,7 +549,20 @@
  dukky_inject_not_ctr(duk_context *ctx, int idx, const char *name)
  {
  	/* ... p[idx] ... proto */
@@ -2295,7 +2553,7 @@
  	/* ... p[idx] ... proto cons */
  	duk_insert(ctx, -2);
  	/* ... p[idx] ... cons proto */
-@@ -695,6 +722,9 @@
+@@ -695,6 +730,9 @@
  	duk_push_object(CTX);
  	duk_put_global_string(CTX, EVENT_MAGIC);
  
@@ -2305,7 +2563,7 @@
  	/* Now load the polyfills */
  	/* ... */
  	duk_push_string(CTX, "polyfill.js");
-@@ -839,7 +869,9 @@
+@@ -839,7 +877,9 @@
  
  duk_bool_t dukky_check_timeout(void *udata)
  {
@@ -2316,7 +2574,20 @@
  	jsheap *heap = (jsheap *) udata;
  	uint64_t now;
  
-@@ -864,6 +896,12 @@
+@@ -859,11 +899,25 @@
+ 	duk_dup_top(ctx);
+ 	/* ..., errobj, errobj */
+ 	NSLOG(jserrors, WARNING, "Uncaught error in JS: %s", duk_safe_to_stacktrace(ctx, -1));
++	/* QOS: the console log (option console_log) */
++	{
++		duk_size_t length = 0;
++		const char *text = duk_get_lstring(ctx, -1, &length);
++		if (text != NULL) {
++			qos_log_console("uncaught", text, length);
++		}
++	}
+ 	/* ..., errobj, errobj.stackstring */
+ 	duk_pop(ctx);
  	/* ..., errobj */
  }
  
@@ -2329,7 +2600,43 @@
  static void dukky_reset_start_time(duk_context *ctx)
  {
  	duk_memory_functions funcs;
-@@ -1285,8 +1323,9 @@
+@@ -1083,7 +1137,7 @@
+ 	}
+ 
+ 	dom_string_unref(onname);
+-	duk_push_lstring(ctx, dom_string_data(val), dom_string_length(val));
++	duk_push_lstring(ctx, dom_string_data(val), dom_string_byte_length(val));
+ 	dom_string_unref(val);
+ }
+ 
+@@ -1096,7 +1150,7 @@
+ 	 */
+ 	duk_get_prop_string(ctx, -1, HANDLER_MAGIC);
+ 	/* ... node handlers */
+-	duk_push_lstring(ctx, dom_string_data(name), dom_string_length(name));
++	duk_push_lstring(ctx, dom_string_data(name), dom_string_byte_length(name));
+ 	/* ... node handlers name */
+ 	duk_get_prop(ctx, -2);
+ 	/* ... node handlers handler? */
+@@ -1156,7 +1210,7 @@
+ 		NSLOG(dukky, DEBUG, "Unable to find the event name");
+ 		return;
+ 	}
+-	NSLOG(dukky, DEBUG, "Event's name is %*s", (int)dom_string_length(name),
++	NSLOG(dukky, DEBUG, "Event's name is %*s", (int)dom_string_byte_length(name),
+ 	      dom_string_data(name));
+ 	exc = dom_event_get_event_phase(evt, &phase);
+ 	if (exc != DOM_NO_ERR) {
+@@ -1234,7 +1288,7 @@
+ 	duk_pop(ctx);
+ handle_extras:
+ 	/* ... */
+-	duk_push_lstring(ctx, dom_string_data(name), dom_string_length(name));
++	duk_push_lstring(ctx, dom_string_data(name), dom_string_byte_length(name));
+ 	dukky_push_node(ctx, (dom_node *)targ);
+ 	/* ... type node */
+ 	if (dukky_event_target_push_listeners(ctx, true)) {
+@@ -1285,8 +1339,9 @@
  		flags = (event_listener_flags)duk_get_int(ctx, -1);
  		duk_pop(ctx);
  		/* ... copy handler callback */
@@ -2340,7 +2647,7 @@
  			duk_pop_2(ctx);
  			/* ... copy */
  			continue;
-@@ -1298,31 +1337,11 @@
+@@ -1298,31 +1353,11 @@
  		/* ... copy handler callback node event */
  		dukky_reset_start_time(ctx);
  		if (duk_pcall_method(ctx, 1) != 0) {
@@ -2376,7 +2683,7 @@
  			/* ... copy */
  			continue;
  		}
-@@ -1341,6 +1360,17 @@
+@@ -1341,6 +1376,17 @@
  	dom_string_unref(name);
  }
  
@@ -2394,7 +2701,25 @@
  void dukky_register_event_listener_for(duk_context *ctx,
  				       struct dom_element *ele,
  				       dom_string *name,
-@@ -1385,12 +1415,21 @@
+@@ -1361,7 +1407,7 @@
+ 	/* ... node */
+ 	duk_get_prop_string(ctx, -1, HANDLER_LISTENER_MAGIC);
+ 	/* ... node handlers */
+-	duk_push_lstring(ctx, dom_string_data(name), dom_string_length(name));
++	duk_push_lstring(ctx, dom_string_data(name), dom_string_byte_length(name));
+ 	/* ... node handlers name */
+ 	if (duk_has_prop(ctx, -2)) {
+ 		/* ... node handlers */
+@@ -1370,7 +1416,7 @@
+ 		return;
+ 	}
+ 	/* ... node handlers */
+-	duk_push_lstring(ctx, dom_string_data(name), dom_string_length(name));
++	duk_push_lstring(ctx, dom_string_data(name), dom_string_byte_length(name));
+ 	/* ... node handlers name */
+ 	duk_push_boolean(ctx, true);
+ 	/* ... node handlers name true */
+@@ -1385,19 +1431,28 @@
  		return;
  	}
  
@@ -2418,7 +2743,16 @@
  	if (exc != DOM_NO_ERR) {
  		NSLOG(dukky, DEBUG,
  		      "Unable to register listener for %p.%*s", ele,
-@@ -1564,6 +1603,62 @@
+-		      (int)dom_string_length(name), dom_string_data(name));
++		      (int)dom_string_byte_length(name), dom_string_data(name));
+ 	} else {
+ 		NSLOG(dukky, DEBUG, "have registered listener for %p.%*s",
+-		      ele, (int)dom_string_length(name), dom_string_data(name));
++		      ele, (int)dom_string_byte_length(name), dom_string_data(name));
+ 	}
+ 	dom_event_listener_unref(listen);
+ }
+@@ -1564,6 +1619,62 @@
  	dukky_leave_thread(thread);
  }
  
@@ -2481,7 +2815,7 @@
  bool js_fire_event(jsthread *thread, const char *type, struct dom_document *doc, struct dom_node *target)
  {
  	dom_exception exc;
-@@ -1582,9 +1677,6 @@
+@@ -1582,9 +1693,6 @@
  		/* Swallow non-Window-targetted events quietly */
  		return true;
  
@@ -2491,7 +2825,7 @@
  
  	/* Okay, we're processing load, targetted at Window, do the single
  	 * thing which gets us there, which is to find the appropriate event
-@@ -1593,14 +1685,33 @@
+@@ -1593,14 +1701,33 @@
  	 * we swallow the event silently
  	 */
  
@@ -2538,7 +2872,7 @@
  duk_ret_t dukky_create_object(duk_context *ctx, const char *name, int args);
  duk_bool_t dukky_push_node_stacked(duk_context *ctx);
  duk_bool_t dukky_push_node(duk_context *ctx, struct dom_node *node);
-@@ -57,4 +59,129 @@
+@@ -57,4 +59,146 @@
  /* Log the current stack frame if possible */
  void dukky_log_stack_frame(duk_context *ctx, const char * reason);
  
@@ -2548,6 +2882,14 @@
 + * operations take their arguments from index 0 on */
 +duk_ret_t dukky_parent_append(duk_context *ctx, struct dom_node *parent);
 +duk_ret_t dukky_parent_prepend(duk_context *ctx, struct dom_node *parent);
++duk_ret_t dukky_parent_replace_children(duk_context *ctx, struct dom_node *parent);
++
++/* QOS: throw a DOM error as a DOMException (dukky_nodes.cpp) */
++duk_ret_t dukky_throw_dom_error(duk_context *ctx, dom_exception err);
++
++/* QOS: argument idx as a node; a TypeError if it isn't one (NULL for null
++ * or undefined if is_nullable) */
++struct dom_node *dukky_require_node(duk_context *ctx, duk_idx_t idx, bool is_nullable, const char *method);
 +duk_ret_t dukky_child_before(duk_context *ctx, struct dom_node *child);
 +duk_ret_t dukky_child_after(duk_context *ctx, struct dom_node *child);
 +duk_ret_t dukky_child_replace_with(duk_context *ctx, struct dom_node *child);
@@ -2627,6 +2969,15 @@
 +void dukky_form_data_install(duk_context *ctx);
 +/* QOS: AbortController, AbortSignal (dukky_abort.cpp) */
 +void dukky_abort_install(duk_context *ctx);
++
++/* QOS: DOMException (dukky_dom_exception.cpp): install it, push a new one,
++ * throw a new one */
++void dukky_dom_exception_install(duk_context *ctx);
++
++/* QOS: Intl for en-US (dukky_intl.cpp) */
++void dukky_intl_install(duk_context *ctx);
++void dukky_push_dom_exception(duk_context *ctx, const char *name, const char *message);
++duk_ret_t dukky_throw_dom_exception(duk_context *ctx, const char *name, const char *message);
 +/* QOS: an event at an object that isn't a node (dukky_xhr.cpp) */
 +void dukky_fire_object_event(duk_context *ctx, duk_idx_t idx, const char *type);
 +/* QOS: geometry (CSSOM View, dukky_geometry.cpp) */
@@ -2701,6 +3052,33 @@
  getter Element::id ()
  %{
  	dom_string *idstr = NULL;
+@@ -233,7 +257,7 @@
+ 		duk_push_lstring(ctx, "", 0);
+ 	} else {
+ 		duk_push_lstring(ctx, dom_string_data(idstr),
+-				 dom_string_length(idstr));
++				 dom_string_byte_length(idstr));
+ 		dom_string_unref(idstr);
+ 	}
+ 	return 1;
+@@ -299,7 +323,7 @@
+ 		duk_push_null(ctx);
+ 	} else {
+ 		duk_push_lstring(ctx, dom_string_data(attr_value),
+-				 dom_string_length(attr_value));
++				 dom_string_byte_length(attr_value));
+ 		dom_string_unref(attr_value);
+ 	}
+ 	return 1;
+@@ -368,7 +392,7 @@
+ 		duk_push_lstring(ctx, "", 0);
+ 	} else {
+ 		duk_push_lstring(ctx, dom_string_data(classstr),
+-				 dom_string_length(classstr));
++				 dom_string_byte_length(classstr));
+ 		dom_string_unref(classstr);
+ 	}
+ 	return 1;
 @@ -425,8 +449,71 @@
  
  getter Element::innerHTML()
@@ -2867,7 +3245,7 @@
  	}
  out:
  	if (parser != NULL) {
-@@ -573,3 +686,145 @@
+@@ -573,3 +686,150 @@
  	}
  	return 1;
  %}
@@ -2882,6 +3260,11 @@
 +method Element::prepend()
 +%{
 +	return dukky_parent_prepend(ctx, ((node_private_t *)priv)->node);
++%}
++
++method Element::replaceChildren()
++%{
++	return dukky_parent_replace_children(ctx, ((node_private_t *)priv)->node);
 +%}
 +
 +method Element::before()
@@ -3013,6 +3396,17 @@
 +%{
 +	return dukky_geometry_set_scroll(ctx, ((node_private_t *)priv)->node, false);
 +%}
+--- a/content/handlers/javascript/duktape/Event.bnd
++++ b/content/handlers/javascript/duktape/Event.bnd
+@@ -37,7 +37,7 @@
+ 		duk_push_lstring(ctx, "", 0);
+ 	} else {
+ 		duk_push_lstring(ctx, dom_string_data(ret),
+-				dom_string_length(ret));
++				dom_string_byte_length(ret));
+ 		dom_string_unref(ret);
+ 	}
+ 
 --- a/content/handlers/javascript/duktape/EventTarget.bnd
 +++ b/content/handlers/javascript/duktape/EventTarget.bnd
 @@ -46,13 +46,15 @@
@@ -3318,6 +3712,26 @@
 +%{
 +	return dukky_template_content_push(ctx, ((node_private_t *)priv)->node);
 +%}
+--- a/content/handlers/javascript/duktape/KeyboardEvent.bnd
++++ b/content/handlers/javascript/duktape/KeyboardEvent.bnd
+@@ -20,7 +20,7 @@
+ 		return 0;
+ 	}
+ 
+-	duk_push_lstring(ctx, dom_string_data(key), dom_string_length(key));
++	duk_push_lstring(ctx, dom_string_data(key), dom_string_byte_length(key));
+ 	dom_string_unref(key);
+ 	return 1;
+ %}
+@@ -35,7 +35,7 @@
+ 		return 0;
+ 	}
+ 
+-	duk_push_lstring(ctx, dom_string_data(code), dom_string_length(code));
++	duk_push_lstring(ctx, dom_string_data(code), dom_string_byte_length(code));
+ 	dom_string_unref(code);
+ 	return 1;
+ %}
 --- a/content/handlers/javascript/duktape/Makefile
 +++ b/content/handlers/javascript/duktape/Makefile
 @@ -55,6 +55,6 @@
@@ -3325,7 +3739,7 @@
  $(S_JAVASCRIPT_BINDING): $(BINDINGS)
  
 -S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.c
-+S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.cpp duktape/dukky_nodes.cpp duktape/dukky_selectors.cpp duktape/dukky_xhr.cpp duktape/dukky_encoding.cpp duktape/dukky_dataset.cpp duktape/dukky_globals.cpp duktape/dukky_computed_style.cpp duktape/dukky_serialize.cpp duktape/dukky_inline_style.cpp duktape/dukky_geometry.cpp duktape/dukky_form_data.cpp duktape/dukky_abort.cpp duktape/dukky_events.cpp duktape/dukky_focus.cpp duktape/dukky_css.cpp duktape/dukky_crypto.cpp duktape/dukky_custom_elements.cpp duktape/dukky_media.cpp duktape/dukky_url.cpp duktape/dukky_url_parser.cpp
++S_JAVASCRIPT += content.c duktape/dukky.c duktape/duktape.cpp duktape/dukky_nodes.cpp duktape/dukky_selectors.cpp duktape/dukky_xhr.cpp duktape/dukky_encoding.cpp duktape/dukky_dataset.cpp duktape/dukky_globals.cpp duktape/dukky_computed_style.cpp duktape/dukky_serialize.cpp duktape/dukky_inline_style.cpp duktape/dukky_geometry.cpp duktape/dukky_form_data.cpp duktape/dukky_abort.cpp duktape/dukky_dom_exception.cpp duktape/dukky_intl.cpp duktape/dukky_intl_collation.cpp duktape/dukky_intl_dates.cpp duktape/dukky_intl_graphemes.cpp duktape/dukky_intl_numbers.cpp duktape/dukky_intl_unicode.cpp duktape/dukky_events.cpp duktape/dukky_focus.cpp duktape/dukky_css.cpp duktape/dukky_crypto.cpp duktape/dukky_custom_elements.cpp duktape/dukky_media.cpp duktape/dukky_url.cpp duktape/dukky_url_parser.cpp
  
  CFLAGS += -DDUK_OPT_HAVE_CUSTOM_H
 --- a/content/handlers/javascript/duktape/Navigator.bnd
@@ -3369,17 +3783,18 @@
  method Navigator::taintEnabled()
 --- a/content/handlers/javascript/duktape/netsurf.bnd
 +++ b/content/handlers/javascript/duktape/netsurf.bnd
-@@ -16,6 +16,9 @@
+@@ -16,6 +16,10 @@
  	webidl "uievents.idl";
  	webidl "urlutils.idl";
  	webidl "console.idl";
 +	webidl "xhr.idl";
 +	webidl "encoding.idl";
 +	webidl "cssom-view.idl";
++	webidl "svg.idl";
  
  	preface	%{
  /* DukTape JavaScript bindings for NetSurf browser
-@@ -64,6 +67,14 @@
+@@ -64,6 +68,14 @@
  #include "DOMSettableTokenList.bnd"
  #include "NamedNodeMap.bnd"
  #include "Element.bnd"
@@ -3394,7 +3809,7 @@
  #include "HTMLCollection.bnd"
  #include "Location.bnd"
  #include "Navigator.bnd"
-@@ -72,6 +83,7 @@
+@@ -72,6 +84,7 @@
  /* events */
  
  #include "Event.bnd"
@@ -3402,7 +3817,7 @@
  #include "KeyboardEvent.bnd"
  
  init MutationEvent(struct dom_mutation_event *evt::evt);
-@@ -102,6 +114,7 @@
+@@ -102,6 +115,7 @@
  
  /* html elements */
  #include "HTMLElement.bnd"
@@ -3410,7 +3825,16 @@
  
  /* specialisations of html_element */
  #include "HTMLAnchorElement.bnd"
-@@ -193,6 +206,7 @@
+@@ -151,6 +165,8 @@
+ #include "HTMLTitleElement.bnd"
+ 
+ init HTMLUnknownElement(struct dom_html_element *html_unknown_element::html_element);
++/* QOS: elements in the SVG namespace (svg.idl) */
++init SVGElement(struct dom_element *svg_element::element);
+ init HTMLDirectoryElement(struct dom_html_element *html_directory_element::html_element);
+ init HTMLTemplateElement(struct dom_html_element *html_template_element::html_element);
+ init HTMLDialogElement(struct dom_html_element *html_dialog_element::html_element);
+@@ -193,6 +209,7 @@
  init CharacterData(struct dom_node_character_data *character_data::node);
  init DocumentFragment(struct dom_document *document::node);
  init DocumentType(struct dom_document *document::node);
@@ -3420,6 +3844,24 @@
  init RadioNodeList(struct dom_nodelist *nodes);
 --- a/content/handlers/javascript/duktape/Node.bnd
 +++ b/content/handlers/javascript/duktape/Node.bnd
+@@ -43,7 +43,7 @@
+ 	dom_string *str = NULL;
+ 	exc = dom_node_get_node_name(priv->node, &str);
+ 	if (exc != DOM_NO_ERR) return 0;
+-	duk_push_lstring(ctx, dom_string_data(str), dom_string_length(str));
++	duk_push_lstring(ctx, dom_string_data(str), dom_string_byte_length(str));
+ 	dom_string_unref(str);
+ 	return 1;
+ %}
+@@ -55,7 +55,7 @@
+ 	exc = dom_node_get_base(priv->node, &base);
+ 	if (exc != DOM_NO_ERR) return 0;
+ 	assert(base != NULL);
+-	duk_push_lstring(ctx, dom_string_data(base), dom_string_length(base));
++	duk_push_lstring(ctx, dom_string_data(base), dom_string_byte_length(base));
+ 	dom_string_unref(base);
+ 	return 1;
+ %}
 @@ -66,7 +66,11 @@
  	dom_node *doc;
  	exc = dom_node_get_owner_document(priv->node, &doc);
@@ -3433,6 +3875,172 @@
  	dukky_push_node(ctx, doc);
  	dom_node_unref(doc);
  	return 1;
+@@ -204,7 +208,7 @@
+ 	}
+ 
+ 	if (content != NULL) {
+-		duk_push_lstring(ctx, dom_string_data(content), dom_string_length(content));
++		duk_push_lstring(ctx, dom_string_data(content), dom_string_byte_length(content));
+ 		dom_string_unref(content);
+ 		return 1;
+ 	}
+@@ -230,17 +234,28 @@
+ 	dom_exception exc;
+ 	dom_string *content;
+ 
++	dom_node_type type;
++
+ 	exc = dom_node_get_text_content(priv->node, &content);
+ 	if (exc != DOM_NO_ERR) {
+ 		return 0;
+ 	}
+ 
+ 	if (content != NULL) {
+-		duk_push_lstring(ctx, dom_string_data(content), dom_string_length(content));
++		duk_push_lstring(ctx, dom_string_data(content), dom_string_byte_length(content));
+ 		dom_string_unref(content);
+ 		return 1;
+ 	}
+-	return 0;
++	/* (DOM: a document and a doctype have null, any other node a
++	 * string: "" for an element or fragment without text) */
++	exc = dom_node_get_node_type(priv->node, &type);
++	if (exc == DOM_NO_ERR && (type == DOM_DOCUMENT_NODE ||
++			type == DOM_DOCUMENT_TYPE_NODE)) {
++		duk_push_null(ctx);
++	} else {
++		duk_push_string(ctx, "");
++	}
++	return 1;
+ %}
+ 
+ setter Node::textContent()
+@@ -357,7 +372,7 @@
+ 	dom_string_unref(ns);
+ 	if (exc != DOM_NO_ERR) return 0;
+ 	if (pfx == NULL) return 0;
+-	duk_push_lstring(ctx, dom_string_data(pfx), dom_string_length(pfx));
++	duk_push_lstring(ctx, dom_string_data(pfx), dom_string_byte_length(pfx));
+ 	dom_string_unref(pfx);
+ 	return 0;
+ %}
+@@ -374,7 +389,7 @@
+ 	dom_string_unref(pfx);
+ 	if (exc != DOM_NO_ERR) return 0;
+ 	if (ns == NULL) return 0;
+-	duk_push_lstring(ctx, dom_string_data(ns), dom_string_length(ns));
++	duk_push_lstring(ctx, dom_string_data(ns), dom_string_byte_length(ns));
+ 	dom_string_unref(ns);
+ 	return 0;
+ %}
+@@ -398,27 +413,14 @@
+ 
+ method Node::insertBefore()
+ %{
+-	if (!dukky_instanceof(ctx, 0, PROTO_NAME(NODE))) return 0;
+-
+-	duk_get_prop_string(ctx, 0, PRIVATE_MAGIC);
+-	node_private_t *other = duk_get_pointer(ctx, -1);
+-	duk_pop(ctx);
+-
+-	dom_node *before = NULL;
+-
+-	if (duk_get_top(ctx) == 2) {
+-		if (!dukky_instanceof(ctx, 1, PROTO_NAME(NODE))) return 0;
+-		duk_get_prop_string(ctx, 1, PRIVATE_MAGIC);
+-		node_private_t *another = duk_get_pointer(ctx, -1);
+-		before = another->node;
+-		duk_pop(ctx);
+-	}
+-
++	/* QOS: a null child inserts at the end; errors throw */
++	dom_node *node = dukky_require_node(ctx, 0, false, "Node.insertBefore");
++	dom_node *before = dukky_require_node(ctx, 1, true, "Node.insertBefore");
+ 	dom_exception err;
+ 	dom_node *spare;
+ 
+-	err = dom_node_insert_before(priv->node, other->node, before, &spare);
+-	if (err != DOM_NO_ERR) return 0;
++	err = dom_node_insert_before(priv->node, node, before, &spare);
++	if (err != DOM_NO_ERR) return dukky_throw_dom_error(ctx, err);
+ 	dukky_push_node(ctx, spare);
+ 	dom_node_unref(spare);
+ 
+@@ -427,18 +429,14 @@
+ 
+ method Node::appendChild()
+ %{
+-	if (!dukky_instanceof(ctx, 0, PROTO_NAME(NODE))) return 0;
+-
+-	duk_get_prop_string(ctx, 0, PRIVATE_MAGIC);
+-	node_private_t *other = duk_get_pointer(ctx, -1);
+-	duk_pop(ctx);
+-
++	/* QOS: errors throw */
++	dom_node *node = dukky_require_node(ctx, 0, false, "Node.appendChild");
+ 	dom_exception err;
+ 	dom_node *spare;
+ 
+-	NSLOG(dukky, DEEPDEBUG, "About to append %p to %p", other->node, priv->node);
+-	err = dom_node_append_child(priv->node, other->node, &spare);
+-	if (err != DOM_NO_ERR) return 0;
++	NSLOG(dukky, DEEPDEBUG, "About to append %p to %p", node, priv->node);
++	err = dom_node_append_child(priv->node, node, &spare);
++	if (err != DOM_NO_ERR) return dukky_throw_dom_error(ctx, err);
+ 	dukky_push_node(ctx, spare);
+ 	dom_node_unref(spare);
+ 
+@@ -447,23 +445,14 @@
+ 
+ method Node::replaceChild()
+ %{
+-	if (!dukky_instanceof(ctx, 0, PROTO_NAME(NODE))) return 0;
+-
+-	duk_get_prop_string(ctx, 0, PRIVATE_MAGIC);
+-	node_private_t *other = duk_get_pointer(ctx, -1);
+-	duk_pop(ctx);
+-
+-	if (!dukky_instanceof(ctx, 1, PROTO_NAME(NODE))) return 0;
+-
+-	duk_get_prop_string(ctx, 1, PRIVATE_MAGIC);
+-	node_private_t *old = duk_get_pointer(ctx, -1);
+-	duk_pop(ctx);
+-
++	/* QOS: errors throw */
++	dom_node *node = dukky_require_node(ctx, 0, false, "Node.replaceChild");
++	dom_node *old = dukky_require_node(ctx, 1, false, "Node.replaceChild");
+ 	dom_exception err;
+ 	dom_node *spare;
+ 
+-	err = dom_node_replace_child(priv->node, other->node, old->node, &spare);
+-	if (err != DOM_NO_ERR) return 0;
++	err = dom_node_replace_child(priv->node, node, old, &spare);
++	if (err != DOM_NO_ERR) return dukky_throw_dom_error(ctx, err);
+ 	dukky_push_node(ctx, spare);
+ 	dom_node_unref(spare);
+ 
+@@ -472,17 +461,13 @@
+ 
+ method Node::removeChild()
+ %{
+-	if (!dukky_instanceof(ctx, 0, PROTO_NAME(NODE))) return 0;
+-
+-	duk_get_prop_string(ctx, 0, PRIVATE_MAGIC);
+-	node_private_t *other = duk_get_pointer(ctx, -1);
+-	duk_pop(ctx);
+-
++	/* QOS: errors throw */
++	dom_node *child = dukky_require_node(ctx, 0, false, "Node.removeChild");
+ 	dom_exception err;
+ 	dom_node *spare;
+ 
+-	err = dom_node_remove_child(priv->node, other->node, &spare);
+-	if (err != DOM_NO_ERR) return 0;
++	err = dom_node_remove_child(priv->node, child, &spare);
++	if (err != DOM_NO_ERR) return dukky_throw_dom_error(ctx, err);
+ 	dukky_push_node(ctx, spare);
+ 	dom_node_unref(spare);
+ 
 --- a/content/handlers/javascript/duktape/TextDecoder.bnd
 +++ b/content/handlers/javascript/duktape/TextDecoder.bnd
 @@ -0,0 +1,35 @@
@@ -3743,7 +4351,15 @@
    boolean dispatchEvent(Event event);
  };
  
-@@ -311,6 +311,9 @@
+@@ -75,6 +75,7 @@
+   readonly attribute unsigned long childElementCount;
+ 
+   [Unscopeable] void prepend((Node or DOMString)... nodes);
++  [CEReactions, Unscopeable] void replaceChildren((Node or DOMString)... nodes);
+   [Unscopeable] void append((Node or DOMString)... nodes);
+ 
+   [Unscopeable] Element? query(DOMString relativeSelectors);
+@@ -311,6 +312,9 @@
    HTMLCollection getElementsByTagName(DOMString localName);
    HTMLCollection getElementsByTagNameNS(DOMString? namespace, DOMString localName);
    HTMLCollection getElementsByClassName(DOMString classNames);
@@ -3753,7 +4369,7 @@
  };
  [Exposed=Window]
  interface NamedNodeMap {
-@@ -325,7 +328,7 @@
+@@ -325,7 +329,7 @@
  };
  
  [Exposed=Window]
@@ -3797,6 +4413,16 @@
 +  readonly attribute DOMString encoding;
 +  [NewObject] Uint8Array encode(optional USVString input = "");
 +  TextEncoderEncodeIntoResult encodeInto(USVString source, Uint8Array destination);
++};
+--- a/content/handlers/javascript/WebIDL/svg.idl
++++ b/content/handlers/javascript/WebIDL/svg.idl
+@@ -0,0 +1,7 @@
++// QOS: SVG 2's SVGElement (https://svgwg.org/svg2-draft/types.html#InterfaceSVGElement)
++// for elements in the SVG namespace, without the members SVG adds to
++// Element (className as SVGAnimatedString, ownerSVGElement,
++// viewportElement): none of them is implemented
++
++interface SVGElement : Element {
 +};
 --- a/content/handlers/javascript/WebIDL/xhr.idl
 +++ b/content/handlers/javascript/WebIDL/xhr.idl
@@ -3888,7 +4514,20 @@
  	switch (msg->type) {
  	case FETCH_HEADER:
  		/* Received a fetch header */
-@@ -4190,6 +4197,12 @@
+@@ -4133,6 +4140,12 @@
+ 		/* Add new object to uncached list */
+ 		llcache_object_add_to_list(newobject,
+ 				&llcache->uncached_objects);
++	} else if (object->fetch.fetch == NULL &&
++			object->fetch.state == LLCACHE_FETCH_COMPLETE) {
++		/* QOS: the fetch has already ended, there is nothing to
++		 * abort: the response stays in the cache as it is (an image
++		 * of a type the page can't show, refused by hlcache, is
++		 * not fetched again for each element that shows it) */
+ 	} else {
+ 		/* We're the only user, so abort any fetch in progress */
+ 		if (object->fetch.fetch != NULL) {
+@@ -4190,6 +4203,12 @@
  	return handle->object != NULL ? handle->object->url : NULL;
  }
  
@@ -3918,6 +4557,135 @@
   * Retrieve source data of a low-level cache object
   *
   * \param handle  Handle to retrieve source data from
+--- a/desktop/browser_window.c
++++ b/desktop/browser_window.c
+@@ -53,6 +53,7 @@
+ #include "javascript/js.h"
+ 
+ #include "desktop/browser_private.h"
++#include "desktop/qos_logs.h"
+ #include "desktop/scrollbar.h"
+ #include "desktop/gui_internal.h"
+ #include "desktop/download.h"
+@@ -4598,6 +4599,13 @@
+ 	struct browser_window *root = browser_window_get_root(bw);
+ 
+ 	assert(msg != NULL);
++
++	/* QOS: the console log (option console_log) */
++	qos_log_console(log_level == BW_CS_FLAG_LEVEL_ERROR ? "error" :
++			log_level == BW_CS_FLAG_LEVEL_WARN ? "warn" :
++			log_level == BW_CS_FLAG_LEVEL_INFO ? "info" :
++			log_level == BW_CS_FLAG_LEVEL_DEBUG ? "debug" : "log",
++			msg, msglen);
+ 	/* We don't assert msglen > 0, if someone wants to log a real empty
+ 	 * string then we won't stop them.  It does sometimes happen from
+ 	 * JavaScript for example.
+--- a/desktop/Makefile
++++ b/desktop/Makefile
+@@ -14,7 +14,7 @@
+ # between RISC OS, GTK, BeOS and AmigaOS builds
+ S_BROWSER := bitmap.c browser.c browser_window.c browser_history.c \
+ 	download.c frames.c netsurf.c cw_helper.c \
+-	save_complete.c save_text.c selection.c textinput.c gui_factory.c \
++	save_complete.c save_text.c selection.c textinput.c gui_factory.c qos_logs.cpp qos_js_console.cpp \
+ 	save_pdf.c font_haru.c
+ 
+ S_BROWSER := $(addprefix desktop/,$(S_BROWSER))
+--- a/desktop/options.h
++++ b/desktop/options.h
+@@ -147,6 +147,14 @@
+ /** Cookie jar location */
+ NSOPTION_STRING(cookie_jar, NULL)
+ 
++/** QOS: the syslog server ("HOST[:PORT]", an address or a name) the console log (scripts'
++ * messages, uncaught errors) and the network log (fetches) stream to */
++NSOPTION_STRING(syslog, NULL)
++
++/** QOS: the UDP port of the remote JavaScript console (0: none;
++ * desktop/qos_js_console.h) */
++NSOPTION_INTEGER(js_console, 0)
++
+ /** Home page location */
+ NSOPTION_STRING(homepage_url, NULL)
+ 
+--- a/desktop/qos_js_console.h
++++ b/desktop/qos_js_console.h
+@@ -0,0 +1,34 @@
++/*
++ * QOS: a remote JavaScript console. With the option js_console (a UDP
++ * port), NetSurf runs each datagram it receives there as JavaScript in the
++ * current page and sends the result (or the error with its stack) back to
++ * the sender; both also go to the console log. ports/netsurf/nsjs.py is
++ * the other side.
++ */
++
++#ifndef NETSURF_DESKTOP_QOS_JS_CONSOLE_H
++#define NETSURF_DESKTOP_QOS_JS_CONSOLE_H
++
++#include <stddef.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++struct browser_window;
++
++/* The window whose page runs what arrives (the frontend's newest one);
++ * the first starts listening */
++void qos_js_console_set_window(struct browser_window *bw);
++
++/* The window goes away */
++void qos_js_console_forget_window(struct browser_window *bw);
++
++/* The page's answer to what is running (from __qosConsoleReply) */
++void qos_js_console_reply(const char *text, size_t length);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
+--- a/desktop/qos_logs.h
++++ b/desktop/qos_logs.h
+@@ -0,0 +1,37 @@
++/*
++ * QOS: two logs, independent of -v and cheap enough to leave on, streamed
++ * to a syslog server (option syslog): the console log (scripts' console
++ * messages and uncaught errors) and the network log (every fetch's start
++ * and end). Each line starts with the seconds since NetSurf started.
++ */
++
++#ifndef NETSURF_DESKTOP_QOS_LOGS_H
++#define NETSURF_DESKTOP_QOS_LOGS_H
++
++#include <stddef.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/* A console message (kind: "log", "error", ...) */
++void qos_log_console(const char *kind, const char *msg, size_t length);
++
++/* A line of the network log (printf format) */
++void qos_log_net(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
++
++/* A rebuild of a page's box tree took this long (counted for the busy
++ * lines of the network log) */
++void qos_log_note_rebox(double seconds);
++
++/* The rebuilds noted since the last call: their time and number */
++void qos_log_take_reboxes(double *seconds, unsigned int *count);
++
++/* Seconds since NetSurf started (the logs' time) */
++double qos_log_seconds(void);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
 --- a/frontends/framebuffer/gui.c
 +++ b/frontends/framebuffer/gui.c
 @@ -34,6 +34,7 @@
@@ -3928,7 +4696,15 @@
  #include "netsurf/browser_window.h"
  #include "netsurf/keypress.h"
  #include "desktop/browser_history.h"
-@@ -470,6 +471,7 @@
+@@ -45,6 +46,7 @@
+ #include "content/fetch.h"
+ 
+ #include "framebuffer/gui.h"
++#include "desktop/qos_js_console.h"
+ #include "framebuffer/fbtk.h"
+ #include "framebuffer/framebuffer.h"
+ #include "framebuffer/schedule.h"
+@@ -470,6 +472,7 @@
  {
  	if (type < fetype) {
  		fename = name;
@@ -3936,7 +4712,7 @@
  	}
  }
  
-@@ -490,11 +492,11 @@
+@@ -490,11 +493,11 @@
  
  	fewidth = nsoption_int(window_width);
  	if (fewidth <= 0) {
@@ -3950,7 +4726,7 @@
  	}
  
  	if ((nsoption_charp(homepage_url) != NULL) && 
-@@ -554,11 +556,17 @@
+@@ -554,11 +557,17 @@
   * @param defaults The option table to update.
   * @return error status.
   */
@@ -3968,7 +4744,23 @@
  
  	if (nsoption_charp(cookie_file) == NULL ||
  	    nsoption_charp(cookie_jar) == NULL) {
-@@ -1890,8 +1898,10 @@
+@@ -1834,6 +1843,7 @@
+ 	/* associate the gui window with the underlying browser window
+ 	 */
+ 	gw->bw = bw;
++	qos_js_console_set_window(bw);	/* QOS */
+ 
+ 	create_normal_browser_window(gw, nsoption_int(fb_furniture_size));
+ 
+@@ -1849,6 +1859,7 @@
+ static void
+ gui_window_destroy(struct gui_window *gw)
+ {
++	qos_js_console_forget_window(gw->bw);	/* QOS */
+ 	gui_window_remove_from_window_list(gw);
+ 
+ 	fbtk_destroy_widget(gw->window);
+@@ -1890,8 +1901,10 @@
  {
  	struct browser_widget_s *bwidget = fbtk_get_userpw(g->browser);
  
@@ -3981,7 +4773,7 @@
  
  	return true;
  }
-@@ -2231,6 +2241,10 @@
+@@ -2231,6 +2244,10 @@
  		die("NetSurf failed to initialise");
  	}
  
@@ -3992,13 +4784,80 @@
  	/* Override, since we have no support for non-core SELECT menu */
  	nsoption_set_bool(core_select_menu, true);
  
-@@ -2240,6 +2254,7 @@
+@@ -2240,6 +2257,7 @@
  	nsfb = framebuffer_initialise(fename, fewidth, feheight, febpp);
  	if (nsfb == NULL)
  		die("Unable to initialise framebuffer");
 +	nsfb_get_geometry(nsfb, &fewidth, &feheight, NULL);
  
  	framebuffer_set_cursor(&pointer_image);
+ 
+--- a/frontends/framebuffer/schedule.c
++++ b/frontends/framebuffer/schedule.c
+@@ -23,6 +23,14 @@
+ #include "utils/log.h"
+ 
+ #include "framebuffer/schedule.h"
++#include "desktop/qos_logs.h"
++
++/* QOS: work of the main thread longer than this is in the network log, so
++ * that a fetch waiting for it can be explained */
++#define QOS_SLOW_SECONDS 0.1
++
++/* QOS: when schedule_run last returned (0: not yet) */
++static double qos_left_at;
+ 
+ /* linked list of scheduled callbacks */
+ static struct nscallback *schedule_list = NULL;
+@@ -125,8 +133,26 @@
+ }
+ 
+ /* exported function documented in framebuffer/schedule.h */
++static int schedule_run_callbacks(void);
++
+ int schedule_run(void)
+ {
++	/* QOS: time spent outside the scheduler (input, redraw) */
++	{
++		double qos_now = qos_log_seconds();
++		if (qos_left_at != 0 && qos_now - qos_left_at >= QOS_SLOW_SECONDS) {
++			qos_log_net("busy %.3f s outside the scheduler",
++					qos_now - qos_left_at);
++		}
++	}
++	int qos_result = schedule_run_callbacks();
++	qos_left_at = qos_log_seconds();
++	return qos_result;
++}
++
++/* the callbacks that are due (schedule_run) */
++static int schedule_run_callbacks(void)
++{
+ 	struct timeval tv;
+ 	struct timeval nexttime;
+ 	struct timeval rettime;
+@@ -157,7 +183,21 @@
+                                 prev_nscb->next = unlnk_nscb->next;
+                         }
+ 
+-                        unlnk_nscb->callback(unlnk_nscb->p);
++                        {
++                                double qos_start = qos_log_seconds();
++                                double qos_rebox;
++                                unsigned int qos_reboxes;
++                                qos_log_take_reboxes(&qos_rebox, &qos_reboxes);
++                                unlnk_nscb->callback(unlnk_nscb->p);
++                                double qos_took = qos_log_seconds() - qos_start;
++                                qos_log_take_reboxes(&qos_rebox, &qos_reboxes);
++                                if (qos_took >= QOS_SLOW_SECONDS) {
++                                        qos_log_net("busy %.3f s in callback %p (%p), of it %.3f s in %u page rebuilds",
++                                                qos_took,
++                                                (void *)unlnk_nscb->callback,
++                                                unlnk_nscb->p, qos_rebox, qos_reboxes);
++                                }
++                        }
+ 
+                         free(unlnk_nscb);
  
 --- a/include/netsurf/content.h
 +++ b/include/netsurf/content.h

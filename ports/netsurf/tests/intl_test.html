@@ -1,0 +1,59 @@
+<!doctype html><meta charset=utf-8>
+<script>
+var r = [];
+function t(name, f) { try { r.push(f() ? 1 : name); } catch (x) { r.push(name + ':' + x); } }
+t('tag', function () { return Object.prototype.toString.call(Intl) === '[object Intl]'; });
+// Collator
+t('coll', function () {
+	var c = new Intl.Collator(undefined, {numeric: true, sensitivity: 'base'});
+	var list = ['file10', 'File2', 'file1', 'é', 'e', 'b'].sort(c.compare);
+	return list.join() === 'b,é,e,file1,File2,file10' && c.compare('a', 'A') === 0 && c.compare === c.compare &&
+		c.resolvedOptions().numeric === true && c.resolvedOptions().locale === 'en-US';
+});
+t('collfn', function () { return Intl.Collator().compare('a', 'b') === -1; });
+// NumberFormat
+t('num', function () {
+	return new Intl.NumberFormat().format(1234567.891) === '1,234,567.891' &&
+		new Intl.NumberFormat('en', {style: 'percent'}).format(0.256) === '26%' &&
+		new Intl.NumberFormat('en', {maximumFractionDigits: 2}).format(1.005) === '1.01' &&
+		Intl.NumberFormat().resolvedOptions().locale === 'en-US';
+});
+t('numrange', function () {
+	try { new Intl.NumberFormat('en', {style: 'currency', currency: 'EUR'}); } catch (x) { return x instanceof RangeError; }
+	return false;
+});
+// DateTimeFormat
+t('date', function () {
+	var d = new Date(Date.UTC(2026, 11, 22, 13, 5, 9));
+	return new Intl.DateTimeFormat('en-US', {timeZone: 'UTC'}).format(d) === '12/22/2026' &&
+		new Intl.DateTimeFormat('en-US', {dateStyle: 'medium', timeStyle: 'short'}).format(d) === 'Dec 22, 2026, 1:05 PM' &&
+		Intl.DateTimeFormat().resolvedOptions().timeZone === 'UTC' &&
+		typeof new Intl.DateTimeFormat().format() === 'string';
+});
+t('daterange', function () {
+	try { new Intl.DateTimeFormat('en', {timeZone: 'Europe/Amsterdam'}); } catch (x) { return x instanceof RangeError; }
+	return false;
+});
+// Segmenter: grapheme clusters, indices in UTF-16 code units
+t('seg', function () {
+	var s = new Intl.Segmenter(undefined, {granularity: 'grapheme'});
+	var text = 'e\u0301a\uD83D\uDC4D\uD83C\uDFFDb';	// e + accent, a, thumbs up + skin tone, b
+	var parts = Array.from(s.segment(text));
+	return parts.length === 4 && parts[0].segment === 'e\u0301' && parts[1].index === 2 &&
+		parts[2].segment === '\uD83D\uDC4D\uD83C\uDFFD' && parts[3].index === 7 && parts[0].input === text &&
+		s.segment(text).containing(4).segment === '\uD83D\uDC4D\uD83C\uDFFD' && s.segment(text).containing(9) === undefined;
+});
+t('segword', function () {
+	try { new Intl.Segmenter('en', {granularity: 'word'}); } catch (x) { return x instanceof RangeError; }
+	return false;
+});
+t('segnew', function () {
+	try { Intl.Segmenter(); } catch (x) { return x instanceof TypeError; }
+	return false;
+});
+t('supported', function () {
+	var l = Intl.Segmenter.supportedLocalesOf(['en-GB', 'nl', 'en']);
+	return l.length === 2 && l[0] === 'en-GB';
+});
+console.log('INTL ' + r.join(','));
+</script>

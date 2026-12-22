@@ -1,0 +1,42 @@
+<!doctype html><meta charset=utf-8>
+<div id=d>a<b>1</b><i>2</i></div><p id=e></p><p id=u>héllo wörld</p>
+<svg id=s><circle r=1></circle></svg>
+<script>
+var d = document.getElementById('d'), b = d.children[0], r = [];
+// replaceChildren: arguments become the only children, strings as text
+d.replaceChildren(b, 'x', document.createElement('u'));
+r.push(d.childNodes.length === 3 && d.firstChild === b && d.childNodes[1].data === 'x' && d.lastChild.tagName === 'U');
+d.replaceChildren();
+r.push(d.childNodes.length === 0);
+// an invalid insertion throws and changes nothing
+d.appendChild(document.createElement('s'));
+var threw = false;
+try { d.replaceChildren(document.documentElement); } catch (x) {
+	threw = x instanceof DOMException && x instanceof Error && x.name === 'HierarchyRequestError' && x.code === 3 &&
+		x.code === DOMException.HIERARCHY_REQUEST_ERR && typeof x.stack === 'string';
+}
+r.push(threw && d.childNodes.length === 1);
+// textContent: "" for an empty element, null for the document, whole UTF-8 text
+r.push(document.getElementById('e').textContent === '' && document.textContent === null);
+r.push(document.getElementById('u').textContent === 'héllo wörld');
+// SVGElement: elements in the SVG namespace, not HTML ones
+var s = document.getElementById('s');
+r.push(typeof SVGElement === 'function' && s instanceof SVGElement && s.firstChild instanceof SVGElement &&
+	s instanceof Element && !(d instanceof SVGElement) && !(s instanceof HTMLElement));
+// DOMException itself
+var e = new DOMException('m', 'NotFoundError'), e2 = new DOMException();
+r.push(e.message === 'm' && e.name === 'NotFoundError' && e.code === 8 && e2.name === 'Error' && e2.message === '' &&
+	e2.code === 0 && String(e) === 'NotFoundError: m' && Object.keys(e).length === 0);
+// insertBefore, appendChild, removeChild, replaceChild: null child, fragments, errors
+var p = document.createElement('div'), h = p.appendChild(document.createElement('i')), x = document.createElement('b');
+var f = document.createDocumentFragment(); f.appendChild(x);
+r.push(p.insertBefore(x, h.nextSibling) === x && p.lastChild === x && f.childNodes.length === 0);
+var y = document.createElement('u'); p.insertBefore(y, null); var z = document.createElement('s'); p.insertBefore(z, undefined);
+r.push(p.childNodes.length === 4 && p.childNodes[2] === y && p.lastChild === z);
+var e1 = null, e2 = null, e3 = null;
+try { p.removeChild(document.createElement('q')); } catch (e) { e1 = e; }
+try { p.appendChild('text'); } catch (e) { e2 = e; }
+try { p.replaceChild(document.createElement('q'), document.createElement('q')); } catch (e) { e3 = e; }
+r.push(e1 instanceof DOMException && e1.name === 'NotFoundError' && e2 instanceof TypeError && e3 && e3.name === 'NotFoundError');
+console.log('RC ' + r.join(','));
+</script>

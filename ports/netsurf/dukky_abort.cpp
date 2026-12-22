@@ -3,7 +3,7 @@
  * AbortSignal.prototype; aborting sets aborted and reason and fires abort
  * at it (onabort, then the listeners: dukky_fire_object_event). An abort
  * without a reason gets an AbortError, AbortSignal.timeout a TimeoutError
- * (Errors with those names: there is no DOMException here). Installed by
+ * (DOMExceptions). Installed by
  * dukky_globals.cpp. Copied to content/handlers/javascript/duktape by
  * ports/netsurf.sh. */
 #include <stdbool.h>
@@ -46,14 +46,6 @@ static void push_signal(duk_context *ctx)
 	duk_put_prop_string(ctx, -2, ABORTED_MAGIC);
 }
 
-/* Pushes an Error named name */
-static void push_named_error(duk_context *ctx, const char *name, const char *message)
-{
-	duk_push_error_object(ctx, DUK_ERR_ERROR, "%s", message);
-	duk_push_string(ctx, name);
-	duk_put_prop_string(ctx, -2, "name");
-}
-
 /* Aborts the signal at idx with the reason at reason_idx (undefined: an
  * AbortError), unless it is aborted already */
 static void abort_signal(duk_context *ctx, duk_idx_t idx, duk_idx_t reason_idx)
@@ -69,7 +61,7 @@ static void abort_signal(duk_context *ctx, duk_idx_t idx, duk_idx_t reason_idx)
 	duk_push_boolean(ctx, true);
 	duk_put_prop_string(ctx, idx, ABORTED_MAGIC);
 	if (duk_is_undefined(ctx, reason_idx)) {
-		push_named_error(ctx, "AbortError", "signal is aborted without reason");
+		dukky_push_dom_exception(ctx, "AbortError", "signal is aborted without reason");
 	} else {
 		duk_dup(ctx, reason_idx);
 	}
@@ -118,7 +110,7 @@ static duk_ret_t static_abort(duk_context *ctx)
 static duk_ret_t timeout_tick(duk_context *ctx)
 {
 	duk_push_this(ctx);
-	push_named_error(ctx, "TimeoutError", "signal timed out");
+	dukky_push_dom_exception(ctx, "TimeoutError", "signal timed out");
 	abort_signal(ctx, -2, -1);
 	return 0;
 }

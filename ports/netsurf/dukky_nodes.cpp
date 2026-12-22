@@ -5,6 +5,7 @@
  * in ports/netsurf). Copied to content/handlers/javascript/duktape by
  * ports/netsurf.sh. The arguments of the operations are on the value stack
  * from index 0 on: nodes, or anything else as the text of a text node. */
+#include <vector>
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
@@ -22,16 +23,39 @@ extern "C" {
 #include "javascript/duktape/dukky.h"
 }
 
-/* A DOM error as a JavaScript one */
-static duk_ret_t throw_dom(duk_context *ctx, dom_exception err)
+/* A DOM error as a JavaScript one: a DOMException with the name WebIDL
+ * gives its code (dukky.h) */
+duk_ret_t dukky_throw_dom_error(duk_context *ctx, dom_exception err)
 {
 	switch (err) {
+	case DOM_INDEX_SIZE_ERR:
+		return dukky_throw_dom_exception(ctx, "IndexSizeError", "the index is out of range");
 	case DOM_HIERARCHY_REQUEST_ERR:
-		return duk_error(ctx, DUK_ERR_ERROR, "HierarchyRequestError: the node can't be inserted there");
+		return dukky_throw_dom_exception(ctx, "HierarchyRequestError", "the node can't be inserted there");
 	case DOM_WRONG_DOCUMENT_ERR:
-		return duk_error(ctx, DUK_ERR_ERROR, "WrongDocumentError: the node belongs to another document");
+		return dukky_throw_dom_exception(ctx, "WrongDocumentError", "the node belongs to another document");
+	case DOM_INVALID_CHARACTER_ERR:
+		return dukky_throw_dom_exception(ctx, "InvalidCharacterError", "the name has a character it can't have");
+	case DOM_NO_MODIFICATION_ALLOWED_ERR:
+		return dukky_throw_dom_exception(ctx, "NoModificationAllowedError", "the node can't be changed");
 	case DOM_NOT_FOUND_ERR:
-		return duk_error(ctx, DUK_ERR_ERROR, "NotFoundError: the node isn't a child of this one");
+		return dukky_throw_dom_exception(ctx, "NotFoundError", "the node isn't a child of this one");
+	case DOM_NOT_SUPPORTED_ERR:
+		return dukky_throw_dom_exception(ctx, "NotSupportedError", "that isn't supported");
+	case DOM_INUSE_ATTRIBUTE_ERR:
+		return dukky_throw_dom_exception(ctx, "InUseAttributeError", "the attribute belongs to another element");
+	case DOM_INVALID_STATE_ERR:
+		return dukky_throw_dom_exception(ctx, "InvalidStateError", "the object isn't in a state for that");
+	case DOM_SYNTAX_ERR:
+		return dukky_throw_dom_exception(ctx, "SyntaxError", "the string doesn't parse");
+	case DOM_INVALID_MODIFICATION_ERR:
+		return dukky_throw_dom_exception(ctx, "InvalidModificationError", "that change isn't possible");
+	case DOM_NAMESPACE_ERR:
+		return dukky_throw_dom_exception(ctx, "NamespaceError", "the namespace doesn't fit the name");
+	case DOM_INVALID_ACCESS_ERR:
+		return dukky_throw_dom_exception(ctx, "InvalidAccessError", "the object doesn't support that");
+	case DOM_TYPE_MISMATCH_ERR:
+		return dukky_throw_dom_exception(ctx, "TypeMismatchError", "the type doesn't fit");
 	case DOM_NO_MEM_ERR:
 		return duk_error(ctx, DUK_ERR_RANGE_ERROR, "out of memory");
 	default:
@@ -64,6 +88,20 @@ static dom_node *node_argument(duk_context *ctx, duk_idx_t idx)
 	priv = static_cast<node_private_t *>(duk_get_pointer(ctx, -1));
 	duk_pop(ctx);
 	return priv != NULL ? priv->node : NULL;
+}
+
+/* Argument idx as a node (dukky.h): a TypeError if it isn't one; NULL
+ * for null or undefined if is_nullable */
+dom_node *dukky_require_node(duk_context *ctx, duk_idx_t idx, bool is_nullable, const char *method)
+{
+	if (is_nullable && (duk_is_null(ctx, idx) || duk_is_undefined(ctx, idx))) {
+		return NULL;
+	}
+	dom_node *node = node_argument(ctx, idx);
+	if (node == NULL) {
+		duk_error(ctx, DUK_ERR_TYPE_ERROR, "%s: argument %d is not a Node", method, (int)idx + 1);
+	}
+	return node;
 }
 
 /* Whether node is one of the arguments */
@@ -155,7 +193,7 @@ static duk_ret_t insert_arguments(duk_context *ctx, dom_node *parent, dom_node *
 	if (reference != NULL) {
 		dom_node_unref(reference);
 	}
-	return err == DOM_NO_ERR ? 0 : throw_dom(ctx, err);
+	return err == DOM_NO_ERR ? 0 : dukky_throw_dom_error(ctx, err);
 }
 
 /* The first sibling of node in a direction that isn't an argument; a
@@ -190,6 +228,54 @@ duk_ret_t dukky_parent_prepend(duk_context *ctx, dom_node *parent)
 		first = NULL;
 	}
 	return insert_arguments(ctx, parent, first);
+}
+
+/* The DOM's replaceChildren: the arguments become parent's only children.
+ * They are inserted first, which checks that they may be (nothing changes
+ * if not), then the children from before go, but for the arguments. (No
+ * error is thrown here: old_children must be gone first.) */
+static dom_exception replace_children(duk_context *ctx, dom_node *parent)
+{
+	duk_idx_t count = duk_get_top(ctx);
+	std::vector<dom_node *> old_children;
+	dom_node *child = NULL;
+	dom_exception err = dom_node_get_first_child(parent, &child);
+	while (err == DOM_NO_ERR && child != NULL) {
+		dom_node *next = NULL;
+		old_children.push_back(child);
+		err = dom_node_get_next_sibling(child, &next);
+		child = next;
+	}
+
+	dom_node *node = NULL;
+	if (err == DOM_NO_ERR) {
+		err = convert_nodes(ctx, count, parent, &node);
+	}
+	if (err == DOM_NO_ERR && node != NULL) {
+		dom_node *spare = NULL;
+		err = dom_node_insert_before(parent, node, NULL, &spare);
+		dom_node_unref(node);
+		if (spare != NULL) {
+			dom_node_unref(spare);
+		}
+	}
+	for (dom_node *old_child : old_children) {
+		if (err == DOM_NO_ERR && !is_argument(ctx, count, old_child)) {
+			dom_node *removed = NULL;
+			err = dom_node_remove_child(parent, old_child, &removed);
+			if (removed != NULL) {
+				dom_node_unref(removed);
+			}
+		}
+		dom_node_unref(old_child);
+	}
+	return err;
+}
+
+duk_ret_t dukky_parent_replace_children(duk_context *ctx, dom_node *parent)
+{
+	dom_exception err = replace_children(ctx, parent);
+	return err == DOM_NO_ERR ? 0 : dukky_throw_dom_error(ctx, err);
 }
 
 duk_ret_t dukky_child_before(duk_context *ctx, dom_node *child)
@@ -260,7 +346,7 @@ duk_ret_t dukky_child_replace_with(duk_context *ctx, dom_node *child)
 		dom_node_unref(next);
 	}
 	dom_node_unref(parent);
-	return err == DOM_NO_ERR ? 0 : throw_dom(ctx, err);
+	return err == DOM_NO_ERR ? 0 : dukky_throw_dom_error(ctx, err);
 }
 
 duk_ret_t dukky_child_remove(duk_context *ctx, dom_node *child)
@@ -276,7 +362,7 @@ duk_ret_t dukky_child_remove(duk_context *ctx, dom_node *child)
 		dom_node_unref(removed);
 	}
 	dom_node_unref(parent);
-	return err == DOM_NO_ERR ? 0 : throw_dom(ctx, err);
+	return err == DOM_NO_ERR ? 0 : dukky_throw_dom_error(ctx, err);
 }
 
 /* The first element child from one end; a reference, NULL if none */
