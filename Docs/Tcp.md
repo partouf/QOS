@@ -143,8 +143,8 @@ mss                  1460     # what this side announces (Ethernet)
 default_peer_mss     536      # when the peer's SYN names none (RFC 9293 §3.7.1)
 ack_every            2        # full segments before an in-order ACK goes out at once (RFC 5681 §4.2)
 duplicate_acks       3        # fast retransmit after this many (RFC 5681)
-send_buffer          16384    # per connection, at most 4194304
-receive_buffer       1048576
+send_buffer          16384    # per connection, at most 1073725440 (the largest TCP window)
+receive_buffer       134217728
 zero_window_probe    200      # first probe of a zero window, then doubling up to max_rto
 time_wait            60000    # 2MSL
 max_connections      65536    # at most (all ports); slots are made as connections need them
@@ -297,8 +297,8 @@ results, `std::byte` spans).
 - **Locks:** per slot for its state and rings; the table lock only for
   lookups; one drainer per interface instead of every waiter fighting over
   the card.
-- **Memory:** a slot is small; its rings (16KB to send, 64KB growing to 1MB
-  to receive with the defaults) are taken only while its connection is
+- **Memory:** a slot is small; its rings (16KB to send, 64KB growing to 128MB
+  to receive with the defaults; 1MB until 2026-12-22) are taken only while its connection is
   open. 65536 slots at most by default (as many as there are ports), made
   in blocks of 64 as connections need them (32 fixed slots until
   2026-12-20: Claude Code's Node with its open connections, and short
@@ -308,7 +308,10 @@ results, `std::byte` spans).
   and doubles, up to `receive_buffer`, whenever more than half of it holds
   what the program hasn't read (`grow_receive`, after each segment:
   `ByteRing::move_to` keeps the unread bytes and the out-of-order pieces);
-  the window scale the SYN offers is the one for `receive_buffer`. Tested:
+  the window scale the SYN offers is the one for `receive_buffer` (11 for
+  128MB: windows in steps of 2KB). A ring that can't grow (no heap left)
+  stays as it is. Both buffers may be set up to the largest window a
+  header can say, 65535 << 14 (`tcp::MAX_BUFFER`). Tested:
   5MB over loopback in 246 ms, the ring growing from 64KB to 1MB. `netstack` (91KB now) stays well under
   the modules' 128KB limit.
 

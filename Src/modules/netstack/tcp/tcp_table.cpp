@@ -22,7 +22,6 @@ constexpr std::uint32_t INDEX_BITS = 16;	// TcpTable::MAX_SLOTS
 constexpr std::uint32_t INDEX_MASK = (1u << INDEX_BITS) - 1;
 constexpr std::uint32_t GENERATIONS = 1u << (32 - INDEX_BITS);	// the top value would make NONE
 constexpr std::uint32_t MIN_BUFFER = 512;
-constexpr std::uint32_t MAX_BUFFER = 4 * 1024 * 1024;	// as etc/tcp.conf allows
 constexpr std::uint32_t SEQUENCE_TICKS_PER_MS = 250;	// RFC 6528's 4 microsecond clock
 
 constexpr std::uint32_t TCP_START = transmit::PROTOCOL_START;
@@ -143,7 +142,7 @@ std::uint32_t TcpTable::buffer_size(const std::uint32_t requested, const std::ui
 {
 	namespace detail = netstack::tcp_table::detail;
 	const auto size = requested == 0 ? standard : requested;
-	return size < detail::MIN_BUFFER ? detail::MIN_BUFFER : size > detail::MAX_BUFFER ? detail::MAX_BUFFER : size;
+	return size < detail::MIN_BUFFER ? detail::MIN_BUFFER : size > tcp::MAX_BUFFER ? tcp::MAX_BUFFER : size;
 }
 
 tcp::SequenceNumber TcpTable::initial_sequence(const tcp::Endpoint &local, const tcp::Endpoint &remote,

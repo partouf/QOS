@@ -19,6 +19,10 @@
 
 namespace netstack::tcp {
 
+// The largest send or receive buffer: the largest window a header can say
+// (65535 shifted by RFC 7323's largest scale, 14)
+constexpr std::uint32_t MAX_BUFFER = 0xFFFFu << 14;
+
 struct TcpSettings {
 	std::uint32_t connect_timeout = 75000;		// SYN-SENT: give up connecting
 	std::uint32_t syn_retries = 5;			// SYN or SYN-ACK sent at most this many times again
@@ -35,7 +39,7 @@ struct TcpSettings {
 	std::uint32_t ack_every = 2;			// segments with data before an in-order ACK goes out at once
 	std::uint32_t duplicate_acks = 3;		// fast retransmit after this many (RFC 5681)
 	std::uint32_t send_buffer = 16384;		// per connection
-	std::uint32_t receive_buffer = 1048576;		// per connection; above 65535 with window scaling, if the peer does it too
+	std::uint32_t receive_buffer = 134217728;	// per connection, 128MB; above 65535 with window scaling, if the peer does it too
 	std::uint32_t zero_window_probe = 200;		// first probe of a zero window, then doubling up to max_rto
 	std::uint32_t time_wait = 60000;		// 2MSL (also how long FIN-WAIT-2 waits for the peer's FIN)
 	std::uint32_t max_connections = 65536;	// at most (all ports); slots are made as connections need them
