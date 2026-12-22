@@ -278,9 +278,59 @@ and its daemon `sbin/probed` exist only on development images:
   an image that has either, so a release-signed `probe` can't exist; a
   release QKernel refuses an unsigned or development-signed one anyway.
 
-Nothing else needs `mods/probe` at boot; the programs that import it
-don't start without it: `data/bin/installer` (the install CD's, a
-development image) and the test program `grouptest`.
+Nothing else needs `mods/probe` at boot; the test program `grouptest`,
+which imports it, doesn't start without it.
+
+### The installer on release images
+
+The install CD's `sbin/installer` (`tools/make_survey_disk.sh ISO=...
+INSTALL=1`) writes QOS's volume onto a disk raw, sector 0 included, but
+without `probe`: `ata` has three exports for it, `raw_read`,
+`raw_write` and `raw_flush` (`qos/modules/ata.h`, `Docs/Modules.md`),
+which
+
+- work only while QOS runs from a disk in memory (memdisk, what the CD
+  boots) and only on a disk `ata::allow_writes` unlocked: a QOS running
+  from its own disk refuses them always, so on an installed machine
+  nothing reaches QOS's own sectors through them. Booting a CD of one's
+  own already means control of the machine and its disks;
+- are for groups 0 and 1 only (QKernel's export check: a program of
+  group 2 or higher is ended at the call).
+
+So the installer runs in group 1: `make_survey_disk.sh` puts it and the
+script `sbin/survey` with group 1 when `INSTALL` is set (2 otherwise),
+and `mods/startup` runs `sbin/survey` (with `bin/sh`) in its file's group,
+1 or 2 (a file of group 0 runs in 1; a higher group isn't run). What the
+script starts runs in group 1 too (but `sbin/sudokey`, started with
+`place group 2`, so `etc/sudo_allow` stays of group 2: `Docs/Sudo.md`), so
+`bin/sh`, `sbin/installer`,
+`sbin/sudokey`, `sbin/dmesg`, the `bin/` programs of the survey and their
+libraries must be signed: `tools/sign_release.sh` signs everything in
+`bin/`, `sbin/` and `lib/` of the release image, and with
+`QOS_RELEASE=1` `make_survey_disk.sh` puts `sbin/installer` and
+`sbin/dmesg` (which aren't on the image) signed with the release key (it
+asks the passphrase). A release install CD:
+
+    QOS_64=1 QOS_RELEASE=1 ./build.sh kernel data ...   # the release image
+    tools/sign_release.sh Output/qos64.img
+    QOS_RELEASE=1 ISO=install.iso INSTALL=1 tools/make_survey_disk.sh
+
+(`QOS_IMAGE=path` starts from another image than the build's.)
+`make_survey_disk.sh` copes with an image without `sbin/probed`.
+
+Tested in QEMU (64-bit, `Output/ports/rawinstall/`, one blank 1GB disk on
+AHCI, `PAUSE=0`): a development CD installs as before and the disk
+boots; a release CD made from a copy of `Output/qos64.img` with a release
+QKernel, a test release key's `etc/trusted_keys`, no `mods/probe` and
+`sbin/probed`, signed by `sign_release.sh` (`QOS_SIGNING_KEYS=` a test
+key directory), boots as a release image, runs the survey, `sudokey` and
+the installer in group 1 with no file refused, installs (`etc/sudo_allow`
+of group 2), and the installed disk boots as a release image (`sudod`
+runs); `readelf -d` of the installer lists no `probe`. On a QOS booted
+from its own disk, `data/test/grouptest raw 2` in group 1 gets
+`NOT_FROM_MEMORY` for `raw_read`, `raw_write` and `raw_flush` (the disk
+unchanged by md5, `allow_writes` called first), and in group 2 is ended
+at `raw_read`.
 
 ## What is not protected
 
@@ -289,7 +339,9 @@ development image) and the test program `grouptest`.
   (Monocypher's check alone is several KB). Whoever can write them
   controls everything after. `sbin/update` checks a QKernel's signature
   before it installs it, the only check it gets.
-- **Raw disk access on a development image** (`probe`, above). Group 3's
+- **Raw disk access on a development image** (`probe`, above), and
+  `ata`'s raw exports for groups 0-1 while QOS runs from a disk in memory
+  (the installer, above). Group 3's
   partition tools (`fdisk`, `mkfs`) can't reach QOS's own sectors: `fs`
   claims the root's range (sectors 0 to 65535 of the boot disk) through
   `ata::claim`, and `ata` refuses every table change that would put a
@@ -299,7 +351,7 @@ development image) and the test program `grouptest`.
   allowed with QOS's boot code kept, `add free` starting at 65536, the
   volume unchanged); `mkfs` formats only partitions.
 - **What checked programs read:** scripts (`sbin/survey`, run by `bin/sh`
-  in group 2), configuration files (`etc/*.conf`), Linux programs that
+  in its file's group, 1 or 2), configuration files (`etc/*.conf`), Linux programs that
   `bin/linux` loads itself, code a program maps on its own.
 - **Programs in groups 3 to 9,** by design.
 - **Old versions:** a module signed earlier stays valid; there is no

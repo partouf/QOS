@@ -16,6 +16,7 @@
 #include "qos/modules/programs.h"
 #include "qos/abi/module_api.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <string_view>
 
@@ -33,16 +34,19 @@ constexpr std::uint32_t SSHD_GROUP = programs::GROUP_USERS + 1;
 
 // A machine's survey (tools/make_survey_disk.sh): the script sbin/survey,
 // on terminal 0 (the screen, and COM1), shown. Only one of group 2 or
-// lower: it runs as a daemon (dmesg), so nobody of less privilege may
-// have put it there.
+// lower, run in its file's group: 2 as a daemon (dmesg), 1 on the install
+// CD (sbin/installer, whose raw disk calls are for group 1), never 0 (a
+// file of group 0 runs in 1). Nobody of less privilege can have put it
+// there.
 void run_survey()
 {
 	fs::Entry entry{};
 	if (!fs::status("sbin/survey"sv, entry) || entry.type != fs::Type::REGULAR || entry.group > programs::GROUP_DAEMONS) {
 		return;
 	}
+	const auto group = std::max<std::uint32_t>(entry.group, programs::GROUP_MODULES);
 	if (programs::run(programs::IfNoFreeCore::WAIT, "bin/sh"sv, {"sbin/survey"sv}, {.terminal = 0,
-		.sharing = programs::Sharing::ALLOWED, .group = programs::GROUP_DAEMONS}) != programs::FAILED) {
+		.sharing = programs::Sharing::ALLOWED, .group = group}) != programs::FAILED) {
 		static_cast<void>(channels::show(static_cast<channels::Terminal>(0)));
 	}
 }

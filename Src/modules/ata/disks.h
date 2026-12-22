@@ -46,6 +46,10 @@ bool write_partition(Disk disk, std::uint32_t index, std::uint64_t lba, std::uin
 // the disk's table as read; false if there is none
 bool numbered_partition(Disk disk, std::uint32_t number, qos::storage::partition_table::Partition &partition);
 
+// Whether the boot disk is in memory (memdisk): then the machine's disks
+// are only read, unless allow_writes() lifted that for one
+bool is_booted_from_memory();
+
 // For changing tables and volumes (table_changes.h):
 // whether there is such a disk and it may be written (the memdisk rule)
 bool is_writable(Disk disk);

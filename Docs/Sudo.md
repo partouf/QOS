@@ -105,7 +105,10 @@ reaches the terminal through `bin/cat` started on it, its input a stream of
 
 **The install CD** (`tools/make_survey_disk.sh INSTALL=1`) runs
 `/sbin/sudokey` in its survey script before the installer, so the key is in
-the volume in memory that the installer copies onto the disk.
+the volume in memory that the installer copies onto the disk. The script
+runs in group 1 there (the installer's raw disk calls, `Docs/Signing.md`),
+so it starts sudokey with `place group 2 /sbin/sudokey`: `etc/sudo_allow`
+is made of group 2, as on a machine where a daemon makes the key.
 
 **More rounds than ssh-keygen.** The key file is readable by everyone (QOS
 files are), so a short passphrase must be expensive to guess offline.

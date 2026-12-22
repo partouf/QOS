@@ -6,13 +6,15 @@
 // them (write, write_boot and flush refuse), so nothing QOS does can
 // write to a machine it was booted on that way, and what it has can still
 // be listed (a server's survey, tools/make_survey_disk.sh); allow_writes
-// lifts that for one disk (an installer: sbin/installer).
+// lifts that for one disk (an installer: sbin/installer), whose sectors
+// it may then also have raw (raw_access.cpp: raw_read, raw_write, raw_flush).
 //
 // The disks: disks.cpp; changing partition tables: table_changes.cpp. This
 // file holds the exports.
 #include "claims.h"
 #include "command_history.h"
 #include "disks.h"
+#include "raw_access.h"
 #include "table_changes.h"
 
 #include "qos/memory.h"
@@ -202,10 +204,27 @@ bool ata::release(const Disk disk, const std::uint32_t first_sector, const std::
 	return claims::remove(disk, first_sector, sectors);
 }
 
+ata::RawResult ata::raw_read(const Disk disk, const std::uint32_t lba, const std::span<char> out)
+{
+	return raw_access::read(disk, lba, std::as_writable_bytes(out));
+}
+
+ata::RawResult ata::raw_write(const Disk disk, const std::uint32_t lba, const std::span<const char> data)
+{
+	return raw_access::write(disk, lba, std::as_bytes(data));
+}
+
+ata::RawResult ata::raw_flush(const Disk disk)
+{
+	return raw_access::flush(disk);
+}
+
 namespace ata::detail {
 
 // The table changes and write_volume: privileged users and up
 constexpr std::uint32_t PRIVILEGED_USERS_AND_UP = qos::module_api::up_to_group(programs::GROUP_PRIVILEGED_USERS);
+// Raw sectors for an installer: groups 0 and 1 (and only from a disk in memory)
+constexpr std::uint32_t MODULES_GROUP_AND_UP = qos::module_api::up_to_group(programs::GROUP_MODULES);
 
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<ata::sectors>("sectors"),
@@ -236,6 +255,9 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<ata::finish_volume>("finish_volume", PRIVILEGED_USERS_AND_UP),
 	qos::module_api::export_function<ata::claim>("claim", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<ata::release>("release", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<ata::raw_read>("raw_read", MODULES_GROUP_AND_UP),
+	qos::module_api::export_function<ata::raw_write>("raw_write", MODULES_GROUP_AND_UP),
+	qos::module_api::export_function<ata::raw_flush>("raw_flush", MODULES_GROUP_AND_UP),
 };
 
 } // namespace ata::detail

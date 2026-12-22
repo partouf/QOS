@@ -9,13 +9,15 @@
 // sector 0: QOS's boot code with a partition table whose entry 1 is QOS's,
 // active, type 0x7F, sectors 1-65535, as tools/make_data_disk.sh makes
 // it), flushed, read back and compared. No data partition (QOS can't make
-// a FAT volume yet). Only for groups 0-2 (it runs from sbin/survey as a
-// daemon): ata::allow_writes, fs::root_sectors and probe's disk calls.
+// a FAT volume yet). Only for groups 0-1 (it runs from sbin/survey as a
+// daemon, in group 1 on the CD): ata::allow_writes, fs::root_sectors and
+// ata's raw sector calls (raw_read, raw_write, raw_flush: groups 0-1, and
+// only while QOS runs from a disk in memory), so it needs no module probe
+// and runs from release images too.
 // Exits with 0 when installed, 1 when refused or failed, 2 for wrong
 // arguments.
 #include "qos/modules/ata.h"
 #include "qos/modules/fs.h"
-#include "qos/modules/probe.h"
 #include "qos/runtime/print.h"
 #include "qos/runtime/program.h"
 
@@ -70,6 +72,21 @@ std::optional<Options> parsed_options()
 		}
 	}
 	return options;
+}
+
+// Whether result is DONE; if not, a line saying what failed and why
+bool is_done(const ata::RawResult result, const std::string_view what)
+{
+	if (result == ata::RawResult::DONE) {
+		return true;
+	}
+	const auto reason = result == ata::RawResult::NO_DISK ? "no such disk"sv
+		: result == ata::RawResult::NOT_FROM_MEMORY ? "refused: QOS doesn't run from a disk in memory"sv
+		: result == ata::RawResult::NOT_ALLOWED ? "refused: the disk wasn't unlocked (allow_writes)"sv
+		: result == ata::RawResult::BAD_REQUEST ? "not whole sectors within the disk"sv
+		: "the disk failed"sv;
+	qos::runtime::println("installer: {}: {}", what, reason);
+	return false;
 }
 
 bool has_disk(const std::uint32_t number)
@@ -169,7 +186,7 @@ std::optional<std::vector<char>> boot_sector(const std::uint32_t number, const s
 {
 	std::vector<char> sector(SECTOR);
 	std::vector<char> old(SECTOR);
-	if (!fs::root_sectors(0, sector) || !probe::disk_read(number, 0, old)) {
+	if (!fs::root_sectors(0, sector) || !is_done(ata::raw_read(static_cast<ata::Disk>(number), 0, old), "reading sector 0"sv)) {
 		qos::runtime::println("installer: sector 0 (the volume's or the disk's) can't be read");
 		return std::nullopt;
 	}
@@ -201,7 +218,7 @@ bool write_volume(const std::uint32_t number, const std::uint32_t volume_sectors
 			qos::runtime::println("installer: the volume's sector {} can't be read", lba);
 			return false;
 		}
-		if (!probe::disk_write(number, lba, part)) {
+		if (!is_done(ata::raw_write(static_cast<ata::Disk>(number), lba, part), "writing"sv)) {
 			qos::runtime::println("installer: writing sector {} of disk {} failed", lba, number);
 			return false;
 		}
@@ -213,7 +230,8 @@ bool write_volume(const std::uint32_t number, const std::uint32_t volume_sectors
 	}
 	if (had_gpt && disk_sectors - 1 <= 0xFFFFFFFFu && disk_sectors > volume_sectors) {
 		std::vector<char> zero(SECTOR);
-		if (!probe::disk_write(number, static_cast<std::uint32_t>(disk_sectors - 1), zero)) {
+		if (!is_done(ata::raw_write(static_cast<ata::Disk>(number), static_cast<std::uint32_t>(disk_sectors - 1), zero),
+			"clearing the last sector"sv)) {
 			qos::runtime::println("installer: the old backup GPT (the last sector) can't be cleared");
 			return false;
 		}
@@ -228,7 +246,8 @@ bool is_verified(const std::uint32_t number, const std::uint32_t volume_sectors,
 	std::vector<char> expected(CHUNK_SECTORS * SECTOR);
 	std::vector<char> found(CHUNK_SECTORS * SECTOR);
 	const std::span<char> first{found.data(), SECTOR};
-	if (!probe::disk_read(number, 0, first) || !std::ranges::equal(first, sector0)) {
+	const auto disk = static_cast<ata::Disk>(number);
+	if (!is_done(ata::raw_read(disk, 0, first), "reading back"sv) || !std::ranges::equal(first, sector0)) {
 		qos::runtime::println("installer: sector 0 reads back different");
 		return false;
 	}
@@ -236,7 +255,7 @@ bool is_verified(const std::uint32_t number, const std::uint32_t volume_sectors,
 		const auto count = std::min(CHUNK_SECTORS, volume_sectors - lba);
 		const std::span<char> want{expected.data(), count * SECTOR};
 		const std::span<char> got{found.data(), count * SECTOR};
-		if (!fs::root_sectors(lba, want) || !probe::disk_read(number, lba, got)) {
+		if (!fs::root_sectors(lba, want) || !is_done(ata::raw_read(disk, lba, got), "reading back"sv)) {
 			qos::runtime::println("installer: sectors {}+{} can't be read back", lba, count);
 			return false;
 		}
@@ -287,11 +306,11 @@ int install(const Options &options)
 		table.count != 0 ? ", over its partitions"sv : ""sv);
 	// sector 0 last: a disk left half-written doesn't boot
 	if (!write_volume(*number, volume_sectors, table.scheme == ata::Scheme::GPT, table.disk_sectors)
-		|| !probe::disk_flush(*number)) {
+		|| !is_done(ata::raw_flush(disk), "flushing"sv)) {
 		qos::runtime::println("installer: failed: disk {} is half written (its old sector 0 is still there)", *number);
 		return REFUSED;
 	}
-	if (!probe::disk_write_boot(*number, *sector0) || !probe::disk_flush(*number)) {
+	if (!is_done(ata::raw_write(disk, 0, *sector0), "writing sector 0"sv) || !is_done(ata::raw_flush(disk), "flushing"sv)) {
 		qos::runtime::println("installer: failed: sector 0 of disk {} can't be written", *number);
 		return REFUSED;
 	}

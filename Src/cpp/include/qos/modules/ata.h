@@ -402,4 +402,45 @@ enum class Use : std::uint32_t {
 // than once): fs unmounting a volume. Modules only.
 [[nodiscard]] bool release(Disk disk, std::uint32_t first_sector, std::uint32_t sectors);
 
+// Raw sectors for an installer (sbin/installer on the install CD,
+// tools/make_survey_disk.sh INSTALL=1): the whole of a disk, past every
+// file system and every claim, sector 0 included, without the module
+// probe (which release images don't have, Docs/Signing.md).
+//
+// Why they can be had: they work only while QOS runs from a disk in
+// memory (memdisk: what a CD boots), and only on a disk that
+// allow_writes() unlocked. Whoever boots QOS from a CD of their own
+// already controls the machine and its disks; a QOS that runs from its
+// own disk refuses every call (NOT_FROM_MEMORY), so nothing it runs can
+// reach the sectors its files, keys and modules are in. On top of that,
+// for programs of groups 0 and 1 only (programs::GROUP_MODULES and up: a
+// program of a higher group number that calls one is ended), and the
+// group check is QKernel's, at every call.
+//
+// The sectors go through the module's cache as every other read and
+// write does, so a read gives the newest contents (what was written last,
+// on the medium after raw_flush()), never an older copy.
+enum class RawResult : std::uint32_t {
+	DONE = 0,
+	NO_DISK = 1,
+	NOT_FROM_MEMORY = 2,	// QOS runs from its own disk: refused always
+	NOT_ALLOWED = 3,	// allow_writes() wasn't called for the disk
+	BAD_REQUEST = 4,	// not a whole number of sectors, none, or past the disk's end
+	FAILED = 5,		// the disk refused or didn't answer
+};
+
+// ata::raw_read(disk, lba, out) -> out.size() / 512 sectors from lba read
+// into out (out a whole number of sectors)
+[[nodiscard]] RawResult raw_read(Disk disk, std::uint32_t lba, std::span<char> out);
+
+// ata::raw_write(disk, lba, data) -> data.size() / 512 sectors written
+// from lba on (data a whole number of sectors), as write() writes them.
+// Sector 0 goes last, as write_boot() writes it: flushed, the partition
+// table read again and TABLE_CHANGED published.
+[[nodiscard]] RawResult raw_write(Disk disk, std::uint32_t lba, std::span<const char> data);
+
+// ata::raw_flush(disk) -> everything written to disk so far on the medium,
+// as flush()
+[[nodiscard]] RawResult raw_flush(Disk disk);
+
 } // namespace ata

@@ -335,6 +335,11 @@ bool write_partition(const Disk disk, const std::uint32_t index, const std::uint
 		&& disks::write(disk, found.first_sector + lba, count, data);
 }
 
+bool is_booted_from_memory()
+{
+	return detail::is_read_only;
+}
+
 bool is_writable(const Disk disk)
 {
 	return detail::writable_drive(disk) != nullptr;
