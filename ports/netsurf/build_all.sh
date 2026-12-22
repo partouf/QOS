@@ -16,7 +16,10 @@ cp libutf8proc.a $P/lib/
 for d in libwapcaplet-release-0.4.3 libhubbub-release-0.3.8 libnsutils-release-0.1.1 libnsbmp-release-0.1.7 libnsgif-release-1.0.0 libcss-release-0.9.2 libnsfb-release-0.2.2; do
 	(cd $S/$d && $NSMAKE -B install)
 done
-(cd $S/libdom-release-0.4.2 && $NSMAKE -B WITH_EXPAT_BINDING=no install)
+# libdom with its XML binding (expat: QOS_64=1 QOS_CPU=e350 ./ports.sh
+# expat), for libsvgtiny
+(cd $S/libdom-release-0.4.2 && $NSMAKE -B WITH_EXPAT_BINDING=yes install)
+(cd $S/libsvgtiny-release-0.1.8 && $NSMAKE -B install)
 cd $S/netsurf-release-3.11
 $NSMAKE $NS_OPTIONS -B
 $NSMAKE $NS_OPTIONS

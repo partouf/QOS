@@ -85,7 +85,7 @@ Duktape. Not yet a `ports.sh` recipe: built by hand in
 1. QuickJS: unpack `quickjs-ng-0.18.0`, apply `ports/quickjs/qos.patch`,
    build `libquickjs.a` with the QOS compiler (`-O1 -fno-lto`), put it in
    `prefix/lib` and `quickjs.h` in `prefix/include/quickjs`.
-2. The ports `libpng`, `libjpeg`, `freetype` (`./ports.sh NAME`).
+2. The ports `libpng`, `libjpeg`, `freetype`, `expat`, `plutovg` (`./ports.sh NAME`).
 3. nsgenbind for the build machine (patched; `LDFLAGS= CFLAGS= $NSMAKE
    CC=$BUILD_CC PREFIX=$N/host install`), the buildsystem, then the
    libraries in dependency order with `$NSMAKE install` (libdom with
@@ -302,3 +302,10 @@ directory `src/NAME` against `pristine/NAME`, unpacked from the tarball).
   only an editor that is connected); `TextDecoder` decodes UTF-16LE and
   UTF-16BE too (Monaco builds its lines' HTML as UTF-16 code units).
   The remote console's replies come in pieces that fit a datagram.
+- SVG: libsvgtiny 0.1.8 (`NETSURF_USE_NSSVG=YES`; it parses with
+  libdom's XML binding, on the port `expat`), drawn by the framebuffer
+  frontend's path plotter, which did nothing ("path unimplemented"): now
+  PlutoVG (the port `plutovg`), anti-aliased, straight into the
+  framebuffer. Build the two ports first (`QOS_64=1 QOS_CPU=e350
+  ./ports.sh expat plutovg`). libsvgtiny is SVG Tiny: no `<style>`, no
+  CSS classes.

@@ -4828,6 +4828,104 @@
 +#endif
 +
 +#endif
+--- a/frontends/framebuffer/framebuffer.c
++++ b/frontends/framebuffer/framebuffer.c
+@@ -27,6 +27,7 @@
+ #include <libnsfb_plot.h>
+ #include <libnsfb_event.h>
+ #include <libnsfb_cursor.h>
++#include <plutovg/plutovg.h>
+ 
+ #include "utils/utils.h"
+ #include "utils/log.h"
+@@ -271,7 +272,86 @@
+ 		unsigned int n,
+ 		const float transform[6])
+ {
+-	NSLOG(netsurf, INFO, "path unimplemented");
++	/* QOS: drawn with PlutoVG, anti-aliased, straight into the
++	 * framebuffer (XRGB8888: PlutoVG's ARGB32 layout; the unused byte
++	 * gets an alpha it doesn't use): the points transformed here, the
++	 * stroke width in pixels (as GTK's frontend has it), filled by the
++	 * non-zero rule (SVG's default), the plot clip as the clip */
++	uint8_t *buffer;
++	int line_length;
++	int width, height;
++	nsfb_bbox_t clip;
++	plutovg_surface_t *surface;
++	plutovg_canvas_t *canvas;
++	unsigned int i;
++
++	if (n == 0 || (pstyle->fill_colour == NS_TRANSPARENT &&
++			pstyle->stroke_colour == NS_TRANSPARENT)) {
++		return NSERROR_OK;
++	}
++	if (p[0] != PLOTTER_PATH_MOVE) {
++		NSLOG(netsurf, INFO, "Path does not start with move");
++		return NSERROR_INVALID;
++	}
++	if (nsfb_get_buffer(nsfb, &buffer, &line_length) != 0 ||
++			nsfb_get_geometry(nsfb, &width, &height, NULL) != 0) {
++		return NSERROR_INVALID;
++	}
++	surface = plutovg_surface_create_for_data(buffer, width, height, line_length);
++	if (surface == NULL) {
++		return NSERROR_NOMEM;
++	}
++	canvas = plutovg_canvas_create(surface);
++	if (canvas == NULL) {
++		plutovg_surface_destroy(surface);
++		return NSERROR_NOMEM;
++	}
++	nsfb_plot_get_clip(nsfb, &clip);
++	plutovg_canvas_clip_rect(canvas, clip.x0, clip.y0, clip.x1 - clip.x0, clip.y1 - clip.y0);
++	plutovg_canvas_set_fill_rule(canvas, PLUTOVG_FILL_RULE_NON_ZERO);
++
++#define QOS_X(x, y) (transform[0] * (x) + transform[2] * (y) + transform[4])
++#define QOS_Y(x, y) (transform[1] * (x) + transform[3] * (y) + transform[5])
++	for (i = 0; i < n; ) {
++		if (p[i] == PLOTTER_PATH_MOVE && i + 2 < n) {
++			plutovg_canvas_move_to(canvas, QOS_X(p[i + 1], p[i + 2]), QOS_Y(p[i + 1], p[i + 2]));
++			i += 3;
++		} else if (p[i] == PLOTTER_PATH_CLOSE) {
++			plutovg_canvas_close_path(canvas);
++			i++;
++		} else if (p[i] == PLOTTER_PATH_LINE && i + 2 < n) {
++			plutovg_canvas_line_to(canvas, QOS_X(p[i + 1], p[i + 2]), QOS_Y(p[i + 1], p[i + 2]));
++			i += 3;
++		} else if (p[i] == PLOTTER_PATH_BEZIER && i + 6 < n) {
++			plutovg_canvas_cubic_to(canvas,
++				QOS_X(p[i + 1], p[i + 2]), QOS_Y(p[i + 1], p[i + 2]),
++				QOS_X(p[i + 3], p[i + 4]), QOS_Y(p[i + 3], p[i + 4]),
++				QOS_X(p[i + 5], p[i + 6]), QOS_Y(p[i + 5], p[i + 6]));
++			i += 7;
++		} else {
++			NSLOG(netsurf, INFO, "bad path command %f", p[i]);
++			break;
++		}
++	}
++#undef QOS_X
++#undef QOS_Y
++
++	/* NetSurf's colours are 0xBBGGRR */
++#define QOS_SET_COLOUR(c) plutovg_canvas_set_rgb(canvas, ((c) & 0xff) / 255.0f, \
++		(((c) >> 8) & 0xff) / 255.0f, (((c) >> 16) & 0xff) / 255.0f)
++	if (pstyle->fill_colour != NS_TRANSPARENT) {
++		QOS_SET_COLOUR(pstyle->fill_colour);
++		plutovg_canvas_fill_preserve(canvas);
++	}
++	if (pstyle->stroke_colour != NS_TRANSPARENT && pstyle->stroke_width > 0) {
++		QOS_SET_COLOUR(pstyle->stroke_colour);
++		plutovg_canvas_set_line_width(canvas, plot_style_fixed_to_float(pstyle->stroke_width));
++		plutovg_canvas_stroke_preserve(canvas);
++	}
++#undef QOS_SET_COLOUR
++
++	plutovg_canvas_destroy(canvas);
++	plutovg_surface_destroy(surface);
+ 	return NSERROR_OK;
+ }
+ 
 --- a/frontends/framebuffer/gui.c
 +++ b/frontends/framebuffer/gui.c
 @@ -34,6 +34,7 @@
