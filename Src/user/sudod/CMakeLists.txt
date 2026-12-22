@@ -1,0 +1,12 @@
+# sudod needs libssh (./ports.sh libssh, as sbin/sshd): SSH signatures
+# (sshsig_verify) and OpenSSH's public keys
+find_library(SSH_LIBRARY NAMES libssh.a ssh)
+find_path(SSH_INCLUDE_DIR libssh/libssh.h)
+add_executable(sudod sudod.cpp sessions.cpp commands.cpp allowed_keys.cpp protocol.cpp)
+target_include_directories(sudod PRIVATE "${SSH_INCLUDE_DIR}")
+target_compile_definitions(sudod PRIVATE LIBSSH_STATIC=1)
+# libssh guards its state with pthread mutexes (libpthread)
+find_package(Threads REQUIRED)
+target_link_libraries(sudod PRIVATE "${SSH_LIBRARY}" crypto z Threads::Threads randomness)
+# OpenSSL's randomness (getentropy)
+target_link_options(sudod PRIVATE -Wl,--no-as-needed,-lrandomness,--as-needed)

@@ -36,7 +36,9 @@
 # a keyboard; INSTALL=erase installs over partitions too (--erase);
 # INSTALL_DISK=N picks disk N (partitions' numbers) where there are several. The
 # installed QOS has no sbin/survey or sbin/installer (they are removed
-# before the volume is copied) and no data partition.
+# before the volume is copied) and no data partition. Before the installer
+# the survey runs sbin/sudokey: the installed QOS has a sudo key
+# (Docs/Sudo.md), whose passphrase is shown once, on terminal 1 (Alt+F2).
 # PAUSE=SECONDS for every pause of the survey (they let COM1 catch up; in
 # QEMU, whose port is fast, PAUSE=1 does). DATA_MB (default 64) sizes the
 # data partition. Build first:
@@ -59,6 +61,10 @@ if [ -n "$INSTALL" ]; then
 		echo "make_survey_disk: INSTALL needs ISO= (the installer copies QOS from the CD)" >&2
 		exit 1
 	fi
+	# the sudo key (Docs/Sudo.md), into the volume the installer copies: its
+	# passphrase is shown on terminal 1 only, never on terminal 0 (COM1)
+	echo 'echo "=== sudo key"' >> Output/survey_script.sh
+	echo '/sbin/sudokey' >> Output/survey_script.sh
 	echo 'echo "=== install"' >> Output/survey_script.sh
 	echo "/sbin/installer${INSTALL_DISK:+ --disk $INSTALL_DISK}$([ "$INSTALL" = erase ] && echo ' --erase')" >> Output/survey_script.sh
 	qosfs_run "$volume" put -x -g 2 "$OUT/installer.prt" sbin/installer

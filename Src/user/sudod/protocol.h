@@ -1,0 +1,72 @@
+#pragma once
+// What sbin/sudo and sbin/sudod say to each other over the local socket
+// SOCKET (Docs/Sudo.md): frames of a kind (one byte), a length (four
+// bytes, least significant first) and that many bytes. Built into both
+// programs (sbin/sudo's CMakeLists.txt names these files).
+//
+//   sudo  -> REQUEST    the group (ANY_GROUP: the most the key may grant),
+//                       the working directory and the command's words
+//   sudod -> CHALLENGE  CHALLENGE_SIZE random bytes, for this request only
+//   sudo  -> SIGNATURE  an SSH signature (SSHSIG, namespace NAMESPACE) of
+//                       signed_text(challenge, request)
+//   sudod -> REFUSED    why (text); or STARTED, the granted group; or
+//                       NOT_STARTED, the exit code sh would give (126 or
+//                       127) and why
+//   sudo  -> INPUT ..., INPUT_END
+//   sudod -> OUTPUT ..., ERRORS ..., then EXIT, the exit code
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace sudo::protocol {
+
+constexpr std::string_view SOCKET = "sudod";
+constexpr const char *NAMESPACE = "qos-sudo";
+constexpr std::uint32_t CHALLENGE_SIZE = 32;
+constexpr std::uint8_t ANY_GROUP = 0xFF;
+
+enum class Kind : std::uint8_t {
+	REQUEST = 1,
+	CHALLENGE,
+	SIGNATURE,
+	REFUSED,
+	STARTED,
+	INPUT,
+	INPUT_END,
+	OUTPUT,
+	ERRORS,
+	EXIT,
+	NOT_STARTED,	// granted, but the program couldn't be started: sh's exit code for that (126, 127), then why
+};
+
+struct Frame {
+	Kind kind;
+	std::string payload;
+};
+
+struct Request {
+	std::uint8_t group;	// 2 .. 9, or ANY_GROUP
+	std::string directory;	// the caller's working directory, absolute
+	std::vector<std::string> command;	// the program, then its arguments: run as they are, no shell
+};
+
+// The bytes of one frame
+std::string frame(Kind kind, std::string_view payload);
+
+// The oldest whole frame in received, taken out of it; nullopt if none is
+// whole yet. is_too_big: a frame announced longer than most_bytes (the
+// other side can't be talking this protocol).
+std::optional<Frame> take_frame(std::string &received, std::uint32_t most_bytes, bool &is_too_big);
+
+std::string encode(const Request &request);
+std::optional<Request> decode(std::string_view payload);
+
+// What sudo signs and sudod verifies: the challenge bound to the request
+std::string signed_text(std::string_view challenge, std::string_view request_payload);
+
+std::string encode_number(std::uint32_t number);
+std::optional<std::uint32_t> decode_number(std::string_view payload);
+
+} // namespace sudo::protocol

@@ -1,0 +1,311 @@
+# sudo
+
+Running a command in a group of more privilege than the caller's
+(`Docs/FileSys.txt`: groups 0 to 9, lower is more), authorised by a private
+key that only its holder can unlock. No passwords are stored anywhere: the
+system keeps public keys, the caller keeps a private key encrypted with a
+passphrase, and only the right passphrase unlocks it.
+
+## The choices (the user's)
+
+- **A daemon grants, not a flag on a file.** QKernel lets a program start
+  others only in its own group or a higher number (`qos/abi/run.h`). So
+  `sbin/sudod`, started by `mods/startup` as a daemon (group 2,
+  `programs::GROUP_DAEMONS`), starts the command; it can grant groups 2 to
+  9, never 0 or 1. The console shell runs in group 4, SSH logins in group 5
+  (`sbin/sshd`): both may ask.
+- **Keys, not passwords:** OpenSSH's private key format (`ssh-keygen -t
+  ed25519`, protected by a passphrase: bcrypt KDF, aes256-ctr). The
+  passphrase never leaves `sbin/sudo`: it unlocks the key in its own
+  process and signs a challenge with it. `sbin/sudod` only ever sees a
+  signature.
+- **The key list is `etc/sudo_allow`,** used only while the file itself is of
+  group 2 or lower (its `fs::Entry::group`): only a daemon can have put a
+  key there. A file of group 3 or more is ignored, and so is a missing one
+  that someone of less privilege creates later.
+- **The system makes its own key at installation** (`sbin/sudokey`, run by
+  the install CD before the installer), with a short random passphrase shown
+  once, on a terminal of its own; it can be changed later to a longer one
+  (`sudokey -p`).
+
+## Using it
+
+    sudo [-g GROUP] [-k KEYFILE] COMMAND [ARGUMENTS...]
+
+COMMAND is a program, run with its arguments exactly as given: no shell in
+between (the user's choice: a shell would be a second way in, through its
+parsing and through whoever may change `bin/sh`'s file). A bare name is
+looked for in `/sbin` and `/bin` only, never in the caller's `$PATH` (the
+caller's to choose) or `/data/bin` (anyone may put files there); anything
+else needs its path, relative to the caller's working directory or from
+`/`. A shell builtin (`id`, `cd`) isn't a program: `sudo sh -c id` names the
+shell explicitly. Otherwise the program is started as `sh` starts one
+(`Src/user/sh/programs.cpp`): the words arrive as the calling shell made
+them (quotes, variables and redirections are its work, before `sudo`); a
+script whose first line is `#!INTERPRETER` runs through that interpreter
+(the script's path first, then the arguments; an interpreter that is itself
+a script is refused); a program QKernel calls a Linux program
+(`run::Result::LINUX_PROGRAM`, 32-bit ones) runs through `bin/linux`; and a
+command that can't be run ends `sudo` with `sh`'s exit codes: 127 not found
+(no such file, or a bare name in neither directory), 126 found but not
+runnable (not executable, not a program), with the reason on its errors. Without
+`-g`, the group is the most the key may grant. KEYFILE is
+`/etc/sudo_key` by default (the system's key). `sudo` is in `sbin/`, which
+sh's initial `PATH` has after `/bin` (`Src/modules/userenv`).
+
+The passphrase is asked on the terminal without echo (raw mode without
+`MODE_ECHO`, Backspace kept, Ctrl+C gives up; three tries). When the standard
+input is not a terminal (a file, a pipe: scripts and tests), its first line
+is the passphrase and the rest goes to the command:
+
+    sudo -g 3 id < passphrase.txt
+
+The command's output and errors come out of `sudo`'s, what comes into `sudo`
+goes to the command, and the command's exit code is `sudo`'s; 1 when
+refused or failed, 2 for wrong arguments.
+
+## The key list
+
+`etc/sudo_allow`, one line per key: the group it may grant (2 to 9), then
+the public key as in OpenSSH's `authorized_keys`; lines starting with `#`
+are comments:
+
+    # group, then the public key
+    3 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI... admin@laptop
+
+A key that may grant 3 may also ask for 4 to 9, not for 2.
+
+**A key of your own:** make it on any machine with OpenSSH,
+`ssh-keygen -t ed25519 -f sudo_key` (give it a passphrase), copy
+`sudo_key` onto QOS (anywhere: it is encrypted; `-k` names it), and add the
+line `3 ` + the contents of `sudo_key.pub` to `etc/sudo_allow` as a daemon:
+from the build machine with `qosfs IMAGE put -g 2 FILE etc/sudo_allow`, or
+on the machine from a program of group 2 or lower (`tools/probe.py`'s
+`qos.run`, or `sudo -g 2` with a key that may grant 2).
+
+## The system's key: sbin/sudokey
+
+    sudokey [-g GROUP] [-t TERMINAL] [-k KEYFILE]
+
+Only for daemons (groups 0 to 2). Makes a new Ed25519 key pair and a random
+passphrase: three groups of four characters from 32 that can't be taken for
+one another (A-Z without I and O, 2-9), 60 bits, from the module
+`randomness`. The private key goes into KEYFILE (`/etc/sudo_key`) encrypted
+with that passphrase; its public key is added to `etc/sudo_allow` (made if
+missing, group 2) as one that may grant GROUP (3). It refuses when KEYFILE is
+there already, or when `etc/sudo_allow` is of a group sudod wouldn't use.
+
+The passphrase is shown only on terminal TERMINAL (default 1, Alt+F2),
+which is brought onto the screen, and stays there until the next restart.
+**Never on terminal 0:** what is written there also goes to COM1 and into
+the boot log in memory (`debug::print`, `debug::read_log`, read by `dmesg`).
+Terminal 0 only gets "its passphrase is on terminal 1 (Alt+F2)". The text
+reaches the terminal through `bin/cat` started on it, its input a stream of
+`fs` (`fs::STREAMS`) that only sudokey's family sees.
+
+**The install CD** (`tools/make_survey_disk.sh INSTALL=1`) runs
+`/sbin/sudokey` in its survey script before the installer, so the key is in
+the volume in memory that the installer copies onto the disk.
+
+**More rounds than ssh-keygen.** The key file is readable by everyone (QOS
+files are), so a short passphrase must be expensive to guess offline.
+libssh's export always takes 16 bcrypt rounds (`pki_container_openssh.c`),
+OpenSSH's default; sudokey writes the container itself
+(`Src/user/sudokey/openssh_key.cpp`, from OpenSSH's `PROTOCOL.key`): libssh
+exports the key unencrypted into memory, sudokey takes its private section,
+pads it to AES's block, and encrypts it with aes256-ctr (OpenSSL's EVP)
+under a key from libssh's own `bcrypt_pbkdf` with `ROUNDS` = 64 and a
+random salt. One unlock takes about 0.6 s in QEMU with KVM (0.4 s for
+`ssh-keygen -y` on the build machine); `ssh-keygen` and libssh read the file
+as any other.
+
+**Changing the passphrase:** `sudokey -p [-k KEYFILE]` asks for the old one
+and the new one twice (at least 10 characters), unlocks the key with the old
+one and writes it again encrypted with the new one, with the same rounds.
+The key pair stays, and so does `etc/sudo_allow`. The key file is of the
+group the key grants (3), so it can be rewritten in that group: a caller of
+less privilege (the console, group 4) has it done through sudo, which
+`sudokey -p` starts itself (`sudo -g 3 -k KEYFILE /sbin/sudokey --store
+KEYFILE`, the old passphrase and the new file on sudo's standard input),
+so the passphrases are typed only once, without echo. That the key file
+can be replaced by group 3 grants nothing: only the public keys in
+`etc/sudo_allow` (group 2) count, and a replaced file only fails to unlock.
+
+## The process
+
+From typing `sudo -g 3 COMMAND` to the command's output: the passphrase
+and the private key stay in sudo's own process, sudod only ever sees a
+signature.
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant sudo as sudo (caller's group, e.g. 5)
+    participant key as /etc/sudo_key (encrypted, group 3)
+    participant sudod as sbin/sudod (group 2)
+    participant allow as etc/sudo_allow (group 2)
+    participant cmd as COMMAND (granted group)
+
+    User->>sudo: sudo -g 3 COMMAND
+    sudo->>User: passphrase? (no echo)
+    User->>sudo: passphrase
+    sudo->>key: read the file
+    Note over sudo: bcrypt (64 rounds, ~0.6 s) + AES-256-CTR:<br/>unlock the Ed25519 private key
+    opt wrong passphrase: sudo ends here
+        sudo->>User: wrong passphrase (exit 1)
+    end
+    sudo->>sudod: REQUEST: group 3, working directory, the command's words
+    Note over sudod: 32 random bytes (randomness::fill),<br/>kept for this request only
+    sudod->>sudo: CHALLENGE
+    Note over sudo: sshsig_sign(prefix + challenge + request,<br/>namespace "qos-sudo", SHA-512)
+    sudo->>sudod: SIGNATURE
+    Note over sudod: the challenge is dropped: never valid again
+    sudod->>allow: status: of group 2 or lower? then read it
+    Note over sudod: sshsig_verify gives the signer's public key,<br/>looked up in the list: may it grant group 3?
+    alt not listed, bad signature, group too high, list of the wrong group
+        sudod->>sudo: REFUSED, why (after 1 s; closed after 3)
+        sudo->>User: sudo: refused: why
+    else granted
+        Note over sudod: COMMAND: a bare name in /sbin or /bin,<br/>else its path; an executable file?
+        sudod->>cmd: RUN COMMAND ARGUMENTS in group 3,<br/>its streams sudod's own
+        sudod->>sudo: STARTED: group 3
+        loop while the command runs
+            User->>sudo: typed input
+            sudo->>sudod: INPUT
+            sudod->>cmd: into its input stream
+            cmd->>sudod: output, errors
+            sudod->>sudo: OUTPUT, ERRORS
+            sudo->>User: on its own output and errors
+        end
+        cmd->>sudod: ends (exit code)
+        sudod->>sudo: EXIT, the exit code
+        sudo->>User: exits with that code
+    end
+```
+
+What sudod checks before it starts anything, in order:
+
+```mermaid
+flowchart TD
+    A[SIGNATURE arrives] --> B{a challenge was sent<br/>for this request?}
+    B -- no --> R[REFUSED]
+    B -- yes --> C[drop the challenge]
+    C --> D{etc/sudo_allow exists,<br/>of group 2 or lower?}
+    D -- no --> R
+    D -- yes --> E{the same file, group and size<br/>after reading it?}
+    E -- no --> R
+    E -- yes --> F{sshsig_verify: a valid signature<br/>over prefix + challenge + request?}
+    F -- no --> R
+    F -- yes --> G{the signer's public key<br/>in the list?}
+    G -- no --> R
+    G -- yes --> H{the group asked for<br/>no higher than the key may grant?}
+    H -- no --> R
+    H -- yes --> P{COMMAND an executable file:<br/>a bare name in /sbin or /bin, else its path?}
+    P -- no --> R
+    P -- yes --> S[RUN COMMAND ARGUMENTS in that group,<br/>no shell: STARTED]
+    R --> T[answer after 1 s;<br/>3 refusals: connection closed]
+```
+
+## The protocol
+
+Over the local socket `sudod` (`fs::listen`, `fs::open_socket`,
+`qos/modules/fs.h`), in frames: a kind (one byte), a length (four bytes,
+least significant first) and the bytes (`Src/user/sudod/protocol.h`).
+
+    sudo  -> REQUEST    group (0xFF: the most the key may grant), working directory, the command's words (each ending with a 0 byte)
+    sudod -> CHALLENGE  32 random bytes (randomness::fill)
+    sudo  -> SIGNATURE  sshsig_sign("qos-sudo request\0" + challenge + request, namespace "qos-sudo", SHA-512)
+    sudod -> STARTED    the granted group; or REFUSED, why; or NOT_STARTED, sh's exit code (126/127) and why
+    sudo  -> INPUT ..., INPUT_END
+    sudod -> OUTPUT ..., ERRORS ..., EXIT (the exit code)
+
+- The signature covers the challenge and the whole request (group,
+  directory, command), so it can't be moved to another request, and a
+  challenge is used once (dropped when a signature comes, whatever comes of
+  it): no replays.
+- sudod checks it with libssh's `sshsig_verify`, which gives the signer's
+  public key, then looks that key up in `etc/sudo_allow` (`ssh_key_cmp`).
+- A refusal is answered no sooner than a second after the signature came;
+  after three refusals the connection is closed.
+- sudod logs every grant and refusal on its output (terminal 0): the
+  caller's program number and group, the key's comment, the group, the
+  command. It never sees the passphrase.
+- A frame is at most `fs::SOCKET_BUFFER` bytes.
+
+The command is the program itself with its arguments (no shell), in the granted group, in an environment
+group of its own (`userenv::offer`: sudod's variables, the caller's working
+directory).
+
+## Its standard streams
+
+The command's streams must reach the caller, who may be on the console (a
+terminal 0-7) or in an SSH session (a remote terminal of sshd's). What QOS
+offers:
+
+- **A terminal by number** (`run::Request::terminal`): a group-2 program may
+  name terminals 0 to 7, but a remote terminal only its maker: an SSH
+  caller's can't be named by sudod. And sudod would have to trust the
+  caller's word for which terminal is its own.
+- **Passing descriptors** (`fs::send_passing`) passes local sockets,
+  listeners and memory tokens, not a program's standard streams.
+- **Relaying** through the socket: works for every caller.
+
+sudod relays. It makes three streams of `fs` (`streams/sudo-P-N-in`, `-out`,
+`-err`), holds its own end of each (`fs::hold`), starts the command with
+them as its standard streams, and removes their names: the streams then live
+as long as their ends. What the command writes, sudod reads and sends as
+OUTPUT and ERRORS; INPUT goes into the input stream; INPUT_END lets go of
+sudod's writing end, so the command reads the end. The exit code is sent
+once the command and everything that could still write to its streams have
+ended. If the caller goes away, sudod ends the command. sudo writes OUTPUT
+to its own output and ERRORS to its errors; a terminal's typed lines
+(`channels::available`) or a file's or pipe's bytes become INPUT.
+
+What it gives up: the command's streams are not a terminal (a full-screen
+program, or one that asks whether it has a terminal, sees a pipe); sudod
+waits on the streams by looking at them every 10 ms while a command runs
+(`fs::wait_sockets` waits for sockets, not streams); a running command takes
+three of `fs::MOST_STREAMS` and three of `fs::MOST_HOLDS`.
+
+## Tests
+
+Made on the build machine in `Output/ports/sudo/` (`setup.sh` makes
+`test.img` from `Output/qos64.img` with the keys, `run.sh 'LINE'...` boots
+it and runs each line with `bin/sh -c` through probed in group 4, or
+`GROUP=N`). With a key made by `ssh-keygen -t ed25519 -N 'test passphrase'`
+listed for group 3:
+
+| Run (group 4 unless said) | Result |
+|---|---|
+| `sudo -g 3 -k /etc/tk id < pw_ok` | `group=3`, exit 0 |
+| the same from group 5 (sshd's) | `group=3` |
+| without `-g` | `group=3` (the key's most) |
+| wrong passphrase | `sudo: wrong passphrase`, exit 1, sudod not asked |
+| a key not listed | refused: the key isn't listed |
+| `-g 2` with a key for 3 | refused: may grant group 3 at most, not 2 |
+| `etc/sudo_allow` of group 4 | refused: not 2 or lower: not used |
+| `cat` with input after the passphrase | the input comes back |
+| `ls /nothere` | its error on sudo's errors, exit code 1 |
+| typed into the console's sh (group 4, `KEYS`) | the passphrase not echoed, `group=3`, the prompt back |
+
+sudokey, run in group 2: `etc/sudo_key` of group 3, `etc/sudo_allow` of
+group 2 with the public key, the passphrase on terminal 1 (a screenshot)
+and nowhere in `serial.log`; `ssh-keygen -y -P PASSPHRASE -f` reads the key
+on the host (aes256-ctr, bcrypt, 64 rounds); `sudo -g 3 id` with it gives
+`group=3`. `sudokey -p` from group 4 (through sudo): the new passphrase
+unlocks it (on QOS and with `ssh-keygen -y`), the old one no more, the
+public key is the same. The install CD
+(`ISO=... INSTALL=1 PAUSE=0 tools/make_survey_disk.sh`) runs sudokey before
+the installer and shows the passphrase on terminal 1 only.
+
+## Open
+
+- The programs in `sbin/` (sudo, sudod, sshd, ...) are files of group 4, as
+  the build puts every program: a program of group 4 could replace
+  `sbin/sudo` (and catch passphrases) or `sbin/sudod` (which runs as a
+  daemon at the next boot). Making the system's programs group 2 or lower
+  is a choice of its own.
+- Rewriting the key file is a truncate and a write, not a rename over the old
+  file: an interruption between them loses the key (make it again with
+  sudokey as a daemon).
+- No terminal for the command (above); no per-key limits to commands.

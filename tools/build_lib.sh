@@ -786,7 +786,7 @@ build_program() {
 # volume, the one that is flashed. To add one: its name here, then
 # ./build.sh NAME (QKernel reads programs from the disk through the module
 # fs). bin holds 25 files at most (the ports' programs included).
-PROGRAMS="ls motd echo lsmod cat ln lsacpi lspci ifconfig logger nettermd partitions temperature probed tasklist ftasklist hashsum df sh sshd smartctl lscpu ntpdate linux smb wayland g19d fdisk mkfs mount umount"
+PROGRAMS="ls motd echo lsmod cat ln lsacpi lspci ifconfig logger nettermd partitions temperature probed tasklist ftasklist hashsum df sh sshd smartctl lscpu ntpdate linux smb wayland g19d fdisk mkfs sudo sudod sudokey mount umount"
 # Programs for data/bin on the FAT32 data partition (in $PATH as bin is), not
 # on the QOS volume: for what the system can do without, bin has few places.
 # tools/make_test_disk.sh puts them there; onto a machine with
@@ -804,10 +804,10 @@ TEST_PROGRAMS="hello pathtest bsptest frametest evtest fstest heaptest fattest s
 # The programs of PROGRAMS in sbin/, not bin/: the daemons,
 # started at boot (mods/startup), ntpdate (setting the clock needs
 # group 2 or lower: run it from probed), fdisk and mkfs (changing
-# partition tables and writing volumes need group 3 or lower), mount and
-# umount (group 3 or lower too:
+# partition tables and writing volumes need group 3 or lower), sudo, sudod
+# and sudokey (Docs/Sudo.md), mount and umount (group 3 or lower too:
 # Docs/PartitionedDisk.md). sh's initial PATH has /sbin after /bin.
-DAEMON_PROGRAMS="probed nettermd sshd ntpdate wayland g19d fdisk mkfs mount umount"
+DAEMON_PROGRAMS="probed nettermd sshd ntpdate wayland g19d fdisk mkfs sudo sudod sudokey mount umount"
 # program_file NAME: its file (bin/NAME on the QOS volume, a daemon
 # sbin/NAME; on the data partition data/bin/NAME, or of a test program
 # test/NAME)

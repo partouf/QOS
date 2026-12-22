@@ -87,6 +87,11 @@ std::uint32_t startup::run()
 	// SSH on port 22 (ssh ADDRESS COMMAND), in SSHD_GROUP: its lines on terminal 0
 	programs::run(programs::IfNoFreeCore::WAIT, "sbin/sshd"sv, {}, {.sharing = programs::Sharing::ALLOWED,
 		.group = detail::SSHD_GROUP});
+	// sudo's daemon (Docs/Sudo.md): runs commands in a group of more
+	// privilege for the holders of the keys in etc/sudo_allow; its lines on
+	// terminal 0
+	programs::run(programs::IfNoFreeCore::WAIT, "sbin/sudod"sv, {}, {.sharing = programs::Sharing::ALLOWED,
+		.group = programs::GROUP_DAEMONS});
 	detail::run_survey();
 	return 0;
 }
