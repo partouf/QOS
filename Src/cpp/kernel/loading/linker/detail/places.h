@@ -32,6 +32,9 @@ struct Place {
 	std::uint32_t size;	// 0: no address yet
 	frames::Frame *snapshot;	// size / PAGE_SIZE entries; nullptr: none yet
 	State state;
+	// Its snapshot was made through files that checked its signature
+	// (qos/kernel/signatures.h); set with RESIDENT, under the lock
+	bool is_checked;
 	std::uint32_t users;
 	elf::ProgramHeader headers[program::MAX_PROGRAM_HEADERS];
 	std::uint32_t header_count;
@@ -54,8 +57,9 @@ Claim claim_place(std::string_view path, std::uint32_t &index);
 // false if the area is full, or the library grew since it got its address
 bool assign_address(std::uint32_t index, std::uint64_t size);
 
-// The snapshot a link made is complete: its first user is that link
-void settle_place(std::uint32_t index);
+// The snapshot a link made is complete: its first user is that link;
+// is_checked: it was read through files that checked its signature
+void settle_place(std::uint32_t index, bool is_checked);
 
 // A link that was making the snapshot failed: what it made goes
 void abandon_place(std::uint32_t index);

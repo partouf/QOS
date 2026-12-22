@@ -59,7 +59,9 @@ struct BootInfo {
 	MemoryRange memory_map[MEMORY_MAP_MAX];
 
 	// The files stage 2 loaded: the modules it takes to read the disk
-	// (mods/pci, mods/ata, mods/fs; QKernel loads everything else through them), one
+	// (mods/pci, mods/ata, mods/fs, each only if of group 0 or 1; QKernel
+	// loads everything else through them) and the trusted keys
+	// (etc/trusted_keys, only if of group 0: Docs/Signing.md), one
 	// after another from FILES_ADDRESS, each starting on a new page.
 	// QKernel keeps their frames in use.
 	std::uint32_t file_count;

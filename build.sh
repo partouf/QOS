@@ -8,6 +8,7 @@
 #   ./build.sh modules        every module      ./build.sh programs   every program
 #                             (test programs too)
 #   ./build.sh data           the files in etc (DATA_FILES in tools/build_lib.sh)
+#                             and etc/trusted_keys (Docs/Signing.md)
 #
 # Each part is built as compile.sh builds it and put into Output/qos.img
 # (made longer if needed) with qosfs, in place if it fits, otherwise in
@@ -96,6 +97,7 @@ for part in $parts; do
 		for data_file in $DATA_FILES; do
 			put_part "etc/$data_file" "$data_file" -g 4
 		done
+		put_part etc/trusted_keys trusted_keys -g 0	# group 0: Docs/Signing.md
 	elif [ -d "Src/modules/$part" ]; then
 		echo "Module $part"
 		before=$(exports_of "$part")

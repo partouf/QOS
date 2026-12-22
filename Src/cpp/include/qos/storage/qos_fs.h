@@ -116,6 +116,29 @@ public:
 	// no such file, it is shorter, a core file, or the device fails.
 	bool truncate(std::string_view path, std::uint32_t size);
 
+	// What replace_core did
+	enum class CoreReplacement : std::uint8_t {
+		REPLACED,		// the entry is switched to the new run
+		NOT_A_CORE_FILE,	// no core file by that name in the root
+		NO_ROOM,		// no free run of the sectors it needs
+		NOT_WRITTEN,		// writing or putting on the medium failed: the old file holds
+		READS_BACK_DIFFERENTLY,	// the new run isn't what was written: the old file holds
+		SWITCH_FAILED,		// the table sector write or its flush failed: the entry holds the
+					// old file or the new one, each whole
+	};
+	// Puts everything written so far on the medium: true once it is there
+	using Flush = bool (*)();
+
+	// The core file name of the root (ATTR_CORE) replaced by the count
+	// bytes of buffer (count > 0), so that a cut at any moment leaves the
+	// old file or the new one whole: the bytes go into a free run (the
+	// last sector padded with zeros), flush, the run read back and
+	// compared, then the entry's sector and size switched to it in one
+	// table sector write, flush. The old run is free from then on. Only for
+	// a core file found by name (QKernel): the boot code finds QCore and
+	// QCore2 by their sectors. Holds write_lock_ throughout.
+	CoreReplacement replace_core(std::string_view name, const void *buffer, std::uint32_t count, Flush flush);
+
 	// The sectors it can use: the device's, at most MAX_SECTOR (sector
 	// numbers are 16 bits)
 	std::uint32_t sector_count() const { return last_sector(); }
@@ -151,6 +174,13 @@ private:
 	bool find_overlap(std::uint32_t first, std::uint32_t count, std::uint32_t &overlap_end, bool &failed);
 	// Copy the first size bytes of the run at from to the run at to
 	bool copy_run(std::uint32_t from, std::uint32_t to, std::uint32_t size);
+	// count bytes of buffer into the run at first, the last sector padded
+	// with zeros
+	bool write_run(std::uint32_t first, const std::uint8_t *buffer, std::uint32_t count);
+	// Whether the run at first holds the count bytes of buffer, read from
+	// the device two sectors at a time (a cache of single sectors, as the
+	// module ata keeps, is passed by)
+	bool run_holds(std::uint32_t first, const std::uint8_t *buffer, std::uint32_t count);
 
 	static constexpr std::uint32_t MAX_SIZE = 0xFFFFFFFF;	// FileEntry::size is 32 bits
 	// sectors 1-3, 25 directory tables, 26 tables of 25 files

@@ -317,6 +317,11 @@ bool Link::load_library(const std::string_view path, std::uint32_t &index)
 		return false;
 	}
 	claimed_[claimed_count_++] = Claimed{place, claim == Claim::MAKE};
+	// a snapshot others made without checking it, for a load that checks
+	// (it is RESIDENT and held: its flag doesn't change meanwhile)
+	if (claim == Claim::RESIDENT && !place_at(place).is_checked && !files_.may_share_unchecked(path)) {
+		return false;
+	}
 	auto &object = objects_[object_count_];
 	object = Object{};
 	object.is_new = claim == Claim::MAKE;
@@ -398,7 +403,7 @@ void Link::share_snapshots()
 			program::make_user_read_only(object.relro.start, page_down(object.relro.end));
 		}
 		if (object.is_new) {
-			settle_place(object.place);
+			settle_place(object.place, files_.is_checked(place_at(object.place).path_view()));
 		}
 	}
 }

@@ -28,7 +28,7 @@ C_FLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all"
 MUSL=third_party/musl/src/network
 NETSTACK=Src/modules/netstack
 CONFIG=Src/cpp/config/config_reader.cpp
-TESTS="netstack tcp tcp_connection telnet syslog malloc names sockets partitions partition_editor thermal key_sequences grid monocypher dns report_descriptor hotkeys config disk_interface wayland bce_firmware mount_lines"
+TESTS="netstack tcp tcp_connection telnet syslog malloc names sockets partitions partition_editor thermal key_sequences grid monocypher dns report_descriptor hotkeys config disk_interface wayland bce_firmware mount_lines signing"
 WAYLAND=Src/user/wayland/protocol
 ATA=Src/modules/ata
 
@@ -55,6 +55,7 @@ sources_of() {
 	key_sequences) echo "tools/tests/key_sequences_test.cpp Src/modules/channels/key_sequences.cpp" ;;
 	grid) echo "tools/tests/grid_test.cpp Src/modules/channels/grid.cpp Src/modules/channels/unicode.cpp" ;;
 	monocypher) echo "tools/tests/monocypher_test.cpp third_party/monocypher/src/monocypher.c" ;;
+	signing) echo "tools/tests/signing_test.cpp Src/cpp/signing/signed_file.cpp third_party/monocypher/src/monocypher.c" ;;
 	dns) echo "tools/tests/dns_test.cpp" ;;
 	disk_interface) echo "tools/tests/disk_interface_test.cpp Src/modules/usb/disk_interface.cpp" ;;
 	hotkeys) echo "tools/tests/hotkeys_test.cpp Src/modules/hotkeys/settings.cpp $CONFIG" ;;
@@ -106,6 +107,7 @@ includes_of() {
 	config) echo "-ISrc/modules/startup -ISrc/modules/hotkeys -I$NETSTACK -ISrc/cpp/include" ;;
 	hotkeys) echo "-ISrc/modules/hotkeys -ISrc/cpp/include" ;;
 	mount_lines) echo "-ISrc/modules/fs -ISrc/cpp/include" ;;
+	signing) echo "-ISrc/cpp/include" ;;
 	report_descriptor | disk_interface) echo "-ISrc/modules/usb" ;;
 	key_sequences) echo "-ISrc/modules/channels -ISrc/cpp/include" ;;
 	wayland | wayland_libwayland) echo "-I$WAYLAND -IOutput/tests/generated/wayland" ;;

@@ -197,6 +197,7 @@ done
 for data_file in $DATA_FILES; do
 	image_put Output/qos.img "etc/$data_file" "$data_file" -g 4 --grow
 done
+image_put Output/qos.img etc/trusted_keys trusted_keys -g 0 --grow	# group 0: Docs/Signing.md
 qosfs_run Output/qos.img check
 
 # QOS's own libraries for programs and the shared libraries the ports

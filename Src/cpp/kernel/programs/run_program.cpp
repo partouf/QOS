@@ -4,6 +4,7 @@
 #include "qos/kernel/programs.h"
 
 #include "detail/program_table.h"
+#include "detail/signed_files.h"
 #include "detail/starting.h"
 
 #include "qos/kernel/apic.h"
@@ -11,6 +12,7 @@
 #include "qos/kernel/files.h"
 #include "qos/kernel/paging.h"
 #include "qos/kernel/program.h"
+#include "qos/kernel/signatures.h"
 #include "qos/kernel/symbols.h"
 #include "qos/kernel/tasks.h"
 #include "qos/kernel/threads.h"
@@ -61,7 +63,12 @@ QOS_CALL Started start(const ::programs::IfNoFreeCore if_no_free_core, const std
 			: ": no free processor to run on"sv);
 		return detail::failed(run::Result::NO_CORE);
 	}
-	const detail::DiskFiles files;	// read straight into the program's pages
+	const detail::DiskFiles disk;	// read straight into the program's pages
+	// in the system's, the modules' or the daemons' group: only with a
+	// valid signature (qos/kernel/signatures.h); else its libraries
+	// checked if they are signed, for the privileged programs that share them
+	const detail::SignedFiles files{disk, redirect.group <= signatures::HIGHEST_CHECKED_GROUP
+		? detail::SignedFiles::Need::SIGNED : detail::SignedFiles::Need::LIBRARIES_IF_SIGNED};
 	const auto started = detail::load_and_start(*core, name, files, arguments, redirect);
 	if (started.result != run::Result::STARTED && !core->shared) {
 		cpu::release(*core);

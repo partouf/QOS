@@ -179,6 +179,21 @@ std::uint32_t run_with(Program &program, const std::uintptr_t entry, const std::
 
 namespace qos::program {
 
+bool Files::is_checked(const std::string_view) const
+{
+	return false;
+}
+
+bool Files::may_share_unchecked(const std::string_view) const
+{
+	return true;
+}
+
+bool Files::has_refused() const
+{
+	return false;
+}
+
 QOS_CALL bool load(const Files &files, const std::string_view path, const std::span<const std::string_view> arguments,
 	const std::uint32_t parent, const std::uint32_t group, Program &program, Failure &failure)
 {

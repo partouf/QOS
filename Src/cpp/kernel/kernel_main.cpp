@@ -31,6 +31,7 @@
 #include "qos/kernel/device_memory.h"
 #include "qos/kernel/paging.h"
 #include "qos/kernel/randomness.h"
+#include "qos/kernel/signatures.h"
 #include "qos/kernel/symbols.h"
 #include "qos/kernel/threads.h"
 #include "qos/abi/syscall.h"
@@ -198,6 +199,7 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	if (!qos::device_interrupts::register_exports()) {
 		vga_println("interrupts: exports not registered"sv);
 	}
+	qos::signatures::init(detail::boot_info);	// the keys the modules' signatures are checked with
 	detail::install_modules(detail::boot_info, detail::module_environment);
 	qos::screen::attach_terminals();	// the module channels' terminals take the screen
 	detail::print_disks();

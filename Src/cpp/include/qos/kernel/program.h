@@ -108,6 +108,15 @@ public:
 	// Exactly into.size() bytes of the file at path from offset into into;
 	// false if not
 	virtual bool read(std::string_view path, std::uint32_t offset, std::span<char> into) const = 0;
+	// Signatures (qos/kernel/signatures.h; the disk's own files check none):
+	// whether what was read of path was checked against its signature, so
+	// a library's snapshot made from it is checked too
+	virtual bool is_checked(std::string_view path) const;
+	// Whether a library whose snapshot others made without checking it may
+	// be used by this load (if not, why is printed)
+	virtual bool may_share_unchecked(std::string_view path) const;
+	// Whether a file was refused for its signature (why is printed)
+	virtual bool has_refused() const;
 
 protected:
 	~Files() = default;	// not deleted through Files

@@ -122,10 +122,11 @@ void free_snapshot(const std::uint32_t index)
 	}
 }
 
-void settle_place(const std::uint32_t index)
+void settle_place(const std::uint32_t index, const bool is_checked)
 {
 	const SpinLock::Hold hold{places_lock};
 	places[index].state = State::RESIDENT;
+	places[index].is_checked = is_checked;
 	places[index].users = 1;
 }
 

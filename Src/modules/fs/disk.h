@@ -27,6 +27,8 @@ void take_table_changes();
 Root root();
 // Raw sectors of the root's QOS file system (fs::root_sectors)
 bool root_sectors(std::uint32_t lba, std::span<char> out);
+// QKernel of the root's QOS file system replaced by image (fs::replace_kernel)
+KernelReplacement replace_kernel(std::span<const char> image);
 // The root's kind, size and free room (fs::space of "")
 bool space(Space &space);
 

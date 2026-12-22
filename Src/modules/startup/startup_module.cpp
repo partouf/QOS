@@ -92,6 +92,10 @@ std::uint32_t startup::run()
 	// terminal 0
 	programs::run(programs::IfNoFreeCore::WAIT, "sbin/sudod"sv, {}, {.sharing = programs::Sharing::ALLOWED,
 		.group = programs::GROUP_DAEMONS});
+	// the updater (Docs/Signing.md): installs validly signed modules for
+	// anyone, in the modules' group; its lines on terminal 0
+	programs::run(programs::IfNoFreeCore::WAIT, "sbin/update"sv, {"--daemon"sv}, {.sharing = programs::Sharing::ALLOWED,
+		.group = programs::GROUP_MODULES});
 	detail::run_survey();
 	return 0;
 }

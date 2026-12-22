@@ -196,6 +196,9 @@ Started load_and_start(cpu::Cpu &core, const std::string_view name, const progra
 	program::Program program;
 	program::Failure failure;
 	if (!program::load(files, name, arguments, redirect.parent, redirect.group, program, failure)) {
+		if (files.has_refused()) {
+			return failed(run::Result::NOT_A_PROGRAM);	// a file's signature: why is printed
+		}
 		if (failure.arguments_too_big) {
 			print_line(name, ": arguments too big"sv);
 			return failed(run::Result::ARGUMENTS_TOO_BIG);

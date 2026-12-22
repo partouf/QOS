@@ -36,6 +36,11 @@ QOS_COMMON_FLAGS="-m32 -march=i686 -Os -mpreferred-stack-boundary=2 -masm=intel
 QOS_PAE=${QOS_PAE:-1}
 QOS_FLAGS="-ffreestanding $QOS_COMMON_FLAGS"
 [ "$QOS_PAE" = 1 ] && QOS_FLAGS="$QOS_FLAGS -DQOS_PAE"
+# QOS_RELEASE=1: a release image's QKernel, which refuses modules and
+# programs of groups 0-2 that aren't signed with a release key
+# (qos/kernel/signatures.h, Docs/Signing.md); give it to every build of
+# that image
+[ "${QOS_RELEASE:-0}" = 1 ] && QOS_FLAGS="$QOS_FLAGS -DQOS_RELEASE"
 
 # QKernel in the 64-bit image (QOS_64=1, Docs/LongMode.md): x86-64 with
 # PAE always (long mode is PAE), no red zone (an interrupt in ring 0 pushes

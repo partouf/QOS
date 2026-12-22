@@ -155,7 +155,8 @@ bool remove(std::string_view path);
 // Entry::flags
 constexpr std::uint32_t EXECUTABLE = 1u << 0;	// a program that may be run
 // A core file: the QOS format's boot files (QCore, QCore2, QKernel); never
-// written, removed or renamed through fs, its flags not changed
+// written, removed or renamed through fs, its flags not changed; only
+// QKernel is replaced, whole, by fs::replace_kernel
 constexpr std::uint32_t CORE = 1u << 1;
 // A ring 0 module QKernel may load: the QOS format's ATTR_MODULE (every
 // file of mods/), FAT's attribute SYSTEM
@@ -231,6 +232,34 @@ static_assert(sizeof(Root) == 16);
 // and in the FAT test mode. For copying the running QOS onto a disk (an
 // installer on a CD: sbin/installer). Daemons and up (groups 0-2).
 [[nodiscard]] bool root_sectors(std::uint32_t lba, std::span<char> out);
+
+// What fs::replace_kernel did
+enum class KernelReplacement : std::uint32_t {
+	REPLACED = 0,		// on the disk: used from the next boot
+	TOO_BIG = 1,		// empty, or more than KERNEL_MAX_SIZE
+	NO_ROOM = 2,		// no free run of the sectors it needs on the QOS volume
+	IN_MEMORY = 3,		// booted from a disk in memory (memdisk): nothing to write to
+	NOT_QOS_ROOT = 4,	// the root is a FAT volume (the test mode): stage 2 doesn't read that
+	NO_KERNEL = 5,		// the root has no core file QKernel
+	NOT_WRITTEN = 6,	// writing the new run failed: the old QKernel holds
+	READS_BACK_DIFFERENTLY = 7,	// the new run isn't what was written: the old QKernel holds
+	SWITCH_FAILED = 8,	// the root table's write failed: the old QKernel or the new one, each whole
+};
+
+// What stage 2 loads at 1MB: below the boot files at 2MB
+constexpr std::uint32_t KERNEL_MAX_SIZE = 1024 * 1024;
+
+// fs::replace_kernel(image) -> the core file QKernel of the root's QOS
+// file system replaced by image, crash-safely: image goes into free
+// sectors, is put on the medium and read back, then QKernel's root table
+// entry is switched to it in one sector write (a cut before that leaves
+// the old QKernel, after it the new one, whole); the old sectors are free
+// from then on. The running QKernel stays: the new one is used from the
+// next boot. Only QKernel (stage 2 finds it by name; QCore and QCore2 are
+// found by their sectors and never move). Nothing checks what image is:
+// the caller checks its signature (sbin/update, Docs/Signing.md), and its
+// .bss end (below 2MB) was checked when it was linked. Groups 0-1.
+[[nodiscard]] KernelReplacement replace_kernel(std::span<const char> image);
 
 // A file's group (Entry::group, Docs/FileSys.txt): a program of group g
 // (programs::group) may write, remove, rename and set the flags of only

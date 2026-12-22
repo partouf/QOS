@@ -170,6 +170,12 @@ bool is_boot_disk(const ata::Disk disk, const std::uint32_t sectors)
 	return qos_fs->open("QKernel", kernel);
 }
 
+// Everything written to the boot disk on its medium (QosFs::Flush)
+bool flush_boot_disk()
+{
+	return ata::flush(boot_disk);
+}
+
 bool qos_fs_status(const std::string_view path, Listed &result)
 {
 	qos::storage::FileSystem::File file;
@@ -294,6 +300,33 @@ bool root_sectors(const std::uint32_t lba, const std::span<char> out)
 		return detail::ram_blocks.read(lba, count, out.data());
 	}
 	return ata::read(detail::boot_disk, lba, count, std::as_writable_bytes(out));
+}
+
+KernelReplacement replace_kernel(const std::span<const char> image)
+{
+	using Replacement = qos::storage::QosFs::CoreReplacement;
+	if (detail::fat_volume != nullptr) {
+		return KernelReplacement::NOT_QOS_ROOT;
+	}
+	if (detail::is_in_memory) {
+		return KernelReplacement::IN_MEMORY;
+	}
+	if (image.empty() || image.size() > KERNEL_MAX_SIZE) {
+		return KernelReplacement::TOO_BIG;
+	}
+	const auto replaced = detail::qos_fs->replace_core("QKernel", image.data(), static_cast<std::uint32_t>(image.size()),
+		detail::flush_boot_disk);
+	detail::take_events();
+	call_log::call("replace_kernel", "QKernel", {}, replaced == Replacement::REPLACED ? "done" : "failed");
+	switch (replaced) {
+	case Replacement::REPLACED: return KernelReplacement::REPLACED;
+	case Replacement::NOT_A_CORE_FILE: return KernelReplacement::NO_KERNEL;
+	case Replacement::NO_ROOM: return KernelReplacement::NO_ROOM;
+	case Replacement::NOT_WRITTEN: return KernelReplacement::NOT_WRITTEN;
+	case Replacement::READS_BACK_DIFFERENTLY: return KernelReplacement::READS_BACK_DIFFERENTLY;
+	case Replacement::SWITCH_FAILED: return KernelReplacement::SWITCH_FAILED;
+	}
+	return KernelReplacement::SWITCH_FAILED;
 }
 
 bool space(Space &space)

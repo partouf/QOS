@@ -5,6 +5,7 @@
 #include "qos/kernel/heap.h"
 #include "qos/kernel/module.h"
 #include "qos/kernel/programs.h"
+#include "qos/kernel/signatures.h"
 #include "qos/kernel/symbols.h"
 #include "qos/memory.h"
 #include "qos/modules/fs.h"
@@ -65,6 +66,7 @@ struct ModuleFile {
 	std::uint32_t path_length;
 	const qos::BootFile *loaded;	// nullptr: read it from the disk
 	bool pending;
+	bool is_reported;	// what is wrong with its signature, once (qos/kernel/signatures.h)
 
 	std::string_view path_view() const { return {path, path_length}; }
 };
@@ -77,7 +79,20 @@ std::span<const char> image_of(const ModuleFile &file)
 	return qos::files::read_whole(file.path_view());
 }
 
-// Install these, in rounds: a module's imports must be installed before it,
+// What of the module's file may be loaded: its content, if its signature
+// is valid (or on a development image); empty if it is refused or can't
+// be read
+std::span<const char> loadable_image(ModuleFile &file)
+{
+	const auto image = image_of(file);
+	if (image.empty()) {
+		return image;
+	}
+	return qos::signatures::check_image(file.path_view(), image, file.is_reported).content;
+}
+
+// Install these, in rounds (each module's signature checked each time it
+// is read): a module's imports must be installed before it,
 // so one that imports from a module not installed yet is tried again after
 // the others, until a round installs nothing more; what is left then is
 // reported with its import. An unresolved import is found before module
@@ -92,7 +107,7 @@ void install_in_rounds(ModuleFile *modules, const std::uint32_t count, const qos
 			if (!modules[i].pending) {
 				continue;
 			}
-			const auto result = install_module(image_of(modules[i]), environment, unresolved);
+			const auto result = install_module(loadable_image(modules[i]), environment, unresolved);
 			if (result == Install::UNRESOLVED) {
 				continue;	// perhaps after the others
 			}
@@ -106,7 +121,7 @@ void install_in_rounds(ModuleFile *modules, const std::uint32_t count, const qos
 	}
 	for (std::uint32_t i = 0; i < count; ++i) {
 		if (modules[i].pending) {
-			install_module(image_of(modules[i]), environment, unresolved);	// once more: the name of its import
+			install_module(loadable_image(modules[i]), environment, unresolved);	// once more: the name of its import
 			vga_print(modules[i].path_view());
 			vga_print(": not installed, unresolved import "sv);
 			vga_println(unresolved.view());

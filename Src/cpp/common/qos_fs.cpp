@@ -495,6 +495,79 @@ bool QosFs::copy_run(const std::uint32_t from, const std::uint32_t to, const std
 	return true;
 }
 
+bool QosFs::write_run(const std::uint32_t first, const std::uint8_t *buffer, const std::uint32_t count)
+{
+	const std::uint32_t whole = count / fs::SECTOR_SIZE;
+	const std::uint32_t tail = count % fs::SECTOR_SIZE;
+	if (whole > 0 && !device_.write(first - 1u, whole, buffer)) {
+		return false;
+	}
+	if (tail == 0) {
+		return true;
+	}
+	Sector last{};
+	memcpy(last.bytes, buffer + whole * fs::SECTOR_SIZE, tail);
+	return device_.write(first - 1u + whole, 1, last.bytes);
+}
+
+bool QosFs::run_holds(const std::uint32_t first, const std::uint8_t *buffer, const std::uint32_t count)
+{
+	const std::uint32_t sectors = count / fs::SECTOR_SIZE + (count % fs::SECTOR_SIZE != 0 ? 1 : 0);
+	Sector pair[2];
+	for (std::uint32_t at = 0; at < sectors; at += 2) {
+		// the last odd sector with the one before it, so every read is of two
+		const std::uint32_t start = sectors >= 2 && at + 2 > sectors ? sectors - 2 : at;
+		const std::uint32_t reading = sectors >= 2 ? 2 : 1;
+		if (!device_.read(first - 1u + start, reading, pair[0].bytes)) {
+			return false;
+		}
+		for (std::uint32_t i = 0; i < reading; ++i) {
+			const std::uint32_t offset = (start + i) * fs::SECTOR_SIZE;
+			const std::uint32_t length = count - offset < fs::SECTOR_SIZE ? count - offset : fs::SECTOR_SIZE;
+			if (memcmp(pair[i].bytes, buffer + offset, length) != 0) {
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+QosFs::CoreReplacement QosFs::replace_core(const std::string_view name, const void *buffer, const std::uint32_t count,
+	const Flush flush)
+{
+	const SpinLock::HoldKeepingInterrupts hold{write_lock_};
+	std::uint16_t table_sector = 0;
+	std::uint32_t index = 0;
+	Sector work;
+	if (name.find('/') != std::string_view::npos || !locate(name, table_sector, index, work)
+		|| reinterpret_cast<const fs::FileTable *>(work.bytes)->files[index].attributes != fs::ATTR_CORE) {
+		return CoreReplacement::NOT_A_CORE_FILE;
+	}
+	const std::uint32_t sectors = count / fs::SECTOR_SIZE + (count % fs::SECTOR_SIZE != 0 ? 1 : 0);
+	std::uint32_t first = 0;
+	if (count == 0 || !find_free_run(sectors, first)) {
+		return CoreReplacement::NO_ROOM;
+	}
+	const auto *bytes = static_cast<const std::uint8_t *>(buffer);
+	if (!write_run(first, bytes, count) || !flush()) {
+		return CoreReplacement::NOT_WRITTEN;
+	}
+	if (!run_holds(first, bytes, count)) {
+		return CoreReplacement::READS_BACK_DIFFERENTLY;
+	}
+	// the switch: one sector, read again (the work buffer was reused)
+	if (!read_table_sector(table_sector, work)) {
+		return CoreReplacement::SWITCH_FAILED;
+	}
+	auto &entry = reinterpret_cast<fs::FileTable *>(work.bytes)->files[index];
+	entry.sector = static_cast<std::uint16_t>(first);
+	entry.size = count;
+	if (!device_.write(table_sector - 1u, 1, work.bytes) || !flush()) {
+		return CoreReplacement::SWITCH_FAILED;
+	}
+	return CoreReplacement::REPLACED;
+}
+
 bool QosFs::file_entry(const std::string_view directory, const std::uint32_t index, fs::FileEntry &entry)
 {
 	std::uint16_t table_sector = fs::SECTOR_ROOT;

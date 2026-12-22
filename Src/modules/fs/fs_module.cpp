@@ -318,6 +318,11 @@ bool fs::root_sectors(const std::uint32_t lba, const std::span<char> out)
 	return disk::root_sectors(lba, out);
 }
 
+fs::KernelReplacement fs::replace_kernel(const std::span<const char> image)
+{
+	return disk::replace_kernel(image);
+}
+
 bool fs::mount(const std::string_view point, const std::uint32_t layer)
 {
 	mounts::forget_ended();
@@ -586,6 +591,8 @@ constexpr qos::module_api::Export EXPORTS[] = {
 		qos::module_api::up_to_group(programs::GROUP_PRIVILEGED_USERS)),
 	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>, std::span<char>, std::span<char>)>(
 		fs::mounted_volume)>("mounted_volume"),
+	qos::module_api::export_function<fs::replace_kernel>("replace_kernel",
+		qos::module_api::up_to_group(programs::GROUP_MODULES)),
 };
 
 } // namespace fs::detail

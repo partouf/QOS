@@ -14,13 +14,70 @@ STRIP=${STRIP:-strip}
 # store_elf NAME: Output/NAME.elf as Output/NAME.prt, the file put on the
 # disk (programs, modules): as it is, with its symbols and debug
 # information, or with STRIP_PARTS=1 stripped (--strip-all: only what the
-# loader needs, about half the size)
+# loader needs, about half the size); signed with the development key
+# (sign_part)
 store_elf() {
 	if [ -n "$STRIP_PARTS" ]; then
 		$STRIP --strip-all "$OUT/$1.elf" -o "$OUT/$1.prt"
 	else
 		cp "$OUT/$1.elf" "$OUT/$1.prt"
 	fi
+	sign_part "$OUT/$1.prt"
+}
+
+# Signatures (Docs/Signing.md). QOS_RELEASE=1: a release image (QKernel
+# refuses what isn't signed with a release key: tools/cxxflags.sh; the key
+# file lists only release keys; no probe, no probed). The keys are in
+# $SIGNING_KEYS; tools/qossign signs. Every build signs what it stores
+# with the development key, made by the first build that needs it; a
+# release image is signed afterwards with tools/sign_release.sh.
+QOS_RELEASE=${QOS_RELEASE:-0}
+SIGNING_KEYS=${QOS_SIGNING_KEYS:-$HOME/.config/qos/signing}
+DEVELOPMENT_KEY=$SIGNING_KEYS/development.key
+RELEASE_KEY=$SIGNING_KEYS/release.key
+QOSSIGN=${QOSSIGN:-Output/qossign/qossign}
+# has_signing: qossign built (with its own CMake files, the first time) and
+# the development key made
+has_signing() {
+	if [ ! -x "$QOSSIGN" ]; then
+		echo "  qossign (tools/qossign)"
+		cmake -S tools/qossign -B Output/qossign -G Ninja > /dev/null && cmake --build Output/qossign > /dev/null || {
+			echo "error: tools/qossign doesn't build" >&2
+			exit 1
+		}
+	fi
+	if [ ! -f "$DEVELOPMENT_KEY" ]; then
+		mkdir -p "$SIGNING_KEYS"
+		chmod 700 "$SIGNING_KEYS"
+		echo "  a new development key: $DEVELOPMENT_KEY"
+		"$QOSSIGN" keygen development "$DEVELOPMENT_KEY" > /dev/null || exit 1
+	fi
+}
+# sign_part FILE: signed with the development key
+sign_part() {
+	has_signing
+	"$QOSSIGN" sign "$DEVELOPMENT_KEY" "$1" || {
+		echo "error: can't sign $1" >&2
+		exit 1
+	}
+}
+# build_trusted_keys: $OUT/trusted_keys.prt, the image's etc/trusted_keys
+# (put with -g 0): the development key and the release key (if there is
+# one), on a release image only the release key
+build_trusted_keys() {
+	has_signing
+	{
+		echo "# The keys QKernel and sbin/update trust (Docs/Signing.md)"
+		if [ "$QOS_RELEASE" != 1 ]; then
+			"$QOSSIGN" public "$DEVELOPMENT_KEY" || exit 1
+		fi
+		if [ -f "$RELEASE_KEY" ]; then
+			"$QOSSIGN" public "$RELEASE_KEY" || exit 1
+		elif [ "$QOS_RELEASE" = 1 ]; then
+			echo "error: a release image needs a release key: $QOSSIGN keygen release $RELEASE_KEY" >&2
+			exit 1
+		fi
+	} > "$OUT/trusted_keys.prt"
 }
 NM=${NM:-nm}
 CXXFILT=${CXXFILT:-c++filt}
@@ -396,7 +453,7 @@ build_kernel() {
 		$NASM $INC $NASM_DEFINES Src/Root/ap_start.asm -o "$OUT/ap_start.bin"	# embedded by qkernel.asm
 		# QKernel runs in the top 2GB (qkernel.ld, Docs/KernelAddressSpace.md)
 		COMPILE_FLAGS="$QOS_KERNEL64_FLAGS" LINK_EXTRA="--defsym=KERNEL_BASE=0xFFFFFFFF80000000" \
-			link_program qkernel Src/Root/qkernel.asm Src/Root/qkernel.ld Src/cpp/common Src/cpp/kernel
+			link_program qkernel Src/Root/qkernel.asm Src/Root/qkernel.ld Src/cpp/common Src/cpp/kernel Src/cpp/signing
 		awk '/^[0-9a-f]+ </ { in_fpu = /<qos::fpu::/ } !in_fpu' "$OUT/qkernel.lst" > "$OUT/qkernel_rest.lst"
 		if has_floating_point qkernel_rest; then
 			echo "error: QKernel uses floating point or SSE outside qos::fpu ($OUT/qkernel_rest.lst)" >&2
@@ -410,7 +467,7 @@ build_kernel() {
 		return
 	fi
 	$NASM $INC Src/Root/ap_start.asm -o Output/ap_start.bin	# embedded by qkernel.asm
-	LINK_EXTRA="--defsym=KERNEL_BASE=0" link_program qkernel Src/Root/qkernel.asm Src/Root/qkernel.ld Src/cpp/common Src/cpp/kernel
+	LINK_EXTRA="--defsym=KERNEL_BASE=0" link_program qkernel Src/Root/qkernel.asm Src/Root/qkernel.ld Src/cpp/common Src/cpp/kernel Src/cpp/signing
 	# the x87's and SSE's registers are the running program's: only qos::fpu,
 	# which saves them, may touch them (a 64-bit atomic does: qos/kernel/atomic64.h)
 	awk '/^[0-9a-f]+ </ { in_fpu = /<qos::fpu::/ } !in_fpu' Output/qkernel.lst > Output/qkernel_rest.lst
@@ -786,7 +843,7 @@ build_program() {
 # volume, the one that is flashed. To add one: its name here, then
 # ./build.sh NAME (QKernel reads programs from the disk through the module
 # fs). bin holds 25 files at most (the ports' programs included).
-PROGRAMS="ls motd echo lsmod cat ln lsacpi lspci ifconfig logger nettermd partitions temperature probed tasklist ftasklist hashsum df sh sshd smartctl lscpu ntpdate linux smb wayland g19d fdisk mkfs sudo sudod sudokey mount umount"
+PROGRAMS="ls motd echo lsmod cat ln lsacpi lspci ifconfig logger nettermd partitions temperature probed tasklist ftasklist hashsum df sh sshd smartctl lscpu ntpdate linux smb wayland g19d fdisk mkfs sudo sudod sudokey mount umount update"
 # Programs for data/bin on the FAT32 data partition (in $PATH as bin is), not
 # on the QOS volume: for what the system can do without, bin has few places.
 # tools/make_test_disk.sh puts them there; onto a machine with
@@ -806,8 +863,19 @@ TEST_PROGRAMS="hello pathtest bsptest frametest evtest fstest heaptest fattest s
 # group 2 or lower: run it from probed), fdisk and mkfs (changing
 # partition tables and writing volumes need group 3 or lower), sudo, sudod
 # and sudokey (Docs/Sudo.md), mount and umount (group 3 or lower too:
-# Docs/PartitionedDisk.md). sh's initial PATH has /sbin after /bin.
-DAEMON_PROGRAMS="probed nettermd sshd ntpdate wayland g19d fdisk mkfs sudo sudod sudokey mount umount"
+# Docs/PartitionedDisk.md), update (group 1: Docs/Signing.md). sh's
+# initial PATH has /sbin after /bin.
+DAEMON_PROGRAMS="probed nettermd sshd ntpdate wayland g19d fdisk mkfs sudo sudod sudokey mount umount update"
+# A release image has neither the module probe (raw disk access, which
+# passes by the files' groups) nor its daemon probed (Docs/Signing.md)
+without_word() {
+	echo " $2 " | sed "s/ $1 / /; s/^ //; s/ \$//"
+}
+if [ "$QOS_RELEASE" = 1 ]; then
+	MODULES=$(without_word probe "$MODULES")
+	PROGRAMS=$(without_word probed "$PROGRAMS")
+	DAEMON_PROGRAMS=$(without_word probed "$DAEMON_PROGRAMS")
+fi
 # program_file NAME: its file (bin/NAME on the QOS volume, a daemon
 # sbin/NAME; on the data partition data/bin/NAME, or of a test program
 # test/NAME)
@@ -850,8 +918,9 @@ build_library() {
 DATA_FILES="motd.txt fstest.dat primes1.txt primes2.txt primes3.txt primes4.txt network.conf display.conf hotkeys.conf tcp.conf hosts resolv.conf hostname passwd group links.conf"
 build_data() {
 	for data_file in $DATA_FILES; do
-		cp "Src/$data_file" "Output/$data_file.prt"
+		cp "Src/$data_file" "$OUT/$data_file.prt"
 	done
+	build_trusted_keys
 }
 
 # keep_room: Output/qos.img made longer, if needed, so that at least
@@ -869,14 +938,19 @@ keep_room() {
 }
 
 # put_libraries FILE...: shared libraries for programs into lib/ on the
-# image (it grows). ports.sh puts a port's when it
+# image (it grows), each signed (a copy: $OUT/libraries/signed). ports.sh puts a port's when it
 # installs them, compile.sh every one installed in the programs' sysroot
 # (Output/picolibc/usr/lib/*.so), since it makes the images anew.
 put_libraries() {
 	"$QOSFS" "$IMAGE" ls lib > /dev/null 2>&1 || qosfs_run "$IMAGE" mkdir lib
+	mkdir -p "$OUT/libraries/signed"
 	for library in "$@"; do
 		echo "  lib/${library##*/}:"
-		qosfs_run "$IMAGE" put -g 4 --grow "$library" "lib/${library##*/}"
+		# a signed copy (the ports' own stay as they are: programs link them)
+		signed_library=$OUT/libraries/signed/${library##*/}
+		cp "$library" "$signed_library"
+		sign_part "$signed_library"
+		qosfs_run "$IMAGE" put -g 4 --grow "$signed_library" "lib/${library##*/}"
 	done
 	keep_room
 }
