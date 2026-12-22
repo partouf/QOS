@@ -20,6 +20,8 @@ bool attach(const qos::module_api::Environment &environment);
 
 // Where the root's file system is (fs::root)
 Root root();
+// Raw sectors of the root's QOS file system (fs::root_sectors)
+bool root_sectors(std::uint32_t lba, std::span<char> out);
 // The root's kind, size and free room (fs::space of "")
 bool space(Space &space);
 

@@ -11,8 +11,10 @@
 #include "partition_map.h"
 
 #include "qos/memory.h"
+#include "qos/text_line.h"
 #include "qos/storage/ata_disk.h"
 #include "qos/modules/ata.h"
+#include "qos/modules/debug.h"
 #include "qos/modules/events.h"
 #include "qos/modules/uptime.h"
 
@@ -60,6 +62,11 @@ static_assert(ata::GPT_FROM_BACKUP == partition_table::GPT_FROM_BACKUP
 static_assert(ata::PARTITION_ACTIVE == partition_table::ACTIVE && ata::PARTITION_LOGICAL == partition_table::LOGICAL);
 static_assert(sizeof(ata::Partition::name) == partition_table::NAME_LENGTH);
 std::uint32_t topic;	// ata::TOPIC, from init()
+// The boot disk is in memory (memdisk): the machine's disks are found and
+// read (what a machine has: lspci, partitions, smartctl), written only
+// once allow_writes() lifted that for one (an installer)
+bool is_read_only = false;
+bool is_allowed[ata::DISKS];
 
 // Writes are flushed together, at most FLUSH_DELAY_MS after the first one
 // since the last flush (Docs/Modules.md, ata): a file system that writes a
@@ -126,6 +133,13 @@ qos::storage::Drive *drive(const Disk disk)
 	return number_of(disk) < ata::DISKS ? drives[number_of(disk)] : nullptr;
 }
 
+// The disk if it may be written; nullptr if there is none or it may not
+qos::storage::Drive *writable_drive(const Disk disk)
+{
+	auto *found = drive(disk);
+	return found != nullptr && (!is_read_only || is_allowed[number_of(disk)]) ? found : nullptr;
+}
+
 void find_disks()
 {
 	for (std::uint32_t i = 0; i < IDE_DISKS; ++i) {
@@ -174,9 +188,8 @@ bool start(const qos::module_api::Environment &environment)
 	if (detail::topic == events::NONE) {
 		return false;
 	}
-	if (environment.ram_disk == nullptr) {
-		detail::find_disks();
-	}
+	detail::is_read_only = environment.ram_disk != nullptr;
+	detail::find_disks();
 	for (std::uint32_t number = 0; number < ata::DISKS; ++number) {
 		if (detail::drives[number] != nullptr) {
 			detail::partitions.read(number, *detail::drives[number], detail::cache);
@@ -208,7 +221,7 @@ bool read(const Disk disk, const std::uint64_t lba, const std::uint32_t count, c
 
 bool write(const Disk disk, const std::uint64_t lba, const std::uint32_t count, const std::span<const std::byte> data)
 {
-	auto *found = detail::drive(disk);
+	auto *found = detail::writable_drive(disk);
 	if (found == nullptr || lba == 0 || data.size() / 512 < count) {
 		return false;
 	}
@@ -224,7 +237,7 @@ bool write(const Disk disk, const std::uint64_t lba, const std::uint32_t count, 
 
 bool write_boot(const Disk disk, const std::span<const std::byte> data)
 {
-	auto *found = detail::drive(disk);
+	auto *found = detail::writable_drive(disk);
 	if (found == nullptr || data.size() != 512) {
 		return false;
 	}
@@ -236,7 +249,7 @@ bool write_boot(const Disk disk, const std::span<const std::byte> data)
 
 bool flush(const Disk disk)
 {
-	auto *found = detail::drive(disk);
+	auto *found = detail::writable_drive(disk);
 	if (found == nullptr) {
 		return false;
 	}
@@ -247,6 +260,21 @@ bool flush(const Disk disk)
 		detail::mark_unflushed(detail::number_of(disk), since);
 	}
 	return done;
+}
+
+bool allow_writes(const Disk disk, const std::uint32_t program)
+{
+	if (detail::drive(disk) == nullptr) {
+		return false;
+	}
+	if (detail::writable_drive(disk) == nullptr) {
+		detail::is_allowed[detail::number_of(disk)] = true;
+		qos::TextLine line;
+		line.add("ata: disk ").add_number(detail::number_of(disk)).add(" may be written from now on (program ")
+			.add_number(program).add(")\n");
+		debug::print(line.view());
+	}
+	return true;
 }
 
 std::uint32_t report(const Disk disk, const ata::Report kind, const std::span<std::uint8_t, ata::REPORT_SIZE> out)

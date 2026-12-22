@@ -222,6 +222,15 @@ static_assert(sizeof(Root) == 16);
 	return fs::root(std::span<char>{reinterpret_cast<char *>(&root), sizeof(root)});
 }
 
+// fs::root_sectors(lba, out) -> whether out.size() / 512 sectors of
+// the root's QOS file system, from its sector lba (its sector 0: the boot
+// sector), were copied into out, raw: from the boot disk in memory
+// (memdisk) or the ATA disk it is on, as fs::root says (Root::sectors of
+// them). False past them, for a size that isn't a whole number of sectors,
+// and in the FAT test mode. For copying the running QOS onto a disk (an
+// installer on a CD: sbin/installer). Daemons and up (groups 0-2).
+[[nodiscard]] bool root_sectors(std::uint32_t lba, std::span<char> out);
+
 // A file's group (Entry::group, Docs/FileSys.txt): a program of group g
 // (programs::group) may write, remove, rename and set the flags of only
 // the files of group g and higher; reading is open to all, and a file it

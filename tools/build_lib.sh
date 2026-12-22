@@ -439,6 +439,10 @@ PARTITION_TABLE="Src/modules/ata/partition_table.cpp Src/modules/ata/mbr.cpp Src
 # after those whose import libraries it links against. To add one: a case
 # in build_module and its name here.
 MODULES="testmod serial pci ata fs channels userenv netdev e1000 r8169 rtl8139 netstack netsockets netterm thermal probe perf usb g19 radeon bochsvga display hdaudio hotkeys startup"
+# Modules built (./build.sh NAME) but not put into the images, whose mods/
+# is full: an image that needs one gets it itself (tools/make_survey_disk.sh
+# BCE=1 puts in bce and its firmware, lib/bce.fw)
+UNPLACED_MODULES="bce"
 build_module() {
 	imports="-z now --hash-style=sysv --as-needed"
 	case $1 in
@@ -456,6 +460,12 @@ build_module() {
 	e1000) LINK_EXTRA="$imports $OUT/libpci.so $OUT/libnetdev.so $OUT/libinterrupts.so" link_module e1000 Src/modules/e1000 ;;
 	r8169) LINK_EXTRA="$imports $OUT/libpci.so $OUT/libnetdev.so $OUT/libuptime.so $OUT/libinterrupts.so" link_module r8169 Src/modules/r8169 ;;
 	rtl8139) LINK_EXTRA="$imports $OUT/libpci.so $OUT/libnetdev.so $OUT/libuptime.so" link_module rtl8139 Src/modules/rtl8139 ;;
+	bce) LINK_EXTRA="$imports $OUT/libpci.so $OUT/libnetdev.so $OUT/libuptime.so $OUT/libfs.so" \
+		link_module bce Src/modules/bce Src/cpp/common/text_line.cpp
+		# its firmware, from the third-party header (Docs/Bce.md)
+		if [ ! -f "$OUT/bce.fw" ] || [ third_party/bce/if_bcefw.h -nt "$OUT/bce.fw" ] || [ tools/bce_firmware.py -nt "$OUT/bce.fw" ]; then
+			python3 -I tools/bce_firmware.py third_party/bce/if_bcefw.h "$OUT/bce.fw"
+		fi ;;
 	netstack) LINK_EXTRA="$imports $OUT/libnetdev.so $OUT/libuptime.so $OUT/libfs.so $OUT/libevents.so $OUT/libprograms.so $OUT/librandomness.so $OUT/libthreads.so" \
 		link_module netstack Src/modules/netstack $CONFIG_FILE ;;
 	netsockets) LINK_EXTRA="$imports $OUT/libnetstack.so $OUT/libevents.so $OUT/libprograms.so" \
@@ -781,7 +791,7 @@ PROGRAMS="ls motd echo lsmod cat ln lsacpi lspci ifconfig logger nettermd partit
 # on the QOS volume: for what the system can do without, bin has few places.
 # tools/make_test_disk.sh puts them there; onto a machine with
 # tools/probe.py HOST --put Output/NAME.prt data/bin/NAME --executable.
-DATA_PROGRAMS="audioctl videoctl photos pages jot perfstat"
+DATA_PROGRAMS="audioctl videoctl photos pages jot perfstat dmesg installer"
 # Files the data programs read, FROM:PATH pairs (PATH on the data
 # partition, as programs find it under data/): tools/make_test_disk.sh puts
 # them there; onto a machine with tools/probe.py HOST --put FROM data/PATH.

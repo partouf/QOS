@@ -28,7 +28,7 @@ C_FLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all"
 MUSL=third_party/musl/src/network
 NETSTACK=Src/modules/netstack
 CONFIG=Src/cpp/config/config_reader.cpp
-TESTS="netstack tcp tcp_connection telnet syslog malloc names sockets partitions thermal key_sequences grid monocypher dns report_descriptor hotkeys config disk_interface wayland"
+TESTS="netstack tcp tcp_connection telnet syslog malloc names sockets partitions thermal key_sequences grid monocypher dns report_descriptor hotkeys config disk_interface wayland bce_firmware"
 WAYLAND=Src/user/wayland/protocol
 ATA=Src/modules/ata
 
@@ -59,6 +59,7 @@ sources_of() {
 	config) echo "tools/tests/config_test.cpp Src/modules/startup/display_settings.cpp Src/modules/hotkeys/settings.cpp
 		$NETSTACK/settings_file.cpp $NETSTACK/tcp/tcp_settings.cpp $NETSTACK/ip/ipv4.cpp $NETSTACK/ip/checksum.cpp $CONFIG" ;;
 	report_descriptor) echo "tools/tests/report_descriptor_test.cpp Src/modules/usb/report_descriptor.cpp" ;;
+	bce_firmware) echo "tools/tests/bce_firmware_test.cpp Src/modules/bce/firmware_file.cpp" ;;
 	wayland) echo "tools/tests/wayland_test.cpp $WAYLAND/wire.cpp Output/tests/generated/wayland/protocol.cpp" ;;
 	wayland_libwayland) echo "tools/tests/wayland_libwayland_test.cpp $WAYLAND/wire.cpp Output/tests/generated/wayland/protocol.cpp" ;;
 	wayland_server) echo "tools/tests/wayland_server_test.cpp $WAYLAND/wire.cpp Output/tests/generated/wayland/protocol.cpp
@@ -98,6 +99,7 @@ includes_of() {
 	sockets) echo "-ISrc/user/compat/posix -ISrc/cpp/include" ;;
 	partitions) echo "-I$ATA" ;;
 	thermal) echo "-ISrc/modules/thermal" ;;
+	bce_firmware) echo "-ISrc/modules/bce" ;;
 	config) echo "-ISrc/modules/startup -ISrc/modules/hotkeys -I$NETSTACK -ISrc/cpp/include" ;;
 	hotkeys) echo "-ISrc/modules/hotkeys -ISrc/cpp/include" ;;
 	report_descriptor | disk_interface) echo "-ISrc/modules/usb" ;;
@@ -117,6 +119,9 @@ libraries_of() {
 # generate NAME: what its sources need generated first
 generate() {
 	case $1 in
+	bce_firmware)
+		mkdir -p Output/tests/generated
+		python3 -I tools/bce_firmware.py third_party/bce/if_bcefw.h Output/tests/generated/bce.fw > /dev/null ;;
 	wayland | wayland_libwayland | wayland_server)
 		mkdir -p Output/tests/generated/wayland
 		python3 tools/wayland_protocol.py Output/tests/generated/wayland/protocol.h Output/tests/generated/wayland/protocol.cpp \

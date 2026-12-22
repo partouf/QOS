@@ -15,8 +15,8 @@
 
 namespace ata::disks {
 
-// Finds the disks, unless the boot disk is in memory; false if the topic
-// couldn't be made
+// Finds the disks (only read while the boot disk is in memory); false if
+// the topic couldn't be made
 bool start(const qos::module_api::Environment &environment);
 
 std::uint64_t sectors(Disk disk);	// 0: no such disk
@@ -26,6 +26,9 @@ bool read(Disk disk, std::uint64_t lba, std::uint32_t count, std::span<std::byte
 bool write(Disk disk, std::uint64_t lba, std::uint32_t count, std::span<const std::byte> data);
 bool write_boot(Disk disk, std::span<const std::byte> data);
 bool flush(Disk disk);
+// The memdisk rule lifted for disk, until restart (program: who asked, for
+// the line it prints); false if there is no such disk
+bool allow_writes(Disk disk, std::uint32_t program);
 std::uint32_t report(Disk disk, ata::Report kind, std::span<std::uint8_t, ata::REPORT_SIZE> out);
 
 // The disk's partition table, and partition index of it, as the

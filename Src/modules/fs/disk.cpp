@@ -234,6 +234,21 @@ Root root()
 	return Root{RootKind::QOS_DISK, static_cast<std::uint32_t>(detail::boot_disk), 0, sectors};
 }
 
+bool root_sectors(const std::uint32_t lba, const std::span<char> out)
+{
+	constexpr std::uint32_t SECTOR = qos::storage::fs::SECTOR_SIZE;
+	const auto where = disk::root();
+	const auto count = static_cast<std::uint32_t>(out.size() / SECTOR);
+	if (where.kind == RootKind::FAT_DISK || out.size() % SECTOR != 0 || lba > where.sectors
+		|| count > where.sectors - lba) {
+		return false;
+	}
+	if (detail::is_in_memory) {
+		return detail::ram_blocks.read(lba, count, out.data());
+	}
+	return ata::read(detail::boot_disk, lba, count, std::as_writable_bytes(out));
+}
+
 bool space(Space &space)
 {
 	if (detail::fat_volume != nullptr) {

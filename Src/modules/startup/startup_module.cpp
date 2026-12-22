@@ -12,6 +12,7 @@
 #include "qos/modules/startup.h"
 #include "qos/modules/channels.h"
 #include "qos/modules/cpus.h"
+#include "qos/modules/fs.h"
 #include "qos/modules/programs.h"
 #include "qos/abi/module_api.h"
 
@@ -29,6 +30,22 @@ constexpr std::uint32_t SHARED_AP = 1;
 // programs started here and the system's files in bin, lib and etc, group
 // 4), so a client may read and run those but not change them
 constexpr std::uint32_t SSHD_GROUP = programs::GROUP_USERS + 1;
+
+// A machine's survey (tools/make_survey_disk.sh): the script sbin/survey,
+// on terminal 0 (the screen, and COM1), shown. Only one of group 2 or
+// lower: it runs as a daemon (dmesg), so nobody of less privilege may
+// have put it there.
+void run_survey()
+{
+	fs::Entry entry{};
+	if (!fs::status("sbin/survey"sv, entry) || entry.type != fs::Type::REGULAR || entry.group > programs::GROUP_DAEMONS) {
+		return;
+	}
+	if (programs::run(programs::IfNoFreeCore::WAIT, "bin/sh"sv, {"sbin/survey"sv}, {.terminal = 0,
+		.sharing = programs::Sharing::ALLOWED, .group = programs::GROUP_DAEMONS}) != programs::FAILED) {
+		static_cast<void>(channels::show(static_cast<channels::Terminal>(0)));
+	}
+}
 
 } // namespace startup::detail
 
@@ -70,6 +87,7 @@ std::uint32_t startup::run()
 	// SSH on port 22 (ssh ADDRESS COMMAND), in SSHD_GROUP: its lines on terminal 0
 	programs::run(programs::IfNoFreeCore::WAIT, "sbin/sshd"sv, {}, {.sharing = programs::Sharing::ALLOWED,
 		.group = detail::SSHD_GROUP});
+	detail::run_survey();
 	return 0;
 }
 

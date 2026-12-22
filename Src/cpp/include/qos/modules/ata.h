@@ -63,7 +63,9 @@ std::uint32_t model(Disk disk, std::span<char> name);
 // (the boot sector) is refused. Every write is on the medium within about
 // a second: the module flushes a disk (as flush() does) a second after its
 // first unflushed write, and at once when its cache is full of unwritten
-// sectors. Modules only.
+// sectors. Refused, as write_boot and flush are, when QOS was booted
+// from a disk in memory (memdisk): the machine's disks are then only read,
+// unless allow_writes() was called for the disk. Modules only.
 [[nodiscard]] bool write(Disk disk, std::uint32_t lba, std::uint32_t count, std::span<const std::byte> data);
 
 // ata::write_boot(disk, data) -> whether the 512 bytes of data were
@@ -101,6 +103,15 @@ constexpr std::uint32_t REPORT_SIZE = 512;
 constexpr std::uint8_t SMART_PASSED = 0;
 constexpr std::uint8_t SMART_EXCEEDED = 1;
 [[nodiscard]] std::uint32_t report(Disk disk, Report kind, std::span<std::byte> out);
+
+// ata::allow_writes(disk) -> whether disk may be written from now on:
+// lifts, for that disk only and until the machine restarts, the rule that
+// a QOS booted from a disk in memory (memdisk) only reads the machine's
+// disks (an installer on a CD: sbin/installer, tools/make_survey_disk.sh).
+// Prints a line saying so, with the calling program. True too if the disk
+// could be written already; false if there is no such disk. Daemons and
+// up (groups 0-2).
+[[nodiscard]] bool allow_writes(Disk disk);
 
 // The last disk commands sent (AHCI only), for finding out afterwards what
 // changed a disk: ata::history(out) -> how many CommandRecords were copied

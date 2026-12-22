@@ -1,10 +1,12 @@
 // The ring 0 module ata: ATA disks for other modules (interface:
 // qos/modules/ata.h), however they are attached. QKernel loads it from
 // the file ata, after pci (it finds AHCI controllers through it) and
-// before the modules that use it. Its init() finds the disks, unless the
-// boot disk is in memory (Environment::ram_disk, memdisk): then it leaves
-// the machine's disks alone and has none, so nothing QOS does can write to
-// them.
+// before the modules that use it. Its init() finds the disks; when the
+// boot disk is in memory (Environment::ram_disk, memdisk) it only reads
+// them (write, write_boot and flush refuse), so nothing QOS does can
+// write to a machine it was booted on that way, and what it has can still
+// be listed (a server's survey, tools/make_survey_disk.sh); allow_writes
+// lifts that for one disk (an installer: sbin/installer).
 //
 // The disks: disks.cpp. This file holds the exports.
 #include "command_history.h"
@@ -111,6 +113,11 @@ std::uint32_t ata::report(const Disk disk, const Report kind, const std::span<st
 	return given;
 }
 
+bool ata::allow_writes(const Disk disk)
+{
+	return disks::allow_writes(disk, programs::current());
+}
+
 std::uint32_t ata::history(const std::span<char> out)
 {
 	return qos::storage::command_history::copy(out);
@@ -134,6 +141,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 		std::uint32_t, std::span<std::byte>)>(ata::read_partition)>("read_partition", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<static_cast<bool (*)(Disk, std::uint32_t, std::uint32_t, std::uint32_t,
 		std::uint32_t, std::span<const std::byte>)>(ata::write_partition)>("write_partition", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<ata::allow_writes>("allow_writes", qos::module_api::up_to_group(programs::GROUP_DAEMONS)),
 };
 
 } // namespace ata::detail

@@ -14,6 +14,7 @@
 #include <charconv>
 #include <chrono>
 #include <string>
+#include <time.h>
 #include <utility>
 
 namespace sh::builtins::detail {
@@ -216,6 +217,22 @@ Result uptime(const std::span<const std::string_view> arguments)
 	return done(status::SUCCESS);
 }
 
+// sleep SECONDS: nothing for that long (whole seconds), the core given to
+// the others meanwhile
+Result sleep(const std::span<const std::string_view> arguments)
+{
+	std::uint32_t seconds = 0;
+	const auto text = arguments.empty() ? std::string_view{} : arguments.front();
+	const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), seconds);
+	if (arguments.size() != 1 || text.empty() || error != std::errc{} || end != text.data() + text.size()) {
+		qos::runtime::println(qos::runtime::stream::err(), "sh: sleep: usage: sleep SECONDS");
+		return done(status::USAGE);
+	}
+	const timespec wait{.tv_sec = static_cast<time_t>(seconds), .tv_nsec = 0};
+	nanosleep(&wait, nullptr);
+	return done(status::SUCCESS);
+}
+
 Result help(std::span<const std::string_view> arguments);
 
 constexpr std::array BUILTINS{
@@ -228,6 +245,7 @@ constexpr std::array BUILTINS{
 	Builtin{"hostname", hostname, "hostname: the host's name"},
 	Builtin{"id", id, "id: the group the shell runs in (what it may change)"},
 	Builtin{"pwd", pwd, "pwd: the working directory"},
+	Builtin{"sleep", sleep, "sleep SECONDS: wait that long"},
 	Builtin{"true", succeed, "true: nothing, status 0"},
 	Builtin{"uname", uname, "uname [-amnrsv]: the system's names"},
 	Builtin{"uptime", uptime, "uptime: the time and how long the system has run"},

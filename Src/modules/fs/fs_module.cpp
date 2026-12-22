@@ -307,6 +307,11 @@ bool fs::root(const std::span<char> out)
 	return detail::put(disk::root(), out);
 }
 
+bool fs::root_sectors(const std::uint32_t lba, const std::span<char> out)
+{
+	return disk::root_sectors(lba, out);
+}
+
 bool fs::mount(const std::string_view point, const std::uint32_t layer)
 {
 	mounts::forget_ended();
@@ -537,6 +542,8 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<fs::close_listener>("close_listener"),
 	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::span<char>, std::uint32_t)>(fs::wait_sockets)>(
 		"wait_sockets"),
+	qos::module_api::export_function<fs::root_sectors>("root_sectors",
+		qos::module_api::up_to_group(programs::GROUP_DAEMONS)),
 };
 
 } // namespace fs::detail

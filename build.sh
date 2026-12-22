@@ -101,7 +101,10 @@ for part in $parts; do
 		before=$(exports_of "$part")
 		build_module "$part"
 		[ "$before" = "$(exports_of "$part")" ] || CHANGED_EXPORTS="$CHANGED_EXPORTS $part"
-		put_part "mods/$part" "$part" -m -g 1
+		case " $UNPLACED_MODULES " in
+		*" $part "*) echo "  $OUT/$part.prt (not put into the image: UNPLACED_MODULES)" ;;
+		*) put_part "mods/$part" "$part" -m -g 1 ;;
+		esac
 	elif [ -d "Src/user/libraries/$part" ]; then
 		echo "Library $part"
 		build_library "$part"
