@@ -11,6 +11,8 @@ constexpr std::uint32_t CAPLENGTH = 0x00;	// bits 0-7
 constexpr std::uint32_t HCSPARAMS = 0x04;
 constexpr std::uint32_t HCCPARAMS = 0x08;
 constexpr std::uint32_t port_count(const std::uint32_t hcsparams) { return hcsparams & 0xF; }
+// N_CC: its companion controllers (0: a hub of its own takes the slower devices)
+constexpr std::uint32_t companion_count(const std::uint32_t hcsparams) { return (hcsparams >> 12) & 0xF; }
 constexpr std::uint32_t bios_capability(const std::uint32_t hccparams) { return hccparams >> 8 & 0xFF; }	// in PCI configuration space
 
 // Operational registers (BAR 0 + CAPLENGTH)

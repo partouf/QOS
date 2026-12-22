@@ -5,7 +5,8 @@
 // Only what disks on its own ports need: control and bulk transfers, one
 // after the other, looked at until they are done; no interrupts, no
 // interrupt endpoints, no hubs. Slower devices on its ports (a keyboard) are
-// left to its companion controllers, and so to the BIOS.
+// left to its companion controllers, and so to the BIOS; a controller
+// without companions (its own hub takes them) is left to the BIOS whole.
 
 #include "qos/modules/pci.h"
 

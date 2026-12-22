@@ -107,12 +107,19 @@ bool Controller::start(const std::uint32_t pci_index, const pci::Device &device,
 	if (registers == 0) {
 		return false;
 	}
-	const auto command = pci::read(device.bus, device.slot, device.function, pci::COMMAND);
-	pci::write(device.bus, device.slot, device.function, pci::COMMAND,
-		(command & 0xFFFF) | pci::COMMAND_MEMORY | pci::COMMAND_BUS_MASTER | pci::COMMAND_NO_INTERRUPTS);
 	const auto capability_register = [registers](const std::uint32_t offset) {
 		return *reinterpret_cast<volatile const std::uint32_t *>(registers + offset);
 	};
+	// Without companion controllers (Intel's chipsets from the 6 series on)
+	// its own hub takes the slower devices, the keyboard among them: the
+	// BIOS keeps it, and with it its keyboard (as a PS/2 one), untouched
+	if (companion_count(capability_register(HCSPARAMS)) == 0) {
+		log("no companion controllers: left to the BIOS (its keyboard through it)");
+		return false;
+	}
+	const auto command = pci::read(device.bus, device.slot, device.function, pci::COMMAND);
+	pci::write(device.bus, device.slot, device.function, pci::COMMAND,
+		(command & 0xFFFF) | pci::COMMAND_MEMORY | pci::COMMAND_BUS_MASTER | pci::COMMAND_NO_INTERRUPTS);
 	operational_ = registers + (capability_register(CAPLENGTH) & 0xFF);
 	ports_ = port_count(capability_register(HCSPARAMS));
 	if (!take_from_bios(device, bios_capability(capability_register(HCCPARAMS)))) {
