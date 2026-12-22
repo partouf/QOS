@@ -3,6 +3,8 @@
 
 #include "words.h"
 
+#include "qos/abi/run.h"
+
 #include <cstdint>
 #include <expected>
 #include <optional>
@@ -31,13 +33,24 @@ std::expected<std::string, NotRun> path(std::string_view command);
 
 // Run the program at path with arguments and wait for it to end; a Linux
 // program with bin/linux (Docs/LinuxPrograms.md). It runs
-// only on a shared core (Sharing::ONLY: "no free processor" if there is
-// none), with the shell's streams, limits and group; the shell rests while
+// as placement says: by default on a shared core, in the shell's group,
+// with its streams (what RUN refuses, "no free processor" among it, is
+// NOT_EXECUTABLE), with the shell's streams, limits and group; the shell rests while
 // it waits, so the core's other programs go on, and says so when it ends
 // with an exit code other than 0. The status ($?, status.h): the program
 // started, or why it didn't start (NOT_FOUND, NOT_EXECUTABLE).
 // Its status, which run() also leaves as $?.
-std::uint32_t run(std::string_view path, std::span<const std::string_view> arguments);
+// What the builtin place may say about how a program is started: all the
+// system call RUN lets a caller choose besides its files (qos/abi/run.h):
+// where it runs, the group it runs in (the shell's or one of less
+// privilege), the terminal its streams lead to
+struct Placement {
+	qos::run::Sharing sharing = qos::run::Sharing::ONLY;
+	std::uint32_t group = qos::run::CALLERS_GROUP;
+	std::uint32_t terminal = qos::run::CALLERS_STREAMS;
+};
+
+std::uint32_t run(std::string_view path, std::span<const std::string_view> arguments, const Placement &placement = {});
 
 // One program of a pipeline
 struct Part {
@@ -46,6 +59,7 @@ struct Part {
 	const words::Redirection *in;
 	const words::Redirection *out;
 	const words::Redirection *err;
+	Placement placement;	// how it's started (place)
 };
 
 // Run the programs of a pipeline at the same time, where run() would, and

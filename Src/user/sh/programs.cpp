@@ -165,8 +165,12 @@ std::string interpreter_of(const std::string_view path)
 // bin/linux: its full path, then its arguments. Its number; nullopt, with a
 // message, if it can't be started (why: the status for that).
 std::optional<std::uint32_t> start(const std::string_view path, const std::span<const std::string_view> arguments,
-	const qos::runtime::Streams &streams, std::uint32_t &why)
+	const qos::runtime::Streams &streams, const Placement &placement, std::uint32_t &why)
 {
+	auto to_terminal = streams;
+	if (placement.terminal != qos::run::CALLERS_STREAMS) {
+		to_terminal.terminal = placement.terminal;
+	}
 	constexpr std::string_view LINUX = "bin/linux";
 	if (const auto interpreter = interpreter_of(path); !interpreter.empty()) {
 		if (!interpreter_of(interpreter).empty()) {
@@ -177,15 +181,15 @@ std::optional<std::uint32_t> start(const std::string_view path, const std::span<
 		const auto full_path = '/' + std::string{path};
 		std::vector<std::string_view> for_it{full_path};
 		for_it.insert(for_it.end(), arguments.begin(), arguments.end());
-		return start(interpreter, for_it, streams, why);
+		return start(interpreter, for_it, streams, placement, why);
 	}
-	auto started = qos::runtime::run(path, arguments, qos::run::Sharing::ONLY, streams);
+	auto started = qos::runtime::run(path, arguments, placement.sharing, to_terminal, placement.group);
 	auto refused = path;
 	if (!started && started.error() == qos::run::Result::LINUX_PROGRAM) {
 		const auto full_path = '/' + std::string{path};
 		std::vector<std::string_view> for_linux{full_path};
 		for_linux.insert(for_linux.end(), arguments.begin(), arguments.end());
-		started = qos::runtime::run(LINUX, for_linux, qos::run::Sharing::ONLY, streams);
+		started = qos::runtime::run(LINUX, for_linux, placement.sharing, to_terminal, placement.group);
 		refused = LINUX;
 	}
 	if (!started) {
@@ -259,10 +263,11 @@ std::expected<std::string, NotRun> path(const std::string_view command)
 	return found;
 }
 
-std::uint32_t run(const std::string_view path, const std::span<const std::string_view> arguments)
+std::uint32_t run(const std::string_view path, const std::span<const std::string_view> arguments,
+	const Placement &placement)
 {
 	std::uint32_t why = status::SUCCESS;
-	const auto started = detail::start(path, arguments, {}, why);
+	const auto started = detail::start(path, arguments, {}, placement, why);
 	if (!started) {
 		status::set(why);
 		return status::last();
@@ -319,7 +324,7 @@ void run(const std::span<const Part> pipeline)
 			const auto &part = pipeline[i];
 			// append: what isn't to be kept is gone already
 			const auto program = detail::start(part.path, part.arguments,
-				{.in = places[i].in, .out = places[i].out, .err = places[i].err, .append = true}, not_started);
+				{.in = places[i].in, .out = places[i].out, .err = places[i].err, .append = true}, part.placement, not_started);
 			if (program) {
 				started.push_back({*program, false, 0});
 			}

@@ -233,6 +233,14 @@ Result sleep(const std::span<const std::string_view> arguments)
 	return done(status::SUCCESS);
 }
 
+// place: what's left when it has no command (the shell takes "place ...
+// COMMAND" off before it looks for a builtin: sh::commands)
+Result place(const std::span<const std::string_view>)
+{
+	qos::runtime::println(qos::runtime::stream::err(), "sh: place: a command is missing");
+	return done(status::USAGE);
+}
+
 Result help(std::span<const std::string_view> arguments);
 
 constexpr std::array BUILTINS{
@@ -244,6 +252,7 @@ constexpr std::array BUILTINS{
 	Builtin{"help", help, "help: these lines"},
 	Builtin{"hostname", hostname, "hostname: the host's name"},
 	Builtin{"id", id, "id: the group the shell runs in (what it may change)"},
+	Builtin{"place", place, "place [own|shared|any] [group N] [terminal N] COMMAND...: start COMMAND on a core of its own, a shared one, or either; in group N (yours or one of less privilege); with its streams on terminal N"},
 	Builtin{"pwd", pwd, "pwd: the working directory"},
 	Builtin{"sleep", sleep, "sleep SECONDS: wait that long"},
 	Builtin{"true", succeed, "true: nothing, status 0"},

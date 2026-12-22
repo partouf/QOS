@@ -8,6 +8,12 @@
 #include "qos/runtime/stream.h"
 
 
+#include <charconv>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -22,6 +28,65 @@ bool take_time(std::string_view &text)
 	}
 	text = words::trimmed(text.substr(TIME.size()));
 	return true;
+}
+
+// A command's words after what `place` said: how to start it, and where the
+// command itself begins (0 without place)
+struct Placed {
+	programs::Placement placement;
+	std::size_t command_at;
+};
+
+// "place [own|shared|any] [group N] [terminal N] COMMAND...": everything RUN
+// lets a caller choose besides the files (redirections do those). What RUN
+// then refuses, it refuses. A builtin runs inside the shell: it can't be
+// placed.
+std::expected<Placed, std::string> placed(const std::span<const std::string> words)
+{
+	constexpr std::string_view PLACE = "place";
+	if (words.empty() || words.front() != PLACE) {
+		return Placed{{}, 0};
+	}
+	Placed result{{}, 1};
+	const auto number_after = [&](std::uint32_t &number) {
+		if (result.command_at + 1 >= words.size()) {
+			return false;
+		}
+		const auto &text = words[result.command_at + 1];
+		const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), number);
+		result.command_at += 2;
+		return error == std::errc{} && end == text.data() + text.size();
+	};
+	bool has_option = false;
+	while (result.command_at < words.size()) {
+		const std::string_view word = words[result.command_at];
+		if (word == "own" || word == "shared" || word == "any") {
+			result.placement.sharing = word == "own" ? qos::run::Sharing::OWN_CORE
+				: word == "shared" ? qos::run::Sharing::ONLY : qos::run::Sharing::ALLOWED;
+			++result.command_at;
+		} else if (word == "group") {
+			if (!number_after(result.placement.group)) {
+				return std::unexpected{"place: group takes a number"};
+			}
+		} else if (word == "terminal") {
+			if (!number_after(result.placement.terminal)) {
+				return std::unexpected{"place: terminal takes a number"};
+			}
+		} else {
+			break;
+		}
+		has_option = true;
+	}
+	if (!has_option) {
+		return std::unexpected{"place: say how: own, shared, any, group N, terminal N"};
+	}
+	if (result.command_at >= words.size()) {
+		return std::unexpected{"place: a command is missing"};
+	}
+	if (builtins::find(words[result.command_at]) != nullptr) {
+		return std::unexpected{"place: " + words[result.command_at] + " is a builtin: it runs inside sh"};
+	}
+	return result;
 }
 
 bool split(const std::string_view text, std::vector<words::Command> &pipeline, std::string &error)
@@ -48,23 +113,32 @@ void run(const std::span<const words::Command> pipeline)
 {
 	std::vector<programs::Part> parts;
 	for (const auto &command : pipeline) {
-		auto &part = parts.emplace_back(programs::Part{{}, {}, &command.in, &command.out, &command.err});
+		auto &part = parts.emplace_back(programs::Part{{}, {}, &command.in, &command.out, &command.err, {}});
 		if (command.words.empty()) {
 			continue;	// "> FILE" alone
 		}
-		if (builtins::find(command.words.front()) != nullptr) {
+		const auto how = placed(command.words);
+		if (!how) {
+			qos::runtime::println(qos::runtime::stream::err(), "sh: {}", how.error());
+			status::set(status::USAGE);
+			return;
+		}
+		part.placement = how->placement;
+		const std::span<const std::string> words{command.words.begin() + static_cast<std::ptrdiff_t>(how->command_at),
+			command.words.end()};
+		if (builtins::find(words.front()) != nullptr) {
 			part.path = "bin/sh";
 			part.arguments = {builtins::ONE_BUILTIN};
-			part.arguments.insert(part.arguments.end(), command.words.begin(), command.words.end());
+			part.arguments.insert(part.arguments.end(), words.begin(), words.end());
 			continue;
 		}
-		const auto path = programs::path(command.words.front());
+		const auto path = programs::path(words.front());
 		if (!path) {
 			status::set(path.error() == programs::NotRun::NOT_EXECUTABLE ? status::NOT_EXECUTABLE : status::NOT_FOUND);
 			return;
 		}
 		part.path = *path;
-		part.arguments = {command.words.begin() + 1, command.words.end()};
+		part.arguments = {words.begin() + 1, words.end()};
 	}
 	programs::run(parts);
 }
@@ -73,11 +147,18 @@ void run(const std::span<const words::Command> pipeline)
 
 namespace sh::commands {
 
-builtins::Result execute(const std::span<const std::string> words)
+builtins::Result execute(const std::span<const std::string> all_words)
 {
-	if (words.empty()) {
+	if (all_words.empty()) {
 		return builtins::Result{builtins::Outcome::CONTINUE, status::last()};
 	}
+	const auto how = detail::placed(all_words);
+	if (!how) {
+		qos::runtime::println(qos::runtime::stream::err(), "sh: {}", how.error());
+		status::set(status::USAGE);
+		return builtins::Result{builtins::Outcome::CONTINUE, status::last()};
+	}
+	const auto words = all_words.subspan(how->command_at);
 	const std::vector<std::string_view> arguments(words.begin() + 1, words.end());
 	if (const auto *builtin = builtins::find(words.front())) {
 		const auto result = builtin->run(arguments);
@@ -89,7 +170,7 @@ builtins::Result execute(const std::span<const std::string> words)
 		status::set(path.error() == programs::NotRun::NOT_EXECUTABLE ? status::NOT_EXECUTABLE : status::NOT_FOUND);
 		return builtins::Result{builtins::Outcome::CONTINUE, status::last()};
 	}
-	return builtins::Result{builtins::Outcome::CONTINUE, programs::run(*path, arguments)};
+	return builtins::Result{builtins::Outcome::CONTINUE, programs::run(*path, arguments, how->placement)};
 }
 
 std::optional<std::uint32_t> execute_list(const std::span<const words::ListedCommand> commands)
