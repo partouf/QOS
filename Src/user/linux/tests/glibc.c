@@ -7,11 +7,13 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/random.h>
 #include <sys/resource.h>
+#include <sys/time.h>
 #include <sys/stat.h>
 #include <termios.h>
 #include <time.h>
@@ -29,6 +31,14 @@ static void check(const char *what, int ok)
 #define FAILS(call, error) (errno = 0, (long)(call) == -1 && errno == (error))
 
 static __thread int own = 7;
+
+static volatile sig_atomic_t alarms;
+
+static void on_alarm(int signal)
+{
+	(void)signal;
+	++alarms;
+}
 
 int main(int argc, char **argv)
 {
@@ -157,6 +167,57 @@ int main(int argc, char **argv)
 	struct termios terminal;
 	check("the terminal's erase character is DEL (Backspace)", !isatty(0) || (tcgetattr(0, &terminal) == 0
 		&& terminal.c_cc[VERASE] == 0x7F && terminal.c_cc[VINTR] == 0x03 && terminal.c_cc[VEOF] == 0x04));
+
+	/* setitimer, getitimer, alarm: ITIMER_REAL raises SIGALRM (git's
+	   progress display uses it) */
+	struct sigaction action = {0};
+	action.sa_handler = on_alarm;
+	check("sigaction for SIGALRM", sigaction(SIGALRM, &action, NULL) == 0);
+	struct itimerval every = {{0, 20000}, {0, 20000}}, left, before;
+	check("setitimer ITIMER_REAL every 20 ms", setitimer(ITIMER_REAL, &every, NULL) == 0);
+	check("getitimer: armed, its interval", getitimer(ITIMER_REAL, &left) == 0 && left.it_interval.tv_usec == 20000
+		&& (left.it_value.tv_sec != 0 || left.it_value.tv_usec != 0));
+	struct timespec pause_for = {0, 10000000};	/* 10 ms */
+	for (int tries = 0; tries < 200 && alarms < 3; ++tries) {
+		nanosleep(&pause_for, NULL);
+	}
+	check("SIGALRM came, again and again", alarms >= 3);
+	struct itimerval off = {{0, 0}, {0, 0}};
+	check("setitimer to 0: disarmed, the one before given back", setitimer(ITIMER_REAL, &off, &before) == 0
+		&& before.it_interval.tv_usec == 20000);
+	check("getitimer: disarmed", getitimer(ITIMER_REAL, &left) == 0 && left.it_value.tv_sec == 0 && left.it_value.tv_usec == 0);
+	const int counted = alarms;
+	nanosleep(&pause_for, NULL);
+	nanosleep(&pause_for, NULL);
+	check("no SIGALRM once disarmed", alarms == counted);
+	check("setitimer: microseconds past a second refused (EINVAL)",
+		FAILS(setitimer(ITIMER_REAL, &(struct itimerval){{0, 0}, {0, 1000000}}, NULL), EINVAL));
+	check("alarm(100): none before", alarm(100) == 0);
+	check("alarm(0): the 100 seconds left", alarm(0) == 100);
+
+	/* links: made where the file system has them, else EPERM (Linux on
+	   vfat, QOS's FAT and its own format) */
+	unlink("/tmp/glibc-link-to");
+	unlink("/tmp/glibc-symlink");
+	int made = open("/tmp/glibc-link-from", O_CREAT | O_WRONLY, 0644);
+	check("a file to link to", made > 2 && close(made) == 0);
+	errno = 0;
+	int linked = link("/tmp/glibc-link-from", "/tmp/glibc-link-to");
+	check("link: made, or EPERM", linked == 0 || errno == EPERM);
+	errno = 0;
+	linked = symlink("/tmp/glibc-link-from", "/tmp/glibc-symlink");
+	check("symlink: made, or EPERM", linked == 0 || errno == EPERM);
+	errno = 0;
+	linked = linkat(AT_FDCWD, "/tmp/glibc-link-from", AT_FDCWD, "/tmp/glibc-link-to2", 0);
+	check("linkat: made, or EPERM", linked == 0 || errno == EPERM);
+	errno = 0;
+	linked = symlinkat("/tmp/glibc-link-from", AT_FDCWD, "/tmp/glibc-symlink2");
+	check("symlinkat: made, or EPERM", linked == 0 || errno == EPERM);
+	unlink("/tmp/glibc-link-to");
+	unlink("/tmp/glibc-link-to2");
+	unlink("/tmp/glibc-symlink");
+	unlink("/tmp/glibc-symlink2");
+	unlink("/tmp/glibc-link-from");
 
 	char *memory = malloc(3000000);
 	check("malloc of 3MB", memory && (memset(memory, 1, 3000000), memory[2999999] == 1));

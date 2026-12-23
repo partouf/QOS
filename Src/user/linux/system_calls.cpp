@@ -328,6 +328,15 @@ bool has_null_path(const Registers &registers)
 	case calls::RENAMEAT: return files::rename_at(a, to<const char>(b), c, to<const char>(d));
 	case calls::RENAMEAT2: return e == 0 ? files::rename_at(a, to<const char>(b), c, to<const char>(d)) : -EINVAL;
 	case calls::UNLINK: return files::remove_at(calls::WORKING_DIRECTORY, to<const char>(a), 0);
+	// The disk's file systems store no links: libposix's answer (EPERM, as
+	// Linux's on a file system without them, such as vfat)
+	case calls::LINK: return translation::result_of(link(to<const char>(a), to<const char>(b)));
+	case calls::SYMLINK: return translation::result_of(symlink(to<const char>(a), to<const char>(b)));
+	case calls::LINKAT:
+		return translation::result_of(linkat(translation::directory(a), to<const char>(b), translation::directory(c),
+			to<const char>(d), static_cast<int>(e)));
+	case calls::SYMLINKAT:
+		return translation::result_of(symlinkat(to<const char>(a), translation::directory(b), to<const char>(c)));
 	case calls::UNLINKAT: return files::remove_at(a, to<const char>(b), c);
 	case calls::RMDIR: return files::remove_at(calls::WORKING_DIRECTORY, to<const char>(a), calls::REMOVE_DIRECTORY);
 	case calls::CHMOD: return files::change_mode_at(calls::WORKING_DIRECTORY, to<const char>(a), b);
@@ -453,6 +462,11 @@ bool has_null_path(const Registers &registers)
 		return linux_layer::threads::get_timer(static_cast<std::int32_t>(a), *to<linux_layer::threads::TimerSetting>(b));
 	case calls::TIMER_GETOVERRUN: return 0;
 	case calls::TIMER_DELETE: return linux_layer::threads::delete_timer(static_cast<std::int32_t>(a));
+	case calls::SETITIMER:
+		return linux_layer::threads::set_interval_timer(a, to<const linux_layer::threads::IntervalTimer>(b),
+			to<linux_layer::threads::IntervalTimer>(c));
+	case calls::GETITIMER: return linux_layer::threads::get_interval_timer(a, *to<linux_layer::threads::IntervalTimer>(b));
+	case calls::ALARM: return linux_layer::threads::alarm_after(a);
 	case calls::SETPGID: return 0;	// no process groups: each program is its own
 	case calls::GETPGRP: return getpid();
 	// sessions as process groups: each program its own, led by itself

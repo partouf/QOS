@@ -569,3 +569,117 @@ std::int32_t delete_timer(const std::int32_t id)
 }
 
 } // namespace linux_layer::threads
+
+namespace linux_layer::threads::detail {
+
+constexpr std::uint32_t REAL = 0;	// ITIMER_REAL
+constexpr std::uint32_t MONOTONIC = 1;	// Linux's CLOCK_MONOTONIC
+constexpr long MICROSECONDS = 1000000;
+constexpr std::int32_t NO_TIMER = -1;
+
+std::int32_t real_timer = NO_TIMER;	// ITIMER_REAL's POSIX timer, once made
+
+// ITIMER_REAL's timer, made at the first call; NO_TIMER if none is free
+std::int32_t real_timer_id()
+{
+	if (real_timer == NO_TIMER) {
+		const SignalEvent alarm{0, static_cast<std::int32_t>(ALARM), NOTIFY_SIGNAL, 0};
+		std::int32_t id = NO_TIMER;
+		if (create_timer(MONOTONIC, &alarm, &id) == 0) {
+			real_timer = id;
+		}
+	}
+	return real_timer;
+}
+
+bool is_valid(const long seconds, const long microseconds)
+{
+	return seconds >= 0 && microseconds >= 0 && microseconds < MICROSECONDS;
+}
+
+process::Time time_of(const long seconds, const long microseconds)
+{
+	return {static_cast<decltype(process::Time::seconds)>(seconds),
+		static_cast<decltype(process::Time::nanoseconds)>(microseconds * 1000)};
+}
+
+// A timeval's two halves from a time, rounded up to the next microsecond
+// (so a timer still armed doesn't read as 0)
+void put(const process::Time &time, long &seconds, long &microseconds)
+{
+	seconds = static_cast<long>(time.seconds);
+	microseconds = static_cast<long>((time.nanoseconds + 999) / 1000);
+	if (microseconds == MICROSECONDS) {
+		++seconds;
+		microseconds = 0;
+	}
+}
+
+IntervalTimer interval_of(const TimerSetting &setting)
+{
+	IntervalTimer timer{};
+	put(setting.interval, timer.interval_seconds, timer.interval_microseconds);
+	put(setting.value, timer.value_seconds, timer.value_microseconds);
+	return timer;
+}
+
+} // namespace linux_layer::threads::detail
+
+namespace linux_layer::threads {
+
+std::int32_t set_interval_timer(const std::uint32_t which, const IntervalTimer *value, IntervalTimer *before)
+{
+	if (which != detail::REAL) {
+		return -EINVAL;
+	}
+	const IntervalTimer none{};
+	const auto &asked = value != nullptr ? *value : none;	// (Linux takes a null value as 0: disarm)
+	if (!detail::is_valid(asked.interval_seconds, asked.interval_microseconds)
+		|| !detail::is_valid(asked.value_seconds, asked.value_microseconds)) {
+		return -EINVAL;
+	}
+	const auto id = detail::real_timer_id();
+	if (id == detail::NO_TIMER) {
+		return -translation::linux_error(EAGAIN);
+	}
+	const TimerSetting setting{detail::time_of(asked.interval_seconds, asked.interval_microseconds),
+		detail::time_of(asked.value_seconds, asked.value_microseconds)};
+	TimerSetting old{};
+	const auto result = set_timer(id, 0, setting, &old);
+	if (result == 0 && before != nullptr) {
+		*before = detail::interval_of(old);
+	}
+	return result;
+}
+
+std::int32_t get_interval_timer(const std::uint32_t which, IntervalTimer &into)
+{
+	if (which != detail::REAL) {
+		return -EINVAL;
+	}
+	const auto id = detail::real_timer_id();
+	if (id == detail::NO_TIMER) {
+		return -translation::linux_error(EAGAIN);
+	}
+	TimerSetting setting{};
+	const auto result = get_timer(id, setting);
+	if (result == 0) {
+		into = detail::interval_of(setting);
+	}
+	return result;
+}
+
+std::int32_t alarm_after(const std::uint32_t seconds)
+{
+	const IntervalTimer asked{0, 0, static_cast<long>(seconds), 0};
+	IntervalTimer before{};
+	if (set_interval_timer(detail::REAL, &asked, &before) != 0) {
+		return 0;	// (alarm can't fail on Linux)
+	}
+	// what was left, to the nearest second, at least 1 while it was armed
+	const bool was_armed = before.value_seconds != 0 || before.value_microseconds != 0;
+	const auto left = before.value_seconds + (before.value_microseconds >= detail::MICROSECONDS / 2 ? 1 : 0);
+	return static_cast<std::int32_t>(was_armed && left == 0 ? 1 : left);
+}
+
+} // namespace linux_layer::threads

@@ -137,4 +137,18 @@ std::int32_t set_timer(std::int32_t id, std::uint32_t flags, const TimerSetting 
 std::int32_t get_timer(std::int32_t id, TimerSetting &into);
 std::int32_t delete_timer(std::int32_t id);
 
+// setitimer, getitimer, alarm: ITIMER_REAL is a POSIX timer of its own
+// (made at its first use) on CLOCK_MONOTONIC that raises SIGALRM, as Linux's.
+// ITIMER_VIRTUAL and ITIMER_PROF count the program's processor time, which
+// QOS doesn't measure: refused (EINVAL), as an unknown timer is.
+struct IntervalTimer {	// Linux's struct itimerval: two struct timeval
+	long interval_seconds, interval_microseconds;
+	long value_seconds, value_microseconds;
+};
+std::int32_t set_interval_timer(std::uint32_t which, const IntervalTimer *value, IntervalTimer *before);
+std::int32_t get_interval_timer(std::uint32_t which, IntervalTimer &into);
+// alarm(seconds): ITIMER_REAL once, after seconds (0: none); the seconds
+// the one before had left
+std::int32_t alarm_after(std::uint32_t seconds);
+
 } // namespace linux_layer::threads

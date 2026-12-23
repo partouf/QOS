@@ -205,6 +205,15 @@ thread only; `exit_group` the program.
   with a thread (`SIGEV_THREAD`) work so: its helper thread waits in
   `rt_sigtimedwait` and starts a thread for the function (vim's regex
   timeout).
+- **`setitimer`, `getitimer`, `alarm`** (2026-12-23): `ITIMER_REAL` is a
+  POSIX timer of its own (made at its first use) on `CLOCK_MONOTONIC` that
+  raises `SIGALRM`; `alarm` sets it once, in seconds. `ITIMER_VIRTUAL` and
+  `ITIMER_PROF` count the program's processor time, which QOS doesn't
+  measure: refused with `EINVAL`. git's progress display ticks with it.
+- **`link`, `symlink`, `linkat`, `symlinkat`**: libposix's answer, `EPERM`,
+  as Linux's on a file system that has no links (vfat): neither FAT nor the
+  QOS format stores them (`etc/links.conf` holds the system's own links, not
+  a directory's).
 - **`mprotect`** of the heap's pages (glibc's thread stacks and their guard
   pages) is accepted without effect: those pages stay readable and writable
   (QKernel changes rights only on pages a program mapped itself, and not
@@ -290,10 +299,11 @@ repository from GitHub over HTTPS. The CA bundle with `-c
 http.sslCAInfo=/data/etc/ssl/cert.pem` (GnuTLS looks for
 `/etc/ssl/certs/ca-certificates.crt`); QOS's `sh` has no `VAR=value command`,
 so `-c` and not `GIT_SSL_CAINFO=`. Without `/usr/share/git-core/templates`
-`git init` warns and goes on. What it asks for that isn't there, and does
-without: `symlink` (88: whether the file system has links), `link` (86: an
-object put into place by a hard link, else `rename`) and `setitimer` (38:
-its progress display).
+`git init` warns and goes on. `symlink` (whether the file system has links)
+and `link` (an object put into place by a hard link) get `EPERM`, so git
+writes links as files (`core.symlinks` false) and puts objects in place with
+`rename`, as on vfat; `setitimer` ticks its progress display (until
+2026-12-23 these three were missing: "linux: no system call 88", 86, 38).
 
 ## The parts
 
@@ -443,7 +453,8 @@ through `AT_SYSINFO`) and `linux /data/test/linux_int80` (every call an
 `INT 0x80`; also `brk` and `mmap2`). Both check what they do and exit with 42.
 `linux_mremap` (`mremap.c`) checks `mremap`: shrinking in place, moving with what is in it, and code moved as Bun moves its own (aside with `MREMAP_DONTUNMAP`, then onto a reservation with `MREMAP_FIXED`) and called there.
 `linux_glibc` is a static glibc program that checks files, errors, time,
-random bytes and limits through the C library. `linux_exec` replaces itself with `execve` 33
+random bytes and limits through the C library (also `setitimer` with
+`SIGALRM`, `alarm`, and links refused with `EPERM`). `linux_exec` replaces itself with `execve` 33
 times and checks what stays and what doesn't. The same files run on Linux
 itself: `Output/linux_sysinfo a b`, `Output/linux_int80`,
 `Output/linux_glibc`, `Output/linux_exec`, `Output/linux_forktest` (`linux_fork`
