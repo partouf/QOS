@@ -1,0 +1,15 @@
+--- a/src/main.c
++++ b/src/main.c
+@@ -1754,6 +1754,12 @@
+       )
+     argv[0] = xstrdup (concat (3, current_directory, "/", argv[0]));
+ #else  /* !__MSDOS__ */
++#ifdef __QOS__
++  /* QOS gives a program its path from the root, without the leading '/'
++     ("data/bin/make"): from another directory that is not where it is.  */
++  if (argv[0] != 0 && argv[0][0] != '/' && strchr (argv[0], '/') != 0)
++    argv[0] = xstrdup (concat (2, "/", argv[0]));
++#endif
+   if (current_directory[0] != '\0'
+       && argv[0] != 0 && argv[0][0] != '/' && strchr (argv[0], '/') != 0
+ #ifdef HAVE_DOS_PATHS

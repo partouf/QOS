@@ -43,5 +43,13 @@ fileno(FILE *stream)
         struct __file_bufio *pf = (struct __file_bufio *)stream;
         __funlock_return(stream, (int)(intptr_t)(pf->ptr));
     }
+    /* QOS: the standard streams are libposix's (console.cpp), with no
+       descriptor in them; they are descriptors 0, 1 and 2 */
+    if (stream == stdin)
+        __funlock_return(stream, 0);
+    if (stream == stdout)
+        __funlock_return(stream, 1);
+    if (stream == stderr)
+        __funlock_return(stream, 2);
     __funlock_return(stream, -1);
 }

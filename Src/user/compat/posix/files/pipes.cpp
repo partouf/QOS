@@ -283,6 +283,12 @@ std::string share(const descriptors::OpenFile file)
 	return detail::share_pipe(detail::of(file));
 }
 
+bool is_finished(const descriptors::OpenFile file)
+{
+	const auto &pipe = detail::of(file);
+	return pipe.number == 0 && !pipe.has_writer && pipe.count == 0;
+}
+
 bool prepare_for_copy()
 {
 	for (std::size_t i = 0; i < detail::pipe_count; ++i) {

@@ -5,7 +5,7 @@
 // and what QOS doesn't have, failing as POSIX lets it (execve, process
 // groups, sigaltstack; fork and waitpid: fork.cpp); kill of another program through
 // the system call END; and
-// sigaction and sigprocmask on signal's table.
+// sigaction and sigprocmask on signal's table; sysconf and confstr.
 // getentropy has a file of its own (entropy.cpp): it imports QKernel's
 // module randomness, which only the programs that call it should need.
 //
@@ -31,9 +31,11 @@
 #include "qos/runtime/programs.h"
 #include "qos/runtime/system_call.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <string_view>
 
 namespace qos::posix::process::detail {
 
@@ -254,6 +256,24 @@ long sysconf(const int name)
 		errno = EINVAL;
 		return -1;
 	}
+}
+
+// Only _CS_PATH: where the standard programs are (as execvp's default,
+// without the Linux layer's directory). Returns the value's size with its
+// terminating zero; a buffer too short gets as much as fits, terminated.
+size_t confstr(const int name, char *buffer, const size_t length)
+{
+	if (name != _CS_PATH) {
+		errno = EINVAL;
+		return 0;
+	}
+	constexpr std::string_view standard_path = "/bin:/sbin:/data/bin";
+	if (buffer != nullptr && length > 0) {
+		const auto copied = std::min(length - 1, standard_path.size());
+		standard_path.copy(buffer, copied);
+		buffer[copied] = '\0';
+	}
+	return standard_path.size() + 1;
 }
 
 int sched_get_priority_min(int)

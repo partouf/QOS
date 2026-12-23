@@ -3,6 +3,7 @@
 #include "files/fifos.h"
 #include "files/pipes.h"
 
+#include "qos/modules/channels.h"
 #include "qos/modules/fs.h"
 
 #include <errno.h>
@@ -23,6 +24,9 @@ std::optional<Placed> place(const int fd, const descriptors::OpenFile file, std:
 	}
 	if (operations != (is_input ? &pipes::READ_END_OPERATIONS : &pipes::WRITE_END_OPERATIONS)) {
 		return Placed{ENOTSUP, {}};
+	}
+	if (is_input && pipes::is_finished(file)) {
+		return Placed{0, std::string{channels::NULL_DEVICE}};	// make's input for all jobs but one
 	}
 	auto path = pipes::share(file);
 	if (path.empty()) {

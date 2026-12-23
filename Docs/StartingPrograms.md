@@ -248,6 +248,7 @@ each standard stream of the new program is one of these:
 | a file, from its start; output also at its end | its path (`APPEND`) |
 | `/dev/null`, or a closed descriptor | `channels::NULL_DEVICE` |
 | a pipe's end | the pipe becomes a stream of `fs` (`Docs/FsLayers.md`), with what was in it (`pipes.cpp`: `share`) |
+| a pipe's reading end that can only read its end (never shared, its writing end closed, empty) | `channels::NULL_DEVICE`, not shared (`pipes::is_finished`): GNU Make gives every job but one such a pipe as its input; shared, its stream's name would go after the first job, and the next one couldn't start |
 
 - **Pipes:** the caller keeps reading and writing its own ends as before, now
   through `fs`, and waits (or `EAGAIN` with `O_NONBLOCK`); `poll` works on

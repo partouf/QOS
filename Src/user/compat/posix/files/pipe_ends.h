@@ -23,7 +23,8 @@ struct Placed {
 
 // For standard stream fd (0 to 2) leading to file; nullopt if file is
 // neither kind. A pipe is shared now (pipes::share): its end goes into
-// handed, for hand_back after the start.
+// handed, for hand_back after the start. A reading end that can only read
+// its end (pipes::is_finished) is /dev/null instead, not shared.
 std::optional<Placed> place(int fd, descriptors::OpenFile file, std::vector<descriptors::OpenFile> &handed);
 
 // After that start: whether the program got the ends (started)
