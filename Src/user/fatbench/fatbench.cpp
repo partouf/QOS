@@ -3,7 +3,10 @@
 // Its phases are what unpacking an archive or checking out a repository
 // does: many files with long names that start alike in one directory, a
 // tree of directories, one large file written a piece at a time, listing,
-// reading everything back, renaming and removing. Each phase prints its
+// looking up names that aren't there, reading everything back, renaming
+// and removing. Only the operations are timed: what is checked (every
+// file's contents, that a renamed file's old name is gone) is checked
+// outside the phases. Each phase prints its
 // time and what the module ata's sector cache did meanwhile
 // (ata::cache_counters: reads that hit or missed it, reads and writes
 // straight to the disk, blocks written back, flushes); tools/fatbench.sh
@@ -43,12 +46,13 @@ struct Sizes {
 	std::uint32_t tree_size;
 	std::uint32_t large_size;	// one file, written in PIECEs
 	std::uint32_t renamed;		// of the alike files
+	std::uint32_t absent;		// names looked up in the alike directory that aren't there
 };
 
 Sizes sizes_for(const std::uint32_t scale)
 {
 	return {.alike_files = 25 * scale, .alike_size = 700, .tree_directories = 2 * scale, .tree_files = 10,
-		.tree_size = 2000, .large_size = 256 * 1024 * scale, .renamed = 5 * scale};
+		.tree_size = 2000, .large_size = 256 * 1024 * scale, .renamed = 5 * scale, .absent = 5 * scale};
 }
 
 std::uint32_t checks = 0;
@@ -188,11 +192,27 @@ int run(const Sizes &sizes)
 		qos::runtime::println(qos::runtime::stream::err(), "fatbench: /{} can't be made (no data partition?)", BASE);
 		return 1;
 	}
+	// Only the operations are timed: what they are given and what is
+	// expected back is made before, what they did is checked after
+	std::vector<std::string> alike_paths;
+	std::vector<std::string> alike_contents;
+	for (std::uint32_t number = 0; number < sizes.alike_files; ++number) {
+		alike_paths.push_back(alike_directory + "/" + alike_name(number));
+		alike_contents.push_back(contents_of(number, sizes.alike_size));
+	}
+	std::vector<std::string> tree_paths;
+	std::vector<std::string> tree_contents;
+	for (std::uint32_t directory = 0; directory < sizes.tree_directories; ++directory) {
+		for (std::uint32_t file = 0; file < sizes.tree_files; ++file) {
+			tree_paths.push_back(std::string{BASE} + "/tree" + std::to_string(directory) + "/object" + std::to_string(file)
+				+ ".pack");
+			tree_contents.push_back(contents_of(100000 + directory * 1000 + file, sizes.tree_size));
+		}
+	}
 	{
 		Phase phase{"alike", sizes.alike_files, "files"};
 		for (std::uint32_t number = 0; number < sizes.alike_files; ++number) {
-			check(write_whole(alike_directory + "/" + alike_name(number), contents_of(number, sizes.alike_size)),
-				"alike: create " + alike_name(number));
+			check(write_whole(alike_paths[number], alike_contents[number]), "alike: create " + alike_paths[number]);
 		}
 	}
 	// (not timed) a name that is there is refused: as it is, in another
@@ -214,9 +234,8 @@ int run(const Sizes &sizes)
 			const auto path = std::string{BASE} + "/tree" + std::to_string(directory);
 			check(fs::make_directory(path), "tree: make " + path);
 			for (std::uint32_t file = 0; file < sizes.tree_files; ++file) {
-				const auto number = 100000 + directory * 1000 + file;
-				check(write_whole(path + "/object" + std::to_string(file) + ".pack", contents_of(number, sizes.tree_size)),
-					"tree: create in " + path);
+				const auto index = directory * sizes.tree_files + file;
+				check(write_whole(tree_paths[index], tree_contents[index]), "tree: create " + tree_paths[index]);
 			}
 		}
 	}
@@ -234,56 +253,92 @@ int run(const Sizes &sizes)
 		}
 	}
 	{
-		Phase phase{"list", sizes.alike_files, "names"};
-		check(count_entries(alike_directory) == sizes.alike_files, "list: the alike directory's entries");
+		std::uint32_t listed = 0;
+		{
+			Phase phase{"list", sizes.alike_files, "names"};
+			listed = count_entries(alike_directory);
+		}
+		check(listed == sizes.alike_files, "list: the alike directory's entries");
 	}
 	{
-		Phase phase{"read", sizes.alike_files + sizes.tree_directories * sizes.tree_files, "files"};
-		for (std::uint32_t number = 0; number < sizes.alike_files; ++number) {
-			const auto data = read_whole(alike_directory + "/" + alike_name(number));
-			check(data && *data == contents_of(number, sizes.alike_size), "read: " + alike_name(number));
+		// names that aren't there, in the large directory (a file about to
+		// be made, a search along a path)
+		std::vector<std::string> missing;
+		for (std::uint32_t number = 0; number < sizes.absent; ++number) {
+			missing.push_back(alike_directory + "/missing-" + alike_name(number));
 		}
-		for (std::uint32_t directory = 0; directory < sizes.tree_directories; ++directory) {
-			for (std::uint32_t file = 0; file < sizes.tree_files; ++file) {
-				const auto path = std::string{BASE} + "/tree" + std::to_string(directory) + "/object" + std::to_string(file) + ".pack";
-				const auto data = read_whole(path);
-				check(data && *data == contents_of(100000 + directory * 1000 + file, sizes.tree_size), "read: " + path);
+		std::uint32_t found = 0;
+		{
+			Phase phase{"absent", sizes.absent, "names"};
+			for (const auto &path : missing) {
+				found += fs::exists(path) ? 1 : 0;
 			}
 		}
+		check(found == 0, "absent: none found");
 	}
 	{
-		Phase phase{"readlarge", sizes.large_size / 1024, "KB"};
-		const auto data = read_whole(large);
+		std::vector<std::optional<std::string>> alike_read;
+		std::vector<std::optional<std::string>> tree_read;
+		{
+			Phase phase{"read", sizes.alike_files + sizes.tree_directories * sizes.tree_files, "files"};
+			for (const auto &path : alike_paths) {
+				alike_read.push_back(read_whole(path));
+			}
+			for (const auto &path : tree_paths) {
+				tree_read.push_back(read_whole(path));
+			}
+		}
+		for (std::uint32_t number = 0; number < sizes.alike_files; ++number) {
+			check(alike_read[number] && *alike_read[number] == alike_contents[number], "read: " + alike_paths[number]);
+		}
+		for (std::uint32_t index = 0; index < tree_paths.size(); ++index) {
+			check(tree_read[index] && *tree_read[index] == tree_contents[index], "read: " + tree_paths[index]);
+		}
+	}
+	{
+		std::optional<std::string> data;
+		{
+			Phase phase{"readlarge", sizes.large_size / 1024, "KB"};
+			data = read_whole(large);
+		}
 		check(data && *data == large_data, "read: the large file");
+	}
+	std::vector<std::string> renamed_paths;
+	for (std::uint32_t number = 0; number < sizes.renamed; ++number) {
+		renamed_paths.push_back(std::string{BASE} + "/tree0/renamed-" + alike_name(number));
 	}
 	{
 		Phase phase{"rename", sizes.renamed, "files"};
 		for (std::uint32_t number = 0; number < sizes.renamed; ++number) {
-			const auto from = alike_directory + "/" + alike_name(number);
-			const auto to = std::string{BASE} + "/tree0/renamed-" + alike_name(number);
-			check(fs::rename(from, to), "rename: " + alike_name(number));
-			const auto data = read_whole(to);
-			check(data && *data == contents_of(number, sizes.alike_size) && !fs::exists(from), "rename: moved " + alike_name(number));
+			check(fs::rename(alike_paths[number], renamed_paths[number]), "rename: " + alike_paths[number]);
 		}
 	}
+	for (std::uint32_t number = 0; number < sizes.renamed; ++number) {
+		const auto data = read_whole(renamed_paths[number]);
+		check(data && *data == alike_contents[number] && !fs::exists(alike_paths[number]),
+			"rename: moved " + alike_paths[number]);
+	}
 	{
+		// a directory is removed only when empty: its removal checks that
+		// its files went
 		Phase phase{"remove", sizes.alike_files + sizes.tree_directories * sizes.tree_files + 1, "files"};
 		for (std::uint32_t number = 0; number < sizes.alike_files; ++number) {
-			const auto path = number < sizes.renamed ? std::string{BASE} + "/tree0/renamed-" + alike_name(number)
-				: alike_directory + "/" + alike_name(number);
+			const auto &path = number < sizes.renamed ? renamed_paths[number] : alike_paths[number];
 			check(fs::remove(path), "remove: " + path);
 		}
 		for (std::uint32_t directory = 0; directory < sizes.tree_directories; ++directory) {
-			const auto path = std::string{BASE} + "/tree" + std::to_string(directory);
 			for (std::uint32_t file = 0; file < sizes.tree_files; ++file) {
-				check(fs::remove(path + "/object" + std::to_string(file) + ".pack"), "remove: in " + path);
+				const auto &path = tree_paths[directory * sizes.tree_files + file];
+				check(fs::remove(path), "remove: " + path);
 			}
-			check(count_entries(path) == 0 && fs::remove(path), "remove: " + path);
+			const auto path = std::string{BASE} + "/tree" + std::to_string(directory);
+			check(fs::remove(path), "remove: " + path);
 		}
 		check(fs::remove(large), "remove: the large file");
-		check(count_entries(alike_directory) == 0 && fs::remove(alike_directory), "remove: the alike directory");
-		check(count_entries(BASE) == 0 && fs::remove(BASE), "remove: /data/fatbench");
+		check(fs::remove(alike_directory), "remove: the alike directory");
+		check(fs::remove(BASE), "remove: /data/fatbench");
 	}
+	check(!fs::exists(BASE), "remove: /data/fatbench is gone");
 	qos::runtime::println("fatbench: {} checks, {} failed", checks, failed);
 	return static_cast<int>(failed);
 }

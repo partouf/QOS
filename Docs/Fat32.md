@@ -202,10 +202,12 @@ shell, and prints its result, kept as
 what unpacking an archive or checking out a repository does, under
 `/data/fatbench`: `alike` (25 files with long names that start alike, so
 each needs an alias), `tree` (2 directories of 10 files), `large` (256KB
-written in pieces of 4KB), `list`, `read` (every file read back and
-compared), `readlarge`, `rename` (5 files into another directory) and
-`remove` (everything, the directories too); `SCALE` multiplies the
-counts and sizes. Per phase it prints the time and what `ata`'s sector cache
+written in pieces of 4KB), `list`, `absent` (5 names looked up in the
+`alike` directory that aren't there), `read` (every file read back),
+`readlarge`, `rename` (5 files into another directory) and `remove`
+(everything, the directories too); `SCALE` multiplies the counts and
+sizes. Only the operations are timed; what is checked (contents, that a
+renamed file's old name is gone) is checked after each phase. Per phase it prints the time and what `ata`'s sector cache
 did meanwhile (`ata::cache_counters`: single-sector reads that hit or missed
 it, reads and writes of more sectors straight to the disk, single-sector
 writes into it, blocks written back, flushes and how many of those because
@@ -254,9 +256,15 @@ size shows:
 | `create` puts the new entry into `Lookups`: the `status` before a write and the write find it without a scan (`made-scale10`, 3 more checks: a name there refused as it is, in another case, as its alias) | 2373 ms | 28 ms | 1712 ms | 970 ms | 1831 ms | 5555KB/s |
 | a lookup starts where the latest one in that directory found its name, then goes round to the start (`LookupPlaces`; forgotten for a directory when an entry is written into it or it is removed; `places2-scale10`) | 2429 ms | 25 ms | 228 ms | 971 ms | 272 ms | 5755KB/s |
 
-A name that isn't there is still a scan of the whole directory: `rename`
-is mostly that (after each rename `fatbench` checks the old name is gone),
-and so is the pass of `create`.
+Until then `rename` also timed `fatbench`'s own checks (reading the moved
+file back, that the old name is gone), and `remove` listed each directory
+before removing it. Since, only the operations are timed and the checks
+come after each phase, with a phase of its own for names that aren't
+there (`absent`: 50 lookups in the directory of 250 long names), at
+scale 10 (`pure-scale10`): `rename` 171 ms, `remove` 230 ms, `absent`
+673 ms (13.5 ms each: a lookup of a name that isn't there reads the whole
+directory, 78 sectors, more than `ata`'s cache holds, so a disk command
+for each; the pass of `create` is the same).
 
 The FAT16 side of these changes is the same code; `fattest` hasn't been
 run on FAT16 since (its boot images would have to be made again for
