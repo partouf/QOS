@@ -195,6 +195,19 @@ int run(const Sizes &sizes)
 				"alike: create " + alike_name(number));
 		}
 	}
+	// (not timed) a name that is there is refused: as it is, in another
+	// case, as the 8.3 alias of the first
+	{
+		const auto first = alike_directory + "/" + alike_name(0);
+		std::string upper = first;
+		for (auto &c : upper) {
+			c = c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c;
+		}
+		const auto alias = alike_directory + "/REMOTE~1.JSO";
+		check(!fs::create(first), "alike: create again refused");
+		check(!fs::create(upper), "alike: create in upper case refused");
+		check(fs::exists(alias) && !fs::create(alias), "alike: the first's alias is there, create refused");
+	}
 	{
 		Phase phase{"tree", sizes.tree_directories * sizes.tree_files, "files"};
 		for (std::uint32_t directory = 0; directory < sizes.tree_directories; ++directory) {

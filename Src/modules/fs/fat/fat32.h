@@ -189,17 +189,30 @@ private:
 	};
 	static constexpr std::uint32_t MAX_SLOTS = fat::LONG_NAME_PARTS + 1;	// a long name's parts and its entry
 	static constexpr std::uint32_t MAX_ALIAS_NUMBER = 9999;	// "~1" to "~9999"
-	// count free slots in a row in directory: deleted ones, or from the
-	// end mark on; a full directory grows by clusters of zeros
-	bool free_slots(std::uint32_t directory, std::uint32_t count, Slot (&slots)[MAX_SLOTS]);
-	// The 8.3 names of directory's entries, sorted (false: the device
-	// failed)
-	bool short_names(std::uint32_t directory, std::vector<fat::ShortName> &names);
+	// What place() needs to know of a directory, from one pass over it
+	struct Survey {
+		bool is_name_taken = false;	// an entry is called the name asked about (long or 8.3, any case)
+		std::vector<fat::ShortName> short_names;	// its 8.3 names, sorted, if asked for
+		Slot slots[MAX_SLOTS];	// the first free slots in a row (deleted ones, or from the end mark on)
+		std::uint32_t run = 0;	// how many of them (fewer than asked: the directory must grow)
+		std::uint32_t last_cluster = 0;	// the directory's last (with a run too short)
+	};
+	// One pass over directory into survey: up to count free slots in a
+	// row, whether an entry is called name (empty: not asked; it stops
+	// there), its 8.3 names if with_short_names. False if the device failed.
+	bool survey_directory(std::uint32_t directory, std::uint32_t count, std::string_view name, bool with_short_names,
+		Survey &survey);
+	// survey's run of free slots made count long by clusters of zeros at
+	// the end of directory
+	bool grow(std::uint32_t directory, std::uint32_t count, Survey &survey);
 	// entry (all but its name and case flags) into directory as name: an
 	// 8.3 entry where name fits and isn't to be executable, else a long
 	// name before an alias of it that no entry there has
-	// (EXECUTABLE_EXTENSION if executable). Under write_lock_.
-	bool place(std::uint32_t directory, std::string_view name, bool executable, fat::DirEntry entry);
+	// (EXECUTABLE_EXTENSION if executable); must_be_new: refused if an
+	// entry there is called name already; made (if not nullptr): the new
+	// entry as a lookup would find it. Under write_lock_.
+	bool place(std::uint32_t directory, std::string_view name, bool executable, fat::DirEntry entry, bool must_be_new,
+		fat::Found *made = nullptr);
 	// The cluster of the directory at parent ("": the root); false if it isn't one
 	bool directory_at(std::string_view parent, std::uint32_t &directory);
 	// 32 bytes (a DirEntry or a LongNameEntry) into a slot

@@ -94,6 +94,13 @@ public:
 		return false;
 	}
 
+	// slot (the last next_raw gave, before the end mark) completes an
+	// entry fs shows: true, and found filled (as next_shown)
+	bool take(const fat::DirEntry &slot, fat::Found &found)
+	{
+		return collector_.take(slot, loaded_sector_, offset_, found);
+	}
+
 	// Where the next slot is; resume(place) goes on from such a place
 	fat::ListPlace place() const { return fat::ListPlace{cluster_, slot_, clusters_walked_}; }
 	void resume(const fat::ListPlace &place)
@@ -458,14 +465,18 @@ bool Volume::create(const std::string_view path)
 	entry.attributes = fat::ATTR_ARCHIVE;
 	fat::stamp_made(entry);
 	const qos::SpinLock::HoldKeepingInterrupts hold{write_lock_};
-	const fat::Lookups::ForgetAtEnd forget{lookups_};	// a directory changes
-	fat::Found found;
-	bool is_root = false;
-	if (lookup(path, found, is_root)) {
-		return false;	// there is something by that name (long or 8.3)
+	fat::Found made;
+	{
+		const fat::Lookups::ForgetAtEnd forget{lookups_};	// a directory changes
+		std::uint32_t directory = fat::ROOT;
+		// refused if there is something by that name (long or 8.3)
+		if (name.empty() || !directory_at(parent, directory) || !place(directory, name, false, entry, true, &made)) {
+			return false;
+		}
 	}
-	std::uint32_t directory = fat::ROOT;
-	return directory_at(parent, directory) && place(directory, name, false, entry);
+	// what usually comes next (a status, a write) finds it without a scan
+	lookups_.remember(path, made, lookups_.generation());
+	return true;
 }
 
 bool Volume::make_directory(const std::string_view path)
@@ -482,6 +493,7 @@ bool Volume::make_directory(const std::string_view path)
 	bool is_root = false;
 	std::uint32_t directory = fat::ROOT;
 	std::uint32_t fresh = 0;
+	// (taken names refused before anything is written)
 	if (name.empty() || lookup(path, found, is_root) || !directory_at(parent, directory) || !find_free_cluster(fresh)) {
 		return false;
 	}
@@ -498,7 +510,7 @@ bool Volume::make_directory(const std::string_view path)
 	if (!set_cluster(fresh, CLUSTER_END)) {
 		return false;
 	}
-	if (!place(directory, name, false, fat::new_directory_entry(fresh))) {
+	if (!place(directory, name, false, fat::new_directory_entry(fresh), false)) {
 		static_cast<void>(free_chain(fresh));	// no entry: its cluster is free again
 		return false;
 	}
@@ -594,7 +606,7 @@ bool Volume::rename(const std::string_view from, const std::string_view to)
 	if (has_replaced && replaced.is_directory()) {
 		return false;
 	}
-	if (!place(directory, name, fat::is_executable(file.entry), file.entry)) {
+	if (!place(directory, name, fat::is_executable(file.entry), file.entry, false)) {
 		return false;
 	}
 	if (has_replaced && !(delete_entry(replaced) && free_chain(replaced.entry.first_cluster))) {
@@ -633,7 +645,7 @@ bool Volume::set_flags(const std::string_view path, const bool executable, const
 	}
 	// the name it shows stays (its long name, or its 8.3 name as a long
 	// one); a new entry with the right alias, then the old one deleted
-	return place(directory, file.name_view(), executable, file.entry) && delete_entry(file);
+	return place(directory, file.name_view(), executable, file.entry, false) && delete_entry(file);
 }
 
 bool Volume::truncate(const std::string_view path, const std::uint32_t size)
@@ -686,94 +698,114 @@ bool Volume::directory_at(const std::string_view parent, std::uint32_t &director
 	return true;
 }
 
-bool Volume::place(const std::uint32_t directory, const std::string_view name, const bool executable, fat::DirEntry entry)
+bool Volume::place(const std::uint32_t directory, const std::string_view name, const bool executable, fat::DirEntry entry,
+	const bool must_be_new, fat::Found *made)
 {
-	Slot slots[MAX_SLOTS];
 	std::uint8_t case_flags = 0;
-	if (!executable && fat::make_short_name(name, entry.name, case_flags) && !fat::is_executable(entry)) {
+	const bool is_short = !executable && fat::make_short_name(name, entry.name, case_flags) && !fat::is_executable(entry);
+	const std::uint32_t parts = is_short ? 0 : fat::long_name_part_count(name);
+	if (!is_short && (!fat::is_valid_long_name(name) || parts > fat::LONG_NAME_PARTS)) {
+		return false;
+	}
+	// one pass over the directory for all of it: a pass for each (and one
+	// per alias number tried) made creating files in a directory of many
+	// ever slower
+	Survey survey;
+	if (!survey_directory(directory, parts + 1, must_be_new ? name : std::string_view{}, !is_short, survey)
+		|| survey.is_name_taken) {
+		return false;
+	}
+	if (is_short) {
 		entry.case_flags = case_flags;
-		return free_slots(directory, 1, slots) && write_slot(slots[0].sector, slots[0].offset, &entry);
+	} else {
+		for (std::uint32_t number = 1;; ++number) {
+			if (number > MAX_ALIAS_NUMBER) {
+				return false;
+			}
+			fat::make_alias(name, number, executable, fat::is_executable(entry) ? entry.name[10] : ' ', entry.name);
+			fat::ShortName alias;
+			std::ranges::copy(entry.name, alias.begin());
+			if (!std::ranges::binary_search(survey.short_names, alias)) {
+				break;
+			}
+		}
+		entry.case_flags = 0;
 	}
-	const std::uint32_t parts = fat::long_name_part_count(name);
-	if (!fat::is_valid_long_name(name) || parts > fat::LONG_NAME_PARTS) {
+	if (survey.run < parts + 1 && !grow(directory, parts + 1, survey)) {
 		return false;
 	}
-	// (one pass over the directory: one per number tried made creating
-	// files in a directory of many with the same start ever slower)
-	std::vector<fat::ShortName> taken;
-	if (!short_names(directory, taken)) {
-		return false;
-	}
-	for (std::uint32_t number = 1;; ++number) {
-		if (number > MAX_ALIAS_NUMBER) {
-			return false;
-		}
-		fat::make_alias(name, number, executable, fat::is_executable(entry) ? entry.name[10] : ' ', entry.name);
-		fat::ShortName alias;
-		std::ranges::copy(entry.name, alias.begin());
-		if (!std::ranges::binary_search(taken, alias)) {
-			break;
-		}
-	}
-	entry.case_flags = 0;
 	const std::uint8_t checksum = fat::short_name_checksum(entry.name);
-	if (!free_slots(directory, parts + 1, slots)) {
-		return false;
-	}
 	for (std::uint32_t i = 0; i < parts; ++i) {	// the last part first
 		const auto part = fat::long_name_part(name, parts - i, parts, checksum);
-		if (!write_slot(slots[i].sector, slots[i].offset, &part)) {
+		if (!write_slot(survey.slots[i].sector, survey.slots[i].offset, &part)) {
 			return false;
 		}
 	}
-	return write_slot(slots[parts].sector, slots[parts].offset, &entry);
+	if (!write_slot(survey.slots[parts].sector, survey.slots[parts].offset, &entry)) {
+		return false;
+	}
+	if (made != nullptr) {	// as a lookup would find it (the name it shows is name)
+		*made = fat::Found{};
+		made->entry = entry;
+		memcpy(made->name, name.data(), name.size());
+		made->name_length = name.size();
+		made->cluster = entry.first_cluster;
+		made->entry_sector = survey.slots[parts].sector;
+		made->entry_offset = survey.slots[parts].offset;
+		made->part_count = parts;
+		for (std::uint32_t i = 0; i < parts; ++i) {
+			made->part_sectors[i] = survey.slots[i].sector;
+			made->part_offsets[i] = static_cast<std::uint16_t>(survey.slots[i].offset);
+		}
+	}
+	return true;
 }
 
-bool Volume::short_names(const std::uint32_t directory, std::vector<fat::ShortName> &names)
+bool Volume::survey_directory(const std::uint32_t directory, const std::uint32_t count, const std::string_view name,
+	const bool with_short_names, Survey &survey)
 {
 	detail::DirectoryCursor cursor{*this, directory};
 	fat::DirEntry slot;
-	while (cursor.next_raw(slot) && slot.name[0] != fat::NAME_END) {
-		if (slot.name[0] != fat::NAME_DELETED && (slot.attributes & fat::ATTR_LONG_NAME_MASK) != fat::ATTR_LONG_NAME) {
-			fat::ShortName name;
-			std::ranges::copy(slot.name, name.begin());
-			names.push_back(name);
+	fat::Found found;
+	bool is_past_end = false;
+	// past the end mark only as far as the run of free slots needs
+	while ((!is_past_end || survey.run < count) && cursor.next_raw(slot)) {
+		is_past_end = is_past_end || slot.name[0] == fat::NAME_END;
+		if (survey.run < count) {	// the first run long enough
+			if (is_past_end || slot.name[0] == fat::NAME_DELETED) {
+				survey.slots[survey.run++] = Slot{cursor.sector(), cursor.offset()};
+			} else {
+				survey.run = 0;
+			}
+		}
+		if (is_past_end) {
+			continue;
+		}
+		if (with_short_names && slot.name[0] != fat::NAME_DELETED
+			&& (slot.attributes & fat::ATTR_LONG_NAME_MASK) != fat::ATTR_LONG_NAME) {
+			fat::ShortName short_name;
+			std::ranges::copy(slot.name, short_name.begin());
+			survey.short_names.push_back(short_name);
+		}
+		if (!name.empty() && cursor.take(slot, found) && fat::is_named(found, name)) {
+			survey.is_name_taken = true;
+			return true;
 		}
 	}
-	std::ranges::sort(names);
+	survey.last_cluster = cursor.cluster();
+	std::ranges::sort(survey.short_names);
 	return !cursor.failed();
 }
 
-bool Volume::free_slots(const std::uint32_t directory, const std::uint32_t count, Slot (&slots)[MAX_SLOTS])
+bool Volume::grow(const std::uint32_t directory, const std::uint32_t count, Survey &survey)
 {
-	if (count == 0 || count > MAX_SLOTS) {
-		return false;
-	}
-	detail::DirectoryCursor cursor{*this, directory};
-	fat::DirEntry slot;
-	std::uint32_t run = 0;
-	bool is_past_end = false;
-	while (run < count && cursor.next_raw(slot)) {
-		is_past_end = is_past_end || slot.name[0] == fat::NAME_END;
-		if (is_past_end || slot.name[0] == fat::NAME_DELETED) {
-			slots[run++] = Slot{cursor.sector(), cursor.offset()};
-		} else {
-			run = 0;
-		}
-	}
-	if (run == count) {
-		return true;
-	}
-	if (cursor.failed()) {
-		return false;
-	}
 	if (directory == fat::ROOT) {
 		return false;	// the root has a fixed size
 	}
-	// the directory grows by clusters of zeros (free slots), the run going
-	// on into them
-	std::uint32_t last = cursor.cluster();
-	while (run < count) {
+	// clusters of zeros (free slots) at its end, the run going on into
+	// them
+	std::uint32_t last = survey.last_cluster;
+	while (survey.run < count) {
 		std::uint32_t fresh;
 		if (!find_free_cluster(fresh)) {
 			return false;
@@ -788,8 +820,8 @@ bool Volume::free_slots(const std::uint32_t directory, const std::uint32_t count
 			return false;
 		}
 		last = fresh;
-		for (std::uint32_t i = 0; i < layout_.sectors_per_cluster * fat::ENTRIES_PER_SECTOR && run < count; ++i) {
-			slots[run++] = Slot{layout_.first_sector_of(fresh) + i / fat::ENTRIES_PER_SECTOR,
+		for (std::uint32_t i = 0; i < layout_.sectors_per_cluster * fat::ENTRIES_PER_SECTOR && survey.run < count; ++i) {
+			survey.slots[survey.run++] = Slot{layout_.first_sector_of(fresh) + i / fat::ENTRIES_PER_SECTOR,
 				static_cast<std::uint32_t>((i % fat::ENTRIES_PER_SECTOR) * sizeof(fat::DirEntry))};
 		}
 	}

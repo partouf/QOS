@@ -250,6 +250,12 @@ size shows:
 |---|---|---|---|---|---|---|
 | AHCI, 4KB clusters (`ahci-scale10`) | 7279 ms | 3097 ms | 1770 ms | 1011 ms | 1895 ms | 5659KB/s |
 | a listing goes on from where the last `fs::entry` got to (`ListPositions`, `listing-scale10`) | 7155 ms | 29 ms | 1809 ms | 966 ms | 1707 ms | 5535KB/s |
+| `place` in one pass over the directory: a name already there, the 8.3 names for the alias, free slots (was three; `create` no longer looks the name up first; `survey-scale10`) | 3974 ms | 28 ms | | 957 ms | 1783 ms | |
+| `create` puts the new entry into `Lookups`: the `status` before a write and the write find it without a scan (`made-scale10`, 3 more checks: a name there refused as it is, in another case, as its alias) | 2373 ms | 28 ms | 1712 ms | 970 ms | 1831 ms | 5555KB/s |
+
+The FAT16 side of these changes is the same code; `fattest` hasn't been
+run on FAT16 since (its boot images would have to be made again for
+64-bit).
 
 A directory of 250 long names takes about 40KB, more than `ata`'s cache of
 16KB: each scan of it reads it from the disk again.
