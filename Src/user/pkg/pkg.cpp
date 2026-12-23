@@ -2,15 +2,18 @@
 // from BinDist (libbindist), one application per package; each version
 // carries the archive, manifest.json and its signature manifest.sig, which
 // is checked against etc/trusted_keys. They are installed into
-// data/pkg/NAME, their commands reachable through launchers in data/bin,
+// data/pkg/NAME, their commands reachable through links in data/bin (etc/links.conf),
 // their libraries through etc/libpaths.
 //
-//   pkg [--config FILE] COMMAND [ARGUMENTS]
+//   pkg [--config FILE] [--verbose] COMMAND [ARGUMENTS]
 //     update               what BinDist offers for this release and arch, into the cache
-//     list [TEXT]          the packages known (TEXT: in the name or summary)
+//     list [TEXT]          the packages known (TEXT: in the name, summary or description, or the category)
 //     search TEXT          the same
 //     info NAME            a package's versions, needs and what is installed
-//     install NAME...      with what they need
+//     install [--no-links] NAME...
+//                          with what they need; each command linked from
+//                          data/bin (--no-links: not, for the packages new
+//                          here: run them from data/pkg/NAME/bin)
 //     remove NAME...       refused while an installed package needs it
 //     autoremove           the dependencies nothing needs any more
 //     upgrade [NAME...]    to the newest versions (every package without names)
@@ -18,7 +21,8 @@
 //     files NAME           an installed package's files
 //     owner PATH           which installed package a file is of
 //
-// Settings: FILE, else data/etc/bindist.conf, else etc/bindist.conf
+// --verbose (-v): also the versions update refuses, and why (otherwise
+// only how many). Settings: FILE, else data/etc/bindist.conf, else etc/bindist.conf
 // (bindist/settings.h; pkg also needs "release" and "arch" there). Exits
 // with 0 when done, 1 when it failed, 2 for bad arguments.
 #include "commands.h"
@@ -44,8 +48,8 @@ constexpr int BAD_ARGUMENTS = 2;
 int usage()
 {
 	qos::runtime::println(qos::runtime::stream::err(),
-		"usage: pkg [--config FILE] update | list [TEXT] | search TEXT | info NAME | install NAME... | remove NAME...\n"
-		"           | autoremove | upgrade [NAME...] | verify [NAME...] | files NAME | owner PATH");
+		"usage: pkg [--config FILE] [--verbose] update | list [TEXT] | search TEXT | info NAME | install [--no-links] NAME...\n"
+		"           | remove NAME... | autoremove | upgrade [NAME...] | verify [NAME...] | files NAME | owner PATH");
 	return BAD_ARGUMENTS;
 }
 
@@ -68,22 +72,36 @@ int main()
 		words.emplace_back(argument);
 	}
 	std::string config;
-	if (words.size() >= 2 && words.front() == "--config") {
-		config = words[1];
-		words.erase(words.begin(), words.begin() + 2);
+	bool is_verbose = false;
+	while (!words.empty() && words.front().starts_with('-')) {
+		if (words.front() == "--config" && words.size() >= 2) {
+			config = words[1];
+			words.erase(words.begin(), words.begin() + 2);
+		} else if (words.front() == "--verbose" || words.front() == "-v") {
+			is_verbose = true;
+			words.erase(words.begin());
+		} else {
+			return pkg::detail::usage();
+		}
 	}
 	if (words.empty()) {
 		return pkg::detail::usage();
 	}
 	const auto command = words.front();
-	const std::vector<std::string> rest{words.begin() + 1, words.end()};
+	std::vector<std::string> rest{words.begin() + 1, words.end()};
+	bool makes_links = true;
+	if (command == "install" && !rest.empty() && rest.front() == "--no-links") {
+		makes_links = false;
+		rest.erase(rest.begin());
+	}
 	const auto path = pkg::detail::settings_path(config);
 	auto settings = bindist::read_settings(path);
 	if (!settings) {
 		qos::runtime::println(qos::runtime::stream::err(), "pkg: {}", bindist::describe(settings.error()));
 		return pkg::detail::FAILED;
 	}
-	commands::Context context{.settings = std::move(*settings), .release = {}, .arch = {}, .naming = {}};
+	commands::Context context{.settings = std::move(*settings), .release = {}, .arch = {}, .naming = {}, .is_verbose = is_verbose,
+		.makes_links = makes_links};
 	context.release = context.settings.value_of("release");
 	context.arch = context.settings.value_of("arch");
 	context.naming = {.prefix = std::string{context.settings.value_of("product-prefix")},

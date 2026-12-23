@@ -2,7 +2,7 @@
 """Make a QOS package from staged files and publish it on BinDist (Docs/Packages.md).
 
   python3 -I tools/pkg_publish.py NAME UPSTREAM_VERSION STAGED_DIR [--revision N]
-      [--summary TEXT] [--release qos-1] [--arch x86_64] [--needs NEED...]
+      [--summary TEXT] [--release qos-1] [--arch x86_64] [--needs NEED...] [--packages DIR]
       [--command bin/X...] [--signing-key KEY] [--out DIR]
       [--api URL --admin-key KEY] [--product-prefix P] [--product-suffix S]
 
@@ -26,12 +26,28 @@ Output/packages/NAME-VERSION):
                        block table and trailer qossign appends, without
                        the content
 
-What a package provides and needs comes from its ELF files: each shared
-library's SONAME (else its file name) is provided as so:NAME; each
-DT_NEEDED with ".so" that the package doesn't provide is needed as
-so:NAME; each DT_NEEDED without ".so" is a module (module:NAME), and each
-undefined symbol that module's import library (Output/x86_64/libNAME.so)
-defines is needed as export:SYMBOL. --needs adds more (package:zlib, ...).
+What a package provides and needs comes from its ELF files, as objects in
+the manifest: each shared library's SONAME (else its file name) is provided
+({"library": NAME, "version": the package's version}); each DT_NEEDED with
+".so" that the package doesn't provide is needed ({"library": NAME}, with
+"at_least" the newest version of the package in --packages, default
+Output/packages, that provides it: what it was built against; a library
+no package made there provides is the system's, without a version); each
+DT_NEEDED without ".so" is a module ({"module": NAME}), and each undefined
+symbol that module's import library (Output/x86_64/libNAME.so) defines is
+needed ({"export": SYMBOL}). --needs adds more or replaces one, in text:
+package:zlib>=1.3.100, so:libgreet.so>=1.2.0, module:perf.
+
+The packager's optional STAGED_DIR/pkginfo.json (or --info FILE; not put
+into the archive) adds what the files can't tell, into the manifest:
+
+  {"summary": "one line (--summary wins)",
+   "description": "what it is, any length",
+   "category": "net",
+   "needs": [{"package": "ca-certificates"}, {"library": "libz.so", "at_least": "1.3.100"}]}
+
+Its needs are added to the derived ones, or replace one of the same kind
+and name; --needs comes after them.
 Commands: the executable files in bin/ unless --command names them.
 
 With --api and --admin-key (or BINDIST_ADMIN_KEY; the hosted service's
@@ -53,6 +69,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tarfile
@@ -120,10 +137,48 @@ def module_exports(imports_dir, module, cache={}):
 	return cache[module]
 
 
-def derive(staged, imports_dir, extra_needs, commands):
+KINDS = {"so": "library", "module": "module", "export": "export", "package": "package"}
+
+
+def need_from_text(text):
+	"""so:libz.so>=1.3.0, module:fs, package:zlib>=1.3.100 as a manifest entry"""
+	kind, _, rest = text.partition(":")
+	if kind not in KINDS or not rest:
+		sys.exit("pkg_publish: %s: not so:, module:, export: or package:" % text)
+	name, _, at_least = rest.partition(">=")
+	entry = {KINDS[kind]: name}
+	if at_least:
+		if kind not in ("so", "package") or len(at_least.split(".")) != 3:
+			sys.exit("pkg_publish: %s: >= only for so: and package:, with MAJOR.MINOR.PATCH" % text)
+		entry["at_least"] = at_least
+	return entry
+
+
+def built_providers(packages_dir, own_name):
+	"""library name -> (package, version) for the packages already made in
+	packages_dir (Output/packages): the newest version that provides it.
+	A package built against one of them needs at least that version."""
+	providers = {}
+	for manifest_path in pathlib.Path(packages_dir).glob("*/manifest.json"):
+		try:
+			manifest = json.loads(manifest_path.read_text())
+		except (OSError, ValueError):
+			continue
+		if manifest.get("format") != 2 or manifest.get("name") == own_name:
+			continue
+		version = tuple(int(part) for part in manifest["version"].split("."))
+		for provided in manifest.get("provides", []):
+			library = provided.get("library")
+			known = providers.get(library)
+			if library and (known is None or known[1] < version):
+				providers[library] = (manifest["name"], version)
+	return {library: (name, ".".join(map(str, version))) for library, (name, version) in providers.items()}
+
+
+def derive(staged, imports_dir, packages_dir, own_name, extra_needs, commands):
 	"""files, provides, needs, commands of the staged tree"""
-	files, provides, needed_libraries, needs = [], set(), set(), set(extra_needs)
-	for path in sorted(p for p in staged.rglob("*") if p.is_file()):
+	files, provides, needed_libraries, modules, exports_needed = [], set(), set(), set(), set()
+	for path in sorted(p for p in staged.rglob("*") if p.is_file() and p != staged / INFO_NAME):
 		relative = path.relative_to(staged).as_posix()
 		data = path.read_bytes()
 		elf = is_elf(path)
@@ -133,22 +188,78 @@ def derive(staged, imports_dir, extra_needs, commands):
 			continue
 		needed, soname = dynamic_of(path)
 		if elf_type(path) == "DYN" and relative.startswith("lib/"):
-			provides.add("so:" + (soname or path.name))
+			provides.add(soname or path.name)
 		undefined = dynamic_symbols(path)[1]
 		for name in needed:
 			if ".so" in name:
 				needed_libraries.add(name)
 				continue
-			needs.add("module:" + name)
+			modules.add(name)
 			exports = module_exports(imports_dir, name)
 			if exports is None:
 				print("pkg_publish: %s: no import library for the module %s in %s" % (relative, name, imports_dir), file=sys.stderr)
 				continue
-			needs.update("export:" + symbol for symbol in undefined & exports)
-	needs.update("so:" + name for name in needed_libraries if "so:" + name not in provides)
+			exports_needed.update(undefined & exports)
+	providers = built_providers(packages_dir, own_name)
+	needs = []
+	for library in sorted(needed_libraries - provides):
+		entry = {"library": library}
+		if library in providers:
+			entry["at_least"] = providers[library][1]
+		needs.append(entry)
+	needs += [{"module": name} for name in sorted(modules)]
+	needs += [{"export": name} for name in sorted(exports_needed)]
+	for entry in extra_needs:
+		needs = [n for n in needs if need_key(n) != need_key(entry)]
+		needs.append(entry)
 	if commands is None:
 		commands = [f["path"] for f in files if f["path"].startswith("bin/") and f["executable"]]
-	return files, sorted(provides), sorted(needs), commands
+	return files, [{"library": name} for name in sorted(provides)], needs, commands
+
+
+def need_key(entry):
+	"""(kind, name) of a manifest entry"""
+	kind = next(k for k in entry if k != "at_least")
+	return kind, entry[kind]
+
+
+INFO_NAME = "pkginfo.json"
+INFO_KEYS = {"summary", "description", "category", "needs"}
+
+
+def read_info(path):
+	"""The packager's pkginfo.json (summary, description, category, needs),
+	checked; {} when there is none"""
+	if not path.exists():
+		return {}
+	try:
+		info = json.loads(path.read_text())
+	except ValueError as error:
+		sys.exit("pkg_publish: %s: %s" % (path, error))
+	if not isinstance(info, dict) or set(info) - INFO_KEYS:
+		sys.exit("pkg_publish: %s: an object with only %s" % (path, ", ".join(sorted(INFO_KEYS))))
+	for key in ("summary", "description", "category"):
+		if key in info and not isinstance(info[key], str):
+			sys.exit("pkg_publish: %s: %s isn't text" % (path, key))
+	category = info.get("category", "")
+	if category and not re.fullmatch(r"[a-z0-9-]{1,32}", category):
+		sys.exit("pkg_publish: %s: category %s isn't 1 to 32 of a-z, 0-9 and '-'" % (path, category))
+	needs = info.get("needs", [])
+	if not isinstance(needs, list):
+		sys.exit("pkg_publish: %s: needs isn't a list" % path)
+	for entry in needs:
+		kinds = [k for k in entry if k in KINDS.values()] if isinstance(entry, dict) else []
+		if len(kinds) != 1 or set(entry) - {kinds[0], "at_least"} or (
+				"at_least" in entry and (kinds[0] not in ("library", "package") or len(str(entry["at_least"]).split(".")) != 3)):
+			sys.exit("pkg_publish: %s: a need %s isn't {KIND: NAME} or {library|package: NAME, at_least: MAJOR.MINOR.PATCH}"
+				% (path, json.dumps(entry)))
+	return info
+
+
+def need_text(entry):
+	kind = next(k for k in entry if k != "at_least")
+	text = {v: k for k, v in KINDS.items()}[kind] + ":" + entry[kind]
+	return text + (">=" + entry["at_least"] if "at_least" in entry else "")
 
 
 def make_archive(staged, files):
@@ -298,11 +409,14 @@ def main():
 	parser.add_argument("--revision", type=int, default=0, help="QOS's rebuild of that upstream version, 0 to 99")
 	parser.add_argument("--product-prefix", default="")
 	parser.add_argument("--product-suffix", default="")
-	parser.add_argument("--summary", default="")
+	parser.add_argument("--summary", help="one line; else pkginfo.json's")
+	parser.add_argument("--info", type=pathlib.Path, help="the packager's pkginfo.json, if not STAGED_DIR/pkginfo.json")
 	parser.add_argument("--release", default="qos-1")
 	parser.add_argument("--arch", default="x86_64")
 	parser.add_argument("--needs", nargs="*", default=[])
 	parser.add_argument("--command", dest="commands", action="append")
+	parser.add_argument("--packages", type=pathlib.Path, default=ROOT / "Output" / "packages",
+		help="the packages made before: a library one of them provides is needed at least in its newest version there")
 	parser.add_argument("--imports", default=str(ROOT / "Output" / "x86_64"), help="where the modules' import libraries are")
 	parser.add_argument("--signing-key", type=pathlib.Path, default=DEFAULT_KEY)
 	parser.add_argument("--out", type=pathlib.Path)
@@ -317,14 +431,21 @@ def main():
 	arguments.version = package_version(arguments.upstream, arguments.revision)
 
 	staged = arguments.staged.resolve()
-	files, provides, needs, commands = derive(staged, arguments.imports, arguments.needs, arguments.commands)
+	info = read_info(arguments.info or staged / INFO_NAME)
+	extra_needs = info.get("needs", []) + [need_from_text(text) for text in arguments.needs]
+	files, provides, needs, commands = derive(staged, arguments.imports, arguments.packages, arguments.name, extra_needs,
+		arguments.commands)
+	summary = arguments.summary if arguments.summary is not None else info.get("summary", "")
+	for provided in provides:
+		provided["version"] = arguments.version
 	if not files:
 		sys.exit("pkg_publish: %s has no files" % staged)
 	archive = make_archive(staged, files)
 	archive_name = "%s-%s.tar.gz" % (arguments.name, arguments.version)
-	manifest = {"format": 1, "name": arguments.name, "version": arguments.version, "upstream": arguments.upstream,
+	manifest = {"format": 2, "name": arguments.name, "version": arguments.version, "upstream": arguments.upstream,
 		"revision": arguments.revision, "release": arguments.release,
-		"arch": arguments.arch, "summary": arguments.summary, "provides": provides, "needs": needs, "commands": commands,
+		"arch": arguments.arch, "summary": summary, **{key: info[key] for key in ("description", "category") if info.get(key)},
+		"provides": provides, "needs": needs, "commands": commands,
 		"archive": {"name": archive_name, "size": len(archive), "sha256": sha256_of(archive)}, "files": files}
 	manifest_bytes = (json.dumps(manifest, indent=1) + "\n").encode()
 	out = arguments.out or ROOT / "Output" / "packages" / ("%s-%s" % (arguments.name, arguments.version))
@@ -333,13 +454,13 @@ def main():
 	(out / archive_name).write_bytes(archive)
 	(out / "manifest.json").write_bytes(manifest_bytes)
 	(out / "manifest.sig").write_bytes(signature)
-	print("%s: %d files, provides %s, needs %d (%s)" % (out, len(files), " ".join(provides) or "nothing", len(needs),
-		" ".join(n for n in needs if not n.startswith("export:"))))
+	print("%s: %d files, provides %s, needs %d (%s)" % (out, len(files), " ".join(p["library"] for p in provides) or "nothing",
+		len(needs), " ".join(need_text(n) for n in needs if "export" not in n)))
 	if arguments.api:
 		if not arguments.admin_key:
 			sys.exit("pkg_publish: --api needs --admin-key or BINDIST_ADMIN_KEY")
 		product = arguments.product_prefix + arguments.name + arguments.product_suffix
-		publish(arguments.api, arguments.admin_key, product, arguments.summary,
+		publish(arguments.api, arguments.admin_key, product, summary,
 			["qos-pkg", arguments.release, arguments.arch], arguments.customers, arguments.version,
 			[(archive_name, archive, "MAIN"), ("manifest.json", manifest_bytes, "CONFIGURATION"),
 			 ("manifest.sig", signature, "CONFIGURATION")], not arguments.keep_disabled, arguments.upload)

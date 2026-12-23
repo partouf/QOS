@@ -7,6 +7,7 @@
 #include "bindist/sha256.h"
 
 #include "qos/modules/fs.h"
+#include "qos/runtime/program.h"
 
 #include <algorithm>
 #include <ctime>
@@ -17,38 +18,76 @@ namespace pkg::installing::detail {
 
 constexpr std::size_t PIECE = 64 * 1024;
 
-std::string launcher_path(const std::string_view command)
+// Where a command's link is: data/bin/NAME
+std::string link_path(const std::string_view command)
 {
 	return std::string{layout::COMMANDS} + "/" + command_name(command);
 }
 
-// The marker line of a launcher made for package
-std::string launcher_mark(const std::string_view package)
+// What a command's link leads to: data/pkg/PACKAGE/bin/NAME
+std::string link_target(const std::string_view package, const std::string_view command)
 {
-	return "# pkg: " + std::string{package} + "\n";
+	return layout::package_directory(package) + "/" + std::string{command};
 }
 
-std::string launcher_text(const std::string_view package, const std::string_view command)
+// Whether path is a launcher script an earlier pkg made for package (a
+// file "#!/bin/sh\n# pkg: PACKAGE\n..."): replaced by a link
+bool is_old_launcher(const std::string_view path, const std::string_view package)
 {
-	return "#!/bin/sh\n" + launcher_mark(package) + "/" + layout::package_directory(package) + "/" + std::string{command}
-		+ " $@\n";
-}
-
-// Whether path is free for package's launcher: nothing there, or one of its own
-bool is_launcher_place_free(const std::string_view path, const std::string_view package)
-{
-	if (!fs::exists(path)) {
-		return true;
+	fs::Entry entry;
+	if (!fs::status(path, entry) || entry.type != fs::Type::REGULAR) {
+		return false;
 	}
 	const auto text = files::read_whole(path);
-	return text && text->starts_with("#!/bin/sh\n" + launcher_mark(package));
+	return text && text->starts_with("#!/bin/sh\n# pkg: " + std::string{package} + "\n");
 }
 
-bool make_launcher(const std::string_view package, const std::string_view command)
+// Whether the link at path is package's (it leads into data/pkg/PACKAGE/)
+bool is_own_link(const std::string_view path, const std::string_view package)
 {
-	const auto path = launcher_path(command);
-	return files::make_directories(layout::COMMANDS) && files::write_whole(path, launcher_text(package, command))
-		&& fs::set_flags(path, fs::EXECUTABLE);
+	const auto target = layout::link_target(path);
+	return target && target->starts_with(layout::package_directory(package) + "/");
+}
+
+// Whether path is free for package's link: nothing there, a link of its
+// own or a launcher an earlier pkg made for it
+bool is_link_place_free(const std::string_view path, const std::string_view package)
+{
+	fs::Entry entry;
+	return !fs::status(path, entry) || is_own_link(path, package) || is_old_launcher(path, package);
+}
+
+// The command's link made (an old launcher of the package's removed first)
+bool make_link(const std::string_view package, const std::string_view command)
+{
+	const auto path = link_path(command);
+	if (is_old_launcher(path, package) && !fs::remove(path)) {
+		return false;
+	}
+	return files::make_directories(layout::COMMANDS) && layout::add_link(path, link_target(package, command));
+}
+
+// The package's link (or old launcher) at path gone; true if nothing of
+// the package's is left there
+bool remove_link(const std::string_view path, const std::string_view package)
+{
+	if (is_old_launcher(path, package)) {
+		return fs::remove(path);
+	}
+	return !is_own_link(path, package) || layout::remove_link(path);
+}
+
+// Why this program can't change a file of etc/ (links.conf, libpaths), as
+// a hint; empty if it may
+std::string why_not_writable(const std::string_view path)
+{
+	fs::Entry entry;
+	if (!fs::status(path, entry) || entry.group >= qos::runtime::group()) {
+		return {};
+	}
+	return "/" + std::string{path} + " is group " + std::to_string(entry.group) + "'s, pkg runs in group "
+		+ std::to_string(qos::runtime::group()) + ": as group " + std::to_string(entry.group)
+		+ " or lower, sudo pkg ...";
 }
 
 bool has_libraries(const Manifest &manifest)
@@ -118,7 +157,7 @@ std::expected<std::string, std::string> fetch_archive(bindist::Client &client, c
 }
 
 std::expected<InstalledPackage, std::string> install(const Cache &cache, const Step &step, const std::string_view archive_path,
-	const InstalledSet &installed, std::vector<std::string> &warnings)
+	const InstalledSet &installed, const Choices &choices, std::vector<std::string> &warnings)
 {
 	const auto &manifest = step.manifest;
 	const auto directory = layout::package_directory(manifest.name);
@@ -151,30 +190,45 @@ std::expected<InstalledPackage, std::string> install(const Cache &cache, const S
 			}
 		}
 		for (const auto &command : old->second.commands) {
-			if (std::ranges::find(manifest.commands, command) == manifest.commands.end()
-				&& detail::is_launcher_place_free(detail::launcher_path(command), manifest.name)) {
-				static_cast<void>(fs::remove(detail::launcher_path(command)));
+			if (!choices.is_linked || std::ranges::find(manifest.commands, command) == manifest.commands.end()) {
+				static_cast<void>(detail::remove_link(detail::link_path(command), manifest.name));
 			}
 		}
 	}
-	for (const auto &command : manifest.commands) {
-		const auto path = detail::launcher_path(command);
-		if (!detail::is_launcher_place_free(path, manifest.name)) {
-			warnings.push_back(path + ": already there and not " + manifest.name + "'s: no launcher (run /" + directory + "/"
+	record.is_linked = choices.is_linked;
+	std::vector<std::string> unlinked;
+	for (const auto &command : choices.is_linked ? manifest.commands : std::vector<std::string>{}) {
+		const auto path = detail::link_path(command);
+		if (!detail::is_link_place_free(path, manifest.name)) {
+			warnings.push_back("/" + path + ": already there and not " + manifest.name + "'s: no link (run /" + directory + "/"
 				+ command + ")");
-		} else if (!detail::make_launcher(manifest.name, command)) {
-			warnings.push_back(path + ": the launcher can't be made");
+		} else if (!detail::make_link(manifest.name, command)) {
+			unlinked.push_back("/" + directory + "/" + command);
 		} else {
 			record.commands.push_back(command);
 		}
+	}
+	if (!unlinked.empty() && !choices.is_verbose) {
+		warnings.push_back(manifest.name + ": not linked in /" + std::string{layout::COMMANDS} + " (needs sudo; -v: why)");
+	} else if (!unlinked.empty()) {
+		auto why = detail::why_not_writable(fs::LINKS_FILE);
+		std::string list;
+		for (const auto &path : unlinked) {
+			list += (list.empty() ? "" : ", ") + path;
+		}
+		warnings.push_back("no link in /" + std::string{layout::COMMANDS} + " (run " + list + "): "
+			+ (why.empty() ? "/" + std::string{fs::LINKS_FILE} + " can't be changed" : why));
 	}
 	if (detail::has_libraries(manifest)) {
 		const auto libraries = directory + "/lib";
 		if (layout::add_library_directory(libraries)) {
 			record.library_directory = libraries;
 		} else {
-			warnings.push_back(std::string{layout::LIBRARY_PATHS} + " can't be written: " + manifest.name
-				+ "'s libraries are found only by its own programs");
+			const auto why = detail::why_not_writable(layout::LIBRARY_PATHS);
+			warnings.push_back(!choices.is_verbose
+				? manifest.name + ": libraries only for its own programs (needs sudo; -v: why)"
+				: "/" + std::string{layout::LIBRARY_PATHS} + " can't be written: " + manifest.name
+					+ "'s libraries are found only by its own programs" + (why.empty() ? "" : " (" + why + ")"));
 		}
 	}
 	if (!cache.save_installed(record)) {
@@ -188,9 +242,9 @@ std::expected<void, std::string> remove(const Cache &cache, const InstalledPacka
 	const auto directory = layout::package_directory(package.name);
 	std::vector<std::string> stayed;
 	for (const auto &command : package.commands) {
-		const auto path = detail::launcher_path(command);
-		if (detail::is_launcher_place_free(path, package.name) && fs::exists(path) && !fs::remove(path)) {
-			stayed.push_back(path);
+		const auto path = detail::link_path(command);
+		if (!detail::remove_link(path, package.name)) {
+			stayed.push_back(path + " (its link)");
 		}
 	}
 	if (!package.library_directory.empty() && !layout::remove_library_directory(package.library_directory)) {
@@ -237,9 +291,9 @@ std::vector<std::string> verify(const InstalledPackage &package)
 		}
 	}
 	for (const auto &command : package.commands) {
-		if (!detail::is_launcher_place_free(detail::launcher_path(command), package.name)
-			|| !fs::exists(detail::launcher_path(command))) {
-			problems.push_back(detail::launcher_path(command) + ": the launcher is missing or not " + package.name + "'s");
+		const auto path = detail::link_path(command);
+		if (layout::link_target(path) != detail::link_target(package.name, command)) {
+			problems.push_back("/" + path + ": the link is missing or not " + package.name + "'s");
 		}
 	}
 	return problems;

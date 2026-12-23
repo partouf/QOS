@@ -6,7 +6,7 @@ BinDist ("option E") is in `Output/ports/pkgresearch/REPORT.md` (not
 committed).
 
 Code: `Src/user/libraries/bindist/` (the API client, `libbindist.a`),
-`Src/user/pkg/` (the package manager, `data/bin/pkg`), `ports/libsolv.sh`
+`Src/user/pkg/` (the package manager, `sbin/pkg`), `ports/libsolv.sh`
 (the resolver's library), `tools/pkg_publish.py` (making and uploading a
 package), `tools/bindist_mock.py` (a stand-in for the service),
 `tools/pkg_test/` (two test packages), the host tests `bindist` and `pkg`
@@ -31,9 +31,10 @@ package), `tools/bindist_mock.py` (a stand-in for the service),
 - **A version is a package**, with these files:
   - `NAME-VERSION.tar.gz`: the files relative to the package's directory
     (`bin/hello`, `lib/libgreet.so`, `share/...`);
-  - `manifest.json`: name, version, release, arch, summary, what it
-    provides and needs, its commands, the archive's size and SHA-256,
-    every file with size, SHA-256 and executable mark;
+  - `manifest.json`: name, version, release, arch, summary, optionally
+    a description and a category (the packager's `pkginfo.json`, below),
+    what it provides and needs (below), its commands, the archive's size and
+    SHA-256, every file with size, SHA-256 and executable mark;
   - `manifest.sig`: QOS's signature of `manifest.json`;
   - later perhaps `README.md`.
 
@@ -49,6 +50,53 @@ package), `tools/bindist_mock.py` (a stand-in for the service),
   `Docs/FsLayers.md`): nothing half-fetched lands on the data partition
   (below, "Memory").
 - **Resolving with an existing library**, not our own: libsolv (below).
+
+## The manifest's needs and provides
+
+Format 2 (`manifest.h`; `pkg` refuses format 1, where they were text):
+every entry is an object of one kind, `library`, `module`, `export` or
+`package`, and libraries and packages can have a version:
+
+    "provides": [{"library": "libgreet.so", "version": "1.2.0"}],
+    "needs": [{"library": "libgreet.so", "at_least": "1.2.0"}, {"library": "libz.so"},
+              {"module": "fs"}, {"export": "_ZN2fs4readE..."}, {"package": "zlib", "at_least": "1.3.100"}]
+
+- A provided library's `version` is the package's own unless given.
+- A need's `at_least` (`MAJOR.MINOR.PATCH`) is the lowest version that
+  will do: `pkg_publish.py` puts there the version of the package it was
+  built against (the newest one made in `Output/packages` that provides
+  that library), as Debian's shlibs do. No upper bound: a library that
+  breaks its ABI changes its SONAME (`libgreet.so.2`), so it is a
+  different name.
+- Modules and exports have no version (QOS gives modules none). The
+  system's libraries (`lib/`, the non-package lines of `etc/libpaths`)
+  have none either: libsolv takes a provide without a version as every
+  version, so a need of a system library with `at_least` is met by any.
+- In `pkg`'s records and output they are text: `so:libgreet.so>=1.2.0`,
+  a provided `so:libgreet.so=1.2.0`, `module:fs`, `export:...`,
+  `package:zlib>=1.3.100`.
+
+## The packager's pkginfo.json
+
+What the files can't tell comes from an optional `pkginfo.json` the
+packager writes beside the package's files (the root of the staged tree,
+or `pkg_publish.py --info FILE`); it isn't put into the archive, its
+contents go into the signed `manifest.json`:
+
+    {"summary": "one line",
+     "description": "what it is, any length, lines",
+     "category": "net",
+     "needs": [{"package": "ca-certificates"}, {"library": "libz.so", "at_least": "1.3.100"}]}
+
+- `summary` (one line; `--summary` wins), `description` and `category`
+  (1 to 32 of `a-z`, `0-9`, `-`; free, not a fixed list) become the
+  manifest's fields of those names; both are optional there too.
+- `needs` in the manifest's form: added to what the ELF files give, or
+  replacing a derived one of the same kind and name (a higher
+  `at_least`); `--needs` comes after.
+- `pkg info` shows the newest version's category and description;
+  `list`/`search TEXT` also look in the description and match a
+  category by name.
 
 ## Choices made here (each can be changed)
 
@@ -80,11 +128,15 @@ package), `tools/bindist_mock.py` (a stand-in for the service),
   the QOS volume has 25 places, `libbindist.so` has 13 characters (the QOS
   format allows 12), and only `pkg` uses it. A shared one could go to
   `data/lib` once a second program uses it.
-- **`pkg` is in `data/bin`** (`DATA_PROGRAMS`), not `bin/` (its last free
-  place stays free): packages live on the data partition anyway, so a QOS
-  without one has nothing for `pkg` to do. It runs in group 4, no
-  privilege: everything it writes is on the data partition, except
-  `etc/libpaths` (group 4 on the image).
+- **`pkg` is in `sbin/`** (`DAEMON_PROGRAMS`; the user's choice,
+  2026-12-23): `pkg list`, `info` and `update` work from any group, but
+  linking a package's commands (`etc/links.conf`) and libraries
+  (`etc/libpaths`, both of group 4 on the image) takes `sudo pkg ...`
+  from group 5, and `sudo` runs it in group 3. In `data/bin` (where it was
+  first, to keep a place free on the QOS volume) anyone may replace the
+  file, and the next `sudo pkg` would run that in group 3; `sbin/` is
+  signed and only lower groups may change it. Everything else it writes is
+  on the data partition.
 - **The settings file** is `data/etc/bindist.conf` if there is one (a
   test, a mirror), else `etc/bindist.conf`, or `--config FILE`. It is not
   in the image's `DATA_FILES` yet: the key of a release is to be made.
@@ -169,7 +221,7 @@ in a second version or application), or a change to the service.
 
 ## The package manager: pkg
 
-    pkg [--config FILE] update | list [TEXT] | search TEXT | info NAME | install NAME...
+    pkg [--config FILE] [--verbose] update | list [TEXT] | search TEXT | info NAME | install NAME...
         | remove NAME... | autoremove | upgrade [NAME...] | verify [NAME...] | files NAME | owner PATH
 
 - **update:** the applications tagged with the release and arch (every
@@ -181,14 +233,22 @@ in a second version or application), or a change to the service.
   manifest's name, version, release and arch compared with what BinDist
   says; kept in the cache. A version that is gone, inactive or disabled
   is marked withdrawn; a package no longer listed gets all its versions
-  withdrawn. A refused manifest is reported and left out.
+  withdrawn. A refused version (not a QOS package, a bad signature or
+  manifest, a version that isn't `MAJOR.MINOR.PATCH`) is reported and
+  left out (only counted, "5 versions refused"; why with `pkg --verbose
+  update`), and is asked for again at the next `update`; it doesn't make
+  `update` fail: only what keeps the cache from being up to date does (the
+  network, the service, writing the cache), exit code 1.
 - **list / search / info:** from the cache; `info` lists every version
   with its needs, provides and commands, and what is installed.
 - **install:** resolved (libsolv) from the cache: the newest versions
   whose needs are met, dependencies first; then per package, one at a
-  time: the archive fetched into `/tmp`, checked, unpacked, the launchers
-  and `etc/libpaths` line made, the record written. A package installed
-  as a dependency and now asked for by name becomes explicit.
+  time: the archive fetched into `/tmp`, checked, unpacked, the links of
+  its commands and its `etc/libpaths` line made, the record written. A
+  package installed as a dependency and now asked for by name becomes
+  explicit. `install --no-links NAME...`: the packages new here get no
+  links, their commands are run as `/data/pkg/NAME/bin/CMD` (the record
+  says `links no`, and an upgrade keeps it so).
 - **remove:** refused while an installed package needs it ("needed by");
   says which dependencies are no longer needed. **autoremove** removes
   those (dependencies nothing installed by name needs).
@@ -196,7 +256,7 @@ in a second version or application), or a change to the service.
   version, with what that needs; files of the old version that the new
   one hasn't are removed.
 - **verify:** every installed file against the record's size, SHA-256
-  and executable mark, and the launchers.
+  and executable mark, and the links.
 - **files / owner:** an installed package's files; which package a path is of.
 
 ### Signatures
@@ -219,7 +279,8 @@ the QOS volume as well (a decision).
 ### Installing: where things go
 
     data/pkg/NAME/...                 the package's files, as in its archive
-    data/bin/COMMAND                  a launcher for each command
+    data/bin/COMMAND                  a link to each command (not with --no-links)
+    etc/links.conf                    its line "data/bin/COMMAND data/pkg/NAME/bin/COMMAND"
     etc/libpaths                      the line data/pkg/NAME/lib, for a package with lib/
     data/var/pkg/lock                 the cache's lock (fs's file locks: shared to read, exclusive to change)
     data/var/pkg/packages/NAME/state  what update last saw
@@ -246,8 +307,8 @@ module `userenv`); a package's own `bin/` isn't in it. The options:
 
 | | | costs |
 |---|---|---|
-| a launcher script in `data/bin` (**built**) | `#!/bin/sh`, `# pkg: NAME`, `/data/pkg/NAME/bin/CMD $@`: `sh` runs it by name; the program runs from its own directory, so its `../lib` is found | one `sh` per run; `$@` splits arguments again (quoting is lost); only where nothing else is (another file there is left, with a warning) |
-| a link in `etc/links.conf` | `fs` follows it | QKernel searches libraries from the link's directory (`data/bin`), not the package's; `sh` runs only `REGULAR` files (`fs::status` reports `LINK`); the file is everyone's |
+| a link in `etc/links.conf` (**built**, 2026-12-23) | `fs` follows it; `sh` follows the links of a command before it starts it (`programs.cpp`, `followed`), so QKernel starts `data/pkg/NAME/bin/CMD` itself and finds its `../lib` | only where nothing else is (another file there is left, with a warning); `etc/links.conf` must be writable by `pkg`'s group (on the image group 4: from group 5, as over ssh, the links aren't made, with a warning); a program started by another way than `sh` (`posix_spawn` with the link's path) runs with the link's directory for its libraries |
+| a launcher script in `data/bin` (built first, replaced) | `#!/bin/sh`, `# pkg: NAME`, `/data/pkg/NAME/bin/CMD $@` | one `sh` per run; `$@` splits arguments again (quoting is lost); `pkg` replaces such a launcher of a package's with its link |
 | the program copied to `data/bin` | no `sh` | twice the space; its `../lib` is `data/lib` |
 | `data/pkg/*/bin` in `$PATH` | nothing written | a change in `userenv` (the initial `PATH`), a directory per package to search |
 
@@ -295,9 +356,10 @@ Evaluated before writing one:
 How QOS's needs map onto it (`resolver.cpp`): each installed package is a
 solvable of the installed repository, each version not withdrawn one of
 the available repository: its name, its version as EVR, arch `noarch`, a
-provide `NAME = VERSION`, its provides (`so:libgreet.so`) and its needs as
-requires (`so:libz.so`, `module:fs`, `export:_ZN2fs4readE...`,
-`package:NAME` as the bare name). The running system is one more installed
+provide `NAME = VERSION`, its provides (`so:libgreet.so = 1.2.0`) and its
+needs as requires (`so:libgreet.so >= 1.2.0`, `so:libz.so`, `module:fs`,
+`export:_ZN2fs4readE...`, `package:NAME` as the bare name, with `>=` when
+it has `at_least`). The running system is one more installed
 solvable, `qos-system`, locked, providing the modules, the exports
 programs of `pkg`'s group may call (QKernel's module `modules`, what
 `lsmod` lists) and the libraries in `lib/` and in the non-package lines of
@@ -325,10 +387,14 @@ scheme above). From a staged tree it makes the archive (pax, sorted, owner
 0, times 0: the same bytes each time), the manifest and its signature
 (`qossign sign` on a copy, the appended part kept), into
 `Output/packages/NAME-VERSION`. Provides and needs come from the ELF files
-(`readelf`): a library in `lib/` provides `so:SONAME`; a `DT_NEEDED` with
-`.so` the package doesn't provide is `so:NAME`; one without `.so` is a
-module (`module:NAME`), and each undefined symbol that module's import
-library (`Output/x86_64/libNAME.so`) defines is `export:SYMBOL`. Commands:
+(`readelf`): a library in `lib/` is provided with the package's version; a
+`DT_NEEDED` with `.so` the package doesn't provide is a library need, with
+`at_least` the version of the package in `--packages` (default
+`Output/packages`) that provides it, if one does; one without `.so` is a
+module, and each undefined symbol that module's import library
+(`Output/x86_64/libNAME.so`) defines is an export. `--needs` adds or
+replaces one, in text (`package:zlib>=1.3.100`). The packager's
+`pkginfo.json` (above) adds summary, description, category and needs. Commands:
 the executables in `bin/`. With `--api` it creates the application (the
 product `PREFIX` + `NAME` + `SUFFIX`; tags `qos-pkg`, release, arch;
 `--customer` for the customers whose keys may see it; an existing
@@ -346,15 +412,19 @@ for enabling, when an account has it; README.md.
 reads the documentation's examples and the server source's answers
 (applications with cursor and page pagination, versions with and without
 checksums, files in order, both download link shapes, share links, error
-envelopes, broken JSON) and the settings file; `pkg` (75 checks): the
+envelopes, broken JSON) and the settings file; `pkg` (94 checks): the
 manifest (and what it refuses: `..`, absolute paths, capitals, unknown
-needs, files twice, format 2, a version that isn't `MAJOR.MINOR.PATCH`),
+needs, a need of two kinds, a module with a version, a category with
+capitals, files twice, format 1, a version that isn't
+`MAJOR.MINOR.PATCH`), description and category, needs in text and back,
 version order (revisions in the patch number), product names with a
 prefix or suffix, the tar reader on archives made in the test (ustar
 prefix, pax path, fed in pieces of 1, 7, 512 and 100000 bytes; a link, a
 bad checksum, a cut archive refused), the records, and the resolver on
 libsolv (a version passed over for a missing module, a withdrawn one, a
-cycle, upgrade, dependents, orphans). It builds libsolv for the build
+cycle, upgrade, dependents, orphans; `at_least`: refused when no provider
+is new enough, the provider that is chosen, an installed one too old
+upgraded, a system library meeting any). It builds libsolv for the build
 machine from the port's sources once (`Output/tests/libsolv`):
 `QOS_64=1 ./ports.sh libsolv` first.
 
@@ -417,8 +487,24 @@ passed the same steps.
 What is on that tenant (kept, as the user asked; all visible to its
 customer `PublicTest`):
 
+- `qos-test2-greet`, `qos-test2-hello` and `qos-test2-evil` `1.0.2`
+  (revision 2): manifest format 2, with a `pkginfo.json` (description,
+  category `libs` or `test`), `hello` and `evil` needing
+  `libgreet.so >= 1.0.2`, `evil`'s manifest changed after signing
+  (`Output/ports/pkg/publish_v2.sh`);
+- ports, as built (`Output/x86_64/NAME.prt`), with their licences in
+  `share/doc/NAME` and a `pkginfo.json` (`Output/ports/pkg/ports-stage`,
+  `publish_ports.sh NAME UPSTREAM`): `qos-test2-lua` `5.5.100`,
+  `qos-test2-make` `4.4.100` (GPL: the source's URL and QOS's patch in
+  `share/doc/make`), `qos-test2-pcre2grep` `10.49.0`,
+  `qos-test2-bsdtar` `3.8.1100` (the command `tar`). Not yet: `elinks`
+  (upstream `0.20.1.1`, four parts, which the version scheme doesn't
+  take), `file` and `nginx` (built with fixed paths on the data
+  partition, `/data/share/magic.mgc` and `/data/web`, outside
+  `data/pkg/NAME`);
 - `qos-test2-greet` `1.0.0`, `qos-test2-hello` `1.0.0` and `1.0.1`,
-  `qos-test2-evil` `1.0.0` (the tampered manifest): the current scheme;
+  `qos-test2-evil` `1.0.0` (the tampered manifest): manifest format 1,
+  which `pkg` now refuses;
 - `qos-test-greet` (`1.0-1_qos-1_x86_64`: disabled, the archive only, the
   first try; `1.0-2_qos-1_x86_64`: three files), `qos-test-hello`
   (`1.0-1_qos-1_x86_64`), `qos-test-evil` (`1.0-1_qos-1_x86_64`): the old

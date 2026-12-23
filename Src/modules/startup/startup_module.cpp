@@ -72,7 +72,7 @@ std::uint32_t startup::run()
 	programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/motd"sv, {}, {.terminal = 1});
 	programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/ls"sv, {"-lR"sv, "/"sv}, {.terminal = 2});	// the whole disk
 	programs::run(programs::IfNoFreeCore::WAIT, "bin/lspci"sv, {}, {.terminal = 5});	// a processor once motd or ls is done
-	// the shell, shown (Lua is bin/lua from it); a
+	// the shell, shown (Lua: the package lua, from it); a
 	// processor once motd or ls is done; without bin/sh terminal 0 stays
 	if (programs::run(programs::IfNoFreeCore::WAIT, "bin/sh"sv, {}, {.terminal = 4, .sharing = programs::Sharing::ALLOWED}) != programs::FAILED) {
 		static_cast<void>(channels::show(static_cast<channels::Terminal>(4)));

@@ -1,10 +1,10 @@
 #pragma once
 
 // Where pkg keeps what (Docs/Packages.md), all on the data partition but
-// etc/libpaths:
+// etc/libpaths and etc/links.conf:
 //
 //   data/pkg/NAME/...                 an installed package's files, as in its archive (bin/, lib/, share/)
-//   data/bin/COMMAND                  a launcher for a package's command (a script, #!/bin/sh)
+//   data/bin/COMMAND                  a link (etc/links.conf) to a package's command, data/pkg/NAME/bin/COMMAND
 //   data/var/pkg/lock                 the cache's lock (fs's file locks)
 //   data/var/pkg/packages/NAME/state  what `pkg update` last saw (records.h)
 //   data/var/pkg/packages/NAME/VERSION/{manifest.json,manifest.sig,files}
@@ -12,7 +12,9 @@
 //   tmp/NAME-VERSION.tar.gz           an archive while it is installed: in the program's own
 //                                     memory layer (/tmp), never on the data partition
 //   etc/libpaths                      a line data/pkg/NAME/lib for each package with libraries
+//   etc/links.conf                    a line "data/bin/COMMAND data/pkg/NAME/bin/COMMAND" for each command
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -36,6 +38,16 @@ std::string package_directory(std::string_view name);
 std::string state_file(std::string_view name);
 std::string version_directory(std::string_view name, std::string_view version);
 std::string installed_file(std::string_view name);
+
+// The target of the link at path (from the root, as etc/links.conf has
+// it); nullopt if path is no link
+std::optional<std::string> link_target(std::string_view path);
+// A link at path for target in fs::LINKS_FILE (etc/links.conf), fs made to
+// read it again; false, and the file as it was, if it can't be written or
+// fs refuses it (something is at path)
+bool add_link(std::string_view path, std::string_view target);
+// The link at path taken out of fs::LINKS_FILE; false if it can't be written
+bool remove_link(std::string_view path);
 
 // The directories etc/libpaths lists, in order
 std::vector<std::string> library_path_lines();

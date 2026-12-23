@@ -2,6 +2,8 @@
 #include "layout.h"
 #include "files.h"
 
+#include "links_file.h"
+
 #include "qos/modules/fs.h"
 
 #include <algorithm>
@@ -25,19 +27,39 @@ std::string_view directory_in(std::string_view line)
 	return line;
 }
 
-// etc/libpaths written in place (the QOS volume's etc/ has few places, so
-// no second file): the new text from the start, then cut to its length
-bool rewrite_library_paths(const std::string_view text)
+// A file of etc/ written in place (the QOS volume's etc/ has few places,
+// so no second file): the new text from the start, then cut to its length
+bool rewrite_in_place(const std::string_view path, const std::string_view text)
 {
 	std::uint32_t done = 0;
 	while (done < text.size()) {
-		const auto written = fs::write(LIBRARY_PATHS, done, text.substr(done));
+		const auto written = fs::write(path, done, text.substr(done));
 		if (written == 0 || written == fs::NO_SIZE) {
 			return false;
 		}
 		done += written;
 	}
-	return fs::truncate(LIBRARY_PATHS, static_cast<std::uint32_t>(text.size()));
+	return fs::truncate(path, static_cast<std::uint32_t>(text.size()));
+}
+
+bool rewrite_library_paths(const std::string_view text)
+{
+	return rewrite_in_place(LIBRARY_PATHS, text);
+}
+
+// fs::LINKS_FILE changed from before to after, fs reading it again; false,
+// and the file as it was, if it can't be written
+bool change_links(const std::string_view before, const std::string_view after)
+{
+	if (!fs::exists(fs::LINKS_FILE) && !fs::create(fs::LINKS_FILE)) {
+		return false;
+	}
+	if (!rewrite_in_place(fs::LINKS_FILE, after)) {
+		static_cast<void>(rewrite_in_place(fs::LINKS_FILE, before));
+		return false;
+	}
+	static_cast<void>(fs::reload_links());
+	return true;
 }
 
 } // namespace pkg::layout::detail
@@ -62,6 +84,45 @@ std::string version_directory(const std::string_view name, const std::string_vie
 std::string installed_file(const std::string_view name)
 {
 	return std::string{INSTALLED} + "/" + std::string{name};
+}
+
+std::optional<std::string> link_target(const std::string_view path)
+{
+	fs::Entry entry;
+	if (!fs::status(path, entry) || entry.type != fs::Type::LINK) {
+		return std::nullopt;
+	}
+	std::string target(entry.size, '\0');
+	const auto length = fs::target(path, target);
+	if (length == fs::NO_SIZE || length > target.size()) {
+		return std::nullopt;
+	}
+	target.resize(length);
+	const auto start = target.find_first_not_of('/');
+	return start == std::string::npos ? std::string{} : target.substr(start);
+}
+
+bool add_link(const std::string_view path, const std::string_view target)
+{
+	const auto text = files::read_whole(fs::LINKS_FILE).value_or(std::string{});
+	const auto changed = ln::links_file::with_link(ln::links_file::without_link(text, path), path, target);
+	if (!detail::change_links(text, changed)) {
+		return false;
+	}
+	if (link_target(path) != target) {	// fs refused it: something is there
+		static_cast<void>(detail::change_links(changed, text));
+		return false;
+	}
+	return true;
+}
+
+bool remove_link(const std::string_view path)
+{
+	const auto text = files::read_whole(fs::LINKS_FILE);
+	if (!text || !ln::links_file::has_link(*text, path)) {
+		return true;
+	}
+	return detail::change_links(*text, ln::links_file::without_link(*text, path));
 }
 
 std::vector<std::string> library_path_lines()

@@ -141,13 +141,16 @@ std::string format_installed(const InstalledPackage &package)
 	text += package.reason == Reason::EXPLICIT ? "reason explicit\n" : "reason dependency\n";
 	text += "installed " + std::to_string(package.installed_at) + "\n";
 	for (const auto &need : package.provides) {
-		text += "provides " + to_text(need) + "\n";
+		text += "provides " + to_text(need, true) + "\n";
 	}
 	for (const auto &need : package.needs) {
 		text += "needs " + to_text(need) + "\n";
 	}
 	for (const auto &command : package.commands) {
 		text += "command " + command + "\n";
+	}
+	if (!package.is_linked) {
+		text += "links no\n";
 	}
 	if (!package.library_directory.empty()) {
 		text += "library-directory " + package.library_directory + "\n";
@@ -178,6 +181,8 @@ std::expected<InstalledPackage, std::string> parse_installed(const std::string_v
 				return detail::Failure{lines.where() + ": " + need.error()};
 			}
 			(word == "provides" ? package.provides : package.needs).push_back(std::move(*need));
+		} else if (word == "links") {
+			package.is_linked = line != "no";
 		} else if (word == "command" && !line.empty()) {
 			package.commands.emplace_back(line);
 		} else if (word == "library-directory" && !line.empty()) {

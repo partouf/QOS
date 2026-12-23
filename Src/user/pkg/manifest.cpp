@@ -67,15 +67,80 @@ std::optional<std::vector<std::string>> texts_of(const sajson::value &object, co
 
 using Failure = std::unexpected<std::string>;
 
-std::expected<std::vector<Need>, std::string> needs_of(const sajson::value &root, const std::string_view name)
+struct NeedKey {
+	std::string_view key;
+	NeedKind kind;
+};
+
+constexpr NeedKey NEED_KEYS[] = {
+	{"library", NeedKind::LIBRARY},
+	{"module", NeedKind::MODULE},
+	{"export", NeedKind::EXPORT},
+	{"package", NeedKind::PACKAGE},
+};
+
+bool is_versioned(const NeedKind kind)
 {
-	const auto texts = texts_of(root, name);
-	if (!texts) {
-		return Failure{"\"" + std::string{name} + "\" isn't a list of strings"};
+	return kind == NeedKind::LIBRARY || kind == NeedKind::PACKAGE;
+}
+
+std::expected<void, std::string> check_need(const Need &need, const std::string_view what)
+{
+	if (need.name.empty() || need.name.find_first_of(" \t\r\n/<>=") != std::string::npos) {
+		return Failure{std::string{what} + " \"" + need.name + "\": empty, or a space, '/', '<', '>' or '='"};
 	}
+	if (!need.version.empty() && (!is_versioned(need.kind) || !is_package_version(need.version))) {
+		return Failure{std::string{what} + " " + need.name + ": a version only for a library or package, MAJOR.MINOR.PATCH"};
+	}
+	return {};
+}
+
+// One entry of "needs" or "provides": an object with one of the keys of
+// NEED_KEYS, and version_key (at_least, version) if it has a version
+std::expected<Need, std::string> need_of(const sajson::value &object, const std::string_view list, const std::string_view version_key)
+{
+	if (object.get_type() != sajson::TYPE_OBJECT) {
+		return Failure{"\"" + std::string{list} + "\" has an entry that isn't an object"};
+	}
+	std::optional<Need> found;
+	for (const auto &[key, kind] : NEED_KEYS) {
+		if (auto name = text_of(object, key)) {
+			if (found) {
+				return Failure{"\"" + std::string{list} + "\" has an entry of two kinds"};
+			}
+			found = Need{.kind = kind, .name = std::move(*name)};
+		}
+	}
+	if (!found) {
+		return Failure{"\"" + std::string{list} + "\" has an entry of no known kind (library, module, export, package)"};
+	}
+	const auto version = member(object, version_key);
+	if (version) {
+		auto text = text_of(object, version_key);
+		if (!text) {
+			return Failure{"\"" + std::string{list} + "\": " + found->name + ": " + std::string{version_key} + " isn't text"};
+		}
+		found->version = std::move(*text);
+	}
+	if (const auto checked = check_need(*found, list); !checked) {
+		return Failure{checked.error()};
+	}
+	return *found;
+}
+
+std::expected<std::vector<Need>, std::string> needs_of(const sajson::value &root, const std::string_view list,
+	const std::string_view version_key)
+{
 	std::vector<Need> needs;
-	for (const auto &text : *texts) {
-		auto need = parse_need(text);
+	const auto value = member(root, list);
+	if (!value) {
+		return needs;	// a list left out is an empty one
+	}
+	if (value->get_type() != sajson::TYPE_ARRAY) {
+		return Failure{"\"" + std::string{list} + "\" isn't a list"};
+	}
+	for (std::size_t i = 0; i < value->get_length(); ++i) {
+		auto need = need_of(value->get_array_element(i), list, version_key);
 		if (!need) {
 			return Failure{std::move(need.error())};
 		}
@@ -127,6 +192,12 @@ bool is_safe_path(const std::string_view path)
 	return true;
 }
 
+bool is_category(const std::string_view category)
+{
+	return !category.empty() && category.size() <= 32
+		&& std::ranges::all_of(category, [](const char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'; });
+}
+
 bool is_sha256(const std::string_view text)
 {
 	return text.size() == 64 && std::ranges::all_of(text, [](const char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
@@ -145,26 +216,42 @@ std::expected<Need, std::string> parse_need(const std::string_view text)
 		{"package:", NeedKind::PACKAGE},
 	};
 	for (const auto &prefix : PREFIXES) {
-		if (text.starts_with(prefix.text) && text.size() > prefix.text.size()) {
-			const auto name = text.substr(prefix.text.size());
-			if (name.find_first_of(" \t\r\n/") != std::string_view::npos) {
-				return std::unexpected("\"" + std::string{text} + "\": a name with a space or '/'");
+		if (text.starts_with(prefix.text)) {
+			auto rest = text.substr(prefix.text.size());
+			Need need{.kind = prefix.kind};
+			const auto relation = rest.find_first_of(">=");
+			if (relation != std::string_view::npos) {
+				const auto operator_size = rest.substr(relation).starts_with(">=") ? 2 : 1;
+				if (rest.substr(relation, operator_size) != ">=" && rest.substr(relation, operator_size) != "=") {
+					return std::unexpected("\"" + std::string{text} + "\": a version comes after >= or =");
+				}
+				need.version = rest.substr(relation + operator_size);
+				rest = rest.substr(0, relation);
 			}
-			return Need{.kind = prefix.kind, .name = std::string{name}};
+			need.name = rest;
+			if (const auto checked = detail::check_need(need, text); !checked) {
+				return std::unexpected(checked.error());
+			}
+			return need;
 		}
 	}
 	return std::unexpected("\"" + std::string{text} + "\" is none of so:, module:, export:, package:");
 }
 
-std::string to_text(const Need &need)
+std::string to_text(const Need &need, const bool is_provided)
 {
+	std::string text;
 	switch (need.kind) {
-	case NeedKind::LIBRARY: return "so:" + need.name;
-	case NeedKind::MODULE: return "module:" + need.name;
-	case NeedKind::EXPORT: return "export:" + need.name;
-	case NeedKind::PACKAGE: return "package:" + need.name;
+	case NeedKind::LIBRARY: text = "so:"; break;
+	case NeedKind::MODULE: text = "module:"; break;
+	case NeedKind::EXPORT: text = "export:"; break;
+	case NeedKind::PACKAGE: text = "package:"; break;
 	}
-	return need.name;
+	text += need.name;
+	if (!need.version.empty()) {
+		text += (is_provided ? "=" : ">=") + need.version;
+	}
+	return text;
 }
 
 std::expected<Manifest, std::string> parse_manifest(std::string text)
@@ -203,13 +290,23 @@ std::expected<Manifest, std::string> parse_manifest(std::string text)
 	manifest.release = *release;
 	manifest.arch = *arch;
 	manifest.summary = detail::text_of(root, "summary").value_or("");
-	auto provides = detail::needs_of(root, "provides");
-	auto needs = detail::needs_of(root, "needs");
+	manifest.description = detail::text_of(root, "description").value_or("");
+	manifest.category = detail::text_of(root, "category").value_or("");
+	if (!manifest.category.empty() && !is_category(manifest.category)) {
+		return Failure{"category " + manifest.category + " isn't 1 to 32 of a-z, 0-9 and '-'"};
+	}
+	auto provides = detail::needs_of(root, "provides", "version");
+	auto needs = detail::needs_of(root, "needs", "at_least");
 	if (!provides || !needs) {
 		return Failure{!provides ? provides.error() : needs.error()};
 	}
 	if (std::ranges::any_of(*provides, [](const Need &need) { return need.kind != NeedKind::LIBRARY; })) {
-		return Failure{"\"provides\" lists something other than so:"};
+		return Failure{"\"provides\" lists something other than a library"};
+	}
+	for (auto &provided : *provides) {
+		if (provided.version.empty()) {
+			provided.version = manifest.version;
+		}
 	}
 	manifest.provides = std::move(*provides);
 	manifest.needs = std::move(*needs);

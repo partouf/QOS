@@ -9,11 +9,12 @@
 
 namespace pkg::detail {
 
-// The name libsolv gives a need or a provided library: "so:libz.so",
-// "module:fs", "export:_ZN...", or a package's own name
+// The name libsolv gives a need or a provided library, without its
+// version: "so:libz.so", "module:fs", "export:_ZN...", or a package's own
+// name
 std::string dependency_name(const Need &need)
 {
-	return need.kind == NeedKind::PACKAGE ? need.name : to_text(need);
+	return need.kind == NeedKind::PACKAGE ? need.name : to_text(Need{.kind = need.kind, .name = need.name});
 }
 
 // One question to libsolv: a pool with the installed packages (and the
@@ -154,15 +155,29 @@ private:
 		solvable->provides = repo_addid_dep(repo, solvable->provides,
 			pool_rel2id(pool_, solvable->name, solvable->evr, REL_EQ, 1), 0);
 		for (const auto &provided : provides) {
-			solvable->provides = repo_addid_dep(repo, solvable->provides, pool_str2id(pool_, dependency_name(provided).c_str(), 1), 0);
+			solvable->provides = repo_addid_dep(repo, solvable->provides, dependency(provided, REL_EQ), 0);
 		}
 		for (const auto &need : needs) {
-			solvable->solv_requires = repo_addid_dep(repo, solvable->solv_requires, pool_str2id(pool_, dependency_name(need).c_str(), 1), 0);
+			solvable->solv_requires = repo_addid_dep(repo, solvable->solv_requires, dependency(need, REL_GT | REL_EQ), 0);
 		}
 		return id;
 	}
 
-	// The running system as a package: what it has of what any package needs
+	// A need or a provided library for libsolv: its name, with relation and
+	// version if it has a version
+	Id dependency(const Need &need, const int relation)
+	{
+		const Id name = pool_str2id(pool_, dependency_name(need).c_str(), 1);
+		if (need.version.empty()) {
+			return name;
+		}
+		return pool_rel2id(pool_, name, pool_str2id(pool_, need.version.c_str(), 1), relation, 1);
+	}
+
+	// The running system as a package: what it has of what any package needs.
+	// Its libraries have no version: libsolv takes a provide without one as
+	// every version, so a need of a system library with at_least is met by
+	// any
 	void add_system(const Catalogue &catalogue, const InstalledSet &installed, const SystemView &system)
 	{
 		std::set<std::string> provided;

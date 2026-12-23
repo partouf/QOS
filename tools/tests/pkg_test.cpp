@@ -33,7 +33,7 @@ const std::string SHA_B(64, 'b');
 std::string manifest_text(const std::string &name, const std::string &version, const std::string &provides,
 	const std::string &needs)
 {
-	return R"({"format":1,"name":")" + name + R"(","version":")" + version + R"(","release":"qos-1","arch":"x86_64",
+	return R"({"format":2,"name":")" + name + R"(","version":")" + version + R"(","release":"qos-1","arch":"x86_64",
 		"summary":"test","provides":[)" + provides + R"(],"needs":[)" + needs + R"(],"commands":["bin/)" + name + R"("],
 		"archive":{"name":")" + name + "-" + version + R"(.tar.gz","size":100,"sha256":")" + SHA_A + R"("},
 		"files":[{"path":"bin/)" + name + R"(","size":10,"sha256":")" + SHA_B + R"(","executable":true},
@@ -42,8 +42,8 @@ std::string manifest_text(const std::string &name, const std::string &version, c
 
 void test_manifest()
 {
-	const auto manifest = pkg::parse_manifest(manifest_text("hello", "1.0.100", R"("so:libhello.so")",
-		R"("so:libgreet.so","module:fs","export:_ZN2fs4readE")"));
+	const auto manifest = pkg::parse_manifest(manifest_text("hello", "1.0.100", R"({"library":"libhello.so"})",
+		R"({"library":"libgreet.so"},{"module":"fs"},{"export":"_ZN2fs4readE"})"));
 	check(manifest.has_value(), "manifest: parsed" + (manifest ? std::string{} : ": " + manifest.error()));
 	if (manifest) {
 		check(manifest->name == "hello" && manifest->version == "1.0.100" && manifest->release == "qos-1", "manifest: fields");
@@ -65,7 +65,7 @@ void test_manifest()
 	refuse(absolute, "an absolute path");
 	refuse(manifest_text("Hello", "1.0.0", "", ""), "a name in capitals");
 	refuse(manifest_text("hello", "1.0.0", "", R"("glibc")"), "a need of no kind");
-	refuse(manifest_text("hello", "1.0.0", R"("module:x")", ""), "provides a module");
+	refuse(manifest_text("hello", "1.0.0", R"({"module":"x"})", ""), "provides a module");
 	auto twice = manifest_text("hello", "1.0.0", "", "");
 	twice.replace(twice.find("share/doc/README"), 16, "bin/hello");
 	refuse(twice, "a file listed twice");
@@ -73,8 +73,35 @@ void test_manifest()
 	bad_hash.replace(bad_hash.find(SHA_B), 64, std::string(64, 'B'));
 	refuse(bad_hash, "a hash in capitals");
 	auto other_format = manifest_text("hello", "1.0.0", "", "");
-	other_format.replace(other_format.find("\"format\":1"), 10, "\"format\":2");
-	refuse(other_format, "format 2");
+	other_format.replace(other_format.find("\"format\":2"), 10, "\"format\":1");
+	refuse(other_format, "format 1 (needs as text)");
+	const auto versioned = pkg::parse_manifest(manifest_text("hello", "1.0.100", R"({"library":"libhello.so"},{"library":"libhi.so","version":"2.0.0"})",
+		R"({"library":"libgreet.so","at_least":"1.0.0"},{"package":"zlib","at_least":"1.3.100"})"));
+	check(versioned && versioned->provides[0].version == "1.0.100" && versioned->provides[1].version == "2.0.0",
+		"manifest: a provided library's version, the package's unless given");
+	check(versioned && versioned->needs[0] == pkg::Need{pkg::NeedKind::LIBRARY, "libgreet.so", "1.0.0"}
+		&& versioned->needs[1] == pkg::Need{pkg::NeedKind::PACKAGE, "zlib", "1.3.100"}, "manifest: needs with at_least");
+	refuse(manifest_text("hello", "1.0.0", "", R"({"module":"fs","at_least":"1.0.0"})"), "a module with a version");
+	refuse(manifest_text("hello", "1.0.0", "", R"({"library":"libgreet.so","at_least":"1.0"})"), "at_least not MAJOR.MINOR.PATCH");
+	refuse(manifest_text("hello", "1.0.0", "", R"({"library":"libgreet.so","module":"fs"})"), "a need of two kinds");
+	refuse(manifest_text("hello", "1.0.0", "", R"({"library":"lib/greet.so"})"), "a library name with '/'");
+	for (const char *text : {"so:libgreet.so>=1.0.0", "module:fs", "package:zlib>=1.3.100", "export:_ZN2fs4readE"}) {
+		const auto need = pkg::parse_need(text);
+		check(need && pkg::to_text(*need) == text, std::string{"needs as text: "} + text);
+	}
+	const auto provided = pkg::parse_need("so:libgreet.so=1.0.0");
+	check(provided && provided->version == "1.0.0" && pkg::to_text(*provided, true) == "so:libgreet.so=1.0.0", "provided as text");
+	check(!pkg::parse_need("so:libgreet.so>1.0.0") && !pkg::parse_need("module:fs>=1.0.0"), "needs as text refused");
+	auto described = manifest_text("hello", "1.0.0", "", "");
+	described.replace(described.find("\"summary\""), 0, R"("description":"line one\nline two","category":"net",)");
+	const auto with_description = pkg::parse_manifest(described);
+	check(with_description && with_description->description == "line one\nline two" && with_description->category == "net",
+		"manifest: description and category");
+	check(pkg::parse_manifest(manifest_text("hello", "1.0.0", "", "")).value_or(pkg::Manifest{}).category.empty(),
+		"manifest: no category");
+	auto bad_category = manifest_text("hello", "1.0.0", "", "");
+	bad_category.replace(bad_category.find("\"summary\""), 0, R"("category":"Net Tools",)");
+	refuse(bad_category, "a category with capitals and a space");
 	auto not_executable = manifest_text("hello", "1.0.0", "", "");
 	not_executable.replace(not_executable.find("\"executable\":true"), 17, "\"executable\":false");
 	refuse(not_executable, "a command that isn't executable");
@@ -266,14 +293,18 @@ void test_records()
 		&& (*remote_back)[1].sha256.empty(), "records: remote files");
 
 	pkg::InstalledPackage installed{.name = "greet", .version = "1.0.100", .reason = pkg::Reason::DEPENDENCY,
-		.installed_at = 5, .provides = {{pkg::NeedKind::LIBRARY, "libgreet.so"}},
-		.needs = {{pkg::NeedKind::MODULE, "fs"}}, .commands = {"greet"}, .library_directory = "data/pkg/greet/lib",
+		.installed_at = 5, .provides = {{pkg::NeedKind::LIBRARY, "libgreet.so", "1.0.100"}},
+		.needs = {{pkg::NeedKind::MODULE, "fs"}, {pkg::NeedKind::LIBRARY, "libz.so", "1.3.0"}}, .commands = {"greet"}, .library_directory = "data/pkg/greet/lib",
 		.files = {{"lib/libgreet.so", 9, SHA_A, false}, {"bin/my greet", 1, SHA_B, true}}};
 	const auto installed_back = pkg::parse_installed(pkg::format_installed(installed));
 	check(installed_back && installed_back->reason == pkg::Reason::DEPENDENCY && installed_back->provides == installed.provides
 		&& installed_back->needs == installed.needs && installed_back->commands == installed.commands
 		&& installed_back->library_directory == installed.library_directory && installed_back->files.size() == 2
 		&& installed_back->files[1].path == "bin/my greet" && installed_back->files[1].is_executable, "records: installed");
+	auto unlinked = installed;
+	unlinked.is_linked = false;
+	const auto unlinked_back = pkg::parse_installed(pkg::format_installed(unlinked));
+	check(installed_back && installed_back->is_linked && unlinked_back && !unlinked_back->is_linked, "records: --no-links kept");
 	check(!pkg::parse_installed("name greet\nversion 1\nfile 1 abc x ../x\n"), "records: an unsafe installed path refused");
 }
 
@@ -311,13 +342,13 @@ void test_resolver()
 {
 	const FakeSystem system;
 	pkg::Catalogue catalogue;
-	catalogue["greet"] = {candidate("greet", "1.0.0", R"("so:libgreet.so")", R"("so:libz.so")"),
-		candidate("greet", "2.0.0", R"("so:libgreet.so")", R"("module:nonexistent")"),
-		candidate("greet", "3.0.0", R"("so:libgreet.so")", "", true)};
-	catalogue["hello"] = {candidate("hello", "1.0.0", "", R"("so:libgreet.so","module:fs","export:_ZN2fs4readE")")};
-	catalogue["lonely"] = {candidate("lonely", "1.0.0", "", R"("so:libmissing.so")")};
-	catalogue["alpha"] = {candidate("alpha", "1.0.0", R"("so:liba.so")", R"("so:libb.so")")};
-	catalogue["beta"] = {candidate("beta", "1.0.0", R"("so:libb.so")", R"("so:liba.so")")};
+	catalogue["greet"] = {candidate("greet", "1.0.0", R"({"library":"libgreet.so"})", R"({"library":"libz.so"})"),
+		candidate("greet", "2.0.0", R"({"library":"libgreet.so"})", R"({"module":"nonexistent"})"),
+		candidate("greet", "3.0.0", R"({"library":"libgreet.so"})", "", true)};
+	catalogue["hello"] = {candidate("hello", "1.0.0", "", R"({"library":"libgreet.so"},{"module":"fs"},{"export":"_ZN2fs4readE"})")};
+	catalogue["lonely"] = {candidate("lonely", "1.0.0", "", R"({"library":"libmissing.so"})")};
+	catalogue["alpha"] = {candidate("alpha", "1.0.0", R"({"library":"liba.so"})", R"({"library":"libb.so"})")};
+	catalogue["beta"] = {candidate("beta", "1.0.0", R"({"library":"libb.so"})", R"({"library":"liba.so"})")};
 	pkg::InstalledSet none;
 
 	const std::vector<std::string> hello{"hello"};
@@ -338,6 +369,19 @@ void test_resolver()
 	const auto cycle = pkg::plan_install(alpha, catalogue, none, system);
 	check(cycle && cycle->steps.size() == 2, "resolver: a cycle of two packages");
 
+	catalogue["newer-hello"] = {candidate("newer-hello", "1.0.0", "", R"({"library":"libgreet.so","at_least":"1.5.0"})")};
+	const std::vector<std::string> newer_hello{"newer-hello"};
+	const auto too_old = pkg::plan_install(newer_hello, catalogue, none, system);
+	check(!too_old, "resolver: at_least 1.5.0 refused (2.0 needs a missing module, 3.0 withdrawn)");
+	catalogue["new-greet"] = {candidate("new-greet", "1.6.0", R"({"library":"libgreet.so"})", "")};
+	const auto new_enough = pkg::plan_install(newer_hello, catalogue, none, system);
+	check(new_enough && plan_names(*new_enough) == std::vector<std::string>{"new-greet-1.6.0", "newer-hello-1.0.0"},
+		"resolver: at_least picks the provider that is new enough");
+	catalogue.erase("new-greet");
+	catalogue["zlib-user"] = {candidate("zlib-user", "1.0.0", "", R"({"library":"libz.so","at_least":"9.0.0"})")};
+	const std::vector<std::string> zlib_user{"zlib-user"};
+	check(pkg::plan_install(zlib_user, catalogue, none, system).has_value(), "resolver: a system library meets any at_least");
+
 	pkg::InstalledSet installed;
 	pkg::InstalledPackage old_greet;
 	old_greet.name = "greet";
@@ -350,6 +394,14 @@ void test_resolver()
 	const auto upgrade = pkg::plan_upgrade({}, catalogue, installed, system);
 	check(upgrade && plan_names(*upgrade) == std::vector<std::string>{"greet-1.0.0"}
 		&& upgrade->steps[0].replaces == "0.5.0" && upgrade->steps[0].reason == pkg::Reason::DEPENDENCY, "resolver: upgrade");
+
+	catalogue["picky-hello"] = {candidate("picky-hello", "1.0.0", "", R"({"library":"libgreet.so","at_least":"1.0.0"})")};
+	old_greet.provides = {{pkg::NeedKind::LIBRARY, "libgreet.so", "0.5.0"}};
+	installed["greet"] = old_greet;
+	const std::vector<std::string> picky_hello{"picky-hello"};
+	const auto with_old_greet = pkg::plan_install(picky_hello, catalogue, installed, system);
+	check(with_old_greet && plan_names(*with_old_greet) == std::vector<std::string>{"greet-1.0.0", "picky-hello-1.0.0"},
+		"resolver: an installed provider too old is upgraded");
 
 	pkg::InstalledPackage installed_hello;
 	installed_hello.name = "hello";

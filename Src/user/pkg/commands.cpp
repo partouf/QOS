@@ -58,14 +58,32 @@ const Candidate *newest(const std::vector<Candidate> &candidates)
 	return best;
 }
 
+// Why a version wasn't taken: a refusal is the version's own fault (not a
+// QOS package, a bad signature or manifest) and is reported, not a failure
+// of the update; anything else (the network, the cache) is
+struct NotTaken {
+	std::string text;
+	bool is_refusal;
+};
+
+NotTaken refusal(std::string text)
+{
+	return NotTaken{.text = std::move(text), .is_refusal = true};
+}
+
+NotTaken failure(std::string text)
+{
+	return NotTaken{.text = std::move(text), .is_refusal = false};
+}
+
 // A new version's manifest and signature fetched (from the BinDist
 // product), checked and kept; why not otherwise
-std::expected<void, std::string> fetch_version(bindist::Client &client, const Cache &cache, const Context &context,
+std::expected<void, NotTaken> fetch_version(bindist::Client &client, const Cache &cache, const Context &context,
 	const std::string &product, const std::string &name, const std::string &version)
 {
 	const auto listed = client.files(product, version);
 	if (!listed) {
-		return std::unexpected(bindist::describe(listed.error()));
+		return std::unexpected(failure(bindist::describe(listed.error())));
 	}
 	std::vector<RemoteFile> remote;
 	const bindist::VersionFile *manifest_file = nullptr;
@@ -80,40 +98,47 @@ std::expected<void, std::string> fetch_version(bindist::Client &client, const Ca
 		}
 	}
 	if (manifest_file == nullptr || signature_file == nullptr) {
-		return std::unexpected("no manifest.json or manifest.sig: not a QOS package");
+		return std::unexpected(refusal("no manifest.json or manifest.sig: not a QOS package"));
 	}
 	std::string texts[2];
 	const bindist::VersionFile *wanted[2] = {manifest_file, signature_file};
 	for (int i = 0; i < 2; ++i) {
 		const auto link = client.download_link(product, version, wanted[i]->id);
 		if (!link) {
-			return std::unexpected(wanted[i]->name + ": " + bindist::describe(link.error()));
+			return std::unexpected(failure(wanted[i]->name + ": " + bindist::describe(link.error())));
 		}
 		auto text = client.fetch(*link, wanted[i]->size, {.size = wanted[i]->size, .sha256 = wanted[i]->sha256});
 		if (!text) {
-			return std::unexpected(wanted[i]->name + ": " + bindist::describe(text.error()));
+			return std::unexpected(failure(wanted[i]->name + ": " + bindist::describe(text.error())));
 		}
 		texts[i] = std::move(*text);
 	}
 	const auto manifest = verified_manifest(texts[0], texts[1]);
 	if (!manifest) {
-		return std::unexpected("refused: " + manifest.error());
+		return std::unexpected(refusal("refused: " + manifest.error()));
 	}
 	if (manifest->name != name || manifest->version != version || manifest->release != context.release
 		|| manifest->arch != context.arch) {
-		return std::unexpected("refused: the manifest names " + manifest->name + " " + manifest->version + " for "
-			+ manifest->release + " " + manifest->arch);
+		return std::unexpected(refusal("refused: the manifest names " + manifest->name + " " + manifest->version + " for "
+			+ manifest->release + " " + manifest->arch));
 	}
 	if (!cache.save_version(name, version, texts[0], texts[1], remote)) {
-		return std::unexpected("can't be kept in the cache");
+		return std::unexpected(failure("can't be kept in the cache"));
 	}
 	return {};
 }
 
-// One package's versions brought up to date in the cache; false if it failed
+// One package's versions brought up to date in the cache; false if it
+// failed. Refused versions are counted in refused (and said with --verbose)
 bool update_package(bindist::Client &client, const Cache &cache, const Context &context, const std::string &product,
-	const std::string &name)
+	const std::string &name, std::size_t &refused)
 {
+	const auto refuse = [&](const std::string &why) {
+		++refused;
+		if (context.is_verbose) {
+			say_problem(why);
+		}
+	};
 	const auto versions = client.versions(product);
 	if (!versions) {
 		say_problem(name + ": " + bindist::describe(versions.error()));
@@ -126,8 +151,7 @@ bool update_package(bindist::Client &client, const Cache &cache, const Context &
 	for (const auto &version : *versions) {
 		const auto *const package_version = &version.version;
 		if (!is_package_version(*package_version)) {
-			say_problem(name + " " + *package_version + ": not a version MAJOR.MINOR.PATCH, left out");
-			is_complete = false;
+			refuse(name + " " + *package_version + ": not a version MAJOR.MINOR.PATCH, left out");
 			continue;
 		}
 		const bool is_withdrawn = !version.is_active || (!version.is_enabled && !takes_disabled);
@@ -138,8 +162,12 @@ bool update_package(bindist::Client &client, const Cache &cache, const Context &
 		}
 		if (!is_known) {
 			if (const auto fetched = fetch_version(client, cache, context, product, name, *package_version); !fetched) {
-				say_problem(name + " " + *package_version + ": " + fetched.error());
-				is_complete = false;
+				if (fetched.error().is_refusal) {
+					refuse(name + " " + *package_version + ": " + fetched.error().text);
+				} else {
+					say_problem(name + " " + *package_version + ": " + fetched.error().text);
+					is_complete = false;
+				}
 				continue;
 			}
 			qos::runtime::println("{} {}: new", name, *package_version);
@@ -186,7 +214,11 @@ int carry_out(const Context &context, const Cache &cache, const Plan &plan, Inst
 			return FAILED;
 		}
 		std::vector<std::string> warnings;
-		auto record = installing::install(cache, step, *archive, installed, warnings);
+		// a package installed already keeps its choice; a new one gets links unless --no-links
+		const auto old = installed.find(step.manifest.name);
+		const bool is_linked = old != installed.end() ? old->second.is_linked : context.makes_links;
+		auto record = installing::install(cache, step, *archive, installed,
+			{.is_linked = is_linked, .is_verbose = context.is_verbose}, warnings);
 		say_problems(warnings);
 		if (!record) {
 			say_problem(record.error());
@@ -240,6 +272,7 @@ int update(const Context &context)
 		return detail::FAILED;
 	}
 	bool is_complete = true;
+	std::size_t refused = 0;
 	std::set<std::string> listed;
 	for (const auto &application : *applications) {
 		const auto name = context.naming.package_of(application.id);
@@ -251,7 +284,7 @@ int update(const Context &context)
 			continue;
 		}
 		listed.insert(*name);
-		is_complete = detail::update_package(client, *cache, context, application.id, *name) && is_complete;
+		is_complete = detail::update_package(client, *cache, context, application.id, *name, refused) && is_complete;
 	}
 	for (const auto &name : cache->package_names()) {
 		auto state = cache->state(name);
@@ -265,6 +298,9 @@ int update(const Context &context)
 		qos::runtime::println("{}: no longer offered", name);
 	}
 	qos::runtime::println("{} packages for {} {}", listed.size(), context.release, context.arch);
+	if (refused != 0 && !context.is_verbose) {
+		qos::runtime::println("{} version{} refused (pkg --verbose update: why)", refused, refused == 1 ? "" : "s");
+	}
 	return is_complete ? detail::DONE : detail::FAILED;
 }
 
@@ -287,7 +323,9 @@ int list(const Context &context, const std::string_view text)
 		const auto known = catalogue.find(name);
 		const auto *best = known != catalogue.end() ? detail::newest(known->second) : nullptr;
 		const auto summary = best != nullptr ? best->manifest.summary : std::string{};
-		if (!text.empty() && name.find(text) == std::string::npos && summary.find(text) == std::string::npos) {
+		const auto is_match = [&](const std::string_view in) { return in.find(text) != std::string_view::npos; };
+		if (!text.empty() && !is_match(name) && !is_match(summary)
+			&& (best == nullptr || (!is_match(best->manifest.description) && best->manifest.category != text))) {
 			continue;
 		}
 		const auto here = installed.find(name);
@@ -319,6 +357,15 @@ int info(const Context &context, const std::string_view name)
 		return detail::FAILED;
 	}
 	if (known != catalogue.end()) {
+		// The newest version's description and category, once
+		if (const auto *best = detail::newest(known->second); best != nullptr) {
+			if (!best->manifest.category.empty()) {
+				qos::runtime::println("category {}", best->manifest.category);
+			}
+			if (!best->manifest.description.empty()) {
+				qos::runtime::println("{}\n", best->manifest.description);
+			}
+		}
 		for (const auto &candidate : known->second) {
 			const auto &manifest = candidate.manifest;
 			qos::runtime::println("{} {}{}: {}", manifest.name, manifest.version, candidate.is_withdrawn ? " (withdrawn)" : "",
@@ -329,7 +376,7 @@ int info(const Context &context, const std::string_view name)
 			qos::runtime::println("  archive {} ({} bytes), {} files", manifest.archive.name, manifest.archive.size,
 				manifest.files.size());
 			for (const auto &need : manifest.provides) {
-				qos::runtime::println("  provides {}", to_text(need));
+				qos::runtime::println("  provides {}", to_text(need, true));
 			}
 			for (const auto &need : manifest.needs) {
 				qos::runtime::println("  needs {}", to_text(need));

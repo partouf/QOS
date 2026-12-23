@@ -18,6 +18,8 @@ struct Context {
 	std::string release;	// the settings' "release": which builds are this system's
 	std::string arch;	// the settings' "arch"
 	ProductNaming naming;	// the settings' "product-prefix" and "product-suffix"
+	bool is_verbose = false;	// --verbose: also what is refused and why
+	bool makes_links = true;	// false: install --no-links (no links in data/bin for new packages)
 };
 
 int update(const Context &context);

@@ -62,7 +62,8 @@ struct InstalledPackage {
 	std::int64_t installed_at = 0;
 	std::vector<Need> provides;
 	std::vector<Need> needs;
-	std::vector<std::string> commands;	// launchers made in data/bin
+	std::vector<std::string> commands;	// its commands ("bin/lua") linked from data/bin
+	bool is_linked = true;	// false: installed with --no-links, its commands reached only in data/pkg/NAME/bin
 	std::string library_directory;		// the line added to etc/libpaths; empty if none
 	std::vector<PackageFile> files;
 };

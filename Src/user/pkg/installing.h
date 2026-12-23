@@ -7,10 +7,11 @@
 //   checked against the signed manifest (and BinDist's checksum);
 // - it is unpacked into data/pkg/NAME (archive.h), files of an older
 //   version that the new one hasn't are removed;
-// - each command (manifest "commands") gets a launcher data/bin/NAME, a
-//   script that runs data/pkg/PACKAGE/bin/NAME with its arguments: data/bin
-//   is in every program's $PATH, and the program itself still runs from
-//   its own directory, so QKernel finds its libraries in ../lib;
+// - each command (manifest "commands") gets a link data/bin/NAME to
+//   data/pkg/PACKAGE/bin/NAME (etc/links.conf, fs's links): data/bin is in
+//   every program's $PATH, and sh starts the file the link leads to, so
+//   QKernel finds the program's libraries in its own ../lib. Not with
+//   is_linked false (pkg install --no-links): then only by its path;
 // - a package with libraries (lib/) gets the line data/pkg/NAME/lib in
 //   etc/libpaths, so other packages' programs find them too;
 // - the record data/var/pkg/installed/NAME, last.
@@ -32,18 +33,22 @@ namespace pkg::installing {
 std::expected<std::string, std::string> fetch_archive(bindist::Client &client, const Cache &cache, const Step &step);
 
 // The step installed from its archive (fetch_archive's), replacing an
-// installed version; warnings get what didn't stop it (a launcher that
-// would replace someone else's file, etc/libpaths not writable)
+// installed version; warnings get what didn't stop it (a link where
+// someone else's file is, etc/links.conf or etc/libpaths not writable)
+struct Choices {
+	bool is_linked = true;	// links in data/bin for its commands (install --no-links: not)
+	bool is_verbose = false;	// warnings with their reasons (pkg --verbose)
+};
 std::expected<InstalledPackage, std::string> install(const Cache &cache, const Step &step, std::string_view archive_path,
-	const InstalledSet &installed, std::vector<std::string> &warnings);
+	const InstalledSet &installed, const Choices &choices, std::vector<std::string> &warnings);
 
-// Its files, launchers, etc/libpaths line and record gone
+// Its files, links, etc/libpaths line and record gone
 std::expected<void, std::string> remove(const Cache &cache, const InstalledPackage &package);
 
 // Each installed file that is missing or differs from the record
 std::vector<std::string> verify(const InstalledPackage &package);
 
-// The command names a package's launchers have (the last part of "bin/NAME")
+// The command names a package's links have (the last part of "bin/NAME")
 std::string command_name(std::string_view command_path);
 
 } // namespace pkg::installing
