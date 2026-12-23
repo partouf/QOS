@@ -185,7 +185,7 @@ bool start(const qos::module_api::Environment &environment)
 {
 	namespace detail = ata::disks::detail;
 	detail::topic = events::create_topic(ata::TOPIC, events::MODULES_ONLY | events::MERGE);
-	if (detail::topic == events::NONE) {
+	if (detail::topic == events::NONE || !detail::cache.init()) {
 		return false;
 	}
 	detail::is_read_only = environment.ram_disk != nullptr;

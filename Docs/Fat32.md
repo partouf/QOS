@@ -273,6 +273,20 @@ run on FAT16 since (its boot images would have to be made again for
 A directory of 250 long names takes about 40KB, more than `ata`'s cache of
 16KB: each scan of it reads it from the disk again.
 
+| step | `alike` | `absent` | `read` | `rename` | `remove` | `tree` | `large` |
+|---|---|---|---|---|---|---|---|
+| (`pure-scale10`) | 2356 ms | 673 ms | 234 ms | 171 ms | 230 ms | 391 ms | 428 ms |
+| lookups compare a long name part by part (`fat::NameMatcher`; no change: the time is disk commands, `matcher-scale10`) | 2325 ms | 673 ms | 234 ms | 194 ms | 238 ms | 378 ms | 443 ms |
+| `ata`'s cache 1MB of 4KB blocks, a miss reads the block (`split-a`, `split-b`) | 310-685 ms | 2 ms | 120-178 ms | 3 ms | 4-5 ms | 416-441 ms | 491-535 ms |
+
+With the directories in the cache, what's left is writing: `tree` and
+`large` write back the FAT's and the directory's dirty sectors one at a
+time before each direct write of file data (1934 write-backs in `large`),
+and `alike`'s small files fill the cache with dirty sectors until it is
+flushed. How long those take varies from run to run (`alike` 310 or
+685 ms with the same counts): in QEMU a flush is an fsync of the image on
+the host.
+
 The alias pass grows with the names that start alike: at scale 2 `alike`
 (50 files) took 1177 ms and 18171 sector reads before it (`nolog-scale2`),
 763 ms and 4930 after (`alias-scale2`). The same change is in FAT16's
