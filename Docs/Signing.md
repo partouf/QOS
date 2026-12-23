@@ -140,7 +140,9 @@ is
   (`qos/kernel/linker.h`). A snapshot made from a checked file is marked
   checked. Programs of groups 3 to 9 are read through `SignedFiles` too,
   in its lenient mode (`Need::LIBRARIES_IF_SIGNED`): their own file as it
-  is, their libraries checked when they are signed, nothing refused or
+  is, their libraries (every other file the load reads, wherever the
+  search found it: next to the program, in `../lib`, `lib/` or a
+  directory of `etc/libpaths`) checked when they are signed, nothing refused or
   printed; so a library is checked whoever loads it first (`sshd`, group
   5, loads `libcrypto.so` before `sudod`, group 2, uses it). A program of
   group 2 or lower that needs a library whose snapshot is unchecked

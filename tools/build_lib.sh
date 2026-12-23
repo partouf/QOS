@@ -925,7 +925,7 @@ build_library() {
 # The data files: Src/NAME as etc/NAME, stored as they are. primesN.txt:
 # one byte each, so each has a sector that primes can write its result
 # into
-DATA_FILES="motd.txt fstest.dat primes1.txt primes2.txt primes3.txt primes4.txt network.conf display.conf hotkeys.conf tcp.conf hosts resolv.conf hostname passwd group links.conf"
+DATA_FILES="motd.txt fstest.dat primes1.txt primes2.txt primes3.txt primes4.txt network.conf display.conf hotkeys.conf tcp.conf hosts resolv.conf hostname passwd group links.conf libpaths"
 build_data() {
 	for data_file in $DATA_FILES; do
 		cp "Src/$data_file" "$OUT/$data_file.prt"

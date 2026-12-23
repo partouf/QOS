@@ -1,8 +1,8 @@
 # Shared libraries for programs
 
-How a program in ring 3 uses shared libraries (`lib/*.so`): how they are built, how QKernel loads and links them when it loads the program, how one copy of their code is shared by every program that uses them, and how their constructors run. QKernel links but never runs a library's code: that is the program's own `_start`.
+How a program in ring 3 uses shared libraries (`lib/*.so`, or next to the program, see "Where a library is found"): how they are built, how QKernel loads and links them when it loads the program, how one copy of their code is shared by every program that uses them, and how their constructors run. QKernel links but never runs a library's code: that is the program's own `_start`.
 
-Code: `Src/cpp/kernel/loading/linker/` (the linker: `linker.cpp`, and in `detail/` the places every program shares, one link and its relocations), `qos/kernel/linker.h`, `Src/cpp/kernel/programs/program.cpp`, `qos/kernel/program.h` (the loader that calls it), `qos/abi/arguments.h` (what the program is told), `Src/user/runtime/crt0.cpp` (the constructors), `cmake/qos-toolchain.cmake`, `cmake/Platform/QOS.cmake`, `tools/make_toolchain.sh`, `tools/qos-driver.sh` (the build). Summaries also in `Kernel.md` (Programs) and `Build.md` (programs with CMake, ports).
+Code: `Src/cpp/kernel/loading/linker/` (the linker: `linker.cpp`, and in `detail/` the places every program shares, one link and its relocations, and the search for a library's file, `search.cpp`), `Src/libpaths` (`etc/libpaths`), `qos/kernel/linker.h`, `Src/cpp/kernel/programs/program.cpp`, `qos/kernel/program.h` (the loader that calls it), `qos/abi/arguments.h` (what the program is told), `Src/user/runtime/crt0.cpp` (the constructors), `cmake/qos-toolchain.cmake`, `cmake/Platform/QOS.cmake`, `tools/make_toolchain.sh`, `tools/qos-driver.sh` (the build). Summaries also in `Kernel.md` (Programs) and `Build.md` (programs with CMake, ports).
 
 ## Which libraries there are
 
@@ -28,7 +28,7 @@ flowchart TD
 
     subgraph LOAD ["QKernel, BSP: program::load + linker::link"]
         L1["map the program's PT_LOADs<br/>parse its PT_DYNAMIC"]
-        L2["each DT_NEEDED with '.so': lib/NAME<br/>breadth first, each path once"]
+        L2["each DT_NEEDED with '.so': searched for<br/>(own dir, program dir, ../lib, lib/, etc/libpaths)<br/>breadth first, each name and path once"]
         L3{"place of that path<br/>RESIDENT?"}
         L4["first user: read the file,<br/>give the path its address (for good),<br/>make the snapshot"]
         L5["map code + read-only pages SHARED<br/>copy writable pages from the templates"]
@@ -58,7 +58,7 @@ A library is a CMake target: `add_library(NAME SHARED ...)` with the toolchain `
 
 - **Compiled `-fPIC`** (CMake does that for a `SHARED` target); the programs themselves are `-fno-pic`.
 - **Linked** by `ld` itself: `-m elf_i386 -shared -soname=libNAME.so --hash-style=sysv -z now -z relro -z separate-code -z noexecstack`, with libgcc inside. QKernel looks symbols up through `DT_HASH` (so `sysv`, not GNU hash), binds everything at load (`-z now`: there is no lazy binding), makes `PT_GNU_RELRO` read-only afterwards, and needs code on pages of its own (`separate-code`): a page is either shared code or read-only data or private writable data.
-- **No version in the name**: `libz.so`, not `libz.so.1` (`CMAKE_PLATFORM_NO_VERSIONED_SONAME`): a file name on the QOS volume, where `lib/` is, has at most 12 characters, and QKernel opens the soname itself. (Links exist, `etc/links.conf`, `FsLayers.md`, "Links"; whether QKernel's loader takes a library through one isn't checked.) The soname is what the program's `DT_NEEDED` says, and so the file QKernel opens in `lib/`.
+- **No version in the name** for QOS's own libraries and the ports in `lib/`: `libz.so`, not `libz.so.1` (`CMAKE_PLATFORM_NO_VERSIONED_SONAME`): a file name on the QOS volume, where `lib/` is, has at most 12 characters. The soname is what the program's `DT_NEEDED` says, and so the file name QKernel searches for. On the data partition (FAT32, long names) a versioned name (`libssl.so.3`) is fine: any name with `.so` in it is a library.
 - **The C library stays undefined** in the library (`malloc`, `printf`, `errno`, ...): see below.
 - **Module exports**: a library may import them like a program (`libsyslog.so` links `netsockets`). A module's import library (`Output/libNAME.so`, made by `import_library` in `tools/build_lib.sh`) has the module's bare name as its soname, so the library's `DT_NEEDED` says `netsockets`, without `.so`; `import_library` also puts a link of that name into `Output/imports/`, and the program link has `-rpath-link Output/imports`, so `ld` finds it when it links a program against the library.
 
@@ -79,16 +79,35 @@ A variable defined in a library that the program uses directly (the program is n
 `program::load` (on the BSP, in `programs::run`) creates the program's address space, maps its `PT_LOAD` segments and reads them from the file, and then calls `linker::link` while the segments are still writable:
 
 1. **The program's `PT_DYNAMIC`** (every program has one, from `user.ld`; an empty one means no imports): its symbol table, `DT_HASH`, `DT_REL`/`DT_JMPREL` and the `DT_NEEDED` names. `DT_RELA`, `DT_TEXTREL`, `DT_INIT`/`DT_FINI` refuse it.
-2. **The libraries it needs**, breadth first: a `DT_NEEDED` name with `.so` in it is the file `lib/NAME`, read through the module `fs`; each library's own `DT_NEEDED` the same way; a path that is already in this link is not loaded twice. A bare name is a module's import library and loads nothing (its symbols are module exports). At most 16 libraries per program (`arguments::MAX_LIBRARIES`), 16 `DT_NEEDED` per object. A missing file refuses the program: "no library lib/NAME".
-3. **Its place.** Every library path has a place in a table shared by all programs (at most 32 paths, `MAX_PLACES`). The first time a path is loaded since boot it gets an address in the library area (at random: the first one placed since boot up to 64MB above its start, each further one up to 1MB after the last; random per boot, not per program: a choice, since the shared pages hold no absolute addresses and could be mapped at another address in each program) `LIBRARY_START`..`LIBRARY_END` (`0xD0000000`..`0xDF700000`: above the heap and the thread stacks, below the largest stack, `qos/kernel/program.h`; program segments may not lie in it), handed out one after another and never given back: the same library is at the same address in every program, for as long as QOS runs. A file that grew since it got its address (replaced on the disk with a larger one) is refused until the next boot.
+2. **The libraries it needs**, breadth first: a `DT_NEEDED` name with `.so` in it (`libz.so`, `libssl.so.3`) is a library, found as in "Where a library is found" below and read through the module `fs`; each library's own `DT_NEEDED` the same way. A name already loaded in this link is that library again (as Linux matches a loaded soname), and so is a path already loaded under another name. A bare name is a module's import library and loads nothing (its symbols are module exports). There is no count of libraries per program or of `DT_NEEDED` per object: the link's tables grow on the kernel heap; what limits them is the argument block (each library takes an `arguments::Library`, 32 bytes in 64-bit, of `arguments::MAX_BYTES`, 4096, with the name and the arguments), and the library area. A name found nowhere refuses the program: "no library NAME".
+3. **Its place.** Every library path (the path it was found at: the same file name in two directories is two libraries) has a place in a table shared by all programs, which grows (`qos/kernel/growing_table.h`: one heap block per place, never moved or freed); a full heap refuses the program. The first time a path is loaded since boot it gets an address in the library area (at random: the first one placed since boot up to 64MB above its start, each further one up to 1MB after the last; random per boot, not per program: a choice, since the shared pages hold no absolute addresses and could be mapped at another address in each program) `LIBRARY_START`..`LIBRARY_END` (`0xD0000000`..`0xDF700000`: above the heap and the thread stacks, below the largest stack, `qos/kernel/program.h`; program segments may not lie in it), handed out one after another and never given back: the same library is at the same address in every program, for as long as QOS runs. A file that grew since it got its address (replaced on the disk with a larger one) is refused until the next boot.
 4. **Its snapshot.** If no program uses the library now (`UNUSED`), this link reads the file (checks: `ET_DYN`, i386, a sysv `DT_HASH`, every `PT_LOAD` on pages of its own, none both writable and executable, room for it in the library area) and keeps a snapshot of it: per page a frame (a table on the kernel heap, made with the place's address and kept for the boot), the code and read-only pages themselves, and for each writable page a *template* of its contents before relocation. If other programs use it (`RESIDENT`), the snapshot is there already and the file isn't read: one more user.
 5. **Mapping.** The library's code pages (read + execute) and read-only pages (NX) are mapped `SHARED` from the snapshot: one copy in memory for every program, and `destroy_space` won't free them. Its writable pages are fresh frames of the program's own, copied from the templates (NX).
 6. **Relocation**, the libraries first and the program last (so that an `R_386_COPY` copies a relocated value). Accepted: `R_386_RELATIVE` (add the library's base), `R_386_32`, `R_386_GLOB_DAT`, `R_386_JUMP_SLOT` (the symbol's address), and in the program `R_386_COPY`. Every relocation must land in a writable page of the object's own: since the code and read-only pages are shared, a relocation there would change them for every program, so it is refused (that is why `DT_TEXTREL` is). TLS relocations, `R_386_IRELATIVE` (ifunc: its resolver would have to run in the kernel) and everything else refuse the program.
 7. **Symbols** are resolved in this order: the program (its exported `.dynsym`), then the libraries in the order they were loaded (breadth first), then the module exports for programs (not the `MODULES_ONLY` ones), which resolve to the export's trampoline in the trampoline page at `0xDFF00000` (`INT 0x81`, `Docs/Modules.md`). An undefined weak symbol becomes 0; any other unresolved name refuses the program and is reported ("unresolved import NAME").
 8. **Read-only afterwards**: the program's segments without `PF_W` (the program's GOT is in its read-only segment, `user.ld`) and each library's `PT_GNU_RELRO` (its GOT) lose their write bit (`paging::make_read_only`, which keeps NX). Once the program runs, neither it nor a library can redirect its imports.
-9. **What the program is told**: the libraries' `DT_INIT_ARRAY` and `DT_FINI_ARRAY` (address and count each, already relocated), in dependency order (a library after the ones it needs), as `arguments::Library` entries next to the arguments at the top of the stack (`qos/abi/arguments.h`: `Block::libraries`, `library_count`). The places the program holds are kept in its `Program::libraries`.
+9. **What the program is told**: the libraries' `DT_INIT_ARRAY` and `DT_FINI_ARRAY` (address and count each, already relocated), in dependency order (a library after the ones it needs), as `arguments::Library` entries next to the arguments at the top of the stack (`qos/abi/arguments.h`: `Block::libraries`, `library_count`). The places the program holds are kept with them in a `linker::Linked` on the kernel heap, `Program::libraries` (a copy made by `COPY_PROGRAM`/`fork` gets one of its own, `linker::retain`).
 
 If anything fails, nothing stays: the program's space is destroyed with its private pages, and the places it claimed are released.
+
+## Where a library is found
+
+A choice of the user's (2026-12-23). Packages will be installed on the data partition (`data/...`), and they must not all be linked statically; `lib/` on the QOS volume has names of at most 12 characters and 25 places, so it can't hold them. So QKernel searches, for each `DT_NEEDED` name, and takes the first file that exists (`detail/search.cpp`, `program::Files::exists`: a regular file, no signature looked at yet):
+
+1. **the program's own directory**: `data/bin/foo` needs `libx.so`: `data/bin/libx.so`;
+2. **`../lib` when that directory is named `bin`**: `data/pkg/curl/bin/curl`: `data/pkg/curl/lib/NAME`; `data/bin/x`: `data/lib/NAME`; `bin/ls`: `lib/NAME`;
+3. **`lib/`**, on the QOS volume, as before;
+4. **the directories of `etc/libpaths`** (`linker::LIBRARY_PATHS_FILE`, `Src/libpaths` in `DATA_FILES`), in their order: one directory per line, from the root, `#` starts a comment, blank lines and a leading or trailing `/` don't matter. Its first content has `data/lib`, present (not commented out): it costs one look when 1-3 found nothing, and a program outside `data/bin` (`data/pkg/x/bin/x`) then finds what is shared in `data/lib` too.
+
+**A library's own `DT_NEEDED`**: first the library's own directory, then the same four with the program's directories (as Linux without `RUNPATH` uses the executable's search). Since every library was found through the program's search, its directory is among those anyway; what looking there first changes is priority: a package's `lib/` binds its libraries to each other (`data/pkg/curl/lib/libcurl.so.4` takes `libssl.so.3` next to it) even when a file of that name lies earlier in the program's order (next to the program). And since a name already loaded in this link is that library again, a program that needs `libssl.so.3` itself still has one `libssl.so.3`, the one its own search found first: symbols are looked up in one order for the whole program (no scopes per library), so one file per name is what keeps that order meaningful.
+
+**When `etc/libpaths` is read**: through `fs` (QKernel's `files::read`), at most once per link and only when the library's own directory and steps 1-3 had nothing for a name, and it is forgotten when the link ends. So most programs never read it, a change counts from the next program on, and QKernel keeps no state about it, watches nothing, and has nothing to reload: the kernel tries once and says what happened. A missing or unreadable file means no extra directories.
+
+**Links**: `etc/links.conf`'s links in a path are followed by `fs` as before (`data/y` a link to `data/x`: `data/y/bin/prog` finds `data/y/lib/libt.so.1`, a place of its own, keyed by that path). A link as the last part of a library's path (`libz.so.1` a link to `libz.so`) isn't taken: `fs::status` gives the link itself, which isn't a regular file (as before, also for programs).
+
+**Signing** is unchanged: a program of group 0-2 is read through `SignedFiles` in its strict mode, so every file of its load is checked, wherever the search found it (a library next to it too); for groups 3-9 every file but the program's own is checked if signed (`SignedFiles` is told the program's path, no longer "the files in `lib/`"), so a snapshot is marked checked wherever it came from. A library is checked when it is read, not when the search looks whether it exists: an unsigned or refused file is not skipped for the next directory, it refuses the program (on a release image).
+
+**Security**: whoever can write a directory the search looks in can provide libraries for the programs that search it. For the program's own directory and its `../lib` that is the same as being able to replace the program itself; `etc/libpaths` and `lib/` affect every program that gets that far. For groups 0-2 nothing unsigned gets in either way (on a release image).
 
 ## Constructors and destructors (the program)
 
@@ -100,19 +119,20 @@ QKernel runs none of a library's code. The program's `_start` (`Src/user/runtime
 
 ## Several processors
 
-The places are shared by every program and are under their own spin lock (`places_lock`), held only for short updates: finding or adding a path, assigning an address, counting users. A place is `UNUSED`, `LOADING` (one link is making its snapshot; another link that needs it waits, spinning), `RESIDENT` or `FREEING` (being freed; a link that needs it waits). Everything else of a link is on the stack of its call (`Link`). Loading itself still happens on the boot processor only: copying the templates goes through `SCRATCH_PAGE`, which is the BSP's (`qos/kernel/paging.h`). Releasing happens there too (`free_memory`).
+The places are shared by every program and are under their own spin lock (`places_lock`), held only for short updates: finding or adding a path, assigning an address, counting users. A place is `UNUSED`, `LOADING` (one link is making its snapshot; another link that needs it waits, spinning), `RESIDENT` or `FREEING` (being freed; a link that needs it waits). Everything else of a link is its call's (`Link`, on the stack, its tables on the kernel heap). Loading itself still happens on the boot processor only: copying the templates goes through `SCRATCH_PAGE`, which is the BSP's (`qos/kernel/paging.h`). Releasing happens there too (`free_memory`).
 
 ## Limits
 
 | What | Limit | Where |
 |---|---|---|
-| libraries per program | 16 | `arguments::MAX_LIBRARIES` |
-| size of a library | the room left in the library area (its snapshot table, a frame per page, is on the kernel heap) | `linker.cpp`, `has_snapshot_table` |
-| different library paths since boot | 32 | `MAX_PLACES` in `linker.cpp` |
-| the library area, all paths together | `0xD0000000`..`0xDF700000` (247MB), never reused | `program::LIBRARY_START`/`END` |
-| `DT_NEEDED` per object, `PT_LOAD` per object, path length | 16, 8, 64 | `linker.cpp` |
-| file names | 12 characters, 25 files in `lib/` | the file system |
-| not supported | TLS, ifunc, `DT_TEXTREL`, `DT_RELA`, `DT_INIT`/`DT_FINI`, lazy binding, GNU hash, `dlopen` | |
+| libraries per program, `DT_NEEDED` per object | none of their own: their entries share `arguments::MAX_BYTES` (4096) with the name and arguments, 32 bytes each in 64-bit (16 in 32-bit) | `qos/abi/arguments.h` |
+| size of a library | the room left in the library area (its snapshot table, a frame per page, is on the kernel heap) | `places.cpp`, `has_snapshot_table` |
+| different library paths since boot | none (a place each on the kernel heap, kept for the boot) | `places.cpp` |
+| the library area, all paths together | `0xD0000000`..`0xDF700000` (247MB, the same in the 64-bit image), never reused; the first library up to 64MB in and up to 1MB between two (random): about 183MB is sure. Now the real limit on how many different libraries can be loaded since boot | `program::LIBRARY_START`/`END` |
+| `PT_LOAD` per object, program headers per file | 8, 16 (the ELF files QOS's toolchain makes have 4) | `link.h`, `program::MAX_PROGRAM_HEADERS` |
+| path length | none (on the kernel heap) | |
+| file names | 12 characters, 25 files in `lib/` (the QOS volume); long names on the data partition | the file systems |
+| not supported | TLS, ifunc, `DT_TEXTREL`, `DT_RELA`, `DT_INIT`/`DT_FINI`, lazy binding, GNU hash, `dlopen`, `RUNPATH`/`$ORIGIN` (the search above instead), a link as a library's file | |
 
 ## Adding a library
 

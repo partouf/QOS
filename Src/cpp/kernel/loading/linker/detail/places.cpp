@@ -1,6 +1,7 @@
 // The places of shared libraries (see places.h)
 #include "places.h"
 
+#include "qos/kernel/growing_table.h"
 #include "qos/kernel/heap.h"
 #include "qos/kernel/paging.h"
 #include "qos/kernel/randomness.h"
@@ -14,13 +15,11 @@
 
 namespace qos::linker::detail {
 
-constexpr std::uint32_t MAX_PLACES = 32;	// library paths that have a place
 constexpr std::uint32_t FIRST_SHIFT_PAGES = 0x4000;	// 64MB
 constexpr std::uint32_t GAP_PAGES = 0x100;	// 1MB
 
-SpinLock places_lock;	// places[], place_count, next_base; held only for short updates
-Place places[MAX_PLACES];
-std::uint32_t place_count;
+SpinLock places_lock;	// places (appending, each one's state and users), next_base; held only for short updates
+constinit GrowingTable<Place> places;	// one per library path loaded since boot
 std::uintptr_t next_base = 0;	// 0: no library placed since boot
 
 std::string_view Place::path_view() const
@@ -28,62 +27,85 @@ std::string_view Place::path_view() const
 	return {path, path_length};
 }
 
-Place &place_at(const std::uint32_t index)
+// The place of path, nullptr if it has none (under places_lock)
+Place *place_of(const std::string_view path)
 {
-	return places[index];
+	for (auto &place : places) {
+		if (place.path_view() == path) {
+			return &place;
+		}
+	}
+	return nullptr;
 }
 
-Claim claim_place(const std::string_view path, std::uint32_t &index)
+// A new place for path, UNUSED, not in the table yet; nullptr if the heap
+// is full (outside the lock)
+GrowingTable<Place>::Entry *make_place(const std::string_view path)
 {
-	// a copy for a new place, made before the lock (given back if the path has one)
 	auto *const copy = static_cast<char *>(heap::allocate(static_cast<std::uint32_t>(path.size())));
-	if (copy == nullptr) {
-		return Claim::FAILED;
+	auto *const made = copy != nullptr ? places.make() : nullptr;
+	if (made == nullptr) {
+		heap::free(copy);
+		return nullptr;
 	}
 	memcpy(copy, path.data(), path.size());
-	bool is_copy_used = false;
-	// the claim, or nothing while another link loads or frees the place
-	const auto try_claim = [&]() -> std::optional<Claim> {
-		const SpinLock::Hold hold{places_lock};
-		std::uint32_t i = 0;
-		while (i < place_count && places[i].path_view() != path) {
-			++i;
-		}
-		if (i == place_count) {
-			if (place_count == MAX_PLACES) {
-				return Claim::FAILED;
-			}
-			auto &place = places[place_count++];
-			place.path = copy;
-			place.path_length = static_cast<std::uint32_t>(path.size());
-			place.state = State::UNUSED;
-			is_copy_used = true;
-		}
-		index = i;
-		switch (places[i].state) {
-		case State::RESIDENT:
-			++places[i].users;
-			return Claim::RESIDENT;
-		case State::UNUSED:
-			places[i].state = State::LOADING;
-			return Claim::MAKE;
-		case State::LOADING:
-		case State::FREEING:
-			break;	// another link's: wait for it
-		}
-		return std::nullopt;
-	};
-	std::optional<Claim> claim;
-	while (!(claim = try_claim())) {
-		asm volatile("pause");
-	}
-	if (!is_copy_used) {
-		heap::free(copy);
-	}
-	return *claim;
+	made->item.path = copy;
+	made->item.path_length = static_cast<std::uint32_t>(path.size());
+	made->item.state = State::UNUSED;
+	return made;
 }
 
-bool assign_address(const std::uint32_t index, const std::uint64_t size)
+Claim claim_place(const std::string_view path, Place *&claimed)
+{
+	// a new place is made outside the lock (the heap has its own), only
+	// when the path has none, and given back if another link added the
+	// path meanwhile
+	GrowingTable<Place>::Entry *made = nullptr;
+	for (;;) {
+		std::optional<Claim> claim;
+		bool is_busy = false;	// another link loads or frees it: wait
+		{
+			const SpinLock::Hold hold{places_lock};
+			auto *place = place_of(path);
+			if (place == nullptr && made != nullptr) {
+				places.append(*made);
+				place = &made->item;
+				made = nullptr;
+			}
+			if (place != nullptr) {
+				claimed = place;
+				switch (place->state) {
+				case State::RESIDENT:
+					++place->users;
+					claim = Claim::RESIDENT;
+					break;
+				case State::UNUSED:
+					place->state = State::LOADING;
+					claim = Claim::MAKE;
+					break;
+				case State::LOADING:
+				case State::FREEING:
+					is_busy = true;
+					break;
+				}
+			}
+		}
+		if (claim) {
+			if (made != nullptr) {
+				heap::free(made->item.path);
+				heap::free(made);
+			}
+			return *claim;
+		}
+		if (is_busy) {
+			asm volatile("pause");
+		} else if ((made = make_place(path)) == nullptr) {
+			return Claim::FAILED;
+		}
+	}
+}
+
+bool assign_address(Place &place, const std::uint64_t size)
 {
 	// at random, once per boot (address space layout randomisation; the
 	// shared pages hold no absolute addresses, so per program would work
@@ -92,7 +114,6 @@ bool assign_address(const std::uint32_t index, const std::uint64_t size)
 	const auto first_shift = randomness::below(FIRST_SHIFT_PAGES + 1) * paging::PAGE_SIZE;
 	const auto gap = randomness::below(GAP_PAGES + 1) * paging::PAGE_SIZE;
 	const SpinLock::Hold hold{places_lock};
-	auto &place = places[index];
 	if (place.size != 0) {
 		return size <= place.size;
 	}
@@ -108,9 +129,8 @@ bool assign_address(const std::uint32_t index, const std::uint64_t size)
 
 // Free a snapshot's frames (its place is LOADING or FREEING: this
 // caller's alone)
-void free_snapshot(const std::uint32_t index)
+void free_snapshot(Place &place)
 {
-	auto &place = places[index];
 	if (place.snapshot == nullptr) {
 		return;
 	}
@@ -122,47 +142,46 @@ void free_snapshot(const std::uint32_t index)
 	}
 }
 
-void settle_place(const std::uint32_t index, const bool is_checked)
+void settle_place(Place &place, const bool is_checked)
 {
 	const SpinLock::Hold hold{places_lock};
-	places[index].state = State::RESIDENT;
-	places[index].is_checked = is_checked;
-	places[index].users = 1;
+	place.state = State::RESIDENT;
+	place.is_checked = is_checked;
+	place.users = 1;
 }
 
-void abandon_place(const std::uint32_t index)
+void abandon_place(Place &place)
 {
-	free_snapshot(index);
+	free_snapshot(place);
 	const SpinLock::Hold hold{places_lock};
-	places[index].state = State::UNUSED;
+	place.state = State::UNUSED;
 }
 
-void retain_places(const std::uint8_t *held, const std::uint32_t count)
+void retain_places(const std::span<Place *const> held)
 {
 	const SpinLock::Hold hold{places_lock};
-	for (std::uint32_t i = 0; i < count; ++i) {
-		++places[held[i]].users;
+	for (auto *const place : held) {
+		++place->users;
 	}
 }
 
-void drop_place(const std::uint32_t index)
+void drop_place(Place &place)
 {
 	{
 		const SpinLock::Hold hold{places_lock};
-		auto &place = places[index];
 		if (place.state != State::RESIDENT || place.users == 0 || --place.users != 0) {
 			return;
 		}
 		place.state = State::FREEING;
 	}
-	free_snapshot(index);
+	free_snapshot(place);
 	const SpinLock::Hold hold{places_lock};
-	places[index].state = State::UNUSED;
+	place.state = State::UNUSED;
 }
 
-frames::Frame &snapshot_of(const std::uint32_t place, const std::uintptr_t base, const std::uintptr_t page)
+frames::Frame &snapshot_of(Place &place, const std::uintptr_t page)
 {
-	return places[place].snapshot[(page - base) / paging::PAGE_SIZE];
+	return place.snapshot[(page - place.base) / paging::PAGE_SIZE];
 }
 
 bool has_snapshot_table(Place &place)

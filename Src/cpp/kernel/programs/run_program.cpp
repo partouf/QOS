@@ -68,7 +68,7 @@ QOS_CALL Started start(const ::programs::IfNoFreeCore if_no_free_core, const std
 	// valid signature (qos/kernel/signatures.h); else its libraries
 	// checked if they are signed, for the privileged programs that share them
 	const detail::SignedFiles files{disk, redirect.group <= signatures::HIGHEST_CHECKED_GROUP
-		? detail::SignedFiles::Need::SIGNED : detail::SignedFiles::Need::LIBRARIES_IF_SIGNED};
+		? detail::SignedFiles::Need::SIGNED : detail::SignedFiles::Need::LIBRARIES_IF_SIGNED, name};
 	const auto started = detail::load_and_start(*core, name, files, arguments, redirect);
 	if (started.result != run::Result::STARTED && !core->shared) {
 		cpu::release(*core);

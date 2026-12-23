@@ -64,11 +64,11 @@ struct Block {
 };
 static_assert(sizeof(Block) == 48);
 
-// Limits: everything written (texts, lists, block and the two words) fits
-// in MAX_BYTES; at most MAX_COUNT arguments, MAX_LIBRARIES libraries.
-// More refuses the program.
+// Limits: everything written (texts, lists, the libraries, block and the
+// two words) fits in MAX_BYTES; at most MAX_COUNT arguments. More refuses
+// the program. (The libraries have no count of their own: each takes
+// sizeof(Library) of MAX_BYTES.)
 constexpr std::uint32_t MAX_BYTES = 4096;
 constexpr std::uint32_t MAX_COUNT = 64;
-constexpr std::uint32_t MAX_LIBRARIES = 16;
 
 } // namespace qos::arguments

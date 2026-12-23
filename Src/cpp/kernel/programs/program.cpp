@@ -232,10 +232,9 @@ QOS_CALL bool load(const Files &files, const std::string_view path, const std::s
 	const auto image_end = detail::image_end(headers, header.phnum);
 	const auto heap_base = image_end > paging::USER_END ? image_end : HEAP_START;
 	const auto heap_start = heap_base + randomness::below(HEAP_SHIFT_PAGES + 1) * paging::PAGE_SIZE;
-	linker::Linked linked;
-	linked.count = 0;	// set by link(): what the program holds
+	linker::Linked *linked = nullptr;	// set by link(): what the program holds
 	bool loaded = detail::load_into(files, path, size, headers, header, stack_end, linked, failure);
-	if (loaded && detail::arguments_size(path, arguments, linked.count) > qos::arguments::MAX_BYTES) {
+	if (loaded && detail::arguments_size(path, arguments, linked != nullptr ? linked->count : 0) > qos::arguments::MAX_BYTES) {
 		failure.arguments_too_big = true;
 		loaded = false;
 	}
@@ -245,7 +244,7 @@ QOS_CALL bool load(const Files &files, const std::string_view path, const std::s
 	paging::activate(previous);
 	if (!loaded) {
 		paging::destroy_space(space);
-		linker::release(linked.places, linked.count);
+		linker::release(linked);
 		return false;
 	}
 
@@ -254,8 +253,7 @@ QOS_CALL bool load(const Files &files, const std::string_view path, const std::s
 	program.heap_limit = heap_base == HEAP_START ? HEAP_END : heap_start + (HEAP_END - HEAP_START);
 	program.parent = parent;
 	program.group = group;
-	program.library_count = linked.count;
-	memcpy(program.libraries, linked.places, linked.count);
+	program.libraries = linked;
 	return true;
 }
 
@@ -273,16 +271,22 @@ QOS_CALL NotCopied copy(const Program &original, const std::uintptr_t entry, con
 		|| std::uint64_t{pages.own + pages.shared} * paging::PAGE_SIZE > limits.address_space.current) {
 		return NotCopied::NO_MEMORY;
 	}
+	linker::Linked *libraries;	// the copy's own
+	if (!linker::retain(original.libraries, libraries)) {
+		return NotCopied::NO_MEMORY;
+	}
 	const auto space = paging::create_space();
 	if (space == 0) {
+		linker::release(libraries);
 		return NotCopied::NO_MEMORY;
 	}
 	if (!paging::copy_user_pages(space) || !shared_pages::copy(original.number, detail::last_number + 1)) {
 		paging::destroy_space(space);	// leaves the shared blocks' frames: SHARED
+		linker::release(libraries);
 		return NotCopied::NO_MEMORY;
 	}
-	linker::retain(original.libraries, original.library_count);
 	copy = original;
+	copy.libraries = libraries;
 	copy.space = space;
 	copy.entry = entry;
 	copy.stack_top = stack;
@@ -569,7 +573,7 @@ QOS_CALL void free_memory(const Program &program)
 {
 	shared_pages::release(program.number);	// the shared blocks' pages: the last mapping frees them
 	paging::destroy_space(program.space);	// not the libraries' SHARED pages:
-	linker::release(program.libraries, program.library_count);	// their last user frees them
+	linker::release(program.libraries);	// their last user frees them
 }
 
 QOS_CALL void unload(const Program &program)

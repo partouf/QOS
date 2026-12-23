@@ -21,7 +21,7 @@ namespace qos::programs::detail {
 // a warning on a development one. On the boot processor, for one load.
 //
 // For a program of group 3 or more, whose files needn't be signed, only
-// its libraries are checked, if they are signed, and nothing is refused or
+// its libraries (every file but the program's own) are checked, if they are signed, and nothing is refused or
 // printed: a library's snapshot is shared with the privileged programs
 // started after it (qos/kernel/linker.h), which may use it only if it was
 // checked, whoever loaded it first.
@@ -31,11 +31,13 @@ public:
 		SIGNED,			// groups 0-2: every file
 		LIBRARIES_IF_SIGNED,	// groups 3-9
 	};
-	SignedFiles(const program::Files &disk, Need need);
+	// program_path: the program's own file (the rest are its libraries)
+	SignedFiles(const program::Files &disk, Need need, std::string_view program_path);
 	~SignedFiles();
 	SignedFiles(const SignedFiles &) = delete;
 	SignedFiles &operator=(const SignedFiles &) = delete;
 
+	bool exists(std::string_view path) const override;
 	bool size(std::string_view path, std::uint32_t &size) const override;
 	bool read(std::string_view path, std::uint32_t offset, std::span<char> into) const override;
 	bool is_checked(std::string_view path) const override;
@@ -63,6 +65,7 @@ private:
 
 	const program::Files &disk_;
 	Need need_;
+	std::string_view program_path_;
 	mutable Opened *files_ = nullptr;	// on the heap
 	mutable std::uint32_t count_ = 0;
 	mutable std::uint32_t room_ = 0;

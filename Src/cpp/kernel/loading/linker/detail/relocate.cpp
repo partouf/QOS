@@ -77,7 +77,7 @@ const elf::Symbol *Link::find(const Object &object, const std::string_view name,
 bool Link::resolve(const std::uint32_t from, const std::string_view name, const bool skip_program,
 	std::uintptr_t &address, std::uint32_t &defined_in) const
 {
-	for (std::uint32_t i = skip_program ? 1 : 0; i < object_count_; ++i) {
+	for (std::uint32_t i = skip_program ? 1 : 0; i < objects_.size(); ++i) {
 		const auto *symbol = find(objects_[i], name, i == 0 && from != 0);
 		if (symbol != nullptr) {
 			address = objects_[i].base + symbol->value;
@@ -93,7 +93,7 @@ bool Link::resolve(const std::uint32_t from, const std::string_view name, const 
 		return false;
 	}
 	address = symbols::trampoline_address(id);
-	defined_in = MAX_OBJECTS;
+	defined_in = MODULE_EXPORT;
 	return true;
 }
 
@@ -220,8 +220,8 @@ bool Link::relocate_table(const std::uint32_t index, const std::uintptr_t table,
 // program copies (R_386_COPY) has its relocated value then
 bool Link::relocate_all()
 {
-	for (std::uint32_t i = 1; i <= object_count_; ++i) {
-		const auto index = i % object_count_;	// 1, 2, ..., then 0
+	for (std::uint32_t i = 1; i <= objects_.size(); ++i) {
+		const auto index = i % objects_.size();	// 1, 2, ..., then 0
 		const auto &object = objects_[index];
 		if (!relocate_table(index, object.rel, object.rel_size)
 			|| !relocate_table(index, object.jmprel, object.jmprel_size)) {

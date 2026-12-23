@@ -1,0 +1,6 @@
+# Directories where QKernel looks for a program's shared libraries when it
+# found none of that name next to the program, in ../lib beside a bin
+# directory, or in lib/ (Docs/SharedLibraries.md): one directory per line,
+# from the root, searched in this order. Read at each program's start that
+# needs it, so a change counts from the next program on.
+data/lib

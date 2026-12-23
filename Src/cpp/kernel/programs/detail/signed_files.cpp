@@ -4,7 +4,6 @@
 #include "starting.h"
 
 #include "qos/kernel/heap.h"
-#include "qos/kernel/linker.h"
 #include "qos/kernel/signatures.h"
 #include "qos/memory.h"
 #include "qos/signed_file.h"
@@ -17,7 +16,10 @@ using namespace std::literals;
 
 namespace qos::programs::detail {
 
-SignedFiles::SignedFiles(const program::Files &disk, const Need need) : disk_{disk}, need_{need} {}
+SignedFiles::SignedFiles(const program::Files &disk, const Need need, const std::string_view program_path)
+	: disk_{disk}, need_{need}, program_path_{program_path}
+{
+}
 
 SignedFiles::~SignedFiles()
 {
@@ -66,7 +68,7 @@ SignedFiles::Opened *SignedFiles::open(const std::string_view path) const
 	auto &file = files_[count_++];
 	file = Opened{copy, static_cast<std::uint32_t>(path.size()), file_size, nullptr, false};
 	const bool is_required = need_ == Need::SIGNED;
-	if (!is_required && !path.starts_with(linker::LIBRARY_DIRECTORY)) {
+	if (!is_required && path == program_path_) {
 		return &file;	// read as it is
 	}
 
@@ -102,6 +104,11 @@ SignedFiles::Opened *SignedFiles::open(const std::string_view path) const
 		has_refused_ = has_refused_ || file.is_refused;
 	}
 	return &file;
+}
+
+bool SignedFiles::exists(const std::string_view path) const
+{
+	return disk_.exists(path);
 }
 
 bool SignedFiles::size(const std::string_view path, std::uint32_t &size) const

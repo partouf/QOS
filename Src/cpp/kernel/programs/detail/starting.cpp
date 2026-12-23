@@ -82,6 +82,12 @@ bool is_on_boot_processor()
 	return self == nullptr || self->number == 0;	// no table yet: only the BSP runs
 }
 
+bool DiskFiles::exists(const std::string_view path) const
+{
+	::fs::Entry entry;
+	return files::status(path, entry) && entry.type == ::fs::Type::REGULAR;
+}
+
 bool DiskFiles::size(const std::string_view path, std::uint32_t &size) const
 {
 	::fs::Entry entry;

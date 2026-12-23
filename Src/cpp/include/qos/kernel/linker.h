@@ -6,10 +6,20 @@
 // ifunc resolvers): the program's _start runs the libraries' init arrays
 // (qos/abi/arguments.h, Library).
 //
-//   - Which: every DT_NEEDED name with ".so" in it is a library, the file
-//     lib/NAME (and so on for the libraries' own); a bare name is a
-//     module's import library (Output/libfs.so: "fs"), whose exports are
-//     bound as before. A library is known by that path: another path is
+//   - Which: every DT_NEEDED name with ".so" in it is a library (libz.so,
+//     libssl.so.3); a bare name is a module's import library
+//     (Output/libfs.so: "fs"), whose exports are bound as before. A name
+//     already loaded in this link is that library again; else the file
+//     is the first that exists of (the search, detail/search.h):
+//       0. for a library's own DT_NEEDED: the library's directory
+//          (priority to a package's own lib/ directory);
+//       1. the program's directory (data/bin/foo: data/bin/NAME);
+//       2. if that directory is named bin, ../lib (data/pkg/x/bin/x:
+//          data/pkg/x/lib/NAME; bin/ls: lib/NAME);
+//       3. lib/NAME (the QOS volume);
+//       4. each directory of LIBRARY_PATHS_FILE, in its order (read once
+//          per link, and only when 0-3 had nothing).
+//     A library is known by the path it was found at: another path is
 //     another library, even with the same file in it.
 //   - Where: each path gets its place in [LIBRARY_START, LIBRARY_END) the
 //     first time it is loaded, the same in every program after that.
@@ -40,11 +50,12 @@
 //     one heap, one errno. An undefined weak symbol becomes 0.
 //
 // Locking: the places (paths, addresses, snapshots, how many programs use
-// each) are shared by all programs, under a lock of their own, held only
-// for short updates. A place is UNUSED, LOADING (one link makes its
+// each; a table that grows, one place per library path loaded since boot,
+// never moved or freed) are shared by all programs, under a lock of their
+// own, held only for short updates. A place is UNUSED, LOADING (one link makes its
 // snapshot; another that wants it waits), RESIDENT (a program that maps it
 // holds it, so its snapshot can't go meanwhile) or FREEING (its last user
-// went). The rest of a link is on the stack of its call. Loading still
+// went). The rest of a link is its call's (on the stack and the kernel heap). Loading still
 // happens on the boot processor only (programs::run): copying the
 // templates uses SCRATCH_PAGE, which is the boot processor's
 // (qos/kernel/paging.h).
@@ -60,30 +71,40 @@
 namespace qos::linker {
 
 constexpr std::string_view LIBRARY_DIRECTORY = "lib/";
+// Directories searched last, one per line ('#' starts a comment); read
+// through the module fs at each link that needs it (Docs/SharedLibraries.md)
+constexpr std::string_view LIBRARY_PATHS_FILE = "etc/libpaths";
 
-// What link() found: the libraries, in the order their constructors run,
-// and which places (library paths) the program now holds
+namespace detail {
+struct Place;	// a library path's place (detail/places.h)
+}
+
+// What link() found, one block on the kernel heap (link() makes it,
+// release() frees it): the libraries in the order their constructors run,
+// and the places (library paths) the program holds, count of each
 struct Linked {
 	std::uint32_t count;
-	arguments::Library libraries[arguments::MAX_LIBRARIES];
-	std::uint8_t places[arguments::MAX_LIBRARIES];
+	arguments::Library *libraries;
+	detail::Place **places;
 };
 
 // With the program's segments (headers, count of them) mapped in the
-// active space: load the libraries it needs through files, relocate them
-// and the program, bind every import. False (failure says why, when it
-// can) if a library is missing or invalid, an import has no definition,
-// a relocation is refused or memory runs out; what was mapped is freed
-// with the space.
-QOS_CALL bool link(const program::Files &files, const elf::ProgramHeader *headers, std::uint32_t count, Linked &linked,
-	program::Failure &failure);
+// active space: load the libraries the program at path needs through
+// files, relocate them and the program, bind every import. linked: what
+// the program holds, nullptr if it uses no library. False (failure says
+// why, when it can) if a library is missing or invalid, an import has no
+// definition, a relocation is refused or memory runs out; what was mapped
+// is freed with the space, and linked is nullptr.
+QOS_CALL bool link(const program::Files &files, std::string_view path, const elf::ProgramHeader *headers,
+	std::uint32_t count, Linked *&linked, program::Failure &failure);
 
-// One user more of each of these libraries: a copy of a program that uses
-// them (program::copy)
-QOS_CALL void retain(const std::uint8_t *held, std::uint32_t count);
+// One user more of each library of held, for a copy of a program that
+// uses them (program::copy): copy is the copy's own Linked (nullptr if
+// held is). False if the heap is full (nothing changed).
+QOS_CALL bool retain(const Linked *held, Linked *&copy);
 
-// A program that held these places (Linked::places) is gone: the last
-// one to go frees a library's snapshot
-QOS_CALL void release(const std::uint8_t *places, std::uint32_t count);
+// A program that held these libraries is gone (nullptr: none): the last
+// one to go frees a library's snapshot; linked is freed
+QOS_CALL void release(Linked *linked);
 
 } // namespace qos::linker

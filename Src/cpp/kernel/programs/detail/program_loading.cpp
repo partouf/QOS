@@ -74,7 +74,7 @@ std::uint64_t arguments_size(const std::string_view name, const std::span<const 
 // stack is mapped and the program's space active; arguments_size() was
 // checked.
 void write_arguments(const std::string_view name, const std::span<const std::string_view> arguments,
-	const std::uint32_t parent, const std::uint32_t group, const linker::Linked &linked, std::uintptr_t &stack_top)
+	const std::uint32_t parent, const std::uint32_t group, const linker::Linked *linked, std::uintptr_t &stack_top)
 {
 	std::uintptr_t at = stack_top;
 	const auto put = [&at](const std::string_view text) {
@@ -94,9 +94,12 @@ void write_arguments(const std::string_view name, const std::span<const std::str
 	memcpy(reinterpret_cast<void *>(at), list, arguments.size() * sizeof(qos::arguments::Argument));
 	block.count = arguments.size();
 	block.list = at;
-	at -= linked.count * sizeof(qos::arguments::Library);
-	memcpy(reinterpret_cast<void *>(at), linked.libraries, linked.count * sizeof(qos::arguments::Library));
-	block.library_count = linked.count;
+	const auto library_count = linked != nullptr ? linked->count : 0;
+	at -= library_count * sizeof(qos::arguments::Library);
+	if (library_count != 0) {
+		memcpy(reinterpret_cast<void *>(at), linked->libraries, library_count * sizeof(qos::arguments::Library));
+	}
+	block.library_count = library_count;
 	block.libraries = at;
 	block.parent = parent;
 	block.group = group;
@@ -125,7 +128,7 @@ void write_arguments(const std::string_view name, const std::span<const std::str
 // Everything except creating the space; runs with the program's space active
 bool load_into(const Files &files, const std::string_view path, const std::uint32_t size,
 	const elf::ProgramHeader *headers, const elf::Header &header, const std::uintptr_t stack_end,
-	linker::Linked &linked, Failure &failure)
+	linker::Linked *&linked, Failure &failure)
 {
 	for (std::uint32_t i = 0; i < header.phnum; ++i) {
 		const auto &segment = headers[i];
@@ -152,7 +155,7 @@ bool load_into(const Files &files, const std::string_view path, const std::uint3
 
 	// the libraries, and the imports, which are written into the GOT, in a
 	// read-only segment
-	if (!linker::link(files, headers, header.phnum, linked, failure)) {
+	if (!linker::link(files, path, headers, header.phnum, linked, failure)) {
 		return false;
 	}
 

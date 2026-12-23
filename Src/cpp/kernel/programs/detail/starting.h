@@ -33,6 +33,7 @@ Started failed(run::Result result);
 // piece at a time (files::read)
 class DiskFiles final : public program::Files {
 public:
+	bool exists(std::string_view path) const override;
 	bool size(std::string_view path, std::uint32_t &size) const override;
 	bool read(std::string_view path, std::uint32_t offset, std::span<char> into) const override;
 };

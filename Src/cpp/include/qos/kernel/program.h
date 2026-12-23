@@ -58,6 +58,10 @@ namespace qos::tasks {
 struct Waiter;	// qos/kernel/tasks.h
 }
 
+namespace qos::linker {
+struct Linked;	// qos/kernel/linker.h
+}
+
 namespace qos::program {
 
 constexpr std::uintptr_t STACK_TOP = symbols::TRAMPOLINES;	// right below the trampoline page
@@ -103,6 +107,9 @@ constexpr std::uint32_t MAX_PROGRAM_HEADERS = 16;
 // Where load() reads the program and its libraries from
 class Files {
 public:
+	// Whether a regular file is at path (where the linker searches; no
+	// signature is checked)
+	virtual bool exists(std::string_view path) const = 0;
 	// The size in bytes of the regular file at path; false if there is none
 	virtual bool size(std::string_view path, std::uint32_t &size) const = 0;
 	// Exactly into.size() bytes of the file at path from offset into into;
@@ -150,9 +157,9 @@ struct Program {
 	// and on apic::END_VECTOR (only atomically)
 	std::uint32_t is_ending = 0;
 	limits::Limits limits = limits::DEFAULTS;	// limit() reads and sets them
-	// The shared libraries it uses (linker::release when it goes)
-	std::uint32_t library_count = 0;
-	std::uint8_t libraries[arguments::MAX_LIBRARIES] = {};
+	// The shared libraries it uses (on the kernel heap, its own:
+	// linker::release when it goes); nullptr: none
+	linker::Linked *libraries = nullptr;
 	Usage *usage = nullptr;	// where its CPU time is counted (nullptr: not counted)
 	// Its main thread ended and waits there for the others (threads::end_all;
 	// under the threads' table lock)
