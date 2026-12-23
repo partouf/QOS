@@ -16,6 +16,15 @@
 //     directory's start (quadratic in a directory's size otherwise). They
 //     hold while Lookups' generation does: anything that changes a
 //     directory starts a new one.
+//   - LookupPlaces: where the latest lookup in a directory found its name;
+//     the next one there starts after it (and goes round to the start), so
+//     names looked up in the order they are in (a checkout, reading or
+//     removing every file) cost a few slots each, not a scan from the
+//     start. Entries never move and removing one only marks its slots
+//     deleted, so a place stays good until a new entry is written into
+//     the directory (it may lie across the place) or the directory is
+//     removed (its cluster may name another one later): then that
+//     directory's place is forgotten.
 // Both are filled by readers (who hold no lock) and the writer; each has a
 // lock of its own, held only to copy in or out, and a generation: what a
 // caller looked up or walked before a change finished is not kept after it
@@ -87,6 +96,39 @@ struct ListPlace {
 	std::uint32_t cluster;		// the cluster slot is in (FAT16: or its fixed root)
 	std::uint32_t slot;		// the next slot to read, in cluster
 	std::uint32_t clusters_walked;	// from the directory's start (a loop's limit)
+};
+
+// Whether a is before b in the same directory
+bool is_before(const ListPlace &a, const ListPlace &b);
+
+class LookupPlaces {
+public:
+	// The generation now: pass it to remember()
+	std::uint32_t generation() const;
+
+	// Where the latest lookup in directory found its name (the place after
+	// it); false if none is known
+	bool find(std::uint32_t directory, ListPlace &place) const;
+
+	// A lookup in directory found its name just before place, begun in
+	// generation (nothing kept if a forget came meanwhile)
+	void remember(std::uint32_t directory, const ListPlace &place, std::uint32_t generation);
+
+	// directory gets a new entry, or is removed
+	void forget(std::uint32_t directory);
+
+private:
+	struct Position {
+		bool is_used;
+		std::uint32_t directory;
+		ListPlace place;
+	};
+	static constexpr std::uint32_t POSITIONS = 8;
+
+	mutable qos::SpinLock lock_;
+	Position positions_[POSITIONS] = {};
+	std::uint32_t next_ = 0;	// the one to replace next (round robin)
+	std::uint32_t generation_ = 0;
 };
 
 class ListPositions {

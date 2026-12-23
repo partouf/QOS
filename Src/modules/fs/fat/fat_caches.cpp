@@ -59,6 +59,56 @@ void ChainPositions::forget_all()
 	++generation_;
 }
 
+bool is_before(const ListPlace &a, const ListPlace &b)
+{
+	return a.clusters_walked < b.clusters_walked || (a.clusters_walked == b.clusters_walked && a.slot < b.slot);
+}
+
+std::uint32_t LookupPlaces::generation() const
+{
+	const qos::SpinLock::HoldKeepingInterrupts hold{lock_};
+	return generation_;
+}
+
+bool LookupPlaces::find(const std::uint32_t directory, ListPlace &place) const
+{
+	const qos::SpinLock::HoldKeepingInterrupts hold{lock_};
+	for (const auto &position : positions_) {
+		if (position.is_used && position.directory == directory) {
+			place = position.place;
+			return true;
+		}
+	}
+	return false;
+}
+
+void LookupPlaces::remember(const std::uint32_t directory, const ListPlace &place, const std::uint32_t generation)
+{
+	const qos::SpinLock::HoldKeepingInterrupts hold{lock_};
+	if (generation != generation_) {
+		return;
+	}
+	for (auto &position : positions_) {
+		if (position.is_used && position.directory == directory) {
+			position.place = place;
+			return;
+		}
+	}
+	positions_[next_] = Position{true, directory, place};
+	next_ = (next_ + 1) % POSITIONS;
+}
+
+void LookupPlaces::forget(const std::uint32_t directory)
+{
+	const qos::SpinLock::HoldKeepingInterrupts hold{lock_};
+	for (auto &position : positions_) {
+		if (position.is_used && position.directory == directory) {
+			position.is_used = false;
+		}
+	}
+	++generation_;	// a lookup begun before this doesn't put it back
+}
+
 bool ListPositions::nearest(const std::uint32_t directory, const std::uint32_t index, const std::uint32_t generation,
 	std::uint32_t &passed, ListPlace &place) const
 {

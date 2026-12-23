@@ -160,6 +160,10 @@ private:
 	};
 	static constexpr std::uint32_t MAX_SLOTS = fat::LONG_NAME_PARTS + 1;	// a long name's parts and its entry
 	static constexpr std::uint32_t MAX_ALIAS_NUMBER = 9999;	// "~1" to "~9999"
+	// The entry called name in directory (its long or 8.3 name, any case),
+	// looked for from where the latest lookup there found its name, then
+	// from the start up to there
+	bool find_in(std::uint32_t directory, std::string_view name, fat::Found &found);
 	// What place() needs to know of a directory, from one pass over it
 	struct Survey {
 		bool is_name_taken = false;	// an entry is called the name asked about (long or 8.3, any case)
@@ -218,6 +222,7 @@ private:
 	fat::ChainPositions positions_;	// where read() and write() got to in files' chains
 	fat::Lookups lookups_;	// lookup()'s latest paths
 	fat::ListPositions listings_;	// where entry()'s listings got to
+	fat::LookupPlaces lookup_places_;	// where lookup() found names
 };
 
 } // namespace fs::fat16

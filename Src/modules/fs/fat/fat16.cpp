@@ -246,12 +246,7 @@ bool Volume::lookup(const std::string_view path, fat::Found &found, bool &is_roo
 		if (part.empty()) {
 			return false;	// "a//b", "/a", "a/"
 		}
-		detail::DirectoryCursor cursor{*this, directory};
-		bool matched = false;
-		while (!matched && cursor.next_shown(found)) {
-			matched = fat::is_named(found, part);
-		}
-		if (!matched) {
+		if (!find_in(directory, part, found)) {
 			return false;
 		}
 		if (slash == std::string_view::npos) {
@@ -264,6 +259,36 @@ bool Volume::lookup(const std::string_view path, fat::Found &found, bool &is_roo
 		directory = found.first_cluster();	// 0 for ".." of a directory in the root: the root
 		rest = rest.substr(slash + 1);
 	}
+}
+
+bool Volume::find_in(const std::uint32_t directory, const std::string_view name, fat::Found &found)
+{
+	// from after where the latest lookup there found its name to the end,
+	// then from the start up to there
+	const auto generation = lookup_places_.generation();
+	fat::ListPlace start;
+	const bool has_start = lookup_places_.find(directory, start);
+	detail::DirectoryCursor cursor{*this, directory};
+	if (has_start) {
+		cursor.resume(start);
+	}
+	while (cursor.next_shown(found)) {
+		if (fat::is_named(found, name)) {
+			lookup_places_.remember(directory, cursor.place(), generation);
+			return true;
+		}
+	}
+	if (!has_start || cursor.failed()) {
+		return false;
+	}
+	detail::DirectoryCursor from_start{*this, directory};
+	while (fat::is_before(from_start.place(), start) && from_start.next_shown(found)) {
+		if (fat::is_named(found, name)) {
+			lookup_places_.remember(directory, from_start.place(), generation);
+			return true;
+		}
+	}
+	return false;
 }
 
 bool Volume::read(const fat::DirEntry &file, const std::uint32_t offset, void *buffer, const std::uint32_t count,
@@ -530,6 +555,9 @@ bool Volume::remove(const std::string_view path)
 	if (!lookup(path, file, is_root) || is_root || (file.is_directory() && !is_empty(file.entry.first_cluster))) {
 		return false;
 	}
+	if (file.is_directory()) {
+		lookup_places_.forget(file.entry.first_cluster);	// its cluster may name another directory later
+	}
 	// the entry and its long name's parts first, then its clusters: cut
 	// short, at most clusters stay taken that no file owns
 	return delete_entry(file) && free_chain(file.entry.first_cluster);
@@ -701,6 +729,14 @@ bool Volume::directory_at(const std::string_view parent, std::uint32_t &director
 bool Volume::place(const std::uint32_t directory, const std::string_view name, const bool executable, fat::DirEntry entry,
 	const bool must_be_new, fat::Found *made)
 {
+	// a new entry may lie across where a lookup there got to: forgotten
+	// before it is written and after (a lookup meanwhile)
+	struct ForgetPlaces {
+		fat::LookupPlaces &places;
+		std::uint32_t directory;
+		~ForgetPlaces() { places.forget(directory); }
+	} const forget{lookup_places_, directory};
+	lookup_places_.forget(directory);
 	std::uint8_t case_flags = 0;
 	const bool is_short = !executable && fat::make_short_name(name, entry.name, case_flags) && !fat::is_executable(entry);
 	const std::uint32_t parts = is_short ? 0 : fat::long_name_part_count(name);
