@@ -3,6 +3,8 @@
 #include "qos/memory.h"
 #include "qos/modules/uptime.h"
 
+#include <memory>
+
 namespace fs::fat::detail {
 
 char to_lower(const char c)
@@ -101,8 +103,8 @@ bool EntryCollector::take(const DirEntry &slot, const std::uint32_t sector, cons
 		return false;
 	}
 	if ((slot.attributes & ATTR_LONG_NAME_MASK) == ATTR_LONG_NAME) {
-		LongNameEntry part;
-		memcpy(&part, &slot, sizeof(part));
+		// the same 32 bytes, as a long name's part from here on
+		const auto &part = *std::start_lifetime_as<LongNameEntry>(static_cast<const void *>(&slot));
 		long_name_.add(part);
 		// where its parts are, for remove(): the part with LONG_NAME_LAST starts over
 		if ((part.order & LONG_NAME_LAST) != 0) {
@@ -232,8 +234,8 @@ NameMatcher::Result NameMatcher::take(const DirEntry &slot, const std::uint32_t 
 		return Result::NOT_YET;
 	}
 	if ((slot.attributes & ATTR_LONG_NAME_MASK) == ATTR_LONG_NAME) {
-		LongNameEntry part;
-		memcpy(&part, &slot, sizeof(part));
+		// the same 32 bytes, as a long name's part from here on
+		const auto &part = *std::start_lifetime_as<LongNameEntry>(static_cast<const void *>(&slot));
 		if ((part.order & LONG_NAME_LAST) != 0) {
 			start(part);
 		} else if (expected_ == 0 || (part.order & LONG_NAME_ORDER_MASK) != expected_ || part.checksum != checksum_) {

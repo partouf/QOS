@@ -48,52 +48,56 @@ public:
 	DirectoryCursor(Volume &volume, const std::uint32_t directory)
 		: volume_{volume}, layout_{volume.layout_}, cluster_{volume.start_of(directory)} {}
 
-	// The next slot, also a free one (NAME_END, NAME_DELETED); false at the
-	// end of the directory, at a broken chain or if the device fails
-	// (failed() says which). sector() and offset() say where it is.
-	bool next_raw(fat::DirEntry &slot)
+	// The next slot, also a free one (NAME_END, NAME_DELETED), in the
+	// cursor's sector (good until the next call); nullptr at the end of the
+	// directory, at a broken chain or if the device fails (failed() says
+	// which). sector() and offset() say where it is.
+	const fat::DirEntry *next_raw()
 	{
 		const std::uint32_t per_cluster = layout_.sectors_per_cluster * fat::ENTRIES_PER_SECTOR;
 		if (slot_ == per_cluster) {	// on to the next cluster
 			std::uint32_t next_cluster;
 			if (!volume_.next_cluster(cluster_, next_cluster)) {
 				failed_ = true;
-				return false;
+				return nullptr;
 			}
 			if (next_cluster >= CLUSTER_END_MIN) {
-				return false;
+				return nullptr;
 			}
 			if (!layout_.is_data_cluster(next_cluster) || ++clusters_walked_ > layout_.cluster_count) {
 				failed_ = true;
-				return false;
+				return nullptr;
 			}
 			cluster_ = next_cluster;
 			slot_ = 0;
 		}
 		if (!layout_.is_data_cluster(cluster_)) {
 			failed_ = true;
-			return false;
+			return nullptr;
 		}
 		const std::uint32_t sector_number = layout_.first_sector_of(cluster_) + slot_ / fat::ENTRIES_PER_SECTOR;
 		if (sector_number != loaded_sector_) {
 			if (!volume_.device_->read(sector_number, 1, sector_.bytes)) {
 				failed_ = true;
-				return false;
+				return nullptr;
 			}
+			// the sector's bytes are its slots now (no copy of them)
+			slots_ = std::start_lifetime_as_array<fat::DirEntry>(static_cast<const void *>(sector_.bytes),
+				fat::ENTRIES_PER_SECTOR);
 			loaded_sector_ = sector_number;
 		}
-		offset_ = (slot_ % fat::ENTRIES_PER_SECTOR) * sizeof(fat::DirEntry);
-		memcpy(&slot, sector_.bytes + offset_, sizeof(slot));
+		const std::uint32_t index = slot_ % fat::ENTRIES_PER_SECTOR;
+		offset_ = index * sizeof(fat::DirEntry);
 		++slot_;
-		return true;
+		return &slots_[index];
 	}
 
 	// The next entry fs shows, with its name
 	bool next_shown(fat::Found &found)
 	{
-		fat::DirEntry slot;
-		while (next_raw(slot) && slot.name[0] != fat::NAME_END) {
-			if (collector_.take(slot, loaded_sector_, offset_, found)) {
+		const fat::DirEntry *slot;
+		while ((slot = next_raw()) != nullptr && slot->name[0] != fat::NAME_END) {
+			if (collector_.take(*slot, loaded_sector_, offset_, found)) {
 				return true;
 			}
 		}
@@ -130,6 +134,7 @@ private:
 	std::uint32_t loaded_sector_ = 0xFFFFFFFF;
 	std::uint32_t offset_ = 0;	// of the last slot in its sector
 	Sector sector_;
+	const fat::DirEntry *slots_ = nullptr;	// sector_ as its slots
 	fat::EntryCollector collector_{true};	// FAT32: both cluster halves
 	bool failed_ = false;
 };
@@ -307,10 +312,10 @@ bool Volume::find_in(const std::uint32_t directory, const std::string_view name,
 	enum class Outcome : std::uint8_t { FOUND, NOT_THERE, BY_ALIAS, FAILED };
 	const auto look = [&](detail::DirectoryCursor &cursor, const fat::ListPlace *until) {
 		fat::NameMatcher matcher{name, true};
-		fat::DirEntry slot;
-		while ((until == nullptr || fat::is_before(cursor.place(), *until)) && cursor.next_raw(slot)
-			&& slot.name[0] != fat::NAME_END) {
-			switch (matcher.take(slot, cursor.sector(), cursor.offset(), found)) {
+		const fat::DirEntry *slot;
+		while ((until == nullptr || fat::is_before(cursor.place(), *until)) && (slot = cursor.next_raw()) != nullptr
+			&& slot->name[0] != fat::NAME_END) {
+			switch (matcher.take(*slot, cursor.sector(), cursor.offset(), found)) {
 			case fat::NameMatcher::Result::FOUND:
 				lookup_places_.remember(directory, cursor.place(), generation);
 				return Outcome::FOUND;
@@ -846,14 +851,14 @@ bool Volume::survey_directory(const std::uint32_t directory, const std::uint32_t
 	const bool with_short_names, Survey &survey)
 {
 	detail::DirectoryCursor cursor{*this, directory};
-	fat::DirEntry slot;
+	const fat::DirEntry *slot;
 	fat::Found found;
 	bool is_past_end = false;
 	// past the end mark only as far as the run of free slots needs
-	while ((!is_past_end || survey.run < count) && cursor.next_raw(slot)) {
-		is_past_end = is_past_end || slot.name[0] == fat::NAME_END;
+	while ((!is_past_end || survey.run < count) && (slot = cursor.next_raw()) != nullptr) {
+		is_past_end = is_past_end || slot->name[0] == fat::NAME_END;
 		if (survey.run < count) {	// the first run long enough
-			if (is_past_end || slot.name[0] == fat::NAME_DELETED) {
+			if (is_past_end || slot->name[0] == fat::NAME_DELETED) {
 				survey.slots[survey.run++] = Slot{cursor.sector(), cursor.offset()};
 			} else {
 				survey.run = 0;
@@ -862,13 +867,13 @@ bool Volume::survey_directory(const std::uint32_t directory, const std::uint32_t
 		if (is_past_end) {
 			continue;
 		}
-		if (with_short_names && slot.name[0] != fat::NAME_DELETED
-			&& (slot.attributes & fat::ATTR_LONG_NAME_MASK) != fat::ATTR_LONG_NAME) {
+		if (with_short_names && slot->name[0] != fat::NAME_DELETED
+			&& (slot->attributes & fat::ATTR_LONG_NAME_MASK) != fat::ATTR_LONG_NAME) {
 			fat::ShortName short_name;
-			std::ranges::copy(slot.name, short_name.begin());
+			std::ranges::copy(slot->name, short_name.begin());
 			survey.short_names.push_back(short_name);
 		}
-		if (!name.empty() && cursor.take(slot, found) && fat::is_named(found, name)) {
+		if (!name.empty() && cursor.take(*slot, found) && fat::is_named(found, name)) {
 			survey.is_name_taken = true;
 			return true;
 		}
