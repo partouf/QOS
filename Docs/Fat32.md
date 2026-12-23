@@ -278,6 +278,7 @@ A directory of 250 long names takes about 40KB, more than `ata`'s cache of
 | (`pure-scale10`) | 2356 ms | 673 ms | 234 ms | 171 ms | 230 ms | 391 ms | 428 ms |
 | lookups compare a long name part by part (`fat::NameMatcher`; no change: the time is disk commands, `matcher-scale10`) | 2325 ms | 673 ms | 234 ms | 194 ms | 238 ms | 378 ms | 443 ms |
 | `ata`'s cache 1MB of 4KB blocks, a miss reads the block (`split-a`, `split-b`) | 310-685 ms | 2 ms | 120-178 ms | 3 ms | 4-5 ms | 416-441 ms | 491-535 ms |
+| the cache 8MB, growing to 128MB (buckets, the clock, a dirty list; `grow-scale10`; with chunks of 16 blocks, at most 2, the same 1501 checks pass, `tiny-scale10`) | 116 ms | 2 ms | 37 ms | 2 ms | 3 ms | 558 ms | 617 ms |
 
 With the directories in the cache, what's left is writing: `tree` and
 `large` write back the FAT's and the directory's dirty sectors one at a

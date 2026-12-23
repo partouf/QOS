@@ -54,68 +54,196 @@ ata::CacheCounters BlockCache::counters() const
 
 bool BlockCache::init()
 {
-	blocks_ = new (std::nothrow) Block[BLOCKS]{};
-	data_ = new (std::nothrow) std::uint8_t[BLOCKS * BLOCK_BYTES];
-	return blocks_ != nullptr && data_ != nullptr;
+	// a bucket for every block the cache may ever have: never rebuilt
+	constexpr std::uint32_t BUCKETS = MOST_CHUNKS * CHUNK_BLOCKS;
+	static_assert((BUCKETS & (BUCKETS - 1)) == 0);
+	buckets_ = new (std::nothrow) std::uint32_t[BUCKETS];
+	if (buckets_ == nullptr) {
+		return false;
+	}
+	for (std::uint32_t i = 0; i < BUCKETS; ++i) {
+		buckets_[i] = NONE;
+	}
+	bucket_count_ = BUCKETS;
+	return grow();
+}
+
+bool BlockCache::grow()
+{
+	{
+		const SpinLock::Hold hold{cache_lock_};
+		if (!can_grow_) {
+			return false;
+		}
+	}
+	auto *chunk = new (std::nothrow) Chunk;	// (its blocks are set up below, the rest needn't be)
+	bool is_taken = false;
+	{
+		const SpinLock::Hold hold{cache_lock_};
+		if (chunk == nullptr) {
+			can_grow_ = false;
+		} else if (can_grow_) {	// (another drive's lock may have grown it meanwhile)
+			const std::uint32_t base = chunk_count_ * CHUNK_BLOCKS;
+			chunks_[chunk_count_++] = chunk;
+			for (std::uint32_t i = CHUNK_BLOCKS; i-- > 0;) {
+				auto &fresh = chunk->blocks[i];
+				fresh = Block{};
+				fresh.index = base + i;
+				fresh.next = free_;
+				free_ = fresh.index;
+			}
+			can_grow_ = chunk_count_ < MOST_CHUNKS;
+			is_taken = true;
+		}
+	}
+	if (chunk != nullptr && !is_taken) {
+		delete chunk;
+	}
+	return is_taken;
+}
+
+std::uint32_t BlockCache::bucket_of(const Drive &disk, const std::uint64_t first) const
+{
+	const std::uint64_t key = (first / SECTORS_PER_BLOCK) ^ (reinterpret_cast<std::uintptr_t>(&disk) >> 4);
+	return static_cast<std::uint32_t>((key * 0x9E3779B97F4A7C15ull) >> 32) & (bucket_count_ - 1);
 }
 
 BlockCache::Block *BlockCache::find(const Drive &disk, const std::uint64_t first)
 {
-	for (std::uint32_t i = 0; i < BLOCKS; ++i) {
-		if (blocks_[i].disk == &disk && blocks_[i].first == first) {
-			return &blocks_[i];
+	for (auto index = buckets_[bucket_of(disk, first)]; index != NONE;) {
+		auto &candidate = block(index);
+		if (candidate.disk == &disk && candidate.first == first) {
+			return &candidate;
 		}
+		index = candidate.next;
 	}
 	return nullptr;
 }
 
+void BlockCache::insert(Block &block)
+{
+	auto &head = buckets_[bucket_of(*block.disk, block.first)];
+	block.next = head;
+	head = block.index;
+}
+
+void BlockCache::take_out(Block &block)
+{
+	auto *at = &buckets_[bucket_of(*block.disk, block.first)];
+	while (*at != NONE && *at != block.index) {
+		at = &this->block(*at).next;
+	}
+	if (*at == block.index) {
+		*at = block.next;
+	}
+	block.next = NONE;
+}
+
+void BlockCache::release(Block &block)
+{
+	take_out(block);
+	block.disk = nullptr;
+	block.valid = 0;
+	block.loading = false;
+	block.next = free_;
+	free_ = block.index;
+}
+
+void BlockCache::make_dirty(Block &block, const std::uint32_t at)
+{
+	const std::uint32_t sector = block.index * SECTORS_PER_BLOCK + at;
+	const auto bit = static_cast<SectorMask>(1u << at);
+	if ((block.dirty & bit) != 0) {	// written again: to the newest end
+		const auto old = link(sector);
+		(old.older != NONE ? link(old.older).newer : oldest_) = old.newer;
+		(old.newer != NONE ? link(old.newer).older : newest_) = old.older;
+	} else if (block.dirty == 0) {
+		++dirty_blocks_;
+	}
+	block.dirty = static_cast<SectorMask>(block.dirty | bit);
+	link(sector) = DirtyLink{newest_, NONE};
+	(newest_ != NONE ? link(newest_).newer : oldest_) = sector;
+	newest_ = sector;
+}
+
+void BlockCache::make_clean(Block &block, const std::uint32_t at)
+{
+	const auto bit = static_cast<SectorMask>(1u << at);
+	if ((block.dirty & bit) == 0) {
+		return;
+	}
+	const auto old = link(block.index * SECTORS_PER_BLOCK + at);
+	(old.older != NONE ? link(old.older).newer : oldest_) = old.newer;
+	(old.newer != NONE ? link(old.newer).older : newest_) = old.older;
+	block.dirty = static_cast<SectorMask>(block.dirty & ~bit);
+	if (block.dirty == 0) {
+		--dirty_blocks_;
+	}
+}
+
 bool BlockCache::is_full_of_dirty() const
 {
-	for (std::uint32_t i = 0; i < BLOCKS; ++i) {
-		if (blocks_[i].disk == nullptr || blocks_[i].dirty == 0) {
-			return false;
-		}
-	}
-	return true;
+	return !can_grow_ && dirty_blocks_ == chunk_count_ * CHUNK_BLOCKS;
 }
 
 BlockCache::Block *BlockCache::claim_block(Drive &disk, const std::uint64_t first)
 {
+	const auto set_up = [&](Block &block) {
+		block.disk = &disk;
+		block.first = first;
+		block.valid = 0;
+		block.dirty = 0;
+		block.loading = true;
+		block.is_used = true;
+		insert(block);
+		return &block;
+	};
 	for (;;) {
 		Drive *to_write_back = nullptr;
+		bool should_grow = false;
 		{
 			const SpinLock::Hold hold{cache_lock_};
-			Block *victim = nullptr;
-			for (std::uint32_t i = 0; i < BLOCKS; ++i) {
-				auto &block = blocks_[i];
-				if (block.disk == nullptr) {
-					victim = &block;
-					break;
-				}
-				// not one being loaded; one with dirty sectors only under this command lock
-				if (block.loading || (block.dirty != 0 && !shares_lock(*block.disk, disk))) {
-					continue;
-				}
-				const bool is_dirty = block.dirty != 0;
-				const bool victim_dirty = victim != nullptr && victim->dirty != 0;
-				if (victim == nullptr || (victim_dirty && !is_dirty)
-					|| (victim_dirty == is_dirty && block.last_used < victim->last_used)) {
-					victim = &block;
-				}
+			if (free_ != NONE) {
+				auto &fresh = block(free_);
+				free_ = fresh.next;
+				return set_up(fresh);
 			}
-			if (victim == nullptr) {
-				return nullptr;	// all dirty under other locks, or loading
+			if (can_grow_) {
+				should_grow = true;
+			} else {
+				// the clock, twice round at most: a block used since the
+				// hand last passed gets another round; not one being
+				// loaded, nor one with dirty sectors
+				const std::uint32_t total = chunk_count_ * CHUNK_BLOCKS;
+				Block *dirty_one = nullptr;
+				for (std::uint32_t step = 0; step < 2 * total; ++step) {
+					auto &candidate = block(hand_);
+					hand_ = (hand_ + 1) % total;
+					if (candidate.loading) {
+						continue;
+					}
+					if (candidate.dirty != 0) {
+						if (dirty_one == nullptr && shares_lock(*candidate.disk, disk)) {
+							dirty_one = &candidate;
+						}
+						continue;
+					}
+					if (candidate.is_used) {
+						candidate.is_used = false;
+						continue;
+					}
+					take_out(candidate);
+					return set_up(candidate);
+				}
+				if (dirty_one == nullptr) {
+					return nullptr;	// all dirty under other locks, or loading
+				}
+				to_write_back = dirty_one->disk;
 			}
-			if (victim->disk == nullptr || victim->dirty == 0) {
-				victim->disk = &disk;
-				victim->first = first;
-				victim->valid = 0;
-				victim->dirty = 0;
-				victim->loading = true;
-				victim->last_used = tick();
-				return victim;
-			}
-			to_write_back = victim->disk;
+		}
+		if (should_grow) {
+			static_cast<void>(grow());	// (when it can't, the next round takes the clock)
+			continue;
 		}
 		block_cache::detail::log("cache full, writing back and flushing for", first, 1);
 		count(counters_.flushes);
@@ -138,7 +266,7 @@ bool BlockCache::read_missed(Drive &disk, const std::uint64_t lba, std::uint8_t 
 		block = find(disk, first);
 		if (block != nullptr && (block->valid & bit) != 0) {	// loaded while we waited for the command lock
 			count(counters_.hits);
-			block->last_used = tick();
+			block->is_used = true;
 			memcpy(out, data_of(*block) + offset, SECTOR_SIZE);
 			return true;
 		}
@@ -158,6 +286,7 @@ bool BlockCache::read_missed(Drive &disk, const std::uint64_t lba, std::uint8_t 
 	const std::uint64_t available = disk.sectors() - first;
 	const std::uint32_t sectors = available < SECTORS_PER_BLOCK ? static_cast<std::uint32_t>(available) : SECTORS_PER_BLOCK;
 	const SectorMask valid = block->valid;
+	auto *data = data_of(*block);
 	SectorMask loaded = 0;
 	bool done = true;
 	for (std::uint32_t at = 0; at < sectors && done;) {
@@ -169,7 +298,7 @@ bool BlockCache::read_missed(Drive &disk, const std::uint64_t lba, std::uint8_t 
 		while (end < sectors && (valid & (1u << end)) == 0) {
 			++end;
 		}
-		done = disk.read(first + at, end - at, data_of(*block) + at * SECTOR_SIZE);
+		done = disk.read(first + at, end - at, data + at * SECTOR_SIZE);
 		for (std::uint32_t i = at; done && i < end; ++i) {
 			loaded = static_cast<SectorMask>(loaded | (1u << i));
 		}
@@ -178,7 +307,7 @@ bool BlockCache::read_missed(Drive &disk, const std::uint64_t lba, std::uint8_t 
 	if (!done && ((valid | loaded) & bit) == 0) {
 		// one bad sector of the block mustn't make the others unreadable
 		block_cache::detail::log("read", first, sectors, ": failed, reading the one sector");
-		if (disk.read(lba, 1, data_of(*block) + offset)) {
+		if (disk.read(lba, 1, data + offset)) {
 			loaded = static_cast<SectorMask>(loaded | bit);
 		}
 	}
@@ -189,12 +318,12 @@ bool BlockCache::read_missed(Drive &disk, const std::uint64_t lba, std::uint8_t 
 	if ((block->valid & bit) == 0) {
 		block_cache::detail::log("read", lba, 1, ": failed");
 		if (block->valid == 0) {
-			block->disk = nullptr;
+			release(*block);
 		}
 		return false;
 	}
-	block->last_used = tick();
-	memcpy(out, data_of(*block) + offset, SECTOR_SIZE);
+	block->is_used = true;
+	memcpy(out, data + offset, SECTOR_SIZE);
 	return true;
 }
 
@@ -211,7 +340,7 @@ bool BlockCache::read(Drive &disk, const std::uint64_t lba, const std::uint32_t 
 			const SpinLock::Hold hold{cache_lock_};
 			auto *block = find(disk, first_of(lba));
 			if (block != nullptr && (block->valid & bit_of(lba)) != 0) {
-				block->last_used = tick();
+				block->is_used = true;
 				memcpy(out, data_of(*block) + (lba - block->first) * SECTOR_SIZE, SECTOR_SIZE);
 				is_cached = true;
 			}
@@ -233,18 +362,17 @@ bool BlockCache::read(Drive &disk, const std::uint64_t lba, const std::uint32_t 
 	}
 	// the cached sectors may be newer than the disk
 	const SpinLock::Hold hold{cache_lock_};
-	for (std::uint32_t i = 0; i < BLOCKS; ++i) {
-		auto &block = blocks_[i];
-		if (block.disk != &disk || block.valid == 0 || block.first + SECTORS_PER_BLOCK <= lba || block.first >= lba + count) {
+	for (auto first = first_of(lba); first < lba + count; first += SECTORS_PER_BLOCK) {
+		auto *block = find(disk, first);
+		if (block == nullptr || block->valid == 0) {
 			continue;
 		}
 		for (std::uint32_t at = 0; at < SECTORS_PER_BLOCK; ++at) {
-			const auto sector = block.first + at;
-			if ((block.valid & (1u << at)) != 0 && sector >= lba && sector < lba + count) {
-				memcpy(out + (sector - lba) * SECTOR_SIZE, data_of(block) + at * SECTOR_SIZE, SECTOR_SIZE);
+			const auto sector = first + at;
+			if ((block->valid & (1u << at)) != 0 && sector >= lba && sector < lba + count) {
+				memcpy(out + (sector - lba) * SECTOR_SIZE, data_of(*block) + at * SECTOR_SIZE, SECTOR_SIZE);
 			}
 		}
-		block.last_used = tick();
 	}
 	return true;
 }
@@ -265,8 +393,8 @@ bool BlockCache::write(Drive &disk, const std::uint64_t lba, const std::uint32_t
 		const auto put = [&](Block &block) {
 			memcpy(data_of(block) + at * SECTOR_SIZE, in, SECTOR_SIZE);
 			block.valid = static_cast<SectorMask>(block.valid | bit_of(lba));
-			block.dirty = static_cast<SectorMask>(block.dirty | bit_of(lba));
-			block.written[at] = block.last_used = tick();
+			block.is_used = true;
+			make_dirty(block, at);
 			return is_full_of_dirty();	// then on the medium at once, not later
 		};
 		bool is_full = false;
@@ -307,27 +435,24 @@ bool BlockCache::write(Drive &disk, const std::uint64_t lba, const std::uint32_t
 		block_cache::detail::log("write", lba, count, ": failed");
 	}
 	const SpinLock::Hold hold{cache_lock_};
-	for (std::uint32_t i = 0; i < BLOCKS; ++i) {
-		auto &block = blocks_[i];
-		if (block.disk != &disk || block.first + SECTORS_PER_BLOCK <= lba || block.first >= lba + count) {
+	for (auto first = first_of(lba); first < lba + count; first += SECTORS_PER_BLOCK) {
+		auto *block = find(disk, first);
+		if (block == nullptr) {
 			continue;
 		}
 		for (std::uint32_t at = 0; at < SECTORS_PER_BLOCK; ++at) {
-			const auto sector = block.first + at;
+			const auto sector = first + at;
 			if (sector < lba || sector >= lba + count) {
 				continue;
 			}
-			const auto bit = static_cast<SectorMask>(1u << at);
-			memcpy(data_of(block) + at * SECTOR_SIZE, in + (sector - lba) * SECTOR_SIZE, SECTOR_SIZE);
-			block.valid = static_cast<SectorMask>(block.valid | bit);
+			memcpy(data_of(*block) + at * SECTOR_SIZE, in + (sector - lba) * SECTOR_SIZE, SECTOR_SIZE);
+			block->valid = static_cast<SectorMask>(block->valid | (1u << at));
 			if (done) {
-				block.dirty = static_cast<SectorMask>(block.dirty & ~bit);
-			} else {	// the disk may have only part of it: try again later
-				block.dirty = static_cast<SectorMask>(block.dirty | bit);
-				block.written[at] = tick();
+				make_clean(*block, at);
+			} else {
+				make_dirty(*block, at);	// the disk may have only part of it: try again later
 			}
 		}
-		block.last_used = tick();
 	}
 	return done;
 }
@@ -336,20 +461,15 @@ bool BlockCache::write_back_locked(Drive &disk)
 {
 	for (;;) {
 		Block *oldest = nullptr;
-		std::uint32_t oldest_at = 0;
+		std::uint32_t at = 0;
 		{
 			const SpinLock::Hold hold{cache_lock_};
-			for (std::uint32_t i = 0; i < BLOCKS; ++i) {
-				auto &block = blocks_[i];
-				if (block.disk != &disk || block.dirty == 0) {
-					continue;
-				}
-				for (std::uint32_t at = 0; at < SECTORS_PER_BLOCK; ++at) {
-					if ((block.dirty & (1u << at)) != 0
-						&& (oldest == nullptr || block.written[at] < oldest->written[oldest_at])) {
-						oldest = &block;
-						oldest_at = at;
-					}
+			for (auto sector = oldest_; sector != NONE; sector = link(sector).newer) {
+				auto &candidate = block(sector / SECTORS_PER_BLOCK);
+				if (candidate.disk == &disk) {
+					oldest = &candidate;
+					at = sector % SECTORS_PER_BLOCK;
+					break;
 				}
 			}
 		}
@@ -359,13 +479,13 @@ bool BlockCache::write_back_locked(Drive &disk)
 		// without the cache lock: only this command lock's holder changes or
 		// writes back this disk's sectors, and other locks leave blocks with
 		// dirty ones alone
-		if (!disk.write(oldest->first + oldest_at, 1, data_of(*oldest) + oldest_at * SECTOR_SIZE)) {
-			block_cache::detail::log("write-back", oldest->first + oldest_at, 1, ": failed");
+		if (!disk.write(oldest->first + at, 1, data_of(*oldest) + at * SECTOR_SIZE)) {
+			block_cache::detail::log("write-back", oldest->first + at, 1, ": failed");
 			return false;	// stays dirty
 		}
 		count(counters_.write_backs);
 		const SpinLock::Hold hold{cache_lock_};
-		oldest->dirty = static_cast<SectorMask>(oldest->dirty & ~(1u << oldest_at));
+		make_clean(*oldest, at);
 	}
 }
 
