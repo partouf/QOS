@@ -352,3 +352,13 @@ its threads ran on.
   programs use `gthr-single.h`).
 - Guarded static locals (programs are built `-fno-threadsafe-statics`).
 - Locks in the runtime's own streams (`qos::runtime::stream`).
+
+## Current limitations
+
+- **Nearness is measured from the thread that calls `start`.** A thread
+  can't be placed near or away from another thread of the program ("next
+  to worker 3", from the main thread); the way now is to have that thread
+  start it. A reference thread for `start` (an id, 0 for the caller, and in
+  libpthread an attribute next to `pthread_attr_setplacement_np`) would
+  change the export, so libpthread and every caller of `start` would be
+  rebuilt; whether it is wanted is open.
