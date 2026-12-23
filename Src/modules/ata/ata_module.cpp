@@ -82,6 +82,16 @@ bool ata::flush(const Disk disk)
 	return disks::flush(disk);
 }
 
+bool ata::cache_counters(const std::span<char> out)
+{
+	if (out.size() != sizeof(CacheCounters)) {
+		return false;
+	}
+	const auto counters = disks::cache_counters();
+	memcpy(out.data(), &counters, sizeof(counters));
+	return true;
+}
+
 bool ata::flush_all()
 {
 	return disks::flush_all();
@@ -264,6 +274,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<ata::raw_write>("raw_write", MODULES_GROUP_AND_UP),
 	qos::module_api::export_function<ata::raw_flush>("raw_flush", MODULES_GROUP_AND_UP),
 	qos::module_api::export_function<ata::flush_all>("flush_all", PRIVILEGED_USERS_AND_UP),
+	qos::module_api::export_function<static_cast<bool (*)(std::span<char>)>(ata::cache_counters)>("cache_counters"),
 };
 
 } // namespace ata::detail

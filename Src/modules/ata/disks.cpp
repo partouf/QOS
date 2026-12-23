@@ -263,6 +263,11 @@ bool flush(const Disk disk)
 	return done;
 }
 
+ata::CacheCounters cache_counters()
+{
+	return detail::cache.counters();
+}
+
 bool flush_all()
 {
 	bool all_done = true;

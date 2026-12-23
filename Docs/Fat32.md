@@ -190,6 +190,40 @@ entries are added or removed (`.` and `..` keep their creation time).
 Before, every entry got 1980-01-01 and `stat` gave 1970: Claude Code's
 `/resume` and cleanup go by these times.
 
+## Measuring (2026-12-23)
+
+`tools/fatbench.sh [LABEL] [SCALE]` runs `data/test/fatbench`
+(`Src/user/fatbench`) on a fresh copy of `Output/test64.img` in QEMU, typed
+into the shell, and prints its result, kept as
+`Output/ports/fatbench/LABEL.txt` to compare with later ones. Its phases are
+what unpacking an archive or checking out a repository does, under
+`/data/fatbench`: `alike` (25 files with long names that start alike, so
+each needs an alias), `tree` (2 directories of 10 files), `large` (256KB
+written in pieces of 4KB), `list`, `read` (every file read back and
+compared), `readlarge`, `rename` (5 files into another directory) and
+`remove` (everything, the directories too); `SCALE` multiplies the
+counts and sizes. Per phase it prints the time and what `ata`'s sector cache
+did meanwhile (`ata::cache_counters`: single-sector reads that hit or missed
+it, reads and writes of more sectors straight to the disk, single-sector
+writes into it, blocks written back, flushes and how many of those because
+the cache was full of dirty blocks). Every file's contents are checked:
+`fatbench: N checks, 0 failed`. It must finish within 30 seconds of the
+boot (`WAIT`), so the sizes stay small until it is faster.
+
+Before any change (the labels `before`, `before-scale2`), in QEMU with KVM:
+
+| phase | scale 1 | scale 2 |
+|---|---|---|
+| `alike` | 25 files, 591 ms, 42/s | 50 files, 1441 ms, 34/s |
+| `tree` | 20 files, 745 ms, 26/s | 40 files, 1444 ms, 27/s |
+| `large` | 256KB, 3744 ms, 68KB/s | 512KB, 7972 ms, 64KB/s |
+| `readlarge` | 256KB, 93 ms, 2750KB/s | 512KB, 321 ms, 1592KB/s |
+
+The phases that write repeat within about 5%; those of a few milliseconds
+depend on when the background flush runs. File data is written a sector at
+a time into the cache (`large`: 2623 single-sector writes, none of more
+sectors), which fills with dirty blocks and is flushed (17 of 18 flushes).
+
 ## Not yet
 
 - Serving FAT next to the QOS volume: done for the boot disk's data partition, mounted at `data` (`Docs/PartitionedDisk.md`); the test mode (a FAT disk serving every path instead of the QOS volume) stays for these images. More volumes are mounted by name (`etc/mounts.conf`, `sbin/mount`: `Docs/PartitionedDisk.md`, "More volumes"); a FAT partition of another disk replaces QOS's files only if it holds `mods/`.

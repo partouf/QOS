@@ -51,6 +51,7 @@
 // without the cache lock. Drives under another lock may take a free or
 // clean block for themselves, never a dirty or loading one of this lock.
 
+#include "qos/modules/ata.h"
 #include "qos/spinlock.h"
 #include "drive.h"
 
@@ -80,6 +81,8 @@ public:
 	// Blocks in use / dirty, for testing
 	std::uint32_t cached_count();
 	std::uint32_t dirty_count();
+	// What it did since boot (ata::cache_counters)
+	ata::CacheCounters counters() const;
 
 private:
 	struct Block {
@@ -104,12 +107,15 @@ private:
 	bool write_back_locked(Drive &disk);
 
 	static bool shares_lock(Drive &a, Drive &b);
+	// One of counters_ up by amount (on any processor: atomically)
+	static void count(std::uint32_t &counter, std::uint32_t amount = 1);
 
 	// Every member initialised (to zero): a global BlockCache is
 	// constant-initialised, in .bss, with no constructor to run
 	Block blocks_[BLOCKS] = {};
 	std::uint32_t clock_ = 0;
 	SpinLock cache_lock_;
+	ata::CacheCounters counters_ = {};
 };
 
 } // namespace qos::storage

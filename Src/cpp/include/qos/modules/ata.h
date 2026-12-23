@@ -169,6 +169,31 @@ constexpr std::uint8_t TABLE_PRDT_SAME = 1u << 1;
 constexpr std::uint8_t TABLE_HEADER_SAME = 1u << 2;
 std::uint32_t history(std::span<char> out);
 
+// What the sector cache did since boot, all disks together (Src/modules/ata/
+// block_cache.h): ata::cache_counters(out) -> whether out, exactly
+// sizeof(CacheCounters) bytes, got them. For measuring (data/test/fatbench):
+// a count only goes up, and wraps at 2^32. Open to programs.
+struct CacheCounters {
+	std::uint32_t cached_reads;	// reads of 1 sector, which go through the cache
+	std::uint32_t hits;		// of those, found there
+	std::uint32_t misses;		// of those, read from the disk into a block
+	std::uint32_t direct_reads;	// reads of more sectors, straight from the disk
+	std::uint32_t direct_read_sectors;
+	std::uint32_t cached_writes;	// writes of 1 sector, into a block
+	std::uint32_t direct_writes;	// writes of more sectors, straight to the disk
+	std::uint32_t direct_write_sectors;
+	std::uint32_t write_backs;	// dirty blocks written to the disk
+	std::uint32_t flushes;		// FLUSH CACHE commands (after a write-back)
+	std::uint32_t full_flushes;	// of those, because the cache had no block to give
+	std::uint32_t reserved;
+};
+static_assert(sizeof(CacheCounters) == 48);
+bool cache_counters(std::span<char> out);
+[[nodiscard]] inline bool cache_counters(CacheCounters &counters)
+{
+	return cache_counters(std::span<char>{reinterpret_cast<char *>(&counters), sizeof(counters)});
+}
+
 // Partitions. The module reads every disk's partition table when it loads,
 // and again when it changed it (the exports for changing tables, below):
 // MBR, its logical partitions included, or GPT (Docs/Partitions.md). A disk without a

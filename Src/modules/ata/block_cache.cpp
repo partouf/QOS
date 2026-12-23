@@ -6,6 +6,8 @@
 #include "qos/modules/debug.h"
 #include "qos/text_line.h"
 
+#include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <string_view>
 
@@ -30,6 +32,22 @@ namespace qos::storage {
 bool BlockCache::shares_lock(Drive &a, Drive &b)
 {
 	return &a.command_lock() == &b.command_lock();
+}
+
+void BlockCache::count(std::uint32_t &counter, const std::uint32_t amount)
+{
+	std::atomic_ref<std::uint32_t>{counter}.fetch_add(amount, std::memory_order_relaxed);
+}
+
+ata::CacheCounters BlockCache::counters() const
+{
+	ata::CacheCounters copy{};
+	const std::uint32_t *from = &counters_.cached_reads;
+	std::uint32_t *to = &copy.cached_reads;
+	for (std::size_t i = 0; i < sizeof(copy) / sizeof(std::uint32_t); ++i) {
+		to[i] = std::atomic_ref<const std::uint32_t>{from[i]}.load(std::memory_order_relaxed);
+	}
+	return copy;
 }
 
 BlockCache::Block *BlockCache::find(const Drive &disk, const std::uint64_t lba)
@@ -77,6 +95,8 @@ BlockCache::Block *BlockCache::claim_block(Drive &disk, const std::uint64_t lba)
 			to_write_back = victim->disk;
 		}
 		block_cache::detail::log("cache full, writing back and flushing for", lba, 1);
+		count(counters_.flushes);
+		count(counters_.full_flushes);
 		if (!write_back_locked(*to_write_back) || !to_write_back->flush()) {
 			return nullptr;
 		}
@@ -90,6 +110,7 @@ bool BlockCache::read_missed(Drive &disk, const std::uint64_t lba, std::uint8_t 
 		const SpinLock::Hold hold{cache_lock_};
 		auto *block = find(disk, lba);
 		if (block != nullptr) {	// loaded while we waited for the command lock (none is loading now)
+			count(counters_.hits);
 			block->last_used = tick();
 			memcpy(out, block->data, sizeof(block->data));
 			return true;
@@ -100,6 +121,7 @@ bool BlockCache::read_missed(Drive &disk, const std::uint64_t lba, std::uint8_t 
 		return false;
 	}
 	const bool done = disk.read(lba, 1, block->data);
+	count(counters_.misses);
 	block_cache::detail::log("read", lba, 1, done ? " (missed the cache)" : " (missed the cache): failed");
 	const SpinLock::Hold hold{cache_lock_};
 	block->loading = false;
@@ -119,6 +141,7 @@ bool BlockCache::read(Drive &disk, const std::uint64_t lba, const std::uint32_t 
 	}
 	auto *out = static_cast<std::uint8_t *>(buffer);
 	if (count == 1) {
+		BlockCache::count(counters_.cached_reads);
 		bool is_cached = false;
 		{
 			const SpinLock::Hold hold{cache_lock_};
@@ -130,12 +153,15 @@ bool BlockCache::read(Drive &disk, const std::uint64_t lba, const std::uint32_t 
 			}
 		}
 		if (is_cached) {
+			BlockCache::count(counters_.hits);
 			return true;	// not logged: a file read or written a line at a time hits the same sectors thousands of times
 		}
 		const SpinLock::HoldKeepingInterrupts command{disk.command_lock()};
 		return read_missed(disk, lba, out);
 	}
 
+	BlockCache::count(counters_.direct_reads);
+	BlockCache::count(counters_.direct_read_sectors, count);
 	const SpinLock::HoldKeepingInterrupts command{disk.command_lock()};
 	if (!disk.read(lba, count, out)) {
 		block_cache::detail::log("read", lba, count, ": failed");
@@ -171,6 +197,7 @@ bool BlockCache::write(Drive &disk, const std::uint64_t lba, const std::uint32_t
 				return false;
 			}
 		}
+		BlockCache::count(counters_.cached_writes);
 		block_cache::detail::log("write", lba, 1, " (into the cache)");
 		bool is_full = true;	// of dirty blocks: then on the medium at once, not later
 		{
@@ -184,6 +211,8 @@ bool BlockCache::write(Drive &disk, const std::uint64_t lba, const std::uint32_t
 			}
 		}
 		if (is_full) {
+			BlockCache::count(counters_.flushes);
+			BlockCache::count(counters_.full_flushes);
 			block_cache::detail::log("cache full of dirty blocks, flushing after", lba, 1);
 			return write_back_locked(disk) && disk.flush();
 		}
@@ -194,6 +223,8 @@ bool BlockCache::write(Drive &disk, const std::uint64_t lba, const std::uint32_t
 	if (!write_back_locked(disk)) {
 		return false;
 	}
+	BlockCache::count(counters_.direct_writes);
+	BlockCache::count(counters_.direct_write_sectors, count);
 	const bool done = disk.write(lba, count, in);
 	block_cache::detail::log("write", lba, count, done ? "" : ": failed");
 	const SpinLock::Hold hold{cache_lock_};
@@ -229,6 +260,7 @@ bool BlockCache::write_back_locked(Drive &disk)
 			block_cache::detail::log("write-back", oldest->lba, 1, ": failed");
 			return false;	// stays dirty
 		}
+		count(counters_.write_backs);
 		block_cache::detail::log("write-back", oldest->lba, 1);
 		const SpinLock::Hold hold{cache_lock_};
 		oldest->dirty = false;
@@ -247,6 +279,7 @@ bool BlockCache::flush(Drive &disk)
 	if (!write_back_locked(disk)) {
 		return false;
 	}
+	count(counters_.flushes);
 	const bool done = disk.flush();
 	debug::log(done ? "ata: flush cache\n" : "ata: flush cache: failed\n");
 	return done;
@@ -259,6 +292,7 @@ std::optional<bool> BlockCache::flush_if_free(Drive &disk)
 	}
 	bool done = write_back_locked(disk);
 	if (done) {
+		count(counters_.flushes);
 		done = disk.flush();
 	}
 	disk.command_lock().unlock();
