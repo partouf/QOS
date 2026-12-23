@@ -224,6 +224,13 @@ depend on when the background flush runs. File data is written a sector at
 a time into the cache (`large`: 2623 single-sector writes, none of more
 sectors), which fills with dirty blocks and is flushed (17 of 18 flushes).
 
+Each step since, at scale 1 (label in brackets):
+
+| step | `alike` | `tree` | `large` | `readlarge` |
+|---|---|---|---|---|
+| before (`before`) | 591 ms | 745 ms | 68KB/s | 2750KB/s |
+| `ata` logs no line per sector, only failures and flushes (`nolog`) | 314 ms | 377 ms | 125KB/s | 8504KB/s |
+
 ## Not yet
 
 - Serving FAT next to the QOS volume: done for the boot disk's data partition, mounted at `data` (`Docs/PartitionedDisk.md`); the test mode (a FAT disk serving every path instead of the QOS volume) stays for these images. More volumes are mounted by name (`etc/mounts.conf`, `sbin/mount`: `Docs/PartitionedDisk.md`, "More volumes"); a FAT partition of another disk replaces QOS's files only if it holds `mods/`.

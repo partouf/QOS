@@ -1,6 +1,7 @@
-// The module ata's cache of disk sectors (see block_cache.h). Every disk
-// command it sends, and every write it keeps, is logged on COM1
-// (debug::log): "ata: write-back sector 139", "ata: read sectors 2463+38"
+// The module ata's cache of disk sectors (see block_cache.h). Only failures
+// and flushes are logged on COM1 (debug::log): "ata: write-back sector 139:
+// failed", "ata: flush cache"; a line per sector halved fs's speed. What
+// the cache did is counted instead (counters(), ata::cache_counters).
 #include "block_cache.h"
 #include "qos/memory.h"
 #include "qos/modules/debug.h"
@@ -122,7 +123,9 @@ bool BlockCache::read_missed(Drive &disk, const std::uint64_t lba, std::uint8_t 
 	}
 	const bool done = disk.read(lba, 1, block->data);
 	count(counters_.misses);
-	block_cache::detail::log("read", lba, 1, done ? " (missed the cache)" : " (missed the cache): failed");
+	if (!done) {
+		block_cache::detail::log("read", lba, 1, ": failed");
+	}
 	const SpinLock::Hold hold{cache_lock_};
 	block->loading = false;
 	if (!done) {
@@ -154,7 +157,7 @@ bool BlockCache::read(Drive &disk, const std::uint64_t lba, const std::uint32_t 
 		}
 		if (is_cached) {
 			BlockCache::count(counters_.hits);
-			return true;	// not logged: a file read or written a line at a time hits the same sectors thousands of times
+			return true;
 		}
 		const SpinLock::HoldKeepingInterrupts command{disk.command_lock()};
 		return read_missed(disk, lba, out);
@@ -167,7 +170,6 @@ bool BlockCache::read(Drive &disk, const std::uint64_t lba, const std::uint32_t 
 		block_cache::detail::log("read", lba, count, ": failed");
 		return false;
 	}
-	block_cache::detail::log("read", lba, count);
 	const SpinLock::Hold hold{cache_lock_};
 	for (auto &block : blocks_) {
 		if (block.disk == &disk && block.lba >= lba && block.lba - lba < count) {
@@ -198,7 +200,6 @@ bool BlockCache::write(Drive &disk, const std::uint64_t lba, const std::uint32_t
 			}
 		}
 		BlockCache::count(counters_.cached_writes);
-		block_cache::detail::log("write", lba, 1, " (into the cache)");
 		bool is_full = true;	// of dirty blocks: then on the medium at once, not later
 		{
 			const SpinLock::Hold hold{cache_lock_};
@@ -226,7 +227,9 @@ bool BlockCache::write(Drive &disk, const std::uint64_t lba, const std::uint32_t
 	BlockCache::count(counters_.direct_writes);
 	BlockCache::count(counters_.direct_write_sectors, count);
 	const bool done = disk.write(lba, count, in);
-	block_cache::detail::log("write", lba, count, done ? "" : ": failed");
+	if (!done) {
+		block_cache::detail::log("write", lba, count, ": failed");
+	}
 	const SpinLock::Hold hold{cache_lock_};
 	for (auto &block : blocks_) {
 		if (block.disk == &disk && block.lba >= lba && block.lba - lba < count) {
@@ -261,7 +264,6 @@ bool BlockCache::write_back_locked(Drive &disk)
 			return false;	// stays dirty
 		}
 		count(counters_.write_backs);
-		block_cache::detail::log("write-back", oldest->lba, 1);
 		const SpinLock::Hold hold{cache_lock_};
 		oldest->dirty = false;
 	}
