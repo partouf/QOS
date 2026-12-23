@@ -11,8 +11,10 @@
 // posix_spawn) or that it is a copy of (fork), by its command: for a Linux
 // program what it runs since its last exec. One that ended stays for
 // ENDED_SECONDS, so that a short one is seen too.
-// Exits with 2 for bad arguments, 1 without a terminal (its output to a
-// file, as under sbin/sshd: it would never end).
+// q, Esc or Ctrl+C on its terminal ends it (with the cursor and the
+// terminal's modes back as they were). Exits with 0 then, 2 for bad
+// arguments, 1 without a terminal (its output to a file, as under
+// sbin/sshd: it would never end).
 #include "qos/modules/channels.h"
 #include "qos/modules/cpus.h"
 #include "qos/modules/memory.h"
@@ -265,6 +267,45 @@ std::string as_text(const ftxui::Screen &screen)
 
 } // namespace ftasklist::detail
 
+namespace ftasklist::detail {
+
+constexpr std::uint32_t LOOKS_PER_SECOND = 10;	// at the keyboard, between two pages
+constexpr char ESCAPE = 0x1B;
+constexpr char CONTROL_C = 0x03;
+
+// Whether a key that ends it was typed (q, Esc alone, Ctrl+C); what else
+// was typed (arrows: Esc and more) is taken and dropped
+bool is_asked_to_end()
+{
+	const auto waiting = channels::available(channels::IN);
+	if (waiting == 0 || waiting == channels::NO_MODES) {
+		return false;
+	}
+	std::string typed(waiting, '\0');
+	const auto read = channels::read(channels::IN, typed);
+	typed.resize(read == channels::NO_MODES ? 0 : read);
+	if (typed.size() == 1 && typed[0] == ESCAPE) {
+		return true;
+	}
+	return typed.find_first_of(std::string_view{"qQ\x03"}) != std::string::npos
+		&& typed.find(ESCAPE) == std::string::npos;
+}
+
+// A page's pause, looking at the keyboard meanwhile: whether to end
+bool wait_or_end(const std::uint32_t seconds)
+{
+	const timespec look{0, static_cast<long>(1'000'000'000 / LOOKS_PER_SECOND)};
+	for (std::uint32_t i = 0; i < seconds * LOOKS_PER_SECOND; ++i) {
+		if (is_asked_to_end()) {
+			return true;
+		}
+		nanosleep(&look, nullptr);
+	}
+	return is_asked_to_end();
+}
+
+} // namespace ftasklist::detail
+
 int main()
 {
 	namespace detail = ftasklist::detail;
@@ -281,7 +322,10 @@ int main()
 		qos::runtime::println(qos::runtime::stream::err(), "usage: ftasklist [SECONDS]");
 		return 2;
 	}
-	const timespec pause{static_cast<time_t>(seconds), 0};
+	// single keys at once (q, Esc, Ctrl+C), not lines; put back at the end
+	const auto modes = channels::mode(channels::IN);
+	const bool is_keyboard = modes != channels::NO_MODES
+		&& channels::set_mode(channels::IN, modes & ~(channels::MODE_CANONICAL | channels::MODE_ECHO));
 	detail::Sample previous;
 	std::string back_to_top = "\f\x1b[?25l";	// the first page: on a cleared terminal, the cursor hidden
 	for (;;) {
@@ -293,6 +337,17 @@ int main()
 		back_to_top = screen.ResetPosition();
 		qos::runtime::stream::out().flush();
 		previous = std::move(now);
-		nanosleep(&pause, nullptr);
+		if (is_keyboard) {
+			if (detail::wait_or_end(seconds)) {
+				break;
+			}
+		} else {
+			const timespec pause{static_cast<time_t>(seconds), 0};
+			nanosleep(&pause, nullptr);
+		}
 	}
+	static_cast<void>(channels::set_mode(channels::IN, modes));
+	qos::runtime::print("\x1b[?25h\n");	// the cursor back, below the page
+	qos::runtime::stream::out().flush();
+	return 0;
 }
