@@ -6,6 +6,7 @@
 // FAT16 root's fixed area, a chain of clusters) and how clusters are
 // chained differ, and stay in fat16.cpp and fat32.cpp.
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
@@ -223,6 +224,9 @@ std::uint32_t long_name_part_count(std::string_view name);
 // Part number (1 = the name's first 13 characters) of count, for the
 // short name whose short_name_checksum is checksum
 LongNameEntry long_name_part(std::string_view name, std::uint32_t number, std::uint32_t count, std::uint8_t checksum);
+// An 8.3 name as an entry holds it (comparable, sortable)
+using ShortName = std::array<char, 11>;
+
 // The alias of the long name name with numeric tail number: up to 6
 // characters of it upper case ("~number" after them, 8 in all), what
 // isn't allowed in an 8.3 name as '_', spaces and dots dropped; the

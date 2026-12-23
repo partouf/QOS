@@ -29,6 +29,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
+#include <vector>
 
 namespace fs::fat32 {
 
@@ -191,9 +192,9 @@ private:
 	// count free slots in a row in directory: deleted ones, or from the
 	// end mark on; a full directory grows by clusters of zeros
 	bool free_slots(std::uint32_t directory, std::uint32_t count, Slot (&slots)[MAX_SLOTS]);
-	// Whether an entry of directory has the 8.3 name name; failed: the
-	// device failed (then false)
-	bool has_short_name(std::uint32_t directory, const char (&name)[11], bool &failed);
+	// The 8.3 names of directory's entries, sorted (false: the device
+	// failed)
+	bool short_names(std::uint32_t directory, std::vector<fat::ShortName> &names);
 	// entry (all but its name and case flags) into directory as name: an
 	// 8.3 entry where name fits and isn't to be executable, else a long
 	// name before an alias of it that no entry there has

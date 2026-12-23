@@ -230,6 +230,13 @@ Each step since, at scale 1 (label in brackets):
 |---|---|---|---|---|
 | before (`before`) | 591 ms | 745 ms | 68KB/s | 2750KB/s |
 | `ata` logs no line per sector, only failures and flushes (`nolog`) | 314 ms | 377 ms | 125KB/s | 8504KB/s |
+| a long name's alias: one pass over the directory for its 8.3 names, sorted, instead of one per number tried (`alias`) | 308 ms | 377 ms | 125KB/s | 7347KB/s |
+
+The alias pass grows with the names that start alike: at scale 2 `alike`
+(50 files) took 1177 ms and 18171 sector reads before it (`nolog-scale2`),
+763 ms and 4930 after (`alias-scale2`). The same change is in FAT16's
+`place`, not run there (`fattest` on FAT16 needs its boot images made
+again for 64-bit).
 
 ## Not yet
 

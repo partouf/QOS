@@ -705,18 +705,22 @@ bool Volume::place(const std::uint32_t directory, const std::string_view name, c
 	if (!fat::is_valid_long_name(name) || parts > fat::LONG_NAME_PARTS) {
 		return false;
 	}
-	bool failed = false;
+	// (one pass over the directory: one per number tried made creating
+	// files in a directory of many with the same start ever slower)
+	std::vector<fat::ShortName> taken;
+	if (!short_names(directory, taken)) {
+		return false;
+	}
 	for (std::uint32_t number = 1;; ++number) {
 		if (number > MAX_ALIAS_NUMBER) {
 			return false;
 		}
 		fat::make_alias(name, number, executable, fat::is_executable(entry) ? entry.name[10] : ' ', entry.name);
-		if (!has_short_name(directory, entry.name, failed)) {
+		fat::ShortName alias;
+		std::ranges::copy(entry.name, alias.begin());
+		if (!std::ranges::binary_search(taken, alias)) {
 			break;
 		}
-	}
-	if (failed) {
-		return false;
 	}
 	entry.case_flags = 0;
 	const std::uint8_t checksum = fat::short_name_checksum(entry.name);
@@ -732,18 +736,19 @@ bool Volume::place(const std::uint32_t directory, const std::string_view name, c
 	return write_slot(slots[parts].sector, slots[parts].offset, &entry);
 }
 
-bool Volume::has_short_name(const std::uint32_t directory, const char (&name)[11], bool &failed)
+bool Volume::short_names(const std::uint32_t directory, std::vector<fat::ShortName> &names)
 {
 	detail::DirectoryCursor cursor{*this, directory};
 	fat::DirEntry slot;
 	while (cursor.next_raw(slot) && slot.name[0] != fat::NAME_END) {
-		if (slot.name[0] != fat::NAME_DELETED && (slot.attributes & fat::ATTR_LONG_NAME_MASK) != fat::ATTR_LONG_NAME
-			&& memcmp(slot.name, name, sizeof(slot.name)) == 0) {
-			return true;
+		if (slot.name[0] != fat::NAME_DELETED && (slot.attributes & fat::ATTR_LONG_NAME_MASK) != fat::ATTR_LONG_NAME) {
+			fat::ShortName name;
+			std::ranges::copy(slot.name, name.begin());
+			names.push_back(name);
 		}
 	}
-	failed = cursor.failed();
-	return false;
+	std::ranges::sort(names);
+	return !cursor.failed();
 }
 
 bool Volume::free_slots(const std::uint32_t directory, const std::uint32_t count, Slot (&slots)[MAX_SLOTS])
