@@ -166,6 +166,133 @@ void put_short_name(const DirEntry &entry, Found &found)
 	found.name_length = length;
 }
 
+NameMatcher::NameMatcher(const std::string_view name, const bool has_high_cluster)
+	: name_{name}, has_high_cluster_{has_high_cluster}, may_be_short_{!name.empty() && name.size() <= 12}
+{
+}
+
+void NameMatcher::reset()
+{
+	expected_ = 0;
+	has_long_name_ = false;
+	is_matching_ = false;
+	part_count_ = 0;
+}
+
+void NameMatcher::start(const LongNameEntry &part)
+{
+	reset();
+	const std::uint32_t order = part.order & LONG_NAME_ORDER_MASK;
+	if (order == 0 || order * LONG_NAME_CHARACTERS > LONG_NAME_MAX + LONG_NAME_CHARACTERS - 1) {
+		return;	// no long name (as LongName::add)
+	}
+	// the name's length: where its 0x0000 is in this, its last part
+	const std::uint8_t *pieces[3] = {part.name1, part.name2, part.name3};
+	constexpr std::uint32_t COUNTS[3] = {sizeof(part.name1) / 2, sizeof(part.name2) / 2, sizeof(part.name3) / 2};
+	std::uint32_t length = order * LONG_NAME_CHARACTERS;
+	std::uint32_t at = (order - 1) * LONG_NAME_CHARACTERS;
+	for (std::uint32_t piece = 0; piece < 3 && length == order * LONG_NAME_CHARACTERS; ++piece) {
+		for (std::uint32_t i = 0; i < COUNTS[piece]; ++i, ++at) {
+			if ((pieces[piece][2 * i] | pieces[piece][2 * i + 1]) == 0) {
+				length = at;
+				break;
+			}
+		}
+	}
+	checksum_ = part.checksum;
+	expected_ = order;
+	has_long_name_ = length > 0 && length <= LONG_NAME_MAX;
+	is_matching_ = has_long_name_ && length == name_.size();
+}
+
+void NameMatcher::compare(const LongNameEntry &part)
+{
+	const std::uint32_t order = part.order & LONG_NAME_ORDER_MASK;
+	const std::uint8_t *pieces[3] = {part.name1, part.name2, part.name3};
+	constexpr std::uint32_t COUNTS[3] = {sizeof(part.name1) / 2, sizeof(part.name2) / 2, sizeof(part.name3) / 2};
+	std::uint32_t at = (order - 1) * LONG_NAME_CHARACTERS;
+	for (std::uint32_t piece = 0; piece < 3 && is_matching_; ++piece) {
+		for (std::uint32_t i = 0; i < COUNTS[piece] && at < name_.size(); ++i, ++at) {
+			const auto character = static_cast<std::uint16_t>(pieces[piece][2 * i] | (pieces[piece][2 * i + 1] << 8));
+			const char shown = character >= 0x20 && character < 0x7F ? static_cast<char>(character) : '?';
+			if (character == 0x0000 || detail::to_lower(shown) != detail::to_lower(name_[at])) {
+				is_matching_ = false;	// (a 0x0000 before the end: a broken name, not this one)
+				break;
+			}
+			text_[at] = shown;
+		}
+	}
+}
+
+NameMatcher::Result NameMatcher::take(const DirEntry &slot, const std::uint32_t sector, const std::uint32_t offset,
+	Found &found)
+{
+	if (slot.name[0] == NAME_DELETED) {
+		reset();
+		return Result::NOT_YET;
+	}
+	if ((slot.attributes & ATTR_LONG_NAME_MASK) == ATTR_LONG_NAME) {
+		LongNameEntry part;
+		memcpy(&part, &slot, sizeof(part));
+		if ((part.order & LONG_NAME_LAST) != 0) {
+			start(part);
+		} else if (expected_ == 0 || (part.order & LONG_NAME_ORDER_MASK) != expected_ || part.checksum != checksum_) {
+			reset();	// out of order: no long name (as LongName::add)
+			return Result::NOT_YET;
+		}
+		if (expected_ == 0) {
+			return Result::NOT_YET;
+		}
+		if (is_matching_) {
+			compare(part);
+		}
+		if (part_count_ < LONG_NAME_PARTS) {
+			part_sectors_[part_count_] = sector;
+			part_offsets_[part_count_] = static_cast<std::uint16_t>(offset);
+			++part_count_;
+		}
+		--expected_;
+		return Result::NOT_YET;
+	}
+	if ((slot.attributes & ATTR_VOLUME_ID) != 0 || slot.name[0] == NAME_DOT) {
+		reset();
+		return Result::NOT_YET;
+	}
+	// an 8.3 entry: its long name counts if all parts came, in order, for it
+	const bool is_complete = has_long_name_ && expected_ == 0 && part_count_ > 0
+		&& checksum_ == short_name_checksum(slot.name);
+	const bool by_long_name = is_complete && is_matching_;
+	const std::uint32_t parts = part_count_;
+	const std::uint32_t length = name_.size();
+	reset();
+	bool by_short_name = false;
+	if (!by_long_name && may_be_short_) {
+		put_short_name(slot, found);
+		by_short_name = detail::equal_ignoring_case(found.name_view(), name_);
+	}
+	if (!by_long_name && !by_short_name) {
+		return Result::NOT_YET;
+	}
+	if (by_short_name && is_complete) {
+		return Result::BY_ALIAS;
+	}
+	found.entry = slot;
+	found.cluster = (has_high_cluster_ ? static_cast<std::uint32_t>(slot.first_cluster_high) << 16 : 0) | slot.first_cluster;
+	found.entry_sector = sector;
+	found.entry_offset = offset;
+	found.part_count = 0;
+	if (by_long_name) {
+		memcpy(found.name, text_, length);
+		found.name_length = length;
+		found.part_count = parts;
+		for (std::uint32_t i = 0; i < parts; ++i) {
+			found.part_sectors[i] = part_sectors_[i];
+			found.part_offsets[i] = part_offsets_[i];
+		}
+	}
+	return Result::FOUND;
+}
+
 bool is_named(const Found &found, const std::string_view part)
 {
 	Found short_form;

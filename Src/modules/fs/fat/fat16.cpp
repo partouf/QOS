@@ -264,27 +264,47 @@ bool Volume::lookup(const std::string_view path, fat::Found &found, bool &is_roo
 bool Volume::find_in(const std::uint32_t directory, const std::string_view name, fat::Found &found)
 {
 	// from after where the latest lookup there found its name to the end,
-	// then from the start up to there
+	// then from the start up to there; slot by slot, a name put together
+	// only while it can still be the one (fat::NameMatcher)
 	const auto generation = lookup_places_.generation();
 	fat::ListPlace start;
 	const bool has_start = lookup_places_.find(directory, start);
+	enum class Outcome : std::uint8_t { FOUND, NOT_THERE, BY_ALIAS, FAILED };
+	const auto look = [&](detail::DirectoryCursor &cursor, const fat::ListPlace *until) {
+		fat::NameMatcher matcher{name, false};
+		fat::DirEntry slot;
+		while ((until == nullptr || fat::is_before(cursor.place(), *until)) && cursor.next_raw(slot)
+			&& slot.name[0] != fat::NAME_END) {
+			switch (matcher.take(slot, cursor.sector(), cursor.offset(), found)) {
+			case fat::NameMatcher::Result::FOUND:
+				lookup_places_.remember(directory, cursor.place(), generation);
+				return Outcome::FOUND;
+			case fat::NameMatcher::Result::BY_ALIAS:
+				return Outcome::BY_ALIAS;
+			case fat::NameMatcher::Result::NOT_YET:
+				break;
+			}
+		}
+		return cursor.failed() ? Outcome::FAILED : Outcome::NOT_THERE;
+	};
 	detail::DirectoryCursor cursor{*this, directory};
 	if (has_start) {
 		cursor.resume(start);
 	}
-	while (cursor.next_shown(found)) {
-		if (fat::is_named(found, name)) {
-			lookup_places_.remember(directory, cursor.place(), generation);
-			return true;
-		}
+	auto outcome = look(cursor, nullptr);
+	if (outcome == Outcome::NOT_THERE && has_start) {
+		detail::DirectoryCursor from_start{*this, directory};
+		outcome = look(from_start, &start);
 	}
-	if (!has_start || cursor.failed()) {
-		return false;
+	if (outcome != Outcome::BY_ALIAS) {
+		return outcome == Outcome::FOUND;
 	}
-	detail::DirectoryCursor from_start{*this, directory};
-	while (fat::is_before(from_start.place(), start) && from_start.next_shown(found)) {
+	// asked for by the 8.3 name of an entry with a long name: the entry
+	// with its long name, put together
+	detail::DirectoryCursor whole{*this, directory};
+	while (whole.next_shown(found)) {
 		if (fat::is_named(found, name)) {
-			lookup_places_.remember(directory, from_start.place(), generation);
+			lookup_places_.remember(directory, whole.place(), generation);
 			return true;
 		}
 	}

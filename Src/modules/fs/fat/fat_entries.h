@@ -178,6 +178,49 @@ private:
 	std::uint32_t part_count_ = 0;
 };
 
+// Looks for one name among a directory's slots, in order, as
+// EntryCollector shows entries and is_named matches them, but without
+// putting together the names that can't be it: a long name's part read
+// first (its last) gives its length, then each part is compared with that
+// piece of the name as it comes; at the first difference the rest of the
+// entry is passed over (its slots still looked at, a byte or two each: an
+// entry broken by an earlier fault mustn't take its neighbours along).
+class NameMatcher {
+public:
+	enum class Result : std::uint8_t {
+		NOT_YET,	// not this slot (go on)
+		FOUND,		// found filled
+		// the entry's 8.3 name is the one looked for, and it has a long
+		// name, which wasn't kept: put it together (EntryCollector)
+		BY_ALIAS,
+	};
+
+	// name: what is looked for (a path's part, compared ignoring case);
+	// has_high_cluster as EntryCollector's
+	NameMatcher(std::string_view name, bool has_high_cluster);
+
+	// The slot at sector, offset (not the end mark)
+	Result take(const DirEntry &slot, std::uint32_t sector, std::uint32_t offset, Found &found);
+
+private:
+	void start(const LongNameEntry &part);
+	void compare(const LongNameEntry &part);
+	void reset();
+
+	std::string_view name_;
+	bool has_high_cluster_;
+	bool may_be_short_;		// name can be an 8.3 name ("name.ext", 12 at most)
+	// the long name before the slot to come
+	std::uint32_t expected_ = 0;	// the next part's order; 0: none expected
+	std::uint8_t checksum_ = 0;
+	bool has_long_name_ = false;	// a valid long name is being read (matching or not)
+	bool is_matching_ = false;	// and every part so far is name's
+	char text_[LONG_NAME_MAX];	// what matched, as on the disk
+	std::uint32_t part_count_ = 0;
+	std::uint32_t part_sectors_[LONG_NAME_PARTS];
+	std::uint16_t part_offsets_[LONG_NAME_PARTS];
+};
+
 // The 8.3 name as "name.ext" into found (no dot without an extension)
 void put_short_name(const DirEntry &entry, Found &found);
 
