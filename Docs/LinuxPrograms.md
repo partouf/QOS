@@ -280,6 +280,21 @@ its libraries and `vim-runtime` in `/data/linux` (unpacked there with the
 build machine's `gzip` and `tar --no-same-owner`): `defaults.vim`, its
 timer thread, editing and writing a file.
 
+git 2.43 (Ubuntu 24.04's, unchanged) runs from `/data/linux` (2026-12-23,
+QEMU): `/usr/bin/git`, the same file as `/usr/lib/git-core/git` (git starts
+its own commands from there), `git-remote-http` and `git-remote-https`
+(clones over HTTPS, with libcurl-gnutls), the loader and the 31 libraries
+`ldd` lists for those, about 29MB (`Output/ports/git-linux/stage`, put with
+`sftp`). `git init`, `add`, `commit`, `log`, `status`, and `git clone` of a
+repository from GitHub over HTTPS. The CA bundle with `-c
+http.sslCAInfo=/data/etc/ssl/cert.pem` (GnuTLS looks for
+`/etc/ssl/certs/ca-certificates.crt`); QOS's `sh` has no `VAR=value command`,
+so `-c` and not `GIT_SSL_CAINFO=`. Without `/usr/share/git-core/templates`
+`git init` warns and goes on. What it asks for that isn't there, and does
+without: `symlink` (88: whether the file system has links), `link` (86: an
+object put into place by a hard link, else `rename`) and `setitimer` (38:
+its progress display).
+
 ## The parts
 
 | File | What |
