@@ -49,8 +49,8 @@ std::expected<std::uint32_t, run::Result> run(std::string_view path, std::initia
 // from here as well: the copy's number, and 0 in the copy; or why there is
 // none. The copy has this program's memory as it is now (its own from then
 // on), its standard streams, environment group and mounts; not its sockets,
-// event subscriptions or threads: refused (INVALID) for a program that has
-// threads. At most as many of one family as the limit RLIMIT_NPROC
+// event subscriptions or threads: only the calling thread goes on in the
+// copy (as POSIX's fork; the others' memory is copied as it was). At most as many of one family as the limit RLIMIT_NPROC
 // (OVER_LIMIT). What fork (libposix) is made of.
 std::expected<std::uint32_t, run::Result> copy(run::Sharing sharing);
 
@@ -64,9 +64,9 @@ ProgramStatus status(std::uint32_t program);
 
 // End the program with this number, which this one started (or one of the
 // programs it was started from), and every program started from it: each
-// ends at its next call into the kernel, with exit code 128 + 9 (status()
-// says when; a program that never calls the kernel isn't reached). The
-// system call END.
+// ends at its next call into the kernel, or at once if it runs in ring 3
+// (an interrupt to its core), with exit code 128 + 9 (status() says
+// when). The system call END.
 run::EndResult end(std::uint32_t program);
 
 // The result as text ("no such file", "no free processor", ...), for messages

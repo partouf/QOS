@@ -47,7 +47,7 @@ static_assert(sizeof(Request) == (sizeof(void *) == 8 ? 96 : 56));	// 64-bit: 8-
 
 // END's answer (qos/abi/syscall.h)
 enum class EndResult : std::uint32_t {
-	ENDING,		// it and the programs started from it end at their next call into the kernel
+	ENDING,		// it and the programs started from it end at their next call into the kernel, or at once in ring 3 (an interrupt to their core)
 	NO_PROGRAM,	// none runs with that number
 	NOT_ALLOWED,	// the caller didn't start it, nor any program it was started from, and isn't a daemon (groups 0 to 2) of its group or a more privileged one
 };

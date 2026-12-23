@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Makes a MkDocs project of QOS's documentation in Output/mkdocs: a
 reference of its interfaces generated from the sources (the system calls,
-qos/abi/syscall.h, and which of them stay on the caller's core:
+from the comment above each one's number in qos/abi/syscall.h, a section
+each, and which of them stay on the caller's core:
 stays_on_caller in Src/cpp/kernel/syscalls/syscall.cpp; every module's
 exports, qos/modules/NAME.h for the declarations and their comments, the
 export table in NAME_module.cpp for who may call them, and what it adds to
@@ -516,12 +517,133 @@ def match_export(export, header):
 # ---------------------------------------------------------------- system calls
 
 
-def parse_syscalls(header, source):
-    """(number, name, arguments, result, runs on) of every system call."""
+class SystemCall:
+    """One system call: its number and name, where it runs, and what its
+    comment in qos/abi/syscall.h says (summary, arguments as (register,
+    meaning), result, runs_on_text, see, extras); described is False when
+    it has no comment of its own (then arguments and result come from the
+    old list in the top comment, as far as there is one)."""
+
+    def __init__(self, number, name, runs_on, is_debug):
+        self.number = number
+        self.name = name
+        self.runs_on = runs_on
+        self.is_debug = is_debug
+        self.described = False
+        self.summary = ""
+        self.arguments = []
+        self.result = ""
+        self.runs_on_text = ""
+        self.see = ""
+        self.extras = []
+
+
+CALL_ARGUMENT = re.compile(r"^(E[A-D]X|E[SD]I|EBP) \((R\w\w)\):\s*(.*)$")
+
+
+def parse_call_comment(name, lines):
+    """The fields of the comment above an enumerator of Number (its lines
+    without "//"), in the fixed form the header describes: "NAME: summary",
+    then lines indented 3 spaces ("EBX (RDI): ...", "-> ...", "Runs on: ...",
+    "See: ...", others extra), continued by lines indented 5 or more; the
+    summary by lines indented 1. None if it isn't in that form."""
+    if not lines:
+        return None
+    head = re.match(r"^ (\w+): (.*)$", lines[0])
+    if not head or head.group(1) != name:
+        return None
+    fields = {"summary": head.group(2).strip(), "arguments": [], "result": "", "runs_on": "", "see": "", "extras": []}
+    last = ("summary", None)
+
+    def append(text):
+        kind, index = last
+        if kind == "argument":
+            register, meaning = fields["arguments"][index]
+            fields["arguments"][index] = (register, meaning + " " + text)
+        elif kind == "extra":
+            fields["extras"][index] += " " + text
+        else:
+            fields[kind] = (fields[kind] + " " + text).strip()
+
+    for line in lines[1:]:
+        indent = len(line) - len(line.lstrip(" "))
+        text = line.strip()
+        if not text:
+            continue
+        if indent >= 5 or (indent == 1 and last[0] == "summary"):
+            append(text)
+            continue
+        if indent != 3:
+            return None
+        argument = CALL_ARGUMENT.match(text)
+        if argument:
+            fields["arguments"].append(("%s (%s)" % (argument.group(1), argument.group(2)), argument.group(3)))
+            last = ("argument", len(fields["arguments"]) - 1)
+        elif text.startswith("->"):
+            fields["result"] = text[2:].strip()
+            last = ("result", None)
+        elif text.startswith("Runs on:"):
+            fields["runs_on"] = text[len("Runs on:"):].strip()
+            last = ("runs_on", None)
+        elif text.startswith("See:"):
+            fields["see"] = text[len("See:"):].strip()
+            last = ("see", None)
+        else:
+            fields["extras"].append(text)
+            last = ("extra", len(fields["extras"]) - 1)
+    return fields
+
+
+def enum_comments(enum):
+    """{enumerator: its comment lines} of an enum's body: the // lines right
+    above each enumerator (a trailing comment on a code line isn't one)"""
+    comments = {}
+    pending = []
+    for line in enum.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("//"):
+            pending.append(stripped[2:])
+            continue
+        code = strip_line_comment(line)[0].strip()
+        if code:
+            match = re.match(r"^(\w+)", code)
+            if match and pending:
+                comments[match.group(1)] = pending
+        pending = []
+    return comments
+
+
+def old_descriptions(header, numbers):
+    """The descriptions of the calls in the header's top comment, as it had
+    them before each call had a comment of its own: "//   NAME  text" and
+    lines indented further"""
+    descriptions = {}
+    current = None
+    for line in header.splitlines():
+        if not line.startswith("//"):
+            if line.strip() and not line.startswith("#"):
+                break  # the top comment ends at the first code
+            continue
+        entry = re.match(r"^//   ([A-Z][A-Z_]+)\b(.*)$", line)
+        if entry and entry.group(1) in numbers:
+            current = entry.group(1)
+            descriptions[current] = entry.group(2)
+        elif current and re.match(r"^//\s{6,}\S", line):
+            descriptions[current] += " " + line[2:]
+        else:
+            current = None
+    return descriptions
+
+
+def parse_syscalls(header, source, problems=None):
+    """FIRST and every system call (SystemCall), in the order of Number.
+    Problems met (a call without a comment of its own, or with "Runs on"
+    other than stays_on_caller says) go into problems."""
+    problems = problems if problems is not None else []
     numbers = {}
     first = int(re.search(r"constexpr\s+std::uint32_t\s+FIRST\s*=\s*(0x[0-9A-Fa-f]+|\d+)", header).group(1), 0)
     debug_first = None
-    enum = re.search(r"enum\s+Number\b[^{]*{(.*?)};", header, re.S).group(1)
+    enum = re.search(r"enum\s+Number\b[^{]*{(.*?)\n};", header, re.S).group(1)
     previous = None
     for entry in split_top_level(strip_comments(enum)):
         match = re.match(r"^(\w+)(?:\s*=\s*(.+))?$", collapse(entry))
@@ -543,42 +665,144 @@ def parse_syscalls(header, source):
         previous = number
         if name == "DEBUG_FIRST":
             debug_first = number
-    descriptions = {}
-    current = None
-    for line in header.splitlines():
-        if not line.startswith("//"):
-            if line.strip() and not line.startswith("#"):
-                break  # the top comment ends at the first code
-            continue
-        entry = re.match(r"^//   ([A-Z][A-Z_]+)\b(.*)$", line)
-        if entry and entry.group(1) in numbers:
-            current = entry.group(1)
-            descriptions[current] = entry.group(2)
-        elif current and re.match(r"^//\s{6,}\S", line):
-            descriptions[current] += " " + line[2:]
-        else:
-            current = None
+    comments = enum_comments(enum)
+    descriptions = None
     on_caller = set()
     function = re.search(r"stays_on_caller\s*\([^)]*\)\s*{(.*?)}", source, re.S)
     if function:
         on_caller = set(re.findall(r"number\s*==\s*(\w+)", function.group(1)))
     calls = []
     for name, number in numbers.items():
-        if name in ("DEBUG_FIRST",) or name not in descriptions and name.endswith("_FIRST"):
+        if name.endswith("_FIRST") and name not in comments:
             continue
-        text = collapse(descriptions.get(name, ""))
-        if "->" in text:
-            arguments, result = text.split("->", 1)
-        elif ":" in text:
-            arguments, result = text.split(":", 1)  # "EBX = exit code: end the calling program"
+        call = SystemCall(number, name, "the caller's core" if name in on_caller else "the boot processor",
+            debug_first is not None and number >= debug_first)
+        fields = parse_call_comment(name, comments.get(name, []))
+        if fields:
+            call.described = True
+            call.summary = fields["summary"]
+            call.arguments = fields["arguments"]
+            call.result = fields["result"] or "?"
+            call.runs_on_text = fields["runs_on"]
+            call.see = fields["see"]
+            call.extras = fields["extras"]
+            if not call.runs_on_text.startswith(call.runs_on):
+                problems.append("system call %s: its comment says it runs on %r, stays_on_caller: %s" % (
+                    name, call.runs_on_text, call.runs_on))
         else:
-            arguments, result = "", text
-        arguments = arguments.strip().rstrip(":").strip()
-        arguments = re.sub(r"\s*->\s*$", "", arguments)
-        calls.append((number, name, arguments or "-", first_sentence(result.strip(), 200) or "?",
-            "caller's core" if name in on_caller else "boot processor",
-            debug_first is not None and number >= debug_first))
+            problems.append("system call %s: no comment of its own in the form \"// %s: ...\" (%s)" % (
+                name, name, SYSCALL_HEADER))
+            if descriptions is None:
+                descriptions = old_descriptions(header, numbers)
+            text = collapse(descriptions.get(name, ""))
+            if "->" in text:
+                arguments, result = text.split("->", 1)
+            elif ":" in text:
+                arguments, result = text.split(":", 1)  # "EBX = exit code: end the calling program"
+            else:
+                arguments, result = "", text
+            arguments = re.sub(r"\s*->\s*$", "", arguments.strip().rstrip(":").strip())
+            call.result = first_sentence(result.strip(), 200) or "?"
+            call.summary = call.result if call.result != "?" else ""
+            if arguments:
+                call.arguments = [("", arguments)]
+        calls.append(call)
     return first, calls
+
+
+CODE_TOKEN = re.compile(r"(?<![\w`/])((?:Src|tools|qos)/[\w./-]*\w|\w+(?:::\w+)+(?:\(\))?|[A-Z][A-Z0-9]*_[A-Z0-9_]*[A-Z0-9])(?![\w`])")
+DOCUMENT_PATH = re.compile(r"(?<![\w/])Docs/(\w+)\.md\b")
+
+
+def call_text(text, documents=(), names=(), document_base="../documents/"):
+    """A comment's text as Markdown: paths, qualified names, NAMES_LIKE_THIS
+    and the words in names as code, Docs/X.md as a link to the site's page of
+    that document (when it is one of documents), else as code"""
+    def code(part):
+        part = CODE_TOKEN.sub(r"`\1`", part)
+        for name in names:
+            part = re.sub(r"(?<![\w`])%s(?![\w`])" % re.escape(name), "`%s`" % name, part)
+        return part
+
+    def document(match):
+        name = match.group(1) + ".md"
+        if name in documents:
+            return "[%s](%s%s)" % (match.group(1), document_base, name)
+        return "`Docs/%s`" % name
+    parts = []
+    last = 0
+    for match in DOCUMENT_PATH.finditer(text):
+        parts.append(code(text[last:match.start()]))
+        parts.append(document(match))
+        last = match.end()
+    parts.append(code(text[last:]))
+    return "".join(parts)
+
+
+def heading_anchor(heading):
+    """The id Python-Markdown's toc gives a heading (its default slugify)"""
+    anchor = re.sub(r"[^\w\s-]", "", heading).strip().lower()
+    return re.sub(r"[-\s]+", "-", anchor)
+
+
+def syscalls_page(first, calls, documents, names=()):
+    """The system call page: conventions, an overview, a section per call.
+    names: words shown as code (the header's constants)"""
+    names = sorted(set(names) | {call.name for call in calls}, key=len, reverse=True)
+
+    def text(words):
+        return call_text(words, documents, names)
+
+    def sentence(words):
+        if words.lower().startswith("debug only: "):
+            words = words[len("debug only: "):]
+        return words[:1].upper() + words[1:]
+
+    page = ["# System calls", ""]
+    page.append("`INT 0x80` (`qos/abi/syscall.h`): `EAX` = number, the arguments in `EBX`, `ECX`, `EDX`, the result "
+        "in `EAX`; in 64-bit programs `RAX` = number, the arguments in `RDI`, `RSI`, `RDX` (as a System V call), the "
+        "result in `RAX`. `ERROR` is 0xFFFFFFFF (in `RAX` zero-extended, not -1); an unknown number returns it. "
+        "Programs call them through the wrappers in `qos/runtime/` (each call's \"See also\").")
+    page.append("")
+    page.append("A call runs on the boot processor, which does the kernel's work (the program's core hands it over "
+        "and rests until the answer comes), unless it acts on the caller's own core or only reads: then it stays "
+        "on the caller's core (`stays_on_caller`, [StartingPrograms](%sStartingPrograms.md)). QOS's numbers start "
+        "at `FIRST` (0x%X); numbers below it are Linux's, passed to the program's `LINUX_ENTRY` (`bin/linux`, "
+        "[LinuxPrograms](%sLinuxPrograms.md)). Debug calls start at `DEBUG_FIRST` and aren't part of the interface "
+        "programs are meant to use. Pointers from programs are checked to lie in the caller's memory, and what is "
+        "read is copied, before the kernel uses them." % ("../documents/", first, "../documents/"))
+    page += ["", "## Overview", "", "| Number | Name | What it does | Runs on |", "|---|---|---|---|"]
+    headings = {}
+    for call in calls:
+        headings[call.name] = "%s (0x%X)" % (call.name, call.number)
+        summary = call.summary or call.result
+        page.append("| 0x%X | [`%s`](#%s)%s | %s | %s |" % (call.number, call.name, heading_anchor(headings[call.name]),
+            " (debug)" if call.is_debug else "", table_cell(text(sentence(summary))), call.runs_on))
+    for call in calls:
+        page += ([""] if page[-1] != "" else []) + ["## " + headings[call.name], ""]
+        if call.is_debug:
+            page += ["!!! note \"Debug only\"", "    Not part of the interface programs are meant to use.", ""]
+        if not call.described:
+            page += ["!!! warning \"Not described yet\"", "    This call has no comment of its own in "
+                "`qos/abi/syscall.h`; what follows is from the header's overview.", ""]
+        if call.summary:
+            page += [text(sentence(call.summary)), ""]
+        if call.arguments:
+            page += ["| Register | Argument |", "|---|---|"]
+            for register, meaning in call.arguments:
+                page.append("| %s | %s |" % ("`%s`" % register if register else "", table_cell(text(meaning))))
+            page.append("")
+        else:
+            page += ["No arguments.", ""]
+        page += ["**Result:** " + text(call.result), ""]
+        page += ["**Runs on:** " + text(call.runs_on_text or call.runs_on), ""]
+        if call.see:
+            page += ["**See also:** " + text(call.see), ""]
+        for extra in call.extras:
+            page += [text(extra), ""]
+    while page[-1] == "":
+        page.pop()
+    return "\n".join(page) + "\n"
 
 
 # ---------------------------------------------------------------- the document
@@ -799,7 +1023,7 @@ def make_site():
     problems = []
     files = {}
     syscall_header = read(SYSCALL_HEADER)
-    first, calls = parse_syscalls(syscall_header, read(SYSCALL_SOURCE))
+    first, calls = parse_syscalls(syscall_header, read(SYSCALL_SOURCE), problems)
     groups = group_names(read(PROGRAMS_HEADER))
     lists = module_lists(read(BUILD_LIB))
     kernel_modules = lists["KERNEL_MODULES"]
@@ -808,19 +1032,11 @@ def make_site():
     without_module = [name for name in headers if name not in kernel_modules + loadable]
 
     # the system calls
-    page = ["# System calls", ""]
-    page.append("INT 0x80 (`qos/abi/syscall.h`): EAX = number, arguments in EBX, ECX, EDX (64-bit: RDI, RSI, RDX), the "
-        "result in EAX; `ERROR` is 0xFFFFFFFF. A call runs on the boot processor (handed over from the program's "
-        "core, which waits) unless it stays on the caller's core (`stays_on_caller`, StartingPrograms). "
-        "QOS's numbers start at `FIRST` (0x%X); numbers below it are Linux's, passed to the program's `LINUX_ENTRY` "
-        "(bin/linux's matter, LinuxPrograms)." % first)
-    page.append("")
-    page.append("| Number | Name | Arguments | Result | Runs on |")
-    page.append("|---|---|---|---|---|")
-    for number, name, arguments, result, runs_on, is_debug in calls:
-        page.append("| 0x%X | `%s`%s | %s | %s | %s |" % (number, name, " (debug)" if is_debug else "",
-            table_cell(arguments), table_cell(result), runs_on))
-    files["docs/api/syscalls.md"] = "\n".join(page) + "\n"
+    documents_present = set(path.name for path in (ROOT / "Docs").glob("*.md"))
+    constants = re.findall(r"constexpr\s+[\w:]+\s+(\w+)\s*=", syscall_header)
+    constants += re.findall(r"^\t(\w+) = \d+,$", syscall_header, re.M)  # Protection's
+    files["docs/api/syscalls.md"] = syscalls_page(first, calls, documents_present,
+        [name for name in constants if name.isupper() and len(name) > 2])
 
     # a page per module, and their overview
     callers = ("Exports are called like functions through the module's header `qos/modules/NAME.h` (Modules). "
@@ -1027,24 +1243,72 @@ constexpr qos::module_api::Export EXPORTS[] = {
     check("match", match_export(exports[0], parsed)[0], "get")
     syscall_header = """// Calls:
 //
-//   EXIT         EBX = exit code: end the program. More.
 //   PROGRAM      -> EAX = the number
 //                (getpid)
 //
 constexpr std::uint32_t FIRST = 0x10000;
 enum Number : std::uint32_t {
+	// EXIT: end the program, with a
+	// code.
+	//   EBX (RDI): the exit code
+	//     (0: success)
+	//   ECX (RSI): unused here
+	//   -> doesn't return; ERROR when
+	//     no program runs
+	//   Runs on: the caller's core
+	//   See: qos/runtime/program.h (qos::runtime::exit); Docs/Kernel.md, Docs/Gone.md
+	//   From a thread only it ends.
+	//   A second extra,
+	//     continued.
 	EXIT = FIRST,
 	PROGRAM = FIRST + 1,
+	// YIELD: wrong form
+	//  EBX (RDI): two spaces
+	YIELD = FIRST + 2,
+	// STATUS: says the wrong core.
+	//   Runs on: the caller's core
+	STATUS = FIRST + 3,
+
 	DEBUG_FIRST = 0xDEB00000,	// from here
+	// DEBUG_PRINT: debug only: print.
+	//   -> the length
+	//   Runs on: the boot processor
 	DEBUG_PRINT = DEBUG_FIRST,
 	DEBUG_PAGES,
 };"""
-    _, calls = parse_syscalls(syscall_header, "bool stays_on_caller(n) { return number == EXIT; }")
-    check("syscalls", [(c[0], c[1], c[2], c[3], c[4]) for c in calls], [
-        (0x10000, "EXIT", "EBX = exit code", "end the program.", "caller's core"),
-        (0x10001, "PROGRAM", "-", "EAX = the number (getpid)", "boot processor"),
-        (0xDEB00000, "DEBUG_PRINT", "-", "?", "boot processor"),
-        (0xDEB00001, "DEBUG_PAGES", "-", "?", "boot processor")])
+    syscall_problems = []
+    _, calls = parse_syscalls(syscall_header, "bool stays_on_caller(n) { return number == EXIT; }", syscall_problems)
+    check("syscalls", [(c.number, c.name, c.runs_on, c.is_debug, c.described) for c in calls], [
+        (0x10000, "EXIT", "the caller's core", False, True),
+        (0x10001, "PROGRAM", "the boot processor", False, False),
+        (0x10002, "YIELD", "the boot processor", False, False),
+        (0x10003, "STATUS", "the boot processor", False, True),
+        (0xDEB00000, "DEBUG_PRINT", "the boot processor", True, True),
+        (0xDEB00001, "DEBUG_PAGES", "the boot processor", True, False)])
+    exit_call = calls[0]
+    check("syscall summary", exit_call.summary, "end the program, with a code.")
+    check("syscall arguments", exit_call.arguments,
+        [("EBX (RDI)", "the exit code (0: success)"), ("ECX (RSI)", "unused here")])
+    check("syscall result", exit_call.result, "doesn't return; ERROR when no program runs")
+    check("syscall runs on", exit_call.runs_on_text, "the caller's core")
+    check("syscall see", exit_call.see, "qos/runtime/program.h (qos::runtime::exit); Docs/Kernel.md, Docs/Gone.md")
+    check("syscall extras", exit_call.extras, ["From a thread only it ends.", "A second extra, continued."])
+    check("syscall fallback", (calls[1].arguments, calls[1].result), ([], "EAX = the number (getpid)"))
+    check("syscall no arguments", calls[4].arguments, [])
+    check("syscall problems", [problem.split(":")[0] for problem in syscall_problems],
+        ["system call PROGRAM", "system call YIELD", "system call STATUS", "system call DEBUG_PAGES"])
+    check("syscall comment trailing", enum_comments("\tA = 1,\t// a\n\tB = 2,\n"), {})
+    check("call text", call_text(exit_call.see, {"Kernel.md"}),
+        "`qos/runtime/program.h` (`qos::runtime::exit`); [Kernel](../documents/Kernel.md), `Docs/Gone.md`")
+    check("call text names", call_text("MIN_TOKEN..MAX_TOKEN, run::Result, EAX, a_b"),
+        "`MIN_TOKEN`..`MAX_TOKEN`, `run::Result`, EAX, a_b")
+    check("anchor", heading_anchor("DEBUG_PRINT (0xDEB00000)"), "debug_print-0xdeb00000")
+    page = syscalls_page(0x10000, calls, {"Kernel.md"})
+    check("page overview", "| 0x10000 | [`EXIT`](#exit-0x10000) | End the program, with a code. | the caller's core |" in page, True)
+    check("page section", "## EXIT (0x10000)\n\nEnd the program, with a code.\n\n| Register | Argument |" in page, True)
+    check("page debug", "## DEBUG_PRINT (0xDEB00000)\n\n!!! note \"Debug only\"\n    Not part of the interface programs are meant to use.\n\nPrint." in page, True)
+    check("page names", "**Result:** doesn't return; `ERROR` when no program runs" in syscalls_page(0x10000, calls, (), ["ERROR"]), True)
+    check("page one blank line", "\n\n\n" in page, False)
     print("make_api_docs: %d checks, %d failed" % (checks, failed))
     return failed
 
