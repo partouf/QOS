@@ -397,16 +397,14 @@ int flock(const int fd, const int operation)
 	return qos::posix::files::locks::whole_file(fd, operation);
 }
 
-// QOS's files have an owning group, but no owner to change (fs::Entry::group
-// follows the program that made the file)
-// As chown (files.cpp): to root there is nothing to do
-int fchown(const int fd, const uid_t user, const gid_t group)
+// As chown (files.cpp): any owner accepted, nothing changed
+int fchown(const int fd, const uid_t, const gid_t)
 {
 	namespace descriptors = qos::posix::descriptors;
 	if (descriptors::operations_of(fd) == nullptr) {
 		return descriptors::failed(EBADF);
 	}
-	return qos::posix::files::is_root_owner(user, group) ? 0 : descriptors::failed(EPERM);
+	return 0;
 }
 
 int dup(const int fd)

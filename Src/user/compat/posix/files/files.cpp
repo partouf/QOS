@@ -71,11 +71,6 @@ constinit const descriptors::Operations FILE_OPERATIONS{
 	.wait_on = nullptr,
 };
 
-bool is_root_owner(const uid_t user, const gid_t group)
-{
-	return (user == 0 || user == static_cast<uid_t>(-1)) && (group == 0 || group == static_cast<gid_t>(-1));
-}
-
 Place place_of(const descriptors::OpenFile number)
 {
 	const auto &file = detail::file_of(number);
@@ -315,16 +310,11 @@ ssize_t readlink(const char *path, char *into, const size_t size)
 	return static_cast<ssize_t>(std::min<std::size_t>(length, size));
 }
 
-// QOS keeps one permission, "executable" (fs::EXECUTABLE): any x bit of
-// mode asks for it, none takes it away; the rest of mode means nothing
-// here. A directory is accepted as it is.
-int chmod(const char *path, const mode_t mode)
+namespace qos::posix::files::detail {
+
+// chmod of a path as fs takes it (from the root, no leading '/')
+int change_mode(const std::string &name, const mode_t mode)
 {
-	namespace detail = qos::posix::files::detail;
-	if (path == nullptr) {
-		return qos::posix::descriptors::failed(EFAULT);
-	}
-	const auto name = detail::fs_path(path);
 	fs::Entry entry;
 	if (!fs::status(name, entry)) {
 		return qos::posix::descriptors::failed(ENOENT);
@@ -337,6 +327,21 @@ int chmod(const char *path, const mode_t mode)
 	return fs::set_flags(name, flags) ? 0 : qos::posix::descriptors::failed(EPERM);
 }
 
+} // namespace qos::posix::files::detail
+
+// QOS keeps one permission, "executable" (fs::EXECUTABLE): any x bit of
+// mode asks for it, none takes it away; the rest of mode means nothing
+// here. A directory is accepted as it is.
+int chmod(const char *path, const mode_t mode)
+{
+	namespace detail = qos::posix::files::detail;
+	if (path == nullptr) {
+		return qos::posix::descriptors::failed(EFAULT);
+	}
+	return detail::change_mode(detail::fs_path(path), mode);
+}
+
+
 // chmod of an open file's path (the standard streams have no flags: EINVAL)
 int fchmod(const int fd, const mode_t mode)
 {
@@ -345,8 +350,11 @@ int fchmod(const int fd, const mode_t mode)
 	if (operations != &qos::posix::files::FILE_OPERATIONS) {
 		return descriptors::failed(operations == nullptr ? EBADF : EINVAL);
 	}
+	// the open file's path is as fs takes it already (from the root, no
+	// leading '/'): not through chmod, which would read it from the
+	// working directory
 	const std::string path{qos::posix::files::detail::file_of(descriptors::open_file_of(fd)).path_view()};
-	return chmod(path.c_str(), mode);
+	return qos::posix::files::detail::change_mode(path, mode);
 }
 
 // The volume path is on (fs::space): its units (sectors or clusters) as
@@ -436,11 +444,14 @@ mode_t umask(const mode_t mask)
 	return previous;
 }
 
-// Files have an owning group that follows the program that made them, no
-// owner to give away: EPERM
-// Every file is root's (stat's st_uid and st_gid 0, as getuid): to root,
-// or -1 (unchanged), there is nothing to do; any other owner EPERM
-int chown(const char *path, const uid_t user, const gid_t group)
+// QOS's files have no owner (an owning group that follows the program that
+// made them, which chown doesn't change; stat says root's, as getuid): any
+// owner is accepted and nothing is changed, as Linux's FAT does with its
+// "quiet" option, so tar and the like can unpack another machine's
+// archives (the user's choice, 2026-12-23). Only for file systems without
+// owners (QOS's own, FAT): one that has them (ext4, when QOS has it) must
+// get full support, chown setting the owner for real.
+int chown(const char *path, const uid_t, const gid_t)
 {
 	namespace descriptors = qos::posix::descriptors;
 	if (path == nullptr) {
@@ -450,7 +461,7 @@ int chown(const char *path, const uid_t user, const gid_t group)
 	if (!name.empty() && !fs::exists(name)) {	// "": the root
 		return descriptors::failed(ENOENT);
 	}
-	return qos::posix::files::is_root_owner(user, group) ? 0 : descriptors::failed(EPERM);
+	return 0;
 }
 
 int lchown(const char *path, const uid_t user, const gid_t group)

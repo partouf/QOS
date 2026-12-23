@@ -108,7 +108,7 @@ set(QOS_PICOLIBC "${QOS_OUTPUT}/picolibc/usr/lib/libc.a")
 set(QOS_LINK_DEPENDS "${QOS_ROOT}/Src/user/user.ld" "${QOS_OUTPUT}/libqosrt.a" "${QOS_OUTPUT}/libposix.a"
 	"${QOS_OUTPUT}/libpthread.a"
 	"${QOS_PICOLIBC}" "${QOS_OUTPUT}/toolchain/qos.specs" "${QOS_OUTPUT}/toolchain/lib/libc.so")
-foreach(module channels fs userenv testmod ata modules serial acpi pci netsockets netdev netstack netterm randomness threads)
+foreach(module channels fs userenv testmod ata modules serial acpi pci netsockets netdev netstack netterm randomness threads memory)
 	list(APPEND QOS_LINK_DEPENDS "${QOS_OUTPUT}/lib${module}.so")
 endforeach()
 # ... and every build with this toolchain gets them (cmake/qos-link-depends.cmake)

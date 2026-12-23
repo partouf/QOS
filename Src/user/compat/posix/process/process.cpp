@@ -26,6 +26,7 @@
 #include <unistd.h>
 
 #include "qos/abi/syscall.h"
+#include "qos/modules/memory.h"
 #include "qos/runtime/heap.h"
 #include "qos/runtime/program.h"
 #include "qos/runtime/programs.h"
@@ -237,8 +238,9 @@ int sched_yield()
 }
 
 // What QOS can say: the page size, how many descriptors a program may have
-// open, the clock's ticks (times(): CLOCKS_PER_SEC) and one processor (a
-// program runs on one); anything else: -1 with EINVAL, as POSIX has it
+// open, the clock's ticks (times(): CLOCKS_PER_SEC), one processor (a
+// program runs on one) and the physical memory's pages, usable and free
+// (the module memory); anything else: -1 with EINVAL, as POSIX has it
 // for a name the system doesn't know
 long sysconf(const int name)
 {
@@ -252,6 +254,10 @@ long sysconf(const int name)
 	case _SC_NPROCESSORS_CONF:
 	case _SC_NPROCESSORS_ONLN:
 		return 1;
+	case _SC_PHYS_PAGES:	// the RAM there is to use (frames of 4KB, the page size)
+		return memory::usable_frames();
+	case _SC_AVPHYS_PAGES:
+		return memory::free_frames();
 	default:
 		errno = EINVAL;
 		return -1;

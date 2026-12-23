@@ -24,8 +24,4 @@ struct Place {
 };
 Place place_of(descriptors::OpenFile file);
 
-// Whether chown's user and group leave a file as every file is: root's (0,
-// or -1 for unchanged)
-bool is_root_owner(uid_t user, gid_t group);
-
 } // namespace qos::posix::files
