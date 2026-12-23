@@ -762,6 +762,21 @@ def yaml_text(text):
     return '"%s"' % text.replace("\\", "\\\\").replace('"', '\\"')
 
 
+REPOSITORY_FILES = os.environ.get("QOS_REPOSITORY_FILES", "https://github.com/partouf/QOS/blob/extend-features/")
+REPOSITORY_LINK = re.compile(r"\]\((\.\./[^)\s]+|references/[^)\s]+)\)")
+
+
+def with_repository_links(text):
+    """A document's links into the repository (../Src/..., references/...),
+    which aren't pages of the site, as links to the files on GitHub
+    (QOS_REPOSITORY_FILES), line anchors kept"""
+    def to_repository(match):
+        target = match.group(1)
+        path = target[len("../"):] if target.startswith("../") else "Docs/" + target
+        return "](%s%s)" % (REPOSITORY_FILES, path)
+    return REPOSITORY_LINK.sub(to_repository, text)
+
+
 PLAN_LABEL = re.compile(r"^(plan|investigation|research|draft):|^the [\w ]*?plan\b", re.IGNORECASE)
 
 
@@ -835,7 +850,7 @@ def make_site():
     documents = {"How it works": [], "Plans and investigations": []}
     for path in sorted((ROOT / "Docs").glob("*.md")):
         text = path.read_text(encoding="utf-8")
-        files["docs/documents/" + path.name] = text
+        files["docs/documents/" + path.name] = with_repository_links(text)
         group = "Plans and investigations" if path.name in plans else "How it works"
         documents[group].append((path.name, title_of(text, path.stem)))
 
@@ -922,6 +937,8 @@ def self_test():
     check("sentence end", first_sentence("no stop"), "no stop")
     devices_code = 'x = fs::add_device("fb0", reinterpret_cast<std::uintptr_t>(&w)); y = fs::add_device(name_of(n), f);'
     check("add_device literal and computed", device_names(devices_code), [("fb0", None), (None, "name_of(n)")])
+    check("repository links", with_repository_links("[a](../Src/x.cpp#L5), [b](Kernel.md), [c](references/e.md)"),
+        "[a](%sSrc/x.cpp#L5), [b](Kernel.md), [c](%sDocs/references/e.md)" % (REPOSITORY_FILES, REPOSITORY_FILES))
     check("built-in devices", BUILT_IN_DEVICE.findall('{"null"sv, Device::NULL_DEVICE},\n\t{"zero"sv, Device::ZERO},'), ["null", "zero"])
     check("sentence call", first_sentence("a -> b. fs::c(x) -> d."), "a -> b.")
     check("sentence clause", first_sentence("a -> b; fs::c(x) -> d."), "a -> b")
