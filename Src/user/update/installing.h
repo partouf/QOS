@@ -1,5 +1,6 @@
-// Installing a module or QKernel, if its signature is valid (installing.cpp;
-// Docs/Signing.md)
+// Installing a module or QKernel, if its signature is valid, and a
+// package's files on the QOS volume, if its manifest's is (installing.cpp;
+// Docs/Signing.md, Docs/Packages.md)
 #pragma once
 
 #include <cstdint>
@@ -24,5 +25,22 @@ constexpr std::string_view KERNEL_TARGET = "QKernel";
 // development keys only when it lists any); the line to answer
 // (protocol.h)
 std::string install(std::string_view target, std::span<const std::uint8_t> file);
+
+// A package's system file on the QOS volume (Docs/Packages.md): target
+// (bin/, sbin/, lib/ or etc/ and a name, pkg::system_place_of) installed
+// as file if manifest, signed (signature: its manifest.sig) with a key of
+// KEY_FILE, lists target as a system file of this size and SHA-256, and
+// marked executable if it says so. The file is of group 1 (update's)
+// afterwards. Only for callers of groups 0 to 3 (sudo pkg): the line to
+// answer
+std::string install_package_file(std::string_view target, std::span<const std::uint8_t> file, std::string_view manifest,
+	std::string_view signature, std::uint32_t caller_group);
+
+// The package's system file target removed, if manifest (signed as above)
+// lists it and the file there is the one it lists (size and SHA-256); a
+// target that isn't there is removed already. Groups 0 to 3: the line to
+// answer
+std::string remove_package_file(std::string_view target, std::string_view manifest, std::string_view signature,
+	std::uint32_t caller_group);
 
 } // namespace update::installing

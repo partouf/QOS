@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
-#include <set>
 
 namespace pkg::detail {
 
@@ -161,8 +160,13 @@ std::expected<PackageFile, std::string> file_of(const sajson::value &object)
 		return Failure{*path + ": no size or no sha256"};
 	}
 	const auto executable = member(object, "executable");
+	const auto system = member(object, "system");
+	const bool is_system = system && system->get_type() == sajson::TYPE_TRUE;
+	if (is_system && system_place_of(*path) == SystemPlace::NONE) {
+		return Failure{*path + ": not a place a system file may go"};
+	}
 	return PackageFile{.path = std::move(*path), .size = *size, .sha256 = std::move(*sha256),
-		.is_executable = executable && executable->get_type() == sajson::TYPE_TRUE};
+		.is_executable = executable && executable->get_type() == sajson::TYPE_TRUE, .is_system = is_system};
 }
 
 } // namespace pkg::detail
@@ -190,6 +194,33 @@ bool is_safe_path(const std::string_view path)
 		at = end + 1;
 	}
 	return true;
+}
+
+SystemPlace system_place_of(const std::string_view path)
+{
+	if (!is_safe_path(path)) {
+		return SystemPlace::NONE;
+	}
+	constexpr std::string_view DATA = "data/";
+	if (path.starts_with(DATA)) {
+		const auto rest = path.substr(DATA.size());
+		const bool is_pkgs_own = rest == "pkg" || rest.starts_with("pkg/") || rest == "var/pkg" || rest.starts_with("var/pkg/");
+		return is_pkgs_own ? SystemPlace::NONE : SystemPlace::DATA;
+	}
+	constexpr std::size_t NAME_MAX_LENGTH = 12;	// the QOS format's
+	const auto slash = path.find('/');
+	if (slash == std::string_view::npos) {
+		return SystemPlace::NONE;
+	}
+	const auto directory = path.substr(0, slash);
+	const auto name = path.substr(slash + 1);
+	const bool is_volume_directory = directory == "bin" || directory == "sbin" || directory == "lib" || directory == "etc";
+	const bool is_pkgs_own = path == "etc/links.conf" || path == "etc/libpaths" || path == "etc/update.new";
+	if (!is_volume_directory || is_pkgs_own || name.size() > NAME_MAX_LENGTH || name.find('/') != std::string_view::npos
+		|| !std::ranges::all_of(name, [](const char c) { return c > ' ' && c < 0x7F; })) {
+		return SystemPlace::NONE;
+	}
+	return SystemPlace::QOS_VOLUME;
 }
 
 bool is_category(const std::string_view category)
@@ -325,23 +356,29 @@ std::expected<Manifest, std::string> parse_manifest(std::string text)
 	if (!files || files->get_type() != sajson::TYPE_ARRAY) {
 		return Failure{"no list of files"};
 	}
-	std::set<std::string> paths;
 	for (std::size_t i = 0; i < files->get_length(); ++i) {
 		auto file = detail::file_of(files->get_array_element(i));
 		if (!file) {
 			return Failure{std::move(file.error())};
 		}
-		if (!paths.insert(file->path).second) {
-			return Failure{file->path + ": listed twice"};
-		}
 		manifest.files.push_back(std::move(*file));
+	}
+	// (no std::set: sbin/update reads manifests too, without libstdc++'s library)
+	std::vector<std::string_view> paths;
+	for (const auto &file : manifest.files) {
+		paths.push_back(file.path);
+	}
+	std::ranges::sort(paths);
+	if (const auto twice = std::ranges::adjacent_find(paths); twice != paths.end()) {
+		return Failure{std::string{*twice} + ": listed twice"};
 	}
 	const auto commands = detail::texts_of(root, "commands");
 	if (!commands) {
 		return Failure{"\"commands\" isn't a list of strings"};
 	}
 	for (const auto &command : *commands) {
-		const auto file = std::ranges::find(manifest.files, command, &PackageFile::path);
+		const auto file = std::ranges::find_if(manifest.files,
+			[&command](const PackageFile &file) { return file.path == command && !file.is_system; });
 		if (file == manifest.files.end() || !file->is_executable) {
 			return Failure{"command " + command + " isn't an executable file of the package"};
 		}

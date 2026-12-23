@@ -306,6 +306,59 @@ void test_records()
 	const auto unlinked_back = pkg::parse_installed(pkg::format_installed(unlinked));
 	check(installed_back && installed_back->is_linked && unlinked_back && !unlinked_back->is_linked, "records: --no-links kept");
 	check(!pkg::parse_installed("name greet\nversion 1\nfile 1 abc x ../x\n"), "records: an unsafe installed path refused");
+
+	auto system = installed;
+	system.files.push_back({.path = "bin/linux", .size = 7, .sha256 = SHA_B, .is_executable = true, .is_system = true});
+	system.files.push_back({.path = "data/linux/lib/libc.so.6", .size = 8, .sha256 = SHA_A, .is_system = true});
+	system.replaced = {"bin/linux"};
+	const auto system_back = pkg::parse_installed(pkg::format_installed(system));
+	check(system_back && system_back->files.size() == 4 && system_back->files[2].is_system && system_back->files[2].is_executable
+		&& system_back->files[3].is_system && !system_back->files[3].is_executable && !system_back->files[0].is_system
+		&& system_back->replaced == std::vector<std::string>{"bin/linux"}, "records: system files and replaced kept");
+	check(!pkg::parse_installed("name greet\nversion 1\nfile 1 " + SHA_A + " xs data/pkg/other/x\n"),
+		"records: a system file in data/pkg refused");
+	check(!pkg::parse_installed("name greet\nversion 1\nfile 1 " + SHA_A + " xq bin/x\n"), "records: an unknown mark refused");
+}
+
+void test_system_files()
+{
+	using pkg::SystemPlace;
+	check(pkg::system_place_of("bin/linux") == SystemPlace::QOS_VOLUME && pkg::system_place_of("sbin/sudo") == SystemPlace::QOS_VOLUME
+		&& pkg::system_place_of("lib/libz.so") == SystemPlace::QOS_VOLUME && pkg::system_place_of("etc/hosts") == SystemPlace::QOS_VOLUME,
+		"system places: the QOS volume's directories");
+	check(pkg::system_place_of("bin/123456789012") == SystemPlace::QOS_VOLUME
+		&& pkg::system_place_of("bin/1234567890123") == SystemPlace::NONE, "system places: names of up to 12 characters");
+	check(pkg::system_place_of("mods/fs") == SystemPlace::NONE && pkg::system_place_of("QKernel") == SystemPlace::NONE
+		&& pkg::system_place_of("bin/a/b") == SystemPlace::NONE && pkg::system_place_of("etc/links.conf") == SystemPlace::NONE
+		&& pkg::system_place_of("etc/libpaths") == SystemPlace::NONE && pkg::system_place_of("etc/update.new") == SystemPlace::NONE,
+		"system places: refused on the QOS volume");
+	check(pkg::system_place_of("data/linux/lib/ld-linux-x86-64.so.2") == SystemPlace::DATA
+		&& pkg::system_place_of("data/etc/ssl/cert.pem") == SystemPlace::DATA && pkg::system_place_of("data/pkgs/x") == SystemPlace::DATA,
+		"system places: the data partition");
+	check(pkg::system_place_of("data/pkg/hello/bin/x") == SystemPlace::NONE && pkg::system_place_of("data/pkg") == SystemPlace::NONE
+		&& pkg::system_place_of("data/var/pkg/lock") == SystemPlace::NONE && pkg::system_place_of("data/../etc/x") == SystemPlace::NONE
+		&& pkg::system_place_of("/bin/x") == SystemPlace::NONE, "system places: pkg's own and unsafe ones refused");
+
+	auto text = manifest_text("linux", "1.0.0", "", "");
+	const std::string files_start = R"("files":[)";
+	auto with_system = text;
+	with_system.insert(with_system.find(files_start) + files_start.size(),
+		R"({"path":"sbin/linux","size":7,"sha256":")" + SHA_B + R"(","executable":true,"system":true},)");
+	const auto manifest = pkg::parse_manifest(with_system);
+	check(manifest && manifest->files.size() == 3 && manifest->files[0].is_system && manifest->files[0].path == "sbin/linux"
+		&& !manifest->files[1].is_system, "manifest: a system file" + (manifest ? std::string{} : ": " + manifest.error()));
+	auto bad_place = text;
+	bad_place.insert(bad_place.find(files_start) + files_start.size(),
+		R"({"path":"mods/fs","size":7,"sha256":")" + SHA_B + R"(","system":true},)");
+	check(!pkg::parse_manifest(bad_place), "manifest refused: a system file in mods/");
+	auto twice = text;
+	twice.insert(twice.find(files_start) + files_start.size(),
+		R"({"path":"bin/linux","size":7,"sha256":")" + SHA_B + R"(","system":true},)");
+	check(!pkg::parse_manifest(twice), "manifest refused: a system file at a package file's path");
+	auto system_command = text;
+	const auto command_file = R"({"path":"bin/linux","size":10,"sha256":")" + SHA_B + R"(","executable":true)";
+	system_command.replace(system_command.find(command_file), std::string{command_file}.size(), std::string{command_file} + R"(,"system":true)");
+	check(!pkg::parse_manifest(system_command), "manifest refused: a command that is a system file");
 }
 
 class FakeSystem : public pkg::SystemView {
@@ -422,6 +475,7 @@ int main()
 	test_versions();
 	test_tar();
 	test_records();
+	test_system_files();
 	test_resolver();
 	std::printf("pkg: %d checks, %d failed\n", checks, failed);
 	return failed;

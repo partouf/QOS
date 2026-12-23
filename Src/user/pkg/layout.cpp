@@ -86,6 +86,11 @@ std::string installed_file(const std::string_view name)
 	return std::string{INSTALLED} + "/" + std::string{name};
 }
 
+std::string installed_manifest_directory(const std::string_view name)
+{
+	return std::string{INSTALLED_MANIFESTS} + "/" + std::string{name};
+}
+
 std::optional<std::string> link_target(const std::string_view path)
 {
 	fs::Entry entry;

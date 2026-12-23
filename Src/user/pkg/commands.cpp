@@ -224,7 +224,9 @@ int carry_out(const Context &context, const Cache &cache, const Plan &plan, Inst
 			say_problem(record.error());
 			return FAILED;
 		}
-		qos::runtime::println("installed {} {} in /{}", record->name, record->version, layout::package_directory(record->name));
+		const bool has_own_files = std::ranges::any_of(record->files, [](const PackageFile &file) { return !file.is_system; });
+		qos::runtime::println("installed {} {}{}", record->name, record->version,
+			has_own_files ? " in /" + layout::package_directory(record->name) : std::string{});
 		installed[record->name] = std::move(*record);
 	}
 	return DONE;
@@ -448,6 +450,10 @@ int remove(const Context &, const std::span<const std::string> names)
 			detail::say_problem(name + ": not installed");
 			return detail::FAILED;
 		}
+		if (!installing::is_removable(installed.at(name))) {
+			detail::say_problem(name + ": " + installing::why_not_removable(installed.at(name)));
+			return detail::FAILED;
+		}
 	}
 	for (const auto &name : names) {
 		auto without_others = remaining;
@@ -488,6 +494,10 @@ int autoremove(const Context &)
 		qos::runtime::println("nothing to remove");
 	}
 	for (const auto &name : spare) {
+		if (!installing::is_removable(installed.at(name))) {
+			qos::runtime::println("kept {}: {}", name, installing::why_not_removable(installed.at(name)));
+			continue;
+		}
 		if (const auto removed = installing::remove(*cache, installed.at(name)); !removed) {
 			detail::say_problem(name + ": " + removed.error());
 			return detail::FAILED;
@@ -538,7 +548,7 @@ int files(const Context &, const std::string_view name)
 		return detail::FAILED;
 	}
 	for (const auto &file : here->second.files) {
-		qos::runtime::println("/{}/{}", layout::package_directory(name), file.path);
+		qos::runtime::println("/{}{}", installing::place_of(name, file), file.is_system ? " (system)" : "");
 	}
 	for (const auto &command : here->second.commands) {
 		qos::runtime::println("/{}/{} (launcher)", layout::COMMANDS, installing::command_name(command));
@@ -555,9 +565,8 @@ int owner(const Context &, const std::string_view path)
 	const auto installed = detail::installed_of(*cache);
 	const auto wanted = qos::runtime::paths::fs_path(path);
 	for (const auto &[name, package] : installed) {
-		const auto directory = layout::package_directory(name) + "/";
 		const bool owns_file = std::ranges::any_of(package.files,
-			[&](const PackageFile &file) { return directory + file.path == wanted; });
+			[&](const PackageFile &file) { return installing::place_of(name, file) == wanted; });
 		const bool owns_launcher = std::ranges::any_of(package.commands, [&](const std::string &command) {
 			return std::string{layout::COMMANDS} + "/" + installing::command_name(command) == wanted;
 		});

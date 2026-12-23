@@ -156,7 +156,11 @@ std::string format_installed(const InstalledPackage &package)
 		text += "library-directory " + package.library_directory + "\n";
 	}
 	for (const auto &file : package.files) {
-		text += "file " + std::to_string(file.size) + " " + file.sha256 + (file.is_executable ? " x " : " - ") + file.path + "\n";
+		text += "file " + std::to_string(file.size) + " " + file.sha256 + (file.is_executable ? " x" : " -")
+			+ (file.is_system ? "s " : " ") + file.path + "\n";
+	}
+	for (const auto &path : package.replaced) {
+		text += "replaced " + path + "\n";
 	}
 	return text;
 }
@@ -191,11 +195,17 @@ std::expected<InstalledPackage, std::string> parse_installed(const std::string_v
 			const auto size = detail::number_of<std::uint64_t>(detail::word_of(line));
 			const auto sha256 = detail::word_of(line);
 			const auto mark = detail::word_of(line);
-			if (!size || !is_sha256(sha256) || (mark != "x" && mark != "-") || !is_safe_path(line)) {
-				return detail::Failure{lines.where() + ": not \"file SIZE SHA256 x|- PATH\""};
+			const bool is_system = mark.size() == 2 && mark[1] == 's';
+			const auto executable = mark.substr(0, 1);
+			if (!size || !is_sha256(sha256) || mark.size() > 2 || (mark.size() == 2 && !is_system)
+				|| (executable != "x" && executable != "-")
+				|| (is_system ? system_place_of(line) == SystemPlace::NONE : !is_safe_path(line))) {
+				return detail::Failure{lines.where() + ": not \"file SIZE SHA256 x|-|xs|-s PATH\""};
 			}
 			package.files.push_back({.path = std::string{line}, .size = *size, .sha256 = std::string{sha256},
-				.is_executable = mark == "x"});
+				.is_executable = executable == "x", .is_system = is_system});
+		} else if (word == "replaced" && system_place_of(line) != SystemPlace::NONE) {
+			package.replaced.emplace_back(line);
 		} else {
 			return detail::Failure{lines.where() + ": unknown \"" + std::string{word} + "\""};
 		}

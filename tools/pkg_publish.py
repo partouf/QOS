@@ -14,7 +14,10 @@ build 1.3.100, --revision 1 1.3.101). The manifest keeps "upstream" and
 part of the version.
 
 STAGED_DIR holds the package's files as they go into data/pkg/NAME/ on QOS
-(bin/hello, lib/libgreet.so, share/...). The tool makes into DIR (default
+(bin/hello, lib/libgreet.so, share/...), and in system/ its system files as
+they go from the root (system/bin/linux: bin/linux on the QOS volume, through
+sbin/update; system/data/linux/lib/libc.so.6: there on the data partition;
+"system": true in the manifest). The tool makes into DIR (default
 Output/packages/NAME-VERSION):
 
   NAME-VERSION.tar.gz  the files (ustar, sorted, owner 0, times 0)
@@ -180,11 +183,22 @@ def derive(staged, imports_dir, packages_dir, own_name, extra_needs, commands):
 	files, provides, needed_libraries, modules, exports_needed = [], set(), set(), set(), set()
 	for path in sorted(p for p in staged.rglob("*") if p.is_file() and p != staged / INFO_NAME):
 		relative = path.relative_to(staged).as_posix()
+		system = relative.startswith(SYSTEM_DIRECTORY + "/")
+		if system:
+			relative = relative[len(SYSTEM_DIRECTORY) + 1:]
+			place = system_place_of(relative)
+			if place is None:
+				sys.exit("pkg_publish: %s/%s: not a place a system file may go (bin/, sbin/, lib/, etc/ and a name"
+					" of up to 12 characters; data/ but data/pkg/ and data/var/pkg/)" % (SYSTEM_DIRECTORY, relative))
 		data = path.read_bytes()
 		elf = is_elf(path)
 		executable = elf and elf_type(path) == "EXEC" or (not elf and os.access(path, os.X_OK))
-		files.append({"path": relative, "size": len(data), "sha256": sha256_of(data), "executable": bool(executable)})
-		if not elf:
+		entry = {"path": relative, "size": len(data), "sha256": sha256_of(data), "executable": bool(executable)}
+		if system:
+			entry["system"] = True
+		files.append(entry)
+		# what QOS's own programs and libraries need; a system file on the data partition may be anything (Linux's)
+		if not elf or (system and place != "volume"):
 			continue
 		needed, soname = dynamic_of(path)
 		if elf_type(path) == "DYN" and relative.startswith("lib/"):
@@ -212,8 +226,12 @@ def derive(staged, imports_dir, packages_dir, own_name, extra_needs, commands):
 	for entry in extra_needs:
 		needs = [n for n in needs if need_key(n) != need_key(entry)]
 		needs.append(entry)
+	paths = [f["path"] for f in files]
+	twice = sorted(set(p for p in paths if paths.count(p) > 1))
+	if twice:
+		sys.exit("pkg_publish: both a package file and a system file: %s" % ", ".join(twice))
 	if commands is None:
-		commands = [f["path"] for f in files if f["path"].startswith("bin/") and f["executable"]]
+		commands = [f["path"] for f in files if f["path"].startswith("bin/") and f["executable"] and not f.get("system")]
 	return files, [{"library": name} for name in sorted(provides)], needs, commands
 
 
@@ -262,6 +280,33 @@ def need_text(entry):
 	return text + (">=" + entry["at_least"] if "at_least" in entry else "")
 
 
+SYSTEM_DIRECTORY = "system"
+VOLUME_DIRECTORIES = ("bin", "sbin", "lib", "etc")
+PKG_OWN_FILES = ("etc/links.conf", "etc/libpaths", "etc/update.new")
+
+
+def system_place_of(path):
+	"""'volume' (the QOS volume, through sbin/update), 'data' (the data partition) or None, as pkg's system_place_of"""
+	parts = path.split("/")
+	if any(part in ("", ".", "..") for part in parts) or "\\" in path:
+		return None
+	if parts[0] == "data":
+		rest = "/".join(parts[1:])
+		if rest == "pkg" or rest.startswith("pkg/") or rest == "var/pkg" or rest.startswith("var/pkg/"):
+			return None
+		return "data" if rest else None
+	if len(parts) != 2 or parts[0] not in VOLUME_DIRECTORIES or path in PKG_OWN_FILES or len(parts[1]) > 12:
+		return None
+	if not all(" " < c < "\x7f" for c in parts[1]):
+		return None
+	return "volume"
+
+
+def staged_path(staged, entry):
+	"""Where a file of the manifest is in the staged tree"""
+	return staged / SYSTEM_DIRECTORY / entry["path"] if entry.get("system") else staged / entry["path"]
+
+
 def make_archive(staged, files):
 	"""The .tar.gz of the staged files, made the same each time"""
 	buffer = io.BytesIO()
@@ -274,7 +319,7 @@ def make_archive(staged, files):
 				info.mtime = 0
 				info.uid = info.gid = 0
 				info.uname = info.gname = ""
-				with open(staged / entry["path"], "rb") as file:
+				with open(staged_path(staged, entry), "rb") as file:
 					archive.addfile(info, file)
 	return buffer.getvalue()
 

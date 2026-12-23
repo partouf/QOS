@@ -13,7 +13,13 @@
 //              {"module": "fs"}, {"export": "_ZN2fs4readE..."}, {"package": "zlib", "at_least": "1.3.100"}],
 //    "commands": ["bin/hello"],
 //    "archive": {"name": "greet-1.0.100.tar.gz", "size": 1234, "sha256": "..."},
-//    "files": [{"path": "bin/hello", "size": 100, "sha256": "...", "executable": true}, ...]}
+//    "files": [{"path": "bin/hello", "size": 100, "sha256": "...", "executable": true},
+//              {"path": "bin/linux", "size": 265264, "sha256": "...", "executable": true, "system": true}, ...]}
+//
+// A system file ("system": true) is installed at its path from the root
+// instead of in the package's directory: on the QOS volume (bin/, sbin/,
+// lib/, etc/: through sbin/update, which checks it against this manifest)
+// or anywhere on the data partition but pkg's own places (pkg writes it).
 
 #include <cstdint>
 #include <expected>
@@ -26,10 +32,11 @@ namespace pkg {
 constexpr std::uint32_t MANIFEST_FORMAT = 2;
 
 struct PackageFile {
-	std::string path;	// relative to the package's directory (data/pkg/NAME/)
+	std::string path;	// relative to the package's directory (data/pkg/NAME/), or from the root (is_system)
 	std::uint64_t size = 0;
 	std::string sha256;	// lowercase hex
 	bool is_executable = false;
+	bool is_system = false;	// installed at path from the root (system_place_of)
 };
 
 struct Archive {
@@ -93,6 +100,19 @@ bool is_package_name(std::string_view name);
 // Whether path is a relative path inside a package: not empty, no leading
 // '/', no "." or ".." part, no empty part, no '\\'
 bool is_safe_path(std::string_view path);
+
+// Where a system file's path puts it: on the QOS volume (DIR/NAME, DIR
+// bin, sbin, lib or etc, NAME the QOS format's: 1 to 12 characters; not
+// what pkg and sbin/update write there, etc/links.conf, etc/libpaths,
+// etc/update.new), on the
+// data partition (data/..., not under data/pkg/ or data/var/pkg/), or
+// nowhere it may go
+enum class SystemPlace : std::uint8_t {
+	NONE,
+	QOS_VOLUME,
+	DATA,
+};
+SystemPlace system_place_of(std::string_view path);
 
 // Whether a category is one this client takes: 1 to 32 of [a-z0-9-]
 bool is_category(std::string_view category);

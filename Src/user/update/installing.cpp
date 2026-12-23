@@ -2,11 +2,15 @@
 #include "installing.h"
 #include "protocol.h"
 
+#include "manifest.h"	// sbin/pkg's (Src/user/pkg)
+
 #include "qos/modules/fs.h"
 #include "qos/modules/programs.h"
+#include "qos/sha256.h"
 #include "qos/signed_file.h"
 
 #include <algorithm>
+#include <expected>
 #include <optional>
 #include <vector>
 
@@ -85,8 +89,9 @@ bool write_whole(const std::string_view path, const std::span<const std::uint8_t
 	return true;
 }
 
-// The new file written whole, marked a module and read back the same
-std::string_view written_as_module(const std::span<const std::uint8_t> file)
+// The new file written whole, given flags (fs::MODULE, fs::EXECUTABLE)
+// and read back the same
+std::string_view written_new(const std::span<const std::uint8_t> file, const std::uint32_t flags)
 {
 	if (fs::exists(NEW_FILE) && !fs::remove(NEW_FILE)) {
 		return "can't remove an earlier etc/update.new";
@@ -97,8 +102,8 @@ std::string_view written_as_module(const std::span<const std::uint8_t> file)
 	if (!write_whole(NEW_FILE, file)) {
 		return "can't write etc/update.new (no room?)";
 	}
-	if (!fs::set_flags(NEW_FILE, fs::MODULE)) {
-		return "can't mark etc/update.new a module";
+	if (flags != 0 && !fs::set_flags(NEW_FILE, flags)) {
+		return "can't set etc/update.new's flags";
 	}
 	const auto back = read_whole(NEW_FILE);
 	if (!back || !std::ranges::equal(*back, file)) {
@@ -140,7 +145,7 @@ std::string install_module(const std::string_view target, const std::span<const 
 	if (!is_elf(file.first(checked.content_size))) {
 		return "refused: not an ELF file";
 	}
-	if (const auto problem = written_as_module(file); !problem.empty()) {
+	if (const auto problem = written_new(file, fs::MODULE); !problem.empty()) {
 		static_cast<void>(fs::remove(NEW_FILE));
 		return "refused: " + std::string{problem};
 	}
@@ -164,9 +169,103 @@ std::string install_kernel(const std::span<const std::uint8_t> file, const qos::
 		+ std::string{key_kind_name(checked.kind)} + " key): QKernel replaced: restart to use it";
 }
 
+std::string sha256_hex(const std::span<const std::uint8_t> bytes)
+{
+	std::string hex(qos::sha256::DIGEST_BYTES * 2, '0');
+	qos::sha256::to_hex(qos::sha256::of(bytes), std::span<char, qos::sha256::DIGEST_BYTES * 2>{hex.data(), hex.size()});
+	return hex;
+}
+
+// The system file target of a package whose manifest is validly signed,
+// with "NAME VERSION" for the answer; or why not
+struct Listed {
+	pkg::PackageFile file;
+	std::string package;
+};
+std::expected<Listed, std::string> listed_file(const std::string_view target, const std::string_view manifest,
+	const std::string_view signature, const std::uint32_t caller_group)
+{
+	namespace signed_file = qos::signed_file;
+	if (caller_group > programs::GROUP_PRIVILEGED_USERS) {
+		return std::unexpected("a package's files only for groups 0 to 3 (sudo pkg), not group " + std::to_string(caller_group));
+	}
+	if (pkg::system_place_of(target) != pkg::SystemPlace::QOS_VOLUME) {
+		return std::unexpected(std::string{target} + " isn't a place on the QOS volume a package may use (bin/, sbin/, lib/, etc/)");
+	}
+	const auto keys = trusted_keys();
+	if (!keys) {
+		return std::unexpected("no etc/trusted_keys of group 0");
+	}
+	if (signature.size() != signed_file::table_bytes(static_cast<std::uint32_t>(manifest.size())) + signed_file::TRAILER_BYTES) {
+		return std::unexpected("manifest.sig isn't a signature of this manifest (its size)");
+	}
+	std::vector<std::uint8_t> signed_bytes(manifest.begin(), manifest.end());
+	signed_bytes.insert(signed_bytes.end(), signature.begin(), signature.end());
+	const bool accepts_development = std::ranges::any_of(*keys,
+		[](const signed_file::TrustedKey &key) { return key.kind == signed_file::KeyKind::DEVELOPMENT; });
+	const auto checked = signed_file::check(signed_bytes, *keys, accepts_development);
+	if (checked.check != signed_file::Check::VALID) {
+		return std::unexpected("the manifest: " + std::string{signed_file::describe(checked.check)});
+	}
+	if (checked.content_size != manifest.size()) {
+		return std::unexpected("manifest.sig signs other content");
+	}
+	auto parsed = pkg::parse_manifest(std::string{manifest});
+	if (!parsed) {
+		return std::unexpected("the manifest: " + parsed.error());
+	}
+	const auto file = std::ranges::find_if(parsed->files,
+		[target](const pkg::PackageFile &file) { return file.is_system && file.path == target; });
+	if (file == parsed->files.end()) {
+		return std::unexpected(parsed->name + " " + parsed->version + " has no system file " + std::string{target});
+	}
+	return Listed{*file, parsed->name + " " + parsed->version + ", signed with a " + std::string{key_kind_name(checked.kind)} + " key"};
+}
+
 } // namespace update::installing::detail
 
 namespace update::installing {
+
+std::string install_package_file(const std::string_view target, const std::span<const std::uint8_t> file,
+	const std::string_view manifest, const std::string_view signature, const std::uint32_t caller_group)
+{
+	const auto listed = detail::listed_file(target, manifest, signature, caller_group);
+	if (!listed) {
+		return "refused: " + listed.error();
+	}
+	if (file.size() != listed->file.size || detail::sha256_hex(file) != listed->file.sha256) {
+		return "refused: " + std::string{target} + " isn't the file the manifest lists (size or SHA-256)";
+	}
+	if (const auto problem = detail::written_new(file, listed->file.is_executable ? fs::EXECUTABLE : 0); !problem.empty()) {
+		static_cast<void>(fs::remove(NEW_FILE));
+		return "refused: " + std::string{problem};
+	}
+	if (!fs::rename(NEW_FILE, target)) {
+		static_cast<void>(fs::remove(NEW_FILE));
+		return "refused: can't rename etc/update.new to " + std::string{target} + " (its directory full, or of a lower group?)";
+	}
+	return std::string{protocol::INSTALLED} + " " + std::string{target} + " (" + listed->package + ")";
+}
+
+std::string remove_package_file(const std::string_view target, const std::string_view manifest, const std::string_view signature,
+	const std::uint32_t caller_group)
+{
+	const auto listed = detail::listed_file(target, manifest, signature, caller_group);
+	if (!listed) {
+		return "refused: " + listed.error();
+	}
+	if (!fs::exists(target)) {
+		return std::string{protocol::REMOVED} + " " + std::string{target} + " (it wasn't there)";
+	}
+	const auto there = detail::read_whole(target);
+	if (!there || there->size() != listed->file.size || detail::sha256_hex(*there) != listed->file.sha256) {
+		return "refused: " + std::string{target} + " isn't the file " + listed->package + " installed (changed since?)";
+	}
+	if (!fs::remove(target)) {
+		return "refused: " + std::string{target} + " can't be removed";
+	}
+	return std::string{protocol::REMOVED} + " " + std::string{target} + " (" + listed->package + ")";
+}
 
 std::string install(const std::string_view target, const std::span<const std::uint8_t> file)
 {

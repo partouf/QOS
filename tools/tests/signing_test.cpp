@@ -3,6 +3,7 @@
 // layout, every way a check fails (no trailer, a key not trusted, a
 // development key on a release image, a changed byte in the content, the
 // table or the trailer), and the trusted key file's parser.
+#include "qos/sha256.h"
 #include "qos/signed_file.h"
 
 #include "../../third_party/monocypher/src/monocypher.h"
@@ -183,12 +184,44 @@ void key_file()
 
 } // namespace signing_test::detail
 
+namespace signing_test::detail {
+
+// SHA-256 against FIPS 180-4's examples and lengths around a block's end
+void sha256()
+{
+	const auto hex_of = [](const std::string &text) {
+		std::string hex(64, '0');
+		qos::sha256::to_hex(qos::sha256::of({reinterpret_cast<const std::uint8_t *>(text.data()), text.size()}),
+			std::span<char, 64>{hex.data(), hex.size()});
+		return hex;
+	};
+	check("sha256: empty", hex_of("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+	check("sha256: abc", hex_of("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+	check("sha256: two blocks", hex_of("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")
+		== "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
+	check("sha256: 55 bytes", hex_of(std::string(55, 'a')) == "9f4390f8d30c2dd92ec9f095b65e2b9ae9b0a925a5258e241c9f1e910f734318");
+	check("sha256: 56 bytes", hex_of(std::string(56, 'a')) == "b35439a4ac6f0948b6d6f9e3c6af0f5f590ce20f1bde7090ef7970686ec6738a");
+	check("sha256: 64 bytes", hex_of(std::string(64, 'a')) == "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb");
+	const std::string million(1000000, 'a');
+	qos::sha256::Hasher pieces;
+	for (std::size_t at = 0; at < million.size(); at += 997) {
+		const auto piece = std::string_view{million}.substr(at, 997);
+		pieces.add({reinterpret_cast<const std::uint8_t *>(piece.data()), piece.size()});
+	}
+	std::string hex(64, '0');
+	qos::sha256::to_hex(pieces.finish(), std::span<char, 64>{hex.data(), hex.size()});
+	check("sha256: a million a in pieces of 997", hex == "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+}
+
+} // namespace signing_test::detail
+
 int main()
 {
 	namespace detail = signing_test::detail;
 	detail::sizes();
 	detail::failures_of_checks();
 	detail::key_file();
+	detail::sha256();
 	std::printf("signing: %d checks, %d failed\n", detail::checks, detail::failures);
 	return detail::failures;
 }

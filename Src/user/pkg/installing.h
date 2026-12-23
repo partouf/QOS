@@ -14,7 +14,12 @@
 //   is_linked false (pkg install --no-links): then only by its path;
 // - a package with libraries (lib/) gets the line data/pkg/NAME/lib in
 //   etc/libpaths, so other packages' programs find them too;
-// - the record data/var/pkg/installed/NAME, last.
+// - system files ("system": true) go to their place from the root: on the
+//   QOS volume through sbin/update (system_files.h), on the data partition
+//   written here; one that was there before, not a package's, is
+//   replaced, and the package can't be removed afterwards;
+// - the record data/var/pkg/installed/NAME, last, and the signed
+//   manifest beside it (data/var/pkg/manifests/NAME).
 
 #include "cache.h"
 #include "records.h"
@@ -42,8 +47,17 @@ struct Choices {
 std::expected<InstalledPackage, std::string> install(const Cache &cache, const Step &step, std::string_view archive_path,
 	const InstalledSet &installed, const Choices &choices, std::vector<std::string> &warnings);
 
-// Its files, links, etc/libpaths line and record gone
+// Its files, links, etc/libpaths line and record gone; refused if it
+// replaced files that were there before (is_removable)
 std::expected<void, std::string> remove(const Cache &cache, const InstalledPackage &package);
+
+// Whether it may be removed: not if it replaced a system file that no
+// package had (the user's choice: bin/linux of the image stays replaced)
+bool is_removable(const InstalledPackage &package);
+std::string why_not_removable(const InstalledPackage &package);
+
+// Where a package's file is: its directory, or a system file's place
+std::string place_of(std::string_view package, const PackageFile &file);
 
 // Each installed file that is missing or differs from the record
 std::vector<std::string> verify(const InstalledPackage &package);

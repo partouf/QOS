@@ -94,6 +94,17 @@ std::optional<std::vector<RemoteFile>> Cache::remote_files(const std::string_vie
 	return remote ? std::optional{std::move(*remote)} : std::nullopt;
 }
 
+std::optional<SignedManifest> Cache::signed_manifest(const std::string_view name, const std::string_view version) const
+{
+	const auto directory = layout::version_directory(name, version);
+	auto text = files::read_whole(directory + "/manifest.json");
+	auto signature = files::read_whole(directory + "/manifest.sig");
+	if (!text || !signature) {
+		return std::nullopt;
+	}
+	return SignedManifest{std::move(*text), std::move(*signature)};
+}
+
 Catalogue Cache::catalogue(const std::string_view release, const std::string_view arch, std::vector<std::string> &problems) const
 {
 	Catalogue catalogue;
@@ -156,7 +167,29 @@ bool Cache::save_installed(const InstalledPackage &package) const
 
 bool Cache::forget_installed(const std::string_view name) const
 {
+	const auto manifests = layout::installed_manifest_directory(name);
+	if (files::is_directory(manifests)) {
+		static_cast<void>(files::remove_tree(manifests));
+	}
 	return fs::remove(layout::installed_file(name));
+}
+
+bool Cache::save_installed_manifest(const std::string_view name, const SignedManifest &manifest) const
+{
+	const auto directory = layout::installed_manifest_directory(name);
+	return files::make_directories(directory) && files::write_whole(directory + "/manifest.json", manifest.text)
+		&& files::write_whole(directory + "/manifest.sig", manifest.signature);
+}
+
+std::optional<SignedManifest> Cache::installed_manifest(const std::string_view name) const
+{
+	const auto directory = layout::installed_manifest_directory(name);
+	auto text = files::read_whole(directory + "/manifest.json");
+	auto signature = files::read_whole(directory + "/manifest.sig");
+	if (!text || !signature) {
+		return std::nullopt;
+	}
+	return SignedManifest{std::move(*text), std::move(*signature)};
 }
 
 } // namespace pkg

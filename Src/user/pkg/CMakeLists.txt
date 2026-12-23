@@ -11,10 +11,12 @@ if(TARGET bindist AND ZLIB_LIBRARY AND SOLV_LIBRARY)
 endif()
 if(bindist_type STREQUAL "STATIC_LIBRARY")
 	add_executable(pkg pkg.cpp archive.cpp cache.cpp commands.cpp files.cpp installing.cpp layout.cpp manifest.cpp
-		package_versions.cpp records.cpp resolver.cpp running_system.cpp signatures.cpp tar_reader.cpp monocypher.cpp
+		package_versions.cpp version_order.cpp records.cpp resolver.cpp running_system.cpp signatures.cpp system_files.cpp tar_reader.cpp monocypher.cpp
+		${QOS_ROOT}/Src/user/update/protocol.cpp
 		${QOS_ROOT}/Src/cpp/signing/signed_file.cpp ${QOS_ROOT}/Src/user/ln/links_file.cpp)
 	target_include_directories(pkg SYSTEM PRIVATE ${QOS_ROOT}/third_party/sajson/include)
 	target_include_directories(pkg PRIVATE ${QOS_ROOT}/Src/user/ln)	# links_file.h: etc/links.conf, as ln writes it
+	target_include_directories(pkg PRIVATE ${QOS_ROOT}/Src/user/update)	# protocol.h: sbin/update's requests
 	target_link_libraries(pkg PRIVATE bindist "${ZLIB_LIBRARY}" "${SOLV_LIBRARY}" modules)
 else()
 	add_executable(pkg no_ports.cpp)

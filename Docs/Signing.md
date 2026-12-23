@@ -221,6 +221,12 @@ when installed, 1 when refused). The daemon:
    new name);
 4. answers `installed mods/NAME (signed with a release key): used from the next boot`.
 
+`update` also installs and removes a package's **system files on the QOS
+volume** (`bin/`, `sbin/`, `lib/`, `etc/`) for `sudo pkg` (groups 0 to
+3): checked against the package's signed manifest instead of their own
+signature (requests `package-file` and `package-remove`,
+`Docs/Packages.md`, "System files").
+
 QKernel installs modules only at boot, so a module installed this way
 takes effect at the next boot (`sudo reboot` restarts the machine:
 `sbin/reboot`, groups 0-3, which flushes the disks first); until then the

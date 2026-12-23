@@ -3,15 +3,17 @@
 #include "archive.h"
 #include "files.h"
 #include "layout.h"
+#include "system_files.h"
 
 #include "bindist/sha256.h"
 
 #include "qos/modules/fs.h"
+#include "qos/modules/programs.h"
 #include "qos/runtime/program.h"
 
 #include <algorithm>
 #include <ctime>
-#include <set>
+#include <optional>
 #include <span>
 
 namespace pkg::installing::detail {
@@ -92,7 +94,59 @@ std::string why_not_writable(const std::string_view path)
 
 bool has_libraries(const Manifest &manifest)
 {
-	return std::ranges::any_of(manifest.files, [](const PackageFile &file) { return file.path.starts_with("lib/"); });
+	return std::ranges::any_of(manifest.files,
+		[](const PackageFile &file) { return !file.is_system && file.path.starts_with("lib/"); });
+}
+
+bool is_on_volume(const PackageFile &file)
+{
+	return file.is_system && system_place_of(file.path) == SystemPlace::QOS_VOLUME;
+}
+
+// Where the archive puts a file: its place, but for the QOS volume pkg's
+// /tmp, from where sbin/update takes it
+std::string unpacked_place(const std::string_view package, const PackageFile &file)
+{
+	return is_on_volume(file) ? std::string{layout::SYSTEM_STAGING} + "/" + file.path : place_of(package, file);
+}
+
+// The installed package (other than name) with a system file at path; nullptr if none
+const InstalledPackage *system_file_owner(const InstalledSet &installed, const std::string_view name, const std::string_view path)
+{
+	for (const auto &[other, package] : installed) {
+		if (other != name && std::ranges::any_of(package.files,
+				[path](const PackageFile &file) { return file.is_system && file.path == path; })) {
+			return &package;
+		}
+	}
+	return nullptr;
+}
+
+// A system file of an installed version gone: from the QOS volume through
+// sbin/update (with that version's manifest), from the data partition
+// here; a replaced one (not the package's to take) stays
+std::expected<void, std::string> remove_system_file(const PackageFile &file, const std::optional<SignedManifest> &manifest)
+{
+	if (is_on_volume(file)) {
+		if (!manifest) {
+			return std::unexpected("/" + file.path + ": no installed manifest to show sbin/update");
+		}
+		return system_files::remove(file.path, *manifest);
+	}
+	if (fs::exists(file.path) && !fs::remove(file.path)) {
+		return std::unexpected("/" + file.path + ": can't be removed");
+	}
+	files::remove_empty_directories(files::directory_of(file.path), "data");
+	return {};
+}
+
+std::string joined(const std::vector<std::string> &lines)
+{
+	std::string text;
+	for (const auto &line : lines) {
+		text += (text.empty() ? "" : "; ") + line;
+	}
+	return text;
 }
 
 // The SHA-256 of a file on the disk; empty if it can't be read
@@ -161,32 +215,76 @@ std::expected<InstalledPackage, std::string> install(const Cache &cache, const S
 {
 	const auto &manifest = step.manifest;
 	const auto directory = layout::package_directory(manifest.name);
+	const auto old = installed.find(manifest.name);
+	const auto signed_manifest = cache.signed_manifest(manifest.name, manifest.version);
+	if (!signed_manifest) {
+		return std::unexpected(manifest.name + " " + manifest.version + ": its manifest isn't in the cache (pkg update)");
+	}
+	const bool has_volume_files = std::ranges::any_of(manifest.files, detail::is_on_volume);
+	if (has_volume_files && qos::runtime::group() > programs::GROUP_PRIVILEGED_USERS) {
+		return std::unexpected(manifest.name + ": its files on the QOS volume go through sbin/update, for groups 0 to 3: sudo pkg");
+	}
+	// System files: none another package has; one that was there before
+	// (not this package's) is replaced, and the package can't be removed
+	std::vector<std::string> replaced;
+	for (const auto &file : manifest.files) {
+		if (!file.is_system) {
+			continue;
+		}
+		if (const auto *const owner = detail::system_file_owner(installed, manifest.name, file.path)) {
+			return std::unexpected(manifest.name + ": /" + file.path + " is " + owner->name + "'s");
+		}
+		const bool was_replaced = old != installed.end() && std::ranges::contains(old->second.replaced, file.path);
+		const bool was_own = old != installed.end() && std::ranges::any_of(old->second.files,
+			[&file](const PackageFile &had) { return had.is_system && had.path == file.path; });
+		if (was_replaced || (!was_own && fs::exists(file.path))) {
+			replaced.push_back(file.path);
+		}
+	}
 	if (!files::make_directories(directory)) {
 		return std::unexpected(directory + ": can't be made");
 	}
-	if (const auto unpacked = archive::unpack(archive_path, manifest, directory); !unpacked) {
+	archive::Places places;
+	for (const auto &file : manifest.files) {
+		places.emplace(file.path, detail::unpacked_place(manifest.name, file));
+	}
+	if (const auto unpacked = archive::unpack(archive_path, manifest, places); !unpacked) {
 		return std::unexpected(manifest.name + ": " + unpacked.error());
 	}
 	static_cast<void>(fs::remove(archive_path));
+	std::vector<std::string> failed;
 	for (const auto &file : manifest.files) {
-		if (file.is_executable && !fs::set_flags(directory + "/" + file.path, fs::EXECUTABLE)) {
-			warnings.push_back(directory + "/" + file.path + ": can't be marked executable");
+		const auto &place = places.at(file.path);
+		if (detail::is_on_volume(file)) {
+			if (const auto sent = system_files::install(file.path, place, *signed_manifest); !sent) {
+				failed.push_back(sent.error());
+			}
+			static_cast<void>(fs::remove(place));
+		} else if (file.is_executable && !fs::set_flags(place, fs::EXECUTABLE)) {
+			warnings.push_back(place + ": can't be marked executable");
 		}
 	}
 	InstalledPackage record{.name = manifest.name, .version = manifest.version, .reason = step.reason,
 		.installed_at = static_cast<std::int64_t>(std::time(nullptr)), .provides = manifest.provides, .needs = manifest.needs,
-		.commands = {}, .library_directory = {}, .files = manifest.files};
-	const auto old = installed.find(manifest.name);
+		.commands = {}, .library_directory = {}, .files = manifest.files, .replaced = replaced};
 	if (old != installed.end()) {
-		std::set<std::string> kept;
-		for (const auto &file : manifest.files) {
-			kept.insert(file.path);
-		}
+		const auto old_manifest = cache.installed_manifest(manifest.name);
+		const auto is_kept = [&manifest](const PackageFile &had) {
+			return std::ranges::any_of(manifest.files,
+				[&had](const PackageFile &file) { return file.path == had.path && file.is_system == had.is_system; });
+		};
 		for (const auto &file : old->second.files) {
-			if (!kept.contains(file.path)) {
+			if (is_kept(file)) {
+				continue;
+			}
+			if (!file.is_system) {
 				const auto path = directory + "/" + file.path;
 				static_cast<void>(fs::remove(path));
 				files::remove_empty_directories(files::directory_of(path), directory);
+			} else if (!std::ranges::contains(old->second.replaced, file.path)) {
+				if (const auto removed = detail::remove_system_file(file, old_manifest); !removed) {
+					warnings.push_back(removed.error() + " (of " + manifest.name + " " + old->second.version + ")");
+				}
 			}
 		}
 		for (const auto &command : old->second.commands) {
@@ -231,15 +329,27 @@ std::expected<InstalledPackage, std::string> install(const Cache &cache, const S
 					+ "'s libraries are found only by its own programs" + (why.empty() ? "" : " (" + why + ")"));
 		}
 	}
-	if (!cache.save_installed(record)) {
+	if (files::is_directory(directory) && files::names_in(directory).empty()) {
+		static_cast<void>(fs::remove(directory));	// only system files
+	}
+	// The record even when a system file failed: verify shows which, install again puts it
+	if (!cache.save_installed_manifest(manifest.name, *signed_manifest) || !cache.save_installed(record)) {
 		return std::unexpected(manifest.name + ": installed, but its record can't be written");
+	}
+	if (!failed.empty()) {
+		return std::unexpected(manifest.name + ": installed but for " + detail::joined(failed) + " (pkg verify " + manifest.name
+			+ ")");
 	}
 	return record;
 }
 
 std::expected<void, std::string> remove(const Cache &cache, const InstalledPackage &package)
 {
+	if (!is_removable(package)) {
+		return std::unexpected(why_not_removable(package));
+	}
 	const auto directory = layout::package_directory(package.name);
+	const auto manifest = cache.installed_manifest(package.name);
 	std::vector<std::string> stayed;
 	for (const auto &command : package.commands) {
 		const auto path = detail::link_path(command);
@@ -251,6 +361,12 @@ std::expected<void, std::string> remove(const Cache &cache, const InstalledPacka
 		stayed.push_back(std::string{layout::LIBRARY_PATHS} + " (its line " + package.library_directory + ")");
 	}
 	for (const auto &file : package.files) {
+		if (file.is_system) {
+			if (const auto removed = detail::remove_system_file(file, manifest); !removed) {
+				stayed.push_back(removed.error());
+			}
+			continue;
+		}
 		const auto path = directory + "/" + file.path;
 		if (fs::exists(path) && !fs::remove(path)) {
 			stayed.push_back(path);
@@ -260,25 +376,39 @@ std::expected<void, std::string> remove(const Cache &cache, const InstalledPacka
 	if (files::is_directory(directory) && files::names_in(directory).empty()) {
 		static_cast<void>(fs::remove(directory));
 	}
-	if (!cache.forget_installed(package.name)) {
-		stayed.push_back(layout::installed_file(package.name));
-	}
 	if (!stayed.empty()) {
-		std::string list;
-		for (const auto &path : stayed) {
-			list += (list.empty() ? "" : ", ") + path;
-		}
-		return std::unexpected("these couldn't be removed: " + list);
+		return std::unexpected("these couldn't be removed: " + detail::joined(stayed) + " (still installed)");
+	}
+	if (!cache.forget_installed(package.name)) {
+		return std::unexpected("its record " + layout::installed_file(package.name) + " couldn't be removed");
 	}
 	return {};
+}
+
+bool is_removable(const InstalledPackage &package)
+{
+	return package.replaced.empty();
+}
+
+std::string why_not_removable(const InstalledPackage &package)
+{
+	std::string list;
+	for (const auto &path : package.replaced) {
+		list += (list.empty() ? "/" : ", /") + path;
+	}
+	return "it replaced what was there before (" + list + "): it can be upgraded, not removed";
+}
+
+std::string place_of(const std::string_view package, const PackageFile &file)
+{
+	return file.is_system ? file.path : layout::package_directory(package) + "/" + file.path;
 }
 
 std::vector<std::string> verify(const InstalledPackage &package)
 {
 	std::vector<std::string> problems;
-	const auto directory = layout::package_directory(package.name);
 	for (const auto &file : package.files) {
-		const auto path = directory + "/" + file.path;
+		const auto path = place_of(package.name, file);
 		fs::Entry entry;
 		if (!fs::status(path, entry) || entry.type != fs::Type::REGULAR) {
 			problems.push_back(path + ": missing");

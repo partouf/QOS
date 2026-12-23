@@ -50,6 +50,17 @@ package), `tools/bindist_mock.py` (a stand-in for the service),
   `Docs/FsLayers.md`): nothing half-fetched lands on the data partition
   (below, "Memory").
 - **Resolving with an existing library**, not our own: libsolv (below).
+- **System files** (2026-12-23): a package may put files outside its
+  directory, at their path from the root (`"system": true` in the
+  manifest), for `bin/linux` and for collections of base files (the Linux
+  loader and libraries, a CA bundle). On the QOS volume in `bin/`, `sbin/`,
+  `lib/` and `etc/`, through `sbin/update`, which checks each file against
+  the package's **signed manifest** (not the file's own signature, so
+  unsigned files such as those of `etc/` can go too); on the data
+  partition anywhere but `data/pkg/` and `data/var/pkg/`, written by `pkg`.
+  A package that replaced a file that was there before (not another
+  package's: `bin/linux` of the image) **can't be removed**, only upgraded.
+  Below, "System files".
 
 ## The manifest's needs and provides
 
@@ -318,6 +329,91 @@ remove), written in place (the QOS volume's `etc/` has no room for a
 second file). Other ways: copy the libraries into `data/lib` (already
 listed; space twice, name conflicts) or a second, data-partition list of
 directories for QKernel (a kernel change).
+
+### System files
+
+A file of the manifest with `"system": true` has its path from the root,
+not from `data/pkg/NAME/` (`manifest.h`, `system_place_of`):
+
+| place | path | who writes it |
+|---|---|---|
+| the QOS volume | `bin/`, `sbin/`, `lib/` or `etc/` and a name of up to 12 characters (the QOS format's; one level), not `etc/links.conf`, `etc/libpaths` (`pkg` writes them line by line) or `etc/update.new` (`update`'s) | `sbin/update` (group 1), asked by `pkg` |
+| the data partition | `data/...`, not `data/pkg/...` or `data/var/pkg/...` | `pkg` itself, as its other files (`.pkgnew`, checked, renamed) |
+
+A system file and a file of the package's directory can't share a path
+(the archive holds both by their manifest path). Commands are only files
+of the package's directory; a system file in `bin/` is reached as any
+other there. Libraries in a system `lib/` don't add a line to
+`etc/libpaths` (`lib/` is searched anyway).
+
+**Installing.** Before anything is unpacked: a system file another
+installed package has refuses the install ("/bin/linux is linux's"); one
+that exists and wasn't this package's (an older version's) is
+**replaced**, and the record lists it (`replaced bin/linux`). A package
+with files for the QOS volume needs `pkg` in groups 0 to 3 (`sudo pkg`),
+else it is refused before anything is written. The archive is unpacked
+as usual, files for the QOS volume into `pkg`'s own `/tmp`
+(`tmp/system/PATH`, `layout::SYSTEM_STAGING`); each of those is then sent
+to `update`'s daemon (`system_files.h`) with the version's `manifest.json`
+and `manifest.sig` from the cache, and removed from `/tmp`. The signed
+manifest is kept with the record (`data/var/pkg/manifests/NAME/`), for
+removing the files later when BinDist and the cache no longer have that
+version. If `update` refuses a file, the record is still written and the
+install reports the file (`pkg verify` shows it; installing again sends it
+again).
+
+**`update`'s side** (`Src/user/update/installing.cpp`, requests in
+`protocol.h`): `package-file TARGET SIZE MANIFEST SIGNATURE` followed by
+the manifest, its signature and the file. It refuses a caller of a group
+above 3, a target that isn't a place on the QOS volume, a manifest whose
+signature isn't valid against `etc/trusted_keys` (only while that is of
+group 0; development keys only when the key file lists one, as for
+modules), a manifest that doesn't list TARGET as a system file, and a file
+whose size or SHA-256 isn't the manifest's (SHA-256 of its own,
+`Src/cpp/signing/sha256.cpp`, FIPS 180-4: `update` has no OpenSSL). Then
+it writes `etc/update.new`, marks it executable if the manifest says so,
+reads it back and renames it over TARGET. The file is then of group 1
+(`update`'s: `fs` gives a file its creator's group and has no export to
+change it), so only groups 0 and 1 change it afterwards: `bin/linux` from
+a package can't be replaced from group 2 to 5 as the image's (group 4)
+could. `package-remove TARGET MANIFEST SIGNATURE` removes TARGET if the
+signed manifest lists it and the file there is the listed one (size and
+SHA-256); a TARGET that isn't there is removed already. `update` reads
+the manifest with `pkg`'s own `manifest.cpp` (no `std::set` in it: `update`
+doesn't link libstdc++'s library).
+
+**Removing and upgrading.** `remove` (and `autoremove`, which skips it)
+refuses a package with replaced files, before anything is removed:
+"it replaced what was there before (/bin/linux): it can be upgraded, not
+removed". Otherwise system files go as the package's other files, those
+on the QOS volume through `update` with the installed manifest, those on
+the data partition by `pkg`, with directories left empty up to `data/`;
+if any stays, the record stays too. An upgrade removes the system files
+of the old version that the new one hasn't (a replaced one stays where it
+is); a replaced file stays replaced in the new version.
+
+**Publishing:** in the staged tree, `system/` holds the system files at
+their path (`system/bin/linux`, `system/data/linux/lib/libc.so.6`);
+`pkg_publish.py` checks the places as `pkg` does, refuses a path that is
+both, and derives needs only from QOS's own ELF files (the package's and
+the system files on the QOS volume), not from those on the data partition
+(Linux's libraries need Linux's).
+
+**Tested** (64-bit, a copy of `Output/test64.img`, the mock on port 8766,
+`sbin/probed` in group 2 running each step, 2026-12-23): `linux` (the
+system files `bin/linux`, `Output/x86_64/linux.prt`, and
+`data/linuxbase/lib/libbase.txt`): installed, `update` logged "installed
+bin/linux (linux 1.0.0, signed with a development key)", `ls -l /bin`
+showed `linux` of group 1, `files` (marked `(system)`), `verify` intact,
+`remove` refused; `base` (`etc/basetest` new on the QOS volume, two files
+in `data/basefiles`, `share/README` in its directory): installed, read
+back, `owner /etc/basetest`, removed (`update` logged "removed
+etc/basetest"), `etc/basetest` gone; `thief` (also `bin/linux`):
+refused, "/bin/linux is linux's"; `linux` 1.0.1 (`libbase.txt` replaced by
+`libnew.txt`): `upgrade` removed the old one, put the new one, `remove`
+still refused; `pkg` run in group 4 for `base`: `update` refused its
+`etc/` file ("only for groups 0 to 3"), now refused by `pkg` before
+anything is written.
 
 ### Memory: downloads in /tmp
 

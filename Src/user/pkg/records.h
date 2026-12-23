@@ -20,7 +20,10 @@
 //   needs so:libz.so
 //   command hello                        (a launcher data/bin/hello)
 //   library-directory data/pkg/greet/lib (a line of etc/libpaths)
-//   file SIZE SHA256 x PATH              (x: executable, -: not)
+//   file SIZE SHA256 x PATH              (x: executable, -: not; xs, -s: a system
+//                                         file, PATH from the root)
+//   replaced bin/linux                   (a system file that was there before, not a package's:
+//                                         the package can't be removed)
 
 #include "manifest.h"
 
@@ -66,6 +69,7 @@ struct InstalledPackage {
 	bool is_linked = true;	// false: installed with --no-links, its commands reached only in data/pkg/NAME/bin
 	std::string library_directory;		// the line added to etc/libpaths; empty if none
 	std::vector<PackageFile> files;
+	std::vector<std::string> replaced{};	// system files it replaced that no package had: no remove
 };
 
 std::string format_state(const PackageState &state);

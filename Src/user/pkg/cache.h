@@ -18,6 +18,12 @@
 
 namespace pkg {
 
+// A manifest as it came, with its signature (manifest.sig)
+struct SignedManifest {
+	std::string text;
+	std::string signature;
+};
+
 enum class Access : std::uint8_t {
 	READ,	// a shared lock
 	CHANGE,	// an exclusive lock
@@ -36,6 +42,8 @@ public:
 	bool save_version(std::string_view name, std::string_view version, std::string_view manifest,
 		std::string_view signature, const std::vector<RemoteFile> &files) const;
 	std::optional<std::vector<RemoteFile>> remote_files(std::string_view name, std::string_view version) const;
+	// A fetched version's manifest and signature, as saved (not checked again)
+	std::optional<SignedManifest> signed_manifest(std::string_view name, std::string_view version) const;
 
 	// Every known version whose manifest is still validly signed and for
 	// this release and arch; problems gets a line for each that isn't
@@ -43,7 +51,13 @@ public:
 
 	InstalledSet installed(std::vector<std::string> &problems) const;
 	bool save_installed(const InstalledPackage &package) const;
+	// The record gone, and the installed manifest with it
 	bool forget_installed(std::string_view name) const;
+	// The signed manifest of the version installed, kept beside the records
+	// (layout::INSTALLED_MANIFESTS) after BinDist and the cache have
+	// dropped that version
+	bool save_installed_manifest(std::string_view name, const SignedManifest &manifest) const;
+	std::optional<SignedManifest> installed_manifest(std::string_view name) const;
 
 private:
 	Cache() = default;

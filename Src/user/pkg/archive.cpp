@@ -23,8 +23,8 @@ constexpr std::string_view NEW_SUFFIX = ".pkgnew";
 // Each file of the archive written beside its place and checked against the manifest
 class Unpacker : public TarSink {
 public:
-	Unpacker(const Manifest &manifest, const std::string_view destination)
-		: destination_{destination}
+	Unpacker(const Manifest &manifest, const Places &places)
+		: places_{places}
 	{
 		for (const auto &file : manifest.files) {
 			expected_.emplace(file.path, &file);
@@ -55,9 +55,13 @@ public:
 		if (size >= fs::NO_SIZE) {
 			return refuse(std::string{path} + ": bigger than a file can be (4GB)");
 		}
+		const auto place_of = places_.find(found->first);
+		if (place_of == places_.end()) {
+			return refuse(std::string{path} + ": no place for it");
+		}
 		current_ = found->second;
 		found->second = nullptr;
-		const auto place = destination_ + "/" + current_->path;
+		const auto &place = place_of->second;
 		new_path_ = place + std::string{NEW_SUFFIX};
 		if (!files::make_directories(files::directory_of(place))) {
 			return refuse(place + ": its directory can't be made");
@@ -137,7 +141,7 @@ private:
 		return true;
 	}
 
-	std::string destination_;
+	const Places &places_;
 	std::map<std::string, const PackageFile *> expected_;	// nullptr once it arrived
 	std::vector<std::string> written_;
 	const PackageFile *current_ = nullptr;
@@ -161,8 +165,7 @@ struct InflateEnd {
 
 namespace pkg::archive {
 
-std::expected<void, std::string> unpack(const std::string_view archive_path, const Manifest &manifest,
-	const std::string_view destination)
+std::expected<void, std::string> unpack(const std::string_view archive_path, const Manifest &manifest, const Places &places)
 {
 	const auto size = fs::size(archive_path);
 	if (size == fs::NO_SIZE) {
@@ -172,7 +175,7 @@ std::expected<void, std::string> unpack(const std::string_view archive_path, con
 	if (inflateInit2(stream.get(), 15 + 32) != Z_OK) {	// 15 + 32: a gzip (or zlib) header, found by inflate
 		return std::unexpected("zlib can't be started");
 	}
-	detail::Unpacker unpacker{manifest, destination};
+	detail::Unpacker unpacker{manifest, places};
 	TarReader reader{unpacker};
 	std::vector<char> input(detail::PIECE);
 	std::vector<std::byte> output(detail::PIECE);

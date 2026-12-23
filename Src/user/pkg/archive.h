@@ -1,6 +1,7 @@
 #pragma once
 
-// A package's archive (.tar.gz) unpacked into its directory: read from
+// A package's archive (.tar.gz) unpacked, each file to its place (the
+// package's directory, a system file's place): read from
 // pkg's /tmp a piece at a time, inflated by zlib (lib/libz.so) and read
 // by TarReader as it comes, so the archive is held once (in /tmp) and
 // never whole in the program's own memory. Each file goes to
@@ -12,12 +13,15 @@
 #include "manifest.h"
 
 #include <expected>
+#include <map>
 #include <string>
 #include <string_view>
 
 namespace pkg::archive {
 
-std::expected<void, std::string> unpack(std::string_view archive_path, const Manifest &manifest,
-	std::string_view destination);
+// Where each file of the manifest (by its path) goes, from the root
+using Places = std::map<std::string, std::string>;
+
+std::expected<void, std::string> unpack(std::string_view archive_path, const Manifest &manifest, const Places &places);
 
 } // namespace pkg::archive

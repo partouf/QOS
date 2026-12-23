@@ -47,7 +47,7 @@ sources_of() {
 	telnet) echo "tools/tests/telnet_test.cpp Src/modules/netterm/telnet.cpp" ;;
 	syslog) echo "tools/tests/syslog_test.cpp Src/user/libraries/syslog/message.cpp" ;;
 	bindist) echo "tools/tests/bindist_test.cpp $BINDIST/responses.cpp $BINDIST/settings.cpp $BINDIST/types.cpp" ;;
-	pkg) echo "tools/tests/pkg_test.cpp $PKG/manifest.cpp $PKG/package_versions.cpp $PKG/resolver.cpp $PKG/tar_reader.cpp
+	pkg) echo "tools/tests/pkg_test.cpp $PKG/manifest.cpp $PKG/package_versions.cpp $PKG/version_order.cpp $PKG/resolver.cpp $PKG/tar_reader.cpp
 		$PKG/records.cpp $BINDIST/settings.cpp $BINDIST/types.cpp" ;;
 	malloc) echo "tools/tests/malloc_test.cpp" ;;
 	names) echo "tools/tests/names_test.cpp Src/user/compat/posix/sockets/address_text.cpp Src/user/compat/posix/sockets/hosts_file.cpp
@@ -60,7 +60,7 @@ sources_of() {
 	key_sequences) echo "tools/tests/key_sequences_test.cpp Src/modules/channels/key_sequences.cpp" ;;
 	grid) echo "tools/tests/grid_test.cpp Src/modules/channels/grid.cpp Src/modules/channels/unicode.cpp" ;;
 	monocypher) echo "tools/tests/monocypher_test.cpp third_party/monocypher/src/monocypher.c" ;;
-	signing) echo "tools/tests/signing_test.cpp Src/cpp/signing/signed_file.cpp third_party/monocypher/src/monocypher.c" ;;
+	signing) echo "tools/tests/signing_test.cpp Src/cpp/signing/signed_file.cpp Src/cpp/signing/sha256.cpp third_party/monocypher/src/monocypher.c" ;;
 	dns) echo "tools/tests/dns_test.cpp" ;;
 	disk_interface) echo "tools/tests/disk_interface_test.cpp Src/modules/usb/disk_interface.cpp" ;;
 	hotkeys) echo "tools/tests/hotkeys_test.cpp Src/modules/hotkeys/settings.cpp $CONFIG" ;;

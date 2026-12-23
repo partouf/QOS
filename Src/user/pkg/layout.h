@@ -9,6 +9,10 @@
 //   data/var/pkg/packages/NAME/state  what `pkg update` last saw (records.h)
 //   data/var/pkg/packages/NAME/VERSION/{manifest.json,manifest.sig,files}
 //   data/var/pkg/installed/NAME       an installed package's record (records.h)
+//   data/var/pkg/manifests/NAME/{manifest.json,manifest.sig}
+//                                     an installed package's signed manifest: what sbin/update
+//                                     checks when its files on the QOS volume are removed
+//   tmp/system/PATH                   a system file for the QOS volume, until sbin/update took it
 //   tmp/NAME-VERSION.tar.gz           an archive while it is installed: in the program's own
 //                                     memory layer (/tmp), never on the data partition
 //   etc/libpaths                      a line data/pkg/NAME/lib for each package with libraries
@@ -25,6 +29,8 @@ constexpr std::string_view CACHE = "data/var/pkg";
 constexpr std::string_view LOCK_FILE = "data/var/pkg/lock";
 constexpr std::string_view PACKAGE_STATES = "data/var/pkg/packages";
 constexpr std::string_view INSTALLED = "data/var/pkg/installed";
+constexpr std::string_view INSTALLED_MANIFESTS = "data/var/pkg/manifests";
+constexpr std::string_view SYSTEM_STAGING = "tmp/system";	// in pkg's memory layer, as DOWNLOADS
 constexpr std::string_view DOWNLOADS = "tmp";	// pkg's own memory layer (fs::Layer::MEMORY)
 constexpr std::string_view PACKAGES_ROOT = "data/pkg/";
 constexpr std::string_view COMMANDS = "data/bin";
@@ -38,6 +44,7 @@ std::string package_directory(std::string_view name);
 std::string state_file(std::string_view name);
 std::string version_directory(std::string_view name, std::string_view version);
 std::string installed_file(std::string_view name);
+std::string installed_manifest_directory(std::string_view name);
 
 // The target of the link at path (from the root, as etc/links.conf has
 // it); nullopt if path is no link

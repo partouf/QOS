@@ -65,15 +65,30 @@ private:
 			answer("refused: not a request");
 			return;
 		}
-		if (!header || received_.size() - header->length < header->size) {
+		if (!header || received_.size() - header->length < header->body_size()) {
 			return;	// more to come
 		}
-		const std::span file{reinterpret_cast<const std::uint8_t *>(received_.data() + header->length), header->size};
-		const auto line = installing::install(header->target, file);
+		const auto line = carry_out(*header, std::string_view{received_}.substr(header->length));
 		qos::runtime::println("update: {} (for a program of group {})", line, group_);
 		answer(line);
 		received_.clear();
 		received_.shrink_to_fit();
+	}
+
+	// The request's body: the manifest and its signature first, then the file
+	std::string carry_out(const protocol::Header &header, const std::string_view body) const
+	{
+		const auto manifest = body.substr(0, header.manifest_size);
+		const auto signature = body.substr(header.manifest_size, header.signature_size);
+		const auto rest = body.substr(header.manifest_size + header.signature_size, header.size);
+		const std::span file{reinterpret_cast<const std::uint8_t *>(rest.data()), rest.size()};
+		switch (header.kind) {
+		case protocol::Kind::INSTALL: return installing::install(header.target, file);
+		case protocol::Kind::PACKAGE_FILE:
+			return installing::install_package_file(header.target, file, manifest, signature, group_);
+		case protocol::Kind::PACKAGE_REMOVE: return installing::remove_package_file(header.target, manifest, signature, group_);
+		}
+		return "refused: not a request";
 	}
 
 	void answer(const std::string &line) { answer_ = line + "\n"; }
