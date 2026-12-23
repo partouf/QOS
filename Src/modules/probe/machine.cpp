@@ -3,19 +3,8 @@
 
 #include "qos/cpuid.h"
 #include "qos/io.h"
-#include "qos/modules/debug.h"
 
 #include <cstdint>
-
-namespace probe::machine::detail {
-
-constexpr std::uint16_t RESET_CONTROL = 0xCF9;
-constexpr std::uint8_t RESET_FULL = 0x06;	// a hard reset (bit 1), carried out (bit 2)
-constexpr std::uint16_t KEYBOARD_STATUS = 0x64;
-constexpr std::uint8_t KEYBOARD_INPUT_FULL = 1u << 1;
-constexpr std::uint8_t KEYBOARD_PULSE_RESET = 0xFE;
-
-} // namespace probe::machine::detail
 
 namespace probe::machine {
 
@@ -60,25 +49,6 @@ std::uint32_t control(const std::uint32_t number)
 	default: break;
 	}
 	return static_cast<std::uint32_t>(value);
-}
-
-void restart()
-{
-	debug::log("probe: restarting\n");
-	asm volatile("cli");
-	qos::outb(detail::RESET_CONTROL, detail::RESET_FULL);
-	for (std::uint32_t i = 0; i < 100000 && (qos::inb(detail::KEYBOARD_STATUS) & detail::KEYBOARD_INPUT_FULL) != 0; ++i) {
-	}
-	qos::outb(detail::KEYBOARD_STATUS, detail::KEYBOARD_PULSE_RESET);
-	// a triple fault: no interrupt table, then an interrupt
-	const struct [[gnu::packed]] {
-		std::uint16_t limit;
-		std::uintptr_t base;	// LIDT reads 6 bytes in 32-bit code, 10 in 64-bit code
-	} empty{0, 0};
-	asm volatile("lidt %0; int3" : : "m"(empty));
-	for (;;) {
-		asm volatile("hlt");
-	}
 }
 
 } // namespace probe::machine

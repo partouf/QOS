@@ -220,13 +220,16 @@ when installed, 1 when refused). The daemon:
 4. answers `installed mods/NAME (signed with a release key): used from the next boot`.
 
 QKernel installs modules only at boot, so a module installed this way
-takes effect at the next boot; until then the running one stays.
+takes effect at the next boot (`sudo reboot` restarts the machine:
+`sbin/reboot`, groups 0-3, which flushes the disks first); until then the
+running one stays.
 
 ### QKernel through the updater
 
     update FILE QKernel
 
-replaces QKernel itself (the user's choice), used from the next restart:
+replaces QKernel itself (the user's choice), used from the next restart
+(`sudo reboot`, `sbin/reboot`):
 
 1. the daemon checks the signature exactly as for a module (a release
    image: release keys only). **This is the only check of QKernel:** stage

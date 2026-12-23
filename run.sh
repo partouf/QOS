@@ -44,7 +44,8 @@
 # The CPU is the host's (-cpu host: its features as CPUID reports them,
 # RDSEED and RDRAND among them, which getentropy needs); CPU=model for
 # another, e.g. CPU=qemu32 (QEMU's default: no NX, no RDSEED or RDRAND).
-# -no-reboot is always set: a triple fault stops QEMU instead of rebooting.
+# -no-reboot is set: a triple fault (or a restart) stops QEMU instead of
+# rebooting; REBOOT=1 leaves it out, so a restart (sudo reboot) boots again.
 # QEMU gets SMP processors (default 6, Docs/SMP.md): SMP=1 ./run.sh for one.
 # SMP_TOPOLOGY gives them a layout (QEMU's -smp keys), e.g.
 # SMP=8 SMP_TOPOLOGY=sockets=1,cores=4,threads=2 for 4 cores with
@@ -166,7 +167,7 @@ if [ $usb -eq 1 ]; then
 	fi
 fi
 set -- -serial "file:${serial:-serial.log}" "$@"
-set -- -enable-kvm -cpu "${CPU:-host}" -no-reboot -smp "$SMP${SMP_TOPOLOGY:+,$SMP_TOPOLOGY}" "$@"
+set -- -enable-kvm -cpu "${CPU:-host}" $([ "$REBOOT" = 1 ] || echo -no-reboot) -smp "$SMP${SMP_TOPOLOGY:+,$SMP_TOPOLOGY}" "$@"
 
 if [ $gdb -eq 1 ]; then
 	set -- "$@" -S -gdb tcp::1234

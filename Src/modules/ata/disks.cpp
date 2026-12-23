@@ -263,6 +263,18 @@ bool flush(const Disk disk)
 	return done;
 }
 
+bool flush_all()
+{
+	bool all_done = true;
+	for (std::uint32_t number = 0; number < DISKS; ++number) {
+		const auto disk = static_cast<Disk>(number);
+		if (detail::writable_drive(disk) != nullptr && !disks::flush(disk)) {
+			all_done = false;
+		}
+	}
+	return all_done;
+}
+
 bool allow_writes(const Disk disk, const std::uint32_t program)
 {
 	if (detail::drive(disk) == nullptr) {

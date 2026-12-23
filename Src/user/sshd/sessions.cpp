@@ -3,6 +3,7 @@
 #include "commands.h"
 #include "logins.h"
 #include "relay.h"
+#include "sftp_handles.h"
 
 #include "qos/runtime/print.h"
 
@@ -35,6 +36,7 @@ struct Session {
 	std::optional<logins::Window> window;	// the client asked for a terminal
 	sftp_session sftp = nullptr;	// the subsystem "sftp" (scp, sftp), served by libssh
 	bool has_sftp_data = false;	// it got some since the loop last looked
+	sftp_handles::OpenedFiles sftp_files;
 	ssh_channel_callbacks_struct channel_callbacks{};
 };
 
@@ -99,36 +101,39 @@ int on_env(ssh_session, ssh_channel, const char *, const char *, void *)
 	return 0;
 }
 
-// The bytes at the start of data that make whole SFTP packets (each a
-// big-endian length, then that many bytes)
-std::uint32_t whole_packets_length(const std::span<const std::uint8_t> data)
+// The length of the whole SFTP packet (a big-endian length, then that many
+// bytes) at the start of data; 0 if only a piece of one is there
+std::uint32_t whole_packet_length(const std::span<const std::uint8_t> data)
 {
 	constexpr std::uint32_t LENGTH_BYTES = 4;
-	std::uint32_t whole = 0;
-	while (data.size() - whole >= LENGTH_BYTES) {
-		const auto at = data.subspan(whole, LENGTH_BYTES);
-		const std::uint32_t packet = std::uint32_t{at[0]} << 24 | std::uint32_t{at[1]} << 16
-			| std::uint32_t{at[2]} << 8 | at[3];
-		if (packet > data.size() - whole - LENGTH_BYTES) {
-			break;
-		}
-		whole += LENGTH_BYTES + packet;
+	if (data.size() < LENGTH_BYTES) {
+		return 0;
 	}
-	return whole;
+	const std::uint32_t packet = std::uint32_t{data[0]} << 24 | std::uint32_t{data[1]} << 16
+		| std::uint32_t{data[2]} << 8 | data[3];
+	return packet > data.size() - LENGTH_BYTES ? 0 : LENGTH_BYTES + packet;
 }
 
 // From the subsystem "sftp" on, the channel's data goes to libssh's SFTP
-// server, which carries out each request with the POSIX calls (libposix).
-// Only whole packets: given a piece of one at the end, libssh's callback
-// fails after it carried out the others, and gets them all again (what a
-// data callback doesn't take stays for the next call).
-int on_sftp_data(const ssh_session ssh, const ssh_channel channel, void *data, const std::uint32_t length,
-	const int is_stderr, void *userdata)
+// server, which carries out each request with the POSIX calls (libposix),
+// one whole packet at a time (sshd::sftp_handles). Only whole packets:
+// given a piece of one at the end, libssh's callback fails after it carried
+// out the others, and gets them all again (what a data callback doesn't
+// take stays for the next call).
+int on_sftp_data(const ssh_session ssh, const ssh_channel channel, void *data, const std::uint32_t length, int,
+	void *userdata)
 {
 	auto &session = of(userdata);
 	session.has_sftp_data = true;
-	const auto whole = whole_packets_length({static_cast<const std::uint8_t *>(data), length});
-	return whole == 0 ? 0 : sftp_channel_default_data_callback(ssh, channel, data, whole, is_stderr, &session.sftp);
+	const std::span<std::uint8_t> bytes{static_cast<std::uint8_t *>(data), length};
+	std::uint32_t taken = 0;
+	for (std::uint32_t packet; (packet = whole_packet_length(bytes.subspan(taken))) != 0; taken += packet) {
+		const int result = session.sftp_files.serve(ssh, channel, bytes.subspan(taken, packet), session.sftp);
+		if (result < 0) {
+			return result;
+		}
+	}
+	return static_cast<int>(taken);
 }
 
 int on_subsystem(const ssh_session ssh, const ssh_channel channel, const char *name, void *userdata)

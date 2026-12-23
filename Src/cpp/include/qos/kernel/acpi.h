@@ -93,7 +93,15 @@ QOS_CALL std::uint32_t read(std::uint32_t index, std::uint32_t offset, void *out
 // The index of the first table with this signature, ::acpi::NONE if none
 QOS_CALL std::uint32_t find(std::string_view signature);
 
-// Register table, read and find as QKernel's module "acpi" (acpi_module.cpp)
+// Restart the machine (Src/cpp/kernel/devices/restart.cpp), with
+// interrupts off, trying each way in turn: the FADT's reset register if the
+// FADT says it has one (RESET_REG_SUP; in I/O or memory space), the reset
+// control register 0xCF9, the keyboard controller, a triple fault. Disks
+// are not flushed here (that is the module ata's: whoever restarts asks it
+// first). On the boot processor.
+[[noreturn]] QOS_CALL void restart();
+
+// Register table, read, find and restart as QKernel's module "acpi" (acpi_module.cpp)
 QOS_CALL bool register_exports();
 
 } // namespace qos::acpi

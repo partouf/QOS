@@ -20,6 +20,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -85,6 +86,10 @@ Place place_of(const descriptors::OpenFile number)
 
 namespace qos::posix::files::detail {
 
+// umask's: of a new file's mode, only the execute bits it leaves mean
+// something (fs::EXECUTABLE)
+constinit mode_t creation_mask = 022;
+
 // The path of an open file or directory, as POSIX calls take it (absolute);
 // nothing with errno for other kinds (EINVAL) and what isn't open (EBADF)
 std::optional<std::string> posix_path_of(const int fd)
@@ -102,10 +107,20 @@ std::optional<std::string> posix_path_of(const int fd)
 
 } // namespace qos::posix::files::detail
 
+// A file made here (O_CREAT) is executable if mode, less umask's bits, has
+// an execute bit, as POSIX makes a file with mode (scp and sftp uploads,
+// compilers' output)
 int open(const char *path, const int flags, ...)
 {
 	namespace detail = qos::posix::files::detail;
 	namespace descriptors = qos::posix::descriptors;
+	mode_t mode = 0;
+	if ((flags & O_CREAT) != 0) {
+		va_list arguments;
+		va_start(arguments, flags);
+		mode = static_cast<mode_t>(va_arg(arguments, int));
+		va_end(arguments);
+	}
 	if (path == nullptr) {
 		return descriptors::failed(EFAULT);
 	}
@@ -160,6 +175,10 @@ int open(const char *path, const int flags, ...)
 	if (!exists && !fs::create(name)) {
 		descriptors::release(fd);
 		return descriptors::failed(qos::posix::paths::why_not_made(name));
+	}
+	if (!exists && (mode & ~detail::creation_mask & (S_IXUSR | S_IXGRP | S_IXOTH)) != 0) {
+		// a place that keeps no flags (a layer) makes the file all the same
+		static_cast<void>(fs::set_flags(name, fs::EXECUTABLE));
 	}
 	auto *const path_copy = static_cast<char *>(malloc(name.size() == 0 ? 1 : name.size()));
 	if (path_copy == nullptr) {
@@ -407,11 +426,11 @@ int rename(const char *from, const char *to)
 	return qos::posix::descriptors::failed(may_take ? qos::posix::paths::why_not_made(target) : EACCES);
 }
 
-// QOS keeps no modes besides "executable" (chmod): the mask is kept and
-// reported, and changes nothing
+// QOS keeps no modes besides "executable" (chmod): of the mask only the
+// execute bits count, for the files open makes
 mode_t umask(const mode_t mask)
 {
-	static mode_t current = 022;
+	auto &current = qos::posix::files::detail::creation_mask;
 	const mode_t previous = current;
 	current = mask & 0777;
 	return previous;

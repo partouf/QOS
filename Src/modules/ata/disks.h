@@ -29,6 +29,7 @@ bool read(Disk disk, std::uint64_t lba, std::uint32_t count, std::span<std::byte
 bool write(Disk disk, std::uint64_t lba, std::uint32_t count, std::span<const std::byte> data);
 bool write_boot(Disk disk, std::span<const std::byte> data);
 bool flush(Disk disk);
+bool flush_all();	// every disk that can be written; false if one failed
 // The memdisk rule lifted for disk, until restart (program: who asked, for
 // the line it prints); false if there is no such disk
 bool allow_writes(Disk disk, std::uint32_t program);

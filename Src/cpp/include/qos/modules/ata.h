@@ -443,4 +443,11 @@ enum class RawResult : std::uint32_t {
 // as flush()
 [[nodiscard]] RawResult raw_flush(Disk disk);
 
+// ata::flush_all() -> whether everything written to every disk so far is
+// on the medium, as flush() does it for each disk that can be written
+// (not those only read, from a disk in memory). For whoever is about to
+// restart the machine (sbin/reboot, then acpi::restart): programs of groups
+// 0-3 (programs::GROUP_PRIVILEGED_USERS and up).
+[[nodiscard]] bool flush_all();
+
 } // namespace ata

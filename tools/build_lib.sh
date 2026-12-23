@@ -537,7 +537,7 @@ build_module() {
 		link_module netsockets Src/modules/netsockets $NETSTACK_CALLS ;;
 	netterm) LINK_EXTRA="$imports $OUT/libchannels.so $OUT/libnetstack.so" link_module netterm Src/modules/netterm $NETSTACK_CALLS ;;
 	thermal) LINK_EXTRA="$imports $OUT/libpci.so" link_module thermal Src/modules/thermal Src/cpp/common/text_line.cpp ;;
-	probe) LINK_EXTRA="$imports $OUT/libata.so $OUT/libdebug.so" link_module probe Src/modules/probe ;;
+	probe) LINK_EXTRA="$imports $OUT/libata.so $OUT/libacpi.so" link_module probe Src/modules/probe ;;
 	perf) LINK_EXTRA="$imports $OUT/libcpus.so $OUT/libdebug.so $OUT/libevents.so $OUT/libprograms.so" link_module perf Src/modules/perf Src/cpp/common/text_line.cpp ;;
 	hdaudio) LINK_EXTRA="$imports $OUT/libpci.so $OUT/libdebug.so $OUT/libuptime.so $OUT/libprograms.so" link_module hdaudio Src/modules/hdaudio Src/cpp/common/text_line.cpp ;;
 	display) LINK_EXTRA="$imports $OUT/libchannels.so $OUT/libfs.so $OUT/libprograms.so $OUT/libuptime.so" link_module display Src/modules/display ;;
@@ -851,7 +851,7 @@ build_program() {
 # volume, the one that is flashed. To add one: its name here, then
 # ./build.sh NAME (QKernel reads programs from the disk through the module
 # fs). bin holds 25 files at most (the ports' programs included).
-PROGRAMS="ls motd echo lsmod cat ln lsacpi lspci ifconfig logger nettermd partitions temperature probed tasklist ftasklist hashsum df sh sshd smartctl lscpu ntpdate linux smb wayland g19d fdisk mkfs sudo sudod sudokey mount umount update mkdir rmdir rm mv cp touch"
+PROGRAMS="ls motd echo lsmod cat ln lsacpi lspci ifconfig logger nettermd partitions temperature probed tasklist ftasklist hashsum df sh sshd smartctl lscpu ntpdate linux smb wayland g19d fdisk mkfs sudo sudod sudokey mount umount update mkdir rmdir rm mv cp touch chmod reboot"
 # Programs for data/bin on the FAT32 data partition (in $PATH as bin is), not
 # on the QOS volume: for what the system can do without, bin has few places.
 # tools/make_test_disk.sh puts them there; onto a machine with
@@ -872,9 +872,10 @@ TEST_PROGRAMS="hello pathtest bsptest frametest evtest fstest heaptest fattest s
 # partition tables and writing volumes need group 3 or lower), sudo, sudod
 # and sudokey (Docs/Sudo.md), mount and umount (group 3 or lower too:
 # Docs/PartitionedDisk.md), update (group 1: Docs/Signing.md), and the
-# file programs mkdir, rmdir, rm, mv, cp and touch (bin is full; their
-# shared code in Src/user/filetools). sh's initial PATH has /sbin after /bin.
-DAEMON_PROGRAMS="probed nettermd sshd ntpdate wayland g19d fdisk mkfs sudo sudod sudokey mount umount update mkdir rmdir rm mv cp touch"
+# file programs mkdir, rmdir, rm, mv, cp, touch and chmod (bin is full;
+# their shared code in Src/user/filetools), reboot (group 3 or lower).
+# sh's initial PATH has /sbin after /bin.
+DAEMON_PROGRAMS="probed nettermd sshd ntpdate wayland g19d fdisk mkfs sudo sudod sudokey mount umount update mkdir rmdir rm mv cp touch chmod reboot"
 # A release image has neither the module probe (raw disk access, which
 # passes by the files' groups) nor its daemon probed (Docs/Signing.md)
 without_word() {

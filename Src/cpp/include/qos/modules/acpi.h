@@ -4,7 +4,7 @@
 // kernel side qos/kernel/acpi.h): the firmware's ACPI tables, for listing and for
 // whoever decodes one (bin/lsacpi; later drivers such as an HPET module).
 // Plain C++: it needs nothing from QOS. Open to programs and modules; read
-// only.
+// only, except restart() (privileged users).
 //
 // The tables are numbered 0, 1, ...: the RSDT first, then the tables it
 // lists in its order, with the FACS and the DSDT (which the FADT, "FACP",
@@ -67,5 +67,14 @@ std::uint32_t read(std::uint32_t index, std::uint32_t offset, std::span<char> ou
 // acpi::find(signature) -> the index of the first table with this
 // signature ("HPET"), NONE if there is none
 std::uint32_t find(std::string_view signature);
+
+// acpi::restart(): restarts the machine at once; doesn't return. Carried
+// out on the boot processor: the FADT's reset register if it has one, else
+// the reset control register 0xCF9, the keyboard controller, a triple
+// fault. What is written but not yet on the disks is lost: flush them
+// first (ata::flush_all). For programs of groups 0-3 only
+// (programs::GROUP_PRIVILEGED_USERS and up: sbin/reboot, run with sudo); a
+// program of a higher group number that calls it is ended.
+void restart();
 
 } // namespace acpi

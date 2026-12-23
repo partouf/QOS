@@ -59,8 +59,9 @@ std::uint32_t control(std::uint32_t number);
 // probe::disk_flush(disk) -> whether the disk wrote its cache
 [[nodiscard]] bool disk_flush(std::uint32_t disk);
 
-// probe::restart(): restarts the machine (the reset control at 0xCF9, the
-// keyboard controller, a triple fault); doesn't return
+// probe::restart(): flushes every disk and restarts the machine
+// (acpi::restart: the FADT's reset register, the reset control at 0xCF9,
+// the keyboard controller, a triple fault); doesn't return
 void restart();
 
 } // namespace probe

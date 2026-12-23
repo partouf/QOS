@@ -1,4 +1,4 @@
-// QKernel's module acpi: the ACPI tables, read only (interface
+// QKernel's module acpi: the ACPI tables, read only, and restarting the machine (interface
 // qos/modules/acpi.h, kernel side qos/kernel/acpi.h). Open to programs (through
 // INT 0x81, with the usual checks of their buffers) and modules.
 // compile.sh makes its import library Output/libacpi.so from QKernel's
@@ -8,6 +8,8 @@
 #include "qos/abi/module_api.h"
 #include "qos/modules/acpi.h"
 #include "qos/kernel/symbols.h"
+#include "qos/kernel/forwarded_calls.h"
+#include "qos/modules/programs.h"
 
 #include <cstdint>
 #include <span>
@@ -35,10 +37,27 @@ std::uint32_t acpi::find(const std::string_view signature)
 
 namespace acpi::detail {
 
+// The reset itself on the boot processor, which does the kernel's work
+QOS_CALL std::uint32_t restart_there(void *)
+{
+	qos::acpi::restart();
+}
+
+} // namespace acpi::detail
+
+void acpi::restart()
+{
+	static_cast<void>(qos::forwarded_calls::call(acpi::detail::restart_there, nullptr));
+}
+
+namespace acpi::detail {
+
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>)>(acpi::table)>("table"),
 	qos::module_api::export_function<acpi::read>("read"),
 	qos::module_api::export_function<acpi::find>("find"),
+	qos::module_api::export_function<acpi::restart>("restart",
+		qos::module_api::up_to_group(::programs::GROUP_PRIVILEGED_USERS)),
 };
 
 constexpr qos::module_api::ModuleInfo INFO{

@@ -1,11 +1,12 @@
 // The module probe: raw hardware access for programs (interface
-// qos/modules/probe.h): the machine's registers and restarting it
-// (machine.cpp), physical memory (physical_memory.cpp), the disks'
+// qos/modules/probe.h): the machine's registers (machine.cpp), restarting
+// it (QKernel's acpi::restart), physical memory (physical_memory.cpp), the disks'
 // sectors through ata. This file holds the exports.
 #include "machine.h"
 #include "physical_memory.h"
 
 #include "qos/memory.h"
+#include "qos/modules/acpi.h"
 #include "qos/modules/ata.h"
 #include "qos/modules/probe.h"
 #include "qos/modules/programs.h"
@@ -96,10 +97,8 @@ bool probe::disk_flush(const std::uint32_t disk)
 void probe::restart()
 {
 	// what ata hasn't flushed yet (it flushes a second after a write)
-	for (std::uint32_t disk = 0; disk < ata::DISKS; ++disk) {
-		static_cast<void>(ata::flush(static_cast<ata::Disk>(disk)));
-	}
-	machine::restart();
+	static_cast<void>(ata::flush_all());
+	acpi::restart();
 }
 
 namespace probe::detail {
