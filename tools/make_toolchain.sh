@@ -134,33 +134,42 @@ EOF
 	chmod +x "$TOOLCHAIN/bin/$QOS_ARCH-qos-$driver"
 done
 
-# Clang with LLVM's QOS target (i686-pc-qos), if QOS_CLANG_DIR names the
-# directory of a clang that has it: i686-pc-qos-clang and
-# i686-pc-qos-clang++ here run it with the target and the config files
-# next to them (i686-pc-qos-clang.cfg, i686-pc-qos-clang++.cfg: what the
-# specs give gcc), given explicitly (clang would look next to its own
+# Clang with LLVM's QOS target (i686-pc-qos, x86_64-pc-qos), if
+# QOS_CLANG_DIR names the directory of a clang that has it:
+# QOS_ARCH-pc-qos-clang and -clang++ here run it with the target and the
+# config files next to them (QOS_ARCH-pc-qos-clang.cfg, -clang++.cfg: what
+# the specs give gcc), given explicitly (clang would look next to its own
 # binary, following links).
-# The target's driver brings the link (user.ld from the sysroot's
-# usr/lib, -lc, -lgcc from a -L directory) and the target's defaults
-# (i686, 4-byte stack, no PIC/PIE, emulated TLS, __QOS__, _GNU_SOURCE
-# for C++ as g++ has it). No LTO: clang
+# The target's driver brings the link (-m for the width, user.ld from the
+# sysroot's usr/lib, -lpthread for -pthread, -lc, -lssp_nonshared for
+# shared libraries, -lgcc from a -L directory) and the target's defaults
+# (no PIC/PIE, the stack protector with the global canary, __QOS__,
+# _GNU_SOURCE for C++ as g++ has it; i686: a 4-byte stack and emulated
+# TLS; x86_64: native TLS through FS). No LTO: clang
 # can't read gcc's LTO objects (the libraries' fat objects link through
 # their code); -fPIC for shared libraries is the caller's.
 GXX_INCLUDE=$GCC_ROOT/include/c++/$("$GCC" -dumpversion)
-if [ -n "$QOS_CLANG_DIR" ] && [ "$QOS_ARCH" = i686 ]; then
+if [ "$QOS_ARCH" = x86_64 ]; then
+	CLANG_TARGET=x86_64-pc-qos
+	GXX_TARGET_INCLUDE=x86_64-linux-gnu
+else
+	CLANG_TARGET=i686-pc-qos
+	GXX_TARGET_INCLUDE=x86_64-linux-gnu/32
+fi
+if [ -n "$QOS_CLANG_DIR" ]; then
 	ln -sf "$ROOT/Src/user/user.ld" "$OUTPUT/picolibc/usr/lib/user.ld"
 	ln -sf "$LIBGCC" "$TOOLCHAIN/lib/libgcc.a"
 	for driver in clang clang++; do
-		rm -f "$TOOLCHAIN/bin/i686-pc-qos-$driver"	# was a link: clang follows it and looks for configs there
-		write_if_changed "$TOOLCHAIN/bin/i686-pc-qos-$driver" <<EOF
+		rm -f "$TOOLCHAIN/bin/$CLANG_TARGET-$driver"	# was a link: clang follows it and looks for configs there
+		write_if_changed "$TOOLCHAIN/bin/$CLANG_TARGET-$driver" <<EOF
 #!/bin/sh
 # QOS's compiler (tools/make_toolchain.sh): $driver with LLVM's QOS target
 exec "$ROOT/tools/qos-driver.sh" "$QOS_CLANG_DIR/$driver" \\
-	"--target=i686-pc-qos --no-default-config --config=$TOOLCHAIN/bin/i686-pc-qos-$driver.cfg" "$OUTPUT" "\$@"
+	"--target=$CLANG_TARGET --no-default-config --config=$TOOLCHAIN/bin/$CLANG_TARGET-$driver.cfg" "$OUTPUT" "\$@"
 EOF
-		chmod +x "$TOOLCHAIN/bin/i686-pc-qos-$driver"
+		chmod +x "$TOOLCHAIN/bin/$CLANG_TARGET-$driver"
 	done
-	write_if_changed "$TOOLCHAIN/bin/i686-pc-qos-clang.cfg" <<EOF
+	write_if_changed "$TOOLCHAIN/bin/$CLANG_TARGET-clang.cfg" <<EOF
 # QOS programs with clang (tools/make_toolchain.sh): C and C++
 --sysroot=$OUTPUT/picolibc
 -fuse-ld=lld
@@ -171,6 +180,7 @@ EOF
 -fno-builtin
 -ffunction-sections
 -fdata-sections
+$QOS_CPU_FLAGS
 -isystem $ROOT/Src/user/runtime/include
 -isystem $ROOT/Src/user/compat/posix/include
 -isystem $ROOT/Src/user/compat/picolibc/include
@@ -179,13 +189,13 @@ EOF
 -isystem $ROOT/Src/cpp/include
 -isystem $ROOT/third_party/fmt/include
 EOF
-	write_if_changed "$TOOLCHAIN/bin/i686-pc-qos-clang++.cfg" <<EOF
+	write_if_changed "$TOOLCHAIN/bin/$CLANG_TARGET-clang++.cfg" <<EOF
 # QOS programs with clang++ (tools/make_toolchain.sh): C++ adds gcc's
 # libstdc++ headers (after QOS's own, which adjust them) and C++'s flags
-@i686-pc-qos-clang.cfg
+@$CLANG_TARGET-clang.cfg
 -nostdinc++
 -isystem $GXX_INCLUDE
--isystem $GXX_INCLUDE/x86_64-linux-gnu/32
+-isystem $GXX_INCLUDE/$GXX_TARGET_INCLUDE
 -isystem $GXX_INCLUDE/backward
 -fno-exceptions
 -fno-rtti

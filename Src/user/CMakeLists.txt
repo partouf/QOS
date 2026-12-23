@@ -46,7 +46,8 @@ foreach(program_list IN LISTS program_lists)
 	#   set_property(TARGET NAME PROPERTY QOS_POSIX ON)
 	get_property(is_posix TARGET ${program} PROPERTY QOS_POSIX)
 	if(NOT is_posix)
-		target_compile_options(${program} PRIVATE -ftrack-macro-expansion=0 -Werror=deprecated-declarations
+		target_compile_options(${program} PRIVATE $<$<COMPILE_LANG_AND_ID:CXX,GNU>:-ftrack-macro-expansion=0>
+			-Werror=deprecated-declarations
 			-include "${CMAKE_CURRENT_LIST_DIR}/compat/posix/errno_warning.h")
 	endif()
 endforeach()

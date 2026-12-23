@@ -9,9 +9,16 @@
 // expands to for one in that header, where it doesn't warn; so it takes
 // the place the macro is used instead. Its uses in the system's headers
 // (libstdc++'s std::stoi, ...) stay quiet.
+//
+// gcc only: clang reports a deprecated function used in a system header's
+// template when the template is instantiated from outside one, as function
+// templates are (at the end of the file), so libstdc++'s own errno would
+// fail every program. The gcc build keeps the check.
 #pragma once
 
 #include <errno.h>
+
+#if !defined(__clang__)
 
 #ifdef __cplusplus
 extern "C" {
@@ -21,4 +28,6 @@ int *__qos_errno(void) __attribute__((deprecated("errno: not in QOS's own progra
 
 #ifdef __cplusplus
 }
+#endif
+
 #endif
