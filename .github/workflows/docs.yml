@@ -1,0 +1,57 @@
+# The documentation site (tools/make_api_docs.py: the API reference from the
+# sources and the documents of Docs/), built with MkDocs and Material and
+# published on GitHub Pages: https://partouf.github.io/QOS/
+name: docs
+
+on:
+  push:
+    branches: [extend-features]
+    paths:
+      - "Docs/**"
+      - "CLAUDE.md"
+      - "Src/cpp/include/qos/modules/**"
+      - "Src/cpp/include/qos/abi/syscall.h"
+      - "Src/cpp/kernel/syscalls/syscall.cpp"
+      - "Src/cpp/kernel/modules/**"
+      - "Src/modules/**"
+      - "tools/build_lib.sh"
+      - "tools/make_api_docs.py"
+      - ".github/workflows/docs.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "mkdocs-material>=9.7,<10"
+      - run: python3 -I tools/make_api_docs.py --self-test
+      - run: python3 -I tools/make_api_docs.py
+        env:
+          QOS_SITE_URL: https://partouf.github.io/QOS/
+      - run: mkdocs build --strict -f Output/mkdocs/mkdocs.yml
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: Output/mkdocs/site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
