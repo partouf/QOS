@@ -440,7 +440,8 @@ QOS_CALL std::uintptr_t grow_heap(const std::uint32_t pages)
 		const SpinLock::Hold hold{detail::running_lock};	// another processor may set it
 		data_limit = program->limits.data.current;
 	}
-	if (end > program->heap_limit || end - program->heap_start > data_limit) {
+	const std::uint64_t held = std::uint64_t{shared_pages::held_pages(program->number)} * paging::PAGE_SIZE;
+	if (end > program->heap_limit || end - program->heap_start + held > data_limit) {
 		return 0;
 	}
 	for (std::uintptr_t page = start; page < end; page += paging::PAGE_SIZE) {
@@ -456,6 +457,17 @@ QOS_CALL std::uintptr_t grow_heap(const std::uint32_t pages)
 	}
 	program->heap_end = static_cast<std::uintptr_t>(end);
 	return start;
+}
+
+QOS_CALL std::uint64_t data_room(const Program &program)
+{
+	std::uint64_t data_limit;
+	{
+		const SpinLock::Hold hold{detail::running_lock};	// another processor may set it
+		data_limit = program.limits.data.current;
+	}
+	const std::uint64_t heap = program.heap_end - program.heap_start;
+	return data_limit > heap ? data_limit - heap : 0;
 }
 
 QOS_CALL bool map_pages(const std::uintptr_t address, const std::uint32_t count)

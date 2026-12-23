@@ -122,11 +122,73 @@ it ends, and no other program sees it, except its copies (`fork`):
   bytes, not the disk's 12 characters.
 - Each file keeps its time (last written) and its flags (`chmod +x`:
   `EXECUTABLE`, also `MODULE`), so a script written to `/tmp` can be run.
-- The data is on the kernel heap (modules' `operator new`), so it is
-  limited per program: `MEMORY_LIMIT` bytes in all (1MB to start); a write
-  past it fails as a full disk would.
+- The contents are in pages of their own, not on the kernel heap
+  (decided 2026-12-23, below): only the list of files (name, size, time,
+  flags, the token of the file's block) is on the heap.
 - `rename` within the layer only (as across file systems on Linux:
   `EXDEV`).
+
+#### The contents in blocks of pages (decided and built 2026-12-23)
+
+Until then a file's bytes were a `std::vector` on the kernel heap, so
+`/tmp` was capped at `MEMORY_LIMIT` (1MB) per program and 8MB for all
+programs together: the heap is shared by QKernel and every module, and a
+program filling `/tmp` would have taken it from all of them. That made
+`/tmp` useless for what programs put there (a compiler's temporary files,
+GNU make's output with `-O`, a package being unpacked). The user's choice:
+the contents move into blocks of pages, the mechanism of shared memory
+(`Docs/SharedMemory.md`), and count against the program's own memory limit
+instead.
+
+- **One block per file**, a held block of QKernel's
+  (`qos/kernel/shared_pages.h`, through the module `memory`: `make_held`,
+  `write_held`, `read_held`, `shrink_held`, `free_held`, `held_pages`,
+  `held_room`, `qos/modules/memory.h`). Made with the file (`create`),
+  grown by writes with zeroed pages, shrunk by `truncate` (the pages after
+  the new size freed, the rest of the last zeroed), freed by `remove`, by a
+  `rename` over the file, and by `forget` (the last holder unmounted or
+  ended). Its frames come from `frames::allocate`: above 4GB first.
+- **fs can't map pages** (it's a module), so QKernel reads and writes a
+  block for it: on the boot processor, through `SCRATCH_PAGE`, a page at a
+  time, at most 64KB per hand-over (`memory::PART`). The calls rest, so the
+  layer makes them with its lock let go: a write finds its file again by
+  the token afterwards (it may have been renamed meanwhile), and a file
+  removed meanwhile has no block any more (the call answers 0). The
+  calls being carried out one at a time on the boot processor is also what
+  keeps a block's frames from changing under a read or write.
+- **Ownership**: the module holds the block, not a program. It isn't
+  mapped anywhere and no program can map its token (`map` and
+  `derive_token` refuse it), so a program's end (`shared_pages::release`)
+  leaves it alone: `/tmp` outlives its first holder while a copy (`fork`)
+  still uses it (`Mount::holder`), and fs frees every block when the last
+  holder's mount goes (`forget`). fs learns of a program's end from
+  `programs::TOPIC` at its next export (`mounts::forget_ended`), as before:
+  the frames come back then. A program ended (`END`) in the middle of a
+  write ends after the module call, so nothing is left half done.
+- **Accounting**: each block is charged to the holder (the program whose
+  `/tmp` it is). A write may grow a block as far as the writing program's
+  `DATA` limit (`RLIMIT_DATA`) allows, counting its heap and the holder's
+  held pages, and the free frames: past that it writes what fits, and
+  `write` fails with `ENOSPC`, as on a full disk. `grow_heap` counts the
+  program's held pages too, so heap and `/tmp` share one limit.
+  `fs::space` of `/tmp` gives pages (unit 4096): free is what the caller
+  may still add, total that plus what the holder has.
+- Tested by `data/test/tmptest` (64MB written and read back, 300 files,
+  truncate and remove giving the frames back, the limit, `fork`, a program
+  ending or ended with files in `/tmp`, a program run from `/tmp`), with
+  2GB and 6GB, two and six processors.
+- Next, not built: `mmap(MAP_SHARED)` of a `/tmp` file mapping its block
+  directly (an fs export giving the holder a token derived for its own
+  file; QKernel's `map` would have to accept a held block's derived token,
+  and `shrink_held` refuse or wait while it is mapped, since a program's
+  pages can't be taken away under it); and handing a `/tmp` file to a
+  program being started (`posix_spawn` file actions, `RUN`'s streams, GNU
+  make `-O`): today the started program resolves `tmp/...` in its own
+  `/tmp`, and `sh` refuses such redirections. It would take a stream (or
+  a file handle in `fs`) that names the holder's file rather than a path,
+  e.g. `fs` opening the file for the starter and handing the new program
+  a handle bound to the starter's holder, or the new program inheriting
+  the starter's `/tmp` as a copy does (`fs::inherit`).
 
 ### Devices (`Layer::DEVICES`, milestone 2, done)
 
@@ -377,7 +439,7 @@ covers that.
 - Mount points are one name at the root (`tmp`, `proc`, `dev`).
 - Each layer at most once per program (a layer keeps its files by program,
   not by mount point).
-- Memory: `MEMORY_LIMIT` per program.
+- Memory: the program's `DATA` limit, with its heap (above).
 
 ## Milestones
 
@@ -401,4 +463,5 @@ covers that.
 1. Whether a shared `/tmp` (one for every program, until restart) is
    wanted besides the private one.
 2. Whether memory files count against the program's data limit
-   (`limits`), or only against `MEMORY_LIMIT`.
+   (`limits`), or only against `MEMORY_LIMIT`: decided 2026-12-23, the
+   data limit (above).

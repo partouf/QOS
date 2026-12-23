@@ -3,10 +3,12 @@
 #include "qos/kernel/frames.h"
 #include "qos/kernel/heap.h"
 #include "qos/kernel/paging.h"
+#include "qos/kernel/program.h"
 #include "qos/kernel/randomness.h"
 #include "qos/memory.h"
 #include "qos/spinlock.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <new>
 #include <span>
@@ -17,8 +19,10 @@ struct Block {
 	frames::Frame *frames;	// pages of them (heap), changed only on the boot processor
 	std::uint32_t pages;
 	std::uint32_t mappings;	// how many mappings there are (and maps under way)
-	std::uint32_t creator;	// the program that made it
+	std::uint32_t creator;	// the program that made it; of a held block, the one charged for it
 	bool was_mapped;	// once mapped, it goes with its last mapping
+	bool is_held;	// a module's (make_held): only free_held ends it
+	std::uint32_t room;	// frames there is room for
 };
 
 struct Token {
@@ -186,19 +190,15 @@ void undo_pages(const std::uintptr_t first, const std::uintptr_t end, const std:
 	}
 }
 
-} // namespace qos::shared_pages::detail
-
-using namespace qos::shared_pages::detail;
-
-namespace qos::shared_pages {
-
-QOS_CALL std::uint32_t make_token(const std::uint32_t program)
+// A new block, its token in the table: the token, NO_TOKEN if memory runs
+// out or the generator was never seeded
+std::uint32_t make_block(const std::uint32_t creator, const bool is_held)
 {
 	auto *const memory = heap::allocate(sizeof(Block));
 	if (memory == nullptr) {
 		return NO_TOKEN;
 	}
-	auto *const block = new (memory) Block{nullptr, 0, 0, program, false};
+	auto *const block = new (memory) Block{nullptr, 0, 0, creator, false, is_held, 0};
 	for (;;) {
 		const auto number = random_token();
 		if (number == NO_TOKEN) {
@@ -215,6 +215,99 @@ QOS_CALL std::uint32_t make_token(const std::uint32_t program)
 	}
 	heap::free(block);
 	return NO_TOKEN;
+}
+
+// The held block of token (lock held), nullptr if it isn't one's
+Block *held_block(const std::uint32_t token)
+{
+	const auto index = find_token(token);
+	return index != NOT_FOUND && tokens.items[index].block->is_held ? tokens.items[index].block : nullptr;
+}
+
+// Pages of the held blocks charged to owner (lock held; a held block has
+// one token, its own)
+std::uint32_t pages_held_by(const std::uint32_t owner)
+{
+	std::uint32_t pages = 0;
+	for (const auto &token : tokens.all()) {
+		pages += token.block->is_held && token.block->creator == owner ? token.block->pages : 0;
+	}
+	return pages;
+}
+
+// Pages that hold bytes bytes
+std::uint64_t pages_for(const std::uint64_t bytes)
+{
+	return (bytes + paging::PAGE_SIZE - 1) / paging::PAGE_SIZE;
+}
+
+// frame mapped at SCRATCH_PAGE (the boot processor's), writable: its bytes;
+// nullptr if it can't be. close_window() after.
+char *window_on(const frames::Frame frame)
+{
+	return paging::map(paging::SCRATCH_PAGE, frame, paging::WRITABLE | paging::NO_EXECUTE)
+		? reinterpret_cast<char *>(paging::SCRATCH_PAGE) : nullptr;
+}
+
+void close_window()
+{
+	paging::unmap(paging::SCRATCH_PAGE);
+}
+
+// Zero frame's bytes from offset on
+bool zero_from(const frames::Frame frame, const std::uint32_t offset)
+{
+	auto *const bytes = window_on(frame);
+	if (bytes == nullptr) {
+		return false;
+	}
+	memset(bytes + offset, 0, paging::PAGE_SIZE - offset);
+	close_window();
+	return true;
+}
+
+// The held block grown to pages (more than it has), zeroed; as far as
+// frames and the heap allow (its frames change only on the boot processor)
+void grow_held(Block &block, const std::uint32_t pages)
+{
+	if (pages > block.room) {
+		const auto room = std::max({pages, block.room * 2, std::uint32_t{16}});
+		auto *const moved = static_cast<frames::Frame *>(heap::allocate(room * static_cast<std::uint32_t>(sizeof(frames::Frame))));
+		if (moved == nullptr) {
+			return;
+		}
+		if (block.pages != 0) {
+			memcpy(moved, block.frames, block.pages * sizeof(frames::Frame));
+		}
+		heap::free(block.frames);
+		block.frames = moved;
+		block.room = room;
+	}
+	auto grown = block.pages;
+	for (; grown < pages; ++grown) {
+		const auto frame = frames::allocate();
+		if (frame == frames::Frame::NONE) {
+			break;
+		}
+		if (!zero_from(frame, 0)) {
+			frames::free(frame);
+			break;
+		}
+		block.frames[grown] = frame;
+	}
+	const SpinLock::Hold hold{lock};	// held_pages() reads it on any processor
+	block.pages = grown;
+}
+
+} // namespace qos::shared_pages::detail
+
+using namespace qos::shared_pages::detail;
+
+namespace qos::shared_pages {
+
+QOS_CALL std::uint32_t make_token(const std::uint32_t program)
+{
+	return make_block(program, false);
 }
 
 QOS_CALL std::uint32_t derive_token(const std::uint32_t program, const std::uint32_t token,
@@ -235,7 +328,7 @@ QOS_CALL std::uint32_t derive_token(const std::uint32_t program, const std::uint
 		}
 		const auto original = tokens.items[index];
 		const auto holder = original.claimed_by != 0 ? original.claimed_by : original.block->creator;
-		if (original.is_derived || holder != program) {
+		if (original.is_derived || holder != program || original.block->is_held) {
 			return NO_TOKEN;
 		}
 		if (find_token(number) != NOT_FOUND) {
@@ -263,6 +356,9 @@ QOS_CALL Mapped map(const std::uint32_t program, const std::uintptr_t address, c
 			return Mapped::CLAIMED;
 		}
 		block = record.block;
+		if (block->is_held) {
+			return Mapped::REFUSED;
+		}
 		right = record.right;
 		const auto existing = find_mapping(program, address);
 		if (existing != NOT_FOUND && mappings.items[existing].block != block) {
@@ -338,6 +434,7 @@ QOS_CALL Mapped map(const std::uint32_t program, const std::uintptr_t address, c
 				auto *const old = block->frames;
 				block->frames = grown;
 				block->pages = count;
+				block->room = count;
 				grown = old;	// freed below
 			}
 			block->was_mapped = true;
@@ -449,7 +546,7 @@ QOS_CALL void release(const std::uint32_t program)
 			}
 			for (std::uint32_t i = 0; i < tokens.count && !dead.is_full();) {
 				auto *const block = tokens.items[i].block;
-				if (block->creator == program && !block->was_mapped && block->mappings == 0) {
+				if (block->creator == program && !block->is_held && !block->was_mapped && block->mappings == 0) {
 					forget(block);	// takes its tokens out: look at i again
 					dead.blocks[dead.count++] = block;
 				} else {
@@ -464,6 +561,138 @@ QOS_CALL void release(const std::uint32_t program)
 			return;
 		}
 	}
+}
+
+QOS_CALL std::uint32_t make_held(const std::uint32_t owner)
+{
+	return make_block(owner, true);
+}
+
+QOS_CALL std::uint32_t write_held(const std::uint32_t token, const std::uint32_t offset, const std::span<const char> data)
+{
+	Block *block;
+	std::uint32_t owner_pages;
+	{
+		const SpinLock::Hold hold{lock};
+		block = held_block(token);
+		if (block == nullptr) {
+			return 0;
+		}
+		owner_pages = pages_held_by(block->creator);
+	}
+	// a file's size is 32 bits
+	const auto size = std::min<std::uint64_t>(data.size(), std::uint64_t{0xFFFFFFFF} - offset);
+	const auto wanted = pages_for(std::uint64_t{offset} + size);
+	if (wanted > block->pages) {
+		auto allowed = std::min<std::uint64_t>(wanted - block->pages, frames::free_count());
+		if (const auto *const caller = program::current(); caller != nullptr) {
+			const auto room = program::data_room(*caller) / paging::PAGE_SIZE;
+			allowed = std::min<std::uint64_t>(allowed, room > owner_pages ? room - owner_pages : 0);
+		}
+		if (allowed != 0) {
+			grow_held(*block, block->pages + static_cast<std::uint32_t>(allowed));
+		}
+	}
+	const std::uint64_t stored = std::uint64_t{block->pages} * paging::PAGE_SIZE;
+	if (offset >= stored) {
+		return 0;
+	}
+	const auto count = static_cast<std::uint32_t>(std::min<std::uint64_t>(size, stored - offset));
+	for (std::uint32_t done = 0; done < count;) {
+		const auto at = offset + done;
+		const auto within = at % paging::PAGE_SIZE;
+		const auto part = std::min(count - done, paging::PAGE_SIZE - within);
+		auto *const bytes = window_on(block->frames[at / paging::PAGE_SIZE]);
+		if (bytes == nullptr) {
+			return done;
+		}
+		memcpy(bytes + within, data.data() + done, part);
+		close_window();
+		done += part;
+	}
+	return count;
+}
+
+QOS_CALL std::uint32_t read_held(const std::uint32_t token, const std::uint32_t offset, const std::span<char> buffer)
+{
+	Block *block;
+	{
+		const SpinLock::Hold hold{lock};
+		block = held_block(token);
+		if (block == nullptr) {
+			return 0;
+		}
+	}
+	const std::uint64_t stored = std::uint64_t{block->pages} * paging::PAGE_SIZE;
+	if (offset >= stored) {
+		return 0;
+	}
+	const auto count = static_cast<std::uint32_t>(std::min<std::uint64_t>(buffer.size(), stored - offset));
+	for (std::uint32_t done = 0; done < count;) {
+		const auto at = offset + done;
+		const auto within = at % paging::PAGE_SIZE;
+		const auto part = std::min(count - done, paging::PAGE_SIZE - within);
+		auto *const bytes = window_on(block->frames[at / paging::PAGE_SIZE]);
+		if (bytes == nullptr) {
+			return done;
+		}
+		memcpy(buffer.data() + done, bytes + within, part);
+		close_window();
+		done += part;
+	}
+	return count;
+}
+
+QOS_CALL bool shrink_held(const std::uint32_t token, const std::uint32_t size)
+{
+	Block *block;
+	{
+		const SpinLock::Hold hold{lock};
+		block = held_block(token);
+		if (block == nullptr) {
+			return false;
+		}
+	}
+	const auto kept = static_cast<std::uint32_t>(pages_for(size));
+	if (kept >= block->pages) {
+		return size % paging::PAGE_SIZE == 0 || size / paging::PAGE_SIZE >= block->pages
+			|| zero_from(block->frames[size / paging::PAGE_SIZE], size % paging::PAGE_SIZE);
+	}
+	const auto pages = block->pages;
+	{
+		const SpinLock::Hold hold{lock};
+		block->pages = kept;
+	}
+	for (const auto frame : std::span{block->frames + kept, pages - kept}) {
+		frames::free(frame);
+	}
+	if (kept == 0) {
+		heap::free(block->frames);
+		block->frames = nullptr;
+		block->room = 0;
+		return true;
+	}
+	return size % paging::PAGE_SIZE == 0 || zero_from(block->frames[kept - 1], size % paging::PAGE_SIZE);
+}
+
+QOS_CALL void free_held(const std::uint32_t token)
+{
+	Block *block;
+	{
+		const SpinLock::Hold hold{lock};
+		block = held_block(token);
+		if (block == nullptr) {
+			return;
+		}
+		forget(block);
+	}
+	free_block(block);
+}
+
+QOS_CALL std::uint32_t held_pages(const std::uint32_t owner)
+{
+	const SpinLock::Hold hold{lock};
+	return pages_held_by(owner);
 }
 
 } // namespace qos::shared_pages

@@ -270,8 +270,9 @@ QOS_CALL bool has_run_on(const Program &program, std::uint32_t cpu);
 // pages right after its current end, all of them or none. Returns the
 // address of the first new page (with 0 pages: the current end), 0 if no
 // program is running, the heap would pass HEAP_END or the program's DATA
-// limit, there aren't that many free frames, or frames run out meanwhile
-// (then nothing of this call stays mapped). A request too big is refused
+// limit (with its held blocks: data_room()), there aren't that many free
+// frames, or frames run out meanwhile (then nothing of this call stays
+// mapped). A request too big is refused
 // before anything is mapped, so it can't take the machine's memory away
 // from the other programs even for a moment. The pages go when the
 // program's space does.
@@ -316,6 +317,11 @@ QOS_CALL bool release_thread_stack(std::uintptr_t top);
 // from then on; STACK only at load.
 QOS_CALL limits::Result limit(Program *program, limits::Resource resource, const limits::Limit *new_limit,
 	limits::Limit &old_limit);
+
+// The bytes program may still take against its DATA limit after its heap,
+// 0 if none: the held blocks charged to it (its /tmp,
+// qos/kernel/shared_pages.h) count there too, and grow_heap() counts them
+QOS_CALL std::uint64_t data_room(const Program &program);
 
 // It exited with exit_code: free what it owned in the event system and
 // announce that it ended (programs::ENDED on programs::TOPIC, with the exit

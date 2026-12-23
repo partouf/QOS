@@ -9,6 +9,7 @@
 // std::vector and the like.
 
 #include <cstdint>
+#include <span>
 
 namespace memory {
 
@@ -63,5 +64,48 @@ std::uint32_t physical(std::uintptr_t address);
 std::uint32_t free_frames();
 std::uint32_t free_low_frames();
 std::uint32_t usable_frames();
+
+// Held blocks (QKernel's side: qos/kernel/shared_pages.h): pages a module
+// keeps for a program, the contents of a file of fs's memory layer (/tmp,
+// Docs/FsLayers.md), known by a token that no program can map. The block
+// lives until free_held, whatever happens to the program; its pages
+// count against the DATA limit of owner (the program whose /tmp it is),
+// with that program's heap. Its frames may lie above 4GB: the calls that
+// make, read, write, shrink or free one are carried out on the boot
+// processor (as a system call is: the caller's space active, so data and
+// buffer may be the calling program's), a part of PART bytes per hand-over;
+// the caller rests meanwhile. For modules only.
+constexpr std::uint32_t PART = 64 * 1024;
+constexpr std::uint32_t PAGE_SIZE = 4096;	// what held_pages and held_room count
+
+// memory::make_held(owner) -> the token of a new, empty block
+// charged to owner; 0 if memory runs out
+std::uint32_t make_held(std::uint32_t owner);
+
+// memory::write_held(token, offset, data) -> the bytes of data
+// written at offset, the block grown with zeroed pages as needed: fewer (0
+// too) when the calling program's DATA limit (its heap with owner's held
+// pages) or the free frames stop it, as a full disk would; 0 for an
+// unknown token
+std::uint32_t write_held(std::uint32_t token, std::uint32_t offset, std::span<const char> data);
+
+// memory::read_held(token, offset, buffer) -> the bytes read into
+// buffer from offset, up to the block's last page (the caller knows how
+// much of it is written); 0 for an unknown token
+std::uint32_t read_held(std::uint32_t token, std::uint32_t offset, std::span<char> buffer);
+
+// memory::shrink_held(token, size) -> whether the block now keeps
+// only size bytes: the pages after them freed, the rest of the last zeroed
+bool shrink_held(std::uint32_t token, std::uint32_t size);
+
+// memory::free_held(token): the block, its frames and its token gone
+void free_held(std::uint32_t token);
+
+// memory::held_pages(owner) -> pages of the blocks charged to owner;
+// memory::held_room(owner) -> pages the calling program may still add to
+// them (its DATA limit less its heap and owner's held pages, at most the
+// free frames)
+std::uint32_t held_pages(std::uint32_t owner);
+std::uint32_t held_room(std::uint32_t owner);
 
 } // namespace memory

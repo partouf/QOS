@@ -93,7 +93,8 @@ made with it in view; it doesn't replace that decision.
   (`qos/runtime/pages.h`); `unmap_pages` and `protect_pages` as before.
 - Accounting: `MAP_PAGES`' pages count against no limit today (only the
   heap's against `DATA`); a block's pages are its creator's in the same
-  way, so nothing new is counted.
+  way, so nothing new is counted. (Held blocks, for `/tmp`, are counted:
+  below.)
 - Test: `data/test/shmtest` (`TEST_PROGRAMS`): refusals (unknown token, the
   wrong size, pages taken, a part unmapped, executable, writable through a
   read-only token, deriving from a derived one), a second mapping in one
@@ -132,6 +133,44 @@ made with it in view; it doesn't replace that decision.
   two Linux programs, 32- and 64-bit. The `fs` side and libposix's
   `AF_UNIX` are the sockets session's (`FsLayers.md`, `PosixSockets.md`).
 - Not built yet: the Wayland server's pools and keymap.
+
+## Built (2026-12-23): held blocks, for `/tmp`
+
+The files of `fs`'s memory layer (`/tmp`) keep their contents in blocks
+too, so that `/tmp` is limited by the program's memory limit and not by
+the kernel heap (`Docs/FsLayers.md`, "The contents in blocks of pages").
+A module can't map pages, so these blocks are a kind of their own:
+
+- **Held** (`Block::is_held`): made by a module for a program
+  (`shared_pages::make_held(owner)`, the module `memory`'s `make_held`),
+  with a token like any block, but never mapped: `map` and `derive_token`
+  refuse it, so a program can't reach it even if it guessed the token.
+  It lives until the module frees it (`free_held`): no count of
+  mappings, and `release` at a program's end skips it, since a copy of the
+  program may still use the same `/tmp`. The lifetime is the module's to
+  keep: fs frees a file's block when the file goes, or when the last
+  holder of its `/tmp` does.
+- **Read and written by QKernel** (`write_held`, `read_held`,
+  `shrink_held`): a page at a time through `SCRATCH_PAGE`, so on the boot
+  processor only; the module `memory`'s exports hand each part (64KB) over
+  with `forwarded_calls::call` (the caller's space active, so the data may
+  be the calling program's own buffer). Being carried out there one at a
+  time is also what keeps a block's frames from changing under them; the
+  lock is taken only to find the block and to change its page count
+  (which `held_pages` reads on any processor). A block's frame list grows
+  by doubling (`Block::room`), so a file written 4KB at a time isn't
+  copied over and over.
+- **Accounting**: a held block's pages are charged to its owner
+  (`Block::creator`, the program whose `/tmp` it is). A write grows a block
+  only as far as the caller's `DATA` limit less its heap and the owner's
+  held pages (`program::data_room`) and the free frames; `grow_heap`
+  counts the program's held pages with its heap. So `DATA` (`RLIMIT_DATA`)
+  covers heap and `/tmp` together. The other blocks (`TOKEN`,
+  `MAP_PAGES`, `memfd_create`) still count against no limit, as above:
+  unchanged.
+- Tested by `data/test/tmptest` (`UserPrograms.md`), with `shmtest` and
+  `memfdtest` unchanged and passing: 2GB and 6GB (the blocks' frames
+  above 4GB), two and six processors, 64-bit.
 
 ## The calls, sketched
 

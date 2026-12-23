@@ -2,12 +2,17 @@
 // directories in one list, told apart by program, under one lock of the
 // layer's own; an entry's name is its path in the layer ("a/b/c"). The list is
 // made at the first create (a program that mounts
-// nothing costs nothing). A write that would pass the
-// program's or the total limit writes what fits, as a full disk does.
+// nothing costs nothing). A file's contents are a held block of QKernel's
+// (qos/modules/memory.h), made with the file and freed with it; the list
+// keeps its token and size. The block's calls rest (the boot processor
+// carries them out), so they are made with the lock let go: a file is
+// found again by its token afterwards, and one removed meanwhile has no
+// block any more (its calls answer 0). A write past what the program may
+// hold writes what fits, as a full disk does.
 #include "layers/memory_layer.h"
 
-#include "qos/memory.h"
 #include "qos/spinlock.h"
+#include "qos/modules/memory.h"
 #include "qos/modules/uptime.h"
 
 #include <algorithm>
@@ -22,7 +27,8 @@ namespace fs::layers::memory::detail {
 struct File {
 	std::uint32_t program;
 	std::string name;	// its path in the layer
-	std::vector<char> data;
+	std::uint32_t token = 0;	// its held block (0: a directory)
+	std::uint32_t size = 0;	// bytes written into the block
 	bool is_directory = false;
 	std::uint32_t modified = 0;	// seconds since 1970 (UTC): made, last written or truncated
 	std::uint32_t flags = 0;	// EXECUTABLE, MODULE (chmod +x of a script in /tmp)
@@ -73,7 +79,7 @@ Type type_of(const File &file)
 Listed listed(const File &file)
 {
 	auto entry = entry_named(last_part(file.name), type_of(file),
-		file.is_directory ? NO_SIZE : static_cast<std::uint32_t>(file.data.size()));
+		file.is_directory ? NO_SIZE : file.size);
 	entry.modified = file.modified;
 	entry.flags = file.flags;
 	return entry;
@@ -101,39 +107,43 @@ public:
 	std::uint32_t read(const std::uint32_t program, const std::string_view path, const std::uint32_t offset,
 		const std::span<char> buffer) override
 	{
-		const qos::SpinLock::Hold hold{lock_};
-		const auto *file = find(program, path);
-		if (file == nullptr || file->is_directory) {
-			return NO_SIZE;
+		std::uint32_t token;
+		std::uint32_t size;
+		{
+			const qos::SpinLock::Hold hold{lock_};
+			const auto *file = find(program, path);
+			if (file == nullptr || file->is_directory) {
+				return NO_SIZE;
+			}
+			token = file->token;
+			size = file->size;
 		}
-		if (offset >= file->data.size()) {
+		if (offset >= size) {
 			return 0;
 		}
-		const auto count = std::min<std::size_t>(buffer.size(), file->data.size() - offset);
-		memcpy(buffer.data(), file->data.data() + offset, count);
-		return static_cast<std::uint32_t>(count);
+		return ::memory::read_held(token, offset, buffer.first(std::min<std::size_t>(buffer.size(), size - offset)));
 	}
 
 	std::uint32_t write(const std::uint32_t program, const std::string_view path, const std::uint32_t offset,
 		const std::span<const char> data) override
 	{
+		std::uint32_t token;
+		{
+			const qos::SpinLock::Hold hold{lock_};
+			const auto *file = find(program, path);
+			if (file == nullptr || file->is_directory || offset > file->size) {
+				return NO_SIZE;
+			}
+			token = file->token;
+		}
+		const auto written = ::memory::write_held(token, offset, data);
 		const auto now = uptime::utc_seconds();
 		const qos::SpinLock::Hold hold{lock_};
-		auto *file = find(program, path);
-		if (file == nullptr || file->is_directory || offset > file->data.size()) {
-			return NO_SIZE;
+		if (auto *file = with_token(token); file != nullptr) {	// maybe renamed meanwhile
+			file->size = std::max(file->size, offset + written);
+			file->modified = now;
 		}
-		const std::size_t end = std::size_t{offset} + data.size();
-		const std::size_t growth = end > file->data.size() ? end - file->data.size() : 0;
-		const std::size_t room = std::min<std::size_t>(MEMORY_LIMIT - used_by(program), MEMORY_TOTAL_LIMIT - total_);
-		const std::size_t count = data.size() - (growth > room ? growth - room : 0);
-		if (offset + count > file->data.size()) {
-			total_ += static_cast<std::uint32_t>(offset + count - file->data.size());
-			file->data.resize(offset + count);
-		}
-		memcpy(file->data.data() + offset, data.data(), count);
-		file->modified = now;
-		return static_cast<std::uint32_t>(count);
+		return written;
 	}
 
 	bool make_directory(const std::uint32_t program, const std::string_view path) override
@@ -149,26 +159,34 @@ public:
 	bool truncate(const std::uint32_t program, const std::string_view path, const std::uint32_t size) override
 	{
 		const auto now = uptime::utc_seconds();
-		const qos::SpinLock::Hold hold{lock_};
-		auto *file = find(program, path);
-		if (file == nullptr || file->is_directory || size > file->data.size()) {
-			return false;
+		std::uint32_t token;
+		{
+			const qos::SpinLock::Hold hold{lock_};
+			auto *file = find(program, path);
+			if (file == nullptr || file->is_directory || size > file->size) {
+				return false;
+			}
+			file->size = size;
+			file->modified = now;
+			token = file->token;
 		}
-		total_ -= static_cast<std::uint32_t>(file->data.size() - size);
-		file->data.resize(size);
-		file->modified = now;
-		return true;
+		return ::memory::shrink_held(token, size);
 	}
 
 	// a directory only when nothing is in it (rmdir)
 	bool remove(const std::uint32_t program, const std::string_view path) override
 	{
-		const qos::SpinLock::Hold hold{lock_};
-		auto *file = find(program, path);
-		if (file == nullptr || (file->is_directory && has_inside(program, path))) {
-			return false;
+		std::uint32_t token;
+		{
+			const qos::SpinLock::Hold hold{lock_};
+			auto *file = find(program, path);
+			if (file == nullptr || (file->is_directory && has_inside(program, path))) {
+				return false;
+			}
+			token = file->token;
+			erase(*file);
 		}
-		erase(*file);
+		free_block(token);
 		return true;
 	}
 
@@ -179,32 +197,37 @@ public:
 		if (!is_path(to)) {
 			return false;
 		}
-		const qos::SpinLock::Hold hold{lock_};
-		const auto *moved = find(program, from);
-		if (moved == nullptr || !is_directory(program, parent_of(to)) || is_below(to, from)) {
-			return false;
-		}
-		if (from == to) {
-			return true;
-		}
-		const bool moves_directory = moved->is_directory;
-		if (const auto *replaced = find(program, to); replaced != nullptr) {
-			if (replaced->is_directory != moves_directory || (moves_directory && has_inside(program, to))) {
+		std::uint32_t replaced_token = 0;
+		{
+			const qos::SpinLock::Hold hold{lock_};
+			const auto *moved = find(program, from);
+			if (moved == nullptr || !is_directory(program, parent_of(to)) || is_below(to, from)) {
 				return false;
 			}
-			erase(*find(program, to));	// moves the entries after it in the list
-		}
-		const std::string old_name{from};
-		for (auto &file : *files_) {
-			if (file.program != program) {
-				continue;
+			if (from == to) {
+				return true;
 			}
-			if (file.name == old_name) {
-				file.name = to;
-			} else if (moves_directory && is_below(file.name, old_name)) {
-				file.name = std::string{to} + file.name.substr(old_name.size());
+			const bool moves_directory = moved->is_directory;
+			if (auto *replaced = find(program, to); replaced != nullptr) {
+				if (replaced->is_directory != moves_directory || (moves_directory && has_inside(program, to))) {
+					return false;
+				}
+				replaced_token = replaced->token;
+				erase(*replaced);	// moves the entries after it in the list
+			}
+			const std::string old_name{from};
+			for (auto &file : *files_) {
+				if (file.program != program) {
+					continue;
+				}
+				if (file.name == old_name) {
+					file.name = to;
+				} else if (moves_directory && is_below(file.name, old_name)) {
+					file.name = std::string{to} + file.name.substr(old_name.size());
+				}
 			}
 		}
+		free_block(replaced_token);
 		return true;
 	}
 
@@ -249,45 +272,72 @@ public:
 		return true;
 	}
 
+	// In pages: what the program holds and may still add (its DATA limit,
+	// qos/modules/memory.h)
 	bool space(const std::uint32_t program, Space &space) override
 	{
-		const qos::SpinLock::Hold hold{lock_};
-		const std::uint32_t free = std::min<std::uint32_t>(MEMORY_LIMIT - used_by(program), MEMORY_TOTAL_LIMIT - total_);
-		space = Space{VolumeKind::MEMORY, 1, MEMORY_LIMIT, free};
+		const std::uint64_t held = ::memory::held_pages(program);
+		const std::uint64_t room = ::memory::held_room(program);
+		space = Space{VolumeKind::MEMORY, ::memory::PAGE_SIZE, held + room, room};
 		return true;
 	}
 
 	void forget(const std::uint32_t program) override
 	{
-		const qos::SpinLock::Hold hold{lock_};
-		if (files_ == nullptr) {
-			return;
-		}
-		for (const auto &file : *files_) {
-			if (file.program == program) {
-				total_ -= static_cast<std::uint32_t>(file.data.size());
+		std::vector<std::uint32_t> tokens;
+		{
+			const qos::SpinLock::Hold hold{lock_};
+			if (files_ == nullptr) {
+				return;
 			}
+			for (const auto &file : *files_) {
+				if (file.program == program && file.token != 0) {
+					tokens.push_back(file.token);
+				}
+			}
+			std::erase_if(*files_, [program](const File &file) { return file.program == program; });
 		}
-		std::erase_if(*files_, [program](const File &file) { return file.program == program; });
+		for (const auto token : tokens) {
+			free_block(token);
+		}
 	}
 
 private:
 	// A new file or directory at path, in a directory there is
+	// (a file with its block, freed again if it can't be added)
 	bool add(const std::uint32_t program, const std::string_view path, const bool is_directory_wanted)
 	{
 		if (!is_path(path)) {
 			return false;
 		}
 		const auto now = uptime::utc_seconds();
-		const qos::SpinLock::Hold hold{lock_};
-		if (files_ == nullptr) {
-			files_ = new std::vector<File>;
-		}
-		if (find(program, path) != nullptr || !is_directory(program, parent_of(path))) {
+		const auto token = is_directory_wanted ? 0 : ::memory::make_held(program);
+		if (!is_directory_wanted && token == 0) {
 			return false;
 		}
-		files_->push_back(File{program, std::string{path}, {}, is_directory_wanted, now});
-		return true;
+		bool is_added = false;
+		{
+			const qos::SpinLock::Hold hold{lock_};
+			if (files_ == nullptr) {
+				files_ = new std::vector<File>;
+			}
+			if (find(program, path) == nullptr && is_directory(program, parent_of(path))) {
+				files_->push_back(File{program, std::string{path}, token, 0, is_directory_wanted, now});
+				is_added = true;
+			}
+		}
+		if (!is_added) {
+			free_block(token);
+		}
+		return is_added;
+	}
+
+	// The lock is not held: the block of token freed (0: none)
+	static void free_block(const std::uint32_t token)
+	{
+		if (token != 0) {
+			::memory::free_held(token);
+		}
 	}
 
 	// The lock is held: whether path is a directory ("": the layer's own)
@@ -319,29 +369,24 @@ private:
 		return found == files_->end() ? nullptr : &*found;
 	}
 
-	// The lock is held
-	std::uint32_t used_by(const std::uint32_t program) const
+	// The lock is held: the file whose block token is
+	File *with_token(const std::uint32_t token)
 	{
 		if (files_ == nullptr) {
-			return 0;	// nothing was ever made (statfs of /tmp first thing)
+			return nullptr;
 		}
-		std::size_t used = 0;
-		for (const auto &file : *files_) {
-			used += file.program == program ? file.data.size() : 0;
-		}
-		return static_cast<std::uint32_t>(used);
+		const auto found = std::ranges::find_if(*files_, [token](const File &file) { return file.token == token; });
+		return found == files_->end() ? nullptr : &*found;
 	}
 
-	// The lock is held
+	// The lock is held; its block is the caller's to free
 	void erase(File &file)
 	{
-		total_ -= static_cast<std::uint32_t>(file.data.size());
 		files_->erase(files_->begin() + (&file - files_->data()));
 	}
 
 	qos::SpinLock lock_;
 	std::vector<File> *files_ = nullptr;	// made at the first create, never freed
-	std::uint32_t total_ = 0;		// bytes of every program's files
 };
 
 constinit MemoryLayer layer;

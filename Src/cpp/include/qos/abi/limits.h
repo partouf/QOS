@@ -8,7 +8,8 @@
 // qos/abi/syscall.h, under libposix's prlimit). In the units of rlimit:
 // bytes, seconds, files.
 //
-// Enforced: DATA (the heap: GROW_HEAP refuses to grow past it) and STACK
+// Enforced: DATA (the heap and the program's files in /tmp together:
+// GROW_HEAP and writes to /tmp refuse to grow past it) and STACK
 // (the stack a program is loaded with; changing it changes nothing for a
 // program already running, as in POSIX). A program that copies itself
 // (COPY_PROGRAM) is checked against PROGRAMS, and its memory, which the copy
@@ -31,7 +32,7 @@ struct Limit {
 struct Limits {
 	Limit cpu{UNLIMITED, UNLIMITED};	// RLIMIT_CPU: seconds of processor time
 	Limit file_size{UNLIMITED, UNLIMITED};	// RLIMIT_FSIZE: bytes a file may grow to
-	Limit data{0xB0000000, 0xB0000000};	// RLIMIT_DATA: heap bytes (qos::program::HEAP_START to HEAP_END)
+	Limit data{0xB0000000, 0xB0000000};	// RLIMIT_DATA: heap bytes (qos::program::HEAP_START to HEAP_END) and /tmp's
 	// RLIMIT_STACK: bytes, mapped below qos::program::STACK_TOP when the
 	// program is loaded (all of it: hence not Linux's 8MB, which is the
 	// maximum)

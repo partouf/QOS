@@ -366,7 +366,8 @@ std::uint32_t modified(std::string_view path);
 enum class Layer : std::uint32_t {
 	MEMORY = 1,	// files in memory, the program's own, gone when it ends
 			// (/tmp): files only, no directories inside; names up
-			// to 255 bytes; at most MEMORY_LIMIT bytes in all
+			// to 255 bytes; its contents count against the
+			// program's DATA limit (RLIMIT_DATA) with its heap
 	PROGRAM = 2,	// the program itself, as links (/proc): directory
 			// "self", in it "exe", a link to the program's file
 			// ("/bin/ls"); nothing can be written
@@ -377,8 +378,6 @@ enum class Layer : std::uint32_t {
 			// fails if it has no seed; writes are taken and
 			// dropped); nothing can be made
 };
-
-constexpr std::uint32_t MEMORY_LIMIT = 1024 * 1024;	// per program
 
 // fs::mount(point, layer) -> whether layer is now at point for the calling
 // program: one name ("tmp"), not mounted there already, at most 8 per
