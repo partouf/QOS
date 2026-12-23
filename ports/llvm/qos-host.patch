@@ -1,0 +1,106 @@
+diff --git a/llvm/include/llvm/Support/ExitCodes.h b/llvm/include/llvm/Support/ExitCodes.h
+index 4eb5dedc..8af949a2 100644
+--- a/llvm/include/llvm/Support/ExitCodes.h
++++ b/llvm/include/llvm/Support/ExitCodes.h
+@@ -20,8 +20,8 @@
+ 
+ #if HAVE_SYSEXITS_H
+ #include <sysexits.h>
+-#elif __MVS__ || defined(_WIN32)
+-// <sysexits.h> does not exist on z/OS and Windows. The only value used in LLVM
++#elif __MVS__ || defined(_WIN32) || defined(__QOS__)
++// <sysexits.h> does not exist on z/OS, Windows and QOS. The only value used in LLVM
+ // is EX_IOERR, which is used to signal a special error condition (broken pipe).
+ // Define the macro with its usual value from BSD systems, which is chosen to
+ // not clash with more standard exit codes like 1.
+diff --git a/llvm/lib/Support/Unix/Path.inc b/llvm/lib/Support/Unix/Path.inc
+index f093c901..c3dcc70a 100644
+--- a/llvm/lib/Support/Unix/Path.inc
++++ b/llvm/lib/Support/Unix/Path.inc
+@@ -103,7 +103,7 @@ typedef uint_t uint;
+ #endif
+ 
+ #if defined(__NetBSD__) || defined(__DragonFly__) || defined(__GNU__) ||       \
+-    defined(__MVS__)
++    defined(__MVS__) || defined(__QOS__)
+ #define STATVFS_F_FLAG(vfs) (vfs).f_flag
+ #else
+ #define STATVFS_F_FLAG(vfs) (vfs).f_flags
+@@ -120,7 +120,7 @@ namespace fs {
+     defined(__FreeBSD_kernel__) || defined(__linux__) ||                       \
+     defined(__CYGWIN__) || defined(__DragonFly__) || defined(_AIX) ||          \
+     defined(__GNU__) || (defined(__sun__) && defined(__svr4__)) ||             \
+-    defined(__managarm__)
++    defined(__managarm__) || defined(__QOS__)
+ static int test_dir(char ret[PATH_MAX], const char *dir, const char *bin) {
+   struct stat sb;
+   char fullpath[PATH_MAX];
+@@ -244,7 +244,7 @@ std::string getMainExecutable(const char *argv0, void *MainAddr) {
+   if (getprogpath(exe_path, argv0) != NULL)
+     return exe_path;
+ #elif defined(__linux__) || defined(__CYGWIN__) || defined(__gnu_hurd__) ||    \
+-    defined(__managarm__)
++    defined(__managarm__) || defined(__QOS__)
+   char exe_path[PATH_MAX];
+   const char *aPath = "/proc/self/exe";
+   if (sys::fs::exists(aPath)) {
+@@ -604,6 +604,9 @@ static bool is_local_impl(struct STATVFS &Vfs) {
+   // The file system can have an arbitrary structure on z/OS; must go with the
+   // conservative answer.
+   return false;
++#elif defined(__QOS__)
++  // QOS's file systems are all on its own disks or in its memory.
++  return true;
+ #else
+   return !!(STATVFS_F_FLAG(Vfs) & MNT_LOCAL);
+ #endif
+diff --git a/llvm/lib/Support/Unix/Program.inc b/llvm/lib/Support/Unix/Program.inc
+index ea0e6fa5..0dd675b9 100644
+--- a/llvm/lib/Support/Unix/Program.inc
++++ b/llvm/lib/Support/Unix/Program.inc
+@@ -336,6 +336,13 @@ namespace sys {
+ 
+ #if defined(_AIX)
+ static pid_t(wait4)(pid_t pid, int *status, int options, struct rusage *usage);
++#elif defined(__QOS__)
++// QOS has no wait4: waitpid, without the child's resource usage.
++static pid_t wait4(pid_t pid, int *status, int options, struct rusage *usage) {
++  if (usage)
++    memset(usage, 0, sizeof(*usage));
++  return ::waitpid(pid, status, options);
++}
+ #elif !defined(__Fuchsia__)
+ using ::wait4;
+ #endif
+@@ -553,6 +560,18 @@ llvm::sys::writeFileWithEncoding(StringRef FileName, StringRef Contents,
+ 
+ bool llvm::sys::commandLineFitsWithinSystemLimits(StringRef Program,
+                                                   ArrayRef<StringRef> Args) {
++#if defined(__QOS__)
++  // QOS starts a program with at most 64 arguments, its name included, of
++  // at most 3072 bytes in all (qos::arguments::MAX_COUNT, run::MAX_ARGUMENTS
++  // in QOS's sources); more goes into a response file.
++  if (Args.size() + 1 > 64)
++    return false;
++  size_t QOSArgLength = 0;
++  for (StringRef Arg : Args)
++    QOSArgLength += Arg.size() + 1;
++  if (QOSArgLength > 3072)
++    return false;
++#endif
+   static long ArgMax = sysconf(_SC_ARG_MAX);
+   // POSIX requires that _POSIX_ARG_MAX is 4096, which is the lowest possible
+   // value for ARG_MAX on a POSIX compliant system.
+diff --git a/llvm/lib/Support/Unix/Unix.h b/llvm/lib/Support/Unix/Unix.h
+index 2ef88e52..4ab96bd0 100644
+--- a/llvm/lib/Support/Unix/Unix.h
++++ b/llvm/lib/Support/Unix/Unix.h
+@@ -83,7 +83,7 @@ inline ProcessStatistics toProcessStatistics(const struct rusage &RU) {
+   std::chrono::microseconds UserT = toDuration(RU.ru_utime);
+   std::chrono::microseconds KernelT = toDuration(RU.ru_stime);
+   uint64_t PeakMemory = 0;
+-#if !defined(__HAIKU__) && !defined(__MVS__)
++#if !defined(__HAIKU__) && !defined(__MVS__) && !defined(__QOS__)
+   PeakMemory = static_cast<uint64_t>(RU.ru_maxrss);
+ #if defined(__APPLE__)
+   PeakMemory /= 1024; // ru_maxrss is in bytes on Darwin, KiB elsewhere.
