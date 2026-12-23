@@ -301,12 +301,13 @@ QOS_CALL std::uintptr_t allocate_thread_stack(std::uint32_t size);
 // processor as the program.
 QOS_CALL bool release_thread_stack(std::uintptr_t top);
 
-// The limit of resource of the running program with that number (0: the
-// one running here, the caller of the system call) into old_limit; then,
-// if new_limit isn't nullptr, set to it. Raising maximum is refused (QOS
-// has no privileged programs), as is current above maximum. The heap
-// limit (DATA) counts for grow_heap() from then on; STACK only at load.
-QOS_CALL limits::Result limit(std::uint32_t number, limits::Resource resource, const limits::Limit *new_limit,
+// The limit of resource of program (a running one: on a core or resting as a
+// task; nullptr: NO_SUCH_PROGRAM) into old_limit; then, if new_limit isn't
+// nullptr, set to it. Raising maximum is refused, as is current above
+// maximum; who may change whose limits is the system call's to check
+// (programs::may_act_on). The heap limit (DATA) counts for grow_heap()
+// from then on; STACK only at load.
+QOS_CALL limits::Result limit(Program *program, limits::Resource resource, const limits::Limit *new_limit,
 	limits::Limit &old_limit);
 
 // It exited with exit_code: free what it owned in the event system and

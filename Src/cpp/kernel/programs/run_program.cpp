@@ -142,6 +142,17 @@ QOS_CALL std::uint32_t group_of(const std::uint32_t number)
 	return entry != nullptr ? entry->program.group : ::programs::GROUP_LOWEST;
 }
 
+QOS_CALL program::Program *running(const std::uint32_t number)
+{
+	auto *entry = detail::running_entry(number);
+	return entry != nullptr ? &entry->program : nullptr;
+}
+
+QOS_CALL bool may_act_on(const std::uint32_t caller, const std::uint32_t number)
+{
+	return caller != ::programs::NONE && (caller == number || detail::may_end(caller, number));
+}
+
 QOS_CALL run::EndResult end(const std::uint32_t caller, const std::uint32_t number)
 {
 	if (detail::running_entry(number) == nullptr) {

@@ -72,22 +72,6 @@ Program *&running_here()
 	return cpu::here().running_program;
 }
 
-// The running program with that number (0: the one running here);
-// running_lock held
-Program *running_program(const std::uint32_t number)
-{
-	if (number == 0) {
-		return running_here();
-	}
-	for (std::uint32_t i = 0; i < cpu::count(); ++i) {
-		auto *program = cpu::get(i).running_program;
-		if (program != nullptr && program->number == number) {
-			return program;
-		}
-	}
-	return nullptr;
-}
-
 limits::Limit &limit_of(limits::Limits &limits, const limits::Resource resource)
 {
 	switch (resource) {
@@ -410,17 +394,16 @@ QOS_CALL std::uint32_t run_from(Program &program, const std::uintptr_t entry, co
 	return detail::run_with(program, entry, user_stack_top, thread_data);
 }
 
-QOS_CALL limits::Result limit(const std::uint32_t number, const limits::Resource resource,
+QOS_CALL limits::Result limit(Program *const program, const limits::Resource resource,
 	const limits::Limit *new_limit, limits::Limit &old_limit)
 {
 	if (resource >= limits::RESOURCE_COUNT) {
 		return limits::BAD_RESOURCE;
 	}
-	const SpinLock::Hold hold{detail::running_lock};
-	auto *program = detail::running_program(number);
 	if (program == nullptr) {
 		return limits::NO_SUCH_PROGRAM;
 	}
+	const SpinLock::Hold hold{detail::running_lock};
 	auto &limit = detail::limit_of(program->limits, resource);
 	old_limit = limit;
 	if (new_limit == nullptr) {

@@ -44,7 +44,16 @@ std::uint32_t limits_call(const std::uintptr_t pointer)
 		return qos::limits::BAD_REQUEST;
 	}
 	memcpy(&request, reinterpret_cast<const void *>(pointer), sizeof(request));
-	const auto result = qos::program::limit(request.program, static_cast<qos::limits::Resource>(request.resource),
+	const auto *caller = qos::program::current();
+	const auto caller_number = caller != nullptr ? caller->number : ::programs::NONE;
+	const auto target = request.program == 0 ? caller_number : request.program;
+	auto *program = qos::programs::running(target);
+	// reading is open to every program; changing only a program's own, of
+	// those it started, or as a daemon of its group or a less privileged one
+	if (request.has_new_limit != 0 && program != nullptr && !qos::programs::may_act_on(caller_number, target)) {
+		return qos::limits::NOT_ALLOWED;
+	}
+	const auto result = qos::program::limit(program, static_cast<qos::limits::Resource>(request.resource),
 		request.has_new_limit != 0 ? &request.new_limit : nullptr, request.old_limit);
 	if (result == qos::limits::OK) {
 		memcpy(reinterpret_cast<void *>(pointer), &request, sizeof(request));

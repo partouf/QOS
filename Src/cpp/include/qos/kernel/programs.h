@@ -52,6 +52,17 @@ QOS_CALL bool describe(std::uint32_t index, ::programs::Info &info);
 // Places in the list now (describe's indices are below it; it only grows)
 QOS_CALL std::uint32_t places();
 
+// The running program with that number (on a core or resting as a task:
+// the table of programs, not only what runs on a core now); nullptr if no
+// program runs with it. On the boot processor (where entries are reused)
+QOS_CALL program::Program *running(std::uint32_t number);
+
+// Whether program caller may act on program number (change its limits:
+// LIMITS): it is caller itself, caller started it (or one of the programs it
+// was started from), or caller is privileged (groups 0 to 2) and number's
+// group is caller's or a less privileged one: the rule END follows
+QOS_CALL bool may_act_on(std::uint32_t caller, std::uint32_t number);
+
 // programs::origin and programs::set_command (of the running program)
 QOS_CALL bool origin_of(std::uint32_t number, ::programs::Origin &origin);
 QOS_CALL void set_command(std::string_view command);

@@ -85,7 +85,7 @@ enum Result : std::uint32_t {
 	OK = 0,
 	BAD_RESOURCE = 1,	// not a Resource (EINVAL)
 	BAD_LIMIT = 2,	// new_limit.current above new_limit.maximum (EINVAL)
-	NOT_ALLOWED = 3,	// new_limit.maximum above the maximum it has (EPERM)
+	NOT_ALLOWED = 3,	// new_limit.maximum above the maximum it has, or another program's limits the caller may not change (EPERM)
 	NO_SUCH_PROGRAM = 4,	// no running program has that number (ESRCH)
 	BAD_REQUEST = 5,	// the request isn't in the caller's memory (EFAULT)
 };
