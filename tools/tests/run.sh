@@ -28,9 +28,11 @@ C_FLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all"
 MUSL=third_party/musl/src/network
 NETSTACK=Src/modules/netstack
 CONFIG=Src/cpp/config/config_reader.cpp
-TESTS="netstack tcp tcp_connection telnet syslog malloc names sockets partitions partition_editor thermal key_sequences grid monocypher dns report_descriptor hotkeys config disk_interface wayland bce_firmware mount_lines signing api_docs"
+TESTS="netstack tcp tcp_connection telnet syslog malloc names sockets partitions partition_editor thermal key_sequences grid monocypher dns report_descriptor hotkeys config disk_interface wayland bce_firmware mount_lines signing bindist pkg api_docs"
 WAYLAND=Src/user/wayland/protocol
 ATA=Src/modules/ata
+BINDIST=Src/user/libraries/bindist
+PKG=Src/user/pkg
 
 # sources_of NAME: the test and the files it tests
 sources_of() {
@@ -44,6 +46,9 @@ sources_of() {
 		$NETSTACK/tcp/tcp_settings.cpp $CONFIG" ;;
 	telnet) echo "tools/tests/telnet_test.cpp Src/modules/netterm/telnet.cpp" ;;
 	syslog) echo "tools/tests/syslog_test.cpp Src/user/libraries/syslog/message.cpp" ;;
+	bindist) echo "tools/tests/bindist_test.cpp $BINDIST/responses.cpp $BINDIST/settings.cpp $BINDIST/types.cpp" ;;
+	pkg) echo "tools/tests/pkg_test.cpp $PKG/manifest.cpp $PKG/package_versions.cpp $PKG/resolver.cpp $PKG/tar_reader.cpp
+		$PKG/records.cpp $BINDIST/settings.cpp $BINDIST/types.cpp" ;;
 	malloc) echo "tools/tests/malloc_test.cpp" ;;
 	names) echo "tools/tests/names_test.cpp Src/user/compat/posix/sockets/address_text.cpp Src/user/compat/posix/sockets/hosts_file.cpp
 		Src/user/compat/posix/sockets/services.cpp" ;;
@@ -98,6 +103,8 @@ includes_of() {
 	netstack | tcp | tcp_connection) echo "-I$NETSTACK -ISrc/cpp/include" ;;
 	telnet) echo "-ISrc/modules/netterm" ;;
 	syslog) echo "-ISrc/user/libraries/syslog -ISrc/user/libraries/syslog/include -ISrc/cpp/include" ;;
+	bindist) echo "-I$BINDIST/include -isystem third_party/sajson/include" ;;
+	pkg) echo "-I$PKG -I$BINDIST/include -isystem third_party/sajson/include -isystem Output/tests/libsolv/include" ;;
 	malloc) echo "-Itools/tests" ;;
 	names) echo "-ISrc/user/compat/posix" ;;
 	sockets) echo "-ISrc/user/compat/posix -ISrc/cpp/include" ;;
@@ -119,12 +126,25 @@ includes_of() {
 libraries_of() {
 	case $1 in
 	wayland_libwayland | wayland_server) echo "-lwayland-client" ;;
+	pkg) echo "Output/tests/libsolv/build/src/libsolv.a" ;;
 	esac
 }
 
 # generate NAME: what its sources need generated first
 generate() {
 	case $1 in
+	pkg)
+		# libsolv (the port's sources: ./ports.sh libsolv unpacks them) built
+		# for this machine, its core only, once
+		solv_source=$(ls -d Output/ports/src/libsolv-* 2> /dev/null | tail -1)
+		[ -n "$solv_source" ] || { echo "pkg: no libsolv sources: QOS_64=1 ./ports.sh libsolv first" >&2; exit 1; }
+		if [ ! -f Output/tests/libsolv/build/src/libsolv.a ]; then
+			cmake -S "$solv_source" -B Output/tests/libsolv/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER="$HOST_CC" \
+				-DDISABLE_SHARED=ON -DENABLE_STATIC=ON -DENABLE_ZLIB_COMPRESSION=OFF > /dev/null
+			cmake --build Output/tests/libsolv/build --target libsolv > /dev/null
+		fi
+		mkdir -p Output/tests/libsolv/include/solv
+		cp "$solv_source"/src/*.h Output/tests/libsolv/build/src/solvversion.h Output/tests/libsolv/include/solv/ ;;
 	bce_firmware)
 		mkdir -p Output/tests/generated
 		python3 -I tools/bce_firmware.py third_party/bce/if_bcefw.h Output/tests/generated/bce.fw > /dev/null ;;
