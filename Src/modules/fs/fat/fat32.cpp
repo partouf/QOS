@@ -100,6 +100,15 @@ public:
 		return false;
 	}
 
+	// Where the next slot is; resume(place) goes on from such a place
+	fat::ListPlace place() const { return fat::ListPlace{cluster_, slot_, clusters_walked_}; }
+	void resume(const fat::ListPlace &place)
+	{
+		cluster_ = place.cluster;
+		slot_ = place.slot;
+		clusters_walked_ = place.clusters_walked;
+	}
+
 	bool failed() const { return failed_; }
 	std::uint32_t sector() const { return loaded_sector_; }	// of the last slot
 	std::uint32_t offset() const { return offset_; }
@@ -229,12 +238,21 @@ bool Volume::entry(const std::uint32_t directory, const std::uint32_t index, fat
 	if (device_ == nullptr) {
 		return false;
 	}
+	// from where a listing of it got to, if one did (fs::entry is asked
+	// for one index after the other)
+	const auto generation = lookups_.generation();
 	detail::DirectoryCursor cursor{*this, directory};
-	for (std::uint32_t i = 0; i <= index; ++i) {
+	std::uint32_t at = 0;
+	fat::ListPlace place;
+	if (listings_.nearest(directory, index, generation, at, place)) {
+		cursor.resume(place);
+	}
+	for (; at <= index; ++at) {
 		if (!cursor.next_shown(found)) {
 			return false;
 		}
 	}
+	listings_.remember(directory, index, cursor.place(), generation);
 	return true;
 }
 

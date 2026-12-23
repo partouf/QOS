@@ -241,6 +241,7 @@ private:
 	std::uint32_t free_count_ = NOT_COUNTED;	// free_clusters()'s (under write_lock_)
 	fat::ChainPositions positions_;	// where read() and write() got to in files' chains
 	fat::Lookups lookups_;	// lookup()'s latest paths
+	fat::ListPositions listings_;	// where entry()'s listings got to
 };
 
 } // namespace fs::fat32

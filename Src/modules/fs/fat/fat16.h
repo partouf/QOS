@@ -204,6 +204,7 @@ private:
 	std::uint32_t free_hint_ = fat::FIRST_CLUSTER;	// where find_free_cluster starts (under write_lock_)
 	fat::ChainPositions positions_;	// where read() and write() got to in files' chains
 	fat::Lookups lookups_;	// lookup()'s latest paths
+	fat::ListPositions listings_;	// where entry()'s listings got to
 };
 
 } // namespace fs::fat16

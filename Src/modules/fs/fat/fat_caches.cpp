@@ -59,6 +59,38 @@ void ChainPositions::forget_all()
 	++generation_;
 }
 
+bool ListPositions::nearest(const std::uint32_t directory, const std::uint32_t index, const std::uint32_t generation,
+	std::uint32_t &passed, ListPlace &place) const
+{
+	bool is_found = false;
+	const qos::SpinLock::HoldKeepingInterrupts hold{lock_};
+	for (const auto &position : positions_) {
+		if (position.is_used && position.directory == directory && position.generation == generation
+			&& position.index < index && (!is_found || position.index + 1 > passed)) {
+			passed = position.index + 1;
+			place = position.place;
+			is_found = true;
+		}
+	}
+	return is_found;
+}
+
+void ListPositions::remember(const std::uint32_t directory, const std::uint32_t index, const ListPlace &place,
+	const std::uint32_t generation)
+{
+	const qos::SpinLock::HoldKeepingInterrupts hold{lock_};
+	// one position per directory (the latest: a listing goes on from where
+	// it was), else the next place round
+	for (auto &position : positions_) {
+		if (position.is_used && position.directory == directory) {
+			position = Position{true, directory, index, generation, place};
+			return;
+		}
+	}
+	positions_[next_] = Position{true, directory, index, generation, place};
+	next_ = (next_ + 1) % POSITIONS;
+}
+
 std::uint32_t Lookups::generation() const
 {
 	const qos::SpinLock::HoldKeepingInterrupts hold{lock_};

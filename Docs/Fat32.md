@@ -193,8 +193,11 @@ Before, every entry got 1980-01-01 and `stat` gave 1970: Claude Code's
 ## Measuring (2026-12-23)
 
 `tools/fatbench.sh [LABEL] [SCALE]` runs `data/test/fatbench`
-(`Src/user/fatbench`) on a fresh copy of `Output/test64.img` in QEMU, typed
-into the shell, and prints its result, kept as
+(`Src/user/fatbench`) in QEMU on a disk of its own (`Output/qos64.img`, then
+a fresh data partition of `DATA_MB` megabytes, default 1024, with clusters
+of `CLUSTER` sectors, default 8: 4KB, as `mkfs.fat` makes such a
+partition; the disk on AHCI, or IDE with `CONTROLLER=ide`), typed into the
+shell, and prints its result, kept as
 `Output/ports/fatbench/LABEL.txt` to compare with later ones. Its phases are
 what unpacking an archive or checking out a repository does, under
 `/data/fatbench`: `alike` (25 files with long names that start alike, so
@@ -208,9 +211,11 @@ it, reads and writes of more sectors straight to the disk, single-sector
 writes into it, blocks written back, flushes and how many of those because
 the cache was full of dirty blocks). Every file's contents are checked:
 `fatbench: N checks, 0 failed`. It must finish within 30 seconds of the
-boot (`WAIT`), so the sizes stay small until it is faster.
+boot (`WAIT`).
 
-Before any change (the labels `before`, `before-scale2`), in QEMU with KVM:
+First measured on `Output/test64.img` (IDE, a data partition of 68MB:
+clusters of 512 bytes, all FAT32 allows there), before any change (the
+labels `before`, `before-scale2`), in QEMU with KVM:
 
 | phase | scale 1 | scale 2 |
 |---|---|---|
@@ -231,6 +236,23 @@ Each step since, at scale 1 (label in brackets):
 | before (`before`) | 591 ms | 745 ms | 68KB/s | 2750KB/s |
 | `ata` logs no line per sector, only failures and flushes (`nolog`) | 314 ms | 377 ms | 125KB/s | 8504KB/s |
 | a long name's alias: one pass over the directory for its 8.3 names, sorted, instead of one per number tried (`alias`) | 308 ms | 377 ms | 125KB/s | 7347KB/s |
+
+On that disk, file data could only go a sector at a time: `fs` writes at
+most a cluster per command. With 4KB clusters (`alias-4k`) it goes a
+cluster at a time, but on IDE each write command took about 9 ms (the
+same with the image in the host's memory: QEMU's IDE with `ata` polling
+the status), and `large` stayed at 111KB/s. On AHCI, as on the E-350 and
+the installed QEMU, scale 1 is 4 to 40 times faster (`probe-ahci`); from
+here on measured there, at scale 10, where what grows with a directory's
+size shows:
+
+| step | `alike` (250) | `list` (250) | `read` (450) | `rename` (50) | `remove` (451) | `large` |
+|---|---|---|---|---|---|---|
+| AHCI, 4KB clusters (`ahci-scale10`) | 7279 ms | 3097 ms | 1770 ms | 1011 ms | 1895 ms | 5659KB/s |
+| a listing goes on from where the last `fs::entry` got to (`ListPositions`, `listing-scale10`) | 7155 ms | 29 ms | 1809 ms | 966 ms | 1707 ms | 5535KB/s |
+
+A directory of 250 long names takes about 40KB, more than `ata`'s cache of
+16KB: each scan of it reads it from the disk again.
 
 The alias pass grows with the names that start alike: at scale 2 `alike`
 (50 files) took 1177 ms and 18171 sector reads before it (`nolog-scale2`),

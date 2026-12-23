@@ -10,6 +10,12 @@
 //   - Lookups: the latest paths looked up and what they named (the entry
 //     and where it is); a write's new size and first cluster are put into
 //     them, anything that changes a directory forgets them all
+//   - ListPositions: where listings of directories got to (the entry at an
+//     index and the place in the directory after it); fs::entry asks for
+//     one index at a time, and goes on from there instead of from the
+//     directory's start (quadratic in a directory's size otherwise). They
+//     hold while Lookups' generation does: anything that changes a
+//     directory starts a new one.
 // Both are filled by readers (who hold no lock) and the writer; each has a
 // lock of its own, held only to copy in or out, and a generation: what a
 // caller looked up or walked before a change finished is not kept after it
@@ -73,6 +79,42 @@ private:
 	Position positions_[POSITIONS] = {};
 	std::uint32_t next_ = 0;	// the one to replace next (round robin)
 	std::uint32_t generation_ = 0;
+};
+
+// A place in a directory: what its cursor (fat16.cpp, fat32.cpp) needs to
+// go on from there
+struct ListPlace {
+	std::uint32_t cluster;		// the cluster slot is in (FAT16: or its fixed root)
+	std::uint32_t slot;		// the next slot to read, in cluster
+	std::uint32_t clusters_walked;	// from the directory's start (a loop's limit)
+};
+
+class ListPositions {
+public:
+	// The nearest known place before index in directory's listing, found
+	// in generation (Lookups::generation now): true, with passed the
+	// entries before place (the next one read there is entry passed);
+	// false if none is known
+	bool nearest(std::uint32_t directory, std::uint32_t index, std::uint32_t generation, std::uint32_t &passed,
+		ListPlace &place) const;
+
+	// The entry at index of directory was found, and place is the one after
+	// it, in generation (Lookups::generation before the walk)
+	void remember(std::uint32_t directory, std::uint32_t index, const ListPlace &place, std::uint32_t generation);
+
+private:
+	struct Position {
+		bool is_used;
+		std::uint32_t directory;
+		std::uint32_t index;
+		std::uint32_t generation;
+		ListPlace place;
+	};
+	static constexpr std::uint32_t POSITIONS = 8;
+
+	mutable qos::SpinLock lock_;
+	Position positions_[POSITIONS] = {};
+	std::uint32_t next_ = 0;	// the one to replace next (round robin)
 };
 
 class Lookups {
