@@ -220,11 +220,20 @@ So far one: `exe`, the program's file (`/bin/ls`). Nothing can be written.
 one (its size is the target's length) and `fs::target(path, out)` gives
 its target. `fs` itself never follows a layer's link (`fs::read` on one
 gives `NO_SIZE`); following is POSIX's part. The disk's file systems (the
-QOS format, FAT) have no links; those of `etc/links.conf` are `fs`'s own
-(below), and `fs` follows them.
+QOS format, FAT) officially have no links (decided 2026-12-23): no link of
+either kind is stored on them, and programs can't make one anywhere. Those
+of `etc/links.conf` are `fs`'s own, the system's (below), and `fs` follows
+them.
 
-In libposix: `readlink` gives a link's target, `EINVAL` for anything else
-that exists, `ENOENT` for nothing, as POSIX says; `open`, `stat` (and so
+In libposix: `link`, `symlink`, `linkat` and `symlinkat` check what Linux
+checks before it asks the file system (the name taken: `EEXIST`; its
+directory not there: `ENOENT`, not a directory: `ENOTDIR`; for `link` the
+file to name again not there, for `symlink` an empty target: `ENOENT`), then
+refuse with `EPERM`, Linux's answer for a file system without links (as
+vfat); `bin/linux` passes them on (git then writes a repository's links as
+files and puts objects in place with `rename`). `readlink` gives a link's
+target, `EINVAL` for anything else that exists, `ENOENT` for nothing, as
+POSIX says; `open`, `stat` (and so
 `fopen`, `access`) follow links, at most `MAX_LINKS` (8) times, then
 `ELOOP`; `lstat` doesn't (`S_IFLNK`). Only a link at the end of a path is
 followed (links lead to files). QOS's own `std::filesystem` reports a link

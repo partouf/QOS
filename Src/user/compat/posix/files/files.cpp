@@ -469,15 +469,61 @@ int lchown(const char *path, const uid_t user, const gid_t group)
 	return chown(path, user, group);
 }
 
-// The disk's file systems have no links (linkat, symlinkat: at_functions.cpp)
-int link(const char *, const char *)
+namespace qos::posix::files::detail {
+
+// A link that could be made at made (existing: what link() would name
+// again; nullptr for symlink()) isn't, since no file system of QOS stores
+// links (FAT and the QOS format officially have none, Docs/FsLayers.md):
+// what Linux checks first, then EPERM, as Linux answers for a file system
+// without them
+int refuse_link(const char *made, const char *existing)
 {
+	if (made == nullptr) {
+		return qos::posix::descriptors::failed(EFAULT);
+	}
+	struct stat status;
+	if (existing != nullptr && lstat(existing, &status) != 0) {
+		return -1;	// lstat's errno: ENOENT, ENOTDIR
+	}
+	if (made[0] == '\0') {
+		return qos::posix::descriptors::failed(ENOENT);
+	}
+	if (lstat(made, &status) == 0) {
+		return qos::posix::descriptors::failed(EEXIST);
+	}
+	// its directory: there, and a directory
+	const std::string_view path{made};
+	const auto slash = path.find_last_of('/');
+	const std::string directory = slash == std::string_view::npos ? "." : slash == 0 ? "/" : std::string{path.substr(0, slash)};
+	if (stat(directory.c_str(), &status) != 0) {
+		return -1;
+	}
+	if (!S_ISDIR(status.st_mode)) {
+		return qos::posix::descriptors::failed(ENOTDIR);
+	}
 	return qos::posix::descriptors::failed(EPERM);
 }
 
-int symlink(const char *, const char *)
+} // namespace qos::posix::files::detail
+
+// No links on QOS's file systems: refused (linkat, symlinkat: at_functions.cpp)
+int link(const char *existing, const char *made)
 {
-	return qos::posix::descriptors::failed(EPERM);
+	if (existing == nullptr) {
+		return qos::posix::descriptors::failed(EFAULT);
+	}
+	return qos::posix::files::detail::refuse_link(made, existing);
+}
+
+int symlink(const char *target, const char *made)
+{
+	if (target == nullptr) {
+		return qos::posix::descriptors::failed(EFAULT);
+	}
+	if (target[0] == '\0') {
+		return qos::posix::descriptors::failed(ENOENT);
+	}
+	return qos::posix::files::detail::refuse_link(made, nullptr);
 }
 
 // What QOS's file systems allow: names up to 12 characters on the QOS

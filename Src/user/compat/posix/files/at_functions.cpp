@@ -94,16 +94,19 @@ int fchmodat(const int dirfd, const char *path, const mode_t mode, int)
 	return whole ? chmod(whole->c_str(), mode) : -1;
 }
 
-// The disk's file systems have no links (fs's layers have a few of their
-// own, proc/self/exe): EPERM, as for a file system without them
-int linkat(int, const char *, int, const char *, int)
+// No links on QOS's file systems: link's and symlink's answer (files.cpp),
+// for the paths from the directories (the flags change nothing then)
+int linkat(const int existing_dirfd, const char *existing, const int made_dirfd, const char *made, int)
 {
-	return qos::posix::descriptors::failed(EPERM);
+	const auto from = qos::posix::directory_descriptors::path_from(existing_dirfd, existing);
+	const auto to = qos::posix::directory_descriptors::path_from(made_dirfd, made);
+	return from && to ? link(from->c_str(), to->c_str()) : -1;
 }
 
-int symlinkat(const char *, int, const char *)
+int symlinkat(const char *target, const int made_dirfd, const char *made)
 {
-	return qos::posix::descriptors::failed(EPERM);
+	const auto to = qos::posix::directory_descriptors::path_from(made_dirfd, made);
+	return to ? symlink(target, to->c_str()) : -1;
 }
 
 // QOS's files carry no times: nothing to set on one that exists

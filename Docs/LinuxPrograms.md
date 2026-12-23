@@ -210,10 +210,10 @@ thread only; `exit_group` the program.
   raises `SIGALRM`; `alarm` sets it once, in seconds. `ITIMER_VIRTUAL` and
   `ITIMER_PROF` count the program's processor time, which QOS doesn't
   measure: refused with `EINVAL`. git's progress display ticks with it.
-- **`link`, `symlink`, `linkat`, `symlinkat`**: libposix's answer, `EPERM`,
-  as Linux's on a file system that has no links (vfat): neither FAT nor the
-  QOS format stores them (`etc/links.conf` holds the system's own links, not
-  a directory's).
+- **`link`, `symlink`, `linkat`, `symlinkat`**: libposix's answer: what Linux
+  checks first (`EEXIST`, `ENOENT`, `ENOTDIR`), then `EPERM`, as Linux's on a
+  file system that has no links (vfat): FAT and the QOS format officially
+  have none (`Docs/FsLayers.md`).
 - **`mprotect`** of the heap's pages (glibc's thread stacks and their guard
   pages) is accepted without effect: those pages stay readable and writable
   (QKernel changes rights only on pages a program mapped itself, and not

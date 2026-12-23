@@ -213,6 +213,12 @@ int main(int argc, char **argv)
 	errno = 0;
 	linked = symlinkat("/tmp/glibc-link-from", AT_FDCWD, "/tmp/glibc-symlink2");
 	check("symlinkat: made, or EPERM", linked == 0 || errno == EPERM);
+	/* what is checked before the file system is asked: the same everywhere */
+	check("symlink over a name that is there: EEXIST", FAILS(symlink("x", "/tmp/glibc-link-from"), EEXIST));
+	check("link over a name that is there: EEXIST", FAILS(link("/tmp/glibc-link-from", "/tmp/glibc-link-from"), EEXIST));
+	check("symlink into a directory that isn't there: ENOENT", FAILS(symlink("x", "/tmp/nosuch-dir/link"), ENOENT));
+	check("link of a file that isn't there: ENOENT", FAILS(link("/tmp/nosuch-file", "/tmp/glibc-link-to3"), ENOENT));
+	check("symlink to an empty target: ENOENT", FAILS(symlink("", "/tmp/glibc-symlink3"), ENOENT));
 	unlink("/tmp/glibc-link-to");
 	unlink("/tmp/glibc-link-to2");
 	unlink("/tmp/glibc-symlink");
