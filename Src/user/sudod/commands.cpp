@@ -17,9 +17,11 @@ using namespace std::literals;
 
 namespace sudod::commands::detail {
 
-// Where a bare program name is looked for: the system's own programs, never
-// the caller's $PATH (its to choose) or data/bin (anyone's to fill)
-constexpr std::string_view PROGRAM_DIRECTORIES[] = {"sbin", "bin"};
+// Where a bare program name is looked for, in this order: the system's own
+// programs first, so nothing in data/bin (anyone's to fill) can stand in
+// for one of them; never the caller's $PATH (its to choose)
+constexpr std::string_view PROGRAM_DIRECTORIES[] = {"sbin", "bin", "data/bin"};
+constexpr int MAX_LINKS = 8;	// as sh and libposix
 constexpr std::uint32_t REST = 1000;	// microseconds, while the command takes its environment
 
 constinit std::uint32_t commands_started = 0;
@@ -57,17 +59,39 @@ std::string interpreter_of(const std::string_view path)
 	return qos::runtime::paths::fs_path(line);
 }
 
-// The program a command names, as fs takes its path; nullopt (and why) if
-// there is no such program to run
+// The file path leads to, links followed (etc/links.conf: pkg links its
+// commands into data/bin), as sh starts it; path itself if it is no link
+std::string followed(std::string path)
+{
+	for (int links = 0; links < MAX_LINKS; ++links) {
+		fs::Entry entry{};
+		if (!fs::status(path, entry) || entry.type != fs::Type::LINK) {
+			return path;
+		}
+		std::string target(entry.size, '\0');
+		const auto length = fs::target(path, target);
+		if (length == fs::NO_SIZE || length > target.size()) {
+			return path;
+		}
+		target.resize(length);
+		const auto start = target.find_first_not_of('/');
+		path = start == std::string::npos ? std::string{} : target.substr(start);
+	}
+	return path;
+}
+
+// The program a command names, as fs takes its path (links followed);
+// nullopt (and why) if there is no such program to run
 std::optional<std::string> program_path(const std::string_view name, const std::string_view directory, std::string &why,
 	std::uint32_t &exit_code)
 {
-	const auto is_program = [](const std::string &path) {
+	const auto is_program = [](std::string &path) {
+		path = followed(path);
 		fs::Entry entry{};
 		return fs::status(path, entry) && entry.type == fs::Type::REGULAR && (entry.flags & fs::EXECUTABLE) != 0;
 	};
 	if (name.contains('/')) {
-		const auto path = qos::runtime::paths::fs_path(name.starts_with('/') ? std::string{name}
+		auto path = qos::runtime::paths::fs_path(name.starts_with('/') ? std::string{name}
 			: std::string{directory.empty() ? "/"sv : directory} + "/" + std::string{name});
 		if (is_program(path)) {
 			return path;
@@ -79,12 +103,12 @@ std::optional<std::string> program_path(const std::string_view name, const std::
 		return std::nullopt;
 	}
 	for (const auto place : PROGRAM_DIRECTORIES) {
-		const auto path = std::string{place} + "/" + std::string{name};
+		auto path = std::string{place} + "/" + std::string{name};
 		if (is_program(path)) {
 			return path;
 		}
 	}
-	why = std::string{name} + ": not found in /sbin or /bin (give its path)";
+	why = std::string{name} + ": not found in /sbin, /bin or /data/bin (give its path)";
 	exit_code = NOT_FOUND;
 	return std::nullopt;
 }

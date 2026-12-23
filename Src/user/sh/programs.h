@@ -20,7 +20,8 @@ namespace sh::programs {
 // is "bin/ls", as are "/bin/ls" and "../bin/ls" in /etc; "." and ".."
 // worked out). One without (a name, "ls") is looked for in the
 // directories of $PATH, ':'-separated, in order (an empty one is the
-// working directory). Either way, the file must be executable.
+// working directory). Either way, links are followed (etc/links.conf):
+// the result is the file they lead to, which must be executable.
 enum class NotRun {
 	NOT_FOUND,	// no such file (for a name: in none of $PATH's directories)
 	NOT_EXECUTABLE,	// a file, but not a program (fs::EXECUTABLE)

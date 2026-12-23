@@ -1,6 +1,6 @@
 // sudo [-g GROUP] [-k KEYFILE] COMMAND [ARGUMENTS...]: the program COMMAND
 // with these arguments, as they are (no shell in between: a bare name is
-// looked for in /sbin and /bin only, else give its path), run by sbin/sudod
+// looked for in /sbin, /bin, then /data/bin, else give its path), run by sbin/sudod
 // in GROUP (2 to 9; without -g the most the key may grant), authorised by
 // the private key in KEYFILE (OpenSSH's format, protected by a passphrase;
 // default /etc/sudo_key, sbin/sudokey's). The passphrase is asked on the

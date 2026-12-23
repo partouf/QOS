@@ -35,8 +35,12 @@ passphrase, and only the right passphrase unlocks it.
 COMMAND is a program, run with its arguments exactly as given: no shell in
 between (the user's choice: a shell would be a second way in, through its
 parsing and through whoever may change `bin/sh`'s file). A bare name is
-looked for in `/sbin` and `/bin` only, never in the caller's `$PATH` (the
-caller's to choose) or `/data/bin` (anyone may put files there); anything
+looked for in `/sbin`, `/bin`, then `/data/bin` (the user's choice,
+2026-12-23: packages are there, `Docs/Packages.md`; the system's own
+directories first, so nothing in `/data/bin`, which anyone may fill, stands
+in for one of their programs), links followed as `sh` follows them; never
+in the caller's `$PATH` (a fixed list, as Linux's `secure_path`: what runs
+in the caller's session can't change which program `sudo X` finds); anything
 else needs its path, relative to the caller's working directory or from
 `/`. A shell builtin (`id`, `cd`) isn't a program: `sudo sh -c id` names the
 shell explicitly. Otherwise the program is started as `sh` starts one

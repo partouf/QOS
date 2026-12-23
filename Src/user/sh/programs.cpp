@@ -35,15 +35,50 @@ std::optional<fs::Entry> entry_at(const std::string_view path)
 	return entry;
 }
 
-// Whether path is a file that may be run (fs::EXECUTABLE)
-bool is_executable(const std::string_view path)
+// The file a path leads to, as fs takes it (from the root, no leading
+// '/'), links followed (etc/links.conf, Docs/FsLayers.md): QKernel then
+// starts the file itself, so it finds the program's libraries from the
+// file's own directory, not the link's. nullopt if nothing is there, or
+// the links go round
+std::optional<std::string> followed(const std::string_view path)
 {
-	const auto entry = entry_at(path);
-	return entry && entry->type == fs::Type::REGULAR && (entry->flags & fs::EXECUTABLE) != 0;
+	constexpr int MAX_LINKS = 8;	// as libposix
+	auto place = qos::runtime::paths::fs_path(path);
+	for (int links = 0; links <= MAX_LINKS; ++links) {
+		fs::Entry entry;
+		if (!fs::status(place, entry)) {
+			return std::nullopt;
+		}
+		if (entry.type != fs::Type::LINK) {
+			return place;
+		}
+		std::string target(entry.size, '\0');
+		const auto length = fs::target(place, target);
+		if (length == fs::NO_SIZE || length > target.size()) {
+			return std::nullopt;
+		}
+		target.resize(length);
+		const auto start = target.find_first_not_of('/');
+		place = start == std::string::npos ? std::string{} : target.substr(start);	// targets are from the root
+	}
+	return std::nullopt;
 }
 
-// name in the first directory of $PATH that has it as an executable file,
-// as QOS runs it (from the root, without a leading '/')
+// The file a path leads to (followed) if it may be run (a file marked
+// fs::EXECUTABLE)
+std::optional<std::string> runnable(const std::string_view path)
+{
+	auto place = followed(path);
+	fs::Entry entry;
+	if (!place || !fs::status(*place, entry) || entry.type != fs::Type::REGULAR || (entry.flags & fs::EXECUTABLE) == 0) {
+		return std::nullopt;
+	}
+	return place;
+}
+
+// name in the first directory of $PATH that has it as an executable file
+// (through links too), the file as QOS runs it (from the root, without a
+// leading '/')
 std::optional<std::string> search_path(const std::string_view name)
 {
 	const auto variable = qos::runtime::environment::variable("PATH");
@@ -59,8 +94,8 @@ std::optional<std::string> search_path(const std::string_view name)
 		std::string candidate{directory.empty() ? "." : directory};
 		candidate += '/';
 		candidate += name;
-		if (is_executable(candidate)) {
-			return qos::runtime::paths::fs_path(candidate);
+		if (auto place = runnable(candidate)) {
+			return place;
 		}
 		at = end + 1;
 	}
@@ -243,10 +278,11 @@ std::expected<std::string, NotRun> find(const std::string_view command)
 		}
 		return *std::move(found);
 	}
-	if (!detail::is_executable(command)) {
+	auto place = detail::runnable(command);
+	if (!place) {
 		return std::unexpected{detail::entry_at(command) ? NotRun::NOT_EXECUTABLE : NotRun::NOT_FOUND};
 	}
-	return qos::runtime::paths::fs_path(command);
+	return *std::move(place);
 }
 
 std::expected<std::string, NotRun> path(const std::string_view command)
