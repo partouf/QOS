@@ -53,6 +53,34 @@ processor is never used. When the place can't be had:
 libpthread's default is `HEAVY`, `RARELY`, `START_ANYWAY`
 (`pthread_attr_setplacement_np` changes it).
 
+### Compared with Linux
+
+On Linux a thread runs wherever the scheduler puts it, time-sliced with
+everything else, unless the program pins it; QOS has no time slices
+(`Cooperative.md`), so where a thread goes is decided once, when it starts,
+and the program describes the thread instead of naming processors. Roughly
+what each answer does, in the terms of a Linux program:
+
+| QOS | about the same as, on Linux |
+|---|---|
+| `HEAVY` | a thread pinned to a core no other thread uses: `pthread_setaffinity_np` with one CPU, on a core taken out of the scheduler's hands (`isolcpus`, a cpuset of its own); it runs until it waits, nothing else is ever switched in |
+| `LIGHT` | a thread that mostly sleeps, sharing a core with others (`SCHED_OTHER` on a busy core, or `SCHED_IDLE`); here it shares one of the shared cores cooperatively: it runs until it waits or yields, then the next task |
+| `RARELY` | choosing the CPU for the affinity mask so that the thread doesn't share caches with its creator (another L3, another L2, as `lscpu -e` or `hwloc` show them) |
+| `OFTEN` | choosing it next to the creator: its hyper-thread sibling (`thread_siblings_list`), else a core on the same L2 or L3 |
+| `START_ANYWAY` | `pthread_create` as usual: the thread starts, wherever there's room |
+| `WAIT` | no counterpart; as if `pthread_create` blocked until a core of the kind asked for were free |
+| `FAIL` | `pthread_create` failing (`EAGAIN`) instead of starting the thread somewhere worse |
+
+What has no counterpart: QOS never takes a core away from a thread to run
+another (`sched_yield` and waiting are the only switches), there are no
+priorities between threads (`SCHED_FIFO`, `SCHED_RR` and `sched_priority`
+change nothing), a program never names a processor (no affinity masks:
+`pthread_setaffinity_np` doesn't exist), and a thread never moves to
+another core once it runs. In libpthread, `pthread_getschedparam` says
+`SCHED_OTHER` with priority 0 and `pthread_setschedparam` accepts only
+that (anything else `EPERM`); `pthread_attr_setschedpolicy`,
+`pthread_attr_setscope` and `pthread_setaffinity_np` aren't there.
+
 ## What processors share
 
 Nearness comes from the processor's topology. Processors the MADT lists are
