@@ -16,7 +16,7 @@
 //   at the count of bytes received before the byte it rides on; a stream or
 //   listener on its way counts as one of its holders.
 // - Ended programs: their holds go back in the boot processor's background
-//   work (a mailbox on programs::TOPIC), so the other side sees the end
+//   work (forget, from ended_programs.cpp), so the other side sees the end
 //   within a tick, also while it waits.
 
 #include "qos/modules/fs.h"
@@ -29,9 +29,9 @@
 
 namespace fs::local_sockets {
 
-// The mailbox and the background work; false if either is missing (then
-// an ended program's handles stay until the other side closes)
-bool start();
+// Everything program held given back (it ended): the boot processor's
+// background work, as it takes the lock
+void forget(std::uint32_t program);
 
 // As the exports (fs.h), for program
 std::uint32_t listen(std::uint32_t program, std::string_view name, ::sockets::Listener &listener);

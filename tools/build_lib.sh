@@ -865,7 +865,7 @@ DATA_SHARE="third_party/xkb/keymap.xkb:share/wayland/keymap.xkb"
 # tools/make_test_disk.sh puts them into test/ on the FAT32 data partition
 # of a test disk (Output/test.img), where programs find them as
 # data/test/NAME. To add one: its name here, then ./build.sh NAME.
-TEST_PROGRAMS="hello pathtest bsptest frametest evtest fstest heaptest fattest stdiotest rlimtest tcptest socktest perftest yieldtest keytest jsontest exctest tracetest tmptest proctest duptest forktest spawntest copytest streamtest devtest ssltest runtest grouptest envtest primes udpsend udpecho dnstest threadtest gstest fputest pagestest pthreadtest tlstest cctest typing localsock waytest shmtest memfdtest unixtest manythreads highmemtest"
+TEST_PROGRAMS="hello pathtest bsptest frametest evtest fstest heaptest fattest stdiotest rlimtest tcptest socktest perftest yieldtest keytest jsontest exctest tracetest tmptest proctest duptest forktest spawntest copytest streamtest devtest ssltest runtest grouptest envtest primes udpsend udpecho dnstest threadtest gstest fputest pagestest pthreadtest tlstest cctest typing localsock waytest shmtest memfdtest unixtest manythreads highmemtest locktest"
 # The programs of PROGRAMS in sbin/, not bin/: the daemons,
 # started at boot (mods/startup), ntpdate (setting the clock needs
 # group 2 or lower: run it from probed), fdisk and mkfs (changing

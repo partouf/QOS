@@ -95,7 +95,6 @@ extern std::vector<ListenerEntry *> listeners;
 extern std::vector<Held> holds;
 extern std::vector<Waiting> waiting;
 extern std::uint64_t arrivals;
-extern std::uint32_t ended_mailbox;	// programs::TOPIC
 
 // Room in table for more entries than it has now, made without the lock
 // (the old storage goes after it); the caller still checks under the lock,
@@ -128,7 +127,7 @@ bool has_room(const std::vector<T> &table, const std::size_t more)
 	return table.capacity() - table.size() >= more;
 }
 
-// All below: the lock is held (forget and on_background take it)
+// All below: the lock is held (forget takes it)
 
 std::uint32_t stream_number(const std::uint32_t index, const std::uint32_t generation, const std::uint32_t side);
 std::uint32_t listener_number(const std::uint32_t index, const std::uint32_t generation);
@@ -144,6 +143,5 @@ void let_go(const What what, const std::uint32_t number, const std::uint32_t cou
 void release(Held &entry, const std::uint32_t count);
 void erase_released();
 void forget(const std::uint32_t program);
-void on_background(std::uintptr_t);
 
 } // namespace fs::local_sockets::detail

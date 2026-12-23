@@ -4,7 +4,6 @@
 
 #include "qos/memory.h"
 #include "qos/spinlock.h"
-#include "qos/modules/events.h"
 #include "qos/modules/programs.h"
 #include "qos/modules/threads.h"
 #include "qos/modules/uptime.h"
@@ -26,7 +25,6 @@ std::vector<ListenerEntry *> listeners;
 std::vector<Held> holds;
 std::vector<Waiting> waiting;
 std::uint64_t arrivals = 0;
-std::uint32_t ended_mailbox = events::NONE;
 
 std::uint32_t stream_number(const std::uint32_t index, const std::uint32_t generation, const std::uint32_t side)
 {
@@ -163,19 +161,6 @@ void forget(const std::uint32_t program)
 		}
 	}
 	erase_released();
-}
-
-// The boot processor's background work: ended programs' handles go back.
-// It takes the lock as the others do: no flow holding it waits for the
-// boot processor (nothing is allocated under it, waking doesn't wait).
-void on_background(std::uintptr_t)
-{
-	events::Event event{};
-	while (events::receive(ended_mailbox, event)) {
-		if (event.kind == programs::ENDED) {
-			forget(event.key);
-		}
-	}
 }
 
 } // namespace fs::local_sockets::detail

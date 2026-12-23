@@ -7,7 +7,6 @@
 
 #include "qos/memory.h"
 #include "qos/spinlock.h"
-#include "qos/modules/events.h"
 #include "qos/modules/programs.h"
 #include "qos/modules/threads.h"
 #include "qos/modules/uptime.h"
@@ -23,13 +22,9 @@
 
 namespace fs::local_sockets {
 
-bool start()
+void forget(const std::uint32_t program)
 {
-	namespace detail = fs::local_sockets::detail;
-	detail::ended_mailbox = events::new_mailbox();
-	return detail::ended_mailbox != events::NONE
-		&& events::subscribe(detail::ended_mailbox, events::find_topic(programs::TOPIC), events::ANY) != events::NONE
-		&& uptime::in_background(detail::on_background, 0);
+	fs::local_sockets::detail::forget(program);
 }
 
 std::uint32_t listen(const std::uint32_t program, const std::string_view name, ::sockets::Listener &listener)

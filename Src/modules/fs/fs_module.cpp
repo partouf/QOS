@@ -12,9 +12,11 @@
 #include "call_log.h"
 #include "layers/device_layer.h"
 #include "disk.h"
+#include "ended_programs.h"
 #include "layers/layer.h"
 #include "links.h"
 #include "local_sockets/local_sockets.h"
+#include "locks.h"
 #include "mounts.h"
 #include "permissions.h"
 #include "layers/removable_layer.h"
@@ -31,6 +33,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -49,8 +52,11 @@ std::uint32_t init(const qos::module_api::Environment &environment)
 	}
 	links::reload();
 	volume_mounts::mount_configured();
-	if (!local_sockets::start()) {
-		debug::print("fs: local sockets don't see programs end: their handles stay until the other side closes\n");
+	if (!locks::start()) {
+		debug::print("fs: no topic for file locks: nobody waiting for one is woken\n");
+	}
+	if (!ended_programs::start()) {
+		debug::print("fs: programs aren't seen to end: their socket handles and file locks stay\n");
 	}
 	return 0;
 }
@@ -541,6 +547,74 @@ std::uint32_t fs::wait_sockets(const std::span<char> things, const std::uint32_t
 
 namespace fs::detail {
 
+// A LockRequest from the caller's buffer, which need not be aligned
+std::optional<LockRequest> request_in(const std::span<const char> given)
+{
+	LockRequest request{};
+	if (given.size() != sizeof(request)) {
+		return std::nullopt;
+	}
+	memcpy(&request, given.data(), sizeof(request));
+	return request;
+}
+
+// fs::lock, fs::wait_for_lock and fs::test_lock: the request and answer
+// through the caller's buffers, the file the path leads to; call is
+// LockResult(program, file, request, answer)
+template <typename LockCall>
+LockResult with_lock_buffers(const LockCall &call, const std::string_view path, const std::span<const char> given,
+	const std::span<char> out)
+{
+	const auto request = request_in(given);
+	if (!request || out.size() != sizeof(LockAnswer)) {
+		return LockResult::BAD_REQUEST;
+	}
+	const auto file = locks::file_of(path);
+	if (!file) {
+		return LockResult::NOT_A_FILE;
+	}
+	LockAnswer answer{};
+	const auto result = call(programs::current(), *file, *request, answer);
+	put(answer, out);
+	return result;
+}
+
+} // namespace fs::detail
+
+fs::LockResult fs::lock(const std::string_view path, const std::span<const char> request, const std::span<char> answer)
+{
+	return detail::with_lock_buffers(locks::lock, path, request, answer);
+}
+
+fs::LockResult fs::wait_for_lock(const std::string_view path, const std::span<const char> request, const std::span<char> answer,
+	const std::uint32_t timeout_ms)
+{
+	const auto wait = [timeout_ms](const std::uint32_t program, const std::string &file, const LockRequest &wanted,
+		LockAnswer &given) { return locks::wait(program, file, wanted, given, timeout_ms); };
+	return detail::with_lock_buffers(wait, path, request, answer);
+}
+
+fs::LockResult fs::test_lock(const std::string_view path, const std::span<const char> request, const std::span<char> answer)
+{
+	return detail::with_lock_buffers(locks::test, path, request, answer);
+}
+
+std::uint32_t fs::release_locks(const std::string_view path, const std::span<const char> owner)
+{
+	std::uint64_t id = 0;
+	if (owner.size() != sizeof(id)) {
+		return 0;
+	}
+	memcpy(&id, owner.data(), sizeof(id));
+	if (path.empty()) {
+		return locks::release(programs::current(), std::nullopt, id);
+	}
+	const auto file = locks::file_of(path);
+	return file ? locks::release(programs::current(), file, id) : 0;
+}
+
+namespace fs::detail {
+
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<fs::exists>("exists"),
 	qos::module_api::export_function<static_cast<bool (*)(std::string_view, std::span<char>, std::span<char>)>(fs::status)>("status"),
@@ -583,6 +657,14 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<fs::close_listener>("close_listener"),
 	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::span<char>, std::uint32_t)>(fs::wait_sockets)>(
 		"wait_sockets"),
+	qos::module_api::export_function<static_cast<fs::LockResult (*)(std::string_view, std::span<const char>, std::span<char>)>(
+		fs::lock)>("lock"),
+	qos::module_api::export_function<static_cast<fs::LockResult (*)(std::string_view, std::span<const char>, std::span<char>)>(
+		fs::test_lock)>("test_lock"),
+	qos::module_api::export_function<static_cast<fs::LockResult (*)(std::string_view, std::span<const char>, std::span<char>,
+		std::uint32_t)>(fs::wait_for_lock)>("wait_for_lock"),
+	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::string_view, std::span<const char>)>(
+		fs::release_locks)>("release_locks"),
 	qos::module_api::export_function<fs::root_sectors>("root_sectors",
 		qos::module_api::up_to_group(programs::GROUP_DAEMONS)),
 	qos::module_api::export_function<fs::mount_volume>("mount_volume",

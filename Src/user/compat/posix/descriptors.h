@@ -86,4 +86,10 @@ void set_nonblocking(OpenFile file, bool is_nonblocking);
 // errno = error; -1
 int failed(int error);
 
+// What file locks (files/file_locks.cpp) do when a descriptor of file goes
+// (close, dup2), before the file is ended if it was its last: set at their
+// first use, so that a program without locks doesn't link them
+using Closing = void (*)(OpenFile file, bool is_last);
+void on_closing(Closing closing);
+
 } // namespace qos::posix::descriptors

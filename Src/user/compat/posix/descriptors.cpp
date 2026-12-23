@@ -11,12 +11,14 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "files/file_locks.h"
 #include "files/files.h"
 #include "threads/waiting.h"
 #include "per_file.h"
 #include "qos/abi/limits.h"
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <span>
 
@@ -91,6 +93,15 @@ int free_descriptor(const int first)
 	return -1;
 }
 
+constinit std::atomic<Closing> closing{nullptr};
+
+void tell_closing(const OpenFile file, const bool is_last)
+{
+	if (const auto told = closing.load(std::memory_order_acquire)) {
+		told(file, is_last);
+	}
+}
+
 // fd no longer leads to file (Lock held): whether it was the last, so that
 // end() must follow once the lock is gone
 bool leaves(const OpenFile file) { return --open_files[index_of(file)].descriptors == 0; }
@@ -162,6 +173,11 @@ int allocate(const Operations &operations)
 		}
 	}
 	return failed(EMFILE);
+}
+
+void on_closing(const Closing told)
+{
+	detail::closing.store(told, std::memory_order_release);
 }
 
 void release(const int fd)
@@ -244,6 +260,7 @@ int close(const int fd)
 		detail::slot_of(fd) = descriptors::OpenFile::NONE;
 		was_last = detail::leaves(file);
 	}
+	detail::tell_closing(file, was_last);
 	return was_last ? detail::end(file) : 0;
 }
 
@@ -287,8 +304,9 @@ int fstat(const int fd, struct stat *status)
 }
 
 // F_GETFL / F_SETFL (O_NONBLOCK kept: sockets honour it, files and the
-// standard streams never block anyway; O_APPEND can't be changed) and
-// F_GETFD / F_SETFD (no exec, so FD_CLOEXEC is accepted and ignored)
+// standard streams never block anyway; O_APPEND can't be changed),
+// F_GETFD / F_SETFD (no exec, so FD_CLOEXEC is accepted and ignored) and
+// the locks F_GETLK, F_SETLK, F_SETLKW (files/file_locks.cpp)
 int fcntl(const int fd, const int request, ...)
 {
 	namespace descriptors = qos::posix::descriptors;
@@ -311,6 +329,15 @@ int fcntl(const int fd, const int request, ...)
 	case F_GETFD:
 	case F_SETFD:
 		return 0;
+	case F_GETLK:
+	case F_SETLK:
+	case F_SETLKW: {
+		va_list arguments;
+		va_start(arguments, request);
+		auto *const lock = va_arg(arguments, struct flock *);
+		va_end(arguments);
+		return qos::posix::files::locks::control(fd, request, lock);
+	}
 	case F_DUPFD:
 	case F_DUPFD_CLOEXEC: {
 		va_list arguments;
@@ -349,6 +376,9 @@ int dup2(const int fd, const int target)
 		detail::slot_of(target) = file;
 		++detail::open_files[descriptors::index_of(file)].descriptors;
 	}
+	if (before != descriptors::OpenFile::NONE) {
+		detail::tell_closing(before, was_last);
+	}
 	if (was_last) {
 		detail::end(before);	// its error is lost, as on Linux
 	}
@@ -362,10 +392,9 @@ int fsync(const int fd)
 	return descriptors::operations_of(fd) == nullptr ? descriptors::failed(EBADF) : 0;
 }
 
-// No locks between programs yet: ENOSYS
-int flock(int, int)
+int flock(const int fd, const int operation)
 {
-	return qos::posix::descriptors::failed(ENOSYS);
+	return qos::posix::files::locks::whole_file(fd, operation);
 }
 
 // QOS's files have an owning group, but no owner to change (fs::Entry::group

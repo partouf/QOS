@@ -693,4 +693,109 @@ bool close_listener(sockets::Listener listener);
 	return fs::wait_sockets(std::span<char>{reinterpret_cast<char *>(things.data()), things.size_bytes()}, timeout_ms);
 }
 
+// Advisory locks on byte ranges of files (Src/modules/fs/locks.cpp), for
+// libposix's fcntl, flock and lockf: one table for every program. A lock
+// belongs to an owner: the calling program (fs knows it, it isn't an
+// argument) and an id the program chooses (libposix: 0 for its fcntl locks,
+// the open file for flock's). Another owner's lock that overlaps conflicts
+// if either is EXCLUSIVE; an owner's own locks never conflict with each
+// other: a new one replaces them where it overlaps (merged with those of
+// the same kind beside it, splitting one it lies inside), as POSIX's. A
+// file is what the path leads to: links followed and the caller's mounts
+// (a file in /tmp is its program's own), compared without regard to case;
+// only regular files on fs's volumes and in the memory layer. Nothing is
+// enforced: reading and writing ignore locks.
+//
+// Only wait_for_lock waits: woken whenever locks on the file are let go of
+// (unlocked, made SHARED, a program's dropped when it ends), the caller's
+// core free meanwhile. fs also publishes those on LOCKS_TOPIC (MERGE,
+// programs may subscribe): kind LOCKS_RELEASED with the file's key, which
+// the calls give in LockAnswer::key.
+constexpr std::string_view LOCKS_TOPIC = "fs.locks";
+constexpr std::uint32_t LOCKS_RELEASED = 1;
+
+enum class LockKind : std::uint32_t {
+	SHARED = 0,	// F_RDLCK, LOCK_SH
+	EXCLUSIVE = 1,	// F_WRLCK, LOCK_EX
+	UNLOCK = 2,	// F_UNLCK, LOCK_UN: the owner's locks in the range go
+};
+
+constexpr std::uint64_t TO_THE_END = 0;	// a length: up to every byte the file may ever have
+
+struct alignas(8) LockRequest {
+	std::uint64_t owner;	// the caller's own id for the owner
+	std::uint64_t start;
+	std::uint64_t length;	// TO_THE_END, else start + length at most 2^64 - 1
+	LockKind kind;
+	std::uint32_t reserved;	// 0
+};
+static_assert(sizeof(LockRequest) == 32);
+
+enum class LockResult : std::uint32_t {
+	DONE = 0,	// lock: done; test_lock: no other owner's lock is in the way
+	BUSY = 1,	// another owner's lock is in the way: LockAnswer has it
+	NOT_A_FILE = 2,	// nothing there, not a regular file, or not one fs locks (proc, dev)
+	BAD_REQUEST = 3,	// a range past 2^64 - 1, a kind unknown, buffers of other sizes
+};
+
+struct alignas(8) LockAnswer {
+	std::uint32_t key;	// the file's key on LOCKS_TOPIC (with every result but NOT_A_FILE and BAD_REQUEST)
+	std::uint32_t program;	// BUSY: the program that holds the lock in the way
+	std::uint64_t start;	// BUSY: its range
+	std::uint64_t length;	// TO_THE_END: to the end
+	LockKind kind;		// BUSY: SHARED or EXCLUSIVE
+	std::uint32_t reserved;
+};
+static_assert(sizeof(LockAnswer) == 32);
+
+// fs::lock(path, request, answer) -> takes (SHARED, EXCLUSIVE) or lets go
+// of (UNLOCK) the range for the caller's owner request.owner, or BUSY if
+// another owner's lock is in the way (nothing changed then: answer says
+// which, the first found). Call the overload below.
+[[nodiscard]] LockResult lock(std::string_view path, std::span<const char> request, std::span<char> answer);
+
+[[nodiscard]] inline LockResult lock(const std::string_view path, const LockRequest &request, LockAnswer &answer)
+{
+	return fs::lock(path, std::span<const char>{reinterpret_cast<const char *>(&request), sizeof(request)},
+		std::span<char>{reinterpret_cast<char *>(&answer), sizeof(answer)});
+}
+
+// fs::wait_for_lock(path, request, answer, timeout_ms) -> as fs::lock, but
+// while another owner's lock is in the way it waits, up to timeout_ms
+// (sockets::NO_TIME_LIMIT: no limit), and tries again whenever locks on the
+// file are let go of; BUSY once the time is up. Call the overload below.
+[[nodiscard]] LockResult wait_for_lock(std::string_view path, std::span<const char> request, std::span<char> answer,
+	std::uint32_t timeout_ms);
+
+[[nodiscard]] inline LockResult wait_for_lock(const std::string_view path, const LockRequest &request, LockAnswer &answer,
+	const std::uint32_t timeout_ms)
+{
+	return fs::wait_for_lock(path, std::span<const char>{reinterpret_cast<const char *>(&request), sizeof(request)},
+		std::span<char>{reinterpret_cast<char *>(&answer), sizeof(answer)}, timeout_ms);
+}
+
+// fs::test_lock(path, request, answer) -> whether request (SHARED or
+// EXCLUSIVE) could be taken now: DONE, or BUSY with the lock in the way in
+// answer (F_GETLK); nothing changes. Call the overload below.
+[[nodiscard]] LockResult test_lock(std::string_view path, std::span<const char> request, std::span<char> answer);
+
+[[nodiscard]] inline LockResult test_lock(const std::string_view path, const LockRequest &request, LockAnswer &answer)
+{
+	return fs::test_lock(path, std::span<const char>{reinterpret_cast<const char *>(&request), sizeof(request)},
+		std::span<char>{reinterpret_cast<char *>(&answer), sizeof(answer)});
+}
+
+constexpr std::uint64_t EVERY_OWNER = 0xFFFFFFFFFFFFFFFF;	// release_locks: every id of the caller
+
+// fs::release_locks(path, owner) -> how many of the caller's locks with id
+// owner (EVERY_OWNER: any) on the file at path (empty: on every file) went;
+// owner is a std::uint64_t. A program's locks also go when it ends. Call
+// the overload below.
+std::uint32_t release_locks(std::string_view path, std::span<const char> owner);
+
+inline std::uint32_t release_locks(const std::string_view path, const std::uint64_t &owner)
+{
+	return fs::release_locks(path, std::span<const char>{reinterpret_cast<const char *>(&owner), sizeof(owner)});
+}
+
 } // namespace fs
