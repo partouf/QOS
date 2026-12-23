@@ -18,16 +18,17 @@ Reference documentation, read the part you work on:
 | `Docs/HighMemory.md` | memory above 4GB: low and high frames (`qos::frames`), what may be high (only programs' pages), frame numbers instead of addresses, `data/test/frametest` |
 | `Docs/Modules.md` | the module system, the export ABI, every module, QKernel's own included |
 | `Docs/ModulesReview.md` | a review of the modules' typing and C++, of before their split into files: which points are still open |
+| `tools/make_api_docs.py` | a MkDocs site of QOS's documentation in `Output/mkdocs` (generated, not committed): every module's exports (declaration, who may call it, first sentence of its comment, what it adds to `/dev`), the system calls (number, arguments, result, where they run), and the documents of `Docs/`; `python3 -I tools/make_api_docs.py`, then `mkdocs serve -f Output/mkdocs/mkdocs.yml` |
 | `Docs/UserPrograms.md` | every program in `bin`, the runtime, streams, `print` ({fmt}), arguments, `<filesystem>`, the heap |
 | `Docs/SharedLibraries.md` | shared libraries for programs (`lib/*.so`): building them, the C library from the program, how QKernel loads, places, shares and relocates them, constructors, limits |
 | `Docs/SharedCode.md` | NASM conventions; VGA, UART, IDT, BIOS calls, block devices, file systems, config files |
-| `Docs/SMP.md` | the plan for running on every core (starting the APs, per-CPU data, work on all cores) |
+| `Docs/SMP.md` | running on every core, built: starting the APs, per-CPU data, work on all cores; the design and its milestones |
 | `Docs/StartingCores.md` | how starting the other cores works, explained from scratch |
-| `Docs/Perf.md` | the plan for performance counters (a module `perf`, running a function on every core) |
-| `Docs/Cooperative.md` | the plan for cooperative multitasking on chosen cores (shared cores, programs opting in, yield points) |
+| `Docs/Perf.md` | performance counters, built: the module `perf` (counters switched on on every core, `perf::claim`, `claim_all`/`read_all`), `perf_event_open` in `bin/linux`, `data/bin/perfstat`; what's next |
+| `Docs/Cooperative.md` | cooperative multitasking on chosen cores, built: shared cores, programs opting in, yield points |
 | `Docs/Threads.md` | threads in programs: the choices and their costs, what is decided (placement) and built (QKernel's module `threads`: `start`, `exit`, `join`, `self`) |
 | `Docs/ThreadsWalkthrough.md` | threads as built, through the code with diagrams: starting and placing one, its life on a core, waiting (`tasks::Waiter`, `BLOCKED`), ending (`end_all`, `END_VECTOR`), locks, the test |
-| `Docs/Fat16.md` | the plan for a minimal FAT16 in the module `fs`, with the format and references |
+| `Docs/Fat16.md` | FAT16 in the module `fs`, built: the format, the milestones, references |
 | `Docs/Fat32.md` | FAT32 in the module `fs`, next to FAT16: what differs, the shared entry code, the test images (`tools/make_fat32.sh`) and results |
 | `Docs/Tcp.md` | TCP in `netstack`: the design (a pure state machine, receiving never sends, `step()`, slots, `etc/tcp.conf`, sockets, telnet for `netterm`), its tests and what changed while building it |
 | `Docs/PosixSockets.md` | BSD sockets for programs in libposix, on top of `netsockets` (Linux programs through `bin/linux`), and `AF_UNIX` with `SCM_RIGHTS` on `fs`'s local sockets: the design, waiting, what works and its limits |
@@ -35,7 +36,7 @@ Reference documentation, read the part you work on:
 | `Docs/PartitionedDisk.md` | QOS and a FAT32 data partition on one disk: built, the data partition mounted at `data` with QOS still at sector 0 (`tools/make_data_disk.sh`, `Output/disk.img`); draft, booting from a partition (each boot stage), updating only QOS's partition, moving the E-350, open questions |
 | `Docs/Sudo.md` | `sudo`: a command in a group of more privilege, authorised by a passphrase-protected OpenSSH key (no passwords): `sbin/sudod` (group 2), its challenge and protocol, `etc/sudo_allow`, the streams relayed; `sbin/sudokey` (the key made at installation, its passphrase shown on terminal 1 only; `-p` changes it) |
 | `Docs/StartingPrograms.md` | system calls carried out on the boot processor (how an AP hands a call over, which calls stay on the caller's core and why), and the calls `RUN` and `STATUS` for starting programs from programs (waiting is the caller's), copies of a program (`COPY_PROGRAM`, `fork`) |
-| `Docs/LongMode.md` | plan: 64-bit, QKernel and the modules as 64-bit code (decided): the processor's setup step by step (CPUID, four-level page tables, `CR4.PAE`, `EFER.LME`, `CR0.PG`, a code segment with `L` = 1, IDT and TSS in their 64-bit form), what 64-bit mode gives and takes away (registers, opcodes, canonical addresses, `FS`/`GS` bases, FPU), what changes in QOS's setup code, the steps, the open choices |
+| `Docs/LongMode.md` | 64-bit, QKernel and the modules as 64-bit code (decided; built step by step, QOS runs 64-bit): the processor's setup step by step (CPUID, four-level page tables, `CR4.PAE`, `EFER.LME`, `CR0.PG`, a code segment with `L` = 1, IDT and TSS in their 64-bit form), what 64-bit mode gives and takes away (registers, opcodes, canonical addresses, `FS`/`GS` bases, FPU), what changes in QOS's setup code, the steps, the open choices |
 | `Docs/SharedMemory.md` | plan: memory shared between programs: system calls only (`TOKEN` makes a random token, QKernel keeps its record; `MAP_PAGES` with a token makes or maps the block, the first mapper claims it), who may present it, rights, lifetime in flight, growing (`wl_shm_pool.resize`), handing it over a local socket (`SCM_RIGHTS`), libposix and `bin/linux` |
 | `Docs/KernelAddressSpace.md` | plan: the kernel's place in a program's address space (Linux programs at `0x200000`, Claude Code's musl build): why addresses collide, QKernel in the upper half (64-bit, step by step) or a CR3 switch on every entry, `bin/linux`'s own layout |
 | `Docs/RtosLandscape.md` | research: other RTOSes, why adoption is limited, what it means for QOS |

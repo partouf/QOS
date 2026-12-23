@@ -28,7 +28,7 @@ C_FLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all"
 MUSL=third_party/musl/src/network
 NETSTACK=Src/modules/netstack
 CONFIG=Src/cpp/config/config_reader.cpp
-TESTS="netstack tcp tcp_connection telnet syslog malloc names sockets partitions partition_editor thermal key_sequences grid monocypher dns report_descriptor hotkeys config disk_interface wayland bce_firmware mount_lines signing"
+TESTS="netstack tcp tcp_connection telnet syslog malloc names sockets partitions partition_editor thermal key_sequences grid monocypher dns report_descriptor hotkeys config disk_interface wayland bce_firmware mount_lines signing api_docs"
 WAYLAND=Src/user/wayland/protocol
 ATA=Src/modules/ata
 
@@ -142,6 +142,11 @@ generate() {
 mkdir -p Output/tests
 failed=0
 for name in ${*:-$TESTS}; do
+	if [ "$name" = api_docs ]; then
+		# a script, not a program: its parsing's checks (what it makes, Output/mkdocs, is not kept)
+		python3 -I tools/make_api_docs.py --self-test || failed=1
+		continue
+	fi
 	generate "$name"
 	sources=$(sources_of "$name")
 	c_objects=""
