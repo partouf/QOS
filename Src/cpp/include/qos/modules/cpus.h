@@ -45,7 +45,7 @@ static_assert(sizeof(Usage) == 16);
 	return cpus::usage(cpu, std::span<char>{reinterpret_cast<char *>(&usage), sizeof(usage)});
 }
 
-// Where a processor sits in the machine (Docs/Threads.md, choice 8), read
+// Where a processor sits in the machine (Docs/Threads.md, "What processors share"), read
 // from its own CPUID as it started: cpus::topology(cpu, out) fills a
 // Topology (out exactly sizeof(Topology) bytes); false past count() - 1.
 // Processors with the same core are SMT siblings (Hyper-Threading: they

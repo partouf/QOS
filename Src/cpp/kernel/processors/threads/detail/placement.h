@@ -1,5 +1,4 @@
-// Where a new thread goes (placement.cpp; Docs/Threads.md, "Decided:
-// placement")
+// Where a new thread goes (placement.cpp; Docs/Threads.md, "Placement")
 #pragma once
 
 #include "qos/kernel/cpu.h"

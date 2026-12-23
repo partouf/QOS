@@ -26,7 +26,7 @@ Reference documentation, read the part you work on:
 | `Docs/StartingCores.md` | how starting the other cores works, explained from scratch |
 | `Docs/Perf.md` | performance counters, built: the module `perf` (counters switched on on every core, `perf::claim`, `claim_all`/`read_all`), `perf_event_open` in `bin/linux`, `data/bin/perfstat`; what's next |
 | `Docs/Cooperative.md` | cooperative multitasking on chosen cores, built: shared cores, programs opting in, yield points |
-| `Docs/Threads.md` | threads in programs: the choices and their costs, what is decided (placement) and built (QKernel's module `threads`: `start`, `exit`, `join`, `self`) |
+| `Docs/Threads.md` | threads in programs as built: placement (`Work`, `SharedMemory`, `IfUnmet`) by what processors share (SMT, L2, L3), QKernel's module `threads` (`start`, `exit`, `join`, `self`, stacks, waiting on words), ending, limits, libpthread, picolibc, native and emulated TLS, the tests |
 | `Docs/ThreadsWalkthrough.md` | threads as built, through the code with diagrams: starting and placing one, its life on a core, waiting (`tasks::Waiter`, `BLOCKED`), ending (`end_all`, `END_VECTOR`), locks, the test |
 | `Docs/Fat16.md` | FAT16 in the module `fs`, built: the format, the milestones, references |
 | `Docs/Fat32.md` | FAT32 in the module `fs`, next to FAT16: what differs, the shared entry code, the test images (`tools/make_fat32.sh`) and results |

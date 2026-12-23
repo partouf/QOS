@@ -1,8 +1,8 @@
 # Threads: a walk through the code
 
 How threads in programs work as built: what happens, in which file, on
-which core, and why it is done that way. The design choices and the
-options not taken are in `Threads.md`; this document follows the code.
+which core, and why it is done that way. `Threads.md` says what is built
+and decided; this document follows the code.
 Line links point at the functions as they are when this was written; the
 function names are the stable part.
 

@@ -39,7 +39,7 @@ constexpr std::uint32_t FAILED = 0xFFFFFFFF;	// start(): no thread started
 constexpr std::uint32_t MAIN = 0;	// self() in the program's first thread: no started thread has this id
 
 // What a thread needs, three questions the program answers and the kernel
-// turns into a place (Docs/Threads.md, "Decided: placement"). Zero is always the
+// turns into a place (Docs/Threads.md, "Placement"). Zero is always the
 // least demanding answer.
 
 // How intensive its work is
@@ -48,9 +48,9 @@ enum class Work : std::uint32_t {
 	HEAVY = 1,	// computes: wants a core of its own
 };
 
-// How often it refers to memory it shares with the main thread
+// How often it refers to memory it shares with the thread that starts it
 enum class SharedMemory : std::uint32_t {
-	RARELY = 0,	// another core, ideally away from the main thread's caches
+	RARELY = 0,	// another core, ideally away from the starting thread's caches
 	OFTEN = 1,	// near it: an SMT sibling, else a core in the same L2/L3 group
 };
 

@@ -200,7 +200,7 @@ the x87 and SSE).
 | environment, working directory | the original's group (`userenv::join`) |
 | CPU time | from 0 |
 | `GS` and its base | the caller's |
-| **not there** | threads (a program that has any is refused), sockets, event subscriptions |
+| **not there** | the other threads (only the calling one goes on in the copy, as with POSIX's `fork`), sockets, event subscriptions |
 
 It runs on a shared core if `sharing` allows one, else on its own.
 

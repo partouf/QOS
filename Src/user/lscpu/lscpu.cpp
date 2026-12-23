@@ -1,5 +1,5 @@
 // lscpu: the processors and how they sit in the machine (cpus::topology,
-// Docs/Threads.md, choice 8): per processor its APIC ID, package, core,
+// Docs/Threads.md, "What processors share"): per processor its APIC ID, package, core,
 // thread within the core, the L2 and L3 it uses, its kind on a hybrid
 // processor (P or E) and what it runs (the kernel, programs of their own,
 // or shared: Docs/Cooperative.md); then a summary: packages, cores,
