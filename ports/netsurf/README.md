@@ -118,6 +118,24 @@ the link is without LTO.
 `mkpatch.sh NAME OUT` makes a patch again from a changed tree (the
 directory `src/NAME` against `pristine/NAME`, unpacked from the tarball).
 
+## Testing in QEMU
+
+On the E-350 test disk (`Output/test64-e350.img`, NetSurf in `bin/netsurf`,
+the pages in `data/share/netsurf`); what they write goes to
+`Output/ports/netsurf`:
+
+- `install_test.sh`: puts the NetSurf just built onto the disk (QEMU not
+  running on it).
+- `drive.sh`: boots the disk and starts NetSurf through probed (`ARGS`:
+  its arguments, `SHARING`, `SMP`, `MEM`, `WAIT`; `MONITOR=SOCKET`: a
+  second QEMU monitor, for `screendump`; `ARGS` with
+  `"--js_console=7080"`: `nsjs.py` runs JavaScript in the page).
+- `run_tests.sh [PAGE:TAG...]`: the pages of `tests/` with a summary line
+  (`TAG ...`), one boot each, and the first uncaught exception.
+- `render_acid.sh NAME`: an Acid page (already on the disk), its face's
+  area cut out (`FRAG='#top'` for acid2).
+- `shots.sh SOCKET DIR`: a screenshot every 5 seconds while QEMU runs.
+
 ## What the patches do
 
 - The framebuffer frontend: the surface chosen by name (upstream picked
