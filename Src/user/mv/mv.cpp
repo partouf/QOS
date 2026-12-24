@@ -1,8 +1,9 @@
 // mv FROM TO, mv FILE... DIR: files moved (the paths from the working
 // directory): to TO, or into DIR under their own names. A file there is
-// replaced. Files only: fs renames no directories. Within a volume fs
-// renames the file (its data stays); from one volume to another (QOS's own
-// and data) it is copied, flags kept as cp keeps them, and then removed.
+// replaced. Within a volume fs renames it (its data stays): a directory
+// too, with what is in it, on FAT (not into itself; over an empty one);
+// from one volume to another (QOS's own and data) a file is copied, flags
+// kept as cp keeps them, and then removed; a directory isn't.
 // Exits with 0, 1 if one wasn't moved, 2 for wrong arguments.
 #include "../filetools/command.h"
 #include "../filetools/copy.h"
@@ -73,10 +74,14 @@ std::optional<std::string> move(const std::string_view from, const std::string_v
 	if (!source) {
 		return std::string{"no such file"};
 	}
-	if (source->type == fs::Type::DIRECTORY) {
-		return std::string{"a directory (fs moves only files)"};
+	const bool is_moved_directory = source->type == fs::Type::DIRECTORY;
+	if (is_moved_directory && filetools::volume_of(from) != filetools::volume_of(to)) {
+		return std::string{"a directory to another volume (only on the same one: there it is renamed)"};
 	}
-	if (is_directory(to)) {
+	if (is_moved_directory && to.starts_with(std::string{from} + "/")) {
+		return std::string{"a directory into itself"};
+	}
+	if (!is_moved_directory && is_directory(to)) {
 		return fmt::format("{} is a directory", filetools::shown(to));
 	}
 	if (from == to) {

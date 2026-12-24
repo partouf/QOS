@@ -144,12 +144,15 @@ std::uint32_t write(std::string_view path, std::uint32_t offset, std::span<const
 // empty directory there on a FAT volume (not on QOS's own), was deleted.
 bool remove(std::string_view path);
 
-// fs::rename(from, to) -> whether the file at from (not a directory, not a
-// core file) is now at to: another name, another directory, or both; its
-// data stays where it is. A file at to is replaced (not a directory, not a
-// core file); to's directory must exist. Names as for create (QOS format:
-// 12 characters; FAT16: 8.3). Moving to another directory writes the new
-// entry before it removes the old one: cut short, the file is in both.
+// fs::rename(from, to) -> whether the file at from (not a core file) is
+// now at to: another name, another directory, or both; its data stays
+// where it is. On a FAT volume a directory too, with what is in it (its
+// ".." then names its new directory; not into itself or a directory inside
+// it); not on QOS's own. What is at to is replaced: a file by a file, an
+// empty directory by a directory (never a core file); to's directory must
+// exist. Names as for create (QOS format: 12 characters; FAT16: 8.3).
+// Moving to another directory writes the new entry before it removes the
+// old one: cut short, the file is in both.
 [[nodiscard]] bool rename(std::string_view from, std::string_view to);
 
 // Entry::flags

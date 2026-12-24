@@ -230,6 +230,15 @@ private:
 	// Whether the directory that starts at that cluster holds nothing but
 	// . and .. (false too if it can't be read)
 	bool is_empty(std::uint32_t directory);
+	// The directory a directory (its first cluster) is in, from its ".."
+	// entry (fat::ROOT: the root); false if it can't be read or has none
+	bool parent_of(std::uint32_t directory, std::uint32_t &parent);
+	// Its ".." entry made to name parent (a directory moved to another)
+	bool set_parent(std::uint32_t directory, std::uint32_t parent);
+	// Whether directory is inside (or is) the one that starts at cluster
+	// moved: walked up through the ".." entries. Refused (true) if a step
+	// can't be read.
+	bool is_within(std::uint32_t directory, std::uint32_t moved);
 	// Set cluster's entry (its low 28 bits; the high 4 kept) in the FAT
 	// copies written
 	bool set_cluster(std::uint32_t cluster, std::uint32_t value);

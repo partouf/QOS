@@ -658,26 +658,89 @@ bool Volume::rename(const std::string_view from, const std::string_view to)
 	fat::Found file;
 	bool is_root = false;
 	std::uint32_t directory = fat::ROOT;
-	if (!lookup(from, file, is_root) || is_root || file.is_directory() || !directory_at(parent, directory)) {
+	std::string_view old_parent;
+	std::string_view old_name;
+	fat::split_path(from, old_parent, old_name);
+	std::uint32_t old_directory = fat::ROOT;
+	if (!lookup(from, file, is_root) || is_root || !directory_at(parent, directory)
+		|| !directory_at(old_parent, old_directory)) {
 		return false;
 	}
-	// a file by the new name (not this one, by another name or case) is
-	// replaced: the new entry first, then the replaced one deleted (its
-	// clusters freed), then the old one with its long name. The file keeps
-	// its executable mark.
+	// a directory moves with what is in it: only its entry and its ".."
+	// change; not into itself or anything inside it
+	const bool is_directory = file.is_directory();
+	if (is_directory && is_within(directory, file.entry.first_cluster)) {
+		return false;
+	}
+	// what is there by the new name (not this one, by another name or case)
+	// is replaced: a file by a file, an empty directory by a directory. The
+	// new entry first, then the replaced one deleted (its clusters freed),
+	// then the old one with its long name. A file keeps its executable mark.
 	fat::Found replaced;
 	const bool has_replaced = lookup(to, replaced, is_root) && !is_root
 		&& !(replaced.entry_sector == file.entry_sector && replaced.entry_offset == file.entry_offset);
-	if (has_replaced && replaced.is_directory()) {
+	if (has_replaced && (replaced.is_directory() != is_directory
+			|| (is_directory && !is_empty(replaced.entry.first_cluster)))) {
 		return false;
 	}
 	if (!place(directory, name, fat::is_executable(file.entry), file.entry, false)) {
+		return false;
+	}
+	if (is_directory && directory != old_directory && !set_parent(file.entry.first_cluster, directory)) {
 		return false;
 	}
 	if (has_replaced && !(delete_entry(replaced) && free_chain(replaced.entry.first_cluster))) {
 		return false;
 	}
 	return delete_entry(file);
+}
+
+bool Volume::parent_of(const std::uint32_t directory, std::uint32_t &parent)
+{
+	if (directory == fat::ROOT) {
+		return false;
+	}
+	detail::Sector work;
+	if (!device_->read(layout_.first_sector_of(directory), 1, work.bytes)) {
+		return false;
+	}
+	fat::DirEntry dots;
+	memcpy(&dots, work.bytes + sizeof(fat::DirEntry), sizeof(dots));	// the second slot: ".."
+	if (memcmp(dots.name, "..         ", 11) != 0) {
+		return false;
+	}
+	parent = dots.first_cluster;
+	return true;
+}
+
+bool Volume::set_parent(const std::uint32_t directory, const std::uint32_t parent)
+{
+	detail::Sector work;
+	const auto sector = layout_.first_sector_of(directory);
+	if (!device_->read(sector, 1, work.bytes)) {
+		return false;
+	}
+	fat::DirEntry dots;
+	memcpy(&dots, work.bytes + sizeof(fat::DirEntry), sizeof(dots));
+	if (memcmp(dots.name, "..         ", 11) != 0) {
+		return false;
+	}
+	dots.first_cluster = static_cast<std::uint16_t>(parent);
+	memcpy(work.bytes + sizeof(fat::DirEntry), &dots, sizeof(dots));
+	return device_->write(sector, 1, work.bytes);
+}
+
+bool Volume::is_within(std::uint32_t directory, const std::uint32_t moved)
+{
+	for (std::uint32_t steps = 0; directory != fat::ROOT; ++steps) {
+		if (directory == moved || steps > layout_.cluster_count) {
+			return true;
+		}
+		if (!parent_of(directory, directory)) {
+			return true;
+		}
+	}
+	return false;
 }
 
 bool Volume::set_flags(const std::string_view path, const bool executable, const bool module)

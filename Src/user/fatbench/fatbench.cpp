@@ -5,7 +5,8 @@
 // tree of directories, one large file written a piece at a time, a file
 // written in pieces of 1MB (as cp and tar write), listing,
 // looking up names that aren't there, reading everything back, renaming
-// and removing. Only the operations are timed: what is checked (every
+// (a directory moved into another and back, checked, not timed) and
+// removing. Only the operations are timed: what is checked (every
 // file's contents, that a renamed file's old name is gone) is checked
 // outside the phases. Each phase prints its
 // time and what the module ata's sector cache did meanwhile
@@ -339,6 +340,20 @@ int run(const Sizes &sizes)
 		const auto data = read_whole(renamed_paths[number]);
 		check(data && *data == alike_contents[number] && !fs::exists(alike_paths[number]),
 			"rename: moved " + alike_paths[number]);
+	}
+	{
+		// a directory with what is in it: into another, back again; not into itself
+		const std::string from = std::string{BASE} + "/tree1";
+		const std::string moved = std::string{BASE} + "/tree0/moved";
+		const auto &inside = tree_paths[sizes.tree_files];	// tree1's first file
+		const auto moved_file = moved + inside.substr(from.size());
+		check(fs::rename(from, moved) && !fs::exists(from), "rename: a directory into another");
+		const auto moved_data = read_whole(moved_file);
+		check(moved_data && *moved_data == tree_contents[sizes.tree_files], "rename: its file there");
+		check(!fs::rename(std::string{BASE} + "/tree0", moved + "/x"), "rename: not a directory into itself");
+		check(fs::rename(moved, from) && !fs::exists(moved), "rename: the directory back");
+		const auto back = read_whole(inside);
+		check(back && *back == tree_contents[sizes.tree_files], "rename: its file back");
 	}
 	{
 		// a directory is removed only when empty: its removal checks that
