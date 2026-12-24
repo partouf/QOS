@@ -163,10 +163,9 @@ contents go into the signed `manifest.json`:
 
 ## HTTPS: the CA bundle
 
-Neither `etc/cacert.pem` (curl's built-in path `/etc/cacert.pem`,
-`ports/curl.sh`) nor `/etc/ssl/cert.pem` (OpenSSL's, which ELinks reaches
-through the link `etc/ssl` -> `data/etc/ssl`, `Docs/TextBrowser.md`) is on
-the image. `libbindist` uses curl's default unless the settings name `ca`.
+`/etc/ssl/cert.pem` (OpenSSL's path, and curl's built-in one since
+2026-12-24, `ports/curl.sh`; ELinks reaches it through the link `etc/ssl`
+-> `data/etc/ssl`, `Docs/TextBrowser.md`) isn't on the image. `libbindist` uses curl's default unless the settings name `ca`.
 For the test against the real service the build machine's bundle
 (`/etc/ssl/certs/ca-certificates.crt`, 170KB) was copied to
 `data/etc/ssl/cert.pem` on the test disk (mtools) and named by `ca`: libcurl
