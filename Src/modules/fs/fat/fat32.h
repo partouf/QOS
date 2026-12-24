@@ -236,13 +236,23 @@ private:
 	// A free cluster, searched from free_hint_ on (and around); false if
 	// the volume is full. Under write_lock_; it stays free until set_cluster.
 	bool find_free_cluster(std::uint32_t &cluster);
+	// A run of free clusters one after another, first and length (1 to
+	// wanted), as find_free_cluster finds its first; false if the volume
+	// is full. Under write_lock_; they stay free until link_run.
+	bool find_free_run(std::uint32_t wanted, std::uint32_t &first, std::uint32_t &length);
+	// The run's entries made a chain that ends at its last cluster, a FAT
+	// sector read and written once for all of its entries in it (in each
+	// copy). Under write_lock_.
+	bool link_run(std::uint32_t first, std::uint32_t length);
 	// The free clusters, from the whole FAT. Under write_lock_.
 	bool count_free_clusters(std::uint32_t &count);
 	// Before the first change to the FAT: FSInfo's free count to unknown
 	bool forget_free_count();
-	// Write count bytes from data into cluster from in_cluster (whole
-	// sectors straight from data, partial ones read, changed and written)
-	bool write_in_cluster(std::uint32_t cluster, std::uint32_t in_cluster, const std::uint8_t *data,
+	// Write count bytes from data into the clusters from cluster on (one
+	// after another on the disk: one cluster, or a run) from in_cluster:
+	// whole sectors straight from data in one write, partial ones read,
+	// changed and written
+	bool write_in_clusters(std::uint32_t cluster, std::uint32_t in_cluster, const std::uint8_t *data,
 		std::uint32_t count);
 	// The directory entry's size and first cluster (both halves), in place
 	bool update_entry(const fat::Found &file, std::uint32_t size, std::uint32_t first_cluster);

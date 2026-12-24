@@ -203,7 +203,9 @@ what unpacking an archive or checking out a repository does, under
 `/data/fatbench`: `alike` (25 files with long names that start alike, so
 each needs an alias), `tree` (2 directories of 10 files), `large` (256KB
 written in pieces of 4KB), `list`, `absent` (5 names looked up in the
-`alike` directory that aren't there), `read` (every file read back),
+`alike` directory that aren't there; before it, since 2026-12-24,
+`stream`: 16MB written in pieces of 1MB, as `cp` and `tar` write, read back
+and removed outside the phase), `read` (every file read back),
 `readlarge`, `rename` (5 files into another directory) and `remove`
 (everything, the directories too); `SCALE` multiplies the counts and
 sizes. Only the operations are timed; what is checked (contents, that a
@@ -280,6 +282,21 @@ A directory of 250 long names takes about 40KB, more than `ata`'s cache of
 | `ata`'s cache 1MB of 4KB blocks, a miss reads the block (`split-a`, `split-b`) | 310-685 ms | 2 ms | 120-178 ms | 3 ms | 4-5 ms | 416-441 ms | 491-535 ms |
 | the cache 8MB, growing to 128MB (buckets, the clock, a dirty list; `grow-scale10`; with chunks of 16 blocks, at most 2, the same 1501 checks pass, `tiny-scale10`) | 116 ms | 2 ms | 37 ms | 2 ms | 3 ms | 558 ms | 617 ms |
 | the directory cursor hands out its sector's slots in place (`std::start_lifetime_as_array`, a long name's part `std::start_lifetime_as`) instead of copying each (`inplace-scale10`; `absent` 20911 → 44052 names/s) | 96 ms | 1 ms | 34 ms | 1 ms | 3 ms | 584 ms | 625 ms |
+
+Writing a file's new clusters (2026-12-24, scale 1, with the phase
+`stream`, 16MB in pieces of 1MB; Node's 35MB `.tar.xz` took about a minute
+to unpack on the installed QEMU, `cp` wrote 6MB/s):
+
+| step | `stream` | its commands |
+|---|---|---|
+| a cluster at a time: found, its data written, linked in the FAT; before each data write the dirty FAT sectors written back a sector a command (`write-before`) | 2376 ms (6.9MB/s) | 4096 data writes, 8275 write-backs, 16399 cached writes, 24592 cached reads |
+| a run of free clusters one after another at a time (`find_free_run`): its data in one write, its FAT entries a sector at a time (`link_run`), then the one before points to it (`write-runs`, `write-runs2`; FAT16 the same, `fat16-runs`, `FAT_BITS=16 DATA_MB=200`) | 69-76 ms (220MB/s) | 16 data writes, 111 write-backs, 143 cached writes, 224 cached reads |
+
+The other phases did the same commands as before (one cluster per write);
+their times vary with the host. `fsck.fat -n` on the partition after the
+run: clean (FAT32's FSInfo free count is "unknown", as `fs` sets it on its
+first change). The order is the one before: the data, then the run's chain,
+then the link to it, so a cut leaves the file as it was or with the run.
 
 With the directories in the cache, what's left is writing: `tree` and
 `large` write back the FAT's and the directory's dirty sectors one at a

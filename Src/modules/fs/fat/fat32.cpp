@@ -485,13 +485,18 @@ bool Volume::write(const std::string_view path, const std::uint32_t offset, cons
 			piece = count - done;
 		}
 		if (current == 0) {
-			// a new cluster: its data first, then it ends the chain, then
-			// the one before (or the directory entry, at the end) points to it
+			// new clusters, as many as the rest needs, a run of free ones one
+			// after another at a time: its data first (in one write), then
+			// it is a chain that ends, then the one before (or the directory
+			// entry, at the end) points to it
+			const std::uint32_t wanted = (in_cluster + (count - done) + cluster_bytes - 1) / cluster_bytes;
 			std::uint32_t fresh;
-			if (!find_free_cluster(fresh)) {
+			std::uint32_t length;
+			if (!find_free_run(wanted, fresh, length)) {
 				break;	// full: what fits
 			}
-			if (!write_in_cluster(fresh, in_cluster, in + done, piece) || !set_cluster(fresh, CLUSTER_END)
+			const std::uint32_t bytes = std::min(count - done, length * cluster_bytes - in_cluster);
+			if (!write_in_clusters(fresh, in_cluster, in + done, bytes) || !link_run(fresh, length)
 				|| (previous != 0 && !set_cluster(previous, fresh))) {
 				ok = false;
 				break;
@@ -499,8 +504,12 @@ bool Volume::write(const std::string_view path, const std::uint32_t offset, cons
 			if (previous == 0) {
 				first = fresh;
 			}
-			current = fresh;
-		} else if (!layout_.is_data_cluster(current) || !write_in_cluster(current, in_cluster, in + done, piece)) {
+			done += bytes;
+			in_cluster = 0;
+			index += length;	// the cluster after the run: none yet
+			previous = fresh + length - 1;
+			continue;
+		} else if (!layout_.is_data_cluster(current) || !write_in_clusters(current, in_cluster, in + done, piece)) {
 			ok = false;
 			break;
 		}
@@ -519,6 +528,8 @@ bool Volume::write(const std::string_view path, const std::uint32_t offset, cons
 	}
 	if (current != 0) {
 		positions_.remember(first, index, current, generation);	// the next write goes on from here
+	} else if (previous != 0 && index > 0) {
+		positions_.remember(first, index - 1, previous, generation);	// it ended in clusters it added
 	}
 	// the size last; also after a failure, for what was written and linked
 	const std::uint32_t end = offset + done;
@@ -1044,7 +1055,69 @@ bool Volume::find_free_cluster(std::uint32_t &cluster)
 	return false;
 }
 
-bool Volume::write_in_cluster(const std::uint32_t cluster, const std::uint32_t in_cluster, const std::uint8_t *data,
+bool Volume::find_free_run(const std::uint32_t wanted, std::uint32_t &first, std::uint32_t &length)
+{
+	constexpr std::uint32_t PER_SECTOR = fat::SECTOR_SIZE / 4;
+	if (!find_free_cluster(first)) {
+		return false;
+	}
+	length = 1;
+	detail::Sector work;
+	std::uint32_t loaded = 0xFFFFFFFF;
+	while (length < wanted && first + length <= layout_.last_cluster()) {
+		const std::uint32_t candidate = first + length;
+		const std::uint32_t sector = layout_.fat_sector_of(layout_.read_fat, candidate);
+		if (sector != loaded) {
+			if (!device_->read(sector, 1, work.bytes)) {
+				return false;
+			}
+			loaded = sector;
+		}
+		if ((detail::read_32(work.bytes + (candidate % PER_SECTOR) * 4) & ENTRY_MASK) != CLUSTER_FREE) {
+			break;
+		}
+		++length;
+	}
+	free_hint_ = first + length;	// these are taken next (link_run)
+	return true;
+}
+
+bool Volume::link_run(const std::uint32_t first, const std::uint32_t length)
+{
+	constexpr std::uint32_t PER_SECTOR = fat::SECTOR_SIZE / 4;
+	if (!forget_free_count()) {
+		return false;
+	}
+	const std::uint32_t end = first + length;
+	for (std::uint32_t copy = 0; copy < layout_.fat_count; ++copy) {
+		if (!layout_.is_mirrored && copy != layout_.read_fat) {
+			continue;	// without mirroring only the active FAT counts
+		}
+		for (std::uint32_t cluster = first; cluster < end;) {
+			const std::uint32_t sector = layout_.fat_sector_of(copy, cluster);
+			const std::uint32_t in_sector_end = std::min(end, (cluster / PER_SECTOR + 1) * PER_SECTOR);
+			detail::Sector work;
+			if (!device_->read(sector, 1, work.bytes)) {
+				return false;
+			}
+			for (; cluster < in_sector_end; ++cluster) {
+				auto *const entry = work.bytes + (cluster % PER_SECTOR) * 4;
+				const std::uint32_t value = cluster + 1 == end ? CLUSTER_END : cluster + 1;
+				detail::write_32(entry, (detail::read_32(entry) & ~ENTRY_MASK) | (value & ENTRY_MASK));
+			}
+			if (!device_->write(sector, 1, work.bytes)) {
+				free_count_ = NOT_COUNTED;
+				return false;
+			}
+		}
+	}
+	if (free_count_ != NOT_COUNTED) {
+		free_count_ -= length;	// all were free (find_free_run)
+	}
+	return true;
+}
+
+bool Volume::write_in_clusters(const std::uint32_t cluster, const std::uint32_t in_cluster, const std::uint8_t *data,
 	const std::uint32_t count)
 {
 	std::uint32_t sector = layout_.first_sector_of(cluster) + in_cluster / fat::SECTOR_SIZE;
@@ -1053,7 +1126,7 @@ bool Volume::write_in_cluster(const std::uint32_t cluster, const std::uint32_t i
 	while (written < count) {
 		const std::uint32_t remaining = count - written;
 		if (in_sector == 0 && remaining >= fat::SECTOR_SIZE) {
-			const std::uint32_t sectors = remaining / fat::SECTOR_SIZE;	// within the cluster: count fits it
+			const std::uint32_t sectors = remaining / fat::SECTOR_SIZE;	// within the clusters: count fits them
 			if (!device_->write(sector, sectors, data + written)) {
 				return false;
 			}

@@ -2,7 +2,8 @@
 // whether it still works right while doing it (Docs/Fat32.md, "Measuring").
 // Its phases are what unpacking an archive or checking out a repository
 // does: many files with long names that start alike in one directory, a
-// tree of directories, one large file written a piece at a time, listing,
+// tree of directories, one large file written a piece at a time, a file
+// written in pieces of 1MB (as cp and tar write), listing,
 // looking up names that aren't there, reading everything back, renaming
 // and removing. Only the operations are timed: what is checked (every
 // file's contents, that a renamed file's old name is gone) is checked
@@ -37,6 +38,7 @@ namespace fatbench::detail {
 
 constexpr std::string_view BASE = "data/fatbench";
 constexpr std::uint32_t PIECE = 4096;	// the large file is written in pieces of this
+constexpr std::uint32_t STREAM_PIECE = 1024 * 1024;	// the stream file in pieces of this (as cp, tar)
 
 struct Sizes {
 	std::uint32_t alike_files;	// in one directory, long names starting alike
@@ -45,6 +47,7 @@ struct Sizes {
 	std::uint32_t tree_files;	// in each of them
 	std::uint32_t tree_size;
 	std::uint32_t large_size;	// one file, written in PIECEs
+	std::uint32_t stream_size;	// one file, written in STREAM_PIECEs
 	std::uint32_t renamed;		// of the alike files
 	std::uint32_t absent;		// names looked up in the alike directory that aren't there
 };
@@ -52,7 +55,8 @@ struct Sizes {
 Sizes sizes_for(const std::uint32_t scale)
 {
 	return {.alike_files = 25 * scale, .alike_size = 700, .tree_directories = 2 * scale, .tree_files = 10,
-		.tree_size = 2000, .large_size = 256 * 1024 * scale, .renamed = 5 * scale, .absent = 5 * scale};
+		.tree_size = 2000, .large_size = 256 * 1024 * scale,
+		.stream_size = 16 * 1024 * 1024 * scale, .renamed = 5 * scale, .absent = 5 * scale};
 }
 
 std::uint32_t checks = 0;
@@ -251,6 +255,24 @@ int run(const Sizes &sizes)
 				break;
 			}
 		}
+	}
+	{
+		const std::string stream = std::string{BASE} + "/stream.bin";
+		const auto stream_data = contents_of(11, sizes.stream_size);
+		{
+			Phase phase{"stream", sizes.stream_size / 1024, "KB"};
+			check(fs::create(stream), "stream: create");
+			for (std::uint32_t offset = 0; offset < sizes.stream_size; offset += STREAM_PIECE) {
+				const auto piece = std::string_view{stream_data}.substr(offset, STREAM_PIECE);
+				if (fs::write(stream, offset, piece) != piece.size()) {
+					check(false, "stream: write at " + std::to_string(offset));
+					break;
+				}
+			}
+		}
+		const auto back = read_whole(stream);
+		check(back && *back == stream_data, "stream: read back");
+		check(fs::remove(stream), "stream: remove");
 	}
 	{
 		std::uint32_t listed = 0;

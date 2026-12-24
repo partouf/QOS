@@ -26,6 +26,7 @@ if [ "$DATA_MB" -ge 8192 ]; then CLUSTER=${CLUSTER:-64}
 elif [ "$DATA_MB" -ge 512 ]; then CLUSTER=${CLUSTER:-8}
 else CLUSTER=${CLUSTER:-1}
 fi
+FAT_BITS=${FAT_BITS:-32}	# 16: a FAT16 data partition instead (up to 256MB with clusters of 4KB)
 MKFS_FAT=${MKFS_FAT:-$(command -v mkfs.fat || echo /usr/sbin/mkfs.fat)}
 export MTOOLS_SKIP_CHECK=1	# the image has no real geometry
 
@@ -38,20 +39,20 @@ fi
 if [ ! -f "$DISK" ] || [ -n "$FRESH" ]; then
 	: > "$DISK"
 	truncate -s $((START / 2048 + DATA_MB))M "$DISK"
-	"$MKFS_FAT" -F 32 -s "$CLUSTER" -n QOSDATA --offset "$START" "$DISK" $((DATA_MB * 1024)) > /dev/null
+	"$MKFS_FAT" -F "$FAT_BITS" -s "$CLUSTER" -n QOSDATA --offset "$START" "$DISK" $((DATA_MB * 1024)) > /dev/null
 	echo "Hello from the data partition" > Output/data_hello.txt
 	mcopy -i "$DISK@@$((START * 512))" Output/data_hello.txt ::hello.txt
 	rm Output/data_hello.txt
-	echo "make_data_disk: $DISK made: QOS, and a ${DATA_MB}MB FAT32 data partition from sector $START"
+	echo "make_data_disk: $DISK made: QOS, and a ${DATA_MB}MB FAT$FAT_BITS data partition from sector $START"
 fi
 # The disk's signature before the image's empty one replaces it
 signature=$(od -A n -t x4 -j 440 -N 4 "$DISK" | tr -d ' ')
 dd if="$QOS_IMAGE" of="$DISK" conv=notrunc status=none
 # Signature and entries (the image leaves them empty). CHS fields "past
 # 1024 cylinders": LBA only.
-python3 -I - "$DISK" "$signature" "$START" $((DATA_MB * 2048)) <<'PYTHON'
+python3 -I - "$DISK" "$signature" "$START" $((DATA_MB * 2048)) "$FAT_BITS" <<'PYTHON'
 import os, struct, sys
-path, signature, start, sectors = sys.argv[1], int(sys.argv[2], 16), int(sys.argv[3]), int(sys.argv[4])
+path, signature, start, sectors, bits = sys.argv[1], int(sys.argv[2], 16), int(sys.argv[3]), int(sys.argv[4]), sys.argv[5]
 if signature == 0:
     signature = struct.unpack("<I", os.urandom(4))[0] or 1
 def entry(status, kind, first, count):
@@ -60,7 +61,7 @@ with open(path, "r+b") as disk:
     disk.seek(440)
     disk.write(struct.pack("<IH", signature, 0))
     disk.write(entry(0x80, 0x7F, 1, start - 1))	# QOS: active, an experimental OS's type
-    disk.write(entry(0x00, 0x0C, start, sectors))	# the data: FAT32 with LBA
+    disk.write(entry(0x00, 0x0E if bits == "16" else 0x0C, start, sectors))	# the data: FAT16 or FAT32 with LBA
     disk.write(bytes(32))
 PYTHON
 echo "make_data_disk: $DISK has QOS from $QOS_IMAGE"
