@@ -311,7 +311,7 @@ writes links as files (`core.symlinks` false) and puts objects in place with
 |---|---|
 | `execution.cpp` | running a file, at the start and by `exec` |
 | `elf_file.cpp` | checking the file; the segments into pages, at their own addresses or (position-independent) where there is room, with their protection; the interpreter |
-| `initial_stack.cpp` | the stack as Linux's `execve` makes it, and the jump |
+| `initial_stack.cpp` | the stack as Linux's `execve` makes it, and the jump; the argument and environment strings one after another in one block, as Linux has them (libuv's process title clears the room from `argv[0]` to the last argument's end: with a heap block per string that overwrote `bin/linux`'s heap, npm crashed, 2026-12-24) |
 | `system_calls.cpp` | the entry and the calls |
 | `tracing.cpp` | `--trace`, `LINUX_TRACE`: a line per system call (below, "Tracing") |
 
@@ -471,6 +471,13 @@ Claude Code 2.1.112, the last one published as JavaScript (`cli.js` of
 the npm package `@anthropic-ai/claude-code`; later ones are Bun
 executables, whose x64 build needs SSE4, which the E-350 lacks) prints
 its version: `linux /data/node/node --jitless /data/cc/cli.js --version`.
+Node 26.15.1 (2026-12-24, the official `node-v26.15.1-linux-x64.tar.xz`
+unpacked on `/data`; besides `linux-runtime` it needs `libstdc++`,
+`libgcc_s` and `libatomic`: the package `linux-gcc-runtime`): `node
+--version`, scripts and npm 11.21.3 (`node --jitless
+lib/node_modules/npm/bin/npm-cli.js --version`; `bin/npm` is a link in
+the archive, which FAT can't hold) run with `--jitless`. Missing:
+`pwritev2` (296), which Node's compile cache asks for.
 
 A program made by others: Ubuntu's 32-bit BusyBox (`apt-get download
 busybox-static:i386`, unpacked with `dpkg-deb -x`, 272 tools in one static

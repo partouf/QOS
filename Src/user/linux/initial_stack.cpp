@@ -56,15 +56,37 @@ namespace linux_layer::initial_stack {
 	// its INT 0x80s go to the same entry (they fail if this does)
 	qos::runtime::system_call(qos::syscall::LINUX_ENTRY, reinterpret_cast<std::uintptr_t>(&linux_system_call_entry));
 	static_cast<void>(getentropy(detail::random_bytes, sizeof(detail::random_bytes)));
-	static std::vector<std::uintptr_t> words;	// not given back: this function doesn't return
+	// The strings one after another in one block, as Linux has them at the
+	// stack's top: the arguments, then the environment, then the path.
+	// Programs count on it: libuv's process title (Node's process.title,
+	// which npm sets) takes the room from argv[0] to the last argument's
+	// end, and clears it: with each string a block of its own, that ran
+	// across this program's heap.
+	static std::vector<char> strings;	// not given back: this function doesn't return
+	strings.clear();
+	std::vector<std::size_t> starts;
+	const auto add = [&starts](const std::string &text) {
+		starts.push_back(strings.size());
+		strings.insert(strings.end(), text.begin(), text.end());
+		strings.push_back('\0');
+	};
+	for (const auto &argument : arguments) {
+		add(argument);
+	}
+	for (const auto &variable : environment) {
+		add(variable);
+	}
+	add(path);
+	const auto string_at = [&starts](const std::size_t index) { return detail::word(strings.data() + starts[index]); };
+	static std::vector<std::uintptr_t> words;
 	words.clear();
 	words.push_back(arguments.size());
-	for (const auto &argument : arguments) {
-		words.push_back(detail::word(argument.c_str()));
+	for (std::size_t i = 0; i < arguments.size(); ++i) {
+		words.push_back(string_at(i));
 	}
 	words.push_back(0);
-	for (const auto &variable : environment) {
-		words.push_back(detail::word(variable.c_str()));
+	for (std::size_t i = 0; i < environment.size(); ++i) {
+		words.push_back(string_at(arguments.size() + i));
 	}
 	words.push_back(0);
 	// a 64-bit program makes its calls with SYSCALL: no AT_SYSINFO
@@ -86,7 +108,7 @@ namespace linux_layer::initial_stack {
 		detail::AT_CLKTCK, 100,
 		detail::AT_SECURE, 0,
 		detail::AT_RANDOM, detail::word(detail::random_bytes),
-		detail::AT_EXECFN, detail::word(path.c_str()),
+		detail::AT_EXECFN, string_at(arguments.size() + environment.size()),
 		detail::AT_NULL, 0,
 	};
 	words.insert(words.end(), std::begin(auxiliary), std::end(auxiliary));
