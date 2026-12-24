@@ -345,7 +345,9 @@ void pthread_exit(void *result)
 
 int pthread_attr_init(pthread_attr_t *attributes)
 {
-	*attributes = {PTHREAD_CREATE_JOINABLE, detail::DEFAULT_STACK_BYTES, PTHREAD_WORK_HEAVY,
+	// a shared core: a core of its own only for a thread that asks, short-lived
+	// work that waits until one is free (HEAVY, WAIT; Docs/Threads.md)
+	*attributes = {PTHREAD_CREATE_JOINABLE, detail::DEFAULT_STACK_BYTES, PTHREAD_WORK_LIGHT,
 		PTHREAD_SHARED_MEMORY_RARELY, PTHREAD_IF_UNMET_START_ANYWAY};
 	return 0;
 }

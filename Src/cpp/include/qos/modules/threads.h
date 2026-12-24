@@ -104,6 +104,29 @@ void exit(std::uint32_t exit_value);
 // first thread: a key for what each thread keeps of its own (errno, TLS)
 std::uint32_t self();
 
+// A thread of a program, as info() gives it: its id (as start() returned
+// it), the core it runs on (or ran on), and whether it has ended
+constexpr std::uint32_t THREAD_RUNNING = 0;
+constexpr std::uint32_t THREAD_ENDED = 1;
+struct ThreadInfo {
+	std::uint32_t id;
+	std::uint32_t cpu;
+	std::uint32_t state;	// THREAD_RUNNING or THREAD_ENDED (not joined yet)
+};
+static_assert(sizeof(ThreadInfo) == 12);
+
+// threads::info(program, index, out) -> fills a ThreadInfo (out exactly
+// sizeof(ThreadInfo) bytes) for the started thread with this index (0, 1,
+// ...: in no particular order) of the program with that number
+// (programs::Info::number); the main thread isn't among them (its core is
+// programs::Info::cpu). False past the last. Only reads, on the caller's
+// core. Open to programs, as programs::info. Call the overload below.
+[[nodiscard]] bool info(std::uint32_t program, std::uint32_t index, std::span<char> out);
+[[nodiscard]] inline bool info(const std::uint32_t program, const std::uint32_t index, ThreadInfo &thread)
+{
+	return threads::info(program, index, std::span<char>{reinterpret_cast<char *>(&thread), sizeof(thread)});
+}
+
 // What wait_while() came back for
 enum class WaitResult : std::uint32_t {
 	WOKEN = 0,	// wake_waiting() (or the program's end: it is ended on its way out)

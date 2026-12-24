@@ -19,6 +19,7 @@
 #include "qos/modules/cpus.h"
 #include "qos/modules/memory.h"
 #include "qos/modules/programs.h"
+#include "qos/modules/threads.h"
 #include "qos/modules/thermal.h"
 #include "qos/runtime/print.h"
 #include "qos/runtime/program.h"
@@ -36,6 +37,7 @@
 #include <cstdint>
 #include <iterator>
 #include <span>
+#include <map>
 #include <string>
 #include <string_view>
 #include <time.h>
@@ -151,6 +153,30 @@ std::string command_text(const Branch &branch)
 	return text;
 }
 
+// Below a program: its threads on other cores than its main thread, a row
+// per core ("threads 3, 5"), with that core's load when the core is theirs
+// alone (a shared core's load is everyone's on it)
+void add_thread_rows(std::vector<std::vector<std::string>> &rows, const programs::Info &program,
+	const std::span<const double> busy_of)
+{
+	std::map<std::uint32_t, std::vector<std::uint32_t>> by_core;
+	threads::ThreadInfo thread{};
+	for (std::uint32_t index = 0; threads::info(program.number, index, thread); ++index) {
+		if (thread.state == threads::THREAD_RUNNING && thread.cpu != program.cpu) {
+			by_core[thread.cpu].push_back(thread.id);
+		}
+	}
+	for (auto &[cpu, ids] : by_core) {
+		std::ranges::sort(ids);
+		std::string list;
+		for (const auto id : ids) {
+			list += (list.empty() ? "" : ", ") + fmt::format("{}", id);
+		}
+		const auto load = cpu < busy_of.size() && !cpus::is_shared(cpu) ? fmt::format("{:.1f}", busy_of[cpu] * 100) : "shared"s;
+		rows.push_back({"", fmt::format("{}", cpu), load, "", fmt::format("  {} {}", ids.size() == 1 ? "thread" : "threads", list)});
+	}
+}
+
 // ---- The page, in FTXUI's elements ----
 
 ftxui::Element page(const Page size, const Sample &previous, Sample &now)
@@ -180,9 +206,11 @@ ftxui::Element page(const Page size, const Sample &previous, Sample &now)
 		memory::usable_frames() / FRAMES_PER_MEGABYTE);
 
 	ftxui::Elements cores;
+	std::vector<double> busy_of(processors, 0.0);
 	for (std::uint32_t cpu = 0; cpu < processors; ++cpu) {
 		const double busy = has_previous && cpu < previous.halted.size()
 			? std::clamp(1.0 - static_cast<double>(now.halted[cpu] - previous.halted[cpu]) / interval, 0.0, 1.0) : 0.0;
+		busy_of[cpu] = busy;
 		cores.push_back(ftxui::hbox({
 			ftxui::text(fmt::format("CPU {} {:<8} ", cpu,
 				cpu == 0 ? "kernel"sv : cpus::is_shared(cpu) ? "shared"sv : "own core"sv)),
@@ -218,6 +246,9 @@ ftxui::Element page(const Page size, const Sample &previous, Sample &now)
 			? fmt::format("{:.1f}", static_cast<double>(info.cycles - cycles_before) / interval * 100) : "-"s;
 		rows.push_back({fmt::format("{}", info.number), fmt::format("{}", info.cpu), percent,
 			branch.program->is_running() ? fmt::format("{}K", info.memory_bytes / 1024) : "-"s, command_text(branch)});
+		if (branch.program->is_running()) {
+			add_thread_rows(rows, info, busy_of);
+		}
 	}
 	if (shown < tree.size()) {
 		rows.push_back({"", "", "", "", fmt::format("and {} more", tree.size() - shown)});

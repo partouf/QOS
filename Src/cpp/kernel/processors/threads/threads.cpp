@@ -348,6 +348,21 @@ QOS_CALL std::uint32_t current_id()
 	return thread != nullptr ? thread->id : ::threads::MAIN;
 }
 
+QOS_CALL std::optional<Seen> seen(const std::uint32_t program_number, std::uint32_t index)
+{
+	const SpinLock::Hold hold{detail::table_lock};
+	for (const auto &thread : detail::table) {
+		if (thread.program == nullptr || thread.program->number != program_number
+			|| (thread.state != State::RUNNING && thread.state != State::ENDED)) {
+			continue;
+		}
+		if (index-- == 0) {
+			return Seen{thread.id, thread.cpu, thread.state};
+		}
+	}
+	return std::nullopt;
+}
+
 QOS_CALL bool has_threads(const program::Program &program)
 {
 	const SpinLock::Hold hold{detail::table_lock};

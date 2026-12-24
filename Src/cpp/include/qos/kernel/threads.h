@@ -15,6 +15,7 @@
 #include "qos/modules/threads.h"
 
 #include <cstdint>
+#include <optional>
 
 namespace qos::threads {
 
@@ -101,6 +102,16 @@ QOS_CALL std::uint32_t current_id();
 
 // Whether program has a thread besides its main one that hasn't ended
 QOS_CALL bool has_threads(const program::Program &program);
+
+// The started thread with this index (0, 1, ...) of the program with that
+// number, not STARTING or FREE; nullopt past the last. Under the table's
+// lock, copied out: the slot may change afterwards.
+struct Seen {
+	std::uint32_t id;
+	std::uint32_t cpu;
+	State state;
+};
+QOS_CALL std::optional<Seen> seen(std::uint32_t program_number, std::uint32_t index);
 
 // The thread running on this core, replaced by thread (for qos::tasks,
 // switching tasks on a shared core, as program::swap_running); the one

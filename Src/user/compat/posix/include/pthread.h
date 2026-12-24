@@ -97,8 +97,8 @@ typedef struct {
 #define PTHREAD_DESTRUCTOR_ITERATIONS 4
 
 // Where a thread runs (QOS, pthread_attr_setplacement_np; qos/modules/threads.h)
-#define PTHREAD_WORK_LIGHT 0		// mostly waits: a shared core is enough
-#define PTHREAD_WORK_HEAVY 1		// computes: a core of its own (the default)
+#define PTHREAD_WORK_LIGHT 0		// mostly waits: a shared core is enough (the default)
+#define PTHREAD_WORK_HEAVY 1		// computes: a core of its own; for short-lived work, with WAIT
 #define PTHREAD_SHARED_MEMORY_RARELY 0	// another core (the default)
 #define PTHREAD_SHARED_MEMORY_OFTEN 1	// near the creating thread
 #define PTHREAD_IF_UNMET_START_ANYWAY 0	// wherever there's room (the default)

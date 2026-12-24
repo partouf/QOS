@@ -120,6 +120,21 @@ bool threads::wake(const std::uint32_t program, const std::uint32_t thread)
 	return qos::threads::wake(program, thread);
 }
 
+bool threads::info(const std::uint32_t program, const std::uint32_t index, const std::span<char> out)
+{
+	if (out.size() != sizeof(ThreadInfo)) {
+		return false;
+	}
+	const auto seen = qos::threads::seen(program, index);
+	if (!seen) {
+		return false;
+	}
+	const ThreadInfo info{seen->id, seen->cpu,
+		seen->state == qos::threads::State::ENDED ? THREAD_ENDED : THREAD_RUNNING};
+	memcpy(out.data(), &info, sizeof(info));
+	return true;
+}
+
 namespace threads::detail {
 
 constexpr qos::module_api::Export EXPORTS[] = {
@@ -127,6 +142,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<threads::exit>("exit"),
 	qos::module_api::export_function<threads::join>("join"),
 	qos::module_api::export_function<threads::self>("self"),
+	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::uint32_t, std::span<char>)>(threads::info)>("info"),
 	qos::module_api::export_function<threads::try_join>("try_join"),
 	qos::module_api::export_function<threads::wait_while>("wait_while"),
 	qos::module_api::export_function<threads::wake_waiting>("wake_waiting"),

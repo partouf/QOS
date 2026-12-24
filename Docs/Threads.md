@@ -50,8 +50,16 @@ processor is never used. When the place can't be had:
   E-350 has one AP), the thread never starts.
 - `FAIL`: `FAILED` at once.
 
-libpthread's default is `HEAVY`, `RARELY`, `START_ANYWAY`
-(`pthread_attr_setplacement_np` changes it).
+Which core each thread of a program is on: `threads::info(program, index)` (QKernel's module `threads`, open to programs, only reads), which `ftasklist` shows.
+
+libpthread's default is `LIGHT`, `RARELY`, `START_ANYWAY`: a task on the
+shared core with the fewest tasks (`pthread_attr_setplacement_np` changes
+it). A thread runs on a core of its own only when it asks for one: the
+user's rule (2026-12-24), only short-lived work that waits until a core is
+free (`HEAVY` with `WAIT`). Before, the default was `HEAVY`: a thread
+whose program said nothing took a free core for as long as it lived, so
+Node under `bin/linux` (which starts a Linux program's threads with the
+default, `threads.cpp`) held every free core with threads that mostly wait.
 
 ### Compared with Linux
 
