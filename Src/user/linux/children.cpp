@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <csignal>
+#include <cstddef>
 #include <cstring>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -39,6 +40,12 @@ void go_on(const Frame &from, const std::uintptr_t top)
 #if defined(__x86_64__)
 	frame->registers.rax = 0;	// what clone gives there
 	asm volatile("mov rsp, %0\n\t"	// RSP is top once all is taken
+		"pop rbp\n\t"
+		"pop r15\n\t"
+		"pop r14\n\t"
+		"pop r13\n\t"
+		"pop r12\n\t"
+		"pop rbx\n\t"
 		"pop rax\n\t"
 		"pop rdi\n\t"
 		"pop rsi\n\t"
@@ -63,6 +70,11 @@ void go_on(const Frame &from, const std::uintptr_t top)
 		"ret" : : "r"(frame) : "memory");
 #endif
 	__builtin_unreachable();
+}
+
+const Frame &frame_of(const system_calls::Registers &registers)
+{
+	return *reinterpret_cast<const Frame *>(reinterpret_cast<const char *>(&registers) - offsetof(Frame, registers));
 }
 
 std::int32_t copy(const system_calls::Registers &registers)
@@ -100,7 +112,7 @@ std::int32_t clone(const system_calls::Registers &registers, const std::uint64_t
 	if (stack != 0) {
 		threads::unlock();	// as the system call's end would
 		memory::leave_to_program();
-		go_on(*reinterpret_cast<const Frame *>(&registers), stack);
+		go_on(frame_of(registers), stack);
 	}
 	return 0;
 }

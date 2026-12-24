@@ -355,7 +355,7 @@ std::int32_t start(const system_calls::Registers &registers, const std::uint64_t
 	thread.program_base = (flags & SETTLS) != 0 ? tls : caller.program_base;
 	thread.clear_at_end = (flags & CHILD_CLEARTID) != 0 ? child_id : nullptr;
 	node->pending.clear();
-	auto *start = new detail::Start{&thread, *reinterpret_cast<const children::Frame *>(&registers), stack,
+	auto *start = new detail::Start{&thread, children::frame_of(registers), stack,
 		(flags & CHILD_SETTID) != 0 ? child_id : nullptr};
 	detail::has_others.store(true, std::memory_order_release);
 	pthread_attr_t attributes;

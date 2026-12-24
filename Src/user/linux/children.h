@@ -20,12 +20,20 @@ std::int32_t copy(const system_calls::Registers &registers);
 std::int32_t clone(const system_calls::Registers &registers, std::uint64_t flags, std::uintptr_t stack, std::int32_t *original_id,
 	std::int32_t *copy_id, std::uintptr_t tls);
 
-// What the entry of the system calls leaves on the stack: the registers, and
-// the address to go back to (system_calls.cpp)
+// What the entry of the system calls leaves on the stack: (in 64-bit the
+// registers a function keeps,) the registers, and the address to go back to
+// (system_calls.cpp)
 struct Frame {
+#if defined(__x86_64__)
+	system_calls::CalleeSaved saved;
+#endif
 	system_calls::Registers registers;
 	std::uintptr_t back_to;
 };
+
+// The whole frame of the system call whose Registers registers are (those
+// the entry left on the stack, not a copy)
+const Frame &frame_of(const system_calls::Registers &registers);
 
 // Go on from the system call of frame, with 0 as its result, on the stack
 // that ends at top (a copy, a thread)

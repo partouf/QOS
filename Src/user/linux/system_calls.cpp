@@ -32,7 +32,7 @@
 #if defined(__x86_64__)
 // A system call keeps the program's x87 and SSE registers, which this
 // program's code (built for x86_64) uses: kept with FXSAVE64. Registers
-// lies at RBP + 8, the address to go back to and the program's RSP behind
+// lies at RBP + 48, CalleeSaved below it from RBP (RBP's own first), the address to go back to and the program's RSP behind
 // it (QKernel put them there).
 asm(R"(
 	.globl linux_system_call_entry
@@ -46,17 +46,27 @@ linux_system_call_entry:
 	push rsi
 	push rdi
 	push rax
+	push rbx
+	push r12
+	push r13
+	push r14
+	push r15
 	push rbp
 	mov rbp, rsp
 	sub rsp, 512
 	and rsp, -16
 	fxsave64 [rsp]
-	lea rdi, [rbp + 8]
+	lea rdi, [rbp + 48]
 	cld
 	call linux_system_call
 	fxrstor64 [rsp]
 	mov rsp, rbp
 	pop rbp
+	pop r15
+	pop r14
+	pop r13
+	pop r12
+	pop rbx
 	mov [rsp], rax
 	pop rax
 	pop rdi

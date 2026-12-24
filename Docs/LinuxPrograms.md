@@ -152,7 +152,12 @@ libposix's `fork`; `bin/linux` is copied along with the program in it. Added
 here:
 
 - `GS` and its base are the program's again, and `clone` may give the copy another
-  stack. `CLONE_VM` with `CLONE_VFORK` (glibc's `posix_spawn` and `system`)
+  stack. A thread or copy `clone` starts on a stack of its own gets every register
+  the call had, as on Linux: in 64-bit the entry keeps `RBX`, `RBP` and `R12`-`R15`
+  too (`system_calls::CalleeSaved`, below `Registers`; `children::frame_of`).
+  Go's `clone` keeps the new thread's `m` and function in `R13` and `R12`: without
+  them its first write after `gettid` went to a random address (esbuild,
+  2026-12-24). `CLONE_VM` with `CLONE_VFORK` (glibc's `posix_spawn` and `system`)
   gets a copy too: what it writes, the original doesn't see, so not why its
   `exec` failed.
 - **One position in a file** is what Linux has for a program and its copies; in

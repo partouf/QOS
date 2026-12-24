@@ -23,6 +23,13 @@ namespace linux_layer::system_calls {
 struct Registers {
 	std::uint64_t rax, rdi, rsi, rdx, r10, r8, r9, rflags;
 };
+// The registers a function keeps, which the entry puts just below
+// Registers: a thread or copy made by clone starts with them too, as on
+// Linux, where it gets every register (Go's clone keeps its m and function
+// in R13 and R12 for the new thread)
+struct CalleeSaved {
+	std::uint64_t rbp, r15, r14, r13, r12, rbx;
+};
 #else
 struct Registers {
 	std::uint32_t eax, ebx, ecx, edx, esi, edi, ebp, eflags;
