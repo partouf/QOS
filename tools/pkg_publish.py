@@ -103,6 +103,16 @@ def elf_type(path):
 	return {2: "EXEC", 3: "DYN"}.get(value, "OTHER")
 
 
+def is_linux_elf(path):
+	"""Whether an ELF file is Linux's (run by bin/linux, its needs Linux's own): no QOS note
+	(qos/abi/program_note.h), and Linux's loader as its interpreter or glibc among its needs"""
+	notes = subprocess.run([READELF, "-nW", str(path)], capture_output=True, text=True).stdout
+	if "QOS " in notes or "\n  QOS" in notes:
+		return False
+	program = subprocess.run([READELF, "-lW", str(path)], capture_output=True, text=True).stdout
+	return "ld-linux" in program or "libc.so.6" in dynamic_of(path)[0]
+
+
 def dynamic_of(path):
 	"""(needed, soname) from the dynamic section"""
 	output = subprocess.run([READELF, "-dW", str(path)], capture_output=True, text=True, check=True).stdout
@@ -192,13 +202,15 @@ def derive(staged, imports_dir, packages_dir, own_name, extra_needs, commands):
 					" of up to 12 characters; data/ but data/pkg/ and data/var/pkg/)" % (SYSTEM_DIRECTORY, relative))
 		data = path.read_bytes()
 		elf = is_elf(path)
-		executable = elf and elf_type(path) == "EXEC" or (not elf and os.access(path, os.X_OK))
+		executable = elf and (elf_type(path) == "EXEC" or (elf_type(path) == "DYN" and os.access(path, os.X_OK))) \
+			or (not elf and os.access(path, os.X_OK))
 		entry = {"path": relative, "size": len(data), "sha256": sha256_of(data), "executable": bool(executable)}
 		if system:
 			entry["system"] = True
 		files.append(entry)
-		# what QOS's own programs and libraries need; a system file on the data partition may be anything (Linux's)
-		if not elf or (system and place != "volume"):
+		# what QOS's own programs and libraries need; a system file on the data partition may be anything,
+		# and a Linux program or library (run by bin/linux) needs Linux's: pkginfo.json says what package gives them
+		if not elf or (system and place != "volume") or is_linux_elf(path):
 			continue
 		needed, soname = dynamic_of(path)
 		if elf_type(path) == "DYN" and relative.startswith("lib/"):
