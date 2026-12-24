@@ -1,12 +1,15 @@
 #include "commands.h"
 
 #include "qos/modules/fs.h"
+#include "qos/modules/programs.h"
 #include "qos/modules/userenv.h"
 #include "qos/runtime/paths.h"
 #include "qos/runtime/program.h"
 #include "qos/runtime/programs.h"
 
 #include <algorithm>
+#include <span>
+#include <charconv>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -147,9 +150,59 @@ void Command::let_go_of_all()
 	}
 }
 
+void Command::kill(const std::vector<std::string> &command, const std::uint32_t group)
+{
+	constexpr std::uint32_t USAGE = 2;
+	is_out_open_ = false;
+	is_err_open_ = false;
+	if (command.size() < 2) {
+		own_errors_ = "usage: kill NUMBER...   (the programs' numbers, as tasklist shows them)\n";
+		exit_code_ = USAGE;
+		return;
+	}
+	std::vector<std::uint32_t> numbers;
+	for (const std::string_view text : std::span{command}.subspan(1)) {
+		std::uint32_t number = 0;
+		const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), number);
+		if (text.empty() || error != std::errc{} || end != text.data() + text.size() || number == 0) {
+			own_errors_ = "kill: " + std::string{text} + ": not a program's number\n";
+			exit_code_ = USAGE;
+			return;
+		}
+		numbers.push_back(number);
+	}
+	std::uint32_t status = 0;
+	for (const auto number : numbers) {
+		const auto text = std::to_string(number);
+		const auto its_group = programs::group(number);
+		if (its_group < group) {	// more privileged than the key grants
+			own_errors_ += "kill: " + text + ": runs in group " + std::to_string(its_group) + ", beyond what the key grants ("
+				+ std::to_string(group) + ")\n";
+			status = 1;
+			continue;
+		}
+		switch (qos::runtime::end(number)) {
+		case qos::run::EndResult::ENDING: own_output_ += "kill: " + text + ": ending\n"; break;
+		case qos::run::EndResult::NO_PROGRAM:
+			own_errors_ += "kill: " + text + ": no such program\n";
+			status = 1;
+			break;
+		case qos::run::EndResult::NOT_ALLOWED:
+			own_errors_ += "kill: " + text + ": refused\n";
+			status = 1;
+			break;
+		}
+	}
+	exit_code_ = status;
+}
+
 bool Command::start(const std::vector<std::string> &command, const std::string_view directory, const std::uint32_t group,
 	std::string &why)
 {
+	if (command.front() == "kill") {
+		kill(command, group);
+		return true;
+	}
 	const auto found = detail::program_path(command.front(), directory, why, exit_code_if_not_started_);
 	if (!found) {
 		return false;
@@ -272,7 +325,12 @@ bool Command::take(const std::string &path, bool &is_open, std::string &into, co
 
 bool Command::relay(std::string &output, std::string &errors, const std::uint32_t room)
 {
-	bool has_moved = pass_input();
+	bool has_moved = !own_output_.empty() || !own_errors_.empty();
+	output += own_output_;
+	errors += own_errors_;
+	own_output_.clear();
+	own_errors_.clear();
+	has_moved = pass_input() || has_moved;
 	has_moved = take(out_, is_out_open_, output, room) || has_moved;
 	has_moved = take(err_, is_err_open_, errors, room) || has_moved;
 	return has_moved;

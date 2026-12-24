@@ -851,7 +851,7 @@ build_program() {
 # volume, the one that is flashed. To add one: its name here, then
 # ./build.sh NAME (QKernel reads programs from the disk through the module
 # fs). bin holds 25 files at most (the ports' programs included).
-PROGRAMS="ls motd echo lsmod cat ln lsacpi lspci ifconfig logger nettermd partitions temperature probed tasklist ftasklist hashsum df sh sshd smartctl lscpu ntpdate linux smb wayland g19d fdisk mkfs sudo sudod sudokey mount umount update mkdir rmdir rm mv cp touch chmod reboot pkg"
+PROGRAMS="ls motd echo lsmod cat ln lsacpi lspci ifconfig logger nettermd partitions temperature probed tasklist ftasklist hashsum df sh sshd smartctl lscpu ntpdate linux smb wayland g19d fdisk mkfs sudo sudod sudokey mount umount update mkdir rmdir rm mv cp touch chmod reboot pkg kill"
 # Programs for data/bin on the FAT32 data partition (in $PATH as bin is), not
 # on the QOS volume: for what the system can do without, bin has few places.
 # tools/make_test_disk.sh puts them there; onto a machine with
@@ -877,7 +877,7 @@ TEST_PROGRAMS="hello pathtest bsptest frametest evtest fstest heaptest fattest s
 # pkg (run through sudo to link packages and their libraries: on the
 # signed QOS volume, not data/bin, which anyone may change; Docs/Packages.md).
 # sh's initial PATH has /sbin after /bin.
-DAEMON_PROGRAMS="probed nettermd sshd ntpdate wayland g19d fdisk mkfs sudo sudod sudokey mount umount update mkdir rmdir rm mv cp touch chmod reboot pkg"
+DAEMON_PROGRAMS="probed nettermd sshd ntpdate wayland g19d fdisk mkfs sudo sudod sudokey mount umount update mkdir rmdir rm mv cp touch chmod reboot pkg kill"
 # A release image has neither the module probe (raw disk access, which
 # passes by the files' groups) nor its daemon probed (Docs/Signing.md)
 without_word() {

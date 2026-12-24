@@ -59,7 +59,8 @@ constexpr std::uint32_t GROUP_LOWEST = 9;
 // programs::group(program) -> the group the program runs in (set when it
 // was started; one started by another has its group): GROUP_SYSTEM for
 // NONE (the kernel, a module on its own), GROUP_LOWEST for a number that
-// runs no program. Modules only.
+// runs no program. Open to programs (it only reads, as info; sbin/sudod
+// checks it before it ends a program for `sudo kill`).
 std::uint32_t group(std::uint32_t program);
 
 // programs::parent(program) -> the number of the program that started the

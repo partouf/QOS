@@ -21,7 +21,10 @@ public:
 
 	// Whether it started; if not, why
 	// command: the program (a bare name: /sbin or /bin, else a path, from
-	// directory if relative), then its arguments
+	// directory if relative), then its arguments. A bare "kill" isn't
+	// started: sudod ends the programs itself (a daemon may: QKernel's END),
+	// only those of group or a less privileged one, and says so as the
+	// command would (sbin/kill's words and exit codes)
 	bool start(const std::vector<std::string> &command, std::string_view directory, std::uint32_t group, std::string &why);
 
 	// After start() failed: the exit code sh gives for that (126: found but
@@ -63,6 +66,11 @@ private:
 	bool is_out_open_ = true;
 	bool is_err_open_ = true;
 	std::optional<std::uint32_t> exit_code_;
+	// kill's answer, done in sudod: relayed before (instead of) a program's
+	std::string own_output_;
+	std::string own_errors_;
+
+	void kill(const std::vector<std::string> &command, std::uint32_t group);
 };
 
 } // namespace sudod::commands

@@ -274,6 +274,20 @@ waits on the streams by looking at them every 10 ms while a command runs
 (`fs::wait_sockets` waits for sockets, not streams); a running command takes
 three of `fs::MOST_STREAMS` and three of `fs::MOST_HOLDS`.
 
+## sudo kill (2026-12-24)
+
+`sbin/kill NUMBER...` ends programs (QKernel's `END`: with every program
+started from them, exit code 137). Alone it may end the programs its own
+session started (QKernel's rule). `sudo kill NUMBER...` isn't started as a
+program in the granted group (group 3 may not end other families'
+programs; only daemons may): `sbin/sudod`, a daemon, ends them itself,
+only those running in the granted group or a less privileged one
+(`programs::group`, opened to programs for this), and answers with
+`kill`'s words and exit code (`Command::kill`, `commands.cpp`). Tested:
+`kill` of another session's program refused ("sudo kill N"), `sudo kill` of
+it ending, `sudo kill` of `sudod` (group 2, with a key for 3) refused
+("runs in group 2, beyond what the key grants").
+
 ## Tests
 
 Made on the build machine in `Output/ports/sudo/` (`setup.sh` makes

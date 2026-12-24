@@ -93,7 +93,7 @@ std::int32_t unpack(const std::span<const char> packed, std::string_view *views,
 
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<programs::current>("current", qos::module_api::MODULES_ONLY),
-	qos::module_api::export_function<programs::group>("group", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<programs::group>("group"),	// only reads, as info: sbin/sudod's kill
 	qos::module_api::export_function<programs::parent>("parent", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<programs::family>("family", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>)>(programs::info)>("info"),
