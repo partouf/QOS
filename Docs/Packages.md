@@ -399,6 +399,13 @@ both, and derives needs only from QOS's own ELF files (the package's and
 the system files on the QOS volume), not from those on the data partition
 (Linux's libraries need Linux's).
 
+**Packages of the system** (on the test tenant, 2026-12-24): `linux`
+(`bin/linux`), `linux-runtime` (the Linux loader and glibc's libraries
+in `data/linux`, from Ubuntu 24.04, with the LGPL's source pointer), and
+`qos-bin`, QOS's own programs of `bin/` but `linux`: staged by
+`tools/pkg_stage_bin.sh` from the build (`PROGRAMS` that aren't
+`DAEMON_PROGRAMS`, so a new program of `bin/` joins it by itself).
+
 **Tested** (64-bit, a copy of `Output/test64.img`, the mock on port 8766,
 `sbin/probed` in group 2 running each step, 2026-12-23): `linux` (the
 system files `bin/linux`, `Output/x86_64/linux.prt`, and
