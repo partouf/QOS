@@ -627,11 +627,31 @@ void give_back_pages(const std::uintptr_t start, const std::uint32_t count)
 
 void give_back_all()
 {
-	give_back_pages(0, PAGES_END / qos::runtime::PAGE_SIZE);
+	// not the stack this runs on: an execve in a copy that a thread made
+	// (fork from Node's loader thread, tsx starting esbuild) runs on that
+	// thread's stack, pages of the program's. A window around this frame
+	// stays (the calls above it, and those below it until the new program
+	// starts on this layer's own stack), as the program's until it ends
+	constexpr auto PAGE = qos::runtime::PAGE_SIZE;
+	constexpr std::uintptr_t KEPT_AROUND = 128 * 1024;
+	const auto in_use = reinterpret_cast<std::uintptr_t>(__builtin_frame_address(0)) / PAGE * PAGE;
+	const auto kept_start = in_use > KEPT_AROUND ? in_use - KEPT_AROUND : 0;
+	const auto kept_end = in_use + PAGE + KEPT_AROUND;
+	const auto give_back_outside_kept = [&](const std::uintptr_t start, const std::uintptr_t end) {
+		const auto before_end = end < kept_start ? end : kept_start;
+		if (start < before_end) {
+			give_back_pages(start, static_cast<std::uint32_t>((before_end - start) / PAGE));
+		}
+		const auto after_start = start > kept_end ? start : kept_end;
+		if (after_start < end) {
+			give_back_pages(after_start, static_cast<std::uint32_t>((end - after_start) / PAGE));
+		}
+	};
+	give_back_outside_kept(0, PAGES_END);
 #if defined(__x86_64__)
 	const auto taken = detail::high_taken;
 	for (const auto &range : taken) {
-		give_back_pages(range.start, static_cast<std::uint32_t>((range.end - range.start) / qos::runtime::PAGE_SIZE));
+		give_back_outside_kept(range.start, range.end);
 	}
 #endif
 }

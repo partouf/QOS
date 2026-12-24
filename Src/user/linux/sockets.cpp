@@ -324,7 +324,17 @@ std::int32_t get_option(const std::uint32_t descriptor, const std::uint32_t leve
 
 std::int32_t pair(const std::uint32_t domain, const std::uint32_t type, const std::uint32_t protocol, std::int32_t *const ends)
 {
-	return translation::result_of(::socketpair(static_cast<int>(domain), static_cast<int>(type), static_cast<int>(protocol), ends));
+	// both ends closed by execve if asked: libuv's stdio for a child is a
+	// pair, and a copy that kept the parent's end would never see its input end
+	namespace detail = linux_layer::sockets::detail;
+	const int result = ::socketpair(static_cast<int>(domain), static_cast<int>(type & ~detail::LINUX_CLOSE_ON_EXEC),
+		static_cast<int>(protocol), ends);
+	if (result != 0) {
+		return -translation::linux_error(errno);
+	}
+	static_cast<void>(detail::marked(ends[0], type));
+	static_cast<void>(detail::marked(ends[1], type));
+	return 0;
 }
 
 std::intptr_t socket_call(const std::uint32_t call, const std::uintptr_t *const arguments)
