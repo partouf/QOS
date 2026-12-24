@@ -55,5 +55,9 @@ std::optional<Header> header_of(std::string_view received, bool &is_bad);
 
 constexpr std::string_view INSTALLED = "installed";
 constexpr std::string_view REMOVED = "removed";
+// After "installed ..." for a library larger than the one it replaced:
+// QKernel refuses it (and the programs that use it) until the next restart
+// (Docs/SharedLibraries.md, a library's place)
+constexpr std::string_view AFTER_RESTART = ": larger than before, so used from the next restart";
 
 } // namespace update::protocol

@@ -258,6 +258,9 @@ std::expected<InstalledPackage, std::string> install(const Cache &cache, const S
 		if (detail::is_on_volume(file)) {
 			if (const auto sent = system_files::install(file.path, place, *signed_manifest); !sent) {
 				failed.push_back(sent.error());
+			} else if (*sent == system_files::Effect::AFTER_RESTART) {
+				warnings.push_back("/" + file.path + " is larger than the one it replaced: it and the programs that use it"
+					" work again after a restart (sudo reboot)");
 			}
 			static_cast<void>(fs::remove(place));
 		} else if (file.is_executable && !fs::set_flags(place, fs::EXECUTABLE)) {

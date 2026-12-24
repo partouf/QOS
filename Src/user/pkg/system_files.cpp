@@ -56,7 +56,7 @@ std::string answer_of(const sockets::Stream stream)
 }
 
 // One request with its parts sent, the answer if it starts with success
-std::expected<void, std::string> ask(const std::string_view target, const std::string &header, const SignedManifest &manifest,
+std::expected<std::string, std::string> ask(const std::string_view target, const std::string &header, const SignedManifest &manifest,
 	const std::string_view file, const std::string_view success)
 {
 	sockets::Stream stream{};
@@ -69,7 +69,7 @@ std::expected<void, std::string> ask(const std::string_view target, const std::s
 	const auto answer = is_sent ? answer_of(stream) : std::string{};
 	static_cast<void>(fs::close_socket(stream));
 	if (answer.starts_with(success)) {
-		return {};
+		return answer;
 	}
 	return std::unexpected("/" + std::string{target} + ": sbin/update: " + (answer.empty() ? "no answer" : answer));
 }
@@ -78,7 +78,7 @@ std::expected<void, std::string> ask(const std::string_view target, const std::s
 
 namespace pkg::system_files {
 
-std::expected<void, std::string> install(const std::string_view target, const std::string_view source,
+std::expected<Effect, std::string> install(const std::string_view target, const std::string_view source,
 	const SignedManifest &manifest)
 {
 	const auto file = files::read_whole(source);
@@ -90,14 +90,22 @@ std::expected<void, std::string> install(const std::string_view target, const st
 	}
 	const auto header = update::protocol::package_file_header(target, static_cast<std::uint32_t>(file->size()),
 		static_cast<std::uint32_t>(manifest.text.size()), static_cast<std::uint32_t>(manifest.signature.size()));
-	return detail::ask(target, header, manifest, *file, update::protocol::INSTALLED);
+	const auto answer = detail::ask(target, header, manifest, *file, update::protocol::INSTALLED);
+	if (!answer) {
+		return std::unexpected(answer.error());
+	}
+	return answer->ends_with(update::protocol::AFTER_RESTART) ? Effect::AFTER_RESTART : Effect::NOW;
 }
 
 std::expected<void, std::string> remove(const std::string_view target, const SignedManifest &manifest)
 {
 	const auto header = update::protocol::package_remove_header(target, static_cast<std::uint32_t>(manifest.text.size()),
 		static_cast<std::uint32_t>(manifest.signature.size()));
-	return detail::ask(target, header, manifest, {}, update::protocol::REMOVED);
+	const auto answer = detail::ask(target, header, manifest, {}, update::protocol::REMOVED);
+	if (!answer) {
+		return std::unexpected(answer.error());
+	}
+	return {};
 }
 
 } // namespace pkg::system_files
