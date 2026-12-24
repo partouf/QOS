@@ -217,6 +217,13 @@ bool fs::remove(const std::string_view given)
 	if (!permissions::may_change(path) || !permissions::may_change_directory_of(path)) {
 		return false;
 	}
+	// a link on a volume: the link goes; a directory with links in it isn't empty
+	if (const auto removed = links::remove(path); removed != links::Change::NOT_A_LINK) {
+		return removed == links::Change::DONE;
+	}
+	if (links::has_links_in(path)) {
+		return false;
+	}
 	if (const auto mounted = mounts::of_caller(path)) {
 		return mounted->layer->remove(mounted->program, mounted->relative);
 	}
@@ -237,10 +244,55 @@ bool fs::rename(const std::string_view given_from, const std::string_view given_
 	const auto mounted_from = mounts::of_caller(from);
 	const auto mounted_to = mounts::of_caller(to);
 	if (mounted_from || mounted_to) {
-		return mounted_from && mounted_to && mounted_from->layer == mounted_to->layer
-			&& mounted_from->layer->rename(mounted_from->program, mounted_from->relative, mounted_to->relative);
+		if (!mounted_from || !mounted_to || mounted_from->layer != mounted_to->layer) {
+			return false;
+		}
+		// a link on a volume moves as itself; a file at the new path goes first, as on Linux
+		auto moved = links::rename(from, to);
+		if (moved == links::Change::EXISTS) {
+			Listed there;
+			if (!mounted_to->layer->status(mounted_to->program, mounted_to->relative, there) || there.type == Type::DIRECTORY
+				|| !mounted_to->layer->remove(mounted_to->program, mounted_to->relative)) {
+				return false;
+			}
+			moved = links::rename(from, to);
+		}
+		if (moved != links::Change::NOT_A_LINK) {
+			return moved == links::Change::DONE;
+		}
+		// a file or directory renamed over a link: the link goes
+		if (const auto replaced = links::remove(to);
+			replaced != links::Change::NOT_A_LINK && replaced != links::Change::DONE) {
+			return false;
+		}
+		if (!mounted_from->layer->rename(mounted_from->program, mounted_from->relative, mounted_to->relative)) {
+			return false;
+		}
+		links::directory_renamed(from, to);	// the links in it, if it is a directory with some
+		return true;
 	}
 	return disk::rename(from, to);
+}
+
+fs::LinkResult fs::make_link(const std::string_view given, const std::string_view target)
+{
+	if (target.empty() || target.find_first_of(std::string_view{"\t\n\0", 3}) != std::string_view::npos) {
+		return LinkResult::BAD_TARGET;
+	}
+	const links::Followed followed{given, links::Last::KEEP};
+	const auto path = followed.path();
+	if (!permissions::may_change_directory_of(path)) {
+		return LinkResult::REFUSED;
+	}
+	switch (links::make(path, target)) {
+	case links::Change::DONE: return LinkResult::MADE;
+	case links::Change::EXISTS: return LinkResult::EXISTS;
+	case links::Change::NO_DIRECTORY: return LinkResult::NO_DIRECTORY;
+	case links::Change::NOT_ON_VOLUME:
+	case links::Change::NOT_A_LINK: return LinkResult::NOT_ON_VOLUME;
+	case links::Change::FAILED: return LinkResult::REFUSED;
+	}
+	return LinkResult::REFUSED;
 }
 
 // A directory's entries: its own (of a layer under a mount point, else of
@@ -638,6 +690,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<fs::inherit>("inherit", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<fs::target>("target"),
 	qos::module_api::export_function<fs::reload_links>("reload_links"),
+	qos::module_api::export_function<fs::make_link>("make_link"),
 	qos::module_api::export_function<fs::add_device>("add_device", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<static_cast<bool (*)(std::span<const char>)>(fs::add_disk)>("add_disk",
 		qos::module_api::MODULES_ONLY),

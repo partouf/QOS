@@ -39,6 +39,9 @@ constexpr std::string_view INITIAL_TERM = "xterm";
 // $XDG_RUNTIME_DIR/$WAYLAND_DISPLAY, Docs/Wayland.md)
 constexpr std::string_view INITIAL_XDG_RUNTIME_DIR = "/run";
 constexpr std::string_view INITIAL_WAYLAND_DISPLAY = "wayland-0";
+// Node.js only runs here with V8's JIT off (Docs/LinuxPrograms.md): its
+// threads would make pages executable while they run, which QKernel refuses
+constexpr std::string_view INITIAL_NODE_OPTIONS = "--jitless";
 
 struct Member {
 	std::uint32_t program;
@@ -50,6 +53,7 @@ struct State {
 	std::vector<Group> offers;	// without a number yet, each for the next program its owner starts; one per owner
 	std::vector<Member> members;
 	std::uint32_t last_group = NONE;
+	std::map<std::string, std::string, keys::Less> initial;	// what a new group starts with
 };
 
 // Made in init()
@@ -104,6 +108,11 @@ namespace userenv::groups {
 bool init()
 {
 	detail::state = new (detail::state_space) detail::State{};
+	detail::state->initial = {{"PATH", std::string{detail::INITIAL_PATH}}, {"HOME", std::string{detail::INITIAL_HOME}},
+		{"SHELL", std::string{detail::INITIAL_SHELL}}, {"TERM", std::string{detail::INITIAL_TERM}},
+		{"XDG_RUNTIME_DIR", std::string{detail::INITIAL_XDG_RUNTIME_DIR}},
+		{"WAYLAND_DISPLAY", std::string{detail::INITIAL_WAYLAND_DISPLAY}},
+		{"NODE_OPTIONS", std::string{detail::INITIAL_NODE_OPTIONS}}};
 	detail::ended_mailbox = events::new_mailbox();
 	return detail::ended_mailbox != events::NONE
 		&& events::subscribe(detail::ended_mailbox, events::find_topic(programs::TOPIC), events::ANY) != events::NONE;
@@ -141,15 +150,28 @@ std::uint32_t join(const std::uint32_t program, const std::uint32_t parent)
 	if (group == NONE) {
 		group = ++detail::state->last_group;
 		auto &made = detail::state->groups.emplace_back(detail::Group{group, program, std::string{detail::INITIAL_CWD}, {}});
-		made.variables.emplace("PATH", detail::INITIAL_PATH);
-		made.variables.emplace("HOME", detail::INITIAL_HOME);
-		made.variables.emplace("SHELL", detail::INITIAL_SHELL);
-		made.variables.emplace("TERM", detail::INITIAL_TERM);
-		made.variables.emplace("XDG_RUNTIME_DIR", detail::INITIAL_XDG_RUNTIME_DIR);
-		made.variables.emplace("WAYLAND_DISPLAY", detail::INITIAL_WAYLAND_DISPLAY);
+		made.variables = detail::state->initial;
 	}
 	detail::state->members.push_back(detail::Member{program, group});
 	return group;
+}
+
+bool set_initial_variable(const std::string_view key, const std::string_view value)
+{
+	if (key.empty() || key.size() > MAX_KEY || value.size() > MAX_VALUE || key.find('=') != std::string_view::npos
+		|| !detail::has_no_nul(key) || !detail::has_no_nul(value)) {
+		return false;
+	}
+	const qos::SpinLock::Hold hold{detail::lock};
+	auto found = detail::state->initial.find(key);
+	if (found != detail::state->initial.end()) {
+		found->second = value;
+	} else if (detail::state->initial.size() < MAX_VARIABLES) {
+		detail::state->initial.emplace(std::string{key}, std::string{value});
+	} else {
+		return false;
+	}
+	return true;
 }
 
 bool offer(const std::uint32_t parent, const std::span<const char> variables, const std::string_view cwd)

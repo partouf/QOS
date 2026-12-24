@@ -226,6 +226,50 @@ int main(int argc, char **argv)
 	unlink("/tmp/glibc-symlink2");
 	unlink("/tmp/glibc-link-from");
 
+	/* symbolic links on the data partition (QOS: kept by the FAT volume) or /tmp (Linux) */
+	{
+		const char *base = access("/data/test", W_OK) == 0 ? "/data/test" : "/tmp";
+		char top[200], bin[240], tool[240], made[260], moved[260], file[280], via[280], renamed[200];
+		snprintf(top, sizeof(top), "%s/links-%d", base, (int)getpid());
+		snprintf(bin, sizeof(bin), "%s/.bin", top);
+		snprintf(tool, sizeof(tool), "%s/tool", top);
+		snprintf(file, sizeof(file), "%s/tool/run.js", top);
+		snprintf(made, sizeof(made), "%s/.bin/run", top);
+		snprintf(moved, sizeof(moved), "%s/.bin/run2", top);
+		snprintf(renamed, sizeof(renamed), "%s-moved", top);
+		mkdir(top, 0755);
+		mkdir(bin, 0755);
+		mkdir(tool, 0755);
+		int script = open(file, O_WRONLY | O_CREAT | O_TRUNC, 0755);
+		check("links: a file to link to", script >= 0 && write(script, "hello", 5) == 5 && close(script) == 0);
+		check("symlink, relative as npm makes them", symlink("../tool/run.js", made) == 0);
+		char target[100] = {0};
+		check("readlink: the target as written", readlink(made, target, sizeof(target)) == 14 && memcmp(target, "../tool/run.js", 14) == 0);
+		struct stat link_status;
+		check("lstat: a link, its size the target's", lstat(made, &link_status) == 0 && S_ISLNK(link_status.st_mode) && link_status.st_size == 14);
+		check("stat: what it leads to", stat(made, &link_status) == 0 && S_ISREG(link_status.st_mode) && link_status.st_size == 5);
+		char through[8] = {0};
+		int reading = open(made, O_RDONLY);
+		check("read through the link", reading >= 0 && read(reading, through, 8) == 5 && memcmp(through, "hello", 5) == 0);
+		close(reading);
+		check("symlink over a link: EEXIST", FAILS(symlink("x", made), EEXIST));
+		check("rename of the link: the link moves", rename(made, moved) == 0 && lstat(made, &link_status) < 0
+			&& lstat(moved, &link_status) == 0 && S_ISLNK(link_status.st_mode));
+		check("rmdir of a directory with a link: ENOTEMPTY", FAILS(rmdir(bin), ENOTEMPTY));
+		snprintf(via, sizeof(via), "%s/.bin/run2", renamed);
+		check("rename of the directory takes the link along", rename(top, renamed) == 0 && readlink(via, target, sizeof(target)) == 14
+			&& stat(via, &link_status) == 0 && S_ISREG(link_status.st_mode));
+		check("unlink of the link: only the link goes", unlink(via) == 0 && lstat(via, &link_status) < 0);
+		snprintf(file, sizeof(file), "%s/tool/run.js", renamed);
+		check("the file it led to stays", stat(file, &link_status) == 0);
+		unlink(file);
+		snprintf(tool, sizeof(tool), "%s/tool", renamed);
+		snprintf(bin, sizeof(bin), "%s/.bin", renamed);
+		rmdir(tool);
+		rmdir(bin);
+		check("the directories removed", rmdir(renamed) == 0);
+	}
+
 	/* preadv, pwritev and their 2 forms (Node's libuv writes its compile cache with pwritev) */
 	int vectored = open("/tmp/glibc-vectors", O_RDWR | O_CREAT | O_TRUNC, 0644);
 	char first_part[] = "abc", second_part[] = "defg";

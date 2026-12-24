@@ -82,6 +82,11 @@ bool userenv::unset_var(const Group group, const std::string_view key)
 	return detail::is_callers(group) && groups::unset_variable(detail::index_of(group), key);
 }
 
+bool userenv::set_initial_var(const std::string_view key, const std::string_view value)
+{
+	return groups::set_initial_variable(key, value);
+}
+
 std::uint32_t userenv::get_vars(const Group group, const std::span<char> buffer)
 {
 	return detail::is_callers(group) ? groups::copy_variables(detail::index_of(group), buffer) : FAILED;
@@ -99,6 +104,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<userenv::set_var>("set_var"),
 	qos::module_api::export_function<userenv::unset_var>("unset_var"),
 	qos::module_api::export_function<userenv::get_vars>("get_vars"),
+	qos::module_api::export_function<userenv::set_initial_var>("set_initial_var", qos::module_api::MODULES_ONLY),
 };
 
 } // namespace userenv::detail

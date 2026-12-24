@@ -5,6 +5,7 @@
 // mailbox for programs::TOPIC is made at the first mount (fs is loaded
 // before programs run).
 #include "mounts.h"
+#include "links.h"
 
 #include "disk.h"
 #include "layers/stream_layer.h"
@@ -151,6 +152,9 @@ void drop_program(const std::uint32_t program)
 	}
 }
 
+// The mount for everyone added to the table; false if point has one
+bool add_for_everyone(std::string_view point, layers::Layer &layer, std::atomic<std::uint32_t> *users);
+
 } // namespace fs::mounts::detail
 
 namespace fs::mounts {
@@ -202,6 +206,17 @@ bool mount_for_everyone(const std::string_view point, layers::Layer &layer, std:
 	if (!detail::is_point(point)) {
 		return false;
 	}
+	if (!detail::add_for_everyone(point, layer, users)) {
+		return false;
+	}
+	if (layer.keeps_links()) {
+		links::add_volume(point, layer);	// its links followed from now on (read outside the table's lock)
+	}
+	return true;
+}
+
+bool detail::add_for_everyone(const std::string_view point, layers::Layer &layer, std::atomic<std::uint32_t> *const users)
+{
 	const qos::SpinLock::Hold hold{detail::table_lock};
 	if (detail::everyones == nullptr) {
 		detail::everyones = new std::vector<detail::EveryonesMount>;
@@ -241,6 +256,9 @@ bool unmount_for_everyone(const std::string_view point, const layers::Layer &lay
 		if (users == nullptr) {
 			return false;
 		}
+	}
+	if (layer.keeps_links()) {
+		links::drop_volume(point);
 	}
 	while (users->load(std::memory_order_acquire) != 0) {
 		__builtin_ia32_pause();

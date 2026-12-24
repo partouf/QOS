@@ -36,6 +36,11 @@ public:
 	bool set_flags(std::uint32_t program, std::string_view path, std::uint32_t flags) override;
 	bool attach(std::uint32_t program) override;
 	void forget(std::uint32_t program) override;
+	// links::VOLUME_LINKS_FILE at the volume's root; written to a new file
+	// first, then renamed over it
+	bool keeps_links() const override;
+	std::optional<std::string> read_links() override;
+	bool write_links(std::string_view text) override;
 
 private:
 	// "fs: create in backup PATH: done"

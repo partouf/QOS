@@ -4,6 +4,7 @@
 #include "call_log.h"
 #include "fat/fat_files.h"
 #include "layers/layer.h"
+#include "links.h"
 
 #include "qos/modules/fs.h"
 
@@ -71,7 +72,72 @@ bool FatLayer::rename(std::uint32_t, const std::string_view from, const std::str
 
 bool FatLayer::entry(std::uint32_t, const std::string_view directory, const std::uint32_t index, Listed &entry)
 {
-	return fat_files::entry(*volume_, directory, index, entry);
+	if (!directory.empty()) {
+		return fat_files::entry(*volume_, directory, index, entry);
+	}
+	// the root: without the links' file, which only fs reads and writes
+	std::uint32_t shown = 0;
+	for (std::uint32_t at = 0; fat_files::entry(*volume_, directory, at, entry); ++at) {
+		if (std::string_view{entry.name}.starts_with(links::VOLUME_LINKS_FILE)) {
+			continue;
+		}
+		if (shown++ == index) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool FatLayer::keeps_links() const
+{
+	return true;
+}
+
+std::optional<std::string> FatLayer::read_links()
+{
+	Listed entry;
+	if (!fat_files::status(*volume_, links::VOLUME_LINKS_FILE, entry) || entry.type != Type::REGULAR) {
+		return std::nullopt;
+	}
+	std::string text(entry.size, '\0');
+	std::uint32_t done = 0;
+	while (done < entry.size) {
+		const auto got = fat_files::read(*volume_, links::VOLUME_LINKS_FILE, done, std::span<char>{text}.subspan(done));
+		if (got == 0 || got == NO_SIZE) {
+			return std::nullopt;
+		}
+		done += got;
+	}
+	return text;
+}
+
+bool FatLayer::write_links(const std::string_view text)
+{
+	if (is_read_only_) {
+		return false;
+	}
+	std::string fresh{links::VOLUME_LINKS_FILE};
+	fresh += ".new";
+	Listed entry;
+	if (fat_files::status(*volume_, fresh, entry) && !volume_->remove(fresh)) {
+		return false;
+	}
+	if (!volume_->create(fresh)) {
+		return false;
+	}
+	for (std::uint32_t done = 0; done < text.size();) {
+		const auto written = fat_files::write(*volume_, fresh, done, std::span<const char>{text.substr(done)});
+		if (written == 0 || written == NO_SIZE) {
+			static_cast<void>(volume_->remove(fresh));
+			return false;
+		}
+		done += written;
+	}
+	if (!volume_->rename(fresh, links::VOLUME_LINKS_FILE)) {
+		static_cast<void>(volume_->remove(fresh));
+		return false;
+	}
+	return true;
 }
 
 std::uint32_t FatLayer::target(std::uint32_t, std::string_view, std::span<char>)

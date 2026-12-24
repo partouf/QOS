@@ -2,6 +2,7 @@
 #include "programs.h"
 #include "status.h"
 
+#include "qos/modules/userenv.h"
 #include "qos/runtime/clock.h"
 #include "qos/runtime/environment.h"
 #include "qos/runtime/paths.h"
@@ -197,6 +198,52 @@ Result id(const std::span<const std::string_view> arguments)
 	return done(status::SUCCESS);
 }
 
+// export [NAME[=value]...]: the variables set (the environment group's,
+// which the programs the shell runs share: QOS's shell keeps no others, so
+// NAME alone changes nothing); without names every variable, a line each
+Result export_variables(const std::span<const std::string_view> arguments)
+{
+	if (arguments.empty()) {
+		std::vector<char> buffer(4096);
+		const auto group = qos::runtime::userenv_group();
+		auto length = userenv::get_vars(group, buffer);
+		if (length != userenv::FAILED && length > buffer.size()) {
+			buffer.resize(length);
+			length = userenv::get_vars(group, buffer);
+		}
+		if (length == userenv::FAILED) {
+			return done(status::USAGE);
+		}
+		for (std::string_view rest{buffer.data(), std::min<std::size_t>(length, buffer.size())}; !rest.empty();) {
+			const auto end = std::min(rest.find('\0'), rest.size());
+			qos::runtime::println("export {}", rest.substr(0, end));
+			rest.remove_prefix(std::min(end + 1, rest.size()));
+		}
+		return done(status::SUCCESS);
+	}
+	std::vector<std::string> assignments;
+	for (const auto argument : arguments) {
+		if (programs::is_assignment(argument)) {
+			assignments.emplace_back(argument);
+		} else if (!programs::is_assignment(std::string{argument} + "=")) {
+			qos::runtime::println(qos::runtime::stream::err(), "sh: export: {}: not a name", argument);
+			return done(status::USAGE);
+		}
+	}
+	return done(programs::assign(assignments) ? status::SUCCESS : status::USAGE);
+}
+
+// unset NAME...: the variables gone from the environment group
+Result unset(const std::span<const std::string_view> arguments)
+{
+	const auto group = qos::runtime::userenv_group();
+	bool is_done = true;
+	for (const auto name : arguments) {
+		is_done = userenv::unset_var(group, name) && is_done;
+	}
+	return done(is_done ? status::SUCCESS : status::USAGE);
+}
+
 // uptime: the time (UTC) and how long since QOS started
 Result uptime(const std::span<const std::string_view> arguments)
 {
@@ -248,6 +295,7 @@ constexpr std::array BUILTINS{
 	Builtin{"clear", clear, "clear: empty the screen"},
 	Builtin{"command", command, "command -v NAME...: what the shell would run for each name"},
 	Builtin{"exit", exit, "exit [N]: end the shell with N (without it, $?)"},
+	Builtin{"export", export_variables, "export [NAME=VALUE...]: set variables for the shell and what it runs (alone: list them); NAME=VALUE COMMAND: for that command only"},
 	Builtin{"false", fail, "false: nothing, status 1"},
 	Builtin{"help", help, "help: these lines"},
 	Builtin{"hostname", hostname, "hostname: the host's name"},
@@ -257,6 +305,7 @@ constexpr std::array BUILTINS{
 	Builtin{"sleep", sleep, "sleep SECONDS: wait that long"},
 	Builtin{"true", succeed, "true: nothing, status 0"},
 	Builtin{"uname", uname, "uname [-amnrsv]: the system's names"},
+	Builtin{"unset", unset, "unset NAME...: remove variables"},
 	Builtin{"uptime", uptime, "uptime: the time and how long the system has run"},
 	Builtin{"which", which, "which PROGRAM...: where each program is"},
 };

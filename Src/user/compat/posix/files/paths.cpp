@@ -122,7 +122,13 @@ std::optional<Followed> follow(const std::string_view path)
 		if (fs::target(followed, target) != entry.size) {
 			return Followed{std::move(followed), entry};	// gone or changed meanwhile: left as it is
 		}
-		followed = fs_path("/" + target);
+		// from the root, or (a link on a volume, as symlink made it) from the link's directory
+		if (target.starts_with('/')) {
+			followed = fs_path(target);
+		} else {
+			const auto slash = followed.rfind('/');
+			followed = fs_path("/" + (slash == std::string::npos ? std::string{} : followed.substr(0, slash + 1)) + target);
+		}
 	}
 	return std::nullopt;
 }

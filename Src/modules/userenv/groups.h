@@ -40,6 +40,8 @@ std::uint32_t copy_cwd(std::uint32_t group, std::span<char> buffer);
 bool set_cwd(std::uint32_t group, std::string_view cwd);
 
 bool set_variable(std::uint32_t group, std::string_view key, std::string_view value);
+// What groups made from now on start with (userenv::set_initial_var)
+bool set_initial_variable(std::string_view key, std::string_view value);
 bool unset_variable(std::uint32_t group, std::string_view key);
 
 // "key=value\0" for each variable into buffer (the whole ones that fit);

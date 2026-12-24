@@ -3,6 +3,7 @@
 #include "timing.h"
 
 #include "qos/modules/fs.h"
+#include "qos/modules/userenv.h"
 #include "qos/runtime/environment.h"
 #include "qos/runtime/paths.h"
 #include "qos/runtime/print.h"
@@ -179,20 +180,82 @@ private:
 	std::vector<std::string> paths_;
 };
 
-// The interpreter a script at path names on its first line ("#!/bin/sh":
-// bin/sh, as QOS runs it); empty if path isn't one
-std::string interpreter_of(const std::string_view path)
+// The group's variables with assignments on top, offered for the next
+// program started (as posix_spawn does): false if they don't fit
+bool offer_with(const std::span<const std::string> assignments)
 {
-	char start[128];
+	std::string variables;
+	std::vector<char> buffer(4096);
+	const auto group = qos::runtime::userenv_group();
+	for (;;) {
+		const auto length = userenv::get_vars(group, buffer);
+		if (length == userenv::FAILED) {
+			break;
+		}
+		if (length <= buffer.size()) {
+			variables.assign(buffer.data(), length);
+			break;
+		}
+		buffer.resize(length);
+	}
+	for (const auto &assignment : assignments) {	// of two with one key, the last counts
+		variables += assignment;
+		variables += '\0';
+	}
+	return userenv::offer(variables, {});
+}
+
+// Until the program started took the offer (its runtime does, first
+// thing); withdrawn if it didn't start or ended first
+void wait_taken(const std::uint32_t program, const bool is_started)
+{
+	constexpr std::uint32_t REST_MICROSECONDS = 100;
+	if (!is_started) {
+		userenv::withdraw();
+		return;
+	}
+	while (userenv::is_offered()) {
+		if (qos::runtime::status(program).status != qos::run::Status::RUNNING) {
+			userenv::withdraw();
+			return;
+		}
+		qos::runtime::rest(REST_MICROSECONDS);
+	}
+}
+
+// The interpreter a script at path names on its first line ("#!/bin/sh":
+// bin/sh, as QOS runs it), and the one argument Linux allows after it
+// ("#!/bin/sh -e": "-e"); "#!/usr/bin/env NAME": NAME found in $PATH, as
+// env would (QOS has no /usr/bin/env). Empty if path isn't a script (or
+// NAME isn't found).
+struct Interpreter {
+	std::string path;
+	std::string argument;
+};
+Interpreter interpreter_of(const std::string_view path)
+{
+	char start[256];
 	const auto got = fs::read(path, 0, start);
 	const std::string_view text{start, got == fs::NO_SIZE ? 0 : got};
 	if (!text.starts_with("#!")) {
 		return {};
 	}
 	auto line = text.substr(2, text.find('\n') - 2);
+	while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) {
+		line.remove_suffix(1);
+	}
 	line.remove_prefix(std::min(line.find_first_not_of(" \t"), line.size()));
-	line = line.substr(0, line.find_first_of(" \t\r"));
-	return qos::runtime::paths::fs_path(line);
+	const auto end = std::min(line.find_first_of(" \t"), line.size());
+	auto argument = line.substr(end);
+	argument.remove_prefix(std::min(argument.find_first_not_of(" \t"), argument.size()));
+	Interpreter found{qos::runtime::paths::fs_path(line.substr(0, end)), std::string{argument}};
+	constexpr std::string_view ENV = "usr/bin/env";
+	if (found.path == ENV && !found.argument.empty()) {
+		const auto name = found.argument.substr(0, found.argument.find_first_of(" \t"));
+		const auto on_path = sh::programs::path(name);
+		return on_path ? Interpreter{*on_path, {}} : Interpreter{};
+	}
+	return found;
 }
 
 // The program at path started; a script by its interpreter (its path
@@ -207,16 +270,26 @@ std::optional<std::uint32_t> start(const std::string_view path, const std::span<
 		to_terminal.terminal = placement.terminal;
 	}
 	constexpr std::string_view LINUX = "bin/linux";
-	if (const auto interpreter = interpreter_of(path); !interpreter.empty()) {
-		if (!interpreter_of(interpreter).empty()) {
-			qos::runtime::println(qos::runtime::stream::err(), "sh: /{}: its interpreter /{} is a script", path, interpreter);
+	if (const auto interpreter = interpreter_of(path); !interpreter.path.empty()) {
+		if (!interpreter_of(interpreter.path).path.empty()) {
+			qos::runtime::println(qos::runtime::stream::err(), "sh: /{}: its interpreter /{} is a script", path, interpreter.path);
 			why = status::NOT_EXECUTABLE;
 			return std::nullopt;
 		}
 		const auto full_path = '/' + std::string{path};
-		std::vector<std::string_view> for_it{full_path};
+		std::vector<std::string_view> for_it;
+		if (!interpreter.argument.empty()) {
+			for_it.push_back(interpreter.argument);
+		}
+		for_it.push_back(full_path);
 		for_it.insert(for_it.end(), arguments.begin(), arguments.end());
-		return start(interpreter, for_it, streams, placement, why);
+		return start(interpreter.path, for_it, streams, placement, why);
+	}
+	const bool has_variables = !placement.variables.empty();
+	if (has_variables && !detail::offer_with(placement.variables)) {
+		qos::runtime::println(qos::runtime::stream::err(), "sh: /{}: its variables don't fit an environment group", path);
+		why = status::USAGE;
+		return std::nullopt;
 	}
 	auto started = qos::runtime::run(path, arguments, placement.sharing, to_terminal, placement.group);
 	auto refused = path;
@@ -226,6 +299,9 @@ std::optional<std::uint32_t> start(const std::string_view path, const std::span<
 		for_linux.insert(for_linux.end(), arguments.begin(), arguments.end());
 		started = qos::runtime::run(LINUX, for_linux, placement.sharing, to_terminal, placement.group);
 		refused = LINUX;
+	}
+	if (has_variables) {
+		detail::wait_taken(started ? *started : 0, started.has_value());
 	}
 	if (!started) {
 		qos::runtime::println(qos::runtime::stream::err(), "sh: /{}: {}", refused, qos::runtime::describe(started.error()));
@@ -376,6 +452,31 @@ void run(const std::span<const Part> pipeline)
 	if (code != 0) {
 		qos::runtime::println(qos::runtime::stream::err(), "sh: /{}: exit code {}", pipeline.back().path, code);
 	}
+}
+
+bool is_assignment(const std::string_view word)
+{
+	const auto equals = word.find('=');
+	if (equals == std::string_view::npos || equals == 0) {
+		return false;
+	}
+	const auto name = word.substr(0, equals);
+	const auto is_start = [](const char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; };
+	return is_start(name.front())
+		&& std::ranges::all_of(name, [&is_start](const char c) { return is_start(c) || (c >= '0' && c <= '9'); });
+}
+
+bool assign(const std::span<const std::string> assignments)
+{
+	const auto group = qos::runtime::userenv_group();
+	for (const std::string_view assignment : assignments) {
+		const auto equals = assignment.find('=');
+		if (!userenv::set_var(group, assignment.substr(0, equals), assignment.substr(equals + 1))) {
+			qos::runtime::println(qos::runtime::stream::err(), "sh: {}: can't be set", assignment.substr(0, equals));
+			return false;
+		}
+	}
+	return true;
 }
 
 } // namespace sh::programs

@@ -219,24 +219,45 @@ So far one: `exe`, the program's file (`/bin/ls`). Nothing can be written.
 **Links** are a type of their own, `fs::Type::LINK`: `fs::status` reports
 one (its size is the target's length) and `fs::target(path, out)` gives
 its target. `fs` itself never follows a layer's link (`fs::read` on one
-gives `NO_SIZE`); following is POSIX's part. The disk's file systems (the
-QOS format, FAT) officially have no links (decided 2026-12-23): no link of
-either kind is stored on them, and programs can't make one anywhere. Those
-of `etc/links.conf` are `fs`'s own, the system's (below), and `fs` follows
+gives `NO_SIZE`); following is POSIX's part. The disk's file systems
+store no hard links, and the QOS format no links at all. Those of
+`etc/links.conf` are `fs`'s own, the system's (below), and `fs` follows
 them.
+
+**Links on volumes** (the user's choice, 2026-12-24, replacing "no links on
+FAT" of 2026-12-23): every FAT volume mounted for every program (`/data`,
+the volumes of `etc/mounts.conf`) keeps symbolic links of its own, which
+any program that may change the directory makes (`fs::make_link`, libposix's
+`symlink`, no sudo), in a file at the volume's root (`.qos-links`, a line
+each: the link's path in the volume, a tab, its target as written; hidden
+from listings, written to `.qos-links.new` and renamed over it). They
+travel with the volume: read when it is mounted for everyone
+(`mounts::mount_for_everyone`, `links::add_volume`), dropped at its
+unmount. `fs` follows them as the system's (in the middle of a path and at
+its end, for every program, `sh` and QOS's own programs too) and lists
+them in their directories. They behave as symlinks on Linux with ext4: a
+target from the root (`/data/x`) or from the link's directory
+(`../cross-env/bin/cli.js`, as npm makes `node_modules/.bin`), kept as
+written (`readlink`, `lstat`'s size) and needing not exist; `unlink` takes
+the link (not what it leads to), `rename` moves it (a link at the new path
+replaced; a file renamed over a link replaces it), a directory renamed
+takes the links in it along, a directory with links in it isn't empty
+(`rmdir`: `ENOTEMPTY`); making one where something is gives `EEXIST`.
+Not on the QOS volume, nor in `/tmp`: `EPERM` there (`fs::LinkResult::
+NOT_ON_VOLUME`). Checked by `linux_glibc` on QOS and on Linux.
 
 In libposix: `link`, `symlink`, `linkat` and `symlinkat` check what Linux
 checks before it asks the file system (the name taken: `EEXIST`; its
 directory not there: `ENOENT`, not a directory: `ENOTDIR`; for `link` the
-file to name again not there, for `symlink` an empty target: `ENOENT`), then
-refuse with `EPERM`, Linux's answer for a file system without links (as
-vfat); `bin/linux` passes them on (git then writes a repository's links as
-files and puts objects in place with `rename`). `readlink` gives a link's
+file to name again not there, for `symlink` an empty target: `ENOENT`);
+then `symlink` asks `fs::make_link`, and `link` refuses with `EPERM`,
+Linux's answer for a file system without hard links; `bin/linux` passes
+them on. `readlink` gives a link's
 target, `EINVAL` for anything else that exists, `ENOENT` for nothing, as
 POSIX says; `open`, `stat` (and so
 `fopen`, `access`) follow links, at most `MAX_LINKS` (8) times, then
-`ELOOP`; `lstat` doesn't (`S_IFLNK`). Only a link at the end of a path is
-followed (links lead to files). QOS's own `std::filesystem` reports a link
+`ELOOP`; `lstat` doesn't (`S_IFLNK`); a relative target is followed from
+the link's directory. QOS's own `std::filesystem` reports a link
 as `file_type::symlink`, without following it. cpptrace finds its program
 as on Linux, `readlink("/proc/self/exe")`, without a patch.
 

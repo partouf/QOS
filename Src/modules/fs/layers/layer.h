@@ -8,6 +8,8 @@
 #include "qos/modules/fs.h"
 
 #include <cstdint>
+#include <optional>
+#include <string>
 #include <span>
 #include <string>
 #include <string_view>
@@ -43,6 +45,15 @@ public:
 	virtual bool attach(std::uint32_t program) = 0;
 	// The program's mount of this layer is gone (unmounted, or it ended)
 	virtual void forget(std::uint32_t program) = 0;
+	// Whether it is a volume that keeps links of its own (links.h, "Links
+	// on volumes"), read_links its file of them, whole (nullopt if it has
+	// none yet)
+	virtual bool keeps_links() const;
+
+	virtual std::optional<std::string> read_links();
+	// That file replaced by text: false if it can't be (a read-only
+	// volume, full), or the layer keeps no links
+	virtual bool write_links(std::string_view text);
 
 protected:
 	~Layer() = default;

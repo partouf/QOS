@@ -9,6 +9,21 @@
 
 namespace fs::layers {
 
+bool Layer::keeps_links() const
+{
+	return false;
+}
+
+std::optional<std::string> Layer::read_links()
+{
+	return std::nullopt;
+}
+
+bool Layer::write_links(std::string_view)
+{
+	return false;
+}
+
 Listed entry_named(const std::string_view name, const Type type, const std::uint32_t size)
 {
 	Listed entry;

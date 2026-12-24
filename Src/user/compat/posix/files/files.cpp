@@ -393,7 +393,7 @@ int rename(const char *from, const char *to)
 		return qos::posix::descriptors::failed(ENOENT);
 	}
 	const bool moves_directory = from_entry.type == fs::Type::DIRECTORY;
-	if (!moves_directory && from_entry.type != fs::Type::REGULAR) {
+	if (!moves_directory && from_entry.type != fs::Type::REGULAR && from_entry.type != fs::Type::LINK) {
 		return qos::posix::descriptors::failed(ENOENT);
 	}
 	// a file over a file, a directory over an empty one (or nothing there)
@@ -463,12 +463,10 @@ int lchown(const char *path, const uid_t user, const gid_t group)
 
 namespace qos::posix::files::detail {
 
-// A link that could be made at made (existing: what link() would name
-// again; nullptr for symlink()) isn't, since no file system of QOS stores
-// links (FAT and the QOS format officially have none, Docs/FsLayers.md):
-// what Linux checks first, then EPERM, as Linux answers for a file system
-// without them
-int refuse_link(const char *made, const char *existing)
+// Whether a link could be made at made (existing: what link() would name
+// again; nullptr for symlink()), as Linux checks it before the file system
+// is asked: 0, or -1 with errno (EFAULT, ENOENT, EEXIST, ENOTDIR)
+int check_link_place(const char *made, const char *existing)
 {
 	if (made == nullptr) {
 		return qos::posix::descriptors::failed(EFAULT);
@@ -493,33 +491,55 @@ int refuse_link(const char *made, const char *existing)
 	if (!S_ISDIR(status.st_mode)) {
 		return qos::posix::descriptors::failed(ENOTDIR);
 	}
-	return qos::posix::descriptors::failed(EPERM);
+	return 0;
 }
 
 } // namespace qos::posix::files::detail
 
 // No links on QOS's file systems: refused (linkat, symlinkat: at_functions.cpp)
+// Hard links: no file system of QOS has them (FAT and the QOS format,
+// Docs/FsLayers.md): what Linux checks first, then EPERM, as Linux answers
+// for a file system without them
 int link(const char *existing, const char *made)
 {
 	if (existing == nullptr) {
 		return qos::posix::descriptors::failed(EFAULT);
 	}
-	return qos::posix::files::detail::refuse_link(made, existing);
+	if (qos::posix::files::detail::check_link_place(made, existing) != 0) {
+		return -1;
+	}
+	return qos::posix::descriptors::failed(EPERM);
 }
 
+// Symbolic links: on a FAT volume mounted for every program, kept by the
+// volume (fs::make_link, Docs/FsLayers.md, "Links on volumes"); the target
+// kept as written, relative ones from the link's directory. Elsewhere (the
+// QOS volume, /tmp) EPERM.
 int symlink(const char *target, const char *made)
 {
+	namespace descriptors = qos::posix::descriptors;
 	if (target == nullptr) {
-		return qos::posix::descriptors::failed(EFAULT);
+		return descriptors::failed(EFAULT);
 	}
 	if (target[0] == '\0') {
-		return qos::posix::descriptors::failed(ENOENT);
+		return descriptors::failed(ENOENT);
 	}
-	return qos::posix::files::detail::refuse_link(made, nullptr);
+	if (qos::posix::files::detail::check_link_place(made, nullptr) != 0) {
+		return -1;
+	}
+	switch (fs::make_link(qos::posix::files::detail::fs_path(made), target)) {
+	case fs::LinkResult::MADE: return 0;
+	case fs::LinkResult::EXISTS: return descriptors::failed(EEXIST);
+	case fs::LinkResult::NO_DIRECTORY: return descriptors::failed(ENOENT);
+	case fs::LinkResult::NOT_ON_VOLUME: return descriptors::failed(EPERM);
+	case fs::LinkResult::BAD_TARGET: return descriptors::failed(EINVAL);
+	case fs::LinkResult::REFUSED: return descriptors::failed(EACCES);
+	}
+	return descriptors::failed(EIO);
 }
 
 // What QOS's file systems allow: names up to 12 characters on the QOS
-// format, 255 on FAT; paths PATH_MAX; no links; anything else EINVAL
+// format, 255 on FAT; paths PATH_MAX; no hard links; anything else EINVAL
 long pathconf(const char *path, const int name)
 {
 	namespace descriptors = qos::posix::descriptors;

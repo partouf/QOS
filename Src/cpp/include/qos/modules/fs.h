@@ -534,6 +534,28 @@ std::uint32_t target(std::string_view path, std::span<char> out);
 // ln writes the file.
 constexpr std::string_view LINKS_FILE = "etc/links.conf";
 
+// Links on volumes (Docs/FsLayers.md, "Links on volumes"): a FAT volume
+// mounted for every program keeps links of its own, made by any program
+// that may change the directory, in a hidden file at its root; they travel
+// with the volume and are followed as the others. They act as symlinks on
+// Linux: fs::remove removes the link, fs::rename moves it (a link at the new
+// path replaced; one renamed over by a file goes), a directory renamed takes
+// the links in it along and one with links in it isn't empty, fs::target
+// gives the target as made: from the root ("/data/x") or from the link's
+// directory ("../x/bin/y.js").
+enum class LinkResult : std::uint32_t {
+	MADE,
+	EXISTS,		// something is at path, a link too
+	NO_DIRECTORY,	// path's directory isn't there
+	NOT_ON_VOLUME,	// path isn't on a FAT volume mounted for every program
+	BAD_TARGET,	// empty, or with a tab, a newline or '\0' in it
+	REFUSED,	// the caller may not change the directory, or the volume can't be written
+};
+
+// fs::make_link(path, target) -> a link at path for target (which need not
+// exist), as above
+LinkResult make_link(std::string_view path, std::string_view target);
+
 // fs::reload_links() -> how many links there are now, read again from
 // LINKS_FILE (read at fs's start too); lines that can't be a link are said
 // on the screen and left out

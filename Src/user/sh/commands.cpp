@@ -37,17 +37,28 @@ struct Placed {
 	std::size_t command_at;
 };
 
-// "place [own|shared|any] [group N] [terminal N] COMMAND...": everything RUN
-// lets a caller choose besides the files (redirections do those). What RUN
-// then refuses, it refuses. A builtin runs inside the shell: it can't be
-// placed.
+// "NAME=value ... COMMAND...": the variables for that program alone (on
+// top of the group's), "NAME=value ..." alone the group's own (no command:
+// command_at past the words); then "place [own|shared|any] [group N]
+// [terminal N] COMMAND...": everything RUN lets a caller choose besides the
+// files (redirections do those). What RUN then refuses, it refuses. A
+// builtin runs inside the shell: it can't be placed, and its variables are
+// set in the group.
 std::expected<Placed, std::string> placed(const std::span<const std::string> words)
 {
 	constexpr std::string_view PLACE = "place";
-	if (words.empty() || words.front() != PLACE) {
-		return Placed{{}, 0};
+	std::vector<std::string> variables;
+	std::size_t first = 0;
+	while (first < words.size() && programs::is_assignment(words[first])) {
+		variables.push_back(words[first++]);
 	}
-	Placed result{{}, 1};
+	if (first >= words.size() || words[first] != PLACE) {
+		Placed plain{{}, first};
+		plain.placement.variables = std::move(variables);
+		return plain;
+	}
+	Placed result{{}, first + 1};
+	result.placement.variables = std::move(variables);
 	const auto number_after = [&](std::uint32_t &number) {
 		if (result.command_at + 1 >= words.size()) {
 			return false;
@@ -123,6 +134,11 @@ void run(const std::span<const words::Command> pipeline)
 			status::set(status::USAGE);
 			return;
 		}
+		if (how->command_at >= command.words.size()) {
+			qos::runtime::println(qos::runtime::stream::err(), "sh: a command is missing after its variables");
+			status::set(status::USAGE);
+			return;
+		}
 		part.placement = how->placement;
 		const std::span<const std::string> words{command.words.begin() + static_cast<std::ptrdiff_t>(how->command_at),
 			command.words.end()};
@@ -157,6 +173,17 @@ builtins::Result execute(const std::span<const std::string> all_words)
 		qos::runtime::println(qos::runtime::stream::err(), "sh: {}", how.error());
 		status::set(status::USAGE);
 		return builtins::Result{builtins::Outcome::CONTINUE, status::last()};
+	}
+	if (how->command_at >= all_words.size() || builtins::find(all_words[how->command_at]) != nullptr) {
+		// only assignments, or a builtin's: the group's variables (QOS's shell has no others)
+		if (!programs::assign(how->placement.variables)) {
+			status::set(status::USAGE);
+			return builtins::Result{builtins::Outcome::CONTINUE, status::last()};
+		}
+		if (how->command_at >= all_words.size()) {
+			status::set(status::SUCCESS);
+			return builtins::Result{builtins::Outcome::CONTINUE, status::last()};
+		}
 	}
 	const auto words = all_words.subspan(how->command_at);
 	const std::vector<std::string_view> arguments(words.begin() + 1, words.end());

@@ -549,7 +549,7 @@ build_module() {
 		link_module g19 Src/modules/g19 ;;
 	hotkeys) LINK_EXTRA="$imports $OUT/libkeyboard.so $OUT/libevents.so $OUT/libfs.so $OUT/libuptime.so $OUT/libdebug.so $OUT/libchannels.so $OUT/libhdaudio.so" \
 		link_module hotkeys Src/modules/hotkeys $CONFIG_FILE Src/cpp/common/text_line.cpp ;;
-	startup) LINK_EXTRA="$imports $OUT/libprograms.so $OUT/libchannels.so $OUT/libcpus.so $OUT/libfs.so $OUT/libradeon.so $OUT/libbochsvga.so $OUT/libdisplay.so $OUT/libhdaudio.so $OUT/libdebug.so" link_module startup Src/modules/startup $CONFIG_FILE ;;
+	startup) LINK_EXTRA="$imports $OUT/libprograms.so $OUT/libuserenv.so $OUT/libchannels.so $OUT/libcpus.so $OUT/libfs.so $OUT/libradeon.so $OUT/libbochsvga.so $OUT/libdisplay.so $OUT/libhdaudio.so $OUT/libdebug.so" link_module startup Src/modules/startup $CONFIG_FILE ;;
 	*) echo "error: no module $1 (add it to build_module and MODULES in tools/build_lib.sh)" >&2; exit 1 ;;
 	esac
 }

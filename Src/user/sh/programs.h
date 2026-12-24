@@ -49,7 +49,18 @@ struct Placement {
 	qos::run::Sharing sharing = qos::run::Sharing::ONLY;
 	std::uint32_t group = qos::run::CALLERS_GROUP;
 	std::uint32_t terminal = qos::run::CALLERS_STREAMS;
+	// "NAME=value" before the command: for this program alone, on top of
+	// the environment group's (a group of its own, userenv::offer)
+	std::vector<std::string> variables{};
 };
+
+// Whether word is an assignment, "NAME=value" (NAME: a letter or '_',
+// then letters, digits and '_')
+bool is_assignment(std::string_view word);
+
+// The environment group's variables set: "NAME=value" each; false (said)
+// if one can't be
+bool assign(std::span<const std::string> assignments);
 
 std::uint32_t run(std::string_view path, std::span<const std::string_view> arguments, const Placement &placement = {});
 

@@ -14,6 +14,7 @@
 #include "qos/modules/cpus.h"
 #include "qos/modules/fs.h"
 #include "qos/modules/programs.h"
+#include "qos/modules/userenv.h"
 #include "qos/abi/module_api.h"
 
 #include <algorithm>
@@ -51,11 +52,28 @@ void run_survey()
 	}
 }
 
+// HOME on the data partition (the user's choice, 2026-12-24): data/home,
+// made if missing, for every environment group made from now on; without a
+// data partition it stays "/"
+void set_home()
+{
+	constexpr auto HOME_DIRECTORY = "data/home"sv;
+	fs::Entry entry{};
+	if (!fs::status("data"sv, entry) || entry.type != fs::Type::DIRECTORY) {
+		return;
+	}
+	if (!(fs::status(HOME_DIRECTORY, entry) && entry.type == fs::Type::DIRECTORY) && !fs::make_directory(HOME_DIRECTORY)) {
+		return;
+	}
+	static_cast<void>(userenv::set_initial_var("HOME"sv, "/data/home"sv));
+}
+
 } // namespace startup::detail
 
 std::uint32_t startup::run()
 {
 	display::set_up();
+	detail::set_home();	// before any program has a group
 	if (cpus::count() > detail::SHARED_AP) {
 		static_cast<void>(cpus::share(detail::SHARED_AP));	// if not: the shell can't start programs
 	}

@@ -14,6 +14,16 @@
 // file: on the disk, or under a mount point of every program in its layer)
 // and in a directory that is there, so links never lie inside other links.
 // A target may be anywhere, also under a mount point, and need not exist.
+//
+// Links on volumes (the user's choice, 2026-12-24): a FAT volume mounted for
+// every program keeps links of its own, made by any program (symlink, no
+// sudo), in a file at its root (VOLUME_LINKS_FILE, hidden from listings),
+// a line each, the link's path in the volume, a tab, its target as written:
+// from the root ("/data/x") or from the link's directory ("../x/bin/y.js",
+// as npm writes them). They travel with the volume and are followed as the
+// others while it is mounted (add_volume, drop_volume). They behave as
+// symlinks on Linux: removed, renamed (and moved with a directory renamed
+// above them) as themselves, readlink gives the target as written.
 #include "listed.h"
 #include "qos/modules/fs.h"
 
@@ -22,7 +32,13 @@
 #include <string>
 #include <string_view>
 
+namespace fs::layers {
+class Layer;
+}
+
 namespace fs::links {
+
+constexpr std::string_view VOLUME_LINKS_FILE = ".qos-links";
 
 constexpr std::uint32_t PATH_LIMIT = 255;	// bytes of a link's path or target
 constexpr std::uint32_t HOPS_LIMIT = 8;		// links followed for one path (as libposix's MAX_LINKS)
@@ -63,5 +79,31 @@ Listed entry_of(std::string_view path, std::string_view target);
 // The link with this index (from 0) in directory, as a directory entry;
 // false past the last
 bool entry(std::string_view directory, std::uint32_t index, Listed &entry);
+
+// The volume mounted for everyone at point (its layer keeps links): its
+// links read and followed from now on; dropped again at its unmount
+void add_volume(std::string_view point, layers::Layer &layer);
+void drop_volume(std::string_view point);
+
+// A link on a volume made, removed, renamed: path from the root, its middle
+// links followed already, its last not
+enum class Change : std::uint8_t {
+	DONE,
+	EXISTS,		// something is at path (or at to: a directory)
+	NO_DIRECTORY,	// path's directory isn't there
+	NOT_ON_VOLUME,	// path isn't on a volume that keeps links (or to on another)
+	NOT_A_LINK,	// (remove, rename) path isn't a link on a volume
+	FAILED,		// the volume's file can't be written (read only, full)
+};
+Change make(std::string_view path, std::string_view target);
+Change remove(std::string_view path);
+// from a link on a volume to the path to on the same one; a link at to is
+// replaced, a file there is for the caller to remove first (EXISTS if one is)
+Change rename(std::string_view from, std::string_view to);
+// A directory renamed on a volume: the links in it (at any depth) moved
+// along; nothing if there are none
+void directory_renamed(std::string_view from, std::string_view to);
+// Whether a link is in directory (at any depth): it isn't empty then
+bool has_links_in(std::string_view directory);
 
 } // namespace fs::links
