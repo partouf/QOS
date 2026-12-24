@@ -476,8 +476,11 @@ unpacked on `/data`; besides `linux-runtime` it needs `libstdc++`,
 `libgcc_s` and `libatomic`: the package `linux-gcc-runtime`): `node
 --version`, scripts and npm 11.21.3 (`node --jitless
 lib/node_modules/npm/bin/npm-cli.js --version`; `bin/npm` is a link in
-the archive, which FAT can't hold) run with `--jitless`. Missing:
-`pwritev2` (296), which Node's compile cache asks for.
+the archive, which FAT can't hold) run with `--jitless`. Its compile
+cache writes with `pwritev` (296): `preadv`, `pwritev` and their `2` forms
+are there since (`files::read_parts_at`, `write_parts_at`: offset -1 the
+descriptor's position, `RWF_HIPRI` and `RWF_NOWAIT` taken as hints,
+`RWF_DSYNC`/`RWF_SYNC` an `fsync` after the write, others `EOPNOTSUPP`).
 
 A program made by others: Ubuntu's 32-bit BusyBox (`apt-get download
 busybox-static:i386`, unpacked with `dpkg-deb -x`, 272 tools in one static

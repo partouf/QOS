@@ -49,6 +49,13 @@ extern "C" int renameat(int from_directory, const char *from, int to_directory, 
 
 namespace linux_layer::files::detail {
 
+// preadv2's and pwritev2's flags (Linux: include/uapi/linux/fs.h)
+constexpr std::uint32_t RWF_HIPRI = 0x1;
+constexpr std::uint32_t RWF_DSYNC = 0x2;
+constexpr std::uint32_t RWF_SYNC = 0x4;
+constexpr std::uint32_t RWF_NOWAIT = 0x8;
+
+
 using namespace std::literals;
 
 std::string program;	// absolute
@@ -418,6 +425,51 @@ std::int32_t write_parts(const std::uint32_t descriptor, const void *parts, cons
 {
 	detail::follow_end(static_cast<int>(descriptor));
 	return detail::unless_broken(writev(static_cast<int>(descriptor), static_cast<const iovec *>(parts), static_cast<int>(count)));
+}
+
+std::int32_t read_parts_at(const std::uint32_t descriptor, const void *parts, const std::uint32_t count, const std::int64_t offset,
+	const std::uint32_t flags, const bool flags_allowed)
+{
+	if ((flags & ~(detail::RWF_HIPRI | detail::RWF_NOWAIT)) != 0) {
+		return -EOPNOTSUPP;
+	}
+	const auto *const vector = static_cast<const iovec *>(parts);
+	if (offset == -1 && flags_allowed) {
+		return sockets::is_socket(descriptor) ? sockets::read_parts(descriptor, parts, count)
+			: translation::result_of(readv(static_cast<int>(descriptor), vector, static_cast<int>(count)));
+	}
+	if (offset < 0) {
+		return -EINVAL;
+	}
+	if (sockets::is_socket(descriptor)) {
+		return -ESPIPE;
+	}
+	return translation::result_of(preadv(static_cast<int>(descriptor), vector, static_cast<int>(count), static_cast<off_t>(offset)));
+}
+
+std::int32_t write_parts_at(const std::uint32_t descriptor, const void *parts, const std::uint32_t count, const std::int64_t offset,
+	const std::uint32_t flags, const bool flags_allowed)
+{
+	if ((flags & ~(detail::RWF_HIPRI | detail::RWF_NOWAIT | detail::RWF_DSYNC | detail::RWF_SYNC)) != 0) {
+		return -EOPNOTSUPP;
+	}
+	std::int32_t written;
+	if (offset == -1 && flags_allowed) {
+		written = sockets::is_socket(descriptor) ? sockets::write_parts(descriptor, parts, count)
+			: write_parts(descriptor, parts, count);
+	} else if (offset < 0) {
+		return -EINVAL;
+	} else if (sockets::is_socket(descriptor)) {
+		return -ESPIPE;
+	} else {
+		written = detail::unless_broken(pwritev(static_cast<int>(descriptor), static_cast<const iovec *>(parts),
+			static_cast<int>(count), static_cast<off_t>(offset)));
+	}
+	if (written >= 0 && (flags & (detail::RWF_DSYNC | detail::RWF_SYNC)) != 0 && !sockets::is_socket(descriptor)
+		&& fsync(static_cast<int>(descriptor)) != 0) {
+		return -translation::linux_error(errno);
+	}
+	return written;
 }
 
 std::int32_t close_one(const std::uint32_t descriptor)

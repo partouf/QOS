@@ -246,16 +246,8 @@ int ftruncate(const int fd, const off_t length)
 	}
 	const auto wanted = static_cast<std::uint32_t>(length);
 	if (wanted >= size) {
-		const char zeros[256] = {};
-		for (std::uint32_t at = size; at < wanted;) {
-			const auto chunk = std::min<std::uint32_t>(sizeof(zeros), wanted - at);
-			const auto written = fs::write(path, at, std::span<const char>{zeros, chunk});
-			if (written == fs::NO_SIZE || written == 0) {
-				return descriptors::failed(written == 0 ? ENOSPC : EIO);
-			}
-			at += written;
-		}
-		return 0;
+		const int error = detail::fill_with_zeros(path, size, wanted);
+		return error == 0 ? 0 : descriptors::failed(error);
 	}
 	return fs::truncate(path, wanted) ? 0 : descriptors::failed(EACCES);
 }

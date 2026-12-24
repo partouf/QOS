@@ -294,6 +294,21 @@ bool has_null_path(const Registers &registers)
 		return sockets::is_socket(a) ? sockets::read_parts(a, to<const void>(b), c)
 			: result_of(readv(static_cast<int>(a), to<const iovec>(b), static_cast<int>(c)));
 	case calls::WRITEV: return sockets::is_socket(a) ? sockets::write_parts(a, to<const void>(b), c) : files::write_parts(a, to<const void>(b), c);
+#if defined(__x86_64__)
+	case calls::PREADV: return files::read_parts_at(a, to<const void>(b), c, static_cast<std::int64_t>(d), 0, false);
+	case calls::PWRITEV: return files::write_parts_at(a, to<const void>(b), c, static_cast<std::int64_t>(d), 0, false);
+	case calls::PREADV2: return files::read_parts_at(a, to<const void>(b), c, static_cast<std::int64_t>(d), f, true);
+	case calls::PWRITEV2: return files::write_parts_at(a, to<const void>(b), c, static_cast<std::int64_t>(d), f, true);
+#else
+	case calls::PREADV:
+		return files::read_parts_at(a, to<const void>(b), c, static_cast<std::int64_t>(std::uint64_t{e} << 32 | d), 0, false);
+	case calls::PWRITEV:
+		return files::write_parts_at(a, to<const void>(b), c, static_cast<std::int64_t>(std::uint64_t{e} << 32 | d), 0, false);
+	case calls::PREADV2:
+		return files::read_parts_at(a, to<const void>(b), c, static_cast<std::int64_t>(std::uint64_t{e} << 32 | d), f, true);
+	case calls::PWRITEV2:
+		return files::write_parts_at(a, to<const void>(b), c, static_cast<std::int64_t>(std::uint64_t{e} << 32 | d), f, true);
+#endif
 	case calls::OPEN: return files::open_at(calls::WORKING_DIRECTORY, to<const char>(a), b, c);
 	case calls::OPENAT: return files::open_at(a, to<const char>(b), c, d);
 	case calls::CREAT: return files::open_at(calls::WORKING_DIRECTORY, to<const char>(a), calls::CREATE_WRITE_TRUNCATE, b);

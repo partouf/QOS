@@ -58,6 +58,15 @@ std::int32_t read_from(std::uint32_t descriptor, void *into, std::uint32_t size)
 // share one
 std::int32_t write_to(std::uint32_t descriptor, const void *from, std::uint32_t size);
 std::int32_t write_parts(std::uint32_t descriptor, const void *parts, std::uint32_t count);	// writev
+// preadv, pwritev and their 2 forms: count parts (struct iovec) at offset;
+// -1 (only with flags_allowed, the 2 forms): at the descriptor's position,
+// as readv and writev, sockets too. Flags (RWF_*): HIPRI and NOWAIT are
+// hints (taken, nothing changes), DSYNC and SYNC have the write on the disk
+// before the answer (fsync), APPEND and others: EOPNOTSUPP
+std::int32_t read_parts_at(std::uint32_t descriptor, const void *parts, std::uint32_t count, std::int64_t offset,
+	std::uint32_t flags, bool flags_allowed);
+std::int32_t write_parts_at(std::uint32_t descriptor, const void *parts, std::uint32_t count, std::int64_t offset,
+	std::uint32_t flags, bool flags_allowed);
 std::int32_t read_at(std::uint32_t descriptor, void *into, std::uintptr_t size, std::int64_t offset);	// pread64
 std::int32_t write_at(std::uint32_t descriptor, const void *from, std::uintptr_t size, std::int64_t offset);	// pwrite64
 

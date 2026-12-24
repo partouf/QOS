@@ -14,6 +14,7 @@
 #include <sys/random.h>
 #include <sys/resource.h>
 #include <sys/time.h>
+#include <sys/uio.h>
 #include <sys/stat.h>
 #include <termios.h>
 #include <time.h>
@@ -224,6 +225,32 @@ int main(int argc, char **argv)
 	unlink("/tmp/glibc-symlink");
 	unlink("/tmp/glibc-symlink2");
 	unlink("/tmp/glibc-link-from");
+
+	/* preadv, pwritev and their 2 forms (Node's libuv writes its compile cache with pwritev) */
+	int vectored = open("/tmp/glibc-vectors", O_RDWR | O_CREAT | O_TRUNC, 0644);
+	char first_part[] = "abc", second_part[] = "defg";
+	struct iovec out[2] = {{first_part, 3}, {second_part, 4}};
+	check("pwritev at an offset", vectored >= 0 && pwritev(vectored, out, 2, 2) == 7 && lseek(vectored, 0, SEEK_CUR) == 0);
+	char read_back[9] = {0};
+	struct iovec in[2] = {{read_back, 4}, {read_back + 4, 5}};
+	check("preadv at an offset", preadv(vectored, in, 2, 2) == 7 && memcmp(read_back, "abcdefg", 7) == 0);
+	check("pwritev2 at -1: the position, which moves", pwritev2(vectored, out, 1, -1, 0) == 3 && lseek(vectored, 0, SEEK_CUR) == 3);
+	check("pwritev2 with RWF_DSYNC", pwritev2(vectored, out, 2, 0, RWF_DSYNC) == 7);
+	memset(read_back, 0, sizeof(read_back));
+	check("preadv2 at -1: the position", lseek(vectored, 3, SEEK_SET) == 3 && preadv2(vectored, in, 1, -1, 0) == 4
+		&& memcmp(read_back, "defg", 4) == 0);
+	check("preadv at a negative offset: EINVAL", FAILS(preadv(vectored, in, 1, -2), EINVAL));
+	char gap[4] = {1, 1, 1, 1};
+	check("pwrite past the end: the gap reads as zeros", pwrite(vectored, "z", 1, 20) == 1 && pread(vectored, gap, 4, 16) == 4
+		&& gap[0] == 0 && gap[3] == 0);
+	check("lseek past the end, then write", lseek(vectored, 30, SEEK_SET) == 30 && write(vectored, "y", 1) == 1
+		&& lseek(vectored, 0, SEEK_END) == 31);
+	int pair[2];
+	check("pwritev on a pipe: ESPIPE", pipe(pair) == 0 && FAILS(pwritev(pair[1], out, 1, 0), ESPIPE));
+	close(pair[0]);
+	close(pair[1]);
+	close(vectored);
+	unlink("/tmp/glibc-vectors");
 
 	char *memory = malloc(3000000);
 	check("malloc of 3MB", memory && (memset(memory, 1, 3000000), memory[2999999] == 1));
