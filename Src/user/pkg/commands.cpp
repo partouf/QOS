@@ -293,6 +293,10 @@ int update(const Context &context)
 		if (listed.contains(name) || !state) {
 			continue;
 		}
+		// said once, when it goes: its versions stay in the cache as withdrawn
+		if (std::ranges::all_of(state->versions, &VersionEntry::is_withdrawn)) {
+			continue;
+		}
 		for (auto &entry : state->versions) {
 			entry.is_withdrawn = true;
 		}
