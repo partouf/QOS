@@ -78,7 +78,7 @@ std::expected<std::string, std::string> ask(const std::string_view target, const
 
 namespace pkg::system_files {
 
-std::expected<Effect, std::string> install(const std::string_view target, const std::string_view source,
+std::expected<void, std::string> install(const std::string_view target, const std::string_view source,
 	const SignedManifest &manifest)
 {
 	const auto file = files::read_whole(source);
@@ -94,7 +94,7 @@ std::expected<Effect, std::string> install(const std::string_view target, const 
 	if (!answer) {
 		return std::unexpected(answer.error());
 	}
-	return answer->ends_with(update::protocol::AFTER_RESTART) ? Effect::AFTER_RESTART : Effect::NOW;
+	return {};
 }
 
 std::expected<void, std::string> remove(const std::string_view target, const SignedManifest &manifest)

@@ -371,12 +371,9 @@ modules), a manifest that doesn't list TARGET as a system file, and a file
 whose size or SHA-256 isn't the manifest's (SHA-256 of its own,
 `Src/cpp/signing/sha256.cpp`, FIPS 180-4: `update` has no OpenSSL). Then
 it writes `etc/update.new`, marks it executable if the manifest says so,
-reads it back and renames it over TARGET. A library (`lib/`) larger than the one it
-replaced is answered with "larger than before, so used from the next
-restart", and `pkg` warns: QKernel gives a library path its place in the
-library area once per boot and refuses a file that has grown since, and
-with it every program that uses it (`Docs/SharedLibraries.md`; `curl`'s
-`libcurl.so` and so `pkg` itself, 2026-12-24). The file is then of group 1
+reads it back and renames it over TARGET. A library replaced this way is used by the
+programs started once no program has the old one loaded, larger or not
+(`Docs/SharedLibraries.md`, "When the program ends"). The file is then of group 1
 (`update`'s: `fs` gives a file its creator's group and has no export to
 change it), so only groups 0 and 1 change it afterwards: `bin/linux` from
 a package can't be replaced from group 2 to 5 as the image's (group 4)

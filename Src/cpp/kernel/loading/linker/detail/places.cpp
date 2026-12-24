@@ -8,6 +8,7 @@
 #include "qos/memory.h"
 #include "qos/spinlock.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -18,9 +19,9 @@ namespace qos::linker::detail {
 constexpr std::uint32_t FIRST_SHIFT_PAGES = 0x4000;	// 64MB
 constexpr std::uint32_t GAP_PAGES = 0x100;	// 1MB
 
-SpinLock places_lock;	// places (appending, each one's state and users), next_base; held only for short updates
-constinit GrowingTable<Place> places;	// one per library path loaded since boot
-std::uintptr_t next_base = 0;	// 0: no library placed since boot
+SpinLock places_lock;	// places (appending, each one's path, state, users, address), next_base; held only for short updates
+constinit GrowingTable<Place> places;	// a slot per library path in use, reused once its place is forgotten
+std::uintptr_t next_base = 0;	// where the next address is looked for; 0: no library placed since boot
 
 std::string_view Place::path_view() const
 {
@@ -31,46 +32,71 @@ std::string_view Place::path_view() const
 Place *place_of(const std::string_view path)
 {
 	for (auto &place : places) {
-		if (place.path_view() == path) {
+		if (place.path != nullptr && place.path_view() == path) {
 			return &place;
 		}
 	}
 	return nullptr;
 }
 
-// A new place for path, UNUSED, not in the table yet; nullptr if the heap
-// is full (outside the lock)
-GrowingTable<Place>::Entry *make_place(const std::string_view path)
+// A free slot, nullptr if none (under places_lock)
+Place *free_slot()
+{
+	for (auto &place : places) {
+		if (place.path == nullptr && place.state == State::UNUSED) {
+			return &place;
+		}
+	}
+	return nullptr;
+}
+
+// path's copy on the kernel heap, nullptr if the heap is full (outside the lock)
+char *copy_of(const std::string_view path)
 {
 	auto *const copy = static_cast<char *>(heap::allocate(static_cast<std::uint32_t>(path.size())));
-	auto *const made = copy != nullptr ? places.make() : nullptr;
-	if (made == nullptr) {
-		heap::free(copy);
-		return nullptr;
+	if (copy != nullptr) {
+		memcpy(copy, path.data(), path.size());
 	}
-	memcpy(copy, path.data(), path.size());
-	made->item.path = copy;
-	made->item.path_length = static_cast<std::uint32_t>(path.size());
-	made->item.state = State::UNUSED;
-	return made;
+	return copy;
+}
+
+// slot made path's place, UNUSED, without an address (under places_lock)
+void take_slot(Place &slot, char *const copy, const std::string_view path)
+{
+	slot = Place{};
+	slot.path = copy;
+	slot.path_length = static_cast<std::uint32_t>(path.size());
+	slot.state = State::UNUSED;
 }
 
 Claim claim_place(const std::string_view path, Place *&claimed)
 {
-	// a new place is made outside the lock (the heap has its own), only
-	// when the path has none, and given back if another link added the
-	// path meanwhile
+	// what a new place needs is made outside the lock (the heap has its
+	// own): path's copy, and a new slot only when no free one was found;
+	// given back if another link added the path meanwhile
+	char *copy = nullptr;
 	GrowingTable<Place>::Entry *made = nullptr;
 	for (;;) {
 		std::optional<Claim> claim;
-		bool is_busy = false;	// another link loads or frees it: wait
+		bool is_busy = false;	// another link loads or forgets it: wait
+		bool needs_slot = false;
 		{
 			const SpinLock::Hold hold{places_lock};
 			auto *place = place_of(path);
-			if (place == nullptr && made != nullptr) {
-				places.append(*made);
-				place = &made->item;
-				made = nullptr;
+			if (place == nullptr && copy != nullptr) {
+				if (auto *const slot = free_slot()) {
+					take_slot(*slot, copy, path);
+					place = slot;
+					copy = nullptr;
+				} else if (made != nullptr) {
+					take_slot(made->item, copy, path);
+					places.append(*made);
+					place = &made->item;
+					copy = nullptr;
+					made = nullptr;
+				} else {
+					needs_slot = true;
+				}
 			}
 			if (place != nullptr) {
 				claimed = place;
@@ -91,55 +117,98 @@ Claim claim_place(const std::string_view path, Place *&claimed)
 			}
 		}
 		if (claim) {
-			if (made != nullptr) {
-				heap::free(made->item.path);
-				heap::free(made);
-			}
+			heap::free(copy);
+			heap::free(made);
 			return *claim;
 		}
 		if (is_busy) {
 			asm volatile("pause");
-		} else if ((made = make_place(path)) == nullptr) {
+		} else if (copy == nullptr && (copy = copy_of(path)) == nullptr) {
+			return Claim::FAILED;
+		} else if (needs_slot && (made = places.make()) == nullptr) {
+			heap::free(copy);
 			return Claim::FAILED;
 		}
 	}
 }
 
-bool assign_address(Place &place, const std::uint64_t size)
+// Whether [start, start + size) is in the library area and no place in use
+// (with an address) has any of it (under places_lock)
+bool is_free_range(const std::uintptr_t start, const std::uint64_t size)
 {
-	// at random, once per boot (address space layout randomisation; the
-	// shared pages hold no absolute addresses, so per program would work
-	// too, but isn't done): the first up to FIRST_SHIFT_PAGES above
-	// LIBRARY_START, each up to GAP_PAGES after the last one. Drawn before the lock (the generator may reseed).
-	const auto first_shift = randomness::below(FIRST_SHIFT_PAGES + 1) * paging::PAGE_SIZE;
-	const auto gap = randomness::below(GAP_PAGES + 1) * paging::PAGE_SIZE;
-	const SpinLock::Hold hold{places_lock};
-	if (place.size != 0) {
-		return size <= place.size;
-	}
-	next_base = next_base == 0 ? program::LIBRARY_START + first_shift : next_base + gap;
-	if (next_base + size > program::LIBRARY_END) {
+	if (start < program::LIBRARY_START || start + size > program::LIBRARY_END) {
 		return false;
 	}
-	place.base = next_base;
-	place.size = static_cast<std::uint32_t>(size);
-	next_base += static_cast<std::uintptr_t>(size);
+	for (const auto &place : places) {
+		if (place.size != 0 && start < place.base + place.size && place.base < start + size) {
+			return false;
+		}
+	}
 	return true;
 }
 
-// Free a snapshot's frames (its place is LOADING or FREEING: this
-// caller's alone)
-void free_snapshot(Place &place)
+// The lowest free range of size bytes: at the area's start or right after
+// a place in use; 0 if there is none (under places_lock)
+std::uintptr_t lowest_free_range(const std::uint64_t size)
 {
-	if (place.snapshot == nullptr) {
-		return;
-	}
-	for (auto &entry : std::span{place.snapshot, place.size / paging::PAGE_SIZE}) {
-		if (entry != frames::Frame::NONE) {
-			frames::free(entry);
-			entry = frames::Frame::NONE;
+	std::uintptr_t lowest = 0;
+	const auto consider = [&lowest, size](const std::uintptr_t start) {
+		if ((lowest == 0 || start < lowest) && is_free_range(start, size)) {
+			lowest = start;
+		}
+	};
+	consider(program::LIBRARY_START);
+	for (const auto &place : places) {
+		if (place.size != 0) {
+			consider(place.base + place.size);
 		}
 	}
+	return lowest;
+}
+
+bool assign_address(Place &place, const std::uint64_t size)
+{
+	// at random (address space layout randomisation; the shared pages hold
+	// no absolute addresses, so per program would work too, but isn't
+	// done): the first up to FIRST_SHIFT_PAGES above LIBRARY_START, each
+	// further one up to GAP_PAGES after the one before; once that reaches
+	// the area's end, the lowest range no place in use has. Drawn before
+	// the lock (the generator may reseed).
+	const auto first_shift = randomness::below(FIRST_SHIFT_PAGES + 1) * paging::PAGE_SIZE;
+	const auto gap = randomness::below(GAP_PAGES + 1) * paging::PAGE_SIZE;
+	const SpinLock::Hold hold{places_lock};
+	const auto following = next_base == 0 ? program::LIBRARY_START + first_shift : next_base + gap;
+	auto base = is_free_range(following, size) ? following : lowest_free_range(size);
+	if (base == 0) {
+		return false;
+	}
+	place.base = base;
+	place.size = static_cast<std::uint32_t>(size);
+	next_base = std::max(next_base, base + static_cast<std::uintptr_t>(size));
+	return true;
+}
+
+// Forget a place (LOADING or FREEING: this caller's alone): its snapshot's
+// frames and table, then, under the lock, its address and path: the slot
+// is free
+void forget_place(Place &place)
+{
+	if (place.snapshot != nullptr) {
+		for (auto &entry : std::span{place.snapshot, place.size / paging::PAGE_SIZE}) {
+			if (entry != frames::Frame::NONE) {
+				frames::free(entry);
+			}
+		}
+		heap::free(place.snapshot);
+	}
+	char *path = nullptr;
+	{
+		const SpinLock::Hold hold{places_lock};
+		path = place.path;
+		place = Place{};
+		place.state = State::UNUSED;
+	}
+	heap::free(path);
 }
 
 void settle_place(Place &place, const bool is_checked)
@@ -152,9 +221,7 @@ void settle_place(Place &place, const bool is_checked)
 
 void abandon_place(Place &place)
 {
-	free_snapshot(place);
-	const SpinLock::Hold hold{places_lock};
-	place.state = State::UNUSED;
+	forget_place(place);
 }
 
 void retain_places(const std::span<Place *const> held)
@@ -174,9 +241,7 @@ void drop_place(Place &place)
 		}
 		place.state = State::FREEING;
 	}
-	free_snapshot(place);
-	const SpinLock::Hold hold{places_lock};
-	place.state = State::UNUSED;
+	forget_place(place);
 }
 
 frames::Frame &snapshot_of(Place &place, const std::uintptr_t page)
@@ -186,7 +251,7 @@ frames::Frame &snapshot_of(Place &place, const std::uintptr_t page)
 
 bool has_snapshot_table(Place &place)
 {
-	if (place.snapshot == nullptr) {
+	if (place.snapshot == nullptr) {	// (a place gets one with each address: forget_place frees it)
 		const auto pages = place.size / paging::PAGE_SIZE;
 		auto *const table = static_cast<frames::Frame *>(heap::allocate(pages * sizeof(frames::Frame)));
 		if (table == nullptr) {

@@ -236,9 +236,6 @@ std::string install_package_file(const std::string_view target, const std::span<
 	if (file.size() != listed->file.size || detail::sha256_hex(file) != listed->file.sha256) {
 		return "refused: " + std::string{target} + " isn't the file the manifest lists (size or SHA-256)";
 	}
-	// QKernel keeps a library's place in the library area for the boot: a larger one is refused until a restart
-	const auto old_size = fs::size(target);
-	const bool is_grown_library = target.starts_with("lib/") && old_size != fs::NO_SIZE && file.size() > old_size;
 	if (const auto problem = detail::written_new(file, listed->file.is_executable ? fs::EXECUTABLE : 0); !problem.empty()) {
 		static_cast<void>(fs::remove(NEW_FILE));
 		return "refused: " + std::string{problem};
@@ -247,8 +244,7 @@ std::string install_package_file(const std::string_view target, const std::span<
 		static_cast<void>(fs::remove(NEW_FILE));
 		return "refused: can't rename etc/update.new to " + std::string{target} + " (its directory full, or of a lower group?)";
 	}
-	return std::string{protocol::INSTALLED} + " " + std::string{target} + " (" + listed->package + ")"
-		+ (is_grown_library ? std::string{protocol::AFTER_RESTART} : std::string{});
+	return std::string{protocol::INSTALLED} + " " + std::string{target} + " (" + listed->package + ")";
 }
 
 std::string remove_package_file(const std::string_view target, const std::string_view manifest, const std::string_view signature,

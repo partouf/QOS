@@ -9,21 +9,14 @@
 
 #include "cache.h"
 
-#include <cstdint>
 #include <expected>
 #include <string>
 #include <string_view>
 
 namespace pkg::system_files {
 
-// The file at source (in pkg's /tmp) installed as target; whether it
-// takes effect only after a restart (a library that grew: QKernel keeps a
-// library's place for the boot)
-enum class Effect : std::uint8_t {
-	NOW,
-	AFTER_RESTART,
-};
-std::expected<Effect, std::string> install(std::string_view target, std::string_view source, const SignedManifest &manifest);
+// The file at source (in pkg's /tmp) installed as target
+std::expected<void, std::string> install(std::string_view target, std::string_view source, const SignedManifest &manifest);
 
 // The package's file target removed (nothing there: done)
 std::expected<void, std::string> remove(std::string_view target, const SignedManifest &manifest);
