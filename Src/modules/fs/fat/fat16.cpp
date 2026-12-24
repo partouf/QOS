@@ -509,7 +509,8 @@ bool Volume::write(const std::string_view path, const std::uint32_t offset, cons
 	}
 	// the size last; also after a failure, for what was written and linked
 	const std::uint32_t end = offset + done;
-	if (end > file.entry.size || first != file.entry.first_cluster) {
+	// the size and first cluster if they changed, and when it was written whenever something was
+	if (done > 0 || end > file.entry.size || first != file.entry.first_cluster) {
 		ok = update_entry(file, end > file.entry.size ? end : file.entry.size, first) && ok;
 	}
 	return ok;
