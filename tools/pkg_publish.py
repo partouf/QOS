@@ -473,6 +473,9 @@ def main():
 	parser.add_argument("--customer", dest="customers", action="append", default=[],
 		help="a customer id that may see a new application (a customer key sees only its own)")
 	arguments = parser.parse_args()
+	if not re.fullmatch(r"[a-z0-9][a-z0-9-]{2,49}", arguments.name):
+		sys.exit("pkg_publish: %s: not a package name (3 to 50 of a-z, 0-9, '-', not starting with '-': pkg's and"
+			" BinDist's rule)" % arguments.name)
 	arguments.version = package_version(arguments.upstream, arguments.revision)
 
 	staged = arguments.staged.resolve()
