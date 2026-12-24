@@ -1,11 +1,12 @@
-// ls [-1AaFdhlpRrSU] [NAME...]: list files and directories, as POSIX ls,
+// ls [-1AaFdhlpRrStU] [NAME...]: list files and directories, as POSIX ls,
 // taken from the working directory (the environment group's). Without a
 // name the working directory. Files named are listed first, then each
 // directory named, under "NAME:" when there is more than one name (or
 // -R), a blank line between them; a link named that leads to a directory
 // is listed as that directory, except with -l or -d. One name a line, sorted by name
-// (listing.h, output.h for what each option does). QOS keeps no times, so
-// there is no -t. "ls -lR /" lists the whole disk. A name that doesn't
+// (listing.h, output.h for what each option does). -l shows when each was
+// last written and -t sorts by it, where times are kept (FAT, /tmp; not
+// the QOS volume). "ls -lR /" lists the whole disk. A name that doesn't
 // exist: "ls: no such file or directory: NAME"
 // on the standard error. Exits with 0, 1 if a name doesn't exist, 2 for an
 // unknown option.
@@ -35,6 +36,7 @@ void list_directory(const listing::Item &directory, const std::string &heading, 
 		qos::runtime::println("{}:", heading);
 	}
 	auto items = listing::read(directory, options);
+	listing::add_times(items, options);
 	listing::sort(items, options);
 	output::print(items, options);
 	if (!options.is_recursive) {
@@ -76,6 +78,8 @@ int main()
 			files.push_back(std::move(*item));
 		}
 	}
+	ls::listing::add_times(files, *options);
+	ls::listing::add_times(directories, *options);
 	ls::listing::sort(files, *options);
 	ls::listing::sort(directories, *options);
 	ls::output::print(files, *options);

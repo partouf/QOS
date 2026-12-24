@@ -12,6 +12,7 @@ namespace ls::options {
 enum class Order {
 	NAME,		// by name, byte by byte (the default)
 	SIZE,		// -S: largest first, then by name
+	TIME,		// -t: last written first, then by name (no time: last)
 	DIRECTORY,	// -U: as the directory holds them
 };
 
@@ -31,6 +32,9 @@ struct Options {
 	bool is_reversed = false;	// -r
 	Order order = Order::NAME;
 	Mark mark = Mark::NONE;
+
+	// Whether the items need their times (-l shows them, -t sorts by them)
+	bool needs_times() const;
 };
 
 // The options among arguments, the other arguments (the names) into names;

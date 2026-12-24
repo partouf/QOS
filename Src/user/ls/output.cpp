@@ -5,6 +5,7 @@
 #include "qos/runtime/stream.h"
 
 #include <charconv>
+#include <ctime>
 
 namespace ls::output::detail {
 
@@ -67,6 +68,22 @@ std::string target_of(const listing::Item &item)
 	return " -> " + target;
 }
 
+// "2026-12-23 21:05" (UTC), or "-" padded to that width without a time
+std::string time_text(const listing::Item &item)
+{
+	constexpr std::size_t WIDTH = 16;
+	if (item.modified == 0) {
+		return std::string(WIDTH - 1, ' ') + "-";
+	}
+	const std::time_t seconds = item.modified;
+	std::tm parts{};
+	char text[WIDTH + 1];
+	if (gmtime_r(&seconds, &parts) == nullptr || std::strftime(text, sizeof(text), "%Y-%m-%d %H:%M", &parts) != WIDTH) {
+		return std::string(WIDTH - 1, ' ') + "?";
+	}
+	return text;
+}
+
 // Whether this program may change it (fs.h: a file or directory of its
 // group or a higher number; never a core file)
 bool is_writable(const listing::Item &item)
@@ -78,8 +95,8 @@ void print_long(const listing::Item &item, const options::Options &options)
 {
 	const bool is_executable = is_program(item) || listing::is_directory(item);
 	const char group = item.entry.group <= 9 ? static_cast<char>('0' + item.entry.group) : '?';
-	qos::runtime::println("{}r{}{} {} {:>7} {}{}{}", type_of(item), is_writable(item) ? 'w' : '-', is_executable ? 'x' : '-', group,
-		size_text(item, options), item.name, mark_of(item, options.mark), target_of(item));
+	qos::runtime::println("{}r{}{} {} {:>7} {} {}{}{}", type_of(item), is_writable(item) ? 'w' : '-', is_executable ? 'x' : '-',
+		group, size_text(item, options), time_text(item), item.name, mark_of(item, options.mark), target_of(item));
 }
 
 } // namespace ls::output::detail

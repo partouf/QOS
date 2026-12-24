@@ -17,6 +17,7 @@ bool apply(const char letter, Options &options)
 	case 'h': options.is_human_readable = true; return true;
 	case 'r': options.is_reversed = true; return true;
 	case 'S': options.order = Order::SIZE; return true;
+	case 't': options.order = Order::TIME; return true;
 	case 'U': options.order = Order::DIRECTORY; return true;
 	case 'F': options.mark = Mark::CLASSIFY; return true;
 	case 'p': options.mark = Mark::DIRECTORIES; return true;
@@ -28,6 +29,11 @@ bool apply(const char letter, Options &options)
 } // namespace ls::options::detail
 
 namespace ls::options {
+
+bool Options::needs_times() const
+{
+	return is_long || order == Order::TIME;
+}
 
 std::optional<Options> parse(const qos::runtime::Arguments arguments, std::vector<std::string_view> &names)
 {

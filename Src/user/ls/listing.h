@@ -6,7 +6,9 @@
 
 #include "qos/modules/fs.h"
 
+#include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -17,6 +19,9 @@ struct Item {
 	std::string name;	// as shown: as given, or the entry's name in its directory
 	std::string path;	// as fs takes it ("etc/motd.txt", the root "")
 	fs::Entry entry;	// type, size, flags, group
+	// When it was last written (fs::modified: seconds since 1970, UTC); 0
+	// where none is kept (the QOS volume, devices) or not asked for
+	std::uint32_t modified = 0;
 };
 
 bool is_directory(const Item &item);
@@ -34,7 +39,10 @@ std::optional<Item> find(std::string_view name);
 // sort()).
 std::vector<Item> read(const Item &directory, const options::Options &options);
 
-// items in the order options say (-S, -U, -r)
+// Each item's time filled in, if options need them (-l, -t)
+void add_times(std::span<Item> items, const options::Options &options);
+
+// items in the order options say (-S, -t, -U, -r)
 void sort(std::vector<Item> &items, const options::Options &options);
 
 } // namespace ls::listing
