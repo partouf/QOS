@@ -422,8 +422,18 @@ with `MAP_FIXED`) asking for no more rights than the pages have (read only
 or `PROT_NONE` on writable pages) succeeds and leaves them as they are,
 the program's own protection of its own memory; `munmap` keeps writable
 pages it can't give back (`kept`), free for the program, zeroed when
-taken again, so no frame goes anywhere. What can't be pretended: making
-pages executable (`EACCES`). Until QKernel has a shootdown (`OpenWork.md`).
+taken again, so no frame goes anywhere. A new anonymous map (not at a fixed
+address) takes a run of kept pages big enough first, wherever its hint
+was: V8 asks for every heap page at an address at random, so kept pages
+were never taken again, and npm grew to 1.4GB with V8 holding 30MB (fixed
+2026-12-24; an allocating and freeing Node now stays at its high-water
+mark, about 560MB with its 150MB program file). What can't be pretended:
+making pages executable (`EACCES`). Until QKernel has a shootdown
+(`OpenWork.md`).
+
+`munmap` of pages in the page areas asks libposix only whether they are a
+shared memory map (`shared_memory::unmap`), not its `munmap`, which says 0
+for any address it doesn't know.
 
 ## Tracing
 

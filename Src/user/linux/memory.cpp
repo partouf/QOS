@@ -224,6 +224,24 @@ std::uintptr_t free_high(const std::uintptr_t bytes)
 		candidate = past;
 	}
 }
+// The start of kept pages (high_kept, ranges one after another counting
+// as one) with room for bytes; 0 if there is none
+std::uintptr_t kept_run(const std::uintptr_t bytes)
+{
+	std::uintptr_t run_start = 0;
+	std::uintptr_t run_end = 0;
+	for (const auto &range : high_kept) {	// sorted by start (add)
+		if (range.start != run_end) {
+			run_start = range.start;
+		}
+		run_end = range.end;
+		if (run_end - run_start >= bytes) {
+			return run_start;
+		}
+	}
+	return 0;
+}
+
 // Whether [start, end) lies inside reservations
 bool is_reserved(const std::uintptr_t start, const std::uintptr_t end)
 {
@@ -669,6 +687,15 @@ std::intptr_t map(const std::uintptr_t address, const std::uintptr_t length, con
 	if (is_file || (flags & (MAP_FIXED | FIXED_NOREPLACE)) != 0 || (protection & PROT_EXEC) != 0) {
 		return detail::map_pages(address, length, protection, flags, is_file ? descriptor : -1, offset);
 	}
+#if defined(__x86_64__)
+	// pages kept from earlier unmaps (with threads QKernel takes none back)
+	// first, wherever the hint was: else each new map with a hint of its own
+	// (V8's are at random) takes new pages and the kept ones are never used
+	// again (npm grew to 1.4GB with V8 holding 30MB, 2026-12-24)
+	if (const auto reused = detail::kept_run(detail::whole_pages(length)); reused != 0) {
+		return detail::map_pages(reused, length, protection, flags | FIXED_NOREPLACE, -1, 0);
+	}
+#endif
 	if (is_hint_free) {
 		return detail::map_pages(address, length, protection, flags | FIXED_NOREPLACE, -1, 0);
 	}
@@ -688,7 +715,11 @@ std::int32_t unmap(const std::uintptr_t address, const std::uintptr_t length)
 		return 0;
 	}
 	if (address < PAGES_END || detail::is_high(address)) {
-		if (munmap(reinterpret_cast<void *>(address), length) == 0) {	// libposix's shared memory, if it is
+		// libposix's shared memory, if it is one; not its munmap, which says
+		// 0 for any address it doesn't know (as POSIX lets it), so the pages
+		// below were never given back once libposix had a map of its own:
+		// npm held some 500MB that V8 had unmapped (2026-12-24)
+		if (qos::posix::shared_memory::unmap(address)) {
 			return 0;
 		}
 		if (address % qos::runtime::PAGE_SIZE != 0) {
