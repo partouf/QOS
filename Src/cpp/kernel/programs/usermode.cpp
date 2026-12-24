@@ -66,24 +66,37 @@ QOS_CALL std::uintptr_t swap_return(const std::uintptr_t new_return_esp)
 #if defined(__x86_64__)
 // 64-bit programs reach their thread's storage through FS, whose base is the
 // FS_BASE MSR (a segment's base counts for nothing in 64-bit mode); QKernel
-// never loads FS, which would set the base anew. gs stays 0.
+// never loads FS, which would set the base anew. gs stays 0. GS's base, the
+// layer's, is GS_BASE: QKernel never loads GS either, and its SYSCALL entry
+// swaps GS (SWAPGS) only for a moment, so in here GS_BASE is the program's.
 constexpr std::uint32_t MSR_FS_BASE = 0xC0000100;
+constexpr std::uint32_t MSR_GS_BASE = 0xC0000101;
 
 QOS_CALL ThreadData thread_data()
 {
-	return {0, cpu::here().thread_base};
+	const auto &self = cpu::here();
+	return {0, self.thread_base, self.layer_base};
 }
 
 QOS_CALL void set_thread_data(const ThreadData data)
 {
-	cpu::here().thread_base = data.base;
+	auto &self = cpu::here();
+	self.thread_base = data.base;
+	self.layer_base = data.layer_base;
 	cpuid::write_msr(MSR_FS_BASE, data.base);
+	cpuid::write_msr(MSR_GS_BASE, data.layer_base);
 }
 
-QOS_CALL std::uint32_t set_thread_base(const std::uintptr_t base)
+QOS_CALL std::uint32_t set_thread_base(const std::uintptr_t base, const Base which)
 {
-	set_thread_data({0, base});
-	return 0;	// nothing to load: the base is FS's already
+	auto data = thread_data();
+	switch (which) {
+	case Base::THREAD: data.base = base; break;
+	case Base::LAYER: data.layer_base = base; break;
+	default: return syscall::ERROR;
+	}
+	set_thread_data(data);
+	return 0;	// nothing to load: the bases are the MSRs' already
 }
 #else
 QOS_CALL ThreadData thread_data()
@@ -101,8 +114,11 @@ QOS_CALL void set_thread_data(const ThreadData data)
 	asm volatile("mov gs, %0" : : "r"(data.gs) : "memory");	// after the base: loading it reads the entry
 }
 
-QOS_CALL std::uint32_t set_thread_base(const std::uintptr_t base)
+QOS_CALL std::uint32_t set_thread_base(const std::uintptr_t base, const Base which)
 {
+	if (which != Base::THREAD) {
+		return syscall::ERROR;	// no layer base: GS is the thread's
+	}
 	set_thread_data({thread_data().gs, base});
 	return gdt::THREAD_DATA | gdt::RPL_USER;
 }

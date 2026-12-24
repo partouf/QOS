@@ -17,7 +17,21 @@ namespace linux_layer::threads {
 // thread started, never reused in the program
 constexpr std::int32_t FIRST_THREAD_ID = 0x40000000;
 
+#if defined(__x86_64__)
+// This layer's stack for the program's system calls on one thread: GS's
+// base points here (SET_THREAD_BASE's layer base), and the entry
+// (system_calls.cpp) reads both words. A Linux program's stack may be too
+// small for this layer's calls: Go's goroutines start with 2KB.
+struct EntryStack {
+	std::uintptr_t bottom;
+	std::uintptr_t top;	// 0: none yet
+};
+#endif
+
 struct Thread {
+#if defined(__x86_64__)
+	EntryStack entry_stack;	// kept with the record when it is reused
+#endif
 	bool is_used;
 	std::uint32_t kernel_id;	// ::threads::self() in it (threads::MAIN for the first)
 	std::int32_t id;		// Linux's: the program's number for the first, FIRST_THREAD_ID and up for the others
@@ -33,11 +47,18 @@ struct Thread {
 	std::uint64_t blocked = 0;	// its signal mask: bit signal - 1 (rt_sigprocmask, and a handler's while it runs)
 	std::uint64_t looked_at = 0;	// the TSC when before_call last read the time
 	std::int64_t turn_since = 0;	// since when it has had its core (nanoseconds, monotonic; 0: not yet)
+	process::SignalStack alternate{0, 2, 0};	// sigaltstack's (SS_DISABLE: none)
+	const system_calls::Registers *call = nullptr;	// the system call it is in (the innermost), for a handler's stack
 };
 
 // The calling thread's (the first while no other was started: then without
 // asking the kernel)
 Thread &current();
+
+// The first thread's entry stack made and in use (before the program's
+// first system call); false if there is no memory for it. Nothing in the
+// 32-bit image (its calls run on the program's stack).
+bool prepare_first();
 
 // Signal masks, as Linux keeps them per thread: rt_sigprocmask (how:
 // SIG_BLOCK, SIG_UNBLOCK, SIG_SETMASK; size 8; SIGKILL and SIGSTOP never

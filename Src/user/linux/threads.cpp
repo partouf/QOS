@@ -9,7 +9,9 @@
 #include "qos/modules/threads.h"
 #include "qos/runtime/clock.h"
 #include "qos/runtime/programs.h"
+#include "qos/runtime/system_call.h"
 #include "qos/runtime/thread_storage.h"
+#include "qos/abi/syscall.h"
 
 #include <algorithm>
 #include <atomic>
@@ -104,6 +106,32 @@ struct Timer {
 };
 constexpr std::uint32_t MOST_TIMERS = 32;
 Timer timers[MOST_TIMERS];
+
+#if defined(__x86_64__)
+constexpr std::size_t ENTRY_STACK_SIZE = 256 * 1024;
+constexpr std::uintptr_t LAYER_BASE = 1;	// SET_THREAD_BASE's which: GS's base
+
+// thread's entry stack, made once for its record; false if there is no memory
+bool has_entry_stack(Thread &thread)
+{
+	if (thread.entry_stack.top != 0) {
+		return true;
+	}
+	auto *const memory = new (std::nothrow) std::byte[ENTRY_STACK_SIZE];
+	if (memory == nullptr) {
+		return false;
+	}
+	const auto bottom = reinterpret_cast<std::uintptr_t>(memory);
+	thread.entry_stack = {bottom, (bottom + ENTRY_STACK_SIZE) & ~std::uintptr_t{15}};
+	return true;
+}
+
+// The calling thread's system calls on thread's entry stack from now on
+void use_entry_stack(Thread &thread)
+{
+	qos::runtime::system_call(qos::syscall::SET_THREAD_BASE, reinterpret_cast<std::uintptr_t>(&thread.entry_stack), LAYER_BASE);
+}
+#endif
 
 Thread &first()
 {
@@ -201,6 +229,9 @@ void *begin(void *argument)
 	const auto start = *static_cast<Start *>(argument);
 	delete static_cast<Start *>(argument);
 	auto &thread = *start.thread;
+#if defined(__x86_64__)
+	use_entry_stack(thread);
+#endif
 	thread.kernel_id = ::threads::self();
 	thread.own_base = qos::runtime::thread_storage::current();
 	thread.base_now = thread.own_base;
@@ -239,7 +270,18 @@ void become_only(const Thread &caller)
 		node->pending.clear();
 	}
 	auto &first = detail::first_node.thread;
+#if defined(__x86_64__)
+	// the first's record takes the caller's entry stack (this runs on it),
+	// the caller's record the first's, so that no two records share one
+	const auto first_stack = first.entry_stack;
 	first = kept;
+	if (&caller != &first) {
+		const_cast<Thread &>(caller).entry_stack = first_stack;
+	}
+	detail::use_entry_stack(first);
+#else
+	first = kept;
+#endif
 	first.is_used = true;
 	first.kernel_id = ::threads::MAIN;	// the copy's only flow
 	first.id = getpid();
@@ -272,6 +314,18 @@ void after_call(const std::uint64_t started)
 		thread.turn_since = detail::now();
 		thread.looked_at = cycles;
 	}
+}
+
+bool prepare_first()
+{
+#if defined(__x86_64__)
+	auto &thread = detail::first();
+	if (!detail::has_entry_stack(thread)) {
+		return false;
+	}
+	detail::use_entry_stack(thread);
+#endif
+	return true;
 }
 
 Thread &current()
@@ -348,7 +402,16 @@ std::int32_t start(const system_calls::Registers &registers, const std::uint64_t
 		return -translation::linux_error(EAGAIN);
 	}
 	auto &thread = node->thread;
+#if defined(__x86_64__)
+	if (!detail::has_entry_stack(thread)) {
+		return -translation::linux_error(EAGAIN);
+	}
+	const auto entry_stack = thread.entry_stack;
 	thread = Thread{};
+	thread.entry_stack = entry_stack;
+#else
+	thread = Thread{};
+#endif
 	thread.is_used = true;
 	thread.kernel_id = ::threads::FAILED;	// until it says (begin)
 	thread.id = ++detail::last_id;

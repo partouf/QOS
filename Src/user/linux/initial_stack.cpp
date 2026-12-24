@@ -2,8 +2,12 @@
 #include "initial_stack.h"
 #include "memory.h"
 #include "system_calls.h"
+#include "threads.h"
 
 #include "qos/runtime/pages.h"
+#include "qos/runtime/print.h"
+#include "qos/runtime/program.h"
+#include "qos/runtime/stream.h"
 #include "qos/runtime/system_call.h"
 
 #include <cpuid.h>
@@ -53,6 +57,10 @@ namespace linux_layer::initial_stack {
 [[noreturn]] void enter(const elf_file::Image &image, const std::string &path, const std::span<const std::string> arguments,
 	const std::span<const std::string> environment)
 {
+	if (!threads::prepare_first()) {
+		qos::runtime::println(qos::runtime::stream::err(), "linux: no memory for a stack for the program's system calls");
+		qos::runtime::exit(1);
+	}
 	// its INT 0x80s go to the same entry (they fail if this does)
 	qos::runtime::system_call(qos::syscall::LINUX_ENTRY, reinterpret_cast<std::uintptr_t>(&linux_system_call_entry));
 	static_cast<void>(getentropy(detail::random_bytes, sizeof(detail::random_bytes)));

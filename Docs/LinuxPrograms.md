@@ -36,8 +36,7 @@ QOS's are above) goes on there, as if the program had called it, with the
 address behind the `INT 0x80` on its stack. One trap more than through
 `AT_SYSINFO`, the rest is the same.
 
-It runs on the Linux program's stack, and may use no x87 or SSE: a system call
-keeps those registers.
+It may use no x87 or SSE: a system call keeps those registers.
 
 ### In the 64-bit image
 
@@ -48,7 +47,19 @@ other registers kept). QKernel's entry for it (`Src/include/syscall.inc`, set
 up per core by `syscall::prepare_core`: `EFER.SCE`, `LSTAR`, `FMASK`, and
 `KERNEL_GS_BASE` pointing at the core's TSS, whose `RSP0` is the kernel stack)
 builds the frame an `INT 0x80` has and goes on as that: the same
-`LINUX_ENTRY`. It puts the address to go back to at `[RSP]` and the program's
+`LINUX_ENTRY`.
+
+The entry switches to a stack of `linux`'s own, 256KB per thread
+(`threads.h`, `EntryStack`), found through `GS`: QKernel keeps a `GS` base
+per thread for 64-bit programs (`SET_THREAD_BASE` with 1), which Linux
+programs don't use, and `linux` points it at the thread's record. Chosen
+on 2026-12-24 over asking QKernel for the thread on every call: a Linux
+program's stack may be far too small for `linux`'s calls (Go's goroutines
+start with 2KB, next to each other, and a call that went deeper wrote into
+the next goroutine's stack: esbuild's garbage collector stopped with
+"traceback did not unwind completely"). Only the flags and `RAX` go on the
+program's stack, below QKernel's two words; a signal handler's call made on
+the entry stack stays where it is. It puts the address to go back to at `[RSP]` and the program's
 `RSP` at `[RSP + 8]`, below the program's red zone (the 128 bytes below `RSP`
 a function may use without moving it, which a `SYSCALL` leaves alone). The
 entry (`system_calls.cpp`) keeps the x87 and SSE registers with `FXSAVE64`,
@@ -73,7 +84,7 @@ it as a 32-bit one; glibc and musl don't use it).
 | files (`files.cpp`) | `open`, `openat`, `creat`, `read`, `pread64`, `fadvise64` (advice: 0), `write`, `readv`, `writev`, `close`, `lseek`, `_llseek`, `statx`, `access`, `faccessat`, `faccessat2` (its flags ignored), `readlink`, `readlinkat`, `ioctl` (a terminal's modes and size: `TCGETS`, `TCSETS`, `TIOCGWINSZ`; on any descriptor `FIONBIO`, `FIOCLEX`, `FIONCLEX`, as libuv sets its stdio), `mkdir`, `rename`, `unlink`, `rmdir` and their `*at` forms, `chmod`, `chown` (any owner accepted, nothing changed: QOS files have none), `truncate`, `utimensat` (QOS keeps no times), `fcntl`, `dup`, `dup2`, `dup3`, `pipe`, `pipe2` (libposix's: shared with copies, so BusyBox's `sh` runs `a | b` itself), `fsync`, `fallocate` (mode 0), in 64-bit `statfs` and `fstatfs` (from `fs::space`, Linux's magic numbers: FAT `msdos`, `/tmp` `tmpfs`, `/proc` `proc`, `/dev` `devtmpfs`, QOS's own format `0x514F53`; a memfd `tmpfs`, a socket `sockfs`; each call said on standard error, with the path or descriptor and the answer: Chrome's are libselinux asking for `/sys/fs/selinux` and `/selinux`) |
 | directories (`directories.cpp`) | `getdents64`, `getcwd`, `chdir`, `fchdir`; `openat` and the like relative to an open one |
 | memory (`memory.cpp`) | `mmap2` and `mmap` (new memory in the heap; or in the pages below it for a file's contents, a chosen address or code, below; an address asked for without `MAP_FIXED` taken where it is free, as Linux does; or `/dev/fb0`), `munmap`, `mprotect`, `mremap` (in place where it shrinks; moved with `MREMAP_MAYMOVE`, also `MREMAP_FIXED` and `MREMAP_DONTUNMAP`: QOS moves no pages, so new ones are taken and what was in the old ones copied, with their rights, which `set_rights` keeps; growing in place: `ENOMEM`; Bun moves its own code so), `mincore` (`ENOMEM` below the user range and for pages not taken; 0 for reservations without memory), `msync` (nothing to write back), `arch_prctl` in 64-bit, `set_thread_area` (through QKernel's `SET_THREAD_BASE`, `Docs/Threads.md`, "Native TLS"; `GS` is shared: the program's TLS and `bin/linux`'s own, its `errno` and the C library's locks. Each system call switches to `bin/linux`'s first (`enter_own`) and back last (`leave_to_program`), a signal handler the other way round, with `SET_THREAD_BASE` only when the base differs: for a program with TLS, two more calls per system call) |
-| the program (`process.cpp`) | `sysinfo` (memory: the module `memory`'s frames), `sched_getaffinity` (one processor), `getcpu` (that one, 0), `sigaltstack` (accepted; handlers run on the program's stack), `exit`, `exit_group`, `getpid`, `gettid`, `uname` (the machine QOS's own: `i686` or `x86_64`), `time`, `clock_gettime`, `clock_nanosleep` (also the 64-bit ones), `gettimeofday`, `getrandom`, `ugetrlimit` (`getrlimit`), `prlimit64` (reading only), `getrusage`, the user and group (0) |
+| the program (`process.cpp`) | `sysinfo` (memory: the module `memory`'s frames), `sched_getaffinity` (one processor), `getcpu` (that one, 0), `sigaltstack` (per thread; a handler with `SA_ONSTACK` runs on it), `exit`, `exit_group`, `getpid`, `gettid`, `uname` (the machine QOS's own: `i686` or `x86_64`), `time`, `clock_gettime`, `clock_nanosleep` (also the 64-bit ones), `gettimeofday`, `getrandom`, `ugetrlimit` (`getrlimit`), `prlimit64` (reading only), `getrusage`, the user and group (0) |
 | copies and signals (`children.cpp`) | `fork`, `vfork`, `clone` and `clone3` (not for threads), `waitpid`, `wait4`, `kill`, `tkill`, `tgkill`, `rt_sigaction`, `rt_sigsuspend` |
 | the screen (`framebuffer.cpp`, `raw_keys.cpp`; `LinuxGraphics.md`) | `/dev/fb0`: its `ioctl`s, `write`, `mmap2`; key codes from `/dev/tty` |
 | sound (`sound.cpp`; `Sound.md`) | `/dev/dsp`: its `ioctl`s, `write` |
@@ -223,7 +234,11 @@ thread only; `exit_group` the program.
   pages) is accepted without effect: those pages stay readable and writable
   (QKernel changes rights only on pages a program mapped itself, and not
   once it has threads).
-- `sigaltstack` is accepted; handlers run on the program's stack.
+- `sigaltstack` is kept per thread: in the 64-bit image a handler with
+  `SA_ONSTACK` runs on it (Go's insist: on another stack they take the
+  signal for a thread of no Go's and wait for good), one without it on the
+  program's stack below its red zone; in the 32-bit image every handler runs
+  on the stack of the system call it comes in. `ucontext_t` stays empty.
 
 `data/test/linux_threads` (`Src/user/linux/tests/threads.c`) tests it:
 threads, joins, a mutex, thread-local values, `gettid`, a condition

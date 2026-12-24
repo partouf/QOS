@@ -54,14 +54,16 @@ struct SignalAction {
 };
 std::int32_t signal_action(std::uint32_t signal, const SignalAction *action, SignalAction *before);
 
-// sigaltstack: accepted, but a handler always runs on the program's stack
-// (it is called from a system call, children.h): the one before is none
+// sigaltstack, per thread (threads.h). In the 64-bit image a handler with
+// SA_ONSTACK runs on it, as on Linux (Go's signal handlers insist), one
+// without it on the program's stack below its red zone; in the 32-bit one
+// every handler runs on the stack of the system call it is delivered in.
 struct SignalStack {
 	std::uintptr_t base;
 	std::int32_t flags;
 	std::uintptr_t size;
 };
-std::int32_t alternate_stack(SignalStack *before);
+std::int32_t alternate_stack(const SignalStack *now, SignalStack *before);
 
 bool has_handler(std::uint32_t signal);	// one of the program's, not SIG_DFL or SIG_IGN
 

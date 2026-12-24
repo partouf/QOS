@@ -30,15 +30,32 @@
 #include <unistd.h>
 
 #if defined(__x86_64__)
-// A system call keeps the program's x87 and SSE registers, which this
-// program's code (built for x86_64) uses: kept with FXSAVE64. Registers
-// lies at RBP + 48, CalleeSaved below it from RBP (RBP's own first), the address to go back to and the program's RSP behind
-// it (QKernel put them there).
+// A system call runs on this layer's stack for the thread (threads.h,
+// EntryStack, GS's base points at its bounds), not the program's: Go's
+// goroutine stacks are 2KB, and the calls below go deeper. Already on it (a
+// signal handler's call, process.cpp) it stays where it is. Only the flags
+// and RAX go on the program's stack, below the two words QKernel put there
+// (the address to go back to and the program's RSP); they are copied over,
+// so the frame on the entry stack is as children::Frame has it. A system
+// call keeps the program's x87 and SSE registers, which this program's code
+// (built for x86_64) uses: kept with FXSAVE64. Registers lies at RBP + 48,
+// CalleeSaved below it from RBP (RBP's own first).
 asm(R"(
 	.globl linux_system_call_entry
 	.type linux_system_call_entry, @function
 linux_system_call_entry:
 	pushfq
+	push rax
+	mov rax, rsp
+	cmp rax, qword ptr gs:[0]
+	jb 1f
+	cmp rax, qword ptr gs:[8]
+	jb 2f
+1:	mov rsp, qword ptr gs:[8]
+2:	push qword ptr [rax + 24]
+	push qword ptr [rax + 16]
+	push qword ptr [rax + 8]
+	mov rax, qword ptr [rax]
 	push r9
 	push r8
 	push r10
@@ -584,7 +601,7 @@ bool has_null_path(const Registers &registers)
 	case calls::RT_SIGACTION: return process::signal_action(a, to<const process::SignalAction>(b), to<process::SignalAction>(c));
 	case calls::RT_SIGSUSPEND: return children::wait_for_signal();
 	case calls::RT_SIGPROCMASK: return linux_layer::threads::signal_mask(a, to<const std::uint64_t>(b), to<std::uint64_t>(c), d);
-	case calls::SIGALTSTACK: return process::alternate_stack(to<process::SignalStack>(b));
+	case calls::SIGALTSTACK: return process::alternate_stack(to<const process::SignalStack>(a), to<process::SignalStack>(b));
 	case calls::UNAME: return process::system_name(*to<process::SystemName>(a));
 	case calls::PRCTL: return process::control(a);
 	case calls::GETRANDOM: return process::random(to<void>(a), b);
@@ -611,10 +628,14 @@ extern "C" [[gnu::used]] std::intptr_t linux_system_call(const linux_layer::syst
 		const auto [number, a, b, c, d, e, f, flags] = registers;
 		linux_layer::threads::note_call(number);
 	}
+	auto &thread = linux_layer::threads::current();
+	const auto *const outer_call = thread.call;	// a handler's call inside another
+	thread.call = &registers;
 	linux_layer::tracing::before(registers);
 	const auto result = linux_layer::system_calls::detail::carry_out(registers);
 	linux_layer::tracing::after(registers, result);
 	linux_layer::threads::deliver_pending();
+	linux_layer::threads::current().call = outer_call;
 	linux_layer::threads::unlock();
 	linux_layer::threads::after_call(started);
 	linux_layer::memory::leave_to_program();

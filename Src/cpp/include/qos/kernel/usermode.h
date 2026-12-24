@@ -41,6 +41,10 @@ QOS_CALL std::uintptr_t swap_return(std::uintptr_t return_esp);
 struct ThreadData {
 	std::uint32_t gs;
 	std::uintptr_t base;	// in 64-bit code FS's, anywhere in the program's range (above 4GB too)
+	// 64-bit only: GS's base, for a layer between the program and QOS
+	// (bin/linux: its own stack for the Linux program's system calls);
+	// Linux programs don't use GS. 0: none
+	std::uintptr_t layer_base = 0;
 };
 constexpr ThreadData NO_THREAD_DATA{gdt::USER_DATA | gdt::RPL_USER, 0};
 QOS_CALL ThreadData thread_data();
@@ -53,9 +57,16 @@ QOS_CALL void set_thread_data(ThreadData data);
 QOS_CALL std::uint32_t run(paging::Space space, std::uintptr_t entry, std::uintptr_t user_stack_top,
 	ThreadData thread_data);
 
+// Which base SET_THREAD_BASE sets (its second argument)
+enum class Base : std::uint32_t {
+	THREAD = 0,	// the thread's storage: GS's in 32-bit code, FS's in 64-bit
+	LAYER = 1,	// 64-bit only: GS's (ThreadData::layer_base)
+};
+
 // SET_THREAD_BASE: base for the running thread from now on (at once, if its
-// GS holds the selector already) -> the selector for GS
-QOS_CALL std::uint32_t set_thread_base(std::uintptr_t base);
+// GS holds the selector already) -> the selector for GS (0 in 64-bit code);
+// syscall::ERROR for Base::LAYER in 32-bit code, or another which
+QOS_CALL std::uint32_t set_thread_base(std::uintptr_t base, Base which);
 
 // Is a ring 3 program running on this processor (that EXIT can return from)?
 bool running();

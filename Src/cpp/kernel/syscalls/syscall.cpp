@@ -126,7 +126,8 @@ QOS_CALL std::uintptr_t carry_out(const std::uintptr_t number, const std::uintpt
 	case PROTECT_PAGES:
 		return qos::program::protect_pages(first, second, static_cast<Protection>(third)) ? 0 : ERROR;
 	case SET_THREAD_BASE:
-		return qos::program::current() != nullptr ? qos::usermode::set_thread_base(first) : ERROR;
+		return qos::program::current() != nullptr
+			? qos::usermode::set_thread_base(first, static_cast<qos::usermode::Base>(second)) : ERROR;
 	case UNMAP_PAGES:
 		return qos::program::unmap_pages(first, second) ? 0 : ERROR;
 	case LINUX_ENTRY:

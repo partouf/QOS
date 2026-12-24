@@ -1,5 +1,6 @@
 // The Linux system calls about the program and the machine (process.h)
 #include "process.h"
+#include "children.h"
 #include "memory.h"
 #include "threads.h"
 #include "translation.h"
@@ -29,6 +30,51 @@ using Handler = void(int signal, void *information, void *context);
 #else
 using Handler = void [[gnu::cdecl, gnu::regparm(0)]] (int signal, void *information, void *context);
 #endif
+
+#if defined(__x86_64__)
+// handler(signal, information, context) called with RSP at top (16-aligned
+// here), back on this stack afterwards
+using HandlerFunction = Handler *;
+extern "C" void linux_call_on_stack(HandlerFunction handler, std::uint64_t signal, void *information, void *context,
+	std::uintptr_t top);
+asm(R"(
+	.globl linux_call_on_stack
+	.type linux_call_on_stack, @function
+linux_call_on_stack:
+	push rbp
+	mov rbp, rsp
+	mov rsp, r8
+	and rsp, -16
+	mov rax, rdi
+	mov rdi, rsi
+	mov rsi, rdx
+	mov rdx, rcx
+	call rax
+	mov rsp, rbp
+	pop rbp
+	ret
+)");
+#endif
+
+// The program's RSP in the calling thread's system call (0: in none)
+std::uintptr_t program_stack()
+{
+	const auto *const call = threads::current().call;
+	if (call == nullptr) {
+		return 0;
+	}
+	const auto &frame = children::frame_of(*call);
+#if defined(__x86_64__)
+	return *(&frame.back_to + 1);	// the entry keeps it behind the address to go back to
+#else
+	return reinterpret_cast<std::uintptr_t>(&frame.back_to + 1);	// the program's stack goes on there
+#endif
+}
+
+bool is_within(const SignalStack &stack, const std::uintptr_t address)
+{
+	return address >= stack.base && address - stack.base < stack.size;
+}
 
 constexpr std::uintptr_t NO_LIMIT = ~std::uintptr_t{0};	// Linux's RLIM_INFINITY
 constexpr std::uint64_t NO_LIMIT_64 = ~std::uint64_t{0};
@@ -195,11 +241,33 @@ std::int32_t signal_action(const std::uint32_t signal, const SignalAction *const
 	return 0;
 }
 
-std::int32_t alternate_stack(SignalStack *const before)
+std::int32_t alternate_stack(const SignalStack *const now, SignalStack *const before)
 {
+	constexpr std::int32_t ON_IT = 1;	// SS_ONSTACK
 	constexpr std::int32_t DISABLED = 2;	// SS_DISABLE
+	constexpr std::uintptr_t SMALLEST = 2048;	// MINSIGSTKSZ
+	auto &thread = threads::current();
+	const auto was = thread.alternate;
+	const bool is_on_it = (was.flags & DISABLED) == 0 && detail::is_within(was, detail::program_stack());
+	if (now != nullptr) {
+		const auto wanted = *now;
+		if (is_on_it) {
+			return -EPERM;
+		}
+		if ((wanted.flags & ~(DISABLED | ON_IT)) != 0) {
+			return -EINVAL;
+		}
+		if ((wanted.flags & DISABLED) != 0) {
+			thread.alternate = SignalStack{.base = 0, .flags = DISABLED, .size = 0};
+		} else if (wanted.size < SMALLEST) {
+			return -ENOMEM;
+		} else {
+			thread.alternate = SignalStack{.base = wanted.base, .flags = 0, .size = wanted.size};
+		}
+	}
 	if (before != nullptr) {
-		*before = SignalStack{.base = 0, .flags = DISABLED, .size = 0};
+		*before = was;
+		before->flags = (was.flags & DISABLED) != 0 ? DISABLED : is_on_it ? ON_IT : 0;
 	}
 	return 0;
 }
@@ -234,11 +302,38 @@ Delivered deliver(const std::uint32_t signal)
 	thread.blocked |= mask | ((action.flags & NOT_DEFERRED) != 0 ? 0 : threads::bit_of(signal));
 	// the handler is the program's code, and makes system calls of its own:
 	// the lock around them (threads.h) is let go meanwhile
+#if defined(__x86_64__)
+	// on its signal stack (SA_ONSTACK) unless it is on it already, else on
+	// the program's below its red zone; the handler's own system calls on
+	// the entry stack below this frame
+	constexpr std::uintptr_t ON_STACK = 0x08000000;	// SA_ONSTACK
+	constexpr std::uintptr_t RED_ZONE = 128;
+	constexpr std::uintptr_t KEPT_BELOW = 256;	// this frame's room below its RSP
+	const auto program_at = detail::program_stack();
+	const auto &alternate = thread.alternate;
+	const bool is_alternate = (action.flags & ON_STACK) != 0 && (alternate.flags & 2) == 0
+		&& !detail::is_within(alternate, program_at);
+	const auto top = is_alternate ? alternate.base + alternate.size : program_at - RED_ZONE;
+	auto &entry_stack = thread.entry_stack;
+	const auto entry_top = entry_stack.top;
+	entry_stack.top = (reinterpret_cast<std::uintptr_t>(__builtin_frame_address(0)) - KEPT_BELOW) & ~std::uintptr_t{15};
+	threads::unlock();
+	memory::leave_to_program();
+	if (program_at != 0) {
+		detail::linux_call_on_stack(reinterpret_cast<detail::Handler *>(handler), signal, information, context, top);
+	} else {
+		reinterpret_cast<detail::Handler *>(handler)(static_cast<int>(signal), information, context);
+	}
+	memory::enter_own();
+	threads::lock();
+	threads::current().entry_stack.top = entry_top;
+#else
 	threads::unlock();
 	memory::leave_to_program();
 	reinterpret_cast<detail::Handler *>(handler)(static_cast<int>(signal), information, context);
 	memory::enter_own();
 	threads::lock();
+#endif
 	threads::current().blocked = blocked_before;
 	return Delivered::IS_HANDLED;
 }

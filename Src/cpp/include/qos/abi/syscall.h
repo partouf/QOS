@@ -312,10 +312,13 @@ enum Number : std::uint32_t {
 	//     bytes). Without an entry such numbers are unknown (ERROR).
 	LINUX_ENTRY = FIRST + 20,
 	// SET_THREAD_BASE: set the base of the calling thread's thread-local storage (GS in 32-bit
-	// programs, FS in 64-bit ones).
+	// programs, FS in 64-bit ones), or in 64-bit programs GS's (a layer's: bin/linux).
 	//   EBX (RDI): the address: gs:[n] (64-bit: fs:[n]) is address + n
+	//   ECX (RSI): which: 0 the thread's storage; 1 (64-bit only) GS's base, which Linux programs
+	//     don't use: bin/linux's per thread, for its own stack (system_calls.cpp)
 	//   -> 32-bit: the selector to load into GS (only once the thread has loaded it does the base
-	//     apply); 64-bit: 0 (FS's base is set at once); ERROR when no program runs
+	//     apply); 64-bit: 0 (FS's base is set at once); ERROR when no program runs, or for an
+	//     unknown which (1 in a 32-bit program)
 	//   Runs on: the caller's core
 	//   See: qos/runtime/thread_storage.h (qos::runtime::thread_storage::use); bin/linux (Linux's
 	//     set_thread_area, arch_prctl); Docs/Threads.md
