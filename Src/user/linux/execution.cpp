@@ -9,6 +9,7 @@
 #include "threads.h"
 
 #include "qos/modules/programs.h"
+#include "qos/modules/userenv.h"
 #include "qos/runtime/print.h"
 #include "qos/runtime/program.h"
 #include "qos/runtime/programs.h"
@@ -68,7 +69,8 @@ std::int32_t error_of(const qos::run::Result result)
 std::string from_root(const std::string &path) { return path.starts_with('/') ? path.substr(1) : path; }
 
 // Returns only if it doesn't start: minus the error
-std::int32_t run_qos_program(const std::string &path, const std::vector<std::string> &arguments)
+std::int32_t run_qos_program(const std::string &path, const std::vector<std::string> &arguments,
+	const std::vector<std::string> &environment)
 {
 	constexpr std::uint32_t BETWEEN_LOOKS = 1000;	// microseconds
 	const std::vector<std::string_view> words{arguments.begin() + (arguments.empty() ? 0 : 1), arguments.end()};	// without its name
@@ -83,11 +85,22 @@ std::int32_t run_qos_program(const std::string &path, const std::vector<std::str
 		}
 		streams[descriptor] = from_root(placed.path);
 	}
-	// QOS's working directory is the environment group's: the program's
-	// while it runs, then as it was
-	char before[1024];
-	const bool is_known = getcwd(before, sizeof(before)) != nullptr;
-	static_cast<void>(chdir(files::working_directory().c_str()));
+	// its environment and working directory: an environment group of its
+	// own with execve's variables (as posix_spawn gives a program its own,
+	// userenv::offer), not this program's group (npm's scripts run with
+	// node_modules/.bin added to PATH)
+	std::string variables;
+	for (const auto &variable : environment) {
+		if (variable.find('=') != std::string::npos) {
+			variables += variable;
+			variables += '\0';
+		}
+	}
+	if (!userenv::offer(variables, files::working_directory())) {
+		qos::posix::pipe_ends::hand_back(handed, false);
+		report(path, "its environment doesn't fit an environment group");
+		return -E2BIG;
+	}
 	const auto started = qos::runtime::run(from_root(path), std::span<const std::string_view>{words}, qos::run::Sharing::ALLOWED,
 		{.in = streams[0], .out = streams[1], .err = streams[2], .append = true});
 	qos::posix::pipe_ends::hand_back(handed, started.has_value());
@@ -96,9 +109,7 @@ std::int32_t run_qos_program(const std::string &path, const std::vector<std::str
 		qos::runtime::rest(BETWEEN_LOOKS);
 		state = qos::runtime::status(*started);
 	}
-	if (is_known) {
-		static_cast<void>(chdir(before));
-	}
+	static_cast<void>(userenv::withdraw());	// if it didn't take the offer (not started, or ended first)
 	if (!started) {
 		report(path, qos::runtime::describe(started.error()));
 		return -error_of(started.error());
@@ -157,7 +168,7 @@ std::int32_t run(std::string path, std::vector<std::string> arguments, std::vect
 		return -EINVAL;
 	}
 	if (program->is_qos) {
-		return detail::run_qos_program(path, arguments);
+		return detail::run_qos_program(path, arguments, environment);
 	}
 
 	// From here on the program before is gone. What the new one is given

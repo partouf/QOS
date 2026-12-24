@@ -77,8 +77,10 @@ std::string followed(std::string path)
 			return path;
 		}
 		target.resize(length);
-		const auto start = target.find_first_not_of('/');
-		path = start == std::string::npos ? std::string{} : target.substr(start);
+		// from the root, or (a link on a volume) from the link's directory
+		const auto slash = path.rfind('/');
+		path = qos::runtime::paths::fs_path(target.starts_with('/') ? target
+			: "/" + (slash == std::string::npos ? std::string{} : path.substr(0, slash + 1)) + target);
 	}
 	return path;
 }

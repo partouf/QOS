@@ -59,8 +59,11 @@ std::optional<std::string> followed(const std::string_view path)
 			return std::nullopt;
 		}
 		target.resize(length);
-		const auto start = target.find_first_not_of('/');
-		place = start == std::string::npos ? std::string{} : target.substr(start);	// targets are from the root
+		// from the root, or (a link on a volume, as symlink made it: npm's
+		// node_modules/.bin) from the link's directory
+		const auto slash = place.rfind('/');
+		place = qos::runtime::paths::fs_path(target.starts_with('/') ? target
+			: "/" + (slash == std::string::npos ? std::string{} : place.substr(0, slash + 1)) + target);
 	}
 	return std::nullopt;
 }
