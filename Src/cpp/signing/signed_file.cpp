@@ -100,7 +100,7 @@ std::optional<Trailer> trailer_of(const std::span<const std::uint8_t> tail, cons
 	Trailer trailer;
 	std::memcpy(&trailer, tail.data(), TRAILER_BYTES);
 	if (trailer.magic != MAGIC || trailer.version != VERSION || trailer.block_bytes != BLOCK_BYTES
-		|| trailer.reserved != 0 || signed_size(trailer.content_size) != file_size) {
+		|| (trailer.permissions & ~KNOWN_PERMISSIONS) != 0 || signed_size(trailer.content_size) != file_size) {
 		return std::nullopt;
 	}
 	return trailer;
@@ -181,24 +181,24 @@ Checked check(const std::span<const std::uint8_t> file, const std::span<const Tr
 {
 	const auto trailer = file.size() < TRAILER_BYTES ? std::nullopt : trailer_of(file.last(TRAILER_BYTES), file.size());
 	if (!trailer) {
-		return {Check::UNSIGNED, static_cast<std::uint32_t>(file.size()), KeyKind::RELEASE};
+		return {Check::UNSIGNED, static_cast<std::uint32_t>(file.size()), KeyKind::RELEASE, 0};
 	}
 	const auto content = file.first(trailer->content_size);
 	const auto table = file.subspan(trailer->content_size, table_bytes(trailer->content_size));
 	const auto *const key = find_key(keys, trailer->key_id, accepts_development);
 	if (key == nullptr) {
-		return {Check::UNKNOWN_KEY, trailer->content_size, KeyKind::RELEASE};
+		return {Check::UNKNOWN_KEY, trailer->content_size, KeyKind::RELEASE, 0};
 	}
 	if (!is_signed_by(*trailer, table, key->key)) {
-		return {Check::BAD_SIGNATURE, trailer->content_size, key->kind};
+		return {Check::BAD_SIGNATURE, trailer->content_size, key->kind, 0};
 	}
 	for (std::uint32_t block = 0; block < block_count(trailer->content_size); ++block) {
 		const auto hash = block_hash(detail::block_of(content, block));
 		if (std::memcmp(hash.data(), table.data() + std::size_t{block} * BLOCK_HASH_BYTES, BLOCK_HASH_BYTES) != 0) {
-			return {Check::CHANGED, trailer->content_size, key->kind};
+			return {Check::CHANGED, trailer->content_size, key->kind, 0};
 		}
 	}
-	return {Check::VALID, trailer->content_size, key->kind};
+	return {Check::VALID, trailer->content_size, key->kind, trailer->permissions};
 }
 
 std::string_view describe(const Check check)
@@ -214,7 +214,7 @@ std::string_view describe(const Check check)
 }
 
 void sign(const std::span<const std::uint8_t> content, const SecretKey &secret_key, const std::span<std::uint8_t> table,
-	Trailer &trailer)
+	Trailer &trailer, const std::uint32_t permissions)
 {
 	const auto size = static_cast<std::uint32_t>(content.size());
 	for (std::uint32_t block = 0; block < block_count(size); ++block) {
@@ -228,7 +228,7 @@ void sign(const std::span<const std::uint8_t> content, const SecretKey &secret_k
 	trailer.version = VERSION;
 	trailer.content_size = size;
 	trailer.block_bytes = BLOCK_BYTES;
-	trailer.reserved = 0;
+	trailer.permissions = permissions;
 	trailer.key_id = key_id_of(public_key);
 	const auto digest = digest_of(trailer, table.first(table_bytes(size)));
 	crypto_eddsa_sign(trailer.signature.data(), secret_key.data(), digest.data(), digest.size());

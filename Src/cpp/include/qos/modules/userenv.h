@@ -94,8 +94,7 @@ std::uint32_t get_vars(Group group, std::span<char> buffer);
 // userenv::set_initial_var(key, value) -> whether groups made from now on
 // (a program started by none, or whose starter has none) start with key
 // set to value, as they start with PATH, HOME ("/"), SHELL, TERM,
-// XDG_RUNTIME_DIR, WAYLAND_DISPLAY and NODE_OPTIONS ("--jitless"); the
-// same limits as set_var. mods/startup sets HOME to /data/home when there
+// XDG_RUNTIME_DIR and WAYLAND_DISPLAY; the same limits as set_var. mods/startup sets HOME to /data/home when there
 // is a data partition. Modules only.
 bool set_initial_var(std::string_view key, std::string_view value);
 

@@ -53,10 +53,18 @@ has_signing() {
 		"$QOSSIGN" keygen development "$DEVELOPMENT_KEY" > /dev/null || exit 1
 	fi
 }
+# signing_options FILE: --allow-jit for bin/linux, which hands that on only
+# to Linux programs signed for it (Docs/Signing.md)
+signing_options() {
+	case ${1##*/} in
+	linux.prt) echo --allow-jit ;;
+	esac
+}
 # sign_part FILE: signed with the development key
 sign_part() {
 	has_signing
-	"$QOSSIGN" sign "$DEVELOPMENT_KEY" "$1" || {
+	# shellcheck disable=SC2046
+	"$QOSSIGN" sign $(signing_options "$1") "$DEVELOPMENT_KEY" "$1" || {
 		echo "error: can't sign $1" >&2
 		exit 1
 	}

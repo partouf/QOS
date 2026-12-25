@@ -44,13 +44,17 @@ struct Trailer {
 	std::uint32_t version;			// VERSION
 	std::uint32_t content_size;		// N: the bytes before the block table
 	std::uint32_t block_bytes;		// BLOCK_BYTES
-	std::uint32_t reserved;			// 0
+	std::uint32_t permissions;		// what the signer allows the program: bits, below
 	KeyId key_id;				// key_id_of(the public key)
 	Signature signature;
 };
 static_assert(sizeof(Trailer) == 96);
 constexpr std::uint32_t TRAILER_BYTES = sizeof(Trailer);
 constexpr std::uint32_t SIGNED_BYTES = offsetof(Trailer, signature);	// of the trailer, with the table
+
+// Permission: memory writable and executable at once, for a JIT compiler
+constexpr std::uint32_t WRITABLE_CODE = 1u << 0;
+constexpr std::uint32_t KNOWN_PERMISSIONS = WRITABLE_CODE;
 
 // The number of blocks, and the table's bytes, for content_size bytes
 constexpr std::uint32_t block_count(const std::uint32_t content_size)
@@ -69,7 +73,7 @@ constexpr std::uint64_t signed_size(const std::uint32_t content_size)
 
 // The trailer in tail (the file's last TRAILER_BYTES) of a file of
 // file_size bytes; nullopt if it has none (not signed), or one whose
-// version, block size or sizes don't fit that file
+// version, block size, permissions (unknown ones) or sizes don't fit
 std::optional<Trailer> trailer_of(std::span<const std::uint8_t> tail, std::uint64_t file_size);
 
 // The hash of one block of content (BLOCK_BYTES, the last one shorter)
@@ -119,16 +123,17 @@ struct Checked {
 	Check check;
 	std::uint32_t content_size;	// the content's size: the whole file's if it has no trailer
 	KeyKind kind;			// VALID: which kind of key signed it
+	std::uint32_t permissions;	// VALID: the trailer's, else 0
 };
 Checked check(std::span<const std::uint8_t> file, std::span<const TrustedKey> keys, bool accepts_development);
 
 // What a check says, for a message ("not signed", ...)
 std::string_view describe(Check check);
 
-// Sign content: its table (table_bytes(content.size()) bytes) and trailer,
+// Sign content, allowing permissions: its table (table_bytes(content.size()) bytes) and trailer,
 // which the caller appends to it in that order. secret_key: Monocypher's
 // (crypto_eddsa_key_pair), whose last PUBLIC_KEY_BYTES are the public key.
 void sign(std::span<const std::uint8_t> content, const SecretKey &secret_key, std::span<std::uint8_t> table,
-	Trailer &trailer);
+	Trailer &trailer, std::uint32_t permissions = 0);
 
 } // namespace qos::signed_file

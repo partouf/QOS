@@ -8,6 +8,7 @@
 #include "qos/modules/programs.h"
 #include "qos/kernel/program.h"
 #include "qos/kernel/symbols.h"
+#include "qos/kernel/writable_code.h"
 #include "qos/memory.h"
 #include "qos/abi/arguments.h"
 #include "qos/abi/syscall.h"
@@ -47,6 +48,12 @@ bool programs::processors(const std::uint32_t program, const std::span<char> out
 void programs::set_command(const std::string_view command)
 {
 	qos::programs::set_command(command);
+}
+
+bool programs::drop_jit()
+{
+	auto *const program = qos::program::caller();
+	return program != nullptr && qos::writable_code::give_up(*program);
 }
 
 std::uint32_t programs::group(const std::uint32_t program)
@@ -100,6 +107,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<programs::places>("places"),
 	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>)>(programs::origin)>("origin"),
 	qos::module_api::export_function<programs::set_command>("set_command"),
+	qos::module_api::export_function<programs::drop_jit>("drop_jit"),
 	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::uint32_t, std::string_view,
 		std::span<const char>, std::span<const char>, std::uint32_t)>(programs::run)>("run", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<programs::processors>("processors"),

@@ -124,6 +124,9 @@ public:
 	virtual bool may_share_unchecked(std::string_view path) const;
 	// Whether a file was refused for its signature (why is printed)
 	virtual bool has_refused() const;
+	// Whether the program is signed for memory writable and executable at
+	// once, and it and every library it loaded were checked
+	virtual bool allows_writable_code() const;
 
 protected:
 	~Files() = default;	// not deleted through Files
@@ -177,6 +180,9 @@ struct Program {
 	// GS and its base at its start: none, or for a copy its original's
 	// (COPY_PROGRAM: the copy's memory has the same addresses)
 	usermode::ThreadData thread_data = usermode::NO_THREAD_DATA;
+	// It is signed for memory writable and executable at once, and hasn't
+	// given that up (qos/kernel/writable_code.h); a copy has it as its original
+	bool may_write_code = false;
 };
 
 // Why load() failed, as far as it says more than "not valid"
@@ -287,6 +293,7 @@ QOS_CALL shared_pages::Mapped map_shared_pages(std::uintptr_t address, std::uint
 // Their protection from now on (PROTECT_PAGES), on the program's own
 // processor: its TLB is the one that must forget the old one. False, with
 // nothing changed, if one isn't from map_pages or the program has threads.
+// WRITABLE_CODE is writable_code::allow, also with threads.
 QOS_CALL bool protect_pages(std::uintptr_t address, std::uint32_t count, syscall::Protection protection);
 // Shared pages: never EXECUTABLE, WRITABLE only with a writable token.
 // Unmap them and free their frames (UNMAP_PAGES), likewise on the program's

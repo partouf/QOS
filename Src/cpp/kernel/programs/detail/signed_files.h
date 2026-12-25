@@ -21,7 +21,8 @@ namespace qos::programs::detail {
 // a warning on a development one. On the boot processor, for one load.
 //
 // For a program of group 3 or more, whose files needn't be signed, only
-// its libraries (every file but the program's own) are checked, if they are signed, and nothing is refused or
+// its libraries (every file but the program's own, unless that is signed
+// with a permission) are checked, if they are signed, and nothing is refused or
 // printed: a library's snapshot is shared with the privileged programs
 // started after it (qos/kernel/linker.h), which may use it only if it was
 // checked, whoever loaded it first.
@@ -43,6 +44,7 @@ public:
 	bool is_checked(std::string_view path) const override;
 	bool may_share_unchecked(std::string_view path) const override;
 	bool has_refused() const override;
+	bool allows_writable_code() const override;
 
 private:
 	// A file this load has asked for
@@ -52,6 +54,7 @@ private:
 		std::uint32_t size;	// what the loaders see: the content's size
 		std::uint8_t *table;	// the checked block table (on the heap); nullptr when reads aren't checked
 		bool is_refused;
+		std::uint32_t permissions;	// of a valid signature (signed_file::WRITABLE_CODE)
 	};
 
 	// The file's entry, opened (and its signature checked) the first
@@ -71,6 +74,7 @@ private:
 	mutable std::uint32_t room_ = 0;
 	mutable std::uint8_t *block_ = nullptr;	// one block, for reads that don't cover it whole
 	mutable bool has_refused_ = false;
+	mutable bool has_shared_unchecked_ = false;
 };
 
 } // namespace qos::programs::detail

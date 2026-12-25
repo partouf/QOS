@@ -89,7 +89,7 @@ is
   | 8  | 4  | version, 1 |
   | 12 | 4  | content size N |
   | 16 | 4  | block size, 4096 |
-  | 20 | 4  | reserved, 0 |
+  | 20 | 4  | permissions: bit 0, `WRITABLE_CODE` (below); an unknown bit counts as not signed |
   | 24 | 8  | key id: BLAKE2b of the public key, 8 bytes long |
   | 32 | 64 | signature |
 
@@ -151,6 +151,61 @@ is
   development one.
 - **`sbin/update`** checks a module the same way before it installs it.
 
+## The permission for a JIT compiler
+
+A JIT compiler (V8 in Node) writes code and runs it in the same memory.
+QOS gives no program pages that are writable and executable at once,
+except one whose signature allows it (`qossign sign --allow-jit`,
+`signed_file::WRITABLE_CODE`). The choices (the user's, 2026-12-25):
+
+- **A permission of its own, in the signature:** not a group (Node stays
+  in group 4 or 5 and gets nothing else), not a list of paths (files on
+  FAT can be replaced by any program).
+- **Really both at once.** Switching pages between writable and executable
+  on page faults was considered: it needs a TLB shootdown, and protects
+  little, since whoever can write to such a page gets it switched. What
+  protects is which programs are signed for it.
+- **A copy (`fork`) has it as its original,** its code pages included; what
+  a program starts has it only if its own file is signed for it, checked
+  again at every `execve`. (First: the program and its threads only. The
+  user widened it, on the condition that a program that isn't signed for
+  it can't get at it: Node starts Node this way.)
+- **No leniency on a development image:** a signature that is missing or
+  doesn't match gives no permission; the development key counts there.
+- **`PROTECT_PAGES` stays as it was for every other program,** also making
+  written pages executable in a program without threads.
+
+How: QKernel reads the permission as it loads a program, in any group, and
+gives it only when the program and all its libraries were checked
+(`SignedFiles::allows_writable_code`, `Program::may_write_code`).
+`PROTECT_PAGES` with `WRITABLE_CODE` then makes a range such memory
+(`qos/kernel/writable_code.h`). Rights are only added, so it works with
+threads without a shootdown. Pages that aren't there come zeroed when
+first touched, 16 at a time, from the boot processor: V8 asks for 512MB
+and uses about 1MB. 64-bit only.
+
+**Linux programs:** the build signs `bin/linux` with the permission. It
+checks the Linux program's own signature (`Src/user/linux/signatures.cpp`),
+and before it runs one that isn't signed for it, it gives the permission
+up for good (`programs::drop_jit`), so that program's code can't use
+it. A program that has it is read block by block against its signature, its
+loader too, and it can map no unsigned file privately, as code or as data
+(`LD_PRELOAD` of an unsigned library is refused): data alone can lead
+signed code astray, through the loader's relocations and constructors.
+Reading an unsigned file (`read`) stays possible. A copy that starts a
+program not signed for it gives up its own permission only; a program
+with threads can't `execve` to one until they have ended (exit code 126).
+
+What this doesn't do: whoever may run the signed Node can have it run any
+script, so its JIT compiles what others wrote. The signature says that
+Node is trusted to do that; `bin/linux` shares its address space with the
+program and doesn't contain a hostile one. The permission gives no other
+rights: the program stays in its group.
+
+`tools/sign_release.sh` signs `bin/linux` a second time for this (it asks
+for the passphrase again). Tests: `data/test/linux_jit` and `linux_nojit`
+(`Src/user/linux/tests/jit.c`).
+
 ## The keys on the build machine: `tools/qossign`
 
 A host tool in C++ with Monocypher, built like `qosfs`
@@ -159,7 +214,7 @@ Output/qossign`; `tools/build_lib.sh` builds it when it is missing).
 
     qossign keygen development|release KEYFILE    make a key (release: asks a passphrase twice)
     qossign public KEYFILE                        the key file line: "development <hex>"
-    qossign sign KEYFILE FILE...                  sign (or sign again) files in place
+    qossign sign [--allow-jit] KEYFILE FILE...    sign (or sign again) files in place
     qossign check [--release] KEYS FILE...        check files against a key file as QKernel does
     qossign strip FILE...                         remove a signature
 

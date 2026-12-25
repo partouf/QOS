@@ -445,6 +445,12 @@ QOS_CALL bool has_flags(const std::uintptr_t page, const std::uint32_t flags)
 	return has_table(page, d) && (table(d)[table_index(page)] & (flags | PRESENT)) == (flags | PRESENT);
 }
 
+QOS_CALL bool is_executable(const std::uintptr_t page)
+{
+	std::uint32_t d = 0;
+	return has_table(page, d) && (table(d)[table_index(page)] & (PRESENT | ENTRY_NO_EXECUTE)) == PRESENT;
+}
+
 QOS_CALL void unmap(const std::uintptr_t page)
 {
 	std::uint32_t d = 0;
@@ -649,7 +655,7 @@ QOS_CALL UserPages count_user_pages()
 	return pages;
 }
 
-QOS_CALL bool copy_user_pages(const Space copy)
+QOS_CALL bool copy_user_pages(const Space copy, const bool keeps_writable_code)
 {
 	// some at a time: copied with the active space, then mapped in copy
 	struct Copied {
@@ -686,8 +692,11 @@ QOS_CALL bool copy_user_pages(const Space copy)
 				continue;
 			}
 			const auto page = covered_from(d) + std::uintptr_t{t} * PAGE_SIZE;
-			const auto flags = (static_cast<std::uint32_t>(entry) & (WRITABLE | USER | SHARED | BY_PROGRAM))
+			auto flags = (static_cast<std::uint32_t>(entry) & (WRITABLE | USER | SHARED | BY_PROGRAM))
 				| ((entry & ENTRY_NO_EXECUTE) != 0 ? NO_EXECUTE : 0);
+			if (!keeps_writable_code && (flags & (WRITABLE | BY_PROGRAM)) == (WRITABLE | BY_PROGRAM)) {
+				flags |= NO_EXECUTE;
+			}
 			auto frame = frame_of(entry);
 			if ((flags & SHARED) == 0) {
 				frame = frames::allocate();

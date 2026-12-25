@@ -256,6 +256,9 @@ QOS_CALL void make_read_only(std::uintptr_t page);
 // (those kept in the entry: not NO_EXECUTE)
 QOS_CALL bool has_flags(std::uintptr_t page, std::uint32_t flags);
 
+// Whether the page containing virtual address page is mapped and may be executed
+QOS_CALL bool is_executable(std::uintptr_t page);
+
 // Remove the mapping of the page containing virtual address page (the
 // page table stays, even when it becomes empty)
 QOS_CALL void unmap(std::uintptr_t page);
@@ -304,7 +307,9 @@ QOS_CALL UserPages count_user_pages();
 // frame. False if no frames are left (destroy_space frees what is there).
 // On the boot processor (the scratch page), and nothing may change the
 // active space meanwhile.
-QOS_CALL bool copy_user_pages(Space copy);
+// Pages both writable and executable (qos/kernel/writable_code.h) are only
+// writable in the copy unless keeps_writable_code.
+QOS_CALL bool copy_user_pages(Space copy, bool keeps_writable_code);
 
 // Load CR3 with space
 QOS_CALL void activate(Space space);

@@ -24,7 +24,9 @@ void usage()
 		"\n"
 		"  keygen development|release KEYFILE   make a key (release: asks a passphrase twice)\n"
 		"  public KEYFILE                       its line for etc/trusted_keys\n"
-		"  sign KEYFILE FILE...                 sign files in place (a signature there is replaced)\n"
+		"  sign [--allow-jit] KEYFILE FILE...   sign files in place (a signature there is replaced,\n"
+		"                                       with what it allowed); --allow-jit: the program may\n"
+		"                                       have memory writable and executable at once\n"
 		"  check [--release] KEYS FILE...       check files against a trusted key file as QKernel\n"
 		"                                       does (--release: as a release image, development\n"
 		"                                       keys ignored); exit 1 if one isn't validly signed\n"
@@ -123,8 +125,12 @@ int show_public(const std::vector<std::string> &arguments)
 	return 0;
 }
 
-int sign(const std::vector<std::string> &arguments)
+int sign(std::vector<std::string> arguments)
 {
+	const bool allows_jit = !arguments.empty() && arguments[0] == "--allow-jit";
+	if (allows_jit) {
+		arguments.erase(arguments.begin());
+	}
 	if (arguments.size() < 2) {
 		usage();
 		return 2;
@@ -172,7 +178,7 @@ int sign(const std::vector<std::string> &arguments)
 		const auto content = content_of(*file);
 		std::vector<std::uint8_t> table(signed_file::table_bytes(static_cast<std::uint32_t>(content.size())));
 		signed_file::Trailer trailer;
-		signed_file::sign(content, key->secret, table, trailer);
+		signed_file::sign(content, key->secret, table, trailer, allows_jit ? signed_file::WRITABLE_CODE : 0);
 		std::vector<std::uint8_t> signed_bytes(content.begin(), content.end());
 		signed_bytes.insert(signed_bytes.end(), table.begin(), table.end());
 		const auto *const trailer_bytes = reinterpret_cast<const std::uint8_t *>(&trailer);
@@ -218,7 +224,8 @@ int check(std::vector<std::string> arguments)
 		}
 		const auto checked = signed_file::check(*file, keys, !is_release);
 		if (checked.check == signed_file::Check::VALID) {
-			std::cout << arguments[i] << ": signed with a " << kind_name(checked.kind) << " key\n";
+			std::cout << arguments[i] << ": signed with a " << kind_name(checked.kind) << " key"
+				<< ((checked.permissions & signed_file::WRITABLE_CODE) != 0 ? ", may write code (JIT)" : "") << "\n";
 		} else {
 			std::cout << arguments[i] << ": " << signed_file::describe(checked.check) << "\n";
 			result = 1;

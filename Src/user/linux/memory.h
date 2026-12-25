@@ -34,6 +34,10 @@ void give_back_all();	// every page taken for the program (an exec)
 // (QKernel's PROTECT_PAGES), kept so that remap gives moved pages the same;
 // false if refused
 bool set_rights(std::uintptr_t start, std::uint32_t count, qos::syscall::Protection protection);
+// Whether the Linux program is signed to have memory writable and
+// executable at once (signatures.h): then map() takes private mappings
+// only from signed files
+void set_may_write_code(bool may);
 // libposix's shared memory (memfd_create) placed in that range by this
 // layer, beside the program's pages; once, before the program starts
 void place_shared_memory();
@@ -42,7 +46,8 @@ void place_shared_memory();
 // the heap, unless it needs the pages below it: a file's contents (read
 // into them: a private copy; MAP_SHARED only read-only), a chosen
 // address (MAP_FIXED: what was there of the program's goes first), or
-// code (PROT_EXEC; never writable as well); /dev/fb0 and fb1 as framebuffer.h says
+// code (PROT_EXEC; writable as well only in a program signed for it, and
+// not a file's); /dev/fb0 and fb1 as framebuffer.h says
 std::intptr_t map(std::uintptr_t address, std::uintptr_t length, std::uint32_t protection, std::uint32_t flags,
 	std::int32_t descriptor, std::uint64_t offset);
 std::int32_t unmap(std::uintptr_t address, std::uintptr_t length);
@@ -73,6 +78,8 @@ void unmap_all();
 // TLB shootdown). PROT_NONE is read only (QOS has no pages without rights).
 // The heap's pages stay readable and writable: anything but PROT_EXEC is
 // accepted for them (glibc's thread stacks ask; a guard page isn't kept).
+// Writable and executable: in a program signed for it, also with threads;
+// a reservation's pages then come when first touched (V8: 512MB).
 std::int32_t protect(std::uintptr_t address, std::uint32_t length, std::uint32_t protection);
 
 #if defined(__x86_64__)

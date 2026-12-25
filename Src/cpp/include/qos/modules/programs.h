@@ -196,6 +196,14 @@ static_assert(sizeof(Origin) == 140);
 // for origin: bin/linux, whose program changes with exec
 void set_command(std::string_view command);
 
+// programs::drop_jit() -> the calling program, signed for
+// memory writable and executable at once (PROTECT_PAGES' WRITABLE_CODE),
+// may have none from now on, and what it had is only writable: bin/linux,
+// before it runs a Linux program not signed for it. True also if it wasn't
+// signed for it; false, with nothing changed, while it has threads. Open
+// to programs.
+[[nodiscard]] bool drop_jit();
+
 constexpr std::uint32_t RUN_ARGUMENT_BYTES = 1024;	// what the overload below packs
 constexpr std::uint32_t RUN_REDIRECT_BYTES = 256;
 

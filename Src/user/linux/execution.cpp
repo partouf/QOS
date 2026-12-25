@@ -183,6 +183,12 @@ std::int32_t run(std::string path, std::vector<std::string> arguments, std::vect
 	files::close_for_exec();
 	process::forget_handlers();
 	memory::unmap_all();
+	const bool may_write_code = elf_file::may_write_code(*program);
+	if (!may_write_code && !programs::drop_jit()) {
+		detail::report(own_path, "not signed for a JIT, and the program before it, which is, still has threads");
+		qos::runtime::exit(detail::CANT_RUN);
+	}
+	memory::set_may_write_code(may_write_code);
 	const auto image = elf_file::place(*program);
 	if (!image) {
 		detail::report(own_path, image.error());

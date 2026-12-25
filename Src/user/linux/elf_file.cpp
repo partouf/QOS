@@ -50,8 +50,12 @@ struct Header {
 };
 static_assert(sizeof(Header) == (sizeof(std::uintptr_t) == 8 ? 64 : 52));
 
-bool read_at(std::FILE *file, const std::uintptr_t offset, void *into, const std::uintptr_t size)
+bool read_at(const Program &program, const std::uintptr_t offset, void *into, const std::uintptr_t size)
 {
+	if (program.signature) {
+		return program.signature->read(offset, {static_cast<char *>(into), size});
+	}
+	auto *const file = program.file.get();
 	return std::fseek(file, static_cast<long>(offset), SEEK_SET) == 0 && std::fread(into, 1, size, file) == size;
 }
 
@@ -59,10 +63,10 @@ constexpr std::uintptr_t page_of(const std::uintptr_t address) { return address 
 constexpr std::uintptr_t page_up(const std::uintptr_t address) { return page_of(address + qos::runtime::PAGE_SIZE - 1); }
 
 // Whether a note segment is QOS's (its sizes and type before the owner)
-bool is_qos_note(std::FILE *file, const ProgramHeader &segment)
+bool is_qos_note(const Program &program, const ProgramHeader &segment)
 {
 	char start[16];
-	return segment.type == PT_NOTE && segment.file_size >= sizeof(start) && read_at(file, segment.offset, start, sizeof(start))
+	return segment.type == PT_NOTE && segment.file_size >= sizeof(start) && read_at(program, segment.offset, start, sizeof(start))
 		&& std::memcmp(start + 12, "QOS", 4) == 0;
 }
 
@@ -131,7 +135,7 @@ std::expected<Placed, std::string_view> place_object(Program &program)
 		if (segment.type != PT_LOAD || segment.memory_size == 0) {
 			continue;
 		}
-		if (!read_at(program.file.get(), segment.offset, reinterpret_cast<void *>(base + segment.address), segment.file_size)) {
+		if (!read_at(program, segment.offset, reinterpret_cast<void *>(base + segment.address), segment.file_size)) {
 			return std::unexpected{"can't be read"sv};
 		}
 		if (holds(segment, program.headers_offset, headers_size)) {
@@ -159,12 +163,13 @@ std::expected<Program, std::string_view> open(const char *path)
 {
 	using namespace std::literals;
 	Program program{.file{std::fopen(path, "rb")}, .entry = 0, .headers_offset = 0, .headers = {}, .is_qos = false,
-		.is_position_independent = false, .interpreter = {}};
+		.is_position_independent = false, .signature = {}, .interpreter = {}};
 	if (program.file == nullptr) {
 		return std::unexpected{"can't be opened"sv};
 	}
+	program.signature = signatures::SignedFile::open(fileno(program.file.get()));
 	detail::Header header;
-	if (!detail::read_at(program.file.get(), 0, &header, sizeof(header))
+	if (!detail::read_at(program, 0, &header, sizeof(header))
 		|| std::memcmp(header.ident, "\x7f" "ELF", 4) != 0 || header.ident[4] != detail::CLASS || header.ident[5] != 1
 		|| header.machine != detail::MACHINE
 		|| header.program_header_size != sizeof(ProgramHeader) || header.program_header_count > detail::MAX_PROGRAM_HEADERS) {
@@ -173,12 +178,12 @@ std::expected<Program, std::string_view> open(const char *path)
 	program.entry = header.entry;
 	program.headers_offset = header.program_headers;
 	program.headers.resize(header.program_header_count);
-	if (!detail::read_at(program.file.get(), header.program_headers, program.headers.data(),
+	if (!detail::read_at(program, header.program_headers, program.headers.data(),
 		    program.headers.size() * sizeof(ProgramHeader))) {
 		return std::unexpected{"can't be read"sv};
 	}
 	for (const auto &segment : program.headers) {
-		program.is_qos = program.is_qos || detail::is_qos_note(program.file.get(), segment);
+		program.is_qos = program.is_qos || detail::is_qos_note(program, segment);
 	}
 	if (program.is_qos) {
 		return program;
@@ -193,7 +198,7 @@ std::expected<Program, std::string_view> open(const char *path)
 				return std::unexpected{"its interpreter's path is no path"sv};
 			}
 			program.interpreter.resize(segment.file_size);
-			if (!detail::read_at(program.file.get(), segment.offset, program.interpreter.data(), segment.file_size)) {
+			if (!detail::read_at(program, segment.offset, program.interpreter.data(), segment.file_size)) {
 				return std::unexpected{"can't be read"sv};
 			}
 			program.interpreter.resize(program.interpreter.find('\0'));	// it ends with one
@@ -209,6 +214,11 @@ std::expected<Program, std::string_view> open(const char *path)
 	return program;
 }
 
+bool may_write_code(const Program &program)
+{
+	return program.signature && program.signature->may_write_code();
+}
+
 std::expected<Image, std::string_view> place(Program &program)
 {
 	using namespace std::literals;
@@ -218,6 +228,9 @@ std::expected<Image, std::string_view> place(Program &program)
 		interpreter = open(files::place_of(program.interpreter.c_str()).c_str());
 		if (!interpreter) {
 			return std::unexpected{"its interpreter can't be run"sv};
+		}
+		if (may_write_code(program) && !interpreter->signature) {
+			return std::unexpected{"its interpreter isn't signed"sv};
 		}
 		if (interpreter->is_qos || !interpreter->is_position_independent || !interpreter->interpreter.empty()) {
 			return std::unexpected{"its interpreter is no dynamic loader"sv};

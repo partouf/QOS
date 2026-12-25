@@ -2,11 +2,14 @@
 #include "memory.h"
 #include "files.h"
 #include "framebuffer.h"
+#include "signatures.h"
 #include "../compat/posix/shared_memory.h"
 #include "threads.h"
 #include "translation.h"
 
 #include "qos/runtime/pages.h"
+#include "qos/runtime/print.h"
+#include "qos/runtime/stream.h"
 #include "qos/runtime/system_call.h"
 #include "qos/runtime/thread_storage.h"
 
@@ -36,6 +39,10 @@ struct Rights {
 	qos::syscall::Protection protection;
 };
 std::vector<Rights> rights;
+
+bool may_write_code;	// set_may_write_code
+
+constexpr std::uint32_t IN_PAGES = 1u << 31;	// map()'s own flag: not in the heap (no flag of Linux's)
 
 // [start, end) gets protection in the record (WRITABLE: out of it)
 void note_rights(const std::uintptr_t start, const std::uintptr_t end, const qos::syscall::Protection protection)
@@ -68,13 +75,27 @@ bool has_at_least(const std::uintptr_t start, const std::uintptr_t end, const qo
 	if (wanted == qos::syscall::Protection::READ_ONLY) {
 		return true;	// every page can be read
 	}
-	if (wanted == qos::syscall::Protection::WRITABLE) {
-		return is_writable(start, end);
+	if (wanted == qos::syscall::Protection::WRITABLE && is_writable(start, end)) {
+		return true;
 	}
 	auto at = start;
 	while (at < end) {
 		const auto in = std::ranges::find_if(rights, [at](const Rights &range) { return range.start <= at && at < range.end; });
-		if (in == rights.end() || in->protection != wanted) {
+		if (in == rights.end() || (in->protection != wanted && in->protection != qos::syscall::Protection::WRITABLE_CODE)) {
+			return false;
+		}
+		at = in->end;
+	}
+	return true;
+}
+
+// Whether all of [start, end) is writable code
+bool is_writable_code(const std::uintptr_t start, const std::uintptr_t end)
+{
+	auto at = start;
+	while (at < end) {
+		const auto in = std::ranges::find_if(rights, [at](const Rights &range) { return range.start <= at && at < range.end; });
+		if (in == rights.end() || in->protection != qos::syscall::Protection::WRITABLE_CODE) {
 			return false;
 		}
 		at = in->end;
@@ -338,6 +359,38 @@ qos::syscall::Protection protection_of(const std::uint32_t protection)
 		: (protection & PROT_WRITE) != 0 ? qos::syscall::Protection::WRITABLE : qos::syscall::Protection::READ_ONLY;
 }
 
+// length bytes of the file at offset in it to into, zeroed pages (the file
+// may end before: the rest stays 0); 0 or minus the error. In a program
+// that may write code only a signed file's, as they were signed: a library
+// of nothing but data can lead the signed code astray (the loader's
+// relocations and constructors), and what is in an unsigned file can change
+// between a look at it and its use.
+std::int32_t read_file(const std::int32_t descriptor, const std::uint64_t offset, const std::uintptr_t into,
+	const std::uintptr_t length)
+{
+	auto *const bytes = reinterpret_cast<char *>(into);
+	if (may_write_code) {
+		if (const auto file = signatures::SignedFile::open(descriptor)) {
+			const auto there = offset < file->size() ? std::min<std::uint64_t>(length, file->size() - offset) : 0;
+			return file->read(offset, {bytes, there}) ? 0 : -EACCES;
+		}
+		qos::runtime::println(qos::runtime::stream::err(), "linux: {}: not signed: not mapped in a program with a JIT",
+			files::path_behind(descriptor));
+		return -EACCES;
+	}
+	for (std::uintptr_t done = 0; done < length;) {
+		const auto read = pread(descriptor, bytes + done, length - done, static_cast<off_t>(offset + done));
+		if (read < 0) {
+			return -translation::linux_error(errno);
+		}
+		if (read == 0) {
+			break;
+		}
+		done += static_cast<std::uintptr_t>(read);
+	}
+	return 0;
+}
+
 // A mapping in the pages below the heap: at address (MAP_FIXED) or where
 // there is room, length bytes of the file at offset in it (descriptor -1:
 // none), with protection
@@ -363,6 +416,11 @@ std::intptr_t map_pages(const std::uintptr_t address, const std::uintptr_t lengt
 				return (flags & FIXED_NOREPLACE) != 0 ? -EEXIST : -ENOMEM;
 			}
 		}
+		if (is_writable_code(address, address + bytes)) {	// V8 puts its builtins into its code range: it stays that
+			memset(reinterpret_cast<void *>(address), 0, bytes);
+			const auto error = descriptor != -1 ? read_file(descriptor, offset, address, length) : 0;
+			return error != 0 ? error : static_cast<std::intptr_t>(address);
+		}
 		give_back_pages(address, count);
 		forget(address, address + bytes);
 	} else {
@@ -375,24 +433,17 @@ std::intptr_t map_pages(const std::uintptr_t address, const std::uintptr_t lengt
 		return -ENOMEM;
 	}
 	if (descriptor != -1) {
-		auto *const into = reinterpret_cast<char *>(start);
-		for (std::uintptr_t done = 0; done < length;) {
-			const auto read = pread(descriptor, into + done, length - done, static_cast<off_t>(offset + done));
-			if (read < 0) {
-				give_back_pages(start, count);
-				return -translation::linux_error(errno);
-			}
-			if (read == 0) {
-				break;	// the file ends: the rest stays 0
-			}
-			done += static_cast<std::uintptr_t>(read);
+		if (const auto error = read_file(descriptor, offset, start, length); error != 0) {
+			give_back_pages(start, count);
+			return error;
 		}
 	}
 	// (refused, with threads: read only is left writable, as protect does;
 	// executable can't be)
 	if (protection_of(protection) != qos::syscall::Protection::WRITABLE
 		&& !set_rights(start, count, protection_of(protection))
-		&& protection_of(protection) != qos::syscall::Protection::READ_ONLY) {
+		&& protection_of(protection) != qos::syscall::Protection::READ_ONLY
+		&& !(may_write_code && set_rights(start, count, qos::syscall::Protection::WRITABLE_CODE))) {	// a library, with threads
 		give_back_pages(start, count);
 		return -EACCES;
 	}
@@ -426,6 +477,22 @@ bool take_missing(const std::uintptr_t start, const std::uintptr_t end, bool &ha
 		at = gap_end;
 	}
 	return true;
+}
+
+// Writable and executable (mprotect): taken pages, or a reservation, whose
+// missing pages QKernel supplies when they are touched; they count as taken
+std::int32_t make_writable_code(const std::uintptr_t start, const std::uintptr_t length)
+{
+	const auto end = start + whole_pages(length);
+	if (!may_write_code || !is_high(start) || start % qos::runtime::PAGE_SIZE != 0
+		|| (!is_reserved(start, end) && !is_taken(start, end))
+		|| !set_rights(start, static_cast<std::uint32_t>((end - start) / qos::runtime::PAGE_SIZE),
+			qos::syscall::Protection::WRITABLE_CODE)) {
+		return -EACCES;
+	}
+	remove(high_taken, start, end);
+	add(high_taken, start, end);
+	return 0;
 }
 
 // PROT_NONE on a reservation's pages: those it has made read only (what is
@@ -541,6 +608,8 @@ std::uintptr_t free_pages(const std::uint32_t count)
 	}
 	return 0;
 }
+
+void set_may_write_code(const bool may) { detail::may_write_code = may; }
 
 void place_shared_memory()
 {
@@ -664,6 +733,19 @@ std::intptr_t map(const std::uintptr_t address, const std::uintptr_t length, con
 		return -EINVAL;
 	}
 	if ((protection & PROT_WRITE) != 0 && (protection & PROT_EXEC) != 0) {
+#if defined(__x86_64__)
+		if (detail::may_write_code && (flags & MAP_ANONYMOUS) != 0) {
+			const auto start = map(address, length, PROT_READ | PROT_WRITE, flags | detail::IN_PAGES, descriptor, offset);
+			if (start < 0 && start > -4096) {
+				return start;
+			}
+			const auto error = detail::make_writable_code(static_cast<std::uintptr_t>(start), length);
+			if (error != 0) {
+				static_cast<void>(unmap(static_cast<std::uintptr_t>(start), length));
+			}
+			return error != 0 ? error : start;
+		}
+#endif
 		return -EACCES;
 	}
 	const auto screen = (flags & MAP_ANONYMOUS) == 0 ? files::framebuffer_of(descriptor) : std::nullopt;
@@ -680,6 +762,9 @@ std::intptr_t map(const std::uintptr_t address, const std::uintptr_t length, con
 	}
 	const bool is_file = (flags & MAP_ANONYMOUS) == 0;
 	if (is_file && files::is_memory(descriptor)) {
+		if (detail::may_write_code && (flags & MAP_SHARED) == 0) {	// a private copy, as a library is mapped
+			return -EACCES;
+		}
 		void *memory = mmap(nullptr, length, static_cast<int>(protection), static_cast<int>(flags), descriptor,
 			static_cast<off_t>(offset));
 		return memory != MAP_FAILED ? static_cast<std::intptr_t>(reinterpret_cast<std::uintptr_t>(memory))
@@ -704,7 +789,7 @@ std::intptr_t map(const std::uintptr_t address, const std::uintptr_t length, con
 		return static_cast<std::intptr_t>(start);
 	}
 #endif
-	if (is_file || (flags & (MAP_FIXED | FIXED_NOREPLACE)) != 0 || (protection & PROT_EXEC) != 0) {
+	if (is_file || (flags & (MAP_FIXED | FIXED_NOREPLACE | detail::IN_PAGES)) != 0 || (protection & PROT_EXEC) != 0) {
 		return detail::map_pages(address, length, protection, flags, is_file ? descriptor : -1, offset);
 	}
 #if defined(__x86_64__)
@@ -890,7 +975,11 @@ void unmap_all()
 std::int32_t protect(const std::uintptr_t address, const std::uint32_t length, const std::uint32_t protection)
 {
 	if ((protection & PROT_WRITE) != 0 && (protection & PROT_EXEC) != 0) {
+#if defined(__x86_64__)
+		return detail::make_writable_code(address, length);
+#else
 		return -EACCES;
+#endif
 	}
 	if (address >= PAGES_END && !detail::is_high(address)) {
 		// the heap's (libposix's mmap): always readable and writable, which

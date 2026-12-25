@@ -39,9 +39,6 @@ constexpr std::string_view INITIAL_TERM = "xterm";
 // $XDG_RUNTIME_DIR/$WAYLAND_DISPLAY, Docs/Wayland.md)
 constexpr std::string_view INITIAL_XDG_RUNTIME_DIR = "/run";
 constexpr std::string_view INITIAL_WAYLAND_DISPLAY = "wayland-0";
-// Node.js only runs here with V8's JIT off (Docs/LinuxPrograms.md): its
-// threads would make pages executable while they run, which QKernel refuses
-constexpr std::string_view INITIAL_NODE_OPTIONS = "--jitless";
 
 struct Member {
 	std::uint32_t program;
@@ -111,8 +108,7 @@ bool init()
 	detail::state->initial = {{"PATH", std::string{detail::INITIAL_PATH}}, {"HOME", std::string{detail::INITIAL_HOME}},
 		{"SHELL", std::string{detail::INITIAL_SHELL}}, {"TERM", std::string{detail::INITIAL_TERM}},
 		{"XDG_RUNTIME_DIR", std::string{detail::INITIAL_XDG_RUNTIME_DIR}},
-		{"WAYLAND_DISPLAY", std::string{detail::INITIAL_WAYLAND_DISPLAY}},
-		{"NODE_OPTIONS", std::string{detail::INITIAL_NODE_OPTIONS}}};
+		{"WAYLAND_DISPLAY", std::string{detail::INITIAL_WAYLAND_DISPLAY}}};
 	detail::ended_mailbox = events::new_mailbox();
 	return detail::ended_mailbox != events::NONE
 		&& events::subscribe(detail::ended_mailbox, events::find_topic(programs::TOPIC), events::ANY) != events::NONE;

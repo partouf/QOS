@@ -55,6 +55,10 @@ while read -r directory name group flags; do
 done < "$LIST"
 echo "Signing $# files with $RELEASE_KEY"
 "$QOSSIGN" sign "$RELEASE_KEY" "$@"
+# bin/linux again, with the permission it hands on (tools/build_lib.sh, signing_options)
+if [ -f "$WORK/bin.linux" ]; then
+	"$QOSSIGN" sign --allow-jit "$RELEASE_KEY" "$WORK/bin.linux"
+fi
 while read -r directory name group flags; do
 	# shellcheck disable=SC2086
 	"$QOSFS" "$IMAGE" put $flags -g "$group" --grow "$WORK/$directory.$name" "$directory/$name" > /dev/null

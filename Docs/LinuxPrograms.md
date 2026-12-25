@@ -486,6 +486,7 @@ call keeps the other registers, the red zone and `XMM0`, `brk`, `mmap`,
 through `AT_SYSINFO`) and `linux /data/test/linux_int80` (every call an
 `INT 0x80`; also `brk` and `mmap2`). Both check what they do and exit with 42.
 `linux_mremap` (`mremap.c`) checks `mremap`: shrinking in place, moving with what is in it, and code moved as Bun moves its own (aside with `MREMAP_DONTUNMAP`, then onto a reservation with `MREMAP_FIXED`) and called there.
+`linux_jit allowed UNSIGNED_PROGRAM...` and `linux_nojit refused` (`jit.c`): memory writable and executable at once, in a program signed for it and in one signed without (`Signing.md`).
 `linux_glibc` is a static glibc program that checks files, errors, time,
 random bytes and limits through the C library (also `setitimer` with
 `SIGALRM`, `alarm`, and links refused with `EPERM`). `linux_exec` replaces itself with `execve` 33
@@ -498,8 +499,9 @@ Node.js (2026-12-20): the official build of Node 24.15 (glibc, dynamic; its
 libraries `libstdc++`, `libgcc_s`, `libdl`, `libpthread`, `libm`, `libc`
 in `/data/linux/lib/x86_64-linux-gnu`, as `ldd` lists them) runs with
 `--jitless`, in QEMU and on the E-350: `linux /data/node/node --jitless
-SCRIPT`. Without it V8 makes its JIT's pages executable while its threads
-run, which QKernel refuses (no TLB shootdown, `OpenWork.md`); the other
+SCRIPT`. Without it V8 asks for a code range of 512MB, writable and
+executable at once, which only a program signed for it gets ("Node with
+its JIT", below); the other
 rights it takes away are left as they are (below, "Pages with threads").
 Claude Code 2.1.112, the last one published as JavaScript (`cli.js` of
 the npm package `@anthropic-ai/claude-code`; later ones are Bun
@@ -515,6 +517,26 @@ cache writes with `pwritev` (296): `preadv`, `pwritev` and their `2` forms
 are there since (`files::read_parts_at`, `write_parts_at`: offset -1 the
 descriptor's position, `RWF_HIPRI` and `RWF_NOWAIT` taken as hints,
 `RWF_DSYNC`/`RWF_SYNC` an `fsync` after the write, others `EOPNOTSUPP`).
+
+Node with its JIT (2026-12-25, Node 26.15.1 in QEMU): sign `node` with
+`qossign sign --allow-jit KEY node` and its loader and libraries with
+`qossign sign KEY FILE...` (`Signing.md`, "The permission for a JIT
+compiler"), and start it: `linux /data/node/node --single-threaded SCRIPT`.
+One that isn't signed for it stops as it starts, unless it gets
+`--jitless` (also as `NODE_OPTIONS=--jitless`, which was in every
+program's environment until 2026-12-25).
+With `--single-threaded` (or `--no-concurrent-recompilation
+--no-concurrent-sparkplug`) V8 compiles on the thread that needs the code;
+by default on another, which shares the main thread's core and gets its
+turn only when that rests.
+
+| | default | `--single-threaded` | `--jitless` | Linux, default |
+|---|---|---|---|---|
+| a loop of integers | 145-182 ms | 49 ms | 788-823 ms | 45-57 ms |
+| 400 functions, regular expressions, JSON | 185-237 ms | 93-98 ms | 228-229 ms | 65-87 ms |
+
+`npm --version` takes about 1 s with each. A Node that Node starts itself
+has its JIT too (`fork` and `execve`). Not tried on the E-350.
 
 A program made by others: Ubuntu's 32-bit BusyBox (`apt-get download
 busybox-static:i386`, unpacked with `dpkg-deb -x`, 272 tools in one static

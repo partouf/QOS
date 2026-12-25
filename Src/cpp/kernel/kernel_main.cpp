@@ -34,6 +34,7 @@
 #include "qos/kernel/signatures.h"
 #include "qos/kernel/symbols.h"
 #include "qos/kernel/threads.h"
+#include "qos/kernel/writable_code.h"
 #include "qos/abi/syscall.h"
 #include "qos/uart.h"
 #include "qos/vga.h"
@@ -108,6 +109,7 @@ QOS_C_CALL void kernel_main(const qos::BootInfo *info)
 	qos::syscall::prepare_core(reinterpret_cast<std::uintptr_t>(&qos::cpu::get(0).gdt.tss));
 #endif
 	qos::idt::init();
+	qos::writable_code::init();
 	qos::fpu::init();
 	qos::pic::init();	// IRQs to 0x20-0x2F, all masked (Docs/APIC.md, milestone 2)
 	qos::irq::init();

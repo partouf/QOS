@@ -290,15 +290,17 @@ enum Number : std::uint32_t {
 	// PROTECT_PAGES: change the rights of pages MAP_PAGES made.
 	//   EBX (RDI): the address (of a page)
 	//   ECX (RSI): how many pages
-	//   EDX (RDX): a Protection: READ_ONLY, WRITABLE or EXECUTABLE (and read only)
+	//   EDX (RDX): a Protection: READ_ONLY, WRITABLE, EXECUTABLE (and read only) or WRITABLE_CODE
 	//   -> 0; ERROR, with nothing changed, if one of the pages isn't MAP_PAGES's, or the program
 	//     has threads (their cores would go on with the old rights); shared pages never
 	//     EXECUTABLE, WRITABLE only with a writable token
 	//   Runs on: the caller's core
 	//   See: qos/runtime/pages.h (qos::runtime::protect_pages; bin/linux's mprotect);
 	//     Docs/Kernel.md, Docs/LinuxPrograms.md
-	//   Never writable and executable at once. On the caller's core because its TLB must forget
-	//     the old rights.
+	//   Never writable and executable at once, but for WRITABLE_CODE: only a program signed for
+	//     it (Docs/Signing.md) that hasn't given it up (programs::drop_jit), also
+	//     with threads; pages of the range that aren't there come zeroed when first touched. On
+	//     the caller's core because its TLB must forget the old rights.
 	PROTECT_PAGES = FIRST + 19,
 	// LINUX_ENTRY: set where the program's system calls with Linux's numbers (below FIRST) go.
 	//   EBX (RDI): the address of the program's own entry for them; 0: none, as at the start
@@ -416,6 +418,7 @@ enum class Protection : std::uint32_t {
 	READ_ONLY = 0,
 	WRITABLE = 1,
 	EXECUTABLE = 2,
+	WRITABLE_CODE = 3,	// writable and executable; only for a program signed for it
 };
 
 // Where a program finds the trampoline of a module export (LOOKUP's Id): one

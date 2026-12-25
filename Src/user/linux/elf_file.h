@@ -5,10 +5,13 @@
 // itself through mmap) next to it
 #pragma once
 
+#include "signatures.h"
+
 #include <cstdint>
 #include <cstdio>
 #include <expected>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -64,11 +67,15 @@ struct Program {
 	std::vector<ProgramHeader> headers;
 	bool is_qos;	// it has QOS's note (qos/abi/program_note.h): not one to load here
 	bool is_position_independent;	// ET_DYN: where there is room
+	std::optional<signatures::SignedFile> signature;	// if it is signed: read through it
 	std::string interpreter;	// PT_INTERP's path, empty: none (a static program)
 };
 
 // Open and check the file at path; else why it can't be run
 std::expected<Program, std::string_view> open(const char *path);
+
+// Whether it is signed to have memory writable and executable at once
+bool may_write_code(const Program &program);
 
 // Its segments into pages below the heap (memory.h), each with the
 // protection it asks for, after clearing those of the program before, and

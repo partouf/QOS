@@ -15,6 +15,7 @@
 #include "qos/kernel/symbols.h"
 #include "qos/kernel/threads.h"
 #include "qos/kernel/usermode.h"
+#include "qos/kernel/writable_code.h"
 
 #include <cstdint>
 #include <span>
@@ -127,8 +128,9 @@ void start_counting(Program *program)
 
 // Whether the running program may change count pages from address: all from
 // map_pages (nothing QKernel mapped for it, or for itself), and no other
-// thread of it on another core, whose TLB would keep them as they are
-bool may_change_pages(const std::uintptr_t address, const std::uint32_t count)
+// thread of it on another core, whose TLB would keep them as they are.
+// may_be_missing: also writable code not touched yet
+bool may_change_pages(const std::uintptr_t address, const std::uint32_t count, const bool may_be_missing = false)
 {
 	const auto *program = running_here();
 	if (program == nullptr || threads::has_threads(*program) || !is_room_for_pages(*program, address, count)) {
@@ -136,7 +138,8 @@ bool may_change_pages(const std::uintptr_t address, const std::uint32_t count)
 	}
 	const auto end = address + count * paging::PAGE_SIZE;
 	for (std::uintptr_t page = address; page < end; page += paging::PAGE_SIZE) {
-		if (!paging::has_flags(page, paging::USER | paging::BY_PROGRAM)) {
+		if (!paging::has_flags(page, paging::USER | paging::BY_PROGRAM)
+			&& !(may_be_missing && !paging::is_mapped(page) && writable_code::covers(program->number, page))) {
 			return false;
 		}
 	}
@@ -174,6 +177,11 @@ bool Files::may_share_unchecked(const std::string_view) const
 }
 
 bool Files::has_refused() const
+{
+	return false;
+}
+
+bool Files::allows_writable_code() const
 {
 	return false;
 }
@@ -280,7 +288,10 @@ QOS_CALL NotCopied copy(const Program &original, const std::uintptr_t entry, con
 		linker::release(libraries);
 		return NotCopied::NO_MEMORY;
 	}
-	if (!paging::copy_user_pages(space) || !shared_pages::copy(original.number, detail::last_number + 1)) {
+	const auto number = detail::last_number + 1;
+	if (!paging::copy_user_pages(space, original.may_write_code) || !writable_code::copy(original.number, number)
+		|| !shared_pages::copy(original.number, number)) {
+		writable_code::release(number);
 		paging::destroy_space(space);	// leaves the shared blocks' frames: SHARED
 		linker::release(libraries);
 		return NotCopied::NO_MEMORY;
@@ -501,6 +512,11 @@ QOS_CALL shared_pages::Mapped map_shared_pages(const std::uintptr_t address, con
 
 QOS_CALL bool protect_pages(const std::uintptr_t address, const std::uint32_t count, const syscall::Protection protection)
 {
+	if (protection == syscall::Protection::WRITABLE_CODE) {
+		const auto *const program = detail::running_here();
+		return program != nullptr && detail::is_room_for_pages(*program, address, count)
+			&& writable_code::allow(*program, address, count);
+	}
 	if (protection > syscall::Protection::EXECUTABLE || !detail::may_change_pages(address, count)
 		|| !shared_pages::may_protect(detail::running_here()->number, address, count, protection)) {
 		return false;
@@ -518,13 +534,15 @@ QOS_CALL bool protect_pages(const std::uintptr_t address, const std::uint32_t co
 
 QOS_CALL bool unmap_pages(const std::uintptr_t address, const std::uint32_t count)
 {
-	if (!detail::may_change_pages(address, count)) {
+	if (!detail::may_change_pages(address, count, true)) {
 		return false;
 	}
 	if (shared_pages::has_shared(address, count)) {	// exactly one mapping of a shared block, or nothing
 		return shared_pages::unmap(detail::running_here()->number, address, count);
 	}
-	detail::unmap_and_free(address, address + count * paging::PAGE_SIZE);
+	const auto end = address + std::uintptr_t{count} * paging::PAGE_SIZE;
+	detail::unmap_and_free(address, end);
+	writable_code::forget(detail::running_here()->number, address, end);
 	return true;
 }
 
@@ -583,6 +601,7 @@ QOS_CALL void end(const Program &program, const std::uint32_t exit_code)
 
 QOS_CALL void free_memory(const Program &program)
 {
+	writable_code::release(program.number);
 	shared_pages::release(program.number);	// the shared blocks' pages: the last mapping frees them
 	paging::destroy_space(program.space);	// not the libraries' SHARED pages:
 	linker::release(program.libraries);	// their last user frees them

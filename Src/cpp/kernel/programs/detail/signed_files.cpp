@@ -66,17 +66,17 @@ SignedFiles::Opened *SignedFiles::open(const std::string_view path) const
 	}
 	memcpy(copy, path.data(), path.size());
 	auto &file = files_[count_++];
-	file = Opened{copy, static_cast<std::uint32_t>(path.size()), file_size, nullptr, false};
+	file = Opened{copy, static_cast<std::uint32_t>(path.size()), file_size, nullptr, false, 0};
 	const bool is_required = need_ == Need::SIGNED;
-	if (!is_required && path == program_path_) {
-		return &file;	// read as it is
-	}
 
 	// its trailer, its table, the signature over them
 	std::uint8_t tail[signed_file::TRAILER_BYTES];
 	const auto trailer = file_size < sizeof(tail)
 			|| !disk_.read(path, file_size - static_cast<std::uint32_t>(sizeof(tail)), {reinterpret_cast<char *>(tail), sizeof(tail)})
 		? std::nullopt : signed_file::trailer_of(tail, file_size);
+	if (!is_required && path == program_path_ && (!trailer || trailer->permissions == 0)) {
+		return &file;	// read as it is
+	}
 	auto check = signed_file::Check::UNSIGNED;
 	if (trailer) {
 		file.size = trailer->content_size;
@@ -97,7 +97,9 @@ SignedFiles::Opened *SignedFiles::open(const std::string_view path) const
 			: !signed_file::is_signed_by(*trailer, {file.table, table_bytes}, key->key) ? signed_file::Check::BAD_SIGNATURE
 			: signed_file::Check::VALID;
 	}
-	if (check != signed_file::Check::VALID) {
+	if (check == signed_file::Check::VALID) {
+		file.permissions = trailer->permissions;
+	} else {
 		heap::free(file.table);
 		file.table = nullptr;	// read unchecked, if at all
 		file.is_refused = is_required && !signatures::may_use(path, check);
@@ -218,6 +220,7 @@ bool SignedFiles::is_checked(const std::string_view path) const
 
 bool SignedFiles::may_share_unchecked(const std::string_view path) const
 {
+	has_shared_unchecked_ = true;
 	if (need_ != Need::SIGNED) {
 		return true;
 	}
@@ -225,6 +228,20 @@ bool SignedFiles::may_share_unchecked(const std::string_view path) const
 		: ": loaded unchecked by another program: used anyway (development image)"sv);
 	has_refused_ = has_refused_ || signatures::IS_RELEASE_IMAGE;
 	return !signatures::IS_RELEASE_IMAGE;
+}
+
+bool SignedFiles::allows_writable_code() const
+{
+	bool is_allowed = false;
+	for (std::uint32_t i = 0; i < count_; ++i) {
+		const auto &file = files_[i];
+		if (file.table == nullptr) {
+			return false;
+		}
+		is_allowed = is_allowed || (std::string_view{file.path, file.path_length} == program_path_
+			&& (file.permissions & signed_file::WRITABLE_CODE) != 0);
+	}
+	return is_allowed && !has_shared_unchecked_;
 }
 
 bool SignedFiles::has_refused() const

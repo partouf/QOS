@@ -54,11 +54,12 @@ std::vector<std::uint8_t> content_of_size(const std::size_t size)
 	return content;
 }
 
-std::vector<std::uint8_t> signed_copy(const std::vector<std::uint8_t> &content, const KeyPair &key)
+std::vector<std::uint8_t> signed_copy(const std::vector<std::uint8_t> &content, const KeyPair &key,
+	const std::uint32_t permissions = 0)
 {
 	std::vector<std::uint8_t> table(signed_file::table_bytes(static_cast<std::uint32_t>(content.size())));
 	signed_file::Trailer trailer;
-	signed_file::sign(content, key.secret, table, trailer);
+	signed_file::sign(content, key.secret, table, trailer, permissions);
 	std::vector<std::uint8_t> file = content;
 	file.insert(file.end(), table.begin(), table.end());
 	const auto *const bytes = reinterpret_cast<const std::uint8_t *>(&trailer);
@@ -139,8 +140,19 @@ void failures_of_checks()
 	changed[good.size() - 1] ^= 1;	// in the signature
 	check("a changed signature byte", signed_file::check(changed, keys, false).check == signed_file::Check::BAD_SIGNATURE);
 	changed = good;
-	changed[good.size() - 96 + 20] = 1;	// reserved
-	check("a reserved field not 0", signed_file::check(changed, keys, false).check == signed_file::Check::UNSIGNED);
+	changed[good.size() - 96 + 20] = 2;
+	check("an unknown permission", signed_file::check(changed, keys, false).check == signed_file::Check::UNSIGNED);
+	changed[good.size() - 96 + 20] = 1;
+	const auto forged = signed_file::check(changed, keys, false);
+	check("a permission added after signing", forged.check == signed_file::Check::BAD_SIGNATURE && forged.permissions == 0);
+	check("no permission unless given", signed_file::check(good, keys, false).permissions == 0);
+	const auto with_jit = signed_copy(content, release, signed_file::WRITABLE_CODE);
+	const auto allowed = signed_file::check(with_jit, keys, false);
+	check("a permission given", allowed.check == signed_file::Check::VALID && allowed.permissions == signed_file::WRITABLE_CODE);
+	changed = with_jit;
+	changed[with_jit.size() - 96 + 20] = 0;
+	check("a permission taken away after signing", signed_file::check(changed, keys, false).check
+		== signed_file::Check::BAD_SIGNATURE);
 
 	// another key's id with this key's signature: the id is signed too
 	auto relabelled = signed_copy(content, stranger);

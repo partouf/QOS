@@ -219,8 +219,9 @@ QOS; the others are from the build machine's trace and QOS's code.
    The stack areas are a layout choice.
 5. **Rights of pages in a program with threads:** `PROTECT_PAGES` is
    refused then (no TLB shootdown), so a reservation's pages can be made
-   writable but not read only or code. V8's JIT changes code pages between
-   writable and executable. A kernel choice.
+   writable but not read only or code. V8's JIT wants its code range
+   writable and executable at once: possible since 2026-12-25 for a
+   program signed for it (`Signing.md`; done for Node, not tried here).
 6. **`/proc`:** `/proc/N/task/N/status`, `/proc/N/stat`, `/proc/self/fd`,
    `/proc/self/maps`, `/proc/self/cmdline`, `/proc/stat` and more; QOS's
    `/proc/self` has `exe` only (`FsLayers.md`).

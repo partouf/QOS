@@ -245,6 +245,7 @@ Started load_and_start(cpu::Cpu &core, const std::string_view name, const progra
 		return failed(run::Result::NOT_A_PROGRAM);
 	}
 	program.group = redirect.group;
+	program.may_write_code = files.allows_writable_code();
 	const auto *parent = running_entry(redirect.parent);
 	program.family = parent != nullptr ? parent->program.family : program.number;
 	if (redirect.limits != nullptr) {

@@ -82,6 +82,8 @@ BITS 64					; the stubs in their 64-bit forms
 
 %include	"usermode.inc"
 
+%include	"page_fault.inc"
+
 
 
 SECTION .note.GNU-stack noalloc noexec nowrite progbits
