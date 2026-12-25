@@ -21,8 +21,8 @@
 //          per link, and only when 0-3 had nothing).
 //     A library is known by the path it was found at: another path is
 //     another library, even with the same file in it.
-//   - Where: each path gets its place in [LIBRARY_START, LIBRARY_END) the
-//     first time it is loaded, the same in every program after that.
+//   - Where: in [LIBRARY_START, LIBRARY_END), at the same address in every
+//     program while any uses it; loaded again later, maybe at another.
 //   - Shared: while programs use a library, QKernel keeps it as it was
 //     loaded first (a snapshot: the file isn't read again). Its code and
 //     read-only pages are mapped SHARED into every program that uses it
@@ -37,27 +37,20 @@
 //     -shared, a sysv DT_HASH, -z now), every PT_LOAD on pages of its own;
 //     code read + execute, everything else NO_EXECUTE, read-only data and
 //     PT_GNU_RELRO read-only after the relocations.
-//   - Relocations: R_386_RELATIVE, R_386_32, R_386_GLOB_DAT,
-//     R_386_JUMP_SLOT, and in the program R_386_COPY (a library's
-//     variable it uses: copied into the program's .bss, which the
-//     libraries then use too). Anything else (TLS, ifunc, DT_TEXTREL,
-//     DT_RELA, DT_INIT / DT_FINI, a library's DT_PREINIT_ARRAY) refuses
-//     the program.
+//   - Relocations (detail/relocate.cpp): a COPY in the program puts a
+//     library's variable into the program's .bss, which the libraries then
+//     use too. TLS, ifunc, DT_TEXTREL, DT_INIT / DT_FINI and a library's
+//     DT_PREINIT_ARRAY refuse the program.
 //   - Symbols: looked up in the program first, then in the libraries in
 //     the order they were loaded (breadth first), then among the module
 //     exports for programs (a trampoline). So a library takes its C
 //     library from the program, which links it statically and exports it:
 //     one heap, one errno. An undefined weak symbol becomes 0.
 //
-// Locking: the places (paths, addresses, snapshots, how many programs use
-// each; a table that grows, one place per library path loaded since boot,
-// never moved or freed) are shared by all programs, under a lock of their
-// own, held only for short updates. A place is UNUSED, LOADING (one link makes its
-// snapshot; another that wants it waits), RESIDENT (a program that maps it
-// holds it, so its snapshot can't go meanwhile) or FREEING (its last user
-// went). The rest of a link is its call's (on the stack and the kernel heap). Loading still
-// happens on the boot processor only (programs::run): copying the
-// templates uses SCRATCH_PAGE, which is the boot processor's
+// Locking: the places (detail/places.h) are shared by all programs, under a
+// lock of their own, held only for short updates; the rest of a link is its
+// call's. Loading still happens on the boot processor only (programs::run):
+// copying the templates uses SCRATCH_PAGE, which is the boot processor's
 // (qos/kernel/paging.h).
 
 #include "qos/qos.h"

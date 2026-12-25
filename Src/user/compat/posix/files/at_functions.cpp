@@ -109,7 +109,7 @@ int symlinkat(const char *target, const int made_dirfd, const char *made)
 	return to ? symlink(target, to->c_str()) : -1;
 }
 
-// QOS's files carry no times: nothing to set on one that exists
+// fs has no call that sets a file's times: only whether the file is there
 int utimensat(const int dirfd, const char *path, const struct timespec[2], const int flags)
 {
 	struct stat status;
@@ -122,7 +122,6 @@ int futimens(const int fd, const struct timespec[2])
 	return fstat(fd, &status);
 }
 
-// As utimensat: QOS keeps no times, so only whether path is there
 int utimes(const char *path, const struct timeval[2])
 {
 	struct stat status;

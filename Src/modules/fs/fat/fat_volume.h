@@ -58,9 +58,8 @@ public:
 	virtual bool write(std::string_view path, std::uint32_t offset, const void *data, std::uint32_t count,
 		std::uint32_t &done) = 0;
 
-	// A new empty file at path (its directory must exist), 8.3 names only
-	// (make_short_name); false if the name doesn't fit, something by that
-	// name exists, the directory doesn't or can't take it, or the device fails
+	// A new empty file at path (its directory must exist; a long name where
+	// it doesn't fit 8.3)
 	virtual bool create(std::string_view path) = 0;
 
 	// A new empty directory at path (its parent must exist; a long name
@@ -70,12 +69,11 @@ public:
 	// take it, the volume is full, or the device fails
 	virtual bool make_directory(std::string_view path) = 0;
 
-	// Delete the file at path (not a directory): its entry and long name
-	// marked deleted, then its clusters freed
+	// A directory only when it is empty
 	virtual bool remove(std::string_view path) = 0;
 
-	// The file at from (not a directory) at to: a new 8.3 name, a new
-	// directory or both; a file at to is replaced
+	// A directory moves with what is in it, not into itself. What is at to is
+	// replaced: a file by a file, an empty directory by a directory
 	virtual bool rename(std::string_view from, std::string_view to) = 0;
 
 	// How many clusters are free: counted in the FAT (the copy read), a

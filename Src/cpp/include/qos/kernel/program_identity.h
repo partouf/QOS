@@ -23,13 +23,12 @@ class Files;	// qos/kernel/program.h
 enum class Identity : std::uint8_t {
 	QOS,			// QOS's note, with QKernel's system call version (qos/abi/program_note.h)
 	OTHER_SYSTEM_CALLS,	// QOS's note, with another version
-	LINUX,			// 32-bit x86
-	OTHER_PROCESSOR,	// not for a 32-bit x86, whoever's it is
+	LINUX,
+	OTHER_PROCESSOR,	// not for QKernel's (x86-64 or i386), whoever's it is
 	UNKNOWN,		// it doesn't say
 };
 
-// Of the 32-bit x86 ELF file at path, from its program headers and the
-// parts of the file they name; read_failed is set if those can't be read
+// read_failed is set if the parts of the file its headers name can't be read
 QOS_CALL Identity identify(const Files &files, std::string_view path, const elf::Header &header,
 	std::span<const elf::ProgramHeader> headers, bool &read_failed);
 

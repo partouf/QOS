@@ -379,7 +379,6 @@ int fstatvfs(const int fd, struct statvfs *status)
 	return path ? statvfs(path->c_str(), status) : -1;
 }
 
-// On fs::rename: the entry moves, the data stays. Not for directories.
 int rename(const char *from, const char *to)
 {
 	namespace detail = qos::posix::files::detail;
@@ -417,8 +416,7 @@ int rename(const char *from, const char *to)
 	if (fs::rename(source, target)) {
 		return 0;
 	}
-	// the source isn't the program's to change, or the target can't be made
-	// there (a directory: only the memory layer, /tmp, renames one)
+	// EXDEV: the caller (mv) copies the directory instead
 	if (moves_directory) {
 		return qos::posix::descriptors::failed(EXDEV);
 	}
@@ -496,10 +494,8 @@ int check_link_place(const char *made, const char *existing)
 
 } // namespace qos::posix::files::detail
 
-// No links on QOS's file systems: refused (linkat, symlinkat: at_functions.cpp)
-// Hard links: no file system of QOS has them (FAT and the QOS format,
-// Docs/FsLayers.md): what Linux checks first, then EPERM, as Linux answers
-// for a file system without them
+// No file system of QOS has hard links: EPERM, as Linux answers for such a
+// file system, after the checks Linux does first
 int link(const char *existing, const char *made)
 {
 	if (existing == nullptr) {

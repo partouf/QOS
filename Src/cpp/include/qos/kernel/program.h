@@ -9,7 +9,7 @@
 //       qos::program::unload(program);
 //   }
 //
-// load() reads a 32-bit i386 ELF executable through Files (the disk,
+// load() reads an ELF executable of QKernel's own width through Files (the disk,
 // programs/detail/starting.cpp's DiskFiles) a piece at a time: the ELF header, the program headers
 // (at most MAX_PROGRAM_HEADERS), then each segment straight into its
 // pages, so no buffer holds the whole file and its size is not limited.

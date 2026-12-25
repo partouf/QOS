@@ -79,8 +79,8 @@ enum class Result : std::uint32_t {
 	STREAMS,		// a named file couldn't be connected, or the caller's streams not taken over
 	NOT_FOR_QOS,		// an ELF program without QOS's note (qos/abi/program_note.h): another system's, or built before there was one
 	OTHER_SYSTEM_CALLS,	// built for another version of the system calls (syscall::VERSION): build it again
-	LINUX_PROGRAM,		// a 32-bit Linux program, as far as it says so (qos/kernel/program_identity.h)
-	OTHER_PROCESSOR,	// an ELF program, but not for a 32-bit x86: x86-64, ARM, ...
+	LINUX_PROGRAM,		// as far as it says so (qos/kernel/program_identity.h)
+	OTHER_PROCESSOR,	// not for the kind of processor QKernel is built for (x86-64 or i386)
 	OVER_LIMIT,		// COPY_PROGRAM: the caller's family runs as many programs as its limit PROGRAMS allows (qos/abi/limits.h)
 };
 

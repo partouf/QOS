@@ -121,9 +121,7 @@ std::uint32_t write(std::string_view path, std::uint32_t offset, std::span<const
 
 // fs::create(path) -> whether a new empty file was made at path (its
 // directory must exist, nothing by that name may), not executable. Names:
-// on the QOS format up to 12 characters; on FAT16 only names that fit 8.3
-// with each part in one case ("new.txt", "NEW.TXT"; not "New.txt" or
-// longer names).
+// on the QOS format up to 12 characters; on FAT long names too.
 [[nodiscard]] bool create(std::string_view path);
 
 // fs::make_directory(path) -> whether a new empty directory was made at
@@ -150,7 +148,7 @@ bool remove(std::string_view path);
 // ".." then names its new directory; not into itself or a directory inside
 // it); not on QOS's own. What is at to is replaced: a file by a file, an
 // empty directory by a directory (never a core file); to's directory must
-// exist. Names as for create (QOS format: 12 characters; FAT16: 8.3).
+// exist. Names as for create (above).
 // Moving to another directory writes the new entry before it removes the
 // old one: cut short, the file is in both.
 [[nodiscard]] bool rename(std::string_view from, std::string_view to);

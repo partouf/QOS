@@ -1,9 +1,5 @@
-// Several buffers in one call (readv, writev) and transfers at a position
-// that leave the descriptor's own where it was (pread, pwrite, preadv,
-// pwritev), on the descriptor table's read, write and lseek
-// (descriptors.cpp): one buffer after the other, stopping at the first
-// short transfer. The positioned ones move the position there and back:
-// programs have one thread, so nothing sees it in between.
+// Not safe with threads: a transfer at a position moves the descriptor's own
+// there and back, which another thread can see (Docs/OpenWork.md)
 #include "descriptors.h"
 
 #include <errno.h>
