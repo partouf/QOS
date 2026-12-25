@@ -510,7 +510,12 @@ flow above, what the hosted service needs; `multipart`: the documented
 form), and enables the version. The admin key comes from `--admin-key` or
 `BINDIST_ADMIN_KEY` (`TENANT.SECRET`).
 
-Missing: a `ports.sh` step that stages a port's files and calls it; TOTP
+`QOS_64=1 ./ports.sh nodejs` and `ports/linux-runtime/build.sh` stage the
+packages `nodejs`, `linux-runtime` and `linux-gcc-runtime`, signed, in
+`Output/ports/pkg/ports-stage` (publish `linux` first, `nodejs` last: it
+needs the others' signed versions).
+
+Missing: the same for the other ports, and a step that publishes; TOTP
 for enabling, when an account has it; README.md.
 
 ## Testing

@@ -42,6 +42,9 @@
 #                  unpacked sources, or ports/... in QOS's tree)
 #   PORT_LIBRARIES the shared libraries it installs into the sysroot's
 #                  usr/lib, put as lib/NAME
+#   PORT_PACKAGE   set for a port that is no library but a package's staged
+#                  files (Docs/Packages.md; nodejs): nothing goes into the
+#                  sysroot
 # and, for a port that isn't built with CMake, a function
 #   port_build_custom  run in the build directory instead of CMake's
 #                  configure, build and install; it gets PORT_SOURCE_DIR,
@@ -117,7 +120,11 @@ port_build() {
 				QOS_ARCH QOS_CC QOS_CXX QOS_WIDTH_FLAGS
 			cd "$PORT_BUILD_DIR" && port_build_custom ) > "$log" 2>&1 \
 			|| { tail -30 "$log" >&2; echo "error: $1 failed, see $log" >&2; exit 1; }
-		echo "  installed into $SYSROOT/usr (log: $log)"
+		if [ -n "$PORT_PACKAGE" ]; then
+			echo "  staged: ${PKG_STAGE:-Output/ports/pkg/ports-stage}/$PORT_PACKAGE (log: $log)"
+		else
+			echo "  installed into $SYSROOT/usr (log: $log)"
+		fi
 		return
 	fi
 	# shellcheck disable=SC2086
@@ -178,7 +185,7 @@ for file in "$SYSROOT/usr/lib/libc.a" "$OUT/libqosrt.a" "$OUT/libposix.a" "$IMAG
 done
 
 for name in $names; do
-	PORT_VERSION="" PORT_URL="" PORT_SHA256="" PORT_SOURCE="" PORT_OPTIONS="" PORT_TARGETS="" PORT_PROGRAMS="" PORT_LIBRARIES="" PORT_TEST_DATA=""
+	PORT_VERSION="" PORT_URL="" PORT_SHA256="" PORT_SOURCE="" PORT_OPTIONS="" PORT_TARGETS="" PORT_PROGRAMS="" PORT_LIBRARIES="" PORT_TEST_DATA="" PORT_PACKAGE=""
 	unset -f port_build_custom
 	# shellcheck disable=SC1090
 	. "ports/$name.sh"

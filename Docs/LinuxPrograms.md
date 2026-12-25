@@ -518,7 +518,9 @@ are there since (`files::read_parts_at`, `write_parts_at`: offset -1 the
 descriptor's position, `RWF_HIPRI` and `RWF_NOWAIT` taken as hints,
 `RWF_DSYNC`/`RWF_SYNC` an `fsync` after the write, others `EOPNOTSUPP`).
 
-Node with its JIT (2026-12-25, Node 26.15.1 in QEMU): sign `node` with
+Node with its JIT (2026-12-25, Node 26.15.1 in QEMU): install the package
+`nodejs` (`sudo pkg install nodejs`; the ports `nodejs` and
+`ports/linux-runtime/build.sh`, signed). By hand: sign `node` with
 `qossign sign --allow-jit KEY node` and its loader and libraries with
 `qossign sign KEY FILE...` (`Signing.md`, "The permission for a JIT
 compiler"), and start it: `linux /data/node/node --single-threaded SCRIPT`.

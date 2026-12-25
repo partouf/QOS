@@ -1,0 +1,6 @@
+These are the GNU C Library's loader and libraries as Ubuntu 24.04 ships them
+(the package libc6, version 2.39-0ubuntu8.13, amd64), unchanged but for
+QOS's signature at their end. They are
+licensed under the LGPL 2.1 or later (COPYRIGHT). Their source:
+  https://launchpad.net/ubuntu/+source/glibc/2.39-0ubuntu8.13
+  (apt-get source glibc=2.39-0ubuntu8.13 on Ubuntu 24.04)
