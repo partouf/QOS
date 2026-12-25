@@ -1,6 +1,6 @@
 # A daemon for the G19's LCD
 
-Plan (2026-12-20). A small daemon that owns the G19's LCD (`/dev/fb1`, the
+Built (2026-12-20). A small daemon that owns the G19's LCD (`/dev/fb1`, the
 module `g19`, `Usb.md`) and its keys, with two modes:
 
 - **Text:** a terminal of 40x15 characters (8x16, the screen's font,
@@ -9,8 +9,8 @@ module `g19`, `Usb.md`) and its keys, with two modes:
   arrow keys; OK on a film switches the main screen to it and starts
   mplayer with it there.
 
-What follows is what it needs, the steps, and the open choices with their
-options. The choices are the user's.
+What was built comes first; after it the plan from before: what it needs, the
+steps, and the choices with their options.
 
 ## Built (2026-12-20)
 
@@ -75,6 +75,8 @@ at g19d's next redraw.
 
 ## What there is, and what is missing
 
+From before it was built: the keys (`usb::listen`, `g19.keys`) are there now.
+
 | Needed | There | Missing |
 |---|---|---|
 | Drawing on the panel | `/dev/fb1` (a whole picture per write, about 10 ms), the font (`channels::font_rows`), `jot`'s drawing code | |
@@ -84,7 +86,7 @@ at g19d's next redraw.
 | Starting mplayer | `qos::runtime::run` with `bin/linux` and `data/bin/mplayer -vo fbdev` (as `photos` does), `status` to see it end | |
 | Bringing its terminal onto the screen | `channels::show` (groups 0 to 2) | |
 
-So the one real prerequisite is the keys: `usb` gets interrupt IN for
+So the one real prerequisite was the keys: `usb` gets interrupt IN for
 claimed devices, and `g19` turns the reports into key events. Everything
 else is a program on what exists.
 

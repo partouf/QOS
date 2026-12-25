@@ -1,6 +1,9 @@
 # A composited screen
 
-Plan (2026-12-18), nothing built: programs ask for a rectangle of pixels,
+Plan (2026-12-18). Built since, by another route: the Wayland server
+(`sbin/wayland`, `Wayland.md`), a program that puts its clients' windows side by
+side in its own `display` picture, the page of one terminal (3 ii with 4 c
+below). Nothing of this is built in `display` itself. Programs ask for a rectangle of pixels,
 width by height, perhaps with a wish about where, and a compositor puts them
 next to each other on one screen. No two may overlap (for now). The choices
 are open; this lists the options and what each costs. Related:
@@ -13,7 +16,7 @@ surfaces), `LinuxGraphics.md` (`/dev/fb0`), `Ui.md`.
   per program, as large as the screen**, shown *instead of* the text of the
   program's terminal while that terminal is on the screen
   (`channels::cover`). At most 4 at a time (`MOST`: 1280x768 is 3.75MB of the
-  kernel's 32MB heap). The program writes pixels with `display::write`
+  kernel's heap, 32MB in the 32-bit image, about 1GB in the 64-bit one). The program writes pixels with `display::write`
   (copied into the module, at most 256KB per call: interrupts are off during
   the copy), `display::show` brings a whole picture onto the screen; the
   boot processor's loop draws the changed rows, in strips, flipping between
@@ -76,9 +79,9 @@ From `Graphics.md` part 5, with the compositor's numbers:
 
 | | how | cost |
 |---|---|---|
-| a. **Copied in** (as now) | `write` copies into the module's copy of the surface, at most so much per call (interrupts off) | nothing new in the kernel; a copy per frame; the kernel heap (32MB) bounds the total: many small surfaces fit better than today's full-screen ones, but the heap is shared with everything else |
+| a. **Copied in** (as now) | `write` copies into the module's copy of the surface, at most so much per call (interrupts off) | nothing new in the kernel; a copy per frame; the kernel heap (32MB in the 32-bit image) bounds the total: many small surfaces fit better than today's full-screen ones, but the heap is shared with everything else |
 | b. **Shared frames** | the module takes frames, maps them into the program (writable, NX) and into the kernel's area; the program draws in place, `show` names the rectangle | no copy, the total no longer bound by the heap; needs a kernel export that maps frames into a program and unmaps them at `program::unload`; frames above 4GB can't be in the kernel's area without a window; a kernel change: the user's choice (`qos-kernel` skill) |
-| c. **A compositor program** in ring 3 (a server) | programs hand pixels to a program that owns the screen | needs memory shared between programs, which QOS doesn't have; the screen itself would have to be given to ring 3; the largest change |
+| c. **A compositor program** in ring 3 (a server) | programs hand pixels to a program that owns the screen | needs memory shared between programs (there since 2026-12-19, `SharedMemory.md`); the screen itself given to ring 3, or, as the Wayland server does, the program's own `display` picture |
 
 ### 5. Composing
 

@@ -60,7 +60,7 @@ sockets"), which `sockets.cpp`'s calls hand a local descriptor to.
 - **Waiting:** as for network sockets: `fs::wait_sockets`, also in `poll`
   (with network sockets in the same `poll`, the wait is `netsockets`', the
   local ones asked again after a rest).
-- **Not there:** datagrams (`SOCK_DGRAM`, `SOCK_SEQPACKET`), `MSG_PEEK`
+- **Not there:** datagrams (`SOCK_DGRAM`), `MSG_PEEK`
   (`fs` can't look without taking), `MSG_WAITALL` (a receive stops at
   passed things), a half close (`shutdown(SHUT_WR)` only stops this side),
   `SO_PEERCRED`.
@@ -71,10 +71,11 @@ sockets"), which `sockets.cpp`'s calls hand a local descriptor to.
 
 Limits, as built:
 
-- **Fixed tables**: 35 descriptors per program (files and sockets
-  together, `descriptors.cpp`); for the whole machine 32 UDP sockets and 64
-  streams (`netsockets`), 32 UDP bindings and 16 listeners (`netstack`), 32
-  TCP connections (`max_connections`, `etc/tcp.conf`).
+- **Tables**: descriptors per program as `RLIMIT_NOFILE` allows (files and
+  sockets together, below); for the whole machine 32 UDP sockets
+  (`netsockets`), 32 UDP bindings and 16 listeners (`netstack`), fixed;
+  streams (`netsockets`) and TCP connections (`max_connections`,
+  `etc/tcp.conf`) made as needed, up to 65536.
 - **A socket belongs to the program that opened it** (`netsockets` checks
   the caller's number): a copy made by `fork` (`COPY_PROGRAM`) can't use
   its parent's sockets. Not tried.
@@ -86,8 +87,8 @@ Limits, as built:
   multicast, out-of-band data, `ioctl`'s `FIONREAD`/`FIONBIO`,
   the interface list through netlink or `SIOCGIFCONF` (`getifaddrs` works
   in QOS's programs).
-- **Linux programs besides** (`LinuxPrograms.md`): `epoll` since 2026-12-20 (poll underneath); a signal
-  ends no wait (`EINTR`); `MSG_WAITALL` may give less; glibc reads
+- **Linux programs besides** (`LinuxPrograms.md`): `epoll` since 2026-12-20 (poll underneath); only a
+  child's end (`SIGCHLD`) ends a wait (`EINTR`); `MSG_WAITALL` may give less; glibc reads
   `/etc/services` and `/etc/protocols`, which QOS has none of (a service
   by name fails: by number it works), and TLS wants the CA certificates
   where Linux keeps them (a link in `etc/links.conf`, `TextBrowser.md`).
@@ -127,7 +128,8 @@ Limits, as built:
   (`sockaddr_in` address, netmask, and the broadcast address worked out from
   them), one with `ifa_addr` null for a device without an address; flags
   `IFF_UP` (it has settings, with `IFF_BROADCAST`) and `IFF_RUNNING` (its
-  link is up). No loopback, no `AF_PACKET` entries. The C library links
+  link is up). The loopback device is one of them (`loopback_0`, without
+  `IFF_LOOPBACK`); no `AF_PACKET` entries. The C library links
   `netdev` and `netstack` only into programs that call these.
   `data/test/socktest` checks them (also with `local`).
 - **IPv6: declared, not supported.** Code that handles both families must
@@ -140,7 +142,7 @@ Limits, as built:
   (pure code, and programs format addresses with them).
 - **Left out at first:** `AF_UNIX` (there since 2026-12-19, above), raw
   sockets, the control data of `sendmsg` and `recvmsg` (`SCM_RIGHTS` on
-  local sockets since then), `SO_LINGER`, out-of-band data, signals (`SIGPIPE`: a write to
+  local sockets since then), `SO_LINGER` (accepted, no effect), out-of-band data, signals (`SIGPIPE`: a write to
   a closed connection fails with `EPIPE`, as with `MSG_NOSIGNAL`).
 
 ## The design
@@ -169,14 +171,15 @@ in `ports/curl.sh`, for configure checks that link): harmless.
 | File | Concern |
 |---|---|
 | `descriptors.h/.cpp` | the table and the calls that only dispatch |
-| `files.h/.cpp` | two kinds: the standard streams (0, 1, 2) and files on `fs`; `open`, `stat`, `unlink`, ... |
-| `sockets.cpp` | the socket kind: a socket's state and every socket call, on `netsockets` |
-| `socket_addresses.cpp` | `sockaddr_in` and `netsockets::Endpoint` both ways (pure: host-tested) |
-| `socket_errors.cpp` | `netsockets`' results to `errno` (pure: host-tested) |
+| `files/files.h/.cpp` | two kinds: the standard streams (0, 1, 2) and files on `fs`; `open`, `stat`, `unlink`, ... |
+| `sockets/sockets.cpp`, `sockets/detail/socket_*` | the socket kind: every socket call, on `netsockets`; in `detail/` a socket's state, its transfers, options and descriptor kind |
+| `sockets/local_sockets.cpp`, `sockets/detail/local_*` | `AF_UNIX`, on `fs`'s local sockets |
+| `sockets/socket_addresses.cpp` | `sockaddr_in` and `netsockets::Endpoint` both ways (pure: host-tested) |
+| `sockets/socket_errors.cpp` | `netsockets`' results to `errno` (pure: host-tested) |
 | `readiness.cpp` | `poll` and `select` |
-| `addresses.cpp`, `address_text.cpp` | `inet_pton`/`ntop`/... |
-| `names.cpp`, `hosts_file.cpp`, `services.cpp`, `third_party/musl` | `getaddrinfo` and friends, DNS |
-| `host_name.cpp`, `text_files.cpp` | `gethostname`, `uname`; small text files |
+| `sockets/addresses.cpp`, `address_text.cpp` | `inet_pton`/`ntop`/... |
+| `sockets/names.cpp`, `hosts_file.cpp`, `services.cpp`, `third_party/musl` | `getaddrinfo` and friends, DNS |
+| `sockets/host_name.cpp`, `files/text_files.cpp` | `gethostname`, `uname`; small text files |
 
 ### A socket's state
 
@@ -229,7 +232,8 @@ taken and one to an address that isn't this host's both give
 - **Options:** `SO_REUSEADDR` and `SO_BROADCAST` accepted (no effect yet),
   `TCP_NODELAY` accepted (Nagle is off anyway), `SO_RCVTIMEO`/`SO_SNDTIMEO`
   kept, `SO_RCVBUF`/`SO_SNDBUF` kept and reported but not used (the sizes are
-  `etc/tcp.conf`'s), `SO_LINGER`, `SO_REUSEPORT`, `SO_KEEPALIVE`,
+  `etc/tcp.conf`'s), `TCP_KEEPIDLE`, `TCP_KEEPINTVL` and `TCP_KEEPCNT` kept,
+  `SO_LINGER`, `SO_REUSEPORT`, `SO_KEEPALIVE`,
   `SO_RCVLOWAT` and `SO_SNDLOWAT` accepted, `SO_ERROR`, `SO_TYPE` and
   `SO_ACCEPTCONN` readable; anything else `ENOPROTOOPT`.
 - **Names:** `getsockname` from the socket's local endpoint, `getpeername`
@@ -320,7 +324,7 @@ in order, each a function of its own; the first that has the name answers:
    buffers on the stack (about 12 KB), fine on a thread's 256 KB.
 
 `getaddrinfo` (one result per address and socket type asked for; the service
-numeric or one of one of 16 well-known names (`services.cpp`);
+numeric or one of 16 well-known names (`services.cpp`);
 `AI_PASSIVE` gives 0.0.0.0), `gethostbyname` (a static `hostent`, as POSIX
 has it) and `getnameinfo` (an address back to its first name in
 `etc/hosts`, else numeric; `NI_NUMERICHOST` always numeric) are built on the
@@ -354,7 +358,7 @@ as described above. What still needs the modules, for later:
 1. **A half close** in `netsockets` (`shutdown(SHUT_WR)`: the end of the
    stream out, reading goes on), for programs that signal the end of their
    request that way and then read the answer.
-2. **A loopback device** in `netstack` (127.0.0.1 between programs).
+2. ~~A loopback device~~: done, in `netstack` (127.0.0.1 between programs).
 3. ~~Whether a channel's `read` would wait~~: done, `channels::available`;
    `poll` on standard input is truthful (a file: always ready).
 
@@ -445,7 +449,7 @@ its own.
 5. **Done:** `poll` and `select`; `data/test/socktest` and the host test
    `sockets`.
 6. **Done:** `getifaddrs` and the interfaces' names. Open: the host's own
-   addresses for its name; the loopback device.
+   addresses for its name.
 7. Half close (`netsockets`). **Done:** `poll` on standard input, Jumpropes
    ported.
 

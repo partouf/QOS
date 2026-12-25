@@ -1,6 +1,8 @@
 # 64-bit: setting up long mode
 
-Plan, being built step by step (Steps below): steps 1 to 5 are done, 6 is in progress.
+Built, step by step (Steps below): the 64-bit image runs QKernel, the modules, the
+programs, the ports and `bin/linux`, on the E-350 since 2026-12-19. Still to do: the
+network tests under step 6.
 
 **Decided** (2026-12-18, the user): QKernel and every module become 64-bit code. A
 kernel that stays 32-bit code and only switches the CPU into long mode (as Mac OS X
@@ -24,7 +26,8 @@ have to live below 4GB.
   switch for the boot processor and for the APs (`ap_start.asm`) is then in one
   place, QKernel; stage 2 has little room left in its 11 sectors.
 - **The page tables through one recursive PML4 slot** (the user, 2026-12-19): the
-  PML4's last entry points to the PML4, so every table of the active space is
+  PML4's last entry (since QKernel took that one for the top 2GB: the one before it,
+  510) points to the PML4, so every table of the active space is
   visible at fixed addresses, as the PAE kernel's recursive directories are now.
   Physical memory is never mapped as a whole (no direct map).
 - **The 64-bit image runs only 64-bit programs** (the user, 2026-12-19): every
@@ -93,7 +96,8 @@ address before and after paging goes on.
 4. **`CR3`** = the PML4's physical address. Written from 32-bit code it is 32 bits:
    the first PML4 must lie below 4GB (later ones too, while a 32-bit `MOV CR3` exists).
 5. **`EFER`** (MSR `0xC0000080`): `LME` (bit 8) = 1, `NXE` (11) as now. `SCE` (0,
-   `SYSCALL`) stays 0: QOS enters through `INT`.
+   `SYSCALL`) stayed 0 at first, as QOS enters through `INT`; QKernel sets it since for
+   Linux programs (step 6).
 6. **`CR0.PG`** = 1 (with `PE` and `WP`, as now). The CPU sets `EFER.LMA`: long mode,
    still in compatibility mode because `CS` is the old 32-bit segment.
 7. **A GDT with a 64-bit code segment**: `L` (bit 53 of the descriptor) = 1, `D`
@@ -131,7 +135,7 @@ one `MOV CR0`, or through protected mode first as `ap_start.asm` does now.
   `RIP`-relative addressing (`[rel x]`): position-independent code without a GOT
   base register. `PUSH`/`POP` and near calls move 8 bytes. `MOV` with a 64-bit
   immediate (`MOVABS`). `CMPXCHG16B` (if `CPUID 1 ECX` bit 13). `SWAPGS`,
-  `SYSCALL`/`SYSRET` (not used here).
+  `SYSCALL` (both used for Linux programs' calls, step 6), `SYSRET` (not used here).
 - **Memory**: 48-bit linear addresses, **canonical** (bits 63..47 all equal: the low
   half `0`..`0x00007FFF'FFFFFFFF`, the high half `0xFFFF8000'00000000`..); a
   non-canonical address raises `#GP` (`#SS` through `RSP`), not `#PF`. Physical up
@@ -190,14 +194,14 @@ What was done:
   `paging::init` (in 64-bit code paging is on already: it only loads `CR3`). The
   64-bit branches save `RAX`..`R15` instead of `PUSHAD`, leave `DS`/`ES` alone,
   return with `IRETQ`, take System V arguments, keep `RSP` 16-byte aligned at each
-  call, and describe their frames in their comments. They have never run.
+  call, and describe their frames in their comments.
 - **A constraint letter whose meaning changes**: `"A"` is `EDX:EAX` in 32-bit code
   but `RAX` or `RDX` in 64-bit code, so `atomic64`'s `CMPXCHG8B` assembled and
   returned wrong values (the clock said 1970); found by running it, not by the
   assembler. In 64-bit code `atomic64` is `std::atomic_ref` (one `MOV`, one
   `XCHG`). No other inline asm uses `"A"`.
-- **What must follow them**, not yet done (C++, not asm): `qos::syscall::Frame` (the
-  64-bit stub's layout), for step 6. Done since: the first frame of a new task
+- **What had to follow them** (C++, not asm), done: `qos::syscall::Frame` (the
+  64-bit stub's layout), the first frame of a new task
   (`tasks.cpp`, `R15`..`R12`, `RBX`, `RBP`, `RFLAGS`), `idt.inc`'s exception stubs.
 
 ## The FPU and SSE
@@ -228,11 +232,11 @@ gates keep DPL 3.
 | `ap_start.asm`: real -> protected, `CR4` and `EFER` from the parameter block, `CR3`, `CR0.PG`, `CALL [entry]` | the block's `EFER` gets `LME`; after `CR0.PG` a far jump to a 64-bit segment, `BITS 64`, 64-bit `RSP`, `CALL` |
 | PAE: `CR3` -> a 32-byte PDPT of 4 entries; directories seen as one flat array; recursive mapping in the top 8MB | a PML4 per space, the PDPT a page of its own; recursive mapping through one PML4 slot (all four levels reachable); `paging::Entry` keeps its format |
 | `QOS_PAE=0` classic paging | impossible in long mode |
-| GDT (`gdt.h`): 32-bit code and data, expand-down stack `0x10`, TSS `0x30`, thread base `0x38`, processor `0x40` | plus a 64-bit kernel code segment and a 64-bit user code segment; the TSS descriptor two slots; the 32-bit user segments stay for 32-bit programs |
-| TSS: `SS0:ESP0` per processor and per task on a shared core | `RSP0`; `IST1` for `#DF` and NMI (a known stack) |
+| GDT (`gdt.h`): 32-bit code and data, expand-down stack `0x10`, TSS `0x30`, thread base `0x38`, processor `0x40` | `0x08` and `0x18` are 64-bit code segments (only 64-bit programs run); the TSS descriptor two slots at `0x48`; 32-bit kernel code at `0x58`, for the APs' way through protected mode |
+| TSS: `SS0:ESP0` per processor and per task on a shared core | `RSP0`; `IST1` for `#DF` and NMI (a known stack): not used yet |
 | IDT: 8-byte gates; stubs in `idt.inc`, `irq.inc`, `syscall.inc`, `usermode.inc` (`IRETD`) | 16-byte gates; stubs `BITS 64`, save `RAX`..`R15`, `IRETQ`; the exception line prints `RIP` |
 | Entering ring 3: `IRETD` with `0x1B`, `0x2B` | `IRETQ` with a 64-bit user code segment (only 64-bit programs) |
-| Thread base: GDT entry `0x38`, loaded into `GS` | `FS_BASE` by `WRMSR` on each switch |
+| Thread base: GDT entry `0x38`, loaded into `GS` | `FS_BASE` by `WRMSR` on each switch (and `GS_BASE`, a layer's own: `bin/linux`) |
 | `fpu`: `FXSAVE`/`FXRSTOR` | the `64` forms |
 | `CR0.WP`, `EFER.NXE`, `CR4.OSFXSR`/`OSXMMEXCPT`, `CR4.PCE` (`perf`) | the same |
 
@@ -250,7 +254,7 @@ modules` (or single modules) builds its parts into `Output/x86_64` (`$OUT` in
 `tools/build_lib.sh`: the same file names as the 32-bit ones in `Output`; the
 width's NASM format, `ld` emulation, flags and GCC `libstdc++.a` are chosen there
 once) and puts them into `Output/qos64.img` (made from `Output/qos.img` the first
-time; its programs are still the 32-bit image's, not run), and `QOS_64=1 ./run.sh`
+time; then its programs too, step 6), and `QOS_64=1 ./run.sh`
 boots that image in `qemu-system-x86_64` (`qemu-system-i386`, `run.sh`'s default,
 hides long mode: the 64-bit image then says so and halts).
 
@@ -259,10 +263,9 @@ hides long mode: the 64-bit image then says so and halts).
    low 4MB (two 2MB pages; since 2026-12-20 also at `KERNEL_BASE`, the top 2GB,
    where it jumps after the switch: `KernelAddressSpace.md`), enters long mode, checks a 64-bit register through `R8`
    and prints "QKernel: in long mode, 64-bit code and registers" on the screen and
-   COM1, then halts. Without `LM` it prints "QKernel: this processor has no long
+   COM1, then halts (since step 2 it goes on to `kernel_main` instead, without the line). Without `LM` it prints "QKernel: this processor has no long
    mode (64-bit): it takes the 32-bit image" and halts. Both seen in QEMU (KVM,
-   `-cpu host`; the second with `qemu-system-i386`). Not yet on the E-350 (that
-   takes the whole machine for a boot that only halts).
+   `-cpu host`; the second with `qemu-system-i386`).
 2. **Descriptors** (done): the first C++ in the 64-bit image. Until
    `kernel_main.cpp` built for it (step 5), a bring-up `kernel_main`
    (`Src/cpp/long_mode/bring_up.cpp`, removed since) ran what was 64-bit already,
@@ -292,8 +295,8 @@ hides long mode: the 64-bit image then says so and halts).
    directory entry is recursive, so all of the low 4GB is usable. `paging::init`
    builds the kernel's tables and only loads `CR3` (paging is on since the entry);
    `create_space`/`destroy_space` make and free the PML4 and PDPT; a table entry is
-   stored at once (no halves). For now `map` and the rest cover the low 4GB (the
-   flat directory array; `is_covered`); above it comes with 64-bit programs. Seen
+   stored at once (no halves). `map` and the rest covered only the low 4GB (the
+   flat directory array) until programs above 4GB came (step 6). Seen
    in QEMU, 128MB and 6GB: "paging in 4 levels", the memory line, and a temporary
    test: a space made, a user page mapped (also to frame `0x100000`, above 4GB),
    written and read, checked through `frame_at`, `user_writable` and the
@@ -320,7 +323,7 @@ hides long mode: the 64-bit image then says so and halts).
    shared core taking turns (`BABABA`) and ending. The 32-bit image: all 139 files
    byte-identical.
 5. **Modules** (done). The 64-bit image runs `kernel_main.cpp` itself now (the
-   bring-up `kernel_main` is gone); only `run_startup` says "No programs in the
+   bring-up `kernel_main` is gone); until step 6 `run_startup` said "No programs in the
    64-bit image yet" instead of starting them. `qos/kernel/elf.h` has the 64-bit
    format under the same names (`Header`, `ProgramHeader`, `Dynamic`, `Symbol`,
    `Relocation` with its addend; `elf::Address`, `CLASS`, `MACHINE`,
@@ -418,8 +421,9 @@ hides long mode: the 64-bit image then says so and halts).
      that instruction too (`EFER.SCE`, `LSTAR`, a per-core `KERNEL_GS_BASE`
      to reach the TSS's `RSP0`) and passes Linux's calls on to the program's
      `LINUX_ENTRY`, as it does `INT 0x80`s in the 32-bit image; QOS's own calls
-     stay `INT 0x80`. `bin/linux` is linked at `0x8000000` (x86_64 Linux
-     programs are at `0x400000`). The tests `linux_syscall`, `linux_glibc`,
+     stay `INT 0x80`. `bin/linux` was linked at `0x8000000` (x86_64 Linux
+     programs are at `0x400000`), since 2026-12-20 at `0x7F0000000000`
+     (`KernelAddressSpace.md`). The tests `linux_syscall`, `linux_glibc`,
      `linux_dup`, `linux_fork`, `linux_exec`, `linux_fb` pass; BusyBox
      (Ubuntu's amd64 `busybox-static`), fbdoom, ffmpeg and mplayer built
      64-bit (`Docs/LinuxGraphics.md`); on the E-350 all four run (fbdoom and
@@ -441,7 +445,9 @@ hides long mode: the 64-bit image then says so and halts).
    PML4 or PDPT entry 512GB or 1GB at a time; `destroy_space` also frees
    those directories and PDPTs. `MAP_PAGES`, `PROTECT_PAGES` and
    `UNMAP_PAGES` accept the range (`is_room_for_pages`); the heap, the stack,
-   the libraries and the programs' own segments stay below 4GB. Two masks
+   the libraries and the programs' own segments stay below 4GB (since then a
+   program linked above 4GB, as `bin/linux` is, has its segments and heap
+   there). Two masks
    that cut addresses to 32 bits were found on the way (`~(PAGE_SIZE - 1)`
    with a 32-bit `PAGE_SIZE`: `program.cpp`, and in `bin/linux`).
    `bin/linux` places a Linux program, its loader, its libraries, its file

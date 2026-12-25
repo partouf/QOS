@@ -24,7 +24,7 @@ Background: `Docs/Modules.md` (the export ABI, loading, every existing module).
 
    QOS_MODULE("NAME", NAME::detail::EXPORTS, init);	// std::uint32_t init(const qos::module_api::Environment &): 0 = ok, else refused; or nullptr
    ```
-   This file holds only the exports, their table, `init` and the conversions between the ABI and the module's own types (handles to indices, structs copied in and out of the callers' spans, results encoded). The module's code goes into files of its own named for what they do (`disk.cpp` with `disk.h`, namespace `NAME::disk`), working with typed values; per-file helpers go into that namespace's `detail`. No global constructors (nothing runs them): construct objects with placement `new` in `init()`. Ring 0 code: a bug crashes the kernel.
+   This file holds only the exports, their table, `init` and the conversions between the ABI and the module's own types (handles to indices, structs copied in and out of the callers' spans, results encoded). The module's code goes into files of its own named for what they do (`disk.cpp` with `disk.h`, namespace `NAME::disk`), working with typed values; per-file helpers go into that namespace's `detail`. QKernel runs global constructors before `init()` and destructors when the module is unloaded; what needs its imports or the hardware goes into `init()`. Ring 0 code: a bug crashes the kernel.
 
 3. **Imports** from other modules: include their interface and link against their import library. **Build list** in `tools/build_lib.sh`: add NAME to `MODULES` after every module it imports from, and a case to `build_module`:
    ```sh

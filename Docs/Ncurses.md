@@ -4,8 +4,11 @@ For QOS's own programs, `Docs/Ui.md` (a text-mode UI module: windows and
 widgets, no escape sequences) is the planned way instead; this document
 stays the plan for ports that need curses.
 
-The plan. Built since: the cursor and erase sequences, raw keys, termios and
-the rest in `poll`; not the port itself. Two levels:
+The plan. Built since: an xterm in `channels` (2026-12-19, `grid.cpp`: the cell
+grid, 16 colours and attributes, line drawing, scroll regions, insert and
+delete, the alternate screen, UTF-8 shown with the font's CP437 glyphs), raw keys, termios,
+`TERM=xterm` and the rest in `poll`; not the port itself, nor `netterm`'s
+character mode. Two levels:
 
 - **Text mode**: full-screen programs that place characters anywhere on an
   80 by 25 terminal, read single keys (arrows, function keys) without
@@ -216,7 +219,7 @@ Raw mode built too (2026-12-08): `channels::set_mode`/`mode`/`available`/
 `read_within`, libposix's `tcsetattr`/`tcgetattr` (`ICANON`, `ECHO`,
 `ICRNL`, `VMIN`/`VTIME`), `read` and `poll` on standard input;
 `data/test/keytest` (plain termios, `poll`, `read`) printed every row of the
-table above. DECCKM waits for the output parser (part 1); netterm's
+table above. DECCKM came with the emulator (`grid.cpp`); netterm's
 character mode (part 5) for its telnet options.
 
 #### Where the code goes
@@ -250,8 +253,9 @@ character mode (part 5) for its telnet options.
 - `write` to fd 1/2: flush the stream after each call (or make a terminal
   stream unbuffered while not canonical), so an ncurses refresh shows up
   at once.
-- An environment with at least `TERM=qos` (`environ` for picolibc's
-  `getenv`), filled by the runtime; arguments from the starter later.
+- An environment with at least `TERM` (`environ` for picolibc's
+  `getenv`): there, `TERM=xterm` (`userenv`), so the port's entry can be
+  `xterm` where this plan says `qos`.
 - `signal`/`sigaction`: whatever ncurses' configure finds must link; no
   signal ever arrives, which is harmless (no `SIGWINCH`: the size is
   fixed).
@@ -339,13 +343,14 @@ only local curses programs matter.
   clearing the line. Colours (`CSI m`) and private modes are swallowed,
   not shown yet. Part 1 above is that much smaller now: what remains is
   the attributes (a colour per character), line drawing, scroll regions,
-  insert/delete, and the alternate screen.
+  insert/delete, and the alternate screen (all built 2026-12-19, above).
 
 ## Supporting work worth doing before ncurses
 
 Each of these is useful on its own (for Lua, `tasklist`, a shell, programs
 over the network), small to medium, and a step toward ncurses without
-committing to it:
+committing to it. Built: 1, 2 and 4, and of 3 all but the line editing and
+`tasklist`'s keys; not 5:
 
 1. **Rest in `poll`/`select`** (libposix): a rest between rounds. Small;
    fixes a real problem today.
@@ -368,6 +373,8 @@ The ncurses port itself (part 4) and colours/line drawing (step 4 below)
 come after, when a program needs them.
 
 ## What depends on what, and rough size
+
+Built: 1, 2 and 4 (as an xterm, not a `qos` entry); not 3 and 5.
 
 1. Grid + emulator in `channels` (text sequences), host tests; `\r` to
    column 0 (the only change existing programs would see).

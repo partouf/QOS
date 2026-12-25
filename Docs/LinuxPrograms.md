@@ -81,7 +81,7 @@ it as a 32-bit one; glibc and musl don't use it).
 
 | | |
 |---|---|
-| files (`files.cpp`) | `open`, `openat`, `creat`, `read`, `pread64`, `fadvise64` (advice: 0), `write`, `readv`, `writev`, `close`, `lseek`, `_llseek`, `statx`, `access`, `faccessat`, `faccessat2` (its flags ignored), `readlink`, `readlinkat`, `ioctl` (a terminal's modes and size: `TCGETS`, `TCSETS`, `TIOCGWINSZ`; on any descriptor `FIONBIO`, `FIOCLEX`, `FIONCLEX`, as libuv sets its stdio), `mkdir`, `rename`, `unlink`, `rmdir` and their `*at` forms, `chmod`, `chown` (any owner accepted, nothing changed: QOS files have none), `truncate`, `utimensat` (QOS keeps no times), `fcntl`, `dup`, `dup2`, `dup3`, `pipe`, `pipe2` (libposix's: shared with copies, so BusyBox's `sh` runs `a | b` itself), `fsync`, `fallocate` (mode 0), in 64-bit `statfs` and `fstatfs` (from `fs::space`, Linux's magic numbers: FAT `msdos`, `/tmp` `tmpfs`, `/proc` `proc`, `/dev` `devtmpfs`, QOS's own format `0x514F53`; a memfd `tmpfs`, a socket `sockfs`; each call said on standard error, with the path or descriptor and the answer: Chrome's are libselinux asking for `/sys/fs/selinux` and `/selinux`) |
+| files (`files.cpp`) | `open`, `openat`, `creat`, `read`, `pread64`, `fadvise64` (advice: 0), `write`, `readv`, `writev`, `close`, `lseek`, `_llseek`, `statx`, `access`, `faccessat`, `faccessat2` (its flags ignored), `readlink`, `readlinkat`, `ioctl` (a terminal's modes and size: `TCGETS`, `TCSETS`, `TIOCGWINSZ`; on any descriptor `FIONBIO`, `FIOCLEX`, `FIONCLEX`, as libuv sets its stdio), `mkdir`, `rename`, `unlink`, `rmdir` and their `*at` forms, `chmod`, `chown` (any owner accepted, nothing changed: QOS files have none), `truncate`, `utimensat` (nothing set: no call of `fs` sets a file's time), `fcntl`, `dup`, `dup2`, `dup3`, `pipe`, `pipe2` (libposix's: shared with copies, so BusyBox's `sh` runs `a | b` itself), `fsync`, `fallocate` (mode 0), in 64-bit `statfs` and `fstatfs` (from `fs::space`, Linux's magic numbers: FAT `msdos`, `/tmp` `tmpfs`, `/proc` `proc`, `/dev` `devtmpfs`, QOS's own format `0x514F53`; a memfd `tmpfs`, a socket `sockfs`) |
 | directories (`directories.cpp`) | `getdents64`, `getcwd`, `chdir`, `fchdir`; `openat` and the like relative to an open one |
 | memory (`memory.cpp`) | `mmap2` and `mmap` (new memory in the heap; or in the pages below it for a file's contents, a chosen address or code, below; an address asked for without `MAP_FIXED` taken where it is free, as Linux does; or `/dev/fb0`), `munmap`, `mprotect`, `mremap` (in place where it shrinks; moved with `MREMAP_MAYMOVE`, also `MREMAP_FIXED` and `MREMAP_DONTUNMAP`: QOS moves no pages, so new ones are taken and what was in the old ones copied, with their rights, which `set_rights` keeps; growing in place: `ENOMEM`; Bun moves its own code so), `mincore` (`ENOMEM` below the user range and for pages not taken; 0 for reservations without memory), `msync` (nothing to write back), `arch_prctl` in 64-bit, `set_thread_area` (through QKernel's `SET_THREAD_BASE`, `Docs/Threads.md`, "Native TLS"; `GS` is shared: the program's TLS and `bin/linux`'s own, its `errno` and the C library's locks. Each system call switches to `bin/linux`'s first (`enter_own`) and back last (`leave_to_program`), a signal handler the other way round, with `SET_THREAD_BASE` only when the base differs: for a program with TLS, two more calls per system call) |
 | the program (`process.cpp`) | `sysinfo` (memory: the module `memory`'s frames), `sched_getaffinity` (one processor), `getcpu` (that one, 0), `sigaltstack` (per thread; a handler with `SA_ONSTACK` runs on it), `exit`, `exit_group`, `getpid`, `gettid`, `uname` (the machine QOS's own: `i686` or `x86_64`), `time`, `clock_gettime`, `clock_nanosleep` (also the 64-bit ones), `gettimeofday`, `getrandom`, `ugetrlimit` (`getrlimit`), `prlimit64` (reading only), `getrusage`, the user and group (0) |
@@ -91,7 +91,7 @@ it as a 32-bit one; glibc and musl don't use it).
 | waiting (`waiting.cpp`) | `pselect6`, also the 64-bit one; `poll`, `ppoll`; `epoll_wait`, `epoll_pwait` (its signal mask not looked at), `epoll_pwait2`: poll over what the epoll descriptor watches, the lock let go while it waits |
 | events (`events.cpp`) | `epoll_create`, `epoll_create1`, `epoll_ctl`, `eventfd`, `eventfd2`: libposix's (`Src/user/compat/posix/events`, `<sys/epoll.h>`, `<sys/eventfd.h>`: kinds of descriptor; `EPOLLONESHOT`; `EPOLLET` reports again once the program read or wrote the descriptor since, or it was seen not ready; an eventfd with a count of 0 answers `EAGAIN` also when blocking, as libposix's pipes in a program); `close_range` (closing, or `CLOSE_RANGE_CLOEXEC`) is `files.cpp`'s |
 | performance counters (`perf_events.cpp`) | `perf_event_open` for the program itself (`pid` 0 or its own, `cpu` -1 or 0), with `read`, `ioctl` (`PERF_EVENT_IOC_ENABLE`, `DISABLE`, `RESET`, with `PERF_IOC_FLAG_GROUP`, and `ID`) and `close`: a kind of descriptor of its own in libposix's table. Hardware events (`PERF_TYPE_HARDWARE` by Linux's own tables for AMD before family 17h and Intel's architectural events, `PERF_TYPE_RAW` with the event select's fields) on a counter of the module `perf` (`perf::claim`, read with `rdpmc`: no QOS call per read), `PERF_COUNT_SW_CPU_CLOCK` and `TASK_CLOCK` from the clock; groups (`group_fd`, `PERF_FORMAT_GROUP`, `ID`, `TOTAL_TIME_ENABLED`/`RUNNING`, the two the same: never shared in turn), `exclude_user`/`exclude_kernel`, `disabled`, `enable_on_exec`. `bin/linux` itself runs in ring 3, so its work for the program (its system calls) counts as the program's. Not: samples (`sample_period`, `EOPNOTSUPP`), other processes, a whole processor, cache events, `mmap` of the descriptor, reading from a thread on another core (`EIO`: the counter is its first core's), `inherit` (accepted; threads and children aren't counted). `ENOSPC` when the processor's counters all count other events (`Docs/Perf.md`). |
-| answered, nothing to do | `getpeername` (`ENOTSOCK`: nothing here is a socket), `set_tid_address`, `set_robust_list` (for threads), `rt_sigprocmask`, `setpgid`, `prctl` (the thread's name), `rseq` (`ENOSYS`: C libraries do without) |
+| answered, nothing to do | `set_robust_list` (for threads), `setpgid`, `prctl` (the thread's name), `rseq` (`ENOSYS`: C libraries do without) |
 
 `translation.cpp` goes between Linux's numbers and those of QOS's C library,
 which has newlib's: errors above 34 (`ENOSYS` is 38 there, 88 here), some of
@@ -134,17 +134,20 @@ file is opened and checked first; if it can't be run, nothing has changed and
 the program gets the error:
 
 - **A static Linux program**: the pages of the one before are given back
-  (`UNMAP_PAGES`), as is `mmap`'s memory, and its own are mapped. The stack
+  (`UNMAP_PAGES`), as is `mmap`'s memory, and its own are mapped; only the
+  pages around the stack an `exec` runs on stay (in a copy a thread made that
+  is the thread's, the program's own memory). The stack
   starts from the same place again, and `GS`, the x87 and `MXCSR` are as at a
   start.
 - **A script** (`#!INTERPRETER [ARGUMENT]`) is its interpreter with the path.
 - **A QOS program** can't take `bin/linux`'s place: it is started with `RUN`,
   waited for, and its exit code passed on. It has another number, and gets the
-  arguments, the working directory (QOS's shared one, set back afterwards) and
+  arguments, `execve`'s environment and the working directory (an environment
+  group of its own, `userenv::offer`), and
   the files that 0 to 2 lead to, by name, written at their ends, and the ends
   of pipes and named pipes they lead to (the same as `posix_spawn`:
   libposix's `files/pipe_ends.h`; a pipe's end of the wrong direction, or no
-  room in fs for another stream, fails the `exec`); not the environment or other open files. A file in `/tmp` or `/dev`
+  room in fs for another stream, fails the `exec`); not other open files. A file in `/tmp` or `/dev`
   can't be passed on: those are each program's own. GNU `tar -z` runs `gzip`
   that way (`/bin/sh -c gzip`, QOS's `sh`): until 2026-12-21 the pipe wasn't
   handed on, so `gzip` read the terminal and `tar` waited (with more than a
@@ -227,9 +230,10 @@ thread only; `exit_group` the program.
   `ITIMER_PROF` count the program's processor time, which QOS doesn't
   measure: refused with `EINVAL`. git's progress display ticks with it.
 - **`link`, `symlink`, `linkat`, `symlinkat`**: libposix's answer: what Linux
-  checks first (`EEXIST`, `ENOENT`, `ENOTDIR`), then `EPERM`, as Linux's on a
-  file system that has no links (vfat): FAT and the QOS format officially
-  have none (`Docs/FsLayers.md`).
+  checks first (`EEXIST`, `ENOENT`, `ENOTDIR`); a symbolic link on a FAT volume
+  mounted for every program is made (the volume keeps it, since 2026-12-24,
+  `Docs/FsLayers.md`, "Links"); elsewhere, and for a hard link, `EPERM`, as
+  Linux's on a file system that has none (vfat).
 - **`mprotect`** of the heap's pages (glibc's thread stacks and their guard
   pages) is accepted without effect: those pages stay readable and writable
   (QKernel changes rights only on pages a program mapped itself, and not
@@ -317,10 +321,10 @@ its own commands from there), `git-remote-http` and `git-remote-https`
 `sftp`). `git init`, `add`, `commit`, `log`, `status`, and `git clone` of a
 repository from GitHub over HTTPS. The CA bundle with `-c
 http.sslCAInfo=/data/etc/ssl/cert.pem` (GnuTLS looks for
-`/etc/ssl/certs/ca-certificates.crt`); QOS's `sh` has no `VAR=value command`,
-so `-c` and not `GIT_SSL_CAINFO=`. Without `/usr/share/git-core/templates`
+`/etc/ssl/certs/ca-certificates.crt`), or in `GIT_SSL_CAINFO` (QOS's `sh` has
+`VAR=value command` since 2026-12-24). Without `/usr/share/git-core/templates`
 `git init` warns and goes on. `symlink` (whether the file system has links)
-and `link` (an object put into place by a hard link) get `EPERM`, so git
+and `link` (an object put into place by a hard link) got `EPERM` then, so git
 writes links as files (`core.symlinks` false) and puts objects in place with
 `rename`, as on vfat; `setitimer` ticks its progress display (until
 2026-12-23 these three were missing: "linux: no system call 88", 86, 38).
@@ -376,12 +380,12 @@ BusyBox `wget` (an HTTP download, checked), `nslookup` (UDP) and `nc -l`
 (accept), 32-bit in QEMU and 64-bit on the E-350; `data/test/linux_unix`
 (`Src/user/unixtest/unixtest.c` built for Linux: a memfd and a socket
 passed between two programs, `SharedMemory.md`), 32- and 64-bit. Not yet: a signal ends no
-wait (`EINTR`), `epoll`, `ioctl`'s `FIONBIO`/`FIONREAD`.
+wait of a socket call (`EINTR`), `ioctl`'s `FIONREAD`.
 
 ## Not there yet
 
 - Removing a directory on QOS's own volume (on the FAT32 data partition an empty one goes, `rmdir`, since 2026-12-20).
-- `/proc/meminfo` and the like, `statfs`;
+- `/proc/meminfo` and the like; `statfs` in the 32-bit image;
   writing a mapped file back (`MAP_SHARED` with `PROT_WRITE`).
 - Signals from another program: only `END` reaches one (`kill` of
   another process ends it, if it is one the caller started); a child
@@ -506,7 +510,7 @@ unpacked on `/data`; besides `linux-runtime` it needs `libstdc++`,
 `libgcc_s` and `libatomic`: the package `linux-gcc-runtime`): `node
 --version`, scripts and npm 11.21.3 (`node --jitless
 lib/node_modules/npm/bin/npm-cli.js --version`; `bin/npm` is a link in
-the archive, which FAT can't hold) run with `--jitless`. Its compile
+the archive) run with `--jitless`. Its compile
 cache writes with `pwritev` (296): `preadv`, `pwritev` and their `2` forms
 are there since (`files::read_parts_at`, `write_parts_at`: offset -1 the
 descriptor's position, `RWF_HIPRI` and `RWF_NOWAIT` taken as hints,

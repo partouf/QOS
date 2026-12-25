@@ -243,7 +243,7 @@ in a second version or application), or a change to the service.
   manifest's name, version, release and arch compared with what BinDist
   says; kept in the cache. A version that is gone, inactive or disabled
   is marked withdrawn; a package no longer listed gets all its versions
-  withdrawn. A refused version (not a QOS package, a bad signature or
+  withdrawn, which is said once. A refused version (not a QOS package, a bad signature or
   manifest, a version that isn't `MAJOR.MINOR.PATCH`) is reported and
   left out (only counted, "5 versions refused"; why with `pkg --verbose
   update`), and is asked for again at the next `update`; it doesn't make
@@ -398,7 +398,9 @@ their path (`system/bin/linux`, `system/data/linux/lib/libc.so.6`);
 `pkg_publish.py` checks the places as `pkg` does, refuses a path that is
 both, and derives needs only from QOS's own ELF files (the package's and
 the system files on the QOS volume), not from those on the data partition
-(Linux's libraries need Linux's).
+nor from Linux programs and libraries anywhere in the package (no QOS note,
+Linux's loader or glibc): they need Linux's, which `pkginfo.json` names as
+packages.
 
 **Packages of the system** (on the test tenant, 2026-12-24): `linux`
 (`bin/linux`), `linux-runtime` (the Linux loader and glibc's libraries
@@ -486,7 +488,8 @@ Not mapped yet: conflicts and obsoletes (no field in the manifest).
         [--out DIR] [--api URL --admin-key KEY] [--customer ID...] [--product-prefix P] [--product-suffix S]
         [--upload reserved|multipart] [--keep-disabled]
 
-The version is computed from the upstream version and `--revision` (the
+A name `pkg` wouldn't take is refused before anything is uploaded. The
+version is computed from the upstream version and `--revision` (the
 scheme above). From a staged tree it makes the archive (pax, sorted, owner
 0, times 0: the same bytes each time), the manifest and its signature
 (`qossign sign` on a copy, the appended part kept), into
@@ -619,9 +622,8 @@ customer `PublicTest`):
 ## What is missing (draft)
 
 - The settings file and a CA bundle in the image, with a release's key.
-- Privileged places (`sbin/`, `mods/`): `pkg` installs only into the data
-  partition in group 4; privileged files would go through a daemon like
-  `sbin/update` (group 1).
+- Modules (`mods/`) in packages: system files go only into `bin/`, `sbin/`,
+  `lib/`, `etc/` and the data partition ("System files").
 - A `ports.sh` step that makes packages; an index of all packages (each
   `update` asks for every package's versions: a request per package).
 - Interrupted installs: a cut between putting files in place and writing

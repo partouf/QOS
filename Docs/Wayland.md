@@ -9,7 +9,7 @@ placement of several pictures; part 4 c is this route), `Graphics.md`,
 
 ## Decided (2026-12-19)
 
-- **The server is a daemon**: a ring 3 program, `sbin/wayland` (name open),
+- **The server is a daemon**: a ring 3 program, `sbin/wayland`,
   started by `startup` like `nettermd` and `sshd`, on a terminal of its own.
   Its `display` picture is the desktop of that terminal's page
   (`Compositor.md` 3 ii). A module only if a program turns out impossible.
@@ -35,8 +35,8 @@ later a native client), nothing from QOS or POSIX:
   null only where the protocol allows it, a NEW_ID never 0) and fills
   `Argument`s, taking file descriptors as `Handle`s in order from a list
   beside the bytes; `MessageWriter` writes one, and takes it out again if it
-  can't be sent (over `MOST_MESSAGE_BYTES`, a NUL inside a string). How
-  handles travel stays open (choice 3).
+  can't be sent (over `MOST_MESSAGE_BYTES`, a NUL inside a string). The
+  handles travel beside the bytes, as `fs::Passed` ("The transport" below).
 - `tools/wayland_protocol.py` (choice 5 a, generated) turns
   `third_party/wayland/wayland.xml` (Wayland 1.22.0) and `xdg-shell.xml`
   (wayland-protocols 1.45) into `protocol.h`/`protocol.cpp` at build time,
@@ -165,7 +165,7 @@ terminal 3 (Alt+F4), where its desktop is (since 2026-12-20; before, it was
 
 | Wayland needs | Linux gives it with | QOS |
 |---|---|---|
-| a two-way byte stream per client, found by name | a UNIX socket at `$XDG_RUNTIME_DIR/wayland-0` | `fs`'s local sockets, `/run/wayland-0`; `AF_UNIX` in libposix and `bin/linux` (since 2026-12-19; `netsockets` has no loopback, below) |
+| a two-way byte stream per client, found by name | a UNIX socket at `$XDG_RUNTIME_DIR/wayland-0` | `fs`'s local sockets, `/run/wayland-0`; `AF_UNIX` in libposix and `bin/linux` (since 2026-12-19) |
 | passing a pool, a keymap along with a message | `SCM_RIGHTS` (file descriptors) | `fs::Passed` beside the bytes of a local socket (since 2026-12-19) |
 | memory the client draws in and the server reads (`wl_shm_pool`) | `memfd` + `mmap(MAP_SHARED)` in both | blocks of shared memory with tokens (`SharedMemory.md`, since 2026-12-19); `bin/linux`'s `memfd_create` and `MAP_SHARED` of it |
 | the screen | DRM/KMS | the module `display`: one full-screen picture per program, copied in (`display::write`, at most 256KB per call), shown while that program's terminal is on the screen |
@@ -184,8 +184,10 @@ libwayland-client connects to the path as on Linux (2026-12-20).
 
 ### 1. Loopback
 
-`netstack` has none (`PosixSockets.md`, "localhost"): interfaces come only from
-the card drivers, and a frame to the own address goes out to the card.
+Built since as a (2026-12-20, `Src/modules/netstack/link/loopback.cpp`, `loopback 0
+127.0.0.1/8` in `etc/network.conf`), for other programs: the server doesn't use it.
+Before, `netstack` had none: interfaces came only from
+the card drivers, and a frame to the own address went out to the card.
 Whatever carries the frames, `netsockets::wait` wakes on a change of the
 connection (`waiters::changed`), so either way below needs nothing more there.
 
@@ -197,7 +199,7 @@ connection (`waiters::changed`), so either way below needs nothing more there.
 ### 2. Reaching the server from a Linux client
 
 libwayland-client connects to `$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY`, an
-`AF_UNIX` path, which `bin/linux` refuses.
+`AF_UNIX` path, which `bin/linux` refused then.
 
 - a. **`WAYLAND_SOCKET`**: libwayland-client takes an already connected fd
   from this variable. A launcher (or `bin/linux` itself, given an option)
@@ -283,8 +285,8 @@ From the card to the program (`qos/modules/channels.h`, `qos/modules/display.h`,
 - **The terminals** are drawn into that picture by `channels` (only the cells
   that changed). Alt+F1..F8 shows one of the 8 terminals (`TERMINALS`).
 - **A program's picture** (`display`): the first `display::write` makes one,
-  black, as large as the screen, on the kernel's heap (1280x768 is 3.75MB of
-  32MB; at most 4 pictures), tied to the terminal of the program's output; it
+  black, as large as the screen, on the kernel's heap (1280x768 is 3.75MB; the
+  heap is 32MB in the 32-bit image, about 1GB in the 64-bit one; at most 4 pictures), tied to the terminal of the program's output; it
   covers that terminal's text (`channels::cover`). One per terminal, one per
   program; it goes when the program ends.
   - `display::write(offset, pixels)` copies at most 256KB per call (module
@@ -306,7 +308,8 @@ From the card to the program (`qos/modules/channels.h`, `qos/modules/display.h`,
 - **`/dev/fb0`** is the same picture: a file to write (`fs`'s device, the
   same `display::write`), and in `bin/linux` `mmap` gives the program memory
   of its own, two screens high, that `bin/linux` copies to the screen at the
-  program's system calls (at most every 15 ms, or 50 ms if unsure), or at
+  program's system calls (before a rest of 15 ms or more at once, else at most
+  every 15 ms, or 50 ms if unsure), or at
   `FBIOPAN_DISPLAY` with `show()`. The same problem the Wayland buffers have
   (nobody says when memory was written), solved by looking at system calls.
 
@@ -362,7 +365,7 @@ Status (2026-12-20): 1 not needed (local sockets instead); 2, 3 and 4 done
 started.
 
 1. Loopback (1), in other work; tested there with a TCP stream between two
-   programs (BusyBox `nc`: today 127.0.0.1 is refused, 10.0.2.15 has no
+   programs (BusyBox `nc`: 127.0.0.1 was refused then, 10.0.2.15 had no
    route).
 2. Independent of 1-4, can start now: the wire codec and the protocol code
    (5) with host tests; the server's state (objects, surfaces with pending

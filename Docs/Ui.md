@@ -34,7 +34,7 @@ ports, see the end).
 ## What it is not
 
 - Not a terminal emulator: `ui` parses no escape sequences (`channels`'
-  terminals know a few). `channels`' terminals stay as they are, the plain
+  terminals do, each an xterm). `channels`' terminals stay as they are, the plain
   console for line-based programs.
 - Not a pixel graphics system: everything is a grid of character cells.
   A framebuffer later draws the same cells with a font (more colours,

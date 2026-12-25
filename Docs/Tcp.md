@@ -155,7 +155,7 @@ default_backlog      8        # finished handshakes a listener keeps until accep
   holding every value with its default, and the file's reader: a line is
   `name value`, `#` starts a comment; an unknown name, a value that isn't a
   number or is out of its range, and settings that contradict each other
-  (`min_rto <= initial_rto <= max_rto`, buffers within 64KB, `mss` within an
+  (`min_rto <= initial_rto <= max_rto`, buffers at most 65535 << 14 bytes, `mss` within an
   Ethernet frame) are errors of that line, which keeps its default. The
   module prints one boot line per error, as it does for `etc/network.conf`,
   and a line saying what it uses when something differs from the defaults.
@@ -172,7 +172,7 @@ default_backlog      8        # finished handshakes a listener keeps until accep
 
 ## The files
 
-All in `Src/modules/netstack/`, one concern each, typed as the existing
+All in `Src/modules/netstack/` (in the folders `tcp/`, `ip/`, `link/` and `calls/`), one concern each, typed as the existing
 protocol files are (`std::expected` for reading, `enum class` states and
 results, `std::byte` spans).
 
@@ -303,7 +303,7 @@ results, `std::byte` spans).
   in blocks of 64 as connections need them (32 fixed slots until
   2026-12-20: Claude Code's Node with its open connections, and short
   `qtalk` connections in TIME-WAIT, used them up; with 1MB receive rings
-  taken at once, the 32MB kernel heap held only about 26).
+  taken at once, the kernel heap, 32MB in the 32-bit image, held only about 26).
   A connection's receive ring starts at 64KB (`TcpTable::FIRST_RECEIVE_RING`)
   and doubles, up to `receive_buffer`, whenever more than half of it holds
   what the program hasn't read (`grow_receive`, after each segment:
@@ -372,13 +372,11 @@ results, `std::byte` spans).
 
 ## Risks
 
-- **Time only advances while something polls:** fine while `nettermd` runs
-  (it calls `step()` every 20 ms, which drives every connection); a stack with
-  no waiter at all stands still. Card interrupts with an event to wake
-  waiters remove this later without touching the state machine.
+- **Time only advances while something calls `step()`:** solved since: the boot
+  processor's background work does (`step_in_background`, `stack.cpp`), also
+  with no waiter at all, and `e1000` and `r8169` have interrupts.
 - **Initial sequence numbers:** RFC 6528: a secret from QKernel's module
-  `randomness` (the TSC if it has no seed), mixed with the four-tuple, mixed
-  with the four-tuple.
+  `randomness` (the TSC if it has no seed), mixed with the four-tuple.
 - **The state machine is the risky part:** that is why it is pure and tested
   against itself under loss before it meets a network.
 
@@ -420,11 +418,11 @@ timestamps or keep-alive; time only advances while something polls (since
 
 The E-350 downloaded at 0.8 MB/s: it answers after some 8 ms while it is
 receiving (programs share its one core and look at the card in turn), and
-with a window of 16KB that is all that can arrive per answer. Now
-`receive_buffer` is 1MB, which took:
+with a window of 16KB that is all that can arrive per answer. So
+`receive_buffer` became 1MB (128MB since 2026-12-22), which took:
 
 - **Window scaling** (RFC 7323 section 2): the option in both SYNs, the shift
-  as small as the receive buffer allows (5 for 1MB); without it in the
+  as small as the receive buffer allows (5 for 1MB, 11 for 128MB); without it in the
   peer's SYN, windows of at most 64KB as before. A SYN's own window is
   never scaled.
 - **Out-of-order segments kept** in the receive ring, at their place after
@@ -446,9 +444,9 @@ with a window of 16KB that is all that can arrive per answer. Now
 
 Measured with `curl` into `/dev/null`, 60MB from the build machine: the
 E-350 11.8 MB/s in each of five runs, which is what 100 Mbit/s carries (with
-a buffer of 64KB between 3.0 and 11.6); QEMU 115 MB/s. A connection takes its
-buffers from the kernel heap when its SYN comes: with 32 connections at
-most 33MB.
+a buffer of 64KB between 3.0 and 11.6); QEMU 115 MB/s. A connection took its
+buffers from the kernel heap when its SYN came (with 32 connections at
+most 33MB); since then the receive ring starts at 64KB and grows (above).
 
 ## Waiting and interrupts (2026-12-19)
 

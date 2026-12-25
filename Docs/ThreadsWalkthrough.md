@@ -13,10 +13,11 @@ function names are the stable part.
 
 | Export | What it does | Where it runs |
 |---|---|---|
-| `start(entry, argument, stack_top, thread_pointer, work, shared_memory, if_unmet)` | starts `entry(argument)` in ring 3 on the program's stack, with `GS` on its block of thread-local storage (`thread_pointer`; 0: none); its id, or `FAILED` (also for a `nullptr` argument) | the caller's core asks, the boot processor places and starts |
+| `start(entry, argument, stack_top, thread_pointer, work, shared_memory, if_unmet)` | starts `entry(argument)` in ring 3 on the program's stack, with `GS` (`FS` in 64-bit programs) on its block of thread-local storage (`thread_pointer`; 0: none); its id, or `FAILED` (also for a `nullptr` argument) | the caller's core asks, the boot processor places and starts |
 | `exit(value)` | ends the calling thread (a returning thread function comes here with 0) | the caller's core |
 | `join(thread, exit_value)` | waits for a thread to end, its exit value, frees its slot | the caller's core, waiting without using it |
 | `self()` | the calling thread's id, `MAIN` (0) in the first thread | the caller's core |
+| `info(program, index, out)` | a program's threads one by one (`ThreadInfo`), for `ftasklist` | the caller's core |
 | `allocate_stack(size)`, `release_stack(top)` | a stack in a 4MB slot of the program's thread stack area, never-mapped pages below it (an overflow faults), and the slot given back (its pages kept for the next stack: `Kernel.md`, "Thread stacks") | the boot processor (it maps the pages) |
 
 Programs start one through the runtime (`qos/runtime/threads.h`), which
@@ -87,6 +88,7 @@ classDiagram
         uintptr entry
         uintptr argument
         uintptr user_stack_top
+        uintptr thread_base
         uint32 cpu
         uint32 exit_value
         Waiter* joiner
@@ -100,7 +102,7 @@ classDiagram
     }
     class Waiter {
         uint32 cpu
-        uint32 task
+        Task* task
         bool woken
     }
     Thread --> Program : program
@@ -174,12 +176,12 @@ sequenceDiagram
 
 Step by step:
 
-1. **The export** ([`threads::start`](../Src/cpp/kernel/modules/threads_module.cpp#L15))
+1. **The export** ([`threads::start`](../Src/cpp/kernel/modules/threads_module.cpp#L17))
    rejects numbers outside the enums and builds a `Request`.
 2. **The caller's side** ([`qos::threads::start`](../Src/cpp/kernel/processors/threads/threads.cpp#L183))
    notes the caller's core (placement is relative to it) and hands
    `place_and_start` to the boot processor with
-   [`forwarded_calls::call`](../Src/cpp/kernel/syscalls/forwarded_calls.cpp#L117).
+   [`forwarded_calls::call`](../Src/cpp/kernel/syscalls/forwarded_calls.cpp#L147).
    Why the BSP: starting allocates (task stacks in `tasks::add`, the
    kernel stack in `usermode::prepare`), and both are documented as
    boot-processor-only: page tables have no lock. `call()` uses the same
@@ -195,10 +197,10 @@ Step by step:
    - placement (the next section);
    - the first frame, then the hand-over:
      [`tasks::add`](../Src/cpp/kernel/processors/tasks.cpp) for a shared core,
-     [`cpu::run_on`](../Src/cpp/kernel/processors/cpu.cpp#L162) for a claimed one.
+     [`cpu::run_on`](../Src/cpp/kernel/processors/cpu.cpp#L178) for a claimed one.
 4. **On the target core** ([`run_thread`](../Src/cpp/kernel/processors/threads/threads.cpp#L42)):
    sets this core's running thread (`swap_running`), then
-   [`program::run_from`](../Src/cpp/kernel/programs/program.cpp#L373), which sets
+   [`program::run_from`](../Src/cpp/kernel/programs/program.cpp#L393), which sets
    the running program, starts counting its CPU time and enters ring 3
    through `usermode::run` → `enter_user` (`usermode.inc`).
 
@@ -221,6 +223,9 @@ that `entry` starts as if it had been called, and its `ret` lands in
 When `entry` returns, `ret` pops the trampoline's address; the trampoline
 does `int 0x81` with ESP at `top - 16`, and a module call reads its
 arguments from `ESP + 4`, so `threads::exit` gets the 0 at `top - 12`.
+In the 64-bit image the frame is three 8-byte words from `top - 24` on: the
+address of a stub that calls `threads::exit` with 0, the argument (which
+also goes into `RDI`, where `entry` takes it) and 0.
 No code in the program is needed for a thread to end: the trampoline page
 is mapped in every program.
 
@@ -262,7 +267,7 @@ flowchart TD
   the cores' `topology::Place`: same `core_id` (SMT siblings) 3, same L2
   2, same L3 1, else 0. An unknown cache id (`topology::NONE`) never
   counts as shared.
-- **Claiming a specific core** is [`cpu::claim`](../Src/cpp/kernel/processors/cpu.cpp#L135):
+- **Claiming a specific core** is [`cpu::claim`](../Src/cpp/kernel/processors/cpu.cpp#L151):
   the same compare-and-swap `IDLE → CLAIMED` as `claim_idle`, for one
   core; it refuses the BSP and shared cores.
 - **Programs start where?** Unchanged: programs still go through
@@ -303,10 +308,11 @@ flowchart LR
   function, 128 + the signal for a fault (139 for a page fault),
   137 when it was ended (`ENDED_BY + SIGNAL_KILL`).
 - **On a shared core** the scheduler swaps, per task, everything a flow owns
-  on that core: [`run_task`](../Src/cpp/kernel/processors/tasks.cpp#L129) and
-  [`switch_out`](../Src/cpp/kernel/processors/tasks.cpp#L155) save and restore CR3,
+  on that core: [`run_task`](../Src/cpp/kernel/processors/tasks.cpp#L174) and
+  [`switch_out`](../Src/cpp/kernel/processors/tasks.cpp#L198) save and restore CR3,
   `usermode::swap_return`, `program::swap_running`, `threads::swap_running`,
-  `GS` with its base (`usermode::thread_data`) and the x87 and SSE state.
+  `GS` with its base (64-bit: `FS`'s and `GS`'s bases; `usermode::thread_data`)
+  and the x87 and SSE state.
 
 ### `self()`: which thread runs here
 
@@ -365,9 +371,9 @@ flowchart TD
     H2 --> L
 ```
 
-[`prepare`](../Src/cpp/kernel/processors/tasks.cpp#L318),
-[`wait`](../Src/cpp/kernel/processors/tasks.cpp#L327),
-[`wake`](../Src/cpp/kernel/processors/tasks.cpp#L349).
+[`prepare`](../Src/cpp/kernel/processors/tasks.cpp#L398),
+[`wait`](../Src/cpp/kernel/processors/tasks.cpp#L407),
+[`wake`](../Src/cpp/kernel/processors/tasks.cpp#L452).
 
 ### Why no wake is lost
 
@@ -440,7 +446,7 @@ flowchart TD
 
 ### `end_all`, and where a thread can be when it is asked to end
 
-[`end_all`](../Src/cpp/kernel/processors/threads/threads.cpp#L401), called from
+[`end_all`](../Src/cpp/kernel/processors/threads/threads.cpp#L416), called from
 [`run_on_this_core`](../Src/cpp/kernel/programs/detail/starting.cpp#L63) on the main
 thread's core, before `program::end`:
 
@@ -535,9 +541,9 @@ flowchart TB
 ### Which thread is running: no kernel call
 
 The C library's locks and `pthread_self` need the running thread's
-record, so finding it must be cheap. Each thread has a block of thread-local storage that `GS` points at
+record, so finding it must be cheap. Each thread has a block of thread-local storage that `GS` points at (`FS` in 64-bit programs)
 (the runtime's `thread_storage.cpp`), and in it a pointer to its record
-(`thread_records.cpp`), which the compiler reads as `gs:[-4]`:
+(`thread_records.cpp`), which the compiler reads as `gs:[-4]` (through `fs:` in 64-bit programs):
 
 ```mermaid
 flowchart LR
@@ -603,9 +609,10 @@ sequenceDiagram
 ```
 
 Timed waits (`pthread_cond_timedwait`, `sem_timedwait`) pass the time
-left in microseconds; `tasks::wait_for` rests in steps of at most 1 ms
-(a core alone naps until the wake's IPI or the step's end; a shared core
-runs its other tasks), and on time-out takes its slot back under
+left in microseconds; `tasks::wait_for` rests for all of it, at most
+0.1 s at a time (a core alone naps until the wake's IPI or the rest's end;
+a shared core runs its other tasks; a wake ends the rest), and on time-out
+takes its slot back under
 `word_lock` (if a wake took it first, it counts as woken).
 
 ### Starting, ending, reaping
@@ -616,11 +623,11 @@ sequenceDiagram
     participant K as module threads
     participant T as new thread
     participant J as pthread_join / reaper
-    P->>P: calloc Record, calloc Record, threads::allocate_stack (256KB)
+    P->>P: calloc Record, threads::allocate_stack (256KB)
     P->>P: thread_table::add (before it runs), its TLS block at the stack's top
     P->>K: threads::start(thread_main, record, stack top, TLS block, placement)
     K-->>P: kernel id (stored atomically in the record)
-    K->>T: thread_main(record), GS on its TLS block
+    K->>T: thread_main(record), GS (64-bit: FS) on its TLS block
     T->>T: result = start(argument)
     T->>T: pthread_exit: key destructors, threads::exit(0)
     J->>K: threads::join (or try_join for a detached one)
@@ -687,6 +694,6 @@ and twice in a row from `sh`.
 - **Detaching is libposix's**: the kernel keeps an unjoined thread's slot
   until `try_join` (libpthread's reaper) or the program's end.
 - **A shared core holds as many tasks as the kernel heap and the kernel's
-  stack area allow** (28KB of stacks a task, `qos/kernel/stacks.h`).
-- **Visibility**: `tasklist`, `ftasklist`, `probed` and the exception line
-  don't show threads yet.
+  stack area allow** (24KB of stacks a task, `tasks.cpp`, and their guard pages).
+- **Visibility**: `ftasklist` shows a program's threads (through
+  `threads::info`); `tasklist`, `probed` and the exception line don't yet.

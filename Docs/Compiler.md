@@ -49,7 +49,7 @@ The configure line, in `build.sh`'s `configure`, in short:
 
 | Path | What |
 |---|---|
-| `bin/clang`, `bin/clang++`, `bin/ld.lld` | the programs, stripped; copies, since FAT has no links (clang's mode and lld's flavour come from the name) |
+| `bin/clang`, `bin/clang++`, `bin/ld.lld` | the programs, stripped; copies, since FAT itself has no links (those QOS keeps on `/data` since 2026-12-24 are its own, `FsLayers.md`; clang's mode and lld's flavour come from the name) |
 | `bin/x86_64-pc-qos-clang.cfg`, `bin/x86_64-pc-qos-clang++.cfg` | the driver's default configuration, read from the program's directory: `--sysroot=/data/qos`, `-fuse-ld=lld`, QOS's include directories, its usual code flags; for C++ gcc's libstdc++ headers, `-nostdlib++`, `-fno-exceptions -fno-rtti -std=c++26` (as `tools/make_toolchain.sh`'s clang configuration for the build machine) |
 | `lib/clang/N/include` | clang's own headers (`stddef.h`, `stdarg.h`, the intrinsics), found as `../lib/clang/N` from the program |
 | `qos/usr/include` | picolibc's headers and the ports' |

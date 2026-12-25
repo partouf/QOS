@@ -156,15 +156,15 @@ Built here as static 32-bit programs, the kind `bin/linux` loads
   goes on without: `getrusage` (77), `pselect6` (308). Both are
   there since, and its `fbdev` output (above).
 
-ffmpeg 7 and later always use threads, so 4.4 to 6 is what fits until
-`bin/linux` has threads.
+ffmpeg 7 and later always use threads, so 4.4 to 6 was what fitted;
+`bin/linux` has threads since 2026-12-19 (a later ffmpeg wasn't tried).
 
 ## What is missing
 
 | For | Needed | Where |
 |---|---|---|
 | keys for doomgeneric, SDL2 | `/dev/input/event*` | `bin/linux` |
-| Ubuntu's own programs (`fbi`, `mplayer`, `links2`, `mpv`) | shared libraries and position-independent programs, mostly also threads: 5 to 60 packages each | `bin/linux`, large |
+| Ubuntu's own programs (`fbi`, `mplayer`, `links2`, `mpv`) | shared libraries, position-independent programs and threads: there since (`LinuxPrograms.md`, "Dynamic programs", "Threads"); 5 to 60 packages each on `/data/linux` | the data partition |
 | C | a good part of DRM's `ioctl`s | `bin/linux`, large; only for mpv and SDL2 |
 | D | 256 or more colours per cell (`Ncurses.md`) | `channels` |
 | sound | built: `/dev/dsp` (`Sound.md`) | |
@@ -177,8 +177,8 @@ ffmpeg 7 and later always use threads, so 4.4 to 6 is what fits until
    static.
 4. **ffmpeg `-f fbdev`**: done.
 5. **mplayer**: done.
-6. **mpv, SDL2 programs, Ubuntu's packages**: shared libraries and threads
-   first.
+6. **mpv, SDL2 programs, Ubuntu's packages**: shared libraries and threads,
+   which they needed first, are there.
 
 ## Open questions
 

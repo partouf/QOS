@@ -1,7 +1,8 @@
 # Memory above 4GB
 
 Built on 2026-12-17. QOS uses all the memory there is, as far as the processor
-reaches, with programs of 32 bits as before: they can't tell.
+reaches, with programs of 32 bits as before: they can't tell. (The 64-bit image, built
+since, gives its programs addresses above 4GB too: `LongMode.md`.)
 
 | Machine | RAM the BIOS lists | Before | Now |
 |---|---|---|---|
@@ -12,7 +13,7 @@ Devices take part of the first 4GB of addresses (on the E-350 from 2.6GB on, wit
 the graphics chip's own memory), so the chipset puts the RAM that would be there
 above the line.
 
-A program still never has more than its own addresses reach, `0x00400000` to
+A 32-bit program still never has more than its own addresses reach, `0x00400000` to
 `0xE0000000`, some 3.5GB less its libraries and stacks: more memory means more
 programs at once, not bigger ones.
 
@@ -26,7 +27,8 @@ programs at once, not bigger ones.
   to has to be low, as CR3 has 32 bits; the others are few (6MB for a program of 3GB).
 - **high**, above it, only for what the processor alone reaches, through page
   tables: programs' pages (`allocate`: `map_user_pages`, `grow_heap`, `copy_user_pages`)
-  and libraries' (`loading/linker/`). No device reads or writes a program's pages itself:
+  and libraries' (`loading/linker/`), and memory shared between programs
+  (`shared_pages.cpp`, `/tmp`'s blocks included). No device reads or writes a program's pages itself:
   the disk, the network cards, sound and USB all copy. Whoever changes that has to
   think of this.
 
@@ -77,5 +79,6 @@ before.
 
 ## Not in it
 
-One program with more than its 3.5GB (that takes 64-bit code); files kept in unused
+A 32-bit program with more than its 3.5GB (a 64-bit one maps pages above 4GB
+with `MAP_PAGES`); files kept in unused
 memory (a cache for `fs`); `mmap` of devices above 4GB (no machine here has one).

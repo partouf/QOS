@@ -1,11 +1,17 @@
 # An editor on QOS
 
-Investigation and plan (2026-12-18): which ways lead to a full-screen text
+Investigation and plan (2026-12-18), partly done: the build machine's vim runs
+through `bin/linux`, and the terminal is an xterm ("Done" below); no native
+editor yet. Which ways lead to a full-screen text
 editor that runs on QOS, what each needs, and what was tried. The choices are
 open. Related: `Ncurses.md` (the terminal emulator in `channels`, curses),
 `Neovim.md` (the headless port), `LinuxPrograms.md` (`bin/linux`), `Ui.md`.
 
 ## Tried: BusyBox `vi` through `bin/linux` (2026-12-18)
+
+As it was then. Since: `bin/linux` has `poll` and `ppoll`, gives files and
+directories the owner's write bit (`files.cpp`; libposix's `fill_status`, for QOS's own programs,
+still doesn't), and reverse video shows. BusyBox `vi` wasn't tried again.
 
 Ubuntu's static 32-bit BusyBox (`Output/ports/busybox-i386/busybox`, 1.36.1,
 which has `vi`, `less`, `more`, `ed`) on a copy of the test disk
@@ -21,7 +27,7 @@ which has `vi`, `less`, `more`, `ed`) on a copy of the test disk
   `vi: poll: Function not implemented` and edits go astray. `bin/linux` has
   only `pselect6` (`waiting.cpp`).
 - **Every file opens `[Readonly]`**: libposix's `fill_status`
-  (`Src/user/compat/posix/files/files.cpp`) gives a regular file only read bits
+  (`Src/user/compat/posix/files/detail/file_record.cpp`) gives a regular file only read bits
   (`S_IRUSR | S_IRGRP | S_IROTH`, plus x), so `st_mode & 0222` is 0, and
   BusyBox, as most editors, takes that for a read-only file. `access(W_OK)`
   succeeds (it only checks `X_OK`). The same file would look read-only to
@@ -42,7 +48,7 @@ card reader are read-only). `less` and `more` likely need the same `poll`.
 |---|---|---|
 | A1. BusyBox `vi` (as above) | `poll`/`ppoll`, write bits | a small vi at once; no colours, no syntax highlighting, no undo beyond BusyBox's |
 | A2. other static i386 editors (nano, vim, micro, kakoune...) | a static 32-bit build: Debian/Ubuntu ship none, so built on this machine, e.g. with `zig cc -target x86-linux-musl -static` (QOS's Zig has the target, `Docs/Zig.md`) or musl-gcc, with ncurses linked in | any editor that builds static; full ncurses ones want colours and line drawing from the terminal (below) |
-| A3. dynamic Linux programs (an editor from a distribution as is) | a dynamic loader in `bin/linux` (`LinuxPrograms.md`: "Position-independent programs, shared libraries" aren't there), glibc's `ld.so` and its libraries on the data partition | everything in a distribution; a large step, not only for editors |
+| A3. dynamic Linux programs (an editor from a distribution as is) | done since (`LinuxPrograms.md`, "Dynamic programs"): glibc's `ld.so` and its libraries on the data partition | everything in a distribution; a large step, not only for editors |
 
 What A doesn't need: anything in QOS's own C library, or a port's build
 system taught about QOS. What it costs: each program runs inside
@@ -53,7 +59,7 @@ system taught about QOS. What it costs: each program runs inside
 | | needs | gets |
 |---|---|---|
 | B1. a small VT100 editor in C (kilo, about 1,000 lines, or `mg` with its own terminal code) | termios raw mode, `VMIN`/`VTIME`, `TIOCGWINSZ`, `CSI H`, `K`, `J`, `?25`: all there | a native editor in an afternoon; few features |
-| B2. vim | a terminal library (`tgetent`): the ncurses port (`Ncurses.md` step 3), or a stub that fails so vim falls back on its built-in `xterm`/`ansi` entries; autoconf with QOS's toolchain as `curl.sh` does; `:!` and jobs need `fork`/`exec` (there is no `exec`; `fork` is a copy) | the full editor; colours once `channels` shows them |
+| B2. vim | a terminal library (`tgetent`): the ncurses port (`Ncurses.md` step 3), or a stub that fails so vim falls back on its built-in `xterm`/`ansi` entries; autoconf with QOS's toolchain as `curl.sh` does; `:!` and jobs need `fork`/`exec` (libposix's `execve` is `ENOSYS`; `fork` is a copy) | the full editor; colours once `channels` shows them |
 | B3. Neovim's own UI | (below) | the editor that is already ported, with Lua |
 | B4. nano | ncurses (port first) | a simple, familiar editor |
 | B5. QOS's own editor in C++ | the runtime's terminal access, or `ui` (`Ui.md`, a draft) | the design is entirely QOS's; the most work |
@@ -77,8 +83,8 @@ over the child's standard input and output. On QOS:
 - With a host's Neovim instead, nothing on QOS changes: `nvim --headless
   --listen ADDRESS` on QOS, `nvim --server ADDRESS --remote-ui` on the build
   machine (`Neovim.md`). Not an editor on QOS's screen, but a check of the rest.
-- Still open from `Neovim.md`: `$HOME` (swap files in a root that can't nest
-  directories), `$VIMRUNTIME`.
+- Still open from `Neovim.md`: `$VIMRUNTIME` (`$HOME` is `/data/home` since
+  2026-12-24, with a data partition).
 
 ## Done (2026-12-19): vim, an xterm in channels
 
@@ -133,9 +139,12 @@ the console doesn't), and write bits in `st_mode` (above).
   text browsers (`TextBrowser.md`) too.
 - **Native or Linux**: native ports become QOS programs (in `bin` or
   `data/bin`, QOS's runtime, threads); Linux ones need no port but carry
-  `bin/linux`'s gaps (no sockets, no shared libraries).
+  `bin/linux`'s gaps (`LinuxPrograms.md`, "Not there yet").
 
 ## Steps (in any order the choice gives)
+
+Done: 1 for Linux programs (the write bits for QOS's own are open), 2 (`xterm`)
+and 3 (host test `tools/tests/grid_test.cpp`).
 
 1. `bin/linux`: `poll`/`ppoll`; libposix: write bits in `st_mode`. Check:
    BusyBox `vi` edits and writes `/data/t.txt` (headless with `KEYS=`, the

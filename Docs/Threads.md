@@ -298,7 +298,9 @@ without a loader (programs are static):
   and makes it the thread's base with `SET_THREAD_BASE`: in 32-bit programs
   the base of `GS` (the call sets it in the processor's GDT entry
   `gdt::THREAD_DATA` and returns the selector to load), in 64-bit programs
-  `FS`'s base.
+  `FS`'s base. In 64-bit programs its second argument chooses `GS`'s base
+  instead (`usermode::Base::LAYER`): `bin/linux` finds its own stack of each
+  thread through it.
 - `crt0` makes the main thread's block, on its own frame; `pthread_create`
   makes a new thread's at the top of its stack and gives its thread pointer
   to `threads::start`, which starts the thread with the base set already: no
@@ -308,7 +310,7 @@ without a loader (programs are static):
   uses one itself.
 - QKernel and the modules never use the register, so it stays as it is
   through calls and interrupts; a switch between tasks on a shared core keeps
-  it with its base (`tasks::run_task`/`switch_out`, `usermode::thread_data`).
+  it with its base (both bases in 64-bit; `tasks::run_task`/`switch_out`, `usermode::thread_data`).
   A program or thread starts with base 0 unless given one. A copy of the
   program (`fork`) starts with its original's base.
 - Shared libraries can't have TLS (the linker refuses `PT_TLS`). `bin/linux`

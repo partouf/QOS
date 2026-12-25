@@ -16,7 +16,7 @@ FAT32 in the module `fs`, next to FAT16 (`Docs/Fat16.md`) and kept apart from it
 
 `check_boot_sector` refuses: no `55 AA` or jump; sectors other than 512 bytes; a FAT16-style BPB (`OTHER_KIND`); sectors per cluster not a power of two or more than 32KB per cluster, no reserved sectors, no FATs, no FAT size, `BPB_FSVer` not 0, a bad media byte, an active FAT beyond the copies (`BAD_FIELD`); fewer than 65525 clusters (`OTHER_KIND`); more than fit 28 bits, a FAT too small for every cluster, a root cluster outside the data (`BAD_FIELD`); a volume bigger than its disk or partition (`PAST_THE_END`). The FSInfo sector is used only if its signatures are right.
 
-Everything else is as on FAT16, and deliberately the same: the write order (data, then the FAT, the directory entry's size last), one write at a time under `write_lock_`, reads without a lock, long names written where a name doesn't fit 8.3 (below, "Long names"), the clock not yet read (dates 1980-01-01).
+Everything else is as on FAT16, and deliberately the same: the write order (data, then the FAT, the directory entry's size last), one write at a time under `write_lock_`, reads without a lock, long names written where a name doesn't fit 8.3 (below, "Long names").
 
 ## Finding a volume
 
@@ -71,7 +71,9 @@ is freed again. Cut short, at most a cluster stays taken that no entry
 owns. It grows like any directory, by clusters of zeros. `remove` takes
 an empty directory too (2026-12-20, `rmdir`: nothing in it but `.` and
 `..`, `Volume::is_empty`), as a file: its entry deleted, its clusters
-freed; FAT16 the same. Not yet: renaming a directory (`rename` refuses it).
+freed; FAT16 the same. Renaming one (2026-12-24)
+moves it with what is in it and points its `..` at the new parent: not into
+itself or a directory inside it, over an empty directory only.
 
 Checked (2026-12-09, QEMU, `data/test/fattest directories data` on the
 data partition of `Output/test.img`, FAT32 with clusters of 512 bytes):
@@ -110,7 +112,7 @@ again; `tools/fat_mark_executable.py --group N` sets the digit. The specificatio
 alias derived from the long name; QOS chooses its own, which is still a
 valid 8.3 name, and the long name's parts carry its checksum, so
 `fsck.fat`, `chkdsk`, Windows and Linux accept it and show the long name.
-`fs::set_flags` (`Volume::set_executable`) writes the file's entry again
+`fs::set_flags` (`Volume::set_flags`) writes the file's entry again
 with the name it shows as its long name and a `QX` alias (an 8.3-only
 file gets a long name, so its name stays), or with an ordinary alias
 again; renaming keeps the mark. A name whose own extension is `qx`
@@ -161,7 +163,9 @@ that way was quadratic in its size.
   changes a directory (create, make_directory, remove, rename, set_flags,
   truncate) forgets them all once it is done (`ForgetAtEnd`, declared
   after the write lock is taken).
-- Readers use both without the write lock: each has a lock of its own and
+- `ListPositions` and `LookupPlaces`: where a directory's listing got to and
+  where the latest lookup in it found its name, so the next goes on from there.
+- Readers use them without the write lock: each has a lock of its own and
   a generation that `forget_all` and `update_entry` advance; what a reader
   looked up or walked before a change finished isn't kept after it.
 
@@ -181,7 +185,7 @@ booted with `FAT=`.
 ## File times (2026-12-20)
 
 A new entry gets the current time as created, written and accessed; a
-write or a change of size (`update_entry`) sets written and accessed. In
+write, also one that doesn't grow the file, or a change of size (`update_entry`) sets written and accessed. In
 UTC: QOS has no time zone (Linux mounts FAT with `tz=UTC` for the same
 reason). `fs::modified(path)` gives the written time as seconds since 1970
 (libposix's `st_mtime`, `st_atime` and `st_ctime`); the time comes from
@@ -316,4 +320,4 @@ again for 64-bit).
 
 - Serving FAT next to the QOS volume: done for the boot disk's data partition, mounted at `data` (`Docs/PartitionedDisk.md`); the test mode (a FAT disk serving every path instead of the QOS volume) stays for these images. More volumes are mounted by name (`etc/mounts.conf`, `sbin/mount`: `Docs/PartitionedDisk.md`, "More volumes"); a FAT partition of another disk replaces QOS's files only if it holds `mods/`.
 - Keeping FSInfo's free count right instead of setting it to unknown (counting the free clusters when opening, and writing FSInfo with every change: one more sector per allocation).
-- Renaming directories, times; the backup boot sector is never written (nothing changes the boot sector).
+- A directory's time when entries are added or removed (above); the backup boot sector is never written (nothing changes the boot sector).

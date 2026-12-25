@@ -13,7 +13,8 @@ on the E-350 (2026-12-09): the G19's hub (05e3:0607, high speed, root
 port 4) and its keyboard (046d:c228, low speed, hub port 1, through the
 hub's TT) enumerate, typing works. Not yet: hot-plug (port changes are only logged), USB 3
 hubs, OHCI, MSI. The LCD: the module `g19` (2026-12-20, below and
-`Docs/Modules.md`) makes it `/dev/fb1`; its keys not yet.
+`Docs/Modules.md`) makes it `/dev/fb1` and its keys
+events (`g19.keys`), which `sbin/g19d` uses (`G19Daemon.md`).
 
 **Special keys** (volume, play, ...): not in the boot keyboard's reports, so
 from the HID interfaces next to it, at most three. Their reports have no fixed
@@ -24,21 +25,24 @@ module `hotkeys` (`Modules.md`). An interface without such keys isn't listened
 to. Works with the G19's interface 1 on the E-350 (volume, mute, play/pause,
 next, previous; stop is `0xB7`). Its G-keys are on c229 (part 2), not here.
 
-**Disks**: sticks and card readers, read only (`storage.cpp`: the mass
+**Disks**: sticks and card readers, read only (`storage/storage.cpp`,
+`storage/detail/transport.cpp`: the mass
 storage class's bulk-only transport with SCSI commands; there is no command
 that writes). Their files are at `/usb`, a card reader's (by what it calls
 itself) at `/card`, a second one's at `/usb2` (`fs::add_disk`, `FsLayers.md`).
 Cards come and go: whoever uses the place has the device asked, at most once a
 second, so nothing runs for it, and a card swapped in between is noticed by
-the device's answer to the next command. `storage.cpp` knows no controller,
-only `BulkDevice` (`bulk.h`), which xHCI (`devices.cpp`) and EHCI have.
+the device's answer to the next command. `storage/` knows no controller,
+only `BulkDevice` (`bulk.h`), which xHCI (`devices/`) and EHCI have.
 
 **EHCI** (`ehci.cpp`, `ehci_device.cpp`): the E-350's card reader, a Realtek
 `0bda:0138`, is on the chipset's `00:13.2`, port 2. Only what that needs: control
 and bulk transfers, with nobody told when they are done (looked at), devices of
 high speed on the controller's own ports. No interrupt endpoints, so no
 keyboards, and no hubs; slower devices are left to the companion controllers.
-Each controller is taken from the BIOS.
+Each controller is taken from the BIOS, except one without companion controllers
+(Intel's chipsets from the 6 series on): its own hub has the keyboard, so it is
+left to the BIOS, which keeps that keyboard working as a PS/2 one.
 
 On the xHCI side the events are now taken in by whoever waits, on any
 processor, as well as by the timer tick: each waiter keeps its own
@@ -186,6 +190,8 @@ Options:
   abstraction, `ohci.cpp`/`xhci.cpp`): what a general stack becomes
   anyway. More work before the first key arrives.
 
+Built: xHCI (`controller.cpp`), and EHCI for disks (`ehci.cpp`); no OHCI.
+
 ### BIOS handoff
 
 - xHCI: extended capability ID 1 (USB Legacy Support). Set "OS Owned"
@@ -203,8 +209,9 @@ Options:
 
 ### Driving it: polling or interrupts
 
-No module gets interrupts today: `ata` (AHCI), `r8169`, `rtl8139` and
-`e1000` all poll, and `netstack`'s `step()` is called by whoever waits. The
+When this was chosen no module got interrupts. Since then `e1000` and `r8169`
+take MSI (`interrupts::attach`, `pci::enable_msi`); `usb`, `ata` and `rtl8139`
+still poll. The
 controller polls the keyboard itself (interrupt endpoints every
 `bInterval`, ~8-10 ms); the driver only has to look at the event ring or
 TD done queue now and then. Options:
@@ -217,17 +224,17 @@ TD done queue now and then. Options:
   no kernel change, but it spends an AP or a share of one, and nothing
   else gets keys while that program isn't running.
 - **MSI to a module's handler**: the ASM1042 and the SB800 controllers
-  support MSI. QKernel would need to hand out a vector and call a
-  registered module function from `irq_handler`. The best latency and the
-  general mechanism every polled driver could use later. The most kernel
-  work, and handlers then run in module code with interrupts off.
+  support MSI. QKernel hands out a vector and calls a registered module
+  function (its module `interrupts`, built since for the network cards;
+  `usb` doesn't use it). The best latency; handlers run in module code with
+  interrupts off.
 
 ### Memory
 
 `memory::allocate_dma` (contiguous, zeroed, whole pages) and
 `memory::physical` cover everything. xHCI wants the DCBAA 64-byte aligned,
 rings 64-byte aligned, contexts 64-byte aligned, and scratchpad pages of
-the controller's page size. Physical addresses are 32-bit in QOS, so the
+the controller's page size. DMA memory is always below 4GB, so the
 64-bit pointer fields just get a zero high half.
 
 ### Testing
@@ -277,7 +284,7 @@ used here for the protocol facts only.
 | M-key LEDs | SET_REPORT feature report 5 (wValue `0x0305`, wIndex 1): bits M1 `0x80`, M2 `0x40`, M3 `0x20`, MR `0x10` (libg19 puts `10` before them) |
 | LCD keys | interrupt IN **0x81**, 2 bytes; byte 0 bits: 0 home/settings, 1 cancel/back, 2 menu, 3 OK, 4 right, 5 left, 6 down, 7 up |
 | G/M keys | interrupt IN **0x83**, input report 2: byte 1 = G1-G8, byte 2 bits 0-3 = G9-G12, bits 4-7 = M1, M2, M3, MR (lg4l masks bit 6 of byte 3, "always on") |
-| Init | lg4l: feature report 4 `02 00 00 00`, GET_REPORT 6, report 4 `02 80 00 FF`, then defaults. libg19: none, just claims every interface. Whether c229 needs it: unknown, try without first |
+| Init | lg4l: feature report 4 `02 00 00 00`, GET_REPORT 6, report 4 `02 80 00 FF`, then defaults. libg19: none, just claims every interface. c229 doesn't need it: `g19` sends none and frames show |
 
 ### Its descriptors (on the E-350, 2026-12-20)
 
@@ -308,11 +315,11 @@ This agrees with the table above: frames on bulk `0x02`, the LCD keys on
 `0x81` and brightness on interface 0 (wIndex 0), the G/M keys on `0x83`
 and the feature reports on interface 1 (wIndex 1). Interface 1 has no boot
 protocol, so its key reports follow its report descriptor (97 bytes, not
-read yet), as with the keyboard's special keys (`report_descriptor.cpp`).
+read; the layout was found by pressing the keys, `G19Daemon.md`).
 
 A frame is 154 KB. At high speed the bus is no longer the limit (a few ms
-of bulk per frame at a realistic 30-40 MB/s); how fast the panel takes
-frames is unknown until tried.
+of bulk per frame at a realistic 30-40 MB/s); a frame written to `/dev/fb1`
+takes about 10 ms, and a film played at 25 frames a second.
 
 ### What QOS needs for it
 
@@ -344,6 +351,10 @@ control requests.
 
 ### Options for how programs use it
 
+As weighed before the decision above. Built: the module `g19` with `/dev/fb1`,
+`g19::brightness` and the topic `g19.keys`; no `show`, `key_colour`, `m_leds` or
+`/dev/g19`. The text console is `sbin/g19d`'s text mode.
+
 - **A module `g19`** on top of a `usb` module's exports (control, bulk,
   interrupt IN on a given device). Exports like `g19::show(pixels)` (320x240
   RGB565, row-major; the module transposes), `g19::brightness(level)`,
@@ -366,8 +377,4 @@ control requests.
 
 ## Open questions
 
-- How many frames a second the panel takes (the bus allows far more than
-  a static screen needs).
-- Interface 1's report descriptor (97 bytes): where the G/M keys are in its
-  reports.
-- Whether c229 needs lg4l's report-4 initialisation before frames show.
+- How many frames a second the panel takes at most (25 work).

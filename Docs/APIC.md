@@ -7,7 +7,7 @@ something visible at boot, and leaves the system working if we stop there.
 Status: all five milestones done (2026-12-04). `qos::acpi::read_madt` and
 `qos::apic::init` find and map both APICs and print the boot line;
 `qos::pic::init` remaps the 8259 to 0x20-0x2F and masks it; `qos::irq` has
-returning stubs for 0x20-0x3F and 0xFF; `qos::apic::enable` switches the LAPIC
+returning stubs for 0x20-0x77 and 0xFF; `qos::apic::enable` switches the LAPIC
 on and `self_test` takes one interrupt ("APIC: enabled, self-test ok");
 `start_timer(100)` measures the LAPIC timer against PIT channel 2 (`qos::pit`)
 and runs it periodic on 0x30, and the kernel runs with IF = 1 from there on
@@ -44,7 +44,8 @@ with interrupts on.
 
 Not goals of this plan: disk interrupts instead of polling, x2APIC,
 TSC-deadline mode. Built since: the other processors (`SMP.md`), shared cores
-(`Cooperative.md`), the HPET's counter (`Random.md`).
+(`Cooperative.md`), the HPET's counter (`Random.md`), interrupts for modules'
+devices (MSI: QKernel's module `interrupts`, used by the network cards).
 
 ## What the machine reports
 
@@ -77,7 +78,8 @@ it has to be calibrated.
 ## What to map
 
 Both APICs are memory-mapped, one 4KB page each, at physical addresses that
-are not RAM. They go in the **kernel area** (`0xE0000000`-`0xE7000000`): its
+are not RAM. They go in the **kernel area** (`0xE0000000`-`0xE7000000`; in the
+64-bit image `0xFFFFFFFFE0000000`-`0xFFFFFFFFE7000000`): its
 page tables are shared by every address space, so the APICs are reachable
 during system calls and module calls too.
 
@@ -136,10 +138,11 @@ unless overridden.
 | 0x30 | LAPIC timer |
 | 0x31 | LAPIC error |
 | 0x32 | self-test interrupt (milestone 3) |
-| 0x33 | wakes a processor that halts |
+| 0x33 | wakes a processor that halts (an IPI, or its LAPIC timer once: `apic::nap`) |
 | 0x34 | a function on every processor (`run_on_all`) |
 | 0x35 | ends a program asked to end |
 | 0x40-0x57 | I/O APIC inputs, GSI 0-23 (keyboard: GSI 1 = 0x41) |
+| 0x58-0x77 | devices' MSIs, each given to a module's handler (`qos/kernel/device_interrupts.h`) |
 | 0x80 | system calls (as now) |
 | 0x81 | module calls (as now) |
 | 0xFF | LAPIC spurious |
@@ -163,7 +166,7 @@ Each milestone in order; each is tested before the next starts.
     - IDT stubs for 0x20-0x2F: a spurious IRQ 7 / 15 is ignored, anything else
       prints the exception-style line (it should never come).
 3. **First interrupt** (milestone 3)
-    - IRQ stubs in `Src/include/irq.inc` (0x20-0x3F and 0xFF), with a common
+    - IRQ stubs in `Src/include/irq.inc` (0x20-0x3F then, 0x20-0x77 now, and 0xFF), with a common
       entry that saves registers and calls `irq_handler(vector, cs)`; the
       APIC's handlers (`apic::handle_*`) send the EOI, except the spurious
       one.
@@ -238,4 +241,5 @@ that there is no APIC and keep working without interrupts.
   could go in a module.
 - **No APIC** (`-cpu qemu64,-apic`): stay with interrupts off, as now.
 - **Open:** a keyboard module (`kbd`) instead of kernel code, once interrupts
-  can reach modules? That needs a way for a module to own a vector.
+  can reach modules? That needs a way for a module to own a vector: there is
+  one since for MSIs (`interrupts::attach`), not for an I/O APIC input.

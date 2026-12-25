@@ -46,8 +46,9 @@ its window.
 ## System calls
 
 Of the 118 kinds of system call the windowed run made, `bin/linux` (64-bit
-table, `Src/user/linux/system_calls.cpp`) has no entry for these (count in
-the run):
+table, `Src/user/linux/system_calls.cpp`) had no entry for these when this was
+measured (count in the run). There since: `epoll`, `eventfd2`,
+`statfs`/`fstatfs`, `sched_*`, `faccessat2`, `mremap`, `symlink`, `setsid`:
 
 | call | count | what for |
 |---|---|---|
@@ -68,14 +69,15 @@ Beyond the table:
 
 - **`AF_UNIX` with `SOCK_SEQPACKET`**: 50 `socketpair`s of that kind (Mojo's
   channels between processes), next to 88 streams; libposix's local
-  sockets are streams only (`local_sockets.cpp`). File descriptors passed
+  sockets have it since 2026-12-20 (`PosixSockets.md`). File descriptors passed
   with `SCM_RIGHTS`: about 1200 messages (that exists, `PosixSockets.md`).
 - **Shared memory**: 312 `memfd_create("shared-memory-region")` and more,
   passed between processes (exists, `SharedMemory.md`).
 - **`/proc`**: `/proc/N/task/N/status` (1160 opens), `/proc/N/task`,
   `/proc/self/fd/N`, `/proc/N/stat`, `/proc/N/status`, `/proc/self/maps`,
   `/proc/self/cmdline`, `/proc/stat`, `/proc/N/statm`, `/proc/N/clear_refs`;
-  QOS's `/proc/self` has `exe` only (`FsLayers.md`).
+  QOS's `/proc/self` has `exe` only (`FsLayers.md`), `bin/linux` adds
+  `/proc/self/fd/N`.
 - **Copies**: `fork` (zygote) and `clone` with `CLONE_VFORK`, then `execve`
   of `/proc/self/exe`; `bin/linux` has both (`LinuxPrograms.md`, "fork").
 
@@ -92,9 +94,9 @@ trace):
 
 What happens to a Linux thread on QOS: `clone`/`clone3` with
 `CLONE_THREAD` becomes `pthread_create` with the default attributes
-(`Src/user/linux/threads.cpp`), `HEAVY` and `START_ANYWAY`: a free core of
-its own if there is one, else a task on the least busy shared core
-(`place_anywhere`, `Src/cpp/kernel/processors/threads/detail/placement.cpp`). QKernel's tables of
+(`Src/user/linux/threads.cpp`), since 2026-12-24 `LIGHT` and `START_ANYWAY`: a
+task on a shared core (`HEAVY` before: a free core of its own if there was one;
+`Src/cpp/kernel/processors/threads/detail/placement.cpp`). QKernel's tables of
 threads, waiters, tasks and programs, libpthread's and `bin/linux`'s
 thread tables grow since 2026-12-20 (`Threads.md`; `data/test/manythreads`:
 100 threads waiting at once on one shared core). What stays fixed:
@@ -111,6 +113,9 @@ few tens per process). Not measured: how its threads run as tasks
 sharing one core.
 
 ## Memory: where a program's pages may go (2026-12-20)
+
+The first part is from before the space above 4GB and the reservations, which
+the end of this section has.
 
 Tried on QOS (64-bit, QEMU, 4GB): Chrome and its libraries on a 1GB data
 partition (`/data/linux/chrome`, `/data/linux/lib/...`), started through
@@ -191,27 +196,27 @@ QOS; the others are from the build machine's trace and QOS's code.
 2. **System calls `bin/linux` lacks** (counts from the trace): `epoll`
    (about 51,000 waits: every thread's message loop) and `eventfd2` (153)
    (both there since 2026-12-20, `LinuxPrograms.md`: poll underneath);
-   `fdatasync` (354); `setpriority`/`getpriority`, `sched_yield`,
-   `sched_get*`; `faccessat2`; `inotify`; `mremap`; `capset`, `flock`,
-   `symlink`; `rt_sigreturn`, `restart_syscall`; and a few more
-   (`getresuid`/`getresgid`, `setsid`, `pkey_alloc`,
-   `landlock_create_ruleset`). `statfs`/`fstatfs` are there since
-   2026-12-20 (logged: the first two calls are libselinux's).
-3. **`fork` in a program with threads:** QKernel refuses it
-   (`StartingPrograms.md`). Chrome's browser process starts its zygotes and
+   `fdatasync` (354); `setpriority`/`getpriority`; `inotify`
+   (`inotify_init1` answers `ENOSYS`); `capset`, `flock`; `rt_sigreturn`,
+   `restart_syscall`; and a few more (`getresuid`/`getresgid`,
+   `pkey_alloc`, `landlock_create_ruleset`). There since: `sched_*`,
+   `faccessat2`, `mremap`, `symlink`, `setsid`, and `statfs`/`fstatfs`
+   (2026-12-20; logged: the first two calls are libselinux's).
+3. **`fork` in a program with threads:** there now (QKernel refused it when
+   this was written): only the calling thread goes on in the copy
+   (`Src/cpp/kernel/programs/program.cpp`). Chrome's browser process starts its zygotes and
    its network process by `fork` with its threads running (4 of 37 forks
-   in a run), each followed at once by `execve`. A kernel choice.
+   in a run), each followed at once by `execve`.
 4. **Limits still fixed:**
-   - file descriptors: libposix's table, 35 (3 + `FOPEN_MAX`,
-     `RLIMIT_NOFILE`); Chrome's processes reach numbers above 200;
+   - file descriptors: no longer fixed (35 when this was written), 1024 by
+     default (`RLIMIT_NOFILE`); Chrome's processes reach numbers above 200;
    - `RLIMIT_NPROC` 64 per family (was 8 when this was written); Chrome runs 8 processes or more;
-   - 64 thread stack slots per program (`threads::MAX_STACKS`); whether
-     libpthread still takes one per Linux thread, now that its stack comes
-     from a reservation, isn't checked;
+   - 64 thread stack slots per program (`threads::MAX_STACKS`):
+     libpthread takes one per Linux thread, also though its stack comes
+     from a reservation;
    - the kernel's stack area (8MB, 28KB a task on a shared core: about 290
      tasks).
-   The descriptor table can grow as the thread tables do; the stack areas
-   are a layout choice.
+   The stack areas are a layout choice.
 5. **Rights of pages in a program with threads:** `PROTECT_PAGES` is
    refused then (no TLB shootdown), so a reservation's pages can be made
    writable but not read only or code. V8's JIT changes code pages between

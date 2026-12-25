@@ -102,7 +102,9 @@ referral.
       0  System (wheel/root): the kernel's files (QCore, QCore2, QKernel).
       1  Modules: every file of mods/.
       2  Daemons.
-      3  Privileged users (not used yet).
+      3  Privileged users: may change partition tables, format and mount
+         volumes and restart the machine (fdisk, mkfs, mount, reboot;
+         usually through sudo).
       4  Users: bin, test, lib, etc and the rest; the programs started at
          boot.
       5  Remote users: sbin/sshd and the commands it runs (one below the

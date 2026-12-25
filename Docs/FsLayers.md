@@ -66,7 +66,7 @@ Inside `Src/modules/fs/`:
 
 | Part | File | Does |
 |---|---|---|
-| the disk | `disk.cpp` (and `block_devices.cpp`), `fat*.cpp` | as now: the QosFs or a FAT volume |
+| the disk | `disk.cpp` (and `block_devices.cpp`), `fat/` | as now: the QosFs or a FAT volume |
 | the mount table | `mounts.cpp/.h` | per program: mount point → layer; lookup of a path; forgetting ended programs |
 | a layer | `layer.h`, `layer.cpp` | what every layer answers: `status`, `read`, `write`, `create`, `remove`, `rename`, `entry`, `forget(program)` |
 | memory | `memory_layer.cpp/.h` | files in memory, per program, or shared with its copies (`/tmp`) |
@@ -77,7 +77,8 @@ Inside `Src/modules/fs/`:
 | the exports | `fs_module.cpp` | follow the links on the path, look it up in the mounts, then ask the layer or the disk |
 
 The exports stay as they are (paths, offsets, buffers: the export ABI); added
-are `mount`, `unmount`, `mount_point`, `target`, and for modules only
+are, among others, `mount`, `unmount`, `mount_point`, `target`, `make_link`,
+`hold`, the sockets' and the locks' (`qos/modules/fs.h`), and for modules only
 `inherit`, `add_device`, `add_disk`, `connect` and `disconnect`.
 
 ## Layers
@@ -269,7 +270,7 @@ needs `mprotect`.
 Like `data` mounted by `fs` itself for every program, at `fs::STREAMS`
 (`stream_layer.cpp/.h`): what `a | b` goes through. `fs::create(
 "streams/NAME")` makes a ring of 64KB in memory (as a Linux pipe has), at
-most 8 at a time; `fs::write` adds to it, `fs::read` takes out the oldest
+most `fs::MOST_STREAMS` (32) at a time; `fs::write` adds to it, `fs::read` takes out the oldest
 bytes, offsets don't matter. `data/test/streamtest` tests it.
 
 - **Only for a family:** the program that made it and all that descend from
@@ -312,7 +313,7 @@ have them: `Docs/StartingPrograms.md`); `fs::status` gives how much is in
 one, for its `poll`. Linux programs' pipes are libposix's, so `bin/linux`
 has the same.
 
-Not there: opening one by path in libposix (`ENXIO`).
+Not there: making one by path in libposix (`mkfifo`); only `fs::create` does.
 `channels` learns of ended programs at the next call to any of its exports:
 until then an ended program's end is still counted.
 

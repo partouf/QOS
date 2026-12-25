@@ -19,7 +19,7 @@ the BSP only halted.
 
 1. The program executes `INT 0x80` on its AP, as now.
 2. The AP's handler writes the call into a free call slot: the number and the
-   registers (`EBX`, `ECX`, `EDX`, ...). Each thread makes one call at a time;
+   registers (`EBX`, `ECX`, `EDX`; in 64-bit `RDI`, `RSI`, `RDX`, as below). Each thread makes one call at a time;
    16 slots, and a caller that finds none free rests and looks again.
 3. The AP wakes the BSP if that one halts (an IPI on `apic::WAKE_VECTOR`, as
    `cpu::run_on` does), looks at the slot for 20 µs and then rests
@@ -34,7 +34,7 @@ the BSP only halted.
    makes the caller the current program for the call (events, limits and
    channels ask whose call it is). Then it runs the same code as today, writes
    the result into the slot, and switches back.
-5. The AP sees "done", puts the result in `EAX` and returns to the program.
+5. The AP sees "done", puts the result in `EAX` (`RAX`) and returns to the program.
 
 ## Which calls stay on the caller's core
 
@@ -46,9 +46,9 @@ the BSP only halted.
 | `PROGRAM` | caller's core | only reads which program runs on the core |
 | `CLOCK` | caller's core | only reads: after `clock::init()` the clock is `rdtsc` and values that never change, nothing to guard (assumes the cores' TSCs agree) |
 | `LINUX_ENTRY` | caller's core | only keeps an address |
-| `SET_THREAD_BASE` | caller's core | writes that core's GDT |
+| `SET_THREAD_BASE` | caller's core | writes that core's GDT (in 64-bit its `FS` or `GS` base) |
 | `PROTECT_PAGES`, `UNMAP_PAGES` | caller's core | changes the rights of pages that core has in its TLB; refused for a program with threads (no TLB shootdown) |
-| `LOOKUP`, `GROW_HEAP`, `MAP_PAGES`, `LIMITS`, `SET_CLOCK`, the other `EVENT_*` calls, `DEBUG_*` | BSP | kernel work |
+| `LOOKUP`, `GROW_HEAP`, `MAP_PAGES`, `LIMITS`, `SET_CLOCK`, `TOKEN`, the other `EVENT_*` calls, `DEBUG_*` | BSP | kernel work |
 | `RUN` (new) | BSP | loads a program: `qos::programs::start`, which already works only there |
 | `COPY_PROGRAM` | BSP, after the caller's core | reads the caller's `GS` and its base on its core (only that core has them), then copies the caller's memory on the BSP (`forwarded_calls::call`), the caller waiting ("Copies of a program") |
 | `STATUS` (new) | BSP | reads QKernel's list of programs |
@@ -147,8 +147,8 @@ the program runs in the caller's group or a less privileged one; else
 `NOT_ALLOWED` (`detail::may_end`, `Src/cpp/kernel/programs/detail/program_table.cpp`).
 A program's group is its starter's (or less privileged), never its file's, so
 everything `sh` starts runs in group 4 and can end only what it started: a
-program that hangs is ended through a daemon, `sbin/probed`
-(`qos.kill(number)`, `tools/probe.py HOST --end NUMBER`, the number as
+program that hangs is ended through a daemon: `sudo kill NUMBER`
+(`Docs/Sudo.md`) or `sbin/probed` (`qos.kill(number)`, `tools/probe.py HOST --end NUMBER`, the number as
 `tasklist` shows it). A program waiting inside a module call (`sh` reading
 the keyboard) ends when that call returns;
 `NO_PROGRAM` if none runs with that number. On the boot processor it marks the
@@ -161,6 +161,10 @@ a signal: exit code `ENDED_BY + 9` (137). So a loop that never calls the
 kernel ends too. `sbin/sshd` uses it to end what runs for a client that
 went away.
 
+The same rule decides who may change a program's limits (`LIMITS`,
+`qos::programs::may_act_on`): the program itself and whoever may end it; reading
+them is open to every program.
+
 ## What runs: commands and origins
 
 `programs::info(index)` lists the programs (`programs::places()` places
@@ -172,7 +176,7 @@ runs the same (`fork`); `programs::processors(number)` which processors its thre
 place for a password. `programs::set_command` changes the caller's own:
 `bin/linux` does at each `exec`.
 
-`bin/ftasklist` (terminal 8 of the screen, Alt+F8) draws them as a tree, ended
+`bin/ftasklist` (terminal 7, Alt+F8) draws them as a tree, ended
 ones for 10 seconds more with their exit code; `bin/tasklist` as a list.
 
 ## Copies of a program
@@ -253,7 +257,7 @@ each standard stream of the new program is one of these:
 - **Pipes:** the caller keeps reading and writing its own ends as before, now
   through `fs`, and waits (or `EAGAIN` with `O_NONBLOCK`); `poll` works on
   them. The end of the file and `SIGPIPE` come as on Linux, once the last end
-  on the other side is closed or its program ended. At most 8 shared pipes in
+  on the other side is closed or its program ended. At most 32 shared pipes in
   the whole system (`fs::MOST_STREAMS`), then `EAGAIN`.
 - **Environment and working directory:** the new program's own, as POSIX has
   it: the `envp` given, the caller's directory or `addchdir`'s, in an

@@ -156,8 +156,7 @@ scratch  disk 1 partition 2                                # ata's disk number: 
   rests, so this is short); then the disk is flushed and the claim given
   back (`ata::release`), and `fdisk`/`mkfs` may change it. `data`, the
   streams and removable disks can't be unmounted (`STAYS`).
-- The mounts of every program are a list now, not 8 places
-  (`mounts::FOR_EVERYONE` is gone).
+- The mounts of every program are a list now, not 8 places.
 - The FAT test mode (`Docs/Fat32.md`, a FAT volume of another disk serving
   every path) takes only a volume with a `mods` directory: QKernel loads
   its modules through `fs`, so no other could have served, and any other

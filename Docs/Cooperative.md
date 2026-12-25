@@ -39,7 +39,7 @@ Status: all four milestones done (2026-12-08). Open: a check that no lock is hel
 | `usermode::run()` is one call per core that returns at `EXIT`; the kernel's state is saved on the core's stack | a task per program with its own saved state; `EXIT` switches to the next task instead of returning |
 | No FPU/SSE state is saved (one program per core) | `fxsave`/`fxrstor` on every switch, 512 bytes per task (programs use floats) |
 | The program running here is `running[cpu]` (`program::current`) | the same, updated by the switch |
-| Thread-local storage: none (the loader refuses `PT_TLS`) | nothing to switch |
+| Thread-local storage: none | nothing to switch (since native TLS: the thread's base, `GS`'s or `FS`'s, `Threads.md`) |
 | Waits spin or nap: `EVENT_WAIT` polls, `nanosleep` spins in ring 3, netstack rests (`uptime::nap`), terminal input polls | each is a **yield point** on a shared core |
 
 ## The pieces
@@ -87,12 +87,12 @@ Each ends in something visible and leaves the system working.
    `startup` shares AP 1 on every machine that has one (`SHARED_AP`; until
    2026-12-09 only the one AP of a two-core machine: then `bin/sh`, whose
    programs run only on a shared core, couldn't start any with more cores) and
-   starts `probed`, `ftasklist`, `sh`, Lua, `nettermd` and `sshd` with
-   `Sharing::ALLOWED` (the field `programs::Redirect::sharing`; bits 9-10 of
+   starts the shell, `ftasklist` and the daemons
+   (`Src/modules/startup/startup_module.cpp`) with `Sharing::ALLOWED` (the field `programs::Redirect::sharing`; bits 9-10 of
    `run`'s `streams` word, `SHARING_SHIFT`). `programs::start` takes the
    shared core with the fewest tasks first (`ALLOWED`, `ONLY`), then
-   `cpu::claim_idle(sharing)` an unshared one (`OWN_CORE`, `ALLOWED`)
-   (`OWN_CORE`: not shared; `ALLOWED`: any; `ONLY`: shared);
+   `cpu::claim_idle(sharing)` an unshared one (`OWN_CORE`, `ALLOWED`;
+   none for `ONLY`);
    `claim_idle_waiting` returns at once when no core could ever take the
    program ("no unshared processor", "no shared processor (it runs only on
    one)"), where it used to wait for good. Tested: with CPU 1 shared among 6,
@@ -121,8 +121,9 @@ Each ends in something visible and leaves the system working.
    callee-saved registers on the stack, ESP saved) goes through the
    scheduler, round robin; per task it saves and restores CR3,
    `usermode::swap_return` (where `EXIT` returns), `program::swap_running`
-   (`program::current`), `TSS.esp0` and the x87 and SSE
-   registers (`qos::fpu`, `qos/kernel/fpu.h`: `fxsave`/`fxrstor`; a program or
+   (`program::current`), the running thread and its base
+   (`threads::swap_running`, `usermode::thread_data`), `TSS.esp0` and the x87
+   and SSE registers (`qos::fpu`, `qos/kernel/fpu.h`: `fxsave`/`fxrstor`; a program or
    thread starts with clean ones, `usermode::run`). A task
    whose program ended is marked ended by the scheduler, once it has left
    the task's stack. The system call `YIELD` (`syscall::FIRST` + 13) gives the core to the
@@ -173,7 +174,9 @@ Each ends in something visible and leaves the system working.
    (`rests_in_a_row`): a `sh` resting 10 ms held a download up that waited
    200 µs. A rest is at most 0.1 s. The waits became longer with it: for keys
    10 ms, for the network 200 µs while something comes, 1 ms after 20 ms
-   and 5 ms after a second of quiet (`netstack/polling.cpp`; libposix's
+   and 5 ms after a second of quiet (`netstack/polling.cpp`; since the cards
+   have interrupts a waiting flow is woken when something came, and looks
+   itself after such a rest only while a card has none; libposix's
    `poll` the same), `nanosleep` as long as it is asked for. On the E-350,
    `probed`, `ftasklist`, `sh`, `lua`, `nettermd` and `sshd` waiting went from
    2.8% to 1.3% of the core together.

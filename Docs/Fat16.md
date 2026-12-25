@@ -53,8 +53,7 @@ Each comes with a recommendation.
 
 ## Out of scope
 
-FAT12 and exFAT; code pages (names beyond ASCII show as `?`); time stamps
-(until modules can read the clock, see `Kernel.md`, Time); the dirty and
+FAT12 and exFAT; code pages (names beyond ASCII show as `?`); the dirty and
 error bits in `FAT[1]` (read, never changed); booting from FAT; sector
 sizes other than 512 bytes.
 
@@ -249,8 +248,7 @@ working if we stop there.
 3. **Long names, reading**
     - Collect the run of `0x0F` entries before an 8.3 entry, check order
       and checksum, put the name together (ASCII; anything else `?`).
-    - `fs::entry` returns the long name (`Entry::name` holds 48
-      characters, `name_length` the whole length); a path matches either
+    - `fs::entry` returns the long name (whole, whatever its length); a path matches either
       the long or the 8.3 name.
     - Done (`detail::LongName`: parts in order from the one with `0x40`,
       the same checksum in every part and matching the 8.3 entry, else the
@@ -278,19 +276,20 @@ working if we stop there.
       `Found::entry_sector`/`entry_offset`). A new cluster: its data, then
       it ends the chain, then the cluster before it points to it (or the
       directory entry, for an empty file); the size last, also after a
-      failure for what was written and linked. Time stamps aren't changed.
+      failure for what was written and linked. The written time is set
+      (`Docs/Fat32.md`, "File times").
       A full volume: tested (below).
     - Was slow (about 11KB/s under KVM): the `BlockDevice` adapter flushed the
       disk's cache after every write. Now `ata` flushes a second after the
       first unflushed write.
-5. **Creating and deleting files**, then later directories, time stamps
-   (once modules can read the clock), FAT12.
+5. **Creating and deleting files**, then later directories and time stamps (both
+   done), FAT12.
     - Done: `fs::create(path)` (new exports in `qos/modules/fs.h`) makes an
       empty file, with a long name where the name doesn't fit 8.3
       (`Docs/Fat32.md`); in a deleted slot or from the end mark on; a full
       subdirectory grows by a zeroed cluster (the root has a fixed size: full
-      is full); dates 1980-01-01 (no clock for modules yet), attribute
-      `ARCHIVE`. `fs::remove(path)` deletes a file (not a directory): the
+      is full); dates from the clock (since 2026-12-20), attribute
+      `ARCHIVE`. `fs::remove(path)` deletes a file (or an empty directory): the
       entry and its long name's parts marked `0xE5` first, then its chain
       freed.
 
@@ -318,7 +317,7 @@ working if we stop there.
 - **Speed**: the exports are stateless; a volume remembers where it got to in
   the last files' chains and the last paths looked up (`fat_caches.h`,
   `Docs/Fat32.md`).
-- **Module size**: `fs` grows (136KB now): QKernel reads modules of at most
+- **Module size**: `fs` is bigger than that: QKernel reads modules of at most
   128KB, but `fs` is loaded by stage 2, which has 2MB for the boot files.
 - **QEMU's `vvfat`** (`-drive file=fat:16:dir`) shows a host directory as
   a FAT16 disk, without making an image. Its maintainers call it

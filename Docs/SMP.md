@@ -3,7 +3,8 @@
 The way towards multitasking starts with the hardware, not with task
 switching: first every processor (core) runs QKernel code and knows which
 one it is, then the cores get work to do. Scheduling (tasks, preemption)
-comes after this plan. Each milestone below is small, ends in something
+comes after this plan (built since: shared cores, `Cooperative.md`, and
+threads, `Threads.md`). Each milestone below is small, ends in something
 visible at boot, and leaves the system working if we stop there.
 
 Status: milestones 1-3 done (2026-12-06), programs on the APs may grow their
@@ -376,8 +377,8 @@ could still start later and use it.
 | Where | What |
 |---|---|
 | `0x8000`-`0x8FFF` | the trampoline and the block the BSP fills in before each wake-up |
-| `qos::stacks` area (`0xE0000000`...) | one kernel stack per AP |
-| QKernel's `.bss` | the `Cpu` table |
+| `qos::stacks` area (`0xE0000000`..., in the 64-bit image `0xFFFFFFFFE0000000`...) | one kernel stack per AP |
+| QKernel's `.bss`, the kernel heap | the boot processor's `cpu::Cpu`; the others' |
 
 ## Testing
 
@@ -408,6 +409,6 @@ Every milestone also: IDE, `--ahci` and `--memdisk` boot, `evtest`, `fstest`.
 - **Ring 3 on an AP**: done, with a TSS and `ESP0` per CPU.
 - **No maximum of QKernel's own** (it was 8): everything kept per processor is
   in its `cpu::Cpu` (its GDT and TSS too), the boot processor's static, the
-  others' from the kernel heap as they are added; a shared core's tasks (19KB)
-  only once it is shared. What limits it: 8-bit APIC IDs (255 processors; more
+  others' from the kernel heap as they are added; a shared core's tasks
+  only as it gets them (a table that grows). What limits it: 8-bit APIC IDs (255 processors; more
   need x2APIC), and the 8MB for kernel stacks (about 200).

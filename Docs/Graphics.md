@@ -24,7 +24,7 @@ part 2 (the G19's LCD, a second display).
 - Device memory for modules is mapped uncached (`PCD | PWT`) into a 32MB
   window (`qos/kernel/device_memory.h`). Write-combining through the
   PAT is there since 2026-12-16 (`memory::map_combining`).
-- Stage 2 has about 430 bytes left of its 11 sectors (5197 of 5632);
+- Stage 2 had about 430 bytes left of its 11 sectors when this was written (5197 of 5632);
   stage 1 about 76.
 - COM1 (`serial.log`) copies everything from stage 2 on; it is
   independent of the screen and keeps working whatever the mode.
@@ -164,8 +164,8 @@ that prints must draw glyphs instead.
   keeps framebuffer writes to what changed. The hardware cursor becomes a
   drawn one (an inverted cell or an underline), blinking or not.
 - **Colours.** The 16 VGA colours as a fixed palette; more (256, true
-  colour) only with the terminal emulator of `Ncurses.md` step 1, which
-  would keep a colour per cell instead of an attribute byte.
+  colour) isn't there: the terminal emulator (`grid.cpp`) skips those
+  sequences.
 
 ### 4. Choosing the mode, and the way back
 
@@ -201,7 +201,7 @@ framebuffer, its address, its pitch or its pixel format, so:
 - the module composes, scales, converts the pixel format, and later
   places windows, without programs changing;
 - the same API drives other displays: the G19's LCD (320x240, RGB565,
-  `Usb.md` part 2), a screen sent over the network, a file for tests;
+  `Usb.md` part 2; built apart from it, `/dev/fb1` of the module `g19`), a screen sent over the network, a file for tests;
 - ports get one backend each: SDL2 (a QOS video driver over this API),
   and `ui` (`Ui.md`) a pixel backend.
 
@@ -212,7 +212,8 @@ handles every pixel format), and pixels only through `ui` (waits for
 
 #### Where the buffer lives
 
-QOS has no memory shared between a program and a module yet. A module call
+QOS has no memory shared between a program and a module yet (between
+programs it has, `SharedMemory.md`). A module call
 runs on the caller's own processor, in its address space, so the module can
 read the caller's memory during the call. Two ways:
 
@@ -232,8 +233,8 @@ gives none), it can.
 #### The interface: two levels, as `ui` has
 
 The module's exports (`qos/modules/display.h`, plain C++, handles, at
-most 8 argument words) are small; programs use classes in the runtime
-(`qos/runtime/display.h`) that hide handles, strides and events, as
+most 8 argument words) are small; programs are to use classes in the runtime
+(`qos/runtime/display.h`, not built) that hide handles, strides and events, as
 `qos/runtime/ui.h` does for `ui`.
 
 **Fixed for programs:** one pixel format, 32 bits `0xAARRGGBB` in a
@@ -277,8 +278,8 @@ bool present(Id surface, std::uint32_t x, std::uint32_t y, std::uint32_t width, 
 } // namespace display
 ```
 
-Keys keep coming through the program's terminal (streams), as now; a
-raw key mode (`Ncurses.md` step 2) helps games and editors in both text
+Keys keep coming through the program's terminal (streams), as now; the
+raw key mode (`channels::set_mode`) helps games and editors in both text
 and pixels.
 
 The runtime's side (sketch):

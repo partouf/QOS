@@ -63,7 +63,8 @@ An AP that receives STARTUP wakes up in the same state the BSP was in at
 power-on, many seconds earlier: **16-bit real mode**. That is the
 processor's oldest, most limited mode (from 1978's 8086): it can only
 reach the first megabyte of memory, has no memory protection and no
-paging. QKernel, on the other hand, is 32-bit code that needs
+paging. QKernel, on the other hand, is 32-bit code (in the 64-bit image
+64-bit code, one more switch: step 5 below) that needs
 **protected mode** (the 32-bit mode with segments and protection) and
 **paging** (QKernel's address translation, with its page tables). The AP
 can't jump into QKernel directly: it would not understand the code.
@@ -147,7 +148,9 @@ It starts at `0x8000` in 16-bit real mode:
 4. Load the segment registers as QKernel uses them. Write progress 2.
 5. Set the CR4 and EFER bits (PAE and no-execute, which the page tables use),
    load CR3 from the note and switch on paging (more bits in CR0). Now
-   addresses are translated exactly as for QKernel. Write progress 3.
+   addresses are translated exactly as for QKernel. Write progress 3. (In the
+   64-bit image the EFER bits hold `LME`, so paging also switches on long
+   mode; a jump to a 64-bit code segment then starts 64-bit code.)
 6. Load the stack pointer from the note, put the CPU number where a C++
    function expects its first argument, write progress 4, and **call
    `ap_main`**. (In the 64-bit image QKernel runs in the top 2GB: the note

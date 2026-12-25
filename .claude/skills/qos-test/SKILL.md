@@ -19,6 +19,7 @@ description: Test a change to QOS (kernel, module, program, boot code) by buildi
 
 3. **Boot without a window** and read the serial log (it has everything printed from stage 2 on):
    ```sh
+   # QOS_64=1 in front of build.sh, make_test_disk.sh and run.sh: the 64-bit image (qos64.img, test64.img, parts in Output/x86_64)
    WAIT=5 ./run.sh --headless "$SCRATCH/out.ppm" > /dev/null
    tr -d '\r' < serial.log | grep -E "exited|EXCEPTION|UNEXPECTED|your text"
    ```

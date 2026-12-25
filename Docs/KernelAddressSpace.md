@@ -1,7 +1,9 @@
 # The kernel's place in a program's address space
 
-Plan (2026-12-20); the options and what each costs. Chosen and built: K1,
-QKernel in the upper half in the 64-bit image (below, "K1 as built"). Why it came up: Linux programs whose addresses collide with
+The options and what each costs (2026-12-20). Chosen and built: K1,
+QKernel in the upper half in the 64-bit image (below, "K1 as built"), and L1,
+`bin/linux` far away ("`bin/linux` far away as built"); K2, L2 and L3 are the
+options not taken. Why it came up: Linux programs whose addresses collide with
 QKernel and `bin/linux` (Claude Code's musl build). Related: `Kernel.md`
 (paging, address spaces, system calls), `LongMode.md` (the 64-bit setup),
 `LinuxPrograms.md` ("Memory", "Dynamic programs"), `StartingCores.md` (the
@@ -30,7 +32,7 @@ Every program has an address space of its own (its page tables, in CR3
 while it runs): `0x400000` in two programs are two entries in two sets of
 tables. Overlap between programs is normal. A collision is within one
 address space, where an address maps one frame. In a Linux program's space
-there are three tenants:
+there were three tenants (before K1 and L1):
 
 | Tenant | Where | Why there |
 |---|---|---|
@@ -105,7 +107,8 @@ buffers are used in place as now. What it touches (found 2026-12-20):
 - Already 64-bit: the IDT's offsets, the TSS descriptor's base, `LSTAR`,
   `KERNEL_GS_BASE`, modules' imports (`JUMP_SLOT`/`GLOB_DAT`, any address).
 - Not checked: code that keeps a kernel pointer in 32 bits (it compiles,
-  and truncates). The kernel area (`0xE0000000`) stays below 4GB.
+  and truncates). The kernel area (`0xE0000000`) stays below 4GB (it moved to
+  the top 2GB as well: "K1 as built").
 
 Gives: programs the low 4MB (Linux programs from `0x200000`). Costs: the
 change above, nothing per call. The 32-bit image unchanged.
@@ -208,8 +211,10 @@ Steps 1 to 5 as above, in QEMU (KVM, 64-bit image):
   low half of the sign-extended address. `USER_END` stays `0xE0000000`.
   Programs' spaces now hold nothing of the kernel in the lower half
   (`memlayout.new.md`). Same tests, same results.
-- Not done: the E-350 (step 7); the 32-bit image (built and run only in
-  64-bit).
+- Since: the kernel heap has a place of its own, `0xFFFFFFFF80400000` to
+  `0xFFFFFFFFC0000000` (after the low 4MB, its page tables made as it grows),
+  and the E-350 runs this image (step 7).
+- Not done: the 32-bit image (built and run only in 64-bit).
 
 ### K2. A CR3 switch on every entry (as Linux's KPTI)
 
@@ -307,10 +312,7 @@ Either kernel option leaves `bin/linux`'s image (`0x8000000`) and its heap
 
 ## Open questions
 
-- K1 or K2 (and with K2, a, b or c), with L1, L2 or L3.
-- PCID on the E-350.
-- With K1 or K2: `USER_START` in 64-bit (`0x10000` as Linux's
-  `mmap_min_addr`, or `0x200000`), and the 32-bit image (unchanged in both).
-- After this, what Claude Code needs next in `bin/linux`: `epoll_create1`,
-  `epoll_ctl`, `eventfd2`, `close_range` at its start (a peer session's
-  `strace` of the glibc build), threads, sockets with TLS, `bash`.
+- Settled: K1 with L1; `USER_START` in 64-bit is `0x10000` (as Linux's
+  `mmap_min_addr`), the 32-bit image is unchanged.
+- PCID on the E-350 (only for K2).
+- What Claude Code needs in `bin/linux`: `LinuxPrograms.md`.

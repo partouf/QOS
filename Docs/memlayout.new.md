@@ -13,7 +13,9 @@ What changed: nothing of the kernel is in the lower half any more. The
 same 4MB (low memory and QKernel, the same frames) is at
 `0xFFFFFFFF80000000`, where QKernel runs, and the kernel area (kernel
 stacks, modules, kernel heap, device memory) at `0xFFFFFFFFE0000000`: the
-32-bit image's addresses with the upper 32 bits set. Programs may use the
+32-bit image's addresses with the upper 32 bits set. (Since this dump the
+kernel heap has moved to `0xFFFFFFFF80400000`, after the low 4MB, where it
+may grow to 1020MB: `qos/kernel/paging.h`.) Programs may use the
 low addresses from `0x10000`. Still as before: the low memory outside
 QKernel is mapped writable and executable (now at the top), and its free
 frames are also handed out for other uses (kernel stacks, the heap), so

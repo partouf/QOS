@@ -41,8 +41,8 @@ through a pipe: libposix shares pipes with copies, `StartingPrograms.md`):
 | What | Why |
 |---|---|
 | TLS over a descriptor BIO (`BIO_new_fd` + `SSL_set_bio`) | QOS's OpenSSL is built `no-sock` (from before QOS had sockets), so `SSL_set_fd` isn't there; the descriptor BIO reads and writes the socket with `read`/`write`, and retries on `EAGAIN` as the socket BIO does |
-| `/data/elinks` as its directory | `$HOME` is `/` (`userenv`), so `$HOME/.config/elinks` can't be made; the first try had made `/.config` in QOS's root |
-| no pixel size from `TIOCGWINSZ`, no `utime` | QOS has neither (`struct winsize` has rows and columns only; QOS keeps no times) |
+| `/data/elinks` as its directory | `$HOME` was `/` (since 2026-12-24 `/data/home` with a data partition; the patch still goes by `/data/elinks`), so `$HOME/.config/elinks` couldn't be made; the first try had made `/.config` in QOS's root |
+| no pixel size from `TIOCGWINSZ`, no `utime` | QOS has neither (`struct winsize` has rows and columns only; libposix can't set a file's time) |
 
 ## Checked (2026-12-18, QEMU, a copy of the test disk)
 
@@ -58,14 +58,13 @@ through a pipe: libposix shares pipes with copies, `StartingPrograms.md`):
 
 ## What is missing
 
-- **Colours, reverse video and line drawing.** The terminal in `channels`
-  swallows `CSI m`, so the selected link isn't highlighted (the status line
-  shows its URL) and dialogs are framed in ASCII. `Editor.md`, "What every
-  full-screen editor wants from the terminal": the same list.
-- **The screen after quitting** isn't cleared (no alternate screen): the
-  prompt comes back where ELinks left the cursor.
+- **Colours, reverse video, line drawing, the screen after quitting:** when
+  this was checked the terminal in `channels` swallowed those sequences (the
+  selected link not highlighted, dialogs framed in ASCII, no alternate
+  screen). Since 2026-12-19 it is an xterm that has them (`Editor.md`,
+  "Done"); ELinks wasn't looked at again.
 - **The master instance**: an ELinks started while another runs doesn't
-  attach to it (it would over a Unix domain socket); each runs by itself.
+  attach to it (it would over a Unix domain socket, which libposix has since; not tried); each runs by itself.
 - Downloads keep no time, external viewers (mailcap) and `:!`-like actions
   are off.
 - Over ssh it should look as on Linux (the client interprets the

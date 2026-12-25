@@ -1,11 +1,13 @@
 # Shared memory between programs
 
-Plan (2026-12-19), its kernel part built (below, "Built"); the choices
-were the user's. Pages that two
+Built (2026-12-19; below, "Built"): the calls in QKernel, libposix,
+`bin/linux`, the Wayland server, and `/tmp`'s blocks; the choices were the
+user's. Not built: `MAP_SHARED | MAP_ANONYMOUS` shared with a `fork`'s copy,
+waiting on shared memory (choice 9). Pages that two
 programs (or one program twice) map at the same time, both seeing every
 write. Related: `Wayland.md` (its users first: `wl_shm` and the keymap),
-`FsLayers.md` ("Local sockets": handing over a handle is missing),
-`PosixSockets.md` and `LinuxPrograms.md` ("Sockets": no `SCM_RIGHTS`),
+`FsLayers.md` ("Local sockets": handing over a handle),
+`PosixSockets.md` and `LinuxPrograms.md` ("Sockets": `SCM_RIGHTS`),
 `Kernel.md` (paging), `Threads.md` (waiting).
 
 `Wayland.md`'s "Decided (2026-12-19)" says buffers go through the stream or a
@@ -13,7 +15,7 @@ module in between, "a new kind of page or frame shared between programs only
 if neither works". This is that new kind, written down so the choice can be
 made with it in view; it doesn't replace that decision.
 
-## What there is
+## What there was before
 
 - The memory calls (`qos/abi/syscall.h`): `GROW_HEAP`, `MAP_PAGES` (zeroed
   pages at an address the program picks, between `0x400000` and
@@ -132,7 +134,9 @@ made with it in view; it doesn't replace that decision.
   "Sockets"); `data/test/linux_unix` passes a memfd and a socket between
   two Linux programs, 32- and 64-bit. The `fs` side and libposix's
   `AF_UNIX` are the sockets session's (`FsLayers.md`, `PosixSockets.md`).
-- Not built yet: the Wayland server's pools and keymap.
+- The Wayland server (`Src/user/wayland/shared_memory.{h,cpp}`): a client's
+  pool mapped from the token it sent (`SharedPool`), the keymap in a block
+  of the server's own, each client given a read-only token (`SharedCopy`).
 
 ## Built (2026-12-23): held blocks, for `/tmp`
 
@@ -297,6 +301,8 @@ too. The sockets session finds the queue acceptable in `fs`'s design:
 - `receive` stops at an entry's offset, so the numbers come out with the
   bytes they ride with (as Linux: control data belongs to the first byte of
   its `sendmsg`);
+- (built with `PassedKind::MEMORY`, `STREAM`, `LISTENER`, 16 bytes of room an
+  entry, as `send` and `receive` with `Passed`: `qos/modules/fs.h`)
 - `fs.h`: `send(stream, bytes, span<const Passed>)` and `receive(stream,
   buffer, span<Passed> out, count)`, or a separate `take_passed(stream,
   span<Passed>)`; `wait_sockets` needs no new bit (entries always come with
@@ -451,8 +457,8 @@ Each has its own descriptor table and its own sockets code (libposix:
   in the copy instead of copying it).
 - `sendmsg`/`recvmsg` with `SCM_RIGHTS`: 8 decides. `AF_UNIX` on `fs`'s
   sockets is the same work in both (`bind`/`listen` `fs::listen`, `connect`
-  `fs::open_socket`, `poll` `fs::wait_sockets`); `socketpair` needs a new
-  `fs` export (a connected pair without a name).
+  `fs::open_socket`, `poll` `fs::wait_sockets`); `socketpair` is built
+  without a new `fs` export (a listener on a name of its own).
 - Shared between the two: only a thin wrapper over the kernel calls in
   `qos/runtime`, not the descriptor layer.
 
@@ -475,7 +481,7 @@ Each has its own descriptor table and its own sockets code (libposix:
 - `fork` with `MAP_SHARED | MAP_ANONYMOUS`; rings between a daemon and its
   clients (with 9).
 
-## Docs this touches when built
+## Docs this touches
 
 `FsLayers.md` "Local sockets", `PosixSockets.md` "What works, and the
 limits", `LinuxPrograms.md` "Sockets", `Wayland.md` choices 3 and 4 and

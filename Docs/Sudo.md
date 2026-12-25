@@ -51,7 +51,7 @@ script whose first line is `#!INTERPRETER` runs through that interpreter
 a script is refused); a program QKernel calls a Linux program
 (`run::Result::LINUX_PROGRAM`, 32-bit ones) runs through `bin/linux`; and a
 command that can't be run ends `sudo` with `sh`'s exit codes: 127 not found
-(no such file, or a bare name in neither directory), 126 found but not
+(no such file, or a bare name in none of these directories), 126 found but not
 runnable (not executable, not a program), with the reason on its errors. Without
 `-g`, the group is the most the key may grant. KEYFILE is
 `/etc/sudo_key` by default (the system's key). `sudo` is in `sbin/`, which
@@ -173,7 +173,7 @@ sequenceDiagram
         sudod->>sudo: REFUSED, why (after 1 s; closed after 3)
         sudo->>User: sudo: refused: why
     else granted
-        Note over sudod: COMMAND: a bare name in /sbin or /bin,<br/>else its path; an executable file?
+        Note over sudod: COMMAND: a bare name in /sbin, /bin or /data/bin,<br/>else its path; an executable file?
         sudod->>cmd: RUN COMMAND ARGUMENTS in group 3,<br/>its streams sudod's own
         sudod->>sudo: STARTED: group 3
         loop while the command runs
@@ -207,7 +207,7 @@ flowchart TD
     G -- no --> R
     G -- yes --> H{the group asked for<br/>no higher than the key may grant?}
     H -- no --> R
-    H -- yes --> P{COMMAND an executable file:<br/>a bare name in /sbin or /bin, else its path?}
+    H -- yes --> P{COMMAND an executable file:<br/>a bare name in /sbin, /bin or /data/bin, else its path?}
     P -- no --> R
     P -- yes --> S[RUN COMMAND ARGUMENTS in that group,<br/>no shell: STARTED]
     R --> T[answer after 1 s;<br/>3 refusals: connection closed]
