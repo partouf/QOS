@@ -82,7 +82,7 @@ QOS_CALL void prepare_core(const std::uintptr_t tss)
 
 QOS_CALL bool stays_on_caller(const std::uint32_t number)
 {
-	return number == EXIT || number == YIELD || number == EVENT_WAIT || number == PROGRAM || number == CLOCK
+	return number == EXIT || number == EXIT_THREAD || number == YIELD || number == EVENT_WAIT || number == PROGRAM || number == CLOCK
 		|| number == PROTECT_PAGES || number == UNMAP_PAGES || number == LINUX_ENTRY || number == SET_THREAD_BASE
 		|| number == COPY_PROGRAM;
 }
@@ -93,6 +93,8 @@ QOS_CALL std::uintptr_t carry_out(const std::uintptr_t number, const std::uintpt
 	switch (number) {
 	case EXIT:
 		return detail::exit(first);
+	case EXIT_THREAD:
+		return detail::exit_thread(first);
 	case LOOKUP:
 		return detail::lookup(first, second);
 	case GROW_HEAP: {

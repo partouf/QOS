@@ -40,7 +40,8 @@ the BSP only halted.
 
 | Call | Where | Why |
 |---|---|---|
-| `EXIT` | caller's core | ends the program running on that core |
+| `EXIT` | caller's core | ends the program running on that core; from a side thread it also asks the main thread's core to |
+| `EXIT_THREAD` | caller's core | ends the thread running on that core |
 | `YIELD` | caller's core | gives that core to another program, or rests it |
 | `EVENT_WAIT` | caller's core | waits; on the BSP it would stop every other call |
 | `PROGRAM` | caller's core | only reads which program runs on the core |

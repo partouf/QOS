@@ -19,8 +19,9 @@ std::uint32_t event_publish(std::uintptr_t pointer);
 std::uint32_t event_receive(std::uintptr_t pointer);
 std::uint32_t event_wait(std::uint32_t timeout);
 
-// program_calls.cpp: EXIT, PROGRAM, LIMITS, RUN, COPY_PROGRAM, STATUS
+// program_calls.cpp: EXIT, EXIT_THREAD, PROGRAM, LIMITS, RUN, COPY_PROGRAM, STATUS
 std::uint32_t exit(std::uint32_t code);
+std::uint32_t exit_thread(std::uint32_t exit_value);
 std::uint32_t program_call();
 std::uint32_t limits_call(std::uintptr_t pointer);
 std::uint32_t run_call(std::uintptr_t request_pointer, std::uintptr_t number_pointer);

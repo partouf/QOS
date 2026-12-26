@@ -382,10 +382,13 @@ QOS_CALL Thread *swap_running(Thread *const thread)
 	return old;
 }
 
-QOS_CALL void ask_to_end(program::Program &program)
+QOS_CALL void ask_to_end(program::Program &program, const std::uint32_t exit_code)
 {
 	const SpinLock::Hold hold{detail::table_lock};	// no thread starts after this, no join() waits after this
-	__atomic_store_n(&program.is_ending, 1u, __ATOMIC_RELEASE);
+	if (!detail::is_ending(program)) {
+		program.ending_code = exit_code;
+		__atomic_store_n(&program.is_ending, 1u, __ATOMIC_RELEASE);
+	}
 	for (auto &thread : detail::table) {
 		if (thread.state == State::FREE || thread.program != &program) {
 			continue;
@@ -415,7 +418,7 @@ QOS_CALL void ask_to_end(program::Program &program)
 
 QOS_CALL void end_all(program::Program &program)
 {
-	ask_to_end(program);
+	ask_to_end(program, usermode::ENDED_BY + usermode::SIGNAL_KILL);
 	tasks::Waiter waiter;
 	for (;;) {
 		{

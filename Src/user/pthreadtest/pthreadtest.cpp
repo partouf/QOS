@@ -4,8 +4,10 @@
 #include <errno.h>
 #include <pthread.h>
 #include <semaphore.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -194,6 +196,63 @@ void *joins_main(void *)
 	return reinterpret_cast<void *>(static_cast<std::uintptr_t>(pthread_join(main_thread, nullptr)));
 }
 
+// _exit in a thread ends the program, with its code, whatever the main
+// thread does meanwhile: in a copy, which the original waits for
+enum class Main { JOINS, SLEEPS, SPINS };
+constexpr int CODE = 7;
+constexpr int NO_CORE = 99;
+
+void *ends_program(void *)
+{
+	const struct timespec pause{0, 20000000};
+	nanosleep(&pause, nullptr);	// the main thread is where it stays by now
+	_exit(CODE);
+}
+
+[[noreturn]] void run_ended(const Main what)
+{
+	pthread_attr_t attributes;
+	pthread_attr_init(&attributes);
+	if (what == Main::SPINS) {	// it needs another core than the spinning one
+		pthread_attr_setplacement_np(&attributes, PTHREAD_WORK_HEAVY, PTHREAD_SHARED_MEMORY_RARELY, PTHREAD_IF_UNMET_FAIL);
+	}
+	pthread_t thread;
+	if (pthread_create(&thread, &attributes, ends_program, nullptr) != 0) {
+		_exit(NO_CORE);
+	}
+	if (what == Main::JOINS) {
+		pthread_join(thread, nullptr);
+	} else if (what == Main::SLEEPS) {
+		sleep(60);
+	}
+	for (volatile bool is_on = true; is_on;) {
+	}
+	_exit(1);
+}
+
+void check_exit(const char *text, const Main what)
+{
+	const pid_t copy = fork();
+	if (copy == 0) {
+		run_ended(what);
+	}
+	int status = 0;
+	pid_t ended = 0;
+	for (int i = 0; i < 300 && copy > 0 && ended == 0; ++i) {
+		const struct timespec pause{0, 10000000};
+		nanosleep(&pause, nullptr);
+		ended = waitpid(copy, &status, WNOHANG);
+	}
+	if (ended == 0 && copy > 0) {
+		kill(copy, SIGKILL);
+	}
+	if (ended == copy && WIFEXITED(status) && WEXITSTATUS(status) == NO_CORE) {
+		printf("pthreadtest: %s: no core free for it, left out\n", text);
+		return;
+	}
+	check(text, copy > 0 && ended == copy && WIFEXITED(status) && WEXITSTATUS(status) == CODE);
+}
+
 } // namespace pthreadtest::detail
 
 int main()
@@ -349,6 +408,10 @@ int main()
 	void *join_result = nullptr;
 	pthread_join(joiner, &join_result);
 	t::check("the main thread can't be joined", join_result == reinterpret_cast<void *>(static_cast<std::uintptr_t>(ESRCH)));
+
+	t::check_exit("_exit in a thread, the main thread in pthread_join", t::Main::JOINS);
+	t::check_exit("_exit in a thread, the main thread sleeping", t::Main::SLEEPS);
+	t::check_exit("_exit in a thread, the main thread spinning", t::Main::SPINS);
 
 	printf("pthreadtest: %d checks, %d failed\n", t::checks, t::failed);
 	return t::failed == 0 ? 0 : 1;

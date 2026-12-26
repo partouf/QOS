@@ -58,15 +58,16 @@ constexpr std::uint32_t FIRST = 0x10000;
 constexpr std::uint32_t VERSION = 1;
 
 enum Number : std::uint32_t {
-	// EXIT: end the calling thread with an exit code: the program when it is its main thread.
+	// EXIT: end the program with an exit code, from whichever of its threads calls it.
 	//   EBX (RDI): the exit code (0: success; the low 32 bits)
 	//   -> doesn't return: the core's qos::usermode::run() returns the code; ERROR when no program
 	//     runs (called by the kernel itself)
 	//   Runs on: the caller's core
 	//   See: qos/runtime/program.h (qos::runtime::exit, through the C library's exit and libposix's
 	//     _exit, which flushes the streams first); Docs/Kernel.md
-	//   From a thread of threads::start only that thread ends; from the main thread the program
-	//     ends, and every other thread of it with it (qos/modules/threads.h).
+	//   Every other thread ends with it, as with END: at once in ring 3, else on its way out of
+	//     the call it is in. The first code counts if several threads call it. EXIT_THREAD ends
+	//     only the caller.
 	EXIT = FIRST,
 	// LOOKUP: find a module export by its Itanium-mangled name and give its Id, which a program
 	// calls through INT 0x81 or its trampoline.
@@ -372,6 +373,15 @@ enum Number : std::uint32_t {
 	//     to map it claims it. A token never mapped goes with its block; a block never mapped with
 	//     its creator.
 	TOKEN = FIRST + 24,
+	// EXIT_THREAD: end the calling thread; the program goes on, unless it is its main thread.
+	//   EBX (RDI): the exit value, which threads::join gives (the main thread's: the program's
+	//     exit code)
+	//   -> doesn't return; ERROR when no program runs (called by the kernel itself)
+	//   Runs on: the caller's core
+	//   See: qos/runtime/threads.h (qos::runtime::threads::exit_thread); qos/modules/threads.h
+	//     (threads::exit, the same as a module call); Docs/Threads.md
+	//   The main thread's end is the program's: every other thread ends with it.
+	EXIT_THREAD = FIRST + 25,
 
 	DEBUG_FIRST = 0xDEB00000,	// debug calls from here on
 	// DEBUG_PRINT: debug only: print text on QKernel's output (screen and serial port), for testing.

@@ -1,6 +1,10 @@
 // The programs started with run() (see program_table.h)
 #include "program_table.h"
 
+#include "qos/kernel/apic.h"
+#include "qos/kernel/cpu.h"
+#include "qos/kernel/threads.h"
+
 #include <atomic>
 #include <cstdint>
 #include <string_view>
@@ -61,6 +65,12 @@ ProgramEntry *running_entry(const std::uint32_t number)
 		}
 	}
 	return nullptr;
+}
+
+void ask_to_end(ProgramEntry &entry, const std::uint32_t exit_code)
+{
+	threads::ask_to_end(entry.program, exit_code);
+	apic::send_ipi(cpu::get(entry.cpu).apic_id, apic::END_VECTOR);
 }
 
 bool is_started_from(const std::uint32_t number, const std::uint32_t ancestor)

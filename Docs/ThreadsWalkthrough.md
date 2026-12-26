@@ -283,7 +283,7 @@ flowchart LR
         direction TB
         O1["cpu::serve: work ASSIGNED"] --> O2[run_thread]
         O2 --> O3["run_from → ring 3"]
-        O3 --> O4["EXIT / threads::exit / fault / END_VECTOR<br/>→ usermode::exit → back in run_from"]
+        O3 --> O4["EXIT_THREAD / threads::exit / fault / END_VECTOR<br/>→ usermode::exit → back in run_from"]
         O4 --> O5["ENDED, wake joiner and end_all"]
         O5 --> O6["core IDLE again"]
     end
@@ -300,11 +300,11 @@ flowchart LR
 
 - **Ending a thread is ending a ring 3 flow.** `usermode::exit` jumps back
   to where `enter_user` left the kernel on this core (`return_esp`, per
-  core, swapped per task on a shared core). So `EXIT` (the system call),
-  `threads::exit`, a fault (`end_faulting`) and `END_VECTOR` all end
+  core, swapped per task on a shared core). So `EXIT_THREAD` (the system
+  call), `threads::exit`, a fault (`end_faulting`) and `END_VECTOR` all end
   exactly the flow that was running: in a thread, that thread; in the
   main thread, the main thread (and then the program, Walk 5).
-- **Exit values**: what `EXIT`/`threads::exit` passed, 0 for a returning
+- **Exit values**: what `EXIT_THREAD`/`threads::exit` passed, 0 for a returning
   function, 128 + the signal for a fault (139 for a page fault),
   137 when it was ended (`ENDED_BY + SIGNAL_KILL`).
 - **On a shared core** the scheduler swaps, per task, everything a flow owns
@@ -435,8 +435,10 @@ flowchart TD
 ```mermaid
 flowchart TD
     E([something ends a flow]) --> WHO{which flow?}
-    WHO -- "a side thread:<br/>EXIT, threads::exit,<br/>returning, a fault" --> T1["only that thread: ENDED,<br/>the program goes on"]
+    WHO -- "a side thread:<br/>EXIT_THREAD, threads::exit,<br/>returning, a fault" --> T1["only that thread: ENDED,<br/>the program goes on"]
     WHO -- "the main thread:<br/>EXIT, main returns, a fault" --> M1["run_on_this_core:<br/>threads::end_all, then program::end"]
+    WHO -- "a side thread: EXIT" --> X1["programs::end_from_thread:<br/>is_ending = 1, ending_code,<br/>IPI END_VECTOR to the main thread's core"]
+    X1 --> M3
     WHO -- "END from another program" --> M2["programs::end: is_ending = 1,<br/>IPI END_VECTOR to the main thread's core"]
     M2 --> M3["the main thread ends<br/>(at once in ring 3, or leaving its call)"]
     M3 --> M1
@@ -687,7 +689,7 @@ and twice in a row from `sh`.
 - **Not thread-safe yet**: the runtime's own streams
   (`qos::runtime::stream`, `print`: picolibc's stdio is), static locals
   (`-fno-threadsafe-statics`), libstdc++ (`std::thread`, `std::mutex` do
-  nothing). `exit()` from a side thread ends only that thread.
+  nothing).
 - **Modules with state per program** (`channels`, `fs`, `netsockets`,
   `events`' one mailbox) may now get calls from two cores of one program
   at once.

@@ -164,12 +164,19 @@ QOS_CALL run::EndResult end(const std::uint32_t caller, const std::uint32_t numb
 	for (auto &entry : detail::entries) {
 		if (detail::state_of(entry).load(std::memory_order_acquire) == detail::ProgramState::RUNNING
 			&& (entry.program.number == number || detail::is_started_from(entry.program.number, number))) {
-			threads::ask_to_end(entry.program);	// its threads, and its main thread if it waits in join or wait_while
-			// in ring 3 its main thread ends at once; in a call, on its way out of it
-			apic::send_ipi(cpu::get(entry.cpu).apic_id, apic::END_VECTOR);
+			detail::ask_to_end(entry, usermode::ENDED_BY + usermode::SIGNAL_KILL);
 		}
 	}
 	return run::EndResult::ENDING;
+}
+
+QOS_CALL void end_from_thread(const std::uint32_t exit_code)
+{
+	const auto *program = program::current();
+	auto *entry = program != nullptr ? detail::running_entry(program->number) : nullptr;	// it runs as long as this thread does
+	if (entry != nullptr) {
+		detail::ask_to_end(*entry, exit_code);
+	}
 }
 
 QOS_CALL std::uint32_t parent_of(const std::uint32_t number)

@@ -112,6 +112,11 @@ QOS_CALL std::uint32_t group_of(std::uint32_t number);
 // at their next call into the kernel (program::Program::is_ending)
 QOS_CALL run::EndResult end(std::uint32_t caller, std::uint32_t number);
 
+// EXIT from a thread that isn't the main one, on its core: the program it
+// belongs to is asked to end, with exit_code. The thread itself ends after
+// this (usermode::exit).
+QOS_CALL void end_from_thread(std::uint32_t exit_code);
+
 // The program that started the running program with this number (RUN);
 // ::programs::NONE if none did or none runs with that number
 QOS_CALL std::uint32_t parent_of(std::uint32_t number);

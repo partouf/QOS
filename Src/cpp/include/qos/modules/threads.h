@@ -19,9 +19,10 @@
 // A thread runs in ring 3 like the program's first one (its main thread),
 // in the same address space, on the core the kernel picked; the system
 // calls and module calls it makes are the program's. Ending:
-// - the thread's function returns (exit value 0), it calls threads::exit,
-//   or the system call EXIT: only this thread ends (EXIT from the main
-//   thread ends the main thread, and with it the program, below);
+// - the thread's function returns (exit value 0), it calls threads::exit
+//   or the system call EXIT_THREAD: only this thread ends (the main thread,
+//   and with it the program, below);
+// - the system call EXIT (exit(), _exit()) in any thread ends the program;
 // - a CPU exception in a thread ends only that thread (exit value 128 +
 //   the signal, as a program's);
 // - when the main thread ends (or END ends the program), every other
@@ -97,7 +98,7 @@ std::uintptr_t allocate_stack(std::uint32_t size);
 bool release_stack(std::uintptr_t top);
 
 // End the calling thread with exit_value (a returning thread function
-// comes here with 0); from the main thread: as the system call EXIT
+// comes here with 0); from the main thread: the program ends
 void exit(std::uint32_t exit_value);
 
 // The calling thread's id (as start() returned it), MAIN in the program's

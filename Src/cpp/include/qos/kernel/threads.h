@@ -81,13 +81,14 @@ QOS_CALL ::threads::WaitResult wait_for_wake(std::uint32_t timeout_microseconds)
 QOS_CALL void cancel_wake();
 QOS_CALL bool wake(std::uint32_t program_number, std::uint32_t thread);
 
-// Ask every flow of the program to end (END, or its main thread ended):
-// Program::is_ending set, so no thread starts after this; its join()s and
+// Ask every flow of the program to end (END, a thread's EXIT, or its main
+// thread ended): Program::is_ending set, with exit_code for the main thread
+// (the first to ask decides), so no thread starts after this; its join()s and
 // wait_while()s woken (they give up); an apic::END_VECTOR IPI to each
 // running thread's core (in ring 3 it ends at once, in a call on its way
 // out). The main thread's core is the caller's to reach (programs::end
 // sends it the same IPI).
-QOS_CALL void ask_to_end(program::Program &program);
+QOS_CALL void ask_to_end(program::Program &program, std::uint32_t exit_code);
 
 // The program's main thread ended: ask its other threads to end
 // (Program::is_ending, an apic::END_VECTOR IPI to each one's core for a

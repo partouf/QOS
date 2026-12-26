@@ -133,7 +133,7 @@ program imports it (`libthreads.so` is in the C library's link group).
   `qos::runtime::threads::start` (`qos/runtime/threads.h`: the entry a
   function, the placement the module's enums, the TLS block, the id or
   nothing).
-- `exit(value)`: ends the calling thread (from the main thread: as `EXIT`).
+- `exit(value)`: ends the calling thread (from the main thread: the program).
 - `join(thread, exit_value)`, `try_join` (`join` without waiting).
 - `self()`: the calling thread's id; `MAIN` (0) in the program's first
   thread. Ids count up from 1 and are never reused.
@@ -208,11 +208,17 @@ threads run on several cores. Details: `Kernel.md`, "Thread stacks".
 
 ## Ending
 
-- `EXIT`, `threads::exit` and a returning thread function end the calling
-  thread only. libposix's `exit()` ends in `EXIT` too, so from a side
-  thread it ends only that thread.
+- `EXIT_THREAD`, `threads::exit` and a returning thread function end the
+  calling thread only.
+- `EXIT` ends the program from any thread (the user's choice, 2026-12-26), and
+  so do `exit()` and `_exit()`. From a side thread (`programs::end_from_thread`)
+  it asks the program to end as `END` does, below, and the main thread ends
+  with the code given (`Program::ending_code`; the first to ask decides). Before,
+  it ended only the calling thread: a Linux program whose `exit_group` came
+  from a side thread (Go's often does) never ended, that thread gone with
+  `bin/linux`'s lock.
 - A CPU exception ends only its thread (exit value 128 + the signal).
-- When the main thread ends (or `END`), `threads::end_all` sets `is_ending`
+- When the main thread ends (or `END`, or `EXIT` in a side thread), `threads::end_all` sets `is_ending`
   (no thread starts after that; one not begun yet never runs and ends with
   128 + 9), wakes the `join`s and `wait_while`s waiting, sends each running
   thread's core an IPI on `apic::END_VECTOR` (in ring 3 the thread ends at
@@ -347,7 +353,8 @@ its threads ran on.
   join results, a queue on a condition, once, keys and their destructors, a
   barrier, `errno`, malloc and printf in several threads at once,
   semaphores, read-write locks, a timed wait, recursive and error-checking
-  mutexes, detached threads reaped, the main thread not joinable.
+  mutexes, detached threads reaped, the main thread not joinable, `_exit` in a
+  thread while the main thread joins, sleeps or spins.
 - `data/test/tlstest`: a large TLS block (initialised and zeroed variables,
   alignment, variables from several files, a copy per thread, objects made
   and destroyed per thread, a `threads::start` thread given a block,

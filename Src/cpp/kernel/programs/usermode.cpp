@@ -6,7 +6,9 @@
 #include "qos/kernel/fpu.h"
 #include "qos/kernel/gdt.h"
 #include "qos/kernel/stacks.h"
+#include "qos/kernel/threads.h"
 #include "qos/abi/syscall.h"
+#include "qos/modules/threads.h"
 
 #include <cstdint>
 
@@ -142,7 +144,7 @@ QOS_CALL void end_if_asked(const std::uint32_t cs)
 	}
 	const auto *program = program::current();
 	if (program != nullptr && __atomic_load_n(&program->is_ending, __ATOMIC_ACQUIRE) != 0) {
-		exit(ENDED_BY + SIGNAL_KILL);
+		exit(threads::current_id() == ::threads::MAIN ? program->ending_code : ENDED_BY + SIGNAL_KILL);
 	}
 }
 

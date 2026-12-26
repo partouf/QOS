@@ -155,10 +155,11 @@ struct Program {
 	std::uint32_t group = 0;	// the group it runs in (::programs::GROUP_...): set by the starter
 	std::uint32_t parent = 0;	// the program that started it (RUN), ::programs::NONE if none did
 	std::uint32_t family = 0;	// the number of the first program it descends from (itself if none started it)
-	// END asked for its end, or its main thread ended (threads::end_all): set
+	// END or a thread's EXIT asked for its end, or its main thread ended (threads::end_all): set
 	// on any core, read on its own cores at each system call and module call
 	// and on apic::END_VECTOR (only atomically)
 	std::uint32_t is_ending = 0;
+	std::uint32_t ending_code = 0;	// what its main thread then ends with (set before is_ending)
 	limits::Limits limits = limits::DEFAULTS;	// limit() reads and sets them
 	// The shared libraries it uses (on the kernel heap, its own:
 	// linker::release when it goes); nullptr: none

@@ -57,6 +57,10 @@ ProgramEntry *take_entry();
 // The running program with that number, nullptr if there is none
 ProgramEntry *running_entry(std::uint32_t number);
 
+// The program and all its threads asked to end (threads::ask_to_end), the
+// main thread too: in ring 3 at once, in a call on its way out of it
+void ask_to_end(ProgramEntry &entry, std::uint32_t exit_code);
+
 // Whether ancestor started number, or one of the programs it was started
 // from (as far as they still run: the chain ends at one that doesn't; it
 // ends anyway, a parent's number is always below its child's)

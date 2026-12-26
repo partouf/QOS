@@ -6,12 +6,14 @@
 #include "qos/abi/run.h"
 #include "qos/abi/syscall.h"
 #include "qos/modules/channels.h"
+#include "qos/modules/threads.h"
 #include "qos/kernel/forwarded_calls.h"
 #include "qos/kernel/heap.h"
 #include "qos/kernel/paging.h"
 #include "qos/kernel/program.h"
 #include "qos/kernel/programs.h"
 #include "qos/kernel/symbols.h"
+#include "qos/kernel/threads.h"
 #include "qos/kernel/usermode.h"
 #include "qos/memory.h"
 
@@ -26,7 +28,18 @@ std::uint32_t exit(const std::uint32_t code)
 	if (!qos::usermode::running()) {
 		return qos::syscall::ERROR;	// called by the kernel itself
 	}
+	if (qos::threads::current_id() != ::threads::MAIN) {
+		qos::programs::end_from_thread(code);
+	}
 	qos::usermode::exit(code);		// back into usermode::run(), doesn't return
+}
+
+std::uint32_t exit_thread(const std::uint32_t exit_value)
+{
+	if (!qos::usermode::running()) {
+		return qos::syscall::ERROR;
+	}
+	qos::usermode::exit(exit_value);
 }
 
 // getpid: the calling program's number

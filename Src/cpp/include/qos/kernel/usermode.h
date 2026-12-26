@@ -71,15 +71,16 @@ QOS_CALL std::uint32_t set_thread_base(std::uintptr_t base, Base which);
 // Is a ring 3 program running on this processor (that EXIT can return from)?
 bool running();
 
-// The running program ended with ENDED_BY + SIGNAL_KILL if END asked for
-// it (program::Program::is_ending) and the call came from ring 3 (cs, the
+// The running flow ended if its program is asked to end
+// (program::Program::is_ending; the main thread with ending_code, another
+// with ENDED_BY + SIGNAL_KILL) and the call came from ring 3 (cs, the
 // caller's code segment: never in the middle of the kernel's or a
 // module's own code); else nothing. At the start and end of each system
 // call and module call, and on apic::END_VECTOR (an IPI that interrupted
 // ring 3), on the program's own core.
 QOS_CALL void end_if_asked(std::uint32_t cs);
 
-// End the running program: run() returns code. From the EXIT system call,
+// End the running flow: run() returns code. From EXIT and EXIT_THREAD,
 // and from a call or a fault that ends the program (end_faulting, a refused
 // module call).
 [[noreturn]] QOS_CALL void exit(std::uint32_t code);

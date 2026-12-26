@@ -2,6 +2,8 @@
 #include "qos/runtime/threads.h"
 
 #include "qos/modules/threads.h"
+#include "qos/abi/syscall.h"
+#include "qos/runtime/system_call.h"
 #include "qos/runtime/thread_storage.h"
 
 #include <cstdint>
@@ -29,6 +31,12 @@ std::optional<std::uint32_t> start(const Entry entry, void *const argument, cons
 {
 	return start(entry, argument, block.low / detail::STACK_ALIGNMENT * detail::STACK_ALIGNMENT, block.thread_pointer,
 		placement);
+}
+
+void exit_thread(const std::uint32_t exit_value)
+{
+	system_call(syscall::EXIT_THREAD, exit_value);
+	__builtin_unreachable();
 }
 
 } // namespace qos::runtime::threads

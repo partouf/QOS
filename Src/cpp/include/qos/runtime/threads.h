@@ -46,4 +46,9 @@ struct Placement {
 [[nodiscard]] std::optional<std::uint32_t> start(Entry entry, void *argument, const thread_storage::Block &block,
 	const Placement &placement = {});
 
+// End the calling thread with exit_value, what threads::join gives (the
+// system call EXIT_THREAD); in the main thread, the program.
+// qos::runtime::exit ends the program from any thread.
+[[noreturn]] void exit_thread(std::uint32_t exit_value);
+
 } // namespace qos::runtime::threads

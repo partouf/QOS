@@ -17,6 +17,45 @@
 
 enum { THREADS = 4, ROUNDS = 100000 };
 
+/* exit_group from a thread that isn't the first, the first in pthread_join
+   and another in a read: the program ends, with its code */
+static void *exits(void *argument)
+{
+	usleep(20000);
+	_exit(*(int *)argument);
+}
+
+static void *reads(void *argument)
+{
+	char byte;
+	return (void *)(long)read(*(int *)argument, &byte, 1);
+}
+
+static int ends_from_thread(void)
+{
+	int ends[2], code = 9, status = 0;
+	if (pipe(ends) != 0) {
+		return 0;
+	}
+	const pid_t copy = fork();
+	if (copy == 0) {
+		pthread_t reader, ender;
+		pthread_create(&reader, NULL, reads, &ends[0]);
+		pthread_create(&ender, NULL, exits, &code);
+		pthread_join(reader, NULL);
+		_exit(1);
+	}
+	pid_t ended = 0;
+	for (int i = 0; i < 300 && ended == 0; ++i) {
+		usleep(10000);
+		ended = waitpid(copy, &status, WNOHANG);
+	}
+	if (ended == 0) {
+		kill(copy, SIGKILL);
+	}
+	return ended == copy && WIFEXITED(status) && WEXITSTATUS(status) == code;
+}
+
 /* fork from a thread that isn't the first: the copy has only it */
 static void *forks(void *argument)
 {
@@ -182,6 +221,7 @@ int main(void)
 	struct sigaction usr1 = {0};
 	usr1.sa_handler = on_usr1;
 	sigaction(SIGUSR1, &usr1, NULL);
+	check("exit_group from a thread ends the program", ends_from_thread());
 	sigset_t only_usr1, before;
 	sigemptyset(&only_usr1);
 	sigaddset(&only_usr1, SIGUSR1);

@@ -7,6 +7,7 @@
 #include "qos/modules/threads.h"
 #include "qos/runtime/print.h"
 #include "qos/runtime/stream.h"
+#include "qos/runtime/threads.h"
 #include "qos/abi/syscall.h"
 
 #include <atomic>
@@ -93,6 +94,11 @@ void keeps_x87(std::uintptr_t)
 		wrong += back == value ? 0 : 1;
 	}
 	threads::exit(wrong);
+}
+
+void exits_by_system_call(void *)
+{
+	qos::runtime::threads::exit_thread(43);
 }
 
 void exit_with_self(std::uintptr_t)
@@ -187,6 +193,9 @@ int main()
 
 	// mostly waiting: a task on a shared core
 	const auto light = t::start(t::exit_with, 42, threads::Work::LIGHT, threads::SharedMemory::RARELY, threads::IfUnmet::FAIL);
+	const auto by_call = qos::runtime::threads::start(&t::exits_by_system_call, &t::counter, t::stack_top(), 0,
+		{.work = threads::Work::LIGHT});
+	t::check("EXIT_THREAD ends only the thread, with 43", by_call && t::join(*by_call) == 43);
 	t::check("LIGHT thread exits with 42", light != threads::FAILED && t::join(light) == 42);
 	const auto x87 = t::start(t::keeps_x87, t::NO_ARGUMENT, threads::Work::LIGHT, threads::SharedMemory::RARELY, threads::IfUnmet::START_ANYWAY);
 	t::check("x87 state kept across switches", x87 != threads::FAILED && t::join(x87) == 0);
