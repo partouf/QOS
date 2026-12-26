@@ -147,11 +147,22 @@ constexpr std::uintptr_t whole_pages(const std::uintptr_t length)
 }
 
 
-// [start, end) out of the list: what is left of a range on either side stays
-void forget(const std::uintptr_t start, const std::uintptr_t end)
+bool overlaps(const std::vector<Range> &ranges, const std::uintptr_t start, const std::uintptr_t end)
+{
+	return std::ranges::any_of(ranges, [start, end](const Range &range) { return range.start < end && start < range.end; });
+}
+
+void add(std::vector<Range> &ranges, const std::uintptr_t start, const std::uintptr_t end)
+{
+	const auto place = std::ranges::find_if(ranges, [start](const Range &range) { return range.start > start; });
+	ranges.insert(place, {start, end});
+}
+
+// [start, end) out of ranges: what is left of one on either side stays
+void remove(std::vector<Range> &ranges, const std::uintptr_t start, const std::uintptr_t end)
 {
 	std::vector<Range> left;
-	for (const auto &range : maps) {
+	for (const auto &range : ranges) {
 		if (range.start < std::min(start, range.end)) {
 			left.push_back({range.start, std::min(start, range.end)});
 		}
@@ -159,7 +170,18 @@ void forget(const std::uintptr_t start, const std::uintptr_t end)
 			left.push_back({std::max(end, range.start), range.end});
 		}
 	}
-	maps = std::move(left);
+	ranges = std::move(left);
+}
+
+// What map() gave that isn't the program's alone and anonymous: files (read
+// into its pages), shared memory, the screen. advise() leaves them as they are
+std::vector<Range> not_anonymous;
+
+// [start, end) is no map any more
+void forget(const std::uintptr_t start, const std::uintptr_t end)
+{
+	remove(maps, start, end);
+	remove(not_anonymous, start, end);
 }
 
 // Pages QKernel didn't take back (UNMAP_PAGES with threads: no TLB
@@ -196,32 +218,6 @@ bool is_high(const std::uintptr_t address)
 	return address >= HIGH_START && address < HIGH_END;	// not this layer's own, far above
 }
 
-bool overlaps(const std::vector<Range> &ranges, const std::uintptr_t start, const std::uintptr_t end)
-{
-	return std::ranges::any_of(ranges, [start, end](const Range &range) { return range.start < end && start < range.end; });
-}
-
-void add(std::vector<Range> &ranges, const std::uintptr_t start, const std::uintptr_t end)
-{
-	const auto place = std::ranges::find_if(ranges, [start](const Range &range) { return range.start > start; });
-	ranges.insert(place, {start, end});
-}
-
-// [start, end) out of ranges: what is left of one on either side stays
-void remove(std::vector<Range> &ranges, const std::uintptr_t start, const std::uintptr_t end)
-{
-	std::vector<Range> left;
-	for (const auto &range : ranges) {
-		if (range.start < std::min(start, range.end)) {
-			left.push_back({range.start, std::min(start, range.end)});
-		}
-		if (std::max(end, range.start) < range.end) {
-			left.push_back({std::max(end, range.start), range.end});
-		}
-	}
-	ranges = std::move(left);
-}
-
 // The first free place of bytes above 4GB, 0 if none
 std::uintptr_t free_high(const std::uintptr_t bytes)
 {
@@ -246,12 +242,17 @@ std::uintptr_t free_high(const std::uintptr_t bytes)
 	}
 }
 // The start of kept pages (high_kept, ranges one after another counting
-// as one) with room for bytes; 0 if there is none
+// as one) with room for bytes; 0 if there is none. Not those inside a
+// reservation made over them since: they are its own.
 std::uintptr_t kept_run(const std::uintptr_t bytes)
 {
+	auto free = high_kept;
+	for (const auto &range : high_reserved) {
+		remove(free, range.start, range.end);
+	}
 	std::uintptr_t run_start = 0;
 	std::uintptr_t run_end = 0;
-	for (const auto &range : high_kept) {	// sorted by start (add)
+	for (const auto &range : free) {	// sorted by start (add)
 		if (range.start != run_end) {
 			run_start = range.start;
 		}
@@ -353,6 +354,52 @@ void for_taken(const std::uintptr_t start, const std::uintptr_t end, const Funct
 	}
 }
 
+// The parts of [start, end) that are the program's own anonymous memory
+std::vector<Range> anonymous_in(const std::uintptr_t start, const std::uintptr_t end)
+{
+	std::vector<Range> found;
+	const auto take = [&found, start, end](const Range &range) {
+		if (std::max(start, range.start) < std::min(end, range.end)) {
+			found.push_back({std::max(start, range.start), std::min(end, range.end)});
+		}
+	};
+	std::ranges::for_each(maps, take);
+#if defined(__x86_64__)
+	std::ranges::for_each(high_taken, take);
+#endif
+	for_taken(start, end, [&take](const std::uintptr_t first, const std::uint32_t pages) {
+		take({first, first + std::uintptr_t{pages} * qos::runtime::PAGE_SIZE});
+	});
+	for (const auto &range : not_anonymous) {
+		remove(found, range.start, range.end);
+	}
+	return found;
+}
+
+// Zeroes, pages that can't be written too (their rights changed for it);
+// false if some couldn't be (with threads: no TLB shootdown)
+bool clear(const Range &range)
+{
+	using Protection = qos::syscall::Protection;
+	constexpr auto PAGE = qos::runtime::PAGE_SIZE;
+	if (is_writable(range.start, range.end) || is_writable_code(range.start, range.end)) {
+		memset(reinterpret_cast<void *>(range.start), 0, range.end - range.start);
+		return true;
+	}
+	bool is_done = true;
+	for (auto page = range.start; page < range.end; page += PAGE) {
+		const auto protection = rights_at(page);
+		const bool can_write = protection == Protection::WRITABLE || protection == Protection::WRITABLE_CODE;
+		if (!can_write && !set_rights(page, 1, Protection::WRITABLE)) {
+			is_done = false;
+			continue;
+		}
+		memset(reinterpret_cast<void *>(page), 0, PAGE);
+		is_done = (can_write || set_rights(page, 1, protection)) && is_done;
+	}
+	return is_done;
+}
+
 qos::syscall::Protection protection_of(const std::uint32_t protection)
 {
 	return (protection & PROT_EXEC) != 0 ? qos::syscall::Protection::EXECUTABLE
@@ -418,6 +465,10 @@ std::intptr_t map_pages(const std::uintptr_t address, const std::uintptr_t lengt
 		}
 		if (is_writable_code(address, address + bytes)) {	// V8 puts its builtins into its code range: it stays that
 			memset(reinterpret_cast<void *>(address), 0, bytes);
+			remove(not_anonymous, address, address + bytes);
+			if (descriptor != -1) {
+				note_not_anonymous(address, length);
+			}
 			const auto error = descriptor != -1 ? read_file(descriptor, offset, address, length) : 0;
 			return error != 0 ? error : static_cast<std::intptr_t>(address);
 		}
@@ -446,6 +497,9 @@ std::intptr_t map_pages(const std::uintptr_t address, const std::uintptr_t lengt
 		&& !(may_write_code && set_rights(start, count, qos::syscall::Protection::WRITABLE_CODE))) {	// a library, with threads
 		give_back_pages(start, count);
 		return -EACCES;
+	}
+	if (descriptor != -1 || (flags & MAP_SHARED) != 0) {
+		note_not_anonymous(start, length);
 	}
 	return static_cast<std::intptr_t>(start);
 }
@@ -757,6 +811,7 @@ std::intptr_t map(const std::uintptr_t address, const std::uintptr_t length, con
 		const auto start = static_cast<std::uintptr_t>(address);
 		if (!std::ranges::contains(detail::maps, start, &detail::Range::start)) {	// else mapped already
 			detail::maps.push_back({start, start + detail::whole_pages(length)});
+			note_not_anonymous(start, length);
 		}
 		return address;
 	}
@@ -811,7 +866,15 @@ std::intptr_t map(const std::uintptr_t address, const std::uintptr_t length, con
 	}
 	const auto start = reinterpret_cast<std::uintptr_t>(memory);
 	detail::maps.push_back({start, start + detail::whole_pages(length)});
+	if ((flags & MAP_SHARED) != 0) {
+		note_not_anonymous(start, length);
+	}
 	return static_cast<std::intptr_t>(start);
+}
+
+void note_not_anonymous(const std::uintptr_t start, const std::uintptr_t length)
+{
+	detail::not_anonymous.push_back({start, start + detail::whole_pages(length)});
 }
 
 std::int32_t unmap(const std::uintptr_t address, const std::uintptr_t length)
@@ -951,10 +1014,31 @@ std::intptr_t remap(const std::uintptr_t address, const std::uintptr_t old_lengt
 		static_cast<void>(unmap(target, new_bytes));
 		return -EACCES;
 	}
+	if (detail::overlaps(detail::not_anonymous, address, address + std::max<std::uintptr_t>(old_bytes, PAGE))) {
+		note_not_anonymous(target, new_bytes);
+	}
 	if (!keeps_old) {
 		static_cast<void>(unmap(address, old_bytes));
 	}
 	return static_cast<std::intptr_t>(target);
+}
+
+std::int32_t advise(const std::uintptr_t address, const std::uintptr_t length, const std::uint32_t advice)
+{
+	constexpr std::uint32_t DONT_NEED = 4;		// MADV_DONTNEED
+	constexpr std::uint32_t DONT_NEED_LOCKED = 24;	// MADV_DONTNEED_LOCKED
+	if (advice != DONT_NEED && advice != DONT_NEED_LOCKED) {
+		return 0;
+	}
+	const auto end = address + detail::whole_pages(length);
+	if (address % qos::runtime::PAGE_SIZE != 0 || end < address) {
+		return -EINVAL;
+	}
+	bool is_done = true;
+	for (const auto &range : detail::anonymous_in(address, end)) {
+		is_done = detail::clear(range) && is_done;
+	}
+	return is_done ? 0 : -EINVAL;
 }
 
 void unmap_all()
@@ -966,6 +1050,7 @@ void unmap_all()
 		}
 	}
 	detail::maps.clear();
+	detail::not_anonymous.clear();
 	give_back_all();
 #if defined(__x86_64__)
 	detail::high_reserved.clear();

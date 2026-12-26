@@ -457,7 +457,7 @@ bool has_null_path(const Registers &registers)
 	case calls::EPOLL_PWAIT2:
 		return linux_layer::waiting::epoll_wait(static_cast<std::int32_t>(a), to<void>(b), static_cast<std::int32_t>(c),
 			to<const process::Time64>(d));
-	case calls::MADVISE: return 0;	// advice on memory: nothing to do with it
+	case calls::MADVISE: return memory::advise(a, b, c);
 	case calls::MPROTECT: return memory::protect(a, b, c);
 #if defined(__x86_64__)
 	case calls::ARCH_PRCTL: return memory::control_thread_base(a, b);

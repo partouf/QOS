@@ -205,7 +205,7 @@ above every program number), its thread bases (the program's and
 `bin/linux`'s own, switched at each system call as before, now per thread),
 the word `CLONE_CHILD_CLEARTID` or `set_tid_address` named, cleared and
 woken when it ends (`pthread_join` waits on it). A thread's `exit` ends that
-thread only; `exit_group` the program.
+thread only; `exit_group` the program, from any thread.
 
 - **One lock** around the system calls (`bin/linux`'s tables aren't for
   more threads at once), let go while a call waits: `futex`, the sleeps,
@@ -437,6 +437,16 @@ wait of a socket call (`EINTR`), `ioctl`'s `FIONREAD`.
   session and group); `capget` (no capabilities); `clock_getres` (1 ns);
   `io_uring_setup` and `inotify_init1` answer `ENOSYS` without a message.
 
+## `madvise`
+
+`MADV_DONTNEED` zeroes private anonymous memory; the frames stay the
+program's. It returned 0 without doing anything until 2026-12-25: Go 1.26
+hands out memory it gave back this way without clearing it, took what was
+still in it for pointers, and esbuild ended with "found bad pointer in Go
+heap". Not as on Linux: what a program wrote to its private copy of a file
+stays. Other advice is accepted and changes nothing (`MADV_FREE` lets the
+contents stay).
+
 ## Pages with threads
 
 QKernel refuses `PROTECT_PAGES` and `UNMAP_PAGES` in a program with
@@ -486,6 +496,8 @@ call keeps the other registers, the red zone and `XMM0`, `brk`, `mmap`,
 through `AT_SYSINFO`) and `linux /data/test/linux_int80` (every call an
 `INT 0x80`; also `brk` and `mmap2`). Both check what they do and exit with 42.
 `linux_mremap` (`mremap.c`) checks `mremap`: shrinking in place, moving with what is in it, and code moved as Bun moves its own (aside with `MREMAP_DONTUNMAP`, then onto a reservation with `MREMAP_FIXED`) and called there.
+`linux_reserve` (`reserve.c`): reserved address space belongs to who reserved it, also over pages kept from an earlier unmap.
+`linux_advise` (`advise.c`): `MADV_DONTNEED` zeroes a program's own anonymous memory, not a file's or shared memory.
 `linux_jit allowed UNSIGNED_PROGRAM...` and `linux_nojit refused` (`jit.c`): memory writable and executable at once, in a program signed for it and in one signed without (`Signing.md`).
 `linux_glibc` is a static glibc program that checks files, errors, time,
 random bytes and limits through the C library (also `setitimer` with

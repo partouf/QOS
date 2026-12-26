@@ -86,6 +86,11 @@ if [ "$QOS_64" = 1 ]; then
 		"${CXX%g++}gcc" -O1 -static -pthread -w -o "Output/x86_64/linux_$linux_test" "Src/user/linux/tests/$linux_test.c"
 		mcopy -o -i "$TEST_DISK@@$DATA" "Output/x86_64/linux_$linux_test" "::/test/linux_$linux_test"
 	done
+	# reserved address space where memory was unmapped before; MADV_DONTNEED
+	for linux_test in reserve advise; do
+		"${CXX%g++}gcc" -O1 -static -pthread -w -o "Output/x86_64/linux_$linux_test" "Src/user/linux/tests/$linux_test.c"
+		mcopy -o -i "$TEST_DISK@@$DATA" "Output/x86_64/linux_$linux_test" ::/test/
+	done
 	# memory writable and executable at once: signed for it, signed without, changed since
 	"${CXX%g++}gcc" -O1 -static -pthread -w -o Output/x86_64/linux_jit Src/user/linux/tests/jit.c
 	has_signing

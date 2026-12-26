@@ -129,6 +129,7 @@ std::expected<Placed, std::string_view> place_object(Program &program)
 	if (!memory::take_pages(base + extent.first, count)) {
 		return std::unexpected{"no room for it at its addresses"sv};
 	}
+	memory::note_not_anonymous(base + extent.first, extent.end - extent.first);
 	const auto headers_size = program.headers.size() * sizeof(ProgramHeader);
 	Placed placed{.base = base, .entry = base + program.entry, .program_headers = 0};
 	for (const auto &segment : program.headers) {

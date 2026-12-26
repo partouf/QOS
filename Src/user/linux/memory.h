@@ -70,6 +70,18 @@ std::intptr_t remap(std::uintptr_t address, std::uintptr_t old_length, std::uint
 // layer doesn't place (the stack, the libraries): 1.
 std::int32_t residence(std::uintptr_t address, std::uintptr_t length, unsigned char *into);
 
+// madvise. MADV_DONTNEED zeroes the program's own anonymous memory (the
+// frames stay): Go hands such memory out again without clearing it. Files'
+// copies stay as they are, also what was written to them (Linux reads the
+// file again), as do shared memory, the stack and what isn't mapped; EINVAL
+// if read only pages can't be cleared (with threads). Other advice: nothing
+// to do.
+std::int32_t advise(std::uintptr_t address, std::uintptr_t length, std::uint32_t advice);
+
+// [start, start + length), taken with take_pages or mapped, isn't anonymous
+// memory: a file's, or shared (advise)
+void note_not_anonymous(std::uintptr_t start, std::uintptr_t length);
+
 // All of it, for the next program (exec)
 void unmap_all();
 
