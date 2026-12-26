@@ -864,7 +864,7 @@ PROGRAMS="ls motd echo lsmod cat ln lsacpi lspci ifconfig logger nettermd partit
 # on the QOS volume: for what the system can do without, bin has few places.
 # tools/make_test_disk.sh puts them there; onto a machine with
 # tools/probe.py HOST --put Output/NAME.prt data/bin/NAME --executable.
-DATA_PROGRAMS="audioctl videoctl photos pages jot perfstat dmesg installer"
+DATA_PROGRAMS="audioctl videoctl photos pages jot perfstat dmesg installer signinfo"
 # Files the data programs read, FROM:PATH pairs (PATH on the data
 # partition, as programs find it under data/): tools/make_test_disk.sh puts
 # them there; onto a machine with tools/probe.py HOST --put FROM data/PATH.

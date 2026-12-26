@@ -251,6 +251,10 @@ Output/qossign`; `tools/build_lib.sh` builds it when it is missing).
   (or the development key for a development machine), then
   `update NAME.prt mods/NAME` there.
 
+On QOS itself `signinfo FILE...` (`Src/user/signinfo/`, a package of its
+own) says the same as `qossign check`, against the machine's own
+`etc/trusted_keys`, with the key's id.
+
 ## The updater: `sbin/update`
 
 A program of group 1 (`programs::GROUP_MODULES`), started by
