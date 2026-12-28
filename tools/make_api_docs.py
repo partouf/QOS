@@ -1078,6 +1078,9 @@ def make_site():
         "- [API reference](api/syscalls.md): the system calls, and every [module](api/modules/index.md) with "
         "its exports and who may call them, generated from the sources.",
         "- Documents: the design and plans, as in the repository's Docs/ (see the navigation).",
+        "- [Packages](https://partouf.github.io/bindist-qos-packages/): the software to install with `pkg` "
+        "([the site's source](https://github.com/partouf/bindist-qos-packages)).",
+        "- [Source](https://github.com/partouf/QOS): QOS's repository.",
     ]) + "\n"
 
     nav = ["nav:", "  - Home: index.md", "  - API reference:", "      - System calls: api/syscalls.md",
