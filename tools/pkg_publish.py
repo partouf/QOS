@@ -76,6 +76,7 @@ import re
 import subprocess
 import sys
 import tarfile
+import time
 import urllib.error
 import urllib.request
 import uuid
@@ -352,6 +353,8 @@ def sign(manifest_bytes, key, workdir):
 
 # ---- the management API ----
 
+SIGNATURE_POLL_SECONDS = 3
+
 def call(api, key, method, path, body=None, content_type="application/json"):
 	request = urllib.request.Request(api.rstrip("/") + path, data=body, method=method,
 		headers={"Authorization": "Bearer " + key, "Accept": "application/json", "User-Agent": "qos-pkg-publish/1"})
@@ -430,7 +433,33 @@ def upload_reserved(api, key, name, summary, version, uploads):
 		print("uploaded %s (%d bytes)" % (file_name, len(data)))
 
 
-def publish(api, key, name, summary, tags, customers, version, uploads, enable, method):
+def enable_version(api, key, name, version, wait):
+	"""Enables the version. A tenant can have BinDist check signatures first:
+	SIGNATURE_PENDING (asked again, for wait seconds at most) until it has,
+	SIGNATURE_REQUIRED when the check failed."""
+	give_up = time.monotonic() + wait
+	is_waiting = False
+	while True:
+		status, answer = call(api, key, "PATCH", "/applications/%s/versions/%s" % (name, version),
+			json.dumps({"isEnabled": True}).encode())
+		if status == 200:
+			print("enabled %s %s" % (name, version))
+			return
+		error = answer.get("error", {})
+		if status != 409 or error.get("code") != "SIGNATURE_PENDING":
+			for problem in (error.get("details") or {}).get("problems", []):
+				print("pkg_publish: %s: %s" % (problem.get("fileName"), problem.get("problem")), file=sys.stderr)
+			failed("enabling the version", status, answer)
+		if time.monotonic() + SIGNATURE_POLL_SECONDS > give_up:
+			sys.exit("pkg_publish: %s %s is uploaded, not enabled: its signature is still being checked after %d seconds"
+				% (name, version, wait))
+		if not is_waiting:
+			print("waiting for BinDist to check the signature", flush=True)
+			is_waiting = True
+		time.sleep(SIGNATURE_POLL_SECONDS)
+
+
+def publish(api, key, name, summary, tags, customers, version, uploads, enable, method, signature_wait):
 	application = {"applicationId": name, "name": name, "description": summary, "tags": tags}
 	if customers:
 		application["customerIds"] = customers
@@ -439,11 +468,7 @@ def publish(api, key, name, summary, tags, customers, version, uploads, enable, 
 		failed("creating the application", status, answer)
 	(upload_reserved if method == "reserved" else upload_multipart)(api, key, name, summary, version, uploads)
 	if enable:
-		status, answer = call(api, key, "PATCH", "/applications/%s/versions/%s" % (name, version),
-			json.dumps({"isEnabled": True}).encode())
-		if status != 200:
-			failed("enabling the version", status, answer)
-		print("enabled %s %s" % (name, version))
+		enable_version(api, key, name, version, signature_wait)
 
 
 def package_version(upstream, revision):
@@ -463,6 +488,8 @@ def main():
 	parser.add_argument("name")
 	parser.add_argument("upstream", help="the upstream version: MAJOR.MINOR.PATCH or MAJOR.MINOR")
 	parser.add_argument("staged", type=pathlib.Path)
+	parser.add_argument("--signature-wait", type=int, default=300, metavar="SECONDS",
+		help="how long to wait for BinDist to check the signature before the version can be enabled (default 300)")
 	parser.add_argument("--revision", type=int, default=0, help="QOS's rebuild of that upstream version, 0 to 99")
 	parser.add_argument("--product-prefix", default="")
 	parser.add_argument("--product-suffix", default="")
@@ -523,7 +550,7 @@ def main():
 		publish(arguments.api, arguments.admin_key, product, summary,
 			["qos-pkg", arguments.release, arguments.arch], arguments.customers, arguments.version,
 			[(archive_name, archive, "MAIN"), ("manifest.json", manifest_bytes, "CONFIGURATION"),
-			 ("manifest.sig", signature, "CONFIGURATION")], not arguments.keep_disabled, arguments.upload)
+			 ("manifest.sig", signature, "CONFIGURATION")], not arguments.keep_disabled, arguments.upload, arguments.signature_wait)
 
 
 if __name__ == "__main__":

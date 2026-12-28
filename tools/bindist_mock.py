@@ -5,6 +5,7 @@ tools/pkg_publish.py without the real service (Docs/Packages.md).
 
   python3 -I tools/bindist_mock.py --store DIR [--port 8765] [--style docs|server]
       [--page-size 2] [--customer-key KEY] [--admin-key KEY]
+      [--signature-check SECONDS] [--signature-fails]
 
 QEMU's user network reaches it at http://10.0.2.2:PORT/v1. What it keeps
 (applications, versions, files) is in DIR (state.json and files/), so it
@@ -27,7 +28,9 @@ a second is 409 CONFLICT), the large-file flow (POST .../upload/large-url,
 PUT to its /upload/ID, POST .../upload/large-complete; the type from the
 name's extension, as the service sets it), PATCH
 /v1/applications/ID/versions/V (isEnabled, releaseNotes). New versions
-start disabled, as on the service.
+start disabled, as on the service. With --signature-check enabling one is
+refused (409 SIGNATURE_PENDING) until SECONDS after it was first asked; with
+--signature-fails then with SIGNATURE_REQUIRED (nothing is really checked).
 """
 import argparse
 import base64
@@ -93,8 +96,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
 			meta["pagination"] = pagination
 		self.send_json(status, {"success": True, "data": data, "meta": meta})
 
-	def failure(self, status, code, message):
-		self.send_json(status, {"success": False, "error": {"code": code, "message": message, "timestamp": now()},
+	def failure(self, status, code, message, details=None):
+		error = {"code": code, "message": message, "timestamp": now(), **({"details": details} if details else {})}
+		self.send_json(status, {"success": False, "error": error,
 			"meta": {"requestId": str(uuid.uuid4()), "version": "1.0.0"}})
 
 	def send_bytes(self, data, name):
@@ -212,6 +216,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
 				changes = json.loads(body or b"{}")
 				if "isEnabled" not in changes and "releaseNotes" not in changes:
 					return self.failure(400, "VALIDATION_ERROR", "isEnabled or releaseNotes required")
+				if changes.get("isEnabled"):
+					since = self.server.checks.setdefault((parts[2], parts[4]), time.monotonic())
+					if time.monotonic() - since < self.server.signature_check:
+						return self.failure(409, "SIGNATURE_PENDING", "The signature is still being checked")
+					if self.server.signature_fails:
+						return self.failure(409, "SIGNATURE_REQUIRED", "The signature check failed",
+							{"problems": [{"fileName": item["fileName"], "problem": "invalid"} for item in version["files"][:1]]})
 				if "isEnabled" in changes:
 					version["isEnabled"] = bool(changes["isEnabled"])
 				if "releaseNotes" in changes:
@@ -504,6 +515,8 @@ def main():
 	parser.add_argument("--page-size", type=int, default=2, help="applications per page at most (to test paging)")
 	parser.add_argument("--customer-key", default="mock.customer")
 	parser.add_argument("--admin-key", default="mock.admin")
+	parser.add_argument("--signature-check", type=float, default=0, metavar="SECONDS")
+	parser.add_argument("--signature-fails", action="store_true")
 	arguments = parser.parse_args()
 	server = http.server.ThreadingHTTPServer((arguments.host, arguments.port), Handler)
 	server.store = Store(arguments.store)
@@ -511,6 +524,9 @@ def main():
 	server.page_size = arguments.page_size
 	server.customer_key = arguments.customer_key
 	server.admin_key = arguments.admin_key
+	server.signature_check = arguments.signature_check
+	server.signature_fails = arguments.signature_fails
+	server.checks = {}
 	sys.stderr.write("mock: BinDist API on http://%s:%d/v1 (%s style)\n" % (arguments.host, arguments.port, arguments.style))
 	server.serve_forever()
 

@@ -486,7 +486,7 @@ Not mapped yet: conflicts and obsoletes (no field in the manifest).
     python3 -I tools/pkg_publish.py NAME UPSTREAM_VERSION STAGED_DIR [--revision N] [--summary TEXT]
         [--release qos-1] [--arch x86_64] [--needs NEED...] [--command bin/X...] [--signing-key KEY]
         [--out DIR] [--api URL --admin-key KEY] [--customer ID...] [--product-prefix P] [--product-suffix S]
-        [--upload reserved|multipart] [--keep-disabled]
+        [--upload reserved|multipart] [--keep-disabled] [--signature-wait SECONDS]
 
 A name `pkg` wouldn't take is refused before anything is uploaded. The
 version is computed from the upstream version and `--revision` (the
@@ -507,7 +507,10 @@ product `PREFIX` + `NAME` + `SUFFIX`; tags `qos-pkg`, release, arch;
 `--customer` for the customers whose keys may see it; an existing
 application is fine), uploads the three files (`reserved`: the large-file
 flow above, what the hosted service needs; `multipart`: the documented
-form), and enables the version. The admin key comes from `--admin-key` or
+form), and enables the version. When the account has BinDist check
+signatures first, that is refused until it has: `SIGNATURE_PENDING` is asked
+again for `--signature-wait` seconds (300), `SIGNATURE_REQUIRED` ends it with
+BinDist's reasons, the version uploaded but disabled. The admin key comes from `--admin-key` or
 `BINDIST_ADMIN_KEY` (`TENANT.SECRET`).
 
 `QOS_64=1 ./ports.sh nodejs` and `ports/linux-runtime/build.sh` stage the
