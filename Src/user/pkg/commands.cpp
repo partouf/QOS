@@ -207,6 +207,7 @@ int carry_out(const Context &context, const Cache &cache, const Plan &plan, Inst
 			step.reason == Reason::DEPENDENCY ? " (a dependency)" : "");
 	}
 	bindist::Client client{context.settings};
+	bool needs_restart = false;
 	for (const auto &step : plan.steps) {
 		const auto archive = installing::fetch_archive(client, cache, step);
 		if (!archive) {
@@ -227,7 +228,12 @@ int carry_out(const Context &context, const Cache &cache, const Plan &plan, Inst
 		const bool has_own_files = std::ranges::any_of(record->files, [](const PackageFile &file) { return !file.is_system; });
 		qos::runtime::println("installed {} {}{}", record->name, record->version,
 			has_own_files ? " in /" + layout::package_directory(record->name) : std::string{});
+		needs_restart = needs_restart || std::ranges::any_of(record->files,
+			[](const PackageFile &file) { return file.is_system && is_for_next_boot(file.path); });
 		installed[record->name] = std::move(*record);
+	}
+	if (needs_restart) {
+		qos::runtime::println("restart to use the new QKernel and modules: sudo reboot");
 	}
 	return DONE;
 }

@@ -207,6 +207,9 @@ SystemPlace system_place_of(const std::string_view path)
 		const bool is_pkgs_own = rest == "pkg" || rest.starts_with("pkg/") || rest == "var/pkg" || rest.starts_with("var/pkg/");
 		return is_pkgs_own ? SystemPlace::NONE : SystemPlace::DATA;
 	}
+	if (path == KERNEL_PATH) {
+		return SystemPlace::QOS_VOLUME;
+	}
 	constexpr std::size_t NAME_MAX_LENGTH = 12;	// the QOS format's
 	const auto slash = path.find('/');
 	if (slash == std::string_view::npos) {
@@ -214,13 +217,19 @@ SystemPlace system_place_of(const std::string_view path)
 	}
 	const auto directory = path.substr(0, slash);
 	const auto name = path.substr(slash + 1);
-	const bool is_volume_directory = directory == "bin" || directory == "sbin" || directory == "lib" || directory == "etc";
+	const bool is_volume_directory = directory == "bin" || directory == "sbin" || directory == "lib" || directory == "etc"
+		|| directory == "mods";
 	const bool is_pkgs_own = path == "etc/links.conf" || path == "etc/libpaths" || path == "etc/update.new";
 	if (!is_volume_directory || is_pkgs_own || name.size() > NAME_MAX_LENGTH || name.find('/') != std::string_view::npos
 		|| !std::ranges::all_of(name, [](const char c) { return c > ' ' && c < 0x7F; })) {
 		return SystemPlace::NONE;
 	}
 	return SystemPlace::QOS_VOLUME;
+}
+
+bool is_for_next_boot(const std::string_view path)
+{
+	return path == KERNEL_PATH || path.starts_with("mods/");
 }
 
 bool is_category(const std::string_view category)

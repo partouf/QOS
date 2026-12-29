@@ -10,6 +10,7 @@
 #include "qos/modules/fs.h"
 #include "qos/modules/programs.h"
 #include "qos/runtime/program.h"
+#include "qos/signed_file.h"
 
 #include <algorithm>
 #include <ctime>
@@ -108,6 +109,30 @@ bool is_on_volume(const PackageFile &file)
 std::string unpacked_place(const std::string_view package, const PackageFile &file)
 {
 	return is_on_volume(file) ? std::string{layout::SYSTEM_STAGING} + "/" + file.path : place_of(package, file);
+}
+
+// What is on the disk of a signed QKernel, for the record: its content,
+// without the signature (sbin/update leaves it off)
+std::optional<PackageFile> kernel_on_disk(const PackageFile &file, const std::string_view place)
+{
+	const auto text = files::read_whole(place);
+	if (!text) {
+		return std::nullopt;
+	}
+	const std::span bytes{reinterpret_cast<const std::uint8_t *>(text->data()), text->size()};
+	if (bytes.size() < qos::signed_file::TRAILER_BYTES) {
+		return std::nullopt;
+	}
+	const auto trailer = qos::signed_file::trailer_of(bytes.last(qos::signed_file::TRAILER_BYTES), bytes.size());
+	if (!trailer) {
+		return std::nullopt;
+	}
+	bindist::Sha256 digest;
+	digest.add(std::as_bytes(bytes.first(trailer->content_size)));
+	auto on_disk = file;
+	on_disk.size = trailer->content_size;
+	on_disk.sha256 = digest.finish();
+	return on_disk;
 }
 
 // The installed package (other than name) with a system file at path; nullptr if none
@@ -253,9 +278,27 @@ std::expected<InstalledPackage, std::string> install(const Cache &cache, const S
 	}
 	static_cast<void>(fs::remove(archive_path));
 	std::vector<std::string> failed;
+	auto files_on_disk = manifest.files;
+	const auto kernel = std::ranges::find_if(files_on_disk,
+		[](const PackageFile &file) { return file.is_system && file.path == KERNEL_PATH; });
+	bool is_kernel_refused = false;	// then nothing else goes to the QOS volume: it may need the new one
+	if (kernel != files_on_disk.end()) {
+		const auto &place = places.at(kernel->path);
+		const auto on_disk = detail::kernel_on_disk(*kernel, place);
+		const auto sent = on_disk ? system_files::install(kernel->path, place, *signed_manifest)
+			: std::unexpected("/" + kernel->path + ": not signed");
+		if (sent) {
+			*kernel = *on_disk;
+		} else {
+			failed.push_back(sent.error());
+			is_kernel_refused = true;
+		}
+	}
 	for (const auto &file : manifest.files) {
 		const auto &place = places.at(file.path);
-		if (detail::is_on_volume(file)) {
+		if (detail::is_on_volume(file) && (is_kernel_refused || file.path == KERNEL_PATH)) {
+			static_cast<void>(fs::remove(place));
+		} else if (detail::is_on_volume(file)) {
 			if (const auto sent = system_files::install(file.path, place, *signed_manifest); !sent) {
 				failed.push_back(sent.error());
 			}
@@ -266,7 +309,7 @@ std::expected<InstalledPackage, std::string> install(const Cache &cache, const S
 	}
 	InstalledPackage record{.name = manifest.name, .version = manifest.version, .reason = step.reason,
 		.installed_at = static_cast<std::int64_t>(std::time(nullptr)), .provides = manifest.provides, .needs = manifest.needs,
-		.commands = {}, .library_directory = {}, .files = manifest.files, .replaced = replaced};
+		.commands = {}, .library_directory = {}, .files = files_on_disk, .replaced = replaced};
 	if (old != installed.end()) {
 		const auto old_manifest = cache.installed_manifest(manifest.name);
 		const auto is_kept = [&manifest](const PackageFile &had) {

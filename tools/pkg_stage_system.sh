@@ -1,0 +1,58 @@
+#!/bin/sh
+# Stages the package qos-system (Docs/Packages.md, "System files"): QKernel,
+# the modules and the programs of sbin/ from the build (QOS_64=1:
+# Output/x86_64), installed through sbin/update; QKernel and the modules are
+# used from the next boot. QKernel is signed here (the build doesn't).
+# Then publish it: tools/pkg_publish.py qos-system VERSION DIR ...
+#   QOS_64=1 tools/pkg_stage_system.sh [DIR]   (default Output/ports/pkg/ports-stage/qos-system)
+# SIGNING_KEY: the key for QKernel (default: the development key)
+#
+# Never in it, since a machine may be without them on purpose: probe and
+# probed (raw access over the network, not on a release image), nettermd (a
+# terminal without a login, not on an installed one).
+set -e
+cd "$(dirname "$0")/.."
+STAGE=${1:-Output/ports/pkg/ports-stage/qos-system}
+OUT=Output
+[ "$QOS_64" = 1 ] && OUT=Output/x86_64
+SIGNING_KEY=${SIGNING_KEY:-$HOME/.config/qos/signing/development.key}
+LEFT_OUT="probe probed nettermd"
+list_of() {
+	sed -n "s/^$1=\"\\(.*\\)\"\$/\\1/p" tools/build_lib.sh
+}
+is_left_out() {
+	case " $LEFT_OUT " in *" $1 "*) return 0 ;; esac
+	return 1
+}
+# stage DIRECTORY NAME...: the built files as system/DIRECTORY/NAME
+stage() {
+	directory=$STAGE/system/$1
+	shift
+	mkdir -p "$directory"
+	for name in "$@"; do
+		is_left_out "$name" && continue
+		[ -f "$OUT/$name.prt" ] || { echo "pkg_stage_system: $OUT/$name.prt isn't built" >&2; exit 1; }
+		cp "$OUT/$name.prt" "$directory/$name"
+	done
+	# one no longer in the list leaves the package
+	for file in "$directory"/*; do
+		name=$(basename "$file")
+		case " $* " in *" $name "*) is_left_out "$name" || continue ;; esac
+		rm "$file"
+	done
+}
+MODULES=$(list_of MODULES)
+DAEMONS=$(list_of DAEMON_PROGRAMS)
+[ -n "$MODULES" ] && [ -n "$DAEMONS" ] || { echo "pkg_stage_system: no MODULES or DAEMON_PROGRAMS in tools/build_lib.sh" >&2; exit 1; }
+# shellcheck disable=SC2086
+stage mods $MODULES
+# shellcheck disable=SC2086
+stage sbin $DAEMONS
+cp "$OUT/qkernel.prt" "$STAGE/system/QKernel"
+Output/qossign/qossign sign "$SIGNING_KEY" "$STAGE/system/QKernel" > /dev/null
+cat > "$STAGE/pkginfo.json" <<'EOF'
+{"summary": "QOS itself: QKernel, the modules and the programs of sbin/",
+ "description": "Replaces the machine's own, through sbin/update; restart afterwards (sudo reboot): QKernel and the modules are used from the next boot. It can be upgraded, not removed. Not in it: probe, probed and nettermd. The programs of bin/ are the package qos-bin.",
+ "category": "system"}
+EOF
+echo "pkg_stage_system: QKernel, $(ls "$STAGE/system/mods" | wc -l) modules and $(ls "$STAGE/system/sbin" | wc -l) programs in $STAGE/system"

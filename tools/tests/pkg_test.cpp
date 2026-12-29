@@ -328,7 +328,11 @@ void test_system_files()
 		"system places: the QOS volume's directories");
 	check(pkg::system_place_of("bin/123456789012") == SystemPlace::QOS_VOLUME
 		&& pkg::system_place_of("bin/1234567890123") == SystemPlace::NONE, "system places: names of up to 12 characters");
-	check(pkg::system_place_of("mods/fs") == SystemPlace::NONE && pkg::system_place_of("QKernel") == SystemPlace::NONE
+	check(pkg::system_place_of("mods/fs") == SystemPlace::QOS_VOLUME && pkg::system_place_of("QKernel") == SystemPlace::QOS_VOLUME
+		&& pkg::is_for_next_boot("mods/fs") && pkg::is_for_next_boot("QKernel") && !pkg::is_for_next_boot("sbin/pkg"),
+		"system places: QKernel and modules, for the next boot");
+	check(pkg::system_place_of("QCore") == SystemPlace::NONE && pkg::system_place_of("mods/a/b") == SystemPlace::NONE
+		&& pkg::system_place_of("mods/1234567890123") == SystemPlace::NONE
 		&& pkg::system_place_of("bin/a/b") == SystemPlace::NONE && pkg::system_place_of("etc/links.conf") == SystemPlace::NONE
 		&& pkg::system_place_of("etc/libpaths") == SystemPlace::NONE && pkg::system_place_of("etc/update.new") == SystemPlace::NONE,
 		"system places: refused on the QOS volume");
@@ -349,8 +353,8 @@ void test_system_files()
 		&& !manifest->files[1].is_system, "manifest: a system file" + (manifest ? std::string{} : ": " + manifest.error()));
 	auto bad_place = text;
 	bad_place.insert(bad_place.find(files_start) + files_start.size(),
-		R"({"path":"mods/fs","size":7,"sha256":")" + SHA_B + R"(","system":true},)");
-	check(!pkg::parse_manifest(bad_place), "manifest refused: a system file in mods/");
+		R"({"path":"QCore2","size":7,"sha256":")" + SHA_B + R"(","system":true},)");
+	check(!pkg::parse_manifest(bad_place), "manifest refused: QCore2 as a system file");
 	auto twice = text;
 	twice.insert(twice.find(files_start) + files_start.size(),
 		R"({"path":"bin/linux","size":7,"sha256":")" + SHA_B + R"(","system":true},)");
@@ -413,6 +417,11 @@ void test_resolver()
 		check(plan->steps[0].reason == pkg::Reason::DEPENDENCY && plan->steps[1].reason == pkg::Reason::EXPLICIT,
 			"resolver: reasons");
 	}
+	catalogue["qos-system"] = {candidate("qos-system", "1.0.0", "", R"({"module":"fs"})")};
+	const std::vector<std::string> itself{"qos-system"};
+	const auto system_plan = pkg::plan_install(itself, catalogue, none, system);
+	check(system_plan && plan_names(*system_plan) == std::vector<std::string>{"qos-system-1.0.0"},
+		"resolver: a package qos-system beside the running system");
 	const std::vector<std::string> lonely{"lonely"};
 	const auto missing = pkg::plan_install(lonely, catalogue, none, system);
 	check(!missing && missing.error().find("libmissing.so") != std::string::npos, "resolver: a missing library named");

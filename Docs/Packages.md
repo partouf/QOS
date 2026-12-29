@@ -61,6 +61,11 @@ package), `tools/bindist_mock.py` (a stand-in for the service),
   A package that replaced a file that was there before (not another
   package's: `bin/linux` of the image) **can't be removed**, only upgraded.
   Below, "System files".
+- **QKernel and modules as system files** (2026-12-29): `QKernel` and
+  `mods/NAME` too, in the package `qos-system`, installed over the old ones
+  at once and used from the next boot (the simple way of three; not built:
+  the whole set held back and put in place at the restart, and two copies
+  of the system). "QKernel and the modules", below.
 
 ## The manifest's needs and provides
 
@@ -336,7 +341,7 @@ not from `data/pkg/NAME/` (`manifest.h`, `system_place_of`):
 
 | place | path | who writes it |
 |---|---|---|
-| the QOS volume | `bin/`, `sbin/`, `lib/` or `etc/` and a name of up to 12 characters (the QOS format's; one level), not `etc/links.conf`, `etc/libpaths` (`pkg` writes them line by line) or `etc/update.new` (`update`'s) | `sbin/update` (group 1), asked by `pkg` |
+| the QOS volume | `QKernel`, or `bin/`, `sbin/`, `lib/`, `etc/` or `mods/` and a name of up to 12 characters (the QOS format's; one level), not `etc/links.conf`, `etc/libpaths` (`pkg` writes them line by line) or `etc/update.new` (`update`'s) | `sbin/update` (group 1), asked by `pkg` |
 | the data partition | `data/...`, not `data/pkg/...` or `data/var/pkg/...` | `pkg` itself, as its other files (`.pkgnew`, checked, renamed) |
 
 A system file and a file of the package's directory can't share a path
@@ -409,6 +414,40 @@ in `data/linux`, from Ubuntu 24.04, with the LGPL's source pointer), and
 `tools/pkg_stage_bin.sh` from the build (`PROGRAMS` that aren't
 `DAEMON_PROGRAMS`, so a new program of `bin/` joins it by itself).
 
+**QKernel and the modules** (the package `qos-system`: QKernel, `mods/` and
+the programs of `sbin/`, staged by `tools/pkg_stage_system.sh`, which signs
+QKernel; never `probe`, `probed` and `nettermd`, which a machine may be
+without on purpose):
+
+- besides the manifest's signature, `update` checks the file's own, as for
+  `update FILE mods/NAME` and `update FILE QKernel`, and installs it the same
+  way (`Docs/Signing.md`). `pkg_publish.py` refuses an unsigned one;
+- QKernel goes first; if it is refused, no other file of the package goes
+  to the QOS volume. A module that is refused stays the old one, the
+  others are installed (`pkg verify` shows it). QKernel can't be removed;
+- on the disk QKernel is without its signature, so the record has the size
+  and SHA-256 of its content, which `verify` compares;
+- `pkg` ends with "restart to use the new QKernel and modules: sudo
+  reboot"; it doesn't restart;
+- **needs:** the modules' own needs aren't in the manifest when QKernel is
+  in the package (they run together, from the next boot). Those of the
+  programs in `sbin/` are, against the system that runs now: they are
+  used at once. So a version whose programs need a new export isn't
+  installed ("nothing to do"): a change that old and new parts can't share,
+  as `fs`'s 64-bit sizes, needs the QOS volume written as a whole
+  (`tools/flash_parts.sh`, the install CD). Not checked: an export that the
+  new modules no longer have and an installed program still needs.
+- a `pkg` or `update` from before this refuses the manifest (it skips that
+  version), so a machine first needs those two.
+
+Tested (64-bit, a copy of an installed disk, the mock, 2026-12-29):
+installed, upgraded, restarted by `sbin/reboot` with the new QKernel and
+`fs` running, `verify` intact before and after; refused: `remove`, QKernel
+signed with an unknown key (nothing changed), a module changed after
+signing (only it), a need the system hasn't, an unsigned QKernel at
+publishing; the version after a refused one mended it. Not tested: a power
+cut in the middle, a real machine.
+
 **Tested** (64-bit, a copy of `Output/test64.img`, the mock on port 8766,
 `sbin/probed` in group 2 running each step, 2026-12-23): `linux` (the
 system files `bin/linux`, `Output/x86_64/linux.prt`, and
@@ -466,8 +505,9 @@ provide `NAME = VERSION`, its provides (`so:libgreet.so = 1.2.0`) and its
 needs as requires (`so:libgreet.so >= 1.2.0`, `so:libz.so`, `module:fs`,
 `export:_ZN2fs4readE...`, `package:NAME` as the bare name, with `>=` when
 it has `at_least`). The running system is one more installed
-solvable, `qos-system`, locked, providing the modules, the exports
-programs of `pkg`'s group may call (QKernel's module `modules`, what
+solvable, `(the running QOS)`, locked, providing the modules, the exports
+programs may call, whichever their group (QKernel checks that when one starts;
+QKernel's module `modules`, what
 `lsmod` lists) and the libraries in `lib/` and in the non-package lines of
 `etc/libpaths`, as far as a package needs them. Jobs: `SOLVER_INSTALL` by
 name, `SOLVER_UPDATE` (by name, or all), `SOLVER_USERINSTALLED` for the
@@ -630,8 +670,8 @@ customer `PublicTest`):
 ## What is missing (draft)
 
 - The settings file and a CA bundle in the image, with a release's key.
-- Modules (`mods/`) in packages: system files go only into `bin/`, `sbin/`,
-  `lib/`, `etc/` and the data partition ("System files").
+- A system update whose old and new parts can't run together ("QKernel and
+  the modules"): the set held back and put in place at the restart.
 - A `ports.sh` step that makes packages; an index of all packages (each
   `update` asks for every package's versions: a request per package).
 - Interrupted installs: a cut between putting files in place and writing

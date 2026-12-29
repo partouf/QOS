@@ -101,8 +101,11 @@ bool is_package_name(std::string_view name);
 // '/', no "." or ".." part, no empty part, no '\\'
 bool is_safe_path(std::string_view path);
 
-// Where a system file's path puts it: on the QOS volume (DIR/NAME, DIR
-// bin, sbin, lib or etc, NAME the QOS format's: 1 to 12 characters; not
+// QKernel's path as a system file
+constexpr std::string_view KERNEL_PATH = "QKernel";
+
+// Where a system file's path puts it: on the QOS volume (KERNEL_PATH, or
+// DIR/NAME, DIR bin, sbin, lib, etc or mods, NAME the QOS format's: 1 to 12 characters; not
 // what pkg and sbin/update write there, etc/links.conf, etc/libpaths,
 // etc/update.new), on the
 // data partition (data/..., not under data/pkg/ or data/var/pkg/), or
@@ -113,6 +116,10 @@ enum class SystemPlace : std::uint8_t {
 	DATA,
 };
 SystemPlace system_place_of(std::string_view path);
+
+// Whether a system file is QKernel or a module (mods/NAME): signed itself
+// too, and used from the next boot
+bool is_for_next_boot(std::string_view path);
 
 // Whether a category is one this client takes: 1 to 32 of [a-z0-9-]
 bool is_category(std::string_view category);

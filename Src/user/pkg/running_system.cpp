@@ -5,18 +5,16 @@
 
 #include "qos/modules/fs.h"
 #include "qos/modules/modules.h"
-#include "qos/runtime/program.h"
 #include "qos/runtime/records.h"
 
 namespace pkg {
 
 RunningSystem::RunningSystem()
 {
-	const auto group = qos::runtime::group();
 	for (const ::modules::Module &module : qos::runtime::modules()) {
 		modules_.emplace(module.name_view());
 		for (const ::modules::Symbol &symbol : qos::runtime::exports(module)) {
-			if ((symbol.flags & ::modules::MODULES_ONLY) == 0 && symbol.highest_group >= group) {
+			if ((symbol.flags & ::modules::MODULES_ONLY) == 0) {
 				exports_.emplace(symbol.name_view());
 			}
 		}

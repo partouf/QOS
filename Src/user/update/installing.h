@@ -27,10 +27,11 @@ constexpr std::string_view KERNEL_TARGET = "QKernel";
 std::string install(std::string_view target, std::span<const std::uint8_t> file);
 
 // A package's system file on the QOS volume (Docs/Packages.md): target
-// (bin/, sbin/, lib/ or etc/ and a name, pkg::system_place_of) installed
+// (bin/, sbin/, lib/, etc/ or mods/ and a name, or KERNEL_TARGET, pkg::system_place_of) installed
 // as file if manifest, signed (signature: its manifest.sig) with a key of
 // KEY_FILE, lists target as a system file of this size and SHA-256, and
-// marked executable if it says so. The file is of group 1 (update's)
+// marked executable if it says so. A module or QKernel must be validly
+// signed itself as well (install). The file is of group 1 (update's)
 // afterwards. Only for callers of groups 0 to 3 (sudo pkg): the line to
 // answer
 std::string install_package_file(std::string_view target, std::span<const std::uint8_t> file, std::string_view manifest,

@@ -281,7 +281,7 @@ when installed, 1 when refused). The daemon:
 4. answers `installed mods/NAME (signed with a release key): used from the next boot`.
 
 `update` also installs and removes a package's **system files on the QOS
-volume** (`bin/`, `sbin/`, `lib/`, `etc/`) for `sudo pkg` (groups 0 to
+volume** (`bin/`, `sbin/`, `lib/`, `etc/`; `mods/` and QKernel, whose own signature is checked as well) for `sudo pkg` (groups 0 to
 3): checked against the package's signed manifest instead of their own
 signature (requests `package-file` and `package-remove`,
 `Docs/Packages.md`, "System files").

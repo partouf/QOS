@@ -190,7 +190,7 @@ std::expected<Listed, std::string> listed_file(const std::string_view target, co
 		return std::unexpected("a package's files only for groups 0 to 3 (sudo pkg), not group " + std::to_string(caller_group));
 	}
 	if (pkg::system_place_of(target) != pkg::SystemPlace::QOS_VOLUME) {
-		return std::unexpected(std::string{target} + " isn't a place on the QOS volume a package may use (bin/, sbin/, lib/, etc/)");
+		return std::unexpected(std::string{target} + " isn't a place on the QOS volume a package may use (bin/, sbin/, lib/, etc/, mods/, QKernel)");
 	}
 	const auto keys = trusted_keys();
 	if (!keys) {
@@ -236,6 +236,9 @@ std::string install_package_file(const std::string_view target, const std::span<
 	if (file.size() != listed->file.size || detail::sha256_hex(file) != listed->file.sha256) {
 		return "refused: " + std::string{target} + " isn't the file the manifest lists (size or SHA-256)";
 	}
+	if (pkg::is_for_next_boot(target)) {
+		return install(target, file);	// its own signature checked too
+	}
 	if (const auto problem = detail::written_new(file, listed->file.is_executable ? fs::EXECUTABLE : 0); !problem.empty()) {
 		static_cast<void>(fs::remove(NEW_FILE));
 		return "refused: " + std::string{problem};
@@ -250,6 +253,9 @@ std::string install_package_file(const std::string_view target, const std::span<
 std::string remove_package_file(const std::string_view target, const std::string_view manifest, const std::string_view signature,
 	const std::uint32_t caller_group)
 {
+	if (target == KERNEL_TARGET) {
+		return "refused: QKernel can only be replaced";
+	}
 	const auto listed = detail::listed_file(target, manifest, signature, caller_group);
 	if (!listed) {
 		return "refused: " + listed.error();

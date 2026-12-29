@@ -16,7 +16,8 @@ part of the version.
 STAGED_DIR holds the package's files as they go into data/pkg/NAME/ on QOS
 (bin/hello, lib/libgreet.so, share/...), and in system/ its system files as
 they go from the root (system/bin/linux: bin/linux on the QOS volume, through
-sbin/update; system/data/linux/lib/libc.so.6: there on the data partition;
+sbin/update; system/QKernel and system/mods/NAME, signed, used from the next
+boot; system/data/linux/lib/libc.so.6: there on the data partition;
 "system": true in the manifest). The tool makes into DIR (default
 Output/packages/NAME-VERSION):
 
@@ -199,12 +200,17 @@ def derive(staged, imports_dir, packages_dir, own_name, extra_needs, commands):
 			relative = relative[len(SYSTEM_DIRECTORY) + 1:]
 			place = system_place_of(relative)
 			if place is None:
-				sys.exit("pkg_publish: %s/%s: not a place a system file may go (bin/, sbin/, lib/, etc/ and a name"
+				sys.exit("pkg_publish: %s/%s: not a place a system file may go (QKernel; bin/, sbin/, lib/, etc/, mods/ and a name"
 					" of up to 12 characters; data/ but data/pkg/ and data/var/pkg/)" % (SYSTEM_DIRECTORY, relative))
 		data = path.read_bytes()
 		elf = is_elf(path)
 		executable = elf and (elf_type(path) == "EXEC" or (elf_type(path) == "DYN" and os.access(path, os.X_OK))) \
 			or (not elf and os.access(path, os.X_OK))
+		next_boot = system and (relative == KERNEL_PATH or relative.startswith("mods/"))
+		if next_boot:
+			executable = False
+			if data[-96:-88] != SIGNATURE_MAGIC:
+				sys.exit("pkg_publish: %s isn't signed (qossign sign): sbin/update would refuse it" % path)
 		entry = {"path": relative, "size": len(data), "sha256": sha256_of(data), "executable": bool(executable)}
 		if system:
 			entry["system"] = True
@@ -212,6 +218,9 @@ def derive(staged, imports_dir, packages_dir, own_name, extra_needs, commands):
 		# what QOS's own programs and libraries need; a system file on the data partition may be anything,
 		# and a Linux program or library (run by bin/linux) needs Linux's: pkginfo.json says what package gives them
 		if not elf or (system and place != "volume") or is_linux_elf(path):
+			continue
+		# modules that come with their QKernel run with it, from the next boot: not on what runs now
+		if next_boot and (staged / SYSTEM_DIRECTORY / KERNEL_PATH).exists():
 			continue
 		needed, soname = dynamic_of(path)
 		if elf_type(path) == "DYN" and relative.startswith("lib/"):
@@ -294,12 +303,16 @@ def need_text(entry):
 
 
 SYSTEM_DIRECTORY = "system"
-VOLUME_DIRECTORIES = ("bin", "sbin", "lib", "etc")
+VOLUME_DIRECTORIES = ("bin", "sbin", "lib", "etc", "mods")
+KERNEL_PATH = "QKernel"
+SIGNATURE_MAGIC = b"QOS-SIGN"	# at the start of a signed file's trailer, its last 96 bytes
 PKG_OWN_FILES = ("etc/links.conf", "etc/libpaths", "etc/update.new")
 
 
 def system_place_of(path):
 	"""'volume' (the QOS volume, through sbin/update), 'data' (the data partition) or None, as pkg's system_place_of"""
+	if path == KERNEL_PATH:
+		return "volume"
 	parts = path.split("/")
 	if any(part in ("", ".", "..") for part in parts) or "\\" in path:
 		return None

@@ -199,7 +199,7 @@ private:
 		}
 		system_id_ = repo_add_solvable(installed_repo_);
 		Solvable *solvable = pool_id2solvable(pool_, system_id_);
-		solvable->name = pool_str2id(pool_, "qos-system", 1);
+		solvable->name = pool_str2id(pool_, "(the running QOS)", 1);
 		solvable->evr = pool_str2id(pool_, "1", 1);
 		solvable->arch = ARCH_NOARCH;
 		for (const auto &dependency : provided) {
