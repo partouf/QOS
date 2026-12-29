@@ -3,7 +3,9 @@
 // number of failures. Run twice in a row, the second run also shows that
 // the first one's topics went when it ended (it creates them again).
 #include "qos/modules/ata.h"
+#include "qos/modules/channels.h"
 #include "qos/modules/events.h"
+#include "qos/modules/keyboard.h"
 #include "qos/runtime/stream.h"
 #include "qos/runtime/events.h"
 #include "qos/runtime/system_call.h"
@@ -83,6 +85,18 @@ int main()
 	check("name too long"sv, !qos::runtime::Topic::create("evtest.0123456789abcdefgh"sv));
 	check("modules-only topic not found"sv, !qos::runtime::Topic::find(ata::TOPIC));
 	check("module's topic name taken"sv, !qos::runtime::Topic::create(ata::TOPIC));
+
+	// The keyboard: only what is typed on a terminal of this program's own
+	for (std::uint32_t terminal = 0; terminal < channels::TERMINALS; ++terminal) {
+		const auto is_own = [terminal](const channels::Channel channel) {
+			return static_cast<std::uint32_t>(channels::terminal_of(channel)) == terminal;
+		};
+		auto keys = qos::runtime::Topic::find(keyboard::TOPIC);
+		check("keys of own terminals, of no other"sv,
+			keys && keys.subscribe(terminal) == (is_own(channels::IN) || is_own(channels::OUT) || is_own(channels::ERR)));
+	}
+	auto all_keys = qos::runtime::Topic::find(keyboard::TOPIC);
+	check("keys of every terminal refused"sv, all_keys && !all_keys.subscribe());
 
 	// Publish and receive: the whole message, 64-bit data included
 	check("subscribe"sv, a.subscribe());

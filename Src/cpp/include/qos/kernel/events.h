@@ -52,6 +52,7 @@ constexpr std::uint32_t MAX_TOPIC_NAME = 24;
 
 constexpr std::uint32_t MODULES_ONLY = ::events::MODULES_ONLY;	// topic flag: programs can't subscribe
 constexpr std::uint32_t MERGE = ::events::MERGE;		// topic flag: equal events merge in a mailbox
+constexpr std::uint32_t OWN_TERMINAL = ::events::OWN_TERMINAL;	// topic flag: programs only for their own terminals (the system call checks)
 
 // A new topic owned by owner; NONE if the name is empty, too long or
 // taken, or the table is full
@@ -60,6 +61,8 @@ Id create_topic(std::string_view name, Owner owner, std::uint32_t flags);
 Id find_topic(std::string_view name);
 // Whether a program may subscribe to it (it exists and isn't MODULES_ONLY)
 bool is_open_to_programs(Id topic);
+// Whether it exists and is OWN_TERMINAL
+bool is_for_own_terminal(Id topic);
 
 // A new mailbox for ring 0 (as many as wanted); NONE if the table is full
 Id new_mailbox();

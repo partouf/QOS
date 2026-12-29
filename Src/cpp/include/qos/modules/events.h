@@ -79,6 +79,7 @@ constexpr std::uint32_t ANY = 0xFFFFFFFF;	// subscribe: every key
 // Topic flags
 constexpr std::uint32_t MODULES_ONLY = 1u << 0;	// programs can't subscribe
 constexpr std::uint32_t MERGE = 1u << 1;	// an event equal to the newest waiting one is merged with it
+constexpr std::uint32_t OWN_TERMINAL = 1u << 2;	// key: a terminal; programs subscribe only for one their IN, OUT or ERR leads to
 
 // Kinds from KIND_RESERVED on belong to the event system itself
 constexpr std::uint32_t KIND_RESERVED = 0xFFFFFF00;

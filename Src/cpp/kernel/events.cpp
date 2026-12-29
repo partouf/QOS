@@ -199,6 +199,13 @@ bool is_open_to_programs(const Id topic)
 	return is_open_to_programs_held(topic);
 }
 
+bool is_for_own_terminal(const Id topic)
+{
+	const SpinLock::Hold hold{tables_lock};
+	const auto *slot = slot_of(topics, topic);
+	return slot != nullptr && (slot->flags & OWN_TERMINAL) != 0;
+}
+
 Id new_mailbox()
 {
 	const SpinLock::Hold hold{tables_lock};

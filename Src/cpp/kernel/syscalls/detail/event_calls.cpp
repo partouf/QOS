@@ -6,8 +6,10 @@
 #include "qos/kernel/events.h"
 #include "qos/kernel/paging.h"
 #include "qos/kernel/program.h"
+#include "qos/kernel/symbols.h"
 #include "qos/kernel/tasks.h"
 #include "qos/memory.h"
+#include "qos/modules/channels.h"
 
 #include <cstdint>
 #include <span>
@@ -50,10 +52,26 @@ std::uint32_t event_find_topic(const std::uintptr_t pointer, const std::uint32_t
 	return qos::events::is_open_to_programs(topic) ? topic : qos::syscall::ERROR;
 }
 
+// Whether one of the running program's streams leads to this terminal: its
+// starter gave it that, a program can't lead one there itself
+bool leads_to_terminal(const std::uint32_t terminal)
+{
+	const auto terminal_of = qos::symbols::find_export<channels::terminal_of>();
+	if (terminal_of == nullptr || terminal == static_cast<std::uint32_t>(channels::NOT_A_TERMINAL)) {
+		return false;
+	}
+	for (const auto channel : {channels::IN, channels::OUT, channels::ERR}) {
+		if (static_cast<std::uint32_t>(terminal_of(channel)) == terminal) {
+			return true;
+		}
+	}
+	return false;
+}
+
 std::uint32_t event_subscribe(const std::uint32_t topic, const std::uint32_t key)
 {
 	const auto *program = qos::program::current();
-	if (program == nullptr) {
+	if (program == nullptr || (qos::events::is_for_own_terminal(topic) && !leads_to_terminal(key))) {
 		return qos::syscall::ERROR;
 	}
 	return qos::events::subscribe(qos::events::program_mailbox(program->number), topic, key);

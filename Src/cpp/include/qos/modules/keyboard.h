@@ -5,7 +5,7 @@
 // nothing from QOS. Open to programs:
 //
 //   auto keys = qos::runtime::Topic::find(keyboard::TOPIC);
-//   keys.subscribe(0);	// the keys for terminal 0
+//   keys.subscribe(static_cast<std::uint32_t>(channels::terminal_of(channels::IN)));	// false: no terminal
 //   events::Event event;
 //   while (qos::runtime::Mailbox::wait() && qos::runtime::Mailbox::receive(event)) {
 //       if (event.kind == keyboard::CHAR) { keyboard::character(event) ... }
@@ -19,9 +19,11 @@
 // held key repeats: KEY_DOWN with REPEAT, and CHAR again. Every event of
 // the topic, in order (no MERGE), with key = the terminal shown when the
 // key was pressed (the module channels' terminals, Alt+F1 .. Alt+F8; 0
-// before they take the screen): subscribe with the key of the terminal the
-// program writes to, so it only hears what is typed while that one is on
-// the screen.
+// before they take the screen). A program subscribes with the key of a
+// terminal its IN, OUT or ERR leads to (channels::terminal_of) and hears what
+// is typed while that one is on the screen; any other key, ANY too, is
+// refused (events::OWN_TERMINAL): what is typed elsewhere, a passphrase, isn't
+// its business.
 #include <cstdint>
 #include <string_view>
 

@@ -119,7 +119,8 @@ enum Number : std::uint32_t {
 	//   EBX (RDI): the topic (EVENT_CREATE's or EVENT_FIND's)
 	//   ECX (RSI): the key to receive (events::ANY: every key)
 	//   -> a subscription; ERROR if no program runs, the mailbox table is full (the program's
-	//     mailbox is made here the first time), the topic is unknown or MODULES_ONLY, or the
+	//     mailbox is made here the first time), the topic is unknown or MODULES_ONLY, it is
+	//     OWN_TERMINAL and the key no terminal a stream of the program leads to, or the
 	//     subscription table is full
 	//   Runs on: the boot processor
 	//   See: qos/runtime/events.h (Topic::subscribe); Docs/Kernel.md (Events)
