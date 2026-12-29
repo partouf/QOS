@@ -4,6 +4,7 @@
 #include "qos/runtime/program.h"
 #include "qos/runtime/stream.h"
 
+#include <algorithm>
 #include <charconv>
 #include <ctime>
 
@@ -91,12 +92,64 @@ bool is_writable(const listing::Item &item)
 	return item.entry.group >= qos::runtime::group() && (item.entry.flags & fs::CORE) == 0;
 }
 
-void print_long(const listing::Item &item, const options::Options &options)
+// "rwxr-xr-x" of a mode; s and t (S and T without the x) as POSIX ls
+std::string mode_text(const std::uint32_t mode)
 {
+	std::string text = "rwxrwxrwx";
+	for (std::size_t i = 0; i < text.size(); ++i) {
+		if ((mode & (0400u >> i)) == 0) {
+			text[i] = '-';
+		}
+	}
+	const auto mark = [&text, mode](const std::uint32_t bit, const std::size_t place, const char with_x, const char without_x) {
+		if ((mode & bit) != 0) {
+			text[place] = text[place] == 'x' ? with_x : without_x;
+		}
+	};
+	mark(04000, 2, 's', 'S');
+	mark(02000, 5, 's', 'S');
+	mark(01000, 8, 't', 'T');
+	return text;
+}
+
+// How wide the items' uids and gids are; 0: none has them. int: the only
+// type {fmt} takes for a width here (qos/runtime/format.h)
+struct Widths {
+	int user = 0;
+	int group = 0;
+};
+
+Widths widths_of(const std::span<const listing::Item> items)
+{
+	Widths widths;
+	for (const auto &item : items) {
+		if (item.ownership) {
+			widths.user = std::max(widths.user, static_cast<int>(std::to_string(item.ownership->user).size()));
+			widths.group = std::max(widths.group, static_cast<int>(std::to_string(item.ownership->group).size()));
+		}
+	}
+	return widths;
+}
+
+// "drwxr-xr-x 1000 1000" on ext4; "drwx 9" elsewhere: what this program may
+// do and QOS's group, as wide as the others when they are listed together
+std::string access_text(const listing::Item &item, const Widths &widths)
+{
+	if (item.ownership) {
+		return fmt::format("{}{} {:>{}} {:>{}}", type_of(item), mode_text(item.ownership->mode), item.ownership->user, widths.user,
+			item.ownership->group, widths.group);
+	}
 	const bool is_executable = is_program(item) || listing::is_directory(item);
 	const char group = item.entry.group <= 9 ? static_cast<char>('0' + item.entry.group) : '?';
-	qos::runtime::println("{}r{}{} {} {:>7} {} {}{}{}", type_of(item), is_writable(item) ? 'w' : '-', is_executable ? 'x' : '-',
-		group, size_text(item, options), time_text(item), item.name, mark_of(item, options.mark), target_of(item));
+	const auto text = fmt::format("{}r{}{} {}", type_of(item), is_writable(item) ? 'w' : '-', is_executable ? 'x' : '-', group);
+	constexpr int MODE_AND_SPACES = 12;
+	return widths.user == 0 ? text : fmt::format("{:<{}}", text, MODE_AND_SPACES + widths.user + widths.group);
+}
+
+void print_long(const listing::Item &item, const Widths &widths, const options::Options &options)
+{
+	qos::runtime::println("{} {:>7} {} {}{}{}", access_text(item, widths), size_text(item, options), time_text(item), item.name,
+		mark_of(item, options.mark), target_of(item));
 }
 
 } // namespace ls::output::detail
@@ -129,9 +182,10 @@ std::string human_size(const std::uint64_t size)
 
 void print(const std::span<const listing::Item> items, const options::Options &options)
 {
+	const auto widths = detail::widths_of(items);
 	for (const auto &item : items) {
 		if (options.is_long) {
-			detail::print_long(item, options);
+			detail::print_long(item, widths, options);
 		} else {
 			qos::runtime::println("{}{}", item.name, detail::mark_of(item, options.mark));
 		}

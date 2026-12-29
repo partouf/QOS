@@ -22,6 +22,7 @@ struct Item {
 	// When it was last written (fs::modified: seconds since 1970, UTC); 0
 	// where none is kept (the QOS volume, devices) or not asked for
 	std::uint32_t modified = 0;
+	std::optional<fs::Ownership> ownership;	// for -l; none where the volume keeps none (only ext4 does)
 };
 
 bool is_directory(const Item &item);
@@ -39,8 +40,8 @@ std::optional<Item> find(std::string_view name);
 // sort()).
 std::vector<Item> read(const Item &directory, const options::Options &options);
 
-// Each item's time filled in, if options need them (-l, -t)
-void add_times(std::span<Item> items, const options::Options &options);
+// Each item's time (-l, -t) and ownership (-l) filled in, if options need them
+void add_details(std::span<Item> items, const options::Options &options);
 
 // items in the order options say (-S, -t, -U, -r)
 void sort(std::vector<Item> &items, const options::Options &options);

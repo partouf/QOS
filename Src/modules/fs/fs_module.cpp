@@ -118,6 +118,8 @@ bool put_listed(const Listed &listed, const std::span<char> out, const std::span
 	return true;
 }
 
+bool find(std::string_view path, Listed &result);
+
 } // namespace fs::detail
 
 bool fs::exists(const std::string_view path)
@@ -126,29 +128,45 @@ bool fs::exists(const std::string_view path)
 	return fs::status(path, entry);
 }
 
-// What path names, as an Entry (false if nothing): the root, a directory or
-// a file
+// What path (links followed as the caller wants) names: the root, a
+// directory or a file, a link itself
+bool fs::detail::find(const std::string_view path, Listed &result)
+{
+	if (const auto link_target = links::target(path)) {
+		result = links::entry_of(path, *link_target);
+		return true;
+	}
+	const auto mounted = mounts::of_caller(path);
+	if (!mounted) {
+		return disk::status(path, result);
+	}
+	if (!mounted->layer->status(mounted->program, mounted->relative, result)) {
+		return false;
+	}
+	if (mounted->relative.empty()) {	// the mount point: named as the path's last part
+		const auto ownership = result.ownership;
+		result = layers::entry_named(layers::name_of(path), result.type, NO_SIZE);
+		result.ownership = ownership;
+	}
+	return true;
+}
+
+// What path names, as an Entry (false if nothing)
 bool fs::status(const std::string_view given, const std::span<char> out, const std::span<char> name)
 {
 	if (out.size() != sizeof(Entry) && out.size() != detail::OLD_ENTRY_SIZE) {
 		return false;
 	}
 	const links::Followed followed{given, links::Last::KEEP};
-	const auto path = followed.path();
 	Listed result;
-	if (const auto link_target = links::target(path)) {
-		result = links::entry_of(path, *link_target);
-	} else if (const auto mounted = mounts::of_caller(path)) {
-		if (!mounted->layer->status(mounted->program, mounted->relative, result)) {
-			return false;
-		}
-		if (mounted->relative.empty()) {	// the mount point: named as the path's last part
-			result = layers::entry_named(layers::name_of(path), result.type, NO_SIZE);
-		}
-	} else if (!disk::status(path, result)) {
-		return false;
-	}
-	return detail::put_listed(result, out, name);
+	return detail::find(followed.path(), result) && detail::put_listed(result, out, name);
+}
+
+bool fs::ownership(const std::string_view given, const std::span<char> out)
+{
+	const links::Followed followed{given, links::Last::KEEP};
+	Listed result;
+	return detail::find(followed.path(), result) && result.ownership && detail::put(*result.ownership, out);
 }
 
 std::uint32_t fs::modified(const std::string_view given)
@@ -704,6 +722,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<fs::exists>("exists"),
 	qos::module_api::export_function<static_cast<bool (*)(std::string_view, std::span<char>, std::span<char>)>(fs::status)>("status"),
 	qos::module_api::export_function<fs::modified>("modified"),
+	qos::module_api::export_function<static_cast<bool (*)(std::string_view, std::span<char>)>(fs::ownership)>("ownership"),
 	qos::module_api::export_function<fs::size>("size"),
 	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::string_view, std::uint64_t, std::span<char>)>(fs::read)>("read"),
 	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::string_view, std::uint64_t, std::span<const char>)>(fs::write)>("write"),

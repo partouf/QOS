@@ -59,6 +59,10 @@ Listed entry_of(const ext4::Node &node, const std::string_view name)
 	if (entry.type == Type::REGULAR && (node.inode.mode & ext4::EXECUTE_BITS) != 0) {
 		entry.flags = EXECUTABLE;
 	}
+	const auto &inode = node.inode;
+	if (inode.mode != 0) {		// else its inode can't be read
+		entry.ownership = Ownership{inode.mode & ext4::PERMISSION_BITS, inode.user(), inode.group()};
+	}
 	return entry;
 }
 

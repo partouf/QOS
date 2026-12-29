@@ -180,6 +180,7 @@ enum class FileKind : std::uint8_t {
 };
 
 constexpr std::uint16_t EXECUTE_BITS = 0111;	// Inode::mode
+constexpr std::uint32_t PERMISSION_BITS = 07777;	// Inode::mode without its kind
 
 // Inode::flags
 constexpr std::uint32_t UNCHANGEABLE = 0x10;
@@ -226,6 +227,8 @@ struct Inode {
 
 	FileKind kind() const { return static_cast<FileKind>(mode >> 12); }
 	std::uint64_t size() const { return wide(size_high, size_low); }
+	std::uint32_t user() const { return std::uint32_t{user_high} << 16 | user_low; }
+	std::uint32_t group() const { return std::uint32_t{group_high} << 16 | group_low; }
 	void set_size(const std::uint64_t size)
 	{
 		size_low = static_cast<std::uint32_t>(size);

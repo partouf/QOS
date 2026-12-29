@@ -21,7 +21,8 @@ std::string human_size(std::uint64_t size);
 // is this program's or a higher number; never a core file; for a
 // directory: entries may be made and removed in it), x for a program or a
 // directory; the owning group (0 ... 9,
-// Docs/FileSys.txt); the size in bytes ('-' for a directory; -h); when it
+// Docs/FileSys.txt), or for a file on ext4 its own mode, uid and gid
+// ("-rwxr-xr-x 1000 1000"), which QOS shows but doesn't go by; the size in bytes ('-' for a directory; -h); when it
 // was last written, "2026-12-23 21:05" in UTC (QOS has no time zone), '-'
 // where no time is kept (the QOS volume, devices); a link's
 // name followed by " -> " and its target.

@@ -30,7 +30,7 @@ std::optional<Item> dot(const Item &directory, const std::string_view name)
 	const auto parent = directory.path.rfind('/');
 	auto path = name == "." ? directory.path
 		: parent == std::string::npos ? std::string{} : directory.path.substr(0, parent);
-	Item item{std::string{name}, path, {}, 0};
+	Item item{std::string{name}, path, {}, 0, {}};
 	if (!fs::status(item.path, item.entry)) {
 		return std::nullopt;
 	}
@@ -59,7 +59,7 @@ std::optional<Item> find(const std::string_view name)
 	if (resolved == nullptr) {
 		return std::nullopt;
 	}
-	Item item{std::string{name}, std::string{resolved.get() + 1}, {}, 0};	// without the root's '/'
+	Item item{std::string{name}, std::string{resolved.get() + 1}, {}, 0, {}};	// without the root's '/'
 	if (!fs::status(item.path, item.entry)) {
 		return std::nullopt;
 	}
@@ -82,18 +82,21 @@ std::vector<Item> read(const Item &directory, const options::Options &options)
 		if (name.starts_with('.') && !options.shows_hidden) {
 			continue;
 		}
-		items.push_back(Item{name, detail::joined(directory.path, name), entry, 0});
+		items.push_back(Item{name, detail::joined(directory.path, name), entry, 0, {}});
 	}
 	return items;
 }
 
-void add_times(const std::span<Item> items, const options::Options &options)
+void add_details(const std::span<Item> items, const options::Options &options)
 {
-	if (!options.needs_times()) {
-		return;
-	}
 	for (auto &item : items) {
-		item.modified = fs::modified(item.path);
+		if (options.needs_times()) {
+			item.modified = fs::modified(item.path);
+		}
+		fs::Ownership ownership;
+		if (options.is_long && fs::ownership(item.path, ownership)) {
+			item.ownership = ownership;
+		}
 	}
 }
 

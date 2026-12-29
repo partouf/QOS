@@ -4,6 +4,7 @@
 #include "qos/modules/fs.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 
 namespace fs {
@@ -15,6 +16,7 @@ struct Listed {
 	std::uint32_t group = 0;
 	std::uint32_t modified = 0;	// last written, seconds since 1970 (UTC); 0: not kept (QOS's volume)
 	std::string name;	// as long as it is
+	std::optional<Ownership> ownership;	// none: its volume keeps none
 };
 
 } // namespace fs

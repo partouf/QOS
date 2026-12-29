@@ -354,6 +354,25 @@ static_assert(sizeof(Entry) == 24);
 // the 2 seconds (in UTC: QOS has no time zone), /tmp to the second.
 std::uint32_t modified(std::string_view path);
 
+// Whose a file is and who may do what with it, as its volume has it for
+// Unix (ext4). Only told: QOS goes by its own groups (Entry::group)
+struct Ownership {
+	std::uint32_t mode;	// the permission bits, 07777: rwxrwxrwx, and set-user, set-group and sticky
+	std::uint32_t user;
+	std::uint32_t group;
+};
+static_assert(sizeof(Ownership) == 12);
+
+// fs::ownership(path, out) -> whether what path names (a link itself, as
+// fs::status) has one; out, exactly sizeof(Ownership) bytes, is filled.
+// False on volumes that keep none (QOS's own, FAT), and if nothing is there.
+[[nodiscard]] bool ownership(std::string_view path, std::span<char> out);
+
+[[nodiscard]] inline bool ownership(const std::string_view path, Ownership &ownership)
+{
+	return fs::ownership(path, std::span<char>{reinterpret_cast<char *>(&ownership), sizeof(ownership)});
+}
+
 [[nodiscard]] inline bool mount_point(const std::uint32_t index, Entry &entry)
 {
 	return fs::mount_point(index, std::span<char>{reinterpret_cast<char *>(&entry), sizeof(entry)}, {});
