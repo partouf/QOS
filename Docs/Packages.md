@@ -415,8 +415,8 @@ in `data/linux`, from Ubuntu 24.04, with the LGPL's source pointer), and
 `DAEMON_PROGRAMS`, so a new program of `bin/` joins it by itself).
 
 **QKernel and the modules** (the package `qos-system`: QKernel, `mods/` and
-the programs of `sbin/`, staged by `tools/pkg_stage_system.sh`, which signs
-QKernel; never `probe`, `probed` and `nettermd`, which a machine may be
+the programs of `sbin/` but `pkg` and `update`, staged by
+`tools/pkg_stage_system.sh`, which signs QKernel; never `probe`, `probed` and `nettermd`, which a machine may be
 without on purpose):
 
 - besides the manifest's signature, `update` checks the file's own, as for
@@ -438,7 +438,12 @@ without on purpose):
   (`tools/flash_parts.sh`, the install CD). Not checked: an export that the
   new modules no longer have and an installed program still needs.
 - a `pkg` or `update` from before this refuses the manifest (it skips that
-  version), so a machine first needs those two.
+  version), so a machine first needs those two: they are a package of their
+  own, `pkg` (`tools/pkg_stage_pkg.sh`), that `qos-system` needs. When a
+  package needs something new of `pkg`, publish `pkg` first, in a form the
+  older one can install, and raise `NEEDS_PKG`. (`qos-system` 0.1.0 still
+  had both files: where it is installed, `pkg` is refused as the files are
+  `qos-system`'s.)
 
 Tested (64-bit, a copy of an installed disk, the mock, 2026-12-29):
 installed, upgraded, restarted by `sbin/reboot` with the new QKernel and

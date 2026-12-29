@@ -9,14 +9,17 @@
 #
 # Never in it, since a machine may be without them on purpose: probe and
 # probed (raw access over the network, not on a release image), nettermd (a
-# terminal without a login, not on an installed one).
+# terminal without a login, not on an installed one). Nor pkg and update:
+# the package pkg (tools/pkg_stage_pkg.sh), which this one needs. NEEDS_PKG:
+# the oldest version of it that can install this package.
 set -e
 cd "$(dirname "$0")/.."
 STAGE=${1:-Output/ports/pkg/ports-stage/qos-system}
 OUT=Output
 [ "$QOS_64" = 1 ] && OUT=Output/x86_64
 SIGNING_KEY=${SIGNING_KEY:-$HOME/.config/qos/signing/development.key}
-LEFT_OUT="probe probed nettermd"
+LEFT_OUT="probe probed nettermd pkg update"
+NEEDS_PKG=${NEEDS_PKG:-0.1.0}
 list_of() {
 	sed -n "s/^$1=\"\\(.*\\)\"\$/\\1/p" tools/build_lib.sh
 }
@@ -50,9 +53,10 @@ stage mods $MODULES
 stage sbin $DAEMONS
 cp "$OUT/qkernel.prt" "$STAGE/system/QKernel"
 Output/qossign/qossign sign "$SIGNING_KEY" "$STAGE/system/QKernel" > /dev/null
-cat > "$STAGE/pkginfo.json" <<'EOF'
+cat > "$STAGE/pkginfo.json" <<EOF
 {"summary": "QOS itself: QKernel, the modules and the programs of sbin/",
- "description": "Replaces the machine's own, through sbin/update; restart afterwards (sudo reboot): QKernel and the modules are used from the next boot. It can be upgraded, not removed. Not in it: probe, probed and nettermd. The programs of bin/ are the package qos-bin.",
- "category": "system"}
+ "description": "Replaces the machine's own, through sbin/update; restart afterwards (sudo reboot): QKernel and the modules are used from the next boot. It can be upgraded, not removed. Not in it: probe, probed and nettermd; pkg and update are the package pkg, the programs of bin/ the package qos-bin.",
+ "category": "system",
+ "needs": [{"package": "pkg", "at_least": "$NEEDS_PKG"}]}
 EOF
 echo "pkg_stage_system: QKernel, $(ls "$STAGE/system/mods" | wc -l) modules and $(ls "$STAGE/system/sbin" | wc -l) programs in $STAGE/system"
