@@ -18,7 +18,7 @@ namespace userenv::accounts {
 
 struct UserEntry {
 	std::string name;
-	std::string password;	// "x": none here
+	std::string password;	// its hash; "x": none
 	std::uint32_t uid;
 	std::uint32_t gid;	// its default group
 	std::string full_name;

@@ -373,6 +373,12 @@ AccountChange Accounts::set_user_text(const std::uint32_t uid, const UserText wh
 		break;
 	}
 	case UserText::FULL_NAME: line->entry->full_name = text; break;
+	case UserText::PASSWORD:
+		if (text.empty()) {	// no password at all, to other systems
+			return AccountChange::INVALID;
+		}
+		line->entry->password = text;
+		break;
 	case UserText::HOME:
 	case UserText::SHELL:
 		if (!text.starts_with('/')) {

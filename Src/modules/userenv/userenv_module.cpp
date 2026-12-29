@@ -185,6 +185,7 @@ std::uint32_t userenv::user_text(const std::uint32_t uid, const UserText which, 
 	case UserText::FULL_NAME: return detail::copy(user->full_name, buffer);
 	case UserText::HOME: return detail::copy(user->home, buffer);
 	case UserText::SHELL: return detail::copy(user->shell, buffer);
+	case UserText::PASSWORD: return detail::copy(user->password, buffer);
 	}
 	return FAILED;
 }

@@ -74,6 +74,9 @@ int main()
 	check(accounts.set_user_text(1000, UserText::SHELL, "/bin/sh\nx:x:0:0:::") == AccountChange::INVALID, "a line put in");
 	check(accounts.set_user_text(1000, UserText::FULL_NAME, "Anna: x") == AccountChange::INVALID, "a field put in");
 	check(accounts.set_user_text(1000, UserText::FULL_NAME, "Anna B") == AccountChange::DONE, "full name");
+	check(accounts.set_user_text(1000, UserText::PASSWORD, "") == AccountChange::INVALID, "an empty password field");
+	check(accounts.set_user_text(1000, UserText::PASSWORD, "$argon2id$v=19$m=8,t=1,p=1$a$b") == AccountChange::DONE
+		&& accounts.texts().users.contains("\nanna:$argon2id$v=19$m=8,t=1,p=1$a$b:1000:1000:Anna B:"), "a password");
 	check(accounts.group(100)->members == std::vector<std::string>{"anna"}, "renamed in the groups");
 	check(accounts.remove_group(100) == AccountChange::IN_USE, "bob's default group");
 	check(accounts.rename_group(1000, "anna") == AccountChange::DONE, "group renamed");

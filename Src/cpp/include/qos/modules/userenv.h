@@ -168,6 +168,7 @@ enum class UserText : std::uint32_t {
 	FULL_NAME = 1,
 	HOME = 2,
 	SHELL = 3,
+	PASSWORD = 4,	// a hash of it ("$argon2id$...", bin/passwd); "x": none, nothing fits it
 };
 
 // These give a text's length, as much of it as fits copied into buffer (no
