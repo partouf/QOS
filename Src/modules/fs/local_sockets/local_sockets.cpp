@@ -76,7 +76,7 @@ std::uint32_t listen(const std::uint32_t program, const std::string_view name, :
 std::uint32_t open(const std::uint32_t program, const std::string_view name, ::sockets::Stream &stream)
 {
 	namespace detail = fs::local_sockets::detail;
-	const auto group = programs::group(program);
+	const auto clearance = programs::clearance(program);
 	detail::Connection *fresh = nullptr;	// made only when no entry is free
 	std::uint32_t result = 0;
 	for (;;) {
@@ -119,7 +119,7 @@ std::uint32_t open(const std::uint32_t program, const std::string_view name, ::s
 				connection->listener_generation = (*listener)->generation;
 				connection->arrival = ++detail::arrivals;
 				connection->client_program = program;
-				connection->client_group = group;
+				connection->client_clearance = clearance;
 				const auto number = detail::stream_number(index, connection->generation, detail::CLIENT);
 				detail::holds.push_back({program, detail::What::STREAM, number, 1});
 				detail::wake(detail::What::LISTENER, detail::listener_number(listener_index, (*listener)->generation));
@@ -181,7 +181,7 @@ std::uint32_t accept(const std::uint32_t program, const ::sockets::Listener list
 		oldest->holders[detail::SERVER] = 1;
 		const auto stream = detail::stream_number(oldest_index, oldest->generation, detail::SERVER);
 		detail::holds.push_back({program, detail::What::STREAM, stream, 1});
-		accepted = Accepted{static_cast<::sockets::Stream>(stream), oldest->client_program, oldest->client_group};
+		accepted = Accepted{static_cast<::sockets::Stream>(stream), oldest->client_program, oldest->client_clearance};
 		return 0;
 	}
 }

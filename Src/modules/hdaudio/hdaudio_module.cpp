@@ -65,7 +65,7 @@ std::uint32_t init(const qos::module_api::Environment &)
 
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>)>(hdaudio::output)>("output"),
-	qos::module_api::export_function<hdaudio::choose>("choose", qos::module_api::up_to_group(programs::GROUP_DAEMONS)),
+	qos::module_api::export_function<hdaudio::choose>("choose", qos::module_api::up_to_clearance(programs::CLEARANCE_DAEMONS)),
 	qos::module_api::export_function<hdaudio::write>("write"),
 	qos::module_api::export_function<hdaudio::waiting>("waiting"),
 	qos::module_api::export_function<hdaudio::set_volume>("set_volume"),

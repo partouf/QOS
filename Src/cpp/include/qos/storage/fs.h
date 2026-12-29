@@ -41,15 +41,15 @@ constexpr std::uint8_t ATTR_MODULE = 1u << 1;		// a ring 0 module QKernel may lo
 // with exactly this value. All bits set, so a core file counts as executable.
 constexpr std::uint8_t ATTR_CORE = 0xFF;
 
-// A file's owning group (FileEntry::group): 0 the highest privilege, up to
-// GROUP_LOWEST. A program of group g may change only files of group g and
+// A file's owning clearance (FileEntry::clearance): 0 the highest privilege, up to
+// CLEARANCE_LOWEST. A program of clearance c may change only files of clearance c and
 // higher (the module fs; Docs/FileSys.txt).
-constexpr std::uint8_t GROUP_SYSTEM = 0;		// wheel/root: the kernel's files
-constexpr std::uint8_t GROUP_MODULES = 1;		// mods/
-constexpr std::uint8_t GROUP_DAEMONS = 2;
-constexpr std::uint8_t GROUP_PRIVILEGED_USERS = 3;	// not used yet
-constexpr std::uint8_t GROUP_USERS = 4;			// bin, test, lib, etc
-constexpr std::uint8_t GROUP_LOWEST = 9;
+constexpr std::uint8_t CLEARANCE_SYSTEM = 0;		// wheel/root: the kernel's files
+constexpr std::uint8_t CLEARANCE_MODULES = 1;		// mods/
+constexpr std::uint8_t CLEARANCE_DAEMONS = 2;
+constexpr std::uint8_t CLEARANCE_PRIVILEGED_USERS = 3;	// not used yet
+constexpr std::uint8_t CLEARANCE_USERS = 4;			// bin, test, lib, etc
+constexpr std::uint8_t CLEARANCE_LOWEST = 9;
 
 // One directory in the VDIR table
 struct [[gnu::packed]] DirEntry {
@@ -73,7 +73,7 @@ struct [[gnu::packed]] FileEntry {
 	char name[NAME_LENGTH];
 	std::uint8_t attributes;
 	std::uint16_t sector;			// first sector of the file
-	std::uint8_t group;			// the owning group (GROUP_SYSTEM ...)
+	std::uint8_t clearance;			// the owning clearance (CLEARANCE_SYSTEM ...)
 	std::uint32_t size;			// in bytes
 
 	// the name without its zero padding
@@ -100,7 +100,7 @@ static_assert(offsetof(VdirTable, directories) == 12);
 static_assert(sizeof(FileEntry) == 20);
 static_assert(offsetof(FileEntry, attributes) == 12);
 static_assert(offsetof(FileEntry, sector) == 13);
-static_assert(offsetof(FileEntry, group) == 15);
+static_assert(offsetof(FileEntry, clearance) == 15);
 static_assert(offsetof(FileEntry, size) == 16);
 
 static_assert(sizeof(FileTable) == SECTOR_SIZE);

@@ -139,7 +139,7 @@ int nanosleep(const struct timespec *duration, struct timespec *remaining)
 }
 
 // Setting the time: only the UTC clock (CLOCK_REALTIME), and only by the
-// system's groups and the daemons (the system call SET_CLOCK: EPERM for the
+// system's clearances and the daemons (the system call SET_CLOCK: EPERM for the
 // others); a step, the RTC set too (if it can't take the time, the clock
 // is still set)
 int clock_settime(const clockid_t which, const struct timespec *time)

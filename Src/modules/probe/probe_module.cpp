@@ -20,8 +20,8 @@ namespace probe::detail {
 
 constexpr std::uint32_t SECTOR_SIZE = 512;
 // Raw hardware: for daemons (sbin/probed) and the system only, checked at
-// every call (Export::flags' group limit)
-constexpr std::uint32_t DAEMONS_AND_UP = qos::module_api::up_to_group(programs::GROUP_DAEMONS);
+// every call (Export::flags' clearance limit)
+constexpr std::uint32_t DAEMONS_AND_UP = qos::module_api::up_to_clearance(programs::CLEARANCE_DAEMONS);
 
 // A 64-bit value of two words (an export's argument is at most 32 bits)
 std::uint64_t joined(const std::uint32_t low, const std::uint32_t high)

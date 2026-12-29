@@ -64,7 +64,7 @@ bool QosFs::open(const std::string_view path, File &file)
 	file.executable = (entry.attributes & fs::ATTR_EXECUTABLE) != 0;
 	file.core = entry.attributes == fs::ATTR_CORE;
 	file.module = (entry.attributes & fs::ATTR_MODULE) != 0;
-	file.group = entry.group;
+	file.clearance = entry.clearance;
 	return entry.sector != 0;
 }
 
@@ -213,7 +213,7 @@ bool QosFs::split(const std::string_view path, std::uint16_t &table_sector, std:
 		&& name.find('\0') == std::string_view::npos;
 }
 
-bool QosFs::create(const std::string_view path, const std::uint8_t group)
+bool QosFs::create(const std::string_view path, const std::uint8_t clearance)
 {
 	const SpinLock::HoldKeepingInterrupts hold{write_lock_};
 	std::uint16_t table_sector = 0;
@@ -236,7 +236,7 @@ bool QosFs::create(const std::string_view path, const std::uint8_t group)
 	}
 	fs::FileEntry entry{};
 	memcpy(entry.name, name.data(), name.size());
-	entry.group = group;
+	entry.clearance = clearance;
 	entry.sector = static_cast<std::uint16_t>(first);
 	table.files[table.file_count] = entry;
 	++table.file_count;

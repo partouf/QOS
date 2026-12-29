@@ -57,7 +57,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<acpi::read>("read"),
 	qos::module_api::export_function<acpi::find>("find"),
 	qos::module_api::export_function<acpi::restart>("restart",
-		qos::module_api::up_to_group(::programs::GROUP_PRIVILEGED_USERS)),
+		qos::module_api::up_to_clearance(::programs::CLEARANCE_PRIVILEGED_USERS)),
 };
 
 constexpr qos::module_api::ModuleInfo INFO{

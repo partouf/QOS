@@ -105,7 +105,7 @@ choices, and why:
   tables") stays.
 
 `etc/mounts.conf` (`fs::MOUNTS_FILE`) is honoured only if the file is of
-group 2 or lower (`qosfs ... chgrp 2 etc/mounts.conf`, or `put -g 2`), as
+clearance 2 or lower (`qosfs ... chclr 2 etc/mounts.conf`, or `put -c 2`), as
 only daemons and the system may then change it; else one line says it is
 ignored. A line each, `#` comments (`qos/config_reader.h`): the mount's
 name, the partition, perhaps `read-only`. An example (not one of the
@@ -130,7 +130,7 @@ scratch  disk 1 partition 2                                # ata's disk number: 
   root has, nor a name mounted already (a removable disk's too).
 - `sbin/mount NAME PARTITION... [read-only]` (`fs::mount_volume`) mounts
   at once, `sbin/umount NAME` (`fs::unmount_volume`) unmounts; both for
-  groups 0-3 (`up_to_group(programs::GROUP_PRIVILEGED_USERS)`, as `fdisk`
+  clearances 0-3 (`up_to_clearance(programs::CLEARANCE_PRIVILEGED_USERS)`, as `fdisk`
   and `mkfs`), and `sbin/mount` without arguments, open to every
   program (`fs::mounted_volume`), lists every mounted partition: `data`,
   then the others, with its disk, partition, first sector, size, how it
@@ -164,19 +164,19 @@ scratch  disk 1 partition 2                                # ata's disk number: 
   FAT partition of another disk is now left alone unless it is named.
 
 Tests (QEMU, `Output/ports/mount/run.sh FILE`: commands through `probed` in a
-chosen group on a copy of `test64.img` with `etc/mounts.conf` put in,
+chosen clearance on a copy of `test64.img` with `etc/mounts.conf` put in,
 and two more IDE disks made on the host with `sfdisk` and `mkfs.fat`: a
 GPT with two FAT32 partitions, an MBR with a FAT32 and a FAT16 one):
 the configured GUID and MBR (`read-only`) mounts listed by `sbin/mount`
-and in the root (`bin/ls /`), read by a program of group 4 (`cat`), a file
-written into the GUID one by group 4 (`echo` with its output there) and
+and in the root (`bin/ls /`), read by a program of clearance 4 (`cat`), a file
+written into the GUID one by clearance 4 (`echo` with its output there) and
 refused in the read-only one; a line with a signature two disks share
 (`AMBIGUOUS`), a missing partition and the name `bin` refused with their
-line; the unlisted partitions not mounted; `mount` in group 4 refused, in
-group 3 done, the same partition twice refused; `fdisk remove` and `mkfs` of a mounted
-partition refused (`MOUNTED`), `umount` in group 4 refused, `umount data`
-refused, after `umount` in group 3 the name gone and `mkfs` and `fdisk type`
-done; `fsck.fat -n` clean on the host afterwards. A `mounts.conf` of group
+line; the unlisted partitions not mounted; `mount` with clearance 4 refused, in
+clearance 3 done, the same partition twice refused; `fdisk remove` and `mkfs` of a mounted
+partition refused (`MOUNTED`), `umount` with clearance 4 refused, `umount data`
+refused, after `umount` with clearance 3 the name gone and `mkfs` and `fdisk type`
+done; `fsck.fat -n` clean on the host afterwards. A `mounts.conf` of clearance
 4: ignored, with its line. A plain boot, and a bare image whose data
 partition was made and formatted at run time (`data` mounted at once).
 `tools/tests/run.sh mount_lines`: the lines' syntax, ids, names (33 checks).
@@ -203,7 +203,7 @@ sector 0 (entry 1, sectors 1-65535) and a 64MB FAT32 data partition from
 sector 65536 (entry 2), mounted at `data`. `ata`'s `write` refuses sector
 0, and the E-350 boots USB sticks only through UEFI, so it got a stopgap:
 `ata::write_boot(disk, data)` (modules only) writes sector 0 and
-flushes, reached through `probe::disk_write_boot` (groups 0 to 2) and
+flushes, reached through `probe::disk_write_boot` (clearances 0 to 2) and
 `probed`'s `qos.disk_write_boot`. Two flashes, each small:
 `tools/probe.py 192.168.4.109 --flash Output/ports/e350.img --disk 4
 --model "OCZ VERTEX PLUS"` (QOS, about 11MB, as always), then

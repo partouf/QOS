@@ -9,9 +9,9 @@
 // sector 0: QOS's boot code with a partition table whose entry 1 is QOS's,
 // active, type 0x7F, sectors 1-65535, as tools/make_data_disk.sh makes
 // it), flushed, read back and compared. No data partition (QOS can't make
-// a FAT volume yet). Only for groups 0-1 (it runs from sbin/survey as a
-// daemon, in group 1 on the CD): ata::allow_writes, fs::root_sectors and
-// ata's raw sector calls (raw_read, raw_write, raw_flush: groups 0-1, and
+// a FAT volume yet). Only for clearances 0-1 (it runs from sbin/survey as a
+// daemon, with clearance 1 on the CD): ata::allow_writes, fs::root_sectors and
+// ata's raw sector calls (raw_read, raw_write, raw_flush: clearances 0-1, and
 // only while QOS runs from a disk in memory), so it needs no module probe
 // and runs from release images too.
 // Exits with 0 when installed, 1 when refused or failed, 2 for wrong

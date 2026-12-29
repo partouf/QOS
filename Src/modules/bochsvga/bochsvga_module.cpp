@@ -74,7 +74,7 @@ std::uint32_t bochsvga::text_off()
 
 namespace bochsvga::detail {
 
-constexpr std::uint32_t DAEMONS_AND_UP = qos::module_api::up_to_group(programs::GROUP_DAEMONS);
+constexpr std::uint32_t DAEMONS_AND_UP = qos::module_api::up_to_clearance(programs::CLEARANCE_DAEMONS);
 
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<bochsvga::text_on>("text_on", DAEMONS_AND_UP),

@@ -17,7 +17,7 @@ Background: `Docs/Signing.md` (what is checked where, keys, the updater) and `Do
 
 ## Signing
 
-The build signs every module, program and library it stores with the development key, so usually there is nothing to do. By hand (the ports' programs that run in groups 0 to 2, Linux programs with a JIT, QKernel for `update`):
+The build signs every module, program and library it stores with the development key, so usually there is nothing to do. By hand (the ports' programs that run with clearances 0 to 2, Linux programs with a JIT, QKernel for `update`):
 
 ```sh
 Q=Output/qossign/qossign; K=~/.config/qos/signing/development.key
@@ -47,7 +47,7 @@ $Q check Output/x86_64/trusted_keys.prt FILE...   # as QKernel checks; says what
 7. **Publish**, what others need first and what needs it last. `sh Output/ports/pkg/publish_ports.sh NAME UPSTREAM REVISION` does it for the test tenant, where that script exists (it isn't in the repository: it holds the account's settings); else `pkg_publish.py` with `--api`, `--product-prefix` and `--customer`. The last line must say `enabled NAME VERSION`.
 8. **Install it from the server** on a QEMU of your own that starts with the old version, then `pkg verify NAME` and the test that failed before. What that takes:
    - `etc/bindist.conf` on the QOS volume, and the CA certificates at `data/etc/ssl/cert.pem` (`pkg` says "Problem with the SSL CA cert" without them);
-   - for system files, `pkg` in groups 0 to 3: `sudo pkg`, or without a passphrase through `probed` (port 7070, forward it): `tools/probe.py HOST:PORT -e "qos.run('sbin/pkg', {'install', 'NAME'}, {sharing='allowed', out='data/tmp/p.txt', err='data/tmp/p.txt'})"`, then read that file. An SSH session's group is too low.
+   - for system files, `pkg` with clearances 0 to 3: `sudo pkg`, or without a passphrase through `probed` (port 7070, forward it): `tools/probe.py HOST:PORT -e "qos.run('sbin/pkg', {'install', 'NAME'}, {sharing='allowed', out='data/tmp/p.txt', err='data/tmp/p.txt'})"`, then read that file. An SSH session's clearance is too low.
 9. **Tell the user** the version, what is in it, what was tested, and what a machine needs besides (a new QKernel first, a restart).
 
 A new port or package that stays: its recipe goes into `ports/`, and it is documented in `Docs/Build.md` ("Ports") or `Docs/Packages.md`.

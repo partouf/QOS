@@ -59,9 +59,9 @@ protected:
 	~Layer() = default;
 };
 
-// Group 9 (programs::GROUP_LOWEST): what entry_named gives, so a layer's
+// Clearance 9 (programs::CLEARANCE_LOWEST): what entry_named gives, so a layer's
 // files are changeable by every program; the disk's entries set their own
-constexpr std::uint32_t GROUP_LOWEST_OF_LAYERS = 9;
+constexpr std::uint32_t CLEARANCE_LOWEST_OF_LAYERS = 9;
 
 // An entry for name
 Listed entry_named(std::string_view name, Type type, std::uint64_t size);

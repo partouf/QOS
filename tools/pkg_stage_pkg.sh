@@ -2,7 +2,7 @@
 # Stages the package pkg (Docs/Packages.md, "System files"): sbin/pkg and
 # sbin/update from the build, apart from qos-system, so that a machine can
 # get a newer pkg before the packages that need it.
-# fs::replace_kernel, which update calls, isn't among its needs: only group 1
+# fs::replace_kernel, which update calls, isn't among its needs: only clearance 1
 # may call it, and a pkg from before 2026-12-29 takes such an export for missing.
 # Then publish it: tools/pkg_publish.py pkg VERSION DIR ...
 #   QOS_64=1 tools/pkg_stage_pkg.sh [DIR]   (default Output/ports/pkg/ports-stage/pkg)

@@ -75,9 +75,9 @@ std::expected<Placed, std::string> placed(const std::span<const std::string> wor
 			result.placement.sharing = word == "own" ? qos::run::Sharing::OWN_CORE
 				: word == "shared" ? qos::run::Sharing::ONLY : qos::run::Sharing::ALLOWED;
 			++result.command_at;
-		} else if (word == "group") {
-			if (!number_after(result.placement.group)) {
-				return std::unexpected{"place: group takes a number"};
+		} else if (word == "clearance" || word == "group") {	// group: its name before
+			if (!number_after(result.placement.clearance)) {
+				return std::unexpected{"place: clearance takes a number"};
 			}
 		} else if (word == "terminal") {
 			if (!number_after(result.placement.terminal)) {
@@ -89,7 +89,7 @@ std::expected<Placed, std::string> placed(const std::span<const std::string> wor
 		has_option = true;
 	}
 	if (!has_option) {
-		return std::unexpected{"place: say how: own, shared, any, group N, terminal N"};
+		return std::unexpected{"place: say how: own, shared, any, clearance N, terminal N"};
 	}
 	if (result.command_at >= words.size()) {
 		return std::unexpected{"place: a command is missing"};

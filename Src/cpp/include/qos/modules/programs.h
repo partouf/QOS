@@ -45,22 +45,24 @@ constexpr std::uint32_t NONE = 0;	// no program
 // while one of its module calls runs), NONE if none
 std::uint32_t current();
 
-// The groups programs run in and files belong to: 0 the highest privilege,
-// up to GROUP_LOWEST (the QOS format's FileEntry::group, qos/storage/fs.h,
-// has the same values; Docs/FileSys.txt). A program of group g may change
-// only files of group g and higher (the module fs).
-constexpr std::uint32_t GROUP_SYSTEM = 0;		// wheel/root: the kernel's files
-constexpr std::uint32_t GROUP_MODULES = 1;		// mods/
-constexpr std::uint32_t GROUP_DAEMONS = 2;		// the daemons in sbin/
-constexpr std::uint32_t GROUP_PRIVILEGED_USERS = 3;	// may change partition tables and write volumes (ata: sbin/fdisk, sbin/mkfs)
-constexpr std::uint32_t GROUP_USERS = 4;		// the other programs; bin, test, lib, etc
-constexpr std::uint32_t GROUP_LOWEST = 9;
+// The clearances programs run in and files belong to: 0 the highest privilege,
+// up to CLEARANCE_LOWEST (the QOS format's FileEntry::clearance, qos/storage/fs.h,
+// has the same values; Docs/FileSys.txt). A program of clearance c may change
+// only files of clearance c and higher (the module fs).
+constexpr std::uint32_t CLEARANCE_SYSTEM = 0;		// wheel/root: the kernel's files
+constexpr std::uint32_t CLEARANCE_MODULES = 1;		// mods/
+constexpr std::uint32_t CLEARANCE_DAEMONS = 2;		// the daemons in sbin/
+constexpr std::uint32_t CLEARANCE_PRIVILEGED_USERS = 3;	// may change partition tables and write volumes (ata: sbin/fdisk, sbin/mkfs)
+constexpr std::uint32_t CLEARANCE_USERS = 4;		// the other programs; bin, test, lib, etc
+constexpr std::uint32_t CLEARANCE_LOWEST = 9;
 
-// programs::group(program) -> the group the program runs in (set when it
-// was started; one started by another has its group): GROUP_SYSTEM for
-// NONE (the kernel, a module on its own), GROUP_LOWEST for a number that
+// programs::clearance(program) -> the clearance the program runs with (set when it
+// was started; one started by another has its clearance): CLEARANCE_SYSTEM for
+// NONE (the kernel, a module on its own), CLEARANCE_LOWEST for a number that
 // runs no program. Open to programs (it only reads, as info; sbin/sudod
 // checks it before it ends a program for `sudo kill`).
+std::uint32_t clearance(std::uint32_t program);
+// Its name before, deprecated: for programs built with it
 std::uint32_t group(std::uint32_t program);
 
 // programs::parent(program) -> the number of the program that started the
@@ -96,8 +98,8 @@ enum class IfNoFreeCore : std::uint32_t {
 // terminal of the module channels, channels::attach_terminal: IN then
 // reads the keyboard), NO_TERMINAL for the default; and APPEND: OUT and ERR
 // write at the file's end, else from its start; the Sharing (bits 9-10,
-// SHARING_SHIFT): where it may run; and the group it runs in (bits 12-15,
-// GROUP_SHIFT, at most GROUP_LOWEST) (one word: an export takes at most 8). Only on the boot processor (not from a program's module call:
+// SHARING_SHIFT): where it may run; and the clearance it runs with (bits 12-15,
+// CLEARANCE_SHIFT, at most CLEARANCE_LOWEST) (one word: an export takes at most 8). Only on the boot processor (not from a program's module call:
 // FAILED). Call the overload below.
 std::uint32_t run(std::uint32_t if_no_free_core, std::string_view name, std::span<const char> arguments,
 	std::span<const char> redirect, std::uint32_t streams);
@@ -107,8 +109,8 @@ constexpr std::uint32_t TERMINAL_BITS = 0xFF;
 constexpr std::uint32_t APPEND = 1u << 8;
 constexpr std::uint32_t SHARING_SHIFT = 9;
 constexpr std::uint32_t SHARING_BITS = 3u << SHARING_SHIFT;
-constexpr std::uint32_t GROUP_SHIFT = 12;
-constexpr std::uint32_t GROUP_BITS = 0xFu << GROUP_SHIFT;
+constexpr std::uint32_t CLEARANCE_SHIFT = 12;
+constexpr std::uint32_t CLEARANCE_BITS = 0xFu << CLEARANCE_SHIFT;
 
 // Where a program may run (Docs/Cooperative.md): shared cores are chosen by
 // the module startup (cpus::share)
@@ -128,7 +130,7 @@ struct Redirect {
 	bool append = true;
 	std::uint32_t terminal = NO_TERMINAL;
 	Sharing sharing = Sharing::OWN_CORE;
-	std::uint32_t group = GROUP_USERS;	// the group it runs in
+	std::uint32_t clearance = CLEARANCE_USERS;	// the clearance it runs with
 };
 
 // The programs QKernel knows (started with run(): running, or ended and
@@ -237,7 +239,7 @@ inline std::uint32_t run(const IfNoFreeCore if_no_free_core, const std::string_v
 	return programs::run(static_cast<std::uint32_t>(if_no_free_core), name, std::span<const char>{packed_arguments, argument_bytes},
 		std::span<const char>{packed_redirect, redirect_bytes},
 		(redirect.terminal & TERMINAL_BITS) | (redirect.append ? APPEND : 0) | (static_cast<std::uint32_t>(redirect.sharing) << SHARING_SHIFT & SHARING_BITS)
-		| (redirect.group << GROUP_SHIFT & GROUP_BITS));
+		| (redirect.clearance << CLEARANCE_SHIFT & CLEARANCE_BITS));
 }
 
 [[nodiscard]] inline bool info(const std::uint32_t index, Info &info)

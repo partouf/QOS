@@ -31,14 +31,14 @@ bool read_all(const int descriptor, const std::uint64_t offset, const std::span<
 	return true;
 }
 
-// As sbin/pkg: only while the key file is of group 0; development keys
+// As sbin/pkg: only while the key file is of clearance 0; development keys
 // count when it lists them
 const std::vector<signed_file::TrustedKey> &trusted_keys()
 {
 	static const auto keys = [] {
 		std::vector<signed_file::TrustedKey> found;
 		fs::Entry entry;
-		if (!fs::status("etc/trusted_keys", entry) || entry.group != programs::GROUP_SYSTEM) {
+		if (!fs::status("etc/trusted_keys", entry) || entry.clearance != programs::CLEARANCE_SYSTEM) {
 			return found;
 		}
 		struct Close {

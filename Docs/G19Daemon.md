@@ -38,7 +38,7 @@ The user said to go ahead with the suggested option of each choice:
    entries).
 6. A film plays on the main screen: mplayer (`-vo fbdev`) through
    `bin/linux`, on g19d's terminal, 6 (Alt+F7), which `channels::show`
-   brings onto the screen (`channels::shown`, now open to groups 0 to 2,
+   brings onto the screen (`channels::shown`, now open to clearances 0 to 2,
    says which to bring back). The film as large as fits on the screen, its
    shape kept (`-vf dsize=W:H:0,scale=0:0 -sws 1`, the size from
    `display::info`): on the E-350 a film of 624x352 becomes 1280x722, which
@@ -63,7 +63,7 @@ The user said to go ahead with the suggested option of each choice:
    film. While it plays the menu key still switches: the media mode is
    the page about the film then, the text mode as always; when the film
    ends, the mode stays as it was.
-8. `sbin/g19d` in group 2, on the shared core, started by `mods/startup` on
+8. `sbin/g19d` with clearance 2, on the shared core, started by `mods/startup` on
    terminal 6 instead of Lua (the user's choice); without the LCD it ends
    with 1. It waits on its mailbox (the keys) at most 0.1 s, then looks at
    the socket and the player.
@@ -84,7 +84,7 @@ From before it was built: the keys (`usb::listen`, `g19.keys`) are there now.
 | The G/M keys (for switching modes, perhaps) | endpoint 0x83 | the same, plus reading its report descriptor (97 bytes) |
 | Listing folders | `std::filesystem` (read-only listing), `fs::entry` | |
 | Starting mplayer | `qos::runtime::run` with `bin/linux` and `data/bin/mplayer -vo fbdev` (as `photos` does), `status` to see it end | |
-| Bringing its terminal onto the screen | `channels::show` (groups 0 to 2) | |
+| Bringing its terminal onto the screen | `channels::show` (clearances 0 to 2) | |
 
 So the one real prerequisite was the keys: `usb` gets interrupt IN for
 claimed devices, and `g19` turns the reports into key events. Everything
@@ -191,7 +191,7 @@ with its terminal on the screen, the normal keyboard works (space pauses,
 ### 8. Where it runs
 
 - **A daemon in `sbin`** started by `mods/startup` on the shared core, in
-  group 2 (for `channels::show`; group 5 can't), resting between keys (it
+  clearance 2 (for `channels::show`; clearance 5 can't), resting between keys (it
   waits on the key events, never spins). mplayer gets a core of its own
   (`run` with sharing as `photos` asks) or the shared one.
 - **Its name:** `g19d`, `lcdd`, or another.

@@ -62,8 +62,8 @@ std::optional<std::string> move_across(const std::string_view from, const std::s
 	}
 	if (copied->is_module_dropped) {
 		filetools::report(PROGRAM, filetools::shown(from),
-			fmt::format("moved, but not marked a module (only groups 0 and 1 may; this program runs in {})",
-				qos::runtime::group()));
+			fmt::format("moved, but not marked a module (requires clearance 1, this program has clearance {})",
+				qos::runtime::clearance()));
 	}
 	return std::nullopt;
 }

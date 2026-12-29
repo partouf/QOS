@@ -36,11 +36,11 @@ bool read_at(const File &file, const std::uint64_t offset, const std::span<std::
 		&& std::fread(into.data(), 1, into.size(), file.get()) == into.size();
 }
 
-// Only while the key file is of group 0, as QKernel and sbin/update take it
+// Only while the key file is of clearance 0, as QKernel and sbin/update take it
 std::optional<Keys> trusted_keys()
 {
 	fs::Entry entry;
-	if (!fs::status("etc/trusted_keys", entry) || entry.group != programs::GROUP_SYSTEM) {
+	if (!fs::status("etc/trusted_keys", entry) || entry.clearance != programs::CLEARANCE_SYSTEM) {
 		return std::nullopt;
 	}
 	const File file{std::fopen("/etc/trusted_keys", "rb")};
@@ -158,7 +158,7 @@ int main()
 	}
 	const auto keys = signinfo::detail::trusted_keys();
 	if (!keys) {
-		qos::runtime::println(qos::runtime::stream::err(), "signinfo: no etc/trusted_keys of group 0: no key is trusted");
+		qos::runtime::println(qos::runtime::stream::err(), "signinfo: no etc/trusted_keys that requires clearance 0: no key is trusted");
 	}
 	int result = 0;
 	for (const std::string_view path : paths) {

@@ -179,8 +179,8 @@ enum Number : std::uint32_t {
 	//   Enforced are DATA (GROW_HEAP), STACK (at load), and for COPY_PROGRAM and threads PROGRAMS,
 	//     ADDRESS_SPACE and THREADS; the others are only kept and reported. No program may raise a
 	//     maximum. Reading is open to every program; changing only the caller's own limits, those
-	//     of a program it started (or one started from that), or as a daemon (groups 0-2) those of
-	//     a program of its group or a less privileged one: END's rule.
+	//     of a program it started (or one started from that), or as a daemon (clearances 0-2) those of
+	//     a program of its clearance or a less privileged one: END's rule.
 	LIMITS = FIRST + 10,
 	// CLOCK: read one of QKernel's clocks, in nanoseconds.
 	//   EBX (RDI): which: UTC_CLOCK (since 1970-01-01 UTC, POSIX time) or MONOTONIC_CLOCK (since
@@ -216,20 +216,20 @@ enum Number : std::uint32_t {
 	// RUN: start a program, as the request says, and say at once whether it started.
 	//   EBX (RDI): pointer to a qos::run::Request (qos/abi/run.h): path, arguments (each followed
 	//     by a '\0', at most run::MAX_ARGUMENTS bytes), a file for each standard stream or none
-	//     (then the caller's), sharing, flags (APPEND), group, terminal; copied before it is used
+	//     (then the caller's), sharing, flags (APPEND), clearance, terminal; copied before it is used
 	//   ECX (RSI): pointer to a uint32 for the new program's number
 	//   -> a qos::run::Result: STARTED (the number written through ECX), else why not (nothing
-	//     written): INVALID (a pointer outside the caller, an unknown sharing or flag, a group of
+	//     written): INVALID (a pointer outside the caller, an unknown sharing or flag, a clearance of
 	//     more privilege than the caller's, a terminal not the caller's to use), NO_FILE,
 	//     NOT_EXECUTABLE, NOT_A_PROGRAM, ARGUMENTS_TOO_BIG, NO_LIBRARY, UNRESOLVED_IMPORT,
 	//     NO_CORE, NO_MEMORY, STREAMS, OTHER_SYSTEM_CALLS, LINUX_PROGRAM, ...; never ERROR
 	//   Runs on: the boot processor
 	//   See: qos/runtime/programs.h (qos::runtime::run); Docs/StartingPrograms.md
 	//   Tries once: no retrying, no waiting for a free core (NO_CORE: the caller decides). The new
-	//     program takes the caller's resource limits, its group unless a less privileged one is
+	//     program takes the caller's resource limits, its clearance unless a less privileged one is
 	//     asked, and for each stream the request names no file for, the caller's (the same
 	//     terminal, or the same file at one shared position). A terminal 0-7 only for programs
-	//     of groups 0 to 2; any program may name a remote terminal it made (channels).
+	//     of clearances 0 to 2; any program may name a remote terminal it made (channels).
 	RUN = FIRST + 14,
 	// STATUS: how a program is: running, ended (with its exit code) or unknown.
 	//   EBX (RDI): the program's number (RUN's or COPY_PROGRAM's)
@@ -251,7 +251,7 @@ enum Number : std::uint32_t {
 	//   See: qos/runtime/programs.h (qos::runtime::end; libposix's kill); Docs/StartingPrograms.md
 	//     ("Ending a program")
 	//   Allowed if the caller started it (or one of the programs it was started from), or the
-	//     caller runs in groups 0 to 2 (the daemons) and the program in the caller's group or a
+	//     caller runs with clearances 0 to 2 (the daemons) and the program in the caller's clearance or a
 	//     less privileged one. Each ends with exit code 128 + 9: in ring 3 at once (an IPI to its
 	//     core), in a system call or module call on its way out of it; its threads with it.
 	//     Answers at once: STATUS says when it has ended.
@@ -259,7 +259,7 @@ enum Number : std::uint32_t {
 	// SET_CLOCK: set the UTC clock, and the RTC, to a time.
 	//   EBX (RDI): pointer to a std::int64_t: nanoseconds since 1970-01-01 UTC
 	//   -> 0: set, also in the RTC; RTC_NOT_SET: the clock is set but the RTC couldn't take it;
-	//     NOT_ALLOWED for a program of a group above programs::GROUP_DAEMONS (2); ERROR for a
+	//     NOT_ALLOWED for a program of a clearance above programs::CLEARANCE_DAEMONS (2); ERROR for a
 	//     negative time or a pointer outside the caller's memory
 	//   Runs on: the boot processor
 	//   See: libposix's clock_settime, settimeofday (Src/user/compat/posix/time.cpp; sbin/ntpdate);
@@ -353,7 +353,7 @@ enum Number : std::uint32_t {
 	//     rest to the boot processor)
 	//   See: qos/runtime/programs.h (qos::runtime::copy; libposix's fork); Docs/StartingPrograms.md
 	//   The copy has the caller's memory as it is now (its own from then on), the same libraries,
-	//     heap, limits, group, standard streams (with their positions), mounts of fs and
+	//     heap, limits, clearance, standard streams (with their positions), mounts of fs and
 	//     LINUX_ENTRY; it starts with that stack, the caller's GS and its base, every other
 	//     register as at a program's start (the caller keeps what it needs on the stack). Not
 	//     copied: what modules keep by program number (sockets, the mailbox with its

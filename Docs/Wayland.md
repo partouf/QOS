@@ -96,7 +96,7 @@ terminal 3 (Alt+F4), where its desktop is (since 2026-12-20; before, it was
   there is room).
 - **The transport** (2026-12-19): `fs`'s local sockets (`FsLayers.md`,
   "Local sockets"), the listener `wayland-0`; every program may connect
-  (`fs::Accepted` says which program and group, for a rule later). What
+  (`fs::Accepted` says which program and clearance, for a rule later). What
   Linux passes as file descriptors rides beside the bytes (`fs::Passed`,
   `fs::send`/`fs::receive` with a list of them): each thing that comes
   becomes a `wire::Handle` of that client's (`PassedHandles`), taken by the

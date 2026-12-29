@@ -15,12 +15,12 @@ namespace ls::output {
 std::string human_size(std::uint64_t size);
 
 // One line for each item: its name (and the mark -F or -p asks for), or
-// with -l "TYPE PERMISSIONS GROUP SIZE TIME NAME": type '-' a file, 'd' a
+// with -l "TYPE PERMISSIONS CLEARANCE SIZE TIME NAME": type '-' a file, 'd' a
 // directory, 'l' a link, 'c' a device (/dev); the permissions for this
-// program: r always, w if its group may change it (fs.h: the file's group
+// program: r always, w if its clearance may change it (fs.h: the file's clearance
 // is this program's or a higher number; never a core file; for a
 // directory: entries may be made and removed in it), x for a program or a
-// directory; the owning group (0 ... 9,
+// directory; the owning clearance (0 ... 9,
 // Docs/FileSys.txt), or for a file on ext4 its own mode, uid and gid
 // ("-rwxr-xr-x 1000 1000"), which QOS shows but doesn't go by; the size in bytes ('-' for a directory; -h); when it
 // was last written, "2026-12-23 21:05" in UTC (QOS has no time zone), '-'

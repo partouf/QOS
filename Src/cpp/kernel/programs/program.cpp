@@ -187,7 +187,7 @@ bool Files::allows_writable_code() const
 }
 
 QOS_CALL bool load(const Files &files, const std::string_view path, const std::span<const std::string_view> arguments,
-	const std::uint32_t parent, const std::uint32_t group, Program &program, Failure &failure)
+	const std::uint32_t parent, const std::uint32_t clearance, Program &program, Failure &failure)
 {
 	failure.import.length = 0;
 	failure.library.length = 0;
@@ -247,7 +247,7 @@ QOS_CALL bool load(const Files &files, const std::string_view path, const std::s
 		loaded = false;
 	}
 	if (loaded) {
-		detail::write_arguments(path, arguments, parent, group, linked, stack_top);
+		detail::write_arguments(path, arguments, parent, clearance, linked, stack_top);
 	}
 	paging::activate(previous);
 	if (!loaded) {
@@ -260,7 +260,7 @@ QOS_CALL bool load(const Files &files, const std::string_view path, const std::s
 	program.heap_start = heap_start;
 	program.heap_limit = heap_base == HEAP_START ? HEAP_END : heap_start + (HEAP_END - HEAP_START);
 	program.parent = parent;
-	program.group = group;
+	program.clearance = clearance;
 	program.libraries = linked;
 	return true;
 }

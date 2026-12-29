@@ -2,8 +2,8 @@
 
 QKernel checks a signature on everything that runs with the system's
 privileges before it uses it: every module, and every program (with its
-shared libraries) that runs in group 0, 1 or 2. `sbin/update`, a daemon
-of group 1, replaces modules, and only with files that carry a valid
+shared libraries) that runs with clearance 0, 1 or 2. `sbin/update`, a daemon
+of clearance 1, replaces modules, and only with files that carry a valid
 signature. Monocypher (`third_party/monocypher`, already in QKernel for
 `Docs/Random.md`) does all of the cryptography.
 
@@ -12,14 +12,14 @@ signature. Monocypher (`third_party/monocypher`, already in QKernel for
 - **What is checked:** the modules, all of them (also `pci`, `ata` and
   `fs`, which stage 2 brings in through the BIOS: QKernel checks them in
   memory before it links them), and the programs and libraries that run
-  in groups 0 to 2 (`programs::GROUP_DAEMONS` and below), when they are
-  loaded. Programs in groups 3 to 9 need no signature.
+  with clearances 0 to 2 (`programs::CLEARANCE_DAEMONS` and below), when they are
+  loaded. Programs with clearances 3 to 9 need no signature.
 - **Unsigned or badly signed:** refused, unless the image is a
   development image: that loads it, with a warning line.
-- **Trust:** a key file of group 0, `etc/trusted_keys`, read by QKernel.
+- **Trust:** a key file of clearance 0, `etc/trusted_keys`, read by QKernel.
 - **Two signing keys** on the build machine: a development key without a
   passphrase, which every build uses, and a release key with one.
-- **A group-1 updater** replaces modules and QKernel; its changes take
+- **A clearance-1 updater** replaces modules and QKernel; its changes take
   effect at the next boot.
 
 ## Development and release images
@@ -52,13 +52,13 @@ any other line is counted as bad and ignored (the boot says how many).
     development 0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0
     release     00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff
 
-- **Its own group must be 0** (`programs::GROUP_SYSTEM`): only that group
-  may change it (`fs`: a program changes only files of its group or a
-  higher number), and no program runs in group 0. Stage 2 loads it only
-  when it is of group 0; a key file of another group counts as missing.
+- **Its own clearance must be 0** (`programs::CLEARANCE_SYSTEM`): only that clearance
+  may change it (`fs`: a program changes only files of its clearance or a
+  higher number), and no program runs with clearance 0. Stage 2 loads it only
+  when it is of clearance 0; a key file of another clearance counts as missing.
 - **Loaded by stage 2:** `pci`, `ata` and `fs` are linked before QKernel
   can read a file itself, so stage 2 loads the key file next to them (one
-  more `load_boot_file` and the group checks: 76 bytes, stage 2 is 5283
+  more `load_boot_file` and the clearance checks: 76 bytes, stage 2 is 5283
   of its 5632) and hands it over in `BootInfo::files`. QKernel parses it once,
   before it installs the first module, into a table on its heap (as many
   keys as the file has). A missing key file means no trusted keys: a
@@ -115,7 +115,7 @@ is
   anyway, and is checked the same way.
 - **The ELF stays as it was:** the loaders get only the content (QKernel
   passes a module's first N bytes on, and a program's file looks N bytes
-  long), and an unchecked load of a signed file (a program in group 4,
+  long), and an unchecked load of a signed file (a program with clearance 4,
   an older QKernel) ignores the bytes after the ELF data as it always did.
   Signing a file again replaces its trailer and table.
 
@@ -128,7 +128,7 @@ is
   printed once per module (the install rounds retry modules whose imports
   aren't there yet, and check them each time).
 - **Programs** (`Src/cpp/kernel/programs/run_program.cpp`): a program
-  started in group 2 or lower is read through
+  started with clearance 2 or lower is read through
   `qos::programs::detail::SignedFiles` (`programs/detail/signed_files.cpp`)
   instead of straight from the disk. For each file (the program, each
   library) it reads the trailer and table first and checks the signature,
@@ -138,14 +138,14 @@ is
   and RUN answers `NOT_A_PROGRAM`.
 - **Shared libraries** are kept as one snapshot for all programs
   (`qos/kernel/linker.h`). A snapshot made from a checked file is marked
-  checked. Programs of groups 3 to 9 are read through `SignedFiles` too,
+  checked. Programs of clearances 3 to 9 are read through `SignedFiles` too,
   in its lenient mode (`Need::LIBRARIES_IF_SIGNED`): their own file as it
   is, their libraries (every other file the load reads, wherever the
   search found it: next to the program, in `../lib`, `lib/` or a
   directory of `etc/libpaths`) checked when they are signed, nothing refused or
-  printed; so a library is checked whoever loads it first (`sshd`, group
-  5, loads `libcrypto.so` before `sudod`, group 2, uses it). A program of
-  group 2 or lower that needs a library whose snapshot is unchecked
+  printed; so a library is checked whoever loads it first (`sshd`, clearance
+  5, loads `libcrypto.so` before `sudod`, clearance 2, uses it). A program of
+  clearance 2 or lower that needs a library whose snapshot is unchecked
   anyway (it wasn't signed when it was loaded) is refused on a release
   image (`lib/libX.so: loaded unchecked by another program`), warned on a
   development one.
@@ -158,8 +158,8 @@ QOS gives no program pages that are writable and executable at once,
 except one whose signature allows it (`qossign sign --allow-jit`,
 `signed_file::WRITABLE_CODE`). The choices (the user's, 2026-12-25):
 
-- **A permission of its own, in the signature:** not a group (Node stays
-  in group 4 or 5 and gets nothing else), not a list of paths (files on
+- **A permission of its own, in the signature:** not a clearance (Node stays
+  with clearance 4 or 5 and gets nothing else), not a list of paths (files on
   FAT can be replaced by any program).
 - **Really both at once.** Switching pages between writable and executable
   on page faults was considered: it needs a TLB shootdown, and protects
@@ -175,7 +175,7 @@ except one whose signature allows it (`qossign sign --allow-jit`,
 - **`PROTECT_PAGES` stays as it was for every other program,** also making
   written pages executable in a program without threads.
 
-How: QKernel reads the permission as it loads a program, in any group, and
+How: QKernel reads the permission as it loads a program, in any clearance, and
 gives it only when the program and all its libraries were checked
 (`SignedFiles::allows_writable_code`, `Program::may_write_code`).
 `PROTECT_PAGES` with `WRITABLE_CODE` then makes a range such memory
@@ -200,7 +200,7 @@ What this doesn't do: whoever may run the signed Node can have it run any
 script, so its JIT compiles what others wrote. The signature says that
 Node is trusted to do that; `bin/linux` shares its address space with the
 program and doesn't contain a hostile one. The permission gives no other
-rights: the program stays in its group.
+rights: the program stays with its clearance.
 
 `tools/sign_release.sh` signs `bin/linux` a second time for this (it asks
 for the passphrase again). Tests: `data/test/linux_jit` and `linux_nojit`
@@ -239,13 +239,13 @@ Output/qossign`; `tools/build_lib.sh` builds it when it is missing).
   key the image trusts (a `.prt` built before signing existed, or signed
   with another key) is signed then, so no image gets an unsigned one
   without its code being built again. The ports' programs aren't signed:
-  sign one by hand to run it in group 2.
+  sign one by hand to run it with clearance 2.
 - **A release image:** `QOS_RELEASE=1` for its builds (QKernel, `data`
   for the key file; the lists leave out `probe` and `probed`), then
   `tools/sign_release.sh IMAGE`: asks the passphrase once and signs every
   module (`mods/`), program (`bin/`, `sbin/`) and library (`lib/`) on the
   image with the release key, in place (`qosfs get`, sign, `qosfs put`
-  with the file's flags and group). It refuses an image that has
+  with the file's flags and clearance). It refuses an image that has
   `mods/probe` or `sbin/probed`.
 - **An update** for a machine: `qossign sign RELEASE_KEY Output/x86_64/NAME.prt`
   (or the development key for a development machine), then
@@ -257,10 +257,10 @@ own) says the same as `qossign check`, against the machine's own
 
 ## The updater: `sbin/update`
 
-A program of group 1 (`programs::GROUP_MODULES`), started by
+A program of clearance 1 (`programs::CLEARANCE_MODULES`), started by
 `mods/startup` as a daemon (`update --daemon`), listening on the local
-socket `update` for anyone. Group 1 may change the files of `mods/`
-(group 1), mark files as modules and nothing of group 0.
+socket `update` for anyone. Clearance 1 may change the files of `mods/`
+(clearance 1), mark files as modules and nothing of clearance 0.
 
     update FILE mods/NAME
 
@@ -271,24 +271,24 @@ when installed, 1 when refused). The daemon:
 1. accepts only a target `mods/NAME` (a name the QOS format allows: up to
    12 characters, no `/`) or `QKernel` (below);
 2. checks the signature against `etc/trusted_keys` (only while the key
-   file is of group 0) as QKernel does: `release` keys always,
+   file is of clearance 0) as QKernel does: `release` keys always,
    `development` keys only when the key file lists one (a release image's
    key file doesn't), never an unsigned file;
-3. writes it to `etc/update.new` (of group 1), marks it a module, reads it
+3. writes it to `etc/update.new` (of clearance 1), marks it a module, reads it
    back and compares, then renames it over `mods/NAME` (the rename replaces
    the old file in one directory-table write; `mods/` must have room for a
    new name);
 4. answers `installed mods/NAME (signed with a release key): used from the next boot`.
 
 `update` also installs and removes a package's **system files on the QOS
-volume** (`bin/`, `sbin/`, `lib/`, `etc/`; `mods/` and QKernel, whose own signature is checked as well) for `sudo pkg` (groups 0 to
+volume** (`bin/`, `sbin/`, `lib/`, `etc/`; `mods/` and QKernel, whose own signature is checked as well) for `sudo pkg` (clearances 0 to
 3): checked against the package's signed manifest instead of their own
 signature (requests `package-file` and `package-remove`,
 `Docs/Packages.md`, "System files").
 
 QKernel installs modules only at boot, so a module installed this way
 takes effect at the next boot (`sudo reboot` restarts the machine:
-`sbin/reboot`, groups 0-3, which flushes the disks first); until then the
+`sbin/reboot`, clearances 0-3, which flushes the disks first); until then the
 running one stays.
 
 ### QKernel through the updater
@@ -303,7 +303,7 @@ replaces QKernel itself (the user's choice), used from the next restart
    2 has no room for EdDSA, so the boot loads whatever QKernel is on the
    disk;
 2. it hands the content, without the signature's table and trailer, to
-   `fs::replace_kernel` (groups 0 and 1 only: a program of another group
+   `fs::replace_kernel` (clearances 0 and 1 only: a program of another clearance
    calling it is ended by QKernel's export check). Stage 2 loads QKernel
    whole by its size, so the file on the disk is exactly the image the
    build made;
@@ -331,17 +331,17 @@ writes the whole QOS volume).
 Tested in QEMU (64-bit, a copy of `Output/qos64.img` under
 `Output/ports/kernel-update/`): a QKernel with a changed boot line
 signed with the development key and `update etc/qk.sig QKernel` from
-`bin/sh` (group 4): QKernel's first sector moved (12932 to 14846,
+`bin/sh` (clearance 4): QKernel's first sector moved (12932 to 14846,
 `qosfs ls`), `qosfs check` passes, the next boot prints the changed
 line; one byte changed after signing: refused, the image differs only
 in `etc/motd.txt` (`bin/motd`); a call of `fs::replace_kernel` from
-group 4: ended; booted with `--memdisk`: refused, the image unchanged.
+clearance 4: ended; booted with `--memdisk`: refused, the image unchanged.
 
 ## No raw disk access on release images (the user's choice)
 
-The module `probe` gives groups 0 to 2 raw disk access (`disk_read`,
+The module `probe` gives clearances 0 to 2 raw disk access (`disk_read`,
 `disk_write`, `disk_write_boot`, `disk_flush`: `tools/flash_parts.sh`,
-`tools/probe.py`); raw writes pass by the files' groups and can rewrite
+`tools/probe.py`); raw writes pass by the files' clearances and can rewrite
 anything, the key file, QKernel and the modules included. So `probe`
 and its daemon `sbin/probed` exist only on development images:
 
@@ -369,15 +369,15 @@ which
   from its own disk refuses them always, so on an installed machine
   nothing reaches QOS's own sectors through them. Booting a CD of one's
   own already means control of the machine and its disks;
-- are for groups 0 and 1 only (QKernel's export check: a program of
-  group 2 or higher is ended at the call).
+- are for clearances 0 and 1 only (QKernel's export check: a program of
+  clearance 2 or higher is ended at the call).
 
-So the installer runs in group 1: `make_survey_disk.sh` puts it and the
-script `sbin/survey` with group 1 when `INSTALL` is set (2 otherwise),
-and `mods/startup` runs `sbin/survey` (with `bin/sh`) in its file's group,
-1 or 2 (a file of group 0 runs in 1; a higher group isn't run). What the
-script starts runs in group 1 too (but `sbin/sudokey`, started with
-`place group 2`, so `etc/sudo_allow` stays of group 2: `Docs/Sudo.md`), so
+So the installer runs with clearance 1: `make_survey_disk.sh` puts it and the
+script `sbin/survey` with clearance 1 when `INSTALL` is set (2 otherwise),
+and `mods/startup` runs `sbin/survey` (with `bin/sh`) with its file's clearance,
+1 or 2 (a file of clearance 0 runs in 1; a higher clearance isn't run). What the
+script starts runs with clearance 1 too (but `sbin/sudokey`, started with
+`place clearance 2`, so `etc/sudo_allow` stays of clearance 2: `Docs/Sudo.md`), so
 `bin/sh`, `sbin/installer`,
 `sbin/sudokey`, `sbin/dmesg`, the `bin/` programs of the survey and their
 libraries must be signed: `tools/sign_release.sh` signs everything in
@@ -399,12 +399,12 @@ boots; a release CD made from a copy of `Output/qos64.img` with a release
 QKernel, a test release key's `etc/trusted_keys`, no `mods/probe` and
 `sbin/probed`, signed by `sign_release.sh` (`QOS_SIGNING_KEYS=` a test
 key directory), boots as a release image, runs the survey, `sudokey` and
-the installer in group 1 with no file refused, installs (`etc/sudo_allow`
-of group 2), and the installed disk boots as a release image (`sudod`
+the installer with clearance 1 with no file refused, installs (`etc/sudo_allow`
+of clearance 2), and the installed disk boots as a release image (`sudod`
 runs); `readelf -d` of the installer lists no `probe`. On a QOS booted
-from its own disk, `data/test/grouptest raw 2` in group 1 gets
+from its own disk, `data/test/grouptest raw 2` with clearance 1 gets
 `NOT_FROM_MEMORY` for `raw_read`, `raw_write` and `raw_flush` (the disk
-unchanged by md5, `allow_writes` called first), and in group 2 is ended
+unchanged by md5, `allow_writes` called first), and with clearance 2 is ended
 at `raw_read`.
 
 ## What is not protected
@@ -415,8 +415,8 @@ at `raw_read`.
   controls everything after. `sbin/update` checks a QKernel's signature
   before it installs it, the only check it gets.
 - **Raw disk access on a development image** (`probe`, above), and
-  `ata`'s raw exports for groups 0-1 while QOS runs from a disk in memory
-  (the installer, above). Group 3's
+  `ata`'s raw exports for clearances 0-1 while QOS runs from a disk in memory
+  (the installer, above). Clearance 3's
   partition tools (`fdisk`, `mkfs`) can't reach QOS's own sectors: `fs`
   claims the root's range (sectors 0 to 65535 of the boot disk) through
   `ata::claim`, and `ata` refuses every table change that would put a
@@ -426,10 +426,10 @@ at `raw_read`.
   allowed with QOS's boot code kept, `add free` starting at 65536, the
   volume unchanged); `mkfs` formats only partitions.
 - **What checked programs read:** scripts (`sbin/survey`, run by `bin/sh`
-  in its file's group, 1 or 2), configuration files (`etc/*.conf`), Linux programs that
+  with its file's clearance, 1 or 2), configuration files (`etc/*.conf`), Linux programs that
   `bin/linux` loads itself, code a program maps on its own.
-- **Programs in groups 3 to 9,** by design.
+- **Programs with clearances 3 to 9,** by design.
 - **Old versions:** a module signed earlier stays valid; there is no
   version or rollback check. Revoking a key means a new key file, which
-  only group 0 (that is: the build) can write.
+  only clearance 0 (that is: the build) can write.
 - **A development image** checks, but loads anything.

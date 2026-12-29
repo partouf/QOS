@@ -18,12 +18,12 @@ namespace signed_file = qos::signed_file;
 
 constexpr std::string_view KEY_FILE = "etc/trusted_keys";
 
-// The trusted keys, read once; nullopt if the key file isn't of group 0
+// The trusted keys, read once; nullopt if the key file isn't of clearance 0
 const std::optional<std::vector<signed_file::TrustedKey>> &trusted_keys()
 {
 	static const auto keys = []() -> std::optional<std::vector<signed_file::TrustedKey>> {
 		fs::Entry entry;
-		if (!fs::status(KEY_FILE, entry) || entry.group != programs::GROUP_SYSTEM) {
+		if (!fs::status(KEY_FILE, entry) || entry.clearance != programs::CLEARANCE_SYSTEM) {
 			return std::nullopt;
 		}
 		const auto text = files::read_whole(KEY_FILE);
@@ -46,7 +46,7 @@ std::expected<void, std::string> check(const std::string_view manifest, const st
 	namespace signed_file = qos::signed_file;
 	const auto &keys = detail::trusted_keys();
 	if (!keys) {
-		return std::unexpected("no etc/trusted_keys of group 0");
+		return std::unexpected("no etc/trusted_keys that requires clearance 0");
 	}
 	if (signature.size() != signed_file::table_bytes(static_cast<std::uint32_t>(manifest.size())) + signed_file::TRAILER_BYTES
 		|| manifest.size() > UINT32_MAX) {

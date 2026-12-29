@@ -329,7 +329,7 @@ exports, no libposix.
   any text, apart from files and streams; `NAME_TAKEN` if another listener
   has it); `fs::open_socket(name)` a `sockets::Stream` to it
   (`NO_LISTENER`); `fs::accept(listener)` the oldest stream that came, with
-  the program and group at its other end (`fs::Accepted`): who may use a
+  the program and clearance at its other end (`fs::Accepted`): who may use a
   service is the server's choice. `fs::send`/`fs::receive` move bytes
   (`SOCKET_BUFFER`, 64KB, per direction; what is sent before `accept`
   waits for it); `close_socket`, `close_listener`.
@@ -426,7 +426,7 @@ The file: a line each, the link's path and its target, both from the root
   for each hop a look at the caller's mounts and through the table, under
   its lock (`qos::SpinLock`), copying the followed path out; a reload builds
   the new table outside the lock and swaps it.
-- **Who may change them:** whoever may write `etc/links.conf` (its group,
+- **Who may change them:** whoever may write `etc/links.conf` (its clearance,
   `Docs/FileSys.txt`); `fs::reload_links` is open to every program (it only
   reads the file again). Because a link never hides anything on the disk, a
   link can't take the place of `etc/passwd` or a program.

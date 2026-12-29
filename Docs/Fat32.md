@@ -32,7 +32,7 @@ Everything else is as on FAT16, and deliberately the same: the write order (data
 - FAT entries 0 (`0x0FFFFFF8`), 1 (end of chain with the clean and no-error bits) and 2 (the root directory, one cluster, end of chain); the root cluster cleared, with a volume label entry if there is a label (upper case; letters, digits, space and `` !#$%&'()-@^_`{}~ ``, at most 11).
 - The order (`fat32_format::writes`): the FATs cleared, their first sectors, the root cluster, the reserved sectors, FSInfo and the copies, the boot sector last, so a volume cut off midway isn't taken for one.
 
-`mkfs` writes through `ata::write_volume` (groups 0-3, bounded by the partition, refused for the root's and a mounted one), the zeros 1MB a call with the progress in tenths, then `ata::finish_volume` flushes and publishes `VOLUME_WRITTEN`: on the boot disk, `fs` mounts a data partition that wasn't mounted at once (`Docs/Partitions.md`, "Writing tables").
+`mkfs` writes through `ata::write_volume` (clearances 0-3, bounded by the partition, refused for the root's and a mounted one), the zeros 1MB a call with the progress in tenths, then `ata::finish_volume` flushes and publishes `VOLUME_WRITTEN`: on the boot disk, `fs` mounts a data partition that wasn't mounted at once (`Docs/Partitions.md`, "Writing tables").
 
 Tests: `tools/tests/fat32_format.sh` (host; needs dosfstools and mtools, else it says so): `mkfs_image` writes the same sectors in the same order into sparse images: 40MB (clusters of 1 sector), 650MB (8), 9GB (64), each clean for `fsck.fat -n`; 30MB refused; a partition of an MBR made by the partition editor, clean for `fsck.fat -n`, its label read by `mlabel`, a file copied there and back with mtools. In QEMU: `mkfs` on a GPT partition of a blank disk and on the bare QOS disk's new MBR partition (`Docs/Partitions.md`, Tests); `fsck.fat -n` clean on the host.
 
@@ -104,9 +104,9 @@ name.
 **Executable files: intentionally off-spec.** FAT has no executable flag.
 QOS keeps it in the alias: a file is executable when its short name's
 extension starts with `QX` (`fat::EXECUTABLE_EXTENSION`); the third
-character is the executable's owning group (`Docs/FileSys.txt`): an ASCII
-digit (`QX2`: group 2), anything else the default, 9, as every other file
-and directory on FAT (FAT keeps no group: `fat::group_of`). QOS writes a
+character is the executable's owning clearance (`Docs/FileSys.txt`): an ASCII
+digit (`QX2`: clearance 2), anything else the default, 9, as every other file
+and directory on FAT (FAT keeps no clearance: `fat::clearance_of`). QOS writes a
 space when it marks a file and keeps the character when it marks one
 again; `tools/fat_mark_executable.py --group N` sets the digit. The specification has the
 alias derived from the long name; QOS chooses its own, which is still a
@@ -176,10 +176,10 @@ now makes `Mixed.txt` and checks that `New.txt` is refused), three
 `fattest grow` at once, `fattest fill` on both small images, `fsck.fat`
 clean after each.
 
-**Modules on FAT** are in group 1 (`fat::GROUP_MODULES`): FAT keeps no
-group, and a module's ATTR_SYSTEM can only have been set by a program of
-group 0 or 1 (`Docs/FileSys.txt`). Before, every module on a FAT volume was
-group 9 and QKernel loaded none (since commit `1bead7e`), so QOS no longer
+**Modules on FAT** are with clearance 1 (`fat::CLEARANCE_MODULES`): FAT keeps no
+clearance, and a module's ATTR_SYSTEM can only have been set by a program of
+clearance 0 or 1 (`Docs/FileSys.txt`). Before, every module on a FAT volume was
+clearance 9 and QKernel loaded none (since commit `1bead7e`), so QOS no longer
 booted with `FAT=`.
 
 ## File times (2026-12-20)

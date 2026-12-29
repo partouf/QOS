@@ -92,7 +92,7 @@ constexpr std::uint32_t SIGNAL_ILLEGAL = 4;	// SIGILL: #UD
 constexpr std::uint32_t SIGNAL_ARITHMETIC = 8;	// SIGFPE: #DE, x87 and SSE errors
 constexpr std::uint32_t SIGNAL_KILL = 9;	// SIGKILL: ended by its starter (the system call END)
 constexpr std::uint32_t SIGNAL_SEGMENTATION = 11;	// SIGSEGV: #GP, #PF and the rest
-constexpr std::uint32_t SIGNAL_SYSTEM_CALL = 31;	// SIGSYS: a module call its group may not make
+constexpr std::uint32_t SIGNAL_SYSTEM_CALL = 31;	// SIGSYS: a module call its clearance may not make
 
 // The exception hook (idt::ExceptionHooks::end): a fault in ring 3 ends
 // the program running here with ENDED_BY + its signal, and the processor

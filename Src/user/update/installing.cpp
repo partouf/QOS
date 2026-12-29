@@ -58,11 +58,11 @@ std::optional<std::vector<std::uint8_t>> read_whole(const std::string_view path)
 	return bytes;
 }
 
-// The trusted keys, if the key file is of group 0
+// The trusted keys, if the key file is of clearance 0
 std::optional<std::vector<signed_file::TrustedKey>> trusted_keys()
 {
 	fs::Entry entry;
-	if (!fs::status(KEY_FILE, entry) || entry.group != programs::GROUP_SYSTEM) {
+	if (!fs::status(KEY_FILE, entry) || entry.clearance != programs::CLEARANCE_SYSTEM) {
 		return std::nullopt;
 	}
 	const auto bytes = read_whole(KEY_FILE);
@@ -183,18 +183,18 @@ struct Listed {
 	std::string package;
 };
 std::expected<Listed, std::string> listed_file(const std::string_view target, const std::string_view manifest,
-	const std::string_view signature, const std::uint32_t caller_group)
+	const std::string_view signature, const std::uint32_t caller_clearance)
 {
 	namespace signed_file = qos::signed_file;
-	if (caller_group > programs::GROUP_PRIVILEGED_USERS) {
-		return std::unexpected("a package's files only for groups 0 to 3 (sudo pkg), not group " + std::to_string(caller_group));
+	if (caller_clearance > programs::CLEARANCE_PRIVILEGED_USERS) {
+		return std::unexpected("a package's files require clearance 3 (sudo pkg), the caller has clearance " + std::to_string(caller_clearance));
 	}
 	if (pkg::system_place_of(target) != pkg::SystemPlace::QOS_VOLUME) {
 		return std::unexpected(std::string{target} + " isn't a place on the QOS volume a package may use (bin/, sbin/, lib/, etc/, mods/, QKernel)");
 	}
 	const auto keys = trusted_keys();
 	if (!keys) {
-		return std::unexpected("no etc/trusted_keys of group 0");
+		return std::unexpected("no etc/trusted_keys that requires clearance 0");
 	}
 	if (signature.size() != signed_file::table_bytes(static_cast<std::uint32_t>(manifest.size())) + signed_file::TRAILER_BYTES) {
 		return std::unexpected("manifest.sig isn't a signature of this manifest (its size)");
@@ -227,9 +227,9 @@ std::expected<Listed, std::string> listed_file(const std::string_view target, co
 namespace update::installing {
 
 std::string install_package_file(const std::string_view target, const std::span<const std::uint8_t> file,
-	const std::string_view manifest, const std::string_view signature, const std::uint32_t caller_group)
+	const std::string_view manifest, const std::string_view signature, const std::uint32_t caller_clearance)
 {
-	const auto listed = detail::listed_file(target, manifest, signature, caller_group);
+	const auto listed = detail::listed_file(target, manifest, signature, caller_clearance);
 	if (!listed) {
 		return "refused: " + listed.error();
 	}
@@ -245,18 +245,18 @@ std::string install_package_file(const std::string_view target, const std::span<
 	}
 	if (!fs::rename(NEW_FILE, target)) {
 		static_cast<void>(fs::remove(NEW_FILE));
-		return "refused: can't rename etc/update.new to " + std::string{target} + " (its directory full, or of a lower group?)";
+		return "refused: can't rename etc/update.new to " + std::string{target} + " (its directory full, or requiring a lower clearance?)";
 	}
 	return std::string{protocol::INSTALLED} + " " + std::string{target} + " (" + listed->package + ")";
 }
 
 std::string remove_package_file(const std::string_view target, const std::string_view manifest, const std::string_view signature,
-	const std::uint32_t caller_group)
+	const std::uint32_t caller_clearance)
 {
 	if (target == KERNEL_TARGET) {
 		return "refused: QKernel can only be replaced";
 	}
-	const auto listed = detail::listed_file(target, manifest, signature, caller_group);
+	const auto listed = detail::listed_file(target, manifest, signature, caller_clearance);
 	if (!listed) {
 		return "refused: " + listed.error();
 	}
@@ -282,7 +282,7 @@ std::string install(const std::string_view target, const std::span<const std::ui
 	}
 	const auto keys = detail::trusted_keys();
 	if (!keys) {
-		return "refused: no etc/trusted_keys of group 0";
+		return "refused: no etc/trusted_keys that requires clearance 0";
 	}
 	const bool accepts_development = std::ranges::any_of(*keys,
 		[](const signed_file::TrustedKey &key) { return key.kind == signed_file::KeyKind::DEVELOPMENT; });

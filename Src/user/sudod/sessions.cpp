@@ -26,9 +26,9 @@ std::chrono::nanoseconds now()
 	return qos::runtime::clock::monotonic().value_or(std::chrono::nanoseconds{0});
 }
 
-bool is_grantable(const std::uint8_t group)
+bool is_grantable(const std::uint8_t clearance)
 {
-	return group == sudo::protocol::ANY_GROUP || (group >= programs::GROUP_DAEMONS && group <= programs::GROUP_LOWEST);
+	return clearance == sudo::protocol::ANY_CLEARANCE || (clearance >= programs::CLEARANCE_DAEMONS && clearance <= programs::CLEARANCE_LOWEST);
 }
 
 // A command's words for the log, between blanks
@@ -91,7 +91,7 @@ bool Session::flush()
 void Session::refuse(const std::string_view why)
 {
 	++failures_;
-	qos::runtime::println("sudod: program {} (group {}) refused: {}", accepted_.program, accepted_.group, why);
+	qos::runtime::println("sudod: program {} (clearance {}) refused: {}", accepted_.program, accepted_.clearance, why);
 	refusal_ = why;
 	refusal_at_ = detail::now() + detail::REFUSAL_DELAY;
 }
@@ -99,7 +99,7 @@ void Session::refuse(const std::string_view why)
 void Session::challenge(const std::string &payload)
 {
 	auto request = sudo::protocol::decode(payload);
-	if (!request || !detail::is_grantable(request->group) || request->command.empty()) {
+	if (!request || !detail::is_grantable(request->clearance) || request->command.empty()) {
 		refuse("a request sudod can't grant");
 		return;
 	}
@@ -135,25 +135,25 @@ void Session::check(const std::string &signature)
 		refuse(why);
 		return;
 	}
-	const auto group = request_->group == sudo::protocol::ANY_GROUP ? allowance->group : std::uint32_t{request_->group};
-	if (group < allowance->group) {
-		refuse("key " + allowance->comment + " may grant group " + std::to_string(allowance->group) + " at most, not "
-			+ std::to_string(group));
+	const auto clearance = request_->clearance == sudo::protocol::ANY_CLEARANCE ? allowance->clearance : std::uint32_t{request_->clearance};
+	if (clearance < allowance->clearance) {
+		refuse("key " + allowance->comment + " may grant clearance " + std::to_string(allowance->clearance) + " at most, not "
+			+ std::to_string(clearance));
 		return;
 	}
 	command_ = std::make_unique<commands::Command>();
-	if (!command_->start(request_->command, request_->directory, group, why)) {
+	if (!command_->start(request_->command, request_->directory, clearance, why)) {
 		const auto command_exit_code = command_->exit_code_if_not_started();
 		command_.reset();
-		qos::runtime::println("sudod: program {} (group {}): key {} granted group {}, but: {}", accepted_.program,
-			accepted_.group, allowance->comment, group, why);
+		qos::runtime::println("sudod: program {} (clearance {}): key {} granted clearance {}, but: {}", accepted_.program,
+			accepted_.clearance, allowance->comment, clearance, why);
 		send(sudo::protocol::Kind::NOT_STARTED, sudo::protocol::encode_number(command_exit_code) + why);
 		is_closing_ = true;
 		return;
 	}
-	qos::runtime::println("sudod: program {} (group {}): key {} granted group {}: {}", accepted_.program, accepted_.group,
-		allowance->comment, group, detail::words_of(request_->command));
-	send(sudo::protocol::Kind::STARTED, sudo::protocol::encode_number(group));
+	qos::runtime::println("sudod: program {} (clearance {}): key {} granted clearance {}: {}", accepted_.program, accepted_.clearance,
+		allowance->comment, clearance, detail::words_of(request_->command));
+	send(sudo::protocol::Kind::STARTED, sudo::protocol::encode_number(clearance));
 }
 
 bool Session::handle(const sudo::protocol::Frame &frame)

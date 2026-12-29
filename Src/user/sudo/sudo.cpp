@@ -1,7 +1,7 @@
-// sudo [-g GROUP] [-k KEYFILE] COMMAND [ARGUMENTS...]: the program COMMAND
+// sudo [-c CLEARANCE] [-k KEYFILE] COMMAND [ARGUMENTS...]: the program COMMAND
 // with these arguments, as they are (no shell in between: a bare name is
 // looked for in /sbin, /bin, then /data/bin, else give its path), run by sbin/sudod
-// in GROUP (2 to 9; without -g the most the key may grant), authorised by
+// in CLEARANCE (2 to 9; without -g the most the key may grant), authorised by
 // the private key in KEYFILE (OpenSSH's format, protected by a passphrase;
 // default /etc/sudo_key, sbin/sudokey's). The passphrase is asked on the
 // terminal without echo, or read as the first line of the standard input
@@ -40,14 +40,14 @@ constexpr std::uint32_t TERMINAL_TRIES = 3;	// passphrases typed before giving u
 constexpr std::uint32_t PIECE = 4096;
 
 struct Options {
-	std::uint8_t group = protocol::ANY_GROUP;
+	std::uint8_t clearance = protocol::ANY_CLEARANCE;
 	std::string key = std::string{key_file::DEFAULT_PATH};
 	std::vector<std::string> command;	// the program and its arguments, as given
 };
 
 void usage()
 {
-	qos::runtime::println(qos::runtime::stream::err(), "usage: sudo [-g GROUP] [-k KEYFILE] COMMAND [ARGUMENTS...]");
+	qos::runtime::println(qos::runtime::stream::err(), "usage: sudo [-c CLEARANCE] [-k KEYFILE] COMMAND [ARGUMENTS...]");
 }
 
 std::optional<Options> options_of(const qos::runtime::Arguments &arguments)
@@ -60,13 +60,13 @@ std::optional<Options> options_of(const qos::runtime::Arguments &arguments)
 			return std::nullopt;
 		}
 		const std::string_view value = arguments[++i];
-		if (option == "-g") {
-			std::uint32_t group{};
-			const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), group);
-			if (error != std::errc{} || end != value.data() + value.size() || group < 2 || group > 9) {
+		if (option == "-c" || option == "-g") {	// -g: its name before
+			std::uint32_t clearance{};
+			const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), clearance);
+			if (error != std::errc{} || end != value.data() + value.size() || clearance < 2 || clearance > 9) {
 				return std::nullopt;
 			}
-			options.group = static_cast<std::uint8_t>(group);
+			options.clearance = static_cast<std::uint8_t>(clearance);
 		} else if (option == "-k") {
 			options.key = value;
 		} else {
@@ -243,7 +243,7 @@ std::uint32_t run(const Options &options)
 		return 1;
 	}
 	Connection connection{stream};
-	const auto request = protocol::encode({options.group, qos::runtime::paths::working_directory(), options.command});
+	const auto request = protocol::encode({options.clearance, qos::runtime::paths::working_directory(), options.command});
 	connection.send(protocol::Kind::REQUEST, request);
 	auto answer = connection.wait_for_frame();
 	if (answer && answer->kind == protocol::Kind::CHALLENGE) {

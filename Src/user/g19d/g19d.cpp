@@ -1,5 +1,5 @@
 // g19d: the daemon of the G19's LCD (Docs/G19Daemon.md), started at boot
-// by mods/startup in group 2. Three modes, the menu key goes from one to
+// by mods/startup with clearance 2. Three modes, the menu key goes from one to
 // the next:
 // - text: lines that programs send to the local socket "g19d" (jot -d);
 // - media: the folders and films under FOLDER (data/movies, unless given), chosen

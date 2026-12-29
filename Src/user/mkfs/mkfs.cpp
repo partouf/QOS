@@ -5,7 +5,7 @@
 // progress printed; the boot sector is written last. If the partition is
 // the boot disk's data partition and none is mounted yet, fs mounts it at
 // data as soon as mkfs is done. Refused for the root's partition and a
-// mounted one (ata says why). Needs group 3 or lower. Exit codes: 0 done,
+// mounted one (ata says why). Needs clearance 3 or lower. Exit codes: 0 done,
 // 1 no such disk or partition, 2 wrong arguments, 3 refused or failed.
 #include "fat32_format.h"
 
@@ -137,9 +137,9 @@ int main()
 			"mkfs: a label is at most 11 letters, digits, spaces and !#$%&'()-@^_`{{}}~");
 		return detail::WRONG_ARGUMENTS;
 	}
-	if (qos::runtime::group() > programs::GROUP_PRIVILEGED_USERS) {
-		qos::runtime::println(qos::runtime::stream::err(), "mkfs: needs group {} or lower; this program runs in group {}",
-			programs::GROUP_PRIVILEGED_USERS, qos::runtime::group());
+	if (qos::runtime::clearance() > programs::CLEARANCE_PRIVILEGED_USERS) {
+		qos::runtime::println(qos::runtime::stream::err(), "mkfs: requires clearance {}; this program has clearance {}",
+			programs::CLEARANCE_PRIVILEGED_USERS, qos::runtime::clearance());
 		return detail::FAILED;
 	}
 	const auto disk = static_cast<ata::Disk>(*disk_number);

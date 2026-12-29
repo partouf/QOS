@@ -36,7 +36,7 @@ void print_header()
 
 void print_file(const FileEntry &file)
 {
-	std::println("{:<5} {:>3} {:>6} {:>5} {:>9}  {}", attribute_text(file.attributes), file.group, file.sector, file.span(),
+	std::println("{:<5} {:>3} {:>6} {:>5} {:>9}  {}", attribute_text(file.attributes), file.clearance, file.sector, file.span(),
 		file.size, file.name);
 }
 

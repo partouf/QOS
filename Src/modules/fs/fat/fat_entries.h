@@ -237,22 +237,22 @@ bool is_named(const Found &found, std::string_view part);
 // chkdsk, Windows and Linux accept it (they show the long name and ignore
 // what the alias says). They make a new alias when they rename or copy a
 // file, so the mark goes then, as +x does on FAT under Linux. The
-// extension's third character is the executable's owning group: an ASCII
-// digit ("QX2": group 2); anything else (' ', what QOS writes when it marks
-// a file) the default, GROUP_DEFAULT.
+// extension's third character is the executable's owning clearance: an ASCII
+// digit ("QX2": clearance 2); anything else (' ', what QOS writes when it marks
+// a file) the default, CLEARANCE_DEFAULT.
 constexpr char EXECUTABLE_EXTENSION[2] = {'Q', 'X'};
 bool is_executable(const DirEntry &entry);
 
-// FAT keeps no owning group (Docs/FileSys.txt): every file and directory is
-// in GROUP_DEFAULT, the lowest, but an executable whose alias's extension
-// has a digit as its third character is in that group (intentionally
+// FAT keeps no owning clearance (Docs/FileSys.txt): every file and directory is
+// in CLEARANCE_DEFAULT, the lowest, but an executable whose alias's extension
+// has a digit as its third character is in that clearance (intentionally
 // off-spec, as the mark)
-constexpr std::uint32_t GROUP_DEFAULT = 9;
-// A module (ATTR_SYSTEM: fs's module flag, which only groups 0 and 1 may
-// set) is in group 1, as the build gives modules on QOS's own volume:
-// QKernel loads modules of groups 0 and 1 only
-constexpr std::uint32_t GROUP_MODULES = 1;
-std::uint32_t group_of(const DirEntry &entry);
+constexpr std::uint32_t CLEARANCE_DEFAULT = 9;
+// A module (ATTR_SYSTEM: fs's module flag, which only clearances 0 and 1 may
+// set) is with clearance 1, as the build gives modules on QOS's own volume:
+// QKernel loads modules of clearances 0 and 1 only
+constexpr std::uint32_t CLEARANCE_MODULES = 1;
+std::uint32_t clearance_of(const DirEntry &entry);
 
 // A FAT file with the attribute SYSTEM is a module (fs::MODULE), as the QOS
 // format's ATTR_MODULE: a ring 0 module QKernel may load

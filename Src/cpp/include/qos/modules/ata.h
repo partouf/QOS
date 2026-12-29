@@ -118,13 +118,13 @@ constexpr std::uint8_t SMART_EXCEEDED = 1;
 // disks (an installer on a CD: sbin/installer, tools/make_survey_disk.sh).
 // Prints a line saying so, with the calling program. True too if the disk
 // could be written already; false if there is no such disk. Daemons and
-// up (groups 0-2).
+// up (clearances 0-2).
 [[nodiscard]] bool allow_writes(Disk disk);
 
 // The last disk commands sent (AHCI only), for finding out afterwards what
 // changed a disk: ata::history(out) -> how many CommandRecords were copied
 // into out (whole records, oldest first; at most HISTORY_SIZE are kept).
-// Daemons and up (groups 0-2: probed).
+// Daemons and up (clearances 0-2: probed).
 constexpr std::uint32_t HISTORY_SIZE = 1024;
 enum class CommandResult : std::uint8_t {
 	DONE = 0,
@@ -300,8 +300,8 @@ static_assert(sizeof(Partition) == 104);
 // partition(), TABLE_CHANGED on TOPIC). Partitions are named by their
 // number (Partition::number), not their index. An MBR keeps its boot code
 // (QOS's own boot sector) and disk signature; a GPT gets random GUIDs
-// (the module randomness). For programs of groups 0 to 3
-// (programs::GROUP_PRIVILEGED_USERS and up); a program of a higher group
+// (the module randomness). For programs of clearances 0 to 3
+// (programs::CLEARANCE_PRIVILEGED_USERS and up); a program of a higher clearance
 // number that calls one is ended.
 //
 // Refused, with the Change saying why: a partition outside the disk or the
@@ -393,7 +393,7 @@ static_assert(sizeof(PartitionType) == 20);
 // sectors from data (at least count * 512 bytes) were written (as write():
 // a sector into the cache, more straight to the disk). Refused for the
 // root's partition, a mounted one, and as the table changes are for a disk
-// QOS only reads. Groups 0 to 3, as the table changes. Exported with lba
+// QOS only reads. Clearances 0 to 3, as the table changes. Exported with lba
 // in two halves: call the overload.
 [[nodiscard]] Change write_volume(Disk disk, std::uint32_t number, std::uint32_t lba_low, std::uint32_t lba_high,
 	std::uint32_t count, std::span<const std::byte> data);
@@ -407,7 +407,7 @@ static_assert(sizeof(PartitionType) == 20);
 // ata::finish_volume(disk, number) -> what was written to partition number
 // put on the medium (the disk flushed) and VOLUME_WRITTEN published, so a
 // file system module can take the new volume at once (fs mounts the boot
-// disk's data partition). Groups 0 to 3.
+// disk's data partition). Clearances 0 to 3.
 [[nodiscard]] Change finish_volume(Disk disk, std::uint32_t number);
 
 // What fs uses of a disk (ata::claim), so no table change or write_volume
@@ -438,9 +438,9 @@ enum class Use : std::uint32_t {
 // already controls the machine and its disks; a QOS that runs from its
 // own disk refuses every call (NOT_FROM_MEMORY), so nothing it runs can
 // reach the sectors its files, keys and modules are in. On top of that,
-// for programs of groups 0 and 1 only (programs::GROUP_MODULES and up: a
-// program of a higher group number that calls one is ended), and the
-// group check is QKernel's, at every call.
+// for programs of clearances 0 and 1 only (programs::CLEARANCE_MODULES and up: a
+// program of a higher clearance number that calls one is ended), and the
+// clearance check is QKernel's, at every call.
 //
 // The sectors go through the module's cache as every other read and
 // write does, so a read gives the newest contents (what was written last,
@@ -471,8 +471,8 @@ enum class RawResult : std::uint32_t {
 // ata::flush_all() -> whether everything written to every disk so far is
 // on the medium, as flush() does it for each disk that can be written
 // (not those only read, from a disk in memory). For whoever is about to
-// restart the machine (sbin/reboot, then acpi::restart): programs of groups
-// 0-3 (programs::GROUP_PRIVILEGED_USERS and up).
+// restart the machine (sbin/reboot, then acpi::restart): programs of clearances
+// 0-3 (programs::CLEARANCE_PRIVILEGED_USERS and up).
 [[nodiscard]] bool flush_all();
 
 } // namespace ata

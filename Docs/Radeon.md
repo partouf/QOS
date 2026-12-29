@@ -79,7 +79,7 @@ it says `NO_MODE`: then a mode has to be set first (`Docs/Graphics.md`).
 There are two pictures: the GPU draws in the one that isn't shown, `flip`
 shows it from the next frame on. `screen_on`, `fill`, `copy`, `put` (pixels
 from the processor, for text), `flip` and `screen_off` are for trying this out
-through `probed`: groups 0 to 2 only. `text_on` has the terminals drawn in a
+through `probed`: clearances 0 to 2 only. `text_on` has the terminals drawn in a
 picture (`Graphics.md`), and gives `channels` the other one to draw whole
 pictures of programs in, with the same flip (`LinuxGraphics.md`). While pictures are on, nothing that is printed shows,
 an exception's line neither.

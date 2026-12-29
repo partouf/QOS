@@ -59,7 +59,7 @@ std::optional<Frame> take_frame(std::string &received, const std::uint32_t most_
 std::string encode(const Request &request)
 {
 	std::string out;
-	out += static_cast<char>(request.group);
+	out += static_cast<char>(request.clearance);
 	out += request.directory;
 	out += '\0';
 	for (const auto &word : request.command) {

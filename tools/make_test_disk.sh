@@ -4,7 +4,7 @@
 # programs), the FAT32 data partition (tools/make_data_disk.sh) gets the
 # test programs (TEST_PROGRAMS in tools/build_lib.sh, and the ports' test/
 # programs that ./ports.sh --programs built, such as zexample) in test/,
-# marked executable as QOS marks them (an alias NAME~N.QX, group 9:
+# marked executable as QOS marks them (an alias NAME~N.QX, clearance 9:
 # tools/fat_mark_executable.py). Programs find them as data/test/NAME. The
 # other programs, DATA_PROGRAMS and the ports' (data/bin/NAME), go into bin/, which is in $PATH,
 # what they read (DATA_SHARE) where it says (share/...):

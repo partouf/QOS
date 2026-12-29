@@ -17,7 +17,7 @@ namespace qos::signatures::detail {
 constinit signed_file::TrustedKey *keys = nullptr;
 constinit std::uint32_t key_count = 0;
 
-// The key file's text, if stage 2 loaded it (of group 0)
+// The key file's text, if stage 2 loaded it (of clearance 0)
 std::string_view key_file_text(const BootInfo &boot_info)
 {
 	for (std::uint32_t i = 0; i < boot_info.file_count; ++i) {
@@ -67,7 +67,7 @@ QOS_CALL void init(const BootInfo &boot_info)
 	if (text.empty()) {
 		vga_print(" (no "sv);
 		vga_print(KEY_FILE);
-		vga_print(" of group 0)"sv);
+		vga_print(" that requires clearance 0)"sv);
 	} else if (counted.keys != 0 && room == nullptr) {
 		vga_print(" (no memory for them)"sv);
 	}

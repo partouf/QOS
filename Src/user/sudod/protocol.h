@@ -4,12 +4,12 @@
 // bytes, least significant first) and that many bytes. Built into both
 // programs (sbin/sudo's CMakeLists.txt names these files).
 //
-//   sudo  -> REQUEST    the group (ANY_GROUP: the most the key may grant),
+//   sudo  -> REQUEST    the clearance (ANY_CLEARANCE: the most the key may grant),
 //                       the working directory and the command's words
 //   sudod -> CHALLENGE  CHALLENGE_SIZE random bytes, for this request only
 //   sudo  -> SIGNATURE  an SSH signature (SSHSIG, namespace NAMESPACE) of
 //                       signed_text(challenge, request)
-//   sudod -> REFUSED    why (text); or STARTED, the granted group; or
+//   sudod -> REFUSED    why (text); or STARTED, the granted clearance; or
 //                       NOT_STARTED, the exit code sh would give (126 or
 //                       127) and why
 //   sudo  -> INPUT ..., INPUT_END
@@ -25,7 +25,7 @@ namespace sudo::protocol {
 constexpr std::string_view SOCKET = "sudod";
 constexpr const char *NAMESPACE = "qos-sudo";
 constexpr std::uint32_t CHALLENGE_SIZE = 32;
-constexpr std::uint8_t ANY_GROUP = 0xFF;
+constexpr std::uint8_t ANY_CLEARANCE = 0xFF;
 
 enum class Kind : std::uint8_t {
 	REQUEST = 1,
@@ -47,7 +47,7 @@ struct Frame {
 };
 
 struct Request {
-	std::uint8_t group;	// 2 .. 9, or ANY_GROUP
+	std::uint8_t clearance;	// 2 .. 9, or ANY_CLEARANCE
 	std::string directory;	// the caller's working directory, absolute
 	std::vector<std::string> command;	// the program, then its arguments: run as they are, no shell
 };

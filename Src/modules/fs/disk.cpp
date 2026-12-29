@@ -186,10 +186,10 @@ bool qos_fs_status(const std::string_view path, Listed &result)
 	if (!path.empty() && qos_fs->open(path, file)) {	// "": the root
 		result = layers::entry_named(layers::name_of(path), Type::REGULAR, file.size);
 		result.flags = (file.executable ? EXECUTABLE : 0) | (file.core ? CORE : 0) | (file.module ? MODULE : 0);
-		result.group = file.group;
+		result.clearance = file.clearance;
 	} else if (path.empty() || qos_fs->is_directory(path)) {
 		result = layers::entry_named(layers::name_of(path), Type::DIRECTORY, NO_SIZE);
-		result.group = qos::storage::fs::GROUP_USERS;
+		result.clearance = qos::storage::fs::CLEARANCE_USERS;
 	} else {
 		return false;
 	}
@@ -202,7 +202,7 @@ bool qos_fs_entry(const std::string_view directory, const std::uint32_t index, L
 	std::uint64_t size = 0;
 	Type type = Type::REGULAR;
 	std::uint32_t flags = 0;
-	std::uint32_t group = qos::storage::fs::GROUP_USERS;	// a directory
+	std::uint32_t clearance = qos::storage::fs::CLEARANCE_USERS;	// a directory
 	qos::storage::fs::FileEntry file_entry;
 	qos::storage::fs::DirEntry dir_entry;
 	const auto table_files = qos_fs->file_count(directory);
@@ -215,7 +215,7 @@ bool qos_fs_entry(const std::string_view directory, const std::uint32_t index, L
 		flags = (file_entry.attributes & qos::storage::fs::ATTR_EXECUTABLE) != 0 ? EXECUTABLE : 0;
 		flags |= file_entry.attributes == qos::storage::fs::ATTR_CORE ? CORE : 0;
 		flags |= (file_entry.attributes & qos::storage::fs::ATTR_MODULE) != 0 ? MODULE : 0;
-		group = file_entry.group;
+		clearance = file_entry.clearance;
 	} else if (directory.empty() && qos_fs->vdir_entry(index - table_files, dir_entry)) {
 		name = dir_entry.name_view();
 		size = NO_SIZE;
@@ -225,7 +225,7 @@ bool qos_fs_entry(const std::string_view directory, const std::uint32_t index, L
 	}
 	result = layers::entry_named(name, type, size);
 	result.flags = flags;
-	result.group = group;
+	result.clearance = clearance;
 	return true;
 }
 
@@ -399,10 +399,10 @@ std::uint32_t write(const std::string_view path, const std::uint64_t offset, con
 	return ok ? done : FAILED;
 }
 
-bool create(const std::string_view path, const std::uint32_t group)
+bool create(const std::string_view path, const std::uint32_t clearance)
 {
 	const bool done = detail::fat_volume != nullptr ? detail::fat_volume->create(path)
-		: detail::qos_fs->create(path, static_cast<std::uint8_t>(group));
+		: detail::qos_fs->create(path, static_cast<std::uint8_t>(clearance));
 	call_log::call("create", path, {}, done ? "done" : "failed");
 	return done;
 }

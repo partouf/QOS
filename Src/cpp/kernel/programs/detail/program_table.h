@@ -67,8 +67,8 @@ void ask_to_end(ProgramEntry &entry, std::uint32_t exit_code);
 bool is_started_from(std::uint32_t number, std::uint32_t ancestor);
 
 // Whether caller may end number (END): it started it (or one of the
-// programs it was started from), or caller is privileged (groups 0 to 2:
-// the system, modules, the daemons) and number's group is caller's or a
+// programs it was started from), or caller is privileged (clearances 0 to 2:
+// the system, modules, the daemons) and number's clearance is caller's or a
 // less privileged one: a daemon such as probed ends what hangs
 bool may_end(std::uint32_t caller, std::uint32_t number);
 

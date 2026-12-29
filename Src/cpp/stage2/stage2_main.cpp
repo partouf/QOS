@@ -83,12 +83,12 @@ constexpr std::uint32_t PAGE = 4096;
 
 // Load the file at path to address and list it in boot_info; the address
 // after it (on the next page), or address unchanged if it doesn't exist,
-// belongs to a group above highest_group, doesn't fit or the table is full
+// belongs to a clearance above highest_clearance, doesn't fit or the table is full
 std::uintptr_t load_boot_file(qos::storage::QosFs &fs, const std::string_view path, const std::uintptr_t address,
-	const std::uint8_t highest_group)
+	const std::uint8_t highest_clearance)
 {
 	qos::storage::FileSystem::File file;
-	if (boot_info.file_count == qos::BootInfo::FILES_MAX || !fs.open(path, file) || file.group > highest_group
+	if (boot_info.file_count == qos::BootInfo::FILES_MAX || !fs.open(path, file) || file.clearance > highest_clearance
 		|| address + file.size > qos::FILES_END || !fs.read(file, reinterpret_cast<void *>(address))) {
 		return address;
 	}
@@ -130,18 +130,18 @@ void start_kernel(const std::uint8_t boot_drive)
 	vga_println(" bytes"sv);
 
 	// The modules it takes to read the disk (pci: ata finds AHCI
-	// controllers through it), of the system's or the modules' group;
+	// controllers through it), of the system's or the modules' clearance;
 	// QKernel loads everything else through them. And the keys QKernel
-	// checks their signatures with, only of the system's group
+	// checks their signatures with, only of the system's clearance
 	// (Docs/Signing.md).
-	constexpr std::uint8_t GROUP_SYSTEM = 0;
-	constexpr std::uint8_t GROUP_MODULES = 1;
+	constexpr std::uint8_t CLEARANCE_SYSTEM = 0;
+	constexpr std::uint8_t CLEARANCE_MODULES = 1;
 	boot_info.file_count = 0;
 	auto address = qos::FILES_ADDRESS;
-	address = load_boot_file(fs, "mods/pci"sv, address, GROUP_MODULES);
-	address = load_boot_file(fs, "mods/ata"sv, address, GROUP_MODULES);
-	address = load_boot_file(fs, "mods/fs"sv, address, GROUP_MODULES);
-	load_boot_file(fs, "etc/trusted_keys"sv, address, GROUP_SYSTEM);
+	address = load_boot_file(fs, "mods/pci"sv, address, CLEARANCE_MODULES);
+	address = load_boot_file(fs, "mods/ata"sv, address, CLEARANCE_MODULES);
+	address = load_boot_file(fs, "mods/fs"sv, address, CLEARANCE_MODULES);
+	load_boot_file(fs, "etc/trusted_keys"sv, address, CLEARANCE_SYSTEM);
 
 	find_ram_disk(boot_drive, boot_info);
 	read_memory_map(boot_info);

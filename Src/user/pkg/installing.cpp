@@ -85,11 +85,11 @@ bool remove_link(const std::string_view path, const std::string_view package)
 std::string why_not_writable(const std::string_view path)
 {
 	fs::Entry entry;
-	if (!fs::status(path, entry) || entry.group >= qos::runtime::group()) {
+	if (!fs::status(path, entry) || entry.clearance >= qos::runtime::clearance()) {
 		return {};
 	}
-	return "/" + std::string{path} + " is group " + std::to_string(entry.group) + "'s, pkg runs in group "
-		+ std::to_string(qos::runtime::group()) + ": as group " + std::to_string(entry.group)
+	return "/" + std::string{path} + " requires clearance " + std::to_string(entry.clearance) + ", pkg has clearance "
+		+ std::to_string(qos::runtime::clearance()) + ": with clearance " + std::to_string(entry.clearance)
 		+ " or lower, sudo pkg ...";
 }
 
@@ -246,8 +246,8 @@ std::expected<InstalledPackage, std::string> install(const Cache &cache, const S
 		return std::unexpected(manifest.name + " " + manifest.version + ": its manifest isn't in the cache (pkg update)");
 	}
 	const bool has_volume_files = std::ranges::any_of(manifest.files, detail::is_on_volume);
-	if (has_volume_files && qos::runtime::group() > programs::GROUP_PRIVILEGED_USERS) {
-		return std::unexpected(manifest.name + ": its files on the QOS volume go through sbin/update, for groups 0 to 3: sudo pkg");
+	if (has_volume_files && qos::runtime::clearance() > programs::CLEARANCE_PRIVILEGED_USERS) {
+		return std::unexpected(manifest.name + ": its files on the QOS volume go through sbin/update, which requires clearance 3: sudo pkg");
 	}
 	// System files: none another package has; one that was there before
 	// (not this package's) is replaced, and the package can't be removed

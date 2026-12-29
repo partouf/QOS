@@ -144,7 +144,7 @@ int lua_disk_flush(lua_State *lua)
 }
 
 // Lua: qos.show(terminal) -> ok: the terminal (0-7) on the screen, as
-// Alt+F1 .. Alt+F8 do (channels::show: groups 0 to 2)
+// Alt+F1 .. Alt+F8 do (channels::show: clearances 0 to 2)
 int lua_show(lua_State *lua)
 {
 	lua_pushboolean(lua, channels::show(static_cast<channels::Terminal>(lua_state::checked_word(lua, 1))));

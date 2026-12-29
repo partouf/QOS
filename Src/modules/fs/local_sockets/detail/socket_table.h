@@ -58,7 +58,7 @@ struct Connection {
 	std::uint32_t listener_generation;
 	std::uint64_t arrival;		// accept takes the oldest first
 	std::uint32_t client_program;
-	std::uint32_t client_group;
+	std::uint32_t client_clearance;
 };
 
 struct ListenerEntry {

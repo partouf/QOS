@@ -21,8 +21,8 @@
 ; Attribute byte: flags (see qos/storage/fs.h), except the special value FS_ATTR_CORE
 %define FS_ATTR_EXECUTABLE	0x01	; a program QKernel may run
 %define FS_ATTR_MODULE		0x02	; a ring 0 module QKernel may load
-; File entry group (qos/storage/fs.h: GROUP_SYSTEM ... GROUP_LOWEST)
-%define FS_GROUP_SYSTEM		0
+; File entry clearance (qos/storage/fs.h: CLEARANCE_SYSTEM ... CLEARANCE_LOWEST)
+%define FS_CLEARANCE_SYSTEM		0
 %define FS_ATTR_CORE		0xFF	; QCore / QCore2: the only files the loaders accept (all bits)
 
 
@@ -45,7 +45,7 @@ struc FS_FILE_ENTRY
 	.name:			resb FS_NAME_LENGTH
 	.attributes:		resb 1
 	.sector:		resw 1		; first sector of the file
-	.group:			resb 1		; the owning group: 0 system (the core files: FS_FILE leaves it 0) ... 9
+	.clearance:			resb 1		; the owning clearance: 0 system (the core files: FS_FILE leaves it 0) ... 9
 	.size:			resd 1		; size in bytes
 endstruc
 

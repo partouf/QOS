@@ -25,7 +25,7 @@ bool reserve_for_data(ata::Disk disk, const ata::Partition &partition);
 void data_mounted(ata::Disk disk, const ata::Partition &partition, VolumeKind kind);
 void data_failed(ata::Disk disk, const ata::Partition &partition);
 
-// fs::MOUNTS_FILE's mounts, if its group allows (fs's init, after the data
+// fs::MOUNTS_FILE's mounts, if its clearance allows (fs's init, after the data
 // partition); what can't be mounted is said on the screen
 void mount_configured();
 

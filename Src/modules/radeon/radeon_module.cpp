@@ -155,7 +155,7 @@ std::uint32_t init(const qos::module_api::Environment &)
 	return 0;
 }
 
-constexpr std::uint32_t DAEMONS_AND_UP = qos::module_api::up_to_group(programs::GROUP_DAEMONS);
+constexpr std::uint32_t DAEMONS_AND_UP = qos::module_api::up_to_clearance(programs::CLEARANCE_DAEMONS);
 
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>)>(radeon::card)>("card"),

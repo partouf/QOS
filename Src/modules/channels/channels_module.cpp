@@ -322,7 +322,7 @@ bool channels::inject(const Terminal terminal, const std::span<const char> text)
 namespace channels::detail {
 
 // Showing a terminal: also for daemons (probed's qos.show)
-constexpr std::uint32_t DAEMONS_AND_UP = qos::module_api::up_to_group(programs::GROUP_DAEMONS);
+constexpr std::uint32_t DAEMONS_AND_UP = qos::module_api::up_to_clearance(programs::CLEARANCE_DAEMONS);
 
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<channels::write>("write"),

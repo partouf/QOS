@@ -7,7 +7,7 @@
 // (listing.h, output.h for what each option does). -l shows when each was
 // last written and -t sorts by it, where times are kept (FAT, /tmp; not
 // the QOS volume), and for files on ext4 their mode, uid and gid instead of
-// QOS's rwx and group. "ls -lR /" lists the whole disk. A name that doesn't
+// QOS's rwx and clearance. "ls -lR /" lists the whole disk. A name that doesn't
 // exist: "ls: no such file or directory: NAME"
 // on the standard error. Exits with 0, 1 if a name doesn't exist, 2 for an
 // unknown option.

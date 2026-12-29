@@ -1,14 +1,14 @@
 // grouptest probe|fault|raw DISK: what ends a program. "probe": calls the module
 // probe (probe::control(0), CR0), which only daemons and the system may
-// call (Export::flags' group limit): in group 2 or lower it prints CR0 and
-// exits with 0; in a higher group QKernel ends it at the call (exit code
+// call (Export::flags' clearance limit): with clearance 2 or lower it prints CR0 and
+// exits with 0; with a higher one QKernel ends it at the call (exit code
 // 128 + 31, SIGSYS). "fault": reads address 0, a page fault: QKernel ends
 // it (128 + 11, SIGSEGV) and its processor goes on. "raw DISK": unlocks
-// disk DISK (ata::allow_writes, groups 0-2), then reads its sector 0 and
+// disk DISK (ata::allow_writes, clearances 0-2), then reads its sector 0 and
 // writes a pattern over sectors 0 and 1 through ata's raw calls (groups
-// 0-1, only while QOS runs from a disk in memory): in group 1 on a QOS
+// 0-1, only while QOS runs from a disk in memory): with clearance 1 on a QOS
 // running from its own disk each prints NOT_FROM_MEMORY (2) and the disk
-// stays as it was; in group 2 QKernel ends it at the first raw call (128 +
+// stays as it was; with clearance 2 QKernel ends it at the first raw call (128 +
 // 31). Exits with 2 for bad arguments.
 #include "qos/modules/ata.h"
 #include "qos/modules/probe.h"

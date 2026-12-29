@@ -145,13 +145,13 @@ contents go into the signed `manifest.json`:
   format allows 12), and only `pkg` uses it. A shared one could go to
   `data/lib` once a second program uses it.
 - **`pkg` is in `sbin/`** (`DAEMON_PROGRAMS`; the user's choice,
-  2026-12-23): `pkg list`, `info` and `update` work from any group, but
+  2026-12-23): `pkg list`, `info` and `update` work from any clearance, but
   linking a package's commands (`etc/links.conf`) and libraries
-  (`etc/libpaths`, both of group 4 on the image) takes `sudo pkg ...`
-  from group 5, and `sudo` runs it in group 3. In `data/bin` (where it was
+  (`etc/libpaths`, both of clearance 4 on the image) takes `sudo pkg ...`
+  from clearance 5, and `sudo` runs it with clearance 3. In `data/bin` (where it was
   first, to keep a place free on the QOS volume) anyone may replace the
-  file, and the next `sudo pkg` would run that in group 3; `sbin/` is
-  signed and only lower groups may change it. Everything else it writes is
+  file, and the next `sudo pkg` would run that with clearance 3; `sbin/` is
+  signed and only lower clearances may change it. Everything else it writes is
   on the data partition.
 - **The settings file** is `data/etc/bindist.conf` if there is one (a
   test, a mirror), else `etc/bindist.conf`, or `--config FILE`. It is not
@@ -280,7 +280,7 @@ in a second version or application), or a change to the service.
 file: the block table and trailer (`qos/signed_file.h`, Monocypher's
 BLAKE2b EdDSA, `Docs/Signing.md`). `pkg` checks it as `sbin/update` does
 (`Src/cpp/signing/signed_file.cpp` and Monocypher compiled in): against
-`etc/trusted_keys` (only while it is of group 0), release keys always,
+`etc/trusted_keys` (only while it is of clearance 0), release keys always,
 development keys only when the key file lists one, so a release image
 refuses packages signed with the development key. Manifests are checked
 again whenever the cache is read. The manifest is the root of trust: it
@@ -288,7 +288,7 @@ holds the archive's SHA-256 and every file's; BinDist's checksum is
 compared too, but trusted for nothing.
 
 There are no keys for packages alone: the protection is a key file only
-group 0 can write, so a second key file for packages would have to be on
+clearance 0 can write, so a second key file for packages would have to be on
 the QOS volume as well (a decision).
 
 ### Installing: where things go
@@ -322,7 +322,7 @@ module `userenv`); a package's own `bin/` isn't in it. The options:
 
 | | | costs |
 |---|---|---|
-| a link in `etc/links.conf` (**built**, 2026-12-23) | `fs` follows it; `sh` follows the links of a command before it starts it (`programs.cpp`, `followed`), so QKernel starts `data/pkg/NAME/bin/CMD` itself and finds its `../lib` | only where nothing else is (another file there is left, with a warning); `etc/links.conf` must be writable by `pkg`'s group (on the image group 4: from group 5, as over ssh, the links aren't made, with a warning); a program started by another way than `sh` (`posix_spawn` with the link's path) runs with the link's directory for its libraries |
+| a link in `etc/links.conf` (**built**, 2026-12-23) | `fs` follows it; `sh` follows the links of a command before it starts it (`programs.cpp`, `followed`), so QKernel starts `data/pkg/NAME/bin/CMD` itself and finds its `../lib` | only where nothing else is (another file there is left, with a warning); `etc/links.conf` must be writable by `pkg`'s clearance (on the image clearance 4: from clearance 5, as over ssh, the links aren't made, with a warning); a program started by another way than `sh` (`posix_spawn` with the link's path) runs with the link's directory for its libraries |
 | a launcher script in `data/bin` (built first, replaced) | `#!/bin/sh`, `# pkg: NAME`, `/data/pkg/NAME/bin/CMD $@` | one `sh` per run; `$@` splits arguments again (quoting is lost); `pkg` replaces such a launcher of a package's with its link |
 | the program copied to `data/bin` | no `sh` | twice the space; its `../lib` is `data/lib` |
 | `data/pkg/*/bin` in `$PATH` | nothing written | a change in `userenv` (the initial `PATH`), a directory per package to search |
@@ -341,7 +341,7 @@ not from `data/pkg/NAME/` (`manifest.h`, `system_place_of`):
 
 | place | path | who writes it |
 |---|---|---|
-| the QOS volume | `QKernel`, or `bin/`, `sbin/`, `lib/`, `etc/` or `mods/` and a name of up to 12 characters (the QOS format's; one level), not `etc/links.conf`, `etc/libpaths` (`pkg` writes them line by line) or `etc/update.new` (`update`'s) | `sbin/update` (group 1), asked by `pkg` |
+| the QOS volume | `QKernel`, or `bin/`, `sbin/`, `lib/`, `etc/` or `mods/` and a name of up to 12 characters (the QOS format's; one level), not `etc/links.conf`, `etc/libpaths` (`pkg` writes them line by line) or `etc/update.new` (`update`'s) | `sbin/update` (clearance 1), asked by `pkg` |
 | the data partition | `data/...`, not `data/pkg/...` or `data/var/pkg/...` | `pkg` itself, as its other files (`.pkgnew`, checked, renamed) |
 
 A system file and a file of the package's directory can't share a path
@@ -354,7 +354,7 @@ other there. Libraries in a system `lib/` don't add a line to
 installed package has refuses the install ("/bin/linux is linux's"); one
 that exists and wasn't this package's (an older version's) is
 **replaced**, and the record lists it (`replaced bin/linux`). A package
-with files for the QOS volume needs `pkg` in groups 0 to 3 (`sudo pkg`),
+with files for the QOS volume needs `pkg` with clearances 0 to 3 (`sudo pkg`),
 else it is refused before anything is written. The archive is unpacked
 as usual, files for the QOS volume into `pkg`'s own `/tmp`
 (`tmp/system/PATH`, `layout::SYSTEM_STAGING`); each of those is then sent
@@ -368,20 +368,20 @@ again).
 
 **`update`'s side** (`Src/user/update/installing.cpp`, requests in
 `protocol.h`): `package-file TARGET SIZE MANIFEST SIGNATURE` followed by
-the manifest, its signature and the file. It refuses a caller of a group
+the manifest, its signature and the file. It refuses a caller of a clearance
 above 3, a target that isn't a place on the QOS volume, a manifest whose
 signature isn't valid against `etc/trusted_keys` (only while that is of
-group 0; development keys only when the key file lists one, as for
+clearance 0; development keys only when the key file lists one, as for
 modules), a manifest that doesn't list TARGET as a system file, and a file
 whose size or SHA-256 isn't the manifest's (SHA-256 of its own,
 `Src/cpp/signing/sha256.cpp`, FIPS 180-4: `update` has no OpenSSL). Then
 it writes `etc/update.new`, marks it executable if the manifest says so,
 reads it back and renames it over TARGET. A library replaced this way is used by the
 programs started once no program has the old one loaded, larger or not
-(`Docs/SharedLibraries.md`, "When the program ends"). The file is then of group 1
-(`update`'s: `fs` gives a file its creator's group and has no export to
-change it), so only groups 0 and 1 change it afterwards: `bin/linux` from
-a package can't be replaced from group 2 to 5 as the image's (group 4)
+(`Docs/SharedLibraries.md`, "When the program ends"). The file is then of clearance 1
+(`update`'s: `fs` gives a file its creator's clearance and has no export to
+change it), so only clearances 0 and 1 change it afterwards: `bin/linux` from
+a package can't be replaced from clearance 2 to 5 as the image's (clearance 4)
 could. `package-remove TARGET MANIFEST SIGNATURE` removes TARGET if the
 signed manifest lists it and the file there is the listed one (size and
 SHA-256); a TARGET that isn't there is removed already. `update` reads
@@ -448,7 +448,7 @@ the package `pkg` (`tools/pkg_stage_pkg.sh`). Never in them: `probe`,
   first, in a form the older one can install, and raise `NEEDS_PKG`. The
   `update` daemon is the new one only after a restart. `pkg`'s need of
   `fs::replace_kernel` is left out (`without_needs` in its `pkginfo.json`):
-  a `pkg` from before takes an export only group 1 may call for missing;
+  a `pkg` from before takes an export only clearance 1 may call for missing;
 - so a machine from before all this: `pkg install pkg`, restart, `pkg
   install qos-system`, restart, `pkg install qos-sbin`. (`qos-system` 0.1.0
   and 0.1.1 had `sbin/` programs too: where one of them is installed, `pkg`
@@ -464,19 +464,19 @@ publishing; the version after a refused one mended it. The way from before
 cut in the middle, a real machine.
 
 **Tested** (64-bit, a copy of `Output/test64.img`, the mock on port 8766,
-`sbin/probed` in group 2 running each step, 2026-12-23): `linux` (the
+`sbin/probed` with clearance 2 running each step, 2026-12-23): `linux` (the
 system files `bin/linux`, `Output/x86_64/linux.prt`, and
 `data/linuxbase/lib/libbase.txt`): installed, `update` logged "installed
 bin/linux (linux 1.0.0, signed with a development key)", `ls -l /bin`
-showed `linux` of group 1, `files` (marked `(system)`), `verify` intact,
+showed `linux` of clearance 1, `files` (marked `(system)`), `verify` intact,
 `remove` refused; `base` (`etc/basetest` new on the QOS volume, two files
 in `data/basefiles`, `share/README` in its directory): installed, read
 back, `owner /etc/basetest`, removed (`update` logged "removed
 etc/basetest"), `etc/basetest` gone; `thief` (also `bin/linux`):
 refused, "/bin/linux is linux's"; `linux` 1.0.1 (`libbase.txt` replaced by
 `libnew.txt`): `upgrade` removed the old one, put the new one, `remove`
-still refused; `pkg` run in group 4 for `base`: `update` refused its
-`etc/` file ("only for groups 0 to 3"), now refused by `pkg` before
+still refused; `pkg` run with clearance 4 for `base`: `update` refused its
+`etc/` file ("only for clearances 0 to 3"), now refused by `pkg` before
 anything is written.
 
 ### Memory: downloads in /tmp
@@ -521,7 +521,7 @@ needs as requires (`so:libgreet.so >= 1.2.0`, `so:libz.so`, `module:fs`,
 `export:_ZN2fs4readE...`, `package:NAME` as the bare name, with `>=` when
 it has `at_least`). The running system is one more installed
 solvable, `(the running QOS)`, locked, providing the modules, the exports
-programs may call, whichever their group (QKernel checks that when one starts;
+programs may call, whichever their clearance (QKernel checks that when one starts;
 QKernel's module `modules`, what
 `lsmod` lists) and the libraries in `lib/` and in the non-package lines of
 `etc/libpaths`, as far as a package needs them. Jobs: `SOLVER_INSTALL` by

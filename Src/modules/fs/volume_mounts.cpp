@@ -379,9 +379,9 @@ void mount_configured()
 	if (!fs::status(MOUNTS_FILE, file)) {
 		return;
 	}
-	if (file.group > programs::GROUP_DAEMONS) {
+	if (file.clearance > programs::CLEARANCE_DAEMONS) {
 		qos::TextLine line;
-		debug::print(line.add("fs: ").add(MOUNTS_FILE).add(" ignored: its group is ").add_number(file.group)
+		debug::print(line.add("fs: ").add(MOUNTS_FILE).add(" ignored: it requires clearance ").add_number(file.clearance)
 			.add(", 2 or lower is needed\n").view());
 		return;
 	}

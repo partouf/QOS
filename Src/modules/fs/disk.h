@@ -38,7 +38,7 @@ std::uint64_t size(std::string_view path);	// NO_SIZE if not a file
 // Bytes done, FAILED if it failed
 std::uint32_t read(std::string_view path, std::uint64_t offset, std::span<char> buffer);
 std::uint32_t write(std::string_view path, std::uint64_t offset, std::span<const char> data);
-bool create(std::string_view path, std::uint32_t group);	// group: QOS format only (FAT keeps none)
+bool create(std::string_view path, std::uint32_t clearance);	// clearance: QOS format only (FAT keeps none)
 // A new empty directory; on the QOS format in the root only
 bool make_directory(std::string_view path);
 bool truncate(std::string_view path, std::uint64_t size);

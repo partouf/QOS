@@ -85,11 +85,11 @@ using namespace qosfs::write_commands::detail;
 
 namespace qosfs::write_commands::detail {
 
-// A group number, 0 to GROUP_LOWEST
-std::uint8_t parse_group(const std::string &text)
+// A clearance number, 0 to CLEARANCE_LOWEST
+std::uint8_t parse_clearance(const std::string &text)
 {
-	if (text.size() != 1 || text[0] < '0' || text[0] - '0' > GROUP_LOWEST) {
-		throw Error(std::format("group {}: a number from 0 to {}", text, GROUP_LOWEST));
+	if (text.size() != 1 || text[0] < '0' || text[0] - '0' > CLEARANCE_LOWEST) {
+		throw Error(std::format("clearance {}: a number from 0 to {}", text, CLEARANCE_LOWEST));
 	}
 	return static_cast<std::uint8_t>(text[0] - '0');
 }
@@ -101,7 +101,7 @@ namespace qosfs {
 int command_put(Image &image, const Arguments &args, const Options &options)
 {
 	std::uint8_t flags = 0;
-	std::optional<std::uint8_t> group;
+	std::optional<std::uint8_t> clearance;
 	Arguments rest;
 	for (std::size_t i = 0; i < args.size(); ++i) {
 		const std::string &argument = args[i];
@@ -109,14 +109,14 @@ int command_put(Image &image, const Arguments &args, const Options &options)
 			flags |= ATTR_EXECUTABLE;
 		} else if (argument == "-m") {
 			flags |= ATTR_MODULE;
-		} else if (argument == "-g" && i + 1 < args.size()) {
-			group = write_commands::detail::parse_group(args[++i]);
+		} else if ((argument == "-c" || argument == "-g") && i + 1 < args.size()) {
+			clearance = write_commands::detail::parse_clearance(args[++i]);
 		} else {
 			rest.push_back(argument);
 		}
 	}
 	if (rest.size() != 2) {
-		usage_error("put [-x] [-m] [-g GROUP] HOSTFILE PATH");
+		usage_error("put [-x] [-m] [-c CLEARANCE] HOSTFILE PATH");
 	}
 	const std::vector<unsigned char> data = read_host_file(rest[0]);
 	if (data.size() > MAX_FILE_SIZE) {
@@ -149,8 +149,8 @@ int command_put(Image &image, const Arguments &args, const Options &options)
 	if (!entry.core()) {
 		entry.attributes |= flags;
 	}
-	if (group) {
-		entry.group = *group;
+	if (clearance) {
+		entry.clearance = *clearance;
 	}
 	entry.size = static_cast<std::uint32_t>(data.size());
 	fs.write_data(entry, data);
@@ -194,16 +194,16 @@ int command_chmod(Image &image, const Arguments &args, const Options &options)
 	return 0;
 }
 
-int command_chgrp(Image &image, const Arguments &args, const Options &options)
+int command_chclr(Image &image, const Arguments &args, const Options &options)
 {
 	if (args.size() < 2) {
-		usage_error("chgrp GROUP PATH...");
+		usage_error("chclr CLEARANCE PATH...");
 	}
-	const std::uint8_t group = write_commands::detail::parse_group(args[0]);
+	const std::uint8_t clearance = write_commands::detail::parse_clearance(args[0]);
 	FileSystem fs(image);
 	for (std::size_t i = 1; i < args.size(); ++i) {
 		FoundFile found = find_changeable(fs, parse_path(args[i]), options, "change");
-		found.entry().group = group;
+		found.entry().clearance = clearance;
 		fs.write_table(found.table);
 	}
 	return 0;

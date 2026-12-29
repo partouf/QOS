@@ -62,7 +62,7 @@ std::uint32_t limits_call(const std::uintptr_t pointer)
 	const auto target = request.program == 0 ? caller_number : request.program;
 	auto *program = qos::programs::running(target);
 	// reading is open to every program; changing only a program's own, of
-	// those it started, or as a daemon of its group or a less privileged one
+	// those it started, or as a daemon of its clearance or a less privileged one
 	if (request.has_new_limit != 0 && program != nullptr && !qos::programs::may_act_on(caller_number, target)) {
 		return qos::limits::NOT_ALLOWED;
 	}
@@ -156,7 +156,7 @@ std::span<const std::string_view> unpack_arguments(const std::string_view packed
 bool may_lead_to_terminal(const qos::program::Program &caller, const std::uint32_t terminal)
 {
 	if (terminal < channels::TERMINALS) {
-		return caller.group <= ::programs::GROUP_DAEMONS;
+		return caller.clearance <= ::programs::CLEARANCE_DAEMONS;
 	}
 	const auto owns_remote = qos::symbols::find_export<channels::owns_remote>();
 	return owns_remote != nullptr && owns_remote(caller.number, static_cast<channels::Terminal>(terminal));
@@ -192,7 +192,7 @@ std::uint32_t run_call(const std::uintptr_t request_pointer, const std::uintptr_
 	}
 	if (!copied || path.empty() || (arguments.empty() && !packed_arguments.empty())
 		|| request.sharing > qos::run::Sharing::ONLY || (request.flags & ~qos::run::APPEND) != 0
-		|| (request.group != qos::run::CALLERS_GROUP && (request.group < caller->group || request.group > ::programs::GROUP_LOWEST))
+		|| (request.clearance != qos::run::CALLERS_CLEARANCE && (request.clearance < caller->clearance || request.clearance > ::programs::CLEARANCE_LOWEST))
 		|| (request.terminal != qos::run::CALLERS_STREAMS
 			&& !may_lead_to_terminal(*caller, request.terminal))) {
 		return static_cast<std::uint32_t>(Result::INVALID);
@@ -201,7 +201,7 @@ std::uint32_t run_call(const std::uintptr_t request_pointer, const std::uintptr_
 	redirect.sharing = static_cast<::programs::Sharing>(request.sharing);
 	redirect.parent = caller->number;
 	redirect.limits = &caller->limits;	// LIMITS is carried out here too: nothing changes them meanwhile
-	redirect.group = request.group == qos::run::CALLERS_GROUP ? caller->group : request.group;	// never more privilege
+	redirect.clearance = request.clearance == qos::run::CALLERS_CLEARANCE ? caller->clearance : request.clearance;	// never more privilege
 	if (request.terminal != qos::run::CALLERS_STREAMS) {
 		redirect.terminal = request.terminal;
 	}

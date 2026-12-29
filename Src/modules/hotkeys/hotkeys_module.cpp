@@ -94,7 +94,7 @@ bool hotkeys::reload()
 namespace hotkeys::detail {
 
 constexpr qos::module_api::Export EXPORTS[] = {
-	qos::module_api::export_function<hotkeys::reload>("reload", qos::module_api::up_to_group(programs::GROUP_DAEMONS)),
+	qos::module_api::export_function<hotkeys::reload>("reload", qos::module_api::up_to_clearance(programs::CLEARANCE_DAEMONS)),
 };
 
 } // namespace hotkeys::detail

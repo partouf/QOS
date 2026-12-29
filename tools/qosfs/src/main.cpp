@@ -21,15 +21,15 @@ Paths are "name" (root) or "directory/name".
                             (columns: attributes, first sector, sectors, bytes, name)
   cat PATH...               write files to stdout
   get PATH [HOSTFILE]       copy a file out (default: its name here; - = stdout)
-  put [-x] [-m] [-g GROUP] HOSTFILE PATH
+  put [-x] [-m] [-c CLEARANCE] HOSTFILE PATH
                             create a file or replace its contents (- = stdin);
-                            -x marks it executable, -m a module, -g sets its
-                            owning group (0-9; a new file: 4, users); it stays
+                            -x marks it executable, -m a module, -c sets its
+                            owning clearance (0-9; a new file: 4, users); it stays
                             where it is if it fits
   rm PATH...                remove files (their sectors become free)
   chmod +x|-x|+m|-m PATH... set or clear the executable flag (x) or the
                             module flag (m)
-  chgrp GROUP PATH...       set the owning group (0 system, 1 modules, 2 daemons,
+  chclr CLEARANCE PATH...   set the owning clearance (0 system, 1 modules, 2 daemons,
                             3 privileged users, 4 users, up to 9)
   mkdir NAME...             add a directory (a free sector for its table)
   rmdir NAME...             remove empty directories
@@ -64,8 +64,8 @@ int run_on_image(const std::string &command, qosfs::Image &image, const qosfs::A
 		result = qosfs::command_rm(image, args, options);
 	} else if (command == "chmod") {
 		result = qosfs::command_chmod(image, args, options);
-	} else if (command == "chgrp") {
-		result = qosfs::command_chgrp(image, args, options);
+	} else if (command == "chclr") {
+		result = qosfs::command_chclr(image, args, options);
 	} else if (command == "mkdir") {
 		result = qosfs::command_mkdir(image, args, options);
 	} else if (command == "rmdir") {

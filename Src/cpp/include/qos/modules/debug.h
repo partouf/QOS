@@ -23,7 +23,7 @@ void log(std::string_view text);
 
 // The last 64KB of everything that goes to COM1 (the screen's text and
 // log()), kept in memory, also without a serial port. For daemons and up
-// (groups 0-2), so from sbin/probed:
+// (clearances 0-2), so from sbin/probed:
 //   local at = qos.call("_ZN5debug7log_endEv")
 //   print(select(2, qos.call("_ZN5debug8read_logEjSt4spanIcLj4294967295EE", at - 4000, qos.out(4000))))
 //

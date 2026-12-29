@@ -1,7 +1,7 @@
 // cp FROM TO, cp FILE... DIR: files copied (the paths from the working
 // directory): to TO, or into DIR under their own names. A file there is
 // overwritten. The copy keeps the executable flag (a program stays one it
-// can run; MODULE where this program's group may set it). Files only, of
+// can run; MODULE where this program's clearance may set it). Files only, of
 // any size (copied in pieces). Exits with 0, 1 if one wasn't copied, 2 for
 // wrong arguments.
 #include "../filetools/command.h"
@@ -46,8 +46,8 @@ bool copy(const std::string_view given, const std::string_view to)
 	}
 	if (copied->is_module_dropped) {
 		filetools::report(PROGRAM, given,
-			fmt::format("copied, but not marked a module (only groups 0 and 1 may; this program runs in {})",
-				qos::runtime::group()));
+			fmt::format("copied, but not marked a module (requires clearance 1, this program has clearance {})",
+				qos::runtime::clearance()));
 	}
 	return true;
 }

@@ -86,10 +86,10 @@ std::string time_text(const listing::Item &item)
 }
 
 // Whether this program may change it (fs.h: a file or directory of its
-// group or a higher number; never a core file)
+// clearance or a higher number; never a core file)
 bool is_writable(const listing::Item &item)
 {
-	return item.entry.group >= qos::runtime::group() && (item.entry.flags & fs::CORE) == 0;
+	return item.entry.clearance >= qos::runtime::clearance() && (item.entry.flags & fs::CORE) == 0;
 }
 
 // "rwxr-xr-x" of a mode; s and t (S and T without the x) as POSIX ls
@@ -132,7 +132,7 @@ Widths widths_of(const std::span<const listing::Item> items)
 }
 
 // "drwxr-xr-x 1000 1000" on ext4; "drwx 9" elsewhere: what this program may
-// do and QOS's group, as wide as the others when they are listed together
+// do and QOS's clearance, as wide as the others when they are listed together
 std::string access_text(const listing::Item &item, const Widths &widths)
 {
 	if (item.ownership) {
@@ -140,8 +140,8 @@ std::string access_text(const listing::Item &item, const Widths &widths)
 			item.ownership->group, widths.group);
 	}
 	const bool is_executable = is_program(item) || listing::is_directory(item);
-	const char group = item.entry.group <= 9 ? static_cast<char>('0' + item.entry.group) : '?';
-	const auto text = fmt::format("{}r{}{} {}", type_of(item), is_writable(item) ? 'w' : '-', is_executable ? 'x' : '-', group);
+	const char clearance = item.entry.clearance <= 9 ? static_cast<char>('0' + item.entry.clearance) : '?';
+	const auto text = fmt::format("{}r{}{} {}", type_of(item), is_writable(item) ? 'w' : '-', is_executable ? 'x' : '-', clearance);
 	constexpr int MODE_AND_SPACES = 12;
 	return widths.user == 0 ? text : fmt::format("{:<{}}", text, MODE_AND_SPACES + widths.user + widths.group);
 }

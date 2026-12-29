@@ -29,7 +29,7 @@ CSM of a UEFI firmware).
 - **Graphics and sound**: a pixel framebuffer (Bochs VBE, the AMD E-350's
   GPU) with text terminals drawn in it, a Wayland server, HD Audio.
 - **USB**: keyboards (xHCI), disks read only (xHCI, EHCI).
-- **Security**: signed modules and system programs, groups of privilege,
+- **Security**: signed modules and system programs, clearances of privilege,
   `sudo` with SSH keys.
 - **Hardware**: PCI, ACPI tables, temperature sensors of AMD processors,
   performance counters (Intel and AMD).

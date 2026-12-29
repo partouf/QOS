@@ -191,7 +191,7 @@ int lua_modules(lua_State *lua)
 	return 1;
 }
 
-// Lua: qos.exports(module) -> {{id, name, flags, highest_group}, ...}
+// Lua: qos.exports(module) -> {{id, name, flags, highest_clearance}, ...}
 int lua_exports(lua_State *lua)
 {
 	modules::Module module{};
@@ -210,8 +210,8 @@ int lua_exports(lua_State *lua)
 		lua_setfield(lua, -2, "id");
 		lua_pushinteger(lua, symbol.flags);
 		lua_setfield(lua, -2, "flags");
-		lua_pushinteger(lua, symbol.highest_group);
-		lua_setfield(lua, -2, "highest_group");
+		lua_pushinteger(lua, symbol.highest_clearance);
+		lua_setfield(lua, -2, "highest_clearance");
 		const auto name = symbol.name_view();
 		lua_pushlstring(lua, name.data(), name.size());
 		lua_setfield(lua, -2, "name");

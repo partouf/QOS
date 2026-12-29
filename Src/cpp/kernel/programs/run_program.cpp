@@ -64,10 +64,10 @@ QOS_CALL Started start(const ::programs::IfNoFreeCore if_no_free_core, const std
 		return detail::failed(run::Result::NO_CORE);
 	}
 	const detail::DiskFiles disk;	// read straight into the program's pages
-	// in the system's, the modules' or the daemons' group: only with a
+	// in the system's, the modules' or the daemons' clearance: only with a
 	// valid signature (qos/kernel/signatures.h); else its libraries
 	// checked if they are signed, for the privileged programs that share them
-	const detail::SignedFiles files{disk, redirect.group <= signatures::HIGHEST_CHECKED_GROUP
+	const detail::SignedFiles files{disk, redirect.clearance <= signatures::HIGHEST_CHECKED_CLEARANCE
 		? detail::SignedFiles::Need::SIGNED : detail::SignedFiles::Need::LIBRARIES_IF_SIGNED, name};
 	const auto started = detail::load_and_start(*core, name, files, arguments, redirect);
 	if (started.result != run::Result::STARTED && !core->shared) {
@@ -136,10 +136,10 @@ QOS_CALL std::uint32_t run(const ::programs::IfNoFreeCore if_no_free_core, const
 	return start(if_no_free_core, name, arguments, redirect).number;
 }
 
-QOS_CALL std::uint32_t group_of(const std::uint32_t number)
+QOS_CALL std::uint32_t clearance_of(const std::uint32_t number)
 {
 	const auto *entry = detail::running_entry(number);
-	return entry != nullptr ? entry->program.group : ::programs::GROUP_LOWEST;
+	return entry != nullptr ? entry->program.clearance : ::programs::CLEARANCE_LOWEST;
 }
 
 QOS_CALL program::Program *running(const std::uint32_t number)

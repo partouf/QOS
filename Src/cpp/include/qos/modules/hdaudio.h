@@ -46,7 +46,7 @@ constexpr std::uint32_t FAILED = 0xFFFFFFFF;
 constexpr std::uint32_t CHOSEN = 0xFFFFFFFF;
 
 // hdaudio::choose(index) -> whether there is such an output, which is then
-// CHOSEN. Only for modules and programs of groups 0 to 2.
+// CHOSEN. Only for modules and programs of clearances 0 to 2.
 [[nodiscard]] bool choose(std::uint32_t index);
 
 // hdaudio::write(index, samples) -> how many bytes were taken to be played

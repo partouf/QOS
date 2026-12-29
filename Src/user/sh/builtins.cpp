@@ -185,7 +185,7 @@ Result hostname(const std::span<const std::string_view> arguments)
 	return done(status::SUCCESS);
 }
 
-// id: the group the shell runs in (QOS has groups, not users: what a
+// id: the clearance the shell has (QOS has clearances, not users: what a
 // program may change, Docs/FileSys.txt)
 Result id(const std::span<const std::string_view> arguments)
 {
@@ -193,8 +193,8 @@ Result id(const std::span<const std::string_view> arguments)
 		qos::runtime::println(qos::runtime::stream::err(), "sh: id: usage: id");
 		return done(status::USAGE);
 	}
-	const auto group = qos::runtime::group();
-	qos::runtime::println("group={} (it may change the files of groups {} to 9; QOS has no users)", group, group);
+	const auto clearance = qos::runtime::clearance();
+	qos::runtime::println("clearance={} (it may change files that require clearance {} to 9; QOS has no users)", clearance, clearance);
 	return done(status::SUCCESS);
 }
 
@@ -299,8 +299,8 @@ constexpr std::array BUILTINS{
 	Builtin{"false", fail, "false: nothing, status 1"},
 	Builtin{"help", help, "help: these lines"},
 	Builtin{"hostname", hostname, "hostname: the host's name"},
-	Builtin{"id", id, "id: the group the shell runs in (what it may change)"},
-	Builtin{"place", place, "place [own|shared|any] [group N] [terminal N] COMMAND...: start COMMAND on a core of its own, a shared one, or either; in group N (yours or one of less privilege); with its streams on terminal N"},
+	Builtin{"id", id, "id: the clearance the shell has (what it may change)"},
+	Builtin{"place", place, "place [own|shared|any] [clearance N] [terminal N] COMMAND...: start COMMAND on a core of its own, a shared one, or either; with clearance N (yours or one of less privilege); with its streams on terminal N"},
 	Builtin{"pwd", pwd, "pwd: the working directory"},
 	Builtin{"sleep", sleep, "sleep SECONDS: wait that long"},
 	Builtin{"true", succeed, "true: nothing, status 0"},

@@ -873,21 +873,21 @@ DATA_SHARE="third_party/xkb/keymap.xkb:share/wayland/keymap.xkb"
 # tools/make_test_disk.sh puts them into test/ on the FAT32 data partition
 # of a test disk (Output/test.img), where programs find them as
 # data/test/NAME. To add one: its name here, then ./build.sh NAME.
-TEST_PROGRAMS="hello pathtest bsptest frametest evtest fstest heaptest fattest stdiotest rlimtest tcptest socktest perftest yieldtest keytest jsontest exctest tracetest tmptest proctest duptest forktest spawntest copytest streamtest devtest ssltest runtest grouptest envtest primes udpsend udpecho dnstest threadtest gstest fputest pagestest pthreadtest tlstest cctest typing localsock waytest shmtest memfdtest unixtest manythreads highmemtest locktest fatbench"
+TEST_PROGRAMS="hello pathtest bsptest frametest evtest fstest heaptest fattest stdiotest rlimtest tcptest socktest perftest yieldtest keytest jsontest exctest tracetest tmptest proctest duptest forktest spawntest copytest streamtest devtest ssltest runtest clearancetest envtest primes udpsend udpecho dnstest threadtest gstest fputest pagestest pthreadtest tlstest cctest typing localsock waytest shmtest memfdtest unixtest manythreads highmemtest locktest fatbench"
 # The programs of PROGRAMS in sbin/, not bin/: the daemons,
 # started at boot (mods/startup), ntpdate (setting the clock needs
-# group 2 or lower: run it from probed), fdisk and mkfs (changing
-# partition tables and writing volumes need group 3 or lower), sudo, sudod
-# and sudokey (Docs/Sudo.md), mount and umount (group 3 or lower too:
-# Docs/PartitionedDisk.md), update (group 1: Docs/Signing.md), and the
+# clearance 2 or lower: run it from probed), fdisk and mkfs (changing
+# partition tables and writing volumes need clearance 3 or lower), sudo, sudod
+# and sudokey (Docs/Sudo.md), mount and umount (clearance 3 or lower too:
+# Docs/PartitionedDisk.md), update (clearance 1: Docs/Signing.md), and the
 # file programs mkdir, rmdir, rm, mv, cp, touch and chmod (bin is full;
-# their shared code in Src/user/filetools), reboot (group 3 or lower),
+# their shared code in Src/user/filetools), reboot (clearance 3 or lower),
 # pkg (run through sudo to link packages and their libraries: on the
 # signed QOS volume, not data/bin, which anyone may change; Docs/Packages.md).
 # sh's initial PATH has /sbin after /bin.
 DAEMON_PROGRAMS="probed nettermd sshd ntpdate wayland g19d fdisk mkfs sudo sudod sudokey mount umount update mkdir rmdir rm mv cp touch chmod reboot pkg kill"
 # A release image has neither the module probe (raw disk access, which
-# passes by the files' groups) nor its daemon probed (Docs/Signing.md)
+# passes by the files' clearances) nor its daemon probed (Docs/Signing.md)
 without_word() {
 	echo " $2 " | sed "s/ $1 / /; s/^ //; s/ \$//"
 }

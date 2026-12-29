@@ -207,15 +207,15 @@ void install_modules(const qos::BootInfo &boot_info, const qos::module_api::Envi
 		auto &file = modules[count];
 		const bool is_module = entry.type == ::fs::Type::REGULAR && (entry.flags & ::fs::MODULE) != 0
 			&& set_path(file, MODULES_DIRECTORY, name);
-		// ring 0 code only from the system's and the modules' groups: a file a
-		// program of another group made there isn't loaded
-		if (is_module && entry.group > ::programs::GROUP_MODULES) {
+		// ring 0 code only from the system's and the modules' clearances: a file a
+		// program of another clearance made there isn't loaded
+		if (is_module && entry.clearance > ::programs::CLEARANCE_MODULES) {
 			vga_print("mods/"sv);
 			vga_print(name);
-			vga_println(": not of group 0 or 1, not loaded"sv);
+			vga_println(": doesn't require clearance 0 or 1, not loaded"sv);
 		}
 		qos::heap::free(name_bytes);
-		if (!is_module || entry.group > ::programs::GROUP_MODULES) {
+		if (!is_module || entry.clearance > ::programs::CLEARANCE_MODULES) {
 			continue;
 		}
 		bool already = false;

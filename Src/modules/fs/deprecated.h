@@ -21,7 +21,7 @@ struct [[deprecated("fs::Entry")]] Entry32 {
 	std::uint32_t size;	// 0xFFFFFFFF: none, or 4GB - 1 and more
 	std::uint32_t flags;
 	std::uint32_t name_length;
-	std::uint32_t group;
+	std::uint32_t clearance;
 };
 
 } // namespace fs

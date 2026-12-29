@@ -3,11 +3,11 @@
 // in with a public key listed in etc/ssh_allow (OpenSSH's authorized_keys
 // format) and runs a command with bin/sh ("ssh HOST 'ls etc'": its input,
 // output, errors and exit status are the client's), or bin/sh itself on a
-// terminal of its own ("ssh HOST"). mods/startup runs it in group 5,
-// one below the system's programs and files (group 4): it, and every
+// terminal of its own ("ssh HOST"). mods/startup runs it with clearance 5,
+// one below the system's programs and files (clearance 4): it, and every
 // command, may read them but not change them. The host key is etc/sshd_key
 // (OpenSSH's private key format); without one sshd makes a key for this
-// run (group 5 can't save it in etc: put one into the image). One line on the standard output for each command; exits
+// run (clearance 5 can't save it in etc: put one into the image). One line on the standard output for each command; exits
 // with 1 for bad arguments, 2 if it can't listen.
 #include "host_key.h"
 #include "sessions.h"

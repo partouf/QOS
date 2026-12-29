@@ -36,7 +36,7 @@ struct Redirect {
 	// named here; and the limits it starts with (nullptr: the defaults)
 	std::uint32_t parent = ::programs::NONE;
 	const limits::Limits *limits = nullptr;
-	std::uint32_t group = ::programs::GROUP_USERS;	// the group it runs in
+	std::uint32_t clearance = ::programs::CLEARANCE_USERS;	// the clearance it runs with
 };
 
 // What start() did: STARTED and the program's number, or why not (number
@@ -59,8 +59,8 @@ QOS_CALL program::Program *running(std::uint32_t number);
 
 // Whether program caller may act on program number (change its limits:
 // LIMITS): it is caller itself, caller started it (or one of the programs it
-// was started from), or caller is privileged (groups 0 to 2) and number's
-// group is caller's or a less privileged one: the rule END follows
+// was started from), or caller is privileged (clearances 0 to 2) and number's
+// clearance is caller's or a less privileged one: the rule END follows
 QOS_CALL bool may_act_on(std::uint32_t caller, std::uint32_t number);
 
 // programs::origin and programs::set_command (of the running program)
@@ -102,9 +102,9 @@ QOS_CALL Started start_copy(const program::Program &original, std::uintptr_t ent
 // finished one and a new program needs the place), or NO_PROGRAM
 QOS_CALL run::Status status(std::uint32_t number, std::uint32_t &exit_code);
 
-// The group the running program with this number runs in; GROUP_LOWEST if
+// The clearance the running program with this number runs with; CLEARANCE_LOWEST if
 // none runs with it
-QOS_CALL std::uint32_t group_of(std::uint32_t number);
+QOS_CALL std::uint32_t clearance_of(std::uint32_t number);
 
 // END from the program caller (its number): if caller started the running
 // program number, or one of the programs it was started from, number and

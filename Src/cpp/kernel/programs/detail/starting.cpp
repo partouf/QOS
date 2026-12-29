@@ -202,7 +202,7 @@ Started load_and_start(cpu::Cpu &core, const std::string_view name, const progra
 	}
 	program::Program program;
 	program::Failure failure;
-	if (!program::load(files, name, arguments, redirect.parent, redirect.group, program, failure)) {
+	if (!program::load(files, name, arguments, redirect.parent, redirect.clearance, program, failure)) {
 		if (files.has_refused()) {
 			return failed(run::Result::NOT_A_PROGRAM);	// a file's signature: why is printed
 		}
@@ -245,7 +245,7 @@ Started load_and_start(cpu::Cpu &core, const std::string_view name, const progra
 		print_line(name, ": not a valid program"sv);
 		return failed(run::Result::NOT_A_PROGRAM);
 	}
-	program.group = redirect.group;
+	program.clearance = redirect.clearance;
 	program.may_write_code = files.allows_writable_code();
 	const auto *parent = running_entry(redirect.parent);
 	program.family = parent != nullptr ? parent->program.family : program.number;

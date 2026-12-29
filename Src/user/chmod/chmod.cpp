@@ -6,7 +6,7 @@
 // accepted and ignored; X: x only if the file is executable already), or
 // octal ("755", "0644"): executable if any execute bit is set, else not.
 // The module flag stays as it is. A directory has no flags: accepted as it
-// is. Whether a file may be changed follows fs's groups (fs::set_flags).
+// is. Whether a file may be changed follows fs's clearances (fs::set_flags).
 // Exits with 0, 1 if one wasn't changed, 2 for wrong arguments.
 #include "../filetools/refusal.h"
 
@@ -144,8 +144,8 @@ std::string why_not_changed(const std::string_view path, const fs::Entry &entry)
 	if (auto reason = filetools::why_unchangeable(path)) {
 		return *reason;
 	}
-	if ((entry.flags & fs::MODULE) != 0 && qos::runtime::group() > programs::GROUP_MODULES) {
-		return "a module: only groups 0 and 1 change its flags";
+	if ((entry.flags & fs::MODULE) != 0 && qos::runtime::clearance() > programs::CLEARANCE_MODULES) {
+		return "a module: changing its flags requires clearance 1";
 	}
 	return "refused by fs (this place keeps no flags)";
 }

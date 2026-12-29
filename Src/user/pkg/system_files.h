@@ -4,7 +4,7 @@
 // SystemPlace::QOS_VOLUME), installed and removed by sbin/update's daemon,
 // which checks each against the package's signed manifest (the request
 // "package-file" or "package-remove" on the local socket "update",
-// Src/user/update/protocol.h; Docs/Packages.md). Only from groups 0 to 3:
+// Src/user/update/protocol.h; Docs/Packages.md). Only from clearances 0 to 3:
 // sudo pkg.
 
 #include "cache.h"

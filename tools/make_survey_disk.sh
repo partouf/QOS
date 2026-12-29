@@ -1,7 +1,7 @@
 #!/bin/sh
 # Make Output/survey.img: a disk for a machine QOS hasn't run on yet (a
 # rented server), to learn what it has. QOS as built (64-bit, for any
-# processor) plus sbin/survey (tools/survey.sh, group 2), which the module
+# processor) plus sbin/survey (tools/survey.sh, clearance 2), which the module
 # startup runs at boot: lscpu, lspci, partitions, smartctl, ACPI, the boot
 # log (dmesg, as sbin/dmesg) on terminal 0, so on the screen and COM1 (an IPMI
 # console or Serial-over-LAN), and into files in survey/ on the FAT32 data
@@ -30,9 +30,9 @@
 # out; the files would be lost at the next restart). Needs grub-mkrescue
 # (BIOS GRUB) and xorriso; MEMDISK=path for memdisk.
 # INSTALL=1 (with ISO=) makes the CD an installer too: sbin/installer
-# (Src/user/installer, group 1) goes into its volume and the survey, of
-# group 1 then (mods/startup runs it in its file's group: the installer's
-# raw disk calls, ata::raw_write, are for groups 0-1), ends by running
+# (Src/user/installer, clearance 1) goes into its volume and the survey, of
+# clearance 1 then (mods/startup runs it with its file's clearance: the installer's
+# raw disk calls, ata::raw_write, are for clearances 0-1), ends by running
 # it: QOS written onto the machine's only disk (it refuses when there are
 # several, and leaves one with partitions alone), with nothing needed from
 # a keyboard; INSTALL=erase installs over partitions too (--erase);
@@ -46,7 +46,7 @@
 # data partition. QOS_IMAGE=path starts from another image than the
 # build's. QOS_RELEASE=1 for a release image (Docs/Signing.md: build it,
 # then tools/sign_release.sh): sbin/installer and sbin/dmesg, which run in
-# groups 1 and 2, are put signed with the release key (the passphrase is
+# clearances 1 and 2, are put signed with the release key (the passphrase is
 # asked once). Build first:
 # QOS_64=1 ./build.sh startup dmesg installer (and what else changed).
 set -e
@@ -61,7 +61,7 @@ DATA=$((65536 * 512))	# where make_data_disk.sh puts the data partition
 export MTOOLS_SKIP_CHECK=1
 
 cp "${QOS_IMAGE:-$IMAGE}" "$volume"
-# the programs put into sbin/, run in groups 1-2: signed as the image's own
+# the programs put into sbin/, run with clearances 1-2: signed as the image's own
 installer_file=$OUT/installer.prt
 dmesg_file=$OUT/dmesg.prt
 if [ "$QOS_RELEASE" != 1 ]; then
@@ -84,15 +84,15 @@ if [ -n "$INSTALL" ]; then
 	# the sudo key (Docs/Sudo.md), into the volume the installer copies: its
 	# passphrase is shown on terminal 1 only, never on terminal 0 (COM1)
 	echo 'echo "=== sudo key"' >> Output/survey_script.sh
-	# in group 2 (the script runs in 1): etc/sudo_allow is made of group 2,
-	# as sudod and a later sudokey of group 2 expect
-	echo 'place group 2 /sbin/sudokey' >> Output/survey_script.sh
+	# with clearance 2 (the script runs in 1): etc/sudo_allow is made of clearance 2,
+	# as sudod and a later sudokey of clearance 2 expect
+	echo 'place clearance 2 /sbin/sudokey' >> Output/survey_script.sh
 	echo 'echo "=== install"' >> Output/survey_script.sh
 	echo "/sbin/installer${INSTALL_DISK:+ --disk $INSTALL_DISK}$([ "$INSTALL" = erase ] && echo ' --erase')" >> Output/survey_script.sh
 	qosfs_run "$volume" put -x -g 1 "$installer_file" sbin/installer
-	survey_group=1
+	survey_clearance=1
 fi
-qosfs_run "$volume" put -x -g "${survey_group:-2}" Output/survey_script.sh sbin/survey
+qosfs_run "$volume" put -x -g "${survey_clearance:-2}" Output/survey_script.sh sbin/survey
 qosfs_run "$volume" put -x -g 2 "$dmesg_file" sbin/dmesg
 rm Output/survey_script.sh
 if [ "$QOS_RELEASE" = 1 ]; then

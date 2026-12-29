@@ -2,8 +2,8 @@
 """Mark every file in directories of a FAT16 or FAT32 image executable, the
 way QOS does (Docs/Fat32.md, "Executable files"): the file keeps the name it
 shows, as a long name, and gets an alias ("NAME~N") whose extension starts
-with QX; its third character is the owning group: --group N gives the
-digit N, without it ' ' (QOS's default on FAT, group 9).
+with QX; its third character is the owning clearance: --group N gives the
+digit N, without it ' ' (QOS's default on FAT, clearance 9).
 INTENTIONALLY OFF-SPEC, as in QOS (fat_entries.h, EXECUTABLE_EXTENSION):
 the alias isn't derived from the long name, but it is a valid 8.3 name and
 the long name's parts carry its checksum, so fsck.fat and other systems
@@ -28,7 +28,7 @@ ATTR_DIRECTORY = 0x10
 ATTR_VOLUME_ID = 0x08
 ATTR_SYSTEM = 0x04
 EXECUTABLE_EXTENSION = b"QX"	# the extension's first two characters; the third is free
-THIRD = b" "	# the group: a digit, or ' ' for the default (9)
+THIRD = b" "	# the clearance: a digit, or ' ' for the default (9)
 ALLOWED_SYMBOLS = "!#$%&'()-@^_`{}~"
 
 

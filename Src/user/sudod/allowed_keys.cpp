@@ -22,25 +22,25 @@ std::string_view field(const std::string_view line, std::size_t &at)
 	return line.substr(start, at - start);
 }
 
-std::optional<std::uint32_t> group_of(const std::string_view text)
+std::optional<std::uint32_t> clearance_of(const std::string_view text)
 {
-	std::uint32_t group{};
-	const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), group);
-	if (text.empty() || error != std::errc{} || end != text.data() + text.size() || group < programs::GROUP_DAEMONS
-		|| group > programs::GROUP_LOWEST) {
+	std::uint32_t clearance{};
+	const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), clearance);
+	if (text.empty() || error != std::errc{} || end != text.data() + text.size() || clearance < programs::CLEARANCE_DAEMONS
+		|| clearance > programs::CLEARANCE_LOWEST) {
 		return std::nullopt;
 	}
-	return group;
+	return clearance;
 }
 
 // The line's allowance if it lists key
 std::optional<Allowance> allowance_in(const std::string_view line, const ssh_key key)
 {
 	std::size_t at = 0;
-	const auto group = group_of(field(line, at));
+	const auto clearance = clearance_of(field(line, at));
 	const std::string type{field(line, at)};
 	const std::string base64{field(line, at)};
-	if (!group || type.empty() || base64.empty()) {
+	if (!clearance || type.empty() || base64.empty()) {
 		return std::nullopt;
 	}
 	const auto key_type = ssh_key_type_from_name(type.c_str());
@@ -54,7 +54,7 @@ std::optional<Allowance> allowance_in(const std::string_view line, const ssh_key
 		return std::nullopt;
 	}
 	auto comment = line.substr(std::min(line.find_first_not_of(" \t", at), line.size()));
-	return Allowance{*group, std::string{comment}};
+	return Allowance{*clearance, std::string{comment}};
 }
 
 } // namespace sudod::allowed_keys::detail
@@ -68,15 +68,15 @@ std::optional<Allowance> find(const std::string_view path, const ssh_key key, st
 		why = "no key list (/" + std::string{path} + ")";
 		return std::nullopt;
 	}
-	if (entry.group > programs::GROUP_DAEMONS) {
-		why = "/" + std::string{path} + " is of group " + std::to_string(entry.group) + ", not 2 or lower: not used";
+	if (entry.clearance > programs::CLEARANCE_DAEMONS) {
+		why = "/" + std::string{path} + " requires clearance " + std::to_string(entry.clearance) + ", not 2 or lower: not used";
 		return std::nullopt;
 	}
 	std::vector<char> text(entry.size);
 	fs::Entry after{};
-	// what was read must be the file the group was checked of: not one put
+	// what was read must be the file the clearance was checked of: not one put
 	// there meanwhile
-	if (fs::read(path, 0, text) != entry.size || !fs::status(path, after) || after.group != entry.group
+	if (fs::read(path, 0, text) != entry.size || !fs::status(path, after) || after.clearance != entry.clearance
 		|| after.size != entry.size) {
 		why = "can't read /" + std::string{path} + " as it was checked";
 		return std::nullopt;

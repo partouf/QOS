@@ -81,7 +81,7 @@ public:
 	// or longer than 12 characters, something by that name exists (in the
 	// root also a directory), the directory doesn't exist or is full (25
 	// files), there is no free sector, or the device fails.
-	bool create(std::string_view path, std::uint8_t group);
+	bool create(std::string_view path, std::uint8_t clearance);
 
 	// A new empty directory name in the root (the format has no deeper
 	// ones): a free sector becomes its file table (zeros, written first),

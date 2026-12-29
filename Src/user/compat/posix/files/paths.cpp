@@ -88,7 +88,7 @@ int why_not_made(const std::string_view path)
 	if (fs::space(directory, space) && (space.kind == fs::VolumeKind::PROGRAM || space.kind == fs::VolumeKind::DEVICES)) {
 		return EACCES;
 	}
-	return entry.group < qos::runtime::group() ? EACCES : ENOSPC;
+	return entry.clearance < qos::runtime::clearance() ? EACCES : ENOSPC;
 }
 
 bool are_on_different_volumes(const std::string_view a, const std::string_view b)

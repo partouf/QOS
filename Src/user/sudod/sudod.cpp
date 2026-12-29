@@ -1,10 +1,10 @@
-// sudod: runs commands in a group of more privilege than their caller's, for
+// sudod: runs commands with a clearance of more privilege than their caller's, for
 // whoever proves to hold a private key listed in etc/sudo_allow (sbin/sudo,
-// Docs/Sudo.md). mods/startup runs it as a daemon (group 2), so it can grant
-// groups 2 to 9. It listens on the local socket "sudod"; for each caller it
+// Docs/Sudo.md). mods/startup runs it as a daemon (clearance 2), so it can grant
+// clearances 2 to 9. It listens on the local socket "sudod"; for each caller it
 // sends a random challenge, checks the caller's SSH signature of it and the
 // request against the listed keys, then starts bin/sh -c COMMAND in the
-// granted group and relays its streams and exit code. One line on its
+// granted clearance and relays its streams and exit code. One line on its
 // output for every grant and refusal. Exits with 2 if it can't listen.
 #include "sessions.h"
 

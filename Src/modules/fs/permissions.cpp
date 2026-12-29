@@ -10,15 +10,15 @@
 
 namespace fs::permissions {
 
-std::uint32_t caller_group()
+std::uint32_t caller_clearance()
 {
-	return programs::group(programs::current());
+	return programs::clearance(programs::current());
 }
 
 bool may_change(const std::string_view path)
 {
 	Entry entry;
-	return !fs::status(path, entry) || entry.group >= caller_group();
+	return !fs::status(path, entry) || entry.clearance >= caller_clearance();
 }
 
 bool may_change_directory_of(const std::string_view path)
@@ -29,12 +29,12 @@ bool may_change_directory_of(const std::string_view path)
 	const auto slash = path.rfind('/');
 	const auto directory = slash == std::string_view::npos ? std::string_view{} : path.substr(0, slash);
 	Entry entry;
-	return fs::status(directory, entry) && entry.type == Type::DIRECTORY && entry.group >= caller_group();
+	return fs::status(directory, entry) && entry.type == Type::DIRECTORY && entry.clearance >= caller_clearance();
 }
 
 bool may_set(const std::uint32_t flags)
 {
-	return (flags & MODULE) == 0 || caller_group() <= programs::GROUP_MODULES;
+	return (flags & MODULE) == 0 || caller_clearance() <= programs::CLEARANCE_MODULES;
 }
 
 } // namespace fs::permissions

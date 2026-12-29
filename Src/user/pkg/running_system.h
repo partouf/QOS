@@ -1,8 +1,8 @@
 #pragma once
 
 // What the running QOS has, for the resolver: its modules and the exports
-// programs of some group may call (QKernel's module modules: the same
-// list lsmod and probed show; QKernel checks the group when a program starts), and its shared libraries: lib/ on the QOS
+// programs of some clearance may call (QKernel's module modules: the same
+// list lsmod and probed show; QKernel checks the clearance when a program starts), and its shared libraries: lib/ on the QOS
 // volume and the directories of etc/libpaths that aren't a package's
 // (data/pkg/NAME/lib lines are pkg's own)
 

@@ -65,8 +65,8 @@ public:
 				file.sector + std::max<std::uint32_t>(file.span(), 1) - 1, image_.sector_count()));
 			return;
 		}
-		if (file.group > GROUP_LOWEST) {
-			note(std::format("{}: group {} (0 to {} so far)", path, file.group, GROUP_LOWEST));
+		if (file.clearance > CLEARANCE_LOWEST) {
+			note(std::format("{}: clearance {} (0 to {} so far)", path, file.clearance, CLEARANCE_LOWEST));
 		}
 		claim(file.sector, file.span(), path, file.core());
 	}

@@ -115,7 +115,7 @@ struct Places {
 
 // The file of a redirection made ready into place: one to read must be
 // there, one to write is made, or emptied unless it is appended to (a file
-// of the shell's group or a higher number, as fs lets it change). False,
+// of the shell's clearance or a higher number, as fs lets it change). False,
 // with a message, if it can't be used.
 bool prepare(const words::Redirection &redirection, const bool is_read, std::string &place)
 {
@@ -141,8 +141,11 @@ bool prepare(const words::Redirection &redirection, const bool is_read, std::str
 			return refuse("no such file");
 		}
 	} else if (entry) {
-		if (entry->group < qos::runtime::group() || (entry->flags & fs::CORE) != 0) {
-			return refuse("not the shell's group's to change");
+		if ((entry->flags & fs::CORE) != 0) {
+			return refuse("a core file, never written");
+		}
+		if (entry->clearance < qos::runtime::clearance()) {
+			return refuse(fmt::format("requires clearance {}, the shell has clearance {}", entry->clearance, qos::runtime::clearance()));
 		}
 		if (!redirection.append && !fs::truncate(path, 0)) {
 			return refuse("can't be emptied");
@@ -294,13 +297,13 @@ std::optional<std::uint32_t> start(const std::string_view path, const std::span<
 		why = status::USAGE;
 		return std::nullopt;
 	}
-	auto started = qos::runtime::run(path, arguments, placement.sharing, to_terminal, placement.group);
+	auto started = qos::runtime::run(path, arguments, placement.sharing, to_terminal, placement.clearance);
 	auto refused = path;
 	if (!started && started.error() == qos::run::Result::LINUX_PROGRAM) {
 		const auto full_path = '/' + std::string{path};
 		std::vector<std::string_view> for_linux{full_path};
 		for_linux.insert(for_linux.end(), arguments.begin(), arguments.end());
-		started = qos::runtime::run(LINUX, for_linux, placement.sharing, to_terminal, placement.group);
+		started = qos::runtime::run(LINUX, for_linux, placement.sharing, to_terminal, placement.clearance);
 		refused = LINUX;
 	}
 	if (has_variables) {

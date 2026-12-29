@@ -25,8 +25,8 @@ namespace netterm::detail {
 constexpr qos::module_api::Export EXPORTS[] = {
 	// serving one of the machine's terminals (and what is typed into it)
 	// to the network: the daemons' (sbin/nettermd at boot), not a remote
-	// user's (sbin/sshd's commands, group 5)
-	qos::module_api::export_function<netterm::serve>("serve", qos::module_api::up_to_group(programs::GROUP_DAEMONS)),
+	// user's (sbin/sshd's commands, clearance 5)
+	qos::module_api::export_function<netterm::serve>("serve", qos::module_api::up_to_clearance(programs::CLEARANCE_DAEMONS)),
 };
 
 } // namespace netterm::detail

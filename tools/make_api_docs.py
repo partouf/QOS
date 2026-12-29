@@ -470,9 +470,9 @@ def skip_angles(code, start):
     raise ValueError("unbalanced < in %r" % code[start:start + 80])
 
 
-def group_names(programs_header):
+def clearance_names(programs_header):
     groups = {}
-    for name, value in re.findall(r"constexpr\s+std::uint32_t\s+(GROUP_\w+)\s*=\s*(\d+)\s*;", programs_header):
+    for name, value in re.findall(r"constexpr\s+std::uint32_t\s+(CLEARANCE_\w+)\s*=\s*(\d+)\s*;", programs_header):
         if not name.endswith(("_SHIFT", "_BITS")):
             groups[name] = int(value)
     return groups
@@ -480,7 +480,7 @@ def group_names(programs_header):
 
 def who_may_call(flags, source, groups):
     """Text for an export's flags: every program, modules only, or the
-    groups whose programs may call it."""
+    clearances whose programs may call it."""
     if flags in ("", "0"):
         return "all programs"
     texts = []
@@ -490,10 +490,10 @@ def who_may_call(flags, source, groups):
         if last == "MODULES_ONLY":
             texts.append("modules only")
             continue
-        group = re.search(r"up_to_group\s*\(\s*(?:::)?(?:programs::)?(\w+)\s*\)", part)
+        group = re.search(r"up_to_clearance\s*\(\s*(?:::)?(?:programs::)?(\w+)\s*\)", part)
         if group:
             value = groups.get(group.group(1))
-            texts.append("groups 0-%s" % value if value is not None else "?" + part)
+            texts.append("clearances 0-%s" % value if value is not None else "?" + part)
             continue
         named = re.search(r"\b%s\s*=\s*([^;]+);" % re.escape(last), strip_comments(source))
         if named:
@@ -1024,7 +1024,7 @@ def make_site():
     files = {}
     syscall_header = read(SYSCALL_HEADER)
     first, calls = parse_syscalls(syscall_header, read(SYSCALL_SOURCE), problems)
-    groups = group_names(read(PROGRAMS_HEADER))
+    groups = clearance_names(read(PROGRAMS_HEADER))
     lists = module_lists(read(BUILD_LIB))
     kernel_modules = lists["KERNEL_MODULES"]
     loadable = lists["MODULES"] + lists["UNPLACED_MODULES"]
@@ -1041,8 +1041,8 @@ def make_site():
     # a page per module, and their overview
     callers = ("Exports are called like functions through the module's header `qos/modules/NAME.h` (Modules). "
         "Callers: \"all programs\": every program and module; \"modules only\": modules and QKernel (`MODULES_ONLY`); "
-        "\"groups 0-N\": programs of groups 0 to N and modules (`up_to_group`; groups: %s)." % ", ".join(
-            "%d %s" % (value, name[len("GROUP_"):].lower()) for name, value in sorted(groups.items(), key=lambda item: item[1])))
+        "\"clearances 0-N\": programs of clearances 0 to N and modules (`up_to_clearance`; clearances: %s)." % ", ".join(
+            "%d %s" % (value, name[len("CLEARANCE_"):].lower()) for name, value in sorted(groups.items(), key=lambda item: item[1])))
     overview = ["# Modules", "", callers, ""]
     if without_module:
         overview += ["Headers there without a module of their own: %s." % ", ".join("`%s.h`" % name for name in without_module), ""]
@@ -1225,7 +1225,7 @@ using Handler = void (*)(std::uintptr_t argument);
     check("summary second", function_summary("put", "demo", parsed.declarations[1][3]), "demo::put(x): the other one.")
     exports = parse_exports("""
 namespace demo::detail {
-constexpr std::uint32_t DAEMONS_AND_UP = qos::module_api::up_to_group(programs::GROUP_DAEMONS);
+constexpr std::uint32_t DAEMONS_AND_UP = qos::module_api::up_to_clearance(programs::CLEARANCE_DAEMONS);
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>)>(demo::get)>(
 		"get"),	// a comment with export_function<x>("y")
@@ -1237,12 +1237,12 @@ constexpr qos::module_api::Export EXPORTS[] = {
         ("get", "get", ["uint32_t", "span<char>"], ""),
         ("put", "put", None, "qos::module_api::MODULES_ONLY"),
         ("name", "name", None, "DAEMONS_AND_UP")])
-    source = "constexpr std::uint32_t DAEMONS_AND_UP = qos::module_api::up_to_group(programs::GROUP_DAEMONS);"
-    groups = {"GROUP_DAEMONS": 2}
+    source = "constexpr std::uint32_t DAEMONS_AND_UP = qos::module_api::up_to_clearance(programs::CLEARANCE_DAEMONS);"
+    groups = {"CLEARANCE_DAEMONS": 2}
     check("callers", who_may_call("", source, groups), "all programs")
     check("callers modules", who_may_call("qos::module_api::MODULES_ONLY", source, groups), "modules only")
-    check("callers named", who_may_call("detail::DAEMONS_AND_UP", source, groups), "groups 0-2")
-    check("callers direct", who_may_call("qos::module_api::up_to_group(::programs::GROUP_DAEMONS)", "", groups), "groups 0-2")
+    check("callers named", who_may_call("detail::DAEMONS_AND_UP", source, groups), "clearances 0-2")
+    check("callers direct", who_may_call("qos::module_api::up_to_clearance(::programs::CLEARANCE_DAEMONS)", "", groups), "clearances 0-2")
     check("match", match_export(exports[0], parsed)[0], "get")
     syscall_header = """// Calls:
 //

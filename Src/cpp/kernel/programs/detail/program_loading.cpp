@@ -74,7 +74,7 @@ std::uint64_t arguments_size(const std::string_view name, const std::span<const 
 // stack is mapped and the program's space active; arguments_size() was
 // checked.
 void write_arguments(const std::string_view name, const std::span<const std::string_view> arguments,
-	const std::uint32_t parent, const std::uint32_t group, const linker::Linked *linked, std::uintptr_t &stack_top)
+	const std::uint32_t parent, const std::uint32_t clearance, const linker::Linked *linked, std::uintptr_t &stack_top)
 {
 	std::uintptr_t at = stack_top;
 	const auto put = [&at](const std::string_view text) {
@@ -102,7 +102,7 @@ void write_arguments(const std::string_view name, const std::span<const std::str
 	block.library_count = library_count;
 	block.libraries = at;
 	block.parent = parent;
-	block.group = group;
+	block.clearance = clearance;
 	if (!qos::randomness::fill(std::span{reinterpret_cast<char *>(block.random), sizeof(block.random)})) {
 		memset(block.random, 0, sizeof(block.random));
 	}

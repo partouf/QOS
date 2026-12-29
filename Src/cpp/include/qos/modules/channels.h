@@ -152,7 +152,7 @@ struct Size {
 
 // channels::show(terminal) -> whether the screen now shows that terminal
 // (false before take_screen). QKernel's keyboard driver calls it for
-// Alt+F1 .. Alt+F8. Modules, and programs of groups 0 to 2 (probed's
+// Alt+F1 .. Alt+F8. Modules, and programs of clearances 0 to 2 (probed's
 // qos.show).
 [[nodiscard]] bool show(Terminal terminal);
 
@@ -256,7 +256,7 @@ bool close_remote(Terminal terminal);
 
 // channels::shown() -> the terminal on the screen (0 before take_screen);
 // QKernel's keyboard driver gives it as the key of every keyboard event.
-// Modules, and programs of groups 0 to 2 (as show: to bring back the one
+// Modules, and programs of clearances 0 to 2 (as show: to bring back the one
 // that was there).
 Terminal shown();
 

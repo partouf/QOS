@@ -143,7 +143,7 @@ std::uint32_t write(std::string_view path, std::uint64_t offset, std::span<const
 
 // fs::truncate(path, size) -> whether the file at path is now size bytes
 // long, cut if it was longer (equal: nothing changes); its entry stays
-// (group, flags), only its size changes (to make it longer, write). Not a
+// (clearance, flags), only its size changes (to make it longer, write). Not a
 // core file. What libposix's O_TRUNC and ftruncate use.
 [[nodiscard]] bool truncate(std::string_view path, std::uint64_t size);
 
@@ -241,7 +241,7 @@ static_assert(sizeof(Root) == 16);
 // (memdisk) or the ATA disk it is on, as fs::root says (Root::sectors of
 // them). False past them, for a size that isn't a whole number of sectors,
 // and in the FAT test mode. For copying the running QOS onto a disk (an
-// installer on a CD: sbin/installer). Daemons and up (groups 0-2).
+// installer on a CD: sbin/installer). Daemons and up (clearances 0-2).
 [[nodiscard]] bool root_sectors(std::uint32_t lba, std::span<char> out);
 
 // What fs::replace_kernel did
@@ -269,23 +269,23 @@ constexpr std::uint32_t KERNEL_MAX_SIZE = 1024 * 1024;
 // next boot. Only QKernel (stage 2 finds it by name; QCore and QCore2 are
 // found by their sectors and never move). Nothing checks what image is:
 // the caller checks its signature (sbin/update, Docs/Signing.md), and its
-// .bss end (below 2MB) was checked when it was linked. Groups 0-1.
+// .bss end (below 2MB) was checked when it was linked. Clearances 0-1.
 [[nodiscard]] KernelReplacement replace_kernel(std::span<const char> image);
 
-// A file's group (Entry::group, Docs/FileSys.txt): a program of group g
-// (programs::group) may write, remove, rename and set the flags of only
-// the files of group g and higher; reading is open to all, and a file it
-// creates gets its group. Creating, removing and renaming also need the
-// directory (both directories for a rename) to be of group g or higher;
-// under a mount point the layer decides. Only groups 0 and 1 may set
-// MODULE (and QKernel loads only modules of those groups). The QOS format keeps the group in each entry
-// (its directories: GROUP_USERS). FAT has none: everything there is in
-// GROUP_LOWEST (9), but an executable whose alias's extension is QX and a
-// digit is in that group ("QX2": 2; intentionally off-spec,
-// Docs/Fat32.md). A layer's files (tmp, proc, dev) are in GROUP_LOWEST
+// A file's clearance (Entry::clearance, Docs/FileSys.txt): a program of clearance c
+// (programs::clearance) may write, remove, rename and set the flags of only
+// the files of clearance c and higher; reading is open to all, and a file it
+// creates gets its clearance. Creating, removing and renaming also need the
+// directory (both directories for a rename) to be of clearance c or higher;
+// under a mount point the layer decides. Only clearances 0 and 1 may set
+// MODULE (and QKernel loads only modules of those clearances). The QOS format keeps the clearance in each entry
+// (its directories: CLEARANCE_USERS). FAT has none: everything there is in
+// CLEARANCE_LOWEST (9), but an executable whose alias's extension is QX and a
+// digit is in that clearance ("QX2": 2; intentionally off-spec,
+// Docs/Fat32.md). A layer's files (tmp, proc, dev) are in CLEARANCE_LOWEST
 // too, the caller's own. The kernel and modules on their own are
-// GROUP_SYSTEM (0): they may change everything.
-constexpr std::uint32_t GROUP_UNKNOWN = 0xFFFFFFFF;	// unused so far
+// CLEARANCE_SYSTEM (0): they may change everything.
+constexpr std::uint32_t CLEARANCE_UNKNOWN = 0xFFFFFFFF;	// unused so far
 
 // fs::set_flags(path, flags) -> whether the file at path (not a directory,
 // not a CORE file) now has these Entry::flags (EXECUTABLE and MODULE: other
@@ -305,7 +305,7 @@ struct Entry {
 	std::uint32_t flags;		// EXECUTABLE, CORE, MODULE
 	std::uint64_t size;		// in bytes; NO_SIZE for a directory
 	std::uint32_t name_length;	// the whole name's length
-	std::uint32_t group;		// its owning group (programs::GROUP_SYSTEM ...; see below)
+	std::uint32_t clearance;		// its owning clearance (programs::CLEARANCE_SYSTEM ...; see below)
 };
 static_assert(sizeof(Entry) == 24);
 
@@ -355,7 +355,7 @@ static_assert(sizeof(Entry) == 24);
 std::uint32_t modified(std::string_view path);
 
 // Whose a file is and who may do what with it, as its volume has it for
-// Unix (ext4). Only told: QOS goes by its own groups (Entry::group)
+// Unix (ext4). Only told: QOS goes by its own clearances (Entry::clearance)
 struct Ownership {
 	std::uint32_t mode;	// the permission bits, 07777: rwxrwxrwx, and set-user, set-group and sticky
 	std::uint32_t user;
@@ -470,7 +470,7 @@ struct RemovableDisk {
 // Besides the boot disk's data partition (at "data", found by itself), a
 // FAT16, FAT32 or ext4 partition (Docs/Ext4.md) of any
 // disk is mounted only when it is named:
-// in MOUNTS_FILE, read when fs starts (only if the file is of group 2 or
+// in MOUNTS_FILE, read when fs starts (only if the file is of clearance 2 or
 // lower, else it is ignored, said on the screen), or by mount_volume while
 // QOS runs (sbin/mount; not kept across a restart). Every such mount is
 // every program's, at the top of the path space ("backup"), as data is.
@@ -506,20 +506,20 @@ enum class MountResult : std::uint32_t {
 
 // fs::mount_volume(point, partition) -> the partition (its id and perhaps
 // "read-only", the words after the name above) mounted at point for every
-// program, at once. Programs of groups 0 to 3 (programs::GROUP_PRIVILEGED_USERS
-// and up); a program of a higher group number that calls it is ended.
+// program, at once. Programs of clearances 0 to 3 (programs::CLEARANCE_PRIVILEGED_USERS
+// and up); a program of a higher clearance number that calls it is ended.
 [[nodiscard]] MountResult mount_volume(std::string_view point, std::string_view partition);
 
 // fs::unmount_volume(point) -> the volume of MOUNTS_FILE or mount_volume at
 // point gone for every program, its claim given back. fs keeps no files
 // open: the calls in it finish first, every later call on a path below it
-// fails as for a path that doesn't exist. Groups 0 to 3, as mount_volume.
+// fails as for a path that doesn't exist. Clearances 0 to 3, as mount_volume.
 [[nodiscard]] MountResult unmount_volume(std::string_view point);
 
 // fs::commit_all() -> whether every change to a mounted volume so far is on
 // its disk. An ext4 volume's reach it together, about a second after the
 // first (all of them or, after a power cut, none); whoever stops the machine
-// calls this first, then ata::flush_all. Groups 0 to 3, as mount_volume.
+// calls this first, then ata::flush_all. Clearances 0 to 3, as mount_volume.
 [[nodiscard]] bool commit_all();
 
 // How a volume came to be mounted (MountedVolume::origin)
@@ -602,7 +602,7 @@ std::uint32_t reload_links();
 // machine, no network involved (Src/modules/fs/local_sockets/), with
 // the shared handles (qos/modules/sockets.h). A program listens on a name
 // (fs::listen); another connects to it (fs::open_socket) and the first
-// accepts the stream (fs::accept), learning which program and group is at
+// accepts the stream (fs::accept), learning which program and clearance is at
 // the other end: whom it serves is its own choice. Each direction holds up
 // to SOCKET_BUFFER bytes. No call waits: send, receive and accept say
 // NOT_YET when nothing can be done now, and fs::wait_sockets waits for
@@ -633,7 +633,7 @@ enum class SocketError : std::uint32_t {
 struct Accepted {
 	sockets::Stream stream;
 	std::uint32_t program;	// its number (programs::current())
-	std::uint32_t group;	// the group it runs in (programs::group)
+	std::uint32_t clearance;	// the clearance it runs with (programs::clearance)
 };
 static_assert(sizeof(Accepted) == 12);
 

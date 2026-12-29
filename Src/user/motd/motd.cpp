@@ -6,7 +6,7 @@
 // visible in the same run, and the next run starts from it.
 //
 // Reads with fs::read in 512-byte pieces, writes with fs::write. When the
-// file isn't the program's to change (a program of a group below its
+// file isn't the program's to change (a program of a clearance below its
 // owner's, as sbin/sshd's commands, Docs/FileSys.txt) it only prints it,
 // with no counter and no message (and still exits with 0). Exits with 0, or 1 if there is no etc/motd.txt or no room
 // for the counter line.
@@ -95,7 +95,7 @@ int main()
 
 	const auto written = fs::write(PATH, line_offset, std::span<const char>{line, length});
 	if (written == fs::FAILED) {
-		return 0;	// not this program's to change (its group, fs.h): only shown
+		return 0;	// not this program's to change (its clearance, fs.h): only shown
 	}
 	int exit_code = 0;
 	if (written != length) {

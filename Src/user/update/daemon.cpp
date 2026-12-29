@@ -20,7 +20,7 @@ constexpr std::uint32_t PIECE = 4096;
 // One caller: its request as it comes, then the answer as it goes
 class Session {
 public:
-	explicit Session(const fs::Accepted &accepted) : stream_{accepted.stream}, group_{accepted.group} {}
+	explicit Session(const fs::Accepted &accepted) : stream_{accepted.stream}, clearance_{accepted.clearance} {}
 	~Session() { static_cast<void>(fs::close_socket(stream_)); }
 	Session(const Session &) = delete;
 	Session &operator=(const Session &) = delete;
@@ -69,7 +69,7 @@ private:
 			return;	// more to come
 		}
 		const auto line = carry_out(*header, std::string_view{received_}.substr(header->length));
-		qos::runtime::println("update: {} (for a program of group {})", line, group_);
+		qos::runtime::println("update: {} (for a program that has clearance {})", line, clearance_);
 		answer(line);
 		received_.clear();
 		received_.shrink_to_fit();
@@ -85,8 +85,8 @@ private:
 		switch (header.kind) {
 		case protocol::Kind::INSTALL: return installing::install(header.target, file);
 		case protocol::Kind::PACKAGE_FILE:
-			return installing::install_package_file(header.target, file, manifest, signature, group_);
-		case protocol::Kind::PACKAGE_REMOVE: return installing::remove_package_file(header.target, manifest, signature, group_);
+			return installing::install_package_file(header.target, file, manifest, signature, clearance_);
+		case protocol::Kind::PACKAGE_REMOVE: return installing::remove_package_file(header.target, manifest, signature, clearance_);
 		}
 		return "refused: not a request";
 	}
@@ -109,7 +109,7 @@ private:
 	}
 
 	sockets::Stream stream_;
-	std::uint32_t group_;
+	std::uint32_t clearance_;
 	std::string received_;
 	std::string answer_;
 };

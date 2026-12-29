@@ -4,7 +4,7 @@
 // made by tools/qossign over manifest.json, so it is the block table and
 // trailer qossign appends, without the content. Checked as QKernel and
 // sbin/update check a signed file (qos/signed_file.h, Monocypher), against
-// etc/trusted_keys (only while that is of group 0): release keys always,
+// etc/trusted_keys (only while that is of clearance 0): release keys always,
 // development keys only when the key file lists one.
 
 #include <expected>

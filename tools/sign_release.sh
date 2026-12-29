@@ -2,7 +2,7 @@
 # tools/sign_release.sh IMAGE: sign everything on a release image that
 # QKernel checks with the release key (Docs/Signing.md): every module
 # (mods/), program (bin/, sbin/) and library (lib/), in place, keeping each
-# file's flags and group. Asks the release key's passphrase once. Build
+# file's flags and clearance. Asks the release key's passphrase once. Build
 # the image with QOS_RELEASE=1 first (QKernel, etc/trusted_keys).
 #
 # Refuses an image with mods/probe or sbin/probed: raw disk access exists
@@ -37,7 +37,7 @@ done
 
 WORK=Output/sign_release
 mkdir -p "$WORK"
-LIST=$WORK/files	# per file: DIRECTORY NAME FLAGS GROUP
+LIST=$WORK/files	# per file: DIRECTORY NAME FLAGS CLEARANCE
 : > "$LIST"
 for directory in mods bin sbin lib; do
 	"$QOSFS" "$IMAGE" ls "$directory" 2>/dev/null | awk -v dir="$directory" '
@@ -49,7 +49,7 @@ for directory in mods bin sbin lib; do
 		}' >> "$LIST"
 done
 set --
-while read -r directory name group flags; do
+while read -r directory name clearance flags; do
 	"$QOSFS" "$IMAGE" get "$directory/$name" "$WORK/$directory.$name" > /dev/null
 	set -- "$@" "$WORK/$directory.$name"
 done < "$LIST"
@@ -59,8 +59,8 @@ echo "Signing $# files with $RELEASE_KEY"
 if [ -f "$WORK/bin.linux" ]; then
 	"$QOSSIGN" sign --allow-jit "$RELEASE_KEY" "$WORK/bin.linux"
 fi
-while read -r directory name group flags; do
+while read -r directory name clearance flags; do
 	# shellcheck disable=SC2086
-	"$QOSFS" "$IMAGE" put $flags -g "$group" --grow "$WORK/$directory.$name" "$directory/$name" > /dev/null
+	"$QOSFS" "$IMAGE" put $flags -g "$clearance" --grow "$WORK/$directory.$name" "$directory/$name" > /dev/null
 done < "$LIST"
 "$QOSFS" "$IMAGE" check

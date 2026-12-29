@@ -48,7 +48,7 @@ without a card that can, it stays VGA text.
 - **The card's module gives the picture** (`channels::use_picture`: address,
   size, pitch): `radeon::text_on` in the mode the firmware left
   (`Radeon.md`), `bochsvga::text_on(width, height)` for QEMU's and Bochs's
-  card (option E below). `text_off` goes back. Groups 0 to 2, so through
+  card (option E below). `text_off` goes back. Clearances 0 to 2, so through
   `probed`.
 - **`channels` draws in it** (`canvas.cpp`), with the VGA's own font, read
   once from its memory while it still is in text mode (`font.cpp`). Its screen

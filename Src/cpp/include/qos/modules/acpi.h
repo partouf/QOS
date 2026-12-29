@@ -72,9 +72,9 @@ std::uint32_t find(std::string_view signature);
 // out on the boot processor: the FADT's reset register if it has one, else
 // the reset control register 0xCF9, the keyboard controller, a triple
 // fault. What is written but not yet on the disks is lost: flush them
-// first (ata::flush_all). For programs of groups 0-3 only
-// (programs::GROUP_PRIVILEGED_USERS and up: sbin/reboot, run with sudo); a
-// program of a higher group number that calls it is ended.
+// first (ata::flush_all). For programs of clearances 0-3 only
+// (programs::CLEARANCE_PRIVILEGED_USERS and up: sbin/reboot, run with sudo); a
+// program of a higher clearance number that calls it is ended.
 void restart();
 
 } // namespace acpi

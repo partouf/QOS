@@ -152,7 +152,7 @@ struct Program {
 	std::uintptr_t stack_top;
 	std::uintptr_t heap_end;	// the heap is [heap_start, heap_end)
 	std::uint32_t number;	// its number: 1, 2, ... in load order, never reused
-	std::uint32_t group = 0;	// the group it runs in (::programs::GROUP_...): set by the starter
+	std::uint32_t clearance = 0;	// the clearance it runs with (::programs::CLEARANCE_...): set by the starter
 	std::uint32_t parent = 0;	// the program that started it (RUN), ::programs::NONE if none did
 	std::uint32_t family = 0;	// the number of the first program it descends from (itself if none started it)
 	// END or a thread's EXIT asked for its end, or its main thread ended (threads::end_all): set
@@ -213,10 +213,10 @@ struct Failure {
 // missing or an import can't be resolved (failure names it), the arguments
 // are too big (failure says so) or memory runs out; then nothing is left
 // allocated. path, arguments, parent (the program that starts it,
-// ::programs::NONE if none does) and group (the one it runs in) are copied
+// ::programs::NONE if none does) and clearance (the one it runs in) are copied
 // onto the program's stack.
 QOS_CALL bool load(const Files &files, std::string_view path, std::span<const std::string_view> arguments,
-	std::uint32_t parent, std::uint32_t group, Program &program, Failure &failure);
+	std::uint32_t parent, std::uint32_t clearance, Program &program, Failure &failure);
 
 // For the loaders (this one, the linker): in the active space, map zeroed
 // pages over [start, end) where none are mapped yet, USER | WRITABLE plus

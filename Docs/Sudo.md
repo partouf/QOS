@@ -1,7 +1,7 @@
 # sudo
 
-Running a command in a group of more privilege than the caller's
-(`Docs/FileSys.txt`: groups 0 to 9, lower is more), authorised by a private
+Running a command with a clearance of more privilege than the caller's
+(`Docs/FileSys.txt`: clearances 0 to 9, lower is more), authorised by a private
 key that only its holder can unlock. No passwords are stored anywhere: the
 system keeps public keys, the caller keeps a private key encrypted with a
 passphrase, and only the right passphrase unlocks it.
@@ -9,10 +9,10 @@ passphrase, and only the right passphrase unlocks it.
 ## The choices (the user's)
 
 - **A daemon grants, not a flag on a file.** QKernel lets a program start
-  others only in its own group or a higher number (`qos/abi/run.h`). So
-  `sbin/sudod`, started by `mods/startup` as a daemon (group 2,
-  `programs::GROUP_DAEMONS`), starts the command; it can grant groups 2 to
-  9, never 0 or 1. The console shell runs in group 4, SSH logins in group 5
+  others only in its own clearance or a higher number (`qos/abi/run.h`). So
+  `sbin/sudod`, started by `mods/startup` as a daemon (clearance 2,
+  `programs::CLEARANCE_DAEMONS`), starts the command; it can grant clearances 2 to
+  9, never 0 or 1. The console shell runs with clearance 4, SSH logins with clearance 5
   (`sbin/sshd`): both may ask.
 - **Keys, not passwords:** OpenSSH's private key format (`ssh-keygen -t
   ed25519`, protected by a passphrase: bcrypt KDF, aes256-ctr). The
@@ -20,8 +20,8 @@ passphrase, and only the right passphrase unlocks it.
   process and signs a challenge with it. `sbin/sudod` only ever sees a
   signature.
 - **The key list is `etc/sudo_allow`,** used only while the file itself is of
-  group 2 or lower (its `fs::Entry::group`): only a daemon can have put a
-  key there. A file of group 3 or more is ignored, and so is a missing one
+  clearance 2 or lower (its `fs::Entry::clearance`): only a daemon can have put a
+  key there. A file of clearance 3 or more is ignored, and so is a missing one
   that someone of less privilege creates later.
 - **The system makes its own key at installation** (`sbin/sudokey`, run by
   the install CD before the installer), with a short random passphrase shown
@@ -30,7 +30,7 @@ passphrase, and only the right passphrase unlocks it.
 
 ## Using it
 
-    sudo [-g GROUP] [-k KEYFILE] COMMAND [ARGUMENTS...]
+    sudo [-c CLEARANCE] [-k KEYFILE] COMMAND [ARGUMENTS...]
 
 COMMAND is a program, run with its arguments exactly as given: no shell in
 between (the user's choice: a shell would be a second way in, through its
@@ -53,7 +53,7 @@ a script is refused); a program QKernel calls a Linux program
 command that can't be run ends `sudo` with `sh`'s exit codes: 127 not found
 (no such file, or a bare name in none of these directories), 126 found but not
 runnable (not executable, not a program), with the reason on its errors. Without
-`-g`, the group is the most the key may grant. KEYFILE is
+`-g`, the clearance is the most the key may grant. KEYFILE is
 `/etc/sudo_key` by default (the system's key). `sudo` is in `sbin/`, which
 sh's initial `PATH` has after `/bin` (`Src/modules/userenv`).
 
@@ -62,7 +62,7 @@ The passphrase is asked on the terminal without echo (raw mode without
 input is not a terminal (a file, a pipe: scripts and tests), its first line
 is the passphrase and the rest goes to the command:
 
-    sudo -g 3 id < passphrase.txt
+    sudo -c 3 id < passphrase.txt
 
 The command's output and errors come out of `sudo`'s, what comes into `sudo`
 goes to the command, and the command's exit code is `sudo`'s; 1 when
@@ -70,11 +70,11 @@ refused or failed, 2 for wrong arguments.
 
 ## The key list
 
-`etc/sudo_allow`, one line per key: the group it may grant (2 to 9), then
+`etc/sudo_allow`, one line per key: the clearance it may grant (2 to 9), then
 the public key as in OpenSSH's `authorized_keys`; lines starting with `#`
 are comments:
 
-    # group, then the public key
+    # clearance, then the public key
     3 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI... admin@laptop
 
 A key that may grant 3 may also ask for 4 to 9, not for 2.
@@ -84,20 +84,20 @@ A key that may grant 3 may also ask for 4 to 9, not for 2.
 `sudo_key` onto QOS (anywhere: it is encrypted; `-k` names it), and add the
 line `3 ` + the contents of `sudo_key.pub` to `etc/sudo_allow` as a daemon:
 from the build machine with `qosfs IMAGE put -g 2 FILE etc/sudo_allow`, or
-on the machine from a program of group 2 or lower (`tools/probe.py`'s
-`qos.run`, or `sudo -g 2` with a key that may grant 2).
+on the machine from a program of clearance 2 or lower (`tools/probe.py`'s
+`qos.run`, or `sudo -c 2` with a key that may grant 2).
 
 ## The system's key: sbin/sudokey
 
-    sudokey [-g GROUP] [-t TERMINAL] [-k KEYFILE]
+    sudokey [-c CLEARANCE] [-t TERMINAL] [-k KEYFILE]
 
-Only for daemons (groups 0 to 2). Makes a new Ed25519 key pair and a random
+Only for daemons (clearances 0 to 2). Makes a new Ed25519 key pair and a random
 passphrase: three groups of four characters from 32 that can't be taken for
 one another (A-Z without I and O, 2-9), 60 bits, from the module
 `randomness`. The private key goes into KEYFILE (`/etc/sudo_key`) encrypted
 with that passphrase; its public key is added to `etc/sudo_allow` (made if
-missing, group 2) as one that may grant GROUP (3). It refuses when KEYFILE is
-there already, or when `etc/sudo_allow` is of a group sudod wouldn't use.
+missing, clearance 2) as one that may grant CLEARANCE (3). It refuses when KEYFILE is
+there already, or when `etc/sudo_allow` is of a clearance sudod wouldn't use.
 
 The passphrase is shown only on terminal TERMINAL (default 1, Alt+F2),
 which is brought onto the screen, and stays there until the next restart.
@@ -110,9 +110,9 @@ reaches the terminal through `bin/cat` started on it, its input a stream of
 **The install CD** (`tools/make_survey_disk.sh INSTALL=1`) runs
 `/sbin/sudokey` in its survey script before the installer, so the key is in
 the volume in memory that the installer copies onto the disk. The script
-runs in group 1 there (the installer's raw disk calls, `Docs/Signing.md`),
-so it starts sudokey with `place group 2 /sbin/sudokey`: `etc/sudo_allow`
-is made of group 2, as on a machine where a daemon makes the key.
+runs with clearance 1 there (the installer's raw disk calls, `Docs/Signing.md`),
+so it starts sudokey with `place clearance 2 /sbin/sudokey`: `etc/sudo_allow`
+is made of clearance 2, as on a machine where a daemon makes the key.
 
 **More rounds than ssh-keygen.** The key file is readable by everyone (QOS
 files are), so a short passphrase must be expensive to guess offline.
@@ -130,30 +130,30 @@ as any other.
 and the new one twice (at least 10 characters), unlocks the key with the old
 one and writes it again encrypted with the new one, with the same rounds.
 The key pair stays, and so does `etc/sudo_allow`. The key file is of the
-group the key grants (3), so it can be rewritten in that group: a caller of
-less privilege (the console, group 4) has it done through sudo, which
-`sudokey` starts itself (`sudo -g 3 -k KEYFILE /sbin/sudokey --store
+clearance the key grants (3), so it can be rewritten in that clearance: a caller of
+less privilege (the console, clearance 4) has it done through sudo, which
+`sudokey` starts itself (`sudo -c 3 -k KEYFILE /sbin/sudokey --store
 KEYFILE`, the old passphrase and the new file on sudo's standard input),
 so the passphrases are typed only once, without echo. That the key file
-can be replaced by group 3 grants nothing: only the public keys in
-`etc/sudo_allow` (group 2) count, and a replaced file only fails to unlock.
+can be replaced by clearance 3 grants nothing: only the public keys in
+`etc/sudo_allow` (clearance 2) count, and a replaced file only fails to unlock.
 
 ## The process
 
-From typing `sudo -g 3 COMMAND` to the command's output: the passphrase
+From typing `sudo -c 3 COMMAND` to the command's output: the passphrase
 and the private key stay in sudo's own process, sudod only ever sees a
 signature.
 
 ```mermaid
 sequenceDiagram
     actor User
-    participant sudo as sudo (caller's group, e.g. 5)
-    participant key as /etc/sudo_key (encrypted, group 3)
-    participant sudod as sbin/sudod (group 2)
-    participant allow as etc/sudo_allow (group 2)
-    participant cmd as COMMAND (granted group)
+    participant sudo as sudo (caller's clearance, e.g. 5)
+    participant key as /etc/sudo_key (encrypted, clearance 3)
+    participant sudod as sbin/sudod (clearance 2)
+    participant allow as etc/sudo_allow (clearance 2)
+    participant cmd as COMMAND (granted clearance)
 
-    User->>sudo: sudo -g 3 COMMAND
+    User->>sudo: sudo -c 3 COMMAND
     sudo->>User: passphrase? (no echo)
     User->>sudo: passphrase
     sudo->>key: read the file
@@ -161,21 +161,21 @@ sequenceDiagram
     opt wrong passphrase: sudo ends here
         sudo->>User: wrong passphrase (exit 1)
     end
-    sudo->>sudod: REQUEST: group 3, working directory, the command's words
+    sudo->>sudod: REQUEST: clearance 3, working directory, the command's words
     Note over sudod: 32 random bytes (randomness::fill),<br/>kept for this request only
     sudod->>sudo: CHALLENGE
     Note over sudo: sshsig_sign(prefix + challenge + request,<br/>namespace "qos-sudo", SHA-512)
     sudo->>sudod: SIGNATURE
     Note over sudod: the challenge is dropped: never valid again
-    sudod->>allow: status: of group 2 or lower? then read it
-    Note over sudod: sshsig_verify gives the signer's public key,<br/>looked up in the list: may it grant group 3?
-    alt not listed, bad signature, group too high, list of the wrong group
+    sudod->>allow: status: of clearance 2 or lower? then read it
+    Note over sudod: sshsig_verify gives the signer's public key,<br/>looked up in the list: may it grant clearance 3?
+    alt not listed, bad signature, clearance too high, list of the wrong clearance
         sudod->>sudo: REFUSED, why (after 1 s; closed after 3)
         sudo->>User: sudo: refused: why
     else granted
         Note over sudod: COMMAND: a bare name in /sbin, /bin or /data/bin,<br/>else its path; an executable file?
-        sudod->>cmd: RUN COMMAND ARGUMENTS in group 3,<br/>its streams sudod's own
-        sudod->>sudo: STARTED: group 3
+        sudod->>cmd: RUN COMMAND ARGUMENTS with clearance 3,<br/>its streams sudod's own
+        sudod->>sudo: STARTED: clearance 3
         loop while the command runs
             User->>sudo: typed input
             sudo->>sudod: INPUT
@@ -197,19 +197,19 @@ flowchart TD
     A[SIGNATURE arrives] --> B{a challenge was sent<br/>for this request?}
     B -- no --> R[REFUSED]
     B -- yes --> C[drop the challenge]
-    C --> D{etc/sudo_allow exists,<br/>of group 2 or lower?}
+    C --> D{etc/sudo_allow exists,<br/>of clearance 2 or lower?}
     D -- no --> R
-    D -- yes --> E{the same file, group and size<br/>after reading it?}
+    D -- yes --> E{the same file, clearance and size<br/>after reading it?}
     E -- no --> R
     E -- yes --> F{sshsig_verify: a valid signature<br/>over prefix + challenge + request?}
     F -- no --> R
     F -- yes --> G{the signer's public key<br/>in the list?}
     G -- no --> R
-    G -- yes --> H{the group asked for<br/>no higher than the key may grant?}
+    G -- yes --> H{the clearance asked for<br/>no higher than the key may grant?}
     H -- no --> R
     H -- yes --> P{COMMAND an executable file:<br/>a bare name in /sbin, /bin or /data/bin, else its path?}
     P -- no --> R
-    P -- yes --> S[RUN COMMAND ARGUMENTS in that group,<br/>no shell: STARTED]
+    P -- yes --> S[RUN COMMAND ARGUMENTS in that clearance,<br/>no shell: STARTED]
     R --> T[answer after 1 s;<br/>3 refusals: connection closed]
 ```
 
@@ -219,14 +219,14 @@ Over the local socket `sudod` (`fs::listen`, `fs::open_socket`,
 `qos/modules/fs.h`), in frames: a kind (one byte), a length (four bytes,
 least significant first) and the bytes (`Src/user/sudod/protocol.h`).
 
-    sudo  -> REQUEST    group (0xFF: the most the key may grant), working directory, the command's words (each ending with a 0 byte)
+    sudo  -> REQUEST    clearance (0xFF: the most the key may grant), working directory, the command's words (each ending with a 0 byte)
     sudod -> CHALLENGE  32 random bytes (randomness::fill)
     sudo  -> SIGNATURE  sshsig_sign("qos-sudo request\0" + challenge + request, namespace "qos-sudo", SHA-512)
-    sudod -> STARTED    the granted group; or REFUSED, why; or NOT_STARTED, sh's exit code (126/127) and why
+    sudod -> STARTED    the granted clearance; or REFUSED, why; or NOT_STARTED, sh's exit code (126/127) and why
     sudo  -> INPUT ..., INPUT_END
     sudod -> OUTPUT ..., ERRORS ..., EXIT (the exit code)
 
-- The signature covers the challenge and the whole request (group,
+- The signature covers the challenge and the whole request (clearance,
   directory, command), so it can't be moved to another request, and a
   challenge is used once (dropped when a signature comes, whatever comes of
   it): no replays.
@@ -235,11 +235,11 @@ least significant first) and the bytes (`Src/user/sudod/protocol.h`).
 - A refusal is answered no sooner than a second after the signature came;
   after three refusals the connection is closed.
 - sudod logs every grant and refusal on its output (terminal 0): the
-  caller's program number and group, the key's comment, the group, the
+  caller's program number and clearance, the key's comment, the clearance, the
   command. It never sees the passphrase.
 - A frame is at most `fs::SOCKET_BUFFER` bytes.
 
-The command is the program itself with its arguments (no shell), in the granted group, in an environment
+The command is the program itself with its arguments (no shell), in the granted clearance, in an environment
 group of its own (`userenv::offer`: sudod's variables, the caller's working
 directory).
 
@@ -249,7 +249,7 @@ The command's streams must reach the caller, who may be on the console (a
 terminal 0-7) or in an SSH session (a remote terminal of sshd's). What QOS
 offers:
 
-- **A terminal by number** (`run::Request::terminal`): a group-2 program may
+- **A terminal by number** (`run::Request::terminal`): a clearance-2 program may
   name terminals 0 to 7, but a remote terminal only its maker: an SSH
   caller's can't be named by sudod. And sudod would have to trust the
   caller's word for which terminal is its own.
@@ -279,41 +279,41 @@ three of `fs::MOST_STREAMS` and three of `fs::MOST_HOLDS`.
 `sbin/kill NUMBER...` ends programs (QKernel's `END`: with every program
 started from them, exit code 137). Alone it may end the programs its own
 session started (QKernel's rule). `sudo kill NUMBER...` isn't started as a
-program in the granted group (group 3 may not end other families'
+program in the granted clearance (clearance 3 may not end other families'
 programs; only daemons may): `sbin/sudod`, a daemon, ends them itself,
-only those running in the granted group or a less privileged one
-(`programs::group`, opened to programs for this), and answers with
+only those running in the granted clearance or a less privileged one
+(`programs::clearance`, opened to programs for this), and answers with
 `kill`'s words and exit code (`Command::kill`, `commands.cpp`). Tested:
 `kill` of another session's program refused ("sudo kill N"), `sudo kill` of
-it ending, `sudo kill` of `sudod` (group 2, with a key for 3) refused
-("runs in group 2, beyond what the key grants").
+it ending, `sudo kill` of `sudod` (clearance 2, with a key for 3) refused
+("has clearance 2, beyond what the key grants").
 
 ## Tests
 
 Made on the build machine in `Output/ports/sudo/` (`setup.sh` makes
 `test.img` from `Output/qos64.img` with the keys, `run.sh 'LINE'...` boots
-it and runs each line with `bin/sh -c` through probed in group 4, or
-`GROUP=N`). With a key made by `ssh-keygen -t ed25519 -N 'test passphrase'`
-listed for group 3:
+it and runs each line with `bin/sh -c` through probed with clearance 4, or
+`CLEARANCE=N`). With a key made by `ssh-keygen -t ed25519 -N 'test passphrase'`
+listed for clearance 3:
 
-| Run (group 4 unless said) | Result |
+| Run (clearance 4 unless said) | Result |
 |---|---|
-| `sudo -g 3 -k /etc/tk id < pw_ok` | `group=3`, exit 0 |
-| the same from group 5 (sshd's) | `group=3` |
-| without `-g` | `group=3` (the key's most) |
+| `sudo -c 3 -k /etc/tk id < pw_ok` | `clearance=3`, exit 0 |
+| the same from clearance 5 (sshd's) | `clearance=3` |
+| without `-g` | `clearance=3` (the key's most) |
 | wrong passphrase | `sudo: wrong passphrase`, exit 1, sudod not asked |
 | a key not listed | refused: the key isn't listed |
-| `-g 2` with a key for 3 | refused: may grant group 3 at most, not 2 |
-| `etc/sudo_allow` of group 4 | refused: not 2 or lower: not used |
+| `-g 2` with a key for 3 | refused: may grant clearance 3 at most, not 2 |
+| `etc/sudo_allow` of clearance 4 | refused: not 2 or lower: not used |
 | `cat` with input after the passphrase | the input comes back |
 | `ls /nothere` | its error on sudo's errors, exit code 1 |
-| typed into the console's sh (group 4, `KEYS`) | the passphrase not echoed, `group=3`, the prompt back |
+| typed into the console's sh (clearance 4, `KEYS`) | the passphrase not echoed, `clearance=3`, the prompt back |
 
-sudokey, run in group 2: `etc/sudo_key` of group 3, `etc/sudo_allow` of
-group 2 with the public key, the passphrase on terminal 1 (a screenshot)
+sudokey, run with clearance 2: `etc/sudo_key` of clearance 3, `etc/sudo_allow` of
+clearance 2 with the public key, the passphrase on terminal 1 (a screenshot)
 and nowhere in `serial.log`; `ssh-keygen -y -P PASSPHRASE -f` reads the key
-on the host (aes256-ctr, bcrypt, 64 rounds); `sudo -g 3 id` with it gives
-`group=3`. `sudokey` (changing) from group 4 (through sudo): the new passphrase
+on the host (aes256-ctr, bcrypt, 64 rounds); `sudo -c 3 id` with it gives
+`clearance=3`. `sudokey` (changing) from clearance 4 (through sudo): the new passphrase
 unlocks it (on QOS and with `ssh-keygen -y`), the old one no more, the
 public key is the same. The install CD
 (`ISO=... INSTALL=1 PAUSE=0 tools/make_survey_disk.sh`) runs sudokey before
@@ -321,10 +321,10 @@ the installer and shows the passphrase on terminal 1 only.
 
 ## Open
 
-- The programs in `sbin/` (sudo, sudod, sshd, ...) are files of group 4, as
-  the build puts every program: a program of group 4 could replace
+- The programs in `sbin/` (sudo, sudod, sshd, ...) are files of clearance 4, as
+  the build puts every program: a program of clearance 4 could replace
   `sbin/sudo` (and catch passphrases) or `sbin/sudod` (which runs as a
-  daemon at the next boot). Making the system's programs group 2 or lower
+  daemon at the next boot). Making the system's programs clearance 2 or lower
   is a choice of its own.
 - Rewriting the key file is a truncate and a write, not a rename over the old
   file: an interruption between them loses the key (make it again with

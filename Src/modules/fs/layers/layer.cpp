@@ -29,7 +29,7 @@ Listed entry_named(const std::string_view name, const Type type, const std::uint
 	Listed entry;
 	entry.type = type;
 	entry.size = size;
-	entry.group = GROUP_LOWEST_OF_LAYERS;	// a layer's files are the caller's own (fs.h)
+	entry.clearance = CLEARANCE_LOWEST_OF_LAYERS;	// a layer's files are the caller's own (fs.h)
 	entry.name = name;
 	return entry;
 }

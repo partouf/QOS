@@ -19,7 +19,7 @@ enum class Result : std::uint32_t {
 // bochsvga::text_on(width, height) -> a Result: the terminals drawn in a
 // picture of that size (pixels) instead of VGA text.
 // bochsvga::text_off(): VGA text again. Only for modules and programs of
-// groups 0 to 2.
+// clearances 0 to 2.
 std::uint32_t text_on(std::uint32_t width, std::uint32_t height);
 std::uint32_t text_off();
 

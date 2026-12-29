@@ -32,18 +32,18 @@ struct Streams {
 	std::string_view err = {};
 	bool append = false;
 	// the terminal the streams named here by no file lead to, instead of the
-	// caller's: 0-7 only for programs of groups 0 to 2; any program one it made
+	// caller's: 0-7 only for programs of clearances 0 to 2; any program one it made
 	// itself (channels::open_remote)
 	std::uint32_t terminal = run::CALLERS_STREAMS;
 };
 
 // Start path with these arguments: its number, or why it didn't start.
-// group: the group it runs in, the caller's (run::CALLERS_GROUP) or one of
+// clearance: the clearance it runs with, the caller's (run::CALLERS_CLEARANCE) or one of
 // less privilege (a higher number)
 std::expected<std::uint32_t, run::Result> run(std::string_view path, std::span<const std::string_view> arguments,
-	run::Sharing sharing, const Streams &streams = {}, std::uint32_t group = run::CALLERS_GROUP);
+	run::Sharing sharing, const Streams &streams = {}, std::uint32_t clearance = run::CALLERS_CLEARANCE);
 std::expected<std::uint32_t, run::Result> run(std::string_view path, std::initializer_list<std::string_view> arguments,
-	run::Sharing sharing, const Streams &streams = {}, std::uint32_t group = run::CALLERS_GROUP);
+	run::Sharing sharing, const Streams &streams = {}, std::uint32_t clearance = run::CALLERS_CLEARANCE);
 
 // Start a copy of this program (the system call COPY_PROGRAM), which goes on
 // from here as well: the copy's number, and 0 in the copy; or why there is

@@ -18,7 +18,7 @@ Background: `Docs/Modules.md` (the export ABI, loading, every existing module).
 
    namespace NAME::detail {
    constexpr qos::module_api::Export EXPORTS[] = {
-   	qos::module_api::export_function<NAME::f>("f"),	// 2nd argument: who may call it (MODULES_ONLY, up_to_group(...): qos/abi/module_api.h); none: every program
+   	qos::module_api::export_function<NAME::f>("f"),	// 2nd argument: who may call it (MODULES_ONLY, up_to_clearance(...): qos/abi/module_api.h); none: every program
    };
    } // namespace NAME::detail
 

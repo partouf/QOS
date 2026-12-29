@@ -237,9 +237,9 @@ ata::RawResult ata::raw_flush(const Disk disk)
 namespace ata::detail {
 
 // The table changes, write_volume and flush_all: privileged users and up
-constexpr std::uint32_t PRIVILEGED_USERS_AND_UP = qos::module_api::up_to_group(programs::GROUP_PRIVILEGED_USERS);
-// Raw sectors for an installer: groups 0 and 1 (and only from a disk in memory)
-constexpr std::uint32_t MODULES_GROUP_AND_UP = qos::module_api::up_to_group(programs::GROUP_MODULES);
+constexpr std::uint32_t PRIVILEGED_USERS_AND_UP = qos::module_api::up_to_clearance(programs::CLEARANCE_PRIVILEGED_USERS);
+// Raw sectors for an installer: clearances 0 and 1 (and only from a disk in memory)
+constexpr std::uint32_t MODULES_CLEARANCE_AND_UP = qos::module_api::up_to_clearance(programs::CLEARANCE_MODULES);
 
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<ata::sectors>("sectors"),
@@ -249,7 +249,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<ata::write_boot>("write_boot", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<ata::flush>("flush", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<ata::report>("report"),
-	qos::module_api::export_function<ata::history>("history", qos::module_api::up_to_group(programs::GROUP_DAEMONS)),
+	qos::module_api::export_function<ata::history>("history", qos::module_api::up_to_clearance(programs::CLEARANCE_DAEMONS)),
 	qos::module_api::export_function<static_cast<bool (*)(Disk, std::span<char>)>(ata::table)>("table"),
 	qos::module_api::export_function<static_cast<bool (*)(Disk, std::uint32_t, std::span<char>)>(ata::partition)>(
 		"partition"),
@@ -257,7 +257,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 		std::uint32_t, std::span<std::byte>)>(ata::read_partition)>("read_partition", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<static_cast<bool (*)(Disk, std::uint32_t, std::uint32_t, std::uint32_t,
 		std::uint32_t, std::span<const std::byte>)>(ata::write_partition)>("write_partition", qos::module_api::MODULES_ONLY),
-	qos::module_api::export_function<ata::allow_writes>("allow_writes", qos::module_api::up_to_group(programs::GROUP_DAEMONS)),
+	qos::module_api::export_function<ata::allow_writes>("allow_writes", qos::module_api::up_to_clearance(programs::CLEARANCE_DAEMONS)),
 	qos::module_api::export_function<ata::create_table>("create_table", PRIVILEGED_USERS_AND_UP),
 	qos::module_api::export_function<static_cast<ata::Change (*)(Disk, std::span<const char>)>(ata::add_partition)>(
 		"add_partition", PRIVILEGED_USERS_AND_UP),
@@ -270,9 +270,9 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<ata::finish_volume>("finish_volume", PRIVILEGED_USERS_AND_UP),
 	qos::module_api::export_function<ata::claim>("claim", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<ata::release>("release", qos::module_api::MODULES_ONLY),
-	qos::module_api::export_function<ata::raw_read>("raw_read", MODULES_GROUP_AND_UP),
-	qos::module_api::export_function<ata::raw_write>("raw_write", MODULES_GROUP_AND_UP),
-	qos::module_api::export_function<ata::raw_flush>("raw_flush", MODULES_GROUP_AND_UP),
+	qos::module_api::export_function<ata::raw_read>("raw_read", MODULES_CLEARANCE_AND_UP),
+	qos::module_api::export_function<ata::raw_write>("raw_write", MODULES_CLEARANCE_AND_UP),
+	qos::module_api::export_function<ata::raw_flush>("raw_flush", MODULES_CLEARANCE_AND_UP),
 	qos::module_api::export_function<ata::flush_all>("flush_all", PRIVILEGED_USERS_AND_UP),
 	qos::module_api::export_function<static_cast<bool (*)(std::span<char>)>(ata::cache_counters)>("cache_counters"),
 };

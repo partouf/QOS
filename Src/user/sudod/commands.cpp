@@ -152,7 +152,7 @@ void Command::let_go_of_all()
 	}
 }
 
-void Command::kill(const std::vector<std::string> &command, const std::uint32_t group)
+void Command::kill(const std::vector<std::string> &command, const std::uint32_t clearance)
 {
 	constexpr std::uint32_t USAGE = 2;
 	is_out_open_ = false;
@@ -176,10 +176,10 @@ void Command::kill(const std::vector<std::string> &command, const std::uint32_t 
 	std::uint32_t status = 0;
 	for (const auto number : numbers) {
 		const auto text = std::to_string(number);
-		const auto its_group = programs::group(number);
-		if (its_group < group) {	// more privileged than the key grants
-			own_errors_ += "kill: " + text + ": runs in group " + std::to_string(its_group) + ", beyond what the key grants ("
-				+ std::to_string(group) + ")\n";
+		const auto its_clearance = programs::clearance(number);
+		if (its_clearance < clearance) {	// more privileged than the key grants
+			own_errors_ += "kill: " + text + ": has clearance " + std::to_string(its_clearance) + ", beyond what the key grants ("
+				+ std::to_string(clearance) + ")\n";
 			status = 1;
 			continue;
 		}
@@ -198,11 +198,11 @@ void Command::kill(const std::vector<std::string> &command, const std::uint32_t 
 	exit_code_ = status;
 }
 
-bool Command::start(const std::vector<std::string> &command, const std::string_view directory, const std::uint32_t group,
+bool Command::start(const std::vector<std::string> &command, const std::string_view directory, const std::uint32_t clearance,
 	std::string &why)
 {
 	if (command.front() == "kill") {
-		kill(command, group);
+		kill(command, clearance);
 		return true;
 	}
 	const auto found = detail::program_path(command.front(), directory, why, exit_code_if_not_started_);
@@ -242,12 +242,12 @@ bool Command::start(const std::vector<std::string> &command, const std::string_v
 		std::vector<std::string_view> arguments{before.begin(), before.end()};
 		arguments.insert(arguments.end(), command.begin() + 1, command.end());
 		const qos::runtime::Streams streams{.in = in_, .out = out_, .err = err_};
-		auto started = qos::runtime::run(program, arguments, qos::run::Sharing::ALLOWED, streams, group);
+		auto started = qos::runtime::run(program, arguments, qos::run::Sharing::ALLOWED, streams, clearance);
 		if (!started && started.error() == qos::run::Result::LINUX_PROGRAM) {
 			const auto full_path = "/" + program;
 			arguments.insert(arguments.begin(), full_path);
 			program = detail::LINUX;
-			started = qos::runtime::run(program, arguments, qos::run::Sharing::ALLOWED, streams, group);
+			started = qos::runtime::run(program, arguments, qos::run::Sharing::ALLOWED, streams, clearance);
 		}
 		if (started) {
 			program_ = *started;

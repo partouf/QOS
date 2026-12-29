@@ -1,7 +1,7 @@
 #pragma once
 // An ext4 volume as a layer of the module fs (ext4_layer.cpp). The same
 // files for every program. Executable: any of the mode's x bits; owners
-// aren't looked at, every file is in GROUP_LOWEST and none is a module
+// aren't looked at, every file is in CLEARANCE_LOWEST and none is a module
 // (Docs/Ext4.md). Changes reach the disk together, about a second after the
 // first of them.
 #include "ext4/ext4_change.h"

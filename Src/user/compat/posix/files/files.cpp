@@ -151,17 +151,17 @@ int open(const char *path, const int flags, ...)
 	if (exists && (flags & O_CREAT) != 0 && (flags & O_EXCL) != 0) {
 		return descriptors::failed(EEXIST);
 	}
-	// for writing only a file the program's group may change (fs.h: of its
-	// group or a higher number, not a core file), as POSIX open checks
+	// for writing only a file the program's clearance may change (fs.h: of its
+	// clearance or a higher number, not a core file), as POSIX open checks
 	if (can_write && exists && !is_device
-		&& (entry->group < qos::runtime::group() || (entry->flags & fs::CORE) != 0)) {
+		&& (entry->clearance < qos::runtime::clearance() || (entry->flags & fs::CORE) != 0)) {
 		return descriptors::failed(EACCES);
 	}
 	const int fd = descriptors::allocate(qos::posix::files::FILE_OPERATIONS);
 	if (fd < 0) {
 		return fd;
 	}
-	// O_TRUNC: cut to 0 (fs::truncate: the file keeps its entry, its group)
+	// O_TRUNC: cut to 0 (fs::truncate: the file keeps its entry, its clearance)
 	const bool truncate = exists && !is_device && can_write && (flags & O_TRUNC) != 0;
 	if (truncate && !fs::truncate(name, 0)) {
 		descriptors::release(fd);
@@ -224,7 +224,7 @@ int unlink(const char *path)
 }
 
 // A longer file is filled with zeros at its end, a shorter one cut
-// (fs::truncate: the file keeps its entry, its group)
+// (fs::truncate: the file keeps its entry, its clearance)
 int ftruncate(const int fd, const off_t length)
 {
 	namespace detail = qos::posix::files::detail;
@@ -420,7 +420,7 @@ int rename(const char *from, const char *to)
 	if (moves_directory) {
 		return qos::posix::descriptors::failed(EXDEV);
 	}
-	const bool may_take = from_entry.group >= qos::runtime::group();
+	const bool may_take = from_entry.clearance >= qos::runtime::clearance();
 	return qos::posix::descriptors::failed(may_take ? qos::posix::paths::why_not_made(target) : EACCES);
 }
 
@@ -434,7 +434,7 @@ mode_t umask(const mode_t mask)
 	return previous;
 }
 
-// QOS's files have no owner (an owning group that follows the program that
+// QOS's files have no owner (an owning clearance that follows the program that
 // made them, which chown doesn't change; stat says root's, as getuid): any
 // owner is accepted and nothing is changed, as Linux's FAT does with its
 // "quiet" option, so tar and the like can unpack another machine's

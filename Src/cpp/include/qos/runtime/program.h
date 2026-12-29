@@ -108,10 +108,10 @@ std::uint32_t program_number();
 // 0 if none did (a module did, as at boot)
 std::uint32_t parent();
 
-// The group the program runs in (0 the most privileged ... 9; programs
+// The clearance the program runs with (0 the most privileged ... 9; programs
 // started at boot 4): the files fs lets it change are those of
-// its group and higher numbers (Docs/FileSys.txt)
-std::uint32_t group();
+// its clearance and higher numbers (Docs/FileSys.txt)
+std::uint32_t clearance();
 
 // The environment group the program is in (qos/modules/userenv.h): its
 // starter's, or one of its own; joined before the constructors run.

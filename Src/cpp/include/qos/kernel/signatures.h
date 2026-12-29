@@ -2,11 +2,11 @@
 
 // Signatures on what runs with the system's privileges (QKernel,
 // Src/cpp/kernel/loading/signatures.cpp; Docs/Signing.md): every module,
-// and every program (with its libraries) that runs in group 0, 1 or 2,
+// and every program (with its libraries) that runs with clearance 0, 1 or 2,
 // must be signed with a trusted key (the format: qos/signed_file.h).
 //
 //   - Trusted keys: etc/trusted_keys, which stage 2 loads with pci, ata
-//     and fs (only if it is of group 0) and hands over in BootInfo; read
+//     and fs (only if it is of clearance 0) and hands over in BootInfo; read
 //     once by init(), before the first module, into a table on the heap.
 //   - A release image (QKernel built with QOS_RELEASE=1: -DQOS_RELEASE)
 //     trusts only the key file's release keys and refuses what isn't
@@ -38,8 +38,8 @@ constexpr bool IS_RELEASE_IMAGE = false;
 
 constexpr std::string_view KEY_FILE = "etc/trusted_keys";
 
-// The highest group whose programs must be signed (::programs::GROUP_DAEMONS)
-constexpr std::uint32_t HIGHEST_CHECKED_GROUP = 2;
+// The highest clearance whose programs must be signed (::programs::CLEARANCE_DAEMONS)
+constexpr std::uint32_t HIGHEST_CHECKED_CLEARANCE = 2;
 
 // Read the trusted keys from the files stage 2 loaded; one boot line
 QOS_CALL void init(const BootInfo &boot_info);

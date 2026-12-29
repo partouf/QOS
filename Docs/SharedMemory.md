@@ -341,7 +341,7 @@ live tokens.
 | a. **Bearer** | anyone with the number maps the block | any channel: a socket, arguments, a file, a copy of the program | leaked or guessed is access; revoking hits every holder |
 | b. **Bound to a receiver** | made for one program number (by the creator, or by `fs` at receive, 8 i); only it may map | a guessed or leaked token grants nothing to others; 31 bits are plenty | the receiver's number must be known: a server learns the client's from `fs::accept` (`fs::Accepted::program`), a client isn't told the server's (`fs` would have to export it); after `COPY_PROGRAM` "the peer" is a set of programs |
 | c. **A wrong token ends the program** (or a few) | as the kernel ends a program for other faults | each guess costs a program start; honest programs never present a wrong one | bearer otherwise; harsh for a stale token (a block gone meanwhile) unless that answers differently from "never existed" |
-| d. **Owner and group** | the block has a group and read/write bits, as files in `qosfs` | a model QOS has | coarse: a whole group, not one peer |
+| d. **Owner and clearance** | the block has a clearance and read/write bits, as files in `qosfs` | a model QOS has | coarse: a whole clearance, not one peer |
 
 They combine (b with d, a with c). In the 64-bit image a register holds 63
 random bits, which a sweep can't reach, but then the ABI differs between
@@ -414,7 +414,7 @@ to it: same addresses, old contents in place.
 ### 8. Handing a token over a local socket (`SCM_RIGHTS`)
 
 `fs`'s local sockets carry bytes only (`Src/modules/fs/local_sockets/`).
-`fs` knows both ends: `Connection` keeps the client's program and group,
+`fs` knows both ends: `Connection` keeps the client's program and clearance,
 `accept` hands them to the server, the holds list knows who holds the
 server's side.
 

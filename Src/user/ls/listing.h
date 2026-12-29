@@ -18,7 +18,7 @@ namespace ls::listing {
 struct Item {
 	std::string name;	// as shown: as given, or the entry's name in its directory
 	std::string path;	// as fs takes it ("etc/motd.txt", the root "")
-	fs::Entry entry;	// type, size, flags, group
+	fs::Entry entry;	// type, size, flags, clearance
 	// When it was last written (fs::modified: seconds since 1970, UTC); 0
 	// where none is kept (the QOS volume, devices) or not asked for
 	std::uint32_t modified = 0;

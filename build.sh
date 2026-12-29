@@ -50,7 +50,7 @@ COMPILE_DB=Output/obj/build_sh_commands.part
 : > "$COMPILE_DB"
 check_layering
 
-# put_part PATH PART [-x|-m|-g GROUP|--force...]: into the image
+# put_part PATH PART [-x|-m|-g CLEARANCE|--force...]: into the image
 put_part() {
 	echo "  $1:"
 	put_path=$1; put_name=$2; shift 2
@@ -97,7 +97,7 @@ for part in $parts; do
 		for data_file in $DATA_FILES; do
 			put_part "etc/$data_file" "$data_file" -g 4
 		done
-		put_part etc/trusted_keys trusted_keys -g 0	# group 0: Docs/Signing.md
+		put_part etc/trusted_keys trusted_keys -g 0	# clearance 0: Docs/Signing.md
 	elif [ -d "Src/modules/$part" ]; then
 		echo "Module $part"
 		before=$(exports_of "$part")

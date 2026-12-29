@@ -83,8 +83,8 @@ struct Request {
 	const char *err;        std::uint32_t err_length;
 	Sharing sharing;        // OWN_CORE, ALLOWED, ONLY: where it may run, always given
 	std::uint32_t flags;    // APPEND (for out and err named here)
-	std::uint32_t group;    // the group it runs in: CALLERS_GROUP, or one of less privilege (a higher number; else INVALID)
-	std::uint32_t terminal; // CALLERS_STREAMS, or the terminal (0-7) the streams named by no file lead to: groups 0 to 2 only (else INVALID)
+	std::uint32_t clearance;    // the clearance it runs in: CALLERS_CLEARANCE, or one of less privilege (a higher number; else INVALID)
+	std::uint32_t terminal; // CALLERS_STREAMS, or the terminal (0-7) the streams named by no file lead to: clearances 0 to 2 only (else INVALID)
 };
 enum class Result : std::uint32_t {
 	STARTED, INVALID, NO_FILE, NOT_EXECUTABLE, NOT_A_PROGRAM, ARGUMENTS_TOO_BIG,
@@ -143,11 +143,11 @@ Waiting is the caller's own: it asks `STATUS` again, resting in between
 `qos::runtime::end(number)`, libposix's `kill(pid, signal)`): allowed for a
 program that started it, or started one of the programs it was started from
 (`Program::parent`, as far as those still run), and for a privileged program
-(groups 0 to 2: the system, modules, the daemons that `startup` starts) when
-the program runs in the caller's group or a less privileged one; else
+(clearances 0 to 2: the system, modules, the daemons that `startup` starts) when
+the program runs with the caller's clearance or a less privileged one; else
 `NOT_ALLOWED` (`detail::may_end`, `Src/cpp/kernel/programs/detail/program_table.cpp`).
-A program's group is its starter's (or less privileged), never its file's, so
-everything `sh` starts runs in group 4 and can end only what it started: a
+A program's clearance is its starter's (or less privileged), never its file's, so
+everything `sh` starts runs with clearance 4 and can end only what it started: a
 program that hangs is ended through a daemon: `sudo kill NUMBER`
 (`Docs/Sudo.md`) or `sbin/probed` (`qos.kill(number)`, `tools/probe.py HOST --end NUMBER`, the number as
 `tasklist` shows it). A program waiting inside a module call (`sh` reading
@@ -198,7 +198,7 @@ the x87 and SSE).
 | In the copy | |
 |---|---|
 | its memory | every page copied at once (no copy-on-write), with the same rights; libraries' code stays shared, one user more |
-| its limits, group, heap, `LINUX_ENTRY` | as the original's |
+| its limits, clearance, heap, `LINUX_ENTRY` | as the original's |
 | standard streams | the same, with one position (`channels::inherit`) |
 | mounts of `fs` | the same points; `/tmp` has the same files for both, until the last of them ends (`fs::inherit`); `/proc/self` is the copy's own |
 | ends of streams the original holds (`fs::hold`) | held by the copy too, one more of each (`fs::inherit`), given back when it ends |

@@ -54,7 +54,7 @@ struct Entry32 {
 	std::uint32_t size;
 	std::uint32_t flags;
 	std::uint32_t name_length;
-	std::uint32_t group;
+	std::uint32_t clearance;
 };
 static_assert(sizeof(Entry32) == 20);
 
@@ -84,7 +84,7 @@ bool fill(const std::span<char> out, const Call call)
 	entry.size = widened(old.size);
 	entry.flags = old.flags;
 	entry.name_length = old.name_length;
-	entry.group = old.group;
+	entry.clearance = old.clearance;
 	std::memcpy(out.data(), &entry, sizeof(entry));
 	return true;
 }

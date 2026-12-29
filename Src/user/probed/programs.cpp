@@ -56,7 +56,7 @@ bool prepare_output(const std::string_view path, const bool append)
 }
 
 // Lua: qos.run(path [, {arguments...} [, {sharing = "allowed"|"own"|"only",
-// in = FILE, out = FILE, err = FILE, append = BOOLEAN, group = N, terminal = N}]]) -> the program's
+// in = FILE, out = FILE, err = FILE, append = BOOLEAN, clearance = N, terminal = N}]]) -> the program's
 // number, or nil and why not (the system call RUN: it tries once). Where it
 // runs: ALLOWED unless said; its streams: probed's (terminal 7) unless
 // files are named (out and err made, or emptied unless append, as by sh's >).
@@ -85,11 +85,14 @@ int lua_run(lua_State *lua)
 	}
 	qos::runtime::Streams streams{.in = field_text(lua, 3, "in"), .out = field_text(lua, 3, "out"),
 		.err = field_text(lua, 3, "err"), .append = append};
-	std::uint32_t group = qos::run::CALLERS_GROUP;	// group = N: one of less privilege
+	std::uint32_t clearance = qos::run::CALLERS_CLEARANCE;	// clearance = N: one of less privilege
 	if (lua_istable(lua, 3)) {
-		lua_getfield(lua, 3, "group");
+		if (lua_getfield(lua, 3, "clearance") == LUA_TNIL) {
+			lua_pop(lua, 1);
+			lua_getfield(lua, 3, "group");	// its name before
+		}
 		if (lua_isinteger(lua, -1)) {
-			group = static_cast<std::uint32_t>(lua_tointeger(lua, -1));
+			clearance = static_cast<std::uint32_t>(lua_tointeger(lua, -1));
 		}
 		lua_pop(lua, 1);
 		lua_getfield(lua, 3, "terminal");	// terminal = N: the streams named by no file there
@@ -105,7 +108,7 @@ int lua_run(lua_State *lua)
 			return 2;
 		}
 	}
-	const auto started = qos::runtime::run(path, arguments, sharing, streams, group);
+	const auto started = qos::runtime::run(path, arguments, sharing, streams, clearance);
 	if (!started) {
 		lua_pushnil(lua);
 		const auto why = qos::runtime::describe(started.error());
@@ -138,7 +141,7 @@ int lua_status(lua_State *lua)
 // Lua: qos.kill(number) -> "ending" (it and the programs started from it
 // end at their next call into the kernel), or nil and "no program" / "not
 // allowed" (the system call END: probed is a daemon, so it may end any
-// program of its group or a less privileged one)
+// program of its clearance or a less privileged one)
 int lua_kill(lua_State *lua)
 {
 	switch (qos::runtime::end(lua_state::checked_word(lua, 1))) {

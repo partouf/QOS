@@ -1,6 +1,6 @@
 // umount NAME: the volume mounted at NAME by etc/mounts.conf or sbin/mount
 // gone for every program, until it is mounted again (fs::unmount_volume).
-// The data partition stays. Needs group 3 or lower. Exits with 0, 1 if
+// The data partition stays. Needs clearance 3 or lower. Exits with 0, 1 if
 // nothing is mounted there, 2 for wrong arguments, 3 if refused.
 #include "qos/modules/fs.h"
 #include "qos/modules/programs.h"
@@ -15,9 +15,9 @@ int main()
 		qos::runtime::println(qos::runtime::stream::err(), "usage: umount NAME");
 		return 2;
 	}
-	if (qos::runtime::group() > programs::GROUP_PRIVILEGED_USERS) {
-		qos::runtime::println(qos::runtime::stream::err(), "umount: unmounting needs group {} or lower; this program runs in group {}",
-			programs::GROUP_PRIVILEGED_USERS, qos::runtime::group());
+	if (qos::runtime::clearance() > programs::CLEARANCE_PRIVILEGED_USERS) {
+		qos::runtime::println(qos::runtime::stream::err(), "umount: unmounting requires clearance {}; this program has clearance {}",
+			programs::CLEARANCE_PRIVILEGED_USERS, qos::runtime::clearance());
 		return 3;
 	}
 	switch (fs::unmount_volume(arguments[0])) {

@@ -201,9 +201,9 @@ decltype(F) find_export()
 // programs may not import it or call it through INT 0x81
 QOS_CALL bool is_modules_only(Id id);
 
-// The highest group whose programs may call it (Export::flags' group
-// limit); programs::GROUP_LOWEST if every group may (or no such Id)
-QOS_CALL std::uint32_t highest_group(Id id);
+// The highest clearance whose programs may call it (Export::flags' clearance
+// limit); programs::CLEARANCE_LOWEST if every clearance may (or no such Id)
+QOS_CALL std::uint32_t highest_clearance(Id id);
 
 // Number of registered symbols (Ids 0 .. count() - 1)
 QOS_CALL std::uint32_t count();

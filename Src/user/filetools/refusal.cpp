@@ -8,9 +8,9 @@
 
 namespace filetools::detail {
 
-std::string group_refusal(const std::string_view path, const std::uint32_t group)
+std::string clearance_refusal(const std::string_view path, const std::uint32_t clearance)
 {
-	return fmt::format("{} is of group {}, this program runs in group {}", shown(path), group, qos::runtime::group());
+	return fmt::format("{} requires clearance {}, this program has clearance {}", shown(path), clearance, qos::runtime::clearance());
 }
 
 } // namespace filetools::detail
@@ -60,8 +60,8 @@ std::optional<std::string> why_unchangeable(const std::string_view path)
 	if ((entry->flags & fs::CORE) != 0) {
 		return std::string{"a core file of the boot, which fs never changes"};
 	}
-	if (entry->group < qos::runtime::group()) {
-		return detail::group_refusal(path, entry->group);
+	if (entry->clearance < qos::runtime::clearance()) {
+		return detail::clearance_refusal(path, entry->clearance);
 	}
 	return std::nullopt;
 }
@@ -79,8 +79,8 @@ std::optional<std::string> why_directory_unchangeable(const std::string_view pat
 	if (entry->type != fs::Type::DIRECTORY) {
 		return fmt::format("{} is not a directory", shown(directory));
 	}
-	if (entry->group < qos::runtime::group()) {
-		return detail::group_refusal(directory, entry->group);
+	if (entry->clearance < qos::runtime::clearance()) {
+		return detail::clearance_refusal(directory, entry->clearance);
 	}
 	return std::nullopt;
 }

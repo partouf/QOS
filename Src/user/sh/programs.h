@@ -34,20 +34,20 @@ std::expected<std::string, NotRun> path(std::string_view command);
 
 // Run the program at path with arguments and wait for it to end; a Linux
 // program with bin/linux (Docs/LinuxPrograms.md). It runs
-// as placement says: by default on a shared core, in the shell's group,
+// as placement says: by default on a shared core, with the shell's clearance,
 // with its streams (what RUN refuses, "no free processor" among it, is
-// NOT_EXECUTABLE), with the shell's streams, limits and group; the shell rests while
+// NOT_EXECUTABLE), with the shell's streams, limits and clearance; the shell rests while
 // it waits, so the core's other programs go on, and says so when it ends
 // with an exit code other than 0. The status ($?, status.h): the program
 // started, or why it didn't start (NOT_FOUND, NOT_EXECUTABLE).
 // Its status, which run() also leaves as $?.
 // What the builtin place may say about how a program is started: all the
 // system call RUN lets a caller choose besides its files (qos/abi/run.h):
-// where it runs, the group it runs in (the shell's or one of less
+// where it runs, the clearance it runs with (the shell's or one of less
 // privilege), the terminal its streams lead to
 struct Placement {
 	qos::run::Sharing sharing = qos::run::Sharing::ONLY;
-	std::uint32_t group = qos::run::CALLERS_GROUP;
+	std::uint32_t clearance = qos::run::CALLERS_CLEARANCE;
 	std::uint32_t terminal = qos::run::CALLERS_STREAMS;
 	// "NAME=value" before the command: for this program alone, on top of
 	// the environment group's (a group of its own, userenv::offer)

@@ -2,7 +2,7 @@
 // each with every program started from it, as if killed (QKernel's END: they
 // end with exit code 137). A program may end the programs it started,
 // directly or not; `sudo kill NUMBER...` ends others too, which sbin/sudod
-// does itself (as a daemon), only those of the group its key grants or a less
+// does itself (as a daemon), only those of the clearance its key grants or a less
 // privileged one. Exits with 0 when each is ending, 1 if one isn't (no
 // such program, or not the caller's to end), 2 for arguments.
 #include "qos/abi/run.h"

@@ -206,11 +206,11 @@ QOS_CALL bool is_modules_only(const Id id)
 	return id < detail::symbol_count && (detail::symbols_by_id[id].item->flags & module_api::MODULES_ONLY) != 0;
 }
 
-QOS_CALL std::uint32_t highest_group(const Id id)
+QOS_CALL std::uint32_t highest_clearance(const Id id)
 {
 	const auto limit = id < detail::symbol_count
-		? (detail::symbols_by_id[id].item->flags & module_api::GROUP_LIMIT_BITS) >> module_api::GROUP_LIMIT_SHIFT : 0;
-	return limit == 0 ? ::programs::GROUP_LOWEST : limit - 1;
+		? (detail::symbols_by_id[id].item->flags & module_api::CLEARANCE_LIMIT_BITS) >> module_api::CLEARANCE_LIMIT_SHIFT : 0;
+	return limit == 0 ? ::programs::CLEARANCE_LOWEST : limit - 1;
 }
 
 QOS_CALL std::uint32_t count()

@@ -147,8 +147,8 @@ QOS_CALL const module_api::ModuleInfo *describe(const Module &module)
 		const auto &item = info->exports[i];
 		if (!detail::valid_name_in_module(module, item.name, module_api::MAX_EXPORT_NAME)
 			|| !detail::valid_parameters(module, item.parameters) || !detail::valid_signature(item.signature)
-			|| (item.flags & ~(module_api::MODULES_ONLY | module_api::GROUP_LIMIT_BITS)) != 0
-			|| ((item.flags & module_api::GROUP_LIMIT_BITS) >> module_api::GROUP_LIMIT_SHIFT) > ::programs::GROUP_LOWEST + 1
+			|| (item.flags & ~(module_api::MODULES_ONLY | module_api::CLEARANCE_LIMIT_BITS)) != 0
+			|| ((item.flags & module_api::CLEARANCE_LIMIT_BITS) >> module_api::CLEARANCE_LIMIT_SHIFT) > ::programs::CLEARANCE_LOWEST + 1
 			|| !detail::inside(module, reinterpret_cast<const void *>(item.invoke), 1)
 			|| !detail::inside(module, reinterpret_cast<const void *>(item.address), 1)
 			|| !detail::inside(module, item.address(), 1)) {

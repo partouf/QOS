@@ -93,8 +93,8 @@ bool may_end(const std::uint32_t caller, const std::uint32_t number)
 	}
 	const auto *ender = running_entry(caller);
 	const auto *ended = running_entry(number);
-	return ender != nullptr && ended != nullptr && ender->program.group <= ::programs::GROUP_DAEMONS
-		&& ended->program.group >= ender->program.group;
+	return ender != nullptr && ended != nullptr && ender->program.clearance <= ::programs::CLEARANCE_DAEMONS
+		&& ended->program.clearance >= ender->program.clearance;
 }
 
 void add_to_command(ProgramEntry &entry, const std::string_view text)

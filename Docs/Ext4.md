@@ -9,7 +9,7 @@ A partition with ext4 is mounted when it is named, as other partitions are (`Doc
 | | |
 |---|---|
 | Names | bytes; upper and lower case differ (not on FAT) |
-| Executable | any of the mode's `x` bits; other modes and owners aren't looked at: every file is in group 9, as on FAT, and none is a module |
+| Executable | any of the mode's `x` bits; other modes and owners aren't looked at: every file is with clearance 9, as on FAT, and none is a module |
 | New files | mode 644, directories 755, owner and group those of the directory they are made in; `fs::EXECUTABLE` sets and clears the `x` bits (for whoever may read the file) |
 | Mode and owners | shown: `ls -l` has the mode, uid and gid (`fs::ownership`; nothing goes by them, and they can't be set but for the `x` bits) |
 | Links | shown as links (`fs::Type::LINK`), `fs::target` gives where they lead; a path through one isn't followed yet, and none can be made; removed and renamed as themselves |
@@ -88,5 +88,5 @@ On the way: `locks.cpp` compares paths in lower case, so on ext4 locks on `a` an
 
 Open, the user's choices:
 
-- **Owners.** (a) kept and shown, QOS's groups decide who may do what; (b) mapped onto QOS's groups: a disk made elsewhere can then claim a privileged one; (c) Linux's rules, which needs users, so logins first. Until then every program may change every file, as on FAT.
+- **Owners.** (a) kept and shown, QOS's clearances decide who may do what; (b) mapped onto QOS's clearances: a disk made elsewhere can then claim a privileged one; (c) Linux's rules, which needs users, so logins first. Until then every program may change every file, as on FAT.
 - **What it is for:** reading and writing Linux's disks, or in place of FAT32 on `/data` (then `disk.cpp` must look for ext4 there too).

@@ -1,5 +1,5 @@
 // reboot: restarts the machine, after putting everything written so far on
-// the disks (fs::commit_all, ata::flush_all, then acpi::restart). Needs group 3 or lower
+// the disks (fs::commit_all, ata::flush_all, then acpi::restart). Needs clearance 3 or lower
 // (sudo reboot). Doesn't return on success; exits with 2 for arguments, 3 if
 // refused.
 #include "qos/modules/acpi.h"
@@ -16,9 +16,9 @@ int main()
 		qos::runtime::println(qos::runtime::stream::err(), "usage: reboot");
 		return 2;
 	}
-	if (qos::runtime::group() > programs::GROUP_PRIVILEGED_USERS) {
-		qos::runtime::println(qos::runtime::stream::err(), "reboot: only privileged users (group {} or lower): sudo reboot",
-			programs::GROUP_PRIVILEGED_USERS);
+	if (qos::runtime::clearance() > programs::CLEARANCE_PRIVILEGED_USERS) {
+		qos::runtime::println(qos::runtime::stream::err(), "reboot: requires clearance {}: sudo reboot",
+			programs::CLEARANCE_PRIVILEGED_USERS);
 		return 3;
 	}
 	qos::runtime::println("reboot: restarting");

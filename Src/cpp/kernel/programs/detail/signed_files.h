@@ -1,4 +1,4 @@
-// The files of a program that runs in group 2 or lower and of its
+// The files of a program that runs with clearance 2 or lower and of its
 // libraries, read with their signatures checked (signed_files.cpp;
 // qos/kernel/signatures.h, Docs/Signing.md)
 #pragma once
@@ -20,7 +20,7 @@ namespace qos::programs::detail {
 // a release image (size and read fail, has_refused), read unchecked after
 // a warning on a development one. On the boot processor, for one load.
 //
-// For a program of group 3 or more, whose files needn't be signed, only
+// For a program of clearance 3 or more, whose files needn't be signed, only
 // its libraries (every file but the program's own, unless that is signed
 // with a permission) are checked, if they are signed, and nothing is refused or
 // printed: a library's snapshot is shared with the privileged programs
@@ -29,8 +29,8 @@ namespace qos::programs::detail {
 class SignedFiles final : public program::Files {
 public:
 	enum class Need : std::uint8_t {
-		SIGNED,			// groups 0-2: every file
-		LIBRARIES_IF_SIGNED,	// groups 3-9
+		SIGNED,			// clearances 0-2: every file
+		LIBRARIES_IF_SIGNED,	// clearances 3-9
 	};
 	// program_path: the program's own file (the rest are its libraries)
 	SignedFiles(const program::Files &disk, Need need, std::string_view program_path);

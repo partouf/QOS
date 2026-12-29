@@ -52,16 +52,16 @@ enum class Result : std::uint32_t {
 
 // radeon::test_memory(index) -> a Result: 64KB of the card's memory written
 // and read back by the processor, in the piece the module keeps for itself
-// (away from the screen's). Only for modules and programs of groups 0 to 2.
+// (away from the screen's). Only for modules and programs of clearances 0 to 2.
 std::uint32_t test_memory(std::uint32_t index);
 
 // radeon::test_engine(index) -> a Result: the card's copy engine started,
 // made to write one word into that piece of memory, and stopped. Only for
-// modules and programs of groups 0 to 2.
+// modules and programs of clearances 0 to 2.
 std::uint32_t test_engine(std::uint32_t index);
 
 // radeon::test_copy(index) -> a Result: the engine fills 128KB, then copies
-// 128KB, in 256 pieces; the processor checks every word. Groups 0 to 2.
+// 128KB, in 256 pieces; the processor checks every word. Clearances 0 to 2.
 std::uint32_t test_copy(std::uint32_t index);
 
 // How fast, in MB (1,000,000 bytes) per second
@@ -76,7 +76,7 @@ struct Speeds {
 static_assert(sizeof(Speeds) == 24);
 
 // radeon::measure(index, out) -> a Result, and on DONE a Speeds in out
-// (exactly sizeof(Speeds) bytes); takes about half a second. Groups 0 to 2.
+// (exactly sizeof(Speeds) bytes); takes about half a second. Clearances 0 to 2.
 // Call the overload below.
 std::uint32_t measure(std::uint32_t index, std::span<char> out);
 
@@ -86,7 +86,7 @@ std::uint32_t measure(std::uint32_t index, std::span<char> out);
 }
 
 // Pictures instead of the text screen, for trying the card out. All for
-// groups 0 to 2 only, all give a Result. Pixels are 0x00RRGGBB, (0, 0) is
+// clearances 0 to 2 only, all give a Result. Pixels are 0x00RRGGBB, (0, 0) is
 // the top left. There are two pictures: one is shown, the calls
 // below draw in the other until flip. What is printed meanwhile is there again
 // after screen_off.
@@ -114,14 +114,14 @@ std::uint32_t flip(std::uint32_t index);
 
 // radeon::text_on(index) -> a Result: the terminals drawn in a picture, with
 // as many columns and rows as fit, instead of VGA text;
-// radeon::text_off(index): back. Groups 0 to 2.
+// radeon::text_off(index): back. Clearances 0 to 2.
 std::uint32_t text_on(std::uint32_t index);
 std::uint32_t text_off(std::uint32_t index);
 
 // radeon::sound_on(index) -> a Result: the screen's cable used as HDMI, with
 // sound (the firmware uses it as DVI): what the module hdaudio plays on the
 // card's own output (hdaudio::Kind::HDMI) goes along from then on.
-// radeon::sound_off(index): DVI again. Groups 0 to 2.
+// radeon::sound_off(index): DVI again. Clearances 0 to 2.
 std::uint32_t sound_on(std::uint32_t index);
 std::uint32_t sound_off(std::uint32_t index);
 

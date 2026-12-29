@@ -1,7 +1,7 @@
 // ntpdate [-q] HOST: asks the NTP server HOST (a.b.c.d or a name from
 // etc/hosts) for the time over SNTP (UDP port 123), a few times, and sets
 // this clock from the answer with the shortest round trip (a step, through
-// clock_settime: groups 0 to 2 only, so run it from probed:
+// clock_settime: clearances 0 to 2 only, so run it from probed:
 // qos.run("sbin/ntpdate", {"HOST"})). -q only says how far off the clock
 // is. Exits with 0 when done, 1 for bad arguments, 2 if HOST isn't known
 // or no socket could be opened, 3 without a usable answer, 4 if the clock

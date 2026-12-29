@@ -4,7 +4,7 @@
 //   mount NAME mbr SIGNATURE NUMBER [read-only]
 //   mount NAME disk N partition M [read-only]
 // (fs::mount_volume, qos/modules/fs.h; etc/mounts.conf mounts at boot).
-// Mounting needs group 3 or lower. Exits with 0, 1 if the partition or
+// Mounting needs clearance 3 or lower. Exits with 0, 1 if the partition or
 // its file system isn't there, 2 for wrong arguments, 3 if refused.
 #include "qos/modules/fs.h"
 #include "qos/modules/programs.h"
@@ -106,9 +106,9 @@ int main()
 		detail::print_usage();
 		return detail::WRONG_ARGUMENTS;
 	}
-	if (qos::runtime::group() > programs::GROUP_PRIVILEGED_USERS) {
-		qos::runtime::println(qos::runtime::stream::err(), "mount: mounting needs group {} or lower; this program runs in group {}",
-			programs::GROUP_PRIVILEGED_USERS, qos::runtime::group());
+	if (qos::runtime::clearance() > programs::CLEARANCE_PRIVILEGED_USERS) {
+		qos::runtime::println(qos::runtime::stream::err(), "mount: mounting requires clearance {}; this program has clearance {}",
+			programs::CLEARANCE_PRIVILEGED_USERS, qos::runtime::clearance());
 		return detail::REFUSED;
 	}
 	std::string partition;

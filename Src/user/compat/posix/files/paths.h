@@ -20,7 +20,7 @@ std::string fs_path(std::string_view path);
 
 // Why making path (a file or a directory, as fs takes it) failed: ENOENT
 // if no directory holds it, EACCES if that directory is of a group more
-// privileged than the program's (qos::runtime::group(), fs.h) or a layer
+// privileged than the program's (qos::runtime::clearance(), fs.h) or a layer
 // that makes nothing (proc, dev), else ENOSPC (the directory or the
 // volume is full)
 int why_not_made(std::string_view path);

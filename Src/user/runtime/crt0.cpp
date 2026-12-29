@@ -183,10 +183,10 @@ std::uint32_t parent()
 	return block != nullptr ? block->parent : 0;
 }
 
-std::uint32_t group()
+std::uint32_t clearance()
 {
 	const auto *block = crt0::detail::argument_block;
-	return block != nullptr ? block->group : 9;	// without a block: the least privileged
+	return block != nullptr ? block->clearance : 9;	// without a block: the least privileged
 }
 
 userenv::Group userenv_group()

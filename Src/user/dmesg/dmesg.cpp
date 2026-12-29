@@ -2,8 +2,8 @@
 // (the screen's text and debug::log), as far as the last 64KB kept in
 // memory reach (debug::read_log): the boot lines, also on a machine whose
 // serial port nobody reads. With words, only the lines that contain one
-// of them ("dmesg ahci ata:": the disks). Only for programs of groups 0
-// to 2 (a daemon, or started by one): QKernel ends one of another group at
+// of them ("dmesg ahci ata:": the disks). Only for programs of clearances 0
+// to 2 (a daemon, or started by one): QKernel ends one of another clearance at
 // its first call. Exits with 0.
 #include "qos/modules/debug.h"
 #include "qos/runtime/program.h"

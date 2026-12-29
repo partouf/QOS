@@ -27,11 +27,11 @@ std::uint32_t clock_call(const std::uint32_t which, const std::uintptr_t pointer
 }
 
 // clock_settime, settimeofday: the UTC clock (and the RTC) to the
-// caller's int64, for the system's groups and the daemons only
+// caller's int64, for the system's clearances and the daemons only
 std::uint32_t set_clock_call(const std::uintptr_t pointer)
 {
 	const auto *caller = qos::program::current();
-	if (caller != nullptr && caller->group > ::programs::GROUP_DAEMONS) {
+	if (caller != nullptr && caller->clearance > ::programs::CLEARANCE_DAEMONS) {
 		return qos::syscall::NOT_ALLOWED;
 	}
 	std::int64_t time;

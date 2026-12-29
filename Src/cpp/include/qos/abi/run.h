@@ -40,8 +40,8 @@ struct Request {
 	std::uint32_t err_length;
 	Sharing sharing;
 	std::uint32_t flags;
-	std::uint32_t group;		// the group it runs in: the caller's or a higher number (less privilege), or CALLERS_GROUP
-	std::uint32_t terminal;		// the terminal (0-7) the streams named by no file lead to, or CALLERS_STREAMS; only for groups 0 to 2 (a terminal's input is what is typed there), or a remote one the caller made (channels::open_remote)
+	std::uint32_t clearance;		// the clearance it runs with: the caller's or a higher number (less privilege), or CALLERS_CLEARANCE
+	std::uint32_t terminal;		// the terminal (0-7) the streams named by no file lead to, or CALLERS_STREAMS; only for clearances 0 to 2 (a terminal's input is what is typed there), or a remote one the caller made (channels::open_remote)
 };
 static_assert(sizeof(Request) == (sizeof(void *) == 8 ? 96 : 56));	// 64-bit: 8-byte pointers, aligned
 
@@ -49,13 +49,13 @@ static_assert(sizeof(Request) == (sizeof(void *) == 8 ? 96 : 56));	// 64-bit: 8-
 enum class EndResult : std::uint32_t {
 	ENDING,		// it and the programs started from it end at their next call into the kernel, or at once in ring 3 (an interrupt to their core)
 	NO_PROGRAM,	// none runs with that number
-	NOT_ALLOWED,	// the caller didn't start it, nor any program it was started from, and isn't a daemon (groups 0 to 2) of its group or a more privileged one
+	NOT_ALLOWED,	// the caller didn't start it, nor any program it was started from, and isn't a daemon (clearances 0 to 2) of its clearance or a more privileged one
 };
 
 // COPY_PROGRAM's answer if there is no copy: this plus the Result
 constexpr std::uint32_t NO_COPY = 0x80000000;
 
-constexpr std::uint32_t CALLERS_GROUP = 0xFFFFFFFF;	// Request::group: the caller's
+constexpr std::uint32_t CALLERS_CLEARANCE = 0xFFFFFFFF;	// Request::clearance: the caller's
 constexpr std::uint32_t CALLERS_STREAMS = 0xFFFFFFFF;	// Request::terminal: none, the caller's streams
 
 // bytes of arguments: most of the loader's room (qos::arguments::MAX_BYTES,
@@ -65,7 +65,7 @@ constexpr std::uint32_t MAX_ARGUMENTS = 3072;
 // RUN's answer
 enum class Result : std::uint32_t {
 	STARTED = 0,
-	INVALID,		// the request: a pointer outside the caller, a length too big, an unknown sharing or flag, a group of more privilege than the caller's, a terminal that isn't the caller's to use
+	INVALID,		// the request: a pointer outside the caller, a length too big, an unknown sharing or flag, a clearance of more privilege than the caller's, a terminal that isn't the caller's to use
 	NO_FILE,		// no such program file
 	NOT_EXECUTABLE,
 	NOT_A_PROGRAM,		// not a valid program (or no memory to load it)

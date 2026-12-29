@@ -94,7 +94,7 @@ static_assert(OLD_ENTRY_SIZE == 20 && OLD_ENTRY_SIZE != sizeof(Entry));
 bool put_old_entry(const Entry &entry, const std::span<char> out)
 {
 	const auto size = static_cast<std::uint32_t>(std::min<std::uint64_t>(entry.size, std::numeric_limits<std::uint32_t>::max()));
-	return put(Entry32{entry.type, size, entry.flags, entry.name_length, entry.group}, out);
+	return put(Entry32{entry.type, size, entry.flags, entry.name_length, entry.clearance}, out);
 }
 
 constexpr auto READ_32 = qos::module_api::export_function<
@@ -110,7 +110,7 @@ constexpr auto TRUNCATE_32 = qos::module_api::export_function<
 // its name into name as far as it reaches
 bool put_listed(const Listed &listed, const std::span<char> out, const std::span<char> name)
 {
-	const Entry entry{listed.type, listed.flags, listed.size, static_cast<std::uint32_t>(listed.name.size()), listed.group};
+	const Entry entry{listed.type, listed.flags, listed.size, static_cast<std::uint32_t>(listed.name.size()), listed.clearance};
 	if (!(out.size() == OLD_ENTRY_SIZE ? put_old_entry(entry, out) : put(entry, out))) {
 		return false;
 	}
@@ -227,7 +227,7 @@ bool fs::create(const std::string_view given)
 	if (const auto mounted = mounts::of_caller(path)) {
 		return mounted->layer->create(mounted->program, mounted->relative);
 	}
-	return disk::create(path, permissions::caller_group());
+	return disk::create(path, permissions::caller_clearance());
 }
 
 bool fs::make_directory(const std::string_view given)
@@ -774,17 +774,17 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::string_view, std::span<const char>)>(
 		fs::release_locks)>("release_locks"),
 	qos::module_api::export_function<fs::root_sectors>("root_sectors",
-		qos::module_api::up_to_group(programs::GROUP_DAEMONS)),
+		qos::module_api::up_to_clearance(programs::CLEARANCE_DAEMONS)),
 	qos::module_api::export_function<fs::mount_volume>("mount_volume",
-		qos::module_api::up_to_group(programs::GROUP_PRIVILEGED_USERS)),
+		qos::module_api::up_to_clearance(programs::CLEARANCE_PRIVILEGED_USERS)),
 	qos::module_api::export_function<fs::unmount_volume>("unmount_volume",
-		qos::module_api::up_to_group(programs::GROUP_PRIVILEGED_USERS)),
+		qos::module_api::up_to_clearance(programs::CLEARANCE_PRIVILEGED_USERS)),
 	qos::module_api::export_function<fs::commit_all>("commit_all",
-		qos::module_api::up_to_group(programs::GROUP_PRIVILEGED_USERS)),
+		qos::module_api::up_to_clearance(programs::CLEARANCE_PRIVILEGED_USERS)),
 	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>, std::span<char>, std::span<char>)>(
 		fs::mounted_volume)>("mounted_volume"),
 	qos::module_api::export_function<fs::replace_kernel>("replace_kernel",
-		qos::module_api::up_to_group(programs::GROUP_MODULES)),
+		qos::module_api::up_to_clearance(programs::CLEARANCE_MODULES)),
 };
 
 } // namespace fs::detail

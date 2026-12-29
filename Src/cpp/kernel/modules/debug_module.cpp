@@ -35,7 +35,7 @@ std::uint32_t debug::read_log(const std::uint32_t position, const std::span<char
 
 namespace debug::detail {
 
-constexpr std::uint32_t DAEMONS_AND_UP = qos::module_api::up_to_group(::programs::GROUP_DAEMONS);
+constexpr std::uint32_t DAEMONS_AND_UP = qos::module_api::up_to_clearance(::programs::CLEARANCE_DAEMONS);
 
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<debug::print>("print", qos::module_api::MODULES_ONLY),

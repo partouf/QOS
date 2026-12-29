@@ -145,7 +145,7 @@ void test_other(const std::string_view number_text)
 	struct rlimit limit{};
 	check("another program's limit", error == std::errc{} && prlimit(number, RLIMIT_STACK, nullptr, &limit) == 0
 		&& limit.rlim_cur == qos::limits::DEFAULTS.stack.current);
-	// changing it: only a daemon (groups 0-2) may, for a program of its group
+	// changing it: only a daemon (clearances 0-2) may, for a program of its clearance
 	// or a less privileged one (it didn't start it; LIMITS follows END's rule)
 	struct rlimit cpu{};
 	const bool is_read = prlimit(number, RLIMIT_CPU, nullptr, &cpu) == 0;
@@ -153,9 +153,9 @@ void test_other(const std::string_view number_text)
 	lower.rlim_cur = 1000;
 	const bool is_set = prlimit(number, RLIMIT_CPU, &lower, nullptr) == 0;
 	const int set_error = errno;
-	qos::runtime::println("rlimtest: program {}'s CPU limit: read {}, set {} (errno {}), in group {}", number, is_read,
-		is_set, is_set ? 0 : set_error, qos::runtime::group());
-	if (qos::runtime::group() <= programs::GROUP_DAEMONS) {
+	qos::runtime::println("rlimtest: program {}'s CPU limit: read {}, set {} (errno {}), has clearance {}", number, is_read,
+		is_set, is_set ? 0 : set_error, qos::runtime::clearance());
+	if (qos::runtime::clearance() <= programs::CLEARANCE_DAEMONS) {
 		check("a daemon changes another program's limit", is_read && is_set);
 	} else {
 		check("another program's limit isn't ours to change (EPERM)", is_read && !is_set && set_error == EPERM);

@@ -50,7 +50,7 @@ bool check_arguments(const module_api::Signature &signature, const module_api::W
 	return true;
 }
 
-// A program of a group above the export's limit called it (any program can
+// A program of a clearance above the export's limit called it (any program can
 // reach any trampoline, or INT 0x81 itself): one line, and the program
 // ends as for a fault, with SIGNAL_SYSTEM_CALL
 [[noreturn]] void end_refused(const qos::program::Program &program, const qos::symbols::Id id, const std::uint32_t highest)
@@ -62,15 +62,15 @@ bool check_arguments(const module_api::Signature &signature, const module_api::W
 		const qos::screen::Line line;
 		vga_print("program 0x");
 		vga_printhex(program.number, 8);
-		vga_print(" (group ");
-		vga_printhex(program.group, 1);
-		vga_print(") may not call ");
+		vga_print(" has clearance ");
+		vga_printhex(program.clearance, 1);
+		vga_print(", ");
 		vga_print(module.info->name.view());
 		vga_print("::");
 		vga_print(item->name.view());
-		vga_print(" (groups 0 to ");
+		vga_print(" requires clearance ");
 		vga_printhex(highest, 1);
-		vga_println("): ended");
+		vga_println(": ended");
 	}
 	qos::usermode::exit(qos::usermode::ENDED_BY + qos::usermode::SIGNAL_SYSTEM_CALL);
 }
@@ -136,8 +136,8 @@ std::uintptr_t module_call(const qos::syscall::Frame &frame)
 		return qos::syscall::ERROR;
 	}
 	const auto *program = qos::program::current();
-	const auto highest = qos::symbols::highest_group(qos::syscall::number_or_result(frame));
-	if (program != nullptr && program->group > highest) {
+	const auto highest = qos::symbols::highest_clearance(qos::syscall::number_or_result(frame));
+	if (program != nullptr && program->clearance > highest) {
 		end_refused(*program, qos::syscall::number_or_result(frame), highest);
 	}
 	const auto &signature = item->signature;

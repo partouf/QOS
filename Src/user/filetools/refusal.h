@@ -25,11 +25,11 @@ std::string volume_of(std::string_view path);
 std::optional<fs::Entry> status_of(std::string_view path);
 
 // Why fs would refuse to change what is at path (write, remove, rename,
-// set its flags): a core file, or of a group this program may not change
+// set its flags): a core file, or of a clearance this program may not change
 std::optional<std::string> why_unchangeable(std::string_view path);
 
 // Why fs would refuse to make, remove or rename something in path's
-// directory: there is none, it is a file, or of a group this program may
+// directory: there is none, it is a file, or of a clearance this program may
 // not change
 std::optional<std::string> why_directory_unchangeable(std::string_view path);
 

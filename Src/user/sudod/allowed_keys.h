@@ -1,8 +1,8 @@
 #pragma once
-// etc/sudo_allow: which public keys may grant which group. One line per key,
-// the group (2 .. 9), then the key as in OpenSSH's authorized_keys
+// etc/sudo_allow: which public keys may grant which clearance. One line per key,
+// the clearance (2 .. 9), then the key as in OpenSSH's authorized_keys
 // ("3 ssh-ed25519 AAAA... comment"); '#' starts a comment line. Used only
-// while the file itself is of group 2 or lower, so that only a daemon can
+// while the file itself is of clearance 2 or lower, so that only a daemon can
 // have put a key there.
 #include <libssh/libssh.h>
 
@@ -14,7 +14,7 @@
 namespace sudod::allowed_keys {
 
 struct Allowance {
-	std::uint32_t group;	// the most privileged group the key may grant
+	std::uint32_t clearance;	// the most privileged clearance the key may grant
 	std::string comment;
 };
 

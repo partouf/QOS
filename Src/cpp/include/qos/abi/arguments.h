@@ -56,7 +56,7 @@ struct Block {
 	std::uint32_t library_count;
 	std::uint32_t libraries;	// address of Library[library_count]
 	std::uint32_t parent;	// the number of the program that started it (RUN), 0 if none did (a module, the kernel)
-	std::uint32_t group;	// the group it runs in (programs::GROUP_...: what fs lets it change, Docs/FileSys.txt)
+	std::uint32_t clearance;	// the clearance it runs with (programs::CLEARANCE_...: what fs lets it change, Docs/FileSys.txt)
 	// Random bytes for the program's start (as Linux's AT_RANDOM): its stack
 	// protector's canary (Src/user/runtime/stack_protector.cpp); all zero if
 	// QKernel's generator had no seed

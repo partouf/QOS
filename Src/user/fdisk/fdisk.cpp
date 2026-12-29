@@ -12,7 +12,7 @@
 // 1M is 2048 sectors); "free" is the first free gap with room, from a 1MB
 // boundary, "rest" as far as that gap goes. TYPE is a name (fdisk alone
 // lists them), a hex byte (MBR) or a GUID (GPT); NAME is for GPT. A change
-// is in effect when fdisk ends. Changes need group 3 or lower (ata's
+// is in effect when fdisk ends. Changes need clearance 3 or lower (ata's
 // exports): run from a daemon (probed) or a privileged user. Exit codes: 0
 // done, 1 no such disk or partition, 2 wrong arguments, 3 refused (the
 // reason printed), 4 no room for the partition.
@@ -374,10 +374,10 @@ int main()
 	if (command.empty()) {
 		return detail::show(*disk);
 	}
-	if (qos::runtime::group() > programs::GROUP_PRIVILEGED_USERS) {
+	if (qos::runtime::clearance() > programs::CLEARANCE_PRIVILEGED_USERS) {
 		qos::runtime::println(qos::runtime::stream::err(),
-			"fdisk: changing a partition table needs group {} or lower; this program runs in group {}",
-			programs::GROUP_PRIVILEGED_USERS, qos::runtime::group());
+			"fdisk: changing a partition table requires clearance {}; this program has clearance {}",
+			programs::CLEARANCE_PRIVILEGED_USERS, qos::runtime::clearance());
 		return detail::REFUSED;
 	}
 	const auto partition = detail::parse_number(arguments[2]);
