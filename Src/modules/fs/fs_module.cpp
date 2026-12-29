@@ -52,6 +52,9 @@ std::uint32_t init(const qos::module_api::Environment &environment)
 	}
 	links::reload();
 	volume_mounts::mount_configured();
+	if (!volume_mounts::start_committing()) {
+		debug::print("fs: no background work: changes to ext4 volumes wait for their unmount or a restart\n");
+	}
 	if (!locks::start()) {
 		debug::print("fs: no topic for file locks: nobody waiting for one is woken\n");
 	}
@@ -480,6 +483,11 @@ fs::MountResult fs::unmount_volume(const std::string_view point)
 	return volume_mounts::unmount(point);
 }
 
+bool fs::commit_all()
+{
+	return volume_mounts::commit_all();
+}
+
 bool fs::mounted_volume(const std::uint32_t index, const std::span<char> out, const std::span<char> name,
 	const std::span<char> id)
 {
@@ -723,6 +731,8 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<fs::mount_volume>("mount_volume",
 		qos::module_api::up_to_group(programs::GROUP_PRIVILEGED_USERS)),
 	qos::module_api::export_function<fs::unmount_volume>("unmount_volume",
+		qos::module_api::up_to_group(programs::GROUP_PRIVILEGED_USERS)),
+	qos::module_api::export_function<fs::commit_all>("commit_all",
 		qos::module_api::up_to_group(programs::GROUP_PRIVILEGED_USERS)),
 	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>, std::span<char>, std::span<char>)>(
 		fs::mounted_volume)>("mounted_volume"),

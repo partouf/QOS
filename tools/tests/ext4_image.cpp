@@ -4,14 +4,13 @@
 //   ext4_image damage IMAGE SEED N   N times: a few bytes of metadata changed, everything read; must not
 //                                    crash (sanitizers) or loop, and with checksums never give wrong contents
 //                                    of a directory unnoticed
-#include "ext4/ext4_volume.h"
+#include "ext4_test.h"
 
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <map>
 #include <random>
 #include <span>
 #include <string>
@@ -20,74 +19,6 @@
 #include <vector>
 
 namespace ext4_image {
-
-namespace ext4 = fs::ext4;
-
-int checks = 0;
-int failed = 0;
-
-void check(const bool ok, const std::string &what)
-{
-	++checks;
-	if (!ok) {
-		++failed;
-		std::printf("FAILED: %s\n", what.c_str());
-	}
-}
-
-std::vector<char> load(const char *path)
-{
-	std::vector<char> bytes(std::filesystem::file_size(path));
-	std::ifstream{path, std::ios::binary}.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-	return bytes;
-}
-
-// The image from its sector OFFSET on the device, as on a partition
-class Image final : public qos::storage::BlockDevice {
-public:
-	static constexpr std::uint32_t OFFSET = 63;
-
-	explicit Image(std::vector<char> bytes) : bytes{std::move(bytes)} {}
-	std::uint32_t block_size() const override { return 512; }
-	std::uint32_t block_count() const override { return OFFSET + sectors(); }
-	std::uint32_t sectors() const { return static_cast<std::uint32_t>(bytes.size() / 512); }
-	bool read(const std::uint32_t lba, const std::uint32_t count, void *buffer) override
-	{
-		if (lba < OFFSET || lba - OFFSET > sectors() || count > sectors() - (lba - OFFSET)) {
-			return false;
-		}
-		std::memcpy(buffer, bytes.data() + std::size_t{lba - OFFSET} * 512, std::size_t{count} * 512);
-		return true;
-	}
-	bool write(std::uint32_t, std::uint32_t, const void *) override
-	{
-		std::puts("FAILED: the reader wrote");
-		std::exit(1);
-	}
-
-	std::vector<char> bytes;
-};
-
-ext4::Refusal open(ext4::Volume &volume, Image &image)
-{
-	return volume.open(image, Image::OFFSET, image.sectors());
-}
-
-std::map<std::string, ext4::Node> entries_of(ext4::Volume &volume, const ext4::Node &directory)
-{
-	std::map<std::string, ext4::Node> entries;
-	ext4::Position position;
-	ext4::Node node;
-	std::string name;
-	std::string again;
-	for (std::uint32_t index = 0; volume.entry(directory, index, position, node, name); ++index) {
-		if (!volume.entry(directory, index, position, node, again) || again != name) {
-			entries.emplace("another name the second time: " + name, node);
-		}
-		entries.emplace(name, node);
-	}
-	return entries;
-}
 
 // The same for any size and place of the pieces it is read in
 void compare_file(ext4::Volume &volume, const std::string &path, const ext4::Node &node, const std::filesystem::path &original)
@@ -166,6 +97,7 @@ std::size_t read_all(ext4::Volume &volume, const ext4::Node &directory, const in
 int damage(const char *path, const unsigned seed, const int rounds)
 {
 	Image image{load(path)};
+	image.is_read_only = true;
 	const auto original = image.bytes;
 	std::mt19937 random{seed};
 	// where something is: most of an image is empty
@@ -222,6 +154,7 @@ int main(const int count, const char *const *arguments)
 		return test::damage(arguments[2], static_cast<unsigned>(std::atoi(arguments[3])), std::atoi(arguments[4]));
 	}
 	test::Image image{test::load(arguments[2])};
+	image.is_read_only = true;
 	test::ext4::Volume volume;
 	const auto refusal = test::open(volume, image);
 	if (command == "open") {

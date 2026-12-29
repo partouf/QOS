@@ -33,6 +33,11 @@ void mount_configured();
 MountResult mount(const mount_lines::Request &request, VolumeOrigin origin);
 MountResult unmount(std::string_view point);
 
+// Changes the volumes hold back put on their disks: all of them
+// (fs::commit_all), or in the background those that waited long enough
+bool commit_all();
+bool start_committing();	// from fs's init on
+
 // fs::mounted_volume
 bool listed(std::uint32_t index, MountedVolume &volume, std::span<char> name, std::span<char> id);
 

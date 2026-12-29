@@ -24,9 +24,9 @@
 //                           again to the same size (qos_fat16_small.img)
 //   fattest directories [BASE]  only: fs::make_directory under BASE (a
 //                           directory: "data", the data partition; without
-//                           it the root): on FAT any depth, a long name, a
+//                           it the root): on FAT and ext4 any depth, a long name, a
 //                           directory growing past its first cluster; on
-//                           the QOS format only in the root; on FAT an
+//                           the QOS format only in the root; there an
 //                           empty one removed (rmdir), on the QOS format
 //                           not: on a scratch image
 //
@@ -456,15 +456,16 @@ void test_making_directories(const std::string_view base)
 		&& reads_as(inside, "in a new directory\n"sv) && entry_is(made, 0, "a.txt"sv, fs::Type::REGULAR));
 }
 
-// FAT: deeper, long names, growing
-void test_fat_directories(const std::string_view base)
+// FAT and ext4: deeper, long names, growing; on FAT without regard to case
+void test_deeper_directories(const std::string_view base, const bool is_fat)
 {
+	const auto name = [is_fat](const std::string_view on_fat, const std::string_view otherwise) { return is_fat ? on_fat : otherwise; };
 	const auto made = in(base, "mkdir.tst"sv);
 	const auto sub = made + "/sub";
 	check("nested", fs::make_directory(sub) && is_empty_directory(sub) && fs::create(sub + "/deep.txt")
-		&& fs::exists(in(base, "MKDIR.TST/SUB/DEEP.TXT"sv)));
+		&& fs::exists(in(base, name("MKDIR.TST/SUB/DEEP.TXT"sv, "mkdir.tst/sub/deep.txt"sv))));
 	const auto long_name = in(base, "A new directory with a long name"sv);
-	check("a long name", fs::make_directory(long_name) && is_empty_directory(in(base, "a NEW directory WITH a long NAME"sv))
+	check("a long name", fs::make_directory(long_name) && is_empty_directory(in(base, name("a NEW directory WITH a long NAME"sv, "A new directory with a long name"sv)))
 		&& fs::create(long_name + "/x.txt") && fs::exists(long_name + "/x.txt"));
 	// long names take 3 slots each: 40 of them fill more than a cluster
 	// of 2KB (64 slots) or of 512 bytes (16)
@@ -479,7 +480,7 @@ void test_fat_directories(const std::string_view base)
 		++listed;
 	}
 	check("it grows past its first cluster", all_made && listed == 41
-		&& fs::exists(sub + "/FILE NUMBER 39.TXT") && fs::exists(sub + "/deep.txt"));
+		&& fs::exists(sub + std::string{name("/FILE NUMBER 39.TXT"sv, "/file number 39.txt"sv)}) && fs::exists(sub + "/deep.txt"));
 	bool is_listed = false;
 	for (std::uint32_t i = 0; fs::entry(base, i, entry, entry_name); ++i) {
 		is_listed = is_listed || (entry_name == "A new directory with a long name"sv
@@ -519,7 +520,7 @@ int directories_test(const std::string_view base)
 	if (space.kind == fs::VolumeKind::QOS) {
 		test_qos_directories();
 	} else {
-		test_fat_directories(base);
+		test_deeper_directories(base, space.kind != fs::VolumeKind::EXT4);
 	}
 	qos::runtime::println("fattest directories {}: {} checks, {} failed", base, checks, failures);
 	return static_cast<int>(failures);

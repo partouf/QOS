@@ -9,16 +9,13 @@
 #   tools/tests/ext4_images.sh CASE...   one case of the list at the end, after a whole run
 set -e
 cd "$(dirname "$0")/../.."
-HOST_CXX=${HOST_CXX:-/opt/compiler-explorer/gcc-16.2.0/bin/g++}
-HOST_LIB=${HOST_LIB:-/opt/compiler-explorer/gcc-16.2.0/lib64}
 PATH=$PATH:/usr/sbin:/sbin
 DIR=Output/tests/ext4
 TREE=$DIR/tree
 TOOL=Output/tests/ext4_image
 mkdir -p "$DIR"
 if [ -z "$1" ]; then
-"$HOST_CXX" -std=c++26 -O2 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
-	-ISrc/modules/fs -ISrc/cpp/include tools/tests/ext4_image.cpp Src/modules/fs/ext4/*.cpp -o $TOOL -Wl,-rpath,"$HOST_LIB"
+tools/tests/ext4_build.sh
 
 if [ ! -d $TREE ]; then
 	mkdir -p $TREE/sub/deeper $TREE/big $TREE/empty
@@ -56,6 +53,7 @@ compare() {
 	$TOOL compare "$DIR/$name.img" $TREE
 }
 # refuse NAME EXPECTED
+# (EXPECTED "opened": it must not be refused)
 refuse() {
 	result=$($TOOL open "$DIR/$1.img")
 	if [ "$result" = "$2" ]; then echo "$1: $result, as it should"; else echo "FAILED: $1: $result, not $2"; return 1; fi
@@ -89,7 +87,10 @@ late() {
 }
 refused() {
 	case $1 in
-	unclean) make unclean 64M && debugfs -w -R "feature needs_recovery" $DIR/unclean.img > /dev/null 2>&1 && refuse unclean "needs recovery" ;;
+	unclean) make unclean 64M && head -c 4096 /dev/zero > $DIR/zeros &&
+		printf 'jo\njw -b 5000 %s\njc\n' $DIR/zeros > $DIR/journal &&
+		debugfs -w -f $DIR/journal $DIR/unclean.img > /dev/null 2>&1 && refuse unclean "needs recovery" ;;
+	marked) make marked 64M && debugfs -w -R "feature needs_recovery" $DIR/marked.img > /dev/null 2>&1 && refuse marked opened ;;
 	inline) make inline 64M -O inline_data && refuse inline "not supported" ;;
 	ext2) rm -f $DIR/ext2.img && mke2fs -q -F -t ext2 $DIR/ext2.img 16M && refuse ext2 "not supported" ;;
 	cut) make cut 64M && truncate -s 40M $DIR/cut.img && refuse cut "past the end" ;;
@@ -133,6 +134,7 @@ hashed_4096 hashed hashed_4096 4096
 reserved reserved
 late late
 unclean refused unclean
+marked refused marked
 inline refused inline
 ext2 refused ext2
 cut refused cut

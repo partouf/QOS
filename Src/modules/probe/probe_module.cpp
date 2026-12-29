@@ -8,6 +8,7 @@
 #include "qos/memory.h"
 #include "qos/modules/acpi.h"
 #include "qos/modules/ata.h"
+#include "qos/modules/fs.h"
 #include "qos/modules/probe.h"
 #include "qos/modules/programs.h"
 #include "qos/abi/module_api.h"
@@ -96,7 +97,8 @@ bool probe::disk_flush(const std::uint32_t disk)
 
 void probe::restart()
 {
-	// what ata hasn't flushed yet (it flushes a second after a write)
+	// what fs and ata still hold back (each about a second)
+	static_cast<void>(fs::commit_all());
 	static_cast<void>(ata::flush_all());
 	acpi::restart();
 }

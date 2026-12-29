@@ -30,6 +30,17 @@ bool is_good_extent_block(std::uint32_t inode_seed, std::span<const std::byte> b
 // directory's block 0)
 bool is_good_directory_block(std::uint32_t inode_seed, std::span<const std::byte> block, bool is_hashed, bool is_first);
 
+std::uint32_t of_bitmap(std::uint32_t volume_seed, std::span<const std::byte> bitmap);
+std::uint32_t of_attributes(std::uint32_t volume_seed, std::uint64_t number, std::span<const std::byte> block);
+
+// The checksum put into the record or block, in its place
+void seal_superblock(std::span<std::byte> record);
+void seal_group(std::uint32_t volume_seed, std::uint32_t group, std::span<std::byte> record);
+void seal_inode(std::uint32_t volume_seed, std::uint32_t number, std::span<std::byte> record);
+void seal_extent_block(std::uint32_t inode_seed, std::span<std::byte> block);
+void seal_directory_block(std::uint32_t inode_seed, std::span<std::byte> block);	// one with entries; its tail too
+void seal_hash_block(std::uint32_t inode_seed, std::span<std::byte> block, std::uint32_t start);	// HASH_..._START
+
 } // namespace checksums
 
 } // namespace fs::ext4

@@ -16,6 +16,13 @@ namespace fs::opened_volumes {
 class OpenedVolume {
 public:
 	virtual ~OpenedVolume() = default;
+	// Changes not on the disk yet put there: all, or those that waited long
+	// enough (often, on the boot processor, waiting for nothing). FAT has
+	// none: what it writes goes to ata at once.
+	virtual bool commit();
+	virtual void commit_late();
+	// Everything on the disk, for the unmount; nobody uses the layer any more
+	virtual bool close();
 	virtual layers::Layer &layer() = 0;
 	virtual VolumeKind kind() const = 0;
 	virtual bool is_read_only() const = 0;
@@ -29,7 +36,7 @@ struct Opening {
 };
 
 // The volume in sectors first_sector.. of disk, for the mount point point.
-// is_read_only: asked for; an ext4 volume always is.
+// is_read_only: asked for; an ext4 volume may be anyway.
 Opening open(ata::Disk disk, std::uint32_t first_sector, std::uint32_t sectors, std::string_view point, bool is_read_only);
 
 } // namespace fs::opened_volumes

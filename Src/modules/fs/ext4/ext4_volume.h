@@ -1,18 +1,21 @@
 #pragma once
-// An ext4 volume, read only (Docs/Ext4.md): opened on a BlockDevice at a
-// given first sector, from then on read without a lock (each call has its
-// own buffers). Everything read from the disk is checked before it is used,
-// against its checksum too if the volume has them. Names are bytes, upper
-// and lower case different.
+// An ext4 volume, opened (Docs/Ext4.md): what is on its disk, and over it
+// the running transaction, the metadata changed since the last commit().
+// Changes are made with Change (ext4_change.h).
+//
+// Whoever reads holds a SharedLock::Reading of lock() for the whole of it
+// (a lookup and what follows from it). Whoever changes, commits or closes is
+// alone in that: a lock of the caller's, taken before lock().
+#include "ext4/ext4_device.h"
+#include "ext4/ext4_journal.h"
+#include "ext4/ext4_reader.h"
 #include "ext4/ext4_structures.h"
-
-#include "qos/storage/block_device.h"
+#include "shared_lock.h"
 
 #include <cstddef>
 #include <cstdint>
-#include <memory>
+#include <map>
 #include <span>
-#include <string>
 #include <string_view>
 
 namespace fs::ext4 {
@@ -27,98 +30,68 @@ enum class Refusal : std::uint8_t {
 	PAST_THE_END,		// bigger than the partition
 };
 
-// A file, directory, link, ... of the volume
-struct Node {
-	std::uint32_t number = 0;
-	Inode inode{};
+// By group: a bit for each of its blocks
+using GroupBits = std::map<std::uint32_t, Block>;
 
-	bool is_directory() const { return inode.kind() == FileKind::DIRECTORY; }
-	std::uint32_t modified() const;	// seconds since 1970; 0 before it, at most 2^32 - 1
-};
-
-// Where a listing goes on: entry index of the directory is the first one at
-// or after offset
-struct Position {
-	std::uint32_t directory = 0;	// its inode's number; 0: nowhere yet
-	std::uint32_t index = 0;
-	std::uint64_t offset = 0;
-};
-
-class Volume {
+class Volume final : public Reader {
 public:
-	constexpr Volume() = default;
+	Volume() = default;
 
-	// The volume at first_sector of device, at most sectors long. After
-	// anything but NONE the volume can't be used.
-	Refusal open(qos::storage::BlockDevice &device, std::uint32_t first_sector, std::uint32_t sectors);
+	// The volume on device, at most sectors long. After anything but NONE
+	// it can't be used.
+	Refusal open(Device &device, std::uint64_t sectors);
 
-	std::uint32_t first_sector() const { return first_sector_; }
 	std::string_view label() const;
-	std::uint32_t block_size() const { return block_size_; }
-	std::uint64_t block_count() const { return blocks_; }
-	std::uint64_t free_blocks() const { return free_blocks_; }	// as the superblock says
+	std::uint64_t free_blocks() const { return free_blocks_; }
 
-	// What path ("a/b/c" from the root, "" the root) names; a link itself,
-	// not what it leads to, and no path goes through one
-	bool lookup(std::string_view path, Node &node);
+	// Why it can't be changed; empty if it can
+	std::string_view read_only_reason() const { return read_only_reason_; }
 
-	// Up to out.size() bytes of the regular file node from offset into out;
-	// done says how many: fewer at its end, 0 from there on
-	bool read(const Node &node, std::uint64_t offset, std::span<char> out, std::uint32_t &done);
+	SharedLock &lock() { return lock_; }
 
-	// Entry index of directory, without "." and ".."; false past the last. An
-	// entry whose inode can't be read has a node with only its number. from:
-	// where to start looking if it is of this directory and not past index;
-	// then the entry's own place (the next call often asks for it again,
-	// with more room for its name)
-	bool entry(const Node &directory, std::uint32_t index, Position &from, Node &node, std::string &name);
+	bool has_failed() const { return has_failed_; }	// the disk did: no more changes
+	bool has_changes() const { return !running_.empty() && !is_placed_; }
+	// Whether blocks were freed that can be used only after a commit
+	bool has_freed_blocks() const { return !freed_.empty() && !is_placed_; }
 
-	// The link node's target
-	bool target(const Node &link, std::string &target);
+	// Everything changed so far on the medium, all of it or (after a cut)
+	// nothing. false: the disk fails; the volume takes no more changes.
+	bool commit(std::uint32_t now);
+	// commit(), and the volume marked as left in good order
+	bool close(std::uint32_t now);
 
 private:
-	using Block = std::unique_ptr<std::byte[]>;
+	friend class Change;
 
-	// Consecutive blocks of a file: where they are, or zeros
-	struct Run {
-		std::uint64_t start;
-		std::uint32_t length;
-		bool is_zeros;
-	};
+	bool read_metadata(std::uint64_t block, std::uint32_t offset, std::span<std::byte> out) override;
+	bool read_blocks(std::uint64_t first, std::uint32_t count, std::span<std::byte> out) override;
+	bool read_part(std::uint64_t block, std::uint32_t offset, std::span<std::byte> out) override;
 
-	Refusal take_layout(const Superblock &superblock, std::uint32_t sectors);
-	std::span<std::byte> bytes_of(const Block &block) const { return {block.get(), block_size_}; }
-	Block make_block() const;	// nullptr: no memory
-	bool are_in_volume(std::uint64_t first, std::uint32_t count) const;
-	// Whole blocks, straight from the disk: a file's contents
-	bool read_blocks(std::uint64_t first, std::uint32_t count, std::span<std::byte> out);
-	// Bytes of one block, a sector at a time: those the module ata caches
-	bool read_cached(std::uint64_t block, std::uint32_t offset, std::span<std::byte> out);
-	bool node(std::uint32_t number, Node &node);
-	// The blocks from file_block on, as many as follow each other
-	bool run_at(const Node &node, std::uint32_t file_block, Run &run);
-	// is_cached: whole blocks through ata's cache too (directories)
-	bool read_content(const Node &node, std::uint64_t offset, std::span<std::byte> out, bool is_cached);
-	// take(inode number, name, its offset) for each entry from
-	// offset (an entry's, or a block's start) on, until it returns true:
-	// whether it did
-	template <typename Take>
-	bool find_entry(const Node &directory, std::uint64_t offset, Take take);
+	Refusal take_layout(const Superblock &superblock, std::uint64_t sectors);
+	std::string_view reason_not_to_write(const Superblock &superblock) const;
+	bool put_in_place();
+	// The superblock on the disk saying whether the volume is being changed;
+	// nothing else in it is touched
+	bool mark(bool is_in_use);
 
-	qos::storage::BlockDevice *device_ = nullptr;
-	std::uint32_t first_sector_ = 0;
-	std::uint32_t block_size_ = 0;
-	std::uint64_t blocks_ = 0;
+	// Most blocks a transaction may have
+	std::size_t capacity() const;
+	// A finished change added to the running transaction
+	bool merge(ChangedBlocks &&changed, GroupBits &&freed, std::int64_t free_blocks, std::uint32_t now);
+
+	Blocks blocks_;
+	Journal journal_;
+	bool has_journal_ = false;
+	bool is_marked_ = false;
+	bool has_failed_ = false;
+	std::string_view read_only_reason_;
 	std::uint64_t free_blocks_ = 0;
-	std::uint32_t first_data_block_ = 0;
-	std::uint32_t blocks_per_group_ = 0;
-	std::uint32_t inodes_ = 0;
-	std::uint32_t inodes_per_group_ = 0;
-	std::uint32_t inode_size_ = 0;
-	std::uint32_t descriptor_size_ = 0;
-	std::uint32_t seed_ = 0;	// checksums::volume_seed
-	bool has_checksums_ = false;
 	char label_[16] = {};
+
+	SharedLock lock_;		// what follows: changed under it, read under a Reading
+	ChangedBlocks running_;
+	GroupBits freed_;		// in the running transaction: not to be used yet
+	bool is_placed_ = false;	// running_ is on the disk too: dropped when nobody reads
 };
 
 } // namespace fs::ext4

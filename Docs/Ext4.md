@@ -1,25 +1,36 @@
 # ext4
 
-ext4 in the module `fs`, next to FAT (`Docs/Fat32.md`): built, reading a volume (steps 1 and 2 below). The rest is a plan. The format, explained and with structures to compare with: `/opt/git/ext4explore` on the build machine (`ext4-from-the-basics.md`, `writing-ext4.md`), from the Linux kernel's ext4 documentation.
+ext4 in the module `fs`, next to FAT (`Docs/Fat32.md`): built, reading and writing a volume. Not yet: replaying a journal, links followed on a path, owners and modes; what is a plan is at the end. The format, explained and with structures to compare with: `/opt/git/ext4explore` on the build machine (`ext4-from-the-basics.md`, `writing-ext4.md`), from the Linux kernel's ext4 documentation.
 
 ## Using it
 
-A partition with ext4 is mounted when it is named, as other partitions are (`Docs/PartitionedDisk.md`, "More volumes"): `sbin/mount NAME guid GUID`, or a line in `etc/mounts.conf`. It is always read-only, asked for or not; `mount` shows it so, and every change is refused.
+A partition with ext4 is mounted when it is named, as other partitions are (`Docs/PartitionedDisk.md`, "More volumes"): `sbin/mount NAME guid GUID`, or a line in `etc/mounts.conf`. It can be written unless `read-only` is asked for, or it is one QOS can only read (below): then fs says why at the mount, `mount` shows it so, and every change is refused.
 
 | | |
 |---|---|
 | Names | bytes; upper and lower case differ (not on FAT) |
 | Executable | any of the mode's `x` bits; other modes and owners aren't looked at: every file is in group 9, as on FAT, and none is a module |
-| Links | shown as links (`fs::Type::LINK`), `fs::target` gives where they lead; a path through one isn't followed yet |
-| Devices, FIFOs, sockets | shown, not readable |
-| Files of 4GB - 1 and more | shown with size `fs::NO_SIZE`, not readable: `fs`'s sizes and offsets are 32 bits |
+| New files | mode 644, directories 755, owner and group those of the directory they are made in; `fs::EXECUTABLE` sets and clears the `x` bits (for whoever may read the file) |
+| Links | shown as links (`fs::Type::LINK`), `fs::target` gives where they lead; a path through one isn't followed yet, and none can be made; removed and renamed as themselves |
+| Devices, FIFOs, sockets | shown, not readable; removed and renamed |
+| Free room | all of it: the blocks Linux reserves for root are used too |
+| Files of 4GB - 1 and more | shown with size `fs::NO_SIZE`, not readable, and no file grows to it: `fs`'s sizes and offsets are 32 bits (`read`, `write`, `truncate`, `size`, `Entry::size`), not the format's nor `ext4/`'s |
 | Times | the modification time, past 2038 too (up to 2106, `fs::modified`'s 32 bits) |
 
 Not mounted, with a `MountResult` that says why:
 
 - `NOT_SUPPORTED`: ext2 and ext3 (no extents), and incompatible features the reader doesn't know: inline data, encryption, `meta_bg`, names without case, large extended attributes, ...
-- `NEEDS_RECOVERY`: not unmounted cleanly; its newest changes are only in the journal (step 3)
+- `NEEDS_RECOVERY`: cut off in the middle of a commit; its newest changes are only in the journal. Until QOS can replay it, Linux does by mounting it, or `e2fsck`. A volume that was cut off with nothing in its journal is mounted
 - `DAMAGED`: a wrong checksum or an impossible layout, or bigger than its partition
+
+Mounted, but only to be read:
+
+- features QOS can't write: `gdt_csum`/`uninit_bg`, `bigalloc`, quota, project, verity, `sparse_super2`, a journal with fast or asynchronous commits or on another device
+- errors noted on it, or (without a journal) not unmounted
+- deleted files still to be cleared (the orphan list), which Linux does when it mounts it
+- a disk that can't be written
+
+Files marked unchangeable or append-only (`chattr +i`, `+a`) aren't changed.
 
 A single damaged directory or inode doesn't stop the mount: what needs it fails. A file whose inode can't be read stays in its directory's listing, with size `NO_SIZE`.
 
@@ -29,30 +40,52 @@ A single damaged directory or inode doesn't stop the mount: what needs it fails.
 |---|---|
 | `ext4/ext4_structures.h` | the structures on the disk |
 | `ext4/ext4_checksums.h` | CRC-32C of superblock, group descriptors, inodes, extent and directory blocks (hash index blocks too); checked at every read when the volume has them |
-| `ext4/ext4_volume.h` | the reader: inodes, extent trees (holes and reserved blocks read as zeros), directories from start to end |
-| `layers/ext4_layer.h` | the volume as a layer of `fs` |
+| `ext4/ext4_reader.h` | reading: inodes, extent trees (holes and reserved blocks read as zeros), directories, by their hash index where they have one |
+| `ext4/ext4_hash.h` | the hashes of names in such an index (half-MD4, TEA, the old one) |
+| `ext4/ext4_device.h` | the partition, in sectors and in the volume's blocks |
+| `ext4/ext4_volume.h` | the volume opened, its running transaction, the commit |
+| `ext4/ext4_journal.h` | the journal (jbd2's), written |
+| `ext4/ext4_change.h` | one change: the operations (`ext4_change.cpp`), free blocks and inodes (`ext4_allocation.cpp`), a file's blocks (`ext4_file_blocks.cpp`), entries (`ext4_directories.cpp`) |
+| `shared_lock.h` | a lock for many readers or one changer |
+| `layers/ext4_layer.h` | the volume as a layer of `fs`: one change at a time, the late commit |
 | `opened_volumes.h` | a partition's volume with its layer, whichever file system: `volume_mounts.cpp` knows none of them |
 
-The first three need nothing from QOS but `qos/storage/block_device.h`, so they are tested on the host. Metadata is read a sector at a time, because `ata` caches only reads of one sector (4KB at once: 5.2 s for a directory of 1500 files, now 0.25 s, of which about 0.13 s is `ssh`); whole blocks of files go straight to the caller. A listing goes on from where the last one was, for one directory at a time.
+`ext4/` and `shared_lock.h` need nothing from QOS, so they are tested on the host. Metadata is read a sector at a time, because `ata` caches only reads of one sector (4KB at once: 5.2 s for a directory of 1500 files, now 0.25 s, of which about 0.13 s is `ssh`); whole blocks of files go straight to the caller. A listing goes on from where the last one was, for one directory at a time.
+
+### Writing
+
+- **A change is all or nothing.** `Change` keeps the metadata it changes to itself, over what the volume has. Only when everything went well does `finish()` add it to the volume's *running transaction*: changed blocks in memory, by number, which every reader looks in before the disk. A change that fails (no room, a damaged block) leaves nothing behind.
+- **A file's contents are written at once**, in place: into blocks nothing on the disk refers to yet, or over what they replace. So a cut can leave a file that was being overwritten partly new, as on Linux (`data=ordered`).
+- **A commit** puts the running transaction on the disk: about a second after its first change (`uptime::in_background`, on the boot processor; it only tries the lock, so after two seconds the next change does it), at the unmount, at `fs::commit_all()` (`reboot`, `probe::restart`), when it reaches 4MB or what the journal holds, and when only blocks it freed would give a change room. In this order, a flush after each: the volume marked as in use (the first time only); the changed blocks in the journal, with the files' contents before them; the commit block; the blocks in place; the journal emptied. A cut before the commit block leaves the volume as it was at the commit before; after it, the replay gives all of it.
+- **The journal holds one transaction at most** and is empty between commits. So replaying never brings back anything old: no revoke records, nothing to clear up in the log. The cost is four flushes per commit, once a second while something is being written.
+- **Blocks freed are used again only after the commit**: before it, a cut would find the old file with another one's contents.
+- **Without a journal** the blocks go in place at the commit, and the volume is marked as not unmounted until it is: a cut may need `e2fsck`.
+- **If the disk fails** the volume takes no more changes (fs says so once); what was changed since the last commit can still be read, and is tried once more at the unmount.
+- **Extent trees** are read whole, changed as a list and stored again, packed; only blocks that differ count as changed. A file in very many pieces is slow to write to.
+- **Directories** of more than one block get a hash index when the volume has them (`dir_index`), as on Linux; one Linux made without an index keeps none.
+- **Locks:** a change, or a commit, is alone (`Ext4Layer::change_lock_`); readers share `Volume::lock()`, each for one call, and wait only while a finished change is added.
+
+`fsync` in libposix does nothing, on ext4 neither: what a program wrote is safe after about a second, two at most while something keeps writing.
 
 ## Tests
 
 - `tools/tests/ext4_images.sh` (host, about 15 s; needs e2fsprogs, not root): images made by `mke2fs -d` and compared with the directory they were made from: blocks of 1, 2, 4 and 64KB, short descriptors and inodes, a stored seed, no or old checksums, no journal, many groups, hashed directories, reserved blocks, a time past 2038; the volumes to refuse; and 100 times a few bytes damaged, read with the sanitizers on.
-- QEMU (`Output/ports/ext4`, 2026-12-29, 64-bit, 2 and 4 processors): mounted from `etc/mounts.conf` and by `mount`, files and listings the same as the originals, four readers at once, a program run from it, every change refused, unmounted while read (the reader gets an error), the disk unchanged afterwards. FAT the same as before (`fattest directories`, `grow`, `fsck.fat`).
+- `tools/tests/ext4_changes.sh` (host, about 30 s): changes at random (files and directories made, written, cut, renamed, removed, ...), the same made to a model in memory, on 15 kinds of volume; compared with the model, checked with `e2fsck -fn`, and read back with `debugfs`. The disk as a power cut could leave it, 300 times: everything up to a flush there and any of the writes after it, the journal replayed by `e2fsck`, and every file as at the commit before or after. Directories of 4000 and 5000 long names (an index of two levels), files in 1500 pieces, a volume filled twice, a disk that fails, changes to damaged volumes. That the tests notice was tried by leaving out each flush, the marks, the waiting for freed blocks, and by wrong checksums and hashes.
+- QEMU, writing (2026-12-29, 64-bit, 4 and 2 processors): programs copying, renaming and removing, `fattest directories`, `fattest grow` four at a time, `fatbench` (faster than FAT32 for writing, slower for creating and removing many small files, still thousands a second); a volume filled to the last block twice (`fattest fill`); QEMU killed 18 times, nearly all while writing, `e2fsck` found nothing wrong; unmounted, the volume is as clean as Linux leaves it; a file written right before `reboot` is there.
+- Not tested: a real disk, a volume written by QOS mounted by Linux itself (only `e2fsck` and `debugfs`), Linux programs (`bin/linux`) on it, volumes over some 100MB.
+- QEMU, reading (`Output/ports/ext4`, 2026-12-29, 64-bit, 2 and 4 processors): mounted from `etc/mounts.conf` and by `mount`, files and listings the same as the originals, four readers at once, a program run from it, every change refused, unmounted while read (the reader gets an error), the disk unchanged afterwards. FAT the same as before (`fattest directories`, `grow`, `fsck.fat`).
 
 ## What comes next
 
-3. **Replaying the journal**, for volumes not unmounted cleanly; read-only, the replayed blocks stay in memory.
-4. **Links followed on a path, and real metadata:** inode numbers, owners, modes and times through an export of their own (`fs::Entry` has no room), used by libposix and `bin/linux`. `chown` and `chmod` must then be real on ext4, not accepted silently as on FAT.
-5. **Transactions and the journal written:** a change collected in memory, then file data, log, flush, commit, flush, in place. Before the other writing, so all of that is safe against a cut from the start.
-6. **Writing:** allocation (bitmaps not made yet too), create, write, extent trees that grow, directories that grow, truncate, remove and rename (revoke records, the orphan list), owners, modes and links. Tests: `e2fsck -fn` clean, Linux reads it back, cut off at every write and replayed.
-7. **Hashed directories** used for looking up, and kept when writing.
-8. **Speed** (lookups remembered, as FAT's) and perhaps an ext4 `mkfs`.
+1. **Replaying the journal**, for volumes cut off in the middle of a commit; read-only, the replayed blocks stay in memory. Clearing the orphan list goes with it.
+2. **Links followed on a path and made, and real metadata:** inode numbers, owners, modes and times through an export of their own (`fs::Entry` has no room), used by libposix and `bin/linux`. `chown` and `chmod` must then be real on ext4, not accepted silently as on FAT. Hard links.
+3. **`fsync`** that commits.
+4. **Speed** (lookups remembered, as FAT's; room set aside for a file that grows) and perhaps an ext4 `mkfs`.
 
 On the way: `locks.cpp` compares paths in lower case, so on ext4 locks on `a` and `A` are one.
 
 Open, the user's choices:
 
-- **Owners.** (a) kept and shown, QOS's groups decide who may do what; (b) mapped onto QOS's groups: a disk made elsewhere can then claim a privileged one; (c) Linux's rules, which needs users, so logins first.
-- **Files of 4GB and more:** 64-bit sizes and offsets through all of `fs`, its layers and the programs, or the limit kept.
-- **What it is for:** reading Linux's disks (up to step 4), or in place of FAT32 on `/data` (all of it; then `disk.cpp` must look for ext4 there too).
+- **Owners.** (a) kept and shown, QOS's groups decide who may do what; (b) mapped onto QOS's groups: a disk made elsewhere can then claim a privileged one; (c) Linux's rules, which needs users, so logins first. Until then every program may change every file, as on FAT.
+- **Files of 4GB and more:** the limit is `fs`'s interface, 32-bit sizes and offsets from the FAT32 days (FAT32 itself stops there). (a) 64 bits in `fs`'s exports, `Entry` and the layers, libposix (`off_t` is 64 bits there already) and `bin/linux`: every program and port that calls `fs` rebuilt; (b) new exports with 64 bits next to those there are, used by libposix and `bin/linux` first: nothing to rebuild at once, two ways to do the same until the old ones go; (c) the limit kept.
+- **What it is for:** reading and writing Linux's disks, or in place of FAT32 on `/data` (then `disk.cpp` must look for ext4 there too).

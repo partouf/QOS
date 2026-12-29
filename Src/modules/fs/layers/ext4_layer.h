@@ -1,8 +1,11 @@
 #pragma once
-// An ext4 volume as a layer of the module fs (ext4_layer.cpp), read only:
-// every change is refused. The same files for every program. Executable: any
-// of the mode's x bits; owners aren't looked at, every file is in
-// GROUP_LOWEST and none is a module (Docs/Ext4.md).
+// An ext4 volume as a layer of the module fs (ext4_layer.cpp). The same
+// files for every program. Executable: any of the mode's x bits; owners
+// aren't looked at, every file is in GROUP_LOWEST and none is a module
+// (Docs/Ext4.md). Changes reach the disk together, about a second after the
+// first of them.
+#include "ext4/ext4_change.h"
+#include "ext4/ext4_reader.h"
 #include "ext4/ext4_volume.h"
 #include "layers/layer.h"
 
@@ -10,14 +13,21 @@
 
 #include <cstdint>
 #include <span>
+#include <string>
 #include <string_view>
 
 namespace fs::layers {
 
 class Ext4Layer final : public Layer {
 public:
-	explicit Ext4Layer(ext4::Volume &volume);
+	// For the volume mounted at point (named so in the call log)
+	Ext4Layer(ext4::Volume &volume, std::string_view point, bool is_read_only);
 	~Ext4Layer() = default;
+
+	bool is_read_only() const { return is_read_only_; }
+	bool commit();
+	void commit_late();	// if the first change waited long enough and nobody is changing anything
+	bool close();		// commit(), and the volume in good order: nobody uses it any more
 
 	bool status(std::uint32_t program, std::string_view path, Listed &entry) override;
 	std::uint32_t read(std::uint32_t program, std::string_view path, std::uint32_t offset, std::span<char> buffer) override;
@@ -36,7 +46,17 @@ public:
 	void forget(std::uint32_t program) override;
 
 private:
+	// operation(ext4::Change &) done, as part of the next commit
+	template <typename Operation>
+	ext4::Result change(Operation operation);
+	bool commit_held();	// change_lock_ held
+	bool logged(std::string_view what, std::string_view path, std::string_view to, ext4::Result result) const;
+
 	ext4::Volume *volume_;
+	std::string point_;
+	bool is_read_only_;
+	qos::SpinLock change_lock_;		// a change, or a commit; before the volume's own lock
+	std::uint32_t changed_at_ = 0;		// uptime::milliseconds() of the first change not committed (under change_lock_)
 	qos::SpinLock position_lock_;
 	ext4::Position position_;	// where the last listing goes on
 };

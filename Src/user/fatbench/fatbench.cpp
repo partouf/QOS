@@ -15,8 +15,9 @@
 // runs it on a fresh test disk. Every file's contents are checked; a
 // summary line ends it:
 //
-//   fatbench [SCALE]    under data/fatbench (made fresh: refused if it is
-//                       there); SCALE (1 to 20, default 1) multiplies the
+//   fatbench [SCALE [VOLUME]]   under VOLUME/fatbench (default: data; made
+//                       fresh: refused if it is there), any volume, ext4
+//                       too; SCALE (1 to 20, default 1) multiplies the
 //                       file counts and sizes
 //
 // Exits with the number of failed checks (or 1 if it couldn't start).
@@ -37,7 +38,7 @@
 
 namespace fatbench::detail {
 
-constexpr std::string_view BASE = "data/fatbench";
+constexpr std::string_view VOLUME = "data";	// if none is given
 constexpr std::uint32_t PIECE = 4096;	// the large file is written in pieces of this
 constexpr std::uint32_t STREAM_PIECE = 1024 * 1024;	// the stream file in pieces of this (as cp, tar)
 
@@ -186,15 +187,16 @@ std::uint32_t count_entries(const std::string_view directory)
 	return count;
 }
 
-int run(const Sizes &sizes)
+int run(const Sizes &sizes, const std::string_view volume)
 {
-	const std::string alike_directory = std::string{BASE} + "/alike";
-	if (fs::exists(BASE)) {
-		qos::runtime::println(qos::runtime::stream::err(), "fatbench: /{} is there already: on a fresh disk only", BASE);
+	const std::string base = std::string{volume} + "/fatbench";
+	const std::string alike_directory = base + "/alike";
+	if (fs::exists(base)) {
+		qos::runtime::println(qos::runtime::stream::err(), "fatbench: /{} is there already: on a fresh disk only", base);
 		return 1;
 	}
-	if (!fs::make_directory(BASE) || !fs::make_directory(alike_directory)) {
-		qos::runtime::println(qos::runtime::stream::err(), "fatbench: /{} can't be made (no data partition?)", BASE);
+	if (!fs::make_directory(base) || !fs::make_directory(alike_directory)) {
+		qos::runtime::println(qos::runtime::stream::err(), "fatbench: /{} can't be made (no such volume?)", base);
 		return 1;
 	}
 	// Only the operations are timed: what they are given and what is
@@ -209,7 +211,7 @@ int run(const Sizes &sizes)
 	std::vector<std::string> tree_contents;
 	for (std::uint32_t directory = 0; directory < sizes.tree_directories; ++directory) {
 		for (std::uint32_t file = 0; file < sizes.tree_files; ++file) {
-			tree_paths.push_back(std::string{BASE} + "/tree" + std::to_string(directory) + "/object" + std::to_string(file)
+			tree_paths.push_back(base + "/tree" + std::to_string(directory) + "/object" + std::to_string(file)
 				+ ".pack");
 			tree_contents.push_back(contents_of(100000 + directory * 1000 + file, sizes.tree_size));
 		}
@@ -220,9 +222,11 @@ int run(const Sizes &sizes)
 			check(write_whole(alike_paths[number], alike_contents[number]), "alike: create " + alike_paths[number]);
 		}
 	}
-	// (not timed) a name that is there is refused: as it is, in another
-	// case, as the 8.3 alias of the first
+	// (not timed) a name that is there is refused: as it is, and on FAT in
+	// another case and as the 8.3 alias of the first
 	{
+		fs::Space space;
+		const bool is_fat = fs::space(volume, space) && space.kind != fs::VolumeKind::EXT4;
 		const auto first = alike_directory + "/" + alike_name(0);
 		std::string upper = first;
 		for (auto &c : upper) {
@@ -230,13 +234,13 @@ int run(const Sizes &sizes)
 		}
 		const auto alias = alike_directory + "/REMOTE~1.JSO";
 		check(!fs::create(first), "alike: create again refused");
-		check(!fs::create(upper), "alike: create in upper case refused");
-		check(fs::exists(alias) && !fs::create(alias), "alike: the first's alias is there, create refused");
+		check(!is_fat || !fs::create(upper), "alike: create in upper case refused");
+		check(!is_fat || (fs::exists(alias) && !fs::create(alias)), "alike: the first's alias is there, create refused");
 	}
 	{
 		Phase phase{"tree", sizes.tree_directories * sizes.tree_files, "files"};
 		for (std::uint32_t directory = 0; directory < sizes.tree_directories; ++directory) {
-			const auto path = std::string{BASE} + "/tree" + std::to_string(directory);
+			const auto path = base + "/tree" + std::to_string(directory);
 			check(fs::make_directory(path), "tree: make " + path);
 			for (std::uint32_t file = 0; file < sizes.tree_files; ++file) {
 				const auto index = directory * sizes.tree_files + file;
@@ -244,7 +248,7 @@ int run(const Sizes &sizes)
 			}
 		}
 	}
-	const std::string large = std::string{BASE} + "/large.bin";
+	const std::string large = base + "/large.bin";
 	const auto large_data = contents_of(7, sizes.large_size);
 	{
 		Phase phase{"large", sizes.large_size / 1024, "KB"};
@@ -258,7 +262,7 @@ int run(const Sizes &sizes)
 		}
 	}
 	{
-		const std::string stream = std::string{BASE} + "/stream.bin";
+		const std::string stream = base + "/stream.bin";
 		const auto stream_data = contents_of(11, sizes.stream_size);
 		{
 			Phase phase{"stream", sizes.stream_size / 1024, "KB"};
@@ -328,7 +332,7 @@ int run(const Sizes &sizes)
 	}
 	std::vector<std::string> renamed_paths;
 	for (std::uint32_t number = 0; number < sizes.renamed; ++number) {
-		renamed_paths.push_back(std::string{BASE} + "/tree0/renamed-" + alike_name(number));
+		renamed_paths.push_back(base + "/tree0/renamed-" + alike_name(number));
 	}
 	{
 		Phase phase{"rename", sizes.renamed, "files"};
@@ -343,14 +347,14 @@ int run(const Sizes &sizes)
 	}
 	{
 		// a directory with what is in it: into another, back again; not into itself
-		const std::string from = std::string{BASE} + "/tree1";
-		const std::string moved = std::string{BASE} + "/tree0/moved";
+		const std::string from = base + "/tree1";
+		const std::string moved = base + "/tree0/moved";
 		const auto &inside = tree_paths[sizes.tree_files];	// tree1's first file
 		const auto moved_file = moved + inside.substr(from.size());
 		check(fs::rename(from, moved) && !fs::exists(from), "rename: a directory into another");
 		const auto moved_data = read_whole(moved_file);
 		check(moved_data && *moved_data == tree_contents[sizes.tree_files], "rename: its file there");
-		check(!fs::rename(std::string{BASE} + "/tree0", moved + "/x"), "rename: not a directory into itself");
+		check(!fs::rename(base + "/tree0", moved + "/x"), "rename: not a directory into itself");
 		check(fs::rename(moved, from) && !fs::exists(moved), "rename: the directory back");
 		const auto back = read_whole(inside);
 		check(back && *back == tree_contents[sizes.tree_files], "rename: its file back");
@@ -368,14 +372,14 @@ int run(const Sizes &sizes)
 				const auto &path = tree_paths[directory * sizes.tree_files + file];
 				check(fs::remove(path), "remove: " + path);
 			}
-			const auto path = std::string{BASE} + "/tree" + std::to_string(directory);
+			const auto path = base + "/tree" + std::to_string(directory);
 			check(fs::remove(path), "remove: " + path);
 		}
 		check(fs::remove(large), "remove: the large file");
 		check(fs::remove(alike_directory), "remove: the alike directory");
-		check(fs::remove(BASE), "remove: /data/fatbench");
+		check(fs::remove(base), "remove: " + base);
 	}
-	check(!fs::exists(BASE), "remove: /data/fatbench is gone");
+	check(!fs::exists(base), base + " is gone");
 	qos::runtime::println("fatbench: {} checks, {} failed", checks, failed);
 	return static_cast<int>(failed);
 }
@@ -386,11 +390,11 @@ int main()
 {
 	std::uint32_t scale = 1;
 	const auto arguments = qos::runtime::arguments();
-	if (arguments.size() > 1) {
-		qos::runtime::println(qos::runtime::stream::err(), "usage: fatbench [SCALE]");
+	if (arguments.size() > 2) {
+		qos::runtime::println(qos::runtime::stream::err(), "usage: fatbench [SCALE [VOLUME]]");
 		return 1;
 	}
-	if (arguments.size() == 1) {
+	if (!arguments.empty()) {
 		const auto text = arguments[0];
 		const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), scale);
 		if (error != std::errc{} || end != text.data() + text.size() || scale < 1 || scale > 20) {
@@ -398,5 +402,6 @@ int main()
 			return 1;
 		}
 	}
-	return fatbench::detail::run(fatbench::detail::sizes_for(scale));
+	return fatbench::detail::run(fatbench::detail::sizes_for(scale),
+		arguments.size() == 2 ? arguments[1] : fatbench::detail::VOLUME);
 }

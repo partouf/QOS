@@ -20,6 +20,7 @@
 #include "qos/modules/debug.h"
 #include "qos/modules/fs.h"
 #include "qos/modules/programs.h"
+#include "qos/modules/uptime.h"
 
 #include <algorithm>
 #include <array>
@@ -179,6 +180,37 @@ bool holds_root(const ata::Disk disk, const std::uint64_t first_sector, const st
 		&& first_sector < std::uint64_t{root.first_sector} + root.sectors && root.first_sector < first_sector + sectors;
 }
 
+// The mounted volume with that index, for a call into it (users counts it:
+// an unmount waits); nullptr past the last (list_lock held)
+Volume *use(const std::uint32_t index)
+{
+	std::uint32_t seen = 0;
+	for (const auto &listed : *volumes) {
+		if (listed->is_ready && listed->opened != nullptr && seen++ == index) {
+			listed->users.fetch_add(1, std::memory_order_acquire);
+			return listed.get();
+		}
+	}
+	return nullptr;
+}
+
+// uptime::in_background, so nothing that is taken is waited for
+void commit_late(std::uintptr_t)
+{
+	for (std::uint32_t index = 0;; ++index) {
+		if (!list_lock.try_lock()) {
+			return;
+		}
+		auto *const volume = use(index);
+		list_lock.unlock();
+		if (volume == nullptr) {
+			return;
+		}
+		volume->opened->commit_late();
+		volume->users.fetch_sub(1, std::memory_order_release);
+	}
+}
+
 } // namespace fs::volume_mounts::detail
 
 namespace fs::volume_mounts {
@@ -310,13 +342,35 @@ MountResult unmount(const std::string_view point)
 	}
 	auto &volume = *found;
 	static_cast<void>(mounts::unmount_for_everyone(volume.point, volume.opened->layer()));
-	// FAT writes go to the disk as they are made: only ata's cache is left
-	static_cast<void>(ata::flush(volume.disk));
+	const bool is_whole = volume.opened->close();
+	static_cast<void>(ata::flush(volume.disk));	// FAT's writes: they are in ata's cache at most
 	static_cast<void>(ata::release(volume.disk, volume.first_sector, volume.sectors));
 	qos::TextLine line;
-	debug::print(line.add("fs: ").add(volume.point).add(" unmounted\n").view());
+	debug::print(line.add("fs: ").add(volume.point).add(is_whole ? " unmounted\n" : " unmounted, but the disk failed: check it\n").view());
 	detail::drop(volume);
 	return MountResult::DONE;
+}
+
+bool start_committing()
+{
+	return uptime::in_background(&detail::commit_late, 0);
+}
+
+bool commit_all()
+{
+	bool all_done = true;
+	for (std::uint32_t index = 0;; ++index) {
+		detail::Volume *volume = nullptr;
+		{
+			const qos::SpinLock::Hold hold{detail::list_lock};
+			volume = detail::use(index);
+		}
+		if (volume == nullptr) {
+			return all_done;
+		}
+		all_done = volume->opened->commit() && all_done;
+		volume->users.fetch_sub(1, std::memory_order_release);
+	}
 }
 
 void mount_configured()

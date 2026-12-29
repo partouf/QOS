@@ -115,8 +115,8 @@ std::uint32_t read(std::string_view path, std::uint32_t offset, std::span<char> 
 // no room (up to the end of its last sector). NO_SIZE if there is no such
 // file, offset is past its size (no holes), it is a core file (QCore,
 // QCore2, QKernel) or the disk fails. When it returns, the data and the
-// new size are on the medium (the data written first). Stateless like
-// read().
+// new size are on the medium (the data written first), on an ext4 volume
+// within about a second (commit_all). Stateless like read().
 std::uint32_t write(std::string_view path, std::uint32_t offset, std::span<const char> data);
 
 // fs::create(path) -> whether a new empty file was made at path (its
@@ -440,7 +440,7 @@ struct RemovableDisk {
 // ---- Volumes of other partitions (Docs/PartitionedDisk.md, "More volumes") ----
 //
 // Besides the boot disk's data partition (at "data", found by itself), a
-// FAT16, FAT32 or ext4 partition (read only so far, Docs/Ext4.md) of any
+// FAT16, FAT32 or ext4 partition (Docs/Ext4.md) of any
 // disk is mounted only when it is named:
 // in MOUNTS_FILE, read when fs starts (only if the file is of group 2 or
 // lower, else it is ignored, said on the screen), or by mount_volume while
@@ -472,7 +472,7 @@ enum class MountResult : std::uint32_t {
 	STAYS = 10,		// unmount_volume: the data partition, the streams, a removable disk, a layer
 	NO_MEMORY = 11,
 	NOT_SUPPORTED = 12,	// ext2, ext3, or ext4 with features fs doesn't know
-	NEEDS_RECOVERY = 13,	// ext4 not unmounted cleanly: its journal must be replayed first
+	NEEDS_RECOVERY = 13,	// ext4 cut off in the middle of a commit: its journal must be replayed first
 	DAMAGED = 14,		// ext4 with a wrong checksum or an impossible layout
 };
 
@@ -487,6 +487,12 @@ enum class MountResult : std::uint32_t {
 // open: the calls in it finish first, every later call on a path below it
 // fails as for a path that doesn't exist. Groups 0 to 3, as mount_volume.
 [[nodiscard]] MountResult unmount_volume(std::string_view point);
+
+// fs::commit_all() -> whether every change to a mounted volume so far is on
+// its disk. An ext4 volume's reach it together, about a second after the
+// first (all of them or, after a power cut, none); whoever stops the machine
+// calls this first, then ata::flush_all. Groups 0 to 3, as mount_volume.
+[[nodiscard]] bool commit_all();
 
 // How a volume came to be mounted (MountedVolume::origin)
 enum class VolumeOrigin : std::uint32_t {
