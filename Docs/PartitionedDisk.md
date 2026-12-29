@@ -138,7 +138,8 @@ scratch  disk 1 partition 2                                # ata's disk number: 
   `read-only`.
 - File systems: FAT16 and FAT32 (`fat_files::OpenedVolume`), read and
   written as `data` is, through a FAT layer of its own each
-  (`layers::FatLayer`; `read-only` refuses every change). A QOS-format
+  (`layers::FatLayer`; `read-only` refuses every change); ext4, always
+  read-only (`Docs/Ext4.md`). A QOS-format
   volume on another partition isn't mounted (`NO_FILE_SYSTEM`); nor is a
   partition reaching past sector 2^32 - 1 (`BEYOND_REACH`: `fs` reads
   through `ata::read`, 32-bit sector numbers), or one holding the root.

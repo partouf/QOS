@@ -48,6 +48,7 @@ KindOf kind_of(const fs::VolumeKind kind)
 	case fs::VolumeKind::FAT16:
 	case fs::VolumeKind::FAT32: return {MSDOS_MAGIC, "msdos"sv, LONG_NAME_LENGTH};
 	case fs::VolumeKind::MEMORY: return {TMPFS_MAGIC, "tmpfs"sv, LONG_NAME_LENGTH};
+	case fs::VolumeKind::EXT4: return {EXT4_MAGIC, "ext4"sv, LONG_NAME_LENGTH};
 	case fs::VolumeKind::PROGRAM: return {PROC_MAGIC, "proc"sv, LONG_NAME_LENGTH};
 	default: return {TMPFS_MAGIC, "devtmpfs"sv, LONG_NAME_LENGTH};	// the devices
 	}

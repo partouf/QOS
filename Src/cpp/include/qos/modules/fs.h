@@ -172,6 +172,7 @@ enum class VolumeKind : std::uint32_t {
 	PROGRAM = 4,	// the program layer (proc): nothing stored
 	DEVICES = 5,	// the device layer (dev): nothing stored
 	EMPTY = 6,	// a removable disk (add_disk) with no volume in it
+	EXT4 = 7,
 };
 
 struct Space {
@@ -439,7 +440,8 @@ struct RemovableDisk {
 // ---- Volumes of other partitions (Docs/PartitionedDisk.md, "More volumes") ----
 //
 // Besides the boot disk's data partition (at "data", found by itself), a
-// FAT16 or FAT32 partition of any disk is mounted only when it is named:
+// FAT16, FAT32 or ext4 partition (read only so far, Docs/Ext4.md) of any
+// disk is mounted only when it is named:
 // in MOUNTS_FILE, read when fs starts (only if the file is of group 2 or
 // lower, else it is ignored, said on the screen), or by mount_volume while
 // QOS runs (sbin/mount; not kept across a restart). Every such mount is
@@ -465,10 +467,13 @@ enum class MountResult : std::uint32_t {
 	BEYOND_REACH = 5,	// it ends past sector 2^32 - 1 (fs reads the first 2^32 sectors of a disk)
 	HOLDS_ROOT = 6,		// the root's file system is on it
 	ALREADY_MOUNTED = 7,	// it, or a part of it, is mounted already
-	NO_FILE_SYSTEM = 8,	// no FAT16 or FAT32 volume on it
+	NO_FILE_SYSTEM = 8,	// no FAT16, FAT32 or ext4 volume on it
 	NOT_MOUNTED = 9,	// unmount_volume: no such mount
 	STAYS = 10,		// unmount_volume: the data partition, the streams, a removable disk, a layer
 	NO_MEMORY = 11,
+	NOT_SUPPORTED = 12,	// ext2, ext3, or ext4 with features fs doesn't know
+	NEEDS_RECOVERY = 13,	// ext4 not unmounted cleanly: its journal must be replayed first
+	DAMAGED = 14,		// ext4 with a wrong checksum or an impossible layout
 };
 
 // fs::mount_volume(point, partition) -> the partition (its id and perhaps
@@ -498,7 +503,7 @@ struct MountedVolume {
 	std::uint32_t disk;		// the module ata's number
 	std::uint32_t partition;	// its number (ata::Partition::number)
 	VolumeOrigin origin;
-	VolumeKind kind;		// FAT16 or FAT32
+	VolumeKind kind;		// FAT16, FAT32 or EXT4
 	std::uint32_t flags;		// VOLUME_READ_ONLY
 	std::uint32_t name_length;	// of its mount point's name
 	std::uint32_t id_length;	// of its id ("guid ...", "mbr 0x... N", "disk N partition M")

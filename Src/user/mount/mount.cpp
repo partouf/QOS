@@ -34,6 +34,16 @@ std::string_view origin_name(const fs::VolumeOrigin origin)
 	return "?"sv;
 }
 
+std::string_view kind_name(const fs::VolumeKind kind)
+{
+	switch (kind) {
+	case fs::VolumeKind::FAT16: return "FAT16"sv;
+	case fs::VolumeKind::FAT32: return "FAT32"sv;
+	case fs::VolumeKind::EXT4: return "ext4"sv;
+	default: return "?"sv;
+	}
+}
+
 std::string_view why(const fs::MountResult result)
 {
 	switch (result) {
@@ -45,10 +55,13 @@ std::string_view why(const fs::MountResult result)
 	case fs::MountResult::BEYOND_REACH: return "it ends past sector 2^32 - 1, beyond fs's reach"sv;
 	case fs::MountResult::HOLDS_ROOT: return "it holds the root's file system"sv;
 	case fs::MountResult::ALREADY_MOUNTED: return "it is mounted already"sv;
-	case fs::MountResult::NO_FILE_SYSTEM: return "no FAT16 or FAT32 volume on it"sv;
+	case fs::MountResult::NO_FILE_SYSTEM: return "no FAT16, FAT32 or ext4 volume on it"sv;
 	case fs::MountResult::NOT_MOUNTED: return "nothing is mounted there"sv;
 	case fs::MountResult::STAYS: return "it can't be unmounted"sv;
 	case fs::MountResult::NO_MEMORY: return "no memory for it"sv;
+	case fs::MountResult::NOT_SUPPORTED: return "an ext2, ext3 or ext4 volume with features fs doesn't know"sv;
+	case fs::MountResult::NEEDS_RECOVERY: return "an ext4 volume that wasn't unmounted: its journal must be replayed first"sv;
+	case fs::MountResult::DAMAGED: return "a damaged ext4 volume"sv;
 	}
 	return "?"sv;
 }
@@ -67,7 +80,7 @@ int list()
 		name.resize(volume.name_length);
 		id.resize(volume.id_length);
 		qos::runtime::println("{:<15} {:<6} {:>4} {:>4} {:>12} {:>8}  {:<11} {}{}", name,
-			volume.kind == fs::VolumeKind::FAT16 ? "FAT16"sv : "FAT32"sv, volume.disk, volume.partition, volume.first_sector,
+			kind_name(volume.kind), volume.disk, volume.partition, volume.first_sector,
 			volume.sectors / 2048, origin_name(volume.origin), id,
 			(volume.flags & fs::VOLUME_READ_ONLY) != 0 ? " read-only"sv : ""sv);
 	}

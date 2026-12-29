@@ -7,11 +7,10 @@
 #include "volume_mounts.h"
 
 #include "disk.h"
-#include "fat/fat_files.h"
-#include "layers/fat_layer.h"
 #include "listed.h"
 #include "mount_lines.h"
 #include "mounts.h"
+#include "opened_volumes.h"
 
 #include "qos/config_file.h"
 #include "qos/config_reader.h"
@@ -50,9 +49,8 @@ struct Volume {
 	std::uint32_t sectors = 0;
 	VolumeKind kind = VolumeKind::FAT32;
 	// Not for the data partition (disk.cpp has its volume and layer)
-	std::unique_ptr<fat_files::OpenedVolume> opened;
-	std::unique_ptr<layers::FatLayer> layer;
-	std::atomic<std::uint32_t> users{0};	// calls in layer (mounts::InUse)
+	std::unique_ptr<opened_volumes::OpenedVolume> opened;
+	std::atomic<std::uint32_t> users{0};	// calls in its layer (mounts::InUse)
 };
 
 constinit qos::SpinLock list_lock;
@@ -173,11 +171,6 @@ void drop(const Volume &volume)
 	}
 }
 
-VolumeKind kind_of(const fat::Volume &volume)
-{
-	return volume.kind() == "FAT16" ? VolumeKind::FAT16 : VolumeKind::FAT32;
-}
-
 // Whether the root's file system lies in sectors first_sector.. of disk
 bool holds_root(const ata::Disk disk, const std::uint64_t first_sector, const std::uint64_t sectors)
 {
@@ -251,15 +244,13 @@ MountResult mount(const mount_lines::Request &request, const VolumeOrigin origin
 		return MountResult::HOLDS_ROOT;
 	}
 	auto made = std::unique_ptr<detail::Volume>{new (std::nothrow) detail::Volume};
-	auto opened = std::unique_ptr<fat_files::OpenedVolume>{new (std::nothrow) fat_files::OpenedVolume};
-	if (made == nullptr || opened == nullptr) {
+	if (made == nullptr) {
 		return MountResult::NO_MEMORY;
 	}
 	auto &volume = *made;
 	volume.point = request.point;
 	volume.id = mount_lines::text_of(request.partition);
 	volume.origin = origin;
-	volume.is_read_only = request.is_read_only;
 	volume.disk = located.disk;
 	volume.number = partition.number;
 	volume.first_sector = static_cast<std::uint32_t>(partition.first_sector);
@@ -272,20 +263,16 @@ MountResult mount(const mount_lines::Request &request, const VolumeOrigin origin
 		detail::drop(volume);
 		return MountResult::NO_SUCH_PARTITION;
 	}
-	if (!opened->open(volume.disk, volume.first_sector, volume.sectors)) {
+	auto opening = opened_volumes::open(volume.disk, volume.first_sector, volume.sectors, volume.point, request.is_read_only);
+	if (opening.result != MountResult::DONE) {
 		static_cast<void>(ata::release(volume.disk, volume.first_sector, volume.sectors));
 		detail::drop(volume);
-		return MountResult::NO_FILE_SYSTEM;
+		return opening.result;
 	}
-	volume.kind = detail::kind_of(*opened->volume());
-	volume.layer.reset(new (std::nothrow) layers::FatLayer{*opened->volume(), volume.point, volume.is_read_only});
-	volume.opened = std::move(opened);
-	if (volume.layer == nullptr) {
-		static_cast<void>(ata::release(volume.disk, volume.first_sector, volume.sectors));
-		detail::drop(volume);
-		return MountResult::NO_MEMORY;
-	}
-	if (!mounts::mount_for_everyone(volume.point, *volume.layer, &volume.users)) {
+	volume.opened = std::move(opening.volume);
+	volume.kind = volume.opened->kind();
+	volume.is_read_only = volume.opened->is_read_only();
+	if (!mounts::mount_for_everyone(volume.point, volume.opened->layer(), &volume.users)) {
 		static_cast<void>(ata::release(volume.disk, volume.first_sector, volume.sectors));
 		detail::drop(volume);
 		return MountResult::NAME_TAKEN;
@@ -296,7 +283,7 @@ MountResult mount(const mount_lines::Request &request, const VolumeOrigin origin
 	}
 	std::string purpose = volume.point;
 	purpose += volume.is_read_only ? " (read-only): " : ": ";
-	fat_files::print_opened(purpose, volume.disk, *volume.opened->volume());
+	volume.opened->print(purpose);
 	return MountResult::DONE;
 }
 
@@ -322,7 +309,7 @@ MountResult unmount(const std::string_view point)
 			: MountResult::NOT_MOUNTED;
 	}
 	auto &volume = *found;
-	static_cast<void>(mounts::unmount_for_everyone(volume.point, *volume.layer));
+	static_cast<void>(mounts::unmount_for_everyone(volume.point, volume.opened->layer()));
 	// FAT writes go to the disk as they are made: only ata's cache is left
 	static_cast<void>(ata::flush(volume.disk));
 	static_cast<void>(ata::release(volume.disk, volume.first_sector, volume.sectors));
@@ -398,10 +385,13 @@ std::string_view text_of(const MountResult result)
 	case MountResult::BEYOND_REACH: return "it ends past sector 2^32 - 1, beyond fs's reach";
 	case MountResult::HOLDS_ROOT: return "it holds the root's file system";
 	case MountResult::ALREADY_MOUNTED: return "it is mounted already";
-	case MountResult::NO_FILE_SYSTEM: return "no FAT16 or FAT32 volume on it";
+	case MountResult::NO_FILE_SYSTEM: return "no FAT16, FAT32 or ext4 volume on it";
 	case MountResult::NOT_MOUNTED: return "nothing is mounted there";
 	case MountResult::STAYS: return "it can't be unmounted";
 	case MountResult::NO_MEMORY: return "no memory for it";
+	case MountResult::NOT_SUPPORTED: return "an ext2, ext3 or ext4 volume with features fs doesn't know";
+	case MountResult::NEEDS_RECOVERY: return "an ext4 volume that wasn't unmounted: its journal must be replayed first";
+	case MountResult::DAMAGED: return "a damaged ext4 volume";
 	}
 	return "?";
 }

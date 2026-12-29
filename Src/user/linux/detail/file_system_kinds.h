@@ -17,6 +17,7 @@ namespace linux_layer::files::detail {
 
 // Linux's magic numbers (linux/magic.h)
 constexpr std::int64_t MSDOS_MAGIC = 0x4D44;
+constexpr std::int64_t EXT4_MAGIC = 0xEF53;
 constexpr std::int64_t TMPFS_MAGIC = 0x01021994;
 constexpr std::int64_t PROC_MAGIC = 0x9FA0;
 constexpr std::int64_t SOCKFS_MAGIC = 0x534F434B;

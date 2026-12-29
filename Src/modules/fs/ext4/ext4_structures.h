@@ -1,0 +1,226 @@
+#pragma once
+// ext4's structures on the disk, as far as fs reads them (Docs/Ext4.md).
+// Little-endian, every field on its natural boundary. A record on the disk
+// can be shorter than its struct (a group descriptor of 32 bytes, an inode
+// of 128: record_of gives zeros for the rest) or longer; checksums are over
+// the record (ext4_checksums.h).
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <span>
+#include <type_traits>
+
+namespace fs::ext4 {
+
+constexpr std::uint32_t SUPERBLOCK_OFFSET = 1024;	// bytes, whatever the block size
+constexpr std::uint16_t SUPERBLOCK_MAGIC = 0xEF53;
+constexpr std::uint16_t EXTENT_MAGIC = 0xF30A;
+constexpr std::uint32_t ROOT_INODE = 2;
+
+// Superblock::incompatible: a volume with a bit not known here isn't read
+namespace incompatible {
+constexpr std::uint32_t FILE_TYPE = 0x2;	// directory entries have a type
+constexpr std::uint32_t RECOVER = 0x4;		// the journal must be replayed first
+constexpr std::uint32_t EXTENTS = 0x40;
+constexpr std::uint32_t WIDE = 0x80;		// 64-bit block numbers
+constexpr std::uint32_t FLEXIBLE_GROUPS = 0x200;
+constexpr std::uint32_t CHECKSUM_SEED = 0x2000;	// Superblock::checksum_seed counts
+} // namespace incompatible
+
+// Superblock::read_only_compatible: with a bit not known, reading is fine
+namespace read_only_compatible {
+constexpr std::uint32_t METADATA_CHECKSUMS = 0x400;
+} // namespace read_only_compatible
+
+struct Superblock {
+	std::uint32_t inodes;
+	std::uint32_t blocks_low;
+	std::uint32_t reserved_blocks_low;
+	std::uint32_t free_blocks_low;
+	std::uint32_t free_inodes;
+	std::uint32_t first_data_block;
+	std::uint32_t log_block_size;		// 1024 << this
+	std::uint32_t log_cluster_size;
+	std::uint32_t blocks_per_group;
+	std::uint32_t clusters_per_group;
+	std::uint32_t inodes_per_group;
+	std::uint32_t mounted;
+	std::uint32_t written;
+	std::uint16_t mounts;
+	std::uint16_t most_mounts;
+	std::uint16_t magic;
+	std::uint16_t state;
+	std::uint32_t unused_3c[4];
+	std::uint32_t revision;			// 0: nothing from first_inode on counts
+	std::uint32_t unused_50;
+	std::uint32_t first_inode;
+	std::uint16_t inode_size;
+	std::uint16_t group;
+	std::uint32_t compatible;
+	std::uint32_t incompatible;
+	std::uint32_t read_only_compatible;
+	std::uint8_t uuid[16];
+	char label[16];				// zeros after it
+	std::uint8_t unused_88[0xFE - 0x88];
+	std::uint16_t descriptor_size;		// with WIDE
+	std::uint8_t unused_100[0x150 - 0x100];
+	std::uint32_t blocks_high;
+	std::uint32_t reserved_blocks_high;
+	std::uint32_t free_blocks_high;
+	std::uint8_t unused_15c[0x270 - 0x15C];
+	std::uint32_t checksum_seed;
+	std::uint8_t unused_274[0x3FC - 0x274];
+	std::uint32_t checksum;
+};
+static_assert(sizeof(Superblock) == 1024);
+static_assert(offsetof(Superblock, magic) == 0x38 && offsetof(Superblock, revision) == 0x4C
+	&& offsetof(Superblock, inode_size) == 0x58 && offsetof(Superblock, uuid) == 0x68
+	&& offsetof(Superblock, label) == 0x78 && offsetof(Superblock, blocks_high) == 0x150);
+
+struct GroupDescriptor {
+	std::uint32_t block_bitmap_low;
+	std::uint32_t inode_bitmap_low;
+	std::uint32_t inode_table_low;
+	std::uint16_t free_blocks_low;
+	std::uint16_t free_inodes_low;
+	std::uint16_t directories_low;
+	std::uint16_t flags;
+	std::uint32_t unused_14;
+	std::uint16_t block_bitmap_checksum_low;
+	std::uint16_t inode_bitmap_checksum_low;
+	std::uint16_t unused_inodes_low;
+	std::uint16_t checksum;
+	std::uint32_t block_bitmap_high;	// from here on only in 64 bytes
+	std::uint32_t inode_bitmap_high;
+	std::uint32_t inode_table_high;
+	std::uint8_t unused_2c[64 - 0x2C];
+};
+static_assert(sizeof(GroupDescriptor) == 64 && offsetof(GroupDescriptor, checksum) == 0x1E);
+
+// Inode::mode's top 4 bits
+enum class FileKind : std::uint8_t {
+	FIFO = 1,
+	CHARACTER_DEVICE = 2,
+	DIRECTORY = 4,
+	BLOCK_DEVICE = 6,
+	REGULAR = 8,
+	LINK = 10,
+	SOCKET = 12,
+};
+
+constexpr std::uint16_t EXECUTE_BITS = 0111;	// Inode::mode
+
+// Inode::flags
+constexpr std::uint32_t HASHED_DIRECTORY = 0x1000;
+constexpr std::uint32_t HAS_EXTENTS = 0x80000;
+
+constexpr std::uint32_t INODE_BASE = 128;	// what every inode has; extra_size counts from here
+constexpr std::uint32_t CONTENT_SIZE = 60;	// Inode::content
+
+struct Inode {
+	std::uint16_t mode;
+	std::uint16_t user_low;
+	std::uint32_t size_low;
+	std::uint32_t accessed;
+	std::uint32_t changed;
+	std::uint32_t modified;
+	std::uint32_t deleted;
+	std::uint16_t group_low;
+	std::uint16_t links;
+	std::uint32_t blocks_low;
+	std::uint32_t flags;
+	std::uint32_t unused_24;
+	std::uint8_t content[CONTENT_SIZE];	// the extent tree's root, or a short link's target
+	std::uint32_t generation;
+	std::uint32_t attributes_low;
+	std::uint32_t size_high;
+	std::uint8_t unused_70[0x7C - 0x70];
+	std::uint16_t checksum_low;
+	std::uint16_t unused_7e;
+	std::uint16_t extra_size;		// from here on not in 128 bytes
+	std::uint16_t checksum_high;
+	std::uint32_t changed_extra;
+	std::uint32_t modified_extra;		// low 2 bits: more of the seconds
+	std::uint32_t accessed_extra;
+
+	FileKind kind() const { return static_cast<FileKind>(mode >> 12); }
+	std::uint64_t size() const { return std::uint64_t{size_high} << 32 | size_low; }
+	// Whether the bytes up to end (from the inode's start) are there
+	bool has_up_to(const std::size_t end) const { return INODE_BASE + extra_size >= end; }
+};
+static_assert(sizeof(Inode) == 0x90 && offsetof(Inode, content) == 0x28 && offsetof(Inode, generation) == 0x64
+	&& offsetof(Inode, checksum_low) == 0x7C && offsetof(Inode, checksum_high) == 0x82);
+
+// A node of the extent tree: this, then capacity entries, count used: Extent
+// at depth 0, else ExtentIndex; in a block of its own a checksum after them
+struct ExtentHeader {
+	std::uint16_t magic;
+	std::uint16_t count;
+	std::uint16_t capacity;
+	std::uint16_t depth;
+	std::uint32_t generation;
+};
+
+constexpr std::uint32_t MOST_BLOCKS_WRITTEN = 32768;	// Extent::length above it: reserved, reads as zeros
+
+struct Extent {
+	std::uint32_t file_block;
+	std::uint16_t length;
+	std::uint16_t start_high;
+	std::uint32_t start_low;
+};
+
+struct ExtentIndex {
+	std::uint32_t file_block;
+	std::uint32_t child_low;
+	std::uint16_t child_high;
+	std::uint16_t unused_a;
+};
+static_assert(sizeof(ExtentHeader) == 12 && sizeof(Extent) == 12 && sizeof(ExtentIndex) == 12);
+
+// An entry of a directory: this, then its name; the next one is
+// record_length on, the last one's reaches the block's end
+struct DirectoryRecord {
+	std::uint32_t inode;		// 0: unused
+	std::uint16_t record_length;
+	std::uint8_t name_length;
+	std::uint8_t kind;
+};
+static_assert(sizeof(DirectoryRecord) == 8);
+
+// The end of a directory block with checksums, looking like an unused entry
+struct DirectoryTail {
+	DirectoryRecord record;		// 0, 12, 0, TAIL_KIND
+	std::uint32_t checksum;
+};
+constexpr std::uint8_t TAIL_KIND = 0xDE;
+static_assert(sizeof(DirectoryTail) == 12);
+
+// In a hashed directory's index blocks: how many index entries (8 bytes
+// each, this the first of them) there is room for and there are
+struct HashLimits {
+	std::uint16_t limit;
+	std::uint16_t count;
+};
+constexpr std::uint32_t HASH_ENTRY_SIZE = 8;
+constexpr std::uint32_t HASH_ROOT_START = 0x20;	// where they start in the directory's first block
+constexpr std::uint32_t HASH_NODE_START = 0x8;		// and in other index blocks
+
+// After the limit entries, with checksums
+struct HashTail {
+	std::uint32_t reserved;
+	std::uint32_t checksum;
+};
+
+// A T from the start of record, zeros for what record is too short for
+template <typename T>
+T record_of(const std::span<const std::byte> record)
+{
+	static_assert(std::is_trivially_copyable_v<T>);
+	T value{};
+	std::memcpy(&value, record.data(), std::min(sizeof(T), record.size()));
+	return value;
+}
+
+} // namespace fs::ext4
