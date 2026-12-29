@@ -189,15 +189,15 @@ echo Files
 DIRECTORIES="bin sbin mods etc lib"
 qosfs_run Output/qos.img mkdir $DIRECTORIES --grow
 for program in $PROGRAMS; do
-	image_put Output/qos.img "$(program_file "$program")" "$program" -x -g 4 --grow
+	image_put Output/qos.img "$(program_file "$program")" "$program" -x -c 4 --grow
 done
 for module in $MODULES; do
-	image_put Output/qos.img "mods/$module" "$module" -m -g 1 --grow
+	image_put Output/qos.img "mods/$module" "$module" -m -c 1 --grow
 done
 for data_file in $DATA_FILES; do
-	image_put Output/qos.img "etc/$data_file" "$data_file" -g 4 --grow
+	image_put Output/qos.img "etc/$data_file" "$data_file" -c "$(data_file_clearance "$data_file")" --grow
 done
-image_put Output/qos.img etc/trusted_keys trusted_keys -g 0 --grow	# clearance 0: Docs/Signing.md
+image_put Output/qos.img etc/trusted_keys trusted_keys -c 0 --grow	# clearance 0: Docs/Signing.md
 qosfs_run Output/qos.img check
 
 # QOS's own libraries for programs and the shared libraries the ports
@@ -224,7 +224,7 @@ for recipe in ports/*.sh; do
 		name=${path##*/}
 		if [ -f "Output/$name.prt" ]; then
 			echo "  $path:"
-			image_put Output/qos.img "$path" "$name" -x -g 4 --grow
+			image_put Output/qos.img "$path" "$name" -x -c 4 --grow
 		fi
 	done
 done

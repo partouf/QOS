@@ -133,6 +133,13 @@ std::uint32_t write(std::string_view path, std::uint64_t offset, std::span<const
 // on the QOS format up to 12 characters; on FAT long names too.
 [[nodiscard]] bool create(std::string_view path);
 
+// fs::create_for(path, clearance) -> create, but the new file requires
+// this clearance to change instead of the caller's own: the caller's or a
+// higher number (else false). Only the QOS format keeps it. For a module
+// that replaces a file for whoever calls it, and leaves it to the same ones
+// to change. Modules only.
+[[nodiscard]] bool create_for(std::string_view path, std::uint32_t clearance);
+
 // fs::make_directory(path) -> whether a new empty directory was made at
 // path (its parent must exist, nothing by that name may). On FAT any
 // depth, names as for create (a long name where it doesn't fit 8.3); on

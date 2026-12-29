@@ -50,7 +50,7 @@ COMPILE_DB=Output/obj/build_sh_commands.part
 : > "$COMPILE_DB"
 check_layering
 
-# put_part PATH PART [-x|-m|-g CLEARANCE|--force...]: into the image
+# put_part PATH PART [-x|-m|-c CLEARANCE|--force...]: into the image
 put_part() {
 	echo "  $1:"
 	put_path=$1; put_name=$2; shift 2
@@ -95,9 +95,9 @@ for part in $parts; do
 		echo Data files
 		build_data
 		for data_file in $DATA_FILES; do
-			put_part "etc/$data_file" "$data_file" -g 4
+			put_part "etc/$data_file" "$data_file" -c "$(data_file_clearance "$data_file")"
 		done
-		put_part etc/trusted_keys trusted_keys -g 0	# clearance 0: Docs/Signing.md
+		put_part etc/trusted_keys trusted_keys -c 0	# clearance 0: Docs/Signing.md
 	elif [ -d "Src/modules/$part" ]; then
 		echo "Module $part"
 		before=$(exports_of "$part")
@@ -105,7 +105,7 @@ for part in $parts; do
 		[ "$before" = "$(exports_of "$part")" ] || CHANGED_EXPORTS="$CHANGED_EXPORTS $part"
 		case " $UNPLACED_MODULES " in
 		*" $part "*) echo "  $OUT/$part.prt (not put into the image: UNPLACED_MODULES)" ;;
-		*) put_part "mods/$part" "$part" -m -g 1 ;;
+		*) put_part "mods/$part" "$part" -m -c 1 ;;
 		esac
 	elif [ -d "Src/user/libraries/$part" ]; then
 		echo "Library $part"
@@ -115,7 +115,7 @@ for part in $parts; do
 		echo "Program $part"
 		build_program "$part"
 		if ! is_on_data_partition "$part"; then
-			put_part "$(program_file "$part")" "$part" -x -g 4
+			put_part "$(program_file "$part")" "$part" -x -c 4
 		elif [ -f "$TEST_DISK" ]; then
 			TESTS_CHANGED=1
 		fi

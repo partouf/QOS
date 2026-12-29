@@ -2,7 +2,8 @@
 
 // The interface of the module userenv (Src/modules/userenv): environment
 // groups, each with environment variables (key=value) and a working
-// directory, shared by a program and the programs it starts. Plain C++: it
+// directory, shared by a program and the programs it starts; and the users
+// and groups of the system (below). Plain C++: it
 // needs nothing from QOS. Programs link against it by name (-luserenv);
 // every program's runtime does (Src/user/runtime/crt0.cpp).
 //
@@ -97,5 +98,125 @@ std::uint32_t get_vars(Group group, std::span<char> buffer);
 // XDG_RUNTIME_DIR and WAYLAND_DISPLAY; the same limits as set_var. mods/startup sets HOME to /data/home when there
 // is a data partition. Modules only.
 bool set_initial_var(std::string_view key, std::string_view value);
+
+// Users and groups. A user has a uid, a name and a default group, and may be
+// in more groups; these are groups as on Linux (etc/passwd, etc/group, in
+// Linux's format). A group's line in etc/clearances ("GID CLEARANCE  # ...")
+// links it to a clearance (programs::CLEARANCE_...), which its users' programs
+// get at login. Nothing here gives a running program anything.
+//
+// A file gives no more than whoever may write it has: with a line in a file
+// that requires clearance 4, no clearance below 4 can be had (the limits
+// below). Every call reads the files, so what an editor changed counts at once.
+
+constexpr std::uint32_t NO_ID = 0xFFFFFFFF;		// no uid or gid; where one is made: a new one
+constexpr std::uint32_t NO_CLEARANCE = 0xFFFFFFFF;	// a group without a line in etc/clearances
+
+struct User {
+	std::uint32_t uid;
+	std::uint32_t gid;	// its default group
+	std::uint32_t limit;	// what etc/passwd requires: no lower clearance through this user
+};
+static_assert(sizeof(User) == 12);
+
+struct UserGroup {
+	std::uint32_t gid;
+	std::uint32_t clearance;	// the one it is linked to, already no lower than etc/clearances requires; or NO_CLEARANCE
+	std::uint32_t limit;		// what etc/group requires: no lower clearance through its members
+	std::uint32_t members;		// how many it lists (not those whose default group it is)
+};
+static_assert(sizeof(UserGroup) == 16);
+
+// userenv::user_at(index, out) -> the user on that place (from 0) of
+// etc/passwd; false past the last. userenv::find_user(uid, out),
+// find_user(name, out): of two alike the first. Call the overloads below.
+[[nodiscard]] bool user_at(std::uint32_t index, std::span<char> out);
+[[nodiscard]] bool find_user(std::uint32_t uid, std::span<char> out);
+[[nodiscard]] bool find_user(std::string_view name, std::span<char> out);
+// The same for groups
+[[nodiscard]] bool group_at(std::uint32_t index, std::span<char> out);
+[[nodiscard]] bool find_group(std::uint32_t gid, std::span<char> out);
+[[nodiscard]] bool find_group(std::string_view name, std::span<char> out);
+
+[[nodiscard]] inline bool user_at(const std::uint32_t index, User &user)
+{
+	return userenv::user_at(index, std::span<char>{reinterpret_cast<char *>(&user), sizeof(user)});
+}
+[[nodiscard]] inline bool find_user(const std::uint32_t uid, User &user)
+{
+	return userenv::find_user(uid, std::span<char>{reinterpret_cast<char *>(&user), sizeof(user)});
+}
+[[nodiscard]] inline bool find_user(const std::string_view name, User &user)
+{
+	return userenv::find_user(name, std::span<char>{reinterpret_cast<char *>(&user), sizeof(user)});
+}
+[[nodiscard]] inline bool group_at(const std::uint32_t index, UserGroup &group)
+{
+	return userenv::group_at(index, std::span<char>{reinterpret_cast<char *>(&group), sizeof(group)});
+}
+[[nodiscard]] inline bool find_group(const std::uint32_t gid, UserGroup &group)
+{
+	return userenv::find_group(gid, std::span<char>{reinterpret_cast<char *>(&group), sizeof(group)});
+}
+[[nodiscard]] inline bool find_group(const std::string_view name, UserGroup &group)
+{
+	return userenv::find_group(name, std::span<char>{reinterpret_cast<char *>(&group), sizeof(group)});
+}
+
+enum class UserText : std::uint32_t {
+	NAME = 0,
+	FULL_NAME = 1,
+	HOME = 2,
+	SHELL = 3,
+};
+
+// These give a text's length, as much of it as fits copied into buffer (no
+// '\0'); FAILED if there is no such user, group or member.
+// userenv::group_member(gid, index, buffer): the name of a user etc/group
+// lists for it, from index 0
+std::uint32_t user_text(std::uint32_t uid, UserText which, std::span<char> buffer);
+std::uint32_t group_name(std::uint32_t gid, std::span<char> buffer);
+std::uint32_t group_member(std::uint32_t gid, std::uint32_t index, std::span<char> buffer);
+
+// userenv::group_of_user(uid, index) -> the gid of one of the user's groups:
+// index 0 its default one, then those that list it; NO_ID past the last
+std::uint32_t group_of_user(std::uint32_t uid, std::uint32_t index);
+
+enum class AccountChange : std::uint32_t {
+	DONE = 0,
+	NO_SUCH_USER = 1,
+	NO_SUCH_GROUP = 2,
+	EXISTS = 3,		// the name or the number is another's
+	INVALID = 4,		// a name with other characters than letters, digits, "_-." (a letter or "_" first), a ':' or control character, a path without its '/', a clearance above 9
+	NOT_ALLOWED = 5,	// one of the files requires a lower clearance than the caller has, or than the one asked for
+	IN_USE = 6,		// a user's default group, or the user with uid 0
+	NO_ID_LEFT = 7,
+	BUSY = 8,		// another change is being made: try again
+	NOT_WRITTEN = 9,	// a file couldn't be read or written (the disk, or etc/ is full)
+};
+
+// The changes: for programs of clearance 3 or lower (sudo), NOT_ALLOWED for
+// others. Each is on the disk when it returns DONE; each file is replaced
+// whole, and requires clearance 3 or lower from then on. Cut short between
+// two files, at most a group without its user, or an unused line, is left.
+//
+// userenv::add_user(name, uid, gid): with home /data/home/NAME (not made
+// here) and shell /bin/sh. uid NO_ID: a new one, from 1000. gid NO_ID: a
+// group of its own, with the user's name (and number, if that is free).
+// userenv::remove_user(uid): also out of the groups that list it, and its
+// own group (with its name) if nobody else is in that. Its files stay.
+// userenv::add_group(name, gid): gid NO_ID: a new one, from 1000.
+// userenv::remove_group(gid): with its clearance.
+// userenv::link_group(gid, clearance): NO_CLEARANCE: not linked.
+[[nodiscard]] AccountChange add_user(std::string_view name, std::uint32_t uid, std::uint32_t gid);
+[[nodiscard]] AccountChange remove_user(std::uint32_t uid);
+[[nodiscard]] AccountChange set_user_text(std::uint32_t uid, UserText which, std::string_view text);
+[[nodiscard]] AccountChange set_user_group(std::uint32_t uid, std::uint32_t gid);
+[[nodiscard]] AccountChange add_group(std::string_view name, std::uint32_t gid);
+[[nodiscard]] AccountChange remove_group(std::uint32_t gid);
+[[nodiscard]] AccountChange rename_group(std::uint32_t gid, std::string_view name);
+[[nodiscard]] AccountChange add_member(std::uint32_t gid, std::uint32_t uid);
+[[nodiscard]] AccountChange remove_member(std::uint32_t gid, std::uint32_t uid);
+[[nodiscard]] AccountChange link_group(std::uint32_t gid, std::uint32_t clearance);
 
 } // namespace userenv

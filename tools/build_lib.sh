@@ -78,7 +78,7 @@ ensure_signed() {
 	"$QOSSIGN" check "$OUT/trusted_keys.prt" "$1" > /dev/null 2>&1 || sign_part "$1"
 }
 # build_trusted_keys: $OUT/trusted_keys.prt, the image's etc/trusted_keys
-# (put with -g 0): the development key and the release key (if there is
+# (put with -c 0): the development key and the release key (if there is
 # one), on a release image only the release key
 build_trusted_keys() {
 	has_signing
@@ -527,7 +527,7 @@ build_module() {
 		link_module fs Src/modules/fs $PARTITION_TABLE $CONFIG_FILE Src/cpp/common/qos_fs.cpp Src/cpp/common/text_line.cpp Src/cpp/common/guid.cpp ;;
 	channels) LINK_EXTRA="$imports $OUT/libfs.so $OUT/libevents.so $OUT/libdebug.so $OUT/libprograms.so $OUT/libuptime.so" \
 		link_module channels Src/modules/channels ;;
-	userenv) LINK_EXTRA="$imports $OUT/libevents.so $OUT/libprograms.so" link_module userenv Src/modules/userenv ;;
+	userenv) LINK_EXTRA="$imports $OUT/libevents.so $OUT/libprograms.so $OUT/libfs.so" link_module userenv Src/modules/userenv ;;
 	pci) link_module pci Src/modules/pci ;;
 	netdev) link_module netdev Src/modules/netdev ;;
 	e1000) LINK_EXTRA="$imports $OUT/libpci.so $OUT/libnetdev.so $OUT/libinterrupts.so" link_module e1000 Src/modules/e1000 ;;
@@ -935,7 +935,14 @@ build_library() {
 # The data files: Src/NAME as etc/NAME, stored as they are. primesN.txt:
 # one byte each, so each has a sector that primes can write its result
 # into
-DATA_FILES="motd.txt fstest.dat primes1.txt primes2.txt primes3.txt primes4.txt network.conf display.conf hotkeys.conf tcp.conf hosts resolv.conf hostname passwd group links.conf libpaths"
+DATA_FILES="motd.txt fstest.dat primes1.txt primes2.txt primes3.txt primes4.txt network.conf display.conf hotkeys.conf tcp.conf hosts resolv.conf hostname passwd group clearances links.conf libpaths"
+# The clearance NAME requires to change: 3 for the users and groups (sudo)
+data_file_clearance() {
+	case $1 in
+	passwd|group|clearances) echo 3 ;;
+	*) echo 4 ;;
+	esac
+}
 build_data() {
 	for data_file in $DATA_FILES; do
 		cp "Src/$data_file" "$OUT/$data_file.prt"
@@ -970,7 +977,7 @@ put_libraries() {
 		signed_library=$OUT/libraries/signed/${library##*/}
 		cp "$library" "$signed_library"
 		sign_part "$signed_library"
-		qosfs_run "$IMAGE" put -g 4 --grow "$signed_library" "lib/${library##*/}"
+		qosfs_run "$IMAGE" put -c 4 --grow "$signed_library" "lib/${library##*/}"
 	done
 	keep_room
 }

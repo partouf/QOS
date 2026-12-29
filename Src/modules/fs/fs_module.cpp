@@ -219,6 +219,14 @@ std::uint32_t fs::write(const std::string_view given, const std::uint64_t offset
 
 bool fs::create(const std::string_view given)
 {
+	return create_for(given, permissions::caller_clearance());
+}
+
+bool fs::create_for(const std::string_view given, const std::uint32_t clearance)
+{
+	if (clearance < permissions::caller_clearance() || clearance > programs::CLEARANCE_LOWEST) {
+		return false;
+	}
 	const links::Followed followed{given, links::Last::FOLLOW};
 	const auto path = followed.path();
 	if (!permissions::may_change_directory_of(path)) {
@@ -227,7 +235,7 @@ bool fs::create(const std::string_view given)
 	if (const auto mounted = mounts::of_caller(path)) {
 		return mounted->layer->create(mounted->program, mounted->relative);
 	}
-	return disk::create(path, permissions::caller_clearance());
+	return disk::create(path, clearance);
 }
 
 bool fs::make_directory(const std::string_view given)
@@ -728,6 +736,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::string_view, std::uint64_t, std::span<const char>)>(fs::write)>("write"),
 	qos::module_api::export_function<static_cast<bool (*)(std::string_view, std::uint32_t, std::span<char>, std::span<char>)>(fs::entry)>("entry"),
 	qos::module_api::export_function<fs::create>("create"),
+	qos::module_api::export_function<fs::create_for>("create_for", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<fs::make_directory>("make_directory"),
 	qos::module_api::export_function<fs::remove>("remove"),
 	qos::module_api::export_function<static_cast<bool (*)(std::string_view, std::uint64_t)>(fs::truncate)>("truncate"),

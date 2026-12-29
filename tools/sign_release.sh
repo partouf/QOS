@@ -61,6 +61,6 @@ if [ -f "$WORK/bin.linux" ]; then
 fi
 while read -r directory name clearance flags; do
 	# shellcheck disable=SC2086
-	"$QOSFS" "$IMAGE" put $flags -g "$clearance" --grow "$WORK/$directory.$name" "$directory/$name" > /dev/null
+	"$QOSFS" "$IMAGE" put $flags -c "$clearance" --grow "$WORK/$directory.$name" "$directory/$name" > /dev/null
 done < "$LIST"
 "$QOSFS" "$IMAGE" check

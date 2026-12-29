@@ -45,15 +45,15 @@ file_of() {
 		echo "error: data: the machine's etc is its own; put a file with tools/probe.py --put" >&2
 		return 1
 	elif [ -d "Src/modules/$1" ]; then
-		echo "$OUT/$1.prt mods/$1 -m -g 1"
+		echo "$OUT/$1.prt mods/$1 -m -c 1"
 	elif [ -d "Src/user/libraries/$1" ]; then
-		echo "$OUT/libraries/lib$1.so lib/lib$1.so -g 4"
+		echo "$OUT/libraries/lib$1.so lib/lib$1.so -c 4"
 	elif [ -d "Src/user/$1" ]; then
 		if is_on_data_partition "$1"; then
 			echo "error: $1 is on the data partition: tools/probe.py $HOST --put $OUT/$1.prt $(program_file "$1") --executable" >&2
 			return 1
 		fi
-		echo "$OUT/$1.prt $(program_file "$1") -x -g 4"
+		echo "$OUT/$1.prt $(program_file "$1") -x -c 4"
 	else
 		echo "error: $1 is no module, program, library or kernel" >&2
 		return 1

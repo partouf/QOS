@@ -89,11 +89,11 @@ if [ -n "$INSTALL" ]; then
 	echo 'place clearance 2 /sbin/sudokey' >> Output/survey_script.sh
 	echo 'echo "=== install"' >> Output/survey_script.sh
 	echo "/sbin/installer${INSTALL_DISK:+ --disk $INSTALL_DISK}$([ "$INSTALL" = erase ] && echo ' --erase')" >> Output/survey_script.sh
-	qosfs_run "$volume" put -x -g 1 "$installer_file" sbin/installer
+	qosfs_run "$volume" put -x -c 1 "$installer_file" sbin/installer
 	survey_clearance=1
 fi
-qosfs_run "$volume" put -x -g "${survey_clearance:-2}" Output/survey_script.sh sbin/survey
-qosfs_run "$volume" put -x -g 2 "$dmesg_file" sbin/dmesg
+qosfs_run "$volume" put -x -c "${survey_clearance:-2}" Output/survey_script.sh sbin/survey
+qosfs_run "$volume" put -x -c 2 "$dmesg_file" sbin/dmesg
 rm Output/survey_script.sh
 if [ "$QOS_RELEASE" = 1 ]; then
 	rm "$installer_file" "$dmesg_file"
@@ -109,8 +109,8 @@ if [ -n "$BCE" ]; then
 	for unused in rtl8139 g19 testmod; do
 		qosfs_run "$volume" rm "mods/$unused"
 	done
-	qosfs_run "$volume" put -m -g 1 --grow "$OUT/bce.prt" mods/bce
-	qosfs_run "$volume" put -g 1 --grow "$OUT/bce.fw" lib/bce.fw
+	qosfs_run "$volume" put -m -c 1 --grow "$OUT/bce.prt" mods/bce
+	qosfs_run "$volume" put -c 1 --grow "$OUT/bce.fw" lib/bce.fw
 fi
 if [ -n "$NETWORK_CONF" ]; then
 	qosfs_run "$volume" put "$NETWORK_CONF" etc/network.conf
