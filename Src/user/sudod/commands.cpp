@@ -52,7 +52,7 @@ std::string interpreter_of(const std::string_view path)
 {
 	char start[128];
 	const auto got = fs::read(path, 0, start);
-	const std::string_view text{start, got == fs::NO_SIZE ? 0 : got};
+	const std::string_view text{start, got == fs::FAILED ? 0 : got};
 	if (!text.starts_with("#!")) {
 		return {};
 	}
@@ -73,7 +73,7 @@ std::string followed(std::string path)
 		}
 		std::string target(entry.size, '\0');
 		const auto length = fs::target(path, target);
-		if (length == fs::NO_SIZE || length > target.size()) {
+		if (length == fs::FAILED || length > target.size()) {
 			return path;
 		}
 		target.resize(length);
@@ -293,7 +293,7 @@ bool Command::pass_input()
 		if (written == fs::NOT_YET) {
 			return has_moved;
 		}
-		if (written == fs::NO_SIZE || written == 0) {	// nobody reads it any more
+		if (written == fs::FAILED || written == 0) {	// nobody reads it any more
 			input_.clear();
 			break;
 		}
@@ -317,7 +317,7 @@ bool Command::take(const std::string &path, bool &is_open, std::string &into, co
 	if (got == fs::NOT_YET) {
 		return false;
 	}
-	if (got == 0 || got == fs::NO_SIZE) {
+	if (got == 0 || got == fs::FAILED) {
 		is_open = false;
 		return true;
 	}

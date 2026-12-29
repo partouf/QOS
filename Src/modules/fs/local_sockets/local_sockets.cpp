@@ -199,7 +199,7 @@ std::uint32_t send(const std::uint32_t program, const ::sockets::Stream stream, 
 			auto *const connection = detail::connection_of(number, side);
 			if (connection == nullptr || detail::held(program, detail::What::STREAM, number) == nullptr
 				|| connection->is_closed[1 - side]) {
-				return NO_SIZE;
+				return FAILED;
 			}
 			if (data.empty()) {
 				return 0;
@@ -254,7 +254,7 @@ std::uint32_t receive(const std::uint32_t program, const ::sockets::Stream strea
 			std::uint32_t side = 0;
 			auto *const connection = detail::connection_of(number, side);
 			if (connection == nullptr || detail::held(program, detail::What::STREAM, number) == nullptr) {
-				return NO_SIZE;
+				return FAILED;
 			}
 			auto &ring = connection->rings[side];
 			if (ring.used == 0) {

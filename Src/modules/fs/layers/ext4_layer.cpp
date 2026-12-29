@@ -38,12 +38,11 @@ Type type_of(const ext4::FileKind kind)
 	return Type::REGULAR;
 }
 
-// NO_SIZE for what fs's 32 bits can't say: such a file isn't read either
-std::uint32_t size_of(const ext4::Node &node)
+std::uint64_t size_of(const ext4::Node &node)
 {
 	switch (node.inode.kind()) {
 	case ext4::FileKind::REGULAR:
-	case ext4::FileKind::LINK: return static_cast<std::uint32_t>(std::min<std::uint64_t>(node.inode.size(), NO_SIZE));
+	case ext4::FileKind::LINK: return node.inode.size();
 	case ext4::FileKind::DIRECTORY: return NO_SIZE;
 	case ext4::FileKind::FIFO:
 	case ext4::FileKind::CHARACTER_DEVICE:
@@ -83,13 +82,13 @@ bool Ext4Layer::status(std::uint32_t, const std::string_view path, Listed &entry
 	return true;
 }
 
-std::uint32_t Ext4Layer::read(std::uint32_t, const std::string_view path, const std::uint32_t offset, const std::span<char> buffer)
+std::uint32_t Ext4Layer::read(std::uint32_t, const std::string_view path, const std::uint64_t offset, const std::span<char> buffer)
 {
 	const SharedLock::Reading reading{volume_->lock()};
 	ext4::Node node;
 	std::uint32_t done = 0;
 	return volume_->lookup(path, node) && ext4_detail::size_of(node) != NO_SIZE && volume_->read(node, offset, buffer, done)
-		? done : NO_SIZE;
+		? done : FAILED;
 }
 
 bool Ext4Layer::entry(std::uint32_t, const std::string_view directory, const std::uint32_t index, Listed &entry)
@@ -123,7 +122,7 @@ std::uint32_t Ext4Layer::target(std::uint32_t, const std::string_view path, cons
 	ext4::Node node;
 	std::string target;
 	if (!volume_->lookup(path, node) || !volume_->target(node, target)) {
-		return NO_SIZE;
+		return FAILED;
 	}
 	std::copy_n(target.begin(), std::min(out.size(), target.size()), out.begin());
 	return static_cast<std::uint32_t>(target.size());
@@ -208,14 +207,13 @@ bool Ext4Layer::logged(const std::string_view what, const std::string_view path,
 	return is_done;
 }
 
-std::uint32_t Ext4Layer::write(std::uint32_t, const std::string_view path, const std::uint32_t offset, const std::span<const char> data)
+std::uint32_t Ext4Layer::write(std::uint32_t, const std::string_view path, const std::uint64_t offset, const std::span<const char> data)
 {
 	std::uint32_t done = 0;
-	const auto most = std::min<std::size_t>(data.size(), NO_SIZE - 1 - std::min(offset, NO_SIZE - 1));	// (what size_of can say)
 	const auto result = change([&](ext4::Change &change) {
-		return change.write(path, offset, std::as_bytes(data.first(most)), done);
+		return change.write(path, offset, std::as_bytes(data), done);
 	});
-	return result == ext4::Result::DONE || result == ext4::Result::NO_SPACE ? done : NO_SIZE;
+	return result == ext4::Result::DONE || result == ext4::Result::NO_SPACE ? done : FAILED;
 }
 
 bool Ext4Layer::create(std::uint32_t, const std::string_view path)
@@ -229,7 +227,7 @@ bool Ext4Layer::make_directory(std::uint32_t, const std::string_view path)
 		change([&](ext4::Change &change) { return change.make(path, ext4::FileKind::DIRECTORY); }));
 }
 
-bool Ext4Layer::truncate(std::uint32_t, const std::string_view path, const std::uint32_t size)
+bool Ext4Layer::truncate(std::uint32_t, const std::string_view path, const std::uint64_t size)
 {
 	return change([&](ext4::Change &change) { return change.truncate(path, size); }) == ext4::Result::DONE;
 }

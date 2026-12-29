@@ -34,7 +34,7 @@ bool TextMode::take_from(Client &client)
 		if (count == fs::NOT_YET) {
 			return true;
 		}
-		if (count == 0 || count == fs::NO_SIZE) {
+		if (count == 0 || count == fs::FAILED) {
 			if (!client.partial.empty()) {
 				add_line(std::move(client.partial));
 			}

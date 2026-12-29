@@ -85,7 +85,7 @@ std::optional<std::string> file_text(const std::string_view path)
 	}
 	std::string text(entry.size, '\0');
 	const auto got = fs::read(place, 0, text);
-	if (got == fs::NO_SIZE) {
+	if (got == fs::FAILED) {
 		return std::nullopt;
 	}
 	text.resize(got);

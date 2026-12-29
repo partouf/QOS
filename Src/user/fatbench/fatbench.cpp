@@ -148,10 +148,10 @@ bool write_whole(const std::string_view path, const std::string_view data)
 	if (!fs::create(path)) {
 		return false;
 	}
-	std::uint32_t done = 0;
+	std::uint64_t done = 0;
 	while (done < data.size()) {
 		const auto written = fs::write(path, done, data.substr(done));
-		if (written == 0 || written == fs::NO_SIZE) {
+		if (written == 0 || written == fs::FAILED) {
 			return false;
 		}
 		done += written;
@@ -166,10 +166,10 @@ std::optional<std::string> read_whole(const std::string_view path)
 		return std::nullopt;
 	}
 	std::string data(size, '\0');
-	std::uint32_t done = 0;
+	std::uint64_t done = 0;
 	while (done < size) {
 		const auto got = fs::read(path, done, std::span<char>{data}.subspan(done));
-		if (got == 0 || got == fs::NO_SIZE) {
+		if (got == 0 || got == fs::FAILED) {
 			return std::nullopt;
 		}
 		done += got;

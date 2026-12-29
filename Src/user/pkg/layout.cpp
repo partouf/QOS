@@ -31,10 +31,10 @@ std::string_view directory_in(std::string_view line)
 // so no second file): the new text from the start, then cut to its length
 bool rewrite_in_place(const std::string_view path, const std::string_view text)
 {
-	std::uint32_t done = 0;
+	std::uint64_t done = 0;
 	while (done < text.size()) {
 		const auto written = fs::write(path, done, text.substr(done));
-		if (written == 0 || written == fs::NO_SIZE) {
+		if (written == 0 || written == fs::FAILED) {
 			return false;
 		}
 		done += written;
@@ -99,7 +99,7 @@ std::optional<std::string> link_target(const std::string_view path)
 	}
 	std::string target(entry.size, '\0');
 	const auto length = fs::target(path, target);
-	if (length == fs::NO_SIZE || length > target.size()) {
+	if (length == fs::FAILED || length > target.size()) {
 		return std::nullopt;
 	}
 	target.resize(length);

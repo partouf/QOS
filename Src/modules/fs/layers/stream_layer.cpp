@@ -144,13 +144,13 @@ public:
 		return true;
 	}
 
-	std::uint32_t read(const std::uint32_t program, const std::string_view path, std::uint32_t,
+	std::uint32_t read(const std::uint32_t program, const std::string_view path, std::uint64_t,
 		const std::span<char> buffer) override
 	{
 		const qos::SpinLock::Hold hold{lock};
 		auto *const stream = find_for(program, path);
 		if (stream == nullptr) {
-			return NO_SIZE;
+			return FAILED;
 		}
 		if (stream->used == 0 && !buffer.empty()) {
 			return is_gone(*stream, StreamEnd::WRITER) ? 0 : NOT_YET;
@@ -164,13 +164,13 @@ public:
 		return count;
 	}
 
-	std::uint32_t write(const std::uint32_t program, const std::string_view path, std::uint32_t,
+	std::uint32_t write(const std::uint32_t program, const std::string_view path, std::uint64_t,
 		const std::span<const char> data) override
 	{
 		const qos::SpinLock::Hold hold{lock};
 		auto *const stream = find_for(program, path);
 		if (stream == nullptr || is_gone(*stream, StreamEnd::READER)) {
-			return NO_SIZE;
+			return FAILED;
 		}
 		const auto size = static_cast<std::uint32_t>(data.size());
 		const auto room = STREAM_SIZE - stream->used;
@@ -260,9 +260,9 @@ public:
 	}
 
 	bool make_directory(std::uint32_t, std::string_view) override { return false; }
-	bool truncate(std::uint32_t, std::string_view, std::uint32_t) override { return false; }
+	bool truncate(std::uint32_t, std::string_view, std::uint64_t) override { return false; }
 	bool rename(std::uint32_t, std::string_view, std::string_view) override { return false; }
-	std::uint32_t target(std::uint32_t, std::string_view, std::span<char>) override { return NO_SIZE; }
+	std::uint32_t target(std::uint32_t, std::string_view, std::span<char>) override { return FAILED; }
 	bool attach(std::uint32_t) override { return true; }
 	void forget(std::uint32_t) override {}
 };

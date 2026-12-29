@@ -24,7 +24,7 @@ bool Layer::write_links(std::string_view)
 	return false;
 }
 
-Listed entry_named(const std::string_view name, const Type type, const std::uint32_t size)
+Listed entry_named(const std::string_view name, const Type type, const std::uint64_t size)
 {
 	Listed entry;
 	entry.type = type;

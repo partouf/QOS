@@ -28,7 +28,7 @@ struct File {
 	bool can_write;
 	bool append;	// every write at the end
 	bool is_device;	// fs::Type::DEVICE (/dev/null): no size, no end to seek to
-	std::uint32_t position;
+	std::uint64_t position;
 	// as long as it is, on the heap (malloc: the table is zeroed .bss, used
 	// before any constructor runs); given back when the record is used again
 	char *path;

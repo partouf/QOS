@@ -18,7 +18,7 @@ extern const descriptors::Operations FILE_OPERATIONS;
 // program's standard stream to it
 struct Place {
 	std::string_view path;	// as fs takes it; valid while the file is open
-	std::uint32_t position;
+	std::uint64_t position;
 	bool is_appending;
 	bool is_device;
 };

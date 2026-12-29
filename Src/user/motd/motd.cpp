@@ -31,15 +31,15 @@ constexpr std::uint32_t TEXT_CAPACITY = 4096;
 
 char file_text[TEXT_CAPACITY];
 
-// The whole file into file_text; its size, NO_SIZE if there is none
+// The whole file into file_text; its size, FAILED if there is none
 std::uint32_t read_file()
 {
 	std::uint32_t size = 0;
 	for (;;) {
 		const auto count = fs::read(PATH, size,
 			std::span<char>{file_text + size, 512 < TEXT_CAPACITY - size ? 512 : TEXT_CAPACITY - size});
-		if (count == fs::NO_SIZE) {
-			return fs::NO_SIZE;
+		if (count == fs::FAILED) {
+			return fs::FAILED;
 		}
 		if (count == 0) {
 			return size;
@@ -55,7 +55,7 @@ using namespace motd::detail;
 int main()
 {
 	const auto size = read_file();
-	if (size == fs::NO_SIZE) {
+	if (size == fs::FAILED) {
 		qos::runtime::stream::err().write("motd: no etc/motd.txt\n"sv);
 		return 1;
 	}
@@ -94,7 +94,7 @@ int main()
 	}
 
 	const auto written = fs::write(PATH, line_offset, std::span<const char>{line, length});
-	if (written == fs::NO_SIZE) {
+	if (written == fs::FAILED) {
 		return 0;	// not this program's to change (its group, fs.h): only shown
 	}
 	int exit_code = 0;
@@ -106,8 +106,8 @@ int main()
 	// Read back from the disk, not from what was just written
 	const auto new_size = read_file();
 	qos::runtime::stream::out().write("motd: etc/motd.txt is now:\n"sv);
-	if (new_size != fs::NO_SIZE) {
+	if (new_size != fs::FAILED) {
 		qos::runtime::stream::out().write(std::string_view{file_text, new_size});
 	}
-	return new_size == fs::NO_SIZE ? 1 : exit_code;
+	return new_size == fs::FAILED ? 1 : exit_code;
 }

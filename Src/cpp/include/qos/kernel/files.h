@@ -25,8 +25,8 @@ QOS_CALL bool status(std::string_view path, ::fs::Entry &entry);
 QOS_CALL bool entry(std::string_view directory, std::uint32_t index, ::fs::Entry &entry, std::span<char> name);
 
 // Up to buffer.size() bytes of the file at path from offset into buffer;
-// how many (fewer at its end), ::fs::NO_SIZE if there is no such file or
-// it can't be read (no fs: NO_SIZE)
+// how many (fewer at its end), ::fs::FAILED if there is no such file or
+// it can't be read (no fs: FAILED)
 QOS_CALL std::uint32_t read(std::string_view path, std::uint32_t offset, std::span<char> buffer);
 
 // The whole file at path, read into QKernel's file buffer (WHOLE_MAX: the

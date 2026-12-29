@@ -209,7 +209,7 @@ int main()
 
 	write_check("start of the file"sv, 0, "HELLO"sv, 5);
 	write_check("across the sector boundary"sv, 510, "ABCD"sv, 4);
-	check("past the size: refused"sv, fs::write(PATH, 601, std::span<const char>{"x", 1}) == fs::NO_SIZE);
+	check("past the size: refused"sv, fs::write(PATH, 601, std::span<const char>{"x", 1}) == fs::FAILED);
 	write_check("grow at the end"sv, 600, "0123456789"sv, 10);
 
 	static char sector[512];
@@ -223,10 +223,10 @@ int main()
 	write_check("past 64KB"sv, 10030, std::string_view{lots(60000, 'z'), 60000}, 60000);
 	write_check("overwrite after the moves"sv, 5, "moved"sv, 5);
 
-	check("core file refused"sv, fs::write("QKernel"sv, 0, std::span<const char>{"x", 1}) == fs::NO_SIZE);
-	check("directory refused"sv, fs::write("bin"sv, 0, std::span<const char>{"x", 1}) == fs::NO_SIZE);
-	check("missing file refused"sv, fs::write("etc/none"sv, 0, std::span<const char>{"x", 1}) == fs::NO_SIZE);
-	check("missing directory refused"sv, fs::write("none/x"sv, 0, std::span<const char>{"x", 1}) == fs::NO_SIZE);
+	check("core file refused"sv, fs::write("QKernel"sv, 0, std::span<const char>{"x", 1}) == fs::FAILED);
+	check("directory refused"sv, fs::write("bin"sv, 0, std::span<const char>{"x", 1}) == fs::FAILED);
+	check("missing file refused"sv, fs::write("etc/none"sv, 0, std::span<const char>{"x", 1}) == fs::FAILED);
+	check("missing directory refused"sv, fs::write("none/x"sv, 0, std::span<const char>{"x", 1}) == fs::FAILED);
 	check("other files unchanged"sv, fs::size("etc/motd.txt"sv) == motd_size);
 
 	test_create_remove();

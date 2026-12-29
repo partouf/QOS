@@ -99,7 +99,7 @@ void run_checks()
 	check("fs::read sees the same file", fs::read("tmp/notes.txt", 0, through_fs) == 23
 		&& std::string_view{through_fs, 23} == "first line\nsecond line\n");
 	check("appending grows it", fs::write("tmp/notes.txt", 23, "third\n"sv) == 6 && fs::size("tmp/notes.txt") == 29);
-	check("a write past its end is refused", fs::write("tmp/notes.txt", 100, "x"sv) == fs::NO_SIZE);
+	check("a write past its end is refused", fs::write("tmp/notes.txt", 100, "x"sv) == fs::FAILED);
 	check("/tmp lists it", names_in("/tmp") == std::vector<std::string>{"notes.txt"});
 	const auto root = names_in("/");
 	check("the root lists tmp", std::ranges::find(root, "tmp"s) != root.end());
@@ -180,7 +180,7 @@ std::uint32_t write_pattern(const std::string_view path, const std::uint32_t siz
 	while (total < size) {
 		fill_chunk(total);
 		const auto written = fs::write(path, total, chunk_bytes(std::min(CHUNK, size - total)));
-		if (written == 0 || written == fs::NO_SIZE) {
+		if (written == 0 || written == fs::FAILED) {
 			break;
 		}
 		total += written;
@@ -338,7 +338,7 @@ void check_program_in_tmp()
 	const auto size = fs::size("bin/echo");
 	bool is_copied = size != fs::NO_SIZE && fs::create("tmp/echo");
 	for (std::uint32_t at = 0; is_copied && at < size; at += CHUNK) {
-		const auto part = std::min(CHUNK, size - at);
+		const auto part = static_cast<std::uint32_t>(std::min<std::uint64_t>(CHUNK, size - at));
 		is_copied = fs::read("bin/echo", at, std::span<char>{reinterpret_cast<char *>(chunk), part}) == part
 			&& fs::write("tmp/echo", at, chunk_bytes(part)) == part;
 	}

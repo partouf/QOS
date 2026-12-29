@@ -34,14 +34,14 @@ bool space(Space &space);
 
 // What path names (the root, a directory or a file); false if nothing
 bool status(std::string_view path, Listed &result);
-std::uint32_t size(std::string_view path);	// NO_SIZE if not a file
-// Bytes done, NO_SIZE if it failed
-std::uint32_t read(std::string_view path, std::uint32_t offset, std::span<char> buffer);
-std::uint32_t write(std::string_view path, std::uint32_t offset, std::span<const char> data);
+std::uint64_t size(std::string_view path);	// NO_SIZE if not a file
+// Bytes done, FAILED if it failed
+std::uint32_t read(std::string_view path, std::uint64_t offset, std::span<char> buffer);
+std::uint32_t write(std::string_view path, std::uint64_t offset, std::span<const char> data);
 bool create(std::string_view path, std::uint32_t group);	// group: QOS format only (FAT keeps none)
 // A new empty directory; on the QOS format in the root only
 bool make_directory(std::string_view path);
-bool truncate(std::string_view path, std::uint32_t size);
+bool truncate(std::string_view path, std::uint64_t size);
 bool remove(std::string_view path);
 bool rename(std::string_view from, std::string_view to);
 // A file's Entry::flags (EXECUTABLE): on the QOS format its entry changes,

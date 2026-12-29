@@ -181,7 +181,7 @@ void Connections::send(Connection &connection)
 		if (sent == fs::NOT_YET) {
 			return;
 		}
-		if (sent == fs::NO_SIZE || sent == fs::NOT_PASSED || sent == 0) {
+		if (sent == fs::FAILED || sent == fs::NOT_PASSED || sent == 0) {
 			connection.unsent.clear();
 			connection.unsent_things.clear();
 			connection.is_ending = true;
@@ -219,7 +219,7 @@ void Connections::receive(Connection &connection)
 			handles.push_back(connection.handles.take(passed[i]));
 		}
 		// more than fit were let go: the client's messages would miss them
-		if (count == 0 || count == fs::NO_SIZE || passed_count > passed.size()) {
+		if (count == 0 || count == fs::FAILED || passed_count > passed.size()) {
 			connection.client.reset();	// the client went: its objects and windows with it
 			connection.is_ending = true;
 			return;

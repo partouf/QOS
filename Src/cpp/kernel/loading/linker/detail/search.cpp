@@ -89,13 +89,15 @@ bool Search::has_paths_file()
 		return true;
 	}
 	::fs::Entry entry;
-	if (files::status(LIBRARY_PATHS_FILE, entry) && entry.type == ::fs::Type::REGULAR && entry.size != 0) {
-		paths_file_ = static_cast<char *>(heap::allocate(entry.size));
+	if (files::status(LIBRARY_PATHS_FILE, entry) && entry.type == ::fs::Type::REGULAR && entry.size != 0
+		&& entry.size <= files::WHOLE_MAX) {	// (bigger isn't a list of directories)
+		const auto size = static_cast<std::uint32_t>(entry.size);
+		paths_file_ = static_cast<char *>(heap::allocate(size));
 		if (paths_file_ == nullptr) {
 			return false;
 		}
-		const auto read = files::read(LIBRARY_PATHS_FILE, 0, {paths_file_, entry.size});
-		paths_file_length_ = read == ::fs::NO_SIZE ? 0 : read;	// unreadable: no directories
+		const auto read = files::read(LIBRARY_PATHS_FILE, 0, {paths_file_, size});
+		paths_file_length_ = read == ::fs::FAILED ? 0 : read;	// unreadable: no directories
 	}
 	is_paths_file_read_ = true;
 	return true;

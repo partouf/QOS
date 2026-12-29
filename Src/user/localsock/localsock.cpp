@@ -99,13 +99,13 @@ int echo_client()
 				out[i] = byte_at(sent + i);
 			}
 			const auto taken = fs::send(stream, std::span{out}.first(count));
-			if (taken == fs::NO_SIZE) {
+			if (taken == fs::FAILED) {
 				return 11;
 			}
 			sent += taken == fs::NOT_YET ? 0 : taken;
 		}
 		const auto count = fs::receive(stream, in);
-		if (count == fs::NO_SIZE || count == 0) {
+		if (count == fs::FAILED || count == 0) {
 			return 12;
 		}
 		if (count != fs::NOT_YET) {
@@ -213,7 +213,7 @@ int pass_client()
 	return 37;
 }
 
-// A receive with passed things, waited for; NO_SIZE if nothing came in 2 s
+// A receive with passed things, waited for; FAILED if nothing came in 2 s
 std::uint32_t receive_passed(const sockets::Stream stream, const std::span<std::byte> buffer, const std::span<fs::Passed> passed,
 	std::uint32_t &count)
 {
@@ -225,7 +225,7 @@ std::uint32_t receive_passed(const sockets::Stream stream, const std::span<std::
 		sockets::WaitFor some[] = {waiting_on(stream, sockets::READABLE)};
 		static_cast<void>(fs::wait_sockets(some, 2000));
 	}
-	return fs::NO_SIZE;
+	return fs::FAILED;
 }
 
 // The server's side of "pass"
@@ -289,7 +289,7 @@ bool echo(const sockets::Stream stream)
 		if (count == 0) {
 			return total == BYTES;
 		}
-		if (count == fs::NO_SIZE) {
+		if (count == fs::FAILED) {
 			return false;
 		}
 		if (count == fs::NOT_YET) {
@@ -301,7 +301,7 @@ bool echo(const sockets::Stream stream)
 		}
 		for (std::uint32_t at = 0; at < count;) {
 			const auto taken = fs::send(stream, std::span{buffer}.subspan(at, count - at));
-			if (taken == fs::NO_SIZE) {
+			if (taken == fs::FAILED) {
 				return false;
 			}
 			if (taken == fs::NOT_YET) {
@@ -352,9 +352,9 @@ int server()
 		qos::runtime::println("localsock: {} bytes there and back in {} ms", BYTES, took);
 		check("the client got all back", exit_code_of(client) == 0);
 		const std::byte one[] = {std::byte{1}};
-		check("sending after the other side closed", fs::send(accepted.stream, one) == fs::NO_SIZE);
+		check("sending after the other side closed", fs::send(accepted.stream, one) == fs::FAILED);
 		check("close", fs::close_socket(accepted.stream));
-		check("closed for good", fs::send(accepted.stream, one) == fs::NO_SIZE && !fs::close_socket(accepted.stream));
+		check("closed for good", fs::send(accepted.stream, one) == fs::FAILED && !fs::close_socket(accepted.stream));
 	} else {
 		check("accept the echo client", false);
 	}

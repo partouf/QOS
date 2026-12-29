@@ -66,7 +66,7 @@ bool Session::receive()
 		if (got == fs::NOT_YET) {
 			return true;
 		}
-		if (got == 0 || got == fs::NO_SIZE) {
+		if (got == 0 || got == fs::FAILED) {
 			return false;
 		}
 		received_.append(buffer, got);
@@ -80,7 +80,7 @@ bool Session::flush()
 		if (sent == fs::NOT_YET) {
 			return true;
 		}
-		if (sent == fs::NO_SIZE || sent == 0) {
+		if (sent == fs::FAILED || sent == 0) {
 			return false;
 		}
 		outbox_.erase(0, sent);

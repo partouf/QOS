@@ -56,7 +56,7 @@ namespace display::detail {
 
 std::uint32_t write_device(const std::uint32_t offset, const char *data, const std::uint32_t size)
 {
-	static_assert(FAILED == fs::NO_SIZE);
+	static_assert(FAILED == fs::FAILED);
 	return pictures::write(offset, {data, size});
 }
 

@@ -122,10 +122,10 @@ bool write_file(const std::string &path, const std::string_view text)
 	if (fs::exists(path) ? !fs::truncate(path, 0) : !fs::create(path)) {
 		return false;
 	}
-	std::uint32_t at = 0;
+	std::uint64_t at = 0;
 	while (at < text.size()) {
 		const auto written = fs::write(path, at, text.substr(at));
-		if (written == fs::NO_SIZE || written == 0) {
+		if (written == fs::FAILED || written == 0) {
 			return false;
 		}
 		at += written;
@@ -148,7 +148,7 @@ std::optional<std::uint32_t> run_with_input(const std::string_view path, const s
 	}
 	for (std::uint32_t at = 0; at < input.size();) {
 		const auto written = fs::write(stream, 0, input.substr(at, fs::STREAM_PIECE));
-		if (written == fs::NO_SIZE || written == fs::NOT_YET || written == 0) {
+		if (written == fs::FAILED || written == fs::NOT_YET || written == 0) {
 			fs::remove(stream);
 			say_error("the stream took less than was to go into it");
 			return std::nullopt;

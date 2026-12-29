@@ -19,21 +19,21 @@ namespace fs::layers {
 class Layer {
 public:
 	virtual bool status(std::uint32_t program, std::string_view path, Listed &entry) = 0;
-	virtual std::uint32_t read(std::uint32_t program, std::string_view path, std::uint32_t offset,
+	virtual std::uint32_t read(std::uint32_t program, std::string_view path, std::uint64_t offset,
 		std::span<char> buffer) = 0;
-	virtual std::uint32_t write(std::uint32_t program, std::string_view path, std::uint32_t offset,
+	virtual std::uint32_t write(std::uint32_t program, std::string_view path, std::uint64_t offset,
 		std::span<const char> data) = 0;
 	virtual bool create(std::uint32_t program, std::string_view path) = 0;
 	// A new empty directory (fs::make_directory); a layer without
 	// directories of its own refuses
 	virtual bool make_directory(std::uint32_t program, std::string_view path) = 0;
 	// Cut to size bytes (fs::truncate); a layer that stores nothing refuses
-	virtual bool truncate(std::uint32_t program, std::string_view path, std::uint32_t size) = 0;
+	virtual bool truncate(std::uint32_t program, std::string_view path, std::uint64_t size) = 0;
 	virtual bool remove(std::uint32_t program, std::string_view path) = 0;
 	// Both paths in this layer, for the same program
 	virtual bool rename(std::uint32_t program, std::string_view from, std::string_view to) = 0;
 	virtual bool entry(std::uint32_t program, std::string_view directory, std::uint32_t index, Listed &entry) = 0;
-	// A link's target into out (fs::target); NO_SIZE if path isn't a link
+	// A link's target into out (fs::target); FAILED if path isn't a link
 	virtual std::uint32_t target(std::uint32_t program, std::string_view path, std::span<char> out) = 0;
 	// Its kind, size and free room as the program sees it (fs::space)
 	virtual bool space(std::uint32_t program, Space &space) = 0;
@@ -64,7 +64,7 @@ protected:
 constexpr std::uint32_t GROUP_LOWEST_OF_LAYERS = 9;
 
 // An entry for name
-Listed entry_named(std::string_view name, Type type, std::uint32_t size);
+Listed entry_named(std::string_view name, Type type, std::uint64_t size);
 
 // For layers that keep no flags: whether the file at path is a regular one
 // with these flags already

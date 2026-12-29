@@ -33,11 +33,11 @@ std::expected<void, std::string> make_empty(const std::string_view to)
 }
 
 // All of data written to to from offset on
-std::expected<void, std::string> write_all(const std::string_view to, std::uint32_t offset, std::span<const char> data)
+std::expected<void, std::string> write_all(const std::string_view to, std::uint64_t offset, std::span<const char> data)
 {
 	while (!data.empty()) {
 		const auto written = fs::write(to, offset, data);
-		if (written == fs::NO_SIZE || written == 0) {
+		if (written == fs::FAILED || written == 0) {
 			return std::unexpected{fmt::format("writing {} failed after {} bytes (no room?)", shown(to), offset)};
 		}
 		offset += written;
@@ -69,10 +69,10 @@ std::expected<Copied, std::string> copy_file(const std::string_view from, const 
 		return std::unexpected{made.error()};
 	}
 	std::vector<char> piece(std::min<std::size_t>(source->size, detail::PIECE_SIZE));
-	std::uint32_t offset = 0;
+	std::uint64_t offset = 0;
 	for (;;) {
 		const auto count = fs::read(from, offset, std::span<char>{piece});
-		if (count == fs::NO_SIZE) {
+		if (count == fs::FAILED) {
 			return std::unexpected{fmt::format("reading failed after {} bytes", offset)};
 		}
 		if (count == 0) {

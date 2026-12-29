@@ -105,7 +105,7 @@ void Player::take_answers()
 	char buffer[512];
 	for (;;) {
 		const auto count = fs::read(answers_path_, 0, buffer);
-		if (count == 0 || count == fs::NOT_YET || count == fs::NO_SIZE) {
+		if (count == 0 || count == fs::NOT_YET || count == fs::FAILED) {
 			return;
 		}
 		answers_.append(buffer, count);

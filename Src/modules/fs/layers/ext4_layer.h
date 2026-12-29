@@ -30,12 +30,12 @@ public:
 	bool close();		// commit(), and the volume in good order: nobody uses it any more
 
 	bool status(std::uint32_t program, std::string_view path, Listed &entry) override;
-	std::uint32_t read(std::uint32_t program, std::string_view path, std::uint32_t offset, std::span<char> buffer) override;
-	std::uint32_t write(std::uint32_t program, std::string_view path, std::uint32_t offset,
+	std::uint32_t read(std::uint32_t program, std::string_view path, std::uint64_t offset, std::span<char> buffer) override;
+	std::uint32_t write(std::uint32_t program, std::string_view path, std::uint64_t offset,
 		std::span<const char> data) override;
 	bool create(std::uint32_t program, std::string_view path) override;
 	bool make_directory(std::uint32_t program, std::string_view path) override;
-	bool truncate(std::uint32_t program, std::string_view path, std::uint32_t size) override;
+	bool truncate(std::uint32_t program, std::string_view path, std::uint64_t size) override;
 	bool remove(std::uint32_t program, std::string_view path) override;
 	bool rename(std::uint32_t program, std::string_view from, std::string_view to) override;
 	bool entry(std::uint32_t program, std::string_view directory, std::uint32_t index, Listed &entry) override;

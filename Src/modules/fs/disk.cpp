@@ -25,6 +25,7 @@
 #include "qos/storage/qos_fs.h"
 
 #include <atomic>
+#include <algorithm>
 #include <cstdint>
 #include <new>
 #include <span>
@@ -176,6 +177,9 @@ bool flush_boot_disk()
 	return ata::flush(boot_disk);
 }
 
+// No file of the QOS format reaches this: offsets are 32 bits there
+constexpr std::uint32_t PAST_EVERY_END = 0xFFFFFFFF;
+
 bool qos_fs_status(const std::string_view path, Listed &result)
 {
 	qos::storage::FileSystem::File file;
@@ -195,7 +199,7 @@ bool qos_fs_status(const std::string_view path, Listed &result)
 bool qos_fs_entry(const std::string_view directory, const std::uint32_t index, Listed &result)
 {
 	std::string_view name;
-	std::uint32_t size = 0;
+	std::uint64_t size = 0;
 	Type type = Type::REGULAR;
 	std::uint32_t flags = 0;
 	std::uint32_t group = qos::storage::fs::GROUP_USERS;	// a directory
@@ -348,13 +352,13 @@ bool status(const std::string_view path, Listed &result)
 		: detail::qos_fs_status(path, result);
 }
 
-std::uint32_t size(const std::string_view path)
+std::uint64_t size(const std::string_view path)
 {
 	Listed entry;
 	return disk::status(path, entry) && entry.type == Type::REGULAR ? entry.size : NO_SIZE;
 }
 
-std::uint32_t read(const std::string_view path, const std::uint32_t offset, const std::span<char> buffer)
+std::uint32_t read(const std::string_view path, const std::uint64_t offset, const std::span<char> buffer)
 {
 	std::uint32_t done = 0;
 	if (detail::fat_volume != nullptr) {
@@ -364,10 +368,11 @@ std::uint32_t read(const std::string_view path, const std::uint32_t offset, cons
 	qos::TextLine request;
 	request.add("fs: read ").add(path).add(" at ").add_number(offset).add(", ").add_number(buffer.size()).add(" bytes\n");
 	debug::log(request.view());
+	const auto from = static_cast<std::uint32_t>(std::min<std::uint64_t>(offset, detail::PAST_EVERY_END));
 	qos::storage::FileSystem::File file;
-	if (!detail::qos_fs->open(path, file) || !detail::qos_fs->read(file, offset, buffer.data(), buffer.size(), done)) {
+	if (!detail::qos_fs->open(path, file) || !detail::qos_fs->read(file, from, buffer.data(), buffer.size(), done)) {
 		call_log::call("read", path, {}, "failed");
-		return NO_SIZE;
+		return FAILED;
 	}
 	qos::TextLine result;
 	result.add("fs: read ").add(path).add(": ").add_number(done).add(" bytes read\n");
@@ -375,7 +380,7 @@ std::uint32_t read(const std::string_view path, const std::uint32_t offset, cons
 	return done;
 }
 
-std::uint32_t write(const std::string_view path, const std::uint32_t offset, const std::span<const char> data)
+std::uint32_t write(const std::string_view path, const std::uint64_t offset, const std::span<const char> data)
 {
 	std::uint32_t done = 0;
 	if (detail::fat_volume != nullptr) {
@@ -385,12 +390,13 @@ std::uint32_t write(const std::string_view path, const std::uint32_t offset, con
 	qos::TextLine request;
 	request.add("fs: write ").add(path).add(" at ").add_number(offset).add(", ").add_number(data.size()).add(" bytes\n");
 	debug::log(request.view());
-	const bool ok = detail::qos_fs->write(path, offset, data.data(), data.size(), done);
+	const bool ok = offset < detail::PAST_EVERY_END
+		&& detail::qos_fs->write(path, static_cast<std::uint32_t>(offset), data.data(), data.size(), done);
 	detail::take_events();
 	qos::TextLine result;
 	result.add("fs: write ").add(path).add(ok ? ": " : ": failed after ").add_number(done).add(" bytes written\n");
 	debug::log(result.view());
-	return ok ? done : NO_SIZE;
+	return ok ? done : FAILED;
 }
 
 bool create(const std::string_view path, const std::uint32_t group)
@@ -409,10 +415,10 @@ bool make_directory(const std::string_view path)
 	return done;
 }
 
-bool truncate(const std::string_view path, const std::uint32_t size)
+bool truncate(const std::string_view path, const std::uint64_t size)
 {
 	const bool done = detail::fat_volume != nullptr ? fat_files::truncate(*detail::fat_volume, path, size)
-		: detail::qos_fs->truncate(path, size);
+		: size < detail::PAST_EVERY_END && detail::qos_fs->truncate(path, static_cast<std::uint32_t>(size));
 	call_log::call("truncate", path, {}, done ? "done" : "failed");
 	return done;
 }

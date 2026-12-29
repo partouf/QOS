@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <span>
 #include <string>
 #include <string_view>
@@ -104,7 +105,7 @@ public:
 		return true;
 	}
 
-	std::uint32_t read(const std::uint32_t program, const std::string_view path, const std::uint32_t offset,
+	std::uint32_t read(const std::uint32_t program, const std::string_view path, const std::uint64_t offset,
 		const std::span<char> buffer) override
 	{
 		std::uint32_t token;
@@ -113,7 +114,7 @@ public:
 			const qos::SpinLock::Hold hold{lock_};
 			const auto *file = find(program, path);
 			if (file == nullptr || file->is_directory) {
-				return NO_SIZE;
+				return FAILED;
 			}
 			token = file->token;
 			size = file->size;
@@ -121,10 +122,10 @@ public:
 		if (offset >= size) {
 			return 0;
 		}
-		return ::memory::read_held(token, offset, buffer.first(std::min<std::size_t>(buffer.size(), size - offset)));
+		return ::memory::read_held(token, static_cast<std::uint32_t>(offset), buffer.first(std::min<std::size_t>(buffer.size(), size - offset)));
 	}
 
-	std::uint32_t write(const std::uint32_t program, const std::string_view path, const std::uint32_t offset,
+	std::uint32_t write(const std::uint32_t program, const std::string_view path, const std::uint64_t offset,
 		const std::span<const char> data) override
 	{
 		std::uint32_t token;
@@ -132,15 +133,18 @@ public:
 			const qos::SpinLock::Hold hold{lock_};
 			const auto *file = find(program, path);
 			if (file == nullptr || file->is_directory || offset > file->size) {
-				return NO_SIZE;
+				return FAILED;
 			}
 			token = file->token;
 		}
-		const auto written = ::memory::write_held(token, offset, data);
+		// a block's size is 32 bits
+		const auto from = static_cast<std::uint32_t>(offset);
+		const auto count = std::min<std::size_t>(data.size(), std::numeric_limits<std::uint32_t>::max() - from);
+		const auto written = ::memory::write_held(token, from, data.first(count));
 		const auto now = uptime::utc_seconds();
 		const qos::SpinLock::Hold hold{lock_};
 		if (auto *file = with_token(token); file != nullptr) {	// maybe renamed meanwhile
-			file->size = std::max(file->size, offset + written);
+			file->size = std::max(file->size, from + written);
 			file->modified = now;
 		}
 		return written;
@@ -156,7 +160,7 @@ public:
 		return add(program, path, false);
 	}
 
-	bool truncate(const std::uint32_t program, const std::string_view path, const std::uint32_t size) override
+	bool truncate(const std::uint32_t program, const std::string_view path, const std::uint64_t size) override
 	{
 		const auto now = uptime::utc_seconds();
 		std::uint32_t token;
@@ -166,11 +170,11 @@ public:
 			if (file == nullptr || file->is_directory || size > file->size) {
 				return false;
 			}
-			file->size = size;
+			file->size = static_cast<std::uint32_t>(size);
 			file->modified = now;
 			token = file->token;
 		}
-		return ::memory::shrink_held(token, size);
+		return ::memory::shrink_held(token, static_cast<std::uint32_t>(size));
 	}
 
 	// a directory only when nothing is in it (rmdir)
@@ -250,7 +254,7 @@ public:
 
 	std::uint32_t target(std::uint32_t, std::string_view, std::span<char>) override
 	{
-		return NO_SIZE;	// no links
+		return FAILED;	// no links
 	}
 
 	bool attach(std::uint32_t) override

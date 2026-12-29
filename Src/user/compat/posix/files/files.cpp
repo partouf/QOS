@@ -244,7 +244,7 @@ int ftruncate(const int fd, const off_t length)
 	if (size == fs::NO_SIZE) {
 		return descriptors::failed(EIO);
 	}
-	const auto wanted = static_cast<std::uint32_t>(length);
+	const auto wanted = static_cast<std::uint64_t>(length);
 	if (wanted >= size) {
 		const int error = detail::fill_with_zeros(path, size, wanted);
 		return error == 0 ? 0 : descriptors::failed(error);
@@ -295,8 +295,8 @@ ssize_t readlink(const char *path, char *into, const size_t size)
 	if (!fs::status(name, entry)) {
 		return qos::posix::descriptors::failed(ENOENT);
 	}
-	const auto length = entry.type == fs::Type::LINK ? fs::target(name, std::span<char>{into, size}) : fs::NO_SIZE;
-	if (length == fs::NO_SIZE) {
+	const auto length = entry.type == fs::Type::LINK ? fs::target(name, std::span<char>{into, size}) : fs::FAILED;
+	if (length == fs::FAILED) {
 		return qos::posix::descriptors::failed(EINVAL);
 	}
 	return static_cast<ssize_t>(std::min<std::size_t>(length, size));

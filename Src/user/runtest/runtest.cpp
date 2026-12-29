@@ -95,7 +95,7 @@ std::string read_file(const std::string_view path)
 	const auto size = fs::size(path);
 	std::string text(size == fs::NO_SIZE ? 0 : size, '\0');
 	const auto count = fs::read(path, 0, text);
-	return count == fs::NO_SIZE ? std::string{} : text.substr(0, count);
+	return count == fs::FAILED ? std::string{} : text.substr(0, count);
 }
 
 // An empty file at path (the streams' files must exist)

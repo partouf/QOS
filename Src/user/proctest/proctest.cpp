@@ -64,7 +64,7 @@ int main()
 		&& S_ISLNK(link_status.st_mode) && link_status.st_size == static_cast<off_t>(own_path.size()));
 	struct stat file_status{};
 	detail::check("stat follows it to the program's file", stat("/proc/self/exe", &file_status) == 0
-		&& S_ISREG(file_status.st_mode) && file_status.st_size == fs::size(qos::runtime::program_name()));
+		&& S_ISREG(file_status.st_mode) && static_cast<std::uint64_t>(file_status.st_size) == fs::size(qos::runtime::program_name()));
 
 	char magic[4] = {};
 	FILE *file = fopen("/proc/self/exe", "r");
@@ -87,7 +87,7 @@ int main()
 	fs::Entry entry;
 	detail::check("through fs: a link and its target", fs::status("proc/self/exe", entry) && entry.type == fs::Type::LINK
 		&& fs::target("proc/self/exe", through_fs) == own_path.size() && std::string_view{through_fs, own_path.size()} == own_path);
-	detail::check("fs doesn't follow links: no data, no size", fs::read("proc/self/exe", 0, through_fs) == fs::NO_SIZE
+	detail::check("fs doesn't follow links: no data, no size", fs::read("proc/self/exe", 0, through_fs) == fs::FAILED
 		&& fs::size("proc/self/exe") == fs::NO_SIZE);
 	detail::check("nothing can be made in /proc", fopen("/proc/self/new", "w") == nullptr);
 

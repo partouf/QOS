@@ -111,7 +111,7 @@ ssize_t send_packet(LocalSocket &socket, const bool is_nonblocking, const std::s
 		if (taken == fs::NOT_PASSED) {
 			return descriptors::failed(EINVAL);
 		}
-		if (taken == fs::NO_SIZE) {
+		if (taken == fs::FAILED) {
 			return descriptors::failed(EPIPE);
 		}
 		sent += taken;
@@ -130,7 +130,7 @@ bool receive_exactly(const ::sockets::Stream stream, std::span<std::byte> into)
 			static_cast<void>(wait_for(::sockets::Kind::STREAM, static_cast<std::uint32_t>(stream), ::sockets::READABLE, 0));
 			continue;
 		}
-		if (taken == fs::NO_SIZE || taken == 0) {
+		if (taken == fs::FAILED || taken == 0) {
 			return false;
 		}
 		into = into.subspan(taken);
@@ -155,7 +155,7 @@ ssize_t receive_packet(LocalSocket &socket, const bool is_nonblocking, const std
 			}
 			continue;
 		}
-		if (taken == fs::NO_SIZE) {
+		if (taken == fs::FAILED) {
 			return descriptors::failed(ENOTCONN);
 		}
 		if (taken == 0) {
@@ -216,7 +216,7 @@ ssize_t send_passing(const descriptors::OpenFile file, const std::span<const std
 		if (taken == fs::NOT_PASSED) {
 			return descriptors::failed(EINVAL);
 		}
-		if (taken == fs::NO_SIZE) {
+		if (taken == fs::FAILED) {
 			return sent != 0 ? static_cast<ssize_t>(sent) : descriptors::failed(EPIPE);
 		}
 		sent += taken;
@@ -258,7 +258,7 @@ ssize_t receive_passing(const descriptors::OpenFile file, const std::span<std::b
 			}
 			continue;
 		}
-		if (taken == fs::NO_SIZE) {
+		if (taken == fs::FAILED) {
 			return descriptors::failed(ENOTCONN);
 		}
 		return static_cast<ssize_t>(taken);

@@ -15,7 +15,7 @@ constexpr std::uint32_t FILES = 96;	// as many as connections: each may have its
 
 struct OpenFile {
 	std::string path;	// as long as it is
-	std::uint32_t offset;
+	std::uint64_t offset;
 	std::uint32_t users;	// 0: a free entry
 	bool is_stream;
 	fs::StreamEnd end;	// of the stream
@@ -24,7 +24,7 @@ struct OpenFile {
 OpenFile files[FILES];
 qos::SpinLock lock;
 
-std::optional<std::uint32_t> add(const std::string_view path, const std::uint32_t offset, const bool is_stream,
+std::optional<std::uint32_t> add(const std::string_view path, const std::uint64_t offset, const bool is_stream,
 	const fs::StreamEnd end)
 {
 	std::string copy{path};	// made before the lock: the heap isn't asked under it
@@ -47,7 +47,7 @@ std::optional<std::uint32_t> add(const std::string_view path, const std::uint32_
 
 namespace channels::files {
 
-std::optional<std::uint32_t> open(const std::string_view path, const std::uint32_t offset)
+std::optional<std::uint32_t> open(const std::string_view path, const std::uint64_t offset)
 {
 	return detail::add(path, offset, false, {});
 }
@@ -89,7 +89,7 @@ std::string_view path(const std::uint32_t file)
 	return detail::files[file].path;
 }
 
-std::uint32_t reserve(const std::uint32_t file, const std::uint32_t count)
+std::uint64_t reserve(const std::uint32_t file, const std::uint32_t count)
 {
 	const qos::SpinLock::Hold hold{detail::lock};
 	const auto start = detail::files[file].offset;
@@ -97,13 +97,13 @@ std::uint32_t reserve(const std::uint32_t file, const std::uint32_t count)
 	return start;
 }
 
-std::uint32_t position(const std::uint32_t file)
+std::uint64_t position(const std::uint32_t file)
 {
 	const qos::SpinLock::Hold hold{detail::lock};
 	return detail::files[file].offset;
 }
 
-void advance(const std::uint32_t file, const std::uint32_t start, const std::uint32_t count)
+void advance(const std::uint32_t file, const std::uint64_t start, const std::uint32_t count)
 {
 	const qos::SpinLock::Hold hold{detail::lock};
 	auto &offset = detail::files[file].offset;

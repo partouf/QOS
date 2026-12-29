@@ -55,7 +55,7 @@ std::optional<std::string> followed(const std::string_view path)
 		}
 		std::string target(entry.size, '\0');
 		const auto length = fs::target(place, target);
-		if (length == fs::NO_SIZE || length > target.size()) {
+		if (length == fs::FAILED || length > target.size()) {
 			return std::nullopt;
 		}
 		target.resize(length);
@@ -239,7 +239,7 @@ Interpreter interpreter_of(const std::string_view path)
 {
 	char start[256];
 	const auto got = fs::read(path, 0, start);
-	const std::string_view text{start, got == fs::NO_SIZE ? 0 : got};
+	const std::string_view text{start, got == fs::FAILED ? 0 : got};
 	if (!text.starts_with("#!")) {
 		return {};
 	}

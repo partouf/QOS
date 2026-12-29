@@ -52,11 +52,11 @@ std::optional<framebuffer::Screen> framebuffer_of(int descriptor);	// /dev/fb0 o
 bool is_memory(int descriptor);	// memfd_create's (libposix)
 
 std::int32_t open_at(std::uint32_t directory, const char *path, std::uint32_t flags, std::uint32_t mode);
-std::int32_t read_from(std::uint32_t descriptor, void *into, std::uint32_t size);
+std::int32_t read_from(std::uint32_t descriptor, void *into, std::uintptr_t size);
 // Written at the end if the file stood there when the program was copied:
 // the copy and the original have each their own position, on Linux they
 // share one
-std::int32_t write_to(std::uint32_t descriptor, const void *from, std::uint32_t size);
+std::int32_t write_to(std::uint32_t descriptor, const void *from, std::uintptr_t size);
 std::int32_t write_parts(std::uint32_t descriptor, const void *parts, std::uint32_t count);	// writev
 // preadv, pwritev and their 2 forms: count parts (struct iovec) at offset;
 // -1 (only with flags_allowed, the 2 forms): at the descriptor's position,

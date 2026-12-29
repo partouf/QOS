@@ -19,7 +19,7 @@
 namespace channels::files {
 
 // A new entry for path at offset, held once; nothing if the table is full
-std::optional<std::uint32_t> open(std::string_view path, std::uint32_t offset);
+std::optional<std::uint32_t> open(std::string_view path, std::uint64_t offset);
 // The same for a stream, of which the caller has connected this end
 std::optional<std::uint32_t> open_stream(std::string_view path, fs::StreamEnd end);
 bool is_stream(std::uint32_t file);
@@ -31,10 +31,10 @@ std::string_view path(std::uint32_t file);
 
 // Where the next count bytes go: the position, moved count on at once, so
 // another writer goes after them
-std::uint32_t reserve(std::uint32_t file, std::uint32_t count);
+std::uint64_t reserve(std::uint32_t file, std::uint32_t count);
 // For reading: the position now, and after reading count bytes from start
 // the position moved past them (unless another reader moved it further)
-std::uint32_t position(std::uint32_t file);
-void advance(std::uint32_t file, std::uint32_t start, std::uint32_t count);
+std::uint64_t position(std::uint32_t file);
+void advance(std::uint32_t file, std::uint64_t start, std::uint32_t count);
 
 } // namespace channels::files

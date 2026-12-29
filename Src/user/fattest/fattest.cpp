@@ -29,6 +29,11 @@
 //                           the QOS format only in the root; there an
 //                           empty one removed (rmdir), on the QOS format
 //                           not: on a scratch image
+//   fattest big FILE        only: sizes and offsets past 32 bits, on FILE
+//                           (it is changed for good), made beforehand,
+//                           sparse on the build machine: on ext4 one of
+//                           more than 4GB + 1MB, zeros around 4GB; on
+//                           FAT32 one of 1000 bytes less than 4GB
 //
 // Boot with a FAT disk: FAT=Output/qos_fat16.img ./run.sh (or
 // qos_fat32.img; then fs serves every file from it), and run it from
@@ -38,6 +43,10 @@
 #include "qos/runtime/program.h"
 
 #include <charconv>
+#include <fcntl.h>
+#include <filesystem>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -161,7 +170,7 @@ void test_directories()
 	check("docs is a directory", fs::status("docs"sv, entry, entry_name) && entry.type == fs::Type::DIRECTORY);
 	check("the root is a directory", fs::status(""sv, entry, entry_name) && entry.type == fs::Type::DIRECTORY);
 	check("docs has no size", fs::size("docs"sv) == fs::NO_SIZE);
-	check("docs can't be read", fs::read("docs"sv, 0, std::span<char>{buffer, 16}) == fs::NO_SIZE);
+	check("docs can't be read", fs::read("docs"sv, 0, std::span<char>{buffer, 16}) == fs::FAILED);
 	check("docs: entry 0 is deeper", entry_is("docs"sv, 0, "deeper"sv, fs::Type::DIRECTORY));
 	check("docs: entry 1 is readme.txt", entry_is("docs"sv, 1, "readme.txt"sv, fs::Type::REGULAR));
 	check("docs: no entry 2 (no . and ..)", !fs::entry("docs"sv, 2, entry, entry_name));
@@ -181,7 +190,7 @@ void test_directories()
 void test_missing()
 {
 	check("nope.txt doesn't exist", !fs::exists("nope.txt"sv) && fs::size("nope.txt"sv) == fs::NO_SIZE);
-	check("nope.txt can't be read", fs::read("nope.txt"sv, 0, std::span<char>{buffer, 16}) == fs::NO_SIZE);
+	check("nope.txt can't be read", fs::read("nope.txt"sv, 0, std::span<char>{buffer, 16}) == fs::FAILED);
 	check("docs/nope.txt", !fs::exists("docs/nope.txt"sv));
 	check("a path through a file", !fs::exists("hello.txt/x"sv));
 	check("a leading slash", !fs::exists("/hello.txt"sv));
@@ -255,10 +264,10 @@ void test_writing()
 	check("the long name's file", write_text("A long file name.txt"sv, 17, "and written\n"sv) == 12
 		&& reads_as("ALONGF~1.TXT"sv, "Only a long name\nand written\n"sv));
 
-	check("a gap past the size", write_text("UPPER.TXT"sv, 18, "x"sv) == fs::NO_SIZE
+	check("a gap past the size", write_text("UPPER.TXT"sv, 18, "x"sv) == fs::FAILED
 		&& reads_as("UPPER.TXT"sv, "A plain 8.3 name\n"sv));
-	check("a directory", write_text("docs"sv, 0, "x"sv) == fs::NO_SIZE);
-	check("a file that doesn't exist", write_text("nope.txt"sv, 0, "x"sv) == fs::NO_SIZE);
+	check("a directory", write_text("docs"sv, 0, "x"sv) == fs::FAILED);
+	check("a file that doesn't exist", write_text("nope.txt"sv, 0, "x"sv) == fs::FAILED);
 	check("nothing", write_text("UPPER.TXT"sv, 0, ""sv) == 0 && reads_as("UPPER.TXT"sv, "A plain 8.3 name\n"sv));
 }
 
@@ -349,7 +358,7 @@ std::uint32_t fill(const std::string_view path)
 			buffer[i] = pattern_byte(total + i);
 		}
 		const auto written = fs::write(path, total, std::span<const char>{buffer, PIECE});
-		if (written == fs::NO_SIZE) {
+		if (written == fs::FAILED) {
 			return 0;
 		}
 		total += written;
@@ -425,6 +434,65 @@ void test_executable()
 	check("notes.qx isn't executable", fs::create("notes.qx"sv) && fs::status("notes.qx"sv, entry, entry_name)
 		&& (entry.flags & fs::EXECUTABLE) == 0);
 	check("remove them", fs::remove("a longer program name"sv) && fs::remove("notes.qx"sv));
+}
+
+constexpr std::uint64_t FOUR_GB = std::uint64_t{1} << 32;
+
+bool holds(const std::string_view path, const std::uint64_t offset, const std::string_view text)
+{
+	return fs::read(path, offset, std::span<char>{buffer, text.size()}) == text.size() && std::string_view{buffer, text.size()} == text;
+}
+
+// The same file through libposix
+void test_big_posix(const std::string_view path, const std::uint64_t size)
+{
+	const auto name = "/" + std::string{path};
+	const int file = open(name.c_str(), O_RDWR);
+	struct stat status{};
+	check("big: open and fstat", file >= 0 && fstat(file, &status) == 0 && status.st_size == static_cast<off_t>(size));
+	check("big: std::filesystem::file_size", std::filesystem::file_size(std::filesystem::path{name}) == size);
+	check("big: lseek to the end", lseek(file, 0, SEEK_END) == static_cast<off_t>(size));
+	constexpr auto AT = static_cast<off_t>(FOUR_GB - 3);
+	char text[7] = {};
+	check("big: pwrite and pread across 4GB", pwrite(file, "acrosss", sizeof(text), AT) == sizeof(text)
+		&& pread(file, text, sizeof(text), AT) == sizeof(text) && std::string_view{text, sizeof(text)} == "acrosss"sv);
+	check("big: lseek past 4GB, read on from there", lseek(file, AT + 3, SEEK_SET) == AT + 3 && read(file, text, 4) == 4
+		&& std::string_view{text, 4} == "osss"sv && lseek(file, 0, SEEK_CUR) == AT + 7);
+	check("big: lseek before the start refused", lseek(file, -1, SEEK_SET) == -1);
+	check("big: ftruncate longer, zeros", ftruncate(file, static_cast<off_t>(size) + 10) == 0 && fs::size(path) == size + 10
+		&& holds(path, size, std::string_view{"\0\0\0\0\0\0\0\0\0\0", 10}));
+	check("big: ftruncate just past 4GB", ftruncate(file, static_cast<off_t>(FOUR_GB) + 2) == 0 && fs::size(path) == FOUR_GB + 2);
+	close(file);
+}
+
+int big_test(const std::string_view path)
+{
+	const auto size = fs::size(path);
+	fs::Space space;
+	fs::Entry entry{};
+	check("big: status gives the size too", fs::status(path, entry) && entry.size == size && entry.type == fs::Type::REGULAR);
+	const std::string start{buffer, fs::read(path, 0, std::span<char>{buffer, 16})};
+	if (fs::space(path, space) && space.kind == fs::VolumeKind::EXT4) {
+		check("big: more than 4GB + 1MB", size != fs::NO_SIZE && size > FOUR_GB + 1024 * 1024);
+		check("big: across 4GB", fs::write(path, FOUR_GB - 5, "0123456789"sv) == 10 && holds(path, FOUR_GB - 5, "0123456789"sv));
+		check("big: past 4GB", fs::write(path, FOUR_GB + 4096, "far"sv) == 3 && holds(path, FOUR_GB + 4096, "far"sv));
+		check("big: at its end", fs::write(path, size, "end"sv) == 3 && fs::size(path) == size + 3 && holds(path, size, "end"sv));
+		check("big: past its end refused", fs::write(path, size + 4, "x"sv) == fs::FAILED);
+		check("big: its start untouched", holds(path, 0, start));
+		test_big_posix(path, size + 3);
+		check("big: its start still untouched", holds(path, 0, start));
+	} else {
+		check("big: 1000 bytes less than 4GB", size == FOUR_GB - 1000);
+		check("big: what fits below 4GB", fs::write(path, size, std::span<const char>{buffer, 2000}) == 999
+			&& fs::size(path) == FOUR_GB - 1);
+		check("big: full", fs::write(path, FOUR_GB - 1, "x"sv) == 0 && fs::write(path, FOUR_GB, "x"sv) == fs::FAILED);
+		check("big: nothing past it", fs::read(path, FOUR_GB, std::span<char>{buffer, 16}) == 0
+			&& fs::read(path, FOUR_GB + 5, std::span<char>{buffer, 16}) == 0);
+		check("big: not cut to more than 4GB", !fs::truncate(path, FOUR_GB + 5) && fs::size(path) == FOUR_GB - 1);
+		check("big: its start untouched", holds(path, 0, start));
+	}
+	qos::runtime::println("fattest big {}: {} checks, {} failed", path, checks, failures);
+	return static_cast<int>(failures);
 }
 
 // BASE/name, or name in the root
@@ -533,6 +601,9 @@ int main()
 	const auto arguments = qos::runtime::arguments();
 	if (!arguments.empty() && arguments[0] == "directories"sv && arguments.size() <= 2) {
 		return fattest::detail::directories_test(arguments.size() == 2 ? arguments[1] : ""sv);
+	}
+	if (arguments.size() == 2 && arguments[0] == "big"sv) {
+		return fattest::detail::big_test(arguments[1]);
 	}
 	if (arguments.size() == 2 && arguments[0] == "fill"sv) {
 		return fattest::detail::fill_test(arguments[1]);

@@ -150,13 +150,13 @@ std::string joined(const std::vector<std::string> &lines)
 }
 
 // The SHA-256 of a file on the disk; empty if it can't be read
-std::string sha256_of_file(const std::string_view path, const std::uint32_t size)
+std::string sha256_of_file(const std::string_view path, const std::uint64_t size)
 {
 	bindist::Sha256 digest;
 	std::vector<char> piece(PIECE);
-	for (std::uint32_t offset = 0; offset < size;) {
+	for (std::uint64_t offset = 0; offset < size;) {
 		const auto got = fs::read(path, offset, piece);
-		if (got == 0 || got == fs::NO_SIZE) {
+		if (got == 0 || got == fs::FAILED) {
 			return {};
 		}
 		digest.add(std::as_bytes(std::span{piece}.first(got)));

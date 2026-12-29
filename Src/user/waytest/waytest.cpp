@@ -101,7 +101,7 @@ public:
 		std::span<const std::byte> left{out_.bytes};
 		while (!left.empty()) {
 			const auto sent = things.empty() ? fs::send(stream_, left) : fs::send(stream_, left, things);
-			if (sent == fs::NO_SIZE) {
+			if (sent == fs::FAILED) {
 				return false;
 			}
 			if (sent == fs::NOT_YET) {
@@ -159,7 +159,7 @@ public:
 				came_.push_back(passed[i]);
 				waiting_.push_back(wire::Handle{static_cast<std::uint32_t>(came_.size() - 1)});
 			}
-			if (count == 0 || count == fs::NO_SIZE) {
+			if (count == 0 || count == fs::FAILED) {
 				is_ended_ = true;
 			} else if (count != fs::NOT_YET) {
 				bytes_.insert(bytes_.end(), buffer.begin(), buffer.begin() + count);

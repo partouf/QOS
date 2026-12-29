@@ -26,15 +26,15 @@ bool FatLayer::status(std::uint32_t, const std::string_view path, Listed &entry)
 	return fat_files::status(*volume_, path, entry);
 }
 
-std::uint32_t FatLayer::read(std::uint32_t, const std::string_view path, const std::uint32_t offset, const std::span<char> buffer)
+std::uint32_t FatLayer::read(std::uint32_t, const std::string_view path, const std::uint64_t offset, const std::span<char> buffer)
 {
 	return fat_files::read(*volume_, path, offset, buffer);
 }
 
-std::uint32_t FatLayer::write(std::uint32_t, const std::string_view path, const std::uint32_t offset,
+std::uint32_t FatLayer::write(std::uint32_t, const std::string_view path, const std::uint64_t offset,
 	const std::span<const char> data)
 {
-	return is_read_only_ ? NO_SIZE : fat_files::write(*volume_, path, offset, data);
+	return is_read_only_ ? FAILED : fat_files::write(*volume_, path, offset, data);
 }
 
 bool FatLayer::create(std::uint32_t, const std::string_view path)
@@ -51,7 +51,7 @@ bool FatLayer::make_directory(std::uint32_t, const std::string_view path)
 	return done;
 }
 
-bool FatLayer::truncate(std::uint32_t, const std::string_view path, const std::uint32_t size)
+bool FatLayer::truncate(std::uint32_t, const std::string_view path, const std::uint64_t size)
 {
 	return !is_read_only_ && fat_files::truncate(*volume_, path, size);
 }
@@ -103,7 +103,7 @@ std::optional<std::string> FatLayer::read_links()
 	std::uint32_t done = 0;
 	while (done < entry.size) {
 		const auto got = fat_files::read(*volume_, links::VOLUME_LINKS_FILE, done, std::span<char>{text}.subspan(done));
-		if (got == 0 || got == NO_SIZE) {
+		if (got == 0 || got == FAILED) {
 			return std::nullopt;
 		}
 		done += got;
@@ -127,7 +127,7 @@ bool FatLayer::write_links(const std::string_view text)
 	}
 	for (std::uint32_t done = 0; done < text.size();) {
 		const auto written = fat_files::write(*volume_, fresh, done, std::span<const char>{text.substr(done)});
-		if (written == 0 || written == NO_SIZE) {
+		if (written == 0 || written == FAILED) {
 			static_cast<void>(volume_->remove(fresh));
 			return false;
 		}
@@ -142,7 +142,7 @@ bool FatLayer::write_links(const std::string_view text)
 
 std::uint32_t FatLayer::target(std::uint32_t, std::string_view, std::span<char>)
 {
-	return NO_SIZE;	// FAT has no links
+	return FAILED;	// FAT has no links
 }
 
 bool FatLayer::space(std::uint32_t, Space &space)

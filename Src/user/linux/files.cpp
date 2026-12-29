@@ -176,6 +176,13 @@ void follow_end(const int descriptor)
 	}
 }
 
+// As much as Linux reads or writes in one call; of more, the first part
+std::uint32_t at_once(const std::uintptr_t asked)
+{
+	constexpr std::uintptr_t MOST = 0x7FFFF000;
+	return static_cast<std::uint32_t>(std::min(asked, MOST));
+}
+
 // It was moved on purpose: it no longer follows the end
 void stop_following(const int descriptor)
 {
@@ -349,8 +356,9 @@ std::int32_t open_at(const std::uint32_t directory, const char *path, const std:
 	return descriptor;
 }
 
-std::int32_t read_from(const std::uint32_t descriptor, void *into, const std::uint32_t size)
+std::int32_t read_from(const std::uint32_t descriptor, void *into, const std::uintptr_t asked)
 {
+	const auto size = detail::at_once(asked);
 	if (raw_keys::is_on() && isatty(static_cast<int>(descriptor)) != 0) {
 		return raw_keys::read(into, size);
 	}
@@ -381,8 +389,9 @@ void prepare_for_copy()
 	}
 }
 
-std::int32_t write_to(const std::uint32_t descriptor, const void *from, const std::uint32_t size)
+std::int32_t write_to(const std::uint32_t descriptor, const void *from, const std::uintptr_t asked)
 {
+	const auto size = detail::at_once(asked);
 	if (path_behind(static_cast<int>(descriptor)) == sound::PATH) {
 		return sound::write(from, size);
 	}

@@ -105,7 +105,7 @@ ssize_t file_read(const descriptors::OpenFile number, const std::span<char> into
 		return descriptors::failed(EBADF);
 	}
 	const auto got = fs::read(file.path_view(), file.position, into);
-	if (got == fs::NO_SIZE) {
+	if (got == fs::FAILED) {
 		return descriptors::failed(EIO);
 	}
 	file.position += got;
@@ -129,13 +129,13 @@ ssize_t file_write(const descriptors::OpenFile number, const std::span<const cha
 		// past the end (lseek, pwrite): the gap reads as zeros, as POSIX has it
 		const auto size = fs::size(file.path_view());
 		if (size != fs::NO_SIZE && file.position > size) {
-			if (const int error = fill_with_zeros(file.path_view(), size, static_cast<std::uint32_t>(file.position)); error != 0) {
+			if (const int error = fill_with_zeros(file.path_view(), size, file.position); error != 0) {
 				return descriptors::failed(error);
 			}
 		}
 	}
 	const auto written = fs::write(file.path_view(), file.position, from);
-	if (written == fs::NO_SIZE) {
+	if (written == fs::FAILED) {
 		return descriptors::failed(EIO);
 	}
 	if (written == 0 && !from.empty()) {
@@ -145,13 +145,13 @@ ssize_t file_write(const descriptors::OpenFile number, const std::span<const cha
 	return written;
 }
 
-int fill_with_zeros(const std::string_view path, const std::uint32_t size, const std::uint32_t end)
+int fill_with_zeros(const std::string_view path, const std::uint64_t size, const std::uint64_t end)
 {
 	const char zeros[4096] = {};
-	for (std::uint32_t at = size; at < end;) {
-		const auto chunk = std::min<std::uint32_t>(sizeof(zeros), end - at);
+	for (std::uint64_t at = size; at < end;) {
+		const auto chunk = std::min<std::uint64_t>(sizeof(zeros), end - at);
 		const auto written = fs::write(path, at, std::span<const char>{zeros, chunk});
-		if (written == fs::NO_SIZE || written == 0) {
+		if (written == fs::FAILED || written == 0) {
 			return written == 0 ? ENOSPC : EIO;
 		}
 		at += written;
@@ -177,7 +177,7 @@ off_t file_seek(const descriptors::OpenFile number, const off_t offset, const in
 	case SEEK_SET:
 		break;
 	case SEEK_CUR:
-		base = file.position;
+		base = static_cast<std::int64_t>(file.position);
 		break;
 	case SEEK_END: {
 		if (file.is_device) {
@@ -187,17 +187,20 @@ off_t file_seek(const descriptors::OpenFile number, const off_t offset, const in
 		if (size == fs::NO_SIZE) {
 			return descriptors::failed(EIO);
 		}
-		base = size;
+		base = static_cast<std::int64_t>(size);
 		break;
 	}
 	default:
 		return descriptors::failed(EINVAL);
 	}
-	const std::int64_t position = base + offset;
-	if (position < 0 || position > static_cast<std::int64_t>(fs::NO_SIZE - 1)) {
+	std::int64_t position = 0;
+	if (__builtin_add_overflow(base, static_cast<std::int64_t>(offset), &position)) {
+		return descriptors::failed(EOVERFLOW);
+	}
+	if (position < 0) {
 		return descriptors::failed(EINVAL);
 	}
-	file.position = static_cast<std::uint32_t>(position);
+	file.position = static_cast<std::uint64_t>(position);
 	return static_cast<off_t>(position);
 }
 

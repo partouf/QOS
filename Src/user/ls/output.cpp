@@ -61,7 +61,7 @@ std::string target_of(const listing::Item &item)
 	}
 	std::string target(item.entry.size, '\0');
 	const auto length = fs::target(item.path, target);
-	if (length == fs::NO_SIZE) {
+	if (length == fs::FAILED) {
 		return {};
 	}
 	target.resize(length < target.size() ? length : target.size());

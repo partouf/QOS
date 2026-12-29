@@ -92,7 +92,7 @@ std::optional<fs::LockRequest> request_of(const descriptors::OpenFile file, cons
 	case SEEK_SET:
 		break;
 	case SEEK_CUR:
-		base = place.position;
+		base = static_cast<std::int64_t>(place.position);
 		break;
 	case SEEK_END: {
 		const auto size = fs::size(place.path);
@@ -100,7 +100,7 @@ std::optional<fs::LockRequest> request_of(const descriptors::OpenFile file, cons
 			descriptors::failed(EIO);
 			return std::nullopt;
 		}
-		base = size;
+		base = static_cast<std::int64_t>(size);
 		break;
 	}
 	default:

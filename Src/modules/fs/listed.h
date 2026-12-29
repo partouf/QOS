@@ -10,7 +10,7 @@ namespace fs {
 
 struct Listed {
 	Type type{};
-	std::uint32_t size = 0;
+	std::uint64_t size = 0;
 	std::uint32_t flags = 0;
 	std::uint32_t group = 0;
 	std::uint32_t modified = 0;	// last written, seconds since 1970 (UTC); 0: not kept (QOS's volume)

@@ -46,7 +46,15 @@ enum class Type : std::uint32_t {
 			// the bytes in it now
 };
 
-constexpr std::uint32_t NO_SIZE = 0xFFFFFFFF;
+constexpr std::uint64_t NO_SIZE = 0xFFFFFFFFFFFFFFFF;	// a size (64 bits): there is none
+
+// What the calls that give a count of bytes (32 bits: read, write, target,
+// send, ...) give when they failed. Not NO_SIZE: a count never equals that,
+// and the compiler doesn't say so.
+constexpr std::uint32_t FAILED = 0xFFFFFFFF;
+
+// The most bytes one read or write takes; of more, the first so many
+constexpr std::uint32_t MOST_AT_ONCE = 1024 * 1024 * 1024;
 
 // Streams: what "a | b" goes through (Docs/FsLayers.md). fs::create(
 // "streams/NAME") makes one, a buffer of STREAM_SIZE bytes in memory, for
@@ -56,7 +64,7 @@ constexpr std::uint32_t NO_SIZE = 0xFFFFFFFF;
 // stream is empty or full now, but may not stay so. Its ends are counted:
 // the standard streams of programs that lead to it (channels::connect_file).
 // Once the last writer is gone, read gives what is left and then 0; once
-// the last reader is gone, write gives NO_SIZE. A write of at most
+// the last reader is gone, write gives FAILED. A write of at most
 // STREAM_PIECE bytes goes in whole or not at all. fs::remove takes away its
 // name, after which nothing new can lead to it (an end it doesn't have then
 // is gone for good); the stream goes with its last end. The end of the
@@ -99,25 +107,26 @@ void let_go(std::string_view path, std::uint32_t end);
 [[nodiscard]] bool exists(std::string_view path);
 
 // fs::size(path) -> the file's size in bytes, NO_SIZE if there's no such file
-std::uint32_t size(std::string_view path);
+std::uint64_t size(std::string_view path);
 
 // fs::read(path, offset, buffer) -> how many bytes of the file from offset
 // were read into buffer: up to buffer.size(), fewer at the end of the
-// file, 0 from its end on; NO_SIZE if there is no such file or reading
-// fails. Stateless (like POSIX pread): no open or close, every call finds
+// file, 0 from its end on, at most MOST_AT_ONCE; FAILED if there is no
+// such file or reading fails. Stateless (like POSIX pread): no open or close, every call finds
 // the file by its path.
-std::uint32_t read(std::string_view path, std::uint32_t offset, std::span<char> buffer);
+std::uint32_t read(std::string_view path, std::uint64_t offset, std::span<char> buffer);
 
 // fs::write(path, offset, data) -> how many bytes of data were written into
 // the file from offset. Writing past the size makes the file grow: a QOS
 // file is one run of sectors: it takes the sectors after it if they are
 // free, else moves to a free run; fewer bytes are written when there is
-// no room (up to the end of its last sector). NO_SIZE if there is no such
+// no room (up to the end of its last sector; a file on FAT ends below 4GB)
+// or data is more than MOST_AT_ONCE; FAILED if there is no such
 // file, offset is past its size (no holes), it is a core file (QCore,
 // QCore2, QKernel) or the disk fails. When it returns, the data and the
 // new size are on the medium (the data written first), on an ext4 volume
 // within about a second (commit_all). Stateless like read().
-std::uint32_t write(std::string_view path, std::uint32_t offset, std::span<const char> data);
+std::uint32_t write(std::string_view path, std::uint64_t offset, std::span<const char> data);
 
 // fs::create(path) -> whether a new empty file was made at path (its
 // directory must exist, nothing by that name may), not executable. Names:
@@ -136,7 +145,7 @@ std::uint32_t write(std::string_view path, std::uint32_t offset, std::span<const
 // long, cut if it was longer (equal: nothing changes); its entry stays
 // (group, flags), only its size changes (to make it longer, write). Not a
 // core file. What libposix's O_TRUNC and ftruncate use.
-[[nodiscard]] bool truncate(std::string_view path, std::uint32_t size);
+[[nodiscard]] bool truncate(std::string_view path, std::uint64_t size);
 
 // fs::remove(path) -> whether the file at path (not a core file), or the
 // empty directory there on a FAT volume (not on QOS's own), was deleted.
@@ -293,12 +302,12 @@ constexpr std::uint32_t GROUP_UNKNOWN = 0xFFFFFFFF;	// unused so far
 // as long as it is (fs::entry's name)
 struct Entry {
 	Type type;
-	std::uint32_t size;		// in bytes; NO_SIZE for a directory
 	std::uint32_t flags;		// EXECUTABLE, CORE, MODULE
+	std::uint64_t size;		// in bytes; NO_SIZE for a directory
 	std::uint32_t name_length;	// the whole name's length
 	std::uint32_t group;		// its owning group (programs::GROUP_SYSTEM ...; see below)
 };
-static_assert(sizeof(Entry) == 20);
+static_assert(sizeof(Entry) == 24);
 
 // fs::entry(directory, index, entry, name) -> whether directory ("" is the
 // root) has an entry index; if so, it is written into entry, which must be
@@ -408,7 +417,7 @@ bool unmount(std::string_view point);
 // the address of a function in ring 0
 //   std::uint32_t write(std::uint32_t offset, const char *data, std::uint32_t size)
 // called as the program that writes, giving how many bytes it took (as many
-// as it likes; NO_SIZE if none can be); reading gives nothing. For good, at
+// as it likes; FAILED if none can be); reading gives nothing. For good, at
 // most MOST_DEVICES. Modules only.
 constexpr std::uint32_t MOST_DEVICES = 8;
 [[nodiscard]] bool add_device(std::string_view name, std::uintptr_t write);
@@ -531,7 +540,7 @@ static_assert(sizeof(MountedVolume) == 48);
 
 // fs::target(path, out) -> the length of the target of the link at path
 // (the path it names: "/bin/ls"), which is copied into out (only
-// out.size() bytes of it if it is longer, no '\0'); NO_SIZE if path isn't
+// out.size() bytes of it if it is longer, no '\0'); FAILED if path isn't
 // a link (on the disk's file systems nothing is)
 std::uint32_t target(std::string_view path, std::span<char> out);
 
@@ -583,7 +592,7 @@ std::uint32_t reload_links();
 // (fs::inherit: COPY_PROGRAM) shares them, each closing its own. A handle
 // closed (or its program ended) is gone for good: its number never
 // reaches a later one. The other side then receives what is left and then
-// the end (0), and send gives NO_SIZE. Memory tokens, streams and
+// the end (0), and send gives FAILED. Memory tokens, streams and
 // listeners pass over a stream too (fs::send_passing, below).
 //
 //   sockets::Listener listener;	// fs::listen("display", listener) == 0
@@ -640,13 +649,13 @@ static_assert(sizeof(Accepted) == 12);
 }
 
 // fs::send(stream, data) -> how many bytes were taken (as many as there is
-// room for), NOT_YET if there is none now, NO_SIZE if stream isn't the
+// room for), NOT_YET if there is none now, FAILED if stream isn't the
 // caller's or the other side has closed
 std::uint32_t send(sockets::Stream stream, std::span<const std::byte> data);
 
 // fs::receive(stream, buffer) -> how many bytes came (the oldest first), 0
 // at the end (the other side closed and all it sent is read), NOT_YET if
-// nothing is there now, NO_SIZE if stream isn't the caller's
+// nothing is there now, FAILED if stream isn't the caller's
 std::uint32_t receive(sockets::Stream stream, std::span<std::byte> buffer);
 
 // Passing things over a stream besides bytes (as SCM_RIGHTS): memory

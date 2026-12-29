@@ -35,7 +35,7 @@ std::uint32_t write_stream(const std::string_view path, const std::span<const ch
 	std::size_t done = 0;
 	while (done < data.size()) {
 		const auto written = fs::write(path, 0, data.subspan(done));
-		if (written == fs::NO_SIZE) {
+		if (written == fs::FAILED) {
 			return BROKEN;
 		}
 		if (written == fs::NOT_YET) {
@@ -53,7 +53,7 @@ std::uint32_t read_stream(const std::string_view path, const std::span<char> dat
 	for (;;) {
 		const auto count = fs::read(path, 0, data);
 		if (count != fs::NOT_YET) {
-			return count == fs::NO_SIZE ? 0 : count;
+			return count == fs::FAILED ? 0 : count;
 		}
 		if (milliseconds != input::NO_TIME_LIMIT && uptime::milliseconds() - start >= milliseconds) {
 			return 0;
@@ -102,7 +102,7 @@ std::uint32_t write(const std::uint32_t channel, const std::span<const char> dat
 	// the place first: another program writing the same file goes after it
 	const auto start = files::reserve(connection->file, data.size());
 	const auto written = fs::write(files::path(connection->file), start, data);
-	return written == fs::NO_SIZE ? 0 : written;
+	return written == fs::FAILED ? 0 : written;
 }
 
 std::uint32_t read(const std::uint32_t channel, const std::span<char> data, const std::uint32_t milliseconds)
@@ -121,7 +121,7 @@ std::uint32_t read(const std::uint32_t channel, const std::span<char> data, cons
 	}
 	const auto start = files::position(connection->file);
 	const auto count = fs::read(files::path(connection->file), start, data);
-	if (count == fs::NO_SIZE) {
+	if (count == fs::FAILED) {
 		return 0;
 	}
 	files::advance(connection->file, start, count);

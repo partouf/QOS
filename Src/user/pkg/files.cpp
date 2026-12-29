@@ -15,10 +15,10 @@ std::optional<std::string> read_whole(const std::string_view path)
 		return std::nullopt;
 	}
 	std::string text(size, '\0');
-	std::uint32_t done = 0;
+	std::uint64_t done = 0;
 	while (done < size) {
 		const auto got = fs::read(path, done, std::span<char>{text}.subspan(done));
-		if (got == 0 || got == fs::NO_SIZE) {
+		if (got == 0 || got == fs::FAILED) {
 			return std::nullopt;
 		}
 		done += got;
@@ -35,10 +35,10 @@ bool write_whole(const std::string_view path, const std::string_view text)
 	if (!fs::create(new_path)) {
 		return false;
 	}
-	std::uint32_t done = 0;
+	std::uint64_t done = 0;
 	while (done < text.size()) {
 		const auto written = fs::write(new_path, done, text.substr(done));
-		if (written == 0 || written == fs::NO_SIZE) {
+		if (written == 0 || written == fs::FAILED) {
 			static_cast<void>(fs::remove(new_path));
 			return false;
 		}

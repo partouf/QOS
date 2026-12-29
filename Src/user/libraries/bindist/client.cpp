@@ -88,7 +88,7 @@ struct Arrival {
 	std::uint64_t limit;
 	std::string bytes;	// what isn't written yet (a file), or everything (memory)
 	std::uint64_t size = 0;
-	std::uint32_t written = 0;
+	std::uint64_t written = 0;
 	bool is_too_big = false;
 	bool is_unwritable = false;
 	Sha256 digest;
@@ -99,7 +99,7 @@ struct Arrival {
 		while (done < bytes.size()) {
 			const auto piece = std::span<const char>{bytes}.subspan(done);
 			const auto count = fs::write(path, written, piece);
-			if (count == 0 || count == fs::NO_SIZE) {
+			if (count == 0 || count == fs::FAILED) {
 				is_unwritable = true;
 				return false;
 			}
@@ -185,10 +185,10 @@ Result<Settings> read_settings(const std::string_view path)
 		return std::unexpected(Error{ErrorKind::SETTINGS, std::string{path} + ": no such file"});
 	}
 	std::string text(size, '\0');
-	std::uint32_t done = 0;
+	std::uint64_t done = 0;
 	while (done < size) {
 		const auto got = fs::read(path, done, std::span<char>{text}.subspan(done));
-		if (got == 0 || got == fs::NO_SIZE) {
+		if (got == 0 || got == fs::FAILED) {
 			return std::unexpected(Error{ErrorKind::SETTINGS, std::string{path} + ": can't be read"});
 		}
 		done += got;
@@ -370,9 +370,6 @@ Result<Downloaded> Client::download(const std::string_view url, const std::strin
 		return std::unexpected(std::move(error));
 	};
 	const std::uint64_t limit = expected.size.value_or(fs::NO_SIZE - 1);
-	if (limit >= fs::NO_SIZE) {
-		return std::unexpected(Error{ErrorKind::SIZE, "bigger than a file can be (4GB)"});
-	}
 	if (fs::exists(path) && !fs::remove(path)) {
 		return std::unexpected(Error{ErrorKind::FILE, std::string{path} + ": can't be replaced"});
 	}

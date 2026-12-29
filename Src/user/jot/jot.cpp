@@ -140,7 +140,7 @@ int send_to_daemon(const std::vector<std::string> &lines)
 	std::span<const std::byte> left{reinterpret_cast<const std::byte *>(text.data()), text.size()};
 	while (!left.empty()) {
 		const auto sent = fs::send(stream, left);
-		if (sent == fs::NO_SIZE) {
+		if (sent == fs::FAILED) {
 			break;
 		}
 		if (sent == fs::NOT_YET) {

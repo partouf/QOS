@@ -22,7 +22,7 @@ bool is_started;
 std::uint32_t write_device(const std::uint32_t offset, const char *data, const std::uint32_t size)
 {
 	const auto taken = panel::write(offset, {data, size});
-	return taken != 0 || size == 0 ? taken : fs::NO_SIZE;
+	return taken != 0 || size == 0 ? taken : fs::FAILED;
 }
 
 std::uint32_t init(const qos::module_api::Environment &)

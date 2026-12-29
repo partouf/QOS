@@ -61,10 +61,10 @@ bool write_links_file(const std::string_view text)
 	if (!fs::exists(fs::LINKS_FILE) && !fs::create(fs::LINKS_FILE)) {
 		return false;
 	}
-	std::uint32_t written = 0;
+	std::uint64_t written = 0;
 	while (written < text.size()) {
 		const auto count = fs::write(fs::LINKS_FILE, written, std::span<const char>{text.substr(written)});
-		if (count == fs::NO_SIZE || count == 0) {
+		if (count == fs::FAILED || count == 0) {
 			return false;
 		}
 		written += count;

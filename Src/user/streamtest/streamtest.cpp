@@ -168,13 +168,13 @@ void test_buffer()
 	check("not twice", !fs::create(PATH));
 	check("empty: not yet", take(10) == fs::NOT_YET);
 	std::uint32_t used = 0;
-	for (auto count = put(bytes.size()); count != fs::NOT_YET && count != fs::NO_SIZE; count = put(bytes.size())) {
+	for (auto count = put(bytes.size()); count != fs::NOT_YET && count != fs::FAILED; count = put(bytes.size())) {
 		used += count;
 	}
 	check("it holds its size", used == fs::STREAM_SIZE);
 	check("full: not yet", put(1) == fs::NOT_YET);
 	check("a small write whole or not at all", take(100) == 100 && put(101) == fs::NOT_YET && put(100) == 100);
-	check("removed, unused: gone", fs::remove(PATH) && !fs::exists(PATH) && put(1) == fs::NO_SIZE);
+	check("removed, unused: gone", fs::remove(PATH) && !fs::exists(PATH) && put(1) == fs::FAILED);
 
 	std::uint32_t made = 0;
 	char name[] = "streams/0";

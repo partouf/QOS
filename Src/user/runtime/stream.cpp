@@ -41,7 +41,7 @@ bool File::is_open() const
 	return open_;
 }
 
-std::uint32_t File::position() const
+std::uint64_t File::position() const
 {
 	return offset_ + buffered();
 }
@@ -114,7 +114,7 @@ std::uint32_t File::write_out(const std::span<const char> data)
 		return 0;
 	}
 	const auto written = fs::write(path_, offset_, data);
-	if (written == fs::NO_SIZE) {
+	if (written == fs::FAILED) {
 		return 0;
 	}
 	offset_ += written;
@@ -127,7 +127,7 @@ std::uint32_t File::read_in(const std::span<char> data)
 		return 0;
 	}
 	const auto count = fs::read(path_, offset_, data);
-	if (count == fs::NO_SIZE) {
+	if (count == fs::FAILED) {
 		note_failure();
 		return 0;
 	}

@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <span>
 #include <string_view>
 
@@ -89,7 +90,7 @@ public:
 		return true;
 	}
 
-	std::uint32_t read(std::uint32_t, const std::string_view path, std::uint32_t, const std::span<char> buffer) override
+	std::uint32_t read(std::uint32_t, const std::string_view path, std::uint64_t, const std::span<char> buffer) override
 	{
 		switch (device_named(path)) {
 		case Device::NULL_DEVICE:
@@ -99,20 +100,23 @@ public:
 			return static_cast<std::uint32_t>(buffer.size());
 		case Device::URANDOM:
 		case Device::RANDOM:
-			return randomness::fill(buffer) ? static_cast<std::uint32_t>(buffer.size()) : NO_SIZE;
+			return randomness::fill(buffer) ? static_cast<std::uint32_t>(buffer.size()) : FAILED;
 		case Device::NONE:
 			break;
 		}
-		return added_named(path) != nullptr ? 0 : NO_SIZE;
+		return added_named(path) != nullptr ? 0 : FAILED;
 	}
 
-	std::uint32_t write(std::uint32_t, const std::string_view path, const std::uint32_t offset,
+	std::uint32_t write(std::uint32_t, const std::string_view path, const std::uint64_t offset,
 		const std::span<const char> data) override
 	{
 		if (const auto *const device = added_named(path)) {
-			return device->write(offset, data.data(), static_cast<std::uint32_t>(data.size()));
+			if (offset > std::numeric_limits<std::uint32_t>::max()) {
+				return FAILED;
+			}
+			return device->write(static_cast<std::uint32_t>(offset), data.data(), static_cast<std::uint32_t>(data.size()));
 		}
-		return device_named(path) == Device::NONE ? NO_SIZE : static_cast<std::uint32_t>(data.size());
+		return device_named(path) == Device::NONE ? FAILED : static_cast<std::uint32_t>(data.size());
 	}
 
 	bool create(std::uint32_t, std::string_view) override { return false; }
@@ -130,9 +134,9 @@ public:
 		return true;
 	}
 
-	std::uint32_t target(std::uint32_t, std::string_view, std::span<char>) override { return NO_SIZE; }
+	std::uint32_t target(std::uint32_t, std::string_view, std::span<char>) override { return FAILED; }
 	bool attach(std::uint32_t) override { return true; }
-	bool truncate(std::uint32_t, std::string_view, std::uint32_t) override
+	bool truncate(std::uint32_t, std::string_view, std::uint64_t) override
 	{
 		return false;	// stores nothing
 	}

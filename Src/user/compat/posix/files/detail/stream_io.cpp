@@ -27,7 +27,7 @@ std::uint32_t read_once(const std::string_view path, const std::span<char> into,
 {
 	detail::count_out_ended();
 	const auto got = fs::read(path, 0, into);
-	if (got == fs::NO_SIZE) {
+	if (got == fs::FAILED) {
 		return 0;
 	}
 	// the other writers ended, but this program can still write
@@ -54,7 +54,7 @@ ssize_t write(const std::string_view path, const std::span<const char> from, con
 	while (done < from.size()) {
 		detail::count_out_ended();
 		const auto written = fs::write(path, 0, from.subspan(done));
-		if (written == fs::NO_SIZE) {
+		if (written == fs::FAILED) {
 			return done != 0 ? static_cast<ssize_t>(done) : descriptors::failed(EPIPE);
 		}
 		if (written != fs::NOT_YET) {
@@ -90,7 +90,7 @@ short write_readiness(const std::string_view path, const short events)
 	detail::count_out_ended();
 	fs::Entry entry;
 	const char none = 0;	// a module call takes no null pointer
-	if (fs::write(path, 0, std::span<const char>{&none, 0}) == fs::NO_SIZE || !fs::status(path, entry)) {
+	if (fs::write(path, 0, std::span<const char>{&none, 0}) == fs::FAILED || !fs::status(path, entry)) {
 		return POLLERR;
 	}
 	return static_cast<short>(fs::STREAM_SIZE - entry.size >= fs::STREAM_PIECE ? events & POLLOUT : 0);

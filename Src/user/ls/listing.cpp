@@ -19,7 +19,7 @@ std::string joined(const std::string_view directory, const std::string_view name
 	return path;
 }
 
-std::uint32_t size_of(const Item &item)
+std::uint64_t size_of(const Item &item)
 {
 	return item.entry.size == fs::NO_SIZE ? 0 : item.entry.size;
 }

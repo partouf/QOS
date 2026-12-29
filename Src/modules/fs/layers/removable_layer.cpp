@@ -125,11 +125,11 @@ public:
 		return use.volume() != nullptr && fat_files::status(*use.volume(), path, entry);
 	}
 
-	std::uint32_t read(std::uint32_t, const std::string_view path, const std::uint32_t offset,
+	std::uint32_t read(std::uint32_t, const std::string_view path, const std::uint64_t offset,
 		const std::span<char> buffer) override
 	{
 		const Use use{*this};
-		return use.volume() != nullptr ? fat_files::read(*use.volume(), path, offset, buffer) : NO_SIZE;
+		return use.volume() != nullptr ? fat_files::read(*use.volume(), path, offset, buffer) : FAILED;
 	}
 
 	bool entry(std::uint32_t, const std::string_view directory, const std::uint32_t index, Listed &entry) override
@@ -153,13 +153,13 @@ public:
 		return same_flags(*this, program, path, flags);
 	}
 
-	std::uint32_t write(std::uint32_t, std::string_view, std::uint32_t, std::span<const char>) override { return NO_SIZE; }
+	std::uint32_t write(std::uint32_t, std::string_view, std::uint64_t, std::span<const char>) override { return FAILED; }
 	bool create(std::uint32_t, std::string_view) override { return false; }
 	bool make_directory(std::uint32_t, std::string_view) override { return false; }
-	bool truncate(std::uint32_t, std::string_view, std::uint32_t) override { return false; }
+	bool truncate(std::uint32_t, std::string_view, std::uint64_t) override { return false; }
 	bool remove(std::uint32_t, std::string_view) override { return false; }
 	bool rename(std::uint32_t, std::string_view, std::string_view) override { return false; }
-	std::uint32_t target(std::uint32_t, std::string_view, std::span<char>) override { return NO_SIZE; }
+	std::uint32_t target(std::uint32_t, std::string_view, std::span<char>) override { return FAILED; }
 	bool attach(std::uint32_t) override { return true; }
 	void forget(std::uint32_t) override {}
 

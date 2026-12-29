@@ -19,6 +19,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -58,11 +59,11 @@ bool is_supported(const pci::Device &device)
 firmware::Firmware *read_firmware()
 {
 	const auto size = fs::size(FIRMWARE_PATH);
-	if (size == fs::NO_SIZE || size == 0) {
+	if (size == 0 || size > std::numeric_limits<std::uint32_t>::max()) {	// (or fs::NO_SIZE)
 		debug::print("bce: no lib/bce.fw (the chip's firmware): no port can be started\n");
 		return nullptr;
 	}
-	const auto block = memory::allocate(size);
+	const auto block = memory::allocate(static_cast<std::uint32_t>(size));
 	if (block == 0) {
 		debug::print("bce: no memory for lib/bce.fw\n");
 		return nullptr;
@@ -71,7 +72,7 @@ firmware::Firmware *read_firmware()
 	std::uint32_t done = 0;
 	while (done < size) {
 		const auto got = fs::read(FIRMWARE_PATH, done, file.subspan(done));
-		if (got == fs::NO_SIZE || got == 0) {
+		if (got == fs::FAILED || got == 0) {
 			break;
 		}
 		done += got;

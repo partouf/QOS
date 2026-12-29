@@ -15,6 +15,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <limits>
 #include <span>
 #include <string_view>
 
@@ -91,10 +92,10 @@ bool DiskFiles::exists(const std::string_view path) const
 bool DiskFiles::size(const std::string_view path, std::uint32_t &size) const
 {
 	::fs::Entry entry;
-	if (!files::status(path, entry) || entry.type != ::fs::Type::REGULAR) {
+	if (!files::status(path, entry) || entry.type != ::fs::Type::REGULAR || entry.size > std::numeric_limits<std::uint32_t>::max()) {
 		return false;
 	}
-	size = entry.size;
+	size = static_cast<std::uint32_t>(entry.size);
 	return true;
 }
 

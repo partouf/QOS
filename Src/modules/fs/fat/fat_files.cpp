@@ -7,11 +7,14 @@
 #include "qos/modules/ata.h"
 #include "qos/modules/debug.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <span>
 #include <string_view>
 
 namespace fs::fat_files::detail {
+
+constexpr std::uint32_t MOST_FILE_SIZE = 0xFFFFFFFF;	// FAT keeps it in 32 bits
 
 // A FAT entry as an fs::Entry. FAT has no "executable": QOS marks it in
 // the short name's extension (fat::EXECUTABLE_EXTENSION, Docs/Fat32.md).
@@ -85,23 +88,28 @@ bool status(fat::Volume &volume, const std::string_view path, Listed &result)
 	return true;
 }
 
-std::uint32_t read(fat::Volume &volume, const std::string_view path, const std::uint32_t offset, const std::span<char> buffer)
+std::uint32_t read(fat::Volume &volume, const std::string_view path, const std::uint64_t offset, const std::span<char> buffer)
 {
 	fat::Found found;
 	bool is_root = false;
 	std::uint32_t done = 0;
 	if (!volume.lookup(path, found, is_root) || is_root || found.is_directory()
-		|| !volume.read(found.entry, offset, buffer.data(), buffer.size(), done)) {
-		return NO_SIZE;
+		|| !volume.read(found.entry, static_cast<std::uint32_t>(std::min<std::uint64_t>(offset, detail::MOST_FILE_SIZE)), buffer.data(), buffer.size(), done)) {
+		return FAILED;
 	}
 	return done;
 }
 
-std::uint32_t write(fat::Volume &volume, const std::string_view path, const std::uint32_t offset,
+std::uint32_t write(fat::Volume &volume, const std::string_view path, const std::uint64_t offset,
 	const std::span<const char> data)
 {
+	if (offset > detail::MOST_FILE_SIZE) {
+		return FAILED;
+	}
+	const auto from = static_cast<std::uint32_t>(offset);
+	const auto count = static_cast<std::uint32_t>(std::min<std::size_t>(data.size(), detail::MOST_FILE_SIZE - from));
 	std::uint32_t done = 0;
-	return volume.write(path, offset, data.data(), data.size(), done) ? done : NO_SIZE;
+	return volume.write(path, from, data.data(), count, done) ? done : FAILED;
 }
 
 bool set_flags(fat::Volume &volume, const std::string_view path, const std::uint32_t flags)
@@ -109,9 +117,9 @@ bool set_flags(fat::Volume &volume, const std::string_view path, const std::uint
 	return volume.set_flags(path, (flags & EXECUTABLE) != 0, (flags & MODULE) != 0);
 }
 
-bool truncate(fat::Volume &volume, const std::string_view path, const std::uint32_t size)
+bool truncate(fat::Volume &volume, const std::string_view path, const std::uint64_t size)
 {
-	return volume.truncate(path, size);
+	return size <= detail::MOST_FILE_SIZE && volume.truncate(path, static_cast<std::uint32_t>(size));
 }
 
 bool entry(fat::Volume &volume, const std::string_view directory, const std::uint32_t index, Listed &result)

@@ -68,10 +68,10 @@ public:
 		return true;
 	}
 
-	std::uint32_t read(std::uint32_t, std::string_view, std::uint32_t, std::span<char>) override { return NO_SIZE; }
-	std::uint32_t write(std::uint32_t, std::string_view, std::uint32_t, std::span<const char>) override
+	std::uint32_t read(std::uint32_t, std::string_view, std::uint64_t, std::span<char>) override { return FAILED; }
+	std::uint32_t write(std::uint32_t, std::string_view, std::uint64_t, std::span<const char>) override
 	{
-		return NO_SIZE;
+		return FAILED;
 	}
 	bool create(std::uint32_t, std::string_view) override { return false; }
 	bool make_directory(std::uint32_t, std::string_view) override { return false; }
@@ -110,7 +110,7 @@ public:
 		const qos::SpinLock::Hold hold{lock_};
 		const auto *link = find(program, link_name(path));
 		if (link == nullptr) {
-			return NO_SIZE;
+			return FAILED;
 		}
 		memcpy(out.data(), link->target.data(), std::min(out.size(), link->target.size()));
 		return static_cast<std::uint32_t>(link->target.size());
@@ -130,7 +130,7 @@ public:
 		return true;
 	}
 
-	bool truncate(std::uint32_t, std::string_view, std::uint32_t) override
+	bool truncate(std::uint32_t, std::string_view, std::uint64_t) override
 	{
 		return false;	// stores nothing
 	}

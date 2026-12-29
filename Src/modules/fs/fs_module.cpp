@@ -87,7 +87,7 @@ bool put(const Struct &value, const std::span<char> out)
 // far as it reaches
 bool put_listed(const Listed &listed, const std::span<char> out, const std::span<char> name)
 {
-	const Entry entry{listed.type, listed.size, listed.flags, static_cast<std::uint32_t>(listed.name.size()), listed.group};
+	const Entry entry{listed.type, listed.flags, listed.size, static_cast<std::uint32_t>(listed.name.size()), listed.group};
 	if (!put(entry, out)) {
 		return false;
 	}
@@ -139,7 +139,7 @@ std::uint32_t fs::modified(const std::string_view given)
 	return disk::status(path, result) ? result.modified : 0;
 }
 
-std::uint32_t fs::size(const std::string_view given)
+std::uint64_t fs::size(const std::string_view given)
 {
 	const links::Followed followed{given, links::Last::FOLLOW};
 	const auto path = followed.path();
@@ -151,27 +151,29 @@ std::uint32_t fs::size(const std::string_view given)
 	return disk::size(path);
 }
 
-std::uint32_t fs::read(const std::string_view given, const std::uint32_t offset, const std::span<char> buffer)
+std::uint32_t fs::read(const std::string_view given, const std::uint64_t offset, const std::span<char> buffer)
 {
+	const auto piece = buffer.first(std::min<std::size_t>(buffer.size(), MOST_AT_ONCE));
 	const links::Followed followed{given, links::Last::FOLLOW};
 	const auto path = followed.path();
 	if (const auto mounted = mounts::of_caller(path)) {
-		return mounted->layer->read(mounted->program, mounted->relative, offset, buffer);
+		return mounted->layer->read(mounted->program, mounted->relative, offset, piece);
 	}
-	return disk::read(path, offset, buffer);
+	return disk::read(path, offset, piece);
 }
 
-std::uint32_t fs::write(const std::string_view given, const std::uint32_t offset, const std::span<const char> data)
+std::uint32_t fs::write(const std::string_view given, const std::uint64_t offset, const std::span<const char> data)
 {
+	const auto piece = data.first(std::min<std::size_t>(data.size(), MOST_AT_ONCE));
 	const links::Followed followed{given, links::Last::FOLLOW};
 	const auto path = followed.path();
 	if (!permissions::may_change(path)) {
-		return NO_SIZE;
+		return FAILED;
 	}
 	if (const auto mounted = mounts::of_caller(path)) {
-		return mounted->layer->write(mounted->program, mounted->relative, offset, data);
+		return mounted->layer->write(mounted->program, mounted->relative, offset, piece);
 	}
-	return disk::write(path, offset, data);
+	return disk::write(path, offset, piece);
 }
 
 bool fs::create(const std::string_view given)
@@ -200,7 +202,7 @@ bool fs::make_directory(const std::string_view given)
 	return disk::make_directory(path);
 }
 
-bool fs::truncate(const std::string_view given, const std::uint32_t size)
+bool fs::truncate(const std::string_view given, const std::uint64_t size)
 {
 	const links::Followed followed{given, links::Last::FOLLOW};
 	const auto path = followed.path();
@@ -402,7 +404,7 @@ std::uint32_t fs::target(const std::string_view given, const std::span<char> out
 		return static_cast<std::uint32_t>(link_target->size());
 	}
 	const auto mounted = mounts::of_caller(path);
-	return mounted ? mounted->layer->target(mounted->program, mounted->relative, out) : NO_SIZE;
+	return mounted ? mounted->layer->target(mounted->program, mounted->relative, out) : FAILED;
 }
 
 bool fs::inherit(const std::uint32_t program, const std::uint32_t from)
@@ -574,7 +576,7 @@ std::uint32_t fs::receive_passing(const ::sockets::Stream stream, const std::spa
 {
 	std::uint32_t riding = 0;
 	if (passed.size() % sizeof(Passed) != 0 || count.size() != sizeof(riding)) {
-		return NO_SIZE;
+		return FAILED;
 	}
 	std::vector<Passed> taken(passed.size() / sizeof(Passed));
 	const auto result = local_sockets::receive(programs::current(), stream, buffer, taken, riding);
@@ -596,7 +598,7 @@ bool fs::close_listener(const ::sockets::Listener listener)
 std::uint32_t fs::wait_sockets(const std::span<char> things, const std::uint32_t timeout_ms)
 {
 	if (things.size() % sizeof(::sockets::WaitFor) != 0) {
-		return NO_SIZE;
+		return FAILED;
 	}
 	std::vector<::sockets::WaitFor> copy(things.size() / sizeof(::sockets::WaitFor));	// the caller's buffer need not be aligned
 	memcpy(copy.data(), things.data(), things.size());

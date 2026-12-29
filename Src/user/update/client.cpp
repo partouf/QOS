@@ -49,7 +49,7 @@ bool send_all(const sockets::Stream stream, std::string_view bytes)
 			wait(stream, sockets::WRITABLE);
 			continue;
 		}
-		if (sent == 0 || sent == fs::NO_SIZE) {
+		if (sent == 0 || sent == fs::FAILED) {
 			return false;
 		}
 		bytes.remove_prefix(sent);
@@ -68,7 +68,7 @@ std::string answer_of(const sockets::Stream stream)
 			wait(stream, sockets::READABLE);
 			continue;
 		}
-		if (got == 0 || got == fs::NO_SIZE) {
+		if (got == 0 || got == fs::FAILED) {
 			return answer;
 		}
 		answer.append(buffer, got);

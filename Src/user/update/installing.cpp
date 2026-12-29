@@ -47,10 +47,10 @@ std::optional<std::vector<std::uint8_t>> read_whole(const std::string_view path)
 		return std::nullopt;
 	}
 	std::vector<std::uint8_t> bytes(size);
-	std::uint32_t done = 0;
+	std::uint64_t done = 0;
 	while (done < size) {
 		const auto got = fs::read(path, done, {reinterpret_cast<char *>(bytes.data() + done), size - done});
-		if (got == 0 || got == fs::NO_SIZE) {
+		if (got == 0 || got == fs::FAILED) {
 			return std::nullopt;
 		}
 		done += got;
@@ -77,11 +77,11 @@ std::optional<std::vector<signed_file::TrustedKey>> trusted_keys()
 
 bool write_whole(const std::string_view path, const std::span<const std::uint8_t> bytes)
 {
-	std::uint32_t done = 0;
+	std::uint64_t done = 0;
 	while (done < bytes.size()) {
 		const auto piece = std::min<std::size_t>(bytes.size() - done, PIECE);
 		const auto written = fs::write(path, done, {reinterpret_cast<const char *>(bytes.data() + done), piece});
-		if (written == 0 || written == fs::NO_SIZE) {
+		if (written == 0 || written == fs::FAILED) {
 			return false;
 		}
 		done += written;

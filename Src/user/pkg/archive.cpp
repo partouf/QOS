@@ -52,9 +52,6 @@ public:
 		if (found->second->size != size) {
 			return refuse(std::string{path} + ": another size than the manifest's");
 		}
-		if (size >= fs::NO_SIZE) {
-			return refuse(std::string{path} + ": bigger than a file can be (4GB)");
-		}
 		const auto place_of = places_.find(found->first);
 		if (place_of == places_.end()) {
 			return refuse(std::string{path} + ": no place for it");
@@ -131,7 +128,7 @@ private:
 		std::size_t done = 0;
 		while (done < pending_.size()) {
 			const auto written = fs::write(new_path_, offset_, std::span<const char>{pending_}.subspan(done));
-			if (written == 0 || written == fs::NO_SIZE) {
+			if (written == 0 || written == fs::FAILED) {
 				return refuse(new_path_ + ": can't be written (no room?)");
 			}
 			offset_ += written;
@@ -147,7 +144,7 @@ private:
 	const PackageFile *current_ = nullptr;
 	std::string new_path_;
 	std::unique_ptr<bindist::Sha256> digest_;
-	std::uint32_t offset_ = 0;
+	std::uint64_t offset_ = 0;
 	std::string pending_;
 	std::string problem_;
 	bool is_committed_ = false;
@@ -179,7 +176,7 @@ std::expected<void, std::string> unpack(const std::string_view archive_path, con
 	TarReader reader{unpacker};
 	std::vector<char> input(detail::PIECE);
 	std::vector<std::byte> output(detail::PIECE);
-	std::uint32_t offset = 0;
+	std::uint64_t offset = 0;
 	int status = Z_OK;
 	while (status != Z_STREAM_END) {
 		if (stream->avail_in == 0) {
@@ -187,7 +184,7 @@ std::expected<void, std::string> unpack(const std::string_view archive_path, con
 				return std::unexpected("the archive ends inside its gzip stream");
 			}
 			const auto got = fs::read(archive_path, offset, input);
-			if (got == 0 || got == fs::NO_SIZE) {
+			if (got == 0 || got == fs::FAILED) {
 				return std::unexpected(std::string{archive_path} + ": can't be read");
 			}
 			offset += got;

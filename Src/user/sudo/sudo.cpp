@@ -125,7 +125,7 @@ public:
 			if (sent == fs::NOT_YET) {
 				break;
 			}
-			if (sent == 0 || sent == fs::NO_SIZE) {
+			if (sent == 0 || sent == fs::FAILED) {
 				return false;
 			}
 			outbox_.erase(0, sent);
@@ -136,7 +136,7 @@ public:
 			if (got == fs::NOT_YET) {
 				return true;
 			}
-			if (got == 0 || got == fs::NO_SIZE) {
+			if (got == 0 || got == fs::FAILED) {
 				return false;
 			}
 			received_.append(buffer, got);
