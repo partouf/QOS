@@ -281,22 +281,27 @@ std::expected<InstalledPackage, std::string> install(const Cache &cache, const S
 	auto files_on_disk = manifest.files;
 	const auto kernel = std::ranges::find_if(files_on_disk,
 		[](const PackageFile &file) { return file.is_system && file.path == KERNEL_PATH; });
-	bool is_kernel_refused = false;	// then nothing else goes to the QOS volume: it may need the new one
 	if (kernel != files_on_disk.end()) {
 		const auto &place = places.at(kernel->path);
 		const auto on_disk = detail::kernel_on_disk(*kernel, place);
 		const auto sent = on_disk ? system_files::install(kernel->path, place, *signed_manifest)
 			: std::unexpected("/" + kernel->path + ": not signed");
-		if (sent) {
-			*kernel = *on_disk;
-		} else {
-			failed.push_back(sent.error());
-			is_kernel_refused = true;
+		if (!sent) {	// the other files may need the new one: none installed, no record, so it can be tried again
+			for (const auto &file : manifest.files) {
+				if (detail::is_on_volume(file)) {
+					static_cast<void>(fs::remove(places.at(file.path)));
+				}
+			}
+			if (files::is_directory(directory) && files::names_in(directory).empty()) {
+				static_cast<void>(fs::remove(directory));
+			}
+			return std::unexpected(manifest.name + ": not installed: " + sent.error());
 		}
+		*kernel = *on_disk;
 	}
 	for (const auto &file : manifest.files) {
 		const auto &place = places.at(file.path);
-		if (detail::is_on_volume(file) && (is_kernel_refused || file.path == KERNEL_PATH)) {
+		if (detail::is_on_volume(file) && file.path == KERNEL_PATH) {
 			static_cast<void>(fs::remove(place));
 		} else if (detail::is_on_volume(file)) {
 			if (const auto sent = system_files::install(file.path, place, *signed_manifest); !sent) {
@@ -375,7 +380,7 @@ std::expected<InstalledPackage, std::string> install(const Cache &cache, const S
 	if (files::is_directory(directory) && files::names_in(directory).empty()) {
 		static_cast<void>(fs::remove(directory));	// only system files
 	}
-	// The record even when a system file failed: verify shows which, install again puts it
+	// The record even when a system file failed: verify shows which
 	if (!cache.save_installed_manifest(manifest.name, *signed_manifest) || !cache.save_installed(record)) {
 		return std::unexpected(manifest.name + ": installed, but its record can't be written");
 	}

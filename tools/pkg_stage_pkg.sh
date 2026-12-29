@@ -2,6 +2,8 @@
 # Stages the package pkg (Docs/Packages.md, "System files"): sbin/pkg and
 # sbin/update from the build, apart from qos-system, so that a machine can
 # get a newer pkg before the packages that need it.
+# fs::replace_kernel, which update calls, isn't among its needs: only group 1
+# may call it, and a pkg from before 2026-12-29 takes such an export for missing.
 # Then publish it: tools/pkg_publish.py pkg VERSION DIR ...
 #   QOS_64=1 tools/pkg_stage_pkg.sh [DIR]   (default Output/ports/pkg/ports-stage/pkg)
 set -e
@@ -17,6 +19,7 @@ done
 cat > "$STAGE/pkginfo.json" <<'EOF'
 {"summary": "The package manager: sbin/pkg, and sbin/update, which installs system files",
  "description": "Replaces the machine's own, through sbin/update; the new update daemon runs from the next boot. It can be upgraded, not removed.",
- "category": "system"}
+ "category": "system",
+ "without_needs": ["export:_ZN2fs14replace_kernelESt4spanIKcLm18446744073709551615EE"]}
 EOF
 echo "pkg_stage_pkg: pkg and update in $STAGE/system/sbin"

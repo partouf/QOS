@@ -33,9 +33,9 @@ $Q check Output/x86_64/trusted_keys.prt FILE...   # as QKernel checks; says what
 
 ## A package
 
-1. **Which packages changed?** Only those whose files did (compare the staged files with the fresh build). QKernel, the modules and `sbin/` are the package `qos-system` (below), `sbin/pkg` and `sbin/update` the package `pkg`, which it needs: publish that first.
+1. **Which packages changed?** Only those whose files did (compare the staged files with the fresh build). QKernel and the modules are the package `qos-system` (below), the programs of `sbin/` `qos-sbin`, `sbin/pkg` and `sbin/update` the package `pkg`, which it needs: publish that first.
 2. **Build** the part (`QOS_64=1 ./build.sh NAME`, `QOS_64=1 ./ports.sh NAME`) and test that build (skill `qos-test`).
-3. **Stage** the files in `Output/ports/pkg/ports-stage/NAME/` as they go into `data/pkg/NAME/` (`bin/`, `lib/`, `share/`). System files go under `system/` with their path from the root (`system/bin/linux`). `pkginfo.json` has the summary, description, category, and the needs its ELF files don't show: a Linux program's packages have to be named there. Where there is a script, use it: `ports/NAME.sh` with `PORT_PACKAGE`, `ports/linux-runtime/build.sh`, `tools/pkg_stage_bin.sh`, `tools/pkg_stage_system.sh`, `tools/pkg_stage_pkg.sh` (all with `QOS_64=1`, or they stage 32-bit files). Otherwise copy: `cp Output/x86_64/linux.prt .../linux/system/bin/linux`.
+3. **Stage** the files in `Output/ports/pkg/ports-stage/NAME/` as they go into `data/pkg/NAME/` (`bin/`, `lib/`, `share/`). System files go under `system/` with their path from the root (`system/bin/linux`). `pkginfo.json` has the summary, description, category, and the needs its ELF files don't show: a Linux program's packages have to be named there. Where there is a script, use it: `ports/NAME.sh` with `PORT_PACKAGE`, `ports/linux-runtime/build.sh`, `tools/pkg_stage_bin.sh`, `tools/pkg_stage_system.sh`, `tools/pkg_stage_sbin.sh`, `tools/pkg_stage_pkg.sh` (all with `QOS_64=1`, or they stage 32-bit files). Otherwise copy: `cp Output/x86_64/linux.prt .../linux/system/bin/linux`.
 4. **Version:** `NAME UPSTREAM --revision N` makes MAJOR.MINOR.(PATCH * 100 + N): `linux 0.1 --revision 11` is 0.1.11, `nodejs 26.15.1 --revision 1` is 26.15.101. Same upstream: one revision higher than the newest published. The archives in `Output/ports/pkg/ports/NAME/` show what was made here, `pkg list` what is published.
 5. **Pack without uploading** (no `--api`) and look at `manifest.json`: the version, the files, and which needs came or went since the version before:
    ```sh
@@ -54,7 +54,7 @@ A new port or package that stays: its recipe goes into `ports/`, and it is docum
 
 ## QKernel and modules on a running machine
 
-The package `qos-system` (`QOS_64=1 tools/pkg_stage_system.sh`: QKernel, `mods/`, `sbin/`) brings them, used from the next restart. It suits changes where old and new parts can run together until then; one that changes an export the programs use is refused by `pkg` and needs the whole QOS volume written (`Docs/Packages.md`, "QKernel and the modules"). `probe`, `probed` and `nettermd` never go into it.
+The package `qos-system` (`QOS_64=1 tools/pkg_stage_system.sh`: QKernel, `mods/`) brings them, used from the next restart. It suits changes where old and new parts can run together until then; so an export that changes gets its new form beside the old one, which stays, deprecated (`Docs/Packages.md`, "QKernel and the modules"). `probe`, `probed` and `nettermd` never go into it.
 
 One file alone goes through `sbin/update`, which checks the file's own signature. The build doesn't sign QKernel, so sign a copy:
 

@@ -264,7 +264,7 @@ def need_key(entry):
 
 
 INFO_NAME = "pkginfo.json"
-INFO_KEYS = {"summary", "description", "category", "needs"}
+INFO_KEYS = {"summary", "description", "category", "needs", "without_needs"}	# without_needs: texts, needs found in the files to leave out
 
 
 def read_info(path):
@@ -284,6 +284,9 @@ def read_info(path):
 	category = info.get("category", "")
 	if category and not re.fullmatch(r"[a-z0-9-]{1,32}", category):
 		sys.exit("pkg_publish: %s: category %s isn't 1 to 32 of a-z, 0-9 and '-'" % (path, category))
+	without = info.get("without_needs", [])
+	if not isinstance(without, list) or not all(isinstance(text, str) for text in without):
+		sys.exit("pkg_publish: %s: without_needs isn't a list of texts" % path)
 	needs = info.get("needs", [])
 	if not isinstance(needs, list):
 		sys.exit("pkg_publish: %s: needs isn't a list" % path)
@@ -535,6 +538,10 @@ def main():
 	extra_needs = info.get("needs", []) + [need_from_text(text) for text in arguments.needs]
 	files, provides, needs, commands = derive(staged, arguments.imports, arguments.packages, arguments.name, extra_needs,
 		arguments.commands)
+	for left_out in map(need_from_text, info.get("without_needs", [])):
+		if left_out not in needs:
+			sys.exit("pkg_publish: %s: without_needs names %s, which no file needs" % (INFO_NAME, json.dumps(left_out)))
+		needs.remove(left_out)
 	summary = arguments.summary if arguments.summary is not None else info.get("summary", "")
 	for provided in provides:
 		provided["version"] = arguments.version

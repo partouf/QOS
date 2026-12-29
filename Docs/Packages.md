@@ -414,43 +414,53 @@ in `data/linux`, from Ubuntu 24.04, with the LGPL's source pointer), and
 `tools/pkg_stage_bin.sh` from the build (`PROGRAMS` that aren't
 `DAEMON_PROGRAMS`, so a new program of `bin/` joins it by itself).
 
-**QKernel and the modules** (the package `qos-system`: QKernel, `mods/` and
-the programs of `sbin/` but `pkg` and `update`, staged by
-`tools/pkg_stage_system.sh`, which signs QKernel; never `probe`, `probed` and `nettermd`, which a machine may be
-without on purpose):
+**QKernel and the modules** are the package `qos-system`
+(`tools/pkg_stage_system.sh`, which signs QKernel), the programs of `sbin/`
+the package `qos-sbin` (`tools/pkg_stage_sbin.sh`), but `pkg` and `update`
+the package `pkg` (`tools/pkg_stage_pkg.sh`). Never in them: `probe`,
+`probed` and `nettermd`, which a machine may be without on purpose.
 
 - besides the manifest's signature, `update` checks the file's own, as for
   `update FILE mods/NAME` and `update FILE QKernel`, and installs it the same
   way (`Docs/Signing.md`). `pkg_publish.py` refuses an unsigned one;
-- QKernel goes first; if it is refused, no other file of the package goes
-  to the QOS volume. A module that is refused stays the old one, the
+- QKernel goes first; if it is refused, nothing of the package is installed
+  or recorded, so it can be tried again. A module that is refused stays the old one, the
   others are installed (`pkg verify` shows it). QKernel can't be removed;
 - on the disk QKernel is without its signature, so the record has the size
   and SHA-256 of its content, which `verify` compares;
 - `pkg` ends with "restart to use the new QKernel and modules: sudo
   reboot"; it doesn't restart;
 - **needs:** the modules' own needs aren't in the manifest when QKernel is
-  in the package (they run together, from the next boot). Those of the
-  programs in `sbin/` are, against the system that runs now: they are
-  used at once. So a version whose programs need a new export isn't
-  installed ("nothing to do"): a change that old and new parts can't share,
-  as `fs`'s 64-bit sizes, needs the QOS volume written as a whole
-  (`tools/flash_parts.sh`, the install CD). Not checked: an export that the
-  new modules no longer have and an installed program still needs.
-- a `pkg` or `update` from before this refuses the manifest (it skips that
-  version), so a machine first needs those two: they are a package of their
-  own, `pkg` (`tools/pkg_stage_pkg.sh`), that `qos-system` needs. When a
-  package needs something new of `pkg`, publish `pkg` first, in a form the
-  older one can install, and raise `NEEDS_PKG`. (`qos-system` 0.1.0 still
-  had both files: where it is installed, `pkg` is refused as the files are
-  `qos-system`'s.)
+  in the package (they run together, from the next boot). A program's are,
+  against the system that runs now: it is used at once. So programs that
+  need a new export are refused until `qos-system` is upgraded and the
+  machine restarted; that is why they are packages of their own. Not
+  checked: an export that the new modules no longer have and an installed
+  program still needs. So **an export that changes gets its new form beside
+  the old one**, which stays, deprecated, for the programs built before
+  (`Src/modules/fs/deprecated.h`: `fs`'s 32-bit offsets);
+- **`pkg` and `update` run on the old `fs` and the new one**, since they
+  bring it: `cmake/FsOldOrNew.cmake` and
+  `Src/cpp/interfaces/fs_old_or_new.cpp` (both exports imported weakly, the
+  one that is there called). An export that changes later and that they use
+  needs the same;
+- when a package needs something new of `pkg` or `update`, publish `pkg`
+  first, in a form the older one can install, and raise `NEEDS_PKG`. The
+  `update` daemon is the new one only after a restart. `pkg`'s need of
+  `fs::replace_kernel` is left out (`without_needs` in its `pkginfo.json`):
+  a `pkg` from before takes an export only group 1 may call for missing;
+- so a machine from before all this: `pkg install pkg`, restart, `pkg
+  install qos-system`, restart, `pkg install qos-sbin`. (`qos-system` 0.1.0
+  and 0.1.1 had `sbin/` programs too: where one of them is installed, `pkg`
+  refuses the other packages' same files until it is upgraded.)
 
 Tested (64-bit, a copy of an installed disk, the mock, 2026-12-29):
 installed, upgraded, restarted by `sbin/reboot` with the new QKernel and
 `fs` running, `verify` intact before and after; refused: `remove`, QKernel
 signed with an unknown key (nothing changed), a module changed after
 signing (only it), a need the system hasn't, an unsigned QKernel at
-publishing; the version after a refused one mended it. Not tested: a power
+publishing; the version after a refused one mended it. The way from before
+`fs`'s 64-bit sizes too, with `pkg` alone. Not tested: a power
 cut in the middle, a real machine.
 
 **Tested** (64-bit, a copy of `Output/test64.img`, the mock on port 8766,

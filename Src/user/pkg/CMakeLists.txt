@@ -18,6 +18,8 @@ if(bindist_type STREQUAL "STATIC_LIBRARY")
 	target_include_directories(pkg PRIVATE ${QOS_ROOT}/Src/user/ln)	# links_file.h: etc/links.conf, as ln writes it
 	target_include_directories(pkg PRIVATE ${QOS_ROOT}/Src/user/update)	# protocol.h: sbin/update's requests
 	target_link_libraries(pkg PRIVATE bindist "${ZLIB_LIBRARY}" "${SOLV_LIBRARY}" modules)
+	include(${QOS_ROOT}/cmake/FsOldOrNew.cmake)	# it brings a new fs, so it runs on the old one too
+	qos_fs_old_or_new(pkg)
 else()
 	add_executable(pkg no_ports.cpp)
 endif()

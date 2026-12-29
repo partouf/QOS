@@ -1,25 +1,24 @@
 #!/bin/sh
-# Stages the package qos-system (Docs/Packages.md, "System files"): QKernel,
-# the modules and the programs of sbin/ from the build (QOS_64=1:
-# Output/x86_64), installed through sbin/update; QKernel and the modules are
-# used from the next boot. QKernel is signed here (the build doesn't).
+# Stages the package qos-system (Docs/Packages.md, "System files"): QKernel
+# and the modules from the build (QOS_64=1: Output/x86_64), installed through
+# sbin/update and used from the next boot. The programs of sbin/ are a
+# package of their own (tools/pkg_stage_sbin.sh): they may need the new
+# modules running. QKernel is signed here (the build doesn't).
 # Then publish it: tools/pkg_publish.py qos-system VERSION DIR ...
 #   QOS_64=1 tools/pkg_stage_system.sh [DIR]   (default Output/ports/pkg/ports-stage/qos-system)
 # SIGNING_KEY: the key for QKernel (default: the development key)
 #
-# Never in it, since a machine may be without them on purpose: probe and
-# probed (raw access over the network, not on a release image), nettermd (a
-# terminal without a login, not on an installed one). Nor pkg and update:
-# the package pkg (tools/pkg_stage_pkg.sh), which this one needs. NEEDS_PKG:
-# the oldest version of it that can install this package.
+# Never in it, since a machine may be without it on purpose: probe (raw
+# access over the network, not on a release image). It needs the package pkg
+# (tools/pkg_stage_pkg.sh); NEEDS_PKG: the oldest version that can install it.
 set -e
 cd "$(dirname "$0")/.."
 STAGE=${1:-Output/ports/pkg/ports-stage/qos-system}
 OUT=Output
 [ "$QOS_64" = 1 ] && OUT=Output/x86_64
 SIGNING_KEY=${SIGNING_KEY:-$HOME/.config/qos/signing/development.key}
-LEFT_OUT="probe probed nettermd pkg update"
-NEEDS_PKG=${NEEDS_PKG:-0.1.0}
+LEFT_OUT="probe"
+NEEDS_PKG=${NEEDS_PKG:-0.1.1}
 list_of() {
 	sed -n "s/^$1=\"\\(.*\\)\"\$/\\1/p" tools/build_lib.sh
 }
@@ -45,18 +44,15 @@ stage() {
 	done
 }
 MODULES=$(list_of MODULES)
-DAEMONS=$(list_of DAEMON_PROGRAMS)
-[ -n "$MODULES" ] && [ -n "$DAEMONS" ] || { echo "pkg_stage_system: no MODULES or DAEMON_PROGRAMS in tools/build_lib.sh" >&2; exit 1; }
+[ -n "$MODULES" ] || { echo "pkg_stage_system: no MODULES in tools/build_lib.sh" >&2; exit 1; }
 # shellcheck disable=SC2086
 stage mods $MODULES
-# shellcheck disable=SC2086
-stage sbin $DAEMONS
 cp "$OUT/qkernel.prt" "$STAGE/system/QKernel"
 Output/qossign/qossign sign "$SIGNING_KEY" "$STAGE/system/QKernel" > /dev/null
 cat > "$STAGE/pkginfo.json" <<EOF
-{"summary": "QOS itself: QKernel, the modules and the programs of sbin/",
- "description": "Replaces the machine's own, through sbin/update; restart afterwards (sudo reboot): QKernel and the modules are used from the next boot. It can be upgraded, not removed. Not in it: probe, probed and nettermd; pkg and update are the package pkg, the programs of bin/ the package qos-bin.",
+{"summary": "QOS itself: QKernel and the modules",
+ "description": "Replaces the machine's own, through sbin/update; restart afterwards (sudo reboot): QKernel and the modules are used from the next boot. It can be upgraded, not removed. Not in it: probe. The programs are the packages qos-sbin, qos-bin and pkg.",
  "category": "system",
  "needs": [{"package": "pkg", "at_least": "$NEEDS_PKG"}]}
 EOF
-echo "pkg_stage_system: QKernel, $(ls "$STAGE/system/mods" | wc -l) modules and $(ls "$STAGE/system/sbin" | wc -l) programs in $STAGE/system"
+echo "pkg_stage_system: QKernel, $(ls "$STAGE/system/mods" | wc -l) modules in $STAGE/system"

@@ -10,6 +10,7 @@
 // module isn't installed (QKernel loads its other modules and the
 // programs through fs).
 #include "call_log.h"
+#include "deprecated.h"
 #include "layers/device_layer.h"
 #include "disk.h"
 #include "ended_programs.h"
@@ -32,6 +33,7 @@
 #include "qos/modules/programs.h"
 
 #include <algorithm>
+#include <limits>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -83,12 +85,33 @@ bool put(const Struct &value, const std::span<char> out)
 	return true;
 }
 
-// listed as an Entry into out (exactly its size), its name into name as
-// far as it reaches
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"	// for the programs that still use them
+
+constexpr std::size_t OLD_ENTRY_SIZE = sizeof(Entry32);
+static_assert(OLD_ENTRY_SIZE == 20 && OLD_ENTRY_SIZE != sizeof(Entry));
+
+bool put_old_entry(const Entry &entry, const std::span<char> out)
+{
+	const auto size = static_cast<std::uint32_t>(std::min<std::uint64_t>(entry.size, std::numeric_limits<std::uint32_t>::max()));
+	return put(Entry32{entry.type, size, entry.flags, entry.name_length, entry.group}, out);
+}
+
+constexpr auto READ_32 = qos::module_api::export_function<
+	static_cast<std::uint32_t (*)(std::string_view, std::uint32_t, std::span<char>)>(fs::read)>("read");
+constexpr auto WRITE_32 = qos::module_api::export_function<
+	static_cast<std::uint32_t (*)(std::string_view, std::uint32_t, std::span<const char>)>(fs::write)>("write");
+constexpr auto TRUNCATE_32 = qos::module_api::export_function<
+	static_cast<bool (*)(std::string_view, std::uint32_t)>(fs::truncate)>("truncate");
+
+#pragma GCC diagnostic pop
+
+// listed as an Entry (or an old program's) into out (exactly its size),
+// its name into name as far as it reaches
 bool put_listed(const Listed &listed, const std::span<char> out, const std::span<char> name)
 {
 	const Entry entry{listed.type, listed.flags, listed.size, static_cast<std::uint32_t>(listed.name.size()), listed.group};
-	if (!put(entry, out)) {
+	if (!(out.size() == OLD_ENTRY_SIZE ? put_old_entry(entry, out) : put(entry, out))) {
 		return false;
 	}
 	memcpy(name.data(), listed.name.data(), std::min(name.size(), listed.name.size()));
@@ -107,7 +130,7 @@ bool fs::exists(const std::string_view path)
 // a file
 bool fs::status(const std::string_view given, const std::span<char> out, const std::span<char> name)
 {
-	if (out.size() != sizeof(Entry)) {
+	if (out.size() != sizeof(Entry) && out.size() != detail::OLD_ENTRY_SIZE) {
 		return false;
 	}
 	const links::Followed followed{given, links::Last::KEEP};
@@ -682,13 +705,16 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<static_cast<bool (*)(std::string_view, std::span<char>, std::span<char>)>(fs::status)>("status"),
 	qos::module_api::export_function<fs::modified>("modified"),
 	qos::module_api::export_function<fs::size>("size"),
-	qos::module_api::export_function<fs::read>("read"),
-	qos::module_api::export_function<fs::write>("write"),
+	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::string_view, std::uint64_t, std::span<char>)>(fs::read)>("read"),
+	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::string_view, std::uint64_t, std::span<const char>)>(fs::write)>("write"),
 	qos::module_api::export_function<static_cast<bool (*)(std::string_view, std::uint32_t, std::span<char>, std::span<char>)>(fs::entry)>("entry"),
 	qos::module_api::export_function<fs::create>("create"),
 	qos::module_api::export_function<fs::make_directory>("make_directory"),
 	qos::module_api::export_function<fs::remove>("remove"),
-	qos::module_api::export_function<fs::truncate>("truncate"),
+	qos::module_api::export_function<static_cast<bool (*)(std::string_view, std::uint64_t)>(fs::truncate)>("truncate"),
+	READ_32,
+	WRITE_32,
+	TRUNCATE_32,
 	qos::module_api::export_function<fs::rename>("rename"),
 	qos::module_api::export_function<fs::set_flags>("set_flags"),
 	qos::module_api::export_function<static_cast<bool (*)(std::span<char>)>(fs::root)>("root"),
