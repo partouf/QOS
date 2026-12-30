@@ -122,8 +122,8 @@ Each ends in something visible and leaves the system working.
    scheduler, round robin; per task it saves and restores CR3,
    `usermode::swap_return` (where `EXIT` returns), `program::swap_running`
    (`program::current`), the running thread and its base
-   (`threads::swap_running`, `usermode::thread_data`), `TSS.esp0` and the x87
-   and SSE registers (`qos::fpu`, `qos/kernel/fpu.h`: `fxsave`/`fxrstor`; a program or
+   (`threads::swap_running`, `usermode::thread_data`), `TSS.esp0` and the x87,
+   SSE and AVX registers (`qos::fpu`, `qos/kernel/fpu.h`, `Avx.md`; a program or
    thread starts with clean ones, `usermode::run`). A task
    whose program ended is marked ended by the scheduler, once it has left
    the task's stack. The system call `YIELD` (`syscall::FIRST` + 13) gives the core to the

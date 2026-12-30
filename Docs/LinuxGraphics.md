@@ -107,7 +107,7 @@ ports/fbdoom/build.sh` (`Output/ports/fbdoom64/fbdoom`), and
 `src64/` and configures them with `ffconf64.sh` and `mpconf64.sh`
 (`ffmpeg64`, `mplayer64`). mplayer needs `--enable-runtime-cpudetection`
 there: otherwise its `configure` builds for this machine (`-march=native`),
-with AVX, which QOS doesn't switch on and the E-350 hasn't. In QEMU: ffmpeg
+with AVX, which the E-350 hasn't. In QEMU: ffmpeg
 and mplayer play `mandel.avi`, Doom's `-timedemo demo1` runs to its end; on
 the E-350 Doom and mplayer work from its console.
 

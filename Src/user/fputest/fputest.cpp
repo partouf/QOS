@@ -1,7 +1,8 @@
-// fputest: the x87 and SSE registers of threads (qos/kernel/fpu.h): each
+// fputest: the x87, SSE and AVX registers of threads (qos/kernel/fpu.h): each
 // thread its own, on a shared core and on cores of their own, clean at the
 // start of a thread or program (nothing of what ran there before), and an
-// unmasked error ends the thread. Without SSE only the x87's part. Prints
+// unmasked error ends the thread. Without SSE only the x87's part, without
+// AVX not the upper halves. Prints
 // each check; the exit code is the number that failed. Compiled for an i686:
 // the compiler itself uses no SSE here, and nothing in here computes with
 // floating point, so only the asm below touches the registers.
@@ -65,6 +66,52 @@ Registers store_xmm()
 	return into;
 }
 
+// AVX's registers are SSE's made twice as wide; the upper halves are kept
+// apart (Docs/Avx.md). What is tried with them: all sixteen.
+#if defined(__x86_64__)
+bool find_avx()
+{
+	constexpr std::uint32_t SSE_AND_AVX = 6;	// in XCR0
+	std::uint32_t eax, ebx, ecx, edx;
+	if (__get_cpuid(1, &eax, &ebx, &ecx, &edx) == 0 || (ecx & bit_OSXSAVE) == 0 || (ecx & bit_AVX) == 0) {
+		return false;
+	}
+	asm volatile("xgetbv" : "=a"(eax), "=d"(edx) : "c"(0));
+	return (eax & SSE_AND_AVX) == SSE_AND_AVX;
+}
+
+using Upper = std::array<std::uint32_t, 64>;	// of ymm0 to ymm15
+
+void load_upper(const Upper &from)
+{
+	asm volatile(".irp n, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15\n\tvinsertf128 ymm\\n, ymm\\n, [%0 + 16 * \\n], 1\n\t.endr"
+		: : "r"(from.data()) : "memory");
+}
+
+Upper store_upper()
+{
+	Upper into;
+	asm volatile(".irp n, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15\n\tvextractf128 [%0 + 16 * \\n], ymm\\n, 1\n\t.endr"
+		: : "r"(into.data()) : "memory");
+	return into;
+}
+#else
+bool find_avx()
+{
+	return false;
+}
+
+using Upper = std::array<std::uint32_t, 1>;
+
+void load_upper(const Upper &) {}
+
+Upper store_upper()
+{
+	return {};
+}
+#endif
+const bool has_avx = find_avx();
+
 std::uint32_t read_mxcsr()
 {
 	std::uint32_t value;
@@ -103,6 +150,7 @@ std::uint32_t top_of_x87()
 	return value;
 }
 
+template <typename Registers>
 Registers pattern(const std::uint32_t value)
 {
 	Registers registers;
@@ -115,21 +163,29 @@ void use(const std::uint32_t value)
 {
 	push_x87(value);
 	if (has_sse) {
-		load_xmm(pattern(value));
+		load_xmm(pattern<Registers>(value));
 		write_mxcsr(DEFAULT_MXCSR | ROUND_DOWN);
 	}
+	if (has_avx) {
+		load_upper(pattern<Upper>(~value));
+	}
+}
+
+bool holds_upper(const std::uint32_t value)
+{
+	return !has_avx || store_upper() == pattern<Upper>(~value);
 }
 
 bool holds(const std::uint32_t value)
 {
-	return top_of_x87() == value
-		&& (!has_sse || (store_xmm() == pattern(value) && read_mxcsr() == (DEFAULT_MXCSR | ROUND_DOWN)));
+	return top_of_x87() == value && holds_upper(value)
+		&& (!has_sse || (store_xmm() == pattern<Registers>(value) && read_mxcsr() == (DEFAULT_MXCSR | ROUND_DOWN)));
 }
 
 bool is_clean()
 {
 	const auto x87 = read_x87();
-	return x87.control == 0x37F && x87.tags == 0xFFFF
+	return x87.control == 0x37F && x87.tags == 0xFFFF && (!has_avx || store_upper() == Upper{})
 		&& (!has_sse || (store_xmm() == Registers{} && read_mxcsr() == DEFAULT_MXCSR));
 }
 
@@ -207,7 +263,7 @@ int main()
 	namespace t = fputest::detail;
 	const bool starts_clean = t::is_clean();
 	t::check("a program starts with clean registers", starts_clean);
-	qos::runtime::println("fputest: {}", t::has_sse ? "x87 and SSE" : "no SSE2: only the x87");
+	qos::runtime::println("fputest: {}", t::has_avx ? "x87, SSE and AVX" : t::has_sse ? "x87 and SSE, no AVX" : "no SSE2: only the x87");
 	t::use(7);
 	const std::uint32_t shared[] = {t::start(t::keeps_its_own, 2, threads::Work::LIGHT), t::start(t::stays_clean, t::NO_ARGUMENT, threads::Work::LIGHT),
 		t::start(t::keeps_its_own, 3, threads::Work::LIGHT)};
@@ -232,8 +288,9 @@ int main()
 	}
 #if defined(__x86_64__)
 	// a 64-bit program's own code uses XMM0..7 between (System V: any call may
-	// change them, println does): what calls keep, the x87's and MXCSR
-	t::check("the main thread's are still there", t::top_of_x87() == 7
+	// change them, println does): what is left, the x87's, MXCSR and the upper
+	// halves (nothing in here is compiled for AVX)
+	t::check("the main thread's are still there", t::top_of_x87() == 7 && t::holds_upper(7)
 		&& (!t::has_sse || t::read_mxcsr() == (t::DEFAULT_MXCSR | t::ROUND_DOWN)));
 #else
 	t::check("the main thread's are still there", t::holds(7));

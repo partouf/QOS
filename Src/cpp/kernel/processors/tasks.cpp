@@ -47,8 +47,8 @@ struct Task {
 	bool finished;		// its function returned (set on its own stack, read by the scheduler)
 	std::int64_t rests_until;	// rest(): not its turn before this time (clock::monotonic); 0: at once
 	std::uint32_t is_woken;		// wake() during a rest (wait_for): its turn at once (only atomically)
-	bool has_floating_point;	// floating_point saved (else it hasn't run yet: usermode::run starts it with clean ones)
-	fpu::State floating_point;
+	bool has_floating_point;	// saved in floating_point (else it hasn't run yet: usermode::run starts it with clean ones)
+	fpu::State *floating_point;	// made when the place is first used, then kept with it
 };
 
 } // namespace qos::tasks::detail
@@ -184,7 +184,7 @@ void run_task(SharedCore &core, cpu::Cpu &self, Task &task)
 	threads::swap_running(task.thread);
 	usermode::set_thread_data(task.thread_data);
 	if (task.has_floating_point) {
-		fpu::restore(task.floating_point);
+		fpu::restore(*task.floating_point);
 	}
 	switch_stack(&core.scheduler_esp, task.esp);
 	core.current = nullptr;
@@ -203,7 +203,7 @@ void switch_out(SharedCore &core)
 	task.program = program::swap_running(nullptr);
 	task.thread = threads::swap_running(nullptr);
 	task.thread_data = usermode::thread_data();
-	fpu::save(task.floating_point);
+	fpu::save(*task.floating_point);
 	task.has_floating_point = true;
 	switch_stack(&task.esp, core.scheduler_esp);
 }
@@ -311,7 +311,10 @@ QOS_CALL bool add(cpu::Cpu &target, const cpu::WorkFunction function, void *argu
 	}
 	stacks::Stack base{};
 	stacks::Stack kernel{};
-	if (!stacks::allocate(BASE_STACK_PAGES, base) || !stacks::allocate(KERNEL_STACK_PAGES, kernel)) {
+	if (task->floating_point == nullptr) {
+		task->floating_point = fpu::make_state();
+	}
+	if (task->floating_point == nullptr || !stacks::allocate(BASE_STACK_PAGES, base) || !stacks::allocate(KERNEL_STACK_PAGES, kernel)) {
 		if (base.top != 0) {
 			stacks::free(base);
 		}

@@ -63,7 +63,8 @@ the entry stack stays where it is. It puts the address to go back to at `[RSP]` 
 `RSP` at `[RSP + 8]`, below the program's red zone (the 128 bytes below `RSP`
 a function may use without moving it, which a `SYSCALL` leaves alone). The
 entry (`system_calls.cpp`) keeps the x87 and SSE registers with `FXSAVE64`,
-since this program's own code uses them, and goes back with `RCX` = the
+since this program's own code uses them (AVX's upper halves it leaves alone,
+`Avx.md`), and goes back with `RCX` = the
 address and `R11` = the flags, as Linux does. Two privilege changes more per
 call than `AT_SYSINFO` in the 32-bit image.
 
@@ -293,8 +294,8 @@ QOS's own programs of the same name (`ls`, `cat`) come first.
 
 No `/etc/ld.so.cache` (QOS's `etc/` hasn't one): the loader looks in its
 default directories. Its choice of code by the processor (glibc's ifuncs)
-looks at what the system switched on: QOS switches no AVX on, so none is
-used, also on a processor that has it.
+looks at what the system switched on: AVX too, where the processor has it
+(`Avx.md`).
 
 Tried (2026-12-19), Ubuntu 24.04's programs and libraries (glibc 2.39)
 unchanged: in QEMU `true`, `echo`, `cat`, `ls -l` (libselinux, PCRE2),

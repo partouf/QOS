@@ -1,10 +1,11 @@
 // A copy of the running program (qos::runtime::copy, qos/runtime/programs.h)
 #include "qos/runtime/programs.h"
 #include "qos/abi/syscall.h"
+#include "qos/runtime/floating_point.h"
 #include "qos/runtime/program.h"
 #include "qos/runtime/system_call.h"
 
-#include <cpuid.h>
+#include <alloca.h>
 #include <cstdint>
 #include <expected>
 
@@ -70,17 +71,6 @@ namespace qos::runtime::copying {
 #endif
 }
 
-bool has_fxsr()
-{
-	std::uint32_t eax, ebx, ecx, edx;
-	return __get_cpuid(1, &eax, &ebx, &ecx, &edx) != 0 && (edx & bit_FXSAVE) != 0;
-}
-
-// The x87's and SSE's registers and settings, which a program starts without
-struct alignas(16) FloatingPoint {
-	unsigned char bytes[512];
-};
-
 } // namespace qos::runtime::copying
 
 namespace qos::runtime {
@@ -89,23 +79,14 @@ std::expected<std::uint32_t, run::Result> copy(const run::Sharing sharing)
 {
 	detail::flush_streams();	// else both would write what is in them
 	const auto original = system_call(syscall::PROGRAM);
-	const bool has_fxsr = copying::has_fxsr();
-	copying::FloatingPoint registers;
-	if (has_fxsr) {
-		asm volatile("fxsave %0" : "=m"(registers));
-	} else {
-		asm volatile("fnsave %0\n\tfrstor %0" : "=m"(registers));	// fnsave clears them
-	}
+	auto *const registers = alloca(floating_point::room());	// a program starts without them
+	floating_point::save(registers);
 	const auto answer = copying::copy_here(static_cast<std::uint32_t>(sharing));
 	if ((answer & run::NO_COPY) != 0) {
 		return std::unexpected{static_cast<run::Result>(answer & ~run::NO_COPY)};
 	}
 	if (answer == 0) {
-		if (has_fxsr) {
-			asm volatile("fxrstor %0" : : "m"(registers));
-		} else {
-			asm volatile("frstor %0" : : "m"(registers));
-		}
+		floating_point::restore(registers);
 		crt0::become_copy_of(original);
 	}
 	return answer;

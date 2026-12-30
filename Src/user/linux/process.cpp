@@ -6,6 +6,7 @@
 #include "translation.h"
 
 #include <algorithm>
+#include <alloca.h>
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
@@ -16,6 +17,7 @@
 #include <unistd.h>
 
 #include "qos/modules/memory.h"
+#include "qos/runtime/floating_point.h"
 #include "qos/runtime/programs.h"
 
 namespace linux_layer::process::detail {
@@ -33,16 +35,20 @@ using Handler = void [[gnu::cdecl, gnu::regparm(0)]] (int signal, void *informat
 
 #if defined(__x86_64__)
 // handler(signal, information, context) called with RSP at top (16-aligned
-// here), back on this stack afterwards
+// here), back on this stack afterwards. Its own system calls go on this
+// stack below what is in use of it now: *entry_top.
 using HandlerFunction = Handler *;
 extern "C" void linux_call_on_stack(HandlerFunction handler, std::uint64_t signal, void *information, void *context,
-	std::uintptr_t top);
+	std::uintptr_t top, std::uintptr_t *entry_top);
 asm(R"(
 	.globl linux_call_on_stack
 	.type linux_call_on_stack, @function
 linux_call_on_stack:
 	push rbp
 	mov rbp, rsp
+	mov rax, rsp
+	and rax, -16
+	mov [r9], rax
 	mov rsp, r8
 	and rsp, -16
 	mov rax, rdi
@@ -315,7 +321,6 @@ Delivered deliver(const std::uint32_t signal)
 	// the entry stack below this frame
 	constexpr std::uintptr_t ON_STACK = 0x08000000;	// SA_ONSTACK
 	constexpr std::uintptr_t RED_ZONE = 128;
-	constexpr std::uintptr_t KEPT_BELOW = 256;	// this frame's room below its RSP
 	const auto program_at = detail::program_stack();
 	const auto &alternate = thread.alternate;
 	const bool is_alternate = (action.flags & ON_STACK) != 0 && (alternate.flags & 2) == 0
@@ -323,14 +328,18 @@ Delivered deliver(const std::uint32_t signal)
 	const auto top = is_alternate ? alternate.base + alternate.size : program_at - RED_ZONE;
 	auto &entry_stack = thread.entry_stack;
 	const auto entry_top = entry_stack.top;
-	entry_stack.top = (reinterpret_cast<std::uintptr_t>(__builtin_frame_address(0)) - KEPT_BELOW) & ~std::uintptr_t{15};
+	// the handler may change every register, the system call it comes in
+	// keeps them (its entry only the lower halves of AVX's)
+	auto *const registers = alloca(qos::runtime::floating_point::room());
+	qos::runtime::floating_point::save(registers);
 	threads::unlock();
 	memory::leave_to_program();
 	if (program_at != 0) {
-		detail::linux_call_on_stack(reinterpret_cast<detail::Handler *>(handler), signal, information, context, top);
+		detail::linux_call_on_stack(reinterpret_cast<detail::Handler *>(handler), signal, information, context, top, &entry_stack.top);
 	} else {
 		reinterpret_cast<detail::Handler *>(handler)(static_cast<int>(signal), information, context);
 	}
+	qos::runtime::floating_point::restore(registers);
 	memory::enter_own();
 	threads::lock();
 	threads::current().entry_stack.top = entry_top;

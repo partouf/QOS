@@ -31,6 +31,8 @@ constexpr std::uint32_t EDX_SSE = 1u << 25;
 constexpr std::uint32_t ECX_SSE42 = 1u << 20;		// the crc32 instruction with it
 constexpr std::uint32_t ECX_X2APIC = 1u << 21;		// the local APIC through MSRs
 constexpr std::uint32_t ECX_TSC_DEADLINE = 1u << 24;	// APIC timer "interrupt at TSC value"
+constexpr std::uint32_t ECX_XSAVE = 1u << 26;		// xsave, xrstor, XCR0
+constexpr std::uint32_t ECX_AVX = 1u << 28;
 
 // Extended leaf 0x80000001, EDX
 constexpr std::uint32_t EXT_EDX_NX = 1u << 20;	// no-execute page bit (needs PAE + EFER.NXE)

@@ -851,6 +851,12 @@ build_program() {
 	cp "$OUT/cmake/$1/$1" "$OUT/$1.elf"
 	cp "$OUT/cmake/$1/$1.map" "$OUT/$1.map"
 	$OBJDUMP -d -M intel -C "$OUT/$1.elf" > "$OUT/$1.lst"
+	# the Linux program's AVX registers aren't kept at its system calls
+	# (Docs/Avx.md): nothing in bin/linux may touch them
+	if [ "$1" = linux ] && grep -qP '\tv[a-z0-9]+ .*[xyz]mm[0-9]' "$OUT/linux.lst"; then
+		echo "error: bin/linux uses AVX ($OUT/linux.lst), which are the registers of the program it runs" >&2
+		exit 1
+	fi
 	store_elf "$1"
 }
 

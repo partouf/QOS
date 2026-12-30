@@ -38,7 +38,7 @@ at run time themselves.
 | `x86-64` | SSE2 | every one |
 | `btver1` | SSSE3, SSE4a, POPCNT, LZCNT | the E-350 |
 | `x86-64-v2` | SSE4.2, POPCNT, SSSE3 | Intel since 2008, AMD since 2011; not the E-350 (no SSE4.1/4.2) |
-| `x86-64-v3` | AVX2, BMI | **not on QOS now**: AVX is off, `qos::fpu` keeps 512 bytes with `FXSAVE`. It needs `CR4.OSXSAVE`, `XSAVE` and more room per task: a change to the kernel |
+| `x86-64-v3` | AVX2, BMI | Intel since 2013, AMD since 2015; QOS has AVX on where the processor has it (`Avx.md`) |
 
 `btver1` and `v2` don't contain each other: what a variant needs is a list
 of CPUID features, not a number.
@@ -130,6 +130,5 @@ Each is useful without the ones after it.
 
 - Whether variants are wanted at all, or only steps 1 to 3.
 - A, B or C.
-- Which variants: `v2`, `btver1`, both.
+- Which variants: `v2`, `v3`, `btver1`.
 - The wrong processor: `pkg verify`, a check at boot, or QKernel.
-- Whether AVX is ever switched on (then `v3`).

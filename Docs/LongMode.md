@@ -210,7 +210,7 @@ What was done:
 - `FXSAVE`/`FXRSTOR` from 64-bit code save `XMM0`..`XMM7` and a 32-bit instruction
   pointer; `FXSAVE64`/`FXRSTOR64` (`REX.W`) all 16 XMM registers and the 64-bit
   pointers. A 64-bit program's state needs the `64` forms.
-- AVX would need `CR4.OSXSAVE` and `XCR0`, and `XSAVE`: not on the E-350, not needed.
+- AVX, where the processor has it (not the E-350): `CR4.OSXSAVE`, `XCR0` and `XSAVE` (`Avx.md`).
 - The 64-bit System V ABI assumes SSE for `float` and `double` and for copying
   structs, and a 128-byte **red zone** below `RSP`: ring 0 code needs
   `-mgeneral-regs-only` (QOS's no-SSE rule) and `-mno-red-zone` (an interrupt in ring
