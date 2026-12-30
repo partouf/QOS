@@ -18,9 +18,8 @@ Status: all four milestones done (2026-12-08). Open: a check that no lock is hel
 1. **The boot policy decides which cores are shared**: the module `startup`,
    before it starts programs. By default **AP 1 is shared** on every machine
    that has one (until 2026-12-09 only with exactly one AP); the constant
-   `SHARED_AP` in `startup` says which. Since 2026-12-30 a machine with
-   more than 4 processors shares a second one ("How many shared cores",
-   below).
+   `SHARED_AP` in `startup` says which. More can be shared
+   later ("How many shared cores", below).
 2. **Programs opt in when they are started**: a run option, the sharing
    mode (`programs::Sharing`, the field `programs::Redirect::sharing`):
    `OWN_CORE` (the default: only a core that isn't shared, as today),
@@ -37,12 +36,13 @@ Status: all four milestones done (2026-12-08). Open: a check that no lock is hel
 
 The user's choices (2026-12-30):
 
-- **Two at boot with more than 4 processors** (`startup`,
-  `PROCESSORS_FOR_TWO`), one on smaller machines. The second is the first
-  AP that isn't a hyperthread of AP 1's core. A program or thread goes to
-  the shared core with the fewest tasks and stays there.
+- **One at boot**, AP 1, on every machine. A second one at boot (with more
+  than 4 processors) was tried and taken back: the programs started at boot
+  spread over both and never end, so it could never be given back.
 - **More at any time:** `sudo cores --share N` (`sbin/cores`,
   `cpus::share`, clearance 3 or lower), for a core no program has to itself.
+  A program or thread goes to the shared core with the fewest tasks and
+  stays there.
 - **Given back when asked, once empty:** `sudo cores --unshare N`
   (`cpus::unshare`). The core takes no new programs or threads and is an
   ordinary one again as soon as the last there has ended; nothing is moved
