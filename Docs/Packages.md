@@ -234,6 +234,11 @@ the alternatives are one file per version (the manifest with its
 signature appended, `qossign`'s own format, as one file, and the archive
 in a second version or application), or a change to the service.
 
+**No answer in time.** BinDist runs on serverless functions, which start slowly
+when nobody used them for a while: a GET without an answer within 10 s is made
+again, four times in all, and so is any request whose connection takes that long.
+A download that has begun may stall for 60 s.
+
 ## The package manager: pkg
 
     pkg [--config FILE] [--verbose] update | list [TEXT] | search TEXT | info NAME | install NAME...

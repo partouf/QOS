@@ -19,7 +19,10 @@ namespace bindist::detail {
 using WriteFunction = std::size_t (*)(char *data, std::size_t size, std::size_t count, void *destination);
 
 constexpr std::string_view USER_AGENT = "qos-bindist/1";
-constexpr long CONNECT_SECONDS = 15;
+// BinDist's functions start slowly when nobody used them for a while: ask again
+constexpr long CONNECT_SECONDS = 10;
+constexpr long ANSWER_SECONDS = 10;
+constexpr int ATTEMPTS = 4;
 constexpr long SLOWEST_BYTES_PER_SECOND = 1;
 constexpr long SLOW_SECONDS = 60;	// below that rate for so long: given up
 constexpr long MOST_REDIRECTS = 5;
@@ -40,6 +43,17 @@ Error network_error(const CURLcode code, const char *detail)
 		message += detail;
 	}
 	return Error{ErrorKind::NETWORK, std::move(message)};
+}
+
+// The request made again while nothing of an answer came in time
+template <typename HasArrived>
+CURLcode perform_until_answered(CURL *const handle, HasArrived has_arrived)
+{
+	auto code = curl_easy_perform(handle);
+	for (int attempt = 1; attempt < ATTEMPTS && code == CURLE_OPERATION_TIMEDOUT && !has_arrived(); ++attempt) {
+		code = curl_easy_perform(handle);
+	}
+	return code;
 }
 
 std::size_t append_to_text(char *data, const std::size_t size, const std::size_t count, void *destination)
@@ -239,7 +253,9 @@ Result<std::string> Client::call(const std::string_view method, const std::strin
 	curl_easy_setopt(connection.handle, CURLOPT_URL, url.c_str());
 	curl_easy_setopt(connection.handle, CURLOPT_WRITEFUNCTION, write);
 	curl_easy_setopt(connection.handle, CURLOPT_WRITEDATA, &answer);
-	if (method == std::string_view{"GET"}) {
+	const bool may_repeat = method == std::string_view{"GET"};
+	if (may_repeat) {
+		curl_easy_setopt(connection.handle, CURLOPT_LOW_SPEED_TIME, detail::ANSWER_SECONDS);
 		curl_easy_setopt(connection.handle, CURLOPT_HTTPGET, 1L);
 		curl_easy_setopt(connection.handle, CURLOPT_HTTPHEADER, connection.api_headers);
 	} else {
@@ -248,7 +264,8 @@ Result<std::string> Client::call(const std::string_view method, const std::strin
 		curl_easy_setopt(connection.handle, CURLOPT_POSTFIELDSIZE_LARGE, static_cast<curl_off_t>(body.size()));
 		curl_easy_setopt(connection.handle, CURLOPT_COPYPOSTFIELDS, std::string{body}.c_str());
 	}
-	if (const auto code = curl_easy_perform(connection.handle); code != CURLE_OK) {
+	const auto code = detail::perform_until_answered(connection.handle, [&] { return !may_repeat || !answer.empty(); });
+	if (code != CURLE_OK) {
 		return std::unexpected(detail::network_error(code, connection.error_detail));
 	}
 	long status = 0;
@@ -391,7 +408,7 @@ Result<Downloaded> Client::download(const std::string_view url, const std::strin
 	curl_easy_setopt(connection.handle, CURLOPT_FAILONERROR, 1L);
 	curl_easy_setopt(connection.handle, CURLOPT_WRITEFUNCTION, write);
 	curl_easy_setopt(connection.handle, CURLOPT_WRITEDATA, &arrival);
-	const auto code = curl_easy_perform(connection.handle);
+	const auto code = detail::perform_until_answered(connection.handle, [&arrival] { return arrival.size != 0; });
 	if (arrival.is_too_big) {
 		return fails(Error{ErrorKind::SIZE, "more than the expected " + std::to_string(limit) + " bytes"});
 	}
@@ -446,7 +463,7 @@ Result<std::string> Client::fetch(const DownloadLink &link, const std::uint64_t 
 	curl_easy_setopt(connection.handle, CURLOPT_FAILONERROR, 1L);
 	curl_easy_setopt(connection.handle, CURLOPT_WRITEFUNCTION, write);
 	curl_easy_setopt(connection.handle, CURLOPT_WRITEDATA, &arrival);
-	const auto code = curl_easy_perform(connection.handle);
+	const auto code = detail::perform_until_answered(connection.handle, [&arrival] { return arrival.size != 0; });
 	if (arrival.is_too_big) {
 		return std::unexpected(Error{ErrorKind::SIZE, "more than " + std::to_string(arrival.limit) + " bytes"});
 	}
