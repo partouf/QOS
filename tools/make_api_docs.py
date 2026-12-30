@@ -810,7 +810,7 @@ def syscalls_page(first, calls, documents, names=()):
 
 def module_lists(build_lib):
     lists = {}
-    for name in ("KERNEL_MODULES", "MODULES", "UNPLACED_MODULES"):
+    for name in ("KERNEL_MODULES", "MODULES", "TEST_MODULES"):
         match = re.search(r"^%s=\"([^\"]*)\"" % name, build_lib, re.M)
         lists[name] = match.group(1).split() if match else []
     return lists
@@ -1027,7 +1027,7 @@ def make_site():
     groups = clearance_names(read(PROGRAMS_HEADER))
     lists = module_lists(read(BUILD_LIB))
     kernel_modules = lists["KERNEL_MODULES"]
-    loadable = lists["MODULES"] + lists["UNPLACED_MODULES"]
+    loadable = lists["MODULES"] + lists["TEST_MODULES"]
     headers = sorted(path.stem for path in (ROOT / MODULE_HEADERS).glob("*.h"))
     without_module = [name for name in headers if name not in kernel_modules + loadable]
 

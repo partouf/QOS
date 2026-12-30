@@ -69,7 +69,7 @@ CHANGED_EXPORTS=""
 parts=""
 for name in "$@"; do
 	case $name in
-	modules) parts="$parts $MODULES" ;;
+	modules) parts="$parts $MODULES $TEST_MODULES" ;;
 	programs) parts="$parts $LIBRARIES $PROGRAMS $DATA_PROGRAMS $TEST_PROGRAMS" ;;
 	*) parts="$parts $name" ;;
 	esac
@@ -103,9 +103,11 @@ for part in $parts; do
 		before=$(exports_of "$part")
 		build_module "$part"
 		[ "$before" = "$(exports_of "$part")" ] || CHANGED_EXPORTS="$CHANGED_EXPORTS $part"
-		case " $UNPLACED_MODULES " in
-		*" $part "*) echo "  $OUT/$part.prt (not put into the image: UNPLACED_MODULES)" ;;
-		*) put_part "mods/$part" "$part" -m -c 1 ;;
+		case " $TEST_MODULES " in
+		*" $part "*) if [ -f "$TEST_DISK" ]; then TESTS_CHANGED=1; fi ;;
+		*)
+			put_part "mods/$part" "$part" -m -c 1
+			put_module_files "$IMAGE" "$part" ;;
 		esac
 	elif [ -d "Src/user/libraries/$part" ]; then
 		echo "Library $part"

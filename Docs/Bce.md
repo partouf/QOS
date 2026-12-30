@@ -48,7 +48,7 @@ BAR0 mapped, memory decoding and bus mastering on, INTx off, then
 2. Reset: DMA stopped, bootcode told (step 1), soft reset, the window on
    again, byte order checked (`0x01020304`), bootcode waited for (step 2),
    its VLAN capability acknowledged.
-3. Setup: interrupts masked for good, DMA configuration, the context
+3. Setup: interrupts masked for now, DMA configuration, the context
    memory and its two host pages, the RV2P programs and the five
    processors' images loaded (all but the RXP started), the mailbox queue,
    4 KB pages for RV2P and the send BD reader.
@@ -67,6 +67,29 @@ Then the port is added to `netdev` as `bce N`. The background work
 reads the link from the PHY and, when it changes, sets the MAC's port
 mode (MII, GMII) and duplex.
 
+## Interrupts
+
+Each port sends its interrupts as messages (MSI) to the boot processor
+(QKernel's module `interrupts`), so that nothing has to look for frames
+while there are none. Attached before the port starts, as the chip is set
+up for them, and allowed once it runs:
+
+- **One-shot:** the chip masks itself after each interrupt. The handler
+  only notes the status block's index; `look_after`, right after it, arms
+  the next with that index (`0x84`). If the chip wrote the status block
+  again since, it interrupts at once, so no frame is overlooked.
+- **A link change** goes on interrupting until its attention bit is
+  acknowledged (`0x88` set, `0x8C` clear).
+- **If they don't arrive** the port is polled again, as before there were
+  interrupts: a mistake here must not cut off a rented server.
+  At every look (250 ms) the chip is asked for an interrupt; if the
+  status block moved on and none came, the next is armed again, and after
+  4 such looks in a row the port says so and `is_polled()` is true until
+  the next start (`interrupt_watch.cpp`, host test `bce_interrupts`).
+  Until then frames are still read at every timer tick (10 ms).
+
+Not tried on hardware yet: QEMU has no such chip.
+
 ## The firmware file
 
 `tools/bce_firmware.py` (run by `./build.sh bce`) extracts the b09 images
@@ -79,17 +102,16 @@ change for 4 KB pages (their page field already says 255 BDs a page).
 
 ## Getting it onto a machine
 
-`bce` isn't in the images (`mods/` was full with 25 files until
-2026-12-30):
-`QOS_64=1 ./build.sh bce` builds `Output/x86_64/bce.prt` and `bce.fw`, and
-`tools/make_survey_disk.sh` with `BCE=1` takes `rtl8139`, `g19` and
-`testmod` out of its volume and puts in `mods/bce` and `lib/bce.fw`. With
+`bce` and its firmware are in every image and in the package `qos-system`
+(since 2026-12-30). Without such a card the module does nothing and
+doesn't read the firmware. An install or survey disk:
+`tools/make_survey_disk.sh`. With
 `NETWORK_CONF=file`, a line `bce 0 ADDRESS/PREFIX gateway GATEWAY`.
 
 ## Left out
 
 SerDes ports (5709S, `163A`) and remote PHYs, the 5706/5708, revision A
-chips, interrupts (MSI), checksum and segmentation offloading, jumbo
+chips, MSI-X, checksum and segmentation offloading, jumbo
 frames, multicast (the hash stays empty), flow control, NVRAM access, the
 statistics (the block is written, not read), Wake-on-LAN, stopping a port.
 
@@ -98,6 +120,7 @@ statistics (the block is written, not read), Wake-on-LAN, stopping a port.
 ```
 bce: lib/bce.fw read, release 6.0.17: RXP 38400 TXP 16392 TPAT 9712 COM 22296 CP 23500 RV2P 1 2296 RV2P 2 3720
 bce 0: BCM5716 on PCI 01:00.0, registers at 0xC0000000 (32768 KB, 128 KB mapped)
+bce 0: interrupts: messages (MSI)
 bce 0: chip id 0x5709..., copper, shared memory at 0x..., bootcode X.Y.Z, no management firmware
 bce 0: reset: done, the bootcode answered
 bce 0: context memory: ready
@@ -113,7 +136,8 @@ bce 0: first frame received / first frame sent
 ```
 
 A failing step says which and what it read, then `bce N: not started`.
-Trouble later: `sending stuck: producer P, the chip's consumer C, status
+Trouble later: `its interrupts don't arrive: polled from now on` (above),
+`sending stuck: producer P, the chip's consumer C, status
 block index I` (the chip doesn't take what is sent: a context, mailbox or
 firmware problem), `the chip reports a block error, attention bits ...`
 (a block or processor aborted).

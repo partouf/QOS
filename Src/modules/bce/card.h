@@ -2,12 +2,14 @@
 // One BCM5709/5716 port as a qos::net::NetworkDevice (card.cpp): brought up
 // with bring_up.cpp, then frames through two chains of buffer descriptors
 // in host pages (receive and send), the chip's progress read from the
-// status block it writes. Polled: its interrupts stay masked. The boot
-// processor's background work (look_after) keeps the bootcode's heartbeat,
-// follows the link and reports what goes wrong.
+// status block it writes. Its interrupts are messages (MSI); without
+// them, or when they turn out not to arrive, it is polled. The boot
+// processor's background work (look_after) arms the next interrupt, keeps
+// the bootcode's heartbeat, follows the link and reports what goes wrong.
 
 #include "chip.h"
 #include "firmware_file.h"
+#include "interrupt_watch.h"
 #include "link.h"
 
 #include "qos/net/network_device.h"
@@ -31,14 +33,18 @@ public:
 	Card(std::uintptr_t registers, chip::Location location, std::uint32_t number);
 
 	// Bring the chip up and start receiving and sending; false (with the
-	// reason on the screen) if a step fails
-	bool start(const firmware::Firmware &firmware);
+	// reason on the screen) if a step fails. has_messages: its interrupt is
+	// attached (interrupts::attach, pci::enable_msi).
+	bool start(const firmware::Firmware &firmware, bool has_messages);
 
 	qos::net::MacAddress mac_address() const override;
 	bool is_link_up() const override;
 	bool is_polled() const override;
 	bool send(std::span<const std::byte> frame) override;
 	std::uint32_t receive(std::span<std::byte> buffer) override;
+
+	// In the interrupt: nothing but noted, look_after arms the next one
+	void on_interrupt();
 
 	// On the boot processor, often (uptime::in_background): the heartbeat,
 	// the link, and reports of trouble; never waits for a lock
@@ -53,6 +59,11 @@ private:
 	std::uint16_t hardware_receive_consumer() const;
 	std::uint16_t hardware_send_consumer() const;
 	void reclaim_sent();	// send lock held
+	std::uint16_t status_index() const;
+	void enable_interrupts();
+	void arm_interrupt() const;
+	void acknowledge_interrupt();
+	void watch_interrupts();
 	void watch_link();
 	void watch_sending(std::uint32_t now);
 	void watch_status_block();
@@ -60,7 +71,7 @@ private:
 	chip::Chip chip_;
 	std::uint32_t number_;
 	qos::net::MacAddress mac_{};
-	bool is_started_ = false;
+	bool is_started_ = false;	// only atomically
 	bool has_link_ = false;	// only atomically
 	link::State link_{};
 
@@ -88,6 +99,14 @@ private:
 	std::uint32_t send_bytes_ = 0;
 	std::uint32_t sends_in_flight_ = 0;
 	std::uint32_t frames_sent_ = 0;	// handed to the chip
+
+	// interrupts; the first three only atomically
+	bool has_interrupts_ = false;	// they are on, and arrive
+	bool is_interrupt_noted_ = false;	// one came, the next isn't armed yet
+	std::uint32_t interrupts_ = 0;
+	std::uint16_t noted_index_ = 0;	// of the status block, at that interrupt
+	std::uint16_t acknowledged_index_ = 0;
+	interrupt_watch::Watch interrupt_watch_;
 
 	// the background work's own
 	std::uint32_t last_look_ = 0;

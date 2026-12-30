@@ -20,8 +20,7 @@ constexpr std::uint32_t MANAGEMENT_START_TIMEOUT = 300;	// milliseconds
 constexpr std::uint32_t EARLY_STEPS[] = {0x57090000, 0x57091000, 0x57091010, 0x57091020};
 
 // Coalescing: how many BDs, and how many microseconds, before the chip
-// writes the status block again (the second value of each pair is used
-// while an interrupt is pending; there are none here)
+// writes the status block again (the same while an interrupt is pending)
 constexpr std::uint32_t SEND_TRIP = 20;
 constexpr std::uint32_t RECEIVE_TRIP = 6;
 constexpr std::uint32_t SEND_TICKS = 80;
@@ -267,7 +266,7 @@ bool reset(chip::Chip &chip, const std::uint32_t card)
 bool set_up(chip::Chip &chip, const std::uint32_t card, const firmware::Firmware &firmware,
 	const std::span<const std::uint32_t> context_pages, const bool has_management)
 {
-	chip.write(registers::INTERRUPT_ACKNOWLEDGE, registers::INTERRUPT_MASKED);	// polled: never an interrupt
+	chip.write(registers::INTERRUPT_ACKNOWLEDGE, registers::INTERRUPT_MASKED);
 	chip.read(registers::INTERRUPT_ACKNOWLEDGE);
 	chip.write(registers::DMA_CONFIG, registers::DMA_CONFIG_LITTLE_ENDIAN_HOST | registers::DMA_CONFIG_READ_CHANNELS
 		| registers::DMA_CONFIG_WRITE_CHANNELS | registers::DMA_CONFIG_FIELD_20 | registers::DMA_CONFIG_CLOCK_COMPENSATION);
@@ -312,7 +311,8 @@ qos::net::MacAddress mac_address(chip::Chip &chip)
 }
 
 bool start_blocks(chip::Chip &chip, const std::uint32_t card, const qos::net::MacAddress &mac,
-	const std::uint32_t status_block, const std::uint32_t statistics_block, const bool has_management)
+	const std::uint32_t status_block, const std::uint32_t statistics_block, const bool has_management,
+	const bool has_interrupts)
 {
 	const auto *const m = mac.bytes;
 	chip.write(registers::MAC_ADDRESS_HIGH, std::uint32_t{m[0]} << 8 | m[1]);
@@ -335,7 +335,8 @@ bool start_blocks(chip::Chip &chip, const std::uint32_t card, const qos::net::Ma
 	chip.write(registers::HC_COM_TICKS, 0);
 	chip.write(registers::HC_COMMAND_TICKS, 0);
 	chip.write(registers::HC_CONFIG, registers::HC_CONFIG_RECEIVE_TIMER | registers::HC_CONFIG_SEND_TIMER
-		| registers::HC_CONFIG_COLLECT_STATISTICS);
+		| registers::HC_CONFIG_COLLECT_STATISTICS
+		| (has_interrupts ? registers::HC_CONFIG_ONE_SHOT | registers::HC_CONFIG_IN_INTERRUPT : 0));
 	chip.write(registers::HC_COMMAND, registers::HC_COMMAND_CLEAR_STATISTICS);
 
 	const auto signature = chip.read_shared(registers::SHARED_DEVICE_SIGNATURE);

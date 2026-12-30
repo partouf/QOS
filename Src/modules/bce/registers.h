@@ -16,7 +16,10 @@ constexpr std::uint32_t MISC_CONFIG_WINDOW_ENABLE = 1u << 7;
 constexpr std::uint32_t WINDOW_ADDRESS = 0x78;
 constexpr std::uint32_t WINDOW_DATA = 0x80;
 constexpr std::uint32_t INTERRUPT_ACKNOWLEDGE = 0x84;
+constexpr std::uint32_t INTERRUPT_INDEX_VALID = 1u << 16;	// the low half: the status block index seen, a later one interrupts
 constexpr std::uint32_t INTERRUPT_MASKED = 1u << 18;
+constexpr std::uint32_t ATTENTION_ACKNOWLEDGE_SET = 0x88;	// attention bits seen set
+constexpr std::uint32_t ATTENTION_ACKNOWLEDGE_CLEAR = 0x8C;	// and clear
 constexpr std::uint32_t SWAP_TEST = 0x418;
 constexpr std::uint32_t SWAP_TEST_EXPECTED = 0x01020304;
 
@@ -146,12 +149,15 @@ constexpr std::uint32_t TBDR_CONFIG_FIELD_6 = 0x40;
 
 // Host coalescing (HC): writes the status block
 constexpr std::uint32_t HC_COMMAND = 0x6800;
-constexpr std::uint32_t HC_COMMAND_COALESCE_NOW = 1u << 16;
+constexpr std::uint32_t HC_COMMAND_COALESCE_NOW = 1u << 16;	// the status block written now, with an interrupt
+constexpr std::uint32_t HC_COMMAND_COALESCE_QUIETLY = 1u << 17;	// without
 constexpr std::uint32_t HC_COMMAND_CLEAR_STATISTICS = 1u << 21;
 constexpr std::uint32_t HC_CONFIG = 0x6808;
 constexpr std::uint32_t HC_CONFIG_COLLECT_STATISTICS = 1u << 0;
 constexpr std::uint32_t HC_CONFIG_RECEIVE_TIMER = 1u << 1;
 constexpr std::uint32_t HC_CONFIG_SEND_TIMER = 1u << 2;
+constexpr std::uint32_t HC_CONFIG_ONE_SHOT = 1u << 17;	// an interrupt masks the next, until acknowledged
+constexpr std::uint32_t HC_CONFIG_IN_INTERRUPT = 1u << 18;	// meanwhile the in-interrupt trips and ticks count
 constexpr std::uint32_t HC_ATTENTION_ENABLE = 0x680C;
 constexpr std::uint32_t HC_ATTENTION_LINK = 1u << 0;
 constexpr std::uint32_t HC_STATUS_LOW = 0x6810;

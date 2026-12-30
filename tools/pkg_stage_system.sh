@@ -47,6 +47,8 @@ MODULES=$(list_of MODULES)
 [ -n "$MODULES" ] || { echo "pkg_stage_system: no MODULES in tools/build_lib.sh" >&2; exit 1; }
 # shellcheck disable=SC2086
 stage mods $MODULES
+mkdir -p "$STAGE/system/lib"
+cp "$OUT/bce.fw" "$STAGE/system/lib/bce.fw"	# the module bce reads it
 cp "$OUT/qkernel.prt" "$STAGE/system/QKernel"
 Output/qossign/qossign sign "$SIGNING_KEY" "$STAGE/system/QKernel" > /dev/null
 cat > "$STAGE/pkginfo.json" <<EOF

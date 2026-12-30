@@ -1,7 +1,7 @@
 #!/bin/sh
 # Make Output/test.img: a disk for running the test programs. The QOS
 # volume is the flashable one (Output/qos.img, which holds no test
-# programs), the FAT32 data partition (tools/make_data_disk.sh) gets the
+# programs) with TEST_MODULES in its mods/, the FAT32 data partition (tools/make_data_disk.sh) gets the
 # test programs (TEST_PROGRAMS in tools/build_lib.sh, and the ports' test/
 # programs that ./ports.sh --programs built, such as zexample) in test/,
 # marked executable as QOS marks them (an alias NAME~N.QX, clearance 9:
@@ -30,6 +30,13 @@ for program in $DATA_PROGRAMS $TEST_PROGRAMS; do
 	[ -f "$OUT/$program.prt" ] || { echo "  $program: not built yet (./build.sh $program)"; continue; }
 	path=$(program_file "$program")
 	mcopy -o -i "$TEST_DISK@@$DATA" "$OUT/$program.prt" "::/${path#data/}"
+done
+for module in $TEST_MODULES; do
+	if [ -f "$OUT/$module.prt" ]; then
+		image_put "$TEST_DISK" "mods/$module" "$module" -m -c 1
+	else
+		echo "  $module: not built yet (./build.sh $module)"
+	fi
 done
 for pair in $DATA_SHARE; do
 	from=${pair%%:*}

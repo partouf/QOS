@@ -37,9 +37,10 @@ bool set_up(chip::Chip &chip, std::uint32_t card, const firmware::Firmware &firm
 
 // The MAC address, the status and statistics blocks (physical), the
 // coalescing timers, DMA on, the bootcode's last word, the receive
-// processor and the rest of the blocks started
+// processor and the rest of the blocks started; with has_interrupts the
+// chip masks itself after each interrupt it sends (still masked here)
 bool start_blocks(chip::Chip &chip, std::uint32_t card, const qos::net::MacAddress &mac, std::uint32_t status_block,
-	std::uint32_t statistics_block, bool has_management);
+	std::uint32_t statistics_block, bool has_management, bool has_interrupts);
 
 // The MAC address as the bootcode keeps it in shared memory
 qos::net::MacAddress mac_address(chip::Chip &chip);

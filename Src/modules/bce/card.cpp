@@ -50,6 +50,7 @@ constexpr std::uint32_t FRAME_ERRORS = 0x1Fu << 17;	// checksum, PHY decode, ali
 
 // The status block (the chip writes it; 16-bit fields swapped in pairs)
 constexpr std::uint32_t STATUS_ATTENTION = 0x00;
+constexpr std::uint32_t STATUS_ATTENTION_ACKNOWLEDGED = 0x04;
 constexpr std::uint32_t STATUS_SEND_CONSUMER = 0x0A;
 constexpr std::uint32_t STATUS_RECEIVE_CONSUMER = 0x12;
 constexpr std::uint32_t STATUS_INDEX = 0x36;
@@ -141,7 +142,7 @@ bool Card::allocate_memory()
 		&& receive_buffers_ != 0 && send_chain_ != 0 && send_buffers_ != 0;
 }
 
-bool Card::start(const firmware::Firmware &firmware)
+bool Card::start(const firmware::Firmware &firmware, const bool has_messages)
 {
 	chip_.enable_window();	// before any other register is touched
 	bring_up::Identity identity{};
@@ -174,7 +175,7 @@ bool Card::start(const firmware::Firmware &firmware)
 		return false;
 	}
 	if (!bring_up::start_blocks(chip_, number_, mac_, detail::physical(status_block_), detail::physical(statistics_block_),
-		    identity.has_management)) {
+		    identity.has_management, has_messages)) {
 		return false;
 	}
 	hc_command_ = chip_.read(registers::HC_COMMAND);
@@ -184,8 +185,11 @@ bool Card::start(const firmware::Firmware &firmware)
 		return false;
 	}
 	start_phy();
-	is_started_ = true;
 	last_look_ = uptime::milliseconds();
+	__atomic_store_n(&is_started_, true, __ATOMIC_RELEASE);
+	if (has_messages) {
+		enable_interrupts();
+	}
 	return true;
 }
 
@@ -287,7 +291,79 @@ bool Card::is_link_up() const
 
 bool Card::is_polled() const
 {
-	return true;
+	return !__atomic_load_n(&has_interrupts_, __ATOMIC_ACQUIRE);
+}
+
+std::uint16_t Card::status_index() const
+{
+	detail::barrier();
+	return detail::read16(status_block_ + detail::STATUS_INDEX);
+}
+
+void Card::enable_interrupts()
+{
+	acknowledged_index_ = status_index();
+	__atomic_store_n(&has_interrupts_, true, __ATOMIC_RELEASE);
+	arm_interrupt();
+	chip_.write(registers::HC_COMMAND, hc_command_ | registers::HC_COMMAND_COALESCE_NOW);
+}
+
+// The next interrupt allowed: at once if the status block has moved on since the index acknowledged
+void Card::arm_interrupt() const
+{
+	const std::uint32_t seen = registers::INTERRUPT_INDEX_VALID | acknowledged_index_;
+	chip_.write(registers::INTERRUPT_ACKNOWLEDGE, seen | registers::INTERRUPT_MASKED);
+	chip_.write(registers::INTERRUPT_ACKNOWLEDGE, seen);
+}
+
+void Card::on_interrupt()
+{
+	if (!__atomic_load_n(&is_started_, __ATOMIC_ACQUIRE)) {
+		return;	// left over from before the driver: there may be no status block yet
+	}
+	// the index of now, not of when the next is armed: what comes in between interrupts again
+	noted_index_ = status_index();
+	__atomic_add_fetch(&interrupts_, 1, __ATOMIC_RELAXED);
+	__atomic_store_n(&is_interrupt_noted_, true, __ATOMIC_RELEASE);
+}
+
+void Card::acknowledge_interrupt()
+{
+	if (!__atomic_exchange_n(&is_interrupt_noted_, false, __ATOMIC_ACQ_REL)) {
+		return;
+	}
+	acknowledged_index_ = noted_index_;
+	if (is_polled()) {
+		return;	// given up on meanwhile: it stays masked
+	}
+	// a link change goes on interrupting until the chip hears it was seen
+	const auto attention = detail::read32(status_block_ + detail::STATUS_ATTENTION) & detail::ATTENTION_LINK;
+	const auto acknowledged = detail::read32(status_block_ + detail::STATUS_ATTENTION_ACKNOWLEDGED) & detail::ATTENTION_LINK;
+	if (attention != acknowledged) {
+		chip_.write(attention != 0 ? registers::ATTENTION_ACKNOWLEDGE_SET : registers::ATTENTION_ACKNOWLEDGE_CLEAR,
+			detail::ATTENTION_LINK);
+		chip_.write(registers::HC_COMMAND, hc_command_ | registers::HC_COMMAND_COALESCE_QUIETLY);
+		chip_.read(registers::HC_COMMAND);
+	}
+	arm_interrupt();
+}
+
+// The chip is asked for one at every look (HC_COMMAND_COALESCE_NOW), so
+// this notices without any traffic
+void Card::watch_interrupts()
+{
+	if (is_polled()) {
+		return;
+	}
+	const auto verdict = interrupt_watch_.look(__atomic_load_n(&interrupts_, __ATOMIC_RELAXED),
+		status_index() != acknowledged_index_);
+	if (verdict == interrupt_watch::Verdict::MISSED) {
+		arm_interrupt();
+	} else if (verdict == interrupt_watch::Verdict::GIVE_UP) {
+		chip_.write(registers::INTERRUPT_ACKNOWLEDGE, registers::INTERRUPT_MASKED);
+		__atomic_store_n(&has_interrupts_, false, __ATOMIC_RELEASE);
+		report::say(number_, "its interrupts don't arrive: polled from now on");
+	}
 }
 
 std::uint16_t Card::hardware_receive_consumer() const
@@ -398,9 +474,7 @@ bool Card::send(const std::span<const std::byte> frame)
 
 void Card::look_after()
 {
-	if (!is_started_) {
-		return;
-	}
+	acknowledge_interrupt();
 	const auto now = uptime::milliseconds();
 	if (now - last_pulse_ >= detail::PULSE_INTERVAL) {
 		if (chip_.pulse()) {
@@ -413,6 +487,7 @@ void Card::look_after()
 		return;
 	}
 	last_look_ = now;
+	watch_interrupts();
 	// the status block written now, should the chip's own timers not have
 	chip_.write(registers::HC_COMMAND, hc_command_ | registers::HC_COMMAND_COALESCE_NOW);
 	watch_link();
@@ -469,7 +544,7 @@ void Card::watch_sending(const std::uint32_t now)
 			has_reported_stuck_ = true;
 			auto line = report::line(number_);
 			report::say(line.add("sending stuck: producer ").add_number(producer).add(", the chip's consumer ")
-				.add_number(consumer).add(", status block index ").add_number(detail::read16(status_block_ + detail::STATUS_INDEX)));
+				.add_number(consumer).add(", status block index ").add_number(status_index()));
 		}
 	}
 }

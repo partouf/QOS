@@ -11,6 +11,7 @@
 
 #include "qos/modules/debug.h"
 #include "qos/modules/fs.h"
+#include "qos/modules/interrupts.h"
 #include "qos/modules/memory.h"
 #include "qos/modules/netdev.h"
 #include "qos/modules/pci.h"
@@ -109,6 +110,28 @@ void report_found(const std::uint32_t number, const pci::Device &device, const p
 	report::say(line);
 }
 
+// A port's interrupt (interrupts::attach): on the boot processor, interrupts off
+void on_interrupt(const std::uintptr_t port)
+{
+	reinterpret_cast<card::Card *>(port)->on_interrupt();
+}
+
+// Its interrupt as a message (MSI); whether. Before the port starts, which
+// sets the chip up for it, and for good: a port that then doesn't start
+// may still send one.
+bool take_interrupt(card::Card &port, const std::uint32_t index)
+{
+	interrupts::Message message{};
+	if (!interrupts::attach(on_interrupt, reinterpret_cast<std::uintptr_t>(&port), message)) {
+		return false;
+	}
+	if (!pci::enable_msi(index, message.address, message.data)) {
+		static_cast<void>(interrupts::detach(message.vector));
+		return false;
+	}
+	return true;
+}
+
 // One port: its registers mapped, memory and bus mastering on, started and
 // added to netdev; whether it runs
 bool start_port(const std::uint32_t index, const pci::Device &device, const std::uint32_t number,
@@ -138,7 +161,9 @@ bool start_port(const std::uint32_t index, const pci::Device &device, const std:
 	pci::write(device.bus, device.slot, device.function, pci::COMMAND,
 		(command & 0xFFFF) | pci::COMMAND_MEMORY | pci::COMMAND_BUS_MASTER | pci::COMMAND_NO_INTERRUPTS);
 	auto *port = new card::Card{mapped, chip::Location{device.bus, device.slot, device.function}, number};
-	if (!port->start(*firmware)) {
+	const bool has_messages = take_interrupt(*port, index);
+	report::say(number, has_messages ? "interrupts: messages (MSI)" : "interrupts: none to be had, polled");
+	if (!port->start(*firmware, has_messages)) {
 		report::say(number, "not started (the line above says why)");
 		return false;	// the port and its memory stay: rare, and the chip may still use the memory
 	}
@@ -166,16 +191,16 @@ namespace bce::cards {
 void find()
 {
 	detail::running = new std::vector<card::Card *>;
-	const auto *firmware = detail::read_firmware();
+	const firmware::Firmware *firmware = nullptr;	// read for the first port found
 	std::uint32_t number = 0;
 	pci::Device device;
 	for (std::uint32_t index = 0; pci::device(index, device); ++index) {
 		if (detail::is_supported(device)) {
+			if (number == 0) {
+				firmware = detail::read_firmware();
+			}
 			detail::start_port(index, device, number++, firmware);
 		}
-	}
-	if (number == 0) {
-		debug::print("bce: no BCM5709/5716 found\n");
 	}
 	if (!detail::running->empty() && !uptime::in_background(&detail::look_after_all, 0)) {
 		debug::print("bce: no room for its background work: no heartbeat to the bootcode, the link isn't followed\n");

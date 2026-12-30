@@ -114,7 +114,7 @@ fi
 step_modules() {
 compile_db modules $*
 echo Modules
-for module in ${*:-$MODULES}; do
+for module in ${*:-$MODULES $TEST_MODULES}; do
 	build_module "$module"
 done
 }
@@ -193,6 +193,7 @@ for program in $PROGRAMS; do
 done
 for module in $MODULES; do
 	image_put Output/qos.img "mods/$module" "$module" -m -c 1 --grow
+	put_module_files Output/qos.img "$module"
 done
 for data_file in $DATA_FILES; do
 	image_put Output/qos.img "etc/$data_file" "$data_file" -c "$(data_file_clearance "$data_file")" --grow

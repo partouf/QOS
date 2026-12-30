@@ -511,10 +511,16 @@ PARTITION_TABLE="Src/modules/ata/partition_table.cpp Src/modules/ata/mbr.cpp Src
 # The modules (Src/modules/NAME, file mods/NAME), in build order: a module
 # after those whose import libraries it links against. To add one: a case
 # in build_module and its name here.
-MODULES="testmod serial pci ata fs channels userenv netdev e1000 r8169 rtl8139 netstack netsockets netterm thermal probe perf usb g19 radeon bochsvga display hdaudio hotkeys startup"
-# Modules built (./build.sh NAME) but not put into the images: an image that needs one gets it itself (tools/make_survey_disk.sh
-# BCE=1 puts in bce and its firmware, lib/bce.fw)
-UNPLACED_MODULES="bce"
+MODULES="serial pci ata fs channels userenv netdev e1000 r8169 rtl8139 bce netstack netsockets netterm thermal probe perf usb g19 radeon bochsvga display hdaudio hotkeys startup"
+# Modules only for the test programs (hello and perftest call testmod): not
+# in the images, tools/make_test_disk.sh puts them on the test disk
+TEST_MODULES="testmod"
+# put_module_files IMAGE NAME: what module NAME reads, besides itself
+put_module_files() {
+	case $2 in
+	bce) qosfs_run "$1" put -c 1 --grow "$OUT/bce.fw" lib/bce.fw ;;
+	esac
+}
 build_module() {
 	imports="-z now --hash-style=sysv --as-needed"
 	case $1 in
@@ -532,7 +538,7 @@ build_module() {
 	e1000) LINK_EXTRA="$imports $OUT/libpci.so $OUT/libnetdev.so $OUT/libinterrupts.so" link_module e1000 Src/modules/e1000 ;;
 	r8169) LINK_EXTRA="$imports $OUT/libpci.so $OUT/libnetdev.so $OUT/libuptime.so $OUT/libinterrupts.so" link_module r8169 Src/modules/r8169 ;;
 	rtl8139) LINK_EXTRA="$imports $OUT/libpci.so $OUT/libnetdev.so $OUT/libuptime.so" link_module rtl8139 Src/modules/rtl8139 ;;
-	bce) LINK_EXTRA="$imports $OUT/libpci.so $OUT/libnetdev.so $OUT/libuptime.so $OUT/libfs.so" \
+	bce) LINK_EXTRA="$imports $OUT/libpci.so $OUT/libnetdev.so $OUT/libuptime.so $OUT/libfs.so $OUT/libinterrupts.so" \
 		link_module bce Src/modules/bce Src/cpp/common/text_line.cpp
 		# its firmware, from the third-party header (Docs/Bce.md)
 		if [ ! -f "$OUT/bce.fw" ] || [ third_party/bce/if_bcefw.h -nt "$OUT/bce.fw" ] || [ tools/bce_firmware.py -nt "$OUT/bce.fw" ]; then

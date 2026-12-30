@@ -16,14 +16,10 @@
 # logs in with, a line each) for sshd: that user is made, without a password.
 # sbin/probed is left out either way: it answers anyone (Lua, port 7070);
 # with NETWORK_CONF sbin/nettermd too (a terminal over telnet, no login).
-# A network.conf for a server with a Broadcom BCM5709/5716 (BCE=1 below):
+# A network.conf for a server with a Broadcom BCM5709/5716:
 #   loopback 0 127.0.0.1/8
 #   bce 0 203.0.113.10/24 gateway 203.0.113.1
 # (bce 0 is the first port pci lists, 01:00.0 on a PowerEdge R210 II.)
-# BCE=1 puts the module bce (Docs/Bce.md; built with ./build.sh bce, kept out
-# of the images) into mods/ and its firmware into lib/bce.fw,
-# and takes out modules a server has no use for to make room: rtl8139, g19,
-# testmod (no other module imports them).
 # ISO=path makes a CD image instead, for a server's virtual media (an iDRAC,
 # whose USB disk QOS can't read): GRUB loads memdisk with only the QOS part
 # (a disk in memory may be 32MB, the QOS file system's reach), so the
@@ -101,17 +97,6 @@ if [ "$QOS_RELEASE" = 1 ]; then
 fi
 if "$QOSFS" "$volume" cat sbin/probed > /dev/null 2>&1; then	# a release image has none
 	qosfs_run "$volume" rm sbin/probed
-fi
-if [ -n "$BCE" ]; then
-	if [ ! -f "$OUT/bce.prt" ] || [ ! -f "$OUT/bce.fw" ]; then
-		echo "make_survey_disk: BCE needs $OUT/bce.prt and $OUT/bce.fw: QOS_64=1 ./build.sh bce" >&2
-		exit 1
-	fi
-	for unused in rtl8139 g19 testmod; do
-		qosfs_run "$volume" rm "mods/$unused"
-	done
-	qosfs_run "$volume" put -m -c 1 --grow "$OUT/bce.prt" mods/bce
-	qosfs_run "$volume" put -c 1 --grow "$OUT/bce.fw" lib/bce.fw
 fi
 if [ -n "$NETWORK_CONF" ]; then
 	qosfs_run "$volume" put "$NETWORK_CONF" etc/network.conf
