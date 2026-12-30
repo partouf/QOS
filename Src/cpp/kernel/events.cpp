@@ -1,5 +1,6 @@
 // The event system, kernel side (see qos/kernel/events.h)
 #include "qos/kernel/events.h"
+#include "qos/kernel/threads.h"
 #include "qos/spinlock.h"
 #include "qos/memory.h"
 
@@ -33,6 +34,7 @@ struct Mailbox {
 	std::uint32_t head;
 	std::uint32_t count;
 	std::uint32_t lost_count;	// events dropped since the last LOST: LOST comes first
+	bool is_waited_for;	// a flow prepared to wait since the last event: the next one wakes it
 };
 
 struct Subscription {
@@ -46,7 +48,8 @@ struct Subscription {
 // No member initialisers: zero, in .bss
 // Every public function holds it while it uses the tables (interrupts
 // off: the keyboard publishes from its handler). Only memory work happens
-// under it, never anything slow.
+// under it, never anything slow. Taken before the locks of qos::threads and
+// qos::tasks (waking).
 SpinLock tables_lock;
 Topic topics[TOPICS];
 Mailbox mailboxes[MAILBOXES];
@@ -103,7 +106,7 @@ bool same_message(const Event &a, const Event &b)
 // Into the mailbox, after everything waiting there (the order never
 // changes). merge (a MERGE topic): an event equal to the newest waiting
 // one replaces it (the newer sequence). Dropped and counted (LOST) if the
-// mailbox is full.
+// mailbox is full. Wakes who waits for it.
 void deliver(Mailbox &mailbox, const Event &event, const bool merge)
 {
 	if (merge && mailbox.count != 0) {
@@ -115,10 +118,14 @@ void deliver(Mailbox &mailbox, const Event &event, const bool merge)
 	}
 	if (mailbox.count == MAILBOX_SIZE) {
 		++mailbox.lost_count;
-		return;
+	} else {
+		mailbox.events[(mailbox.head + mailbox.count) % MAILBOX_SIZE] = event;
+		++mailbox.count;
 	}
-	mailbox.events[(mailbox.head + mailbox.count) % MAILBOX_SIZE] = event;
-	++mailbox.count;
+	if (mailbox.is_waited_for) {
+		mailbox.is_waited_for = false;
+		threads::wake_for_mailbox(id_of(mailboxes, mailbox));
+	}
 }
 
 // A topic and everything subscribed to it: CLOSED to each subscriber
@@ -333,6 +340,22 @@ void release(const Owner program)
 			release_slot(mailbox);
 		}
 	}
+}
+
+bool prepare_wait(const Id mailbox)
+{
+	if (!threads::prepare_wake(mailbox)) {
+		return false;
+	}
+	{
+		const SpinLock::Hold hold{tables_lock};
+		if (auto *mailbox_slot = slot_of(mailboxes, mailbox)) {
+			mailbox_slot->is_waited_for = true;
+			return true;
+		}
+	}
+	threads::cancel_wake();
+	return false;
 }
 
 std::uint32_t waiting_count(const Id mailbox)

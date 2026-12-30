@@ -194,7 +194,8 @@ Each ends in something visible and leaves the system working.
    It is behind every wait: `uptime::nap` (so netstack's
    `polling::rest()`, unchanged), `channels`' terminal input (200 µs),
    `EVENT_WAIT` (200 µs, for programs on any core now: it rested with
-   `pause` before), the system call `YIELD` with a time in EBX (0: a plain
+   `pause` before; since 2026-12-30 these two sleep until an event wakes
+   them, `Docs/Kernel.md`, Events), the system call `YIELD` with a time in EBX (0: a plain
    yield), which libposix's `nanosleep` uses between clock reads (at most
    1 ms) and `sched_yield` with 0. No lock is held at any of them (checked
    by reading; there is no check in `yield` yet). Tested with `SMP=2` and

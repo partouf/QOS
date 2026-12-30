@@ -194,8 +194,9 @@ scheduling per core.
       `programs::IfNoFreeCore`: `DONT_RUN` (done: `FAILED` when no AP is free)
       or `WAIT` (see below). The kernel stays on the BSP; with `SMP=1` no
       program runs. Per processor now: a GDT with its TSS, `usermode`'s kernel
-      stack and return point, `program::current()`. `EVENT_WAIT` polls,
-      resting in between (an AP gets no timer or keyboard interrupt). One
+      stack and return point, `program::current()`. `EVENT_WAIT` polled then,
+      resting in between (an AP gets no timer or keyboard interrupt); now the
+      event wakes it (`Docs/Kernel.md`, Events). One
       program at a time (`run` waits for it with `sti; hlt`), so frames and
       paging need no lock yet. Tested: the boot's programs and `bin/typing`
       with keys on CPU 1 (KVM, TCG), `fstest` 14/14 and `evtest` 33/33 (twice)

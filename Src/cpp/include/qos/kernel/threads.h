@@ -12,6 +12,7 @@
 #include "qos/qos.h"
 #include "qos/kernel/program.h"
 #include "qos/kernel/tasks.h"
+#include "qos/modules/events.h"
 #include "qos/modules/threads.h"
 
 #include <cstdint>
@@ -76,7 +77,7 @@ QOS_CALL std::uint32_t wake_waiting(std::uintptr_t address, std::uint32_t count)
 // Waits a module ends (::threads::prepare_wake, wait_for_wake, cancel_wake,
 // wake): one slot per waiting flow, named by its program's number and its
 // thread id (both never reused: a wake for a flow that ended finds nothing)
-QOS_CALL bool prepare_wake();
+QOS_CALL bool prepare_wake(std::uint32_t mailbox = ::events::NONE);	// an event in mailbox wakes it too (events::prepare_wait)
 QOS_CALL ::threads::WaitResult wait_for_wake(std::uint32_t timeout_microseconds);
 QOS_CALL void cancel_wake();
 QOS_CALL bool wake(std::uint32_t program_number, std::uint32_t thread);
@@ -96,6 +97,10 @@ QOS_CALL void ask_to_end(program::Program &program, std::uint32_t exit_code);
 // woken by each thread's end), and free their slots. On the main thread's
 // core, before program::end.
 QOS_CALL void end_all(program::Program &program);
+
+// Every flow that prepared for mailbox woken: an event came in
+// (qos::events, under its tables' lock; also from interrupt handlers)
+QOS_CALL void wake_for_mailbox(std::uint32_t mailbox);
 
 // The id of the thread running on this core, ::threads::MAIN if none
 // (a program's first thread)

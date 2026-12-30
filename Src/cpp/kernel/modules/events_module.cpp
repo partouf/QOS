@@ -58,6 +58,11 @@ bool events::publish(const std::span<const char> in)
 	return qos::events::publish(qos::events::RING0, event);
 }
 
+bool events::prepare_wait(const std::uint32_t mailbox)
+{
+	return qos::events::prepare_wait(mailbox);
+}
+
 bool events::receive(const std::uint32_t mailbox, const std::span<char> out)
 {
 	Event event;
@@ -78,6 +83,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<events::subscribe>("subscribe", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<events::unsubscribe>("unsubscribe", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<static_cast<bool (*)(std::span<const char>)>(events::publish)>("publish", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<events::prepare_wait>("prepare_wait", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>)>(events::receive)>("receive", qos::module_api::MODULES_ONLY),
 };
 

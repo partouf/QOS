@@ -269,7 +269,7 @@ QOS_CALL std::uint32_t wake_waiting(const std::uintptr_t address, const std::uin
 	return woken;
 }
 
-QOS_CALL bool prepare_wake()
+QOS_CALL bool prepare_wake(const std::uint32_t mailbox)
 {
 	auto *program = program::caller();
 	if (program == nullptr) {
@@ -285,7 +285,7 @@ QOS_CALL bool prepare_wake()
 	if (slot == nullptr || detail::is_ending(*program)) {
 		return false;
 	}
-	*slot = detail::FlowWaiter{program, program->number, thread, {}};
+	*slot = detail::FlowWaiter{program, program->number, thread, mailbox, {}};
 	tasks::prepare(slot->waiter);	// a wake() from now on counts, also one before wait_for_wake
 	return true;
 }
@@ -339,6 +339,16 @@ QOS_CALL bool wake(const std::uint32_t program_number, const std::uint32_t threa
 		}
 	}
 	return false;
+}
+
+QOS_CALL void wake_for_mailbox(const std::uint32_t mailbox)
+{
+	const SpinLock::Hold hold{detail::word_lock};
+	for (auto &slot : detail::flow_waiters) {
+		if (slot.program != nullptr && slot.mailbox == mailbox) {
+			tasks::wake(slot.waiter);
+		}
+	}
 }
 
 QOS_CALL std::uint32_t current_id()

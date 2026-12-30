@@ -468,7 +468,7 @@ flowchart TD
     W -- "ring 3, running" --> R3["END_VECTOR interrupts it:<br/>irq_handler(vector, interrupted), its cs is ring 3<br/>→ end_if_asked → usermode::exit"]
     W -- "in a system call<br/>or module call" --> SC["the IPI sees ring 0: nothing;<br/>syscall_handler / module_call_handler<br/>check end_if_asked on the way out"]
     W -- "waiting in join" --> JN["end_all woke it: join returns false,<br/>then the module call's check on the way out"]
-    W -- "waiting in EVENT_WAIT" --> EW["its loop sees is_ending:<br/>returns ERROR, then the check on the way out"]
+    W -- "waiting in EVENT_WAIT" --> EW["ask_to_end woke it, is_ending is set:<br/>returns ERROR, then the check on the way out"]
     W -- "a task on a shared core,<br/>switched out (in YIELD, rest, wait)" --> SW["it is inside a call:<br/>the check on the way out, at its next turn"]
     W -- "handed over, not begun yet" --> NB["run_thread checks is_ending first:<br/>ENDED without entering ring 3"]
     W -- "checked in run_thread just before,<br/>not in ring 3 yet" --> RACE["interrupts are off there; the IPI waits<br/>and arrives right after IRET into ring 3<br/>→ as the first case"]
@@ -683,7 +683,7 @@ and twice in a row from `sh`.
 
 ## Limits and what is still open
 
-- **Polling left**: `start`'s `WAIT` (for a free core), `EVENT_WAIT` and
+- **Polling left**: `start`'s `WAIT` (for a free core) and
   a forwarded call's wait still rest and look again; they could move onto
   `Waiter`.
 - **Not thread-safe yet**: the runtime's own streams

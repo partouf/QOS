@@ -34,6 +34,7 @@ struct FlowWaiter {
 	program::Program *program;	// nullptr: a free slot
 	std::uint32_t program_number;	// with thread: who wake() names
 	std::uint32_t thread;		// threads::current_id(): MAIN in a program's first thread
+	std::uint32_t mailbox;		// an event in it wakes the flow too (wake_for_mailbox); events::NONE: none
 	tasks::Waiter waiter;
 };
 extern GrowingTable<WordWaiter> word_waiters;

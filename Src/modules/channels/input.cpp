@@ -8,6 +8,7 @@
 #include "qos/modules/events.h"
 #include "qos/modules/programs.h"
 #include "qos/modules/keyboard.h"
+#include "qos/modules/threads.h"
 #include "qos/modules/uptime.h"
 
 #include <cstddef>
@@ -20,7 +21,10 @@ namespace channels::input::detail {
 
 constexpr std::size_t MAX_TYPING = 255;	// characters in one line
 constexpr std::size_t MAX_TYPED = 4096;	// typed and not read yet: more is dropped
-constexpr std::uint32_t KEY_WAIT_MICROSECONDS = 10000;	// between two looks: nobody types faster, and none is lost
+// Text that came another way than by a key (inject), key: the terminal;
+// for the mailboxes here only, it wakes the reader
+constexpr std::string_view TYPED_TOPIC = "channels.typed";
+constexpr std::uint32_t TYPED = 1;
 
 // One terminal's input (input_lock)
 struct TerminalInput {
@@ -33,12 +37,14 @@ struct TerminalInput {
 	// between the two (a program switching to raw as a key is typed)
 	std::uint32_t last_key = 0;
 	std::uint32_t last_modifiers = 0;
+	std::uint32_t mailbox = events::NONE;	// keyboard::TOPIC's and TYPED_TOPIC's events for this terminal
 	bool last_key_sent = true;	// its bytes are in already (or it was typed): the CHAR after it is dropped
 };
 
 TerminalInput *inputs[TERMINALS];	// made by init()
-std::uint32_t keys_mailbox;	// keyboard::TOPIC
-qos::SpinLock input_lock;	// the mailbox and every TerminalInput
+std::uint32_t keys_topic;	// keyboard::TOPIC
+std::uint32_t typed_topic;	// TYPED_TOPIC
+qos::SpinLock input_lock;	// every TerminalInput and its mailbox
 
 // One typed character into a canonical terminal's line, echoed
 void type(const std::uint32_t index, const char c)
@@ -118,26 +124,44 @@ void raw_key(const std::uint32_t index, const events::Event &event)
 	add_raw(index, bytes);
 }
 
-// The keys pressed since, each for the terminal shown when it was typed
-void take_keys()
+// The keys pressed since while terminal index was shown; dropped if no
+// program reads it
+void take_keys(const std::uint32_t index)
 {
+	auto &input = *inputs[index];
 	events::Event event{};
-	while (events::receive(keys_mailbox, event)) {
-		if (event.key >= TERMINALS || !connections::has_reader(event.key)) {
+	while (events::receive(input.mailbox, event)) {
+		if (event.topic != keys_topic || !connections::has_reader(index)) {
 			continue;
 		}
-		auto &input = *inputs[event.key];
 		if ((input.modes & MODE_CANONICAL) == 0) {
-			raw_key(event.key, event);
+			raw_key(index, event);
 		} else if (event.kind == keyboard::KEY_DOWN) {
 			input.last_key = keyboard::key_of(event.data[0]);
 			input.last_modifiers = keyboard::modifiers(event.data[1]);
 			input.last_key_sent = false;	// its CHAR types it
 		} else if (event.kind == keyboard::CHAR && !input.last_key_sent) {
 			input.last_key_sent = true;
-			type(event.key, keyboard::character(event.data[0]));
+			type(index, keyboard::character(event.data[0]));
 		}
 	}
+}
+
+// Input without a key (input_lock held): whoever waits for it looks
+void wake_reader(const std::uint32_t index)
+{
+	static_cast<void>(events::publish(events::Event{typed_topic, TYPED, index, 0, {}}));
+}
+
+// What read() gives now (input_lock held): up to data's size, 0 if nothing
+std::uint32_t take_typed(const std::uint32_t index, const std::span<char> data)
+{
+	take_keys(index);
+	auto &input = *inputs[index];
+	const auto count = input.typed.size() < data.size() ? input.typed.size() : data.size();
+	memcpy(data.data(), input.typed.data(), count);
+	input.typed.erase(0, count);
+	return count;
 }
 
 } // namespace channels::input::detail
@@ -146,12 +170,26 @@ namespace channels::input {
 
 bool init()
 {
-	for (auto &input : detail::inputs) {
-		input = new detail::TerminalInput;
+	detail::keys_topic = events::find_topic(keyboard::TOPIC);
+	detail::typed_topic = events::create_topic(detail::TYPED_TOPIC, events::MODULES_ONLY | events::MERGE);
+	for (std::uint32_t terminal = 0; terminal < TERMINALS; ++terminal) {
+		auto *input = new detail::TerminalInput;
+		input->mailbox = events::new_mailbox();
+		if (events::subscribe(input->mailbox, detail::keys_topic, terminal) == events::NONE
+			|| events::subscribe(input->mailbox, detail::typed_topic, terminal) == events::NONE) {
+			return false;
+		}
+		detail::inputs[terminal] = input;
 	}
-	detail::keys_mailbox = events::new_mailbox();
-	return detail::keys_mailbox != events::NONE
-		&& events::subscribe(detail::keys_mailbox, events::find_topic(keyboard::TOPIC), events::ANY) != events::NONE;
+	return true;
+}
+
+void take_keys()
+{
+	for (std::uint32_t terminal = 0; terminal < TERMINALS; ++terminal) {
+		const qos::SpinLock::Hold hold{detail::input_lock};
+		detail::take_keys(terminal);
+	}
 }
 
 std::uint32_t read(const std::uint32_t terminal, const std::span<char> data, const std::uint32_t milliseconds)
@@ -159,30 +197,40 @@ std::uint32_t read(const std::uint32_t terminal, const std::span<char> data, con
 	if (data.empty() || terminal >= TERMINALS) {
 		return 0;
 	}
-	auto &input = *detail::inputs[terminal];
+	constexpr std::uint32_t LONGEST_MS = 4000000;	// in microseconds still a 32-bit number
+	const auto mailbox = detail::inputs[terminal]->mailbox;
 	const auto start = uptime::milliseconds();
+	bool is_prepared = false;	// the look after preparing decides: what comes later wakes
 	for (;;) {
+		std::uint32_t count = 0;
 		{
 			const qos::SpinLock::Hold hold{detail::input_lock};
-			detail::take_keys();
-			if (!input.typed.empty()) {
-				const auto count = input.typed.size() < data.size() ? input.typed.size() : data.size();
-				memcpy(data.data(), input.typed.data(), count);
-				input.typed.erase(0, count);
-				return count;
+			count = detail::take_typed(terminal, data);
+		}
+		const auto waited = uptime::milliseconds() - start;
+		if (count != 0 || (milliseconds != NO_TIME_LIMIT && waited >= milliseconds)) {
+			if (is_prepared) {
+				threads::cancel_wake();
 			}
+			return count;
 		}
-		if (milliseconds != NO_TIME_LIMIT && uptime::milliseconds() - start >= milliseconds) {
-			return 0;
+		if (!is_prepared) {
+			is_prepared = events::prepare_wait(mailbox);
+			if (!is_prepared) {
+				return 0;	// the program is being ended
+			}
+			continue;
 		}
-		uptime::nap(detail::KEY_WAIT_MICROSECONDS);	// keys come in on the boot processor; on a shared core the others run meanwhile
+		const auto left = milliseconds == NO_TIME_LIMIT ? 0 : milliseconds - waited;	// 0: no limit
+		static_cast<void>(threads::wait_for_wake((left < LONGEST_MS ? left : LONGEST_MS) * 1000));
+		is_prepared = false;
 	}
 }
 
 std::uint32_t available(const std::uint32_t terminal)
 {
 	const qos::SpinLock::Hold hold{detail::input_lock};
-	detail::take_keys();
+	detail::take_keys(terminal);
 	return static_cast<std::uint32_t>(detail::inputs[terminal]->typed.size());
 }
 
@@ -199,6 +247,7 @@ void set_mode(const std::uint32_t terminal, const std::uint32_t modes, const std
 	if ((modes & MODE_CANONICAL) == 0 && (input.modes & MODE_CANONICAL) != 0) {
 		input.typed += input.typing;	// what is typed so far: read gives it now
 		input.typing.clear();
+		detail::wake_reader(terminal);
 	}
 	input.modes = modes & DEFAULT_MODES;
 	input.modes_by = by;
@@ -240,6 +289,7 @@ bool inject(const std::uint32_t terminal, const std::span<const char> text)
 		input.modes &= ~MODE_ECHO;	// the client shows what it sends itself
 		detail::add_raw(terminal, bytes);
 		input.modes |= had_echo;
+		detail::wake_reader(terminal);
 		return true;
 	}
 	for (const char c : text) {
@@ -250,6 +300,7 @@ bool inject(const std::uint32_t terminal, const std::span<const char> text)
 	if (!input.typed.empty() && input.typed.back() != '\n') {
 		input.typed += '\n';	// what came is a whole line
 	}
+	detail::wake_reader(terminal);
 	return true;
 }
 

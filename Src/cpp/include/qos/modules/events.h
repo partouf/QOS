@@ -8,7 +8,7 @@
 // Whoever wants them subscribes a mailbox (a queue of its own) to the
 // topic, optionally for one key only, and takes them out with receive()
 // when it likes; nothing of the subscriber runs when an event is
-// published.
+// published, but a flow that waits for one is woken (prepare_wait).
 //
 // An event is a small message: what happened (kind), what it is about
 // (key, which subscriptions filter on) and 16 bytes of data whose meaning
@@ -124,6 +124,15 @@ bool unsubscribe(std::uint32_t mailbox, std::uint32_t subscription);
 {
 	return publish(std::span<const char>{reinterpret_cast<const char *>(&event), sizeof(event)});
 }
+
+// events::prepare_wait(mailbox) -> threads::prepare_wake (qos/modules/threads.h),
+// with an event in mailbox waking the calling flow too: after it, look
+// (receive, and whatever else counts), then threads::wait_for_wake(timeout), or
+// threads::cancel_wake() if it was there. An event after prepare_wait isn't
+// missed, also when another flow takes it out. Several flows may wait for one
+// mailbox: each event wakes them all. False: no program to wait for, it is
+// being ended, no such mailbox, or no room.
+[[nodiscard]] bool prepare_wait(std::uint32_t mailbox);
 
 // events::receive(mailbox, event) -> the oldest event of mailbox, through
 // a byte span of exactly sizeof(Event); false if there is none (or mailbox

@@ -45,9 +45,9 @@ constexpr Owner RING0 = 0;
 constexpr Id NONE = ::events::NONE;
 
 constexpr std::uint32_t TOPICS = 32;
-constexpr std::uint32_t MAILBOXES = 16;
+constexpr std::uint32_t MAILBOXES = 32;
 constexpr std::uint32_t MAILBOX_SIZE = 32;	// events
-constexpr std::uint32_t SUBSCRIPTIONS = 64;
+constexpr std::uint32_t SUBSCRIPTIONS = 128;
 constexpr std::uint32_t MAX_TOPIC_NAME = 24;
 
 constexpr std::uint32_t MODULES_ONLY = ::events::MODULES_ONLY;	// topic flag: programs can't subscribe
@@ -88,6 +88,10 @@ bool publish(Owner caller, Event event);
 
 // How many events wait in mailbox (LOST counts as one); 0 if there is no such mailbox
 std::uint32_t waiting_count(Id mailbox);
+
+// The calling flow gets ready to wait for an event in mailbox:
+// ::events::prepare_wait. Not under a lock.
+bool prepare_wait(Id mailbox);
 
 // The oldest event of mailbox; false if there is none (or no such mailbox)
 bool receive(Id mailbox, Event &event);

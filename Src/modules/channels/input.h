@@ -22,9 +22,14 @@ bool init();
 
 // Wait for input in terminal (a whole line, or in raw mode any bytes), at
 // most milliseconds (NO_TIME_LIMIT: for good), and give up to data's size
-// of it; 0 if nothing came in time. Rests while it waits (uptime::nap: on
-// a shared core the other programs run).
+// of it; 0 if nothing came in time, or the program is being ended. Sleeps
+// while it waits: a key for this terminal wakes it.
 std::uint32_t read(std::uint32_t terminal, std::span<char> data, std::uint32_t milliseconds);
+
+// The keys typed since into their terminals, on the boot processor
+// (background): echoed and kept for a program that reads later (typing
+// ahead), dropped on a terminal that nobody reads
+void take_keys();
 
 // The bytes read would give now without waiting
 std::uint32_t available(std::uint32_t terminal);

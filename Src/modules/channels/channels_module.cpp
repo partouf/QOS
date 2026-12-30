@@ -56,6 +56,7 @@ namespace channels::detail {
 void in_background(std::uintptr_t)
 {
 	streams::forget_ended();
+	input::take_keys();
 	screen::draw_waiting();
 }
 

@@ -524,7 +524,7 @@ build_module() {
 		link_module ata Src/modules/ata Src/cpp/common/text_line.cpp Src/cpp/common/guid.cpp ;;
 	fs) LINK_EXTRA="$imports $OUT/libata.so $OUT/libevents.so $OUT/libdebug.so $OUT/libprograms.so $OUT/librandomness.so $OUT/libuptime.so $OUT/libthreads.so" \
 		link_module fs Src/modules/fs $PARTITION_TABLE $CONFIG_FILE Src/cpp/common/qos_fs.cpp Src/cpp/common/text_line.cpp Src/cpp/common/guid.cpp Src/cpp/common/cpuid.cpp ;;
-	channels) LINK_EXTRA="$imports $OUT/libfs.so $OUT/libevents.so $OUT/libdebug.so $OUT/libprograms.so $OUT/libuptime.so" \
+	channels) LINK_EXTRA="$imports $OUT/libfs.so $OUT/libevents.so $OUT/libthreads.so $OUT/libdebug.so $OUT/libprograms.so $OUT/libuptime.so" \
 		link_module channels Src/modules/channels ;;
 	userenv) LINK_EXTRA="$imports $OUT/libevents.so $OUT/libprograms.so $OUT/libfs.so" link_module userenv Src/modules/userenv ;;
 	pci) link_module pci Src/modules/pci ;;

@@ -7,7 +7,7 @@
 #include "qos/kernel/paging.h"
 #include "qos/kernel/program.h"
 #include "qos/kernel/symbols.h"
-#include "qos/kernel/tasks.h"
+#include "qos/kernel/threads.h"
 #include "qos/memory.h"
 #include "qos/modules/channels.h"
 
@@ -110,17 +110,12 @@ std::uint32_t event_receive(const std::uintptr_t pointer)
 }
 
 // Wait until the program's mailbox has an event or timeout ticks went by
-// (0: no timeout). Programs run on the APs, which get neither the timer nor
-// the keyboard (both go to the boot processor, which publishes the events
-// and counts the ticks): hlt would sleep there for good, so it polls,
-// resting between polls (tasks::rest: halted with the AP's own timer, or
-// on a shared core the other programs run), with interrupts allowed
-// meanwhile (system calls run with them off): an IPI (cpu::run_on_all)
-// must reach a program that waits here.
-constexpr std::uint32_t EVENT_WAIT_REST_MICROSECONDS = 200;
-
+// (0: no timeout). The boot processor publishes the keys and most else; the
+// event wakes this core (events::prepare_wait), as being ended does.
 std::uint32_t event_wait(const std::uint32_t timeout)
 {
+	constexpr std::uint32_t MICROSECONDS_PER_TICK = 10000;
+	constexpr std::uint32_t LONGEST_TICKS = 0xFFFFFFFF / MICROSECONDS_PER_TICK;
 	const auto *program = qos::program::current();
 	const auto mailbox = program != nullptr ? qos::events::find_mailbox(program->number) : qos::events::NONE;
 	if (mailbox == qos::events::NONE) {
@@ -128,11 +123,16 @@ std::uint32_t event_wait(const std::uint32_t timeout)
 	}
 	const auto start = qos::apic::ticks();
 	while (qos::events::waiting_count(mailbox) == 0) {
-		if ((timeout != 0 && qos::apic::ticks() - start >= timeout)
-			|| __atomic_load_n(&program->is_ending, __ATOMIC_ACQUIRE) != 0) {	// ends at its next call
-			return qos::syscall::ERROR;
+		const auto waited = qos::apic::ticks() - start;
+		if ((timeout != 0 && waited >= timeout) || !qos::events::prepare_wait(mailbox)) {
+			return qos::syscall::ERROR;	// not prepared: the program ends at its next call
 		}
-		qos::tasks::rest(EVENT_WAIT_REST_MICROSECONDS);	// interrupts allowed meanwhile; other tasks run on a shared core
+		if (qos::events::waiting_count(mailbox) != 0) {
+			qos::threads::cancel_wake();
+			break;
+		}
+		const auto left = timeout != 0 ? timeout - waited : 0;	// 0: no limit
+		static_cast<void>(qos::threads::wait_for_wake((left < LONGEST_TICKS ? left : LONGEST_TICKS) * MICROSECONDS_PER_TICK));
 	}
 	return 0;
 }

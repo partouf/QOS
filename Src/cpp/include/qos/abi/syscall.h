@@ -161,9 +161,8 @@ enum Number : std::uint32_t {
 	//   Runs on: the caller's core
 	//   See: qos/runtime/events.h (qos::runtime::Mailbox::wait); Docs/Kernel.md (Events),
 	//     Docs/Cooperative.md
-	//   Waits by resting 200 microseconds at a time (tasks::rest), with interrupts allowed: on a
-	//     shared core the other programs run meanwhile, a core of its own naps. Without a timer
-	//     (no APIC) the timeout never comes.
+	//   Sleeps until the event (or END) wakes it: on a shared core the other programs run
+	//     meanwhile, a core of its own halts.
 	EVENT_WAIT = FIRST + 9,
 	// LIMITS: read, and optionally set, one resource limit of the caller or of another running
 	// program (prlimit).

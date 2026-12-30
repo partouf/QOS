@@ -203,7 +203,7 @@ threads run on several cores. Details: `Kernel.md`, "Thread stacks".
   looks once more, then `wait_for_wake(timeout)` (or `cancel_wake`); the
   noticing side, on any core, calls `wake(program, thread)`. A wake after
   `prepare_wake` counts, also one before `wait_for_wake`.
-- **Still polling**: `start`'s `WAIT` (for a free core), `EVENT_WAIT`,
+- **Still polling**: `start`'s `WAIT` (for a free core),
   forwarded system calls.
 
 ## Ending
