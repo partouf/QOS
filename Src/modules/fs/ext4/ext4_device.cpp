@@ -51,9 +51,12 @@ bool Blocks::write_part(const std::uint64_t block, const std::uint32_t offset, c
 	for (std::size_t done = 0; done < data.size();) {
 		const auto at = offset + static_cast<std::uint32_t>(done);
 		const std::uint32_t in_sector = at % SECTOR_SIZE;
-		const std::size_t size = std::min<std::size_t>(SECTOR_SIZE - in_sector, data.size() - done);
+		const auto left = data.size() - done;
+		// Whole sectors in one write: a superblock cut off between its two has a wrong checksum
+		const bool is_whole = in_sector == 0 && left >= SECTOR_SIZE;
+		const std::size_t size = is_whole ? left / SECTOR_SIZE * SECTOR_SIZE : std::min<std::size_t>(SECTOR_SIZE - in_sector, left);
 		const auto number = sector_of(block) + at / SECTOR_SIZE;
-		if (size == SECTOR_SIZE) {
+		if (is_whole) {
 			if (!device_->write(number, data.subspan(done, size))) {
 				return false;
 			}

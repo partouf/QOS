@@ -67,6 +67,25 @@ cut() {
 	make "$name" "$@"
 	$TOOL cut "$image" "$seed" "$steps" "$cuts"
 }
+# replayed NAME JOURNAL-OPTIONS PLACE MKE2FS-ARGUMENTS...: a journal as Linux's
+# tools write it (ext4_journal_images.py) replayed by fs and by e2fsck: the
+# same volume. PLACE: whether the log starts at the journal's start, or runs
+# over its end. Blocks of 1KB keep the journal in one piece on the disk, which
+# moving and damaging it counts on. (No case for checksums 2 with 32-bit numbers:
+# e2fsck takes nothing from what debugfs writes there either)
+replayed() {
+	name=$1
+	journal=$2
+	place=$3
+	shift 3
+	make "$name" 16M "$@"
+	python3 -I tools/tests/ext4_journal_images.py write "$image" "$journal" "$place"
+	cp "$image" "$image.e2fsck_replay"
+	e2fsck -y -E journal_only "$image.e2fsck_replay" > /dev/null 2>&1 || [ $? -eq 1 ]
+	$TOOL replay "$image"
+	python3 -I tools/tests/ext4_journal_images.py compare "$image" "$image.e2fsck_replay"
+	checked
+}
 grow() {
 	count=$2
 	name=$1
@@ -120,6 +139,14 @@ cut_2 cut cut_2 22 300 60 16M -b 1024
 cut_3 cut cut_3 23 300 60 16M -O ^metadata_csum
 cut_4 cut cut_4 24 300 60 16M -b 1024 -O ^64bit
 cut_5 cut cut_5 25 300 60 16M -O ^metadata_csum,^64bit
+replay_plain replayed replay_plain none start -O ^metadata_csum
+replay_wide replayed replay_wide none start -b 1024 -O ^metadata_csum,64bit
+replay_narrow replayed replay_narrow none start -b 1024 -O ^metadata_csum,^64bit
+replay_sums_2 replayed replay_sums_2 2 start -b 1024
+replay_sums_3 replayed replay_sums_3 3 start -b 1024
+replay_sums_3_narrow replayed replay_sums_3_narrow 3 start -b 1024 -O ^64bit
+replay_around replayed replay_around none around -b 1024 -O ^metadata_csum
+replay_around_wide replayed replay_around_wide none around -b 1024 -O ^metadata_csum,64bit
 grow_1024 grow grow_1024 4000 96M -b 1024 -N 20000
 grow_4096 grow grow_4096 5000 96M -N 20000
 grow_tea grow grow_tea 1000 64M -b 1024 -E hash_seed=11111111-2222-3333-4444-555555555555

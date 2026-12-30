@@ -25,7 +25,7 @@ enum class Refusal : std::uint8_t {
 	NONE,
 	NO_SUPERBLOCK,		// not ext2, ext3 or ext4
 	NOT_SUPPORTED,		// features this reader doesn't know, or none of ext4's (ext2, ext3)
-	NEEDS_RECOVERY,		// its journal must be replayed first
+	NEEDS_RECOVERY,		// its journal must be replayed first, and may not or can't be
 	DAMAGED,		// a field that can't be right, or a wrong checksum
 	PAST_THE_END,		// bigger than the partition
 };
@@ -37,9 +37,11 @@ class Volume final : public Reader {
 public:
 	Volume() = default;
 
-	// The volume on device, at most sectors long. After anything but NONE
+	// The volume on device, at most sectors long; one that was cut off gets
+	// its journal replayed first if may_be_written. After anything but NONE
 	// it can't be used.
-	Refusal open(Device &device, std::uint64_t sectors);
+	Refusal open(Device &device, std::uint64_t sectors, bool may_be_written);
+	bool has_been_replayed() const { return has_been_replayed_; }
 
 	std::string_view label() const;
 	std::uint64_t free_blocks() const { return free_blocks_; }
@@ -67,6 +69,9 @@ private:
 	bool read_blocks(std::uint64_t first, std::uint32_t count, std::span<std::byte> out) override;
 	bool read_part(std::uint64_t block, std::uint32_t offset, std::span<std::byte> out) override;
 
+	Refusal open_as_it_is(Device &device, std::uint64_t sectors);
+	bool recover(bool is_to_replay);
+	bool count_free();
 	Refusal take_layout(const Superblock &superblock, std::uint64_t sectors);
 	std::string_view reason_not_to_write(const Superblock &superblock) const;
 	bool put_in_place();
@@ -84,6 +89,8 @@ private:
 	bool has_journal_ = false;
 	bool is_marked_ = false;
 	bool has_failed_ = false;
+	bool was_cut_off_ = false;	// marked so when it was opened
+	bool has_been_replayed_ = false;
 	std::string_view read_only_reason_;
 	std::uint64_t free_blocks_ = 0;
 	char label_[16] = {};

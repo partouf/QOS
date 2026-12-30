@@ -33,7 +33,60 @@ constexpr std::uint32_t BYTES_AT_ONCE = 4 * 1024 * 1024;	// in a transaction, wh
 
 namespace fs::ext4 {
 
-Refusal Volume::open(Device &device, const std::uint64_t sectors)
+Refusal Volume::open(Device &device, const std::uint64_t sectors, const bool may_be_written)
+{
+	const auto refusal = open_as_it_is(device, sectors);
+	const bool is_to_replay = refusal == Refusal::NEEDS_RECOVERY;
+	// (cut off between two commits: nothing to replay, but still marked)
+	const bool is_to_recover = is_to_replay || (refusal == Refusal::NONE && was_cut_off_ && read_only_reason_.empty());
+	if (!is_to_recover || !may_be_written || !recover(is_to_replay)) {
+		return refusal;
+	}
+	has_been_replayed_ = is_to_replay;
+	return open_as_it_is(device, sectors);	// anything may have changed, the superblock too
+}
+
+// The journal is emptied and the mark taken away last: cut off before that,
+// all of this is done again
+bool Volume::recover(const bool is_to_replay)
+{
+	if (is_to_replay && (!journal_.is_to_replay() || !journal_.replay(layout_.blocks) || !blocks_.flush())) {
+		return false;
+	}
+	return count_free() && blocks_.flush() && (!is_to_replay || (journal_.clear() && blocks_.flush())) && mark(false) && blocks_.flush();
+}
+
+// The superblock's numbers of free blocks and inodes, which Linux doesn't
+// keep up in the journal, from the groups'
+bool Volume::count_free()
+{
+	std::uint64_t blocks = 0;
+	std::uint32_t inodes = 0;
+	for (std::uint32_t number = 0; number < layout_.groups; ++number) {
+		GroupDescriptor descriptor;
+		if (!group(number, descriptor)) {
+			return false;
+		}
+		blocks += descriptor.free_blocks();
+		inodes += descriptor.free_inodes();
+	}
+	Superblock superblock;
+	const auto record = std::as_writable_bytes(std::span{&superblock, 1});
+	if (!blocks_.read_part(layout_.superblock_block(), layout_.superblock_offset(), record)) {
+		return false;
+	}
+	superblock.free_blocks_low = static_cast<std::uint32_t>(blocks);
+	if ((superblock.incompatible & incompatible::WIDE) != 0) {
+		superblock.free_blocks_high = static_cast<std::uint32_t>(blocks >> 32);
+	}
+	superblock.free_inodes = inodes;
+	if (layout_.has_checksums) {
+		checksums::seal_superblock(record);
+	}
+	return blocks_.write_part(layout_.superblock_block(), layout_.superblock_offset(), record);
+}
+
+Refusal Volume::open_as_it_is(Device &device, const std::uint64_t sectors)
 {
 	constexpr std::uint32_t SUPERBLOCK_SECTORS = sizeof(Superblock) / SECTOR_SIZE;
 	constexpr std::uint32_t SUPERBLOCK_AT = SUPERBLOCK_OFFSET / SECTOR_SIZE;
@@ -57,13 +110,14 @@ Refusal Volume::open(Device &device, const std::uint64_t sectors)
 		return refusal;
 	}
 	blocks_ = Blocks{device, layout_.block_size};
-	const bool may_need_recovery = (superblock.incompatible & incompatible::RECOVER) != 0;
+	was_cut_off_ = (superblock.incompatible & incompatible::RECOVER) != 0;
 	has_journal_ = (superblock.compatible & compatible::JOURNAL) != 0;
+	journal_ = Journal{};
 	auto journal = Journal::State::UNKNOWN;
 	if (has_journal_ && superblock.journal_inode != 0 && superblock.journal_device == 0) {
 		journal = journal_.open(*this, superblock.journal_inode, blocks_);
 	}
-	if (may_need_recovery && journal != Journal::State::EMPTY) {
+	if (was_cut_off_ && journal != Journal::State::EMPTY) {
 		return Refusal::NEEDS_RECOVERY;
 	}
 	read_only_reason_ = reason_not_to_write(superblock);

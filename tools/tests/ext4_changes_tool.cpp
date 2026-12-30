@@ -5,7 +5,9 @@
 //   ext4_changes cut IMAGE SEED N CUTS   as run, but then CUTS times: the disk as a power cut could leave it
 //                                    (all writes up to a flush, any of those after it), its journal replayed
 //                                    by e2fsck, which must find nothing wrong; every file as it was at the
-//                                    commit before or after
+//                                    commit before or after. The same replayed by fs, also when that is cut off
+//   ext4_changes replay IMAGE        a journal debugfs wrote (Linux's kinds) replayed by fs, over IMAGE;
+//                                    before that, damaged ones: no crash
 //   ext4_changes full IMAGE          files made and written until nothing fits any more, all removed, once more
 //   ext4_changes grow IMAGE COUNT    COUNT long names in one directory, each found, every second one removed,
 //                                    more made; and two files written in turns, so in many pieces
@@ -440,6 +442,94 @@ void run(const std::string &path, const unsigned seed, const int steps)
 	}
 }
 
+// The volume cut off (bytes) opened by fs, itself cut off twice while it
+// replays: the files as e2fsck's replay left them, and changes possible again
+bool check_own_replay(std::vector<char> bytes, const Model &expected, const std::string &path, std::mt19937 &random, const std::string &what)
+{
+	for (int cuts = 0; cuts < 2; ++cuts) {
+		Image image{bytes};
+		image.is_recording = true;
+		ext4::Volume volume;
+		if (!check(open(volume, image) == ext4::Refusal::NONE, what + ": replayed by fs")) {
+			return false;
+		}
+		const auto end = random() % (image.writes.size() + 1);
+		std::size_t flushed = 0;
+		for (std::size_t at = 0; at < end; ++at) {
+			flushed = image.writes[at].is_flush ? at : flushed;
+		}
+		for (std::size_t at = 0; at < end; ++at) {
+			const auto &write = image.writes[at];
+			if (!write.is_flush && (at < flushed || random() % 2 == 0)) {
+				std::copy(write.data.begin(), write.data.end(), bytes.begin() + static_cast<std::ptrdiff_t>(write.at));
+			}
+		}
+	}
+	{
+		Image unchanged{bytes};
+		ext4::Volume volume;
+		check(open(volume, unchanged) == ext4::Refusal::NONE && volume.close(NOW), what + ": replayed by fs and closed");
+		constexpr std::size_t INCOMPATIBLE_AT = 1024 + 0x60;
+		check((static_cast<unsigned char>(unchanged.bytes[INCOMPATIBLE_AT]) & ext4::incompatible::RECOVER) == 0,
+			what + ": still marked as cut off after the replay");
+	}
+	Image image{std::move(bytes)};
+	{
+		ext4::Volume volume;
+		if (!check(open(volume, image) == ext4::Refusal::NONE && volume.read_only_reason().empty(), what + ": replayed by fs, to be changed")) {
+			return false;
+		}
+		const auto wrong = difference(expected, model_of(volume));
+		if (!check(wrong.empty(), what + ": replayed by fs: " + wrong)) {
+			return false;
+		}
+		Player player{volume, static_cast<unsigned>(random()), true};
+		for (int i = 0; i < 10; ++i) {
+			player.step();
+		}
+		check(volume.close(player.now()), what + ": closed after the replay");
+	}
+	save(path, image.bytes);
+	return check(run_quietly("e2fsck -fn " + path), what + ": e2fsck finds something wrong after fs's replay");
+}
+
+void replay(const std::string &path)
+{
+	Image image{load(path)};
+	{
+		Image untouched{image.bytes};
+		untouched.is_read_only = true;
+		ext4::Volume volume;
+		check(open(volume, untouched) == ext4::Refusal::NEEDS_RECOVERY, "not replayed when it may not be written");
+	}
+	{
+		// Damaged journals: whatever comes of them, no crash and no endless
+		// loop; and with checksums, all of it or a refusal
+		const auto journal = find_journal(image.bytes);
+		const auto superblock = [&](const std::size_t at) { return static_cast<unsigned char>(image.bytes[journal + at]); };
+		const bool has_checksums = (superblock(0x2B) & 0x18) != 0;
+		std::mt19937 random{1};
+		int refused = 0;
+		Image damaged{image.bytes};
+		for (int round = 0; round < 150; ++round) {
+			damaged.bytes = image.bytes;
+			for (int i = 0; i < 3; ++i) {
+				const auto block = random() % 3 == 0 ? random() % 4 : random() % 340;
+				const auto at = journal + block * 1024 + random() % (random() % 2 == 0 ? 64 : 1024);
+				damaged.bytes[at] = static_cast<char>(random());
+			}
+			ext4::Volume volume;
+			const auto refusal = open(volume, damaged);
+			refused += refusal == ext4::Refusal::NONE ? 0 : 1;
+		}
+		check(!has_checksums || refused > 100, "damage noticed: " + std::to_string(refused) + " of 150 refused");
+		std::printf("%s: %d of 150 damaged journals refused\n", path.c_str(), refused);
+	}
+	ext4::Volume volume;
+	check(open(volume, image) == ext4::Refusal::NONE && volume.has_been_replayed(), "replayed");
+	save(path, image.bytes);
+}
+
 void cut(const std::string &path, const unsigned seed, const int steps, const int cuts)
 {
 	Image image{load(path)};
@@ -482,6 +572,7 @@ void cut(const std::string &path, const unsigned seed, const int steps, const in
 			}
 		}
 		save(left, bytes);
+		const auto cut_off = bytes;
 		const auto what = "cut after " + std::to_string(end) + " of " + std::to_string(writes.size()) + " writes";
 		constexpr std::size_t START = 0x1C;
 		constexpr std::size_t FEATURES = 1024 + 0x60;
@@ -501,6 +592,9 @@ void cut(const std::string &path, const unsigned seed, const int steps, const in
 		std::size_t done = 0;
 		while (done + 1 < commits.size() && commits[done + 1].writes <= end) {
 			++done;
+		}
+		if (!check_own_replay(cut_off, found, left, random, what)) {
+			return;
 		}
 		const auto older = difference(commits[done].model, found);
 		const auto newer = done + 1 < commits.size() ? difference(commits[done + 1].model, found) : older;
@@ -691,6 +785,8 @@ int main(const int count, const char *const *arguments)
 		test::run(arguments[2], static_cast<unsigned>(number(3)), number(4));
 	} else if (command == "cut") {
 		test::cut(arguments[2], static_cast<unsigned>(number(3)), number(4), number(5));
+	} else if (command == "replay") {
+		test::replay(arguments[2]);
 	} else if (command == "full") {
 		test::full(arguments[2]);
 	} else if (command == "damaged") {

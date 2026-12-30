@@ -114,7 +114,7 @@ private:
 
 inline ext4::Refusal open(ext4::Volume &volume, Image &image)
 {
-	return volume.open(image, image.sectors());
+	return volume.open(image, image.sectors(), !image.is_read_only);
 }
 
 inline std::map<std::string, ext4::Node> entries_of(ext4::Volume &volume, const ext4::Node &directory)

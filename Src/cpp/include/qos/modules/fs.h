@@ -547,7 +547,7 @@ enum class MountResult : std::uint32_t {
 	STAYS = 10,		// unmount_volume: the streams, a removable disk, a layer
 	NO_MEMORY = 11,
 	NOT_SUPPORTED = 12,	// ext2, ext3, or ext4 with features fs doesn't know
-	NEEDS_RECOVERY = 13,	// ext4 cut off in the middle of a commit: its journal must be replayed first
+	NEEDS_RECOVERY = 13,	// ext4 cut off in the middle of a commit: its journal must be replayed first (done at the mount, but not a read-only one)
 	DAMAGED = 14,		// ext4 with a wrong checksum or an impossible layout
 };
 

@@ -24,7 +24,7 @@ Everything else is as on FAT16, and deliberately the same: the write order (data
 
 ## mkfs
 
-`sbin/mkfs DISK PARTITION [LABEL]` (`Src/user/mkfs/`, `Docs/UserPrograms.md`) makes a new, empty FAT32 volume on a partition, written from the specification (fatgen103), not from another formatter. The layout (`fat32_format.h/.cpp`, plain C++, host-tested):
+`sbin/mkfs [-t fat32] DISK PARTITION [LABEL]` (`-t ext4`: `Docs/Ext4.md`; `Src/user/mkfs/`, `Docs/UserPrograms.md`) makes a new, empty FAT32 volume on a partition, written from the specification (fatgen103), not from another formatter. The layout (`fat32_format.h/.cpp`, plain C++, host-tested):
 
 - Sectors per cluster by the partition's size, as `tools/make_data_disk.sh` chooses: 64 (32KB) from 8GB, 8 (4KB) from 512MB, else 1. Fewer than 65525 clusters is refused (it would be FAT16: about 33MB at least), as are more than 2^32 - 1 sectors (2TB) or 0x0FFFFFF5 clusters.
 - 32 reserved sectors, a few more if needed so the data area starts on a cluster boundary (relative to the partition, which `fdisk` starts on 1MB). The FAT size: an entry for every cluster the volume could have without its FATs, rounded up to sectors, so never too small and at most a few sectors too big. Two FATs, mirrored (`BPB_ExtFlags` 0).

@@ -71,7 +71,10 @@ struct Superblock {
 	std::uint16_t most_mounts;
 	std::uint16_t magic;
 	std::uint16_t state;
-	std::uint32_t unused_3c[4];
+	std::uint16_t on_errors;
+	std::uint16_t unused_3e;
+	std::uint32_t checked;			// by e2fsck, or made
+	std::uint32_t unused_44[2];
 	std::uint32_t revision;			// 0: nothing from first_inode on counts
 	std::uint32_t unused_50;
 	std::uint32_t first_inode;
@@ -92,14 +95,19 @@ struct Superblock {
 	std::uint8_t hash_version;
 	std::uint8_t unused_fd;
 	std::uint16_t descriptor_size;		// with WIDE
-	std::uint8_t unused_100[0x150 - 0x100];
+	std::uint32_t mount_options;
+	std::uint32_t unused_104;
+	std::uint32_t made;
+	std::uint8_t unused_10c[0x150 - 0x10C];
 	std::uint32_t blocks_high;
 	std::uint32_t reserved_blocks_high;
 	std::uint32_t free_blocks_high;
 	std::uint16_t least_extra_size;
 	std::uint16_t wanted_extra_size;
 	std::uint32_t flags;
-	std::uint8_t unused_164[0x270 - 0x164];
+	std::uint8_t unused_164[0x175 - 0x164];
+	std::uint8_t checksum_kind;		// 1: CRC-32C, the only one
+	std::uint8_t unused_176[0x270 - 0x176];
 	std::uint32_t checksum_seed;
 	std::uint8_t unused_274[0x3FC - 0x274];
 	std::uint32_t checksum;
@@ -110,7 +118,8 @@ static_assert(offsetof(Superblock, magic) == 0x38 && offsetof(Superblock, revisi
 	&& offsetof(Superblock, label) == 0x78 && offsetof(Superblock, blocks_high) == 0x150
 	&& offsetof(Superblock, journal_inode) == 0xE0 && offsetof(Superblock, hash_seed) == 0xEC
 	&& offsetof(Superblock, descriptor_size) == 0xFE && offsetof(Superblock, flags) == 0x160
-	&& offsetof(Superblock, checksum_seed) == 0x270);
+	&& offsetof(Superblock, on_errors) == 0x3C && offsetof(Superblock, made) == 0x108
+	&& offsetof(Superblock, checksum_kind) == 0x175 && offsetof(Superblock, checksum_seed) == 0x270);
 
 constexpr std::uint16_t STATE_CLEAN = 0x1;	// Superblock::state
 constexpr std::uint16_t STATE_ERRORS = 0x2;
@@ -168,6 +177,7 @@ static_assert(sizeof(GroupDescriptor) == 64 && offsetof(GroupDescriptor, checksu
 // GroupDescriptor::flags: the bitmap isn't on the disk yet
 constexpr std::uint16_t NO_INODE_BITMAP = 0x1;
 constexpr std::uint16_t NO_BLOCK_BITMAP = 0x2;
+constexpr std::uint16_t INODE_TABLE_CLEARED = 0x4;	// (Linux clears one that isn't, when it mounts the volume)
 
 // Inode::mode's top 4 bits
 enum class FileKind : std::uint8_t {

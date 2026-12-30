@@ -78,7 +78,7 @@ public:
 
 	ext4::Refusal open(const std::uint32_t sectors, const std::string_view point, const bool is_read_only)
 	{
-		const auto refusal = volume_.open(device_, sectors);
+		const auto refusal = volume_.open(device_, sectors, !is_read_only);
 		if (refusal == ext4::Refusal::NONE) {
 			reason_ = is_read_only ? "" : !device_.flush() ? "a disk that can't be written" : volume_.read_only_reason();
 			layer_.emplace(volume_, point, is_read_only || !reason_.empty());
@@ -98,6 +98,9 @@ public:
 		line.add("fs: ").add(purpose).add("ext4 on disk ").add_number(static_cast<std::uint32_t>(disk_));
 		line.add(", partition at sector ").add_number(first_sector_).add(", label ").add(volume_.label());
 		line.add(", ").add_number(volume_.layout().blocks).add(" blocks of ").add_number(volume_.layout().block_size).add(" bytes");
+		if (volume_.has_been_replayed()) {
+			line.add("; it was cut off: its journal replayed");
+		}
 		if (!reason_.empty()) {
 			line.add("; read-only: ").add(reason_);
 		}

@@ -394,7 +394,7 @@ std::string_view text_of(const MountResult result)
 	case MountResult::STAYS: return "it can't be unmounted";
 	case MountResult::NO_MEMORY: return "no memory for it";
 	case MountResult::NOT_SUPPORTED: return "an ext2, ext3 or ext4 volume with features fs doesn't know";
-	case MountResult::NEEDS_RECOVERY: return "an ext4 volume that wasn't unmounted: its journal must be replayed first";
+	case MountResult::NEEDS_RECOVERY: return "an ext4 volume that was cut off: its journal must be replayed first (not done read-only, nor with a damaged or unknown one)";
 	case MountResult::DAMAGED: return "a damaged ext4 volume";
 	}
 	return "?";
