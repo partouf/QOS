@@ -7,8 +7,9 @@
 //
 //   pkg [--config FILE] [--verbose] COMMAND [ARGUMENTS]
 //     update               what BinDist offers for this release and arch, into the cache
-//     list [TEXT]          the packages known (TEXT: in the name, summary or description, or the category)
-//     search TEXT          the same
+//     list                 the packages known, and Ubuntu's that are installed
+//     search TEXT          those with TEXT in the name, summary or description, or of that category;
+//                          Ubuntu's too (list TEXT is the same)
 //     info NAME            a package's versions, needs and what is installed
 //     install [--no-links] NAME...
 //                          with what they need; each command linked from
@@ -24,12 +25,16 @@
 //     files NAME           an installed package's files
 //     owner PATH           which installed package a file is of
 //
+// A name ubuntu:NAME is a package of Ubuntu 24.04 (ubuntu/, Docs/Packages.md,
+// "Ubuntu's packages"): install ubuntu:ripgrep.
+//
 // --verbose (-v): also the versions update refuses, and why (otherwise
 // only how many). Settings: FILE, else data/etc/bindist.conf, else etc/bindist.conf
 // (bindist/settings.h; pkg also needs "release" and "arch" there). Exits
 // with 0 when done, 1 when it failed, 2 for bad arguments.
 #include "commands.h"
 #include "layout.h"
+#include "ubuntu/ubuntu_commands.h"
 
 #include "bindist/client.h"
 
@@ -48,12 +53,14 @@ namespace pkg::detail {
 
 constexpr int FAILED = 1;
 constexpr int BAD_ARGUMENTS = 2;
+constexpr std::string_view UBUNTU = "ubuntu:";
 
 int usage()
 {
 	qos::runtime::println(qos::runtime::stream::err(),
 		"usage: pkg [--config FILE] [--verbose] update | list [TEXT] | search TEXT | info NAME | install [--no-links] NAME...\n"
-		"           | install --reinstall NAME... | remove NAME... | autoremove | upgrade [NAME...] | verify [NAME...] | files NAME | owner PATH");
+		"           | install --reinstall NAME... | remove NAME... | autoremove | upgrade [NAME...] | verify [NAME...] | files NAME | owner PATH\n"
+		"NAME: a QOS package, or ubuntu:NAME, one of Ubuntu's");
 	return BAD_ARGUMENTS;
 }
 
@@ -64,6 +71,17 @@ std::string settings_path(const std::string_view given)
 		return qos::runtime::paths::fs_path(given);
 	}
 	return std::string{fs::exists(layout::LOCAL_SETTINGS) ? layout::LOCAL_SETTINGS : layout::SETTINGS};
+}
+
+// A command for QOS's packages and then for Ubuntu's: each for its names,
+// both when none are given; the exit code of the first that failed
+template <typename Ours, typename Theirs>
+int for_both(const std::vector<std::string> &our_names, const std::vector<std::string> &their_names, Ours ours, Theirs theirs)
+{
+	const bool is_for_all = our_names.empty() && their_names.empty();
+	const auto done = is_for_all || !our_names.empty() ? ours(our_names) : 0;
+	const auto done_too = is_for_all || (done == 0 && !their_names.empty()) ? theirs(their_names) : 0;
+	return done != 0 ? done : done_too;
 }
 
 } // namespace pkg::detail
@@ -93,11 +111,15 @@ int main()
 	}
 	const auto command = words.front();
 	std::vector<std::string> rest{words.begin() + 1, words.end()};
-	bool makes_links = true;
-	if (command == "install" && !rest.empty() && rest.front() == "--no-links") {
-		makes_links = false;
-		rest.erase(rest.begin());
-	}
+	const auto has_option = [&](const std::string_view option) {
+		const bool is_there = command == "install" && !rest.empty() && rest.front() == option;
+		if (is_there) {
+			rest.erase(rest.begin());
+		}
+		return is_there;
+	};
+	const bool makes_links = !has_option("--no-links");
+	const bool reinstalls = makes_links && has_option("--reinstall");
 	const auto path = pkg::detail::settings_path(config);
 	auto settings = bindist::read_settings(path);
 	if (!settings) {
@@ -119,42 +141,55 @@ int main()
 		qos::runtime::println(qos::runtime::stream::err(), "pkg: /tmp can't be mounted");
 		return pkg::detail::FAILED;
 	}
-	const auto one = [&rest](auto run) { return rest.size() == 1 ? run(rest.front()) : pkg::detail::usage(); };
-	if (command == "update" && rest.empty()) {
-		return commands::update(context);
+	std::vector<std::string> ubuntus;	// the names with "ubuntu:", without it
+	std::erase_if(rest, [&ubuntus](const std::string &word) {
+		const bool is_ubuntus = word.starts_with(pkg::detail::UBUNTU);
+		if (is_ubuntus) {
+			ubuntus.push_back(word.substr(pkg::detail::UBUNTU.size()));
+		}
+		return is_ubuntus;
+	});
+	namespace ubuntu = pkg::ubuntu::commands;
+	const auto count = rest.size() + ubuntus.size();
+	const auto both = [&](auto ours, auto theirs) { return pkg::detail::for_both(rest, ubuntus, ours, theirs); };
+	const auto ours_with = [&context](auto command) { return [&context, command](const auto &names) { return command(context, names); }; };
+	if (command == "update" && count == 0) {
+		return both(ours_with([](const auto &with, const auto &) { return commands::update(with); }),
+			[&](const auto &) { return ubuntu::update(context); });
 	}
-	if (command == "list" && rest.size() <= 1) {
-		return commands::list(context, rest.empty() ? std::string_view{} : std::string_view{rest.front()});
+	if ((command == "list" && rest.size() <= 1 && ubuntus.empty()) || (command == "search" && rest.size() == 1 && ubuntus.empty())) {
+		const auto text = rest.empty() ? std::string_view{} : std::string_view{rest.front()};
+		const auto listed = commands::list(context, text);
+		return listed != 0 ? listed : text.empty() ? ubuntu::list_installed() : ubuntu::search(text);
 	}
-	if (command == "search") {
-		return one([&](const std::string &text) { return commands::list(context, text); });
+	if (command == "info" && count == 1) {
+		return ubuntus.empty() ? commands::info(context, rest.front()) : ubuntu::info(ubuntus.front());
 	}
-	if (command == "info") {
-		return one([&](const std::string &name) { return commands::info(context, name); });
+	if (command == "install" && count != 0 && reinstalls) {
+		return both(ours_with(commands::reinstall), [&](const auto &names) { return ubuntu::reinstall(context, names); });
 	}
-	if (command == "install" && rest.size() > 1 && rest.front() == "--reinstall") {
-		return commands::reinstall(context, std::span{rest}.subspan(1));
+	if (command == "install" && count != 0 && (rest.empty() || !rest.front().starts_with('-'))) {
+		return both(ours_with(commands::install), [&](const auto &names) { return ubuntu::install(context, names); });
 	}
-	if (command == "install" && !rest.empty() && !rest.front().starts_with('-')) {
-		return commands::install(context, rest);
+	if (command == "remove" && count != 0) {
+		return both(ours_with(commands::remove), ubuntu::remove);
 	}
-	if (command == "remove" && !rest.empty()) {
-		return commands::remove(context, rest);
-	}
-	if (command == "autoremove" && rest.empty()) {
-		return commands::autoremove(context);
+	if (command == "autoremove" && count == 0) {
+		// Ubuntu's first: QOS's may only be there for them
+		const auto done = ubuntu::autoremove();
+		return done != 0 ? done : commands::autoremove(context);
 	}
 	if (command == "upgrade") {
-		return commands::upgrade(context, rest);
+		return both(ours_with(commands::upgrade), [&](const auto &names) { return ubuntu::upgrade(context, names); });
 	}
 	if (command == "verify") {
-		return commands::verify(context, rest);
+		return both(ours_with(commands::verify), ubuntu::verify);
 	}
-	if (command == "files") {
-		return one([&](const std::string &name) { return commands::files(context, name); });
+	if (command == "files" && count == 1) {
+		return ubuntus.empty() ? commands::files(context, rest.front()) : ubuntu::files(ubuntus.front());
 	}
-	if (command == "owner") {
-		return one([&](const std::string &file) { return commands::owner(context, file); });
+	if (command == "owner" && rest.size() == 1 && ubuntus.empty()) {
+		return commands::owner(context, rest.front());
 	}
 	return pkg::detail::usage();
 }

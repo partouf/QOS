@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <charconv>
 #include <optional>
+#include <utility>
 
 namespace pkg::detail {
 
@@ -14,9 +15,11 @@ struct Field {
 	std::size_t length;
 };
 constexpr Field NAME{0, 100};
+constexpr Field MODE{100, 8};
 constexpr Field SIZE{124, 12};
 constexpr Field CHECKSUM{148, 8};
 constexpr std::size_t TYPE = 156;
+constexpr Field TARGET{157, 100};
 constexpr Field MAGIC{257, 6};
 constexpr Field PREFIX{345, 155};
 
@@ -83,10 +86,10 @@ std::string cleaned(std::string path)
 	return path;
 }
 
-// The path of a pax header's records ("LENGTH path=VALUE\n" ...); empty if none
-std::string pax_path(const std::string_view records)
+// The value of key in a pax header's records ("LENGTH KEY=VALUE\n" ...); empty if none
+std::string pax_value(const std::string_view records, const std::string_view key)
 {
-	std::string path;
+	std::string value;
 	for (std::size_t at = 0; at < records.size();) {
 		std::size_t length = 0;
 		const auto space = records.find(' ', at);
@@ -101,12 +104,12 @@ std::string pax_path(const std::string_view records)
 		if (record.ends_with('\n')) {
 			record.remove_suffix(1);
 		}
-		if (record.starts_with("path=")) {
-			path = record.substr(5);
+		if (record.starts_with(key) && record.substr(key.size()).starts_with('=')) {
+			value = record.substr(key.size() + 1);
 		}
 		at += length;
 	}
-	return path;
+	return value;
 }
 
 } // namespace pkg::detail
@@ -214,6 +217,10 @@ bool TarReader::header_complete()
 				      : std::string{prefix} + "/" + std::string{detail::field(block, detail::NAME)};
 	}
 	path = detail::cleaned(std::move(path));
+	std::string target = std::exchange(next_target_, {});
+	if (target.empty()) {
+		target = detail::field(block, detail::TARGET);
+	}
 	const char type = block[detail::TYPE];
 	left_ = *size;
 	padding_ = (detail::BLOCK - *size % detail::BLOCK) % detail::BLOCK;
@@ -221,7 +228,7 @@ bool TarReader::header_complete()
 	case '0':
 	case '\0':
 	case '7':
-		if (path.empty() || !sink_.begin_file(path, *size)) {
+		if (path.empty() || !sink_.begin_file(path, *size, static_cast<std::uint32_t>(detail::number_of(block, detail::MODE).value_or(0)))) {
 			return fail("a file that can't be made: " + path);
 		}
 		if (*size == 0) {
@@ -231,6 +238,15 @@ bool TarReader::header_complete()
 			state_ = State::HEADER;
 		} else {
 			state_ = State::FILE_DATA;
+		}
+		return true;
+	case '1':
+	case '2':
+		left_ = 0;	// a link has no data, whatever its size says
+		padding_ = 0;
+		state_ = State::HEADER;
+		if (path.empty() || !(type == '2' ? sink_.symbolic_link(path, target) : sink_.hard_link(path, detail::cleaned(target)))) {
+			return fail("a link that can't be made: " + path);
 		}
 		return true;
 	case '5':
@@ -244,21 +260,23 @@ bool TarReader::header_complete()
 	case 'x':
 	case 'g':
 	case 'L':
+	case 'K':
 		long_kind_ = type;
 		long_text_.clear();
 		state_ = left_ != 0 ? State::LONG_NAME : State::HEADER;
 		return true;
 	default:
-		return fail("not a regular file or a directory (a link?): " + path);
+		return fail("neither a file, a directory nor a link: " + path);
 	}
 }
 
 bool TarReader::long_name_complete()
 {
-	if (long_kind_ == 'L') {
-		next_path_ = long_text_.substr(0, std::min(long_text_.find('\0'), long_text_.size()));
+	if (long_kind_ == 'L' || long_kind_ == 'K') {
+		(long_kind_ == 'L' ? next_path_ : next_target_) = long_text_.substr(0, std::min(long_text_.find('\0'), long_text_.size()));
 	} else if (long_kind_ == 'x') {
-		next_path_ = detail::pax_path(long_text_);
+		next_path_ = detail::pax_value(long_text_, "path");
+		next_target_ = detail::pax_value(long_text_, "linkpath");
 	}
 	long_text_.clear();
 	state_ = padding_ != 0 ? State::PADDING : State::HEADER;

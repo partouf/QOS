@@ -239,6 +239,9 @@ in a second version or application), or a change to the service.
     pkg [--config FILE] [--verbose] update | list [TEXT] | search TEXT | info NAME | install NAME...
         | remove NAME... | autoremove | upgrade [NAME...] | verify [NAME...] | files NAME | owner PATH
 
+A name `ubuntu:NAME` is one of Ubuntu's packages ("Ubuntu's packages",
+below), in the same commands; what follows here is about QOS's own.
+
 - **update:** the applications tagged with the release and arch (every
   page) whose ids have the settings' product prefix and suffix (the rest
   is the package's name), per package its versions (one that isn't
@@ -554,6 +557,69 @@ order, the same as BinDist's. The interface (`resolver.h`) is ours.
 
 Not mapped yet: conflicts and obsoletes (no field in the manifest).
 
+## Ubuntu's packages
+
+`pkg install ubuntu:ripgrep` installs from Ubuntu 24.04 ("noble" and
+"noble-updates", main and universe, amd64; `Src/user/pkg/ubuntu/`), to run
+through `bin/linux`. `pkg` reads Ubuntu's own lists and `.deb` files; apt and
+dpkg aren't involved.
+
+**Chosen by the user:** a prefix, so that a plain name stays a QOS package;
+the files at Ubuntu's own paths under `/data/linux`, with dpkg's records, so
+that apt and dpkg themselves may work there later; links in `data/bin` only
+for the packages asked for by name.
+
+- **update:** the suites' `InRelease` files over plain HTTP, as apt does;
+  Ubuntu's signature on them is checked (RSA, `archive_key.h`: the 2018 archive
+  key) and one older than the last is refused. They have each list's SHA-256:
+  only a list that changed is fetched, and kept in `data/var/pkg/ubuntu/`
+  with only the fields `pkg` uses (100MB of lists become 44MB). About 5 s the
+  first time in QEMU.
+- **search / list / info:** `search` covers both kinds of packages, by name and
+  description; `list` shows, of Ubuntu's, the installed ones.
+- **install / upgrade:** resolved by libsolv with Debian's rules (its own
+  `Pool`), Recommends left out, dependencies marked automatic. A download is
+  checked against the list's size and SHA-256. Compared with
+  `apt-get -s install` on the same lists, 17 packages from `jq` to `gimp`:
+  nothing that apt wouldn't install too, and less, for the reason below.
+- **What QOS has already** (`from_qos.h`): the C library is `linux-runtime`'s
+  and GCC's libraries are `linux-gcc-runtime`'s (installed when needed; not
+  removable while an Ubuntu package needs them). Packages only install
+  scripts use (`debconf`, `dpkg`, `systemd`, ...) count as there.
+- **Files:** written as `PATH.dpkg-new` first and put into place when the whole
+  package came. A file of another package, Ubuntu's or QOS's, is refused
+  unless `Replaces` covers that version. `/bin`, `/lib` and `/sbin` go to `/usr`.
+  Links are made relative, and refused when they leave `/data/linux`; hard
+  links become copies. Set-user and set-group bits are dropped.
+- **Configuration files** the user changed stay, the package's own beside them as
+  `PATH.dpkg-dist`; `remove` keeps them too, and says so.
+- **remove** takes along what only came for another package's sake and can't do
+  without this one; it is refused while one asked for by name needs it.
+- **Records:** `data/linux/var/lib/dpkg` (`status`, `info/`) and apt's
+  `var/lib/apt/extended_states`, `pkg`'s only record of these packages; Ubuntu's
+  `dpkg -l` reads them.
+- **Settings:** `ubuntu-mirror URL` in `bindist.conf`; `off` for none.
+
+**Trust.** Ubuntu's signature covers what is downloaded. The programs have no
+QOS signature: they run with the user's rights or through `sudo`, never with
+clearance 0 to 2, and get no JIT.
+
+**Install scripts don't run** (they are kept in dpkg's `info/`), and `pkg` says
+so for a package that has one; its state is then "unpacked" in dpkg's records.
+What a script would have made is missing: `vim`'s program is
+`vim.basic` (`ln -s /data/linux/usr/bin/vim.basic /data/bin/vim`), caches and
+users aren't made. `bin/linux` shows a program only `/lib` and `/usr/lib`,
+`/lib64` and `/usr/share` of `/data/linux`: scripts that start with
+`#!/usr/bin/perl` or `#!/usr/bin/python3` don't start by themselves
+(`python3 SCRIPT` does), and a program's `/etc` is QOS's.
+
+**Tested** (2026-12-30): the host test `ubuntu`; 86 `.deb` files read as
+`dpkg-deb` reads them; in QEMU on ext4, from Ubuntu's server: `git`, `python3`,
+`perl`, `tmux`, `jq`, `ripgrep`, `sqlite3`, `tree`, `less` installed (72 packages in
+19 s) and most of them run, `git`, `vim`, `python3` and their libraries upgraded from April 2024's
+versions, `reinstall`, `verify`, `remove`, `autoremove`; made-up packages from a
+local mirror for the refusals; `e2fsck` clean afterwards. Not on FAT32.
+
 ## Publishing: tools/pkg_publish.py
 
     python3 -I tools/pkg_publish.py NAME UPSTREAM_VERSION STAGED_DIR [--revision N] [--summary TEXT]
@@ -596,7 +662,9 @@ for enabling, when an account has it; README.md.
 
 ## Testing
 
-**Host tests** (`tools/tests/run.sh bindist pkg`): `bindist` (51 checks)
+**Host tests** (`tools/tests/run.sh bindist pkg ubuntu`; `ubuntu`: Ubuntu's
+signature on a real release file, Debian's versions and relations, lists, the
+resolver, a `.deb`, paths): `bindist` (51 checks)
 reads the documentation's examples and the server source's answers
 (applications with cursor and page pagination, versions with and without
 checksums, files in order, both download link shapes, share links, error

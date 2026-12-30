@@ -26,6 +26,8 @@ int update(const Context &context);
 int list(const Context &context, std::string_view text);	// text empty: every package
 int info(const Context &context, std::string_view name);
 int install(const Context &context, std::span<const std::string> names);
+// Those not installed yet, as dependencies (Ubuntu's packages need them)
+int install_dependencies(const Context &context, std::span<const std::string> names);
 int reinstall(const Context &context, std::span<const std::string> names);
 int remove(const Context &context, std::span<const std::string> names);
 int autoremove(const Context &context);

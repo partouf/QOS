@@ -40,7 +40,7 @@ public:
 		}
 	}
 
-	bool begin_file(const std::string_view path, const std::uint64_t size) override
+	bool begin_file(const std::string_view path, const std::uint64_t size, std::uint32_t) override
 	{
 		const auto found = expected_.find(std::string{path});
 		if (found == expected_.end()) {

@@ -196,7 +196,7 @@ private:
 
 class CollectingSink : public pkg::TarSink {
 public:
-	bool begin_file(const std::string_view path, const std::uint64_t size) override
+	bool begin_file(const std::string_view path, const std::uint64_t size, std::uint32_t) override
 	{
 		files.push_back({std::string{path}, {}});
 		expected = size;

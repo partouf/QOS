@@ -5,6 +5,7 @@
 #include "layout.h"
 #include "package_versions.h"
 #include "running_system.h"
+#include "ubuntu/ubuntu_commands.h"
 
 #include "bindist/client.h"
 
@@ -254,6 +255,15 @@ InstalledSet installed_of(const Cache &cache)
 	return installed;
 }
 
+// What neither QOS's packages nor Ubuntu's need any more
+std::vector<std::string> unneeded_by_all(const InstalledSet &installed, const SystemView &system)
+{
+	auto spare = unneeded(installed, system);
+	const auto needed = ubuntu::commands::needed_from_qos();
+	std::erase_if(spare, [&needed](const std::string &name) { return needed.contains(name); });
+	return spare;
+}
+
 std::string joined(const std::vector<std::string> &names)
 {
 	std::string text;
@@ -429,6 +439,32 @@ int install(const Context &context, const std::span<const std::string> names)
 	return detail::carry_out(context, *cache, *plan, installed);
 }
 
+int install_dependencies(const Context &context, const std::span<const std::string> names)
+{
+	const auto cache = detail::opened(Access::CHANGE);
+	if (!cache) {
+		return cache.error();
+	}
+	auto installed = detail::installed_of(*cache);
+	std::vector<std::string> missing;
+	std::ranges::copy_if(names, std::back_inserter(missing), [&](const std::string &name) { return !installed.contains(name); });
+	if (missing.empty()) {
+		return detail::DONE;
+	}
+	const RunningSystem system;
+	auto plan = plan_install(missing, detail::catalogue_of(context, *cache), installed, system);
+	if (!plan) {
+		detail::say_problem(plan.error());
+		return detail::FAILED;
+	}
+	for (auto &step : plan->steps) {
+		if (!step.replaces) {
+			step.reason = Reason::DEPENDENCY;
+		}
+	}
+	return detail::carry_out(context, *cache, *plan, installed);
+}
+
 int reinstall(const Context &context, const std::span<const std::string> names)
 {
 	const auto cache = detail::opened(Access::CHANGE);
@@ -479,6 +515,10 @@ int remove(const Context &, const std::span<const std::string> names)
 			detail::say_problem(name + ": " + installing::why_not_removable(installed.at(name)));
 			return detail::FAILED;
 		}
+		if (ubuntu::commands::needed_from_qos().contains(name)) {
+			detail::say_problem(name + ": needed by Ubuntu's packages (pkg list)");
+			return detail::FAILED;
+		}
 	}
 	for (const auto &name : names) {
 		auto without_others = remaining;
@@ -500,7 +540,7 @@ int remove(const Context &, const std::span<const std::string> names)
 		remaining.erase(name);
 		qos::runtime::println("removed {}", name);
 	}
-	if (const auto spare = unneeded(remaining, system); !spare.empty()) {
+	if (const auto spare = detail::unneeded_by_all(remaining, system); !spare.empty()) {
 		qos::runtime::println("no longer needed (pkg autoremove):{}", detail::joined(spare));
 	}
 	return detail::DONE;
@@ -514,7 +554,7 @@ int autoremove(const Context &)
 	}
 	const auto installed = detail::installed_of(*cache);
 	const RunningSystem system;
-	const auto spare = unneeded(installed, system);
+	const auto spare = detail::unneeded_by_all(installed, system);
 	if (spare.empty()) {
 		qos::runtime::println("nothing to remove");
 	}
@@ -599,6 +639,9 @@ int owner(const Context &, const std::string_view path)
 			qos::runtime::println("/{}: {} {}", wanted, name, package.version);
 			return detail::DONE;
 		}
+	}
+	if (ubuntu::commands::say_owner(path)) {
+		return detail::DONE;
 	}
 	detail::say_problem("/" + wanted + ": no installed package's");
 	return detail::FAILED;

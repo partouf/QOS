@@ -15,6 +15,9 @@
 //   tmp/system/PATH                   a system file for the QOS volume, until sbin/update took it
 //   tmp/NAME-VERSION.tar.gz           an archive while it is installed: in the program's own
 //                                     memory layer (/tmp), never on the data partition
+//   data/var/pkg/ubuntu/{state,SUITE-COMPONENT}
+//                                     Ubuntu's package lists (ubuntu/)
+//   data/linux/...                    Ubuntu's packages, their record too (ubuntu/dpkg_database.h)
 //   etc/libpaths                      a line data/pkg/NAME/lib for each package with libraries
 //   etc/links.conf                    a line "data/bin/COMMAND data/pkg/NAME/bin/COMMAND" for each command
 
@@ -30,6 +33,7 @@ constexpr std::string_view LOCK_FILE = "data/var/pkg/lock";
 constexpr std::string_view PACKAGE_STATES = "data/var/pkg/packages";
 constexpr std::string_view INSTALLED = "data/var/pkg/installed";
 constexpr std::string_view INSTALLED_MANIFESTS = "data/var/pkg/manifests";
+constexpr std::string_view UBUNTU_LISTS = "data/var/pkg/ubuntu";
 constexpr std::string_view SYSTEM_STAGING = "tmp/system";	// in pkg's memory layer, as DOWNLOADS
 constexpr std::string_view DOWNLOADS = "tmp";	// pkg's own memory layer (fs::Layer::MEMORY)
 constexpr std::string_view PACKAGES_ROOT = "data/pkg/";

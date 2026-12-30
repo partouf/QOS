@@ -284,6 +284,9 @@ tools/probe.py HOST --put /lib/x86_64-linux-gnu/libc.so.6 data/linux/lib/x86_64-
 tools/probe.py HOST --put /usr/bin/bash data/linux/usr/bin/bash --executable
 ```
 
+`pkg install ubuntu:NAME` puts Ubuntu's own packages there, with the
+libraries they need (`Packages.md`, "Ubuntu's packages").
+
 Programs installed in `/data/linux/usr/bin` are found by name: it is last in
 the `PATH` every environment group starts with (the module `userenv`), so
 QOS's own programs of the same name (`ls`, `cat`) come first.

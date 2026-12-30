@@ -2,7 +2,8 @@
 # is AT&T syntax, and QOS's compiler defaults to Intel's (for QOS's own
 # headers, which xz doesn't include). Without link-time optimisation, so the
 # link doesn't assemble xz's code and the C library's in one go.
-add_compile_options(-masm=att -fno-lto)
+# -O2: with QOS's usual -Os it unpacks several times slower.
+add_compile_options(-masm=att -fno-lto -O2)
 add_link_options(-fno-lto)
 # QOS delivers no timer signals (alarm() would never fire): the xz
 # program's progress display polls the clock where there is no SIGALRM
