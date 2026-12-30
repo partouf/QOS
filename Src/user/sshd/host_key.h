@@ -7,10 +7,9 @@
 
 namespace sshd::host_key {
 
-// The Ed25519 host key in path (OpenSSH's private key format); without
-// one there, a new one, saved there for the next start (if that fails it
-// is used anyway, and the next start makes another). nullptr if none
-// could be made.
+// The Ed25519 host key in path (OpenSSH's private key format). Without one
+// there, sbin/sudod makes it (sudod's host_key.h); if it can't, one for this
+// run only. nullptr if none could be made.
 ssh_key load_or_make(std::string_view path);
 
 } // namespace sshd::host_key

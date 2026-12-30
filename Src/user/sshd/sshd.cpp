@@ -6,8 +6,7 @@
 // These run as the user: sbin/sudod checks the login's signature and starts
 // them (Docs/Sudo.md), for mods/startup runs sshd itself with clearance 5.
 // The host key is etc/sshd_key (OpenSSH's private key format); without one
-// sshd makes a key for this run (clearance 5 can't save it in etc: put one
-// into the image). Exits with 1 for bad arguments, 2 if it can't listen.
+// sbin/sudod makes it. Exits with 1 for bad arguments, 2 if it can't listen.
 // sshd --sftp: what sudod starts for scp and sftp (sftp_server.h).
 #include "host_key.h"
 #include "sessions.h"

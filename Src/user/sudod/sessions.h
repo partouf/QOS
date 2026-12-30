@@ -38,6 +38,7 @@ private:
 	bool handle(const sudo::protocol::Frame &frame);
 	void challenge(const std::string &payload);
 	void check(const std::string &signature);
+	void make_host_key();
 	void change_user(const sudo::protocol::Frame &frame);
 	void log_in(const sudo::protocol::Frame &frame);
 	void log_in_over_ssh(const std::string &payload);

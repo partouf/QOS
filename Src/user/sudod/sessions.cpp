@@ -1,5 +1,6 @@
 #include "sessions.h"
 #include "allowed_keys.h"
+#include "host_key.h"
 #include "ssh_logins.h"
 #include "user_requests.h"
 
@@ -181,6 +182,16 @@ void Session::change_user(const sudo::protocol::Frame &frame)
 	is_closing_ = true;
 }
 
+void Session::make_host_key()
+{
+	if (const auto why = host_key::make_if_missing(); !why.empty()) {
+		refuse(why);
+		return;
+	}
+	send(sudo::protocol::Kind::DONE, {});
+	is_closing_ = true;
+}
+
 void Session::log_in(const sudo::protocol::Frame &frame)
 {
 	if (frame.kind == sudo::protocol::Kind::FIRST_LOGIN && frame.payload.empty()) {
@@ -299,6 +310,12 @@ bool Session::handle(const sudo::protocol::Frame &frame)
 			return false;
 		}
 		change_user(frame);
+		return true;
+	case Kind::HOST_KEY:
+		if (command_ != nullptr) {
+			return false;
+		}
+		make_host_key();
 		return true;
 	case Kind::INPUT:
 		if (command_ != nullptr) {

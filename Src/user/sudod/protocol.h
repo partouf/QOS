@@ -43,6 +43,9 @@
 // And whose keys those may be (user_requests.h):
 //   caller -> SSH_KEYS  name, current password, lines as in OpenSSH's
 //             authorized_keys (none: no login over the network)
+// And sshd's host key (host_key.h), from anyone:
+//   caller -> HOST_KEY  nothing: made if there is none
+//   sudod  -> DONE, or REFUSED
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -79,6 +82,7 @@ enum class Kind : std::uint8_t {
 	SSH_LOGIN,
 	SSH_KEYS,
 	TAKEN,
+	HOST_KEY,
 };
 
 struct Frame {
