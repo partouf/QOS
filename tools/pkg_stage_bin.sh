@@ -32,6 +32,7 @@ done
 cat > "$STAGE/pkginfo.json" <<'EOF'
 {"summary": "QOS's own programs of bin/ (ls, cat, sh, ...)",
  "description": "Replaces the image's bin/ programs, through sbin/update; it can be upgraded afterwards, not removed. bin/linux is the package linux.",
- "category": "system"}
+ "category": "system",
+ "needs": [{"export": "pkg:removes_dropped_files"}]}
 EOF
 echo "pkg_stage_bin: $(ls "$STAGE/system/bin" | wc -l) programs in $STAGE/system/bin"

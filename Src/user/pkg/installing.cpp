@@ -147,9 +147,15 @@ const InstalledPackage *system_file_owner(const InstalledSet &installed, const s
 	return nullptr;
 }
 
+bool has_file(const Manifest &manifest, const PackageFile &wanted)
+{
+	return std::ranges::any_of(manifest.files,
+		[&wanted](const PackageFile &file) { return file.path == wanted.path && file.is_system == wanted.is_system; });
+}
+
 // A system file of an installed version gone: from the QOS volume through
 // sbin/update (with that version's manifest), from the data partition
-// here; a replaced one (not the package's to take) stays
+// here
 std::expected<void, std::string> remove_system_file(const PackageFile &file, const std::optional<SignedManifest> &manifest)
 {
 	if (is_on_volume(file)) {
@@ -299,6 +305,19 @@ std::expected<InstalledPackage, std::string> install(const Cache &cache, const S
 		}
 		*kernel = *on_disk;
 	}
+	// What the new version leaves out goes first: bin/ and sbin/ hold 25 files,
+	// so a new one may need its place
+	if (old != installed.end()) {
+		const auto old_manifest = cache.installed_manifest(manifest.name);
+		for (const auto &file : old->second.files) {
+			if (!file.is_system || detail::has_file(manifest, file)) {
+				continue;
+			}
+			if (const auto removed = detail::remove_system_file(file, old_manifest); !removed) {
+				warnings.push_back(removed.error() + " (of " + manifest.name + " " + old->second.version + ")");
+			}
+		}
+	}
 	for (const auto &file : manifest.files) {
 		const auto &place = places.at(file.path);
 		if (detail::is_on_volume(file) && file.path == KERNEL_PATH) {
@@ -316,23 +335,11 @@ std::expected<InstalledPackage, std::string> install(const Cache &cache, const S
 		.installed_at = static_cast<std::int64_t>(std::time(nullptr)), .provides = manifest.provides, .needs = manifest.needs,
 		.commands = {}, .library_directory = {}, .files = files_on_disk, .replaced = replaced};
 	if (old != installed.end()) {
-		const auto old_manifest = cache.installed_manifest(manifest.name);
-		const auto is_kept = [&manifest](const PackageFile &had) {
-			return std::ranges::any_of(manifest.files,
-				[&had](const PackageFile &file) { return file.path == had.path && file.is_system == had.is_system; });
-		};
 		for (const auto &file : old->second.files) {
-			if (is_kept(file)) {
-				continue;
-			}
-			if (!file.is_system) {
+			if (!file.is_system && !detail::has_file(manifest, file)) {
 				const auto path = directory + "/" + file.path;
 				static_cast<void>(fs::remove(path));
 				files::remove_empty_directories(files::directory_of(path), directory);
-			} else if (!std::ranges::contains(old->second.replaced, file.path)) {
-				if (const auto removed = detail::remove_system_file(file, old_manifest); !removed) {
-					warnings.push_back(removed.error() + " (of " + manifest.name + " " + old->second.version + ")");
-				}
 			}
 		}
 		for (const auto &command : old->second.commands) {

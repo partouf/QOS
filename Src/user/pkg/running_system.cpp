@@ -7,10 +7,24 @@
 #include "qos/modules/modules.h"
 #include "qos/runtime/records.h"
 
+#include <iterator>
+#include <string_view>
+
 namespace pkg {
+
+namespace running_system_detail {
+
+// What this pkg can that earlier ones couldn't, among the exports: a package
+// that needs one ({"export": "pkg:..."}) is held back by an earlier pkg.
+// removes_dropped_files: an upgrade removes a system file the new version
+// hasn't, also one that replaced the image's, before it installs the others
+constexpr std::string_view ABILITIES[] = {"pkg:removes_dropped_files"};
+
+} // namespace running_system_detail
 
 RunningSystem::RunningSystem()
 {
+	exports_.insert(std::begin(running_system_detail::ABILITIES), std::end(running_system_detail::ABILITIES));
 	for (const ::modules::Module &module : qos::runtime::modules()) {
 		modules_.emplace(module.name_view());
 		for (const ::modules::Symbol &symbol : qos::runtime::exports(module)) {

@@ -395,8 +395,13 @@ removed". Otherwise system files go as the package's other files, those
 on the QOS volume through `update` with the installed manifest, those on
 the data partition by `pkg`, with directories left empty up to `data/`;
 if any stays, the record stays too. An upgrade removes the system files
-of the old version that the new one hasn't (a replaced one stays where it
-is); a replaced file stays replaced in the new version.
+of the old version that the new one hasn't, also one that replaced the
+image's (2026-12-30: `bin/temperature`, now a package of its own), before it
+installs the new ones: `bin/` and `sbin/` are full. A `pkg` before 0.1.3 left
+it there, off its records; a version that leaves a file out therefore needs
+`{"export": "pkg:removes_dropped_files"}`, which only a newer `pkg` says the
+running system has (`running_system.cpp`), so an older one holds it back.
+Otherwise a replaced file stays replaced in the new version.
 
 **Publishing:** in the staged tree, `system/` holds the system files at
 their path (`system/bin/linux`, `system/data/linux/lib/libc.so.6`);
