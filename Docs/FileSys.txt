@@ -103,7 +103,8 @@ referral.
 
    A new file gets the first free place in the directory's tables; when
    there is none a new table is linked to the last one. A table that
-   becomes empty stays. The boot sector and stage 1 only look in the
+   becomes empty stays until its directory is removed (only an empty one
+   is: the records after it in the directory table move up). The boot sector and stage 1 only look in the
    root's first table: QCore and QCore2 have to stay there (stage 2, QOS
    and qosfs follow the link).
 

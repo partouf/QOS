@@ -133,10 +133,6 @@ std::string why_directory_not_removed(const std::string_view path)
 	if (auto reason = why_refused(path)) {
 		return *reason;
 	}
-	fs::Root root;
-	if (volume_of(path).empty() && fs::root(root) && root.kind != fs::RootKind::FAT_DISK) {
-		return "QOS's own volume keeps its directories";
-	}
 	return "refused by fs";
 }
 

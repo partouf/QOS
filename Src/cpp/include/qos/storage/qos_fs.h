@@ -20,7 +20,7 @@
 // A file gets the first free place in them; when there is none, a free
 // sector becomes a table with the new entry, written before the last table
 // is switched to point to it. A table that becomes empty stays the
-// directory's, for its next files: a reader without the lock may be on it.
+// directory's, for its next files, until the directory is removed.
 //
 // Free space: the format has no map of it; a sector is free when no table
 // points to it (sectors 1-3, the directories' file tables, every file's
@@ -96,6 +96,14 @@ public:
 	// that name exists (a file in the root or a directory), the VDIR table
 	// is full (25 directories), there is no free sector, or the device fails.
 	bool make_directory(std::string_view name);
+
+	// The empty directory name out of the VDIR table (one sector written);
+	// its file tables are free from then on. False if there is no such
+	// directory, it has files, or the device fails. A reader without the
+	// lock that found the directory just before may take what is written
+	// there next for a file table: a wrong answer for that one call.
+	bool remove_directory(std::string_view name);
+
 	// Remove the file at path from its table (its sectors are free from
 	// then on). False if there is no such file, it is a core file, or the
 	// device fails.
@@ -221,7 +229,7 @@ private:
 	static constexpr std::uint32_t MAX_SIZE = 0xFFFFFFFF;	// FileEntry::size is 32 bits
 
 	BlockDevice &device_;
-	SpinLock write_lock_;	// one write(), create() or remove() at a time
+	SpinLock write_lock_;	// one change at a time
 };
 
 } // namespace qos::storage

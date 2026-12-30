@@ -162,6 +162,41 @@ void many_files()
 	check(holds(fs, files, {"", "bin", "etc"}), "still all there");
 }
 
+void removed_directories()
+{
+	MemoryDisk disk{200};
+	qos::storage::QosFs fs{disk};
+	check(fs.make_directory("bin") && fs.make_directory("opt") && fs.make_directory("etc"), "three directories");
+	check(put(fs, "bin/a", "a") && put(fs, "etc/b", "b") && put(fs, "file", "file"), "files");
+	std::uint32_t free_before = 0;
+	check(fs.free_sectors(free_before), "free");
+	for (int i = 0; i < 60; ++i) {
+		check(fs.create(std::format("opt/e{}", i), 4), "files in opt: three tables");
+	}
+	const auto full = disk.bytes;
+	check(!fs.remove_directory("opt") && !fs.remove_directory("none") && !fs.remove_directory("file")
+		&& !fs.remove_directory("") && !fs.remove("opt") && disk.bytes == full, "not empty, not there, not a directory: refused");
+	for (int i = 0; i < 59; ++i) {
+		check(fs.remove(std::format("opt/e{}", i)), "a file away");
+	}
+	check(disk.table(5).count() == 0 && !fs.remove_directory("opt"), "one file left, in the last table: refused");
+	check(fs.remove("opt/e59"), "the last file");
+	disk.writes_left = 0;
+	check(!fs.remove_directory("opt") && fs.is_directory("opt"), "no power: still there");
+	disk.writes_left = 0xFFFFFFFF;
+	check(fs.remove_directory("opt") && !fs.is_directory("opt") && !fs.remove_directory("opt"), "gone");
+	std::uint32_t free = 0;
+	check(fs.free_sectors(free) && free == free_before + 1, "its tables are free");
+	format::DirEntry entry;
+	check(fs.vdir_entry(1, entry) && entry.name_view() == "etc" && !fs.vdir_entry(2, entry), "the others moved up");
+	check(holds(fs, {{"bin/a", "a"}, {"etc/b", "b"}, {"file", "file"}}, {"", "bin", "etc"}), "with their files");
+	check(fs.make_directory("opt") && fs.file_count("opt") == 0 && fs.remove_directory("opt"), "made again, empty");
+	for (int i = 2; i < 25; ++i) {
+		check(fs.make_directory(std::format("d{}", i)), "until the table is full");
+	}
+	check(!fs.make_directory("more") && fs.remove_directory("d24") && fs.make_directory("more"), "the last one of a full table");
+}
+
 // The root's core files stay in its first table, where the boot code looks
 void core_files()
 {
@@ -330,6 +365,7 @@ void at_random(const char *const left_as)
 int main(const int argc, char **const argv)
 {
 	many_files();
+	removed_directories();
 	core_files();
 	full_disk();
 	broken_lists();

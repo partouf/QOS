@@ -44,7 +44,7 @@ std::string why_not_found(std::string_view path);
 std::optional<std::string> why_refused(std::string_view path);
 
 // Why fs didn't remove the directory at path: not empty, a mount point,
-// on QOS's own volume (which keeps its directories), or as why_refused
+// or as why_refused
 std::string why_directory_not_removed(std::string_view path);
 
 // "/path" for a message

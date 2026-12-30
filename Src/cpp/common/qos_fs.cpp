@@ -320,6 +320,40 @@ bool QosFs::make_directory(const std::string_view name)
 	return device_.write(fs::SECTOR_VDIR - 1u, 1, work.bytes);
 }
 
+bool QosFs::remove_directory(const std::string_view name)
+{
+	const SpinLock::HoldKeepingInterrupts hold{write_lock_};
+	std::uint16_t table_sector = 0;
+	Sector work;
+	if (!find_directory(name, table_sector, work)) {
+		return false;
+	}
+	TableWalk walk{*this, table_sector, work};
+	while (walk.next()) {
+		if (walk.table().count() != 0) {
+			return false;
+		}
+	}
+	if (walk.failed() || !read_table_sector(fs::SECTOR_VDIR, work)) {
+		return false;
+	}
+	auto &vdir = *reinterpret_cast<fs::VdirTable *>(work.bytes);
+	const std::uint32_t count = vdir.directory_count < fs::MAX_DIRECTORIES ? vdir.directory_count : fs::MAX_DIRECTORIES;
+	std::uint32_t index = 0;
+	while (index < count && vdir.directories[index].name_view() != name) {
+		++index;
+	}
+	if (index == count) {
+		return false;
+	}
+	for (; index + 1 < count; ++index) {
+		vdir.directories[index] = vdir.directories[index + 1];
+	}
+	vdir.directories[count - 1] = fs::DirEntry{};
+	vdir.directory_count = static_cast<std::uint8_t>(count - 1);
+	return device_.write(fs::SECTOR_VDIR - 1u, 1, work.bytes);
+}
+
 bool QosFs::set_flags(const std::string_view path, const std::uint8_t flags)
 {
 	const SpinLock::HoldKeepingInterrupts hold{write_lock_};

@@ -155,7 +155,7 @@ std::uint32_t write(std::string_view path, std::uint64_t offset, std::span<const
 [[nodiscard]] bool truncate(std::string_view path, std::uint64_t size);
 
 // fs::remove(path) -> whether the file at path (not a core file), or the
-// empty directory there on a FAT volume (not on QOS's own), was deleted.
+// empty directory there, was deleted.
 bool remove(std::string_view path);
 
 // fs::rename(from, to) -> whether the file at from (not a core file) is

@@ -172,8 +172,7 @@ int mkdir(const char *path, const mode_t mode)
 	return 0;
 }
 
-// An empty directory away (fs::remove: on a FAT volume, the data
-// partition; QOS's own volume keeps its directories: EACCES)
+// An empty directory away (fs::remove)
 int rmdir(const char *path)
 {
 	if (path == nullptr) {
