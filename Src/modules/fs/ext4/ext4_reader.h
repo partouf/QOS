@@ -119,6 +119,9 @@ public:
 	bool lookup(std::string_view path, Node &node);
 	// The same on behalf of asker (nullptr: nobody's rights are looked at)
 	Reached reach(std::string_view path, const Asker *asker, Node &node);
+	// The first link on path that asker can reach (at path's end only if
+	// is_last_too): its target, and where in path its name ends
+	bool link_on(std::string_view path, const Asker *asker, bool is_last_too, std::size_t &end, std::string &target);
 	Search find(const Node &directory, std::string_view name, EntryPlace &place);
 
 	// Up to out.size() bytes of the regular file node from offset into out;

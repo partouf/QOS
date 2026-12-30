@@ -87,7 +87,10 @@ bool remove_tree(const std::string_view shown_as, const std::string_view path)
 		return false;
 	}
 	if (entry.type == fs::Type::LINK) {
-		filetools::report(PROGRAM, shown_as, "a link of etc/links.conf (ln -d removes it)");
+		if (fs::remove(path)) {
+			return true;
+		}
+		filetools::report(PROGRAM, shown_as, "this link can't be removed (one of etc/links.conf: ln -d)");
 		return false;
 	}
 	return entry.type == fs::Type::DIRECTORY ? remove_directory(shown_as, path) : remove_file(shown_as, path);

@@ -2,9 +2,8 @@
 // PARTITION (its number, as fdisk and bin/partitions show it) of disk DISK,
 // through the module ata (ata::write_volume, ata::finish_volume). The
 // layout: fat32_format.h. The FATs are cleared in pieces of 1MB, with the
-// progress printed; the boot sector is written last. If the partition is
-// the boot disk's data partition and none is mounted yet, fs mounts it at
-// data as soon as mkfs is done. Refused for the root's partition and a
+// progress printed; the boot sector is written last. It
+// isn't mounted: sbin/mount, etc/mounts.conf. Refused for the root's partition and a
 // mounted one (ata says why). Needs clearance 3 or lower. Exit codes: 0 done,
 // 1 no such disk or partition, 2 wrong arguments, 3 refused or failed.
 #include "fat32_format.h"

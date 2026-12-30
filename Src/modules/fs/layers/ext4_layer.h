@@ -43,6 +43,8 @@ public:
 	bool set_flags(std::uint32_t program, std::string_view path, std::uint32_t flags) override;
 	AccessResult access(std::uint32_t program, std::string_view path, std::uint32_t wanted) override;
 	OwnershipResult set_ownership(std::string_view path, const Ownership &wanted) override;
+	std::optional<LinkOnPath> link_on(std::string_view path, bool is_last_too) override;
+	LinkResult make_link(std::string_view path, std::string_view target) override;
 	bool attach(std::uint32_t program) override;
 	void forget(std::uint32_t program) override;
 

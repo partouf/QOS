@@ -420,7 +420,6 @@ bool watch_endings()
 
 void forget_ended()
 {
-	disk::take_table_changes();
 	if (detail::ended_mailbox == events::NONE) {
 		return;
 	}

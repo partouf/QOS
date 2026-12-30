@@ -49,7 +49,6 @@ struct Volume {
 	std::uint32_t first_sector = 0;
 	std::uint32_t sectors = 0;
 	VolumeKind kind = VolumeKind::FAT32;
-	// Not for the data partition (disk.cpp has its volume and layer)
 	std::unique_ptr<opened_volumes::OpenedVolume> opened;
 	std::atomic<std::uint32_t> users{0};	// calls in its layer (mounts::InUse)
 };
@@ -145,17 +144,6 @@ MountResult add(std::unique_ptr<Volume> volume)
 	return MountResult::DONE;
 }
 
-// The list's volume of that partition (list_lock held); nullptr if none
-Volume *of_partition(const ata::Disk disk, const std::uint32_t first_sector)
-{
-	for (const auto &listed : *volumes) {
-		if (listed->disk == disk && listed->first_sector == first_sector) {
-			return listed.get();
-		}
-	}
-	return nullptr;
-}
-
 // The volume taken off the list (and so deleted)
 void drop(const Volume &volume)
 {
@@ -186,7 +174,7 @@ Volume *use(const std::uint32_t index)
 {
 	std::uint32_t seen = 0;
 	for (const auto &listed : *volumes) {
-		if (listed->is_ready && listed->opened != nullptr && seen++ == index) {
+		if (listed->is_ready && seen++ == index) {
 			listed->users.fetch_add(1, std::memory_order_acquire);
 			return listed.get();
 		}
@@ -218,41 +206,6 @@ namespace fs::volume_mounts {
 void start()
 {
 	detail::volumes = new std::vector<std::unique_ptr<detail::Volume>>;
-}
-
-bool reserve_for_data(const ata::Disk disk, const ata::Partition &partition)
-{
-	auto volume = std::make_unique<detail::Volume>();
-	volume->point = "data";
-	volume->id = mount_lines::text_of(mount_lines::PartitionId{mount_lines::Finding::DISK_NUMBER, {}, 0,
-		static_cast<std::uint32_t>(disk), partition.number});
-	volume->origin = VolumeOrigin::DATA;
-	volume->disk = disk;
-	volume->number = partition.number;
-	volume->first_sector = static_cast<std::uint32_t>(partition.first_sector);
-	volume->sectors = static_cast<std::uint32_t>(partition.sectors);
-	return detail::add(std::move(volume)) == MountResult::DONE;
-}
-
-void data_mounted(const ata::Disk disk, const ata::Partition &partition, const VolumeKind kind)
-{
-	const qos::SpinLock::Hold hold{detail::list_lock};
-	if (auto *const volume = detail::of_partition(disk, static_cast<std::uint32_t>(partition.first_sector))) {
-		volume->kind = kind;
-		volume->is_ready = true;
-	}
-}
-
-void data_failed(const ata::Disk disk, const ata::Partition &partition)
-{
-	const detail::Volume *volume = nullptr;
-	{
-		const qos::SpinLock::Hold hold{detail::list_lock};
-		volume = detail::of_partition(disk, static_cast<std::uint32_t>(partition.first_sector));
-	}
-	if (volume != nullptr) {
-		detail::drop(*volume);
-	}
 }
 
 MountResult mount(const mount_lines::Request &request, const VolumeOrigin origin)
@@ -326,9 +279,6 @@ MountResult unmount(const std::string_view point)
 		const qos::SpinLock::Hold hold{detail::list_lock};
 		for (const auto &listed : *detail::volumes) {
 			if (listed->point == point && listed->is_ready) {
-				if (listed->origin == VolumeOrigin::DATA) {
-					return MountResult::STAYS;
-				}
 				found = listed.get();
 				found->is_ready = false;	// a second unmount finds nothing
 				break;
@@ -379,10 +329,10 @@ void mount_configured()
 	if (!fs::status(MOUNTS_FILE, file)) {
 		return;
 	}
-	if (file.clearance > programs::CLEARANCE_DAEMONS) {
+	if (file.clearance > programs::CLEARANCE_PRIVILEGED_USERS) {
 		qos::TextLine line;
 		debug::print(line.add("fs: ").add(MOUNTS_FILE).add(" ignored: it requires clearance ").add_number(file.clearance)
-			.add(", 2 or lower is needed\n").view());
+			.add(", 3 or lower is needed\n").view());
 		return;
 	}
 	const auto text = qos::config::load(MOUNTS_FILE);

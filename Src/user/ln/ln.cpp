@@ -1,11 +1,14 @@
-// ln: links for every program, kept in fs::LINKS_FILE (etc/links.conf),
-// which the module fs reads (Docs/FsLayers.md, "Links"). ln changes the file
-// and has fs read it again (fs::reload_links):
+// ln: symbolic links. On a volume that keeps links (ext4, FAT) one is made
+// there, by whoever may change its directory (fs::make_link), with the target
+// as written: from the root, or from the link's directory. Elsewhere, on the
+// QOS volume, it is one of the system's, in fs::LINKS_FILE (etc/links.conf,
+// Docs/FsLayers.md, "Links"), which takes clearance 3 or less (sudo): ln changes the file and
+// has fs read it again (fs::reload_links).
 //
-//   ln                      the links, "LINK -> TARGET"
+//   ln                      the system's links, "LINK -> TARGET"
 //   ln -s [-f] TARGET LINK  LINK a name for TARGET (-f: in place of a link
-//                           of that name); both paths from the working
-//                           directory, kept from the root
+//                           of that name); for a system's link TARGET is from
+//                           the working directory, kept from the root
 //   ln -d LINK              the link LINK gone
 //
 // A link can only be where nothing is, in a directory that is there (also
@@ -35,7 +38,7 @@ constexpr int WRONG_ARGUMENTS = 2;
 int usage()
 {
 	qos::runtime::print(qos::runtime::stream::err(),
-		"usage: ln                      the links\n"
+		"usage: ln                      the system's links (etc/links.conf)\n"
 		"       ln -s [-f] TARGET LINK  LINK a name for TARGET (-f: in place of a link there)\n"
 		"       ln -d LINK              the link LINK gone\n");
 	return WRONG_ARGUMENTS;
@@ -100,6 +103,31 @@ bool change(const std::string_view before, const std::string_view after)
 	return true;
 }
 
+// LINK made on its volume; NOT_ON_VOLUME if it is for LINKS_FILE
+fs::LinkResult make_on_volume(const std::string_view link, const std::string_view target, const bool is_forced)
+{
+	const auto result = fs::make_link(link, target);
+	if (result == fs::LinkResult::EXISTS && is_forced && is_link(link) && fs::remove(link)) {
+		return fs::make_link(link, target);
+	}
+	return result;
+}
+
+int report(const fs::LinkResult result, const std::string_view link)
+{
+	auto why = ""sv;
+	switch (result) {
+	case fs::LinkResult::MADE: return CHANGED;
+	case fs::LinkResult::EXISTS: why = is_link(link) ? "is a link already (-f replaces it)"sv : "is there already"sv; break;
+	case fs::LinkResult::NO_DIRECTORY: why = "can't be made: its directory isn't there"sv; break;
+	case fs::LinkResult::BAD_TARGET: why = "can't be made: not a target for a link"sv; break;
+	case fs::LinkResult::NOT_ON_VOLUME:
+	case fs::LinkResult::REFUSED: why = "can't be made: its directory isn't yours to change, or the volume can't be written"sv; break;
+	}
+	qos::runtime::println(qos::runtime::stream::err(), "ln: /{} {}", link, why);
+	return UNCHANGED;
+}
+
 int add(const std::string_view text, const std::string_view target_given, const std::string_view link_given,
 	const bool is_forced)
 {
@@ -109,6 +137,11 @@ int add(const std::string_view text, const std::string_view target_given, const 
 		return usage();
 	}
 	const bool was_link = links_file::has_link(text, link);
+	if (!was_link) {
+		if (const auto result = make_on_volume(link, target_given, is_forced); result != fs::LinkResult::NOT_ON_VOLUME) {
+			return report(result, link);
+		}
+	}
 	if (was_link && !is_forced) {
 		qos::runtime::println(qos::runtime::stream::err(), "ln: /{} is a link already (-f replaces it)", link);
 		return UNCHANGED;
@@ -133,6 +166,13 @@ int remove(const std::string_view text, const std::string_view link_given)
 {
 	const auto link = qos::runtime::paths::fs_path(link_given);
 	if (!links_file::has_link(text, link)) {
+		if (is_link(link)) {
+			if (fs::remove(link)) {
+				return CHANGED;
+			}
+			qos::runtime::println(qos::runtime::stream::err(), "ln: /{} isn't yours to remove", link);
+			return UNCHANGED;
+		}
 		qos::runtime::println(qos::runtime::stream::err(), "ln: /{} is no link", link);
 		return UNCHANGED;
 	}

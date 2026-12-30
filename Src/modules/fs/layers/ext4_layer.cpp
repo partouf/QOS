@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -372,6 +373,36 @@ OwnershipResult Ext4Layer::set_ownership(const std::string_view path, const Owne
 	}
 	return result == ext4::Result::NOT_FOUND ? OwnershipResult::NOT_FOUND
 		: may_have ? OwnershipResult::FAILED : OwnershipResult::NOT_THE_CALLERS;
+}
+
+std::optional<LinkOnPath> Ext4Layer::link_on(const std::string_view path, const bool is_last_too)
+{
+	const auto asker = ext4_detail::asker();
+	const SharedLock::Reading reading{volume_->lock()};
+	LinkOnPath link;
+	if (!volume_->link_on(path, &asker, is_last_too, link.end, link.target)) {
+		return std::nullopt;
+	}
+	return link;
+}
+
+LinkResult Ext4Layer::make_link(const std::string_view path, const std::string_view target)
+{
+	const auto asker = ext4_detail::asker();
+	const auto result = change([&](ext4::Change &change) {
+		const auto allowed = ext4::may_make(change, path, asker);
+		return allowed == ext4::Result::DONE ? change.make_link(path, target, {asker.user, asker.group}) : allowed;
+	});
+	logged("make_link in ", path, target, result);
+	switch (result) {
+	case ext4::Result::DONE: return LinkResult::MADE;
+	case ext4::Result::EXISTS: return LinkResult::EXISTS;
+	case ext4::Result::NOT_FOUND: return LinkResult::NO_DIRECTORY;
+	case ext4::Result::REFUSED:
+	case ext4::Result::NO_SPACE:
+	case ext4::Result::FAILED: break;
+	}
+	return LinkResult::REFUSED;
 }
 
 bool Ext4Layer::attach(std::uint32_t)

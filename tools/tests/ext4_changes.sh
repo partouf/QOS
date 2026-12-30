@@ -44,7 +44,7 @@ again() {
 	checked
 	debugfs -R "rdump / $image.dump" "$image" > /dev/null 2>&1
 	rmdir "$image.dump/lost+found"
-	diff -r "$image.tree" "$image.dump" > "$image.diff" || { echo "FAILED: debugfs reads something else"; head -5 "$image.diff"; return 1; }
+	diff -r --no-dereference "$image.tree" "$image.dump" > "$image.diff" || { echo "FAILED: debugfs reads something else"; head -5 "$image.diff"; return 1; }
 }
 # files Linux makes and QOS doesn't: with holes, with blocks reserved
 sparse() {

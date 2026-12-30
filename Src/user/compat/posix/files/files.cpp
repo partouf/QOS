@@ -566,8 +566,8 @@ int link(const char *existing, const char *made)
 	return qos::posix::descriptors::failed(EPERM);
 }
 
-// Symbolic links: on a FAT volume mounted for every program, kept by the
-// volume (fs::make_link, Docs/FsLayers.md, "Links on volumes"); the target
+// Symbolic links: on ext4, and on a FAT volume mounted for every program, kept
+// by the volume (fs::make_link, Docs/FsLayers.md, "Links on volumes"); the target
 // kept as written, relative ones from the link's directory. Elsewhere (the
 // QOS volume, /tmp) EPERM.
 int symlink(const char *target, const char *made)

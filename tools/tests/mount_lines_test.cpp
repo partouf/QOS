@@ -78,7 +78,7 @@ int main()
 			"backup guid 0FC63DAF-8483-4772-8E79-3D69D8477DEG", "backup mbr 0x2C6709B7", "backup mbr 0x 1", "backup mbr 0x123456789 1",
 			"backup mbr 0x2C6709B7 0", "backup mbr 0x2C6709B7 two", "backup disk 1 2", "backup disk 1 partition",
 			"backup disk one partition 2", "backup disk 1 part 2", "backup uuid 0FC63DAF-8483-4772-8E79-3D69D8477DE4",
-			"backup disk 1 partition 2 readonly", "backup disk 1 partition 2 read-only now", "data disk 1 partition 2",
+			"backup disk 1 partition 2 readonly", "backup disk 1 partition 2 read-only now",
 			"BIN disk 1 partition 2", "tmp disk 1 partition 2", "a/b disk 1 partition 2", "a.b disk 1 partition 2",
 			"sixteen_letters_ disk 1 partition 2"}) {
 		test::is_wrong(line);

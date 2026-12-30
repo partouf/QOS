@@ -12,7 +12,7 @@
 
 namespace fs::mount_lines::detail {
 
-constexpr std::string_view RESERVED[] = {"bin", "sbin", "mods", "etc", "lib", "data", "tmp", "dev", "proc", "streams"};
+constexpr std::string_view RESERVED[] = {"bin", "sbin", "mods", "etc", "lib", "tmp", "dev", "proc", "streams"};
 
 char lower(const char c)
 {

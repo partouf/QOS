@@ -7,14 +7,20 @@
 #include "listed.h"
 #include "qos/modules/fs.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <string>
 #include <span>
 #include <string>
 #include <string_view>
 
 namespace fs::layers {
+
+// A link in the middle of a path or at its end
+struct LinkOnPath {
+	std::size_t end;	// of its name, in the path
+	std::string target;	// as written
+};
 
 class Layer {
 public:
@@ -60,6 +66,11 @@ public:
 	// That file replaced by text: false if it can't be (a read-only
 	// volume, full), or the layer keeps no links
 	virtual bool write_links(std::string_view text);
+	// For a file system that has links itself: the first one on path (at its
+	// end only if is_last_too) for links to follow, and a new one for the
+	// calling program (NOT_ON_VOLUME: it has none)
+	virtual std::optional<LinkOnPath> link_on(std::string_view path, bool is_last_too);
+	virtual LinkResult make_link(std::string_view path, std::string_view target);
 
 protected:
 	~Layer() = default;

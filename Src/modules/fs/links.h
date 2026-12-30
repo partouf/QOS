@@ -24,6 +24,9 @@
 // others while it is mounted (add_volume, drop_volume). They behave as
 // symlinks on Linux: removed, renamed (and moved with a directory renamed
 // above them) as themselves, readlink gives the target as written.
+//
+// A file system with links itself (ext4) keeps them there: only following
+// them is done here (Layer::link_on), for the program whose rights lead there.
 #include "listed.h"
 #include "qos/modules/fs.h"
 
@@ -50,7 +53,7 @@ enum class Last : std::uint8_t {
 };
 
 // path with its links followed, as the exports take it. Without a link on it
-// (always while there are none: one check) it is path itself, not copied.
+// it is path itself, not copied.
 class Followed {
 public:
 	Followed(std::string_view path, Last last);

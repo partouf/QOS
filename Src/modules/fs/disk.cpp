@@ -1,30 +1,20 @@
 // The files of the disk (disk.h)
 //
-// With an ATA disk, fs subscribes to the module ata's events for it
-// (ata::TOPIC): a changed partition table or a new volume on it (sbin/fdisk,
-// sbin/mkfs) has fs look for the data partition again, if none is mounted
-// (take_table_changes, at every export). fs claims what it uses with
-// ata::claim (the root's sectors, the mounted volumes), so nothing changes
-// them under it.
+// fs claims the root's sectors with ata::claim, as volume_mounts.cpp the
+// mounted volumes', so nothing changes them under it.
 #include "disk.h"
 
 #include "block_devices.h"
 #include "call_log.h"
 #include "fat/fat_files.h"
-#include "layers/fat_layer.h"
-#include "mounts.h"
 #include "layers/layer.h"
-#include "volume_mounts.h"
 
-#include "qos/spinlock.h"
 #include "qos/text_line.h"
 #include "qos/modules/ata.h"
 #include "qos/modules/debug.h"
-#include "qos/modules/events.h"
 #include "qos/storage/fs.h"
 #include "qos/storage/qos_fs.h"
 
-#include <atomic>
 #include <algorithm>
 #include <cstdint>
 #include <new>
@@ -39,12 +29,6 @@ block_devices::RamBlocks ram_blocks;	// constant-initialised
 // every path instead of the QOS file system
 constinit fat_files::OpenedVolume test_volume;
 fat::Volume *fat_volume = nullptr;	// test_volume's, or none
-// The data partition (Docs/PartitionedDisk.md): FAT on the boot disk past
-// the QOS file system, mounted at DATA_POINT for every program
-constinit fat_files::OpenedVolume data_volume;
-constexpr std::string_view DATA_POINT = "data";
-bool is_data_mounted = false;
-qos::SpinLock data_lock;	// looking for the data partition, after boot
 // The QosFs, made by attach()
 alignas(qos::storage::QosFs) unsigned char qos_fs_storage[sizeof(qos::storage::QosFs)];
 qos::storage::QosFs *qos_fs;
@@ -53,25 +37,6 @@ qos::storage::QosFs *qos_fs;
 ata::Disk boot_disk{};
 std::uint32_t boot_disk_sectors = 0;
 bool is_in_memory = false;
-
-// fs's mailbox, subscribed to ata::TOPIC for the disk (events::NONE: none)
-std::uint32_t mailbox = events::NONE;
-// The boot disk's table or a volume on it changed (or events were lost)
-// since the data partition was last looked for
-std::atomic<bool> has_volume_changes = false;
-
-void take_events()
-{
-	if (mailbox == events::NONE) {
-		return;
-	}
-	events::Event event{};
-	while (events::receive(mailbox, event)) {
-		if (event.kind == ata::TABLE_CHANGED || event.kind == ata::VOLUME_WRITTEN || event.kind == events::LOST) {
-			has_volume_changes.store(true, std::memory_order_relaxed);
-		}
-	}
-}
 
 // A FAT volume at first_sector of disk, at most sectors long, as the
 // test mode's: every path from now on. Only one with QOS's modules (a
@@ -89,44 +54,6 @@ bool open_fat_volume(const ata::Disk disk, const std::uint32_t first_sector, con
 	fat_files::print_opened("files from ", disk, *fat_volume);
 	static_cast<void>(ata::claim(disk, first_sector, sectors, ata::Use::ROOT));
 	return true;
-}
-
-// The data partition: the first FAT partition of the boot disk that starts
-// past what the QOS file system can reach (its sector numbers are 16 bits)
-// and isn't mounted already (etc/mounts.conf, sbin/mount), mounted at
-// DATA_POINT for every program; none is fine too
-void mount_data_partition(const ata::Disk boot_disk)
-{
-	ata::Table table;
-	if (!ata::table(boot_disk, table) || table.scheme == ata::Scheme::NONE) {
-		return;
-	}
-	for (std::uint32_t index = 0; index < table.count; ++index) {
-		ata::Partition partition;
-		if (!ata::partition(boot_disk, index, partition) || partition.first_sector <= qos::storage::fs::MAX_SECTOR
-			|| partition.first_sector + partition.sectors > 0xFFFFFFFFu) {
-			continue;	// within the QOS file system's reach, or past what fs reaches (ata::read)
-		}
-		if (!volume_mounts::reserve_for_data(boot_disk, partition)) {
-			continue;	// mounted elsewhere
-		}
-		if (!data_volume.open(boot_disk, static_cast<std::uint32_t>(partition.first_sector),
-				static_cast<std::uint32_t>(partition.sectors))) {
-			volume_mounts::data_failed(boot_disk, partition);
-			continue;
-		}
-		if (mounts::mount_for_everyone(DATA_POINT, layers::fat_layer(*data_volume.volume()))) {
-			is_data_mounted = true;
-			static_cast<void>(ata::claim(boot_disk, static_cast<std::uint32_t>(partition.first_sector),
-				static_cast<std::uint32_t>(partition.sectors), ata::Use::MOUNTED));
-			volume_mounts::data_mounted(boot_disk, partition,
-				data_volume.volume()->kind() == "FAT16" ? VolumeKind::FAT16 : VolumeKind::FAT32);
-			fat_files::print_opened("data: ", boot_disk, *data_volume.volume());
-		} else {
-			volume_mounts::data_failed(boot_disk, partition);
-		}
-		return;
-	}
 }
 
 // The first FAT volume on another disk than the boot disk, from now on the
@@ -252,29 +179,11 @@ bool attach(const qos::module_api::Environment &environment)
 			detail::boot_disk_sectors = sectors;
 			constexpr std::uint32_t QOS_REACH = qos::storage::fs::MAX_SECTOR + 1;
 			static_cast<void>(ata::claim(disk, 0, sectors < QOS_REACH ? sectors : QOS_REACH, ata::Use::ROOT));
-			detail::mailbox = events::new_mailbox();
-			if (detail::mailbox == events::NONE
-				|| events::subscribe(detail::mailbox, events::find_topic(ata::TOPIC), number) == events::NONE) {
-				return false;
-			}
-			detail::mount_data_partition(disk);
 			detail::find_fat_volume(disk);
 			return true;
 		}
 	}
 	return false;	// no disk: nothing to serve
-}
-
-void take_table_changes()
-{
-	detail::take_events();
-	if (detail::is_data_mounted || !detail::has_volume_changes.exchange(false, std::memory_order_relaxed)) {
-		return;
-	}
-	const qos::SpinLock::Hold hold{detail::data_lock};
-	if (!detail::is_data_mounted) {
-		detail::mount_data_partition(detail::boot_disk);
-	}
 }
 
 Root root()
@@ -320,7 +229,6 @@ KernelReplacement replace_kernel(const std::span<const char> image)
 	}
 	const auto replaced = detail::qos_fs->replace_core("QKernel", image.data(), static_cast<std::uint32_t>(image.size()),
 		detail::flush_boot_disk);
-	detail::take_events();
 	call_log::call("replace_kernel", "QKernel", {}, replaced == Replacement::REPLACED ? "done" : "failed");
 	switch (replaced) {
 	case Replacement::REPLACED: return KernelReplacement::REPLACED;
@@ -392,7 +300,6 @@ std::uint32_t write(const std::string_view path, const std::uint64_t offset, con
 	debug::log(request.view());
 	const bool ok = offset < detail::PAST_EVERY_END
 		&& detail::qos_fs->write(path, static_cast<std::uint32_t>(offset), data.data(), data.size(), done);
-	detail::take_events();
 	qos::TextLine result;
 	result.add("fs: write ").add(path).add(ok ? ": " : ": failed after ").add_number(done).add(" bytes written\n");
 	debug::log(result.view());

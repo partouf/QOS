@@ -1,8 +1,7 @@
 #pragma once
-// A FAT volume as a layer of the module fs (fat_layer.cpp): the data
-// partition, mounted at data for every program (mounts::mount_for_everyone),
-// and the partitions of etc/mounts.conf and sbin/mount (volume_mounts.h),
-// each with a layer of its own. The same files for every program;
+// A FAT volume as a layer of the module fs (fat_layer.cpp): the
+// partitions of etc/mounts.conf and sbin/mount (volume_mounts.h), each with
+// a layer of its own. The same files for every program;
 // executable as QOS marks it in the alias (fat::EXECUTABLE_EXTENSION,
 // intentionally off-spec). A read-only one refuses every change.
 #include "fat/fat_volume.h"
@@ -50,9 +49,5 @@ private:
 	std::string call_name_;
 	bool is_read_only_;
 };
-
-// The data partition's layer, serving volume from now on (one, made again
-// by each call)
-Layer &fat_layer(fat::Volume &volume);
 
 } // namespace fs::layers

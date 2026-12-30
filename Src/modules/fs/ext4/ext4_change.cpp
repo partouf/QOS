@@ -21,6 +21,7 @@ constexpr std::uint32_t MOST_LINKS = 65000;
 constexpr std::size_t MOST_NAME = 255;
 constexpr std::uint16_t FILE_MODE = 0644;
 constexpr std::uint16_t DIRECTORY_MODE = 0755;
+constexpr std::uint16_t LINK_MODE = 0777;	// as Linux has them: the target's mode counts
 constexpr std::uint16_t SET_USER = 04000;	// Inode::mode
 constexpr std::uint16_t SET_GROUP = 02000;
 constexpr std::uint16_t GROUP_EXECUTE = 0010;
@@ -203,7 +204,8 @@ Result Change::new_node(const FileKind kind, const Node &directory, const Owner 
 	node.inode = Inode{};
 	auto &inode = node.inode;
 	inode.mode = static_cast<std::uint16_t>(static_cast<std::uint32_t>(kind) << 12
-		| (is_directory ? detail::DIRECTORY_MODE | (from.mode & detail::SET_GROUP) : detail::FILE_MODE));
+		| (is_directory ? detail::DIRECTORY_MODE | (from.mode & detail::SET_GROUP)
+			: kind == FileKind::LINK ? detail::LINK_MODE : detail::FILE_MODE));
 	inode.set_user(owner.user);
 	inode.set_group((from.mode & detail::SET_GROUP) != 0 ? from.group() : owner.group);
 	inode.links = is_directory ? 2 : 1;
@@ -253,6 +255,53 @@ Result Change::make(const std::string_view path, const FileKind kind, const Owne
 		}
 	}
 	return store(node) ? insert(directory, name, node.number, kind) : Result::FAILED;
+}
+
+Result Change::put_target(Node &link, const std::string_view target)
+{
+	auto &inode = link.inode;
+	if (target.size() < CONTENT_SIZE) {
+		std::memset(inode.content, 0, CONTENT_SIZE);
+		std::memcpy(inode.content, target.data(), target.size());
+		inode.flags &= ~HAS_EXTENTS;
+	} else {
+		std::uint32_t file_block = 0;
+		std::uint64_t block = 0;
+		if (const auto result = append_block(link, file_block, block); result != Result::DONE) {
+			return result;
+		}
+		const auto bytes = fresh(block);
+		if (bytes.empty()) {
+			return Result::FAILED;
+		}
+		std::memcpy(bytes.data(), target.data(), target.size());
+	}
+	inode.set_size(target.size());
+	return Result::DONE;
+}
+
+Result Change::make_link(const std::string_view path, const std::string_view target, const Owner owner)
+{
+	Node directory;
+	std::string_view name;
+	EntryPlace place;
+	if (target.empty() || target.size() >= layout_.block_size) {
+		return Result::REFUSED;
+	}
+	if (const auto result = parent_of(path, directory, name); result != Result::DONE) {
+		return result;
+	}
+	if (const auto there = find(directory, name, place); there != Search::ABSENT) {
+		return there == Search::FOUND ? Result::EXISTS : Result::FAILED;
+	}
+	Node link;
+	if (const auto result = new_node(FileKind::LINK, directory, owner, link); result != Result::DONE) {
+		return result;
+	}
+	if (const auto result = put_target(link, target); result != Result::DONE) {
+		return result;
+	}
+	return store(link) ? insert(directory, name, link.number, FileKind::LINK) : Result::FAILED;
 }
 
 Result Change::write(const std::string_view path, const std::uint64_t offset, const std::span<const std::byte> data,

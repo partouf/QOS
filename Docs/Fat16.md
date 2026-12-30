@@ -32,8 +32,8 @@ Each comes with a recommendation.
 1. **Where does the FAT volume appear in QOS's paths?** Decided: as an
    alternative to QosFs, not beside it: a FAT16 disk attached replaces the
    QosFs for every path (`bin/ls`, `etc/motd.txt`, deeper paths like
-   `docs/deeper/note.txt` too). Both at once came later: the boot disk's data
-   partition, mounted at `data` (`Docs/PartitionedDisk.md`).
+   `docs/deeper/note.txt` too). Both at once came later: the data
+   partition, mounted at `data` by `etc/mounts.conf` (`Docs/PartitionedDisk.md`).
 2. **Installing `mtools` on the host** (`sudo apt install mtools`): puts
    files into a FAT image without mounting it (`mcopy`, `mdir`, `mtype`,
    no root needed). `mkfs.fat` and `fsck.fat` are already there; without

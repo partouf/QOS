@@ -935,11 +935,11 @@ build_library() {
 # The data files: Src/NAME as etc/NAME, stored as they are. primesN.txt:
 # one byte each, so each has a sector that primes can write its result
 # into
-DATA_FILES="motd.txt fstest.dat primes1.txt primes2.txt primes3.txt primes4.txt network.conf display.conf hotkeys.conf tcp.conf hosts resolv.conf hostname passwd group clearances links.conf libpaths"
-# The clearance NAME requires to change: 3 for the users and groups (sudo)
+DATA_FILES="motd.txt fstest.dat primes1.txt primes2.txt primes3.txt primes4.txt network.conf display.conf hotkeys.conf tcp.conf hosts resolv.conf hostname passwd group clearances links.conf libpaths mounts.conf"
+# The clearance NAME requires to change: 3 for the users and groups and the mounts (sudo)
 data_file_clearance() {
 	case $1 in
-	passwd|group|clearances) echo 3 ;;
+	passwd|group|clearances|mounts.conf) echo 3 ;;
 	*) echo 4 ;;
 	esac
 }

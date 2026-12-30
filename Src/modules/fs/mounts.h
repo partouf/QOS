@@ -94,8 +94,7 @@ bool inherit(std::uint32_t program, std::uint32_t from);
 bool point_entry(std::uint32_t program, std::uint32_t index, Listed &entry);
 
 // The mounts of programs that ended forgotten, and the stream ends they held
-// given back (called at every export); also the data partition mounted if
-// a table change brought one (disk::take_table_changes)
+// given back (called at every export)
 void forget_ended();
 
 // Whether programs that end are seen from now on (forget_ended): subscribed

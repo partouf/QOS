@@ -37,7 +37,8 @@ constexpr std::uint32_t NOW = 1798500000;
 struct Item {
 	bool is_directory = false;
 	bool is_executable = false;
-	std::string contents;
+	std::string contents;	// a link's target
+	bool is_link = false;
 
 	bool operator==(const Item &) const = default;
 };
@@ -59,6 +60,13 @@ void read_into(ext4::Volume &volume, const std::string &path, const ext4::Node &
 		item.is_directory = node.is_directory();
 		if (item.is_directory) {
 			read_into(volume, below, node, found);
+			continue;
+		}
+		if (node.inode.kind() == ext4::FileKind::LINK) {
+			item.is_link = true;
+			if (!volume.target(node, item.contents)) {
+				item.contents = "unreadable";
+			}
 			continue;
 		}
 		item.is_executable = (node.inode.mode & ext4::EXECUTE_BITS) != 0;
@@ -115,7 +123,7 @@ public:
 	void step()
 	{
 		++time_;
-		switch (random_() % 16) {
+		switch (random_() % 17) {
 		case 0:
 		case 1:
 		case 2:
@@ -132,6 +140,7 @@ public:
 		case 13:
 		case 14: rename(); break;
 		case 15: set_executable(); break;
+		case 16: make_link(); break;
 		}
 	}
 
@@ -176,7 +185,7 @@ private:
 	{
 		std::vector<std::string> items;
 		for (const auto &[path, item] : model) {
-			if (!is_file || !item.is_directory) {
+			if (!is_file || (!item.is_directory && !item.is_link)) {
 				items.push_back(path);
 			}
 		}
@@ -226,6 +235,22 @@ private:
 			if (apply("ownership " + path, true, [&](ext4::Change &change) { return change.set_ownership(path, mode, other); })) {
 				check_ownership(path, mode, other);
 			}
+		}
+	}
+
+	void make_link()
+	{
+		static constexpr std::size_t LENGTHS[] = {1, 20, 59, 60, 61, 300, 1023, 1024, 4095};
+		const auto path = some_path();
+		const std::string target(LENGTHS[random_() % std::size(LENGTHS)], static_cast<char>('a' + random_() % 26));
+		const bool should_be_done = !model.contains(path) && target.size() < volume_.layout().block_size;
+		if (apply("link " + path, should_be_done, [&](ext4::Change &change) { return change.make_link(path, target, OWNER); })) {
+			model[path] = Item{.is_directory = false, .is_executable = false, .contents = target, .is_link = true};
+			check_ownership(path, 0777, OWNER);
+			std::size_t end = 0;
+			std::string found;
+			check(volume_.link_on(path + "/below", nullptr, false, end, found) && end == path.size() && found == target, "through " + path);
+			check(!volume_.link_on(path, nullptr, false, end, found) && volume_.link_on(path, nullptr, true, end, found), "at the end, " + path);
 		}
 	}
 
@@ -405,6 +430,9 @@ void run(const std::string &path, const unsigned seed, const int steps)
 	for (const auto &[name, item] : model) {
 		if (item.is_directory) {
 			std::filesystem::create_directories(tree / name);
+		} else if (item.is_link) {
+			std::filesystem::create_directories((tree / name).parent_path());
+			std::filesystem::create_symlink(item.contents, tree / name);
 		} else {
 			std::filesystem::create_directories((tree / name).parent_path());
 			std::ofstream{tree / name, std::ios::binary} << item.contents;

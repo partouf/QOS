@@ -308,7 +308,7 @@ static_assert(sizeof(Partition) == 104);
 // table's usable area (an MBR reaches 2^32 sectors) or overlapping
 // another; a change that would move, retype, remove or overlap the
 // partition of the root's file system (fs::root), of a volume fs has
-// mounted (the data partition) or the sectors of either (fs claims them:
+// mounted or the sectors of either (fs claims them:
 // ata::claim), or write a table's own sectors over them (a GPT on QOS's
 // disk: sector 0 is fine, its boot code is kept); a disk QOS reads only
 // (booted from memdisk, without allow_writes()).
@@ -405,16 +405,15 @@ static_assert(sizeof(PartitionType) == 20);
 }
 
 // ata::finish_volume(disk, number) -> what was written to partition number
-// put on the medium (the disk flushed) and VOLUME_WRITTEN published, so a
-// file system module can take the new volume at once (fs mounts the boot
-// disk's data partition). Clearances 0 to 3.
+// put on the medium (the disk flushed) and VOLUME_WRITTEN published.
+// Clearances 0 to 3.
 [[nodiscard]] Change finish_volume(Disk disk, std::uint32_t number);
 
 // What fs uses of a disk (ata::claim), so no table change or write_volume
 // touches it
 enum class Use : std::uint32_t {
 	ROOT = 0,	// the root's file system
-	MOUNTED = 1,	// a volume mounted (the data partition, those of etc/mounts.conf and sbin/mount)
+	MOUNTED = 1,	// a volume mounted (etc/mounts.conf, sbin/mount)
 };
 
 // ata::claim(disk, first_sector, sectors, use) -> whether sectors

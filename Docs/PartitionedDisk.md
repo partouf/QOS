@@ -3,7 +3,8 @@
 Draft. **Built so far: the data partition without booting from a
 partition** (below, "Step 1"). The goal: a disk with an MBR partition table, a
 small QOS install in the first partition, and the rest of the disk one
-FAT32 partition that QOS mounts by itself at boot, for data. Updating QOS
+FAT32 partition for data, which QOS mounts at boot when `etc/mounts.conf`
+names it. Updating QOS
 rewrites only the first partition; the data stays.
 
 ## The layout
@@ -36,9 +37,8 @@ as before: the partition's start is 0.
 
 ## The FAT32 partition
 
-At boot `fs` looks for a FAT32 partition on the boot disk (`ata`'s partitions:
-type `0x0B`/`0x0C`, or found by opening it, as `find_fat_volume` does now) and
-mounts it at one path for every program. Paths under it go to the FAT volume
+At boot `fs` mounts it for every program, by its line in `etc/mounts.conf`
+("More volumes", below). Paths under it go to the FAT volume
 (`fat32.cpp`, which reads and writes already: `Docs/Fat32.md`); everything
 else stays on the QOS file system. The test mode (a FAT volume on another disk
 serving every path instead of the QOS file system) stays, for the test images.
@@ -66,18 +66,18 @@ table has two entries:
 
 `ata` reads that table like any other ("ata: disk 0: MBR, 2 partitions").
 
-- `fs` (`disk.cpp`, `mount_data_partition`): at boot, the first FAT
-  partition of the boot disk that starts past the QOS file system's reach
-  is opened (`fat_files::OpenedVolume`) and mounted at `data` for every
-  program (`mounts::mount_for_everyone`, the FAT layer `fat_layer.cpp`;
-  `Docs/FsLayers.md`). One line says so: "fs: data: FAT32 on disk 0,
-  partition at sector 65536, label QOSDATA, ...". Without a table or
-  such a partition nothing changes.
+- `fs` mounts it as any other partition, by a line `data mbr 0xSIGNATURE 2`
+  in `etc/mounts.conf` ("More volumes", below). One line says so: "fs:
+  data: FAT32 on disk 0, partition at sector 65536, label QOSDATA, ...".
+  Without that line there is no `data`: until 2026-12-30 `fs` found the
+  partition by itself, the user chose that it has to be named.
 - `tools/make_data_disk.sh` makes `Output/disk.img`: `Output/qos.img` at
   sector 0, a FAT32 partition of `DATA_MB` (64) from sector 65536 with
   `hello.txt`, a random disk signature and the two entries. Run again
   after a build it writes only the QOS part (and signature and entries,
-  the signature kept): the data stays.
+  the signature kept): the data stays. It adds the line for `data` to the
+  `etc/mounts.conf` of the disk (the image's own has none: a signature is
+  one disk's), unless there is one.
   `FRESH=1` makes the data partition anew. `IMG=Output/disk.img ./run.sh`.
 - Tested in QEMU (and `tools/tests/partitions.sh`, case `data`: the
   table as sfdisk reads it): `data/hello.txt` read, a file written there and read
@@ -87,9 +87,8 @@ table has two entries:
 
 ## More volumes, built: named partitions mounted for every program
 
-The data partition is found by itself (above). Every other FAT partition,
-on the boot disk or another, is mounted only when it is named. The user's
-choices, and why:
+A partition, on the boot disk or another, is mounted only when it is named,
+the data partition too. The user's choices, and why:
 
 - **No automatic names:** a partition nothing names isn't mounted at all
   (no `mnt/ata0p2`): a name that depends on what else is attached, or on
@@ -97,19 +96,17 @@ choices, and why:
 - **Both ways of naming one:** `etc/mounts.conf`, read by `fs` at boot only
   (a change counts at the next restart), and `sbin/mount` while QOS runs
   (gone at the next restart).
-- **Seen by every program**, as `data`: at the top of the path space
+- **Seen by every program:** at the top of the path space
   (`/backup`), not per program.
 - **Only at boot** for the file: a partition made or formatted later
-  (`fdisk`, `mkfs`) or a disk found later isn't mounted by itself; the
-  data partition's own run-time mounting (`Docs/Partitions.md`, "Writing
-  tables") stays.
+  (`fdisk`, `mkfs`) or a disk found later isn't mounted by itself.
 
 `etc/mounts.conf` (`fs::MOUNTS_FILE`) is honoured only if the file is of
-clearance 2 or lower (`qosfs ... chclr 2 etc/mounts.conf`, or `put -c 2`), as
-only daemons and the system may then change it; else one line says it is
+clearance 3 or lower (as the image's is; `put -c 3`): who may use
+`sbin/mount` may change it, through `sudo`; else one line says it is
 ignored. A line each, `#` comments (`qos/config_reader.h`): the mount's
-name, the partition, perhaps `read-only`. An example (not one of the
-image's `DATA_FILES`):
+name, the partition, perhaps `read-only`. The image's (`Src/mounts.conf`) has only
+comments. An example:
 
 ```
 # NAME   PARTITION                                         [read-only]
@@ -126,36 +123,39 @@ scratch  disk 1 partition 2                                # ata's disk number: 
   disk (`NO_SUCH_PARTITION`).
 - Names: 1 to 15 bytes (`mounts::POINT_LIMIT`, as every mount point) of
   letters, digits, `-` and `_`; not `bin`, `sbin`, `mods`, `etc`, `lib`,
-  `data`, `tmp`, `dev`, `proc`, `streams` (in any case), nor any entry the
+  `tmp`, `dev`, `proc`, `streams` (in any case), nor any entry the
   root has, nor a name mounted already (a removable disk's too).
+- `mount --save NAME [PARTITION...]` and `umount --save NAME` change
+  `etc/mounts.conf` as well (`Src/user/mount/saving.cpp`: written in
+  place, so it keeps its clearance). What is written is the id that stays with
+  the disk (`partition_ids::id_of`: the GUID or the MBR signature), however
+  the partition was named. `mount` alone also lists the partitions that
+  aren't mounted, with that id.
 - `sbin/mount NAME PARTITION... [read-only]` (`fs::mount_volume`) mounts
   at once, `sbin/umount NAME` (`fs::unmount_volume`) unmounts; both for
   clearances 0-3 (`up_to_clearance(programs::CLEARANCE_PRIVILEGED_USERS)`, as `fdisk`
   and `mkfs`), and `sbin/mount` without arguments, open to every
-  program (`fs::mounted_volume`), lists every mounted partition: `data`,
-  then the others, with its disk, partition, first sector, size, how it
-  came to be mounted (`found`, `mounts.conf`, `mount`), its id and
+  program (`fs::mounted_volume`), lists every mounted partition, with its disk, partition, first sector, size, how it
+  came to be mounted (`mounts.conf`, `mount`), its id and
   `read-only`.
 - File systems: FAT16 and FAT32 (`fat_files::OpenedVolume`), read and
-  written as `data` is, through a FAT layer of its own each
+  written through a FAT layer of its own each
   (`layers::FatLayer`; `read-only` refuses every change); ext4, read and
   written too, some volumes only read (`Docs/Ext4.md`). A QOS-format
   volume on another partition isn't mounted (`NO_FILE_SYSTEM`); nor is a
   partition reaching past sector 2^32 - 1 (`BEYOND_REACH`: `fs` reads
   through `ata::read`, 32-bit sector numbers), or one holding the root.
 - Each partition is mounted once (`ALREADY_MOUNTED`): `fs` keeps a list of
-  the mounted partitions (`volume_mounts.cpp`, `data` on it too), and
+  the mounted partitions (`volume_mounts.cpp`), and
   claims each one's sectors (`ata::claim`, `Use::MOUNTED`), so `fdisk`
-  and `mkfs` refuse to change it (`MOUNTED`). `data` is found first at
-  boot, so a line naming the data partition is refused; a configured
-  partition on the boot disk is skipped when `data` is looked for.
+  and `mkfs` refuse to change it (`MOUNTED`).
 - Unmounting: `fs` keeps no files open (every call names its path), so
   there is nothing to refuse it for. The mount is taken out at once (new
   calls there fail as for a path that doesn't exist); the calls already in
   its layer are counted (`mounts::InUse`, from the lookup to the end of the
   call) and `unmount_for_everyone` waits for them (a FAT layer never
   rests, so this is short); then the disk is flushed and the claim given
-  back (`ata::release`), and `fdisk`/`mkfs` may change it. `data`, the
+  back (`ata::release`), and `fdisk`/`mkfs` may change it. The
   streams and removable disks can't be unmounted (`STAYS`).
 - The mounts of every program are a list now, not 8 places.
 - The FAT test mode (`Docs/Fat32.md`, a FAT volume of another disk serving
@@ -174,11 +174,9 @@ refused in the read-only one; a line with a signature two disks share
 (`AMBIGUOUS`), a missing partition and the name `bin` refused with their
 line; the unlisted partitions not mounted; `mount` with clearance 4 refused, in
 clearance 3 done, the same partition twice refused; `fdisk remove` and `mkfs` of a mounted
-partition refused (`MOUNTED`), `umount` with clearance 4 refused, `umount data`
-refused, after `umount` with clearance 3 the name gone and `mkfs` and `fdisk type`
+partition refused (`MOUNTED`), `umount` with clearance 4 refused, after `umount` with clearance 3 the name gone and `mkfs` and `fdisk type`
 done; `fsck.fat -n` clean on the host afterwards. A `mounts.conf` of clearance
-4: ignored, with its line. A plain boot, and a bare image whose data
-partition was made and formatted at run time (`data` mounted at once).
+4: ignored, with its line.
 `tools/tests/run.sh mount_lines`: the lines' syntax, ids, names (33 checks).
 
 ## Images, running, updating

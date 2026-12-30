@@ -244,6 +244,9 @@ the link (not what it leads to), `rename` moves it (a link at the new path
 replaced; a file renamed over a link replaces it), a directory renamed
 takes the links in it along, a directory with links in it isn't empty
 (`rmdir`: `ENOTEMPTY`); making one where something is gives `EEXIST`.
+On ext4 links are the file system's own (`Docs/Ext4.md`), made with the same
+calls. `ln -s` makes a volume's link where it can, its target kept as
+written, and one of the system's elsewhere.
 Not on the QOS volume, nor in `/tmp`: `EPERM` there (`fs::LinkResult::
 NOT_ON_VOLUME`). Checked by `linux_glibc` on QOS and on Linux.
 
@@ -267,7 +270,7 @@ needs `mprotect`.
 
 ### Streams between programs (`streams`)
 
-Like `data` mounted by `fs` itself for every program, at `fs::STREAMS`
+Mounted by `fs` itself for every program, at `fs::STREAMS`
 (`stream_layer.cpp/.h`): what `a | b` goes through. `fs::create(
 "streams/NAME")` makes a ring of 64KB in memory (as a Linux pipe has), at
 most `fs::MOST_STREAMS` (32) at a time; `fs::write` adds to it, `fs::read` takes out the oldest

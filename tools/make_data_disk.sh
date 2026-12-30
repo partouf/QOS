@@ -3,7 +3,8 @@
 # as it is (Output/qos.img: its boot sector, its file system), and past
 # what the QOS file system reaches (its sector numbers are 16 bits: from
 # sector 65536, 32MB) a FAT32 partition of DATA_MB megabytes (default 64),
-# which the module fs mounts at data for every program. Sector 0 has an
+# mounted at data for every program: by the line for it added to the
+# etc/mounts.conf of the image's copy on this disk. Sector 0 has an
 # MBR's layout (Src/boot.asm): QOS's boot code, then this disk's
 # signature (random, kept from then on) and its partition table: entry 1
 # QOS's file system (active, type 0x7F, sectors 1-65535: all it can
@@ -47,14 +48,23 @@ if [ ! -f "$DISK" ] || [ -n "$FRESH" ]; then
 fi
 # The disk's signature before the image's empty one replaces it
 signature=$(od -A n -t x4 -j 440 -N 4 "$DISK" | tr -d ' ')
-dd if="$QOS_IMAGE" of="$DISK" conv=notrunc status=none
+while [ "$signature" = 00000000 ]; do
+	signature=$(od -A n -t x4 -N 4 /dev/urandom | tr -d ' ')
+done
+QOSFS=${QOSFS:-Output/qosfs/qosfs}
+volume=$(mktemp Output/data_disk_volume.XXXXXX)
+mounts=$(mktemp Output/data_disk_mounts.XXXXXX)
+trap 'rm -f "$volume" "$mounts"' EXIT
+cp "$QOS_IMAGE" "$volume"
+"$QOSFS" "$volume" cat etc/mounts.conf > "$mounts" 2> /dev/null || cp Src/mounts.conf "$mounts"
+grep -q '^[[:space:]]*data[[:space:]]' "$mounts" || echo "data mbr 0x$signature 2" >> "$mounts"
+"$QOSFS" "$volume" put -c 3 "$mounts" etc/mounts.conf --grow > /dev/null
+dd if="$volume" of="$DISK" conv=notrunc status=none
 # Signature and entries (the image leaves them empty). CHS fields "past
 # 1024 cylinders": LBA only.
 python3 -I - "$DISK" "$signature" "$START" $((DATA_MB * 2048)) "$FAT_BITS" <<'PYTHON'
-import os, struct, sys
+import struct, sys
 path, signature, start, sectors, bits = sys.argv[1], int(sys.argv[2], 16), int(sys.argv[3]), int(sys.argv[4]), sys.argv[5]
-if signature == 0:
-    signature = struct.unpack("<I", os.urandom(4))[0] or 1
 def entry(status, kind, first, count):
     return bytes([status, 0xFE, 0xFF, 0xFF, kind, 0xFE, 0xFF, 0xFF]) + struct.pack("<II", first, count)
 with open(path, "r+b") as disk:

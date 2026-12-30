@@ -1,6 +1,6 @@
 # ext4
 
-ext4 in the module `fs`, next to FAT (`Docs/Fat32.md`): built, reading and writing a volume. Not yet: replaying a journal, links followed on a path; what is a plan is at the end. The format, explained and with structures to compare with: `/opt/git/ext4explore` on the build machine (`ext4-from-the-basics.md`, `writing-ext4.md`), from the Linux kernel's ext4 documentation.
+ext4 in the module `fs`, next to FAT (`Docs/Fat32.md`): built, reading and writing a volume. Not yet: replaying a journal; what is a plan is at the end. The format, explained and with structures to compare with: `/opt/git/ext4explore` on the build machine (`ext4-from-the-basics.md`, `writing-ext4.md`), from the Linux kernel's ext4 documentation.
 
 ## Using it
 
@@ -13,7 +13,7 @@ A partition with ext4 is mounted when it is named, as other partitions are (`Doc
 | New files | mode 644, directories 755 (libposix and `bin/linux` then give them the program's mode, less its umask); owner and group the user's whose program makes them (root's for modules), in a set-group directory that one's group; `fs::EXECUTABLE` sets and clears the `x` bits (for whoever may read the file), only for its owner |
 | Mode and owners | kept and shown (`ls -l`, `stat`; `fs::ownership`), and changed by `chmod` and `chown` of libposix and `bin/linux` (`fs::set_ownership`), by Unix's rules: clearance 0 to 3 anything, the owner the mode, and the group to one of the owner's |
 | Who may do what | Linux's rules, by the mode, for the program's user and groups: the owner's bits, else the group's, else the others'; `x` on every directory on the way; `w` and `x` on a directory to make, remove and rename in it, in a sticky one only one's own. **Clearance 0 to 3 gets past them, uid 0 as such doesn't** ("Enforcing modes") |
-| Links | shown as links (`fs::Type::LINK`), `fs::target` gives where they lead; a path through one isn't followed yet, and none can be made; removed and renamed as themselves |
+| Links | shown as links (`fs::Type::LINK`), `fs::target` gives where they lead; followed on a path and at its end (`Layer::link_on`, by `links::Followed`: at most 8 in a row, a target from the root is QOS's root), as far as the asker may go through the directories; made by `fs::make_link` (`ln -s`, libposix's `symlink`) by who may write in the directory, no `sudo`; removed and renamed as themselves |
 | Devices, FIFOs, sockets | shown, not readable; removed and renamed |
 | Free room | all of it: the blocks Linux reserves for root are used too |
 | Big files | sizes and offsets are 64 bits, in `fs`'s interface too (`Docs/Modules.md`): read, written and grown past 4GB. A write past a file's end fills the gap with zeros, as everywhere in libposix: no holes are made (holes there are read as zeros, and filled when written) |
@@ -72,7 +72,7 @@ A single damaged directory or inode doesn't stop the mount: what needs it fails.
 ## Tests
 
 - `tools/tests/ext4_images.sh` (host, about 15 s; needs e2fsprogs, not root): images made by `mke2fs -d` and compared with the directory they were made from: blocks of 1, 2, 4 and 64KB, short descriptors and inodes, a stored seed, no or old checksums, no journal, many groups, hashed directories, reserved blocks, a time past 2038; the volumes to refuse; and 100 times a few bytes damaged, read with the sanitizers on.
-- `tools/tests/ext4_changes.sh` (host, about 30 s): changes at random (files and directories made, written, cut, renamed, removed, ...), the same made to a model in memory, on 15 kinds of volume; compared with the model, checked with `e2fsck -fn`, and read back with `debugfs`. The disk as a power cut could leave it, 300 times: everything up to a flush there and any of the writes after it, the journal replayed by `e2fsck`, and every file as at the commit before or after. Directories of 4000 and 5000 long names (an index of two levels), files in 1500 pieces, a volume filled twice, a disk that fails, changes to damaged volumes. That the tests notice was tried by leaving out each flush, the marks, the waiting for freed blocks, and by wrong checksums and hashes.
+- `tools/tests/ext4_changes.sh` (host, about 30 s): changes at random (files, directories and links made, written, cut, renamed, removed, ...), the same made to a model in memory, on 15 kinds of volume; compared with the model, checked with `e2fsck -fn`, and read back with `debugfs`. The disk as a power cut could leave it, 300 times: everything up to a flush there and any of the writes after it, the journal replayed by `e2fsck`, and every file as at the commit before or after. Directories of 4000 and 5000 long names (an index of two levels), files in 1500 pieces, a volume filled twice, a disk that fails, changes to damaged volumes. That the tests notice was tried by leaving out each flush, the marks, the waiting for freed blocks, and by wrong checksums and hashes.
 - QEMU, writing (2026-12-29, 64-bit, 4 and 2 processors): programs copying, renaming and removing, `fattest directories`, `fattest grow` four at a time, `fatbench` (faster than FAT32 for writing, slower for creating and removing many small files, still thousands a second); a volume filled to the last block twice (`fattest fill`); QEMU killed 18 times, nearly all while writing, `e2fsck` found nothing wrong; unmounted, the volume is as clean as Linux leaves it; a file written right before `reboot` is there.
 - Past 4GB (`fattest big FILE`, 2026-12-29): a sparse file of 5GB made on the build machine, written across 4GB, past it and at its end, cut and made longer, through `fs`, libposix and a static Linux program; the start of the file unchanged, `e2fsck` clean, `debugfs` reads the same. On FAT32 a file ends at 4GB - 1.
 - Not tested: a real disk, a volume written by QOS mounted by Linux itself (only `e2fsck` and `debugfs`), Linux programs (`bin/linux`) on it, volumes over some 100MB.
@@ -81,7 +81,7 @@ A single damaged directory or inode doesn't stop the mount: what needs it fails.
 ## What comes next
 
 1. **Replaying the journal**, for volumes cut off in the middle of a commit; read-only, the replayed blocks stay in memory. Clearing the orphan list goes with it.
-2. **Links followed on a path and made, and the rest of the metadata:** inode numbers and times set by programs. Hard links.
+2. **The rest of the metadata:** inode numbers and times set by programs. Hard links.
 3. **`fsync`** that commits.
 4. **Speed** (lookups remembered, as FAT's; room set aside for a file that grows) and perhaps an ext4 `mkfs`.
 

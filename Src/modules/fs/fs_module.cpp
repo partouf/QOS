@@ -372,6 +372,14 @@ fs::LinkResult fs::make_link(const std::string_view given, const std::string_vie
 	if (!permissions::may_change_directory_of(path)) {
 		return LinkResult::REFUSED;
 	}
+	if (links::target(path)) {
+		return LinkResult::EXISTS;	// one of the system's
+	}
+	if (const auto mounted = mounts::of_caller(path)) {
+		if (const auto result = mounted->layer->make_link(mounted->relative, target); result != LinkResult::NOT_ON_VOLUME) {
+			return result;
+		}
+	}
 	switch (links::make(path, target)) {
 	case links::Change::DONE: return LinkResult::MADE;
 	case links::Change::EXISTS: return LinkResult::EXISTS;

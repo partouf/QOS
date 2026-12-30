@@ -435,6 +435,29 @@ Reached Reader::reach(std::string_view path, const Asker *const asker, Node &fou
 	return Reached::FOUND;
 }
 
+bool Reader::link_on(const std::string_view path, const Asker *const asker, const bool is_last_too, std::size_t &end, std::string &target)
+{
+	Node found;
+	if (!node(ROOT_INODE, found)) {
+		return false;
+	}
+	for (std::size_t start = 0; start < path.size(); start = end + 1) {
+		end = std::min(path.find('/', start), path.size());
+		if (end == start) {
+			continue;
+		}
+		EntryPlace place;
+		if (!found.is_directory() || (asker != nullptr && !allows(found.inode, *asker, MAY_EXECUTE))
+			|| find(found, path.substr(start, end - start), place) != Search::FOUND || !node(place.inode, found)) {
+			return false;
+		}
+		if (found.inode.kind() == FileKind::LINK) {
+			return (end < path.size() || is_last_too) && this->target(found, target);
+		}
+	}
+	return false;
+}
+
 bool Reader::entry(const Node &directory, const std::uint32_t index, Position &from, Node &found, std::string &name)
 {
 	const auto block = make_block();

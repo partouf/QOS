@@ -515,13 +515,12 @@ struct RemovableDisk {
 
 // ---- Volumes of other partitions (Docs/PartitionedDisk.md, "More volumes") ----
 //
-// Besides the boot disk's data partition (at "data", found by itself), a
-// FAT16, FAT32 or ext4 partition (Docs/Ext4.md) of any
-// disk is mounted only when it is named:
-// in MOUNTS_FILE, read when fs starts (only if the file is of clearance 2 or
+// A FAT16, FAT32 or ext4 partition (Docs/Ext4.md) of any disk is mounted
+// only when it is named, the data partition ("data") too:
+// in MOUNTS_FILE, read when fs starts (only if the file is of clearance 3 or
 // lower, else it is ignored, said on the screen), or by mount_volume while
 // QOS runs (sbin/mount; not kept across a restart). Every such mount is
-// every program's, at the top of the path space ("backup"), as data is.
+// every program's, at the top of the path space ("backup").
 // A line of MOUNTS_FILE, and mount_volume's words, name the mount and then
 // the partition by an id of its own, perhaps "read-only" after it:
 //   backup guid 0FC63DAF-8483-4772-8E79-3D69D8477DE4   the GPT partition's unique GUID (not its type)
@@ -529,8 +528,8 @@ struct RemovableDisk {
 //   scratch disk 1 partition 2                           the module ata's disk number (as bin/partitions
 //                                                        shows it; it depends on the port or position)
 // A name: 1 to 15 letters, digits, '-' and '_', not one of the root's
-// entries (bin, sbin, mods, etc, lib, ...) or of the layers (data, tmp,
-// dev, proc, streams). Mounted sectors are claimed (ata::claim): sbin/fdisk
+// entries (bin, sbin, mods, etc, lib, ...) or of the layers (tmp, dev,
+// proc, streams). Mounted sectors are claimed (ata::claim): sbin/fdisk
 // and sbin/mkfs refuse to change them (ata::Change::MOUNTED).
 constexpr std::string_view MOUNTS_FILE = "etc/mounts.conf";
 
@@ -545,7 +544,7 @@ enum class MountResult : std::uint32_t {
 	ALREADY_MOUNTED = 7,	// it, or a part of it, is mounted already
 	NO_FILE_SYSTEM = 8,	// no FAT16, FAT32 or ext4 volume on it
 	NOT_MOUNTED = 9,	// unmount_volume: no such mount
-	STAYS = 10,		// unmount_volume: the data partition, the streams, a removable disk, a layer
+	STAYS = 10,		// unmount_volume: the streams, a removable disk, a layer
 	NO_MEMORY = 11,
 	NOT_SUPPORTED = 12,	// ext2, ext3, or ext4 with features fs doesn't know
 	NEEDS_RECOVERY = 13,	// ext4 cut off in the middle of a commit: its journal must be replayed first
@@ -572,7 +571,7 @@ enum class MountResult : std::uint32_t {
 
 // How a volume came to be mounted (MountedVolume::origin)
 enum class VolumeOrigin : std::uint32_t {
-	DATA = 0,	// the boot disk's data partition, found by itself
+	// 0: before 2026-12-30, the data partition, mounted without being named
 	CONFIG = 1,	// a line of MOUNTS_FILE
 	COMMAND = 2,	// mount_volume (sbin/mount)
 };
@@ -594,8 +593,8 @@ struct MountedVolume {
 static_assert(sizeof(MountedVolume) == 48);
 
 // fs::mounted_volume(index, out, name, id) -> fills a MountedVolume about
-// the index-th volume mounted on a partition (from 0: data first, if it is
-// there; out exactly sizeof(MountedVolume)), its name and id copied into
+// the index-th volume mounted on a partition (from 0; out
+// exactly sizeof(MountedVolume)), its name and id copied into
 // name and id as far as they reach (lengths in out); false past the last.
 // Open to every program. Call the overload.
 [[nodiscard]] bool mounted_volume(std::uint32_t index, std::span<char> out, std::span<char> name, std::span<char> id);
@@ -627,12 +626,13 @@ constexpr std::string_view LINKS_FILE = "etc/links.conf";
 // path replaced; one renamed over by a file goes), a directory renamed takes
 // the links in it along and one with links in it isn't empty, fs::target
 // gives the target as made: from the root ("/data/x") or from the link's
-// directory ("../x/bin/y.js").
+// directory ("../x/bin/y.js"). On ext4 they are the file system's own, the
+// same to programs.
 enum class LinkResult : std::uint32_t {
 	MADE,
 	EXISTS,		// something is at path, a link too
 	NO_DIRECTORY,	// path's directory isn't there
-	NOT_ON_VOLUME,	// path isn't on a FAT volume mounted for every program
+	NOT_ON_VOLUME,	// path isn't on ext4 or a FAT volume mounted for every program
 	BAD_TARGET,	// empty, or with a tab, a newline or '\0' in it
 	REFUSED,	// the caller may not change the directory, or the volume can't be written
 };

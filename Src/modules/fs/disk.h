@@ -18,11 +18,6 @@ namespace fs::disk {
 // Finds the boot disk (and a FAT volume on another); false without one
 bool attach(const qos::module_api::Environment &environment);
 
-// The boot disk's events taken: after its partition table or a volume on
-// it changed, the data partition mounted if there is one now and none was
-// (mounts::forget_ended calls it, at every export)
-void take_table_changes();
-
 // Where the root's file system is (fs::root)
 Root root();
 // Raw sectors of the root's QOS file system (fs::root_sectors)

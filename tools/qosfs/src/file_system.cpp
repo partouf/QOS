@@ -95,7 +95,7 @@ FreeSpace FileSystem::free_space() const
 	const auto used = used_sectors();
 	FreeSpace space;
 	std::uint32_t run = 0;
-	for (std::uint32_t s = 1; s <= image_.sector_count(); ++s) {
+	for (std::uint32_t s = 1; s <= image_.sector_count() && s <= MAX_SECTOR; ++s) {
 		if (used[s]) {
 			run = 0;
 			continue;
@@ -109,7 +109,7 @@ FreeSpace FileSystem::free_space() const
 
 std::uint16_t FileSystem::allocate(std::uint32_t count, const std::vector<bool> &used, bool grow)
 {
-	const std::uint32_t limit = grow ? MAX_SECTOR : image_.sector_count();
+	const std::uint32_t limit = grow ? MAX_SECTOR : std::min(image_.sector_count(), MAX_SECTOR);
 	std::uint32_t run = 0;
 	for (std::uint32_t s = 1; s <= limit; ++s) {
 		run = used[s] ? 0 : run + 1;

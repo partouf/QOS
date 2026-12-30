@@ -174,18 +174,3 @@ void FatLayer::log_call(const std::string_view what, const std::string_view path
 }
 
 } // namespace fs::layers
-
-namespace fs::layers::detail {
-
-alignas(FatLayer) unsigned char data_layer_storage[sizeof(FatLayer)];
-
-} // namespace fs::layers::detail
-
-namespace fs::layers {
-
-Layer &fat_layer(fat::Volume &volume)
-{
-	return *new (detail::data_layer_storage) FatLayer{volume, "data", false};
-}
-
-} // namespace fs::layers

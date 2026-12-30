@@ -62,7 +62,7 @@ The user's choices, and why:
 
 **Exports** (`qos/modules/ata.h`, added after the existing ones): `create_table(disk, Scheme)`, `add_partition(disk, NewPartition)` (first sector, size, MBR type or GPT type GUID, `PARTITION_ACTIVE`, GPT name; 72 bytes, the same in 32- and 64-bit code), `drop_partition(disk, number)`, `set_type(disk, number, PartitionType)`, `set_active(disk, number, bool)`, and for new volumes `write_volume(disk, number, lba, count, data)` (bounded by the partition, refused for claimed ones and under the memdisk rule) and `finish_volume(disk, number)` (flushes, publishes `VOLUME_WRITTEN` with the partition's first sector and size). Partitions are named by their number (`Partition::number`: MBR 1-4, GPT the entry), as `fdisk` shows them. Export names are at most 15 characters, hence `drop_partition`, `set_type`, `set_active`.
 
-**fs** takes the events of the boot disk at every export (with the ended programs, `mounts::forget_ended` → `disk::take_table_changes`): after `TABLE_CHANGED` or `VOLUME_WRITTEN` (or lost events) it looks for the data partition again if none is mounted, so a data partition made and formatted on the boot disk is at `data` as soon as `mkfs` ends. A mounted one can't change under it (claimed).
+**fs** doesn't look at such changes: a partition made and formatted is mounted when `sbin/mount` or `etc/mounts.conf` names it (until 2026-12-30 it took these events and mounted a new data partition at once).
 
 ## Tests
 

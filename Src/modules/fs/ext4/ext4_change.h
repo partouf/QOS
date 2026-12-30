@@ -48,6 +48,8 @@ public:
 	// A new empty file or directory, owner's (in a set-group directory the
 	// group is that one's)
 	Result make(std::string_view path, FileKind kind, Owner owner);
+	// A symbolic link; its target may be anything
+	Result make_link(std::string_view path, std::string_view target, Owner owner);
 	// data into the file from offset, at most its size; done: how much of
 	// it, less than all if the volume is full
 	Result write(std::string_view path, std::uint64_t offset, std::span<const std::byte> data, std::uint32_t &done);
@@ -81,6 +83,7 @@ private:
 	void add_blocks(Node &node, std::int64_t count) const;
 	static bool may_change(const Node &node);
 	Result new_node(FileKind kind, const Node &directory, Owner owner, Node &node);
+	Result put_target(Node &link, std::string_view target);
 	Result drop_link(Node &node);
 	Result erase(Node &node);	// the inode and all it has
 	Result drop_attributes(Node &node);

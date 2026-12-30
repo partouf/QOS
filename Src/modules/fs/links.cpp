@@ -211,6 +211,23 @@ std::string resolved(const std::string_view path, const std::string_view written
 	return normalized(from);
 }
 
+// one_hop for the links a mounted file system has itself (ext4)
+std::optional<std::string> file_system_hop(const std::string_view path, const Last last)
+{
+	const auto mounted = mounts::of_caller(path);
+	if (!mounted || mounted->relative.empty()) {
+		return std::nullopt;
+	}
+	const auto link = mounted->layer->link_on(mounted->relative, last == Last::FOLLOW);
+	if (!link) {
+		return std::nullopt;
+	}
+	const auto end = path.size() - mounted->relative.size() + link->end;
+	auto followed = resolved(path.substr(0, end), link->target);
+	followed += path.substr(followed.empty() ? std::min(end + 1, path.size()) : end);
+	return followed;
+}
+
 // The volume path is on (its first part the point); nullptr if none (under edit_lock)
 VolumeLinks *volume_of(const std::string_view path)
 {
@@ -303,12 +320,12 @@ namespace fs::links {
 
 Followed::Followed(const std::string_view path, const Last last) : path_{path}
 {
-	if (detail::count.load(std::memory_order_acquire) == 0) {
-		return;
-	}
 	// links come first, before the mount points (data/x may be a link too)
 	for (std::uint32_t hops = 0; hops < HOPS_LIMIT; ++hops) {
-		auto followed = detail::one_hop(path_, last);
+		auto followed = detail::count.load(std::memory_order_acquire) != 0 ? detail::one_hop(path_, last) : std::nullopt;
+		if (!followed) {
+			followed = detail::file_system_hop(path_, last);
+		}
 		if (!followed) {
 			return;
 		}

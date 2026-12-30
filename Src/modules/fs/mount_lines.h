@@ -47,7 +47,7 @@ constexpr std::uint32_t NAME_LIMIT = 15;
 // '-' and '_', and none of the names QOS's root and the per-program layers
 // use (is_reserved)
 bool is_good_name(std::string_view name);
-// bin, sbin, mods, etc, lib, data, tmp, dev, proc, streams (in any case:
+// bin, sbin, mods, etc, lib, tmp, dev, proc, streams (in any case:
 // FAT compares names without it)
 bool is_reserved(std::string_view name);
 

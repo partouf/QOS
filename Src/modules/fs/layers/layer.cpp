@@ -36,6 +36,16 @@ bool Layer::write_links(std::string_view)
 	return false;
 }
 
+std::optional<LinkOnPath> Layer::link_on(std::string_view, bool)
+{
+	return std::nullopt;
+}
+
+LinkResult Layer::make_link(std::string_view, std::string_view)
+{
+	return LinkResult::NOT_ON_VOLUME;
+}
+
 Listed entry_named(const std::string_view name, const Type type, const std::uint64_t size)
 {
 	Listed entry;
