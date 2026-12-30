@@ -116,8 +116,11 @@ Connections::~Connections()
 
 void Connections::take_in(const std::uint32_t timeout_ms)
 {
-	std::vector<sockets::WaitFor> things{{.kind = sockets::Kind::LISTENER, .handle = static_cast<std::uint32_t>(listener_),
-		.events = sockets::READABLE, .ready = 0}};
+	std::vector<sockets::WaitFor> things{
+		{.kind = sockets::Kind::LISTENER, .handle = static_cast<std::uint32_t>(listener_), .events = sockets::READABLE, .ready = 0},
+		{.kind = sockets::Kind::EVENTS, .handle = 0, .events = sockets::READABLE, .ready = 0},
+	};
+	const auto first_stream = things.size();
 	for (const auto &connection : connections_) {
 		// one that is ending isn't read any more: only its error goes out
 		const auto events = (connection->client != nullptr ? sockets::READABLE : 0) | (connection->unsent.empty() ? 0 : sockets::WRITABLE);
@@ -129,9 +132,9 @@ void Connections::take_in(const std::uint32_t timeout_ms)
 	if ((things[0].ready & sockets::READABLE) != 0) {
 		accept_all();
 	}
-	for (std::size_t i = 1; i < things.size() && i - 1 < connections_.size(); ++i) {
+	for (auto i = first_stream; i < things.size(); ++i) {
 		if ((things[i].ready & sockets::READABLE) != 0) {
-			receive(*connections_[i - 1]);
+			receive(*connections_[i - first_stream]);
 		}
 	}
 }

@@ -34,6 +34,8 @@ std::optional<::sockets::WaitFor> behind(const ::sockets::WaitFor &thing)
 			number = static_cast<std::uint32_t>(*listener);
 		}
 		break;
+	case ::sockets::Kind::EVENTS:
+		break;	// fs's
 	}
 	if (!number) {
 		return std::nullopt;

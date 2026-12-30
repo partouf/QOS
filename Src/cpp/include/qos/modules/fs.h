@@ -792,7 +792,7 @@ bool close_socket(sockets::Stream stream);
 bool close_listener(sockets::Listener listener);
 
 // fs::wait_sockets(things, timeout_ms) -> how many of things (the caller's
-// streams and listeners: sockets::WaitFor) are ready (their ready set), 0
+// streams and listeners, and its events with Kind::EVENTS: sockets::WaitFor) are ready (their ready set), 0
 // if timeout_ms passed first (0: only a look; sockets::NO_TIME_LIMIT: no
 // limit). Call the overload below.
 [[nodiscard]] std::uint32_t wait_sockets(std::span<char> things, std::uint32_t timeout_ms);

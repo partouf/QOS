@@ -7,6 +7,7 @@
 
 #include "qos/memory.h"
 #include "qos/spinlock.h"
+#include "qos/modules/events.h"
 #include "qos/modules/programs.h"
 #include "qos/modules/threads.h"
 #include "qos/modules/uptime.h"
@@ -334,6 +335,7 @@ std::uint32_t wait(const std::uint32_t program, const std::span<::sockets::WaitF
 	constexpr std::uint32_t LONGEST_MS = 4000000;	// in microseconds still a 32-bit number
 	const auto thread = threads::self();
 	const auto start = uptime::milliseconds();
+	const bool has_events = std::ranges::contains(things, ::sockets::Kind::EVENTS, &::sockets::WaitFor::kind);
 	for (;;) {
 		std::uint32_t count = 0;
 		{
@@ -345,7 +347,7 @@ std::uint32_t wait(const std::uint32_t program, const std::span<::sockets::WaitF
 			return count;
 		}
 		detail::make_room(detail::waiting, things.size());
-		if (!threads::prepare_wake()) {
+		if (!(has_events ? events::prepare_wait(events::caller_mailbox()) : threads::prepare_wake())) {
 			uptime::nap(1000);	// no flow to block (the program ends, or no room): the caller asks again
 			const qos::SpinLock::Hold hold{detail::lock};
 			return detail::look(program, things);
@@ -355,6 +357,9 @@ std::uint32_t wait(const std::uint32_t program, const std::span<::sockets::WaitF
 			const qos::SpinLock::Hold hold{detail::lock};
 			if (detail::has_room(detail::waiting, things.size())) {
 				for (const auto &thing : things) {
+					if (thing.kind == ::sockets::Kind::EVENTS) {
+						continue;
+					}
 					const auto what = thing.kind == ::sockets::Kind::LISTENER ? detail::What::LISTENER : detail::What::STREAM;
 					detail::waiting.push_back({program, thread, what, thing.handle});
 				}

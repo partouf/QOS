@@ -71,7 +71,8 @@ public:
 	Connections(const Connections &) = delete;
 	Connections &operator=(const Connections &) = delete;
 
-	// Waits up to timeout_ms for a client or for bytes; takes in what came
+	// Waits up to timeout_ms (sockets::NO_TIME_LIMIT: no limit) for a client, for bytes or
+	// for an event in the program's mailbox (left there); takes in what clients sent
 	void take_in(std::uint32_t timeout_ms);
 	// What the server has for each client, out (as much as fits now: the
 	// rest at the next call); clients that broke the protocol or went are

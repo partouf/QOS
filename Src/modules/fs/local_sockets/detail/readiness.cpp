@@ -44,6 +44,9 @@ std::uint32_t ready_events(const std::uint32_t program, const ::sockets::WaitFor
 		});
 		return (is_waiting ? ::sockets::READABLE : 0) & thing.events;
 	}
+	if (thing.kind == ::sockets::Kind::EVENTS) {
+		return (events::has_event(events::caller_mailbox()) ? ::sockets::READABLE : 0) & thing.events;
+	}
 	return thing.events;	// no datagrams here
 }
 

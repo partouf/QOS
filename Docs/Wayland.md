@@ -90,8 +90,8 @@ terminal 3 (Alt+F4), where its desktop is (since 2026-12-20; before, it was
   from the keyboard topic for its own terminal, the keymap from
   `/data/share/wayland/keymap.xkb` if it is there (`third_party/xkb`, US, put
   there by `tools/make_test_disk.sh`: `DATA_SHARE`), the loop
-  (`connections.cpp`: waits up to 10 ms on the listener and every client's
-  stream with `fs::wait_sockets`, takes in what came, then the keys from the
+  (`connections.cpp`: sleeps in `fs::wait_sockets` until the listener, a client's
+  stream or the mailbox has something, takes in what came, then the keys from the
   mailbox, `compose`, and sends out what each client has, the rest when
   there is room).
 - **The transport** (2026-12-19): `fs`'s local sockets (`FsLayers.md`,
@@ -170,7 +170,7 @@ terminal 3 (Alt+F4), where its desktop is (since 2026-12-20; before, it was
 | memory the client draws in and the server reads (`wl_shm_pool`) | `memfd` + `mmap(MAP_SHARED)` in both | blocks of shared memory with tokens (`SharedMemory.md`, since 2026-12-19); `bin/linux`'s `memfd_create` and `MAP_SHARED` of it |
 | the screen | DRM/KMS | the module `display`: one full-screen picture per program, copied in (`display::write`, at most 256KB per call), shown while that program's terminal is on the screen |
 | keys | evdev / libinput, an XKB keymap | the keyboard topic (`qos/modules/keyboard.h`): HID usages, modifiers, repeats |
-| one loop waiting on everything | `epoll` | `fs::wait_sockets` for the sockets; keys on an event mailbox |
+| one loop waiting on everything | `epoll` | `fs::wait_sockets`, for the sockets and the keys' events (`sockets::Kind::EVENTS`) |
 | clients | libwayland-client | Linux programs through `bin/linux` (libwayland-client works, `linux_wayland`); native ones on our own client side (`waytest`'s) |
 
 ## Open choices

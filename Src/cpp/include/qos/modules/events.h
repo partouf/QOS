@@ -125,6 +125,9 @@ bool unsubscribe(std::uint32_t mailbox, std::uint32_t subscription);
 	return publish(std::span<const char>{reinterpret_cast<const char *>(&event), sizeof(event)});
 }
 
+// events::has_event(mailbox) -> whether receive would give one
+[[nodiscard]] bool has_event(std::uint32_t mailbox);
+
 // events::prepare_wait(mailbox) -> threads::prepare_wake (qos/modules/threads.h),
 // with an event in mailbox waking the calling flow too: after it, look
 // (receive, and whatever else counts), then threads::wait_for_wake(timeout), or

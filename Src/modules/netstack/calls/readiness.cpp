@@ -19,7 +19,8 @@ waiters::Object object_of(const sockets::WaitFor &thing)
 	switch (thing.kind) {
 	case sockets::Kind::DATAGRAM: return waiters::of(static_cast<Binding>(thing.handle));
 	case sockets::Kind::STREAM: return waiters::of(static_cast<Connection>(thing.handle));
-	case sockets::Kind::LISTENER: break;
+	case sockets::Kind::LISTENER:
+	case sockets::Kind::EVENTS: break;
 	}
 	return waiters::of(static_cast<Listener>(thing.handle));
 }
@@ -42,6 +43,8 @@ std::uint32_t ready_events(const sockets::WaitFor &thing)
 	case sockets::Kind::LISTENER:
 		ready = stack::tcp().can_accept(static_cast<Listener>(thing.handle)) ? sockets::READABLE : 0;
 		break;
+	case sockets::Kind::EVENTS:
+		break;	// fs's
 	}
 	return ready & thing.events;
 }

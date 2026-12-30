@@ -53,6 +53,7 @@ enum class Kind : std::uint32_t {
 	DATAGRAM = 0,
 	STREAM = 1,
 	LISTENER = 2,
+	EVENTS = 3,	// fs::wait_sockets only: the caller's mailbox (its subscriptions' events), READABLE while one waits; no handle (0)
 };
 
 constexpr std::uint32_t READABLE = 1u << 0;	// something to receive, the end, or a stream to accept

@@ -516,7 +516,9 @@ void test_two_windows()
 
 	// the first goes: the second gets the whole screen and the focus stays
 	the_server.compose(3);
+	check("nothing to do: the daemon may sleep", !the_server.has_work());
 	first_connection->client.reset();
+	check("a window gone: something to draw", the_server.has_work());
 	exchange({{&second, second_connection.get()}});
 	check("two: the second widened", second.configured_width == 320 && second.is_activated);
 	the_server.compose(4);

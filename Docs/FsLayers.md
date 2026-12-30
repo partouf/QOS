@@ -339,7 +339,8 @@ exports, no libposix.
 - **Nothing waits but the wait:** `send`, `receive` and `accept` return at
   once (`NOT_YET`, as `fs::read`/`write` on a stream);
   `fs::wait_sockets(things, timeout_ms)` waits for several streams and
-  listeners: the flow records itself and is woken (`threads::wake`) by
+  listeners, and for the caller's events (`sockets::Kind::EVENTS`,
+  2026-12-30, for `sbin/wayland`): the flow records itself and is woken (`threads::wake`) by
   sending, receiving, closing, connecting or a program's end; its core is
   free meanwhile.
 - **The end:** a side closed (by `close_socket`, or its program's end)

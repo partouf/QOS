@@ -90,6 +90,9 @@ public:
 	// callbacks done with the time
 	void compose(std::uint32_t milliseconds);
 
+	// Whether compose() has something to do
+	bool has_work() const;
+
 	// A key to the focused window's client
 	void key(const KeyChange &change);
 

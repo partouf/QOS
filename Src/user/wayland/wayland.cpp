@@ -18,6 +18,7 @@
 
 #include "qos/modules/channels.h"
 #include "qos/modules/keyboard.h"
+#include "qos/modules/sockets.h"
 #include "qos/runtime/clock.h"
 #include "qos/runtime/events.h"
 #include "qos/runtime/print.h"
@@ -35,7 +36,6 @@ namespace wayland::daemon::detail {
 // An XKB keymap (text), made on the build machine; without it the keyboard
 // has no keymap, which most clients refuse
 constexpr std::string_view KEYMAP_PATH = "/data/share/wayland/keymap.xkb";
-constexpr std::uint32_t WAIT_MS = 10;	// the loop looks at the keys at least so often
 
 std::uint32_t milliseconds()
 {
@@ -136,8 +136,13 @@ int main()
 		return 1;
 	}
 	const auto end = detail::milliseconds() + *seconds * 1000;
-	while (*seconds == 0 || static_cast<std::int32_t>(end - detail::milliseconds()) > 0) {
-		connections->take_in(detail::WAIT_MS);
+	for (;;) {
+		const auto left = static_cast<std::int32_t>(end - detail::milliseconds());
+		if (*seconds != 0 && left <= 0) {
+			break;
+		}
+		// send_out may drop a client, and its windows: then there is something to draw again
+		connections->take_in(server.has_work() ? 0 : *seconds != 0 ? static_cast<std::uint32_t>(left) : sockets::NO_TIME_LIMIT);
 		events::Event event;
 		while (runtime::Mailbox::receive(event)) {
 			detail::pass_key(server, event);

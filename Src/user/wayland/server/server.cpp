@@ -136,6 +136,11 @@ void Server::compose(const std::uint32_t milliseconds)
 	}
 }
 
+bool Server::has_work() const
+{
+	return is_layout_new_ || has_changes_ || !frame_callbacks_.empty();
+}
+
 void Server::key(const KeyChange &change)
 {
 	if (change.is_pressed) {
