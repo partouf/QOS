@@ -72,7 +72,7 @@ flowchart TB
 | `Src/cpp/kernel/processors/tasks.cpp` | shared cores; `Waiter` and `BLOCKED` for waiting |
 | `Src/cpp/kernel/syscalls/forwarded_calls.cpp` | `call()`: kernel work from a module call done on the boot processor |
 | `Src/cpp/kernel/programs/program.cpp` | `run_from()` (a program from any entry point), CPU time per core |
-| `Src/include/irq.inc`, `Src/cpp/kernel/interrupts/irq.cpp` | `END_VECTOR`, and the interrupted CS handed to `irq_handler` |
+| `Src/include/irq.inc`, `Src/cpp/kernel/interrupts/irq.cpp` | `END_VECTOR`, and what the CPU pushed handed to `irq_handler` |
 | `Src/user/compat/pthread/pthread.cpp` | libpthread (`-lpthread`): POSIX threads, locks and semaphores on the module (Walk 6) |
 | `Src/user/compat/posix/threads/thread_records.cpp`, `waiting.cpp`, `libc_locks.cpp` | libposix, in every program: which thread runs, waiting on a word, picolibc's locks and `errno` |
 | `Src/user/threadtest/`, `Src/user/pthreadtest/` | the test programs (`data/test/threadtest`: the module directly; `data/test/pthreadtest`: POSIX only) |
@@ -465,7 +465,7 @@ Each case of where the thread is at step 1, and what ends it:
 ```mermaid
 flowchart TD
     A(["is_ending = 1, IPI to the thread's core"]) --> W{where is the thread?}
-    W -- "ring 3, running" --> R3["END_VECTOR interrupts it:<br/>irq_handler(vector, cs), cs is ring 3<br/>→ end_if_asked → usermode::exit"]
+    W -- "ring 3, running" --> R3["END_VECTOR interrupts it:<br/>irq_handler(vector, interrupted), its cs is ring 3<br/>→ end_if_asked → usermode::exit"]
     W -- "in a system call<br/>or module call" --> SC["the IPI sees ring 0: nothing;<br/>syscall_handler / module_call_handler<br/>check end_if_asked on the way out"]
     W -- "waiting in join" --> JN["end_all woke it: join returns false,<br/>then the module call's check on the way out"]
     W -- "waiting in EVENT_WAIT" --> EW["its loop sees is_ending:<br/>returns ERROR, then the check on the way out"]
@@ -490,8 +490,8 @@ sequenceDiagram
     participant M as main thread's core
     participant C as thread's core (ring 3)
     M->>C: apic::send_ipi(apic_id, END_VECTOR)
-    C->>C: IRQ_STUBS[0x35] → IRQ_COMMON:<br/>PUSHAD, DS/ES, EAX = vector, EDX = interrupted CS
-    C->>C: irq_handler(0x35, cs): eoi
+    C->>C: IRQ_STUBS[0x35] → IRQ_COMMON:<br/>PUSHAD, DS/ES, EAX = vector, EDX = where the CPU pushed EIP, CS, ...
+    C->>C: irq_handler(0x35, interrupted): eoi
     C->>C: usermode::end_if_asked(cs):<br/>cs ring 3, a program runs here, its is_ending set
     C->>C: usermode::exit(137): back to run_from<br/>(the IRQ frame is left behind on the kernel stack)
     C->>C: run_thread: ENDED, wake end_all's waiter

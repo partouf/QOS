@@ -385,6 +385,22 @@ enum Number : std::uint32_t {
 	//     (threads::exit, the same as a module call); Docs/Threads.md
 	//   The main thread's end is the program's: every other thread ends with it.
 	EXIT_THREAD = FIRST + 25,
+	// INTERRUPT_AT: interrupt the calling thread at a time, once: it goes on at an entry of its
+	// own, wherever it then is in ring 3.
+	//   EBX (RDI): the entry
+	//   ECX (RSI): pointer to a syscall::Interrupted, written as it happens: where the thread was
+	//   EDX (RDX): when, in nanoseconds of MONOTONIC_CLOCK (passed already: at once); 0: not any more
+	//   -> 0; ERROR if no program runs, an address isn't the caller's, or in a 32-bit program
+	//     (the time doesn't fit)
+	//   Runs on: the caller's core (its timer)
+	//   See: Src/user/linux/threads.cpp (bin/linux: alarm, setitimer, timer_settime);
+	//     Docs/Cooperative.md
+	//   One per thread: a new one replaces it; a new thread and a copy of the program have none.
+	//     The entry finds every register as it was but the instruction pointer and flags (DF
+	//     clear), the stack pointer too: nothing is written to the stack. In a system call or
+	//     module call at that time, or on a shared core another program: as soon as the thread is
+	//     back in ring 3. Nobody else gets the core by it.
+	INTERRUPT_AT = FIRST + 26,
 
 	DEBUG_FIRST = 0xDEB00000,	// debug calls from here on
 	// DEBUG_PRINT: debug only: print text on QKernel's output (screen and serial port), for testing.
@@ -411,6 +427,11 @@ enum Number : std::uint32_t {
 	//   See: qos/runtime/debug.h (qos::runtime::debug_pages); Docs/UserPrograms.md
 	//   Any program's: only for debugging.
 	DEBUG_PAGES,
+};
+
+// INTERRUPT_AT's: where the thread was interrupted
+struct Interrupted {
+	std::uintptr_t instruction, stack, flags;
 };
 
 constexpr std::uint32_t ERROR = 0xFFFFFFFF;	// -1

@@ -236,6 +236,22 @@ std::int32_t usage(const std::int32_t whose, Usage *const into)
 	return 0;
 }
 
+std::intptr_t times(Times *const into)
+{
+	constexpr std::intptr_t TICKS = 100;	// a second (AT_CLKTCK)
+	if (into != nullptr) {
+		Usage used;
+		if (const auto result = usage(RUSAGE_SELF, &used); result != 0) {
+			return result;
+		}
+		*into = Times{.user = used.seconds * TICKS + used.microseconds / (1000000 / TICKS), .system = 0, .children_user = 0,
+			.children_system = 0};
+	}
+	timespec now;
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return static_cast<std::intptr_t>(now.tv_sec) * TICKS + now.tv_nsec / (1000000000 / TICKS);
+}
+
 std::int32_t signal_action(const std::uint32_t signal, const SignalAction *const action, SignalAction *const before)
 {
 	constexpr std::uint32_t KILL = 9;
@@ -285,6 +301,11 @@ std::int32_t alternate_stack(const SignalStack *const now, SignalStack *const be
 	return 0;
 }
 
+bool is_ignored(const std::uint32_t signal)
+{
+	return signal >= 1 && signal <= detail::SIGNALS && detail::actions[signal - 1].handler == detail::IGNORE;
+}
+
 bool has_handler(const std::uint32_t signal)
 {
 	return signal >= 1 && signal <= detail::SIGNALS && detail::actions[signal - 1].handler > detail::IGNORE;
@@ -332,17 +353,17 @@ Delivered deliver(const std::uint32_t signal)
 	// keeps them (its entry only the lower halves of AVX's)
 	auto *const registers = alloca(qos::runtime::floating_point::room());
 	qos::runtime::floating_point::save(registers);
-	threads::unlock();
-	memory::leave_to_program();
+	threads::go_on_in_program();
 	if (program_at != 0) {
 		detail::linux_call_on_stack(reinterpret_cast<detail::Handler *>(handler), signal, information, context, top, &entry_stack.top);
 	} else {
 		reinterpret_cast<detail::Handler *>(handler)(static_cast<int>(signal), information, context);
 	}
 	qos::runtime::floating_point::restore(registers);
+	thread.is_in_call = true;
 	memory::enter_own();
 	threads::lock();
-	threads::current().entry_stack.top = entry_top;
+	entry_stack.top = entry_top;
 #else
 	threads::unlock();
 	memory::leave_to_program();

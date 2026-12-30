@@ -5,6 +5,7 @@
 #include "qos/kernel/clock.h"
 #include "qos/kernel/paging.h"
 #include "qos/kernel/program.h"
+#include "qos/kernel/program_alarm.h"
 #include "qos/kernel/programs.h"
 #include "qos/memory.h"
 
@@ -43,6 +44,14 @@ std::uint32_t set_clock_call(const std::uintptr_t pointer)
 		return qos::syscall::ERROR;
 	}
 	return qos::clock::set_utc(time) ? 0 : qos::syscall::RTC_NOT_SET;
+}
+
+std::uint32_t interrupt_at_call(const std::uintptr_t entry, const std::uintptr_t interrupted, const std::uintptr_t time)
+{
+	if (sizeof(time) < sizeof(std::int64_t) || qos::program::current() == nullptr) {
+		return qos::syscall::ERROR;
+	}
+	return qos::program_alarm::set({static_cast<std::int64_t>(time), entry, interrupted}) ? 0 : qos::syscall::ERROR;
 }
 
 } // namespace qos::syscall::detail

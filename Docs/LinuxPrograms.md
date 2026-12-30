@@ -230,6 +230,8 @@ thread only; `exit_group` the program, from any thread.
   raises `SIGALRM`; `alarm` sets it once, in seconds. `ITIMER_VIRTUAL` and
   `ITIMER_PROF` count the program's processor time, which QOS doesn't
   measure: refused with `EINVAL`. git's progress display ticks with it.
+- **Timers' signals while the program computes** (2026-12-30, `interruption.cpp`):
+  see "Timers", below.
 - **`link`, `symlink`, `linkat`, `symlinkat`**: libposix's answer: what Linux
   checks first (`EEXIST`, `ENOENT`, `ENOTDIR`); a symbolic link on ext4 or a FAT
   volume mounted for every program is made (the volume keeps it,
@@ -385,6 +387,37 @@ BusyBox `wget` (an HTTP download, checked), `nslookup` (UDP) and `nc -l`
 (`Src/user/unixtest/unixtest.c` built for Linux: a memfd and a socket
 passed between two programs, `SharedMemory.md`), 32- and 64-bit. Not yet: a signal ends no
 wait of a socket call (`EINTR`), `ioctl`'s `FIONREAD`.
+
+## Timers
+
+`alarm`, `setitimer` and `timer_settime` also interrupt a program that makes
+no system calls (`openssl speed` computes until its alarm says stop). In the
+64-bit image; in the 32-bit one the handler runs at the next system call, as
+everywhere before 2026-12-30.
+
+- At the end of each system call `bin/linux` asks QKernel to interrupt the
+  thread when the next timer expires whose signal it would get
+  (`INTERRUPT_AT`; asked again only when that time changes).
+- The interrupt arrives at `linux_interrupted_entry`: on the thread's entry
+  stack, nothing written to the program's. It keeps every register, AVX's
+  too, runs the handler as the end of a system call would, and goes back
+  with `IRETQ`.
+- If it arrives while `bin/linux` itself runs, it does nothing there: the end
+  of that system call looks at the timers.
+- A timer's signal without a handler ends the program (128 + the signal), an
+  ignored one is dropped. A copy (`fork`) has no timers.
+- A signal for the whole program goes to the first thread if that is in a
+  system call, else to the thread whose interrupt came.
+- An alarm ends `poll`, `select`, `epoll_wait` and `sigsuspend` with
+  `EINTR`. **Not** `nanosleep`, `futex`, or a `read` or socket call that
+  waits: the handler runs when they are done.
+- Another thread can't be interrupted while it computes (`tgkill`,
+  `pthread_kill`; `OpenWork.md`).
+- A handler left with `siglongjmp` leaves about 1.3KB of the entry stack
+  (256KB) in use each time.
+- `times` gives the time since the program started, as `getrusage` does.
+
+`data/test/linux_alarm` (`Src/user/linux/tests/alarm.c`) tests it.
 
 ## Not there yet
 

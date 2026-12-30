@@ -98,6 +98,8 @@ linux_system_call_entry:
 	mov rcx, [rsp]
 	mov rsp, [rsp + 8]
 	jmp rcx
+	.globl linux_system_call_entry_end
+linux_system_call_entry_end:
 )");
 #else
 // No x87 or SSE instruction may run in here: a system call keeps the
@@ -591,6 +593,7 @@ bool has_null_path(const Registers &registers)
 	case calls::SOCKETCALL: return sockets::socket_call(a, to<const std::uintptr_t>(b));
 #endif
 	case calls::GETRUSAGE: return process::usage(static_cast<std::int32_t>(a), to<process::Usage>(b));
+	case calls::TIMES: return process::times(to<process::Times>(a));
 	case calls::GETTIMEOFDAY: return process::time_of_day(to<process::Time>(a));
 	case calls::RT_SIGACTION: return process::signal_action(a, to<const process::SignalAction>(b), to<process::SignalAction>(c));
 	case calls::RT_SIGSUSPEND: return children::wait_for_signal();
@@ -624,14 +627,14 @@ extern "C" [[gnu::used]] std::intptr_t linux_system_call(const linux_layer::syst
 	}
 	auto &thread = linux_layer::threads::current();
 	const auto *const outer_call = thread.call;	// a handler's call inside another
+	thread.is_in_call = true;
 	thread.call = &registers;
 	linux_layer::tracing::before(registers);
 	const auto result = linux_layer::system_calls::detail::carry_out(registers);
 	linux_layer::tracing::after(registers, result);
 	linux_layer::threads::deliver_pending();
 	linux_layer::threads::current().call = outer_call;
-	linux_layer::threads::unlock();
 	linux_layer::threads::after_call(started);
-	linux_layer::memory::leave_to_program();
+	linux_layer::threads::go_on_in_program();
 	return result;
 }

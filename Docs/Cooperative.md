@@ -31,6 +31,23 @@ Status: all four milestones done (2026-12-08). Open: a check that no lock is hel
    task switching in its path. 
 4. The boot processor never runs programs, shared or not.
 
+## Interrupting oneself
+
+Built 2026-12-30 (the user's choice): a program can ask to be interrupted at
+a time (the system call `INTERRUPT_AT`, `qos/kernel/program_alarm.h`): the
+thread then goes on in an entry of its own, wherever it was in ring 3. This
+is no preemption: the core goes to nobody else by it, and only a program
+that asked is interrupted. `bin/linux` uses it for `alarm` and the other
+timers (`LinuxPrograms.md`, "Timers").
+
+- One time per thread; on a shared core each task keeps its own. If another
+  program has the core at that time, the interrupt comes when the thread has
+  it back; if the thread is in a system call or module call, at its end.
+- The core's own APIC timer brings it, the one `apic::nap` rests with. A rest
+  stops it, so every return to ring 3 starts it again if needed
+  (`program_alarm::go_on`).
+- Not built: one thread interrupting another (`OpenWork.md`).
+
 ## What QOS assumed, and what changed
 
 | Before | Needed for a shared core |

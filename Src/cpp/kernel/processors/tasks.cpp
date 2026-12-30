@@ -7,6 +7,7 @@
 #include "qos/kernel/growing_table.h"
 #include "qos/kernel/heap.h"
 #include "qos/kernel/program.h"
+#include "qos/kernel/program_alarm.h"
 #include "qos/kernel/stacks.h"
 #include "qos/kernel/threads.h"
 #include "qos/kernel/usermode.h"
@@ -45,6 +46,7 @@ struct Task {
 	usermode::ThreadData thread_data;	// its GS
 	threads::Thread *thread;	// threads::current_id's while it runs (nullptr: a program's first thread)
 	bool finished;		// its function returned (set on its own stack, read by the scheduler)
+	program_alarm::Alarm alarm;	// INTERRUPT_AT's
 	std::int64_t rests_until;	// rest(): not its turn before this time (clock::monotonic); 0: at once
 	std::uint32_t is_woken;		// wake() during a rest (wait_for): its turn at once (only atomically)
 	bool has_floating_point;	// saved in floating_point (else it hasn't run yet: usermode::run starts it with clean ones)
@@ -183,6 +185,7 @@ void run_task(SharedCore &core, cpu::Cpu &self, Task &task)
 	program::swap_running(task.program);
 	threads::swap_running(task.thread);
 	usermode::set_thread_data(task.thread_data);
+	program_alarm::swap(task.alarm);
 	if (task.has_floating_point) {
 		fpu::restore(*task.floating_point);
 	}
@@ -203,6 +206,7 @@ void switch_out(SharedCore &core)
 	task.program = program::swap_running(nullptr);
 	task.thread = threads::swap_running(nullptr);
 	task.thread_data = usermode::thread_data();
+	task.alarm = program_alarm::swap(program_alarm::NONE);
 	fpu::save(*task.floating_point);
 	task.has_floating_point = true;
 	switch_stack(&task.esp, core.scheduler_esp);
@@ -350,6 +354,7 @@ QOS_CALL bool add(cpu::Cpu &target, const cpu::WorkFunction function, void *argu
 		task->program = nullptr;
 		task->thread = nullptr;
 		task->thread_data = usermode::NO_THREAD_DATA;
+		task->alarm = program_alarm::NONE;
 		task->has_floating_point = false;
 		task->finished = false;
 		task->rests_until = 0;

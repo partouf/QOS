@@ -7,6 +7,7 @@
 #include "qos/memory.h"
 #include "qos/kernel/paging.h"
 #include "qos/kernel/program.h"
+#include "qos/kernel/program_alarm.h"
 #include "qos/kernel/screen.h"
 #include "qos/kernel/usermode.h"
 #include "qos/modules/programs.h"
@@ -307,5 +308,6 @@ QOS_C_CALL void module_call_handler(qos::syscall::Frame *frame)
 {
 	qos::syscall::number_or_result(*frame) = qos::symbols::detail::module_call(*frame);
 	qos::usermode::end_if_asked(frame->cs);	// asked meanwhile (END_VECTOR found it in the kernel): before ring 3 again
+	qos::program_alarm::go_on();
 }
 

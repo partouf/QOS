@@ -32,9 +32,10 @@ std::uint32_t status_call(std::uint32_t number, std::uintptr_t exit_code_pointer
 std::uint32_t map_pages_call(std::uintptr_t address, std::uint32_t count, std::uint32_t token);
 std::uint32_t token_call(std::uint32_t token, std::uint32_t right);
 
-// clock_calls.cpp: CLOCK, SET_CLOCK
+// clock_calls.cpp: CLOCK, SET_CLOCK, INTERRUPT_AT
 std::uint32_t clock_call(std::uint32_t which, std::uintptr_t pointer);
 std::uint32_t set_clock_call(std::uintptr_t pointer);
+std::uint32_t interrupt_at_call(std::uintptr_t entry, std::uintptr_t interrupted, std::uintptr_t time);
 
 // linux_calls.cpp: LINUX_ENTRY, and a Linux program's call passed on to it
 std::uint32_t linux_entry_call(std::uintptr_t address);

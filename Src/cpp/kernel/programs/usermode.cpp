@@ -2,6 +2,7 @@
 #include "qos/kernel/usermode.h"
 #include "qos/cpuid.h"
 #include "qos/kernel/program.h"
+#include "qos/kernel/program_alarm.h"
 #include "qos/kernel/cpu.h"
 #include "qos/kernel/fpu.h"
 #include "qos/kernel/gdt.h"
@@ -51,9 +52,11 @@ QOS_CALL std::uint32_t run(const paging::Space space, const std::uintptr_t entry
 	paging::activate(space);
 	set_thread_data(thread_data);	// NO_THREAD_DATA: not what ran here before
 	fpu::clean();
+	program_alarm::swap(program_alarm::NONE);
 	const auto code = enter_user(entry, user_stack_top, &self.return_esp);
 	paging::activate(paging::kernel_space());
 	self.return_esp = 0;
+	program_alarm::swap(program_alarm::NONE);	// the program's
 	return code;
 }
 

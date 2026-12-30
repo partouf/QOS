@@ -47,6 +47,12 @@ struct Usage {
 	std::intptr_t others[16];		// the system's, and what else Linux counts
 };
 std::int32_t usage(std::int32_t whose, Usage *into);
+// Linux's struct tms, in ticks of 1/100 s: the program's time as usage()
+// gives it, all of it its own. The result: a clock's ticks
+struct Times {
+	std::intptr_t user, system, children_user, children_system;
+};
+std::intptr_t times(Times *into);
 
 // rt_sigaction. No signal comes from outside on QOS: a handler is called
 // only for one the program sends itself (children::send_signal), and
@@ -68,6 +74,7 @@ struct SignalStack {
 };
 std::int32_t alternate_stack(const SignalStack *now, SignalStack *before);
 
+bool is_ignored(std::uint32_t signal);
 bool has_handler(std::uint32_t signal);	// one of the program's, not SIG_DFL or SIG_IGN
 
 // What the program does with signal: its handler called (IS_HANDLED),

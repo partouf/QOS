@@ -27,6 +27,14 @@ constexpr std::uint64_t IS_THREAD = 0x10000;		// CLONE_THREAD
 constexpr std::uint64_t TELL_ORIGINAL = 0x100000;	// CLONE_PARENT_SETTID
 constexpr std::uint64_t TELL_COPY = 0x1000000;		// CLONE_CHILD_SETTID
 
+// Not those that by themselves do nothing (or stop and continue, which QOS
+// can't): CHLD, CONT, STOP, TSTP, TTIN, TTOU, URG, WINCH
+bool ends_by_default(const std::uint32_t signal)
+{
+	constexpr std::uint32_t WITHOUT_END[] = {17, 18, 19, 20, 21, 22, 23, 28};
+	return !std::ranges::contains(WITHOUT_END, signal);
+}
+
 std::vector<std::int32_t> signalling;	// copies whose SIGCHLD is still to come
 
 } // namespace linux_layer::children::detail
@@ -110,8 +118,7 @@ std::int32_t clone(const system_calls::Registers &registers, const std::uint64_t
 		*copy_id = getpid();
 	}
 	if (stack != 0) {
-		threads::unlock();	// as the system call's end would
-		memory::leave_to_program();
+		threads::go_on_in_program();	// as the system call's end would
 		go_on(frame_of(registers), stack);
 	}
 	return 0;
@@ -187,13 +194,17 @@ std::int32_t wait_for_signal()
 	}
 }
 
-std::int32_t send_signal(const std::int32_t program, const std::uint32_t signal)
+void act_by_default(const std::uint32_t signal)
 {
 	constexpr std::uint32_t ENDED_BY = 128;
+	if (detail::ends_by_default(signal)) {
+		qos::runtime::exit(ENDED_BY + signal);
+	}
+}
+
+std::int32_t send_signal(const std::int32_t program, const std::uint32_t signal)
+{
 	constexpr std::uint32_t MOST_SIGNALS = 64;
-	// those that by themselves do nothing (or stop and continue, which QOS
-	// can't): CHLD, CONT, STOP, TSTP, TTIN, TTOU, URG, WINCH
-	constexpr std::uint32_t WITHOUT_END[] = {17, 18, 19, 20, 21, 22, 23, 28};
 	if (signal > MOST_SIGNALS) {
 		return -EINVAL;
 	}
@@ -202,15 +213,15 @@ std::int32_t send_signal(const std::int32_t program, const std::uint32_t signal)
 			threads::queue(threads::current(), signal, 0, getpid(), 0);	// blocked: once it isn't
 			return 0;
 		}
-		if (signal != 0 && process::deliver(signal) == process::Delivered::BY_DEFAULT && !std::ranges::contains(WITHOUT_END, signal)) {
-			qos::runtime::exit(ENDED_BY + signal);
+		if (signal != 0 && process::deliver(signal) == process::Delivered::BY_DEFAULT) {
+			act_by_default(signal);
 		}
 		return 0;
 	}
 	if (program <= 0) {
 		return -translation::linux_error(ESRCH);	// no process groups
 	}
-	return signal != 0 && std::ranges::contains(WITHOUT_END, signal) ? translation::result_of(kill(program, 0))
+	return signal != 0 && !detail::ends_by_default(signal) ? translation::result_of(kill(program, 0))
 		: translation::result_of(kill(program, signal == 0 ? 0 : SIGKILL));
 }
 

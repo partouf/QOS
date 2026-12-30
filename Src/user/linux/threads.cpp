@@ -106,6 +106,8 @@ struct Timer {
 };
 constexpr std::uint32_t MOST_TIMERS = 32;
 Timer timers[MOST_TIMERS];
+constexpr std::int32_t NO_TIMER = -1;
+std::int32_t real_timer = NO_TIMER;	// ITIMER_REAL's, once made
 
 #if defined(__x86_64__)
 constexpr std::size_t ENTRY_STACK_SIZE = 256 * 1024;
@@ -122,13 +124,15 @@ bool has_entry_stack(Thread &thread)
 		return false;
 	}
 	const auto bottom = reinterpret_cast<std::uintptr_t>(memory);
-	thread.entry_stack = {bottom, (bottom + ENTRY_STACK_SIZE) & ~std::uintptr_t{15}};
+	const auto end = (bottom + ENTRY_STACK_SIZE) & ~std::uintptr_t{15};
+	thread.entry_stack = {.bottom = bottom, .top = end, .end = end, .rax = 0, .interrupted = {}, .thread = nullptr};
 	return true;
 }
 
 // The calling thread's system calls on thread's entry stack from now on
 void use_entry_stack(Thread &thread)
 {
+	thread.entry_stack.thread = &thread;
 	qos::runtime::system_call(qos::syscall::SET_THREAD_BASE, reinterpret_cast<std::uintptr_t>(&thread.entry_stack), LAYER_BASE);
 }
 #endif
@@ -167,6 +171,23 @@ Timer *timer_of(const std::int32_t id)
 	return id >= 0 && static_cast<std::uint32_t>(id) < MOST_TIMERS && timers[id].is_used ? &timers[id] : nullptr;
 }
 
+// The thread that gets a timer's signal: the one it names; else the first if
+// it is in a system call or the one that looks, else the one that looks (a
+// signal is for any thread that doesn't block it). nullptr: that thread ended
+Thread *receiver_of(const Timer &timer)
+{
+	if (timer.event.notify == NOTIFY_THREAD) {
+		return with_id(timer.event.thread);
+	}
+	const auto signal = bit_of(static_cast<std::uint32_t>(timer.event.signal));
+	auto &looking = current();
+	auto &main = first();
+	if ((main.blocked & signal) == 0 && (main.is_in_call || &main == &looking)) {
+		return &main;
+	}
+	return (looking.blocked & signal) == 0 ? &looking : &threads::receiver_of(static_cast<std::uint32_t>(timer.event.signal));
+}
+
 // The timers whose time has come queue their signal (the lock held)
 void fire_expired()
 {
@@ -189,25 +210,12 @@ void fire_expired()
 		if (timer.event.notify == NOTIFY_NONE) {
 			continue;
 		}
-		auto *target = timer.event.notify == NOTIFY_THREAD ? with_id(timer.event.thread) : &first();
+		auto *target = receiver_of(timer);
 		if (target != nullptr) {
 			queue(*target, static_cast<std::uint32_t>(timer.event.signal), BY_TIMER, static_cast<std::int32_t>(id),
 				timer.event.value);
 		}
 	}
-}
-
-// Nanoseconds until the first armed timer expires; -1: none is
-std::int64_t until_next_timer()
-{
-	std::int64_t soonest = -1;
-	for (const auto &timer : timers) {
-		if (timer.is_used && timer.expiry != 0) {
-			const auto left = std::max<std::int64_t>(timer.expiry - now(timer.clock), 0);
-			soonest = soonest < 0 ? left : std::min(soonest, left);
-		}
-	}
-	return soonest;
 }
 
 bool is_in(const std::uint64_t *set, const std::uint32_t signal)
@@ -285,6 +293,11 @@ void become_only(const Thread &caller)
 	first.is_used = true;
 	first.kernel_id = ::threads::MAIN;	// the copy's only flow
 	first.id = getpid();
+	first.interrupted_at = 0;	// QKernel has none for the copy
+	for (auto &timer : detail::timers) {	// the original's, as on Linux
+		timer = {};
+	}
+	detail::real_timer = detail::NO_TIMER;
 	detail::has_others.store(false, std::memory_order_release);
 }
 
@@ -460,6 +473,18 @@ void queue(Thread &thread, const std::uint32_t signal, const std::int32_t code, 
 	detail::waiting::wake(thread.signal_count, detail::waiting::ALL);
 }
 
+std::int64_t until_next_timer()
+{
+	std::int64_t soonest = -1;
+	for (const auto &timer : detail::timers) {
+		if (timer.is_used && timer.expiry != 0) {
+			const auto left = std::max<std::int64_t>(timer.expiry - detail::now(timer.clock), 0);
+			soonest = soonest < 0 ? left : std::min(soonest, left);
+		}
+	}
+	return soonest;
+}
+
 template <typename Time>
 std::int32_t wait_for_signal(const std::uint64_t *set, SignalInformation *into, const Time *timeout)
 {
@@ -487,7 +512,7 @@ std::int32_t wait_for_signal(const std::uint64_t *set, SignalInformation *into, 
 			}
 			return static_cast<std::int32_t>(signal.signal);
 		}
-		auto wait = detail::until_next_timer();
+		auto wait = until_next_timer();
 		if (end >= 0) {
 			const auto left = end - detail::now(CLOCK);
 			if (left <= 0) {
@@ -543,6 +568,7 @@ Thread &receiver_of(const std::uint32_t signal)
 
 bool has_deliverable()
 {
+	detail::fire_expired();
 	const auto &thread = current();
 	return std::ranges::any_of(detail::pending_of(current()), [&thread](const detail::Pending &signal) {
 		return (thread.blocked & bit_of(signal.signal)) == 0 && process::has_handler(signal.signal);
@@ -558,15 +584,43 @@ void deliver_pending()
 	detail::fire_expired();
 	auto &queued = detail::pending_of(current());
 	for (auto signal = queued.begin(); signal != queued.end();) {
-		if (!process::has_handler(signal->signal) || (current().blocked & bit_of(signal->signal)) != 0) {
+		const auto number = signal->signal;
+		const bool is_blocked = (current().blocked & bit_of(number)) != 0;
+		if (!is_blocked && signal->code == detail::BY_TIMER && !process::has_handler(number)) {
+			if (!process::is_ignored(number)) {
+				children::act_by_default(number);
+			}
+			signal = queued.erase(signal);
+			continue;
+		}
+		if (is_blocked || !process::has_handler(number)) {
 			++signal;	// blocked, or left for rt_sigtimedwait: it stays queued
 			continue;
 		}
-		const auto number = signal->signal;
 		queued.erase(signal);
 		process::deliver(number);	// without the lock meanwhile
 		signal = queued.begin();
 	}
+}
+
+std::int64_t next_interruption()
+{
+	std::int64_t next = 0;
+	const auto &thread = current();
+	for (const auto &timer : detail::timers) {
+		if (!timer.is_used || timer.expiry == 0 || timer.event.notify == detail::NOTIFY_NONE
+			|| (timer.event.notify == detail::NOTIFY_THREAD && timer.event.thread != thread.id)) {
+			continue;
+		}
+		const auto signal = static_cast<std::uint32_t>(timer.event.signal);
+		if ((thread.blocked & bit_of(signal)) != 0 || process::is_ignored(signal)) {
+			continue;
+		}
+		const auto at = timer.clock == CLOCK_MONOTONIC ? timer.expiry
+			: std::max<std::int64_t>(detail::now(CLOCK_MONOTONIC) + timer.expiry - detail::now(timer.clock), 1);
+		next = next == 0 ? at : std::min(next, at);
+	}
+	return next;
 }
 
 std::int32_t create_timer(const std::uint32_t clock, const SignalEvent *event, std::int32_t *id)
@@ -638,9 +692,6 @@ namespace linux_layer::threads::detail {
 constexpr std::uint32_t REAL = 0;	// ITIMER_REAL
 constexpr std::uint32_t MONOTONIC = 1;	// Linux's CLOCK_MONOTONIC
 constexpr long MICROSECONDS = 1000000;
-constexpr std::int32_t NO_TIMER = -1;
-
-std::int32_t real_timer = NO_TIMER;	// ITIMER_REAL's POSIX timer, once made
 
 // ITIMER_REAL's timer, made at the first call; NO_TIMER if none is free
 std::int32_t real_timer_id()

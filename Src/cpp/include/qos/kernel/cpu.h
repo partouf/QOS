@@ -19,6 +19,7 @@
 #include "qos/qos.h"
 #include "qos/spinlock.h"
 #include "qos/kernel/gdt.h"
+#include "qos/kernel/program_alarm.h"
 #include "qos/kernel/stacks.h"
 #include "qos/kernel/topology.h"
 #include "qos/modules/programs.h"
@@ -80,6 +81,10 @@ struct Cpu {
 	stacks::Stack kernel_stack;	// for system calls from ring 3
 	std::uintptr_t thread_base;	// the running thread's (SET_THREAD_BASE), as in gdt's THREAD_DATA
 	std::uintptr_t layer_base;	// 64-bit: the running thread's GS base (SET_THREAD_BASE's Base::LAYER), 0 for none
+
+	// qos::program_alarm's: the running thread's, and whether the timer runs for it
+	program_alarm::Alarm alarm;
+	bool is_alarm_running;
 
 	// qos::program's, under its running_lock
 	program::Program *running_program;	// the one run() is running here, nullptr if none

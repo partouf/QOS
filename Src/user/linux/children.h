@@ -75,4 +75,8 @@ std::int32_t wait_for_signal();
 // than 0.
 std::int32_t send_signal(std::int32_t program, std::uint32_t signal);
 
+// What a signal without a handler does: the program ends as if by it, or
+// (SIGCHLD, ...) nothing
+void act_by_default(std::uint32_t signal);
+
 } // namespace linux_layer::children

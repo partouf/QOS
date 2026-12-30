@@ -3,7 +3,6 @@
 
 #include <cpuid.h>
 #include <cstdint>
-#include <cstring>
 
 namespace qos::runtime::floating_point::detail {
 
@@ -41,6 +40,15 @@ std::uintptr_t aligned(const void *const room)
 	return (reinterpret_cast<std::uintptr_t>(room) + ALIGNMENT - 1) & ~(ALIGNMENT - 1);
 }
 
+// Restoring refuses anything in its reserved bytes. Not with memset, nor in
+// a form the compiler makes one of: that may use the registers to be saved
+void clear_header(const std::uintptr_t header)
+{
+	for (std::uint32_t i = 0; i < HEADER_SIZE; i += sizeof(std::uint64_t)) {
+		__atomic_store_n(reinterpret_cast<std::uint64_t *>(header + i), std::uint64_t{0}, __ATOMIC_RELAXED);
+	}
+}
+
 } // namespace qos::runtime::floating_point::detail
 
 namespace qos::runtime::floating_point {
@@ -56,7 +64,7 @@ void save(void *const into)
 	const auto at = detail::aligned(into);
 	switch (detail::way()) {
 	case detail::Way::XSAVE:
-		std::memset(reinterpret_cast<char *>(at) + detail::FXSAVE_SIZE, 0, detail::HEADER_SIZE);	// restoring refuses anything in its reserved bytes
+		detail::clear_header(at + detail::FXSAVE_SIZE);
 #if defined(__x86_64__)
 		asm volatile("xsave64 [%0]" : : "r"(at), "a"(detail::ALL), "d"(detail::ALL) : "memory");
 #else

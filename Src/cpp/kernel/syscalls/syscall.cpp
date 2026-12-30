@@ -10,6 +10,7 @@
 #include "qos/kernel/gdt.h"
 #include "qos/kernel/paging.h"
 #include "qos/kernel/program.h"
+#include "qos/kernel/program_alarm.h"
 #include "qos/kernel/programs.h"
 #include "qos/kernel/screen.h"
 #include "qos/kernel/symbols.h"
@@ -84,7 +85,7 @@ QOS_CALL bool stays_on_caller(const std::uint32_t number)
 {
 	return number == EXIT || number == EXIT_THREAD || number == YIELD || number == EVENT_WAIT || number == PROGRAM || number == CLOCK
 		|| number == PROTECT_PAGES || number == UNMAP_PAGES || number == LINUX_ENTRY || number == SET_THREAD_BASE
-		|| number == COPY_PROGRAM;
+		|| number == COPY_PROGRAM || number == INTERRUPT_AT;
 }
 
 QOS_CALL std::uintptr_t carry_out(const std::uintptr_t number, const std::uintptr_t first, const std::uintptr_t second,
@@ -130,6 +131,8 @@ QOS_CALL std::uintptr_t carry_out(const std::uintptr_t number, const std::uintpt
 	case SET_THREAD_BASE:
 		return qos::program::current() != nullptr
 			? qos::usermode::set_thread_base(first, static_cast<qos::usermode::Base>(second)) : ERROR;
+	case INTERRUPT_AT:
+		return detail::interrupt_at_call(first, second, third);
 	case UNMAP_PAGES:
 		return qos::program::unmap_pages(first, second) ? 0 : ERROR;
 	case LINUX_ENTRY:
@@ -187,4 +190,5 @@ QOS_C_CALL void syscall_handler(qos::syscall::Frame *frame)
 		qos::forwarded_calls::forward(*frame);
 	}
 	qos::usermode::end_if_asked(frame->cs);	// asked meanwhile (END_VECTOR found it in the kernel): before ring 3 again
+	qos::program_alarm::go_on();
 }

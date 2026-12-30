@@ -9,6 +9,8 @@
 #include "process.h"
 #include "system_calls.h"
 
+#include "qos/abi/syscall.h"
+
 #include <cstdint>
 
 namespace linux_layer::threads {
@@ -24,7 +26,11 @@ constexpr std::int32_t FIRST_THREAD_ID = 0x40000000;
 // small for this layer's calls: Go's goroutines start with 2KB.
 struct EntryStack {
 	std::uintptr_t bottom;
-	std::uintptr_t top;	// 0: none yet
+	std::uintptr_t top;	// 0: none yet; lower while a handler runs, below what is in use
+	std::uintptr_t end;	// of its memory
+	std::uintptr_t rax;	// the interrupted program's, for a moment (linux_interrupted_entry)
+	qos::syscall::Interrupted interrupted;	// QKernel's (INTERRUPT_AT)
+	struct Thread *thread;	// whose it is
 };
 #endif
 
@@ -48,6 +54,10 @@ struct Thread {
 	std::uint64_t looked_at = 0;	// the TSC when before_call last read the time
 	std::int64_t turn_since = 0;	// since when it has had its core (nanoseconds, monotonic; 0: not yet)
 	process::SignalStack alternate{0, 2, 0};	// sigaltstack's (SS_DISABLE: none)
+	// its timers interrupt it while it computes (INTERRUPT_AT); both also
+	// changed by the interrupt, in the middle of anything
+	volatile bool is_in_call = false;	// this layer runs, and looks at the timers before it goes back
+	volatile std::int64_t interrupted_at = 0;	// when QKernel will (nanoseconds, monotonic; 0: not)
 	const system_calls::Registers *call = nullptr;	// the system call it is in (the innermost), for a handler's stack
 };
 
@@ -71,6 +81,8 @@ Thread &receiver_of(std::uint32_t signal);
 // Whether the calling thread has a queued signal that is not blocked and
 // has a handler: a wait ends with EINTR for it
 bool has_deliverable();
+// Nanoseconds until the first armed timer expires; -1: none is
+std::int64_t until_next_timer();
 Thread *with_id(std::int32_t id);	// nullptr: no thread of the program has it
 
 // A system call as a point to give a shared core away (Docs/Cooperative.md):
@@ -140,6 +152,15 @@ std::int32_t wait_for_signal(const std::uint64_t *set, SignalInformation *into, 
 // At the end of a system call: the timers that have expired fire, and a
 // signal queued for the calling thread that has a handler goes to it
 void deliver_pending();
+
+// Back to the program (from a system call, to a signal handler, from an
+// interrupt): the lock let go, the program's thread base set, and the
+// thread's next timer armed, which interrupts it if it makes no system call
+// before then
+void go_on_in_program();
+// When the first timer expires whose signal the calling thread would get now
+// and do something with (nanoseconds, monotonic; 0: none)
+std::int64_t next_interruption();
 
 // POSIX timers (timer_create, timer_settime, timer_gettime,
 // timer_getoverrun, timer_delete): on the clock asked for; expiring, they

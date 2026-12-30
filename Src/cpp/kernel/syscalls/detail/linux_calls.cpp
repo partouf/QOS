@@ -15,7 +15,8 @@ namespace qos::syscall::detail {
 std::uint32_t linux_entry_call(const std::uintptr_t address)
 {
 	auto *program = qos::program::caller();
-	if (program == nullptr) {
+	// one that can't be an address would fault at IRET, in the kernel
+	if (program == nullptr || (address != 0 && !qos::paging::user_readable(address, 1))) {
 		return qos::syscall::ERROR;
 	}
 	program->linux_entry = address;
@@ -43,7 +44,7 @@ bool pass_to_linux_entry(qos::syscall::Frame &frame)
 	}
 	memcpy(reinterpret_cast<void *>(top), words, sizeof(words));
 	frame.user_rsp = top;
-	frame.rip = program->linux_entry;	// no such code there: the program faults, not QKernel
+	frame.rip = program->linux_entry;	// checked in linux_entry_call; no code there: the program faults, not QKernel
 	return true;
 #else
 	const auto *program = qos::program::current();

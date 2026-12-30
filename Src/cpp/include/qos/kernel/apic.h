@@ -55,6 +55,7 @@ constexpr std::uint8_t SELF_TEST_VECTOR = 0x32;
 constexpr std::uint8_t WAKE_VECTOR = 0x33;		// wakes a processor from hlt: an AP that has work, the BSP when an AP is free (qos::cpu)
 constexpr std::uint8_t CALL_VECTOR = 0x34;		// runs cpu::run_on_all's function on the core it reaches
 constexpr std::uint8_t END_VECTOR = 0x35;		// ends the ring 3 code it interrupts if its program is asked to end (usermode::end_if_asked)
+constexpr std::uint8_t ALARM_VECTOR = 0x36;		// the time a program asked to be interrupted at (qos::program_alarm)
 constexpr std::uint8_t SPURIOUS_VECTOR = 0xFF;
 constexpr std::uint8_t IO_APIC_FIRST_VECTOR = 0x40;	// GSI n on 0x40 + n (24 inputs: up to 0x57)
 
@@ -124,6 +125,10 @@ QOS_CALL std::uint32_t timer_count_per_tick();
 // is otherwise unused); on the processor with the periodic tick (the BSP),
 // or before start_timer, only a pause. Interrupts are as before afterwards.
 QOS_CALL void nap(std::uint32_t microseconds);
+
+// An interrupt on vector here, on an AP, after about microseconds: the same
+// timer as nap's, so the last one asked for counts
+QOS_CALL void interrupt_after(std::uint8_t vector, std::uint32_t microseconds);
 
 // Route ISA IRQ irq through the I/O APIC to this processor, unmasked: on
 // vector IO_APIC_FIRST_VECTOR + its GSI (the MADT's overrides decide the

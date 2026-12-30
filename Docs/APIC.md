@@ -141,6 +141,7 @@ unless overridden.
 | 0x33 | wakes a processor that halts (an IPI, or its LAPIC timer once: `apic::nap`) |
 | 0x34 | a function on every processor (`run_on_all`) |
 | 0x35 | ends a program asked to end |
+| 0x36 | the time a program asked to be interrupted at (`INTERRUPT_AT`, `qos::program_alarm`): the AP's own timer |
 | 0x40-0x57 | I/O APIC inputs, GSI 0-23 (keyboard: GSI 1 = 0x41) |
 | 0x58-0x77 | devices' MSIs, each given to a module's handler (`qos/kernel/device_interrupts.h`) |
 | 0x80 | system calls (as now) |

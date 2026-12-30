@@ -52,6 +52,10 @@ std::int32_t poll_locked(pollfd *const descriptors, const std::uint32_t count, c
 		if (children::has_running()) {
 			left = left < 0 ? children::LOOK_MILLISECONDS : std::min<std::int64_t>(left, children::LOOK_MILLISECONDS);
 		}
+		if (const auto timer = threads::until_next_timer(); timer >= 0) {	// has_deliverable then looks at it
+			const auto milliseconds_left = (timer + 999999) / 1000000;
+			left = left < 0 ? milliseconds_left : std::min(left, milliseconds_left);
+		}
 		auto targets = readiness::targets_of(descriptors, count);
 		const threads::Unlocked unlocked;
 		readiness::wait_once(targets, waited, left);
