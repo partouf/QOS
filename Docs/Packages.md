@@ -453,6 +453,11 @@ the package `pkg` (`tools/pkg_stage_pkg.sh`). Never in them: `probe`,
   install qos-system`, restart, `pkg install qos-sbin`. (`qos-system` 0.1.0
   and 0.1.1 had `sbin/` programs too: where one of them is installed, `pkg`
   refuses the other packages' same files until it is upgraded.)
+- **a boot that needs new programs** (`mods/startup` starting `bin/login`,
+  2026-12-30) takes two versions: the first with the new QKernel and modules
+  but the old `startup`, the second with the new one and a need of the new
+  `qos-bin` and `qos-sbin`. `pkg upgrade` takes the first by itself, and the
+  rest after the restart. Tested so from 0.1.3 to 0.1.5, to the first login.
 
 Tested (64-bit, a copy of an installed disk, the mock, 2026-12-29):
 installed, upgraded, restarted by `sbin/reboot` with the new QKernel and
