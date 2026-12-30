@@ -179,11 +179,16 @@ void Session::change_user(const sudo::protocol::Frame &frame)
 	is_closing_ = true;
 }
 
-void Session::log_in(const std::string &payload)
+void Session::log_in(const sudo::protocol::Frame &frame)
 {
+	if (frame.kind == sudo::protocol::Kind::FIRST_LOGIN && frame.payload.empty()) {
+		send(sudo::protocol::Kind::DONE, sudo::protocol::encode_number(logins::is_first() ? 1 : 0));
+		is_closing_ = true;
+		return;
+	}
 	auto login = std::make_unique<logins::Login>();
 	std::string log;
-	const auto why = login->start(accepted_.program, payload, log);
+	const auto why = login->start(accepted_.program, frame.kind, frame.payload, log);
 	if (!why.empty()) {
 		refuse(why);
 		return;
@@ -201,10 +206,11 @@ bool Session::handle(const sudo::protocol::Frame &frame)
 	}
 	switch (frame.kind) {
 	case Kind::LOGIN:
+	case Kind::FIRST_LOGIN:
 		if (command_ != nullptr) {
 			return false;
 		}
-		log_in(frame.payload);
+		log_in(frame);
 		return true;
 	case Kind::REQUEST:
 		if (command_ != nullptr) {

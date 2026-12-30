@@ -26,9 +26,16 @@ passphrase, and only the right passphrase unlocks it.
 - **Its end:** when the shell ends, or `login` does, and the user has no other
   shell from a login, every program that still runs with that uid ends.
 
-Without a user with a password nobody can log in on the machine itself.
+**The first user** (the user's choice, 2026-12-30): while no user but root
+has a password, `login` asks for a new name and password, and `sudod` makes
+that user (`FIRST_LOGIN`; one that `useradd` made without a password gets this
+one) with a home, and logs it in. `sudod` decides whether that is so, from
+`etc/passwd` itself, and doesn't when it can't read it. So whoever is first at
+the machine's terminals gets a user: of clearance 5, without a `sudo` key.
+
 Checked (2026-12-30, QEMU, typed): logging in and out, a wrong password and
-then the right one, root refused.
+then the right one, root refused; the first user made, the two passwords not
+the same, the name `nobody` refused.
 
 ## Users' own keys and passwords
 

@@ -2,8 +2,8 @@
 # (sshsig_verify) and OpenSSH's public keys
 find_library(SSH_LIBRARY NAMES libssh.a ssh)
 find_path(SSH_INCLUDE_DIR libssh/libssh.h)
-add_executable(sudod sudod.cpp sessions.cpp commands.cpp allowed_keys.cpp allowed_lines.cpp user_requests.cpp logins.cpp
-	protocol.cpp ../accounts/password_hash.cpp ../accounts/changes.cpp ../pkg/monocypher.cpp)
+add_executable(sudod sudod.cpp sessions.cpp commands.cpp allowed_keys.cpp allowed_lines.cpp user_requests.cpp logins.cpp passwd_lines.cpp
+	protocol.cpp ../accounts/password_hash.cpp ../accounts/changes.cpp ../accounts/home.cpp ../pkg/monocypher.cpp)
 target_include_directories(sudod PRIVATE "${SSH_INCLUDE_DIR}")
 target_compile_definitions(sudod PRIVATE LIBSSH_STATIC=1)
 # libssh guards its state with pthread mutexes (libpthread)

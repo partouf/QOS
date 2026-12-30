@@ -1,7 +1,8 @@
 #include "logins.h"
-#include "protocol.h"
+#include "passwd_lines.h"
 
 #include "../accounts/changes.h"
+#include "../accounts/home.h"
 #include "../accounts/password_hash.h"
 
 #include "qos/modules/channels.h"
@@ -9,6 +10,7 @@
 #include "qos/modules/programs.h"
 #include "qos/modules/userenv.h"
 #include "qos/runtime/paths.h"
+#include "qos/runtime/print.h"
 #include "qos/runtime/program.h"
 #include "qos/runtime/programs.h"
 
@@ -20,6 +22,7 @@ extern "C" char **environ;
 
 namespace sudod::logins::detail {
 
+constexpr std::string_view USERS = "etc/passwd";
 constexpr std::uint32_t REST = 1000;	// microseconds
 constexpr std::uint32_t MOST_RESTS = 2000;	// for a shell to take its environment
 
@@ -79,9 +82,48 @@ bool has_taken_environment(const std::uint32_t program)
 	return !userenv::withdraw();
 }
 
+// The first user, with this password and a home. Why not, else empty
+std::string make_first(const std::string &name, const std::string &password)
+{
+	if (!is_first()) {
+		return "there is a user who can log in already";
+	}
+	if (password.empty()) {
+		return "an empty password";
+	}
+	const auto hash = accounts::password_hash::make(password);
+	if (!hash) {
+		return "no randomness or no memory";
+	}
+	userenv::User user{};
+	if (!userenv::find_user(name, user)) {
+		if (const auto made = userenv::add_user(name, userenv::NO_ID, userenv::NO_ID); made != userenv::AccountChange::DONE) {
+			return name + ": " + accounts::describe(made);
+		}
+		if (!userenv::find_user(name, user)) {
+			return name + ": made, but not found in etc/passwd";
+		}
+	} else if (userenv::login_clearance(user.uid) == userenv::NO_CLEARANCE
+		|| accounts::text_of(user.uid, userenv::UserText::SHELL).empty()) {
+		return name + " is the system's: another name";
+	}
+	const auto home = accounts::text_of(user.uid, userenv::UserText::HOME);
+	if (const auto why = accounts::make_home(home); !why.empty()) {
+		qos::runtime::println("sudod: no home {} for {}: {}", home, name, why);	// it starts in /
+	}
+	const auto set = userenv::set_user_text(user.uid, userenv::UserText::PASSWORD, *hash);
+	return set == userenv::AccountChange::DONE ? std::string{} : name + ": " + accounts::describe(set);
+}
+
 } // namespace sudod::logins::detail
 
 namespace sudod::logins {
+
+bool is_first()
+{
+	std::string text(fs::size(detail::USERS), '\0');
+	return !text.empty() && fs::read(detail::USERS, 0, text) == text.size() && !passwd_lines::has_login(text);
+}
 
 Login::~Login()
 {
@@ -91,7 +133,7 @@ Login::~Login()
 	}
 }
 
-std::string Login::start(const std::uint32_t caller, const std::string &payload, std::string &log)
+std::string Login::start(const std::uint32_t caller, const sudo::protocol::Kind kind, const std::string &payload, std::string &log)
 {
 	const auto words = sudo::protocol::decode_words(payload);
 	if (!words || words->size() != 2) {
@@ -102,6 +144,12 @@ std::string Login::start(const std::uint32_t caller, const std::string &payload,
 		return "only on one of the machine's own terminals";
 	}
 	const auto &name = words->front();
+	if (kind == sudo::protocol::Kind::FIRST_LOGIN) {
+		if (auto why = detail::make_first(name, words->back()); !why.empty()) {
+			return why;
+		}
+		qos::runtime::println("sudod: program {} made the first user, {}", caller, name);
+	}
 	userenv::User user{};
 	const bool is_there = userenv::find_user(name, user);
 	const bool fits = detail::is_password_of(words->back(), is_there ? &user : nullptr);

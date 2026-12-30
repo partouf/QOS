@@ -27,6 +27,12 @@
 //   caller -> LOGIN  name, password
 //   sudod  -> REFUSED; or STARTED, its clearance, and once the shell ended EXIT, its
 //             exit code. The connection closed first: the shell is ended
+// While nobody can log in (no user but root has a password), whoever is at
+// the machine makes the first user:
+//   caller -> FIRST_LOGIN  nothing: whether that is so
+//   sudod  -> DONE, 1 or 0
+//   caller -> FIRST_LOGIN  name, password: makes the user (or gives one without a
+//             password this one), then as LOGIN
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -57,6 +63,7 @@ enum class Kind : std::uint8_t {
 	ALLOW,
 	DONE,
 	LOGIN,
+	FIRST_LOGIN,
 };
 
 struct Frame {

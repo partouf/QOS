@@ -2,6 +2,7 @@
 // etc/sudo_allow, the words of a request, password hashes
 #include "accounts/password_hash.h"
 #include "sudod/allowed_lines.h"
+#include "sudod/passwd_lines.h"
 #include "sudod/protocol.h"
 
 #include "qos/modules/randomness.h"
@@ -60,6 +61,12 @@ int main()
 	check(!hash::fits("", "x") && !hash::fits("x", "x") && !hash::fits("", ""), "nothing fits no password");
 	check(!hash::fits("correct horse", stored->substr(0, stored->size() - 1)), "a hash cut off");
 	check(!hash::fits("", hash::nobodys()) && hash::nobodys().size() == stored->size(), "nobody's");
+
+	const auto has_login = sudod::passwd_lines::has_login;
+	const std::string none = "root:x:0:0:root:/:/bin/sh\nnobody:x:65534:65534:nobody:/:\n";
+	check(!has_login("") && !has_login(none) && !has_login(none + "anna:x:1000:1000::/:/bin/sh\n"), "nobody has a password");
+	check(!has_login("root:" + *stored + ":0:0:root:/:/bin/sh\nbob:" + *stored + ":1001:0::/:/bin/sh\n"), "root's and gid 0's don't count");
+	check(has_login(none + "anna:" + *stored + ":1000:1000::/:/bin/sh"), "a user with a password");
 	std::printf("sudod: %d checks, %d failed\n", checks, failed);
 	return failed == 0 ? 0 : 1;
 }

@@ -7,11 +7,10 @@
 // couldn't be done (what was done before that stays, and is said), 2 for
 // wrong arguments.
 #include "../accounts/changes.h"
+#include "../accounts/home.h"
 
-#include "qos/modules/fs.h"
 #include "qos/modules/userenv.h"
 #include "qos/runtime/format.h"
-#include "qos/runtime/paths.h"
 #include "qos/runtime/print.h"
 #include "qos/runtime/program.h"
 
@@ -94,22 +93,6 @@ std::optional<std::uint32_t> group_or_report(const std::string_view given)
 	return gid;
 }
 
-bool make_home(const std::uint32_t uid)
-{
-	std::string home(userenv::user_text(uid, userenv::UserText::HOME, {}), '\0');
-	userenv::user_text(uid, userenv::UserText::HOME, home);
-	const auto path = qos::runtime::paths::fs_path(home);
-	for (std::size_t end = 0; end != std::string::npos;) {
-		end = path.find('/', end + 1);
-		const auto part = path.substr(0, end);
-		if (!fs::exists(part) && !fs::make_directory(part)) {
-			accounts::report(PROGRAM, home, fmt::format("/{} couldn't be made", part));
-			return false;
-		}
-	}
-	return true;
-}
-
 int run(const Options &options)
 {
 	std::uint32_t gid = userenv::NO_ID;
@@ -153,7 +136,11 @@ int run(const Options &options)
 	set(userenv::UserText::HOME, options.home);
 	set(userenv::UserText::SHELL, options.shell);
 	if (options.makes_home) {
-		all_done = make_home(user.uid) && all_done;
+		const auto home = accounts::text_of(user.uid, userenv::UserText::HOME);
+		if (const auto why = accounts::make_home(home); !why.empty()) {
+			accounts::report(PROGRAM, home, why);
+			all_done = false;
+		}
 	}
 	qos::runtime::println("useradd: user {}: uid {}, gid {}{}", options.name, user.uid, user.gid,
 		all_done ? "" : ", but not all of the rest was done");
