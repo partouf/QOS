@@ -540,7 +540,7 @@ build_module() {
 		fi ;;
 	netstack) LINK_EXTRA="$imports $OUT/libnetdev.so $OUT/libuptime.so $OUT/libfs.so $OUT/libevents.so $OUT/libprograms.so $OUT/librandomness.so $OUT/libthreads.so" \
 		link_module netstack Src/modules/netstack $CONFIG_FILE ;;
-	netsockets) LINK_EXTRA="$imports $OUT/libnetstack.so $OUT/libevents.so $OUT/libprograms.so" \
+	netsockets) LINK_EXTRA="$imports $OUT/libnetstack.so $OUT/libfs.so $OUT/libchannels.so $OUT/libevents.so $OUT/libprograms.so $OUT/libthreads.so $OUT/libuptime.so" \
 		link_module netsockets Src/modules/netsockets $NETSTACK_CALLS ;;
 	netterm) LINK_EXTRA="$imports $OUT/libchannels.so $OUT/libnetstack.so" link_module netterm Src/modules/netterm $NETSTACK_CALLS ;;
 	thermal) LINK_EXTRA="$imports $OUT/libpci.so" link_module thermal Src/modules/thermal Src/cpp/common/text_line.cpp ;;

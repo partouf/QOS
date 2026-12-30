@@ -19,6 +19,12 @@ namespace netstack::stack {
 void start();
 void step();
 
+// A frame waits that no interrupt tells of (loopback's): the step going on,
+// or the next, goes round again. From anywhere, with any lock held; a call
+// that sent something outside a step then does step_if_wanted()
+void want_step();
+void step_if_wanted();
+
 Interfaces &interfaces();
 Ports &ports();
 TcpTable &tcp();

@@ -480,6 +480,20 @@ its thread id (the first thread: `MAIN`), and woken by whoever notices.
   restart) and acknowledges also when it finds its ring empty (an event
   left set lets no further message out). QEMU's `e1000` and `rtl8139` stay
   polled.
+- **Loopback** has no interrupt, but needs no polling: a frame sent asks for
+  a step (`stack::want_step`), which the step going on, or the call that
+  sent it, does. Until 2026-12-30 it said `is_polled`, so that every wait
+  on every machine looked again each 5 ms (some 700 wake-ups a second of
+  the shared core, idle).
+- **One wait for several modules** (2026-12-30): `netsockets::wait` also takes
+  `fs`'s local sockets, the caller's events and its remote terminals
+  (`sockets::Kind`). Each module only records the flow and says what is
+  ready (`netstack::watch`, `fs::watch_sockets`, `channels::watch_remote`);
+  `netsockets` does the sleeping (`waiting.cpp`, `Mixed`). `sbin/sshd`
+  waits this way for the client, the terminal and `sbin/sudod` at once, and
+  libposix's `poll` for network and local sockets. A remote terminal is a
+  kind of its own rather than an event: a program has one mailbox, so of
+  `sshd`'s threads one would take what another waits for.
 - **Measured**, round trips to `probed` on one connection: QEMU `e1000e`
   0.23 ms (polled `e1000`: 0.38 ms; with the tick alone 10 ms); 4 MB in
   0.2 s. The E-350: 2.0 ms, as before; a ping takes as long (the router's:

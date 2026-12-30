@@ -46,6 +46,11 @@ bool close(std::uint32_t program, ::sockets::Stream stream);
 bool close(std::uint32_t program, ::sockets::Listener listener);
 std::uint32_t wait(std::uint32_t program, std::span<::sockets::WaitFor> things, std::uint32_t timeout_ms);
 
+// The two halves of a wait, for the calling flow (fs::watch_sockets): it is
+// recorded on things, whose ready is set; how many are ready, or NOT_WATCHED
+std::uint32_t watch(std::uint32_t program, std::span<::sockets::WaitFor> things);
+void unwatch(std::uint32_t program);
+
 // A copy of a program holds what its original holds (fs::inherit); false
 // if there is no memory for it
 bool inherit(std::uint32_t program, std::uint32_t from);

@@ -224,6 +224,21 @@ bool channels::owns_remote(const std::uint32_t program, const Terminal terminal)
 	return remote_terminals::is_owner(program, detail::index_of(terminal));
 }
 
+std::uint32_t channels::remote_ready(const Terminal terminal)
+{
+	return remote_terminals::ready(programs::current(), detail::index_of(terminal));
+}
+
+bool channels::watch_remote(const Terminal terminal)
+{
+	return remote_terminals::watch(programs::current(), detail::index_of(terminal));
+}
+
+void channels::unwatch_remote()
+{
+	remote_terminals::unwatch(programs::current());
+}
+
 bool channels::show(const Terminal terminal)
 {
 	return screen::show(detail::index_of(terminal));
@@ -375,6 +390,9 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<channels::take_remote>("take_remote"),
 	qos::module_api::export_function<channels::close_remote>("close_remote"),
 	qos::module_api::export_function<channels::owns_remote>("owns_remote", detail::DAEMONS_AND_UP),
+	qos::module_api::export_function<channels::remote_ready>("remote_ready", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<channels::watch_remote>("watch_remote", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<channels::unwatch_remote>("unwatch_remote", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::has_hidden>("has_hidden", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::draw_hidden>("draw_hidden", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::flip>("flip", qos::module_api::MODULES_ONLY),

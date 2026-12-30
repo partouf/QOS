@@ -58,8 +58,8 @@ sockets"), which `sockets.cpp`'s calls hand a local descriptor to.
   check it, and the same checks pass on Linux. Not there: `SO_PASSCRED`
   and `SCM_CREDENTIALS` (`ENOPROTOOPT`).
 - **Waiting:** as for network sockets: `fs::wait_sockets`, also in `poll`
-  (with network sockets in the same `poll`, the wait is `netsockets`', the
-  local ones asked again after a rest).
+  (with network sockets in the same `poll`, the wait is `netsockets`', which
+  waits for both: `Docs/Tcp.md`, "One wait for several modules").
 - **Not there:** datagrams (`SOCK_DGRAM`), `MSG_PEEK`
   (`fs` can't look without taking), `MSG_WAITALL` (a receive stops at
   passed things), a half close (`shutdown(SHUT_WR)` only stops this side),

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <string_view>
+#include <vector>
 
 namespace sshd::user_programs::detail {
 
@@ -12,6 +13,7 @@ using Kind = sudo::protocol::Kind;
 constexpr std::uint32_t NOT_STARTED = 127;
 constexpr std::uint32_t PIECE = 4096;	// about what the client's input is taken in at a time
 constexpr char END = 0x04;	// Ctrl+D
+constexpr std::uint32_t END_AGAIN = 50;	// milliseconds
 
 // A remote terminal for the client's window, closed at the end
 class Terminal {
@@ -49,6 +51,13 @@ public:
 			typed.erase(0, channels::type_remote(number_, typed));
 		}
 		return has_moved;
+	}
+
+	// Output there, and room for what is typed
+	sockets::WaitFor waits_for(const std::string_view typed) const
+	{
+		return {sockets::Kind::REMOTE_TERMINAL, static_cast<std::uint32_t>(number_),
+			sockets::READABLE | (typed.empty() ? 0 : sockets::WRITABLE), 0};
 	}
 
 private:
@@ -106,12 +115,11 @@ std::uint32_t run(relay::Client &client, sudo::protocol::SshLogin login, std::op
 		return detail::refuse(channel, "sbin/sudod doesn't run");
 	}
 	sudod.queue(detail::Kind::SSH_LOGIN, sudo::protocol::encode(login));
-	relay::Pace pace;
 	detail::Input input;
 	std::string typed;
 	bool is_started = false;
 	for (;;) {
-		if (!relay::look(client, pace.milliseconds())) {
+		if (!relay::look(client)) {
 			return detail::NOT_STARTED;
 		}
 		const bool is_there = sudod.step();
@@ -155,7 +163,15 @@ std::uint32_t run(relay::Client &client, sudo::protocol::SshLogin login, std::op
 			has_moved = input.pass(channel, sudod) || has_moved;
 			static_cast<void>(sudod.step());	// at once; whether it is gone, the next look says
 		}
-		pace.note(has_moved);
+		if (!has_moved) {
+			std::vector<sockets::WaitFor> others{sudod.waits_for()};
+			if (is_started && terminal.is_open()) {
+				others.push_back(terminal.waits_for(typed));
+			}
+			// the end is typed again now and then: each program there that reads takes one
+			const bool types_end = is_started && terminal.is_open() && ssh_channel_is_eof(channel) != 0;
+			relay::wait(client, others, types_end ? detail::END_AGAIN : sockets::NO_TIME_LIMIT);
+		}
 	}
 }
 

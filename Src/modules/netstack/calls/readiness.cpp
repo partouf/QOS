@@ -19,10 +19,19 @@ waiters::Object object_of(const sockets::WaitFor &thing)
 	switch (thing.kind) {
 	case sockets::Kind::DATAGRAM: return waiters::of(static_cast<Binding>(thing.handle));
 	case sockets::Kind::STREAM: return waiters::of(static_cast<Connection>(thing.handle));
-	case sockets::Kind::LISTENER:
-	case sockets::Kind::EVENTS: break;
+	default: break;
 	}
 	return waiters::of(static_cast<Listener>(thing.handle));
+}
+
+std::vector<waiters::Object> objects_of(const std::span<const sockets::WaitFor> things)
+{
+	std::vector<waiters::Object> objects;
+	objects.reserve(things.size());
+	for (const auto &thing : things) {
+		objects.push_back(object_of(thing));
+	}
+	return objects;
 }
 
 // What thing has of what it asks for now (an unknown kind: all of it)
@@ -43,8 +52,8 @@ std::uint32_t ready_events(const sockets::WaitFor &thing)
 	case sockets::Kind::LISTENER:
 		ready = stack::tcp().can_accept(static_cast<Listener>(thing.handle)) ? sockets::READABLE : 0;
 		break;
-	case sockets::Kind::EVENTS:
-		break;	// fs's
+	default:
+		break;	// other modules'
 	}
 	return ready & thing.events;
 }
@@ -64,14 +73,16 @@ std::uint32_t look(const std::span<sockets::WaitFor> things)
 
 namespace netstack::readiness {
 
+std::uint32_t watch(const std::span<sockets::WaitFor> things)
+{
+	namespace detail = netstack::readiness::detail;
+	return waiters::record(detail::objects_of(things)) ? detail::look(things) : sockets::NOT_WATCHED;
+}
+
 std::uint32_t wait(const std::span<sockets::WaitFor> things, const std::uint32_t timeout_ms)
 {
 	namespace detail = netstack::readiness::detail;
-	std::vector<waiters::Object> objects;
-	objects.reserve(things.size());
-	for (const auto &thing : things) {
-		objects.push_back(detail::object_of(thing));
-	}
+	const auto objects = detail::objects_of(things);
 	const auto start = uptime::milliseconds();
 	for (;;) {
 		stack::step();	// what the cards hold first, also with a timeout of 0

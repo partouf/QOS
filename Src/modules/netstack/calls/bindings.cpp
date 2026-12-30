@@ -58,7 +58,9 @@ SendResult send(const Binding binding, const Destination &destination, const std
 	if (!route) {
 		return route.error();
 	}
-	return transmit::udp_datagram(*route, bound->port, remote, payload);
+	const auto result = transmit::udp_datagram(*route, bound->port, remote, payload);
+	stack::step_if_wanted();	// to this host: it arrives now
+	return result;
 }
 
 std::expected<ReceivedInfo, ReceiveResult> receive(const Binding binding, const std::span<std::byte> buffer,

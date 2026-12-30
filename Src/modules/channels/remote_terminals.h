@@ -26,6 +26,9 @@ bool resize(std::uint32_t owner, std::uint32_t terminal, Size size);
 std::uint32_t type(std::uint32_t owner, std::uint32_t terminal, std::span<const char> bytes);
 std::uint32_t take(std::uint32_t owner, std::uint32_t terminal, std::span<char> out);
 bool is_owner(std::uint32_t program, std::uint32_t terminal);
+std::uint32_t ready(std::uint32_t owner, std::uint32_t terminal);	// channels::remote_ready
+bool watch(std::uint32_t owner, std::uint32_t terminal);	// the calling flow is woken when that changes
+void unwatch(std::uint32_t owner);
 // All of program's closed: it ended
 void owner_ended(std::uint32_t program);
 

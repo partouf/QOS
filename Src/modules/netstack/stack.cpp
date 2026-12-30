@@ -96,6 +96,18 @@ void step()
 	}
 }
 
+void want_step()
+{
+	__atomic_store_n(&detail::is_step_wanted, 1u, __ATOMIC_RELEASE);
+}
+
+void step_if_wanted()
+{
+	if (__atomic_load_n(&detail::is_step_wanted, __ATOMIC_ACQUIRE) != 0) {
+		step();
+	}
+}
+
 Interfaces &interfaces()
 {
 	return *detail::interfaces;

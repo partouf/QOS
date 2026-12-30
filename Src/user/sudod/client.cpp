@@ -91,6 +91,12 @@ std::optional<sudo::protocol::Frame> Connection::take()
 	return sudo::protocol::take_frame(received_, fs::SOCKET_BUFFER, is_too_big);
 }
 
+sockets::WaitFor Connection::waits_for() const
+{
+	return {sockets::Kind::LOCAL_STREAM, static_cast<std::uint32_t>(stream_),
+		sockets::READABLE | (queued_.empty() ? 0 : sockets::WRITABLE), 0};
+}
+
 void Connection::wait(const std::uint32_t what) const
 {
 	sockets::WaitFor things[1]{{sockets::Kind::STREAM, static_cast<std::uint32_t>(stream_), what, 0}};

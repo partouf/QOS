@@ -802,6 +802,14 @@ bool close_listener(sockets::Listener listener);
 	return fs::wait_sockets(std::span<char>{reinterpret_cast<char *>(things.data()), things.size_bytes()}, timeout_ms);
 }
 
+// For a wait over several modules (netsockets::wait), modules only, between
+// threads::prepare_wake and wait_for_wake:
+// fs::watch_sockets(things) -> the calling flow is woken when one of things
+// changes; how many of them are ready already (nothing is written to
+// things), or sockets::NOT_WATCHED. fs::unwatch_sockets() takes it back, always.
+[[nodiscard]] std::uint32_t watch_sockets(std::span<const char> things);
+void unwatch_sockets();
+
 // Advisory locks on byte ranges of files (Src/modules/fs/locks.cpp), for
 // libposix's fcntl, flock and lockf: one table for every program. A lock
 // belongs to an owner: the calling program (fs knows it, it isn't an

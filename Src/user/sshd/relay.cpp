@@ -1,15 +1,17 @@
 #include "relay.h"
 
+#include "../compat/posix/readiness.h"
+#include "qos/modules/netsockets.h"
+
 #include <libssh/server.h>
+#include <poll.h>
 #include <time.h>
 
+#include <algorithm>
 #include <cstddef>
 
 namespace sshd::relay::detail {
 
-constexpr int BUSY = 10;	// milliseconds
-constexpr int QUIET = 50;
-constexpr std::uint32_t BUSY_LOOKS = 100;
 constexpr std::int64_t ASK_AFTER = 60;	// seconds
 
 std::int64_t seconds_now()
@@ -23,17 +25,24 @@ std::int64_t seconds_now()
 
 namespace sshd::relay {
 
-int Pace::milliseconds() const
+void wait(const Client &client, const std::span<const sockets::WaitFor> others, const std::uint32_t milliseconds)
 {
-	return quiet_looks_ == 0 ? 0 : quiet_looks_ < detail::BUSY_LOOKS ? detail::BUSY : detail::QUIET;
+	namespace readiness = qos::posix::readiness;
+	constexpr std::uint32_t REST = 50;	// milliseconds, without a socket to wait for (the client is leaving)
+	const bool has_output = (ssh_get_poll_flags(client.session) & SSH_WRITE_PENDING) != 0;
+	pollfd socket{.fd = ssh_get_fd(client.session), .events = static_cast<short>(POLLIN | (has_output ? POLLOUT : 0)), .revents = 0};
+	if (readiness::ready_now(&socket, 1) != 0) {
+		return;
+	}
+	auto things = readiness::targets_of(&socket, 1).sockets;
+	auto limit = things.empty() ? std::min(milliseconds, REST) : milliseconds;
+	things.insert(things.end(), others.begin(), others.end());
+	const auto until_asking = std::clamp<std::int64_t>(client.asked_at + detail::ASK_AFTER - detail::seconds_now(), 0, detail::ASK_AFTER);
+	limit = std::min(limit, static_cast<std::uint32_t>(until_asking * 1000));
+	static_cast<void>(netsockets::wait(things, limit));
 }
 
-void Pace::note(const bool has_moved)
-{
-	quiet_looks_ = has_moved ? 0 : quiet_looks_ + 1;
-}
-
-bool look(Client &client, const int milliseconds)
+bool look(Client &client)
 {
 	const auto &[event, session, channel, asked_at] = client;
 	if (const auto now = detail::seconds_now(); now - asked_at >= detail::ASK_AFTER) {
@@ -42,7 +51,7 @@ bool look(Client &client, const int milliseconds)
 		}
 		client.asked_at = now;
 	}
-	return ssh_event_dopoll(event, milliseconds) != SSH_ERROR && ssh_is_connected(session) != 0
+	return ssh_event_dopoll(event, 0) != SSH_ERROR && ssh_is_connected(session) != 0
 		&& ssh_channel_is_closed(channel) == 0;
 }
 

@@ -31,6 +31,8 @@ public:
 	void queue(sudo::protocol::Kind kind, std::string_view payload);
 	bool step();
 	std::optional<sudo::protocol::Frame> take();
+	// For netsockets::wait: something came, or what is queued can go
+	sockets::WaitFor waits_for() const;
 
 private:
 	void wait(std::uint32_t what) const;

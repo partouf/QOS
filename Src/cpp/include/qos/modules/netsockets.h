@@ -225,7 +225,9 @@ bool close_listener(Listener listener);
 
 // Waiting for several at once (a program's poll): each sockets::WaitFor
 // names one of the caller's sockets (Kind::DATAGRAM), streams or listeners
-// and what for (qos/modules/sockets.h).
+// and what for (qos/modules/sockets.h). Among them may be what other
+// modules have: fs's local sockets (Kind::LOCAL_STREAM, LOCAL_LISTENER),
+// the caller's events (EVENTS) and its remote terminals (REMOTE_TERMINAL).
 // netsockets::wait(things, timeout_ms) -> how many of things are ready
 // (their ready set), 0 if timeout_ms passed first (0: only a look). The
 // caller waits without using its core: it is woken when one of them

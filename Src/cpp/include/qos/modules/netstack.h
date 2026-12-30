@@ -328,4 +328,17 @@ bool tcp_abort(Connection connection);
 	return netstack::wait(std::span<char>{reinterpret_cast<char *>(things.data()), things.size_bytes()}, timeout_ms);
 }
 
+// For a wait over several modules (netsockets::wait), modules only, between
+// threads::prepare_wake and wait_for_wake:
+// netstack::watch(things) -> the calling flow is woken when one of things
+// changes; how many of them are ready already (nothing is written to
+// things), or sockets::NOT_WATCHED. netstack::unwatch() takes it back, always.
+[[nodiscard]] std::uint32_t watch(std::span<const char> things);
+void unwatch();
+
+// netstack::longest_rest(start) -> microseconds such a wait that began at
+// start (uptime::milliseconds) may last before it looks again, because a
+// card has no interrupt; 0: no limit
+[[nodiscard]] std::uint32_t longest_rest(std::uint32_t start);
+
 } // namespace netstack

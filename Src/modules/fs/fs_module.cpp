@@ -702,6 +702,18 @@ std::uint32_t fs::wait_sockets(const std::span<char> things, const std::uint32_t
 	return count;
 }
 
+std::uint32_t fs::watch_sockets(const std::span<const char> things)
+{
+	std::vector<::sockets::WaitFor> copy(things.size() / sizeof(::sockets::WaitFor));
+	memcpy(copy.data(), things.data(), copy.size() * sizeof(::sockets::WaitFor));
+	return local_sockets::watch(programs::current(), copy);
+}
+
+void fs::unwatch_sockets()
+{
+	local_sockets::unwatch(programs::current());
+}
+
 namespace fs::detail {
 
 // A LockRequest from the caller's buffer, which need not be aligned
@@ -822,6 +834,8 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<fs::close_listener>("close_listener"),
 	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::span<char>, std::uint32_t)>(fs::wait_sockets)>(
 		"wait_sockets"),
+	qos::module_api::export_function<fs::watch_sockets>("watch_sockets", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<fs::unwatch_sockets>("unwatch_sockets", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<static_cast<fs::LockResult (*)(std::string_view, std::span<const char>, std::span<char>)>(
 		fs::lock)>("lock"),
 	qos::module_api::export_function<static_cast<fs::LockResult (*)(std::string_view, std::span<const char>, std::span<char>)>(

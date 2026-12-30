@@ -4,11 +4,12 @@
 
 #include "connections.h"
 #include "input.h"
-#include "streams.h"
 
 #include "qos/memory.h"
 #include "qos/spinlock.h"
 #include "qos/modules/programs.h"
+#include "qos/modules/sockets.h"
+#include "qos/modules/threads.h"
 #include "qos/modules/uptime.h"
 
 #include <algorithm>
@@ -17,14 +18,22 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace channels::remote_terminals::detail {
 
 constexpr std::size_t MOST_WAITING = 16 * 1024;	// written and not taken
 constexpr std::size_t MOST_TYPED = 4096;	// typed and not read
 constexpr std::size_t MOST_TYPING = 255;	// in one line
-constexpr std::uint32_t WAIT_FOR_INPUT = 10000;	// microseconds: nobody types faster
-constexpr std::uint32_t WAIT_FOR_ROOM = 1000;
+constexpr std::uint32_t REST = 1000;	// microseconds, when no flow can be woken
+
+// A thread that waits
+struct Flow {
+	std::uint32_t program;
+	std::uint32_t thread;
+
+	friend bool operator==(const Flow &, const Flow &) = default;
+};
 
 struct Remote {
 	std::uint32_t owner = programs::NONE;	// NONE: closed
@@ -37,14 +46,57 @@ struct Remote {
 	std::string typing;	// canonical: the line so far
 	bool has_end = false;	// canonical: Ctrl+D on an empty line, for one read
 	char last_written = 0;
-	qos::SpinLock lock;	// the last one taken: it is never held while taking another
+	std::vector<Flow> near;	// waiting to read or write
+	std::vector<Flow> far;	// the owner's, waiting for output, or for room to type
+	qos::SpinLock lock;	// only threads' own is taken under it (wake)
 };
 
 Remote *remotes[REMOTE_TERMINALS];	// made by init
 
 Remote &at(const std::uint32_t terminal) { return *remotes[terminal - TERMINALS]; }
 
+Flow calling_flow() { return {programs::current(), threads::self()}; }
+
+// Until something changes for the near side, at most microseconds (0: no
+// limit). is_waiting (lock held): whether there is still nothing for the caller
+template <typename IsWaiting>
+void wait(Remote &remote, const std::uint32_t microseconds, const IsWaiting &is_waiting)
+{
+	if (!threads::prepare_wake()) {
+		uptime::nap(REST);	// the program is being ended, or no room
+		return;
+	}
+	const auto flow = calling_flow();
+	bool is_recorded = false;
+	{
+		const qos::SpinLock::Hold hold{remote.lock};
+		if (is_waiting()) {
+			remote.near.push_back(flow);
+			is_recorded = true;
+		}
+	}
+	if (!is_recorded) {
+		threads::cancel_wake();
+		return;
+	}
+	static_cast<void>(threads::wait_for_wake(microseconds));
+	const qos::SpinLock::Hold hold{remote.lock};
+	std::erase(remote.near, flow);
+}
+
 // Lock held from here on
+
+void wake(const std::vector<Flow> &flows)
+{
+	for (const auto &flow : flows) {
+		static_cast<void>(threads::wake(flow.program, flow.thread));
+	}
+}
+
+bool has_room_to_type(const Remote &remote)
+{
+	return remote.typed.size() + remote.typing.size() < MOST_TYPED;
+}
 
 void add_utf_8(std::string &text, const char32_t character)
 {
@@ -205,6 +257,7 @@ bool close(const std::uint32_t owner, const std::uint32_t terminal)
 	auto &remote = detail::at(terminal);
 	const qos::SpinLock::Hold hold{remote.lock};
 	remote.owner = programs::NONE;
+	detail::wake(remote.near);
 	return true;
 }
 
@@ -228,7 +281,7 @@ std::uint32_t type(const std::uint32_t owner, const std::uint32_t terminal, cons
 	const qos::SpinLock::Hold hold{remote.lock};
 	std::uint32_t taken = 0;
 	for (const char c : bytes) {
-		if (remote.typed.size() + remote.typing.size() >= detail::MOST_TYPED) {
+		if (!detail::has_room_to_type(remote)) {
 			break;	// the rest when some of it was read
 		}
 		if ((remote.modes & MODE_CANONICAL) != 0) {
@@ -238,6 +291,7 @@ std::uint32_t type(const std::uint32_t owner, const std::uint32_t terminal, cons
 		}
 		++taken;
 	}
+	detail::wake(remote.near);
 	return taken;
 }
 
@@ -250,8 +304,43 @@ std::uint32_t take(const std::uint32_t owner, const std::uint32_t terminal, cons
 	const qos::SpinLock::Hold hold{remote.lock};
 	const auto count = std::min(remote.written.size(), out.size());
 	memcpy(out.data(), remote.written.data(), count);
+	const bool was_full = remote.written.size() >= detail::MOST_WAITING;
 	remote.written.erase(0, count);
+	if (was_full) {
+		detail::wake(remote.near);
+	}
 	return count;
+}
+
+std::uint32_t ready(const std::uint32_t owner, const std::uint32_t terminal)
+{
+	if (!is_owner(owner, terminal)) {
+		return ::sockets::READABLE | ::sockets::WRITABLE;
+	}
+	auto &remote = detail::at(terminal);
+	const qos::SpinLock::Hold hold{remote.lock};
+	return (remote.written.empty() ? 0 : ::sockets::READABLE) | (detail::has_room_to_type(remote) ? ::sockets::WRITABLE : 0);
+}
+
+bool watch(const std::uint32_t owner, const std::uint32_t terminal)
+{
+	if (!is_owner(owner, terminal)) {
+		return false;
+	}
+	auto &remote = detail::at(terminal);
+	const auto flow = detail::calling_flow();
+	const qos::SpinLock::Hold hold{remote.lock};
+	remote.far.push_back(flow);
+	return true;
+}
+
+void unwatch(const std::uint32_t owner)
+{
+	const detail::Flow flow{owner, threads::self()};
+	for (auto *const remote : detail::remotes) {
+		const qos::SpinLock::Hold hold{remote->lock};
+		std::erase(remote->far, flow);
+	}
 }
 
 void owner_ended(const std::uint32_t program)
@@ -274,12 +363,12 @@ std::uint32_t write(const std::uint32_t terminal, const std::span<const char> da
 			while (done < data.size() && remote.written.size() < detail::MOST_WAITING) {
 				detail::add_written(remote, data[done++]);
 			}
+			detail::wake(remote.far);
 		}
 		if (done == data.size()) {
 			return done;
 		}
-		uptime::nap(detail::WAIT_FOR_ROOM);
-		streams::forget_ended();	// the owner, perhaps
+		detail::wait(remote, 0, [&] { return remote.owner != programs::NONE && remote.written.size() >= detail::MOST_WAITING; });
 	}
 }
 
@@ -288,6 +377,7 @@ std::uint32_t read(const std::uint32_t terminal, const std::span<char> data, con
 	if (data.empty()) {
 		return 0;
 	}
+	constexpr std::uint32_t LONGEST_MS = 4000000;	// in microseconds still a 32-bit number
 	auto &remote = detail::at(terminal);
 	const auto start = uptime::milliseconds();
 	for (;;) {
@@ -296,7 +386,11 @@ std::uint32_t read(const std::uint32_t terminal, const std::span<char> data, con
 			if (!remote.typed.empty()) {
 				const auto count = std::min(remote.typed.size(), data.size());
 				memcpy(data.data(), remote.typed.data(), count);
+				const bool was_full = !detail::has_room_to_type(remote);
 				remote.typed.erase(0, count);
+				if (was_full) {
+					detail::wake(remote.far);
+				}
 				return count;
 			}
 			if (remote.has_end || remote.owner == programs::NONE) {
@@ -304,11 +398,14 @@ std::uint32_t read(const std::uint32_t terminal, const std::span<char> data, con
 				return 0;
 			}
 		}
-		if (milliseconds != input::NO_TIME_LIMIT && uptime::milliseconds() - start >= milliseconds) {
+		const auto waited = uptime::milliseconds() - start;
+		if (milliseconds != input::NO_TIME_LIMIT && waited >= milliseconds) {
 			return 0;
 		}
-		uptime::nap(detail::WAIT_FOR_INPUT);
-		streams::forget_ended();
+		const auto left = milliseconds == input::NO_TIME_LIMIT ? 0 : std::min(milliseconds - waited, LONGEST_MS);	// 0: no limit
+		detail::wait(remote, left * 1000, [&] {
+			return remote.typed.empty() && !remote.has_end && remote.owner != programs::NONE;
+		});
 	}
 }
 
@@ -333,6 +430,7 @@ void set_mode(const std::uint32_t terminal, const std::uint32_t modes, const std
 	if ((modes & MODE_CANONICAL) == 0) {
 		remote.typed += remote.typing;	// what is typed so far: read gives it now
 		remote.typing.clear();
+		detail::wake(remote.near);
 	}
 	remote.modes = modes & DEFAULT_MODES;
 	remote.modes_by = by;

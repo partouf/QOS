@@ -257,6 +257,15 @@ bool close_remote(Terminal terminal);
 // channels::owns_remote(program, terminal) -> whether program made it, and
 // it isn't closed. For clearances 0 to 2 (QKernel's RUN, sbin/sudod).
 [[nodiscard]] bool owns_remote(std::uint32_t program, Terminal terminal);
+// For a wait over several modules (netsockets::wait, Kind::REMOTE_TERMINAL),
+// modules only. channels::remote_ready(terminal) -> sockets::READABLE:
+// output to take, WRITABLE: type_remote takes something; both if it isn't
+// the calling program's. channels::watch_remote(terminal) -> the calling flow
+// (after threads::prepare_wake) is woken when that changes; false: not the
+// caller's. channels::unwatch_remote() takes all of the flow's back.
+[[nodiscard]] std::uint32_t remote_ready(Terminal terminal);
+[[nodiscard]] bool watch_remote(Terminal terminal);
+void unwatch_remote();
 
 // channels::shown() -> the terminal on the screen (0 before take_screen);
 // QKernel's keyboard driver gives it as the key of every keyboard event.

@@ -2,7 +2,7 @@
 // descriptor is ready now, without waiting (descriptors::Operations::
 // readiness); waiting is asking again until something is or the time is
 // up. Between rounds it waits on the sockets among them (netsockets::wait,
-// or fs::wait_sockets for local ones:
+// or fs::wait_sockets if all are local:
 // woken when one changes, the core free meanwhile); while other kinds are
 // among them too (a console, a pipe), which nothing wakes, at most a rest's
 // length, and without sockets a rest (the system call YIELD with a time:
@@ -100,16 +100,21 @@ void wait_once(Targets &targets, const std::int64_t waited_ms, const std::int64_
 		return;
 	}
 	auto limit = left_ms < 0 || left_ms > LONGEST_MS ? LONGEST_MS : left_ms;
-	if (targets.has_others || (!targets.sockets.empty() && !targets.local.empty())) {
+	if (targets.has_others) {
 		const auto rest_ms = (rest + 999) / 1000;
 		limit = limit < rest_ms ? limit : rest_ms;
 	}
 	const auto limit_ms = static_cast<std::uint32_t>(limit < 1 ? 1 : limit);
-	if (!targets.sockets.empty()) {
-		static_cast<void>(netsockets::wait(targets.sockets, limit_ms));
-	} else {
+	if (targets.sockets.empty()) {
 		static_cast<void>(fs::wait_sockets(targets.local, limit_ms));
+		return;
 	}
+	auto things = targets.sockets;
+	for (auto thing : targets.local) {
+		thing.kind = thing.kind == ::sockets::Kind::LISTENER ? ::sockets::Kind::LOCAL_LISTENER : ::sockets::Kind::LOCAL_STREAM;
+		things.push_back(thing);
+	}
+	static_cast<void>(netsockets::wait(things, limit_ms));
 }
 
 } // namespace qos::posix::readiness

@@ -53,7 +53,11 @@ enum class Kind : std::uint32_t {
 	DATAGRAM = 0,
 	STREAM = 1,
 	LISTENER = 2,
-	EVENTS = 3,	// fs::wait_sockets only: the caller's mailbox (its subscriptions' events), READABLE while one waits; no handle (0)
+	EVENTS = 3,	// not netstack: the caller's mailbox (its subscriptions' events), READABLE while one waits; no handle (0)
+	// netsockets::wait only, which waits for what other modules have as well:
+	LOCAL_STREAM = 4,	// fs's Stream
+	LOCAL_LISTENER = 5,	// fs's Listener
+	REMOTE_TERMINAL = 6,	// a channels::Terminal the caller made (open_remote): READABLE: output to take, WRITABLE: room to type
 };
 
 constexpr std::uint32_t READABLE = 1u << 0;	// something to receive, the end, or a stream to accept
@@ -68,5 +72,6 @@ struct WaitFor {
 static_assert(sizeof(WaitFor) == 16);
 
 constexpr std::uint32_t NO_TIME_LIMIT = 0xFFFFFFFF;	// a wait's timeout_ms: none
+constexpr std::uint32_t NOT_WATCHED = 0xFFFFFFFF;	// the modules' watch functions: no memory
 
 } // namespace sockets

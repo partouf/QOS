@@ -5,7 +5,9 @@
 #include "calls/bindings.h"
 #include "calls/connections.h"
 #include "calls/readiness.h"
+#include "calls/waiters.h"
 #include "link/loopback.h"
+#include "polling.h"
 #include "stack.h"
 
 #include "qos/memory.h"
@@ -25,7 +27,7 @@ namespace netstack::detail {
 
 std::uint32_t init(const qos::module_api::Environment &)
 {
-	static_cast<void>(loopback::add());	// without it, only 127.0.0.1 is missing (and its line in the boot says so)
+	static_cast<void>(loopback::add(stack::want_step));	// without it, only 127.0.0.1 is missing (and its line in the boot says so)
 	stack::start();
 	return 0;
 }
@@ -202,6 +204,23 @@ std::uint32_t netstack::wait(const std::span<char> things, const std::uint32_t t
 	return count;
 }
 
+std::uint32_t netstack::watch(const std::span<const char> things)
+{
+	std::vector<sockets::WaitFor> copy(things.size() / sizeof(sockets::WaitFor));
+	memcpy(copy.data(), things.data(), copy.size() * sizeof(sockets::WaitFor));
+	return readiness::watch(copy);
+}
+
+void netstack::unwatch()
+{
+	waiters::forget();
+}
+
+std::uint32_t netstack::longest_rest(const std::uint32_t start)
+{
+	return waiters::must_poll() ? polling::rest_length(start) : 0;
+}
+
 namespace netstack::detail {
 
 constexpr qos::module_api::Export EXPORTS[] = {
@@ -233,6 +252,9 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<static_cast<bool (*)(std::span<char>)>(netstack::tcp_settings)>("tcp_settings"),
 	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::span<char>, std::uint32_t)>(netstack::wait)>("wait",
 		qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<netstack::watch>("watch", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<netstack::unwatch>("unwatch", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<netstack::longest_rest>("longest_rest", qos::module_api::MODULES_ONLY),
 };
 
 } // namespace netstack::detail
