@@ -1,4 +1,5 @@
-// etc/passwd, etc/group and etc/clearances: read, and replaced after a change
+// etc/passwd, etc/group, etc/clearances and etc/homes.conf: read, and replaced
+// after a change
 #pragma once
 
 #include "accounts.h"
@@ -8,6 +9,8 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <string>
+#include <string_view>
 
 namespace userenv::account_files {
 
@@ -37,5 +40,9 @@ enum class Order {
 AccountChange change(Order order, const std::function<AccountChange(accounts::Accounts &)> &make_it);
 
 AccountChange set_clearance(std::uint32_t gid, std::uint32_t clearance);
+
+// etc/homes.conf's place, DEFAULT without the file (homes.h)
+std::string homes();
+AccountChange set_homes(std::string_view place);
 
 } // namespace userenv::account_files

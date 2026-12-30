@@ -65,7 +65,7 @@ sources_of() {
 	disk_interface) echo "tools/tests/disk_interface_test.cpp Src/modules/usb/disk_interface.cpp" ;;
 	hotkeys) echo "tools/tests/hotkeys_test.cpp Src/modules/hotkeys/settings.cpp $CONFIG" ;;
 	sudod) echo "tools/tests/sudod_test.cpp Src/user/sudod/allowed_lines.cpp Src/user/sudod/passwd_lines.cpp Src/user/sudod/ssh_proof.cpp Src/user/sudod/protocol.cpp Src/user/accounts/password_hash.cpp third_party/monocypher/src/monocypher.c" ;;
-	accounts) echo "tools/tests/accounts_test.cpp Src/modules/userenv/accounts/accounts.cpp" ;;
+	accounts) echo "tools/tests/accounts_test.cpp Src/modules/userenv/accounts/accounts.cpp Src/modules/userenv/accounts/homes.cpp" ;;
 	config) echo "tools/tests/config_test.cpp Src/modules/startup/display_settings.cpp Src/modules/hotkeys/settings.cpp
 		$NETSTACK/settings_file.cpp $NETSTACK/tcp/tcp_settings.cpp $NETSTACK/ip/ipv4.cpp $NETSTACK/ip/checksum.cpp $CONFIG" ;;
 	report_descriptor) echo "tools/tests/report_descriptor_test.cpp Src/modules/usb/report_descriptor.cpp" ;;

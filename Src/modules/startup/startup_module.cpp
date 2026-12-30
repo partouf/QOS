@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <string>
 #include <string_view>
 
 using namespace std::literals;
@@ -55,20 +56,26 @@ void run_survey()
 	}
 }
 
-// HOME on the data partition (the user's choice, 2026-12-24): data/home,
-// made if missing, for every environment group made from now on; without a
-// data partition it stays "/"
+// HOME where the users' homes are (userenv::homes), made if missing, for every
+// environment group made from now on; without its volume it stays "/"
 void set_home()
 {
-	constexpr auto HOME_DIRECTORY = "data/home"sv;
+	std::string homes(userenv::homes({}), '\0');
+	userenv::homes(homes);
+	const auto path = std::string_view{homes}.substr(1);
 	fs::Entry entry{};
-	if (!fs::status("data"sv, entry) || entry.type != fs::Type::DIRECTORY) {
+	auto end = path.find('/');
+	if (!fs::status(path.substr(0, end), entry) || entry.type != fs::Type::DIRECTORY) {
 		return;
 	}
-	if (!(fs::status(HOME_DIRECTORY, entry) && entry.type == fs::Type::DIRECTORY) && !fs::make_directory(HOME_DIRECTORY)) {
-		return;
+	while (end != std::string_view::npos) {
+		end = path.find('/', end + 1);
+		const auto part = path.substr(0, end);
+		if (!fs::exists(part) && !fs::make_directory(part)) {
+			return;
+		}
 	}
-	static_cast<void>(userenv::set_initial_var("HOME"sv, "/data/home"sv));
+	static_cast<void>(userenv::set_initial_var("HOME"sv, homes));
 }
 
 } // namespace startup::detail

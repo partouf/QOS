@@ -95,8 +95,8 @@ std::uint32_t get_vars(Group group, std::span<char> buffer);
 // userenv::set_initial_var(key, value) -> whether groups made from now on
 // (a program started by none, or whose starter has none) start with key
 // set to value, as they start with PATH, HOME ("/"), SHELL, TERM,
-// XDG_RUNTIME_DIR and WAYLAND_DISPLAY; the same limits as set_var. mods/startup sets HOME to /data/home when there
-// is a data partition. Modules only.
+// XDG_RUNTIME_DIR and WAYLAND_DISPLAY; the same limits as set_var. mods/startup sets HOME to homes()
+// if its volume is there. Modules only.
 bool set_initial_var(std::string_view key, std::string_view value);
 
 // Users and groups. A user has a uid, a name and a default group, and may be
@@ -194,6 +194,11 @@ constexpr std::uint32_t UNLINKED_CLEARANCE = 5;
 constexpr std::uint32_t LOGIN_LIMIT = 4;
 std::uint32_t login_clearance(std::uint32_t uid);
 
+// userenv::homes(buffer) -> the length of the directory new users' homes are
+// in, as much of it as fits copied into buffer: etc/homes.conf's, /data/home
+// without that file. Homes that users have are in etc/passwd.
+std::uint32_t homes(std::span<char> buffer);
+
 enum class AccountChange : std::uint32_t {
 	DONE = 0,
 	NO_SUCH_USER = 1,
@@ -213,14 +218,17 @@ enum class AccountChange : std::uint32_t {
 // whole, and requires clearance 3 or lower from then on. Cut short between
 // two files, at most a group without its user, or an unused line, is left.
 //
-// userenv::add_user(name, uid, gid): with home /data/home/NAME (not made
+// userenv::add_user(name, uid, gid): with home NAME in homes() (not made
 // here) and shell /bin/sh. uid NO_ID: a new one, from 1000. gid NO_ID: a
 // group of its own, with the user's name (and number, if that is free).
+// userenv::set_homes(place): etc/homes.conf, a path from the root without a
+// '/' at its end (else INVALID); for users made from now on.
 // userenv::remove_user(uid): also out of the groups that list it, and its
 // own group (with its name) if nobody else is in that. Its files stay.
 // userenv::add_group(name, gid): gid NO_ID: a new one, from 1000.
 // userenv::remove_group(gid): with its clearance.
 // userenv::link_group(gid, clearance): NO_CLEARANCE: not linked.
+[[nodiscard]] AccountChange set_homes(std::string_view place);
 [[nodiscard]] AccountChange add_user(std::string_view name, std::uint32_t uid, std::uint32_t gid);
 [[nodiscard]] AccountChange remove_user(std::uint32_t uid);
 [[nodiscard]] AccountChange set_user_text(std::uint32_t uid, UserText which, std::string_view text);

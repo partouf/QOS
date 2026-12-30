@@ -68,7 +68,7 @@ std::string make_first(const std::string &name, const std::string &password)
 		return name + " is the system's: another name";
 	}
 	const auto home = accounts::text_of(user.uid, userenv::UserText::HOME);
-	if (const auto why = accounts::make_home(home); !why.empty()) {
+	if (const auto why = accounts::make_home(home, user); !why.empty()) {
 		qos::runtime::println("sudod: no home {} for {}: {}", home, name, why);	// it starts in /
 	}
 	const auto set = userenv::set_user_text(user.uid, userenv::UserText::PASSWORD, *hash);

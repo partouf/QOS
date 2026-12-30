@@ -2,15 +2,21 @@
 // [-s SHELL] [-m] NAME: a new user (the module userenv: etc/passwd,
 // etc/group), as Linux's. Without -g with a group of its own, named NAME; -G:
 // more groups it is in; GROUP a name or a gid. -m makes its home directory
-// (/data/home/NAME unless -d says otherwise). Without a password until
+// (NAME in the directory useradd -D shows, unless -d says otherwise). Without a password until
 // passwd gives it one. Run it with sudo. Exits with 0, 1 if something
 // couldn't be done (what was done before that stays, and is said), 2 for
 // wrong arguments.
+//
+// useradd -D [-b DIRECTORY]: where new users' homes are made (etc/homes.conf,
+// userenv::homes); -b sets it, made if it isn't there. Users there are keep
+// their homes.
 #include "../accounts/changes.h"
 #include "../accounts/home.h"
 
+#include "qos/modules/fs.h"
 #include "qos/modules/userenv.h"
 #include "qos/runtime/format.h"
+#include "qos/runtime/paths.h"
 #include "qos/runtime/print.h"
 #include "qos/runtime/program.h"
 
@@ -137,7 +143,7 @@ int run(const Options &options)
 	set(userenv::UserText::SHELL, options.shell);
 	if (options.makes_home) {
 		const auto home = accounts::text_of(user.uid, userenv::UserText::HOME);
-		if (const auto why = accounts::make_home(home); !why.empty()) {
+		if (const auto why = accounts::make_home(home, user); !why.empty()) {
 			accounts::report(PROGRAM, home, why);
 			all_done = false;
 		}
@@ -147,15 +153,49 @@ int run(const Options &options)
 	return all_done ? accounts::DONE : accounts::FAILED;
 }
 
+// useradd -D ...; arguments: what follows it
+int show_or_set_homes(const qos::runtime::Arguments &arguments)
+{
+	if (arguments.size() == 3 && std::string_view{arguments[1]} == "-b") {
+		std::string place{arguments[2]};
+		while (place.size() > 1 && place.ends_with('/')) {
+			place.pop_back();
+		}
+		const auto volume = place.substr(0, place.find('/', 1));
+		if (!fs::exists(qos::runtime::paths::fs_path(volume))) {	// mistyped, or not mounted
+			accounts::report(PROGRAM, place, "not set: there is no " + volume);
+			return accounts::FAILED;
+		}
+		const auto set = userenv::set_homes(place);
+		if (!accounts::is_done(PROGRAM, place, set)) {
+			return accounts::FAILED;
+		}
+		if (const auto why = accounts::make_directories(place); !why.empty()) {
+			accounts::report(PROGRAM, place, "set, but " + why);
+			return accounts::FAILED;
+		}
+	} else if (arguments.size() != 1) {
+		return accounts::WRONG_ARGUMENTS;
+	}
+	std::string homes(userenv::homes({}), '\0');
+	userenv::homes(homes);
+	qos::runtime::println("HOME={}", homes);
+	return accounts::DONE;
+}
+
 } // namespace useradd::detail
 
 int main()
 {
-	const auto options = useradd::detail::options_of(qos::runtime::arguments());
-	if (!options) {
+	const auto arguments = qos::runtime::arguments();
+	const bool is_about_homes = arguments.size() > 0 && std::string_view{arguments[0]} == "-D";
+	const auto options = is_about_homes ? std::nullopt : useradd::detail::options_of(arguments);
+	const int code = is_about_homes ? useradd::detail::show_or_set_homes(arguments)
+		: options ? useradd::detail::run(*options) : accounts::WRONG_ARGUMENTS;
+	if (code == accounts::WRONG_ARGUMENTS) {
 		qos::runtime::println(qos::runtime::stream::err(),
-			"usage: useradd [-u UID] [-g GROUP] [-G GROUP,...] [-c FULL_NAME] [-d HOME] [-s SHELL] [-m] NAME  (-m: make its home)");
-		return accounts::WRONG_ARGUMENTS;
+			"usage: useradd [-u UID] [-g GROUP] [-G GROUP,...] [-c FULL_NAME] [-d HOME] [-s SHELL] [-m] NAME  (-m: make its home)\n"
+			"       useradd -D [-b DIRECTORY]  (where new homes are made)");
 	}
-	return useradd::detail::run(*options);
+	return code;
 }

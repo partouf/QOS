@@ -17,7 +17,6 @@ namespace userenv::accounts::detail {
 constexpr std::uint32_t FIRST_NEW = 1000;
 constexpr std::uint32_t LAST_NEW = 60000;
 constexpr std::uint32_t LOWEST_CLEARANCE = 9;
-constexpr std::string_view HOMES = "/data/home/";
 constexpr std::string_view SHELL = "/bin/sh";
 
 std::vector<std::string_view> split(std::string_view text, const char separator)
@@ -312,7 +311,7 @@ std::vector<std::uint32_t> Accounts::groups_of(const UserEntry &user) const
 	return gids;
 }
 
-AccountChange Accounts::add_user(const std::string_view name, std::uint32_t uid, std::uint32_t gid)
+AccountChange Accounts::add_user(const std::string_view name, std::uint32_t uid, std::uint32_t gid, const std::string_view homes)
 {
 	if (!detail::is_name(name)) {
 		return AccountChange::INVALID;
@@ -340,7 +339,7 @@ AccountChange Accounts::add_user(const std::string_view name, std::uint32_t uid,
 	} else if (group(gid) == nullptr) {
 		return AccountChange::NO_SUCH_GROUP;
 	}
-	detail::add(users_, UserEntry{std::string{name}, "x", uid, gid, {}, std::string{detail::HOMES} + std::string{name},
+	detail::add(users_, UserEntry{std::string{name}, "x", uid, gid, {}, std::string{homes} + '/' + std::string{name},
 		std::string{detail::SHELL}});
 	return AccountChange::DONE;
 }

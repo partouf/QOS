@@ -242,7 +242,17 @@ std::uint32_t userenv::login_clearance(const std::uint32_t uid)
 userenv::AccountChange userenv::add_user(const std::string_view name, const std::uint32_t uid, const std::uint32_t gid)
 {
 	return account_files::change(account_files::Order::ADDING,
-		[=](accounts::Accounts &accounts) { return accounts.add_user(name, uid, gid); });
+		[=, homes = account_files::homes()](accounts::Accounts &accounts) { return accounts.add_user(name, uid, gid, homes); });
+}
+
+std::uint32_t userenv::homes(const std::span<char> buffer)
+{
+	return detail::copy(account_files::homes(), buffer);
+}
+
+userenv::AccountChange userenv::set_homes(const std::string_view place)
+{
+	return account_files::set_homes(place);
 }
 
 userenv::AccountChange userenv::remove_user(const std::uint32_t uid)
@@ -322,6 +332,8 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<userenv::group_member>("group_member"),
 	qos::module_api::export_function<userenv::group_of_user>("group_of_user"),
 	qos::module_api::export_function<userenv::login_clearance>("login_clearance"),
+	qos::module_api::export_function<userenv::homes>("homes"),
+	qos::module_api::export_function<userenv::set_homes>("set_homes"),
 	qos::module_api::export_function<userenv::add_user>("add_user"),
 	qos::module_api::export_function<userenv::remove_user>("remove_user"),
 	qos::module_api::export_function<userenv::set_user_text>("set_user_text"),

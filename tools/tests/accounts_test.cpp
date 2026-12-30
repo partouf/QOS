@@ -1,6 +1,7 @@
 // Host test of the users and groups (Src/modules/userenv/accounts): the
 // module's file unchanged (tools/tests/run.sh).
 #include "accounts/accounts.h"
+#include "accounts/homes.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -48,18 +49,18 @@ int main()
 	const Texts start{ROOT, ROOT_GROUPS, "# a comment\n"};
 	Accounts accounts{start};
 	has(accounts, start, "unchanged");
-	check(accounts.add_user("ann", NO_ID, NO_ID) == AccountChange::DONE, "add ann");
-	check(accounts.add_user("ann", NO_ID, NO_ID) == AccountChange::EXISTS, "ann twice");
-	check(accounts.add_user("bob", 1000, NO_ID) == AccountChange::EXISTS, "a uid twice");
-	check(accounts.add_user("bob", NO_ID, 77) == AccountChange::NO_SUCH_GROUP, "no such default group");
+	check(accounts.add_user("ann", NO_ID, NO_ID, "/data/home") == AccountChange::DONE, "add ann");
+	check(accounts.add_user("ann", NO_ID, NO_ID, "/data/home") == AccountChange::EXISTS, "ann twice");
+	check(accounts.add_user("bob", 1000, NO_ID, "/data/home") == AccountChange::EXISTS, "a uid twice");
+	check(accounts.add_user("bob", NO_ID, 77, "/data/home") == AccountChange::NO_SUCH_GROUP, "no such default group");
 	for (const std::string_view name : {"", "1a", "a:b", "a b", "a,b", "-a", "a\nb", "a/b"}) {
-		check(accounts.add_user(name, NO_ID, NO_ID) == AccountChange::INVALID, "a bad name");
+		check(accounts.add_user(name, NO_ID, NO_ID, "/data/home") == AccountChange::INVALID, "a bad name");
 	}
 	check(accounts.add_group("admin", 100) == AccountChange::DONE, "add admin");
-	check(accounts.add_user("bob", NO_ID, 100) == AccountChange::DONE, "bob in admin");
+	check(accounts.add_user("bob", NO_ID, 100, "/data/home") == AccountChange::DONE, "bob in admin");
 	check(accounts.add_member(100, 1000) == AccountChange::DONE && accounts.add_member(100, 1000) == AccountChange::DONE, "ann in admin");
 	check(accounts.add_member(0, 1000) == AccountChange::ONLY_ROOT && accounts.set_user_group(1000, 0) == AccountChange::ONLY_ROOT
-		&& accounts.add_user("eve", 7, 0) == AccountChange::ONLY_ROOT && accounts.add_user("eve", NO_ID, 0) == AccountChange::ONLY_ROOT
+		&& accounts.add_user("eve", 7, 0, "/data/home") == AccountChange::ONLY_ROOT && accounts.add_user("eve", NO_ID, 0, "/data/home") == AccountChange::ONLY_ROOT
 		&& accounts.add_member(0, 0) == AccountChange::DONE && accounts.remove_member(0, 0) == AccountChange::DONE, "gid 0 is only root's");
 	check(decltype(accounts){{"root:x:0:0::/:\nann:x:1000:1000::/:\n", "root:x:0:ann\nann:x:1000:\n", ""}}.groups_of(
 		*accounts.user("ann")) == std::vector<std::uint32_t>{1000}, "gid 0 written into the file by hand");
@@ -107,9 +108,18 @@ int main()
 	check(strange.user_at(0)->name == "ann" && strange.user_at(1) == nullptr, "one entry");
 	check(strange.clearance(1000) == 6u, "the good line");
 	check(strange.add_group("late", 2000) == AccountChange::DONE && !strange.clearance(2000), "an old line isn't inherited");
-	check(strange.add_user("carl", 60000, NO_ID) == AccountChange::DONE && strange.add_user("dora", NO_ID, NO_ID) == AccountChange::DONE
+	check(strange.add_user("carl", 60000, NO_ID, "/data/home") == AccountChange::DONE && strange.add_user("dora", NO_ID, NO_ID, "/data/home") == AccountChange::DONE
 		&& strange.user("dora")->uid == 1001, "the next uid");
 	check(strange.texts().users.starts_with("\nx:y\nbig:x:4294967295:0:::\nneg:x:-1:0:::\nann:"), "the odd lines");
+
+	namespace homes = userenv::home_places;
+	check(homes::place_in("") == "/data/home" && homes::place_in("# /x\n\n") == "/data/home", "homes: none given");
+	check(homes::place_in("# old\n  /work/home\t # new\r\n/other\n") == "/work/home" && homes::place_in("/h") == "/h", "homes: the first line");
+	check(homes::place_in("work/home\n") == "/data/home" && homes::place_in("/work/\n") == "/data/home", "homes: not a place");
+	check(!homes::is_place("/") && !homes::is_place("") && !homes::is_place("/a:b") && !homes::is_place("/a\nb"), "homes: refused");
+	check(homes::place_in(homes::text_for("/work/home")) == "/work/home", "homes: written and read");
+	Accounts moved{start};
+	check(moved.add_user("ann", NO_ID, NO_ID, "/work/home") == AccountChange::DONE && moved.user("ann")->home == "/work/home/ann", "homes: a user's");
 
 	std::printf("accounts: %d checks, %d failed\n", checks, failed);
 	return failed == 0 ? 0 : 1;

@@ -70,7 +70,8 @@ public:
 	std::vector<std::uint32_t> groups_of(const UserEntry &user) const;
 
 	// As the exports of the same names
-	AccountChange add_user(std::string_view name, std::uint32_t uid, std::uint32_t gid);
+	// homes: the directory its home is in
+	AccountChange add_user(std::string_view name, std::uint32_t uid, std::uint32_t gid, std::string_view homes);
 	AccountChange remove_user(std::uint32_t uid);
 	AccountChange set_user_text(std::uint32_t uid, UserText which, std::string_view text);
 	AccountChange set_user_group(std::uint32_t uid, std::uint32_t gid);

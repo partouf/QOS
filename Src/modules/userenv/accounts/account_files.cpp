@@ -1,4 +1,5 @@
 #include "account_files.h"
+#include "homes.h"
 
 #include "qos/modules/fs.h"
 #include "qos/modules/programs.h"
@@ -18,6 +19,7 @@ namespace userenv::account_files::detail {
 constexpr std::string_view USERS = "etc/passwd";
 constexpr std::string_view GROUPS = "etc/group";
 constexpr std::string_view CLEARANCES = "etc/clearances";
+constexpr std::string_view HOMES = "etc/homes.conf";
 constexpr std::string_view NEW = "etc/accounts.new";
 
 // Whether a change is being made. Not a lock to wait on: writing waits for
@@ -158,6 +160,37 @@ AccountChange set_clearance(const std::uint32_t gid, const std::uint32_t clearan
 		return clearance < detail::required_after(stored.required.clearances) ? AccountChange::NOT_ALLOWED
 			: accounts.set_clearance(gid, clearance);
 	});
+}
+
+std::string homes()
+{
+	std::string text;
+	std::uint32_t required = 0;
+	return userenv::home_places::place_in(detail::read(detail::HOMES, text, required) ? text : std::string{});
+}
+
+AccountChange set_homes(const std::string_view place)
+{
+	const auto caller = programs::clearance(programs::current());
+	if (caller > programs::CLEARANCE_PRIVILEGED_USERS) {
+		return AccountChange::NOT_ALLOWED;
+	}
+	if (!userenv::home_places::is_place(place)) {
+		return AccountChange::INVALID;
+	}
+	const detail::Changing changing;
+	if (!changing.is_ours()) {
+		return AccountChange::BUSY;
+	}
+	std::string text;
+	std::uint32_t required = 0;
+	if (!detail::read(detail::HOMES, text, required)) {
+		return AccountChange::NOT_WRITTEN;
+	}
+	if (required < caller) {
+		return AccountChange::NOT_ALLOWED;
+	}
+	return detail::replace(detail::HOMES, userenv::home_places::text_for(place), required) ? AccountChange::DONE : AccountChange::NOT_WRITTEN;
 }
 
 } // namespace userenv::account_files
