@@ -12,7 +12,8 @@
 # No network by default: etc/network.conf only has the loopback, so QOS
 # sends nothing with an address the provider didn't assign. NETWORK_CONF=
 # file instead (the provider's address and gateway, network.conf's lines),
-# with SSH_ALLOW=file (etc/ssh_allow, the keys that may log in) for sshd.
+# with SSH_USER=name (1 to 8 characters) and SSH_KEYS=file (the public keys it
+# logs in with, a line each) for sshd: that user is made, without a password.
 # sbin/probed is left out either way: it answers anyone (Lua, port 7070);
 # with NETWORK_CONF sbin/nettermd too (a terminal over telnet, no login).
 # A network.conf for a server with a Broadcom BCM5709/5716 (BCE=1 below):
@@ -120,8 +121,23 @@ else
 	qosfs_run "$volume" put Output/survey_network.conf etc/network.conf
 	rm Output/survey_network.conf
 fi
-if [ -n "$SSH_ALLOW" ]; then
-	qosfs_run "$volume" put "$SSH_ALLOW" etc/ssh_allow
+if [ -n "$SSH_ALLOW" ] || { [ -n "$SSH_USER" ] && [ -z "$SSH_KEYS" ]; } || { [ -z "$SSH_USER" ] && [ -n "$SSH_KEYS" ]; }; then
+	echo "make_survey_disk: SSH needs SSH_USER=name and SSH_KEYS=file (SSH_ALLOW is gone: a key belongs to a user)" >&2
+	exit 1
+fi
+if [ -n "$SSH_USER" ]; then
+	if ! printf '%s\n' "$SSH_USER" | grep -Eqx '[a-z_][a-z0-9_-]{0,7}'; then
+		echo "make_survey_disk: SSH_USER: 1 to 8 of a-z, 0-9, _ and -, a letter or _ first" >&2
+		exit 1
+	fi
+	accounts=Output/survey_accounts
+	{ "$QOSFS" "$volume" cat etc/passwd; echo "$SSH_USER:x:1000:1000::/data/home/$SSH_USER:/bin/sh"; } > "$accounts"
+	qosfs_run "$volume" put "$accounts" etc/passwd
+	{ "$QOSFS" "$volume" cat etc/group; echo "$SSH_USER:x:1000:"; } > "$accounts"
+	qosfs_run "$volume" put "$accounts" etc/group
+	rm "$accounts"
+	qosfs_run "$volume" mkdir users
+	qosfs_run "$volume" put -c 2 "$SSH_KEYS" "users/$SSH_USER.pub"
 fi
 qosfs_run "$volume" check
 

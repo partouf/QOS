@@ -1,6 +1,6 @@
 #pragma once
-// Talking to sbin/sudod (protocol.h), for bin/passwd, sbin/sudokey and
-// bin/login
+// Talking to sbin/sudod (protocol.h), for bin/passwd, sbin/sudokey, bin/login
+// and sbin/sshd
 #include "protocol.h"
 
 #include "qos/modules/fs.h"
@@ -13,7 +13,6 @@
 
 namespace sudod::client {
 
-// Each call waits as long as it takes
 class Connection {
 public:
 	Connection();
@@ -22,9 +21,16 @@ public:
 	Connection &operator=(const Connection &) = delete;
 
 	bool is_open() const { return is_open_; }
+	// These two wait as long as it takes
 	bool send(sudo::protocol::Kind kind, std::string_view payload);
 	// Nothing once sudod is gone
 	std::optional<sudo::protocol::Frame> receive();
+
+	// These never wait: queue() keeps what doesn't go at once, and step() moves
+	// what can move now, false once sudod is gone; then take() gives what came
+	void queue(sudo::protocol::Kind kind, std::string_view payload);
+	bool step();
+	std::optional<sudo::protocol::Frame> take();
 
 private:
 	void wait(std::uint32_t what) const;
@@ -32,6 +38,7 @@ private:
 	sockets::Stream stream_{};
 	bool is_open_;
 	std::string received_;
+	std::string queued_;
 };
 
 // What a REFUSED says, or that there was no answer

@@ -1,16 +1,17 @@
 // sshd [PORT]: an SSH server (libssh, the port; Src/user/sshd), on PORT
-// (default 22), for good. Each client has a thread; it logs
-// in with a public key listed in etc/ssh_allow (OpenSSH's authorized_keys
-// format) and runs a command with bin/sh ("ssh HOST 'ls etc'": its input,
-// output, errors and exit status are the client's), or bin/sh itself on a
-// terminal of its own ("ssh HOST"). mods/startup runs it with clearance 5,
-// one below the system's programs and files (clearance 4): it, and every
-// command, may read them but not change them. The host key is etc/sshd_key
-// (OpenSSH's private key format); without one sshd makes a key for this
-// run (clearance 5 can't save it in etc: put one into the image). One line on the standard output for each command; exits
-// with 1 for bad arguments, 2 if it can't listen.
+// (default 22), for good. Each client has a thread; it logs in as a user with
+// one of the public keys in /users/NAME.pub (sudokey --ssh) and runs a command
+// with the user's shell ("ssh NAME@HOST 'ls etc'": its input, output, errors
+// and exit status are the client's), or that shell on a terminal of its own.
+// These run as the user: sbin/sudod checks the login's signature and starts
+// them (Docs/Sudo.md), for mods/startup runs sshd itself with clearance 5.
+// The host key is etc/sshd_key (OpenSSH's private key format); without one
+// sshd makes a key for this run (clearance 5 can't save it in etc: put one
+// into the image). Exits with 1 for bad arguments, 2 if it can't listen.
+// sshd --sftp: what sudod starts for scp and sftp (sftp_server.h).
 #include "host_key.h"
 #include "sessions.h"
+#include "sftp_server.h"
 
 #include "qos/runtime/print.h"
 #include "qos/runtime/program.h"
@@ -33,7 +34,6 @@ namespace sshd::detail {
 // Absolute: the working directory is the environment group's, which the
 // commands sshd runs share
 constexpr std::string_view HOST_KEY = "/etc/sshd_key";
-constexpr std::string_view ALLOWED_KEYS = "/etc/ssh_allow";
 constexpr int DEFAULT_PORT = 22;
 
 std::optional<int> port_of(const std::string_view text)
@@ -46,13 +46,13 @@ std::optional<int> port_of(const std::string_view text)
 	return value;
 }
 
-// Each client has three pipes or a terminal, and a program has few descriptors
+// Each may have a terminal, of which there are 8
 constexpr int MOST_CLIENTS = 6;
 constinit std::atomic<int> clients = 0;
 
 void serve(const ssh_session session)
 {
-	sessions::serve(session, ALLOWED_KEYS);
+	sessions::serve(session);
 	ssh_disconnect(session);
 	ssh_free(session);
 }
@@ -90,9 +90,12 @@ int main()
 {
 	namespace detail = sshd::detail;
 	const auto arguments = qos::runtime::arguments();
+	if (arguments.size() == 1 && arguments[0] == "--sftp") {
+		return sshd::sftp_server::run();
+	}
 	const auto port = arguments.size() == 0 ? std::optional<int>{detail::DEFAULT_PORT} : detail::port_of(arguments[0]);
 	if (arguments.size() > 1 || !port) {
-		qos::runtime::println(qos::runtime::stream::err(), "usage: sshd [PORT]");
+		qos::runtime::println(qos::runtime::stream::err(), "usage: sshd [PORT] | sshd --sftp");
 		return 1;
 	}
 	ssh_init();

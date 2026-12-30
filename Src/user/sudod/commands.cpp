@@ -14,6 +14,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 using namespace std::literals;
@@ -201,6 +202,26 @@ void Command::kill(const std::vector<std::string> &command, const std::uint32_t 
 bool Command::start(const std::vector<std::string> &command, const std::string_view directory, const std::uint32_t clearance,
 	std::string &why)
 {
+	return start(command, directory, clearance, nullptr, why);
+}
+
+bool Command::start_as(const identities::Identity &identity, const std::vector<std::string> &command, std::string &why)
+{
+	if (!start(command, identity.directory, identity.clearance, &identity, why)) {
+		return false;
+	}
+	presence_.emplace(identity.user.uid);
+	return true;
+}
+
+std::uint32_t Command::taken_input()
+{
+	return std::exchange(taken_, 0);
+}
+
+bool Command::start(const std::vector<std::string> &command, const std::string_view directory, const std::uint32_t clearance,
+	const identities::Identity *identity, std::string &why)
+{
 	if (command.front() == "kill") {
 		kill(command, clearance);
 		return true;
@@ -234,20 +255,25 @@ bool Command::start(const std::vector<std::string> &command, const std::string_v
 	const bool is_made = make(in_, fs::StreamEnd::WRITER, holds_in_) && make(out_, fs::StreamEnd::READER, holds_out_)
 		&& make(err_, fs::StreamEnd::READER, holds_err_);
 	bool is_started = false;
+	const auto own = identity == nullptr ? detail::own_variables() : std::vector<char>{};
+	const auto run = [&](const std::vector<std::string_view> &with) {
+		const qos::runtime::Streams streams{.in = in_, .out = out_, .err = err_};
+		return identity != nullptr ? qos::runtime::run_as(identity->user, program, with, qos::run::Sharing::ALLOWED, streams, clearance)
+			: qos::runtime::run(program, with, qos::run::Sharing::ALLOWED, streams, clearance);
+	};
 	if (!is_made) {
 		why = "no room for another stream";
-	} else if (!userenv::offer(detail::own_variables(), directory.empty() ? "/"sv : directory)) {
+	} else if (!userenv::offer(identity != nullptr ? std::span<const char>{identity->variables} : own, directory.empty() ? "/"sv : directory)) {
 		why = "can't give the command its environment";
 	} else {
 		std::vector<std::string_view> arguments{before.begin(), before.end()};
 		arguments.insert(arguments.end(), command.begin() + 1, command.end());
-		const qos::runtime::Streams streams{.in = in_, .out = out_, .err = err_};
-		auto started = qos::runtime::run(program, arguments, qos::run::Sharing::ALLOWED, streams, clearance);
+		auto started = run(arguments);
 		if (!started && started.error() == qos::run::Result::LINUX_PROGRAM) {
 			const auto full_path = "/" + program;
 			arguments.insert(arguments.begin(), full_path);
 			program = detail::LINUX;
-			started = qos::runtime::run(program, arguments, qos::run::Sharing::ALLOWED, streams, clearance);
+			started = run(arguments);
 		}
 		if (started) {
 			program_ = *started;
@@ -276,6 +302,8 @@ void Command::add_input(const std::string_view bytes)
 {
 	if (holds_in_) {
 		input_ += bytes;
+	} else {
+		taken_ += static_cast<std::uint32_t>(bytes.size());
 	}
 }
 
@@ -294,10 +322,12 @@ bool Command::pass_input()
 			return has_moved;
 		}
 		if (written == fs::FAILED || written == 0) {	// nobody reads it any more
+			taken_ += static_cast<std::uint32_t>(input_.size());
 			input_.clear();
 			break;
 		}
 		input_.erase(0, written);
+		taken_ += written;
 		has_moved = true;
 	}
 	if (is_input_ended_ && input_.empty() && holds_in_) {

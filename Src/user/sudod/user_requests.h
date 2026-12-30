@@ -1,6 +1,6 @@
 #pragma once
-// What sudod changes about users (protocol.h: PASSWORD, KEY, ALLOW). A
-// password or key: for an administrator (clearance 3 or lower), or for the
+// What sudod changes about users (protocol.h: PASSWORD, KEY, SSH_KEYS,
+// ALLOW). A password or keys: for an administrator (clearance 3 or lower), or for the
 // user itself, who also gives its current password: a uid alone isn't
 // enough, since every program has uid 0 until someone logs in. What a key
 // may grant (its line in etc/sudo_allow): only for an administrator, and

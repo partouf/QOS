@@ -235,7 +235,7 @@ std::uint32_t take_output(Terminal terminal, std::span<char> out);
 
 // Remote terminals (pseudo-terminals): a program makes one and is its far
 // side, as sbin/sshd for a client's window. It starts programs whose streams
-// lead there (RUN with its number, which only its maker may), takes what
+// lead there (RUN with its number, which only its maker and the daemons may), takes what
 // they write and types into it. They are terminals as the others are, but
 // never on the screen. Open to programs; each only for its maker.
 // channels::open_remote(columns, rows) -> a new one, NOT_A_TERMINAL if all
@@ -255,7 +255,7 @@ std::uint32_t type_remote(Terminal terminal, std::span<const char> bytes);
 std::uint32_t take_remote(Terminal terminal, std::span<char> out);
 bool close_remote(Terminal terminal);
 // channels::owns_remote(program, terminal) -> whether program made it, and
-// it isn't closed. Modules (QKernel's RUN) only.
+// it isn't closed. For clearances 0 to 2 (QKernel's RUN, sbin/sudod).
 [[nodiscard]] bool owns_remote(std::uint32_t program, Terminal terminal);
 
 // channels::shown() -> the terminal on the screen (0 before take_screen);

@@ -42,6 +42,7 @@
 #include "qos/modules/channels.h"
 #include "qos/abi/module_api.h"
 #include "qos/modules/programs.h"
+#include "qos/modules/uptime.h"
 
 #include <cstdint>
 #include <cstring>
@@ -50,10 +51,19 @@
 
 namespace channels::detail {
 
+// The boot processor's loop. Ended programs also when nobody calls: whoever reads what an ended program wrote to a
+// stream waits for its end there
+void in_background(std::uintptr_t)
+{
+	streams::forget_ended();
+	screen::draw_waiting();
+}
+
 std::uint32_t init(const qos::module_api::Environment &)
 {
 	font::load();
-	return terminals::init() && remote_terminals::init() && connections::init() && input::init() && screen::init() ? 0 : 1;
+	return terminals::init() && remote_terminals::init() && connections::init() && input::init()
+		&& uptime::in_background(&in_background, 0) ? 0 : 1;
 }
 
 // The parts' index of a channel or terminal (they keep plain indices)
@@ -363,7 +373,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<channels::type_remote>("type_remote"),
 	qos::module_api::export_function<channels::take_remote>("take_remote"),
 	qos::module_api::export_function<channels::close_remote>("close_remote"),
-	qos::module_api::export_function<channels::owns_remote>("owns_remote", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<channels::owns_remote>("owns_remote", detail::DAEMONS_AND_UP),
 	qos::module_api::export_function<channels::has_hidden>("has_hidden", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::draw_hidden>("draw_hidden", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<channels::flip>("flip", qos::module_api::MODULES_ONLY),

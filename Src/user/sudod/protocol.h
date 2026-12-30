@@ -33,6 +33,16 @@
 //   sudod  -> DONE, 1 or 0
 //   caller -> FIRST_LOGIN  name, password: makes the user (or gives one without a
 //             password this one), then as LOGIN
+//
+// Or a login over the network (ssh_logins.h), from sbin/sshd:
+//   caller -> SSH_LOGIN  encode(SshLogin)
+//   sudod  -> REFUSED, or NOT_STARTED; or STARTED. On a terminal: as LOGIN. Else as a
+//             REQUEST's command, and TAKEN, how many bytes of INPUT the
+//             command took since: the caller has at most INPUT_AHEAD more on
+//             their way, for sudod keeps them in memory
+// And whose keys those may be (user_requests.h):
+//   caller -> SSH_KEYS  name, current password, lines as in OpenSSH's
+//             authorized_keys (none: no login over the network)
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -45,6 +55,8 @@ constexpr std::string_view SOCKET = "sudod";
 constexpr const char *NAMESPACE = "qos-sudo";
 constexpr std::uint32_t CHALLENGE_SIZE = 32;
 constexpr std::uint8_t ANY_CLEARANCE = 0xFF;
+constexpr std::uint32_t NO_TERMINAL = 0xFFFFFFFF;
+constexpr std::uint32_t INPUT_AHEAD = 64 * 1024;
 
 enum class Kind : std::uint8_t {
 	REQUEST = 1,
@@ -64,6 +76,9 @@ enum class Kind : std::uint8_t {
 	DONE,
 	LOGIN,
 	FIRST_LOGIN,
+	SSH_LOGIN,
+	SSH_KEYS,
+	TAKEN,
 };
 
 struct Frame {
@@ -77,6 +92,19 @@ struct Request {
 	std::vector<std::string> command;	// the program, then its arguments: run as they are, no shell
 };
 
+// What someone logs in for, and the proof of who it is
+struct SshLogin {
+	std::string signed_text;	// what the client's key signed (RFC 4252, section 7)
+	std::string signature;		// its signature blob
+	std::uint32_t terminal = NO_TERMINAL;	// the caller's remote one, for the user's shell
+	std::string terminal_kind;	// TERM there
+	enum class Program : std::uint8_t {
+		SHELL,		// on the terminal, or reading commands from the client
+		COMMAND,	// carried out by the shell
+		SFTP,
+	} program = Program::SHELL;
+	std::string command;
+};
 // The bytes of one frame
 std::string frame(Kind kind, std::string_view payload);
 
@@ -87,6 +115,8 @@ std::optional<Frame> take_frame(std::string &received, std::uint32_t most_bytes,
 
 std::string encode(const Request &request);
 std::optional<Request> decode(std::string_view payload);
+std::string encode(const SshLogin &login);
+std::optional<SshLogin> decode_ssh_login(std::string_view payload);
 
 // Words, each ended with a '\0' (none may hold one)
 std::string encode_words(const std::vector<std::string> &words);

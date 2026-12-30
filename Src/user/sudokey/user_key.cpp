@@ -52,6 +52,47 @@ ssh_key present_key(const std::string &text, std::string &left_over)
 	return key;
 }
 
+// text as the user's keys of that kind, by sudod: directly, with the user's
+// password, or through sudo
+int change(const userenv::User &user, const std::string &name, const sudo::protocol::Kind kind, const std::string &text,
+	std::string &left_over)
+{
+	if (is_administrator()) {
+		return ask_sudod(name, kind, {name, {}, text});
+	}
+	if (user.uid == qos::runtime::user_id() && accounts::has_password(user.uid)) {
+		auto password = sudo::passphrase::ask("sudokey: password of " + name + ": ", left_over);
+		if (!password) {
+			return accounts::FAILED;
+		}
+		const int code = ask_sudod(name, kind, {name, *password, text});
+		sudo::passphrase::forget(*password);
+		return code;
+	}
+	const std::array<std::string_view, 3> arguments{kind == sudo::protocol::Kind::KEY ? "--put" : "--put-ssh", name, text};
+	return accounts::through_sudo(PROGRAM, arguments) ? accounts::DONE : accounts::FAILED;
+}
+
+int set_ssh_keys(const std::string &name, const std::string &file)
+{
+	userenv::User user{};
+	if (!userenv::find_user(name, user)) {
+		accounts::report(PROGRAM, name, "no such user");
+		return accounts::FAILED;
+	}
+	const auto text = file == "none" ? std::optional<std::string>{""} : sudo::key_file::read(file);
+	if (!text || (text->empty() && file != "none")) {
+		accounts::report(PROGRAM, file, "no such file, or an empty one");
+		return accounts::FAILED;
+	}
+	std::string left_over;
+	const int code = change(user, name, sudo::protocol::Kind::SSH_KEYS, *text, left_over);
+	if (code == accounts::DONE) {
+		qos::runtime::println("sudokey: {} {}", name, text->empty() ? "can't log in over SSH any more" : "logs in over SSH with the keys of " + file);
+	}
+	return code;
+}
+
 int make_or_change(const std::string &name, const bool wants_new)
 {
 	userenv::User user{};
@@ -80,20 +121,7 @@ int make_or_change(const std::string &name, const bool wants_new)
 	if (!text) {
 		return accounts::FAILED;
 	}
-	int code = accounts::FAILED;
-	if (is_administrator()) {
-		code = ask_sudod(name, sudo::protocol::Kind::KEY, {name, {}, *text});
-	} else if (user.uid == qos::runtime::user_id() && accounts::has_password(user.uid)) {
-		auto password = sudo::passphrase::ask("sudokey: password of " + name + ": ", left_over);
-		if (!password) {
-			return accounts::FAILED;
-		}
-		code = ask_sudod(name, sudo::protocol::Kind::KEY, {name, *password, *text});
-		sudo::passphrase::forget(*password);
-	} else {
-		const std::array<std::string_view, 3> arguments{"--put", name, *text};
-		code = accounts::through_sudo(PROGRAM, arguments) ? accounts::DONE : accounts::FAILED;
-	}
+	const int code = change(user, name, sudo::protocol::Kind::KEY, *text, left_over);
 	if (code == accounts::DONE) {
 		qos::runtime::println("sudokey: {}: {}", path, present ? "its passphrase is changed" : "a new key");
 		if (!present) {
@@ -122,6 +150,12 @@ std::optional<int> run(const qos::runtime::Arguments &arguments)
 	const std::string value{arguments[2]};
 	if (arguments[0] == "--put") {
 		return detail::ask_sudod(name, sudo::protocol::Kind::KEY, {name, {}, value});
+	}
+	if (arguments[0] == "--put-ssh") {
+		return detail::ask_sudod(name, sudo::protocol::Kind::SSH_KEYS, {name, {}, value});
+	}
+	if (arguments[0] == "--ssh") {
+		return detail::set_ssh_keys(name, value);
 	}
 	if (arguments[0] == "--allow") {
 		return detail::ask_sudod(name, sudo::protocol::Kind::ALLOW, {name, value});

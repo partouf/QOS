@@ -5,7 +5,6 @@
 #include "qos/io.h"
 #include "qos/memory.h"
 #include "qos/spinlock.h"
-#include "qos/modules/uptime.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -115,7 +114,7 @@ void redraw(const terminals::Terminal &terminal)
 
 // The boot processor's loop: what waits to be drawn, a part at a time, so
 // interrupts aren't off for long
-void draw_waiting(std::uintptr_t)
+void draw_waiting()
 {
 	constexpr std::uint32_t AT_ONCE = 1024;
 	for (;;) {
@@ -329,10 +328,7 @@ Size size()
 	return {canvas::columns(), canvas::rows()};
 }
 
-bool init()
-{
-	return uptime::in_background(&detail::draw_waiting, 0);
-}
+void draw_waiting() { detail::draw_waiting(); }
 
 bool use_picture(const Picture &picture)
 {

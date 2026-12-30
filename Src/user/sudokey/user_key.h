@@ -1,5 +1,5 @@
 #pragma once
-// A user's own key, /users/NAME.key, which sbin/sudod writes:
+// A user's keys. Its own, /users/NAME.key, which sbin/sudod writes:
 //   sudokey -u NAME [-n]          makes it, with a passphrase typed twice; one
 //                                 that is there: its passphrase changed, or
 //                                 with -n a new key instead (the passphrase
@@ -8,7 +8,11 @@
 //   sudokey --allow NAME CLEARANCE|none   what sudo grants for it: needs
 //                                 clearance 3 (sudo -k /etc/sudo_key sudokey ...:
 //                                 without -k sudo takes your own key, allowed or not)
-//   sudokey --put NAME TEXT       what the first has sudo run
+//   sudokey --ssh NAME FILE|none  the public keys NAME logs in with over SSH
+//                                 (/users/NAME.pub): FILE's lines, as in OpenSSH's
+//                                 authorized_keys, instead of those there. For
+//                                 NAME itself, with its password, or through sudo
+//   sudokey --put NAME TEXT, --put-ssh NAME TEXT   what these have sudo run
 #include "qos/runtime/program.h"
 
 #include <optional>

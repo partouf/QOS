@@ -24,6 +24,27 @@ std::uint32_t number_at(const std::string_view bytes)
 	return number;
 }
 
+void append_text(std::string &out, const std::string_view text)
+{
+	append_number(out, static_cast<std::uint32_t>(text.size()));
+	out += text;
+}
+
+std::optional<std::string> take_text(std::string_view &payload)
+{
+	if (payload.size() < 4) {
+		return std::nullopt;
+	}
+	const auto size = number_at(payload);
+	payload.remove_prefix(4);
+	if (size > payload.size()) {
+		return std::nullopt;
+	}
+	std::string text{payload.substr(0, size)};
+	payload.remove_prefix(size);
+	return text;
+}
+
 } // namespace sudo::protocol::detail
 
 namespace sudo::protocol {
@@ -104,6 +125,41 @@ std::optional<Request> decode(const std::string_view payload)
 		return std::nullopt;
 	}
 	return Request{static_cast<std::uint8_t>(payload[0]), std::string{payload.substr(1, end - 1)}, std::move(*words)};
+}
+
+std::string encode(const SshLogin &login)
+{
+	std::string out;
+	detail::append_text(out, login.signed_text);
+	detail::append_text(out, login.signature);
+	detail::append_text(out, encode_number(login.terminal));
+	detail::append_text(out, login.terminal_kind);
+	detail::append_text(out, encode_number(static_cast<std::uint32_t>(login.program)));
+	detail::append_text(out, login.command);
+	return out;
+}
+
+std::optional<SshLogin> decode_ssh_login(std::string_view payload)
+{
+	SshLogin login;
+	std::string terminal;
+	std::string program;
+	for (auto *text : {&login.signed_text, &login.signature, &terminal, &login.terminal_kind, &program, &login.command}) {
+		auto taken = detail::take_text(payload);
+		if (!taken) {
+			return std::nullopt;
+		}
+		*text = std::move(*taken);
+	}
+	const auto terminal_number = decode_number(terminal);
+	const auto program_number = decode_number(program);
+	if (!payload.empty() || !terminal_number || !program_number
+		|| *program_number > static_cast<std::uint32_t>(SshLogin::Program::SFTP)) {
+		return std::nullopt;
+	}
+	login.terminal = *terminal_number;
+	login.program = static_cast<SshLogin::Program>(*program_number);
+	return login;
 }
 
 std::string signed_text(const std::string_view challenge, const std::string_view request_payload)

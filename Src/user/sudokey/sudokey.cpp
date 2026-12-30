@@ -14,7 +14,8 @@
 // unlocked with the old passphrase, with the file's clearance.
 // sudokey --store KEYFILE: the standard input, a private key in OpenSSH's
 // format, written to KEYFILE (what the two above run with KEYFILE's clearance).
-// sudokey -u USER, --allow USER CLEARANCE: a user's own key (user_key.h).
+// sudokey -u USER, --allow USER CLEARANCE, --ssh USER FILE: a user's keys
+// (user_key.h).
 // Exits with 0 when done, 1 when refused or failed, 2 for wrong arguments.
 #include "new_passphrase.h"
 #include "openssh_key.h"
@@ -357,7 +358,8 @@ int main()
 	if (!options) {
 		qos::runtime::println(qos::runtime::stream::err(),
 			"usage: sudokey [-c CLEARANCE] [-t TERMINAL] [-k KEYFILE] | sudokey --store KEYFILE\n"
-			"       sudokey -u USER [-n] | sudokey --allow USER CLEARANCE|none");
+			"       sudokey -u USER [-n] | sudokey --allow USER CLEARANCE|none\n"
+			"       sudokey --ssh USER FILE|none   (the public keys USER logs in with over SSH)");
 		return 2;
 	}
 	switch (options->mode) {

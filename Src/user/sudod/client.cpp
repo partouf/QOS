@@ -54,6 +54,43 @@ std::optional<sudo::protocol::Frame> Connection::receive()
 	return std::nullopt;
 }
 
+void Connection::queue(const sudo::protocol::Kind kind, const std::string_view payload)
+{
+	queued_ += sudo::protocol::frame(kind, payload);
+}
+
+bool Connection::step()
+{
+	while (is_open_ && !queued_.empty()) {
+		const auto sent = fs::send(stream_, std::as_bytes(std::span{queued_.data(), queued_.size()}));
+		if (sent == fs::NOT_YET) {
+			break;
+		}
+		if (sent == 0 || sent == fs::FAILED) {
+			return false;
+		}
+		queued_.erase(0, sent);
+	}
+	while (is_open_ && received_.size() < fs::SOCKET_BUFFER) {	// the rest once this was taken
+		char buffer[4096];
+		const auto got = fs::receive(stream_, std::as_writable_bytes(std::span{buffer}));
+		if (got == fs::NOT_YET) {
+			return true;
+		}
+		if (got == 0 || got == fs::FAILED) {
+			return false;
+		}
+		received_.append(buffer, got);
+	}
+	return is_open_;
+}
+
+std::optional<sudo::protocol::Frame> Connection::take()
+{
+	bool is_too_big = false;
+	return sudo::protocol::take_frame(received_, fs::SOCKET_BUFFER, is_too_big);
+}
+
 void Connection::wait(const std::uint32_t what) const
 {
 	sockets::WaitFor things[1]{{sockets::Kind::STREAM, static_cast<std::uint32_t>(stream_), what, 0}};

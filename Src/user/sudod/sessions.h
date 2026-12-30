@@ -40,6 +40,8 @@ private:
 	void check(const std::string &signature);
 	void change_user(const sudo::protocol::Frame &frame);
 	void log_in(const sudo::protocol::Frame &frame);
+	void log_in_over_ssh(const std::string &payload);
+	void relay();
 	void refuse(std::string_view why);
 	void send(sudo::protocol::Kind kind, std::string_view payload);
 
@@ -56,6 +58,8 @@ private:
 	bool is_far_end_closed_ = false;
 	std::unique_ptr<commands::Command> command_;
 	std::unique_ptr<logins::Login> login_;
+	bool has_moved_ = false;	// something of the command's, at the last look
+	bool tells_taken_ = false;	// SSH_LOGIN's: how much input the command took
 };
 
 } // namespace sudod::sessions

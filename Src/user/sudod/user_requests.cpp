@@ -1,5 +1,6 @@
 #include "user_requests.h"
 #include "allowed_lines.h"
+#include "users_files.h"
 
 #include "../accounts/changes.h"
 #include "../accounts/password_hash.h"
@@ -11,16 +12,14 @@
 
 #include <libssh/libssh.h>
 
+#include <algorithm>
 #include <string_view>
 #include <vector>
 
 namespace sudod::user_requests::detail {
 
-constexpr std::string_view KEYS = "users";
-constexpr std::string_view NEW_KEY = "users/.new";
 constexpr std::string_view ALLOWED_KEYS = "etc/sudo_allow";
 constexpr std::string_view NEW_ALLOWED_KEYS = "etc/sudo.new";
-constexpr std::size_t MOST_NAME = 8;	// NAME.key is a name on the QOS volume, at most 12 characters
 
 bool is_administrator(const Caller &caller)
 {
@@ -41,19 +40,6 @@ std::string why_not_changed_by(const Caller &caller, const userenv::User &user, 
 		return name + " has no password yet: requires clearance 3";
 	}
 	return accounts::password_hash::fits(current_password, stored) ? std::string{} : "wrong password";
-}
-
-std::string key_path(const std::string_view name)
-{
-	return std::string{KEYS} + '/' + std::string{name} + ".key";
-}
-
-// Whether the file is there and only programs of clearances 0 to 2 can have
-// written it
-bool is_ours(const std::string_view path)
-{
-	fs::Entry entry{};
-	return fs::status(path, entry) && entry.type == fs::Type::REGULAR && entry.clearance <= programs::CLEARANCE_DAEMONS;
 }
 
 // "ssh-ed25519 AAAA...", the public half in a private key file; empty if
@@ -82,26 +68,13 @@ bool is_encrypted(const std::string &key_text)
 	return !opens;
 }
 
-// text in a new file at path, of this program's clearance
-bool write_new(const std::string_view path, const std::string_view text)
-{
-	if ((fs::exists(path) && !fs::remove(path)) || !fs::create(path)) {
-		return false;
-	}
-	if (fs::write(path, 0, text) != text.size()) {
-		fs::remove(path);
-		return false;
-	}
-	return true;
-}
-
 // etc/sudo_allow's text, empty if there is none; nothing if sudod may not go by it
 std::optional<std::string> allowances()
 {
 	if (!fs::exists(ALLOWED_KEYS)) {
 		return std::string{};
 	}
-	if (!is_ours(ALLOWED_KEYS)) {
+	if (!users_files::is_ours(ALLOWED_KEYS)) {
 		return std::nullopt;
 	}
 	std::string text(fs::size(ALLOWED_KEYS), '\0');
@@ -110,7 +83,7 @@ std::optional<std::string> allowances()
 
 bool replace_allowances(const std::string_view text)
 {
-	return write_new(NEW_ALLOWED_KEYS, text) && fs::rename(NEW_ALLOWED_KEYS, ALLOWED_KEYS);
+	return users_files::write_new(NEW_ALLOWED_KEYS, text) && fs::rename(NEW_ALLOWED_KEYS, ALLOWED_KEYS);
 }
 
 std::string change_password(const Caller &caller, const userenv::User &user, const std::vector<std::string> &words)
@@ -136,7 +109,7 @@ std::string change_key(const Caller &caller, const userenv::User &user, const st
 	if (const auto why = why_not_changed_by(caller, user, name, words[1]); !why.empty()) {
 		return why;
 	}
-	if (name.size() > MOST_NAME) {
+	if (name.size() > users_files::MOST_NAME) {
 		return "a name of more than 8 characters has no place for a key (/users/NAME.key)";
 	}
 	if (!text.starts_with("-----BEGIN OPENSSH PRIVATE KEY-----") || !is_encrypted(text)) {
@@ -146,22 +119,65 @@ std::string change_key(const Caller &caller, const userenv::User &user, const st
 	if (!allowed) {
 		return "/" + std::string{ALLOWED_KEYS} + " can't be read, or doesn't require clearance 2 or lower";
 	}
-	if ((!fs::exists(KEYS) && !fs::make_directory(KEYS)) || !write_new(NEW_KEY, text)) {
+	if (!users_files::prepare(text)) {
 		return "/users can't be written (25 files at most)";
 	}
-	const auto key = public_key_in(NEW_KEY);
+	const auto key = public_key_in(users_files::NEW);
 	if (key.empty()) {
-		fs::remove(NEW_KEY);
+		fs::remove(users_files::NEW);
 		return "not a private key in OpenSSH's format";
 	}
 	// another key than was allowed: an administrator has to allow it again.
 	// First, so that the old one never stays allowed
 	if (allowed_lines::granted_to(*allowed, name) && !allowed_lines::has_key(*allowed, name, key)
 		&& !replace_allowances(allowed_lines::without(*allowed, name))) {
-		fs::remove(NEW_KEY);
+		fs::remove(users_files::NEW);
 		return "/" + std::string{ALLOWED_KEYS} + " can't be written";
 	}
-	return fs::rename(NEW_KEY, key_path(name)) ? std::string{} : "/" + key_path(name) + " can't be written";
+	return users_files::put_at(users_files::sudo_key(name)) ? std::string{} : "/users can't be written (25 files at most)";
+}
+
+// Whether every line is a public key ("ssh-ed25519 AAAA... comment"), a comment or empty
+bool are_public_keys(std::string_view text)
+{
+	while (!text.empty()) {
+		const auto line = text.substr(0, text.find('\n'));
+		text.remove_prefix(std::min(line.size() + 1, text.size()));
+		if (line.find_first_not_of(" \t\r") == std::string_view::npos || line.starts_with('#')) {
+			continue;
+		}
+		const auto type_end = std::min(line.find(' '), line.size());
+		const auto rest = line.substr(std::min(type_end + 1, line.size()));
+		const std::string type{line.substr(0, type_end)};
+		const std::string base64{rest.substr(0, rest.find_first_of(" \r"))};
+		ssh_key key = nullptr;
+		const bool is_key = ssh_pki_import_pubkey_base64(base64.c_str(), ssh_key_type_from_name(type.c_str()), &key) == SSH_OK;
+		ssh_key_free(key);
+		if (!is_key) {
+			return false;
+		}
+	}
+	return true;
+}
+
+std::string change_ssh_keys(const Caller &caller, const userenv::User &user, const std::vector<std::string> &words)
+{
+	const auto &name = words[0];
+	const auto &keys = words[2];
+	if (const auto why = why_not_changed_by(caller, user, name, words[1]); !why.empty()) {
+		return why;
+	}
+	if (name.size() > users_files::MOST_NAME) {
+		return "a name of more than 8 characters has no place for its keys (/users/NAME.pub)";
+	}
+	if (!are_public_keys(keys)) {
+		return "not all of it is public keys, a line each (ssh-ed25519 AAAA...)";
+	}
+	const auto path = users_files::ssh_keys(name);
+	if (keys.empty()) {
+		return !fs::exists(path) || fs::remove(path) ? std::string{} : "/" + path + " can't be removed";
+	}
+	return users_files::prepare(keys) && users_files::put_at(path) ? std::string{} : "/users can't be written (25 files at most)";
 }
 
 std::string allow(const Caller &caller, const std::vector<std::string> &words)
@@ -186,8 +202,8 @@ std::string allow(const Caller &caller, const std::vector<std::string> &words)
 	if (clearance < programs::CLEARANCE_DAEMONS || clearance < caller.clearance || clearance > programs::CLEARANCE_LOWEST) {
 		return "a clearance from your own (" + std::to_string(caller.clearance) + ", at least 2) to 9, or none";
 	}
-	const auto path = key_path(name);
-	const auto key = is_ours(path) ? public_key_in(path) : std::string{};
+	const auto path = users_files::sudo_key(name);
+	const auto key = users_files::is_ours(path) ? public_key_in(path) : std::string{};
 	if (key.empty()) {
 		return name + " has no key: sudokey -u " + name;
 	}
@@ -217,12 +233,13 @@ std::string carry_out(const Caller &caller, const sudo::protocol::Frame &frame)
 		return "no such user";
 	}
 	const auto why = frame.kind == Kind::PASSWORD ? detail::change_password(caller, user, *words)
-		: frame.kind == Kind::KEY ? detail::change_key(caller, user, *words) : detail::allow(caller, *words);
+		: frame.kind == Kind::KEY ? detail::change_key(caller, user, *words)
+		: frame.kind == Kind::SSH_KEYS ? detail::change_ssh_keys(caller, user, *words) : detail::allow(caller, *words);
 	if (why.empty()) {
 		if (frame.kind == Kind::ALLOW) {
 			qos::runtime::println("sudod: the key of {} may now grant: {}", name, words->back());
 		} else {
-			qos::runtime::println("sudod: {} of {} changed", frame.kind == Kind::PASSWORD ? "password" : "key", name);
+			qos::runtime::println("sudod: {} of {} changed", frame.kind == Kind::PASSWORD ? "password" : frame.kind == Kind::KEY ? "key" : "SSH keys", name);
 		}
 	}
 	return why;

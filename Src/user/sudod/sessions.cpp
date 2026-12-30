@@ -1,7 +1,9 @@
 #include "sessions.h"
 #include "allowed_keys.h"
+#include "ssh_logins.h"
 #include "user_requests.h"
 
+#include "qos/modules/channels.h"
 #include "qos/modules/programs.h"
 #include "qos/modules/randomness.h"
 #include "qos/runtime/clock.h"
@@ -60,7 +62,7 @@ Session::~Session()
 std::uint32_t Session::patience() const
 {
 	if (command_ != nullptr || refusal_at_) {
-		return detail::COMMAND_LOOK;
+		return has_moved_ ? 0 : detail::COMMAND_LOOK;
 	}
 	return login_ != nullptr ? detail::LOGIN_LOOK : sockets::NO_TIME_LIMIT;
 }
@@ -198,6 +200,65 @@ void Session::log_in(const sudo::protocol::Frame &frame)
 	login_ = std::move(login);
 }
 
+void Session::log_in_over_ssh(const std::string &payload)
+{
+	using Program = sudo::protocol::SshLogin::Program;
+	const auto login = sudo::protocol::decode_ssh_login(payload);
+	if (!login) {
+		refuse("a request sudod doesn't know");
+		return;
+	}
+	const auto name = ssh_logins::proven_user(accepted_.program, *login);
+	if (!name) {
+		refuse(name.error());
+		return;
+	}
+	auto identity = identities::find(*name);
+	if (!identity) {
+		refuse(*name + " can't log in");
+		return;
+	}
+	std::string why;
+	if (login->terminal != sudo::protocol::NO_TERMINAL) {
+		if (!channels::owns_remote(accepted_.program, static_cast<channels::Terminal>(login->terminal))) {
+			refuse("not a terminal of the caller's");
+			return;
+		}
+		identity->variables += "TERM=" + login->terminal_kind + '\0';
+		auto shell = std::make_unique<logins::Login>();
+		std::string log;
+		why = shell->start_on(login->terminal, *identity, log);
+		if (why.empty()) {
+			qos::runtime::println("sudod: over SSH: {}", log);
+			login_ = std::move(shell);
+		}
+	} else {
+		std::vector<std::string> command{identity->shell};
+		if (login->program == Program::SFTP) {
+			command = {"/sbin/sshd", "--sftp"};
+		} else if (login->program == Program::COMMAND) {
+			command.insert(command.end(), {"-c", login->command});
+		}
+		command_ = std::make_unique<commands::Command>();
+		tells_taken_ = true;
+		if (command_->start_as(*identity, command, why)) {
+			why.clear();
+			qos::runtime::println("sudod: over SSH: {} (uid {}, clearance {}): {}", *name, identity->user.uid, identity->clearance,
+				detail::words_of(command));
+		} else {
+			command_.reset();
+		}
+	}
+	if (!why.empty()) {
+		constexpr std::uint32_t NOT_FOUND = 127;
+		qos::runtime::println("sudod: over SSH: {}: {}", *name, why);
+		send(sudo::protocol::Kind::NOT_STARTED, sudo::protocol::encode_number(NOT_FOUND) + why);
+		is_closing_ = true;
+		return;
+	}
+	send(sudo::protocol::Kind::STARTED, sudo::protocol::encode_number(identity->clearance));
+}
+
 bool Session::handle(const sudo::protocol::Frame &frame)
 {
 	using Kind = sudo::protocol::Kind;
@@ -211,6 +272,12 @@ bool Session::handle(const sudo::protocol::Frame &frame)
 			return false;
 		}
 		log_in(frame);
+		return true;
+	case Kind::SSH_LOGIN:
+		if (command_ != nullptr) {
+			return false;
+		}
+		log_in_over_ssh(frame.payload);
 		return true;
 	case Kind::REQUEST:
 		if (command_ != nullptr) {
@@ -227,6 +294,7 @@ bool Session::handle(const sudo::protocol::Frame &frame)
 	case Kind::PASSWORD:
 	case Kind::KEY:
 	case Kind::ALLOW:
+	case Kind::SSH_KEYS:
 		if (command_ != nullptr) {
 			return false;
 		}
@@ -244,6 +312,32 @@ bool Session::handle(const sudo::protocol::Frame &frame)
 		return true;
 	default:
 		return false;
+	}
+}
+
+void Session::relay()
+{
+	has_moved_ = false;
+	if (command_ == nullptr) {
+		return;
+	}
+	const auto room = static_cast<std::uint32_t>(fs::SOCKET_BUFFER - std::min<std::size_t>(outbox_.size(), fs::SOCKET_BUFFER));
+	std::string output;
+	std::string errors;
+	has_moved_ = command_->relay(output, errors, room / 2);
+	if (!output.empty()) {
+		send(sudo::protocol::Kind::OUTPUT, output);
+	}
+	if (!errors.empty()) {
+		send(sudo::protocol::Kind::ERRORS, errors);
+	}
+	if (const auto taken = command_->taken_input(); tells_taken_ && taken != 0) {
+		send(sudo::protocol::Kind::TAKEN, sudo::protocol::encode_number(taken));
+	}
+	if (const auto code = command_->exit_code()) {
+		send(sudo::protocol::Kind::EXIT, sudo::protocol::encode_number(*code));
+		command_.reset();
+		is_closing_ = true;
 	}
 }
 
@@ -268,23 +362,7 @@ bool Session::step()
 			break;
 		}
 	}
-	if (command_ != nullptr) {
-		const auto room = static_cast<std::uint32_t>(fs::SOCKET_BUFFER - std::min<std::size_t>(outbox_.size(), fs::SOCKET_BUFFER));
-		std::string output;
-		std::string errors;
-		command_->relay(output, errors, room / 2);
-		if (!output.empty()) {
-			send(sudo::protocol::Kind::OUTPUT, output);
-		}
-		if (!errors.empty()) {
-			send(sudo::protocol::Kind::ERRORS, errors);
-		}
-		if (const auto code = command_->exit_code()) {
-			send(sudo::protocol::Kind::EXIT, sudo::protocol::encode_number(*code));
-			command_.reset();
-			is_closing_ = true;
-		}
-	}
+	relay();
 	if (login_ != nullptr) {
 		if (const auto code = login_->exit_code()) {
 			send(sudo::protocol::Kind::EXIT, sudo::protocol::encode_number(*code));

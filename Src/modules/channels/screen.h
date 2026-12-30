@@ -45,6 +45,7 @@ bool picture_size(PictureSize &size);
 // What fits on it
 Size size();
 
-bool init();
+// What waits to be drawn, a part at a time: for the boot processor's loop
+void draw_waiting();
 
 } // namespace channels::screen

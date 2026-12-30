@@ -153,11 +153,12 @@ std::span<const std::string_view> unpack_arguments(const std::string_view packed
 	return std::span<const std::string_view>{run_texts.argument_views, count};
 }
 
-// The daemons to any on the screen, every program to the remote ones it made
+// The daemons to any (sbin/sudod to one of sshd's), every program to the
+// remote ones it made
 bool may_lead_to_terminal(const qos::program::Program &caller, const std::uint32_t terminal)
 {
-	if (terminal < channels::TERMINALS) {
-		return caller.clearance <= ::programs::CLEARANCE_DAEMONS;
+	if (terminal < channels::TERMINALS + channels::REMOTE_TERMINALS && caller.clearance <= ::programs::CLEARANCE_DAEMONS) {
+		return true;
 	}
 	const auto owns_remote = qos::symbols::find_export<channels::owns_remote>();
 	return owns_remote != nullptr && owns_remote(caller.number, static_cast<channels::Terminal>(terminal));

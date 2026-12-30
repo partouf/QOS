@@ -17,8 +17,7 @@ passphrase, and only the right passphrase unlocks it.
   the same work, a second later.
 - **The terminal** is the one the asking program's input really is
   (`channels::input_of`), so nobody gets a shell onto someone else's. Only the
-  machine's own (0 to 7): QKernel's `RUN` lets nobody but its maker start
-  a program on a remote one, so not yet inside an SSH session.
+  machine's own (0 to 7); over the network, "Logging in over SSH" below.
 - **The shell** (`etc/passwd`'s) starts with the user's uid and groups
   (`run_as`), the clearance of `userenv::login_clearance`, and an environment of
   its own: `sudod`'s with `HOME`, `SHELL`, `USER` and `LOGNAME`, in the home
@@ -36,6 +35,50 @@ the machine's terminals gets a user: of clearance 5, without a `sudo` key.
 Checked (2026-12-30, QEMU, typed): logging in and out, a wrong password and
 then the right one, root refused; the first user made, the two passwords not
 the same, the name `nobody` refused.
+
+## Logging in over SSH
+
+`ssh anna@HOST` gives anna's shell, with her uid, groups, clearance and home;
+`ssh anna@HOST COMMAND`, `scp` and `sftp` run as her too (the user's choices,
+2026-12-30). Her public keys are in `/users/anna.pub`, in the format of
+OpenSSH's `authorized_keys`, which `sudod` writes:
+
+    sudokey --ssh anna FILE     FILE's keys instead of those there; asks her password
+    sudokey --ssh anna none     no login over SSH
+
+`etc/ssh_allow`, whose keys fitted any name, isn't read any more. A name of
+more than 8 characters has no place for keys (12 characters for a file).
+
+`sshd` keeps clearance 5 and starts nothing itself. It sends `sudod` what the
+client's key signed (RFC 4252: the connection's identifier, the name, the
+key), the signature, and what is wanted (`SSH_LOGIN`; `ssh_logins.cpp`):
+
+- `sudod` checks the signature itself against `/users/NAME.pub`, so `sshd`'s
+  word isn't enough, nor another program's: only a running `sbin/sshd` may ask.
+- each connection's signature counts once. What `sudod` can't know is that the
+  identifier is new: a signature it never saw (from before a restart, or that
+  another server got from the same key) would do, but only from inside `sshd`.
+- a terminal has to be one `sshd` made (`channels::owns_remote`); QKernel's
+  `RUN` lets daemons start programs on those.
+- a command's input and output go through `sudod`, as `sudo`'s do; `TAKEN`
+  keeps the input on its way small. `scp` and `sftp` run `sshd --sftp` as the
+  user, libssh's SFTP server on its standard streams.
+
+libssh doesn't hand a signature on, nor write SFTP to anything but a channel:
+`sshd` puts itself between with the linker's `--wrap` (`signed_logins.cpp`,
+`sftp_server.cpp`), and `libssh_internals.h` declares what the headers leave
+out. Check these at a new version of the port.
+
+Alternatives that weren't taken: name and password in a file encrypted with the
+key (a client's key only signs, it opens nothing for the server; a key on the
+machine could be read by every program), and `sshd` with clearance 2.
+
+Checked (2026-12-30, QEMU, OpenSSH's client): commands with input and exit
+codes, a shell, a terminal, `scp` of 3 MB both ways, `sftp`, two at once, a
+client that leaves; refused: another key, users without keys, root, and by
+`sudod` (with an `sshd` made to cheat) a changed signature, another name, a
+terminal that isn't `sshd`'s, a signature used twice. `sftp`'s `rename` isn't
+there (libssh's server).
 
 ## Users' own keys and passwords
 
@@ -317,8 +360,8 @@ terminal 0-7) or in an SSH session (a remote terminal of sshd's). What QOS
 offers:
 
 - **A terminal by number** (`run::Request::terminal`): a clearance-2 program may
-  name terminals 0 to 7, but a remote terminal only its maker: an SSH
-  caller's can't be named by sudod. And sudod would have to trust the
+  name terminals 0 to 7 (since 2026-12-30, for logins over SSH, remote ones
+  too; when this was chosen, only their maker could). And sudod would have to trust the
   caller's word for which terminal is its own.
 - **Passing descriptors** (`fs::send_passing`) passes local sockets,
   listeners and memory tokens, not a program's standard streams.
