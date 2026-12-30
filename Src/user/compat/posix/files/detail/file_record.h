@@ -52,6 +52,13 @@ std::string fs_path(const char *path);
 // number: short enough for every volume), every open file of it following;
 // whether one was open (else unlink removes it)
 bool move_open_away(std::string_view name);
+// Mode and owner of what name (as fs takes it) is itself: 0, or -1 with
+// errno. A volume that keeps none (QOS's own, FAT) takes the x bits as
+// fs::EXECUTABLE, and any owner without keeping it (chown, files.cpp)
+int change_mode(const std::string &name, mode_t mode);
+int change_owner(const std::string &name, uid_t user, gid_t group);
+// What name was just made with, as open and mkdir got it: less umask's bits
+void give_mode(const std::string &name, mode_t mode);
 // stat's fields for the entry at path (as fs takes it): its times from
 // fs::modified, the same for st_mtime, st_atime and st_ctime (fs keeps one);
 // st_ino from the path (file_record.cpp, inode_of)

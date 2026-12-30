@@ -12,6 +12,7 @@
 #include "qos/text_line.h"
 #include "qos/modules/debug.h"
 #include "qos/modules/fs.h"
+#include "qos/modules/programs.h"
 #include "qos/modules/uptime.h"
 
 #include <algorithm>
@@ -19,10 +20,54 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace fs::layers::ext4_detail {
 
 constexpr std::uint32_t COMMIT_DELAY_MS = 1000;
+
+// The calling program's (0 and 0 for the kernel and modules)
+ext4::Owner caller()
+{
+	programs::User user{};
+	static_cast<void>(programs::user(programs::current(), user));
+	return {user.uid, user.gid};
+}
+
+bool is_caller_in(const std::uint32_t group)
+{
+	programs::User user{};
+	if (!programs::user(programs::current(), user)) {
+		return false;
+	}
+	std::vector<std::uint32_t> further(user.group_count);
+	static_cast<void>(programs::user(programs::current(), user, further));
+	return group == user.gid || std::ranges::contains(further, group);
+}
+
+// What wanted makes of an inode's mode and owner, if the caller may have it
+// so, by Unix's rules: uid 0 anything; the owner the mode, and the group to
+// one the owner is in
+bool take_wanted(const ext4::Inode &inode, const Ownership &wanted, Ownership &result)
+{
+	result = {
+		wanted.mode == AS_IT_IS ? inode.mode & ext4::PERMISSION_BITS : wanted.mode & ext4::PERMISSION_BITS,
+		wanted.user == AS_IT_IS ? inode.user() : wanted.user,
+		wanted.group == AS_IT_IS ? inode.group() : wanted.group,
+	};
+	const auto user = caller().user;
+	if (user != 0 && (user != inode.user() || result.user != inode.user()
+		|| (result.group != inode.group() && !is_caller_in(result.group)))) {
+		return false;
+	}
+	// a program that runs as its owner doesn't get another one that way
+	constexpr std::uint32_t SET_USER_AND_GROUP = 06000;
+	const bool has_new_owner = wanted.user != AS_IT_IS || wanted.group != AS_IT_IS;
+	if (has_new_owner && wanted.mode == AS_IT_IS && inode.kind() == ext4::FileKind::REGULAR) {
+		result.mode &= ~SET_USER_AND_GROUP;
+	}
+	return true;
+}
 
 Type type_of(const ext4::FileKind kind)
 {
@@ -222,13 +267,13 @@ std::uint32_t Ext4Layer::write(std::uint32_t, const std::string_view path, const
 
 bool Ext4Layer::create(std::uint32_t, const std::string_view path)
 {
-	return logged("create in ", path, {}, change([&](ext4::Change &change) { return change.make(path, ext4::FileKind::REGULAR); }));
+	return logged("create in ", path, {}, change([&](ext4::Change &change) { return change.make(path, ext4::FileKind::REGULAR, ext4_detail::caller()); }));
 }
 
 bool Ext4Layer::make_directory(std::uint32_t, const std::string_view path)
 {
 	return logged("make_directory in ", path, {},
-		change([&](ext4::Change &change) { return change.make(path, ext4::FileKind::DIRECTORY); }));
+		change([&](ext4::Change &change) { return change.make(path, ext4::FileKind::DIRECTORY, ext4_detail::caller()); }));
 }
 
 bool Ext4Layer::truncate(std::uint32_t, const std::string_view path, const std::uint64_t size)
@@ -254,6 +299,26 @@ bool Ext4Layer::set_flags(const std::uint32_t program, const std::string_view pa
 	const bool is_executable = (flags & EXECUTABLE) != 0;
 	return logged(is_executable ? "set executable in " : "set not executable in ", path, {},
 		change([&](ext4::Change &change) { return change.set_executable(path, is_executable); }));
+}
+
+OwnershipResult Ext4Layer::set_ownership(const std::string_view path, const Ownership &wanted)
+{
+	bool may_have = true;
+	const auto result = change([&](ext4::Change &change) {
+		ext4::Node node;
+		if (!change.lookup(path, node)) {
+			return ext4::Result::NOT_FOUND;
+		}
+		Ownership whole;
+		may_have = ext4_detail::take_wanted(node.inode, wanted, whole);
+		return may_have ? change.set_ownership(path, whole.mode, {whole.user, whole.group}) : ext4::Result::REFUSED;
+	});
+	logged("set ownership in ", path, {}, result);
+	if (result == ext4::Result::DONE) {
+		return OwnershipResult::DONE;
+	}
+	return result == ext4::Result::NOT_FOUND ? OwnershipResult::NOT_FOUND
+		: may_have ? OwnershipResult::FAILED : OwnershipResult::NOT_THE_CALLERS;
 }
 
 bool Ext4Layer::attach(std::uint32_t)

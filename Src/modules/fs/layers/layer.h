@@ -40,6 +40,9 @@ public:
 	// A file's Entry::flags (fs::set_flags): a layer that keeps none
 	// accepts only the flags the file has (same_flags)
 	virtual bool set_flags(std::uint32_t program, std::string_view path, std::uint32_t flags) = 0;
+	// Its mode and owner (fs::set_ownership), for the calling program: unless
+	// a layer keeps them, NOT_KEPT
+	virtual OwnershipResult set_ownership(std::string_view path, const Ownership &wanted);
 	// The program mounts this layer: whether it can (the layer may make
 	// what it holds for the program now)
 	virtual bool attach(std::uint32_t program) = 0;

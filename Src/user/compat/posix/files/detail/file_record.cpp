@@ -127,7 +127,8 @@ int fill_status(const fs::Entry &entry, const std::string_view path, struct stat
 	status->st_ino = inode_of(path);
 	const bool is_directory = entry.type == fs::Type::DIRECTORY;
 	const bool is_executable = is_directory || (entry.flags & fs::EXECUTABLE) != 0;
-	status->st_mode = (is_directory ? S_IFDIR : S_IFREG) | S_IRUSR | S_IRGRP | S_IROTH
+	const bool may_change = entry.clearance >= qos::runtime::clearance() && (entry.flags & fs::CORE) == 0;
+	status->st_mode = (is_directory ? S_IFDIR : S_IFREG) | S_IRUSR | S_IRGRP | S_IROTH | (may_change ? S_IWUSR : 0)
 		| (is_executable ? S_IXUSR | S_IXGRP | S_IXOTH : 0);
 	if (entry.type == fs::Type::LINK) {
 		status->st_mode = S_IFLNK | S_IRWXU | S_IRWXG | S_IRWXO;	// as Linux shows links; size: the target's length
@@ -138,6 +139,11 @@ int fill_status(const fs::Entry &entry, const std::string_view path, struct stat
 	}
 	if (entry.type == fs::Type::STREAM) {
 		status->st_mode = S_IFIFO | S_IRUSR | S_IWUSR;
+	}
+	if (fs::Ownership ownership; fs::ownership(path, ownership)) {
+		status->st_mode = (status->st_mode & S_IFMT) | ownership.mode;
+		status->st_uid = ownership.user;
+		status->st_gid = ownership.group;
 	}
 	status->st_size = entry.size == fs::NO_SIZE ? 0 : entry.size;
 	status->st_nlink = 1;

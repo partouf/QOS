@@ -31,6 +31,7 @@ namespace ext4_image {
 
 using ext4::Result;
 
+constexpr fs::ext4::Owner OWNER{1000, 70000};
 constexpr std::uint32_t NOW = 1798500000;
 
 struct Item {
@@ -206,12 +207,25 @@ private:
 		return result == Result::DONE;
 	}
 
+	void check_ownership(const std::string &path, const std::uint32_t permissions, const ext4::Owner owner)
+	{
+		ext4::Node node;
+		check(volume_.lookup(path, node) && (node.inode.mode & ext4::PERMISSION_BITS) == permissions
+			&& node.inode.user() == owner.user && node.inode.group() == owner.group, "ownership of " + path);
+	}
+
 	void make(const bool is_directory)
 	{
 		const auto path = some_path();
 		const auto kind = is_directory ? ext4::FileKind::DIRECTORY : ext4::FileKind::REGULAR;
-		if (apply("make " + path, !model.contains(path), [&](ext4::Change &change) { return change.make(path, kind); })) {
+		if (apply("make " + path, !model.contains(path), [&](ext4::Change &change) { return change.make(path, kind, OWNER); })) {
 			model[path].is_directory = is_directory;
+			check_ownership(path, is_directory ? 0755 : 0644, OWNER);
+			const ext4::Owner other{0, 0xFFFFFFFE};
+			const std::uint32_t mode = is_directory ? 01750 : 01640;
+			if (apply("ownership " + path, true, [&](ext4::Change &change) { return change.set_ownership(path, mode, other); })) {
+				check_ownership(path, mode, other);
+			}
 		}
 	}
 
@@ -483,7 +497,7 @@ void full(const std::string &path)
 		std::uint32_t done = 0;
 		for (;; ++count) {
 			const auto name = "file " + std::to_string(count);
-			if (ext4::apply(volume, NOW, [&](ext4::Change &change) { return change.make(name, ext4::FileKind::REGULAR); }) != Result::DONE) {
+			if (ext4::apply(volume, NOW, [&](ext4::Change &change) { return change.make(name, ext4::FileKind::REGULAR, OWNER); }) != Result::DONE) {
 				break;
 			}
 			const auto result = ext4::apply(volume, NOW, [&](ext4::Change &change) { return change.write(name, 0, bytes_of(data), done); });
@@ -554,7 +568,7 @@ void grow(const std::string &path, const int names)
 	open_to_change(volume, image);
 	const auto name_of = [](const int number) { return "many/" + std::to_string(number) + std::string(200, 'n'); };
 	const auto make = [&](const std::string &name, const ext4::FileKind kind) {
-		return ext4::apply(volume, NOW, [&](ext4::Change &change) { return change.make(name, kind); });
+		return ext4::apply(volume, NOW, [&](ext4::Change &change) { return change.make(name, kind, OWNER); });
 	};
 	const auto check_names = [&](const int step, const std::string &when) {
 		int found = 0;
@@ -622,7 +636,7 @@ void failing(const std::string &path)
 			const auto name = "f" + std::to_string(i);
 			std::uint32_t done = 0;
 			const auto make = [&](ext4::Change &change) {
-				const auto result = change.make(name, ext4::FileKind::REGULAR);
+				const auto result = change.make(name, ext4::FileKind::REGULAR, OWNER);
 				return result == Result::DONE ? change.write(name, 0, bytes_of("some contents"), done) : result;
 			};
 			const bool is_done = ext4::apply(volume, NOW, make) == Result::DONE;

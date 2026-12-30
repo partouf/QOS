@@ -229,6 +229,16 @@ struct Inode {
 	std::uint64_t size() const { return wide(size_high, size_low); }
 	std::uint32_t user() const { return std::uint32_t{user_high} << 16 | user_low; }
 	std::uint32_t group() const { return std::uint32_t{group_high} << 16 | group_low; }
+	void set_user(const std::uint32_t user)
+	{
+		user_low = static_cast<std::uint16_t>(user);
+		user_high = static_cast<std::uint16_t>(user >> 16);
+	}
+	void set_group(const std::uint32_t group)
+	{
+		group_low = static_cast<std::uint16_t>(group);
+		group_high = static_cast<std::uint16_t>(group >> 16);
+	}
 	void set_size(const std::uint64_t size)
 	{
 		size_low = static_cast<std::uint32_t>(size);

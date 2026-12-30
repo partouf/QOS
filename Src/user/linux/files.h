@@ -88,6 +88,8 @@ std::int32_t access_at(std::uint32_t directory, const char *path, std::uint32_t 
 std::int32_t make_directory_at(std::uint32_t directory, const char *path, std::uint32_t mode);
 std::int32_t rename_at(std::uint32_t from_directory, const char *from, std::uint32_t to_directory, const char *to);
 std::int32_t remove_at(std::uint32_t directory, const char *path, std::uint32_t flags);	// unlinkat
+// fchownat, or fchown with path nullptr
+std::int32_t change_owner_at(std::uint32_t directory, const char *path, std::uint32_t user, std::uint32_t group, std::uint32_t flags);
 std::int32_t change_mode_at(std::uint32_t directory, const char *path, std::uint32_t mode);
 std::int32_t touch_at(std::uint32_t directory, const char *path);	// utimensat: QOS keeps no times; path nullptr: directory's file itself
 std::int32_t truncate(const char *path, std::uint64_t size);

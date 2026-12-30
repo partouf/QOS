@@ -9,6 +9,11 @@
 
 namespace fs::layers {
 
+OwnershipResult Layer::set_ownership(std::string_view, const Ownership &)
+{
+	return OwnershipResult::NOT_KEPT;
+}
+
 bool Layer::keeps_links() const
 {
 	return false;

@@ -42,6 +42,7 @@ public:
 	std::uint32_t target(std::uint32_t program, std::string_view path, std::span<char> out) override;
 	bool space(std::uint32_t program, Space &space) override;
 	bool set_flags(std::uint32_t program, std::string_view path, std::uint32_t flags) override;
+	OwnershipResult set_ownership(std::string_view path, const Ownership &wanted) override;
 	bool attach(std::uint32_t program) override;
 	void forget(std::uint32_t program) override;
 

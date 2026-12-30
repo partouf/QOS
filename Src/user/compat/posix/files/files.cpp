@@ -45,6 +45,11 @@
 #include "files/detail/file_kinds.h"
 #include "files/detail/file_record.h"
 
+// Not in every module fs these programs run on
+namespace fs {
+[[gnu::weak, gnu::nodirect_extern_access]] OwnershipResult set_ownership(std::string_view path, std::span<const char> wanted);
+} // namespace fs
+
 namespace qos::posix::files {
 
 constinit const descriptors::Operations STANDARD_OPERATIONS{
@@ -81,8 +86,7 @@ Place place_of(const descriptors::OpenFile number)
 
 namespace qos::posix::files::detail {
 
-// umask's: of a new file's mode, only the execute bits it leaves mean
-// something (fs::EXECUTABLE)
+// umask's
 constinit mode_t creation_mask = 022;
 
 // The path of an open file or directory, as POSIX calls take it (absolute);
@@ -102,9 +106,9 @@ std::optional<std::string> posix_path_of(const int fd)
 
 } // namespace qos::posix::files::detail
 
-// A file made here (O_CREAT) is executable if mode, less umask's bits, has
-// an execute bit, as POSIX makes a file with mode (scp and sftp uploads,
-// compilers' output)
+// A file made here (O_CREAT) gets mode, less umask's bits; where only
+// fs::EXECUTABLE is kept, that if one of its x bits is left (scp and sftp
+// uploads, compilers' output)
 int open(const char *path, const int flags, ...)
 {
 	namespace detail = qos::posix::files::detail;
@@ -171,9 +175,8 @@ int open(const char *path, const int flags, ...)
 		descriptors::release(fd);
 		return descriptors::failed(qos::posix::paths::why_not_made(name));
 	}
-	if (!exists && (mode & ~detail::creation_mask & (S_IXUSR | S_IXGRP | S_IXOTH)) != 0) {
-		// a place that keeps no flags (a layer) makes the file all the same
-		static_cast<void>(fs::set_flags(name, fs::EXECUTABLE));
+	if (!exists) {
+		detail::give_mode(std::string{name}, mode);
 	}
 	auto *const path_copy = static_cast<char *>(malloc(name.size() == 0 ? 1 : name.size()));
 	if (path_copy == nullptr) {
@@ -304,9 +307,56 @@ ssize_t readlink(const char *path, char *into, const size_t size)
 
 namespace qos::posix::files::detail {
 
-// chmod of a path as fs takes it (from the root, no leading '/')
+// 0 where the module fs hasn't it
+constexpr fs::OwnershipResult (*SET_OWNERSHIP)(std::string_view, std::span<const char>) = fs::set_ownership;
+
+fs::OwnershipResult set_ownership(const std::string &name, const fs::Ownership &wanted)
+{
+	if (SET_OWNERSHIP == nullptr) {
+		return fs::exists(name) ? fs::OwnershipResult::NOT_KEPT : fs::OwnershipResult::NOT_FOUND;
+	}
+	return fs::set_ownership(name, wanted);
+}
+
+// The answer for all but NOT_KEPT
+int answer(const fs::OwnershipResult result)
+{
+	namespace descriptors = qos::posix::descriptors;
+	switch (result) {
+	case fs::OwnershipResult::NOT_FOUND: return descriptors::failed(ENOENT);
+	case fs::OwnershipResult::NOT_THE_CALLERS: return descriptors::failed(EPERM);
+	case fs::OwnershipResult::FAILED: return descriptors::failed(EROFS);
+	case fs::OwnershipResult::NOT_KEPT:
+	case fs::OwnershipResult::DONE: break;
+	}
+	return 0;
+}
+
+int change_owner(const std::string &name, const uid_t user, const gid_t group)
+{
+	return answer(set_ownership(name, {fs::AS_IT_IS, user, group}));
+}
+
+void give_mode(const std::string &name, const mode_t mode)
+{
+	auto left = mode & 07777 & ~creation_mask;
+	fs::Ownership made;
+	if (fs::ownership(name, made)) {
+		left |= made.mode & S_ISGID;	// a directory's, from the one it is in
+		static_cast<void>(set_ownership(name, {left, fs::AS_IT_IS, fs::AS_IT_IS}));
+	} else if (fs::Entry entry; (left & (S_IXUSR | S_IXGRP | S_IXOTH)) != 0 && fs::status(name, entry)
+		&& entry.type == fs::Type::REGULAR) {
+		// a place that keeps no flags (a layer) has the file all the same
+		static_cast<void>(fs::set_flags(name, fs::EXECUTABLE));
+	}
+}
+
 int change_mode(const std::string &name, const mode_t mode)
 {
+	const auto result = set_ownership(name, {mode & 07777, fs::AS_IT_IS, fs::AS_IT_IS});
+	if (result != fs::OwnershipResult::NOT_KEPT) {
+		return answer(result);
+	}
 	fs::Entry entry;
 	if (!fs::status(name, entry)) {
 		return qos::posix::descriptors::failed(ENOENT);
@@ -321,32 +371,35 @@ int change_mode(const std::string &name, const mode_t mode)
 
 } // namespace qos::posix::files::detail
 
-// QOS keeps one permission, "executable" (fs::EXECUTABLE): any x bit of
-// mode asks for it, none takes it away; the rest of mode means nothing
-// here. A directory is accepted as it is.
+// On ext4 the mode; elsewhere QOS keeps one permission, "executable"
+// (fs::EXECUTABLE): any x bit of mode asks for it, none takes it away; the
+// rest means nothing there, and a directory is accepted as it is.
 int chmod(const char *path, const mode_t mode)
 {
 	namespace detail = qos::posix::files::detail;
 	if (path == nullptr) {
 		return qos::posix::descriptors::failed(EFAULT);
 	}
-	return detail::change_mode(detail::fs_path(path), mode);
+	const auto followed = qos::posix::paths::follow(path);
+	return followed ? detail::change_mode(std::string{followed->path}, mode) : qos::posix::descriptors::failed(ELOOP);
 }
-
 
 // chmod of an open file's path (the standard streams have no flags: EINVAL)
 int fchmod(const int fd, const mode_t mode)
 {
 	namespace descriptors = qos::posix::descriptors;
-	const auto *operations = descriptors::operations_of(fd);
-	if (operations != &qos::posix::files::FILE_OPERATIONS) {
-		return descriptors::failed(operations == nullptr ? EBADF : EINVAL);
+	const auto path = qos::posix::files::detail::posix_path_of(fd);
+	return path ? qos::posix::files::detail::change_mode(path->substr(1), mode) : -1;
+}
+
+// What isn't a file or directory has no owner to change: accepted
+int fchown(const int fd, const uid_t user, const gid_t group)
+{
+	const auto path = qos::posix::files::detail::posix_path_of(fd);
+	if (!path) {
+		return errno == EBADF ? -1 : 0;
 	}
-	// the open file's path is as fs takes it already (from the root, no
-	// leading '/'): not through chmod, which would read it from the
-	// working directory
-	const std::string path{qos::posix::files::detail::file_of(descriptors::open_file_of(fd)).path_view()};
-	return qos::posix::files::detail::change_mode(path, mode);
+	return qos::posix::files::detail::change_owner(path->substr(1), user, group);
 }
 
 // The volume path is on (fs::space): its units (sectors or clusters) as
@@ -424,8 +477,6 @@ int rename(const char *from, const char *to)
 	return qos::posix::descriptors::failed(may_take ? qos::posix::paths::why_not_made(target) : EACCES);
 }
 
-// QOS keeps no modes besides "executable" (chmod): of the mask only the
-// execute bits count, for the files open makes
 mode_t umask(const mode_t mask)
 {
 	auto &current = qos::posix::files::detail::creation_mask;
@@ -434,29 +485,26 @@ mode_t umask(const mode_t mask)
 	return previous;
 }
 
-// QOS's files have no owner (an owning clearance that follows the program that
-// made them, which chown doesn't change; stat says root's): any
-// owner is accepted and nothing is changed, as Linux's FAT does with its
-// "quiet" option, so tar and the like can unpack another machine's
-// archives (the user's choice, 2026-12-23). Only for file systems without
-// owners (QOS's own, FAT): one that has them (ext4, when QOS has it) must
-// get full support, chown setting the owner for real.
-int chown(const char *path, const uid_t, const gid_t)
+// On ext4 for real (fs::set_ownership). QOS's own volume and FAT keep no
+// owner (stat says root's): there any is accepted and nothing is changed, as
+// Linux's FAT does with its "quiet" option, so tar and the like can unpack
+// another machine's archives (the user's choice, 2026-12-23).
+int chown(const char *path, const uid_t user, const gid_t group)
 {
 	namespace descriptors = qos::posix::descriptors;
 	if (path == nullptr) {
 		return descriptors::failed(EFAULT);
 	}
-	const auto name = qos::posix::files::detail::fs_path(path);
-	if (!name.empty() && !fs::exists(name)) {	// "": the root
-		return descriptors::failed(ENOENT);
-	}
-	return 0;
+	const auto followed = qos::posix::paths::follow(path);
+	return followed ? qos::posix::files::detail::change_owner(std::string{followed->path}, user, group) : descriptors::failed(ELOOP);
 }
 
 int lchown(const char *path, const uid_t user, const gid_t group)
 {
-	return chown(path, user, group);
+	if (path == nullptr) {
+		return qos::posix::descriptors::failed(EFAULT);
+	}
+	return qos::posix::files::detail::change_owner(qos::posix::files::detail::fs_path(path), user, group);
 }
 
 namespace qos::posix::files::detail {

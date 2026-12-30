@@ -111,11 +111,18 @@ void Change::stamp(std::uint32_t &seconds, std::uint32_t &extra) const
 	extra = now_ > 0x7FFFFFFF ? 1 : 0;
 }
 
-void Change::touch(Node &node) const
+void Change::stamp_changed(Node &node) const
 {
 	auto &inode = node.inode;
 	std::uint32_t none = 0;
 	stamp(inode.changed, inode.has_up_to(offsetof(Inode, changed_extra) + 4) ? inode.changed_extra : none);
+}
+
+void Change::touch(Node &node) const
+{
+	stamp_changed(node);
+	auto &inode = node.inode;
+	std::uint32_t none = 0;
 	stamp(inode.modified, inode.has_up_to(offsetof(Inode, modified_extra) + 4) ? inode.modified_extra : none);
 }
 
@@ -173,7 +180,7 @@ Result Change::find_file(const std::string_view path, Node &file)
 	return file.inode.kind() == FileKind::REGULAR && may_change(file) ? Result::DONE : Result::REFUSED;
 }
 
-Result Change::new_node(const FileKind kind, const Node &directory, Node &node)
+Result Change::new_node(const FileKind kind, const Node &directory, const Owner owner, Node &node)
 {
 	const bool is_directory = kind == FileKind::DIRECTORY;
 	if (const auto result = allocate_inode(directory.number, is_directory, node.number); result != Result::DONE) {
@@ -197,10 +204,8 @@ Result Change::new_node(const FileKind kind, const Node &directory, Node &node)
 	auto &inode = node.inode;
 	inode.mode = static_cast<std::uint16_t>(static_cast<std::uint32_t>(kind) << 12
 		| (is_directory ? detail::DIRECTORY_MODE | (from.mode & detail::SET_GROUP) : detail::FILE_MODE));
-	inode.user_low = from.user_low;
-	inode.user_high = from.user_high;
-	inode.group_low = from.group_low;
-	inode.group_high = from.group_high;
+	inode.set_user(owner.user);
+	inode.set_group((from.mode & detail::SET_GROUP) != 0 ? from.group() : owner.group);
 	inode.links = is_directory ? 2 : 1;
 	inode.flags = HAS_EXTENTS;
 	inode.generation = generation;
@@ -215,7 +220,7 @@ Result Change::new_node(const FileKind kind, const Node &directory, Node &node)
 	return Result::DONE;
 }
 
-Result Change::make(const std::string_view path, const FileKind kind)
+Result Change::make(const std::string_view path, const FileKind kind, const Owner owner)
 {
 	Node directory;
 	std::string_view name;
@@ -230,7 +235,7 @@ Result Change::make(const std::string_view path, const FileKind kind)
 		return there == Search::FOUND ? Result::EXISTS : Result::FAILED;
 	}
 	Node node;
-	if (const auto result = new_node(kind, directory, node); result != Result::DONE) {
+	if (const auto result = new_node(kind, directory, owner, node); result != Result::DONE) {
 		return result;
 	}
 	if (kind == FileKind::DIRECTORY) {
@@ -356,9 +361,25 @@ Result Change::set_executable(const std::string_view path, const bool is_executa
 	}
 	// for whoever may read it, as chmod +x does
 	mode = static_cast<std::uint16_t>(is_executable ? mode | ((mode & 0444) >> 2) | 0100 : mode & ~EXECUTE_BITS);
-	std::uint32_t none = 0;
-	stamp(file.inode.changed, file.inode.has_up_to(offsetof(Inode, changed_extra) + 4) ? file.inode.changed_extra : none);
+	stamp_changed(file);
 	return store(file) ? Result::DONE : Result::FAILED;
+}
+
+Result Change::set_ownership(const std::string_view path, const std::uint32_t permissions, const Owner owner)
+{
+	Node node;
+	if (!lookup(path, node)) {
+		return Result::NOT_FOUND;
+	}
+	if (!may_change(node)) {
+		return Result::REFUSED;
+	}
+	auto &inode = node.inode;
+	inode.mode = static_cast<std::uint16_t>((inode.mode & ~PERMISSION_BITS) | (permissions & PERMISSION_BITS));
+	inode.set_user(owner.user);
+	inode.set_group(owner.group);
+	stamp_changed(node);
+	return store(node) ? Result::DONE : Result::FAILED;
 }
 
 Result Change::drop_attributes(Node &node)

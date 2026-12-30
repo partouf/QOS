@@ -397,16 +397,6 @@ int flock(const int fd, const int operation)
 	return qos::posix::files::locks::whole_file(fd, operation);
 }
 
-// As chown (files.cpp): any owner accepted, nothing changed
-int fchown(const int fd, const uid_t, const gid_t)
-{
-	namespace descriptors = qos::posix::descriptors;
-	if (descriptors::operations_of(fd) == nullptr) {
-		return descriptors::failed(EBADF);
-	}
-	return 0;
-}
-
 int dup(const int fd)
 {
 	return qos::posix::descriptors::detail::duplicate(fd, 0);

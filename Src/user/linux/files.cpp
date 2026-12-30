@@ -603,6 +603,21 @@ std::int32_t change_mode_at(const std::uint32_t directory, const char *path, con
 	return translation::result_of(fchmodat(translation::directory(directory), detail::place_of(directory, path).c_str(), mode, 0));
 }
 
+std::int32_t change_owner_at(const std::uint32_t directory, const char *path, const std::uint32_t user, const std::uint32_t group,
+	const std::uint32_t flags)
+{
+	const int descriptor = translation::directory(directory);
+	const auto place = path == nullptr || path[0] == '\0' ? std::string{} : detail::place_of(directory, path);
+	const int options = translation::at_flags(flags);
+	struct stat status;
+	const bool is_open_one = path == nullptr || (path[0] == '\0' && (options & AT_EMPTY_PATH) != 0);
+	if ((is_open_one ? fstat(descriptor, &status) : fstatat(descriptor, place.c_str(), &status, options)) != 0) {
+		return -translation::linux_error(errno);
+	}
+	const int done = is_open_one ? fchown(descriptor, user, group) : fchownat(descriptor, place.c_str(), user, group, options);
+	return translation::result_of(done);
+}
+
 std::int32_t touch_at(const std::uint32_t directory, const char *path)
 {
 	struct stat status;
@@ -801,11 +816,7 @@ std::int32_t status_at(const std::uint32_t directory, const char *path, const st
 	into.links = static_cast<std::uint32_t>(status.st_nlink);
 	into.user = static_cast<std::uint32_t>(status.st_uid);
 	into.group = static_cast<std::uint32_t>(status.st_gid);
-	// Linux's values. QOS's C library gives files and directories no write
-	// bits; here every file is root's, who may write it (QOS itself says no
-	// where it may not): editors take a file without them for read-only
-	const bool is_writable_kind = S_ISREG(status.st_mode) || S_ISDIR(status.st_mode);
-	into.mode = static_cast<std::uint16_t>(status.st_mode | (is_writable_kind ? S_IWUSR : 0));
+	into.mode = static_cast<std::uint16_t>(status.st_mode);
 	into.inode = named ? detail::inode_of(*named) : place.empty() ? detail::inode_of(descriptor) : detail::inode_of(place.c_str());
 	into.size = static_cast<std::uint64_t>(status.st_size);
 	constexpr std::uint32_t STATUS_BLOCK = 512;	// statx's unit, whatever the file system's; libposix leaves st_blocks 0

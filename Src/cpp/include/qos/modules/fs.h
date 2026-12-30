@@ -362,7 +362,8 @@ static_assert(sizeof(Entry) == 24);
 std::uint32_t modified(std::string_view path);
 
 // Whose a file is and who may do what with it, as its volume has it for
-// Unix (ext4). Only told: QOS goes by its own clearances (Entry::clearance)
+// Unix (ext4): what the calling program makes there is its user's. QOS goes by
+// its own clearances (Entry::clearance), not by these
 struct Ownership {
 	std::uint32_t mode;	// the permission bits, 07777: rwxrwxrwx, and set-user, set-group and sticky
 	std::uint32_t user;
@@ -378,6 +379,27 @@ static_assert(sizeof(Ownership) == 12);
 [[nodiscard]] inline bool ownership(const std::string_view path, Ownership &ownership)
 {
 	return fs::ownership(path, std::span<char>{reinterpret_cast<char *>(&ownership), sizeof(ownership)});
+}
+
+constexpr std::uint32_t AS_IT_IS = 0xFFFFFFFF;	// set_ownership: this one stays
+
+enum class OwnershipResult : std::uint32_t {
+	DONE = 0,
+	NOT_FOUND = 1,
+	NOT_KEPT = 2,			// its volume keeps none (QOS's own, FAT)
+	NOT_THE_CALLERS = 3,	// only uid 0 and, but for giving it away, its owner may
+	FAILED = 4,				// a read-only volume, or the disk
+};
+
+// fs::set_ownership(path, wanted) -> whether what path names (a link itself)
+// has these now, each unless AS_IT_IS: exactly sizeof(Ownership) bytes. uid 0
+// may change all; a file's owner its mode, and its group to one of the
+// owner's groups. A new owner takes the set-user and set-group bits off a file.
+[[nodiscard]] OwnershipResult set_ownership(std::string_view path, std::span<const char> wanted);
+
+[[nodiscard]] inline OwnershipResult set_ownership(const std::string_view path, const Ownership &wanted)
+{
+	return fs::set_ownership(path, std::span<const char>{reinterpret_cast<const char *>(&wanted), sizeof(wanted)});
 }
 
 [[nodiscard]] inline bool mount_point(const std::uint32_t index, Entry &entry)

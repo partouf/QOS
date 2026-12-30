@@ -34,19 +34,28 @@ enum class Result : std::uint8_t {
 	FAILED,		// the disk, damage, no memory
 };
 
+// Whose a file is
+struct Owner {
+	std::uint32_t user;
+	std::uint32_t group;
+};
+
 class Change final : public Reader {
 public:
 	// now: seconds since 1970, for the times of what changes
 	Change(Volume &volume, std::uint32_t now);
 
-	// A new empty file or directory, its owner the directory's
-	Result make(std::string_view path, FileKind kind);
+	// A new empty file or directory, owner's (in a set-group directory the
+	// group is that one's)
+	Result make(std::string_view path, FileKind kind, Owner owner);
 	// data into the file from offset, at most its size; done: how much of
 	// it, less than all if the volume is full
 	Result write(std::string_view path, std::uint64_t offset, std::span<const std::byte> data, std::uint32_t &done);
 	// The file cut to size, at most what it is
 	Result truncate(std::string_view path, std::uint64_t size);
 	Result set_executable(std::string_view path, bool is_executable);
+	// Of anything at path itself; permissions: PERMISSION_BITS
+	Result set_ownership(std::string_view path, std::uint32_t permissions, Owner owner);
 	// A file, link, ... or an empty directory
 	Result remove(std::string_view path);
 	// What is at to is replaced: a directory by a directory, if it is empty,
@@ -67,10 +76,11 @@ private:
 	// Inodes
 	bool store(const Node &node);
 	void stamp(std::uint32_t &seconds, std::uint32_t &extra) const;
-	void touch(Node &node) const;	// its contents changed now
+	void stamp_changed(Node &node) const;	// its inode changed now
+	void touch(Node &node) const;			// its contents too
 	void add_blocks(Node &node, std::int64_t count) const;
 	static bool may_change(const Node &node);
-	Result new_node(FileKind kind, const Node &directory, Node &node);
+	Result new_node(FileKind kind, const Node &directory, Owner owner, Node &node);
 	Result drop_link(Node &node);
 	Result erase(Node &node);	// the inode and all it has
 	Result drop_attributes(Node &node);

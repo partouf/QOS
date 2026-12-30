@@ -27,6 +27,7 @@
 
 #include "qos/abi/syscall.h"
 #include "qos/modules/memory.h"
+#include "qos/modules/userenv.h"
 #include "qos/runtime/heap.h"
 #include "qos/runtime/program.h"
 #include "qos/runtime/programs.h"
@@ -37,7 +38,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <span>
+#include <string>
 #include <string_view>
+
+// 0 with a module userenv of before users
+namespace userenv {
+[[gnu::weak, gnu::nodirect_extern_access]] std::uint32_t user_text(std::uint32_t uid, UserText which, std::span<char> buffer);
+} // namespace userenv
 
 namespace qos::posix::process::detail {
 
@@ -333,16 +341,37 @@ int getgroups(const int size, gid_t *groups)
 	return count;
 }
 
-// Nobody logs in on QOS: a program runs without a login name
-extern "C" int getlogin_r(char *, size_t)	// <unistd.h> declares it only with _POSIX_THREAD_SAFE_FUNCTIONS
+// The name of the program's user (the module userenv, from etc/passwd)
+extern "C" int getlogin_r(char *name, const size_t size)	// <unistd.h> declares it only with _POSIX_THREAD_SAFE_FUNCTIONS
 {
-	return ENXIO;
+	constexpr std::uint32_t (*USER_TEXT)(std::uint32_t, userenv::UserText, std::span<char>) = userenv::user_text;
+	if (USER_TEXT == nullptr) {
+		return ENXIO;
+	}
+	const auto length = userenv::user_text(getuid(), userenv::UserText::NAME, {name, size});
+	if (length == userenv::FAILED) {
+		return ENXIO;
+	}
+	if (length >= size) {
+		return ERANGE;
+	}
+	name[length] = '\0';
+	return 0;
 }
 
 char *getlogin()
 {
-	errno = getlogin_r(nullptr, 0);
-	return nullptr;
+	static std::string name;
+	int error = ERANGE;
+	for (std::size_t size = 32; error == ERANGE; size *= 2) {
+		name.resize(size);
+		error = getlogin_r(name.data(), name.size());
+	}
+	if (error != 0) {
+		errno = error;
+		return nullptr;
+	}
+	return name.data();
 }
 
 // exec isn't there yet (programs are started with qos::runtime::run, a

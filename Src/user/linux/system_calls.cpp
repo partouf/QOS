@@ -136,6 +136,7 @@ linux_system_call_entry:
 
 namespace linux_layer::system_calls::detail {
 
+constexpr std::uint32_t NOT_FOLLOWED = 0x100;	// AT_SYMLINK_NOFOLLOW, as Linux has it
 constexpr std::uint32_t WORKING_DIRECTORY = 0xFFFFFF9C;	// AT_FDCWD, for the calls without a directory
 constexpr std::uint32_t REMOVE_DIRECTORY = 0x200;	// AT_REMOVEDIR
 constexpr std::uint32_t NOT_FOLLOWING = 0x100;	// AT_SYMLINK_NOFOLLOW
@@ -152,13 +153,6 @@ std::int32_t not_there(const std::uint32_t number)
 		reported.set(number);
 	}
 	return -translation::linux_error(ENOSYS);
-}
-
-// Every file is root's here (files.cpp), which can't be changed
-std::int32_t change_owner(const std::uint32_t user, const std::uint32_t group)
-{
-	constexpr std::uint32_t AS_IT_IS = 0xFFFFFFFF;
-	return (user == 0 || user == AS_IT_IS) && (group == 0 || group == AS_IT_IS) ? 0 : -EPERM;
 }
 
 // An argument that is an address, as what it leads to
@@ -399,19 +393,19 @@ bool has_null_path(const Registers &registers)
 	case calls::FALLOCATE: return files::allocate(a, b, static_cast<std::int64_t>(c), static_cast<std::int64_t>(d));
 	case calls::STATFS: return files::file_system_of(to<const char>(a), *to<files::FileSystemStatus>(b));
 	case calls::FSTATFS: return files::file_system_of(static_cast<std::uint32_t>(a), *to<files::FileSystemStatus>(b));
-	case calls::CHOWN:
-	case calls::LCHOWN:
-	case calls::FCHOWN: return calls::change_owner(b, c);
+	case calls::CHOWN: return files::change_owner_at(calls::WORKING_DIRECTORY, to<const char>(a), b, c, 0);
+	case calls::LCHOWN: return files::change_owner_at(calls::WORKING_DIRECTORY, to<const char>(a), b, c, calls::NOT_FOLLOWED);
+	case calls::FCHOWN: return files::change_owner_at(a, nullptr, b, c, 0);
 #else
 	case calls::TRUNCATE64: return files::truncate(to<const char>(a), std::uint64_t{c} << 32 | b);
 	case calls::FTRUNCATE64: return files::truncate(a, std::uint64_t{c} << 32 | b);
 	case calls::FALLOCATE:
 		return files::allocate(a, b, static_cast<std::int64_t>(std::uint64_t{d} << 32 | c), static_cast<std::int64_t>(std::uint64_t{f} << 32 | e));
-	case calls::CHOWN32:
-	case calls::LCHOWN32:
-	case calls::FCHOWN32: return calls::change_owner(b, c);
+	case calls::CHOWN32: return files::change_owner_at(calls::WORKING_DIRECTORY, to<const char>(a), b, c, 0);
+	case calls::LCHOWN32: return files::change_owner_at(calls::WORKING_DIRECTORY, to<const char>(a), b, c, calls::NOT_FOLLOWED);
+	case calls::FCHOWN32: return files::change_owner_at(a, nullptr, b, c, 0);
 #endif
-	case calls::FCHOWNAT: return calls::change_owner(c, d);
+	case calls::FCHOWNAT: return files::change_owner_at(a, to<const char>(b), c, d, e);
 	case calls::FSYNC: return result_of(fsync(static_cast<int>(a)));
 #if defined(__x86_64__)
 	case calls::FCNTL: return files::control(a, b, c);

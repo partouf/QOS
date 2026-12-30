@@ -1,6 +1,6 @@
 # ext4
 
-ext4 in the module `fs`, next to FAT (`Docs/Fat32.md`): built, reading and writing a volume. Not yet: replaying a journal, links followed on a path, owners and modes other than shown; what is a plan is at the end. The format, explained and with structures to compare with: `/opt/git/ext4explore` on the build machine (`ext4-from-the-basics.md`, `writing-ext4.md`), from the Linux kernel's ext4 documentation.
+ext4 in the module `fs`, next to FAT (`Docs/Fat32.md`): built, reading and writing a volume. Not yet: replaying a journal, links followed on a path; what is a plan is at the end. The format, explained and with structures to compare with: `/opt/git/ext4explore` on the build machine (`ext4-from-the-basics.md`, `writing-ext4.md`), from the Linux kernel's ext4 documentation.
 
 ## Using it
 
@@ -10,8 +10,8 @@ A partition with ext4 is mounted when it is named, as other partitions are (`Doc
 |---|---|
 | Names | bytes; upper and lower case differ (not on FAT) |
 | Executable | any of the mode's `x` bits; other modes and owners aren't looked at: every file is with clearance 9, as on FAT, and none is a module |
-| New files | mode 644, directories 755, owner and group those of the directory they are made in; `fs::EXECUTABLE` sets and clears the `x` bits (for whoever may read the file) |
-| Mode and owners | shown: `ls -l` has the mode, uid and gid (`fs::ownership`; nothing goes by them, and they can't be set but for the `x` bits) |
+| New files | mode 644, directories 755 (libposix and `bin/linux` then give them the program's mode, less its umask); owner and group the user's whose program makes them (root's for modules), in a set-group directory that one's group; `fs::EXECUTABLE` sets and clears the `x` bits (for whoever may read the file) |
+| Mode and owners | kept and shown (`ls -l`, `stat`; `fs::ownership`), and changed by `chmod` and `chown` of libposix and `bin/linux` (`fs::set_ownership`), by Unix's rules: uid 0 anything, the owner the mode, and the group to one of the owner's. QOS doesn't go by them: any program may still read and change any file there |
 | Links | shown as links (`fs::Type::LINK`), `fs::target` gives where they lead; a path through one isn't followed yet, and none can be made; removed and renamed as themselves |
 | Devices, FIFOs, sockets | shown, not readable; removed and renamed |
 | Free room | all of it: the blocks Linux reserves for root are used too |
@@ -80,7 +80,7 @@ A single damaged directory or inode doesn't stop the mount: what needs it fails.
 ## What comes next
 
 1. **Replaying the journal**, for volumes cut off in the middle of a commit; read-only, the replayed blocks stay in memory. Clearing the orphan list goes with it.
-2. **Links followed on a path and made, and real metadata:** inode numbers and times too, as mode and owners through `fs::ownership`, and used by libposix and `bin/linux`. `chown` and `chmod` must then be real on ext4, not accepted silently as on FAT. Hard links.
+2. **Links followed on a path and made, and the rest of the metadata:** inode numbers and times set by programs. Hard links.
 3. **`fsync`** that commits.
 4. **Speed** (lookups remembered, as FAT's; room set aside for a file that grows) and perhaps an ext4 `mkfs`.
 
@@ -88,5 +88,5 @@ On the way: `locks.cpp` compares paths in lower case, so on ext4 locks on `a` an
 
 Open, the user's choices:
 
-- **Owners.** (a) kept and shown, QOS's clearances decide who may do what; (b) mapped onto QOS's clearances: a disk made elsewhere can then claim a privileged one; (c) Linux's rules, which needs users, so logins first. Until then every program may change every file, as on FAT.
+- **Owners.** (a) kept and shown, QOS's clearances decide who may do what; (b) mapped onto QOS's clearances: a disk made elsewhere can then claim a privileged one; (c) Linux's rules (there are users now). It is (a) so far, so every program may change every file, as on FAT.
 - **What it is for:** reading and writing Linux's disks, or in place of FAT32 on `/data` (then `disk.cpp` must look for ext4 there too).

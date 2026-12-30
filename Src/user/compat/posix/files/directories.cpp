@@ -7,6 +7,7 @@
 #include "descriptors.h"
 #include "files/directory_descriptors.h"
 #include "files/paths.h"
+#include "files/detail/file_record.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -142,7 +143,7 @@ int closedir(DIR *directory)
 // EEXIST; in a directory of the QOS format (directories only in its root):
 // ENOTSUP; otherwise why it couldn't be made (paths::why_not_made: no
 // parent directory ENOENT, not the program's to change EACCES, else ENOSPC)
-int mkdir(const char *path, mode_t)
+int mkdir(const char *path, const mode_t mode)
 {
 	if (path == nullptr) {
 		errno = EFAULT;
@@ -162,6 +163,7 @@ int mkdir(const char *path, mode_t)
 		errno = is_nested_on_qos ? ENOTSUP : qos::posix::paths::why_not_made(name);
 		return -1;
 	}
+	qos::posix::files::detail::give_mode(name, mode);
 	return 0;
 }
 

@@ -7,6 +7,8 @@
 // read and written.
 #include "descriptors.h"
 #include "files/directory_descriptors.h"
+#include "files/paths.h"
+#include "qos/runtime/program.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -22,7 +24,14 @@ int access(const char *path, const int mode)
 		return -1;
 	}
 	// X_OK asks for a program (fs::EXECUTABLE, chmod's x bits) or a directory
-	if ((mode & X_OK) != 0 && (status.st_mode & S_IXUSR) == 0 && !S_ISDIR(status.st_mode)) {
+	if ((mode & X_OK) != 0 && (status.st_mode & (S_IXUSR | S_IXGRP | S_IXOTH)) == 0 && !S_ISDIR(status.st_mode)) {
+		errno = EACCES;
+		return -1;
+	}
+	// W_OK by clearance, which is what fs goes by, on ext4 too
+	const auto followed = qos::posix::paths::follow(path);
+	if ((mode & W_OK) != 0 && followed && followed->entry && (S_ISREG(status.st_mode) || S_ISDIR(status.st_mode))
+		&& followed->entry->clearance < qos::runtime::clearance()) {
 		errno = EACCES;
 		return -1;
 	}
@@ -92,6 +101,18 @@ int fchmodat(const int dirfd, const char *path, const mode_t mode, int)
 {
 	const auto whole = qos::posix::directory_descriptors::path_from(dirfd, path);
 	return whole ? chmod(whole->c_str(), mode) : -1;
+}
+
+int fchownat(const int dirfd, const char *path, const uid_t user, const gid_t group, const int flags)
+{
+	if (path != nullptr && path[0] == '\0' && (flags & AT_EMPTY_PATH) != 0) {
+		return fchown(dirfd, user, group);
+	}
+	const auto whole = qos::posix::directory_descriptors::path_from(dirfd, path);
+	if (!whole) {
+		return -1;
+	}
+	return (flags & AT_SYMLINK_NOFOLLOW) != 0 ? lchown(whole->c_str(), user, group) : chown(whole->c_str(), user, group);
 }
 
 // No links on QOS's file systems: link's and symlink's answer (files.cpp),
