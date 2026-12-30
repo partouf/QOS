@@ -95,7 +95,7 @@ the data partition too. The user's choices, and why:
   the port, would move under the programs using it.
 - **Both ways of naming one:** `etc/mounts.conf`, read by `fs` at boot only
   (a change counts at the next restart), and `sbin/mount` while QOS runs
-  (gone at the next restart).
+  (gone at the next restart, unless saved with `--save`, below).
 - **Seen by every program:** at the top of the path space
   (`/backup`), not per program.
 - **Only at boot** for the file: a partition made or formatted later
@@ -110,8 +110,8 @@ comments. An example:
 
 ```
 # NAME   PARTITION                                         [read-only]
-backup   guid 0FC63DAF-8483-4772-8E79-3D69D8477DE4         # a GPT partition's unique GUID (bin/partitions -v), not its type
-photos   mbr 0x5EED1234 2 read-only                        # an MBR disk's signature (bin/partitions) and the partition's number
+backup   guid 0FC63DAF-8483-4772-8E79-3D69D8477DE4         # a GPT partition's unique GUID, as mount shows it (or bin/partitions -v), not its type
+photos   mbr 0x5EED1234 2 read-only                        # an MBR disk's signature (mount shows it) and the partition's number
 scratch  disk 1 partition 2                                # ata's disk number: depends on the port or position
 ```
 

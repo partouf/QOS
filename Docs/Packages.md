@@ -463,6 +463,10 @@ the package `pkg` (`tools/pkg_stage_pkg.sh`). Never in them: `probe`,
   but the old `startup`, the second with the new one and a need of the new
   `qos-bin` and `qos-sbin`. `pkg upgrade` takes the first by itself, and the
   rest after the restart. Tested so from 0.1.3 to 0.1.5, to the first login.
+- **`qos-system` 0.1.10 mounts `/data` only by a line in `etc/mounts.conf`**
+  (`Docs/PartitionedDisk.md`): a machine from before needs it before the
+  restart, or homes and packages are out of reach until it is there. `pkg`
+  doesn't add it.
 
 Tested (64-bit, a copy of an installed disk, the mock, 2026-12-29):
 installed, upgraded, restarted by `sbin/reboot` with the new QKernel and

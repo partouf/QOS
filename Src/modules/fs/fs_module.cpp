@@ -52,8 +52,8 @@ std::uint32_t init(const qos::module_api::Environment &environment)
 	if (!mounts::mount_for_everyone(STREAMS, layers::stream_layer())) {
 		return 1;
 	}
-	links::reload();
 	volume_mounts::mount_configured();
+	links::reload();	// a link may be in a directory of a volume
 	if (!volume_mounts::start_committing()) {
 		debug::print("fs: no background work: changes to ext4 volumes wait for their unmount or a restart\n");
 	}
@@ -567,7 +567,11 @@ fs::MountResult fs::mount_volume(const std::string_view point, const std::string
 	if (!request || request->point != point) {
 		return MountResult::BAD_LINE;
 	}
-	return volume_mounts::mount(*request, VolumeOrigin::COMMAND);
+	const auto result = volume_mounts::mount(*request, VolumeOrigin::COMMAND);
+	if (result == MountResult::DONE) {
+		links::reload();	// those in its directories
+	}
+	return result;
 }
 
 fs::MountResult fs::unmount_volume(const std::string_view point)

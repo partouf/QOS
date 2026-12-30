@@ -388,9 +388,12 @@ Names for other paths, the same for every program, where the disk has
 nothing: `etc/ssl` for `data/etc/ssl`, so that OpenSSL's `/etc/ssl/cert.pem`
 (a directory the QOS volume can't hold under `etc`) is a file on the data
 partition. Not a layer that is mounted: a table in `fs` (`links.cpp`),
-`fs::LINKS_FILE` read at `fs`'s start and again at `fs::reload_links()`.
-The program `ln` writes the file and then asks for that (`ln -s TARGET LINK`,
-`ln -d LINK`, `ln` lists them; `UserPrograms.md`).
+`fs::LINKS_FILE` read at `fs`'s start, once the volumes of
+`etc/mounts.conf` are mounted (links may lie in them), again when another is
+mounted and at `fs::reload_links()`.
+The program `ln` writes the file and then asks for that, for a link that
+isn't on a volume with links of its own (`ln -s TARGET LINK`, `ln -d LINK`,
+`ln` lists them; `UserPrograms.md`).
 
 The file: a line each, the link's path and its target, both from the root
 (a leading `/` is allowed), `#` for comments:

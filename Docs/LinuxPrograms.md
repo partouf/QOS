@@ -230,8 +230,8 @@ thread only; `exit_group` the program, from any thread.
   `ITIMER_PROF` count the program's processor time, which QOS doesn't
   measure: refused with `EINVAL`. git's progress display ticks with it.
 - **`link`, `symlink`, `linkat`, `symlinkat`**: libposix's answer: what Linux
-  checks first (`EEXIST`, `ENOENT`, `ENOTDIR`); a symbolic link on a FAT volume
-  mounted for every program is made (the volume keeps it, since 2026-12-24,
+  checks first (`EEXIST`, `ENOENT`, `ENOTDIR`); a symbolic link on ext4 or a FAT
+  volume mounted for every program is made (the volume keeps it,
   `Docs/FsLayers.md`, "Links"); elsewhere, and for a hard link, `EPERM`, as
   Linux's on a file system that has none (vfat).
 - **`mprotect`** of the heap's pages (glibc's thread stacks and their guard
