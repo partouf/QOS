@@ -100,6 +100,14 @@ enum class Search : std::uint8_t {
 	DAMAGED,	// it can't be said
 };
 
+struct Asker;	// ext4_access.h
+
+enum class Reached : std::uint8_t {
+	FOUND,
+	ABSENT,
+	REFUSED,	// a directory on the way isn't the asker's to go through
+};
+
 class Reader {
 public:
 	const Layout &layout() const { return layout_; }
@@ -109,6 +117,8 @@ public:
 	// What path ("a/b/c" from the root, "" the root) names; a link itself,
 	// not what it leads to, and no path goes through one
 	bool lookup(std::string_view path, Node &node);
+	// The same on behalf of asker (nullptr: nobody's rights are looked at)
+	Reached reach(std::string_view path, const Asker *asker, Node &node);
 	Search find(const Node &directory, std::string_view name, EntryPlace &place);
 
 	// Up to out.size() bytes of the regular file node from offset into out;

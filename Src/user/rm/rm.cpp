@@ -98,10 +98,11 @@ bool remove(const std::string_view given, const bool is_forced, const bool is_re
 	const auto path = qos::runtime::paths::fs_path(given);
 	fs::Entry entry;
 	if (!fs::status(path, entry)) {
-		if (!is_forced) {
-			filetools::report(PROGRAM, given, "no such file");
+		if (is_forced && !filetools::is_out_of_reach(path)) {
+			return true;
 		}
-		return is_forced;
+		filetools::report(PROGRAM, given, filetools::why_not_found(path));
+		return false;
 	}
 	if (entry.type != fs::Type::DIRECTORY) {
 		return remove_file(given, path);

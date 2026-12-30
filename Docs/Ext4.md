@@ -9,9 +9,10 @@ A partition with ext4 is mounted when it is named, as other partitions are (`Doc
 | | |
 |---|---|
 | Names | bytes; upper and lower case differ (not on FAT) |
-| Executable | any of the mode's `x` bits; other modes and owners aren't looked at: every file is with clearance 9, as on FAT, and none is a module |
-| New files | mode 644, directories 755 (libposix and `bin/linux` then give them the program's mode, less its umask); owner and group the user's whose program makes them (root's for modules), in a set-group directory that one's group; `fs::EXECUTABLE` sets and clears the `x` bits (for whoever may read the file) |
-| Mode and owners | kept and shown (`ls -l`, `stat`; `fs::ownership`), and changed by `chmod` and `chown` of libposix and `bin/linux` (`fs::set_ownership`), by Unix's rules: uid 0 anything, the owner the mode, and the group to one of the owner's. QOS doesn't go by them: any program may still read and change any file there |
+| Executable | `fs::EXECUTABLE`: the asking program may run it by its mode. Every file is with clearance 9, as on FAT, and none is a module |
+| New files | mode 644, directories 755 (libposix and `bin/linux` then give them the program's mode, less its umask); owner and group the user's whose program makes them (root's for modules), in a set-group directory that one's group; `fs::EXECUTABLE` sets and clears the `x` bits (for whoever may read the file), only for its owner |
+| Mode and owners | kept and shown (`ls -l`, `stat`; `fs::ownership`), and changed by `chmod` and `chown` of libposix and `bin/linux` (`fs::set_ownership`), by Unix's rules: clearance 0 to 3 anything, the owner the mode, and the group to one of the owner's |
+| Who may do what | Linux's rules, by the mode, for the program's user and groups: the owner's bits, else the group's, else the others'; `x` on every directory on the way; `w` and `x` on a directory to make, remove and rename in it, in a sticky one only one's own. **Clearance 0 to 3 gets past them, uid 0 as such doesn't** ("Enforcing modes") |
 | Links | shown as links (`fs::Type::LINK`), `fs::target` gives where they lead; a path through one isn't followed yet, and none can be made; removed and renamed as themselves |
 | Devices, FIFOs, sockets | shown, not readable; removed and renamed |
 | Free room | all of it: the blocks Linux reserves for root are used too |
@@ -86,7 +87,18 @@ A single damaged directory or inode doesn't stop the mount: what needs it fails.
 
 On the way: `locks.cpp` compares paths in lower case, so on ext4 locks on `a` and `A` are one.
 
+### Enforcing modes
+
+`ext4/ext4_access.cpp` has the rules, `Ext4Layer` asks them in every call, for changes in the same step as the change.
+
+- **Who gets past: clearance 0 to 3** (`sudo`, daemons, modules), the user's choice of 2026-12-30, over uid 0 as on Linux: `sshd` has uid 0 with clearance 5 and `sbin/wayland` with 4, and a hole in them shouldn't open everybody's files. For them files of uid 0 are their own, no more. Nobody runs a file without any `x` bit.
+- **fs has no open files:** every read and write names the path. So the owner may always read and write a file's contents, whatever its mode, as NFS servers do it: git makes its files with mode 444 and then fills them. Opening is where the mode counts, and the opener asks: `fs::access`, in libposix's `open` (`bin/linux` with it) and the runtime's `File`. It protects nobody less: the owner may `chmod` it anyway. Other differences from Linux: a mode taken away counts at once, also for files that are open, and running a file takes `r` besides `x`.
+- **A refusal** is `false` or `fs::FAILED`, as if nothing were there; `fs::access(path, 0)` tells the two apart (libposix's `EACCES` and `ENOENT`).
+- FAT and the QOS volume go by clearances, as before. A raw disk (`ata`) isn't covered: that is for the clearances that get past anyway.
+
+Tests: `tools/tests/run.sh access`; in QOS `data/test/usertest DIRECTORY CLOSED OPEN_TO_ALL` as a user (the comment at its top).
+
 Open, the user's choices:
 
-- **Owners.** (a) kept and shown, QOS's clearances decide who may do what; (b) mapped onto QOS's clearances: a disk made elsewhere can then claim a privileged one; (c) Linux's rules (there are users now). It is (a) so far, so every program may change every file, as on FAT.
+- **Owners: (c), the user's choice of 2026-12-30** ("Enforcing modes"). There were: (a) kept and shown, QOS's clearances decide who may do what; (b) mapped onto QOS's clearances: a disk made elsewhere can then claim a privileged one; (c) Linux's rules (there are users now).
 - **What it is for:** reading and writing Linux's disks, or in place of FAT32 on `/data` (then `disk.cpp` must look for ext4 there too).

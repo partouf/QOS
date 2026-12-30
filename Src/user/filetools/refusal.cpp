@@ -1,6 +1,7 @@
 #include "refusal.h"
 
 #include "qos/runtime/format.h"
+#include "qos/runtime/paths.h"
 #include "qos/runtime/print.h"
 #include "qos/runtime/program.h"
 
@@ -11,6 +12,11 @@ namespace filetools::detail {
 std::string clearance_refusal(const std::string_view path, const std::uint32_t clearance)
 {
 	return fmt::format("{} requires clearance {}, this program has clearance {}", shown(path), clearance, qos::runtime::clearance());
+}
+
+std::string mode_refusal(const std::string_view path)
+{
+	return fmt::format("not allowed by the mode of {}, or of a directory above it (ls -l)", shown(path));
 }
 
 } // namespace filetools::detail
@@ -63,6 +69,9 @@ std::optional<std::string> why_unchangeable(const std::string_view path)
 	if (entry->clearance < qos::runtime::clearance()) {
 		return detail::clearance_refusal(path, entry->clearance);
 	}
+	if (entry->type != fs::Type::LINK && qos::runtime::paths::access(path, fs::MAY_WRITE) == fs::AccessResult::REFUSED) {
+		return detail::mode_refusal(path);
+	}
 	return std::nullopt;
 }
 
@@ -70,17 +79,23 @@ std::optional<std::string> why_directory_unchangeable(const std::string_view pat
 {
 	const auto directory = directory_of(path);
 	if (!volume_of(directory).empty() && directory.find('/') == std::string_view::npos) {
+		if (qos::runtime::paths::access(directory, fs::MAY_WRITE | fs::MAY_EXECUTE) == fs::AccessResult::REFUSED) {
+			return detail::mode_refusal(directory);
+		}
 		return std::nullopt;	// a mount point: its layer decides
 	}
 	const auto entry = status_of(directory);
 	if (!entry) {
-		return fmt::format("no directory {}", shown(directory));
+		return is_out_of_reach(directory) ? detail::mode_refusal(directory) : fmt::format("no directory {}", shown(directory));
 	}
 	if (entry->type != fs::Type::DIRECTORY) {
 		return fmt::format("{} is not a directory", shown(directory));
 	}
 	if (entry->clearance < qos::runtime::clearance()) {
 		return detail::clearance_refusal(directory, entry->clearance);
+	}
+	if (qos::runtime::paths::access(directory, fs::MAY_WRITE | fs::MAY_EXECUTE) == fs::AccessResult::REFUSED) {
+		return detail::mode_refusal(directory);
 	}
 	return std::nullopt;
 }
@@ -93,11 +108,24 @@ std::optional<std::string> why_refused(const std::string_view path)
 	return why_directory_unchangeable(path);
 }
 
+bool is_out_of_reach(const std::string_view path)
+{
+	return qos::runtime::paths::access(path, 0) == fs::AccessResult::REFUSED;
+}
+
+std::string why_not_found(const std::string_view path)
+{
+	return is_out_of_reach(path) ? detail::mode_refusal(path) : "no such file";
+}
+
 std::string why_directory_not_removed(const std::string_view path)
 {
 	fs::Entry entry;
 	if (fs::entry(path, 0, entry)) {
 		return "not empty";
+	}
+	if (qos::runtime::paths::access(path, fs::MAY_READ) == fs::AccessResult::REFUSED) {
+		return "perhaps not empty: " + detail::mode_refusal(path);
 	}
 	if (volume_of(path) == path) {
 		return "a mount point (umount takes it away)";

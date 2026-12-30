@@ -31,6 +31,7 @@
 
 #include "qos/modules/channels.h"
 #include "qos/modules/fs.h"
+#include "qos/runtime/paths.h"
 #include "qos/runtime/program.h"
 #include "qos/runtime/stream.h"
 
@@ -133,13 +134,17 @@ int open(const char *path, const int flags, ...)
 	const bool can_write = access == O_WRONLY || access == O_RDWR;
 	const bool is_root = name.empty() && path[0] != '\0';	// "/" and the like: fs's ""
 	if (is_root || (entry && entry->type == fs::Type::DIRECTORY)) {	// a directory descriptor: read only
-		return can_write ? descriptors::failed(EISDIR) : qos::posix::directory_descriptors::open(name);
+		if (can_write) {
+			return descriptors::failed(EISDIR);
+		}
+		return qos::runtime::paths::access(name, fs::MAY_READ) == fs::AccessResult::ALLOWED
+			? qos::posix::directory_descriptors::open(name) : descriptors::failed(EACCES);
 	}
 	if (name.empty()) {
 		return descriptors::failed(ENOENT);
 	}
 	if ((flags & O_DIRECTORY) != 0) {
-		return descriptors::failed(entry ? ENOTDIR : ENOENT);
+		return descriptors::failed(entry ? ENOTDIR : qos::posix::paths::why_missing(name));
 	}
 	if (entry && entry->type == fs::Type::STREAM) {
 		return qos::posix::fifos::open(name, access, flags);	// as a named pipe
@@ -150,15 +155,13 @@ int open(const char *path, const int flags, ...)
 	const bool is_device = entry && entry->type == fs::Type::DEVICE;	// /dev/null: never made, never truncated
 	const bool exists = is_device || (entry && entry->type == fs::Type::REGULAR);
 	if (!exists && (flags & O_CREAT) == 0) {
-		return descriptors::failed(ENOENT);
+		return descriptors::failed(qos::posix::paths::why_missing(name));
 	}
 	if (exists && (flags & O_CREAT) != 0 && (flags & O_EXCL) != 0) {
 		return descriptors::failed(EEXIST);
 	}
-	// for writing only a file the program's clearance may change (fs.h: of its
-	// clearance or a higher number, not a core file), as POSIX open checks
-	if (can_write && exists && !is_device
-		&& (entry->clearance < qos::runtime::clearance() || (entry->flags & fs::CORE) != 0)) {
+	const auto wanted = (access != O_WRONLY ? fs::MAY_READ : 0) | (can_write ? fs::MAY_WRITE : 0);
+	if (exists && !is_device && qos::runtime::paths::access(name, wanted) != fs::AccessResult::ALLOWED) {
 		return descriptors::failed(EACCES);
 	}
 	const int fd = descriptors::allocate(qos::posix::files::FILE_OPERATIONS);
@@ -208,7 +211,7 @@ int stat(const char *path, struct stat *status)
 		return qos::posix::descriptors::failed(ELOOP);
 	}
 	if (!followed->entry) {
-		return qos::posix::descriptors::failed(ENOENT);
+		return qos::posix::descriptors::failed(qos::posix::paths::why_missing(followed->path));
 	}
 	return detail::fill_status(*followed->entry, followed->path, status);
 }
@@ -223,7 +226,7 @@ int unlink(const char *path)
 	if (detail::move_open_away(name) || fs::remove(name)) {
 		return 0;
 	}
-	return qos::posix::descriptors::failed(fs::exists(name) ? EACCES : ENOENT);	// there, but not the caller's to remove
+	return qos::posix::descriptors::failed(fs::exists(name) ? EACCES : qos::posix::paths::why_missing(name));	// there, but not the caller's to remove
 }
 
 // A longer file is filled with zeros at its end, a shorter one cut
@@ -279,7 +282,7 @@ int lstat(const char *path, struct stat *status)
 	fs::Entry entry;
 	const auto place = detail::fs_path(path);
 	if (!fs::status(place, entry)) {
-		return qos::posix::descriptors::failed(ENOENT);
+		return qos::posix::descriptors::failed(qos::posix::paths::why_missing(place));
 	}
 	return detail::fill_status(entry, place, status);
 }
@@ -296,7 +299,7 @@ ssize_t readlink(const char *path, char *into, const size_t size)
 	const auto name = detail::fs_path(path);
 	fs::Entry entry;
 	if (!fs::status(name, entry)) {
-		return qos::posix::descriptors::failed(ENOENT);
+		return qos::posix::descriptors::failed(qos::posix::paths::why_missing(name));
 	}
 	const auto length = entry.type == fs::Type::LINK ? fs::target(name, std::span<char>{into, size}) : fs::FAILED;
 	if (length == fs::FAILED) {
@@ -359,7 +362,7 @@ int change_mode(const std::string &name, const mode_t mode)
 	}
 	fs::Entry entry;
 	if (!fs::status(name, entry)) {
-		return qos::posix::descriptors::failed(ENOENT);
+		return qos::posix::descriptors::failed(qos::posix::paths::why_missing(name));
 	}
 	if (entry.type == fs::Type::DIRECTORY) {
 		return 0;
@@ -442,7 +445,7 @@ int rename(const char *from, const char *to)
 	const auto target = detail::fs_path(to);
 	fs::Entry from_entry;
 	if (!fs::status(source, from_entry)) {
-		return qos::posix::descriptors::failed(ENOENT);
+		return qos::posix::descriptors::failed(qos::posix::paths::why_missing(source));
 	}
 	const bool moves_directory = from_entry.type == fs::Type::DIRECTORY;
 	if (!moves_directory && from_entry.type != fs::Type::REGULAR && from_entry.type != fs::Type::LINK) {
@@ -468,6 +471,14 @@ int rename(const char *from, const char *to)
 	}
 	if (fs::rename(source, target)) {
 		return 0;
+	}
+	const auto may_change_in = [](const std::string_view path) {
+		const auto slash = path.rfind('/');
+		return qos::runtime::paths::access(slash == std::string_view::npos ? std::string_view{} : path.substr(0, slash),
+			fs::MAY_WRITE | fs::MAY_EXECUTE) == fs::AccessResult::ALLOWED;
+	};
+	if (!may_change_in(source) || !may_change_in(target)) {
+		return qos::posix::descriptors::failed(EACCES);
 	}
 	// EXDEV: the caller (mv) copies the directory instead
 	if (moves_directory) {

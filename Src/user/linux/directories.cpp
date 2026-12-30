@@ -13,6 +13,7 @@
 #include <memory>
 #include <string_view>
 #include <sys/stat.h>
+#include <unistd.h>
 #include <vector>
 
 namespace linux_layer::directories::detail {
@@ -84,7 +85,7 @@ void make_list(Directory &directory)
 
 namespace linux_layer::directories {
 
-std::int32_t open(const char *path, const int flags)
+std::int32_t open(const char *path, const int flags, const bool is_only_path)
 {
 	struct stat status;
 	if (stat(path, &status) != 0) {
@@ -95,6 +96,9 @@ std::int32_t open(const char *path, const int flags)
 	}
 	if ((flags & O_ACCMODE) != O_RDONLY) {
 		return -EISDIR;
+	}
+	if (!is_only_path && access(path, R_OK) != 0) {
+		return -translation::linux_error(errno);
 	}
 	const std::unique_ptr<char, decltype(&std::free)> absolute{realpath(path, nullptr), &std::free};
 	if (absolute == nullptr) {

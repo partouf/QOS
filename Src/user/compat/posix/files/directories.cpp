@@ -18,6 +18,7 @@
 #include <unistd.h>
 
 #include "qos/modules/fs.h"
+#include "qos/runtime/paths.h"
 
 #include <cstddef>
 #include <cstring>
@@ -49,9 +50,13 @@ DIR *opendir(const char *path)
 		fs::Entry entry;
 		const bool exists = fs::status(name, entry);
 		if (!exists || entry.type != fs::Type::DIRECTORY) {
-			errno = exists ? ENOTDIR : ENOENT;
+			errno = exists ? ENOTDIR : qos::posix::paths::why_missing(name);
 			return nullptr;
 		}
+	}
+	if (qos::runtime::paths::access(name, fs::MAY_READ) != fs::AccessResult::ALLOWED) {
+		errno = EACCES;
+		return nullptr;
 	}
 	// its path in buf, DIR's last member: room behind it for a longer one
 	const auto beyond = name.size() > sizeof(DIR::buf) ? name.size() - sizeof(DIR::buf) : 0;
@@ -178,7 +183,7 @@ int rmdir(const char *path)
 	const auto where = qos::posix::paths::fs_path(path);
 	fs::Entry entry;
 	if (!fs::status(where, entry)) {
-		errno = ENOENT;
+		errno = qos::posix::paths::why_missing(where);
 		return -1;
 	}
 	if (entry.type != fs::Type::DIRECTORY) {

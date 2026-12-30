@@ -362,8 +362,9 @@ static_assert(sizeof(Entry) == 24);
 std::uint32_t modified(std::string_view path);
 
 // Whose a file is and who may do what with it, as its volume has it for
-// Unix (ext4): what the calling program makes there is its user's. QOS goes by
-// its own clearances (Entry::clearance), not by these
+// Unix (ext4): what the calling program makes there is its user's. fs goes by
+// these there, by Unix's rules, but for programs of clearance 0 to 3, which may
+// do all: that counts, not uid 0. Elsewhere it goes by Entry::clearance.
 struct Ownership {
 	std::uint32_t mode;	// the permission bits, 07777: rwxrwxrwx, and set-user, set-group and sticky
 	std::uint32_t user;
@@ -387,13 +388,13 @@ enum class OwnershipResult : std::uint32_t {
 	DONE = 0,
 	NOT_FOUND = 1,
 	NOT_KEPT = 2,			// its volume keeps none (QOS's own, FAT)
-	NOT_THE_CALLERS = 3,	// only uid 0 and, but for giving it away, its owner may
+	NOT_THE_CALLERS = 3,	// only clearance 0 to 3 and, but for giving it away, its owner may
 	FAILED = 4,				// a read-only volume, or the disk
 };
 
 // fs::set_ownership(path, wanted) -> whether what path names (a link itself)
-// has these now, each unless AS_IT_IS: exactly sizeof(Ownership) bytes. uid 0
-// may change all; a file's owner its mode, and its group to one of the
+// has these now, each unless AS_IT_IS: exactly sizeof(Ownership) bytes. Clearance
+// 0 to 3 may change all; a file's owner its mode, and its group to one of the
 // owner's groups. A new owner takes the set-user and set-group bits off a file.
 [[nodiscard]] OwnershipResult set_ownership(std::string_view path, std::span<const char> wanted);
 
@@ -401,6 +402,24 @@ enum class OwnershipResult : std::uint32_t {
 {
 	return fs::set_ownership(path, std::span<const char>{reinterpret_cast<const char *>(&wanted), sizeof(wanted)});
 }
+
+// What a program may want of a file or directory, together
+constexpr std::uint32_t MAY_READ = 4;		// a directory: list it
+constexpr std::uint32_t MAY_WRITE = 2;		// a directory: make, remove and rename in it (with MAY_EXECUTE)
+constexpr std::uint32_t MAY_EXECUTE = 1;	// a directory: go through it
+
+enum class AccessResult : std::uint32_t {
+	ALLOWED = 0,
+	NOT_FOUND = 1,
+	REFUSED = 2,	// also: a directory on the way isn't the program's to go through
+};
+
+// fs::access(path, wanted) -> whether the calling program may do all of
+// wanted (0: only whether it is there and can be reached; the other functions
+// answer a refusal as if nothing were there). To be asked when a file is
+// opened: fs has no open files, so on ext4 its owner may read and write a file
+// whatever its mode says, as a program that made it with mode 444 has to.
+[[nodiscard]] AccessResult access(std::string_view path, std::uint32_t wanted);
 
 [[nodiscard]] inline bool mount_point(const std::uint32_t index, Entry &entry)
 {

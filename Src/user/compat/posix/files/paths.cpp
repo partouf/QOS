@@ -74,6 +74,11 @@ std::string fs_path(const std::string_view path)
 	return qos::runtime::paths::fs_path(path);
 }
 
+int why_missing(const std::string_view path)
+{
+	return qos::runtime::paths::access(path, 0) == fs::AccessResult::REFUSED ? EACCES : ENOENT;
+}
+
 int why_not_made(const std::string_view path)
 {
 	const auto directory = detail::directory_of(path);
@@ -81,14 +86,17 @@ int why_not_made(const std::string_view path)
 		return EACCES;	// the root holds only the core files and the directories
 	}
 	fs::Entry entry;
-	if (!fs::status(directory, entry) || entry.type != fs::Type::DIRECTORY) {
+	if (!fs::status(directory, entry)) {
+		return why_missing(directory);
+	}
+	if (entry.type != fs::Type::DIRECTORY) {
 		return ENOENT;
 	}
 	fs::Space space;
 	if (fs::space(directory, space) && (space.kind == fs::VolumeKind::PROGRAM || space.kind == fs::VolumeKind::DEVICES)) {
 		return EACCES;
 	}
-	return entry.clearance < qos::runtime::clearance() ? EACCES : ENOSPC;
+	return qos::runtime::paths::access(directory, fs::MAY_WRITE | fs::MAY_EXECUTE) == fs::AccessResult::ALLOWED ? ENOSPC : EACCES;
 }
 
 bool are_on_different_volumes(const std::string_view a, const std::string_view b)

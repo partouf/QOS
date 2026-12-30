@@ -349,7 +349,7 @@ std::int32_t open_at(const std::uint32_t directory, const char *path, const std:
 			return translation::result_of(descriptor);
 		}
 	}
-	const auto descriptor = directories::open(place.c_str(), own_flags);
+	const auto descriptor = directories::open(place.c_str(), own_flags, translation::is_only_path(flags));
 	if (descriptor >= 0) {
 		detail::mark(descriptor, (own_flags & O_CLOEXEC) != 0);
 	}
@@ -731,6 +731,9 @@ std::int32_t change_directory(const char *path)
 	}
 	if (!S_ISDIR(status.st_mode)) {
 		return -ENOTDIR;
+	}
+	if (access(place.c_str(), X_OK) != 0) {
+		return -translation::linux_error(errno);
 	}
 	const std::unique_ptr<char, decltype(&std::free)> absolute{realpath(place.c_str(), nullptr), &std::free};
 	if (absolute == nullptr) {

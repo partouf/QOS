@@ -187,6 +187,22 @@ fs::OwnershipResult fs::set_ownership(const std::string_view given, const std::s
 	return fs::exists(path) ? OwnershipResult::NOT_KEPT : OwnershipResult::NOT_FOUND;
 }
 
+fs::AccessResult fs::access(const std::string_view given, const std::uint32_t wanted)
+{
+	const links::Followed followed{given, links::Last::FOLLOW};
+	const auto path = followed.path();
+	if (const auto mounted = mounts::of_caller(path)) {
+		return mounted->layer->access(mounted->program, mounted->relative, wanted);
+	}
+	Listed entry;
+	if (!disk::status(path, entry)) {
+		return AccessResult::NOT_FOUND;
+	}
+	const bool may_write = entry.clearance >= permissions::caller_clearance() && (entry.flags & CORE) == 0;
+	return ((wanted & MAY_WRITE) == 0 || may_write) && ((wanted & MAY_EXECUTE) == 0 || layers::is_executable(entry))
+		? AccessResult::ALLOWED : AccessResult::REFUSED;
+}
+
 std::uint32_t fs::modified(const std::string_view given)
 {
 	const links::Followed followed{given, links::Last::FOLLOW};
@@ -750,6 +766,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<fs::modified>("modified"),
 	qos::module_api::export_function<static_cast<bool (*)(std::string_view, std::span<char>)>(fs::ownership)>("ownership"),
 	qos::module_api::export_function<static_cast<fs::OwnershipResult (*)(std::string_view, std::span<const char>)>(fs::set_ownership)>("set_ownership"),
+	qos::module_api::export_function<fs::access>("access"),
 	qos::module_api::export_function<fs::size>("size"),
 	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::string_view, std::uint64_t, std::span<char>)>(fs::read)>("read"),
 	qos::module_api::export_function<static_cast<std::uint32_t (*)(std::string_view, std::uint64_t, std::span<const char>)>(fs::write)>("write"),

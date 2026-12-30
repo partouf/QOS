@@ -1,8 +1,7 @@
 #pragma once
-// An ext4 volume as a layer of the module fs (ext4_layer.cpp). The same
-// files for every program. Executable: any of the mode's x bits; owners
-// aren't looked at, every file is in CLEARANCE_LOWEST and none is a module
-// (Docs/Ext4.md). Changes reach the disk together, about a second after the
+// An ext4 volume as a layer of the module fs (ext4_layer.cpp). What the
+// calling program may do there: by modes and owners (ext4/ext4_access.h);
+// every file is in CLEARANCE_LOWEST and none is a module (Docs/Ext4.md). Changes reach the disk together, about a second after the
 // first of them.
 #include "ext4/ext4_change.h"
 #include "ext4/ext4_reader.h"
@@ -42,6 +41,7 @@ public:
 	std::uint32_t target(std::uint32_t program, std::string_view path, std::span<char> out) override;
 	bool space(std::uint32_t program, Space &space) override;
 	bool set_flags(std::uint32_t program, std::string_view path, std::uint32_t flags) override;
+	AccessResult access(std::uint32_t program, std::string_view path, std::uint32_t wanted) override;
 	OwnershipResult set_ownership(std::string_view path, const Ownership &wanted) override;
 	bool attach(std::uint32_t program) override;
 	void forget(std::uint32_t program) override;
@@ -50,6 +50,7 @@ private:
 	// operation(ext4::Change &) done, as part of the next commit
 	template <typename Operation>
 	ext4::Result change(Operation operation);
+	ext4::Result make(std::string_view path, ext4::FileKind kind);
 	bool commit_held();	// change_lock_ held
 	bool logged(std::string_view what, std::string_view path, std::string_view to, ext4::Result result) const;
 

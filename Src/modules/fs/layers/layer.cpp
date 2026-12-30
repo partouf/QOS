@@ -9,6 +9,13 @@
 
 namespace fs::layers {
 
+AccessResult Layer::access(const std::uint32_t program, const std::string_view path, const std::uint32_t wanted)
+{
+	Listed entry;
+	return !status(program, path, entry) ? AccessResult::NOT_FOUND
+		: (wanted & MAY_EXECUTE) == 0 || is_executable(entry) ? AccessResult::ALLOWED : AccessResult::REFUSED;
+}
+
 OwnershipResult Layer::set_ownership(std::string_view, const Ownership &)
 {
 	return OwnershipResult::NOT_KEPT;
@@ -37,6 +44,11 @@ Listed entry_named(const std::string_view name, const Type type, const std::uint
 	entry.clearance = CLEARANCE_LOWEST_OF_LAYERS;	// a layer's files are the caller's own (fs.h)
 	entry.name = name;
 	return entry;
+}
+
+bool is_executable(const Listed &entry)
+{
+	return entry.type == Type::DIRECTORY || (entry.flags & EXECUTABLE) != 0;
 }
 
 std::string_view name_of(const std::string_view path)

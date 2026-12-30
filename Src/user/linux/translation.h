@@ -14,6 +14,9 @@ std::int32_t linux_error(int error);
 // Linux's error number (from errno) for -1
 std::int32_t result_of(std::int32_t returned);
 
+// O_PATH: the place, not what is in it (no right to read needed)
+bool is_only_path(std::uint32_t linux_flags);
+
 // open's flags
 int open_flags(std::uint32_t linux_flags);
 

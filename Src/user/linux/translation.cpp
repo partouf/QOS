@@ -15,6 +15,7 @@ constexpr std::uint32_t LINUX_O_NONBLOCK = 0x800;
 constexpr std::uint32_t LINUX_O_DIRECTORY = 0x10000;
 constexpr std::uint32_t LINUX_O_NOFOLLOW = 0x20000;
 constexpr std::uint32_t LINUX_O_CLOEXEC = 0x80000;
+constexpr std::uint32_t LINUX_O_PATH = 0x200000;
 
 constexpr std::uint32_t LINUX_AT_FDCWD = 0xFFFFFF9C;	// -100
 constexpr std::uint32_t LINUX_AT_SYMLINK_NOFOLLOW = 0x100;
@@ -128,6 +129,11 @@ std::int32_t linux_error(const int error)
 std::int32_t result_of(const std::int32_t returned)
 {
 	return returned != -1 ? returned : -linux_error(errno);
+}
+
+bool is_only_path(const std::uint32_t linux_flags)
+{
+	return (linux_flags & detail::LINUX_O_PATH) != 0;
 }
 
 int open_flags(const std::uint32_t linux_flags)

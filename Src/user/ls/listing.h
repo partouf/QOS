@@ -35,6 +35,11 @@ bool leads_to_directory(const Item &item);
 // nothing
 std::optional<Item> find(std::string_view name);
 
+// Whether name isn't there to see because a directory on the way isn't the
+// program's to go through, and whether it may list directory
+bool is_out_of_reach(std::string_view name);
+bool may_list(const Item &directory);
+
 // The entries of the directory item, as options say which (names starting
 // with '.' only with -a or -A; . and .. with -a), in their order (sorted:
 // sort()).

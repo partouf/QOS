@@ -33,7 +33,7 @@ bool remove(const std::string_view given)
 	}
 	const auto entry = filetools::status_of(path);
 	if (!entry) {
-		filetools::report(PROGRAM, given, "no such directory");
+		filetools::report(PROGRAM, given, filetools::why_not_found(path));
 		return false;
 	}
 	if (entry->type != fs::Type::DIRECTORY) {

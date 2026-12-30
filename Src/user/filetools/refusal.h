@@ -33,6 +33,13 @@ std::optional<std::string> why_unchangeable(std::string_view path);
 // not change
 std::optional<std::string> why_directory_unchangeable(std::string_view path);
 
+// Whether path can't even be looked at: a directory on the way isn't this
+// program's to go through
+bool is_out_of_reach(std::string_view path);
+
+// Why nothing was found at path: that, or no such file
+std::string why_not_found(std::string_view path);
+
 // The first of the two above that applies
 std::optional<std::string> why_refused(std::string_view path);
 

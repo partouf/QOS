@@ -27,7 +27,7 @@ namespace ls::detail {
 // The directory under heading (if has_heading), then with -R each
 // directory in it under its own heading
 void list_directory(const listing::Item &directory, const std::string &heading, const bool has_heading,
-	const options::Options &options, bool &is_first)
+	const options::Options &options, bool &is_first, int &status)
 {
 	if (!is_first) {
 		qos::runtime::println("");
@@ -35,6 +35,12 @@ void list_directory(const listing::Item &directory, const std::string &heading, 
 	is_first = false;
 	if (has_heading) {
 		qos::runtime::println("{}:", heading);
+	}
+	if (!listing::may_list(directory)) {
+		qos::runtime::stream::out().flush();
+		qos::runtime::println(qos::runtime::stream::err(), "ls: not allowed to list {}", heading);
+		status = 1;
+		return;
 	}
 	auto items = listing::read(directory, options);
 	listing::add_details(items, options);
@@ -46,7 +52,7 @@ void list_directory(const listing::Item &directory, const std::string &heading, 
 	for (const auto &item : items) {
 		if (listing::is_directory(item) && item.name != "." && item.name != "..") {
 			const auto below = heading.ends_with('/') ? heading + item.name : heading + "/" + item.name;
-			list_directory(item, below, true, options, is_first);
+			list_directory(item, below, true, options, is_first, status);
 		}
 	}
 }
@@ -70,7 +76,8 @@ int main()
 	for (const auto name : names) {
 		auto item = ls::listing::find(name);
 		if (!item) {
-			qos::runtime::println(qos::runtime::stream::err(), "ls: no such file or directory: {}", name);
+			qos::runtime::println(qos::runtime::stream::err(), "ls: {}: {}", ls::listing::is_out_of_reach(name)
+				? "not allowed" : "no such file or directory", name);
 			status = 1;
 		} else if ((ls::listing::is_directory(*item) || (!options->is_long && ls::listing::leads_to_directory(*item)))
 			&& !options->lists_directories) {	// as GNU ls: a link named leads to its directory, but not with -l
@@ -87,7 +94,7 @@ int main()
 	bool is_first = files.empty();
 	const bool has_headings = options->is_recursive || files.size() + directories.size() > 1;
 	for (const auto &directory : directories) {
-		ls::detail::list_directory(directory, directory.name, has_headings, *options, is_first);
+		ls::detail::list_directory(directory, directory.name, has_headings, *options, is_first, status);
 	}
 	return status;
 }

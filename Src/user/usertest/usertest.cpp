@@ -1,4 +1,4 @@
-// usertest DIRECTORY: users and groups through libposix: the program's user
+// usertest DIRECTORY [CLOSED OPEN_TO_ALL]: users and groups through libposix: the program's user
 // by name, and whose files are and with which mode, in DIRECTORY (the user
 // may write there): kept on ext4; on FAT only the x bits, and all are the asker's. For a user with a
 // uid above 0. Exits with the number of checks that failed.
@@ -6,6 +6,7 @@
 #include "qos/runtime/print.h"
 #include "qos/runtime/program.h"
 
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <grp.h>
@@ -13,6 +14,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -87,17 +89,68 @@ void check_files(const std::string &directory)
 	check("both removed", unlink(file.c_str()) == 0 && rmdir(made.c_str()) == 0);
 }
 
+// Modes are gone by on ext4. PRIVATE: a directory of another user's with mode
+// 700, with a file "secret"; OPEN: one anybody may change, sticky, with
+// another's file "theirs" (644)
+void check_refusals(const std::string &own, const std::string &closed, const std::string &open_to_all)
+{
+	const auto secret = closed + "/secret";
+	const auto theirs = open_to_all + "/theirs";
+	struct stat status;
+	char byte = 'x';
+	check("closed: opendir EACCES", opendir(closed.c_str()) == nullptr && errno == EACCES);
+	check("closed: stat EACCES", is_refused(stat(secret.c_str(), &status), EACCES));
+	check("closed: open EACCES", is_refused(open(secret.c_str(), O_RDONLY), EACCES));
+	check("closed: open to make EACCES", is_refused(open((closed + "/new").c_str(), O_CREAT | O_WRONLY, 0644), EACCES));
+	check("closed: mkdir EACCES", is_refused(mkdir((closed + "/new").c_str(), 0755), EACCES));
+	check("closed: unlink EACCES", is_refused(unlink(secret.c_str()), EACCES));
+	check("closed: chdir EACCES", is_refused(chdir(closed.c_str()), EACCES));
+	check("closed: access EACCES", is_refused(access(secret.c_str(), F_OK), EACCES));
+	check("closed: fs::read", fs::read(secret.substr(1), 0, std::span<char>{&byte, 1}) == fs::FAILED);
+	check("closed: fs::write", fs::write(secret.substr(1), 0, std::span<const char>{&byte, 1}) == fs::FAILED);
+	check("closed: fs::rename out", !fs::rename(secret.substr(1), own.substr(1) + "/stolen"));
+	check("closed: chmod EPERM", chmod(closed.c_str(), 0777) == -1 && errno == EPERM);
+
+	const int reading = open(theirs.c_str(), O_RDONLY);
+	check("theirs: read", reading >= 0 && read(reading, &byte, 1) == 1);
+	close(reading);
+	check("theirs: open to write EACCES", is_refused(open(theirs.c_str(), O_WRONLY), EACCES));
+	check("theirs: O_TRUNC EACCES", is_refused(open(theirs.c_str(), O_WRONLY | O_TRUNC), EACCES));
+	check("theirs: fs::write", fs::write(theirs.substr(1), 0, std::span<const char>{&byte, 1}) == fs::FAILED);
+	check("theirs: fs::truncate", !fs::truncate(theirs.substr(1), 0));
+	check("theirs: fs::set_flags", !fs::set_flags(theirs.substr(1), fs::EXECUTABLE));
+	check("theirs: sticky, unlink", unlink(theirs.c_str()) == -1);
+	check("theirs: sticky, rename away", rename(theirs.c_str(), (open_to_all + "/mine").c_str()) == -1);
+	const auto mine = open_to_all + "/mine";
+	const int made = open(mine.c_str(), O_CREAT | O_EXCL | O_RDWR, 0444);
+	check("own: made with 444, filled", made >= 0 && write(made, "abc", 3) == 3);
+	close(made);
+	check("own: then not opened to write", is_refused(open(mine.c_str(), O_WRONLY), EACCES));
+	check("own: rename over theirs", rename(mine.c_str(), theirs.c_str()) == -1);
+	chmod(mine.c_str(), 0);
+	check("own: mode 0, not opened", is_refused(open(mine.c_str(), O_RDONLY), EACCES));
+	check("own: removed", unlink(mine.c_str()) == 0);
+
+	const auto locked = own + "/usertest.l";
+	check("own directory, 500", mkdir(locked.c_str(), 0500) == 0 && is_refused(mkdir((locked + "/a").c_str(), 0755), EACCES));
+	check("own directory, 700 again", chmod(locked.c_str(), 0700) == 0 && mkdir((locked + "/a").c_str(), 0755) == 0);
+	check("cleaned up", rmdir((locked + "/a").c_str()) == 0 && rmdir(locked.c_str()) == 0);
+}
+
 } // namespace usertest::detail
 
 int main(const int count, const char *const *arguments)
 {
 	namespace detail = usertest::detail;
-	if (count != 2 || arguments[1][0] != '/') {
-		qos::runtime::println("usage: usertest /DIRECTORY");
+	if ((count != 2 && count != 4) || arguments[1][0] != '/') {
+		qos::runtime::println("usage: usertest /DIRECTORY [/CLOSED /OPEN_TO_ALL]");
 		return 2;
 	}
 	detail::check_names();
 	detail::check_files(arguments[1]);
+	if (count == 4) {
+		detail::check_refusals(arguments[1], arguments[2], arguments[3]);
+	}
 	const bool may_change = qos::runtime::clearance() <= 4;
 	detail::check("access: etc/passwd by clearance", may_change || detail::is_refused(access("/etc/passwd", W_OK), EACCES));
 	struct stat status;

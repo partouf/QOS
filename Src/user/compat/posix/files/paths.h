@@ -18,9 +18,13 @@ std::string working_directory();
 // dev (the devices).
 std::string fs_path(std::string_view path);
 
+// Why fs::status finds nothing at path (as fs takes it): ENOENT, or EACCES if a
+// directory on the way isn't the program's to go through
+int why_missing(std::string_view path);
+
 // Why making path (a file or a directory, as fs takes it) failed: ENOENT
-// if no directory holds it, EACCES if that directory is of a group more
-// privileged than the program's (qos::runtime::clearance(), fs.h) or a layer
+// if no directory holds it, EACCES if that directory isn't the program's to
+// change (fs::access) or a layer
 // that makes nothing (proc, dev), else ENOSPC (the directory or the
 // volume is full)
 int why_not_made(std::string_view path);

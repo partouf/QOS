@@ -137,6 +137,10 @@ bool prepare(const words::Redirection &redirection, const bool is_read, std::str
 		return refuse("a directory");
 	}
 	if (is_read) {
+		const auto allowed = qos::runtime::paths::access(path, fs::MAY_READ);
+		if (allowed == fs::AccessResult::REFUSED) {
+			return refuse("not allowed to read it");
+		}
 		if (!entry) {
 			return refuse("no such file");
 		}
@@ -146,6 +150,9 @@ bool prepare(const words::Redirection &redirection, const bool is_read, std::str
 		}
 		if (entry->clearance < qos::runtime::clearance()) {
 			return refuse(fmt::format("requires clearance {}, the shell has clearance {}", entry->clearance, qos::runtime::clearance()));
+		}
+		if (qos::runtime::paths::access(path, fs::MAY_WRITE) == fs::AccessResult::REFUSED) {
+			return refuse("not allowed to write it");
 		}
 		if (!redirection.append && !fs::truncate(path, 0)) {
 			return refuse("can't be emptied");

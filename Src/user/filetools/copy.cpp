@@ -54,7 +54,7 @@ std::expected<Copied, std::string> copy_file(const std::string_view from, const 
 {
 	const auto source = status_of(from);
 	if (!source) {
-		return std::unexpected{std::string{"no such file"}};
+		return std::unexpected{why_not_found(from)};
 	}
 	if (source->type == fs::Type::DIRECTORY) {
 		return std::unexpected{std::string{"a directory (only files are copied)"}};

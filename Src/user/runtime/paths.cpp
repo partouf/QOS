@@ -6,6 +6,14 @@
 #include "qos/runtime/program.h"
 
 #include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+
+// Not in every module fs these programs run on
+namespace fs {
+[[gnu::weak, gnu::nodirect_extern_access]] AccessResult access(std::string_view path, std::uint32_t wanted);
+} // namespace fs
 
 namespace qos::runtime::paths::detail {
 
@@ -62,6 +70,22 @@ std::string fs_path(const std::string_view path)
 	return result;
 }
 
+fs::AccessResult access(const std::string_view path, const std::uint32_t wanted)
+{
+	constexpr fs::AccessResult (*FS_ACCESS)(std::string_view, std::uint32_t) = fs::access;
+	if (FS_ACCESS != nullptr) {
+		return fs::access(path, wanted);
+	}
+	fs::Entry entry;
+	if (!fs::status(path, entry)) {
+		return fs::AccessResult::NOT_FOUND;
+	}
+	const bool may_write = entry.clearance >= clearance() && (entry.flags & fs::CORE) == 0;
+	const bool may_execute = entry.type == fs::Type::DIRECTORY || (entry.flags & fs::EXECUTABLE) != 0;
+	return ((wanted & fs::MAY_WRITE) == 0 || may_write) && ((wanted & fs::MAY_EXECUTE) == 0 || may_execute)
+		? fs::AccessResult::ALLOWED : fs::AccessResult::REFUSED;
+}
+
 std::expected<void, DirectoryError> change_working_directory(const std::string_view path)
 {
 	if (path.empty()) {
@@ -71,10 +95,13 @@ std::expected<void, DirectoryError> change_working_directory(const std::string_v
 	if (!plain.empty()) {	// the root is always there
 		fs::Entry entry;
 		if (!fs::status(plain, entry)) {
-			return std::unexpected{DirectoryError::NOT_FOUND};
+			return std::unexpected{access(plain, 0) == fs::AccessResult::REFUSED ? DirectoryError::NOT_ALLOWED : DirectoryError::NOT_FOUND};
 		}
 		if (entry.type != fs::Type::DIRECTORY) {
 			return std::unexpected{DirectoryError::NOT_A_DIRECTORY};
+		}
+		if (access(plain, fs::MAY_EXECUTE) != fs::AccessResult::ALLOWED) {
+			return std::unexpected{DirectoryError::NOT_ALLOWED};
 		}
 	}
 	if (plain.size() + 1 > userenv::MAX_CWD) {
@@ -91,6 +118,7 @@ std::string_view describe(const DirectoryError error)
 	switch (error) {
 	case DirectoryError::NOT_FOUND: return "no such directory";
 	case DirectoryError::NOT_A_DIRECTORY: return "not a directory";
+	case DirectoryError::NOT_ALLOWED: return "not allowed";
 	case DirectoryError::TOO_LONG: return "path too long";
 	case DirectoryError::NO_GROUP: return "no environment group";
 	}

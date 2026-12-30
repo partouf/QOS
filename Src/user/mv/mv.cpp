@@ -72,7 +72,7 @@ std::optional<std::string> move(const std::string_view from, const std::string_v
 {
 	const auto source = filetools::status_of(from);
 	if (!source) {
-		return std::string{"no such file"};
+		return filetools::why_not_found(from);
 	}
 	const bool is_moved_directory = source->type == fs::Type::DIRECTORY;
 	if (is_moved_directory && filetools::volume_of(from) != filetools::volume_of(to)) {

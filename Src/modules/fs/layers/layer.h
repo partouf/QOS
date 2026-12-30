@@ -40,6 +40,9 @@ public:
 	// A file's Entry::flags (fs::set_flags): a layer that keeps none
 	// accepts only the flags the file has (same_flags)
 	virtual bool set_flags(std::uint32_t program, std::string_view path, std::uint32_t flags) = 0;
+	// fs::access, but for what the clearance decides: unless a layer keeps
+	// modes, only running a file that isn't executable is refused
+	virtual AccessResult access(std::uint32_t program, std::string_view path, std::uint32_t wanted);
 	// Its mode and owner (fs::set_ownership), for the calling program: unless
 	// a layer keeps them, NOT_KEPT
 	virtual OwnershipResult set_ownership(std::string_view path, const Ownership &wanted);
@@ -72,6 +75,9 @@ Listed entry_named(std::string_view name, Type type, std::uint64_t size);
 // For layers that keep no flags: whether the file at path is a regular one
 // with these flags already
 bool same_flags(Layer &layer, std::uint32_t program, std::string_view path, std::uint32_t flags);
+
+// Whether it may be run, or is a directory
+bool is_executable(const Listed &entry);
 
 // The last part of a path: "bin/ls" -> "ls", "ls" -> "ls" (QOS directories
 // hang off the root only)

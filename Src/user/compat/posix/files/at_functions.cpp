@@ -3,12 +3,12 @@
 // is then taken from the working directory, paths.h), or an absolute one;
 // each becomes the plain call's (open, stat, mkdir, ...) with that path. Any
 // other dirfd is ENOTDIR (EBADF if it isn't open). Also access, which they
-// share: QOS has no permissions besides "executable", so what exists may be
-// read and written.
+// share (fs::access).
 #include "descriptors.h"
 #include "files/directory_descriptors.h"
 #include "files/paths.h"
-#include "qos/runtime/program.h"
+#include "qos/modules/fs.h"
+#include "qos/runtime/paths.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -17,21 +17,27 @@
 #include <sys/time.h>
 #include <unistd.h>
 
+#include <cstdint>
+
+static_assert(R_OK == fs::MAY_READ && W_OK == fs::MAY_WRITE && X_OK == fs::MAY_EXECUTE && F_OK == 0);
+
 int access(const char *path, const int mode)
 {
-	struct stat status;
-	if (stat(path, &status) != 0) {
+	if (path == nullptr) {
+		errno = EFAULT;
 		return -1;
 	}
-	// X_OK asks for a program (fs::EXECUTABLE, chmod's x bits) or a directory
-	if ((mode & X_OK) != 0 && (status.st_mode & (S_IXUSR | S_IXGRP | S_IXOTH)) == 0 && !S_ISDIR(status.st_mode)) {
-		errno = EACCES;
-		return -1;
-	}
-	// W_OK by clearance, which is what fs goes by, on ext4 too
 	const auto followed = qos::posix::paths::follow(path);
-	if ((mode & W_OK) != 0 && followed && followed->entry && (S_ISREG(status.st_mode) || S_ISDIR(status.st_mode))
-		&& followed->entry->clearance < qos::runtime::clearance()) {
+	if (!followed) {
+		errno = ELOOP;
+		return -1;
+	}
+	if (path[0] == '\0' || !followed->entry) {
+		errno = path[0] == '\0' ? ENOENT : qos::posix::paths::why_missing(followed->path);
+		return -1;
+	}
+	if (qos::runtime::paths::access(followed->path, static_cast<std::uint32_t>(mode & (R_OK | W_OK | X_OK)))
+		!= fs::AccessResult::ALLOWED) {
 		errno = EACCES;
 		return -1;
 	}

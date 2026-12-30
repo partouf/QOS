@@ -8,6 +8,9 @@
 //
 //   const auto path = qos::runtime::paths::fs_path("../etc/hosts");	// in /bin: "etc/hosts"
 
+#include "qos/modules/fs.h"
+
+#include <cstdint>
 #include <expected>
 #include <string>
 #include <string_view>
@@ -22,10 +25,15 @@ std::string working_directory();
 // without leading, trailing or doubled '/'s ("/etc/" is "etc", the root "")
 std::string fs_path(std::string_view path);
 
+// fs::access(path, wanted), path as fs takes it; where the module fs hasn't it
+// yet, by what fs::status says
+fs::AccessResult access(std::string_view path, std::uint32_t wanted);
+
 // Why change_working_directory() didn't
 enum class DirectoryError {
 	NOT_FOUND,		// nothing at that path (or the path is empty)
 	NOT_A_DIRECTORY,	// a file
+	NOT_ALLOWED,		// not the program's to go through
 	TOO_LONG,		// longer than userenv::MAX_CWD
 	NO_GROUP,		// the program has no environment group
 };

@@ -1,5 +1,7 @@
 #include "listing.h"
 
+#include "qos/runtime/paths.h"
+
 #include <stdlib.h>
 #include <sys/stat.h>
 
@@ -64,6 +66,16 @@ std::optional<Item> find(const std::string_view name)
 		return std::nullopt;
 	}
 	return item;
+}
+
+bool is_out_of_reach(const std::string_view name)
+{
+	return qos::runtime::paths::access(qos::runtime::paths::fs_path(name), 0) == fs::AccessResult::REFUSED;
+}
+
+bool may_list(const Item &directory)
+{
+	return qos::runtime::paths::access(directory.path, fs::MAY_READ) != fs::AccessResult::REFUSED;
 }
 
 std::vector<Item> read(const Item &directory, const options::Options &options)

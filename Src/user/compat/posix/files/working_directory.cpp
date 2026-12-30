@@ -57,6 +57,7 @@ int chdir(const char *path)
 	switch (changed.error()) {
 	case paths::DirectoryError::NOT_FOUND: return qos::posix::descriptors::failed(ENOENT);
 	case paths::DirectoryError::NOT_A_DIRECTORY: return qos::posix::descriptors::failed(ENOTDIR);
+	case paths::DirectoryError::NOT_ALLOWED: return qos::posix::descriptors::failed(EACCES);
 	case paths::DirectoryError::TOO_LONG: return qos::posix::descriptors::failed(ENAMETOOLONG);
 	case paths::DirectoryError::NO_GROUP: break;	// joining failed at the start
 	}
@@ -83,7 +84,7 @@ char *realpath(const char *__restrict path, char *__restrict resolved)
 	}
 	const auto plain = qos::posix::paths::fs_path(path);
 	if (path[0] == '\0' || (!plain.empty() && !fs::exists(plain))) {
-		errno = ENOENT;
+		errno = path[0] == '\0' ? ENOENT : qos::posix::paths::why_missing(plain);
 		return nullptr;
 	}
 	if (plain.size() + 2 > PATH_MAX) {

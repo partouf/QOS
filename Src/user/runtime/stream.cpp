@@ -104,7 +104,8 @@ File::File(const std::string_view path, const Mode mode) : Stream{Buffering::FUL
 {
 	path_ = paths::fs_path(path);	// from the working directory
 	const auto size = fs::size(path_);
-	open_ = size != fs::NO_SIZE;
+	const auto wanted = mode == Mode::READ ? fs::MAY_READ : fs::MAY_WRITE;
+	open_ = size != fs::NO_SIZE && paths::access(path_, wanted) == fs::AccessResult::ALLOWED;
 	offset_ = open_ && mode == Mode::APPEND ? size : 0;
 }
 

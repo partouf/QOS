@@ -1,1 +1,1 @@
-add_executable(chmod chmod.cpp ../filetools/refusal.cpp)
+add_executable(chmod chmod.cpp mode.cpp ../filetools/refusal.cpp)

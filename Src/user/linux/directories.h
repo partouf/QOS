@@ -11,7 +11,7 @@ namespace linux_layer::directories {
 
 // path's directory, opened: its descriptor, or minus an error (ENOENT,
 // ENOTDIR, ...)
-std::int32_t open(const char *path, int flags);
+std::int32_t open(const char *path, int flags, bool is_only_path);
 
 bool is_open(int descriptor);
 

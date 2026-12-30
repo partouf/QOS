@@ -1,5 +1,6 @@
 // Reading an ext4 volume (ext4_reader.h)
 #include "ext4/ext4_reader.h"
+#include "ext4/ext4_access.h"
 
 #include "ext4/ext4_checksums.h"
 #include "ext4/ext4_structures.h"
@@ -406,10 +407,15 @@ Search Reader::find(const Node &directory, const std::string_view name, EntryPla
 	return Search::ABSENT;
 }
 
-bool Reader::lookup(std::string_view path, Node &found)
+bool Reader::lookup(const std::string_view path, Node &found)
+{
+	return reach(path, nullptr, found) == Reached::FOUND;
+}
+
+Reached Reader::reach(std::string_view path, const Asker *const asker, Node &found)
 {
 	if (!node(ROOT_INODE, found)) {
-		return false;
+		return Reached::ABSENT;
 	}
 	while (!path.empty()) {
 		const auto slash = std::min(path.find('/'), path.size());
@@ -418,12 +424,15 @@ bool Reader::lookup(std::string_view path, Node &found)
 		if (part.empty()) {
 			continue;
 		}
+		if (asker != nullptr && found.is_directory() && !allows(found.inode, *asker, MAY_EXECUTE)) {
+			return Reached::REFUSED;
+		}
 		EntryPlace place;
 		if (find(found, part, place) != Search::FOUND || !node(place.inode, found)) {
-			return false;
+			return Reached::ABSENT;
 		}
 	}
-	return true;
+	return Reached::FOUND;
 }
 
 bool Reader::entry(const Node &directory, const std::uint32_t index, Position &from, Node &found, std::string &name)

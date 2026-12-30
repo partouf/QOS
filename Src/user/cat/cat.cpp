@@ -53,7 +53,9 @@ int main()
 		}
 		qos::runtime::stream::File file{path, qos::runtime::stream::File::Mode::READ};
 		if (!file.is_open()) {
-			qos::runtime::print(qos::runtime::stream::err(), "cat: no such file {}\n", path);
+			const bool is_refused = qos::runtime::paths::access(qos::runtime::paths::fs_path(path), fs::MAY_READ)
+				== fs::AccessResult::REFUSED;
+			qos::runtime::print(qos::runtime::stream::err(), "cat: {} {}\n", is_refused ? "not allowed to read" : "no such file", path);
 			all_found = false;
 			continue;
 		}
