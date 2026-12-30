@@ -144,6 +144,11 @@ int fill_status(const fs::Entry &entry, const std::string_view path, struct stat
 		status->st_mode = (status->st_mode & S_IFMT) | ownership.mode;
 		status->st_uid = ownership.user;
 		status->st_gid = ownership.group;
+	} else if (may_change && (entry.type == fs::Type::REGULAR || is_directory || entry.type == fs::Type::LINK)) {
+		// a volume without owners: whoever asks, if they may change it, else
+		// root (the user's choice, 2026-12-30)
+		status->st_uid = getuid();
+		status->st_gid = getgid();
 	}
 	status->st_size = entry.size == fs::NO_SIZE ? 0 : entry.size;
 	status->st_nlink = 1;

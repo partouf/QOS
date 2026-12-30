@@ -486,7 +486,7 @@ mode_t umask(const mode_t mask)
 }
 
 // On ext4 for real (fs::set_ownership). QOS's own volume and FAT keep no
-// owner (stat says root's): there any is accepted and nothing is changed, as
+// owner (stat: file_record.cpp): there any is accepted and nothing is changed, as
 // Linux's FAT does with its "quiet" option, so tar and the like can unpack
 // another machine's archives (the user's choice, 2026-12-23).
 int chown(const char *path, const uid_t user, const gid_t group)

@@ -1,6 +1,6 @@
 // usertest DIRECTORY: users and groups through libposix: the program's user
 // by name, and whose files are and with which mode, in DIRECTORY (the user
-// may write there): kept on ext4, on FAT only the x bits. For a user with a
+// may write there): kept on ext4; on FAT only the x bits, and all are the asker's. For a user with a
 // uid above 0. Exits with the number of checks that failed.
 #include "qos/modules/fs.h"
 #include "qos/runtime/print.h"
@@ -62,8 +62,8 @@ void check_files(const std::string &directory)
 	fs::Ownership ownership;
 	const bool are_kept = fs::ownership(directory.substr(1), ownership);
 	qos::runtime::println("owners and modes are {}kept in {}", are_kept ? "" : "not ", directory);
-	const auto user = are_kept ? getuid() : 0;
-	const auto group = are_kept ? getgid() : 0;
+	const auto user = getuid();
+	const auto group = getgid();
 	const auto mode = [are_kept](const mode_t kept, const mode_t else_shown) { return are_kept ? kept : else_shown; };
 	const auto file = directory + "/usertest.f";
 	const auto made = directory + "/usertest.d";
@@ -100,6 +100,8 @@ int main(const int count, const char *const *arguments)
 	detail::check_files(arguments[1]);
 	const bool may_change = qos::runtime::clearance() <= 4;
 	detail::check("access: etc/passwd by clearance", may_change || detail::is_refused(access("/etc/passwd", W_OK), EACCES));
+	struct stat status;
+	detail::check("etc/passwd is root's", may_change || (stat("/etc/passwd", &status) == 0 && status.st_uid == 0));
 	qos::runtime::println("usertest: {} failed", detail::failures);
 	return detail::failures;
 }
