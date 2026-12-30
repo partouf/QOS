@@ -59,7 +59,7 @@ int run(const Options &options)
 	}
 	const auto linked = userenv::link_group(group.gid, options.clearance);
 	if (linked == userenv::AccountChange::NOT_ALLOWED || linked == userenv::AccountChange::INVALID) {
-		accounts::report(PROGRAM, options.name, fmt::format("not linked to clearance {}: from what etc/clearances requires (3) to 9",
+		accounts::report(PROGRAM, options.name, fmt::format("not linked to clearance {}: 4 to 9 (more rights come from sudo)",
 			options.clearance));
 		return accounts::FAILED;
 	}

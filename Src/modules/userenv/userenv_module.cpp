@@ -227,6 +227,18 @@ std::uint32_t userenv::group_of_user(const std::uint32_t uid, const std::uint32_
 	return index < gids.size() ? gids[index] : NO_ID;
 }
 
+std::uint32_t userenv::login_clearance(const std::uint32_t uid)
+{
+	const auto stored = account_files::load();
+	if (!stored) {
+		return NO_CLEARANCE;
+	}
+	const accounts::Accounts accounts{stored->texts};
+	const auto *const user = accounts.user(uid);
+	const auto clearance = user != nullptr ? accounts.clearance_at_login(*user) : std::nullopt;
+	return clearance ? std::max({*clearance, stored->required.users, stored->required.groups, stored->required.clearances}) : NO_CLEARANCE;
+}
+
 userenv::AccountChange userenv::add_user(const std::string_view name, const std::uint32_t uid, const std::uint32_t gid)
 {
 	return account_files::change(account_files::Order::ADDING,
@@ -309,6 +321,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<userenv::group_name>("group_name"),
 	qos::module_api::export_function<userenv::group_member>("group_member"),
 	qos::module_api::export_function<userenv::group_of_user>("group_of_user"),
+	qos::module_api::export_function<userenv::login_clearance>("login_clearance"),
 	qos::module_api::export_function<userenv::add_user>("add_user"),
 	qos::module_api::export_function<userenv::remove_user>("remove_user"),
 	qos::module_api::export_function<userenv::set_user_text>("set_user_text"),

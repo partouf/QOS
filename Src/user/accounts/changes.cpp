@@ -35,6 +35,7 @@ std::string describe(const userenv::AccountChange change)
 	case AccountChange::IN_USE: return "in use";
 	case AccountChange::NO_ID_LEFT: return "no number left";
 	case AccountChange::BUSY: return "another change is being made, try again";
+	case AccountChange::ONLY_ROOT: return "only root can be in the group with gid 0";
 	case AccountChange::NOT_WRITTEN: return "etc/ couldn't be written (is it full?)";
 	}
 	return "refused";

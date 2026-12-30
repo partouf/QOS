@@ -58,14 +58,25 @@ int main()
 	check(accounts.add_group("admin", 100) == AccountChange::DONE, "add admin");
 	check(accounts.add_user("bob", NO_ID, 100) == AccountChange::DONE, "bob in admin");
 	check(accounts.add_member(100, 1000) == AccountChange::DONE && accounts.add_member(100, 1000) == AccountChange::DONE, "ann in admin");
-	check(accounts.set_clearance(100, 3) == AccountChange::DONE && accounts.set_clearance(1000, 4) == AccountChange::DONE, "links");
+	check(accounts.add_member(0, 1000) == AccountChange::ONLY_ROOT && accounts.set_user_group(1000, 0) == AccountChange::ONLY_ROOT
+		&& accounts.add_user("eve", 7, 0) == AccountChange::ONLY_ROOT && accounts.add_user("eve", NO_ID, 0) == AccountChange::ONLY_ROOT
+		&& accounts.add_member(0, 0) == AccountChange::DONE && accounts.remove_member(0, 0) == AccountChange::DONE, "gid 0 is only root's");
+	check(decltype(accounts){{"root:x:0:0::/:\nann:x:1000:1000::/:\n", "root:x:0:ann\nann:x:1000:\n", ""}}.groups_of(
+		*accounts.user("ann")) == std::vector<std::uint32_t>{1000}, "gid 0 written into the file by hand");
+	check(accounts.set_clearance(100, 3) == AccountChange::INVALID, "a clearance only sudo gives");
+	check(accounts.set_clearance(100, 6) == AccountChange::DONE && accounts.set_clearance(1000, 4) == AccountChange::DONE, "links");
 	check(accounts.set_clearance(100, 10) == AccountChange::INVALID, "a clearance above 9");
 	check(accounts.set_clearance(5, 3) == AccountChange::NO_SUCH_GROUP, "a link of no group");
 	has(accounts, {ROOT + "ann:x:1000:1000::/data/home/ann:/bin/sh\nbob:x:1001:100::/data/home/bob:/bin/sh\n",
-		ROOT_GROUPS + "ann:x:1000:\nadmin:x:100:ann\n", "# a comment\n100 3\t# admin\n1000 4\t# ann\n"}, "ann, bob, admin");
+		ROOT_GROUPS + "ann:x:1000:\nadmin:x:100:ann\n", "# a comment\n100 6\t# admin\n1000 4\t# ann\n"}, "ann, bob, admin");
 	check(accounts.groups_of(*accounts.user("ann")) == std::vector<std::uint32_t>{1000, 100}, "ann's groups");
 	check(accounts.groups_of(*accounts.user("bob")) == std::vector<std::uint32_t>{100}, "bob's groups");
-	check(accounts.clearance(100) == 3u && !accounts.clearance(0), "clearances");
+	check(accounts.clearance(100) == 6u && !accounts.clearance(0), "clearances");
+	check(accounts.clearance_at_login(*accounts.user("ann")) == 4u && accounts.clearance_at_login(*accounts.user("bob")) == 6u
+		&& accounts.clearance_at_login(*accounts.user("nobody")) == 5u, "at login: the default group's, else 5");
+	const decltype(accounts) by_hand{{"root:x:0:0::/:\neve:x:7:0::/:\nbob:x:8:9::/:\n", "root:x:0:\nadmin:x:9:\n", "0 3\n9 3\n"}};
+	check(!by_hand.clearance_at_login(*by_hand.user("root")) && !by_hand.clearance_at_login(*by_hand.user("eve"))
+		&& by_hand.clearance_at_login(*by_hand.user("bob")) == 4u, "no login as root, no less than 4 for anyone");
 	check(accounts.user_at(2)->name == "ann" && accounts.user_at(4) == nullptr, "by place");
 
 	check(accounts.set_user_text(1000, UserText::NAME, "bob") == AccountChange::EXISTS, "a name in use");
@@ -85,7 +96,7 @@ int main()
 	check(accounts.remove_user(1000) == AccountChange::DONE, "anna removed");
 	has(accounts, {ROOT + "bob:x:1001:100::/data/home/bob:/bin/sh\n", ROOT_GROUPS + "admin:x:100:\n",
 		"# a comment\n100 5\t# admin\n"}, "anna gone, with her group and its clearance");
-	check(accounts.set_user_group(1001, 0) == AccountChange::DONE && accounts.remove_group(100) == AccountChange::DONE, "admin removed");
+	check(accounts.set_user_group(1001, 65534) == AccountChange::DONE && accounts.remove_group(100) == AccountChange::DONE, "admin removed");
 	check(accounts.set_clearance(0, NO_CLEARANCE) == AccountChange::DONE, "no link to take away");
 	check(!accounts.clearance(100), "its clearance too");
 

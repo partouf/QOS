@@ -126,6 +126,10 @@ int run(const Options &options)
 		if (!given) {
 			return accounts::FAILED;
 		}
+		if (*given == 0) {	// before the user is made
+			accounts::report(PROGRAM, group, accounts::describe(userenv::AccountChange::ONLY_ROOT));
+			return accounts::FAILED;
+		}
 		more.push_back(*given);
 	}
 	userenv::User user;

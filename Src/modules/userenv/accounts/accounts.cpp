@@ -282,11 +282,30 @@ std::optional<std::uint32_t> Accounts::clearance(const std::uint32_t gid) const
 	return entry != nullptr ? std::optional{entry->clearance} : std::nullopt;
 }
 
+namespace detail {
+
+// Nobody but root is in root's group (the user's choice)
+bool is_only_roots(const std::uint32_t gid, const std::uint32_t uid)
+{
+	return gid == 0 && uid != 0;
+}
+
+} // namespace detail
+
+std::optional<std::uint32_t> Accounts::clearance_at_login(const UserEntry &user) const
+{
+	if (user.uid == 0 || user.gid == 0) {
+		return std::nullopt;
+	}
+	return std::max(clearance(user.gid).value_or(UNLINKED_CLEARANCE), LOGIN_LIMIT);
+}
+
 std::vector<std::uint32_t> Accounts::groups_of(const UserEntry &user) const
 {
 	std::vector<std::uint32_t> gids{user.gid};
 	for (const auto &line : groups_) {
-		if (line.entry && std::ranges::contains(line.entry->members, user.name) && !std::ranges::contains(gids, line.entry->gid)) {
+		if (line.entry && !detail::is_only_roots(line.entry->gid, user.uid)
+			&& std::ranges::contains(line.entry->members, user.name) && !std::ranges::contains(gids, line.entry->gid)) {
 			gids.push_back(line.entry->gid);
 		}
 	}
@@ -300,6 +319,9 @@ AccountChange Accounts::add_user(const std::string_view name, std::uint32_t uid,
 	}
 	if (user(name) != nullptr || (uid != NO_ID && user(uid) != nullptr)) {
 		return AccountChange::EXISTS;
+	}
+	if (detail::is_only_roots(gid, uid)) {
+		return AccountChange::ONLY_ROOT;
 	}
 	if (uid == NO_ID) {
 		uid = detail::new_id(users_, [](const UserEntry &user) { return user.uid; });
@@ -401,6 +423,9 @@ AccountChange Accounts::set_user_group(const std::uint32_t uid, const std::uint3
 	if (group(gid) == nullptr) {
 		return AccountChange::NO_SUCH_GROUP;
 	}
+	if (detail::is_only_roots(gid, uid)) {
+		return AccountChange::ONLY_ROOT;
+	}
 	line->entry->gid = gid;
 	detail::write_out(*line);
 	return AccountChange::DONE;
@@ -464,6 +489,9 @@ AccountChange Accounts::add_member(const std::uint32_t gid, const std::uint32_t 
 	if (line == nullptr || member == nullptr) {
 		return line == nullptr ? AccountChange::NO_SUCH_GROUP : AccountChange::NO_SUCH_USER;
 	}
+	if (detail::is_only_roots(gid, uid)) {
+		return AccountChange::ONLY_ROOT;
+	}
 	if (!std::ranges::contains(line->entry->members, member->name)) {
 		line->entry->members.push_back(member->name);
 		detail::write_out(*line);
@@ -493,7 +521,7 @@ AccountChange Accounts::set_clearance(const std::uint32_t gid, const std::uint32
 	auto *const line = detail::find(clearances_, detail::with_gid(gid));
 	if (clearance == NO_CLEARANCE) {
 		std::erase_if(clearances_, [gid](const auto &other) { return other.entry && other.entry->gid == gid; });
-	} else if (clearance > detail::LOWEST_CLEARANCE) {
+	} else if (clearance < LOGIN_LIMIT || clearance > detail::LOWEST_CLEARANCE) {
 		return AccountChange::INVALID;
 	} else if (line != nullptr) {
 		line->entry->clearance = clearance;

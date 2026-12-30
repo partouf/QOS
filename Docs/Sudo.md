@@ -34,6 +34,9 @@ no daemon of its own), asked over its socket without a challenge
   that is there) leaves key and line as they are.
 - **`sudo` without `-k`** takes `/users/NAME.key` of the user it runs as if there
   is one, allowed or not, else `/etc/sudo_key`.
+- **The command runs with uid 0**, `sudod`'s own, not the caller's (kept so by the
+  user, 2026-12-30, until there is a reason to change it). uid 0 gives no
+  rights: the clearance does.
 
 Checked (2026-12-30, QEMU): each of these, and refused: a wrong password,
 another user's key and an allowance from clearance 4, an allowance of 2 from

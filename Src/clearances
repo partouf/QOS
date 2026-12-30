@@ -1,2 +1,2 @@
 # Which clearance the users of a group get at login (userenv.h):
-# GID CLEARANCE, a line each. 0 may do most, 9 least.
+# GID CLEARANCE, a line each, 4 to 9 (9 may do least).

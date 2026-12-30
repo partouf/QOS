@@ -103,7 +103,7 @@ bool set_initial_var(std::string_view key, std::string_view value);
 // in more groups; these are groups as on Linux (etc/passwd, etc/group, in
 // Linux's format). A group's line in etc/clearances ("GID CLEARANCE  # ...")
 // links it to a clearance (programs::CLEARANCE_...), which its users' programs
-// get at login. Nothing here gives a running program anything.
+// get at login (4 to 9). Nothing here gives a running program anything.
 //
 // A file gives no more than whoever may write it has: with a line in a file
 // that requires clearance 4, no clearance below 4 can be had (the limits
@@ -180,20 +180,32 @@ std::uint32_t group_name(std::uint32_t gid, std::span<char> buffer);
 std::uint32_t group_member(std::uint32_t gid, std::uint32_t index, std::span<char> buffer);
 
 // userenv::group_of_user(uid, index) -> the gid of one of the user's groups:
-// index 0 its default one, then those that list it; NO_ID past the last
+// index 0 its default one, whose clearance it gets at login, then those that
+// list it (gid 0 only for uid 0, whatever etc/group says); NO_ID past the last
 std::uint32_t group_of_user(std::uint32_t uid, std::uint32_t index);
+
+// userenv::login_clearance(uid) -> the clearance the user gets at login: what
+// its default group is linked to (its other groups don't count),
+// UNLINKED_CLEARANCE if that isn't, and never a lower one than LOGIN_LIMIT or
+// than etc/passwd, etc/group and etc/clearances require: more rights come only
+// from sudo. NO_CLEARANCE: no such user, or one nobody logs in as: uid 0 (what
+// the system's own programs run as) and whose default group is gid 0.
+constexpr std::uint32_t UNLINKED_CLEARANCE = 5;
+constexpr std::uint32_t LOGIN_LIMIT = 4;
+std::uint32_t login_clearance(std::uint32_t uid);
 
 enum class AccountChange : std::uint32_t {
 	DONE = 0,
 	NO_SUCH_USER = 1,
 	NO_SUCH_GROUP = 2,
 	EXISTS = 3,		// the name or the number is another's
-	INVALID = 4,		// a name with other characters than letters, digits, "_-." (a letter or "_" first), a ':' or control character, a path without its '/', a clearance above 9
+	INVALID = 4,		// a name with other characters than letters, digits, "_-." (a letter or "_" first), a ':' or control character, a path without its '/', a group's clearance below LOGIN_LIMIT or above 9
 	NOT_ALLOWED = 5,	// one of the files requires a lower clearance than the caller has, or than the one asked for
 	IN_USE = 6,		// a user's default group, or the user with uid 0
 	NO_ID_LEFT = 7,
 	BUSY = 8,		// another change is being made: try again
 	NOT_WRITTEN = 9,	// a file couldn't be read or written (the disk, or etc/ is full)
+	ONLY_ROOT = 10,		// the group with gid 0: nobody but the user with uid 0 is ever in it
 };
 
 // The changes: for programs of clearance 3 or lower (sudo), NOT_ALLOWED for

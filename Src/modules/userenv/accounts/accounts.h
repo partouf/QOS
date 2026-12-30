@@ -64,6 +64,8 @@ public:
 	const GroupEntry *group(std::uint32_t gid) const;
 	const GroupEntry *group(std::string_view name) const;
 	std::optional<std::uint32_t> clearance(std::uint32_t gid) const;
+	// userenv::login_clearance, without what the files require
+	std::optional<std::uint32_t> clearance_at_login(const UserEntry &user) const;
 	// The default group first
 	std::vector<std::uint32_t> groups_of(const UserEntry &user) const;
 
