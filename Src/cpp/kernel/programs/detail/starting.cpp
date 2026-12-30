@@ -178,8 +178,8 @@ Started start_in(ProgramEntry &entry, cpu::Cpu &core, const std::string_view nam
 	if (core.shared) {
 		if (!tasks::add(core, run_on_this_core, &entry)) {
 			print_line(name, ": no room on its shared processor"sv);
+			state_of(entry).store(ProgramState::FREE, std::memory_order_release);	// first: found RUNNING, its user can be retained (user_of)
 			program::unload(entry.program);
-			state_of(entry).store(ProgramState::FREE, std::memory_order_release);
 			return failed(run::Result::NO_CORE);
 		}
 	} else {
@@ -246,6 +246,9 @@ Started load_and_start(cpu::Cpu &core, const std::string_view name, const progra
 		return failed(run::Result::NOT_A_PROGRAM);
 	}
 	program.clearance = redirect.clearance;
+	if (redirect.user != nullptr) {
+		program.user = users::retain(*redirect.user);
+	}
 	program.may_write_code = files.allows_writable_code();
 	const auto *parent = running_entry(redirect.parent);
 	program.family = parent != nullptr ? parent->program.family : program.number;

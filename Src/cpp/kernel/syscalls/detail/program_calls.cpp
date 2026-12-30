@@ -18,6 +18,7 @@
 #include "qos/memory.h"
 
 #include <cstdint>
+#include <limits>
 #include <span>
 #include <string_view>
 
@@ -162,6 +163,31 @@ bool may_lead_to_terminal(const qos::program::Program &caller, const std::uint32
 	return owns_remote != nullptr && owns_remote(caller.number, static_cast<channels::Terminal>(terminal));
 }
 
+// The user a request with AS_USER gives, whose Request is copied already;
+// STARTED if it is in user (for users::release)
+qos::run::Result copy_user(const qos::program::Program &caller, const std::uintptr_t request_pointer, qos::users::User &user)
+{
+	using qos::run::Result;
+	qos::run::UserRequest request;
+	if (caller.clearance > ::programs::CLEARANCE_DAEMONS || !qos::paging::user_readable(request_pointer, sizeof(request))) {
+		return Result::INVALID;
+	}
+	memcpy(&request, reinterpret_cast<const void *>(request_pointer), sizeof(request));
+	const auto groups = reinterpret_cast<std::uintptr_t>(request.groups);
+	const auto bytes = std::uint64_t{request.group_count} * sizeof(std::uint32_t);
+	if (request.uid == qos::run::NO_ID || request.gid == qos::run::NO_ID || bytes > std::numeric_limits<std::uint32_t>::max()
+		|| (bytes != 0 && !qos::paging::user_readable(groups, static_cast<std::uint32_t>(bytes)))) {
+		return Result::INVALID;
+	}
+	if (!qos::users::make(request.uid, request.gid, request.group_count, user)) {
+		return Result::NO_MEMORY;
+	}
+	if (bytes != 0) {
+		memcpy(qos::users::groups_of(user).data(), request.groups, static_cast<std::uint32_t>(bytes));
+	}
+	return Result::STARTED;
+}
+
 // RUN: start a program as the caller asks, with its limits and streams
 std::uint32_t run_call(const std::uintptr_t request_pointer, const std::uintptr_t number_pointer)
 {
@@ -191,7 +217,7 @@ std::uint32_t run_call(const std::uintptr_t request_pointer, const std::uintptr_
 		return static_cast<std::uint32_t>(Result::ARGUMENTS_TOO_BIG);
 	}
 	if (!copied || path.empty() || (arguments.empty() && !packed_arguments.empty())
-		|| request.sharing > qos::run::Sharing::ONLY || (request.flags & ~qos::run::APPEND) != 0
+		|| request.sharing > qos::run::Sharing::ONLY || (request.flags & ~(qos::run::APPEND | qos::run::AS_USER)) != 0
 		|| (request.clearance != qos::run::CALLERS_CLEARANCE && (request.clearance < caller->clearance || request.clearance > ::programs::CLEARANCE_LOWEST))
 		|| (request.terminal != qos::run::CALLERS_STREAMS
 			&& !may_lead_to_terminal(*caller, request.terminal))) {
@@ -205,7 +231,16 @@ std::uint32_t run_call(const std::uintptr_t request_pointer, const std::uintptr_
 	if (request.terminal != qos::run::CALLERS_STREAMS) {
 		redirect.terminal = request.terminal;
 	}
+	qos::users::User other_user;
+	redirect.user = &caller->user;
+	if ((request.flags & qos::run::AS_USER) != 0) {
+		if (const auto copied_user = copy_user(*caller, request_pointer, other_user); copied_user != Result::STARTED) {
+			return static_cast<std::uint32_t>(copied_user);
+		}
+		redirect.user = &other_user;
+	}
 	const auto started = qos::programs::start(::programs::IfNoFreeCore::DONT_RUN, path, arguments, redirect);
+	qos::users::release(other_user);
 	if (started.result == Result::STARTED) {
 		memcpy(reinterpret_cast<void *>(number_pointer), &started.number, sizeof(started.number));
 	}

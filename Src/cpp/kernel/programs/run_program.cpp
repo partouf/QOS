@@ -142,6 +142,17 @@ QOS_CALL std::uint32_t clearance_of(const std::uint32_t number)
 	return entry != nullptr ? entry->program.clearance : ::programs::CLEARANCE_LOWEST;
 }
 
+QOS_CALL bool user_of(const std::uint32_t number, users::User &user)
+{
+	const SpinLock::Hold hold{users::lock};	// its own hold on it ends only after it isn't RUNNING
+	const auto *entry = detail::running_entry(number);
+	if (entry == nullptr) {
+		return false;
+	}
+	user = users::retain_locked(entry->program.user);
+	return true;
+}
+
 QOS_CALL program::Program *running(const std::uint32_t number)
 {
 	auto *entry = detail::running_entry(number);

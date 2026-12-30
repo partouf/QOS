@@ -14,8 +14,11 @@
 
 namespace qos::runtime {
 
-std::expected<std::uint32_t, run::Result> run(const std::string_view path, const std::span<const std::string_view> arguments,
-	const run::Sharing sharing, const Streams &streams, const std::uint32_t clearance)
+namespace detail {
+
+// user: nullptr for the caller's
+std::expected<std::uint32_t, run::Result> start(const User *user, const std::string_view path,
+	const std::span<const std::string_view> arguments, const run::Sharing sharing, const Streams &streams, const std::uint32_t clearance)
 {
 	char packed[run::MAX_ARGUMENTS];
 	std::uint32_t length = 0;
@@ -27,14 +30,21 @@ std::expected<std::uint32_t, run::Result> run(const std::string_view path, const
 		length += argument.size();
 		packed[length++] = '\0';
 	}
-	const run::Request request{
+	run::UserRequest request{.request = {
 		.path = path.data(), .path_length = static_cast<std::uint32_t>(path.size()),
 		.arguments = packed, .arguments_length = length,
 		.in = streams.in.data(), .in_length = static_cast<std::uint32_t>(streams.in.size()),
 		.out = streams.out.data(), .out_length = static_cast<std::uint32_t>(streams.out.size()),
 		.err = streams.err.data(), .err_length = static_cast<std::uint32_t>(streams.err.size()),
 		.sharing = sharing, .flags = streams.append ? run::APPEND : 0, .clearance = clearance,
-		.terminal = streams.terminal};
+		.terminal = streams.terminal}, .uid = 0, .gid = 0, .groups = nullptr, .group_count = 0};
+	if (user != nullptr) {
+		request.request.flags |= run::AS_USER;
+		request.uid = user->uid;
+		request.gid = user->gid;
+		request.groups = user->groups.data();
+		request.group_count = static_cast<std::uint32_t>(user->groups.size());
+	}
 	std::uint32_t number = 0;
 	const auto result = static_cast<run::Result>(system_call(syscall::RUN, reinterpret_cast<std::uintptr_t>(&request),
 		reinterpret_cast<std::uintptr_t>(&number)));
@@ -42,6 +52,20 @@ std::expected<std::uint32_t, run::Result> run(const std::string_view path, const
 		return std::unexpected{result};
 	}
 	return number;
+}
+
+} // namespace detail
+
+std::expected<std::uint32_t, run::Result> run(const std::string_view path, const std::span<const std::string_view> arguments,
+	const run::Sharing sharing, const Streams &streams, const std::uint32_t clearance)
+{
+	return detail::start(nullptr, path, arguments, sharing, streams, clearance);
+}
+
+std::expected<std::uint32_t, run::Result> run_as(const User &user, const std::string_view path,
+	const std::span<const std::string_view> arguments, const run::Sharing sharing, const Streams &streams, const std::uint32_t clearance)
+{
+	return detail::start(&user, path, arguments, sharing, streams, clearance);
 }
 
 std::expected<std::uint32_t, run::Result> run(const std::string_view path,

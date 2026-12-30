@@ -10,6 +10,7 @@
 #include "qos/runtime/program.h"
 #include "qos/runtime/stream.h"
 #include "qos/runtime/system.h"
+#include "qos/runtime/user.h"
 
 #include <array>
 #include <charconv>
@@ -17,6 +18,12 @@
 #include <string>
 #include <time.h>
 #include <utility>
+
+// 0 with a module userenv of before users: the shell starts there too
+namespace userenv {
+[[gnu::weak, gnu::nodirect_extern_access]] std::uint32_t user_text(std::uint32_t uid, UserText which, std::span<char> buffer);
+[[gnu::weak, gnu::nodirect_extern_access]] std::uint32_t group_name(std::uint32_t gid, std::span<char> buffer);
+} // namespace userenv
 
 namespace sh::builtins::detail {
 
@@ -185,16 +192,47 @@ Result hostname(const std::span<const std::string_view> arguments)
 	return done(status::SUCCESS);
 }
 
-// id: the clearance the shell has (QOS has clearances, not users: what a
-// program may change, Docs/FileSys.txt)
+// "1000(anna)", or only the number if it has no name
+std::string with_name(const std::uint32_t id, const std::string_view name)
+{
+	return name.empty() ? std::to_string(id) : std::to_string(id) + '(' + std::string{name} + ')';
+}
+
+std::string user_with_name(const std::uint32_t uid)
+{
+	if (&userenv::user_text == nullptr) {
+		return std::to_string(uid);
+	}
+	std::string name(userenv::user_text(uid, userenv::UserText::NAME, {}), '\0');
+	userenv::user_text(uid, userenv::UserText::NAME, name);
+	return with_name(uid, name);
+}
+
+std::string group_with_name(const std::uint32_t gid)
+{
+	if (&userenv::group_name == nullptr) {
+		return std::to_string(gid);
+	}
+	std::string name(userenv::group_name(gid, {}), '\0');
+	userenv::group_name(gid, name);
+	return with_name(gid, name);
+}
+
+// id: the user and groups the shell runs with, and its clearance (what it may
+// change, Docs/FileSys.txt)
 Result id(const std::span<const std::string_view> arguments)
 {
 	if (!arguments.empty()) {
 		qos::runtime::println(qos::runtime::stream::err(), "sh: id: usage: id");
 		return done(status::USAGE);
 	}
-	const auto clearance = qos::runtime::clearance();
-	qos::runtime::println("clearance={} (it may change files that require clearance {} to 9; QOS has no users)", clearance, clearance);
+	const auto user = qos::runtime::user();
+	auto groups = group_with_name(user.gid);
+	for (const auto gid : user.groups) {
+		groups += ',' + group_with_name(gid);
+	}
+	qos::runtime::println("uid={} gid={} groups={} clearance={}", user_with_name(user.uid), group_with_name(user.gid), groups,
+		qos::runtime::clearance());
 	return done(status::SUCCESS);
 }
 
@@ -299,7 +337,7 @@ constexpr std::array BUILTINS{
 	Builtin{"false", fail, "false: nothing, status 1"},
 	Builtin{"help", help, "help: these lines"},
 	Builtin{"hostname", hostname, "hostname: the host's name"},
-	Builtin{"id", id, "id: the clearance the shell has (what it may change)"},
+	Builtin{"id", id, "id: the user, groups and clearance the shell has"},
 	Builtin{"place", place, "place [own|shared|any] [clearance N] [terminal N] COMMAND...: start COMMAND on a core of its own, a shared one, or either; with clearance N (yours or one of less privilege); with its streams on terminal N"},
 	Builtin{"pwd", pwd, "pwd: the working directory"},
 	Builtin{"sleep", sleep, "sleep SECONDS: wait that long"},

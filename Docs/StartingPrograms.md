@@ -137,6 +137,28 @@ neither retries nor waits for a free processor.
 Waiting is the caller's own: it asks `STATUS` again, resting in between
 (`YIELD` with a time).
 
+## Whose program it is
+
+QKernel keeps a uid, a gid and further groups for every program
+(`qos/kernel/users.h`): only numbers, their names and accounts are the module
+`userenv`'s. The user's choice (2026-12-30): given when a program is
+started, never changed while it runs (no `setuid` that changes anything).
+
+- What the kernel or a module starts is 0, 0, without further groups.
+- What a program starts has its starter's user, a copy (`fork`) its
+  original's, threads their program's.
+- A program of clearances 0 to 2 (later: `login`) starts one as another user:
+  the flag `run::AS_USER`, with which `RUN`'s request is a `run::UserRequest`
+  (`qos::runtime::run_as`); from any other clearance `INVALID`. It says nothing
+  about the clearance, which the request gives apart from it.
+- `programs::user(program, ...)` tells it, for any running program, to modules
+  and programs (`qos::runtime::user`, libposix's `getuid`, `getgid`,
+  `getgroups`, Linux's through `bin/linux`, `id` in `sh`). Programs import it
+  weakly: on a QKernel without it they run and see 0.
+
+It doesn't decide yet which files a program may open or change: the clearance
+does. The test: `data/test/runtest`.
+
 ## Ending a program
 
 `END` (`EBX` = a program's number, answer a `qos::run::EndResult`; in programs

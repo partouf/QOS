@@ -49,6 +49,7 @@
 #include "qos/kernel/shared_pages.h"
 #include "qos/kernel/symbols.h"
 #include "qos/kernel/usermode.h"
+#include "qos/kernel/users.h"
 
 #include <cstdint>
 #include <span>
@@ -181,6 +182,7 @@ struct Program {
 	// GS and its base at its start: none, or for a copy its original's
 	// (COPY_PROGRAM: the copy's memory has the same addresses)
 	usermode::ThreadData thread_data = usermode::NO_THREAD_DATA;
+	users::User user = {};	// whose it is; its groups go with free_memory
 	// It is signed for memory writable and executable at once, and hasn't
 	// given that up (qos/kernel/writable_code.h); a copy has it as its original
 	bool may_write_code = false;

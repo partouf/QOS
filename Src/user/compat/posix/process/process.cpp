@@ -30,6 +30,7 @@
 #include "qos/runtime/heap.h"
 #include "qos/runtime/program.h"
 #include "qos/runtime/programs.h"
+#include "qos/runtime/user.h"
 #include "qos/runtime/system_call.h"
 
 #include <algorithm>
@@ -299,22 +300,37 @@ pid_t getpid()
 
 uid_t getuid()
 {
-	return 0;
+	return qos::runtime::user_id();
 }
 
 uid_t geteuid()
 {
-	return 0;
+	return getuid();
 }
 
 gid_t getgid()
 {
-	return 0;
+	return qos::runtime::group_id();
 }
 
 gid_t getegid()
 {
-	return 0;
+	return getgid();
+}
+
+int getgroups(const int size, gid_t *groups)
+{
+	const auto further = qos::runtime::user().groups;
+	const auto count = static_cast<int>(further.size());
+	if (size == 0) {
+		return count;
+	}
+	if (size < count) {
+		errno = EINVAL;
+		return -1;
+	}
+	std::copy(further.begin(), further.end(), groups);
+	return count;
 }
 
 // Nobody logs in on QOS: a program runs without a login name
@@ -392,9 +408,9 @@ int sigaltstack(const stack_t *, stack_t *)
 	return -1;
 }
 
-// No parent a program can know of, no process groups or sessions, one user
-// (0) and group (0): becoming who it is already succeeds, anything else is
-// EPERM; one priority (0)
+// No parent a program can know of, no process groups or sessions; its user
+// is given at its start: becoming who it is already succeeds, anything else
+// is EPERM; one priority (0)
 pid_t getppid()
 {
 	return static_cast<pid_t>(qos::runtime::parent());
@@ -423,7 +439,7 @@ pid_t setsid()
 
 int setuid(const uid_t user)
 {
-	if (user != 0) {
+	if (user != getuid()) {
 		errno = EPERM;
 		return -1;
 	}
@@ -432,7 +448,7 @@ int setuid(const uid_t user)
 
 int setgid(const gid_t group)
 {
-	if (group != 0) {
+	if (group != getgid()) {
 		errno = EPERM;
 		return -1;
 	}

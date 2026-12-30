@@ -15,6 +15,7 @@
 // to end, ask again, resting in between (qos::runtime::rest).
 
 #include "qos/abi/run.h"
+#include "qos/runtime/user.h"
 
 #include <cstdint>
 #include <expected>
@@ -43,6 +44,12 @@ struct Streams {
 std::expected<std::uint32_t, run::Result> run(std::string_view path, std::span<const std::string_view> arguments,
 	run::Sharing sharing, const Streams &streams = {}, std::uint32_t clearance = run::CALLERS_CLEARANCE);
 std::expected<std::uint32_t, run::Result> run(std::string_view path, std::initializer_list<std::string_view> arguments,
+	run::Sharing sharing, const Streams &streams = {}, std::uint32_t clearance = run::CALLERS_CLEARANCE);
+
+// The same, as another user (uid, gid and further groups) instead of the
+// caller's, which the programs started from it then have too. Only for
+// clearances 0 to 2 (INVALID).
+std::expected<std::uint32_t, run::Result> run_as(const User &user, std::string_view path, std::span<const std::string_view> arguments,
 	run::Sharing sharing, const Streams &streams = {}, std::uint32_t clearance = run::CALLERS_CLEARANCE);
 
 // Start a copy of this program (the system call COPY_PROGRAM), which goes on

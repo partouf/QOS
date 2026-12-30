@@ -65,6 +65,19 @@ std::uint32_t clearance(std::uint32_t program);
 // Its name before, deprecated: for programs built with it
 std::uint32_t group(std::uint32_t program);
 
+// programs::user(program, out, groups) -> whose the running program with this
+// number is: fills a User (out exactly sizeof(User) bytes), and as many gids
+// of its further groups as groups has room for; false if none runs with it.
+// Given when it was started (its starter's, or by a daemon: run::AS_USER),
+// never changed while it runs; 0, 0 and no groups for NONE. Names for the
+// numbers: qos/modules/userenv.h. Open to programs. Call the overload below.
+struct User {
+	std::uint32_t uid;
+	std::uint32_t gid;
+	std::uint32_t group_count;	// the further groups, however many fitted
+};
+[[nodiscard]] bool user(std::uint32_t program, std::span<char> out, std::span<char> groups);
+
 // programs::parent(program) -> the number of the program that started the
 // running program with this number (the system call RUN); NONE if none
 // did (a module started it: startup, the kernel) or no program runs with
@@ -245,6 +258,12 @@ inline std::uint32_t run(const IfNoFreeCore if_no_free_core, const std::string_v
 [[nodiscard]] inline bool info(const std::uint32_t index, Info &info)
 {
 	return programs::info(index, std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)});
+}
+
+[[nodiscard]] inline bool user(const std::uint32_t program, User &user, const std::span<std::uint32_t> groups = {})
+{
+	return programs::user(program, std::span<char>{reinterpret_cast<char *>(&user), sizeof(user)},
+		std::span<char>{reinterpret_cast<char *>(groups.data()), groups.size_bytes()});
 }
 
 [[nodiscard]] inline bool origin(const std::uint32_t program, Origin &origin)

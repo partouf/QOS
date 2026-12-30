@@ -26,6 +26,9 @@ std::int32_t clock_time(std::uint32_t clock, Time64 &into);	// clock_gettime64
 std::int32_t clock_resolution(std::uint32_t clock, Time32 *into);
 std::int32_t clock_resolution(std::uint32_t clock, Time64 *into);	// clock_getres_time64
 
+// getgroups: the further groups of this program's user; size 0: only how many
+std::int32_t groups(std::int32_t size, std::uint32_t *into);
+
 // capget: no capabilities (a QOS program has none of Linux's), for the
 // version header names (its 32-bit words: 3 for version 1, 6 for 2 and 3)
 std::int32_t capabilities(const std::uint32_t *header, std::uint32_t *data);

@@ -169,6 +169,13 @@ std::int32_t clock_time(const std::uint32_t clock, Time64 &into) { return detail
 std::int32_t clock_resolution(const std::uint32_t clock, Time32 *into) { return detail::clock_resolution(clock, into); }
 std::int32_t clock_resolution(const std::uint32_t clock, Time64 *into) { return detail::clock_resolution(clock, into); }
 
+std::int32_t groups(const std::int32_t size, std::uint32_t *into)
+{
+	static_assert(sizeof(gid_t) == sizeof(*into));
+	const auto count = getgroups(size, reinterpret_cast<gid_t *>(into));
+	return count < 0 ? -translation::linux_error(errno) : count;
+}
+
 std::int32_t capabilities(const std::uint32_t *header, std::uint32_t *data)
 {
 	constexpr std::uint32_t VERSION_1 = 0x19980330;	// _LINUX_CAPABILITY_VERSION_1: one set of three words

@@ -16,6 +16,8 @@
 // with none free it tries again, as a caller of RUN must.
 #include "qos/abi/program_note.h"
 #include "qos/abi/run.h"
+#include "qos/modules/programs.h"
+#include "qos/runtime/user.h"
 #include "qos/abi/syscall.h"
 #include "qos/modules/fs.h"
 #include "qos/runtime/print.h"
@@ -23,6 +25,9 @@
 #include "qos/runtime/programs.h"
 #include "qos/runtime/system_call.h"
 
+#include <array>
+#include <sys/wait.h>
+#include <unistd.h>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -186,9 +191,50 @@ void check_written_program()
 	fs::remove(COPY);
 }
 
+// Run by a program of clearances 0 to 2: "runtest user" as 1000, and a copy
+// (fork) and a program started by it have the same; else refused
+void check_user()
+{
+	const qos::runtime::User other{1000, 1001, {5, 6, 7}};
+	const std::array<std::string_view, 1> arguments{"user"sv};
+	const auto started = qos::runtime::run_as(other, "data/test/runtest"sv, arguments, qos::run::Sharing::ALLOWED);
+	if (qos::runtime::clearance() > programs::CLEARANCE_DAEMONS) {
+		check("run_as from this clearance: INVALID", !started && started.error() == qos::run::Result::INVALID);
+		return;
+	}
+	check("run_as: it, a copy and what that starts are that user", ended_with(started, 0));
+	const auto nobody = qos::runtime::run_as({qos::run::NO_ID, 0, {}}, "bin/echo"sv, {}, qos::run::Sharing::ALLOWED);
+	check("run_as uid NO_ID: INVALID", !nobody && nobody.error() == qos::run::Result::INVALID);
+	check("this program's own user is still 0", getuid() == 0 && getgid() == 0 && getgroups(0, nullptr) == 0);
+}
+
+bool is_other_user()
+{
+	std::array<gid_t, 3> groups{};
+	return getuid() == 1000 && getgid() == 1001 && getgroups(3, groups.data()) == 3 && groups == std::array<gid_t, 3>{5, 6, 7}
+		&& getgroups(2, groups.data()) == -1 && setuid(0) == -1 && setuid(1000) == 0;
+}
+
+int user_program(const bool starts_more)
+{
+	if (!is_other_user()) {
+		return 1;
+	}
+	if (!starts_more) {
+		return 0;
+	}
+	const auto copy = fork();
+	if (copy == 0) {
+		_exit(is_other_user() && ended_with(start("data/test/runtest"sv, {"user"sv, "last"sv}), 0) ? 0 : 2);
+	}
+	int status = 0;
+	return copy > 0 && waitpid(copy, &status, 0) == copy && status == 0 ? 0 : 3;
+}
+
 int test()
 {
 	check_refusals();
+	check_user();
 	check("bin/ls of a missing name ends with 1", ended_with(start("bin/ls"sv, {"nosuch"sv}), 1));
 	check("an empty output file", make_empty(OUTPUT));
 	check("bin/echo into a named file ends with 0",
@@ -222,5 +268,8 @@ int writer()
 int main()
 {
 	const auto arguments = qos::runtime::arguments();
+	if (arguments.size() > 0 && arguments[0] == "user") {
+		return runtest::detail::user_program(arguments.size() == 1);
+	}
 	return arguments.size() > 0 && arguments[0] == "writer" ? runtest::detail::writer() : runtest::detail::test();
 }

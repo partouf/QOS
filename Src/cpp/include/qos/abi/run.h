@@ -25,6 +25,7 @@ enum class Sharing : std::uint32_t {
 
 // Request::flags
 constexpr std::uint32_t APPEND = 1u << 0;	// out and err named here: written at the file's end, else from its start
+constexpr std::uint32_t AS_USER = 1u << 1;	// the request is a UserRequest: the program runs as that user, not as the caller's (only for clearances 0 to 2)
 
 // Read only: the kernel copies it before it uses it
 struct Request {
@@ -44,6 +45,17 @@ struct Request {
 	std::uint32_t terminal;		// the terminal (0-7) the streams named by no file lead to, or CALLERS_STREAMS; only for clearances 0 to 2 (a terminal's input is what is typed there), or a remote one the caller made (channels::open_remote)
 };
 static_assert(sizeof(Request) == (sizeof(void *) == 8 ? 96 : 56));	// 64-bit: 8-byte pointers, aligned
+
+// With AS_USER in request.flags
+struct UserRequest {
+	Request request;
+	std::uint32_t uid;
+	std::uint32_t gid;
+	const std::uint32_t *groups;	// the gids of the further groups
+	std::uint32_t group_count;
+};
+
+constexpr std::uint32_t NO_ID = 0xFFFFFFFF;	// no uid or gid (as userenv::NO_ID)
 
 // END's answer (qos/abi/syscall.h)
 enum class EndResult : std::uint32_t {
@@ -65,7 +77,7 @@ constexpr std::uint32_t MAX_ARGUMENTS = 3072;
 // RUN's answer
 enum class Result : std::uint32_t {
 	STARTED = 0,
-	INVALID,		// the request: a pointer outside the caller, a length too big, an unknown sharing or flag, a clearance of more privilege than the caller's, a terminal that isn't the caller's to use
+	INVALID,		// the request: a pointer outside the caller, a length too big, an unknown sharing or flag, a clearance of more privilege than the caller's, a terminal that isn't the caller's to use, a user from a caller that may give none (AS_USER)
 	NO_FILE,		// no such program file
 	NOT_EXECUTABLE,
 	NOT_A_PROGRAM,		// not a valid program (or no memory to load it)

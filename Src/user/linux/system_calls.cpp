@@ -517,17 +517,17 @@ bool has_null_path(const Registers &registers)
 	case calls::GETSID: return a == 0 ? getpid() : static_cast<std::int32_t>(a);
 	case calls::GETPPID: return getppid();
 #if defined(__x86_64__)
-	case calls::GETGROUPS:	// in none besides its own
+	case calls::GETGROUPS: return process::groups(static_cast<std::int32_t>(a), to<std::uint32_t>(b));
 	case calls::GETUID:
+	case calls::GETEUID: return static_cast<std::int32_t>(getuid());
 	case calls::GETGID:
-	case calls::GETEUID:
-	case calls::GETEGID: return 0;	// QOS has no users: root
+	case calls::GETEGID: return static_cast<std::int32_t>(getgid());
 #else
-	case calls::GETGROUPS32:	// in none besides its own
+	case calls::GETGROUPS32: return process::groups(static_cast<std::int32_t>(a), to<std::uint32_t>(b));
 	case calls::GETUID32:
+	case calls::GETEUID32: return static_cast<std::int32_t>(getuid());
 	case calls::GETGID32:
-	case calls::GETEUID32:
-	case calls::GETEGID32: return 0;	// QOS has no users: root
+	case calls::GETEGID32: return static_cast<std::int32_t>(getgid());
 	case calls::CLOCK_GETTIME64: return process::clock_time(a, *to<process::Time64>(b));
 	case calls::CLOCK_GETRES_TIME64: return process::clock_resolution(a, to<process::Time64>(b));
 	case calls::CLOCK_NANOSLEEP64: return process::sleep(a, b, *to<const process::Time64>(c));

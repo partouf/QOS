@@ -435,7 +435,7 @@ mode_t umask(const mode_t mask)
 }
 
 // QOS's files have no owner (an owning clearance that follows the program that
-// made them, which chown doesn't change; stat says root's, as getuid): any
+// made them, which chown doesn't change; stat says root's): any
 // owner is accepted and nothing is changed, as Linux's FAT does with its
 // "quiet" option, so tar and the like can unpack another machine's
 // archives (the user's choice, 2026-12-23). Only for file systems without

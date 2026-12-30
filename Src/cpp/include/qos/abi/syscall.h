@@ -216,18 +216,20 @@ enum Number : std::uint32_t {
 	// RUN: start a program, as the request says, and say at once whether it started.
 	//   EBX (RDI): pointer to a qos::run::Request (qos/abi/run.h): path, arguments (each followed
 	//     by a '\0', at most run::MAX_ARGUMENTS bytes), a file for each standard stream or none
-	//     (then the caller's), sharing, flags (APPEND), clearance, terminal; copied before it is used
+	//     (then the caller's), sharing, flags (APPEND, AS_USER), clearance, terminal; with AS_USER a
+	//     qos::run::UserRequest (uid, gid, further groups); copied before it is used
 	//   ECX (RSI): pointer to a uint32 for the new program's number
 	//   -> a qos::run::Result: STARTED (the number written through ECX), else why not (nothing
 	//     written): INVALID (a pointer outside the caller, an unknown sharing or flag, a clearance of
-	//     more privilege than the caller's, a terminal not the caller's to use), NO_FILE,
+	//     more privilege than the caller's, a terminal not the caller's to use, AS_USER from
+	//     a clearance above 2), NO_FILE,
 	//     NOT_EXECUTABLE, NOT_A_PROGRAM, ARGUMENTS_TOO_BIG, NO_LIBRARY, UNRESOLVED_IMPORT,
 	//     NO_CORE, NO_MEMORY, STREAMS, OTHER_SYSTEM_CALLS, LINUX_PROGRAM, ...; never ERROR
 	//   Runs on: the boot processor
 	//   See: qos/runtime/programs.h (qos::runtime::run); Docs/StartingPrograms.md
 	//   Tries once: no retrying, no waiting for a free core (NO_CORE: the caller decides). The new
-	//     program takes the caller's resource limits, its clearance unless a less privileged one is
-	//     asked, and for each stream the request names no file for, the caller's (the same
+	//     program takes the caller's resource limits, its user (uid, gid, groups) unless AS_USER
+	//     gives another, its clearance unless a less privileged one is asked, and for each stream the request names no file for, the caller's (the same
 	//     terminal, or the same file at one shared position). A terminal 0-7 only for programs
 	//     of clearances 0 to 2; any program may name a remote terminal it made (channels).
 	RUN = FIRST + 14,

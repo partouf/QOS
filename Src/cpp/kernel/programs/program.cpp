@@ -297,6 +297,7 @@ QOS_CALL NotCopied copy(const Program &original, const std::uintptr_t entry, con
 		return NotCopied::NO_MEMORY;
 	}
 	copy = original;
+	copy.user = users::retain(original.user);
 	copy.libraries = libraries;
 	copy.space = space;
 	copy.entry = entry;
@@ -605,6 +606,7 @@ QOS_CALL void free_memory(const Program &program)
 	shared_pages::release(program.number);	// the shared blocks' pages: the last mapping frees them
 	paging::destroy_space(program.space);	// not the libraries' SHARED pages:
 	linker::release(program.libraries);	// their last user frees them
+	users::release(program.user);
 }
 
 QOS_CALL void unload(const Program &program)

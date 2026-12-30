@@ -66,6 +66,20 @@ std::uint32_t programs::group(const std::uint32_t program)
 	return clearance(program);
 }
 
+bool programs::user(const std::uint32_t program, const std::span<char> out, const std::span<char> groups)
+{
+	qos::users::User user;
+	if (out.size() != sizeof(User) || (program != NONE && !qos::programs::user_of(program, user))) {
+		return false;
+	}
+	const auto gids = qos::users::groups_of(user);
+	const User found{user.uid, user.gid, static_cast<std::uint32_t>(gids.size())};
+	memcpy(out.data(), &found, sizeof(found));
+	memcpy(groups.data(), gids.data(), groups.size() < gids.size_bytes() ? groups.size() : gids.size_bytes());
+	qos::users::release(user);
+	return true;
+}
+
 std::uint32_t programs::parent(const std::uint32_t program)
 {
 	return qos::programs::parent_of(program);
@@ -107,6 +121,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<programs::current>("current", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<programs::group>("group"),	// deprecated: clearance
 	qos::module_api::export_function<programs::clearance>("clearance"),	// only reads, as info: sbin/sudod's kill
+	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>, std::span<char>)>(programs::user)>("user"),
 	qos::module_api::export_function<programs::parent>("parent", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<programs::family>("family", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>)>(programs::info)>("info"),

@@ -8,6 +8,7 @@
 #include "qos/abi/run.h"
 #include "qos/modules/programs.h"
 #include "qos/kernel/usermode.h"
+#include "qos/kernel/users.h"
 
 #include <cstdint>
 #include <span>
@@ -37,6 +38,7 @@ struct Redirect {
 	std::uint32_t parent = ::programs::NONE;
 	const limits::Limits *limits = nullptr;
 	std::uint32_t clearance = ::programs::CLEARANCE_USERS;	// the clearance it runs with
+	const users::User *user = nullptr;	// whose it is (start() retains it); nullptr: uid and gid 0
 };
 
 // What start() did: STARTED and the program's number, or why not (number
@@ -105,6 +107,10 @@ QOS_CALL run::Status status(std::uint32_t number, std::uint32_t &exit_code);
 // The clearance the running program with this number runs with; CLEARANCE_LOWEST if
 // none runs with it
 QOS_CALL std::uint32_t clearance_of(std::uint32_t number);
+
+// The user of the running program with this number, retained: the caller
+// releases it (users::release); false if none runs with it. On any core.
+QOS_CALL bool user_of(std::uint32_t number, users::User &user);
 
 // END from the program caller (its number): if caller started the running
 // program number, or one of the programs it was started from, number and
