@@ -24,15 +24,46 @@ struct FoundFile {
 	FileEntry &entry() { return table.files[index]; }
 };
 
+std::optional<FoundFile> find_file(const FileSystem &fs, const Path &path)
+{
+	for (FileTable &table : fs.read_tables(fs.table_sector(path.directory))) {
+		if (const auto index = table.find(path.name)) {
+			return FoundFile{std::move(table), *index};
+		}
+	}
+	return std::nullopt;
+}
+
+// A new entry in the first of the directory's tables with room, or in a new
+// table (linked to the last one, on the image, already)
+FoundFile new_file(FileSystem &fs, const Path &path, const Options &options)
+{
+	FileEntry entry;
+	entry.name = path.name;
+	auto tables = fs.read_tables(fs.table_sector(path.directory));
+	for (FileTable &table : tables) {
+		if (table.files.size() < MAX_FILES) {
+			table.files.push_back(std::move(entry));
+			const std::size_t index = table.files.size() - 1;
+			return FoundFile{std::move(table), index};
+		}
+	}
+	FileTable added;
+	added.sector = fs.allocate(1, fs.used_sectors(), options.grow);
+	fs.write_table(added);
+	tables.back().next = added.sector;
+	fs.write_table(tables.back());
+	added.files.push_back(std::move(entry));
+	return FoundFile{std::move(added), 0};
+}
+
 FoundFile find_changeable(const FileSystem &fs, const Path &path, const Options &options, std::string_view action)
 {
-	FoundFile found;
-	found.table = fs.read_table(fs.table_sector(path.directory));
-	const auto index = found.table.find(path.name);
-	if (!index) {
+	auto existing = find_file(fs, path);
+	if (!existing) {
 		throw Error(std::format("no file {}", path.text()));
 	}
-	found.index = *index;
+	FoundFile found = std::move(*existing);
 	if (found.entry().core() && !options.force) {
 		throw Error(std::format("{} is a core file (--force to {} it; the loaders expect it where it is)",
 			path.text(), action));
@@ -126,25 +157,14 @@ int command_put(Image &image, const Arguments &args, const Options &options)
 	check_name(path.name, NAME_LENGTH, "file");
 
 	FileSystem fs(image);
-	FileTable table = fs.read_table(fs.table_sector(path.directory));
-	std::size_t index = 0;
-	if (const auto existing = table.find(path.name)) {
-		index = *existing;
-		if (table.files[index].core() && !options.force) {
-			throw Error(std::format("{} is a core file (--force to replace it; the loaders expect it where it is)",
-				path.text()));
-		}
-	} else {
-		if (table.files.size() >= MAX_FILES) {
-			throw Error(std::format("{}: the directory is full ({} files)", directory_text(path.directory), MAX_FILES));
-		}
-		FileEntry entry;
-		entry.name = path.name;
-		table.files.push_back(std::move(entry));
-		index = table.files.size() - 1;
+	auto existing = write_commands::detail::find_file(fs, path);
+	if (existing && existing->entry().core() && !options.force) {
+		throw Error(std::format("{} is a core file (--force to replace it; the loaders expect it where it is)", path.text()));
 	}
+	FoundFile found = existing ? std::move(*existing) : new_file(fs, path, options);
+	auto &[table, index] = found;
 
-	FileEntry &entry = table.files[index];
+	FileEntry &entry = found.entry();
 	place(fs, table, index, entry, static_cast<std::uint32_t>(data.size()), options);
 	if (!entry.core()) {
 		entry.attributes |= flags;
@@ -251,7 +271,10 @@ int command_rmdir(Image &image, const Arguments &args, const Options &options)
 		if (!index) {
 			throw Error(std::format("no directory {}", name));
 		}
-		const std::size_t files = fs.read_table(vdir.directories[*index].table_sector).files.size();
+		std::size_t files = 0;
+		for (const FileTable &table : fs.read_tables(vdir.directories[*index].table_sector)) {
+			files += table.files.size();
+		}
 		if (files != 0 && !options.force) {
 			throw Error(std::format("directory {} has {} files (--force removes them too)", name, files));
 		}

@@ -51,8 +51,10 @@ endstruc
 
 ; File table header (sector 3 for the root directory)
 struc FS_FILE_TABLE
-	.file_count:		resb 1
-	.reserved:		resb 11
+	.file_count:		resb 1		; in this sector
+	.extended:		resb 1		; 1: next_sector is another file table of the directory
+	.next_sector:		resw 1
+	.reserved:		resb 8
 	.files:					; FS_FILE_ENTRY records follow
 endstruc
 

@@ -1,5 +1,4 @@
-// tcptest: TCP through stream sockets of the module netsockets, both ways (one program: bin
-// has room for 25 files).
+// tcptest: TCP through stream sockets of the module netsockets, both ways.
 //
 //   tcptest echo PORT [COUNT [PAUSE]]     a listener on PORT of every
 //       address of this host: accepts COUNT connections (default 1), one

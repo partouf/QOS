@@ -271,8 +271,8 @@ QOS toolchain: roughly
     --with-fallbacks=qos --disable-widec / --enable-widec --without-dlsym
     --with-shared (lib/libncurses.so) --disable-termcap
 
-- **terminfo**: the disk can't hold a terminfo tree comfortably (25 files
-  per directory, 12-character names), so the entry is compiled in
+- **terminfo**: the disk can't hold a terminfo tree comfortably (one
+  level of directories, 12-character names), so the entry is compiled in
   (`--with-fallbacks=qos`, which needs the entry, `ports/ncurses/qos.ti`,
   compiled by the host's `tic` during the build). The nearest existing
   entries are `linux` and `vt100`/`xterm`, depending on what the emulator

@@ -58,8 +58,7 @@ any other line is counted as bad and ignored (the boot says how many).
   when it is of clearance 0; a key file of another clearance counts as missing.
 - **Loaded by stage 2:** `pci`, `ata` and `fs` are linked before QKernel
   can read a file itself, so stage 2 loads the key file next to them (one
-  more `load_boot_file` and the clearance checks: 76 bytes, stage 2 is 5283
-  of its 5632) and hands it over in `BootInfo::files`. QKernel parses it once,
+  more `load_boot_file` and the clearance checks: 76 bytes) and hands it over in `BootInfo::files`. QKernel parses it once,
   before it installs the first module, into a table on its heap (as many
   keys as the file has). A missing key file means no trusted keys: a
   release image then refuses every module and cannot boot; a development
@@ -72,8 +71,8 @@ any other line is counted as bad and ignored (the boot says how many).
 
 ## The signature: a trailer
 
-`mods/` and `bin/` are full (25 files per directory), so a signature can't
-be a file of its own: it is appended to the file it signs. A signed file
+`mods/` and `bin/` were full (25 files per directory, until 2026-12-30), so a
+signature isn't a file of its own: it is appended to the file it signs. A signed file
 is
 
     content (N bytes) | block table | trailer (96 bytes)

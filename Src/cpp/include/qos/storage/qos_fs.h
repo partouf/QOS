@@ -16,6 +16,12 @@
 // writes (interrupts stay on). A read during a write sees the old size or
 // the new one, and the data is written before the size.
 //
+// A directory's files are in one file table or several, linked (TableWalk).
+// A file gets the first free place in them; when there is none, a free
+// sector becomes a table with the new entry, written before the last table
+// is switched to point to it. A table that becomes empty stays the
+// directory's, for its next files: a reader without the lock may be on it.
+//
 // Free space: the format has no map of it; a sector is free when no table
 // points to it (sectors 1-3, the directories' file tables, every file's
 // run: as many sectors as its size needs, fs::FileEntry::span()), as
@@ -62,14 +68,14 @@ public:
 	// bytes were written before that).
 	bool write(std::string_view path, std::uint32_t offset, const void *buffer, std::uint32_t count, std::uint32_t &done);
 
-	// Entry index of directory's file table ("" is the root); false past
+	// File index of directory ("" is the root), through its tables; false past
 	// the last one or if there is no such directory
 	bool file_entry(std::string_view directory, std::uint32_t index, fs::FileEntry &entry);
 
 	// Whether name is a directory of the VDIR table
 	bool is_directory(std::string_view name);
 
-	// Number of entries in directory's file table ("" is the root)
+	// Number of files in directory ("" is the root)
 	std::uint32_t file_count(std::string_view directory);
 
 	// Directory index of the VDIR table; false past the last one
@@ -79,8 +85,8 @@ public:
 	// executable, without sectors (its sector is where it starts growing:
 	// one that is free now). False if the name is empty
 	// or longer than 12 characters, something by that name exists (in the
-	// root also a directory), the directory doesn't exist or is full (25
-	// files), there is no free sector, or the device fails.
+	// root also a directory), the directory doesn't exist, there is no free
+	// sector, or the device fails.
 	bool create(std::string_view path, std::uint8_t clearance);
 
 	// A new empty directory name in the root (the format has no deeper
@@ -96,12 +102,13 @@ public:
 	bool remove(std::string_view path);
 
 	// The file at from (its entry: sectors, size, attributes) at to: a new
-	// name, a new directory or both. A file at to is replaced. In one
-	// table that is one sector written; to another directory the entry is
-	// written there first, then taken out of from's table (cut short, the
+	// name, a new directory or both. A file at to is replaced. Within one
+	// table that is one sector written; otherwise the entry is written in
+	// its new place first, then taken out of from's table (cut short, the
 	// file is listed twice). False if there is no file at from, either is a
 	// core file, to's name isn't valid (as for create) or is a directory,
-	// to's directory doesn't exist or is full, or the device fails.
+	// to's directory doesn't exist or needs another table and there is no
+	// free sector, or the device fails.
 	bool rename(std::string_view from, std::string_view to);
 
 	// The file at path's ATTR_EXECUTABLE and ATTR_MODULE as in flags (other
@@ -155,10 +162,39 @@ private:
 	// QOS sector numbers start at 1 (block = sector - 1); read into into
 	bool read_table_sector(std::uint16_t sector, Sector &into);
 	bool find_directory(std::string_view name, std::uint16_t &table_sector, Sector &work);
-	// The file table sector and index of path's entry; the table is left
-	// in table
+
+	// The file tables of a directory one after another, each read into the
+	// sector given: while (walk.next()) { ... walk.table() ... }
+	class TableWalk {
+	public:
+		TableWalk(QosFs &fs, const std::uint16_t first_table, Sector &into) : fs_{fs}, into_{into}, sector_{first_table} {}
+
+		// False after the last one, or if the list is broken (failed())
+		bool next();
+		fs::FileTable &table() const { return *reinterpret_cast<fs::FileTable *>(into_.bytes); }
+		std::uint16_t sector() const { return sector_; }
+		// The device failed, or the list points outside itself or in a circle
+		bool failed() const { return failed_; }
+
+	private:
+		QosFs &fs_;
+		Sector &into_;
+		std::uint16_t sector_;
+		// A list that goes in a circle comes past mark_ again, which moves up
+		// each time as many tables were read as before it, twice over
+		std::uint16_t mark_ = 0;
+		std::uint32_t read_ = 0;
+		std::uint32_t next_mark_ = 1;
+		bool failed_ = false;
+	};
+
+	// The sector of the file table path's entry is in, and its index there;
+	// the table is left in table
 	bool locate(std::string_view path, std::uint16_t &table_sector, std::uint32_t &index, Sector &table);
-	// The directory part of path: its table sector and the name after it
+	// entry added to the directory whose first table is first_table: in the
+	// first of its tables with room, else in a new one. Under write_lock_.
+	bool add_entry(std::uint16_t first_table, const fs::FileEntry &entry, Sector &work);
+	// The directory part of path: its first table's sector and the name after it
 	bool split(std::string_view path, std::uint16_t &table_sector, std::string_view &name, Sector &work);
 
 	// Take entry index out of table (the ones after it move up)
@@ -183,8 +219,6 @@ private:
 	bool run_holds(std::uint32_t first, const std::uint8_t *buffer, std::uint32_t count);
 
 	static constexpr std::uint32_t MAX_SIZE = 0xFFFFFFFF;	// FileEntry::size is 32 bits
-	// sectors 1-3, 25 directory tables, 26 tables of 25 files
-	static constexpr std::uint32_t MAX_RUNS = 1 + fs::MAX_DIRECTORIES + (fs::MAX_DIRECTORIES + 1) * fs::MAX_FILES;
 
 	BlockDevice &device_;
 	SpinLock write_lock_;	// one write(), create() or remove() at a time

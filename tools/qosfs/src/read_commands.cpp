@@ -48,8 +48,10 @@ void print_directory(const DirEntry &directory)
 // A directory's files; the root also lists the directories (as QOS's fs::entry does).
 void print_table(const FileSystem &fs, std::string_view directory)
 {
-	for (const FileEntry &file : fs.read_table(fs.table_sector(directory)).files) {
-		print_file(file);
+	for (const FileTable &table : fs.read_tables(fs.table_sector(directory))) {
+		for (const FileEntry &file : table.files) {
+			print_file(file);
+		}
 	}
 	if (directory.empty()) {
 		for (const DirEntry &entry : fs.read_vdir().directories) {
@@ -66,12 +68,12 @@ void print_section(const FileSystem &fs, std::string_view directory)
 
 FileEntry find_file(const FileSystem &fs, const Path &path)
 {
-	const FileTable table = fs.read_table(fs.table_sector(path.directory));
-	const auto index = table.find(path.name);
-	if (!index) {
-		throw Error(std::format("no file {}", path.text()));
+	for (const FileTable &table : fs.read_tables(fs.table_sector(path.directory))) {
+		if (const auto index = table.find(path.name)) {
+			return table.files[*index];
+		}
 	}
-	return table.files[*index];
+	throw Error(std::format("no file {}", path.text()));
 }
 
 // One argument of ls: the root, a directory or a file. False if it doesn't exist.
@@ -83,13 +85,13 @@ bool list(const FileSystem &fs, std::string_view argument)
 		return true;
 	}
 	const Path file = parse_path(path);
-	const FileTable table = fs.read_table(fs.table_sector(file.directory));
-	const auto index = table.find(file.name);
-	if (!index) {
-		return false;
+	for (const FileTable &table : fs.read_tables(fs.table_sector(file.directory))) {
+		if (const auto index = table.find(file.name)) {
+			print_file(table.files[*index]);
+			return true;
+		}
 	}
-	print_file(table.files[*index]);
-	return true;
+	return false;
 }
 
 } // namespace qosfs::read_commands::detail
@@ -165,7 +167,7 @@ int command_info(Image &image)
 	std::println("size         {} sectors ({} bytes)", image.sector_count(),
 		static_cast<std::uint64_t>(image.sector_count()) * SECTOR_SIZE);
 	std::println("boot sector  {}", bootable ? "yes (ends with 0xAA55)" : "no");
-	std::println("directories  {} of {}, plus the root", tables.size() - 1, MAX_DIRECTORIES);
+	std::println("directories  {} of {}, plus the root", fs.read_vdir().directories.size(), MAX_DIRECTORIES);
 	std::println("files        {}", files);
 	std::println("free         {} sectors ({} bytes), largest run {} sectors", space.sectors,
 		static_cast<std::uint64_t>(space.sectors) * SECTOR_SIZE, space.largest_run);

@@ -10,6 +10,10 @@ namespace qosfs::format::detail {
 // Field offsets within a record
 constexpr std::size_t DIR_TABLE_SECTOR = 14;
 constexpr std::size_t DIR_OPTIONS = 16;
+constexpr std::size_t VDIR_RESERVED = 1;
+constexpr std::size_t TABLE_EXTENDED = 1;
+constexpr std::size_t TABLE_NEXT_SECTOR = 2;
+constexpr std::size_t TABLE_RESERVED = 4;
 constexpr std::size_t FILE_ATTRIBUTES = 12;
 constexpr std::size_t FILE_SECTOR = 13;
 constexpr std::size_t FILE_CLEARANCE = 15;
@@ -103,7 +107,7 @@ Vdir decode_vdir(std::span<const unsigned char> sector)
 		throw Error(std::format("VDIR table: {} directories, at most {}", count, MAX_DIRECTORIES));
 	}
 	Vdir vdir;
-	std::ranges::copy(sector.subspan(1, RESERVED_SIZE), vdir.reserved.begin());
+	std::ranges::copy(sector.subspan(VDIR_RESERVED, VDIR_RESERVED_SIZE), vdir.reserved.begin());
 	for (std::size_t index = 0; index < count; ++index) {
 		const auto bytes = record(sector, index);
 		DirEntry entry;
@@ -123,7 +127,10 @@ FileTable decode_file_table(std::uint16_t number, std::span<const unsigned char>
 	}
 	FileTable table;
 	table.sector = number;
-	std::ranges::copy(sector.subspan(1, RESERVED_SIZE), table.reserved.begin());
+	if (sector[TABLE_EXTENDED] == 1) {
+		table.next = get16(sector, TABLE_NEXT_SECTOR);
+	}
+	std::ranges::copy(sector.subspan(TABLE_RESERVED, FILE_TABLE_RESERVED_SIZE), table.reserved.begin());
 	for (std::size_t index = 0; index < count; ++index) {
 		const auto bytes = record(sector, index);
 		FileEntry entry;
@@ -145,7 +152,7 @@ void encode_vdir(const Vdir &vdir, std::span<unsigned char> sector)
 	}
 	std::ranges::fill(sector, 0);
 	sector[0] = static_cast<unsigned char>(vdir.directories.size());
-	std::ranges::copy(vdir.reserved, sector.begin() + 1);
+	std::ranges::copy(vdir.reserved, sector.begin() + VDIR_RESERVED);
 	for (std::size_t index = 0; index < vdir.directories.size(); ++index) {
 		const auto bytes = record(sector, index);
 		const DirEntry &entry = vdir.directories[index];
@@ -164,7 +171,11 @@ void encode_file_table(const FileTable &table, std::span<unsigned char> sector)
 	}
 	std::ranges::fill(sector, 0);
 	sector[0] = static_cast<unsigned char>(table.files.size());
-	std::ranges::copy(table.reserved, sector.begin() + 1);
+	if (table.next) {
+		sector[TABLE_EXTENDED] = 1;
+		put16(sector, TABLE_NEXT_SECTOR, *table.next);
+	}
+	std::ranges::copy(table.reserved, sector.begin() + TABLE_RESERVED);
 	for (std::size_t index = 0; index < table.files.size(); ++index) {
 		const auto bytes = record(sector, index);
 		const FileEntry &entry = table.files[index];

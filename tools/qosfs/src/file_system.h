@@ -39,10 +39,14 @@ public:
 	FileTable read_table(std::uint16_t sector) const;
 	void write_table(const FileTable &table);
 
-	// The file table sector of a directory ("" = the root); throws Error if there is none.
+	// The first file table's sector of a directory ("" = the root); throws Error if there is none.
 	std::uint16_t table_sector(std::string_view directory) const;
 
-	// The root's table first, then every directory's, in VDIR order, with the directory's name.
+	// A directory's file tables, from the one in sector on; throws Error if
+	// the list of them is broken.
+	std::vector<FileTable> read_tables(std::uint16_t sector) const;
+
+	// The root's tables first, then every directory's, in VDIR order, with the directory's name.
 	std::vector<std::pair<std::string, FileTable>> all_tables() const;
 
 	// Which sectors (index 0..MAX_SECTOR) are taken, leaving out one file entry if given.

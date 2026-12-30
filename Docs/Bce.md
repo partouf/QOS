@@ -79,7 +79,8 @@ change for 4 KB pages (their page field already says 255 BDs a page).
 
 ## Getting it onto a machine
 
-`mods/` of the images is full (25 files), so `bce` isn't in them:
+`bce` isn't in the images (`mods/` was full with 25 files until
+2026-12-30):
 `QOS_64=1 ./build.sh bce` builds `Output/x86_64/bce.prt` and `bce.fw`, and
 `tools/make_survey_disk.sh` with `BCE=1` takes `rtl8139`, `g19` and
 `testmod` out of its volume and puts in `mods/bce` and `lib/bce.fw`. With

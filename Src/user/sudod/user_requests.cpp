@@ -120,7 +120,7 @@ std::string change_key(const Caller &caller, const userenv::User &user, const st
 		return "/" + std::string{ALLOWED_KEYS} + " can't be read, or doesn't require clearance 2 or lower";
 	}
 	if (!users_files::prepare(text)) {
-		return "/users can't be written (25 files at most)";
+		return "/users can't be written";
 	}
 	const auto key = public_key_in(users_files::NEW);
 	if (key.empty()) {
@@ -134,7 +134,7 @@ std::string change_key(const Caller &caller, const userenv::User &user, const st
 		fs::remove(users_files::NEW);
 		return "/" + std::string{ALLOWED_KEYS} + " can't be written";
 	}
-	return users_files::put_at(users_files::sudo_key(name)) ? std::string{} : "/users can't be written (25 files at most)";
+	return users_files::put_at(users_files::sudo_key(name)) ? std::string{} : "/users can't be written";
 }
 
 // Whether every line is a public key ("ssh-ed25519 AAAA... comment"), a comment or empty
@@ -177,7 +177,7 @@ std::string change_ssh_keys(const Caller &caller, const userenv::User &user, con
 	if (keys.empty()) {
 		return !fs::exists(path) || fs::remove(path) ? std::string{} : "/" + path + " can't be removed";
 	}
-	return users_files::prepare(keys) && users_files::put_at(path) ? std::string{} : "/users can't be written (25 files at most)";
+	return users_files::prepare(keys) && users_files::put_at(path) ? std::string{} : "/users can't be written";
 }
 
 std::string allow(const Caller &caller, const std::vector<std::string> &words)

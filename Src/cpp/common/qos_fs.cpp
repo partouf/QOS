@@ -13,6 +13,29 @@ bool QosFs::read_table_sector(const std::uint16_t sector, Sector &into)
 	return sector != 0 && device_.read(sector - 1u, 1, into.bytes);
 }
 
+bool QosFs::TableWalk::next()
+{
+	if (read_ != 0) {
+		if (table().extended != fs::FileTable::EXTENDED) {
+			return false;
+		}
+		sector_ = table().next_sector;
+		if (sector_ <= fs::SECTOR_ROOT || sector_ == mark_) {
+			failed_ = true;
+			return false;
+		}
+	}
+	if (!fs_.read_table_sector(sector_, into_)) {
+		failed_ = true;
+		return false;
+	}
+	if (++read_ == next_mark_) {
+		mark_ = sector_;
+		next_mark_ *= 2;
+	}
+	return true;
+}
+
 bool QosFs::find_directory(const std::string_view name, std::uint16_t &table_sector, Sector &work)
 {
 	if (!read_table_sector(fs::SECTOR_VDIR, work)) {
@@ -37,14 +60,17 @@ bool QosFs::locate(const std::string_view path, std::uint16_t &table_sector, std
 		return false;
 	}
 	const auto name = slash == std::string_view::npos ? path : path.substr(slash + 1);
-	if (name.empty() || !read_table_sector(table_sector, table_data)) {
+	if (name.empty()) {
 		return false;
 	}
-	const auto &table = *reinterpret_cast<const fs::FileTable *>(table_data.bytes);
-	for (std::uint32_t i = 0; i < table.file_count && i < fs::MAX_FILES; ++i) {
-		if (table.files[i].name_view() == name) {
-			index = i;
-			return true;
+	TableWalk walk{*this, table_sector, table_data};
+	while (walk.next()) {
+		for (std::uint32_t i = 0; i < walk.table().count(); ++i) {
+			if (walk.table().files[i].name_view() == name) {
+				table_sector = walk.sector();
+				index = i;
+				return true;
+			}
 		}
 	}
 	return false;
@@ -227,20 +253,40 @@ bool QosFs::create(const std::string_view path, const std::uint8_t clearance)
 	}
 	// no sectors yet: only where it starts growing (a free sector now)
 	std::uint32_t first = 0;
-	if (!find_free_run(1, first) || !read_table_sector(table_sector, work)) {
-		return false;
-	}
-	auto &table = *reinterpret_cast<fs::FileTable *>(work.bytes);
-	if (table.file_count >= fs::MAX_FILES) {
+	if (!find_free_run(1, first)) {
 		return false;
 	}
 	fs::FileEntry entry{};
 	memcpy(entry.name, name.data(), name.size());
 	entry.clearance = clearance;
 	entry.sector = static_cast<std::uint16_t>(first);
-	table.files[table.file_count] = entry;
-	++table.file_count;
-	return device_.write(table_sector - 1u, 1, work.bytes);
+	return add_entry(table_sector, entry, work);
+}
+
+bool QosFs::add_entry(const std::uint16_t first_table, const fs::FileEntry &entry, Sector &work)
+{
+	TableWalk walk{*this, first_table, work};
+	while (walk.next()) {
+		auto &table = walk.table();
+		if (table.count() < fs::MAX_FILES) {
+			table.files[table.file_count] = entry;
+			++table.file_count;
+			return device_.write(walk.sector() - 1u, 1, work.bytes);
+		}
+	}
+	std::uint32_t added = 0;
+	if (walk.failed() || !find_free_run(1, added)) {
+		return false;
+	}
+	work = {};
+	walk.table().files[0] = entry;
+	walk.table().file_count = 1;
+	if (!device_.write(added - 1u, 1, work.bytes) || !read_table_sector(walk.sector(), work)) {
+		return false;
+	}
+	walk.table().next_sector = static_cast<std::uint16_t>(added);
+	walk.table().extended = fs::FileTable::EXTENDED;
+	return device_.write(walk.sector() - 1u, 1, work.bytes);
 }
 
 bool QosFs::make_directory(const std::string_view name)
@@ -331,7 +377,7 @@ bool QosFs::remove(const std::string_view path)
 
 void QosFs::take_out(fs::FileTable &table, const std::uint32_t index)
 {
-	const std::uint32_t count = table.file_count < fs::MAX_FILES ? table.file_count : fs::MAX_FILES;
+	const std::uint32_t count = table.count();
 	for (std::uint32_t i = index; i + 1 < count; ++i) {
 		table.files[i] = table.files[i + 1];
 	}
@@ -345,52 +391,47 @@ bool QosFs::rename(const std::string_view from, const std::string_view to)
 	std::uint16_t from_sector = 0;
 	std::uint32_t from_index = 0;
 	Sector from_table;
-	std::uint16_t to_sector = 0;
+	std::uint16_t to_directory = 0;
 	std::string_view name;
 	Sector to_table;
-	std::uint16_t ignored = 0;
-	if (!locate(from, from_sector, from_index, from_table) || !split(to, to_sector, name, to_table)
-		|| (to_sector == fs::SECTOR_ROOT && find_directory(name, ignored, to_table))
-		|| !read_table_sector(to_sector, to_table)) {
+	std::uint16_t to_sector = 0;
+	std::uint32_t to_index = 0;
+	if (!locate(from, from_sector, from_index, from_table) || !split(to, to_directory, name, to_table)
+		|| (to_directory == fs::SECTOR_ROOT && find_directory(name, to_sector, to_table))) {
 		return false;
 	}
 	auto &source = *reinterpret_cast<fs::FileTable *>(from_table.bytes);
-	auto &target = *reinterpret_cast<fs::FileTable *>(to_table.bytes);
 	fs::FileEntry entry = source.files[from_index];
 	if (entry.attributes == fs::ATTR_CORE) {
 		return false;
 	}
 	memset(entry.name, 0, sizeof(entry.name));
 	memcpy(entry.name, name.data(), name.size());
-	// a file by the new name in to's table: replaced (unless it is this one)
-	const std::uint32_t count = target.file_count < fs::MAX_FILES ? target.file_count : fs::MAX_FILES;
-	std::uint32_t existing = count;
-	for (std::uint32_t i = 0; i < count; ++i) {
-		if (target.files[i].name_view() == name) {
-			existing = i;
-		}
-	}
-	if (existing != count && target.files[existing].attributes == fs::ATTR_CORE) {
+	// a file by the new name: replaced (unless it is this one)
+	const bool replaces = locate(to, to_sector, to_index, to_table);
+	auto &target = *reinterpret_cast<fs::FileTable *>(to_table.bytes);
+	if (replaces && target.files[to_index].attributes == fs::ATTR_CORE) {
 		return false;
 	}
-	if (to_sector == from_sector) {
+	const auto directory_of = [](const std::string_view path) {
+		const auto slash = path.find('/');
+		return slash == std::string_view::npos ? std::string_view{} : path.substr(0, slash);
+	};
+	if (replaces ? to_sector == from_sector : directory_of(from) == directory_of(to)) {
 		// one table: the entry renamed, the replaced one taken out
 		source.files[from_index] = entry;
-		if (existing != count && existing != from_index) {
-			take_out(source, existing);
+		if (replaces && to_index != from_index) {
+			take_out(source, to_index);
 		}
 		return device_.write(from_sector - 1u, 1, from_table.bytes);
 	}
 	// another table: the new entry first, then out of the old one
-	if (existing != count) {
-		target.files[existing] = entry;
-	} else if (count < fs::MAX_FILES) {
-		target.files[count] = entry;
-		target.file_count = static_cast<std::uint8_t>(count + 1);
-	} else {
-		return false;	// full
-	}
-	if (!device_.write(to_sector - 1u, 1, to_table.bytes)) {
+	if (replaces) {
+		target.files[to_index] = entry;
+		if (!device_.write(to_sector - 1u, 1, to_table.bytes)) {
+			return false;
+		}
+	} else if (!add_entry(to_directory, entry, to_table)) {
 		return false;
 	}
 	take_out(source, from_index);
@@ -418,14 +459,16 @@ bool QosFs::find_overlap(const std::uint32_t first, const std::uint32_t count, s
 	const std::uint32_t directories = vdir.directory_count < fs::MAX_DIRECTORIES ? vdir.directory_count : fs::MAX_DIRECTORIES;
 	for (std::uint32_t d = 0; d <= directories; ++d) {	// the root's table, then each directory's
 		const std::uint16_t sector = d == 0 ? fs::SECTOR_ROOT : vdir.directories[d - 1].file_table_sector;
-		take(sector, 1);
-		if (!read_table_sector(sector, table_sector)) {
+		TableWalk walk{*this, sector, table_sector};
+		while (walk.next()) {
+			take(walk.sector(), 1);
+			for (std::uint32_t i = 0; i < walk.table().count(); ++i) {
+				take(walk.table().files[i].sector, walk.table().files[i].span());
+			}
+		}
+		if (walk.failed()) {
 			failed = true;
 			return false;
-		}
-		const auto &table = *reinterpret_cast<const fs::FileTable *>(table_sector.bytes);
-		for (std::uint32_t i = 0; i < table.file_count && i < fs::MAX_FILES; ++i) {
-			take(table.files[i].sector, table.files[i].span());
 		}
 	}
 	return overlap_end != 0;
@@ -444,13 +487,15 @@ bool QosFs::free_sectors(std::uint32_t &free)
 	const std::uint32_t directories = vdir.directory_count < fs::MAX_DIRECTORIES ? vdir.directory_count : fs::MAX_DIRECTORIES;
 	for (std::uint32_t d = 0; d <= directories; ++d) {	// the root's table, then each directory's
 		const std::uint16_t sector = d == 0 ? fs::SECTOR_ROOT : vdir.directories[d - 1].file_table_sector;
-		used += d == 0 ? 0 : 1;	// the root's table is counted already
-		if (!read_table_sector(sector, table_sector)) {
-			return false;
+		TableWalk walk{*this, sector, table_sector};
+		while (walk.next()) {
+			used += walk.sector() == fs::SECTOR_ROOT ? 0 : 1;	// the root's first table is counted already
+			for (std::uint32_t i = 0; i < walk.table().count(); ++i) {
+				used += walk.table().files[i].sector != 0 ? walk.table().files[i].span() : 0;
+			}
 		}
-		const auto &table = *reinterpret_cast<const fs::FileTable *>(table_sector.bytes);
-		for (std::uint32_t i = 0; i < table.file_count && i < fs::MAX_FILES; ++i) {
-			used += table.files[i].sector != 0 ? table.files[i].span() : 0;
+		if (walk.failed()) {
+			return false;
 		}
 	}
 	const auto total = last_sector();
@@ -468,8 +513,7 @@ bool QosFs::find_free_run(const std::uint32_t count, std::uint32_t &first)
 {
 	const std::uint32_t last = last_sector();
 	std::uint32_t candidate = fs::SECTOR_BOOT;
-	// each step jumps past a used run, so there are at most as many as runs
-	for (std::uint32_t steps = 0; count != 0 && candidate + count - 1 <= last && steps < 4 * MAX_RUNS; ++steps) {
+	while (count != 0 && candidate + count - 1 <= last) {	// each time past a used run
 		std::uint32_t overlap_end = 0;
 		bool failed = false;
 		if (!find_overlap(candidate, count, overlap_end, failed)) {
@@ -575,26 +619,29 @@ bool QosFs::file_entry(const std::string_view directory, const std::uint32_t ind
 	if (!directory.empty() && !find_directory(directory, table_sector, work)) {
 		return false;
 	}
-	if (!read_table_sector(table_sector, work)) {
-		return false;
+	TableWalk walk{*this, table_sector, work};
+	for (std::uint32_t before = 0; walk.next(); before += walk.table().count()) {
+		if (index - before < walk.table().count()) {
+			entry = walk.table().files[index - before];
+			return true;
+		}
 	}
-	const auto &table = *reinterpret_cast<const fs::FileTable *>(work.bytes);
-	if (index >= table.file_count || index >= fs::MAX_FILES) {
-		return false;
-	}
-	entry = table.files[index];
-	return true;
+	return false;
 }
 
 std::uint32_t QosFs::file_count(const std::string_view directory)
 {
 	std::uint16_t table_sector = fs::SECTOR_ROOT;
 	Sector work;
-	if ((!directory.empty() && !find_directory(directory, table_sector, work)) || !read_table_sector(table_sector, work)) {
+	if (!directory.empty() && !find_directory(directory, table_sector, work)) {
 		return 0;
 	}
-	const auto count = reinterpret_cast<const fs::FileTable *>(work.bytes)->file_count;
-	return count < fs::MAX_FILES ? count : fs::MAX_FILES;
+	std::uint32_t count = 0;
+	TableWalk walk{*this, table_sector, work};
+	while (walk.next()) {
+		count += walk.table().count();
+	}
+	return count;
 }
 
 bool QosFs::vdir_entry(const std::uint32_t index, fs::DirEntry &entry)

@@ -512,8 +512,7 @@ PARTITION_TABLE="Src/modules/ata/partition_table.cpp Src/modules/ata/mbr.cpp Src
 # after those whose import libraries it links against. To add one: a case
 # in build_module and its name here.
 MODULES="testmod serial pci ata fs channels userenv netdev e1000 r8169 rtl8139 netstack netsockets netterm thermal probe perf usb g19 radeon bochsvga display hdaudio hotkeys startup"
-# Modules built (./build.sh NAME) but not put into the images, whose mods/
-# is full: an image that needs one gets it itself (tools/make_survey_disk.sh
+# Modules built (./build.sh NAME) but not put into the images: an image that needs one gets it itself (tools/make_survey_disk.sh
 # BCE=1 puts in bce and its firmware, lib/bce.fw)
 UNPLACED_MODULES="bce"
 build_module() {
@@ -858,10 +857,10 @@ build_program() {
 # The programs (Src/user/NAME, file bin/NAME, executable) on the QOS
 # volume, the one that is flashed. To add one: its name here, then
 # ./build.sh NAME (QKernel reads programs from the disk through the module
-# fs). bin holds 25 files at most (the ports' programs included).
+# fs).
 PROGRAMS="ls motd echo lsmod cat ln lsacpi lspci ifconfig logger nettermd partitions probed tasklist ftasklist hashsum df sh sshd smartctl lscpu ntpdate linux smb wayland g19d fdisk mkfs sudo sudod sudokey mount umount update mkdir rmdir rm mv cp touch chmod reboot pkg kill useradd groupadd passwd login chown"
 # Programs for data/bin on the FAT32 data partition (in $PATH as bin is), not
-# on the QOS volume: for what the system can do without, bin has few places.
+# on the QOS volume: for what the system can do without.
 # tools/make_test_disk.sh puts them there; onto a machine with
 # tools/probe.py HOST --put Output/NAME.prt data/bin/NAME --executable.
 DATA_PROGRAMS="audioctl videoctl photos pages jot perfstat dmesg installer signinfo temperature"
@@ -880,11 +879,11 @@ TEST_PROGRAMS="hello pathtest usertest bsptest frametest evtest fstest heaptest 
 # partition tables and writing volumes need clearance 3 or lower), sudo, sudod
 # and sudokey (Docs/Sudo.md), mount and umount (clearance 3 or lower too:
 # Docs/PartitionedDisk.md), update (clearance 1: Docs/Signing.md), and the
-# file programs mkdir, rmdir, rm, mv, cp, touch and chmod (bin is full;
-# their shared code in Src/user/filetools), reboot (clearance 3 or lower),
+# file programs mkdir, rmdir, rm, mv, cp, touch and chmod
+# (their shared code in Src/user/filetools), reboot (clearance 3 or lower),
 # pkg (run through sudo to link packages and their libraries: on the
-# signed QOS volume, not data/bin, which anyone may change; Docs/Packages.md).
-# useradd (groupadd is in bin/: sbin is full with it).
+# signed QOS volume, not data/bin, which anyone may change; Docs/Packages.md),
+# and useradd.
 # sh's initial PATH has /sbin after /bin.
 DAEMON_PROGRAMS="probed nettermd sshd ntpdate wayland g19d fdisk mkfs sudo sudod sudokey mount umount update mkdir rmdir rm mv cp touch chmod reboot pkg kill useradd"
 # A release image has neither the module probe (raw disk access, which

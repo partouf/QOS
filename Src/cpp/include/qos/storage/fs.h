@@ -30,7 +30,7 @@ constexpr std::uint16_t SECTOR_ROOT = 3;
 constexpr std::size_t NAME_LENGTH = 12;	// file names: zero padded, not zero terminated when 12 long
 constexpr std::size_t DIR_NAME_LENGTH = 14;	// directory names, likewise
 constexpr std::size_t MAX_DIRECTORIES = 25;	// in the VDIR table, plus the root directory
-constexpr std::size_t MAX_FILES = 25;		// per file table
+constexpr std::size_t MAX_FILES = 25;		// per file table (a directory may have several)
 constexpr std::uint32_t MAX_SECTOR = 0xFFFF;	// sector numbers are 16 bits (disks up to 32MB)
 
 // The attribute byte of a file entry: flags, except for the special value
@@ -83,11 +83,20 @@ struct [[gnu::packed]] FileEntry {
 	constexpr std::uint32_t span() const { return size / SECTOR_SIZE + (size % SECTOR_SIZE != 0 ? 1 : 0); }
 };
 
-// A directory's file table (sector 3 for the root directory)
+// One sector of a directory's files (the first: sector 3 for the root
+// directory). A directory with more than fit goes on in another: a linked
+// list. The boot sector and stage 1 only look in the root's first.
 struct [[gnu::packed]] FileTable {
-	std::uint8_t file_count;
-	std::uint8_t reserved[11];
+	std::uint8_t file_count;		// in this sector
+	std::uint8_t extended;			// EXTENDED: next_sector is another FileTable of the directory
+	std::uint16_t next_sector;
+	std::uint8_t reserved[8];
 	FileEntry files[MAX_FILES];
+
+	static constexpr std::uint8_t EXTENDED = 1;
+
+	// how many of files are in use, whatever the disk says
+	constexpr std::uint32_t count() const { return file_count < MAX_FILES ? file_count : MAX_FILES; }
 };
 
 static_assert(sizeof(DirEntry) == 20);
@@ -104,6 +113,8 @@ static_assert(offsetof(FileEntry, clearance) == 15);
 static_assert(offsetof(FileEntry, size) == 16);
 
 static_assert(sizeof(FileTable) == SECTOR_SIZE);
+static_assert(offsetof(FileTable, extended) == 1);
+static_assert(offsetof(FileTable, next_sector) == 2);
 static_assert(offsetof(FileTable, files) == 12);
 
 } // namespace qos::storage::fs

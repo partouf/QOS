@@ -9,9 +9,11 @@
 //             25 directory records of 20 bytes: name (14), file table
 //             sector (2), options (4)
 //   sector 3  root directory file table
-//   a file table: count (1 byte), 11 reserved bytes, then up to 25 file
-//             records of 20 bytes: name (12), attributes (1), first
-//             sector (2), owning clearance (1), size in bytes (4)
+//   a file table: count (1 byte), extended (1; 1: the directory goes on
+//             in another file table), that one's sector (2), 8 reserved
+//             bytes, then up to 25 file records of 20 bytes: name (12),
+//             attributes (1), first sector (2), owning clearance (1),
+//             size in bytes (4)
 // Names are zero padded, not zero terminated at full length. A file is
 // one contiguous run of sectors, as many as its size needs (span(),
 // calculated; an empty file has none: its sector is where it starts
@@ -43,7 +45,8 @@ constexpr std::size_t DIR_NAME_LENGTH = 14;
 constexpr std::size_t MAX_DIRECTORIES = 25;	// in the VDIR table, plus the root
 constexpr std::size_t MAX_FILES = 25;		// per file table
 constexpr std::size_t HEADER_SIZE = 12;
-constexpr std::size_t RESERVED_SIZE = 11;
+constexpr std::size_t VDIR_RESERVED_SIZE = 11;
+constexpr std::size_t FILE_TABLE_RESERVED_SIZE = 8;
 constexpr std::size_t RECORD_SIZE = 20;
 constexpr std::uint32_t MAX_FILE_SIZE = 0xFFFFFFFF;	// the size field is 32 bits
 
@@ -77,7 +80,8 @@ struct FileEntry {
 
 struct FileTable {
 	std::uint16_t sector = 0;	// where the table is
-	std::array<unsigned char, RESERVED_SIZE> reserved{};
+	std::optional<std::uint16_t> next;	// the directory's next table
+	std::array<unsigned char, FILE_TABLE_RESERVED_SIZE> reserved{};
 	std::vector<FileEntry> files;
 
 	std::optional<std::size_t> find(std::string_view name) const;
@@ -90,7 +94,7 @@ struct DirEntry {
 };
 
 struct Vdir {
-	std::array<unsigned char, RESERVED_SIZE> reserved{};
+	std::array<unsigned char, VDIR_RESERVED_SIZE> reserved{};
 	std::vector<DirEntry> directories;
 
 	std::optional<std::size_t> find(std::string_view name) const;

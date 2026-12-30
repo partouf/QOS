@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <format>
+#include <optional>
 #include <print>
 #include <set>
 #include <utility>
@@ -120,19 +121,35 @@ int command_check(Image &image)
 
 	std::size_t files = 0;
 	for (const auto &[directory, sector] : tables) {
-		const std::uint8_t count = table_count(image.sector(sector));
-		if (count > MAX_FILES) {
-			checker.error(std::format("{}: {} files, at most {}", directory_text(directory), count, MAX_FILES));
-			continue;
-		}
 		std::set<std::string> names;
-		for (const FileEntry &file : fs.read_table(sector).files) {
-			++files;
-			const std::string path = directory.empty() ? file.name : directory + "/" + file.name;
-			if (!names.insert(file.name).second) {
-				checker.error(std::format("{} is there twice", path));
+		std::set<std::uint16_t> seen;
+		std::optional<std::uint16_t> at = sector;
+		while (at) {
+			seen.insert(*at);
+			const std::uint8_t count = table_count(image.sector(*at));
+			if (count > MAX_FILES) {
+				checker.error(std::format("{}: {} files in the table in sector {}, at most {}", directory_text(directory),
+					count, *at, MAX_FILES));
+				break;
 			}
-			checker.check_file(file, path);
+			const FileTable table = fs.read_table(*at);
+			for (const FileEntry &file : table.files) {
+				++files;
+				const std::string path = directory.empty() ? file.name : directory + "/" + file.name;
+				if (!names.insert(file.name).second) {
+					checker.error(std::format("{} is there twice", path));
+				}
+				checker.check_file(file, path);
+			}
+			at = table.next;
+			if (!at) {
+				break;
+			}
+			if (*at <= SECTOR_ROOT || !image.contains(*at, 1) || seen.contains(*at)) {
+				checker.error(std::format("{}: its next file table, in sector {}, can't be", directory_text(directory), *at));
+				break;
+			}
+			checker.claim(*at, 1, std::format("a further table of {}", directory_text(directory)), false);
 		}
 	}
 

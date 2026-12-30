@@ -40,12 +40,30 @@ std::uint16_t FileSystem::table_sector(std::string_view directory) const
 	return vdir.directories[*index].table_sector;
 }
 
+std::vector<FileTable> FileSystem::read_tables(std::uint16_t sector) const
+{
+	std::vector<FileTable> tables{read_table(sector)};
+	while (const auto next = tables.back().next) {
+		if (*next <= SECTOR_ROOT || !image_.contains(*next, 1)
+			|| std::ranges::find(tables, *next, &FileTable::sector) != tables.end()) {
+			throw Error(std::format("file table in sector {}: the next one, in sector {}, can't be", tables.back().sector, *next));
+		}
+		tables.push_back(read_table(*next));
+	}
+	return tables;
+}
+
 std::vector<std::pair<std::string, FileTable>> FileSystem::all_tables() const
 {
 	std::vector<std::pair<std::string, FileTable>> tables;
-	tables.emplace_back("", read_table(SECTOR_ROOT));
+	const auto add = [&](const std::string &name, std::uint16_t sector) {
+		for (FileTable &table : read_tables(sector)) {
+			tables.emplace_back(name, std::move(table));
+		}
+	};
+	add("", SECTOR_ROOT);
 	for (const DirEntry &directory : read_vdir().directories) {
-		tables.emplace_back(directory.name, read_table(directory.table_sector));
+		add(directory.name, directory.table_sector);
 	}
 	return tables;
 }
@@ -57,10 +75,8 @@ std::vector<bool> FileSystem::used_sectors(std::optional<Slot> except) const
 	used[SECTOR_BOOT] = true;
 	used[SECTOR_VDIR] = true;
 	used[SECTOR_ROOT] = true;
-	for (const DirEntry &directory : read_vdir().directories) {
-		used[directory.table_sector] = true;
-	}
 	for (const auto &[name, table] : all_tables()) {
+		used[table.sector] = true;
 		for (std::size_t index = 0; index < table.files.size(); ++index) {
 			if (except && except->table_sector == table.sector && except->index == index) {
 				continue;

@@ -21,7 +21,7 @@
 #   bce 0 203.0.113.10/24 gateway 203.0.113.1
 # (bce 0 is the first port pci lists, 01:00.0 on a PowerEdge R210 II.)
 # BCE=1 puts the module bce (Docs/Bce.md; built with ./build.sh bce, kept out
-# of the images: mods/ is full) into mods/ and its firmware into lib/bce.fw,
+# of the images) into mods/ and its firmware into lib/bce.fw,
 # and takes out modules a server has no use for to make room: rtl8139, g19,
 # testmod (no other module imports them).
 # ISO=path makes a CD image instead, for a server's virtual media (an iDRAC,

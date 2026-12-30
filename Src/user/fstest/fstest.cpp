@@ -26,7 +26,7 @@ std::uint32_t motd_size = 0;
 constexpr std::string_view PATH = "etc/fstest.dat";
 constexpr std::uint32_t SECTORS_SIZE = 1024;	// the 2 sectors it has at first
 constexpr std::uint32_t MAX_SIZE = 70030;	// the largest the test makes it
-constexpr std::uint32_t MAX_FILES = 25;		// in a directory of the QOS format (qos/storage/fs.h)
+constexpr std::uint32_t MANY_FILES = 60;	// in a directory: more than two of its file tables hold (25 each, qos/storage/fs.h)
 
 std::uint32_t checks;
 std::uint32_t failures;
@@ -136,8 +136,8 @@ void test_create_remove()
 	check("a core file's name: refused"sv, !fs::create("QKernel"sv));
 
 	// the data files of the build (DATA_FILES, sshd's) and new.txt are in etc
-	// now: as many more as are missing fill it
-	const auto fills = MAX_FILES - files_in("etc"sv);
+	// now: as many more as are missing make MANY_FILES
+	const auto fills = MANY_FILES - files_in("etc"sv);
 	bool created = true;
 	char name[] = "etc/fill_AA";
 	for (std::uint32_t i = 0; i < fills && created; ++i) {
@@ -145,8 +145,8 @@ void test_create_remove()
 		name[10] = static_cast<char>('A' + i % 26);
 		created = fs::create(std::string_view{name, sizeof(name) - 1});
 	}
-	check("fill etc to 25 files"sv, created);
-	check("a 26th: refused (full)"sv, !fs::create("etc/one_more"sv));
+	check("60 files in etc"sv, created && files_in("etc"sv) == MANY_FILES);
+	check("the last one again: refused"sv, !fs::create(std::string_view{name, sizeof(name) - 1}));
 	bool removed = true;
 	for (std::uint32_t i = 0; i < fills && removed; ++i) {
 		name[9] = static_cast<char>('A' + i / 26);

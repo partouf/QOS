@@ -401,7 +401,7 @@ and why:
 - **FIN-WAIT-2 ends after `time_wait`** when the peer never sends its FIN
   (else the slot would stay for good once the application closed).
 - **One test program, `data/test/tcptest`** (`echo`, `send`, `bounce`, `leave`),
-  instead of `bin/tcpecho` and `bin/tcpsend`: a directory holds 25 files,
+  instead of `bin/tcpecho` and `bin/tcpsend`: a directory held 25 files,
   and `bin` was full with the ports' programs.
 - **`tcp_unlisten` and `netsockets::close_listener`, `abort_stream`** were
   missing from the list of exports; `tcp_connect` takes 4 argument words

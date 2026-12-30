@@ -305,8 +305,8 @@ std::expected<InstalledPackage, std::string> install(const Cache &cache, const S
 		}
 		*kernel = *on_disk;
 	}
-	// What the new version leaves out goes first: bin/ and sbin/ hold 25 files,
-	// so a new one may need its place
+	// What the new version leaves out goes first: an fs of before 2026-12-30
+	// has room for 25 files in bin/ and in sbin/, so a new one may need its place
 	if (old != installed.end()) {
 		const auto old_manifest = cache.installed_manifest(manifest.name);
 		for (const auto &file : old->second.files) {

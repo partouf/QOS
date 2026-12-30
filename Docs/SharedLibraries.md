@@ -131,7 +131,7 @@ The places are shared by every program and are under their own spin lock (`place
 | the library area, all paths together | `0xD0000000`..`0xDF700000` (247MB, the same in the 64-bit image), a library's range free again once no program uses it; the first library up to 64MB in and up to 1MB between two (random). The real limit on how many different libraries can be in use at once | `program::LIBRARY_START`/`END` |
 | `PT_LOAD` per object, program headers per file | 8, 16 (the ELF files QOS's toolchain makes have 4) | `link.h`, `program::MAX_PROGRAM_HEADERS` |
 | path length | none (on the kernel heap) | |
-| file names | 12 characters, 25 files in `lib/` (the QOS volume); long names on the data partition | the file systems |
+| file names | 12 characters in `lib/` (the QOS volume); long names on the data partition | the file systems |
 | not supported | TLS, ifunc, `DT_TEXTREL`, `DT_RELA` in 32-bit (`DT_REL` in 64-bit), `DT_INIT`/`DT_FINI`, lazy binding, GNU hash, `dlopen`, `RUNPATH`/`$ORIGIN` (the search above instead), a link as a library's file | |
 
 ## Adding a library
