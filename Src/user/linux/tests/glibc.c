@@ -13,6 +13,7 @@
 #include <string.h>
 #include <sys/random.h>
 #include <sys/resource.h>
+#include <sys/syscall.h>
 #include <sys/time.h>
 #include <sys/uio.h>
 #include <sys/stat.h>
@@ -253,6 +254,22 @@ int main(int argc, char **argv)
 		check("read through the link", reading >= 0 && read(reading, through, 8) == 5 && memcmp(through, "hello", 5) == 0);
 		close(reading);
 		check("symlink over a link: EEXIST", FAILS(symlink("x", made), EEXIST));
+		/* relative ones, from the directory changed to (git clone) or a descriptor's */
+		char before[200] = {0}, relative[260], at[260];
+		snprintf(relative, sizeof(relative), "%s/.bin/relative", top);
+		snprintf(at, sizeof(at), "%s/.bin/at", top);
+		check("chdir", getcwd(before, sizeof(before)) != NULL && chdir(top) == 0);
+		check("symlink at a relative path", symlink("../tool/run.js", ".bin/relative") == 0
+			&& stat(relative, &link_status) == 0 && link_status.st_size == 5);
+		check("symlink at a relative path that is there: EEXIST", FAILS(symlink("x", ".bin/relative"), EEXIST));
+		const int directory = open(".bin", O_RDONLY | O_DIRECTORY);
+		check("symlinkat from a directory's descriptor", directory >= 0 && symlinkat("../tool/run.js", directory, "at") == 0
+			&& stat(at, &link_status) == 0 && link_status.st_size == 5);
+		check("link of a file at a relative path: made, or EPERM", (errno = 0, link("tool/run.js", "tool/hard")) == 0 || errno == EPERM);
+		unlink("tool/hard");
+		check("without a path: EFAULT", FAILS((int)syscall(SYS_symlink, "x", NULL), EFAULT)
+			&& FAILS((int)syscall(SYS_symlinkat, NULL, AT_FDCWD, "x"), EFAULT));
+		check("and unlinked", close(directory) == 0 && unlink(".bin/relative") == 0 && unlink(at) == 0 && chdir(before) == 0);
 		check("rename of the link: the link moves", rename(made, moved) == 0 && lstat(made, &link_status) < 0
 			&& lstat(moved, &link_status) == 0 && S_ISLNK(link_status.st_mode));
 		check("rmdir of a directory with a link: ENOTEMPTY", FAILS(rmdir(bin), ENOTEMPTY));

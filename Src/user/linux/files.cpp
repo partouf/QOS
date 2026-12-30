@@ -591,6 +591,18 @@ std::int32_t rename_at(const std::uint32_t from_directory, const char *from, con
 		translation::directory(to_directory), detail::place_of(to_directory, to).c_str()));
 }
 
+std::int32_t link_at(const std::uint32_t from_directory, const char *from, const std::uint32_t to_directory, const char *to,
+	const std::uint32_t flags)
+{
+	return translation::result_of(linkat(translation::directory(from_directory), detail::place_of(from_directory, from).c_str(),
+		translation::directory(to_directory), detail::place_of(to_directory, to).c_str(), static_cast<int>(flags)));
+}
+
+std::int32_t make_link_at(const char *target, const std::uint32_t directory, const char *path)
+{
+	return translation::result_of(symlinkat(target, translation::directory(directory), detail::place_of(directory, path).c_str()));
+}
+
 std::int32_t remove_at(const std::uint32_t directory, const char *path, const std::uint32_t flags)
 {
 	constexpr std::uint32_t LINUX_AT_REMOVEDIR = 0x200;

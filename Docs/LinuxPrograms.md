@@ -331,8 +331,10 @@ http.sslCAInfo=/data/etc/ssl/cert.pem` (GnuTLS looks for
 `VAR=value command` since 2026-12-24). Without `/usr/share/git-core/templates`
 `git init` warns and goes on. `symlink` (whether the file system has links)
 and `link` (an object put into place by a hard link) got `EPERM` then, so git
-writes links as files (`core.symlinks` false) and puts objects in place with
-`rename`, as on vfat; `setitimer` ticks its progress display (until
+wrote links as files (`core.symlinks` false) and puts objects in place with
+`rename`, as on vfat. On ext4 and FAT volumes `symlink` works since
+2026-12-24, at a path relative to a directory the program changed to (as a
+clone's are) since 2026-12-30; `setitimer` ticks its progress display (until
 2026-12-23 these three were missing: "linux: no system call 88", 86, 38).
 
 ## The parts

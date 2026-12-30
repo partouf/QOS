@@ -252,7 +252,10 @@ bool has_null_path(const Registers &registers)
 	case TRUNCATE64:
 #endif
 		return a == 0;
-	case RENAME: return a == 0 || b == 0;
+	case RENAME:
+	case LINK:
+	case SYMLINK: return a == 0 || b == 0;
+	case SYMLINKAT: return a == 0 || c == 0;
 	case OPENAT:
 	case FACCESSAT:
 	case FACCESSAT2:
@@ -266,7 +269,8 @@ bool has_null_path(const Registers &registers)
 #endif
 		return b == 0;
 	case RENAMEAT:
-	case RENAMEAT2: return b == 0 || d == 0;
+	case RENAMEAT2:
+	case LINKAT: return b == 0 || d == 0;
 	default: return false;
 	}
 }
@@ -366,15 +370,11 @@ bool has_null_path(const Registers &registers)
 	case calls::RENAMEAT: return files::rename_at(a, to<const char>(b), c, to<const char>(d));
 	case calls::RENAMEAT2: return e == 0 ? files::rename_at(a, to<const char>(b), c, to<const char>(d)) : -EINVAL;
 	case calls::UNLINK: return files::remove_at(calls::WORKING_DIRECTORY, to<const char>(a), 0);
-	// The disk's file systems store no links: libposix's answer (EPERM, as
-	// Linux's on a file system without them, such as vfat)
-	case calls::LINK: return translation::result_of(link(to<const char>(a), to<const char>(b)));
-	case calls::SYMLINK: return translation::result_of(symlink(to<const char>(a), to<const char>(b)));
-	case calls::LINKAT:
-		return translation::result_of(linkat(translation::directory(a), to<const char>(b), translation::directory(c),
-			to<const char>(d), static_cast<int>(e)));
-	case calls::SYMLINKAT:
-		return translation::result_of(symlinkat(to<const char>(a), translation::directory(b), to<const char>(c)));
+	case calls::LINK:
+		return files::link_at(calls::WORKING_DIRECTORY, to<const char>(a), calls::WORKING_DIRECTORY, to<const char>(b), 0);
+	case calls::SYMLINK: return files::make_link_at(to<const char>(a), calls::WORKING_DIRECTORY, to<const char>(b));
+	case calls::LINKAT: return files::link_at(a, to<const char>(b), c, to<const char>(d), e);
+	case calls::SYMLINKAT: return files::make_link_at(to<const char>(a), b, to<const char>(c));
 	case calls::UNLINKAT: return files::remove_at(a, to<const char>(b), c);
 	case calls::RMDIR: return files::remove_at(calls::WORKING_DIRECTORY, to<const char>(a), calls::REMOVE_DIRECTORY);
 	case calls::CHMOD: return files::change_mode_at(calls::WORKING_DIRECTORY, to<const char>(a), b);

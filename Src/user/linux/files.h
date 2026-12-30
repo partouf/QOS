@@ -87,6 +87,9 @@ std::int32_t read_link_at(std::uint32_t directory, const char *path, char *into,
 std::int32_t access_at(std::uint32_t directory, const char *path, std::uint32_t mode);
 std::int32_t make_directory_at(std::uint32_t directory, const char *path, std::uint32_t mode);
 std::int32_t rename_at(std::uint32_t from_directory, const char *from, std::uint32_t to_directory, const char *to);
+// linkat, for libposix's answer: no file system of QOS has hard links
+std::int32_t link_at(std::uint32_t from_directory, const char *from, std::uint32_t to_directory, const char *to, std::uint32_t flags);
+std::int32_t make_link_at(const char *target, std::uint32_t directory, const char *path);	// symlinkat: target kept as written
 std::int32_t remove_at(std::uint32_t directory, const char *path, std::uint32_t flags);	// unlinkat
 // fchownat, or fchown with path nullptr
 std::int32_t change_owner_at(std::uint32_t directory, const char *path, std::uint32_t user, std::uint32_t group, std::uint32_t flags);
