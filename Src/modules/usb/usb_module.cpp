@@ -9,6 +9,7 @@
 #include "special_keys.h"
 #include "xhci_registers.h"
 
+#include "qos/abi/hardware.h"
 #include "qos/modules/debug.h"
 #include "qos/modules/pci.h"
 #include "qos/modules/uptime.h"
@@ -28,10 +29,10 @@ xhci::Controller *controllers[MAX_CONTROLLERS];
 std::uint32_t controller_count;
 std::uint32_t ehci_count;
 
-bool is_controller(const pci::Device &device, const std::uint8_t interface)
-{
-	return device.class_code == xhci::PCI_CLASS && device.subclass == xhci::PCI_SUBCLASS && device.interface == interface;
-}
+constexpr qos::hardware::Line XHCI = qos::hardware::pci_class("USB (xHCI)", xhci::PCI_CLASS, xhci::PCI_SUBCLASS, xhci::PCI_INTERFACE);
+constexpr qos::hardware::Line EHCI = qos::hardware::pci_class("USB 2 (EHCI), disks only", xhci::PCI_CLASS, xhci::PCI_SUBCLASS,
+	ehci::PCI_INTERFACE);
+QOS_HARDWARE(DRIVEN) = {XHCI, EHCI};
 
 void transfer_done(xhci::Controller &controller, const xhci::Trb &event)
 {
@@ -66,7 +67,7 @@ std::uint32_t start_ehci(const std::uint32_t first)
 	std::uint32_t count = 0;
 	pci::Device device;
 	for (std::uint32_t index = 0; pci::device(index, device) && count < MOST; ++index) {
-		if (!is_controller(device, ehci::PCI_INTERFACE)) {
+		if (!qos::hardware::is_pci_device(EHCI, device)) {
 			continue;
 		}
 		auto *const controller = new ehci::Controller;
@@ -90,7 +91,7 @@ std::uint32_t init(const qos::module_api::Environment &)
 {
 	pci::Device device;
 	for (std::uint32_t index = 0; pci::device(index, device) && controller_count < MAX_CONTROLLERS; ++index) {
-		if (!is_controller(device, xhci::PCI_INTERFACE)) {
+		if (!qos::hardware::is_pci_device(XHCI, device)) {
 			continue;
 		}
 		auto *controller = new xhci::Controller{};

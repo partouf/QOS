@@ -2,6 +2,7 @@
 #include "codec.h"
 #include "controller.h"
 
+#include "qos/abi/hardware.h"
 #include "qos/memory.h"
 #include "qos/spinlock.h"
 #include "qos/text_line.h"
@@ -17,6 +18,10 @@
 #include <span>
 
 namespace hdaudio::outputs::detail {
+
+constexpr std::uint8_t MULTIMEDIA = 0x04;
+constexpr std::uint8_t HD_AUDIO = 0x03;
+QOS_HARDWARE(DRIVEN) = {qos::hardware::pci_class("HD Audio", MULTIMEDIA, HD_AUDIO)};
 
 constexpr std::uint32_t MOST = 4;
 constexpr std::uint32_t BUFFER = 64 * 1024;	// 0.34 s
@@ -160,11 +165,9 @@ namespace hdaudio::outputs {
 
 bool init()
 {
-	constexpr std::uint8_t MULTIMEDIA = 0x04;
-	constexpr std::uint8_t HD_AUDIO = 0x03;
 	pci::Device device;
 	for (std::uint32_t index = 0; pci::device(index, device) && detail::count < detail::MOST; ++index) {
-		if (device.class_code != MULTIMEDIA || device.subclass != HD_AUDIO) {
+		if (!qos::hardware::is_driven(detail::DRIVEN, device)) {
 			continue;
 		}
 		auto &place = detail::places[detail::count];

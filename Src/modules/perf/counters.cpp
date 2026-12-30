@@ -1,6 +1,7 @@
 // The performance counters (counters.h)
 #include "counters.h"
 
+#include "qos/abi/hardware.h"
 #include "qos/cpuid.h"
 #include "qos/memory.h"
 #include "qos/text_line.h"
@@ -29,7 +30,12 @@ constexpr std::uint64_t FIXED_ALL_RINGS = 0x333;	// 4 bits per fixed counter: ri
 constexpr std::uint64_t GLOBAL_FIXED_BITS = 7ull << 32;
 
 // AMD's counters (family 10h and later: PerfEvtSel0..3, PerfCtr0..3)
-constexpr std::uint32_t AMD_MIN_FAMILY = 0x10;
+constexpr std::uint16_t AMD_MIN_FAMILY = 0x10;
+constexpr std::uint16_t INTEL_MIN_FAMILY = 6;
+QOS_HARDWARE(DRIVEN) = {	// which of these have them, CPUID says (find_counters)
+	qos::hardware::processors("performance counters (Intel)", qos::hardware::ProcessorVendor::INTEL, INTEL_MIN_FAMILY, 0xFFFF),
+	qos::hardware::processors("performance counters (AMD)", qos::hardware::ProcessorVendor::AMD, AMD_MIN_FAMILY, 0xFFFF),
+};
 constexpr std::uint32_t AMD_COUNTERS = 4;
 constexpr std::uint32_t AMD_COUNTER_BITS = 48;
 constexpr std::uint32_t AMD_PERF_EVT_SEL0 = 0xC0010000;

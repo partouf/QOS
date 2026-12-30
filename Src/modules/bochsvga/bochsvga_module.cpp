@@ -6,6 +6,7 @@
 #include "qos/abi/module_api.h"
 #include "qos/modules/bochsvga.h"
 #include "qos/modules/channels.h"
+#include "qos/modules/display.h"
 #include "qos/modules/programs.h"
 
 #include <cstdint>
@@ -49,7 +50,9 @@ Result text_on(const std::uint32_t width, const std::uint32_t height)
 
 std::uint32_t init(const qos::module_api::Environment &)
 {
-	static_cast<void>(card::find());	// none is fine too
+	if (card::find()) {	// none is fine too
+		display::add_card({[](const std::uint32_t width, const std::uint32_t height) { return text_on(width, height) == Result::DONE; }, nullptr});
+	}
 	return 0;
 }
 

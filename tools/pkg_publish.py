@@ -128,20 +128,19 @@ def dynamic_of(path):
 
 
 def dynamic_symbols(path):
-	"""(defined, undefined) global and weak symbols of .dynsym"""
+	"""(defined, undefined, weakly undefined) global and weak symbols of .dynsym"""
 	output = subprocess.run([READELF, "--dyn-syms", "-W", str(path)], capture_output=True, text=True, check=True).stdout
-	defined, undefined = set(), set()
+	defined, undefined, weak = set(), set(), set()
 	for line in output.splitlines():
 		fields = line.split()
 		if len(fields) < 8 or not fields[0].endswith(":") or fields[4] not in ("GLOBAL", "WEAK"):
 			continue
 		name = fields[7].split("@", 1)[0]
 		if fields[6] == "UND":
-			if fields[4] == "GLOBAL":
-				undefined.add(name)
+			(undefined if fields[4] == "GLOBAL" else weak).add(name)
 		else:
 			defined.add(name)
-	return defined, undefined
+	return defined, undefined, weak
 
 
 def module_exports(imports_dir, module, cache={}):
@@ -225,17 +224,20 @@ def derive(staged, imports_dir, packages_dir, own_name, extra_needs, commands):
 		needed, soname = dynamic_of(path)
 		if elf_type(path) == "DYN" and relative.startswith("lib/"):
 			provides.add(soname or path.name)
-		undefined = dynamic_symbols(path)[1]
+		undefined, weak = dynamic_symbols(path)[1:]
 		for name in needed:
 			if ".so" in name:
 				needed_libraries.add(name)
 				continue
-			modules.add(name)
 			exports = module_exports(imports_dir, name)
+			if exports is not None and weak & exports and not undefined & exports:
+				continue	# it also runs without that module
+			modules.add(name)
 			if exports is None:
 				print("pkg_publish: %s: no import library for the module %s in %s" % (relative, name, imports_dir), file=sys.stderr)
 				continue
-			exports_needed.update(undefined & exports)
+			if not next_boot:	# (a module may call what programs can't, which pkg doesn't see; QKernel checks it)
+				exports_needed.update(undefined & exports)
 	providers = built_providers(packages_dir, own_name)
 	needs = []
 	for library in sorted(needed_libraries - provides):

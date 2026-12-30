@@ -4,6 +4,7 @@
 #include "keys.h"
 #include "panel.h"
 
+#include "qos/abi/hardware.h"
 #include "qos/modules/debug.h"
 #include "qos/modules/fs.h"
 #include "qos/modules/g19.h"
@@ -16,6 +17,7 @@ namespace g19::detail {
 
 constexpr std::uint16_t LOGITECH = 0x046D;
 constexpr std::uint16_t G19_LCD = 0xC229;
+QOS_HARDWARE(DRIVEN) = {qos::hardware::usb_device("Logitech G19 LCD", LOGITECH, G19_LCD)};
 
 bool is_started;
 

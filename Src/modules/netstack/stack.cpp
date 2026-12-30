@@ -31,6 +31,7 @@ Interfaces *interfaces;
 Ports *ports;
 TcpTable *tcp;
 EchoReplies *echo_replies;
+EchoRequests *echo_requests;
 std::uint32_t programs_mailbox = events::NONE;	// programs::TOPIC: an ended program's connections go
 
 // One processor steps at a time; a step asked for meanwhile is done by the
@@ -60,7 +61,7 @@ std::uint64_t secret()
 
 void receive_ipv4(Interface &interface, const qos::net::MacAddress &source, const std::span<const std::byte> packet)
 {
-	deliver::ipv4_packet(*ports, *tcp, *echo_replies, interface, source, packet);
+	deliver::ipv4_packet(*ports, *tcp, *echo_replies, *echo_requests, interface, source, packet);
 }
 
 } // namespace netstack::stack::detail
@@ -73,7 +74,8 @@ void start()
 	detail::ports = new Ports;
 	detail::tcp = new TcpTable;
 	detail::echo_replies = new EchoReplies;
-	configuration::apply_settings_file(*detail::interfaces);
+	detail::echo_requests = new EchoRequests;
+	static_cast<void>(configuration::apply_settings_file(*detail::interfaces));
 	detail::tcp->start(configuration::read_tcp_settings(), detail::secret());
 	detail::programs_mailbox = events::new_mailbox();
 	if (detail::programs_mailbox == events::NONE
@@ -84,6 +86,11 @@ void start()
 	if (!uptime::in_background(detail::step_in_background, 0)) {
 		debug::print("netstack: no background step: the stack moves only while a program calls it\n");
 	}
+}
+
+bool read_settings()
+{
+	return configuration::apply_settings_file(*detail::interfaces);
 }
 
 void step()
@@ -123,6 +130,11 @@ TcpTable &tcp()
 	return *detail::tcp;
 }
 
+EchoRequests &echo_requests()
+{
+	return *detail::echo_requests;
+}
+
 bool is_broadcast(const ipv4::Address address)
 {
 	if (detail::interfaces->owner_of(address) != nullptr) {
@@ -140,7 +152,7 @@ bool is_broadcast(const ipv4::Address address)
 std::optional<InterfaceInfo> interface_info(const std::string_view driver, const std::uint32_t number)
 {
 	const auto settings = detail::interfaces->settings(driver, number);
-	if (!settings) {
+	if (!settings || settings->address_count == 0) {
 		return std::nullopt;
 	}
 	return InterfaceInfo{.gateway = conversions::from_ipv4(settings->gateway.value_or(ipv4::ANY)),
@@ -157,6 +169,12 @@ std::optional<AddressInfo> address_info(const std::string_view driver, const std
 	}
 	const auto &setting = settings->addresses[index];
 	return AddressInfo{.address = conversions::from_ipv4(setting.address), .prefix_length = setting.prefix_length};
+}
+
+std::optional<FrameCounts> frame_counts(const std::string_view driver, const std::uint32_t number)
+{
+	const auto *interface = detail::interfaces->find(driver, number);
+	return interface != nullptr ? std::optional{interface->frame_counts()} : std::nullopt;
 }
 
 } // namespace netstack::stack

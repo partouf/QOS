@@ -9,6 +9,7 @@
 #include "registers.h"
 #include "report.h"
 
+#include "qos/abi/hardware.h"
 #include "qos/modules/debug.h"
 #include "qos/modules/fs.h"
 #include "qos/modules/interrupts.h"
@@ -29,10 +30,10 @@
 namespace bce::cards::detail {
 
 constexpr std::string_view FIRMWARE_PATH = "lib/bce.fw";
-constexpr std::uint16_t DEVICE_IDS[] = {
-	0x1639,	// BCM5709
-	0x163A,	// BCM5709S (SerDes: found, then refused)
-	0x163B,	// BCM5716
+QOS_HARDWARE(DRIVEN) = {
+	qos::hardware::pci_devices("Broadcom BCM5709 Ethernet", registers::BROADCOM, 0x1639, 0x1639),
+	qos::hardware::refused(qos::hardware::pci_devices("Broadcom BCM5709S Ethernet (SerDes)", registers::BROADCOM, 0x163A, 0x163A)),
+	qos::hardware::pci_devices("Broadcom BCM5716 Ethernet", registers::BROADCOM, 0x163B, 0x163B),
 };
 
 // The ports that run, made by find(); the list doesn't change after that,
@@ -41,19 +42,6 @@ std::vector<card::Card *> *running;
 
 // The file's bytes, which the parts point into
 std::uintptr_t firmware_block;
-
-bool is_supported(const pci::Device &device)
-{
-	if (device.vendor != registers::BROADCOM) {
-		return false;
-	}
-	for (const auto id : DEVICE_IDS) {
-		if (device.device == id) {
-			return true;
-		}
-	}
-	return false;
-}
 
 // lib/bce.fw read whole and checked, with a line saying so; nullptr if
 // it is missing or broken. Kept for good when a port uses it.
@@ -195,7 +183,7 @@ void find()
 	std::uint32_t number = 0;
 	pci::Device device;
 	for (std::uint32_t index = 0; pci::device(index, device); ++index) {
-		if (detail::is_supported(device)) {
+		if (qos::hardware::is_listed(detail::DRIVEN, device)) {
 			if (number == 0) {
 				firmware = detail::read_firmware();
 			}

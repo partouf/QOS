@@ -154,8 +154,9 @@ contents go into the signed `manifest.json`:
   signed and only lower clearances may change it. Everything else it writes is
   on the data partition.
 - **The settings file** is `data/etc/bindist.conf` if there is one (a
-  test, a mirror), else `etc/bindist.conf`, or `--config FILE`. It is not
-  in the image's `DATA_FILES` yet: the key of a release is to be made.
+  test, a mirror), else `etc/bindist.conf`, or `--config FILE`. The
+  installer's CD brings `Src/bindist.conf` (the user's choice: its key only reads, so
+  it isn't a secret). It isn't in `DATA_FILES`, so `build.sh data` leaves a machine's own alone.
 
       url      https://api.bindist.eu/v1   the API's base, with /v1
       key      TENANT.SECRET                the read-only customer key (never printed)
@@ -432,7 +433,9 @@ in `data/linux`, from Ubuntu 24.04, with the LGPL's source pointer), and
 `DAEMON_PROGRAMS`, so a new program of `bin/` joins it by itself).
 
 **QKernel and the modules** are the package `qos-system`
-(`tools/pkg_stage_system.sh`, which signs QKernel), the programs of `sbin/`
+(`tools/pkg_stage_system.sh`, which signs QKernel), but every driver a machine may
+not need is a package `driver-NAME` (`tools/pkg_stage_drivers.sh`,
+`Docs/HardwareSupport.md`), the programs of `sbin/`
 the package `qos-sbin` (`tools/pkg_stage_sbin.sh`), but `pkg` and `update`
 the package `pkg` (`tools/pkg_stage_pkg.sh`). Never in them: `probe`,
 `probed` and `nettermd`, which a machine may be without on purpose.

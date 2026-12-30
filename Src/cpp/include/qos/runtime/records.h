@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <iterator>
 #include <ranges>
+#include <string_view>
 
 namespace qos::runtime {
 
@@ -69,6 +70,9 @@ private:
 // Every registered module (QKernel's module modules)
 using ModuleRecords = Records<::modules::Module, &::modules::module>;
 ModuleRecords modules();
+// Whether a module of that name is loaded: before calling one imported
+// weakly, whose device a machine may lack (Docs/HardwareSupport.md)
+bool has_module(std::string_view name);
 
 // The exports of one module, by Id
 using SymbolRecords = Records<::modules::Symbol, &::modules::symbol>;

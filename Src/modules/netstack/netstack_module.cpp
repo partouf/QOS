@@ -4,6 +4,8 @@
 // layers, each in files of its own (each file's header says what it holds).
 #include "calls/bindings.h"
 #include "calls/connections.h"
+#include "calls/conversions.h"
+#include "calls/ping.h"
 #include "calls/readiness.h"
 #include "calls/waiters.h"
 #include "link/loopback.h"
@@ -12,6 +14,7 @@
 
 #include "qos/memory.h"
 #include "qos/modules/netstack.h"
+#include "qos/modules/programs.h"
 #include "qos/abi/module_api.h"
 
 #include <cstddef>
@@ -89,6 +92,22 @@ bool netstack::address(const std::string_view driver, const std::uint32_t number
 	const std::span<char> out)
 {
 	return detail::put(stack::address_info(driver, number, index), out);
+}
+
+bool netstack::read_settings()
+{
+	return stack::read_settings();
+}
+
+bool netstack::frames(const std::string_view driver, const std::uint32_t number, const std::span<char> out)
+{
+	return detail::put(stack::frame_counts(driver, number), out);
+}
+
+netstack::PingResult netstack::ping(const std::span<const char> address, const std::uint32_t timeout_ms)
+{
+	const auto given = detail::given<Address>(address);
+	return given ? pings::ping(conversions::to_ipv4(*given), timeout_ms) : PingResult::BAD_ARGUMENTS;
 }
 
 netstack::Binding netstack::bind(const std::span<const char> setup)
@@ -228,6 +247,11 @@ constexpr qos::module_api::Export EXPORTS[] = {
 		netstack::interface)>("interface"),
 	qos::module_api::export_function<static_cast<bool (*)(std::string_view, std::uint32_t, std::uint32_t, std::span<char>)>(
 		netstack::address)>("address"),
+	qos::module_api::export_function<netstack::read_settings>("read_settings",
+		qos::module_api::up_to_clearance(programs::CLEARANCE_PRIVILEGED_USERS)),
+	qos::module_api::export_function<static_cast<bool (*)(std::string_view, std::uint32_t, std::span<char>)>(
+		netstack::frames)>("frames"),
+	qos::module_api::export_function<static_cast<PingResult (*)(std::span<const char>, std::uint32_t)>(netstack::ping)>("ping"),
 	qos::module_api::export_function<static_cast<Binding (*)(std::span<const char>)>(netstack::bind)>("bind",
 		qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<netstack::local_port>("local_port", qos::module_api::MODULES_ONLY),

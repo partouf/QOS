@@ -29,7 +29,9 @@
 # INSTALL=ask (with ISO=) makes the CD an installer that asks (sbin/installer
 # --ask, Docs/Installer.md): no survey and no logins, the questions on
 # terminal 1, shown: the disk, its partitions, file systems and mounts, the
-# first user, the sudo key.
+# first user, the sudo key. CA_BUNDLE=path: the certificate authorities HTTPS
+# trusts there (this machine's own list by default). BINDIST_CONF=path: the
+# package server's settings, etc/bindist.conf (Src/bindist.conf by default).
 # INSTALL=1 (with ISO=) makes the CD an installer too: sbin/installer
 # (Src/user/installer, clearance 1) goes into its volume and the survey, of
 # clearance 1 then (mods/startup runs it with its file's clearance: the installer's
@@ -97,6 +99,10 @@ elif [ -n "$INSTALL" ]; then
 fi
 if [ -n "$INSTALL" ]; then
 	qosfs_run "$volume" put -x -c 1 "$installer_file" sbin/installer
+fi
+if [ "$INSTALL" = ask ]; then
+	qosfs_run "$volume" put "${CA_BUNDLE:-/etc/ssl/certs/ca-certificates.crt}" etc/cacert.pem
+	qosfs_run "$volume" put "${BINDIST_CONF:-Src/bindist.conf}" etc/bindist.conf
 fi
 qosfs_run "$volume" put -x -c "$([ -n "$INSTALL" ] && echo 1 || echo 2)" Output/survey_script.sh "$script"
 qosfs_run "$volume" put -x -c 2 "$dmesg_file" sbin/dmesg

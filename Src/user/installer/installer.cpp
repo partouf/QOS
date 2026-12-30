@@ -15,6 +15,7 @@
 #include "asked.h"
 #include "boot_volume.h"
 #include "layout.h"
+#include "unneeded_modules.h"
 
 #include "qos/modules/ata.h"
 #include "qos/modules/fs.h"
@@ -159,7 +160,7 @@ int install(const Options &options)
 		return REFUSED;
 	}
 	const auto signature = boot_volume::signature_of(*number);
-	if (!signature || !boot_volume::remove_cd_programs()) {
+	if (!signature || !boot_volume::remove_cd_programs() || !unneeded_modules::leave_out()) {
 		return REFUSED;
 	}
 	const mbr_sector::Entry qos_entry = layout::qos_partition(table.disk_sectors);

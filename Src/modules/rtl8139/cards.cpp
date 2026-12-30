@@ -19,6 +19,7 @@
 // has no checksum offloading: netstack checks and computes every checksum.
 #include "cards.h"
 
+#include "qos/abi/hardware.h"
 #include "qos/spinlock.h"
 #include "qos/net/network_device.h"
 #include "qos/modules/debug.h"
@@ -38,7 +39,7 @@
 namespace rtl8139::cards::detail {
 
 constexpr std::uint16_t REALTEK = 0x10EC;
-constexpr std::uint16_t RTL8139 = 0x8139;
+QOS_HARDWARE(DRIVEN) = {qos::hardware::pci_devices("Realtek RTL8139 Ethernet", REALTEK, 0x8139, 0x8139)};
 
 // Registers (offsets in the MMIO window)
 constexpr std::uint32_t MAC0 = 0x00;		// 6 bytes
@@ -293,7 +294,7 @@ void find_cards()
 	cards = new std::vector<Card *>;
 	pci::Device device;
 	for (std::uint32_t index = 0; pci::device(index, device); ++index) {
-		if (device.vendor != REALTEK || device.device != RTL8139) {
+		if (!qos::hardware::is_driven(DRIVEN, device)) {
 			continue;
 		}
 		const auto bar = registers_of(index);

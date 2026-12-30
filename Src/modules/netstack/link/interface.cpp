@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstring>
 #include <optional>
+#include <span>
 #include <string_view>
 
 namespace netstack::interfaces::detail {
@@ -40,6 +41,29 @@ void Interface::set_config(const InterfaceConfig &config)
 {
 	const qos::SpinLock::Hold hold{lock_};
 	config_ = config;
+	neighbours_ = Neighbours{};
+}
+
+bool Interface::send(const std::span<const std::byte> frame)
+{
+	const bool is_sent = device_.send(frame);
+	__atomic_fetch_add(is_sent ? &counts_.sent : &counts_.refused, 1u, __ATOMIC_RELAXED);
+	return is_sent;
+}
+
+std::uint32_t Interface::receive(const std::span<std::byte> buffer)
+{
+	const auto size = device_.receive(buffer);
+	if (size != 0) {
+		__atomic_fetch_add(&counts_.received, 1u, __ATOMIC_RELAXED);
+	}
+	return size;
+}
+
+FrameCounts Interface::frame_counts() const
+{
+	return {.sent = __atomic_load_n(&counts_.sent, __ATOMIC_RELAXED), .refused = __atomic_load_n(&counts_.refused, __ATOMIC_RELAXED),
+		.received = __atomic_load_n(&counts_.received, __ATOMIC_RELAXED)};
 }
 
 bool Interface::has_address(const ipv4::Address address) const
@@ -155,13 +179,29 @@ Interface *Interfaces::interface_of_held(Entry &entry)
 	return entry.interface;
 }
 
-Interfaces::AddResult Interfaces::add_address(const std::string_view driver, const std::uint32_t number,
-	const AddressSetting &address, const std::optional<ipv4::Address> gateway)
+void Interfaces::replace(const std::span<NewAddress> addresses)
 {
+	const qos::SpinLock::Hold hold{lock_};
+	for (auto &entry : entries_) {
+		entry.config = InterfaceConfig{};
+		entry.is_used = entry.interface != nullptr;
+	}
+	for (auto &address : addresses) {
+		address.result = add_held(address);
+	}
+	for (auto &entry : entries_) {
+		if (entry.interface != nullptr) {
+			entry.interface->set_config(entry.config);
+		}
+	}
+}
+
+Interfaces::AddResult Interfaces::add_held(const NewAddress &address)
+{
+	const auto &[driver, number, setting, gateway, result] = address;
 	if (driver.empty() || driver.size() > MAX_DRIVER_NAME) {
 		return AddResult::BAD_DRIVER;
 	}
-	const qos::SpinLock::Hold hold{lock_};
 	auto *entry = find_held(driver, number);
 	if (entry == nullptr) {
 		for (auto &candidate : entries_) {
@@ -170,7 +210,6 @@ Interfaces::AddResult Interfaces::add_address(const std::string_view driver, con
 				memcpy(entry->driver, driver.data(), driver.size());
 				entry->driver_length = driver.size();
 				entry->number = number;
-				entry->config = InterfaceConfig{};
 				entry->is_used = true;
 				break;
 			}
@@ -186,12 +225,9 @@ Interfaces::AddResult Interfaces::add_address(const std::string_view driver, con
 	if (gateway && config.gateway && *config.gateway != *gateway) {
 		return AddResult::OTHER_GATEWAY;
 	}
-	config.addresses[config.address_count++] = address;
+	config.addresses[config.address_count++] = setting;
 	if (gateway) {
 		config.gateway = gateway;
-	}
-	if (entry->interface != nullptr) {
-		entry->interface->set_config(config);
 	}
 	return AddResult::ADDED;
 }

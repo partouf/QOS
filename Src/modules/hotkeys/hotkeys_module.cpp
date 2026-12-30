@@ -6,6 +6,7 @@
 #include "settings.h"
 
 #include "qos/config_file.h"
+#include "qos/memory.h"
 #include "qos/spinlock.h"
 #include "qos/abi/module_api.h"
 #include "qos/modules/debug.h"
@@ -19,6 +20,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -91,10 +93,21 @@ bool hotkeys::reload()
 	return true;
 }
 
+void hotkeys::add_sound(const std::span<const char> sound)
+{
+	Sound added;
+	if (sound.size() == sizeof(added)) {
+		memcpy(&added, sound.data(), sizeof(added));
+		actions::set_sound(added);
+	}
+}
+
 namespace hotkeys::detail {
 
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<hotkeys::reload>("reload", qos::module_api::up_to_clearance(programs::CLEARANCE_DAEMONS)),
+	qos::module_api::export_function<static_cast<void (*)(std::span<const char>)>(hotkeys::add_sound)>("add_sound",
+		qos::module_api::MODULES_ONLY),
 };
 
 } // namespace hotkeys::detail

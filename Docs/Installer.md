@@ -2,9 +2,9 @@
 
 An installer with choices for the person installing, that fetches optional
 parts from the web so that the install medium stays small. **Built
-(2026-12-30): the disk, file systems and mounts, the first user and the sudo key**
-("What is built"). **Not built: the network with its diagnostic, the
-profiles, anything from the web.** The rest of this document has the options with
+(2026-12-30): the network with typed addresses and its diagnostic, the disk, file
+systems and mounts, the first user and the sudo key** ("What is built"). **Not
+built: DHCP, the profiles, anything from the web.** The rest of this document has the options with
 their costs, and steps that can be built one at a time. The choices are the
 user's ("Open choices", at the end).
 
@@ -51,30 +51,39 @@ And, the same day:
 The CD starts `sbin/setup` on terminal 1, which runs `sbin/installer --ask`; no
 logins are started, as the installer makes the first user. It asks for:
 
-1. the disk, with what is on each now;
-2. for every partition of the other disks, whether to mount it and where (it is
+1. the network: which port (with its driver, MAC address and link), the address
+   (`192.168.1.20/24`), gateway and nameserver. They are used at once
+   (`netstack::read_settings`), and `bin/netdiag` says whether the network works. If
+   not, it asks again with the last answers as proposals; it goes no
+   further without a network;
+2. the disk, with what is on each now;
+3. for every partition of the other disks, whether to mount it and where (it is
    tried read-only at once); those disks stay as they are;
-3. the partitions: one ext4 for the rest of the disk at `/data`, or one to three
+4. the partitions: one ext4 for the rest of the disk at `/data`, or one to three
    of one's own, each with a size, ext4 or FAT32, and a name to mount it at or
    none. One, perhaps on another disk, has to be `/data`: homes and packages
    are there;
-4. the first user's name (at most 8 characters, so that `/users/NAME.key`
+5. the first user's name (at most 8 characters, so that `/users/NAME.key`
    fits) and password.
 
-Then it shows what will be there and what is lost. **Nothing is written
-before `erase` is typed**; anything else starts over. Then, with the CD's QOS
+Then it shows what will be there and what is lost. **No disk is
+written before `erase` is typed**; anything else starts over. Then, with the CD's QOS
 as the volume to be installed (order A below): the table without boot code, `sbin/mkfs`
-for each partition, mounted, `etc/mounts.conf`, the user with the home, `sbin/sudokey`
-(the passphrase is shown there and `yes` asked), all unmounted, the
+for each partition, mounted, `etc/mounts.conf`, the certificate authorities for
+HTTPS (`data/etc/ssl/cert.pem`, with a link at `/etc/ssl`), the user with the home, `sbin/sudokey`
+(the passphrase is shown there and `yes` asked), the drivers whose device isn't in
+the machine removed (`Docs/HardwareSupport.md`; it says which), all unmounted, the
 volume copied and compared, and sector 0 with the boot code last. So a disk on
 which something failed doesn't boot, but its old contents are gone.
 
 | File in `Src/user/installer/` | Contents |
 |---|---|
-| `questions` | what is asked; writes nothing |
+| `questions` | what is asked about the disks and the user; writes nothing |
+| `network`, `network_text` | the network's questions, `etc/network.conf` and `etc/resolv.conf` in the volume in memory (the text: host test) |
 | `asked` | carrying the answers out |
 | `layout`, `mbr_sector` | sizes, partitions, names; sector 0 (host test: `tools/tests/run.sh installer`) |
 | `boot_volume` | the volume in memory onto the disk |
+| `unneeded_modules` | the drivers without a device, left out |
 | `installer` | the way without questions (`INSTALL=1`, `erase`): QOS alone on the disk |
 
 Checked in QEMU (AHCI): a disk with a GPT and two partitions replaced by
@@ -84,8 +93,26 @@ disk as it was. Both boot, mount everything and let the user log in; `sudo`
 takes the passphrase; `e2fsck -fn` and `fsck.fat -n` find nothing. Not tried on
 a real machine, nor with power lost halfway.
 
-The installed QOS has no network yet: the CD's `etc/network.conf`, only the
-loopback, unless `NETWORK_CONF=` gave another. Also missing: keeping partitions of the disk QOS is installed on, reinstalling
+The network, checked in QEMU with an e1000 and an RTL8139: an address of
+another network, then the right one; the cable out, then in; no card (it says so and
+ends). The installed QOS starts with those settings.
+
+The certificate authorities are the build machine's list, or `CA_BUNDLE=path`, taken
+along on the CD; nothing renews them yet. Checked: `curl https://example.com` on the
+installed QOS, and a self-signed server refused.
+
+### netdiag
+
+`bin/netdiag [NAME]`, on the installed QOS too, goes from the card outwards and stops
+at the first thing that has to be mended, saying what it is: network cards on PCI and
+whether QOS has a driver, the link of each port, an address on a port with a
+link and a gateway, the gateway (ARP and ping: `netstack::ping`), a name looked up
+(NAME, else example.com), and with NAME a connection to its port 443. When the gateway
+is silent, the counted frames (`netstack::frames`) tell a card that sends nothing
+from a network where nothing is heard and one where only others are. It
+can't say which of several cards lacks a driver, nor a link's speed.
+
+Missing in the installer: keeping partitions of the disk QOS is installed on, reinstalling
 with the data kept, an SSH key, the hostname, going back one question.
 
 ## Installing without questions
@@ -134,9 +161,7 @@ the sudo key, `sshd`'s host key (made by `sudod` when there is none), users.
   `fdisk`, `mkfs` and `mount --save` by hand afterwards.
 - **The installer would erase a data partition made before it.** It writes a
   table with only entry 1.
-- **Fixed addresses only.** There is no DHCP client in QOS;
-  `etc/network.conf` is read when `netstack` starts, and nothing changes an
-  address afterwards.
+- **Fixed addresses only.** There is no DHCP client in QOS.
 - **The network settings are for QEMU** on the normal image (`e1000 0
   10.0.2.15/24`).
 - **Terminal 1 is used twice:** `sudokey` shows the passphrase there, where
@@ -222,7 +247,6 @@ On the test account (`Docs/Packages.md`): `qos-system` (QKernel, the modules),
 - **An account for a release.** Everything is on a test account, with product
   names `qos-test2-...`, signed with the development key. A release image
   refuses those signatures.
-- **`etc/bindist.conf` with a public read-only key**: not on the image.
 - **A CA bundle**: not on the image, and no package `ca-certificates`.
   Without one no HTTPS, so it can't itself be fetched: the first one must be on
   the medium.
@@ -341,7 +365,7 @@ Two for a start; what is in them is a choice:
 
 | Choice | Today | What it costs |
 |---|---|---|
-| Fixed address, gateway, nameserver | the files are there; the CD has to use them without a restart | `netstack` reading its settings again, or an export to set an address |
+| Fixed address, gateway, nameserver | built: `netstack` reads its settings again (`read_settings`) | |
 | DHCP | not there | a client (a program, or in `netstack`), renewing a lease, sending without an address yet; the same change in `netstack` |
 
 With several ports the person has to see which has a link: `ifconfig` shows
@@ -361,9 +385,8 @@ at which step it stops, in words:
 5. The gateway answers ARP and ping; a nameserver answers; the package server
    can be reached over HTTPS (with the clock's date, when a certificate is refused).
 
-What is there: `lspci`, `ifconfig`, the drivers' lines in `dmesg`. To build:
-counts of frames and errors, and the link's speed, from every driver
-(`NetworkDevice` has neither), and ping as a call.
+Built as `bin/netdiag`, but for DHCP, HTTPS, and the link's speed and errors,
+which every driver would have to tell (`NetworkDevice` has neither).
 
 ### The rest
 
@@ -536,11 +559,12 @@ seconds. The later steps need the choices below.
    *Test:* typed with `KEYS_AFTER`; stopping at every question leaves the disk
    unchanged.
    *Risk:* keyboards that don't work on a console; the US layout and passwords.
-7. **The network on the CD:** settings taken in while QOS runs; DHCP if chosen.
+7. **The network on the CD** (built, but for DHCP)**:** settings taken in while QOS runs; DHCP.
    *Test:* QEMU's user network has a DHCP server; no link and no answer too; host
    tests for the messages, as `netstack`'s others.
    *Risk:* a change in `netstack` for every machine, not only the installer.
-8. **The web's basis:** a release account, `etc/bindist.conf`, the CA bundle,
+8. **The web's basis** (built: `etc/bindist.conf` from `Src/bindist.conf`, with its read-only
+   key, which is public by the user's choice, and the CA bundle)**:** a release account,
    `ca-certificates` and OpenSSL as packages.
    *Test:* `pkg update` over HTTPS on a fresh installation; a wrong clock; the mock
    (`tools/bindist_mock.py`) for the rest.

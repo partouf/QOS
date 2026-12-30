@@ -55,6 +55,43 @@ void show();
 void set_vsync(bool is_on);
 [[nodiscard]] bool vsync();
 
+// What the drivers of a machine's cards add, when they start and have found
+// one (radeon, bochsvga: pictures; hdaudio: sound), so that who uses them
+// needn't import them: a driver whose card isn't there may be left out
+// (Docs/HardwareSupport.md). All of it is for modules only.
+struct Card {
+	// The terminals drawn in a picture, of width x height if it can choose;
+	// whether they are
+	bool (*show_terminals)(std::uint32_t width, std::uint32_t height);
+	// Sound sent along with the picture (HDMI); whether it is. nullptr: it can't
+	bool (*send_sound)();
+};
+struct HdmiSound {
+	bool (*is_there)();
+	void (*use)();	// what programs play goes there
+};
+// display::add_card(card), display::add_hdmi_sound(sound): exactly the
+// struct's bytes. Call the overloads below.
+void add_card(std::span<const char> card);
+void add_hdmi_sound(std::span<const char> sound);
+
+inline void add_card(const Card &card)
+{
+	display::add_card(std::span<const char>{reinterpret_cast<const char *>(&card), sizeof(card)});
+}
+
+inline void add_hdmi_sound(const HdmiSound &sound)
+{
+	display::add_hdmi_sound(std::span<const char>{reinterpret_cast<const char *>(&sound), sizeof(sound)});
+}
+
+// display::show_terminals(width, height) -> whether a card draws the
+// terminals in a picture now, the first added that can. Without one they
+// stay VGA text.
+bool show_terminals(std::uint32_t width, std::uint32_t height);
+// display::use_hdmi_sound() -> whether sound goes along with the picture now
+bool use_hdmi_sound();
+
 // What the last picture shown with show() took, and all of them since the
 // module started, in cycles of the time stamp counter
 struct Timings {

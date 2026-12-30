@@ -1,5 +1,6 @@
 // The AHCI controllers on PCI (see ahci_controller.h)
 #include "ahci_controller.h"
+#include "qos/abi/hardware.h"
 #include "qos/modules/debug.h"
 #include "qos/modules/memory.h"
 #include "qos/modules/pci.h"
@@ -9,9 +10,16 @@
 
 namespace qos::storage::ahci::detail {
 
+constexpr std::uint8_t IDE_SUBCLASS = 0x01;
+QOS_HARDWARE(DRIVEN) = {
+	qos::hardware::pci_class("SATA (AHCI)", PCI_CLASS, PCI_SUBCLASS, PCI_INTERFACE),
+	qos::hardware::pci_class("IDE", PCI_CLASS, IDE_SUBCLASS),	// by its old ports (disks.cpp), so also without PCI:
+	qos::hardware::not_listed("IDE disks at the old ports"),
+};
+
 bool is_ahci(const pci::Device &device)
 {
-	return device.class_code == PCI_CLASS && device.subclass == PCI_SUBCLASS && device.interface == PCI_INTERFACE;
+	return qos::hardware::is_pci_device(DRIVEN[0], device);
 }
 
 // The controller's registers (its ABAR) mapped, its memory decoding and

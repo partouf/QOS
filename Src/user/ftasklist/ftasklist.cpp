@@ -15,12 +15,20 @@
 // terminal's modes back as they were). Exits with 0 then, 2 for bad
 // arguments, 1 without a terminal (its output to a file, as under
 // sbin/sshd: it would never end).
+#include <cstdint>
+
+namespace thermal {	// weak: a machine without the device may lack the module
+[[gnu::weak]] std::uint32_t count();
+[[gnu::weak]] std::int32_t millicelsius(std::uint32_t sensor);
+}
+
 #include "qos/modules/channels.h"
 #include "qos/modules/cpus.h"
 #include "qos/modules/memory.h"
 #include "qos/modules/programs.h"
 #include "qos/modules/threads.h"
 #include "qos/modules/thermal.h"
+#include "qos/runtime/records.h"
 #include "qos/runtime/print.h"
 #include "qos/runtime/program.h"
 #include "qos/runtime/stream.h"
@@ -199,7 +207,7 @@ ftxui::Element page(const Page size, const Sample &previous, Sample &now)
 	const double interval = has_previous ? static_cast<double>(now.tsc - previous.tsc) : 1;
 
 	std::string status = fmt::format("up {}:{:02}:{:02}", up / 3600, up / 60 % 60, up % 60);
-	if (thermal::count() != 0 && thermal::millicelsius(0) != thermal::NO_TEMPERATURE) {
+	if (qos::runtime::has_module("thermal") && thermal::count() != 0 && thermal::millicelsius(0) != thermal::NO_TEMPERATURE) {
 		status += fmt::format("   {:.1f} C", thermal::millicelsius(0) / 1000.0);
 	}
 	status += fmt::format("   {} of {} MB free", memory::free_frames() / FRAMES_PER_MEGABYTE,

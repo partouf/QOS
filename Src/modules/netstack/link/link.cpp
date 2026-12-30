@@ -26,7 +26,7 @@ bool send_arp(Interface &interface, const arp::Message &message, const qos::net:
 		|| !arp::write(std::span{frame}.subspan(ethernet::HEADER_SIZE), message)) {
 		return false;
 	}
-	return interface.device().send(frame);
+	return interface.send(frame);
 }
 
 // Handle one received frame: ARP (remember the sender, answer requests for
@@ -64,7 +64,7 @@ void receive(Interface &interface, const std::span<const std::byte> bytes)
 bool poll(Interface &interface)
 {
 	Frame received;
-	const auto size = interface.device().receive(received);
+	const auto size = interface.receive(received);
 	if (size == 0) {
 		return false;
 	}
@@ -139,7 +139,7 @@ SendResult send_ipv4_to(Interface &interface, const std::span<std::byte> frame, 
 		.type = ethernet::EtherType::IPV4})) {
 		return SendResult::TOO_BIG;
 	}
-	return interface.device().send(frame) ? SendResult::SENT : SendResult::DEVICE_REFUSED;
+	return interface.send(frame) ? SendResult::SENT : SendResult::DEVICE_REFUSED;
 }
 
 void set_ipv4_receiver(const Ipv4Receiver receiver)

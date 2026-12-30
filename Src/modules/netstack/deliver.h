@@ -13,6 +13,7 @@
 // sending and polling"): it only changes state.
 
 #include "ip/echo_replies.h"
+#include "ip/echo_requests.h"
 #include "link/interface.h"
 #include "calls/ports.h"
 #include "tcp/tcp_table.h"
@@ -23,7 +24,7 @@
 
 namespace netstack::deliver {
 
-void ipv4_packet(Ports &ports, TcpTable &tcp, EchoReplies &echo_replies, Interface &interface,
+void ipv4_packet(Ports &ports, TcpTable &tcp, EchoReplies &echo_replies, EchoRequests &echo_requests, Interface &interface,
 	const qos::net::MacAddress &source_mac, std::span<const std::byte> packet);
 
 } // namespace netstack::deliver

@@ -511,7 +511,10 @@ PARTITION_TABLE="Src/modules/ata/partition_table.cpp Src/modules/ata/mbr.cpp Src
 # The modules (Src/modules/NAME, file mods/NAME), in build order: a module
 # after those whose import libraries it links against. To add one: a case
 # in build_module and its name here.
-MODULES="serial pci ata fs channels userenv netdev e1000 r8169 rtl8139 bce netstack netsockets netterm thermal probe perf usb g19 radeon bochsvga display hdaudio hotkeys startup"
+MODULES="serial pci ata fs channels userenv netdev e1000 r8169 rtl8139 bce netstack netsockets netterm thermal probe perf usb g19 display radeon bochsvga hotkeys hdaudio startup"
+# Of those, the ones a machine only has when their device is in it: packages
+# of their own (tools/pkg_stage_drivers.sh, Docs/HardwareSupport.md)
+DRIVERS="e1000 r8169 rtl8139 bce usb g19 radeon bochsvga hdaudio thermal perf"
 # Modules only for the test programs (hello and perftest call testmod): not
 # in the images, tools/make_test_disk.sh puts them on the test disk
 TEST_MODULES="testmod"
@@ -519,6 +522,12 @@ TEST_MODULES="testmod"
 put_module_files() {
 	case $2 in
 	bce) qosfs_run "$1" put -c 1 --grow "$OUT/bce.fw" lib/bce.fw ;;
+	esac
+	case " $DRIVERS " in
+	*" $2 "*) [ "$QOS_64" = 1 ] || return 0
+		# shellcheck disable=SC2046
+		python3 -I tools/driver_list.py "$OUT/drivers" $(for driver in $DRIVERS; do echo "$OUT/$driver.prt"; done)
+		qosfs_run "$1" put -c 1 --grow "$OUT/drivers" lib/drivers ;;
 	esac
 }
 build_module() {
@@ -552,17 +561,17 @@ build_module() {
 	thermal) LINK_EXTRA="$imports $OUT/libpci.so" link_module thermal Src/modules/thermal Src/cpp/common/text_line.cpp ;;
 	probe) LINK_EXTRA="$imports $OUT/libata.so $OUT/libacpi.so $OUT/libfs.so" link_module probe Src/modules/probe ;;
 	perf) LINK_EXTRA="$imports $OUT/libcpus.so $OUT/libdebug.so $OUT/libevents.so $OUT/libprograms.so" link_module perf Src/modules/perf Src/cpp/common/text_line.cpp ;;
-	hdaudio) LINK_EXTRA="$imports $OUT/libpci.so $OUT/libdebug.so $OUT/libuptime.so $OUT/libprograms.so" link_module hdaudio Src/modules/hdaudio Src/cpp/common/text_line.cpp ;;
+	hdaudio) LINK_EXTRA="$imports $OUT/libpci.so $OUT/libdebug.so $OUT/libuptime.so $OUT/libprograms.so $OUT/libdisplay.so $OUT/libhotkeys.so" link_module hdaudio Src/modules/hdaudio Src/cpp/common/text_line.cpp ;;
 	display) LINK_EXTRA="$imports $OUT/libchannels.so $OUT/libfs.so $OUT/libprograms.so $OUT/libuptime.so" link_module display Src/modules/display ;;
-	bochsvga) LINK_EXTRA="$imports $OUT/libpci.so $OUT/libchannels.so" link_module bochsvga Src/modules/bochsvga ;;
-	radeon) LINK_EXTRA="$imports $OUT/libpci.so $OUT/libdebug.so $OUT/libuptime.so $OUT/libchannels.so" link_module radeon Src/modules/radeon Src/cpp/common/text_line.cpp ;;
+	bochsvga) LINK_EXTRA="$imports $OUT/libpci.so $OUT/libchannels.so $OUT/libdisplay.so" link_module bochsvga Src/modules/bochsvga ;;
+	radeon) LINK_EXTRA="$imports $OUT/libpci.so $OUT/libdebug.so $OUT/libuptime.so $OUT/libchannels.so $OUT/libdisplay.so" link_module radeon Src/modules/radeon Src/cpp/common/text_line.cpp ;;
 	usb) LINK_EXTRA="$imports $OUT/libfs.so $OUT/libpci.so $OUT/libuptime.so $OUT/libkeyboard.so $OUT/libdebug.so" \
 		link_module usb Src/modules/usb Src/cpp/common/text_line.cpp ;;
 	g19) LINK_EXTRA="$imports $OUT/libusb.so $OUT/libfs.so $OUT/libdebug.so $OUT/libevents.so" \
 		link_module g19 Src/modules/g19 ;;
-	hotkeys) LINK_EXTRA="$imports $OUT/libkeyboard.so $OUT/libevents.so $OUT/libfs.so $OUT/libuptime.so $OUT/libdebug.so $OUT/libchannels.so $OUT/libhdaudio.so" \
+	hotkeys) LINK_EXTRA="$imports $OUT/libkeyboard.so $OUT/libevents.so $OUT/libfs.so $OUT/libuptime.so $OUT/libdebug.so $OUT/libchannels.so" \
 		link_module hotkeys Src/modules/hotkeys $CONFIG_FILE Src/cpp/common/text_line.cpp ;;
-	startup) LINK_EXTRA="$imports $OUT/libprograms.so $OUT/libuserenv.so $OUT/libchannels.so $OUT/libcpus.so $OUT/libfs.so $OUT/libradeon.so $OUT/libbochsvga.so $OUT/libdisplay.so $OUT/libhdaudio.so $OUT/libdebug.so" link_module startup Src/modules/startup $CONFIG_FILE ;;
+	startup) LINK_EXTRA="$imports $OUT/libprograms.so $OUT/libuserenv.so $OUT/libchannels.so $OUT/libcpus.so $OUT/libfs.so $OUT/libdisplay.so $OUT/libdebug.so" link_module startup Src/modules/startup $CONFIG_FILE ;;
 	*) echo "error: no module $1 (add it to build_module and MODULES in tools/build_lib.sh)" >&2; exit 1 ;;
 	esac
 }
@@ -870,7 +879,7 @@ build_program() {
 # volume, the one that is flashed. To add one: its name here, then
 # ./build.sh NAME (QKernel reads programs from the disk through the module
 # fs).
-PROGRAMS="ls motd echo lsmod cat ln lsacpi lspci ifconfig logger nettermd partitions probed tasklist ftasklist hashsum df sh sshd smartctl lscpu ntpdate linux smb wayland g19d fdisk mkfs sudo sudod sudokey mount umount update mkdir rmdir rm mv cp touch chmod reboot pkg kill useradd groupadd passwd login chown cores"
+PROGRAMS="ls motd echo lsmod cat ln lsacpi lspci hardware ifconfig netdiag logger nettermd partitions probed tasklist ftasklist hashsum df sh sshd smartctl lscpu ntpdate linux smb wayland g19d fdisk mkfs sudo sudod sudokey mount umount update mkdir rmdir rm mv cp touch chmod reboot pkg kill useradd groupadd passwd login chown cores"
 # Programs for data/bin on the FAT32 data partition (in $PATH as bin is), not
 # on the QOS volume: for what the system can do without.
 # tools/make_test_disk.sh puts them there; onto a machine with

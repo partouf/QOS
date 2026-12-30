@@ -1,4 +1,13 @@
 // perf_event_open (perf_events.h)
+#include <cstdint>
+#include <span>
+
+namespace perf {	// weak: a machine without the device may lack the module
+[[gnu::weak]] bool info(std::span<char> out);
+[[gnu::weak]] std::uint32_t claim(std::uint64_t selection);
+[[gnu::weak]] bool release(std::uint32_t cpu, std::uint32_t counter);
+}
+
 #include "perf_events.h"
 #include "files.h"
 #include "translation.h"
@@ -7,6 +16,7 @@
 
 #include "qos/modules/cpus.h"
 #include "qos/modules/perf.h"
+#include "qos/runtime/records.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -300,7 +310,7 @@ const perf::Info &counters()
 {
 	static const perf::Info info = [] {
 		perf::Info found{};
-		if (!perf::info(found)) {
+		if (!qos::runtime::has_module("perf") || !perf::info(found)) {
 			found.vendor = perf::Vendor::NONE;
 		}
 		return found;

@@ -1,6 +1,7 @@
 // COM1's 16550 UART (uart.h)
 #include "uart.h"
 
+#include "qos/abi/hardware.h"
 #include "qos/io.h"
 #include "qos/spinlock.h"
 
@@ -10,6 +11,7 @@
 namespace serial::uart::detail {
 
 constexpr std::uint16_t PORT = 0x3F8;	// COM1
+QOS_HARDWARE(DRIVEN) = {qos::hardware::not_listed("COM1")};
 
 // 16550 registers (offsets from PORT)
 constexpr std::uint16_t DATA = 0;	// transmit / receive; with DLAB: divisor low byte

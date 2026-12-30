@@ -10,7 +10,7 @@ Background: `Docs/Signing.md` (what is checked where, keys, the updater) and `Do
 ## Rules
 
 - **Publish only when the user asks for it.** A published version is out of your hands: test it first, and give changed content a new revision, never the same version again.
-- **Never show or commit a key:** not `~/.config/qos/signing/*`, not the BinDist keys (`Output/ports/pkg/keys.env`, a machine's `etc/bindist.conf`). Pass them in the environment (`BINDIST_ADMIN_KEY`) and don't print the files.
+- **Never show or commit a key:** not `~/.config/qos/signing/*`, not the BinDist admin key (`Output/ports/pkg/keys.env`; the read-only key in `Src/bindist.conf` is public). Pass them in the environment (`BINDIST_ADMIN_KEY`) and don't print the files.
 - **The release key is the user's.** It asks for a passphrase: let the user run `tools/sign_release.sh IMAGE` or `qossign sign` with it, and never make a new release key yourself.
 - **Allow a JIT (`--allow-jit`) only for a program the user decided on.** It lets a program have memory writable and executable at once, and `bin/linux` hands it on only to programs signed for it.
 - Don't replace files or restart on a machine the user is using unless they asked for it. Test on a QEMU of your own.

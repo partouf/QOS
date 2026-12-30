@@ -25,20 +25,25 @@ std::optional<std::string> mounts()
 	return text;
 }
 
-bool replace_mounts(const std::string_view text)
+bool replace(const std::string_view path, const std::string_view text)
 {
-	if (!fs::exists(fs::MOUNTS_FILE) && !fs::create(fs::MOUNTS_FILE)) {
+	if (!fs::exists(path) && !fs::create(path)) {
 		return false;
 	}
 	std::size_t done = 0;
 	while (done < text.size()) {
-		const auto written = fs::write(fs::MOUNTS_FILE, done, text.substr(done));
+		const auto written = fs::write(path, done, text.substr(done));
 		if (written == 0 || written == fs::FAILED) {
 			return false;
 		}
 		done += written;
 	}
-	return fs::truncate(fs::MOUNTS_FILE, text.size());
+	return fs::truncate(path, text.size());
+}
+
+bool replace_mounts(const std::string_view text)
+{
+	return replace(fs::MOUNTS_FILE, text);
 }
 
 } // namespace saving

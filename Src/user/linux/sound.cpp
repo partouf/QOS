@@ -1,10 +1,20 @@
 // /dev/dsp (sound.h). What the program writes is changed into what hdaudio
 // plays, 48000 a second, 16 bits, left and right: between two of its samples
 // a straight line. Whole numbers only: a system call keeps the x87 and SSE.
+#include <cstdint>
+#include <span>
+
+namespace hdaudio {	// weak: a machine without the device may lack the module
+[[gnu::weak]] bool output(std::uint32_t index, std::span<char> out);
+[[gnu::weak]] std::uint32_t write(std::uint32_t index, std::span<const char> samples);
+[[gnu::weak]] std::uint32_t waiting(std::uint32_t index);
+}
+
 #include "sound.h"
 
 #include "qos/modules/hdaudio.h"
 #include "qos/runtime/programs.h"
+#include "qos/runtime/records.h"
 
 #include <algorithm>
 #include <array>
@@ -114,7 +124,7 @@ namespace linux_layer::sound {
 std::int32_t start()
 {
 	hdaudio::Output output;
-	if (!hdaudio::output(0, output)) {
+	if (!qos::runtime::has_module("hdaudio") || !hdaudio::output(0, output)) {
 		return -ENODEV;
 	}
 	detail::settings = {};

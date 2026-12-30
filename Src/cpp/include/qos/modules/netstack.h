@@ -12,7 +12,8 @@
 // answer, a datagram) and delivered: ARP to the link, UDP datagrams to the
 // binding of their address and port (a queue each). Plain C++: it needs
 // nothing from QOS. Modules only (netsockets gives programs sockets on
-// top), except reading the interfaces' settings (bin/ifconfig).
+// top), except the interfaces' settings (bin/ifconfig) and what tells
+// whether the network works (bin/netdiag).
 //
 //   const auto binding = netstack::bind({.local = {}, .has_remote = false, .remote = {}});	// any address, a free port
 //   netstack::send_udp(binding, {.to = {.address = {{10, 0, 2, 2}}, .port = 5555}, .from = {}}, payload);
@@ -116,6 +117,51 @@ static_assert(sizeof(AddressInfo) == 5);
 {
 	return netstack::address(driver, number, index,
 		std::span<char>{reinterpret_cast<char *>(&info), sizeof(info)});
+}
+
+// netstack::read_settings() -> whether etc/network.conf was there and all
+// of it could be used: its addresses take the place of the ones there are
+// now, without a restart (dmesg says what was wrong with a line). What is open on an address
+// that goes gets no more answers. Clearances 0 to 3.
+[[nodiscard]] bool read_settings();
+
+// Frames since QOS started, of an interface that has settings
+struct FrameCounts {
+	std::uint32_t sent;	// taken by the card
+	std::uint32_t refused;	// not taken: its queue was full
+	std::uint32_t received;	// of any kind, for whomever
+};
+static_assert(sizeof(FrameCounts) == 12);
+
+// netstack::frames(driver, number, out) -> fills a FrameCounts (out exactly
+// its size); false if that device has no settings or isn't there. Call the
+// overload below.
+[[nodiscard]] bool frames(std::string_view driver, std::uint32_t number, std::span<char> out);
+
+[[nodiscard]] inline bool frames(const std::string_view driver, const std::uint32_t number, FrameCounts &counts)
+{
+	return netstack::frames(driver, number, std::span<char>{reinterpret_cast<char *>(&counts), sizeof(counts)});
+}
+
+enum class PingResult : std::uint32_t {
+	ANSWERED,
+	NO_ANSWER,		// sent; nothing within timeout_ms
+	NO_INTERFACE,
+	NO_ROUTE,		// on no network of this host's, and no gateway
+	NO_NEIGHBOUR,		// the next hop (the gateway, or the host itself) didn't answer ARP
+	NOT_SENT,		// the card's queue is full
+	BAD_ARGUMENTS,
+};
+
+// netstack::ping(address, timeout_ms) -> one ICMP echo request to address
+// (exactly sizeof(Address) bytes), waiting for its answer. Finding the next
+// hop with ARP takes up to a second more. Open to programs. Call the
+// overload below.
+[[nodiscard]] PingResult ping(std::span<const char> address, std::uint32_t timeout_ms);
+
+[[nodiscard]] inline PingResult ping(const Address &address, const std::uint32_t timeout_ms)
+{
+	return netstack::ping(std::span<const char>{reinterpret_cast<const char *>(&address), sizeof(address)}, timeout_ms);
 }
 
 // netstack::bind(setup) -> a new binding (Binding::NONE: the local address

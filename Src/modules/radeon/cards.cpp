@@ -1,5 +1,6 @@
 #include "cards.h"
 
+#include "qos/abi/hardware.h"
 #include "qos/modules/debug.h"
 #include "qos/modules/memory.h"
 #include "qos/modules/pci.h"
@@ -15,17 +16,14 @@ constexpr std::uint8_t DISPLAY = 0x03;
 // series of 2011 and 2012. Only 0x9802 was ever tried.
 constexpr std::uint16_t FIRST_PALM = 0x9802;
 constexpr std::uint16_t LAST_PALM = 0x980A;
+QOS_HARDWARE(DRIVEN) = {
+	qos::hardware::pci_devices("AMD Radeon HD 6310 (Palm)", AMD, FIRST_PALM, LAST_PALM, DISPLAY),
+};
 
 constexpr std::uint32_t MEGABYTE = 1024 * 1024;
 
 Found found[MOST];
 std::uint32_t count;
-
-bool is_ours(const pci::Device &device)
-{
-	return device.vendor == AMD && device.class_code == DISPLAY && device.device >= FIRST_PALM
-		&& device.device <= LAST_PALM;
-}
 
 // Whether it answers and the firmware has set it up (then it knows its
 // memory); card filled in
@@ -72,7 +70,7 @@ void find_all()
 {
 	pci::Device device;
 	for (std::uint32_t index = 0; pci::device(index, device) && detail::count < MOST; ++index) {
-		if (!detail::is_ours(device)) {
+		if (!qos::hardware::is_driven(detail::DRIVEN, device)) {
 			continue;
 		}
 		qos::TextLine line;

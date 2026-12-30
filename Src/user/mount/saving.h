@@ -12,5 +12,7 @@ std::optional<std::string> mounts();
 
 // text written into it, so it keeps its clearance
 bool replace_mounts(std::string_view text);
+// The same for any file
+bool replace(std::string_view path, std::string_view text);
 
 } // namespace saving

@@ -2,30 +2,41 @@
 #include "actions.h"
 
 #include "qos/modules/channels.h"
-#include "qos/modules/hdaudio.h"
+#include "qos/modules/hotkeys.h"
 #include "qos/modules/keyboard.h"
 
-#include <algorithm>
+#include <atomic>
 #include <cstdint>
 
+namespace hotkeys::actions::detail {
+
+std::atomic<const Sound *> sound;	// nullptr: none
+
+} // namespace hotkeys::actions::detail
+
 namespace hotkeys::actions {
+
+void set_sound(const Sound &sound)
+{
+	detail::sound.store(new Sound{sound}, std::memory_order_release);	// once, for good
+}
 
 void carry_out(const settings::Hotkey &hotkey, const bool is_repeat)
 {
 	if (is_repeat && hotkey.action != settings::Action::VOLUME) {
 		return;
 	}
+	const auto *const sound = detail::sound.load(std::memory_order_acquire);
 	switch (hotkey.action) {
-	case settings::Action::VOLUME: {
-		const auto volume = static_cast<std::int32_t>(hdaudio::volume()) + hotkey.amount;
-		hdaudio::set_volume(static_cast<std::uint32_t>(std::max(volume, 0)));
-		if (hotkey.amount > 0) {
-			hdaudio::set_muted(false);
+	case settings::Action::VOLUME:
+		if (sound != nullptr) {
+			sound->change_volume(hotkey.amount);
 		}
 		return;
-	}
 	case settings::Action::MUTE:
-		hdaudio::set_muted(!hdaudio::is_muted());
+		if (sound != nullptr) {
+			sound->switch_muted();
+		}
 		return;
 	case settings::Action::KEY:
 		keyboard::key_changed(static_cast<std::uint32_t>(hotkey.amount), false);

@@ -2,13 +2,16 @@
 
 #include "boot_volume.h"
 #include "layout.h"
+#include "network.h"
 #include "questions.h"
+#include "running.h"
 
 #include "../accounts/changes.h"
 #include "../accounts/home.h"
 #include "../mount/mounts_file.h"
 #include "../mount/partition_ids.h"
 #include "../mount/saving.h"
+#include "unneeded_modules.h"
 
 #include "qos/modules/ata.h"
 #include "qos/modules/fs.h"
@@ -17,11 +20,9 @@
 #include "qos/modules/userenv.h"
 #include "qos/runtime/format.h"
 #include "qos/runtime/print.h"
-#include "qos/runtime/programs.h"
 
 #include <algorithm>
 #include <cstdint>
-#include <initializer_list>
 #include <optional>
 #include <span>
 #include <string>
@@ -37,23 +38,7 @@ constexpr int FAILED = 1;
 constexpr std::string_view PROGRAM = "installer";
 constexpr std::string_view CONFIRMATION = "erase";
 constexpr std::string_view SUDO_KEY = "etc/sudo_key";
-constexpr std::uint32_t REST = 10000;	// microseconds between looks at a program started
-
-// Whether the program ended well; it shows its own lines
-bool ran(const std::string_view path, const std::initializer_list<std::string_view> arguments, const std::uint32_t clearance)
-{
-	const auto started = qos::runtime::run(path, arguments, qos::run::Sharing::ALLOWED, {}, clearance);
-	if (!started) {
-		qos::runtime::println("installer: /{}: {}", path, qos::runtime::describe(started.error()));
-		return false;
-	}
-	auto now = qos::runtime::status(*started);
-	while (now.status == qos::run::Status::RUNNING) {
-		qos::runtime::rest(REST);
-		now = qos::runtime::status(*started);
-	}
-	return now.status == qos::run::Status::ENDED && now.exit_code == 0;
-}
+constexpr std::string_view CERTIFICATES = "etc/cacert.pem";	// only on the CD (tools/make_survey_disk.sh)
 
 // Not another disk's: etc/mounts.conf finds the disk by it
 std::optional<std::uint32_t> new_signature()
@@ -105,7 +90,7 @@ bool make_volumes(const questions::Answers &answers)
 		const auto &volume = answers.volumes[i];
 		ata::Partition partition;
 		if (!ata::partition(disk, static_cast<std::uint32_t>(i + 1), partition)
-			|| !ran("sbin/mkfs"sv, {"-t"sv, layout::name_of(volume.file_system), std::to_string(answers.disk), std::to_string(partition.number)},
+			|| !running::ran("sbin/mkfs"sv, {"-t"sv, layout::name_of(volume.file_system), std::to_string(answers.disk), std::to_string(partition.number)},
 				programs::CLEARANCE_PRIVILEGED_USERS)) {
 			return false;
 		}
@@ -135,6 +120,21 @@ bool make_volumes(const questions::Answers &answers)
 	return true;
 }
 
+// The certificate authorities HTTPS trusts, from the CD's volume to where
+// OpenSSL and curl look: /etc/ssl/cert.pem, through a link, as QOS's own etc has no
+// directories
+bool place_certificates()
+{
+	constexpr auto CLEARANCE = programs::CLEARANCE_PRIVILEGED_USERS;
+	if (!running::ran("sbin/mkdir"sv, {"-p"sv, "/data/etc/ssl"sv}, CLEARANCE)
+		|| !running::ran("sbin/cp"sv, {"/etc/cacert.pem"sv, "/data/etc/ssl/cert.pem"sv}, CLEARANCE)
+		|| !running::ran("bin/ln"sv, {"-s"sv, "/data/etc/ssl"sv, "/etc/ssl"sv}, CLEARANCE) || !fs::remove(CERTIFICATES)) {
+		qos::runtime::println("installer: the certificates for HTTPS can't be put in /data/etc/ssl");
+		return false;
+	}
+	return true;
+}
+
 bool make_user(const questions::Answers &answers)
 {
 	userenv::User user;
@@ -156,7 +156,7 @@ bool make_user(const questions::Answers &answers)
 bool make_sudo_key()
 {
 	qos::runtime::println("\nThe sudo passphrase is not your password: sudo asks for it when something needs more rights.");
-	if (fs::exists(SUDO_KEY) || !ran("sbin/sudokey"sv, {}, programs::CLEARANCE_DAEMONS)) {
+	if (fs::exists(SUDO_KEY) || !running::ran("sbin/sudokey"sv, {}, programs::CLEARANCE_DAEMONS)) {
 		qos::runtime::println("installer: no sudo key made");
 		return false;
 	}
@@ -194,8 +194,8 @@ bool carry_out(const questions::Answers &answers, const std::uint32_t volume_sec
 	if (!entries || !signature || !ata::allow_writes(static_cast<ata::Disk>(answers.disk))) {
 		return false;
 	}
-	return boot_volume::write_table(answers.disk, answers.table, *signature, *entries) && make_volumes(answers) && make_user(answers)
-		&& make_sudo_key() && boot_volume::remove_cd_programs() && unmount(answers)
+	return boot_volume::write_table(answers.disk, answers.table, *signature, *entries) && make_volumes(answers) && place_certificates() && make_user(answers)
+		&& make_sudo_key() && boot_volume::remove_cd_programs() && unneeded_modules::leave_out() && unmount(answers)
 		&& boot_volume::write(answers.disk, answers.table, volume_sectors, *signature, *entries);
 }
 
@@ -210,10 +210,14 @@ int install()
 		qos::runtime::println("installer: QOS wasn't booted from a disk in memory (the CD): nothing to install from");
 		return detail::FAILED;
 	}
+	qos::runtime::println("\nInstalling QOS. No disk is written until you say so at the end.\n"
+		"Enter takes what is between [ ].\n");
+	if (!network::set_up()) {
+		return detail::FAILED;
+	}
 	std::optional<questions::Answers> answers;
 	for (bool is_confirmed = false; !is_confirmed;) {
-		qos::runtime::println("\nInstalling QOS. Nothing is written until you say so at the end.\n"
-			"Enter takes what is between [ ].\n");
+		qos::runtime::println("");
 		answers = questions::ask();
 		if (!answers) {
 			return detail::FAILED;
@@ -231,7 +235,7 @@ int install()
 	}
 	qos::runtime::println("\nQOS is installed on disk {}. Take the CD out, then log in as {} after the restart.", answers->disk, answers->user);
 	static_cast<void>(questions::line("Press Enter to restart"sv));
-	return detail::ran("sbin/reboot"sv, {}, programs::CLEARANCE_PRIVILEGED_USERS) ? detail::INSTALLED : detail::FAILED;
+	return running::ran("sbin/reboot"sv, {}, programs::CLEARANCE_PRIVILEGED_USERS) ? detail::INSTALLED : detail::FAILED;
 }
 
 } // namespace installer::asked

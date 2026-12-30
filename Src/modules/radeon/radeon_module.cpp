@@ -12,6 +12,7 @@
 
 #include "qos/memory.h"
 #include "qos/abi/module_api.h"
+#include "qos/modules/display.h"
 #include "qos/modules/programs.h"
 #include "qos/modules/radeon.h"
 
@@ -152,6 +153,11 @@ namespace radeon::detail {
 std::uint32_t init(const qos::module_api::Environment &)
 {
 	cards::find_all();	// none is fine too
+	if (cards::get(0) != nullptr) {
+		constexpr auto DONE = static_cast<std::uint32_t>(Result::DONE);
+		display::add_card({[](std::uint32_t, std::uint32_t) { return radeon::text_on(0) == DONE; },
+			[] { return radeon::sound_on(0) == DONE; }});
+	}
 	return 0;
 }
 

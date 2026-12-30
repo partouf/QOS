@@ -15,12 +15,14 @@
 
 #include "ip/ipv4.h"
 #include "link/neighbours.h"
+#include "qos/modules/netstack.h"
 #include "qos/net/network_device.h"
 #include "qos/spinlock.h"
 
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
 
 namespace netstack {
@@ -48,7 +50,13 @@ public:
 
 	qos::net::NetworkDevice &device() const { return device_; }
 
+	// Its neighbours are forgotten: they may be another network's
 	void set_config(const InterfaceConfig &config);
+
+	// Every frame passes here, to be counted
+	[[nodiscard]] bool send(std::span<const std::byte> frame);
+	[[nodiscard]] std::uint32_t receive(std::span<std::byte> buffer);
+	[[nodiscard]] FrameCounts frame_counts() const;
 
 	[[nodiscard]] bool has_address(ipv4::Address address) const;
 
@@ -84,6 +92,7 @@ private:
 	InterfaceConfig config_;
 	Neighbours neighbours_;
 	std::uint16_t identification_ = 0;
+	FrameCounts counts_{};	// only atomically
 	mutable qos::SpinLock lock_;	// config_, neighbours_, identification_
 	qos::SpinLock drain_lock_;	// reading the device
 };
@@ -101,10 +110,19 @@ public:
 		OTHER_GATEWAY,		// it has another gateway already
 	};
 
-	// Add an address to driver's device number (and the gateway, if one is
+	// An address for driver's device number (and the gateway, if one is
 	// given and it has none yet)
-	AddResult add_address(std::string_view driver, std::uint32_t number, const AddressSetting &address,
-		std::optional<ipv4::Address> gateway);
+	struct NewAddress {
+		std::string_view driver;
+		std::uint32_t number;
+		AddressSetting setting;
+		std::optional<ipv4::Address> gateway;
+		AddResult result;	// from replace()
+	};
+
+	// These addresses instead of all there are. An interface left without
+	// one stays (find()'s pointers), and sends nothing
+	void replace(std::span<NewAddress> addresses);
 
 	// The interface of driver's device number, nullptr if it has no
 	// settings or the device isn't there (yet). Interfaces are never
@@ -136,6 +154,7 @@ private:
 		std::string_view driver_view() const { return {driver, driver_length}; }
 	};
 
+	AddResult add_held(const NewAddress &address);
 	Entry *find_held(std::string_view driver, std::uint32_t number);
 	Interface *interface_of_held(Entry &entry);
 

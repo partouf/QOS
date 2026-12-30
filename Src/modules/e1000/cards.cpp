@@ -20,6 +20,7 @@
 // computes every IP/UDP/TCP checksum itself.
 #include "cards.h"
 
+#include "qos/abi/hardware.h"
 #include "qos/spinlock.h"
 #include "qos/net/network_device.h"
 #include "qos/modules/debug.h"
@@ -37,12 +38,11 @@
 
 namespace e1000::cards::detail {
 
-// The cards it drives (vendor Intel)
 constexpr std::uint16_t INTEL = 0x8086;
-constexpr std::uint16_t DEVICE_IDS[] = {
-	0x100E,	// 82540EM (QEMU's e1000)
-	0x100F,	// 82545EM
-	0x10D3,	// 82574L (QEMU's e1000e)
+QOS_HARDWARE(DRIVEN) = {
+	qos::hardware::pci_devices("Intel 82540EM Ethernet", INTEL, 0x100E, 0x100E),	// QEMU's e1000
+	qos::hardware::pci_devices("Intel 82545EM Ethernet", INTEL, 0x100F, 0x100F),
+	qos::hardware::pci_devices("Intel 82574L Ethernet", INTEL, 0x10D3, 0x10D3),	// QEMU's e1000e
 };
 
 // Registers (offsets in BAR0)
@@ -321,19 +321,6 @@ private:
 std::vector<E1000 *> *cards;
 
 
-bool is_supported(const pci::Device &device)
-{
-	if (device.vendor != INTEL) {
-		return false;
-	}
-	for (const auto id : DEVICE_IDS) {
-		if (device.device == id) {
-			return true;
-		}
-	}
-	return false;
-}
-
 // A card's interrupt (interrupts::attach): on the boot processor, interrupts off
 void on_interrupt(const std::uintptr_t card)
 {
@@ -384,7 +371,7 @@ void find_cards()
 	pci::Device device;
 	for (std::uint32_t index = 0; pci::device(index, device); ++index) {
 		pci::Bar registers;
-		if (!is_supported(device) || !pci::bar(index, 0, registers) || (registers.flags & pci::BAR_IO) != 0) {
+		if (!qos::hardware::is_driven(DRIVEN, device) || !pci::bar(index, 0, registers) || (registers.flags & pci::BAR_IO) != 0) {
 			continue;
 		}
 		const auto mapped = memory::map_device(static_cast<std::uint32_t>(registers.address),

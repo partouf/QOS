@@ -5,10 +5,14 @@
 
 #include "qos/memory.h"
 #include "qos/abi/module_api.h"
+#include "qos/modules/display.h"
 #include "qos/modules/hdaudio.h"
+#include "qos/modules/hotkeys.h"
 #include "qos/modules/programs.h"
 
+#include <algorithm>
 #include <cstdint>
+#include <optional>
 #include <span>
 
 bool hdaudio::output(const std::uint32_t index, const std::span<char> out)
@@ -58,9 +62,43 @@ bool hdaudio::is_muted()
 
 namespace hdaudio::detail {
 
+std::optional<std::uint32_t> hdmi_output()
+{
+	Output output;
+	for (std::uint32_t index = 0; outputs::describe(index, output); ++index) {
+		if (output.kind == Kind::HDMI) {
+			return index;
+		}
+	}
+	return std::nullopt;
+}
+
+void use_hdmi()
+{
+	if (const auto index = hdmi_output()) {
+		static_cast<void>(outputs::choose(*index));
+	}
+}
+
+void change_volume(const std::int32_t amount)
+{
+	const auto volume = std::max(static_cast<std::int32_t>(outputs::volume()) + amount, 0);
+	outputs::set_loudness(static_cast<std::uint32_t>(volume), outputs::is_muted() && amount <= 0);
+}
+
+void switch_muted()
+{
+	outputs::set_loudness(outputs::volume(), !outputs::is_muted());
+}
+
 std::uint32_t init(const qos::module_api::Environment &)
 {
-	return outputs::init() ? 0 : 1;	// none is fine too
+	if (!outputs::init()) {	// none is fine too
+		return 1;
+	}
+	display::add_hdmi_sound({[] { return hdmi_output().has_value(); }, &use_hdmi});
+	hotkeys::add_sound({&change_volume, &switch_muted});
+	return 0;
 }
 
 constexpr qos::module_api::Export EXPORTS[] = {

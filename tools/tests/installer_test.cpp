@@ -1,6 +1,7 @@
 // The installer's layout of a disk and its sector 0 (Src/user/installer)
 #include "layout.h"
 #include "mbr_sector.h"
+#include "network_text.h"
 
 #include <array>
 #include <cstdint>
@@ -77,6 +78,22 @@ int main()
 		&& !layout::is_mount_name("sixteen-letters-") && !layout::is_mount_name("a b"), "mount names");
 	check(layout::is_user_name("anna") && layout::is_user_name("_x-9") && !layout::is_user_name("9a") && !layout::is_user_name("Anna")
 		&& !layout::is_user_name("ninechars") && !layout::is_user_name("root") && !layout::is_user_name("a:b"), "user names");
+	namespace network_text = installer::network_text;
+	const auto home = network_text::address_in("192.168.1.20/24");
+	check(home && home->prefix_length == 24 && network_text::text_of(home->address) == "192.168.1.20", "an address");
+	check(home && network_text::text_of(network_text::first_of(*home)) == "192.168.1.1"
+		&& network_text::is_on_network(*home, {192, 168, 1, 254}) && !network_text::is_on_network(*home, {192, 168, 2, 1}), "its network");
+	const auto small = network_text::address_in("203.0.113.6/30");
+	check(small && network_text::text_of(network_text::first_of(*small)) == "203.0.113.5", "a small network");
+	for (const auto *const wrong : {"", "192.168.1.20", "192.168.1.20/", "192.168.1.20/0", "192.168.1.20/31", "192.168.1.20/33", "192.168.1.20/24x",
+		"192.168.1.0/24", "192.168.1.255/24", "127.0.0.1/8", "0.0.0.5/8", "224.0.0.5/24", "192.168.1/24", "192.168.1.256/24", "/24",
+		"192.168.1.20/-1", "192.168.1.20/4294967320"}) {
+		check(!network_text::address_in(wrong), wrong);
+	}
+	const network_text::Settings settings{"bce", 1, *home, {192, 168, 1, 1}, {9, 9, 9, 9}};
+	check(network_text::network_conf(settings).contains("\nbce 1 192.168.1.20/24 gateway 192.168.1.1\n")
+		&& network_text::network_conf(settings).contains("\nloopback 0 127.0.0.1/8\n")
+		&& network_text::resolv_conf(settings) == "nameserver 9.9.9.9\n", "the files");
 	std::printf("installer: %d checks, %d failed\n", checks, failures);
 	return failures == 0 ? 0 : 1;
 }

@@ -345,6 +345,18 @@ void test_icmp()
 	auto answer = packet_of(ipv4::Protocol::ICMP);
 	answer.payload = reply;
 	check(!icmp::is_echo_request(answer), "icmp: a reply isn't answered");
+	check(!icmp::answered_sequence(answer), "icmp: an answer to someone else's identifier");
+	std::vector<std::byte> own(icmp::HEADER_SIZE + 3, std::byte{7});
+	check(icmp::write_echo_request(own, 0x1234), "icmp: a request written");
+	auto question = packet_of(ipv4::Protocol::ICMP);
+	question.payload = own;
+	check(icmp::is_echo_request(question) && !icmp::answered_sequence(question), "icmp: a request of its own");
+	std::vector<std::byte> own_reply(own.size());
+	check(icmp::write_echo_reply(own_reply, own), "icmp: its reply");
+	question.payload = own_reply;
+	check(icmp::answered_sequence(question) == 0x1234, "icmp: the sequence number answered");
+	own_reply.back() = std::byte{8};
+	check(!icmp::answered_sequence(question), "icmp: a damaged reply");
 	reply.pop_back();
 	check(!icmp::write_echo_reply(reply, request), "icmp: no room for the reply");
 	request.resize(icmp::HEADER_SIZE - 1);

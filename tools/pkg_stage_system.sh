@@ -9,7 +9,8 @@
 # SIGNING_KEY: the key for QKernel (default: the development key)
 #
 # Never in it, since a machine may be without it on purpose: probe (raw
-# access over the network, not on a release image). It needs the package pkg
+# access over the network, not on a release image). Nor the drivers a machine
+# may lack the device of: packages of their own (tools/pkg_stage_drivers.sh). It needs the package pkg
 # (tools/pkg_stage_pkg.sh); NEEDS_PKG: the oldest version that can install it.
 set -e
 cd "$(dirname "$0")/.."
@@ -17,11 +18,11 @@ STAGE=${1:-Output/ports/pkg/ports-stage/qos-system}
 OUT=Output
 [ "$QOS_64" = 1 ] && OUT=Output/x86_64
 SIGNING_KEY=${SIGNING_KEY:-$HOME/.config/qos/signing/development.key}
-LEFT_OUT="probe"
 NEEDS_PKG=${NEEDS_PKG:-0.1.1}
 list_of() {
 	sed -n "s/^$1=\"\\(.*\\)\"\$/\\1/p" tools/build_lib.sh
 }
+LEFT_OUT="probe $(list_of DRIVERS)"
 is_left_out() {
 	case " $LEFT_OUT " in *" $1 "*) return 0 ;; esac
 	return 1
@@ -48,12 +49,13 @@ MODULES=$(list_of MODULES)
 # shellcheck disable=SC2086
 stage mods $MODULES
 mkdir -p "$STAGE/system/lib"
-cp "$OUT/bce.fw" "$STAGE/system/lib/bce.fw"	# the module bce reads it
+cp "$OUT/drivers" "$STAGE/system/lib/drivers"
+rm -f "$STAGE/system/lib/bce.fw"	# driver-bce's
 cp "$OUT/qkernel.prt" "$STAGE/system/QKernel"
 Output/qossign/qossign sign "$SIGNING_KEY" "$STAGE/system/QKernel" > /dev/null
 cat > "$STAGE/pkginfo.json" <<EOF
 {"summary": "QOS itself: QKernel and the modules",
- "description": "Replaces the machine's own, through sbin/update; restart afterwards (sudo reboot): QKernel and the modules are used from the next boot. It can be upgraded, not removed. Not in it: probe. The programs are the packages qos-sbin, qos-bin and pkg.",
+ "description": "Replaces the machine's own, through sbin/update; restart afterwards (sudo reboot): QKernel and the modules are used from the next boot. It can be upgraded, not removed. Not in it: probe, and the drivers (the packages driver-*). The programs are the packages qos-sbin, qos-bin and pkg.",
  "category": "system",
  "needs": [{"package": "pkg", "at_least": "$NEEDS_PKG"}]}
 EOF

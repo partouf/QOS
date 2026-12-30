@@ -20,6 +20,7 @@
 // own lock.
 #include "cards.h"
 
+#include "qos/abi/hardware.h"
 #include "qos/spinlock.h"
 #include "qos/net/network_device.h"
 #include "qos/modules/debug.h"
@@ -42,7 +43,12 @@ namespace r8169::cards::detail {
 
 // §3.1: the Realtek IDs (the rebadged ones are left out)
 constexpr std::uint16_t REALTEK = 0x10EC;
-constexpr std::uint16_t DEVICE_IDS[] = {0x8161, 0x8167, 0x8168, 0x8169};
+QOS_HARDWARE(DRIVEN) = {
+	qos::hardware::pci_devices("Realtek RTL8111/8168 Ethernet", REALTEK, 0x8161, 0x8161),
+	qos::hardware::pci_devices("Realtek RTL8169/8110 Ethernet", REALTEK, 0x8167, 0x8167),
+	qos::hardware::pci_devices("Realtek RTL8111/8168 Ethernet", REALTEK, 0x8168, 0x8168),
+	qos::hardware::pci_devices("Realtek RTL8169 Ethernet", REALTEK, 0x8169, 0x8169),
+};
 
 // §4.1 / §4.2: registers (offsets in the MMIO window)
 constexpr std::uint32_t MAC0 = 0x00;		// station address, 6 bytes
@@ -587,19 +593,6 @@ private:
 // list doesn't change after that
 std::vector<Card *> *cards;
 
-bool is_supported(const pci::Device &device)
-{
-	if (device.vendor != REALTEK) {
-		return false;
-	}
-	for (const auto id : DEVICE_IDS) {
-		if (device.device == id) {
-			return true;
-		}
-	}
-	return false;
-}
-
 // The first memory BAR (§4: the 8168's first is I/O ports)
 std::optional<pci::Bar> registers_of(const std::uint32_t index)
 {
@@ -684,7 +677,7 @@ void find_cards()
 	cards = new std::vector<Card *>;
 	pci::Device device;
 	for (std::uint32_t index = 0; pci::device(index, device); ++index) {
-		if (!is_supported(device)) {
+		if (!qos::hardware::is_driven(DRIVEN, device)) {
 			continue;
 		}
 		const auto bar = registers_of(index);

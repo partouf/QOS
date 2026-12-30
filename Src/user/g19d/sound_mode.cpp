@@ -1,7 +1,15 @@
 // The sound mode (see sound_mode.h)
+#include <cstdint>
+
+namespace hdaudio {	// weak: a machine without the device may lack the module
+[[gnu::weak]] std::uint32_t volume();
+[[gnu::weak]] bool is_muted();
+}
+
 #include "sound_mode.h"
 
 #include "qos/modules/hdaudio.h"
+#include "qos/runtime/records.h"
 
 #include <algorithm>
 #include <string>
@@ -10,8 +18,9 @@ namespace g19d::sound {
 
 bool SoundMode::has_changed()
 {
-	const auto volume = hdaudio::volume();
-	const bool is_muted = hdaudio::is_muted();
+	const bool has_sound = qos::runtime::has_module("hdaudio");
+	const auto volume = has_sound ? hdaudio::volume() : 0;
+	const bool is_muted = !has_sound || hdaudio::is_muted();
 	const bool is_changed = !is_known_ || volume != volume_ || is_muted != is_muted_;
 	volume_ = volume;
 	is_muted_ = is_muted;

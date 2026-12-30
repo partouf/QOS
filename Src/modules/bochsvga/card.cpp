@@ -1,5 +1,6 @@
 #include "card.h"
 
+#include "qos/abi/hardware.h"
 #include "qos/io.h"
 #include "qos/modules/memory.h"
 #include "qos/modules/pci.h"
@@ -8,8 +9,7 @@
 
 namespace bochsvga::card::detail {
 
-constexpr std::uint16_t VENDOR = 0x1234;
-constexpr std::uint16_t DEVICE = 0x1111;
+QOS_HARDWARE(DRIVEN) = {qos::hardware::pci_devices("QEMU's VGA (Bochs)", 0x1234, 0x1111, 0x1111)};
 
 constexpr std::uint16_t INDEX = 0x1CE;
 constexpr std::uint16_t DATA = 0x1CF;
@@ -97,7 +97,7 @@ bool find()
 	pci::Device device;
 	for (std::uint32_t index = 0; pci::device(index, device); ++index) {
 		pci::Bar bar;
-		if (device.vendor == detail::VENDOR && device.device == detail::DEVICE && pci::bar(index, 0, bar)
+		if (qos::hardware::is_driven(detail::DRIVEN, device) && pci::bar(index, 0, bar)
 			&& (bar.flags & pci::BAR_IO) == 0 && bar.address >> 32 == 0) {
 			detail::memory_address = static_cast<std::uint32_t>(bar.address);
 			detail::memory_size = static_cast<std::uint32_t>(bar.size);

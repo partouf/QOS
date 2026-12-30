@@ -1,5 +1,6 @@
 // The ring 0 module display (interface qos/modules/display.h): the pictures
 // are pictures.cpp's. This file holds the exports, init and /dev/fb0.
+#include "cards.h"
 #include "pictures.h"
 
 #include "qos/memory.h"
@@ -42,6 +43,34 @@ bool display::vsync()
 	return pictures::vsync();
 }
 
+void display::add_card(const std::span<const char> card)
+{
+	Card added;
+	if (card.size() == sizeof(added)) {
+		memcpy(&added, card.data(), sizeof(added));
+		cards::add(added);
+	}
+}
+
+void display::add_hdmi_sound(const std::span<const char> sound)
+{
+	HdmiSound added;
+	if (sound.size() == sizeof(added)) {
+		memcpy(&added, sound.data(), sizeof(added));
+		cards::add_hdmi_sound(added);
+	}
+}
+
+bool display::show_terminals(const std::uint32_t width, const std::uint32_t height)
+{
+	return cards::show_terminals(width, height);
+}
+
+bool display::use_hdmi_sound()
+{
+	return cards::use_hdmi_sound();
+}
+
 bool display::timings(const std::span<char> out)
 {
 	if (out.size() != sizeof(Timings)) {
@@ -72,6 +101,11 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<static_cast<bool (*)(std::span<char>)>(display::timings)>("timings"),
 	qos::module_api::export_function<display::set_vsync>("set_vsync"),
 	qos::module_api::export_function<display::vsync>("vsync"),
+	qos::module_api::export_function<static_cast<void (*)(std::span<const char>)>(display::add_card)>("add_card", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<static_cast<void (*)(std::span<const char>)>(display::add_hdmi_sound)>("add_hdmi_sound",
+		qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<display::show_terminals>("show_terminals", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<display::use_hdmi_sound>("use_hdmi_sound", qos::module_api::MODULES_ONLY),
 };
 
 } // namespace display::detail
