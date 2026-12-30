@@ -1,55 +1,80 @@
 #include "client.h"
 
-#include "qos/modules/fs.h"
-
+#include <cstddef>
 #include <cstdint>
 #include <span>
 
 namespace sudod::client {
 
-std::optional<std::string> ask(const sudo::protocol::Kind kind, const std::vector<std::string> &words)
+Connection::Connection() : is_open_{fs::open_socket(sudo::protocol::SOCKET, stream_) == 0} {}
+
+Connection::~Connection()
 {
-	constexpr auto GONE = "sbin/sudod ended the connection (one of before this request?)";
-	constexpr std::uint32_t PIECE = 4096;
-	sockets::Stream stream{};
-	if (fs::open_socket(sudo::protocol::SOCKET, stream) != 0) {
-		return "sbin/sudod doesn't run";
+	if (is_open_) {
+		static_cast<void>(fs::close_socket(stream_));
 	}
-	auto out = sudo::protocol::frame(kind, sudo::protocol::encode_words(words));
-	std::string received;
-	for (;;) {
-		if (!out.empty()) {
-			const auto sent = fs::send(stream, std::as_bytes(std::span{out.data(), out.size()}));
-			if (sent == 0 || sent == fs::FAILED) {
-				break;
-			}
-			if (sent != fs::NOT_YET) {
-				out.erase(0, sent);
-			}
+}
+
+bool Connection::send(const sudo::protocol::Kind kind, const std::string_view payload)
+{
+	auto out = sudo::protocol::frame(kind, payload);
+	for (std::size_t at = 0; is_open_ && at < out.size();) {
+		const auto sent = fs::send(stream_, std::as_bytes(std::span{out}.subspan(at)));
+		if (sent == 0 || sent == fs::FAILED) {
+			return false;
+		}
+		if (sent == fs::NOT_YET) {
+			wait(sockets::WRITABLE);
+		} else {
+			at += sent;
+		}
+	}
+	return is_open_;
+}
+
+std::optional<sudo::protocol::Frame> Connection::receive()
+{
+	constexpr std::uint32_t PIECE = 4096;
+	while (is_open_) {
+		bool is_too_big = false;
+		if (auto frame = sudo::protocol::take_frame(received_, fs::SOCKET_BUFFER, is_too_big); frame || is_too_big) {
+			return frame;
 		}
 		char buffer[PIECE];
-		const auto got = fs::receive(stream, std::as_writable_bytes(std::span{buffer}));
+		const auto got = fs::receive(stream_, std::as_writable_bytes(std::span{buffer}));
 		if (got == 0 || got == fs::FAILED) {
 			break;
 		}
-		if (got != fs::NOT_YET) {
-			received.append(buffer, got);
-			bool is_too_big = false;
-			if (const auto answer = sudo::protocol::take_frame(received, fs::SOCKET_BUFFER, is_too_big)) {
-				static_cast<void>(fs::close_socket(stream));
-				return answer->kind == sudo::protocol::Kind::DONE ? std::nullopt : std::optional{answer->payload};
-			}
-			if (is_too_big) {
-				break;
-			}
-			continue;
+		if (got == fs::NOT_YET) {
+			wait(sockets::READABLE);
+		} else {
+			received_.append(buffer, got);
 		}
-		sockets::WaitFor things[1]{{sockets::Kind::STREAM, static_cast<std::uint32_t>(stream),
-			sockets::READABLE | (out.empty() ? 0u : sockets::WRITABLE), 0}};
-		static_cast<void>(fs::wait_sockets(things, sockets::NO_TIME_LIMIT));
 	}
-	static_cast<void>(fs::close_socket(stream));
-	return GONE;
+	return std::nullopt;
+}
+
+void Connection::wait(const std::uint32_t what) const
+{
+	sockets::WaitFor things[1]{{sockets::Kind::STREAM, static_cast<std::uint32_t>(stream_), what, 0}};
+	static_cast<void>(fs::wait_sockets(things, sockets::NO_TIME_LIMIT));
+}
+
+std::string why_refused(const std::optional<sudo::protocol::Frame> &answer)
+{
+	return answer && answer->kind == sudo::protocol::Kind::REFUSED ? answer->payload
+		: "sbin/sudod ended the connection (one of before this request?)";
+}
+
+std::optional<std::string> ask(const sudo::protocol::Kind kind, const std::vector<std::string> &words)
+{
+	Connection connection;
+	if (!connection.is_open()) {
+		return "sbin/sudod doesn't run";
+	}
+	connection.send(kind, sudo::protocol::encode_words(words));
+	const auto answer = connection.receive();
+	return answer && answer->kind == sudo::protocol::Kind::DONE ? std::nullopt : std::optional{why_refused(answer)};
 }
 
 } // namespace sudod::client

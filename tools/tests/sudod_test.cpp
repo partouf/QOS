@@ -59,7 +59,7 @@ int main()
 	check(hash::fits("correct horse", *stored) && !hash::fits("correct hors", *stored) && !hash::fits("", *stored), "which password fits");
 	check(!hash::fits("", "x") && !hash::fits("x", "x") && !hash::fits("", ""), "nothing fits no password");
 	check(!hash::fits("correct horse", stored->substr(0, stored->size() - 1)), "a hash cut off");
-	std::printf("%s\n", stored->c_str());
+	check(!hash::fits("", hash::nobodys()) && hash::nobodys().size() == stored->size(), "nobody's");
 	std::printf("sudod: %d checks, %d failed\n", checks, failed);
 	return failed == 0 ? 0 : 1;
 }

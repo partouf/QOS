@@ -27,6 +27,7 @@ std::uint32_t write(std::uint32_t channel, std::span<const char> data);
 std::uint32_t read(std::uint32_t channel, std::span<char> data, std::uint32_t milliseconds);
 
 // The terminal the channel leads to; nothing for a file or IN by default
-std::optional<std::uint32_t> terminal_of(std::uint32_t channel);
+std::optional<std::uint32_t> terminal_of(std::uint32_t channel);	// the calling program's
+std::optional<std::uint32_t> terminal_of(std::uint32_t program, std::uint32_t channel);
 
 } // namespace channels::streams

@@ -28,6 +28,9 @@ namespace startup::detail {
 // The AP shared by the programs that allow sharing (Docs/Cooperative.md)
 constexpr std::uint32_t SHARED_AP = 1;
 
+constexpr std::uint32_t LOGIN_TERMINALS[] = {1, 2, 4, 5, 7};	// Alt+F2, F3, F5, F6, F8
+constexpr std::uint32_t SHOWN_TERMINAL = 4;
+
 // sbin/sshd's clearance, and so its commands': one below the users' (the
 // programs started here and the system's files in bin, lib and etc, clearance
 // 4), so a client may read and run those but not change them
@@ -79,22 +82,16 @@ std::uint32_t startup::run()
 	}
 	// first, so it has a processor even where there is only one for programs
 	// (two cores): Lua over TCP port 7070 for investigating the machine
-	// (tools/probe.py); its output on terminal 7
+	// (tools/probe.py); its output on terminal 0
 	programs::run(programs::IfNoFreeCore::DONT_RUN, "sbin/probed"sv, {},
 		{.sharing = programs::Sharing::ALLOWED, .clearance = programs::CLEARANCE_DAEMONS});
-	// the programs and where they run (FTXUI; the ports libstdcxx and ftxui),
-	// redrawn in place every 2 s on the last terminal (Alt+F8); early, so it
-	// has a processor at once
-	programs::run(programs::IfNoFreeCore::WAIT, "bin/ftasklist"sv, {}, {.terminal = 7, .sharing = programs::Sharing::ALLOWED});
-	// each on a terminal of its own (QKernel's lines stay on terminal 0)
-	programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/motd"sv, {}, {.terminal = 1});
-	programs::run(programs::IfNoFreeCore::DONT_RUN, "bin/ls"sv, {"-lR"sv, "/"sv}, {.terminal = 2});	// the whole disk
-	programs::run(programs::IfNoFreeCore::WAIT, "bin/lspci"sv, {}, {.terminal = 5});	// a processor once motd or ls is done
-	// the shell, shown (Lua: the package lua, from it); a
-	// processor once motd or ls is done; without bin/sh terminal 0 stays
-	if (programs::run(programs::IfNoFreeCore::WAIT, "bin/sh"sv, {}, {.terminal = 4, .sharing = programs::Sharing::ALLOWED}) != programs::FAILED) {
-		static_cast<void>(channels::show(static_cast<channels::Terminal>(4)));
+	// the other terminals ask who it is (bin/login; the user's choice,
+	// 2026-12-30): not 0, which has QKernel's lines, nor 3 and 6, below
+	for (const std::uint32_t terminal : detail::LOGIN_TERMINALS) {
+		programs::run(programs::IfNoFreeCore::WAIT, "bin/login"sv, {"--again"sv},
+			{.terminal = terminal, .sharing = programs::Sharing::ALLOWED});
 	}
+	static_cast<void>(channels::show(static_cast<channels::Terminal>(detail::SHOWN_TERMINAL)));
 	// the Wayland server (Docs/Wayland.md), its desktop on terminal 3
 	// (Alt+F4); clients find it through XDG_RUNTIME_DIR and WAYLAND_DISPLAY
 	// (userenv). Without a picture to draw in (VGA text) it ends at once.

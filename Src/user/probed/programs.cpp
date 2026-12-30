@@ -58,7 +58,7 @@ bool prepare_output(const std::string_view path, const bool append)
 // Lua: qos.run(path [, {arguments...} [, {sharing = "allowed"|"own"|"only",
 // in = FILE, out = FILE, err = FILE, append = BOOLEAN, clearance = N, terminal = N}]]) -> the program's
 // number, or nil and why not (the system call RUN: it tries once). Where it
-// runs: ALLOWED unless said; its streams: probed's (terminal 7) unless
+// runs: ALLOWED unless said; its streams: probed's (terminal 0) unless
 // files are named (out and err made, or emptied unless append, as by sh's >).
 int lua_run(lua_State *lua)
 {

@@ -7,6 +7,29 @@ system keeps public keys, the caller keeps a private key encrypted with a
 passphrase, and only the right passphrase unlocks it.
 
 
+## Logging in
+
+`bin/login` needs no privilege: it sends name and password (`LOGIN`), and
+`sudod` (`Src/user/sudod/logins.cpp`) does the rest:
+
+- **The password** against the hash in `etc/passwd`. A wrong name, a wrong
+  password, a user without a password and root all get the same answer after
+  the same work, a second later.
+- **The terminal** is the one the asking program's input really is
+  (`channels::input_of`), so nobody gets a shell onto someone else's. Only the
+  machine's own (0 to 7): QKernel's `RUN` lets nobody but its maker start
+  a program on a remote one, so not yet inside an SSH session.
+- **The shell** (`etc/passwd`'s) starts with the user's uid and groups
+  (`run_as`), the clearance of `userenv::login_clearance`, and an environment of
+  its own: `sudod`'s with `HOME`, `SHELL`, `USER` and `LOGNAME`, in the home
+  directory (`/` if there is none).
+- **Its end:** when the shell ends, or `login` does, and the user has no other
+  shell from a login, every program that still runs with that uid ends.
+
+Without a user with a password nobody can log in on the machine itself.
+Checked (2026-12-30, QEMU, typed): logging in and out, a wrong password and
+then the right one, root refused.
+
 ## Users' own keys and passwords
 
 `sudod` also changes these (the user's choice, 2026-12-30: `sudod` extended,

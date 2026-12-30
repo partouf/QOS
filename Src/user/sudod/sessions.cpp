@@ -21,6 +21,8 @@ constexpr std::string_view ALLOWED_KEYS = "etc/sudo_allow";
 constexpr std::uint32_t MOST_FAILURES = 3;	// refusals of one connection, then it is closed
 constexpr std::chrono::nanoseconds REFUSAL_DELAY = 1s;
 constexpr std::uint32_t PIECE = 4096;	// received at a time
+constexpr std::uint32_t COMMAND_LOOK = 10;	// milliseconds between looks: a command's streams can't be waited for
+constexpr std::uint32_t LOGIN_LOOK = 100;	// only whether the shell still runs
 
 std::chrono::nanoseconds now()
 {
@@ -51,7 +53,16 @@ Session::Session(const fs::Accepted &accepted) : accepted_{accepted} {}
 Session::~Session()
 {
 	command_.reset();	// ends it if it still runs
+	login_.reset();
 	static_cast<void>(fs::close_socket(accepted_.stream));
+}
+
+std::uint32_t Session::patience() const
+{
+	if (command_ != nullptr || refusal_at_) {
+		return detail::COMMAND_LOOK;
+	}
+	return login_ != nullptr ? detail::LOGIN_LOOK : sockets::NO_TIME_LIMIT;
 }
 
 void Session::send(const sudo::protocol::Kind kind, const std::string_view payload)
@@ -168,10 +179,33 @@ void Session::change_user(const sudo::protocol::Frame &frame)
 	is_closing_ = true;
 }
 
+void Session::log_in(const std::string &payload)
+{
+	auto login = std::make_unique<logins::Login>();
+	std::string log;
+	const auto why = login->start(accepted_.program, payload, log);
+	if (!why.empty()) {
+		refuse(why);
+		return;
+	}
+	qos::runtime::println("sudod: program {}: {}", accepted_.program, log);
+	send(sudo::protocol::Kind::STARTED, sudo::protocol::encode_number(login->clearance()));
+	login_ = std::move(login);
+}
+
 bool Session::handle(const sudo::protocol::Frame &frame)
 {
 	using Kind = sudo::protocol::Kind;
+	if (login_ != nullptr) {
+		return false;
+	}
 	switch (frame.kind) {
+	case Kind::LOGIN:
+		if (command_ != nullptr) {
+			return false;
+		}
+		log_in(frame.payload);
+		return true;
 	case Kind::REQUEST:
 		if (command_ != nullptr) {
 			return false;
@@ -242,6 +276,13 @@ bool Session::step()
 		if (const auto code = command_->exit_code()) {
 			send(sudo::protocol::Kind::EXIT, sudo::protocol::encode_number(*code));
 			command_.reset();
+			is_closing_ = true;
+		}
+	}
+	if (login_ != nullptr) {
+		if (const auto code = login_->exit_code()) {
+			send(sudo::protocol::Kind::EXIT, sudo::protocol::encode_number(*code));
+			login_.reset();
 			is_closing_ = true;
 		}
 	}

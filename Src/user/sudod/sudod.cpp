@@ -6,7 +6,7 @@
 // request against the listed keys, then starts bin/sh -c COMMAND in the
 // granted clearance and relays its streams and exit code. It also changes a
 // user's password and key and what the key may grant, for that user or an
-// administrator (user_requests.h). One line on its
+// administrator (user_requests.h), and logs users in (logins.h). One line on its
 // output for every grant and refusal. Exits with 2 if it can't listen.
 #include "sessions.h"
 
@@ -15,12 +15,12 @@
 
 #include <libssh/libssh.h>
 
+#include <algorithm>
+#include <cstdint>
 #include <memory>
 #include <vector>
 
 namespace sudod::detail {
-
-constexpr std::uint32_t BUSY_WAIT = 10;	// milliseconds, while a command runs: its streams can't be waited for
 
 // The listener and every session's stream, what each waits for
 std::vector<sockets::WaitFor> waits_for(const sockets::Listener listener,
@@ -47,12 +47,12 @@ int main()
 	}
 	std::vector<std::unique_ptr<sudod::sessions::Session>> sessions;
 	for (;;) {
-		bool is_busy = false;
+		std::uint32_t patience = sockets::NO_TIME_LIMIT;
 		for (const auto &session : sessions) {
-			is_busy = is_busy || session->is_busy();
+			patience = std::min(patience, session->patience());
 		}
 		auto things = detail::waits_for(listener, sessions);
-		static_cast<void>(fs::wait_sockets(things, is_busy ? detail::BUSY_WAIT : sockets::NO_TIME_LIMIT));
+		static_cast<void>(fs::wait_sockets(things, patience));
 		fs::Accepted accepted{};
 		while (fs::accept(listener, accepted) == 0) {
 			sessions.push_back(std::make_unique<sudod::sessions::Session>(accepted));

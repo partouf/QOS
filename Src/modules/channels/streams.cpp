@@ -130,11 +130,16 @@ std::uint32_t read(const std::uint32_t channel, const std::span<char> data, cons
 
 std::optional<std::uint32_t> terminal_of(const std::uint32_t channel)
 {
+	return terminal_of(programs::current(), channel);
+}
+
+std::optional<std::uint32_t> terminal_of(const std::uint32_t program, const std::uint32_t channel)
+{
 	constexpr std::uint32_t FIRST = 0;
 	if (channel >= COUNT) {
 		return std::nullopt;
 	}
-	const auto *connection = connections::find(programs::current(), channel);
+	const auto *connection = connections::find(program, channel);
 	const auto kind = connection != nullptr ? connection->kind : connections::Kind::CONSOLE;	// none: the console's
 	switch (kind) {
 	case connections::Kind::TERMINAL:

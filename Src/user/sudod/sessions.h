@@ -3,6 +3,7 @@
 // request, the challenge, the signature checked against etc/sudo_allow, the
 // command started and relayed (Docs/Sudo.md).
 #include "commands.h"
+#include "logins.h"
 #include "protocol.h"
 
 #include "qos/modules/fs.h"
@@ -27,9 +28,9 @@ public:
 
 	sockets::Stream stream() const { return accepted_.stream; }
 	bool has_output() const { return !outbox_.empty(); }
-	// Whether it must be looked at again soon without its socket saying so:
-	// a command runs, or a refusal waits
-	bool is_busy() const { return command_ != nullptr || refusal_at_.has_value(); }
+	// In how many milliseconds it must be looked at again without its socket
+	// saying so: a command or a shell runs, or a refusal waits
+	std::uint32_t patience() const;
 
 private:
 	bool receive();
@@ -38,6 +39,7 @@ private:
 	void challenge(const std::string &payload);
 	void check(const std::string &signature);
 	void change_user(const sudo::protocol::Frame &frame);
+	void log_in(const std::string &payload);
 	void refuse(std::string_view why);
 	void send(sudo::protocol::Kind kind, std::string_view payload);
 
@@ -53,6 +55,7 @@ private:
 	bool is_closing_ = false;	// after what is in outbox_
 	bool is_far_end_closed_ = false;
 	std::unique_ptr<commands::Command> command_;
+	std::unique_ptr<logins::Login> login_;
 };
 
 } // namespace sudod::sessions

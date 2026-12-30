@@ -16,4 +16,8 @@ std::optional<std::string> make(std::string_view password);
 // isn't such a text ("x": no password)
 bool fits(std::string_view password, std::string_view stored);
 
+// A text as make()'s that no password is known for: to take as long over a
+// user that isn't there
+std::string_view nobodys();
+
 } // namespace accounts::password_hash

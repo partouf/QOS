@@ -110,6 +110,11 @@ std::optional<std::string> make(const std::string_view password)
 	return std::string{START} + detail::cost_text(detail::COST) + '$' + detail::base64(salt) + '$' + detail::base64(*hash);
 }
 
+std::string_view nobodys()
+{
+	return "$argon2id$v=19$m=19456,t=2,p=1$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+}
+
 bool fits(const std::string_view password, const std::string_view stored)
 {
 	// only what make() makes: no other cost to be talked into

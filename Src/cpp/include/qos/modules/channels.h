@@ -119,6 +119,10 @@ constexpr Terminal NOT_A_TERMINAL = Terminal::NONE;
 // subscribes with it as the key, qos/modules/keyboard.h), NOT_A_TERMINAL
 // for a file or a channel that doesn't exist
 Terminal terminal_of(Channel channel);
+// channels::input_of(program) -> the terminal that program's IN leads to,
+// or NOT_A_TERMINAL: which one it really is on, for sbin/sudod, which starts a
+// login's shell there. For clearances 0 to 2.
+Terminal input_of(std::uint32_t program);
 
 // channels::size(channel, out) -> whether the calling program's channel
 // leads to a terminal; then a Size in out (exactly sizeof(Size) bytes): what

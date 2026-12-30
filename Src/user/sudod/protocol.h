@@ -22,6 +22,11 @@
 //             KEY       name, current password, the private key file's text
 //             ALLOW     name, clearance ("3") or "none"
 //   sudod -> DONE, or REFUSED
+//
+// Or a login (logins.h), on the terminal the caller's input is:
+//   caller -> LOGIN  name, password
+//   sudod  -> REFUSED; or STARTED, its clearance, and once the shell ended EXIT, its
+//             exit code. The connection closed first: the shell is ended
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -51,6 +56,7 @@ enum class Kind : std::uint8_t {
 	KEY,
 	ALLOW,
 	DONE,
+	LOGIN,
 };
 
 struct Frame {
