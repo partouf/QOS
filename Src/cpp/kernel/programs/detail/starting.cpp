@@ -109,7 +109,7 @@ cpu::Cpu *least_busy_shared()
 	cpu::Cpu *best = nullptr;
 	for (std::uint32_t i = 1; i < cpu::count(); ++i) {
 		auto &core = cpu::get(i);
-		if (core.shared && core.state == cpu::State::RUNNING
+		if (cpu::takes_tasks(core) && core.state == cpu::State::RUNNING
 			&& (best == nullptr || tasks::count(core) < tasks::count(*best))) {
 			best = &core;
 		}

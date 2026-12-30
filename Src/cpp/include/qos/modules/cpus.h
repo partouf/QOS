@@ -103,9 +103,20 @@ std::uint32_t run_on_all(std::uintptr_t function, std::uintptr_t argument);
 // cpus::share(cpu) -> whether processor number cpu (an AP: 1 .. count() - 1)
 // is now shared by programs that allow sharing (Docs/Cooperative.md; they
 // are started with programs::Redirect::sharing ALLOWED or ONLY) and prints a line
-// saying so; a program that doesn't allow it never runs there. For the
-// module startup, before it starts programs. False for the boot processor
-// or a processor that doesn't run.
+// saying so; a program that doesn't allow it never runs there. At any time,
+// for one that no program has to itself; one that is_leaving() stays
+// shared. False for the boot processor, one that doesn't run or is busy,
+// or one shared already. Clearance 3 or lower (sbin/cores).
 [[nodiscard]] bool share(std::uint32_t cpu);
+
+// cpus::unshare(cpu) -> whether shared processor number cpu gets no new
+// programs or threads from now on, and takes one of its own again as soon as
+// the last there has ended (is_shared() then says false). False if it isn't
+// shared or is the last one that takes programs. Clearance 3 or lower.
+[[nodiscard]] bool unshare(std::uint32_t cpu);
+
+// cpus::is_leaving(cpu) -> whether processor number cpu is still shared,
+// but only until its last program ends (unshare)
+[[nodiscard]] bool is_leaving(std::uint32_t cpu);
 
 } // namespace cpus

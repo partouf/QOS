@@ -68,6 +68,7 @@ struct Cpu {
 	std::uintptr_t stack_top;	// the stack it started on
 	WorkState work_state;		// APs only
 	bool shared;			// APs only: shared by programs that allow sharing (Docs/Cooperative.md)
+	bool leaving;			// unshare(): takes no new tasks, not shared once the last has ended; the boot processor writes it, under wait_lock (stays set until share())
 	std::uint64_t halted_cycles;	// TSC cycles spent in halt() (written by the core itself, atomically)
 	std::uint64_t halted_since;	// the TSC when it halted, 0 while it runs (the same)
 	topology::Place place;		// where it sits (siblings, caches, core type): read by the core itself as it starts
@@ -129,7 +130,7 @@ QOS_CALL Cpu &get(std::uint32_t number);
 //   }
 //
 // sharing (Docs/Cooperative.md): only cores that aren't shared are claimed
-// (OWN_CORE, ALLOWED); a shared core runs qos::tasks's scheduler for good
+// (OWN_CORE, ALLOWED); a shared core runs qos::tasks's scheduler
 // and takes programs as tasks (programs::run does that first for ALLOWED
 // and ONLY), so ONLY gets nullptr.
 QOS_CALL Cpu *claim_idle(::programs::Sharing sharing);
@@ -141,11 +142,24 @@ QOS_CALL bool claim(Cpu &core);
 // Whether any AP could ever run a program with that sharing
 QOS_CALL bool could_take(::programs::Sharing sharing);
 
-// Make AP number cpu shared (before programs run there; the module
-// startup decides, through cpus::share): it runs qos::tasks::serve_shared
-// from then on; prints a line saying so. False for the BSP, a core that
-// doesn't run or is busy, or one shared already
+// Make AP number cpu shared: it runs qos::tasks::serve_shared until
+// unshare(); prints a line saying so. One that unshare() was asked for and
+// that still has tasks stays shared. False for the BSP, a core that doesn't
+// run or is busy, or one shared already. On the boot processor, as every
+// task is added there: so none can be on its way to a core.
 QOS_CALL bool share(std::uint32_t cpu);
+
+// Shared core number cpu takes no new tasks, and is an ordinary core again
+// as soon as its last one has ended (at once if it has none). False if it
+// isn't shared, or no other core would stay shared (sh's programs run only
+// on one). On the boot processor.
+QOS_CALL bool unshare(std::uint32_t cpu);
+
+// Whether core number cpu is shared and unshare() was asked for
+QOS_CALL bool is_leaving(std::uint32_t cpu);
+
+// Whether core takes new tasks: shared, and not leaving
+QOS_CALL bool takes_tasks(const Cpu &core);
 
 // Whether core number cpu is shared (false past the table)
 QOS_CALL bool is_shared(std::uint32_t cpu);

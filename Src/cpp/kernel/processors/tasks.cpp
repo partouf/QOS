@@ -8,14 +8,17 @@
 #include "qos/kernel/heap.h"
 #include "qos/kernel/program.h"
 #include "qos/kernel/program_alarm.h"
+#include "qos/kernel/screen.h"
 #include "qos/kernel/stacks.h"
 #include "qos/kernel/threads.h"
 #include "qos/kernel/usermode.h"
 #include "qos/spinlock.h"
+#include "qos/vga.h"
 
 #include <atomic>
 #include <cstdint>
 #include <new>
+#include <string_view>
 
 namespace qos::tasks::detail {
 
@@ -249,6 +252,35 @@ SharedCore *shared_core_here()
 	return self->tasks;
 }
 
+// Whether the core stops being shared: asked for, and no task left. Its next
+// program is alone on it, with the core's own kernel stack for its system
+// calls (usermode::prepare sets that only when it makes the stack)
+bool leaves(SharedCore &core, cpu::Cpu &self)
+{
+	{
+		const SpinLock::Hold hold{self.wait_lock};
+		if (!self.leaving) {
+			return false;
+		}
+		for (auto &task : core.tasks) {
+			const auto state = state_of(task).load(std::memory_order_acquire);
+			if (state != TaskState::FREE && state != TaskState::ENDED) {
+				return false;
+			}
+		}
+		if (self.kernel_stack.top != 0) {
+			gdt::set_kernel_stack(self.gdt, self.kernel_stack.top);
+		}
+		self.shared = false;
+	}
+	using namespace std::literals;
+	const screen::Line line;
+	vga_print("CPU 0x"sv);
+	vga_printhex(self.number, 2);
+	vga_println(": no longer shared"sv);
+	return true;
+}
+
 } // namespace qos::tasks::detail
 
 using namespace qos::tasks::detail;
@@ -257,6 +289,9 @@ namespace qos::tasks {
 
 QOS_CALL bool prepare_shared(cpu::Cpu &core)
 {
+	if (core.tasks != nullptr) {
+		return true;	// from when it was shared before
+	}
 	auto *memory = heap::allocate(sizeof(SharedCore));
 	if (memory == nullptr) {
 		return false;
@@ -279,8 +314,10 @@ QOS_CALL void serve_shared(void *argument)
 			run_task(core, self, *task);
 		} else if (rest_end != 0) {
 			nap_until(core, rest_end, now);
+		} else if (leaves(core, self)) {
+			return;
 		} else {
-			// nothing to run: until add() wakes it (sti takes effect after
+			// nothing to run: until add() or unshare() wakes it (sti takes effect after
 			// hlt has begun: a wake that came meanwhile still ends it)
 			cpu::halt();
 		}

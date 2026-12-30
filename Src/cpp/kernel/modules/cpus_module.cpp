@@ -2,9 +2,11 @@
 // qos/modules/cpus.h, QKernel's side qos/kernel/cpu.h). compile.sh makes
 // its import library Output/libcpus.so from QKernel's objects.
 #include "qos/kernel/cpu.h"
+#include "qos/kernel/forwarded_calls.h"
 #include "qos/kernel/symbols.h"
 #include "qos/abi/module_api.h"
 #include "qos/modules/cpus.h"
+#include "qos/modules/programs.h"
 #include "qos/memory.h"
 
 #include <cstdint>
@@ -28,6 +30,17 @@ QOS_CALL void call_module_function(void *packed)
 {
 	const auto *call = static_cast<const ModuleCall *>(packed);
 	call->function(call->argument);
+}
+
+// The boot processor's part of share() and unshare(): it adds the tasks
+QOS_CALL std::uint32_t share_there(void *cpu)
+{
+	return qos::cpu::share(*static_cast<const std::uint32_t *>(cpu)) ? 1 : 0;
+}
+
+QOS_CALL std::uint32_t unshare_there(void *cpu)
+{
+	return qos::cpu::unshare(*static_cast<const std::uint32_t *>(cpu)) ? 1 : 0;
 }
 
 } // namespace cpus::detail
@@ -84,10 +97,24 @@ bool cpus::is_shared(const std::uint32_t cpu)
 
 bool cpus::share(const std::uint32_t cpu)
 {
-	return qos::cpu::share(cpu);
+	auto copy = cpu;
+	return qos::forwarded_calls::call(detail::share_there, &copy) != 0;
+}
+
+bool cpus::unshare(const std::uint32_t cpu)
+{
+	auto copy = cpu;
+	return qos::forwarded_calls::call(detail::unshare_there, &copy) != 0;
+}
+
+bool cpus::is_leaving(const std::uint32_t cpu)
+{
+	return qos::cpu::is_leaving(cpu);
 }
 
 namespace cpus::detail {
+
+constexpr std::uint32_t PRIVILEGED = qos::module_api::up_to_clearance(programs::CLEARANCE_PRIVILEGED_USERS);
 
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<cpus::count>("count"),
@@ -95,7 +122,9 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>)>(cpus::usage)>("usage"),
 	qos::module_api::export_function<static_cast<bool (*)(std::uint32_t, std::span<char>)>(cpus::topology)>("topology"),
 	qos::module_api::export_function<cpus::run_on_all>("run_on_all", qos::module_api::MODULES_ONLY),
-	qos::module_api::export_function<cpus::share>("share", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<cpus::share>("share", detail::PRIVILEGED),
+	qos::module_api::export_function<cpus::unshare>("unshare", detail::PRIVILEGED),
+	qos::module_api::export_function<cpus::is_leaving>("is_leaving"),
 	qos::module_api::export_function<cpus::current>("current"),
 };
 

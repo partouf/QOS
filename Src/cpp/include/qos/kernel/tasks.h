@@ -29,7 +29,8 @@ struct Task;	// a task of a shared core (Src/cpp/kernel/processors/tasks.cpp)
 QOS_CALL bool prepare_shared(cpu::Cpu &core);
 
 // The scheduler of a shared core (a cpu::WorkFunction: cpu::share hands it
-// to the AP, argument its Cpu); never returns
+// to the AP, argument its Cpu); returns once cpu::unshare was asked for and
+// its last task has ended
 QOS_CALL void serve_shared(void *core);
 
 // Add function(argument) as a new task on the shared core (it starts at the

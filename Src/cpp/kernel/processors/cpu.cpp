@@ -256,22 +256,60 @@ QOS_CALL bool share(const std::uint32_t cpu)
 	if (cpu == 0 || cpu >= used || cpus[cpu]->state != State::RUNNING) {
 		return false;
 	}
+	{
+		const SpinLock::Hold hold{cpus[cpu]->wait_lock};
+		if (cpus[cpu]->shared) {
+			const bool was_leaving = cpus[cpu]->leaving;
+			cpus[cpu]->leaving = false;
+			return was_leaving;
+		}
+	}
 	auto expected = WorkState::IDLE;
-	if (cpus[cpu]->shared
-		|| !work_state(*cpus[cpu]).compare_exchange_strong(expected, WorkState::CLAIMED, std::memory_order_acquire)) {
-		return false;	// shared already, or busy: only before programs run there
+	if (!work_state(*cpus[cpu]).compare_exchange_strong(expected, WorkState::CLAIMED, std::memory_order_acquire)) {
+		return false;	// busy
 	}
 	if (!tasks::prepare_shared(*cpus[cpu])) {
 		release(*cpus[cpu]);
 		return false;
 	}
+	cpus[cpu]->leaving = false;
 	cpus[cpu]->shared = true;
-	run_on(*cpus[cpu], tasks::serve_shared, cpus[cpu]);	// for good: it takes programs as tasks
+	run_on(*cpus[cpu], tasks::serve_shared, cpus[cpu]);
 	const screen::Line line;
 	vga_print("CPU 0x"sv);
 	vga_printhex(cpu, 2);
 	vga_println(": shared"sv);
 	return true;
+}
+
+QOS_CALL bool unshare(const std::uint32_t cpu)
+{
+	if (!is_shared(cpu)) {
+		return false;
+	}
+	bool stays_one = false;
+	for (std::uint32_t i = 1; i < used; ++i) {
+		stays_one = stays_one || (i != cpu && takes_tasks(*cpus[i]));
+	}
+	if (!stays_one) {
+		return false;
+	}
+	{
+		const SpinLock::Hold hold{cpus[cpu]->wait_lock};
+		cpus[cpu]->leaving = true;
+	}
+	apic::send_ipi(cpus[cpu]->apic_id, apic::WAKE_VECTOR);	// idle in serve_shared: it looks
+	return true;
+}
+
+QOS_CALL bool is_leaving(const std::uint32_t cpu)
+{
+	return is_shared(cpu) && cpus[cpu]->leaving;
+}
+
+QOS_CALL bool takes_tasks(const Cpu &core)
+{
+	return core.shared && !core.leaving;
 }
 
 QOS_CALL std::uint64_t read_tsc()

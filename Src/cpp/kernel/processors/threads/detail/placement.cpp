@@ -22,14 +22,14 @@ std::uint32_t nearness(const cpu::Cpu &candidate, const cpu::Cpu &near)
 	return a.core_id() == b.core_id() ? 3 : is_same(a.l2_id(), b.l2_id()) ? 2 : is_same(a.l3_id(), b.l3_id()) ? 1 : 0;
 }
 
-// The shared core with the fewest tasks (only that one, if given); nullptr
+// The shared core with the fewest tasks that takes more (only that one, if given); nullptr
 // if none
 cpu::Cpu *least_busy_shared(const cpu::Cpu *only)
 {
 	cpu::Cpu *best = nullptr;
 	for (std::uint32_t i = 1; i < cpu::count(); ++i) {
 		auto &core = cpu::get(i);
-		if ((only == nullptr || &core == only) && core.shared && core.state == cpu::State::RUNNING
+		if ((only == nullptr || &core == only) && cpu::takes_tasks(core) && core.state == cpu::State::RUNNING
 			&& (best == nullptr || tasks::count(core) < tasks::count(*best))) {
 			best = &core;
 		}

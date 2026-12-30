@@ -2,8 +2,8 @@
 // on a free processor, after the screen is set up (display.cpp:
 // etc/display.conf) (interface qos/modules/startup.h). Ring 0 code that
 // calls programs::run, an export of QKernel's module programs: each program
-// on a terminal of its own (the module channels). The first AP is shared
-// (SHARED_AP, Docs/Cooperative.md): the programs that allow sharing go
+// on a terminal of its own (the module channels). The first AP is shared,
+// and a second one where there are enough (Docs/Cooperative.md): the programs that allow sharing go
 // there, and the programs sh starts run only there (Sharing::ONLY); the
 // others take a core of their own, so on a machine with one AP (two cores)
 // they don't run.
@@ -26,8 +26,10 @@ using namespace std::literals;
 
 namespace startup::detail {
 
-// The AP shared by the programs that allow sharing (Docs/Cooperative.md)
+// The AP shared by the programs that allow sharing (Docs/Cooperative.md),
+// and how many processors a machine has at least to share a second one
 constexpr std::uint32_t SHARED_AP = 1;
+constexpr std::uint32_t PROCESSORS_FOR_TWO = 5;
 
 constexpr std::uint32_t LOGIN_TERMINALS[] = {1, 2, 4, 5, 7};	// Alt+F2, F3, F5, F6, F8
 constexpr std::uint32_t SHOWN_TERMINAL = 4;
@@ -54,6 +56,22 @@ void run_survey()
 		.sharing = programs::Sharing::ALLOWED, .clearance = clearance}) != programs::FAILED) {
 		static_cast<void>(channels::show(static_cast<channels::Terminal>(0)));
 	}
+}
+
+// The second shared AP: the first that isn't a hyperthread of SHARED_AP's core
+// (they share its computing power), else the one after it
+std::uint32_t second_shared()
+{
+	cpus::Topology first{};
+	cpus::Topology other{};
+	if (cpus::topology(SHARED_AP, first)) {
+		for (auto cpu = SHARED_AP + 1; cpu < cpus::count(); ++cpu) {
+			if (cpus::topology(cpu, other) && other.core != first.core) {
+				return cpu;
+			}
+		}
+	}
+	return SHARED_AP + 1;
 }
 
 // HOME where the users' homes are (userenv::homes), made if missing, for every
@@ -86,6 +104,9 @@ std::uint32_t startup::run()
 	detail::set_home();	// before any program has a group
 	if (cpus::count() > detail::SHARED_AP) {
 		static_cast<void>(cpus::share(detail::SHARED_AP));	// if not: the shell can't start programs
+	}
+	if (cpus::count() >= detail::PROCESSORS_FOR_TWO) {
+		static_cast<void>(cpus::share(detail::second_shared()));	// if not: one is enough
 	}
 	// first, so it has a processor even where there is only one for programs
 	// (two cores): Lua over TCP port 7070 for investigating the machine
