@@ -44,7 +44,6 @@ sleep 3
 lsacpi DSDT > /data/survey/dsdt.txt
 sleep 3
 lsmod > /data/survey/lsmod.txt
-temperature > /data/survey/temperature.txt
 sleep 3
 /sbin/dmesg > /data/survey/log.txt
 sleep 3

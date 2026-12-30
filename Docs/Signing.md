@@ -372,7 +372,7 @@ which
   clearance 2 or higher is ended at the call).
 
 So the installer runs with clearance 1: `make_survey_disk.sh` puts it and the
-script `sbin/survey` with clearance 1 when `INSTALL` is set (2 otherwise),
+script `sbin/survey` (`sbin/setup` with `INSTALL=ask`) with clearance 1 when `INSTALL` is set (2 otherwise),
 and `mods/startup` runs `sbin/survey` (with `bin/sh`) with its file's clearance,
 1 or 2 (a file of clearance 0 runs in 1; a higher clearance isn't run). What the
 script starts runs with clearance 1 too (but `sbin/sudokey`, started with

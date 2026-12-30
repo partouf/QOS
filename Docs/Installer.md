@@ -1,14 +1,16 @@
 # A new installer
 
-Draft (2026-12-30), nothing of it built. An installer with choices for the
-person installing, that fetches optional parts from the web so that the
-install medium stays small. This document has what exists, the options with
+An installer with choices for the person installing, that fetches optional
+parts from the web so that the install medium stays small. **Built
+(2026-12-30): the disk, file systems and mounts, the first user and the sudo key**
+("What is built"). **Not built: the network with its diagnostic, the
+profiles, anything from the web.** The rest of this document has the options with
 their costs, and steps that can be built one at a time. The choices are the
 user's ("Open choices", at the end).
 
 How sure something is: what is said about today was read in the source or
 measured, with the place where that helps. **Assumed** marks what was not
-checked. Nothing was run for this document, neither in QEMU nor on a machine.
+checked.
 
 Chosen by the user (2026-12-30): the install image is small, and optional
 things come from the web. The installer needs a network; there is no
@@ -33,9 +35,62 @@ processors only (so the installer needs a machine with at least two
 processors); no preemption; no root login, `sudo` for rights; no arbitrary
 limits.
 
-## Installing today
+And, the same day:
 
-There are three ways onto a disk:
+- **Screens:** plain questions, line by line. They work on every console,
+  and can be replaced later.
+- **Room for QOS's volume:** the first partition after it starts at 128 MB. It
+  costs 96 MB of disk, and the volume can grow without moving anything.
+- **Network:** typed addresses first, DHCP after that.
+
+## What is built
+
+    QOS_64=1 ./build.sh installer
+    ISO=install.iso INSTALL=ask tools/make_survey_disk.sh
+
+The CD starts `sbin/setup` on terminal 1, which runs `sbin/installer --ask`; no
+logins are started, as the installer makes the first user. It asks for:
+
+1. the disk, with what is on each now;
+2. for every partition of the other disks, whether to mount it and where (it is
+   tried read-only at once); those disks stay as they are;
+3. the partitions: one ext4 for the rest of the disk at `/data`, or one to three
+   of one's own, each with a size, ext4 or FAT32, and a name to mount it at or
+   none. One, perhaps on another disk, has to be `/data`: homes and packages
+   are there;
+4. the first user's name (at most 8 characters, so that `/users/NAME.key`
+   fits) and password.
+
+Then it shows what will be there and what is lost. **Nothing is written
+before `erase` is typed**; anything else starts over. Then, with the CD's QOS
+as the volume to be installed (order A below): the table without boot code, `sbin/mkfs`
+for each partition, mounted, `etc/mounts.conf`, the user with the home, `sbin/sudokey`
+(the passphrase is shown there and `yes` asked), all unmounted, the
+volume copied and compared, and sector 0 with the boot code last. So a disk on
+which something failed doesn't boot, but its old contents are gone.
+
+| File in `Src/user/installer/` | Contents |
+|---|---|
+| `questions` | what is asked; writes nothing |
+| `asked` | carrying the answers out |
+| `layout`, `mbr_sector` | sizes, partitions, names; sector 0 (host test: `tools/tests/run.sh installer`) |
+| `boot_volume` | the volume in memory onto the disk |
+| `installer` | the way without questions (`INSTALL=1`, `erase`): QOS alone on the disk |
+
+Checked in QEMU (AHCI): a disk with a GPT and two partitions replaced by
+ext4 and FAT32, with an ext4 volume on a second disk kept (that disk
+unchanged); an empty disk with every proposal taken; refusing at the end leaves the
+disk as it was. Both boot, mount everything and let the user log in; `sudo`
+takes the passphrase; `e2fsck -fn` and `fsck.fat -n` find nothing. Not tried on
+a real machine, nor with power lost halfway.
+
+The installed QOS has no network yet: the CD's `etc/network.conf`, only the
+loopback, unless `NETWORK_CONF=` gave another. Also missing: keeping partitions of the disk QOS is installed on, reinstalling
+with the data kept, an SSH key, the hostname, going back one question.
+
+## Installing without questions
+
+Next to the CD that asks, there are three ways onto a disk:
 
 | Way | How | For |
 |---|---|---|
@@ -56,14 +111,14 @@ and what is written is lost at the restart.
    in memory. `fs` serves the root from it. The machine's own disks are only
    read until a program calls `ata::allow_writes`.
 3. `mods/startup` starts the logins and daemons as always, then `sbin/survey`
-   with its file's clearance, 1 on this CD (`startup_module.cpp:46`).
+   with its file's clearance, 1 on this CD.
 4. The survey prints what the machine has, then runs `sbin/sudokey`: the
    sudo key's passphrase is shown once, on terminal 1.
 5. `sbin/installer [--erase] [--disk N]` takes the only disk, or disk N. A
-   disk with partitions is refused without `--erase` (`installer.cpp:288`).
+   disk with partitions is refused without `--erase`.
 6. It removes `sbin/survey` and `sbin/installer` from the volume in memory,
-   writes that volume to the disk's sectors 1 and up, flushes, writes sector 0
-   last, reads everything back and compares.
+   writes that volume to the disk's sectors 1 and up, flushes, reads it back and
+   compares, and writes sector 0 last.
 7. The person restarts the machine and takes the CD out. At the first
    login QOS asks for a name and password (`Docs/Sudo.md`).
 
@@ -78,8 +133,7 @@ the sudo key, `sshd`'s host key (made by `sudod` when there is none), users.
   `homes.h:9`), no packages (`pkg` keeps everything under `data/`). It takes
   `fdisk`, `mkfs` and `mount --save` by hand afterwards.
 - **The installer would erase a data partition made before it.** It writes a
-  table with only entry 1 (`installer.cpp:198`). Its message that "QOS can't
-  make a FAT volume yet" is out of date: `sbin/mkfs` makes FAT32.
+  table with only entry 1.
 - **Fixed addresses only.** There is no DHCP client in QOS;
   `etc/network.conf` is read when `netstack` starts, and nothing changes an
   address afterwards.
@@ -88,8 +142,6 @@ the sudo key, `sshd`'s host key (made by `sudod` when there is none), users.
 - **Terminal 1 is used twice:** `sudokey` shows the passphrase there, where
   `bin/login` has been running since 2026-12-30 (`startup_module.cpp:32`).
   **Assumed:** the two get in each other's way; not tried.
-- **The survey calls `temperature`**, which is a package now and no longer on
-  the image.
 - **No typing over a serial console:** COM1 is output only (`serial.h`).
 - **The first user is whoever comes first** to the console after the
   installation.
@@ -424,7 +476,7 @@ finished answer file, with clearance 1.
 | Power lost between partitioning and copying (A) | a table and an empty or partly filled data partition | the installer recognises its own layout and offers to go on or start again |
 | Power lost while `pkg` places files | files without a record (`Docs/Packages.md`, "What is missing") | install the package again; **assumed** that this mends it |
 | Power lost while `mkfs` works | no boot sector or ext4 superblock (written last), so no volume | format again |
-| The disk reads back differently | the message, sector 0 already written | today's order: sector 0 first, then comparing. Comparing the rest before sector 0 is written would leave the disk not bootable |
+| The disk reads back differently | the volume, but not sector 0's boot code: it doesn't boot | start again, or another disk |
 
 Resuming can be left to "do it all again" (nothing to keep, the base takes
 seconds to a minute or two) or use a small record of steps on the data
@@ -456,7 +508,7 @@ Each is useful by itself. Tests are in QEMU with a blank disk on AHCI, at least
 2 processors, `SCREEN_AFTER` and `KEYS_AFTER`, and are split to stay within 30
 seconds. The later steps need the choices below.
 
-1. **The CD as it is, mended:** the passphrase's terminal, the survey's
+1. **The CD as it is, mended** (built)**:** the passphrase's terminal, the survey's
    `temperature`, comparing before sector 0 is written.
    *Test:* install, boot the disk, use `sudo` with the passphrase.
    *Risk:* small.
@@ -469,7 +521,7 @@ seconds. The later steps need the choices below.
    *Test:* volumes made by it pass `e2fsck -fn` and are used by Linux's tools; cuts
    while writing.
    *Risk:* a wrong volume loses people's homes: test with many sizes.
-4. **File systems and mounts:** the installer makes the table, the signature, the
+4. **File systems and mounts** (built)**:** the installer makes the table, the signature, the
    file systems and `etc/mounts.conf`, and the first user with a home.
    *Test:* the disk boots with everything mounted and the user logs in; `sfdisk`,
    `fsck.fat -n` and `e2fsck -fn` on the host; a disk with partitions unchanged
@@ -480,7 +532,7 @@ seconds. The later steps need the choices below.
    *Test:* a host test of reading it; an installation without a key pressed, then
    `ssh` into it; a file with an error changes nothing on the disk.
    *Risk:* the format stays, as people keep such files.
-6. **Questions:** the screens, giving an answer file for step 5.
+6. **Questions** (built, without an answer file)**:** the screens, giving an answer file for step 5.
    *Test:* typed with `KEYS_AFTER`; stopping at every question leaves the disk
    unchanged.
    *Risk:* keyboards that don't work on a console; the US layout and passwords.
@@ -516,14 +568,13 @@ Steps 7 to 9 build on each other; 2, 10 and 11 can be done at any time.
 
 1. **When packages are installed:** A before the restart, B at the first start, C
    onto the disk.
-2. **Room behind QOS's volume** for a later, larger format: none, up to 128 MB, or 256 MB.
+2. **Room behind QOS's volume:** chosen, up to 128 MB.
 3. **The profiles:** two, or more, and which packages are in each.
 4. **The disk:** only a whole disk for now, or booting from a partition first, so
    that QOS can be next to another system? And reinstalling with the data and the
    settings kept: in the first version or later?
-5. **DHCP:** a program or part of `netstack`, and before or after the first
-   version of the installer?
-6. **Screens:** lines, own full screen, a library, or waiting for `ui`.
+5. **DHCP:** a program or part of `netstack`? (Chosen: after typed addresses.)
+6. **Screens:** chosen, lines.
 7. **The password:** required, or may a user with only an SSH key have none?
 8. **The sudo key:** a new one with its passphrase shown, a public key of one's
    own, or both offered.

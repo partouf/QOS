@@ -28,7 +28,7 @@ C_FLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all"
 MUSL=third_party/musl/src/network
 NETSTACK=Src/modules/netstack
 CONFIG=Src/cpp/config/config_reader.cpp
-TESTS="netstack tcp tcp_connection telnet syslog malloc names sockets partitions partition_editor thermal key_sequences grid monocypher dns report_descriptor hotkeys accounts access ext4_parts memory qos_fs sudod config disk_interface wayland bce_firmware bce_interrupts mount_lines mounts_file signing bindist pkg ubuntu api_docs"
+TESTS="netstack tcp tcp_connection telnet syslog malloc names sockets partitions partition_editor thermal key_sequences grid monocypher dns report_descriptor hotkeys accounts access ext4_parts memory qos_fs sudod config disk_interface wayland bce_firmware bce_interrupts mount_lines mounts_file installer signing bindist pkg ubuntu api_docs"
 WAYLAND=Src/user/wayland/protocol
 ATA=Src/modules/ata
 BINDIST=Src/user/libraries/bindist
@@ -78,6 +78,7 @@ sources_of() {
 	report_descriptor) echo "tools/tests/report_descriptor_test.cpp Src/modules/usb/report_descriptor.cpp" ;;
 	bce_firmware) echo "tools/tests/bce_firmware_test.cpp Src/modules/bce/firmware_file.cpp" ;;
 	bce_interrupts) echo "tools/tests/bce_interrupts_test.cpp Src/modules/bce/interrupt_watch.cpp" ;;
+	installer) echo "tools/tests/installer_test.cpp Src/user/installer/layout.cpp Src/user/installer/mbr_sector.cpp" ;;
 	mounts_file) echo "tools/tests/mounts_file_test.cpp Src/user/mount/mounts_file.cpp" ;;
 	mount_lines) echo "tools/tests/mount_lines_test.cpp Src/modules/fs/mount_lines.cpp Src/cpp/common/guid.cpp $CONFIG" ;;
 	wayland) echo "tools/tests/wayland_test.cpp $WAYLAND/wire.cpp Output/tests/generated/wayland/protocol.cpp" ;;
@@ -131,6 +132,7 @@ includes_of() {
 	ext4_parts) echo "-ISrc/modules/fs -ISrc/cpp/include" ;;
 	memory) echo "-ISrc/cpp/include" ;;
 	hotkeys) echo "-ISrc/modules/hotkeys -ISrc/cpp/include" ;;
+	installer) echo "-ISrc/user/installer" ;;
 	mounts_file) echo "-ISrc/user/mount" ;;
 	mount_lines) echo "-ISrc/modules/fs -ISrc/cpp/include" ;;
 	signing) echo "-ISrc/cpp/include" ;;

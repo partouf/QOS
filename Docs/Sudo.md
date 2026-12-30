@@ -217,7 +217,9 @@ Terminal 0 only gets "its passphrase is on terminal 1 (Alt+F2)". The text
 reaches the terminal through `bin/cat` started on it, its input a stream of
 `fs` (`fs::STREAMS`) that only sudokey's family sees.
 
-**The install CD** (`tools/make_survey_disk.sh INSTALL=1`) runs
+**The install CD** that asks (`INSTALL=ask`, `Docs/Installer.md`) runs sudokey from
+the installer, on terminal 1, where the passphrase is shown. The one without
+questions (`tools/make_survey_disk.sh INSTALL=1`) runs
 `/sbin/sudokey` in its survey script before the installer, so the key is in
 the volume in memory that the installer copies onto the disk. The script
 runs with clearance 1 there (the installer's raw disk calls, `Docs/Signing.md`),

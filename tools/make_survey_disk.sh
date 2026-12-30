@@ -26,6 +26,10 @@
 # survey shows on the screen only (its lines that write to data are left
 # out; the files would be lost at the next restart). Needs grub-mkrescue
 # (BIOS GRUB) and xorriso; MEMDISK=path for memdisk.
+# INSTALL=ask (with ISO=) makes the CD an installer that asks (sbin/installer
+# --ask, Docs/Installer.md): no survey and no logins, the questions on
+# terminal 1, shown: the disk, its partitions, file systems and mounts, the
+# first user, the sudo key.
 # INSTALL=1 (with ISO=) makes the CD an installer too: sbin/installer
 # (Src/user/installer, clearance 1) goes into its volume and the survey, of
 # clearance 1 then (mods/startup runs it with its file's clearance: the installer's
@@ -73,11 +77,15 @@ else
 	"$QOSSIGN" sign "$RELEASE_KEY" "$installer_file" "$dmesg_file"
 fi
 sed -e "${PAUSE:+s/^sleep [0-9]*\$/sleep $PAUSE/}" -e "${ISO:+/ \/data\//d}" tools/survey.sh > Output/survey_script.sh
-if [ -n "$INSTALL" ]; then
-	if [ -z "$ISO" ]; then
-		echo "make_survey_disk: INSTALL needs ISO= (the installer copies QOS from the CD)" >&2
-		exit 1
-	fi
+script=sbin/survey
+if [ -n "$INSTALL" ] && [ -z "$ISO" ]; then
+	echo "make_survey_disk: INSTALL needs ISO= (the installer copies QOS from the CD)" >&2
+	exit 1
+fi
+if [ "$INSTALL" = ask ]; then
+	script=sbin/setup
+	printf '/sbin/installer --ask\necho "The installer has ended: restart the machine to begin again."\n' > Output/survey_script.sh
+elif [ -n "$INSTALL" ]; then
 	# the sudo key (Docs/Sudo.md), into the volume the installer copies: its
 	# passphrase is shown on terminal 1 only, never on terminal 0 (COM1)
 	echo 'echo "=== sudo key"' >> Output/survey_script.sh
@@ -86,10 +94,11 @@ if [ -n "$INSTALL" ]; then
 	echo 'place clearance 2 /sbin/sudokey' >> Output/survey_script.sh
 	echo 'echo "=== install"' >> Output/survey_script.sh
 	echo "/sbin/installer${INSTALL_DISK:+ --disk $INSTALL_DISK}$([ "$INSTALL" = erase ] && echo ' --erase')" >> Output/survey_script.sh
-	qosfs_run "$volume" put -x -c 1 "$installer_file" sbin/installer
-	survey_clearance=1
 fi
-qosfs_run "$volume" put -x -c "${survey_clearance:-2}" Output/survey_script.sh sbin/survey
+if [ -n "$INSTALL" ]; then
+	qosfs_run "$volume" put -x -c 1 "$installer_file" sbin/installer
+fi
+qosfs_run "$volume" put -x -c "$([ -n "$INSTALL" ] && echo 1 || echo 2)" Output/survey_script.sh "$script"
 qosfs_run "$volume" put -x -c 2 "$dmesg_file" sbin/dmesg
 rm Output/survey_script.sh
 if [ "$QOS_RELEASE" = 1 ]; then
@@ -98,9 +107,11 @@ fi
 if "$QOSFS" "$volume" cat sbin/probed > /dev/null 2>&1; then	# a release image has none
 	qosfs_run "$volume" rm sbin/probed
 fi
+if [ -n "$NETWORK_CONF" ] || [ "$INSTALL" = ask ]; then
+	qosfs_run "$volume" rm sbin/nettermd	# a terminal over telnet and UDP, to anyone
+fi
 if [ -n "$NETWORK_CONF" ]; then
 	qosfs_run "$volume" put "$NETWORK_CONF" etc/network.conf
-	qosfs_run "$volume" rm sbin/nettermd	# a terminal over telnet and UDP, to anyone
 else
 	printf '# The survey disk: no network (tools/make_survey_disk.sh)\nloopback 0 127.0.0.1/8\n' > Output/survey_network.conf
 	qosfs_run "$volume" put Output/survey_network.conf etc/network.conf
@@ -132,9 +143,9 @@ if [ -n "$ISO" ]; then
 	mkdir -p "$tree/boot/grub"
 	cp "$MEMDISK" "$tree/memdisk"
 	mv "$volume" "$tree/qos.img"
-	cat > "$tree/boot/grub/grub.cfg" <<'GRUB'
+	cat > "$tree/boot/grub/grub.cfg" <<GRUB
 set timeout=3
-menuentry "QOS survey" {
+menuentry "QOS $([ "$INSTALL" = ask ] && echo installation || echo survey)" {
 	linux16 /memdisk harddisk
 	initrd16 /qos.img
 }
@@ -142,7 +153,7 @@ GRUB
 	grub-mkrescue -o "$ISO" "$tree" > /dev/null 2>&1
 	rm "$tree/memdisk" "$tree/qos.img" "$tree/boot/grub/grub.cfg"
 	rmdir "$tree/boot/grub" "$tree/boot" "$tree"
-	echo "make_survey_disk: $ISO: a CD image for virtual media (QOS in memory, the survey on the screen)"
+	echo "make_survey_disk: $ISO: a CD image for virtual media (QOS in memory, $script on the screen)"
 	exit 0
 fi
 DISK=$SURVEY QOS_IMAGE=$volume FRESH=1 tools/make_data_disk.sh

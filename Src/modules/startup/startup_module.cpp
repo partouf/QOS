@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -37,22 +38,33 @@ constexpr std::uint32_t SHOWN_TERMINAL = 4;
 // 4), so a client may read and run those but not change them
 constexpr std::uint32_t SSHD_CLEARANCE = programs::CLEARANCE_USERS + 1;
 
-// A machine's survey (tools/make_survey_disk.sh): the script sbin/survey,
-// on terminal 0 (the screen, and COM1), shown. Only one of clearance 2 or
-// lower, run with its file's clearance: 2 as a daemon (dmesg), 1 on the install
-// CD (sbin/installer, whose raw disk calls are for clearance 1), never 0 (a
-// file of clearance 0 runs in 1). Nobody of less privilege can have put it
-// there.
-void run_survey()
+// Two scripts only a CD or disk of tools/make_survey_disk.sh has: a machine's
+// survey, on terminal 0 (the screen, and COM1), and the installation, on a
+// terminal without QKernel's lines
+constexpr std::string_view SURVEY = "sbin/survey"sv;
+constexpr std::string_view SETUP = "sbin/setup"sv;
+constexpr std::uint32_t SETUP_TERMINAL = 1;
+
+// The clearance to run it with; nothing if it isn't there. Only one of
+// clearance 2 or lower, run with its file's: 2 as a daemon (dmesg), 1 on the
+// install CD (sbin/installer, whose raw disk calls are for clearance 1), never
+// 0 (a file of clearance 0 runs in 1). Nobody of less privilege can have put
+// it there.
+std::optional<std::uint32_t> clearance_of_script(const std::string_view path)
 {
 	fs::Entry entry{};
-	if (!fs::status("sbin/survey"sv, entry) || entry.type != fs::Type::REGULAR || entry.clearance > programs::CLEARANCE_DAEMONS) {
-		return;
+	if (!fs::status(path, entry) || entry.type != fs::Type::REGULAR || entry.clearance > programs::CLEARANCE_DAEMONS) {
+		return std::nullopt;
 	}
-	const auto clearance = std::max<std::uint32_t>(entry.clearance, programs::CLEARANCE_MODULES);
-	if (programs::run(programs::IfNoFreeCore::WAIT, "bin/sh"sv, {"sbin/survey"sv}, {.terminal = 0,
-		.sharing = programs::Sharing::ALLOWED, .clearance = clearance}) != programs::FAILED) {
-		static_cast<void>(channels::show(static_cast<channels::Terminal>(0)));
+	return std::max<std::uint32_t>(entry.clearance, programs::CLEARANCE_MODULES);
+}
+
+void run_script(const std::string_view path, const std::uint32_t terminal)
+{
+	const auto clearance = clearance_of_script(path);
+	if (clearance && programs::run(programs::IfNoFreeCore::WAIT, "bin/sh"sv, {path}, {.terminal = terminal,
+		.sharing = programs::Sharing::ALLOWED, .clearance = *clearance}) != programs::FAILED) {
+		static_cast<void>(channels::show(static_cast<channels::Terminal>(terminal)));
 	}
 }
 
@@ -94,7 +106,11 @@ std::uint32_t startup::run()
 		{.sharing = programs::Sharing::ALLOWED, .clearance = programs::CLEARANCE_DAEMONS});
 	// the other terminals ask who it is (bin/login; the user's choice,
 	// 2026-12-30): not 0, which has QKernel's lines, nor 3 and 6, below
+	const bool is_installing = detail::clearance_of_script(detail::SETUP).has_value();	// then nobody logs in: it makes the first user
 	for (const std::uint32_t terminal : detail::LOGIN_TERMINALS) {
+		if (is_installing) {
+			break;
+		}
 		programs::run(programs::IfNoFreeCore::WAIT, "bin/login"sv, {"--again"sv},
 			{.terminal = terminal, .sharing = programs::Sharing::ALLOWED});
 	}
@@ -122,7 +138,8 @@ std::uint32_t startup::run()
 	// anyone, with the modules' clearance; its lines on terminal 0
 	programs::run(programs::IfNoFreeCore::WAIT, "sbin/update"sv, {"--daemon"sv}, {.sharing = programs::Sharing::ALLOWED,
 		.clearance = programs::CLEARANCE_MODULES});
-	detail::run_survey();
+	detail::run_script(detail::SURVEY, 0);
+	detail::run_script(detail::SETUP, detail::SETUP_TERMINAL);
 	return 0;
 }
 
