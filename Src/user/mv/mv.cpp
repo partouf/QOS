@@ -5,6 +5,7 @@
 // from one volume to another (QOS's own and data) a file is copied, flags
 // kept as cp keeps them, and then removed; a directory isn't.
 // Exits with 0, 1 if one wasn't moved, 2 for wrong arguments.
+#include "../filetools/canonical.h"
 #include "../filetools/command.h"
 #include "../filetools/copy.h"
 #include "../filetools/refusal.h"
@@ -109,7 +110,10 @@ int main()
 		return detail::usage();
 	}
 	const auto sources = std::span{command->operands}.first(command->operands.size() - 1);
-	const auto target = qos::runtime::paths::fs_path(command->operands.back());
+	auto target = qos::runtime::paths::fs_path(command->operands.back());
+	if (const auto leads_to = filetools::canonical(target); detail::is_directory(leads_to)) {
+		target = leads_to;	// into the directory a link leads to, not over the link
+	}
 	const bool is_into_directory = detail::is_directory(target);
 	if (sources.size() > 1 && !is_into_directory) {
 		filetools::report(detail::PROGRAM, command->operands.back(), "not a directory");

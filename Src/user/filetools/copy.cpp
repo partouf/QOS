@@ -1,4 +1,5 @@
 #include "copy.h"
+#include "canonical.h"
 #include "refusal.h"
 
 #include "qos/modules/fs.h"
@@ -50,6 +51,15 @@ std::expected<void, std::string> write_all(const std::string_view to, std::uint6
 
 namespace filetools {
 
+void copy_mode(const std::string_view from, const std::string_view to, const std::uint32_t extra)
+{
+	constexpr std::uint32_t KEPT = 01777;
+	fs::Ownership ownership;
+	if (fs::ownership(from, ownership)) {
+		static_cast<void>(fs::set_ownership(to, fs::Ownership{(ownership.mode & KEPT) | extra, fs::AS_IT_IS, fs::AS_IT_IS}));
+	}
+}
+
 std::expected<Copied, std::string> copy_file(const std::string_view from, const std::string_view to)
 {
 	const auto source = status_of(from);
@@ -57,16 +67,20 @@ std::expected<Copied, std::string> copy_file(const std::string_view from, const 
 		return std::unexpected{why_not_found(from)};
 	}
 	if (source->type == fs::Type::DIRECTORY) {
-		return std::unexpected{std::string{"a directory (only files are copied)"}};
+		return std::unexpected{std::string{"a directory"}};
 	}
 	if (source->type != fs::Type::REGULAR) {
 		return std::unexpected{std::string{"not a regular file"}};
 	}
-	if (from == to) {
+	if (canonical(from) == canonical(to)) {
 		return std::unexpected{fmt::format("{} is the file itself", shown(to))};
 	}
+	const bool is_new = !status_of(to);
 	if (auto made = detail::make_empty(to); !made) {
 		return std::unexpected{made.error()};
+	}
+	if (is_new) {
+		copy_mode(from, to);	// before there is anything to read in it
 	}
 	std::vector<char> piece(std::min<std::size_t>(source->size, detail::PIECE_SIZE));
 	std::uint64_t offset = 0;
