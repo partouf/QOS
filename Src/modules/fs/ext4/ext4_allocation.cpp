@@ -2,6 +2,7 @@
 // (ext4_change.h)
 #include "ext4/ext4_change.h"
 
+#include "ext4/ext4_bits.h"
 #include "ext4/ext4_checksums.h"
 #include "ext4/ext4_reader.h"
 #include "ext4/ext4_structures.h"
@@ -16,70 +17,21 @@ namespace fs::ext4::detail {
 
 constexpr std::uint32_t GOOD_RUN = 64;	// blocks: enough to go to another group for
 
-bool has_bit(const std::span<const std::byte> bits, const std::uint32_t bit)
-{
-	return (bits[bit / 8] & std::byte{1} << (bit % 8)) != std::byte{};
-}
-
-void set_bit(const std::span<std::byte> bits, const std::uint32_t bit)
-{
-	bits[bit / 8] |= std::byte{1} << (bit % 8);
-}
-
-void clear_bit(const std::span<std::byte> bits, const std::uint32_t bit)
-{
-	bits[bit / 8] &= ~(std::byte{1} << (bit % 8));
-}
-
-std::uint32_t clear_bits_in(const std::span<const std::byte> bits, const std::uint32_t count)
-{
-	// (not std::popcount: a module has no libgcc for it)
-	std::uint32_t clear = 0;
-	for (std::uint32_t bit = 0; bit < count;) {
-		if (bit % 8 == 0 && count - bit >= 8 && (bits[bit / 8] == std::byte{} || bits[bit / 8] == std::byte{0xFF})) {
-			clear += bits[bit / 8] == std::byte{} ? 8 : 0;
-			bit += 8;
-			continue;
-		}
-		clear += has_bit(bits, bit) ? 0 : 1;
-		++bit;
-	}
-	return clear;
-}
-
 struct FreeRun {
 	std::uint32_t start = 0;
 	std::uint32_t length = 0;
 };
 
-// How far the clear bits from start on go, at most wanted
-std::uint32_t clear_from(const std::span<const std::byte> bits, const std::uint32_t start, const std::uint32_t count,
-	const std::uint32_t wanted)
-{
-	std::uint32_t length = 0;
-	while (length < wanted && start + length < count && !has_bit(bits, start + length)) {
-		++length;
-	}
-	return length;
-}
-
 // The first wanted clear bits in a row, or the longest there are
-FreeRun find_run(const std::span<const std::byte> bits, const std::uint32_t count, const std::uint32_t wanted)
+FreeRun find_run(const std::span<const std::byte> bitmap, const std::uint32_t count, const std::uint32_t wanted)
 {
 	FreeRun best;
-	for (std::uint32_t bit = 0; bit < count;) {
-		if (bit % 8 == 0 && bits[bit / 8] == std::byte{0xFF}) {
-			bit += 8;
-			continue;
+	for (auto bit = bits::next_clear(bitmap, 0, count); bit < count && best.length < wanted;) {
+		const auto end = bits::next_set(bitmap, bit, std::min(count, bit + wanted));
+		if (end - bit > best.length) {
+			best = FreeRun{bit, end - bit};
 		}
-		const auto length = clear_from(bits, bit, count, wanted);
-		if (length > best.length) {
-			best = FreeRun{bit, length};
-			if (length == wanted) {
-				break;
-			}
-		}
-		bit += length + 1;
+		bit = bits::next_clear(bitmap, end, count);
 	}
 	return best;
 }
@@ -130,10 +82,10 @@ bool Change::make_block_bitmap(const std::uint32_t number, const Group &group, c
 	const auto count = blocks_in(number);
 	const auto first = layout_.first_data_block + std::uint64_t{number} * layout_.blocks_per_group;
 	const auto use = [&](const std::uint64_t start, const std::uint64_t length) {
-		for (std::uint64_t block = start; block < start + length; ++block) {
-			if (block >= first && block - first < count) {
-				detail::set_bit(bitmap, static_cast<std::uint32_t>(block - first));
-			}
+		const auto from = std::max(start, first);
+		const auto end = std::min(start + length, first + count);
+		if (from < end) {
+			bits::set(bitmap, static_cast<std::uint32_t>(from - first), static_cast<std::uint32_t>(end - first));
 		}
 	};
 	if (has_superblock(number)) {
@@ -144,9 +96,7 @@ bool Change::make_block_bitmap(const std::uint32_t number, const Group &group, c
 	use(group.descriptor.inode_bitmap(), 1);
 	use(group.descriptor.inode_table(),
 		(std::uint64_t{layout_.inodes_per_group} * layout_.inode_size + layout_.block_size - 1) / layout_.block_size);
-	for (std::uint32_t bit = count; bit < layout_.block_size * 8; ++bit) {
-		detail::set_bit(bitmap, bit);
-	}
+	bits::set(bitmap, count, layout_.block_size * 8);
 	return true;
 }
 
@@ -177,7 +127,7 @@ bool Change::load_block_bitmap(const std::uint32_t number, Group &group)
 			return false;
 		}
 	}
-	if (detail::clear_bits_in(bytes, blocks_in(number)) != descriptor.free_blocks()) {
+	if (bits::count_clear(bytes, blocks_in(number)) != descriptor.free_blocks()) {
 		return false;
 	}
 	group.block_bitmap = std::move(bitmap);
@@ -197,9 +147,7 @@ bool Change::load_inode_bitmap(const std::uint32_t, Group &group)
 	const auto &descriptor = group.descriptor;
 	if (layout_.has_checksums && (descriptor.flags & NO_INODE_BITMAP) != 0) {
 		std::memset(bytes.data(), 0, bytes.size());
-		for (std::uint32_t bit = layout_.inodes_per_group; bit < layout_.block_size * 8; ++bit) {
-			detail::set_bit(bytes, bit);
-		}
+		bits::set(bytes, layout_.inodes_per_group, layout_.block_size * 8);
 	} else {
 		if (!read_metadata(descriptor.inode_bitmap(), 0, bytes)) {
 			return false;
@@ -212,7 +160,7 @@ bool Change::load_inode_bitmap(const std::uint32_t, Group &group)
 			return false;
 		}
 	}
-	if (detail::clear_bits_in(bytes, layout_.inodes_per_group) != descriptor.free_inodes()) {
+	if (bits::count_clear(bytes, layout_.inodes_per_group) != descriptor.free_inodes()) {
 		return false;
 	}
 	group.inode_bitmap = std::move(bitmap);
@@ -221,9 +169,7 @@ bool Change::load_inode_bitmap(const std::uint32_t, Group &group)
 
 void Change::take(const std::uint32_t, Group &group, const std::uint32_t bit, const std::uint32_t count)
 {
-	for (std::uint32_t i = 0; i < count; ++i) {
-		detail::set_bit(bytes_of(group.block_bitmap), bit + i);
-	}
+	bits::set(bytes_of(group.block_bitmap), bit, bit + count);
 	group.descriptor.set_free_blocks(group.descriptor.free_blocks() - count);
 	group.descriptor.flags = static_cast<std::uint16_t>(group.descriptor.flags & ~NO_BLOCK_BITMAP);
 	group.is_changed = true;
@@ -240,7 +186,7 @@ Result Change::allocate(const std::uint64_t goal, const std::uint32_t wanted, st
 	if (used == nullptr) {
 		return Result::FAILED;
 	}
-	const auto bits = bytes_of(used);
+	const auto bitmap = bytes_of(used);
 	for (const auto least : {std::min(wanted, detail::GOOD_RUN), 1u}) {
 		for (std::uint32_t i = 0; i < layout_.groups; ++i) {
 			const auto number = static_cast<std::uint32_t>((std::uint64_t{first_group} + i) % layout_.groups);
@@ -254,24 +200,22 @@ Result Change::allocate(const std::uint64_t goal, const std::uint32_t wanted, st
 			if (!load_block_bitmap(number, *group)) {
 				return Result::FAILED;
 			}
-			std::memcpy(bits.data(), group->block_bitmap.get(), bits.size());
+			std::memcpy(bitmap.data(), group->block_bitmap.get(), bitmap.size());
 			for (const auto *const freed : {volume_.has_freed_blocks() ? &volume_.freed_ : nullptr, &freed_}) {
 				if (freed == nullptr) {
 					continue;
 				}
 				if (const auto of_group = freed->find(number); of_group != freed->end()) {
-					for (std::size_t at = 0; at < bits.size(); ++at) {
-						bits[at] |= of_group->second[at];
-					}
+					bits::add(bitmap, bytes_of(of_group->second));
 				}
 			}
 			const auto blocks = blocks_in(number);
 			detail::FreeRun run;
 			if (i == 0) {
-				run = {goal_bit, detail::clear_from(bits, goal_bit, blocks, wanted)};
+				run = {goal_bit, bits::next_set(bitmap, goal_bit, std::min(blocks, goal_bit + wanted)) - goal_bit};
 			}
 			if (run.length == 0) {
-				run = detail::find_run(bits, blocks, wanted);
+				run = detail::find_run(bitmap, blocks, wanted);
 				if (run.length < least) {
 					continue;
 				}
@@ -310,13 +254,11 @@ bool Change::free(std::uint64_t start, std::uint32_t count)
 			std::memset(freed.get(), 0, layout_.block_size);
 		}
 		const auto bitmap = bytes_of(group->block_bitmap);
-		for (std::uint32_t i = bit; i < bit + here; ++i) {
-			if (!detail::has_bit(bitmap, i)) {
-				return false;	// it was free: the volume is damaged
-			}
-			detail::clear_bit(bitmap, i);
-			detail::set_bit(bytes_of(freed), i);
+		if (bits::next_clear(bitmap, bit, bit + here) != bit + here) {
+			return false;	// some were free: the volume is damaged
 		}
+		bits::clear(bitmap, bit, bit + here);
+		bits::set(bytes_of(freed), bit, bit + here);
 		group->descriptor.set_free_blocks(group->descriptor.free_blocks() + here);
 		group->is_changed = true;
 		group->are_blocks_changed = true;
@@ -344,14 +286,11 @@ Result Change::allocate_inode(const std::uint32_t near, const bool is_directory,
 			return Result::FAILED;
 		}
 		const auto bitmap = bytes_of(group->inode_bitmap);
-		std::uint32_t bit = number == 0 ? layout_.first_inode - 1 : 0;
-		while (bit < layout_.inodes_per_group && detail::has_bit(bitmap, bit)) {
-			++bit;
-		}
+		const auto bit = bits::next_clear(bitmap, number == 0 ? layout_.first_inode - 1 : 0, layout_.inodes_per_group);
 		if (bit >= layout_.inodes_per_group) {
 			continue;
 		}
-		detail::set_bit(bitmap, bit);
+		bits::set(bitmap, bit, bit + 1);
 		auto &descriptor = group->descriptor;
 		descriptor.set_free_inodes(descriptor.free_inodes() - 1);
 		if (is_directory) {
@@ -378,10 +317,10 @@ bool Change::free_inode(const std::uint32_t inode, const bool is_directory)
 	const auto bit = (inode - 1) % layout_.inodes_per_group;
 	auto *const group = group_of(number);
 	if (group == nullptr || inode < layout_.first_inode || !load_inode_bitmap(number, *group)
-		|| !detail::has_bit(bytes_of(group->inode_bitmap), bit) || (is_directory && group->descriptor.directories() == 0)) {
+		|| !bits::is_set(bytes_of(group->inode_bitmap), bit) || (is_directory && group->descriptor.directories() == 0)) {
 		return false;
 	}
-	detail::clear_bit(bytes_of(group->inode_bitmap), bit);
+	bits::clear(bytes_of(group->inode_bitmap), bit, bit + 1);
 	auto &descriptor = group->descriptor;
 	descriptor.set_free_inodes(descriptor.free_inodes() + 1);
 	if (is_directory) {

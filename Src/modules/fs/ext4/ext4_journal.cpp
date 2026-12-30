@@ -139,7 +139,7 @@ Journal::State Journal::open(Reader &reader, const std::uint32_t inode, const Bl
 	if (superblock_ == nullptr || !blocks_.read(run.start, bytes)) {
 		return State::UNKNOWN;
 	}
-	const auto superblock = record_of<detail::JournalSuperblock>(bytes);
+	const auto &superblock = *view_of<detail::JournalSuperblock>(bytes);
 	if (superblock.header.magic != detail::JOURNAL_MAGIC
 		|| superblock.header.kind != static_cast<std::uint32_t>(detail::JournalBlock::SUPERBLOCK)
 		|| superblock.block_size != layout_.block_size || superblock.first == 0 || superblock.first >= superblock.blocks
@@ -203,7 +203,7 @@ std::uint32_t Journal::capacity() const
 bool Journal::write_superblock(const std::uint32_t start)
 {
 	const std::span bytes{superblock_.get(), layout_.block_size};
-	auto superblock = record_of<detail::JournalSuperblock>(bytes);
+	auto &superblock = *view_of<detail::JournalSuperblock>(bytes);
 	superblock.start = start;
 	superblock.sequence = sequence_;
 	std::uint32_t incompatible = superblock.incompatible & ~(detail::CHECKSUMS_2 | detail::CHECKSUMS_3 | detail::WIDE_NUMBERS);
@@ -216,7 +216,6 @@ bool Journal::write_superblock(const std::uint32_t start)
 	if (has_checksums()) {
 		superblock.checksum = detail::crc_with(0xFFFFFFFF, superblock);
 	}
-	put_record(bytes, superblock);
 	return blocks_.write(place_of(0), bytes);
 }
 
@@ -244,7 +243,7 @@ bool Journal::begin(const ChangedBlocks &changed)
 	const std::span descriptor_bytes{descriptor.get(), layout_.block_size};
 	const std::span escaped_bytes{escaped.get(), layout_.block_size};
 	const auto begins_as_ours = [](const std::span<const std::byte> block) {
-		return record_of<detail::Big32>(block) == detail::JOURNAL_MAGIC;
+		return *view_of<detail::Big32>(block) == detail::JOURNAL_MAGIC;
 	};
 	const auto escape = [&](const std::span<const std::byte> block) {
 		std::memcpy(escaped.get(), block.data(), block.size());
@@ -270,7 +269,7 @@ bool Journal::begin(const ChangedBlocks &changed)
 			tag_at += detail::tag_size(has_checksums(), is_wide_);
 			if (i == 0) {
 				put_record(descriptor_bytes.subspan(tag_at),
-					record_of<detail::JournalSuperblock>({superblock_.get(), layout_.block_size}).uuid);
+					view_of<detail::JournalSuperblock>(std::span<const std::byte>{superblock_.get(), layout_.block_size})->uuid);
 				tag_at += detail::UUID_SIZE;
 			}
 		}

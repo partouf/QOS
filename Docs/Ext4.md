@@ -40,8 +40,9 @@ A single damaged directory or inode doesn't stop the mount: what needs it fails.
 
 | File (`Src/modules/fs/`) | |
 |---|---|
-| `ext4/ext4_structures.h` | the structures on the disk |
-| `ext4/ext4_checksums.h` | CRC-32C of superblock, group descriptors, inodes, extent and directory blocks (hash index blocks too); checked at every read when the volume has them |
+| `ext4/ext4_structures.h` | the structures on the disk; `view_of` reads or changes one where it is in a block, `record_of` copies one (a record that can be shorter than its struct, a value that outlives the block) |
+| `ext4/ext4_checksums.h` | CRC-32C of superblock, group descriptors, inodes, extent and directory blocks (hash index blocks too); checked at every read when the volume has them. With the `crc32` instruction where the processor has it (SSE4.2; not the E-350), else by tables, 8 bytes at a time |
+| `ext4/ext4_bits.h` | the bitmaps of free blocks and inodes, 64 bits at a time |
 | `ext4/ext4_reader.h` | reading: inodes, extent trees (holes and reserved blocks read as zeros), directories, by their hash index where they have one |
 | `ext4/ext4_hash.h` | the hashes of names in such an index (half-MD4, TEA, the old one) |
 | `ext4/ext4_device.h` | the partition, in sectors and in the volume's blocks |

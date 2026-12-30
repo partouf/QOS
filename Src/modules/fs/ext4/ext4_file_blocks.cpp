@@ -67,6 +67,20 @@ void put_node(const std::span<std::byte> node, const std::uint32_t capacity, con
 
 namespace fs::ext4 {
 
+// What a node of the tree, checked, has
+bool Change::load_entries(const Node &node, const std::span<const std::byte> tree_node, Tree &tree)
+{
+	const auto &header = *view_of<ExtentHeader>(tree_node);
+	const auto entries = tree_node.subspan(sizeof(ExtentHeader));
+	if (header.depth == 0) {
+		tree.extents.append_range(views_of<Extent>(entries, header.count));
+		return true;
+	}
+	return std::ranges::all_of(views_of<ExtentIndex>(entries, header.count), [&](const ExtentIndex &index) {
+		return load_tree_node(node, wide(index.child_high, index.child_low), header.depth - 1u, tree);
+	});
+}
+
 bool Change::load_tree_node(const Node &node, const std::uint64_t number, const std::uint32_t depth, Tree &tree)
 {
 	const auto block = make_block();
@@ -74,7 +88,7 @@ bool Change::load_tree_node(const Node &node, const std::uint64_t number, const 
 		return false;
 	}
 	const auto bytes = bytes_of(block);
-	const auto header = record_of<ExtentHeader>(bytes);
+	const auto &header = *view_of<ExtentHeader>(bytes);
 	if (header.magic != EXTENT_MAGIC || header.depth != depth || header.count > header.capacity
 		|| sizeof(ExtentHeader) + std::size_t{header.capacity} * sizeof(Extent) > bytes.size()
 		|| (layout_.has_checksums && !checksums::is_good_extent_block(seed_of(node), bytes))) {
@@ -82,16 +96,8 @@ bool Change::load_tree_node(const Node &node, const std::uint64_t number, const 
 	}
 	(depth == 0 ? tree.leaves : tree.indexes).push_back(number);
 	const auto before = tree.extents.size();
-	for (std::uint32_t i = 0; i < header.count; ++i) {
-		const auto entry = bytes.subspan(sizeof(ExtentHeader) + i * sizeof(Extent));
-		if (depth == 0) {
-			tree.extents.push_back(record_of<Extent>(entry));
-			continue;
-		}
-		const auto index = record_of<ExtentIndex>(entry);
-		if (!load_tree_node(node, wide(index.child_high, index.child_low), depth - 1, tree)) {
-			return false;
-		}
+	if (!load_entries(node, bytes, tree)) {
+		return false;
 	}
 	// in order all the time, so also a tree that is damaged comes to an end
 	const auto &extents = tree.extents;
@@ -102,21 +108,13 @@ bool Change::load_tree_node(const Node &node, const std::uint64_t number, const 
 bool Change::load_tree(const Node &node, Tree &tree)
 {
 	const std::span<const std::byte> root = std::as_bytes(std::span{node.inode.content});
-	const auto header = record_of<ExtentHeader>(root);
+	const auto &header = *view_of<ExtentHeader>(root);
 	if ((node.inode.flags & HAS_EXTENTS) == 0 || header.magic != EXTENT_MAGIC || header.count > header.capacity
 		|| header.capacity > detail::ROOT_ENTRIES || header.depth > detail::MOST_DEPTH) {
 		return false;
 	}
-	for (std::uint32_t i = 0; i < header.count; ++i) {
-		const auto entry = root.subspan(sizeof(ExtentHeader) + i * sizeof(Extent));
-		if (header.depth == 0) {
-			tree.extents.push_back(record_of<Extent>(entry));
-			continue;
-		}
-		const auto index = record_of<ExtentIndex>(entry);
-		if (!load_tree_node(node, wide(index.child_high, index.child_low), header.depth - 1u, tree)) {
-			return false;
-		}
+	if (!load_entries(node, root, tree)) {
+		return false;
 	}
 	std::uint64_t end = 0;
 	for (const auto &extent : tree.extents) {

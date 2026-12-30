@@ -14,6 +14,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace fs::ext4::detail {
@@ -24,6 +25,12 @@ constexpr std::uint32_t DOT_LENGTH = 12;
 std::uint32_t space_for(const std::size_t name_length)
 {
 	return static_cast<std::uint32_t>((sizeof(DirectoryRecord) + name_length + 3) / 4 * 4);
+}
+
+// What of an entry's length it needs itself
+std::uint32_t space_used(const DirectoryRecord &record)
+{
+	return record.inode != 0 ? space_for(record.name_length) : 0;
 }
 
 // DirectoryRecord::record_length for length (length_of's other way)
@@ -69,29 +76,31 @@ std::uint32_t Change::entries_end() const
 	return layout_.block_size - (layout_.has_checksums ? static_cast<std::uint32_t>(sizeof(DirectoryTail)) : 0);
 }
 
-// Into the first gap in block it fits in; false if there is none (or the
-// block is damaged)
-bool Change::put_entry(const std::span<std::byte> block, const std::string_view name, const std::uint32_t number, const FileKind kind) const
+bool Change::find_room(const std::span<const std::byte> block, const std::size_t name_length, std::uint32_t &at) const
 {
-	const auto body = block.first(entries_end());
-	const auto needed = detail::space_for(name.size());
-	bool is_put = false;
-	const auto put_if_it_fits = [&](const DirectoryRecord &record, std::string_view, const std::uint32_t at) {
+	const auto needed = detail::space_for(name_length);
+	bool is_found = false;
+	const auto has_room = [&](const DirectoryRecord &record, std::string_view, const std::uint32_t offset) {
+		at = offset;
 		const auto length = length_of(record, layout_.block_size);
-		const auto used = record.inode != 0 ? detail::space_for(record.name_length) : 0;
-		if (length < used || length - used < needed) {
-			return false;
-		}
-		if (used != 0) {
-			auto shorter = record;
-			shorter.record_length = detail::stored_length(used);
-			put_record(body.subspan(at), shorter);
-		}
-		detail::put_name(body.subspan(at + used), DirectoryRecord{number, detail::stored_length(length - used),
-			static_cast<std::uint8_t>(name.size()), detail::kind_of(kind)}, name);
-		return true;
+		const auto used = detail::space_used(record);
+		return length >= used && length - used >= needed;
 	};
-	return each_record(body, 0, is_put, put_if_it_fits) && is_put;
+	return each_record(block.first(entries_end()), 0, is_found, has_room) && is_found;
+}
+
+// In the space after the entry at at, or in its place if it is unused (find_room)
+void Change::put_entry(const std::span<std::byte> block, const std::uint32_t at, const std::string_view name, const std::uint32_t number,
+	const FileKind kind) const
+{
+	auto &record = *view_of<DirectoryRecord>(block.subspan(at));
+	const auto length = length_of(record, layout_.block_size);
+	const auto used = detail::space_used(record);
+	if (used != 0) {
+		record.record_length = detail::stored_length(used);
+	}
+	detail::put_name(block.subspan(at + used), DirectoryRecord{number, detail::stored_length(length - used),
+		static_cast<std::uint8_t>(name.size()), detail::kind_of(kind)}, name);
 }
 
 void Change::seal_entries(const Node &directory, const std::span<std::byte> block) const
@@ -110,13 +119,13 @@ void Change::seal_index(const Node &directory, const std::span<std::byte> block,
 
 bool Change::edit_directory_block(const Node &directory, const std::uint32_t file_block, std::span<std::byte> &bytes)
 {
-	const auto block = make_block();
+	auto block = make_block();
 	std::uint64_t at = 0;
 	if (block == nullptr || !read_directory_block(directory, file_block, bytes_of(block), at)) {
 		return false;
 	}
-	bytes = edit(at);
-	return !bytes.empty();
+	bytes = edit(at, std::move(block));
+	return true;
 }
 
 Result Change::insert(Node &directory, const std::string_view name, const std::uint32_t number, const FileKind kind)
@@ -129,24 +138,22 @@ Result Change::insert(Node &directory, const std::string_view name, const std::u
 	if ((directory.inode.flags & HASHED_DIRECTORY) != 0) {
 		return insert_hashed(directory, name, number, kind);
 	}
-	const auto block = make_block();
+	auto block = make_block();
 	if (block == nullptr) {
 		return Result::FAILED;
 	}
+	std::uint32_t room = 0;
 	const auto blocks = size / layout_.block_size;
 	for (std::uint64_t file_block = 0; file_block < blocks; ++file_block) {
 		std::uint64_t at = 0;
 		if (!read_directory_block(directory, static_cast<std::uint32_t>(file_block), bytes_of(block), at)) {
 			return Result::FAILED;
 		}
-		if (!put_entry(bytes_of(block), name, number, kind)) {
+		if (!find_room(bytes_of(block), name.size(), room)) {
 			continue;
 		}
-		const auto changed = edit(at);
-		if (changed.empty()) {
-			return Result::FAILED;
-		}
-		std::memcpy(changed.data(), block.get(), changed.size());
+		const auto changed = edit(at, std::move(block));
+		put_entry(changed, room, name, number, kind);
 		seal_entries(directory, changed);
 		return store(directory) ? Result::DONE : Result::FAILED;
 	}
@@ -164,9 +171,7 @@ Result Change::insert(Node &directory, const std::string_view name, const std::u
 		return Result::FAILED;
 	}
 	put_record(added, DirectoryRecord{0, detail::stored_length(entries_end()), 0, 0});
-	if (!put_entry(added, name, number, kind)) {
-		return Result::FAILED;
-	}
+	put_entry(added, 0, name, number, kind);
 	seal_entries(directory, added);
 	return store(directory) ? Result::DONE : Result::FAILED;
 }
@@ -245,7 +250,7 @@ Result Change::make_hashed(Node &directory)
 // for again
 Result Change::insert_hashed(Node &directory, const std::string_view name, const std::uint32_t number, const FileKind kind)
 {
-	const auto block = make_block();
+	auto block = make_block();
 	HashRoot root;
 	if (block == nullptr) {
 		return Result::FAILED;
@@ -261,12 +266,9 @@ Result Change::insert_hashed(Node &directory, const std::string_view name, const
 		if (!walk(directory, hash, path, leaf) || !read_directory_block(directory, leaf, bytes_of(block), at)) {
 			return Result::FAILED;
 		}
-		if (put_entry(bytes_of(block), name, number, kind)) {
-			const auto changed = edit(at);
-			if (changed.empty()) {
-				return Result::FAILED;
-			}
-			std::memcpy(changed.data(), block.get(), changed.size());
+		if (std::uint32_t room = 0; find_room(bytes_of(block), name.size(), room)) {
+			const auto changed = edit(at, std::move(block));
+			put_entry(changed, room, name, number, kind);
 			seal_entries(directory, changed);
 			return store(directory) ? Result::DONE : Result::FAILED;
 		}
@@ -366,21 +368,19 @@ Result Change::make_index_room(Node &directory, const HashPath &path)
 	const auto moved = full.count - kept;
 	const auto limit = static_cast<std::uint16_t>(hash_limit(HASH_NODE_START));
 	const auto first_moved = from.subspan(full.start + std::size_t{kept} * HASH_ENTRY_SIZE);
-	const auto middle = record_of<HashEntry>(first_moved);
+	const auto middle = view_of<HashEntry>(first_moved)->hash;
 	put_record(to, DirectoryRecord{0, detail::stored_length(layout_.block_size), 0, 0});
 	std::memcpy(to.data() + HASH_NODE_START, first_moved.data(), std::size_t{moved} * HASH_ENTRY_SIZE);
 	put_record(to.subspan(HASH_NODE_START), HashLimits{limit, static_cast<std::uint16_t>(moved)});
 	seal_index(directory, to, HASH_NODE_START);
 	if (is_deeper) {
-		auto root = record_of<HashRoot>(from);
-		++root.levels;
-		put_record(from, root);
+		++view_of<HashRoot>(from)->levels;
 		put_record(from.subspan(full.start + offsetof(HashEntry, block)), added);
 	}
 	put_record(from.subspan(full.start), HashLimits{static_cast<std::uint16_t>(full.limit),
 		static_cast<std::uint16_t>(is_deeper ? 1 : kept)});
 	seal_index(directory, from, full.start);
-	if (!is_deeper && !insert_index(directory, top, HashEntry{middle.hash, added})) {
+	if (!is_deeper && !insert_index(directory, top, HashEntry{middle, added})) {
 		return Result::FAILED;
 	}
 	return store(directory) ? Result::DONE : Result::FAILED;
@@ -406,14 +406,12 @@ bool Change::remove_entry(Node &directory, const EntryPlace &place)
 	if (!each_record(bytes, 0, is_found, is_it) || !is_found) {
 		return false;
 	}
-	auto record = record_of<DirectoryRecord>(bytes.subspan(place.offset));
+	auto &record = *view_of<DirectoryRecord>(bytes.subspan(place.offset));
 	if (has_before) {	// its space goes to the one before it
-		auto longer = record_of<DirectoryRecord>(bytes.subspan(before));
+		auto &longer = *view_of<DirectoryRecord>(bytes.subspan(before));
 		longer.record_length = detail::stored_length(length_of(longer, layout_.block_size) + length_of(record, layout_.block_size));
-		put_record(bytes.subspan(before), longer);
 	} else {
 		record.inode = 0;
-		put_record(bytes.subspan(place.offset), record);
 	}
 	seal_entries(directory, bytes);
 	touch(directory);
@@ -426,10 +424,9 @@ bool Change::replace_entry(Node &directory, const EntryPlace &place, const std::
 	if (!edit_directory_block(directory, place.file_block, bytes)) {
 		return false;
 	}
-	auto record = record_of<DirectoryRecord>(bytes.subspan(place.offset));
+	auto &record = *view_of<DirectoryRecord>(bytes.subspan(place.offset));
 	record.inode = number;
 	record.kind = detail::kind_of(kind);
-	put_record(bytes.subspan(place.offset), record);
 	seal_entries(directory, bytes);
 	touch(directory);
 	return store(directory);

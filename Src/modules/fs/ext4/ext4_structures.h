@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <span>
 #include <type_traits>
 
@@ -354,17 +355,50 @@ template <typename T>
 void put_record(const std::span<std::byte> record, const T &value)
 {
 	static_assert(std::is_trivially_copyable_v<T>);
-	std::memcpy(record.data(), &value, std::min(sizeof(T), record.size()));
+	if (record.size() >= sizeof(T)) {	// most: a few moves instead of a call
+		__builtin_memcpy(record.data(), &value, sizeof(T));
+	} else {
+		std::memcpy(record.data(), &value, record.size());
+	}
 }
 
-// A T from the start of record, zeros for what record is too short for
+// A T from the start of record, zeros for what record is too short for: for
+// records that can be shorter than T, or a value needed longer than record
 template <typename T>
 T record_of(const std::span<const std::byte> record)
 {
 	static_assert(std::is_trivially_copyable_v<T>);
 	T value{};
-	std::memcpy(&value, record.data(), std::min(sizeof(T), record.size()));
+	if (record.size() >= sizeof(T)) {
+		__builtin_memcpy(&value, record.data(), sizeof(T));
+	} else {
+		std::memcpy(&value, record.data(), record.size());
+	}
 	return value;
+}
+
+// The T at the start of record itself, not a copy; nullptr: record is too
+// short for one
+template <typename T>
+const T *view_of(const std::span<const std::byte> record)
+{
+	return record.size() < sizeof(T) ? nullptr : std::start_lifetime_as<T>(static_cast<const void *>(record.data()));
+}
+
+template <typename T>
+T *view_of(const std::span<std::byte> record)
+{
+	return record.size() < sizeof(T) ? nullptr : std::start_lifetime_as<T>(static_cast<void *>(record.data()));
+}
+
+// The count Ts in a row at its start; empty: record is too short for them
+template <typename T>
+std::span<const T> views_of(const std::span<const std::byte> record, const std::size_t count)
+{
+	if (count == 0 || count > record.size() / sizeof(T)) {
+		return {};
+	}
+	return {std::start_lifetime_as_array<T>(static_cast<const void *>(record.data()), count), count};
 }
 
 } // namespace fs::ext4

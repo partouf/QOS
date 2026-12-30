@@ -28,6 +28,7 @@ constexpr std::uint32_t EDX_FXSR = 1u << 24;	// fxsave, fxrstor
 constexpr std::uint32_t EDX_SSE = 1u << 25;
 
 // Leaf 1, ECX
+constexpr std::uint32_t ECX_SSE42 = 1u << 20;		// the crc32 instruction with it
 constexpr std::uint32_t ECX_X2APIC = 1u << 21;		// the local APIC through MSRs
 constexpr std::uint32_t ECX_TSC_DEADLINE = 1u << 24;	// APIC timer "interrupt at TSC value"
 

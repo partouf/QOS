@@ -73,6 +73,11 @@ std::span<std::byte> Change::edit(const std::uint64_t block)
 	return bytes_of(changed_[block] = std::move(copy));
 }
 
+std::span<std::byte> Change::edit(const std::uint64_t block, Block &&as_it_is)
+{
+	return bytes_of(changed_.try_emplace(block, std::move(as_it_is)).first->second);
+}
+
 std::span<std::byte> Change::fresh(const std::uint64_t block)
 {
 	auto &changed = changed_[block];
@@ -197,7 +202,7 @@ Result Change::new_node(const FileKind kind, const Node &directory, const Owner 
 		return Result::FAILED;
 	}
 	const auto record = bytes.subspan(offset, layout_.inode_size);
-	const auto generation = record_of<Inode>(record).generation + 1;
+	const auto generation = *view_of<std::uint32_t>(record.subspan(offsetof(Inode, generation))) + 1;
 	std::memset(record.data(), 0, record.size());
 
 	const auto &from = directory.inode;
@@ -441,7 +446,7 @@ Result Change::drop_attributes(Node &node)
 	if (bytes.empty()) {
 		return Result::FAILED;
 	}
-	auto header = record_of<AttributesHeader>(bytes);
+	auto &header = *view_of<AttributesHeader>(bytes);
 	if (header.magic != ATTRIBUTES_MAGIC || header.users == 0) {
 		return Result::FAILED;
 	}
@@ -452,10 +457,8 @@ Result Change::drop_attributes(Node &node)
 		return free(number, 1) ? Result::DONE : Result::FAILED;
 	}
 	--header.users;
-	put_record(bytes, header);
 	if (layout_.has_checksums) {
 		header.checksum = checksums::of_attributes(layout_.seed, number, bytes);
-		put_record(bytes, header);
 	}
 	return Result::DONE;
 }
@@ -614,7 +617,7 @@ Result Change::finish()
 		return Result::FAILED;
 	}
 	const auto record = block.subspan(layout_.superblock_offset(), sizeof(Superblock));
-	auto superblock = record_of<Superblock>(record);
+	auto &superblock = *view_of<Superblock>(record);
 	const auto free_blocks = volume_.free_blocks() + static_cast<std::uint64_t>(free_blocks_);
 	superblock.free_blocks_low = static_cast<std::uint32_t>(free_blocks);
 	if ((superblock.incompatible & incompatible::WIDE) != 0) {
@@ -630,7 +633,6 @@ Result Change::finish()
 	} else {
 		superblock.state = static_cast<std::uint16_t>(superblock.state & ~STATE_CLEAN);
 	}
-	put_record(record, superblock);
 	if (layout_.has_checksums) {
 		checksums::seal_superblock(record);
 	}

@@ -209,7 +209,7 @@ bool Reader::each_record(const std::span<const std::byte> bytes, const std::uint
 		if (bytes.size() - at < sizeof(DirectoryRecord)) {
 			return false;
 		}
-		const auto record = record_of<DirectoryRecord>(bytes.subspan(at));
+		const auto &record = *view_of<DirectoryRecord>(bytes.subspan(at));
 		const auto length = length_of(record, layout_.block_size);
 		if (length < sizeof(DirectoryRecord) + record.name_length || length % 4 != 0 || length > bytes.size() - at) {
 			return false;

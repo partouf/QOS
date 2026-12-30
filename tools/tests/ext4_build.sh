@@ -10,13 +10,15 @@ OBJ=Output/tests/ext4_obj
 mkdir -p $OBJ
 cat > $OBJ/Makefile <<MAKE
 CXXFLAGS = -std=c++26 -O2 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -ISrc/modules/fs -ISrc/cpp/include -MMD
-SHARED = $(for f in Src/modules/fs/ext4/*.cpp Src/modules/fs/shared_lock.cpp; do printf '%s ' "$OBJ/$(basename "$f" .cpp).o"; done)
+SHARED = $(for f in Src/modules/fs/ext4/*.cpp Src/modules/fs/shared_lock.cpp Src/cpp/common/cpuid.cpp; do printf '%s ' "$OBJ/$(basename "$f" .cpp).o"; done)
 all: Output/tests/ext4_image Output/tests/ext4_changes_tool
 Output/tests/ext4_image Output/tests/ext4_changes_tool: Output/tests/%: $OBJ/%.o \$(SHARED)
 	$HOST_CXX -fsanitize=address,undefined \$^ -o \$@ -Wl,-rpath,$HOST_LIB
 $OBJ/%.o: Src/modules/fs/ext4/%.cpp
 	$HOST_CXX \$(CXXFLAGS) -c \$< -o \$@
 $OBJ/%.o: Src/modules/fs/%.cpp
+	$HOST_CXX \$(CXXFLAGS) -c \$< -o \$@
+$OBJ/%.o: Src/cpp/common/%.cpp
 	$HOST_CXX \$(CXXFLAGS) -c \$< -o \$@
 $OBJ/%.o: tools/tests/%.cpp
 	$HOST_CXX \$(CXXFLAGS) -c \$< -o \$@

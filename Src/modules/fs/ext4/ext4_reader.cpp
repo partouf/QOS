@@ -20,29 +20,27 @@ namespace fs::ext4::detail {
 constexpr std::uint32_t MOST_DEPTH = 5;			// of an extent tree
 constexpr std::uint32_t HASH_INFO_LENGTH = 8;
 
-HashEntry hash_entry(const std::span<const std::byte> block, const std::uint32_t start, const std::uint32_t position)
+const HashEntry &hash_entry(const std::span<const std::byte> block, const std::uint32_t start, const std::uint32_t position)
 {
-	return record_of<HashEntry>(block.subspan(start + std::size_t{position} * HASH_ENTRY_SIZE));
+	return *view_of<HashEntry>(block.subspan(start + std::size_t{position} * HASH_ENTRY_SIZE));
 }
 
 // The last of a node's entries that starts at or before file_block, and
-// where the one after it starts (next stays if there is none); false if
+// where the one after it starts (next stays if there is none); nullptr if
 // the first starts later
 template <typename Entry>
-bool entry_for(const std::span<const std::byte> node, const std::uint32_t count, const std::uint32_t file_block, Entry &entry,
+const Entry *entry_for(const std::span<const std::byte> node, const std::uint32_t count, const std::uint32_t file_block,
 	std::uint64_t &next)
 {
-	bool is_found = false;
-	for (std::uint32_t i = 0; i < count; ++i) {
-		const auto candidate = record_of<Entry>(node.subspan(sizeof(ExtentHeader) + i * sizeof(Entry)));
-		if (candidate.file_block > file_block) {
-			next = std::min<std::uint64_t>(next, candidate.file_block);
+	const Entry *found = nullptr;
+	for (const auto &entry : views_of<Entry>(node.subspan(sizeof(ExtentHeader)), count)) {
+		if (entry.file_block > file_block) {
+			next = std::min<std::uint64_t>(next, entry.file_block);
 			break;
 		}
-		entry = candidate;
-		is_found = true;
+		found = &entry;
 	}
-	return is_found;
+	return found;
 }
 
 } // namespace fs::ext4::detail
@@ -83,7 +81,7 @@ std::uint32_t Reader::seed_of(const Node &node) const
 
 bool Reader::group(const std::uint32_t number, GroupDescriptor &descriptor)
 {
-	std::byte record[MOST_DESCRIPTOR_SIZE];
+	alignas(GroupDescriptor) std::byte record[MOST_DESCRIPTOR_SIZE];
 	const auto bytes = std::span{record}.first(layout_.descriptor_size);
 	if (number >= layout_.groups || !read_metadata(layout_.descriptor_block(number), layout_.descriptor_offset(number), bytes)) {
 		return false;
@@ -137,42 +135,41 @@ bool Reader::run_at(const Node &node, const std::uint32_t file_block, Run &run)
 	Block block;
 	std::span<const std::byte> bytes = std::as_bytes(std::span{node.inode.content});
 	std::uint64_t next = std::uint64_t{1} << 32;	// where the first entry past file_block starts
-	auto header = record_of<ExtentHeader>(bytes);
-	if (header.depth > detail::MOST_DEPTH) {
+	const auto *header = view_of<ExtentHeader>(bytes);
+	if (header->depth > detail::MOST_DEPTH) {
 		return false;
 	}
 	for (;;) {
-		if (header.magic != EXTENT_MAGIC || header.count > header.capacity
-			|| sizeof(ExtentHeader) + std::size_t{header.capacity} * sizeof(Extent) > bytes.size()) {
+		if (header->magic != EXTENT_MAGIC || header->count > header->capacity
+			|| sizeof(ExtentHeader) + std::size_t{header->capacity} * sizeof(Extent) > bytes.size()) {
 			return false;
 		}
-		if (header.depth == 0) {
+		if (header->depth == 0) {
 			break;
 		}
-		ExtentIndex index;
-		if (!detail::entry_for(bytes, header.count, file_block, index, next)) {
+		const auto *const index = detail::entry_for<ExtentIndex>(bytes, header->count, file_block, next);
+		if (index == nullptr) {
 			run = Run{0, static_cast<std::uint32_t>(std::min<std::uint64_t>(next - file_block, 0xFFFFFFFF)), true};
 			return true;
 		}
 		if (block == nullptr && (block = make_block()) == nullptr) {
 			return false;
 		}
-		const std::uint32_t depth = header.depth;
-		if (!read_metadata(wide(index.child_high, index.child_low), 0, bytes_of(block))) {
+		const std::uint32_t depth = header->depth;	// (index and header are in block, which is read over)
+		if (!read_metadata(wide(index->child_high, index->child_low), 0, bytes_of(block))) {
 			return false;
 		}
 		bytes = bytes_of(block);
-		header = record_of<ExtentHeader>(bytes);
-		if (header.depth != depth - 1 || (layout_.has_checksums && !checksums::is_good_extent_block(seed, bytes))) {
+		header = view_of<ExtentHeader>(bytes);
+		if (header->depth != depth - 1 || (layout_.has_checksums && !checksums::is_good_extent_block(seed, bytes))) {
 			return false;
 		}
 	}
-	Extent extent;
-	if (detail::entry_for(bytes, header.count, file_block, extent, next)) {
-		const auto length = extent.block_count();
-		const std::uint32_t into = file_block - extent.file_block;
+	if (const auto *const extent = detail::entry_for<Extent>(bytes, header->count, file_block, next); extent != nullptr) {
+		const auto length = extent->block_count();
+		const std::uint32_t into = file_block - extent->file_block;
 		if (into < length) {
-			run = Run{extent.start() + into, length - into, extent.is_reserved()};
+			run = Run{extent->start() + into, length - into, extent->is_reserved()};
 			return true;
 		}
 	}
@@ -288,7 +285,7 @@ bool Reader::hash_step(const Node &directory, const std::uint32_t file_block, co
 	if (!read_directory_block(directory, file_block, bytes, at)) {
 		return false;
 	}
-	const auto limits = record_of<HashLimits>(bytes.subspan(start));
+	const auto &limits = *view_of<HashLimits>(bytes.subspan(start));
 	step = HashStep{file_block, start, limits.limit, limits.count, 0};
 	return limits.limit == hash_limit(start) && limits.count != 0 && limits.count <= limits.limit;
 }
@@ -337,7 +334,7 @@ bool Reader::next_leaf(const Node &directory, const std::uint32_t hash, HashPath
 	if (!read_directory_block(directory, turn.file_block, bytes_of(block), at)) {
 		return false;
 	}
-	const auto entry = detail::hash_entry(bytes_of(block), start, turn.position);
+	const auto &entry = detail::hash_entry(bytes_of(block), start, turn.position);
 	if ((entry.hash & 1) == 0 || (entry.hash & ~1u) != hash) {
 		return true;
 	}

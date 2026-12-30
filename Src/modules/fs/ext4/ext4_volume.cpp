@@ -1,6 +1,7 @@
 // An ext4 volume and its running transaction (ext4_volume.h)
 #include "ext4/ext4_volume.h"
 
+#include "ext4/ext4_bits.h"
 #include "ext4/ext4_checksums.h"
 #include "ext4/ext4_device.h"
 #include "ext4/ext4_structures.h"
@@ -36,11 +37,11 @@ Refusal Volume::open(Device &device, const std::uint64_t sectors)
 {
 	constexpr std::uint32_t SUPERBLOCK_SECTORS = sizeof(Superblock) / SECTOR_SIZE;
 	constexpr std::uint32_t SUPERBLOCK_AT = SUPERBLOCK_OFFSET / SECTOR_SIZE;
-	std::byte record[sizeof(Superblock)];
+	Superblock superblock;
+	const auto record = std::as_writable_bytes(std::span{&superblock, 1});
 	if (sectors < SUPERBLOCK_AT + SUPERBLOCK_SECTORS || !device.read(SUPERBLOCK_AT, record)) {
 		return Refusal::NO_SUPERBLOCK;
 	}
-	const auto superblock = record_of<Superblock>(record);
 	if (superblock.magic != SUPERBLOCK_MAGIC) {
 		return Refusal::NO_SUPERBLOCK;
 	}
@@ -181,15 +182,13 @@ bool Volume::merge(ChangedBlocks &&changed, GroupBits &&freed, const std::int64_
 	for (auto &[number, block] : changed) {
 		running_.insert_or_assign(number, std::move(block));
 	}
-	for (auto &[group, bits] : freed) {
+	for (auto &[group, blocks] : freed) {
 		auto &there = freed_[group];
 		if (there == nullptr) {
-			there = std::move(bits);
+			there = std::move(blocks);
 			continue;
 		}
-		for (std::uint32_t i = 0; i < layout_.block_size; ++i) {
-			there[i] |= bits[i];
-		}
+		bits::add(bytes_of(there), bytes_of(blocks));
 	}
 	free_blocks_ += static_cast<std::uint64_t>(free_blocks);
 	lock_.unlock();
@@ -198,18 +197,17 @@ bool Volume::merge(ChangedBlocks &&changed, GroupBits &&freed, const std::int64_
 
 bool Volume::mark(const bool is_in_use)
 {
-	std::byte record[sizeof(Superblock)];
+	Superblock superblock;
+	const auto record = std::as_writable_bytes(std::span{&superblock, 1});
 	if (!blocks_.read_part(layout_.superblock_block(), layout_.superblock_offset(), record)) {
 		return false;
 	}
-	auto superblock = record_of<Superblock>(record);
 	if (has_journal_) {
 		superblock.incompatible = is_in_use ? superblock.incompatible | incompatible::RECOVER
 			: superblock.incompatible & ~incompatible::RECOVER;
 	} else {
 		superblock.state = static_cast<std::uint16_t>(is_in_use ? superblock.state & ~STATE_CLEAN : superblock.state | STATE_CLEAN);
 	}
-	put_record(std::span{record}, superblock);
 	if (layout_.has_checksums) {
 		checksums::seal_superblock(record);
 	}

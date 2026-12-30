@@ -73,6 +73,7 @@ private:
 	bool read_part(std::uint64_t block, std::uint32_t offset, std::span<std::byte> out) override;
 	// The block to be changed: as it is, or zeros (a new one); empty: it can't be
 	std::span<std::byte> edit(std::uint64_t block);
+	std::span<std::byte> edit(std::uint64_t block, Block &&as_it_is);	// (read already)
 	std::span<std::byte> fresh(std::uint64_t block);
 
 	// Inodes
@@ -119,6 +120,7 @@ private:
 		std::vector<std::uint64_t> indexes;
 	};
 	bool load_tree(const Node &node, Tree &tree);
+	bool load_entries(const Node &node, std::span<const std::byte> tree_node, Tree &tree);
 	bool load_tree_node(const Node &node, std::uint64_t block, std::uint32_t depth, Tree &tree);
 	Result store_tree(Node &node, Tree &tree);
 	std::uint64_t goal_for(const Node &node, const Tree &tree, std::size_t next, std::uint32_t file_block) const;
@@ -137,7 +139,9 @@ private:
 
 	// Directories (ext4_directories.cpp)
 	std::uint32_t entries_end() const;	// where a block's tail is
-	bool put_entry(std::span<std::byte> block, std::string_view name, std::uint32_t number, FileKind kind) const;
+	// The entry whose space has room for a name in block; false: there is none
+	bool find_room(std::span<const std::byte> block, std::size_t name_length, std::uint32_t &at) const;
+	void put_entry(std::span<std::byte> block, std::uint32_t at, std::string_view name, std::uint32_t number, FileKind kind) const;
 	void seal_entries(const Node &directory, std::span<std::byte> block) const;
 	void seal_index(const Node &directory, std::span<std::byte> block, std::uint32_t start) const;
 	Result insert(Node &directory, std::string_view name, std::uint32_t number, FileKind kind);
