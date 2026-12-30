@@ -5,11 +5,15 @@
 #include <string>
 #include <string_view>
 
-namespace passwd::password_hash {
+namespace accounts::password_hash {
 
 constexpr std::string_view START = "$argon2id$";
 
 // With a salt of its own; nothing without randomness or memory
 std::optional<std::string> make(std::string_view password);
 
-} // namespace passwd::password_hash
+// Whether password is the one stored was made of; false for anything that
+// isn't such a text ("x": no password)
+bool fits(std::string_view password, std::string_view stored);
+
+} // namespace accounts::password_hash

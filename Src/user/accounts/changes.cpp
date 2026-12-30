@@ -1,4 +1,5 @@
 #include "changes.h"
+#include "password_hash.h"
 
 #include "qos/modules/programs.h"
 #include "qos/runtime/format.h"
@@ -63,6 +64,18 @@ std::optional<std::uint32_t> group_in(const std::string_view text)
 	}
 	const auto gid = id_in(text);
 	return gid && userenv::find_group(*gid, group) ? gid : std::nullopt;
+}
+
+std::string text_of(const std::uint32_t uid, const userenv::UserText which)
+{
+	std::string text(userenv::user_text(uid, which, {}), '\0');
+	userenv::user_text(uid, which, text);
+	return text;
+}
+
+bool has_password(const std::uint32_t uid)
+{
+	return text_of(uid, userenv::UserText::PASSWORD).starts_with(password_hash::START);
 }
 
 } // namespace accounts

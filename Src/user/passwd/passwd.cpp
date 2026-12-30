@@ -1,20 +1,22 @@
 // passwd [--stdin] NAME: gives the user NAME a password (its hash in
-// etc/passwd, the module userenv). Asks for it twice, unseen; run it without
-// sudo: sudo passes keys on through a pipe, where they would show. It has
-// sudo store the hash (which asks its own passphrase), unless it has
-// clearance 3 or lower itself. --stdin: the password is the first line of
-// the input. passwd --store NAME HASH is what it has sudo run. Exits with 0,
-// 1 if it isn't changed, 2 for wrong arguments.
-#include "password_hash.h"
-
+// etc/passwd, the module userenv). Your own: asks the current one and the new
+// one twice, unseen, and sbin/sudod changes it. Someone else's, or a first
+// one: has sudo store the hash (which asks its own passphrase), unless this
+// program has clearance 3 or lower itself. Run it without sudo: sudo passes
+// keys on through a pipe, where they would show. --stdin: the passwords are
+// lines of the input. passwd --store NAME HASH is what it has sudo run.
+// Exits with 0, 1 if it isn't changed, 2 for wrong arguments.
 #include "../accounts/changes.h"
+#include "../accounts/password_hash.h"
+#include "../accounts/through_sudo.h"
+#include "../sudod/client.h"
 #include "../sudo/passphrase.h"
 
 #include "qos/modules/programs.h"
 #include "qos/modules/userenv.h"
 #include "qos/runtime/print.h"
 #include "qos/runtime/program.h"
-#include "qos/runtime/programs.h"
+#include "qos/runtime/user.h"
 
 #include <array>
 #include <cstdint>
@@ -25,8 +27,6 @@
 namespace passwd::detail {
 
 constexpr std::string_view PROGRAM = "passwd";
-constexpr std::string_view SUDO = "sbin/sudo";
-constexpr std::uint32_t REST = 50;	// ms, while sudo runs
 
 int usage()
 {
@@ -46,7 +46,7 @@ int store(const std::string_view name, const std::string_view hash)
 		accounts::report(PROGRAM, name, "no such user");
 		return accounts::FAILED;
 	}
-	if (!hash.starts_with(password_hash::START)) {
+	if (!hash.starts_with(accounts::password_hash::START)) {
 		return usage();
 	}
 	if (!accounts::is_done(PROGRAM, name, userenv::set_user_text(user.uid, userenv::UserText::PASSWORD, hash))) {
@@ -56,26 +56,28 @@ int store(const std::string_view name, const std::string_view hash)
 	return accounts::DONE;
 }
 
-int store_with_sudo(const std::string_view name, const std::string_view hash)
+// Whether sudod changes it for this program, which it does for the user
+// itself, once there is a password to prove it with
+bool is_own(const userenv::User &user)
 {
-	const auto self = "/" + std::string{qos::runtime::program_name()};
-	const std::array<std::string_view, 4> arguments{self, "--store", name, hash};
-	const auto started = qos::runtime::run(SUDO, arguments, qos::run::Sharing::ALLOWED);
-	if (!started) {
-		accounts::report(PROGRAM, "/sbin/sudo", qos::runtime::describe(started.error()));
-		return accounts::FAILED;
-	}
-	auto now = qos::runtime::status(*started);
-	while (now.status == qos::run::Status::RUNNING) {
-		qos::runtime::rest(REST);
-		now = qos::runtime::status(*started);
-	}
-	return now.status == qos::run::Status::ENDED && now.exit_code == 0 ? accounts::DONE : accounts::FAILED;
+	return !can_store() && user.uid == qos::runtime::user_id() && accounts::has_password(user.uid);
 }
 
-std::optional<std::string> new_password(const std::string_view name)
+int change_own(const std::string_view name, std::string &current, std::string &password)
 {
-	std::string left_over;
+	const auto why = sudod::client::ask(sudo::protocol::Kind::PASSWORD, {std::string{name}, current, password});
+	sudo::passphrase::forget(current);
+	sudo::passphrase::forget(password);
+	if (why) {
+		accounts::report(PROGRAM, name, *why);
+		return accounts::FAILED;
+	}
+	qos::runtime::println("passwd: the password of {} is changed", name);
+	return accounts::DONE;
+}
+
+std::optional<std::string> new_password(const std::string_view name, std::string &left_over)
+{
 	auto password = sudo::passphrase::ask("passwd: new password for " + std::string{name} + ": ", left_over);
 	if (password && sudo::passphrase::is_terminal()) {
 		auto second = sudo::passphrase::ask("passwd: again: ", left_over);
@@ -104,17 +106,30 @@ int change(const std::string_view name)
 		accounts::report(PROGRAM, name, "no such user");
 		return accounts::FAILED;
 	}
-	auto password = new_password(name);
+	std::string left_over;
+	std::optional<std::string> current;
+	const bool own = is_own(user);
+	if (own && !(current = sudo::passphrase::ask("passwd: current password of " + std::string{name} + ": ", left_over))) {
+		return accounts::FAILED;
+	}
+	auto password = new_password(name, left_over);
 	if (!password) {
 		return accounts::FAILED;
 	}
-	const auto hash = password_hash::make(*password);
+	if (own) {
+		return change_own(name, *current, *password);
+	}
+	const auto hash = accounts::password_hash::make(*password);
 	sudo::passphrase::forget(*password);
 	if (!hash) {
 		accounts::report(PROGRAM, name, "no randomness or no memory, not changed");
 		return accounts::FAILED;
 	}
-	return can_store() ? store(name, *hash) : store_with_sudo(name, *hash);
+	if (can_store()) {
+		return store(name, *hash);
+	}
+	const std::array<std::string_view, 3> arguments{"--store", name, *hash};
+	return accounts::through_sudo(PROGRAM, arguments) ? accounts::DONE : accounts::FAILED;
 }
 
 } // namespace passwd::detail

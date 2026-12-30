@@ -1,6 +1,7 @@
 #include "protocol.h"
 
 #include <cstddef>
+#include <utility>
 
 namespace sudo::protocol::detail {
 
@@ -62,11 +63,31 @@ std::string encode(const Request &request)
 	out += static_cast<char>(request.clearance);
 	out += request.directory;
 	out += '\0';
-	for (const auto &word : request.command) {
+	return out + encode_words(request.command);	// a program's arguments: none holds a '\0'
+}
+
+std::string encode_words(const std::vector<std::string> &words)
+{
+	std::string out;
+	for (const auto &word : words) {
 		out += word;
-		out += '\0';	// words come from a program's arguments: none holds a '\0'
+		out += '\0';
 	}
 	return out;
+}
+
+std::optional<std::vector<std::string>> decode_words(std::string_view payload)
+{
+	std::vector<std::string> words;
+	while (!payload.empty()) {
+		const auto end = payload.find('\0');
+		if (end == std::string_view::npos) {
+			return std::nullopt;	// every word ends with one
+		}
+		words.emplace_back(payload.substr(0, end));
+		payload.remove_prefix(end + 1);
+	}
+	return words;
 }
 
 std::optional<Request> decode(const std::string_view payload)
@@ -78,20 +99,11 @@ std::optional<Request> decode(const std::string_view payload)
 	if (end == std::string_view::npos) {
 		return std::nullopt;
 	}
-	Request request{static_cast<std::uint8_t>(payload[0]), std::string{payload.substr(1, end - 1)}, {}};
-	auto words = payload.substr(end + 1);
-	while (!words.empty()) {
-		const auto word_end = words.find('\0');
-		if (word_end == std::string_view::npos) {
-			return std::nullopt;	// every word ends with one
-		}
-		request.command.emplace_back(words.substr(0, word_end));
-		words.remove_prefix(word_end + 1);
-	}
-	if (request.command.empty() || request.command.front().empty()) {
+	auto words = decode_words(payload.substr(end + 1));
+	if (!words || words->empty() || words->front().empty()) {
 		return std::nullopt;
 	}
-	return request;
+	return Request{static_cast<std::uint8_t>(payload[0]), std::string{payload.substr(1, end - 1)}, std::move(*words)};
 }
 
 std::string signed_text(const std::string_view challenge, const std::string_view request_payload)

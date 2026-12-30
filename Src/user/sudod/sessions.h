@@ -37,6 +37,7 @@ private:
 	bool handle(const sudo::protocol::Frame &frame);
 	void challenge(const std::string &payload);
 	void check(const std::string &signature);
+	void change_user(const sudo::protocol::Frame &frame);
 	void refuse(std::string_view why);
 	void send(sudo::protocol::Kind kind, std::string_view payload);
 

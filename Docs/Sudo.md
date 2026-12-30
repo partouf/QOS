@@ -6,6 +6,40 @@ key that only its holder can unlock. No passwords are stored anywhere: the
 system keeps public keys, the caller keeps a private key encrypted with a
 passphrase, and only the right passphrase unlocks it.
 
+
+## Users' own keys and passwords
+
+`sudod` also changes these (the user's choice, 2026-12-30: `sudod` extended,
+no daemon of its own), asked over its socket without a challenge
+(`Src/user/sudod/user_requests.cpp`, `protocol.h`):
+
+| Request | From | Who may |
+|---|---|---|
+| a user's password (`etc/passwd`) | `bin/passwd NAME` | the user, with the current password; clearance 3 or lower |
+| a user's key, `/users/NAME.key` | `sbin/sudokey -u NAME [-n]` | the same |
+| what that key may grant (`etc/sudo_allow`) | `sbin/sudokey --allow NAME CLEARANCE\|none` | clearance 3 or lower, and never more privilege than its own |
+
+- **The user** is the uid QKernel keeps for the asking program
+  (`programs::user`). The uid alone isn't enough: until there is a login every
+  program has uid 0. After a wrong password the answer waits a second.
+- **`/users`** is a directory on the QOS volume, made with the first key. Its
+  files require clearance 2: only `sudod` changes them. A name has 12
+  characters there, so only a user of at most 8 can have a key; 25 at most.
+- **Always encrypted:** `sudod` refuses a key without a passphrase. Every
+  program can read the file (the user's choice for now), so its passphrase has to
+  hold. The same goes for the hash in `etc/passwd`.
+- **A new key isn't allowed anything**, also when it replaces one that was
+  (`-n`, a forgotten passphrase): its line `... user:NAME` goes, and an
+  administrator allows it again. Another passphrase (`sudokey -u` for a key
+  that is there) leaves key and line as they are.
+- **`sudo` without `-k`** takes `/users/NAME.key` of the user it runs as if there
+  is one, allowed or not, else `/etc/sudo_key`.
+
+Checked (2026-12-30, QEMU): each of these, and refused: a wrong password,
+another user's key and an allowance from clearance 4, an allowance of 2 from
+clearance 3, `rm /users/anna.key` from 4, `sudo` with a replaced key. The texts:
+`tools/tests/run.sh sudod`.
+
 ## The choices (the user's)
 
 - **A daemon grants, not a flag on a file.** QKernel lets a program start

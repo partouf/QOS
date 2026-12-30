@@ -3,7 +3,8 @@
 // looked for in /sbin, /bin, then /data/bin, else give its path), run by sbin/sudod
 // in CLEARANCE (2 to 9; without -g the most the key may grant), authorised by
 // the private key in KEYFILE (OpenSSH's format, protected by a passphrase;
-// default /etc/sudo_key, sbin/sudokey's). The passphrase is asked on the
+// default the user's own, /users/NAME.key, else /etc/sudo_key; both
+// sbin/sudokey's). The passphrase is asked on the
 // terminal without echo, or read as the first line of the standard input
 // when that isn't a terminal; it never leaves this program: the key is
 // unlocked here and signs sudod's challenge (Docs/Sudo.md). The command's
@@ -41,7 +42,7 @@ constexpr std::uint32_t PIECE = 4096;
 
 struct Options {
 	std::uint8_t clearance = protocol::ANY_CLEARANCE;
-	std::string key = std::string{key_file::DEFAULT_PATH};
+	std::string key = key_file::own_path();
 	std::vector<std::string> command;	// the program and its arguments, as given
 };
 

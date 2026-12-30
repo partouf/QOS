@@ -14,6 +14,14 @@
 //                       127) and why
 //   sudo  -> INPUT ..., INPUT_END
 //   sudod -> OUTPUT ..., ERRORS ..., then EXIT, the exit code
+//
+// Or a change to a user (user_requests.h; words: encode_words), without a
+// challenge: who asks is known from the connection (programs::user, its
+// clearance), and proven with the user's password:
+//   caller -> PASSWORD  name, current password, new password
+//             KEY       name, current password, the private key file's text
+//             ALLOW     name, clearance ("3") or "none"
+//   sudod -> DONE, or REFUSED
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -39,6 +47,10 @@ enum class Kind : std::uint8_t {
 	ERRORS,
 	EXIT,
 	NOT_STARTED,	// granted, but the program couldn't be started: sh's exit code for that (126, 127), then why
+	PASSWORD,
+	KEY,
+	ALLOW,
+	DONE,
 };
 
 struct Frame {
@@ -62,6 +74,10 @@ std::optional<Frame> take_frame(std::string &received, std::uint32_t most_bytes,
 
 std::string encode(const Request &request);
 std::optional<Request> decode(std::string_view payload);
+
+// Words, each ended with a '\0' (none may hold one)
+std::string encode_words(const std::vector<std::string> &words);
+std::optional<std::vector<std::string>> decode_words(std::string_view payload);
 
 // What sudo signs and sudod verifies: the challenge bound to the request
 std::string signed_text(std::string_view challenge, std::string_view request_payload);

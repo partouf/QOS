@@ -28,7 +28,7 @@ C_FLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all"
 MUSL=third_party/musl/src/network
 NETSTACK=Src/modules/netstack
 CONFIG=Src/cpp/config/config_reader.cpp
-TESTS="netstack tcp tcp_connection telnet syslog malloc names sockets partitions partition_editor thermal key_sequences grid monocypher dns report_descriptor hotkeys accounts config disk_interface wayland bce_firmware mount_lines signing bindist pkg api_docs"
+TESTS="netstack tcp tcp_connection telnet syslog malloc names sockets partitions partition_editor thermal key_sequences grid monocypher dns report_descriptor hotkeys accounts sudod config disk_interface wayland bce_firmware mount_lines signing bindist pkg api_docs"
 WAYLAND=Src/user/wayland/protocol
 ATA=Src/modules/ata
 BINDIST=Src/user/libraries/bindist
@@ -64,6 +64,7 @@ sources_of() {
 	dns) echo "tools/tests/dns_test.cpp" ;;
 	disk_interface) echo "tools/tests/disk_interface_test.cpp Src/modules/usb/disk_interface.cpp" ;;
 	hotkeys) echo "tools/tests/hotkeys_test.cpp Src/modules/hotkeys/settings.cpp $CONFIG" ;;
+	sudod) echo "tools/tests/sudod_test.cpp Src/user/sudod/allowed_lines.cpp Src/user/sudod/protocol.cpp Src/user/accounts/password_hash.cpp third_party/monocypher/src/monocypher.c" ;;
 	accounts) echo "tools/tests/accounts_test.cpp Src/modules/userenv/accounts/accounts.cpp" ;;
 	config) echo "tools/tests/config_test.cpp Src/modules/startup/display_settings.cpp Src/modules/hotkeys/settings.cpp
 		$NETSTACK/settings_file.cpp $NETSTACK/tcp/tcp_settings.cpp $NETSTACK/ip/ipv4.cpp $NETSTACK/ip/checksum.cpp $CONFIG" ;;
@@ -113,6 +114,7 @@ includes_of() {
 	thermal) echo "-ISrc/modules/thermal" ;;
 	bce_firmware) echo "-ISrc/modules/bce" ;;
 	config) echo "-ISrc/modules/startup -ISrc/modules/hotkeys -I$NETSTACK -ISrc/cpp/include" ;;
+	sudod) echo "-ISrc/user -ISrc/cpp/include" ;;
 	accounts) echo "-ISrc/modules/userenv -ISrc/cpp/include" ;;
 	hotkeys) echo "-ISrc/modules/hotkeys -ISrc/cpp/include" ;;
 	mount_lines) echo "-ISrc/modules/fs -ISrc/cpp/include" ;;

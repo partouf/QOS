@@ -14,8 +14,11 @@
 // unlocked with the old passphrase, with the file's clearance.
 // sudokey --store KEYFILE: the standard input, a private key in OpenSSH's
 // format, written to KEYFILE (what the two above run with KEYFILE's clearance).
+// sudokey -u USER, --allow USER CLEARANCE: a user's own key (user_key.h).
 // Exits with 0 when done, 1 when refused or failed, 2 for wrong arguments.
+#include "new_passphrase.h"
 #include "openssh_key.h"
+#include "user_key.h"
 #include "../sudo/key_file.h"
 #include "../sudo/passphrase.h"
 
@@ -51,7 +54,6 @@ constexpr std::uint32_t DEFAULT_TERMINAL = 1;
 constexpr std::string_view ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 constexpr std::uint32_t PASSPHRASE_GROUPS = 3;
 constexpr std::uint32_t GROUP_LENGTH = 4;
-constexpr std::size_t SHORTEST_PASSPHRASE = 10;	// one chosen later
 constexpr std::uint32_t REST = 10000;	// microseconds between looks at a program started
 
 static_assert(ALPHABET.size() == 32);
@@ -271,27 +273,6 @@ std::uint32_t make(const Options &options)
 	return 0;
 }
 
-// The new passphrase, typed twice
-std::optional<std::string> new_passphrase(std::string &left_over)
-{
-	auto first = sudo::passphrase::ask("sudokey: new passphrase: ", left_over);
-	if (!first) {
-		return std::nullopt;
-	}
-	auto second = sudo::passphrase::ask("sudokey: the new passphrase again: ", left_over);
-	const bool is_same = second && *second == *first;
-	if (second) {
-		sudo::passphrase::forget(*second);
-	}
-	if (!is_same || first->size() < SHORTEST_PASSPHRASE) {
-		say_error(is_same ? "a passphrase of at least " + std::to_string(SHORTEST_PASSPHRASE) + " characters, please"
-				  : "the two weren't the same"s);
-		sudo::passphrase::forget(*first);
-		return std::nullopt;
-	}
-	return first;
-}
-
 std::uint32_t change(const Options &options)
 {
 	const auto key_path = qos::runtime::paths::fs_path(options.key);
@@ -304,7 +285,7 @@ std::uint32_t change(const Options &options)
 	auto &err = qos::runtime::stream::err();	// where the questions are asked
 	qos::runtime::println(err, "sudokey: changing the passphrase of /{}. You'll type:", key_path);
 	qos::runtime::println(err, "  1. the current passphrase;");
-	qos::runtime::println(err, "  2. a new passphrase, twice: at least {} characters, any you can type (spaces too).", SHORTEST_PASSPHRASE);
+	qos::runtime::println(err, "  2. a new passphrase, twice: at least {} characters, any you can type (spaces too).", new_passphrase::SHORTEST);
 	qos::runtime::println(err, "Nothing is shown while you type; Backspace corrects, Ctrl+C gives up.");
 	std::string left_over;
 	auto old_passphrase = sudo::passphrase::ask("sudokey: current passphrase: ", left_over);
@@ -317,7 +298,7 @@ std::uint32_t change(const Options &options)
 		say_error("wrong passphrase");
 		return 1;
 	}
-	auto passphrase = new_passphrase(left_over);
+	auto passphrase = new_passphrase::ask(left_over);
 	const auto changed = passphrase ? openssh_key::encrypted(key, *passphrase, openssh_key::ROUNDS) : std::nullopt;
 	ssh_key_free(key);
 	if (passphrase) {
@@ -368,13 +349,17 @@ std::uint32_t store(const Options &options)
 int main()
 {
 	namespace detail = sudokey::detail;
+	ssh_init();
+	if (const auto code = sudokey::user_key::run(qos::runtime::arguments())) {
+		return *code;
+	}
 	const auto options = detail::options_of(qos::runtime::arguments());
 	if (!options) {
 		qos::runtime::println(qos::runtime::stream::err(),
-			"usage: sudokey [-c CLEARANCE] [-t TERMINAL] [-k KEYFILE] | sudokey --store KEYFILE");
+			"usage: sudokey [-c CLEARANCE] [-t TERMINAL] [-k KEYFILE] | sudokey --store KEYFILE\n"
+			"       sudokey -u USER [-n] | sudokey --allow USER CLEARANCE|none");
 		return 2;
 	}
-	ssh_init();
 	switch (options->mode) {
 	case detail::Mode::MAKE:
 		return static_cast<int>(detail::make(*options));

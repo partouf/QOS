@@ -27,4 +27,10 @@ std::optional<std::uint32_t> id_in(std::string_view text);
 // The gid of a group given by its name or gid; nothing if there is none
 std::optional<std::uint32_t> group_in(std::string_view text);
 
+// Whether the user has one (a hash of bin/passwd's)
+bool has_password(std::uint32_t uid);
+
+// name, full name, ... of a user (userenv::user_text)
+std::string text_of(std::uint32_t uid, userenv::UserText which);
+
 } // namespace accounts

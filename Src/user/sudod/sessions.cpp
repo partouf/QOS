@@ -1,5 +1,6 @@
 #include "sessions.h"
 #include "allowed_keys.h"
+#include "user_requests.h"
 
 #include "qos/modules/programs.h"
 #include "qos/modules/randomness.h"
@@ -156,6 +157,17 @@ void Session::check(const std::string &signature)
 	send(sudo::protocol::Kind::STARTED, sudo::protocol::encode_number(clearance));
 }
 
+void Session::change_user(const sudo::protocol::Frame &frame)
+{
+	const auto why = user_requests::carry_out(user_requests::caller(accepted_.program, accepted_.clearance), frame);
+	if (!why.empty()) {
+		refuse(why);
+		return;
+	}
+	send(sudo::protocol::Kind::DONE, {});
+	is_closing_ = true;
+}
+
 bool Session::handle(const sudo::protocol::Frame &frame)
 {
 	using Kind = sudo::protocol::Kind;
@@ -171,6 +183,14 @@ bool Session::handle(const sudo::protocol::Frame &frame)
 			return false;
 		}
 		check(frame.payload);
+		return true;
+	case Kind::PASSWORD:
+	case Kind::KEY:
+	case Kind::ALLOW:
+		if (command_ != nullptr) {
+			return false;
+		}
+		change_user(frame);
 		return true;
 	case Kind::INPUT:
 		if (command_ != nullptr) {
