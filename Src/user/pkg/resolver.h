@@ -58,6 +58,11 @@ struct Plan {
 std::expected<Plan, std::string> plan_install(std::span<const std::string> names, const Catalogue &catalogue,
 	const InstalledSet &installed, const SystemView &system);
 
+// The installed versions of names again, whatever is left of their files;
+// nothing else is installed or upgraded
+std::expected<Plan, std::string> plan_reinstall(std::span<const std::string> names, const Catalogue &catalogue,
+	const InstalledSet &installed);
+
 // Upgrading names (every installed package when empty) to their newest
 // versions whose needs are met, and what those need besides
 std::expected<Plan, std::string> plan_upgrade(std::span<const std::string> names, const Catalogue &catalogue,

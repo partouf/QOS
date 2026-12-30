@@ -453,6 +453,15 @@ void test_resolver()
 	installed["greet"] = old_greet;
 	const auto with_greet = pkg::plan_install(hello, catalogue, installed, system);
 	check(with_greet && plan_names(*with_greet) == std::vector<std::string>{"hello-1.0.0"}, "resolver: an installed provider stays");
+	const std::vector<std::string> greet{"greet"};
+	check(!pkg::plan_reinstall(greet, catalogue, installed), "resolver: reinstall of a version the cache hasn't");
+	check(!pkg::plan_reinstall(hello, catalogue, installed), "resolver: reinstall of what isn't installed");
+	installed["greet"].version = "3.0.0";
+	const std::vector<std::string> greet_twice{"greet", "greet"};
+	const auto again = pkg::plan_reinstall(greet_twice, catalogue, installed);
+	check(again && plan_names(*again) == std::vector<std::string>{"greet-3.0.0"} && !again->steps[0].replaces
+		&& again->steps[0].reason == pkg::Reason::DEPENDENCY, "resolver: reinstall, once, the installed version (withdrawn too)");
+	installed["greet"] = old_greet;
 	const auto upgrade = pkg::plan_upgrade({}, catalogue, installed, system);
 	check(upgrade && plan_names(*upgrade) == std::vector<std::string>{"greet-1.0.0"}
 		&& upgrade->steps[0].replaces == "0.5.0" && upgrade->steps[0].reason == pkg::Reason::DEPENDENCY, "resolver: upgrade");

@@ -264,6 +264,10 @@ in a second version or application), or a change to the service.
   explicit. `install --no-links NAME...`: the packages new here get no
   links, their commands are run as `/data/pkg/NAME/bin/CMD` (the record
   says `links no`, and an upgrade keeps it so).
+- **install --reinstall NAME...:** the installed versions fetched and put
+  in place again, for files that are gone or changed (`verify` shows
+  them). No other package is installed or upgraded; whether the package
+  was a dependency, has links or replaced files stays as it was.
 - **remove:** refused while an installed package needs it ("needed by");
   says which dependencies are no longer needed. **autoremove** removes
   those (dependencies nothing installed by name needs).

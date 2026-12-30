@@ -14,6 +14,9 @@
 //                          with what they need; each command linked from
 //                          data/bin (--no-links: not, for the packages new
 //                          here: run them from data/pkg/NAME/bin)
+//     install --reinstall NAME...
+//                          the installed versions fetched and put in place
+//                          again (files gone or changed: verify)
 //     remove NAME...       refused while an installed package needs it
 //     autoremove           the dependencies nothing needs any more
 //     upgrade [NAME...]    to the newest versions (every package without names)
@@ -36,6 +39,7 @@
 #include "qos/runtime/program.h"
 #include "qos/runtime/stream.h"
 
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -49,7 +53,7 @@ int usage()
 {
 	qos::runtime::println(qos::runtime::stream::err(),
 		"usage: pkg [--config FILE] [--verbose] update | list [TEXT] | search TEXT | info NAME | install [--no-links] NAME...\n"
-		"           | remove NAME... | autoremove | upgrade [NAME...] | verify [NAME...] | files NAME | owner PATH");
+		"           | install --reinstall NAME... | remove NAME... | autoremove | upgrade [NAME...] | verify [NAME...] | files NAME | owner PATH");
 	return BAD_ARGUMENTS;
 }
 
@@ -128,7 +132,10 @@ int main()
 	if (command == "info") {
 		return one([&](const std::string &name) { return commands::info(context, name); });
 	}
-	if (command == "install" && !rest.empty()) {
+	if (command == "install" && rest.size() > 1 && rest.front() == "--reinstall") {
+		return commands::reinstall(context, std::span{rest}.subspan(1));
+	}
+	if (command == "install" && !rest.empty() && !rest.front().starts_with('-')) {
 		return commands::install(context, rest);
 	}
 	if (command == "remove" && !rest.empty()) {

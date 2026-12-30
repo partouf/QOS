@@ -228,6 +228,13 @@ std::string joined(const std::vector<std::string> &names)
 	return text;
 }
 
+const Candidate *version_in(const std::vector<Candidate> &candidates, const std::string_view version)
+{
+	const auto found = std::ranges::find_if(candidates,
+		[version](const Candidate &candidate) { return candidate.manifest.version == version; });
+	return found == candidates.end() ? nullptr : &*found;
+}
+
 } // namespace pkg::detail
 
 namespace pkg {
@@ -251,6 +258,30 @@ std::expected<Plan, std::string> plan_install(const std::span<const std::string>
 	auto plan = question.plan(asked, erased);
 	if (!erased.empty()) {
 		return std::unexpected("it would remove " + detail::joined(erased));
+	}
+	return plan;
+}
+
+std::expected<Plan, std::string> plan_reinstall(const std::span<const std::string> names, const Catalogue &catalogue,
+	const InstalledSet &installed)
+{
+	Plan plan;
+	std::set<std::string, std::less<>> planned;
+	for (const auto &name : names) {
+		const auto here = installed.find(name);
+		if (here == installed.end()) {
+			return std::unexpected(name + ": not installed");
+		}
+		if (!planned.insert(name).second) {
+			continue;
+		}
+		const auto &version = here->second.version;
+		const auto known = catalogue.find(name);
+		const auto *const candidate = known == catalogue.end() ? nullptr : detail::version_in(known->second, version);
+		if (candidate == nullptr) {
+			return std::unexpected(name + " " + version + ": not in the cache (pkg update, or pkg upgrade " + name + ")");
+		}
+		plan.steps.push_back({.manifest = candidate->manifest, .reason = here->second.reason, .replaces = {}});
 	}
 	return plan;
 }

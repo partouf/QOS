@@ -429,6 +429,21 @@ int install(const Context &context, const std::span<const std::string> names)
 	return detail::carry_out(context, *cache, *plan, installed);
 }
 
+int reinstall(const Context &context, const std::span<const std::string> names)
+{
+	const auto cache = detail::opened(Access::CHANGE);
+	if (!cache) {
+		return cache.error();
+	}
+	auto installed = detail::installed_of(*cache);
+	const auto plan = plan_reinstall(names, detail::catalogue_of(context, *cache), installed);
+	if (!plan) {
+		detail::say_problem(plan.error());
+		return detail::FAILED;
+	}
+	return detail::carry_out(context, *cache, *plan, installed);
+}
+
 int upgrade(const Context &context, const std::span<const std::string> names)
 {
 	const auto cache = detail::opened(Access::CHANGE);
