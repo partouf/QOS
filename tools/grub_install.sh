@@ -1,11 +1,11 @@
 #!/bin/sh
 # Put QOS into this machine's GRUB menu, booted through Syslinux's memdisk:
-# GRUB loads memdisk (linux16) and Output/qos.img (initrd16), memdisk
+# GRUB loads memdisk (linux16) and Output/qos64.img (initrd16), memdisk
 # makes the image a BIOS disk in memory, and QOS reads its files from that
 # memory (the module fs), never from the machine's disks (Docs/Running.md,
 # "GRUB"). For BIOS GRUB (grub-pc) only: memdisk needs the BIOS.
 #
-#   sudo tools/grub_install.sh            copy Output/qos.img and memdisk to
+#   sudo tools/grub_install.sh [IMAGE]    copy IMAGE (Output/qos64.img) and memdisk to
 #                                         /boot/qos/, write the script
 #                                         /etc/grub.d/39_qos (the entry
 #                                         "QOS") and run update-grub
@@ -19,6 +19,7 @@ set -e
 
 cd "$(dirname "$0")/.."
 MEMDISK=${MEMDISK:-/usr/lib/syslinux/memdisk}
+IMAGE=Output/qos64.img
 DIRECTORY=/boot/qos
 SCRIPT=/etc/grub.d/39_qos
 CUSTOM=/boot/grub/custom.cfg	# where an earlier version of this script put the entry
@@ -52,13 +53,14 @@ if [ "$1" = "--remove" ]; then
 	exit 0
 fi
 
+[ -z "$1" ] || IMAGE=$1
 [ ! -d /sys/firmware/efi ] || fail "this machine boots with UEFI; memdisk needs BIOS GRUB (grub-pc)"
 [ -f /boot/grub/i386-pc/linux16.mod ] || fail "no BIOS GRUB (/boot/grub/i386-pc/linux16.mod)"
-[ -f Output/qos.img ] || fail "no Output/qos.img: run ./compile.sh first"
+[ -f "$IMAGE" ] || fail "no $IMAGE"
 [ -f "$MEMDISK" ] || fail "no $MEMDISK (apt install syslinux-common, or MEMDISK=path)"
 
 mkdir -p "$DIRECTORY"
-cp Output/qos.img "$DIRECTORY/qos.img"
+cp "$IMAGE" "$DIRECTORY/qos.img"
 cp "$MEMDISK" "$DIRECTORY/memdisk"
 
 # The paths as GRUB sees them: within the file system /boot/qos is on

@@ -72,9 +72,10 @@ looks for the root and reads `etc/mounts.conf`. Stage 2 now has 174 bytes left o
    Linux read back with the same SHA-256: 512-byte blocks, 4096-byte blocks with GPT and `mdts=1`, two
    namespaces on one controller, registers at `0x7000000000`; QOS started from NVMe; a read error reported, the
    other files still read.
-2. **This machine's own drive, read only:** QOS from the GRUB menu (`tools/grub_install.sh`, installed here before) runs in memory, and
-   `ata` then refuses every write to the machine's disks. It has to show the 960 EVO, its three partitions and
-   its health. It holds Windows, so it never gets `allow_writes`.
+2. **This machine's own drive, read only:** done (2026-12-31, the Samsung 960 EVO, QOS in memory from the GRUB menu,
+   `sudo tools/grub_install.sh IMAGE`): the model, size, MBR signature and three partitions as Linux gives them, the
+   health report, and the first 1024 MB with the same SHA-256 as in Linux (`disksum`, a test program), at 1302 MB/s.
+   It holds Windows: it is never written, nor given `allow_writes`, in a later test either.
 3. **Writing:** Write and Flush, `mkfs`, the ext4 change tests, QEMU stopped during writing, a 4096-byte disk
    checked with Linux's `e2fsck`.
 4. **Installing:** (starting is done) the installer onto an NVMe disk in QEMU, its restart.
