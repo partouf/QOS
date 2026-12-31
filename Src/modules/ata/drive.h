@@ -1,7 +1,8 @@
 #pragma once
 // A disk the module ata drives, whatever reaches it: an IDE disk through
-// the legacy ports (IdeDrive, ide_drive.h) or a SATA disk on an AHCI port
-// (AhciPort, ahci_port.h). The block cache (block_cache.h) and the
+// the legacy ports (IdeDrive, ide_drive.h), a SATA disk on an AHCI port
+// (AhciPort, ahci_port.h) or one another module drives (AddedDrive,
+// added_drive.h). The block cache (block_cache.h) and the
 // module's exports only see this.
 //
 // Commands to drives that share registers must not overlap: such drives
@@ -23,6 +24,10 @@ public:
 	virtual std::uint64_t sectors() const = 0;
 	// The model name the disk reports, without trailing spaces
 	virtual std::string_view model() const = 0;
+	// Its own blocks in sectors: its partition table counts in those
+	virtual std::uint32_t block_sectors() const { return 1; }
+	// Whether write() and flush() can work at all
+	virtual bool is_writable() const { return true; }
 
 	// count sectors from lba into buffer (false past what the drive's
 	// commands reach: IDE 2^28 sectors, AHCI 2^48)

@@ -14,15 +14,16 @@ if sys.argv[2] == "none":
 else:
     table = json.load(open(sys.argv[2]))["partitiontable"]
     want = {"label": table["label"], "partitions": []}
+    unit = table.get("sectorsize", 512) // 512  # the reader counts in 512 bytes
     for p in table.get("partitions", []):
         number = int(p["node"].rsplit("img", 1)[1])
         if table["label"] == "dos":
             if p["type"] in ("5", "f", "85"):
                 continue  # the extended partition: a container
-            want["partitions"].append({"number": number, "start": p["start"], "size": p["size"], "type": p["type"],
+            want["partitions"].append({"number": number, "start": p["start"] * unit, "size": p["size"] * unit, "type": p["type"],
                                        "active": bool(p.get("bootable", False)), "logical": number >= 5})
         else:
-            want["partitions"].append({"number": number, "start": p["start"], "size": p["size"],
+            want["partitions"].append({"number": number, "start": p["start"] * unit, "size": p["size"] * unit,
                                        "type": p["type"].upper(), "uuid": p["uuid"].upper(),
                                        "name": p.get("name", "")})
 

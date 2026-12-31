@@ -8,7 +8,7 @@
 // Disks are numbered 0 to DISKS - 1: 0-3 are the IDE positions (primary
 // master, primary slave, secondary master, secondary slave), 4 and up the
 // AHCI disks in the order found (controllers as pci lists them, then port
-// by port). A number without a disk has 0 sectors. The module looks for
+// by port), then the ones other modules drive (add_disk: NVMe). A number without a disk has 0 sectors. The module looks for
 // all of them when it loads.
 //
 // The module keeps a cache of sectors (32 of them): read() of one sector
@@ -58,6 +58,11 @@ constexpr std::uint32_t VOLUME_WRITTEN = 3;
 // size); 0 if there is no disk with that number
 std::uint32_t sectors(Disk disk);
 
+// ata::block_sectors(disk) -> the sectors in one of the disk's own blocks:
+// 1, or 8 with 4096-byte ones; 0 if there is no disk. Everything here still
+// counts in 512-byte sectors, but partitions are whole blocks.
+std::uint32_t block_sectors(Disk disk);
+
 // ata::model(disk, name) -> the length of the disk's model name, written
 // into name (cut off if it is too small); 0 if there is no ATA disk
 std::uint32_t model(Disk disk, std::span<char> name);
@@ -92,32 +97,61 @@ std::uint32_t model(Disk disk, std::span<char> name);
 
 // What a disk says about itself: ata::report(disk, kind, out) -> how many
 // bytes were copied into out (at least REPORT_SIZE bytes; 0 if the disk
-// didn't answer, or can't be asked: so far only AHCI disks can):
+// didn't answer, or doesn't have it: IDE disks have none, AHCI disks all
+// but the last, NVMe disks only that):
 //   - IDENTIFY: IDENTIFY DEVICE's 512 bytes (256 words: model, serial,
 //     firmware revision, features);
 //   - SMART_DATA, SMART_THRESHOLDS: SMART READ DATA / READ THRESHOLDS,
 //     512 bytes each (the attribute table: 30 entries of 12 bytes from
 //     byte 2, the thresholds alike);
 //   - SMART_STATUS: SMART RETURN STATUS, one byte: SMART_PASSED or
-//     SMART_EXCEEDED (a threshold exceeded: the disk expects to fail).
+//     SMART_EXCEEDED (a threshold exceeded: the disk expects to fail);
+//   - NVME_HEALTH: the SMART / Health Information log, 512 bytes.
 // Only reads; open to every program (bin/smartctl).
 enum class Report : std::uint32_t {
 	IDENTIFY = 0,
 	SMART_DATA = 1,
 	SMART_THRESHOLDS = 2,
 	SMART_STATUS = 3,
+	NVME_HEALTH = 4,
 };
 constexpr std::uint32_t REPORT_SIZE = 512;
 constexpr std::uint8_t SMART_PASSED = 0;
 constexpr std::uint8_t SMART_EXCEEDED = 1;
 [[nodiscard]] std::uint32_t report(Disk disk, Report kind, std::span<std::byte> out);
 
+// A disk another module drives, for add_disk. context goes to each
+// function; they are called one at a time, on any processor.
+struct AddedDisk {
+	std::uint64_t sectors;	// of 512 bytes
+	std::uint32_t block_sectors;	// its own blocks in those: 1, or 8 with 4096-byte ones
+	std::uintptr_t context;
+	bool (*read)(std::uintptr_t context, std::uint64_t sector, std::uint32_t count, void *out);
+	bool (*write)(std::uintptr_t context, std::uint64_t sector, std::uint32_t count, const void *data);	// nullptr: it is only read
+	bool (*flush)(std::uintptr_t context);	// nullptr likewise
+	std::uint32_t (*report)(std::uintptr_t context, Report kind, std::span<std::uint8_t, REPORT_SIZE> out);	// as report(); nullptr: none
+	std::uint32_t model_length;
+	char model[40];
+};
+
+// ata::add_disk(disk) -> whether it has a number now (disk exactly
+// sizeof(AddedDisk) bytes): its partition table is read, and from then on
+// it is a disk as the others, until the machine restarts. Modules only.
+// Call the overload below.
+[[nodiscard]] bool add_disk(std::span<const char> disk);
+
+[[nodiscard]] inline bool add_disk(const AddedDisk &disk)
+{
+	return ata::add_disk(std::span<const char>{reinterpret_cast<const char *>(&disk), sizeof(disk)});
+}
+
 // ata::allow_writes(disk) -> whether disk may be written from now on:
 // lifts, for that disk only and until the machine restarts, the rule that
 // a QOS booted from a disk in memory (memdisk) only reads the machine's
 // disks (an installer on a CD: sbin/installer, tools/make_survey_disk.sh).
 // Prints a line saying so, with the calling program. True too if the disk
-// could be written already; false if there is no such disk. Daemons and
+// could be written already; false if there is no such disk, or its driver
+// only reads (AddedDisk). Daemons and
 // up (clearances 0-2).
 [[nodiscard]] bool allow_writes(Disk disk);
 
@@ -315,7 +349,7 @@ static_assert(sizeof(Partition) == 104);
 enum class Change : std::uint32_t {
 	DONE = 0,
 	NO_DISK = 1,
-	READ_ONLY = 2,		// booted from memdisk, allow_writes() not called for the disk
+	READ_ONLY = 2,		// booted from memdisk, allow_writes() not called for the disk; or its driver only reads
 	UNREADABLE = 3,		// the table's sectors couldn't be read
 	WRITE_FAILED = 4,	// writing or flushing failed (the table may be half written)
 	NO_TABLE = 5,		// none to change: create one first
@@ -331,6 +365,7 @@ enum class Change : std::uint32_t {
 	MOUNTED = 15,		// it would change a mounted volume or its partition
 	NO_RANDOMNESS = 16,	// no random GUID or signature to be had
 	BAD_REQUEST = 17,	// a struct of the wrong size, Scheme::NONE
+	NOT_WHOLE_BLOCKS = 18,	// a partition of a disk with larger blocks (block_sectors)
 };
 
 // ata::create_table(disk, scheme) -> a new empty table on disk (MBR or

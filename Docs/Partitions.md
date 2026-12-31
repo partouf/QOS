@@ -33,6 +33,7 @@ What exists: every disk's table is read when the module `ata` starts, and again 
 
 ## In the module ata
 
+- A table counts in the disk's own blocks. The reader sees the disk through `SectorReader::block_sectors()` (8 with 4096-byte blocks, as NVMe disks and some SATA disks have) and gives every partition in 512-byte sectors. The editor takes and gives 512-byte sectors too, and writes the table in those blocks; a partition of parts of blocks is refused (`ata::Change::NOT_WHOLE_BLOCKS`).
 - `partition_map.h/.cpp`: `PartitionMap::read(disk, drive, cache)` for every disk in `init()`, and for one disk after a change, through the block cache; kept on the heap. A table read again replaces the old one under the map's lock, which readers (`table`, `partition`, `numbered`) hold only while they copy theirs out, so a reader never sees a table half replaced or one already freed.
 - Logged on COM1: `ata: disk 6: GPT, 4 partitions` (and what was unusual: `, the primary GPT is bad: from the backup`, ...), then a line per partition: `ata: disk 6 partition 1: sectors 2048+16384, "EFI system", type C12A7328-F81F-11D2-BA4B-00A0C93EC93B` or `ata: disk 5 partition 5: sectors 61440+12288, type 0x00000083, logical`.
 - Exports (`qos/modules/ata.h`), partitions numbered by index 0..count-1 in table order:

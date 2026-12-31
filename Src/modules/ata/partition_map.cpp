@@ -16,6 +16,7 @@ public:
 
 	std::uint64_t sectors() const override { return drive_.sectors(); }
 	bool read(const std::uint64_t lba, std::uint8_t *sector) override { return cache_.read(drive_, lba, 1, sector); }
+	std::uint32_t block_sectors() const override { return drive_.block_sectors(); }
 
 private:
 	Drive &drive_;

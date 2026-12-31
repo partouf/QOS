@@ -1,8 +1,9 @@
-// partitions_dump IMAGE [SECTORS]: the module ata's partition table reader
+// partitions_dump IMAGE [SECTORS [BLOCK]]: the module ata's partition table reader
 // (Src/modules/ata/partition_table.h) on a disk image, printed as JSON for
 // tools/tests/partitions.sh, which compares it with sfdisk -J. SECTORS: the
 // disk's size when IMAGE holds only its first sectors (a dump of a real
-// disk's tables); the sectors past the file can't be read.
+// disk's tables); the sectors past the file can't be read; 0: the file's. BLOCK: the disk's
+// block size in bytes (512).
 #include "partition_table.h"
 
 #include <cstdio>
@@ -16,7 +17,8 @@ namespace partition_table = qos::storage::partition_table;
 
 class FileReader final : public partition_table::SectorReader {
 public:
-	FileReader(std::FILE *file, const std::uint64_t disk_sectors)
+	FileReader(std::FILE *file, const std::uint64_t disk_sectors, const std::uint32_t block_bytes)
+		: block_sectors_{block_bytes / partition_table::SECTOR_SIZE}
 	{
 		std::fseek(file, 0, SEEK_END);
 		file_sectors_ = static_cast<std::uint64_t>(std::ftell(file)) / partition_table::SECTOR_SIZE;
@@ -24,6 +26,7 @@ public:
 		file_ = file;
 	}
 	std::uint64_t sectors() const override { return sectors_; }
+	std::uint32_t block_sectors() const override { return block_sectors_; }
 	bool read(const std::uint64_t lba, std::uint8_t *sector) override
 	{
 		return lba < file_sectors_
@@ -35,6 +38,7 @@ private:
 	std::FILE *file_ = nullptr;
 	std::uint64_t file_sectors_ = 0;
 	std::uint64_t sectors_ = 0;
+	std::uint32_t block_sectors_;
 };
 
 // A GUID as text, from its mixed-endian bytes on disk
@@ -64,8 +68,8 @@ const char *scheme_name(const partition_table::Scheme scheme)
 
 int main(const int argc, char **argv)
 {
-	if (argc != 2 && argc != 3) {
-		std::fprintf(stderr, "usage: partitions_dump IMAGE [SECTORS]\n");
+	if (argc < 2 || argc > 4) {
+		std::fprintf(stderr, "usage: partitions_dump IMAGE [SECTORS [BLOCK]]\n");
 		return 2;
 	}
 	std::FILE *file = std::fopen(argv[1], "rb");
@@ -73,7 +77,8 @@ int main(const int argc, char **argv)
 		std::perror(argv[1]);
 		return 2;
 	}
-	FileReader reader{file, argc == 3 ? std::strtoull(argv[2], nullptr, 0) : 0};
+	FileReader reader{file, argc > 2 ? std::strtoull(argv[2], nullptr, 0) : 0,
+		argc > 3 ? static_cast<std::uint32_t>(std::strtoul(argv[3], nullptr, 0)) : partition_table::SECTOR_SIZE};
 	std::vector<partition_table::Partition> found(partition_table::MAX_PARTITIONS);
 	const auto table = partition_table::read(reader, found);
 	std::printf("{\"label\": \"%s\", \"flags\": %u, \"partitions\": [", scheme_name(table.scheme), table.flags);

@@ -55,7 +55,8 @@ bool read_header(SectorReader &reader, const std::uint64_t lba, Header &header)
 	return header.my_lba == lba && header.first_usable <= header.last_usable && header.last_usable < disk_sectors
 		&& detail::is_valid_entry_size(header.entry_size) && header.entry_count != 0
 		&& header.entry_count <= detail::MAX_ENTRIES && header.entries_lba >= 2
-		&& header.entries_lba + array_sectors(header) <= disk_sectors;
+		&& header.entries_lba < disk_sectors
+		&& (array_sectors(header) + reader.block_sectors() - 1) / reader.block_sectors() <= disk_sectors - header.entries_lba;
 }
 
 Partition partition_of(const std::uint8_t *entry, const std::uint32_t index)
@@ -104,7 +105,7 @@ bool read_array(SectorReader &reader, const Header &header, Collector *collector
 	std::uint8_t sector[SECTOR_SIZE];
 	std::uint32_t index = 0;
 	for (std::uint64_t i = 0; i < array_sectors(header); ++i) {
-		if (!reader.read(header.entries_lba + i, sector)) {
+		if (!reader.read_within(header.entries_lba, i, sector)) {
 			if (collector != nullptr) {
 				collector->clear();
 			}

@@ -11,8 +11,7 @@
 namespace qos::storage::ahci_port::detail {
 
 constexpr std::uint32_t PAGE_SIZE = 4096;
-constexpr std::uint32_t SECTOR_SIZE = 512;
-constexpr std::uint32_t MAX_SECTORS_PER_COMMAND = AhciPort::BOUNCE_SIZE / SECTOR_SIZE;
+constexpr std::uint32_t SECTOR_SIZE = logical_sectors::SECTOR;
 
 // Where the port's structures lie in its DMA page: the command list
 // (1KB-aligned), the FIS receive area (256-byte aligned), the command
@@ -254,9 +253,15 @@ bool AhciPort::identify()
 	if ((word(83) & LBA48_SUPPORTED) == 0) {
 		return false;
 	}
-	// Words 100-103: the LBA48 sector count
+	const auto block_bytes = logical_sectors::size_in(word(106), word(117), word(118));
+	if (!logical_sectors::is_usable(block_bytes, BOUNCE_SIZE)) {
+		return false;
+	}
+	block_sectors_ = static_cast<std::uint32_t>(block_bytes / detail::SECTOR_SIZE);
+	// Words 100-103: the LBA48 count of its own sectors
 	sectors_ = word(100) | static_cast<std::uint64_t>(word(101)) << 16 | static_cast<std::uint64_t>(word(102)) << 32
 		| static_cast<std::uint64_t>(word(103)) << 48;
+	sectors_ *= block_sectors_;
 	return sectors_ != 0;
 }
 
@@ -270,38 +275,34 @@ std::string_view AhciPort::model() const
 	return {model_, model_length_};
 }
 
-bool AhciPort::read(std::uint64_t lba, std::uint32_t count, void *buffer)
+std::uint32_t AhciPort::block_sectors() const
 {
-	auto *out = static_cast<std::uint8_t *>(buffer);
-	while (count > 0) {
-		const auto chunk = count < detail::MAX_SECTORS_PER_COMMAND ? count : detail::MAX_SECTORS_PER_COMMAND;
-		const auto bytes = chunk * detail::SECTOR_SIZE;
-		if (!run(ahci::ATA_READ_DMA_EXT, lba, chunk, bytes, false)) {
-			return false;
-		}
-		memcpy(out, bounce_, bytes);
-		out += bytes;
-		lba += chunk;
-		count -= chunk;
-	}
-	return true;
+	return block_sectors_;
 }
 
-bool AhciPort::write(std::uint64_t lba, std::uint32_t count, const void *buffer)
+std::span<std::uint8_t> AhciPort::buffer()
 {
-	const auto *in = static_cast<const std::uint8_t *>(buffer);
-	while (count > 0) {
-		const auto chunk = count < detail::MAX_SECTORS_PER_COMMAND ? count : detail::MAX_SECTORS_PER_COMMAND;
-		const auto bytes = chunk * detail::SECTOR_SIZE;
-		memcpy(bounce_, in, bytes);
-		if (!run(ahci::ATA_WRITE_DMA_EXT, lba, chunk, bytes, true)) {
-			return false;
-		}
-		in += bytes;
-		lba += chunk;
-		count -= chunk;
-	}
-	return true;
+	return {bounce_, BOUNCE_SIZE};
+}
+
+bool AhciPort::read_blocks(const std::uint64_t block, const std::uint32_t blocks)
+{
+	return run(ahci::ATA_READ_DMA_EXT, block, blocks, blocks * block_sectors_ * detail::SECTOR_SIZE, false);
+}
+
+bool AhciPort::write_blocks(const std::uint64_t block, const std::uint32_t blocks)
+{
+	return run(ahci::ATA_WRITE_DMA_EXT, block, blocks, blocks * block_sectors_ * detail::SECTOR_SIZE, true);
+}
+
+bool AhciPort::read(const std::uint64_t lba, const std::uint32_t count, void *buffer)
+{
+	return logical_sectors::read(*this, block_sectors_, lba, count, static_cast<std::uint8_t *>(buffer));
+}
+
+bool AhciPort::write(const std::uint64_t lba, const std::uint32_t count, const void *buffer)
+{
+	return logical_sectors::write(*this, block_sectors_, lba, count, static_cast<const std::uint8_t *>(buffer));
 }
 
 bool AhciPort::flush()
@@ -338,6 +339,8 @@ std::uint32_t AhciPort::report(const ata::Report kind, const std::span<std::uint
 		out[0] = is_exceeded ? ata::SMART_EXCEEDED : ata::SMART_PASSED;
 		return 1;
 	}
+	case ata::Report::NVME_HEALTH:
+		break;
 	}
 	return 0;
 }

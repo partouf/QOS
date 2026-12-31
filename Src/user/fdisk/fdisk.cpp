@@ -43,7 +43,7 @@ constexpr int WRONG_ARGUMENTS = 2;
 constexpr int REFUSED = 3;
 constexpr int NO_ROOM = 4;
 
-constexpr std::uint64_t GPT_RESERVED = 34;	// protective MBR, header and 32 sectors of entries
+constexpr std::uint64_t GPT_ENTRY_SECTORS = 32;
 constexpr std::uint64_t MBR_REACH = std::uint64_t{1} << 32;
 constexpr std::uint64_t GPT_LEGACY_BOOTABLE = 1u << 2;	// what "active" sets on GPT
 
@@ -118,7 +118,7 @@ std::string_view reason(const ata::Change change)
 	switch (change) {
 	case ata::Change::DONE: return "done"sv;
 	case ata::Change::NO_DISK: return "no such disk"sv;
-	case ata::Change::READ_ONLY: return "the disk is only read (QOS booted from memory: allow_writes first)"sv;
+	case ata::Change::READ_ONLY: return "the disk is only read (its driver can't write, or QOS booted from memory: allow_writes first)"sv;
 	case ata::Change::UNREADABLE: return "the table's sectors can't be read"sv;
 	case ata::Change::WRITE_FAILED: return "writing the disk failed"sv;
 	case ata::Change::NO_TABLE: return "the disk has no partition table: fdisk DISK new mbr|gpt"sv;
@@ -133,6 +133,7 @@ std::string_view reason(const ata::Change change)
 	case ata::Change::HOLDS_ROOT: return "it would change the root's file system or its partition"sv;
 	case ata::Change::MOUNTED: return "it would change a mounted volume or its partition"sv;
 	case ata::Change::NO_RANDOMNESS: return "no random numbers for its GUIDs"sv;
+	case ata::Change::NOT_WHOLE_BLOCKS: return "this disk has blocks of more than 512 bytes: the start and size must be whole ones (4096 bytes: multiples of 8 sectors)"sv;
 	case ata::Change::BAD_REQUEST: return "a request ata doesn't understand"sv;
 	}
 	return "refused"sv;
@@ -164,14 +165,15 @@ int report(const ata::Change change, const std::string_view command, const std::
 struct Disk {
 	std::uint32_t number;
 	ata::Table table;
+	std::uint64_t block_sectors;
 	std::vector<ata::Partition> partitions;
 	std::optional<free_space::Range> root;
 };
 
 std::optional<Disk> read_disk(const std::uint32_t number)
 {
-	Disk disk{number, {}, {}, std::nullopt};
 	const auto id = static_cast<ata::Disk>(number);
+	Disk disk{number, {}, ata::block_sectors(id), {}, std::nullopt};
 	if (number >= ata::DISKS || ata::sectors(id) == 0 || !ata::table(id, disk.table)) {
 		return std::nullopt;
 	}
@@ -188,16 +190,18 @@ std::optional<Disk> read_disk(const std::uint32_t number)
 	return disk;
 }
 
-// Where partitions may lie: past sector 0 on MBR (as far as 32 bits reach),
-// between the GPT's own sectors at both ends
-free_space::Range usable_area(const ata::Table &table)
+// Where partitions may lie: past block 0 on MBR (as far as 32 bits reach),
+// between the GPT's own blocks at both ends
+free_space::Range usable_area(const Disk &disk)
 {
-	const auto sectors = table.disk_sectors;
-	if (table.scheme == ata::Scheme::GPT) {
-		return sectors > 2 * GPT_RESERVED ? free_space::Range{GPT_RESERVED, sectors - 2 * GPT_RESERVED + 1}
-						: free_space::Range{0, 0};
+	const auto sectors = disk.table.disk_sectors;
+	const auto block = disk.block_sectors;
+	if (disk.table.scheme == ata::Scheme::GPT) {
+		const auto at_end = block + (GPT_ENTRY_SECTORS + block - 1) / block * block;	// a header and the entries
+		const auto at_start = block + at_end;	// the protective MBR too
+		return sectors > at_start + at_end ? free_space::Range{at_start, sectors - at_start - at_end} : free_space::Range{0, 0};
 	}
-	return free_space::Range{1, std::min(sectors, MBR_REACH) - 1};
+	return free_space::Range{block, std::min(sectors, MBR_REACH * block) - block};
 }
 
 std::vector<free_space::Range> free_gaps(const Disk &disk)
@@ -209,7 +213,7 @@ std::vector<free_space::Range> free_gaps(const Disk &disk)
 	if (disk.root) {
 		taken.push_back(*disk.root);
 	}
-	return free_space::gaps(usable_area(disk.table), taken);
+	return free_space::gaps(usable_area(disk), taken);
 }
 
 bool overlaps(const ata::Partition &partition, const free_space::Range &range)

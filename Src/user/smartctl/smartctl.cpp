@@ -6,13 +6,18 @@
 // Only reads. Exit code 0: every disk that answered is healthy; 1: one
 // reports a threshold exceeded, or an attribute at or below its threshold;
 // 2: no disk answered (IDE disks can't be asked yet).
+// An NVMe disk has a health log instead (ata::Report::NVME_HEALTH).
 #include "qos/modules/ata.h"
 #include "qos/runtime/print.h"
 #include "qos/runtime/program.h"
 
 #include <algorithm>
 #include <charconv>
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
+#include <iterator>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -155,6 +160,43 @@ bool print_smart(const ata::Disk disk)
 	return is_healthy;
 }
 
+// An NVMe disk's health (NVM Express Base Specification, 5.14.1.2);
+// nothing if the disk isn't one or doesn't answer, else whether it is well
+std::optional<bool> print_nvme(const ata::Disk disk, const std::uint32_t number)
+{
+	std::uint8_t log[ata::REPORT_SIZE];
+	if (ata::report(disk, ata::Report::NVME_HEALTH, std::as_writable_bytes(std::span{log})) != ata::REPORT_SIZE) {
+		return std::nullopt;
+	}
+	// The counters are 16 bytes; their lower 8 are plenty
+	const auto counter = [&log](const std::uint32_t offset) {
+		std::uint64_t value;
+		std::memcpy(&value, log + offset, sizeof(value));
+		return value;
+	};
+	constexpr std::int32_t KELVIN = 273;
+	const auto warnings = log[0];
+	const auto temperature = log[1] | log[2] << 8;
+	char model[40];
+	const auto length = ata::model(disk, model);
+	qos::runtime::println("disk {}: {} (NVMe), {} sectors ({}GB)", number, std::string_view{model, std::min<std::size_t>(length, sizeof(model))},
+		ata::sectors(disk), std::uint64_t{ata::sectors(disk)} * 512 / 1000000000);
+	qos::runtime::println("  health: {}", warnings == 0 ? "PASSED"sv : "WARNING"sv);
+	constexpr std::string_view WARNINGS[] = {"little spare space left", "temperature out of range", "its reliability is degraded",
+		"it can only be read now", "the backup of its memory failed"};
+	for (std::uint32_t bit = 0; bit < std::size(WARNINGS); ++bit) {
+		if ((warnings & 1u << bit) != 0) {
+			qos::runtime::println("    {}", WARNINGS[bit]);
+		}
+	}
+	qos::runtime::println("  temperature {} C, spare {}% (at least {}%), used {}% of its life", temperature - KELVIN, log[3], log[4], log[5]);
+	constexpr std::uint64_t UNIT = 512 * 1000;	// of the data counters
+	qos::runtime::println("  read {}GB, written {}GB", counter(32) * UNIT / 1000000000, counter(48) * UNIT / 1000000000);
+	qos::runtime::println("  power cycles {}, power-on hours {}, unsafe shutdowns {}, media errors {}, errors logged {}",
+		counter(112), counter(128), counter(144), counter(160), counter(176));
+	return warnings == 0;
+}
+
 } // namespace smartctl::detail
 
 int main()
@@ -174,6 +216,11 @@ int main()
 	for (std::uint32_t number = 0; number < ata::DISKS; ++number) {
 		const auto disk = static_cast<ata::Disk>(number);
 		if ((only != ata::DISKS && number != only) || ata::sectors(disk) == 0) {
+			continue;
+		}
+		if (const auto is_well = detail::print_nvme(disk, number)) {
+			++answered;
+			is_healthy = *is_well && is_healthy;
 			continue;
 		}
 		if (!detail::print_identity(disk, number)) {

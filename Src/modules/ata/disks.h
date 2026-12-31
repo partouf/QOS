@@ -22,7 +22,11 @@ namespace ata::disks {
 // the topic couldn't be made
 bool start(const qos::module_api::Environment &environment);
 
+// Another module's disk at the next free number; false if there is none
+bool add(const AddedDisk &disk);
+
 std::uint64_t sectors(Disk disk);	// 0: no such disk
+std::uint32_t block_sectors(Disk disk);	// ata::block_sectors
 std::string_view model(Disk disk);	// "" if there is none
 bool read(Disk disk, std::uint64_t lba, std::uint32_t count, std::span<std::byte> buffer);
 // Never the boot sector

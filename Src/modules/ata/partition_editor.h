@@ -38,7 +38,8 @@ enum class Result : std::uint8_t {
 	LOGICAL,	// a logical partition, or an extended one with logical ones in it
 	BAD_TYPE,	// type 0, an extended or protective MBR type, a zero GUID
 	BAD_NAME,	// longer than 36 characters, or not ASCII
-	DISK_TOO_SMALL,	// for a GPT: its two copies and a sector between
+	DISK_TOO_SMALL,	// for a GPT: its two copies and a block between
+	NOT_WHOLE_BLOCKS,	// the disk's own blocks are larger than a sector
 };
 
 constexpr std::uint32_t GPT_ENTRIES = 128;	// in a new GPT
@@ -109,25 +110,29 @@ private:
 		std::uint64_t sectors;
 	};
 
-	bool is_free(std::uint64_t first, std::uint64_t sectors, std::uint32_t except_number) const;
+	bool is_free(std::uint64_t first, std::uint64_t blocks, std::uint32_t except_number) const;
 	std::uint8_t *mbr_entry(std::uint32_t number);
 	const std::uint8_t *mbr_entry(std::uint32_t number) const;
 	std::uint8_t *gpt_entry(std::uint32_t number);
 	Result load_gpt(partition_table::SectorReader &reader);
 	bool load_array(partition_table::SectorReader &reader, std::uint64_t header_lba);
-	std::uint64_t gpt_array_sectors() const;
+	std::uint64_t gpt_array_blocks() const;
 	std::uint64_t gpt_last_usable() const;
 	std::vector<std::uint8_t> gpt_header(bool is_primary, std::uint32_t entries_crc) const;
 	std::vector<Range> written() const;
 
-	std::uint64_t disk_sectors_ = 0;
+	// The table as it counts itself, in the disk's own blocks
+	std::vector<partition_table::Partition> own_partitions() const;
+
+	std::uint32_t block_sectors_ = 1;
+	std::uint64_t disk_blocks_ = 0;
 	partition_table::Scheme loaded_scheme_ = partition_table::Scheme::NONE;
 	partition_table::Scheme scheme_ = partition_table::Scheme::NONE;
 	std::vector<partition_table::Partition> loaded_;
 	std::uint8_t sector0_[partition_table::SECTOR_SIZE] = {};
 	// MBR: its logical partitions, kept as they are
-	std::vector<partition_table::Partition> logical_;
-	// GPT
+	std::vector<partition_table::Partition> logical_;	// (in blocks)
+	// GPT (first_usable_, entries_lba_ and old_backup_header_ in blocks)
 	std::uint8_t disk_guid_[16] = {};
 	std::uint64_t first_usable_ = 0;
 	std::uint64_t entries_lba_ = 0;	// the primary array's

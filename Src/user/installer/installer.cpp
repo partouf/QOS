@@ -151,12 +151,17 @@ int install(const Options &options)
 		qos::runtime::println("installer: disk {} has partitions: left as it is (--erase to install over them)", *number);
 		return REFUSED;
 	}
+	if (ata::block_sectors(disk) != 1) {
+		qos::runtime::println("installer: disk {} has blocks of more than 512 bytes: QOS can't start from it yet", *number);
+		return REFUSED;
+	}
 	const auto volume_sectors = root.sectors;
 	if (table.disk_sectors < volume_sectors) {
 		qos::runtime::println("installer: disk {} is smaller than QOS's volume ({} sectors)", *number, volume_sectors);
 		return REFUSED;
 	}
 	if (!ata::allow_writes(disk)) {	// (sector 0 can't be read raw before it either)
+		qos::runtime::println("installer: disk {} can't be written: its driver only reads", *number);
 		return REFUSED;
 	}
 	const auto signature = boot_volume::signature_of(*number);

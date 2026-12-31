@@ -59,6 +59,11 @@ std::uint32_t ata::sectors(const Disk disk)
 	return std::min<std::uint64_t>(disks::sectors(disk), 0xFFFFFFFFu);	// what commands reach
 }
 
+std::uint32_t ata::block_sectors(const Disk disk)
+{
+	return disks::block_sectors(disk);
+}
+
 std::uint32_t ata::model(const Disk disk, const std::span<char> name)
 {
 	const auto text = disks::model(disk);
@@ -143,6 +148,13 @@ std::uint32_t ata::report(const Disk disk, const Report kind, const std::span<st
 	const auto given = disks::report(disk, kind, bytes);
 	memcpy(out.data(), bytes, given);
 	return given;
+}
+
+bool ata::add_disk(const std::span<const char> disk)
+{
+	AddedDisk given;
+	return detail::copied(disk, given) && given.sectors != 0 && given.block_sectors != 0 && given.read != nullptr && given.model_length <= sizeof(given.model)
+		&& disks::add(given);
 }
 
 bool ata::allow_writes(const Disk disk)
@@ -243,12 +255,15 @@ constexpr std::uint32_t MODULES_CLEARANCE_AND_UP = qos::module_api::up_to_cleara
 
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<ata::sectors>("sectors"),
+	qos::module_api::export_function<ata::block_sectors>("block_sectors"),
 	qos::module_api::export_function<ata::model>("model"),
 	qos::module_api::export_function<ata::read>("read", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<ata::write>("write", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<ata::write_boot>("write_boot", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<ata::flush>("flush", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<ata::report>("report"),
+	qos::module_api::export_function<static_cast<bool (*)(std::span<const char>)>(ata::add_disk)>("add_disk",
+		qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<ata::history>("history", qos::module_api::up_to_clearance(programs::CLEARANCE_DAEMONS)),
 	qos::module_api::export_function<static_cast<bool (*)(Disk, std::span<char>)>(ata::table)>("table"),
 	qos::module_api::export_function<static_cast<bool (*)(Disk, std::uint32_t, std::span<char>)>(ata::partition)>(

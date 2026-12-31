@@ -30,8 +30,8 @@ std::uint32_t mapped();
 // memory::map_device(address_low, address_high, size) -> where a device's
 // memory (registers: a PCI BAR, ...) at that physical address is now
 // mapped, uncached and writable, in the kernel area, for good; 0 if it is
-// RAM, above 4GB (address_high not 0: not yet), empty or the window (32MB)
-// is full. Reads and writes there go to the device: use volatile accesses
+// RAM, past what the processor addresses, empty or the window (32MB) is
+// full. Reads and writes there go to the device: use volatile accesses
 // of the width the device wants.
 std::uintptr_t map_device(std::uint32_t address_low, std::uint32_t address_high, std::uint32_t size);
 

@@ -138,10 +138,13 @@ std::uint32_t usable_frames;
 // under this lock (only for the bits, never while mapping)
 constinit SpinLock frame_lock;
 
-// What lies behind the highest address an entry can have: the processor's
-// physical address bits (CPUID 0x80000008, else 36 with PAE), and frame
-// numbers of 32 bits
-std::uint64_t end_of_reach()
+} // namespace qos::frames::detail
+
+using namespace qos::frames::detail;
+
+namespace qos::frames {
+
+QOS_CALL std::uint64_t end_of_reach()
 {
 	constexpr std::uint32_t ADDRESS_SIZES = 0x80000008;
 	constexpr std::uint32_t USUAL_BITS = 36;
@@ -153,12 +156,6 @@ std::uint64_t end_of_reach()
 	const auto bits = __get_cpuid(ADDRESS_SIZES, &eax, &ebx, &ecx, &edx) != 0 ? eax & 0xFF : USUAL_BITS;
 	return std::uint64_t{1} << (bits < MOST_BITS ? bits : MOST_BITS);
 }
-
-} // namespace qos::frames::detail
-
-using namespace qos::frames::detail;
-
-namespace qos::frames {
 
 QOS_CALL void init(const BootInfo &info)
 {

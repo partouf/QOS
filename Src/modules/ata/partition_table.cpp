@@ -118,8 +118,9 @@ bool is_empty_mbr(const std::uint8_t *sector0)
 	return true;
 }
 
-Table read(SectorReader &reader, const std::span<Partition> out)
+Table read(SectorReader &disk, const std::span<Partition> out)
 {
+	BlockReader reader{disk};
 	Table table{};
 	std::uint8_t sector0[SECTOR_SIZE];
 	if (reader.sectors() == 0 || !reader.read(0, sector0) || !has_boot_signature(sector0)) {
@@ -153,6 +154,10 @@ Table read(SectorReader &reader, const std::span<Partition> out)
 	}
 	table.count = table.scheme == Scheme::NONE ? 0 : collector.count();
 	table.flags = collector.flags();
+	for (auto &partition : out.first(table.count)) {
+		partition.first_sector *= disk.block_sectors();
+		partition.sectors *= disk.block_sectors();
+	}
 	return table;
 }
 

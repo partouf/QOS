@@ -2,9 +2,10 @@
 //
 // Disks 0-3 are the four IDE positions (IdeDrive: the legacy ports), the
 // ones after them the SATA disks on AHCI ports (AhciPort), in the order
-// pci lists the controllers. Every disk is a Drive (drive.h).
+// pci lists the controllers, then those other modules add. Every disk is a Drive (drive.h).
 #include "disks.h"
 
+#include "added_drive.h"
 #include "ahci_controller.h"
 #include "block_cache.h"
 #include "ide_drive.h"
@@ -52,6 +53,7 @@ qos::storage::IdeDrive ide_drives[IDE_DISKS] = {
 qos::storage::Drive *drives[ata::DISKS];	// nullptr: no disk at that number
 constinit qos::storage::BlockCache cache;	// zero: .bss
 constinit qos::storage::PartitionMap partitions;
+qos::SpinLock adding_lock;	// a free number found and taken
 
 // The exports' Table and Partition carry the reader's values
 namespace partition_table = qos::storage::partition_table;
@@ -137,7 +139,7 @@ qos::storage::Drive *drive(const Disk disk)
 qos::storage::Drive *writable_drive(const Disk disk)
 {
 	auto *found = drive(disk);
-	return found != nullptr && (!is_read_only || is_allowed[number_of(disk)]) ? found : nullptr;
+	return found != nullptr && found->is_writable() && (!is_read_only || is_allowed[number_of(disk)]) ? found : nullptr;
 }
 
 void find_disks()
@@ -198,10 +200,31 @@ bool start(const qos::module_api::Environment &environment)
 	return uptime::in_background(&detail::flush_late_writes, 0);	// no disks is fine too
 }
 
+bool add(const AddedDisk &disk)
+{
+	const qos::SpinLock::HoldKeepingInterrupts hold{detail::adding_lock};
+	for (std::uint32_t number = detail::IDE_DISKS; number < ata::DISKS; ++number) {
+		if (detail::drives[number] != nullptr) {
+			continue;
+		}
+		auto *const added = new qos::storage::AddedDrive{disk};
+		detail::partitions.read(number, *added, detail::cache);
+		detail::drives[number] = added;
+		return true;
+	}
+	return false;
+}
+
 std::uint64_t sectors(const Disk disk)
 {
 	const auto *found = detail::drive(disk);
 	return found != nullptr ? found->sectors() : 0;
+}
+
+std::uint32_t block_sectors(const Disk disk)
+{
+	const auto *found = detail::drive(disk);
+	return found != nullptr ? found->block_sectors() : 0;
 }
 
 std::string_view model(const Disk disk)
@@ -282,7 +305,8 @@ bool flush_all()
 
 bool allow_writes(const Disk disk, const std::uint32_t program)
 {
-	if (detail::drive(disk) == nullptr) {
+	const auto *const found = detail::drive(disk);
+	if (found == nullptr || !found->is_writable()) {
 		return false;
 	}
 	if (detail::writable_drive(disk) == nullptr) {

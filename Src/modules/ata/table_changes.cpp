@@ -25,6 +25,7 @@ public:
 	explicit DiskReader(const Disk disk) : disk_{disk} {}
 
 	std::uint64_t sectors() const override { return disks::sectors(disk_); }
+	std::uint32_t block_sectors() const override { return disks::block_sectors(disk_); }
 	bool read(const std::uint64_t lba, std::uint8_t *sector) override
 	{
 		return disks::read(disk_, lba, 1, std::span{reinterpret_cast<std::byte *>(sector), partition_table::SECTOR_SIZE});
@@ -59,6 +60,8 @@ Change change_of(const partition_editor::Result result)
 		return Change::BAD_NAME;
 	case partition_editor::Result::DISK_TOO_SMALL:
 		return Change::DISK_TOO_SMALL;
+	case partition_editor::Result::NOT_WHOLE_BLOCKS:
+		return Change::NOT_WHOLE_BLOCKS;
 	}
 	return Change::BAD_REQUEST;
 }

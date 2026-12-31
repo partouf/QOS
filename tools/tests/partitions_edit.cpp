@@ -7,7 +7,8 @@
 //   remove N
 //   type N TYPE
 //   active N
-// Exits with 0, or 1 and the editor's result.
+// FIRST and SECTORS are 512-byte sectors; BLOCK_BYTES=4096 in the
+// environment: a disk with such blocks. Exits with 0, or 1 and the editor's result.
 #include "partition_editor.h"
 #include "partition_table.h"
 
@@ -25,12 +26,13 @@ namespace partition_editor = qos::storage::partition_editor;
 
 class FileDisk final : public partition_table::SectorReader {
 public:
-	explicit FileDisk(std::FILE *file) : file_{file}
+	FileDisk(std::FILE *file, const std::uint32_t block_sectors) : file_{file}, block_sectors_{block_sectors}
 	{
 		std::fseek(file, 0, SEEK_END);
 		sectors_ = static_cast<std::uint64_t>(std::ftell(file)) / partition_table::SECTOR_SIZE;
 	}
 	std::uint64_t sectors() const override { return sectors_; }
+	std::uint32_t block_sectors() const override { return block_sectors_; }
 	bool read(const std::uint64_t lba, std::uint8_t *sector) override
 	{
 		return lba < sectors_ && std::fseek(file_, static_cast<long>(lba * partition_table::SECTOR_SIZE), SEEK_SET) == 0
@@ -44,6 +46,7 @@ public:
 
 private:
 	std::FILE *file_;
+	std::uint32_t block_sectors_;
 	std::uint64_t sectors_ = 0;
 };
 
@@ -96,7 +99,8 @@ int main(const int argc, char **argv)
 	if (file == nullptr) {
 		return 2;
 	}
-	FileDisk disk{file};
+	const char *const block_bytes = std::getenv("BLOCK_BYTES");
+	FileDisk disk{file, block_bytes != nullptr ? static_cast<std::uint32_t>(std::atoi(block_bytes)) / partition_table::SECTOR_SIZE : 1};
 	partition_editor::Editor editor;
 	auto result = editor.load(disk);
 	const std::string_view command = argv[2];

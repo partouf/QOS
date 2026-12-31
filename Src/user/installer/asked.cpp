@@ -191,7 +191,11 @@ bool carry_out(const questions::Answers &answers, const std::uint32_t volume_sec
 {
 	const auto entries = layout::entries_of(answers.volumes, answers.table.disk_sectors);
 	const auto signature = new_signature();
-	if (!entries || !signature || !ata::allow_writes(static_cast<ata::Disk>(answers.disk))) {
+	if (!entries || !signature) {
+		return false;
+	}
+	if (!ata::allow_writes(static_cast<ata::Disk>(answers.disk))) {
+		qos::runtime::println("installer: disk {} can't be written: its driver only reads", answers.disk);
 		return false;
 	}
 	return boot_volume::write_table(answers.disk, answers.table, *signature, *entries) && make_volumes(answers) && place_certificates() && make_user(answers)

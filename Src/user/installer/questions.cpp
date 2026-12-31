@@ -85,6 +85,8 @@ std::optional<Disk> ask_disk(const std::vector<Disk> &found)
 		}
 		if (chosen == found.end()) {
 			qos::runtime::println("There is no disk \"{}\" in the list above.", *answer);
+		} else if (ata::block_sectors(static_cast<ata::Disk>(chosen->number)) != 1) {
+			qos::runtime::println("Disk {} has blocks of more than 512 bytes: QOS can't start from it yet.", *answer);
 		} else if (chosen->table.disk_sectors < layout::FIRST_FREE + layout::LEAST_SECTORS) {
 			qos::runtime::println("Disk {} is too small: it takes {}.", *answer, layout::size_text(layout::FIRST_FREE + layout::LEAST_SECTORS));
 		} else {

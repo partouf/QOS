@@ -10,7 +10,6 @@
 namespace qos::device_memory::detail {
 
 constexpr std::uint32_t FLAGS = paging::WRITABLE | paging::CACHE_DISABLE | paging::WRITE_THROUGH | paging::NO_EXECUTE;
-constexpr std::uint64_t FOUR_GB = 0x100000000;	// no device here has anything above
 
 const BootInfo *boot_info;
 SpinLock lock;	// next and the mapping of a new range
@@ -50,7 +49,7 @@ bool is_usable_ram(const std::uint64_t start, const std::uint64_t end)
 std::uintptr_t map_device(const std::uint64_t physical, const std::uint32_t size, const std::uint32_t flags)
 {
 	const std::uint64_t end = physical + size;
-	if (size == 0 || end > FOUR_GB || boot_info == nullptr || is_usable_ram(physical, end)) {
+	if (size == 0 || end < physical || end > frames::end_of_reach() || boot_info == nullptr || is_usable_ram(physical, end)) {
 		return 0;
 	}
 	const std::uint32_t in_page = physical & (paging::PAGE_SIZE - 1);

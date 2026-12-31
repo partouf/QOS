@@ -127,8 +127,9 @@ void mark_random_guid(std::uint8_t (&guid)[16])
 
 Result Editor::load(partition_table::SectorReader &reader)
 {
-	disk_sectors_ = reader.sectors();
-	if (disk_sectors_ == 0 || !reader.read(0, sector0_)) {
+	block_sectors_ = reader.block_sectors();
+	disk_blocks_ = reader.sectors() / block_sectors_;
+	if (disk_blocks_ == 0 || !reader.read(0, sector0_)) {
 		return Result::UNREADABLE;
 	}
 	std::vector<partition_table::Partition> found(partition_table::MAX_PARTITIONS);
@@ -143,10 +144,16 @@ Result Editor::load(partition_table::SectorReader &reader)
 		for (const auto &partition : loaded_) {
 			if ((partition.flags & partition_table::LOGICAL) != 0) {
 				logical_.push_back(partition);
+				logical_.back().first_sector /= block_sectors_;
+				logical_.back().sectors /= block_sectors_;
 			}
 		}
 	}
-	return scheme_ == partition_table::Scheme::GPT ? load_gpt(reader) : Result::DONE;
+	if (scheme_ != partition_table::Scheme::GPT) {
+		return Result::DONE;
+	}
+	partition_table::BlockReader blocks{reader};
+	return load_gpt(blocks);
 }
 
 Result Editor::load_gpt(partition_table::SectorReader &reader)
@@ -156,16 +163,16 @@ Result Editor::load_gpt(partition_table::SectorReader &reader)
 		&& load_array(reader, partition_table::gpt::PRIMARY_LBA)) {
 		old_backup_header_ = primary.alternate_lba;
 		entries_lba_ = primary.entries_lba;
-	} else if (load_array(reader, disk_sectors_ - 1)) {
-		old_backup_header_ = disk_sectors_ - 1;
+	} else if (load_array(reader, disk_blocks_ - 1)) {
+		old_backup_header_ = disk_blocks_ - 1;
 		entries_lba_ = partition_table::gpt::PRIMARY_LBA + 1;	// where the primary's array belongs
 	} else {
 		return Result::UNREADABLE;	// the reader found one valid: it can't be read now
 	}
-	if (entries_lba_ + gpt_array_sectors() > first_usable_ || disk_sectors_ < 2 * (gpt_array_sectors() + 1) + 1) {
+	if (entries_lba_ + gpt_array_blocks() > first_usable_ || disk_blocks_ < 2 * (gpt_array_blocks() + 1) + 1) {
 		return Result::OUT_OF_BOUNDS;
 	}
-	for (const auto &partition : partitions()) {
+	for (const auto &partition : own_partitions()) {
 		if (partition.first_sector + partition.sectors - 1 > gpt_last_usable()) {
 			return Result::OUT_OF_BOUNDS;
 		}
@@ -183,7 +190,7 @@ bool Editor::load_array(partition_table::SectorReader &reader, const std::uint64
 	const std::size_t bytes = std::size_t{header.entry_count} * header.entry_size;
 	std::vector<std::uint8_t> array(sectors * detail::SECTOR);
 	for (std::uint64_t i = 0; i < sectors; ++i) {
-		if (!reader.read(header.entries_lba + i, array.data() + i * detail::SECTOR)) {
+		if (!reader.read_within(header.entries_lba, i, array.data() + i * detail::SECTOR)) {
 			return false;
 		}
 	}
@@ -218,20 +225,20 @@ Result Editor::create_gpt(const std::uint8_t (&disk_guid)[16])
 {
 	entry_count_ = GPT_ENTRIES;
 	entry_size_ = GPT_ENTRY_SIZE;
-	const auto array_sectors = gpt_array_sectors();
+	const auto array_blocks = gpt_array_blocks();
 	// MBR, header and array at the start, array and header at the end, a sector between
-	if (disk_sectors_ < 2 * (array_sectors + 1) + 2) {
+	if (disk_blocks_ < 2 * (array_blocks + 1) + 2) {
 		return Result::DISK_TOO_SMALL;
 	}
 	entries_.assign(std::size_t{entry_count_} * entry_size_, 0);
 	entries_lba_ = partition_table::gpt::PRIMARY_LBA + 1;
-	first_usable_ = entries_lba_ + array_sectors;
+	first_usable_ = entries_lba_ + array_blocks;
 	std::memcpy(disk_guid_, disk_guid, sizeof(disk_guid_));
 
 	// The protective MBR: one entry of type 0xEE over the disk (as far as 32 bits reach)
 	std::memset(sector0_ + partition_table::mbr::SIGNATURE_OFFSET, 0,
 		detail::SECTOR - partition_table::mbr::SIGNATURE_OFFSET);
-	const auto covered = std::min(disk_sectors_ - 1, detail::MBR_LIMIT - 1);
+	const auto covered = std::min(disk_blocks_ - 1, detail::MBR_LIMIT - 1);
 	detail::write_mbr_entry(sector0_ + partition_table::mbr::ENTRIES_OFFSET, 0,
 		partition_table::mbr::TYPE_GPT_PROTECTIVE, 1, covered);
 	detail::write_boot_signature(sector0_);
@@ -242,6 +249,16 @@ Result Editor::create_gpt(const std::uint8_t (&disk_guid)[16])
 }
 
 std::vector<partition_table::Partition> Editor::partitions() const
+{
+	auto result = own_partitions();
+	for (auto &partition : result) {
+		partition.first_sector *= block_sectors_;
+		partition.sectors *= block_sectors_;
+	}
+	return result;
+}
+
+std::vector<partition_table::Partition> Editor::own_partitions() const
 {
 	std::vector<partition_table::Partition> result;
 	if (scheme_ == partition_table::Scheme::MBR) {
@@ -272,11 +289,11 @@ std::vector<partition_table::Partition> Editor::partitions() const
 	return result;
 }
 
-bool Editor::is_free(const std::uint64_t first, const std::uint64_t sectors, const std::uint32_t except_number) const
+bool Editor::is_free(const std::uint64_t first, const std::uint64_t blocks, const std::uint32_t except_number) const
 {
-	for (const auto &partition : partitions()) {
+	for (const auto &partition : own_partitions()) {
 		if (partition.number != except_number
-			&& detail::overlaps(first, sectors, partition.first_sector, partition.sectors)) {
+			&& detail::overlaps(first, blocks, partition.first_sector, partition.sectors)) {
 			return false;
 		}
 	}
@@ -285,7 +302,7 @@ bool Editor::is_free(const std::uint64_t first, const std::uint64_t sectors, con
 		partition_table::mbr::read_entries(sector0_, entries);
 		for (const auto &entry : entries) {
 			if (entry.is_used() && partition_table::mbr::is_extended(entry.type)
-				&& detail::overlaps(first, sectors, entry.first_sector, entry.sectors)) {
+				&& detail::overlaps(first, blocks, entry.first_sector, entry.sectors)) {
 				return false;
 			}
 		}
@@ -313,35 +330,39 @@ std::uint8_t *Editor::gpt_entry(const std::uint32_t number)
 	return partition_table::gpt::is_unused(entry) ? nullptr : entry;
 }
 
-std::uint64_t Editor::gpt_array_sectors() const
+std::uint64_t Editor::gpt_array_blocks() const
 {
-	return (std::uint64_t{entry_count_} * entry_size_ + detail::SECTOR - 1) / detail::SECTOR;
+	const auto block_bytes = std::uint64_t{detail::SECTOR} * block_sectors_;
+	return (std::uint64_t{entry_count_} * entry_size_ + block_bytes - 1) / block_bytes;
 }
 
 // The backup header in the last sector, its array before it
 std::uint64_t Editor::gpt_last_usable() const
 {
-	return disk_sectors_ - 1 - gpt_array_sectors() - 1;
+	return disk_blocks_ - 1 - gpt_array_blocks() - 1;
 }
 
 Result Editor::add(const NewPartition &partition, std::uint32_t &number)
 {
-	const auto first = partition.first_sector;
-	const auto sectors = partition.sectors;
+	const auto first = partition.first_sector / block_sectors_;
+	const auto blocks = partition.sectors / block_sectors_;
 	if (scheme_ == partition_table::Scheme::NONE) {
 		return Result::NO_TABLE;
 	}
-	if (sectors == 0 || first + sectors < first) {
+	if (partition.sectors == 0 || partition.first_sector + partition.sectors < partition.first_sector) {
 		return Result::OUT_OF_BOUNDS;
+	}
+	if (partition.first_sector % block_sectors_ != 0 || partition.sectors % block_sectors_ != 0) {
+		return Result::NOT_WHOLE_BLOCKS;
 	}
 	if (scheme_ == partition_table::Scheme::MBR) {
 		if (!detail::is_valid_mbr_type(partition.mbr_type)) {
 			return Result::BAD_TYPE;
 		}
-		if (first < 1 || first + sectors > std::min(disk_sectors_, detail::MBR_LIMIT)) {
+		if (first < 1 || first + blocks > std::min(disk_blocks_, detail::MBR_LIMIT)) {
 			return Result::OUT_OF_BOUNDS;
 		}
-		if (!is_free(first, sectors, 0)) {
+		if (!is_free(first, blocks, 0)) {
 			return Result::OVERLAPS;
 		}
 		partition_table::mbr::Entry entries[partition_table::mbr::ENTRIES];
@@ -357,7 +378,7 @@ Result Editor::add(const NewPartition &partition, std::uint32_t &number)
 			}
 		}
 		detail::write_mbr_entry(mbr_entry(number), partition.is_active ? partition_table::mbr::STATUS_ACTIVE : 0,
-			partition.mbr_type, first, sectors);
+			partition.mbr_type, first, blocks);
 		return Result::DONE;
 	}
 	if (detail::is_zero_guid(partition.type_guid)) {
@@ -366,10 +387,10 @@ Result Editor::add(const NewPartition &partition, std::uint32_t &number)
 	if (!detail::is_valid_name(partition.name)) {
 		return Result::BAD_NAME;
 	}
-	if (first < first_usable_ || first + sectors - 1 > gpt_last_usable()) {
+	if (first < first_usable_ || first + blocks - 1 > gpt_last_usable()) {
 		return Result::OUT_OF_BOUNDS;
 	}
-	if (!is_free(first, sectors, 0)) {
+	if (!is_free(first, blocks, 0)) {
 		return Result::OVERLAPS;
 	}
 	std::uint32_t index = 0;
@@ -384,7 +405,7 @@ Result Editor::add(const NewPartition &partition, std::uint32_t &number)
 	std::memcpy(entry, partition.type_guid, 16);
 	std::memcpy(entry + 0x10, partition.unique_guid, 16);
 	detail::write_64(entry + 0x20, first);
-	detail::write_64(entry + 0x28, first + sectors - 1);
+	detail::write_64(entry + 0x28, first + blocks - 1);
 	detail::write_64(entry + 0x30, partition.is_active ? GPT_LEGACY_BOOTABLE : 0);
 	for (std::size_t i = 0; i < partition.name.size(); ++i) {	// UTF-16LE: ASCII as is
 		detail::write_16(entry + partition_table::gpt::ENTRY_NAME_OFFSET + 2 * i,
@@ -496,9 +517,9 @@ Result Editor::set_active(const std::uint32_t number, const bool is_active)
 
 std::vector<std::uint8_t> Editor::gpt_header(const bool is_primary, const std::uint32_t entries_crc) const
 {
-	const auto backup_header = disk_sectors_ - 1;
-	const auto backup_array = backup_header - gpt_array_sectors();
-	std::vector<std::uint8_t> sector(detail::SECTOR, 0);
+	const auto backup_header = disk_blocks_ - 1;
+	const auto backup_array = backup_header - gpt_array_blocks();
+	std::vector<std::uint8_t> sector(std::size_t{detail::SECTOR} * block_sectors_, 0);
 	auto *at = sector.data();
 	std::memcpy(at, partition_table::gpt::SIGNATURE, sizeof(partition_table::gpt::SIGNATURE));
 	detail::write_32(at + 0x08, detail::GPT_REVISION);
@@ -520,13 +541,14 @@ std::vector<std::uint8_t> Editor::gpt_header(const bool is_primary, const std::u
 std::vector<Run> Editor::runs() const
 {
 	std::vector<Run> result;
+	const auto block_bytes = std::size_t{detail::SECTOR} * block_sectors_;
 	const std::vector<std::uint8_t> sector0(std::begin(sector0_), std::end(sector0_));
 	if (scheme_ == partition_table::Scheme::MBR) {
 		result.push_back(Run{0, sector0});
 		if (is_clearing_gpt_) {	// the old GPT's headers, so nothing takes it for one
-			result.push_back(Run{partition_table::gpt::PRIMARY_LBA, std::vector<std::uint8_t>(detail::SECTOR, 0)});
-			if (old_backup_header_ > partition_table::gpt::PRIMARY_LBA && old_backup_header_ < disk_sectors_) {
-				result.push_back(Run{old_backup_header_, std::vector<std::uint8_t>(detail::SECTOR, 0)});
+			result.push_back(Run{partition_table::gpt::PRIMARY_LBA * block_sectors_, std::vector<std::uint8_t>(block_bytes, 0)});
+			if (old_backup_header_ > partition_table::gpt::PRIMARY_LBA && old_backup_header_ < disk_blocks_) {
+				result.push_back(Run{old_backup_header_ * block_sectors_, std::vector<std::uint8_t>(block_bytes, 0)});
 			}
 		}
 		return result;
@@ -535,13 +557,13 @@ std::vector<Run> Editor::runs() const
 		return result;
 	}
 	const auto crc = crc32::finish(crc32::update(crc32::START, entries_.data(), entries_.size()));
-	std::vector<std::uint8_t> array(gpt_array_sectors() * detail::SECTOR, 0);
+	std::vector<std::uint8_t> array(gpt_array_blocks() * block_bytes, 0);
 	std::ranges::copy(entries_, array.begin());
 	// The primary first, then the backup: a write cut off midway leaves one valid
-	result.push_back(Run{entries_lba_, array});
-	result.push_back(Run{partition_table::gpt::PRIMARY_LBA, gpt_header(true, crc)});
-	result.push_back(Run{disk_sectors_ - 1 - gpt_array_sectors(), array});
-	result.push_back(Run{disk_sectors_ - 1, gpt_header(false, crc)});
+	result.push_back(Run{entries_lba_ * block_sectors_, array});
+	result.push_back(Run{partition_table::gpt::PRIMARY_LBA * block_sectors_, gpt_header(true, crc)});
+	result.push_back(Run{(disk_blocks_ - 1 - gpt_array_blocks()) * block_sectors_, array});
+	result.push_back(Run{(disk_blocks_ - 1) * block_sectors_, gpt_header(false, crc)});
 	result.push_back(Run{0, sector0});
 	return result;
 }

@@ -20,8 +20,8 @@ namespace qos::device_memory {
 QOS_CALL void init(const BootInfo &info);
 
 // Map size bytes from physical; the virtual address of physical (the
-// offset within its page kept), or 0 if it is RAM, above 4GB, empty or
-// doesn't fit any more
+// offset within its page kept), or 0 if it is RAM, past what
+// page tables reach (frames::end_of_reach), empty or doesn't fit any more
 QOS_CALL std::uintptr_t map(std::uint64_t physical, std::uint32_t size);
 
 // The same write-combining (paging::COMBINE_WRITES), uncached where the

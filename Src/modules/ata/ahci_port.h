@@ -13,6 +13,7 @@
 
 #include "ahci_registers.h"
 #include "drive.h"
+#include "logical_sectors.h"
 #include "qos/modules/ata.h"
 
 #include <cstdint>
@@ -20,7 +21,7 @@
 
 namespace qos::storage {
 
-class AhciPort final : public Drive {
+class AhciPort final : public Drive, private logical_sectors::Commands {
 public:
 	static constexpr std::uint32_t BOUNCE_SIZE = 64 * 1024;
 
@@ -36,6 +37,7 @@ public:
 
 	std::uint64_t sectors() const override;
 	std::string_view model() const override;
+	std::uint32_t block_sectors() const override;
 	bool read(std::uint64_t lba, std::uint32_t count, void *buffer) override;
 	bool write(std::uint64_t lba, std::uint32_t count, const void *buffer) override;
 	bool flush() override;
@@ -43,6 +45,10 @@ public:
 	SpinLock &command_lock() override;
 
 private:
+	std::span<std::uint8_t> buffer() override;
+	bool read_blocks(std::uint64_t block, std::uint32_t blocks) override;
+	bool write_blocks(std::uint64_t block, std::uint32_t blocks) override;
+
 	std::uint32_t read_register(std::uint32_t offset) const;
 	void write_register(std::uint32_t offset, std::uint32_t value);
 	// Wait until none of bits is set in the register; false after timeout_ms
@@ -65,6 +71,7 @@ private:
 	ahci::CommandTable *command_table_ = nullptr;
 	std::uint8_t *bounce_ = nullptr;
 	std::uint64_t sectors_ = 0;
+	std::uint32_t block_sectors_ = 1;
 	char model_[40] = {};
 	std::uint32_t model_length_ = 0;
 	SpinLock lock_;

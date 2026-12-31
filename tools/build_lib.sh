@@ -511,10 +511,10 @@ PARTITION_TABLE="Src/modules/ata/partition_table.cpp Src/modules/ata/mbr.cpp Src
 # The modules (Src/modules/NAME, file mods/NAME), in build order: a module
 # after those whose import libraries it links against. To add one: a case
 # in build_module and its name here.
-MODULES="serial pci ata fs channels userenv netdev e1000 r8169 rtl8139 bce netstack netsockets netterm thermal probe perf usb g19 display radeon bochsvga hotkeys hdaudio startup"
+MODULES="serial pci ata nvme fs channels userenv netdev e1000 r8169 rtl8139 bce netstack netsockets netterm thermal probe perf usb g19 display radeon bochsvga hotkeys hdaudio startup"
 # Of those, the ones a machine only has when their device is in it: packages
 # of their own (tools/pkg_stage_drivers.sh, Docs/HardwareSupport.md)
-DRIVERS="e1000 r8169 rtl8139 bce usb g19 radeon bochsvga hdaudio thermal perf"
+DRIVERS="nvme e1000 r8169 rtl8139 bce usb g19 radeon bochsvga hdaudio thermal perf"
 # Modules only for the test programs (hello and perftest call testmod): not
 # in the images, tools/make_test_disk.sh puts them on the test disk
 TEST_MODULES="testmod"
@@ -537,6 +537,8 @@ build_module() {
 	serial) link_module serial Src/modules/serial ;;
 	ata) LINK_EXTRA="$imports $OUT/libevents.so $OUT/libpci.so $OUT/libuptime.so $OUT/libprograms.so $OUT/librandomness.so" \
 		link_module ata Src/modules/ata Src/cpp/common/text_line.cpp Src/cpp/common/guid.cpp ;;
+	nvme) LINK_EXTRA="$imports $OUT/libata.so $OUT/libpci.so $OUT/libuptime.so $OUT/libdebug.so" \
+		link_module nvme Src/modules/nvme Src/cpp/common/text_line.cpp ;;
 	fs) LINK_EXTRA="$imports $OUT/libata.so $OUT/libevents.so $OUT/libdebug.so $OUT/libprograms.so $OUT/librandomness.so $OUT/libuptime.so $OUT/libthreads.so" \
 		link_module fs Src/modules/fs $PARTITION_TABLE $CONFIG_FILE Src/cpp/common/qos_fs.cpp Src/cpp/common/text_line.cpp Src/cpp/common/guid.cpp Src/cpp/common/cpuid.cpp ;;
 	channels) LINK_EXTRA="$imports $OUT/libfs.so $OUT/libevents.so $OUT/libthreads.so $OUT/libdebug.so $OUT/libprograms.so $OUT/libuptime.so" \

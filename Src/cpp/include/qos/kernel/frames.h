@@ -50,6 +50,11 @@ constexpr std::uintptr_t low_address(const Frame frame)
 	return number < LOW_FRAMES ? number * FRAME_SIZE : 0;
 }
 
+// What lies behind the highest address an entry can have: the processor's
+// physical address bits (CPUID 0x80000008, else 36 with PAE), and frame
+// numbers of 32 bits
+QOS_CALL std::uint64_t end_of_reach();
+
 // The low list
 QOS_CALL void init(const BootInfo &info);
 // The high one, as long as the memory needs: once device_memory works, which

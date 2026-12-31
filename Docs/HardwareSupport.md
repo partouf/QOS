@@ -47,6 +47,7 @@ loading the module. The signature covers it.
 |---|---|
 | `e1000`, `r8169`, `rtl8139`, `bce` | PCI devices; `bce` knows the BCM5709S and refuses it |
 | `ata` | PCI classes AHCI and IDE, and the old ports |
+| `nvme` | PCI class NVMe |
 | `usb` | PCI classes xHCI and EHCI (for disks only) |
 | `g19` | USB `046D:C229` |
 | `hdaudio` | PCI class HD Audio |
@@ -87,7 +88,7 @@ installer uses the same files.
 A missing import refuses a module or a program. So those that must run on every
 machine don't import what may be missing:
 
-- Drivers of cards tell others of themselves: `radeon` and `bochsvga` add their card to
+- Drivers of cards tell others of themselves: `nvme` gives its disks to `ata` (`add_disk`), `radeon` and `bochsvga` add their card to
   `display` (`add_card`), `hdaudio` its HDMI output (`add_hdmi_sound`) and what the
   volume keys work on (`hotkeys::add_sound`). `startup` and `hotkeys` import none of them.
 - Programs import weakly and ask first: `qos::runtime::has_module("perf")`

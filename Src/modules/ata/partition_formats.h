@@ -11,6 +11,23 @@
 
 namespace qos::storage::partition_table {
 
+// The disk in the unit its table counts in: sector n is the start of block n
+class BlockReader final : public SectorReader {
+public:
+	explicit BlockReader(SectorReader &disk) : disk_{disk} {}
+
+	std::uint64_t sectors() const override { return disk_.sectors() / disk_.block_sectors(); }
+	bool read(const std::uint64_t lba, std::uint8_t *sector) override { return read_within(lba, 0, sector); }
+	std::uint32_t block_sectors() const override { return disk_.block_sectors(); }
+	bool read_within(const std::uint64_t block, const std::uint64_t index, std::uint8_t *sector) override
+	{
+		return disk_.read(block * disk_.block_sectors() + index, sector);
+	}
+
+private:
+	SectorReader &disk_;
+};
+
 // Little endian fields in a sector
 std::uint16_t read_16(const std::uint8_t *at);
 std::uint32_t read_32(const std::uint8_t *at);

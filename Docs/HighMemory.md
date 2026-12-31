@@ -81,4 +81,5 @@ before.
 
 A 32-bit program with more than its 3.5GB (a 64-bit one maps pages above 4GB
 with `MAP_PAGES`); files kept in unused
-memory (a cache for `fs`); `mmap` of devices above 4GB (no machine here has one).
+memory (a cache for `fs`); `mmap` of devices above 4GB. (Modules map those: `memory::map_device`
+reaches what the processor addresses.)

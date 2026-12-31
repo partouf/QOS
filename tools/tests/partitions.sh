@@ -70,6 +70,43 @@ label: dos
 EOF
 check mbr "$(sfdisk_json mbr)" 0
 
+# The same kinds of table on disks with 4096-byte blocks (NVMe), which the
+# tables count in: MBR with logical partitions, GPT, GPT from its backup
+check_4k() {
+	Output/tests/partitions_dump "$DIR/$1.img" 0 4096 > "$DIR/$1.ours.json"
+	python3 -I tools/tests/partitions_compare.py "$DIR/$1.ours.json" "$DIR/$2.sfdisk.json" "$3" "$1" || failed=1
+}
+# fdisk_4k NAME: NAME.img partitioned by fdisk (sfdisk only knows 512-byte
+# sectors in files) with the sfdisk script on standard input; what fdisk
+# then says of it goes to NAME.sfdisk.json
+fdisk_4k() {
+	fresh "$1"
+	cat > "$DIR/$1.script"
+	printf 'I\n%s\nw\n' "$DIR/$1.script" | LC_ALL=C fdisk -b 4096 "$DIR/$1.img" > "$DIR/$1.fdisk.txt" 2>&1
+	rm -f "$DIR/$1.dump"
+	printf 'O\n%s\nq\n' "$DIR/$1.dump" | LC_ALL=C fdisk -b 4096 "$DIR/$1.img" >> "$DIR/$1.fdisk.txt" 2>&1
+	python3 -I tools/tests/partitions_dump_json.py "$DIR/$1.dump" > "$DIR/$1.sfdisk.json"
+}
+fdisk_4k mbr_4k <<'EOF'
+label: dos
+start=256, size=2560, type=c, bootable
+start=2816, size=2560, type=83
+start=5376, size=8192, type=5
+start=5632, size=1536, type=83
+start=7424, size=2048, type=83
+EOF
+check_4k mbr_4k mbr_4k 0
+fdisk_4k gpt_4k <<'EOF'
+label: gpt
+start=256, size=2048, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name="EFI system"
+start=2304, size=4096, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="root"
+start=6400, size=8192, type=0657FD6D-A4AB-43C4-84E5-0933C84B4F4F, name="swap"
+EOF
+check_4k gpt_4k gpt_4k 0
+cp "$DIR/gpt_4k.img" "$DIR/gpt_4k_no_primary.img"
+put gpt_4k_no_primary 8 /dev/zero
+check_4k gpt_4k_no_primary gpt_4k 1
+
 # MBR with a gap in the entries: the numbers stay those of the entries
 fresh mbr_gap
 sfdisk -q "$DIR/mbr_gap.img" > /dev/null <<'EOF'
@@ -204,6 +241,39 @@ sfdisk_ok written_gpt_to_mbr
 check written_gpt_to_mbr "$(sfdisk_json written_gpt_to_mbr)" 0
 if sgdisk -v "$DIR/written_gpt_to_mbr.img" 2>&1 | grep -q "GPT: present"; then
 	echo "FAILED: written_gpt_to_mbr: a GPT is still found"; failed=1
+fi
+
+# The same on disks with 4096-byte blocks, judged by fdisk
+judge_4k() {
+	rm -f "$DIR/$1.dump"
+	printf 'v\nO\n%s\nq\n' "$DIR/$1.dump" | LC_ALL=C fdisk -b 4096 "$DIR/$1.img" > "$DIR/$1.fdisk.txt" 2>&1
+	grep -q "No errors detected" "$DIR/$1.fdisk.txt" || { echo "FAILED: fdisk's v $1"; cat "$DIR/$1.fdisk.txt"; failed=1; }
+	python3 -I tools/tests/partitions_dump_json.py "$DIR/$1.dump" > "$DIR/$1.sfdisk.json"
+	check_4k "$1" "$1" 0
+}
+export BLOCK_BYTES=4096
+fresh written_gpt_4k
+edit written_gpt_4k new gpt
+edit written_gpt_4k add 2048 20480 $LINUX first
+edit written_gpt_4k add 22528 40960 $BASIC_DATA "second one"
+judge_4k written_gpt_4k
+cp "$DIR/gpt_4k_no_primary.img" "$DIR/written_gpt_4k_restored.img"
+edit written_gpt_4k_restored type 3 $LINUX
+judge_4k written_gpt_4k_restored
+fresh written_mbr_4k
+edit written_mbr_4k new mbr
+edit written_mbr_4k add 2048 20480 0c "" active
+edit written_mbr_4k add 22528 40960 83
+judge_4k written_mbr_4k
+cp "$DIR/mbr_4k.img" "$DIR/written_mbr_4k_logical.img"
+edit written_mbr_4k_logical type 2 7
+judge_4k written_mbr_4k_logical
+cp "$DIR/gpt_4k.img" "$DIR/written_gpt_4k_to_mbr.img"
+edit written_gpt_4k_to_mbr new mbr
+edit written_gpt_4k_to_mbr add 2048 4096 83
+judge_4k written_gpt_4k_to_mbr
+if Output/tests/partitions_edit "$DIR/written_mbr_4k.img" add 70001 800 83 2> /dev/null; then
+	echo "FAILED: written_mbr_4k: a partition of parts of blocks"; failed=1
 fi
 
 exit $failed

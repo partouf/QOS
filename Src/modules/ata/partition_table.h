@@ -27,6 +27,15 @@ public:
 	virtual std::uint64_t sectors() const = 0;
 	// Sector lba (512 bytes) into sector; false if it can't be read
 	virtual bool read(std::uint64_t lba, std::uint8_t *sector) = 0;
+	// The disk's own blocks, in sectors: tables count in those (8 on a
+	// disk with 4096-byte ones)
+	virtual std::uint32_t block_sectors() const { return 1; }
+	// Sector index of block and the ones after it, for a reader whose
+	// sectors are blocks
+	virtual bool read_within(const std::uint64_t block, const std::uint64_t index, std::uint8_t *sector)
+	{
+		return read(block + index, sector);
+	}
 
 protected:
 	~SectorReader() = default;
@@ -74,7 +83,8 @@ struct Table {
 	std::uint8_t disk_guid[16];	// GPT
 };
 
-// The partitions of the disk behind reader, in table order, as many as
+// The partitions of the disk behind reader, in 512-byte sectors whatever the
+// table counts in, in table order, as many as
 // fit into out; a disk without a usable table gives Scheme::NONE and none
 Table read(SectorReader &reader, std::span<Partition> out);
 

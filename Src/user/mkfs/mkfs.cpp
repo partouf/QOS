@@ -70,7 +70,7 @@ std::optional<ata::Partition> find_partition(const ata::Disk disk, const std::ui
 std::string_view reason(const ata::Change change)
 {
 	switch (change) {
-	case ata::Change::READ_ONLY: return "the disk is only read (QOS booted from memory)"sv;
+	case ata::Change::READ_ONLY: return "the disk is only read (its driver can't write, or QOS booted from memory)"sv;
 	case ata::Change::HOLDS_ROOT: return "the partition holds the root's file system"sv;
 	case ata::Change::MOUNTED: return "the partition is mounted"sv;
 	case ata::Change::OUT_OF_BOUNDS: return "past the partition's end"sv;

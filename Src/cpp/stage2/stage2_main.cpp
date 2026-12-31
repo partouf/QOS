@@ -140,6 +140,7 @@ void start_kernel(const std::uint8_t boot_drive)
 	auto address = qos::FILES_ADDRESS;
 	address = load_boot_file(fs, "mods/pci"sv, address, CLEARANCE_MODULES);
 	address = load_boot_file(fs, "mods/ata"sv, address, CLEARANCE_MODULES);
+	address = load_boot_file(fs, "mods/nvme"sv, address, CLEARANCE_MODULES);	// a package: may be missing
 	address = load_boot_file(fs, "mods/fs"sv, address, CLEARANCE_MODULES);
 	load_boot_file(fs, "etc/trusted_keys"sv, address, CLEARANCE_SYSTEM);
 
