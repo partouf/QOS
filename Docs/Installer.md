@@ -517,13 +517,11 @@ package.
 | USB stick | the ISO is made with a boot sector, so `dd` onto a stick should start GRUB and then memdisk. **Assumed**, never tried | BIOS boot from USB; the E-350's BIOS starts sticks only through UEFI, so not there. QOS itself needs only the memory then |
 | Network boot (PXE) | not there. **Assumed:** PXELINUX or iPXE can load memdisk with the image as GRUB does | a DHCP and TFTP or HTTP server; no code in QOS; untested |
 | Rented server with a rescue system | `dd` of a disk image, from Linux | a script for Linux that makes the image from an answer file (`qosfs`, `mkfs`); no installer on QOS needed; ext4 possible, as Linux formats it |
-| Rented server without BIOS boot | not possible | a UEFI loader |
+| Rented server without BIOS boot | not possible | a UEFI loader (`Docs/Uefi.md`) |
 
 **BIOS only.** Boot sector, stage 1 and stage 2 use the BIOS, memdisk does too,
-and the ISO has only a BIOS boot image. A UEFI machine needs CSM. A UEFI loader is a
-project of its own (loading QKernel and the first modules, the memory map, a
-picture instead of VGA text, a FAT partition to start from, a GPT, so QOS's volume
-away from sector 0). It shares the last point with booting from a partition.
+and the ISO has only a BIOS boot image. A UEFI machine needs CSM. A UEFI
+loader is planned as an alternative, not built (`Docs/Uefi.md`).
 
 ## Steps
 
@@ -610,4 +608,4 @@ Steps 7 to 9 build on each other; 2, 10 and 11 can be done at any time.
     CA bundle: where it is kept and how it is renewed.
 12. **Survey:** stay part of the install CD, become a choice in it, or a CD of its
     own?
-13. **UEFI:** wanted for this installer at all, or BIOS only?
+13. **UEFI:** chosen, BIOS only (`Docs/Uefi.md`).
