@@ -6,6 +6,8 @@
 #include "initial_stack.h"
 #include "memory.h"
 #include "process.h"
+#include "socket_streams.h"
+#include "sockets.h"
 #include "threads.h"
 
 #include "qos/modules/programs.h"
@@ -72,12 +74,14 @@ std::string from_root(const std::string &path) { return path.starts_with('/') ? 
 std::int32_t run_qos_program(const std::string &path, const std::vector<std::string> &arguments,
 	const std::vector<std::string> &environment)
 {
-	constexpr std::uint32_t BETWEEN_LOOKS = 1000;	// microseconds
+	constexpr int BETWEEN_LOOKS_MS = 1;
 	const std::vector<std::string_view> words{arguments.begin() + (arguments.empty() ? 0 : 1), arguments.end()};	// without its name
 	std::vector<qos::posix::descriptors::OpenFile> handed;	// pipes' ends, given to it
+	socket_streams::Carrier sockets;
 	std::string streams[3];
 	for (int descriptor = 0; descriptor < 3; ++descriptor) {
-		auto placed = files::stream_for_program(descriptor, handed);
+		auto placed = sockets::is_socket(static_cast<std::uint32_t>(descriptor)) ? sockets.place(descriptor, handed)
+			: files::stream_for_program(descriptor, handed);
 		if (placed.error != 0) {
 			qos::posix::pipe_ends::hand_back(handed, false);
 			report(path, placed.error == EAGAIN ? "no room for another stream (fs)" : "a pipe's end of the wrong direction as a standard stream");
@@ -104,13 +108,14 @@ std::int32_t run_qos_program(const std::string &path, const std::vector<std::str
 	const auto started = qos::runtime::run(from_root(path), std::span<const std::string_view>{words}, qos::run::Sharing::ALLOWED,
 		{.in = streams[0], .out = streams[1], .err = streams[2], .append = true});
 	qos::posix::pipe_ends::hand_back(handed, started.has_value());
+	sockets.close_given();
 	if (started) {	// this program only waits from here on, to end with its exit code: its memory isn't needed
+		files::close_for_exec();	// libuv waits for one to close, to know that exec worked
 		process::forget_handlers();
 		memory::unmap_all();
 	}
 	auto state = started ? qos::runtime::status(*started) : qos::runtime::ProgramStatus{qos::run::Status::NO_PROGRAM, 0};
-	while (state.status == qos::run::Status::RUNNING) {
-		qos::runtime::rest(BETWEEN_LOOKS);
+	while (sockets.carry(state.status == qos::run::Status::RUNNING, BETWEEN_LOOKS_MS) || state.status == qos::run::Status::RUNNING) {
 		state = qos::runtime::status(*started);
 	}
 	static_cast<void>(userenv::withdraw());	// if it didn't take the offer (not started, or ended first)

@@ -1,4 +1,4 @@
-add_executable(linux linux.cpp execution.cpp children.cpp elf_file.cpp initial_stack.cpp system_calls.cpp sockets.cpp threads.cpp translation.cpp files.cpp memory.cpp
+add_executable(linux linux.cpp execution.cpp children.cpp elf_file.cpp initial_stack.cpp system_calls.cpp sockets.cpp socket_streams.cpp threads.cpp translation.cpp files.cpp memory.cpp
 	directories.cpp events.cpp perf_events.cpp framebuffer.cpp tracing.cpp process.cpp interruption.cpp raw_keys.cpp signatures.cpp monocypher.cpp sound.cpp virtual_consoles.cpp waiting.cpp
 	${QOS_ROOT}/Src/cpp/signing/signed_file.cpp detail/file_system_kinds.cpp detail/socket_messages.cpp detail/terminal_settings.cpp)
 # its own headers by their path from this folder ("detail/terminal_settings.h")

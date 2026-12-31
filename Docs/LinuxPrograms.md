@@ -345,6 +345,7 @@ clone's are) since 2026-12-30; `setitimer` ticks its progress display (until
 | `elf_file.cpp` | checking the file; the segments into pages, at their own addresses or (position-independent) where there is room, with their protection; the interpreter |
 | `initial_stack.cpp` | the stack as Linux's `execve` makes it, and the jump; the argument and environment strings one after another in one block, as Linux has them (libuv's process title clears the room from `argv[0]` to the last argument's end: with a heap block per string that overwrote `bin/linux`'s heap, npm crashed, 2026-12-24) |
 | `system_calls.cpp` | the entry and the calls |
+| `socket_streams.cpp` | sockets as the standard streams of a QOS program |
 | `tracing.cpp` | `--trace`, `LINUX_TRACE`: a line per system call (below, "Tracing") |
 
 Memory: `linux` is at `0x400000`, a static Linux program usually at
@@ -514,6 +515,14 @@ What stays after the `execve` is only the new program's: in 64-bit a private
 anonymous `mmap` gets pages of its own, not libposix's heap (which is never
 given back; `MAP_32BIT` still takes it), and a copy that runs a QOS program,
 which waits to pass its exit code on, gives its memory back first.
+
+A QOS program that `execve` runs gets the caller's standard streams as paths:
+files, terminals, pipes. A socket has no path, and node gives the programs it
+starts sockets: `bin/linux`, which waits for the program, puts a pipe in between
+and carries the data (`socket_streams.cpp`; `linux_qosexec` tests it), until the
+program has ended and its output is read to the end. Descriptors marked
+close-on-exec are closed as soon as it runs. Each program has a `/tmp` of its own
+(`FsLayers.md`), so a file for a QOS program goes elsewhere: `TMPDIR` in node.
 
 `munmap` of pages in the page areas asks libposix only whether they are a
 shared memory map (`shared_memory::unmap`), not its `munmap`, which says 0

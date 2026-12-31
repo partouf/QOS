@@ -94,7 +94,7 @@ if [ "$QOS_64" = 1 ]; then
 		mcopy -o -i "$TEST_DISK@@$DATA" "Output/x86_64/linux_$linux_test" "::/test/linux_$linux_test"
 	done
 	# reserved address space where memory was unmapped before; MADV_DONTNEED
-	for linux_test in reserve advise; do
+	for linux_test in reserve advise qosexec; do
 		"${CXX%g++}gcc" -O1 -static -pthread -w -o "Output/x86_64/linux_$linux_test" "Src/user/linux/tests/$linux_test.c"
 		mcopy -o -i "$TEST_DISK@@$DATA" "Output/x86_64/linux_$linux_test" ::/test/
 	done
