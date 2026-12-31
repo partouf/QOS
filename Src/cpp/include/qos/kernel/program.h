@@ -101,7 +101,9 @@ static_assert(LIBRARY_START < LIBRARY_END);
 static_assert(limits::DEFAULTS.stack.current % paging::PAGE_SIZE == 0);
 static_assert(STACK_TOP - limits::DEFAULTS.stack.maximum >= HEAP_END, "the largest stack stays above the heap");
 static_assert(limits::DEFAULTS.data.current == HEAP_END - HEAP_START);
+#if !defined(__x86_64__)
 static_assert(limits::DEFAULTS.address_space.current == paging::USER_END - paging::USER_START);
+#endif
 
 constexpr std::uint32_t MAX_PROGRAM_HEADERS = 16;
 

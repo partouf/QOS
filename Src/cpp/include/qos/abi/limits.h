@@ -39,9 +39,9 @@ struct Limits {
 	Limit stack{1024 * 1024, 8 * 1024 * 1024};
 	Limit core{0, 0};	// RLIMIT_CORE: no core dumps
 	Limit open_files{1024, 1048576};	// RLIMIT_NOFILE: as Linux's defaults (libposix's tables grow to it: per_file.h)
-	// RLIMIT_AS: the user range (qos::paging::USER_START to USER_END)
+	// RLIMIT_AS: in 32-bit the user range (qos::paging::USER_START to USER_END)
 #if defined(__x86_64__)
-	Limit address_space{0xDFFF0000, 0xDFFF0000};
+	Limit address_space{UNLIMITED, UNLIMITED};
 #else
 	Limit address_space{0xDFC00000, 0xDFC00000};
 #endif
