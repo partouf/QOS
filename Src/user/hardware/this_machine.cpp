@@ -106,4 +106,30 @@ std::vector<Module> all_modules()
 	return modules;
 }
 
+std::vector<Module> network_drivers()
+{
+	const auto slash = NETWORK_DRIVERS.find('/');
+	const auto prefix = NETWORK_DRIVERS.substr(slash + 1);
+	std::vector<Module> drivers;
+	fs::Entry entry{};
+	std::string file;
+	for (std::uint32_t index = 0; fs::entry(NETWORK_DRIVERS.substr(0, slash), index, entry, file); ++index) {
+		if (entry.type != fs::Type::REGULAR || !file.starts_with(prefix)) {
+			continue;
+		}
+		const auto name = file.substr(prefix.size());
+		const auto content = detail::content_of(std::string{NETWORK_DRIVERS} + name, entry.size);
+		if (auto driver = content ? module_of(name, *content) : std::nullopt) {
+			driver->is_installed = fs::exists(std::string{MODULES_DIRECTORY} + name);
+			drivers.push_back(std::move(*driver));
+		}
+	}
+	return drivers;
+}
+
+bool is_network_driver(const std::string_view name)
+{
+	return fs::exists(std::string{NETWORK_DRIVERS} + std::string{name});
+}
+
 } // namespace hardware

@@ -1,7 +1,8 @@
 #!/bin/sh
 # Stages a package driver-NAME for every driver (build_lib.sh's DRIVERS): the
 # module, and what it reads. The installer leaves those out whose device a
-# machine hasn't got (Docs/HardwareSupport.md); they aren't in qos-system.
+# machine hasn't got (Docs/HardwareSupport.md); they aren't in qos-system. Not
+# the network drivers: qos-system has those (NETWORK_DRIVERS).
 # Then publish each: tools/pkg_publish.py driver-NAME VERSION DIR ...
 #   QOS_64=1 tools/pkg_stage_drivers.sh [DIR]   (default Output/ports/pkg/ports-stage)
 set -e
@@ -9,13 +10,14 @@ cd "$(dirname "$0")/.."
 STAGES=${1:-Output/ports/pkg/ports-stage}
 OUT=Output
 [ "$QOS_64" = 1 ] && OUT=Output/x86_64
+NETWORK_DRIVERS=$(sed -n 's/^NETWORK_DRIVERS="\(.*\)"$/\1/p' tools/build_lib.sh)
 for name in $(sed -n 's/^DRIVERS="\(.*\)"$/\1/p' tools/build_lib.sh); do
+	case " $NETWORK_DRIVERS " in *" $name "*) continue ;; esac
 	stage=$STAGES/driver-$name
 	mkdir -p "$stage/system/mods"
 	cp "$OUT/$name.prt" "$stage/system/mods/$name"
 	more=
 	case $name in
-	bce) mkdir -p "$stage/system/lib"; cp "$OUT/bce.fw" "$stage/system/lib/bce.fw" ;;
 	g19) more=', "needs": [{"package": "driver-usb"}], "without_needs": ["module:usb"]' ;;
 	esac
 	cat > "$stage/pkginfo.json" <<EOF

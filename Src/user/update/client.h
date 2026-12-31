@@ -10,4 +10,7 @@ namespace update::client {
 // refused or failed
 int install(std::string_view path, std::string_view target);
 
+// Remove the network driver target (mods/NAME); the exit code as above
+int remove(std::string_view target);
+
 } // namespace update::client

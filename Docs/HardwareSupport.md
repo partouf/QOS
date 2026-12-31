@@ -3,11 +3,16 @@
 Built (2026-12-30): `bin/hardware` says which of a machine's devices QOS drives and
 which it can't. **Every driver is a package of its own** (`driver-bce`, `driver-usb`, ...).
 The installer leaves out those whose device the machine hasn't got; one that is
-needed later is installed with `pkg`.
+needed later is installed with `pkg`. Only the network drivers are always on the disk,
+and `netmod` enables the one for a card.
 
 **The user's choices:** no modules for devices a machine hasn't got, not on its disk
 either, network drivers included; separate packages, installed on demand. (A first version
-kept all files and switched modules off: rejected.)
+kept all files and switched modules off: rejected.) Since 2026-12-31 the network drivers are
+the exception, after an upgrade left a machine without its driver and so without a way to
+fetch it: all four stay on the disk, and a command enables or disables one. Only they:
+with a network everything else can be fetched. Nothing is enabled by itself: whoever is at
+the machine, or at its remote console, can type the command.
 
 ## Using it
 
@@ -17,6 +22,10 @@ kept all files and switched modules off: rejected.)
 
     sudo pkg install driver-hdaudio     then sudo reboot
     sudo pkg remove driver-hdaudio
+
+    netmod                      the network drivers: enabled or not, for a card here or not
+    sudo netmod enable e1000    then sudo reboot; works without a network
+    sudo netmod disable e1000
 
 `hardware` exits with 1 if a device has no driver. From a machine in QEMU that got a
 sound card after the installation:
@@ -61,11 +70,19 @@ The others have no table: no hardware of their own, always kept.
 pure: `tools/tests/run.sh hardware`), `this_machine` looks at the machine. The
 installer uses the same files.
 
+### The network drivers
+
+`qos-system` has all of them (`NETWORK_DRIVERS` in `tools/build_lib.sh`) as `lib/net-NAME`,
+with `lib/bce.fw`: about 200KB. QKernel loads only what is in `mods/`, so a disabled one takes no
+memory. `netmod enable` has `sbin/update`'s daemon copy it into `mods/` (its signature is
+checked), `disable` removes it there (clearance 3). An upgrade of `qos-system` also replaces the
+enabled one in `mods/`, so that it fits the kernel. `netmod` is in the package `pkg`, which
+`qos-system` needs: it is there before a driver can go.
+
 ### Packages and the installer
 
-- `DRIVERS` in `tools/build_lib.sh` lists the drivers that are packages: all of the above but
-  `ata` and `serial`. `tools/pkg_stage_drivers.sh` stages them; `driver-bce` has the firmware
-  `lib/bce.fw` with it, `driver-g19` needs `driver-usb`. `qos-system` has none of them.
+- `DRIVERS` in `tools/build_lib.sh` lists the drivers a machine may be without; packages are all of the above but
+  `ata`, `serial` and the network drivers. `tools/pkg_stage_drivers.sh` stages them; `driver-g19` needs `driver-usb`.
 - **`lib/drivers`** (`tools/driver_list.py`, made by the build, in `qos-system`) has every
   driver's table, so `hardware` can name the package of one that isn't installed.
 - **The CD has all drivers**, as it doesn't know the machine. The installer removes the
@@ -77,8 +94,9 @@ installer uses the same files.
 
 **To know:**
 
-- A network card replaced by one with another driver: that driver can't be fetched
-  without a network. Install its package before changing the card, or use the CD.
+- A network card replaced by one with another driver: `sudo netmod enable NAME`.
+- The packages `driver-e1000`, `-r8169`, `-rtl8139` and `-bce` (0.1.0) are from before
+  `netmod` and aren't made any more.
 - `pkg` has no record of the drivers the installer left on the disk, so `pkg upgrade`
   passes them over until their package is installed by name; one that replaced
   the CD's file can then be upgraded, not removed.

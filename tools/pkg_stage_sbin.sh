@@ -15,7 +15,7 @@ cd "$(dirname "$0")/.."
 STAGE=${1:-Output/ports/pkg/ports-stage/qos-sbin}
 OUT=Output
 [ "$QOS_64" = 1 ] && OUT=Output/x86_64
-LEFT_OUT="probed nettermd pkg update"
+LEFT_OUT="probed nettermd pkg update netmod"
 DAEMONS=$(sed -n "s/^DAEMON_PROGRAMS=\"\\(.*\\)\"\$/\\1/p" tools/build_lib.sh)
 [ -n "$DAEMONS" ] || { echo "pkg_stage_sbin: no DAEMON_PROGRAMS in tools/build_lib.sh" >&2; exit 1; }
 mkdir -p "$STAGE/system/sbin"

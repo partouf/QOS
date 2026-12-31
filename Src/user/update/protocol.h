@@ -10,6 +10,8 @@
 //            "package-remove TARGET MANIFEST SIGNATURE\n", then the
 //            manifest.json and manifest.sig of the package whose file
 //            TARGET is
+//            "remove TARGET\n": a network driver taken out of mods/, whose
+//            file stays in lib/ (sbin/netmod)
 //   answer:  one line, "installed ...", "removed ..." or "refused: ...";
 //            then the daemon closes the stream
 #pragma once
@@ -31,9 +33,11 @@ enum class Kind : std::uint8_t {
 	INSTALL,
 	PACKAGE_FILE,
 	PACKAGE_REMOVE,
+	REMOVE,
 };
 
 std::string request_header(std::string_view target, std::uint32_t size);
+std::string remove_header(std::string_view target);
 std::string package_file_header(std::string_view target, std::uint32_t size, std::uint32_t manifest_size,
 	std::uint32_t signature_size);
 std::string package_remove_header(std::string_view target, std::uint32_t manifest_size, std::uint32_t signature_size);

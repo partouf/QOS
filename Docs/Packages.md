@@ -434,9 +434,9 @@ in `data/linux`, from Ubuntu 24.04, with the LGPL's source pointer), and
 
 **QKernel and the modules** are the package `qos-system`
 (`tools/pkg_stage_system.sh`, which signs QKernel), but every driver a machine may
-not need is a package `driver-NAME` (`tools/pkg_stage_drivers.sh`,
+not need is a package `driver-NAME`, but the network drivers, which are in `lib/` (`tools/pkg_stage_drivers.sh`,
 `Docs/HardwareSupport.md`), the programs of `sbin/`
-the package `qos-sbin` (`tools/pkg_stage_sbin.sh`), but `pkg` and `update`
+the package `qos-sbin` (`tools/pkg_stage_sbin.sh`), but `pkg`, `update` and `netmod`
 the package `pkg` (`tools/pkg_stage_pkg.sh`). Never in them: `probe`,
 `probed` and `nettermd`, which a machine may be without on purpose.
 

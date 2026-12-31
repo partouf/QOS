@@ -44,10 +44,15 @@ std::string_view without_driver(const pci::Device &device)
 	return device.class_code == DISPLAY && device.subclass == VGA ? ": text only" : "";
 }
 
+std::string missing_text(const Module &module)
+{
+	return is_network_driver(module.name) ? "not enabled: " + module.name : "not installed: driver-" + module.name;
+}
+
 std::string state_of(const Module &module)
 {
 	if (!module.is_installed) {
-		return "not installed: driver-" + module.name;
+		return missing_text(module);
 	}
 	return qos::runtime::has_module(module.name) ? module.name : module.name + " (not loaded)";
 }
@@ -136,17 +141,20 @@ bool print_devices(const Machine &machine, const std::vector<Module> &modules, c
 
 void print_advice(const Machine &machine, const std::vector<Module> &modules)
 {
-	std::string packages;
+	std::string packages, network;
 	std::vector<Module> installed;
 	for (const auto &module : modules) {
 		if (module.is_installed) {
 			installed.push_back(module);
 		} else if (need_of(module, machine) == Need::HERE) {
-			packages += " driver-" + module.name;
+			(is_network_driver(module.name) ? network += " " + module.name : packages += " driver-" + module.name);
 		}
 	}
 	if (const auto unneeded = not_needed(installed, machine); !unneeded.empty()) {
 		qos::runtime::println("\nInstalled, but their device isn't here: {}", names_of(unneeded));
+	}
+	if (!network.empty()) {
+		qos::runtime::println("\nThe network card's driver is on the disk, but not enabled:\n  sudo netmod enable{}   (then sudo reboot)", network);
 	}
 	if (!packages.empty()) {
 		qos::runtime::println("\nQOS has drivers for devices here that aren't installed:\n  sudo pkg install{}   (then sudo reboot)", packages);
@@ -183,7 +191,7 @@ void print_modules(const Machine &machine, const std::vector<Module> &modules)
 {
 	for (const auto &module : modules) {
 		qos::runtime::println("{:<12} {:>7} bytes  {}{}", module.name, module.size, text_of(need_of(module, machine)),
-			module.is_installed ? "" : ", not installed: driver-" + module.name);
+			module.is_installed ? "" : ", " + missing_text(module));
 		for (const auto &line : module.lines) {
 			qos::runtime::println("    {:<36} {}{}", line.label.text, numbers_of(line), line.is_refused ? " (can't drive it)" : "");
 		}

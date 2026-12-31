@@ -36,6 +36,11 @@ std::string request_header(const std::string_view target, const std::uint32_t si
 	return "install " + std::string{target} + " " + std::to_string(size) + "\n";
 }
 
+std::string remove_header(const std::string_view target)
+{
+	return "remove " + std::string{target} + "\n";
+}
+
 std::string package_file_header(const std::string_view target, const std::uint32_t size, const std::uint32_t manifest_size,
 	const std::uint32_t signature_size)
 {
@@ -65,7 +70,7 @@ std::optional<Header> header_of(const std::string_view received, bool &is_bad)
 	}
 	is_bad = true;
 	const auto words = detail::words_of(received.substr(0, end));
-	if (words.size() < 3 || words[1].empty()) {
+	if (words.size() < 2 || words[1].empty()) {
 		return std::nullopt;
 	}
 	Header header{.kind = Kind::INSTALL, .target = std::string{words[1]}, .length = end + 1};
@@ -92,6 +97,8 @@ std::optional<Header> header_of(const std::string_view received, bool &is_bad)
 		}
 		header = {.kind = Kind::PACKAGE_REMOVE, .target = std::move(header.target), .manifest_size = *manifest,
 			.signature_size = *signature, .length = header.length};
+	} else if (words[0] == "remove" && words.size() == 2) {
+		header.kind = Kind::REMOVE;
 	} else {
 		return std::nullopt;
 	}

@@ -515,6 +515,10 @@ MODULES="serial pci ata nvme fs channels userenv netdev e1000 r8169 rtl8139 bce 
 # Of those, the ones a machine only has when their device is in it: packages
 # of their own (tools/pkg_stage_drivers.sh, Docs/HardwareSupport.md)
 DRIVERS="nvme e1000 r8169 rtl8139 bce usb g19 radeon bochsvga hdaudio thermal perf"
+# Of those, the network drivers: not packages, since a machine without its own
+# can't fetch any. All are kept in lib/ (net-NAME), the enabled ones also in
+# mods/ (sbin/netmod).
+NETWORK_DRIVERS="e1000 r8169 rtl8139 bce"
 # Modules only for the test programs (hello and perftest call testmod): not
 # in the images, tools/make_test_disk.sh puts them on the test disk
 TEST_MODULES="testmod"
@@ -522,6 +526,9 @@ TEST_MODULES="testmod"
 put_module_files() {
 	case $2 in
 	bce) qosfs_run "$1" put -c 1 --grow "$OUT/bce.fw" lib/bce.fw ;;
+	esac
+	case " $NETWORK_DRIVERS " in
+	*" $2 "*) image_put "$1" "lib/net-$2" "$2" -c 1 --grow ;;
 	esac
 	case " $DRIVERS " in
 	*" $2 "*) [ "$QOS_64" = 1 ] || return 0
@@ -881,7 +888,7 @@ build_program() {
 # volume, the one that is flashed. To add one: its name here, then
 # ./build.sh NAME (QKernel reads programs from the disk through the module
 # fs).
-PROGRAMS="ls motd echo lsmod cat ln lsacpi lspci hardware ifconfig netdiag logger nettermd partitions probed tasklist ftasklist hashsum df sh sshd smartctl lscpu ntpdate linux smb wayland g19d fdisk mkfs sudo sudod sudokey mount umount update mkdir rmdir rm mv cp touch chmod reboot pkg kill useradd groupadd passwd login chown cores"
+PROGRAMS="ls motd echo lsmod cat ln lsacpi lspci hardware ifconfig netdiag logger nettermd partitions probed tasklist ftasklist hashsum df sh sshd smartctl lscpu ntpdate linux smb wayland g19d fdisk mkfs sudo sudod sudokey mount umount update mkdir rmdir rm mv cp touch chmod reboot pkg kill useradd groupadd passwd login chown cores netmod"
 # Programs for data/bin on the FAT32 data partition (in $PATH as bin is), not
 # on the QOS volume: for what the system can do without.
 # tools/make_test_disk.sh puts them there; onto a machine with
@@ -908,7 +915,7 @@ TEST_PROGRAMS="hello pathtest usertest bsptest frametest evtest fstest heaptest 
 # signed QOS volume, not data/bin, which anyone may change; Docs/Packages.md),
 # useradd, and cores (clearance 3 or lower to change something).
 # sh's initial PATH has /sbin after /bin.
-DAEMON_PROGRAMS="probed nettermd sshd ntpdate wayland g19d fdisk mkfs sudo sudod sudokey mount umount update mkdir rmdir rm mv cp touch chmod reboot pkg kill useradd cores"
+DAEMON_PROGRAMS="probed nettermd sshd ntpdate wayland g19d fdisk mkfs sudo sudod sudokey mount umount update mkdir rmdir rm mv cp touch chmod reboot pkg kill useradd cores netmod"
 # A release image has neither the module probe (raw disk access, which
 # passes by the files' clearances) nor its daemon probed (Docs/Signing.md)
 without_word() {

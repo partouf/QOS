@@ -206,7 +206,8 @@ def derive(staged, imports_dir, packages_dir, own_name, extra_needs, commands):
 		executable = elf and (elf_type(path) == "EXEC" or (elf_type(path) == "DYN" and os.access(path, os.X_OK))) \
 			or (not elf and os.access(path, os.X_OK))
 		next_boot = system and (relative == KERNEL_PATH or relative.startswith("mods/"))
-		if next_boot:
+		network_driver = system and relative.startswith("lib/net-")	# a module kept there (sbin/netmod)
+		if next_boot or network_driver:
 			executable = False
 			if data[-96:-88] != SIGNATURE_MAGIC:
 				sys.exit("pkg_publish: %s isn't signed (qossign sign): sbin/update would refuse it" % path)
@@ -216,7 +217,7 @@ def derive(staged, imports_dir, packages_dir, own_name, extra_needs, commands):
 		files.append(entry)
 		# what QOS's own programs and libraries need; a system file on the data partition may be anything,
 		# and a Linux program or library (run by bin/linux) needs Linux's: pkginfo.json says what package gives them
-		if not elf or (system and place != "volume") or is_linux_elf(path):
+		if not elf or network_driver or (system and place != "volume") or is_linux_elf(path):
 			continue
 		# modules that come with their QKernel run with it, from the next boot: not on what runs now
 		if next_boot and (staged / SYSTEM_DIRECTORY / KERNEL_PATH).exists():

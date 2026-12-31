@@ -75,6 +75,30 @@ std::string answer_of(const sockets::Stream stream)
 	}
 }
 
+// header and file sent, the answer printed; 0 if it starts with done
+int request(const std::string &header, const std::string_view file, const std::string_view done)
+{
+	auto &err = qos::runtime::stream::err();
+	sockets::Stream stream{};
+	if (fs::open_socket(protocol::SOCKET, stream) != 0) {
+		qos::runtime::println(err, "update: no daemon on the local socket {} (sbin/update --daemon)", protocol::SOCKET);
+		return 1;
+	}
+	const bool is_sent = send_all(stream, header)
+		&& send_all(stream, file);
+	auto answer = is_sent ? answer_of(stream) : std::string{};
+	static_cast<void>(fs::close_socket(stream));
+	while (!answer.empty() && answer.back() == '\n') {
+		answer.pop_back();
+	}
+	if (answer.empty()) {
+		qos::runtime::println(err, "update: the daemon gave no answer");
+		return 1;
+	}
+	qos::runtime::println("update: {}", answer);
+	return answer.starts_with(done) ? 0 : 1;
+}
+
 } // namespace update::client::detail
 
 namespace update::client {
@@ -91,24 +115,12 @@ int install(const std::string_view path, const std::string_view target)
 		qos::runtime::println(err, "update: {} is too big", path);
 		return 1;
 	}
-	sockets::Stream stream{};
-	if (fs::open_socket(protocol::SOCKET, stream) != 0) {
-		qos::runtime::println(err, "update: no daemon on the local socket {} (sbin/update --daemon)", protocol::SOCKET);
-		return 1;
-	}
-	const bool is_sent = detail::send_all(stream, protocol::request_header(target, static_cast<std::uint32_t>(file->size())))
-		&& detail::send_all(stream, *file);
-	auto answer = is_sent ? detail::answer_of(stream) : std::string{};
-	static_cast<void>(fs::close_socket(stream));
-	while (!answer.empty() && answer.back() == '\n') {
-		answer.pop_back();
-	}
-	if (answer.empty()) {
-		qos::runtime::println(err, "update: the daemon gave no answer");
-		return 1;
-	}
-	qos::runtime::println("update: {}", answer);
-	return answer.starts_with(protocol::INSTALLED) ? 0 : 1;
+	return detail::request(protocol::request_header(target, static_cast<std::uint32_t>(file->size())), *file, protocol::INSTALLED);
+}
+
+int remove(const std::string_view target)
+{
+	return detail::request(protocol::remove_header(target), {}, protocol::REMOVED);
 }
 
 } // namespace update::client

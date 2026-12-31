@@ -262,7 +262,8 @@ On the test account (`Docs/Packages.md`): `qos-system` (QKernel, the modules),
   system can, after its first start.
 
 A network driver can't come from the web to a machine that has no other
-network. All four are on the medium, `bce` with its firmware included.
+network. All four are on the medium, `bce` with its firmware included, and stay on the installed
+disk for `netmod` (`Docs/HardwareSupport.md`).
 
 ### How a download is checked
 

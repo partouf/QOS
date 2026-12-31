@@ -247,7 +247,33 @@ std::string install_package_file(const std::string_view target, const std::span<
 		static_cast<void>(fs::remove(NEW_FILE));
 		return "refused: can't rename etc/update.new to " + std::string{target} + " (its directory full, or requiring a lower clearance?)";
 	}
-	return std::string{protocol::INSTALLED} + " " + std::string{target} + " (" + listed->package + ")";
+	auto answer = std::string{protocol::INSTALLED} + " " + std::string{target} + " (" + listed->package + ")";
+	if (target.starts_with(NETWORK_DRIVERS)) {
+		const auto module = std::string{detail::MODULES_DIRECTORY} + std::string{target.substr(NETWORK_DRIVERS.size())};
+		if (fs::exists(module)) {
+			const auto enabled = install(module, file);
+			if (!enabled.starts_with(protocol::INSTALLED)) {
+				return enabled;
+			}
+			answer += ", and " + module;
+		}
+	}
+	return answer;
+}
+
+std::string remove_network_driver(const std::string_view target, const std::uint32_t caller_clearance)
+{
+	if (caller_clearance > programs::CLEARANCE_PRIVILEGED_USERS) {
+		return "refused: removing a driver requires clearance 3 (sudo), the caller has clearance " + std::to_string(caller_clearance);
+	}
+	if (!detail::is_module_target(target)
+		|| !fs::exists(std::string{NETWORK_DRIVERS} + std::string{target.substr(detail::MODULES_DIRECTORY.size())})) {
+		return "refused: " + std::string{target} + " isn't a network driver with its file in lib/";
+	}
+	if (fs::exists(target) && !fs::remove(target)) {
+		return "refused: " + std::string{target} + " can't be removed";
+	}
+	return std::string{protocol::REMOVED} + " " + std::string{target};
 }
 
 std::string remove_package_file(const std::string_view target, const std::string_view manifest, const std::string_view signature,

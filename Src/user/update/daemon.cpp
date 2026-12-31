@@ -87,6 +87,7 @@ private:
 		case protocol::Kind::PACKAGE_FILE:
 			return installing::install_package_file(header.target, file, manifest, signature, clearance_);
 		case protocol::Kind::PACKAGE_REMOVE: return installing::remove_package_file(header.target, manifest, signature, clearance_);
+		case protocol::Kind::REMOVE: return installing::remove_network_driver(header.target, clearance_);
 		}
 		return "refused: not a request";
 	}
