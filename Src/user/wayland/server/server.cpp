@@ -153,6 +153,7 @@ void Server::key(const KeyChange &change)
 	}
 	if (focused_ == nullptr) {
 		modifiers_ = change.modifiers;
+		locks_ = change.locks;
 		return;
 	}
 	const auto serial = next_serial();
@@ -162,15 +163,16 @@ void Server::key(const KeyChange &change)
 			continue;
 		}
 		bool is_written = protocol::wl_keyboard::events::key(client->output(), keyboard, serial, change.milliseconds, change.code, state);
-		if (change.modifiers != modifiers_) {
+		if (change.modifiers != modifiers_ || change.locks != locks_) {
 			is_written = is_written
-				&& protocol::wl_keyboard::events::modifiers(client->output(), keyboard, serial, change.modifiers, 0, 0, 0);
+				&& protocol::wl_keyboard::events::modifiers(client->output(), keyboard, serial, change.modifiers, 0, change.locks, 0);
 		}
 		if (!is_written) {
 			client->lost_event();
 		}
 	}
 	modifiers_ = change.modifiers;
+	locks_ = change.locks;
 }
 
 void Server::place_all()
@@ -242,7 +244,7 @@ void Server::send_enter(const Keyboard &keyboard, Window &window)
 	const auto serial = next_serial();
 	const auto keys = std::as_bytes(std::span{pressed_});
 	if (!protocol::wl_keyboard::events::enter(keyboard.client->output(), keyboard.keyboard, serial, window.surface(), keys)
-		|| !protocol::wl_keyboard::events::modifiers(keyboard.client->output(), keyboard.keyboard, next_serial(), modifiers_, 0, 0, 0)) {
+		|| !protocol::wl_keyboard::events::modifiers(keyboard.client->output(), keyboard.keyboard, next_serial(), modifiers_, 0, locks_, 0)) {
 		keyboard.client->lost_event();
 	}
 }

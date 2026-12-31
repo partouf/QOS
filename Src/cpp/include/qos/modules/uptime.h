@@ -41,7 +41,7 @@ using Function = void (*)(std::uintptr_t argument);
 // good: a driver without interrupts polls its device there. function is
 // a Function's address. It runs inside
 // the timer interrupt, interrupts off: short, never waiting (no nap), and
-// only taking locks with qos::SpinLock::Hold. At most 8 in all.
+// only taking locks with qos::SpinLock::Hold. At most 16 in all.
 [[nodiscard]] bool every_tick(std::uintptr_t function, std::uintptr_t argument);
 
 [[nodiscard]] inline bool every_tick(const Function function, const std::uintptr_t argument)
@@ -55,7 +55,7 @@ using Function = void (*)(std::uintptr_t argument);
 // on, so it may wait on a device (ata writes its cached sectors back
 // there). The boot processor may be in the middle of a call that holds a
 // lock: take locks only with try_lock, and come back at the next tick if
-// one is taken. At most 8 in all (apart from every_tick's).
+// one is taken. At most 16 in all (apart from every_tick's).
 [[nodiscard]] bool in_background(std::uintptr_t function, std::uintptr_t argument);
 
 [[nodiscard]] inline bool in_background(const Function function, const std::uintptr_t argument)

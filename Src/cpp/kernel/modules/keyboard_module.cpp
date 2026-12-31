@@ -19,11 +19,23 @@ void keyboard::special_changed(const std::uint32_t key, const bool released)
 	qos::keyboard::special_changed(key, released);
 }
 
+void keyboard::set_lights(const std::uint32_t lights)
+{
+	qos::keyboard::set_lights(lights);
+}
+
+std::uint32_t keyboard::lights()
+{
+	return qos::keyboard::lights();
+}
+
 namespace keyboard::detail {
 
 constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<keyboard::key_changed>("key_changed", qos::module_api::MODULES_ONLY),
 	qos::module_api::export_function<keyboard::special_changed>("special_changed", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<keyboard::set_lights>("set_lights", qos::module_api::MODULES_ONLY),
+	qos::module_api::export_function<keyboard::lights>("lights", qos::module_api::MODULES_ONLY),
 };
 
 constexpr qos::module_api::ModuleInfo INFO{

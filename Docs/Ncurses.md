@@ -200,8 +200,8 @@ terminal, the translation reads them):
   End then send `ESC O A`, `ESC O H`, ... ncurses switches it on with
   `keypad()` (terminfo `smkx`).
 - **DECKPAM/DECKPNM** (`ESC =`/`ESC >`, application keypad): accepted and
-  ignored at first; the keypad sends navigation keys, since QKernel
-  doesn't track NumLock.
+  ignored; the keypad types, or navigates with Num Lock off
+  (`Docs/Numpad.md`).
 
 Alt+F1..F8 (terminals) and Shift+PageUp/PageDown (scrollback) never
 reach a program. Without `ISIG`, Ctrl+C, Ctrl+Z and Ctrl+\ are bytes.

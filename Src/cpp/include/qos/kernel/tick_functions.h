@@ -19,7 +19,7 @@
 
 namespace qos::tick_functions {
 
-constexpr std::uint32_t MAX = 8;
+constexpr std::uint32_t MAX = 16;
 
 using Function = void (*)(std::uintptr_t argument);
 

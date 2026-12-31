@@ -7,6 +7,7 @@
 #include "qos/modules/keyboard.h"
 #include "qos/io.h"
 
+#include <atomic>
 #include <cstdint>
 
 namespace qos::keyboard::detail {
@@ -14,6 +15,7 @@ namespace qos::keyboard::detail {
 constexpr std::uint16_t DATA = 0x60;
 constexpr std::uint16_t STATUS = 0x64;
 constexpr std::uint8_t STATUS_OUTPUT_FULL = 1u << 0;	// a byte waits in DATA
+constexpr std::uint8_t STATUS_INPUT_FULL = 1u << 1;	// the controller hasn't taken what was written yet
 constexpr std::uint32_t DRAIN_LIMIT = 64;
 
 constexpr std::uint8_t BREAK = 0x80;		// set on the code of a released key
@@ -21,6 +23,12 @@ constexpr std::uint8_t EXTENDED = 0xE0;		// prefix of the extra keys (arrows, ..
 constexpr std::uint8_t PAUSE_PREFIX = 0xE1;	// Pause: E1 1D 45 E1 9D C5, no break code of its own
 constexpr std::uint32_t PAUSE_CODES = 2;	// codes that follow each E1
 constexpr std::uint8_t FAKE_SHIFT = 0x2A;	// E0 2A / E0 AA around some keys (Print Screen): no key
+constexpr std::uint8_t FAKE_RIGHT_SHIFT = 0x36;	// the same with the right one
+constexpr std::uint8_t SET_LIGHTS = 0xED;	// to the keyboard, then the lights: each answered with TAKEN or AGAIN
+constexpr std::uint8_t TAKEN = 0xFA;
+constexpr std::uint8_t AGAIN = 0xFE;
+constexpr std::uint32_t ANSWER_TICKS = 50;
+constexpr std::uint32_t MOST_TRIES = 3;
 constexpr std::uint8_t TERMINALS = 8;	// channels::TERMINALS
 constexpr std::int32_t SCROLL_LINES = 12;	// half a screen
 
@@ -110,6 +118,59 @@ qos::events::Id topic = qos::events::NONE;
 qos::events::Id special_topic = qos::events::NONE;
 std::uint32_t special_held;	// the special key that went down last, 0: none is held
 
+// The PS/2 keyboard's lights (lock)
+enum class LightsStep : std::uint8_t { NOTHING_SENT, COMMAND_SENT, LIGHTS_SENT };
+constexpr std::uint32_t UNKNOWN_LIGHTS = 0xFFFFFFFF;
+std::atomic<std::uint32_t> wanted_lights;
+std::atomic<std::uint32_t> taken_lights = UNKNOWN_LIGHTS;	// what the keyboard shows
+std::uint32_t sent_lights;
+LightsStep lights_step = LightsStep::NOTHING_SENT;
+std::uint32_t lights_sent_at;	// tick
+std::uint32_t lights_tries;	// without success, for tried_lights
+std::uint32_t tried_lights = UNKNOWN_LIGHTS;
+
+std::uint8_t ps2_lights(const std::uint32_t lights)
+{
+	return ((lights & ::keyboard::SCROLL_LOCK_LIGHT) != 0 ? 1u << 0 : 0) | ((lights & ::keyboard::NUM_LOCK_LIGHT) != 0 ? 1u << 1 : 0)
+		| ((lights & ::keyboard::CAPS_LOCK_LIGHT) != 0 ? 1u << 2 : 0);
+}
+
+// The first byte, unless an answer is still to come
+void send_lights()
+{
+	const auto now = apic::ticks();
+	if ((lights_step != LightsStep::NOTHING_SENT && now - lights_sent_at < ANSWER_TICKS) || (inb(STATUS) & STATUS_INPUT_FULL) != 0) {
+		return;
+	}
+	const auto lights = wanted_lights.load();
+	if (lights != tried_lights) {
+		tried_lights = lights;
+		lights_tries = 0;
+	}
+	if (lights_tries++ == MOST_TRIES) {	// no PS/2 keyboard, or one without lights
+		lights_step = LightsStep::NOTHING_SENT;
+		taken_lights = lights;
+		return;
+	}
+	outb(DATA, SET_LIGHTS);
+	lights_step = LightsStep::COMMAND_SENT;
+	lights_sent_at = now;
+}
+
+void take_answer(const std::uint8_t answer)
+{
+	if (answer == TAKEN && lights_step == LightsStep::COMMAND_SENT) {
+		sent_lights = wanted_lights;
+		outb(DATA, ps2_lights(sent_lights));
+		lights_step = LightsStep::LIGHTS_SENT;
+		return;
+	}
+	if (answer == TAKEN && lights_step == LightsStep::LIGHTS_SENT) {
+		taken_lights = sent_lights;
+	}
+	lights_step = LightsStep::NOTHING_SENT;	// after AGAIN the next set_lights starts over
+}
+
 bool is_down(const std::uint32_t logical)
 {
 	return down[logical];
@@ -164,7 +225,7 @@ void key_changed(const std::uint32_t logical, const bool released, const std::ui
 	if (logical < sizeof(PLAIN)) {
 		c = shift ? SHIFTED[logical] : PLAIN[logical];
 	} else if (logical == key::KEYPAD_ASTERISK) {
-		c = '*';	// the one keypad key with a character (no NumLock yet)
+		c = '*';	// the one keypad key with a character (channels makes the others': Docs/Numpad.md)
 	}
 	if (c != 0) {
 		publish(::keyboard::CHAR, static_cast<std::uint8_t>(c));
@@ -190,6 +251,10 @@ void special_changed(const std::uint32_t special, const bool released, const std
 void take_code()
 {
 	const std::uint8_t code = inb(DATA);
+	if (code == TAKEN || code == AGAIN) {
+		take_answer(code);
+		return;
+	}
 	++scan_codes;
 	if (pause_codes_left != 0) {	// inside Pause's E1 sequence
 		if (pause_codes_left == PAUSE_CODES) {
@@ -213,7 +278,7 @@ void take_code()
 	after_extended = false;
 	const bool released = (code & BREAK) != 0;
 	const std::uint8_t make = code & ~BREAK;
-	if (extended && make == FAKE_SHIFT) {
+	if (extended && (make == FAKE_SHIFT || make == FAKE_RIGHT_SHIFT)) {
 		return;
 	}
 	if (const auto special = extended ? special_key(make) : 0; special != 0) {
@@ -263,6 +328,21 @@ QOS_CALL void key_changed(const std::uint32_t logical, const bool released)
 	}
 	const qos::SpinLock::Hold hold{lock};
 	detail::key_changed(logical, released, 0);
+}
+
+QOS_CALL void set_lights(const std::uint32_t lights)
+{
+	wanted_lights = lights;
+	if (taken_lights == lights) {
+		return;
+	}
+	const qos::SpinLock::Hold hold{lock};
+	send_lights();
+}
+
+QOS_CALL std::uint32_t lights()
+{
+	return wanted_lights;
 }
 
 QOS_CALL void special_changed(const std::uint32_t special, const bool released)

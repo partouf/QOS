@@ -26,6 +26,7 @@ static_assert(CODES[keyboard::key::UP] == 103 && CODES[keyboard::key::ENTER] == 
 constexpr std::uint32_t XKB_SHIFT = 1u << 0;
 constexpr std::uint32_t XKB_CONTROL = 1u << 2;
 constexpr std::uint32_t XKB_MOD1 = 1u << 3;	// Alt
+constexpr std::uint32_t XKB_MOD2 = 1u << 4;
 
 } // namespace wayland::server::keys::detail
 
@@ -55,6 +56,11 @@ std::uint32_t xkb_modifiers(const std::uint32_t modifiers)
 		mask |= detail::XKB_MOD1;
 	}
 	return mask;
+}
+
+std::uint32_t xkb_locks(const bool is_num_lock_on)
+{
+	return is_num_lock_on ? detail::XKB_MOD2 : 0;
 }
 
 } // namespace wayland::server::keys

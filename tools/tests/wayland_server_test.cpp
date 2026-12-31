@@ -7,6 +7,7 @@
 // libwayland-dev (tools/tests/run.sh wayland_server).
 #include "client.h"
 #include "seams.h"
+#include "keys.h"
 #include "server.h"
 
 #include "xdg-shell-client-protocol.h"
@@ -213,6 +214,7 @@ struct TestClient {
 	bool is_frame_done = false;
 	bool has_keyboard_focus = false;
 	std::vector<std::uint32_t> keys;
+	std::uint32_t locked = 0;	// wl_keyboard.modifiers' last
 	std::uint32_t keymap_size = 0;
 };
 
@@ -266,7 +268,10 @@ void on_key(void *data, wl_keyboard *, std::uint32_t, std::uint32_t, const std::
 {
 	static_cast<TestClient *>(data)->keys.push_back(key * 2 + state);
 }
-void on_modifiers(void *, wl_keyboard *, std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t) {}
+void on_modifiers(void *data, wl_keyboard *, std::uint32_t, std::uint32_t, std::uint32_t, const std::uint32_t locked, std::uint32_t)
+{
+	static_cast<TestClient *>(data)->locked = locked;
+}
 void on_repeat_info(void *, wl_keyboard *, std::int32_t, std::int32_t) {}
 constexpr wl_keyboard_listener KEYBOARD{on_keymap, on_enter, on_leave, on_key, on_modifiers, on_repeat_info};
 
@@ -479,12 +484,17 @@ void test_one_window()
 	check("one: background beside", screen.at(100, 0) == BACKGROUND && screen.at(319, 199) == BACKGROUND && screen.at(0, 50) == BACKGROUND);
 	check("one: frame done with the time", client.is_frame_done && client.frame_time == 1234);
 
-	the_server.key({.code = 30, .is_pressed = true, .modifiers = 0, .milliseconds = 5});
-	the_server.key({.code = 30, .is_pressed = true, .modifiers = 0, .milliseconds = 6});	// QOS's repeat
-	the_server.key({.code = 30, .is_pressed = false, .modifiers = 0, .milliseconds = 7});
+	the_server.key({.code = 30, .is_pressed = true, .modifiers = 0, .locks = 0, .milliseconds = 5});
+	the_server.key({.code = 30, .is_pressed = true, .modifiers = 0, .locks = 0, .milliseconds = 6});	// QOS's repeat
+	the_server.key({.code = 30, .is_pressed = false, .modifiers = 0, .locks = 0, .milliseconds = 7});
 	connection->send();
 	client_takes_in(client);
 	check("one: the key, pressed once and released", client.keys == std::vector<std::uint32_t>{61, 60});
+	check("one: no lock", client.locked == 0);
+	the_server.key({.code = 69, .is_pressed = true, .modifiers = 0, .locks = server::keys::xkb_locks(true), .milliseconds = 8});
+	connection->send();
+	client_takes_in(client);
+	check("one: Num Lock is Mod2", client.locked == 1u << 4);
 
 	close_client(client);
 	connection->pump();

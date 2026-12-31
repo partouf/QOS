@@ -67,6 +67,17 @@ constexpr std::uint32_t tick(const std::uint64_t data1) { return static_cast<std
 // against Output/libkeyboard.so).
 void key_changed(std::uint32_t key, bool released);
 
+// The keyboards' lights. keyboard::set_lights(lights): those that are on, on
+// every keyboard; returns at once, called again until the PS/2 keyboard took
+// them (the module channels does, for the terminal shown).
+// keyboard::lights() -> the ones asked for last (the module usb sets its
+// keyboards' by them). Modules only.
+constexpr std::uint32_t NUM_LOCK_LIGHT = 1u << 0;	// the bits as USB keyboards have them
+constexpr std::uint32_t CAPS_LOCK_LIGHT = 1u << 1;
+constexpr std::uint32_t SCROLL_LOCK_LIGHT = 1u << 2;
+void set_lights(std::uint32_t lights);
+std::uint32_t lights();
+
 // The special keys (volume, play, ...) have a topic of their own: they type
 // nothing, and their codes are another list's (HID Usage Tables, the
 // consumer page 0x0C, where 0xE2 is mute, not left Alt). KEY_DOWN (with

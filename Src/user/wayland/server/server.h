@@ -55,6 +55,7 @@ struct KeyChange {
 	std::uint32_t code;		// Linux's (evdev) key code
 	bool is_pressed;
 	std::uint32_t modifiers;	// XKB's depressed modifier mask (keys.h)
+	std::uint32_t locks;	// XKB's locked modifier mask
 	std::uint32_t milliseconds;
 };
 
@@ -93,6 +94,9 @@ public:
 	// Whether compose() has something to do
 	bool has_work() const;
 
+	// The locked modifiers at the start (XKB's mask), before any client
+	void set_locks(std::uint32_t locks) { locks_ = locks; }
+
 	// A key to the focused window's client
 	void key(const KeyChange &change);
 
@@ -126,6 +130,7 @@ private:
 	Window *focused_ = nullptr;
 	std::vector<std::uint32_t> pressed_;	// codes held, for enter
 	std::uint32_t modifiers_ = 0;
+	std::uint32_t locks_ = 0;
 	std::uint32_t serial_ = 0;
 	bool is_layout_new_ = true;	// everything again, the background too
 	bool has_changes_ = false;

@@ -80,10 +80,14 @@ std::vector<std::byte> read_keymap()
 }
 
 // A key event of the daemon's terminal to the server
-void pass_key(server::Server &server, const events::Event &event)
+void pass_key(server::Server &server, const events::Event &event, bool &is_num_lock_on)
 {
 	if (event.kind != keyboard::KEY_DOWN && event.kind != keyboard::KEY_UP) {
 		return;
+	}
+	if (event.kind == keyboard::KEY_DOWN && keyboard::key_of(event.data[0]) == keyboard::key::NUM_LOCK
+		&& (event.data[0] & keyboard::REPEAT) == 0) {
+		is_num_lock_on = !is_num_lock_on;
 	}
 	const auto code = server::keys::linux_code(keyboard::key_of(event.data[0]));
 	if (!code) {
@@ -93,6 +97,7 @@ void pass_key(server::Server &server, const events::Event &event)
 		.code = *code,
 		.is_pressed = event.kind == keyboard::KEY_DOWN,
 		.modifiers = server::keys::xkb_modifiers(keyboard::modifiers(event.data[1])),
+		.locks = server::keys::xkb_locks(is_num_lock_on),
 		.milliseconds = milliseconds(),
 	});
 }
@@ -121,6 +126,8 @@ int main()
 	if (!keys || !keys.subscribe(static_cast<std::uint32_t>(terminal))) {
 		runtime::println(runtime::stream::err(), "wayland: no keyboard");
 	}
+	bool is_num_lock_on = channels::is_num_lock_on(channels::IN);	// from here on kept from the keys, as channels does
+	server.set_locks(wayland::server::keys::xkb_locks(is_num_lock_on));
 	auto connections = wayland::daemon::Connections::listen(server);
 	if (!connections) {
 		runtime::println(runtime::stream::err(), "wayland: can't listen on {} (another server?)", wayland::daemon::SOCKET_NAME);
@@ -145,7 +152,7 @@ int main()
 		connections->take_in(server.has_work() ? 0 : *seconds != 0 ? static_cast<std::uint32_t>(left) : sockets::NO_TIME_LIMIT);
 		events::Event event;
 		while (runtime::Mailbox::receive(event)) {
-			detail::pass_key(server, event);
+			detail::pass_key(server, event, is_num_lock_on);
 		}
 		server.compose(detail::milliseconds());
 		connections->send_out();

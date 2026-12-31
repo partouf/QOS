@@ -38,6 +38,7 @@ struct TerminalInput {
 	std::uint32_t last_key = 0;
 	std::uint32_t last_modifiers = 0;
 	std::uint32_t mailbox = events::NONE;	// keyboard::TOPIC's and TYPED_TOPIC's events for this terminal
+	bool is_num_lock_on = true;	// of this terminal: switched by the key while it is shown
 	bool last_key_sent = true;	// its bytes are in already (or it was typed): the CHAR after it is dropped
 };
 
@@ -98,10 +99,10 @@ bool is_kept_by_qos(const std::uint32_t key, const std::uint32_t modifiers)
 			&& (key == keyboard::key::PAGE_UP || key == keyboard::key::PAGE_DOWN));
 }
 
-// What the output side switched for the keys (DECCKM: arrows, Home, End as ESC O x)
+// DECCKM (arrows, Home, End as ESC O x), which the output side switches, and Num Lock
 qos::channels::keys::Modes key_modes_of(const std::uint32_t index)
 {
-	return {.application_cursor = terminals::is_application_cursor(index)};
+	return {.application_cursor = terminals::is_application_cursor(index), .is_num_lock_on = inputs[index]->is_num_lock_on};
 }
 
 // A key event for a terminal in raw mode: its bytes, as an xterm sends them.
@@ -131,7 +132,14 @@ void take_keys(const std::uint32_t index)
 	auto &input = *inputs[index];
 	events::Event event{};
 	while (events::receive(input.mailbox, event)) {
-		if (event.topic != keys_topic || !connections::has_reader(index)) {
+		if (event.topic != keys_topic) {
+			continue;
+		}
+		if (event.kind == keyboard::KEY_DOWN && keyboard::key_of(event.data[0]) == keyboard::key::NUM_LOCK
+			&& (event.data[0] & keyboard::REPEAT) == 0) {
+			input.is_num_lock_on = !input.is_num_lock_on;	// also when nobody reads
+		}
+		if (!connections::has_reader(index)) {
 			continue;
 		}
 		if ((input.modes & MODE_CANONICAL) == 0) {
@@ -139,7 +147,11 @@ void take_keys(const std::uint32_t index)
 		} else if (event.kind == keyboard::KEY_DOWN) {
 			input.last_key = keyboard::key_of(event.data[0]);
 			input.last_modifiers = keyboard::modifiers(event.data[1]);
-			input.last_key_sent = false;	// its CHAR types it
+			const char keypad = qos::channels::keys::keypad_character(input.last_key, input.last_modifiers, input.is_num_lock_on);
+			input.last_key_sent = keypad != 0;	// else its CHAR types it
+			if (keypad != 0) {
+				type(index, keypad);
+			}
 		} else if (event.kind == keyboard::CHAR && !input.last_key_sent) {
 			input.last_key_sent = true;
 			type(index, keyboard::character(event.data[0]));
@@ -232,6 +244,13 @@ std::uint32_t available(const std::uint32_t terminal)
 	const qos::SpinLock::Hold hold{detail::input_lock};
 	detail::take_keys(terminal);
 	return static_cast<std::uint32_t>(detail::inputs[terminal]->typed.size());
+}
+
+bool is_num_lock_on(const std::uint32_t terminal)
+{
+	const qos::SpinLock::Hold hold{detail::input_lock};
+	detail::take_keys(terminal);
+	return detail::inputs[terminal]->is_num_lock_on;
 }
 
 std::uint32_t mode(const std::uint32_t terminal)

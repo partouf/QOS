@@ -41,6 +41,7 @@
 #include "qos/memory.h"
 #include "qos/modules/channels.h"
 #include "qos/abi/module_api.h"
+#include "qos/modules/keyboard.h"
 #include "qos/modules/programs.h"
 #include "qos/modules/uptime.h"
 
@@ -57,6 +58,7 @@ void in_background(std::uintptr_t)
 {
 	streams::forget_ended();
 	input::take_keys();
+	keyboard::set_lights(input::is_num_lock_on(screen::shown()) ? keyboard::NUM_LOCK_LIGHT : 0);
 	screen::draw_waiting();
 }
 
@@ -96,6 +98,13 @@ std::uint32_t channels::read(const Channel channel, const std::span<char> data)
 {
 	streams::forget_ended();
 	return streams::read(detail::index_of(channel), data, input::NO_TIME_LIMIT);
+}
+
+bool channels::is_num_lock_on(const Channel channel)
+{
+	streams::forget_ended();
+	const auto *connection = detail::terminal_input(channel);
+	return connection != nullptr && !remote_terminals::is_remote(connection->terminal) && input::is_num_lock_on(connection->terminal);
 }
 
 bool channels::set_mode(const Channel channel, const std::uint32_t modes)
@@ -362,6 +371,7 @@ constexpr qos::module_api::Export EXPORTS[] = {
 	qos::module_api::export_function<channels::read>("read"),
 	qos::module_api::export_function<channels::set_mode>("set_mode"),
 	qos::module_api::export_function<channels::mode>("mode"),
+	qos::module_api::export_function<channels::is_num_lock_on>("is_num_lock_on"),
 	qos::module_api::export_function<channels::available>("available"),
 	qos::module_api::export_function<channels::read_within>("read_within"),
 	qos::module_api::export_function<channels::connect_console>("connect_console", qos::module_api::MODULES_ONLY),

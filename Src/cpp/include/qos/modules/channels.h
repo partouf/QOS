@@ -74,6 +74,12 @@ constexpr std::uint32_t NO_MODES = 0xFFFFFFFF;	// mode(), available(): not a ter
 [[nodiscard]] bool set_mode(Channel channel, std::uint32_t modes);
 std::uint32_t mode(Channel channel);
 
+// channels::is_num_lock_on(channel) -> whether Num Lock is on in the terminal
+// the channel reads from (each has its own, on at the start; the key switches
+// that of the terminal shown). False if it reads none, or a remote one: its
+// client's keyboard decides.
+[[nodiscard]] bool is_num_lock_on(Channel channel);
+
 // channels::available(channel) -> the bytes read() would give now without
 // waiting (MODE_CANONICAL: of whole lines), NO_MODES if the channel isn't a
 // terminal (a file: always ready; so says a stream, though read() may wait).

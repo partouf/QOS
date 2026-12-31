@@ -32,6 +32,11 @@ QOS_CALL void key_changed(std::uint32_t logical, bool released);
 // The same for a special key (keyboard::special), on keyboard::SPECIAL_TOPIC
 QOS_CALL void special_changed(std::uint32_t key, bool released);
 
+// The lights that are on (keyboard::NUM_LOCK_LIGHT, ...): sent to the PS/2
+// keyboard, whose answers the interrupt takes; never waits. Any processor.
+QOS_CALL void set_lights(std::uint32_t lights);
+QOS_CALL std::uint32_t lights();
+
 // Register QKernel's module keyboard (qos/modules/keyboard.h)
 QOS_CALL bool register_exports();
 

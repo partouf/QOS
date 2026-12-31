@@ -117,6 +117,36 @@ void test_keypad()
 	check(key::KEYPAD_SLASH, 0, 0, "/");
 }
 
+void test_num_lock()
+{
+	const keys::Modes on{.is_num_lock_on = true};
+	check(key::KEYPAD_1, 0, 0, "1", on);
+	check(key::KEYPAD_1 + 4, 0, 0, "5", on);
+	check(key::KEYPAD_9, 0, 0, "9", on);
+	check(key::KEYPAD_0, 0, 0, "0", on);
+	check(key::KEYPAD_PERIOD, 0, 0, ".", on);
+	check(key::KEYPAD_1, ALT, 0, "\x1b" "1", on);
+	check(key::KEYPAD_ENTER, 0, 0, "\r", on);
+	check(key::KEYPAD_MINUS, SHIFT, 0, "-", on);
+	check(key::KEYPAD_1 + 6, SHIFT, 0, "\x1b[H", on);	// Shift navigates, and is used up
+	check(key::KEYPAD_1 + 6, SHIFT | CTRL, 0, "\x1b[1;5H", on);
+	check(key::KEYPAD_1 + 6, SHIFT, 0, "\x1b[1;2H");
+	check(key::HOME, SHIFT, 0, "\x1b[1;2H", on);
+	check(key::NUM_LOCK, 0, 0, "", on);
+	const auto typed = [](const std::uint32_t code, const std::uint32_t modifiers, const bool is_on, const char expected) {
+		++checks;
+		if (keys::keypad_character(code, modifiers, is_on) != expected) {
+			++failed;
+			std::printf("FAILED: keypad_character(0x%02X)\n", code);
+		}
+	};
+	typed(key::KEYPAD_ENTER, 0, false, '\n');
+	typed(key::KEYPAD_1 + 1, 0, true, '2');
+	typed(key::KEYPAD_1 + 1, 0, false, 0);
+	typed(key::KEYPAD_1 + 1, SHIFT, true, 0);
+	typed(key::DIGIT_1, 0, true, 0);
+}
+
 void test_nothing()
 {
 	check(key::LEFT_SHIFT, SHIFT, 0, "");
@@ -134,6 +164,7 @@ int main()
 	test_cursor_keys();
 	test_function_keys();
 	test_keypad();
+	test_num_lock();
 	test_nothing();
 	std::printf("key_sequences: %d checks, %d failed\n", checks, failed);
 	return failed == 0 ? 0 : 1;

@@ -18,6 +18,7 @@ for name in $(sed -n 's/^DRIVERS="\(.*\)"$/\1/p' tools/build_lib.sh); do
 	cp "$OUT/$name.prt" "$stage/system/mods/$name"
 	more=
 	case $name in
+	usb) more=', "needs": [{"package": "qos-system", "at_least": "0.1.24"}]' ;;
 	g19) more=', "needs": [{"package": "driver-usb"}], "without_needs": ["module:usb"]' ;;
 	esac
 	cat > "$stage/pkginfo.json" <<EOF

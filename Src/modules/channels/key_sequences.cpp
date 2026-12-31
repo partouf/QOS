@@ -59,8 +59,7 @@ std::uint32_t tilde_number(const std::uint32_t logical)
 	return 0;
 }
 
-// The keypad without NumLock (QKernel doesn't track it): its keys as the
-// navigation keys printed on them, the operators as characters
+// The navigation keys printed on the keypad's keys
 std::uint32_t keypad_as_navigation(const std::uint32_t logical)
 {
 	switch (logical) {
@@ -78,19 +77,9 @@ std::uint32_t keypad_as_navigation(const std::uint32_t logical)
 	}
 }
 
-char keypad_character(const std::uint32_t logical)
-{
-	switch (logical) {
-	case key::KEYPAD_SLASH: return '/';
-	case key::KEYPAD_ASTERISK: return '*';
-	case key::KEYPAD_MINUS: return '-';
-	case key::KEYPAD_PLUS: return '+';
-	default: return 0;
-	}
-}
-
 // What a key that types (or controls) one byte sends; false if it isn't one
-bool one_byte(const std::uint32_t logical, const std::uint32_t modifiers, const char typed, char &byte)
+bool one_byte(const std::uint32_t logical, const std::uint32_t modifiers, const char typed, const bool is_num_lock_on,
+	char &byte)
 {
 	const bool ctrl = (modifiers & ::keyboard::CTRL) != 0;
 	switch (logical) {
@@ -114,7 +103,7 @@ bool one_byte(const std::uint32_t logical, const std::uint32_t modifiers, const 
 		default: break;
 		}
 	}
-	const char keypad = keypad_character(logical);
+	const char keypad = keypad_character(logical, modifiers, is_num_lock_on);
 	if (keypad != 0) {
 		byte = keypad;
 		return true;
@@ -130,11 +119,34 @@ bool one_byte(const std::uint32_t logical, const std::uint32_t modifiers, const 
 
 namespace qos::channels::keys {
 
+char keypad_character(const std::uint32_t key, const std::uint32_t modifiers, const bool is_num_lock_on)
+{
+	namespace codes = ::keyboard::key;
+	switch (key) {
+	case codes::KEYPAD_SLASH: return '/';
+	case codes::KEYPAD_ASTERISK: return '*';
+	case codes::KEYPAD_MINUS: return '-';
+	case codes::KEYPAD_PLUS: return '+';
+	case codes::KEYPAD_ENTER: return '\n';
+	default: break;
+	}
+	if (!is_num_lock_on || (modifiers & ::keyboard::SHIFT) != 0) {
+		return 0;
+	}
+	if (key >= codes::KEYPAD_1 && key <= codes::KEYPAD_9) {
+		return static_cast<char>('1' + (key - codes::KEYPAD_1));
+	}
+	return key == codes::KEYPAD_0 ? '0' : key == codes::KEYPAD_PERIOD ? '.' : 0;
+}
+
 bool sequence(const std::uint32_t key, const std::uint32_t modifiers, const char typed, const Modes modes, std::string &out)
 {
 	namespace detail = keys::detail;
-	const auto logical = detail::keypad_as_navigation(key);
-	const auto parameter = detail::modifier_parameter(modifiers);
+	const bool types = keypad_character(key, modifiers, modes.is_num_lock_on) != 0;
+	const auto logical = types ? key : detail::keypad_as_navigation(key);
+	// Shift only chose navigation over the digit then
+	const bool is_shift_used = modes.is_num_lock_on && logical != key;
+	const auto parameter = detail::modifier_parameter(is_shift_used ? modifiers & ~static_cast<std::uint32_t>(::keyboard::SHIFT) : modifiers);
 	if (logical == ::keyboard::key::TAB && (modifiers & ::keyboard::SHIFT) != 0) {
 		out += "\x1b[Z";
 		return true;
@@ -159,7 +171,7 @@ bool sequence(const std::uint32_t key, const std::uint32_t modifiers, const char
 		return true;
 	}
 	char byte = 0;
-	if (!detail::one_byte(logical, modifiers, typed, byte)) {
+	if (!detail::one_byte(logical, modifiers, typed, modes.is_num_lock_on, byte)) {
 		return false;
 	}
 	if ((modifiers & ::keyboard::ALT) != 0) {

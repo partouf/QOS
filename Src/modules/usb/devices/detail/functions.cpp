@@ -1,5 +1,6 @@
 // What a device's interfaces become (see functions.h)
 #include "functions.h"
+#include "devices/lights.h"
 
 #include "bulk.h"
 #include "disk_interface.h"
@@ -183,6 +184,7 @@ bool start_keyboard(UsbDevice &device, const Found &found, std::vector<Found> ot
 		return false;
 	}
 	device.info.flags |= KEYBOARD;
+	lights::add(device, interface);
 	log_device(device, "boot keyboard");
 	for (std::uint32_t i = 0; i < others.size(); ++i) {
 		start_special_keys(device, others[i], 1 + i);

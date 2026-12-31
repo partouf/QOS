@@ -34,6 +34,9 @@ void take_keys();
 // The bytes read would give now without waiting
 std::uint32_t available(std::uint32_t terminal);
 
+// Whether Num Lock is on in the terminal: each has its own, on at the start
+bool is_num_lock_on(std::uint32_t terminal);
+
 // The terminal's modes; set_mode leaving MODE_CANONICAL hands what is typed
 // so far to read
 std::uint32_t mode(std::uint32_t terminal);

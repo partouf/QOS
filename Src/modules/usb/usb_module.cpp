@@ -4,6 +4,7 @@
 #include "controller.h"
 #include "devices/claims.h"
 #include "devices/devices.h"
+#include "devices/lights.h"
 #include "ehci.h"
 #include "keyboards.h"
 #include "special_keys.h"
@@ -108,6 +109,9 @@ std::uint32_t init(const qos::module_api::Environment &)
 	}
 	if (controller_count != 0 && !uptime::every_tick(&tick, 0)) {
 		debug::print("usb: no tick for polling: keyboards stay silent\n");
+	}
+	if (keyboards::count() != 0 && !uptime::in_background(&devices::lights::follow, 0)) {
+		debug::print("usb: no place in the background: keyboards without lights\n");
 	}
 	qos::TextLine line;
 	debug::print(line.add("usb: ").add_number(controller_count).add(" xHCI, ").add_number(ehci_count).add(" EHCI, ").add_number(devices::count())

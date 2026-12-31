@@ -105,6 +105,8 @@ constexpr std::uint8_t HID_SUBCLASS_BOOT = 1;
 constexpr std::uint8_t HID_PROTOCOL_KEYBOARD = 1;
 
 // HID class requests (HID 1.11, 7.2)
+constexpr std::uint8_t HID_SET_REPORT = 0x09;
+constexpr std::uint16_t HID_OUTPUT_REPORT = 2 << 8;	// SET_REPORT's value: the output report, without an id
 constexpr std::uint8_t HID_SET_IDLE = 0x0A;
 constexpr std::uint8_t HID_SET_PROTOCOL = 0x0B;
 constexpr std::uint16_t HID_BOOT_PROTOCOL = 0;
