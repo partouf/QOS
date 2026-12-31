@@ -104,6 +104,10 @@ std::int32_t run_qos_program(const std::string &path, const std::vector<std::str
 	const auto started = qos::runtime::run(from_root(path), std::span<const std::string_view>{words}, qos::run::Sharing::ALLOWED,
 		{.in = streams[0], .out = streams[1], .err = streams[2], .append = true});
 	qos::posix::pipe_ends::hand_back(handed, started.has_value());
+	if (started) {	// this program only waits from here on, to end with its exit code: its memory isn't needed
+		process::forget_handlers();
+		memory::unmap_all();
+	}
 	auto state = started ? qos::runtime::status(*started) : qos::runtime::ProgramStatus{qos::run::Status::NO_PROGRAM, 0};
 	while (state.status == qos::run::Status::RUNNING) {
 		qos::runtime::rest(BETWEEN_LOOKS);

@@ -446,6 +446,9 @@ std::intptr_t map_pages(const std::uintptr_t address, const std::uintptr_t lengt
 {
 	constexpr std::uint32_t FIXED_NOREPLACE = 0x100000;	// MAP_FIXED_NOREPLACE
 	const auto bytes = whole_pages(length);
+	if (bytes < length || bytes / qos::runtime::PAGE_SIZE > UINT32_MAX) {	// MAP_PAGES counts in 32 bits
+		return -ENOMEM;
+	}
 	const auto count = static_cast<std::uint32_t>(bytes / qos::runtime::PAGE_SIZE);
 	const bool is_fixed = (flags & (MAP_FIXED | FIXED_NOREPLACE)) != 0;
 	auto start = address;
@@ -859,6 +862,14 @@ std::intptr_t map(const std::uintptr_t address, const std::uintptr_t length, con
 	if (is_hint_free) {
 		return detail::map_pages(address, length, protection, flags | FIXED_NOREPLACE, -1, 0);
 	}
+#if defined(__x86_64__)
+	// Pages of its own, not libposix's mmap: that is the heap, which never
+	// gives any back to QOS (a copy kept all of it through its execve)
+	constexpr std::uint32_t BELOW_4GB = 0x40;	// MAP_32BIT
+	if ((flags & (MAP_SHARED | BELOW_4GB)) == 0) {
+		return detail::map_pages(0, length, protection, flags, -1, 0);
+	}
+#endif
 	// Linux's flags have the values of QOS's C library
 	void *memory = mmap(nullptr, length, static_cast<int>(protection), static_cast<int>(flags), -1, 0);
 	if (memory == MAP_FAILED) {
@@ -1057,7 +1068,7 @@ void unmap_all()
 #endif
 }
 
-std::int32_t protect(const std::uintptr_t address, const std::uint32_t length, const std::uint32_t protection)
+std::int32_t protect(const std::uintptr_t address, const std::uintptr_t length, const std::uint32_t protection)
 {
 	if ((protection & PROT_WRITE) != 0 && (protection & PROT_EXEC) != 0) {
 #if defined(__x86_64__)

@@ -136,7 +136,7 @@ bool may_change_pages(const std::uintptr_t address, const std::uint32_t count, c
 	if (program == nullptr || threads::has_threads(*program) || !is_room_for_pages(*program, address, count)) {
 		return false;
 	}
-	const auto end = address + count * paging::PAGE_SIZE;
+	const auto end = address + std::uintptr_t{count} * paging::PAGE_SIZE;
 	for (std::uintptr_t page = address; page < end; page += paging::PAGE_SIZE) {
 		if (!paging::has_flags(page, paging::USER | paging::BY_PROGRAM)
 			&& !(may_be_missing && !paging::is_mapped(page) && writable_code::covers(program->number, page))) {
@@ -488,7 +488,7 @@ QOS_CALL bool map_pages(const std::uintptr_t address, const std::uint32_t count)
 	if (program == nullptr || !detail::is_room_for_pages(*program, address, count) || count > frames::free_count()) {
 		return false;
 	}
-	const auto end = address + count * paging::PAGE_SIZE;
+	const auto end = address + std::uintptr_t{count} * paging::PAGE_SIZE;
 	for (std::uintptr_t page = address; page < end; page += paging::PAGE_SIZE) {
 		if (paging::is_mapped(page)) {
 			return false;
@@ -522,7 +522,7 @@ QOS_CALL bool protect_pages(const std::uintptr_t address, const std::uint32_t co
 		|| !shared_pages::may_protect(detail::running_here()->number, address, count, protection)) {
 		return false;
 	}
-	const auto end = address + count * paging::PAGE_SIZE;
+	const auto end = address + std::uintptr_t{count} * paging::PAGE_SIZE;
 	const auto flags = paging::USER | paging::BY_PROGRAM
 		| (protection == syscall::Protection::WRITABLE ? paging::WRITABLE : 0)
 		| (protection == syscall::Protection::EXECUTABLE ? 0 : paging::NO_EXECUTE);

@@ -504,6 +504,14 @@ mark, about 560MB with its 150MB program file). What can't be pretended:
 making pages executable (`EACCES`). Until QKernel has a shootdown
 (`OpenWork.md`).
 
+Memory across `fork` and `execve` (2026-12-31): a copy has all of its
+original's memory until its `execve`, so starting a program from one of
+2.5GB needs 2.5GB free for a moment, else `ENOMEM` (Node: `spawn ENOMEM`).
+What stays after the `execve` is only the new program's: in 64-bit a private
+anonymous `mmap` gets pages of its own, not libposix's heap (which is never
+given back; `MAP_32BIT` still takes it), and a copy that runs a QOS program,
+which waits to pass its exit code on, gives its memory back first.
+
 `munmap` of pages in the page areas asks libposix only whether they are a
 shared memory map (`shared_memory::unmap`), not its `munmap`, which says 0
 for any address it doesn't know.

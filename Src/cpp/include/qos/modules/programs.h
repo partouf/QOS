@@ -159,7 +159,7 @@ struct Info {
 	std::uint32_t exit_code;	// once ENDED
 	std::uint64_t cycles;		// CPU time: TSC cycles it ran (its core not halted)
 	std::uint32_t heap_bytes;	// its heap (malloc's memory)
-	std::uint32_t memory_bytes;	// all its own pages: code and data, stack, library data, heap
+	std::uint32_t memory_bytes;	// all its own pages: code and data, stack, library data, heap (at most 4GB - 4KB: more isn't said)
 	std::uint32_t shared_bytes;	// shared pages it uses (libraries' code and constants)
 	std::uint32_t stack_bytes;	// its stack's pages
 	std::uint32_t name_length;

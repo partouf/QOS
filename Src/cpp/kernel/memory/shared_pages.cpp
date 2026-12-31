@@ -379,10 +379,10 @@ QOS_CALL Mapped map(const std::uint32_t program, const std::uintptr_t address, c
 	}
 	// the pages, outside the lock (the block's frames change only here, on
 	// the boot processor)
-	const auto first = address + from * paging::PAGE_SIZE;
-	const auto end = address + count * paging::PAGE_SIZE;
+	const auto first = address + std::uintptr_t{from} * paging::PAGE_SIZE;
+	const auto end = address + std::uintptr_t{count} * paging::PAGE_SIZE;
 	const auto new_pages = count > block->pages ? count - block->pages : 0;
-	const auto new_from = address + (count - new_pages) * paging::PAGE_SIZE;
+	const auto new_from = address + std::uintptr_t{count - new_pages} * paging::PAGE_SIZE;
 	frames::Frame *grown = nullptr;
 	bool is_room = new_pages <= frames::free_count();
 	for (auto page = first; is_room && page < end; page += paging::PAGE_SIZE) {
@@ -453,7 +453,7 @@ QOS_CALL Mapped map(const std::uint32_t program, const std::uintptr_t address, c
 QOS_CALL bool has_shared(const std::uintptr_t address, const std::uint32_t count)
 {
 	for (std::uint32_t i = 0; i < count; ++i) {
-		if (paging::has_flags(address + i * paging::PAGE_SIZE, paging::USER | paging::SHARED | paging::BY_PROGRAM)) {
+		if (paging::has_flags(address + std::uintptr_t{i} * paging::PAGE_SIZE, paging::USER | paging::SHARED | paging::BY_PROGRAM)) {
 			return true;
 		}
 	}
@@ -471,7 +471,7 @@ QOS_CALL bool unmap(const std::uint32_t program, const std::uintptr_t address, c
 	}
 	// its pages first: the frames may be freed as soon as the count drops
 	for (std::uint32_t i = 0; i < count; ++i) {
-		paging::unmap(address + i * paging::PAGE_SIZE);
+		paging::unmap(address + std::uintptr_t{i} * paging::PAGE_SIZE);
 	}
 	Block *block;
 	bool is_dead;
@@ -493,7 +493,7 @@ QOS_CALL bool may_protect(const std::uint32_t program, const std::uintptr_t addr
 {
 	const SpinLock::Hold hold{lock};
 	for (std::uint32_t i = 0; i < count; ++i) {
-		const auto index = mapping_holding(program, address + i * paging::PAGE_SIZE);
+		const auto index = mapping_holding(program, address + std::uintptr_t{i} * paging::PAGE_SIZE);
 		if (index != NOT_FOUND
 			&& (protection == syscall::Protection::EXECUTABLE
 				|| (protection == syscall::Protection::WRITABLE

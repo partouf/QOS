@@ -92,7 +92,7 @@ void unmap_all();
 // accepted for them (glibc's thread stacks ask; a guard page isn't kept).
 // Writable and executable: in a program signed for it, also with threads;
 // a reservation's pages then come when first touched (V8: 512MB).
-std::int32_t protect(std::uintptr_t address, std::uint32_t length, std::uint32_t protection);
+std::int32_t protect(std::uintptr_t address, std::uintptr_t length, std::uint32_t protection);
 
 #if defined(__x86_64__)
 // arch_prctl: ARCH_SET_FS and ARCH_GET_FS (its thread-local storage, set as
