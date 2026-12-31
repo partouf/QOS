@@ -96,6 +96,17 @@ int main(void)
 	close(in);
 	check("cat: ends when nobody reads", waitpid(child, &status, 0) == child);
 
+	char *const linked = access("/data", W_OK) == 0 ? "/data/qosexec-link" : "/tmp/qosexec-link";
+	unlink(linked);
+	check("a link to a program made", symlink("/bin/cat", linked) == 0);
+	child = start((char *[]){linked, 0}, &in, &out, 0);
+	write(in, "through\n", 8);
+	close(in);
+	check("the program behind a link runs", read(out, got, SIZE) == 8 && memcmp(got, "through\n", 8) == 0);
+	check("its exit code", waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+	close(out);
+	unlink(linked);
+
 	printf("%d failed\n", failed);
 	return failed != 0 ? 1 : 42;
 }

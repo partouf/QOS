@@ -9,6 +9,7 @@
 #include "socket_streams.h"
 #include "sockets.h"
 #include "threads.h"
+#include "files/paths.h"
 
 #include "qos/modules/programs.h"
 #include "qos/modules/userenv.h"
@@ -70,6 +71,13 @@ std::int32_t error_of(const qos::run::Result result)
 // A path as RUN takes it: from the root, without the first '/'
 std::string from_root(const std::string &path) { return path.starts_with('/') ? path.substr(1) : path; }
 
+// The file behind path's links (data/bin's to the packages), as RUN takes it: RUN follows none
+std::string followed(const std::string &path)
+{
+	const auto place = qos::posix::paths::follow(path);
+	return place ? place->path : from_root(path);
+}
+
 // Returns only if it doesn't start: minus the error
 std::int32_t run_qos_program(const std::string &path, const std::vector<std::string> &arguments,
 	const std::vector<std::string> &environment)
@@ -105,7 +113,7 @@ std::int32_t run_qos_program(const std::string &path, const std::vector<std::str
 		report(path, "its environment doesn't fit an environment group");
 		return -E2BIG;
 	}
-	const auto started = qos::runtime::run(from_root(path), std::span<const std::string_view>{words}, qos::run::Sharing::ALLOWED,
+	const auto started = qos::runtime::run(followed(path), std::span<const std::string_view>{words}, qos::run::Sharing::ALLOWED,
 		{.in = streams[0], .out = streams[1], .err = streams[2], .append = true});
 	qos::posix::pipe_ends::hand_back(handed, started.has_value());
 	sockets.close_given();
