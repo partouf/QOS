@@ -9,7 +9,7 @@ ports/llvm/build.sh source      # the commit's llvm, clang, lld, cmake, third-pa
                                 # Output/ports/llvm-src (git archive: the checkout is only read),
                                 # ports/llvm/*.patch applied there
 ports/llvm/build.sh configure   # CMake in Output/ports/llvm-qos
-ports/llvm/build.sh build       # ninja clang lld llvm-ar llvm-cxxfilt (long: in the background)
+ports/llvm/build.sh build       # ninja clang lld llvm-ar llvm-cxxfilt llvm-objdump (long: in the background)
 ports/llvm/build.sh sysroot     # the package clang, staged: Output/ports/pkg/ports-stage/clang
 ```
 
@@ -49,7 +49,7 @@ The configure line, in `build.sh`'s `configure`, in short:
 
 | Path | What |
 |---|---|
-| `bin/clang`, `bin/ld.lld`, `bin/ar`, `bin/c++filt` | the programs, stripped (`llvm-ar`, `llvm-cxxfilt`) |
+| `bin/clang`, `bin/ld.lld`, `bin/ar`, `bin/c++filt`, `bin/llvm-objdump` | the programs, stripped (`llvm-ar`, `llvm-cxxfilt`) |
 | `bin/clang++` | a small program (`ports/llvm/launcher.cpp`) that starts `clang` in its C++ mode: a program started through a link has the name of the file behind it, so a link doesn't do, and a copy is another 100MB. Not a script: `make` starts it itself. `bin/ranlib` is the same for `ar s` |
 | `bin/x86_64-pc-qos-clang.cfg`, `bin/x86_64-pc-qos-clang++.cfg` | the driver's default configuration, read from the program's directory: `--sysroot=<CFGDIR>/../qos`, `-fuse-ld=lld`, QOS's include directories, its usual code flags; for C++ gcc's libstdc++ headers, `-nostdlib++`, `-fno-exceptions -fno-rtti -std=c++26` (as `tools/make_toolchain.sh`'s clang configuration for the build machine) |
 | `lib/clang/N/include` | clang's own headers (`stddef.h`, `stdarg.h`, the intrinsics), found as `../lib/clang/N` from the program |
