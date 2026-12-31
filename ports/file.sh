@@ -1,8 +1,9 @@
 # file (https://www.darwinsys.com/file/, BSD): says what kind of file a
 # file is, by its contents. Build the port zlib first (it looks into gzip
 # files with -z). Program data/bin/file and its database
-# data/share/magic.mgc (10MB, so on the data partition, not on the QOS
-# volume), which it finds there by itself.
+# magic.mgc (10MB, so on the data partition, not on the QOS volume), which it
+# finds by itself in the package's directory (data/pkg/file/share,
+# Docs/Packages.md) or in data/share.
 #
 # The database is compiled by a file of the same version, so the recipe
 # first builds one for this machine (cc), in Output/ports/build/file-host:
@@ -36,5 +37,5 @@ port_build_custom() {
 		&& "$PORT_SOURCE_DIR/configure" $options --enable-zlib --host="$QOS_ARCH-pc-elf" \
 			CC="$QOS_CC" CFLAGS="-Os -DFILE_BYTES_MAX=1048576" \
 		&& make -C src clean \
-		&& make -C src -j"$JOBS" pkgdatadir=/data/share	# the program looks for /data/share/magic.mgc
+		&& make -C src -j"$JOBS" MAGIC=/data/pkg/file/share/magic:/data/share/magic
 }
