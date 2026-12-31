@@ -3,7 +3,7 @@
 # on QOS, staged in Output/ports/pkg/ports-stage/clang. The tree works in any
 # directory: its configuration names files from its own place (<CFGDIR>).
 #
-#   bin/clang, ld.lld, ar          the programs (ar: llvm-ar)
+#   bin/clang, ld.lld, ar, c++filt the programs (llvm-ar, llvm-cxxfilt)
 #   bin/clang++, ranlib            small programs that start clang in its C++
 #                                  mode, and ar s (launcher.cpp)
 #   bin/x86_64-pc-qos-clang.cfg    the driver's default configuration
@@ -41,6 +41,7 @@ mkdir -p "$DATA/bin" "$DATA/lib/clang/$CLANG_VERSION" "$DATA/qos/usr/lib/qos" "$
 # the programs, without their symbols
 "$STRIP" --strip-all -o "$DATA/bin/clang" "$BUILD/bin/clang"
 "$STRIP" --strip-all -o "$DATA/bin/ar" "$BUILD/bin/llvm-ar"
+"$STRIP" --strip-all -o "$DATA/bin/c++filt" "$BUILD/bin/llvm-cxxfilt"
 # launcher NAME PROGRAM FIRST_ARGUMENT
 launcher() {
 	"$OUTPUT/toolchain/bin/x86_64-qos-g++" -O2 "-DNAME=\"$1\"" "-DPROGRAM=\"$2\"" "-DFIRST_ARGUMENT=\"$3\"" \
@@ -135,7 +136,7 @@ cat > "$DATA/bin/x86_64-pc-qos-clang++.cfg" <<CONFIG
 CONFIG
 cat > "$DATA/pkginfo.json" <<'JSON'
 {"summary": "clang, ld.lld and ar: a C and C++ compiler that makes QOS programs",
- "description": "LLVM's development version with the QOS target. clang hello.c -o hello; clang++ hello.cpp -lstdc++ -o hello. The headers and libraries of QOS programs are in the package; C++ is without exceptions and RTTI. Compile in a directory on a disk (its temporary files go there).",
+ "description": "LLVM's development version with the QOS target. clang hello.c -o hello; clang++ hello.cpp -lstdc++ -o hello. The headers and libraries of QOS programs are in the package; C++ is without exceptions and RTTI. Compile in a directory on a disk (its temporary files go there). Since 24.0.1 with c++filt.",
  "category": "devel"}
 JSON
 du -sh "$DATA"
