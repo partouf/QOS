@@ -535,8 +535,8 @@ bool has_null_path(const Registers &registers)
 	case calls::CLOCK_GETRES: return process::clock_resolution(a, to<process::Time>(b));
 	case calls::CAPGET: return process::capabilities(to<const std::uint32_t>(a), to<std::uint32_t>(b));
 	// not there, and known to be asked for: Linux's answer without one, without a message each time
-	case calls::IO_URING_SETUP: return -ENOSYS;	// libuv: then epoll
-	case calls::INOTIFY_INIT1: return -ENOSYS;	// no file watching (Node's fs.watch)
+	case calls::IO_URING_SETUP: return -linux_layer::translation::linux_error(ENOSYS);	// libuv: then epoll
+	case calls::INOTIFY_INIT1: return -linux_layer::translation::linux_error(ENOSYS);	// no file watching (Node's fs.watch)
 	case calls::NANOSLEEP: {
 		const linux_layer::threads::Unlocked unlocked;
 		return process::sleep(0, 0, *to<const process::Time>(a));
