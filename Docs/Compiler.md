@@ -9,8 +9,8 @@ ports/llvm/build.sh source      # the commit's llvm, clang, lld, cmake, third-pa
                                 # Output/ports/llvm-src (git archive: the checkout is only read),
                                 # ports/llvm/*.patch applied there
 ports/llvm/build.sh configure   # CMake in Output/ports/llvm-qos
-ports/llvm/build.sh build       # ninja clang lld: bin/clang, bin/lld (long: in the background)
-ports/llvm/build.sh sysroot     # Output/ports/llvm-qos/data: the tree for /data
+ports/llvm/build.sh build       # ninja clang lld llvm-ar: bin/clang, bin/lld, bin/llvm-ar (long: in the background)
+ports/llvm/build.sh sysroot     # the package clang, staged: Output/ports/pkg/ports-stage/clang
 ```
 
 The build needs the 64-bit programs' libraries (`QOS_64=1`: `Output/x86_64`, libposix, the runtime, picolibc, the port `libstdcxx`) and, from the build machine, `llvm-tblgen` and `clang-tblgen` of the same commit (`HOST_TOOLS=`, default the checkout's `build-qos/bin`).
@@ -43,16 +43,17 @@ The configure line, in `build.sh`'s `configure`, in short:
 
 **Sizes:** `clang` 119MB as linked (101MB stripped, loaded from `0x400000` to about `0x6480000`, well below the heap at `0x10000000`), `lld` 69MB (59MB stripped); the tree for `/data` is about 300MB, so a test disk needs a bigger data partition (`DATA_MB=1024`, below). The first build takes about 40 minutes on 10 jobs; a change to the headers in `ports/llvm/include` builds everything again.
 
-## On QOS: the files on /data
+## The package clang
 
-`ports/llvm/sysroot.sh` makes `Output/ports/llvm-qos/data`, copied as it is onto the data partition (`/data`):
+`sudo pkg install clang` puts it in `/data/pkg/clang` (82MB to download, 206MB installed). `ports/llvm/sysroot.sh` stages it; its configuration names files from its own place (`<CFGDIR>`), so the tree works in any directory:
 
 | Path | What |
 |---|---|
-| `bin/clang`, `bin/clang++`, `bin/ld.lld` | the programs, stripped; copies, since FAT itself has no links (those QOS keeps on `/data` since 2026-12-24 are its own, `FsLayers.md`; clang's mode and lld's flavour come from the name) |
-| `bin/x86_64-pc-qos-clang.cfg`, `bin/x86_64-pc-qos-clang++.cfg` | the driver's default configuration, read from the program's directory: `--sysroot=/data/qos`, `-fuse-ld=lld`, QOS's include directories, its usual code flags; for C++ gcc's libstdc++ headers, `-nostdlib++`, `-fno-exceptions -fno-rtti -std=c++26` (as `tools/make_toolchain.sh`'s clang configuration for the build machine) |
+| `bin/clang`, `bin/ld.lld`, `bin/ar` | the programs, stripped (`ar` is `llvm-ar`) |
+| `bin/clang++` | a small program (`ports/llvm/launcher.cpp`) that starts `clang` in its C++ mode: a program started through a link has the name of the file behind it, so a link doesn't do, and a copy is another 100MB. Not a script: `make` starts it itself. `bin/ranlib` is the same for `ar s` |
+| `bin/x86_64-pc-qos-clang.cfg`, `bin/x86_64-pc-qos-clang++.cfg` | the driver's default configuration, read from the program's directory: `--sysroot=<CFGDIR>/../qos`, `-fuse-ld=lld`, QOS's include directories, its usual code flags; for C++ gcc's libstdc++ headers, `-nostdlib++`, `-fno-exceptions -fno-rtti -std=c++26` (as `tools/make_toolchain.sh`'s clang configuration for the build machine) |
 | `lib/clang/N/include` | clang's own headers (`stddef.h`, `stdarg.h`, the intrinsics), found as `../lib/clang/N` from the program |
-| `qos/usr/include` | picolibc's headers and the ports' |
+| `qos/usr/include` | picolibc's headers (not the ports': their libraries aren't in the package) |
 | `qos/include/{runtime,posix,picolibc,gnu,libstdc++,cpp,fmt}` | QOS's include directories, in the order its compilers search them |
 | `qos/c++/V` | gcc's libstdc++ headers (without the 32-bit ones) |
 | `qos/usr/lib/libc.so` | QOS's C library, a linker script as `tools/make_toolchain.sh`'s, its paths in the sysroot (lld looks for an absolute path of a script in the sysroot there first): `usr/lib/qos/` libqosrt, libposix, libssp_nonshared, picolibc's libc, and the modules' import libraries as needed |
@@ -74,15 +75,10 @@ Tested in QEMU (64-bit, `-m 4096`, the disk on AHCI): `clang --version`, `clang 
 
 **On IDE, loading is slow:** with the disk on IDE (`./run.sh` without `--ahci`) starting clang took 15 s and ld.lld 10 s, reading the 100MB file; on AHCI (DMA) the same is well under a second.
 
-To test on a disk of its own (the experiments' runner is `Output/ports/llvm-qos/run.sh`):
-
-```
-DISK=Output/ports/llvm-qos/test.img QOS_IMAGE=Output/qos64.img DATA_MB=1024 tools/make_data_disk.sh
-ports/llvm/build.sh sysroot
-mcopy -s -m -o -i Output/ports/llvm-qos/test.img@@33554432 Output/ports/llvm-qos/data/* ::/   # TZ=UTC0
-python3 -I tools/fat_mark_executable.py Output/ports/llvm-qos/test.img@@33554432 bin
-QOS_64=1 IMG=Output/ports/llvm-qos/test.img ./run.sh --ahci -- -m 4096
-```
+As a package (2026-12-31, linked again with that day's libposix, on an installed QOS of the day before with `/data`
+on ext4, from the mock server): installed in 8 to 11 s, `pkg verify` finds it intact, `clang`, `clang++` with
+`std::println` (9 s), a project of two files with `make` (`CXX = clang++`), the same through a static library (`ar`, `ranlib`), 64 arguments, removed again; `e2fsck`
+finds nothing afterwards.
 
 The programs must match the QOS they run on: clang and lld are linked with the current libposix, whose imports (`fs`'s exports) the QOS volume's modules must have (`an import is missing` otherwise: make the disk's QOS part again from a current `qos64.img`).
 
@@ -94,4 +90,5 @@ The programs must match the QOS they run on: clang and lld are linked with the c
 - **No zlib or zstd:** no compressed debug sections, in or out.
 - **Only 64-bit QOS programs** as set up: the configuration file is chosen by the target, so `--target=i686-pc-qos` finds no sysroot (no `stdio.h`); 32-bit would need its own sysroot and `i686-pc-qos-clang.cfg`.
 - **C++ without exceptions or RTTI** by default, as QOS's other compilers (the config file); `-lstdc++` for what needs the library (iostream, `<print>`'s locale and floating point).
-- Not tried yet: ld.lld's other flavours, building something bigger than one file (make with clang: `CC=clang`), the E-350.
+- Not tried yet: ld.lld's other flavours, a large project.
+- **64 arguments** at most for a program on QOS: `make` can't start a compiler with more (`Arg list too long`); a file with them can (`@file`).

@@ -21,6 +21,7 @@ Reference documentation, read the part you work on:
 | `tools/make_api_docs.py` | a MkDocs site of QOS's documentation in `Output/mkdocs` (generated, not committed): every module's exports (declaration, who may call it, first sentence of its comment, what it adds to `/dev`), the system calls (number, arguments, result, where they run), and the documents of `Docs/`; `python3 -I tools/make_api_docs.py`, then `mkdocs serve -f Output/mkdocs/mkdocs.yml` |
 | `Docs/UserPrograms.md` | every program in `bin`, the runtime, streams, `print` ({fmt}), arguments, `<filesystem>`, the heap |
 | `Docs/SharedLibraries.md` | shared libraries for programs (`lib/*.so`): building them, the C library from the program, how QKernel loads, places, shares and relocates them, constructors, limits |
+| `Docs/DynamicLibraries.md` | plan: the C library, `libposix`, the runtime, `libpthread` and {fmt} as one shared library (`lib/libc.so.1`) instead of in every program: measurements, thread-local variables, exceptions, modules that aren't loaded, versions, updating it while programs run, what stays static, the steps and open choices |
 | `Docs/SharedCode.md` | NASM conventions; VGA, UART, IDT, BIOS calls, block devices, file systems, config files |
 | `Docs/SMP.md` | running on every core, built: starting the APs, per-CPU data, work on all cores; the design and its milestones |
 | `Docs/StartingCores.md` | how starting the other cores works, explained from scratch |

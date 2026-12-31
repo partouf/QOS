@@ -10,10 +10,11 @@
 #                                   into Output/ports/llvm-src, with the
 #                                   patches here (qos-host.patch) applied
 #   ports/llvm/build.sh configure   CMake in Output/ports/llvm-qos
-#   ports/llvm/build.sh build       ninja clang lld there (long: run it in
-#                                   the background); bin/clang, bin/lld
-#   ports/llvm/build.sh sysroot     what clang on QOS needs on /data
-#                                   (Output/ports/llvm-qos/data: bin/,
+#   ports/llvm/build.sh build       ninja clang lld llvm-ar there (long: run it in
+#                                   the background); bin/clang, bin/lld,
+#                                   bin/llvm-ar
+#   ports/llvm/build.sh sysroot     the package clang, staged
+#                                   (Output/ports/pkg/ports-stage/clang: bin/,
 #                                   lib/clang/N/include, qos/: headers,
 #                                   libraries, user.ld)
 #
@@ -105,7 +106,7 @@ configure() {
 case $1 in
 source) source_tree ;;
 configure) shift; configure "$@" ;;
-build) cd "$BUILD" && ninja -j"$JOBS" clang lld ;;
-sysroot) "$ROOT/ports/llvm/sysroot.sh" ;;
+build) cd "$BUILD" && ninja -j"$JOBS" clang lld llvm-ar ;;
+sysroot) shift; "$ROOT/ports/llvm/sysroot.sh" "$@" ;;
 *) sed -n '2,/^set -e/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

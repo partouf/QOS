@@ -79,11 +79,11 @@ std::uint32_t execute_text(std::string_view text)
 std::optional<std::string> file_text(const std::string_view path)
 {
 	const auto place = qos::runtime::paths::fs_path(path);
-	fs::Entry entry;
-	if (!fs::status(place, entry) || entry.type != fs::Type::REGULAR) {
+	const auto size = fs::size(place);	// (of the file behind a link)
+	if (size == fs::NO_SIZE) {
 		return std::nullopt;
 	}
-	std::string text(entry.size, '\0');
+	std::string text(size, '\0');
 	const auto got = fs::read(place, 0, text);
 	if (got == fs::FAILED) {
 		return std::nullopt;
