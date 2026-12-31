@@ -28,7 +28,7 @@ C_FLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all"
 MUSL=third_party/musl/src/network
 NETSTACK=Src/modules/netstack
 CONFIG=Src/cpp/config/config_reader.cpp
-TESTS="netstack tcp tcp_connection telnet syslog malloc names sockets partitions partition_editor logical_sectors thermal key_sequences grid monocypher dns report_descriptor hotkeys accounts access ext4_parts memory qos_fs sudod config disk_interface wayland bce_firmware bce_interrupts mount_lines mounts_file hardware nvme installer signing bindist pkg ubuntu api_docs"
+TESTS="netstack tcp tcp_connection telnet syslog malloc names sockets partitions partition_editor logical_sectors thermal key_sequences ftasklist_keys grid monocypher dns report_descriptor hotkeys accounts access ext4_parts memory qos_fs sudod config disk_interface wayland bce_firmware bce_interrupts mount_lines mounts_file hardware nvme installer signing bindist pkg ubuntu api_docs"
 WAYLAND=Src/user/wayland/protocol
 ATA=Src/modules/ata
 BINDIST=Src/user/libraries/bindist
@@ -61,6 +61,7 @@ sources_of() {
 	partition_editor) echo "tools/tests/partition_editor_test.cpp $ATA/partition_editor.cpp $ATA/partition_table.cpp $ATA/mbr.cpp
 		$ATA/gpt.cpp $ATA/crc32.cpp" ;;
 	thermal) echo "tools/tests/thermal_test.cpp Src/modules/thermal/amd_temperature.cpp" ;;
+	ftasklist_keys) echo "tools/tests/ftasklist_keys_test.cpp Src/user/ftasklist/keys.cpp" ;;
 	key_sequences) echo "tools/tests/key_sequences_test.cpp Src/modules/channels/key_sequences.cpp" ;;
 	grid) echo "tools/tests/grid_test.cpp Src/modules/channels/grid.cpp Src/modules/channels/unicode.cpp" ;;
 	monocypher) echo "tools/tests/monocypher_test.cpp third_party/monocypher/src/monocypher.c" ;;
@@ -143,6 +144,7 @@ includes_of() {
 	mount_lines) echo "-ISrc/modules/fs -ISrc/cpp/include" ;;
 	signing) echo "-ISrc/cpp/include" ;;
 	report_descriptor | disk_interface) echo "-ISrc/modules/usb" ;;
+	ftasklist_keys) echo "-ISrc/user/ftasklist" ;;
 	key_sequences) echo "-ISrc/modules/channels -ISrc/cpp/include" ;;
 	wayland | wayland_libwayland) echo "-I$WAYLAND -IOutput/tests/generated/wayland" ;;
 	wayland_server) echo "-I$WAYLAND -ISrc/user/wayland/server -IOutput/tests/generated/wayland -ISrc/cpp/include" ;;

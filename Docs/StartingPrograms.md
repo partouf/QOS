@@ -200,7 +200,7 @@ runs the same (`fork`); `programs::processors(number)` which processors its thre
 place for a password. `programs::set_command` changes the caller's own:
 `bin/linux` does at each `exec`.
 
-`bin/ftasklist` (terminal 7, Alt+F8) draws them as a tree, ended
+`bin/ftasklist` draws them as a tree, ended
 ones for 10 seconds more with their exit code; `bin/tasklist` as a list.
 
 ## Copies of a program

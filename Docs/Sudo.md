@@ -389,8 +389,10 @@ three of `fs::MOST_STREAMS` and three of `fs::MOST_HOLDS`.
 ## sudo kill (2026-12-24)
 
 `sbin/kill NUMBER...` ends programs (QKernel's `END`: with every program
-started from them, exit code 137). Alone it may end the programs its own
-session started (QKernel's rule). `sudo kill NUMBER...` isn't started as a
+started from them, exit code 137). Alone, at clearance 3 to 9, it is refused
+for every other program: QKernel lets a program end only what it started
+itself, and `kill` starts nothing. `bin/ftasklist` runs `sudo kill` for a
+program chosen in its list (`Docs/TasklistKill.md`). `sudo kill NUMBER...` isn't started as a
 program in the granted clearance (clearance 3 may not end other families'
 programs; only daemons may): `sbin/sudod`, a daemon, ends them itself,
 only those running in the granted clearance or a less privileged one
